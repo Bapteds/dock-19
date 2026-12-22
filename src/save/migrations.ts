@@ -78,12 +78,16 @@ const GANG_OF: Record<keyof typeof DISTRICTS, GangId> = { banlieue: 'frappes', p
  */
 export function toSaved(state: GameState): GameState {
   const { traffic, crowd, city, mission } = state;
-  const named = new Set([mission?.sortie?.vehicleId, ...city.events.map((e) => e.vehicleId)]);
+  const named = new Set<unknown>([mission?.sortie?.vehicleId, ...city.events.map((e) => e.vehicleId)]);
+  // Un homme en route vers une portière doit la retrouver.
+  for (const { order } of mission?.units ?? []) if (order?.type === 'monter') named.add(order.vehicle);
   return {
     ...state,
     traffic: {
       ...traffic,
       vehicles: traffic.vehicles.filter((v) => v.role !== 'ambiant' || v.stolen || named.has(v.id) || v.seats.some((id) => id !== null)),
+      // Des voitures arrêtées ont pu disparaître : la grille est à refaire.
+      gridVersion: traffic.gridVersion + 1,
     },
     crowd: { ...crowd, walkers: [], scares: [] },
   };
@@ -107,7 +111,11 @@ export function decode(raw: string): { file: SaveFile; migratedFrom: number | nu
     state = migrate(state);
   }
   const usable = Number.isFinite(state?.seed) && Number.isFinite(state.time?.tick)
-    && typeof state.phase === 'string' && Array.isArray(state.men) && state.resources && state.rng;
+    && typeof state.phase === 'string' && Array.isArray(state.men) && state.resources && state.rng
+    // Une partie sans l'un de ces blocs planterait plus tard : mieux vaut la refuser ici, contenu gardé à part.
+    && state.streets && state.districts && Array.isArray(state.traffic?.vehicles) && Array.isArray(state.crowd?.walkers)
+    && Array.isArray(state.city?.events) && state.city.weather
+    && (state.phase === 'planque' || Array.isArray(state.mission?.units));
   if (!usable) throw new Error('Contenu de sauvegarde incomplet');
   return {
     file: { version: SAVE_VERSION, savedAt: file.savedAt, state },

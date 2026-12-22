@@ -1,8 +1,9 @@
-/** Pluie, rumeur, néons, feux, orage et sirènes : tout ce qui dure, réglé d'après l'état. */
+/** Météo, rumeur, néons, feux, orage, alarmes et sirènes de scène : tout ce qui dure, réglé d'après l'état. */
 import type { Frame } from '../app/api';
-import { inRect, rectCenter } from '../core/query';
-import type { EntityId, GameState, MapDef, StreetDef, Vec2 } from '../core/types';
-import { ASSETS, POLICE } from '../data';
+import { inRect, rectCenter, vehicleById } from '../core/query';
+import type { EntityId, GameState, MapDef, StreetDef, Vec2, WeatherId } from '../core/types';
+import { ASSETS, CITY, POLICE } from '../data';
+import { Districts } from './district';
 import { rand } from './dsp';
 import { LoopVoice, type Engine } from './engine';
 import type { Space } from './space';
@@ -10,6 +11,51 @@ import type { Space } from './space';
 const SIREN_START = 150;
 const SIREN_NEAR = 26;
 const FIRE_VOICES = 3;
+
+/** Mélange de chaque temps. `storm` : fréquence du tonnerre, 1 = pluie ordinaire. */
+interface Sky { rain: number; drops: number; downpour: number; wind: number; storm: number; fog: number }
+const SKIES: Record<WeatherId, Sky> = {
+  pluie: { rain: 1, drops: 1, downpour: 0, wind: 0.35, storm: 1, fog: 0 },
+  averse: { rain: 1.2, drops: 1.25, downpour: 1, wind: 0.8, storm: 3, fog: 0 },
+  brume: { rain: 0.12, drops: 0.35, downpour: 0, wind: 0.2, storm: 0, fog: 1 },
+  // Il ne pleut plus : les gouttières s'égouttent encore.
+  accalmie: { rain: 0, drops: 0.28, downpour: 0, wind: 0.5, storm: 0.1, fog: 0 },
+};
+function skyOf(state: GameState | null): Sky {
+  if (!state) return SKIES.pluie;
+  const { current, next, changesAt } = state.city.weather;
+  const t = Math.max(0, Math.min(1, (state.time.now - changesAt) / CITY.weather.transition));
+  const a = SKIES[current], b = SKIES[next];
+  const mix = (key: keyof Sky) => a[key] + (b[key] - a[key]) * t;
+  return { rain: mix('rain'), drops: mix('drops'), downpour: mix('downpour'), wind: mix('wind'), storm: mix('storm'), fog: mix('fog') };
+}
+
+/** Alarme d'un lieu ou d'une voiture : forte d'abord, puis elle laisse la place au combat. */
+class Alarm {
+  private left = 0;
+  private age = 0;
+  constructor(private readonly loop: LoopVoice, private readonly level: number, private readonly reach: number) {}
+  private pos: Vec2 = { x: 0, z: 0 };
+  ring(pos: Vec2, seconds: number): void {
+    this.pos = pos;
+    this.left = seconds;
+    this.age = 0;
+  }
+  move(pos: Vec2): void {
+    this.pos = pos;
+  }
+  stop(): void {
+    this.left = 0;
+  }
+  update(gameDt: number, space: Space, audible: boolean): void {
+    this.left = Math.max(0, this.left - gameDt);
+    this.age += gameDt;
+    if (!audible || this.left <= 0) return this.loop.set(0);
+    const place = space.place(this.pos, this.reach);
+    const settle = 0.4 + 0.6 * Math.exp(-Math.max(0, this.age - 2) / 2);
+    this.loop.set(this.level * settle * place.gain * Math.min(1, this.left / 0.5), place.pan, Math.min(9000, place.cutoff));
+  }
+}
 
 /** Une sirène : approche à la vitesse d'arrivée prévue, se tait une fois sur place, repart quand c'est fini. */
 class Siren {
@@ -62,7 +108,8 @@ class Siren {
     this.mode = 'aucune';
   }
 
-  update(dt: number, space: Space): void {
+  /** `quiet` : pause, ou de vraies voitures portent déjà la sirène. */
+  update(dt: number, space: Space, quiet: boolean): void {
     let level = 0;
     let rate = 1;
     this.timer += dt;
@@ -88,17 +135,24 @@ class Siren {
     }
     const pos = { x: this.origin.x + this.dir.x * this.distance, z: this.origin.z + this.dir.z * this.distance };
     const d = space.distance(pos);
-    this.loop.set(level * (24 / (24 + d)), space.pan(pos), Math.max(600, 7000 * Math.exp(-d / 60)), rate);
+    this.loop.set((quiet ? 0 : level) * (24 / (24 + d)), space.pan(pos), Math.max(600, 7000 * Math.exp(-d / 60)), rate);
   }
 }
 
 export class Ambience {
   private readonly rain: LoopVoice;
   private readonly drops: LoopVoice;
+  private readonly downpour: LoopVoice;
+  private readonly wind: LoopVoice;
   private readonly city: LoopVoice;
   private readonly neon: LoopVoice;
   private readonly fires: { loop: LoopVoice; fireId: EntityId | null }[] = [];
   private readonly sirens: Siren[];
+  private readonly districts: Districts;
+  private readonly siteAlarm: Alarm;
+  private readonly carAlarm: Alarm;
+  private alarmCar: EntityId | null = null;
+  private clock = rand(0, 100);
   private neonSpots: Vec2[] | null = null;
   private thunderIn = rand(50, 160);
   private policeLevel = 0;
@@ -106,7 +160,12 @@ export class Ambience {
   constructor(private readonly engine: Engine, private readonly space: Space) {
     this.rain = new LoopVoice(engine, 'pluie', engine.ambience, 0.5);
     this.drops = new LoopVoice(engine, 'gouttes', engine.ambience, 0.5);
+    this.downpour = new LoopVoice(engine, 'averse', engine.ambience, 0.5);
+    this.wind = new LoopVoice(engine, 'vent', engine.ambience, 0.5);
     this.city = new LoopVoice(engine, 'ville', engine.ambience, 0.8);
+    this.districts = new Districts(engine, space);
+    this.siteAlarm = new Alarm(new LoopVoice(engine, 'alarme_magasin', engine.world, 0.05), 0.95, 26);
+    this.carAlarm = new Alarm(new LoopVoice(engine, 'alarme_voiture', engine.world, 0.05), 0.6, 14);
     this.neon = new LoopVoice(engine, 'neon', engine.ambience, 0.25);
     for (let i = 0; i < FIRE_VOICES; i++) this.fires.push({ loop: new LoopVoice(engine, 'feu', engine.world), fireId: null });
     this.sirens = [new Siren(new LoopVoice(engine, 'sirene_a', engine.world)), new Siren(new LoopVoice(engine, 'sirene_b', engine.world))];
@@ -116,23 +175,53 @@ export class Ambience {
   reset(): void {
     this.policeLevel = 0;
     for (const siren of this.sirens) siren.stop();
+    this.stopAlarms();
+  }
+  stopAlarms(): void {
+    this.siteAlarm.stop();
+    this.carAlarm.stop();
+    this.alarmCar = null;
+  }
+  /** Bijouterie : sonne jusqu'à la police et un peu au-delà. */
+  alarmStarted(pos: Vec2, duration: number): void {
+    this.siteAlarm.ring(pos, duration + 30);
+  }
+  carAlarmStarted(vehicleId: EntityId, pos: Vec2): void {
+    this.alarmCar = vehicleId;
+    this.carAlarm.ring(pos, 11);
   }
   policeArrived(pos: Vec2): void {
     this.sirens.slice(0, Math.max(1, this.policeLevel)).forEach((s) => s.arrive(pos));
   }
 
   /** `dt` réel ; `gameDt` nul en pause. */
-  update(dt: number, gameDt: number, frame: Frame | null, listener: Vec2, tension: number): void {
+  update(dt: number, gameDt: number, frame: Frame | null, listener: Vec2, tension: number, traffic: { sirens: number; density: number }): void {
     const { space, engine } = this;
     const indoor = frame !== null
-      && (inRect(listener, frame.map.hideout.interior) || inRect(listener, frame.map.heist.interior));
+      && (inRect(listener, frame.map.hideout.interior) || inRect(listener, frame.map.heist.interior)
+        || frame.map.sites.some((site) => inRect(listener, site.interior)));
+    const sky = skyOf(frame?.state ?? null);
     const wide = Math.min(1.5, Math.max(0.7, space.halfWidth / 14));
-    this.rain.set(0.15 * (indoor ? 0.6 : 1), 0, indoor ? 1500 : 13000);
+    this.rain.set(0.15 * sky.rain * (indoor ? 0.6 : 1), 0, indoor ? 1500 : 13000);
     // De près on distingue les gouttes, de loin on entend la ville.
-    this.drops.set((indoor ? 0.14 : 0.3) / wide, 0, indoor ? 2200 : 16000);
-    this.city.set(0.12 * wide * (indoor ? 0.5 : 1));
+    this.drops.set((sky.drops * (indoor ? 0.14 : 0.3)) / wide, 0, indoor ? 2200 : 16000);
+    this.downpour.set(0.2 * sky.downpour * (indoor ? 0.6 : 1), 0, indoor ? 900 : 9000);
+    // Rafales lentes : deux ondes sans rapport simple.
+    this.clock += dt;
+    const gust = 0.5 + 0.28 * Math.sin(this.clock * 0.37) + 0.22 * Math.sin(this.clock * 0.93 + 1);
+    this.wind.set(0.2 * sky.wind * (0.35 + 0.65 * gust) * (indoor ? 0.4 : 1), 0, 350 + 1100 * gust);
+    this.city.set(0.12 * wide * (indoor ? 0.5 : 1) * (1 + 0.4 * traffic.density));
 
-    this.thunderIn -= dt;
+    const playing = frame !== null && frame.state.phase === 'mission' && !frame.state.time.paused;
+    this.districts.update(dt, frame, listener, indoor, sky.fog, tension < 0.5 && !(frame?.state.time.paused ?? false));
+    this.siteAlarm.update(gameDt, space, playing);
+    if (this.alarmCar !== null) {
+      const car = frame && vehicleById(frame.state, this.alarmCar);
+      if (car) this.carAlarm.move(car.pos);
+    }
+    this.carAlarm.update(gameDt, space, playing);
+
+    this.thunderIn -= dt * sky.storm;
     if (this.thunderIn <= 0) {
       this.thunderIn = rand(110, 300);
       engine.play('tonnerre', {
@@ -144,7 +233,7 @@ export class Ambience {
     this.updateNeon(frame);
     this.updateFires(frame?.state ?? null);
     this.updatePolice(frame);
-    for (const siren of this.sirens) siren.update(gameDt, space);
+    for (const siren of this.sirens) siren.update(gameDt, space, traffic.sirens > 0 || (frame?.state.time.paused ?? false));
   }
 
   private updateNeon(frame: Frame | null): void {
@@ -165,7 +254,10 @@ export class Ambience {
   }
 
   private updateFires(state: GameState | null): void {
-    const live = state?.phase === 'mission' ? (state.mission?.fires ?? []) : [];
+    const live: { id: EntityId; pos: Vec2; timeLeft: number }[] = state?.phase === 'mission' ? [...(state.mission?.fires ?? [])] : [];
+    if (state?.phase === 'mission') {
+      for (const v of state.traffic.vehicles) if (v.burnLeft !== null && v.mode !== 'epave') live.push({ id: v.id, pos: v.pos, timeLeft: v.burnLeft + 0.6 });
+    }
     for (const voice of this.fires) {
       if (voice.fireId !== null && !live.some((f) => f.id === voice.fireId)) voice.fireId = null;
     }

@@ -61,7 +61,18 @@ export const BANLIEUE_LANES_END = 40;
 export const LIGHTS: [string, string][] = [
   ['grande_avenue', 'avenue_ouest'], ['grande_avenue', 'avenue_centrale'], ['grande_avenue', 'avenue_est'],
   ['boulevard_lumiere', 'avenue_centrale'], ['boulevard_lumiere', 'avenue_est'], ['rue_casino', 'avenue_centrale'],
-  ['quai_brumes', 'avenue_centrale'],
+  ['quai_brumes', 'avenue_centrale'], ['rue_docks', 'avenue_centrale'],
+];
+/**
+ * Rue en travaux : ses murets de la V1 sont posés sur la chaussée. Aucune voie n'y passe, on y entre à pied ou au volant.
+ */
+export const CLOSED_ROADS = ['rue_gare'];
+/** Vitesse des voies, en m/s. Réglage de tracé, à déplacer dans `traffic.json` si on veut l'équilibrer. */
+export const LANE_SPEED = { avenue: 12, rue: 9.5, rue_v1: 7.5, virage: 5.5 };
+/** Passages piétons hors croisement, de part et d'autre de la Place du Marché : premier x, 3 cases de large. */
+export const MID_CROSSINGS: { road: string; cx: number }[] = [
+  { road: 'rue_casino', cx: 136 }, { road: 'rue_casino', cx: 159 },
+  { road: 'grande_avenue', cx: 136 }, { road: 'grande_avenue', cx: 159 },
 ];
 
 export const WATER: CellRect[] = [rect(0, 172, 240, 18)];

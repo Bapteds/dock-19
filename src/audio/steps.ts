@@ -37,7 +37,7 @@ export class Steps {
 
     const walkers: Walker[] = [];
     for (const unit of mission.units) {
-      if (unit.faction !== 'equipe' || unit.life !== 'actif' || unit.carriedBy !== null) continue;
+      if (unit.faction !== 'equipe' || unit.life !== 'actif' || unit.carriedBy !== null || unit.vehicleId !== null) continue;
       const speed = Math.hypot(unit.pos.x - unit.prevPos.x, unit.pos.z - unit.prevPos.z) / TICK_DT;
       if (speed > MIN_SPEED && speed < MAX_SPEED) walkers.push({ unit, speed, distance: this.space.distance(unit.pos) });
     }

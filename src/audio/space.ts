@@ -45,6 +45,11 @@ export class Space {
   distance(pos: Vec2): number {
     return Math.hypot(pos.x - this.x, pos.z - this.z, this.halfWidth * 0.4);
   }
+  /** Glissement de hauteur d'un véhicule qui approche ou s'éloigne, un peu forcé pour s'entendre. */
+  doppler(pos: Vec2, heading: number, speed: number): number {
+    const away = ((pos.x - this.x) * Math.sin(heading) + (pos.z - this.z) * Math.cos(heading)) * speed / this.distance(pos);
+    return Math.max(0.85, Math.min(1.15, 1 - (1.4 * away) / 343));
+  }
   pan(pos: Vec2): number {
     const side = (pos.x - this.x) * this.rightX + (pos.z - this.z) * this.rightZ;
     return Math.max(-0.8, Math.min(0.8, (side / this.halfWidth) * 0.7));

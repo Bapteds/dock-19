@@ -1,6 +1,6 @@
 /** Traduit les `GameEvent` en sons. Ne modifie jamais l'état. */
 import type { Frame, Settings, UiSound } from '../app/api';
-import { unitById } from '../core/query';
+import { unitById, vehicleById } from '../core/query';
 import {
   RARITY_IDS, TICK_DT,
   type EntityId, type EventOf, type GameEvent, type GameState, type Item, type RarityId, type Unit, type Vec2,
@@ -8,11 +8,13 @@ import {
 import { WEAPONS } from '../data';
 import { Ambience } from './ambience';
 import { rand } from './dsp';
+import { CrowdSounds } from './crowd';
 import { Engine, type PlayOptions } from './engine';
 import { Music } from './music';
 import { LOOT_SOUND, SHOT_SOUND, type SoundId } from './sounds';
 import { Space } from './space';
 import { Steps } from './steps';
+import { VehicleSounds } from './vehicles';
 
 /** Vitesse des balles, en m/s : l'impact arrive juste après le coup. */
 const BULLET_SPEED = 330;
@@ -20,7 +22,9 @@ const NEAR_MISS = 1.7;
 const MAX_IMPACTS = 3;
 
 /** Son prévu en temps de jeu : il attend pendant la pause et saute si l'homme tombe. */
-interface Later { at: number; unitId: EntityId; sound: SoundId; gain: number; onlyReloading: boolean }
+interface Later { at: number; unitId: EntityId; sound: SoundId; gain: number; while?: (unit: Unit) => boolean }
+const reloading = (unit: Unit) => unit.action === 'recharge';
+const atTheDoor = (unit: Unit) => unit.vehicleId === null && unit.order?.type === 'monter';
 
 export class Director {
   readonly engine: Engine;
@@ -28,6 +32,8 @@ export class Director {
   private readonly ambience: Ambience;
   private readonly music: Music;
   private readonly steps: Steps;
+  private readonly vehicles: VehicleSounds;
+  private readonly crowd: CrowdSounds;
   private later: Later[] = [];
   private readonly lastGrunt = new Map<EntityId, number>();
   private state: GameState | null = null;
@@ -42,6 +48,8 @@ export class Director {
     this.ambience = new Ambience(this.engine, this.space);
     this.music = new Music(this.engine);
     this.steps = new Steps(this.engine, this.space);
+    this.vehicles = new VehicleSounds(this.engine, this.space);
+    this.crowd = new CrowdSounds(this.engine, this.space);
     this.lastTime = ctx.currentTime;
   }
 
@@ -84,7 +92,11 @@ export class Director {
       this.steps.update(paused ? 0 : gameDt, frame, this.heatOfBattle);
     }
     if (!paused) this.heatOfBattle *= Math.exp(-dt / 7);
-    this.ambience.update(dt, paused ? 0 : gameDt, frame, listener, this.music.tension);
+    const live = state?.phase === 'mission' && !paused ? state : null;
+    this.vehicles.update(dt, live);
+    this.crowd.update(dt, live, this.heatOfBattle);
+    engine.bed(1 - 0.4 * this.heatOfBattle);
+    this.ambience.update(dt, paused ? 0 : gameDt, frame, listener, this.music.tension, this.vehicles);
     this.music.update(dt, this.tensionOf(state));
   }
 
@@ -109,6 +121,7 @@ export class Director {
     this.later = [];
     this.lastGrunt.clear();
     this.steps.reset();
+    this.ambience.stopAlarms();
     this.heatOfBattle = 0;
   }
   private excite(amount: number): void {
@@ -117,15 +130,15 @@ export class Director {
   private at(sound: SoundId, pos: Vec2, options: PlayOptions = {}, reach?: number): void {
     this.engine.play(sound, { ...options, at: this.space.place(pos, reach) });
   }
-  private schedule(state: GameState, delay: number, unitId: EntityId, sound: SoundId, gain = 1, onlyReloading = false): void {
-    this.later.push({ at: state.time.now + delay, unitId, sound, gain, onlyReloading });
+  private schedule(state: GameState, delay: number, unitId: EntityId, sound: SoundId, gain = 1, condition?: Later['while']): void {
+    this.later.push({ at: state.time.now + delay, unitId, sound, gain, while: condition });
   }
   private playLater(state: GameState, gameTime: number): void {
     if (!this.later.length) return;
     this.later = this.later.filter((item) => {
       if (item.at > gameTime) return true;
       const unit = unitById(state, item.unitId);
-      if (unit?.life === 'actif' && (!item.onlyReloading || unit.action === 'recharge')) this.at(item.sound, unit.pos, { gain: item.gain });
+      if (unit?.life === 'actif' && (!item.while || item.while(unit))) this.at(item.sound, unit.pos, { gain: item.gain });
       return false;
     });
   }
@@ -147,15 +160,20 @@ export class Director {
     const loud = Math.min(1.1, Math.max(0.3, e.noise / WEAPONS[e.weapon].noise));
     const cutoff = loud < 0.95 ? 1200 + 9000 * loud * loud : 20000;
     this.engine.play(SHOT_SOUND[e.weapon], { at: place, gain: 0.45 + 0.55 * loud, cutoff });
-    this.engine.duck(0.5 * place.gain);
-    this.excite(e.weapon === 'fusil_pompe' ? 0.12 : 0.05);
+    this.engine.duck(0.35 + 0.35 * place.gain);
+    this.excite((e.weapon === 'fusil_pompe' || e.weapon === 'precision' ? 0.12 : 0.05) * Math.min(1, place.gain * 2.5));
 
     const shell: SoundId = e.weapon === 'fusil_pompe' ? 'douille_cartouche' : 'douille';
     if (e.weapon === 'fusil_pompe') {
       const ammo = unitById(state, e.shooterId)?.weapon.ammo ?? 1;
       if (ammo > 0) this.schedule(state, 0.42, e.shooterId, 'pompe');
     }
-    if (place.gain > 0.45) this.at(shell, e.from, { delay: e.weapon === 'fusil_pompe' ? 0.85 : rand(0.32, 0.45) });
+    if (e.weapon === 'precision') this.schedule(state, 0.75, e.shooterId, 'verrou');
+    // Le revolver garde ses douilles ; le fusil de précision les rend au verrou.
+    if (place.gain > 0.45 && e.weapon !== 'revolver') {
+      const delay = e.weapon === 'fusil_pompe' ? 0.85 : e.weapon === 'precision' ? 1.25 : rand(0.32, 0.45);
+      this.at(shell, e.from, { delay, pitch: e.weapon === 'fusil_assaut' ? 0.82 : e.weapon === 'precision' ? 0.72 : 1 });
+    }
 
     // Gerbe de plombs : trois impacts suffisent, un par surface d'abord.
     const seen = new Set<string>();
@@ -168,8 +186,7 @@ export class Director {
       seen.add(hit.surface);
       count++;
       const delay = Math.hypot(hit.to.x - e.from.x, hit.to.z - e.from.z) / BULLET_SPEED + 0.004 + (repeat ? rand(0.006, 0.02) : 0);
-      const surface = hit.surface === 'vehicule' || hit.surface === 'bouclier' ? 'couverture' : hit.surface;
-      this.at(`impact_${surface}`, hit.to, { delay, gain: repeat ? 0.5 : 1 });
+      this.at(`impact_${hit.surface}`, hit.to, { delay, gain: repeat ? 0.5 : 1 });
       if ((hit.surface === 'mur' || hit.surface === 'sol') && Math.random() < 0.1) this.at('ricochet', hit.to, { delay: delay + 0.005 });
     }
 
@@ -196,10 +213,13 @@ export class Director {
     if (e.weapon === 'fusil_pompe') {
       const unit = unitById(state, e.unitId);
       const shells = Math.max(1, Math.min(8, unit ? Math.min(unit.weapon.magSize - unit.weapon.ammo, unit.weapon.reserve || 8) : 5));
-      for (let i = 0; i < shells; i++) this.schedule(state, e.duration * (0.1 + (0.8 * i) / shells), e.unitId, 'cartouche', 1, true);
+      for (let i = 0; i < shells; i++) this.schedule(state, e.duration * (0.1 + (0.8 * i) / shells), e.unitId, 'cartouche', 1, reloading);
+    } else if (e.weapon === 'revolver') {
+      this.schedule(state, e.duration * 0.08, e.unitId, 'chargeur_sort', 0.8, reloading);
+      for (let i = 0; i < 4; i++) this.schedule(state, e.duration * (0.25 + 0.13 * i), e.unitId, 'cartouche', 0.8, reloading);
     } else {
-      this.schedule(state, e.duration * 0.12, e.unitId, 'chargeur_sort', 1, true);
-      this.schedule(state, e.duration * 0.62, e.unitId, 'chargeur_entre', 1, true);
+      this.schedule(state, e.duration * 0.12, e.unitId, 'chargeur_sort', 1, reloading);
+      this.schedule(state, e.duration * 0.62, e.unitId, 'chargeur_entre', 1, reloading);
     }
   }
 
@@ -210,9 +230,10 @@ export class Director {
       case 'shot': return this.onShot(e, state);
       case 'dry_fire': return this.at('arme_vide', e.pos);
       case 'reload_started': return this.onReload(e, state);
-      case 'reload_finished': return this.at(e.weapon === 'fusil_pompe' ? 'pompe' : 'culasse', e.pos);
+      case 'reload_finished': return this.at(e.weapon === 'fusil_pompe' ? 'pompe' : e.weapon === 'revolver' ? 'barillet' : e.weapon === 'precision' ? 'verrou' : 'culasse', e.pos);
       case 'melee': {
         this.excite(0.08);
+        if (e.weapon === 'couteau') return e.hit ? this.at('coup_couteau', e.targetPos) : this.at('souffle_lame', e.pos);
         if (!e.hit) return this.at('souffle_batte', e.pos);
         if (e.weapon === 'batte') this.at('souffle_batte', e.pos, { gain: 0.6 });
         return this.at(e.weapon === 'poings' ? 'coup_poing' : 'coup_batte', e.targetPos, { delay: 0.01 });
@@ -231,12 +252,17 @@ export class Director {
       }
       case 'unit_down':
         this.at('chute', e.pos, { delay: 0.12 });
-        if (e.faction === 'equipe') engine.play('alerte_chute', { delay: 0.1, priority: 5 });
+        if (e.faction === 'equipe') engine.alert('alerte_chute', { delay: 0.1 });
         return;
       case 'unit_died':
-        if (e.faction === 'equipe') engine.play('mort_equipe', { priority: 5 });
+        if (e.faction === 'equipe') engine.alert('mort_equipe');
         return;
-      case 'unit_panicked': return this.grunt(unitById(state, e.unitId), e.pos, false);
+      case 'unit_panicked': {
+        const unit = unitById(state, e.unitId);
+        if (unit?.faction === 'civil') return this.crowd.cry(e.pos, unit.model.startsWith('passante'), this.heatOfBattle);
+        return this.grunt(unit, e.pos, false);
+      }
+      case 'smoke_started': return this.at('fumigene', e.pos);
       case 'heal_started': return this.at('soin', e.pos);
       case 'unit_stabilized': case 'unit_healed': case 'unit_revived':
         // Les ennemis ne se soignent pas sous les oreilles du joueur.
@@ -248,12 +274,13 @@ export class Director {
 
       // --- IA
       case 'enemy_spotted':
-        if (unitById(state, e.unitId)?.faction === 'equipe') { this.excite(0.1); engine.play('repere'); }
+        if (unitById(state, e.unitId)?.faction === 'equipe') { this.excite(0.1); engine.alert('repere'); }
         return;
       case 'bark': return e.kind === 'repere' ? this.at('sifflet', e.pos, { gain: 0.6 }, 20) : undefined;
       case 'reinforcements_called': return this.at('sifflet', e.pos, {}, 25);
-      case 'witness_reported': return engine.play('telephone', { at: { ...this.space.place(e.pos, 25), wet: 0 } });
+      case 'witness_reported': case 'crowd_reported': return engine.play('telephone', { at: { ...this.space.place(e.pos, 25), wet: 0 } });
       case 'gang_broken': return engine.play('progres');
+      case 'boss_engaged': return engine.alert('chef', { delay: 0.2 });
 
       // --- Monde
       case 'mission_started':
@@ -272,18 +299,45 @@ export class Director {
       case 'prop_added': return e.asset === 'voiture_police' ? this.at('freinage', e.pos, {}, 25) : undefined;
       case 'container_opened': {
         const kind = state.mission?.containers.find((c) => c.id === e.containerId)?.kind ?? 'caisse';
-        this.at(kind === 'corps' ? 'tissu' : kind === 'vitrine_bijoux' || kind === 'caisse_contrebande' || kind === 'caisse_fonds' ? 'ouvre_caisse' : `ouvre_${kind}`, e.pos);
+        this.at(kind === 'corps' ? 'tissu' : `ouvre_${kind}`, e.pos);
         if (e.loot.money > 0) engine.play('argent', { delay: 0.3, gain: 0.8 });
-        return this.loot(e.loot.items, kind === 'coffre_fort' ? 0.65 : 0.4);
+        return this.loot(e.loot.items, kind === 'coffre_fort' || kind === 'caisse_contrebande' || kind === 'caisse_fonds' ? 0.65 : 0.4);
       }
-      case 'police_level_changed': return engine.play(e.to > e.from ? 'police_monte' : 'police_baisse');
+      case 'police_level_changed': return e.to > e.from ? engine.alert('police_monte') : engine.play('police_baisse');
       case 'mission_ended':
         this.later = [];
+        this.ambience.stopAlarms();
         return e.quiet ? engine.play('porte') : engine.play(e.outcome, { priority: 5 });
       case 'street_captured': case 'street_defended': return engine.play('jalon', { delay: state.phase === 'bilan' ? 1.6 : 0 });
       case 'street_lost': return engine.play('depart');
-      case 'street_attack_warning': return engine.play('alarme', { priority: 5 });
+      case 'street_attack_warning': return engine.alert('alarme');
       case 'bribe_paid': return engine.play('argent');
+      case 'alarm_started':
+        this.excite(0.15);
+        engine.duck(0.5, 1.2);
+        return this.ambience.alarmStarted(e.pos, e.duration);
+      // Une rue prise sonne déjà dans la même image.
+      case 'relay_opened': return engine.play('relais', { delay: batch.some((o) => o.type === 'street_captured') ? 1.5 : 0 });
+      case 'district_controlled': return engine.play('victoire', { delay: batch.some((o) => o.type === 'street_captured') ? 2 : 0, priority: 5 });
+      case 'district_lost': case 'shop_lost': return engine.play('depart');
+      case 'shop_deal': return engine.play(e.accepted ? 'argent' : 'refus');
+      case 'shop_called': return engine.alert('appel');
+
+      // --- Ville
+      case 'street_event_started': return engine.play('evenement');
+      case 'clash_started': return engine.play('evenement', { pitch: 0.75 });
+      case 'street_event_ended': return e.success ? engine.play('progres') : undefined;
+
+      // --- Véhicules
+      case 'lock_forced':
+        for (let t = 0.15; t < e.duration - 0.2; t += rand(0.55, 0.95)) this.schedule(state, t, e.unitId, 'crochetage', rand(0.7, 1), atTheDoor);
+        return;
+      case 'vehicle_boarded':
+        if (e.stolen && e.seat === 0 && vehicleById(state, e.vehicleId)?.model === 'voiture_luxe') this.ambience.carAlarmStarted(e.vehicleId, e.pos);
+        return void this.vehicles.onEvent(e, state, this.heatOfBattle);
+      case 'vehicle_exploded':
+        this.excite(0.35 * this.space.place(e.pos, 30).gain);
+        return void this.vehicles.onEvent(e, state, this.heatOfBattle);
 
       // --- Gestion
       case 'resources_changed':
@@ -307,7 +361,8 @@ export class Director {
       // --- Simulation
       case 'pause_changed': return engine.play(e.paused ? 'pause' : 'reprise');
       case 'command_rejected': return engine.play('refus');
-      default: return;
+      default:
+        if (!this.vehicles.onEvent(e, state, this.heatOfBattle)) this.crowd.onEvent(e, this.heatOfBattle);
     }
   }
 }

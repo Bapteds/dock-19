@@ -1,9 +1,15 @@
 /**
- * Météo, événements de rue, guerre des gangs. Propriétaire : dev-sauvegarde. Vide pour l'instant.
+ * Météo, événements de rue, guerre des gangs. Propriétaire : dev-sauvegarde.
  * Seul module à écrire dans `state.city`. Contrat complet : docs/ARCHITECTURE.md, « Vie de la ville ».
  */
 import { CITY } from '../../data';
 import type { CityCommand, CityState, GameState, RejectReason, SimContext } from '../types';
+import { leaveClash, stepClash } from './clash';
+import { PERIOD, RETRY, stepDismissed, townMission } from './common';
+import { applyAnswer, checkAnswer, leaveEvents, stepEvents, sweepEvents } from './events';
+import { stepWeather } from './weather';
+
+export { weatherMult } from './weather';
 
 /** `now` : heure de la partie, pour qu'une ancienne sauvegarde ne reçoive pas tout en retard d'un coup. */
 export function newCity(now: number): CityState {
@@ -13,21 +19,50 @@ export function newCity(now: number): CityState {
   };
 }
 
-/** Un pas, après `world` et avant `economy`. */
-export function stepCity(_ctx: SimContext): void {}
+/** Mission du menu : le temps de la ville s'arrête, sans un seul tirage. Le combat se joue comme en V1. */
+function freeze(city: CityState, dt: number): void {
+  city.weather.changesAt += dt;
+  city.nextEventAt += dt;
+  city.nextClashAt += dt;
+  if (city.clash) {
+    city.clash.startedAt += dt;
+    city.clash.endsAt += dt;
+  }
+}
 
-/** Effet du temps qu'il fait, mélangé pendant une transition. 1 = pluie normale, et toujours 1 en mission du menu. Pour `ai`, `combat`, `traffic`, `crowd`. */
-export function weatherMult(state: GameState, key: 'sightMult' | 'noiseMult' | 'gripMult' | 'walkersMult'): number {
-  if (state.mission && !state.mission.sortie) return 1;
-  const { current, next, changesAt } = state.city.weather;
-  const from = CITY.weather.types[current][key];
-  const t = (state.time.now - changesAt) / CITY.weather.transition;
-  return t <= 0 ? from : from + (CITY.weather.types[next][key] - from) * Math.min(1, t);
+/** Un pas, après `world` et avant `economy`. */
+export function stepCity(ctx: SimContext): void {
+  const { state } = ctx;
+  const { city, time } = state;
+  sweepEvents(state);
+  const mission = townMission(state);
+  if (city.memo.sortie !== undefined && city.memo.sortie !== mission?.id) {
+    leaveEvents(ctx);
+    leaveClash(state);
+    delete city.memo.partants;
+    delete city.memo.sortie;
+  }
+  if (state.mission && !state.mission.sortie) {
+    freeze(city, ctx.dt);
+    return;
+  }
+  stepWeather(ctx);
+  if (mission && city.memo.sortie === undefined) {
+    city.memo.sortie = mission.id;
+    // Rien ne tombe sur l'équipe au moment où elle passe la porte.
+    city.nextEventAt = Math.max(city.nextEventAt, time.now + RETRY);
+  }
+  if (time.tick % PERIOD) return;
+  if (mission) {
+    stepEvents(ctx, mission);
+    stepDismissed(ctx, mission);
+  }
+  stepClash(ctx);
 }
 
 export function checkCityCommand(state: GameState, command: CityCommand): RejectReason | null {
-  return state.city.events.some((e) => e.id === command.eventId) ? 'pas_encore_disponible' : 'introuvable';
+  return checkAnswer(state, command);
 }
 export function applyCityCommand(ctx: SimContext, command: CityCommand): RejectReason | null {
-  return checkCityCommand(ctx.state, command);
+  return applyAnswer(ctx, command);
 }

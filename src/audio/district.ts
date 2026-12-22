@@ -1,0 +1,95 @@
+/** Couleur sonore de chaque quartier : nappes qui se fondent d'un quartier à l'autre, et bruits lointains. */
+import type { Frame } from '../app/api';
+import { districtAt, rectCenter } from '../core/query';
+import { DISTRICT_IDS, type DistrictId, type MapDef, type Vec2 } from '../core/types';
+import { rand } from './dsp';
+import { LoopVoice, type Engine } from './engine';
+import type { SoundId } from './sounds';
+import type { Space } from './space';
+
+/** Constante de temps du passage d'un quartier à l'autre : complet en six secondes environ. */
+const BLEND = 2;
+const WATER_RANGE = 60;
+const CLUB_RANGE = 75;
+
+interface Far { sound: SoundId; weight: number; gain: number; cutoff: number }
+const FAR: Record<DistrictId, { every: [number, number]; sounds: Far[] }> = {
+  banlieue: { every: [14, 34], sounds: [
+    { sound: 'aboiement', weight: 5, gain: 0.45, cutoff: 1500 }, { sound: 'volet', weight: 3, gain: 0.7, cutoff: 3000 }, { sound: 'train', weight: 2, gain: 0.8, cutoff: 1800 },
+  ] },
+  port: { every: [9, 24], sounds: [
+    { sound: 'conteneur', weight: 4, gain: 0.55, cutoff: 1600 }, { sound: 'grincement', weight: 4, gain: 0.6, cutoff: 2600 }, { sound: 'corne_brume', weight: 2, gain: 0.55, cutoff: 1100 },
+  ] },
+  centre: { every: [8, 20], sounds: [
+    { sound: 'klaxon_court', weight: 5, gain: 0.22, cutoff: 1000 }, { sound: 'klaxon_double', weight: 2, gain: 0.2, cutoff: 900 }, { sound: 'interpellation', weight: 3, gain: 0.6, cutoff: 2200 },
+  ] },
+};
+
+export class Districts {
+  private readonly weights: Record<DistrictId, number> = { banlieue: 0, port: 0, centre: 0 };
+  private readonly loops: Record<DistrictId, LoopVoice>;
+  private readonly water: LoopVoice;
+  private readonly club: LoopVoice;
+  private clubs: Vec2[] | null = null;
+  private farIn = rand(6, 14);
+
+  constructor(private readonly engine: Engine, private readonly space: Space) {
+    const bed = (id: DistrictId) => new LoopVoice(engine, id, engine.ambience, 0.3);
+    this.loops = { banlieue: bed('banlieue'), port: bed('port'), centre: bed('centre') };
+    this.water = new LoopVoice(engine, 'eau', engine.ambience, 0.3);
+    this.club = new LoopVoice(engine, 'club', engine.ambience, 0.3);
+  }
+
+  /** `fog` de 0 à 1 : la corne de brume revient plus souvent. `quiet` : ni combat ni pause, les lointains ont leur place. */
+  update(dt: number, frame: Frame | null, listener: Vec2, indoor: boolean, fog: number, quiet: boolean): void {
+    const here = frame ? districtAt(frame.map, listener) : null;
+    const k = 1 - Math.exp(-dt / BLEND);
+    const cutoff = indoor ? 700 : 20000;
+    const level = { banlieue: 0.13, port: 0.19, centre: 0.17 };
+    for (const id of DISTRICT_IDS) {
+      this.weights[id] += ((id === here ? 1 : 0) - this.weights[id]) * k;
+      if (this.weights[id] < 0.002) this.weights[id] = 0;
+      this.loops[id].set(level[id] * this.weights[id] * (indoor ? 0.6 : 1), 0, cutoff);
+    }
+    this.updateWater(frame?.map ?? null, listener, indoor);
+    this.updateClub(frame?.map ?? null, indoor);
+
+    if (!here || !quiet) return;
+    this.farIn -= dt * (here === 'port' ? 1 + fog : 1);
+    if (this.farIn > 0) return;
+    const { every, sounds } = FAR[here];
+    this.farIn = rand(...every);
+    const weigh = (f: Far) => f.weight * (f.sound === 'corne_brume' ? 1 + 4 * fog : 1);
+    let roll = rand(0, sounds.reduce((sum, f) => sum + weigh(f), 0));
+    const far = sounds.find((f) => (roll -= weigh(f)) <= 0) ?? sounds[0]!;
+    this.engine.play(far.sound, {
+      priority: 0, gain: far.gain * rand(0.6, 1) * (indoor ? 0.5 : 1),
+      at: { gain: 1, pan: rand(-0.7, 0.7), cutoff: indoor ? 600 : far.cutoff, wet: 1.6 },
+    });
+  }
+
+  private updateWater(map: MapDef | null, listener: Vec2, indoor: boolean): void {
+    let best: Vec2 | null = null, gap = WATER_RANGE;
+    for (const r of map?.water ?? []) {
+      const p = { x: Math.max(r.cx, Math.min(r.cx + r.w, listener.x)), z: Math.max(r.cz, Math.min(r.cz + r.d, listener.z)) };
+      const d = this.space.distance(p);
+      if (d < gap) { best = p; gap = d; }
+    }
+    if (!best) return this.water.set(0);
+    const place = this.space.place(best, 14);
+    this.water.set(0.36 * place.gain * Math.min(1, (WATER_RANGE - gap) / 20), place.pan, indoor ? 700 : Math.max(1200, place.cutoff));
+  }
+
+  /** On l'entend à travers les murs : jamais d'aigus, même devant la porte. */
+  private updateClub(map: MapDef | null, indoor: boolean): void {
+    if (!map) return this.club.set(0);
+    this.clubs ??= map.buildings.filter((b) => b.asset === 'casino').map((b) => rectCenter(b.rect));
+    let best: Vec2 | null = null, gap = CLUB_RANGE;
+    for (const p of this.clubs) {
+      const d = this.space.distance(p);
+      if (d < gap) { best = p; gap = d; }
+    }
+    if (!best) return this.club.set(0);
+    this.club.set(0.3 * (16 / (16 + gap)) * Math.min(1, (CLUB_RANGE - gap) / 25), this.space.pan(best) * 0.8, indoor ? 180 : 260 + 700 * Math.exp(-gap / 22));
+  }
+}

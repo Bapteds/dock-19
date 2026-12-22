@@ -3,7 +3,7 @@ import { POLICE, STREETS } from '../../data';
 import { spend } from '../economy';
 import { canAfford, noCost } from '../query';
 import { DISTRICT_IDS, SHOP_IDS, SITE_IDS, STREET_IDS, type Cost, type GameState, type MapDef, type RejectReason, type SimContext, type WorldCommand } from '../types';
-import { BANLIEUE } from './map';
+import { CITY } from './city';
 import { checkExtract, checkStart, extract, startMission, stepMission, stepStreets } from './missions';
 import { DISTRICT_PLAN } from './plan';
 import { addHeat, stepHeat } from './police';
@@ -23,7 +23,7 @@ export { objectiveText } from './missions';
 export { checkOnSite, placesOf } from './sortie';
 
 export function getMap(): MapDef {
-  return BANLIEUE;
+  return CITY;
 }
 
 /** Remplit les champs de `world` dans un état neuf (jauge, rues, braquage). */

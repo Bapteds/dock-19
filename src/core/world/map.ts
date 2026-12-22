@@ -1,5 +1,5 @@
 /**
- * Plan de la Banlieue, 94 × 90 cases. Propriétaire : dev-monde.
+ * La Banlieue, 94 × 90 cases : le coin (0, 0) de la ville, repris tel quel par `city.ts`. Propriétaire : dev-monde.
  * Emprises tirées de `src/data/assets.json`, plan expliqué dans docs/ASSETS.md.
  *
  *   x : 0-40 parcelles | 40-43 trottoir | 43-51 route | 51-54 trottoir | 54-94 parcelles
@@ -7,14 +7,14 @@
  */
 import { ASSETS } from '../../data';
 import type {
-  AssetId, BuildingPlacement, Cell, CellKind, CellRect, GroundKind, MapDef, MapObject, QuarterTurn,
+  AssetId, BuildingPlacement, Cell, CellKind, CellRect, GroundKind, HeistDef, HideoutDef, MapObject, QuarterTurn,
   StreetDef, StreetId, Vec2,
 } from '../types';
-import { DISTRICT_PLAN, STREET_PLAN, type NewStreetId } from './plan';
+import type { NewStreetId } from './plan';
 
-/** Rues de la V1, les seules construites sur cette carte. */
-type V1StreetId = Exclude<StreetId, NewStreetId>;
-const V1_STREETS: readonly V1StreetId[] = ['rue_acacias', 'rue_moulin', 'rue_gare'];
+/** Rues de la V1. */
+export type V1StreetId = Exclude<StreetId, NewStreetId>;
+export const V1_STREETS: readonly V1StreetId[] = ['rue_acacias', 'rue_moulin', 'rue_gare'];
 
 const W = 94;
 const D = 90;
@@ -259,29 +259,16 @@ function street(id: V1StreetId): StreetDef {
   };
 }
 
-/** Rue prévue mais pas encore construite : emplacement définitif, sans personne ni décor. Absente de `streetIds`. */
-function planned(id: NewStreetId): StreetDef {
-  const { band, area, capture } = STREET_PLAN[id];
-  return {
-    id, districtId: DISTRICT_PLAN.port.streets.includes(id) ? 'port' : 'centre', band, area, captureZone: capture,
-    playerSpawn: STREET_PLAN[id].relay.entrance, exitZone: STREET_PLAN[id].relay.home,
-    enemySpawns: [], reinforcementSpawns: [], policeSpawns: [], policeCarSlots: [], roadblockSlots: [],
-    civilianSpawns: [], patrol: [], containerSpots: [],
-  };
+export interface Suburb {
+  width: number; depth: number;
+  cells: CellKind[]; ground: GroundKind[];
+  buildings: BuildingPlacement[]; objects: MapObject[]; tiles: MapObject[];
+  streets: Record<V1StreetId, StreetDef>;
+  heist: HeistDef; hideout: HideoutDef;
 }
-
-export const BANLIEUE: MapDef = {
-  id: 'banlieue', width: W, depth: D, cells, ground, buildings, objects, tiles,
-  streetIds: V1_STREETS,
-  streets: {
-    rue_acacias: street('rue_acacias'), rue_moulin: street('rue_moulin'), rue_gare: street('rue_gare'),
-    quai_brumes: planned('quai_brumes'), rue_docks: planned('rue_docks'), rue_conteneurs: planned('rue_conteneurs'),
-    boulevard_lumiere: planned('boulevard_lumiere'), rue_casino: planned('rue_casino'), place_marche: planned('place_marche'),
-  },
-  districts: [{
-    id: 'banlieue', rect: { cx: 0, cz: 0, w: W, d: D }, streetIds: [...V1_STREETS], gang: 'frappes', boss: 'chef', bossStreet: 'rue_gare',
-  }],
-  relays: [], sites: [], shops: [], roads: { lanes: [], junctions: [], crosswalks: [] }, water: [], walkSpots: [],
+export const BANLIEUE: Suburb = {
+  width: W, depth: D, cells, ground, buildings, objects, tiles,
+  streets: { rue_acacias: street('rue_acacias'), rue_moulin: street('rue_moulin'), rue_gare: street('rue_gare') },
   heist: {
     buildingId: 'epicerie', streetId: 'rue_moulin',
     interior: { cx: 58, cz: 29, w: 10, d: 8 }, doors: DOORS,

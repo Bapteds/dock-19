@@ -2,14 +2,16 @@
  * Graphe Web Audio fixe : bus, réverbération, sortie, et un nombre fini de voix permanentes.
  * Jouer un son ne crée qu'une source éphémère, libérée par le navigateur à la fin.
  *
- * voix du monde + boucles -> monde -> étouffoir -> volume effets --+
+ * météo, quartier, foule, moteurs -> fond (s'efface sous les tirs et les alertes) -> monde
+ * voix du monde + sirènes, feux, alarmes -> monde -> étouffoir -> volume effets --+
  * interface ----------------------------------> volume effets -----+-> compresseur -> écrêteur doux -> général
  * notes -> musique -> étouffoir -> volume musique -----------------+
  */
 import { Sketch, midi, rand } from './dsp';
+import type { SoundDef } from './kit';
 import {
   LOOPS, LOOP_IDS, NOTES, NOTE_IDS, SOUNDS, SOUND_IDS, streetImpulse,
-  type LoopId, type NoteId, type SoundDef, type SoundId,
+  type LoopId, type NoteId, type SoundId,
 } from './sounds';
 
 const WORLD_VOICES = 28;
@@ -32,6 +34,13 @@ export class Glide {
     const t = this.ctx.currentTime;
     this.param.cancelScheduledValues(t);
     this.param.setTargetAtTime(value, t, tau);
+  }
+  /** Sans glissement : seulement quand rien ne sonne. */
+  jump(value: number): void {
+    this.target = value;
+    const t = this.ctx.currentTime;
+    this.param.cancelScheduledValues(t);
+    this.param.setValueAtTime(value, t);
   }
 }
 
@@ -60,7 +69,7 @@ export class LoopVoice {
   private source: AudioBufferSourceNode | null = null;
   private silentSince = 0;
 
-  constructor(private readonly engine: Engine, private readonly id: LoopId, out: AudioNode, private readonly tau = 0.12) {
+  constructor(private readonly engine: Engine, private id: LoopId, out: AudioNode, private readonly tau = 0.12) {
     const { ctx } = engine;
     this.filter = ctx.createBiquadFilter();
     this.gain = ctx.createGain();
@@ -71,6 +80,17 @@ export class LoopVoice {
       pan: new Glide(this.pan.pan, ctx, 0),
       cutoff: new Glide(this.filter.frequency, ctx, 20000),
     };
+  }
+
+  /** Vrai quand la voix est éteinte et sa source rendue. */
+  get idle(): boolean {
+    return this.source === null;
+  }
+  /** Autre matière, une fois la voix éteinte. Place aussi les réglages d'un coup : rien ne glisse depuis l'ancien objet. */
+  use(id: LoopId, pan: number, cutoff: number): void {
+    this.id = id;
+    this.glides.pan.jump(pan);
+    this.glides.cutoff.jump(Math.min(cutoff, 20000));
   }
 
   set(level: number, pan = 0, cutoff = 20000, rate = 1): void {
@@ -85,7 +105,7 @@ export class LoopVoice {
       this.source.loop = true;
       this.source.connect(this.filter);
       this.source.start(now, rand(0, buffer.duration));
-    } else if (!audible && this.source && now - this.silentSince > 1.5) {
+    } else if (!audible && this.source && now - this.silentSince > Math.max(0.8, this.tau * 8)) {
       this.source.stop();
       this.source.disconnect();
       this.source = null;
@@ -100,8 +120,9 @@ export class LoopVoice {
 export class Engine {
   /** Sons placés dans la rue. */
   readonly world: GainNode;
-  /** Pluie et rumeur : s'effacent un instant sous les tirs. */
+  /** Tout le fond : météo, quartier, foule, moteurs. S'efface un instant sous les tirs et les alertes. */
   readonly ambience: GainNode;
+  private readonly bedLevel: Glide;
   private readonly send: GainNode;
   private readonly master: Glide;
   private readonly sfxVolume: Glide;
@@ -119,6 +140,8 @@ export class Engine {
   private readonly lastStart = new Map<SoundId, number>();
   private readonly lastVariant = new Map<SoundId, number>();
   private readonly pending: (() => void)[];
+  private duckUntil = 0;
+  private duckDepth = 0;
 
   constructor(readonly ctx: BaseAudioContext) {
     const gain = (value = 1) => {
@@ -158,7 +181,9 @@ export class Engine {
     this.world = gain();
     this.world.connect(worldFilter).connect(sfx).connect(compressor);
     this.ambience = gain();
-    this.ambience.connect(this.world);
+    const bed = gain();
+    this.ambience.connect(bed).connect(this.world);
+    this.bedLevel = new Glide(bed.gain, ctx, 1);
     this.send = gain();
     const reverb = ctx.createConvolver();
     const [left, right] = streetImpulse(ctx.sampleRate);
@@ -342,13 +367,29 @@ export class Engine {
     this.start(this.musicVoices, this.noteBuffer(id), time, 1, level, pan, cutoff, echo, rate);
   }
 
-  /** La pluie s'efface un court instant : le tir paraît plus fort sans l'être. */
-  duck(depth: number): void {
+  /** Son vital de l'interface : le fond s'efface pour le laisser passer. */
+  alert(id: SoundId, options: PlayOptions = {}): void {
+    this.play(id, { priority: 5, ...options });
+    this.duck(0.45, 0.5 + (options.delay ?? 0));
+  }
+
+  /** Niveau durable du fond : plus bas pendant un combat. */
+  bed(level: number): void {
+    this.bedLevel.to(level, 0.6);
+  }
+
+  /** Le fond s'efface pendant `hold` secondes : le tir paraît plus fort sans l'être. */
+  duck(depth: number, hold = 0.09): void {
+    const now = this.ctx.currentTime;
+    // Un petit coup ne relève pas le fond qu'une explosion vient d'abaisser.
+    if (now < this.duckUntil && depth < this.duckDepth) return;
+    this.duckUntil = now + hold;
+    this.duckDepth = depth;
     const { gain } = this.ambience;
     const t = this.ctx.currentTime;
     gain.cancelScheduledValues(t);
     gain.setTargetAtTime(1 - depth, t, 0.008);
-    gain.setTargetAtTime(1, t + 0.09, 0.22);
+    gain.setTargetAtTime(1, t + hold, 0.22);
   }
 
   mix(volumes: { master: number; sfx: number; music: number }, world: { gain: number; cutoff: number }, music: { gain: number; cutoff: number }): void {
@@ -363,5 +404,21 @@ export class Engine {
   }
   silence(): void {
     this.master.to(0, 0.015);
+  }
+}
+
+/** Réserve de départs : une rafale, puis un débit. Empêche quarante klaxons de partir ensemble. */
+export class Quota {
+  private left: number;
+  private last = 0;
+  constructor(private readonly max: number, private readonly perSecond: number) {
+    this.left = max;
+  }
+  take(now: number): boolean {
+    this.left = Math.min(this.max, this.left + Math.max(0, now - this.last) * this.perSecond);
+    this.last = now;
+    if (this.left < 1) return false;
+    this.left--;
+    return true;
   }
 }

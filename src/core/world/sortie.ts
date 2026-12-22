@@ -8,10 +8,10 @@ import { isManAvailable } from '../economy';
 import { distance, inRect, isActive, newId, rectCenter, rectDistance, streetAt, unitById } from '../query';
 import {
   STREET_IDS,
-  type ActionKind, type CellRect, type GameEvent, type GameState, type MissionOutcome, type MissionState, type Place, type RejectReason,
+  type ActionKind, type BuildingPlacement, type GameEvent, type GameState, type MissionOutcome, type MissionState, type Place, type RejectReason,
   type SimContext, type StreetFront, type StreetId, type Unit, type Vec2, type WorldCommand,
 } from '../types';
-import { BANLIEUE } from './map';
+import { CITY, frontPoint } from './city';
 import {
   OBJECTIVES, captureStreet, goLoud, loseStreet, scheduleAttack, setStage, sweepLoot,
 } from './missions';
@@ -27,7 +27,7 @@ const standingTeam = (mission: MissionState): Unit[] => mission.units.filter((u)
 // ---------------------------------------------------------------------------
 
 export function checkSortieStart(streetId: StreetId): RejectReason | null {
-  return streetId === BANLIEUE.hideout.streetId ? null : 'introuvable';
+  return streetId === CITY.hideout.streetId ? null : 'introuvable';
 }
 
 function newFront(): StreetFront {
@@ -163,19 +163,19 @@ export function applySortieCommand(ctx: SimContext, c: SortieCommand): void {
 
 /** Un homme debout est autour de la zone de cette rue : il participe à la prise ou à la défense. */
 export function inActionRange(mission: MissionState, streetId: StreetId): boolean {
-  const centre = rectCenter(BANLIEUE.streets[streetId].captureZone);
+  const centre = rectCenter(CITY.streets[streetId].captureZone);
   return standingTeam(mission).some((u) => distance(u.pos, centre) <= MISSIONS.sortie.actionRange);
 }
 
-function lotOf(streetId: StreetId): CellRect {
-  return BANLIEUE.buildings.find((b) => b.businessLot === streetId)!.rect;
+function lotOf(streetId: StreetId): BuildingPlacement {
+  return CITY.buildings.find((b) => b.businessLot === streetId)!;
 }
 
 /** Récolter, ouvrir ou améliorer un business en ville : au calme, un homme debout devant le local. */
 export function checkOnSite(state: GameState, streetId: StreetId): RejectReason | null {
   const mission = state.mission;
   if (!mission?.sortie || mission.outcome) return 'mauvaise_phase';
-  const lot = lotOf(streetId);
+  const lot = lotOf(streetId).rect;
   if (!standingTeam(mission).some((u) => rectDistance(u.pos, lot) <= MISSIONS.sortie.interactDistance)) return 'hors_de_portee';
   return mission.kind === 'sortie' && mission.stage === 'approche' ? null : 'pas_au_calme';
 }
@@ -184,7 +184,7 @@ export function checkOnSite(state: GameState, streetId: StreetId): RejectReason 
 export function placesOf(state: GameState): Place[] {
   const mission = state.mission;
   if (!mission?.sortie || mission.outcome) return [];
-  const { heist, hideout, streets } = BANLIEUE;
+  const { heist, hideout, streets } = CITY;
   const team = standingTeam(mission);
   const door = { x: heist.doors[0].cx + 0.5, z: heist.doors[0].cz + 0.5 };
   const reach = MISSIONS.sortie.interactDistance;
@@ -195,13 +195,13 @@ export function placesOf(state: GameState): Place[] {
       near: team.some((u) => inRect(u.pos, heist.interior) || distance(u.pos, door) <= reach),
     },
   ];
-  for (const streetId of BANLIEUE.streetIds) {
+  for (const streetId of CITY.streetIds) {
     const { owner, attack } = state.streets[streetId];
     if (owner === 'joueur') {
       const lot = lotOf(streetId);
       places.push({
-        kind: 'local', streetId, pos: { x: lot.cx + lot.w / 2, z: lot.cz + lot.d + 1 },
-        near: team.some((u) => rectDistance(u.pos, lot) <= reach),
+        kind: 'local', streetId, pos: frontPoint(lot, 1),
+        near: team.some((u) => rectDistance(u.pos, lot.rect) <= reach),
       });
       if (attack?.warned) {
         places.push({ kind: 'rue', streetId, pos: rectCenter(streets[streetId].captureZone), near: inActionRange(mission, streetId) });
@@ -379,6 +379,9 @@ function stepRescue(ctx: SimContext, mission: MissionState): void {
 
 /** Un pas de sortie, avant les objectifs de l'action en cours. */
 export function stepSortie(ctx: SimContext, mission: MissionState): void {
+  // Sortie commencée sur la carte de la V1 : la ville s'est agrandie depuis.
+  const { width: w, depth: d } = ctx.map;
+  if (mission.area.w !== w || mission.area.d !== d) mission.area = { cx: 0, cz: 0, w, d };
   stepRescue(ctx, mission);
   if (mission.kind === 'sortie') {
     const team = standingTeam(mission);

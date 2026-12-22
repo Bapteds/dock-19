@@ -180,15 +180,19 @@ _POLICE = {
     '0': '75557', '1': '26222', '2': '71747', '3': '71317', '4': '55711', '5': '74717', '6': '74757', '7': '71122', '8': '75757', '9': '75717', ' ': '00000', '-': '00700',
 }
 _POLICE['A'] = '75755'
+_LARGES = {'N': '9DB99'}  # 4 colonnes, en hexadécimal
 
 
 def texte(quad, mot, u0, u1, v0, v1, color, off=0.012, neon=False):
     """Lettres en pixels 3 x 5, regroupées en rectangles, réunies en un seul maillage."""
     P = _pose(quad, off)
-    total = len(mot) * 4 - 1
+    total = sum(5 if ch in _LARGES else 4 for ch in mot) - 1
     verts, faces = [], []
-    for k, ch in enumerate(mot):
-        pris = {(c, r) for r, bits in enumerate(_POLICE[ch]) for c in range(3) if int(bits) >> (2 - c) & 1}
+    debut_lettre = 0
+    for ch in mot:
+        n_col = 4 if ch in _LARGES else 3
+        k, debut_lettre = debut_lettre, debut_lettre + n_col + 1
+        pris = {(c, r) for r, bits in enumerate(_LARGES.get(ch) or _POLICE[ch]) for c in range(n_col) if int(bits, 16) >> (n_col - 1 - c) & 1}
         while pris:
             c, r = min(pris, key=lambda p: (p[1], p[0]))
             w = h = 1
@@ -202,7 +206,7 @@ def texte(quad, mot, u0, u1, v0, v1, color, off=0.012, neon=False):
                 w = 1
             pris -= {(c + i, r + j) for i in range(w) for j in range(h)}
             cu, cv = (u1 - u0) / total, (v1 - v0) / 5
-            x0, x1 = u0 + (k * 4 + c) * cu, u0 + (k * 4 + c + w) * cu
+            x0, x1 = u0 + (k + c) * cu, u0 + (k + c + w) * cu
             y1, y0 = v1 - r * cv, v1 - (r + h) * cv
             n = len(verts)
             verts += [P(x0, y0), P(x1, y0), P(x1, y1), P(x0, y1)]

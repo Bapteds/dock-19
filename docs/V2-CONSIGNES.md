@@ -256,3 +256,29 @@ Formes, couleurs, enseignes et détails : `DIRECTION-V2.md`, partie 5. Dimension
 - **blender-personnages** : bonnets et chapeaux attachés à l'os de la tête, 60 triangles environ. `docker_1` sans crête ; `famille_1` avec chapeau clair, sinon il ressemble à `homme_main_1`.
 
 Chaque modèle : vérifier un rendu, exporter par `npm run asset -- <script>`, ne pas toucher aux entrées des autres dans `manifest.json`.
+
+---
+
+## Demandes reçues pendant la vague A
+À traiter en vague B par l'agent nommé. Elles complètent sa partie ci-dessus.
+
+De dev-sauvegarde (météo, événements et guerre écrits, essayés sur la carte V1 seulement) :
+- **dev-monde** : lire `clash_ended` dans `ctx.lastEvents` pour changer `streets[].gang` ; filtrer par `gang` les guetteurs et les adversaires d'une prise ; ne pas compter la police d'une `descente` dans `policeMet` ni `unseenFor` ; garantir un objet dans la caisse `city.memo.indic_caisse`.
+- **dev-ia** : `vendeur`, `indic`, `recrue` et `commercant` restent sur place ; faire se battre les deux camps de `event.unitIds` (`memo.camp` = taille du premier), surtout pour `descente` (police contre gang) ; `sameSide` et le moral tiennent compte de `gang`.
+- **dev-economie** : sur `street_event_ended` réussi, verser argent et influence, ajouter `event.recruit` à `recruits`, compter `evenements_saisis`. Réputation `eventHelped` lue dans `ctx.lastEvents`. Exporter `addItem` et `createRecruit(ctx)`.
+- **dev-combat** : `spawnVehicle` accepte `voiture_luxe` en `ambiant` et `gare`.
+- **dev-ui** : afficher `indic_x` et `indic_z` sur la carte.
+- **dev-sauvegarde**, passe 2 : `src/data/city.json` reçoit le nouvel essai (30 s), la distance « sur place » (25 m), la taille minimale d'un camp (2) et le délai de début de partie (300 s). Autorisé à modifier `city.json` et son type pour ces quatre clés.
+
+De dev-son (sons écrits, essayés sur un état factice) :
+- **dev-combat** : émettre `lock_forced` au début du forçage (le son couvre `duration`) et remplir `Vehicle.siren`.
+- **dev-economie** : regrouper `crowd_scared`, avec un vrai `count`.
+
+Pour tous : le dossier temporaire est commun, chacun range ses fichiers dans un sous-dossier à son nom et ne touche pas à celui des autres.
+
+De dev-monde (passe 1 livrée : `getMap()` rend la ville) :
+- **Tous** : un feu est lié au croisement qui contient son mât ; `rot` 0 ou 2 = axe x, 1 ou 3 = axe z.
+- **dev-economie** : les `walkSpots` avec `seat` sont sur le siège, donc case non marchable.
+- **dev-combat** : la rue de la Gare n'a pas de voie (murets sur la chaussée). Vitesses de voie dans `plan.ts` (`LANE_SPEED`).
+- Guetteurs et passants n'existent qu'à moins de 55 m de l'équipe, à cause du plafond de 30 unités.
+- **equilibrage** : Conteneurs et Casino ne sont pas prenables avec l'équipe de départ, à vérifier.

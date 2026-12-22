@@ -74,6 +74,24 @@ export interface ToneLayer {
   vibrato?: { rate: number; depth: number };
 }
 
+/** Voix : source glottique passée dans des formants. Cris, rires, rumeur de foule, chiens. */
+export interface VoiceLayer {
+  at?: number;
+  gain: number;
+  attack: number;
+  hold: number;
+  decay: number;
+  from: number;
+  to?: number;
+  sweep?: number;
+  /** [fréquence au départ, à la fin, niveau, Q]. */
+  formants: readonly (readonly [number, number, number, number])[];
+  /** Part de souffle, 0 à 1. */
+  breath?: number;
+  /** Tremblement irrégulier de la hauteur, en fraction. */
+  rough?: number;
+}
+
 export class Sketch {
   readonly data: Float32Array<ArrayBuffer>;
   readonly rate: number;
@@ -165,6 +183,59 @@ export class Sketch {
     return this;
   }
 
+  voice(layer: VoiceLayer): this {
+    const { data, rate } = this;
+    const table = whiteNoise();
+    const { at = 0, gain, attack, hold, decay, from, to = from, sweep = 0.1, formants, breath = 0.15, rough = 0.02 } = layer;
+    const start = Math.max(0, Math.floor(at * rate));
+    const length = attack + hold + decay * 7;
+    const end = Math.min(data.length, start + Math.ceil(length * rate));
+    const attackN = attack * rate;
+    const holdN = attackN + hold * rate;
+    const fall = Math.exp(-1 / (decay * rate));
+    const glide = Math.exp(-1 / (sweep * rate));
+    const bands = formants.map(([a, b, level, q]) => ({ a, b, level, k: 1 / q, ic1: 0, ic2: 0, a1: 0, a2: 0, a3: 0 }));
+    let cursor = Math.floor(Math.random() * NOISE_SIZE);
+    let extra = from - to, env = 1, phase = 0, wobble = 0;
+    for (let i = start; i < end; i++) {
+      const n = i - start;
+      if ((n & 15) === 0) {
+        wobble = wobble * 0.9 + (Math.random() - 0.5) * rough;
+        const t = Math.min(1, n / rate / (attack + hold + decay));
+        for (const b of bands) {
+          const g = Math.tan((Math.PI * Math.min(rate * 0.45, b.a + (b.b - b.a) * t)) / rate);
+          b.a1 = 1 / (1 + g * (g + b.k));
+          b.a2 = g * b.a1;
+          b.a3 = g * b.a2;
+        }
+      }
+      const step = ((to + extra) * (1 + wobble)) / rate;
+      extra *= glide;
+      phase += step;
+      if (phase >= 1) phase -= 1;
+      // Dent de scie au front arrondi : pas de repliement audible.
+      let saw = 2 * phase - 1;
+      if (phase < step) { const x = phase / step; saw -= x + x - x * x - 1; }
+      else if (phase > 1 - step) { const x = (phase - 1) / step; saw -= x * x + x + x + 1; }
+      const v = saw * (1 - breath) + table[cursor]! * breath;
+      cursor = (cursor + 1) & (NOISE_SIZE - 1);
+      let sum = 0;
+      for (const b of bands) {
+        const v3 = v - b.ic2;
+        const v1 = b.a1 * b.ic1 + b.a2 * v3;
+        const v2 = b.ic2 + b.a2 * b.ic1 + b.a3 * v3;
+        b.ic1 = 2 * v1 - b.ic1;
+        b.ic2 = 2 * v2 - b.ic2;
+        sum += v1 * b.k * b.level;
+      }
+      let e = env;
+      if (n < attackN) e = n / attackN;
+      else if (n >= holdN) env *= fall;
+      data[i]! += sum * e * gain;
+    }
+    return this;
+  }
+
   /** Résonances d'un objet frappé : [fréquence, niveau, constante de chute]. */
   modes(at: number, list: readonly (readonly [number, number, number])[], spread = 0.03): this {
     for (const [f, gain, decay] of list) this.tone({ at, from: around(f, spread), gain, decay, attack: 0.0005 });
@@ -208,6 +279,20 @@ export class Sketch {
       data[i]! *= left < fade ? (k * left) / fade : k;
     }
     return this;
+  }
+
+  /** Boucle faite d'événements : ce qui dépasse `seconds` retombe sur le début. Raccord exact, sans bosse de niveau. */
+  fold(seconds: number, rms: number): Float32Array<ArrayBuffer> {
+    const { data } = this;
+    const length = Math.min(data.length, Math.round(seconds * this.rate));
+    const out = data.slice(0, length);
+    for (let i = length; i < data.length; i++) out[i % length]! += data[i]!;
+    let sum = 0, mean = 0;
+    for (const v of out) mean += v / length;
+    for (let i = 0; i < length; i++) { out[i]! -= mean; sum += out[i]! ** 2; }
+    const k = rms / Math.sqrt(sum / length + 1e-12);
+    for (let i = 0; i < length; i++) out[i]! *= k;
+    return out;
   }
 
   /** Rend la boucle inaudible : la queue est fondue sur le début. Raccourcit de `seconds`. */

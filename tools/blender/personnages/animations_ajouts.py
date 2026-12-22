@@ -1,5 +1,5 @@
 """Crée les clips absents du pack pour les deux squelettes : `crouch`, `reload`, `carry`, `long_aim`,
-`crouch_long_aim` et `carried`."""
+`crouch_long_aim` et `carried` ; V2 : `sit`, `phone`, `film`, `hands_up`, `talk`, `smoke`, `shield_walk` (hommes)."""
 import math
 import os
 import sys
@@ -249,8 +249,180 @@ def carried(rig):
     return duration, poses
 
 
+# --- V2 : vie de rue. Boucles sur `Idle_Neutral` : la respiration et le poids du corps viennent du pack.
+CALM = 'Idle_Neutral'
+
+
+def loop(rig, duration, make, clip=CALM):
+    """`make(pose, phase, onde)` : `onde(k, retard)` = sinus qui fait `k` tours par boucle."""
+    n, poses = round(duration * FPS), []
+    for i in range(n + 1):
+        phase = (i / n) % 1
+        p = rig.pose(clip, phase)
+        make(p, phase, lambda k, late=0.0: math.sin(2 * math.pi * k * (phase - late)))
+        poses.append(p)
+    return duration, poses
+
+
+def palm_r(fingers, thumb):
+    return axes(-thumb, fingers)
+
+
+def sit(rig):
+    """Assise à 0,48 m, bassin à l'aplomb de l'origine, pieds devant : poser l'origine 0,48 m sous l'assise."""
+    grip = rig.pose(AIM, 0)
+
+    def make(p, phase, wave):
+        hip = (p.head('UpperLeg.L') + p.head('UpperLeg.R')) / 2 - p.head('Body')
+        p.place('Body', vec(-hip.x, SEAT + 0.115 - hip.y, -0.02 - hip.z))
+        for s, k in (('.L', 1), ('.R', -1)):
+            out = turn(Y, 8 * k)
+            foot = vec(0.135 * k, 0.023, 0.40 + 0.03 * k)
+            p.place('Foot' + s, foot)
+            p.orient('Foot' + s, axes(out @ X, out @ Z))
+            p.reach('UpperLeg' + s, 'LowerLeg' + s, foot, vec(0.12 * k, 1, 0.8))
+        bend(p, 5 + 1.0 * wave(2), look=0.3)
+        p.rotate('Head', turn(Y, 9 * wave(1)))
+        for s, k in (('.L', 1), ('.R', -1)):
+            knee = p.head('LowerLeg' + s)
+            wrist = p.head('UpperLeg' + s).lerp(knee, 0.62) + vec(0.0, 0.105, 0)
+            fingers, thumb = vec(-0.25 * k, -0.22, 1), vec(-k, 0.1, 0)
+            p.hand(s, wrist, left_hand(fingers, thumb) if k > 0 else palm_r(fingers, thumb), vec(0.8 * k, -0.4, -0.7))
+            p.grip(s, 0.25, grip)
+    return loop(rig, 4.0, make)
+
+
+def phone(rig):
+    grip = rig.pose(AIM, 0)
+
+    def make(p, phase, wave):
+        bend(p, 3 + 0.8 * wave(1), yaw=3 * wave(1, 0.1), look=0.2)
+        p.rotate('Head', turn(Z, 7 + 1.5 * wave(2)) @ turn(X, 4 + 3 * wave(3)))
+        q = p.world('Head')[1] @ rig.rest().world('Head')[1].inverted()
+        ear = p.head('Head') + q @ vec(-0.13, -0.01, 0.085)
+        p.hand('.R', ear, palm_r(q @ vec(0.18, 1, -0.2), q @ vec(0.1, 0.2, -1)), vec(-0.9, -0.8, 0.35))
+        p.grip('.R', 0.6, grip)
+        # La main libre ponctue la phrase.
+        sl = p.head('UpperArm.L')
+        lift = max(0, wave(1, 0.15)) ** 2
+        p.hand('.L', sl + vec(0.07 + 0.04 * lift, -0.38 + 0.13 * lift, 0.16 + 0.14 * lift),
+               left_hand(vec(-0.15, -0.7 + 0.8 * lift, 0.9), vec(-0.7, 0.7, 0.2)), vec(0.6, -0.4, -1))
+        p.grip('.L', 0.35, grip)
+    return loop(rig, 4.0, make)
+
+
+def film(rig):
+    """Téléphone tendu à hauteur des yeux, à deux mains : la forme se lit de loin."""
+    grip = rig.pose(AIM, 0)
+
+    def make(p, phase, wave):
+        pan = 7 * wave(1)
+        bend(p, 2, yaw=pan, look=-0.4)
+        q = turn(Y, pan)
+        neck = p.head('Neck')
+        hold = neck + q @ vec(0, 0.13 + 0.008 * wave(2), 0.40)
+        for s, k in (('.L', 1), ('.R', -1)):
+            fingers, thumb = q @ vec(-0.35 * k, 1, 0.15), q @ vec(-0.2 * k, 0.15, -1)
+            p.hand(s, hold + q @ vec(0.075 * k, -0.08, 0), left_hand(fingers, thumb) if k > 0 else palm_r(fingers, thumb),
+                   vec(0.75 * k, -1, 0))
+            p.grip(s, 0.6, grip)
+    return loop(rig, 4.0, make)
+
+
+def hands_up(rig):
+    grip = rig.pose(AIM, 0)
+
+    def make(p, phase, wave):
+        p.place('Body', p.head('Body') + vec(0, -0.03, 0))
+        for s, k in (('.L', 1), ('.R', -1)):
+            foot = p.head('Foot' + s)
+            p.reach('UpperLeg' + s, 'LowerLeg' + s, foot, vec(0.15 * k, 0, 1))
+        bend(p, -3 + 0.8 * wave(2), look=-1.2)
+        for s, k in (('.L', 1), ('.R', -1)):
+            shake = 0.006 * wave(9, 0.03 * k)
+            wrist = p.head('UpperArm' + s) + vec(0.17 * k + shake, 0.36 + 0.012 * wave(2, 0.05 * k), 0.06)
+            fingers, thumb = vec(0.10 * k, 1, 0.05), vec(-k, 0.1, 0)
+            p.hand(s, wrist, left_hand(fingers, thumb) if k > 0 else palm_r(fingers, thumb), vec(k, -0.5, 0))
+            p.grip(s, 0.08, grip)
+    return loop(rig, 2.0, make)
+
+
+def talk(rig):
+    """La main droite explique, la gauche répond en contretemps, la tête approuve."""
+    grip = rig.pose(AIM, 0)
+
+    def make(p, phase, wave):
+        bend(p, 2.5 + 1.5 * wave(1), roll=2 * wave(1, 0.2), yaw=6 * wave(1), look=0.5)
+        p.rotate('Head', turn(X, 3 + 4 * wave(3)) @ turn(Y, 6 * wave(1, 0.3)))
+        for s, k, late in (('.R', -1, 0.0), ('.L', 1, 0.45)):
+            lift = (0.5 + 0.5 * wave(1, late)) ** 1.5
+            beat = lift * wave(4, late)
+            wrist = p.head('UpperArm' + s) + vec(k * (0.09 + 0.06 * lift), -0.34 + 0.17 * lift + 0.035 * beat, 0.17 + 0.16 * lift)
+            fingers = vec(0.15 * k, -0.45 + 0.75 * lift, 1)
+            thumb = vec(0.35 * k, 1, 0.1)  # paume vers le haut et l'intérieur
+            p.hand(s, wrist, left_hand(fingers, thumb) if k > 0 else palm_r(fingers, thumb), vec(0.5 * k, -0.7, -1))
+            p.grip(s, 0.2, grip)
+    return loop(rig, 4.0, make)
+
+
+def smoke(rig):
+    """Main droite de la hanche à la bouche, deux bouffées inégales par boucle."""
+    duration = 6.0
+    grip = rig.pose(AIM, 0)
+    puff = [(0, 0), (0.8, 0), (1.5, 1), (2.3, 1), (3.0, 0), (6.0, 0)]
+    exhale = [(0, 0), (2.4, 0), (3.0, 1), (4.0, 0), (6.0, 0)]
+
+    def make(p, phase, wave):
+        t = phase * duration
+        k, out = curve(puff, t), curve(exhale, t)
+        bend(p, 1 + 0.8 * wave(2) - 3 * out, look=0)
+        p.rotate('Head', turn(X, 5 * k - 11 * out) @ turn(Y, 6 * wave(1, 0.4)))
+        q = p.world('Head')[1] @ rig.rest().world('Head')[1].inverted()
+        mouth = p.head('Head') + q @ vec(-0.055, -0.065, 0.215)
+        rest = p.head('UpperArm.R') + vec(-0.04, -0.27, 0.27)
+        wrist = rest.lerp(mouth, k) + vec(-0.05, 0, 0.08) * (4 * k * (1 - k))
+        low, high = palm_r(vec(0.35, 0.25, 1), vec(0.2, 1, -0.1)), palm_r(vec(0.45, 1, -0.45), vec(0.5, -0.2, -1))
+        p.hand('.R', wrist, low.slerp(high, k), vec(-0.7, -1, -0.2))
+        p.grip('.R', 0.35, grip)
+        # Bras gauche replié contre le ventre, il soutient le coude.
+        p.hand('.L', p.head('Torso') + vec(-0.02, 0.0, 0.215), left_hand(vec(-1, 0.05, 0.12), vec(0, 1, 0.1)), vec(1, -0.7, 0))
+        p.grip('.L', 0.5, grip)
+    return loop(rig, duration, make)
+
+
+def shield_walk(rig):
+    """Pas court derrière le bouclier. Main gauche fixe : +X du poignet en haut, +Y vers la droite, +Z devant.
+
+    Bouclier dans le repère de `Wrist.L` : position (-0,58 ; 0,10 ; 0,10), rotation de -90 degrés sur Z.
+    """
+    grip = rig.pose(AIM, 0)
+
+    def make(p, phase, wave):
+        body = p.head('Body')
+        feet = {s: p.head('Foot' + s) for s in ('.L', '.R')}
+        p.place('Body', vec(body.x, body.y - 0.10, body.z - 0.03))
+        low = min((p.world('Foot' + s)[0] + p.world('Foot' + s)[1] @ vec(0, y, 0.024)).y for s in feet for y in (-0.03, 0.21))
+        for s, foot in feet.items():
+            wide = 0.045 if s == '.L' else -0.045
+            p.place('Foot' + s, vec(foot.x + wide, foot.y - low + 0.003, 0.02 + (foot.z - 0.02) * 0.6))
+            p.reach('UpperLeg' + s, 'LowerLeg' + s, p.head('Foot' + s), vec(wide * 4, 0.1, 1))
+        bend(p, 14, look=0.8)
+        mid = p.head('Neck')
+        p.hand('.L', vec(0.17, mid.y - 0.42, mid.z + 0.29), left_hand(-X, Y), vec(1, -0.6, -0.2))
+        p.grip('.L', 1, grip)
+        # Pistolet pointé par le côté droit du bouclier.
+        sr = p.head('UpperArm.R')
+        p.hand('.R', vec(sr.x - 0.10, sr.y - 0.02, sr.z + 0.40), right_hand(Z, Y), vec(-0.8, -1, 0))
+        p.grip('.R', 1, grip)
+    return loop(rig, 1.2, make, clip='Walk')
+
+
+SEAT = 0.48
+V2 = sit, phone, film, hands_up, talk, smoke
+
 for body in 'm', 'f':
     rig = Rig(os.path.join(clan.ROOT, 'assets-src', 'personnages', f'animations_{body}.glb'))
     clips = {'crouch': crouch(rig), 'reload': reload(rig), 'carry': carry(rig),
              'long_aim': long_aim(rig), 'crouch_long_aim': crouch_long_aim(rig), 'carried': carried(rig)}
+    clips.update({make.__name__: make(rig) for make in (*V2, *([shield_walk] if body == 'm' else []))})
     clan.publish_existing(f'animations_ajouts_{body}', rig.write(clips))

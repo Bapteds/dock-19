@@ -2,8 +2,8 @@
  * Vie de la ville pendant une sortie : guetteurs, caisses, épicerie, passants, nettoyage.
  * Rien n'apparaît ni ne disparaît sous les yeux de l'équipe.
  */
-import { AI, COMBAT, LOOT, MISSIONS, STREETS } from '../../data';
-import { cellCenter, distance, isActive, rectCenter, unitById } from '../query';
+import { AI, COMBAT, LOOT, MISSIONS, STREETS, TRAFFIC } from '../../data';
+import { cellCenter, distance, isActive, rectCenter, rectDistance, unitById } from '../query';
 import {
   type Cell, type EntityId, type LootContainer, type MissionState, type SimContext, type StreetFront, type StreetId, type Unit,
 } from '../types';
@@ -21,7 +21,8 @@ export function populate(ctx: SimContext, mission: MissionState): void {
   for (const id of ctx.map.streetIds) {
     if (ctx.state.streets[id].owner !== 'gang') continue;
     stockCrates(ctx, mission, id);
-    postWatch(ctx, mission, id);
+    if (gapTo(ctx, mission, id) <= TRAFFIC.simpleBeyond) postWatch(ctx, mission, id);
+    else mission.sortie!.fronts[id].refillAt = 0;
   }
   stockShop(ctx, mission);
   for (let i = 0; i < MISSIONS.sortie.civilians; i++) addPasserby(ctx, mission);
@@ -30,14 +31,45 @@ export function populate(ctx: SimContext, mission: MissionState): void {
 export function stepPopulation(ctx: SimContext, mission: MissionState): void {
   if (ctx.state.time.tick % PERIOD) return;
   clean(ctx, mission);
+  dismissFar(ctx, mission);
   for (const id of ctx.map.streetIds) {
     // La rue de l'action en cours ne se regarnit pas : `stepAction` s'en charge.
     if (ctx.state.streets[id].owner !== 'gang' || (mission.kind !== 'sortie' && mission.streetId === id)) continue;
     stockCrates(ctx, mission, id);
-    stepWatch(ctx, mission, id);
+    if (gapTo(ctx, mission, id) <= TRAFFIC.simpleBeyond) stepWatch(ctx, mission, id);
   }
   if (mission.kind !== 'braquage') stockShop(ctx, mission);
   if (mission.kind === 'sortie' && mission.stage === 'approche') stepPassersby(ctx, mission);
+}
+
+// ---------------------------------------------------------------------------
+// Rues proches : 30 unités ne peuplent pas neuf rues à la fois
+// ---------------------------------------------------------------------------
+
+/** Distance de l'équipe à une rue, 0 dessus. */
+function gapTo(ctx: SimContext, mission: MissionState, streetId: StreetId): number {
+  let gap = Infinity;
+  for (const u of mission.units) {
+    if (u.faction === 'equipe' && isActive(u)) gap = Math.min(gap, rectDistance(u.pos, ctx.map.streets[streetId].band));
+  }
+  return gap;
+}
+
+/** Loin derrière l'équipe, guetteurs au calme et passants s'effacent. Ils reviennent, hors de vue, quand elle revient. */
+function dismissFar(ctx: SimContext, mission: MissionState): void {
+  const sortie = mission.sortie!;
+  const gone = new Set<EntityId>();
+  for (const id of ctx.map.streetIds) {
+    if (gapTo(ctx, mission, id) <= TRAFFIC.simpleBeyond + AI.sightRange || (mission.kind !== 'sortie' && mission.streetId === id)) continue;
+    const local = mission.units.filter((u) => isActive(u) && u.ai?.streetId === id && u.ai.mode === 'calme'
+      && (u.faction === 'gang' || u.enemy === 'passant') && isHidden(ctx, mission, u.pos)
+      && mission.units.every((t) => t.faction !== 'equipe' || !isActive(t) || distance(t.pos, u.pos) > TRAFFIC.simpleBeyond));
+    for (const u of local) gone.add(u.id);
+    const front = sortie.fronts[id];
+    // Rue au complet : elle se regarnit dès le retour. Des guetteurs tombés gardent leur délai.
+    if (front.refillAt === null && local.some((u) => u.faction === 'gang')) front.refillAt = mission.elapsed;
+  }
+  removeUnits(mission, gone);
 }
 
 // ---------------------------------------------------------------------------
@@ -140,7 +172,7 @@ function isOccupied(mission: MissionState, cell: Cell): boolean {
 
 function addPasserby(ctx: SimContext, mission: MissionState): boolean {
   const { map, rng } = ctx;
-  const all = ctx.map.streetIds.flatMap((id) => map.streets[id].civilianSpawns.map((pos) => ({ id, pos })));
+  const all = ctx.map.streetIds.filter((id) => gapTo(ctx, mission, id) <= TRAFFIC.simpleBeyond).flatMap((id) => map.streets[id].civilianSpawns.map((pos) => ({ id, pos })));
   for (const { id, pos } of rng.shuffle(all)) {
     const spot = hiddenSpot(ctx, mission, [pos]);
     if (!spot) continue;

@@ -1,14 +1,14 @@
 /** Déroulé du braquage, des prises et des défenses de rue. */
-import { ACTIONS, AI, LOOT, MISSIONS, POLICE, STREETS } from '../../data';
+import { ACTIONS, AI, ENEMIES, LOOT, MISSIONS, POLICE, STREETS } from '../../data';
 import { isManAvailable, rollLoot } from '../economy';
 import { frontOf, inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
 import {
-  type ActionKind, type Cell, type ContainerKind, type EventOf, type GameEvent, type GameState, type LootContainer, type LootDrop,
+  type ActionKind, type Cell, type ContainerKind, type EnemyId, type EventOf, type GameEvent, type GameState, type LootContainer, type LootDrop,
   type MissionOutcome, type MissionStage, type MissionState, type Objective, type ObjectiveId, type RejectReason,
   type SimContext, type StreetId, type Unit, type Vec2, type WorldCommand,
 } from '../types';
 import { findPath } from './geometry';
-import { BANLIEUE } from './map';
+import { CITY } from './city';
 import { addHeat, raiseAlarm, stepPolice } from './police';
 import { crateStreet } from './population';
 import {
@@ -91,10 +91,10 @@ export function checkStart(state: GameState, c: StartCommand): RejectReason | nu
     const reason = checkSortieStart(c.streetId);
     if (reason) return reason;
   } else if (c.kind === 'braquage') {
-    if (c.streetId !== BANLIEUE.heist.streetId) return 'introuvable';
+    if (c.streetId !== CITY.heist.streetId) return 'introuvable';
     if (state.time.now < state.heist.availableAt) return 'pas_encore_disponible';
   } else if (c.kind === 'prise') {
-    if (!BANLIEUE.streetIds.includes(c.streetId)) return 'introuvable';
+    if (!CITY.streetIds.includes(c.streetId)) return 'introuvable';
     if (!state.unlocks.includes('prise_rue') || !state.unlocks.includes(c.streetId)) return 'verrouille';
     if (street.owner === 'joueur') return 'rue_deja_tenue';
   } else {
@@ -179,7 +179,7 @@ export function startMission(ctx: SimContext, c: StartCommand): void {
   if (kind !== 'defense' && state.streets[streetId].owner === 'gang') {
     const squad = squadList(kind === 'braquage' ? MISSIONS.braquage.gang : data.gang);
     // Le chef d'abord : le premier poste est le sien.
-    squad.sort((a, b) => Number(b === 'chef') - Number(a === 'chef'));
+    squad.sort((a, b) => Number(isBoss(b)) - Number(isBoss(a)));
     const posts = [street.enemySpawns[0], ...rng.shuffle(street.enemySpawns.slice(1))];
     const west = rectCenter(street.playerSpawn);
     squad.forEach((enemy, i) => {
@@ -235,6 +235,8 @@ function setObjective(ctx: SimContext, mission: MissionState, id: ObjectiveId, p
   ctx.emit({ type: 'objective_updated', objectiveId: id, progress, target, done });
 }
 
+/** Chef de gang : premier poste, dernière vague, butin à part. */
+const isBoss = (enemy: EnemyId | null | undefined) => !!enemy && ENEMIES[enemy].boss;
 /** Encore au combat : ceux qui s'enfuient ne comptent plus. */
 export function isFighting(u: Unit): boolean {
   return isActive(u) && u.ai?.mode !== 'fuite' && u.order?.type !== 'fuir';
@@ -310,7 +312,7 @@ function addBody(ctx: SimContext, mission: MissionState, e: EventOf<'unit_down'>
   if (mission.containers.some((c) => c.unitId === e.unitId)) return;
   const unit = unitById(ctx.state, e.unitId);
   if (!unit) return;
-  const source = unit.enemy === 'chef' ? 'boss' : 'corps';
+  const source = isBoss(unit.enemy) ? 'boss' : 'corps';
   addContainer(ctx, mission, 'corps', toCell(unit.pos), unit, LOOT.sources[source].openTime);
 }
 
@@ -325,7 +327,7 @@ function takeLoot(ctx: SimContext, mission: MissionState, box: LootContainer): L
     if (street && street.cratesReadyAt <= ctx.state.time.now) street.cratesReadyAt = ctx.state.time.now + MISSIONS.sortie.crateRefill;
   }
   const body = unitById(ctx.state, box.unitId);
-  const loot = rollLoot(ctx, box.kind === 'corps' && body?.enemy === 'chef' ? 'boss' : box.kind);
+  const loot = rollLoot(ctx, box.kind === 'corps' && isBoss(body?.enemy) ? 'boss' : box.kind);
   if (body?.dropItem) loot.items.push(body.dropItem);
   mission.loot.money += loot.money;
   mission.loot.materials += loot.materials;
@@ -438,7 +440,7 @@ function stepReinforcements(ctx: SimContext, mission: MissionState): void {
   const wave = defense ? Number(memo.vague ?? 0) + 1 : 1;
   // Le chef ne vient qu'avec la dernière vague.
   const squad = defense
-    ? squadList(data.gang, MISSIONS.defense.waveSizeMult).filter((e) => e !== 'chef' || r.left === 1)
+    ? squadList(data.gang, MISSIONS.defense.waveSizeMult).filter((e) => !isBoss(e) || r.left === 1)
     : squadList(data.reinforcement);
   // Une entrée de plus à chaque vague. En ville, sans entrée hors de vue, on réessaie au pas suivant.
   if (!spawnGroup(ctx, mission, squad, 'assaut', street.reinforcementSpawns, wave, home, 'gang')) return;
@@ -575,7 +577,7 @@ export function checkExtract(state: GameState): RejectReason | null {
   const exit = rectCenter(mission.exitZone);
   const canLeave = (u: Unit) => {
     // `findPath` s'arrête au plus près quand le point est inaccessible : on vérifie où il mène.
-    const end = findPath(state, BANLIEUE, u.pos, exit)?.at(-1);
+    const end = findPath(state, CITY, u.pos, exit)?.at(-1);
     return !!end && inRect(end, mission.exitZone);
   };
   return (mission.kind === 'braquage' || mission.sortie) && outside.some(canLeave) ? 'equipe_hors_zone' : null;

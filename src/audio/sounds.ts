@@ -1,67 +1,9 @@
-/** Recettes de tous les sons ponctuels. Une entrée = un son, tiré en plusieurs variantes. */
+/** Recettes de tous les sons ponctuels. Une entrée = un son, tiré en plusieurs variantes. La ville : `city-sounds.ts`. */
 import type { RarityId, WeaponId } from '../core/types';
+import { CITY_LOOPS } from './city-loops';
+import { CITY_SOUNDS } from './city-sounds';
 import { around, midi, rand, Sketch } from './dsp';
-
-export interface SoundDef {
-  seconds: number;
-  /** Nombre de versions calculées. */
-  variants: number;
-  rate: number;
-  /** Niveau dans le mixage. Les tampons ont tous une crête de 0,9. */
-  gain: number;
-  /** 0 = décor, 5 = vital. Une voix plus faible est coupée d'abord. */
-  priority: number;
-  /** Envoi vers la réverbération de rue. */
-  wet: number;
-  /** Variation de hauteur à chaque lecture. */
-  jitter: number;
-  /** Secondes minimales entre deux départs. */
-  gap: number;
-  draw(s: Sketch): void;
-}
-
-const def = (seconds: number, gain: number, draw: SoundDef['draw'], rest: Partial<SoundDef> = {}): SoundDef => ({
-  seconds, gain, draw, variants: 2, rate: 44100, priority: 2, wet: 0.15, jitter: 0.04, gap: 0.03, ...rest,
-});
-/** Interface : sans réverbération, hauteur fixe. */
-const ui = (seconds: number, gain: number, draw: SoundDef['draw'], gap = 0.06): SoundDef =>
-  def(seconds, gain, draw, { rate: 32000, variants: 1, wet: 0, jitter: 0, gap, priority: 4 });
-
-/** Note de cloche feutrée, commune à l'interface et aux récompenses. */
-function bell(s: Sketch, at: number, note: number, gain: number, decay: number, bright = 1): void {
-  const f = midi(note);
-  s.tone({ at, from: f, gain, decay, attack: 0.003, fm: { ratio: 2, index: 0.7 * bright, decay: decay * 0.3 } });
-  s.tone({ at, from: f * 2.003, gain: gain * 0.25 * bright, decay: decay * 0.6, attack: 0.002 });
-}
-function brass(s: Sketch, at: number, notes: readonly number[], gain: number, hold: number, decay: number): void {
-  for (const n of notes) {
-    s.tone({ at, from: midi(n) * 0.985, to: midi(n), sweep: 0.03, gain, attack: 0.03, hold, decay, shape: 'scie' });
-    s.tone({ at, from: midi(n) * 1.004, gain: gain * 0.5, attack: 0.05, hold, decay, shape: 'triangle' });
-  }
-}
-function clack(s: Sketch, at: number, f: number, gain: number): void {
-  s.crack(at, gain * 0.7, 0.0006);
-  s.noise({ at, gain: gain * 0.8, decay: 0.006, filter: 'bp', from: around(f, 0.08), q: 1.5 });
-  s.modes(at, [[f * 0.72, gain * 0.35, 0.012], [f * 1.61, gain * 0.25, 0.008]], 0.06);
-}
-function coins(s: Sketch, at: number, count: number, gain: number): void {
-  for (let i = 0; i < count; i++) {
-    const t = at + i * 0.045 + rand(0, 0.02);
-    const f = rand(3600, 5200);
-    s.modes(t, [[f, gain, 0.05], [f * 1.51, gain * 0.6, 0.035], [f * 2.1, gain * 0.3, 0.02]]);
-  }
-}
-function thud(s: Sketch, at: number, f: number, gain: number, decay: number): void {
-  s.tone({ at, from: f * 2, to: f, sweep: 0.02, gain, decay });
-  s.noise({ at, gain: gain * 0.7, decay: decay * 0.4, filter: 'lp', from: 900, to: 250, sweep: 0.03 });
-}
-/** Souffle de voix, sans mot : bruit et ton passés dans deux formants. */
-function grunt(s: Sketch, at: number, pitch: number, gain: number, length: number): void {
-  for (const [f, g] of [[620, 1], [1150, 0.5]] as const) {
-    s.noise({ at, gain: gain * g, attack: 0.012, hold: length * 0.4, decay: length * 0.3, filter: 'bp', from: f * 1.15, to: f * 0.8, sweep: length, q: 5 });
-  }
-  s.tone({ at, from: pitch * 1.25, to: pitch * 0.8, sweep: length * 0.6, gain: gain * 0.4, attack: 0.012, hold: length * 0.3, decay: length * 0.25, shape: 'scie' });
-}
+import { bell, brass, clack, coins, def, grunt, thud, ui, type LoopDef, type SoundDef } from './kit';
 
 /** `weight` : 1 en marche, plus en course. */
 function footstep(s: Sketch, weight: number): void {
@@ -99,7 +41,7 @@ export const SOUNDS = {
     s.noise({ gain: 0.8, decay: 0.022, filter: 'hp', from: 1000 });
   }, { variants: 4, priority: 5, wet: 0.55, jitter: 0.03, gap: 0.02 }),
   /** Très court, plus haut, avec le cliquetis du mécanisme. */
-  tir_pm: def(0.26, 0.8, (s) => {
+  tir_pm: def(0.26, 0.95, (s) => {
     s.noise({ gain: 1.5, decay: around(0.019, 0.2), filter: 'bp', from: around(3100, 0.12), to: 1250, sweep: 0.02, q: 1 });
     s.tone({ from: around(340, 0.1), to: 135, sweep: 0.014, gain: 0.55, decay: 0.024, attack: 0.0004 });
     s.drive(1.7);
@@ -418,6 +360,7 @@ export const SOUNDS = {
     [62, 66, 69, 74, 78].forEach((n) => bell(s, 0.6, n, 0.35, 1));
     for (let i = 0; i < 14; i++) bell(s, 0.85 + i * 0.13, [81, 86, 90, 93, 98][(i * 3) % 5]!, 0.2 * (1 - i / 18), 0.35);
   }, 0.5),
+  ...CITY_SOUNDS,
 } satisfies Record<string, SoundDef>;
 
 export type SoundId = keyof typeof SOUNDS;
@@ -425,8 +368,7 @@ export const SOUND_IDS = Object.keys(SOUNDS) as SoundId[];
 
 export const SHOT_SOUND: Record<Exclude<WeaponId, 'batte' | 'couteau'>, SoundId> = {
   pistolet: 'tir_pistolet', fusil_pompe: 'tir_fusil_pompe', pm: 'tir_pm',
-  // Provisoire, dev-son leur donne une voix.
-  fusil_assaut: 'tir_pm', precision: 'tir_fusil_pompe', revolver: 'tir_pistolet',
+  fusil_assaut: 'tir_fusil_assaut', precision: 'tir_precision', revolver: 'tir_revolver',
 };
 export const LOOT_SOUND: Record<RarityId, SoundId> = {
   commun: 'butin_commun', inhabituel: 'butin_inhabituel', rare: 'butin_rare',
@@ -436,8 +378,6 @@ export const LOOT_SOUND: Record<RarityId, SoundId> = {
 // ---------------------------------------------------------------------------
 // Boucles : un ou deux canaux, raccord fondu.
 // ---------------------------------------------------------------------------
-
-export interface LoopDef { rate: number; channels: 1 | 2; draw(): Float32Array<ArrayBuffer> }
 
 function rainBed(): Float32Array<ArrayBuffer> {
   const s = new Sketch(7.5, 32000);
@@ -499,6 +439,7 @@ export const LOOPS = {
   feu: { rate: 32000, channels: 1, draw: fire },
   sirene_a: { rate: 22050, channels: 1, draw: () => siren(435, 580) },
   sirene_b: { rate: 22050, channels: 1, draw: () => siren(425, 566) },
+  ...CITY_LOOPS,
 } satisfies Record<string, LoopDef>;
 export type LoopId = keyof typeof LOOPS;
 export const LOOP_IDS = Object.keys(LOOPS) as LoopId[];

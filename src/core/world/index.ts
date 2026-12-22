@@ -6,10 +6,13 @@ import { STREET_IDS, type Cost, type GameState, type MapDef, type RejectReason, 
 import { BANLIEUE } from './map';
 import { checkExtract, checkStart, extract, startMission, stepMission, stepStreets } from './missions';
 import { addHeat, stepHeat } from './police';
+import { applySortieCommand, checkSortieCommand } from './sortie';
 
 // Requêtes de géométrie. Toutes tiennent compte de `mission.props` et `mission.containers`.
 export { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight } from './geometry';
 export { objectiveText } from './missions';
+/** Ville ouverte. `placesOf` : lieux où agir, pour l'interface. `checkOnSite` : un business se gère-t-il d'ici ? Pour `sim`. */
+export { checkOnSite, placesOf } from './sortie';
 
 export function getMap(): MapDef {
   return BANLIEUE;
@@ -18,7 +21,7 @@ export function getMap(): MapDef {
 /** Remplit les champs de `world` dans un état neuf (jauge, rues, braquage). */
 export function initWorld(ctx: SimContext): void {
   const { state } = ctx;
-  for (const id of STREET_IDS) state.streets[id] = { owner: 'gang', heldSince: null, attack: null };
+  for (const id of STREET_IDS) state.streets[id] = { owner: 'gang', heldSince: null, attack: null, cratesReadyAt: 0 };
   state.heist = { availableAt: 0, done: 0 };
   state.police = { heat: 0, level: 0, unseenFor: 0, bribesPaid: 0 };
 }
@@ -32,7 +35,7 @@ export function stepWorld(ctx: SimContext): void {
   stepMission(ctx, events);
 }
 
-/** `start_mission`, `extract`, `pay_bribe`. Rend la raison du refus, ou null. */
+/** `start_mission`, `extract`, `pay_bribe`, et les commandes de sortie. Rend la raison du refus, ou null. */
 export function applyWorldCommand(ctx: SimContext, command: WorldCommand): RejectReason | null {
   const reason = checkWorldCommand(ctx.state, command);
   if (reason) return reason;
@@ -52,6 +55,9 @@ export function applyWorldCommand(ctx: SimContext, command: WorldCommand): Rejec
       ctx.emit({ type: 'bribe_paid', amount, heat: police.heat });
       return null;
     }
+    default:
+      applySortieCommand(ctx, command);
+      return null;
   }
 }
 
@@ -68,6 +74,8 @@ export function checkWorldCommand(state: GameState, command: WorldCommand): Reje
       const cost: Cost = { ...noCost(), money: bribeCost(state) };
       return canAfford(state, cost) ? null : 'trop_cher';
     }
+    default:
+      return checkSortieCommand(state, command);
   }
 }
 

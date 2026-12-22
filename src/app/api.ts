@@ -58,8 +58,8 @@ export interface Renderer {
   pick(clientX: number, clientY: number): PickResult;
   /** Unités de l'équipe dans un rectangle de la page. */
   pickBox(x: number, y: number, w: number, h: number): EntityId[];
-  /** Position à l'écran d'un point du monde, pour les étiquettes ; null si hors champ. */
-  project(pos: Vec2, height: number): { x: number; y: number } | null;
+  /** Position dans la page d'un point du monde. Toujours finie, même hors champ : à l'appelant de vérifier les bords. */
+  project(pos: Vec2, height: number): { x: number; y: number };
   /** Quart de tour : 1 = sens horaire, -1 = inverse. */
   rotateCamera(direction: 1 | -1): void;
   /** > 0 rapproche. */

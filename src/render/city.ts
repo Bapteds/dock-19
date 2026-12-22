@@ -312,7 +312,7 @@ export class City {
       if (!node) return;
       const v = new Vector3().setFromMatrixPosition(node).applyMatrix4(new Matrix4().makeRotationY(p.rotY).setPosition(p.x, 0, p.z));
       spots.push({ x: v.x, y: v.y, z: v.z, r: 1, g: 0.5, b: 0.16, power: 1.15, radius: 12 });
-      this.halos.push({ x: v.x, y: v.y - 0.05, z: v.z, r: 1, g: 0.36, b: 0.07, size: 2.6, cone: true });
+      this.halos.push({ x: v.x, y: v.y - 0.05, z: v.z, r: 1, g: 0.56, b: 0.26, size: 1.35, cone: true });
     };
 
     for (const b of map.buildings) {
@@ -357,7 +357,7 @@ export class City {
           power: Math.min(tube ? 0.62 : 0.34, size * (tube ? 0.62 : 0.24)), radius: tube ? 9 : 5.5, nx: e.nx, nz: e.nz,
         });
       }
-      if (tube && size > 0.28) this.halos.push({ x: x + e.nx * 0.25, y, z: z + e.nz * 0.25, r: e.r, g: e.g, b: e.b, size: 1.6 + size * 1.7, cone: false });
+      if (tube && size > 0.28) this.halos.push({ x: x + e.nx * 0.25, y, z: z + e.nz * 0.25, r: e.r, g: e.g, b: e.b, size: 0.55 + size * 0.7, cone: false });
     }
     this.addMeshes(main, true);
 

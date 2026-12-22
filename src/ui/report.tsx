@@ -1,11 +1,11 @@
 /** Bilan de mission : le butin se révèle du plus commun au plus rare. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { MILESTONE_IDS, RARITY_IDS, SKILL_IDS, type Item, type MissionReport } from '../core/types';
+import { RARITY_IDS, SKILL_IDS, type Item, type MissionReport } from '../core/types';
 import { BONUSES, LOOT, MEN, MILESTONES } from '../data';
 import { Icon, Portrait } from './icons';
 import { Button, Plaque, bonusLine } from './parts';
 import { store, useGame } from './store';
-import { OUTCOMES, clock, int, itemData, many, missionTitle, signed } from './text';
+import { OUTCOMES, clock, int, itemData, lossText, many, missionTitle, signed } from './text';
 
 const FATES = { indemne: 'Indemne', blesse: 'Blessé léger', blesse_grave: 'Blessé grave', mort: 'Mort' } as const;
 const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -30,16 +30,19 @@ export function Report() {
   }, [step]);
   if (!report) return <dialog ref={ref} class="bilan" />;
 
-  const reached = MILESTONE_IDS.filter((id) => s.milestones[id].status === 'atteint');
+  const reached = store.local.won;
+  const dead = report.men.filter((m) => m.fate === 'mort');
+  const back = report.men.filter((m) => m.fate !== 'mort');
   const over = step >= last;
   const lost = report.outcome === 'defaite';
   return (
-    <dialog ref={ref} class={`bilan ${report.outcome}`} aria-label="Bilan de la mission" onCancel={(e) => { e.preventDefault(); setStep(last); }} onClick={() => setStep(last)}>
+    <dialog ref={ref} class={`bilan ${report.outcome} ${dead.length ? 'endeuille' : ''}`} aria-label="Bilan de la mission" onCancel={(e) => { e.preventDefault(); setStep(last); }} onClick={() => setStep(last)}>
       <header>
-        <Plaque small tone={report.outcome === 'victoire' ? 'equipe' : 'gang'}>{missionTitle(report.kind, report.streetId)}</Plaque>
-        <h2>{OUTCOMES[report.kind][report.outcome]}</h2>
+        <Plaque small tone={report.outcome !== 'victoire' ? 'gang' : dead.length ? '' : 'equipe'}>{missionTitle(report.kind, report.streetId)}</Plaque>
+        <h2>{OUTCOMES[report.kind][report.outcome]}{dead.length > 0 && <>, <em>{lossText(dead.length)}</em></>}</h2>
         <p class="doux">{clock(report.duration)} sur place, {many(report.enemiesDown, 'ennemi')} à terre, recherche {signed(report.heatGained, int(report.heatGained))}</p>
       </header>
+      {dead.length > 0 && <section class="pertes">{dead.map((m) => <ManResult key={m.manId} m={m} />)}</section>}
       <section class="butin">
         {lost ? <p class="perdu">Tout le butin est perdu.</p> : (
           <div class="gains">
@@ -63,7 +66,7 @@ export function Report() {
         {!lost && !items.length && <p class="doux">Aucun objet cette fois. Les coffres et les chefs en donnent toujours.</p>}
       </section>
       <section class={`retour ${over ? 'visible' : ''}`}>
-        {report.men.map((m) => <ManResult key={m.manId} m={m} />)}
+        {back.map((m) => <ManResult key={m.manId} m={m} />)}
       </section>
       {over && reached.length > 0 && <p class="jalon-atteint"><Icon id="jalons" /> Jalon atteint : <b>{reached.map((id) => MILESTONES[id].name).join(', ')}</b>. Récompense à toucher à la planque.</p>}
       <div class="actions">

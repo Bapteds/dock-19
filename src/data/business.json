@@ -3,7 +3,7 @@
   "costGrowth": 1.15,
   "outputGrowth": 1.1,
   "types": {
-    "garage": { "name": "Garage", "description": "Des pièces, des matériaux, peu de questions.", "asset": "garage", "buildCost": { "money": 600, "materials": 30, "influence": 10, "parts": 0 }, "upgradeCost": { "money": 100, "materials": 6, "influence": 2, "parts": 0 }, "outputPerMinute": { "money": 14, "materials": 3, "influence": 0, "parts": 0 }, "storageMinutes": 60 },
-    "bar": { "name": "Bar", "description": "On y blanchit l'argent et on y écoute.", "asset": "bar", "buildCost": { "money": 900, "materials": 50, "influence": 20, "parts": 0 }, "upgradeCost": { "money": 130, "materials": 8, "influence": 3, "parts": 0 }, "outputPerMinute": { "money": 26, "materials": 0, "influence": 0.4, "parts": 0 }, "storageMinutes": 60 }
+    "garage": { "name": "Garage", "description": "Des pièces, des matériaux, peu de questions.", "asset": "garage", "buildCost": { "money": 600, "materials": 30, "influence": 10, "parts": 0 }, "upgradeCost": { "money": 100, "materials": 6, "influence": 2, "parts": 0 }, "outputPerMinute": { "money": 7, "materials": 2, "influence": 0, "parts": 0 }, "storageMinutes": 60 },
+    "bar": { "name": "Bar", "description": "On y blanchit l'argent et on y écoute.", "asset": "bar", "buildCost": { "money": 900, "materials": 50, "influence": 20, "parts": 0 }, "upgradeCost": { "money": 130, "materials": 8, "influence": 3, "parts": 0 }, "outputPerMinute": { "money": 12, "materials": 0, "influence": 0.4, "parts": 0 }, "storageMinutes": 60 }
   }
 }

@@ -94,7 +94,7 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
     overlay.clear();
     // La fenêtre des gains hors ligne peut déjà être ouverte : sa pause doit se lever à sa fermeture.
     if (!store.local.modals.length) store.forgetAutoPause();
-    store.set({ screen: 'jeu', panel: null, prep: null, squad: [], manId: null, itemId: null, announce: null, reroll: null });
+    store.set({ screen: 'jeu', panel: null, prep: null, squad: [], manId: null, itemId: null, announce: null, won: [], reroll: null });
     if (state.phase === 'mission') {
       // On reprend un combat à froid : le joueur relance quand il est prêt.
       api.dispatch({ type: 'set_paused', paused: true });

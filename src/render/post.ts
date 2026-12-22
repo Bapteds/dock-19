@@ -40,7 +40,9 @@ export class Post {
       fragmentShader: `uniform sampler2D tex, bloom; uniform float glow, uTime; varying vec2 vUv;
       float h(vec2 p) { return fract(sin(dot(p, vec2(12.98, 78.23))) * 43758.5); }
       void main() {
-        vec3 c = texture2D(tex, vUv).rgb + texture2D(bloom, vUv).rgb * glow;
+        // Alpha 0 sur les hommes : la lueur des néons voisins ne délave pas leur contour.
+        vec4 s = texture2D(tex, vUv);
+        vec3 c = s.rgb + texture2D(bloom, vUv).rgb * glow * mix(.15, 1., clamp(s.a, 0., 1.));
         vec2 q = vUv - .5; c *= 1. - dot(q, q) * .62;
         c *= 1.3;
         c = c * (2.35 * c + .06) / (c * (2.2 * c + .60) + .12);

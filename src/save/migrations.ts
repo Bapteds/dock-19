@@ -6,7 +6,18 @@ import type { SaveFile } from './index';
  * Clé = version de départ : `MIGRATIONS[1]` transforme un état v1 en état v2. Elles s'enchaînent.
  * L'ancien état n'a plus de type, d'où le `any`.
  */
-const MIGRATIONS: Record<number, (state: any) => any> = {};
+const MIGRATIONS: Record<number, (state: any) => any> = {
+  // v2, ville ouverte. Une mission en cours reste une mission lancée depuis la planque : `sortie` null.
+  1: (state) => {
+    for (const street of Object.values<any>(state.streets)) street.cratesReadyAt ??= 0;
+    if (state.mission) {
+      state.mission.sortie ??= null;
+      for (const unit of state.mission.units) if (unit.ai) unit.ai.streetId ??= state.mission.streetId;
+    }
+    if (state.report) state.report.actions ??= [];
+    return state;
+  },
+};
 
 /** Sauvegarde écrite par une version plus récente du jeu : intacte, mais pas lisible ici. */
 export class NewerVersionError extends Error {}

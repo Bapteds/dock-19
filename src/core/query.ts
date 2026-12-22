@@ -1,5 +1,9 @@
 /** Petites fonctions partagées par tous les modules : lecture de l'état, géométrie, identifiants. */
-import type { Cell, CellRect, Cost, EntityId, GameState, Item, Man, Unit, Vec2 } from './types';
+import {
+  STREET_IDS,
+  type Cell, type CellRect, type Cost, type EntityId, type Front, type GameState, type Item, type Man, type MapDef,
+  type MissionState, type StreetId, type Unit, type Vec2,
+} from './types';
 
 /** Seule façon de créer un identifiant d'entité. */
 export function newId(state: GameState): EntityId {
@@ -26,6 +30,16 @@ export function isActive(unit: Unit): boolean {
 /** Équipe contre gang et police ; gang contre équipe et police ; les civils n'ont pas d'ennemi. */
 export function areHostile(a: Unit, b: Unit): boolean {
   return a.faction !== b.faction && a.faction !== 'civil' && b.faction !== 'civil';
+}
+
+/** Moral et renforts du gang de cette rue : ceux de la mission, ou ceux de la rue pendant une sortie. */
+export function frontOf(mission: MissionState, streetId: StreetId): Front {
+  return mission.sortie ? mission.sortie.fronts[streetId] : mission;
+}
+/** Rue la plus proche d'un point : les trois sont parallèles à l'axe x. */
+export function streetAt(map: MapDef, p: Vec2): StreetId {
+  const gap = (id: StreetId) => Math.abs(rectCenter(map.streets[id].captureZone).z - p.z);
+  return STREET_IDS.reduce((a, b) => (gap(b) < gap(a) ? b : a));
 }
 
 export function distance(a: Vec2, b: Vec2): number {

@@ -8,11 +8,11 @@
   },
   "pityLimit": 250,
   "sources": {
-    "caisse_enregistreuse": { "money": [280, 420], "materials": [0, 0], "itemChance": 0, "itemCount": 1, "countsForPity": false, "openTime": 3 },
-    "coffre_fort": { "money": [450, 750], "materials": [20, 40], "itemChance": 1, "itemCount": 1, "countsForPity": true, "openTime": 12 },
-    "caisse": { "money": [40, 120], "materials": [10, 25], "itemChance": 0.7, "itemCount": 1, "countsForPity": true, "openTime": 5 },
-    "corps": { "money": [10, 60], "materials": [0, 0], "itemChance": 0, "itemCount": 0, "countsForPity": false, "openTime": 1.5 },
-    "boss": { "money": [300, 600], "materials": [20, 40], "itemChance": 1, "itemCount": 1, "countsForPity": true, "openTime": 2.5 }
+    "caisse_enregistreuse": { "money": [200, 300], "materials": [0, 0], "itemChance": 0, "itemCount": 1, "countsForPity": false, "openTime": 3 },
+    "coffre_fort": { "money": [350, 600], "materials": [20, 40], "itemChance": 1, "itemCount": 1, "countsForPity": true, "openTime": 12 },
+    "caisse": { "money": [70, 150], "materials": [10, 25], "itemChance": 0.7, "itemCount": 1, "countsForPity": true, "openTime": 5 },
+    "corps": { "money": [10, 40], "materials": [0, 0], "itemChance": 0, "itemCount": 0, "countsForPity": false, "openTime": 1.5 },
+    "boss": { "money": [200, 400], "materials": [20, 40], "itemChance": 1, "itemCount": 1, "countsForPity": true, "openTime": 2.5 }
   },
   "itemWeights": { "pistolet": 30, "fusil_pompe": 14, "pm": 12, "batte": 14, "gilet": 14, "trousse_soins": 9, "molotov": 7 }
 }

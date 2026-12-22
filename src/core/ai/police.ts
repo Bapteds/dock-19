@@ -22,7 +22,7 @@ export function thinkPolice(b: Brain, u: AiUnit): void {
     // Pendant que la moitié avance, l'autre couvre.
     const turn = Math.floor(b.now / AI.patrolPause[0]) % 2 === u.id % 2;
     const alone = !alliesOf(b, u).some((o) => o.ai.mode === 'combat');
-    fight(b, u, { canFlank: false, canAdvance: !post && (turn || alone) });
+    fight(b, u, { canFlank: false, canAdvance: !post && (turn || alone), holds: false });
     return;
   }
   if (post) {

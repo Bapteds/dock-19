@@ -69,6 +69,21 @@ Des quartiers de difficulté croissante, chargés un par un. Chaque quartier est
 
 Une rue tenue rapporte un revenu et peut accueillir un business. Les rivaux contre-attaquent, avec une alerte 2 minutes avant.
 
+## Ville ouverte
+Demande de Baptiste : « balader librement dans la ville, faire les actions que je veux où je veux ».
+
+- **Sortir** : depuis la planque, avec 1 à 6 hommes. Ni objectif ni chrono, mêmes ordres et même pause qu'en combat. Le temps, la production et les paies continuent. Les missions lancées depuis les menus restent.
+- **Rentrer** : tous les hommes debout devant la planque, puis « Rentrer ». C'est là que le butin porté est acquis et que les blessés sont soignés. Sans tir, butin, blessé ni action, retour direct sans bilan. Sinon un seul bilan résume toute la sortie.
+- **Une action à la fois**, sans écran de coupure. Finie ou abandonnée, la balade continue. L'influence et la rue sont acquises tout de suite, le butin au retour.
+  - Braquage : commence quand on fouille la caisse ou le coffre. Réussi quand la caisse est vide et l'équipe hors de l'épicerie. L'épicier se méfie ensuite 4 minutes, comme pour un braquage lancé du menu.
+  - Prise de rue : commence quand un homme entre dans la zone d'une rue débloquée. Quelques guetteurs sont toujours là, le reste de la garnison sort au début de la prise. S'éloigner l'abandonne.
+  - Défense : l'alerte de 2 minutes tombe aussi en balade. Être sur place à l'heure lance la défense, qu'on peut avancer. Personne sur place : rue perdue. Pendant une action, le décompte attend.
+  - Business : récolter, ouvrir ou améliorer devant le local, au calme.
+  - Fouille : caisses des rues du gang, remplies toutes les 15 minutes, et corps.
+- **Hommes** : on peut appeler ceux restés à la planque, ils sortent par la porte. On peut en renvoyer un depuis la planque. Un homme rentré ne ressort pas pendant la même sortie : pas de soin gratuit en plein combat.
+- **À terre** : 60 secondes, comme partout. Porté, le décompte s'arrête ; ramené à la planque, il est sauvé. Plus personne debout : l'équipe et le butin porté sont perdus.
+- **Vie de la rue** : passants, guetteurs et rondes du gang chez lui. La police patrouille dès le niveau 1, jamais avant. Tout apparaît et disparaît hors de vue, 30 personnes debout au plus.
+
 ## Économie
 - 3 ressources : argent, matériaux, influence.
 - Business : garage, bar, prêteur sur gages, entrepôt, salle de jeux. 10 niveaux chacun.
@@ -97,6 +112,7 @@ Une rue tenue rapporte un revenu et peut accueillir un business. Les rivaux cont
 - 1 braquage : l'épicerie de nuit.
 - Police niveaux 1 et 2.
 - 2 business : garage et bar.
+- Ville ouverte dans la Banlieue : balade libre et actions sur place (demande de Baptiste).
 - 8 jalons, les 5 raretés, la sauvegarde locale et la production hors ligne.
 
 Pas en V1 : autres quartiers, unité d'intervention, descente sur la planque, prestige, classement, comptes en ligne, mobile, conduite de véhicules.

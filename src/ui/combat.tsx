@@ -37,7 +37,7 @@ function Team() {
 
 function doing(u: Unit): string {
   if (isPanicked(u)) return 'Panique';
-  if (u.carrying !== null) return 'Porte un homme';
+  if (u.carrying !== null) return 'Porte';
   switch (u.action) {
     case 'recharge': return 'Recharge';
     case 'soigne': return 'Soigne';
@@ -121,11 +121,12 @@ function UnitCard({ id, index }: { id: number; index: number }) {
 // --- Mission et police ------------------------------------------------------------
 
 function Mission() {
-  const m = useMission((x) => [x.stage, Math.floor(x.elapsed), Math.floor(x.loot.money), x.loot.items.length, Math.floor(x.loot.materials),
+  const m = useMission((x) => [x.stage, Math.floor(x.elapsed), Math.floor(x.loot.money), x.loot.items.length, Math.floor(x.loot.materials), x.containers.filter((c) => !c.opened).length,
     x.objectives.map((o) => `${o.done}${Math.floor(o.progress)}${x.memo[`texte_${o.id}`]}`).join(), team(x).filter((u) => inRect(u.pos, x.exitZone)).length,
     team(x).map((u) => u.life).join(), Math.round(x.gangMorale / 5)].join('|'));
   const squad = team(m);
   const standing = squad.filter((u) => isActive(u));
+  const left = m.containers.filter((c) => !c.opened).length;
   const inside = standing.filter((u) => inRect(u.pos, m.exitZone));
   // Même règle que `world` : à terre dans la zone, ou porté par un homme qui y est, il est sauvé.
   const lost = squad.filter((u) => u.life === 'a_terre' && !inRect(u.pos, m.exitZone) && !inside.some((x) => x.id === u.carriedBy));
@@ -165,6 +166,7 @@ function Mission() {
         <b class="chiffre">{int(m.loot.money)} $</b>
         {m.loot.materials >= 1 && <span class="chiffre"><Icon id="materiaux" />{int(m.loot.materials)}</span>}
         {m.loot.items.map((i) => <i key={i.id} class={`pastille r-${i.rarity}`} title={i.rarity} />)}
+        {left > 0 && <span class="a-fouiller">À fouiller : <b class="chiffre">{left}</b></span>}
       </p>
       {inside.length > 0 && m.elapsed > 3 && (m.stage !== 'approche' || m.loot.money > 0) && (
         <Button icon="fuir" onClick={leave} why={why && REASONS[why]} class={lost.length && !why ? 'grave' : ''}>
@@ -182,10 +184,15 @@ function policeIn(s: GameState): number | null {
 }
 /** Jauge de recherche, graduée aux seuils de la police. */
 export function Heat() {
-  const s = useGame((x) => `${Math.floor(x.police.heat)}|${x.police.level}|${x.police.unseenFor > POLICE.decay.unseenDelay}|${x.phase}|${policeIn(x)}`);
+  const s = useGame((x) => `${Math.floor(x.police.heat)}|${x.police.level}|${x.police.unseenFor > POLICE.decay.unseenDelay}|${x.phase}|${policeIn(x)}|${x.unlocks.includes('pot_de_vin')}`);
   const { heat, level, unseenFor } = s.police;
   const coming = policeIn(s);
   const next = POLICE.levels.find((l) => l.level === level + 1);
+  const advice = () => {
+    if (s.phase !== 'mission' && heat > 0) return s.unlocks.includes('pot_de_vin') ? 'Attends, ou paie un pot-de-vin, pour la faire baisser' : 'Elle baisse avec le temps : attends un peu';
+    if (heat > 0 && coming === null && unseenFor > POLICE.decay.unseenDelay) return 'Hors de vue : elle baisse';
+    return next ? `Niveau ${next.level} à ${next.threshold}. Tirs, morts et témoins la font monter` : 'Sème la police pour la faire baisser';
+  };
   return (
     <div class={`bloc recherche n${level}`}>
       <div class="recherche-tete">
@@ -198,10 +205,7 @@ export function Heat() {
         {POLICE.levels.map((l) => <span key={l.level} class={level >= l.level ? 'passe' : ''} style={{ left: `${l.threshold}%` }}><b>{l.level}</b></span>)}
       </div>
       {coming !== null && <p class="arrivee">La police arrive dans <b class="chiffre">{clock(coming)}</b></p>}
-      <small class="doux">
-        {s.phase === 'mission' && heat > 0 && coming === null && unseenFor > POLICE.decay.unseenDelay ? 'Hors de vue : elle baisse'
-          : next ? `Niveau ${next.level} à ${next.threshold}. Tirs, morts et témoins la font monter` : 'Sème la police pour la faire baisser'}
-      </small>
+      <small class="doux">{advice()}</small>
     </div>
   );
 }

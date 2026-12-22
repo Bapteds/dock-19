@@ -111,6 +111,16 @@ export interface MenData {
 }
 export type CombatData = Omit<typeof combat, 'bodyParts'> & {
   bodyParts: Record<BodyPart, { weight: number; damageMult: number }>;
+  hit: {
+    /** Ajouté à la chance de toucher une cible contournée : sa couverture ne compte plus vis-à-vis du tireur. Pas pour une cible simplement à découvert. */
+    flankedBonus: number;
+  };
+  stress: {
+    /** Multiplie le stress infligé à une cible contournée. */
+    flankedMult: number;
+    /** Distance maximale, en mètres, à laquelle un homme paniqué cherche un abri avant de fuir vers la sortie. */
+    panicCoverRange: number;
+  };
 };
 export interface EnemyData {
   name: string; faction: Faction; models: CharacterModelId[]; skills: Record<SkillId, number>;
@@ -132,7 +142,10 @@ export type PoliceData = Omit<typeof police, 'levels'> & {
 };
 export interface StreetData {
   name: string; difficulty: number; incomePerMinute: number; influencePerMinute: number;
-  captureInfluence: number; gang: SquadData; reinforcement: SquadData; reinforcementWaves: number; containers: number;
+  captureInfluence: number;
+  /** Ville ouverte : guetteurs présents en permanence. Sous-ensemble de `gang` ; le reste sort au début d'une prise. */
+  watch: SquadData;
+  gang: SquadData; reinforcement: SquadData; reinforcementWaves: number; containers: number;
 }
 export interface MissionsData {
   squadMax: number; reinforcementDelay: number;
@@ -141,6 +154,29 @@ export interface MissionsData {
   defense: {
     name: string; warning: number; interval: Range; firstDelay: number; waves: number;
     waveInterval: number; waveSizeMult: number; influence: number;
+  };
+  /** Ville ouverte. Distances en mètres, durées en secondes. */
+  sortie: {
+    name: string;
+    /** Unités debout au plus, toutes factions. Équipe et renforts passent d'abord, les passants cèdent la place. */
+    maxUnits: number;
+    civilians: number;
+    /** Avant de remplacer un passant parti ; un guetteur tombé, hors de vue ; les caisses d'une rue. */
+    civilianRefill: number; watchRefill: number; crateRefill: number;
+    /** Entre le début d'une prise et la sortie du reste de la garnison. */
+    garrisonDelay: number;
+    /** Sans combat ni police en route, avant que l'équipe repasse inaperçue. */
+    calmDelay: number;
+    /** Pour agir sur un lieu : local, porte de l'épicerie. */
+    interactDistance: number;
+    /** Autour du centre de `captureZone` : plus loin, l'équipe a quitté la prise ou la défense. */
+    actionRange: number;
+    /** Au-delà, corps fouillés et passants inutiles sont retirés. */
+    cleanupDistance: number;
+    /** Baisse de la jauge par seconde, hors action. */
+    heatDecay: number;
+    /** La discrétion ne s'apprend qu'à cette distance d'un ennemi debout. */
+    stealthXpRange: number;
   };
 }
 export interface BusinessData {

@@ -1,4 +1,5 @@
-"""Crée `crouch`, `reload` et `carry` pour les deux squelettes, à partir des clips du pack."""
+"""Crée les clips absents du pack pour les deux squelettes : `crouch`, `reload`, `carry`, `long_aim`,
+`crouch_long_aim` et `carried`."""
 import math
 import os
 import sys
@@ -12,6 +13,7 @@ from mathutils import Vector
 
 FPS = 30
 AIM = 'Idle_Gun_Pointing'
+PALM = Vector((0, 0.09, -0.035))  # creux de la main gauche dans le repère du poignet
 
 
 def vec(*v):
@@ -171,7 +173,84 @@ def carry(rig):
     return duration, poses
 
 
+def hold_long(p, grip, yaw, breath):
+    """Arme longue à deux mains : épaule gauche en avant, crosse à l'épaule droite, canon droit devant."""
+    bend(p, 4 + 0.8 * breath, yaw=-yaw, look=1)
+    p.rotate('Head', turn(Z, 6))
+    shoulder = p.head('UpperArm.R')
+    wrist = vec(shoulder.x + 0.035, shoulder.y + 0.015 + 0.003 * breath, shoulder.z + 0.255)
+    p.hand('.R', wrist, right_hand(Z, Y), vec(-0.7, -1, -0.2))
+    # Origine de l'arme (repère du poignet : -0,02 0,09 -0,03), puis appui entre les deux `main_gauche`
+    # (fusil à pompe : 0,335 m devant la poignée ; pistolet-mitrailleur : 0,208 m).
+    support = wrist + vec(0.03, 0.02, 0.09) + vec(0.014, 0.014, 0.248)
+    turned = left_hand(vec(-0.76, 0.25, 0.6), vec(0.45, 0.6, 0.5))
+    p.hand('.L', support - turned @ PALM, turned, vec(0.45, -1, 0))
+    p.grip('.L', 0.85, grip)
+
+
+def long_aim(rig):
+    duration, n = 2.0, 60
+    grip = rig.pose(AIM, 0)
+    poses = []
+    for i in range(n + 1):
+        breath = math.sin(2 * math.pi * i / n)
+        p = rig.pose(AIM, 0)
+        hold_long(p, grip, 42, breath)
+        poses.append(p)
+    return duration, poses
+
+
+def crouch_long_aim(rig):
+    """Bassin et jambes de `crouch`, image par image."""
+    duration, poses = crouch(rig)
+    grip = rig.pose(AIM, 0)
+    for i, p in enumerate(poses):
+        hold_long(p, grip, 42, math.sin(2 * math.pi * i / (len(poses) - 1)))
+    return duration, poses
+
+
+def carried(rig):
+    """Homme plié sur l'épaule gauche du porteur : bassin sur l'épaule, jambes devant, buste et bras derrière.
+
+    `Body` reste à l'origine du personnage, avant du porteur vers +Z : poser l'origine sur l'épaule suffit.
+    """
+    duration, n = 4 / 3, 40
+    grip = rig.pose(AIM, 0)
+    poses = []
+    for i in range(n + 1):
+        phase = i / n
+        # Deux secousses par cycle (un appui par pied), en retard sur le pas ; un roulis par cycle.
+        jolt = lambda late: math.cos(4 * math.pi * (phase - late))
+        roll = lambda late: math.sin(2 * math.pi * (phase - late))
+        p = rig.rest()
+        p.orient('Body', turn(Y, -8) @ turn(X, -4 + 1.2 * jolt(0.05)) @ axes(-X, -Z))
+        p.place('Body', vec(0, 0, 0))
+        for bone, fold, late in (('Abdomen', 22, 0.08), ('Torso', 24, 0.10), ('Chest', 14, 0.12)):
+            p.rotate(bone, turn(X, -fold + 1.0 * jolt(late)) @ turn(Z, 1.2 * roll(late)))
+        p.rotate('Neck', turn(X, 2.5 * jolt(0.16)) @ turn(Z, 2 * roll(0.16)))
+        p.rotate('Head', turn(X, -6 + 3.5 * jolt(0.2)) @ turn(Z, 3 * roll(0.2)))
+        for s, k in (('.L', -1), ('.R', 1)):  # la gauche du porté est à droite du porteur
+            hip = p.head('UpperLeg' + s)
+            # Jambes presque tendues, sous la main gauche du porteur ; le genou ne plie que dans son sens.
+            slack = 0.970 + 0.008 * jolt(0.1 + 0.03 * k)
+            aim = vec(-0.03 * k - 0.05 + 0.015 * roll(0.12), -0.60 + 0.02 * jolt(0.12), 0.80).normalized()
+            foot = hip + aim * (sum(rig.limbs['UpperLeg' + s][:2]) * slack)
+            p.reach('UpperLeg' + s, 'LowerLeg' + s, foot, vec(0.1 * k, -0.4, -1))
+            shin = (foot - p.head('LowerLeg' + s)).normalized()
+            p.place('Foot' + s, foot)
+            p.orient('Foot' + s, axes(-X, shin + vec(0, 0, -0.5)))
+            arm = p.head('UpperArm' + s)
+            wrist = arm + vec(0.05 * k + 0.03 * roll(0.2), -0.40, -0.05 + 0.03 * jolt(0.2 + 0.03 * k))
+            down = vec(0.04 * roll(0.26), -1, 0.05 + 0.08 * jolt(0.26))
+            turned = left_hand(down, vec(0, 0, 1)) if s == '.L' else axes(vec(0, 0, -1), down)
+            p.hand(s, wrist, turned, vec(0.3 * k, 0, -1))
+            p.grip(s, 0.3, grip)
+        poses.append(p)
+    return duration, poses
+
+
 for body in 'm', 'f':
     rig = Rig(os.path.join(clan.ROOT, 'assets-src', 'personnages', f'animations_{body}.glb'))
-    clips = {'crouch': crouch(rig), 'reload': reload(rig), 'carry': carry(rig)}
+    clips = {'crouch': crouch(rig), 'reload': reload(rig), 'carry': carry(rig),
+             'long_aim': long_aim(rig), 'crouch_long_aim': crouch_long_aim(rig), 'carried': carried(rig)}
     clan.publish_existing(f'animations_ajouts_{body}', rig.write(clips))

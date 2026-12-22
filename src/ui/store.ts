@@ -6,7 +6,7 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Frame, GameApi, UiSound } from '../app/api';
-import type { Command, EntityId, GameState, MissionKind, MissionState, StreetId } from '../core/types';
+import type { Command, EntityId, GameState, MilestoneId, ActionKind, MissionState, StreetId } from '../core/types';
 
 export type PanelId = 'ville' | 'planque' | 'hommes' | 'stock' | 'jalons';
 export const PANEL_ORDER: PanelId[] = ['ville', 'planque', 'hommes', 'stock', 'jalons'];
@@ -20,7 +20,7 @@ export interface ModalSpec {
   dismissable?: boolean;
   wide?: boolean;
 }
-export interface Prep { kind: MissionKind; streetId: StreetId }
+export interface Prep { kind: ActionKind; streetId: StreetId }
 
 export interface LocalState {
   screen: 'chargement' | 'menu' | 'jeu';
@@ -34,13 +34,15 @@ export interface LocalState {
   toasts: Toast[];
   announce: Announce | null;
   saveError: string | null;
+  /** Jalons gagnés depuis le début de la mission, pour le bilan. */
+  won: MilestoneId[];
   /** Dernier bonus relancé, pour montrer l'avant et l'après. */
   reroll: { itemId: EntityId; index: number; before: number; beforeId: string } | null;
 }
 
 const initialLocal = (): LocalState => ({
   screen: 'chargement', loading: 0, panel: null, prep: null, squad: [], manId: null, itemId: null,
-  modals: [], toasts: [], announce: null, saveError: null, reroll: null,
+  modals: [], toasts: [], announce: null, saveError: null, won: [], reroll: null,
 });
 
 /** Changements gérés par les clés de chaque composant : inutile de tout réveiller pour eux. */

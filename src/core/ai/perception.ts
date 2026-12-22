@@ -2,6 +2,7 @@
 import { AI, COMBAT, POLICE, WEAPONS } from '../../data';
 import { angleDelta, areHostile, clamp, distance, headingTo, isActive, unitById } from '../query';
 import { TICK_DT, type Unit, type Vec2 } from '../types';
+import { coverAgainst } from '../world';
 import {
   LOOK_TICKS, type AiUnit, type Brain, alliesOf, bark, hold, knownThreats, num, reaction, remember, sees,
   setPoint, setTask,
@@ -69,12 +70,35 @@ function endSummons(b: Brain): void {
   }
 }
 
+/** Part du corps cachée à un guetteur : ce qui protège des balles protège aussi des regards. */
+function hidden(b: Brain, o: Unit, from: Vec2): number {
+  const cover = coverAgainst(b.ctx.state, b.ctx.map, o.pos, from);
+  return cover === 'aucune' ? 0 : COMBAT.cover[cover];
+}
+
+/**
+ * Au combat, l'homme regarde devant lui : qui arrive par le côté n'est remarqué qu'après un moment, ou s'il le touche.
+ * `su<id>` : dernier instant où cet ennemi était repéré ; `cote<id>` : depuis quand il est visible sur le côté.
+ */
+function notices(b: Brain, u: AiUnit, o: Unit, d: number, halfAngle: number): boolean {
+  const { memo } = u.ai;
+  const known = b.now - num(u, `su${o.id}`, -Infinity) < AI.patrolPause[0];
+  if (!known && d > AI.coverSearchRadius / 2 && Math.abs(angleDelta(u.heading, headingTo(u.pos, o.pos))) > halfAngle) {
+    const since = num(u, `cote${o.id}`, -Infinity);
+    // Trop ancien : c'est une nouvelle approche.
+    if (b.now - since > AI.police.loseTrackAfter) memo[`cote${o.id}`] = b.now;
+    if (b.now - num(u, `cote${o.id}`) < AI.patrolPause[0]) return false;
+  }
+  memo[`su${o.id}`] = b.now;
+  return true;
+}
+
 /** Un regard : remplit la jauge d'éveil, retient la cible la plus pressante. */
 export function look(b: Brain, u: AiUnit): void {
   const { ai } = u;
   if (ai.mode === 'fuite') return;
   const alert = ai.mode === 'combat';
-  const range = alert ? COMBAT.vision.range : AI.sightRange;
+  const sight = alert ? COMBAT.vision.range : AI.sightRange;
   const halfAngle = (AI.sightAngleDeg * Math.PI) / 360;
   const dt = LOOK_TICKS * TICK_DT;
   let best: Unit | null = null;
@@ -83,9 +107,13 @@ export function look(b: Brain, u: AiUnit): void {
   for (const o of b.active) {
     if (!areHostile(u, o)) continue;
     const d = distance(u.pos, o.pos);
+    // Un homme qui court se remarque de loin.
+    const running = o.action === 'course';
+    const range = running ? COMBAT.vision.range : sight;
     if (d > range) continue;
     if (!alert && Math.abs(angleDelta(u.heading, headingTo(u.pos, o.pos))) > halfAngle) continue;
     if (!sees(b, u, o.pos)) continue;
+    if (alert && !notices(b, u, o, d, halfAngle)) continue;
     // La police s'occupe de l'équipe d'abord ; chacun garde sa cible si elle reste proche.
     let score = d;
     if (u.faction === 'police' && o.faction !== 'equipe') score += AI.sightRange / 2;
@@ -94,7 +122,8 @@ export function look(b: Brain, u: AiUnit): void {
       bestScore = score;
       best = o;
     }
-    const stealth = Math.max(0, 1 + AI.discretionPerLevel * o.stats.skills.discretion) * (o.crouched ? AI.crouchedMult : 1);
+    const stealth = Math.max(0, 1 + AI.discretionPerLevel * o.stats.skills.discretion)
+      * (o.crouched ? AI.crouchedMult * (1 - hidden(b, o, u.pos)) : 1) * (running ? COMBAT.move.runMult : 1);
     gain = Math.max(gain, AI.awarenessPerSecond * (1 - (d / range) ** 2) * stealth);
   }
   if (!best) {
@@ -134,7 +163,7 @@ export function suspect(b: Brain, u: AiUnit, where: Vec2): void {
 }
 
 /** Un bruit localisé d'autant moins bien qu'il est loin. */
-function hear(b: Brain, u: AiUnit, source: Vec2, noise: number): void {
+function hear(b: Brain, u: AiUnit, source: Vec2, noise: number, gunshot = false): void {
   const reach = AI.hearingRange * noise;
   const d = distance(u.pos, source);
   if (d > reach || u.ai.mode === 'fuite') return;
@@ -144,7 +173,8 @@ function hear(b: Brain, u: AiUnit, source: Vec2, noise: number): void {
   // La police veut voir avant de tirer.
   if (u.ai.mode === 'combat' || u.faction === 'police') return;
   u.ai.awareness = clamp(u.ai.awareness + AI.suspiciousAt * (1 - d / reach), 0, 100);
-  if (u.ai.awareness >= 100) alarm(b, u, reaction(u));
+  // Un coup de feu ne laisse aucun doute : toute la garnison à portée d'oreille réagit, les plus proches d'abord.
+  if (gunshot || u.ai.awareness >= 100) alarm(b, u, reaction(u) + (gunshot ? AI.thinkInterval * (d / reach) : 0));
 }
 
 /** Lit les événements du pas précédent pour le gang et la police. */
@@ -157,7 +187,7 @@ export function listen(b: Brain): void {
       for (const u of fighters) {
         if (u.id === e.shooterId) continue;
         // Un tir allié indique où se trouve l'ennemi, un tir ennemi d'où il vient.
-        hear(b, u, e.faction === u.faction ? e.aim : e.from, e.noise);
+        hear(b, u, e.faction === u.faction ? e.aim : e.from, e.noise, true);
       }
     } else if (e.type === 'melee') {
       for (const u of fighters) if (u.id !== e.attackerId) hear(b, u, e.pos, WEAPONS[e.weapon].noise);
@@ -168,6 +198,7 @@ export function listen(b: Brain): void {
       const attacker = unitById(b.ctx.state, e.attackerId);
       if (!u || !attacker || !areHostile(u, attacker)) continue;
       if (u.faction === 'police' && attacker.faction === 'equipe') endSummons(b);
+      u.ai.memo[`su${attacker.id}`] = b.now;
       setPoint(u, 'bruit', attacker.pos);
       u.ai.memo.bruitA = b.now;
       alarm(b, u, reaction(u));
@@ -187,11 +218,11 @@ export function listen(b: Brain): void {
   }
 }
 
-/** Celui qui se bat prévient ses voisins, qui préviendront les leurs. La police a la radio. */
+/** Celui qui se bat crie : toute la garnison à portée de voix se lève ensemble. La police a la radio. */
 export function spreadAlert(b: Brain, u: AiUnit): void {
   for (const o of alliesOf(b, u)) {
     if (o.ai.mode === 'combat' || o.ai.mode === 'fuite' || pending(o)) continue;
-    if (u.faction !== 'police' && distance(o.pos, u.pos) > AI.sightRange / 2) continue;
+    if (u.faction !== 'police' && distance(o.pos, u.pos) > AI.sightRange) continue;
     alarm(b, o, reaction(o));
   }
 }

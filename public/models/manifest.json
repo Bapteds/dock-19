@@ -22,7 +22,7 @@
       "file": "personnages/animations_ajouts_f.glb",
       "category": "animation",
       "tris": 0,
-      "bytes": 113076,
+      "bytes": 186896,
       "min": [
         null,
         null,
@@ -36,14 +36,17 @@
       "animations": [
         "crouch",
         "reload",
-        "carry"
+        "carry",
+        "long_aim",
+        "crouch_long_aim",
+        "carried"
       ]
     },
     "animations_ajouts_m": {
       "file": "personnages/animations_ajouts_m.glb",
       "category": "animation",
       "tris": 0,
-      "bytes": 113296,
+      "bytes": 188132,
       "min": [
         null,
         null,
@@ -57,7 +60,10 @@
       "animations": [
         "crouch",
         "reload",
-        "carry"
+        "carry",
+        "long_aim",
+        "crouch_long_aim",
+        "carried"
       ]
     },
     "animations_f": {

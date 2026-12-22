@@ -143,15 +143,19 @@ export function shoot(
     noise: w.noise * Math.max(0, 1 + u.stats.mods.bruit)
       * (hasWeaponUnique(u, 'fantome') ? BONUSES.uniques.fantome.value : 1),
   });
-  const fear = suppressionOf(u, w) * (suppressive ? COMBAT.stress.firingMult : 1);
-  suppressAround(ctx, m, u, aim.x, aim.z, fear, hit && t ? t.id : null);
+  // Bien abrité, on a moins peur des balles visées. Un tir de suppression garde tout son effet : c'est son rôle.
+  const fear = suppressionOf(u, w)
+    * (suppressive ? COMBAT.stress.firingMult : t && h.open > 0 ? h.chance / h.open : 1);
+  const flankedId = t && h.flanked ? t.id : null;
+  suppressAround(ctx, m, u, aim.x, aim.z, fear, hit && t ? t.id : null, flankedId);
   // Un seul `unit_hit` par victime et par coup, plombs additionnés.
   for (const v of victims) {
     for (const part of v.parts) addWound(v.unit, part, false);
     for (let i = 0; i < v.bleeds; i++) {
       v.unit.bleeding = Math.min(COMBAT.wounds.bleedMax, v.unit.bleeding + COMBAT.wounds.bleedPerWound);
     }
-    damageUnit(ctx, m, v.unit, v.damage, v.part, u.id, COMBAT.stress.hitTaken);
+    damageUnit(ctx, m, v.unit, v.damage, v.part, u.id,
+      COMBAT.stress.hitTaken * (v.unit.id === flankedId ? COMBAT.stress.flankedMult : 1));
   }
 }
 

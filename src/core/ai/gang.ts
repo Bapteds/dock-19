@@ -26,7 +26,7 @@ export function thinkGang(b: Brain, u: AiUnit): void {
     const others = alliesOf(b, u).some((o) => o.ai.mode === 'combat');
     const boss = profile(u).boss;
     // Le chef reste derrière ses hommes tant qu'il en a.
-    fight(b, u, { canFlank: !boss, canAdvance: !boss || !others });
+    fight(b, u, { canFlank: !boss, canAdvance: !boss || !others, holds: ai.role !== 'assaut' });
   } else if (ai.mode === 'mefiant') investigate(b, u);
   else routine(b, u);
 }
@@ -136,7 +136,7 @@ export function stepMorale(b: Brain): void {
     const standing = gang.filter((u) => u.ai.mode !== 'fuite');
     if (!standing.length) return;
     if (!everyone.some((u) => u.ai.memo.rompu === true)) {
-      ctx.emit({ type: 'gang_broken', pos: { ...standing[0].pos } });
+      ctx.emit({ type: 'gang_broken', streetId: standing[0].ai.streetId, pos: { ...standing[0].pos } });
     }
     for (const u of standing) {
       // Chacun craque à son tour, sur un intervalle de réflexion.

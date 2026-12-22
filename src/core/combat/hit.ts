@@ -58,8 +58,10 @@ export function computeHit(
 
   const cover = effectiveCover(coverAgainst(state, map, target.pos, shooter.pos), target);
   out.cover = cover;
-  if (cover === 'aucune') {
+  // Un homme qui court le long d'un mur n'est pas contourné : il faut qu'il se soit posté.
+  if (cover === 'aucune' && !mem(target).moving) {
     out.flanked = effectiveCover(coverAt(state, map, toCell(target.pos)), target) !== 'aucune';
+    if (out.flanked) p += H.flankedBonus;
   }
   if (!out.inRange || !out.lineOfSight) {
     out.chance = out.open = 0;

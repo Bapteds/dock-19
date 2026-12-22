@@ -43,12 +43,14 @@ export const U = {
   /** Mètres par pixel d'écran. */
   uPx: { value: 0.02 },
   uRain: { value: 1 },
+  /** Sol de l'infirmerie : x0, z0, x1, z1. */
+  uClinic: { value: new Vector4(0, 0, 0, 0) },
 } satisfies Record<string, IUniform>;
 
 export const COMMON_GLSL = /* glsl */ `
 uniform float uTime, uCut, uPx, uRain;
 uniform sampler2D uLight, uReveal, uNoise;
-uniform vec4 uLightRect, uMapRect;
+uniform vec4 uLightRect, uMapRect, uClinic;
 uniform vec2 uShift;
 uniform vec3 uFog;
 vec4 lightAt(vec2 p) { return texture2D(uLight, (p - uLightRect.xy) * uLightRect.zw); }
@@ -59,6 +61,8 @@ vec4 maskAt(vec2 p) {
 }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
 float hash12(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
+/** 1 sur le carrelage de l'infirmerie : propre et mat, sans taches ni reflets. */
+float clinic(vec3 p) { return p.y < .2 && p.x > uClinic.x && p.z > uClinic.y && p.x < uClinic.z && p.z < uClinic.w ? 1. : 0.; }
 float outside(vec2 p) {
   vec2 size = 1. / uMapRect.zw;
   vec2 d = max(uMapRect.xy - p, p - uMapRect.xy - size);
@@ -82,9 +86,11 @@ const CUT_GLSL = /* glsl */ `
 float cutEdge = 0.;
 if (uCut > .5 && vW.y > (vObj > .5 ? 1. : 2.6)) {
   float reveal = maskAt(vW.xz + uShift * vW.y).r;
-  float jitter = (ign(gl_FragCoord.xy) - .5) * .16;
-  if (reveal + jitter > .5) discard;
-  cutEdge = smoothstep(.3, .5, reveal);
+  // Bord net au pixel près : la couverture alpha du multi-échantillonnage le lisse, sans grain.
+  float cover = clamp((.5 - reveal) / max(fwidth(reveal), 1e-4) + .5, 0., 1.);
+  if (cover <= 0.) discard;
+  diffuseColor.a = cover;
+  cutEdge = smoothstep(.16, .46, reveal);
 }
 `;
 
@@ -115,7 +121,7 @@ const ALBEDO: Partial<Record<PatchKind, string>> = {
   { float wall = step(uPx * .25, fwidth(vW.y));
     float g = texture2D(uNoise, vec2(vW.x + vW.z, mix(vW.x - vW.z, vW.y, wall)) * .21).r;
     float streak = mix(.5, texture2D(uNoise, vec2((vW.x + vW.z) * .55, vW.y * .05)).r, wall);
-    diffuseColor.rgb *= .72 + .40 * g + .16 * streak;
+    diffuseColor.rgb *= mix(.72 + .40 * g + .16 * streak, .56 + .04 * g, clinic(vW));
     if (!gl_FrontFacing) diffuseColor.rgb *= .16; }`,
   ground: `
   vec4 n1 = texture2D(uNoise, vW.xz * .043);
@@ -135,8 +141,8 @@ const LIT: Record<PatchKind, string> = {
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
   outgoingLight += diffuseColor.rgb * cityLight(vW, wn);
   outgoingLight *= mix(.6, 1., smoothstep(0., 1.4, vW.y + step(.5, wn.y)));
-  outgoingLight += wn.y > .4 ? vec3(.010, .014, .022) * texture2D(uNoise, vW.xz * .12).b * 1.6 : vec3(0.);
-  if (gl_FrontFacing) outgoingLight += vec3(.05, .09, .14) * cutEdge * cutEdge;`,
+  outgoingLight += wn.y > .4 ? vec3(.010, .014, .022) * texture2D(uNoise, vW.xz * .12).b * 1.6 * (1. - clinic(vW)) : vec3(0.);
+  outgoingLight *= 1. - .94 * cutEdge;`,
   prop: `
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
   outgoingLight += diffuseColor.rgb * (cityLight(vW, wn) * 1.05 + .05);
@@ -144,15 +150,20 @@ const LIT: Record<PatchKind, string> = {
   neon: `
   float sat = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)) - min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b));
   float tube = smoothstep(.84, .94, sat);
+  // Lettres en relief : seule la face brille, la tranche reste sombre et sépare les traits.
+  vec3 gn = normalize(cross(dFdx(vW), dFdy(vW)));
+  float edgeOn = vObj * tube * step(.5, max(abs(gn.x), abs(gn.y)));
+  outgoingLight *= 1. - .86 * edgeOn;
   float buzz = step(.985, hash12(vec2(floor(uTime * 14.), floor(vW.x * .1) + floor(vW.z * .1) * 7.)));
-  outgoingLight *= mix(.85, 2.0, tube) * (1. - .55 * buzz * tube);`,
+  outgoingLight *= mix(.85, 2.0, tube) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge);`,
   propNeon: 'outgoingLight *= 1.8;',
   char: `
   if (uFade < 1. && ign(gl_FragCoord.xy) > uFade) discard;
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
   float rim = pow(1. - clamp(normal.z, 0., 1.), 2.6);
   outgoingLight += diffuseColor.rgb * (cityLight(vW, wn) * 1.25 + .22 + .22 * max(normal.z, 0.));
-  outgoingLight += uRim * rim * .45 + vec3(1., .85, .75) * uHit;`,
+  outgoingLight += uRim * rim * .45 + vec3(1., .85, .75) * uHit;
+  diffuseColor.a = 0.;`,
   ground: `
   vec4 lm = lightAt(vW.xz);
   float grain = n2.g;
@@ -182,6 +193,7 @@ const LIT: Record<PatchKind, string> = {
 
 export function patchMaterial<M extends Material>(mat: M, kind: PatchKind, extra: Record<string, IUniform> = {}): M {
   const cut = kind === 'city' || kind === 'neon';
+  if (cut) mat.alphaToCoverage = true;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, U, extra);
     shader.vertexShader = shader.vertexShader

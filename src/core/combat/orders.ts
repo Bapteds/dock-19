@@ -186,7 +186,7 @@ export function assign(
 
 /** Repli par défaut des ennemis : là où arrivent leurs renforts. */
 function nearestEdge(ctx: SimContext, m: MissionState, u: Unit): Vec2 {
-  const street = ctx.map.streets[m.streetId];
+  const street = ctx.map.streets[u.ai?.streetId ?? m.streetId];
   const spots = u.faction === 'police' ? street.policeSpawns : street.reinforcementSpawns;
   let best = spots[0] ?? u.pos;
   for (const p of spots) if (distance(p, u.pos) < distance(best, u.pos)) best = p;

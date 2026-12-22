@@ -15,7 +15,7 @@ import {
   type Command, type GameEvent, type GameState, type MapDef, type MilestoneId, type MilestoneState, type Phase,
   type RejectReason, type SimContext, type StatId,
 } from './types';
-import { applyWorldCommand, checkWorldCommand, getMap, initWorld, stepWorld } from './world';
+import { applyWorldCommand, checkOnSite, checkWorldCommand, getMap, initWorld, stepWorld } from './world';
 
 /** Au-delà, le temps est perdu plutôt que rattrapé (onglet en arrière-plan). */
 const MAX_STEPS_PER_UPDATE = 5;
@@ -59,9 +59,9 @@ export function createNewGame(seed: number): GameState {
       bar: { level: 0, streetId: null, stored: noCost() },
     },
     streets: {
-      rue_acacias: { owner: 'gang', heldSince: null, attack: null },
-      rue_moulin: { owner: 'gang', heldSince: null, attack: null },
-      rue_gare: { owner: 'gang', heldSince: null, attack: null },
+      rue_acacias: { owner: 'gang', heldSince: null, attack: null, cratesReadyAt: 0 },
+      rue_moulin: { owner: 'gang', heldSince: null, attack: null, cratesReadyAt: 0 },
+      rue_gare: { owner: 'gang', heldSince: null, attack: null, cratesReadyAt: 0 },
     },
     heist: { availableAt: 0, done: 0 },
     police: { heat: 0, level: 0, unseenFor: 0, bribesPaid: 0 },
@@ -98,9 +98,23 @@ export function checkCommand(state: GameState, command: Command): RejectReason |
     case 'start_mission':
     case 'pay_bribe':
       return state.phase === 'planque' ? checkWorldCommand(state, command) : 'mauvaise_phase';
+    case 'call_men':
+    case 'send_home':
+    case 'defend_now':
+      return state.phase === 'mission' && state.mission?.sortie ? checkWorldCommand(state, command) : 'mauvaise_phase';
+    case 'collect':
+    case 'upgrade_business':
+    case 'build_business':
+      if (state.phase === 'mission' && state.mission?.sortie) {
+        // En ville, un business se gère devant son local.
+        const streetId = command.type === 'build_business' ? command.streetId
+          : command.businessId && state.businesses[command.businessId].streetId;
+        return streetId ? checkOnSite(state, streetId) ?? checkEconomyCommand(state, command) : 'introuvable';
+      }
+      break;
     default:
-      return state.phase === 'planque' ? checkEconomyCommand(state, command) : 'mauvaise_phase';
   }
+  return state.phase === 'planque' ? checkEconomyCommand(state, command) : 'mauvaise_phase';
 }
 
 function applyCommand(ctx: SimContext, command: Command): void {
@@ -126,6 +140,9 @@ function applyCommand(ctx: SimContext, command: Command): void {
       case 'start_mission':
       case 'extract':
       case 'pay_bribe':
+      case 'call_men':
+      case 'send_home':
+      case 'defend_now':
         reason = applyWorldCommand(ctx, command);
         if (!reason && command.type === 'start_mission') setPhase(ctx, 'mission');
         break;
@@ -137,12 +154,19 @@ function applyCommand(ctx: SimContext, command: Command): void {
   finishMission(ctx);
 }
 
-/** `world` a posé `mission.outcome` : règlement puis bilan. */
+/** `world` a posé `mission.outcome` : règlement puis bilan, ou retour direct après une sortie sans histoire. */
 function finishMission(ctx: SimContext): void {
   const { state } = ctx;
   if (state.phase !== 'mission' || !state.mission?.outcome) return;
+  const quiet = state.mission.sortie !== null && !state.mission.sortie.notable;
   settleMission(ctx);
   state.time.paused = false;
+  if (quiet) {
+    state.mission = null;
+    state.report = null;
+    setPhase(ctx, 'planque');
+    return;
+  }
   setPhase(ctx, 'bilan');
 }
 

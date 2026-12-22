@@ -7,7 +7,9 @@ import { execCarry, execHeal, execSearch } from './aid';
 import { engage, isTarget, readyToFire, releaseThrow, shoot, startReload, stepFires, stepReload } from './attack';
 import { dropCarried, stepDown, stepVitals } from './health';
 import { computeHit, maxRange, newDetail } from './hit';
-import { chase, followPath, pathToExit, separate, turnTo, type Gait } from './move';
+import {
+  chase, followPath, isSheltered, pathToExit, pathToShelter, REPATH_DELAY, separate, turnTo, type Gait,
+} from './move';
 import { endOrder, failOrder, findUnit, isQuiet, mem, outOfAmmo, setAct, weaponOf } from './state';
 
 // Réglages techniques, sans effet sur l'équilibrage.
@@ -81,24 +83,58 @@ function findTarget(m: MissionState, u: Unit): Unit | null {
   return t && isTarget(u, t) ? t : null;
 }
 
-/** Trait `panique` : court vers la sortie jusqu'à ce que le stress retombe ; il refuse les ordres d'ici là. */
+/**
+ * Trait `panique` : file vers un abri proche et y reste jusqu'à ce que le stress retombe, ou vers la sortie s'il n'y en
+ * a aucun. Il refuse les ordres d'ici là. Sous un feu continu le stress ne baisse pas : la crise finit quand même,
+ * après le temps qu'il aurait mis à se calmer au repos.
+ */
 function stepPanic(ctx: SimContext, m: MissionState, u: Unit): boolean {
   const memo = mem(u);
-  const limit = COMBAT.stress.panicThreshold;
+  const S = COMBAT.stress;
+  const now = ctx.state.time.now;
+  const calm = S.panicThreshold / 2;
   if (!memo.panic) {
-    if (u.stress < limit || u.faction !== 'equipe' || !u.stats.behaviors.includes('panique')) return false;
+    if (u.stress < S.panicThreshold || u.faction !== 'equipe' || !u.stats.behaviors.includes('panique')) return false;
     memo.panic = true;
+    memo.panicUntil = now + (u.stress - calm) / S.decayPerSecond;
+    memo.panicExit = false;
+    memo.repathAt = 0;
     endOrder(u);
     u.targetId = null;
+    memo.burst = 0;
     if (u.carrying !== null) dropCarried(ctx, m, u);
-    u.path = pathToExit(ctx, m, u, []) ?? [];
     ctx.emit({ type: 'unit_panicked', unitId: u.id, pos: { ...u.pos } });
-    return true;
+  } else if (u.stress < calm || !(now < memo.panicUntil)) {
+    memo.panic = false;
+    u.stress = Math.min(u.stress, calm);
+    u.path.length = 0;
+    return false;
   }
-  if (u.stress >= limit / 2) return true;
-  memo.panic = false;
-  u.path.length = 0;
-  return false;
+  // En route vers un abri, il ne change pas d'avis ; vers la sortie, il saisit le premier qui se présente.
+  if (now >= memo.repathAt && (!u.path.length || memo.panicExit)) {
+    memo.repathAt = now + REPATH_DELAY;
+    hide(ctx, m, u);
+  }
+  return true;
+}
+
+function hide(ctx: SimContext, m: MissionState, u: Unit): void {
+  const memo = mem(u);
+  const threats: Vec2[] = [];
+  for (const e of m.units) if (isTarget(u, e) && e.visible) threats.push(e.pos);
+  if (isSheltered(ctx, u, threats)) {
+    if (memo.panicExit) u.path.length = 0;
+    memo.panicExit = false;
+    return;
+  }
+  const path = pathToShelter(ctx, m, u, threats, COMBAT.stress.panicCoverRange);
+  if (path) {
+    u.path = path;
+    memo.panicExit = false;
+  } else if (!memo.panicExit || !u.path.length) {
+    u.path = pathToExit(ctx, m, u, []) ?? [];
+    memo.panicExit = true;
+  }
 }
 
 function execute(ctx: SimContext, m: MissionState, u: Unit): Gait {
@@ -208,6 +244,7 @@ function execSuppress(ctx: SimContext, m: MissionState, u: Unit, at: Vec2): Gait
   const a = ctx.rng.range(0, 2 * Math.PI);
   detail.distance = d;
   detail.chance = detail.open = 0;
+  detail.flanked = false;
   shoot(ctx, m, u, null, { x: at.x + Math.sin(a) * r, z: at.z + Math.cos(a) * r }, true, detail);
   return 'arret';
 }
@@ -295,7 +332,7 @@ function posture(ctx: SimContext, m: MissionState, u: Unit, gait: Gait): void {
     u.crouched = gait === 'accroupi';
     return;
   }
-  if (u.order?.type === 'couvrir') { u.crouched = true; return; }
+  if (u.order?.type === 'couvrir' || mem(u).panic) { u.crouched = true; return; }
   if (!thinks(ctx, u)) return;
   if (u.ai?.mode === 'panique') { u.crouched = true; return; }
   // Sous la menace, un homme arrêté contre une couverture s'y accroupit de lui-même.

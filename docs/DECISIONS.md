@@ -31,3 +31,11 @@
 - « Enregistrer et quitter » revient au menu même si la sauvegarde est refusée, avec un avertissement.
 - La fenêtre « Pendant ton absence » ne s'ouvre qu'à partir de 60 s. En dessous, les gains sont versés sans rien dire.
 - En développement seulement, `window.clan` donne accès à la partie pour les essais.
+
+## Vague 3
+- À la victoire d'une prise ou d'une défense, le butin restant est ramassé d'office. Il ne donne pas d'expérience de fouille.
+- La garnison tient ses abris et vise l'homme le plus exposé. Foncer à découvert est nettement moins rentable que se couvrir.
+- Une cible contournée est plus facile à toucher (+25 points) et stresse 1,5 fois plus, pour les deux camps. Une cible en mouvement n'est jamais « contournée ».
+- Un homme paniqué cherche d'abord un abri proche, au lieu de traverser la carte.
+- Simplifié : être sur le flanc est un avantage réel, mais les robots d'essai n'y gagnent pas plus qu'en restant à couvert, car la course les expose. Deux agents ont essayé, on en reste là. Piste gardée : un ennemi cloué ne tire plus sur celui qui le fixe (elle rend aussi le rush trop fort à la Gare).
+- En réserve : les portraits ne reprennent pas l'apparence des modèles 3D.

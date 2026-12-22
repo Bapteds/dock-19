@@ -11,15 +11,16 @@ export function addStress(ctx: SimContext, u: Unit, amount: number): void {
   mem(u).dangerUntil = now + COMBAT.stress.calmDelay;
 }
 
-/** Balles qui passent près de `x, z` : tous les ennemis du tireur autour prennent peur. */
+/** Balles qui passent près de `x, z` : tous les ennemis du tireur autour prennent peur, surtout `flankedId`, pris de côté. */
 export function suppressAround(
   ctx: SimContext, m: MissionState, shooter: Unit, x: number, z: number, amount: number, skipId: EntityId | null,
+  flankedId: EntityId | null = null,
 ): void {
   const now = ctx.state.time.now;
   for (const u of m.units) {
     if (u.life !== 'actif' || u.id === skipId || !areHostile(shooter, u)) continue;
     if (Math.hypot(u.pos.x - x, u.pos.z - z) > COMBAT.stress.nearMissRadius) continue;
-    addStress(ctx, u, amount);
+    addStress(ctx, u, u.id === flankedId ? amount * COMBAT.stress.flankedMult : amount);
     const memo = mem(u);
     if (now >= memo.suppressedAt) {
       memo.suppressedAt = now + COMBAT.stress.calmDelay;

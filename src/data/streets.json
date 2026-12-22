@@ -1,5 +1,5 @@
 {
-  "rue_acacias": { "name": "Rue des Acacias", "difficulty": 1, "incomePerMinute": 8, "influencePerMinute": 0.2, "captureInfluence": 10, "gang": { "frappe": 3, "cogneur": 1 }, "reinforcement": { "frappe": 2 }, "reinforcementWaves": 1, "containers": 2 },
-  "rue_moulin": { "name": "Rue du Moulin", "difficulty": 2, "incomePerMinute": 12, "influencePerMinute": 0.3, "captureInfluence": 15, "gang": { "frappe": 2, "cogneur": 2, "mitrailleur": 3 }, "reinforcement": { "frappe": 2, "cogneur": 1 }, "reinforcementWaves": 1, "containers": 3 },
-  "rue_gare": { "name": "Rue de la Gare", "difficulty": 3, "incomePerMinute": 18, "influencePerMinute": 0.5, "captureInfluence": 25, "gang": { "frappe": 1, "cogneur": 2, "mitrailleur": 5, "chef": 1 }, "reinforcement": { "frappe": 1, "mitrailleur": 3 }, "reinforcementWaves": 2, "containers": 4 }
+  "rue_acacias": { "name": "Rue des Acacias", "difficulty": 1, "incomePerMinute": 3, "influencePerMinute": 0.2, "captureInfluence": 10, "watch": { "frappe": 2 }, "gang": { "frappe": 3, "cogneur": 1 }, "reinforcement": { "frappe": 2 }, "reinforcementWaves": 1, "containers": 2 },
+  "rue_moulin": { "name": "Rue du Moulin", "difficulty": 2, "incomePerMinute": 5, "influencePerMinute": 0.3, "captureInfluence": 15, "watch": { "frappe": 1, "cogneur": 1 }, "gang": { "frappe": 3, "cogneur": 1, "mitrailleur": 3 }, "reinforcement": { "frappe": 2, "cogneur": 1 }, "reinforcementWaves": 1, "containers": 3 },
+  "rue_gare": { "name": "Rue de la Gare", "difficulty": 3, "incomePerMinute": 8, "influencePerMinute": 0.5, "captureInfluence": 25, "watch": { "frappe": 1, "mitrailleur": 2 }, "gang": { "frappe": 1, "cogneur": 2, "mitrailleur": 6, "chef": 1 }, "reinforcement": { "frappe": 1, "mitrailleur": 3 }, "reinforcementWaves": 2, "containers": 4 }
 }

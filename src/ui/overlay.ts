@@ -1,118 +1,474 @@
 /**
- * Étiquettes posées sur la ville : noms, répliques, butin, objectifs.
+ * Étiquettes posées sur la ville (noms, répliques, butin, objectifs) et flèches au bord de l'écran.
  * Hors de Preact : positions mises à jour à chaque image par `transform`, contenu 10 fois par seconde.
  */
+import { h, render } from 'preact';
 import type { Frame } from '../app/api';
-import { cellCenter, inRect, rectCenter } from '../core/query';
-import type { Unit, Vec2 } from '../core/types';
+import { cellCenter, inRect, isActive, rectCenter, unitById } from '../core/query';
+import type { ContainerKind, MissionState, Unit, Vec2 } from '../core/types';
+import { Icon, type IconId } from './icons';
 import { store } from './store';
 import { clock } from './text';
 
-interface Tag { el: HTMLElement; html: string; seen: number }
-interface Floating { el: HTMLElement; unitId: number | null; pos: Vec2; until: number; born: number }
+interface Tag {
+  el: HTMLElement; body: HTMLElement; line: HTMLElement; html: string; cls: string; seen: number;
+  /** Point visé à l'écran, et taille en rem. */
+  x: number; y: number; w: number; h: number;
+  /** Hauteur gagnée pour ne pas couvrir les voisines : voulue, puis affichée (amortie). */
+  goal: number; lift: number; drawn: number; idle: number; rank: number; fresh: boolean;
+}
+/** Place prise à l'écran : bas du rectangle en pixels, moins `goal` ; taille en rem. */
+interface Slot { x: number; y: number; w: number; h: number; goal: number }
+interface Floating extends Slot { el: HTMLElement; unitId: number | null; pos: Vec2; until: number; born: number; bark: 0 | 1 | 2 }
+
+/** Une flèche possible, de la plus importante à la moins importante. */
+interface Mark { key: string; pos: Vec2; height: number; tone: string; label: string; icon: IconId; text: string; width: number }
+interface Arrow { el: HTMLButtonElement; body: HTMLElement; tip: HTMLElement; html: string; x: number; y: number; pos: Vec2; seen: number; fresh: boolean }
+interface Box { l: number; t: number; r: number; b: number }
+interface Arrival { key: string; pos: Vec2; faction: 'gang' | 'police'; until: number }
+
+const MAX_ARROWS = 4;
+/** Phrases criées en combat : deux à la fois, dont une seule sans importance. */
+const MAX_BARKS = 2;
+/** Millisecondes entre deux phrases identiques : sans importance, puis importantes. */
+const SAME_BARK = [0, 9000, 3000] as const;
+/** Millisecondes entre deux phrases sans importance, même différentes. */
+const BARK_GAP = 2500;
+/** Au-delà de cette hauteur, en rem, une réplique ne se rattache plus à personne. */
+const BARK_REACH = 8;
+/** Secondes de mission : la pause les fige. */
+const ARRIVAL_TIME = 7;
+const HIT_TIME = 4;
+/** Secondes sans gêne avant qu'une étiquette levée redescende. */
+const SETTLE = 0.5;
+const NEAR = 8;
+/** Deux entrées de renforts plus proches que ça n'ont qu'une flèche. */
+const SAME_ENTRY = 14;
+const LOOT: Record<ContainerKind, { icon: IconId; height: number }> = {
+  caisse_enregistreuse: { icon: 'argent', height: 1.9 }, coffre_fort: { icon: 'coffre', height: 1.5 },
+  caisse: { icon: 'stock', height: 1.2 }, corps: { icon: 'mort', height: 0.6 },
+};
+
+const drawings = new Map<IconId, string>();
+function svg(id: IconId): string {
+  let text = drawings.get(id);
+  if (text === undefined) {
+    const box = document.createElement('div');
+    render(h(Icon, { id }), box);
+    drawings.set(id, text = box.innerHTML);
+  }
+  return text;
+}
 
 export function createOverlay(root: HTMLElement) {
   const layer = document.createElement('div');
   layer.className = 'etiquettes';
   layer.setAttribute('aria-hidden', 'true');
-  root.append(layer);
+  const edge = document.createElement('div');
+  edge.className = 'reperes';
+  root.append(layer, edge);
   const tags = new Map<string, Tag>();
+  const arrows = new Map<string, Arrow>();
+  /** Du plus bas au plus haut de l'écran. Gardé d'une image à l'autre pour que l'ordre ne vacille pas. */
+  let order: Tag[] = [];
   let floating: Floating[] = [];
+  let arrivals: Arrival[] = [];
+  /** Dernière fois que chaque phrase a été criée. */
+  const said = new Map<string, number>();
+  let lastMinor = -1e9;
+  const hits = new Map<number, number>();
+  const nearLoot = new Set<number>();
+  const meters = new Map<string, number>();
+  let panels: Box[] = [];
   let pass = 0;
   let lastText = 0;
+  let rem = 16;
 
-  function place(el: HTMLElement, pos: Vec2, height: number, shift = 0): void {
-    const p = store.api.renderer.project(pos, height);
-    el.style.visibility = p ? 'visible' : 'hidden';
-    if (p) el.style.transform = `translate(${p.x.toFixed(1)}px, ${(p.y - shift).toFixed(1)}px) translate(-50%, -100%)`;
+  /**
+   * La caméra est orthographique : quatre projections par image donnent la position de tous les points,
+   * hors champ compris.
+   */
+  const lens = { tx: 0, tz: 0, ox: 0, oy: 0, xx: 0, xy: 0, zx: 0, zy: 0, h: 0 };
+  function aim(): void {
+    const { renderer } = store.api;
+    const t = renderer.cameraTarget();
+    const o = renderer.project(t, 0), x = renderer.project({ x: t.x + 2, z: t.z }, 0);
+    const z = renderer.project({ x: t.x, z: t.z + 2 }, 0), up = renderer.project(t, 2);
+    if (!o || !x || !z || !up) return;
+    Object.assign(lens, {
+      tx: t.x, tz: t.z, ox: o.x, oy: o.y, xx: (x.x - o.x) / 2, xy: (x.y - o.y) / 2,
+      zx: (z.x - o.x) / 2, zy: (z.y - o.y) / 2, h: (up.y - o.y) / 2,
+    });
   }
-  /** `html` ne contient que des nombres et des textes fixes. */
-  function tag(key: string, cls: string, pos: Vec2, height: number, html: () => string, refresh: boolean): void {
+  /** Écart en pixels avec le point visé par la caméra. */
+  const offX = (p: Vec2) => (p.x - lens.tx) * lens.xx + (p.z - lens.tz) * lens.zx;
+  const offY = (p: Vec2, height: number) => (p.x - lens.tx) * lens.xy + (p.z - lens.tz) * lens.zy + height * lens.h;
+
+  /** `html` ne contient que des nombres, des icônes et des textes fixes. `w` et `h` en rem. */
+  function tag(key: string, cls: string, pos: Vec2, height: number, w: number, h: number, html: () => string, refresh: boolean): void {
     let t = tags.get(key);
     if (!t) {
-      t = { el: document.createElement('div'), html: '', seen: 0 };
-      layer.append(t.el);
+      const el = document.createElement('div');
+      const line = document.createElement('u');
+      const body = document.createElement('div');
+      el.append(line, body);
+      layer.append(el);
+      t = { el, body, line, html: '', cls: '', seen: 0, x: 0, y: 0, w, h, goal: 0, lift: 0, drawn: 0, idle: 0, rank: -1, fresh: true };
       tags.set(key, t);
+      order.push(t);
       refresh = true;
     }
     t.seen = pass;
     if (refresh) {
       const next = html();
-      if (next !== t.html) t.el.innerHTML = t.html = next;
-      if (t.el.className !== cls) t.el.className = cls;
+      if (next !== t.html) t.body.innerHTML = t.html = next;
+      if (t.cls !== cls) t.el.className = t.cls = cls;
+      t.w = w;
+      t.h = h;
     }
-    place(t.el, pos, height);
+    t.x = lens.ox + offX(pos);
+    t.y = lens.oy + offY(pos, height);
   }
+
+  /** Première hauteur libre à partir de `from`, au-dessus des étiquettes déjà placées. */
+  function climb(t: Slot, placed: readonly Slot[], count: number, from: number): number {
+    let y = t.y - from;
+    for (let again = true, guard = 0; again && guard < 24; guard++) {
+      again = false;
+      for (let j = 0; j < count; j++) {
+        const p = placed[j]!;
+        const py = p.y - p.goal;
+        if (Math.abs(t.x - p.x) >= ((t.w + p.w) / 2) * rem + 2) continue;
+        if (y - t.h * rem >= py + 2 || y <= py - p.h * rem - 2) continue;
+        y = py - p.h * rem - 3;
+        again = true;
+      }
+    }
+    return t.y - y;
+  }
+  /** Empile les étiquettes qui se couvriraient : la plus basse reste en place, les autres montent. */
+  function spread(realDt: number): void {
+    order = order.filter((t) => t.seen === pass);
+    // Tri par insertion : deux voisines n'échangent leur place qu'avec un écart net.
+    for (let i = 1; i < order.length; i++) {
+      for (let j = i; j > 0 && order[j]!.y > order[j - 1]!.y + (order[j]!.fresh ? 0 : 0.9 * rem); j--) {
+        const swap = order[j]!;
+        order[j] = order[j - 1]!;
+        order[j - 1] = swap;
+      }
+    }
+    const ease = 1 - Math.exp(-realDt * 14);
+    for (let i = 0; i < order.length; i++) {
+      const t = order[i]!;
+      // Elle garde sa hauteur tant que la place est libre, et ne redescend qu'après un moment sans gêne.
+      const low = climb(t, order, i, 0);
+      if (low < t.goal - 1) t.idle += realDt; else t.idle = 0;
+      if (t.idle > SETTLE || t.fresh) { t.goal = low; t.idle = 0; } else t.goal = climb(t, order, i, t.goal);
+      t.lift = t.fresh ? t.goal : t.lift + (t.goal - t.lift) * ease;
+      t.fresh = false;
+      t.el.style.transform = `translate(${t.x.toFixed(1)}px, ${(t.y - t.lift).toFixed(1)}px) translate(-50%, -100%)`;
+      const drawn = t.lift > 3 ? Math.round(t.lift) : 0;
+      if (drawn !== t.drawn) t.line.style.transform = `scaleY(${t.drawn = drawn})`;
+      if (t.rank !== i) t.el.style.zIndex = String(200 - (t.rank = i));
+    }
+  }
+
+  // --- Flèches ---------------------------------------------------------------------
+
+  /** Panneaux à éviter, en pixels. Le haut du centre est toujours réservé aux annonces. */
+  function measure(): void {
+    rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
+    panels = [{ l: innerWidth / 2 - 13 * rem, r: innerWidth / 2 + 13 * rem, t: 0, b: 6 * rem }];
+    for (const el of root.querySelectorAll('.hud-equipe, .hud-mission, .ordres, .haut')) {
+      const r = el.getBoundingClientRect();
+      if (r.width && r.height) panels.push({ l: r.left, t: r.top, r: r.right, b: r.bottom });
+    }
+  }
+  /** Part du trajet centre -> cible où l'on entre dans le rectangle, 1 si on ne le touche pas. */
+  function entry(dx: number, dy: number, b: Box): number {
+    let from = 0, to = 1;
+    for (const [d, lo, hi] of [[dx, b.l, b.r], [dy, b.t, b.b]] as const) {
+      if (Math.abs(d) < 1e-6) {
+        if (lo >= 0 || hi <= 0) return 1;
+        continue;
+      }
+      from = Math.max(from, Math.min(lo / d, hi / d));
+      to = Math.min(to, Math.max(lo / d, hi / d));
+    }
+    return from < to ? from : 1;
+  }
+  /** Distance arrondie, qui n'hésite pas entre deux nombres. */
+  function distance(m: Mark, squad: Unit[]): number {
+    const self = m.key.startsWith('h') ? Number(m.key.slice(1)) : null;
+    let d = Infinity;
+    for (const u of squad) if (isActive(u) && u.id !== self) d = Math.min(d, Math.hypot(u.pos.x - m.pos.x, u.pos.z - m.pos.z));
+    if (d === Infinity) return 0;
+    const before = meters.get(m.key);
+    const shown = before !== undefined && Math.abs(before - d) < 0.8 ? before : Math.round(d);
+    meters.set(m.key, shown);
+    return shown;
+  }
+  function point(marks: Mark[], squad: Unit[], refresh: boolean, realDt: number): void {
+    const cx = innerWidth / 2, cy = innerHeight / 2;
+    const taken: Box[] = [];
+    const ease = 1 - Math.exp(-realDt * 12);
+    let count = 0;
+    for (const m of marks) {
+      if (count >= MAX_ARROWS) break;
+      const dx = offX(m.pos), dy = offY(m.pos, m.height);
+      let a = arrows.get(m.key);
+      // Une flèche affichée attend que sa cible soit franchement visible pour s'effacer.
+      const inset = a ? 26 : 0;
+      const x = cx + dx, y = cy + dy;
+      const seen = x > inset && x < innerWidth - inset && y > inset && y < innerHeight - inset
+        && !panels.some((p) => x > p.l - inset && x < p.r + inset && y > p.t - inset && y < p.b + inset);
+      if (seen) continue;
+      count++;
+      const w = m.width * rem, hgt = 1.9 * rem;
+      const hw = w / 2 + 1.05 * rem, hh = hgt / 2 + 1.05 * rem;
+      let t = Math.min(1, (cx - hw) / Math.max(1e-6, Math.abs(dx)), (cy - hh) / Math.max(1e-6, Math.abs(dy)));
+      const around = (b: Box): Box => ({ l: b.l - cx - hw, r: b.r - cx + hw, t: b.t - cy - hh, b: b.b - cy + hh });
+      for (const p of panels) t = Math.min(t, entry(dx, dy, around(p)));
+      for (const p of taken) t = Math.min(t, entry(dx, dy, around(p)));
+      const gx = cx + dx * t, gy = cy + dy * t;
+      taken.push({ l: gx - w / 2 - 3, r: gx + w / 2 + 3, t: gy - hgt / 2 - 3, b: gy + hgt / 2 + 3 });
+
+      if (!a) {
+        const el = document.createElement('button');
+        el.type = 'button';
+        const tip = document.createElement('i');
+        const body = document.createElement('span');
+        el.append(tip, body);
+        const made: Arrow = { el, body, tip, html: '', x: gx, y: gy, pos: m.pos, seen: 0, fresh: true };
+        el.onclick = () => {
+          store.sound('clic');
+          store.api.renderer.focusOn(made.pos);
+        };
+        edge.append(el);
+        arrows.set(m.key, a = made);
+      }
+      a.seen = pass;
+      a.pos = m.pos;
+      if (refresh || a.fresh) {
+        const far = distance(m, squad);
+        const next = `${svg(m.icon)}${m.text}${far ? `<b>${far} m</b>` : ''}`;
+        if (next !== a.html) {
+          a.body.innerHTML = a.html = next;
+          a.el.setAttribute('aria-label', `${m.label}${far ? `, à ${far} mètres` : ''}. Y amener la vue`);
+        }
+        const cls = `repere ${m.tone}`;
+        if (a.el.className !== cls) { a.el.className = cls; a.el.style.width = `${m.width}rem`; }
+      }
+      a.fresh = false;
+      a.x += (gx - a.x) * ease;
+      a.y += (gy - a.y) * ease;
+      // En glissant autour d'un coin, elle ne doit pas passer sous le panneau.
+      const ax = a.x, ay = a.y;
+      if (panels.some((p) => ax > p.l - hw && ax < p.r + hw && ay > p.t - hh && ay < p.b + hh)) { a.x = gx; a.y = gy; }
+      a.el.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y)}px) translate(-50%, -50%)`;
+      const reach = Math.min((w / 2 + 0.35 * rem) / Math.max(1e-6, Math.abs(dx)), (hgt / 2 + 0.35 * rem) / Math.max(1e-6, Math.abs(dy)));
+      a.tip.style.transform = `translate(${(dx * reach).toFixed(1)}px, ${(dy * reach).toFixed(1)}px) rotate(${Math.atan2(dy, dx).toFixed(3)}rad)`;
+    }
+    for (const [key, a] of arrows) {
+      if (a.seen !== pass) { a.el.remove(); arrows.delete(key); meters.delete(key); }
+    }
+  }
+
   const at = (u: Unit, alpha: number): Vec2 => ({
     x: u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha, z: u.prevPos.z + (u.pos.z - u.prevPos.z) * alpha,
   });
-  const life = (u: Unit) => `<i style="transform:scaleX(${Math.max(0, u.hp / u.stats.maxHp).toFixed(2)})"></i>`;
+  const life = (u: Unit) => `<span><i style="transform:scaleX(${Math.max(0, u.hp / u.stats.maxHp).toFixed(2)})"></i></span>`;
+
+  /** Le but du moment : l'épicerie, puis la caisse, puis la sortie ; ou la zone à tenir. */
+  function objective(m: MissionState, squad: Unit[]): Mark | null {
+    const { heist } = store.api.map;
+    const standing = squad.filter(isActive);
+    const goal = { tone: 'but', text: '', width: 5.2 };
+    if (m.kind === 'braquage') {
+      if (m.stage === 'fuite') {
+        return standing.every((u) => inRect(u.pos, m.exitZone)) ? null
+          : { ...goal, key: 'sortie', pos: rectCenter(m.exitZone), height: 0.2, label: 'Sortie', icon: 'fuir' };
+      }
+      return standing.some((u) => inRect(u.pos, heist.interior))
+        ? { ...goal, key: 'caisse', pos: cellCenter(heist.registerCell), height: 1.9, label: 'Caisse', icon: 'argent' }
+        : { ...goal, key: 'epicerie', pos: cellCenter(heist.doors[0]!), height: 3.4, label: 'Épicerie', icon: 'argent' };
+    }
+    if (m.kind !== 'prise' || !m.captureZone || standing.some((u) => inRect(u.pos, m.captureZone!))) return null;
+    return { ...goal, key: 'zone', pos: rectCenter(m.captureZone), height: 0.2, label: 'Zone à tenir', icon: 'jalons' };
+  }
+  function wanted(m: MissionState, squad: Unit[], goal: Mark | null, alpha: number): Mark[] {
+    const out: Mark[] = goal ? [goal] : [];
+    const man = (u: Unit, n: number, down: boolean): Mark => ({
+      key: `h${u.id}`, pos: at(u, alpha), height: 0.9, tone: down ? 'equipe terre' : 'equipe', icon: down ? 'soigner' : 'sang', width: down ? 8.6 : 6.6,
+      label: `${u.name} ${down ? 'à terre' : 'touché'}`,
+      text: `<em>${n}</em>${down ? (u.stabilized || u.downTimeLeft === null ? 'stable' : `<b>${clock(u.downTimeLeft)}</b>`) : ''}`,
+    });
+    const down = squad.map((u, i) => ({ u, n: i + 1 })).filter(({ u }) => u.life === 'a_terre' && u.carriedBy === null)
+      .sort((a, b) => (a.u.downTimeLeft ?? 1e3) - (b.u.downTimeLeft ?? 1e3) || a.n - b.n).map(({ u, n }) => man(u, n, true));
+    out.push(...down.slice(0, 2));
+    arrivals = arrivals.filter((a) => a.until > m.elapsed);
+    for (const a of arrivals) {
+      out.push({ key: a.key, pos: a.pos, height: 1, tone: a.faction, text: '', width: 5.2,
+        label: a.faction === 'police' ? 'Police' : 'Renforts', icon: a.faction === 'police' ? 'gyrophare' : 'hommes' });
+    }
+    out.push(...down.slice(2));
+    squad.forEach((u, i) => {
+      if (isActive(u) && (hits.get(u.id) ?? 0) > m.elapsed) out.push(man(u, i + 1, false));
+    });
+    return out;
+  }
+
+  function speak(text: string, unitId: number | null, pos: Vec2, tone: string, bark: 0 | 1 | 2): void {
+    const el = document.createElement('div');
+    el.className = `replique ${tone}`;
+    el.textContent = text;
+    el.style.visibility = 'hidden';
+    layer.append(el);
+    const now = performance.now();
+    if (unitId !== null) for (const f of floating) if (f.unitId === unitId) f.until = 0;
+    floating.push({
+      el, unitId, pos: { ...pos }, until: now + 1900, born: now, bark,
+      x: 0, y: 0, w: el.offsetWidth / rem, h: el.offsetHeight / rem, goal: 0,
+    });
+  }
+  /** Pose les répliques là où elles ne couvrent ni homme, ni étiquette, ni panneau. */
+  function talk(m: MissionState, alpha: number, now: number): void {
+    floating = floating.filter((f) => {
+      if (now <= f.until) return true;
+      f.el.remove();
+      return false;
+    });
+    if (!floating.length) return;
+    const metre = Math.abs(lens.h) / rem;
+    // Place réelle des étiquettes, y compris pendant qu'elles glissent.
+    const placed: Slot[] = order.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h, goal: t.lift }));
+    for (const u of m.units) {
+      if (!u.visible || u.life === 'parti' || u.life === 'mort') continue;
+      const p = at(u, alpha), down = u.life === 'a_terre';
+      placed.push({ x: lens.ox + offX(p), y: lens.oy + offY(p, -0.2), w: metre * (down ? 2.2 : 1.1), h: metre * (down ? 1 : 2.3), goal: 0 });
+    }
+    // Les importantes choisissent leur place d'abord.
+    for (const f of [...floating].sort((a, b) => b.bark - a.bark || a.born - b.born)) {
+      const unit = f.unitId === null ? undefined : m.units.find((u) => u.id === f.unitId);
+      const pos = unit ? at(unit, alpha) : f.pos;
+      f.x = lens.ox + offX(pos);
+      f.y = lens.oy + offY(pos, 2.4);
+      f.goal = climb(f, placed, placed.length, f.goal);
+      const top = f.y - f.goal - f.h * rem, half = (f.w / 2) * rem;
+      const clear = f.goal < BARK_REACH * rem && !panels.some((p) => f.x + half > p.l && f.x - half < p.r && f.y - f.goal > p.t && top < p.b);
+      f.el.style.visibility = clear ? 'visible' : 'hidden';
+      if (!clear) continue;
+      placed.push(f);
+      f.el.style.transform = `translate(${f.x.toFixed(1)}px, ${(f.y - f.goal).toFixed(1)}px) translate(-50%, -100%)`;
+    }
+  }
 
   return {
-    say(text: string, unitId: number | null, pos: Vec2, tone = ''): void {
-      const el = document.createElement('div');
-      el.className = `replique ${tone}`;
-      el.textContent = text;
-      layer.append(el);
+    say(text: string, unitId: number | null, pos: Vec2, tone = ''): void { speak(text, unitId, pos, tone, 0); },
+    /** Phrase criée en combat. Importante, elle prend la place d'une autre ; sinon elle se tait s'il y a déjà du bruit. */
+    bark(text: string, unitId: number, pos: Vec2, important: boolean): void {
       const now = performance.now();
-      if (unitId !== null) {
-        for (const f of floating.filter((x) => x.unitId === unitId)) f.until = 0;
+      const rank = important ? 2 : 1;
+      if (now - (said.get(text) ?? -1e9) < SAME_BARK[rank]) return;
+      const x = innerWidth / 2 + offX(pos), y = innerHeight / 2 + offY(pos, 2);
+      if (x < 0 || x > innerWidth || y < 0 || y > innerHeight) return;
+      const live = floating.filter((f) => f.bark && f.until > now);
+      const minor = live.filter((f) => f.bark === 1);
+      if (!important && (minor.length || live.length >= MAX_BARKS || now - lastMinor < BARK_GAP)) return;
+      if (live.length >= MAX_BARKS) {
+        const out = minor[0];
+        if (!out) return;
+        out.until = 0;
       }
-      floating.push({ el, unitId, pos: { ...pos }, until: now + 1900, born: now });
+      said.set(text, now);
+      if (!important) lastMinor = now;
+      speak(text, unitId, pos, '', rank);
+    },
+    /** Un homme de l'équipe vient d'être touché. */
+    hit(unitId: number, mission: MissionState): void { hits.set(unitId, mission.elapsed + HIT_TIME); },
+    /** Des renforts viennent d'entrer. L'événement ne donne qu'un côté : les derniers arrivés donnent les autres. */
+    arrive(faction: 'gang' | 'police', count: number, pos: Vec2, mission: MissionState): void {
+      const spots = [pos];
+      for (const u of mission.units.filter((x) => x.faction === faction).slice(-count)) {
+        if (spots.length < 2 && spots.every((s) => Math.hypot(s.x - u.pos.x, s.z - u.pos.z) > SAME_ENTRY)) spots.push(u.pos);
+      }
+      spots.forEach((s, i) => arrivals.push({
+        key: `a${faction}${mission.elapsed.toFixed(2)}-${i}`, pos: { ...s }, faction, until: mission.elapsed + ARRIVAL_TIME,
+      }));
     },
     clear(): void {
       layer.replaceChildren();
+      edge.replaceChildren();
       tags.clear();
+      arrows.clear();
+      hits.clear();
+      said.clear();
+      lastMinor = -1e9;
+      nearLoot.clear();
+      meters.clear();
+      order = [];
       floating = [];
+      arrivals = [];
+      lastText = 0;
     },
     frame(frame: Frame): void {
       const { mission } = frame.state;
       if (!mission || frame.state.phase !== 'mission') {
-        if (tags.size || floating.length) this.clear();
+        if (tags.size || floating.length || arrows.size) this.clear();
         return;
       }
       pass++;
       const now = performance.now();
       const refresh = now - lastText > 100;
-      if (refresh) lastText = now;
-      let index = 0;
+      if (refresh) { lastText = now; measure(); }
+      aim();
+      const squad = mission.units.filter((u) => u.faction === 'equipe');
       for (const u of mission.units) {
-        const mine = u.faction === 'equipe';
-        if (mine) index++;
-        const n = index;
         if (u.life === 'parti' || u.life === 'mort' || !u.visible) continue;
-        if (mine) {
+        if (u.faction === 'equipe') {
+          const n = squad.indexOf(u) + 1;
           const on = frame.view.selectedUnitIds.includes(u.id);
           if (u.life === 'a_terre') {
-            tag(`u${u.id}`, `tag-homme terre ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1,
-              () => (u.stabilized || u.downTimeLeft === null ? `<b>${n}</b> stabilisé` : `<b>${n}</b> ${clock(u.downTimeLeft)}`), refresh);
-          } else tag(`u${u.id}`, `tag-homme ${on ? 'choisi' : ''}`, at(u, frame.alpha), 2.05, () => `<b>${n}</b><span>${life(u)}</span>`, refresh);
+            const timed = !u.stabilized && u.downTimeLeft !== null;
+            tag(`u${u.id}`, `tag-homme terre ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1, timed ? 4.2 : 6.4, 1.5,
+              () => (timed ? `<b>${n}</b> ${clock(u.downTimeLeft!)}` : `<b>${n}</b> stabilisé`), refresh);
+          } else tag(`u${u.id}`, `tag-homme ${on ? 'choisi' : ''}`, at(u, frame.alpha), 2.05, 3.4, 1.1, () => `<b>${n}</b>${life(u)}`, refresh);
         } else if (u.life === 'actif' && u.faction !== 'civil' && (u.hp < u.stats.maxHp || frame.view.hoveredUnitId === u.id)) {
-          tag(`u${u.id}`, `tag-ennemi ${u.faction}`, at(u, frame.alpha), 2.05, () => `<span>${life(u)}</span>`, refresh);
+          tag(`u${u.id}`, `tag-ennemi ${u.faction}`, at(u, frame.alpha), 2.05, 2.2, 0.35, () => life(u), refresh);
         }
       }
       for (const c of mission.containers) {
         if (c.opened) continue;
-        const busy = c.progress > 0;
-        tag(`c${c.id}`, `tag-butin ${busy ? 'ouvre' : ''}`, cellCenter(c.cell), c.kind === 'corps' ? 0.5 : 1.3,
-          () => (busy ? `<span><i style="transform:scaleX(${c.progress.toFixed(2)})"></i></span>` : '<em></em>'), refresh);
+        const pos = (c.kind === 'corps' ? unitById(frame.state, c.unitId)?.pos : null) ?? cellCenter(c.cell);
+        if (refresh) {
+          const reach = nearLoot.has(c.id) ? NEAR + 1 : NEAR;
+          if (squad.some((u) => isActive(u) && Math.hypot(u.pos.x - pos.x, u.pos.z - pos.z) < reach)) nearLoot.add(c.id);
+          else nearLoot.delete(c.id);
+        }
+        const near = nearLoot.has(c.id), busy = c.progress > 0;
+        const size = near ? 1.9 : 1.25;
+        tag(`c${c.id}`, `tag-butin ${near ? 'pres' : ''}`, pos, LOOT[c.kind].height, busy ? 2.2 : size, size + (busy ? 0.4 : 0),
+          () => svg(LOOT[c.kind].icon) + (busy ? `<span><i style="transform:scaleX(${c.progress.toFixed(2)})"></i></span>` : ''), refresh);
       }
-      if (mission.captureZone && mission.kind === 'prise') tag('zone', 'tag-lieu', rectCenter(mission.captureZone), 0.2, () => 'Zone à tenir', refresh);
-      const home = mission.units.some((u) => u.faction === 'equipe' && u.life === 'actif' && inRect(u.pos, mission.exitZone));
+      const goal = objective(mission, squad);
+      const place = (key: string, cls: string, pos: Vec2, height: number, text: string) =>
+        tag(key, `tag-lieu ${cls}`, pos, height, text.length * 0.5 + 1.2, 1.55, () => text, refresh);
+      // La caisse a déjà son icône de butin.
+      if (goal && goal.key !== 'caisse' && goal.key !== 'sortie') place(goal.key, 'but', goal.pos, goal.height, goal.label);
+      const home = squad.some((u) => isActive(u) && inRect(u.pos, mission.exitZone));
       if (!home && (mission.stage === 'fuite' || mission.kind === 'braquage')) {
-        tag('sortie', `tag-lieu ${mission.stage === 'fuite' ? 'presse' : ''}`, rectCenter(mission.exitZone), 0.2, () => 'Sortie', refresh);
+        place('sortie', mission.stage === 'fuite' ? 'presse' : '', rectCenter(mission.exitZone), 0.2, 'Sortie');
       }
+      const marks = wanted(mission, squad, goal, frame.alpha);
+      for (const a of arrivals) place(a.key, a.faction, a.pos, 1, a.faction === 'police' ? 'Police' : 'Renforts');
       for (const [key, t] of tags) {
         if (t.seen !== pass) { t.el.remove(); tags.delete(key); }
       }
-      floating = floating.filter((f) => {
-        if (now > f.until) { f.el.remove(); return false; }
-        const unit = f.unitId === null ? null : mission.units.find((u) => u.id === f.unitId);
-        place(f.el, unit ? at(unit, frame.alpha) : f.pos, 2.4, unit ? 14 : 14 + (now - f.born) / 70);
-        return true;
-      });
+      spread(frame.realDt);
+      point(marks, squad, refresh, frame.realDt);
+      talk(mission, frame.alpha, now);
     },
-    dispose(): void { layer.remove(); },
+    dispose(): void { layer.remove(); edge.remove(); },
   };
 }
 export type Overlay = ReturnType<typeof createOverlay>;

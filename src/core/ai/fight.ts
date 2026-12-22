@@ -1,13 +1,13 @@
 /** Décisions de combat communes au gang et à la police. Chaque réflexion donne au plus un nouvel ordre. */
 import { AI, COMBAT, GEAR } from '../../data';
 import { estimateHit } from '../combat';
-import { distance, headingTo, inRect, toCell } from '../query';
-import type { Unit, Vec2 } from '../types';
+import { distance, headingTo, inRect, isActive, toCell, unitById } from '../query';
+import type { EntityId, Unit, Vec2 } from '../types';
 import { coverAgainst, findPath, isWalkable } from '../world';
 import {
   type AiUnit, type Brain, act, bark, clearSighting, covered, dig, fightingAllies, getPoint, goTo, hold, inFire,
-  knownThreats, num, outOfAmmo, overwhelmed, pathCost, pause, pickCover, profile, randomSpot, sees, setPoint,
-  setTask, travelling, visibleTarget, wants,
+  knownThreats, num, outOfAmmo, overwhelmed, pathCost, pause, pickCover, profile, randomSpot, reaction, sees, setPoint,
+  setTask, type Sighting, travelling, visibleTarget, wants,
 } from './common';
 import { startFlee } from './flee';
 
@@ -15,6 +15,8 @@ export interface FightStyle {
   canFlank: boolean;
   /** Faux : tient sa position (chef protégé, garde de barrage, binôme qui couvre). */
   canAdvance: boolean;
+  /** Défend sa rue : tient une couverture près de son poste et laisse venir l'ennemi à découvert. */
+  holds: boolean;
 }
 
 export function fight(b: Brain, u: AiUnit, style: FightStyle): void {
@@ -61,7 +63,12 @@ export function fight(b: Brain, u: AiUnit, style: FightStyle): void {
   setTask(u, null);
 
   if (who.melee) {
-    rush(b, u, target, focus, spots);
+    if (style.holds) ambush(b, u, target, focus, spots);
+    else rush(b, u, target, focus, spots);
+    return;
+  }
+  if (style.holds) {
+    defend(b, u, style, target, focus, threats, spots);
     return;
   }
   if (reload(b, u, target, spots) || retreat(b, u, focus, spots)) return;
@@ -112,6 +119,132 @@ export function fight(b: Brain, u: AiUnit, style: FightStyle): void {
   }
   if (style.canAdvance) advance(b, u, focus, spots);
   else dig(b, u);
+}
+
+/** Ennemis vus à l'instant par le groupe, à portée de tir de `u`, contre lesquels sa case ne protège pas. */
+function exposedTo(b: Brain, u: AiUnit, threats: Sighting[]): Vec2[] {
+  return threats.filter((t) => noticed(b, u, t.unitId) && b.now - t.at <= AI.thinkInterval * 2 && distance(t.pos, u.pos) <= AI.sightRange
+    && !covered(b, u, t.pos) && sees(b, u, t.pos)).map((t) => t.pos);
+}
+function noticed(b: Brain, u: AiUnit, id: EntityId): boolean {
+  return b.now - num(u, `su${id}`, -Infinity) <= AI.thinkInterval * 2;
+}
+/** Parmi les ennemis qu'il a remarqués, le plus facile à toucher : un homme à découvert attire tous les tirs. */
+function easiest(b: Brain, u: AiUnit, threats: Sighting[]): Unit | null {
+  let best: Unit | null = null;
+  let bestChance: number = COMBAT.hit.min;
+  for (const t of threats) {
+    const o = noticed(b, u, t.unitId) ? unitById(b.ctx.state, t.unitId) : null;
+    if (!o || !isActive(o)) continue;
+    const { chance } = estimateHit(b.ctx.state, b.ctx.map, u, o);
+    // Sous le feu, il ne lâche pas celui d'en face : un copain peut alors courir sur le côté.
+    if (pinned(u) && u.order?.type === 'tirer' && u.order.targetId === o.id && chance > COMBAT.hit.min) return o;
+    if (chance <= bestChance) continue;
+    best = o;
+    bestChance = chance;
+  }
+  return best;
+}
+/** Le stress le cloue sur place. */
+function pinned(u: Unit): boolean {
+  return u.stress >= COMBAT.stress.panicThreshold / 2;
+}
+/** Tire sur sa cible depuis sa place. Sans cible à portée, reste accroupi. */
+function shootFrom(b: Brain, u: AiUnit, prey: Unit | null): void {
+  if (prey) act(b, u, { type: 'tirer', targetId: prey.id });
+  else dig(b, u);
+}
+/** Couverture à portée de course, sans s'éloigner de son poste. */
+function shelter(b: Brain, u: AiUnit, spots: Vec2[], sight?: Vec2): Vec2 | null {
+  const { home } = u.ai;
+  const leash = Math.max(AI.coverSearchRadius, distance(u.pos, home));
+  return pickCover(b, u, u.pos, spots, { sight, accept: (p) => distance(p, home) <= leash });
+}
+
+/**
+ * Garnison : chacun tient une couverture et tire sur qui se découvre.
+ * Pris de flanc, il met un temps à comprendre, puis change de couverture.
+ */
+function defend(b: Brain, u: AiUnit, style: FightStyle, target: Unit | null, focus: Vec2, threats: Sighting[], spots: Vec2[]): void {
+  const { memo } = u.ai;
+  const open = exposedTo(b, u, threats);
+  const prey = easiest(b, u, threats);
+  if (open.length) {
+    if (memo.abri === true) {
+      // Contourné : c'est l'occasion de l'abattre.
+      memo.abri = false;
+      memo.prisA = b.now + AI.patrolPause[0] + reaction(u);
+    }
+    // Cloué par le tir de face, il ne peut pas changer de place : fixer puis contourner est mortel.
+    const stuck = memo.fixe === true && pinned(u);
+    if (!stuck && b.now >= num(u, 'prisA') && b.now >= num(u, 'bougeA')) {
+      memo.bougeA = b.now + AI.patrolPause[0];
+      memo.fixe = false;
+      const spot = shelter(b, u, spots, focus);
+      // Trop loin d'un abri, mieux vaut répondre tout de suite.
+      const close = spot && distance(spot, u.pos) <= (target ? AI.coverSearchRadius / 2 : AI.coverSearchRadius);
+      if (spot && close && distance(spot, u.pos) > 0.5 && act(b, u, { type: 'couvrir', to: spot })) {
+        bark(b, u, 'couverture');
+        setTask(u, 'repli');
+        return;
+      }
+    }
+    if (reload(b, u, target, spots)) return;
+    shootFrom(b, u, prey);
+    return;
+  }
+  memo.abri = covered(b, u, focus);
+  memo.fixe = memo.abri;
+  if (reload(b, u, target, spots) || retreat(b, u, focus, spots)) return;
+  if (b.now < num(u, 'decideA')) {
+    if (u.order?.type !== 'supprimer') shootFrom(b, u, prey);
+    return;
+  }
+  memo.decideA = b.now + pause(b);
+  if (!memo.abri) {
+    // Pas encore en place : une couverture d'où l'on voit arriver l'ennemi.
+    const spot = shelter(b, u, spots, focus);
+    if (spot && distance(spot, u.pos) > 0.5 && act(b, u, { type: 'couvrir', to: spot })) {
+      bark(b, u, 'couverture');
+      setTask(u, 'bond');
+      return;
+    }
+  }
+  // Sous un feu nourri, il ne quitte pas son abri.
+  if (pinned(u)) {
+    shootFrom(b, u, prey);
+    return;
+  }
+  const who = profile(u);
+  if (target && !openFrom(b, target.pos, u.pos)) {
+    // Cible abritée : on la déloge, au feu, en la clouant ou par le côté.
+    if (throwMolotov(b, u, target)) return;
+    const squad = fightingAllies(b, u);
+    if (style.canFlank && canLeave(b, squad) && wants(b, AI.flankChance, who.closeRange) && flank(b, u, focus, squad)) return;
+    const helping = squad.some((o) => o.ai.memo.tache === 'flanc');
+    if (distance(u.pos, focus) <= who.range + COMBAT.suppress.radius && wants(b, AI.suppressChance, who.burst || helping)
+      && act(b, u, { type: 'supprimer', at: { ...focus } })) return;
+  }
+  // Hors de portée, il se rapproche d'un bond au lieu de regarder, tant qu'il en reste pour tenir la rue.
+  if (style.canAdvance && !prey && wants(b, AI.flankChance, who.closeRange) && canLeave(b, fightingAllies(b, u))) {
+    advance(b, u, focus, spots);
+    return;
+  }
+  shootFrom(b, u, prey);
+}
+
+/** Batte en défense : attend à couvert, et charge qui s'approche ou recharge. */
+function ambush(b: Brain, u: AiUnit, target: Unit | null, focus: Vec2, spots: Vec2[]): void {
+  const near = distance(u.pos, focus);
+  const reach = target && openFrom(b, target.pos, u.pos) ? AI.coverSearchRadius * 1.5 : AI.coverSearchRadius;
+  if (target && (near <= reach || (target.action === 'recharge' && near <= AI.coverSearchRadius * 1.5))) {
+    act(b, u, { type: 'tirer', targetId: target.id });
+    return;
+  }
+  if (b.now < num(u, 'decideA')) return;
+  u.ai.memo.decideA = b.now + AI.patrolPause[0];
+  const spot = covered(b, u, focus) ? null : shelter(b, u, spots);
+  if (!spot || !act(b, u, { type: 'couvrir', to: spot })) dig(b, u);
 }
 
 /** Depuis `from`, la cible n'a plus de couverture. */

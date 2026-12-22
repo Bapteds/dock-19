@@ -5,9 +5,9 @@ import {
 } from 'three';
 import type { Frame, Renderer } from '../app/api';
 import { cellCenter, distance, inRect, itemById, rectCenter, unitById } from '../core/query';
-import type { Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, MapDef, Unit, Vec2 } from '../core/types';
+import type { Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Unit, Vec2 } from '../core/types';
 import { getMap } from '../core/world';
-import { GEAR, HIDEOUT, WEAPONS } from '../data';
+import { ASSETS, GEAR, HIDEOUT, WEAPONS } from '../data';
 import { loadLibrary, type Library } from './assets';
 import { IsoCamera } from './camera';
 import { Characters, clipFor, shown } from './characters';
@@ -22,6 +22,13 @@ export interface RenderStats { calls: number; triangles: number; ms: number; sca
 
 const RING: Record<Unit['faction'], Rgb> = { equipe: TEAM, gang: RIVAL, police: POLICE, civil: CIVIL };
 const MENU_SPOT: Vec2 = { x: 52, z: 24 };
+/** Un ordre de suivre un point à moins de cette distance d'un homme désigne cet homme. */
+const FOCUS_REACH = 1.6;
+/** Avance de la caméra sur un homme qui marche, en secondes. */
+const LEAD = 0.7;
+/** L'ouverture reste sur un mort pendant ce temps, puis tant qu'il est à fouiller près de l'équipe. */
+const DEATH_OPEN = 3.5;
+const BODY_REACH = 14;
 
 export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats(): RenderStats } {
   const gl = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -59,10 +66,16 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   const maskData = new Uint8Array(map.width * map.depth * 4);
   const mask = new Float32Array(map.width * map.depth);
   const maskGoal = new Float32Array(map.width * map.depth);
+  const maskTemp = new Float32Array(map.width * map.depth);
+  /** Instant de chaque mort, à l'horloge de l'animation : la pause ne le fait pas avancer. */
+  const deaths = new Map<EntityId, number>();
+  let animClock = 0;
   const maskTexture = new DataTexture(maskData, map.width, map.depth, RGBAFormat);
   maskTexture.magFilter = maskTexture.minFilter = LinearFilter;
   map.ground.forEach((g, i) => { maskData[i * 4 + 1] = g === 'interieur' ? 255 : 0; });
   U.uReveal.value = maskTexture;
+  const clinic = map.hideout.rooms.infirmerie;
+  U.uClinic.value.set(clinic.cx + 0.06, clinic.cz - 0.7, clinic.cx + clinic.w + 0.7, clinic.cz + clinic.d + 0.7);
   U.uMapRect.value.set(0, 0, 1 / map.width, 1 / map.depth);
 
   let lib: Library | null = null;
@@ -92,6 +105,13 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   let beacons: { x: number; y: number; z: number; blue: boolean }[] = [];
   let thrown: { from: Vector3; to: Vector3; t: number; time: number; accessory: string }[] = [];
   let bottles: Mesh[] = [];
+  /** `libre` : le joueur tient la caméra. `suivi` : elle accompagne les hommes choisis. */
+  let watch: 'libre' | 'suivi' = 'libre';
+  /** Homme demandé par `focusOn`, jusqu'à la prochaine sélection. */
+  let watchId: EntityId | null = null;
+  /** Derniers hommes suivis : tout désélectionner ne déplace pas la vue. */
+  let watchIds: EntityId[] = [];
+  let watchKey = '';
   const lastBlast = new Map<EntityId, { dx: number; dz: number; at: number; shotgun: boolean }>();
 
   function applySize(): void {
@@ -101,6 +121,77 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     gl.setSize(size.w, size.h, false);
     post.resize(Math.max(1, Math.floor(size.w * ratio)), Math.max(1, Math.floor(size.h * ratio)));
     iso.resize(size.w, size.h);
+  }
+
+  // --- Caméra --------------------------------------------------------------------------
+
+  const objectiveSpot = (mission: NonNullable<Frame['state']['mission']>): Vec2 =>
+    rectCenter(mission.kind === 'braquage' ? map.heist.interior : mission.captureZone ?? map.streets[mission.streetId].captureZone);
+
+  function startMissionView(mission: NonNullable<Frame['state']['mission']>): void {
+    const team = mission.units.filter((u) => u.faction === 'equipe' && u.life !== 'parti' && u.life !== 'mort');
+    const c = team.length
+      ? { x: team.reduce((s, u) => s + u.pos.x, 0) / team.length, z: team.reduce((s, u) => s + u.pos.z, 0) / team.length }
+      : rectCenter(mission.area);
+    iso.focus(c, true);
+    iso.setView(24);
+    watch = 'suivi';
+    watchId = null;
+    watchIds = team.map((u) => u.id);
+    watchKey = '';
+    const goal = objectiveSpot(mission);
+    // Une mission reprise en cours de route garde la vue sur l'équipe.
+    if (mission.elapsed < 1 && distance(c, goal) > 12) iso.startTour(c, goal);
+  }
+
+  /** Point à suivre : le centre des hommes choisis, ou du groupe le plus proche s'ils sont trop dispersés. */
+  function watchPoint(frame: Frame): Vec2 | null {
+    const mission = frame.state.mission!;
+    const here = (u: Unit) => u.faction === 'equipe' && u.life !== 'mort' && u.life !== 'parti';
+    const one = watchId === null ? null : unitById(frame.state, watchId);
+    if (one && here(one)) return shown(one, frame.alpha);
+    const active = mission.units.filter((u) => here(u) && u.life === 'actif');
+    const chosen = active.filter((u) => watchIds.includes(u.id));
+    // Un peu d'avance dans le sens de la marche : compense le retard du ressort.
+    const spots = (chosen.length ? chosen : active).map((u) => {
+      const p = shown(u, frame.alpha);
+      return { x: p.x + Math.sin(p.heading) * p.speed * LEAD, z: p.z + Math.cos(p.heading) * p.speed * LEAD };
+    });
+    if (!spots.length) return null;
+    const near = spots.reduce((a, b) => (distance(b, iso.target) < distance(a, iso.target) ? b : a));
+    const group = spots.filter((p) => distance(p, near) < iso.view * 0.55);
+    return { x: group.reduce((s, p) => s + p.x, 0) / group.length, z: group.reduce((s, p) => s + p.z, 0) / group.length };
+  }
+
+  function updateWatch(frame: Frame | null, realDt: number): void {
+    const mission = frame?.state.mission;
+    if (!frame || !mission) return;
+    const { view } = frame;
+    const key = view.selectedUnitIds.join();
+    const changed = key !== watchKey;
+    if (changed) {
+      watchKey = key;
+      if (view.selectedUnitIds.length) watchIds = [...view.selectedUnitIds];
+      if (key !== String(watchId)) watchId = null;
+    }
+    const frozen = frame.state.time.paused || frame.state.phase !== 'mission';
+    if (iso.touring) {
+      // L'interface choisit l'équipe toute seule à la première image : ce n'est pas un geste du joueur.
+      const acted = frame.events.some((e) => (e.type === 'order_given' && e.byPlayer) || e.type === 'pause_changed' || e.type === 'command_rejected');
+      if (acted || frozen || view.pendingOrder || view.selectionBox || (changed && mission.elapsed > 0.3)) cutTour();
+      return;
+    }
+    // La carte ne glisse pas sous un cadre de sélection.
+    if (watch !== 'suivi' || frozen || view.selectionBox) { iso.hold(); return; }
+    const p = watchPoint(frame);
+    if (p) iso.follow(p, realDt); else iso.hold();
+  }
+  /** Le joueur agit pendant la présentation : retour direct sur l'équipe. */
+  function cutTour(): void {
+    if (!iso.touring) return;
+    iso.endTour();
+    const p = last?.state.mission ? watchPoint(last) : null;
+    if (p) iso.focus(p);
   }
 
   // --- Décor changeant -------------------------------------------------------------
@@ -139,6 +230,76 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     if (fl >= 3) out.push({ asset: 'armoire_medicale', x: f.cx + 0.7, z: f.cz + 0.35, rotY: 0 });
     if (fl >= 4) out.push({ asset: 'lit_medical', x: f.cx + f.w - 0.6, z: f.cz + 6.8, rotY: 0 });
     if (fl >= 5) out.push({ asset: 'armoire_medicale', x: f.cx + 1.8, z: f.cz + 0.35, rotY: 0 });
+    return out;
+  }
+
+  /** Homme affiché dans la planque : debout à un poste, ou couché. */
+  interface Resident { man: Man; x: number; z: number; heading: number; clip: string; armed: boolean; lying?: { y: number; bend: number } }
+  let residents: Resident[] = [];
+  /** Poste de chaque homme valide, gardé d'une image à l'autre. */
+  const posts = new Map<EntityId, string>();
+
+  /** Postes debout, du plus parlant au plus banal, loin des meubles. */
+  function standing(placed: Placed[]): { id: string; x: number; z: number; heading: number; clip: string }[] {
+    const { dortoir: d, atelier: a, infirmerie: f } = map.hideout.rooms;
+    const bench = placed.find((p) => p.asset === 'etabli');
+    const spots = [
+      ...(bench ? [{ id: 'etabli', x: bench.x, z: bench.z + 0.78, heading: Math.PI, clip: 'Interact' }] : []),
+      { id: 'lits', x: d.cx + d.w / 2, z: d.cz + 4.2, heading: 0.5, clip: 'Idle_Neutral' },
+      { id: 'porte', x: a.cx + 0.8, z: a.cz + 8.6, heading: 0.5, clip: 'arme' },
+      { id: 'garage', x: a.cx + a.w - 0.6, z: a.cz + 5, heading: -0.7, clip: 'Idle' },
+      { id: 'soins', x: f.cx + 1.3, z: f.cz + 7.4, heading: 0.2, clip: 'Idle_Neutral' },
+      { id: 'rideau', x: a.cx + a.w - 0.1, z: a.cz + 9, heading: -0.4, clip: 'arme' },
+      { id: 'cloison', x: a.cx + 0.4, z: a.cz + 5.7, heading: 1.2, clip: 'Idle' },
+      { id: 'visite', x: f.cx + 1.6, z: f.cz + 3.4, heading: 1.3, clip: 'Idle' },
+      { id: 'fond', x: a.cx + a.w - 0.4, z: a.cz + 2.9, heading: -0.4, clip: 'Idle_Neutral' },
+      { id: 'dortoir', x: d.cx + d.w / 2, z: d.cz + 9.4, heading: 0.9, clip: 'Idle' },
+      { id: 'coin', x: f.cx + 2.7, z: f.cz + 9.3, heading: -0.6, clip: 'arme' },
+      { id: 'milieu', x: a.cx + 2, z: a.cz + 7.2, heading: 0.1, clip: 'Idle_Neutral' },
+    ];
+    return spots.filter((s) => s.id === 'etabli' || placed.every((p) => {
+      const [w, , depth] = ASSETS[p.asset].size;
+      const turned = Math.abs(Math.sin(p.rotY)) > 0.7;
+      return Math.abs(p.x - s.x) > (turned ? depth : w) / 2 + 0.35 || Math.abs(p.z - s.z) > (turned ? w : depth) / 2 + 0.35;
+    }));
+  }
+
+  function settle(frame: Frame): Resident[] {
+    const placed = furniture(frame);
+    const beds = [
+      ...placed.filter((p) => p.asset === 'lit_medical').map((p) => ({ x: p.x, z: p.z, y: 0.84, bend: 0.36 })),
+      ...placed.filter((p) => p.asset === 'lit').map((p) => ({ x: p.x, z: p.z, y: 0.56, bend: 0 })),
+    ];
+    const men = frame.state.men.slice(0, 12);
+    const out: Resident[] = [];
+    const valid: Man[] = [];
+    for (const man of men) {
+      const bed = man.injury?.severity === 'grave' ? beds.shift() : undefined;
+      if (!bed) { valid.push(man); continue; }
+      posts.delete(man.id);
+      // L'origine du personnage est à ses pieds, au bout du lit.
+      out.push({ man, x: bed.x, z: bed.z + 0.9, heading: 0, clip: 'Idle_Neutral', armed: false, lying: { y: bed.y, bend: bed.bend } });
+    }
+    const spots = standing(placed);
+    for (const [id, post] of posts) if (!valid.some((m) => m.id === id) || !spots.some((s) => s.id === post)) posts.delete(id);
+    const taken = new Set(posts.values());
+    // L'établi ne reste pas vide : le premier homme y va.
+    if (spots[0]?.id === 'etabli' && !taken.has('etabli') && valid.length) {
+      const first = valid[0].id;
+      taken.delete(posts.get(first) ?? '');
+      posts.set(first, 'etabli');
+      taken.add('etabli');
+    }
+    for (const man of valid) {
+      if (!posts.has(man.id)) {
+        const free = spots.find((s) => !taken.has(s.id));
+        if (!free) continue;
+        posts.set(man.id, free.id);
+        taken.add(free.id);
+      }
+      const s = spots.find((q) => q.id === posts.get(man.id))!;
+      out.push({ man, x: s.x, z: s.z, heading: s.heading, clip: s.clip, armed: s.clip === 'arme' });
+    }
     return out;
   }
 
@@ -198,7 +359,30 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
       const d = Math.hypot(i + 0.5 - x, j + 0.5 - z);
       const o = j * map.width + i;
-      maskGoal[o] = Math.max(maskGoal[o], Math.min(1, (radius - d) / 2 + 0.5));
+      // Union douce : deux ouvertures voisines se rejoignent sans à-coup.
+      maskGoal[o] = 1 - (1 - maskGoal[o]) * (1 - Math.min(1, Math.max(0, (radius - d) / 2 + 0.5)));
+    }
+  }
+  /** Maximum puis minimum glissants sur 5 cases : comble les petits trous, sans seuil donc sans vibration. */
+  function closeGaps(): void {
+    const W = map.width, D = map.depth;
+    const slide = (from: Float32Array, to: Float32Array, step: number, max: boolean) => {
+      const length = step === 1 ? W : D, lines = step === 1 ? D : W, jump = step === 1 ? W : 1;
+      for (let l = 0; l < lines; l++) for (let i = 0; i < length; i++) {
+        let v = from[l * jump + i * step];
+        for (let k = Math.max(0, i - 2); k <= Math.min(length - 1, i + 2); k++) {
+          const q = from[l * jump + k * step];
+          if (max ? q > v : q < v) v = q;
+        }
+        to[l * jump + i * step] = v;
+      }
+    };
+    slide(maskGoal, maskTemp, 1, true); slide(maskTemp, maskGoal, W, true);
+    slide(maskGoal, maskTemp, 1, false); slide(maskTemp, maskGoal, W, false);
+    // Léger flou : bords ronds.
+    for (const step of [1, W]) {
+      maskTemp.set(maskGoal);
+      for (let i = step; i < maskGoal.length - step; i++) maskGoal[i] = maskTemp[i] * 0.5 + (maskTemp[i - step] + maskTemp[i + step]) * 0.25;
     }
   }
   function revealRect(r: CellRect): void {
@@ -217,14 +401,22 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       else {
         openShop = mission.kind === 'braquage';
         for (const u of mission.units) {
-          if (!u.visible || u.life === 'parti' || u.life === 'mort') continue;
+          if (!u.visible || u.life === 'parti') continue;
           const p = shown(u, frame.alpha);
+          if (u.life === 'mort') {
+            if (!deaths.has(u.id)) deaths.set(u.id, animClock);
+            const loot = mission.containers.some((c) => c.kind === 'corps' && c.unitId === u.id && !c.opened);
+            const close = loot && mission.units.some((o) => o.faction === 'equipe' && o.life === 'actif' && distance(o.pos, u.pos) < BODY_REACH);
+            if (!close && animClock - deaths.get(u.id)! > DEATH_OPEN) continue;
+            openHideout ||= inRect(p, hideout.rect);
+            openShop ||= inRect(p, shop.rect);
+          } else deaths.delete(u.id);
           reveal(p.x, p.z, u.faction === 'equipe' ? 5.5 : 3.2);
           if (u.faction !== 'equipe') continue;
           openHideout ||= inRect(p, hideout.rect);
           openShop ||= inRect(p, shop.rect);
         }
-        reveal(iso.target.x, iso.target.z, 6.5);
+        if (!iso.touring) reveal(iso.target.x, iso.target.z, 6.5);
         const h = frame.view.hoveredCell;
         if (h) {
           reveal(h.cx + 0.5, h.cz + 0.5, 3.4);
@@ -237,14 +429,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     if (openShop) revealRect(shop.rect);
     roofs.set(hideout.id, openHideout);
     roofs.set(shop.id, openShop);
-    // Comble les petits trous entre deux zones, sinon des morceaux de toit flottent.
-    const W = map.width;
-    for (const step of [1, W]) for (let i = step * 3; i < maskGoal.length - step * 3; i++) {
-      if (maskGoal[i] > 0.5) continue;
-      const before = Math.max(maskGoal[i - step], maskGoal[i - step * 2], maskGoal[i - step * 3]);
-      const after = Math.max(maskGoal[i + step], maskGoal[i + step * 2], maskGoal[i + step * 3]);
-      if (before > 0.6 && after > 0.6) maskGoal[i] = 0.61;
-    }
+    // Sans cela, des morceaux de toit flottent entre deux ouvertures.
+    closeGaps();
     const k = 1 - Math.exp(-dt * 7);
     for (let i = 0; i < mask.length; i++) {
       mask[i] += (maskGoal[i] - mask[i]) * k;
@@ -295,12 +481,10 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       }
     }
     for (const c of mission.containers) {
-      if (c.opened) continue;
+      if (c.opened || c.progress <= 0) continue;
       const body = c.kind === 'corps' ? unitById(state, c.unitId) : null;
       const p = body ? body.pos : cellCenter(c.cell);
-      const y = c.kind === 'caisse_enregistreuse' ? 2.1 : c.kind === 'coffre_fort' ? 1.6 : 1.25;
-      marks.add(SHAPE.diamond, p.x, y + pulse * 0.12, p.z, 0.36, 0.46, 0, GOLD, 0.95);
-      if (c.progress > 0) marks.add(SHAPE.arc, p.x, 0.08, p.z, 1.7, 1.7, 0, GOLD, 1, c.progress);
+      marks.add(SHAPE.arc, p.x, 0.08, p.z, 1.7, 1.7, 0, GOLD, 1, c.progress);
     }
     const armed = view.selectedUnitIds.length > 0;
     for (const u of mission.units) {
@@ -376,6 +560,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
           a3.set(event.from.x + d3.x * 0.7, 1.35, event.from.z + d3.z * 0.7);
         }
         fx.muzzle(a3, d3, shotgun);
+        if (event.weapon !== 'pistolet') people?.recoil(event.shooterId, shotgun ? 1 : 0.4);
         for (const hit of event.impacts) {
           const target = unitById(state, hit.unitId);
           const y = hit.surface === 'corps' ? (target?.crouched ? 0.75 : 1.2) : hit.surface === 'sol' ? 0.04 : hit.surface === 'couverture' ? 0.75 : hit.surface === 'mur' ? 1.35 : 1.25;
@@ -474,6 +659,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   function updatePeople(frame: Frame | null, dt: number, realDt: number): void {
     if (!people) return;
     people.begin();
+    residents = [];
     if (frame?.state.mission) {
       for (const u of frame.state.mission.units) {
         if (u.life === 'parti') continue;
@@ -487,19 +673,19 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
         });
       }
     } else if (frame) {
-      const spots = map.hideout.idleSpots;
-      frame.state.men.slice(0, 12).forEach((man, i) => {
-        const spot = spots[i % spots.length];
-        const extra = Math.floor(i / spots.length) * 1.1;
+      residents = settle(frame);
+      for (const r of residents) {
+        const { man, x, z } = r;
         const weapon = itemById(frame.state, man.equipment.arme)?.base;
-        const held = weapon && weapon in WEAPONS ? weapon as keyof typeof WEAPONS : 'poings';
+        const held = r.armed && weapon && weapon in WEAPONS ? weapon as keyof typeof WEAPONS : 'poings';
         people!.set({
-          id: man.id, model: man.model, faction: 'equipe', x: spot.pos.x + extra, z: spot.pos.z, heading: spot.heading,
-          clip: ['Idle_Neutral', held === 'batte' ? 'Idle_Sword' : 'Idle_Gun', 'Idle'][i % 3], speed: 0, weapon: held, visible: true, carriedBy: null, down: false, duration: 0, emphasis: 0,
+          id: man.id, model: man.model, faction: 'equipe', x, z, heading: r.heading, lying: r.lying,
+          clip: r.clip !== 'arme' ? r.clip : held === 'batte' ? 'Idle_Sword' : held === 'poings' ? 'Idle_Neutral' : 'Idle_Gun', speed: 0, weapon: held, visible: true, carriedBy: null, down: false, duration: 0, emphasis: 0,
         });
-        marks.add(SHAPE.shadow, spot.pos.x + extra, 0.05, spot.pos.z, 1.25, 1.25, 0, [0, 0, 0.01], 0.55);
-        marks.add(SHAPE.ring, spot.pos.x + extra, 0.07, spot.pos.z, 1, 1, 0, TEAM, 0.45, 0.15);
-      });
+        if (r.lying) continue;
+        marks.add(SHAPE.shadow, x, 0.05, z, 1.25, 1.25, 0, [0, 0, 0.01], 0.55);
+        marks.add(SHAPE.ring, x, 0.07, z, 1, 1, 0, TEAM, 0.45, 0.15);
+      }
     }
     people.end(dt, realDt, iso.target, iso.view * Math.max(1, iso.aspect) * 0.62 + 3);
   }
@@ -583,7 +769,9 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   }
   /** Distance en pixels d'un point au segment pieds-tête. */
   function capsuleDistance(px: number, py: number, x: number, z: number, h: number): number {
-    const a = toPage(x, 0.1, z), b = toPage(x, h, z);
+    return segmentDistance(px, py, toPage(x, 0.1, z), toPage(x, h, z));
+  }
+  function segmentDistance(px: number, py: number, a: Vec2, b: Vec2): number {
     const dx = b.x - a.x, dy = b.z - a.z;
     const t = Math.min(1, Math.max(0, ((px - a.x) * dx + (py - a.z) * dy) / Math.max(1e-6, dx * dx + dy * dy)));
     return Math.hypot(px - a.x - dx * t, py - a.z - dy * t);
@@ -622,15 +810,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       }
       const mission = frame?.state.mission ?? null;
       if (mission && mission.id !== missionId) {
-        const team = mission.units.filter((u) => u.faction === 'equipe');
-        const c = team.length
-          ? { x: team.reduce((s, u) => s + u.pos.x, 0) / team.length, z: team.reduce((s, u) => s + u.pos.z, 0) / team.length }
-          : rectCenter(mission.area);
-        iso.focus({ x: c.x + 5, z: c.z }, true);
-        iso.setView(24);
+        startMissionView(mission);
         fx.clear();
         thrown = [];
         lastBlast.clear();
+        deaths.clear();
       }
       missionId = mission?.id ?? null;
       if (!frame) iso.drift(Math.sin(U.uTime.value * 0.05) * realDt * 0.7, Math.cos(U.uTime.value * 0.037) * realDt * 0.35);
@@ -640,6 +824,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       hitStop = Math.max(0, hitStop - realDt);
       const dt = paused ? 0 : hitStop > 0 ? realDt * 0.08 : realDt;
 
+      updateWatch(frame, realDt);
+      animClock += dt;
       iso.update(realDt);
       U.uPx.value = iso.view / Math.max(1, post.target.height);
       city.update(frame?.state ?? null);
@@ -700,6 +886,17 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
           if (d < best) { best = d; containerId = c.id; }
         }
       }
+      // En planque, `unitId` est l'identifiant de l'homme : on le désigne là où on le voit.
+      if (!mission && residents.length) {
+        const perMetre = canvas.getBoundingClientRect().height / iso.view;
+        let best = Math.max(13, perMetre * 0.42);
+        for (const r of residents) {
+          const a = r.lying ? toPage(r.x, r.lying.y, r.z) : toPage(r.x, 0.1, r.z);
+          const b = r.lying ? toPage(r.x, r.lying.y + 0.2, r.z - 1.75) : toPage(r.x, 1.75, r.z);
+          const d = segmentDistance(clientX, clientY, a, b);
+          if (d < best) { best = d; unitId = r.man.id; }
+        }
+      }
       return { unitId, containerId, ground: inside ? g : null };
     },
     pickBox(x, y, w, h) {
@@ -714,15 +911,22 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       }).map((u) => u.id);
     },
     project(pos, height) {
-      const p = new Vector3(pos.x, height, pos.z).project(iso.camera);
-      if (Math.abs(p.x) > 1 || Math.abs(p.y) > 1) return null;
+      // Hors champ aussi : la vue est orthographique, le point reste fini et dans la bonne direction.
       const s = toPage(pos.x, height, pos.z);
       return { x: s.x, y: s.z };
     },
-    rotateCamera: (direction) => iso.rotate(direction),
-    zoomCamera: (delta) => iso.zoom(delta),
-    panCamera: (dx, dy) => iso.pan(dx, dy),
-    focusOn: (pos) => iso.focus(pos),
+    rotateCamera(direction) { cutTour(); iso.rotate(direction); },
+    zoomCamera(delta) { cutTour(); iso.zoom(delta); },
+    panCamera(dx, dy) { watch = 'libre'; iso.pan(dx, dy); },
+    focusOn(pos) {
+      // Un homme : la vue l'accompagne. Un lieu : elle y reste jusqu'au prochain `focusOn` sur un homme.
+      const man = last?.state.mission?.units
+        .filter((u) => u.faction === 'equipe' && u.life !== 'mort' && u.life !== 'parti' && distance(u.pos, pos) < FOCUS_REACH)
+        .sort((a, b) => distance(a.pos, pos) - distance(b.pos, pos))[0];
+      watch = man ? 'suivi' : 'libre';
+      watchId = man?.id ?? null;
+      iso.focus(pos);
+    },
     cameraTarget: () => ({ x: iso.target.x, z: iso.target.z }),
     stats: () => stats,
     dispose() {

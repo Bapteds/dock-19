@@ -3,6 +3,7 @@ import type { GameEvent, GameState, LootDrop } from '../core/types';
 import { unitById } from '../core/query';
 import { LOOT, MEN, MILESTONES, MISSIONS, STREETS } from '../data';
 import type { Overlay } from './overlay';
+import { guardClicks } from './input';
 import { store } from './store';
 import { selectAll } from './orders';
 import { MISSION_NAMES, ORDER_FAILED, REASONS, int, itemData, missionTitle, money, unlockName } from './text';
@@ -11,6 +12,8 @@ const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string> = {
   repere: 'Là-bas !', recharge: 'Je recharge !', couverture: 'À couvert !', contourne: 'Je contourne !',
   renforts: 'Ramenez du monde !', fuite: 'On se tire !', panique: 'Au secours !', police: 'Police ! Lâchez ça !',
 };
+/** Phrases qui apprennent quelque chose au joueur : elles passent avant les autres. */
+const INFORMS = new Set<keyof typeof BARKS>(['renforts', 'fuite', 'police']);
 function lootText(loot: LootDrop): string {
   const parts = loot.items.map((i) => itemData(i.base).name);
   if (loot.money >= 1) parts.unshift(`+${money(loot.money)}`);
@@ -35,10 +38,11 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       }
       case 'bark':
-        if (unitById(state, e.unitId)?.visible) overlay.say(BARKS[e.kind], e.unitId, e.pos);
+        if (unitById(state, e.unitId)?.visible) overlay.bark(BARKS[e.kind], e.unitId, e.pos, INFORMS.has(e.kind));
         break;
       case 'mission_started':
-        store.set({ panel: null, prep: null });
+        store.set({ panel: null, prep: null, won: [] });
+        guardClicks();
         selectAll();
         store.announce(missionTitle(e.kind, e.streetId), MISSION_NAMES[e.kind], 'equipe');
         break;
@@ -55,10 +59,14 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         }
         break;
       case 'reinforcements_arrived':
+        if (state.mission) overlay.arrive(e.faction, e.count, e.pos, state.mission);
         store.announce(e.faction === 'police' ? 'La police est là' : 'Renforts ennemis', `${e.count} homme${e.count > 1 ? 's' : ''}`, e.faction);
         break;
       case 'gang_broken':
         store.announce('Le gang craque', 'Les survivants s\'enfuient', 'equipe');
+        break;
+      case 'unit_hit':
+        if (state.mission && mine(e.unitId)) overlay.hit(e.unitId, state.mission);
         break;
       case 'unit_down': {
         const unit = mine(e.unitId);
@@ -110,6 +118,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         store.set({ reroll: { itemId: e.itemId, index: e.bonusIndex, before: e.before.value, beforeId: e.before.id } });
         break;
       case 'milestone_reached':
+        if (state.phase !== 'planque') store.set({ won: [...store.local.won, e.milestoneId] });
         store.sound('valide');
         store.toast(`Jalon atteint : ${MILESTONES[e.milestoneId].name}. Va chercher ta récompense.`, 'bon');
         break;

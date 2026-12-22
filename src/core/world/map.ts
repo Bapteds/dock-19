@@ -263,7 +263,8 @@ export const BANLIEUE: MapDef = {
     registerCell: { cx: 65, cz: 33 }, safeCell: { cx: 58, cz: 29 }, clerkPos: { x: 65.5, z: 32.5 },
   },
   hideout: {
-    buildingId: 'planque',
+    buildingId: 'planque', streetId: 'rue_acacias',
+    entrance: { cx: 4, cz: 12, w: 8, d: 4 }, homeZone: { cx: 1, cz: 1, w: 14, d: 15 },
     interior: { cx: 1, cz: 1, w: 14, d: 10 },
     rooms: {
       dortoir: { cx: 1, cz: 1, w: 4, d: 10 },

@@ -21,6 +21,10 @@ export interface UnitMemo {
   /** Prochain `unit_suppressed` permis. */
   suppressedAt: number;
   panic: boolean;
+  /** Il se reprend au plus tard à cet instant, même sous le feu. */
+  panicUntil: number;
+  /** Aucun abri : il court vers la sortie. */
+  panicExit: boolean;
   increvableUsed: boolean;
   lastHitBy: number | null;
   /** Ordre `tirer` : dernière fois que la cible était en vue. */
@@ -38,7 +42,7 @@ export interface UnitMemo {
 export function newMemo(): UnitMemo {
   return {
     act: null, reload: false, moving: false, burst: 0, shotAt: -1, dangerUntil: 0, suppressedAt: 0,
-    panic: false, increvableUsed: false, lastHitBy: null, seenAt: 0, repathAt: 0, stuck: 0,
+    panic: false, panicUntil: 0, panicExit: false, increvableUsed: false, lastHitBy: null, seenAt: 0, repathAt: 0, stuck: 0,
     suppressEnd: 0, reqX: 0, reqZ: 0, flyX: 0, flyZ: 0, flyAt: 0,
   };
 }

@@ -8,6 +8,15 @@ const ELEVATION = (43 * Math.PI) / 180;
 const DISTANCE = 130;
 const ZOOM_MIN = 11;
 const ZOOM_MAX = 62;
+/** Suivi : temps de réponse en secondes, vitesse maximale en m/s, jeu toléré en part de la hauteur visible. */
+const FOLLOW_TIME = 0.5;
+const FOLLOW_SPEED = 34;
+const FOLLOW_SLACK = 0.055;
+/** Aller-retour vers l'objectif : départ, arrivée, retour, fin, en secondes. */
+const TOUR = [0.15, 0.95, 1.35, 2.2] as const;
+/** Recul au milieu du trajet : la rue défile moins vite. */
+const TOUR_VIEW = 9;
+const ease = (t: number) => { const k = clamp(t, 0, 1); return k * k * k * (k * (k * 6 - 15) + 10); };
 
 export class IsoCamera {
   readonly camera = new OrthographicCamera(-1, 1, 1, -1, 1, 340);
@@ -25,6 +34,10 @@ export class IsoCamera {
   private width = 1;
   private height = 1;
   private trauma = 0;
+  private velocity = { x: 0, z: 0 };
+  /** Vrai quand le suivi conduit `target` : `goal` ne sert plus. */
+  private following = false;
+  private tour: { from: Vec2; to: Vec2; t: number } | null = null;
   private time = 0;
   private basis = new Matrix4();
 
@@ -48,23 +61,74 @@ export class IsoCamera {
     const m = this.view / this.height;
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
     const v = (dy * m) / Math.sin(ELEVATION);
+    this.release();
     this.goal.x = clamp(this.goal.x + dx * m * c + v * s, 0, this.bounds.width);
     this.goal.z = clamp(this.goal.z - dx * m * s + v * c, 0, this.bounds.depth);
   }
+  /** La vue s'arrête où elle est, sans élan. */
+  private release(): void {
+    if (this.following || this.tour) Object.assign(this.goal, this.target);
+    this.following = false;
+    this.tour = null;
+    this.velocity.x = this.velocity.z = 0;
+  }
   focus(pos: Vec2, instant = false): void {
+    this.release();
     this.goal.x = clamp(pos.x, 0, this.bounds.width);
     this.goal.z = clamp(pos.z, 0, this.bounds.depth);
     if (instant) Object.assign(this.target, this.goal);
   }
   drift(dx: number, dz: number): void { this.focus({ x: this.goal.x + dx, z: this.goal.z + dz }); }
+  get touring(): boolean { return this.tour !== null; }
+  /** Montre `to`, puis revient sur `from`. */
+  startTour(from: Vec2, to: Vec2): void {
+    this.release();
+    this.tour = { from: { ...from }, to: { ...to }, t: 0 };
+  }
+  endTour(): void { if (this.tour) this.release(); }
+  /** Amène la vue vers `pos` sans à-coup, même si `pos` saute d'un homme à l'autre. */
+  follow(pos: Vec2, dt: number): void {
+    if (this.tour || dt <= 0) return;
+    if (!this.following) { this.velocity.x = this.velocity.z = 0; this.following = true; }
+    // Petits pas et tirs sur place ne font pas bouger l'image.
+    const slack = this.view * FOLLOW_SLACK;
+    const dx = pos.x - this.target.x, dz = pos.z - this.target.z, d = Math.hypot(dx, dz);
+    const k = d > slack ? (d - slack) / d : 0;
+    this.spring('x', clamp(this.target.x + dx * k, 0, this.bounds.width), dt);
+    this.spring('z', clamp(this.target.z + dz * k, 0, this.bounds.depth), dt);
+    Object.assign(this.goal, this.target);
+  }
+  /** Ressort amorti sans dépassement. */
+  private spring(axis: 'x' | 'z', goal: number, dt: number): void {
+    const w = 2 / FOLLOW_TIME, x = w * dt, decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    const limit = FOLLOW_SPEED * FOLLOW_TIME;
+    const change = clamp(this.target[axis] - goal, -limit, limit);
+    const aim = this.target[axis] - change;
+    const temp = (this.velocity[axis] + w * change) * dt;
+    this.velocity[axis] = (this.velocity[axis] - w * temp) * decay;
+    this.target[axis] = aim + (change + temp) * decay;
+  }
+  /** Fige la vue sur place, par exemple en pause. */
+  hold(): void { if (this.following) this.release(); }
   shake(amount: number): void { this.trauma = Math.min(1, this.trauma + amount); }
 
   update(dt: number): void {
     this.time += dt;
     const k = 1 - Math.exp(-dt * 11);
-    this.target.x += (this.goal.x - this.target.x) * k;
-    this.target.z += (this.goal.z - this.target.z) * k;
-    this.view += (this.goalView - this.view) * (1 - Math.exp(-dt * 9));
+    let wide = 0;
+    if (this.tour) {
+      const { from, to } = this.tour, [a, b, c, d] = TOUR;
+      const t = (this.tour.t += Math.min(dt, 0.05));
+      const s = t < c ? ease((t - a) / (b - a)) : 1 - ease((t - c) / (d - c));
+      this.target.x = this.goal.x = from.x + (to.x - from.x) * s;
+      this.target.z = this.goal.z = from.z + (to.z - from.z) * s;
+      wide = TOUR_VIEW * 4 * s * (1 - s);
+      if (t >= d) this.tour = null;
+    } else {
+      this.target.x += (this.goal.x - this.target.x) * k;
+      this.target.z += (this.goal.z - this.target.z) * k;
+    }
+    this.view += (this.goalView + wide - this.view) * (1 - Math.exp(-dt * 9));
     const goalYaw = Math.PI / 4 + (this.quarter * Math.PI) / 2;
     this.yaw += (goalYaw - this.yaw) * (1 - Math.exp(-dt * 8));
     this.trauma = Math.max(0, this.trauma - dt * 2.6);

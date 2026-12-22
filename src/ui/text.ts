@@ -45,6 +45,8 @@ export const REASONS: Record<RejectReason, string> = {
   equipe_hors_zone: 'Tous les hommes debout doivent être dans la zone de sortie',
   plus_de_munitions: 'Plus de munitions',
   inutile: 'Rien à faire ici',
+  hors_de_portee: 'Va d\'abord sur place',
+  pas_au_calme: 'Pas tant que ça chauffe',
 };
 export const ORDER_FAILED: Partial<Record<RejectReason, string>> = {
   introuvable: 'Cible perdue', inutile: 'Pas besoin', plus_de_munitions: 'À sec !', pas_encore_disponible: 'Impossible',
@@ -75,18 +77,21 @@ export function missing(state: GameState, cost: Cost): string {
 }
 
 export const MISSION_NAMES: Record<MissionKind, string> = {
-  braquage: 'Braquage', prise: 'Prise de rue', defense: 'Défense',
+  sortie: 'Balade', braquage: 'Braquage', prise: 'Prise de rue', defense: 'Défense',
 };
 export const missionTitle = (kind: MissionKind, street: keyof typeof STREETS): string =>
-  kind === 'braquage' ? 'Épicerie de nuit' : STREETS[street].name;
+  kind === 'sortie' ? 'La Banlieue' : kind === 'braquage' ? 'Épicerie de nuit' : STREETS[street].name;
 export const STAGES: Record<MissionStage, string> = {
   approche: 'Pas encore repérés', action: 'L\'alerte est donnée', fuite: 'Il faut sortir', terminee: 'Terminé',
 };
 export const OUTCOMES: Record<MissionKind, Record<MissionOutcome, string>> = {
+  sortie: { victoire: 'De retour', repli: 'De retour', defaite: 'Débâcle' },
   braquage: { victoire: 'Coup réussi', repli: 'Repli', defaite: 'Débâcle' },
   prise: { victoire: 'La rue est à nous', repli: 'Repli', defaite: 'Débâcle' },
   defense: { victoire: 'Rue défendue', repli: 'Repli', defaite: 'Débâcle' },
 };
+const COUNTS = ['', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six'];
+export const lossText = (n: number): string => `${COUNTS[n] ?? n} homme${n > 1 ? 's' : ''} perdu${n > 1 ? 's' : ''}`;
 export const BODY: Record<BodyPart, { name: string; effect: string }> = {
   jambe: { name: 'Jambe', effect: 'marche lentement' },
   bras: { name: 'Bras', effect: 'vise mal' },

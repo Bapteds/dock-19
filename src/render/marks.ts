@@ -4,7 +4,7 @@ import { InstanceBuffer } from './instances';
 import { COMMON_GLSL, U } from './shared';
 
 export const SHAPE = {
-  ring: 0, shadow: 1, dash: 2, cell: 3, target: 4, shield: 5, arc: 6, area: 7, blood: 8, scorch: 9, zone: 10, diamond: 11, wedge: 12,
+  ring: 0, shadow: 1, dash: 2, cell: 3, target: 4, shield: 5, arc: 6, area: 7, blood: 8, scorch: 9, zone: 10, wedge: 12,
 } as const;
 
 export type Rgb = readonly [number, number, number];
@@ -28,7 +28,6 @@ export class Marks {
         float c = cos(iSize.z), s = sin(iSize.z);
         vec3 p;
         if (abs(iShape.x - 5.) < .5) p = iPos + vec3(c, 0., -s) * position.x * iSize.x + vec3(0., 1., 0.) * position.y * iSize.y;
-        else if (abs(iShape.x - 11.) < .5) p = iPos + vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]) * position.x * iSize.x + vec3(0., 1., 0.) * position.y * iSize.y;
         else p = iPos + vec3(c, 0., -s) * position.x * iSize.x + vec3(s, 0., c) * position.y * iSize.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
       }`,
@@ -63,7 +62,6 @@ export class Marks {
           float inner = smoothstep(-2.2, 0., edge);
           a = line(edge + px * 2.5, px * 1.8) + inner * .16 + stripes * inner * .20;
         }
-        else if (k == 11) { float q = abs(vQ.x) + abs(vQ.y); a = smoothstep(.98, .85, q) * (q < .55 ? 1. : .55) ; }
         else if (k == 12) { float t = vQ.y * .5 + .5; a = smoothstep(0., .1, (1. - t) * .9 - abs(vQ.x)) * step(0., t); }
         a = clamp(a, 0., 1.) * vC.a;
         if (a < .004) discard;

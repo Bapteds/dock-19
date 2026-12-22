@@ -1,7 +1,7 @@
 /** Propriétaire : dev-ia. N'agit que par `giveOrder` (combat) et par des événements. */
 import { AI } from '../../data';
 import { isActive } from '../query';
-import { TICK_DT, type AiRole, type AiState, type SimContext, type Vec2 } from '../types';
+import { TICK_DT, type AiRole, type AiState, type SimContext, type StreetId, type Vec2 } from '../types';
 import { stepCivilians, thinkCivil } from './civil';
 import {
   LOOK_TICKS, MAX_THINKS, type AiUnit, type Brain, getPoint, hold, inFire, isStuck, knownThreats, randomSpot, act,
@@ -14,10 +14,15 @@ import { thinkPolice } from './police';
 
 const THINK_TICKS = Math.max(1, Math.round(AI.thinkInterval / TICK_DT));
 
-/** État initial, appelé par `world` avant `createUnit`. Décale `nextThinkTick` pour étaler le calcul. */
-export function createAiState(ctx: SimContext, role: AiRole, home: Vec2): AiState {
+/**
+ * État initial, appelé par `world` avant `createUnit`, une fois `state.mission` posé.
+ * Décale `nextThinkTick` pour étaler le calcul. `streetId` : la rue de l'unité, celle de la mission par défaut.
+ */
+export function createAiState(
+  ctx: SimContext, role: AiRole, home: Vec2, streetId: StreetId = ctx.state.mission!.streetId,
+): AiState {
   return {
-    role, mode: 'calme', awareness: 0, nextThinkTick: ctx.state.time.tick + ctx.rng.int(0, THINK_TICKS - 1),
+    role, streetId, mode: 'calme', awareness: 0, nextThinkTick: ctx.state.time.tick + ctx.rng.int(0, THINK_TICKS - 1),
     lastSeen: null, home: { ...home }, reportIn: null, memo: {},
   };
 }

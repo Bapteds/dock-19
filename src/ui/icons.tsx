@@ -1,5 +1,7 @@
 /** Icônes dessinées à la main, 24 × 24, couleur du texte. */
-import type { ItemBaseId } from '../core/types';
+import { useState } from 'preact/hooks';
+import type { BusinessId, ItemBaseId, StreetId } from '../core/types';
+import { faceOf } from './portraits';
 
 const S = { fill: 'none', stroke: 'currentColor', 'stroke-width': 1.9, 'stroke-linecap': 'square', 'stroke-linejoin': 'miter' } as const;
 const F = { fill: 'currentColor' } as const;
@@ -44,6 +46,8 @@ const ICONS = {
   planque: <path {...S} d="M3 21V10l9-6 9 6v11M7 21v-8h10v8M7 17h10" />,
   hommes: <><circle {...S} cx="9" cy="8" r="3.5" /><path {...S} d="M2.5 20c0-4 3-6 6.5-6s6.5 2 6.5 6M16 5a3.5 3.5 0 0 1 0 6.5M18 14.5c2.5.8 3.5 2.7 3.5 5.5" /></>,
   stock: <path {...S} d="M3 7h18v13H3zM6 7V4h12v3M10 12h4" />,
+  // Butin, lisibles à 20 pixels.
+  coffre: <><path {...S} d="M3 4h18v14H3zM6 18v3M18 18v3" /><circle {...S} cx="12" cy="11" r="3" /><path {...S} d="M12 8V7M12 15v-1M9 11H8M16 11h-1" /></>,
   jalons: <path {...S} d="M5 22V3h14l-3.5 5L19 13H5" />,
   menu: <path {...S} d="M4 6h16M4 12h16M4 18h16" />,
   pause: <path {...F} d="M6 4h4v16H6zM14 4h4v16h-4z" />,
@@ -71,8 +75,28 @@ const CUTS = [
   'M9 17h30l-3-3c0-6-5-9-12-9S12 8 12 14z', // casquette
   'M14 14c2-5 5-7 10-7s8 2 10 7c-6-3-14-3-20 0z', // ras
 ];
-/** Portrait dessiné, stable pour un même homme. Le balafré porte sa cicatrice. */
+const IMAGES = `${import.meta.env.BASE_URL}images/`;
+/** Images absentes : on ne les redemande pas. */
+const missing = new Set<string>();
+function useImage(path: string | null): { src: string; onError: () => void } | null {
+  const [, retry] = useState(0);
+  if (!path || missing.has(path)) return null;
+  return { src: `${IMAGES}${path}.webp`, onError: () => { missing.add(path); retry((n) => n + 1); } };
+}
+/** Le visage d'un homme, dans la tenue de son modèle 3D. Sans image, le portrait dessiné. */
 export function Portrait({ id, scar }: { id: number; scar: boolean }) {
+  const face = faceOf(id);
+  const image = useImage(face && `portraits/${face}`);
+  return image ? <img class="portrait" alt="" width="192" height="192" draggable={false} {...image} /> : <DrawnPortrait id={id} scar={scar} />;
+}
+/** Vue d'un lieu. Sans image, rien : la mise en page se referme. */
+export function Place({ id, class: cls = '' }: { id: 'epicerie' | StreetId | BusinessId; class?: string }) {
+  const image = useImage(`lieux/${id}`);
+  return image && <img class={`lieu ${cls}`} alt="" loading="lazy" decoding="async" width="800" height="400" draggable={false} {...image} />;
+}
+
+/** Portrait dessiné, stable pour un même homme. Le balafré porte sa cicatrice. */
+function DrawnPortrait({ id, scar }: { id: number; scar: boolean }) {
   let h = Math.imul(id + 7, 2654435761);
   h = Math.imul(h ^ (h >>> 15), 2246822519);
   h = (h ^ (h >>> 13)) >>> 0;

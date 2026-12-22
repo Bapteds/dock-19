@@ -16,7 +16,7 @@
   "paydayInterval": 600,
   "loyalty": { "start": [55, 75], "leaveThreshold": 20, "leaveChancePerPayday": 0.35, "paid": 3, "unpaid": -15, "victory": 6, "retreat": -3, "defeat": -10, "allyLost": -8, "woundedGrave": -5 },
   "injury": { "graveDuration": 600, "legereDuration": 180, "hpFractionLegere": 0.6 },
-  "recruits": { "count": 3, "refreshInterval": 300, "costBase": 100, "costPerSkillPoint": 7, "gearChance": 0.9, "gearWeights": { "batte": 55, "pistolet": 45 } },
+  "recruits": { "count": 3, "refreshInterval": 300, "costBase": 240, "costPerSkillPoint": 7, "gearChance": 0.9, "gearWeights": { "batte": 55, "pistolet": 45 } },
   "startCount": 3,
   "startGear": ["pistolet", "pistolet", "batte"],
   "maxMen": 6,

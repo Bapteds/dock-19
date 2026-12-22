@@ -1,6 +1,6 @@
 {
   "start": {
-    "resources": { "money": 300, "materials": 20, "influence": 0, "parts": 0 },
+    "resources": { "money": 150, "materials": 20, "influence": 0, "parts": 0 },
     "unlocks": ["prise_rue", "rue_acacias"]
   },
   "offline": { "rate": 0.5, "maxHours": 8 }

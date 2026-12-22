@@ -1,5 +1,5 @@
 {
-  "premier_coup": { "name": "Premier coup", "description": "Réussir le braquage de l'épicerie.", "stat": "braquages_reussis", "target": 1, "reward": { "money": 200, "materials": 30, "influence": 5, "parts": 0 }, "unlocks": ["recrutement", "atelier"] },
+  "premier_coup": { "name": "Premier coup", "description": "Réussir le braquage de l'épicerie.", "stat": "braquages_reussis", "target": 1, "reward": { "money": 100, "materials": 30, "influence": 5, "parts": 0 }, "unlocks": ["recrutement", "atelier"] },
   "la_bande": { "name": "La bande", "description": "Avoir 4 hommes.", "stat": "hommes_max", "target": 4, "reward": { "money": 200, "materials": 30, "influence": 5, "parts": 0 }, "unlocks": ["infirmerie"] },
   "premiere_rue": { "name": "Chez nous", "description": "Prendre une rue.", "stat": "rues_prises", "target": 1, "reward": { "money": 400, "materials": 40, "influence": 10, "parts": 0 }, "unlocks": ["garage", "rue_moulin"] },
   "premier_business": { "name": "Honnête commerçant", "description": "Ouvrir un business.", "stat": "business_construits", "target": 1, "reward": { "money": 300, "materials": 50, "influence": 10, "parts": 5 }, "unlocks": ["bar", "relance_bonus"] },

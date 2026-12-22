@@ -17,7 +17,7 @@ export const TICK_RATE = 20;
 /** Durée d'un pas de simulation, en secondes. */
 export const TICK_DT = 1 / TICK_RATE;
 /** À augmenter à chaque changement de forme de `GameState` ; `src/save` écrit la migration. */
-export const SAVE_VERSION = 1;
+export const SAVE_VERSION = 2;
 
 // ---------------------------------------------------------------------------
 // Identifiants de contenu. Les clés de `src/data/*.json` sont exactement celles-ci.
@@ -34,7 +34,7 @@ export type TraitId = (typeof TRAIT_IDS)[number];
 /** Comportements spéciaux d'un trait, en plus de ses modificateurs chiffrés. */
 export type TraitBehavior =
   | 'tir_spontane' // tire sur une cible visible même en `fireMode` 'retenu'
-  | 'panique' // fuit tout seul au-delà de `combat.stress.panicThreshold`
+  | 'panique' // au-delà de `combat.stress.panicThreshold`, court vers un abri proche, sinon vers la sortie
   | 'ne_part_jamais'; // ne quitte pas le clan, même sous le seuil de loyauté
 
 /** Armes équipables. */
@@ -222,6 +222,12 @@ export interface HeistDef {
 
 export interface HideoutDef {
   buildingId: string;
+  /** Rue où donne la porte. */
+  streetId: StreetId;
+  /** Trottoir devant la porte : départ d'une sortie, et marque au sol du retour. */
+  entrance: CellRect;
+  /** Planque et trottoir : `exitZone` d'une sortie. Y être, c'est être rentré. */
+  homeZone: CellRect;
   interior: CellRect;
   /** Zone de chaque pièce ; le rendu y pose le mobilier selon le niveau. */
   rooms: Record<RoomId, CellRect>;
@@ -252,9 +258,10 @@ export interface MapDef {
 
 /**
  * planque : gestion. `mission` est null, aucune unité n'existe.
- * mission : combat en cours, `mission` rempli.
+ * mission : combat ou sortie en ville en cours, `mission` rempli.
  * bilan   : mission finie et figée derrière l'écran de résultat, `report` rempli.
  * Passages : planque -(start_mission)-> mission -(world pose outcome)-> bilan -(close_report)-> planque.
+ * Une sortie sans histoire (`mission.sortie.notable` faux) revient droit en planque, sans bilan.
  */
 export type Phase = 'planque' | 'mission' | 'bilan';
 
@@ -388,10 +395,12 @@ export interface StreetState {
   heldSince: number | null;
   /**
    * Contre-attaque : `at` = instant de l'assaut, `warned` = alerte émise (2 minutes avant).
-   * Le décompte est gelé pendant une mission. Assaut ignoré = rue perdue, son business s'arrête
+   * Le décompte est gelé pendant une mission, et pendant une action en ville ; il court en balade. Assaut ignoré = rue perdue, son business s'arrête
    * (niveau conservé) jusqu'à la reprise.
    */
   attack: { at: number; warned: boolean } | null;
+  /** Ville ouverte : instant où les caisses de la rue sont de nouveau pleines. */
+  cratesReadyAt: number;
 }
 
 export interface HeistState { availableAt: number; done: number }
@@ -414,7 +423,14 @@ export interface MilestoneState { status: 'en_cours' | 'atteint' | 'recu' }
 // Mission
 // ---------------------------------------------------------------------------
 
-export type MissionKind = 'braquage' | 'prise' | 'defense';
+/**
+ * Ce que fait l'équipe en ce moment. `sortie` = balade libre, sans objectif.
+ * Pendant une sortie, `mission.kind` devient celui de l'action en cours puis redevient `sortie` : tout ce qui lit
+ * `kind`, `streetId`, `captureZone` et `objectives` marche pareil en mission et en ville.
+ * Pour savoir si on est en ville, action ou pas : `mission.sortie !== null`.
+ */
+export type MissionKind = 'sortie' | 'braquage' | 'prise' | 'defense';
+export type ActionKind = Exclude<MissionKind, 'sortie'>;
 
 /** approche : pas encore repérés. action : alerte donnée. fuite : objectif rempli, il faut sortir. */
 export type MissionStage = 'approche' | 'action' | 'fuite' | 'terminee';
@@ -439,21 +455,8 @@ export interface Objective {
  */
 export type MissionOutcome = 'victoire' | 'repli' | 'defaite';
 
-export interface MissionState {
-  id: EntityId;
-  kind: MissionKind;
-  streetId: StreetId;
-  stage: MissionStage;
-  elapsed: number;
-  area: CellRect;
-  exitZone: CellRect;
-  captureZone: CellRect | null;
-  units: Unit[];
-  containers: LootContainer[];
-  /** Objets arrivés en cours de mission : voitures de police, barrages. Ils bloquent et couvrent. */
-  props: DynamicProp[];
-  fires: FireZone[];
-  objectives: Objective[];
+/** Moral et renforts du gang. Les lire et les écrire par `frontOf(mission, streetId)` (`query.ts`). */
+export interface Front {
   reinforcements: {
     /** Vagues encore disponibles. */
     left: number;
@@ -462,6 +465,60 @@ export interface MissionState {
   };
   /** Moral du gang, 0 à 100. Sous le seuil, les survivants fuient. */
   gangMorale: number;
+}
+/** Le gang d'une rue pendant une sortie. */
+export interface StreetFront extends Front {
+  /** Le reste de la garnison est dehors : une nouvelle tentative ne la fait pas sortir deux fois. */
+  deployed: boolean;
+  /** `mission.elapsed` où les guetteurs tombés sont remplacés, hors de vue. null = au complet. */
+  refillAt: number | null;
+}
+
+/** Une action finie pendant une sortie. Ajoutée par `world`, réglée par `economy`. */
+export interface ActionResult {
+  kind: ActionKind;
+  streetId: StreetId;
+  outcome: MissionOutcome;
+  duration: number;
+  /** 0 à l'ajout ; rempli par `economy`. */
+  influence: number;
+  /** `economy` a versé l'influence et compté les statistiques. */
+  settled: boolean;
+}
+
+export interface SortieState {
+  /** `mission.elapsed` au début de l'action en cours ; null en balade. */
+  actionStartedAt: number | null;
+  /** Actions finies, dans l'ordre. */
+  actions: ActionResult[];
+  fronts: Record<StreetId, StreetFront>;
+  /** Tir, coup, butin, homme à terre, action ou police : le retour montre un bilan. */
+  notable: boolean;
+  /** Un policier est venu pendant la sortie. */
+  policeMet: boolean;
+}
+
+/** `gangMorale` et `reinforcements` : missions lancées de la planque ; en ville, ceux de `sortie.fronts`. */
+export interface MissionState extends Front {
+  id: EntityId;
+  kind: MissionKind;
+  /** Rue de la mission ou de l'action. En balade, rue où se trouve l'équipe. */
+  streetId: StreetId;
+  stage: MissionStage;
+  /** Depuis le départ de la planque ; ne repart pas à zéro à chaque action. */
+  elapsed: number;
+  /** Rempli pendant toute une sortie en ville, sinon null. */
+  sortie: SortieState | null;
+  area: CellRect;
+  exitZone: CellRect;
+  captureZone: CellRect | null;
+  units: Unit[];
+  containers: LootContainer[];
+  /** Objets arrivés en cours de mission : voitures de police, barrages. Ils bloquent et couvrent. */
+  props: DynamicProp[];
+  fires: FireZone[];
+  /** Vide en balade. */
+  objectives: Objective[];
   /** Ramassé pendant la mission, versé au joueur seulement en victoire ou repli. */
   loot: LootDrop;
   /** Posé par `world` à la fin. */
@@ -637,6 +694,8 @@ export type AiRole = 'garde' | 'patrouille' | 'assaut' | 'police' | 'civil';
 
 export interface AiState {
   role: AiRole;
+  /** Sa rue : postes, rondes, front. À utiliser au lieu de `mission.streetId`, qui suit l'équipe en ville. */
+  streetId: StreetId;
   mode: 'calme' | 'mefiant' | 'combat' | 'fuite' | 'panique';
   /** 0 à 100 : à 100, l'unité a repéré l'équipe. */
   awareness: number;
@@ -669,6 +728,23 @@ export interface MissionReport {
   }[];
   enemiesDown: number;
   heatGained: number;
+  /** Sortie : ce qui a été fait en route. Vide pour une mission lancée de la planque. */
+  actions: ActionResult[];
+}
+
+// --- Lieux de la ville ---------------------------------------------------------
+
+/** Endroit où l'on peut agir pendant une sortie. Donné par `world.placesOf(state)`. */
+export interface Place {
+  /**
+   * planque : rentrer, appeler ou renvoyer un homme. epicerie : braquer. local : le business d'une rue tenue.
+   * rue : zone à prendre d'une rue du gang, ou à défendre si elle est tenue et menacée.
+   */
+  kind: 'planque' | 'epicerie' | 'local' | 'rue';
+  streetId: StreetId;
+  pos: Vec2;
+  /** Un homme debout est assez près pour agir. */
+  near: boolean;
 }
 
 export interface OfflineReport {
@@ -689,14 +765,22 @@ export type Command =
   | { type: 'order'; unitIds: EntityId[] | 'equipe'; order: Order }
   | { type: 'set_fire_mode'; unitIds: EntityId[] | 'equipe'; mode: FireMode }
   // world
+  /** `sortie` : `streetId` = `map.hideout.streetId`. */
   | { type: 'start_mission'; kind: MissionKind; streetId: StreetId; manIds: EntityId[] }
   /**
    * Termine tout de suite. Les hommes à terre restés hors de `exitZone` meurent.
    * Braquage : seulement quand tous les hommes debout y sont. Prise, défense : dès qu'un homme y est.
+   * Sortie : « rentrer », comme au braquage, `exitZone` étant la planque. Une action en cours est abandonnée.
    */
   | { type: 'extract' }
   | { type: 'pay_bribe' }
-  // economy
+  /** Sortie : des hommes restés à la planque sortent par la porte. Un homme déjà sorti ne ressort pas. */
+  | { type: 'call_men'; manIds: EntityId[] }
+  /** Sortie : ces hommes, dans `homeZone`, rentrent pour de bon, avec celui qu'ils portent. Il en reste un dehors. */
+  | { type: 'send_home'; unitIds: EntityId[] }
+  /** Sortie : sur place, fait venir tout de suite l'assaut annoncé. */
+  | { type: 'defend_now'; streetId: StreetId }
+  // economy. `build_business`, `upgrade_business` et `collect` (un seul business) marchent aussi en ville, devant le local.
   | { type: 'recruit'; manId: EntityId }
   | { type: 'dismiss'; manId: EntityId }
   | { type: 'equip'; manId: EntityId; slot: SlotId; itemId: EntityId | null }
@@ -713,7 +797,9 @@ export type Command =
 export type CommandType = Command['type'];
 export type SimCommand = Extract<Command, { type: 'set_paused' | 'close_report' }>;
 export type CombatCommand = Extract<Command, { type: 'order' | 'set_fire_mode' }>;
-export type WorldCommand = Extract<Command, { type: 'start_mission' | 'extract' | 'pay_bribe' }>;
+export type WorldCommand = Extract<Command, {
+  type: 'start_mission' | 'extract' | 'pay_bribe' | 'call_men' | 'send_home' | 'defend_now';
+}>;
 export type EconomyCommand = Exclude<Command, SimCommand | CombatCommand | WorldCommand>;
 
 /** Pourquoi une commande est refusée. L'interface en fait une phrase. */
@@ -722,7 +808,9 @@ export type RejectReason =
   | 'dortoir_plein' | 'homme_indisponible' | 'equipe_invalide' | 'rue_non_tenue'
   | 'rue_deja_tenue' | 'emplacement_occupe' | 'deja_construit' | 'pas_encore_disponible'
   | 'objet_incompatible' | 'objet_equipe' | 'personne_dans_la_zone' | 'plus_de_munitions'
-  | 'equipe_hors_zone' | 'inutile';
+  | 'equipe_hors_zone' | 'inutile'
+  /** Ville : personne devant le lieu ; ennemis encore en alerte, ou action en cours. */
+  | 'hors_de_portee' | 'pas_au_calme';
 
 // ---------------------------------------------------------------------------
 // Événements : sorties ponctuelles pour le rendu, l'interface, le son,
@@ -793,7 +881,7 @@ export type GameEvent =
   | { type: 'reinforcements_called'; unitId: EntityId; pos: Vec2 }
   /** `world` fait monter la jauge. */
   | { type: 'witness_reported'; unitId: EntityId; pos: Vec2 }
-  | { type: 'gang_broken'; pos: Vec2 }
+  | { type: 'gang_broken'; streetId: StreetId; pos: Vec2 }
   // --- world ---
   | { type: 'mission_started'; kind: MissionKind; streetId: StreetId }
   | { type: 'mission_stage'; stage: MissionStage }
@@ -806,7 +894,11 @@ export type GameEvent =
   | { type: 'prop_added'; propId: EntityId; asset: AssetId; pos: Vec2 }
   | { type: 'heat_changed'; heat: number; delta: number; cause: 'tir' | 'mort' | 'temoin' | 'baisse' | 'pot_de_vin' | 'mission' }
   | { type: 'police_level_changed'; from: number; to: number }
-  | { type: 'mission_ended'; kind: MissionKind; streetId: StreetId; outcome: MissionOutcome }
+  /** `quiet` : retour de sortie sans histoire, pas de bilan. */
+  | { type: 'mission_ended'; kind: MissionKind; streetId: StreetId; outcome: MissionOutcome; quiet: boolean }
+  /** Ville : une action commence ou finit sans arrêter la sortie. Jamais émis pour une mission lancée de la planque. */
+  | { type: 'action_started'; kind: ActionKind; streetId: StreetId }
+  | { type: 'action_ended'; kind: ActionKind; streetId: StreetId; outcome: MissionOutcome }
   | { type: 'street_captured'; streetId: StreetId }
   | { type: 'street_defended'; streetId: StreetId }
   | { type: 'street_lost'; streetId: StreetId }

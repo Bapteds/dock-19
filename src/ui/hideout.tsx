@@ -5,12 +5,12 @@ import { itemById, rectCenter } from '../core/query';
 import { checkCommand } from '../core/sim';
 import {
   BUSINESS_IDS, MILESTONE_IDS, ROOM_IDS, STREET_IDS,
-  type BusinessId, type GameState, type Man, type MissionKind, type RoomId, type StreetId,
+  type BusinessId, type GameState, type Man, type ActionKind, type RoomId, type StreetId,
 } from '../core/types';
 import { bribeCost } from '../core/world';
 import { BUSINESS, HIDEOUT, MILESTONES, MISSIONS, STREETS, type SquadData } from '../data';
 import { Heat } from './combat';
-import { Icon, Portrait, type IconId } from './icons';
+import { Icon, Place, Portrait, type IconId } from './icons';
 import { togglePanel, togglePause } from './input';
 import { openPauseMenu } from './menu';
 import { Amounts, Bar, Button, Plaque, RESOURCES, whyNot } from './parts';
@@ -109,7 +109,7 @@ function Police() {
 // --- Conseils -------------------------------------------------------------------------
 
 interface Tip { id: string; text: string; detail: string; go: () => void; key?: string }
-export const openPrep = (kind: MissionKind, streetId: StreetId): void => {
+export const openPrep = (kind: ActionKind, streetId: StreetId): void => {
   const state = store.api.getState()!;
   store.sound('ouvre');
   store.api.renderer.focusOn(rectCenter(kind === 'braquage' ? store.api.map.heist.interior : store.api.map.streets[streetId].captureZone));
@@ -179,6 +179,7 @@ function City() {
       </PanelHead>
       <div class="defile">
         <article class="carte">
+          <Place id="epicerie" />
           <header><Plaque>Épicerie de nuit</Plaque><Difficulty value={1} /></header>
           <p class="doux">La caisse suffit. Le coffre est long à ouvrir, mais il contient toujours un objet.</p>
           <Button kind="plein" onClick={() => openPrep('braquage', heistStreet())} why={wait > 0 ? `L'épicier se méfie encore ${clock(wait)}` : null}>Préparer le braquage</Button>
@@ -196,6 +197,7 @@ function Street({ s, id }: { s: GameState; id: StreetId }) {
   const attack = street.attack?.warned ? street.attack.at - s.time.now : null;
   return (
     <article class={`carte ${attack !== null ? 'menacee' : ''}`}>
+      <Place id={id} />
       <header>
         <button type="button" class="plaque-lien" title="Voir sur la carte" onClick={() => store.api.renderer.focusOn(rectCenter(store.api.map.streets[id].captureZone))}>
           <Plaque tone={mine ? 'equipe' : 'gang'}>{data.name}</Plaque>
@@ -218,6 +220,7 @@ function Street({ s, id }: { s: GameState; id: StreetId }) {
             const command = { type: 'build_business', businessId: b, streetId: id } as const;
             return (
               <div key={b} class="offre">
+                <Place id={b} class="vignette" />
                 <span><b>{BUSINESS.types[b].name}</b><small class="doux">{BUSINESS.types[b].description}</small></span>
                 <span class="par-minute"><Amounts value={businessOutput(b, 1)} digits={1} /> <small>/min</small></span>
                 <Button command={command} why={whyNot(s, command, { cost, unlock: b })}>Ouvrir {cost && <Amounts value={cost} have={s.resources} />}</Button>
@@ -241,6 +244,7 @@ function Business({ s, id, stopped }: { s: GameState; id: BusinessId; stopped: b
   const upgrade = { type: 'upgrade_business', businessId: id } as const;
   return (
     <div class="local">
+      <Place id={id} />
       <h3>{data.name} <Level value={b.level} max={BUSINESS.maxLevel} /></h3>
       {stopped ? <p class="moins">À l'arrêt tant que la rue est au gang.</p> : (
         <p class="ligne"><span class="doux">Par minute</span><Amounts value={output} digits={1} />
@@ -272,7 +276,7 @@ function Prep() {
   const command = { type: 'start_mission', kind, streetId, manIds: chosen } as const;
   const steps = {
     braquage: ['Entrer sans bruit : personne ne sait encore', 'Vider la caisse, et le coffre si tu oses', 'Ramener tout le monde à la sortie'],
-    prise: [`Prendre la zone et la tenir ${MISSIONS.prise.holdTime} secondes`, 'Éliminer tout le gang est facultatif', 'Fouiller caisses et corps avant la fin'],
+    prise: [`Prendre la zone et la tenir ${MISSIONS.prise.holdTime} secondes`, 'Éliminer tout le gang est facultatif', 'Rue prise : tout le butin restant est pour toi'],
     defense: [`Repousser ${MISSIONS.defense.waves} vagues`, 'Garder au moins un homme debout'],
   }[kind];
   const attack = s.streets[streetId].attack;
@@ -282,6 +286,7 @@ function Prep() {
     <>
       <PanelHead title={MISSION_NAMES[kind]} back={() => store.set({ prep: null })} />
       <div class="defile">
+        <Place id={kind === 'braquage' ? 'epicerie' : streetId} class="grand" />
         <div class="prep-lieu"><Plaque tone={kind === 'defense' ? 'equipe' : kind === 'prise' ? 'gang' : ''}>{missionTitle(kind, streetId)}</Plaque>
           <span>{['Facile', 'Sérieux', 'Dangereux'][difficulty - 1]} <Difficulty value={difficulty} /></span></div>
         <ol class="etapes">{steps.map((x) => <li key={x}>{x}</li>)}</ol>

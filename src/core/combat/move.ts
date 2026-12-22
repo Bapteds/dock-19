@@ -2,13 +2,13 @@
 import { COMBAT } from '../../data';
 import { angleDelta, areHostile, cellCenter, distance, headingTo, inRect, isActive, toCell } from '../query';
 import type { Cell, EntityId, MissionState, SimContext, Unit, Vec2 } from '../types';
-import { coverAgainst, coverAt, findPath, isWalkable } from '../world';
+import { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight } from '../world';
 import { failOrder, mem } from './state';
 
 // Réglages techniques, sans effet sur l'équilibrage.
 const SEARCH_CELLS = 160;
 const START_RINGS = 6;
-const REPATH_DELAY = 0.5;
+export const REPATH_DELAY = 0.5;
 const STUCK_STEPS = 10;
 
 export type Gait = 'arret' | 'marche' | 'course' | 'accroupi';
@@ -113,6 +113,31 @@ export function pathToExit(ctx: SimContext, m: MissionState, u: Unit, ignore: re
     }
   }
   return best ? pathTo(ctx, u.pos, best) : null;
+}
+
+/** Aucune menace ne peut le toucher sans passer par une couverture (il s'y accroupit). */
+export function isSheltered(ctx: SimContext, u: Unit, threats: readonly Vec2[]): boolean {
+  return threats.every((t) => coverAgainst(ctx.state, ctx.map, u.pos, t) !== 'aucune'
+    || !lineOfSight(ctx.state, ctx.map, u.pos, t));
+}
+
+/** Chemin vers l'abri libre le plus proche, à `range` mètres au plus. Se rapprocher d'une menace compte double. */
+export function pathToShelter(ctx: SimContext, m: MissionState, u: Unit, threats: Vec2[], range: number): Vec2[] | null {
+  const nearest = (p: Vec2) => threats.reduce((d, t) => Math.min(d, distance(t, p)), Infinity);
+  const now = nearest(u.pos);
+  const spots: { p: Vec2; score: number }[] = [];
+  for (const c of findCover(ctx.state, ctx.map, u.pos, threats, range)) {
+    if (!isFree(ctx, m, u, c, [])) continue;
+    const p = cellCenter(c);
+    spots.push({ p, score: distance(u.pos, p) + Math.max(0, now - nearest(p)) });
+  }
+  // Tri stable : à égalité, l'ordre de `findCover`, la meilleure protection d'abord.
+  spots.sort((a, b) => a.score - b.score);
+  for (const { p } of spots) {
+    const path = pathTo(ctx, u.pos, p);
+    if (path) return path;
+  }
+  return null;
 }
 
 /** S'approche d'un point qui peut bouger. Rend false, et fait échouer l'ordre, si c'est impossible. */

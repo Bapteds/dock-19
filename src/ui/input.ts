@@ -11,6 +11,25 @@ const DRAG_MIN = 6;
 
 export const pointer = { x: 0, y: 0, inside: false, pick: NOTHING };
 
+/**
+ * Début de mission : le second clic d'un double clic sur « Lancer » tomberait sur un ordre.
+ * Tout clic est ignoré pendant 0,7 s, puis tant que la souris n'a pas bougé. Le clavier répond toujours.
+ */
+const GUARD_TIME = 700;
+const last = { x: 0, y: 0 };
+let guard: { until: number; x: number; y: number } | null = null;
+export function guardClicks(): void {
+  guard = { until: performance.now() + GUARD_TIME, ...last };
+  document.documentElement.dataset.garde = '1';
+}
+function guarded(): boolean {
+  if (guard && performance.now() > guard.until && Math.hypot(last.x - guard.x, last.y - guard.y) > DRAG_MIN) {
+    guard = null;
+    delete document.documentElement.dataset.garde;
+  }
+  return guard !== null;
+}
+
 /** Lettres réelles du clavier du joueur, pour les touches repérées par leur place. */
 export const keyNames: Record<string, string> = { KeyW: 'Z', KeyA: 'Q', KeyS: 'S', KeyD: 'D', KeyQ: 'A', KeyE: 'E' };
 
@@ -23,6 +42,8 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
   let drag: { mode: 'camera' | 'cadre'; x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
   let moved = false;
   let lastPick = 0;
+  /** Planque : un homme sous la souris, un clic ouvre sa fiche. */
+  let overMan = false;
 
   const keyboard = (navigator as { keyboard?: { getLayoutMap?(): Promise<Map<string, string>> } }).keyboard;
   keyboard?.getLayoutMap?.().then((map) => {
@@ -39,6 +60,23 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
     pointer.pick = renderer.pick(e.clientX, e.clientY);
     return pointer.pick;
   };
+
+  const first = { signal: abort.signal, capture: true };
+  let eaten = false;
+  addEventListener('pointermove', (e) => { last.x = e.clientX; last.y = e.clientY; guarded(); }, first);
+  addEventListener('pointerdown', (e) => {
+    last.x = e.clientX;
+    last.y = e.clientY;
+    eaten = guarded() && phase() === 'mission';
+  }, first);
+  for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click', 'dblclick', 'contextmenu'] as const) {
+    addEventListener(type, (e) => {
+      // `detail` 0 : bouton activé au clavier.
+      if (!eaten || (type === 'click' && (e as MouseEvent).detail === 0)) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }, first);
+  }
 
   canvas.addEventListener('contextmenu', (e) => e.preventDefault(), on);
   canvas.addEventListener('pointerdown', (e) => {
@@ -93,6 +131,11 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
     const box = view.selectionBox;
     drag = null;
     view.selectionBox = null;
+    if (done && !done.moved && !cancelled && e.button === 0 && phase() === 'planque') {
+      const manId = pickAt(e).unitId;
+      if (manId !== null) { store.sound('ouvre'); store.set({ panel: 'hommes', prep: null, manId }); }
+      return;
+    }
     if (!done || done.mode === 'camera' || cancelled || phase() !== 'mission') return;
     if (done.moved && box) { select(renderer.pickBox(box.x, box.y, box.w, box.h), e.shiftKey); return; }
     const id = pickAt(e).unitId;
@@ -161,7 +204,12 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
       if (frame.state.phase !== 'mission') {
         if (view.hoveredUnitId !== null || view.hoveredCell) { view.hoveredUnitId = null; view.hoveredCell = null; }
         pointer.pick = NOTHING;
-        canvas.style.cursor = drag?.moved ? 'grabbing' : 'grab';
+        if (moved || now - lastPick >= 100) {
+          moved = false;
+          lastPick = now;
+          overMan = frame.state.phase === 'planque' && pointer.inside && !drag && renderer.pick(pointer.x, pointer.y).unitId !== null;
+        }
+        canvas.style.cursor = drag?.moved ? 'grabbing' : overMan ? 'pointer' : 'grab';
         return;
       }
       // Les unités bougent sous une souris immobile : on vérifie aussi 10 fois par seconde.

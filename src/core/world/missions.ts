@@ -4,13 +4,14 @@ import { isManAvailable, rollLoot } from '../economy';
 import { inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
 import {
   STREET_IDS,
-  type Cell, type ContainerKind, type EventOf, type GameEvent, type GameState, type MissionKind,
+  type ActionKind, type Cell, type ContainerKind, type EventOf, type GameEvent, type GameState, type LootContainer, type LootDrop,
   type MissionOutcome, type MissionStage, type MissionState, type Objective, type ObjectiveId, type RejectReason,
   type SimContext, type StreetId, type Unit, type Vec2, type WorldCommand,
 } from '../types';
 import { findPath } from './geometry';
 import { BANLIEUE } from './map';
 import { addHeat, raiseAlarm, stepPolice } from './police';
+import { checkSortieStart, endSortie, noteEvents, startSortie, stepSortie } from './sortie';
 import { spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
 
 type StartCommand = Extract<WorldCommand, { type: 'start_mission' }>;
@@ -74,7 +75,10 @@ export function checkStart(state: GameState, c: StartCommand): RejectReason | nu
   if (state.mission) return 'mauvaise_phase';
   const street = state.streets[c.streetId];
   if (!street) return 'introuvable';
-  if (c.kind === 'braquage') {
+  if (c.kind === 'sortie') {
+    const reason = checkSortieStart(c.streetId);
+    if (reason) return reason;
+  } else if (c.kind === 'braquage') {
     if (c.streetId !== BANLIEUE.heist.streetId) return 'introuvable';
     if (state.time.now < state.heist.availableAt) return 'pas_encore_disponible';
   } else if (c.kind === 'prise') {
@@ -97,7 +101,7 @@ function objective(id: ObjectiveId, target: number, optional = false): Objective
   return { id, optional, done: false, progress: 0, target };
 }
 
-const OBJECTIVES: Record<MissionKind, () => Objective[]> = {
+const OBJECTIVES: Record<ActionKind, () => Objective[]> = {
   braquage: () => [objective('ouvrir_caisse', 1), objective('ouvrir_coffre', 1, true), objective('sortir', 1)],
   // Tenir la zone suffit : un ennemi caché ne bloque jamais la fin.
   prise: () => [objective('eliminer_gang', 1, true), objective('tenir_zone', MISSIONS.prise.holdTime)],
@@ -111,15 +115,20 @@ function addContainer(ctx: SimContext, mission: MissionState, kind: ContainerKin
 }
 
 export function startMission(ctx: SimContext, c: StartCommand): void {
+  if (c.kind === 'sortie') {
+    startSortie(ctx, c.manIds);
+    return;
+  }
   const { state, map, rng } = ctx;
-  const { kind, streetId } = c;
+  const { streetId } = c;
+  const kind = c.kind;
   const street = map.streets[streetId];
   const data = STREETS[streetId];
   const capture = rectCenter(street.captureZone);
   const door = map.heist.doors[0];
   const target: Vec2 = kind === 'braquage' ? { x: door.cx + 0.5, z: door.cz + 0.5 } : capture;
   const mission: MissionState = {
-    id: newId(state), kind, streetId, stage: kind === 'defense' ? 'action' : 'approche', elapsed: 0,
+    id: newId(state), kind, streetId, stage: kind === 'defense' ? 'action' : 'approche', elapsed: 0, sortie: null,
     area: { ...street.area }, exitZone: { ...street.exitZone },
     captureZone: kind === 'braquage' ? null : { ...street.captureZone },
     units: [], containers: [], props: [], fires: [], objectives: OBJECTIVES[kind](),
@@ -182,7 +191,7 @@ export function startMission(ctx: SimContext, c: StartCommand): void {
 // Déroulé
 // ---------------------------------------------------------------------------
 
-function setStage(ctx: SimContext, mission: MissionState, stage: MissionStage): void {
+export function setStage(ctx: SimContext, mission: MissionState, stage: MissionStage): void {
   if (mission.stage === stage) return;
   mission.stage = stage;
   ctx.emit({ type: 'mission_stage', stage });
@@ -276,9 +285,9 @@ function addBody(ctx: SimContext, mission: MissionState, e: EventOf<'unit_down'>
   addContainer(ctx, mission, 'corps', toCell(unit.pos), unit, LOOT.sources[source].openTime);
 }
 
-function openContainer(ctx: SimContext, mission: MissionState, e: EventOf<'search_finished'>): void {
-  const box = mission.containers.find((c) => c.id === e.containerId);
-  if (!box || box.opened) return;
+/** Vide un conteneur dans `mission.loot`. Null s'il est déjà ouvert : jamais deux tirages. */
+function takeLoot(ctx: SimContext, mission: MissionState, box: LootContainer): LootDrop | null {
+  if (box.opened) return null;
   box.opened = true;
   const body = unitById(ctx.state, box.unitId);
   const loot = rollLoot(ctx, box.kind === 'corps' && body?.enemy === 'chef' ? 'boss' : box.kind);
@@ -286,10 +295,25 @@ function openContainer(ctx: SimContext, mission: MissionState, e: EventOf<'searc
   mission.loot.money += loot.money;
   mission.loot.materials += loot.materials;
   mission.loot.items.push(...loot.items);
+  return loot;
+}
+
+function openContainer(ctx: SimContext, mission: MissionState, e: EventOf<'search_finished'>): void {
+  const box = mission.containers.find((c) => c.id === e.containerId);
+  const loot = box && takeLoot(ctx, mission, box);
+  if (!loot) return;
   ctx.emit({
     type: 'container_opened', containerId: box.id, unitId: e.unitId,
     pos: { x: box.cell.cx + 0.5, z: box.cell.cz + 0.5 }, loot,
   });
+}
+
+/**
+ * Rue gagnée : le reste est ramassé d'office, fouilles en cours comprises.
+ * Sans `container_opened` : ni rafale de sons, ni expérience ou statistique de fouille. Le bilan annonce le tout.
+ */
+function sweepLoot(ctx: SimContext, mission: MissionState): void {
+  for (const box of mission.containers) takeLoot(ctx, mission, box);
 }
 
 /** L'équipe se dévoile dans l'épicerie : la jauge monte et l'épicier va donner l'alarme. */
@@ -450,6 +474,8 @@ function checkEnd(ctx: SimContext, mission: MissionState): void {
   }
   if (!standing) {
     endMission(ctx, 'defaite');
+  } else if (mission.kind === 'sortie') {
+    // Une balade ne finit que sur demande : `extract`.
   } else if (mission.kind === 'braquage') {
     const robbed = getObjective(mission, 'ouvrir_caisse')?.done ?? false;
     const leaving = robbed || (mission.stage !== 'approche' && mission.memo.sorti_de_zone === true);
@@ -474,7 +500,7 @@ export function checkExtract(state: GameState): RejectReason | null {
     const end = findPath(state, BANLIEUE, u.pos, exit)?.at(-1);
     return !!end && inRect(end, mission.exitZone);
   };
-  return mission.kind === 'braquage' && outside.some(canLeave) ? 'equipe_hors_zone' : null;
+  return (mission.kind === 'braquage' || mission.sortie) && outside.some(canLeave) ? 'equipe_hors_zone' : null;
 }
 
 export function extract(ctx: SimContext): void {
@@ -486,7 +512,12 @@ export function extract(ctx: SimContext): void {
 function endMission(ctx: SimContext, outcome: MissionOutcome): void {
   const { state, rng } = ctx;
   const mission = state.mission!;
+  if (mission.sortie) {
+    endSortie(ctx, mission, outcome);
+    return;
+  }
   const { kind, streetId } = mission;
+  if (kind !== 'braquage' && outcome === 'victoire') sweepLoot(ctx, mission);
   if (outcome !== 'defaite' && (kind === 'braquage' || outcome === 'repli')) {
     for (const u of mission.units) {
       if (u.faction !== 'equipe' || !isActive(u) || !inRect(u.pos, mission.exitZone)) continue;
@@ -516,7 +547,7 @@ function endMission(ctx: SimContext, outcome: MissionOutcome): void {
   }
   // En dernier : le règlement lit les rues et les unités déjà à jour.
   mission.outcome = outcome;
-  ctx.emit({ type: 'mission_ended', kind, streetId, outcome });
+  ctx.emit({ type: 'mission_ended', kind, streetId, outcome, quiet: false });
 }
 
 // ---------------------------------------------------------------------------
@@ -562,6 +593,7 @@ export function stepMission(ctx: SimContext, events: readonly GameEvent[]): void
   const mission = ctx.state.mission;
   if (!mission || mission.outcome) return;
   mission.elapsed += ctx.dt;
+  noteEvents(ctx, mission, events);
   readEvents(ctx, mission, events);
   if (mission.stage === 'approche'
     && mission.units.some((u) => u.faction === 'gang' && isActive(u) && u.ai?.mode === 'combat')) goLoud(ctx, mission);
@@ -569,7 +601,8 @@ export function stepMission(ctx: SimContext, events: readonly GameEvent[]): void
   stepAlarm(ctx, mission);
   stepReinforcements(ctx, mission);
   stepPolice(ctx, mission);
-  updateObjectives(ctx, mission);
+  if (mission.sortie) stepSortie(ctx, mission);
+  if (mission.kind !== 'sortie') updateObjectives(ctx, mission);
   checkEnd(ctx, mission);
   writeTexts(ctx.state, mission);
 }

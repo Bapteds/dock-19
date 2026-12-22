@@ -37,7 +37,7 @@ function downedBefore(ctx: SimContext, mission: MissionState): Set<EntityId> {
 function openReport(state: GameState, mission: MissionState): MissionReport {
   state.report ??= {
     kind: mission.kind, streetId: mission.streetId, outcome: 'repli', duration: 0,
-    loot: { money: 0, materials: 0, items: [] }, influence: 0, men: [], enemiesDown: 0, heatGained: 0,
+    loot: { money: 0, materials: 0, items: [] }, influence: 0, men: [], enemiesDown: 0, heatGained: 0, actions: [],
   };
   for (const unit of mission.units) {
     const man = manById(state, unit.manId);
@@ -120,7 +120,8 @@ export function stepMission(ctx: SimContext): void {
   }
 
   // La discrétion s'apprend en avançant sans être repéré, pas en attendant.
-  if (mission.stage === 'approche') {
+  // En ville, marcher ne suffit pas : voir docs/VILLE-OUVERTE.md, dev-economie.
+  if (mission.stage === 'approche' && !mission.sortie) {
     for (const unit of mission.units) {
       if (unit.faction === 'equipe' && unit.life === 'actif' && unit.action === 'marche') {
         award(ctx, lineOf(unit.id), 'discretion', gains.undetectedSecond * ctx.dt);
@@ -129,9 +130,9 @@ export function stepMission(ctx: SimContext): void {
   }
 }
 
-/** À terre mais ramené : rue gagnée, ou dans la zone de fuite, ou porté par quelqu'un qui est sorti. */
+/** À terre mais ramené : rue gagnée (hors sortie), ou dans la zone de fuite, ou porté par quelqu'un qui est sorti. */
 function isRescued(mission: MissionState, unit: Unit): boolean {
-  if (mission.kind !== 'braquage' && mission.outcome === 'victoire') return true;
+  if (!mission.sortie && mission.kind !== 'braquage' && mission.outcome === 'victoire') return true;
   if (inRect(unit.pos, mission.exitZone)) return true;
   const carrier = mission.units.find((u) => u.id === unit.carriedBy);
   return !!carrier && (carrier.life === 'parti' || inRect(carrier.pos, mission.exitZone));
@@ -150,6 +151,7 @@ function worstPart(unit: Unit): BodyPart {
 function influenceOf(mission: MissionState): number {
   if (mission.outcome !== 'victoire') return 0;
   switch (mission.kind) {
+    case 'sortie': return 0; // déjà versée, action par action
     case 'braquage': return MISSIONS.braquage.influence;
     case 'prise': return STREETS[mission.streetId].captureInfluence;
     case 'defense': return MISSIONS.defense.influence;
@@ -158,7 +160,10 @@ function influenceOf(mission: MissionState): number {
 
 function countOutcome(state: GameState, mission: MissionState): void {
   const { stats } = state;
-  if (mission.outcome === 'victoire') {
+  if (mission.sortie && !mission.sortie.notable) return;
+  if (mission.sortie) {
+    // Les actions sont comptées une par une, à leur fin.
+  } else if (mission.outcome === 'victoire') {
     if (mission.kind === 'braquage') stats.braquages_reussis++;
     else if (mission.kind === 'prise') stats.rues_prises++;
     else stats.rues_defendues++;
@@ -166,7 +171,7 @@ function countOutcome(state: GameState, mission: MissionState): void {
     stats.rues_perdues++;
   }
   if (mission.outcome === 'defaite') stats.missions_perdues++;
-  else if (state.police.level >= 2) stats.fuites_police_2++;
+  else if (state.police.level >= 2 && (!mission.sortie || mission.sortie.policeMet)) stats.fuites_police_2++;
 }
 
 export function settleMission(ctx: SimContext): void {
@@ -178,6 +183,7 @@ export function settleMission(ctx: SimContext): void {
   report.outcome = mission.outcome;
   report.duration = mission.elapsed;
   report.influence = influenceOf(mission);
+  report.actions = (mission.sortie?.actions ?? []).map((action) => ({ ...action }));
 
   // Butin
   if (mission.outcome !== 'defaite') {
@@ -196,7 +202,7 @@ export function settleMission(ctx: SimContext): void {
     const man = manById(state, line.manId);
     if (!unit || !man) continue;
     line.fate = fateOf(mission, unit, line);
-    man.missions++;
+    if (!mission.sortie || mission.sortie.notable) man.missions++;
     if (line.fate === 'blesse_grave') injure(state, man, 'grave', worstPart(unit));
     else if (line.fate === 'blesse') injure(state, man, 'legere', worstPart(unit));
   }
@@ -204,7 +210,9 @@ export function settleMission(ctx: SimContext): void {
 
   // Loyauté et expérience des survivants
   const { victory, retreat, defeat, allyLost, woundedGrave } = MEN.loyalty;
-  const mood = { victoire: victory, repli: retreat, defaite: defeat }[mission.outcome];
+  // Rentrer d'une sortie n'est ni une victoire ni un repli : seules ses actions comptent.
+  const mood = mission.sortie && mission.outcome !== 'defaite' ? 0
+    : { victoire: victory, repli: retreat, defaite: defeat }[mission.outcome];
   for (const line of report.men) {
     const man = manById(state, line.manId);
     if (!man) continue;
@@ -214,7 +222,7 @@ export function settleMission(ctx: SimContext): void {
       line.loyaltyDelta += changeLoyalty(ctx, man, mood);
       if (dead) line.loyaltyDelta += changeLoyalty(ctx, man, allyLost * dead);
       if (line.fate === 'blesse_grave') line.loyaltyDelta += changeLoyalty(ctx, man, woundedGrave);
-      if (mission.outcome === 'victoire') {
+      if (mission.outcome === 'victoire' && !mission.sortie) {
         // La victoire renforce ce que l'homme a le plus pratiqué.
         const main = SKILL_IDS.reduce((a, b) => (line.xp[b] > line.xp[a] ? b : a), 'debrouille' as SkillId);
         award(ctx, line, main, MEN.xpGains.missionWon);

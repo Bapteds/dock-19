@@ -109,8 +109,9 @@ export class Weather {
 
     this.haloMaterial = new ShaderMaterial({
       uniforms: local, ...additive, depthTest: true,
-      vertexShader: `attribute vec4 iPos; attribute vec4 iCol; uniform vec3 uRight, uUp, uView; varying vec2 vQ; varying vec3 vC;
-      void main() { vQ = position.xy * 2.; vC = iCol.rgb * iCol.a;
+      // Une source découpée avec son mur s'éteint avec lui.
+      vertexShader: `${COMMON_GLSL} attribute vec4 iPos; attribute vec4 iCol; uniform vec3 uRight, uUp, uView; varying vec2 vQ; varying vec3 vC;
+      void main() { vQ = position.xy * 2.; vC = iCol.rgb * iCol.a * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r));
         vec3 p = iPos.xyz + uView * .9 + (uRight * position.x + uUp * position.y) * iPos.w * 2.;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
       fragmentShader: `varying vec2 vQ; varying vec3 vC;
@@ -118,8 +119,8 @@ export class Weather {
     });
     this.coneMaterial = new ShaderMaterial({
       uniforms: local, ...additive, side: DoubleSide,
-      vertexShader: `attribute vec4 iPos; attribute vec4 iCol; varying float vH; varying vec3 vC; varying vec3 vN; varying vec3 vP;
-      void main() { vH = position.y; vC = iCol.rgb; vN = normalize(vec3(position.x, 0., position.z) + 1e-5);
+      vertexShader: `${COMMON_GLSL} attribute vec4 iPos; attribute vec4 iCol; varying float vH; varying vec3 vC; varying vec3 vN; varying vec3 vP;
+      void main() { vH = position.y; vC = iCol.rgb * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r)); vN = normalize(vec3(position.x, 0., position.z) + 1e-5);
         vP = vec3(iPos.x + position.x * 3.3, iPos.y * (position.y), iPos.z + position.z * 3.3);
         gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }`,
       fragmentShader: `${COMMON_GLSL} uniform vec3 uView; varying float vH; varying vec3 vC; varying vec3 vN; varying vec3 vP;
@@ -134,7 +135,7 @@ export class Weather {
     const make = (list: Halo[], base: BufferGeometry, material: ShaderMaterial, strength: number): Mesh => {
       const g = instanced(base, list.length, 'iPos', 4, (i, out) => out.set([list[i].x, list[i].y, list[i].z, list[i].size], i * 4));
       const col = new Float32Array(list.length * 4);
-      list.forEach((h, i) => col.set([h.r, h.g, h.b, strength * (h.cone ? 0.75 : 0.2)], i * 4));
+      list.forEach((h, i) => col.set([h.r, h.g, h.b, strength * (h.cone ? 0.75 : 0.1)], i * 4));
       g.setAttribute('iCol', new InstancedBufferAttribute(col, 4));
       const mesh = new Mesh(g, material);
       mesh.frustumCulled = false;

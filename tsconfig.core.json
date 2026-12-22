@@ -1,0 +1,6 @@
+{
+  // La simulation compile sans DOM : elle devra tourner côté serveur.
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ES2023"], "types": [] },
+  "include": ["src/core"]
+}

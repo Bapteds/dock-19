@@ -1,0 +1,18 @@
+{
+  "rarities": {
+    "commun": { "name": "Commun", "chance": 0.6, "bonusCount": 0, "unique": false, "partsMult": 1 },
+    "inhabituel": { "name": "Inhabituel", "chance": 0.25, "bonusCount": 1, "unique": false, "partsMult": 2 },
+    "rare": { "name": "Rare", "chance": 0.11, "bonusCount": 2, "unique": false, "partsMult": 4 },
+    "epique": { "name": "Épique", "chance": 0.035, "bonusCount": 3, "unique": false, "partsMult": 8 },
+    "legendaire": { "name": "Légendaire", "chance": 0.005, "bonusCount": 3, "unique": true, "partsMult": 20 }
+  },
+  "pityLimit": 250,
+  "sources": {
+    "caisse_enregistreuse": { "money": [250, 450], "materials": [0, 0], "itemChance": 0, "itemCount": 1, "countsForPity": false, "openTime": 3 },
+    "coffre_fort": { "money": [500, 900], "materials": [5, 15], "itemChance": 1, "itemCount": 1, "countsForPity": true, "openTime": 12 },
+    "caisse": { "money": [40, 120], "materials": [10, 25], "itemChance": 0.7, "itemCount": 1, "countsForPity": true, "openTime": 5 },
+    "corps": { "money": [10, 60], "materials": [0, 0], "itemChance": 0, "itemCount": 0, "countsForPity": false, "openTime": 1.5 },
+    "boss": { "money": [300, 600], "materials": [20, 40], "itemChance": 1, "itemCount": 1, "countsForPity": true, "openTime": 2.5 }
+  },
+  "itemWeights": { "pistolet": 30, "fusil_pompe": 14, "pm": 12, "batte": 14, "gilet": 14, "trousse_soins": 9, "molotov": 7 }
+}

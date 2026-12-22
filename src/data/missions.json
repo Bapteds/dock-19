@@ -1,0 +1,7 @@
+{
+  "squadMax": 6,
+  "reinforcementDelay": 15,
+  "braquage": { "name": "Braquage de l'épicerie de nuit", "cooldown": 300, "influence": 3, "gang": { "frappe": 1 }, "clerkAlarmDelay": 10 },
+  "prise": { "name": "Prise de rue", "holdTime": 20 },
+  "defense": { "name": "Défense de rue", "warning": 120, "interval": [900, 1500], "firstDelay": 600, "waves": 2, "waveInterval": 35, "waveSizeMult": 0.8, "influence": 8 }
+}

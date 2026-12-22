@@ -1,0 +1,120 @@
+/**
+ * Contrat entre `src/main.ts`, le rendu, l'interface et le son.
+ * Propriétaire : integrateur (rédigé par architecte en vague 0).
+ */
+import type {
+  Cell, Command, EntityId, GameEvent, GameState, MapDef, OfflineReport, Vec2,
+} from '../core/types';
+import type { SaveInfo } from '../save';
+
+/** État d'affichage, hors simulation et hors sauvegarde. Écrit par `ui`, lu par `render` et `audio`. */
+export interface ViewState {
+  selectedUnitIds: EntityId[];
+  hoveredUnitId: EntityId | null;
+  hoveredCell: Cell | null;
+  /** Ordre en attente d'un clic sur la carte, ou null. */
+  pendingOrder: 'aller' | 'couvrir' | 'supprimer' | 'lancer' | 'soigner' | 'porter' | 'ramasser' | 'tirer' | null;
+  /** Rectangle de sélection en pixels de la page. */
+  selectionBox: { x: number; y: number; w: number; h: number } | null;
+}
+
+export interface Settings {
+  /** 0 à 1. */
+  masterVolume: number;
+  sfxVolume: number;
+  musicVolume: number;
+  quality: 'basse' | 'haute';
+  screenShake: boolean;
+}
+
+/** Ce que l'écran sous la souris désigne. */
+export interface PickResult {
+  unitId: EntityId | null;
+  containerId: EntityId | null;
+  /** Point du sol, null hors de la carte. */
+  ground: Vec2 | null;
+}
+
+/** Donné à chaque image au rendu, à l'interface et au son. */
+export interface Frame {
+  state: GameState;
+  map: MapDef;
+  /** Interpolation prevPos -> pos. */
+  alpha: number;
+  /** Durée réelle de l'image, en secondes. Avance aussi en pause. */
+  realDt: number;
+  events: readonly GameEvent[];
+  view: ViewState;
+  settings: Settings;
+}
+
+export interface Renderer {
+  /** Charge manifeste et modèles. Un modèle absent est remplacé par une boîte à ses dimensions. */
+  load(onProgress: (ratio: number) => void): Promise<void>;
+  /** `frame` null dans le menu : la ville seule, en décor. */
+  render(frame: Frame | null, realDt: number): void;
+  resize(width: number, height: number, pixelRatio: number): void;
+  /** Coordonnées de la page (clientX, clientY). */
+  pick(clientX: number, clientY: number): PickResult;
+  /** Unités de l'équipe dans un rectangle de la page. */
+  pickBox(x: number, y: number, w: number, h: number): EntityId[];
+  /** Position à l'écran d'un point du monde, pour les étiquettes ; null si hors champ. */
+  project(pos: Vec2, height: number): { x: number; y: number } | null;
+  /** Quart de tour : 1 = sens horaire, -1 = inverse. */
+  rotateCamera(direction: 1 | -1): void;
+  /** > 0 rapproche. */
+  zoomCamera(delta: number): void;
+  /** Déplacement en pixels de l'écran. */
+  panCamera(dx: number, dy: number): void;
+  focusOn(pos: Vec2): void;
+  /** Point du sol au centre de l'écran. */
+  cameraTarget(): Vec2;
+  dispose(): void;
+}
+
+export type UiSound = 'survol' | 'clic' | 'valide' | 'refus' | 'ouvre' | 'ferme' | 'argent';
+
+export interface AudioSystem {
+  /** À appeler au premier geste du joueur (règle des navigateurs). */
+  unlock(): void;
+  /** `frame` null dans le menu. `listener` = point du sol au centre de l'écran. */
+  update(frame: Frame | null, listener: Vec2, settings: Settings): void;
+  playUi(sound: UiSound): void;
+  dispose(): void;
+}
+
+/** Tout ce que l'interface peut demander à l'application. */
+export interface GameApi {
+  /** null dans le menu. */
+  getState(): GameState | null;
+  readonly map: MapDef;
+  dispatch(command: Command): void;
+  readonly view: ViewState;
+  readonly settings: Settings;
+  /** Fusionne et enregistre les réglages. */
+  updateSettings(patch: Partial<Settings>): void;
+  readonly renderer: Renderer;
+  readonly audio: AudioSystem;
+  readonly canvas: HTMLCanvasElement;
+
+  newGame(): Promise<void>;
+  continueGame(): Promise<ContinueResult>;
+  saveNow(): Promise<void>;
+  quitToMenu(): Promise<void>;
+  listSaves(): Promise<SaveInfo[]>;
+}
+export type ContinueResult =
+  | { status: 'ok'; offline: OfflineReport | null }
+  | { status: 'vide' }
+  | { status: 'illisible'; raw: string; error: string };
+
+export interface Ui {
+  setLoading(ratio: number): void;
+  /** Chargement fini : affiche le menu. */
+  showMenu(): void;
+  /** À chaque image. L'interface choisit elle-même quand redessiner. null dans le menu. */
+  update(frame: Frame | null): void;
+  /** Erreur à montrer au joueur (sauvegarde impossible...). */
+  notify(message: string): void;
+  dispose(): void;
+}

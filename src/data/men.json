@@ -1,0 +1,27 @@
+{
+  "skills": {
+    "tir": { "name": "Tir" }, "corps_a_corps": { "name": "Corps à corps" },
+    "discretion": { "name": "Discrétion" }, "debrouille": { "name": "Débrouille" }
+  },
+  "skillMax": 20,
+  "startSkill": [3, 7],
+  "recruitSkill": [2, 9],
+  "xpBase": 40,
+  "xpGrowth": 1.18,
+  "xpGains": { "shotFired": 1, "shotHit": 5, "meleeHit": 8, "enemyDown": 12, "containerOpened": 15, "healDone": 12, "undetectedSecond": 0.5, "missionWon": 20 },
+  "baseHp": 100,
+  "baseSpeed": 2.6,
+  "salaryBase": 25,
+  "salaryPerSkillPoint": 1.5,
+  "paydayInterval": 600,
+  "loyalty": { "start": [55, 75], "leaveThreshold": 20, "leaveChancePerPayday": 0.35, "paid": 3, "unpaid": -15, "victory": 6, "retreat": -3, "defeat": -10, "allyLost": -8, "woundedGrave": -5 },
+  "injury": { "graveDuration": 600, "legereDuration": 180, "hpFractionLegere": 0.6 },
+  "recruits": { "count": 3, "refreshInterval": 480, "costBase": 200, "costPerSkillPoint": 15, "gearChance": 0.5, "gearWeights": { "batte": 60, "pistolet": 40 } },
+  "startCount": 3,
+  "startGear": ["pistolet", "pistolet", "batte"],
+  "maxMen": 6,
+  "models": ["homme_main_1", "homme_main_2", "homme_main_3"],
+  "firstNames": ["Marco", "Yanis", "Bruno", "Sacha", "Driss", "Léo", "Milan", "Anton", "Karim", "Tomas", "Enzo", "Pavel", "Nino", "Samir", "Joris", "Viktor"],
+  "lastNames": ["Valenti", "Morel", "Kovac", "Benali", "Ricci", "Lenoir", "Petrov", "Santos", "Duval", "Haddad", "Moretti", "Garnier", "Novak", "Costa"],
+  "nicknames": ["le Clou", "Deux-Doigts", "la Brique", "le Muet", "Zippo", "le Comptable", "Papillon", "la Fouine", "Gros-Bras", "le Rital", "Minuit", "Casse-Noix", "le Curé", "Ficelle"]
+}

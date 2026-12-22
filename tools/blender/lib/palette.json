@@ -1,0 +1,17 @@
+{
+  "noir": "#14161b", "gris_nuit": "#23272f", "bitume": "#2b2f37", "gris_fonce": "#3a3f49",
+  "gris": "#5b616c", "gris_clair": "#8a909a", "blanc_sale": "#c4c6c4", "blanc": "#e8e8e4",
+  "beton": "#6e7075", "beton_clair": "#8f9092", "trottoir": "#4c5058", "bordure": "#767a80",
+  "marquage": "#b9bab2", "brique": "#6e3f36", "brique_fonce": "#4e2f2c", "crepi": "#8c8072",
+  "crepi_bleu": "#4d5f70", "crepi_vert": "#55645a", "tuile": "#5a3a36", "ardoise": "#333a47",
+  "bois": "#6b4a32", "bois_clair": "#91694a", "bois_fonce": "#412e23", "rouille": "#7a4528",
+  "metal": "#7c838d", "metal_fonce": "#454b55", "acier": "#a3abb5", "laiton": "#a98445",
+  "verre": "#22303d", "verre_clair": "#41586b", "caoutchouc": "#1b1c1f", "cuir": "#4a3427",
+  "rouge": "#a33a36", "rouge_fonce": "#6a2628", "orange": "#c1682f", "jaune": "#c9a13f",
+  "vert": "#4f7d4c", "vert_fonce": "#2f4a37", "feuillage": "#36523a", "bleu": "#3c5f8f",
+  "bleu_fonce": "#25395a", "bleu_police": "#1f3f77", "violet": "#5b4570", "rose": "#a8597a",
+  "tissu_beige": "#94836a", "tissu_kaki": "#5f6147", "peau": "#b98868", "sang": "#5c1a1c",
+  "neon_rose": "#ff3d9a", "neon_cyan": "#2fe6ff", "neon_orange": "#ff9a3d", "neon_vert": "#4dff9a",
+  "neon_rouge": "#ff3030", "neon_bleu": "#3070ff", "fenetre_chaude": "#ffc873", "fenetre_froide": "#bfe0ff",
+  "phare": "#fff1d0", "ecran": "#7fd6c8"
+}

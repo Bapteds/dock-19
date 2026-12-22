@@ -41,7 +41,7 @@ export function Report() {
       <header>
         <Plaque small tone={report.outcome !== 'victoire' ? 'gang' : dead.length ? '' : 'equipe'}>{missionTitle(report.kind, report.streetId)}</Plaque>
         <h2>{OUTCOMES[report.kind][report.outcome]}{dead.length > 0 && <>, <em>{lossText(dead.length)}</em></>}</h2>
-        <p class="doux">{clock(report.duration)} {report.kind === 'sortie' ? 'dehors' : 'sur place'}, {many(report.enemiesDown, 'ennemi')} à terre, recherche {signed(report.heatGained, int(report.heatGained))}</p>
+        <p class="doux">{clock(report.duration)} {report.kind === 'sortie' ? 'dehors' : 'sur place'}, {many(report.enemiesDown, 'ennemi')} à terre, recherche à {int(s.police.heat)} sur 100</p>
       </header>
       {dead.length > 0 && <section class="pertes">{dead.map((m) => <ManResult key={m.manId} m={m} />)}</section>}
       {report.actions.length > 0 && (

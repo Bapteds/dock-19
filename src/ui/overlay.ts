@@ -8,7 +8,7 @@ import { cellCenter, inRect, isActive, rectCenter, unitById } from '../core/quer
 import type { ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { Icon, type IconId } from './icons';
 import { store } from './store';
-import { keyOf, isThreat, nearby, placeLabel, sendTo } from './places';
+import { firstSteps, keyOf, isThreat, nearby, placeLabel, sendTo } from './places';
 import { clock } from './text';
 
 interface Tag {
@@ -162,7 +162,7 @@ export function createOverlay(root: HTMLElement) {
     order = order.filter((t) => t.seen === pass);
     // Tri par insertion : deux voisines n'échangent leur place qu'avec un écart net.
     for (let i = 1; i < order.length; i++) {
-      for (let j = i; j > 0 && order[j]!.y > order[j - 1]!.y + (order[j]!.fresh ? 0 : 0.9 * rem); j--) {
+      for (let j = i; j > 0 && order[j]!.y > order[j - 1]!.y + (order[j]!.fresh ? 0 : 1.6 * rem); j--) {
         const swap = order[j]!;
         order[j] = order[j - 1]!;
         order[j - 1] = swap;
@@ -323,6 +323,8 @@ export function createOverlay(root: HTMLElement) {
     };
     const places = nearby(s).all;
     if (m.kind !== 'defense') out.push(...places.filter((p) => isThreat(s, p)).map(mark));
+    const next = firstSteps(s, m);
+    if (next) out.push({ ...mark(next), tone: 'but' });
     const man = (u: Unit, n: number, down: boolean): Mark => ({
       key: `h${u.id}`, pos: at(u, alpha), height: 0.9, tone: down ? 'equipe terre' : 'equipe', icon: down ? 'soigner' : 'sang', width: down ? 8.6 : 6.6,
       label: `${u.name} ${down ? 'à terre' : 'touché'}`,

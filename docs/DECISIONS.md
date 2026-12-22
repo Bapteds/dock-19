@@ -48,8 +48,17 @@
 - En défense, chaque vague a son propre moral. Si la première craque, la suivante arrive quand même.
 - En balade, l'équipe ne tire jamais d'elle-même sur quelqu'un qui n'attaque pas, ni sur un fuyard.
 - 6 des 30 places en ville sont réservées à l'équipe, donc 24 autres personnes debout au plus.
-- Se cacher de la police quand on est recherché réussit 46 % du temps en simulation (cible : 70 %). Rentrer à la planque réussit 78 à 100 % du temps.
+- Se cacher de la police quand on est recherché réussissait 46 % du temps en simulation (cible : 70 %), 67 % depuis l'intégration finale. Rentrer à la planque réussit 78 à 100 % du temps.
 - Limite connue : le rythme de réflexion de l'IA dépend de l'identifiant des unités, donc un même combat peut être plus ou moins dur d'une fois à l'autre. Les taux publiés en font la moyenne.
 
 ## Vague 4
 - Image construite sur le VPS à partir du dernier commit : Docker n'est pas installé sur le Mac, le conteneur n'a donc jamais été construit.
+
+## Intégration finale
+- La police en ville fouille la rue de la dernière piste, pas celle où l'équipe se trouve vraiment. Équipe hors de vue depuis 4 s (8 avant) : elle passe à la fouille et n'envoie plus de nouvelle patrouille. Se cacher réussit ainsi 67 % du temps, on en reste là (cible : 70 %).
+- En ville, les renforts entrent d'abord loin de l'équipe, jamais dans son dos. Défense des Acacias à 3 : 61 % au lieu de 55 % sur le même banc.
+- Un guetteur ne réagit qu'aux bruits de sa propre rue. L'action en cours tranche si deux zones se chevauchent.
+- Tant que l'épicerie n'a jamais été braquée, une flèche y mène et une phrase rappelle les gestes. Ensuite la flèche mène à la première rue à prendre.
+- Le bilan montre la recherche atteinte, sur 100, et non le total cumulé pendant la sortie.
+- Deux arrivées du même camp à moins de 8 s ne font qu'une annonce. Chaque entrée garde sa flèche.
+- Limite connue : quand des hommes se croisent, leurs étiquettes s'échangent aussi. C'est le croisement réel, pas un tremblement.

@@ -131,7 +131,11 @@ function spawnHiddenGroup(
 ): boolean {
   const usable = spawns.filter((p) => isHidden(ctx, mission, p));
   const entries = usable.length ? pickEntries(ctx, mission, usable, Math.max(1, entryCount)) : [];
-  const spare = [...usable.filter((p) => !entries.includes(p)), ...otherEntries(ctx, home)];
+  const open = [...usable.filter((p) => !entries.includes(p)), ...otherEntries(ctx, home)];
+  // Jamais dans le dos de l'équipe s'il y a plus loin : elle doit les voir venir.
+  const team = mission.units.filter((u) => u.faction === 'equipe' && isActive(u));
+  const close = (p: Vec2) => team.some((u) => distance(u.pos, p) < AI.sightRange);
+  const spare = [...open.filter((p) => !close(p)), ...open.filter(close)];
   if (!hiddenSpot(ctx, mission, [...entries, ...spare])) return false;
   const room = roomFor(ctx, mission, squad.length);
   let first: Vec2 | null = null;

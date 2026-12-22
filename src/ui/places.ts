@@ -72,6 +72,16 @@ export function nearby(state: GameState): Nearby {
   return value;
 }
 
+/** Débuts : le prochain lieu utile garde une flèche, jusqu'au premier braquage puis jusqu'à la première rue. */
+export function firstSteps(s: GameState, m: MissionState): Place | null {
+  if (!strolling(m) || m.stage !== 'approche' || s.stats.rues_prises > 0) return null;
+  const { all, main } = nearby(s);
+  const heist = s.heist.done === 0;
+  if (heist ? s.heist.availableAt > s.time.now : m.loot.money >= 1 || !canTake(s, 'rue_acacias')) return null;
+  const place = all.find((p) => (heist ? p.kind === 'epicerie' : p.kind === 'rue' && p.streetId === 'rue_acacias'));
+  return place && (!main || keyOf(main) !== keyOf(place)) ? place : null;
+}
+
 // --- Y aller ---------------------------------------------------------------------------
 
 function goal(state: GameState, p: Place, units: Unit[]): Vec2 {

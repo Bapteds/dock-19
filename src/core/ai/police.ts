@@ -1,6 +1,6 @@
 /** La police : recherche, sommation, avance couverte par binômes, garde des barrages. */
 import { AI, COMBAT } from '../../data';
-import { distance, inRect, rectCenter } from '../query';
+import { distance, inRect, rectCenter, streetAt } from '../query';
 import { STREET_IDS, type Vec2 } from '../types';
 import {
   type AiUnit, type Brain, act, alliesOf, getPoint, goTo, hold, inTown, knownThreats, num, pickCover, sees, setPoint,
@@ -98,8 +98,8 @@ function patrol(b: Brain, u: AiUnit): void {
     search(b, u);
     return;
   }
-  // En ville, elle suit l'équipe de rue en rue et longe aussi les trottoirs.
-  const street = b.ctx.map.streets[b.mission.streetId];
+  // En ville, elle fouille la rue de la dernière piste, trottoirs compris : elle ne devine pas où l'équipe s'est cachée.
+  const street = b.ctx.map.streets[inTown(b) ? streetAt(b.ctx.map, trail) : b.mission.streetId];
   const points = inTown(b) ? [...street.patrol, ...street.civilianSpawns] : street.patrol;
   if (!points.length || b.now < num(u, 'guetA')) return;
   const step = num(u, 'ronde', u.id) % points.length;

@@ -256,5 +256,5 @@ export function togglePause(): void {
 export function togglePanel(id: (typeof PANEL_ORDER)[number]): void {
   const open = store.local.panel === id;
   store.sound(open ? 'ferme' : 'ouvre');
-  store.set({ panel: open ? null : id, prep: null });
+  store.set({ panel: open ? null : id, prep: null, manId: null, itemId: null });
 }

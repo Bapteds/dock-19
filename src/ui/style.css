@@ -232,7 +232,7 @@ dialog::backdrop { background: rgb(5 7 10 / .68); }
 
 /* --- En ville --- */
 .etape.seule { margin-bottom: 0 !important; }
-.a-ramener, .risque { font-size: .88rem; line-height: 1.25; color: var(--doux); } .a-ramener { margin-top: .15rem !important; } .risque { margin-top: .5rem !important; } #ui .risque.moins { color: var(--accent); font-weight: 600; }
+.a-ramener, .premiers-pas, .risque { font-size: .88rem; line-height: 1.25; color: var(--doux); } .a-ramener, .premiers-pas { margin-top: .15rem !important; } .risque { margin-top: .5rem !important; } #ui .risque.moins { color: var(--accent); font-weight: 600; }
 .sur-place { pointer-events: auto; display: grid; gap: .5rem; max-width: 60rem; padding: .55rem .6rem .55rem .7rem; background: var(--fond); border-radius: 2px; animation: arrive .16s ease-out; }
 .lieu-ligne { display: flex; align-items: center; gap: .8rem; min-height: 2.3rem; } #ui .lieu-ligne > small { font-size: .92rem; line-height: 1.25; } .lieu-boutons { display: flex; align-items: stretch; gap: .5rem; margin-left: auto; }
 .lieu-boutons .bouton-ligne { white-space: nowrap; } .lieu-boutons .montants { margin-left: .3rem; } .compte-court { font-size: 1.35rem; color: var(--gang); }

@@ -23,19 +23,20 @@ Victoires, vrai moteur, 200 à 240 parties par case, sur des graines non utilis�
 | Acacias à 4 | 58 % | 88 % | 97 % | 86 / 94 % | 0,30 / 0,11 |
 | Moulin à 5 | 28 % | 70 % | 85 % | 67 / 70 % | 0,66 / 1,34 |
 | Gare à 6 | 10 % | 69 % | 79 % | 66 / 69 % | 0,99 / 1,18 |
-| Défense Acacias à 3 | | 68 % | 48 % | | |
-| Défense Acacias à 4 | | 97 % | 86 % | | |
-| Défense Moulin à 5 | | 68 % | 64 % | | |
-| Défense Gare à 6 | | 82 % | 83 % | | |
+| Défense Acacias à 3 | | 68 % | 61 % | | |
+| Défense Acacias à 4 | | 97 % | 97 % | | |
+| Défense Moulin à 5 | | 68 % | 60 % | | |
+| Défense Gare à 6 | | 82 % | 86 % | | |
 
 - Braquage à 3 : 97 % au menu ; en ville 95 % en neutralisant d'abord le guetteur depuis un abri, 82 % en fonçant.
-- Hors cible : défense d'Acacias à 4 trop facile au menu, à 3 trop dure en ville ; prise du Moulin trop facile en ville.
+- Les défenses en ville ont été remesurées à l'intégration finale, sur 240 parties : les renforts n'arrivent plus dans le dos de l'équipe.
+- Hors cible : défense d'Acacias à 4 trop facile ; prise du Moulin trop facile en ville.
 - **Piège de mesure** : l'IA cadence ses décisions sur `u.id`. Selon le reste de la division par 4 du premier identifiant, un même cas varie de 31 à 62 %. Toujours moyenner sur 4 décalages de `nextId`. Les tableaux d'avant la ville ouverte ne le faisaient pas.
 - Un gang qui craque annule les vagues suivantes : des vagues plus grosses ou plus espacées ne rendent pas la défense plus dure.
 
 ## Ville
 - Balade sans provoquer, jauge à 0 : aucun mort sur 160 parties. 2 à 3 passants dans un rayon de 25 m.
-- Jauge à 50, équipe de départ : rentrer dès l'annonce sauve toujours tout le monde ; rentrer en voyant la police, 78 % sans homme à terre ; se cacher, 46 %. Ne rien faire tue l'équipe. Se cacher reste donc sous la cible de 7 sur 10.
+- Jauge à 50, équipe de départ : rentrer dès l'annonce sauve toujours tout le monde ; rentrer en voyant la police, 78 % sans homme à terre ; se cacher, 67 % depuis l'intégration finale (45 % avant sur le même banc, cible 70 %). Ne rien faire tue l'équipe.
 - De 50 à 15, la jauge met environ 85 s hors de vue en ville, 2 min à la planque.
 - Guetteurs : 2, 2 et 3 selon la rue, de retour après 4 min. Le reste du gang sort 8,5 s après l'entrée dans la zone. Un gang ne poursuit pas à plus de 28 m du centre de sa zone.
 

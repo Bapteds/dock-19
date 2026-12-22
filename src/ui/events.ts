@@ -14,6 +14,9 @@ const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string> = {
 };
 /** Phrases qui apprennent quelque chose au joueur : elles passent avant les autres. */
 const INFORMS = new Set<keyof typeof BARKS>(['renforts', 'fuite', 'police']);
+/** Secondes de jeu pendant lesquelles une deuxième arrivée du même camp ne s'annonce pas. */
+const ARRIVAL_GAP = 8;
+let lastArrival = { faction: '', at: 0 };
 function lootText(loot: LootDrop): string {
   const parts = loot.items.map((i) => itemData(i.base).name);
   if (loot.money >= 1) parts.unshift(`+${money(loot.money)}`);
@@ -84,7 +87,8 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         if (state.phase === 'mission') store.toast(`${BUSINESS.types[e.businessId].name} : niveau ${e.level}`, 'bon');
         break;
       case 'mission_stage':
-        if (e.stage === 'action') store.announce('Repérés', 'L\'alerte est donnée', 'gang');
+        // L'annonce de l'action dit déjà l'essentiel, et une défense s'ouvre sur l'alerte : pas de « Repérés ».
+        if (e.stage === 'action' && state.mission?.kind !== 'defense' && !events.some((x) => x.type === 'action_started')) store.announce('Repérés', 'L\'alerte est donnée', 'gang');
         if (e.stage === 'fuite' && !state.mission?.sortie) store.announce('On sort !', 'Ramène tout le monde à la sortie', 'accent');
         break;
       case 'objective_updated':
@@ -97,6 +101,9 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       case 'reinforcements_arrived':
         if (state.mission) overlay.arrive(e.faction, e.count, e.pos, state.mission);
+        // Garnison et renforts entrent parfois à deux secondes d'écart : une annonce, chaque entrée garde sa flèche.
+        if (e.faction === lastArrival.faction && state.time.now >= lastArrival.at && state.time.now - lastArrival.at < ARRIVAL_GAP) break;
+        lastArrival = { faction: e.faction, at: state.time.now };
         store.announce(e.faction === 'police' ? 'La police est là' : 'Renforts ennemis', `${e.count} homme${e.count > 1 ? 's' : ''}`, e.faction);
         break;
       case 'gang_broken':
@@ -136,7 +143,8 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         else store.toast(`Paie impossible : il fallait ${money(e.amount)}. La loyauté baisse.`, 'mauvais');
         break;
       case 'man_recruited': store.toast(`${e.name} rejoint le clan`, 'bon'); break;
-      case 'man_recovered': store.toast(`${e.name} est de nouveau sur pied`, 'bon'); break;
+      // Dehors, son ancienne blessure guérit sans rien changer à ce qu'on voit de lui.
+      case 'man_recovered': if (!state.mission?.units.some((u) => u.manId === e.manId)) store.toast(`${e.name} est de nouveau sur pied`, 'bon'); break;
       case 'man_left':
         if (e.cause === 'deloyal') store.toast(`${e.name} a quitté le clan${e.itemLost ? ' avec son arme' : ''}`, 'mauvais');
         if (e.cause === 'renvoye') store.toast(`${e.name} est renvoyé`);

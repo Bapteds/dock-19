@@ -45,7 +45,7 @@ export function HudButtons() {
   );
 }
 export function Stroll() {
-  const m = useMission((x, s) => [x.streetId, s.streets[x.streetId].owner, x.stage, Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
+  const m = useMission((x, s) => [x.streetId, s.heist.done === 0, s.streets[x.streetId].owner, x.stage, Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
   const alert = m.stage === 'action';
   return (
     <div class="bloc">
@@ -54,6 +54,7 @@ export function Stroll() {
         <HudButtons />
       </header>
       <p class={`etape seule ${m.stage}`}>{alert ? 'En alerte' : 'Pas repérés'}</p>
+      {!alert && store.api.getState()!.heist.done === 0 && <p class="premiers-pas">Clic droit : marcher. Molette : voir plus loin. La flèche mène à l'épicerie, ton premier coup.</p>}
       <Bag m={m} />
     </div>
   );

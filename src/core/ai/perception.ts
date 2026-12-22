@@ -1,6 +1,6 @@
 /** Vue, ouïe et propagation de l'alerte. */
 import { AI, COMBAT, POLICE, WEAPONS } from '../../data';
-import { angleDelta, areHostile, clamp, distance, headingTo, inRect, isActive, unitById } from '../query';
+import { angleDelta, areHostile, clamp, distance, headingTo, inRect, isActive, streetAt, unitById } from '../query';
 import { TICK_DT, type Unit, type Vec2 } from '../types';
 import { coverAgainst } from '../world';
 import {
@@ -203,6 +203,16 @@ export function suspect(b: Brain, u: AiUnit, where: Vec2): void {
   u.ai.nextThinkTick = b.ctx.state.time.tick + Math.ceil(reaction(u) / TICK_DT);
 }
 
+/** Ville : ce bruit vient-il de sa rue ? Deux rues voisines partagent une rangée de parcelles, l'action en cours tranche. */
+function concerns(b: Brain, u: AiUnit, source: Vec2): boolean {
+  const { mission } = b;
+  const { map } = b.ctx;
+  const own = u.ai.streetId;
+  if (!inRect(source, map.streets[own].area)) return false;
+  if (mission.kind === 'sortie') return streetAt(map, source) === own;
+  return mission.streetId === own || !inRect(source, map.streets[mission.streetId].area);
+}
+
 /** Un bruit localisé d'autant moins bien qu'il est loin. */
 function hear(b: Brain, u: AiUnit, source: Vec2, noise: number, gunshot = false): void {
   const reach = AI.hearingRange * noise;
@@ -214,7 +224,7 @@ function hear(b: Brain, u: AiUnit, source: Vec2, noise: number, gunshot = false)
     if (u.ai.memo.rentre === true) return;
     u.ai.memo.veille = false;
     // Ça se bat dans une autre rue : il tend l'oreille, mais ce n'est pas son affaire.
-    if (u.ai.mode !== 'combat' && !inRect(source, b.ctx.map.streets[u.ai.streetId].area)) {
+    if (u.ai.mode !== 'combat' && !concerns(b, u, source)) {
       suspect(b, u, source);
       return;
     }

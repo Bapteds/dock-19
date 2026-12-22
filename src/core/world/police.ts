@@ -112,11 +112,13 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
   const used = Number(memo[usedKey] ?? 0);
   const planned = typeof memo.police_a === 'number' ? memo.police_a : null;
   const squad = squadList(data.squad);
+  // En balade, une équipe hors de vue n'attire pas d'autre patrouille : se cacher sert à quelque chose.
+  const lost = mission.kind === 'sortie' && used > 0 && ctx.state.police.unseenFor >= POLICE.decay.unseenDelay;
   if (used < data.maxWaves) {
     if (level > Number(memo.police_niveau ?? 0) && used === 0) {
       const at = mission.elapsed + data.arrivalDelay;
       memo.police_a = planned === null ? at : Math.min(planned, at);
-    } else if (planned === null && countFaction(mission, 'police') < squad.length) {
+    } else if (planned === null && countFaction(mission, 'police') < squad.length && !lost) {
       memo.police_a = mission.elapsed + (used ? data.waveInterval : data.arrivalDelay);
     }
   }

@@ -62,3 +62,10 @@
 - Le bilan montre la recherche atteinte, sur 100, et non le total cumulé pendant la sortie.
 - Deux arrivées du même camp à moins de 8 s ne font qu'une annonce. Chaque entrée garde sa flèche.
 - Limite connue : quand des hommes se croisent, leurs étiquettes s'échangent aussi. C'est le croisement réel, pas un tremblement.
+
+## V2, cadrage
+- La V1 est gardée sous l'étiquette Git `v1`.
+- Une seule carte continue au lieu de quartiers chargés un par un (GDD, « Ville ») : c'est ce que demande la balade libre.
+- Port et Centre-ville d'abord, Quartier d'affaires et Vieille ville plus tard.
+- La nuit reste permanente : Baptiste aime le design actuel. Seule la météo change.
+- Conduite de véhicules et police niveau 3, exclues de la V1, entrent en V2.

@@ -116,3 +116,6 @@ Demande de Baptiste : « balader librement dans la ville, faire les actions que 
 - 8 jalons, les 5 raretés, la sauvegarde locale et la production hors ligne.
 
 Pas en V1 : autres quartiers, unité d'intervention, descente sur la planque, prestige, classement, comptes en ligne, mobile, conduite de véhicules.
+
+## Périmètre V2
+Détaillé dans `docs/V2.md` : trois quartiers d'un seul tenant, circulation et voitures conduisibles, foule, réputation, nouveaux coups et événements de rue.

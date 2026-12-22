@@ -282,3 +282,21 @@ De dev-monde (passe 1 livrée : `getMap()` rend la ville) :
 - **dev-combat** : la rue de la Gare n'a pas de voie (murets sur la chaussée). Vitesses de voie dans `plan.ts` (`LANE_SPEED`).
 - Guetteurs et passants n'existent qu'à moins de 55 m de l'équipe, à cause du plafond de 30 unités.
 - **equilibrage** : Conteneurs et Casino ne sont pas prenables avec l'équipe de départ, à vérifier.
+
+De dev-rendu (rendu V2 livré, mesuré avec une foule et une circulation fabriquées) :
+- **integrateur** : remplir `view.hoveredVehicle` avec `pick().vehicle` et `view.followVehicleId` quand l'équipe roule (si dev-ui ne l'a pas fait). Refaire la mesure avec la vraie simulation à 120 passants et 36 véhicules. Regarder de près : renversement, liseré orange des rivaux, portes du fourgon blindé, intérieurs de l'entrepôt et de la bijouterie, business neufs.
+- **dev-monde** : varier les voitures garées de la Banlieue par la teinte ou le modèle, sans changer leur emprise ni leur couverture.
+- **directeur-artistique** : l'eau du port a des taches trop marquées, façon camouflage.
+
+De dev-monde (passe 2 livrée, essayée en simulation avec équipe invincible) :
+- **equilibrage** : passer `police.maxLevel` à 3. `ACTIONS.fourgon.lifetime` ne sert pas.
+- **dev-rendu** : teinter les fourgons garés de la Banlieue selon `MapObject.id`.
+- **integrateur** : un pas isolé à 45 ms non expliqué dans `world`, et un premier pas de foule à 45 ms. À trouver sur la vraie partie. Tester la caisse de l'indic et la descente. Aucune action n'a été jouée à difficulté réelle.
+
+De dev-ia (livré, essayé en simulation) :
+- **equilibrage** : la Famille gagne 32 fois sur 32 contre un robot de niveau 10 au marché et au casino. Le Parrain n'utilise sa fumée que dans moins de la moitié des combats. Constantes en tête de `styles.ts`, `drive.ts`, `feud.ts`, `police.ts`, à passer dans `src/data` si besoin.
+- **integrateur** : essayer à l'écran les gangs avec circulation active, brume et averse, la percussion et les barrages.
+
+De dev-combat (circulation et conduite livrées) :
+- **integrateur** : dans `sortie.ts`, utiliser `takeVehicle(ctx, id, pose, crew)`, conducteur d'abord. Prévoir un pas à blanc au chargement (premier pas à 54 ms, code à froid). Conduite au clic : environ 14 chocs légers sur 142 m, à juger à l'écran. Camion et bus se coincent dans les rues étroites de la Banlieue.
+- **dev-economie** : refuser bouclier et arme à deux mains (`objet_incompatible`).

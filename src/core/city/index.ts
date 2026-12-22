@@ -52,6 +52,8 @@ export function stepCity(ctx: SimContext): void {
     // Rien ne tombe sur l'équipe au moment où elle passe la porte.
     city.nextEventAt = Math.max(city.nextEventAt, time.now + RETRY);
   }
+  // Le délai entre deux événements se compte en balade : ni à la planque, ni pendant une action.
+  if (mission?.kind !== 'sortie') city.nextEventAt += ctx.dt;
   if (time.tick % PERIOD) return;
   if (mission) {
     stepEvents(ctx, mission);

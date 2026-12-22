@@ -65,5 +65,8 @@ export { stepCombat } from './step';
  * `applyCombatCommand` : `order` et `set_fire_mode`. Ne touche que les unités de l'équipe.
  */
 export { applyCombatCommand, giveOrder } from './orders';
+/** Pour `traffic`. `shove` : pousse sans traverser un mur. `followUp` : à peine descendu, exécute l'ordre reçu à bord. */
+export { shove } from './move';
+export { followUp } from './orders';
 /** Pure : utilisée par la simulation, par `ai` et par l'interface au survol. */
 export { estimateHit } from './hit';

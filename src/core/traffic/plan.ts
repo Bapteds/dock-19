@@ -1,0 +1,370 @@
+/**
+ * Chemins de voiture. `streetPath` : grand trajet, sur les points entiers de la carte (coins de cases), qui préfère les
+ * voies dans leur sens. `manoeuvre` : quelques mètres au volant près, marche arrière comprise. Rien n'est gardé d'utile
+ * au résultat : les tableaux ne sont que des caches.
+ */
+import type { MapDef, SimContext, Vec2, Vehicle } from '../types';
+import { angleDelta } from '../query';
+import { groundAt, movePose, shapeOf, solid, specOf, touch, SKIN, type Disc, type Pose3, type Shape } from './common';
+
+// Coût d'un mètre selon le sol. Réglages de tracé, sans effet sur l'équilibrage.
+const COST = { lane: 1, junction: 1, wrongWay: 2.4, road: 1.5, sidewalk: 3.2, other: 4, tight: 2, squeeze: 7, vehicle: 12 };
+const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1];
+
+interface Field {
+  map: MapDef; w: number; d: number;
+  /** Coût du sol, et sens de la voie qui passe là. */
+  cost: Float32Array; fx: Int8Array; fz: Int8Array;
+  g: Float32Array; from: Int32Array; open: Int32Array; closed: Int32Array;
+  busy: Int32Array;
+  /** Cases déjà lues dans cette version de la grille : `version * 2 + pleine`. */
+  cell: Int32Array; version: number; key: string;
+}
+let field: Field | null = null;
+let stamp = 0;
+let heapN = new Int32Array(1 << 16), heapF = new Float32Array(1 << 16), heapSize = 0;
+
+function fieldOf(ctx: SimContext): Field {
+  const { map, state } = ctx;
+  if (!field || field.map !== map) {
+    const w = map.width + 1, d = map.depth + 1, n = w * d;
+    const f: Field = field = {
+      map, w, d, cost: new Float32Array(n), fx: new Int8Array(n), fz: new Int8Array(n), g: new Float32Array(n),
+      from: new Int32Array(n), open: new Int32Array(n), closed: new Int32Array(n), busy: new Int32Array(n),
+      cell: new Int32Array(map.width * map.depth), version: 0, key: '',
+    };
+    stamp = 0;
+    for (let z = 0; z < d; z++) {
+      for (let x = 0; x < w; x++) {
+        let worst = 0;
+        for (const [ox, oz] of [[-0.5, -0.5], [0.5, -0.5], [-0.5, 0.5], [0.5, 0.5]]) {
+          const g = groundAt(map, x + ox, z + oz);
+          worst = Math.max(worst, g === 'route' ? COST.road : g === 'trottoir' ? COST.sidewalk : COST.other);
+        }
+        f.cost[z * w + x] = worst;
+      }
+    }
+    for (const lane of map.roads.lanes) {
+      for (let i = 1; i < lane.points.length; i++) {
+        const a = lane.points[i - 1], b = lane.points[i], len = Math.hypot(b.x - a.x, b.z - a.z);
+        for (let s = 0; s <= len; s += 0.5) {
+          const px = a.x + ((b.x - a.x) * s) / len, pz = a.z + ((b.z - a.z) * s) / len;
+          for (let z = Math.ceil(pz - 0.9); z <= pz + 0.9; z++) {
+            for (let x = Math.ceil(px - 0.9); x <= px + 0.9; x++) {
+              if (x < 0 || z < 0 || x >= w || z >= d) continue;
+              const k = z * w + x;
+              if (lane.junction !== null) { f.cost[k] = Math.min(f.cost[k], COST.junction); continue; }
+              f.cost[k] = COST.lane;
+              f.fx[k] = Math.round((b.x - a.x) / len);
+              f.fz[k] = Math.round((b.z - a.z) / len);
+            }
+          }
+        }
+      }
+    }
+  }
+  const m = state.mission;
+  const key = `${state.seed}/${m?.id}/${state.traffic.gridVersion}/${state.traffic.takenObjects.length}/${m?.props.length}/${m?.containers.length}/${m?.memo.grille}`;
+  if (field.key !== key) { field.key = key; field.version++; }
+  return field;
+}
+function full(ctx: SimContext, f: Field, x: number, z: number): boolean {
+  if (x < 0 || z < 0 || x >= f.w - 1 || z >= f.d - 1) return true;
+  const i = z * (f.w - 1) + x, base = f.version * 2;
+  if (f.cell[i] < base) f.cell[i] = base + (solid(ctx, x, z) ? 1 : 0);
+  return f.cell[i] > base;
+}
+/** Place autour d'un point entier : 0 bouché, 1 pour une voiture, 2 pour un camion. */
+function room(ctx: SimContext, f: Field, x: number, z: number): number {
+  if (full(ctx, f, x, z) || full(ctx, f, x - 1, z) || full(ctx, f, x, z - 1) || full(ctx, f, x - 1, z - 1)) return 0;
+  for (let i = -2; i < 2; i++) if (full(ctx, f, x + i, z - 2) || full(ctx, f, x + i, z + 1) || full(ctx, f, x - 2, z + i) || full(ctx, f, x + 1, z + i)) return 1;
+  return 2;
+}
+
+function push(n: number, v: number): void {
+  if (heapSize === heapN.length) {
+    const a = new Int32Array(heapSize * 2), b = new Float32Array(heapSize * 2);
+    a.set(heapN); b.set(heapF);
+    heapN = a; heapF = b;
+  }
+  let i = heapSize++;
+  while (i > 0) {
+    const up = (i - 1) >> 1;
+    if (heapF[up] <= v) break;
+    heapF[i] = heapF[up]; heapN[i] = heapN[up];
+    i = up;
+  }
+  heapF[i] = v; heapN[i] = n;
+}
+function pop(): number {
+  const top = heapN[0], v = heapF[--heapSize], n = heapN[heapSize];
+  let i = 0;
+  for (;;) {
+    let c = 2 * i + 1;
+    if (c >= heapSize) break;
+    if (c + 1 < heapSize && heapF[c + 1] < heapF[c]) c++;
+    if (heapF[c] >= v) break;
+    heapF[i] = heapF[c]; heapN[i] = heapN[c];
+    i = c;
+  }
+  heapF[i] = v; heapN[i] = n;
+  return top;
+}
+
+/** Point entier praticable le plus proche, sur la rue ou le trottoir si `street`. */
+function nearestNode(ctx: SimContext, f: Field, p: Vec2, need: number, street: boolean, reach: number): number {
+  const ox = Math.round(p.x), oz = Math.round(p.z);
+  let best = -1, bestD = Infinity;
+  for (let r = 0; r <= reach && (best < 0 || (r - 1) ** 2 <= bestD); r++) {
+    for (let z = oz - r; z <= oz + r; z++) {
+      const step = z === oz - r || z === oz + r ? 1 : Math.max(1, 2 * r);
+      for (let x = ox - r; x <= ox + r; x += step) {
+        if (x < 1 || z < 1 || x >= f.w - 1 || z >= f.d - 1) continue;
+        const k = z * f.w + x, dist = (x - p.x) ** 2 + (z - p.z) ** 2;
+        if (dist >= bestD || (street && f.cost[k] > COST.sidewalk) || room(ctx, f, x, z) < need) continue;
+        best = k; bestD = dist;
+      }
+    }
+  }
+  return best;
+}
+
+/** Une destination hors de la rue s'arrête au bord. */
+const GOAL_REACH = 40;
+/** Un peu pressé : bien moins de points explorés, pour un trajet à peine plus long. */
+const GREED = 1.35, HARD_LIMIT = 5000;
+/** Prépare la carte des coûts au début de la sortie, pas au premier clic. */
+export function warmPaths(ctx: SimContext): void {
+  fieldOf(ctx);
+}
+/**
+ * Chemin jusqu'au point, ou au plus près qu'une voiture puisse aller. Un point par mètre environ. null si elle ne peut
+ * pas bouger. `hard` : les véhicules arrêtés sont des murs, sinon seulement un détour à éviter.
+ */
+export function streetPath(ctx: SimContext, v: Vehicle, to: Vec2, discs: readonly Disc[], hard: boolean): Vec2[] | null {
+  const f = fieldOf(ctx), { w, d } = f, shape = shapeOf(v.model);
+  // Un camion passe aussi où c'est étroit, mais il fait un long détour pour l'éviter.
+  const need = 1, big = shape.r > 1;
+  const start = nearestNode(ctx, f, v.pos, need, false, 6);
+  let goal = nearestNode(ctx, f, to, need, true, GOAL_REACH);
+  if (goal < 0) goal = nearestNode(ctx, f, to, need, false, GOAL_REACH);
+  if (start < 0 || goal < 0) return null;
+  stamp++;
+  for (const c of discs) {
+    if (Math.hypot(c.vx, c.vz) > 1) continue;
+    const reach = c.r + shape.r;
+    for (let z = Math.ceil(c.z - reach); z <= c.z + reach; z++) {
+      for (let x = Math.ceil(c.x - reach); x <= c.x + reach; x++) {
+        if (x >= 0 && z >= 0 && x < w && z < d && Math.hypot(x - c.x, z - c.z) < reach) f.busy[z * w + x] = stamp;
+      }
+    }
+  }
+  const gx = goal % w, gz = Math.floor(goal / w);
+  const guess = (x: number, z: number) => {
+    const a = Math.abs(x - gx), b = Math.abs(z - gz);
+    return (Math.max(a, b) + (Math.SQRT2 - 1) * Math.min(a, b)) * GREED;
+  };
+  heapSize = 0;
+  f.g[start] = 0; f.from[start] = -1; f.open[start] = stamp;
+  push(start, guess(start % w, Math.floor(start / w)));
+  let end = start, endH = Infinity;
+  let seen = 0;
+  while (heapSize) {
+    const cur = pop();
+    if (f.closed[cur] === stamp) continue;
+    f.closed[cur] = stamp;
+    // Rue barrée par des véhicules : inutile de fouiller toute la ville.
+    if (hard && ++seen > HARD_LIMIT) return null;
+    const x = cur % w, z = (cur - x) / w, h = guess(x, z);
+    if (h < endH) { end = cur; endH = h; }
+    if (cur === goal) break;
+    for (let k = 0; k < 8; k++) {
+      const nx = x + DX[k], nz = z + DZ[k];
+      if (nx < 1 || nz < 1 || nx >= w - 1 || nz >= d - 1) continue;
+      const n = nz * w + nx;
+      if (f.closed[n] === stamp) continue;
+      const space = room(ctx, f, nx, nz);
+      if (space < need) continue;
+      if (k > 3 && (room(ctx, f, nx, z) < need || room(ctx, f, x, nz) < need)) continue;
+      let c = f.cost[n];
+      if (f.fx[n] * DX[k] + f.fz[n] * DZ[k] < 0) c = COST.wrongWay;
+      if (space === 1) c += big ? COST.squeeze : COST.tight;
+      if (f.busy[n] === stamp) {
+        if (hard) continue;
+        c += COST.vehicle;
+      }
+      const g = f.g[cur] + c * (k < 4 ? 1 : Math.SQRT2);
+      if (f.open[n] === stamp && g >= f.g[n]) continue;
+      f.open[n] = stamp; f.g[n] = g; f.from[n] = cur;
+      push(n, g + guess(nx, nz));
+    }
+  }
+  const path: Vec2[] = [];
+  for (let n = end; n >= 0; n = f.from[n]) path.push({ x: n % w, z: Math.floor(n / w) });
+  path.reverse();
+  // Le point exact, si une voiture y tient et qu'il n'est pas hors de la rue.
+  if (end === goal && Math.hypot(to.x - gx, to.z - gz) < 1 && f.cost[goal] <= COST.sidewalk && clear(ctx, to, shape.r)) path.push({ x: to.x, z: to.z });
+  smooth(ctx, path, shape.r);
+  return path;
+}
+
+function clear(ctx: SimContext, p: Vec2, r: number): boolean {
+  for (let z = Math.floor(p.z - r); z <= p.z + r; z++) {
+    for (let x = Math.floor(p.x - r); x <= p.x + r; x++) {
+      const dx = p.x - Math.max(x, Math.min(x + 1, p.x)), dz = p.z - Math.max(z, Math.min(z + 1, p.z));
+      if (dx * dx + dz * dz < r * r - 1e-6 && solid(ctx, x, z)) return false;
+    }
+  }
+  return true;
+}
+/** Arrondit les coins sans jamais frôler un obstacle. */
+function smooth(ctx: SimContext, path: Vec2[], r: number): void {
+  const q = { x: 0, z: 0 };
+  for (let pass = 0; pass < 9; pass++) {
+    for (let i = 1; i < path.length - 1; i++) {
+      const a = path[i - 1], b = path[i + 1], p = path[i];
+      q.x = p.x * 0.4 + (a.x + b.x) * 0.3;
+      q.z = p.z * 0.4 + (a.z + b.z) * 0.3;
+      if (Math.abs(q.x - p.x) + Math.abs(q.z - p.z) < 0.01 || !clear(ctx, q, r + 0.05)) continue;
+      p.x = q.x; p.z = q.z;
+    }
+  }
+}
+
+// --- Manœuvres -------------------------------------------------------------------------
+
+export const ARC = 1.2;
+/** Marge de braquage gardée par rapport au plus serré. */
+export const TIGHT = 0.96;
+/** Place gardée autour de la voiture : ce qui est prévu doit passer pour de vrai. */
+const SPARE = SKIN - 0.07;
+/** Frottement toléré pour se dégager. */
+export const RUB = 0.05;
+const HEADINGS = 24, GRID = 0.6, MAX_NODES = 1900;
+const HURRY = 1.25;
+const REVERSE_COST = 1.7, SWITCH_COST = 2.5;
+export interface Target { x: number; z: number; /** Direction voulue, null = peu importe. */ h: number | null }
+
+/** Cases autour du départ, recopiées une fois : la recherche les relit des milliers de fois. */
+const SPAN = 72;
+interface Local { x0: number; z0: number; cells: Uint8Array }
+const local0: Local = { x0: 0, z0: 0, cells: new Uint8Array(SPAN * SPAN) };
+function near(ctx: SimContext, x: number, z: number): Local {
+  const l = local0;
+  l.x0 = Math.floor(x) - SPAN / 2;
+  l.z0 = Math.floor(z) - SPAN / 2;
+  // 2 : pas encore lue.
+  l.cells.fill(2);
+  spots.fill(0);
+  source = ctx;
+  return l;
+}
+let source: SimContext | null = null;
+/** Pour un cercle de voiture centré là, au décimètre : 0 pas encore vu, 1 libre, 2 bouché. */
+const FINE = 10, WIDE = SPAN * FINE;
+const spots = new Uint8Array(WIDE * WIDE);
+function hits(l: Local, p: Pose3, shape: Shape, discs: readonly Disc[], allowed: number): boolean {
+  if (allowed > SPARE) return hitsAt(l, p, shape, discs, allowed);
+  const sin = Math.sin(p.h), cos = Math.cos(p.h);
+  for (const o of shape.offsets) {
+    const ix = Math.round((p.x + sin * o - l.x0) * FINE), iz = Math.round((p.z + cos * o - l.z0) * FINE);
+    if (ix < 0 || iz < 0 || ix >= WIDE || iz >= WIDE) return true;
+    const i = iz * WIDE + ix;
+    if (!spots[i]) {
+      one.x = l.x0 + ix / FINE; one.z = l.z0 + iz / FINE;
+      spots[i] = hitsAt(l, one, { ...shape, offsets: ZERO }, discs, allowed) ? 2 : 1;
+    }
+    if (spots[i] === 2) return true;
+  }
+  return false;
+}
+const one: Pose3 = { x: 0, z: 0, h: 0 }, ZERO = [0];
+/** Comme `touch`, mais seulement oui ou non. */
+function hitsAt(l: Local, p: Pose3, shape: Shape, discs: readonly Disc[], allowed: number): boolean {
+  const sin = Math.sin(p.h), cos = Math.cos(p.h), r = shape.r - allowed, r2 = r * r;
+  for (const o of shape.offsets) {
+    const x = p.x + sin * o, z = p.z + cos * o;
+    for (const c of discs) if ((x - c.x) ** 2 + (z - c.z) ** 2 < (r + c.r) ** 2) return true;
+    const x1 = Math.floor(x + r), z1 = Math.floor(z + r);
+    for (let cz = Math.floor(z - r); cz <= z1; cz++) {
+      for (let cx = Math.floor(x - r); cx <= x1; cx++) {
+        const lx = cx - l.x0, lz = cz - l.z0;
+        if (lx < 0 || lz < 0 || lx >= SPAN || lz >= SPAN) return true;
+        const i = lz * SPAN + lx;
+        let c = l.cells[i];
+        if (c === 2) c = l.cells[i] = solid(source!, cx, cz) ? 1 : 0;
+        if (!c) continue;
+        const dx = x - Math.max(cx, Math.min(cx + 1, x)), dz = z - Math.max(cz, Math.min(cz + 1, z));
+        if (dx * dx + dz * dz < r2) return true;
+      }
+    }
+  }
+  return false;
+}
+
+interface Node { x: number; z: number; h: number; g: number; f: number; from: number; dir: 1 | -1; steer: number; /** Enfoncement permis : ne fait que diminuer. */ slack: number }
+
+/** Suite d'arcs `sens,braquage` qui amène la voiture à l'un des points, sans rien toucher. null si rien de court. */
+export function manoeuvre(ctx: SimContext, v: Vehicle, targets: readonly Target[], tolerance: number, discs: readonly Disc[], limit = MAX_NODES): string | null {
+  if (!targets.length) return null;
+  const shape = shapeOf(v.model), k = TIGHT / specOf(v).turnRadius;
+  const turn = 0.5 / k;
+  const guess = (p: Pose3): number => {
+    let best = Infinity;
+    for (const t of targets) {
+      const dist = Math.max(0, Math.hypot(p.x - t.x, p.z - t.z) - tolerance);
+      if (dist >= best) continue;
+      const c = dist + (t.h === null ? 0 : Math.max(0, Math.abs(angleDelta(p.h, t.h)) - 0.35) * turn);
+      if (c < best) best = c;
+    }
+    return best;
+  };
+  const keyOf = (p: Pose3) => {
+    const h = Math.round((p.h / (2 * Math.PI)) * HEADINGS);
+    return (Math.round(p.x / GRID) * 1024 + Math.round(p.z / GRID)) * HEADINGS + (((h % HEADINGS) + HEADINGS) % HEADINGS);
+  };
+  // Départ serré : on ne demande pas mieux que la situation actuelle.
+  const p: Pose3 = { x: v.pos.x, z: v.pos.z, h: v.heading };
+  const depth = touch(ctx, p, shape, discs).depth, slack = Math.max(SKIN, depth + RUB);
+  const local = near(ctx, p.x, p.z);
+  const nodes: Node[] = [{ ...p, g: 0, f: guess(p), from: -1, dir: 1, steer: 0, slack }];
+  const best = new Map<number, number>([[keyOf(p), 0]]);
+  const done = new Set<number>();
+  heapSize = 0;
+  push(0, nodes[0].f);
+  // Une longue caisse coûte plus cher à vérifier : elle essaie moins de poses.
+  const most = limit * Math.min(1, 6 / shape.offsets.length);
+  for (let count = 0; heapSize && count < most;) {
+    const i = pop(), n = nodes[i], key = keyOf(n);
+    if (done.has(key)) continue;
+    done.add(key);
+    count++;
+    if (guess(n) <= 0 && i > 0) {
+      const arcs: string[] = [];
+      for (let j = i; nodes[j].from >= 0; j = nodes[j].from) arcs.push(`${nodes[j].dir},${nodes[j].steer}`);
+      return arcs.reverse().join(';');
+    }
+    for (const dir of [1, -1] as const) {
+      for (const steer of [0, 1, -1]) {
+        p.x = n.x; p.z = n.z; p.h = n.h;
+        // Parti serré contre quelque chose : chaque arc doit en sortir un peu plus.
+        const allowed = n.slack;
+        movePose(p, (dir * ARC) / 2, steer * k, shape.pivot);
+        if (hits(local, p, shape, discs, allowed)) continue;
+        movePose(p, (dir * ARC) / 2, steer * k, shape.pivot);
+        if (hits(local, p, shape, discs, allowed)) continue;
+        const left = allowed <= SPARE || !hits(local, p, shape, discs, SPARE) ? SPARE : Math.min(allowed, touch(ctx, p, shape, discs).depth + RUB / 2);
+        const next = keyOf(p);
+        if (done.has(next)) continue;
+        const g = n.g + ARC * (dir < 0 ? REVERSE_COST : 1) + (n.from >= 0 && dir !== n.dir ? SWITCH_COST : 0) + (steer !== n.steer ? 0.15 : 0);
+        const known = best.get(next);
+        if (known !== undefined && known <= g) continue;
+        best.set(next, g);
+        const f = g + guess(p) * HURRY;
+        nodes.push({ x: p.x, z: p.z, h: p.h, g, f, from: i, dir, steer, slack: left });
+        push(nodes.length - 1, f);
+      }
+    }
+  }
+  return null;
+}

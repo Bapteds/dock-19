@@ -1,0 +1,527 @@
+/**
+ * Conduite : modèle de la voiture, clavier, et pilote automatique du clic. Une pose n'est acceptée que si elle ne
+ * s'enfonce pas davantage dans un obstacle : une voiture ne traverse donc jamais un mur, et peut toujours en ressortir.
+ */
+import { POLICE, TRAFFIC } from '../../data';
+import { weatherMult } from '../city';
+import { angleDelta, clamp, distance, headingTo } from '../query';
+import type { SimContext, Unit, Vec2, Vehicle } from '../types';
+import { walkersNear } from '../crowd';
+import {
+  discsAround, driverOf, fromLocal, groundAt, movePose, outOfOrder, shapeOf, SKIN, specOf, touch, vm,
+  type Disc, type Pose3,
+} from './common';
+import { crash } from './damage';
+import { ARC, manoeuvre, RUB, streetPath, TIGHT, type Target } from './plan';
+
+const D = TRAFFIC.drive;
+// Réglages techniques, sans effet sur l'équilibrage.
+const STEER_RATE = 5, STEER_BACK = 8;
+/** Part du freinage que le pilote automatique s'autorise. */
+const SOFT = 0.55;
+/** Allure en manœuvre, en m/s. */
+const SLOW = 4.5;
+const BEHIND = 1.9, NEAR = 14;
+const OFFSETS = [0, 1.2, -1.2, 2.4, -2.4, 3.6, -3.6, 5, -5];
+/** Délai entre deux tracés d'une poursuite. */
+const REPLAN = 1;
+const STUCK_AFTER = 0.9, MAX_TRIES = 8, NO_PROGRESS = 25;
+
+export const stopDistance = (speed: number, braking: number): number => (speed * speed) / (2 * braking);
+
+/** Arrêt complet du pilote automatique. */
+export function clearDrive(v: Vehicle): void {
+  const m = vm(v);
+  v.goal = null;
+  delete m.butX; delete m.butZ; delete m.chemin; delete m.rang; delete m.manoeuvre; delete m.arc; delete m.fait;
+  delete m.tourne; delete m.evite; delete m.libre; delete m.coince; delete m.essais; delete m.bouches; delete m.verif; delete m.neuf; delete m.repere; delete m.repereZ; delete m.repereA; delete m.finA; delete m.degage; delete m.degageA;
+}
+
+/** Un pas pour une voiture hors des voies : clavier, clic, ou frein. */
+export function stepDriven(ctx: SimContext, v: Vehicle, driver: Unit | null): void {
+  const { throttle, steer, brake } = v.input;
+  if (outOfOrder(v) || !driver) {
+    roll(ctx, v, 0, 0, true);
+    return;
+  }
+  if (throttle || steer || brake) {
+    if (v.goal) clearDrive(v);
+    const top = topSpeed(ctx, v);
+    if (brake) roll(ctx, v, 0, steer, true);
+    else if (throttle > 0) roll(ctx, v, v.speed < -0.3 ? 0 : top * throttle, steer, v.speed < -0.3);
+    else if (throttle < 0) roll(ctx, v, v.speed > 0.3 ? 0 : specOf(v).reverseSpeed * throttle, steer, v.speed > 0.3);
+    else roll(ctx, v, null, steer, false);
+    return;
+  }
+  if (!v.goal) {
+    // Touches relâchées : roue libre. Les autres conducteurs s'arrêtent.
+    if (driver.faction === 'equipe') roll(ctx, v, null, 0, false);
+    else roll(ctx, v, 0, 0, true);
+    return;
+  }
+  autopilot(ctx, v, driver);
+}
+
+function topSpeed(ctx: SimContext, v: Vehicle): number {
+  const ground = groundAt(ctx.map, v.pos.x, v.pos.z);
+  return specOf(v).maxSpeed * (ground === 'route' ? 1 : D.sidewalkMult)
+    * (v.role === 'police' ? POLICE.pursuit.speedMult : 1);
+}
+/** Vitesse maximale pour une courbure donnée. */
+function gripOf(ctx: SimContext, v: Vehicle): number {
+  return (weatherMult(ctx.state, 'gripMult') * D.cornerSpeed ** 2) / specOf(v).turnRadius;
+}
+
+/** Avance d'un pas. `want` : vitesse visée, null = roue libre. */
+function roll(ctx: SimContext, v: Vehicle, want: number | null, steer: number, brake: boolean): void {
+  const spec = specOf(v), m = vm(v), { dt } = ctx;
+  const grip = weatherMult(ctx.state, 'gripMult');
+  const before = v.speed;
+  if (want === null) {
+    const drag = (D.coastDrag * Math.abs(v.speed) + 1) * dt;
+    v.speed = Math.abs(v.speed) <= drag ? 0 : v.speed - Math.sign(v.speed) * drag;
+  } else {
+    const slowing = Math.abs(want) < Math.abs(v.speed) || want * v.speed < 0;
+    const rate = (slowing ? spec.braking * grip * (brake ? 1 : 0.7) : spec.acceleration) * dt;
+    v.speed += clamp(want - v.speed, -rate, rate);
+  }
+  v.braking = brake ? Math.abs(before) > 0.05 : want !== null && Math.abs(v.speed) < Math.abs(before) - spec.acceleration * dt * 0.5;
+  const rate = (Math.abs(steer) < Math.abs(v.steer) ? STEER_BACK : STEER_RATE) * dt;
+  v.steer = clamp(v.steer + clamp(steer - v.steer, -rate, rate), -1, 1);
+  if (v.speed === 0) return;
+
+  const tightest = 1 / spec.turnRadius, limit = gripOf(ctx, v) / Math.max(1, v.speed * v.speed);
+  const now = ctx.state.time.now;
+  if (Math.abs(v.steer) * tightest > limit * 1.8 && Math.abs(v.speed) > D.cornerSpeed) screech(ctx, v, now, 0.5);
+  else if (brake && Math.abs(before) > D.cornerSpeed) screech(ctx, v, now, clamp(Math.abs(before) / spec.maxSpeed, 0, 1));
+  const p: Pose3 = { x: v.pos.x, z: v.pos.z, h: v.heading };
+  movePose(p, v.speed * dt, clamp(v.steer * tightest, -limit, limit), shapeOf(v.model).pivot);
+  settle(ctx, v, p, m);
+}
+function screech(ctx: SimContext, v: Vehicle, now: number, force: number): void {
+  const m = vm(v);
+  if (now < (m.crisse ?? 0)) return;
+  m.crisse = now + 1.5;
+  ctx.emit({ type: 'skid', vehicleId: v.id, pos: { ...v.pos }, force });
+}
+
+/** Pose la voiture en glissant le long de ce qu'elle touche. */
+function settle(ctx: SimContext, v: Vehicle, p: Pose3, m: ReturnType<typeof vm>): void {
+  const shape = shapeOf(v.model), { dt } = ctx;
+  const discs = discsAround(ctx, v, shape.l / 2 + 1.5);
+  const inertia = (shape.l * shape.l) / 12;
+  let hitSpeed = 0, hitId: number | null = null, hit = false;
+  for (let i = 0; i < 8; i++) {
+    const c = touch(ctx, p, shape, discs);
+    if (c.depth <= SKIN * 0.5) break;
+    const sin = Math.sin(p.h), cos = Math.cos(p.h);
+    if (!hit) {
+      hit = true;
+      hitId = c.id;
+      const other = c.id === null ? null : discs.find((o) => o.id === c.id)!;
+      hitSpeed = -((sin * v.speed - (other?.vx ?? 0)) * c.nx + (cos * v.speed - (other?.vz ?? 0)) * c.nz);
+    }
+    const lever = c.at * (cos * c.nx - sin * c.nz);
+    const push = c.depth / (1 + (lever * lever) / inertia);
+    p.x += c.nx * push;
+    p.z += c.nz * push;
+    p.h += clamp((push * lever) / inertia, -0.12, 0.12);
+  }
+  if (hit) {
+    const left = touch(ctx, p, shape, discs).depth;
+    // Coincé par une voiture garée tout contre lui : il a un peu de jeu pour se dégager, jamais assez pour passer au travers.
+    const before = touch(ctx, { x: v.pos.x, z: v.pos.z, h: v.heading }, shape, discs).depth;
+    if (left > SKIN && left > (before > 0.1 ? Math.max(before, 0.7) : before) + 1e-6) {
+      p.x = v.pos.x; p.z = v.pos.z; p.h = v.heading;
+    }
+    const along = ((p.x - v.pos.x) * Math.sin(v.heading) + (p.z - v.pos.z) * Math.cos(v.heading)) / dt;
+    v.speed = v.speed > 0 ? clamp(along, 0, v.speed) : clamp(along, v.speed, 0);
+    if (hitSpeed > 1.5 && ctx.state.time.now >= (m.choc ?? 0)) {
+      m.choc = ctx.state.time.now + 0.5;
+      crash(ctx, v, hitSpeed, hitId);
+    }
+  }
+  v.pos.x = p.x; v.pos.z = p.z; v.heading = p.h;
+}
+
+// --- Pilote automatique ----------------------------------------------------------------
+
+interface Path { text: string; n: number; x: number[]; z: number[]; /** Tangente. */ tx: number[]; tz: number[]; /** Distance jusqu'à la fin. */ left: number[]; speed: number[] }
+/** Dernier chemin lu de chaque véhicule : se déduit de `memo.chemin`. */
+const paths = new WeakMap<Vehicle, Path>();
+
+const encode = (list: readonly Vec2[]) => list.map((p) => `${Math.round(p.x * 10)},${Math.round(p.z * 10)}`).join(';');
+function pathOf(v: Vehicle): Path | null {
+  const text = vm(v).chemin;
+  if (!text) return null;
+  const known = paths.get(v);
+  if (known && known.text === text) return known;
+  const x: number[] = [], z: number[] = [];
+  for (const part of text.split(';')) {
+    const comma = part.indexOf(',');
+    x.push(Number(part.slice(0, comma)) / 10);
+    z.push(Number(part.slice(comma + 1)) / 10);
+  }
+  const n = x.length, tx: number[] = [], tz: number[] = [], left = new Array<number>(n).fill(0), speed = new Array<number>(n).fill(0);
+  for (let i = 0; i < n; i++) {
+    const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2), dx = x[b] - x[a], dz = z[b] - z[a], len = Math.hypot(dx, dz) || 1;
+    tx.push(dx / len);
+    tz.push(dz / len);
+  }
+  const spec = specOf(v), lateral = D.cornerSpeed ** 2 / spec.turnRadius;
+  for (let i = n - 2; i >= 0; i--) {
+    const step = Math.hypot(x[i + 1] - x[i], z[i + 1] - z[i]);
+    left[i] = left[i + 1] + step;
+    const a = Math.max(0, i - 2), b = Math.min(n - 1, i + 2);
+    let span = 0;
+    for (let j = a; j < b; j++) span += Math.hypot(x[j + 1] - x[j], z[j + 1] - z[j]);
+    const bend = Math.abs(angleDelta(Math.atan2(tx[a], tz[a]), Math.atan2(tx[b], tz[b]))) / Math.max(1, span);
+    const corner = bend < 0.01 ? Infinity : Math.max(3, Math.sqrt(lateral / bend) * 0.82);
+    speed[i] = Math.min(corner, Math.sqrt(speed[i + 1] ** 2 + 2 * spec.braking * SOFT * step), 40);
+  }
+  const path = { text, n, x, z, tx, tz, left, speed };
+  paths.set(v, path);
+  return path;
+}
+
+/** Quelqu'un que cette voiture préfère éviter. Un ennemi, non. */
+function people(ctx: SimContext, v: Vehicle, driver: Unit, reach: number): Disc[] {
+  const list: Disc[] = [];
+  const add = (p: Vec2, id: number) => list.push({ x: p.x, z: p.z, r: 0.45, vx: 0, vz: 0, soft: true, id });
+  for (const u of ctx.state.mission?.units ?? []) {
+    if (u.vehicleId !== null || (u.life !== 'actif' && u.life !== 'a_terre') || (u.faction !== 'civil' && u.faction !== driver.faction)) continue;
+    if (distance(u.pos, v.pos) <= reach) add(u.pos, u.id);
+  }
+  for (const w of walkersNear(ctx, v.pos, reach)) add(w.pos, w.id);
+  return list;
+}
+
+function finish(ctx: SimContext, v: Vehicle, driver: Unit, ok: boolean): void {
+  const order = driver.order;
+  clearDrive(v);
+  if (order?.type !== 'conduire') return;
+  driver.order = null;
+  if (!ok) ctx.emit({ type: 'order_failed', unitId: driver.id, order, reason: 'introuvable' });
+}
+
+function autopilot(ctx: SimContext, v: Vehicle, driver: Unit): void {
+  const m = vm(v), goal = v.goal!, now = ctx.state.time.now;
+  // L'ordre finit toujours : assez près et presque arrêté, plus aucun progrès, ou bien trop long.
+  if (distance(v.pos, goal) <= D.arriveRadius && Math.abs(v.speed) < 1) { finish(ctx, v, driver, true); return; }
+  if (m.repere === undefined || Math.hypot(v.pos.x - m.repere, v.pos.z - m.repereZ!) > 4) {
+    m.repere = v.pos.x; m.repereZ = v.pos.z; m.repereA = now;
+  }
+  m.finA ??= now + 60 + distance(v.pos, goal) / 2;
+  if (now - m.repereA! > NO_PROGRESS || now > m.finA) { finish(ctx, v, driver, distance(v.pos, goal) <= D.arriveRadius * 2); return; }
+  if (m.manoeuvre) {
+    const state = stepManoeuvre(ctx, v, people(ctx, v, driver, 8));
+    if (state === 'suit') return;
+    if (state === 'bloque') { m.essais = (m.essais ?? 0) + 1; plan(ctx, v, goal, true); }
+    m.rang = 0;
+    if (distance(v.pos, goal) <= D.arriveRadius) { finish(ctx, v, driver, true); return; }
+  }
+  if (m.degage !== undefined) {
+    if (now < (m.degageA ?? 0)) {
+      roll(ctx, v, Math.sign(m.degage) * 2.5, [0, 1, -1][Math.abs(m.degage) - 1], false);
+      return;
+    }
+    delete m.degage; delete m.degageA;
+    plan(ctx, v, goal, false);
+  }
+  if (!m.chemin) {
+    if (now < (m.prochainPlan ?? 0)) { roll(ctx, v, 0, 0, true); return; }
+    if (!plan(ctx, v, goal, false)) { finish(ctx, v, driver, false); return; }
+  }
+  // Un gros calcul par pas : le tracé, puis la vérification, puis la manœuvre.
+  if (m.neuf) {
+    delete m.neuf;
+    roll(ctx, v, m.tourne ? 0 : v.speed, m.tourne ? 0 : v.steer, false);
+    return;
+  }
+  const checking = m.verif !== undefined;
+  if (m.verif !== undefined && verify(ctx, v, pathOf(v)!, m)) {
+    const tried = m.bouches!.split(';').length;
+    // Un détour s'il y en a un ; sinon on tentera quand même, au pas.
+    if (tried <= MAX_DETOURS && v.goal) plan(ctx, v, goal, false);
+    if (tried >= MAX_DETOURS) delete m.verif;
+    if (!m.chemin) return;
+  }
+  if (m.tourne) {
+    roll(ctx, v, 0, 0, true);
+    if (v.speed === 0 && !checking) turnToPath(ctx, v);
+    return;
+  }
+  const path = pathOf(v)!;
+  const i = m.rang = nearestIndex(path, v.pos, m.rang ?? 0);
+  const off = Math.hypot(path.x[i] - v.pos.x, path.z[i] - v.pos.z);
+  if (off > 8) {
+    // Sorti de sa route : on en trace une autre.
+    delete m.chemin;
+    m.prochainPlan = now + 0.5;
+    roll(ctx, v, v.speed, v.steer, false);
+    return;
+  }
+  if (path.left[i] < 1 || (path.left[i] < D.arriveRadius && Math.abs(v.speed) < 0.5)) {
+    roll(ctx, v, 0, v.steer, true);
+    if (v.speed === 0) finish(ctx, v, driver, distance(v.pos, goal) <= D.arriveRadius * 2 || path.left[i] < 1);
+    return;
+  }
+
+  const cruise = topSpeed(ctx, v) * (driver.faction === 'equipe' ? D.clickSpeedMult : 1);
+  if ((ctx.state.time.tick + v.id) % 2 === 0 || m.libre === undefined) lookAhead(ctx, v, path, i, driver);
+  const free = m.libre ?? 0;
+  let want = Math.min(cruise, path.speed[i] * Math.sqrt(weatherMult(ctx.state, 'gripMult')));
+  want = Math.min(want, Math.sqrt(2 * specOf(v).braking * SOFT * Math.max(0, free - 0.8)));
+  const steer = pursue({ x: v.pos.x, z: v.pos.z, h: v.heading }, path, i, m.evite ?? 0, Math.abs(v.speed), specOf(v).turnRadius);
+  roll(ctx, v, want, steer, want < 0.3);
+
+  // Il veut avancer et n'avance pas : autre chemin, ou manœuvre.
+  if (Math.abs(v.speed) < 0.4) {
+    m.coince = (m.coince ?? 0) + ctx.dt;
+    if (m.coince > STUCK_AFTER) {
+      m.coince = 0;
+      m.essais = (m.essais ?? 0) + 1;
+      if (m.essais > MAX_TRIES) { finish(ctx, v, driver, distance(v.pos, goal) <= D.arriveRadius * 2); return; }
+      if (m.essais > 2) {
+        // Ça ne passe pas par là : le prochain tracé évite cet endroit.
+        const s = shapeOf(v.model), p = fromLocal(v, s.l / 2 + 1.5, 0);
+        blockedAt(m, p);
+      }
+      plan(ctx, v, goal, m.essais % 2 === 1 || m.essais > 2);
+      m.tourne = true;
+    }
+  } else {
+    m.coince = 0;
+    if (Math.abs(v.speed) > 5) m.essais = 0;
+  }
+}
+
+function plan(ctx: SimContext, v: Vehicle, goal: Vec2, hard: boolean): boolean {
+  const m = vm(v), discs = discsAround(ctx, v, 60);
+  for (const part of m.bouches?.split(';') ?? []) {
+    const [x, z] = part.split(',').map(Number);
+    discs.push({ x, z, r: 1.5, vx: 0, vz: 0, soft: false, id: 0 });
+  }
+  delete m.manoeuvre; delete m.libre; delete m.tourne;
+  m.rang = 0;
+  // Court et derrière : une marche arrière vaut mieux qu'un demi-tour.
+  const near = distance(v.pos, goal);
+  const list = streetPath(ctx, v, goal, discs, hard) ?? (hard ? streetPath(ctx, v, goal, discs, false) : null);
+  if (!list || list.length < 2) {
+    if (!list || near > D.arriveRadius * 2) return false;
+    list.push({ ...list[0] });
+  }
+  m.chemin = encode(list);
+  const path = pathOf(v)!;
+  m.verif = 0;
+  m.neuf = true;
+  const ahead = Math.min(path.n - 1, 5);
+  const bearing = Math.abs(angleDelta(v.heading, headingTo(v.pos, { x: path.x[ahead], z: path.z[ahead] })));
+  const flow = Math.abs(angleDelta(v.heading, Math.atan2(path.tx[ahead], path.tz[ahead])));
+  if (bearing > 1.2 || (near > NEAR && flow > BEHIND)) m.tourne = true;
+  return true;
+}
+
+function targetsAt(path: Path, from: number): Target[] {
+  const list: Target[] = [];
+  for (let i = from; i < path.n && i < from + 26; i += 2) list.push({ x: path.x[i], z: path.z[i], h: Math.atan2(path.tx[i], path.tz[i]) });
+  return list;
+}
+/** À l'arrêt, mal placé : demi-tour ou créneau jusqu'au chemin, ou marche arrière jusqu'au but s'il est proche. */
+function turnToPath(ctx: SimContext, v: Vehicle): void {
+  const m = vm(v), path = pathOf(v)!;
+  delete m.tourne;
+  delete m.libre;
+  const discs = discsAround(ctx, v, 14);
+  const end = { x: path.x[path.n - 1], z: path.z[path.n - 1] };
+  let arcs: string | null = null;
+  if (distance(v.pos, end) <= NEAR) arcs = manoeuvre(ctx, v, [{ ...end, h: null }], 1.2, discs, 600);
+  if (!arcs) {
+    // Déjà coincé ici : on vise au-delà du passage étroit, pas l'endroit où l'on est.
+    const from = Math.min(path.n - 1, nearestIndex(path, v.pos, 0) + ((m.essais ?? 0) > 1 ? 7 : 0));
+    const targets = targetsAt(path, from);
+    arcs = manoeuvre(ctx, v, targets, 0.9, discs, from > 0 && (m.essais ?? 0) > 1 ? 1000 : 1500);
+    if (!arcs && from > 0 && (m.essais ?? 0) > 1) arcs = manoeuvre(ctx, v, targetsAt(path, nearestIndex(path, v.pos, 0)), 0.9, discs, 900);
+  }
+  if (arcs) { m.manoeuvre = arcs; m.arc = 0; m.fait = 0; }
+  else {
+    // Aucune manœuvre propre : il se dégage en frottant, surtout en arrière.
+    const tries = m.essais = (m.essais ?? 0) + 1;
+    m.degage = [-1, -2, -3, 1][(tries >> 1) % 4];
+    m.degageA = ctx.state.time.now + 1.6;
+  }
+}
+
+/** Commence une manœuvre calculée ailleurs (demi-tour d'un civil). */
+export function startManoeuvre(v: Vehicle, arcs: string): void {
+  const m = vm(v);
+  m.manoeuvre = arcs; m.arc = 0; m.fait = 0; m.coince = 0;
+}
+
+/** Suit les arcs au centimètre. `fini` : la dernière pose est atteinte. `bloque` : quelque chose est arrivé depuis. */
+export function stepManoeuvre(ctx: SimContext, v: Vehicle, soft: readonly Disc[]): 'suit' | 'fini' | 'bloque' {
+  const m = vm(v), spec = specOf(v), shape = shapeOf(v.model), { dt } = ctx;
+  const arcs = m.manoeuvre!.split(';').map((a) => a.split(',').map(Number) as [number, number]);
+  let i = m.arc ?? 0, done = m.fait ?? 0;
+  const k = TIGHT / spec.turnRadius;
+  const [dir, steer] = arcs[i];
+  let ahead = ARC - done;
+  for (let j = i + 1; j < arcs.length && arcs[j][0] === dir; j++) ahead += ARC;
+  // Un mètre et demi devant : quelqu'un, ou une voiture arrivée entre-temps ?
+  // Quelqu'un qui reste planté là finit poussé, sans mal à cette allure.
+  const discs = [...discsAround(ctx, v, shape.l / 2 + 3), ...((m.coince ?? 0) < 0.9 ? soft : [])];
+  const here: Pose3 = { x: v.pos.x, z: v.pos.z, h: v.heading };
+  const now = touch(ctx, here, shape, discs).depth;
+  const p = { ...here };
+  let j = i, rest = done, blocked = false;
+  for (let s = 0; s < 3 && j < arcs.length && arcs[j][0] === dir; s++) {
+    const step = Math.min(0.5, ARC - rest);
+    movePose(p, dir * step, arcs[j][1] * k, shape.pivot);
+    rest += step;
+    if (rest >= ARC - 1e-6) { j++; rest = 0; }
+    if (touch(ctx, p, shape, discs).depth > Math.max(SKIN, now) + RUB) { blocked = true; break; }
+  }
+  const top = dir > 0 ? SLOW : Math.min(SLOW, spec.reverseSpeed);
+  const want = blocked ? 0 : dir * Math.min(top, Math.sqrt(2 * spec.braking * SOFT * ahead) + 0.3);
+  const slowing = want * v.speed < 0 || Math.abs(want) < Math.abs(v.speed);
+  const rate = (slowing ? spec.braking : spec.acceleration) * dt;
+  v.speed += clamp(want - v.speed, -rate, rate);
+  v.braking = slowing;
+  v.steer += clamp(steer - v.steer, -STEER_BACK * dt, STEER_BACK * dt);
+  if (blocked) {
+    if (v.speed * dir > 0) v.speed = 0;
+    m.coince = (m.coince ?? 0) + dt;
+    if (m.coince < 1.5) return 'suit';
+    m.coince = 0;
+    delete m.manoeuvre;
+    return 'bloque';
+  }
+  m.coince = 0;
+  let left = Math.max(0, v.speed * dir) * dt;
+  Object.assign(p, here);
+  while (left > 0 && i < arcs.length && arcs[i][0] === dir) {
+    const step = Math.min(left, ARC - done);
+    movePose(p, dir * step, arcs[i][1] * k, shape.pivot);
+    left -= step;
+    done += step;
+    if (done >= ARC - 1e-6) { i++; done = 0; }
+  }
+  if (left > 0) v.speed = 0;
+  v.pos.x = p.x; v.pos.z = p.z; v.heading = p.h;
+  m.arc = i; m.fait = done;
+  if (i < arcs.length) return 'suit';
+  delete m.manoeuvre;
+  return 'fini';
+}
+
+function nearestIndex(path: Path, p: Vec2, from: number): number {
+  let best = Math.min(from, path.n - 1), bestD = Infinity;
+  const first = Math.max(0, from - 2), last = from === 0 ? Math.min(path.n, 30) : Math.min(path.n, from + 14);
+  for (let i = first; i < last; i++) {
+    const d = (path.x[i] - p.x) ** 2 + (path.z[i] - p.z) ** 2;
+    if (d < bestD) { best = i; bestD = d; }
+  }
+  return best;
+}
+
+const VERIFY_STEP = 60, MAX_DETOURS = 4;
+/** Faux si l'endroit était déjà noté : le détour coûte plus cher que d'essayer. */
+function blockedAt(m: ReturnType<typeof vm>, p: Vec2): boolean {
+  const list = m.bouches ? m.bouches.split(';') : [];
+  if (list.some((q) => { const [x, z] = q.split(',').map(Number); return Math.hypot(x - p.x, z - p.z) < 1; })) return false;
+  list.push(`${p.x.toFixed(1)},${p.z.toFixed(1)}`);
+  m.bouches = list.slice(-6).join(';');
+  return true;
+}
+/** Roule en pensée sur la suite du chemin, sans la circulation. Vrai si la voiture touche : l'endroit est noté. */
+function verify(ctx: SimContext, v: Vehicle, path: Path, m: ReturnType<typeof vm>): boolean {
+  const shape = shapeOf(v.model), { turnRadius } = specOf(v);
+  // Le départ se règle en manœuvre, pas ici.
+  let i = Math.max(m.verif!, 6);
+  if (i >= path.n - 3) { delete m.verif; return false; }
+  const p: Pose3 = { x: path.x[i], z: path.z[i], h: Math.atan2(path.tx[i], path.tz[i]) };
+  // On part d'un peu avant pour être déjà dans le virage.
+  for (let s = 0; s < VERIFY_STEP; s++) {
+    while (i < path.n - 1 && (path.x[i + 1] - p.x) ** 2 + (path.z[i + 1] - p.z) ** 2 < (path.x[i] - p.x) ** 2 + (path.z[i] - p.z) ** 2) i++;
+    if (path.left[i] < 2) { delete m.verif; return false; }
+    movePose(p, STEP, pursue(p, path, i, 0, Math.min(path.speed[i], 6), turnRadius) / turnRadius, shape.pivot);
+    if (s > 2 && touch(ctx, p, shape, []).depth > 0.12) {
+      if (blockedAt(m, p)) return true;
+      delete m.verif;
+      return false;
+    }
+  }
+  m.verif = i;
+  return false;
+}
+
+/** Braquage pour rejoindre le chemin, décalé de `offset` vers la gauche. */
+function pursue(p: Pose3, path: Path, index: number, offset: number, speed: number, radius: number): number {
+  const reach = clamp(2.6 + 0.5 * speed, 3.2, 9);
+  let i = index;
+  while (i < path.n - 1 && path.left[index] - path.left[i] < reach) i++;
+  // Au-delà du bout, on prolonge tout droit ; le décalage s'efface en arrivant.
+  const extra = reach - (path.left[index] - path.left[i]);
+  const side = offset * Math.min(1, path.left[i] / 6);
+  const over = i === path.n - 1 ? Math.max(0, extra) : 0;
+  const x = path.x[i] + path.tz[i] * side + path.tx[i] * over, z = path.z[i] - path.tx[i] * side + path.tz[i] * over;
+  const dist = Math.max(1, Math.hypot(x - p.x, z - p.z));
+  const alpha = clamp(angleDelta(p.h, Math.atan2(x - p.x, z - p.z)), -Math.PI / 2, Math.PI / 2);
+  return clamp(((2 * Math.sin(alpha)) / dist) * radius, -1, 1);
+}
+
+const REACH_MIN = 7, REACH_MAX = 22, STEP = 1;
+/** Essaie quelques décalages et garde le plus dégagé, avec une préférence pour la voie et pour le choix d'avant. */
+function lookAhead(ctx: SimContext, v: Vehicle, path: Path, index: number, driver: Unit): void {
+  const m = vm(v), spec = specOf(v), shape = shapeOf(v.model);
+  const speed = Math.abs(v.speed);
+  const reach = clamp(stopDistance(speed, spec.braking * SOFT) + 5, REACH_MIN, REACH_MAX);
+  const discs = discsAround(ctx, v, reach + 8);
+  // Un passant qui ne bouge pas ne retient pas la voiture pour toujours.
+  if ((m.coince ?? 0) < STUCK_AFTER / 2) discs.push(...people(ctx, v, driver, reach + 2));
+  const slack = touch(ctx, { x: v.pos.x, z: v.pos.z, h: v.heading }, shape, discs).depth;
+  const past = m.evite ?? 0, pace = Math.max(speed, 4), limit = gripOf(ctx, v);
+  const top = Math.max(pace, topSpeed(ctx, v) * (driver.faction === 'equipe' ? D.clickSpeedMult : 1));
+  const p: Pose3 = { x: 0, z: 0, h: 0 };
+  const moved = discs.map((c) => ({ ...c }));
+  let best = 0, bestScore = -Infinity, bestFree = 0;
+  for (const offset of past ? [past, ...OFFSETS.filter((o) => o !== past)] : OFFSETS) {
+    p.x = v.pos.x; p.z = v.pos.z; p.h = v.heading;
+    let i = index, free = reach, fast = pace, t = 0;
+    for (let s = STEP; s <= reach; s += STEP) {
+      while (i < path.n - 1 && (path.x[i + 1] - p.x) ** 2 + (path.z[i + 1] - p.z) ** 2 < (path.x[i] - p.x) ** 2 + (path.z[i] - p.z) ** 2) i++;
+      if (path.left[i] < 0.5) break;
+      const steer = pursue(p, path, i, offset, fast, spec.turnRadius);
+      movePose(p, STEP, clamp(steer / spec.turnRadius, -limit / (fast * fast), limit / (fast * fast)), shape.pivot);
+      t += STEP / fast;
+      // Il accélère ou freine en route, comme le fera la vraie voiture.
+      fast = clamp(path.speed[i], Math.sqrt(Math.max(9, fast * fast - 2 * spec.braking * SOFT * STEP)), Math.min(top, Math.sqrt(fast * fast + 2 * spec.acceleration * STEP)));
+      for (let c = 0; c < discs.length; c++) { moved[c].x = discs[c].x + discs[c].vx * t; moved[c].z = discs[c].z + discs[c].vz * t; }
+      if (touch(ctx, p, shape, moved).depth > Math.max(SKIN, s < 3 ? slack : 0) + 0.01) { free = s - STEP; break; }
+    }
+    const score = free * 1.2 - Math.abs(offset) * 0.9 - Math.abs(offset - past) * 0.35;
+    if (score > bestScore) { best = offset; bestScore = score; bestFree = free; }
+    if (offset === 0 && free >= reach) { best = 0; bestFree = free; break; }
+  }
+  m.evite = best;
+  // Tout est dégagé jusqu'où l'on regarde : pas de limite.
+  m.libre = bestFree >= reach ? 99 : bestFree;
+}
+
+/** Copie l'ordre du conducteur dans la voiture. Sans ordre, elle garde son but. */
+export function readOrder(ctx: SimContext, v: Vehicle, driver: Unit): void {
+  const o = driver.order, m = vm(v);
+  if (o?.type === 'conduire') {
+    if (m.butX === o.to.x && m.butZ === o.to.z && v.goal) return;
+    // L'IA change d'avis souvent : un petit écart attend le prochain tracé permis.
+    const now = ctx.state.time.now;
+    if (v.goal && driver.faction !== 'equipe' && now < (m.prochainPlan ?? 0)) return;
+    clearDrive(v);
+    v.goal = { ...o.to };
+    v.input = { throttle: 0, steer: 0, brake: false };
+    m.butX = o.to.x; m.butZ = o.to.z;
+    m.prochainPlan = 0;
+    if (!plan(ctx, v, v.goal, false)) { finish(ctx, v, driver, false); return; }
+    m.prochainPlan = now + REPLAN;
+  } else if (v.goal) clearDrive(v);
+}

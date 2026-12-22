@@ -1,12 +1,12 @@
 /** Ce que le joueur doit apprendre des événements de la partie : annonces, messages, répliques. */
 import type { GameEvent, GameState, LootDrop } from '../core/types';
 import { unitById } from '../core/query';
-import { BUSINESS, LOOT, MEN, MILESTONES, MISSIONS, STREETS } from '../data';
+import { BUSINESS, CITY, DISTRICTS, GANGS, LOOT, MEN, MILESTONES, MISSIONS, SHOPS, STREETS, VEHICLES } from '../data';
 import type { Overlay } from './overlay';
 import { guardClicks } from './input';
 import { store } from './store';
 import { selectAll, selected } from './orders';
-import { MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, int, itemData, missionTitle, money, unlockName } from './text';
+import { ACTION_GAINS, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, int, itemData, missionTitle, money, unlockName } from './text';
 
 const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string> = {
   repere: 'Là-bas !', recharge: 'Je recharge !', couverture: 'À couvert !', contourne: 'Je contourne !',
@@ -14,6 +14,9 @@ const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string> = {
 };
 /** Phrases qui apprennent quelque chose au joueur : elles passent avant les autres. */
 const INFORMS = new Set<keyof typeof BARKS>(['renforts', 'fuite', 'police']);
+const POLICE_TEXT: Record<number, string> = {
+  1: 'Une patrouille arrive', 2: 'Deux voitures, fusils à pompe et barrages', 3: 'L\'unité d\'intervention est en route',
+};
 /** Secondes de jeu pendant lesquelles une deuxième arrivée du même camp ne s'annonce pas. */
 const ARRIVAL_GAP = 8;
 let lastArrival = { faction: '', at: 0 };
@@ -47,10 +50,10 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         store.set({ panel: null, prep: null, won: [] });
         guardClicks();
         selectAll();
-        store.announce(missionTitle(e.kind, e.streetId), e.kind === 'sortie' ? 'Va où tu veux' : MISSION_NAMES[e.kind], 'equipe');
+        store.announce(missionTitle(e.kind, e.streetId), e.kind === 'sortie' ? 'Va où tu veux' : MISSION_NAMES[e.kind], 'equipe', 2);
         break;
       case 'action_started':
-        store.announce(MISSION_NAMES[e.kind], missionTitle(e.kind, e.streetId), e.kind === 'defense' ? 'gang' : 'equipe');
+        store.announce(MISSION_NAMES[e.kind], ACTION_GAINS[e.kind] ?? missionTitle(e.kind, e.streetId), e.kind === 'defense' ? 'gang' : 'equipe', 2);
         break;
       case 'action_ended': {
         const done = state.mission?.sortie?.actions.at(-1);
@@ -59,7 +62,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         store.announce(
           !won && e.kind === 'defense' ? 'Rue perdue' : OUTCOMES[e.kind][e.outcome],
           `${missionTitle(e.kind, e.streetId)}${!won && e.kind !== 'defense' ? ' : action abandonnée' : gain}`,
-          won ? 'equipe' : 'accent',
+          won ? 'equipe' : 'accent', 3,
         );
         break;
       }
@@ -96,15 +99,17 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       case 'police_level_changed':
         if (state.phase === 'mission' && e.to > e.from) {
-          store.announce(`Police, niveau ${e.to}`, e.to === 1 ? 'Une patrouille arrive' : 'Deux voitures, fusils à pompe et barrages', 'police');
+          store.announce(`Police, niveau ${e.to}`, POLICE_TEXT[e.to] ?? '', 'police', 3);
         }
         break;
       case 'reinforcements_arrived':
         if (state.mission) overlay.arrive(e.faction, e.count, e.pos, state.mission);
+        // La montée de niveau vient de le dire : la flèche suffit.
+        if (e.faction === 'police' && (state.mission?.sortie || events.some((x) => x.type === 'police_level_changed'))) break;
         // Garnison et renforts entrent parfois à deux secondes d'écart : une annonce, chaque entrée garde sa flèche.
         if (e.faction === lastArrival.faction && state.time.now >= lastArrival.at && state.time.now - lastArrival.at < ARRIVAL_GAP) break;
         lastArrival = { faction: e.faction, at: state.time.now };
-        store.announce(e.faction === 'police' ? 'La police est là' : 'Renforts ennemis', `${e.count} homme${e.count > 1 ? 's' : ''}`, e.faction);
+        store.announce(e.faction === 'police' ? 'La police est là' : 'Renforts ennemis', `${e.count} homme${e.count > 1 ? 's' : ''}`, e.faction, 1);
         break;
       case 'gang_broken':
         store.announce('Le gang craque', 'Les survivants s\'enfuient', 'equipe');
@@ -114,12 +119,12 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       case 'unit_down': {
         const unit = mine(e.unitId);
-        if (unit) store.announce(`${unit.name} est à terre`, 'Soigne-le ou porte-le avant la fin du décompte', 'accent');
+        if (unit) store.announce(`${unit.name} est à terre`, 'Soigne-le ou porte-le avant la fin du décompte', 'accent', 3);
         break;
       }
       case 'unit_died': {
         const unit = mine(e.unitId);
-        if (unit) store.announce(`${unit.name} est mort`, '', 'accent');
+        if (unit) store.announce(`${unit.name} est mort`, '', 'accent', 3);
         break;
       }
       case 'unit_healed':
@@ -133,7 +138,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         store.api.view.selectedUnitIds = e.to === 'mission' ? store.api.view.selectedUnitIds : [];
         store.api.view.pendingOrder = null;
         store.api.view.selectionBox = null;
-        if (e.to === 'bilan') store.set({ modals: [], announce: null, toasts: [] });
+        if (e.to === 'bilan') { store.hush(); store.set({ modals: [], mapOpen: false, toasts: [] }); }
         break;
       case 'resources_changed':
         if (e.cause === 'recolte' || e.cause === 'jalon') store.sound('argent');
@@ -172,12 +177,49 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       case 'street_attack_warning':
         store.sound('refus');
-        store.announce(`${STREETS[e.streetId].name} va être attaquée`, `Assaut dans ${Math.round(MISSIONS.defense.warning / 60)} minutes`, 'gang');
+        // L'alerte à décompte reste affichée : ce titre ne fait que la signaler.
+        store.announce(`${STREETS[e.streetId].name} va être attaquée`, `Assaut dans ${Math.round(MISSIONS.defense.warning / 60)} minutes`, 'gang', 1);
         break;
       case 'street_lost':
         store.toast(`${STREETS[e.streetId].name} est tombée aux mains du gang`, 'mauvais');
         break;
       case 'bribe_paid': store.toast('Les regards se détournent', 'bon'); break;
+      // --- Ville ---
+      // La liste « en ville » et la carte donnent déjà le lieu et le temps : un simple message.
+      case 'street_event_started': store.toast(`${CITY.events.types[e.kind].name}, ${STREETS[e.streetId].name}`); break;
+      case 'street_event_ended':
+        if (e.success) store.toast(`${CITY.events.types[e.kind].name} : c'est réglé`, 'bon');
+        break;
+      case 'clash_started': store.toast(`Guerre : ${GANGS[e.attacker].name} contre ${GANGS[e.defender].name.toLowerCase()}, ${STREETS[e.streetId].name}`); break;
+      case 'clash_ended': store.toast(`${STREETS[e.streetId].name} : ${GANGS[e.winner].name.toLowerCase()} l'emportent`.replace(/la famille l'emportent/, 'la Famille l\'emporte')); break;
+      case 'shop_called':
+        store.sound('refus');
+        store.announce('Un commerçant appelle à l\'aide', `${SHOPS[e.shopId].name} : il te paie pour ça`, 'gang', 1);
+        break;
+      case 'shop_deal':
+        if (e.accepted) store.toast(`${SHOPS[e.shopId].name} : il paie désormais`, 'bon');
+        else store.toast(`${SHOPS[e.shopId].name} : il refuse`, 'mauvais');
+        break;
+      case 'shop_lost': store.toast(`${SHOPS[e.shopId].name} : il ne paie plus`, 'mauvais'); break;
+      case 'boss_engaged': {
+        const boss = unitById(state, e.unitId);
+        store.announce(boss?.name ?? 'Le chef est là', `Il tient ${DISTRICTS[e.districtId].name.replace(/^L/, 'l')}`, 'gang', 2);
+        break;
+      }
+      case 'district_controlled': store.announce(`${DISTRICTS[e.districtId].name} est à nous`, 'Quartier contrôlé : plus d\'argent, moins d\'attaques', 'equipe', 3); break;
+      case 'district_lost': store.toast(`${DISTRICTS[e.districtId].name} n'est plus sous contrôle`, 'mauvais'); break;
+      case 'relay_opened': store.toast(`Relais ouvert, ${STREETS[e.streetId].name} : tu peux y rentrer et en repartir`, 'bon'); break;
+      case 'alarm_started':
+        store.announce('L\'alarme est partie', `Police dans ${Math.round(e.duration)} secondes : prends ce que tu peux`, 'police', 3);
+        break;
+      case 'vehicle_boarded':
+        if (mine(e.unitId) && e.stolen && e.seat === 0) store.toast(e.seen ? 'Voiture volée, un témoin a tout vu' : 'Voiture volée, personne n\'a rien vu', e.seen ? 'mauvais' : 'bon');
+        break;
+      case 'vehicle_stored': store.toast(`${VEHICLES[e.model].name} : rangée au garage`, 'bon'); break;
+      case 'vehicle_burning':
+        if (state.mission?.units.some((u) => u.faction === 'equipe' && u.vehicleId === e.vehicleId)) store.announce('La voiture brûle', 'Descends avant l\'explosion', 'accent', 3);
+        break;
+      case 'weather_changed': store.toast(`Le temps change : ${CITY.weather.types[e.to].name.toLowerCase()}`); break;
       default:
     }
   }

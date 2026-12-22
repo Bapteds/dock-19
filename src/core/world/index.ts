@@ -7,6 +7,8 @@ import { CITY } from './city';
 import { checkExtract, checkStart, extract, startMission, stepMission, stepStreets } from './missions';
 import { DISTRICT_PLAN } from './plan';
 import { addHeat, stepHeat } from './police';
+import { stepShops } from './shops';
+import { stepClashes } from './turf';
 import { applyActionCommand, checkActionCommand } from './actions';
 import { applySortieCommand, checkSortieCommand } from './sortie';
 
@@ -43,7 +45,9 @@ export function stepWorld(ctx: SimContext): void {
   // Copie : nos propres événements s'ajoutent à la même liste pendant la lecture.
   const events = ctx.events.slice();
   stepHeat(ctx, events);
+  stepClashes(ctx);
   stepStreets(ctx);
+  stepShops(ctx);
   stepMission(ctx, events);
 }
 

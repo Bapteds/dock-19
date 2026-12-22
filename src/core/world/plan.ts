@@ -93,6 +93,7 @@ export interface StreetPlan2 {
   capture: CellRect;
   /** Terrain à business, 12 × 10 après rotation. */
   lot: { rect: CellRect; rot: QuarterTurn };
+  /** `home` va jusqu'au bout de la chaussée : on rentre en voiture depuis les deux files. */
   relay: { rect: CellRect; rot: QuarterTurn; entrance: CellRect; home: CellRect };
 }
 export type NewStreetId = Exclude<StreetId, 'rue_acacias' | 'rue_moulin' | 'rue_gare'>;
@@ -100,32 +101,32 @@ export const STREET_PLAN: Record<NewStreetId, StreetPlan2> = {
   boulevard_lumiere: {
     band: rect(112, 14, 128, 18), area: rect(112, 0, 78, 50), capture: rect(142, 17, 12, 12),
     lot: { rect: rect(130, 32, 12, 10), rot: 2 },
-    relay: { rect: rect(162, 8, 8, 6), rot: 0, entrance: rect(163, 14, 6, 3), home: rect(161, 14, 10, 6) },
+    relay: { rect: rect(162, 8, 8, 6), rot: 0, entrance: rect(163, 14, 6, 3), home: rect(161, 14, 10, 15) },
   },
   rue_casino: {
     band: rect(112, 50, 128, 14), area: rect(176, 32, 64, 58), capture: rect(200, 53, 12, 8),
     lot: { rect: rect(208, 40, 12, 10), rot: 0 },
-    relay: { rect: rect(166, 44, 8, 6), rot: 0, entrance: rect(167, 50, 6, 3), home: rect(165, 50, 10, 6) },
+    relay: { rect: rect(166, 44, 8, 6), rot: 0, entrance: rect(167, 50, 6, 3), home: rect(165, 50, 10, 11) },
   },
   place_marche: {
     band: rect(130, 64, 36, 26), area: rect(112, 50, 64, 58), capture: rect(142, 71, 12, 12),
     lot: { rect: rect(166, 66, 10, 12), rot: 3 },
-    relay: { rect: rect(120, 84, 8, 6), rot: 0, entrance: rect(121, 90, 6, 3), home: rect(119, 90, 10, 6) },
+    relay: { rect: rect(120, 84, 8, 6), rot: 0, entrance: rect(121, 90, 6, 3), home: rect(119, 90, 10, 15) },
   },
   rue_docks: {
     band: rect(112, 126, 128, 14), area: rect(112, 108, 128, 50), capture: rect(140, 129, 12, 8),
     lot: { rect: rect(154, 140, 12, 10), rot: 2 },
-    relay: { rect: rect(114, 120, 8, 6), rot: 0, entrance: rect(115, 126, 6, 3), home: rect(113, 126, 10, 6) },
+    relay: { rect: rect(114, 120, 8, 6), rot: 0, entrance: rect(115, 126, 6, 3), home: rect(113, 126, 10, 11) },
   },
   rue_conteneurs: {
     band: rect(0, 126, 94, 14), area: rect(0, 108, 94, 50), capture: rect(68, 129, 12, 8),
     lot: { rect: rect(8, 116, 12, 10), rot: 0 },
-    relay: { rect: rect(28, 120, 8, 6), rot: 0, entrance: rect(29, 126, 6, 3), home: rect(27, 126, 10, 6) },
+    relay: { rect: rect(28, 120, 8, 6), rot: 0, entrance: rect(29, 126, 6, 3), home: rect(27, 126, 10, 11) },
   },
   quai_brumes: {
     band: rect(0, 158, 240, 14), area: rect(94, 140, 110, 32), capture: rect(140, 161, 12, 8),
     lot: { rect: rect(126, 148, 12, 10), rot: 0 },
-    relay: { rect: rect(115, 152, 8, 6), rot: 0, entrance: rect(116, 158, 6, 3), home: rect(114, 158, 10, 6) },
+    relay: { rect: rect(115, 152, 8, 6), rot: 0, entrance: rect(116, 158, 6, 3), home: rect(114, 158, 10, 11) },
   },
 };
 

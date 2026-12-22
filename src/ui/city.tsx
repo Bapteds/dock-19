@@ -1,19 +1,22 @@
 /** Balade en ville : bandeau, risques de l'action en cours, boutons du lieu où se trouve l'équipe. */
 import type { ComponentChildren } from 'preact';
-import { businessOutput, businessUpgradeCost } from '../core/economy';
+import { businessUpgradeCost, shopIncome } from '../core/economy';
 import { content, inRect, isActive } from '../core/query';
 import { checkCommand } from '../core/sim';
-import { type ContainerKind, type GameState, type MissionState, type Place, type StreetId } from '../core/types';
-import { BUSINESS, MISSIONS, STREETS } from '../data';
+import { type ContainerKind, type GameState, type MissionState, type Place, type ShopId, type SiteId, type StreetEventId, type StreetId } from '../core/types';
+import { ACTIONS, BUSINESS, CITY, DISTRICTS, MISSIONS, SHOPS, STREETS, TRAFFIC, VEHICLES } from '../data';
+import { ride } from './cars';
 import { manLine } from './hideout';
 import { Icon, Portrait } from './icons';
+import { businessAt, shopAt } from './income';
 import { keyNames, togglePause } from './input';
 import { openPauseMenu } from './menu';
 import { recenter, selected, send, team } from './orders';
-import { Amounts, Button, Plaque, confirmModal, whyNot } from './parts';
-import { businessIn, canTake, crew, leash, leftBehind, nearby, strolling } from './places';
+import { Amounts, Bar, Button, Plaque, confirmModal, whyNot } from './parts';
+import { currentDistrict } from './map';
+import { EVENT_ICONS, businessIn, canTake, crew, eventOf, keyOf, leash, leftBehind, nearby, siteName, strolling } from './places';
 import { store, useMission } from './store';
-import { clock, int, squadText, unlockHint } from './text';
+import { ACTION_GAINS, MISSION_NAMES, clock, dec, int, itemData, pct, squadText, unlockHint } from './text';
 
 // --- Bandeau --------------------------------------------------------------------------
 
@@ -29,7 +32,7 @@ export function Bag({ m, children }: { m: MissionState; children?: ComponentChil
         {m.loot.items.map((i) => <i key={i.id} class={`pastille r-${i.rarity}`} title={i.rarity} />)}
         {children}
       </p>
-      {m.sortie && <p class="a-ramener">À ramener à la planque{m.stage === 'action' && ', perdu si toute l\'équipe tombe'}</p>}
+      {m.sortie && <p class="a-ramener">À ramener à la planque ou à un relais{m.stage === 'action' && ', perdu si toute l\'équipe tombe'}</p>}
     </>
   );
 }
@@ -45,7 +48,7 @@ export function HudButtons() {
   );
 }
 export function Stroll() {
-  const m = useMission((x, s) => [x.streetId, s.heist.done === 0, s.streets[x.streetId].owner, x.stage, Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
+  const m = useMission((x, s) => [x.streetId, currentDistrict(s), s.heist.done === 0, s.streets[x.streetId].owner, x.stage, Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
   const alert = m.stage === 'action';
   return (
     <div class="bloc">
@@ -53,8 +56,8 @@ export function Stroll() {
         <Plaque tone={store.api.getState()!.streets[m.streetId].owner === 'joueur' ? 'equipe' : 'gang'} small>{STREETS[m.streetId].name}</Plaque>
         <HudButtons />
       </header>
-      <p class={`etape seule ${m.stage}`}>{alert ? 'En alerte' : 'Pas repérés'}</p>
-      {!alert && store.api.getState()!.heist.done === 0 && <p class="premiers-pas">Clic droit : marcher. Molette : voir plus loin. La flèche mène à l'épicerie, ton premier coup.</p>}
+      <p class={`etape seule ${m.stage}`}>{DISTRICTS[currentDistrict(store.api.getState()!)].name}. {alert ? 'En alerte' : 'Pas repérés'}</p>
+      {!alert && store.api.getState()!.heist.done === 0 && currentDistrict(store.api.getState()!) === 'banlieue' && <p class="premiers-pas">Clic droit : marcher. Molette : voir plus loin. La flèche mène à l'épicerie, ton premier coup.</p>}
       <Bag m={m} />
     </div>
   );
@@ -66,9 +69,13 @@ export function risk(m: MissionState): { text: string; urgent: boolean } | null 
   if (m.kind === 'braquage') {
     return m.objectives.some((o) => o.id === 'ouvrir_caisse' && o.done) ? null : { text: 'S\'éloigner sans la caisse abandonne le coup', urgent: false };
   }
+  if (m.kind === 'livraison') return { text: 'Camionnette détruite ou en retard : pas de paie', urgent: false };
+  // Le fourgon roule, le butin d'un site est déjà pris : s'éloigner n'est plus une faute.
+  if (m.kind === 'fourgon' || (m.kind !== 'prise' && m.kind !== 'defense' && m.objectives.every((o) => o.done || o.optional || o.id === 'sortir'))) return null;
   const left = leash(m) ?? Infinity;
-  const loss = m.kind === 'prise' ? 'la prise est abandonnée' : 'la rue est perdue';
-  if (left < MISSIONS.sortie.actionRange / 4) return { text: `Reviens : dans ${Math.max(0, Math.round(left))} m, ${loss}`, urgent: true };
+  const loss = m.kind === 'prise' ? 'la prise est abandonnée' : m.kind === 'defense' ? 'la rue est perdue' : m.kind === 'racket' ? 'la discussion s\'arrête' : 'le coup est abandonné';
+  const reach = m.kind === 'racket' ? ACTIONS.racket.range : MISSIONS.sortie.actionRange;
+  if (left < reach / 4) return { text: `Reviens : dans ${Math.max(0, Math.round(left))} m, ${loss}`, urgent: true };
   return { text: `Si tout le monde s'éloigne, ${loss}`, urgent: false };
 }
 
@@ -85,7 +92,7 @@ function goHome(m: MissionState): void {
     title: lost.length ? (many ? 'Rentrer sans eux ?' : 'Rentrer sans lui ?') : 'Abandonner l\'action ?',
     text: [
       lost.length ? `${lost.map((u) => u.name).join(', ')} ${many ? 'sont à terre dehors : ils mourront.' : 'est à terre dehors : il mourra.'}` : '',
-      !acting ? '' : m.kind === 'defense' ? 'La rue sera perdue.' : m.kind === 'prise' ? 'La prise de la rue sera abandonnée.' : 'Le braquage sera abandonné. Tu gardes le butin porté.',
+      !acting ? '' : m.kind === 'defense' ? 'La rue sera perdue.' : m.kind === 'prise' ? 'La prise de la rue sera abandonnée.' : `${MISSION_NAMES[m.kind]} : action abandonnée. Tu gardes le butin porté.`,
     ].filter(Boolean).join(' '),
     yes: lost.length ? `Abandonner ${lost.length} homme${many ? 's' : ''}` : 'Rentrer', no: 'Rester', onYes: leave,
   });
@@ -119,7 +126,7 @@ function openCall(): void {
   });
 }
 
-function Home({ s, m }: { s: GameState; m: MissionState }) {
+function Home({ s, m, relay }: { s: GameState; m: MissionState; relay: boolean }) {
   const standing = team(m).filter(isActive);
   const chosen = selected();
   const names = chosen.length === 1 ? chosen[0]!.name.split(' ')[0] : `${chosen.length} hommes`;
@@ -127,12 +134,13 @@ function Home({ s, m }: { s: GameState; m: MissionState }) {
   const some = chosen.length > 0 && chosen.length < standing.length && chosen.every((u) => inRect(u.pos, m.exitZone));
   const lost = leftBehind(m).length;
   return (
-    <Spot name="Planque" tone="equipe" note={some ? 'Un homme renvoyé ne ressort pas de cette balade' : ''}>
+    <Spot name={relay ? ACTIONS.relais.name : 'Planque'} tone="equipe" note={some ? 'Un homme renvoyé ne ressort pas de cette balade' : ''}>
       <Button kind="plein" icon="planque" shortcut="Entrée" onClick={() => goHome(m)} class={lost ? 'grave' : ''}
-        why={whyNot(s, { type: 'extract' }, { say: { equipe_hors_zone: 'Tous les hommes debout doivent être là', personne_dans_la_zone: 'Personne devant la planque' } })}>
+        why={whyNot(s, { type: 'extract' }, { say: { equipe_hors_zone: 'Tous les hommes debout doivent être là', personne_dans_la_zone: `Personne devant ${relay ? 'le relais' : 'la planque'}` } })}>
         {lost ? `Rentrer, ${lost} homme${lost > 1 ? 's' : ''} à terre perdu${lost > 1 ? 's' : ''}` : 'Rentrer'}
       </Button>
       {waiting(s).length > 0 && <Button onClick={openCall}>Appeler un homme</Button>}
+      <Delivery s={s} m={m} />
       {some && <Button command={home} why={whyNot(s, home)}>Renvoyer {names}</Button>}
     </Spot>
   );
@@ -143,14 +151,16 @@ function Shop({ s, m }: { s: GameState; m: MissionState }) {
   const register = box('caisse_enregistreuse'), safe = box('coffre_fort');
   const search = (id: number) => send(crew(), { type: 'ramasser', containerId: id });
   const calm = strolling(m);
+  const racket = calm && s.unlocks.includes('racket') && <Racket s={s} m={m} id="epicerie" />;
+  if (racket && !register && !safe) return racket;
   if (!register && !safe) {
     return <Spot name="Épicerie" note={wait > 0 ? <>L'épicier se méfie encore <b class="chiffre">{clock(wait)}</b></> : 'Rien à prendre pour l\'instant'} />;
   }
   return (
-    <Spot name="Épicerie" note={calm && wait <= 0 ? 'Fouiller lance le braquage' : ''}>
+    <><Spot name="Épicerie" note={calm && wait <= 0 ? 'Fouiller lance le braquage' : ''}>
       {register && <Button kind="plein" icon="argent" shortcut="Entrée" onClick={() => search(register.id)}>Vider la caisse</Button>}
       {safe && <Button kind={register ? 'simple' : 'plein'} icon="coffre" shortcut={register ? undefined : 'Entrée'} onClick={() => search(safe.id)}>Percer le coffre</Button>}
-    </Spot>
+    </Spot>{racket}</>
   );
 }
 function Local({ s, id }: { s: GameState; id: StreetId }) {
@@ -178,7 +188,7 @@ function Local({ s, id }: { s: GameState; id: StreetId }) {
         const command = { type: 'build_business', businessId: x, streetId: id } as const;
         return (
           <Button key={x} kind={i ? 'simple' : 'plein'} shortcut={i ? undefined : 'Entrée'} command={command} why={whyNot(s, command, { cost, unlock: x })}
-            label={`Ouvrir : ${BUSINESS.types[x].name}, ${int(businessOutput(x, 1).money)} $ par minute`}>
+            label={`Ouvrir : ${BUSINESS.types[x].name}, ${int(businessAt(s, x, 1).money)} $ par minute`}>
             {BUSINESS.types[x].name} {cost && <Amounts value={cost} have={s.resources} />}
           </Button>
         );
@@ -217,14 +227,116 @@ function Spot({ name, tone = '', note, children }: { name: string; tone?: string
   );
 }
 
-const placeKey = (p: Place | null) => p && `${p.kind}${p.streetId}`;
+/** Menacer rapporte plus, tout de suite ; protéger coûte de l'influence et demande une bonne réputation. */
+function Racket({ s, m, id }: { s: GameState; m: MissionState; id: ShopId }) {
+  const { status, deal, until, callUntil } = s.shops[id];
+  const { name } = SHOPS[id];
+  const { reputation } = s.districts[store.api.map.streets[store.api.map.shops.find((x) => x.id === id)!.streetId].districtId];
+  if (m.kind === 'racket' && m.sortie?.shopId === id) return <Spot name={name} note="Il réfléchit. Reste devant lui." />;
+  if (status === 'protege') {
+    if (callUntil !== null) return <Spot name={name} tone="gang" note={<>Il appelle à l'aide : chasse les hommes devant chez lui <b class="chiffre compte-court">{clock(callUntil - s.time.now)}</b></>} />;
+    return <Spot name={name} tone="equipe" note={`Il paie ${dec(shopIncome(s, id))} $ par minute${deal === 'protection' ? ', et compte sur toi' : ''}`} />;
+  }
+  if (status === 'refuse' && until > s.time.now) return <Spot name={name} note={<>Il a dit non. Réessaie dans <b class="chiffre">{clock(until - s.time.now)}</b></>} />;
+  if (!s.unlocks.includes('racket')) return <Spot name={name} note={unlockHint('racket')} />;
+  const threat = { type: 'racket', shopId: id, deal: 'menace' } as const;
+  const shield = { type: 'racket', shopId: id, deal: 'protection' } as const;
+  const chance = Math.min(1, Math.max(0, ACTIONS.racket.threatSuccess + ACTIONS.racket.threatPerReputation * reputation));
+  const first = id !== 'epicerie';
+  const cost = { money: 0, materials: 0, influence: ACTIONS.racket.protectionInfluence, parts: 0 };
+  return (
+    <Spot name={name} note={<>Menace : {dec(shopAt(s, id, 'menace'))} $ par minute, réputation en baisse<br />Protection : {dec(shopAt(s, id, 'protection'))} $ par minute, il t'appellera à l'aide</>}>
+      <Button kind={first ? 'plein' : 'simple'} icon="batte" shortcut={first ? 'Entrée' : undefined} command={threat} why={whyNot(s, threat)}>Menacer <small>{pct(chance)}</small></Button>
+      <Button icon="couvrir" command={shield} why={whyNot(s, shield, { cost, say: { verrouille: 'Le quartier ne te fait pas assez confiance' } })}>Protéger <Amounts value={cost} have={s.resources} /></Button>
+    </Spot>
+  );
+}
+function Site({ s, m, id }: { s: GameState; m: MissionState; id: SiteId }) {
+  const kind = id === 'bijouterie' ? 'bijouterie' : 'entrepot';
+  if (m.kind === kind) return null;
+  const wait = s.sites[id].availableAt - s.time.now;
+  if (!s.unlocks.includes(id)) return <Spot name={siteName(id)} note={unlockHint(id)} />;
+  if (wait > 0) return <Spot name={siteName(id)} note={<>Trop surveillé encore <b class="chiffre">{clock(wait)}</b></>} />;
+  const site = store.api.map.sites.find((x) => x.id === id)!;
+  const to = { x: site.interior.cx + site.interior.w / 2, z: site.interior.cz + site.interior.d / 2 };
+  return (
+    <Spot name={siteName(id)} tone="gang" note={<>Dedans : {squadText(ACTIONS[kind].guards)}<br />{ACTION_GAINS[kind]}</>}>
+      <Button kind="plein" icon="coffre" shortcut="Entrée" why={strolling(m) ? null : 'Une action à la fois'} onClick={() => send(crew().filter((u) => u.vehicleId === null), { type: 'aller', to, run: false })}>Entrer</Button>
+    </Spot>
+  );
+}
+const EVENT_HELP: Record<StreetEventId, string> = {
+  reglement: 'Deux bandes se tirent dessus. Finis les survivants et ramasse', recrue: 'Chasse ceux qui l\'attaquent : il rejoindra tes recrues, sans frais',
+  voiture_luxe: 'Personne au volant. La serrure prend du temps', vendeur: 'Une arme, en liquide, sans question', indic: 'Il sait où dort une caisse',
+  agression: 'Aide la victime : le quartier s\'en souviendra', descente: 'La police vide la rue. Reste à distance ou profites-en',
+};
+function Happening({ s, place }: { s: GameState; place: Place }) {
+  const e = eventOf(s, place);
+  if (!e) return null;
+  const answer = { type: 'answer_event', eventId: e.id } as const;
+  const paid = e.memo.paye === true;
+  const item = e.kind === 'vendeur' && e.item;
+  return (
+    <Spot name={CITY.events.types[e.kind].name} note={<>{item ? <><b class={`r-${item.rarity} objet-prix`}>{itemData(item.base).name}</b>. </> : null}{paid ? 'C\'est réglé' : EVENT_HELP[e.kind]} <b class="chiffre">{clock(e.endsAt - s.time.now)}</b></>}>
+      {e.cost && !paid && <Button kind="plein" icon={EVENT_ICONS[e.kind]} shortcut="Entrée" command={answer} why={whyNot(s, answer, { cost: e.cost, say: { inutile: 'Plus rien à vendre' } })}>{e.kind === 'indic' ? 'Payer' : 'Acheter'} <Amounts value={e.cost} have={s.resources} /></Button>}
+      {e.kind === 'voiture_luxe' && e.vehicleId !== null && !ride() && <Button kind="plein" icon="monter" shortcut="Entrée" onClick={() => send(crew(), { type: 'monter', vehicle: e.vehicleId! })}>Prendre la voiture</Button>}
+    </Spot>
+  );
+}
+/** Proposée devant la planque ou un relais, seulement quand une camionnette attend. */
+function Delivery({ s, m }: { s: GameState; m: MissionState }) {
+  if (m.kind !== 'sortie' || !nearby(s).all.some((p) => p.kind === 'livraison')) return null;
+  const command = { type: 'start_delivery' } as const;
+  return (
+    <Button icon="stock" command={command} why={whyNot(s, command)} label={`Livraison : ${ACTION_GAINS.livraison}, en ${clock(ACTIONS.livraison.timeLimit)} au plus`}>
+      Livraison <Amounts value={{ money: ACTIONS.livraison.pay, materials: 0, influence: 0, parts: 0 }} sign="+" />
+    </Button>
+  );
+}
+
+// --- En voiture ---------------------------------------------------------------------------
+
+/** Tableau de bord : carrosserie, places, et si la police reconnaît la voiture. */
+export function Dashboard() {
+  const m = useMission(() => {
+    const r = ride();
+    if (!r) return '';
+    const { vehicle: v } = r;
+    return [v.id, Math.ceil(v.hp), v.burnLeft === null ? '' : Math.ceil(v.burnLeft), v.seats.join(), r.driver?.id, v.wanted, v.disguised, v.stolen, Math.round(Math.abs(v.speed) * 3.6), v.goal !== null, store.rev].join('|');
+  });
+  const r = ride();
+  if (!r) return null;
+  const { vehicle: v, crew: men } = r;
+  const data = VEHICLES[v.model];
+  const known = v.wanted && !v.disguised;
+  const low = v.hp <= data.hp * TRAFFIC.damage.smokeAt;
+  return (
+    <div class={`voiture ${v.burnLeft !== null ? 'brule' : ''}`} role="group" aria-label={`En voiture : ${data.name}`}>
+      <div class="voiture-nom"><b>{data.name}</b><small class={known ? 'connue' : 'doux'}>{known ? <><Icon id="gyrophare" /> Reconnue par la police</> : v.disguised ? 'Maquillée' : v.stolen ? 'Volée, pas signalée' : 'En règle'}</small></div>
+      <div class="voiture-etat">
+        {v.burnLeft !== null ? <b class="moins">Elle brûle, descends ! <span class="chiffre">{Math.ceil(v.burnLeft)} s</span></b>
+          : <><span class="homme-ligne"><small class="doux">Carrosserie</small><b class={`chiffre ${low ? 'moins' : ''}`}>{Math.ceil(v.hp)}<small>/{data.hp}</small></b></span><Bar value={v.hp} max={data.hp} tone={low ? 'danger' : 'vie'} label="Carrosserie" /></>}
+      </div>
+      <ol class="sieges" aria-label={`Places : ${v.seats.filter((x) => x !== null).length} sur ${v.seats.length}`}>
+        {v.seats.map((id, i) => {
+          const u = men.find((x) => x.id === id);
+          return <li key={i} class={u ? 'pris' : ''} title={u ? `${u.name}${i ? '' : ', au volant'}` : i ? 'Place libre' : 'Volant libre'}>{i === 0 && <Icon id="volant" />}{u && team(m).indexOf(u) + 1}</li>;
+        })}
+      </ol>
+      <b class="chiffre vitesse">{Math.round(Math.abs(v.speed) * 3.6)}<small>km/h</small></b>
+      {v.burnLeft !== null && <Button kind="plein" icon="descendre" shortcut="P" onClick={() => send(men, { type: 'descendre' })}>Descendre</Button>}
+    </div>
+  );
+}
+
+const placeKey = (p: Place | null) => p && keyOf(p);
 /** Un seul panneau, au-dessus des ordres. Entrée déclenche son premier bouton. */
 export function OnSite() {
   const m = useMission((x, s) => {
     const { main, threat } = nearby(s);
     if (!main && !threat) return '';
     const r = s.resources;
-    return [placeKey(main), placeKey(threat), store.rev, x.stage, x.kind, store.api.view.selectedUnitIds.join(), checkCommand(s, { type: 'extract' }),
+    return [placeKey(main), placeKey(threat), store.rev, x.stage, x.kind, store.api.view.selectedUnitIds.join(), checkCommand(s, { type: 'extract' }), main?.kind === 'commerce' ? JSON.stringify(s.shops[main.ref as ShopId]) : '', ride()?.vehicle.id,
       Math.floor(r.money), Math.floor(r.materials), Math.floor(r.influence), Math.floor(s.time.now), leftBehind(x).length,
       selected().map((u) => inRect(u.pos, x.exitZone)).join()].join('|');
   });
@@ -233,7 +345,12 @@ export function OnSite() {
   if (!main && !threat) return null;
   return (
     <div class="sur-place" key={placeKey(main) ?? 'menace'} role="group" aria-label="Sur place">
-      {main?.kind === 'planque' && <Home s={s} m={m} />}
+      {main?.kind === 'planque' && <Home s={s} m={m} relay={false} />}
+      {main?.kind === 'relais' && <Home s={s} m={m} relay />}
+      {main?.kind === 'commerce' && <Racket s={s} m={m} id={main.ref as ShopId} />}
+      {main?.kind === 'site' && <Site s={s} m={m} id={main.ref as SiteId} />}
+      {main?.kind === 'evenement' && <Happening s={s} place={main} />}
+      {main?.kind === 'livraison' && <Spot name="Livraison" note="Arrête la camionnette ici" />}
       {main?.kind === 'epicerie' && <Shop s={s} m={m} />}
       {main?.kind === 'local' && <Local s={s} id={main.streetId} />}
       {main?.kind === 'rue' && <Turf s={s} id={main.streetId} />}

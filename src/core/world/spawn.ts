@@ -2,7 +2,7 @@
 import { AI, ASSETS, COMBAT, ENEMIES, MISSIONS, type SquadData } from '../../data';
 import { createAiState } from '../ai';
 import { createUnit } from '../combat';
-import { createItem, enemyStats, manStats } from '../economy';
+import { createItem, enemyStats, manStats, reserveMult } from '../economy';
 import { distance, headingTo, isActive, itemById, manById, newId, rectCenter } from '../query';
 import {
   type AccessoryId, type AiRole, type AssetId, type CellRect, type EnemyId, type EntityId, type GangId, type Faction, type HeldWeaponId,
@@ -34,14 +34,17 @@ export function spawnTeam(ctx: SimContext, mission: MissionState, manIds: Entity
     };
     const weapon = itemById(state, man.equipment.arme);
     const accessory = itemById(state, man.equipment.accessoire);
-    addUnit(ctx, mission, createUnit(ctx, {
+    const unit = createUnit(ctx, {
       faction: 'equipe', manId, enemy: null, name: man.name, model: man.model,
       pos: freeSpot(state, ctx.map, wanted, anchor(ctx, mission)), heading,
       stats: manStats(state, manId),
       weapon: weapon ? (weapon.base as HeldWeaponId) : 'poings',
       accessory: accessory ? (accessory.base as AccessoryId) : null,
       dropItem: null, ai: null,
-    }));
+    });
+    // Armurerie de la planque : plus de cartouches au départ.
+    unit.weapon.reserve = Math.round(unit.weapon.reserve * reserveMult(state));
+    addUnit(ctx, mission, unit);
   });
 }
 
@@ -179,6 +182,11 @@ export function spawnGroup(
   squad.forEach((enemy, i) => { spawnEnemy(ctx, mission, enemy, role, entries[i % entries.length], home, home); });
   ctx.emit({ type: 'reinforcements_arrived', faction, count: squad.length, pos: { ...entries[0] } });
   return true;
+}
+
+/** Où créer l'équipage d'un véhicule : plus loin sur la chaussée, pour que sa place reste libre jusqu'à ce qu'il monte. */
+export function crewSpot(pos: Vec2, heading: number): Vec2 {
+  return { x: pos.x + Math.sin(heading) * 9, z: pos.z + Math.cos(heading) * 9 };
 }
 
 /** Pose un objet s'il ne tombe sur personne et sur aucun conteneur. */

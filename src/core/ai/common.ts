@@ -1,10 +1,11 @@
 /** Outils communs de l'IA : mémoire, ordres, déplacements, couverture, connaissances du groupe. */
-import { AI, COMBAT, ENEMIES, MEN, MISSIONS, WEAPONS } from '../../data';
+import { AI, COMBAT, ENEMIES, GANGS, MEN, MISSIONS, WEAPONS, type AiData } from '../../data';
 import { giveOrder } from '../combat';
-import { angleDelta, areHostile, cellCenter, distance, headingTo, inRect, isActive, rectCenter, toCell, unitById } from '../query';
+import { angleDelta, areHostile, cellCenter, distance, headingTo, inRect, isActive, rectCenter, toCell } from '../query';
 import type {
-  AiState, Cell, EntityId, EventOf, MissionState, Order, SimContext, StreetId, Unit, Vec2,
+  AiState, Cell, EntityId, EventOf, GangId, MissionState, Order, SimContext, StreetId, Unit, Vec2,
 } from '../types';
+import type { Feud } from './feud';
 import { coverAgainst, findCover, findPath, isWalkable, lineOfSight } from '../world';
 
 export type AiUnit = Unit & { ai: AiState };
@@ -18,6 +19,16 @@ export interface Brain {
   units: AiUnit[];
   /** Toutes les unités debout, équipe comprise. */
   active: Unit[];
+  byId: ReadonlyMap<EntityId, Unit>;
+  /** Effet du temps qu'il fait sur la vue et l'ouïe. 1 en mission du menu. */
+  sight: number;
+  noise: number;
+  /** Bagarres écrites par `city` : à qui chaque homme en veut. Vide hors sortie. */
+  feuds: ReadonlyMap<EntityId, Feud>;
+}
+/** Comme `unitById`, sans parcourir la liste. */
+export function find(b: Brain, id: EntityId | null | undefined): Unit | null {
+  return (id !== null && id !== undefined && b.byId.get(id)) || null;
 }
 
 export interface Sighting { unitId: EntityId; pos: Vec2; at: number }
@@ -32,6 +43,8 @@ const STUCK_MOVE = 0.15;
 const STUCK_THINKS = 4;
 const COVER_CANDIDATES = 14;
 const PATH_SAMPLES = 8;
+/** En ville, chemins essayés au plus par point au hasard. */
+const TOWN_PATHS = 3;
 /** Écart de regard, en radians, en dessous duquel on fait déjà face. */
 const FACING = Math.PI / 6;
 
@@ -45,9 +58,9 @@ export function contested(b: Brain, streetId: StreetId): boolean {
   const { kind } = b.mission;
   return b.mission.streetId === streetId && (kind === 'prise' || kind === 'defense');
 }
-/** Même camp. En ville, le gang de chaque rue ne répond que de sa rue. */
+/** Même camp : même gang, et en ville la même rue. */
 export function sameSide(b: Brain, u: AiUnit, o: AiUnit): boolean {
-  return o.faction === u.faction && (u.faction !== 'gang' || !inTown(b) || o.ai.streetId === u.ai.streetId);
+  return o.faction === u.faction && (u.faction !== 'gang' || (o.gang === u.gang && (!inTown(b) || o.ai.streetId === u.ai.streetId)));
 }
 function fromStreet(b: Brain, u: AiUnit, p: Vec2): number {
   return distance(p, rectCenter(b.ctx.map.streets[u.ai.streetId].captureZone));
@@ -96,16 +109,30 @@ export function setTask(u: AiUnit, task: Task | null): void {
 
 // --- Personnalité, tirée des données de l'ennemi et de son arme ----------------
 
+/** Caractère d'un gang : `ai.json`, avec les valeurs de `gangs.json` par-dessus. */
+const TUNED = Object.fromEntries(
+  Object.entries(GANGS).map(([id, gang]) => [id, { ...AI, ...gang.ai }]),
+) as Record<GangId, AiData>;
+export function tuneOf(gang: GangId | null): AiData {
+  return gang ? TUNED[gang] : AI;
+}
+export function tune(u: Unit): AiData {
+  return tuneOf(u.gang);
+}
+
 export interface Profile { melee: boolean; boss: boolean; burst: boolean; closeRange: boolean; range: number }
 export function profile(u: Unit): Profile {
   const w = WEAPONS[u.weapon.id];
+  const range = (w.rangeBest + w.rangeMax) / 2;
+  const mult = u.gang ? GANGS[u.gang].preferredRangeMult : 1;
   return {
     melee: w.melee,
     boss: u.enemy !== null && ENEMIES[u.enemy].boss,
     burst: w.burst > 1,
     closeRange: !w.melee && w.rangeBest < WEAPONS.pistolet.rangeBest,
     // Distance de tir confortable : à mi-chemin entre portée idéale et portée maximale.
-    range: (w.rangeBest + w.rangeMax) / 2,
+    // Un gang patient tire de plus loin, sans dépasser ce que l'arme et l'œil permettent.
+    range: mult > 1 ? Math.min(range * mult, w.rangeMax, COMBAT.vision.range) : range * mult,
   };
 }
 /** Temps de réaction : plus l'homme tire bien, plus il est vif. */
@@ -147,6 +174,8 @@ function sameOrder(a: Order | null, o: Order): boolean {
 }
 /** Donne l'ordre s'il change quelque chose. Faux s'il est refusé. */
 export function act(b: Brain, u: AiUnit, order: Order): boolean {
+  // À bord, tout autre ordre ferait descendre. Les passagers tirent d'eux-mêmes.
+  if (u.vehicleId !== null && order.type !== 'conduire' && order.type !== 'descendre') return false;
   if (sameOrder(u.order, order)) return true;
   if ((order.type === 'aller' || order.type === 'couvrir') && tooFar(b, u, order.to)
     && fromStreet(b, u, order.to) > fromStreet(b, u, u.pos)) return false;
@@ -227,17 +256,21 @@ export function randomSpot(b: Brain, around: Vec2, radius: number, reachable: bo
   const { state, map, rng } = b.ctx;
   const c = toCell(around);
   const r = Math.max(1, Math.round(radius));
+  let paths = inTown(b) ? TOWN_PATHS : Infinity;
   for (let i = 0; i < 10; i++) {
     const cell = { cx: c.cx + rng.int(-r, r), cz: c.cz + rng.int(-r, r) };
     const p = cellCenter(cell);
     if (!inRect(p, b.mission.area) || !isWalkable(state, map, cell) || inFire(b, p)) continue;
     if (distance(p, around) < 1.5) continue;
-    if (reachable && !findPath(state, map, around, p)) continue;
+    if (reachable && !findPath(state, map, around, p)) {
+      if (--paths <= 0) return null;
+      continue;
+    }
     return p;
   }
   return null;
 }
-function taken(b: Brain, u: AiUnit, p: Vec2): boolean {
+export function taken(b: Brain, u: AiUnit, p: Vec2): boolean {
   return b.active.some((o) => o.id !== u.id
     && (distance(o.pos, p) < 0.8 || (o.faction === u.faction && o.order?.type === 'couvrir' && distance(o.order.to, p) < 0.8)));
 }
@@ -338,7 +371,7 @@ export function knownThreats(b: Brain, u: AiUnit): Sighting[] {
       if (b.now - s.at > AI.police.loseTrackAfter) continue;
       const old = byId.get(s.unitId);
       if (old && old.at >= s.at) continue;
-      const target = unitById(b.ctx.state, s.unitId);
+      const target = find(b, s.unitId);
       if (target && isActive(target) && areHostile(u, target)) byId.set(s.unitId, s);
     }
   }
@@ -358,12 +391,12 @@ export function clearSighting(b: Brain, u: AiUnit, s: Sighting): void {
 /** Cible vue au dernier regard. */
 export function visibleTarget(b: Brain, u: AiUnit): Unit | null {
   if (b.now - num(u, 'voitA', -Infinity) > AI.thinkInterval) return null;
-  const target = unitById(b.ctx.state, num(u, 'voit', -1));
+  const target = find(b, num(u, 'voit', -1));
   return target && isActive(target) ? target : null;
 }
 export function outOfAmmo(u: Unit): boolean {
   return !WEAPONS[u.weapon.id].melee && u.weapon.ammo <= 0 && u.weapon.reserve <= 0;
 }
 export function overwhelmed(u: Unit): boolean {
-  return u.stress >= COMBAT.stress.panicThreshold && u.hp < u.stats.maxHp * AI.retreatHpFraction;
+  return u.stress >= COMBAT.stress.panicThreshold && u.hp < u.stats.maxHp * tune(u).retreatHpFraction;
 }

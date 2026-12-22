@@ -1,17 +1,22 @@
 /** Jauge de recherche et arrivées de la police. */
 import { AI, MISSIONS, POLICE } from '../../data';
-import { clamp, isActive, unitById } from '../query';
-import type { EventOf, GameEvent, GameState, MissionState, PoliceState, SimContext } from '../types';
-import { addProp, countFaction, spawnGroup, squadList } from './spawn';
+import { clamp, isActive, streetAt, unitById } from '../query';
+import type { EventOf, GameEvent, MissionState, PoliceState, SimContext } from '../types';
+import { aboard, countPatrol, isOurs, isPatrol, noteRaids, sendCars, stepRoadblocks } from './patrol';
+import { addProp, spawnGroup, squadList } from './spawn';
 
 type HeatCause = EventOf<'heat_changed'>['cause'];
 
+/** Les missions lancées du menu gardent la police de la V1. */
+const MENU_MAX_LEVEL = 2;
+
 function updateLevel(ctx: SimContext): void {
-  const police = ctx.state.police;
+  const { police, mission } = ctx.state;
+  const max = mission && !mission.sortie ? Math.min(POLICE.maxLevel, MENU_MAX_LEVEL) : POLICE.maxLevel;
   const from = police.level;
   let to = 0;
   for (const l of POLICE.levels) {
-    if (l.level > POLICE.maxLevel) continue;
+    if (l.level > max) continue;
     // Pour redescendre, il faut passer nettement sous le seuil : le niveau ne clignote pas.
     const threshold = l.level <= from ? l.threshold - POLICE.decay.levelDownMargin : l.threshold;
     if (police.heat >= threshold) to = Math.max(to, l.level);
@@ -55,7 +60,7 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
   const { state } = ctx;
   const mission = state.mission;
   const police = state.police;
-  let shots = 0, deaths = 0, witnesses = 0;
+  let shots = 0, deaths = 0, witnesses = 0, thefts = 0, crashes = 0, robbery = 0;
   if (mission) {
     for (const e of events) {
       if (e.type === 'shot') {
@@ -66,27 +71,59 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
         deaths += victimHeat(ctx, mission, e);
       } else if (e.type === 'witness_reported') {
         witnesses += POLICE.heat.witness;
+      } else if (e.type === 'crowd_reported') {
+        witnesses += POLICE.heat.crowdReport;
+      } else if (e.type === 'vehicle_boarded') {
+        // Une seule fois par voiture, même si toute l'équipe y monte.
+        if (e.stolen && isOurs(ctx, e.unitId) && once(mission, `vol_${e.vehicleId}`)) thefts += e.seen ? POLICE.heat.carTheftSeen : POLICE.heat.carTheft;
+      } else if (e.type === 'unit_run_over') {
+        if (isOurs(ctx, e.driverId) && !isOurs(ctx, e.unitId)) crashes += POLICE.heat.runOver;
+      } else if (e.type === 'vehicle_hit') {
+        if (isOurs(ctx, e.attackerId)) mission.memo[`touche_${e.vehicleId}`] = true;
+      } else if (e.type === 'vehicle_exploded') {
+        if (mission.memo[`touche_${e.vehicleId}`]) crashes += POLICE.heat.explosion;
+        delete mission.memo[`touche_${e.vehicleId}`];
+      } else if (e.type === 'unit_hit') {
+        const victim = isOurs(ctx, e.attackerId) ? unitById(state, e.unitId) : null;
+        if (victim?.enemy === 'convoyeur' && once(mission, `convoi_${victim.id}`)
+          && !mission.units.some((u) => u !== victim && u.enemy === 'convoyeur' && mission.memo[`convoi_${u.id}`])) robbery += POLICE.heat.armoredTruck;
       }
     }
   }
   if (shots) addHeat(ctx, shots, 'tir');
   if (deaths) addHeat(ctx, deaths, 'mort');
   if (witnesses) addHeat(ctx, witnesses, 'temoin');
+  if (thefts) addHeat(ctx, thefts, 'vol');
+  if (crashes) addHeat(ctx, crashes, 'accident');
+  if (robbery) addHeat(ctx, robbery, 'mission');
 
-  police.unseenFor = mission && seenByPolice(state, mission) ? 0 : police.unseenFor + ctx.dt;
+  if (mission?.sortie) noteRaids(ctx, mission);
+  police.unseenFor = mission && seenByPolice(ctx, mission) ? 0 : police.unseenFor + ctx.dt;
   // Une patrouille en route ne fait pas demi-tour : la jauge ne baisse qu'après son passage.
   const coming = typeof mission?.memo.police_a === 'number';
   if (police.heat > 0 && !coming && police.unseenFor >= POLICE.decay.unseenDelay) {
     const rate = !mission ? POLICE.decay.perSecondHideout
       : mission.kind === 'sortie' ? MISSIONS.sortie.heatDecay : POLICE.decay.perSecondMission;
-    addHeat(ctx, -rate * ctx.dt, 'baisse');
+    // Au volant et hors de vue, on sème la police plus vite.
+    const fled = mission?.sortie && aboard(ctx, mission).all ? POLICE.pursuit.unseenDecayMult : 1;
+    addHeat(ctx, -rate * fled * ctx.dt, 'baisse');
   }
 }
 
-function seenByPolice(state: GameState, mission: MissionState): boolean {
+function once(mission: MissionState, key: string): boolean {
+  if (mission.memo[key]) return false;
+  mission.memo[key] = true;
+  return true;
+}
+
+function seenByPolice(ctx: SimContext, mission: MissionState): boolean {
+  const { state } = ctx;
+  // Dans une voiture qu'elle ne reconnaît pas, il faut que l'agent ait vraiment repéré l'équipe.
+  const car = aboard(ctx, mission);
+  const hidden = car.all && !car.known;
   for (const u of mission.units) {
-    if (u.faction !== 'police' || !isActive(u)) continue;
-    if (u.visible) return true;
+    if (!isPatrol(mission, u) || !isActive(u)) continue;
+    if (u.visible && !hidden) return true;
     const seen = u.ai?.lastSeen;
     if (seen && state.time.now - seen.at <= 2 * AI.thinkInterval) return true;
   }
@@ -96,6 +133,7 @@ function seenByPolice(state: GameState, mission: MissionState): boolean {
 /** Programme et fait arriver les patrouilles selon le niveau. Notes : `mission.memo.police_*`. */
 export function stepPolice(ctx: SimContext, mission: MissionState): void {
   const { memo } = mission;
+  if (mission.sortie && ctx.state.time.tick % 10 === 0) stepRoadblocks(ctx, mission);
   const level = ctx.state.police.level;
   // En ville, la patrouille passe même au calme : elle cherche l'équipe.
   if (mission.stage === 'approche' && !mission.sortie) return;
@@ -118,7 +156,7 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
     if (level > Number(memo.police_niveau ?? 0) && used === 0) {
       const at = mission.elapsed + data.arrivalDelay;
       memo.police_a = planned === null ? at : Math.min(planned, at);
-    } else if (planned === null && countFaction(mission, 'police') < squad.length && !lost) {
+    } else if (planned === null && countPatrol(mission) < squad.length && !lost) {
       memo.police_a = mission.elapsed + (used ? data.waveInterval : data.arrivalDelay);
     }
   }
@@ -129,13 +167,17 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
     return;
   }
 
-  const street = ctx.map.streets[mission.streetId];
-  // En balade, ils viennent là où est l'équipe ; sinon, là où elle a agi.
-  const lead = mission.kind === 'sortie' ? mission.units.find((u) => u.faction === 'equipe' && isActive(u)) : null;
+  // En balade, ou si l'action roule, ils viennent là où est l'équipe ; sinon, là où elle a agi.
+  const moving = mission.kind === 'sortie' || mission.kind === 'livraison' || mission.kind === 'fourgon';
+  const lead = moving ? mission.units.find((u) => u.faction === 'equipe' && isActive(u)) : null;
   const crime = lead ? { ...lead.pos } : { x: Number(memo.lieu_x), z: Number(memo.lieu_z) };
+  const street = ctx.map.streets[lead && mission.sortie ? streetAt(ctx.map, lead.pos) : mission.streetId];
+  let driven = 0;
   if (mission.sortie) {
+    driven = sendCars(ctx, mission, squad, level, crime);
+    const walking = squad.slice(driven);
     // En ville, une patrouille qui ne trouve pas d'entrée hors de vue attend, sans que la vague soit perdue.
-    if (!spawnGroup(ctx, mission, squad, 'police', street.policeSpawns, data.cars, crime, 'police')) return;
+    if (walking.length && !spawnGroup(ctx, mission, walking, 'police', street.policeSpawns, data.cars, crime, 'police') && !driven) return;
   }
   memo.police_a = null;
   memo[usedKey] = used + 1;
@@ -146,7 +188,8 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
     return wanted - mission.props.filter((p) => p.asset === asset
       && slots.some((s) => s.rect.cx === p.rect.cx && s.rect.cz === p.rect.cz)).length;
   };
-  let cars = missing('voiture_police', data.cars);
+  // Venus en voiture : pas de voiture de décor en plus.
+  let cars = driven ? 0 : missing('voiture_police', data.cars);
   for (const slot of street.policeCarSlots) if (cars > 0 && addProp(ctx, mission, 'voiture_police', slot)) cars--;
   let blocks = missing('barrage_police', data.roadblocks);
   for (const slot of street.roadblockSlots) if (blocks > 0 && addProp(ctx, mission, 'barrage_police', slot)) blocks--;

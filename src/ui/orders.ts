@@ -3,7 +3,10 @@ import type { PickResult, ViewState } from '../app/api';
 import { isActive, unitById } from '../core/query';
 import type { EntityId, MissionState, Order, Unit } from '../core/types';
 import { GEAR, WEAPONS } from '../data';
+import { carAt, goHome, moveTo, nearestCar, ride, riding, shooters, whyNotBoard } from './cars';
+import type { IconId } from './icons';
 import { store } from './store';
+import { itemData } from './text';
 
 export type PendingId = NonNullable<ViewState['pendingOrder']>;
 
@@ -47,7 +50,8 @@ export const send = (units: Unit[], order: Order): void => {
 };
 export const isPanicked = (u: Unit): boolean => u.memo.panic === true;
 const isGun = (u: Unit): boolean => !WEAPONS[u.weapon.id].melee;
-const hasMolotov = (u: Unit): boolean => u.accessory === 'molotov' && u.accessoryUses > 0;
+/** Molotov ou fumigène. */
+export const canThrow = (u: Unit): boolean => u.accessory !== null && GEAR.accessories[u.accessory].throwRange > 0 && u.accessoryUses > 0;
 const hasKit = (u: Unit): boolean => u.accessory === 'trousse_soins' && u.accessoryUses > 0;
 const isHurt = (u: Unit): boolean => u.hp < u.stats.maxHp || u.wounds.jambe + u.wounds.bras + u.wounds.torse > 0;
 /** Sans trousse, on peut seulement stabiliser un homme à terre ou panser un saignement. */
@@ -58,7 +62,7 @@ function canHeal(units: Unit[], target: Unit): boolean {
 }
 
 /** Ce que ferait un clic droit ici : sert au clic et à l'infobulle. */
-export type Intent = 'tirer' | 'soigner' | 'porter' | 'ramasser' | 'aller' | null;
+export type Intent = 'monter' | 'tirer' | 'soigner' | 'porter' | 'ramasser' | 'aller' | null;
 export function intentAt(pick: PickResult): Intent {
   const state = store.api.getState();
   if (!state?.mission || !selected().length) return null;
@@ -72,6 +76,9 @@ export function intentAt(pick: PickResult): Intent {
   }
   const box = state.mission.containers.find((c) => c.id === pick.containerId);
   if (box && !box.opened) return 'ramasser';
+  const car = carAt(pick);
+  // Déjà à bord : un clic sur sa propre voiture ne fait rien d'autre que conduire.
+  if (car && !riding(selected()) && !whyNotBoard(state.mission, car)) return 'monter';
   return pick.ground ? 'aller' : null;
 }
 
@@ -85,7 +92,7 @@ export function orderAt(kind: PendingId, pick: PickResult, run = false): boolean
   switch (kind) {
     case 'aller':
       if (!point) return false;
-      send(units, { type: 'aller', to: point, run });
+      moveTo(units, point, run);
       return true;
     case 'couvrir':
       if (!point) return false;
@@ -93,16 +100,17 @@ export function orderAt(kind: PendingId, pick: PickResult, run = false): boolean
       return true;
     case 'tirer':
       if (!target || target.faction === 'equipe' || !target.visible || !isActive(target)) return false;
-      send(units, { type: 'tirer', targetId: target.id });
+      if (!shooters(units).length) return false;
+      send(shooters(units), { type: 'tirer', targetId: target.id });
       return true;
     case 'supprimer': {
-      const guns = units.filter(isGun);
+      const guns = shooters(units).filter(isGun);
       if (!point || !guns.length) return false;
       send(guns, { type: 'supprimer', at: target?.visible ? { ...target.pos } : point });
       return true;
     }
     case 'lancer': {
-      const throwers = units.filter(hasMolotov);
+      const throwers = units.filter(canThrow);
       if (!point || !throwers.length) return false;
       send(throwers, { type: 'lancer', at: target?.visible ? { ...target.pos } : point });
       return true;
@@ -121,15 +129,18 @@ export function orderAt(kind: PendingId, pick: PickResult, run = false): boolean
       send(units, { type: 'ramasser', containerId: box.id });
       return true;
     }
-    case 'monter':
-      if (pick.vehicle == null) return false;
-      send(units, { type: 'monter', vehicle: pick.vehicle });
+    case 'monter': {
+      const car = carAt(pick);
+      if (!car || whyNotBoard(state.mission, car)) return false;
+      send(units.filter((u) => u.vehicleId !== car.id), { type: 'monter', vehicle: car.id });
       return true;
+    }
   }
 }
 
 export interface OrderDef {
-  id: PendingId | 'recharger' | 'attendre' | 'fuir' | 'deposer' | 'mode';
+  id: PendingId | 'recharger' | 'attendre' | 'fuir' | 'deposer' | 'mode' | 'descendre';
+  icon?: IconId;
   name: string;
   help: string;
   code: string;
@@ -145,20 +156,36 @@ export const ORDERS: OrderDef[] = [
   { id: 'couvrir', name: 'Se couvrir', help: 'Rejoint l\'abri près du clic et s\'accroupit. Un abri bas ne protège qu\'accroupi.', code: 'KeyC', key: 'C', aim: true, why: () => null },
   { id: 'tirer', name: 'Tirer', help: 'Clic droit sur un ennemi.', code: 'KeyF', key: 'F', aim: true, why: () => null },
   { id: 'supprimer', name: 'Suppression', help: 'Cloue l\'ennemi au sol et lui fait perdre son calme.', code: 'KeyX', key: 'X', aim: true, why: (u) => some(u, isGun, 'Il faut une arme à feu') },
-  { id: 'lancer', name: 'Lancer', help: `Cocktail Molotov, ${GEAR.accessories.molotov.throwRange} m au plus.`, code: 'KeyV', key: 'V', aim: true, why: (u) => some(u, hasMolotov, 'Aucun Molotov') },
+  { id: 'lancer', name: 'Lancer', help: 'Molotov : chasse l\'ennemi de son abri. Fumigène : coupe la vue.', code: 'KeyV', key: 'V', aim: true, why: (u) => some(u, canThrow, 'Rien à lancer') },
   { id: 'soigner', name: 'Soigner', help: 'Sans trousse, on peut seulement stabiliser ou arrêter un saignement.', code: 'KeyT', key: 'T', aim: true, why: (u) => (team().some((t) => canHeal(u, t)) ? null : team().some((t) => t.life === 'a_terre' || (isActive(t) && isHurt(t))) ? 'Il faut une trousse de soins' : 'Personne à soigner') },
   { id: 'porter', name: 'Porter', help: 'Ramène un homme à terre vers la sortie.', code: 'KeyB', key: 'B', aim: true, why: () => (team().some((t) => t.life === 'a_terre' && !t.carriedBy) ? null : 'Personne à terre') },
   { id: 'ramasser', name: 'Fouiller', help: 'Clic droit sur une caisse, un coffre ou un corps.', code: 'KeyH', key: 'H', aim: true, why: () => (mission()?.containers.some((c) => !c.opened) ? null : 'Rien à fouiller') },
   { id: 'recharger', name: 'Recharger', help: 'Remplit le chargeur avant d\'en avoir besoin.', code: 'KeyR', key: 'R', aim: false, why: (u) => some(u, (x) => isGun(x) && x.weapon.ammo < x.weapon.magSize && x.weapon.reserve > 0, u.some(isGun) ? 'Chargeur plein ou plus de réserve' : 'Pas d\'arme à feu') },
   { id: 'mode', name: 'Feu libre', help: 'Libre : ils restent discrets pendant l\'approche, puis ripostent dès l\'alerte. Retenu : ils ne tirent jamais sans ordre, même sous le feu.', code: 'KeyN', key: 'N', aim: false, why: () => null },
   { id: 'attendre', name: 'Halte', help: 'Annule l\'ordre en cours et tient la position.', code: 'KeyJ', key: 'J', aim: false, why: () => null },
+  { id: 'monter', name: 'Monter', help: 'La voiture la plus proche, ou clic droit sur une autre. Un témoin du vol prévient la police.', code: 'KeyP', key: 'P', aim: true, why: () => (mission()?.sortie ? null : 'Seulement pendant une sortie en ville') },
   { id: 'fuir', name: 'Repli', help: 'Court vers la zone de sortie.', code: 'KeyK', key: 'K', aim: false, why: () => null },
 ];
 
 /** « Porter » devient « Déposer » quand la sélection porte quelqu'un. */
 export function resolveOrder(def: OrderDef, units: Unit[]): OrderDef {
+  if (riding(units)) {
+    const driver = ride()?.driver;
+    switch (def.id) {
+      case 'aller': return { ...def, name: 'Conduire', icon: 'volant', help: 'Clic droit sur la carte : la voiture suit les rues. Au clavier, les touches de la caméra tiennent le volant.' };
+      case 'attendre': return { ...def, name: 'S\'arrêter', help: 'Freine et attend.', why: () => (driver ? null : 'Personne au volant') };
+      case 'fuir': return { ...def, name: 'Rentrer', help: 'Roule vers la planque ou le relais le plus proche.' };
+      case 'monter': return { ...def, id: 'descendre', name: 'Descendre', help: 'Dès que la voiture est presque arrêtée.', aim: false, why: () => null };
+      case 'tirer': case 'supprimer': return { ...def, help: `${def.help} Les passagers tirent par les fenêtres, moins bien.`, why: (u) => (shooters(u).some(isGun) ? null : 'Le conducteur ne tire pas') };
+      default: return def;
+    }
+  }
   if (mission()?.sortie) {
-    if (def.id === 'fuir') return { ...def, help: 'Court vers la planque.' };
+    if (def.id === 'fuir') return { ...def, help: 'Court vers la planque, ou le relais le plus proche.' };
+    if (def.id === 'lancer') {
+      const held = units.find(canThrow)?.accessory;
+      if (held) return { ...def, help: `${itemData(held).name}, ${GEAR.accessories[held].throwRange} m au plus.` };
+    }
     if (def.id === 'mode') return { ...def, help: 'Libre : ils ripostent, mais ne tirent jamais d\'eux-mêmes sur quelqu\'un qui n\'est pas déjà hostile, ni sur un fuyard. Retenu : jamais sans ordre, même sous le feu.' };
     if (def.id === 'porter' && !units.some((u) => u.carrying !== null)) return { ...def, help: 'Ramené à la planque, un homme à terre est sauvé.' };
   }
@@ -178,6 +205,15 @@ export function triggerOrder(base: OrderDef): void {
   if (why) { store.sound('refus'); store.toast(why, 'mauvais'); return; }
   const { view } = store.api;
   store.sound('clic');
+  if (def.id === 'monter') {
+    const car = nearestCar(units);
+    if (car) {
+      view.pendingOrder = null;
+      send(units, { type: 'monter', vehicle: car.id });
+      store.notify();
+      return;
+    }
+  }
   if (def.aim) {
     view.pendingOrder = view.pendingOrder === def.id ? null : (def.id as PendingId);
     store.notify();
@@ -187,9 +223,15 @@ export function triggerOrder(base: OrderDef): void {
   if (def.id === 'mode') {
     const mode = units.every((u) => u.fireMode === 'libre') ? 'retenu' : 'libre';
     store.dispatch({ type: 'set_fire_mode', unitIds: units.map((u) => u.id), mode });
-  } else if (def.id === 'fuir') send(units, { type: 'fuir', to: null });
+  } else if (def.id === 'fuir') goHome(units);
+  else if (def.id === 'descendre') send(units, { type: 'descendre' });
   else if (def.id === 'deposer') send(units.filter((u) => u.carrying !== null), { type: 'deposer' });
   else if (def.id === 'recharger') send(units.filter(isGun), { type: 'recharger' });
-  else if (def.id === 'attendre') send(units, { type: 'attendre' });
+  else if (def.id === 'attendre') {
+    const car = ride();
+    // S'arrêter : la destination devient l'endroit où l'on est.
+    if (riding(units) && car?.driver) send([car.driver], { type: 'conduire', to: { ...car.vehicle.pos } });
+    send(units.filter((u) => u.vehicleId === null), { type: 'attendre' });
+  }
   store.notify();
 }

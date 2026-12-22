@@ -1,16 +1,24 @@
 /** Commandes d'`economy` : un seul contrôle, partagé par l'interface et par l'application. */
-import { MEN } from '../../data';
+import { MEN, WEAPONS } from '../../data';
 import { canAfford, itemById, manById, noCost, ownerOf } from '../query';
 import {
   BUSINESS_IDS,
-  type Cost, type EconomyCommand, type EntityId, type GameState, type RejectReason, type SimContext, type SlotId,
+  type Cost, type EconomyCommand, type EntityId, type GameState, type Man, type RejectReason, type SimContext, type SlotId,
   type UnlockId,
 } from '../types';
 import { businessUpgradeCost, canCollect, collect, roomUpgradeCost } from './business';
-import { countWeapons, dismantleYield, rerollBonus, rerollCost } from './items';
+import { applyGarage, checkGarage } from './garage';
+import { countWeapons, dismantleYield, isWeapon, rerollBonus, rerollCost } from './items';
 import { hire, isManAvailable, maxMen, removeMan, speedUpHealing } from './men';
 import { claimMilestone } from './milestones';
 import { gain, pay } from './resources';
+
+/** Un bouclier prend une main : aucune arme longue avec. `slot` et `itemId` : le changement prévu. */
+function clashes(state: GameState, man: Man, slot: SlotId, itemId: EntityId | null): boolean {
+  const worn = { ...man.equipment, [slot]: itemId };
+  const weapon = itemById(state, worn.arme)?.base;
+  return itemById(state, worn.accessoire)?.base === 'bouclier' && weapon !== undefined && isWeapon(weapon) && WEAPONS[weapon].twoHanded;
+}
 
 const partsCost = (parts: number): Cost => ({ ...noCost(), parts });
 
@@ -37,7 +45,10 @@ export function checkEconomyCommand(state: GameState, command: EconomyCommand): 
       if (command.itemId !== null) {
         const item = itemById(state, command.itemId);
         if (!item) return 'introuvable';
-        if (item.slot !== command.slot) return 'objet_incompatible';
+        if (item.slot !== command.slot || clashes(state, man, command.slot, item.id)) return 'objet_incompatible';
+        // Échange : l'autre homme reçoit ce que celui-ci portait.
+        const other = ownerOf(state, item.id);
+        if (other && other !== man && clashes(state, other, command.slot, man.equipment[command.slot])) return 'objet_incompatible';
       }
       return man.equipment[command.slot] === command.itemId ? 'inutile' : null;
     }
@@ -76,11 +87,10 @@ export function checkEconomyCommand(state: GameState, command: EconomyCommand): 
       const { status } = state.milestones[command.milestoneId];
       return status === 'atteint' ? null : status === 'recu' ? 'inutile' : 'pas_encore_disponible';
     }
-    // V2, voitures gardées à la planque : à écrire par dev-economie.
     case 'disguise_vehicle':
     case 'repair_vehicle':
     case 'sell_vehicle':
-      return state.garage.some((v) => v.id === command.vehicleId) ? 'pas_encore_disponible' : 'introuvable';
+      return checkGarage(state, command);
   }
 }
 
@@ -164,6 +174,10 @@ export function applyEconomyCommand(ctx: SimContext, command: EconomyCommand): R
     case 'claim_milestone':
       claimMilestone(ctx, command.milestoneId);
       break;
+    case 'disguise_vehicle':
+    case 'repair_vehicle':
+    case 'sell_vehicle':
+      return applyGarage(ctx, command);
   }
   return null;
 }

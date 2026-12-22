@@ -6,13 +6,16 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Frame, GameApi, UiSound } from '../app/api';
-import type { Command, EntityId, GameState, MilestoneId, MissionKind, MissionState, StreetId } from '../core/types';
+import type { Command, DistrictId, EntityId, GameState, MilestoneId, MissionKind, MissionState, StreetId } from '../core/types';
 
 export type PanelId = 'ville' | 'planque' | 'hommes' | 'stock' | 'jalons';
 export const PANEL_ORDER: PanelId[] = ['ville', 'planque', 'hommes', 'stock', 'jalons'];
 
 export interface Toast { id: number; text: string; tone: 'info' | 'bon' | 'mauvais' }
-export interface Announce { id: number; title: string; detail: string; tone: 'neutre' | 'gang' | 'police' | 'equipe' | 'accent' }
+/** 3 : vie d'un homme, fin d'une action, police. 2 : tournant du combat. 1 : le reste. */
+export type Rank = 1 | 2 | 3;
+export interface Announce { id: number; title: string; detail: string; tone: 'neutre' | 'gang' | 'police' | 'equipe' | 'accent'; rank: Rank; born: number }
+export type GuideId = 'volant' | 'ville';
 export interface ModalSpec {
   title: string;
   body: () => ComponentChildren;
@@ -20,7 +23,8 @@ export interface ModalSpec {
   dismissable?: boolean;
   wide?: boolean;
 }
-export interface Prep { kind: MissionKind; streetId: StreetId }
+/** `streetId` d'une sortie : la rue de départ, planque ou relais. */
+export interface Prep { kind: MissionKind; streetId: StreetId; vehicleId?: EntityId | null }
 
 export interface LocalState {
   screen: 'chargement' | 'menu' | 'jeu';
@@ -34,6 +38,12 @@ export interface LocalState {
   toasts: Toast[];
   announce: Announce | null;
   saveError: string | null;
+  /** Grande carte ouverte. */
+  mapOpen: boolean;
+  guide: GuideId | null;
+  /** Quartier montré dans le panneau Ville, et partie de la planque. */
+  district: DistrictId;
+  rooms: 'pieces' | 'garage';
   /** Jalons gagnés depuis le début de la mission, pour le bilan. */
   won: MilestoneId[];
   /** Dernier bonus relancé, pour montrer l'avant et l'après. */
@@ -43,12 +53,14 @@ export interface LocalState {
 const initialLocal = (): LocalState => ({
   screen: 'chargement', loading: 0, panel: null, prep: null, squad: [], manId: null, itemId: null,
   modals: [], toasts: [], announce: null, saveError: null, won: [], reroll: null,
+  mapOpen: false, guide: null, district: 'banlieue', rooms: 'pieces',
 });
 
 /** Changements gérés par les clés de chaque composant : inutile de tout réveiller pour eux. */
 const NOISE = new Set([
   'shot', 'dry_fire', 'melee', 'thrown', 'unit_hit', 'unit_suppressed', 'heat_changed', 'bark', 'order_given',
   'reload_started', 'reload_finished', 'fire_started', 'fire_ended', 'enemy_spotted',
+  'horn', 'skid', 'vehicle_hit', 'vehicle_crashed', 'crowd_scared', 'walker_promoted', 'smoke_started', 'smoke_ended', 'driver_fled',
 ]);
 
 class Store {
@@ -63,6 +75,8 @@ class Store {
   /** Pause posée par une fenêtre ouverte, levée à sa fermeture : elle ne s'affiche pas. */
   autoPaused = false;
   private announceTimer = 0;
+  private waiting: Announce[] = [];
+  private shownAt = 0;
 
   reset(api: GameApi): void {
     this.api = api;
@@ -99,10 +113,41 @@ class Store {
     this.set({ toasts: [...this.local.toasts.slice(-3), { id, text, tone }] });
     setTimeout(() => this.set({ toasts: this.local.toasts.filter((t) => t.id !== id) }), tone === 'info' ? 3800 : 5500);
   }
-  announce(title: string, detail = '', tone: Announce['tone'] = 'neutre'): void {
-    this.set({ announce: { id: ++this.serial, title, detail, tone } });
+  /**
+   * Une seule annonce à la fois. Une plus importante passe devant ; les autres attendent leur tour, brièvement :
+   * une annonce qui n'est plus d'actualité ne s'affiche jamais.
+   */
+  announce(title: string, detail = '', tone: Announce['tone'] = 'neutre', rank: Rank = 2): void {
+    const now = performance.now();
+    const next: Announce = { id: ++this.serial, title, detail, tone, rank, born: now };
+    const current = this.local.announce;
+    if (current?.title === title && current.detail === detail) return;
+    if (current && current.rank >= rank) {
+      this.waiting = [...this.waiting.filter((a) => a.title !== title), next].sort((a, b) => b.rank - a.rank || a.born - b.born).slice(0, 2);
+      // Celle qui est affichée raccourcit pour laisser la place.
+      this.plan(Math.max(0, SHOW_BUSY - (now - this.shownAt)));
+      return;
+    }
+    // Interrompue trop tôt pour être lue, une annonce importante revient après.
+    if (current && current.rank >= 2 && now - this.shownAt < 1000) this.waiting = [current, ...this.waiting].slice(0, 2);
+    this.show(next);
+  }
+  private show(announce: Announce | null): void {
+    this.shownAt = performance.now();
+    this.set({ announce });
     clearTimeout(this.announceTimer);
-    this.announceTimer = window.setTimeout(() => this.set({ announce: null }), 3200);
+    if (announce) this.plan(this.waiting.length ? SHOW_BUSY : SHOW);
+  }
+  private plan(delay: number): void {
+    clearTimeout(this.announceTimer);
+    this.announceTimer = window.setTimeout(() => {
+      this.waiting = this.waiting.filter((a) => performance.now() - a.born < STALE);
+      this.show(this.waiting.shift() ?? null);
+    }, delay);
+  }
+  hush(): void {
+    this.waiting = [];
+    this.show(null);
   }
 
   openModal(modal: ModalSpec): void {
@@ -129,6 +174,11 @@ class Store {
   dispatch(command: Command): void { this.api.dispatch(command); }
   sound(sound: UiSound): void { this.api.audio.playUi(sound); }
 }
+
+/** Millisecondes : durée d'une annonce, durée quand une autre attend, et délai au-delà duquel elle n'intéresse plus. */
+const SHOW = 3200;
+const SHOW_BUSY = 1700;
+const STALE = 7000;
 
 export const store = new Store();
 export type Key = string | number | boolean | null;

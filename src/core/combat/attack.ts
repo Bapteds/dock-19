@@ -1,7 +1,9 @@
 /** Tirs, balles perdues, mêlée, recharge, lancer, feu. */
-import { BONUSES, COMBAT, GEAR, WEAPONS, type WeaponData } from '../../data';
-import { areHostile, cellCenter, headingTo, newId } from '../query';
-import type { BodyPart, MapDef, MissionState, ShotImpact, SimContext, Unit, Vec2, WeaponId } from '../types';
+import { ASSETS, BONUSES, COMBAT, GEAR, TRAFFIC, VEHICLES, WEAPONS, type WeaponData } from '../../data';
+import { promote, walkersNear } from '../crowd';
+import { angleDelta, areHostile, cellCenter, headingTo, newId, vehicleById } from '../query';
+import { damageVehicle } from '../traffic';
+import type { AccessoryId, BodyPart, MapDef, MissionState, ShotImpact, SimContext, Unit, Vec2, Vehicle, WeaponId } from '../types';
 import { addWound, damageUnit, suppressAround } from './health';
 import { hasWeaponUnique, maxRange, piercing, type HitDetail } from './hit';
 import { pathTo, pickCell, turnTo } from './move';
@@ -61,7 +63,8 @@ export function stepReload(ctx: SimContext, u: Unit): void {
 
 /** Vise `at`, et rend vrai quand le coup peut partir. */
 export function readyToFire(ctx: SimContext, u: Unit, at: Vec2): boolean {
-  if (turnTo(u, headingTo(u.pos, at), ctx.dt) > AIM_TOLERANCE) return false;
+  // Par la fenêtre, on tire de tous les côtés.
+  if (u.vehicleId === null && turnTo(u, headingTo(u.pos, at), ctx.dt) > AIM_TOLERANCE) return false;
   if (u.cooldown > 0 || mem(u).act !== null) return false;
   if (!weaponOf(u).melee && u.weapon.ammo <= 0) {
     startReload(ctx, u);
@@ -84,7 +87,18 @@ function swing(ctx: SimContext, m: MissionState, u: Unit, t: Unit, h: HitDetail)
   mem(u).shotAt = ctx.state.time.now;
   const hit = ctx.rng.next() < h.chance;
   const part = hit ? ctx.rng.weighted(PART_WEIGHTS) : 'torse';
-  const damage = hit ? damageOf(u, w, t, part) : 0;
+  let damage = hit ? damageOf(u, w, t, part) : 0;
+  const car = vehicleById(ctx.state, t.vehicleId);
+  if (hit && car && ctx.rng.chance(VEHICLES[car.model].protection)) {
+    // La carrosserie prend le coup.
+    ctx.emit({
+      type: 'melee', attackerId: u.id, targetId: t.id, weapon: w === WEAPONS.poings ? 'poings' : u.weapon.id,
+      pos: { ...u.pos }, targetPos: { ...t.pos }, hit: false, damage: 0,
+    });
+    damageVehicle(ctx, car, damage * TRAFFIC.damage.bulletMult, u.id);
+    return;
+  }
+  if (hit && w === WEAPONS.couteau && inBack(u, t)) damage *= COMBAT.surprise.knifeBackMult;
   ctx.emit({
     type: 'melee', attackerId: u.id, targetId: t.id, weapon: w === WEAPONS.poings ? 'poings' : u.weapon.id,
     pos: { ...u.pos }, targetPos: { ...t.pos }, hit, damage,
@@ -94,6 +108,11 @@ function swing(ctx: SimContext, m: MissionState, u: Unit, t: Unit, h: HitDetail)
     addWound(t, part, part === 'torse' && ctx.rng.chance(w.bleedChance));
     damageUnit(ctx, m, t, damage, part, u.id, COMBAT.stress.hitTaken + suppressionOf(u, w));
   }
+}
+
+/** L'attaquant est dans le dos de la cible. */
+function inBack(u: Unit, t: Unit): boolean {
+  return Math.abs(angleDelta(t.heading, headingTo(t.pos, u.pos))) >= Math.PI - (COMBAT.cover.flankAngleDeg * Math.PI) / 180;
 }
 
 interface Victim { unit: Unit; damage: number; part: BodyPart; parts: BodyPart[]; bleeds: number }
@@ -123,6 +142,9 @@ export function shoot(
   const spread = Math.max(0, 1 - h.distance / maxRange(u));
   const impacts: ShotImpact[] = [];
   const victims: Victim[] = [];
+  const car = t ? vehicleById(ctx.state, t.vehicleId) : null;
+  /** Carrosseries touchées par ce coup. */
+  const dents: { vehicle: Vehicle; damage: number }[] = [];
   for (let i = 0; i < w.pellets; i++) {
     if (t && hit && (i === 0 || rng.chance(spread))) {
       impacts.push(strike(ctx, u, w, t, { ...t.pos }, victims));
@@ -131,10 +153,11 @@ export function shoot(
       const jitter = () => rng.range(-0.2, 0.2);
       impacts.push({
         to: { x: u.pos.x + (at.x - u.pos.x) * k + jitter(), z: u.pos.z + (at.z - u.pos.z) * k + jitter() },
-        surface: 'couverture', unitId: null, part: null, damage: 0,
+        surface: h.guard, unitId: null, part: null, damage: 0,
       });
+      if (car && h.guard === 'vehicule') dents.push({ vehicle: car, damage: w.damage });
     } else {
-      impacts.push(stray(ctx, m, u, w, t, at, victims));
+      impacts.push(stray(ctx, m, u, w, t, at, victims, dents));
     }
   }
   ctx.emit({
@@ -148,6 +171,9 @@ export function shoot(
     * (suppressive ? COMBAT.stress.firingMult : t && h.open > 0 ? h.chance / h.open : 1);
   const flankedId = t && h.flanked ? t.id : null;
   suppressAround(ctx, m, u, aim.x, aim.z, fear, hit && t ? t.id : null, flankedId);
+  for (const v of new Set(dents.map((d) => d.vehicle))) {
+    damageVehicle(ctx, v, dents.reduce((sum, d) => sum + (d.vehicle === v ? d.damage : 0), 0) * TRAFFIC.damage.bulletMult, u.id);
+  }
   // Un seul `unit_hit` par victime et par coup, plombs additionnés.
   for (const v of victims) {
     for (const part of v.parts) addWound(v.unit, part, false);
@@ -188,6 +214,7 @@ function blocksShot(m: MissionState, map: MapDef, x: number, z: number): boolean
 /** Balle perdue : file à côté de la cible, s'arrête sur un mur ou sur quelqu'un d'autre (jamais un allié du tireur). */
 function stray(
   ctx: SimContext, m: MissionState, u: Unit, w: WeaponData, t: Unit | null, at: Vec2, victims: Victim[],
+  dents: { vehicle: Vehicle; damage: number }[],
 ): ShotImpact {
   const { rng } = ctx;
   const aimDist = Math.max(1, Math.hypot(at.x - u.pos.x, at.z - u.pos.z));
@@ -204,7 +231,7 @@ function stray(
   let struck: Unit | null = null;
   const body = COMBAT.move.separation / 2;
   for (const o of m.units) {
-    if (o === t || o.life !== 'actif' || o.crouched || o.faction === u.faction) continue;
+    if (o === t || o.life !== 'actif' || o.crouched || o.faction === u.faction || o.vehicleId !== null) continue;
     const dx = o.pos.x - u.pos.x;
     const dz = o.pos.z - u.pos.z;
     const along = dx * sx + dz * sz;
@@ -212,17 +239,62 @@ function stray(
     end = along;
     struck = o;
   }
+  // En ville : une carrosserie arrête la balle, et un passant peut la prendre.
+  let car: Vehicle | null = null;
+  let walker: number | null = null;
+  if (m.sortie) {
+    for (const v of ctx.state.traffic.vehicles) {
+      if (v.id === u.vehicleId) continue;
+      const near = rayBox(v, u.pos, sx, sz);
+      if (near > RAY_START && near < end) { end = near; car = v; struck = null; }
+    }
+    for (const o of walkersNear(ctx, u.pos, end)) {
+      const dx = o.pos.x - u.pos.x, dz = o.pos.z - u.pos.z, along = dx * sx + dz * sz;
+      if (along <= 0 || along >= end || Math.abs(dx * sz - dz * sx) > body) continue;
+      end = along;
+      walker = o.id;
+    }
+    if (walker !== null) {
+      car = null;
+      struck = promote(ctx, walker, 'touche');
+    }
+  }
   const to = { x: u.pos.x + sx * end, z: u.pos.z + sz * end };
+  if (car) {
+    dents.push({ vehicle: car, damage: w.damage });
+    return { to, surface: 'vehicule', unitId: null, part: null, damage: 0 };
+  }
   if (struck) return strike(ctx, u, w, struck, to, victims);
   return { to, surface: wall ? 'mur' : 'sol', unitId: null, part: null, damage: 0 };
 }
 
+/** Distance où le rayon entre dans la carrosserie, ou l'infini. */
+function rayBox(v: Vehicle, from: Vec2, sx: number, sz: number): number {
+  const [w, , l] = ASSETS[v.model].size;
+  const s = Math.sin(v.heading), c = Math.cos(v.heading), dx = from.x - v.pos.x, dz = from.z - v.pos.z;
+  let near = 0, far = Infinity;
+  for (const [p, d, half] of [[dx * s + dz * c, sx * s + sz * c, l / 2], [dx * c - dz * s, sx * c - sz * s, w / 2]]) {
+    if (Math.abs(d) < 1e-9) {
+      if (Math.abs(p) > half) return Infinity;
+      continue;
+    }
+    const a = (-half - p) / d, b = (half - p) / d;
+    near = Math.max(near, Math.min(a, b));
+    far = Math.min(far, Math.max(a, b));
+  }
+  return near <= far ? near : Infinity;
+}
+
 // --- Lancer et feu ---------------------------------------------------------------
+
+export const isThrowable = (id: AccessoryId | null): id is 'molotov' | 'fumigene' => id === 'molotov' || id === 'fumigene';
 
 /** Fin du geste : la bouteille part, un peu à côté selon la distance. */
 export function releaseThrow(ctx: SimContext, u: Unit, at: Vec2): void {
-  const data = GEAR.accessories.molotov;
+  const kind = u.accessory!;
+  const data = GEAR.accessories[kind];
   const memo = mem(u);
+  memo.flyKind = kind;
   const d = Math.hypot(at.x - u.pos.x, at.z - u.pos.z);
   const r = COMBAT.throw.scatterPerMeter * d * Math.sqrt(ctx.rng.next());
   const angle = ctx.rng.range(0, 2 * Math.PI);
@@ -233,7 +305,7 @@ export function releaseThrow(ctx: SimContext, u: Unit, at: Vec2): void {
   // Une seule bouteille en l'air par homme.
   u.cooldown = Math.max(u.cooldown, data.flightTime);
   ctx.emit({
-    type: 'thrown', unitId: u.id, accessory: 'molotov', from: { ...u.pos },
+    type: 'thrown', unitId: u.id, accessory: kind, from: { ...u.pos },
     to: { x: memo.flyX, z: memo.flyZ }, flightTime: data.flightTime,
   });
 }
@@ -245,12 +317,26 @@ export function stepFires(ctx: SimContext, m: MissionState): void {
     const memo = mem(u);
     if (memo.flyAt <= 0 || now < memo.flyAt) continue;
     memo.flyAt = 0;
+    if (memo.flyKind === 'fumigene') {
+      const { radius, duration } = GEAR.accessories.fumigene;
+      const smoke = { id: newId(ctx.state), pos: { x: memo.flyX, z: memo.flyZ }, radius, timeLeft: duration };
+      m.smokes.push(smoke);
+      ctx.emit({ type: 'smoke_started', smokeId: smoke.id, pos: { ...smoke.pos }, radius, duration });
+      continue;
+    }
     const fire = {
       id: newId(ctx.state), pos: { x: memo.flyX, z: memo.flyZ }, radius: data.radius,
       timeLeft: data.duration, sourceId: u.id,
     };
     m.fires.push(fire);
     ctx.emit({ type: 'fire_started', fireId: fire.id, pos: { ...fire.pos }, radius: fire.radius, duration: data.duration });
+  }
+  for (let i = m.smokes.length - 1; i >= 0; i--) {
+    const s = m.smokes[i];
+    s.timeLeft -= ctx.dt;
+    if (s.timeLeft > 0) continue;
+    m.smokes.splice(i, 1);
+    ctx.emit({ type: 'smoke_ended', smokeId: s.id, pos: { ...s.pos } });
   }
   for (let i = m.fires.length - 1; i >= 0; i--) {
     const f = m.fires[i];
@@ -264,7 +350,7 @@ export function stepFires(ctx: SimContext, m: MissionState): void {
     if ((ctx.state.time.tick + f.id) % FIRE_STEPS) continue;
     const span = FIRE_STEPS * ctx.dt;
     for (const u of m.units) {
-      if (u.life !== 'actif' || !burns(f.pos, f.radius, u.pos)) continue;
+      if (u.life !== 'actif' || u.vehicleId !== null || !burns(f.pos, f.radius, u.pos)) continue;
       damageUnit(ctx, m, u, data.damagePerSecond * span, 'jambe', f.sourceId, COMBAT.stress.hitTaken * span);
       if (isStanding(u)) leaveFire(ctx, m, u);
     }

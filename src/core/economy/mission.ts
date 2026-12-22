@@ -163,7 +163,7 @@ export function settleActions(ctx: SimContext): void {
     const { kind, streetId, outcome } = action;
     const won = outcome === 'victoire';
     action.influence = influenceOf(kind, streetId, outcome);
-    gain(ctx, { ...noCost(), influence: action.influence }, 'mission');
+    gain(ctx, { ...noCost(), money: action.money, influence: action.influence }, 'mission');
     if (won) countVictory(state, kind);
     else if (kind === 'defense') stats.rues_perdues++;
     // Défaite : la fin de la sortie s'en charge. Braquage ou prise abandonnés : sans suite.
@@ -211,6 +211,11 @@ function countVictory({ stats }: GameState, kind: MissionKind): void {
   if (kind === 'braquage') stats.braquages_reussis++;
   else if (kind === 'prise') stats.rues_prises++;
   else if (kind === 'defense') stats.rues_defendues++;
+  else if (kind === 'fourgon') stats.fourgons_braques++;
+  else if (kind === 'entrepot') stats.entrepots_pilles++;
+  else if (kind === 'bijouterie') stats.bijouteries_braquees++;
+  else if (kind === 'livraison') stats.livraisons++;
+  // Le racket se compte à l'accord, sur `shop_deal`.
 }
 
 function countOutcome(state: GameState, mission: MissionState): void {
@@ -224,7 +229,10 @@ function countOutcome(state: GameState, mission: MissionState): void {
     stats.rues_perdues++;
   }
   if (mission.outcome === 'defaite') stats.missions_perdues++;
-  else if (state.police.level >= 2 && (!mission.sortie || mission.sortie.policeMet)) stats.fuites_police_2++;
+  else if (state.police.level >= 2 && (!mission.sortie || mission.sortie.policeMet)) {
+    stats.fuites_police_2++;
+    if (state.police.level >= 3) stats.fuites_police_3++;
+  }
 }
 
 export function settleMission(ctx: SimContext): void {

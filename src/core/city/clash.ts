@@ -5,9 +5,9 @@
  */
 import { CITY } from '../../data';
 import { rectCenter } from '../query';
-import type { EntityId, GameState, GangClash, GangId, MissionState, SimContext, StreetId } from '../types';
+import type { GameState, GangClash, GangId, MissionState, SimContext } from '../types';
 import {
-  MIN_CAMP, RETRY, campState, dismiss, gangSquad, isHidden, isStanding, readIds, room, spawnCamp, teamDistance, townMission, writeIds,
+  MIN_CAMP, RETRY, campState, dismiss, gangSquad, isFightTime, isHidden, locals, readIds, room, spaceOut, spawnCamp, teamDistance, townMission, writeIds,
 } from './common';
 
 const NOTES = ['clash_att', 'clash_def', 'clash_att_tombe', 'clash_def_tombe', 'clash_joue', 'clash_essai'];
@@ -23,9 +23,11 @@ function start(ctx: SimContext): void {
   const { state, map, rng } = ctx;
   const { city, streets, mission, time } = state;
   const gangs = activeGangs(ctx);
+  const town = townMission(state);
   const open = map.streetIds.filter((id) => streets[id].owner === 'gang'
     && !(mission?.sortie && mission.kind !== 'sortie' && mission.streetId === id)
-    && !city.events.some((e) => e.streetId === id)
+    // Pas sous les pieds de l'équipe : elle doit avoir le temps de choisir.
+    && !(town && teamDistance(town, rectCenter(map.streets[id].captureZone)) < CITY.events.spawnMin)
     // La rue d'un chef encore debout ne tombe que face au joueur.
     && !map.districts.some((d) => d.bossStreet === id && !state.districts[d.id].bossBeaten)
     && gangs.some((gang) => gang !== streets[id].gang));
@@ -37,6 +39,7 @@ function start(ctx: SimContext): void {
   const defender = streets[streetId].gang;
   const attacker = rng.pick(gangs.filter((gang) => gang !== defender));
   city.clash = { streetId, attacker, defender, startedAt: time.now, endsAt: time.now + CITY.clash.duration, live: false };
+  spaceOut(state);
   ctx.emit({ type: 'clash_started', streetId, attacker, defender });
 }
 
@@ -48,11 +51,9 @@ function finish(ctx: SimContext, clash: GangClash, winner: GangId): void {
   for (const key of NOTES) delete city.memo[key];
   city.clash = null;
   city.nextClashAt = time.now + ctx.rng.range(...CITY.clash.interval);
+  spaceOut(ctx.state);
   ctx.emit({ type: 'clash_ended', streetId, winner });
 }
-
-const guardsOf = (mission: MissionState, streetId: StreetId, gang: GangId): EntityId[] => mission.units
-  .filter((u) => u.gang === gang && u.ai?.streetId === streetId && isStanding(u)).map((u) => u.id);
 
 /** Fait entrer les deux camps hors de vue. Les guetteurs déjà là défendent leur rue. */
 function bringIn(ctx: SimContext, mission: MissionState, clash: GangClash): void {
@@ -62,15 +63,15 @@ function bringIn(ctx: SimContext, mission: MissionState, clash: GangClash): void
   if (memo.clash_joue === true || time.now < Number(memo.clash_essai ?? 0)) return;
   const street = map.streets[streetId];
   const centre = rectCenter(street.captureZone);
-  if (teamDistance(mission, centre) > CITY.clash.playDistance) return;
+  if (teamDistance(mission, centre) > CITY.clash.playDistance || !isFightTime(ctx.state, mission, centre, clash)) return;
   memo.clash_essai = time.now + RETRY;
 
   const cached = (p: { x: number; z: number }) => isHidden(ctx, mission, p);
   const entries = street.reinforcementSpawns.filter(cached);
   const posts = street.enemySpawns.filter(cached);
   const size = CITY.clash.unitsPerSide;
-  const guards = guardsOf(mission, streetId, defender).slice(0, size);
-  const missing = posts.length ? size - guards.length : 0;
+  const guards = locals(mission, streetId, defender, centre);
+  const missing = posts.length ? Math.max(0, size - guards.length) : 0;
   if (!entries.length || guards.length + missing < MIN_CAMP) return;
   const places = room(ctx, mission, size + missing);
   // L'attaquant d'abord : le défenseur a déjà du monde sur place.
@@ -103,7 +104,8 @@ export function stepClash(ctx: SimContext): void {
   const { city, time } = state;
   const { clash } = city;
   if (!clash) {
-    if (time.now >= city.nextClashAt) start(ctx);
+    // Un événement d'abord, une guerre ensuite : leurs annonces ne se recouvrent pas.
+    if (time.now >= city.nextClashAt && !city.events.length) start(ctx);
     return;
   }
   const { attacker, defender } = clash;

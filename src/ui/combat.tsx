@@ -1,27 +1,31 @@
 /** Interface de mission. */
 import { useEffect, useRef } from 'preact/hooks';
-import { cellCenter, frontOf, inRect, isActive, unitById } from '../core/query';
+import { cellCenter, frontOf, inRect, isActive, unitById, vehicleById } from '../core/query';
 import type { GameState, HitEstimate, MissionState, Unit } from '../core/types';
 import { estimateHit } from '../core/combat';
 import { checkCommand } from '../core/sim';
 import { coverAt, objectiveText } from '../core/world';
-import { COMBAT, ENEMIES, GEAR, MEN, POLICE, WEAPONS } from '../data';
-import { Bag, HudButtons, OnSite, Stroll, risk } from './city';
+import { COMBAT, ENEMIES, GEAR, MEN, POLICE, VEHICLES, WEAPONS } from '../data';
+import { aboard, carAt, isOurs, riding, whyNotBoard } from './cars';
+import { Bag, Dashboard, HudButtons, OnSite, Stroll, risk } from './city';
 import { Icon, Portrait } from './icons';
 import { pointer } from './input';
-import { ORDERS, activeTeam, intentAt, isPanicked, orderBlocked, resolveOrder, select, selected, team, triggerOrder, type OrderDef } from './orders';
+import { MiniMap, News } from './map';
+import { GuideCard } from './guide';
+import { ORDERS, activeTeam, canThrow, intentAt, isPanicked, orderBlocked, resolveOrder, select, selected, team, triggerOrder, type OrderDef } from './orders';
 import { Bar, Button, Plaque, confirmModal } from './parts';
-import { leftBehind, placeAt, placeLabel, strolling } from './places';
+import { countdown, leftBehind, placeAt, placeLabel, strolling } from './places';
 import { store, useGame, useMission } from './store';
-import { BODY, COVER_NAMES, MISSION_NAMES, REASONS, STAGES, clock, dec, missionTitle, pct } from './text';
+import { BODY, COVER_NAMES, MISSION_NAMES, REASONS, STAGES, clock, dec, itemData, missionTitle, pct } from './text';
 
 const selKey = () => store.api.view.selectedUnitIds.join();
 
 export function Combat() {
   return (
     <>
-      <section class="hud-equipe" aria-label="Ton équipe"><Team /></section>
+      <section class="hud-equipe" aria-label="Ton équipe"><Team /><GuidePlace few /></section>
       <section class="hud-mission" aria-label="Mission"><Situation /></section>
+      <section class="coin" aria-label="Carte"><GuidePlace /><News /><MiniMap /></section>
       <Orders />
       <Tooltip />
       <SelectionBox />
@@ -29,6 +33,12 @@ export function Combat() {
   );
 }
 
+/** Sous l'équipe tant qu'il y a la place, sinon au-dessus de la carte. */
+const TALL_TEAM = 5;
+function GuidePlace({ few = false }: { few?: boolean }) {
+  const m = useMission((x) => team(x).length);
+  return few === team(m).length < TALL_TEAM ? <GuideCard /> : null;
+}
 /** En balade, seulement ce qui sert : la police n'apparaît que si elle te cherche. */
 function Situation() {
   const m = useMission((x, s) => `${strolling(x)}${s.police.heat >= 1 || s.police.level > 0 || policeIn(s) !== null}`);
@@ -47,6 +57,9 @@ function Team() {
 function doing(u: Unit): string {
   if (isPanicked(u)) return 'Panique';
   if (u.carrying !== null) return 'Porte';
+  if (u.vehicleId !== null && u.action !== 'tire' && u.action !== 'vise' && u.action !== 'recharge') {
+    return vehicleById(store.api.getState()!, u.vehicleId)?.seats[0] === u.id ? 'Conduit' : 'À bord';
+  }
   switch (u.action) {
     case 'recharge': return 'Recharge';
     case 'soigne': return 'Soigne';
@@ -133,13 +146,14 @@ function UnitCard({ id, index }: { id: number; index: number }) {
 function Mission() {
   const m = useMission((x) => [x.stage, Math.floor(x.elapsed), Math.floor(x.loot.money), x.loot.items.length, Math.floor(x.loot.materials), x.containers.filter((c) => !c.opened).length,
     x.objectives.map((o) => `${o.done}${Math.floor(o.progress)}${x.memo[`texte_${o.id}`]}`).join(), team(x).filter((u) => inRect(u.pos, x.exitZone)).length,
-    team(x).map((u) => u.life).join(), Math.round(frontOf(x, x.streetId).gangMorale / 5), risk(x)?.text].join('|'));
+    team(x).map((u) => u.life).join(), Math.round(frontOf(x, x.streetId).gangMorale / 5), risk(x)?.text, Math.ceil(countdown(x)?.left ?? -1)].join('|'));
   const squad = team(m);
   const standing = squad.filter((u) => isActive(u));
   const left = m.containers.filter((c) => !c.opened).length;
   const inside = standing.filter((u) => inRect(u.pos, m.exitZone));
   const lost = leftBehind(m);
   const danger = risk(m);
+  const rush = countdown(m);
   // Au braquage, tous les hommes debout doivent être sortis ; la raison s'affiche sous le bouton.
   const why = checkCommand(store.api.getState()!, { type: 'extract' });
   const leave = () => {
@@ -162,11 +176,12 @@ function Mission() {
         <HudButtons />
       </header>
       <p class={`etape ${m.stage}`}>{MISSION_NAMES[m.kind]}. {STAGES[m.stage]}.</p>
+      {rush && <p class={`rebours ${rush.left < 30 ? 'presse' : ''}`}><b class="chiffre">{clock(rush.left)}</b> {rush.text}</p>}
       <ul class="objectifs">
         {m.objectives.map((o) => (
           <li key={o.id} class={o.done ? 'fait' : ''}>
             <i class="case">{o.done && <Icon id="valide" />}</i>
-            <span class="chiffre">{objectiveText(store.api.getState()!, o)}{o.optional && <small> facultatif</small>}</span>
+            <span class="chiffre">{rush ? objectiveText(store.api.getState()!, o).replace(/ \(\d+ s\)$/, '') : objectiveText(store.api.getState()!, o)}{o.optional && <small> facultatif</small>}</span>
             {!o.done && o.target > 1 && o.progress > 0 && <Bar value={o.progress} max={o.target} label="Avancement" />}
           </li>
         ))}
@@ -192,7 +207,8 @@ export function Heat() {
   const s = useGame((x) => `${Math.floor(x.police.heat)}|${x.police.level}|${x.police.unseenFor > POLICE.decay.unseenDelay}|${x.phase}|${policeIn(x)}|${x.unlocks.includes('pot_de_vin')}`);
   const { heat, level, unseenFor } = s.police;
   const coming = policeIn(s);
-  const next = POLICE.levels.find((l) => l.level === level + 1);
+  const levels = POLICE.levels.filter((l) => l.level <= POLICE.maxLevel);
+  const next = levels.find((l) => l.level === level + 1);
   const advice = () => {
     if (s.phase !== 'mission' && heat > 0) return s.unlocks.includes('pot_de_vin') ? 'Attends, ou paie un pot-de-vin, pour la faire baisser' : 'Elle baisse avec le temps : attends un peu';
     if (heat > 0 && coming === null && unseenFor > POLICE.decay.unseenDelay) return 'Hors de vue : elle baisse';
@@ -207,7 +223,7 @@ export function Heat() {
       </div>
       <div class="jauge" role="meter" aria-label="Jauge de recherche" aria-valuenow={Math.floor(heat)} aria-valuemin={0} aria-valuemax={100}>
         <i style={{ transform: `scaleX(${(heat / 100).toFixed(3)})` }} />
-        {POLICE.levels.map((l) => <span key={l.level} class={level >= l.level ? 'passe' : ''} style={{ left: `${l.threshold}%` }}><b>{l.level}</b></span>)}
+        {levels.map((l) => <span key={l.level} class={level >= l.level ? 'passe' : ''} style={{ left: `${l.threshold}%` }}><b>{l.level}</b></span>)}
       </div>
       {coming !== null && <p class="arrivee">La police arrive dans <b class="chiffre">{clock(coming)}</b></p>}
       <small class="doux">{advice()}</small>
@@ -218,11 +234,14 @@ export function Heat() {
 // --- Ordres ---------------------------------------------------------------------------
 
 /** Ordres utiles en balade tranquille ; les autres reviennent dès qu'un ennemi se montre. Leurs touches marchent toujours. */
-const CALM = new Set<OrderDef['id']>(['aller', 'couvrir', 'ramasser', 'mode', 'attendre', 'fuir']);
+const CALM = new Set<OrderDef['id']>(['aller', 'couvrir', 'ramasser', 'mode', 'attendre', 'fuir', 'monter']);
+/** En voiture, le reste n'a pas de sens. */
+const RIDING = new Set<OrderDef['id']>(['aller', 'tirer', 'supprimer', 'mode', 'attendre', 'fuir', 'monter', 'recharger']);
 const CALM_AFTER = 5;
 let lastDanger = { mission: -1, at: 0 };
 function quiet(m: MissionState): boolean {
-  const danger = !strolling(m) || m.stage !== 'approche' || m.units.some((u) => u.visible && isActive(u) && (u.faction === 'gang' || u.faction === 'police'));
+  // Parler à un commerçant ou livrer se fait au calme, tant que personne ne tire.
+  const danger = (!strolling(m) && m.kind !== 'racket' && m.kind !== 'livraison') || m.stage !== 'approche' || m.units.some((u) => u.visible && isActive(u) && (u.faction === 'gang' || u.faction === 'police'));
   if (danger) lastDanger = { mission: m.id, at: m.elapsed };
   return !danger && (lastDanger.mission !== m.id || m.elapsed - lastDanger.at > CALM_AFTER);
 }
@@ -231,20 +250,22 @@ const usefulInCalm = (def: OrderDef, units: Unit[]): boolean =>
 
 function Orders() {
   const m = useMission((m) => [quiet(m), selKey(), store.api.view.pendingOrder, activeTeam().length, store.rev,
-    selected().map((u) => `${u.fireMode}${u.weapon.ammo}${u.accessoryUses}${u.carrying}`).join(), m.containers.filter((c) => !c.opened).length,
+    selected().map((u) => `${u.vehicleId}${u.fireMode}${u.weapon.ammo}${u.accessoryUses}${u.carrying}`).join(), m.containers.filter((c) => !c.opened).length,
     team(m).filter((u) => u.life === 'a_terre' || u.hp < u.stats.maxHp - 1).length].join('|'));
   const units = selected();
   const { pendingOrder } = store.api.view;
   const calm = quiet(m);
+  const inCar = riding(units);
   const all = units.length > 0 && units.length === activeTeam().length;
   const who = !units.length ? 'Personne. Clique un homme ou tape 0 pour toute l\'équipe'
     : all && units.length > 1 ? 'Toute l\'équipe' : units.map((u) => u.name.split(' ')[0]).join(', ');
   return (
     <section class="ordres" aria-label="Ordres">
       {m.sortie && <OnSite />}
+      {m.sortie && <Dashboard />}
       <p class="ordres-qui">{who}</p>
       <div class="ordres-barre" role="toolbar" aria-label="Donner un ordre">
-        {ORDERS.filter((o) => !calm || pendingOrder === o.id || usefulInCalm(o, units)).map((base) => <OrderButton key={base.code} base={base} units={units} active={pendingOrder === base.id} />)}
+        {ORDERS.filter((o) => (inCar ? RIDING.has(o.id) && (!calm || (o.id !== 'tirer' && o.id !== 'supprimer' && o.id !== 'recharger')) : !calm) || pendingOrder === o.id || (!inCar && usefulInCalm(o, units))).map((base) => <OrderButton key={base.code} base={base} units={units} active={pendingOrder === base.id} />)}
       </div>
     </section>
   );
@@ -256,7 +277,7 @@ function OrderButton({ base, units, active }: { base: OrderDef; units: Unit[]; a
   const name = def.id === 'mode' ? (held ? 'Feu retenu' : 'Feu libre') : def.name;
   return (
     <button type="button" class={`ordre ${active ? 'arme' : ''} ${held ? 'retenu' : ''}`} aria-disabled={why ? 'true' : undefined} aria-pressed={active} onClick={() => triggerOrder(base)}>
-      <Icon id={def.id === 'mode' ? (held ? 'feu_retenu' : 'feu_libre') : def.id} />
+      <Icon id={def.id === 'mode' ? (held ? 'feu_retenu' : 'feu_libre') : def.icon ?? def.id} />
       <span class="ordre-nom">{name}</span>
       <kbd>{base.key}</kbd>
       <span class="bulle"><b>{name}</b>{why && <em>{why}</em>}<span>{def.help}</span></span>
@@ -268,10 +289,10 @@ function OrderButton({ base, units, active }: { base: OrderDef; units: Unit[]; a
 
 const PENDING: Record<string, string> = {
   aller: 'Aller ici', couvrir: 'S\'abriter près d\'ici', tirer: 'Tirer sur…', supprimer: 'Arroser cette zone',
-  lancer: 'Lancer ici', soigner: 'Soigner qui ?', porter: 'Porter qui ?', ramasser: 'Fouiller quoi ?',
+  lancer: 'Lancer ici', soigner: 'Soigner qui ?', porter: 'Porter qui ?', ramasser: 'Fouiller quoi ?', monter: 'Monter dans quelle voiture ?',
 };
 const INTENTS: Record<string, string> = {
-  tirer: 'tirer', soigner: 'soigner', porter: 'porter', ramasser: 'fouiller', aller: 'aller',
+  monter: 'monter à bord', tirer: 'tirer', soigner: 'soigner', porter: 'porter', ramasser: 'fouiller', aller: 'aller',
 };
 const CONTAINERS = { caisse_enregistreuse: 'Caisse enregistreuse', coffre_fort: 'Coffre-fort', caisse: 'Caisse', corps: 'Corps',
   vitrine_bijoux: 'Vitrine', caisse_contrebande: 'Contrebande', caisse_fonds: 'Transport de fonds' } as const;
@@ -324,7 +345,7 @@ function Tooltip() {
     const cell = view.hoveredCell;
     const u = unitById(s, view.hoveredUnitId);
     const shot = u && u.faction !== 'equipe' ? selected().map((y) => `${Math.round(y.pos.x * 2)},${Math.round(y.pos.z * 2)},${Math.round(y.stress / 5)}`).join() : '';
-    return [view.hoveredUnitId, cell?.cx, cell?.cz, view.pendingOrder, pointer.pick.containerId, pointer.inside, selKey(), view.selectionBox !== null,
+    return [view.hoveredUnitId, cell?.cx, cell?.cz, view.pendingOrder, pointer.pick.containerId, pointer.pick.vehicle, pointer.inside, selKey(), view.selectionBox !== null,
       u && [Math.ceil(u.hp), Math.round(u.pos.x * 2), Math.round(u.pos.z * 2), u.visible, u.crouched, u.life, u.action].join(), shot].join('|');
   });
   return <div ref={ref} class="infobulle">{content()}</div>;
@@ -371,17 +392,33 @@ function Tooltip() {
     if (box && !box.opened) {
       return <div class="cible"><p class="cible-nom"><b>{CONTAINERS[box.kind]}</b><span class="chiffre">{dec(box.openTime * (1 - box.progress))} s</span></p>{action}</div>;
     }
+    const car = carAt(pick);
+    if (car && (!pending || pending === 'monter') && (!riding(units) || (car.vehicle && (isOurs(m, car.vehicle) || car.vehicle.role === 'fourgon_blinde')))) {
+      const v = car.vehicle;
+      const why = whyNotBoard(m, car);
+      const data = VEHICLES[car.model];
+      const ours = v && isOurs(m, v);
+      return (
+        <div class={`cible ${ours ? 'equipe' : v?.role === 'police' ? 'police' : ''}`}>
+          <p class="cible-nom"><b>{ours ? `${data.name}, à toi` : data.name}</b><span class="chiffre">{v ? `${Math.ceil(v.hp)}/${data.hp}` : `${data.seats} places`}</span></p>
+          {v && <p class="doux">{aboard(m, v).length ? `À bord : ${aboard(m, v).map((x) => x.name.split(' ')[0]).join(', ')}` : `${data.seats} places`}{ours && v.wanted && !v.disguised && '. Reconnue par la police'}</p>}
+          {!v && <p class="doux">Fermée à clé : {dec(data.lockTime)} s pour la serrure</p>}
+          {v?.role === 'fourgon_blinde' ? <p class="doux">Barre-lui la route, à deux ou en voiture, puis fouille l'arrière</p> : why && !riding(units) ? <p class="moins">{why}</p> : action}
+        </div>
+      );
+    }
     const cell = view.hoveredCell;
     if (!cell) return null;
     const cover = coverAt(state, map, cell);
-    if (cover === 'aucune' && !pending && !place) return null;
-    const thrower = pending === 'lancer' ? units.find((x) => x.accessory === 'molotov' && x.accessoryUses > 0) : null;
+    if ((cover === 'aucune' || riding(units)) && !pending && !place) return null;
+    const thrower = pending === 'lancer' ? units.find(canThrow) : null;
+    const range = thrower?.accessory ? GEAR.accessories[thrower.accessory].throwRange : 0;
     const at = cellCenter(cell);
     const far = thrower ? Math.hypot(thrower.pos.x - at.x, thrower.pos.z - at.z) : 0;
     return (
       <div class="cible">
         {cover !== 'aucune' && !place && <p class={`abri ${cover}`}><Icon id="couvrir" /><b>{COVER_NAMES[cover]}</b> <span class="chiffre">−{pct(COMBAT.cover[cover])}</span></p>}
-        {thrower && <p class="doux">{Math.round(far)} m sur {GEAR.accessories.molotov.throwRange}{far > GEAR.accessories.molotov.throwRange && ' : il devra s\'approcher'}</p>}
+        {thrower && <p class="doux">{itemData(thrower.accessory!).name} : {Math.round(far)} m sur {range}{far > range && ' : il devra s\'approcher'}</p>}
         {action}
         {cover !== 'aucune' && !pending && !place && units.length > 0 && <p class="geste"><kbd>{ORDERS.find((o) => o.id === 'couvrir')!.key}</kbd> puis clic : s'y abriter</p>}
       </div>

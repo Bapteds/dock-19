@@ -1,5 +1,5 @@
 /** Réception des ordres : contrôle, répartition de l'équipe, chemin. Accepté aussi en pause (dt = 0). */
-import { COMBAT, WEAPONS } from '../../data';
+import { COMBAT, TRAFFIC, WEAPONS } from '../../data';
 import { cellCenter, distance } from '../query';
 import { checkVehicleOrder } from '../traffic';
 import type {
@@ -7,7 +7,7 @@ import type {
 } from '../types';
 import { isWalkable } from '../world';
 import { checkCarry, checkHeal, hasKit } from './aid';
-import { isTarget } from './attack';
+import { isTarget, isThrowable } from './attack';
 import { dropCarried } from './health';
 import { pathTo, pathToExit, pickCell } from './move';
 import { findUnit, interruptAct, mem, outOfAmmo } from './state';
@@ -109,6 +109,7 @@ export function assign(
     return null;
   }
   if (isSame(u, order)) return null;
+  if (u.vehicleId !== null && !aboard(order)) return stepDown(ctx, u, order);
 
   const next = copy(order);
   let path: Vec2[] | null = [];
@@ -138,17 +139,19 @@ export function assign(
       if (!t || t.life !== 'actif') return 'introuvable';
       if (!isTarget(u, t)) return 'inutile';
       if (outOfAmmo(u)) return 'plus_de_munitions';
+      if (atWheel(ctx, u)) return 'inutile';
       drops = true;
       break;
     }
     case 'supprimer':
       if (WEAPONS[u.weapon.id].melee) return 'objet_incompatible';
       if (outOfAmmo(u)) return 'plus_de_munitions';
+      if (atWheel(ctx, u)) return 'inutile';
       request = next.at;
       drops = true;
       break;
     case 'lancer':
-      if (u.accessory !== 'molotov') return 'objet_incompatible';
+      if (!isThrowable(u.accessory)) return 'objet_incompatible';
       if (u.accessoryUses <= 0) return 'plus_de_munitions';
       request = next.at;
       drops = true;
@@ -196,6 +199,42 @@ export function assign(
   memo.seenAt = ctx.state.time.now;
   if (request) { memo.reqX = request.x; memo.reqZ = request.z; }
   return null;
+}
+
+/** Ordres qu'on exécute sans quitter la voiture. */
+function aboard(order: Order): boolean {
+  switch (order.type) {
+    case 'tirer': case 'supprimer': case 'attendre': case 'conduire': case 'descendre': case 'monter': return true;
+    default: return false;
+  }
+}
+/** Le conducteur garde les mains sur le volant. */
+function atWheel(ctx: SimContext, u: Unit): boolean {
+  return !TRAFFIC.driveBy.driverShoots && ctx.state.traffic.vehicles.some((v) => v.id === u.vehicleId && v.seats[0] === u.id);
+}
+/** Ordre à pied reçu à bord : on le garde, `traffic` arrête la voiture et le fait descendre, puis `followUp`. */
+function stepDown(ctx: SimContext, u: Unit, order: Order): RejectReason | null {
+  if (order.type === 'lancer') {
+    if (!isThrowable(u.accessory)) return 'objet_incompatible';
+    if (u.accessoryUses <= 0) return 'plus_de_munitions';
+  }
+  interruptAct(u);
+  u.order = copy(order);
+  u.path = [];
+  u.targetId = null;
+  const at = 'to' in order ? order.to : 'at' in order ? order.at : null;
+  const memo = mem(u);
+  if (at) { memo.reqX = at.x; memo.reqZ = at.z; }
+  memo.seenAt = ctx.state.time.now;
+  return null;
+}
+export function followUp(ctx: SimContext, m: MissionState, u: Unit): void {
+  const order = u.order;
+  u.order = null;
+  u.path = [];
+  if (!order || order.type === 'descendre') return;
+  const reason = assign(ctx, m, u, order, NOBODY);
+  if (reason) ctx.emit({ type: 'order_failed', unitId: u.id, order, reason });
 }
 
 /** Repli par défaut des ennemis : là où arrivent leurs renforts. */
@@ -254,7 +293,7 @@ export function applyCombatCommand(ctx: SimContext, command: CombatCommand): Rej
   }
 
   const { order } = command;
-  const active = units.filter((u) => u.life === 'actif');
+  let active = units.filter((u) => u.life === 'actif');
   if (!active.length) return 'homme_indisponible';
   const focus = focusOf(m, order);
   if (focus) active.sort((a, b) => distance(a.pos, focus) - distance(b.pos, focus) || a.id - b.id);
@@ -262,6 +301,18 @@ export function applyCombatCommand(ctx: SimContext, command: CombatCommand): Rej
     // Une trousse d'abord ; on ne se soigne soi-même que si personne d'autre ne peut.
     const rank = (u: Unit) => (hasKit(u) ? 0 : 2) + (u.id === order.targetId ? 1 : 0);
     active.sort((a, b) => rank(a) - rank(b));
+  }
+
+  if (order.type === 'monter') {
+    // Le plus débrouillard prend le volant : il est servi d'abord.
+    active.sort((a, b) => b.stats.skills.debrouille - a.stats.skills.debrouille || a.id - b.id);
+  } else if (order.type === 'conduire') {
+    // Un conducteur par voiture ; ses passagers n'ont rien à faire.
+    const seat = (u: Unit) => { const v = ctx.state.traffic.vehicles.find((o) => o.id === u.vehicleId); return v ? v.seats.indexOf(u.id) : 99; };
+    active.sort((a, b) => seat(a) - seat(b));
+    const cars = new Set<EntityId | null>();
+    active = active.filter((u) => (u.vehicleId === null || cars.has(u.vehicleId) ? false : cars.add(u.vehicleId)));
+    if (!active.length) return 'pas_au_volant';
   }
 
   const solo = SOLO.has(order.type);

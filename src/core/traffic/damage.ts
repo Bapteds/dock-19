@@ -1,0 +1,121 @@
+/** Chocs, balles, feu, explosion, personnes renversées. */
+import { TRAFFIC } from '../../data';
+import { hurt, shove } from '../combat';
+import { promote, walkersNear } from '../crowd';
+import { clamp, distance, isActive } from '../query';
+import type { EntityId, SimContext, Unit, Vec2, Vehicle } from '../types';
+import { emptyVehicle, freeUnder } from './boarding';
+import { driverOf, isParked, shapeOf, specOf, toLocal, unitIn, vm } from './common';
+import { startle } from './flow';
+
+const D = TRAFFIC.damage, R = TRAFFIC.runOver;
+
+/** Balle, choc ou explosion. `attackerId` null : accident. */
+export function damageVehicle(ctx: SimContext, v: Vehicle, amount: number, attackerId: EntityId | null): void {
+  if (v.mode === 'epave' || amount <= 0) return;
+  v.hp = Math.max(0, v.hp - amount);
+  ctx.emit({ type: 'vehicle_hit', vehicleId: v.id, attackerId, pos: { ...v.pos }, damage: amount, hpLeft: v.hp });
+  if (v.hp <= 0 && v.burnLeft === null) {
+    v.burnLeft = D.burnTime;
+    ctx.emit({ type: 'vehicle_burning', vehicleId: v.id, pos: { ...v.pos }, duration: D.burnTime });
+  }
+  if (attackerId !== null) { v.memo.tireur = attackerId; startle(ctx, v); }
+}
+
+/** Choc à `speed` m/s contre un décor (`otherId` null) ou un véhicule. */
+export function crash(ctx: SimContext, v: Vehicle, speed: number, otherId: EntityId | null): void {
+  ctx.emit({ type: 'vehicle_crashed', vehicleId: v.id, pos: { ...v.pos }, force: clamp(speed / specOf(v).maxSpeed, 0, 1) });
+  const other = otherId === null ? null : ctx.state.traffic.vehicles.find((o) => o.id === otherId) ?? null;
+  const driver = driverOf(ctx, v);
+  if (other) startle(ctx, other);
+  const damage = (speed - D.crashMinSpeed) * D.crashPerSpeed;
+  if (damage <= 0) return;
+  for (const [car, by] of [[v, null], [other, driver?.id ?? null]] as const) {
+    if (!car) continue;
+    damageVehicle(ctx, car, damage, by);
+    for (const id of car.seats) {
+      const u = unitIn(ctx.state.mission, id);
+      if (u && isActive(u)) hurt(ctx, u, damage * D.occupantCrashMult, by, 'torse');
+    }
+  }
+}
+
+/** Compte à rebours du feu, puis explosion. */
+export function stepBurning(ctx: SimContext, v: Vehicle): void {
+  if (v.burnLeft === null || v.mode === 'epave') return;
+  v.burnLeft -= ctx.dt;
+  if (v.burnLeft <= 0) explode(ctx, v);
+}
+
+export function explode(ctx: SimContext, v: Vehicle): void {
+  const { state } = ctx, { mission } = state;
+  // La victime est à qui a mis le feu à la voiture.
+  const by = typeof v.memo.tireur === 'number' ? v.memo.tireur : null;
+  const aboard = v.seats.map((id) => unitIn(mission, id)).filter((u): u is Unit => u !== null);
+  const wasParked = isParked(v);
+  v.mode = 'epave';
+  v.burnLeft = null;
+  v.hp = 0;
+  v.speed = 0;
+  v.lane = null;
+  v.route = [];
+  v.goal = null;
+  v.siren = v.braking = false;
+  v.memo = {};
+  emptyVehicle(ctx, v);
+  if (!wasParked) state.traffic.gridVersion++;
+  freeUnder(ctx, v);
+  ctx.emit({ type: 'vehicle_exploded', vehicleId: v.id, pos: { ...v.pos }, radius: D.explosionRadius });
+  const near = (p: Vec2) => Math.max(0, 1 - distance(p, v.pos) / (D.explosionRadius * 2));
+  for (const u of aboard) if (isActive(u)) hurt(ctx, u, D.explosionDamage, by, 'torse');
+  for (const w of [...walkersNear(ctx, v.pos, D.explosionRadius)]) promote(ctx, w.id, 'touche');
+  for (const u of mission ? [...mission.units] : []) {
+    if (!isActive(u) || aboard.includes(u) || u.vehicleId !== null || distance(u.pos, v.pos) > D.explosionRadius) continue;
+    hurt(ctx, u, D.explosionDamage * near(u.pos), by, 'torse');
+  }
+  for (const o of [...state.traffic.vehicles]) {
+    if (o !== v && o.mode !== 'epave' && distance(o.pos, v.pos) <= D.explosionRadius) damageVehicle(ctx, o, D.explosionDamage * near(o.pos), by);
+  }
+}
+
+/** Même décision pour le même passant et la même voiture pendant quelques secondes : il esquive ou non, une fois. */
+function dodges(ctx: SimContext, id: EntityId, v: Vehicle): boolean {
+  let h = (id * 73856093) ^ (v.id * 19349663) ^ (Math.floor(ctx.state.time.now / 4) * 83492791);
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296 < R.civilianDodgeChance;
+}
+
+/** Devant les roues d'une voiture qui roule : renversé, ou il saute de côté. */
+export function runOver(ctx: SimContext, v: Vehicle): void {
+  const m = ctx.state.mission;
+  const speed = Math.abs(v.speed);
+  if (!m || speed < R.minSpeed) return;
+  const { w, l } = shapeOf(v.model), dir = Math.sign(v.speed), driver = driverOf(ctx, v);
+  const inFront = (p: Vec2) => {
+    const q = toLocal(v, p);
+    return q.along * dir > 0 && Math.abs(q.along) < l / 2 + 0.4 && Math.abs(q.side) < w / 2 + 0.25;
+  };
+  for (const walker of [...walkersNear(ctx, v.pos, l / 2 + 1)]) {
+    if (inFront(walker.pos) && !dodges(ctx, walker.id, v)) promote(ctx, walker.id, 'touche');
+  }
+  for (const u of [...m.units]) {
+    if (!isActive(u) || u.vehicleId !== null || Math.abs(u.pos.x - v.pos.x) > l || Math.abs(u.pos.z - v.pos.z) > l || !inFront(u.pos)) continue;
+    const side = Math.sign(toLocal(v, u.pos).side) || 1;
+    const friend = driver?.faction === u.faction && u.faction !== 'gang';
+    const fresh = u.memo.roueDe !== v.id || ctx.state.time.now - Number(u.memo.roueA) > 2;
+    // Les siens s'écartent toujours.
+    if (friend || (u.faction === 'civil' && fresh && dodges(ctx, u.id, v))) {
+      shove(ctx, u, Math.cos(v.heading) * side * 0.5, -Math.sin(v.heading) * side * 0.5);
+      continue;
+    }
+    u.memo.roueDe = v.id;
+    u.memo.roueA = ctx.state.time.now;
+    shove(ctx, u, Math.cos(v.heading) * side * 0.4 + Math.sin(v.heading) * dir * 0.3, -Math.sin(v.heading) * side * 0.4 + Math.cos(v.heading) * dir * 0.3);
+    if (!fresh) continue;
+    ctx.emit({ type: 'unit_run_over', unitId: u.id, vehicleId: v.id, driverId: driver?.id ?? null, pos: { ...u.pos }, speed });
+    if (driver?.faction === 'equipe') { v.wanted = true; v.disguised = false; }
+    const damage = speed * R.damagePerSpeed;
+    hurt(ctx, u, speed >= R.downSpeed ? Math.max(damage, u.hp) : damage, driver?.id ?? null, 'jambe');
+    v.speed *= 0.92;
+  }
+}

@@ -1,16 +1,20 @@
 /** Propriétaire : dev-economie. Signatures fixées par docs/ARCHITECTURE.md. */
 import { ECONOMY, HIDEOUT, MEN } from '../../data';
-import { ROOM_IDS, type Cost, type SimContext } from '../types';
+import { ROOM_IDS, type Cost, type GameState, type SimContext } from '../types';
 import { stepProduction } from './business';
 import { createStartingMen, ensurePlayable, refreshRecruits, stepHealing, stepPayday } from './men';
 import { stepMilestones } from './milestones';
 import { stepMission } from './mission';
 import { pay } from './resources';
+import { stepTown } from './town';
 
-export { applyOffline, businessOutput, businessUpgradeCost, roomUpgradeCost } from './business';
+export {
+  applyOffline, businessIncome, businessOutput, businessUpgradeCost, roomUpgradeCost, shopIncome, streetIncome,
+} from './business';
 export { applyEconomyCommand, checkEconomyCommand } from './commands';
-export { createItem, dismantleYield, rerollCost, rollLoot } from './items';
-export { enemyStats, isManAvailable, manStats, maxMen, xpForNextLevel } from './men';
+export { garageRoom, vehiclePrices } from './garage';
+export { addItem, createItem, dismantleYield, rerollCost, rollLoot } from './items';
+export { createRecruit, enemyStats, isManAvailable, manStats, maxMen, xpForNextLevel } from './men';
 export { settleMission } from './mission';
 
 /** Remplit les champs d'`economy` dans un état neuf : ressources, 3 hommes équipés, pièces, jalons. */
@@ -34,6 +38,7 @@ export function stepEconomy(ctx: SimContext): void {
   stepProduction(ctx);
   countLostStreets(ctx); // avant `stepMission`, qui règle les défenses
   stepMission(ctx);
+  stepTown(ctx);
   stepHealing(ctx);
   stepPayday(ctx);
   if (state.time.now >= state.nextRecruitRefreshAt) {
@@ -56,6 +61,11 @@ function countLostStreets({ state, events }: SimContext): void {
     const fought = sortie?.actions.some((a) => a.kind === 'defense' && a.streetId === event.streetId && !a.settled);
     if (!fought) state.stats.rues_perdues++;
   }
+}
+
+/** Réserve de munitions au départ, selon l'armurerie : à multiplier par `world` quand il crée un homme de l'équipe. */
+export function reserveMult(state: GameState): number {
+  return HIDEOUT.rooms.armurerie.reserveMultByLevel[state.rooms.armurerie.level];
 }
 
 /** Retire un prix. Rend false sans rien changer si c'est trop cher. Seule porte de sortie des ressources. */

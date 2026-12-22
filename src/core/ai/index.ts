@@ -1,5 +1,6 @@
 /** Propriétaire : dev-ia. N'agit que par `giveOrder` (combat) et par des événements. */
-import { AI, COMBAT } from '../../data';
+import { AI, COMBAT, TRAFFIC } from '../../data';
+import { weatherMult } from '../city';
 import { distance, isActive } from '../query';
 import { TICK_DT, type AiRole, type AiState, type SimContext, type StreetId, type Vec2 } from '../types';
 import { stepCivilians, thinkCivil } from './civil';
@@ -7,10 +8,16 @@ import {
   LOOK_TICKS, MAX_THINKS, type AiUnit, type Brain, getPoint, hold, inFire, inTown, isStuck, knownThreats, randomSpot, act,
   setPoint, setTask, unstick, travelling,
 } from './common';
+import { stepAside, thinkAboard } from './drive';
+import { readFeuds, stepFeuds } from './feud';
 import { thinkFlee } from './flee';
 import { stepMorale, stepTown, thinkGang } from './gang';
 import { listen, look, pending, receiveAlert } from './perception';
 import { thinkPolice } from './police';
+
+/** Hors de la zone proche, un homme au calme réfléchit d'autant moins souvent. Réglages de structure. */
+const QUIET_MULT = 2;
+const FAR_MULT = 4;
 
 const THINK_TICKS = Math.max(1, Math.round(AI.thinkInterval / TICK_DT));
 
@@ -32,14 +39,18 @@ export function stepAi(ctx: SimContext): void {
   const { mission, time } = ctx.state;
   if (!mission || mission.outcome) return;
   const active = mission.units.filter(isActive);
+  const byId = new Map(mission.units.map((u) => [u.id, u]));
   const b: Brain = {
-    ctx, mission, now: time.now, active,
+    ctx, mission, now: time.now, active, byId,
+    sight: weatherMult(ctx.state, 'sightMult'), noise: weatherMult(ctx.state, 'noiseMult'),
+    feuds: readFeuds(ctx, byId),
     units: active.filter((u): u is AiUnit => u.ai !== null && u.faction !== 'equipe'),
   };
 
   listen(b);
   stepMorale(b);
   stepTown(b);
+  stepFeuds(b);
   stepCivilians(b);
   for (const u of b.units) {
     if (u.faction === 'civil') continue;
@@ -51,22 +62,30 @@ export function stepAi(ctx: SimContext): void {
   const ready = b.units.filter((u) => u.ai.nextThinkTick <= time.tick)
     .sort((p, q) => p.ai.nextThinkTick - q.ai.nextThinkTick || p.id - q.id);
   for (const u of ready.slice(0, MAX_THINKS)) {
-    u.ai.nextThinkTick = time.tick + (quiet(b, u) ? 2 * THINK_TICKS : THINK_TICKS);
+    u.ai.nextThinkTick = time.tick + THINK_TICKS * laziness(b, u);
     think(b, u);
   }
+
+  stepAside(b);
 
   // Sans ordre, `combat` tire de sa propre initiative : un homme qui n'a rien vu doit attendre.
   for (const u of b.units) if (u.order === null && u.ai.mode !== 'combat') hold(b, u);
 }
 
 /** Ville : au calme et loin de l'équipe, on réfléchit deux fois moins. Un bruit ou une peur réveille aussitôt. */
-function quiet(b: Brain, u: AiUnit): boolean {
-  return inTown(b) && u.ai.mode === 'calme'
-    && !b.active.some((o) => o.faction === 'equipe' && distance(o.pos, u.pos) <= COMBAT.vision.range);
+function laziness(b: Brain, u: AiUnit): number {
+  if (!inTown(b) || u.ai.mode !== 'calme' || u.vehicleId !== null || b.feuds.has(u.id)) return 1;
+  let gap = Infinity;
+  for (const o of b.active) if (o.faction === 'equipe') gap = Math.min(gap, distance(o.pos, u.pos));
+  return gap <= COMBAT.vision.range ? 1 : gap <= TRAFFIC.simpleBeyond ? QUIET_MULT : FAR_MULT;
 }
 
 function think(b: Brain, u: AiUnit): void {
   const { ai } = u;
+  if (u.vehicleId !== null) {
+    if (u.faction === 'police') thinkAboard(b, u);
+    return;
+  }
   if (inFire(b, u.pos) && ai.memo.tache !== 'degage') {
     const out = randomSpot(b, u.pos, AI.coverSearchRadius / 2, true);
     if (out && act(b, u, { type: 'aller', to: out, run: true })) {

@@ -1,9 +1,9 @@
 /** Mémoire de combat des unités et petites aides partagées. Propriétaire : dev-combat. */
 import { WEAPONS, type WeaponData } from '../../data';
-import type { EntityId, MissionState, Order, RejectReason, SimContext, Unit } from '../types';
+import type { AccessoryId, EntityId, MissionState, Order, RejectReason, SimContext, Unit } from '../types';
 
 /** Action longue en cours. La recharge continue en marchant, les autres se font sur place. */
-export type Act = 'recharge' | 'soigne' | 'fouille' | 'lance';
+export type Act = 'recharge' | 'soigne' | 'fouille' | 'lance' | 'monte';
 
 /** Forme de `Unit.memo` : JSON plat, écrit seulement par `combat`. */
 export interface UnitMemo {
@@ -37,6 +37,8 @@ export interface UnitMemo {
   reqX: number; reqZ: number;
   /** Molotov en vol ; flyAt = 0 : aucun. */
   flyX: number; flyZ: number; flyAt: number;
+  /** Ce qui vole. Absent : un molotov. */
+  flyKind?: AccessoryId;
 }
 
 export function newMemo(): UnitMemo {

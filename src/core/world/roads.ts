@@ -219,7 +219,7 @@ export function layRoads(put: Put): void {
   for (const r of ROADS) {
     if (r.kind === 'rue_v1') continue;
     const wide = r.kind === 'avenue';
-    const [long, short]: [AssetId, AssetId] = wide ? ['avenue_droite', 'avenue_bout'] : ['route_droite', 'route_bout'];
+    const [long, short]: [AssetId, AssetId] = wide ? ['avenue_droite', 'avenue_bout'] : ['rue_droite', 'route_bout'];
     const near = r.axis === 'x' ? r.band.cz : r.band.cx;
     const rot = (r.axis === 'x' ? 0 : 1) as QuarterTurn;
     for (const s of stretches(r, CROSSINGS)) {
@@ -235,8 +235,8 @@ export function layRoads(put: Put): void {
       run(put, r.axis, s.from, s.to, near, 'trottoir', 'trottoir_bout', rot);
       if (!isQuay(r)) run(put, r.axis, s.from, s.to, near + SIDEWALK + roadway(r), 'trottoir', 'trottoir_bout', (rot + 2) as QuarterTurn);
     }
-    // Bord du quai, d'une traite : 2 m de dalle ; le premier rang du trottoir reste en béton nu.
-    if (isQuay(r)) run(put, 'x', start(r), end(r), r.band.cz + r.band.d - 2, 'quai', 'quai', 0);
+    // Bord du quai, d'une traite : la dalle couvre les 3 m du trottoir.
+    if (isQuay(r)) run(put, 'x', start(r), end(r), r.band.cz + r.band.d - 3, 'quai', 'quai', 0);
   }
   for (const c of CROSSINGS) {
     if (c.old) continue;

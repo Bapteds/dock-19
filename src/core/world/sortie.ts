@@ -2,21 +2,27 @@
  * Ville ouverte : sortie libre depuis la planque, actions sur place, retour. Règles : docs/GDD.md, « Ville ouverte ».
  * Les habitants, les caisses et le nettoyage sont dans `population.ts`.
  */
-import { AI, MISSIONS, STREETS } from '../../data';
+import { ACTIONS, AI, MISSIONS, STREETS } from '../../data';
 import { giveOrder } from '../combat';
 import { isManAvailable } from '../economy';
 import { distance, inRect, isActive, newId, rectCenter, rectDistance, streetAt, unitById } from '../query';
+import { storeVehicle, takeVehicle } from '../traffic';
+import { seat } from '../traffic/boarding';
 import {
   STREET_IDS,
   type ActionKind, type BuildingPlacement, type GameEvent, type GameState, type MissionOutcome, type MissionState, type Place, type RejectReason,
   type SimContext, type StreetFront, type StreetId, type Unit, type Vec2, type WorldCommand,
 } from '../types';
+import { actionOver, isNewAction, settleAction, stepTriggers } from './actions';
 import { CITY, frontPoint } from './city';
 import {
   OBJECTIVES, captureStreet, goLoud, loseStreet, scheduleAttack, setStage, sweepLoot,
 } from './missions';
+import { isPatrol } from './patrol';
 import { populate, stepPopulation } from './population';
+import { isAtShop } from './shops';
 import { hiddenSpot, otherEntries, roomFor, spawnEnemy, spawnTeam, squadList } from './spawn';
+import { currentBase, nativeGang, openBases, stepExit, streetSquad, teamGap } from './turf';
 
 type SortieCommand = Extract<WorldCommand, { type: 'call_men' | 'send_home' | 'defend_now' }>;
 
@@ -26,43 +32,63 @@ const standingTeam = (mission: MissionState): Unit[] => mission.units.filter((u)
 // Départ et retour
 // ---------------------------------------------------------------------------
 
-export function checkSortieStart(streetId: StreetId): RejectReason | null {
-  return streetId === CITY.hideout.streetId ? null : 'introuvable';
+/** Planque, ou relais d'une rue tenue. Une voiture du garage ne part que de la planque. */
+export function checkSortieStart(state: GameState, streetId: StreetId, vehicleId?: number): RejectReason | null {
+  const base = openBases(state).find((b) => b.streetId === streetId);
+  if (!base) return 'introuvable';
+  return vehicleId === undefined || (!base.relay && state.garage.some((v) => v.id === vehicleId)) ? null : 'introuvable';
 }
 
 function newFront(): StreetFront {
   return { gangMorale: AI.gangMoraleStart, reinforcements: { left: 0, nextAt: null }, deployed: false, refillAt: null };
 }
 
-export function startSortie(ctx: SimContext, manIds: number[]): void {
+export function startSortie(ctx: SimContext, manIds: number[], streetId: StreetId, vehicleId?: number): void {
   const { state, map } = ctx;
-  const { hideout } = map;
-  const door = rectCenter(hideout.entrance);
+  const base = openBases(state).find((b) => b.streetId === streetId)!;
+  const door = rectCenter(base.entrance);
   const mission: MissionState = {
-    id: newId(state), kind: 'sortie', streetId: hideout.streetId, stage: 'approche', elapsed: 0,
+    id: newId(state), kind: 'sortie', streetId, stage: 'approche', elapsed: 0,
     sortie: {
       actionStartedAt: null, actions: [], notable: false, policeMet: false,
       fronts: Object.fromEntries(STREET_IDS.map((id) => [id, newFront()])) as Record<StreetId, StreetFront>,
       shopId: null, vehicleId: null, dropoff: null,
     },
-    area: { cx: 0, cz: 0, w: map.width, d: map.depth }, exitZone: { ...hideout.homeZone }, captureZone: null,
+    area: { cx: 0, cz: 0, w: map.width, d: map.depth }, exitZone: { ...base.homeZone }, captureZone: null,
     units: [], containers: [], props: [], fires: [], smokes: [], objectives: [],
     reinforcements: { left: 0, nextAt: null }, gangMorale: AI.gangMoraleStart,
     loot: { money: 0, materials: 0, items: [] },
     outcome: null,
-    memo: { lieu_x: door.x, lieu_z: door.z, tenue: 0, police_a: null, police_niveau: 0 },
+    memo: { lieu_x: door.x, lieu_z: door.z, tenue: 0, police_a: null, police_niveau: 0, passants: '' },
   };
   state.mission = mission;
   state.police.unseenFor = 0;
-  spawnTeam(ctx, mission, manIds, hideout.entrance, 0);
+  spawnTeam(ctx, mission, manIds, base.entrance, 0);
+  if (vehicleId !== undefined) driveOut(ctx, mission, vehicleId);
   populate(ctx, mission);
-  ctx.emit({ type: 'mission_started', kind: 'sortie', streetId: hideout.streetId });
+  ctx.emit({ type: 'mission_started', kind: 'sortie', streetId });
   ctx.emit({ type: 'mission_stage', stage: mission.stage });
+}
+
+/** L'équipe part à bord, le plus débrouillard au volant. Les hommes en trop restent devant la porte. Pas de place : à pied. */
+function driveOut(ctx: SimContext, mission: MissionState, vehicleId: number): void {
+  const car = takeVehicle(ctx, vehicleId, ctx.map.hideout.vehicleSpawn);
+  if (!car) return;
+  const crew = standingTeam(mission).sort((a, b) => b.stats.skills.debrouille - a.stats.skills.debrouille);
+  for (const u of crew.slice(0, car.seats.length)) seat(car, u);
+  // Moteur en marche : elle n'est plus un obstacle fixe.
+  car.mode = 'conduit';
+  ctx.state.traffic.gridVersion++;
 }
 
 /** Retour (`extract`) ou équipe entière à terre. Une action en cours doit être finie avant. */
 export function endSortie(ctx: SimContext, mission: MissionState, outcome: MissionOutcome): void {
   const sortie = mission.sortie!;
+  // Ses voitures laissées devant la planque ou un relais sont rangées, même si elle rentre à pied. Celle du retour d'abord.
+  const homes = [mission.exitZone, ...openBases(ctx.state).map((b) => b.homeZone)];
+  for (const zone of homes) {
+    for (const v of ctx.state.traffic.vehicles) if (v.role === 'equipe' && inRect(v.pos, zone)) storeVehicle(ctx, v);
+  }
   for (const u of mission.units) {
     if (u.faction !== 'equipe') continue;
     const home = inRect(u.pos, mission.exitZone);
@@ -85,7 +111,7 @@ function leave(ctx: SimContext, u: Unit): void {
 export function noteEvents(ctx: SimContext, mission: MissionState, events: readonly GameEvent[]): void {
   const { sortie } = mission;
   if (!sortie) return;
-  sortie.policeMet ||= mission.units.some((u) => u.faction === 'police');
+  sortie.policeMet ||= mission.units.some((u) => isPatrol(mission, u));
   if (sortie.notable) return;
   const mine = (id: number | null) => unitById(ctx.state, id)?.faction === 'equipe';
   sortie.notable = sortie.policeMet || sortie.actionStartedAt !== null || events.some((e) => {
@@ -94,6 +120,7 @@ export function noteEvents(ctx: SimContext, mission: MissionState, events: reado
       case 'melee': return mine(e.attackerId);
       case 'unit_hit': case 'unit_down': return e.faction === 'equipe';
       case 'search_finished': return true;
+      case 'vehicle_boarded': return e.stolen && mine(e.unitId);
       default: return false;
     }
   });
@@ -139,9 +166,13 @@ export function applySortieCommand(ctx: SimContext, c: SortieCommand): void {
   const { state, map } = ctx;
   const mission = state.mission!;
   switch (c.type) {
-    case 'call_men':
-      spawnTeam(ctx, mission, c.manIds, map.hideout.entrance, 0);
+    case 'call_men': {
+      // Au relais si un homme y attend, sinon à la planque.
+      const base = currentBase(state, mission);
+      const near = teamGap(mission, base.entrance) <= ACTIONS.relais.radius;
+      spawnTeam(ctx, mission, c.manIds, near ? base.entrance : map.hideout.entrance, 0);
       break;
+    }
     case 'send_home':
       for (const u of mission.units) {
         if (!c.unitIds.includes(u.id)) continue;
@@ -189,7 +220,7 @@ export function placesOf(state: GameState): Place[] {
   const door = { x: heist.doors[0].cx + 0.5, z: heist.doors[0].cz + 0.5 };
   const reach = MISSIONS.sortie.interactDistance;
   const places: Place[] = [
-    { kind: 'planque', streetId: hideout.streetId, pos: rectCenter(hideout.entrance), near: team.some((u) => inRect(u.pos, mission.exitZone)) },
+    { kind: 'planque', streetId: hideout.streetId, pos: rectCenter(hideout.entrance), near: team.some((u) => inRect(u.pos, hideout.homeZone)) },
     {
       kind: 'epicerie', streetId: heist.streetId, pos: door,
       near: team.some((u) => inRect(u.pos, heist.interior) || distance(u.pos, door) <= reach),
@@ -211,6 +242,31 @@ export function placesOf(state: GameState): Place[] {
       places.push({ kind: 'rue', streetId, pos: rectCenter(zone), near: team.some((u) => inRect(u.pos, zone)) });
     }
   }
+  for (const base of openBases(state)) {
+    if (!base.relay) continue;
+    places.push({ kind: 'relais', streetId: base.streetId, pos: rectCenter(base.entrance), near: team.some((u) => inRect(u.pos, base.homeZone)) });
+  }
+  for (const site of CITY.sites) {
+    if (!state.unlocks.includes(site.id)) continue;
+    const at = doorPos(site.doors[0]);
+    places.push({
+      kind: 'site', ref: site.id, streetId: site.streetId, pos: at,
+      near: team.some((u) => inRect(u.pos, site.interior) || distance(u.pos, at) <= reach),
+    });
+  }
+  if (state.unlocks.includes('racket')) {
+    for (const shop of CITY.shops) places.push({ kind: 'commerce', ref: shop.id, streetId: shop.streetId, pos: { ...shop.door }, near: isAtShop(mission, shop) });
+  }
+  for (const e of state.city.events) {
+    places.push({ kind: 'evenement', ref: String(e.id), streetId: e.streetId, pos: { ...e.pos }, near: team.some((u) => distance(u.pos, e.pos) <= reach) });
+  }
+  const { dropoff } = mission.sortie;
+  if (mission.kind === 'livraison' && dropoff) {
+    places.push({ kind: 'livraison', streetId: mission.streetId, pos: rectCenter(dropoff), near: team.some((u) => inRect(u.pos, dropoff)) });
+  } else if (mission.kind === 'sortie' && state.unlocks.includes('livraison') && state.time.now >= state.jobs.deliveryAt) {
+    const base = currentBase(state, mission);
+    places.push({ kind: 'livraison', streetId: base.streetId, pos: { ...base.vehicleSpawn.pos }, near: teamGap(mission, base.homeZone) <= reach });
+  }
   return places;
 }
 
@@ -219,14 +275,15 @@ export function placesOf(state: GameState): Place[] {
 // ---------------------------------------------------------------------------
 
 /** Notes d'une action, effacées au début de la suivante. */
-const ACTION_NOTES = ['dispute', 'vague', 'vague_finie', 'braquage_a', 'alarme', 'sorti_de_zone'];
+const ACTION_NOTES = ['dispute', 'vague', 'vague_finie', 'braquage_a', 'alarme', 'sorti_de_zone', 'marche', 'parle', 'refus'];
 
-export function startAction(ctx: SimContext, mission: MissionState, kind: ActionKind, streetId: StreetId): void {
+/** `at` : lieu de l'action, pour celles de la V2. */
+export function startAction(ctx: SimContext, mission: MissionState, kind: ActionKind, streetId: StreetId, at?: Vec2): void {
   const sortie = mission.sortie!;
   const { heist, streets } = ctx.map;
   mission.kind = kind;
   mission.streetId = streetId;
-  mission.captureZone = kind === 'braquage' ? null : { ...streets[streetId].captureZone };
+  mission.captureZone = kind === 'prise' || kind === 'defense' ? { ...streets[streetId].captureZone } : null;
   mission.objectives = OBJECTIVES[kind]();
   sortie.actionStartedAt = mission.elapsed;
   // Tout de suite : un retour dans la foulée doit montrer un bilan.
@@ -235,7 +292,7 @@ export function startAction(ctx: SimContext, mission: MissionState, kind: Action
   const { memo } = mission;
   for (const key of ACTION_NOTES) delete memo[key];
   memo.tenue = 0;
-  const target = kind === 'braquage' ? doorPos(heist.doors[0]) : rectCenter(streets[streetId].captureZone);
+  const target = at ?? (kind === 'braquage' ? doorPos(heist.doors[0]) : rectCenter(streets[streetId].captureZone));
   memo.lieu_x = target.x;
   memo.lieu_z = target.z;
 
@@ -255,15 +312,18 @@ export function endAction(ctx: SimContext, mission: MissionState, outcome: Missi
   const sortie = mission.sortie!;
   const { streetId } = mission;
   const kind = mission.kind as ActionKind;
+  const money = settleAction(ctx, mission, outcome);
   // Avant `street_lost` : `economy` y reconnaît une défense perdue et ne la compte pas deux fois.
   sortie.actions.push({
-    kind, streetId, outcome, duration: mission.elapsed - (sortie.actionStartedAt ?? mission.elapsed), money: 0, influence: 0, settled: false,
+    kind, streetId, outcome, duration: mission.elapsed - (sortie.actionStartedAt ?? mission.elapsed), money, influence: 0, settled: false,
   });
   const front = sortie.fronts[streetId];
   front.reinforcements = { left: 0, nextAt: null };
   if (kind === 'braquage') {
     state.heist.availableAt = state.time.now + MISSIONS.braquage.cooldown;
     if (outcome === 'victoire') state.heist.done++;
+  } else if (isNewAction(kind)) {
+    Object.assign(sortie, { shopId: null, vehicleId: null, dropoff: null });
   } else if (outcome === 'victoire') {
     sweepLoot(ctx, mission);
     if (kind === 'prise') {
@@ -296,21 +356,22 @@ export function checkAction(ctx: SimContext, mission: MissionState): void {
   const near = mission.kind === 'braquage'
     ? standingTeam(mission).some((u) => distance(u.pos, door) <= MISSIONS.sortie.actionRange)
     : inActionRange(mission, mission.streetId);
+  const over = isNewAction(mission.kind) ? actionOver(ctx, mission) : near ? null : 'repli';
   if (mission.objectives.every((o) => o.done || o.optional)) endAction(ctx, mission, 'victoire');
-  else if (!near) endAction(ctx, mission, 'repli');
+  else if (over) endAction(ctx, mission, over);
   else return;
   // Une prise qui enchaîne commence au même pas : une seule annonce, un seul son.
   enterZone(ctx, mission);
 }
 
-/** Un homme debout dans la zone d'une rue du gang débloquée : la prise commence. */
+/** Un homme debout, à pied, dans la zone d'une rue du gang débloquée : la prise commence. */
 function enterZone(ctx: SimContext, mission: MissionState): void {
   const { streets, unlocks } = ctx.state;
   if (!unlocks.includes('prise_rue')) return;
   const team = standingTeam(mission);
   for (const id of ctx.map.streetIds) {
     if (streets[id].owner !== 'gang' || !unlocks.includes(id)) continue;
-    if (!team.some((u) => inRect(u.pos, ctx.map.streets[id].captureZone))) continue;
+    if (!team.some((u) => u.vehicleId === null && inRect(u.pos, ctx.map.streets[id].captureZone))) continue;
     startAction(ctx, mission, 'prise', id);
     return;
   }
@@ -324,9 +385,11 @@ function stepGarrison(ctx: SimContext, mission: MissionState): void {
   if (mission.kind !== 'prise' || front.deployed) return;
   if (mission.elapsed < (sortie.actionStartedAt ?? 0) + MISSIONS.sortie.garrisonDelay) return;
   const street = ctx.map.streets[streetId];
-  const squad = squadList(STREETS[streetId].gang);
+  const native = ctx.state.streets[streetId].gang === nativeGang(streetId);
+  const squad = streetSquad(ctx, streetId, STREETS[streetId].gang);
   for (const enemy of squadList(STREETS[streetId].watch)) {
-    const i = squad.indexOf(enemy);
+    // Rue passée à un autre gang : ses hommes ne sont pas ceux de la liste, seul le nombre compte.
+    const i = Math.max(squad.indexOf(enemy), native ? -1 : 0);
     if (i >= 0) squad.splice(i, 1);
   }
   const centre = rectCenter(street.captureZone);
@@ -378,17 +441,20 @@ function stepRescue(ctx: SimContext, mission: MissionState): void {
 }
 
 /** Un pas de sortie, avant les objectifs de l'action en cours. */
-export function stepSortie(ctx: SimContext, mission: MissionState): void {
+export function stepSortie(ctx: SimContext, mission: MissionState, events: readonly GameEvent[]): void {
   // Sortie commencée sur la carte de la V1 : la ville s'est agrandie depuis.
   const { width: w, depth: d } = ctx.map;
   if (mission.area.w !== w || mission.area.d !== d) mission.area = { cx: 0, cz: 0, w, d };
+  stepExit(ctx, mission);
   stepRescue(ctx, mission);
   if (mission.kind === 'sortie') {
     const team = standingTeam(mission);
     if (team.length) mission.streetId = streetAt(ctx.map, team[0].pos);
     enterZone(ctx, mission);
   }
-  if (mission.kind === 'sortie') stepCalm(ctx, mission);
+  stepTriggers(ctx, mission, events);
+  // Une négociation interrompue reprend une fois le calme revenu.
+  if (mission.kind === 'sortie' || mission.kind === 'racket') stepCalm(ctx, mission);
   else stepGarrison(ctx, mission);
   stepPopulation(ctx, mission);
 }

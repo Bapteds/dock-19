@@ -84,10 +84,10 @@ type Placed = readonly [asset: AssetId, x: number, z: number, rot?: QuarterTurn]
 const FURNITURE: Record<V1StreetId, readonly Placed[]> = {
   // Pavillons : beaucoup de couvertures basses, on avance de voiture en muret. Contournement par les jardins.
   rue_acacias: [
-    ['voiture_a', 10, 3, 3], ['voiture_a', 22, 3, 3], ['voiture_a', 16, 9, 1], ['voiture_b', 29, 9, 1],
+    ['voiture_c', 10, 3, 3], ['voiture_a', 22, 3, 3], ['taxi', 16, 9, 1], ['voiture_b', 29, 9, 1],
     ['arbre', 14, 1], ['arbre', 26, 0], ['arbre', 36, 1], ['muret', 30, 1], ['muret', 8, 12], ['banc', 23, 12],
     ['muret', 35, 12], ['muret', 41, 1], ['muret', 51, 12],
-    ['voiture_a', 56, 3, 3], ['voiture_a', 64, 9, 1], ['voiture_a', 67, 3, 3], ['voiture_a', 77, 9, 1], ['voiture_b', 80, 3, 3],
+    ['voiture_a', 56, 3, 3], ['voiture_c', 64, 9, 1], ['voiture_a', 67, 3, 3], ['voiture_c', 77, 9, 1], ['voiture_b', 80, 3, 3],
     ['muret', 59, 12], ['banc', 62, 1], ['arbre', 67, 0], ['muret', 72, 12], ['muret', 74, 0], ['arbre', 81, 12],
     ['cloture', 84, 12], ['cloture', 86, 12], ['benne', 88, 0],
     // Bennes poussées en travers par le gang.
@@ -95,17 +95,17 @@ const FURNITURE: Record<V1StreetId, readonly Placed[]> = {
   ],
   // Commerces : fourgons et abribus coupent la vue, combats courts. Contournement par la cour de l'épicerie.
   rue_moulin: [
-    ['voiture_b', 8, 3, 3], ['voiture_b', 21, 3, 3], ['voiture_a', 14, 9, 1], ['voiture_b', 28, 9, 1],
+    ['voiture_b', 8, 3, 3], ['voiture_b', 21, 3, 3], ['voiture_c', 14, 9, 1], ['voiture_b', 28, 9, 1],
     ['abribus', 30, 0, 0], ['benne', 15, 12], ['distributeur', 18, 0], ['muret', 23, 12], ['muret', 35, 12],
     ['benne', 41, 12], ['muret', 51, 1],
-    ['voiture_a', 55, 3, 3], ['voiture_b', 58, 9, 1], ['voiture_b', 67, 3, 3], ['voiture_b', 71, 9, 1], ['voiture_a', 79, 3, 3],
+    ['voiture_c', 55, 3, 3], ['voiture_b', 58, 9, 1], ['voiture_b', 67, 3, 3], ['voiture_b', 71, 9, 1], ['voiture_a', 79, 3, 3],
     ['voiture_b', 85, 9, 1], ['abribus', 73, 12, 2], ['benne', 65, 12], ['banc', 55, 1], ['distributeur', 69, 0],
     ['muret', 80, 1], ['muret', 80, 12], ['arbre', 84, 1],
     ['benne', 74, 6, 1], ['benne', 78, 7, 1],
   ],
   // Rue large en travaux : longues lignes de tir, murets en quinconce sur la chaussée. Deux longs détours par les cours.
   rue_gare: [
-    ['voiture_a', 10, 3, 3], ['voiture_b', 15, 9, 1], ['muret', 21, 4, 1], ['muret', 25, 8, 1], ['muret', 30, 5, 1], ['muret', 34, 9, 1],
+    ['taxi', 10, 3, 3], ['voiture_b', 15, 9, 1], ['muret', 21, 4, 1], ['muret', 25, 8, 1], ['muret', 30, 5, 1], ['muret', 34, 9, 1],
     ['benne', 15, 1], ['benne', 30, 12], ['muret', 24, 1], ['muret', 8, 12],
     ['muret', 56, 5, 1], ['muret', 57, 9, 1], ['muret', 62, 7, 1], ['muret', 67, 4, 1], ['muret', 68, 9, 1], ['muret', 73, 6, 1],
     ['voiture_b', 76, 3, 3], ['muret', 79, 8, 1], ['voiture_a', 82, 9, 1], ['muret', 85, 5, 1],
@@ -123,7 +123,7 @@ const YARDS: readonly Placed[] = [
   // Rangée B
   ['arbre', 16, 30], ['benne', 15, 34], ['arbre', 24, 26], ['muret', 34, 27], ['cloture', 31, 28],
   ['benne', 55, 31], ['muret', 60, 27], ['arbre', 71, 29], ['arbre', 74, 34], ['cloture', 72, 32], ['cloture', 75, 31],
-  ['benne', 76, 28], ['voiture_a', 79, 29, 0], ['muret', 70, 35], ['muret', 77, 36],
+  ['benne', 76, 28], ['voiture_c', 79, 29, 0], ['muret', 70, 35], ['muret', 77, 36],
   // Rangée C
   ['arbre', 5, 53], ['cloture', 14, 53], ['benne', 20, 54], ['arbre', 27, 53], ['muret', 31, 54], ['cloture', 9, 62],
   ['muret', 20, 60], ['voiture_a', 36, 57, 0], ['arbre', 34, 62], ['muret', 75, 52], ['arbre', 88, 53], ['benne', 90, 54],
@@ -276,7 +276,8 @@ export const BANLIEUE: Suburb = {
   },
   hideout: {
     buildingId: 'planque', streetId: 'rue_acacias',
-    entrance: { cx: 4, cz: 12, w: 8, d: 4 }, homeZone: { cx: 1, cz: 1, w: 14, d: 15 },
+    // Planque, trottoir et chaussée : une voiture rentre depuis les deux files. Les missions du menu ont leur `exitZone`.
+    entrance: { cx: 4, cz: 12, w: 8, d: 4 }, homeZone: { cx: 1, cz: 1, w: 14, d: 22 },
     interior: { cx: 1, cz: 1, w: 14, d: 10 },
     rooms: {
       dortoir: { cx: 1, cz: 1, w: 4, d: 10 },

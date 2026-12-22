@@ -1,16 +1,30 @@
-/** La police : recherche, sommation, avance couverte par binômes, garde des barrages. */
+/** La police : recherche, sommation, avance couverte par binômes, garde des barrages, convoyeurs. En voiture : `drive.ts`. */
 import { AI, COMBAT } from '../../data';
 import { distance, inRect, rectCenter, streetAt } from '../query';
-import type { Vec2 } from '../types';
+import type { Vec2, Vehicle } from '../types';
 import {
   type AiUnit, type Brain, act, alliesOf, getPoint, goTo, hold, inTown, knownThreats, num, pickCover, sees, setPoint,
 } from './common';
+import { thinkAboard, remount } from './drive';
+import { feudGoal } from './feud';
 import { fight, search } from './fight';
 import { keepTrack, spreadAlert } from './perception';
+import { raid } from './styles';
+
+/** Un convoyeur ne s'éloigne pas davantage de son fourgon. Réglage de structure. */
+const CONVOY_RADIUS = 10;
 
 export function thinkPolice(b: Brain, u: AiUnit): void {
   const { ai } = u;
-  if (goHome(b, u)) return;
+  if (u.vehicleId !== null) {
+    thinkAboard(b, u);
+    return;
+  }
+  if (ai.role === 'convoyeur' || u.enemy === 'convoyeur') {
+    escort(b, u);
+    return;
+  }
+  if (remount(b, u) || goHome(b, u)) return;
   const post = roadblock(b, u);
   if (ai.mode === 'combat') {
     if (!keepTrack(b, u)) {
@@ -23,7 +37,7 @@ export function thinkPolice(b: Brain, u: AiUnit): void {
     // Pendant que la moitié avance, l'autre couvre.
     const turn = Math.floor(b.now / AI.patrolPause[0]) % 2 === u.id % 2;
     const alone = !alliesOf(b, u).some((o) => o.ai.mode === 'combat');
-    fight(b, u, { canFlank: false, canAdvance: !post && (turn || alone), holds: false });
+    fight(b, u, { canFlank: false, canAdvance: !post && (turn || alone), holds: false, tactic: raid });
     return;
   }
   if (post) {
@@ -33,9 +47,28 @@ export function thinkPolice(b: Brain, u: AiUnit): void {
   patrol(b, u);
 }
 
+/** Convoyeur descendu : il défend son fourgon, sans poursuivre ni patrouiller. */
+function escort(b: Brain, u: AiUnit): void {
+  const { ai } = u;
+  let van: Vehicle | null = null;
+  for (const v of b.ctx.state.traffic.vehicles) {
+    if (v.role === 'fourgon_blinde' && (!van || distance(v.pos, u.pos) < distance(van.pos, u.pos))) van = v;
+  }
+  if (van) ai.home = { ...van.pos };
+  if (ai.mode === 'combat' && keepTrack(b, u)) {
+    spreadAlert(b, u);
+    if (distance(u.pos, ai.home) > CONVOY_RADIUS) goTo(b, u, ai.home, true);
+    else fight(b, u, { canFlank: false, canAdvance: false, holds: true });
+    return;
+  }
+  if (ai.mode === 'combat') ai.mode = 'mefiant';
+  if (distance(u.pos, ai.home) > CONVOY_RADIUS / 2) goTo(b, u, ai.home, false);
+  else hold(b, u);
+}
+
 /** Ville : plus personne n'est recherché et plus personne ne se bat, la patrouille s'en va. */
 function goHome(b: Brain, u: AiUnit): boolean {
-  if (!inTown(b) || b.ctx.state.police.level > 0) return false;
+  if (!inTown(b) || b.ctx.state.police.level > 0 || feudGoal(b, u)) return false;
   if (b.units.some((o) => o.faction === 'police' && o.ai.mode === 'combat')) return false;
   const watched = (p: Vec2) => b.active.some((o) => o.faction === 'equipe' && distance(o.pos, p) <= COMBAT.vision.range && sees(b, o, p));
   let to = getPoint(u, 'depart');
@@ -53,6 +86,8 @@ function goHome(b: Brain, u: AiUnit): boolean {
 
 /** Position signalée par la radio : dernier contact, dernier bruit, dernier corps, sinon le cœur de la mission. */
 function dispatch(b: Brain, u: AiUnit): Vec2 {
+  const rival = feudGoal(b, u);
+  if (rival) return rival;
   const own = u.ai.lastSeen;
   const known = knownThreats(b, u)[0] ?? own;
   if (known) return { ...known.pos };

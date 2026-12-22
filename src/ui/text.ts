@@ -101,6 +101,13 @@ export const OUTCOMES: Record<MissionKind, Record<MissionOutcome, string>> = {
   bijouterie: { victoire: 'Coup réussi', repli: 'Repli', defaite: 'Débâcle' },
   livraison: { victoire: 'Livré', repli: 'Livraison perdue', defaite: 'Débâcle' },
 };
+/** Le lieu ou le gain, dit en une ligne, d'une action lancée en ville. */
+export const ACTION_GAINS: Partial<Record<MissionKind, string>> = {
+  fourgon: `${ACTIONS.fourgon.crates} caisses de fonds à l'arrière`,
+  entrepot: `${ACTIONS.entrepot.cratesToWin} caisses de contrebande sur ${ACTIONS.entrepot.crates} suffisent`,
+  bijouterie: `${ACTIONS.bijouterie.showcasesToWin} vitrines sur ${ACTIONS.bijouterie.showcases} suffisent`,
+  livraison: `${money(ACTIONS.livraison.pay)}, plus ${money(ACTIONS.livraison.intactBonus)} si la camionnette arrive intacte`,
+};
 const COUNTS = ['', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit'];
 export const lossText = (n: number): string => `${COUNTS[n] ?? n} homme${n > 1 ? 's' : ''} perdu${n > 1 ? 's' : ''}`;
 export const BODY: Record<BodyPart, { name: string; effect: string }> = {
@@ -108,9 +115,21 @@ export const BODY: Record<BodyPart, { name: string; effect: string }> = {
   bras: { name: 'Bras', effect: 'vise mal' },
   torse: { name: 'Torse', effect: 'risque de saigner' },
 };
+/** Difficulté d'une rue, de 1 à 7. */
+export const DIFFICULTY_MAX = 7;
+export const difficultyName = (n: number): string => ['Facile', 'Sérieux', 'Tendu', 'Dangereux', 'Très dangereux', 'Redoutable', 'Mortel'][Math.min(DIFFICULTY_MAX, Math.max(1, n)) - 1]!;
+/** Ce que pense un quartier de nous, de -100 à +100. */
+export const reputationName = (v: number): string => (v <= -60 ? 'Terreur' : v <= -20 ? 'Craints' : v < 20 ? 'Inconnus' : v < 60 ? 'Appréciés' : 'Respectés');
+/** « Rue du Casino » devient « rue du Casino » au milieu d'une phrase, avec son article. */
+export function theStreet(name: string): string {
+  const low = name.charAt(0).toLowerCase() + name.slice(1);
+  return `${/^(quai|boulevard)/.test(low) ? 'le' : 'la'} ${low}`;
+}
 export const COVER_NAMES = { aucune: 'À découvert', basse: 'Couverture basse', haute: 'Couverture haute' } as const;
 
 const PLURALS: Partial<Record<EnemyId, string>> = {
+  docker: 'dockers', docker_pompe: 'dockers au fusil à pompe', soldat: 'soldats', tireur: 'tireurs', garde_corps: 'gardes du corps',
+  intervention: 'hommes de l\'intervention', intervention_bouclier: 'boucliers', convoyeur: 'convoyeurs',
   frappe: 'petites frappes', cogneur: 'cogneurs', mitrailleur: 'mitrailleurs', agent: 'agents', agent_pompe: 'agents au fusil à pompe',
 };
 export function squadText(squad: SquadData): string {

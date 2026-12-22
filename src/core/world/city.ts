@@ -173,7 +173,8 @@ function buildWalkSpots(): WalkSpot[] {
   const noDoor = /^(conteneur|grue|bateau|local_vide|relais|entrepot|planque)/;
   buildings.forEach((b, i) => {
     if (noDoor.test(b.asset)) return;
-    add('porte', frontPoint(b, 0.5), HEADING[b.rot]);
+    // Entrée du casino dans l'angle avant droit de son modèle : côté avenue Est, devant la zone à prendre.
+    add('porte', frontPoint(b, 0.5, b.asset === 'casino' ? 9 : 0), HEADING[b.rot]);
     // Un fumeur près d'une porte sur deux, dos au mur.
     if (i % 2) add('fumeur', frontPoint(b, 0.5, 2.5), HEADING[b.rot]);
   });
@@ -186,7 +187,7 @@ function buildWalkSpots(): WalkSpot[] {
   }
   for (const [x, z, h] of [
     [142, 79, 1.5], [154, 72, -1.5], [140, 84, 0], [156, 81, 2.4], [126, 30, 0], [170, 15, 1.2], [118, 62, 3], [207, 62, 3.1], [220, 51, 0],
-    [100, 60, 1.5], [111, 40, -1.5], [22, 138, 3], [165, 138, 3], [122, 169, 0], [212, 169, 0], [36, 169, 0.4], [234, 91, 0],
+    [95, 60, 1.5], [111, 40, -1.5], [22, 138, 3], [165, 138, 3], [122, 169, 0], [212, 169, 0], [36, 169, 0.4], [234, 91, 0],
   ]) add('groupe', { x: x + 0.5, z: z + 0.5 }, h);
   return spots;
 }

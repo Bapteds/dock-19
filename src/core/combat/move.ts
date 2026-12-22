@@ -1,5 +1,6 @@
 /** Cases libres, répartition, suivi de chemin, évitement. */
-import { COMBAT } from '../../data';
+import { ASSETS, COMBAT } from '../../data';
+import { bodyDistance } from '../traffic';
 import { angleDelta, areHostile, cellCenter, distance, headingTo, inRect, isActive, toCell } from '../query';
 import type { Cell, EntityId, MissionState, SimContext, Unit, Vec2 } from '../types';
 import { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight } from '../world';
@@ -21,7 +22,7 @@ function isReservedBy(u: Unit, c: Cell): boolean {
 function isFree(ctx: SimContext, m: MissionState, self: Unit, c: Cell, ignore: readonly EntityId[]): boolean {
   if (!isWalkable(ctx.state, ctx.map, c) || !inRect(cellCenter(c), m.area)) return false;
   for (const u of m.units) {
-    if (u !== self && u.life === 'actif' && !ignore.includes(u.id) && isReservedBy(u, c)) return false;
+    if (u !== self && u.life === 'actif' && u.vehicleId === null && !ignore.includes(u.id) && isReservedBy(u, c)) return false;
   }
   return true;
 }
@@ -189,6 +190,11 @@ function tryMove(ctx: SimContext, u: Unit, dx: number, dz: number): boolean {
   return false;
 }
 
+/** Pousse quelqu'un, sans le faire traverser un mur. */
+export function shove(ctx: SimContext, u: Unit, dx: number, dz: number): void {
+  tryMove(ctx, u, dx, dz);
+}
+
 /** Avance le long du chemin. `face` : garde le regard sur la cible au lieu de la route. */
 export function followPath(ctx: SimContext, u: Unit, gait: Gait, face: boolean): void {
   const memo = mem(u);
@@ -235,10 +241,10 @@ export function separate(ctx: SimContext, m: MissionState): void {
   const units = m.units;
   for (let i = 0; i < units.length; i++) {
     const a = units[i];
-    if (a.life !== 'actif') continue;
+    if (a.life !== 'actif' || a.vehicleId !== null) continue;
     for (let j = i + 1; j < units.length; j++) {
       const b = units[j];
-      if (b.life !== 'actif') continue;
+      if (b.life !== 'actif' || b.vehicleId !== null) continue;
       let dx = b.pos.x - a.pos.x;
       let dz = b.pos.z - a.pos.z;
       if (Math.abs(dx) >= min || Math.abs(dz) >= min) continue;
@@ -252,6 +258,36 @@ export function separate(ctx: SimContext, m: MissionState): void {
       const both = aMoves === bMoves;
       if (both || bMoves) push(ctx, b, dx, dz, min - d, both);
       if (both || aMoves) push(ctx, a, -dx, -dz, min - d, both);
+    }
+  }
+}
+
+/** Une voiture qui n'est pas garée n'est pas dans la grille : à pied, on la contourne en glissant le long. */
+export function aroundVehicles(ctx: SimContext, m: MissionState): void {
+  const gap = COMBAT.move.separation / 2;
+  for (const v of ctx.state.traffic.vehicles) {
+    if (v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave') continue;
+    const s = Math.sin(v.heading), c = Math.cos(v.heading);
+    const [w, , l] = ASSETS[v.model].size;
+    for (const u of m.units) {
+      if (u.life !== 'actif' || u.vehicleId !== null) continue;
+      const dx = u.pos.x - v.pos.x, dz = u.pos.z - v.pos.z;
+      if (Math.abs(dx) > l || Math.abs(dz) > l || bodyDistance(v, u.pos) >= gap) continue;
+      const along = dx * s + dz * c, side = dx * c - dz * s;
+      const outSide = w / 2 + gap - Math.abs(side), outEnd = l / 2 + gap - Math.abs(along);
+      const step = u.stats.speed * COMBAT.move.runMult * ctx.dt;
+      let push = 0, slide = 0;
+      if (outSide < outEnd) {
+        push = Math.sign(side || 1) * Math.min(outSide, step * 2);
+        // Vers le bout de la voiture qui le rapproche de son but.
+        const to = u.path[0];
+        if (to) slide = Math.sign((to.x - u.pos.x) * s + (to.z - u.pos.z) * c || along || 1) * step * 0.6;
+      } else {
+        slide = Math.sign(along || 1) * Math.min(outEnd, step * 2);
+        const to = u.path[0];
+        if (to) push = Math.sign((to.x - u.pos.x) * c - (to.z - u.pos.z) * s || side || 1) * step * 0.6;
+      }
+      tryMove(ctx, u, c * push + s * slide, -s * push + c * slide);
     }
   }
 }

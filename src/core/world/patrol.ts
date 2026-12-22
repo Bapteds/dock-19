@@ -1,0 +1,139 @@
+/** Police en ville : qui compte comme patrouille, arrivées en voiture, barrages sur la chaussée. */
+import { POLICE, TRAFFIC, VEHICLES } from '../../data';
+import { distance, inRect, isActive, rectCenter, unitById } from '../query';
+import { spawnVehicle } from '../traffic';
+import type { CellRect, EnemyId, Lane, MissionState, QuarterTurn, SimContext, Unit, Vec2, Vehicle } from '../types';
+import { removeProps, removeUnits } from './population';
+import { addProp, crewSpot, isHidden, roomFor, spawnEnemy } from './spawn';
+
+/** Réglages de tracé : nouvel essai après un refus de la circulation (s), hommes par voiture, distances des barrages (m). */
+const RETRY = 15;
+const PER_CAR = 2;
+const BLOCK_MIN = 40, BLOCK_MAX = 60, BLOCK_KEEP = 65;
+const BLOCK_STEP = 6;
+
+/** Ni un convoyeur, ni un policier venu pour un gang : ceux-là ne cherchent pas l'équipe. */
+export function isPatrol(mission: MissionState, u: Unit): boolean {
+  return u.faction === 'police' && u.enemy !== 'convoyeur' && !mission.memo[`descente_${u.id}`];
+}
+export function countPatrol(mission: MissionState): number {
+  let n = 0;
+  for (const u of mission.units) if (isPatrol(mission, u) && isActive(u)) n++;
+  return n;
+}
+/** Premier camp d'une `descente` : noté pour de bon, l'événement disparaît avant ses policiers. */
+export function noteRaids(ctx: SimContext, mission: MissionState): void {
+  for (const e of ctx.state.city.events) {
+    if (e.kind !== 'descente' || mission.memo[`descente_${e.unitIds[0]}`]) continue;
+    for (const id of e.unitIds.slice(0, Number(e.memo.camp ?? 0))) mission.memo[`descente_${id}`] = true;
+  }
+}
+
+const team = (m: MissionState): Unit[] => m.units.filter((u) => u.faction === 'equipe' && isActive(u));
+
+/** Voiture de l'équipe : celle du premier homme à bord. */
+export function teamCar(ctx: SimContext, mission: MissionState): Vehicle | null {
+  const rider = team(mission).find((u) => u.vehicleId !== null);
+  return rider ? ctx.state.traffic.vehicles.find((v) => v.id === rider.vehicleId) ?? null : null;
+}
+/** Toute l'équipe est à bord. `known` : au moins une de ses voitures est reconnue par la police. */
+export function aboard(ctx: SimContext, mission: MissionState): { all: boolean; known: boolean } {
+  const men = team(mission);
+  const all = men.length > 0 && men.every((u) => u.vehicleId !== null);
+  return { all, known: all && ctx.state.traffic.vehicles.some((v) => v.wanted && men.some((u) => u.vehicleId === v.id)) };
+}
+
+// ---------------------------------------------------------------------------
+// Arrivées en voiture
+// ---------------------------------------------------------------------------
+
+/** Rend le nombre d'hommes arrivés, 0 si la circulation ne répond pas : ils viendront à pied. */
+export function sendCars(ctx: SimContext, mission: MissionState, squad: EnemyId[], level: number, crime: Vec2): number {
+  const { memo } = mission;
+  if (mission.elapsed < Number(memo.voitures_a ?? 0)) return 0;
+  const data = POLICE.levels.find((l) => l.level === level)!;
+  const rolling = ctx.state.traffic.vehicles.filter((v) => v.role === 'police' && v.mode !== 'epave').length;
+  const model = squad.some((id) => id === 'intervention') ? 'fourgon_intervention' : 'voiture_police';
+  const load = model === 'fourgon_intervention' ? VEHICLES[model].seats : PER_CAR;
+  const from = team(mission).map((u) => u.pos);
+  const gap = (p: Vec2) => Math.min(...from.map((q) => distance(p, q)));
+  const start = (l: Lane) => {
+    const [a, b] = l.points;
+    const heading = Math.atan2(b.x - a.x, b.z - a.z);
+    return { heading, pos: { x: a.x + 4 * Math.sin(heading), z: a.z + 4 * Math.cos(heading) } };
+  };
+  const lanes = ctx.map.roads.lanes.filter((l) => l.entry && (l.heavy || !VEHICLES[model].heavy)).map(start)
+    .filter((s) => gap(s.pos) >= TRAFFIC.spawnMin && isHidden(ctx, mission, s.pos)).sort((a, b) => gap(a.pos) - gap(b.pos));
+  let sent = 0;
+  for (let cars = data.patrolCars - rolling; cars > 0 && sent < squad.length && lanes.length; cars--) {
+    const men = squad.slice(sent, sent + load);
+    if (roomFor(ctx, mission, men.length) < men.length) break;
+    const { pos, heading } = lanes.shift()!;
+    const crew = men.map((enemy) => spawnEnemy(ctx, mission, enemy, 'police', crewSpot(pos, heading), crime, crime));
+    const car = spawnVehicle(ctx, { model, pos, heading, role: 'police', mode: 'conduit', crew });
+    if (!car) {
+      removeUnits(mission, new Set(crew.map((u) => u.id)));
+      if (!sent) memo.voitures_a = mission.elapsed + RETRY;
+      break;
+    }
+    sent += men.length;
+    ctx.emit({ type: 'reinforcements_arrived', faction: 'police', count: men.length, pos: { ...pos } });
+  }
+  return sent;
+}
+
+// ---------------------------------------------------------------------------
+// Barrages
+// ---------------------------------------------------------------------------
+
+/** Équipe au volant et recherchée : des barrières en travers des voies, loin devant. */
+export function stepRoadblocks(ctx: SimContext, mission: MissionState): void {
+  const { state } = ctx;
+  const isBlock = (asset: string) => asset === 'barrage_police';
+  const wanted = POLICE.levels.find((l) => l.level === state.police.level)?.roadblocks ?? 0;
+  if (mission.props.some((p) => isBlock(p.asset))) {
+    const far = (p: Vec2) => team(mission).every((u) => distance(u.pos, p) > BLOCK_KEEP) && isHidden(ctx, mission, p);
+    removeProps(mission, (p) => isBlock(p.asset) && far(rectCenter(p.rect)));
+  }
+  const car = wanted ? teamCar(ctx, mission) : null;
+  if (!car || Math.abs(car.speed) < TRAFFIC.drive.exitMaxSpeed) return;
+  let missing = wanted - mission.props.filter((p) => isBlock(p.asset)).length;
+  if (missing <= 0) return;
+  const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
+  const spots: { slot: { rect: CellRect; rot: QuarterTurn }; gap: number }[] = [];
+  for (const lane of ctx.map.roads.lanes) {
+    if (lane.junction !== null) continue;
+    for (let i = 1; i < lane.points.length; i++) {
+      const a = lane.points[i - 1], b = lane.points[i];
+      const len = distance(a, b);
+      for (let at = BLOCK_STEP; at < len - BLOCK_STEP; at += BLOCK_STEP) {
+        const p = { x: a.x + ((b.x - a.x) * at) / len, z: a.z + ((b.z - a.z) * at) / len };
+        const gap = distance(car.pos, p);
+        if (gap < BLOCK_MIN || gap > BLOCK_MAX) continue;
+        if (((p.x - car.pos.x) * sin + (p.z - car.pos.z) * cos) / gap < 0.95) continue;
+        const alongX = Math.abs(b.x - a.x) > Math.abs(b.z - a.z);
+        const [w, d] = alongX ? [1, 3] : [3, 1];
+        spots.push({ slot: { rect: { cx: Math.round(p.x - w / 2), cz: Math.round(p.z - d / 2), w, d }, rot: alongX ? 1 : 0 }, gap });
+      }
+    }
+  }
+  spots.sort((x, y) => x.gap - y.gap);
+  for (const { slot } of spots) {
+    if (missing <= 0) return;
+    if (!isClear(ctx, slot.rect)) continue;
+    // Une barrière par voie, au même endroit de la rue : l'autre file, puis plus loin.
+    if (mission.props.some((p) => isBlock(p.asset) && distance(rectCenter(p.rect), rectCenter(slot.rect)) < 2.5)) continue;
+    if (addProp(ctx, mission, 'barrage_police', slot)) missing--;
+  }
+}
+
+/** Chaussée libre, sans véhicule à moins de quelques mètres. */
+function isClear(ctx: SimContext, r: CellRect): boolean {
+  const { map, state } = ctx;
+  for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) if (map.cells[z * map.width + x] !== 'libre') return false;
+  const wide = { cx: r.cx - 4, cz: r.cz - 4, w: r.w + 8, d: r.d + 8 };
+  return !state.traffic.vehicles.some((v) => inRect(v.pos, wide));
+}
+
+/** Pour les causes de jauge : un tireur ou un conducteur de l'équipe. */
+export const isOurs = (ctx: SimContext, id: number | null): boolean => unitById(ctx.state, id)?.faction === 'equipe';

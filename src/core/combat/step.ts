@@ -1,16 +1,18 @@
 /** Un pas de combat : exécute les ordres, puis l'initiative, le feu, l'évitement et la vue. */
-import { COMBAT, GEAR, WEAPONS } from '../../data';
-import { distance, headingTo, toCell } from '../query';
-import type { MissionState, SimContext, Unit, Vec2 } from '../types';
+import { readFeuds } from '../ai/feud';
+import { AI, COMBAT, GEAR, TRAFFIC, WEAPONS } from '../../data';
+import { distance, headingTo, toCell, vehicleById } from '../query';
+import type { EntityId, MissionState, SimContext, Unit, Vec2 } from '../types';
+import { execBoard } from '../traffic';
 import { coverAt, lineOfSight } from '../world';
 import { execCarry, execHeal, execSearch } from './aid';
-import { engage, isTarget, readyToFire, releaseThrow, shoot, startReload, stepFires, stepReload } from './attack';
+import { engage, isTarget, isThrowable, readyToFire, releaseThrow, shoot, startReload, stepFires, stepReload } from './attack';
 import { dropCarried, stepDown, stepVitals } from './health';
 import { computeHit, maxRange, newDetail } from './hit';
 import {
-  chase, followPath, isSheltered, pathToExit, pathToShelter, REPATH_DELAY, separate, turnTo, type Gait,
+  aroundVehicles, chase, followPath, isSheltered, pathToExit, pathToShelter, REPATH_DELAY, separate, turnTo, type Gait,
 } from './move';
-import { endOrder, failOrder, findUnit, isQuiet, mem, outOfAmmo, setAct, weaponOf } from './state';
+import { clearAct, endOrder, failOrder, findUnit, interruptAct, isQuiet, mem, outOfAmmo, setAct, weaponOf } from './state';
 
 // Réglages techniques, sans effet sur l'équilibrage.
 /** Un pas sur N : recherche de cible, posture, visibilité. Étalé selon l'identifiant. */
@@ -29,12 +31,14 @@ export function stepCombat(ctx: SimContext): void {
   if (!m) return;
   // Vue d'abord : une unité apparue ce pas-ci peut être visée tout de suite.
   stepVision(ctx, m);
+  readBusy(ctx, m);
   for (let i = 0; i < m.units.length; i++) {
     const u = m.units[i];
     if (u.life === 'actif') stepUnit(ctx, m, u);
   }
   stepFires(ctx, m);
   separate(ctx, m);
+  if (m.sortie) aroundVehicles(ctx, m);
   for (const u of m.units) if (u.life === 'a_terre') stepDown(ctx, m, u);
 }
 
@@ -63,13 +67,60 @@ function stepUnit(ctx: SimContext, m: MissionState, u: Unit): void {
   stepReload(ctx, u);
   if (u.order?.type !== 'tirer' && u.targetId !== null && !findTarget(m, u)) u.targetId = null;
 
+  if (u.vehicleId !== null) {
+    stepAboard(ctx, m, u);
+    return;
+  }
+
   const gait = stepPanic(ctx, m, u) ? 'course' : execute(ctx, m, u);
-  if (u.life !== 'actif') return;
+  if (u.life !== 'actif' || u.vehicleId !== null) return;
   const facing = u.targetId !== null && gait === 'marche' && u.path.length > 0;
   followPath(ctx, u, gait, facing);
   finishMove(u);
   posture(ctx, m, u, gait);
   animate(ctx, u, gait);
+}
+
+/** À bord : `traffic` conduit et fait descendre. Un passager tire par la fenêtre, le conducteur seulement si on le permet. */
+function stepAboard(ctx: SimContext, m: MissionState, u: Unit): void {
+  const memo = mem(u);
+  u.crouched = false;
+  memo.moving = false;
+  const v = vehicleById(ctx.state, u.vehicleId);
+  if (!v || (v.seats[0] === u.id && !TRAFFIC.driveBy.driverShoots) || weaponOf(u).melee) {
+    u.targetId = null;
+    memo.burst = 0;
+    if (u.order?.type === 'tirer' || u.order?.type === 'supprimer') endOrder(u);
+    return;
+  }
+  const o = u.order;
+  if (o?.type === 'tirer') {
+    const t = findUnit(m, o.targetId);
+    if (!t || !isTarget(u, t)) { u.targetId = null; endOrder(u); return; }
+    u.targetId = t.id;
+    const h = computeHit(ctx.state, ctx.map, u, t, false, detail);
+    const now = ctx.state.time.now;
+    if (h.lineOfSight && h.inRange) { memo.seenAt = now; engage(ctx, m, u, t, h); }
+    else if (now - memo.seenAt > COMBAT.suppress.duration) { u.targetId = null; failOrder(ctx, u, 'introuvable'); }
+  } else if (o?.type === 'supprimer') {
+    if (memo.suppressEnd > 0 || (distance(u.pos, o.at) <= maxRange(u) && lineOfSight(ctx.state, ctx.map, u.pos, o.at))) execSuppress(ctx, m, u, o.at);
+    else failOrder(ctx, u, 'hors_de_portee');
+  } else if (!o || o.type === 'attendre') freeFire(ctx, m, u);
+}
+
+/** Vers la portière, puis la serrure ou le conducteur, puis à bord. Le déroulé est dans `traffic`. */
+function execMount(ctx: SimContext, m: MissionState, u: Unit, ref: number | string): Gait {
+  const memo = mem(u);
+  if (memo.act === 'monte') u.actionLeft -= ctx.dt;
+  const next = execBoard(ctx, m, u, ref, memo.act === 'monte' ? u.actionLeft : null, (time) => {
+    u.path.length = 0;
+    setAct(u, 'monte', time);
+  });
+  if (next === 'attend') { u.path.length = 0; return 'arret'; }
+  if (next === 'monte') { clearAct(u); u.order = null; u.path.length = 0; u.targetId = null; return 'arret'; }
+  interruptAct(u);
+  if ('fail' in next) { failOrder(ctx, u, next.fail); return 'arret'; }
+  return chase(ctx, u, next.to) ? (isQuiet(m) ? 'marche' : 'course') : 'arret';
 }
 
 /** Arrivé : l'ordre de déplacement est rempli. `couvrir` reste, on tient la position. */
@@ -162,6 +213,12 @@ function execute(ctx: SimContext, m: MissionState, u: Unit): Gait {
       return execCarry(ctx, m, u, o.targetId);
     case 'ramasser':
       return execSearch(ctx, m, u, o);
+    case 'monter':
+      return execMount(ctx, m, u, o.vehicle);
+    case 'descendre':
+    case 'conduire':
+      endOrder(u);
+      return 'arret';
     default:
       freeFire(ctx, m, u);
       return 'arret';
@@ -260,7 +317,8 @@ function execThrow(ctx: SimContext, m: MissionState, u: Unit, at: Vec2): Gait {
     }
     return 'arret';
   }
-  if (distance(u.pos, at) > GEAR.accessories.molotov.throwRange || !lineOfSight(ctx.state, ctx.map, u.pos, at)) {
+  if (!isThrowable(u.accessory)) { failOrder(ctx, u, 'objet_incompatible'); return 'arret'; }
+  if (distance(u.pos, at) > GEAR.accessories[u.accessory].throwRange || !lineOfSight(ctx.state, ctx.map, u.pos, at)) {
     return advance(ctx, m, u, at);
   }
   u.path.length = 0;
@@ -276,7 +334,28 @@ function execThrow(ctx: SimContext, m: MissionState, u: Unit, at: Vec2): Gait {
  * En balade, alerte ou pas : seulement sur qui se bat déjà. C'est au joueur de lancer les hostilités.
  * IA : seulement en mode combat, c'est elle qui décide de l'alerte.
  */
+/** Occupés par une bagarre qui n'est pas celle de l'équipe. Recalculé à chaque pas depuis l'état. */
+let busy: ReadonlySet<EntityId> = new Set();
+function readBusy(ctx: SimContext, m: MissionState): void {
+  const set = new Set<EntityId>();
+  busy = set;
+  if (!m.sortie) return;
+  const { now } = ctx.state.time;
+  const provoked = (u: Unit) => now - (typeof u.ai?.memo.equipeA === 'number' ? u.ai.memo.equipeA : -Infinity) < AI.police.loseTrackAfter;
+  for (const [id, feud] of readFeuds(ctx, new Map(m.units.map((u) => [u.id, u])))) {
+    const u = findUnit(m, id);
+    if (u?.ai && !feud.bully && !provoked(u) && !(m.streetId === u.ai.streetId && (m.kind === 'prise' || m.kind === 'defense'))) set.add(id);
+  }
+  for (const u of m.units) if (u.faction === 'police' && u.ai?.memo.descente === true && ctx.state.police.level === 0 && !provoked(u)) set.add(u.id);
+}
+/** L'un se bat ailleurs et l'autre est de l'équipe : pas de tir de lui-même, sauf pour répondre à qui le vise. */
+function leavesAlone(m: MissionState, u: Unit, t: Unit): boolean {
+  if (u.faction === 'equipe') return busy.has(t.id) && !(t.targetId !== null && findUnit(m, t.targetId)?.faction === 'equipe');
+  return t.faction === 'equipe' && busy.has(u.id);
+}
+
 function mayFire(m: MissionState, u: Unit, t: Unit): boolean {
+  if (leavesAlone(m, u, t)) return false;
   if (u.faction !== 'equipe') return u.ai === null || u.ai.mode === 'combat';
   if (!t.visible) return false;
   const eager = u.stats.behaviors.includes('tir_spontane');
@@ -314,7 +393,7 @@ function acquire(ctx: SimContext, m: MissionState, u: Unit): number | null {
   const range = maxRange(u);
   for (const t of m.units) {
     if (!isTarget(u, t) || distance(u.pos, t.pos) > range || !mayFire(m, u, t)) continue;
-    const h = computeHit(ctx.state, ctx.map, u, t, false, probe);
+    const h = computeHit(ctx.state, ctx.map, u, t, false, probe, bestChance);
     if (!h.lineOfSight || h.chance < bestChance || h.chance <= COMBAT.hit.min) continue;
     if (h.chance === bestChance && h.distance >= bestDistance) continue;
     best = t.id;
@@ -348,7 +427,7 @@ function animate(ctx: SimContext, u: Unit, gait: Gait): void {
   const memo = mem(u);
   if (memo.panic) u.action = 'panique';
   else if (memo.act === 'soigne') u.action = 'soigne';
-  else if (memo.act === 'fouille') u.action = 'fouille';
+  else if (memo.act === 'fouille' || memo.act === 'monte') u.action = 'fouille';
   else if (memo.act === 'lance') u.action = 'lance';
   else if (memo.act === 'recharge') u.action = 'recharge';
   else if (u.carrying !== null) u.action = 'porte';

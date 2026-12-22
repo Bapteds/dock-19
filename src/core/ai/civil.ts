@@ -1,17 +1,22 @@
 /** Passants et épicier : flânent, paniquent, fuient, et préviennent la police s'ils ont vu l'équipe agir. */
 import { AI } from '../../data';
-import { angleDelta, distance, headingTo, inRect, unitById } from '../query';
+import { angleDelta, distance, headingTo, inRect } from '../query';
 import type { StreetId, Unit, Vec2 } from '../types';
 import {
-  LOOK_TICKS, type AiUnit, type Brain, bark, getPoint, goTo, hold, inTown, num, pause, sees, setPoint,
+  LOOK_TICKS, type AiUnit, type Brain, bark, find, getPoint, goTo, hold, inTown, num, pause, sees, setPoint,
 } from './common';
 import { startFlee, thinkFlee } from './flee';
 
 const isClerk = (u: AiUnit) => u.enemy === 'epicier';
+/** Personnages d'événements : ils attendent à leur place. Seul un passant se promène. */
+const isPosted = (u: AiUnit) => u.enemy !== 'passant';
+/** Victimes d'une agression : cernées, elles se baissent au lieu de courir. */
+const isVictim = (u: AiUnit) => u.enemy === 'recrue' || u.enemy === 'commercant';
 
 /** Peur et témoignage, à chaque pas. */
 export function stepCivilians(b: Brain): void {
   const civilians = b.units.filter((u) => u.faction === 'civil');
+  if (!civilians.length && !b.mission.units.some((u) => u.faction === 'civil')) return;
   for (const e of b.ctx.lastEvents) {
     let source: Vec2;
     let reach = AI.civilian.panicRadius;
@@ -30,7 +35,7 @@ export function stepCivilians(b: Brain): void {
       source = e.pos;
       culpritId = e.killerId;
     } else continue;
-    const culprit = unitById(b.ctx.state, culpritId);
+    const culprit = find(b, culpritId);
     for (const u of civilians) {
       const d = distance(u.pos, source);
       if (d > reach) continue;
@@ -60,14 +65,17 @@ export function stepCivilians(b: Brain): void {
     u.ai.reportIn -= b.ctx.dt;
     if (u.ai.reportIn > 0) continue;
     u.ai.reportIn = null;
+    u.ai.memo.temoin = true;
     b.ctx.emit({ type: 'witness_reported', unitId: u.id, pos: { ...u.pos } });
   }
 }
 
 /** N'appelle qu'une fois, et seulement contre l'équipe. L'alarme de l'épicier est gérée par `world`. */
 function testify(b: Brain, u: AiUnit, culprit: Unit): void {
-  if (isClerk(u) || culprit.faction !== 'equipe' || u.ai.memo.temoin === true) return;
+  if (isPosted(u) || culprit.faction !== 'equipe' || u.ai.memo.temoin === true) return;
   u.ai.memo.temoin = true;
+  // Venu de la foule, il a déjà son téléphone en main : `crowd` a fixé le délai.
+  if (u.ai.reportIn !== null) return;
   u.ai.reportIn = b.ctx.rng.range(AI.civilian.reportDelay[0], AI.civilian.reportDelay[1]);
   u.ai.lastSeen = { unitId: culprit.id, pos: { ...culprit.pos }, at: b.now };
 }
@@ -75,8 +83,9 @@ function testify(b: Brain, u: AiUnit, culprit: Unit): void {
 function panic(b: Brain, u: AiUnit, source: Vec2): void {
   setPoint(u, 'danger', source);
   if (u.ai.mode === 'panique') return;
-  if (isClerk(u)) {
-    // L'épicier se baisse derrière son comptoir.
+  if (isClerk(u) || isVictim(u)) {
+    // L'épicier se baisse derrière son comptoir, une victime là où elle est.
+    u.ai.memo.fuitA = b.now + AI.police.loseTrackAfter;
     u.ai.mode = 'panique';
     bark(b, u, 'panique');
     hold(b, u);
@@ -116,8 +125,10 @@ function stroll(b: Brain, u: AiUnit): Vec2 | null {
 
 export function thinkCivil(b: Brain, u: AiUnit): void {
   const { memo } = u.ai;
-  if (isClerk(u)) {
+  if (isClerk(u) || isVictim(u)) {
     if (u.order?.type !== 'attendre') hold(b, u);
+    // Le danger passé, la victime se relève.
+    if (isVictim(u) && u.ai.mode === 'panique' && b.now >= num(u, 'fuitA')) u.ai.mode = 'calme';
     return;
   }
   if (u.ai.mode === 'panique') {
@@ -129,6 +140,11 @@ export function thinkCivil(b: Brain, u: AiUnit): void {
       memo.fuit = true;
       startFlee(b, u, dangers);
     }
+    return;
+  }
+  if (isPosted(u)) {
+    // Écarté par une voiture, il revient.
+    if (goTo(b, u, u.ai.home, false)) hold(b, u);
     return;
   }
   if (b.now < num(u, 'pauseA')) return;

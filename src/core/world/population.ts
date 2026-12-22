@@ -2,13 +2,16 @@
  * Vie de la ville pendant une sortie : guetteurs, caisses, épicerie, passants, nettoyage.
  * Rien n'apparaît ni ne disparaît sous les yeux de l'équipe.
  */
-import { AI, COMBAT, LOOT, MISSIONS, STREETS, TRAFFIC } from '../../data';
+import { AI, COMBAT, LOOT, MISSIONS, POLICE, STREETS, TRAFFIC } from '../../data';
 import { cellCenter, distance, isActive, rectCenter, rectDistance, unitById } from '../query';
 import {
-  type Cell, type EntityId, type LootContainer, type MissionState, type SimContext, type StreetFront, type StreetId, type Unit,
+  type Cell, type DynamicProp, type EntityId, type LootContainer, type MissionState, type SimContext, type StreetFront, type StreetId, type Unit,
 } from '../types';
 import { addContainer, isFighting } from './missions';
+import { isPatrol } from './patrol';
+import { isSiteGuard, stockSites } from './sites';
 import { hiddenSpot, isHidden, roomFor, spawnEnemy, squadList } from './spawn';
+import { streetSquad } from './turf';
 
 /** Pas entre deux passages : personne ne remarque une demi-seconde, et la recherche de cases cachées coûte. */
 const PERIOD = 10;
@@ -25,7 +28,7 @@ export function populate(ctx: SimContext, mission: MissionState): void {
     else mission.sortie!.fronts[id].refillAt = 0;
   }
   stockShop(ctx, mission);
-  for (let i = 0; i < MISSIONS.sortie.civilians; i++) addPasserby(ctx, mission);
+  stockSites(ctx, mission);
 }
 
 export function stepPopulation(ctx: SimContext, mission: MissionState): void {
@@ -39,7 +42,9 @@ export function stepPopulation(ctx: SimContext, mission: MissionState): void {
     if (gapTo(ctx, mission, id) <= TRAFFIC.simpleBeyond) stepWatch(ctx, mission, id);
   }
   if (mission.kind !== 'braquage') stockShop(ctx, mission);
-  if (mission.kind === 'sortie' && mission.stage === 'approche') stepPassersby(ctx, mission);
+  stockSites(ctx, mission);
+  if (ctx.state.crowd.walkers.length) retirePassersby(ctx, mission);
+  else if (mission.kind === 'sortie' && mission.stage === 'approche') stepPassersby(ctx, mission);
 }
 
 // ---------------------------------------------------------------------------
@@ -76,15 +81,19 @@ function dismissFar(ctx: SimContext, mission: MissionState): void {
 // Guetteurs
 // ---------------------------------------------------------------------------
 
-function gangOf(mission: MissionState, streetId: StreetId): Unit[] {
-  return mission.units.filter((u) => u.faction === 'gang' && u.ai?.streetId === streetId && isFighting(u));
+/** Hommes du gang qui tient la rue, sans les gardes d'un entrepôt ou d'une boutique. */
+function gangOf(ctx: SimContext, mission: MissionState, streetId: StreetId): Unit[] {
+  const { gang } = ctx.state.streets[streetId];
+  return mission.units.filter((u) => u.faction === 'gang' && u.gang === gang && u.ai?.streetId === streetId && isFighting(u)
+    && !isSiteGuard(mission, u.id));
 }
 
 /** Complète les guetteurs de la rue. Faux s'il en manque encore : poste en vue, ou ville pleine. */
 function postWatch(ctx: SimContext, mission: MissionState, streetId: StreetId): boolean {
   const street = ctx.map.streets[streetId];
-  const squad = squadList(STREETS[streetId].watch);
-  const present = gangOf(mission, streetId);
+  const present = gangOf(ctx, mission, streetId);
+  if (present.length >= squadList(STREETS[streetId].watch).length) return true;
+  const squad = streetSquad(ctx, streetId, STREETS[streetId].watch);
   let missing = squad.length - present.length;
   for (const u of present) {
     const i = squad.findIndex((enemy) => enemy === u.enemy);
@@ -106,7 +115,7 @@ function postWatch(ctx: SimContext, mission: MissionState, streetId: StreetId): 
 function stepWatch(ctx: SimContext, mission: MissionState, streetId: StreetId): void {
   const front: StreetFront = mission.sortie!.fronts[streetId];
   if (front.refillAt === null) {
-    if (gangOf(mission, streetId).length < squadList(STREETS[streetId].watch).length) {
+    if (gangOf(ctx, mission, streetId).length < squadList(STREETS[streetId].watch).length) {
       front.refillAt = mission.elapsed + MISSIONS.sortie.watchRefill;
     }
     return;
@@ -161,7 +170,7 @@ function stockShop(ctx: SimContext, mission: MissionState): void {
   mission.memo.epicier = spawnEnemy(ctx, mission, 'epicier', 'civil', heist.clerkPos, null, door, heist.streetId).id;
 }
 
-function isOccupied(mission: MissionState, cell: Cell): boolean {
+export function isOccupied(mission: MissionState, cell: Cell): boolean {
   return mission.units.some((u) => (isActive(u) || u.life === 'a_terre')
     && Math.floor(u.pos.x) === cell.cx && Math.floor(u.pos.z) === cell.cz);
 }
@@ -177,14 +186,40 @@ function addPasserby(ctx: SimContext, mission: MissionState): boolean {
     const spot = hiddenSpot(ctx, mission, [pos]);
     if (!spot) continue;
     if (roomFor(ctx, mission, 1, false) < 1) return false;
-    spawnEnemy(ctx, mission, 'passant', 'civil', spot, null, rng.pick(map.streets[id].civilianSpawns), id);
+    const u = spawnEnemy(ctx, mission, 'passant', 'civil', spot, null, rng.pick(map.streets[id].civilianSpawns), id);
+    mission.memo.passants = mission.memo.passants ? `${mission.memo.passants},${u.id}` : String(u.id);
     return true;
   }
   return false;
 }
 
+/**
+ * La foule marche : les passants de la V1 s'en vont, hors de vue. Pas ceux que `crowd` a promus : seuls comptent ceux
+ * de `memo.passants`. Sortie enregistrée avant la foule : la liste manque, tous les passants présents en sont.
+ */
+function retirePassersby(ctx: SimContext, mission: MissionState): void {
+  const { memo } = mission;
+  if (memo.passants === '') return;
+  const known = typeof memo.passants === 'string' ? memo.passants.split(',').map(Number)
+    : mission.units.filter((u) => u.enemy === 'passant').map((u) => u.id);
+  const gone = known.filter((id) => {
+    const u = unitById(ctx.state, id);
+    return !u || !isActive(u) || (u.ai?.reportIn === null && isHidden(ctx, mission, u.pos));
+  });
+  removeUnits(mission, new Set(gone.filter((id) => {
+    const u = unitById(ctx.state, id);
+    return u !== null && isActive(u);
+  })));
+  memo.passants = known.filter((id) => !gone.includes(id)).join(',');
+}
+
 function stepPassersby(ctx: SimContext, mission: MissionState): void {
   const { memo } = mission;
+  // Pas de foule au départ de la sortie : la rue se remplit d'un coup, hors de vue.
+  if (memo.passants === '') {
+    for (let i = 0; i < MISSIONS.sortie.civilians; i++) addPasserby(ctx, mission);
+    if (memo.passants === '') return;
+  }
   let count = 0;
   for (const u of mission.units) if (u.enemy === 'passant' && isActive(u)) count++;
   if (count >= MISSIONS.sortie.civilians) {
@@ -205,17 +240,17 @@ function touchGrid(mission: MissionState): void {
   mission.memo.grille = Number(mission.memo.grille ?? 0) + 1;
 }
 
-function removeContainers(mission: MissionState, match: (c: LootContainer) => boolean): void {
+export function removeContainers(mission: MissionState, match: (c: LootContainer) => boolean): void {
   const kept = mission.containers.filter((c) => !match(c));
   if (kept.length === mission.containers.length) return;
   mission.containers = kept;
   touchGrid(mission);
 }
 
-function removeUnits(mission: MissionState, ids: ReadonlySet<EntityId>): void {
+export function removeUnits(mission: MissionState, ids: ReadonlySet<EntityId>): void {
   if (!ids.size) return;
   mission.units = mission.units.filter((u) => !ids.has(u.id));
-  for (const id of ids) delete mission.memo[`victime_${id}`];
+  for (const id of ids) for (const key of ['victime', 'garde_battu', 'descente', 'convoi']) delete mission.memo[`${key}_${id}`];
   removeContainers(mission, (c) => c.unitId !== null && ids.has(c.unitId));
 }
 
@@ -251,13 +286,26 @@ function clean(ctx: SimContext, mission: MissionState): void {
   removeUnits(mission, gone);
 
   removeContainers(mission, (c) => c.opened && c.unitId === null && far(cellCenter(c.cell))
-    && !(mission.kind === 'braquage' && isShopBox(c)));
+    && !(mission.kind === 'braquage' && isShopBox(c)) && !keptBox(mission, c));
+  // Caisses d'un fourgon laissé derrière : l'argent ne reste pas sur la route.
+  if (mission.kind !== 'fourgon') removeContainers(mission, (c) => c.kind === 'caisse_fonds' && far(cellCenter(c.cell)));
 
-  if (mission.props.length && !mission.units.some((u) => u.faction === 'police' && isActive(u))) {
-    const kept = mission.props.filter((p) => !far(rectCenter(p.rect)));
-    if (kept.length !== mission.props.length) {
-      mission.props = kept;
-      touchGrid(mission);
-    }
+  if (mission.props.length && !mission.units.some((u) => isPatrol(mission, u) && isActive(u))) {
+    // Équipe recherchée au volant : `stepRoadblocks` gère les barrages, posés plus loin que cette limite.
+    const kept = (POLICE.levels.find((l) => l.level === ctx.state.police.level)?.roadblocks ?? 0) > 0;
+    removeProps(mission, (p) => far(rectCenter(p.rect)) && !(kept && p.asset === 'barrage_police'));
   }
+}
+
+/** Caisses comptées par l'action en cours : elles restent, même ouvertes. */
+function keptBox(mission: MissionState, c: LootContainer): boolean {
+  return (mission.kind === 'entrepot' && c.kind === 'caisse_contrebande') || (mission.kind === 'bijouterie' && c.kind === 'vitrine_bijoux')
+    || (mission.kind === 'fourgon' && c.kind === 'caisse_fonds');
+}
+
+export function removeProps(mission: MissionState, match: (p: DynamicProp) => boolean): void {
+  const kept = mission.props.filter((p) => !match(p));
+  if (kept.length === mission.props.length) return;
+  mission.props = kept;
+  touchGrid(mission);
 }

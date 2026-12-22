@@ -15,7 +15,7 @@ export function hasKit(u: Unit): boolean {
  */
 export function checkHeal(u: Unit, t: Unit | null): RejectReason | null {
   if (!t || (t.life !== 'actif' && t.life !== 'a_terre')) return 'introuvable';
-  if (t.faction !== u.faction || t.carriedBy !== null) return 'inutile';
+  if (t.faction !== u.faction || t.carriedBy !== null || t.vehicleId !== null) return 'inutile';
   if (t.life === 'a_terre') return !t.stabilized || hasKit(u) ? null : 'inutile';
   if (t.bleeding > 0) return null;
   const hurt = t.hp < t.stats.maxHp || t.wounds.jambe + t.wounds.bras + t.wounds.torse > 0;
@@ -23,7 +23,7 @@ export function checkHeal(u: Unit, t: Unit | null): RejectReason | null {
 }
 export function checkCarry(u: Unit, t: Unit | null): RejectReason | null {
   if (!t || t.life !== 'a_terre') return 'introuvable';
-  return t !== u && t.faction === u.faction && t.carriedBy === null && u.carrying === null ? null : 'inutile';
+  return t !== u && t.faction === u.faction && t.carriedBy === null && t.vehicleId === null && u.carrying === null ? null : 'inutile';
 }
 
 function approach(ctx: SimContext, m: MissionState, u: Unit, t: Unit): Gait {

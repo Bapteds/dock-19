@@ -1,5 +1,5 @@
 /** Hommes : génération, statistiques, expérience, loyauté, blessures, paies, départs. */
-import { ENEMIES, HIDEOUT, MEN, TRAITS } from '../../data';
+import { CROWD, ENEMIES, HIDEOUT, MEN, TRAITS, WEAPONS } from '../../data';
 import { clamp, itemById, manById, newId, noCost } from '../query';
 import {
   SKILL_IDS, STAT_MOD_IDS, TRAIT_IDS,
@@ -7,7 +7,7 @@ import {
   type Recruit, type SimContext, type SkillId, type StatModId, type StatMods, type TraitBehavior, type TraitId,
   type UniqueId, type UnitStats, type WeaponId,
 } from '../types';
-import { addItem, baseMods, countWeapons, createItem, rarityRank } from './items';
+import { addItem, baseMods, countWeapons, createItem, isWeapon, rarityRank } from './items';
 import { pay } from './resources';
 
 // --- Lectures ------------------------------------------------------------------
@@ -145,20 +145,29 @@ export function createStartingMen(ctx: SimContext): void {
   }
 }
 
-export function refreshRecruits(ctx: SimContext): void {
-  const { state, rng } = ctx;
+/** Un candidat, pas encore dans `state.recruits`. */
+export function createRecruit(ctx: SimContext): Recruit {
+  const { rng } = ctx;
   const data = MEN.recruits;
-  state.recruits = [];
-  for (let i = 0; i < data.count; i++) {
-    const man = createMan(ctx, MEN.recruitSkill);
-    const gear: Item[] = [];
-    if (rng.chance(data.gearChance)) {
-      const item = createItem(ctx, rng.weighted(data.gearWeights as Record<WeaponId, number>), 'commun');
-      gear.push(item);
-      man.equipment[item.slot] = item.id;
-    }
-    const cost = { ...noCost(), money: Math.round(data.costBase + data.costPerSkillPoint * skillTotal(man)) };
-    state.recruits.push({ man, cost, gear });
+  const man = createMan(ctx, MEN.recruitSkill);
+  const gear: Item[] = [];
+  if (rng.chance(data.gearChance)) {
+    const item = createItem(ctx, rng.weighted(data.gearWeights as Record<WeaponId, number>), 'commun');
+    gear.push(item);
+    man.equipment[item.slot] = item.id;
+  }
+  return { man, cost: { ...noCost(), money: Math.round(data.costBase + data.costPerSkillPoint * skillTotal(man)) }, gear };
+}
+export function refreshRecruits(ctx: SimContext): void {
+  const { state } = ctx;
+  const data = MEN.recruits;
+  // Un homme secouru, donc gratuit, attend qu'on ait un lit.
+  state.recruits = state.recruits.filter((r) => r.cost.money === 0);
+  const waiting = state.recruits.length;
+  for (let i = 0; i < data.count; i++) state.recruits.push(createRecruit(ctx));
+  // Quartier qui respecte le clan : un volontaire, un seul à la fois.
+  if (!waiting && Object.values(state.districts).some((d) => d.reputation >= CROWD.effects.volunteerAt)) {
+    state.recruits[0].cost = noCost();
   }
   state.nextRecruitRefreshAt = state.time.now + data.refreshInterval;
 }
@@ -277,14 +286,16 @@ export function stepPayday(ctx: SimContext): void {
 // --- Filet de sécurité ----------------------------------------------------------------
 
 /** L'arme libre la plus banale du stock. */
-function spareWeapon(state: GameState): Item | null {
+function spareWeapon(state: GameState, man: Man): Item | null {
+  const shield = itemById(state, man.equipment.accessoire)?.base === 'bouclier';
   const worn = new Set(state.men.flatMap((man) => Object.values(man.equipment)));
   return Object.values(state.items)
-    .filter((item) => item.slot === 'arme' && !worn.has(item.id))
+    .filter((item) => item.slot === 'arme' && !worn.has(item.id)
+      && !(shield && isWeapon(item.base) && WEAPONS[item.base].twoHanded))
     .sort((a, b) => rarityRank(a.rarity) - rarityRank(b.rarity) || a.id - b.id)[0] ?? null;
 }
 function armFromStock(ctx: SimContext, man: Man): void {
-  const item = man.equipment.arme === null ? spareWeapon(ctx.state) : null;
+  const item = man.equipment.arme === null ? spareWeapon(ctx.state, man) : null;
   if (!item) return;
   man.equipment.arme = item.id;
   ctx.emit({ type: 'item_equipped', manId: man.id, itemId: item.id, slot: 'arme' });

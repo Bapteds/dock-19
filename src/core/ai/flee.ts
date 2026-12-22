@@ -1,19 +1,20 @@
 /** Fuite vers un bord de la carte, avec une autre sortie si la première est bouchée. */
 import { AI } from '../../data';
 import { cellCenter, distance } from '../query';
-import type { Vec2 } from '../types';
+import type { Cell, CellRect, MapDef, Vec2 } from '../types';
 import { findPath, isWalkable } from '../world';
 import { type AiUnit, type Brain, act, bark, getPoint, isStuck, num, setPoint, setTask, unstick } from './common';
 
-/** Points de sortie : cases libres du bord de la zone, une sur deux, hors des cours si possible. */
-function exits(b: Brain): Vec2[] {
-  const { cx, cz, w, d } = b.mission.area;
-  const { state, map } = b.ctx;
-  const street: Vec2[] = [];
-  const yards: Vec2[] = [];
+/** Bords de l'aire, une case sur deux : ils ne dépendent que de la carte, donc calculés une fois. */
+let edges: { map: MapDef; area: CellRect; cells: { cell: Cell; yard: boolean }[] } | null = null;
+function edgesOf(map: MapDef, area: CellRect): { cell: Cell; yard: boolean }[] {
+  const { cx, cz, w, d } = area;
+  if (edges && edges.map === map && edges.area.cx === cx && edges.area.cz === cz && edges.area.w === w && edges.area.d === d) return edges.cells;
+  const cells: { cell: Cell; yard: boolean }[] = [];
   const add = (x: number, z: number) => {
-    if (!isWalkable(state, map, { cx: x, cz: z })) return;
-    (map.ground[z * map.width + x] === 'cour' ? yards : street).push(cellCenter({ cx: x, cz: z }));
+    if (x >= 0 && z >= 0 && x < map.width && z < map.depth && map.cells[z * map.width + x] === 'libre') {
+      cells.push({ cell: { cx: x, cz: z }, yard: map.ground[z * map.width + x] === 'cour' });
+    }
   };
   for (let x = cx; x < cx + w; x += 2) {
     add(x, cz);
@@ -22,6 +23,18 @@ function exits(b: Brain): Vec2[] {
   for (let z = cz; z < cz + d; z += 2) {
     add(cx, z);
     add(cx + w - 1, z);
+  }
+  edges = { map, area: { ...area }, cells };
+  return cells;
+}
+
+/** Points de sortie : cases libres du bord de la zone, une sur deux, hors des cours si possible. */
+function exits(b: Brain): Vec2[] {
+  const { state, map } = b.ctx;
+  const street: Vec2[] = [];
+  const yards: Vec2[] = [];
+  for (const { cell, yard } of edgesOf(map, b.mission.area)) {
+    if (isWalkable(state, map, cell)) (yard ? yards : street).push(cellCenter(cell));
   }
   return street.length ? street : yards;
 }

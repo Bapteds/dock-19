@@ -1,0 +1,675 @@
+/**
+ * Circulation civile, sur les voies de la carte. `lane.at` = avant du véhicule. L'arrière suit, comme une remorque.
+ * Une voie de croisement ne se prend qu'avec un accord : jamais deux véhicules sur des voies qui se coupent.
+ */
+import { DISTRICTS, TRAFFIC, VEHICLES } from '../../data';
+import { weatherMult } from '../city';
+import { angleDelta, clamp, distance, districtAt, rectCenter } from '../query';
+import type { CellRect, EntityId, Lane, MapDef, MissionState, SimContext, Vec2, Vehicle, VehicleId } from '../types';
+import { lineOfSight } from '../world';
+import { emptyVehicle, makeVehicle, park, spotNear } from './boarding';
+import {
+  addDiscs, discsAround, hasCrew, isParked, shapeOf, specOf, teamDistance, unitIn, vm, type Cause, type Disc,
+} from './common';
+import { startManoeuvre, stepManoeuvre, stopDistance } from './drive';
+import { lightAt } from './lights';
+import { manoeuvre, type Target } from './plan';
+
+const T = TRAFFIC;
+// Réglages techniques, sans effet sur l'équilibrage.
+const FAR_STEPS = 4;
+/** Deux voies d'un croisement se gênent si elles passent à moins de cette distance. */
+const CLASH = 2.75;
+/** Part de l'accélération et du freinage en conduite tranquille. */
+const EASY_GAS = 0.6, EASY_BRAKE = 0.42;
+const AXLES = 0.8;
+/** Attente avant de doubler un obstacle, de faire demi-tour, puis de disparaître hors de vue. */
+const PASS_AFTER = 3, TURN_AFTER = 7, GONE_AFTER = 15;
+const REROUTE = 8;
+const QUEUE_CLAIM = 3, PATIENCE = 30, WALK_PATIENCE = 9;
+const SIDE_SPEED = 1.6;
+/** Place gardée devant un obstacle fixe, pour pouvoir le contourner. */
+const SWERVE = 3.6;
+/** Une voiture abandonnée hors de vue finit par être enlevée. */
+const TOWED_AFTER = 40;
+/** Patrouille à l'arrêt sans raison, en secondes. */
+const POLICE_IDLE = 8;
+/** Demi-tours : nombre de poses essayées, délai entre deux essais. */
+const TURN_NODES = 700, TURN_RETRY = 6;
+
+// --- Réseau, calculé une fois ---------------------------------------------------------------
+
+interface Net {
+  map: MapDef;
+  /** Voies de croisement qui coupent celle-ci. */
+  clash: number[][];
+  walks: { rect: CellRect; at: number }[][];
+  axis: ('x' | 'z')[];
+  /** Un camion long n'aime que les voies droites. */
+  bend: number[];
+  /** Mène directement hors de la carte. */
+  exit: boolean[];
+  ends: number[][];
+  weight: number;
+}
+let net: Net | null = null;
+function netOf(map: MapDef): Net {
+  if (net && net.map === map) return net;
+  const { lanes, crosswalks } = map.roads;
+  const samples = lanes.map((l) => (l.junction === null ? [] : Array.from({ length: Math.ceil(l.length * 2) + 1 }, (_, i) => pointAt(l, Math.min(l.length, i / 2)))));
+  const n: Net = {
+    map,
+    clash: lanes.map((a) => (a.junction === null ? [] : lanes.filter((b) => b.junction === a.junction && b !== a
+      && !sameStart(a, b) && samples[a.id].some((p) => samples[b.id].some((q) => Math.abs(p.x - q.x) < CLASH && Math.abs(p.z - q.z) < CLASH && distance(p, q) < CLASH))).map((b) => b.id))),
+    walks: lanes.map(() => []),
+    axis: lanes.map((l) => {
+      const a = l.points[l.points.length - 2], b = l.points[l.points.length - 1];
+      return Math.abs(b.x - a.x) > Math.abs(b.z - a.z) ? 'x' : 'z';
+    }),
+    bend: lanes.map((l) => Math.abs(angleDelta(headingAt(l, 0), headingAt(l, l.length)))),
+    exit: lanes.map((l) => l.next.length === 0),
+    ends: lanes.map((l) => lanes.filter((o) => o.next.includes(l.id)).map((o) => o.id)),
+    weight: lanes.reduce((s, l) => s + (l.junction === null ? l.length : 0), 0),
+  };
+  for (const c of crosswalks) for (const { lane, at } of c.lanes) n.walks[lane].push({ rect: c.rect, at });
+  for (const w of n.walks) w.sort((a, b) => a.at - b.at);
+  net = n;
+  return n;
+}
+const sameStart = (a: Lane, b: Lane) => Math.hypot(a.points[0].x - b.points[0].x, a.points[0].z - b.points[0].z) < 0.1;
+
+export function pointAt(l: Lane, at: number): Vec2 {
+  let left = at;
+  for (let i = 1; i < l.points.length; i++) {
+    const a = l.points[i - 1], b = l.points[i], len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (left <= len || i === l.points.length - 1) {
+      const t = left / len;
+      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+    }
+    left -= len;
+  }
+  return { ...l.points[0] };
+}
+export function headingAt(l: Lane, at: number): number {
+  let left = at;
+  for (let i = 1; i < l.points.length; i++) {
+    const a = l.points[i - 1], b = l.points[i], len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (left <= len || i === l.points.length - 1) return Math.atan2(b.x - a.x, b.z - a.z);
+    left -= len;
+  }
+  return 0;
+}
+/** Distance depuis le début du point de la voie le plus proche. */
+export function project(l: Lane, p: Vec2): { at: number; side: number; gap: number } {
+  let best = { at: 0, side: 0, gap: Infinity }, done = 0;
+  for (let i = 1; i < l.points.length; i++) {
+    const a = l.points[i - 1], b = l.points[i], len = Math.hypot(b.x - a.x, b.z - a.z);
+    const ux = (b.x - a.x) / len, uz = (b.z - a.z) / len, dx = p.x - a.x, dz = p.z - a.z;
+    const t = clamp(dx * ux + dz * uz, 0, len), gap = Math.hypot(dx - ux * t, dz - uz * t);
+    if (gap < best.gap) best = { at: done + t, side: dx * uz - dz * ux, gap };
+    done += len;
+  }
+  return best;
+}
+
+// --- Un pas -----------------------------------------------------------------------------------
+
+/** Tableau de bord du pas : qui est sur quelle voie, et ce qui traîne sur la chaussée. */
+interface Flow {
+  ctx: SimContext; m: MissionState; net: Net; lanes: Lane[];
+  on: Vehicle[][];
+  /** Véhicules engagés dans une voie de croisement, ou qui l'ont réservée, ou dont l'arrière y est encore. */
+  inside: Vehicle[][];
+  /** Arrêtés à la ligne de chaque croisement. */
+  waiting: Vehicle[][];
+  things: Disc[];
+  people: Disc[];
+  walks: Map<CellRect, boolean>;
+  /** Voies empruntées à contresens par quelqu'un qui double. */
+  taken: Set<number>;
+  grip: number;
+}
+const pool: { on: Vehicle[][]; inside: Vehicle[][]; waiting: Vehicle[][] } = { on: [], inside: [], waiting: [] };
+function lists(which: keyof typeof pool, n: number): Vehicle[][] {
+  const list = pool[which];
+  while (list.length < n) list.push([]);
+  for (const l of list) l.length = 0;
+  return list;
+}
+export const onRails = (v: Vehicle): boolean => (v.mode === 'circule' || v.mode === 'fuite') && v.lane !== null;
+
+export function stepFlow(ctx: SimContext, m: MissionState): void {
+  const { state, map } = ctx, { vehicles } = state.traffic, { lanes, junctions } = map.roads;
+  const f: Flow = {
+    ctx, m, net: netOf(map), lanes, on: lists('on', lanes.length), inside: lists('inside', lanes.length),
+    waiting: lists('waiting', junctions.length), things: [], people: [], walks: new Map(), taken: new Set(), grip: weatherMult(state, 'gripMult'),
+  };
+  for (const v of vehicles) {
+    // De travers, ses coins dépassent des cercles.
+    if (!onRails(v)) { addDiscs(f.things, v, Math.abs(Math.sin(2 * v.heading)) * 0.3); continue; }
+    const mem = vm(v);
+    if (Math.abs(mem.ecart ?? 0) > 0.8) addDiscs(f.things, v);
+    if (mem.depasse !== undefined || Math.abs(mem.ecart ?? 0) > 0.8) f.taken.add(lanes[v.lane!.id].opposite ?? -1);
+    insert(f.on[v.lane!.id], v);
+    if (lanes[v.lane!.id].junction !== null) f.inside[v.lane!.id].push(v);
+    if (mem.accord !== undefined) f.inside[mem.accord].push(v);
+    if (mem.depuis !== undefined) f.inside[mem.depuis].push(v);
+    if (mem.ligne !== undefined && mem.accord === undefined && lanes[v.lane!.id].stopAt !== null) f.waiting[lanes[v.lane!.id].stopAt!].push(v);
+  }
+  for (const p of m.props) {
+    const { cx, cz, w, d } = p.rect, r = Math.min(w, d) / 2, n = Math.max(1, Math.round(Math.max(w, d) / (2 * r)));
+    for (let i = 0; i < n; i++) {
+      const t = (i + 0.5) / n;
+      f.things.push({ x: cx + (w > d ? w * t : w / 2), z: cz + (w > d ? d / 2 : d * t), r, vx: 0, vz: 0, soft: false, id: p.id });
+    }
+  }
+  const onRoad = (p: Vec2) => {
+    const g = map.ground[Math.floor(p.z) * map.width + Math.floor(p.x)];
+    return g === 'route' || g === 'trottoir';
+  };
+  const add = (p: Vec2, id: EntityId) => { if (onRoad(p)) f.people.push({ x: p.x, z: p.z, r: 0.35, vx: 0, vz: 0, soft: true, id }); };
+  for (const u of m.units) if (u.vehicleId === null && (u.life === 'actif' || u.life === 'a_terre')) add(u.pos, u.id);
+  for (const w of state.crowd.walkers) add(w.pos, w.id);
+
+  for (const v of [...vehicles]) {
+    if (v.mode !== 'circule' && v.mode !== 'fuite') continue;
+    if (!v.lane) { offRails(f, v); continue; }
+    const { id } = v.lane;
+    ride(f, v);
+    // Parti en manœuvre ou abandonné : les suivants ne doivent plus le compter ici.
+    if (!v.lane) for (const list of [f.on[id], ...f.inside]) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); }
+  }
+}
+/** Du plus avancé au dernier. */
+function insert(list: Vehicle[], v: Vehicle): void {
+  let i = list.length;
+  while (i > 0 && nose(list[i - 1]) < nose(v)) i--;
+  list.splice(i, 0, v);
+}
+
+function ride(f: Flow, v: Vehicle): void {
+  const { ctx, m } = f, mem = vm(v), { dt } = ctx, now = ctx.state.time.now;
+  const far = teamDistance(m, v.pos) > T.simpleBeyond;
+  if (!far || mem.vise === undefined || (ctx.state.time.tick + v.id) % FAR_STEPS === 0) think(f, v, far ? FAR_STEPS * dt : dt);
+  // Il a pu partir en demi-tour ou être abandonné pendant sa réflexion.
+  if (!v.lane || (v.mode !== 'circule' && v.mode !== 'fuite')) return;
+  if (mem.peur !== undefined && mem.peur < now) {
+    delete mem.peur;
+    if (v.mode === 'fuite') v.mode = 'circule';
+  }
+  // Vitesse
+  const spec = specOf(v), want = mem.vise ?? 0;
+  const down = want < v.speed;
+  const rate = (down ? spec.braking * f.grip : spec.acceleration * (v.mode === 'fuite' ? 1 : EASY_GAS)) * dt;
+  v.speed = Math.max(0, v.speed + clamp(want - v.speed, -rate, rate));
+  v.braking = down || want < 0.1;
+  if (mem.abandon && v.speed < 0.1) { flee(ctx, m, v); return; }
+  advance(f, v, v.speed * dt);
+}
+
+/** Avance sur la voie et les suivantes. L'arrière suit le point avant : dans un virage il coupe un peu, comme un vrai. */
+function advance(f: Flow, v: Vehicle, ds: number): void {
+  const mem = vm(v), { l } = shapeOf(v.model), base = l * AXLES;
+  const target = mem.ecartVoulu ?? 0, side = mem.ecart ?? 0;
+  if (ds <= 0) return;
+  if (side !== target) mem.ecart = side + clamp(target - side, -SIDE_SPEED * ds / Math.max(2, v.speed) * 1.5, SIDE_SPEED * ds / Math.max(2, v.speed) * 1.5);
+  const lane = v.lane!;
+  lane.at += ds;
+  if (mem.depasse !== undefined && lane.at > mem.depasse) { delete mem.depasse; mem.ecartVoulu = 0; }
+  while (lane.at >= f.lanes[lane.id].length) {
+    const cur = f.lanes[lane.id];
+    if (cur.stopAt !== null && mem.accord === undefined && v.route.length) {
+      // Jamais dans un croisement sans accord.
+      lane.at = cur.length - 0.01;
+      v.speed = 0;
+      break;
+    }
+    const next = v.route.shift();
+    if (next === undefined) { gone(f.ctx, f.m, v); return; }
+    lane.at -= cur.length;
+    lane.id = next;
+    if (cur.junction !== null) mem.depuis = cur.id;
+    else { delete mem.accord; delete mem.ligne; }
+    delete mem.depasse;
+    mem.ecartVoulu = 0;
+    route(f, v);
+  }
+  if (mem.depuis !== undefined && (lane.at > l + 0.5 || f.lanes[lane.id].junction !== null)) delete mem.depuis;
+  const here = f.lanes[lane.id], p = pointAt(here, lane.at), h = headingAt(here, lane.at), off = mem.ecart ?? 0;
+  const fx = p.x + Math.cos(h) * off, fz = p.z - Math.sin(h) * off;
+  // Point arrière d'avant, tiré vers l'avant.
+  const back = base - l / 2;
+  const rx = v.pos.x - Math.sin(v.heading) * back, rz = v.pos.z - Math.cos(v.heading) * back;
+  const nh = Math.atan2(fx - rx, fz - rz);
+  v.steer = clamp(angleDelta(nh, h) * 1.5, -1, 1);
+  v.heading = v.heading + angleDelta(v.heading, nh);
+  v.pos.x = fx - (Math.sin(nh) * l) / 2;
+  v.pos.z = fz - (Math.cos(nh) * l) / 2;
+}
+
+/** Toujours deux voies d'avance. */
+function route(f: Flow, v: Vehicle): void {
+  const heavy = VEHICLES[v.model].heavy, long = shapeOf(v.model).l > 7;
+  while (v.route.length < 2) {
+    const last = f.lanes[v.route[v.route.length - 1] ?? v.lane!.id];
+    let next = last.next.filter((id) => !heavy || f.lanes[id].heavy);
+    if (!next.length) return;
+    if (last.stopAt !== null) {
+      const straight = next.filter((id) => f.net.bend[id] < 0.3);
+      if (long && straight.length) next = straight;
+      if (v.role === 'fourgon_blinde') {
+        // Il reste en ville : on doit pouvoir l'attraper.
+        const stays = next.filter((id) => !f.net.exit[f.lanes[id].next[0]]);
+        if (stays.length && f.ctx.rng.chance(0.85)) next = stays;
+      }
+    }
+    v.route.push(f.ctx.rng.pick(next));
+  }
+}
+
+/** Un véhicule des listes a pu perdre sa voie pendant ce pas (volé, vidé, en demi-tour) : il est alors infiniment loin. */
+const nose = (v: Vehicle) => v.lane?.at ?? Infinity;
+const rear = (v: Vehicle) => nose(v) - shapeOf(v.model).l;
+
+/** Décide de la vitesse voulue. */
+function think(f: Flow, v: Vehicle, dt: number): void {
+  const { ctx, m, lanes } = f, mem = vm(v), spec = specOf(v), now = ctx.state.time.now;
+  route(f, v);
+  const lane = v.lane!, here = lanes[lane.id], { l } = shapeOf(v.model);
+  const scared = v.mode === 'fuite';
+  const brake = spec.braking * f.grip * (scared ? 0.7 : EASY_BRAKE);
+  const top = Math.min(spec.maxSpeed, here.speed * (scared ? T.panic.speedMult : 1));
+  let want = top;
+  let cause: Cause = null;
+  /** S'arrêter avant `gap` mètres, derrière quelqu'un qui roule à `speed`. */
+  const hold = (gap: number, speed: number, why: Cause) => {
+    const v2 = gap <= 0 ? 0 : Math.sqrt(speed * speed + 2 * brake * gap);
+    if (v2 < want) { want = v2; cause = why; }
+  };
+  const look = stopDistance(v.speed, brake) + 8;
+  if (mem.abandon) want = 0;
+
+  // Celui de devant, sur sa voie puis sur les suivantes.
+  const leader = (o: Vehicle, gap: number) => {
+    const safe = gap - T.follow.gap - (o.speed > 1 ? v.speed * (T.follow.headway - 0.7) : 0);
+    hold(safe, o.speed, vm(o).cause === 'feu' ? 'feu' : 'file');
+  };
+  const mates = f.on[lane.id], mine = mates.indexOf(v);
+  if (mine > 0) leader(mates[mine - 1], rear(mates[mine - 1]) - lane.at);
+  let done = here.length - lane.at, speedNext = 0;
+  for (let i = 0; i < v.route.length && done < look + 10; i++) {
+    const next = lanes[v.route[i]];
+    speedNext = next.speed * (scared ? T.panic.speedMult : 1);
+    if (done > 0) want = Math.min(want, Math.sqrt(speedNext ** 2 + 2 * brake * done));
+    const list = f.on[next.id];
+    if (list.length) { leader(list[list.length - 1], done + rear(list[list.length - 1])); break; }
+    done += next.length;
+  }
+
+  // Celui qui vient de partir vers une autre rue a encore l'arrière ici.
+  for (const id of here.next) {
+    if (id !== v.route[0]) for (const o of f.on[id]) if (rear(o) < 4) leader(o, here.length - lane.at + rear(o));
+  }
+
+  // Croisement.
+  const left = here.length - lane.at;
+  if (here.stopAt !== null && v.route.length) {
+    const line = left - T.follow.stopLine;
+    // Un accord se perd si le feu passe au rouge et qu'on peut encore s'arrêter.
+    if (mem.accord !== undefined && left > stopDistance(v.speed, brake) + 0.4
+      && (isRed(f, here, now, scared) || (v.speed < 0.3 && !mayGo(f, v, here, now)))) delete mem.accord;
+    if (mem.accord === undefined && left < stopDistance(v.speed, brake) + T.follow.stopLine + 2) {
+      if (v.speed < 0.5 && mem.ligne === undefined && line < 2) mem.ligne = now;
+      if (mayGo(f, v, here, now)) {
+        mem.accord = v.route[0];
+        f.inside[v.route[0]].push(v);
+      }
+    }
+    // La rue choisie reste bouchée : il en prend une autre.
+    if (mem.accord === undefined && mem.ligne !== undefined && now - mem.ligne > REROUTE && now >= (mem.prochainPlan ?? 0) && !exitFree(f, v, v.route[0])) {
+      mem.prochainPlan = now + REROUTE;
+      v.route = [];
+      route(f, v);
+    }
+    if (mem.accord === undefined) {
+      const red = isRed(f, here, now, scared);
+      hold(Math.max(0, line), 0, red ? 'feu' : 'croisement');
+    }
+  }
+
+  // Passages piétons.
+  let base = -lane.at;
+  for (let i = -1; i < Math.min(2, v.route.length) && !scared; i++) {
+    const id = i < 0 ? lane.id : v.route[i];
+    for (const w of f.net.walks[id]) {
+      const gap = base + w.at;
+      if (gap < -0.5 || gap > Math.max(T.crosswalk.lookAhead, look)) continue;
+      // Trop tard pour s'arrêter sans planter.
+      if (stopDistance(v.speed, spec.braking * f.grip) > gap + 0.5) continue;
+      if (crossing(f, w.rect) && ((mem.attente ?? 0) < WALK_PATIENCE)) hold(Math.max(0, gap - T.crosswalk.stopBefore), 0, 'pieton');
+    }
+    base += lanes[id].length;
+    if (base > look) break;
+  }
+
+  // Quelqu'un ou quelque chose sur la voie.
+  const block = obstacle(f, v, look, mem.ecartVoulu ?? 0);
+  if (block) hold(block.gap - (block.soft ? 1.2 : block.speed > 1 ? T.follow.gap * 0.6 : SWERVE), block.speed, block.soft ? 'pieton' : 'obstacle');
+
+  mem.vise = want < 0.15 ? 0 : want;
+  mem.cause = cause;
+  if (v.speed > 0.5 || cause === 'feu') { mem.attente = 0; return; }
+  if (want > 0.5) return;
+  mem.attente = (mem.attente ?? 0) + dt;
+  blocked(f, v, m, cause, l);
+}
+
+function isRed(f: Flow, here: Lane, now: number, scared: boolean): boolean {
+  const j = f.ctx.map.roads.junctions[here.stopAt!];
+  return j.control === 'feux' && !scared && lightAt(j, f.net.axis[here.id], now) !== 'vert';
+}
+/** Feu, voies qui se coupent, place à la sortie, et tour de passage. */
+function mayGo(f: Flow, v: Vehicle, here: Lane, now: number): boolean {
+  const mem = vm(v), turn = v.route[0];
+  // Celui qui tourne ou qui n'est pas le premier de la file attend.
+  if (f.on[here.id][0] !== v || isRed(f, here, now, v.mode === 'fuite')) return false;
+  if (!canEnter(f, v, turn)) return false;
+  const waited = mem.ligne === undefined ? 0 : now - mem.ligne;
+  return !f.waiting[here.stopAt!].some((o) => {
+    if (o === v || !o.lane || !o.route.length || !f.net.clash[turn].includes(o.route[0])) return false;
+    const lane = f.lanes[o.lane.id];
+    return now - vm(o).ligne! > waited + QUEUE_CLAIM && f.on[lane.id][0] === o && !isRed(f, lane, now, false) && (now - vm(o).ligne! > PATIENCE || exitFree(f, o, o.route[0]));
+  });
+}
+function canEnter(f: Flow, v: Vehicle, turn: number): boolean {
+  for (const id of f.net.clash[turn]) if (f.inside[id].some((o) => o !== v)) return false;
+  // Du même départ : celui d'avant doit avoir dégagé, même s'il tourne ailleurs.
+  for (const id of f.lanes[v.lane!.id].next) {
+    if (id !== turn && f.on[id].some((o) => rear(o) < 6)) return false;
+  }
+  return exitFree(f, v, turn);
+}
+/** Assez de place après le croisement pour ne pas s'y arrêter. */
+function exitFree(f: Flow, v: Vehicle, turn: number): boolean {
+  const exit = v.route[1], { l } = shapeOf(v.model);
+  if (exit === undefined) return true;
+  if (f.taken.has(exit)) return false;
+  const list = f.on[exit], last = list[list.length - 1];
+  let need = l + T.follow.gap + 0.5;
+  for (const o of f.inside[turn]) if (o !== v && o.lane && o.lane.id !== exit) need += shapeOf(o.model).l + T.follow.gap;
+  if (last && rear(last) + last.speed * 1.5 < need) return false;
+  // Un obstacle posé à la sortie bloquerait le croisement.
+  const lane = f.lanes[exit];
+  for (const s of [2, 5]) {
+    const p = pointAt(lane, Math.min(s, lane.length));
+    if (f.things.some((o) => o.id !== v.id && Math.hypot(o.x - p.x, o.z - p.z) < o.r + 1)) return false;
+  }
+  return true;
+}
+
+function crossing(f: Flow, r: CellRect): boolean {
+  const known = f.walks.get(r);
+  if (known !== undefined) return known;
+  const inside = (x: number, z: number, e: number) => x > r.cx - e && z > r.cz - e && x < r.cx + r.w + e && z < r.cz + r.d + e;
+  let busy = f.m.units.some((u) => u.life === 'actif' && u.vehicleId === null && inside(u.pos.x, u.pos.z, 0));
+  const range = T.crosswalk.pedestrianRange;
+  for (const w of f.ctx.state.crowd.walkers) {
+    if (busy) break;
+    if (inside(w.pos.x, w.pos.z, 0)) busy = true;
+    else if (w.to && w.speed > 0.1 && inside(w.pos.x, w.pos.z, range)) {
+      const d = Math.hypot(w.to.x - w.pos.x, w.to.z - w.pos.z) || 1;
+      busy = inside(w.pos.x + ((w.to.x - w.pos.x) / d) * (range + 0.5), w.pos.z + ((w.to.z - w.pos.z) / d) * (range + 0.5), 0);
+    }
+  }
+  f.walks.set(r, busy);
+  return busy;
+}
+
+interface Block { gap: number; speed: number; soft: boolean }
+/** Premier obstacle devant, en suivant la route, décalé de `side`. */
+function obstacle(f: Flow, v: Vehicle, look: number, side: number): Block | null {
+  const { w } = shapeOf(v.model), reach = Math.min(26, look);
+  const near: Disc[] = [];
+  const nose = { x: v.pos.x, z: v.pos.z };
+  for (const list of [f.things, f.people]) {
+    for (const o of list) if (o.id !== v.id && Math.abs(o.x - nose.x) < reach + 6 && Math.abs(o.z - nose.z) < reach + 6) near.push(o);
+  }
+  if (!near.length) return null;
+  let id = v.lane!.id, at = v.lane!.at, k = 0;
+  for (let s = 0.2; s <= reach; s += 0.8) {
+    let d = at + s;
+    while (d > f.lanes[id].length) {
+      if (k >= v.route.length) return null;
+      at -= f.lanes[id].length; d = at + s;
+      id = v.route[k++];
+      side = 0;
+    }
+    const lane = f.lanes[id], p = pointAt(lane, d), h = headingAt(lane, d);
+    const x = p.x + Math.cos(h) * side, z = p.z - Math.sin(h) * side;
+    for (const o of near) {
+      const dx = o.x - x, dz = o.z - z;
+      const along = dx * Math.sin(h) + dz * Math.cos(h), across = Math.abs(dx * Math.cos(h) - dz * Math.sin(h));
+      if (across > w / 2 + o.r + (o.soft ? 0.25 : 0.09) || Math.abs(along) > 0.8 + (o.soft ? 0 : o.r)) continue;
+      const speed = Math.max(0, o.vx * Math.sin(h) + o.vz * Math.cos(h));
+      return { gap: Math.max(0, s + along - o.r), speed, soft: o.soft };
+    }
+  }
+  return null;
+}
+
+// --- Bloqué -------------------------------------------------------------------------------------
+
+function blocked(f: Flow, v: Vehicle, m: MissionState, cause: Cause, length: number): void {
+  const { ctx } = f, mem = vm(v), now = ctx.state.time.now, wait = mem.attente ?? 0;
+  if ((cause === 'pieton' || cause === 'obstacle') && wait > T.horn.after && now >= (mem.klaxon ?? 0) && teamDistance(m, v.pos) <= T.simpleBeyond) {
+    mem.klaxon = now + T.horn.every;
+    v.hornUntil = now + 0.6;
+    ctx.emit({ type: 'horn', vehicleId: v.id, pos: { ...v.pos } });
+  }
+  if (wait > GONE_AFTER && v.role === 'ambiant' && outOfSight(ctx, m, v.pos)) { gone(ctx, m, v); return; }
+  if (hasCrew(v)) return;
+  if (cause === 'pieton') {
+    // Quelqu'un reste planté là : on le contourne.
+    if (wait > PASS_AFTER * 2 && mem.depasse === undefined) pass(f, v, length);
+    return;
+  }
+  if (cause !== 'obstacle') return;
+  if (v.mode === 'fuite' && wait > PASS_AFTER) { mem.abandon = true; return; }
+  if (wait > PASS_AFTER && mem.depasse === undefined && pass(f, v, length)) return;
+  if (wait > TURN_AFTER && now >= (mem.prochainPlan ?? 0)) {
+    mem.prochainPlan = now + TURN_RETRY;
+    turnBack(f, v);
+  }
+}
+export function outOfSight(ctx: SimContext, m: MissionState, p: Vec2): boolean {
+  const d = teamDistance(m, p);
+  return d > T.spawnMin || (d > 30 && !m.units.some((u) => u.faction === 'equipe' && u.life === 'actif' && lineOfSight(ctx.state, ctx.map, u.pos, p)));
+}
+
+/** Double par la voie d'en face si elle est libre assez longtemps. */
+function pass(f: Flow, v: Vehicle, length: number): boolean {
+  const mem = vm(v), here = f.lanes[v.lane!.id];
+  if (here.opposite === null) return false;
+  const other = f.lanes[here.opposite], a = pointAt(here, here.length / 2), b = pointAt(other, other.length / 2);
+  const side = Math.hypot(a.x - b.x, a.z - b.z);
+  const at = v.lane!.at;
+  // Fin de l'obstacle : premier endroit où la voiture entière tient à nouveau sur sa voie.
+  let end = -1, clear = 0;
+  for (let s = 0; s < 30; s += 1) {
+    if (at + s > here.length) return false;
+    const p = pointAt(here, at + s);
+    const hit = [...f.things, ...f.people].some((o) => o.id !== v.id && Math.hypot(o.x - p.x, o.z - p.z) < o.r + shapeOf(v.model).w / 2 + 0.1);
+    clear = hit ? 0 : clear + 1;
+    if (s > 3 && clear >= length + 2) { end = at + s; break; }
+  }
+  if (end < 0 || end > here.length - 1) return false;
+  // Personne en face, ni sur le point d'arriver, et un seul qui double à la fois.
+  const to = other.length - at + length;
+  if (f.on[other.id].some((o) => rear(o) < to) || f.net.ends[other.id].some((id) => f.inside[id].length)) return false;
+  if (f.taken.has(other.id) || f.on[here.id].some((o) => o !== v && Math.abs(vm(o).ecart ?? 0) > 0.8)) return false;
+  f.taken.add(other.id);
+  for (let s = 0; at + s < end; s += 1.5) {
+    const p = pointAt(here, at + s), h = headingAt(here, at + s), x = p.x + Math.cos(h) * side, z = p.z - Math.sin(h) * side;
+    if (f.things.some((o) => o.id !== v.id && Math.hypot(o.x - x, o.z - z) < o.r + shapeOf(v.model).w / 2)) return false;
+    if (f.people.some((o) => Math.hypot(o.x - x, o.z - z) < 1.5)) return false;
+  }
+  // Trop près pour déboîter sans toucher.
+  if (f.things.some((o) => o.id !== v.id && Math.hypot(o.x - v.pos.x, o.z - v.pos.z) < length / 2 + o.r + 1.8 && Math.abs(angleDelta(v.heading, Math.atan2(o.x - v.pos.x, o.z - v.pos.z))) < 0.5)) return false;
+  mem.ecartVoulu = side;
+  mem.depasse = end - 1;
+  mem.attente = 0;
+  return true;
+}
+
+/** Demi-tour en trois temps vers la voie d'en face. */
+function turnBack(f: Flow, v: Vehicle): boolean {
+  const here = f.lanes[v.lane!.id];
+  if (here.opposite === null || shapeOf(v.model).l > 6) return false;
+  const other = f.lanes[here.opposite], { l } = shapeOf(v.model);
+  const mid = project(other, v.pos).at;
+  if (f.on[other.id].some((o) => o.lane && o.lane.at > mid - 16 && rear(o) < mid + 14)) return false;
+  const targets: Target[] = [];
+  for (let at = mid - 3; at < mid + 12; at += 1.5) {
+    if (at > l / 2 && at < other.length - l / 2 - 1) targets.push({ ...pointAt(other, at), h: headingAt(other, at) });
+  }
+  const arcs = manoeuvre(f.ctx, v, targets, 0.4, discsAround(f.ctx, v, 16), TURN_NODES);
+  if (!arcs) return false;
+  v.lane = null;
+  v.route = [];
+  v.speed = 0;
+  const mem = vm(v);
+  mem.rejoint = other.id;
+  delete mem.accord; delete mem.ligne; delete mem.depuis; delete mem.depasse; delete mem.ecart; delete mem.ecartVoulu;
+  startManoeuvre(v, arcs);
+  return true;
+}
+/** En pleine manœuvre, puis retour sur la voie. */
+function offRails(f: Flow, v: Vehicle): void {
+  const { ctx, m } = f, mem = vm(v);
+  const state = mem.manoeuvre ? stepManoeuvre(ctx, v, f.people.filter((p) => Math.abs(p.x - v.pos.x) < 8 && Math.abs(p.z - v.pos.z) < 8)) : 'bloque';
+  if (state === 'suit') return;
+  if (state === 'fini' && mem.rejoint !== undefined && joinLane(f.ctx, v, f.lanes[mem.rejoint])) return;
+  flee(ctx, m, v);
+}
+/** Pose le véhicule sur la voie là où il est, écart compris. */
+export function joinLane(ctx: SimContext, v: Vehicle, lane: Lane): boolean {
+  const { l } = shapeOf(v.model);
+  const nose = { x: v.pos.x + (Math.sin(v.heading) * l) / 2, z: v.pos.z + (Math.cos(v.heading) * l) / 2 };
+  const q = project(lane, nose);
+  if (q.gap > 6 || Math.abs(angleDelta(v.heading, headingAt(lane, q.at))) > 1) return false;
+  v.lane = { id: lane.id, at: Math.min(q.at, lane.length - 0.01) };
+  v.route = [];
+  const mem = vm(v);
+  mem.ecart = q.side;
+  mem.ecartVoulu = 0;
+  delete mem.rejoint; delete mem.vise; delete mem.accord; delete mem.ligne; delete mem.depuis; delete mem.depasse;
+  mem.attente = 0;
+  const f = { ctx, net: netOf(ctx.map), lanes: ctx.map.roads.lanes } as Flow;
+  route(f, v);
+  return true;
+}
+
+// --- Peur ------------------------------------------------------------------------------------------
+
+/** Coup de feu ou choc : demi-tour, voiture abandonnée, ou fuite tout droit. Une fois par frayeur. */
+export function startle(ctx: SimContext, v: Vehicle): void {
+  if ((v.mode !== 'circule' && v.mode !== 'fuite') || hasCrew(v)) return;
+  const mem = vm(v), now = ctx.state.time.now;
+  const again = mem.peur !== undefined;
+  mem.peur = now + T.panic.duration;
+  if (again || !v.lane) return;
+  v.mode = 'fuite';
+  const roll = ctx.rng.next();
+  if (roll < T.panic.abandonChance) mem.abandon = true;
+  else if (roll < T.panic.abandonChance + T.panic.turnBackChance && v.speed < 9 && mem.depuis === undefined) {
+    const { lanes, junctions } = ctx.map.roads;
+    const f: Flow = {
+      ctx, m: ctx.state.mission!, net: netOf(ctx.map), lanes, on: lanes.map(() => []), inside: [], waiting: junctions.map(() => []),
+      things: [], people: [], walks: new Map(), taken: new Set(), grip: 1,
+    };
+    for (const o of ctx.state.traffic.vehicles) if (onRails(o)) f.on[o.lane!.id].push(o);
+    if (turnBack(f, v)) ctx.emit({ type: 'skid', vehicleId: v.id, pos: { ...v.pos }, force: 0.7 });
+  }
+}
+/** Le conducteur part à pied, portière ouverte. */
+function flee(ctx: SimContext, m: MissionState, v: Vehicle): void {
+  if (hasCrew(v)) { emptyVehicle(ctx, v); return; }
+  ctx.emit({ type: 'driver_fled', vehicleId: v.id, pos: spotNear(ctx, m, v, 0) ?? { ...v.pos } });
+  v.memo = { ouvert: true, attente: ctx.state.time.now };
+  park(ctx, v, 'abandonne');
+}
+/** Sorti de la carte : le véhicule et ceux qu'il emmène. */
+export function gone(ctx: SimContext, m: MissionState, v: Vehicle): void {
+  for (const id of v.seats) {
+    const u = unitIn(m, id);
+    if (!u) continue;
+    u.vehicleId = null;
+    if (u.faction !== 'equipe') u.life = 'parti';
+  }
+  const list = ctx.state.traffic.vehicles, i = list.indexOf(v);
+  if (i >= 0) list.splice(i, 1);
+  if (isParked(v)) ctx.state.traffic.gridVersion++;
+}
+
+// --- Apparition ---------------------------------------------------------------------------------------
+
+/** Plus personne n'est recherché et la patrouille reste assise à l'arrêt : elle disparaît dès qu'on ne la voit plus. */
+function idlePolice(ctx: SimContext, m: MissionState, v: Vehicle): boolean {
+  const mem = vm(v), { state } = ctx;
+  const idle = state.police.level === 0 && Math.abs(v.speed) < 0.1 && hasCrew(v) && v.id !== m.sortie!.vehicleId
+    && v.seats.every((id) => id === null || unitIn(m, id)?.faction === 'police') && !state.city.events.some((e) => e.vehicleId === v.id);
+  if (!idle) { delete mem.arret; return false; }
+  mem.arret ??= state.time.now;
+  return state.time.now - mem.arret > POLICE_IDLE && (state.time.tick + v.id) % 20 === 0 && outOfSight(ctx, m, v.pos);
+}
+/** Tient le nombre de véhicules visé dans le quartier, et retire ceux qui sont loin. */
+export function stepPopulation(ctx: SimContext, m: MissionState): void {
+  const { state, map, rng } = ctx, { traffic, time } = state;
+  const events = state.city.events;
+  let count = 0;
+  for (const v of [...traffic.vehicles]) {
+    const used = hasCrew(v) || v.id === m.sortie!.vehicleId || events.some((e) => e.vehicleId === v.id);
+    if (v.role === 'police' && idlePolice(ctx, m, v)) { gone(ctx, m, v); continue; }
+    const far = !used && (time.tick + v.id) % FAR_STEPS === 0 && teamDistance(m, v.pos) > T.despawnDistance;
+    if (far && (v.role === 'ambiant' ? !(v.mode === 'gare' && v.stolen) : v.role !== 'equipe' || v.mode === 'epave')) { gone(ctx, m, v); continue; }
+    if (!used && v.role === 'ambiant' && v.mode === 'abandonne' && (time.tick + v.id) % 20 === 0
+      && time.now - (vm(v).attente ?? 0) > TOWED_AFTER && outOfSight(ctx, m, v.pos)) { gone(ctx, m, v); continue; }
+    if (v.role === 'ambiant' && !isParked(v)) count++;
+  }
+  const centre = m.units.find((u) => u.faction === 'equipe' && u.life === 'actif');
+  if (!centre) return;
+  const target = Math.round(T.maxVehicles * DISTRICTS[districtAt(map, centre.pos)].traffic);
+  // D'un coup au départ, puis un tous les quarts de seconde.
+  const first = traffic.memo.peuple !== m.id;
+  if (!first && time.tick % 5) return;
+  traffic.memo.peuple = m.id;
+  const heavyWeights = Object.fromEntries(Object.entries(VEHICLES).filter(([, d]) => d.trafficWeight > 0).map(([id, d]) => [id, d.trafficWeight])) as Record<VehicleId, number>;
+  const lightWeights = Object.fromEntries(Object.entries(heavyWeights).filter(([id]) => !VEHICLES[id as VehicleId].heavy)) as Record<VehicleId, number>;
+  for (let tries = first ? target * 8 : 6; tries > 0 && count < target; tries--) {
+    let pick = rng.range(0, netOf(map).weight);
+    const lane = map.roads.lanes.find((l) => l.junction === null && (pick -= l.length) < 0);
+    if (!lane) continue;
+    const at = rng.range(0, lane.length), p = pointAt(lane, at), d = teamDistance(m, p);
+    if (d < T.spawnMin || d > T.spawnMax) continue;
+    const model = rng.weighted(lane.heavy ? heavyWeights : lightWeights), { l } = shapeOf(model);
+    if (at < l || at > lane.length - 3) continue;
+    // Quelqu'un double sur cette voie : il compte sur la place.
+    if (traffic.vehicles.some((o) => o.lane?.id === lane.opposite && Math.max(Math.abs(vm(o).ecartVoulu ?? 0), Math.abs(vm(o).ecart ?? 0)) > 0.8)) continue;
+    const h = headingAt(lane, at);
+    const pos = { x: p.x - (Math.sin(h) * l) / 2, z: p.z - (Math.cos(h) * l) / 2 };
+    if (!roomAt(ctx, m, model, pos, 5)) continue;
+    const v = makeVehicle(ctx, model, pos, h, 'ambiant', 'circule');
+    v.lane = { id: lane.id, at };
+    v.speed = lane.speed * 0.7;
+    traffic.vehicles.push(v);
+    count++;
+    if (!first) break;
+  }
+}
+/** Personne ni aucun véhicule sur cette place. `margin` : distance en plus entre deux véhicules. */
+export function roomAt(ctx: SimContext, m: MissionState | null, model: VehicleId, pos: Vec2, margin: number): boolean {
+  const { l } = shapeOf(model);
+  for (const o of ctx.state.traffic.vehicles) if (distance(o.pos, pos) < (l + shapeOf(o.model).l) / 2 + margin) return false;
+  for (const p of m?.props ?? []) if (distance(rectCenter(p.rect), pos) < l / 2 + Math.max(p.rect.w, p.rect.d) / 2) return false;
+  return !m?.units.some((u) => u.vehicleId === null && (u.life === 'actif' || u.life === 'a_terre') && distance(u.pos, pos) < l / 2 + 0.5);
+}

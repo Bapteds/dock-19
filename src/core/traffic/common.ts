@@ -1,0 +1,228 @@
+/** Formes, mémoire et collisions des véhicules. Tout le reste du dossier s'appuie dessus. Propriétaire : dev-combat. */
+import { ASSETS, VEHICLES, type VehicleData } from '../../data';
+import type { EntityId, MapDef, MissionState, SimContext, Unit, Vec2, Vehicle, VehicleId } from '../types';
+import { isWalkable } from '../world';
+
+/** Une forme = des cercles alignés d'un pare-chocs à l'autre. */
+export interface Shape { w: number; l: number; r: number; offsets: number[]; /** Du centre au point qui suit les roues arrière. */ pivot: number }
+const shapes = new Map<VehicleId, Shape>();
+export function shapeOf(model: VehicleId): Shape {
+  let s = shapes.get(model);
+  if (!s) {
+    const [w, , l] = ASSETS[model].size;
+    const r = w / 2 - 0.05, span = l - 2 * r;
+    const n = Math.max(2, Math.ceil(span / (r * 1.5)) + 1);
+    s = { w, l, r, pivot: l * 0.25, offsets: Array.from({ length: n }, (_, i) => -span / 2 + (span * i) / (n - 1)) };
+    shapes.set(model, s);
+  }
+  return s;
+}
+export const specOf = (v: Vehicle): VehicleData => VEHICLES[v.model];
+
+/** Forme de `Vehicle.memo` : JSON plat. Tout est facultatif, une vieille sauvegarde n'a rien. */
+export interface VehicleMemo {
+  /** `MapObject.id` de la voiture garée qu'il remplace. */
+  objet?: string;
+  /** Serrure ouverte : on monte sans la forcer. */
+  ouvert?: boolean;
+  // Circulation
+  /** Vitesse visée, revue à chaque réflexion. */
+  vise?: number;
+  /** Secondes d'arrêt qui ne viennent pas d'un feu. */
+  attente?: number;
+  /** Ce qui l'arrête. */
+  cause?: Cause;
+  /** Arrivé à la ligne d'arrêt à cet instant : le plus ancien passe d'abord. */
+  ligne?: number;
+  /** Voie de croisement d'où il sort : son arrière y est encore. */
+  depuis?: number;
+  /** Voie de croisement réservée, pas encore atteinte. */
+  accord?: number;
+  /** Écart latéral à la voie, vers la gauche, et écart voulu. */
+  ecart?: number; ecartVoulu?: number;
+  /** Dépassement d'un obstacle : fin, en mètres sur la voie. */
+  depasse?: number;
+  peur?: number;
+  /** Police : à l'arrêt sans raison depuis cet instant. */
+  arret?: number;
+  /** Il s'arrête puis abandonne la voiture. */
+  abandon?: boolean;
+  klaxon?: number;
+  /** Voie à rejoindre au bout de la manœuvre. */
+  rejoint?: number;
+  // Conduite au clic
+  /** Point demandé par l'ordre. */
+  butX?: number; butZ?: number;
+  chemin?: string;
+  /** Point du chemin déjà atteint. */
+  rang?: number;
+  /** Manœuvre lente au mètre près : petits arcs `sens,braquage`, celui en cours, distance faite dedans. */
+  manoeuvre?: string; arc?: number; fait?: number;
+  /** Il faut manœuvrer avant de suivre le chemin. */
+  tourne?: boolean;
+  /** Décalage choisi pour éviter, et distance libre devant. */
+  evite?: number; libre?: number;
+  /** Secondes sans avancer malgré l'envie, puis essais ratés. */
+  coince?: number; essais?: number;
+  prochainPlan?: number;
+  /** Endroits où la voiture ne passe pas, `x,z;x,z` : le tracé suivant les évite. */
+  bouches?: string;
+  /** Point du chemin jusqu'où on a vérifié que la voiture passe. Absent : tout est vu. */
+  verif?: number;
+  /** Dernier endroit où il a vraiment avancé, à cet instant ; et heure limite de l'ordre. */
+  repere?: number; repereZ?: number; repereA?: number; finA?: number;
+  /** Chemin tracé ce pas-ci. */
+  neuf?: boolean;
+  /** Se dégage en frottant : signe = sens, valeur = braquage, jusqu'à `degageA`. */
+  degage?: number; degageA?: number;
+  /** Prochain bruit de choc ou de dérapage permis. */
+  choc?: number; crisse?: number;
+}
+export type Cause = 'feu' | 'croisement' | 'pieton' | 'obstacle' | 'file' | null;
+export const vm = (v: Vehicle): VehicleMemo => v.memo as unknown as VehicleMemo;
+
+export const isParked = (v: Vehicle): boolean => v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave';
+export const outOfOrder = (v: Vehicle): boolean => v.mode === 'epave' || v.burnLeft !== null || v.hp <= 0;
+
+export function unitIn(m: MissionState | null, id: EntityId | null): Unit | null {
+  if (id === null || !m) return null;
+  for (const u of m.units) if (u.id === id) return u;
+  return null;
+}
+/** Homme debout au volant, ou null. */
+export function driverOf(ctx: { state: SimContext['state'] }, v: Vehicle): Unit | null {
+  const u = unitIn(ctx.state.mission, v.seats[0]);
+  return u && u.life === 'actif' ? u : null;
+}
+export function hasCrew(v: Vehicle): boolean {
+  for (const id of v.seats) if (id !== null) return true;
+  return false;
+}
+
+/** Distance au plus proche homme debout de l'équipe. */
+export function teamDistance(m: MissionState, p: Vec2): number {
+  let best = Infinity;
+  for (const u of m.units) {
+    if (u.faction !== 'equipe' || u.life !== 'actif') continue;
+    const d = (u.pos.x - p.x) ** 2 + (u.pos.z - p.z) ** 2;
+    if (d < best) best = d;
+  }
+  return Math.sqrt(best);
+}
+
+// --- Poses ------------------------------------------------------------------------
+
+export interface Pose3 { x: number; z: number; h: number }
+/** Avance de `ds` mètres sur un arc de courbure `k`, les roues arrière dans l'axe. */
+export function movePose(p: Pose3, ds: number, k: number, pivot: number): void {
+  const x = p.x - Math.sin(p.h) * pivot, z = p.z - Math.cos(p.h) * pivot;
+  const h2 = p.h + k * ds;
+  if (Math.abs(k) < 1e-6) {
+    p.x = x + Math.sin(p.h) * (ds + pivot);
+    p.z = z + Math.cos(p.h) * (ds + pivot);
+    return;
+  }
+  p.x = x + (Math.cos(p.h) - Math.cos(h2)) / k + Math.sin(h2) * pivot;
+  p.z = z + (Math.sin(h2) - Math.sin(p.h)) / k + Math.cos(h2) * pivot;
+  p.h = h2;
+}
+
+/** Point dans le repère de la voiture : `along` vers l'avant, `side` vers la gauche. */
+export function toLocal(v: { pos: Vec2; heading: number }, p: Vec2): { along: number; side: number } {
+  const dx = p.x - v.pos.x, dz = p.z - v.pos.z, s = Math.sin(v.heading), c = Math.cos(v.heading);
+  return { along: dx * s + dz * c, side: dx * c - dz * s };
+}
+export function fromLocal(v: { pos: Vec2; heading: number }, along: number, side: number): Vec2 {
+  const s = Math.sin(v.heading), c = Math.cos(v.heading);
+  return { x: v.pos.x + s * along + c * side, z: v.pos.z + c * along - s * side };
+}
+/** Distance d'un point à la carrosserie, 0 dessous. */
+export function bodyDistance(v: Vehicle, p: Vec2): number {
+  const { w, l } = shapeOf(v.model), q = toLocal(v, p);
+  return Math.hypot(Math.max(0, Math.abs(q.along) - l / 2), Math.max(0, Math.abs(q.side) - w / 2));
+}
+
+// --- Obstacles --------------------------------------------------------------------
+
+/** Cercle à éviter. `vx`, `vz` : sa vitesse. `soft` : quelqu'un, qu'on évite sans s'y arrêter à jamais. */
+export interface Disc { x: number; z: number; r: number; vx: number; vz: number; soft: boolean; id: EntityId }
+
+export function addDiscs(list: Disc[], v: Vehicle, margin = 0): void {
+  const s = shapeOf(v.model), sin = Math.sin(v.heading), cos = Math.cos(v.heading);
+  for (const o of s.offsets) {
+    list.push({ x: v.pos.x + sin * o, z: v.pos.z + cos * o, r: s.r + margin, vx: sin * v.speed, vz: cos * v.speed, soft: false, id: v.id });
+  }
+}
+/** Autres véhicules hors de la grille à moins de `reach`. Ceux à l'arrêt et vides sont déjà des cases pleines. */
+export function discsAround(ctx: SimContext, v: Vehicle, reach: number): Disc[] {
+  const list: Disc[] = [];
+  for (const o of ctx.state.traffic.vehicles) {
+    if (o === v || isParked(o)) continue;
+    const far = reach + shapeOf(o.model).l / 2;
+    if (Math.abs(o.pos.x - v.pos.x) > far || Math.abs(o.pos.z - v.pos.z) > far) continue;
+    addDiscs(list, o);
+  }
+  return list;
+}
+
+const probe = { cx: 0, cz: 0 };
+export function solid(ctx: SimContext, cx: number, cz: number): boolean {
+  probe.cx = cx;
+  probe.cz = cz;
+  return !isWalkable(ctx.state, ctx.map, probe);
+}
+
+export interface Contact { depth: number; nx: number; nz: number; /** Cercle touché, compté depuis le centre. */ at: number; id: EntityId | null }
+const contact: Contact = { depth: 0, nx: 0, nz: 0, at: 0, id: null };
+
+/** Contact le plus profond avec la grille et les cercles, ou `depth` 0. L'objet rendu est réutilisé. */
+export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly Disc[]): Contact {
+  const best = contact, { r } = shape;
+  best.depth = 0;
+  best.id = null;
+  const sin = Math.sin(p.h), cos = Math.cos(p.h);
+  for (const o of shape.offsets) {
+    const x = p.x + sin * o, z = p.z + cos * o;
+    const x1 = Math.floor(x + r), z1 = Math.floor(z + r), mx = Math.floor(x), mz = Math.floor(z);
+    for (let cz = Math.floor(z - r); cz <= z1; cz++) {
+      for (let cx = Math.floor(x - r); cx <= x1; cx++) {
+        let dx: number, dz: number, depth: number;
+        if (cx === mx && cz === mz) {
+          if (!solid(ctx, cx, cz)) continue;
+          // Le milieu est dans la case : on sort par le bord le plus proche.
+          const w = x - cx, n = z - cz, side = Math.min(w, 1 - w, n, 1 - n);
+          dx = side === w ? -1 : side === 1 - w ? 1 : 0;
+          dz = dx ? 0 : side === n ? -1 : 1;
+          depth = r + side;
+        } else {
+          dx = x - Math.max(cx, Math.min(cx + 1, x));
+          dz = z - Math.max(cz, Math.min(cz + 1, z));
+          const d = Math.hypot(dx, dz);
+          depth = r - d;
+          if (depth <= best.depth || !solid(ctx, cx, cz)) continue;
+          if (d > 1e-6) { dx /= d; dz /= d; } else { dx = x > cx + 0.5 ? 1 : -1; dz = 0; }
+        }
+        if (depth <= best.depth) continue;
+        best.depth = depth; best.nx = dx; best.nz = dz; best.at = o; best.id = null;
+      }
+    }
+    for (const c of discs) {
+      const dx = x - c.x, dz = z - c.z, reach = r + c.r;
+      if (dx >= reach || dx <= -reach || dz >= reach || dz <= -reach) continue;
+      const d = Math.hypot(dx, dz), depth = reach - d;
+      if (depth <= best.depth) continue;
+      best.depth = depth; best.at = o; best.id = c.id;
+      best.nx = d > 1e-6 ? dx / d : 1;
+      best.nz = d > 1e-6 ? dz / d : 0;
+    }
+  }
+  return best;
+}
+/** Tolérance de contact, en mètres : invisible à l'écran. */
+export const SKIN = 0.03;
+export const fits = (ctx: SimContext, p: Pose3, shape: Shape, discs: readonly Disc[] = []): boolean => touch(ctx, p, shape, discs).depth <= SKIN;
+
+export function groundAt(map: MapDef, x: number, z: number): MapDef['ground'][number] {
+  const cx = Math.floor(x), cz = Math.floor(z);
+  return cx < 0 || cz < 0 || cx >= map.width || cz >= map.depth ? 'eau' : map.ground[cz * map.width + cx];
+}

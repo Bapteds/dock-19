@@ -1,6 +1,9 @@
 /** Souris et clavier. La souris n'est écoutée que sur le canvas : un clic sur un panneau n'arrive jamais ici. */
 import type { Frame, PickResult } from '../app/api';
 import { toCell } from '../core/query';
+import { checkCommand } from '../core/sim';
+import type { DriveInput, EntityId } from '../core/types';
+import { aboard, carAt, carById, isOurs, ride } from './cars';
 import { ORDERS, intentAt, orderAt, recenter, select, selectAll, selectIndex, triggerOrder, type PendingId } from './orders';
 import { placeAt, sendTo } from './places';
 import { PANEL_ORDER, store } from './store';
@@ -34,6 +37,10 @@ function guarded(): boolean {
 /** Lettres réelles du clavier du joueur, pour les touches repérées par leur place. */
 export const keyNames: Record<string, string> = { KeyW: 'Z', KeyA: 'Q', KeyS: 'S', KeyD: 'D', KeyQ: 'A', KeyE: 'E', KeyL: 'L' };
 
+const IDLE: DriveInput = { throttle: 0, steer: 0, brake: false };
+/** Vrai tant qu'un conducteur est choisi : les touches de la caméra tiennent alors le volant. */
+export let steering = false;
+
 export function createInput(): { frame(frame: Frame | null, realDt: number): void; dispose(): void } {
   const { api } = store;
   const { canvas, renderer, view } = api;
@@ -42,6 +49,8 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
   const held = new Set<string>();
   let drag: { mode: 'camera' | 'cadre'; x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
   let moved = false;
+  /** Dernières touches envoyées au volant, et à quelle voiture. */
+  let wheel: { id: EntityId; input: DriveInput } | null = null;
   let lastPick = 0;
   /** Planque : un homme sous la souris, un clic ouvre sa fiche. */
   let overMan = false;
@@ -61,6 +70,33 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
     pointer.pick = renderer.pick(e.clientX, e.clientY);
     return pointer.pick;
   };
+
+  /** `drive` part quand les touches changent, jamais à chaque image. Volant lâché : tout revient à zéro. */
+  function steer(frame: Frame): void {
+    const { state } = frame;
+    const car = state.phase === 'mission' && state.mission?.sortie ? ride() : null;
+    const id = car?.driver ? car.vehicle.id : null;
+    const turn = (vehicleId: EntityId, input: DriveInput) => {
+      const command = { type: 'drive', vehicleId, input } as const;
+      if (!checkCommand(state, command)) api.dispatch(command);
+    };
+    if (wheel && wheel.id !== id) {
+      if (wheel.input.throttle || wheel.input.steer || wheel.input.brake) turn(wheel.id, { ...IDLE });
+      wheel = null;
+    }
+    steering = id !== null;
+    view.followVehicleId = id;
+    if (id === null) return;
+    const dir = (...codes: string[]) => (codes.some((c) => held.has(c)) ? 1 : 0);
+    const input: DriveInput = {
+      throttle: dir('ArrowUp', 'KeyW') - dir('ArrowDown', 'KeyS'),
+      steer: dir('ArrowLeft', 'KeyA') - dir('ArrowRight', 'KeyD'),
+      brake: held.has('ShiftLeft') || held.has('ShiftRight'),
+    };
+    const old = wheel?.input ?? IDLE;
+    if (old.throttle !== input.throttle || old.steer !== input.steer || old.brake !== input.brake) turn(id, input);
+    wheel = { id, input };
+  }
 
   const first = { signal: abort.signal, capture: true };
   let eaten = false;
@@ -143,7 +179,12 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
     if (done.moved && box) { select(renderer.pickBox(box.x, box.y, box.w, box.h), e.shiftKey); return; }
     const id = pickAt(e).unitId;
     const mine = api.getState()?.mission?.units.some((u) => u.id === id && u.faction === 'equipe');
-    if (id !== null && mine) { store.sound('clic'); select([id], e.shiftKey); } else if (!e.shiftKey) select([]);
+    const m = api.getState()?.mission;
+    const car = id === null ? carAt(pointer.pick)?.vehicle : null;
+    const crew = m && car ? aboard(m, car).map((u) => u.id) : [];
+    if (id !== null && mine) { store.sound('clic'); select([id], e.shiftKey); }
+    else if (crew.length) { store.sound('clic'); select(crew, e.shiftKey); }
+    else if (!e.shiftKey) select([]);
   };
   canvas.addEventListener('pointerup', (e) => release(e, false), on);
   canvas.addEventListener('pointercancel', (e) => release(e, true), on);
@@ -167,6 +208,8 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // Les flèches ne font pas défiler un panneau pendant qu'on conduit.
+    if (steering && e.code.startsWith('Arrow')) e.preventDefault();
     held.add(e.code);
     if (e.repeat) return;
     if (e.code === 'Space') {
@@ -181,11 +224,13 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
       const target = fighting ? '.sur-place .bouton' : store.local.prep ? (store.local.prep.kind === 'sortie' ? '.panneau-pied .bouton' : '') : '.sortir';
       if (target) document.querySelector<HTMLElement>(target)?.click();
     } else if (e.code === 'Escape') {
-      if (view.pendingOrder) { view.pendingOrder = null; store.notify(); }
+      if (store.local.mapOpen) toggleMap();
+      else if (view.pendingOrder) { view.pendingOrder = null; store.notify(); }
       else if (store.local.prep) store.set({ prep: null });
       else if (store.local.panel && !fighting) store.set({ panel: null });
       else openPauseMenu();
-    } else if (e.code === 'KeyQ') renderer.rotateCamera(-1);
+    } else if (e.key.toLowerCase() === 'm') toggleMap();
+    else if (e.code === 'KeyQ') renderer.rotateCamera(-1);
     else if (e.code === 'KeyE') renderer.rotateCamera(1);
     else if (/^(Digit|Numpad)\d$/.test(e.code)) {
       const n = Number(e.code.at(-1));
@@ -202,11 +247,12 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
   return {
     frame(frame, realDt) {
       if (!frame) { held.clear(); return; }
-      const step = PAN_SPEED * realDt;
+      steer(frame);
+      const step = steering ? 0 : PAN_SPEED * realDt;
       const dir = (...codes: string[]) => (codes.some((c) => held.has(c)) ? 1 : 0);
       const dx = dir('ArrowRight', 'KeyD') - dir('ArrowLeft', 'KeyA');
       const dy = dir('ArrowDown', 'KeyS') - dir('ArrowUp', 'KeyW');
-      if (dx || dy) renderer.panCamera(dx * step, dy * step);
+      if (step && (dx || dy)) renderer.panCamera(dx * step, dy * step);
       if (held.has('Equal') || held.has('NumpadAdd')) renderer.zoomCamera(8 * realDt);
       if (held.has('Minus') || held.has('NumpadSubtract')) renderer.zoomCamera(-8 * realDt);
 
@@ -227,10 +273,15 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
       moved = false;
       lastPick = now;
       pointer.pick = pointer.inside && !view.selectionBox ? renderer.pick(pointer.x, pointer.y) : NOTHING;
-      const { unitId, ground } = pointer.pick;
+      const { unitId, ground, vehicle = null } = pointer.pick;
       const cell = ground ? toCell(ground) : null;
       const change = view.hoveredUnitId !== unitId || view.hoveredCell?.cx !== cell?.cx || view.hoveredCell?.cz !== cell?.cz;
-      if (!change) return;
+      const car = intentAt(pointer.pick) === 'monter' || view.pendingOrder === 'monter' ? vehicle : null;
+      // Le liseré ne montre qu'une voiture que l'on peut prendre, ou une des nôtres.
+      const known = carById(frame.state, vehicle)?.vehicle ?? null;
+      const outline = car ?? (known && frame.state.mission && isOurs(frame.state.mission, known) ? vehicle : null);
+      if (!change && (view.hoveredVehicle ?? null) === outline) return;
+      view.hoveredVehicle = outline;
       view.hoveredUnitId = unitId;
       view.hoveredCell = cell;
       const intent = intentAt(pointer.pick);
@@ -247,6 +298,11 @@ const MISSED: Record<PendingId, string> = {
   porter: 'Vise un homme à terre', ramasser: 'Vise une caisse, un coffre ou un corps', monter: 'Vise une voiture arrêtée',
 };
 
+export function toggleMap(): void {
+  const open = !store.local.mapOpen;
+  store.sound(open ? 'ouvre' : 'ferme');
+  store.set({ mapOpen: open });
+}
 export function togglePause(): void {
   const state = store.api.getState();
   if (!state || state.phase === 'bilan') return;

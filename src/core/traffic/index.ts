@@ -1,59 +1,246 @@
 /**
- * Circulation, conduite, dégâts des véhicules. Propriétaire : dev-combat. Vide pour l'instant.
+ * Circulation, conduite, dégâts des véhicules. Propriétaire : dev-combat.
  * Seul module à écrire dans `state.traffic`, dans `unit.vehicleId`, et dans la position d'une unité à bord.
  * Contrat complet : docs/ARCHITECTURE.md, « Circulation ».
+ *
+ * `flow` : civils sur les voies. `drive` : clavier et clic. `plan` : chemins. `boarding` : monter, descendre.
+ * `damage` : chocs, feu, explosion, personnes renversées. `common` : formes et collisions.
  */
-import { TRAFFIC } from '../../data';
+import { warmPaths } from './plan';
+import { TRAFFIC, VEHICLES } from '../../data';
+import { angleDelta, clamp, distance, isActive } from '../query';
 import type {
-  EntityId, GameState, Junction, Order, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
+  EntityId, GameState, MissionState, Order, Pose, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
   Vec2, Vehicle, VehicleId,
 } from '../types';
+import { checkBoard, makeVehicle, park, seat, sit, stepExits, takeWheel } from './boarding';
+import { driverOf, hasCrew, isParked, outOfOrder, shapeOf, unitIn, vm } from './common';
+import { runOver, stepBurning } from './damage';
+import { clearDrive, readOrder, stepDriven } from './drive';
+import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
+
+export { lightAt } from './lights';
+export { damageVehicle } from './damage';
+export { emptyVehicle, execBoard } from './boarding';
+export { bodyDistance } from './common';
 
 export function newTraffic(): TrafficState {
   return { vehicles: [], takenObjects: [], gridVersion: 0, memo: {} };
 }
 
-/** Un pas, après `ai` et avant `combat`. En mission lancée du menu, ne fait rien. */
-export function stepTraffic(_ctx: SimContext): void {}
+/** Une sortie commence avec des rues neuves. */
+function refresh(ctx: SimContext): void {
+  const { traffic, mission } = ctx.state;
+  const id = mission?.sortie ? mission.id : null;
+  if ((traffic.memo.sortie ?? null) === id) return;
+  // Une sauvegarde d'avant la circulation : sa sortie est déjà commencée, mais il n'y a rien à vider.
+  if (traffic.vehicles.length || traffic.takenObjects.length) traffic.gridVersion++;
+  traffic.vehicles = [];
+  traffic.takenObjects = [];
+  traffic.memo = { sortie: id };
+  if (id !== null) warmPaths(ctx);
+}
 
+/** Un pas, après `ai` et avant `combat`. En mission lancée du menu, ne fait rien. */
+export function stepTraffic(ctx: SimContext): void {
+  const { state } = ctx, { traffic, mission: m } = state;
+  refresh(ctx);
+  if (!m?.sortie || m.outcome) return;
+  seats(m, traffic.vehicles);
+  scare(ctx);
+  stepPopulation(ctx, m);
+  for (const v of traffic.vehicles) {
+    // Un équipage qui suivait les voies reçoit un but : le conducteur prend la main.
+    if ((v.mode !== 'circule' && v.mode !== 'fuite') || driverOf(ctx, v)?.order?.type !== 'conduire') continue;
+    v.mode = 'conduit';
+    v.lane = null;
+    v.route = [];
+  }
+  stepFlow(ctx, m);
+  for (const v of [...traffic.vehicles]) {
+    stepBurning(ctx, v);
+    if (v.mode === 'conduit') drive(ctx, m, v);
+    if (!isParked(v)) runOver(ctx, v);
+    if (hasCrew(v)) crew(ctx, m, v);
+  }
+}
+
+/** Libère la place de qui n'est plus là. */
+function seats(m: MissionState, vehicles: readonly Vehicle[]): void {
+  for (const v of vehicles) {
+    for (let i = 0; i < v.seats.length; i++) {
+      if (v.seats[i] === null) continue;
+      const u = unitIn(m, v.seats[i]);
+      if (u && u.life !== 'parti') continue;
+      if (u) u.vehicleId = null;
+      v.seats[i] = null;
+    }
+  }
+}
+
+/** Les conducteurs entendent les tirs du pas précédent. */
+function scare(ctx: SimContext): void {
+  const shots: Vec2[] = [];
+  for (const e of ctx.lastEvents) {
+    if (e.type === 'shot') shots.push(e.from);
+    else if (e.type === 'vehicle_exploded') shots.push(e.pos);
+  }
+  if (!shots.length) return;
+  for (const v of ctx.state.traffic.vehicles) {
+    if (onRails(v) && shots.some((p) => distance(p, v.pos) <= TRAFFIC.panic.radius)) startle(ctx, v);
+  }
+}
+
+function drive(ctx: SimContext, m: MissionState, v: Vehicle): void {
+  // Un passager à qui on demande de conduire remplace un conducteur à terre.
+  for (const id of v.seats) {
+    const u = unitIn(m, id);
+    if (u?.order?.type === 'conduire' && isActive(u) && v.seats[0] !== u.id && !takeWheel(ctx, v, u)) u.order = null;
+  }
+  const driver = driverOf(ctx, v);
+  const leaving = v.seats.some((id) => { const u = unitIn(m, id); return u !== null && isActive(u) && u.order !== null && exits(u.order); });
+  if (driver && !leaving) readOrder(ctx, v, driver);
+  v.siren = v.role === 'police' && driver?.faction === 'police' && (driver.ai?.mode === 'combat' || (v.goal !== null && ctx.state.police.level > 0));
+  // Quelqu'un descend : on s'arrête pour lui.
+  stepDriven(ctx, v, leaving && !steered(v) ? null : driver);
+}
+const steered = (v: Vehicle) => v.input.throttle !== 0 || v.input.steer !== 0;
+const exits = (o: Order) => o.type !== 'conduire' && o.type !== 'tirer' && o.type !== 'supprimer' && o.type !== 'attendre';
+
+/** À bord : on suit la voiture, on descend si on le veut, ou si elle brûle. */
+function crew(ctx: SimContext, m: MissionState, v: Vehicle): void {
+  if (outOfOrder(v)) {
+    for (const id of v.seats) {
+      const u = unitIn(m, id);
+      if (u && isActive(u) && (!u.order || !exits(u.order))) u.order = { type: 'descendre' };
+    }
+  }
+  if (v.mode === 'conduit' || v.speed === 0) stepExits(ctx, m, v);
+  if (!hasCrew(v)) {
+    if (!isParked(v) && Math.abs(v.speed) <= TRAFFIC.drive.exitMaxSpeed) park(ctx, v, 'gare');
+    return;
+  }
+  v.seats.forEach((id, i) => { const u = unitIn(m, id); if (u) sit(v, u, i); });
+}
+
+// --- Commandes et ordres ----------------------------------------------------------------------
+
+function wheel(state: GameState, v: Vehicle): Unit | RejectReason {
+  if (outOfOrder(v)) return 'vehicule_hors_service';
+  const team = v.seats.map((id) => unitIn(state.mission, id));
+  const driver = team[0];
+  if (driver && isActive(driver)) return driver.faction === 'equipe' ? driver : 'pas_au_volant';
+  return team.find((u) => u !== null && isActive(u) && u.faction === 'equipe') ?? 'pas_au_volant';
+}
 export function checkTrafficCommand(state: GameState, command: TrafficCommand): RejectReason | null {
-  return state.traffic.vehicles.some((v) => v.id === command.vehicleId) ? 'pas_au_volant' : 'introuvable';
+  const v = state.traffic.vehicles.find((o) => o.id === command.vehicleId);
+  if (!v) return 'introuvable';
+  const u = wheel(state, v);
+  return typeof u === 'string' ? u : null;
 }
 export function applyTrafficCommand(ctx: SimContext, command: TrafficCommand): RejectReason | null {
-  return checkTrafficCommand(ctx.state, command);
+  const v = ctx.state.traffic.vehicles.find((o) => o.id === command.vehicleId);
+  if (!v) return 'introuvable';
+  const u = wheel(ctx.state, v);
+  if (typeof u === 'string') return u;
+  const { throttle, steer, brake } = command.input;
+  v.input = { throttle: clamp(throttle, -1, 1), steer: clamp(steer, -1, 1), brake };
+  if (throttle || steer || brake) {
+    takeWheel(ctx, v, u);
+    clearDrive(v);
+    if (u.order?.type === 'conduire') u.order = null;
+  }
+  return null;
 }
 
 /** Ordres `monter`, `descendre` et `conduire`. `combat/orders.ts` les range ; leur déroulé est ici. */
 export type VehicleOrder = Extract<Order, { type: 'monter' | 'descendre' | 'conduire' }>;
-export function checkVehicleOrder(_ctx: SimContext, _unit: Unit, _order: VehicleOrder): RejectReason | null {
-  return 'pas_encore_disponible';
+export function checkVehicleOrder(ctx: SimContext, unit: Unit, order: VehicleOrder): RejectReason | null {
+  if (order.type === 'monter') return checkBoard(ctx, unit, order.vehicle);
+  const v = ctx.state.traffic.vehicles.find((o) => o.id === unit.vehicleId);
+  if (order.type === 'descendre') return v ? null : 'inutile';
+  if (!v) return 'pas_au_volant';
+  if (outOfOrder(v)) return 'vehicule_hors_service';
+  // Le volant est pris : ce n'est pas à lui de conduire.
+  return v.seats[0] !== unit.id && driverOf(ctx, v) ? 'inutile' : null;
 }
 
-/**
- * Couleur du feu pour les voies de cet axe. Fonction pure du temps : rien à sauvegarder, le rendu l'appelle aussi.
- * `axis` : axe de la voie qui arrive au croisement.
- */
-export function lightAt(junction: Junction, axis: 'x' | 'z', now: number): 'vert' | 'orange' | 'rouge' {
-  const { green, orange, allRed } = TRAFFIC.lights;
-  const half = green + orange + allRed;
-  const t = (now + junction.offset + (axis === 'z' ? half : 0)) % (2 * half);
-  return t < green ? 'vert' : t < green + orange ? 'orange' : 'rouge';
-}
+// --- Pour `world` et `city` -------------------------------------------------------------------
 
 export interface VehicleSpec {
   model: VehicleId; pos: Vec2; heading: number; role: Vehicle['role']; mode: Vehicle['mode'];
   /** Places occupées, dans l'ordre. Les unités sont mises à bord. */
   crew?: Unit[];
 }
-/** Pour `world` et `city` : voiture de police, fourgon blindé, livraison, voiture de luxe. */
-export function spawnVehicle(_ctx: SimContext, _spec: VehicleSpec): Vehicle | null {
+/**
+ * Voiture de police, fourgon blindé, livraison, voiture de luxe. null si la place est prise, ou si aucune voie ne passe
+ * là pour `circule`. `circule` avec un équipage : suit les voies seul. L'ordre `conduire` au conducteur prend la main.
+ */
+export function spawnVehicle(ctx: SimContext, spec: VehicleSpec): Vehicle | null {
+  const { state, map } = ctx;
+  if (!state.mission?.sortie) return null;
+  refresh(ctx);
+  let { pos, heading } = spec, laneId = -1;
+  if (spec.mode === 'circule' || spec.mode === 'fuite') {
+    const { l } = shapeOf(spec.model);
+    let gap = 6;
+    for (const lane of map.roads.lanes) {
+      if (lane.junction !== null || (VEHICLES[spec.model].heavy && !lane.heavy)) continue;
+      const q = project(lane, pos);
+      if (q.gap >= gap || Math.abs(angleDelta(headingAt(lane, q.at), heading)) > 1) continue;
+      const at = clamp(q.at + l / 2, l, lane.length - 1), p = pointAt(lane, at), h = headingAt(lane, at);
+      gap = q.gap;
+      laneId = lane.id;
+      pos = { x: p.x - (Math.sin(h) * l) / 2, z: p.z - (Math.cos(h) * l) / 2 };
+      heading = h;
+    }
+    if (laneId < 0) return null;
+  }
+  if (!roomAt(ctx, state.mission, spec.model, pos, 0.3)) return null;
+  const v = makeVehicle(ctx, spec.model, pos, heading, spec.role, spec.mode);
+  if (laneId >= 0) joinLane(ctx, v, map.roads.lanes[laneId]);
+  // Un équipage a les clés ; la camionnette à livrer est ouverte.
+  if (spec.crew?.length || spec.role === 'livraison' || spec.role === 'equipe') vm(v).ouvert = true;
+  state.traffic.vehicles.push(v);
+  for (const u of spec.crew ?? []) { u.order = null; seat(v, u); }
+  if (isParked(v)) state.traffic.gridVersion++;
+  return v;
+}
+
+/**
+ * Sort une voiture de `state.garage`. null si elle n'y est pas ou si rien n'est libre près de là. `crew` : montés dès
+ * le départ, conducteur d'abord, moteur en marche ; ceux qui n'ont pas de place restent à pied. Sans lui, garée vide.
+ */
+export function takeVehicle(ctx: SimContext, storedId: EntityId, at: Pose, crew: readonly Unit[] = []): Vehicle | null {
+  const { garage } = ctx.state, i = garage.findIndex((g) => g.id === storedId);
+  if (i < 0) return null;
+  const g = garage[i], aboard = crew.slice(0, VEHICLES[g.model].seats);
+  for (const shift of [0, 6, -6, 12, 18]) {
+    const pos = { x: at.pos.x + Math.sin(at.heading) * shift, z: at.pos.z + Math.cos(at.heading) * shift };
+    const v = spawnVehicle(ctx, { model: g.model, pos, heading: at.heading, role: 'equipe', mode: aboard.length ? 'conduit' : 'gare', crew: aboard });
+    if (!v) continue;
+    v.id = g.id;
+    for (const u of aboard) u.vehicleId = g.id;
+    v.hp = g.hp;
+    v.tint = g.tint;
+    v.disguised = g.disguised;
+    v.stolen = true;
+    v.wanted = !g.disguised;
+    garage.splice(i, 1);
+    return v;
+  }
   return null;
 }
-/** Balle ou explosion. `attackerId` null : accident. */
-export function damageVehicle(_ctx: SimContext, _vehicle: Vehicle, _amount: number, _attackerId: EntityId | null): void {}
-/** Fait descendre tout le monde à côté, sur des cases libres. */
-export function emptyVehicle(_ctx: SimContext, _vehicle: Vehicle): void {}
-/** Fin de sortie : range la voiture de l'équipe si le garage a de la place. */
-export function storeVehicle(_ctx: SimContext, _vehicle: Vehicle): StoredVehicle | null {
-  return null;
+
+/** Fin de sortie : range la voiture de l'équipe si le garage a de la place. Ses occupants en sont sortis. */
+export function storeVehicle(ctx: SimContext, v: Vehicle): StoredVehicle | null {
+  const { garage, traffic, unlocks, mission } = ctx.state;
+  if (v.role !== 'equipe' || outOfOrder(v) || VEHICLES[v.model].heavy || !unlocks.includes('garage_planque') || garage.length >= TRAFFIC.garage.size) return null;
+  const stored: StoredVehicle = { id: v.id, model: v.model, hp: v.hp, disguised: v.disguised, tint: v.tint };
+  for (const id of v.seats) { const u = unitIn(mission, id); if (u) u.vehicleId = null; }
+  traffic.vehicles = traffic.vehicles.filter((o) => o !== v);
+  if (isParked(v)) traffic.gridVersion++;
+  garage.push(stored);
+  ctx.emit({ type: 'vehicle_stored', vehicleId: v.id, model: v.model });
+  return stored;
 }

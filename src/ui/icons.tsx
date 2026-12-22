@@ -30,6 +30,8 @@ const ICONS = {
   pieces: <><circle {...S} cx="12" cy="12" r="3" /><path {...S} d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2" /></>,
   // Ordres.
   monter: <><path {...S} d="M3 16v-4l3-1 2-4h8l2 4 3 1v4z" /><circle {...S} cx="7.5" cy="17" r="1.8" /><circle {...S} cx="16.5" cy="17" r="1.8" /></>,
+  descendre: <><path {...S} d="M2 17v-4l3-1 2-4h6l2 4" /><circle {...S} cx="6.5" cy="18" r="1.8" /><path {...S} d="M12 18h8M17 14.5l3.5 3.5-3.5 3.5" /></>,
+  volant: <><circle {...S} cx="12" cy="12" r="9" /><circle {...F} cx="12" cy="12" r="2.4" /><path {...S} d="M3.5 11h6M14.5 11h6M12 14.5V21" /></>,
   aller: <path {...S} d="M4 12h14M13 6l6 6-6 6" />,
   couvrir: <path {...S} d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z" />,
   tirer: <><circle {...S} cx="12" cy="12" r="6.5" /><path {...S} d="M12 2v6M12 16v6M2 12h6M16 12h6" /></>,
@@ -67,6 +69,11 @@ const ICONS = {
   alerte: <path {...S} d="M12 3l10 18H2zM12 10v5M12 17.5v.5" />,
   mort: <path {...F} d="M12 2c5 0 8 3.5 8 8 0 3-1.2 4.5-3 5.5V19h-2v3H9v-3H7v-3.5C5.2 14.5 4 13 4 10c0-4.5 3-8 8-8zM8.5 9a2 2 0 1 0 0 4 2 2 0 0 0 0-4zm7 0a2 2 0 1 0 0 4 2 2 0 0 0 0-4z" />,
   horloge: <><circle {...S} cx="12" cy="12" r="9" /><path {...S} d="M12 7v5l3.5 2" /></>,
+  carte: <path {...S} d="M3 6l6-3 6 3 6-3v15l-6 3-6-3-6 3zM9 3v15M15 6v15" />,
+  meteo: <path {...S} d="M6 14a4 4 0 0 1 .5-8 5.5 5.5 0 0 1 10.5 1 3.6 3.6 0 0 1 .5 7zM8 17.5l-1 3M13 17.5l-1 3M18 17.5l-1 3" />,
+  main: <path {...S} d="M3 13l4-3 4 1 4 2h5M3 19l4-1 5 2 9-5M13 7h6M16 4v6" />,
+  crochet: <path {...S} d="M10 2v4M7 6h6v3M13 9c5 2 6 6 4 9.500-2.500 4-9 4-11 0-.8-1.600-1-3-.8-4.500L8 16" />,
+  chapeau: <path {...F} d="M2 17c2-2 4-2.500 5-3L8.500 5c1.500-1.500 2.500 0 3.500 0s2-1.500 3.500 0L17 14c1 .5 3 1 5 3-3 2.500-17 2.500-20 0zM7.500 11.500v1.800h9v-1.800z" />,
   etoile: <path {...F} d="M12 2l3 7 7 .6-5.3 4.7 1.6 7.2L12 17.7 5.7 21.5l1.6-7.2L2 9.6 9 9z" />,
   retour: <path {...S} d="M20 12H5M11 6l-6 6 6 6" />,
 } as const;
@@ -87,6 +94,8 @@ const CUTS = [
 const IMAGES = `${import.meta.env.BASE_URL}images/`;
 /** Images absentes : on ne les redemande pas. */
 const missing = new Set<string>();
+/** Vues déjà dessinées. Les autres lieux n'ont pas d'image : on ne les demande pas, une erreur 404 resterait en console. */
+const VIEWS = new Set<string>(['epicerie', 'garage', 'bar', 'rue_acacias', 'rue_moulin', 'rue_gare']);
 function useImage(path: string | null): { src: string; onError: () => void } | null {
   const [, retry] = useState(0);
   if (!path || missing.has(path)) return null;
@@ -100,7 +109,7 @@ export function Portrait({ id, scar }: { id: number; scar: boolean }) {
 }
 /** Vue d'un lieu. Sans image, rien : la mise en page se referme. */
 export function Place({ id, class: cls = '' }: { id: 'epicerie' | StreetId | BusinessId; class?: string }) {
-  const image = useImage(`lieux/${id}`);
+  const image = useImage(VIEWS.has(id) ? `lieux/${id}` : null);
   return image && <img class={`lieu ${cls}`} alt="" loading="lazy" decoding="async" width="800" height="400" draggable={false} {...image} />;
 }
 

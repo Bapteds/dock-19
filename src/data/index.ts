@@ -282,6 +282,10 @@ export interface CityData {
   };
   events: {
     interval: Range; firstDelay: number; spawnMin: number; spawnMax: number;
+    /** Âge de la partie avant le premier événement ; attente après un essai manqué, et entre deux annonces (s). */
+    startDelay: number; retryDelay: number;
+    /** Mètres : l'équipe est « sur place ». Hommes : en dessous, ce n'est pas un camp. */
+    onSite: number; minCamp: number;
     types: Record<StreetEventId, { name: string; weight: number; duration: number; money: number; influence: number; cost: number }>;
   };
   clash: { interval: Range; duration: number; attackerWinChance: number; playDistance: number; unitsPerSide: number };

@@ -1,13 +1,13 @@
 /** Décisions de combat communes au gang et à la police. Chaque réflexion donne au plus un nouvel ordre. */
-import { AI, COMBAT, GEAR } from '../../data';
+import { AI, COMBAT, GEAR, TRAFFIC } from '../../data';
 import { estimateHit } from '../combat';
-import { distance, headingTo, inRect, isActive, toCell, unitById } from '../query';
+import { distance, headingTo, inRect, isActive, toCell, vehicleById } from '../query';
 import type { EntityId, Unit, Vec2 } from '../types';
 import { coverAgainst, findPath, isWalkable } from '../world';
 import {
-  type AiUnit, type Brain, act, bark, clearSighting, covered, dig, fightingAllies, getPoint, goTo, hold, inFire,
+  type AiUnit, type Brain, act, bark, clearSighting, covered, dig, fightingAllies, find, getPoint, goTo, hold, inFire,
   knownThreats, num, outOfAmmo, overwhelmed, pathCost, pause, pickCover, profile, randomSpot, reaction, sees, setPoint,
-  setTask, type Sighting, travelling, visibleTarget, wants,
+  setTask, type Sighting, travelling, tune, visibleTarget, wants,
 } from './common';
 import { startFlee } from './flee';
 
@@ -17,7 +17,21 @@ export interface FightStyle {
   canAdvance: boolean;
   /** Défend sa rue : tient une couverture près de son poste et laisse venir l'ennemi à découvert. */
   holds: boolean;
+  /** Ne détale jamais seul : garde du corps auprès de son chef. */
+  loyal?: boolean;
+  /** Manière propre à un gang ou à une unité. Faux : elle laisse la main au comportement commun. */
+  tactic?: Tactic;
 }
+/** Ce que sait l'homme au moment de décider. */
+export interface Situation {
+  b: Brain; u: AiUnit;
+  target: Unit | null;
+  /** Où il croit l'ennemi, et à quelle distance. */
+  focus: Vec2; near: number;
+  threats: Sighting[];
+  spots: Vec2[];
+}
+export type Tactic = (s: Situation) => boolean;
 
 export function fight(b: Brain, u: AiUnit, style: FightStyle): void {
   const { memo } = u.ai;
@@ -34,7 +48,7 @@ export function fight(b: Brain, u: AiUnit, style: FightStyle): void {
   }
   const focus = target?.pos ?? spots[0] ?? getPoint(u, 'bruit');
   // Un chef ou un policier ne détale pas seul : il recule à couvert.
-  if (outOfAmmo(u) || (u.faction === 'gang' && !who.boss && overwhelmed(u))) {
+  if (outOfAmmo(u) || (u.faction === 'gang' && !who.boss && !style.loyal && overwhelmed(u))) {
     startFlee(b, u, spots);
     return;
   }
@@ -44,6 +58,14 @@ export function fight(b: Brain, u: AiUnit, style: FightStyle): void {
   }
   if (!spots.length) spots.push(focus);
   const near = distance(u.pos, focus);
+
+  // On ne court pas après une voiture : on tire tant qu'elle est à portée.
+  const wheels = vehicleById(b.ctx.state, (target ?? find(b, threats[0]?.unitId))?.vehicleId ?? null);
+  if (wheels && Math.abs(wheels.speed) > TRAFFIC.drive.exitMaxSpeed) {
+    setTask(u, null);
+    if (!reload(b, u, target, spots)) dig(b, u);
+    return;
+  }
 
   // Manœuvre en cours : on la finit, sauf face à face.
   if (memo.tache && travelling(u)) {
@@ -61,6 +83,7 @@ export function fight(b: Brain, u: AiUnit, style: FightStyle): void {
     if (act(b, u, spot ? { type: 'couvrir', to: spot } : { type: 'aller', to: next, run: true })) return;
   }
   setTask(u, null);
+  if (style.tactic?.({ b, u, target, focus, near, threats, spots })) return;
 
   if (who.melee) {
     if (style.holds) ambush(b, u, target, focus, spots);
@@ -101,12 +124,12 @@ export function fight(b: Brain, u: AiUnit, style: FightStyle): void {
 
   const squad = fightingAllies(b, u);
   if (target && throwMolotov(b, u, target)) return;
-  if (style.canFlank && canLeave(b, squad) && wants(b, AI.flankChance, who.closeRange) && flank(b, u, focus, squad)) return;
+  if (style.canFlank && canLeave(b, squad) && wants(b, tune(u).flankChance, who.closeRange) && flank(b, u, focus, squad)) return;
   // On arrose pour couvrir un copain qui contourne, ou par tempérament.
   const helping = squad.some((o) => o.ai.memo.tache === 'flanc');
   const fresh = target !== null || (last && b.now - last.at <= AI.patrolPause[0]);
   if (fresh && near <= who.range + COMBAT.suppress.radius && sees(b, u, focus)
-    && wants(b, AI.suppressChance, who.burst || helping)) {
+    && wants(b, tune(u).suppressChance, who.burst || helping)) {
     if (act(b, u, { type: 'supprimer', at: { ...focus } })) return;
   }
   if (target) {
@@ -130,11 +153,11 @@ function noticed(b: Brain, u: AiUnit, id: EntityId): boolean {
   return b.now - num(u, `su${id}`, -Infinity) <= AI.thinkInterval * 2;
 }
 /** Parmi les ennemis qu'il a remarqués, le plus facile à toucher : un homme à découvert attire tous les tirs. */
-function easiest(b: Brain, u: AiUnit, threats: Sighting[]): Unit | null {
+export function easiest(b: Brain, u: AiUnit, threats: Sighting[]): Unit | null {
   let best: Unit | null = null;
   let bestChance: number = COMBAT.hit.min;
   for (const t of threats) {
-    const o = noticed(b, u, t.unitId) ? unitById(b.ctx.state, t.unitId) : null;
+    const o = noticed(b, u, t.unitId) ? find(b, t.unitId) : null;
     if (!o || !isActive(o)) continue;
     const { chance } = estimateHit(b.ctx.state, b.ctx.map, u, o);
     // Sous le feu, il ne lâche pas celui d'en face : un copain peut alors courir sur le côté.
@@ -146,11 +169,11 @@ function easiest(b: Brain, u: AiUnit, threats: Sighting[]): Unit | null {
   return best;
 }
 /** Le stress le cloue sur place. */
-function pinned(u: Unit): boolean {
+export function pinned(u: Unit): boolean {
   return u.stress >= COMBAT.stress.panicThreshold / 2;
 }
 /** Tire sur sa cible depuis sa place. Sans cible à portée, reste accroupi. */
-function shootFrom(b: Brain, u: AiUnit, prey: Unit | null): void {
+export function shootFrom(b: Brain, u: AiUnit, prey: Unit | null): void {
   if (prey) act(b, u, { type: 'tirer', targetId: prey.id });
   else dig(b, u);
 }
@@ -220,13 +243,13 @@ function defend(b: Brain, u: AiUnit, style: FightStyle, target: Unit | null, foc
     // Cible abritée : on la déloge, au feu, en la clouant ou par le côté.
     if (throwMolotov(b, u, target)) return;
     const squad = fightingAllies(b, u);
-    if (style.canFlank && canLeave(b, squad) && wants(b, AI.flankChance, who.closeRange) && flank(b, u, focus, squad)) return;
+    if (style.canFlank && canLeave(b, squad) && wants(b, tune(u).flankChance, who.closeRange) && flank(b, u, focus, squad)) return;
     const helping = squad.some((o) => o.ai.memo.tache === 'flanc');
-    if (distance(u.pos, focus) <= who.range + COMBAT.suppress.radius && wants(b, AI.suppressChance, who.burst || helping)
+    if (distance(u.pos, focus) <= who.range + COMBAT.suppress.radius && wants(b, tune(u).suppressChance, who.burst || helping)
       && act(b, u, { type: 'supprimer', at: { ...focus } })) return;
   }
   // Hors de portée, il se rapproche d'un bond au lieu de regarder, tant qu'il en reste pour tenir la rue.
-  if (style.canAdvance && !prey && wants(b, AI.flankChance, who.closeRange) && canLeave(b, fightingAllies(b, u))) {
+  if (style.canAdvance && !prey && wants(b, tune(u).flankChance, who.closeRange) && canLeave(b, fightingAllies(b, u))) {
     advance(b, u, focus, spots);
     return;
   }
@@ -252,11 +275,11 @@ function openFrom(b: Brain, target: Vec2, from: Vec2): boolean {
   return coverAgainst(b.ctx.state, b.ctx.map, target, from) === 'aucune';
 }
 
-function reload(b: Brain, u: AiUnit, target: Unit | null, threats: Vec2[]): boolean {
+export function reload(b: Brain, u: AiUnit, target: Unit | null, threats: Vec2[]): boolean {
   const { ammo, magSize, reserve } = u.weapon;
   if (u.action === 'recharge') return true;
   if (reserve <= 0 || ammo >= magSize) return false;
-  const low = ammo <= magSize * AI.retreatHpFraction;
+  const low = ammo <= magSize * tune(u).retreatHpFraction;
   if (ammo > 0 && (target || !low)) return false;
   if (!threats.every((t) => covered(b, u, t)) && u.ai.memo.replis !== 'recharge') {
     // Une seule tentative de repli par chargeur, sinon il recharge sur place.
@@ -273,8 +296,8 @@ function reload(b: Brain, u: AiUnit, target: Unit | null, threats: Vec2[]): bool
 }
 
 /** Blessé : recule une fois vers une couverture plus lointaine. */
-function retreat(b: Brain, u: AiUnit, focus: Vec2, threats: Vec2[]): boolean {
-  if (u.ai.memo.recule === true || u.hp >= u.stats.maxHp * AI.retreatHpFraction) return false;
+export function retreat(b: Brain, u: AiUnit, focus: Vec2, threats: Vec2[]): boolean {
+  if (u.ai.memo.recule === true || u.hp >= u.stats.maxHp * tune(u).retreatHpFraction) return false;
   u.ai.memo.recule = true;
   const h = headingTo(focus, u.pos);
   const back = { x: u.pos.x + Math.sin(h) * AI.coverSearchRadius, z: u.pos.z + Math.cos(h) * AI.coverSearchRadius };
@@ -293,7 +316,7 @@ function throwMolotov(b: Brain, u: AiUnit, target: Unit): boolean {
   if (d > throwRange || d < radius * 2 || inFire(b, target.pos)) return false;
   const safe = b.active.every((o) => o.faction !== u.faction || distance(o.pos, target.pos) > radius * 2);
   // Utile surtout contre une cible bien abritée.
-  if (!safe || !wants(b, AI.molotovChance, !openFrom(b, target.pos, u.pos))) return false;
+  if (!safe || !wants(b, tune(u).molotovChance, !openFrom(b, target.pos, u.pos))) return false;
   return act(b, u, { type: 'lancer', at: { ...target.pos } });
 }
 

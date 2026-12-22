@@ -1,12 +1,16 @@
 /** Vue, ouïe et propagation de l'alerte. */
 import { AI, COMBAT, POLICE, WEAPONS } from '../../data';
-import { angleDelta, areHostile, clamp, distance, headingTo, inRect, isActive, streetAt, unitById } from '../query';
-import { TICK_DT, type Unit, type Vec2 } from '../types';
+import { angleDelta, areHostile, clamp, distance, headingTo, inRect, isActive, streetAt, vehicleById } from '../query';
+import { TICK_DT, type EntityId, type Faction, type Unit, type Vec2 } from '../types';
 import { coverAgainst } from '../world';
 import {
-  LOOK_TICKS, type AiUnit, type Brain, alliesOf, attacked, bark, contested, hold, inTown, knownThreats, num, reaction, remember, sees,
+  LOOK_TICKS, type AiUnit, type Brain, alliesOf, attacked, bark, contested, find, hold, inTown, knownThreats, num, reaction, remember, sees,
   setPoint, setTask, tooFar,
 } from './common';
+import { busyElsewhere, isFeudEnemy, provokeCamp } from './feud';
+
+/** À partir de ce niveau, la police tire sans sommation. */
+const NO_SUMMONS = Math.min(2, POLICE.maxLevel);
 
 /**
  * Comprend qu'il y a danger. Il passe en mode combat après `delay` : avant, `combat` ne le laisse pas tirer,
@@ -42,7 +46,7 @@ function enterCombat(b: Brain, u: AiUnit): void {
   setTask(u, null);
   for (const key of ['suite', 'fouille', 'but']) setPoint(u, key, null);
   ai.nextThinkTick = b.ctx.state.time.tick;
-  const seen = unitById(b.ctx.state, typeof memo.repere === 'number' ? memo.repere : null);
+  const seen = find(b, typeof memo.repere === 'number' ? memo.repere : null);
   memo.repere = null;
   if (!seen) return;
   if (u.faction !== 'police') bark(b, u, 'repere');
@@ -52,14 +56,14 @@ function enterCombat(b: Brain, u: AiUnit): void {
 function spot(b: Brain, u: AiUnit, seen: Unit): void {
   remember(b, u, seen);
   u.ai.memo.repere = seen.id;
-  const delay = u.faction === 'police' && seen.faction === 'equipe' ? Math.max(reaction(u), summon(b, u)) : reaction(u);
+  const delay = u.faction === 'police' && u.enemy !== 'convoyeur' && seen.faction === 'equipe' ? Math.max(reaction(u), summon(b, u)) : reaction(u);
   alarm(b, u, delay);
 }
 
 /** La patrouille somme une fois avant d'ouvrir le feu. Au niveau maximum, plus de sommation. Rend l'attente. */
 function summon(b: Brain, u: AiUnit): number {
   bark(b, u, 'police');
-  if (b.ctx.state.police.level >= POLICE.maxLevel) return 0;
+  if (b.ctx.state.police.level >= NO_SUMMONS) return 0;
   const squad = b.units.filter((o) => o.faction === 'police');
   let end = b.now + AI.patrolPause[0];
   for (const o of squad) end = Math.min(end, num(o, 'sommeFin', Infinity));
@@ -81,11 +85,13 @@ function endSummons(b: Brain): void {
  */
 function tolerates(b: Brain, u: AiUnit, o: Unit): boolean {
   if (!inTown(b) || u.faction !== 'gang' || u.ai.mode === 'combat') return false;
+  if (isFeudEnemy(b, u, o)) return false;
   // Sorti du quartier : l'affaire est close, sauf s'il tire de là-bas.
   if (tooFar(b, u, o.pos) && !attacked(b, u)) return true;
   if (u.ai.memo.hostile === true) return false;
   if (alliesOf(b, u).some((a) => a.ai.mode === 'combat')) return false;
-  if (o.faction === 'police') return true;
+  if (o.faction !== 'equipe') return true;
+  if (b.feuds.get(u.id)?.bully && distance(u.pos, o.pos) <= AI.coverSearchRadius) return false;
   const { mission } = b;
   if (mission.kind !== 'sortie' && mission.streetId === u.ai.streetId) return false;
   return !inRect(o.pos, b.ctx.map.streets[u.ai.streetId].captureZone);
@@ -93,6 +99,12 @@ function tolerates(b: Brain, u: AiUnit, o: Unit): boolean {
 /** Ville : ce que cette unité ne regarde même pas. */
 function ignores(b: Brain, u: AiUnit, o: Unit, d: number): boolean {
   if (!inTown(b)) return false;
+  if (isFeudEnemy(b, u, o)) return false;
+  if (o.faction === 'equipe') {
+    if (busyElsewhere(b, u, d)) return true;
+    // Une voiture maquillée passe inaperçue tant qu'on ne l'a pas vue servir.
+    if (u.faction === 'police' && o.vehicleId !== null && vehicleById(b.ctx.state, o.vehicleId)?.disguised && !attacked(b, u)) return true;
+  }
   // La police cherche l'équipe, pas le gang qui se tient tranquille.
   if (u.faction === 'police') return o.faction === 'gang' && o.ai?.mode !== 'combat';
   // Il rentre chez lui après une poursuite : seul un ennemi tout proche, ou un assaut sur sa rue, l'arrête.
@@ -127,7 +139,10 @@ export function look(b: Brain, u: AiUnit): void {
   const { ai } = u;
   if (ai.mode === 'fuite') return;
   const alert = ai.mode === 'combat';
-  const sight = alert ? COMBAT.vision.range : AI.sightRange;
+  // En voiture, on regarde partout et plus loin.
+  const riding = u.vehicleId !== null;
+  const sight = (riding ? POLICE.pursuit.sightRange : alert ? COMBAT.vision.range : AI.sightRange) * b.sight;
+  const far = Math.max(sight, COMBAT.vision.range * b.sight);
   const halfAngle = (AI.sightAngleDeg * Math.PI) / 360;
   const dt = LOOK_TICKS * TICK_DT;
   let best: Unit | null = null;
@@ -137,13 +152,14 @@ export function look(b: Brain, u: AiUnit): void {
   for (const o of b.active) {
     if (!areHostile(u, o)) continue;
     const d = distance(u.pos, o.pos);
+    if (d > far) continue;
     // Un homme qui court se remarque de loin.
     const running = o.action === 'course';
-    const range = running ? COMBAT.vision.range : sight;
+    const range = running ? far : sight;
     if (d > range || ignores(b, u, o, d)) continue;
-    if (!alert && Math.abs(angleDelta(u.heading, headingTo(u.pos, o.pos))) > halfAngle) continue;
+    if (!alert && !riding && Math.abs(angleDelta(u.heading, headingTo(u.pos, o.pos))) > halfAngle) continue;
     if (!sees(b, u, o.pos)) continue;
-    if (alert && !notices(b, u, o, d, halfAngle)) continue;
+    if (alert && !riding && !notices(b, u, o, d, halfAngle)) continue;
     // La police s'occupe de l'équipe d'abord ; chacun garde sa cible si elle reste proche.
     let score = d;
     if (u.faction === 'police' && o.faction !== 'equipe') score += AI.sightRange / 2;
@@ -215,7 +231,7 @@ function concerns(b: Brain, u: AiUnit, source: Vec2): boolean {
 
 /** Un bruit localisé d'autant moins bien qu'il est loin. */
 function hear(b: Brain, u: AiUnit, source: Vec2, noise: number, gunshot = false): void {
-  const reach = AI.hearingRange * noise;
+  const reach = AI.hearingRange * noise * b.noise;
   const d = distance(u.pos, source);
   if (d > reach || u.ai.mode === 'fuite') return;
   const blur = d / AI.coverSearchRadius;
@@ -248,9 +264,13 @@ function provoke(b: Brain, u: AiUnit, from: Vec2): void {
 /** Lit les événements du pas précédent pour le gang et la police. */
 export function listen(b: Brain): void {
   const fighters = b.units.filter((u) => u.faction !== 'civil');
+  if (!fighters.length) return;
+  // Deux gangs ne sont pas du même côté : un tir du rival vient de l'ennemi.
+  const allied = (u: AiUnit, faction: Faction, id: EntityId) => u.faction === faction && (faction !== 'gang' || (find(b, id)?.gang ?? u.gang) === u.gang);
   for (const e of b.ctx.lastEvents) {
     if (e.type === 'shot') {
-      const target = unitById(b.ctx.state, e.targetId);
+      const target = find(b, e.targetId);
+      if (e.faction === 'equipe' && target?.ai) provokeCamp(b, target as AiUnit);
       if (e.faction === 'equipe' && target?.faction === 'police') endSummons(b);
       for (const u of fighters) {
         if (u.id === e.shooterId) continue;
@@ -260,7 +280,7 @@ export function listen(b: Brain): void {
           u.ai.memo.attaqueA = b.now;
         }
         // Un tir allié indique où se trouve l'ennemi, un tir ennemi d'où il vient.
-        hear(b, u, e.faction === u.faction ? e.aim : e.from, e.noise, true);
+        hear(b, u, allied(u, e.faction, e.shooterId) ? e.aim : e.from, e.noise, true);
       }
     } else if (e.type === 'melee') {
       for (const u of fighters) if (u.id !== e.attackerId) hear(b, u, e.pos, WEAPONS[e.weapon].noise);
@@ -268,8 +288,9 @@ export function listen(b: Brain): void {
       for (const u of fighters) hear(b, u, e.pos, 1);
     } else if (e.type === 'unit_hit') {
       const u = fighters.find((o) => o.id === e.unitId);
-      const attacker = unitById(b.ctx.state, e.attackerId);
+      const attacker = find(b, e.attackerId);
       if (!u || !attacker || !areHostile(u, attacker)) continue;
+      if (attacker.faction === 'equipe') provokeCamp(b, u);
       if (u.faction === 'police' && attacker.faction === 'equipe') endSummons(b);
       u.ai.memo[`su${attacker.id}`] = b.now;
       setPoint(u, 'bruit', attacker.pos);
@@ -279,7 +300,7 @@ export function listen(b: Brain): void {
     } else if (e.type === 'unit_down' || e.type === 'unit_died') {
       // Un compagnon s'écroule sous ses yeux.
       for (const u of fighters) {
-        if (u.faction !== e.faction || u.ai.mode === 'combat' || u.id === e.unitId) continue;
+        if (!allied(u, e.faction, e.unitId) || u.ai.mode === 'combat' || u.id === e.unitId) continue;
         if (distance(u.pos, e.pos) <= AI.sightRange && sees(b, u, e.pos)) hear(b, u, e.pos, 1);
       }
     } else if (e.type === 'order_failed') {
@@ -316,7 +337,7 @@ export function receiveAlert(b: Brain, u: AiUnit): void {
 export function keepTrack(b: Brain, u: AiUnit): boolean {
   const freshest = knownThreats(b, u)[0];
   if (freshest) {
-    const target = unitById(b.ctx.state, freshest.unitId);
+    const target = find(b, freshest.unitId);
     const shareable = u.faction !== 'police' || target?.faction === 'equipe';
     if (shareable && target && isActive(target) && (!u.ai.lastSeen || u.ai.lastSeen.at < freshest.at)) {
       u.ai.lastSeen = { unitId: freshest.unitId, pos: { ...freshest.pos }, at: freshest.at };

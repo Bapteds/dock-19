@@ -1,14 +1,15 @@
 /** Ville ouverte : quels lieux montrer, lesquels sont à portée, et comment y envoyer l'équipe. */
 import type { PickResult } from '../app/api';
-import { distance, inRect, isActive, rectCenter } from '../core/query';
+import { cellCenter, distance, inRect, isActive, rectCenter, vehicleById } from '../core/query';
 import type { CellRect, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { placesOf } from '../core/world';
-import { ACTIONS, ASSETS, BUSINESS, MISSIONS, SHOPS, STREETS } from '../data';
+import { ACTIONS, ASSETS, BUSINESS, CITY, MISSIONS, SHOPS, STREETS } from '../data';
+import { homeStop, moveTo, riding } from './cars';
 import type { IconId } from './icons';
-import { activeTeam, selected, selectAll, send, team } from './orders';
+import { activeTeam, selected, selectAll, team } from './orders';
 import { store } from './store';
 import { clock, money } from './text';
-import { BUSINESS_IDS, type BusinessId, type ShopId, type StreetId } from '../core/types';
+import { BUSINESS_IDS, type BusinessId, type ShopId, type SiteId, type StreetEvent, type StreetEventId, type StreetId } from '../core/types';
 
 /** Secondes de jeu où un lieu quitté reste affiché : à la limite, ses boutons ne clignotent pas. */
 const HOLD = 1.2;
@@ -36,6 +37,9 @@ export function leftBehind(m: MissionState): Unit[] {
   return team(m).filter((u) => u.life === 'a_terre' && !inRect(u.pos, m.exitZone) && !inside.some((x) => x.id === u.carriedBy));
 }
 
+export const eventOf = (s: GameState, p: Place): StreetEvent | undefined => s.city.events.find((e) => String(e.id) === p.ref && e.memo.fini !== true);
+export const isBase = (p: Place): boolean => p.kind === 'planque' || p.kind === 'relais';
+
 // --- À portée ------------------------------------------------------------------------
 
 export interface Nearby { all: Place[]; main: Place | null; threat: Place | null }
@@ -60,6 +64,12 @@ export function nearby(state: GameState): Nearby {
     const danger = isThreat(state, p);
     // Une seule action à la fois : pendant l'une, on ne propose pas de prendre une rue.
     if (p.kind === 'rue' && busy) continue;
+    // Dans le lieu du coup en cours, le panneau n'a plus rien à dire.
+    if (p.kind === 'site' && m.kind === (p.ref === 'bijouterie' ? 'bijouterie' : 'entrepot')) continue;
+    // L'épicerie est aussi un commerce : un seul panneau, celui de l'épicerie, propose les deux.
+    if (p.kind === 'commerce' && p.ref === 'epicerie') continue;
+    // La camionnette attend devant la planque ou le relais : c'est un bouton de leur panneau.
+    if (p.kind === 'livraison' && m.kind !== 'livraison') continue;
     if (p.kind === 'rue' && !danger ? gap(p) <= HALO : p.near) lastNear.set(key, m.elapsed);
     if (m.elapsed - (lastNear.get(key) ?? -1e9) > HOLD) continue;
     if (danger) { threat = p; continue; }
@@ -85,6 +95,10 @@ export function firstSteps(s: GameState, m: MissionState): Place | null {
 // --- Y aller ---------------------------------------------------------------------------
 
 function goal(state: GameState, p: Place, units: Unit[]): Vec2 {
+  if (isBase(p) && riding(units)) {
+    const { hideout, relays } = store.api.map;
+    return p.kind === 'planque' ? hideout.vehicleSpawn.pos : relays.find((x) => x.streetId === p.streetId)?.vehicleSpawn.pos ?? homeStop(units[0]!.pos);
+  }
   if (p.kind !== 'rue' || isThreat(state, p)) return p.pos;
   const zone = zoneOf(p.streetId);
   const west = units[0]!.pos.x < rectCenter(zone).x;
@@ -100,7 +114,7 @@ export function sendTo(p: Place, run = false): void {
   const units = crew();
   if (!state?.mission?.sortie || !units.length) return;
   store.sound('clic');
-  send(units, { type: 'aller', to: { ...goal(state, p, units) }, run });
+  moveTo(units, goal(state, p, units), run);
   store.toast(`En route : ${placeLabel(state, p).name}`);
 }
 
@@ -126,7 +140,10 @@ export function placeAt(pick: PickResult): Place | null {
     if (!hit) continue;
     if (activeTeam().some((u) => rectDistance(u.pos, hit.rect) < OPEN_WALLS)) return null;
     return nearby(state).all.find((y) => (y.kind === 'planque' && hit.id === map.hideout.buildingId)
-      || (y.kind === 'epicerie' && hit.id === map.heist.buildingId) || (y.kind === 'local' && hit.businessLot === y.streetId)) ?? null;
+      || (y.kind === 'epicerie' && hit.id === map.heist.buildingId) || (y.kind === 'local' && hit.businessLot === y.streetId)
+      || (y.kind === 'relais' && map.relays.some((x) => x.streetId === y.streetId && x.buildingId === hit.id))
+      || (y.kind === 'site' && map.sites.some((x) => x.id === y.ref && x.buildingId === hit.id))
+      || (y.kind === 'commerce' && map.shops.some((x) => x.id === y.ref && x.buildingId === hit.id))) ?? null;
   }
   return null;
 }
@@ -155,19 +172,87 @@ export function placeLabel(s: GameState, p: Place): PlaceLabel {
         icon: threat ? 'alerte' : locked ? 'cadenas' : 'jalons', tone: 'gang', height: 0.2,
       };
     }
-    // V2 : à compléter par dev-ui.
     case 'relais': return { name: ACTIONS.relais.name, note: '', icon: 'planque', tone: 'equipe', height: 3 };
-    case 'site': return { name: p.ref === 'bijouterie' ? ACTIONS.bijouterie.name : ACTIONS.entrepot.name, note: '', icon: 'coffre', tone: '', height: 3.4 };
-    case 'commerce': return { name: SHOPS[p.ref as ShopId].name, note: '', icon: 'argent', tone: '', height: 3.4 };
-    case 'evenement': return { name: 'Événement', note: '', icon: 'alerte', tone: '', height: 2.4 };
-    case 'livraison': return { name: ACTIONS.livraison.name, note: '', icon: 'stock', tone: '', height: 2.4 };
+    case 'site': {
+      const id = p.ref as SiteId;
+      const wait = s.sites[id].availableAt - s.time.now;
+      const open = s.unlocks.includes(id);
+      return { name: siteName(id), note: open && wait > 0 ? clock(wait) : '', icon: open ? 'coffre' : 'cadenas', tone: open ? 'coup' : '', height: 3.4 };
+    }
+    case 'commerce': {
+      const { status, callUntil } = s.shops[p.ref as ShopId];
+      return {
+        name: SHOPS[p.ref as ShopId].name, note: callUntil !== null ? clock(callUntil - s.time.now) : '',
+        icon: callUntil !== null ? 'alerte' : 'argent', tone: callUntil !== null ? 'gang' : status === 'protege' ? 'equipe' : '', height: 3.4,
+      };
+    }
+    case 'evenement': {
+      const e = eventOf(s, p);
+      return { name: e ? CITY.events.types[e.kind].name : 'Événement', note: e ? clock(e.endsAt - s.time.now) : '', icon: e ? EVENT_ICONS[e.kind] : 'alerte', tone: 'accent', height: 2.6 };
+    }
+    case 'livraison': return { name: s.mission?.kind === 'livraison' ? 'Livrer ici' : ACTIONS.livraison.name, note: '', icon: 'stock', tone: 'coup', height: 2.4 };
   }
+}
+export const siteName = (id: SiteId): string => (id === 'bijouterie' ? ACTIONS.bijouterie.name : ACTIONS.entrepot.name);
+export const EVENT_ICONS: Record<StreetEventId, IconId> = {
+  reglement: 'tirer', recrue: 'hommes', voiture_luxe: 'monter', vendeur: 'pistolet', indic: 'coffre', agression: 'alerte', descente: 'gyrophare',
+};
+/** Le temps qui presse pendant l'action en cours. */
+export function countdown(m: MissionState): { left: number; text: string } | null {
+  if (m.kind === 'livraison') {
+    const left = ACTIONS.livraison.timeLimit - (m.elapsed - (m.sortie?.actionStartedAt ?? m.elapsed));
+    return { left, text: 'pour livrer' };
+  }
+  // Écrit par `world` : l'instant où l'alarme fait venir la police, puis false.
+  const alarm = m.memo.alarme_bijoux;
+  if (m.kind === 'bijouterie' && typeof alarm === 'number') return { left: Math.max(0, alarm - m.elapsed), text: 'avant la police' };
+  return null;
 }
 export const canTake = (s: GameState, id: StreetId): boolean => s.unlocks.includes(id) && s.unlocks.includes('prise_rue');
 
-/** Mètres encore permis avant d'abandonner une prise ou une défense en ville ; null hors de ces actions. */
+/** Mètres encore permis avant d'abandonner l'action en cours ; null quand s'éloigner ne coûte rien. */
 export function leash(m: MissionState): number | null {
-  if (!m.sortie || (m.kind !== 'prise' && m.kind !== 'defense')) return null;
-  const centre = rectCenter(zoneOf(m.streetId));
-  return MISSIONS.sortie.actionRange - Math.min(...team(m).filter(isActive).map((u) => distance(u.pos, centre)));
+  const at = m.sortie && actionSpot(m);
+  if (!at || m.kind === 'braquage' || m.kind === 'livraison') return null;
+  const reach = m.kind === 'racket' ? ACTIONS.racket.range : MISSIONS.sortie.actionRange;
+  return reach - Math.min(...team(m).filter(isActive).map((u) => distance(u.pos, at)));
+}
+/** Où l'équipe doit aller maintenant. null : elle y est, ou il n'y a qu'à fuir. */
+export function nextStop(s: GameState, m: MissionState): { pos: Vec2; label: string; icon: IconId } | null {
+  if (!m.sortie || m.sortie.actionStartedAt === null) return null;
+  const standing = team(m).filter(isActive);
+  const done = m.objectives.filter((o) => !o.optional && o.id !== 'sortir').every((o) => o.done);
+  const pos = actionSpot(m);
+  if (!pos) return null;
+  if (m.kind === 'livraison') {
+    const van = vehicleById(s, m.sortie.vehicleId);
+    if (van && !van.seats.some((id) => standing.some((u) => u.id === id))) return { pos: van.pos, label: 'La camionnette', icon: 'monter' };
+    return { pos, label: 'À livrer ici', icon: 'stock' };
+  }
+  if (done) return null;
+  const close = Math.min(...standing.map((u) => distance(u.pos, pos)));
+  if (m.kind === 'racket') return close <= ACTIONS.racket.range ? null : { pos, label: 'Le commerçant', icon: 'argent' };
+  if (m.kind === 'fourgon') return { pos, label: 'Le fourgon', icon: 'coffre' };
+  if (m.kind === 'entrepot' || m.kind === 'bijouterie') {
+    const site = siteOf(m.kind);
+    return !site || standing.some((u) => inRect(u.pos, site.interior)) ? null : { pos: cellCenter(site.doors[0]!), label: siteName(site.id), icon: 'coffre' };
+  }
+  return null;
+}
+const siteOf = (kind: 'entrepot' | 'bijouterie') => store.api.map.sites.find((x) => x.id === (kind === 'bijouterie' ? 'bijouterie' : 'entrepot_port'));
+/** Où se joue l'action en cours : là où mène la flèche, et d'où l'on mesure l'éloignement. */
+export function actionSpot(m: MissionState): Vec2 | null {
+  const s = store.api.getState();
+  const { map } = store.api;
+  switch (m.kind) {
+    case 'prise': case 'defense': return rectCenter(zoneOf(m.streetId));
+    case 'racket': return map.shops.find((x) => x.id === m.sortie?.shopId)?.door ?? null;
+    case 'entrepot': case 'bijouterie': {
+      const site = siteOf(m.kind);
+      return site ? rectCenter(site.interior) : null;
+    }
+    case 'fourgon': return vehicleById(s!, m.sortie?.vehicleId ?? null)?.pos ?? null;
+    case 'livraison': return m.sortie?.dropoff ? rectCenter(m.sortie.dropoff) : null;
+    default: return null;
+  }
 }

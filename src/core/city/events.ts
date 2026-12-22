@@ -4,25 +4,25 @@
  * Pour les autres modules :
  * - `event.unitIds` : le premier camp, puis le second. `event.memo.camp` = taille du premier.
  *   recrue, agression : la victime, puis les agresseurs. reglement : le gang de la rue, puis l'autre.
- *   descente : la police, puis le gang. vendeur, indic : lui seul.
+ *   descente : la police, puis le gang ; avant l'arrivée de la police, le gang seul et pas de `memo.camp`. vendeur, indic : lui seul.
+ *   `memo.guet` : guetteurs de la rue pris dans la bagarre ; ils restent à leur poste après elle.
  * - Un événement fini reste dans la liste jusqu'au pas suivant (`memo.fini`) : au moment de `street_event_ended`,
  *   `economy` y lit encore `recruit`. `crowd` et `world` passent avant `city` : ils lisent `ctx.lastEvents`.
  * - `city.memo.indic_caisse`, `indic_x`, `indic_z` : la caisse vendue par l'indic, jusqu'à son ouverture ou au retour.
  */
 import { CITY, CROWD, DISTRICTS, LOOT, MISSIONS, POLICE, WEAPONS } from '../../data';
 import { reputationMult } from '../crowd';
-import { createItem, spend } from '../economy';
-import { addItem } from '../economy/items';
-import { refreshRecruits } from '../economy/men';
+import { addItem, createItem, createRecruit, spend } from '../economy';
 import { canAfford, cellCenter, distance, isActive, newId, noCost, rectCenter, unitById, vehicleById } from '../query';
 import { spawnVehicle } from '../traffic';
 import {
   STREET_EVENT_IDS, WEAPON_IDS,
-  type CityCommand, type Cost, type EnemyId, type EntityId, type GameState, type LootContainer, type MissionState, type Recruit,
+  type CityCommand, type Cost, type EnemyId, type EntityId, type GameState, type LootContainer, type MissionState,
   type RejectReason, type SimContext, type StreetEvent, type StreetEventId, type StreetId, type Unit, type Vec2, type WeaponId,
 } from '../types';
 import {
-  MIN_CAMP, ON_SITE, RETRY, campState, dismiss, gangSquad, isHidden, isStanding, room, spawnCamp, teamDistance, townMission,
+  MIN_CAMP, ON_SITE, RETRY, campState, dismiss, gangSquad, isFightTime, isHidden, isStanding, locals, readIds, room, spaceOut, spawnCamp, teamDistance, townMission,
+  writeIds,
 } from './common';
 
 type Site = { streetId: StreetId; pos: Vec2; heading?: number };
@@ -71,6 +71,15 @@ function camps(ctx: SimContext, event: StreetEvent) {
     campState(ctx.state, event.unitIds.slice(0, n), event.memo, 'tombe_1'),
     campState(ctx.state, event.unitIds.slice(n), event.memo, 'tombe_2'),
   ] as const;
+}
+/** Le gang de la rue : ses guetteurs déjà sur place, complétés jusqu'à `size`. */
+function localCamp(ctx: SimContext, mission: MissionState, event: StreetEvent, size: number, at: Vec2, lookAt: Vec2): EntityId[] {
+  const { streetId } = event;
+  const { gang } = ctx.state.streets[streetId];
+  const here = ctx.state.streets[streetId].owner === 'gang' ? locals(mission, streetId, gang, event.pos) : [];
+  writeIds(event.memo, 'guet', here);
+  const squad = gangSquad(ctx, gang, Math.max(0, size - here.length));
+  return [...here, ...spawnCamp(ctx, mission, squad, 'garde', [at], lookAt, streetId, gang)];
 }
 /** Un camp est à terre ou en fuite : réussi si l'équipe est là. */
 function brawl(ctx: SimContext, mission: MissionState, event: StreetEvent): boolean | null {
@@ -122,20 +131,6 @@ function weaponFor(ctx: SimContext, streetId: StreetId): WeaponId {
     .map((id) => [id, LOOT.itemWeights[id] + (extra[id] ?? 0)])) as Record<WeaponId, number>;
   return ctx.rng.weighted(weights);
 }
-/**
- * Un nouveau candidat, gratuit. `economy` n'exporte pas encore de quoi en créer un seul : tirage sur une copie, dont on
- * ne garde que le premier. À remplacer dès que `economy.createRecruit` existe.
- */
-function newCandidate(ctx: SimContext): Recruit {
-  const { state } = ctx;
-  const draft: GameState = { ...state };
-  refreshRecruits({ ...ctx, state: draft });
-  state.nextId = draft.nextId;
-  const known = new Set(state.recruits.map((r) => r.man.name));
-  const recruit = draft.recruits.find((r) => !known.has(r.man.name)) ?? draft.recruits[0];
-  return { ...recruit, cost: noCost() };
-}
-
 /** La caisse fermée la plus proche. */
 function closedCrate(mission: MissionState, from: Vec2): LootContainer | null {
   let best: LootContainer | null = null;
@@ -178,7 +173,7 @@ const RULES: Record<StreetEventId, Rule> = {
       const side = Math.min(CITY.clash.unitsPerSide, Math.floor(room(ctx, mission, 2 * CITY.clash.unitsPerSide) / 2));
       if (side < MIN_CAMP) return false;
       const [a, b] = faceToFace(ctx, event.streetId);
-      const first = spawnCamp(ctx, mission, gangSquad(ctx, local, side), 'garde', [a], b, event.streetId, local);
+      const first = localCamp(ctx, mission, event, side, a, b);
       return setCamps(event, first, spawnCamp(ctx, mission, gangSquad(ctx, rival, side), 'garde', [b], a, event.streetId, rival));
     },
     outcome: brawl,
@@ -187,7 +182,7 @@ const RULES: Record<StreetEventId, Rule> = {
     sites: sidewalk,
     setup(ctx, mission, event) {
       if (!ambush(ctx, mission, event, 'recrue', MIN_CAMP)) return false;
-      event.recruit = newCandidate(ctx);
+      event.recruit = { ...createRecruit(ctx), cost: noCost() };
       return true;
     },
     outcome: rescue,
@@ -228,18 +223,33 @@ const RULES: Record<StreetEventId, Rule> = {
     // Chez un rival : jamais dans une rue du joueur.
     sites: (ctx, streetId) => (ctx.state.streets[streetId].owner === 'gang' ? crossing(ctx, streetId) : []),
     setup(ctx, mission, event) {
-      const patrol = Object.entries(POLICE.levels[0].squad).flatMap(([id, n]) => Array<EnemyId>(n ?? 0).fill(id as EnemyId));
-      const places = room(ctx, mission, 2 * patrol.length);
-      if (places < 2 * patrol.length) return false;
-      const { streetId } = event;
-      const { gang } = ctx.state.streets[streetId];
-      const [a, b] = faceToFace(ctx, streetId);
-      const first = spawnCamp(ctx, mission, patrol, 'police', [a], b, streetId);
-      return setCamps(event, first, spawnCamp(ctx, mission, gangSquad(ctx, gang, patrol.length), 'garde', [b], a, streetId, gang));
+      const count = raidSquad().length;
+      if (room(ctx, mission, 2 * count) < 2 * count) return false;
+      const [a, b] = faceToFace(ctx, event.streetId);
+      event.unitIds = localCamp(ctx, mission, event, count, b, a);
+      return event.unitIds.length > 0;
     },
-    outcome: brawl,
+    outcome(ctx, mission, event) {
+      if (event.memo.camp !== undefined) return brawl(ctx, mission, event);
+      if (!campState(ctx.state, event.unitIds, event.memo, 'tombe_2').standing) return false;
+      policeArrives(ctx, mission, event);
+      return null;
+    },
   },
 };
+
+const raidSquad = (): EnemyId[] => Object.entries(POLICE.levels[0].squad).flatMap(([id, n]) => Array<EnemyId>(n ?? 0).fill(id as EnemyId));
+
+function policeArrives(ctx: SimContext, mission: MissionState, event: StreetEvent): void {
+  const { state, map } = ctx;
+  const { streetId, pos } = event;
+  if (!isFightTime(state, mission, pos, event)) return;
+  const entries = map.streets[streetId].policeSpawns.filter((p) => isHidden(ctx, mission, p)).sort((a, b) => distance(a, pos) - distance(b, pos));
+  const squad = raidSquad();
+  if (!entries.length || room(ctx, mission, squad.length) < squad.length) return;
+  const police = spawnCamp(ctx, mission, squad, 'police', [entries[0]], pos, streetId);
+  if (police.length) setCamps(event, police, event.unitIds);
+}
 
 // ---------------------------------------------------------------------------
 // Tirage
@@ -248,10 +258,10 @@ const RULES: Record<StreetEventId, Rule> = {
 /** Au calme, sans police sur place ni en route. Les 5 premières minutes d'une partie restent tranquilles. */
 function mayStart(ctx: SimContext, mission: MissionState): boolean {
   const { now } = ctx.state.time;
-  return now >= ctx.state.city.nextEventAt && now >= CITY.events.interval[1]
+  return now >= ctx.state.city.nextEventAt && now >= CITY.events.startDelay
     && mission.kind === 'sortie' && mission.stage === 'approche'
     && typeof mission.memo.police_a !== 'number'
-    && !mission.units.some((u) => u.faction === 'police' && isActive(u))
+    && !mission.units.some((u) => u.faction === 'police' && u.enemy !== 'convoyeur' && isActive(u))
     && !ctx.state.city.clash?.live;
 }
 
@@ -281,11 +291,12 @@ function start(ctx: SimContext, mission: MissionState): void {
   };
   if (!RULES[kind].setup(ctx, mission, event, site)) {
     // À moitié arrivé : on n'annonce rien, et ceux qui sont là repartent.
-    dismiss(ctx, event.unitIds);
+    release(ctx, event);
     return;
   }
   city.events.push(event);
   city.nextEventAt = time.now + rng.range(...interval);
+  spaceOut(state);
   ctx.emit({ type: 'street_event_started', eventId: event.id, kind, streetId: event.streetId, pos: { ...event.pos } });
 }
 
@@ -293,9 +304,16 @@ function start(ctx: SimContext, mission: MissionState): void {
 // Déroulé
 // ---------------------------------------------------------------------------
 
+/** Ceux que l'événement a fait venir repartent. */
+function release(ctx: SimContext, event: StreetEvent): void {
+  const guards = readIds(event.memo, 'guet');
+  dismiss(ctx, event.unitIds.filter((id) => !guards.includes(id)));
+}
+
 function end(ctx: SimContext, event: StreetEvent, success: boolean): void {
   event.memo.fini = true;
-  dismiss(ctx, event.unitIds);
+  release(ctx, event);
+  spaceOut(ctx.state);
   ctx.emit({ type: 'street_event_ended', eventId: event.id, kind: event.kind, streetId: event.streetId, success });
 }
 

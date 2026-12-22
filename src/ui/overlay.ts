@@ -2,13 +2,16 @@
  * Étiquettes posées sur la ville (noms, répliques, butin, objectifs) et flèches au bord de l'écran.
  * Hors de Preact : positions mises à jour à chaque image par `transform`, contenu 10 fois par seconde.
  */
-import { h, render } from 'preact';
 import type { Frame } from '../app/api';
 import { cellCenter, inRect, isActive, rectCenter, unitById } from '../core/query';
 import type { ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
-import { Icon, type IconId } from './icons';
+import { aboard, isOurs } from './cars';
+import { svg } from './glyphs';
+import type { IconId } from './icons';
+import { NOTICE } from './map';
 import { store } from './store';
-import { firstSteps, keyOf, isThreat, nearby, placeLabel, sendTo } from './places';
+import { firstSteps, keyOf, isThreat, nearby, nextStop, placeLabel, sendTo } from './places';
+import { ASSETS } from '../data';
 import { clock } from './text';
 
 interface Tag {
@@ -45,6 +48,8 @@ const HIT_TIME = 4;
 /** Secondes sans gêne avant qu'une étiquette levée redescende. */
 const SETTLE = 0.5;
 const NEAR = 8;
+/** Mètres où un commerçant sans histoire montre son nom : de plus loin, la rue serait couverte d'étiquettes. */
+const SHOP_NEAR = 22;
 /** Deux entrées de renforts plus proches que ça n'ont qu'une flèche. */
 const SAME_ENTRY = 14;
 const LOOT: Record<ContainerKind, { icon: IconId; height: number }> = {
@@ -52,17 +57,6 @@ const LOOT: Record<ContainerKind, { icon: IconId; height: number }> = {
   caisse: { icon: 'stock', height: 1.2 }, vitrine_bijoux: { icon: 'argent', height: 1.4 },
   caisse_contrebande: { icon: 'stock', height: 1.2 }, caisse_fonds: { icon: 'coffre', height: 1.1 }, corps: { icon: 'mort', height: 0.6 },
 };
-
-const drawings = new Map<IconId, string>();
-function svg(id: IconId): string {
-  let text = drawings.get(id);
-  if (text === undefined) {
-    const box = document.createElement('div');
-    render(h(Icon, { id }), box);
-    drawings.set(id, text = box.innerHTML);
-  }
-  return text;
-}
 
 export function createOverlay(root: HTMLElement) {
   const layer = document.createElement('div');
@@ -83,6 +77,8 @@ export function createOverlay(root: HTMLElement) {
   const hits = new Map<number, number>();
   const nearLoot = new Set<number>();
   const meters = new Map<string, number>();
+  /** Dernier fourgon blindé signalé : une fois suffit. */
+  let toldVan = -1;
   let panels: Box[] = [];
   let pass = 0;
   let lastText = 0;
@@ -191,7 +187,7 @@ export function createOverlay(root: HTMLElement) {
   function measure(): void {
     rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     panels = [{ l: innerWidth / 2 - 13 * rem, r: innerWidth / 2 + 13 * rem, t: 0, b: 6 * rem }];
-    for (const el of root.querySelectorAll('.hud-equipe, .hud-mission, .ordres, .haut')) {
+    for (const el of root.querySelectorAll('.hud-equipe, .hud-mission, .coin, .ordres, .haut')) {
       const r = el.getBoundingClientRect();
       if (r.width && r.height) panels.push({ l: r.left, t: r.top, r: r.right, b: r.bottom });
     }
@@ -312,6 +308,8 @@ export function createOverlay(root: HTMLElement) {
         ? { ...goal, key: 'caisse', pos: cellCenter(heist.registerCell), height: 1.9, label: 'Caisse', icon: 'argent' }
         : { ...goal, key: 'epicerie', pos: cellCenter(heist.doors[0]!), height: 3.4, label: 'Épicerie', icon: 'argent' };
     }
+    const stop = nextStop(store.api.getState()!, m);
+    if (stop) return { ...goal, key: 'etape', pos: stop.pos, height: m.kind === 'fourgon' ? 3.2 : 2.6, label: stop.label, icon: stop.icon };
     if (m.kind !== 'prise' || !m.captureZone || standing.some((u) => inRect(u.pos, m.captureZone!))) return null;
     return { ...goal, key: 'zone', pos: rectCenter(m.captureZone), height: 0.2, label: 'Zone à tenir', icon: 'jalons' };
   }
@@ -340,7 +338,7 @@ export function createOverlay(root: HTMLElement) {
         label: a.faction === 'police' ? 'Police' : 'Renforts', icon: a.faction === 'police' ? 'gyrophare' : 'hommes' });
     }
     out.push(...down.slice(2));
-    out.push(...places.filter((p) => p.kind === 'planque').map(mark));
+    out.push(...places.filter((p) => p.kind === 'planque' || (p.kind === 'livraison' && m.kind === 'livraison' && !goal)).map(mark));
     squad.forEach((u, i) => {
       if (isActive(u) && (hits.get(u.id) ?? 0) > m.elapsed) out.push(man(u, i + 1, false));
     });
@@ -454,6 +452,8 @@ export function createOverlay(root: HTMLElement) {
       const squad = mission.units.filter((u) => u.faction === 'equipe');
       for (const u of mission.units) {
         if (u.life === 'parti' || u.life === 'mort' || !u.visible) continue;
+        // À bord, c'est la voiture qui porte l'étiquette.
+        if (u.vehicleId !== null && u.life === 'actif') continue;
         if (u.faction === 'equipe') {
           const n = squad.indexOf(u) + 1;
           const on = frame.view.selectedUnitIds.includes(u.id);
@@ -465,6 +465,23 @@ export function createOverlay(root: HTMLElement) {
         } else if (u.life === 'actif' && u.faction !== 'civil' && (u.hp < u.stats.maxHp || frame.view.hoveredUnitId === u.id)) {
           tag(`u${u.id}`, `tag-ennemi ${u.faction}`, at(u, frame.alpha), 2.05, 2.2, 0.35, () => life(u), refresh);
         }
+      }
+      const goal = objective(mission, squad);
+      for (const v of frame.state.traffic.vehicles) {
+        // Le fourgon blindé ne se montre que si l'équipe en est assez près pour le voir.
+        if (v.role === 'fourgon_blinde' && v.mode !== 'epave' && !(goal?.key === 'etape' && mission.kind === 'fourgon')
+          && squad.some((u) => isActive(u) && Math.hypot(u.pos.x - v.pos.x, u.pos.z - v.pos.z) < NOTICE)) {
+          if (toldVan !== v.id && mission.kind === 'sortie') { toldVan = v.id; store.toast('Fourgon blindé en vue : barre-lui la route, à deux ou en voiture', 'bon'); }
+          tag(`v${v.id}`, 'tag-lieu coup', v.pos, ASSETS[v.model].size[1] + 0.4, 7.6, 1.55, () => 'Fourgon blindé', refresh);
+          continue;
+        }
+        if (v.mode === 'epave' || !isOurs(mission, v)) continue;
+        const crew = aboard(mission, v);
+        const known = v.wanted && !v.disguised;
+        const pos = { x: v.prevPos.x + (v.pos.x - v.prevPos.x) * frame.alpha, z: v.prevPos.z + (v.pos.z - v.prevPos.z) * frame.alpha };
+        const on = crew.some((u) => frame.view.selectedUnitIds.includes(u.id));
+        tag(`v${v.id}`, `tag-voiture ${on ? 'choisi' : ''} ${crew.length ? '' : 'vide'}`, pos, ASSETS[v.model].size[1] + 0.5, known ? 3.6 : 2.4, 1.7,
+          () => `${known ? `<em>${svg('gyrophare')}</em>` : ''}<b>${crew.length || svg('monter')}</b>`, refresh);
       }
       for (const c of mission.containers) {
         if (c.opened) continue;
@@ -479,7 +496,6 @@ export function createOverlay(root: HTMLElement) {
         tag(`c${c.id}`, `tag-butin ${near ? 'pres' : ''}`, pos, LOOT[c.kind].height, busy ? 2.2 : size, size + (busy ? 0.4 : 0),
           () => svg(LOOT[c.kind].icon) + (busy ? `<span><i style="transform:scaleX(${c.progress.toFixed(2)})"></i></span>` : ''), refresh);
       }
-      const goal = objective(mission, squad);
       const place = (key: string, cls: string, pos: Vec2, height: number, text: string) =>
         tag(key, `tag-lieu ${cls}`, pos, height, text.length * 0.5 + 1.2, 1.55, () => text, refresh);
       // La caisse a déjà son icône de butin.
@@ -497,7 +513,10 @@ export function createOverlay(root: HTMLElement) {
         // Le but de l'action en cours a déjà son étiquette.
         if (p.kind === 'epicerie' && goal && (goal.key === 'epicerie' || goal.key === 'porte')) continue;
         if (p.kind === 'rue' && mission.sortie?.actionStartedAt != null && p.streetId === mission.streetId && mission.kind !== 'braquage') continue;
+        if (p.kind === 'site' && mission.kind === (p.ref === 'bijouterie' ? 'bijouterie' : 'entrepot')) continue;
+        if (p.kind === 'livraison' && goal?.key === 'etape') continue;
         const { name, note, icon, tone, height } = placeLabel(frame.state, p);
+        if (p.kind === 'commerce' && !note && !squad.some((u) => isActive(u) && Math.hypot(u.pos.x - p.pos.x, u.pos.z - p.pos.z) < SHOP_NEAR)) continue;
         const x = innerWidth / 2 + offX(p.pos), y = innerHeight / 2 + offY(p.pos, height);
         const w = (name.length + note.length) * 0.5 + (note ? 3.3 : 2.7), half = (w / 2) * rem;
         if (x < -60 || x > innerWidth + 60 || y < -40 || y > innerHeight + 60) continue;

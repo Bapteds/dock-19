@@ -52,6 +52,7 @@ export function Report() {
             <li key={i} class={a.outcome}>
               <Icon id={ACTION_ICONS[a.kind]} /><b>{MISSION_NAMES[a.kind]}</b><span class="doux">{missionTitle(a.kind, a.streetId)}</span>
               <em>{a.kind === 'defense' && a.outcome !== 'victoire' ? 'Rue perdue' : OUTCOMES[a.kind][a.outcome]}</em>
+              {a.money >= 1 && <span class="chiffre"><Icon id="argent" />+{int(a.money)}</span>}
               {a.influence >= 1 && <span class="chiffre"><Icon id="influence" />+{int(a.influence)}</span>}
             </li>
           ))}

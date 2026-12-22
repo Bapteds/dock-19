@@ -1,5 +1,5 @@
 /** Objets : création, bonus, butin, démontage, relance. */
-import { BONUSES, GEAR, HIDEOUT, LOOT, WEAPONS, type LootSourceId } from '../../data';
+import { BONUSES, DISTRICTS, GEAR, HIDEOUT, LOOT, STREETS, WEAPONS, type LootSourceId } from '../../data';
 import { itemById, newId } from '../query';
 import {
   BONUS_IDS, PROTECTION_IDS, RARITY_IDS, UNIQUE_IDS, WEAPON_IDS,
@@ -68,6 +68,14 @@ export function createItem(ctx: SimContext, base: ItemBaseId, rarity: RarityId |
   return { id: newId(state), base, slot, rarity: finalRarity, bonuses, unique };
 }
 
+/** Butin du quartier où se trouve l'équipe : chacun a ses armes. */
+function weightsHere({ state }: SimContext): Record<ItemBaseId, number> {
+  const extra = state.mission ? DISTRICTS[STREETS[state.mission.streetId].district].lootWeights : {};
+  const weights = { ...LOOT.itemWeights };
+  for (const [base, weight] of Object.entries(extra)) weights[base as ItemBaseId] += weight;
+  return weights;
+}
+
 export function rollLoot(ctx: SimContext, source: LootSourceId): LootDrop {
   const { rng, state } = ctx;
   const data = LOOT.sources[source];
@@ -81,7 +89,7 @@ export function rollLoot(ctx: SimContext, source: LootSourceId): LootDrop {
   let count = rng.chance(data.itemChance) ? data.itemCount : 0;
   if (guaranteed) count = Math.max(count, 1);
   for (let i = 0; i < count; i++) {
-    const base = rng.weighted(LOOT.itemWeights);
+    const base = rng.weighted(weightsHere(ctx));
     drop.items.push(createItem(ctx, base, guaranteed && i === 0 ? 'legendaire' : null));
   }
   if (drop.items.some((item) => item.rarity === 'legendaire')) state.lootPity = 0;
@@ -94,6 +102,7 @@ export function addItem(ctx: SimContext, item: Item): void {
   if (state.items[item.id]) return;
   state.items[item.id] = item;
   if (rarityRank(item.rarity) >= rarityRank('rare')) state.stats.objets_rares++;
+  if (item.base === 'fusil_assaut' || item.base === 'precision') state.stats.armes_v2++;
   if (item.rarity === 'legendaire') state.stats.objets_legendaires++;
   ctx.emit({ type: 'item_gained', item });
 }

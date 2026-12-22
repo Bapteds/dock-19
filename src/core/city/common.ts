@@ -1,17 +1,13 @@
 /** Outils communs aux événements et à la guerre : équipe, cachettes, camps, départs. */
-import { COMBAT, ENEMIES, STREETS } from '../../data';
+import { CITY, COMBAT, ENEMIES, STREETS, TRAFFIC } from '../../data';
 import { giveOrder } from '../combat';
-import { distance, isActive, unitById } from '../query';
+import { distance, isActive, toCell, unitById } from '../query';
 import type { AiRole, EnemyId, EntityId, GameState, GangId, Memo, MissionState, SimContext, StreetId, Unit, Vec2 } from '../types';
-import { lineOfSight, roomFor, spawnEnemy } from '../world';
+import { isWalkable, lineOfSight, roomFor, spawnEnemy } from '../world';
 
 /** Pas entre deux contrôles : une demi-seconde suffit. */
 export const PERIOD = 10;
-/** Règles de `docs/V2-CONSIGNES.md` sans clé dans `city.json` : nouvel essai (s), équipe « sur place » (m). */
-export const RETRY = 30;
-export const ON_SITE = 25;
-/** En dessous, ce n'est pas un camp. */
-export const MIN_CAMP = 2;
+export const { retryDelay: RETRY, onSite: ON_SITE, minCamp: MIN_CAMP } = CITY.events;
 /** Mètres entre deux hommes d'un même groupe. */
 const SPACING = 1.5;
 
@@ -25,10 +21,22 @@ export function teamDistance(mission: MissionState, p: Vec2): number {
   for (const u of mission.units) if (u.faction === 'equipe' && isActive(u)) best = Math.min(best, distance(u.pos, p));
   return best;
 }
+/** Une bagarre annoncée éclate quand l'équipe est assez près pour s'en mêler, sinon à la moitié du temps. */
+export function isFightTime(state: GameState, mission: MissionState, at: Vec2, { startedAt, endsAt }: { startedAt: number; endsAt: number }): boolean {
+  return state.time.now >= (startedAt + endsAt) / 2 || teamDistance(mission, at) <= CITY.events.spawnMin;
+}
 /** Aucun homme debout ne voit ce point. */
 export function isHidden(ctx: SimContext, mission: MissionState, p: Vec2): boolean {
   return !mission.units.some((u) => u.faction === 'equipe' && isActive(u)
     && distance(u.pos, p) <= COMBAT.vision.range && lineOfSight(ctx.state, ctx.map, u.pos, p));
+}
+
+/** Une annonce vient de passer : la suivante, événement ou guerre, attend un peu. */
+export function spaceOut({ city, time }: GameState): void {
+  city.nextEventAt = Math.max(city.nextEventAt, time.now + RETRY);
+  city.nextClashAt = Math.max(city.nextClashAt, time.now + RETRY);
+  // Une guerre tirée de loin attend aussi pour donner son issue. Jouée de près, elle finit quand elle finit.
+  if (city.clash && !city.clash.live) city.clash.endsAt = Math.max(city.clash.endsAt, time.now + RETRY);
 }
 
 // --- Listes d'identifiants dans un `Memo` : '12,13' --------------------------------
@@ -61,6 +69,11 @@ export function room(ctx: SimContext, mission: MissionState, wanted: number): nu
   return Math.max(0, free ?? 0);
 }
 
+/** Une voiture roule tout près de ce point. */
+function carNear(state: GameState, p: Vec2): boolean {
+  return state.traffic.vehicles.some((v) => Math.abs(v.speed) > TRAFFIC.drive.exitMaxSpeed && distance(v.pos, p) < TRAFFIC.crosswalk.lookAhead);
+}
+
 /** Pose un groupe autour de ces points, hors de vue. Rend ceux qui ont vraiment pu entrer. */
 export function spawnCamp(
   ctx: SimContext, mission: MissionState, squad: readonly EnemyId[], role: AiRole, points: readonly Vec2[], lookAt: Vec2,
@@ -71,8 +84,14 @@ export function spawnCamp(
     const base = points[i % points.length];
     const rank = Math.floor(i / points.length);
     const side = Math.ceil(rank / 2) * SPACING * (rank % 2 ? 1 : -1);
-    const beside = { x: base.x + side, z: base.z + side };
-    const wanted = isHidden(ctx, mission, beside) ? beside : base;
+    // Ni sous les yeux de l'équipe, ni sous les roues d'une voiture qui arrive.
+    const around = [{ x: base.x + side, z: base.z + side }, { x: base.x - side, z: base.z + side }, base,
+      ...[2, 4, 6].flatMap((n) => [{ x: base.x, z: base.z - n * SPACING }, { x: base.x, z: base.z + n * SPACING },
+        { x: base.x - n * SPACING, z: base.z }, { x: base.x + n * SPACING, z: base.z }])]
+      // Case déjà libre : `world` n'aura pas à en choisir une autre, peut-être en vue.
+      .filter((p) => isWalkable(ctx.state, ctx.map, toCell(p)) && isHidden(ctx, mission, p)
+        && !mission.units.some((u) => isActive(u) && distance(u.pos, p) < 1));
+    const wanted = around.find((p) => !carNear(ctx.state, p)) ?? around[0] ?? base;
     const unit: Unit | null = spawnEnemy(ctx, mission, enemy, role, wanted, null, lookAt, streetId, gang);
     if (unit) ids.push(unit.id);
   });
@@ -83,6 +102,11 @@ export function spawnCamp(
 
 export function isStanding(u: Unit | null): u is Unit {
   return u !== null && isActive(u) && u.ai?.mode !== 'fuite' && u.order?.type !== 'fuir';
+}
+/** Hommes de ce gang déjà debout autour de ce point, dans leur rue : ils sont de la bagarre. */
+export function locals(mission: MissionState, streetId: StreetId, gang: GangId, at: Vec2): EntityId[] {
+  return mission.units.filter((u) => u.gang === gang && u.ai?.streetId === streetId && isStanding(u) && distance(u.pos, at) <= ON_SITE)
+    .map((u) => u.id);
 }
 /** `standing` : encore là et décidés. `beaten` : plus personne, et au moins un est tombé ou a fui. */
 export interface CampState { standing: number; beaten: boolean }

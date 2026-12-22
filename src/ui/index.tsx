@@ -8,7 +8,9 @@ import type { GameState } from '../core/types';
 import { Combat } from './combat';
 import { handleEvents } from './events';
 import { AttackAlert, Hideout } from './hideout';
+import { closeGuide, watchGuides } from './guide';
 import { createInput, togglePause } from './input';
+import { BigMap } from './map';
 import { Loading, Menu, SaveWarning, showOffline } from './menu';
 import { createOverlay } from './overlay';
 import { Modals } from './parts';
@@ -32,6 +34,7 @@ function Game() {
   return (
     <>
       <Paused />
+      {phase !== 'bilan' && <BigMap />}
       {phase === 'mission' ? <Combat /> : phase === 'planque' ? <Hideout /> : <Report />}
     </>
   );
@@ -61,7 +64,7 @@ function TopStack() {
       {screen === 'jeu' && <AttackAlert />}
       <div aria-live="polite" class="annonces">
         {announce && <div key={announce.id} class={`annonce ${announce.tone}`}><b>{announce.title}</b>{announce.detail && <span>{announce.detail}</span>}</div>}
-        {toasts.map((t) => <p key={t.id} class={`message ${t.tone}`}>{t.text}</p>)}
+        {toasts.slice(announce ? -1 : -3).map((t) => <p key={t.id} class={`message ${t.tone}`}>{t.text}</p>)}
       </div>
     </div>
   );
@@ -94,7 +97,9 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
     overlay.clear();
     // La fenêtre des gains hors ligne peut déjà être ouverte : sa pause doit se lever à sa fermeture.
     if (!store.local.modals.length) store.forgetAutoPause();
-    store.set({ screen: 'jeu', panel: null, prep: null, squad: [], manId: null, itemId: null, announce: null, won: [], reroll: null });
+    store.hush();
+    closeGuide();
+    store.set({ screen: 'jeu', mapOpen: false, panel: null, prep: null, squad: [], manId: null, itemId: null, announce: null, won: [], reroll: null });
     if (state.phase === 'mission') {
       // On reprend un combat à froid : le joueur relance quand il est prêt.
       api.dispatch({ type: 'set_paused', paused: true });
@@ -111,13 +116,16 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
       overlay.clear();
       store.forgetAutoPause();
       api.canvas.style.cursor = 'default';
-      store.set({ screen: 'menu', modals: [], announce: null, panel: null, prep: null });
+      store.hush();
+      closeGuide();
+      store.set({ screen: 'menu', modals: [], mapOpen: false, panel: null, prep: null });
     },
     update(frame) {
       input.frame(frame, frame?.realDt ?? 0);
       if (!frame) return;
       if (frame.state !== current) enter(frame.state);
       if (frame.events.length) handleEvents(frame.events, frame.state, overlay);
+      if (frame.state.time.tick % 20 === 0) watchGuides(frame.state);
       store.tick(frame);
       overlay.frame(frame);
     },

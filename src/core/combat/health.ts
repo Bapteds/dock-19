@@ -141,7 +141,8 @@ export function stepDown(ctx: SimContext, m: MissionState, u: Unit): void {
     u.heading = carrier.heading;
     return;
   }
-  if (u.downTimeLeft === null) return;
+  // En voiture comme sur une épaule, le compte à rebours s'arrête.
+  if (u.downTimeLeft === null || u.vehicleId !== null) return;
   u.downTimeLeft -= ctx.dt;
   if (u.downTimeLeft <= 0) killUnit(ctx, m, u);
 }

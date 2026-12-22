@@ -14,6 +14,10 @@
     "firstDelay": 120,
     "spawnMin": 30,
     "spawnMax": 80,
+    "startDelay": 300,
+    "retryDelay": 30,
+    "onSite": 25,
+    "minCamp": 2,
     "types": {
       "reglement": {"name": "Règlement de comptes", "weight": 18, "duration": 100, "money": 0, "influence": 4, "cost": 0},
       "recrue": {"name": "Un homme en difficulté", "weight": 14, "duration": 90, "money": 0, "influence": 2, "cost": 0},

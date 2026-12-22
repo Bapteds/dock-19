@@ -3,6 +3,7 @@ import { MILESTONES, STREETS } from '../../data';
 import { content } from '../query';
 import { DISTRICT_IDS, STREET_IDS, type MilestoneId, type SimContext, type StreetId } from '../types';
 import { gain } from './resources';
+import { bossesBeaten } from './town';
 
 export function stepMilestones(ctx: SimContext): void {
   const { state } = ctx;
@@ -13,6 +14,7 @@ export function stepMilestones(ctx: SimContext): void {
   stats.rues_port = STREET_IDS.filter((id) => STREETS[id].district === 'port' && held(id)).length;
   stats.rues_centre = STREET_IDS.filter((id) => STREETS[id].district === 'centre' && held(id)).length;
   stats.quartiers_controles = DISTRICT_IDS.filter((id) => state.districts[id].controlled).length;
+  stats.chefs_battus = Math.max(stats.chefs_battus, bossesBeaten(ctx));
   stats.hommes_max = Math.max(stats.hommes_max, state.men.length);
   stats.police_niveau_max = Math.max(stats.police_niveau_max, state.police.level);
   for (const id of content(ctx.map).milestones) {

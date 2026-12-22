@@ -10,6 +10,7 @@ import { rectCenter } from '../core/query';
 import type { AssetId, CellRect, DistrictId, GameState, MapDef, MapObject, QuarterTurn } from '../core/types';
 import { BUSINESS_IDS } from '../core/types';
 import { ASSETS } from '../data';
+import { parkedPaint, swatchOf } from './paint';
 import type { Library } from './assets';
 import { chunkKey, ChunkMesh, type Piece } from './chunks';
 import type { Zones } from './district';
@@ -20,6 +21,8 @@ export interface Placed {
   asset: AssetId; x: number; y?: number; z: number; rotY: number; obj?: number; open?: number;
   /** Rang de palette donné aux parties lumineuses, à la place du leur. */
   glow?: number;
+  /** Carrosserie repeinte : rang de palette remplacé, et le nouveau. */
+  paint?: { from: number; to: number } | null;
 }
 
 interface Bucket { pos: number[]; nor: number[]; uv: number[]; obj: number[]; index: number[] }
@@ -51,6 +54,7 @@ export class Merger {
         this.v.fromArray(part.nor, i * 3).transformDirection(m);
         out.nor.push(this.v.x, this.v.y, this.v.z);
         if (part.neon && p.glow !== undefined) out.uv.push(((p.glow % 8) + 0.5) / 8, (Math.floor(p.glow / 8) + 0.5) / 8);
+        else if (p.paint && !part.neon && swatchOf(part, i) === p.paint.from) out.uv.push(((p.paint.to % 8) + 0.5) / 8, (Math.floor(p.paint.to / 8) + 0.5) / 8);
         else out.uv.push(part.uv[i * 2], part.uv[i * 2 + 1]);
         out.obj.push(p.obj ?? 0);
       }
@@ -640,7 +644,8 @@ export class City {
     const id = this.lampOf(x, z);
     return id === 'port' ? GLOW_PORT : id === 'centre' ? GLOW_CENTRE : undefined;
   }
-  private park(object: MapObject, placed: Placed): void {
+  private park(object: MapObject, at: Placed): void {
+    const placed: Placed = { ...at, paint: parkedPaint(this.lib, object) };
     const key = chunkKey(placed.x, placed.z), emitters = new Map<string, Emitter>();
     new Merger(this.lib, emitters).add(placed);
     const p: Parked = { object, placed, key, spots: [], halos: [] };

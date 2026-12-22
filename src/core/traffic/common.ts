@@ -75,6 +75,8 @@ export interface VehicleMemo {
   neuf?: boolean;
   /** Se dégage en frottant : signe = sens, valeur = braquage, jusqu'à `degageA`. */
   degage?: number; degageA?: number;
+  /** Clavier : secondes passées à forcer contre un obstacle, et sens dans lequel elle pivote pour en sortir. */
+  cale?: number; caleSens?: number;
   /** Prochain bruit de choc ou de dérapage permis. */
   choc?: number; crisse?: number;
 }
@@ -169,8 +171,11 @@ const probe = { cx: 0, cz: 0 };
 export function solid(ctx: SimContext, cx: number, cz: number): boolean {
   probe.cx = cx;
   probe.cz = cz;
-  return !isWalkable(ctx.state, ctx.map, probe);
+  // Une barrière de police ne retient pas une voiture : elle l'enfonce (`smash`).
+  return !isWalkable(ctx.state, ctx.map, probe) && !ctx.state.mission?.props.some((p) => p.asset === BARRIER && inBarrier(p.rect, cx, cz));
 }
+export const BARRIER = 'barrage_police';
+const inBarrier = (r: { cx: number; cz: number; w: number; d: number }, x: number, z: number) => x >= r.cx && x < r.cx + r.w && z >= r.cz && z < r.cz + r.d;
 
 export interface Contact { depth: number; nx: number; nz: number; /** Cercle touché, compté depuis le centre. */ at: number; id: EntityId | null }
 const contact: Contact = { depth: 0, nx: 0, nz: 0, at: 0, id: null };

@@ -13,6 +13,7 @@ import type { Library, Part } from './assets';
 import type { Fx } from './fx';
 import { InstanceBuffer } from './instances';
 import type { Rgb } from './marks';
+import { bodySwatch, nearestSwatch, swatchOf } from './paint';
 import { COMMON_GLSL, patchMaterial, REFLECT_LAYER, U } from './shared';
 
 export interface TrafficVehicle {
@@ -230,15 +231,7 @@ export class Traffic {
       return r > 0.8 && g > 0.7 && b > 0.5 && z > 0 && !(lantern && y > height - 0.4) ? 2 : 6;
     };
     const v = new Vector3(), at = (name: string) => { const m = model.nodes.get(name); return m ? new Vector3().setFromMatrixPosition(m) : null; };
-    const swatch = (p: Part, i: number) => Math.floor(p.uv[i * 2 + 1] * 8) * 8 + Math.floor(p.uv[i * 2] * 8);
-    // Couleur de carrosserie : celle qui couvre le plus de surface.
-    const area = new Map<number, number>(), a = new Vector3(), b = new Vector3(), c = new Vector3();
-    for (const p of model.parts) if (!p.neon && !p.node) for (let i = 0; i < p.index.length; i += 3) {
-      a.fromArray(p.pos, p.index[i] * 3); b.fromArray(p.pos, p.index[i + 1] * 3).sub(a); c.fromArray(p.pos, p.index[i + 2] * 3).sub(a);
-      const s = swatch(p, p.index[i]);
-      area.set(s, (area.get(s) ?? 0) + b.cross(c).length());
-    }
-    const paint = [...area].sort((x, y) => y[1] - x[1])[0]?.[0] ?? -1;
+    const swatch = swatchOf, paint = bodySwatch(model.parts);
     const gyros = [at('gyro_bleu'), at('gyro_rouge')];
     let radius = 0.33, legs = 0;
     const split = model.parts.some((p) => p.node?.startsWith('roue'));
@@ -300,7 +293,7 @@ export class Traffic {
         s.door += ((car.door ?? 0) - s.door) * swing;
         s.rear += ((car.rear ?? 0) - s.rear) * swing;
       }
-      if (s.tintKey !== car.tint) { s.tintKey = car.tint; s.tint = car.tint ? new Color(car.tint) : null; }
+      if (s.tintKey !== car.tint) { s.tintKey = car.tint; s.tint = car.tint ? new Color().fromArray(this.lib.colors, nearestSwatch(this.lib, car.tint) * 3) : null; }
       // Le faisceau porte à 11 m devant : marge en conséquence.
       const cx = e[0] * car.x + e[4] + e[8] * car.z + e[12], cy = e[1] * car.x + e[5] + e[9] * car.z + e[13];
       if (cars >= MAX_VEHICLES || cx < camera.left - 14 || cx > camera.right + 14 || cy < camera.bottom - 14 || cy > camera.top + 14) continue;

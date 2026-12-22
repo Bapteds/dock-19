@@ -1,11 +1,12 @@
 /** Chocs, balles, feu, explosion, personnes renversées. */
 import { TRAFFIC } from '../../data';
-import { hurt, shove } from '../combat';
+import { giveOrder, hurt, shove } from '../combat';
 import { promote, walkersNear } from '../crowd';
-import { clamp, distance, isActive } from '../query';
+import { cellCenter, clamp, distance, isActive, toCell } from '../query';
 import type { EntityId, SimContext, Unit, Vec2, Vehicle } from '../types';
+import { isWalkable, removeProps } from '../world';
 import { emptyVehicle, freeUnder } from './boarding';
-import { driverOf, isParked, shapeOf, specOf, toLocal, unitIn, vm } from './common';
+import { BARRIER, driverOf, isParked, shapeOf, specOf, toLocal, unitIn, vm } from './common';
 import { startle } from './flow';
 
 const D = TRAFFIC.damage, R = TRAFFIC.runOver;
@@ -44,7 +45,20 @@ export function crash(ctx: SimContext, v: Vehicle, speed: number, otherId: Entit
 export function stepBurning(ctx: SimContext, v: Vehicle): void {
   if (v.burnLeft === null || v.mode === 'epave') return;
   v.burnLeft -= ctx.dt;
-  if (v.burnLeft <= 0) explode(ctx, v);
+  if (v.burnLeft <= 0) { explode(ctx, v); return; }
+  for (const u of ctx.state.mission?.units ?? []) if (u.faction === 'equipe') standClear(ctx, u, v);
+}
+/** Homme de l'équipe sans autre ordre à côté d'une voiture en feu : il s'écarte tout seul. */
+function standClear(ctx: SimContext, u: Unit, v: Vehicle): void {
+  const d = distance(u.pos, v.pos), idle = !u.order || u.order.type === 'couvrir' || u.order.type === 'attendre';
+  if (!isActive(u) || u.vehicleId !== null || !idle || d > D.explosionRadius) return;
+  const away = d > 0.1 ? Math.atan2(u.pos.x - v.pos.x, u.pos.z - v.pos.z) : u.heading;
+  for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
+    const run = D.explosionRadius + 1.5 - d * Math.cos(turn);
+    const to = cellCenter(toCell({ x: u.pos.x + Math.sin(away + turn) * run, z: u.pos.z + Math.cos(away + turn) * run }));
+    if (!isWalkable(ctx.state, ctx.map, toCell(to))) continue;
+    if (giveOrder(ctx, u.id, { type: 'aller', to, run: true }) === null) return;
+  }
 }
 
 export function explode(ctx: SimContext, v: Vehicle): void {
@@ -76,6 +90,22 @@ export function explode(ctx: SimContext, v: Vehicle): void {
   for (const o of [...state.traffic.vehicles]) {
     if (o !== v && o.mode !== 'epave' && distance(o.pos, v.pos) <= D.explosionRadius) damageVehicle(ctx, o, D.explosionDamage * near(o.pos), by);
   }
+}
+
+/** Barrière de police sur le passage : elle vole, la voiture perd de l'élan et prend un coup. */
+export function smash(ctx: SimContext, v: Vehicle): void {
+  const m = ctx.state.mission;
+  if (!m || !m.props.length) return;
+  const { r, offsets } = shapeOf(v.model), sin = Math.sin(v.heading), cos = Math.cos(v.heading);
+  const hit = m.props.filter((p) => p.asset === BARRIER && offsets.some((o) => {
+    const x = v.pos.x + sin * o, z = v.pos.z + cos * o;
+    return Math.hypot(x - clamp(x, p.rect.cx, p.rect.cx + p.rect.w), z - clamp(z, p.rect.cz, p.rect.cz + p.rect.d)) < r;
+  }));
+  if (!hit.length) return;
+  removeProps(m, (p) => hit.includes(p));
+  ctx.emit({ type: 'vehicle_crashed', vehicleId: v.id, pos: { ...v.pos }, force: clamp(Math.abs(v.speed) / specOf(v).maxSpeed, 0, 1) });
+  damageVehicle(ctx, v, Math.abs(v.speed) * D.barrierPerSpeed, null);
+  v.speed *= D.barrierSlow;
 }
 
 /** Même décision pour le même passant et la même voiture pendant quelques secondes : il esquive ou non, une fois. */

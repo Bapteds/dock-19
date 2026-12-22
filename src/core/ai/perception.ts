@@ -94,6 +94,8 @@ function tolerates(b: Brain, u: AiUnit, o: Unit): boolean {
   if (b.feuds.get(u.id)?.bully && distance(u.pos, o.pos) <= AI.coverSearchRadius) return false;
   const { mission } = b;
   if (mission.kind !== 'sortie' && mission.streetId === u.ai.streetId) return false;
+  // Un homme armé dans l'entrepôt ou la boutique gardée n'est pas un simple passant.
+  if (b.ctx.map.sites.some((site) => inRect(o.pos, site.interior))) return false;
   return !inRect(o.pos, b.ctx.map.streets[u.ai.streetId].captureZone);
 }
 /** Ville : ce que cette unité ne regarde même pas. */
@@ -224,6 +226,8 @@ function concerns(b: Brain, u: AiUnit, source: Vec2): boolean {
   const { mission } = b;
   const { map } = b.ctx;
   const own = u.ai.streetId;
+  // Tout près, c'est pour lui, quelle que soit la rue.
+  if (distance(u.pos, source) < AI.coverSearchRadius) return true;
   if (!inRect(source, map.streets[own].area)) return false;
   if (mission.kind === 'sortie') return streetAt(map, source) === own;
   return mission.streetId === own || !inRect(source, map.streets[mission.streetId].area);

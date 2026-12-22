@@ -134,7 +134,7 @@ const PLURALS: Partial<Record<EnemyId, string>> = {
 };
 export function squadText(squad: SquadData): string {
   return (Object.entries(squad) as [EnemyId, number][])
-    .map(([id, n]) => `${n} ${n > 1 ? (PLURALS[id] ?? ENEMIES[id].name.toLowerCase()) : ENEMIES[id].name.toLowerCase()}`)
+    .map(([id, n]) => ENEMIES[id].name.startsWith('Le ') ? ENEMIES[id].name.toLowerCase().replace(/^le \S/, (t) => t.toUpperCase().replace('LE', 'le')) : `${n} ${n > 1 ? (PLURALS[id] ?? ENEMIES[id].name.toLowerCase()) : ENEMIES[id].name.toLowerCase()}`)
     .join(', ');
 }
 export const squadSize = (squad: SquadData): number => Object.values(squad).reduce((a, b) => a + (b ?? 0), 0);

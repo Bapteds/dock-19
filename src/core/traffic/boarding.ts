@@ -2,7 +2,7 @@
 import { COMBAT, LOOT, TRAFFIC, VEHICLES } from '../../data';
 import { followUp } from '../combat';
 import { walkersNear } from '../crowd';
-import { cellCenter, distance, isActive, newId, rectCenter, toCell } from '../query';
+import { cellCenter, distance, isActive, newId, parkedTint, rectCenter, toCell } from '../query';
 import {
   VEHICLE_IDS,
   type EntityId, type LootDrop, type MapDef, type MapObject, type MissionState, type RejectReason, type SimContext, type Unit, type Vec2,
@@ -112,6 +112,7 @@ export function execBoard(ctx: SimContext, m: MissionState, u: Unit, ref: Entity
   if (!car) {
     car = makeVehicle(ctx, body.model, body.pos, body.heading, 'ambiant', 'gare');
     vm(car).objet = object!.id;
+    car.tint = parkedTint(object!.id, TRAFFIC.tints);
     ctx.state.traffic.vehicles.push(car);
     ctx.state.traffic.takenObjects.push(object!.id);
     ctx.state.traffic.gridVersion++;

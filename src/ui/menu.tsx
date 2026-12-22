@@ -82,7 +82,7 @@ export function Menu() {
     confirmModal({
       title: 'Recommencer à zéro ?',
       text: save.unreadable ? 'Ta partie est abîmée. « Continuer » permet d\'en garder une copie avant de la remplacer.'
-        : `Ta partie actuelle (${save.men} hommes, ${money(save.money)}) sera remplacée.`,
+        : `Ta partie actuelle (${save.men} homme${save.men > 1 ? 's' : ''}, ${money(save.money)}) sera remplacée.`,
       yes: 'Effacer et recommencer', no: 'Garder ma partie', onYes: start,
     });
   };
@@ -102,7 +102,7 @@ export function Menu() {
         <Button kind="nu" onClick={resume} why={save === null ? 'Aucune partie enregistrée' : null}>
           Continuer
           {save && save !== 'attente' && save.unreadable && <small>Sauvegarde abîmée, voir quoi faire</small>}
-          {save && save !== 'attente' && !save.unreadable && <small>{int(save.men)} hommes, {money(save.money)}, {ago(save.savedAt)}</small>}
+          {save && save !== 'attente' && !save.unreadable && <small>{int(save.men)} homme{save.men > 1 ? 's' : ''}, {money(save.money)}, {ago(save.savedAt)}</small>}
         </Button>
         <Button kind="nu" onClick={fresh}>Nouvelle partie</Button>
         <Button kind="nu" onClick={openSettings}>Réglages</Button>

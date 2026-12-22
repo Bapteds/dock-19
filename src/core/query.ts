@@ -109,3 +109,10 @@ export function canAfford(state: GameState, cost: Cost): boolean {
 export function noCost(): Cost {
   return { money: 0, materials: 0, influence: 0, parts: 0 };
 }
+
+/** Couleur d'une voiture garée : toujours la même pour un même objet de la carte, avant et après le vol. */
+export function parkedTint(objectId: string, tints: number): number {
+  let h = 7;
+  for (let i = 0; i < objectId.length; i++) h = Math.imul(h ^ objectId.charCodeAt(i), 16777619);
+  return ((h ^ (h >>> 15)) >>> 0) % tints;
+}

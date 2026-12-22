@@ -87,3 +87,13 @@
 - Météo, événements et guerre des gangs vont à `dev-sauvegarde`, dont la charge est faible ; la circulation à `dev-combat`, la foule à `dev-economie`.
 - Direction visuelle : casino or et violet, le rose est pris par le bar ; `famille_1` porte un chapeau clair pour ne pas ressembler à `homme_main_1` ; `docker_1` porte un bonnet à la place de la crête. Pas de parapluie.
 - La foule est allégée au chargement par le rendu. Les modèles `foule_*` ne sont faits que si ce résultat est laid.
+
+## V2, partie jouée
+- En ville, la rue d'un chef ne tombe pas tant qu'il est debout et se bat : la prise s'arrête à la dernière seconde. Les missions du menu gardent la règle de la V1.
+- Une barrière de police s'enfonce : choc, dégâts et vitesse perdue, puis la barrière disparaît. Avant, la fuite au niveau 3 finissait toujours contre elle.
+- Conducteur à terre : un passager debout prend le volant et finit le trajet.
+- Les balles abîment deux fois moins les voitures (`bulletMult` 0,25) : un fourgon tombait en 7 à 9 s au niveau 3.
+- Le pilote automatique évite les passages étroits, quitte à faire un détour. Les hommes sans ordre s'écartent seuls d'une voiture en feu.
+- Police niveau 3 ouverte (`maxLevel` 3).
+- Fourgon blindé : une voiture en travers compte comme barrage même décalée de 3,6 m.
+- Les hommes d'un événement restent 15 s après le départ de l'équipe.

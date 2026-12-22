@@ -12,6 +12,8 @@ import { crewSpot, isHidden, roomFor, spawnEnemy, squadList } from './spawn';
 /** Réglages de tracé, sans effet sur l'équilibrage : nouvel essai (s), demi-largeur de voie (m), arrêt (m/s). */
 const RETRY = 15;
 const HALF_LANE = 2;
+/** Même chose pour une voiture en travers : son centre peut être de côté. */
+const HALF_CAR = 3.6;
 const STILL = 0.4;
 /** Du centre du fourgon à la caisse posée derrière. */
 const BEHIND = 4;
@@ -52,12 +54,12 @@ function sendTruck(ctx: SimContext, mission: MissionState): void {
 function isBlocked(ctx: SimContext, mission: MissionState, truck: Vehicle): boolean {
   if (Math.abs(truck.speed) > STILL) return false;
   const [sin, cos] = [Math.sin(truck.heading), Math.cos(truck.heading)];
-  const ahead = (p: Vec2) => {
+  const ahead = (p: Vec2, half = HALF_LANE) => {
     const x = p.x - truck.pos.x, z = p.z - truck.pos.z;
     const front = x * sin + z * cos;
-    return front > 0 && front <= ACTIONS.fourgon.stopDistance + BEHIND && Math.abs(x * cos - z * sin) <= HALF_LANE;
+    return front > 0 && front <= ACTIONS.fourgon.stopDistance + BEHIND && Math.abs(x * cos - z * sin) <= half;
   };
-  if (ctx.state.traffic.vehicles.some((v) => v.id !== truck.id && ahead(v.pos)
+  if (ctx.state.traffic.vehicles.some((v) => v.id !== truck.id && ahead(v.pos, HALF_CAR)
     && (v.role === 'equipe' || v.seats.some((id) => unitById(ctx.state, id)?.faction === 'equipe')))) return true;
   return team(mission).filter((u) => u.vehicleId === null && ahead(u.pos)).length >= 2;
 }

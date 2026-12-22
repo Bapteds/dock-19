@@ -285,7 +285,11 @@ export function aroundVehicles(ctx: SimContext, m: MissionState): void {
       } else {
         slide = Math.sign(along || 1) * Math.min(outEnd, step * 2);
         const to = u.path[0];
-        if (to) push = Math.sign((to.x - u.pos.x) * c - (to.z - u.pos.z) * s || side || 1) * step * 0.6;
+        if (to) {
+          // Son but est derrière la voiture : il contourne par le côté où il est déjà, sans hésiter au milieu.
+          const goal = (to.x - v.pos.x) * c - (to.z - v.pos.z) * s;
+          push = Math.sign((Math.abs(goal) > w / 2 + gap ? goal - side : side) || 1) * step * 0.6;
+        }
       }
       tryMove(ctx, u, c * push + s * slide, -s * push + c * slide);
     }

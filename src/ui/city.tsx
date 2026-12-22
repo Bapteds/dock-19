@@ -180,9 +180,11 @@ function Local({ s, id }: { s: GameState; id: StreetId }) {
       </Spot>
     );
   }
-  const offers = content(store.api.map).businesses.filter((x) => s.businesses[x].level === 0);
+  const free = content(store.api.map).businesses.filter((x) => s.businesses[x].level === 0);
+  // Dehors, seulement ce qu'on peut ouvrir : la liste complète est à la planque.
+  const offers = free.filter((x) => s.unlocks.includes(x));
   return (
-    <Spot name="Local vide" tone="equipe" note={offers.length ? 'Un seul business par rue' : 'Tes business sont déjà tous installés'}>
+    <Spot name="Local vide" tone="equipe" note={offers.length ? 'Un seul business par rue' : free.length ? 'Rien à ouvrir pour l\'instant : les jalons débloquent les business' : 'Tes business sont déjà tous installés'}>
       {offers.map((x, i) => {
         const cost = businessUpgradeCost(s, x);
         const command = { type: 'build_business', businessId: x, streetId: id } as const;

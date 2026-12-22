@@ -47,10 +47,12 @@ export function stepDriven(ctx: SimContext, v: Vehicle, driver: Unit | null): vo
   if (throttle || steer || brake) {
     if (v.goal) clearDrive(v);
     const top = topSpeed(ctx, v);
+    const from = { x: v.pos.x, z: v.pos.z };
     if (brake) roll(ctx, v, 0, steer, true);
     else if (throttle > 0) roll(ctx, v, v.speed < -0.3 ? 0 : top * throttle, steer, v.speed < -0.3);
     else if (throttle < 0) roll(ctx, v, v.speed > 0.3 ? 0 : specOf(v).reverseSpeed * throttle, steer, v.speed > 0.3);
     else roll(ctx, v, null, steer, false);
+    if (throttle && !brake) wriggle(ctx, v, Math.sign(throttle), steer, distance(from, v.pos) / ctx.dt);
     return;
   }
   if (!v.goal) {
@@ -60,6 +62,34 @@ export function stepDriven(ctx: SimContext, v: Vehicle, driver: Unit | null): vo
     return;
   }
   autopilot(ctx, v, driver);
+}
+
+/** Allure et rotation d'une voiture qui se dégage. */
+const CRAWL = 1.1, PIVOT = 0.9;
+/**
+ * Calée contre un arbre ou un mur alors que le joueur insiste : elle pivote et glisse au pas, dans le sens demandé. Plus
+ * il insiste, plus elle peut frotter, jamais assez pour passer au travers d'un mur.
+ */
+function wriggle(ctx: SimContext, v: Vehicle, dir: number, steer: number, pace: number): void {
+  const m = vm(v), { dt } = ctx;
+  if (pace > 0.6) { m.cale = Math.max(0, (m.cale ?? 0) - dt * 3); return; }
+  m.cale = (m.cale ?? 0) + dt;
+  if (m.cale < 0.3) return;
+  const shape = shapeOf(v.model), discs = discsAround(ctx, v, shape.l / 2 + 1.5);
+  const here = touch(ctx, { x: v.pos.x, z: v.pos.z, h: v.heading }, shape, discs).depth;
+  const allowed = Math.max(here, m.cale > 2.4 ? 0.45 : m.cale > 1.1 ? 0.22 : 0.08);
+  const step = CRAWL * dt * dir, side = CRAWL * 0.7 * dt;
+  // Sans volant, il garde le sens de rotation qui marchait.
+  const turn = (steer ? Math.sign(steer) * dir : m.caleSens ?? 1) * PIVOT * dt;
+  for (const [a, s, t] of [[1, 0, 0], [1, 0, 1], [1, 1, 1], [1, -1, 1], [1, 1, 0], [1, -1, 0], [0, 0, 1], [0, 1, 1], [0, -1, 1], [1, 0, -1], [1, 1, -1], [1, -1, -1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]) {
+    if (!t && steer && !a) continue;
+    const h = v.heading + turn * t, sin = Math.sin(h), cos = Math.cos(h);
+    const p: Pose3 = { x: v.pos.x + sin * step * a + cos * side * s, z: v.pos.z + cos * step * a - sin * side * s, h };
+    if (touch(ctx, p, shape, discs).depth > allowed) continue;
+    if (t) m.caleSens = Math.sign(turn * t);
+    v.pos.x = p.x; v.pos.z = p.z; v.heading = p.h;
+    return;
+  }
 }
 
 function topSpeed(ctx: SimContext, v: Vehicle): number {

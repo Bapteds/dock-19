@@ -242,3 +242,24 @@ export function createSim(state: GameState): Sim {
     },
   };
 }
+
+/**
+ * Joue quelques secondes d'une partie jetable pendant le chargement : tables construites et code déjà compilé, sinon le
+ * premier pas en ville dure plus de 50 ms. Une tranche par appel, vrai quand c'est fini.
+ */
+export function createWarmUp(): () => boolean {
+  // Une graine qu'aucune vraie partie ne tire : les caches des modules ne peuvent pas la confondre.
+  const state = createNewGame(-1);
+  const sim = createSim(state);
+  const manIds = state.men.map((m) => m.id);
+  sim.dispatch({ type: 'start_mission', kind: 'sortie', streetId: sim.map.hideout.streetId, manIds });
+  let steps = 0;
+  const car = sim.map.objects.find((o) => o.asset === 'voiture_a')?.id;
+  return () => {
+    const unitIds = state.mission?.units.filter((u) => u.faction === 'equipe').map((u) => u.id) ?? [];
+    if (steps === 10 && car) sim.dispatch({ type: 'order', unitIds, order: { type: 'monter', vehicle: car } });
+    if (steps === 40) sim.dispatch({ type: 'order', unitIds, order: { type: 'aller', to: { x: 100, z: 60 }, run: true } });
+    for (let i = 0; i < 5; i++) { sim.update(TICK_DT + 1e-9); steps++; }
+    return steps >= 200;
+  };
+}

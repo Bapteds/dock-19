@@ -1,7 +1,7 @@
 /** Relie simulation, rendu, interface, son et sauvegarde. Propriétaire : integrateur. */
 import { connectCamera, createAudio } from '../audio';
 import { applyOffline } from '../core/economy';
-import { createNewGame, createSim, type Sim } from '../core/sim';
+import { createNewGame, createSim, createWarmUp, type Sim } from '../core/sim';
 import { getMap } from '../core/world';
 import { createRenderer } from '../render';
 import { AUTOSAVE_SLOT, SaveError, createAutosave, createSaveStore } from '../save';
@@ -108,7 +108,10 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
   addEventListener('pointerdown', unlock);
   addEventListener('keydown', unlock);
 
-  await renderer.load((ratio) => ui.setLoading(ratio));
+  await renderer.load((ratio) => ui.setLoading(ratio * 0.96));
+  const warm = createWarmUp();
+  while (!warm()) await new Promise((resolve) => setTimeout(resolve));
+  ui.setLoading(1);
   ui.showMenu();
 
   /** Retour après une absence. La sauvegarde faite au départ date de l'absence : rien n'est compté deux fois. */

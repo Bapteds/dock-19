@@ -373,7 +373,7 @@ function MapCanvas({ big, onHover }: { big: boolean; onHover?: (label: string) =
   useEffect(() => {
     let raf = 0, at = 0;
     const loop = (now: number) => {
-      if (now - at >= 50) { at = now; last.current = draw(ref.current!, big) ?? last.current; }
+      if (now - at >= 50 && ref.current) { at = now; last.current = draw(ref.current, big) ?? last.current; }
       raf = requestAnimationFrame(loop);
     };
     raf = requestAnimationFrame(loop);

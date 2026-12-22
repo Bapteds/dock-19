@@ -504,7 +504,8 @@ export function createOverlay(root: HTMLElement) {
       if (!mission.sortie && !home && (mission.stage === 'fuite' || mission.kind === 'braquage')) {
         place('sortie', mission.stage === 'fuite' ? 'presse' : '', rectCenter(mission.exitZone), 0.2, 'Sortie');
       }
-      layer.classList.toggle('vise', frame.view.pendingOrder !== null || frame.view.selectionBox !== null);
+      // Pendant une action, un clic droit vise le sol : une étiquette posée sur la caisse ne doit pas renvoyer l'équipe dehors.
+      layer.classList.toggle('vise', frame.view.pendingOrder !== null || frame.view.selectionBox !== null || (mission.sortie?.actionStartedAt ?? null) !== null);
       const here = nearby(frame.state);
       for (const p of here.all) {
         // Celui où l'on se trouve a déjà son panneau.
@@ -513,6 +514,8 @@ export function createOverlay(root: HTMLElement) {
         // Le but de l'action en cours a déjà son étiquette.
         if (p.kind === 'epicerie' && goal && (goal.key === 'epicerie' || goal.key === 'porte')) continue;
         if (p.kind === 'rue' && mission.sortie?.actionStartedAt != null && p.streetId === mission.streetId && mission.kind !== 'braquage') continue;
+        // L'épicerie a déjà son étiquette ; son commerce n'en prend une que s'il appelle.
+        if (p.kind === 'commerce' && p.ref === 'epicerie' && frame.state.shops.epicerie.callUntil === null) continue;
         if (p.kind === 'site' && mission.kind === (p.ref === 'bijouterie' ? 'bijouterie' : 'entrepot')) continue;
         if (p.kind === 'livraison' && goal?.key === 'etape') continue;
         const { name, note, icon, tone, height } = placeLabel(frame.state, p);

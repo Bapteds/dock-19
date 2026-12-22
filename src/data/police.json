@@ -1,5 +1,5 @@
 {
-  "maxLevel": 2,
+  "maxLevel": 3,
   "levels": [
     {"level": 1, "threshold": 20, "squad": {"agent": 2}, "cars": 1, "roadblocks": 0, "arrivalDelay": 34, "waveInterval": 75, "maxWaves": 1, "patrolCars": 1, "smoke": false},
     {"level": 2, "threshold": 45, "squad": {"agent": 2, "agent_pompe": 2}, "cars": 2, "roadblocks": 2, "arrivalDelay": 34, "waveInterval": 70, "maxWaves": 3, "patrolCars": 2, "smoke": false},

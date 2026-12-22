@@ -14,6 +14,7 @@ import type { Signal } from './city';
 import type { CrowdAnim, CrowdPerson } from './crowd';
 import type { Fx } from './fx';
 import { RIVAL, SHAPE, TEAM, type Marks, type Rgb } from './marks';
+import { tintHex } from './paint';
 import { U } from './shared';
 import type { TrafficVehicle } from './traffic';
 
@@ -21,10 +22,6 @@ const ANIM: Record<Walker['action'], CrowdAnim> = {
   marche: 'marche', attend: 'attente', assis: 'assis', discute: 'discute', fume: 'fume', salue: 'salue', regarde: 'attente',
   filme: 'filme', mains_levees: 'mains_levees', telephone: 'telephone', fuit: 'panique', cache: 'accroupi',
 };
-/** `Vehicle.tint`, ternes exprès : la voiture volée doit être la seule à attirer l'œil. 0 : couleur du modèle. */
-const TINTS = [undefined, '#6b7078', '#2a3d52', '#5c2a28', '#23262b', '#3a4a40', '#8c8672', '#4a4453'];
-/** Les autres ont une livrée. */
-const PAINTED = new Set(['voiture_a', 'voiture_b', 'voiture_c']);
 /** Portière ouverte quand quelqu'un monte ou descend, en secondes. */
 const DOOR_TIME = 0.9;
 const WHITE: Rgb = [0.95, 0.97, 1];
@@ -86,7 +83,7 @@ export class Live {
     state.garage.forEach((g, i) => {
       const slot = this.map.hideout.garageSlots[i];
       if (!slot || vehicleById(state, g.id)) return;
-      this.vehicles.push({ id: g.id, model: g.model, x: slot.pos.x, z: slot.pos.z, heading: slot.heading, speed: 0, lights: false, tint: PAINTED.has(g.model) ? TINTS[g.tint % 8] : undefined });
+      this.vehicles.push({ id: g.id, model: g.model, x: slot.pos.x, z: slot.pos.z, heading: slot.heading, speed: 0, lights: false, tint: tintHex(g.model, g.tint) });
     });
     if (isParkedId(hovered) && !state.traffic.takenObjects.includes(hovered)) {
       const o = this.parked.find((p) => p.id === hovered);
@@ -144,7 +141,7 @@ export class Live {
       steer: v.steer * Math.min(0.62, Math.atan((d * 0.6) / spec.turnRadius)),
       braking: v.braking, lights: !idle && !wreck, siren: v.siren, burnt: wreck, rim, ink,
       door: v.mode === 'abandonne' || this.doors.has(v.id) ? 1 : 0, rear: rear ? 1 : 0,
-      tint: PAINTED.has(v.model) ? TINTS[v.tint % 8] : undefined,
+      tint: tintHex(v.model, v.tint),
     });
     const s = Math.sin(p.heading), c = Math.cos(p.heading), hood = d / 2 - (h > 2 ? 0.4 : 0.9), top = h > 2 ? 1.5 : 1;
     const x = p.x + s * hood, z = p.z + c * hood, part = v.hp / spec.hp;

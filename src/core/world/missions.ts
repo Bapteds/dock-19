@@ -544,7 +544,10 @@ function stepHold(ctx: SimContext, mission: MissionState): void {
   let held = Number(memo.tenue);
   if (team && !gang) held += ctx.dt;
   else if (!team) held -= ctx.dt;
-  held = Math.max(0, Math.min(holdTime, held));
+  // En ville, la rue du chef ne tombe pas tant qu'il est debout et se bat.
+  const boss = mission.sortie ? mission.units.find((u) => isBoss(u.enemy) && u.ai?.streetId === mission.streetId && isFighting(u)) : undefined;
+  held = Math.max(0, Math.min(boss ? holdTime - 1 : holdTime, held));
+  memo.chef = boss && held >= holdTime - 1 ? boss.name : null;
   memo.tenue = held;
   memo.dispute = team > 0 && gang > 0;
   if (held > 0) {
@@ -698,6 +701,7 @@ export function objectiveText(state: GameState, o: Objective): string {
       return o.done ? 'Gang éliminé' : `Éliminer le gang (${o.progress}/${o.target})`;
     case 'tenir_zone':
       if (o.done) return 'La rue est à nous';
+      if (typeof memo.chef === 'string') return `${memo.chef} tient encore la rue : mets-le à terre`;
       if (memo.dispute) return 'Zone disputée : chasser le gang';
       return Number(memo.tenue) > 0 ? `Tenir la zone (${o.progress}/${o.target} s)` : 'Prendre position dans la zone';
     case 'repousser_vagues':

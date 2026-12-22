@@ -205,7 +205,9 @@ export function countdown(m: MissionState): { left: number; text: string } | nul
   }
   // Écrit par `world` : l'instant où l'alarme fait venir la police, puis false.
   const alarm = m.memo.alarme_bijoux;
-  if (m.kind === 'bijouterie' && typeof alarm === 'number') return { left: Math.max(0, alarm - m.elapsed), text: 'avant la police' };
+  // Déjà recherchée à ce niveau : la jauge de police donne le vrai délai.
+  const known = (store.api.getState()?.police.level ?? 0) >= ACTIONS.bijouterie.policeLevel;
+  if (m.kind === 'bijouterie' && typeof alarm === 'number' && !known) return { left: Math.max(0, alarm - m.elapsed), text: 'avant la police' };
   return null;
 }
 export const canTake = (s: GameState, id: StreetId): boolean => s.unlocks.includes(id) && s.unlocks.includes('prise_rue');

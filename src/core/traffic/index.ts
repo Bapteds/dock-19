@@ -15,7 +15,7 @@ import type {
 } from '../types';
 import { checkBoard, makeVehicle, park, seat, sit, stepExits, takeWheel } from './boarding';
 import { driverOf, hasCrew, isParked, outOfOrder, shapeOf, unitIn, vm } from './common';
-import { runOver, stepBurning } from './damage';
+import { runOver, smash, stepBurning } from './damage';
 import { clearDrive, readOrder, stepDriven } from './drive';
 import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
 
@@ -60,7 +60,7 @@ export function stepTraffic(ctx: SimContext): void {
   for (const v of [...traffic.vehicles]) {
     stepBurning(ctx, v);
     if (v.mode === 'conduit') drive(ctx, m, v);
-    if (!isParked(v)) runOver(ctx, v);
+    if (!isParked(v)) { runOver(ctx, v); if (hasCrew(v)) smash(ctx, v); }
     if (hasCrew(v)) crew(ctx, m, v);
   }
 }
@@ -96,6 +96,12 @@ function drive(ctx: SimContext, m: MissionState, v: Vehicle): void {
   for (const id of v.seats) {
     const u = unitIn(m, id);
     if (u?.order?.type === 'conduire' && isActive(u) && v.seats[0] !== u.id && !takeWheel(ctx, v, u)) u.order = null;
+  }
+  // Conducteur de l'équipe à terre : un passager debout prend le volant et finit le trajet.
+  const down = unitIn(m, v.seats[0]);
+  if (down && !isActive(down) && down.faction === 'equipe') {
+    const next = v.seats.map((id) => unitIn(m, id)).find((u) => u !== null && isActive(u) && u.faction === 'equipe');
+    if (next && takeWheel(ctx, v, next) && v.goal && !next.order) next.order = { type: 'conduire', to: { ...v.goal } };
   }
   const driver = driverOf(ctx, v);
   const leaving = v.seats.some((id) => { const u = unitIn(m, id); return u !== null && isActive(u) && u.order !== null && exits(u.order); });
@@ -232,10 +238,13 @@ export function takeVehicle(ctx: SimContext, storedId: EntityId, at: Pose, crew:
   return null;
 }
 
+/** La toute première voiture volée ouvre le garage : elle y entre, même si la récompense n'est pas encore touchée. */
+const garageOpen = (s: GameState) => s.unlocks.includes('garage_planque') || s.milestones.premier_volant.status !== 'en_cours';
+
 /** Fin de sortie : range la voiture de l'équipe si le garage a de la place. Ses occupants en sont sortis. */
 export function storeVehicle(ctx: SimContext, v: Vehicle): StoredVehicle | null {
-  const { garage, traffic, unlocks, mission } = ctx.state;
-  if (v.role !== 'equipe' || outOfOrder(v) || VEHICLES[v.model].heavy || !unlocks.includes('garage_planque') || garage.length >= TRAFFIC.garage.size) return null;
+  const { garage, traffic, mission } = ctx.state;
+  if (v.role !== 'equipe' || outOfOrder(v) || VEHICLES[v.model].heavy || !garageOpen(ctx.state) || garage.length >= TRAFFIC.garage.size) return null;
   const stored: StoredVehicle = { id: v.id, model: v.model, hp: v.hp, disguised: v.disguised, tint: v.tint };
   for (const id of v.seats) { const u = unitIn(mission, id); if (u) u.vehicleId = null; }
   traffic.vehicles = traffic.vehicles.filter((o) => o !== v);

@@ -8,7 +8,7 @@ import { angleDelta } from '../query';
 import { groundAt, movePose, shapeOf, solid, specOf, touch, SKIN, type Disc, type Pose3, type Shape } from './common';
 
 // Coût d'un mètre selon le sol. Réglages de tracé, sans effet sur l'équilibrage.
-const COST = { lane: 1, junction: 1, wrongWay: 2.4, road: 1.5, sidewalk: 3.2, other: 4, tight: 2, squeeze: 7, vehicle: 12 };
+const COST = { lane: 1, junction: 1, wrongWay: 2.4, road: 1.5, sidewalk: 3.2, other: 4, tight: 8, squeeze: 10, vehicle: 12 };
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1];
 
 interface Field {

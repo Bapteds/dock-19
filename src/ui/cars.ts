@@ -56,20 +56,24 @@ export function carAt(pick: PickResult): Car | null {
   const s = store.api.getState();
   return s ? carById(s, pick.vehicle) : null;
 }
-/** La plus proche des hommes choisis, à quelques pas. Les nôtres passent d'abord. */
+/** Mètres où l'on retourne à sa propre voiture plutôt que d'en prendre une trop petite. */
+const REACH_OWN = 40;
+export const freeSeats = ({ model, vehicle: v }: Car): number => VEHICLES[model].seats - (v ? v.seats.filter((id) => id !== null).length : 0);
+/** La plus proche des hommes choisis, à quelques pas. Celle où tout le monde tient passe d'abord, puis les nôtres. */
 export function nearestCar(units: Unit[]): Car | null {
   const s = store.api.getState();
   const m = s?.mission;
   if (!s || !m?.sortie || !units.length) return null;
-  let best: Car | null = null, gap = REACH;
-  const look = (car: Car, bonus: number) => {
+  let best: Car | null = null, gap = Infinity;
+  const look = (car: Car, ours: boolean) => {
     const d = Math.min(...units.map((u) => distance(u.pos, car.pos)));
-    if (d > REACH || d - bonus >= gap || whyNotBoard(m, car)) return;
-    best = car;
-    gap = d - bonus;
+    const fits = freeSeats(car) >= units.length;
+    if (d > (ours && fits ? REACH_OWN : REACH) || whyNotBoard(m, car)) return;
+    const rank = d + (fits ? 0 : REACH_OWN * 2) - (ours && d <= REACH ? REACH : 0);
+    if (rank < gap) { best = car; gap = rank; }
   };
-  for (const v of s.traffic.vehicles) look(moving(v), isOurs(m, v) ? REACH : 0);
-  for (const o of parkedCars()) if (!s.traffic.takenObjects.includes(o.id)) look(parked(o), 0);
+  for (const v of s.traffic.vehicles) look(moving(v), isOurs(m, v));
+  for (const o of parkedCars()) if (!s.traffic.takenObjects.includes(o.id)) look(parked(o), false);
   return best;
 }
 

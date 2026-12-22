@@ -3,7 +3,7 @@ import type { PickResult, ViewState } from '../app/api';
 import { isActive, unitById } from '../core/query';
 import type { EntityId, MissionState, Order, Unit } from '../core/types';
 import { GEAR, WEAPONS } from '../data';
-import { carAt, goHome, moveTo, nearestCar, ride, riding, shooters, whyNotBoard } from './cars';
+import { carAt, goHome, moveTo, freeSeats, nearestCar, ride, riding, shooters, whyNotBoard } from './cars';
 import type { IconId } from './icons';
 import { store } from './store';
 import { itemData } from './text';
@@ -209,6 +209,8 @@ export function triggerOrder(base: OrderDef): void {
     const car = nearestCar(units);
     if (car) {
       view.pendingOrder = null;
+      const left = units.length - freeSeats(car);
+      if (left > 0) store.toast(`Pas assez de places : ${left} homme${left > 1 ? 's' : ''} reste${left > 1 ? 'nt' : ''} à pied`, 'mauvais');
       send(units, { type: 'monter', vehicle: car.id });
       store.notify();
       return;

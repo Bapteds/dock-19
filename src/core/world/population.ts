@@ -60,14 +60,21 @@ function gapTo(ctx: SimContext, mission: MissionState, streetId: StreetId): numb
   return gap;
 }
 
+/** Secondes laissées à l'équipe pour revenir vers un événement dont elle s'éloigne. */
+const EVENT_GRACE = 15;
+
 /** Loin derrière l'équipe, guetteurs au calme et passants s'effacent. Ils reviennent, hors de vue, quand elle revient. */
 function dismissFar(ctx: SimContext, mission: MissionState): void {
   const sortie = mission.sortie!;
   const gone = new Set<EntityId>();
+  const cast = new Set(ctx.state.city.events.flatMap((e) => e.unitIds));
   for (const id of ctx.map.streetIds) {
-    if (gapTo(ctx, mission, id) <= TRAFFIC.simpleBeyond + AI.sightRange || (mission.kind !== 'sortie' && mission.streetId === id)) continue;
+    const since = `loin_${id}`;
+    if (gapTo(ctx, mission, id) <= TRAFFIC.simpleBeyond + AI.sightRange || (mission.kind !== 'sortie' && mission.streetId === id)) { delete mission.memo[since]; continue; }
+    if (typeof mission.memo[since] !== 'number') mission.memo[since] = mission.elapsed;
+    const waited = mission.elapsed - Number(mission.memo[since]) >= EVENT_GRACE;
     const local = mission.units.filter((u) => isActive(u) && u.ai?.streetId === id && u.ai.mode === 'calme'
-      && (u.faction === 'gang' || u.enemy === 'passant') && isHidden(ctx, mission, u.pos)
+      && (waited || !cast.has(u.id)) && (u.faction === 'gang' || u.enemy === 'passant') && isHidden(ctx, mission, u.pos)
       && mission.units.every((t) => t.faction !== 'equipe' || !isActive(t) || distance(t.pos, u.pos) > TRAFFIC.simpleBeyond));
     for (const u of local) gone.add(u.id);
     const front = sortie.fronts[id];

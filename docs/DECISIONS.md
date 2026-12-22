@@ -23,3 +23,11 @@
 - La police combat aussi le gang.
 - Les murs s'ouvrent autour de l'équipe et des ennemis visibles, au lieu de rendre tout le bâtiment transparent.
 - Simplifié : la main gauche ne tient pas les armes longues en visée debout ; un homme porté est figé.
+
+## Vague 2
+- Une patrouille appelée arrive toujours : la jauge est gelée pendant son trajet. Avant, l'alarme de l'épicerie retombait sous le seuil et la police ne venait jamais.
+- Au braquage, on ne part qu'avec tous les hommes debout dans la zone. Abandonner un homme à terre demande une confirmation.
+- Une nouvelle partie efface l'ancienne sauvegarde dès la confirmation.
+- « Enregistrer et quitter » revient au menu même si la sauvegarde est refusée, avec un avertissement.
+- La fenêtre « Pendant ton absence » ne s'ouvre qu'à partir de 60 s. En dessous, les gains sont versés sans rien dire.
+- En développement seulement, `window.clan` donne accès à la partie pour les essais.

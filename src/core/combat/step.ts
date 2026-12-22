@@ -284,9 +284,9 @@ function acquire(ctx: SimContext, m: MissionState, u: Unit): number | null {
   return best;
 }
 
-/** Plus de menace : on recharge un chargeur à moitié vide. */
+/** Plus de menace : on recharge un chargeur à moitié vide. Vide, on n'attend pas le calme. */
 function calmReload(ctx: SimContext, u: Unit): void {
-  if (WEAPONS[u.weapon.id].melee || ctx.state.time.now < mem(u).dangerUntil) return;
+  if (WEAPONS[u.weapon.id].melee || (u.weapon.ammo > 0 && ctx.state.time.now < mem(u).dangerUntil)) return;
   if (u.weapon.ammo * 2 < u.weapon.magSize) startReload(ctx, u);
 }
 

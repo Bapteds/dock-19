@@ -9,7 +9,7 @@ import { Combat } from './combat';
 import { handleEvents } from './events';
 import { AttackAlert, Hideout } from './hideout';
 import { createInput, togglePause } from './input';
-import { Loading, Menu, SaveWarning } from './menu';
+import { Loading, Menu, SaveWarning, showOffline } from './menu';
 import { createOverlay } from './overlay';
 import { Modals } from './parts';
 import { Report } from './report';
@@ -122,6 +122,7 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
       overlay.frame(frame);
     },
     notify(message) { store.set({ saveError: message }); },
+    showOffline,
     dispose() {
       input.dispose();
       overlay.dispose();

@@ -272,7 +272,7 @@ export const BANLIEUE: MapDef = {
     },
     idleSpots: [
       { pos: { x: 6.5, z: 9.5 }, heading: 0.6 }, { pos: { x: 9.5, z: 9.5 }, heading: -0.6 },
-      { pos: { x: 8, z: 8.2 }, heading: 0 }, { pos: { x: 5.5, z: 13.5 }, heading: 0.4 },
+      { pos: { x: 8, z: 8.2 }, heading: 0 }, { pos: { x: 8, z: 13.6 }, heading: 0.2 },
       { pos: { x: 11.5, z: 13.5 }, heading: -0.4 }, { pos: { x: 3.5, z: 13.2 }, heading: 0.2 },
     ],
   },

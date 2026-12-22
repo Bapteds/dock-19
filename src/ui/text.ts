@@ -42,6 +42,7 @@ export const REASONS: Record<RejectReason, string> = {
   objet_incompatible: 'Ne va pas à cet emplacement',
   objet_equipe: 'Objet porté : retire-le d\'abord',
   personne_dans_la_zone: 'Personne dans la zone de sortie',
+  equipe_hors_zone: 'Tous les hommes debout doivent être dans la zone de sortie',
   plus_de_munitions: 'Plus de munitions',
   inutile: 'Rien à faire ici',
 };

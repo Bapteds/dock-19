@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'preact/hooks';
 import { cellCenter, inRect, isActive, unitById } from '../core/query';
 import type { GameState, HitEstimate, Unit } from '../core/types';
 import { estimateHit } from '../core/combat';
+import { checkCommand } from '../core/sim';
 import { coverAt, objectiveText } from '../core/world';
 import { COMBAT, ENEMIES, GEAR, MEN, POLICE, WEAPONS } from '../data';
 import { Icon, Portrait } from './icons';
@@ -11,7 +12,7 @@ import { openPauseMenu } from './menu';
 import { ORDERS, activeTeam, intentAt, isPanicked, orderBlocked, resolveOrder, select, selected, team, triggerOrder, type OrderDef } from './orders';
 import { Bar, Button, Plaque, confirmModal } from './parts';
 import { store, useGame, useMission } from './store';
-import { BODY, COVER_NAMES, MISSION_NAMES, STAGES, clock, dec, int, missionTitle, pct } from './text';
+import { BODY, COVER_NAMES, MISSION_NAMES, REASONS, STAGES, clock, dec, int, missionTitle, pct } from './text';
 
 const selKey = () => store.api.view.selectedUnitIds.join();
 
@@ -128,6 +129,8 @@ function Mission() {
   const inside = standing.filter((u) => inRect(u.pos, m.exitZone));
   // Même règle que `world` : à terre dans la zone, ou porté par un homme qui y est, il est sauvé.
   const lost = squad.filter((u) => u.life === 'a_terre' && !inRect(u.pos, m.exitZone) && !inside.some((x) => x.id === u.carriedBy));
+  // Au braquage, tous les hommes debout doivent être sortis ; la raison s'affiche sous le bouton.
+  const why = checkCommand(store.api.getState()!, { type: 'extract' });
   const leave = () => {
     const robbed = m.kind === 'braquage' && m.objectives.some((o) => o.id === 'ouvrir_caisse' && o.done);
     confirmModal({
@@ -164,7 +167,7 @@ function Mission() {
         {m.loot.items.map((i) => <i key={i.id} class={`pastille r-${i.rarity}`} title={i.rarity} />)}
       </p>
       {inside.length > 0 && m.elapsed > 3 && (m.stage !== 'approche' || m.loot.money > 0) && (
-        <Button icon="fuir" onClick={leave} class={lost.length ? 'grave' : ''}>
+        <Button icon="fuir" onClick={leave} why={why && REASONS[why]} class={lost.length && !why ? 'grave' : ''}>
           {lost.length ? `Partir, ${lost.length} homme${lost.length > 1 ? 's' : ''} à terre perdu${lost.length > 1 ? 's' : ''}` : m.objectives.every((o) => o.done || o.optional || o.id === 'sortir') ? 'Partir maintenant' : 'Se replier'}
         </Button>
       )}
@@ -196,7 +199,7 @@ export function Heat() {
       </div>
       {coming !== null && <p class="arrivee">La police arrive dans <b class="chiffre">{clock(coming)}</b></p>}
       <small class="doux">
-        {s.phase === 'mission' && heat > 0 && unseenFor > POLICE.decay.unseenDelay ? 'Hors de vue : elle baisse'
+        {s.phase === 'mission' && heat > 0 && coming === null && unseenFor > POLICE.decay.unseenDelay ? 'Hors de vue : elle baisse'
           : next ? `Niveau ${next.level} à ${next.threshold}. Tirs, morts et témoins la font monter` : 'Sème la police pour la faire baisser'}
       </small>
     </div>

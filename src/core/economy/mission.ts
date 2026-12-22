@@ -12,6 +12,7 @@ import {
 } from '../types';
 import { addItem } from './items';
 import { changeLoyalty, gainXp, injure, removeMan } from './men';
+import { stepMilestones } from './milestones';
 import { gain } from './resources';
 
 type ManLine = MissionReport['men'][number];
@@ -20,13 +21,13 @@ const isDown = (unit: Unit) => unit.life === 'a_terre' || unit.life === 'mort';
 
 /**
  * Victimes déjà comptées, reconstruites depuis l'état au premier pas après un chargement.
- * Limite : un ennemi déjà à terre qui meurt exactement pendant ce premier pas compte deux fois.
+ * Toute mort passe d'abord par `unit_down` : un `unit_died` seul concerne quelqu'un déjà compté.
  */
 const countedDown = new WeakMap<MissionState, Set<EntityId>>();
 function downedBefore(ctx: SimContext, mission: MissionState): Set<EntityId> {
   let counted = countedDown.get(mission);
   if (!counted) {
-    const thisStep = new Set(ctx.events.flatMap((e) => (e.type === 'unit_down' || e.type === 'unit_died' ? [e.unitId] : [])));
+    const thisStep = new Set(ctx.events.flatMap((e) => (e.type === 'unit_down' ? [e.unitId] : [])));
     counted = new Set(mission.units.filter((u) => isDown(u) && !thisStep.has(u.id)).map((u) => u.id));
     countedDown.set(mission, counted);
   }
@@ -224,6 +225,8 @@ export function settleMission(ctx: SimContext): void {
   }
   report.heatGained = Math.round(report.heatGained);
   countOutcome(state, mission);
+  // Tout de suite : le bilan annonce les jalons atteints.
+  stepMilestones(ctx);
 }
 
 /** L'inventaire, le bilan et la mission figée ne partagent aucun objet. */

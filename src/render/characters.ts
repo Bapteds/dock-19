@@ -141,6 +141,8 @@ class Actor {
       next.clampWhenFinished = true;
       next.enabled = true;
       if (!ONCE.has(name) && !name.includes('Shoot')) next.time = ((this.input.id * 0.618) % 1) * clip.duration;
+      // Corps déjà au sol quand il apparaît (partie rechargée) : il ne retombe pas.
+      if (name === 'Death' && this.current === '') next.time = clip.duration - 0.001;
       next.play();
       if (this.action) next.crossFadeFrom(this.action, name === 'Death' ? 0.1 : 0.2, false);
       this.action = next;

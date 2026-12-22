@@ -74,7 +74,9 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
   if (witnesses) addHeat(ctx, witnesses, 'temoin');
 
   police.unseenFor = mission && seenByPolice(state, mission) ? 0 : police.unseenFor + ctx.dt;
-  if (police.heat > 0 && police.unseenFor >= POLICE.decay.unseenDelay) {
+  // Une patrouille en route ne fait pas demi-tour : la jauge ne baisse qu'après son passage.
+  const coming = typeof mission?.memo.police_a === 'number';
+  if (police.heat > 0 && !coming && police.unseenFor >= POLICE.decay.unseenDelay) {
     const rate = mission ? POLICE.decay.perSecondMission : POLICE.decay.perSecondHideout;
     addHeat(ctx, -rate * ctx.dt, 'baisse');
   }

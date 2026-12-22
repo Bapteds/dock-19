@@ -1,6 +1,7 @@
 /** Chargement, menu principal, réglages, aide, pause. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Settings } from '../app/api';
+import type { OfflineReport } from '../core/types';
 import { SaveError, type SaveInfo } from '../save';
 import { Icon } from './icons';
 import { Amounts, Button, confirmModal } from './parts';
@@ -28,14 +29,30 @@ function ago(at: number): string {
   return new Date(at).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long' });
 }
 
+export function showOffline({ seconds, gained }: OfflineReport): void {
+  if (!Object.values(gained).some((v) => v >= 1)) return;
+  store.openModal({
+    title: 'Pendant ton absence',
+    body: () => (
+      <>
+        <p>Les affaires ont tourné pendant <b class="chiffre">{clock(seconds)}</b>, au ralenti.</p>
+        <p class="gros"><Amounts value={gained} sign="+" /></p>
+        <div class="actions"><Button kind="plein" autoFocus onClick={() => store.closeModal()}>Reprendre les affaires</Button></div>
+      </>
+    ),
+  });
+}
+
+const latestSave = (): Promise<SaveInfo | null> => store.api.listSaves()
+  .then((all) => [...all].sort((a, b) => b.savedAt - a.savedAt)[0] ?? null)
+  .catch(() => null);
+
 export function Menu() {
   const [save, setSave] = useState<SaveInfo | null | 'attente'>('attente');
   const [busy, setBusy] = useState(false);
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
-    store.api.listSaves()
-      .then((all) => setSave([...all].sort((a, b) => b.savedAt - a.savedAt)[0] ?? null))
-      .catch(() => setSave(null));
+    latestSave().then(setSave);
   }, []);
   useEffect(() => { if (save !== 'attente') nav.current?.querySelector<HTMLElement>('button:not([aria-disabled])')?.focus(); }, [save]);
 
@@ -53,26 +70,15 @@ export function Menu() {
     const result = await store.api.continueGame();
     if (result.status === 'vide') setSave(null);
     if (result.status === 'illisible') unreadable(result.raw, start);
-    // `recovered` n'est pas encore dans `ContinueResult` : lu s'il est transmis.
-    if ((result as { recovered?: boolean }).recovered) {
+    if (result.status === 'ok' && result.recovered) {
       store.toast('Dernière sauvegarde illisible : partie reprise depuis la copie précédente.', 'mauvais');
     }
-    if (result.status === 'ok' && result.offline && Object.values(result.offline.gained).some((v) => v >= 1)) {
-      const { seconds, gained } = result.offline;
-      store.openModal({
-        title: 'Pendant ton absence',
-        body: () => (
-          <>
-            <p>Les affaires ont tourné pendant <b class="chiffre">{clock(seconds)}</b>, au ralenti.</p>
-            <p class="gros"><Amounts value={gained} sign="+" /></p>
-            <div class="actions"><Button kind="plein" autoFocus onClick={() => store.closeModal()}>Reprendre les affaires</Button></div>
-          </>
-        ),
-      });
-    }
+    if (result.status === 'ok' && result.offline) showOffline(result.offline);
   });
-  const fresh = () => {
-    if (!save || save === 'attente') { start(); return; }
+  const fresh = async () => {
+    // Relu au clic : la partie a pu naître dans un autre onglet.
+    const save = await latestSave();
+    if (!save) { start(); return; }
     confirmModal({
       title: 'Recommencer à zéro ?',
       text: save.unreadable ? 'Ta partie est abîmée. « Continuer » permet d\'en garder une copie avant de la remplacer.'
@@ -211,16 +217,16 @@ const saveFailed = (error: unknown): void => {
 };
 /** Reste affiché tant que le joueur n'a pas répondu : sa partie est en danger. */
 export function SaveWarning() {
-  const { saveError } = useLocal((l) => l.saveError);
+  const { saveError, screen } = useLocal((l) => `${l.saveError}|${l.screen}`);
   if (!saveError) return null;
   return (
     <div class="alerte" role="alert">
       <Icon id="alerte" />
-      <div><b>{saveError}</b><p>Garde cette page ouverte : la fermer ferait perdre tes derniers progrès.</p></div>
-      <Button onClick={() => {
+      <div><b>{saveError}</b><p>{screen === 'jeu' ? 'Garde cette page ouverte : la fermer ferait perdre tes derniers progrès.' : 'Tes derniers progrès n\'ont pas été enregistrés.'}</p></div>
+      {screen === 'jeu' && <Button onClick={() => {
         store.set({ saveError: null });
         store.api.saveNow().then(() => store.toast('Partie enregistrée', 'bon'), saveFailed);
-      }}>Réessayer</Button>
+      }}>Réessayer</Button>}
       <button type="button" class="rond" aria-label="Masquer" onClick={() => store.set({ saveError: null })}><Icon id="fermer" /></button>
     </div>
   );

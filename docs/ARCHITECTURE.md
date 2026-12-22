@@ -25,6 +25,11 @@ Un seul `GameState`, une seule carte, trois phases :
 - Commandes d'`economy`, `start_mission` et `pay_bribe` : en planque seulement.
 - Défense : lancer `start_mission` `defense` entre l'alerte et l'assaut. Assaut ignoré = rue perdue.
 - Fin : prise et défense finissent sur place. Braquage : tous les hommes debout dans `exitZone`, ou `extract`. Un homme à terre hors de la zone est abandonné et meurt, sauf en prise ou défense gagnée. Porté jusqu'à la zone, il est sauvé.
+- `extract` au braquage sert à partir sans les blessés à terre. Refus : `personne_dans_la_zone`, puis `equipe_hors_zone` tant qu'un homme debout peut encore rejoindre la zone. Un homme enfermé sans chemin ne bloque pas. L'interface grise le bouton avec la raison, via `checkCommand`.
+- En fin de mission, `world` peut passer en `mort` un homme à terre qui n'a pas été ramené.
+- En défense, `gang_broken` annule les vagues restantes.
+- La jauge de police ne baisse pas tant qu'une patrouille est en route (`mission.memo.police_a`).
+- `settleMission` finit par `stepMilestones` : le bilan annonce les jalons gagnés par la mission.
 
 ## Ordre d'un pas (`src/core/sim.ts`)
 1. `prevPos`, `prevHeading` copiés, `tick` et `now` avancés.
@@ -65,7 +70,7 @@ Exceptions par appel de fonction : `world` paie avec `economy.spend`, tire le bu
 | `world.coverAt` | ui, render (indicateur au survol) |
 | `sim.checkCommand` | ui, pour griser les boutons |
 | `economy.*Cost`, `businessOutput`, `maxMen`, `manStats`, `dismantleYield`, `xpForNextLevel`, `world.bribeCost` | ui |
-| `economy.applyOffline` | app, après chargement |
+| `economy.applyOffline` | app, après chargement et au retour en planque d'une absence de 60 s ou plus (onglet caché, veille). En mission, un retour met en pause, sans gain. |
 
 Déroulés à plusieurs :
 - **Ennemi** : `world` appelle `enemyStats`, `createAiState`, `createUnit`, tire `dropItem` selon `dropChance` (l'arme qu'il porte ; pour un `boss`, null, car `rollLoot('boss')` s'en charge), puis l'ajoute à `mission.units`.

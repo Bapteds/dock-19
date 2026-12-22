@@ -1,10 +1,10 @@
 /** Relie simulation, rendu, interface, son et sauvegarde. Propriétaire : integrateur. */
-import { createAudio } from '../audio';
+import { connectCamera, createAudio } from '../audio';
 import { applyOffline } from '../core/economy';
 import { createNewGame, createSim, type Sim } from '../core/sim';
 import { getMap } from '../core/world';
 import { createRenderer } from '../render';
-import { AUTOSAVE_SLOT, createAutosave, createSaveStore } from '../save';
+import { AUTOSAVE_SLOT, SaveError, createAutosave, createSaveStore } from '../save';
 import { createUi } from '../ui';
 import type { Frame, GameApi, Settings, ViewState } from './api';
 
@@ -12,6 +12,13 @@ const SETTINGS_KEY = 'clan.reglages';
 const DEFAULT_SETTINGS: Settings = {
   masterVolume: 0.8, sfxVolume: 1, musicVolume: 0.6, quality: 'haute', screenShake: true,
 };
+
+/** Trou entre deux images, en secondes : onglet caché ou ordinateur en veille. Au-delà, le jeu s'était arrêté. */
+const GAP_PAUSE = 2;
+const GAP_OFFLINE = 60;
+
+const saveMessage = (error: unknown): string =>
+  error instanceof SaveError ? error.message : 'Sauvegarde impossible : le navigateur refuse d\'écrire.';
 
 function loadSettings(): Settings {
   try {
@@ -25,6 +32,7 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
   const map = getMap();
   const store = createSaveStore();
   const renderer = createRenderer(canvas);
+  connectCamera(renderer.project);
   const audio = createAudio();
   const settings = loadSettings();
   const view: ViewState = {
@@ -50,6 +58,12 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
       }
     },
     async newGame() {
+      // L'interface a déjà demandé confirmation. Un stockage refusé n'empêche pas de jouer.
+      try {
+        await store.remove(AUTOSAVE_SLOT);
+      } catch (error) {
+        console.warn(error);
+      }
       resetView();
       sim = createSim(createNewGame(Math.floor(Math.random() * 2 ** 31)));
     },
@@ -60,16 +74,23 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
       const offline = applyOffline(loaded.file.state, away);
       resetView();
       sim = createSim(loaded.file.state);
-      return { status: 'ok', offline: offline.seconds > 0 ? offline : null };
+      return { status: 'ok', offline: offline.seconds >= GAP_OFFLINE ? offline : null, recovered: loaded.recovered ?? false };
     },
     async saveNow() {
       if (sim) await store.save(AUTOSAVE_SLOT, sim.state);
     },
     async quitToMenu() {
-      await api.saveNow();
+      let failure: unknown = null;
+      try {
+        await api.saveNow();
+      } catch (error) {
+        console.warn(error);
+        failure = error;
+      }
       sim = null;
       resetView();
       ui.showMenu();
+      if (failure) ui.notify(saveMessage(failure));
     },
     listSaves: () => store.list(),
   };
@@ -77,7 +98,7 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
   const ui = createUi(uiRoot, api);
   const autosave = createAutosave(store, () => sim?.state ?? null, (error) => {
     console.warn(error);
-    ui.notify('Sauvegarde impossible.');
+    ui.notify(saveMessage(error));
   });
 
   const resize = () => renderer.resize(innerWidth, innerHeight, Math.min(devicePixelRatio, 2));
@@ -90,10 +111,31 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
   await renderer.load((ratio) => ui.setLoading(ratio));
   ui.showMenu();
 
+  /** Retour après une absence. La sauvegarde faite au départ date de l'absence : rien n'est compté deux fois. */
+  const onReturn = (seconds: number) => {
+    if (!sim) return;
+    if (sim.state.phase === 'mission') {
+      if (!sim.state.time.paused) sim.dispatch({ type: 'set_paused', paused: true });
+    } else if (sim.state.phase === 'planque' && seconds >= GAP_OFFLINE) {
+      const report = applyOffline(sim.state, seconds);
+      void autosave.flush();
+      ui.showOffline(report);
+    }
+  };
+
+  // Pour jouer et mesurer depuis la console, en développement seulement.
+  if (import.meta.env.DEV) Object.assign(window, { clan: { api, renderer, store, sim: () => sim } });
+
   let last = performance.now();
+  // `performance.now()` peut s'arrêter pendant la veille : l'absence se mesure à l'horloge.
+  let lastWall = Date.now();
   const loop = (now: number) => {
     const realDt = Math.min((now - last) / 1000, 0.25);
     last = now;
+    const wall = Date.now();
+    const gap = (wall - lastWall) / 1000;
+    lastWall = wall;
+    if (gap >= GAP_PAUSE) onReturn(gap);
     let frame: Frame | null = null;
     if (sim) {
       const events = sim.update(realDt);

@@ -8,6 +8,7 @@ import {
   type MissionOutcome, type MissionStage, type MissionState, type Objective, type ObjectiveId, type RejectReason,
   type SimContext, type StreetId, type Unit, type Vec2, type WorldCommand,
 } from '../types';
+import { findPath } from './geometry';
 import { BANLIEUE } from './map';
 import { addHeat, raiseAlarm, stepPolice } from './police';
 import { spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
@@ -462,8 +463,18 @@ function checkEnd(ctx: SimContext, mission: MissionState): void {
 export function checkExtract(state: GameState): RejectReason | null {
   const mission = state.mission;
   if (!mission || mission.outcome) return 'mauvaise_phase';
-  return mission.units.some((u) => u.faction === 'equipe' && isActive(u) && inRect(u.pos, mission.exitZone))
-    ? null : 'personne_dans_la_zone';
+  const standing = mission.units.filter((u) => u.faction === 'equipe' && isActive(u));
+  const outside = standing.filter((u) => !inRect(u.pos, mission.exitZone));
+  if (outside.length === standing.length) return 'personne_dans_la_zone';
+  // Au braquage, un seul homme sorti ne sauve pas les autres : tous ceux qui tiennent debout doivent être là.
+  // Un homme enfermé, sans aucun chemin vers la sortie, ne bloque pas le départ.
+  const exit = rectCenter(mission.exitZone);
+  const canLeave = (u: Unit) => {
+    // `findPath` s'arrête au plus près quand le point est inaccessible : on vérifie où il mène.
+    const end = findPath(state, BANLIEUE, u.pos, exit)?.at(-1);
+    return !!end && inRect(end, mission.exitZone);
+  };
+  return mission.kind === 'braquage' && outside.some(canLeave) ? 'equipe_hors_zone' : null;
 }
 
 export function extract(ctx: SimContext): void {

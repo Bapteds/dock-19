@@ -690,7 +690,10 @@ export type Command =
   | { type: 'set_fire_mode'; unitIds: EntityId[] | 'equipe'; mode: FireMode }
   // world
   | { type: 'start_mission'; kind: MissionKind; streetId: StreetId; manIds: EntityId[] }
-  /** Termine tout de suite avec les hommes présents dans `exitZone` ; les autres sont abandonnés. */
+  /**
+   * Termine tout de suite. Les hommes à terre restés hors de `exitZone` meurent.
+   * Braquage : seulement quand tous les hommes debout y sont. Prise, défense : dès qu'un homme y est.
+   */
   | { type: 'extract' }
   | { type: 'pay_bribe' }
   // economy
@@ -719,7 +722,7 @@ export type RejectReason =
   | 'dortoir_plein' | 'homme_indisponible' | 'equipe_invalide' | 'rue_non_tenue'
   | 'rue_deja_tenue' | 'emplacement_occupe' | 'deja_construit' | 'pas_encore_disponible'
   | 'objet_incompatible' | 'objet_equipe' | 'personne_dans_la_zone' | 'plus_de_munitions'
-  | 'inutile';
+  | 'equipe_hors_zone' | 'inutile';
 
 // ---------------------------------------------------------------------------
 // Événements : sorties ponctuelles pour le rendu, l'interface, le son,

@@ -104,7 +104,8 @@ export interface GameApi {
   listSaves(): Promise<SaveInfo[]>;
 }
 export type ContinueResult =
-  | { status: 'ok'; offline: OfflineReport | null }
+  /** `recovered` : la dernière sauvegarde était illisible, ceci est la copie précédente. */
+  | { status: 'ok'; offline: OfflineReport | null; recovered: boolean }
   | { status: 'vide' }
   | { status: 'illisible'; raw: string; error: string };
 
@@ -116,5 +117,7 @@ export interface Ui {
   update(frame: Frame | null): void;
   /** Erreur à montrer au joueur (sauvegarde impossible...). */
   notify(message: string): void;
+  /** Gains de l'absence, après un chargement ou un long passage en arrière-plan. Sans gain, n'affiche rien. */
+  showOffline(report: OfflineReport): void;
   dispose(): void;
 }

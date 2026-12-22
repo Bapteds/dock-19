@@ -8,7 +8,9 @@ import { store, useGame } from './store';
 import { MISSION_NAMES, OUTCOMES, clock, int, itemData, lossText, many, missionTitle, signed } from './text';
 
 const FATES = { indemne: 'Indemne', blesse: 'Blessé léger', blesse_grave: 'Blessé grave', mort: 'Mort' } as const;
-const ACTION_ICONS: Record<MissionReport['actions'][number]['kind'], IconId> = { braquage: 'argent', prise: 'jalons', defense: 'couvrir' };
+const ACTION_ICONS: Record<MissionReport['actions'][number]['kind'], IconId> = { braquage: 'argent', prise: 'jalons', defense: 'couvrir',
+  racket: 'argent', fourgon: 'coffre', entrepot: 'stock', bijouterie: 'coffre', livraison: 'stock',
+};
 const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const delayOf = (item: Item): number => 420 + RARITY_IDS.indexOf(item.rarity) * 230;
 

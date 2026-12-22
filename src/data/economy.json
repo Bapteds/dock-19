@@ -1,7 +1,4 @@
 {
-  "start": {
-    "resources": { "money": 150, "materials": 20, "influence": 0, "parts": 0 },
-    "unlocks": ["prise_rue", "rue_acacias"]
-  },
-  "offline": { "rate": 0.5, "maxHours": 8 }
+  "start": {"resources": {"money": 150, "materials": 20, "influence": 0, "parts": 0}, "unlocks": ["prise_rue", "rue_acacias", "quai_brumes", "boulevard_lumiere", "racket"]},
+  "offline": {"rate": 0.5, "maxHours": 8}
 }

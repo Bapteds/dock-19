@@ -1,9 +1,9 @@
 /** Balade en ville : bandeau, risques de l'action en cours, boutons du lieu où se trouve l'équipe. */
 import type { ComponentChildren } from 'preact';
 import { businessOutput, businessUpgradeCost } from '../core/economy';
-import { inRect, isActive } from '../core/query';
+import { content, inRect, isActive } from '../core/query';
 import { checkCommand } from '../core/sim';
-import { BUSINESS_IDS, type ContainerKind, type GameState, type MissionState, type Place, type StreetId } from '../core/types';
+import { type ContainerKind, type GameState, type MissionState, type Place, type StreetId } from '../core/types';
 import { BUSINESS, MISSIONS, STREETS } from '../data';
 import { manLine } from './hideout';
 import { Icon, Portrait } from './icons';
@@ -170,7 +170,7 @@ function Local({ s, id }: { s: GameState; id: StreetId }) {
       </Spot>
     );
   }
-  const offers = BUSINESS_IDS.filter((x) => s.businesses[x].level === 0);
+  const offers = content(store.api.map).businesses.filter((x) => s.businesses[x].level === 0);
   return (
     <Spot name="Local vide" tone="equipe" note={offers.length ? 'Un seul business par rue' : 'Tes business sont déjà tous installés'}>
       {offers.map((x, i) => {

@@ -423,8 +423,10 @@ export const SOUNDS = {
 export type SoundId = keyof typeof SOUNDS;
 export const SOUND_IDS = Object.keys(SOUNDS) as SoundId[];
 
-export const SHOT_SOUND: Record<Exclude<WeaponId, 'batte'>, SoundId> = {
+export const SHOT_SOUND: Record<Exclude<WeaponId, 'batte' | 'couteau'>, SoundId> = {
   pistolet: 'tir_pistolet', fusil_pompe: 'tir_fusil_pompe', pm: 'tir_pm',
+  // Provisoire, dev-son leur donne une voix.
+  fusil_assaut: 'tir_pm', precision: 'tir_fusil_pompe', revolver: 'tir_pistolet',
 };
 export const LOOT_SOUND: Record<RarityId, SoundId> = {
   commun: 'butin_commun', inhabituel: 'butin_inhabituel', rare: 'butin_rare',

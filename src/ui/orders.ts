@@ -121,6 +121,10 @@ export function orderAt(kind: PendingId, pick: PickResult, run = false): boolean
       send(units, { type: 'ramasser', containerId: box.id });
       return true;
     }
+    case 'monter':
+      if (pick.vehicle == null) return false;
+      send(units, { type: 'monter', vehicle: pick.vehicle });
+      return true;
   }
 }
 

@@ -1,7 +1,7 @@
 /** Le gang : garde, ronde, enquête, combat, moral collectif et renforts. */
 import { AI, ENEMIES } from '../../data';
 import { distance, frontOf, headingTo, inRect, rectCenter, toCell, unitById } from '../query';
-import { STREET_IDS, type AiRole, type Front, type CellRect, type StreetId, type Vec2 } from '../types';
+import type { AiRole, Front, CellRect, StreetId, Vec2 } from '../types';
 import { isWalkable } from '../world';
 import {
   type AiUnit, type Brain, alliesOf, attacked, bark, contested, dig, face, getPoint, goTo, hold, inTown, knownThreats, num, pause, profile,
@@ -214,7 +214,7 @@ function combZone(b: Brain, u: AiUnit, zone: CellRect): Vec2 {
 /** Moral collectif, appel de renforts, débandade. À chaque pas. */
 export function stepMorale(b: Brain): void {
   if (!inTown(b)) stepFront(b, b.mission.streetId);
-  else for (const id of STREET_IDS) stepFront(b, id);
+  else for (const id of b.ctx.map.streetIds) stepFront(b, id);
 }
 /** Une mission n'a qu'un front, avec tout le gang ; en ville, chaque rue a le sien. */
 function stepFront(b: Brain, streetId: StreetId): void {

@@ -69,3 +69,21 @@
 - Port et Centre-ville d'abord, Quartier d'affaires et Vieille ville plus tard.
 - La nuit reste permanente : Baptiste aime le design actuel. Seule la météo change.
 - Conduite de véhicules et police niveau 3, exclues de la V1, entrent en V2.
+
+## V2, socle
+- La Banlieue reste en haut à gauche, à ses coordonnées de la V1 : aucune sauvegarde à déplacer. Le Centre-ville est à l'est, le Port au sud sur toute la largeur.
+- À l'est de l'avenue, les rues de la Banlieue restent barrées aux voitures : leurs couvertures font l'équilibre de la V1. La circulation y passe seulement à l'ouest.
+- Une seule voiture au départ, choisie parmi 2 gardées. Seule la planque a un garage ; un relais peut y envoyer la voiture de retour.
+- Le butin suit l'équipe, il ne se charge pas à la main dans le coffre. Le coffre d'une voiture volée contient parfois une surprise.
+- Les relais s'ouvrent seuls et gratuitement avec la rue. Ni construction, ni amélioration.
+- Quartier contrôlé : chef battu et au moins une rue tenue. Une ancienne partie qui tient la rue de la Gare contrôle déjà la Banlieue.
+- Les deux premières rues hors Banlieue (Quai des Brumes, Boulevard Lumière) sont ouvertes dès le départ : leur difficulté suffit à les garder pour plus tard, et les 8 jalons de la V1 ne changent pas.
+- Les nouvelles actions se lancent seulement en ville, jamais du menu.
+- 7 commerces à racketter, épicerie comprise, un ou deux par rue du Port et du Centre.
+- Les nouvelles armes ne sortent pas dans le butin de la Banlieue : l'équilibre de la V1 est gardé. Chaque quartier a les siennes.
+- Dortoir niveau 5 : 8 hommes au lieu de 6. Les niveaux 1 à 4 ne changent pas.
+- Police niveau 3 : données prêtes, mais plafond laissé à 2 tant que son comportement n'est pas écrit.
+- Le contenu de la V2 reste caché tant que la grande carte n'est pas en jeu.
+- Météo, événements et guerre des gangs vont à `dev-sauvegarde`, dont la charge est faible ; la circulation à `dev-combat`, la foule à `dev-economie`.
+- Direction visuelle : casino or et violet, le rose est pris par le bar ; `famille_1` porte un chapeau clair pour ne pas ressembler à `homme_main_1` ; `docker_1` porte un bonnet à la place de la crête. Pas de parapluie.
+- La foule est allégée au chargement par le rendu. Les modèles `foule_*` ne sont faits que si ce résultat est laid.

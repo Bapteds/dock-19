@@ -1,0 +1,9 @@
+{
+  "epicerie": {"name": "Épicerie de nuit", "incomePerMinute": 2},
+  "cantine": {"name": "Cantine du Port", "incomePerMinute": 2.5},
+  "bar_marins": {"name": "Bar des Marins", "incomePerMinute": 3},
+  "tailleur": {"name": "Tailleur", "incomePerMinute": 3.5},
+  "horloger": {"name": "Horloger", "incomePerMinute": 4},
+  "fleuriste": {"name": "Fleuriste", "incomePerMinute": 2.5},
+  "kiosque": {"name": "Kiosque à journaux", "incomePerMinute": 2}
+}

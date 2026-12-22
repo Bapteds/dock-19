@@ -6,8 +6,8 @@ import { COMBAT } from '../../data';
 import { isActive } from '../query';
 import type { Cell, CellKind, CellRect, CoverLevel, GameState, MapDef, MissionState, Vec2 } from '../types';
 
-/** 0 libre, 1 basse, 2 haute, 3 mur. */
-const CODE: Record<CellKind, number> = { libre: 0, basse: 1, haute: 2, mur: 3 };
+/** 0 libre, 1 basse, 2 haute, 3 mur. L'eau arrête la marche et laisse voir ; `dev-monde` lui donne son code avec la grande carte (pas de couverture). */
+const CODE: Record<CellKind, number> = { libre: 0, basse: 1, haute: 2, mur: 3, eau: 1 };
 /** Demi-largeur d'un homme, pour lisser les chemins sans frotter les murs. */
 const BODY_RADIUS = 0.3;
 const EPS = 1e-9;

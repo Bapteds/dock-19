@@ -1,0 +1,5 @@
+{
+  "frappes": {"name": "Les petites frappes", "crest": "batte", "groupRadius": 0, "preferredRangeMult": 1, "ai": {}},
+  "dockers": {"name": "Les Dockers", "crest": "crochet", "groupRadius": 6, "preferredRangeMult": 0.8, "ai": {"flankChance": 0.12, "suppressChance": 0.35, "retreatHpFraction": 0.2, "gangBreakThreshold": 60}},
+  "famille": {"name": "La Famille", "crest": "chapeau", "groupRadius": 0, "preferredRangeMult": 1.3, "ai": {"flankChance": 0.2, "suppressChance": 0.2, "retreatHpFraction": 0.4, "gangBreakThreshold": 62}}
+}

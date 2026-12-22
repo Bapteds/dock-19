@@ -1,10 +1,9 @@
 /** Gestion entre deux missions : ressources, conseils, ville, planque, jalons. */
 import type { ComponentChildren } from 'preact';
 import { businessOutput, businessUpgradeCost, isManAvailable, manStats, maxMen, roomUpgradeCost } from '../core/economy';
-import { itemById, rectCenter } from '../core/query';
+import { content, itemById, rectCenter } from '../core/query';
 import { checkCommand } from '../core/sim';
 import {
-  BUSINESS_IDS, MILESTONE_IDS, ROOM_IDS, STREET_IDS,
   type BusinessId, type GameState, type Man, type MissionKind, type RoomId, type StreetId,
 } from '../core/types';
 import { bribeCost } from '../core/world';
@@ -60,9 +59,13 @@ export function PanelHead({ title, children, back }: { title: ComponentChildren;
   );
 }
 
+/** Seulement ce qui existe sur la carte. */
+const streetIds = () => store.api.map.streetIds;
+const shown = () => content(store.api.map);
+
 function badge(s: GameState, id: PanelId): number {
-  if (id === 'jalons') return MILESTONE_IDS.filter((m) => s.milestones[m].status === 'atteint').length;
-  if (id === 'ville') return STREET_IDS.filter((x) => s.streets[x].attack?.warned).length;
+  if (id === 'jalons') return shown().milestones.filter((m) => s.milestones[m].status === 'atteint').length;
+  if (id === 'ville') return streetIds().filter((x) => s.streets[x].attack?.warned).length;
   return 0;
 }
 function Tab({ id, index }: { id: PanelId; index: number }) {
@@ -139,27 +142,27 @@ function tips(s: GameState): Tip[] {
   const out: Tip[] = [];
   const show = (panel: PanelId) => () => { store.sound('ouvre'); store.set({ panel, prep: null }); };
   const ready = s.men.filter((m) => isManAvailable(s, m.id)).map((m) => m.id);
-  for (const id of MILESTONE_IDS) {
+  for (const id of shown().milestones) {
     if (s.milestones[id].status === 'atteint') out.push({ id, text: 'Toucher ta récompense', detail: MILESTONES[id].name, go: show('jalons') });
   }
   if (!checkCommand(s, { type: 'collect', businessId: null })) {
-    const total = BUSINESS_IDS.reduce((n, id) => n + s.businesses[id].stored.money, 0);
+    const total = shown().businesses.reduce((n, id) => n + s.businesses[id].stored.money, 0);
     out.push({ id: 'recolte', text: 'Récolter les business', detail: `${money(total)} en attente`, key: 'R', go: () => { store.sound('valide'); store.dispatch({ type: 'collect', businessId: null }); } });
   }
   const recruit = s.recruits.find((r) => !checkCommand(s, { type: 'recruit', manId: r.man.id }));
   if (recruit) out.push({ id: 'recrue', text: 'Recruter un homme', detail: `Dès ${money(Math.min(...s.recruits.map((r) => r.cost.money)))}`, go: show('hommes') });
-  const lot = STREET_IDS.find((x) => BUSINESS_IDS.some((b) => !checkCommand(s, { type: 'build_business', businessId: b, streetId: x })));
+  const lot = streetIds().find((x) => shown().businesses.some((b) => !checkCommand(s, { type: 'build_business', businessId: b, streetId: x })));
   if (lot) out.push({ id: 'local', text: 'Ouvrir un business', detail: STREETS[lot].name, go: show('ville') });
   if (!ready.length) out.push({ id: 'repos', text: 'Attendre un rétablissement', detail: 'Toute l\'équipe est blessée', go: show('hommes') });
   else {
     const heist = { type: 'start_mission', kind: 'braquage', streetId: heistStreet(), manIds: ready } as const;
     if (!checkCommand(s, heist)) out.push({ id: 'braquage', text: 'Braquer l\'épicerie de nuit', detail: 'De l\'argent vite gagné', go: () => openPrep('braquage', heistStreet()) });
-    const street = STREET_IDS.find((x) => !checkCommand(s, { type: 'start_mission', kind: 'prise', streetId: x, manIds: ready }));
+    const street = streetIds().find((x) => !checkCommand(s, { type: 'start_mission', kind: 'prise', streetId: x, manIds: ready }));
     if (street) out.push({ id: 'rue', text: `Prendre la ${STREETS[street].name.replace(/^Rue/, 'rue')}`, detail: `${money(STREETS[street].incomePerMinute)} par minute`, go: () => openPrep('prise', street) });
   }
-  const room = ROOM_IDS.find((r) => !checkCommand(s, { type: 'upgrade_room', roomId: r }));
+  const room = shown().rooms.find((r) => !checkCommand(s, { type: 'upgrade_room', roomId: r }));
   if (room) out.push({ id: 'piece', text: s.rooms[room].level ? `Améliorer : ${HIDEOUT.rooms[room].name.toLowerCase()}` : `Construire : ${HIDEOUT.rooms[room].name.toLowerCase()}`, detail: HIDEOUT.rooms[room].description, go: show('planque') });
-  const urgent = STREET_IDS.some((x) => s.streets[x].attack?.warned);
+  const urgent = streetIds().some((x) => s.streets[x].attack?.warned);
   if (urgent || !ready.length) return out.slice(0, 3);
   return [...out.slice(0, 2), { id: 'balade', text: 'Sortir en ville', detail: 'Balade libre, tu décides sur place', go: openStroll }];
 }
@@ -208,7 +211,7 @@ function City() {
           <div class="cote"><p class="doux">La caisse suffit. Le coffre donne toujours un objet.</p>
             <Button onClick={() => openPrep('braquage', heistStreet())} why={wait > 0 ? `L'épicier se méfie encore ${clock(wait)}` : null}>Préparer le braquage</Button></div>
         </article>
-        {STREET_IDS.map((id) => <Street key={id} s={s} id={id} />)}
+        {streetIds().map((id) => <Street key={id} s={s} id={id} />)}
       </div>
     </>
   );
@@ -217,7 +220,7 @@ function Street({ s, id }: { s: GameState; id: StreetId }) {
   const street = s.streets[id];
   const data = STREETS[id];
   const mine = street.owner === 'joueur';
-  const installed = BUSINESS_IDS.find((b) => s.businesses[b].streetId === id && s.businesses[b].level > 0);
+  const installed = shown().businesses.find((b) => s.businesses[b].streetId === id && s.businesses[b].level > 0);
   const attack = street.attack?.warned ? street.attack.at - s.time.now : null;
   return (
     <article class={`carte rang ${attack !== null ? 'menacee' : ''}`}>
@@ -241,7 +244,7 @@ function Street({ s, id }: { s: GameState; id: StreetId }) {
       {mine && !installed && (
         <div class="local">
           <h3>Local vide</h3>
-          {BUSINESS_IDS.filter((b) => s.businesses[b].level === 0).map((b) => {
+          {shown().businesses.filter((b) => s.businesses[b].level === 0).map((b) => {
             const cost = businessUpgradeCost(s, b);
             const command = { type: 'build_business', businessId: b, streetId: id } as const;
             return (
@@ -253,7 +256,7 @@ function Street({ s, id }: { s: GameState; id: StreetId }) {
               </div>
             );
           })}
-          {BUSINESS_IDS.every((b) => s.businesses[b].level > 0) && <p class="doux">Tous tes business sont déjà installés.</p>}
+          {shown().businesses.every((b) => s.businesses[b].level > 0) && <p class="doux">Tous tes business sont déjà installés.</p>}
         </div>
       )}
     </article>
@@ -306,6 +309,8 @@ function Prep() {
     braquage: ['Entrer sans bruit : personne ne sait encore', 'Vider la caisse, et le coffre si tu oses', 'Ramener tout le monde à la sortie'],
     prise: [`Prendre la zone et la tenir ${MISSIONS.prise.holdTime} secondes`, 'Éliminer tout le gang est facultatif', 'Rue prise : tout le butin restant est pour toi'],
     defense: [`Repousser ${MISSIONS.defense.waves} vagues`, 'Garder au moins un homme debout'],
+    // Les actions de la V2 se lancent en ville, jamais d'ici.
+    racket: [], fourgon: [], entrepot: [], bijouterie: [], livraison: [],
   }[kind];
   const attack = s.streets[streetId].attack;
   const difficulty = kind === 'braquage' ? 1 : street.difficulty;
@@ -316,7 +321,7 @@ function Prep() {
       <div class="defile">
         {!stroll && <Place id={kind === 'braquage' ? 'epicerie' : streetId} class="grand" />}
         <div class="prep-lieu"><Plaque tone={kind === 'defense' ? 'equipe' : kind === 'prise' ? 'gang' : ''}>{missionTitle(kind, streetId)}</Plaque>
-          {!stroll && <span>{['Facile', 'Sérieux', 'Dangereux'][difficulty - 1]} <Difficulty value={difficulty} /></span>}</div>
+          {!stroll && <span>{['Facile', 'Sérieux', 'Dangereux'][Math.min(difficulty, 3) - 1]} <Difficulty value={difficulty} /></span>}</div>
         <ol class={`etapes ${stroll ? 'libres' : ''}`}>{steps.map((x) => <li key={x}>{x}</li>)}</ol>
         <dl class="valeurs">
           {!stroll && <div><dt>En face</dt><dd>{squadText(enemies)}{kind === 'defense' && ' par vague'}</dd></div>}
@@ -380,6 +385,8 @@ function roomEffects(id: RoomId, level: number): { name: string; value: string }
     const d = HIDEOUT.rooms.atelier;
     return [{ name: 'Pièces au démontage', value: `×\u00a0${dec(d.partsMultByLevel[level]!)}` }, { name: 'Prix d\'une relance', value: pct(d.rerollCostMultByLevel[level]!) }];
   }
+  if (id === 'armurerie') return [{ name: 'Réserve de munitions', value: pct(HIDEOUT.rooms.armurerie.reserveMultByLevel[level]!) }];
+  if (id === 'bureau') return [{ name: 'Argent des affaires', value: pct(HIDEOUT.rooms.bureau.incomeMultByLevel[level]!) }];
   return [{ name: 'Temps de guérison', value: pct(HIDEOUT.rooms.infirmerie.injuryTimeMultByLevel[level]!) }];
 }
 function Rooms() {
@@ -388,7 +395,7 @@ function Rooms() {
     <>
       <PanelHead title="La planque" />
       <div class="defile">
-        {ROOM_IDS.map((id) => {
+        {shown().rooms.map((id) => {
           const { level } = s.rooms[id];
           const cost = roomUpgradeCost(s, id);
           const command = { type: 'upgrade_room', roomId: id } as const;
@@ -421,17 +428,16 @@ function Rooms() {
 function Milestones() {
   const s = useGame(managementKey);
   const rank = { atteint: 0, en_cours: 1, recu: 2 };
-  const list = [...MILESTONE_IDS].sort((a, b) => rank[s.milestones[a].status] - rank[s.milestones[b].status]);
-  const done = MILESTONE_IDS.filter((id) => s.milestones[id].status === 'recu').length;
+  const list = [...shown().milestones].sort((a, b) => rank[s.milestones[a].status] - rank[s.milestones[b].status]);
+  const done = shown().milestones.filter((id) => s.milestones[id].status === 'recu').length;
   return (
     <>
-      <PanelHead title={<>Jalons <span class="chiffre doux">{done}/{MILESTONE_IDS.length}</span></>} />
+      <PanelHead title={<>Jalons <span class="chiffre doux">{done}/{shown().milestones.length}</span></>} />
       <div class="defile">
         {list.map((id) => {
           const m = MILESTONES[id];
           const { status } = s.milestones[id];
-          const value = m.stat === 'rues_tenues' ? STREET_IDS.filter((x) => s.streets[x].owner === 'joueur').length
-            : m.stat === 'hommes_max' ? s.men.length : s.stats[m.stat];
+          const value = m.stat === 'hommes_max' ? s.men.length : s.stats[m.stat];
           return (
             <article key={id} class={`carte jalon ${status}`}>
               <header><h3>{status === 'recu' && <Icon id="valide" />}{m.name}</h3>{status === 'en_cours' && <span class="chiffre">{int(Math.min(value, m.target))}/{m.target}</span>}</header>
@@ -456,7 +462,7 @@ function Milestones() {
 
 export function AttackAlert() {
   // En ville, la rue où l'on se trouve a déjà son décompte et son bouton en bas.
-  const read = (s: GameState) => STREET_IDS.filter((id) => s.streets[id].attack?.warned
+  const read = (s: GameState) => streetIds().filter((id) => s.streets[id].attack?.warned
     && (s.phase === 'planque' || (s.phase === 'mission' && s.mission?.sortie && !(s.mission.kind === 'defense' && s.mission.streetId === id) && nearby(s).threat?.streetId !== id)));
   const s = useGame((x) => read(x).map((id) => id + Math.ceil(x.streets[id].attack!.at - x.time.now)).join() + x.phase + (x.mission?.sortie?.actionStartedAt ?? ''));
   const { prep } = useLocal((l) => (l.prep ? `${l.prep.kind}${l.prep.streetId}` : null));

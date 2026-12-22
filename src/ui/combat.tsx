@@ -273,7 +273,8 @@ const PENDING: Record<string, string> = {
 const INTENTS: Record<string, string> = {
   tirer: 'tirer', soigner: 'soigner', porter: 'porter', ramasser: 'fouiller', aller: 'aller',
 };
-const CONTAINERS = { caisse_enregistreuse: 'Caisse enregistreuse', coffre_fort: 'Coffre-fort', caisse: 'Caisse', corps: 'Corps' } as const;
+const CONTAINERS = { caisse_enregistreuse: 'Caisse enregistreuse', coffre_fort: 'Coffre-fort', caisse: 'Caisse', corps: 'Corps',
+  vitrine_bijoux: 'Vitrine', caisse_contrebande: 'Contrebande', caisse_fonds: 'Transport de fonds' } as const;
 
 /** Tout ce qui fait monter ou baisser la chance, avec les nombres du combat. */
 function reasons(shooter: Unit, target: Unit, e: HitEstimate): { text: string; good: boolean }[] {

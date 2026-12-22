@@ -1,7 +1,7 @@
 /** Textes et formats français. */
-import { BONUSES, BUSINESS, ENEMIES, GEAR, HIDEOUT, MILESTONES, STREETS, WEAPONS, type SquadData } from '../data';
+import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, GEAR, HIDEOUT, MILESTONES, STREETS, WEAPONS, type SquadData } from '../data';
 import {
-  MILESTONE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId,
+  MILESTONE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId, type ProtectionId,
   type MissionKind, type MissionOutcome, type MissionStage, type RejectReason,
   type StatModId, type StatMods, type UnlockId, type WeaponId,
 } from '../core/types';
@@ -47,6 +47,9 @@ export const REASONS: Record<RejectReason, string> = {
   inutile: 'Rien à faire ici',
   hors_de_portee: 'Va d\'abord sur place',
   pas_au_calme: 'Pas tant que ça chauffe',
+  vehicule_plein: 'Plus de place à bord',
+  vehicule_hors_service: 'Ce véhicule ne roulera plus',
+  pas_au_volant: 'Personne de chez nous au volant',
 };
 export const ORDER_FAILED: Partial<Record<RejectReason, string>> = {
   introuvable: 'Cible perdue', inutile: 'Pas besoin', plus_de_munitions: 'À sec !', pas_encore_disponible: 'Impossible',
@@ -54,6 +57,7 @@ export const ORDER_FAILED: Partial<Record<RejectReason, string>> = {
 };
 
 const UNLOCK_NAMES: Partial<Record<UnlockId, string>> = {
+  racket: 'Racket', livraison: 'Livraison', entrepot_port: 'Entrepôt du Port', bijouterie: 'Bijouterie', garage_planque: 'Garage de la planque',
   recrutement: 'Recrutement', prise_rue: 'Prise de rue', pot_de_vin: 'Pots-de-vin', relance_bonus: 'Relance des bonus',
 };
 export function unlockName(id: UnlockId): string {
@@ -78,9 +82,11 @@ export function missing(state: GameState, cost: Cost): string {
 
 export const MISSION_NAMES: Record<MissionKind, string> = {
   sortie: 'Balade', braquage: 'Braquage', prise: 'Prise de rue', defense: 'Défense',
+  racket: ACTIONS.racket.name, fourgon: ACTIONS.fourgon.name, entrepot: ACTIONS.entrepot.name,
+  bijouterie: ACTIONS.bijouterie.name, livraison: ACTIONS.livraison.name,
 };
 export const missionTitle = (kind: MissionKind, street: keyof typeof STREETS): string =>
-  kind === 'sortie' ? 'La Banlieue' : kind === 'braquage' ? 'Épicerie de nuit' : STREETS[street].name;
+  kind === 'sortie' ? DISTRICTS[STREETS[street].district].name : kind === 'braquage' ? 'Épicerie de nuit' : STREETS[street].name;
 export const STAGES: Record<MissionStage, string> = {
   approche: 'Pas encore repérés', action: 'L\'alerte est donnée', fuite: 'Il faut sortir', terminee: 'Terminé',
 };
@@ -89,8 +95,13 @@ export const OUTCOMES: Record<MissionKind, Record<MissionOutcome, string>> = {
   braquage: { victoire: 'Coup réussi', repli: 'Repli', defaite: 'Débâcle' },
   prise: { victoire: 'La rue est à nous', repli: 'Repli', defaite: 'Débâcle' },
   defense: { victoire: 'Rue défendue', repli: 'Repli', defaite: 'Débâcle' },
+  racket: { victoire: 'Affaire conclue', repli: 'Il a refusé', defaite: 'Débâcle' },
+  fourgon: { victoire: 'Fourgon vidé', repli: 'Fourgon perdu', defaite: 'Débâcle' },
+  entrepot: { victoire: 'Entrepôt vidé', repli: 'Repli', defaite: 'Débâcle' },
+  bijouterie: { victoire: 'Coup réussi', repli: 'Repli', defaite: 'Débâcle' },
+  livraison: { victoire: 'Livré', repli: 'Livraison perdue', defaite: 'Débâcle' },
 };
-const COUNTS = ['', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six'];
+const COUNTS = ['', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit'];
 export const lossText = (n: number): string => `${COUNTS[n] ?? n} homme${n > 1 ? 's' : ''} perdu${n > 1 ? 's' : ''}`;
 export const BODY: Record<BodyPart, { name: string; effect: string }> = {
   jambe: { name: 'Jambe', effect: 'marche lentement' },
@@ -112,9 +123,10 @@ export const squadSize = (squad: SquadData): number => Object.values(squad).redu
 // --- Objets ------------------------------------------------------------------
 
 export const isWeapon = (id: ItemBaseId): id is WeaponId => id in WEAPONS;
+const isProtection = (id: ItemBaseId): id is ProtectionId => id in GEAR.protections;
 export function itemData(base: ItemBaseId): { name: string; description: string } {
   if (isWeapon(base)) return WEAPONS[base];
-  return base === 'gilet' ? GEAR.protections.gilet : GEAR.accessories[base];
+  return isProtection(base) ? GEAR.protections[base] : GEAR.accessories[base];
 }
 
 const MOD_NAMES: Record<StatModId, string> = {
@@ -163,14 +175,14 @@ export function itemStats(item: Item): StatLine[] {
     line('bruit', 'Bruit', noise, pct(noise), true);
     return lines;
   }
-  if (item.base === 'gilet') add(GEAR.protections.gilet.mods);
+  if (isProtection(item.base)) add(GEAR.protections[item.base].mods);
   else {
     const a = GEAR.accessories[item.base];
     add(a.mods);
-    line('uses', 'Utilisations', a.uses, int(a.uses));
+    if (a.uses) line('uses', 'Utilisations', a.uses, int(a.uses));
     if (a.throwRange) {
       line('portee', 'Portée de lancer', a.throwRange, `${a.throwRange} m`);
-      line('feu', 'Feu', a.damagePerSecond * a.duration, `${a.damagePerSecond} par s, ${a.duration} s`);
+      if (a.damagePerSecond) line('feu', 'Feu', a.damagePerSecond * a.duration, `${a.damagePerSecond} par s, ${a.duration} s`);
     }
   }
   for (const [id, v] of Object.entries(mods) as [StatModId, number][]) {

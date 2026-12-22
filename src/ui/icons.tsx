@@ -14,6 +14,13 @@ const ICONS = {
   batte: <path {...F} d="M20.5 2.2c1.5.3 1.8 1.5 1 2.8L10 16.5 5.7 20.2l-2-2L7.5 14 18.5 2.8c.6-.5 1.3-.7 2-.6zM2 20l2-1 1.2 1.2L4 22z" />,
   poings: <path {...F} d="M5 8h3V6h3v1h3V6h3v2h3v7l-3 5H9l-4-5zM8 10v3h1.5v-3zm3.5 0v3H13v-3zm3.5 0v3h1.5v-3z" />,
   gilet: <path {...F} d="M6 2h3c0 3 6 3 6 0h3v6c0 2 1 3 2 3v11H4V11c1 0 2-1 2-3zM7 14v5h4v-5zm6 0v5h4v-5z" />,
+  fusil_assaut: <path {...F} d="M1 10h5V8h9V7h2v1h6v2h-6v2h-3l2 7h-3.5l-2-7H9l-1 4H5l1-4H4l-2 3H1z" />,
+  precision: <path {...F} d="M1 11h7l1-2h1V7h7v2h-1.5l.5 1h7v1.6h-9L11 14H8.5L7.5 13H4l-2 3H1zM9 5h9v1.4H9z" />,
+  revolver: <path {...F} d="M2 7h20v3h-8v2.5l-1.5 1.5H9.5L7 20H3l3-8-3-2zM10 11v1.5h2V11z" />,
+  couteau: <path {...F} d="M22 3c-1 6-5 9-10 11l-2-2zM9.5 12.5l2 2L5 21l-2.5.5L3 19z" />,
+  gilet_lourd: <path {...F} d="M5 2h4c0 3 6 3 6 0h4v6c0 2 1 3 3 3v7h-3v4H5v-4H2v-7c2 0 3-1 3-3zM8 11v3h8v-3zm0 5v3h8v-3z" />,
+  fumigene: <path {...F} d="M8 9h8v13H8zM10 5h4v3h-4zM14 3h5v2h-5zM8 12v2h8v-2z" />,
+  bouclier: <path {...F} d="M4 2h16v16l-4 4H8l-4-4zM8 5v4h8V5zM4 12v2h16v-2z" />,
   trousse_soins: <path {...F} d="M8 6V3h8v3h6v15H2V6zm2 0h4V5h-4zm.5 3v3h-3v3h3v3h3v-3h3v-3h-3V9z" />,
   molotov: <path {...F} d="M12 1c2.5 2 2 4 .8 5H14v4l3 4v9H7v-9l3-4V6h1c-1-1.5-.5-3 1-5zM9 15v3h6v-3z" />,
   // Ressources.
@@ -22,6 +29,7 @@ const ICONS = {
   influence: <path {...S} d="M5 17l-2-9 5 4 4-7 4 7 5-4-2 9zM5 20.5h14" />,
   pieces: <><circle {...S} cx="12" cy="12" r="3" /><path {...S} d="M12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.2 2.2M16.2 16.2l2.2 2.2M18.4 5.6l-2.2 2.2M7.8 16.2l-2.2 2.2" /></>,
   // Ordres.
+  monter: <><path {...S} d="M3 16v-4l3-1 2-4h8l2 4 3 1v4z" /><circle {...S} cx="7.5" cy="17" r="1.8" /><circle {...S} cx="16.5" cy="17" r="1.8" /></>,
   aller: <path {...S} d="M4 12h14M13 6l6 6-6 6" />,
   couvrir: <path {...S} d="M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6z" />,
   tirer: <><circle {...S} cx="12" cy="12" r="6.5" /><path {...S} d="M12 2v6M12 16v6M2 12h6M16 12h6" /></>,

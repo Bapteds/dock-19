@@ -1,0 +1,20 @@
+{
+  "maxVehicles": 36,
+  "menuVehicles": 0,
+  "spawnMin": 45,
+  "spawnMax": 105,
+  "despawnDistance": 125,
+  "simpleBeyond": 55,
+  "follow": {"gap": 2.5, "headway": 1.1, "stopLine": 1.2},
+  "lights": {"green": 14, "orange": 2.5, "allRed": 1.5},
+  "crosswalk": {"lookAhead": 12, "stopBefore": 1.5, "pedestrianRange": 1.5},
+  "horn": {"after": 2.5, "every": 6},
+  "panic": {"radius": 26, "turnBackChance": 0.45, "abandonChance": 0.2, "speedMult": 1.4, "duration": 18},
+  "board": {"range": 1.8, "time": 0.6, "lockSkillPerLevel": 0.06, "carjackTime": 1.2},
+  "drive": {"clickSpeedMult": 0.85, "sidewalkMult": 0.6, "coastDrag": 0.6, "arriveRadius": 3, "cornerSpeed": 7, "exitMaxSpeed": 2},
+  "damage": {"smokeAt": 0.4, "bulletMult": 0.5, "crashMinSpeed": 5, "crashPerSpeed": 7, "burnTime": 7, "explosionRadius": 5, "explosionDamage": 110, "occupantCrashMult": 0.25},
+  "runOver": {"minSpeed": 3.5, "damagePerSpeed": 9, "downSpeed": 8, "civilianDodgeChance": 0.7},
+  "driveBy": {"accuracy": -0.18, "movingPerSpeed": -0.012, "twoHandedAccuracy": -0.08, "driverShoots": false},
+  "garage": {"size": 2, "disguiseCost": 150, "repairCostPerHp": 0.6, "sellMult": 0.6},
+  "tints": 8
+}

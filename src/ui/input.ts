@@ -244,7 +244,7 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
 const MISSED: Record<PendingId, string> = {
   aller: 'Vise le sol', couvrir: 'Vise le sol, près d\'un abri', tirer: 'Vise un ennemi visible',
   supprimer: 'Vise le sol ou un ennemi', lancer: 'Vise le sol ou un ennemi', soigner: 'Vise un de tes hommes',
-  porter: 'Vise un homme à terre', ramasser: 'Vise une caisse, un coffre ou un corps',
+  porter: 'Vise un homme à terre', ramasser: 'Vise une caisse, un coffre ou un corps', monter: 'Vise une voiture arrêtée',
 };
 
 export function togglePause(): void {

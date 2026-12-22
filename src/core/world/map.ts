@@ -10,11 +10,16 @@ import type {
   AssetId, BuildingPlacement, Cell, CellKind, CellRect, GroundKind, MapDef, MapObject, QuarterTurn,
   StreetDef, StreetId, Vec2,
 } from '../types';
+import { DISTRICT_PLAN, STREET_PLAN, type NewStreetId } from './plan';
+
+/** Rues de la V1, les seules construites sur cette carte. */
+type V1StreetId = Exclude<StreetId, NewStreetId>;
+const V1_STREETS: readonly V1StreetId[] = ['rue_acacias', 'rue_moulin', 'rue_gare'];
 
 const W = 94;
 const D = 90;
 /** Premier z de chaque rue : trottoir 3, route 8, trottoir 3. */
-const STREET_Z: Record<StreetId, number> = { rue_acacias: 12, rue_moulin: 38, rue_gare: 64 };
+const STREET_Z: Record<V1StreetId, number> = { rue_acacias: 12, rue_moulin: 38, rue_gare: 64 };
 
 function rectOf(asset: AssetId, cx: number, cz: number, rot: QuarterTurn): CellRect {
   const [w, d] = ASSETS[asset].cells;
@@ -76,7 +81,7 @@ type Placed = readonly [asset: AssetId, x: number, z: number, rot?: QuarterTurn]
  * Mobilier de chaque rue, z compté depuis son bord nord (0-2 trottoir, 3-10 route, 11-13 trottoir).
  * On roule à droite : vers -X (rot 3) sur la file nord, vers +X (rot 1) sur la file sud.
  */
-const FURNITURE: Record<StreetId, readonly Placed[]> = {
+const FURNITURE: Record<V1StreetId, readonly Placed[]> = {
   // Pavillons : beaucoup de couvertures basses, on avance de voiture en muret. Contournement par les jardins.
   rue_acacias: [
     ['voiture_a', 10, 3, 3], ['voiture_a', 22, 3, 3], ['voiture_a', 16, 9, 1], ['voiture_b', 29, 9, 1],
@@ -108,7 +113,7 @@ const FURNITURE: Record<StreetId, readonly Placed[]> = {
     ['muret', 76, 9, 1], ['muret', 82, 6, 1],
   ],
 };
-for (const id of Object.keys(STREET_Z) as StreetId[]) {
+for (const id of V1_STREETS) {
   for (const [asset, x, dz, rot] of FURNITURE[id]) object(asset, x, STREET_Z[id] + dz, rot);
 }
 /** Jardins, ruelles et cours, en cases de la carte : chaque passage garde au moins une case libre. */
@@ -197,7 +202,7 @@ interface StreetPlan {
   patrol: readonly Spot[];
   containers: readonly Spot[];
 }
-const PLANS: Record<StreetId, StreetPlan> = {
+const PLANS: Record<V1StreetId, StreetPlan> = {
   rue_acacias: {
     captureX: 66,
     enemies: [[72, 5], [61, 11], [69, 8], [76, 1], [74, 11], [79, 7], [84, 5], [88, 2]],
@@ -225,12 +230,12 @@ const PLANS: Record<StreetId, StreetPlan> = {
   },
 };
 
-function street(id: StreetId): StreetDef {
+function street(id: V1StreetId): StreetDef {
   const z = STREET_Z[id];
   const plan = PLANS[id];
   const at = ([x, dz]: Spot): Vec2 => ({ x: x + 0.5, z: z + dz + 0.5 });
   return {
-    id,
+    id, districtId: 'banlieue', band: { cx: 0, cz: z, w: W, d: 14 },
     // Une rangée de parcelles de chaque côté, pour contourner par les passages et les cours.
     area: { cx: 0, cz: z - 12, w: W, d: 38 },
     playerSpawn: { cx: 1, cz: z + 4, w: 4, d: 6 },
@@ -254,9 +259,29 @@ function street(id: StreetId): StreetDef {
   };
 }
 
+/** Rue prévue mais pas encore construite : emplacement définitif, sans personne ni décor. Absente de `streetIds`. */
+function planned(id: NewStreetId): StreetDef {
+  const { band, area, capture } = STREET_PLAN[id];
+  return {
+    id, districtId: DISTRICT_PLAN.port.streets.includes(id) ? 'port' : 'centre', band, area, captureZone: capture,
+    playerSpawn: STREET_PLAN[id].relay.entrance, exitZone: STREET_PLAN[id].relay.home,
+    enemySpawns: [], reinforcementSpawns: [], policeSpawns: [], policeCarSlots: [], roadblockSlots: [],
+    civilianSpawns: [], patrol: [], containerSpots: [],
+  };
+}
+
 export const BANLIEUE: MapDef = {
   id: 'banlieue', width: W, depth: D, cells, ground, buildings, objects, tiles,
-  streets: { rue_acacias: street('rue_acacias'), rue_moulin: street('rue_moulin'), rue_gare: street('rue_gare') },
+  streetIds: V1_STREETS,
+  streets: {
+    rue_acacias: street('rue_acacias'), rue_moulin: street('rue_moulin'), rue_gare: street('rue_gare'),
+    quai_brumes: planned('quai_brumes'), rue_docks: planned('rue_docks'), rue_conteneurs: planned('rue_conteneurs'),
+    boulevard_lumiere: planned('boulevard_lumiere'), rue_casino: planned('rue_casino'), place_marche: planned('place_marche'),
+  },
+  districts: [{
+    id: 'banlieue', rect: { cx: 0, cz: 0, w: W, d: D }, streetIds: [...V1_STREETS], gang: 'frappes', boss: 'chef', bossStreet: 'rue_gare',
+  }],
+  relays: [], sites: [], shops: [], roads: { lanes: [], junctions: [], crosswalks: [] }, water: [], walkSpots: [],
   heist: {
     buildingId: 'epicerie', streetId: 'rue_moulin',
     interior: { cx: 58, cz: 29, w: 10, d: 8 }, doors: DOORS,
@@ -270,11 +295,16 @@ export const BANLIEUE: MapDef = {
       dortoir: { cx: 1, cz: 1, w: 4, d: 10 },
       atelier: { cx: 6, cz: 1, w: 4, d: 6 },
       infirmerie: { cx: 11, cz: 1, w: 4, d: 10 },
+      armurerie: { cx: 6, cz: 7, w: 2, d: 3 },
+      bureau: { cx: 8, cz: 7, w: 2, d: 3 },
     },
     idleSpots: [
       { pos: { x: 6.5, z: 9.5 }, heading: 0.6 }, { pos: { x: 9.5, z: 9.5 }, heading: -0.6 },
       { pos: { x: 8, z: 8.2 }, heading: 0 }, { pos: { x: 8, z: 13.6 }, heading: 0.2 },
       { pos: { x: 11.5, z: 13.5 }, heading: -0.4 }, { pos: { x: 3.5, z: 13.2 }, heading: 0.2 },
     ],
+    // À droite de la planque, entre elle et le premier pavillon.
+    garageSlots: [{ pos: { x: 17.5, z: 3 }, heading: 0 }, { pos: { x: 17.5, z: 8.2 }, heading: 0 }],
+    vehicleSpawn: { pos: { x: 7, z: 20 }, heading: Math.PI / 2 },
   },
 };

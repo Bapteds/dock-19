@@ -76,6 +76,11 @@ export function checkEconomyCommand(state: GameState, command: EconomyCommand): 
       const { status } = state.milestones[command.milestoneId];
       return status === 'atteint' ? null : status === 'recu' ? 'inutile' : 'pas_encore_disponible';
     }
+    // V2, voitures gardées à la planque : à écrire par dev-economie.
+    case 'disguise_vehicle':
+    case 'repair_vehicle':
+    case 'sell_vehicle':
+      return state.garage.some((v) => v.id === command.vehicleId) ? 'pas_encore_disponible' : 'introuvable';
   }
 }
 

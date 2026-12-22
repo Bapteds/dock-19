@@ -17,7 +17,7 @@ export const TICK_RATE = 20;
 /** Durée d'un pas de simulation, en secondes. */
 export const TICK_DT = 1 / TICK_RATE;
 /** À augmenter à chaque changement de forme de `GameState` ; `src/save` écrit la migration. */
-export const SAVE_VERSION = 2;
+export const SAVE_VERSION = 3;
 
 // ---------------------------------------------------------------------------
 // Identifiants de contenu. Les clés de `src/data/*.json` sont exactement celles-ci.
@@ -38,16 +38,22 @@ export type TraitBehavior =
   | 'ne_part_jamais'; // ne quitte pas le clan, même sous le seuil de loyauté
 
 /** Armes équipables. */
-export const WEAPON_IDS = ['pistolet', 'fusil_pompe', 'pm', 'batte'] as const;
+export const WEAPON_IDS = [
+  'pistolet', 'fusil_pompe', 'pm', 'batte',
+  'fusil_assaut', 'precision', 'revolver', 'couteau',
+] as const;
 export type WeaponId = (typeof WEAPON_IDS)[number];
 /** Ce qu'une unité tient en main : `poings` = sans arme, n'existe jamais comme objet. */
 export type HeldWeaponId = WeaponId | 'poings';
 
-export const PROTECTION_IDS = ['gilet'] as const;
+export const PROTECTION_IDS = ['gilet', 'gilet_lourd'] as const;
 export type ProtectionId = (typeof PROTECTION_IDS)[number];
 
-/** trousse_soins : soigne mieux et plus vite. molotov : l'objet de l'ordre « lancer ». */
-export const ACCESSORY_IDS = ['trousse_soins', 'molotov'] as const;
+/**
+ * trousse_soins : soigne mieux et plus vite. molotov, fumigene : objets de l'ordre « lancer ».
+ * bouclier : arrête les balles venues de face, interdit les armes longues (`WeaponData.twoHanded`).
+ */
+export const ACCESSORY_IDS = ['trousse_soins', 'molotov', 'fumigene', 'bouclier'] as const;
 export type AccessoryId = (typeof ACCESSORY_IDS)[number];
 
 export type ItemBaseId = WeaponId | ProtectionId | AccessoryId;
@@ -94,18 +100,45 @@ export const UNIQUE_IDS = [
 ] as const;
 export type UniqueId = (typeof UNIQUE_IDS)[number];
 
-export const STREET_IDS = ['rue_acacias', 'rue_moulin', 'rue_gare'] as const;
+export const DISTRICT_IDS = ['banlieue', 'port', 'centre'] as const;
+export type DistrictId = (typeof DISTRICT_IDS)[number];
+
+/** Un gang par quartier au départ ; la guerre des gangs peut faire changer une rue de mains. */
+export const GANG_IDS = ['frappes', 'dockers', 'famille'] as const;
+export type GangId = (typeof GANG_IDS)[number];
+
+/**
+ * Toutes les rues de la partie. Pour parcourir celles de la carte : `map.streetIds`.
+ * Quartier d'une rue : `map.streets[id].districtId`, ou `STREETS[id].district` sans la carte.
+ */
+export const STREET_IDS = [
+  'rue_acacias', 'rue_moulin', 'rue_gare',
+  'quai_brumes', 'rue_docks', 'rue_conteneurs',
+  'boulevard_lumiere', 'rue_casino', 'place_marche',
+] as const;
 export type StreetId = (typeof STREET_IDS)[number];
 
-export const BUSINESS_IDS = ['garage', 'bar'] as const;
+/** Lieux des coups signature, en plus de l'épicerie (`map.heist`). */
+export const SITE_IDS = ['entrepot_port', 'bijouterie'] as const;
+export type SiteId = (typeof SITE_IDS)[number];
+
+/** Commerçants que l'on peut racketter. */
+export const SHOP_IDS = ['epicerie', 'cantine', 'bar_marins', 'tailleur', 'horloger', 'fleuriste', 'kiosque'] as const;
+export type ShopId = (typeof SHOP_IDS)[number];
+
+/** Chaque identifiant est aussi celui du modèle qui remplace `local_vide`. */
+export const BUSINESS_IDS = ['garage', 'bar', 'preteur', 'entrepot_business', 'salle_jeux'] as const;
 export type BusinessId = (typeof BUSINESS_IDS)[number];
 
-export const ROOM_IDS = ['dortoir', 'atelier', 'infirmerie'] as const;
+export const ROOM_IDS = ['dortoir', 'atelier', 'infirmerie', 'armurerie', 'bureau'] as const;
 export type RoomId = (typeof ROOM_IDS)[number];
 
 export const MILESTONE_IDS = [
   'premier_coup', 'la_bande', 'premiere_rue', 'premier_business',
   'tenir_bon', 'sirenes', 'belle_piece', 'roi_de_la_banlieue',
+  // V2
+  'premier_volant', 'pied_a_terre', 'protection', 'fourgon_blinde', 'contrebande', 'maitre_du_port',
+  'lumieres', 'vitrine_brisee', 'livreur', 'gros_calibre', 'maitre_du_centre', 'la_ville_est_a_nous',
 ] as const;
 export type MilestoneId = (typeof MILESTONE_IDS)[number];
 
@@ -114,6 +147,10 @@ export const UNLOCK_IDS = [
   'recrutement', 'atelier', 'infirmerie', 'prise_rue',
   'rue_acacias', 'rue_moulin', 'rue_gare',
   'garage', 'bar', 'pot_de_vin', 'relance_bonus',
+  // V2
+  'quai_brumes', 'rue_docks', 'rue_conteneurs', 'boulevard_lumiere', 'rue_casino', 'place_marche',
+  'preteur', 'entrepot_business', 'salle_jeux', 'armurerie', 'bureau',
+  'racket', 'livraison', 'entrepot_port', 'bijouterie', 'garage_planque',
 ] as const;
 export type UnlockId = (typeof UNLOCK_IDS)[number];
 
@@ -123,6 +160,10 @@ export const STAT_IDS = [
   'hommes_recrutes', 'hommes_max', 'hommes_perdus', 'ennemis_a_terre', 'policiers_a_terre',
   'coffres_ouverts', 'objets_rares', 'objets_legendaires', 'business_construits',
   'police_niveau_max', 'fuites_police_2', 'argent_gagne', 'missions_perdues',
+  // V2. `rues_port`, `rues_centre`, `quartiers_controles` se lisent dans l'état, comme `rues_tenues`.
+  'voitures_volees', 'voitures_vendues', 'fourgons_braques', 'entrepots_pilles', 'bijouteries_braquees',
+  'livraisons', 'rackets', 'evenements_saisis', 'chefs_battus', 'fuites_police_3', 'armes_v2',
+  'rues_port', 'rues_centre', 'quartiers_controles',
 ] as const;
 export type StatId = (typeof STAT_IDS)[number];
 
@@ -130,6 +171,12 @@ export const ENEMY_IDS = [
   'frappe', 'cogneur', 'mitrailleur', 'chef', // gang ; `chef` compte comme un boss pour le butin
   'agent', 'agent_pompe', // police 1 et 2
   'passant', 'epicier', // civils
+  // V2
+  'docker', 'docker_pompe', 'contremaitre', // Dockers ; `contremaitre` = chef du Port
+  'soldat', 'tireur', 'garde_corps', 'capo', // La Famille ; `capo` = chef du Centre-ville
+  'intervention', 'intervention_bouclier', // police 3
+  'convoyeur', // fourgon blindé, faction police
+  'commercant', 'vendeur', 'indic', 'recrue', // civils des actions et des événements
 ] as const;
 /** Archétype d'une unité non jouée. */
 export type EnemyId = (typeof ENEMY_IDS)[number];
@@ -138,7 +185,37 @@ export type CharacterModelId =
   | 'homme_main_1' | 'homme_main_2' | 'homme_main_3'
   | 'frappe_1' | 'frappe_2'
   | 'policier_1' | 'policier_2'
-  | 'passant_1' | 'passante_1' | 'passante_2';
+  | 'passant_1' | 'passante_1' | 'passante_2'
+  | 'docker_1' | 'docker_2' | 'docker_chef' | 'famille_1' | 'famille_2' | 'famille_chef'
+  | 'intervention_1' | 'convoyeur_1'
+  | 'passant_2' | 'passant_3' | 'passant_docker' | 'passante_3' | 'passante_chic';
+
+/** Allures de la foule. Le modèle léger est `foule_<allure>`, le modèle complet d'une `Unit` promue est `<allure>`. */
+export const WALKER_LOOKS = [
+  'passant_1', 'passant_2', 'passant_3', 'passant_docker', 'passante_1', 'passante_2', 'passante_3', 'passante_chic',
+] as const satisfies readonly CharacterModelId[];
+export type WalkerLook = (typeof WALKER_LOOKS)[number];
+
+/** Véhicules qui peuvent rouler. Chaque identifiant est aussi celui du modèle. */
+export const VEHICLE_IDS = [
+  'voiture_a', 'voiture_b', 'voiture_c', 'voiture_luxe', 'taxi', 'camion', 'bus',
+  'voiture_police', 'fourgon_blinde', 'fourgon_intervention',
+] as const;
+export type VehicleId = (typeof VEHICLE_IDS)[number];
+
+export const WEATHER_IDS = ['pluie', 'averse', 'brume', 'accalmie'] as const;
+export type WeatherId = (typeof WEATHER_IDS)[number];
+
+export const STREET_EVENT_IDS = [
+  'reglement', // deux gangs s'expliquent
+  'recrue', // un homme à recruter, en difficulté
+  'voiture_luxe', // mal garée, alarme
+  'vendeur', // vend une arme
+  'indic', // vend la position d'une caisse pleine
+  'agression', // un commerçant ou un passant agressé
+  'descente', // la police chez un rival
+] as const;
+export type StreetEventId = (typeof STREET_EVENT_IDS)[number];
 
 /** Tous les modèles : clés de `src/data/assets.json`, détaillés dans `docs/ASSETS.md`. */
 export type AssetId = keyof typeof import('../data/assets.json');
@@ -170,9 +247,10 @@ export type CoverLevel = 'aucune' | 'basse' | 'haute';
 /**
  * libre : on marche. basse : obstacle, couverture basse, on voit et tire par-dessus.
  * haute : obstacle, couverture haute, bloque la vue. mur : comme haute, pour les bâtiments.
+ * eau : obstacle, sans couverture, on voit et tire par-dessus.
  */
-export type CellKind = 'libre' | 'basse' | 'haute' | 'mur';
-export type GroundKind = 'route' | 'trottoir' | 'cour' | 'interieur';
+export type CellKind = 'libre' | 'basse' | 'haute' | 'mur' | 'eau';
+export type GroundKind = 'route' | 'trottoir' | 'cour' | 'interieur' | 'place' | 'quai' | 'eau';
 
 export interface MapObject {
   /** Identifiant stable, par exemple 'epicerie' ou 'voiture_3'. */
@@ -192,6 +270,9 @@ export interface BuildingPlacement extends MapObject {
 
 export interface StreetDef {
   id: StreetId;
+  districtId: DistrictId;
+  /** Chaussée et trottoirs, ou la place : c'est « être dans cette rue » (`query.streetAt`). */
+  band: CellRect;
   /** Zone jouable d'une mission dans cette rue. */
   area: CellRect;
   playerSpawn: CellRect;
@@ -233,10 +314,104 @@ export interface HideoutDef {
   rooms: Record<RoomId, CellRect>;
   /** Où le rendu fait attendre les hommes en planque (décoratif, hors simulation). */
   idleSpots: { pos: Vec2; heading: number }[];
+  /** Voitures gardées, affichées à côté de la planque (décoratif, hors simulation). */
+  garageSlots: Pose[];
+  /** Où démarre la voiture choisie au départ. */
+  vehicleSpawn: Pose;
 }
 
+/** Quartier : la rue la plus dure (`bossStreet`) abrite son chef. */
+export interface DistrictDef {
+  id: DistrictId;
+  rect: CellRect;
+  streetIds: StreetId[];
+  gang: GangId;
+  boss: EnemyId;
+  bossStreet: StreetId;
+}
+
+/** Petit local du clan. Ouvert tant que la rue est tenue (`query.openBases`). */
+export interface RelayDef {
+  streetId: StreetId;
+  buildingId: string;
+  /** Trottoir devant la porte : arrivée d'une équipe. */
+  entrance: CellRect;
+  /** Y être, c'est être rentré. Comprend de quoi arrêter une voiture. */
+  homeZone: CellRect;
+  vehicleSpawn: Pose;
+}
+
+/** Bâtiment d'un coup signature : on entre dedans, à découvert ou sans être vu. */
+export interface SiteDef {
+  id: SiteId;
+  buildingId: string;
+  streetId: StreetId;
+  interior: CellRect;
+  doors: Cell[];
+  /** Conteneurs posés quand le lieu est garni. */
+  spots: { cell: Cell; kind: ContainerKind }[];
+  /** Gardes, dedans et devant ; les premiers patrouillent entre ces points. */
+  guards: Vec2[];
+}
+
+/** Commerçant racketté devant sa porte : on n'entre pas (sauf l'épicerie). */
+export interface ShopDef {
+  id: ShopId;
+  streetId: StreetId;
+  buildingId: string;
+  /** Où se tient l'équipe pour lui parler. */
+  door: Vec2;
+}
+
+/** Position au sol et direction, même convention que `heading`. */
+export interface Pose { pos: Vec2; heading: number }
+
+// --- Voies de circulation ------------------------------------------------------
+
+/**
+ * Une voie à sens unique, suivie par son milieu. `id` = index dans `RoadNetwork.lanes`.
+ * Une rue entre deux croisements = une voie par sens. Un virage dans un croisement est aussi une voie (`junction`).
+ */
+export interface Lane {
+  id: number;
+  /** Du début à la fin, au moins deux points. */
+  points: Vec2[];
+  length: number;
+  /** Vitesse normale, en m/s. */
+  speed: number;
+  /** Camion, bus et fourgons de 3 cases y passent. */
+  heavy: boolean;
+  /** Voies suivantes possibles. Vide : la voie sort de la carte. */
+  next: number[];
+  /** Même tronçon en sens inverse, pour un demi-tour. null dans un croisement. */
+  opposite: number | null;
+  /** Croisement que cette voie traverse, sinon null. */
+  junction: number | null;
+  /** Croisement où elle s'arrête : au bout, on attend le feu ou la priorité. */
+  stopAt: number | null;
+  /** Commence au bord de la carte : une voiture peut y apparaître. */
+  entry: boolean;
+}
+export interface Junction {
+  /** Index dans `RoadNetwork.junctions`. */
+  id: number;
+  rect: CellRect;
+  /** feux : `traffic.lightAt(junction, axis, now)`. priorite : à la première arrivée, puis à la droite. */
+  control: 'feux' | 'priorite';
+  /** Décalage du cycle, en secondes, pour que tous les feux ne changent pas ensemble. */
+  offset: number;
+}
+/** Passage piéton : les voitures s'arrêtent avant `at` si quelqu'un est dans `rect` ou va s'y engager. */
+export interface Crosswalk {
+  rect: CellRect;
+  /** `at` : distance depuis le début de la voie. */
+  lanes: { lane: number; at: number }[];
+}
+export interface RoadNetwork { lanes: Lane[]; junctions: Junction[]; crosswalks: Crosswalk[] }
+
 export interface MapDef {
-  id: 'banlieue';
+  /** `banlieue` : carte de la V1, seule. `ville` : les trois quartiers. */
+  id: 'banlieue' | 'ville';
   width: number;
   depth: number;
   /** Tableaux de taille width × depth, index = cz * width + cx. Bâtiments et mobilier inclus. */
@@ -247,9 +422,28 @@ export interface MapDef {
   objects: MapObject[];
   /** Dalles de route et de trottoir. */
   tiles: MapObject[];
+  /** Rues réellement construites sur cette carte. À parcourir au lieu de `STREET_IDS` dès qu'on lit `streets`. */
+  streetIds: readonly StreetId[];
   streets: Record<StreetId, StreetDef>;
   heist: HeistDef;
   hideout: HideoutDef;
+  districts: DistrictDef[];
+  relays: RelayDef[];
+  sites: SiteDef[];
+  shops: ShopDef[];
+  roads: RoadNetwork;
+  /** Bassins : le rendu y dessine l'eau à y = -1,2. Cases `eau`. */
+  water: CellRect[];
+  /**
+   * Portes, arrêts, bancs, terrasses : où la foule va et s'arrête. `heading` = où regarde celui qui s'y tient.
+   * `seat` : on s'y assied.
+   */
+  walkSpots: WalkSpot[];
+}
+export interface WalkSpot extends Pose {
+  kind: 'porte' | 'arret' | 'banc' | 'terrasse' | 'groupe' | 'fumeur';
+  streetId: StreetId;
+  seat: boolean;
 }
 
 // ---------------------------------------------------------------------------
@@ -287,10 +481,22 @@ export interface GameState {
   businesses: Record<BusinessId, BusinessState>;
   streets: Record<StreetId, StreetState>;
   heist: HeistState;
+  /** Coups signature : même règle que `heist`. */
+  sites: Record<SiteId, HeistState>;
+  shops: Record<ShopId, ShopState>;
+  /** Fourgon blindé et livraison : quand le prochain est possible. */
+  jobs: { armoredAt: number; deliveryAt: number };
+  districts: Record<DistrictId, DistrictState>;
   police: PoliceState;
   milestones: Record<MilestoneId, MilestoneState>;
   unlocks: UnlockId[];
   stats: Record<StatId, number>;
+
+  /** Voitures gardées à la planque, `TRAFFIC.garage.size` au plus. */
+  garage: StoredVehicle[];
+  traffic: TrafficState;
+  crowd: CrowdState;
+  city: CityState;
 
   mission: MissionState | null;
   report: MissionReport | null;
@@ -392,6 +598,8 @@ export interface BusinessState {
 
 export interface StreetState {
   owner: 'gang' | 'joueur';
+  /** Gang qui tient la rue, ou qui la tenait avant le joueur : c'est lui qui contre-attaque. */
+  gang: GangId;
   heldSince: number | null;
   /**
    * Contre-attaque : `at` = instant de l'assaut, `warned` = alerte émise (2 minutes avant).
@@ -405,12 +613,45 @@ export interface StreetState {
 
 export interface HeistState { availableAt: number; done: number }
 
+export interface ShopState {
+  /** libre : jamais approché, ou affaire oubliée. protege : il paie. refuse : il a dit non, jusqu'à `until`. */
+  status: 'libre' | 'protege' | 'refuse';
+  /** Obtenu par la menace (rapporte plus, réputation en baisse) ou par la protection. null si `libre` ou `refuse`. */
+  deal: 'menace' | 'protection' | null;
+  /** `refuse` : on peut réessayer à cet instant. */
+  until: number;
+  /** Il a besoin d'aide avant cet instant, sinon l'accord tombe. null = tout va bien. */
+  callUntil: number | null;
+  /** Prochain appel possible, tiré à chaque accord et après chaque appel. */
+  nextCallAt: number;
+}
+
+export interface DistrictState {
+  /** -100 (terreur) à +100 (respect). À changer par `crowd.addReputation`. */
+  reputation: number;
+  /** Chef battu et au moins une rue tenue : revenu bonus, contre-attaques plus rares. */
+  controlled: boolean;
+  /** Le chef a été battu au moins une fois : il ne revient pas. */
+  bossBeaten: boolean;
+}
+
+/** Une voiture rangée. Devient un `Vehicle` si elle sert à une sortie. */
+export interface StoredVehicle {
+  id: EntityId;
+  model: VehicleId;
+  /** Points de carrosserie, comme `Vehicle.hp`. */
+  hp: number;
+  /** Maquillée : la police ne la reconnaît plus, jusqu'au prochain délit commis avec. */
+  disguised: boolean;
+  tint: number;
+}
+
 /** Persiste entre les missions. */
 export interface PoliceState {
   /** Jauge de recherche, 0 à 100. */
   heat: number;
-  /** 0 = calme. Niveau 1 ou 2 en V1 ; plafond `police.maxLevel`. */
-  level: 0 | 1 | 2;
+  /** 0 = calme. Plafond `police.maxLevel`. */
+  level: 0 | 1 | 2 | 3;
   /** Secondes depuis la dernière fois qu'un policier a vu l'équipe. */
   unseenFor: number;
   bribesPaid: number;
@@ -418,6 +659,185 @@ export interface PoliceState {
 
 /** en_cours -> atteint (condition remplie) -> recu (récompense prise par claim_milestone). */
 export interface MilestoneState { status: 'en_cours' | 'atteint' | 'recu' }
+
+// ---------------------------------------------------------------------------
+// Circulation. Vide pendant une mission lancée du menu. Propriétaire : `src/core/traffic`.
+// ---------------------------------------------------------------------------
+
+export interface TrafficState {
+  /** Véhicules qui roulent ou qui ont roulé. Les voitures garées de la carte n'y sont pas : voir `takenObjects`. */
+  vehicles: Vehicle[];
+  /**
+   * `MapObject.id` des voitures garées de la carte que quelqu'un a prises pendant cette sortie : ni grille, ni dessin.
+   * Un `Vehicle` les remplace. Vidé au départ de la sortie suivante.
+   */
+  takenObjects: string[];
+  /** Augmenté dès qu'un véhicule arrêté apparaît, disparaît ou repart : la grille de `world` se met à jour. */
+  gridVersion: number;
+  memo: Memo;
+}
+
+/**
+ * circule : civil, suit les voies. fuite : civil qui a peur. gare : arrêté, vide, moteur coupé. abandonne : pareil,
+ * portière ouverte. conduit : un homme de l'équipe, du gang ou de la police est au volant. epave : brûlée, ne sert plus.
+ */
+export type VehicleMode = 'circule' | 'fuite' | 'gare' | 'abandonne' | 'conduit' | 'epave';
+
+export interface Vehicle {
+  id: EntityId;
+  model: VehicleId;
+  /** ambiant : retiré loin de l'équipe. Les autres restent jusqu'à la fin de leur rôle. */
+  role: 'ambiant' | 'equipe' | 'police' | 'gang' | 'fourgon_blinde' | 'livraison';
+  mode: VehicleMode;
+  /** Centre de l'emprise. */
+  pos: Vec2;
+  heading: number;
+  /** Valeurs au début du pas, écrites par `sim`. */
+  prevPos: Vec2;
+  prevHeading: number;
+  /** m/s, négatif en marche arrière. */
+  speed: number;
+  /** Roues avant, -1 à 1, même sens que `heading` : positif = vers la gauche du conducteur. */
+  steer: number;
+  /** Freine : feux arrière. */
+  braking: boolean;
+  /** Points de carrosserie. Sous `TRAFFIC.damage.smokeAt` (part du total) il fume, à 0 il brûle puis explose. */
+  hp: number;
+  /** Secondes avant l'explosion. null = ne brûle pas. */
+  burnLeft: number | null;
+  /** Unités à bord, index = place, 0 = conducteur. Longueur = nombre de places. Un civil au volant n'est pas une unité. */
+  seats: (EntityId | null)[];
+  /** Voie suivie et distance depuis son début. null = conduite libre, ou arrêté hors des voies. */
+  lane: { id: number; at: number } | null;
+  /** Voies à suivre ensuite, dans l'ordre. */
+  route: number[];
+  /** Destination de la conduite au clic. */
+  goal: Vec2 | null;
+  /** Conduite au clavier, tant qu'elle n'est pas toute à zéro. Prend le pas sur `goal`. */
+  input: DriveInput;
+  /** Le propriétaire n'est pas d'accord. */
+  stolen: boolean;
+  /** La police reconnaît cette voiture. */
+  wanted: boolean;
+  disguised: boolean;
+  /** Klaxon jusqu'à cet instant (`time.now`), pour le rendu ; l'événement `horn` fait le son. */
+  hornUntil: number;
+  siren: boolean;
+  /** Ce qui traînait dedans : versé une fois dans `mission.loot` par `world`, quand l'équipe monte. Le butin porté suit l'équipe. */
+  trunk: LootDrop;
+  /** Variante de couleur, 0 à 7. */
+  tint: number;
+  memo: Memo;
+}
+export interface DriveInput {
+  /** -1 (recule ou freine) à 1. */
+  throttle: number;
+  /** -1 à 1, positif = à gauche, comme `Vehicle.steer`. */
+  steer: number;
+  brake: boolean;
+}
+
+// ---------------------------------------------------------------------------
+// Foule : passants légers, hors de `mission.units`. Propriétaire : `src/core/crowd`.
+// ---------------------------------------------------------------------------
+
+export interface CrowdState {
+  walkers: Walker[];
+  /** Foyers de panique, qui se propagent puis retombent. */
+  scares: Scare[];
+  memo: Memo;
+}
+export interface Scare {
+  pos: Vec2;
+  radius: number;
+  /** 0 à 1. */
+  level: number;
+  /** Homme de l'équipe responsable, sinon null. */
+  culpritId: EntityId | null;
+}
+
+/** Ce que fait un passant : le rendu choisit l'animation avec ça. */
+export type WalkerAction =
+  | 'marche' | 'attend' | 'assis' | 'discute' | 'fume' | 'salue'
+  | 'regarde' | 'filme' | 'mains_levees' | 'telephone' | 'fuit' | 'cache';
+
+/**
+ * Passant léger : ni vie, ni compétence, ni chemin calculé par `world`. Une balle ou une voiture ne le touche pas
+ * directement : `crowd.promote` en fait d'abord une `Unit` `passant`, à la même place, et le retire d'ici.
+ */
+export interface Walker {
+  id: EntityId;
+  look: WalkerLook;
+  pos: Vec2;
+  heading: number;
+  /** Valeurs au début du pas, écrites par `sim`. */
+  prevPos: Vec2;
+  prevHeading: number;
+  action: WalkerAction;
+  /** m/s. */
+  speed: number;
+  /** Étape en cours, en ligne droite sur les trottoirs. */
+  to: Vec2 | null;
+  /** Index dans `map.walkSpots` de sa destination, -1 sans but. */
+  spot: number;
+  /** Fin de l'action en cours (`time.now`), 0 si elle finit autrement. */
+  until: number;
+  /** 0 à 1. */
+  fear: number;
+  /** Même numéro = ils marchent ensemble. */
+  groupId: number | null;
+  dog: boolean;
+  memo: Memo;
+}
+
+// ---------------------------------------------------------------------------
+// Vie de la ville : météo, événements, guerre des gangs. Propriétaire : `src/core/city`.
+// ---------------------------------------------------------------------------
+
+export interface CityState {
+  weather: WeatherState;
+  events: StreetEvent[];
+  nextEventAt: number;
+  clash: GangClash | null;
+  nextClashAt: number;
+  memo: Memo;
+}
+export interface WeatherState {
+  current: WeatherId;
+  next: WeatherId;
+  /** Début du passage de `current` à `next`, qui dure `CITY.weather.transition` secondes. */
+  changesAt: number;
+}
+export interface StreetEvent {
+  id: EntityId;
+  kind: StreetEventId;
+  streetId: StreetId;
+  pos: Vec2;
+  startedAt: number;
+  /** Passé cet instant, il disparaît hors de vue. */
+  endsAt: number;
+  /** annonce : visible sur la carte. engage : l'équipe s'en mêle. Fini : retiré de la liste, avec `street_event_ended`. */
+  status: 'annonce' | 'engage';
+  unitIds: EntityId[];
+  vehicleId: EntityId | null;
+  /** Prix de `answer_event`, null si rien à payer. */
+  cost: Cost | null;
+  /** vendeur : l'arme. */
+  item: Item | null;
+  /** recrue : le candidat, qui rejoint `state.recruits` gratuitement s'il est sauvé. */
+  recruit: Recruit | null;
+  memo: Memo;
+}
+/** Un gang en attaque un autre. Visible sur la carte ; joué en vrai si l'équipe est assez près. */
+export interface GangClash {
+  streetId: StreetId;
+  attacker: GangId;
+  defender: GangId;
+  startedAt: number;
+  endsAt: number;
+  /** Des unités se battent vraiment : l'issue est la leur. */
+  live: boolean;
+}
 
 // ---------------------------------------------------------------------------
 // Mission
@@ -429,7 +849,10 @@ export interface MilestoneState { status: 'en_cours' | 'atteint' | 'recu' }
  * `kind`, `streetId`, `captureZone` et `objectives` marche pareil en mission et en ville.
  * Pour savoir si on est en ville, action ou pas : `mission.sortie !== null`.
  */
-export type MissionKind = 'sortie' | 'braquage' | 'prise' | 'defense';
+export type MissionKind =
+  | 'sortie' | 'braquage' | 'prise' | 'defense'
+  /** V2, seulement en ville : jamais avec `start_mission`. */
+  | 'racket' | 'fourgon' | 'entrepot' | 'bijouterie' | 'livraison';
 export type ActionKind = Exclude<MissionKind, 'sortie'>;
 
 /** approche : pas encore repérés. action : alerte donnée. fuite : objectif rempli, il faut sortir. */
@@ -439,6 +862,11 @@ export type ObjectiveId =
   | 'ouvrir_caisse' | 'ouvrir_coffre' // braquage : la caisse suffit, le coffre est facultatif
   | 'eliminer_gang' | 'tenir_zone' // prise
   | 'repousser_vagues' // défense
+  | 'convaincre' // racket : rester devant le commerçant pendant qu'il réfléchit
+  | 'bloquer_fourgon' | 'ouvrir_fourgon' // fourgon ; `sortir` = semer la police
+  | 'vider_entrepot' // entrepôt : `progress` caisses ouvertes, `sortir` ensuite
+  | 'vider_vitrines' // bijouterie : `progress` vitrines, `sortir` ensuite
+  | 'livrer' // livraison : amener le véhicule
   | 'sortir'; // braquage ; la prise et la défense finissent sur place
 
 export interface Objective {
@@ -480,6 +908,8 @@ export interface ActionResult {
   streetId: StreetId;
   outcome: MissionOutcome;
   duration: number;
+  /** Récompense en argent propre à l'action (livraison), versée par `economy` au règlement. 0 sinon. */
+  money: number;
   /** 0 à l'ajout ; rempli par `economy`. */
   influence: number;
   /** `economy` a versé l'influence et compté les statistiques. */
@@ -496,6 +926,12 @@ export interface SortieState {
   notable: boolean;
   /** Un policier est venu pendant la sortie. */
   policeMet: boolean;
+  /** Commerçant du racket en cours. */
+  shopId: ShopId | null;
+  /** Véhicule de l'action en cours : fourgon blindé, camionnette à livrer. */
+  vehicleId: EntityId | null;
+  /** Destination de la livraison. */
+  dropoff: CellRect | null;
 }
 
 /** `gangMorale` et `reinforcements` : missions lancées de la planque ; en ville, ceux de `sortie.fronts`. */
@@ -510,6 +946,7 @@ export interface MissionState extends Front {
   /** Rempli pendant toute une sortie en ville, sinon null. */
   sortie: SortieState | null;
   area: CellRect;
+  /** En ville : la zone de retour ouverte la plus proche de l'équipe, planque ou relais. Tenue à jour par `world`. */
   exitZone: CellRect;
   captureZone: CellRect | null;
   units: Unit[];
@@ -517,6 +954,8 @@ export interface MissionState extends Front {
   /** Objets arrivés en cours de mission : voitures de police, barrages. Ils bloquent et couvrent. */
   props: DynamicProp[];
   fires: FireZone[];
+  /** Fumée : cache la vue au-delà de `COMBAT.smoke.sightInside`, sans bloquer les balles. */
+  smokes: SmokeZone[];
   /** Vide en balade. */
   objectives: Objective[];
   /** Ramassé pendant la mission, versé au joueur seulement en victoire ou repli. */
@@ -547,7 +986,14 @@ export interface FireZone {
   sourceId: EntityId;
 }
 
-export type ContainerKind = 'caisse_enregistreuse' | 'coffre_fort' | 'caisse' | 'corps';
+export interface SmokeZone { id: EntityId; pos: Vec2; radius: number; timeLeft: number }
+
+/** Sauf `caisse` et `corps`, chaque identifiant est aussi celui du modèle. */
+export type ContainerKind =
+  | 'caisse_enregistreuse' | 'coffre_fort' | 'caisse' | 'corps'
+  | 'vitrine_bijoux' // bijouterie
+  | 'caisse_contrebande' // entrepôt
+  | 'caisse_fonds'; // posée derrière le fourgon blindé une fois ses portes ouvertes
 
 /** Tout conteneur sauf `corps` compte comme une case `basse` dans les requêtes de géométrie. */
 export interface LootContainer {
@@ -580,7 +1026,9 @@ export type LifeState = 'actif' | 'a_terre' | 'mort' | 'parti';
 /** Ce que l'unité fait maintenant : le rendu choisit l'animation avec ça et `crouched`. */
 export type UnitAction =
   | 'repos' | 'marche' | 'course' | 'vise' | 'tire' | 'recharge' | 'frappe'
-  | 'lance' | 'soigne' | 'fouille' | 'porte' | 'panique' | 'a_terre' | 'mort';
+  | 'lance' | 'soigne' | 'fouille' | 'porte' | 'panique' | 'a_terre' | 'mort'
+  /** À bord. `conduit` : au volant. `passager` : assis ; il peut viser et tirer, `targetId` rempli. */
+  | 'conduit' | 'passager';
 
 /** Valeurs finales de combat, calculées une fois à la création de l'unité. */
 export interface UnitStats {
@@ -626,7 +1074,15 @@ export type Order =
   /** Équipe : court vers `exitZone`. Autres : courent vers `to` et quittent la carte. */
   | { type: 'fuir'; to: Vec2 | null }
   | { type: 'recharger' }
-  | { type: 'attendre' };
+  | { type: 'attendre' }
+  /**
+   * Va à la portière, force la serrure si besoin et monte à la première place libre.
+   * Nombre : un `Vehicle`. Texte : `MapObject.id` d'une voiture garée de la carte.
+   */
+  | { type: 'monter'; vehicle: EntityId | string }
+  | { type: 'descendre' }
+  /** Au conducteur : suit les rues jusqu'à ce point. */
+  | { type: 'conduire'; to: Vec2 };
 
 export type FireMode = 'libre' | 'retenu';
 
@@ -637,6 +1093,8 @@ export interface Unit {
   manId: EntityId | null;
   /** Rempli pour les autres, sinon null. */
   enemy: EnemyId | null;
+  /** Son gang, null hors faction `gang`. Deux gangs différents sont ennemis. */
+  gang: GangId | null;
   name: string;
   model: CharacterModelId;
 
@@ -660,6 +1118,8 @@ export interface Unit {
   stabilized: boolean;
   carrying: EntityId | null;
   carriedBy: EntityId | null;
+  /** À bord de ce véhicule : `pos` et `heading` suivent le véhicule, écrits par `traffic`. null = à pied. */
+  vehicleId: EntityId | null;
 
   weapon: UnitWeapon;
   /** Objet récupérable sur le corps, rempli par `world` au spawn des ennemis ; null pour l'équipe. */
@@ -690,7 +1150,8 @@ export interface Unit {
   memo: Memo;
 }
 
-export type AiRole = 'garde' | 'patrouille' | 'assaut' | 'police' | 'civil';
+/** convoyeur : reste près de son fourgon. garde_corps : reste près de son chef. */
+export type AiRole = 'garde' | 'patrouille' | 'assaut' | 'police' | 'civil' | 'convoyeur' | 'garde_corps';
 
 export interface AiState {
   role: AiRole;
@@ -739,8 +1200,12 @@ export interface Place {
   /**
    * planque : rentrer, appeler ou renvoyer un homme. epicerie : braquer. local : le business d'une rue tenue.
    * rue : zone à prendre d'une rue du gang, ou à défendre si elle est tenue et menacée.
+   * relais : comme la planque, donné seulement s'il est ouvert. site : entrepôt ou bijouterie. commerce : racket.
+   * evenement : événement de rue. livraison : camionnette à prendre, ou destination.
    */
-  kind: 'planque' | 'epicerie' | 'local' | 'rue';
+  kind: 'planque' | 'epicerie' | 'local' | 'rue' | 'relais' | 'site' | 'commerce' | 'evenement' | 'livraison';
+  /** `site`, `commerce` : identifiant du lieu. `evenement` : `StreetEvent.id` en texte. */
+  ref?: string;
   streetId: StreetId;
   pos: Vec2;
   /** Un homme debout est assez près pour agir. */
@@ -765,8 +1230,11 @@ export type Command =
   | { type: 'order'; unitIds: EntityId[] | 'equipe'; order: Order }
   | { type: 'set_fire_mode'; unitIds: EntityId[] | 'equipe'; mode: FireMode }
   // world
-  /** `sortie` : `streetId` = `map.hideout.streetId`. */
-  | { type: 'start_mission'; kind: MissionKind; streetId: StreetId; manIds: EntityId[] }
+  /**
+   * `sortie` : `streetId` = `map.hideout.streetId`, ou la rue d'un relais ouvert.
+   * `vehicleId` : sortie en voiture, depuis la planque seulement, avec une voiture de `state.garage`.
+   */
+  | { type: 'start_mission'; kind: MissionKind; streetId: StreetId; manIds: EntityId[]; vehicleId?: EntityId }
   /**
    * Termine tout de suite. Les hommes à terre restés hors de `exitZone` meurent.
    * Braquage : seulement quand tous les hommes debout y sont. Prise, défense : dès qu'un homme y est.
@@ -780,6 +1248,16 @@ export type Command =
   | { type: 'send_home'; unitIds: EntityId[] }
   /** Sortie : sur place, fait venir tout de suite l'assaut annoncé. */
   | { type: 'defend_now'; streetId: StreetId }
+  /** Sortie, au calme, un homme devant le commerçant. */
+  | { type: 'racket'; shopId: ShopId; deal: 'menace' | 'protection' }
+  /** Sortie, au calme : la camionnette attend devant le relais ou la planque. */
+  | { type: 'start_delivery' }
+  // traffic
+  /** À envoyer quand les touches changent, pas à chaque image. Le conducteur doit être un homme de l'équipe. */
+  | { type: 'drive'; vehicleId: EntityId; input: DriveInput }
+  // city
+  /** Sortie, un homme sur place : payer le vendeur ou l'indic. */
+  | { type: 'answer_event'; eventId: EntityId }
   // economy. `build_business`, `upgrade_business` et `collect` (un seul business) marchent aussi en ville, devant le local.
   | { type: 'recruit'; manId: EntityId }
   | { type: 'dismiss'; manId: EntityId }
@@ -792,15 +1270,21 @@ export type Command =
   | { type: 'upgrade_business'; businessId: BusinessId }
   /** null = tout récolter. */
   | { type: 'collect'; businessId: BusinessId | null }
-  | { type: 'claim_milestone'; milestoneId: MilestoneId };
+  | { type: 'claim_milestone'; milestoneId: MilestoneId }
+  /** Planque, avec une voiture de `state.garage`. Maquiller demande le business garage. */
+  | { type: 'disguise_vehicle'; vehicleId: EntityId }
+  | { type: 'repair_vehicle'; vehicleId: EntityId }
+  | { type: 'sell_vehicle'; vehicleId: EntityId };
 
 export type CommandType = Command['type'];
 export type SimCommand = Extract<Command, { type: 'set_paused' | 'close_report' }>;
 export type CombatCommand = Extract<Command, { type: 'order' | 'set_fire_mode' }>;
 export type WorldCommand = Extract<Command, {
-  type: 'start_mission' | 'extract' | 'pay_bribe' | 'call_men' | 'send_home' | 'defend_now';
+  type: 'start_mission' | 'extract' | 'pay_bribe' | 'call_men' | 'send_home' | 'defend_now' | 'racket' | 'start_delivery';
 }>;
-export type EconomyCommand = Exclude<Command, SimCommand | CombatCommand | WorldCommand>;
+export type TrafficCommand = Extract<Command, { type: 'drive' }>;
+export type CityCommand = Extract<Command, { type: 'answer_event' }>;
+export type EconomyCommand = Exclude<Command, SimCommand | CombatCommand | WorldCommand | TrafficCommand | CityCommand>;
 
 /** Pourquoi une commande est refusée. L'interface en fait une phrase. */
 export type RejectReason =
@@ -810,7 +1294,9 @@ export type RejectReason =
   | 'objet_incompatible' | 'objet_equipe' | 'personne_dans_la_zone' | 'plus_de_munitions'
   | 'equipe_hors_zone' | 'inutile'
   /** Ville : personne devant le lieu ; ennemis encore en alerte, ou action en cours. */
-  | 'hors_de_portee' | 'pas_au_calme';
+  | 'hors_de_portee' | 'pas_au_calme'
+  /** Véhicules : plus de place à bord ; en feu ou épave ; le conducteur n'est pas de l'équipe. */
+  | 'vehicule_plein' | 'vehicule_hors_service' | 'pas_au_volant';
 
 // ---------------------------------------------------------------------------
 // Événements : sorties ponctuelles pour le rendu, l'interface, le son,
@@ -821,7 +1307,7 @@ export interface ShotImpact {
   /** Fin de la traçante. */
   to: Vec2;
   /** Ce qui est touché. `rien` : la balle se perd. */
-  surface: 'corps' | 'couverture' | 'mur' | 'sol' | 'rien';
+  surface: 'corps' | 'couverture' | 'mur' | 'sol' | 'rien' | 'vehicule' | 'bouclier';
   /** Unité touchée, qui peut ne pas être la cible visée. */
   unitId: EntityId | null;
   part: BodyPart | null;
@@ -848,6 +1334,8 @@ export type GameEvent =
   | { type: 'thrown'; unitId: EntityId; accessory: AccessoryId; from: Vec2; to: Vec2; flightTime: number }
   | { type: 'fire_started'; fireId: EntityId; pos: Vec2; radius: number; duration: number }
   | { type: 'fire_ended'; fireId: EntityId; pos: Vec2 }
+  | { type: 'smoke_started'; smokeId: EntityId; pos: Vec2; radius: number; duration: number }
+  | { type: 'smoke_ended'; smokeId: EntityId; pos: Vec2 }
   /** Toute perte de vie, sauf le saignement continu. */
   | {
       type: 'unit_hit'; unitId: EntityId; faction: Faction; attackerId: EntityId | null;
@@ -882,7 +1370,47 @@ export type GameEvent =
   /** `world` fait monter la jauge. */
   | { type: 'witness_reported'; unitId: EntityId; pos: Vec2 }
   | { type: 'gang_broken'; streetId: StreetId; pos: Vec2 }
+  /** Première apparition d'un chef pendant cette mission. */
+  | { type: 'boss_engaged'; unitId: EntityId; districtId: DistrictId; pos: Vec2 }
+  // --- traffic ---
+  /** `stolen` : prise à quelqu'un. `seen` : un témoin l'a vu ; `world` fait monter la jauge. */
+  | { type: 'vehicle_boarded'; vehicleId: EntityId; unitId: EntityId; seat: number; stolen: boolean; seen: boolean; pos: Vec2 }
+  | { type: 'vehicle_left'; vehicleId: EntityId; unitId: EntityId; pos: Vec2 }
+  | { type: 'lock_forced'; unitId: EntityId; pos: Vec2; duration: number }
+  | { type: 'vehicle_hit'; vehicleId: EntityId; attackerId: EntityId | null; pos: Vec2; damage: number; hpLeft: number }
+  /** Choc avec un décor ou un autre véhicule. `force` : 0 à 1. */
+  | { type: 'vehicle_crashed'; vehicleId: EntityId; pos: Vec2; force: number }
+  | { type: 'vehicle_burning'; vehicleId: EntityId; pos: Vec2; duration: number }
+  | { type: 'vehicle_exploded'; vehicleId: EntityId; pos: Vec2; radius: number }
+  /** Quelqu'un est renversé. Les blessures suivent par `unit_hit`. */
+  | { type: 'unit_run_over'; unitId: EntityId; vehicleId: EntityId; driverId: EntityId | null; pos: Vec2; speed: number }
+  | { type: 'horn'; vehicleId: EntityId; pos: Vec2 }
+  /** Coup de frein ou dérapage audible. */
+  | { type: 'skid'; vehicleId: EntityId; pos: Vec2; force: number }
+  /** Le conducteur civil s'enfuit à pied, portière ouverte : `crowd` ajoute un passant qui fuit. */
+  | { type: 'driver_fled'; vehicleId: EntityId; pos: Vec2 }
+  | { type: 'vehicle_stored'; vehicleId: EntityId; model: VehicleId }
+  // --- crowd ---
+  /** Un passant appelle la police : même effet que `witness_reported`, sans `Unit`. */
+  | { type: 'crowd_reported'; walkerId: EntityId; pos: Vec2 }
+  | { type: 'crowd_scared'; pos: Vec2; count: number }
+  | { type: 'walker_promoted'; walkerId: EntityId; unitId: EntityId; reason: PromoteReason }
+  | { type: 'reputation_changed'; districtId: DistrictId; reputation: number; delta: number; cause: ReputationCause }
+  // --- city ---
+  | { type: 'weather_changed'; from: WeatherId; to: WeatherId }
+  | { type: 'street_event_started'; eventId: EntityId; kind: StreetEventId; streetId: StreetId; pos: Vec2 }
+  | { type: 'street_event_ended'; eventId: EntityId; kind: StreetEventId; streetId: StreetId; success: boolean }
+  | { type: 'clash_started'; streetId: StreetId; attacker: GangId; defender: GangId }
+  | { type: 'clash_ended'; streetId: StreetId; winner: GangId }
   // --- world ---
+  | { type: 'district_controlled'; districtId: DistrictId }
+  | { type: 'district_lost'; districtId: DistrictId }
+  | { type: 'relay_opened'; streetId: StreetId }
+  | { type: 'alarm_started'; siteId: SiteId; pos: Vec2; duration: number }
+  | { type: 'shop_deal'; shopId: ShopId; deal: 'menace' | 'protection'; accepted: boolean }
+  /** Le commerçant protégé demande de l'aide avant `until`. */
+  | { type: 'shop_called'; shopId: ShopId; until: number }
+  | { type: 'shop_lost'; shopId: ShopId }
   | { type: 'mission_started'; kind: MissionKind; streetId: StreetId }
   | { type: 'mission_stage'; stage: MissionStage }
   | { type: 'objective_updated'; objectiveId: ObjectiveId; progress: number; target: number; done: boolean }
@@ -892,7 +1420,7 @@ export type GameEvent =
   | { type: 'reinforcements_arrived'; faction: 'gang' | 'police'; count: number; pos: Vec2 }
   | { type: 'container_opened'; containerId: EntityId; unitId: EntityId; pos: Vec2; loot: LootDrop }
   | { type: 'prop_added'; propId: EntityId; asset: AssetId; pos: Vec2 }
-  | { type: 'heat_changed'; heat: number; delta: number; cause: 'tir' | 'mort' | 'temoin' | 'baisse' | 'pot_de_vin' | 'mission' }
+  | { type: 'heat_changed'; heat: number; delta: number; cause: 'tir' | 'mort' | 'temoin' | 'baisse' | 'pot_de_vin' | 'mission' | 'vol' | 'accident' }
   | { type: 'police_level_changed'; from: number; to: number }
   /** `quiet` : retour de sortie sans histoire, pas de bilan. */
   | { type: 'mission_ended'; kind: MissionKind; streetId: StreetId; outcome: MissionOutcome; quiet: boolean }
@@ -905,7 +1433,7 @@ export type GameEvent =
   | { type: 'street_attack_warning'; streetId: StreetId; at: number }
   | { type: 'bribe_paid'; amount: number; heat: number }
   // --- economy ---
-  | { type: 'resources_changed'; delta: Resources; cause: 'recolte' | 'mission' | 'jalon' | 'achat' | 'salaires' | 'demontage' }
+  | { type: 'resources_changed'; delta: Resources; cause: 'recolte' | 'mission' | 'jalon' | 'achat' | 'salaires' | 'demontage' | 'vente' }
   | { type: 'man_recruited'; manId: EntityId; name: string }
   | { type: 'man_left'; manId: EntityId; name: string; cause: 'deloyal' | 'renvoye' | 'mort'; itemLost: Item | null }
   | { type: 'man_recovered'; manId: EntityId; name: string }
@@ -927,6 +1455,10 @@ export type GameEvent =
   | { type: 'pause_changed'; paused: boolean }
   | { type: 'phase_changed'; from: Phase; to: Phase }
   | { type: 'command_rejected'; command: Command; reason: RejectReason };
+
+/** touche : balle, coup ou voiture. temoin : il a vu l'équipe et va témoigner. vise : le joueur ou l'IA le vise. role : un événement en a besoin. */
+export type PromoteReason = 'touche' | 'temoin' | 'vise' | 'role';
+export type ReputationCause = 'civil_blesse' | 'vol' | 'racket' | 'aide' | 'defense' | 'rue_tenue' | 'chef' | 'temps';
 
 export type GameEventType = GameEvent['type'];
 export type EventOf<T extends GameEventType> = Extract<GameEvent, { type: T }>;

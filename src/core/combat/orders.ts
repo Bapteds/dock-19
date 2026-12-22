@@ -1,6 +1,7 @@
 /** Réception des ordres : contrôle, répartition de l'équipe, chemin. Accepté aussi en pause (dt = 0). */
 import { COMBAT, WEAPONS } from '../../data';
 import { cellCenter, distance } from '../query';
+import { checkVehicleOrder } from '../traffic';
 import type {
   CombatCommand, EntityId, MissionState, Order, RejectReason, SimContext, Unit, Vec2,
 } from '../types';
@@ -19,6 +20,7 @@ function copy(order: Order): Order {
   switch (order.type) {
     case 'aller':
     case 'couvrir':
+    case 'conduire':
       return { ...order, to: { ...order.to } };
     case 'supprimer':
     case 'lancer':
@@ -38,7 +40,10 @@ function isSame(u: Unit, order: Order): boolean {
     case 'aller':
       return near(order.to) && (cur as typeof order).run === order.run;
     case 'couvrir':
+    case 'conduire':
       return near(order.to);
+    case 'monter':
+      return (cur as typeof order).vehicle === order.vehicle;
     case 'supprimer':
     case 'lancer':
       return near(order.at);
@@ -164,6 +169,15 @@ export function assign(
       if (typeof found === 'string') return found;
       path = found;
       drops = true;
+      break;
+    }
+    case 'monter':
+    case 'descendre':
+    case 'conduire': {
+      // Déroulé dans `src/core/traffic` : ici, on ne fait que ranger l'ordre.
+      const reason = checkVehicleOrder(ctx, u, next);
+      if (reason) return reason;
+      if (next.type === 'conduire') request = next.to;
       break;
     }
     case 'attendre':

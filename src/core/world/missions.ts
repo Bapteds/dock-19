@@ -1,9 +1,8 @@
 /** Déroulé du braquage, des prises et des défenses de rue. */
-import { AI, LOOT, MISSIONS, POLICE, STREETS } from '../../data';
+import { ACTIONS, AI, LOOT, MISSIONS, POLICE, STREETS } from '../../data';
 import { isManAvailable, rollLoot } from '../economy';
 import { frontOf, inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
 import {
-  STREET_IDS,
   type ActionKind, type Cell, type ContainerKind, type EventOf, type GameEvent, type GameState, type LootContainer, type LootDrop,
   type MissionOutcome, type MissionStage, type MissionState, type Objective, type ObjectiveId, type RejectReason,
   type SimContext, type StreetId, type Unit, type Vec2, type WorldCommand,
@@ -28,8 +27,8 @@ export function scheduleAttack(ctx: SimContext, streetId: StreetId, delay: numbe
   const gap = MISSIONS.defense.warning;
   let at = state.time.now + delay;
   // Deux assauts ne se chevauchent pas : on doit pouvoir défendre chaque rue.
-  for (let i = 0; i < STREET_IDS.length; i++) {
-    for (const other of STREET_IDS) {
+  for (let i = 0; i < ctx.map.streetIds.length; i++) {
+    for (const other of ctx.map.streetIds) {
       const attack = state.streets[other].attack;
       if (other !== streetId && attack && Math.abs(attack.at - at) < gap) at = attack.at + gap;
     }
@@ -62,7 +61,7 @@ export function loseStreet(ctx: SimContext, streetId: StreetId): void {
 export function stepStreets(ctx: SimContext): void {
   const { state } = ctx;
   const { mission } = state;
-  for (const id of STREET_IDS) {
+  for (const id of ctx.map.streetIds) {
     const attack = state.streets[id].attack;
     if (!attack) continue;
     // En balade, l'heure tourne ; en mission ou pendant une action, le décompte attend.
@@ -95,6 +94,7 @@ export function checkStart(state: GameState, c: StartCommand): RejectReason | nu
     if (c.streetId !== BANLIEUE.heist.streetId) return 'introuvable';
     if (state.time.now < state.heist.availableAt) return 'pas_encore_disponible';
   } else if (c.kind === 'prise') {
+    if (!BANLIEUE.streetIds.includes(c.streetId)) return 'introuvable';
     if (!state.unlocks.includes('prise_rue') || !state.unlocks.includes(c.streetId)) return 'verrouille';
     if (street.owner === 'joueur') return 'rue_deja_tenue';
   } else {
@@ -119,6 +119,12 @@ export const OBJECTIVES: Record<ActionKind, () => Objective[]> = {
   // Tenir la zone suffit : un ennemi caché ne bloque jamais la fin.
   prise: () => [objective('eliminer_gang', 1, true), objective('tenir_zone', MISSIONS.prise.holdTime)],
   defense: () => [objective('repousser_vagues', MISSIONS.defense.waves)],
+  // V2, à dérouler dans `actions.ts` (dev-monde).
+  racket: () => [objective('convaincre', 1)],
+  fourgon: () => [objective('bloquer_fourgon', 1), objective('ouvrir_fourgon', 1), objective('sortir', 1)],
+  entrepot: () => [objective('vider_entrepot', ACTIONS.entrepot.cratesToWin), objective('sortir', 1)],
+  bijouterie: () => [objective('vider_vitrines', ACTIONS.bijouterie.showcasesToWin), objective('sortir', 1)],
+  livraison: () => [objective('livrer', 1)],
 };
 
 export function addContainer(ctx: SimContext, mission: MissionState, kind: ContainerKind, cell: Cell, unit: Unit | null, openTime: number): void {
@@ -144,7 +150,7 @@ export function startMission(ctx: SimContext, c: StartCommand): void {
     id: newId(state), kind, streetId, stage: kind === 'defense' ? 'action' : 'approche', elapsed: 0, sortie: null,
     area: { ...street.area }, exitZone: { ...street.exitZone },
     captureZone: kind === 'braquage' ? null : { ...street.captureZone },
-    units: [], containers: [], props: [], fires: [], objectives: OBJECTIVES[kind](),
+    units: [], containers: [], props: [], fires: [], smokes: [], objectives: OBJECTIVES[kind](),
     reinforcements: {
       left: kind === 'prise' ? data.reinforcementWaves : kind === 'defense' ? MISSIONS.defense.waves : 0,
       nextAt: kind === 'defense' ? MISSIONS.reinforcementDelay : null,
@@ -665,6 +671,12 @@ export function objectiveText(state: GameState, o: Objective): string {
         return `Se mettre à couvert : assaut dans ${seconds(nextAt)} s`;
       }
       return `Repousser la vague ${Math.max(1, Number(memo.vague ?? 0))} sur ${o.target}`;
+    case 'convaincre': return o.done ? 'Affaire conclue' : 'Rester devant le commerçant';
+    case 'bloquer_fourgon': return o.done ? 'Fourgon arrêté' : 'Bloquer la route du fourgon';
+    case 'ouvrir_fourgon': return o.done ? 'Fourgon ouvert' : "Ouvrir l'arrière du fourgon";
+    case 'vider_entrepot': return `Fouiller les caisses (${o.progress}/${o.target})`;
+    case 'vider_vitrines': return `Vider les vitrines (${o.progress}/${o.target})`;
+    case 'livrer': return o.done ? 'Livraison faite' : 'Conduire la camionnette à destination';
   }
 }
 

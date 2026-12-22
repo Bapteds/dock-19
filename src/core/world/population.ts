@@ -5,7 +5,6 @@
 import { AI, COMBAT, LOOT, MISSIONS, STREETS } from '../../data';
 import { cellCenter, distance, isActive, rectCenter, unitById } from '../query';
 import {
-  STREET_IDS,
   type Cell, type EntityId, type LootContainer, type MissionState, type SimContext, type StreetFront, type StreetId, type Unit,
 } from '../types';
 import { addContainer, isFighting } from './missions';
@@ -19,7 +18,7 @@ const isShopBox = (c: LootContainer) => c.kind === 'caisse_enregistreuse' || c.k
 
 /** Départ de la planque : la ville est déjà vivante. */
 export function populate(ctx: SimContext, mission: MissionState): void {
-  for (const id of STREET_IDS) {
+  for (const id of ctx.map.streetIds) {
     if (ctx.state.streets[id].owner !== 'gang') continue;
     stockCrates(ctx, mission, id);
     postWatch(ctx, mission, id);
@@ -31,7 +30,7 @@ export function populate(ctx: SimContext, mission: MissionState): void {
 export function stepPopulation(ctx: SimContext, mission: MissionState): void {
   if (ctx.state.time.tick % PERIOD) return;
   clean(ctx, mission);
-  for (const id of STREET_IDS) {
+  for (const id of ctx.map.streetIds) {
     // La rue de l'action en cours ne se regarnit pas : `stepAction` s'en charge.
     if (ctx.state.streets[id].owner !== 'gang' || (mission.kind !== 'sortie' && mission.streetId === id)) continue;
     stockCrates(ctx, mission, id);
@@ -93,7 +92,7 @@ function stepWatch(ctx: SimContext, mission: MissionState, streetId: StreetId): 
 /** Rue dont cette case est un emplacement de caisse. Certaines cours sont plus près de la rue voisine : pas `streetAt`. */
 export function crateStreet(ctx: SimContext, box: LootContainer): StreetId | null {
   if (box.kind !== 'caisse') return null;
-  return STREET_IDS.find((id) => ctx.map.streets[id].containerSpots.some((c) => sameCell(c, box.cell))) ?? null;
+  return ctx.map.streetIds.find((id) => ctx.map.streets[id].containerSpots.some((c) => sameCell(c, box.cell))) ?? null;
 }
 
 /** Une livraison par échéance `cratesReadyAt` ; `memo.caisses_<rue>` retient la dernière servie. */
@@ -141,7 +140,7 @@ function isOccupied(mission: MissionState, cell: Cell): boolean {
 
 function addPasserby(ctx: SimContext, mission: MissionState): boolean {
   const { map, rng } = ctx;
-  const all = STREET_IDS.flatMap((id) => map.streets[id].civilianSpawns.map((pos) => ({ id, pos })));
+  const all = ctx.map.streetIds.flatMap((id) => map.streets[id].civilianSpawns.map((pos) => ({ id, pos })));
   for (const { id, pos } of rng.shuffle(all)) {
     const spot = hiddenSpot(ctx, mission, [pos]);
     if (!spot) continue;

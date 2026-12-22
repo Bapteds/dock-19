@@ -1,8 +1,9 @@
 /** Petites fonctions partagées par tous les modules : lecture de l'état, géométrie, identifiants. */
 import {
-  STREET_IDS,
-  type Cell, type CellRect, type Cost, type EntityId, type Front, type GameState, type Item, type Man, type MapDef,
-  type MissionState, type StreetId, type Unit, type Vec2,
+  BUSINESS_IDS, MILESTONE_IDS, ROOM_IDS,
+  type BusinessId, type Cell, type CellRect, type Cost, type DistrictId, type EntityId, type Front, type GameState,
+  type Item, type Man, type MapDef, type MilestoneId, type MissionState, type RelayDef, type RoomId, type StreetId,
+  type Unit, type Vec2, type Vehicle,
 } from './types';
 
 /** Seule façon de créer un identifiant d'entité. */
@@ -27,8 +28,9 @@ export function ownerOf(state: GameState, itemId: EntityId): Man | null {
 export function isActive(unit: Unit): boolean {
   return unit.life === 'actif';
 }
-/** Équipe contre gang et police ; gang contre équipe et police ; les civils n'ont pas d'ennemi. */
+/** Équipe contre gang et police ; gang contre équipe, police et autre gang ; les civils n'ont pas d'ennemi. */
 export function areHostile(a: Unit, b: Unit): boolean {
+  if (a.faction === 'gang' && b.faction === 'gang') return a.gang !== b.gang;
   return a.faction !== b.faction && a.faction !== 'civil' && b.faction !== 'civil';
 }
 
@@ -36,11 +38,36 @@ export function areHostile(a: Unit, b: Unit): boolean {
 export function frontOf(mission: MissionState, streetId: StreetId): Front {
   return mission.sortie ? mission.sortie.fronts[streetId] : mission;
 }
-/** Rue la plus proche d'un point : les trois sont parallèles à l'axe x. */
+/** Rue la plus proche d'un point, 0 m si on est dessus. À égalité, la première de la carte. */
 export function streetAt(map: MapDef, p: Vec2): StreetId {
-  const gap = (id: StreetId) => Math.abs(rectCenter(map.streets[id].captureZone).z - p.z);
-  return STREET_IDS.reduce((a, b) => (gap(b) < gap(a) ? b : a));
+  let best = map.streetIds[0], gap = Infinity;
+  for (const id of map.streetIds) {
+    const d = rectDistance(p, map.streets[id].band);
+    if (d < gap) { best = id; gap = d; }
+  }
+  return best;
 }
+/** Quartier d'un point : celui de la rue la plus proche. */
+export function districtAt(map: MapDef, p: Vec2): DistrictId {
+  return map.streets[streetAt(map, p)].districtId;
+}
+/** Relais utilisables : ceux des rues tenues. La planque, elle, l'est toujours. */
+export function openRelays(state: GameState, map: MapDef): RelayDef[] {
+  return map.relays.filter((r) => state.streets[r.streetId].owner === 'joueur');
+}
+export function vehicleById(state: GameState, id: EntityId | null): Vehicle | null {
+  return id === null ? null : (state.traffic.vehicles.find((v) => v.id === id) ?? null);
+}
+
+/**
+ * Contenu à montrer et à compter. Sur la carte de la V1, seulement celui de la V1 : rien ne promet un quartier absent.
+ * Tout s'ouvre dès que `getMap()` rend la ville entière.
+ */
+export function content(map: MapDef): { businesses: readonly BusinessId[]; rooms: readonly RoomId[]; milestones: readonly MilestoneId[] } {
+  return map.id === 'ville' ? FULL : V1;
+}
+const FULL = { businesses: BUSINESS_IDS, rooms: ROOM_IDS, milestones: MILESTONE_IDS };
+const V1 = { businesses: BUSINESS_IDS.slice(0, 2), rooms: ROOM_IDS.slice(0, 3), milestones: MILESTONE_IDS.slice(0, 8) };
 
 export function distance(a: Vec2, b: Vec2): number {
   return Math.hypot(a.x - b.x, a.z - b.z);
@@ -53,6 +80,10 @@ export function cellCenter(c: Cell): Vec2 {
 }
 export function rectCenter(r: CellRect): Vec2 {
   return { x: r.cx + r.w / 2, z: r.cz + r.d / 2 };
+}
+/** Distance d'un point à un rectangle, 0 dedans. */
+export function rectDistance(p: Vec2, r: CellRect): number {
+  return Math.hypot(Math.max(r.cx - p.x, 0, p.x - r.cx - r.w), Math.max(r.cz - p.z, 0, p.z - r.cz - r.d));
 }
 export function inRect(p: Vec2, r: CellRect): boolean {
   return p.x >= r.cx && p.x < r.cx + r.w && p.z >= r.cz && p.z < r.cz + r.d;

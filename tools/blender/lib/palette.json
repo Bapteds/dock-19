@@ -13,5 +13,6 @@
   "tissu_beige": "#94836a", "tissu_kaki": "#5f6147", "peau": "#b98868", "sang": "#5c1a1c",
   "neon_rose": "#ff3d9a", "neon_cyan": "#2fe6ff", "neon_orange": "#ff9a3d", "neon_vert": "#4dff9a",
   "neon_rouge": "#ff3030", "neon_bleu": "#3070ff", "fenetre_chaude": "#ffc873", "fenetre_froide": "#bfe0ff",
-  "phare": "#fff1d0", "ecran": "#7fd6c8"
+  "phare": "#fff1d0", "ecran": "#7fd6c8",
+  "petrole": "#2c6468", "pierre": "#b5a48a", "neon_menthe": "#bff5e0", "neon_or": "#ffd35a", "neon_violet": "#a64dff"
 }

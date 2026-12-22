@@ -217,8 +217,9 @@ def _check(asset_id, spec):
                 errors.append(f'trop grand en {axis} Blender : {got[i]:.2f} m, prévu {want[i]:.2f} m')
             elif got[i] < want[i] * 0.85 - 0.02:
                 warnings.append(f'petit en {axis} Blender : {got[i]:.2f} m, prévu {want[i]:.2f} m')
-        if spec['category'] != 'arme' and asset_id != 'molotov' and abs(lo.z) > 0.05:
-            errors.append(f'la base est à z={lo.z:.2f}, elle doit être à 0')
+        base = spec.get('base', 0)  # quai et bateau descendent sous le sol
+        if spec['category'] != 'arme' and asset_id != 'molotov' and abs(lo.z - base) > 0.05:
+            errors.append(f'la base est à z={lo.z:.2f}, elle doit être à {base}')
         used = {m.name for o in bpy.context.scene.objects if o.type == 'MESH' for m in o.data.materials if m}
         if used - {'palette', 'neon'}:
             errors.append(f"matériaux interdits : {', '.join(used - {'palette', 'neon'})}")

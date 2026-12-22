@@ -19,7 +19,7 @@
   "recruits": { "count": 3, "refreshInterval": 300, "costBase": 240, "costPerSkillPoint": 7, "gearChance": 0.9, "gearWeights": { "batte": 55, "pistolet": 45 } },
   "startCount": 3,
   "startGear": ["pistolet", "pistolet", "batte"],
-  "maxMen": 6,
+  "maxMen": 8,
   "models": ["homme_main_1", "homme_main_2", "homme_main_3"],
   "firstNames": ["Marco", "Yanis", "Bruno", "Sacha", "Driss", "Léo", "Milan", "Anton", "Karim", "Tomas", "Enzo", "Pavel", "Nino", "Samir", "Joris", "Viktor"],
   "lastNames": ["Valenti", "Morel", "Kovac", "Benali", "Ricci", "Lenoir", "Petrov", "Santos", "Duval", "Haddad", "Moretti", "Garnier", "Novak", "Costa"],

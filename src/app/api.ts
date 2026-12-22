@@ -13,7 +13,11 @@ export interface ViewState {
   hoveredUnitId: EntityId | null;
   hoveredCell: Cell | null;
   /** Ordre en attente d'un clic sur la carte, ou null. */
-  pendingOrder: 'aller' | 'couvrir' | 'supprimer' | 'lancer' | 'soigner' | 'porter' | 'ramasser' | 'tirer' | null;
+  pendingOrder: 'aller' | 'couvrir' | 'supprimer' | 'lancer' | 'soigner' | 'porter' | 'ramasser' | 'tirer' | 'monter' | null;
+  /** Véhicule sous la souris : `Vehicle.id`, ou `MapObject.id` d'une voiture garée. */
+  hoveredVehicle?: EntityId | string | null;
+  /** Véhicule que la caméra suit. Absent ou null : caméra libre. */
+  followVehicleId?: EntityId | null;
   /** Rectangle de sélection en pixels de la page. */
   selectionBox: { x: number; y: number; w: number; h: number } | null;
 }
@@ -31,6 +35,8 @@ export interface Settings {
 export interface PickResult {
   unitId: EntityId | null;
   containerId: EntityId | null;
+  /** Même valeur que l'ordre `monter`. Absent tant que le rendu ne le remplit pas. */
+  vehicle?: EntityId | string | null;
   /** Point du sol, null hors de la carte. */
   ground: Vec2 | null;
 }

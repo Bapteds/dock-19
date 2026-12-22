@@ -4,7 +4,7 @@
  */
 import { SAVE_VERSION } from '../core/types';
 import type { SaveFile, SaveStore } from './index';
-import { decode, NewerVersionError } from './migrations';
+import { decode, NewerVersionError, toSaved } from './migrations';
 
 const MAIN = 'clan.sauvegarde.';
 /** Écriture d'avant, reprise si la principale est illisible. */
@@ -145,7 +145,7 @@ export function createLocalStore(): SaveStore {
       } else if (good && !good.recovered) {
         set(PREVIOUS + slot, good.raw);
       }
-      const file: SaveFile = { version: SAVE_VERSION, savedAt: Date.now(), state };
+      const file: SaveFile = { version: SAVE_VERSION, savedAt: Date.now(), state: toSaved(state) };
       const next = JSON.stringify(file);
       set(MAIN + slot, next);
       mine.raw = next;

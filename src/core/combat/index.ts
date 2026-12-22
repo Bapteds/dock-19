@@ -1,10 +1,11 @@
 /** Propriétaire : dev-combat. Signatures fixées par docs/ARCHITECTURE.md. */
-import { GEAR, WEAPONS } from '../../data';
+import { COMBAT, GEAR, WEAPONS } from '../../data';
 import { newId } from '../query';
 import type {
-  AccessoryId, AiState, CharacterModelId, EnemyId, EntityId, Faction, HeldWeaponId, Item, SimContext,
+  AccessoryId, AiState, BodyPart, CharacterModelId, EnemyId, EntityId, Faction, GangId, HeldWeaponId, Item, SimContext,
   Unit, UnitStats, Vec2,
 } from '../types';
+import { damageUnit } from './health';
 import { newMemo } from './state';
 
 /** Tout ce qu'il faut pour créer une unité. `world` remplit, `combat` fabrique. */
@@ -12,6 +13,8 @@ export interface UnitSpec {
   faction: Faction;
   manId: EntityId | null;
   enemy: EnemyId | null;
+  /** Absent : null. */
+  gang?: GangId | null;
   name: string;
   model: CharacterModelId;
   pos: Vec2;
@@ -29,11 +32,11 @@ export function createUnit(ctx: SimContext, spec: UnitSpec): Unit {
   const magSize = w.melee ? 0 : Math.max(1, Math.round(w.magSize + spec.stats.mods.chargeur));
   return {
     id: newId(ctx.state),
-    faction: spec.faction, manId: spec.manId, enemy: spec.enemy, name: spec.name, model: spec.model,
+    faction: spec.faction, manId: spec.manId, enemy: spec.enemy, gang: spec.gang ?? null, name: spec.name, model: spec.model,
     pos: { ...spec.pos }, heading: spec.heading, prevPos: { ...spec.pos }, prevHeading: spec.heading,
     life: 'actif', hp: spec.stats.maxHp, stats: spec.stats,
     wounds: { jambe: 0, bras: 0, torse: 0 }, bleeding: 0, stress: 0,
-    downTimeLeft: null, stabilized: false, carrying: null, carriedBy: null,
+    downTimeLeft: null, stabilized: false, carrying: null, carriedBy: null, vehicleId: null,
     weapon: { id: spec.weapon, ammo: magSize, magSize, reserve: w.melee ? 0 : w.reserve },
     dropItem: spec.dropItem,
     accessory: spec.accessory,
@@ -43,6 +46,15 @@ export function createUnit(ctx: SimContext, spec: UnitSpec): Unit {
     visible: spec.faction === 'equipe',
     ai: spec.ai, memo: { ...newMemo() },
   };
+}
+
+/**
+ * Blessure venue d'ailleurs que d'une arme : voiture, explosion, choc. Pour `traffic`. L'armure ne compte pas.
+ * Émet `unit_hit`, puis `unit_down` ou `unit_died`. `attackerId` : le conducteur, pour l'expérience et la jauge.
+ */
+export function hurt(ctx: SimContext, unit: Unit, damage: number, attackerId: EntityId | null, part: BodyPart = 'jambe'): void {
+  const { mission } = ctx.state;
+  if (mission) damageUnit(ctx, mission, unit, damage, part, attackerId, COMBAT.stress.hitTaken);
 }
 
 /** Un pas : ordres, déplacements, tirs, mêlée, feu, soin, stress, saignement, mises à terre, visibilité. */

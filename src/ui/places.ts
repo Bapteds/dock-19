@@ -3,12 +3,12 @@ import type { PickResult } from '../app/api';
 import { distance, inRect, isActive, rectCenter } from '../core/query';
 import type { CellRect, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { placesOf } from '../core/world';
-import { ASSETS, BUSINESS, MISSIONS, STREETS } from '../data';
+import { ACTIONS, ASSETS, BUSINESS, MISSIONS, SHOPS, STREETS } from '../data';
 import type { IconId } from './icons';
 import { activeTeam, selected, selectAll, send, team } from './orders';
 import { store } from './store';
 import { clock, money } from './text';
-import { BUSINESS_IDS, type BusinessId, type StreetId } from '../core/types';
+import { BUSINESS_IDS, type BusinessId, type ShopId, type StreetId } from '../core/types';
 
 /** Secondes de jeu où un lieu quitté reste affiché : à la limite, ses boutons ne clignotent pas. */
 const HOLD = 1.2;
@@ -21,7 +21,7 @@ const STICKY = 3;
 /** Autour de l'équipe, les murs s'ouvrent : un clic y vise le sol, pas le bâtiment. */
 const OPEN_WALLS = 14;
 
-export const keyOf = (p: Place): string => `${p.kind}_${p.streetId}`;
+export const keyOf = (p: Place): string => `${p.kind}_${p.streetId}${p.ref ? `_${p.ref}` : ''}`;
 export const rectDistance = (p: Vec2, r: CellRect): number =>
   Math.hypot(Math.max(r.cx - p.x, 0, p.x - r.cx - r.w), Math.max(r.cz - p.z, 0, p.z - r.cz - r.d));
 const zoneOf = (id: StreetId): CellRect => store.api.map.streets[id].captureZone;
@@ -155,6 +155,12 @@ export function placeLabel(s: GameState, p: Place): PlaceLabel {
         icon: threat ? 'alerte' : locked ? 'cadenas' : 'jalons', tone: 'gang', height: 0.2,
       };
     }
+    // V2 : à compléter par dev-ui.
+    case 'relais': return { name: ACTIONS.relais.name, note: '', icon: 'planque', tone: 'equipe', height: 3 };
+    case 'site': return { name: p.ref === 'bijouterie' ? ACTIONS.bijouterie.name : ACTIONS.entrepot.name, note: '', icon: 'coffre', tone: '', height: 3.4 };
+    case 'commerce': return { name: SHOPS[p.ref as ShopId].name, note: '', icon: 'argent', tone: '', height: 3.4 };
+    case 'evenement': return { name: 'Événement', note: '', icon: 'alerte', tone: '', height: 2.4 };
+    case 'livraison': return { name: ACTIONS.livraison.name, note: '', icon: 'stock', tone: '', height: 2.4 };
   }
 }
 export const canTake = (s: GameState, id: StreetId): boolean => s.unlocks.includes(id) && s.unlocks.includes('prise_rue');

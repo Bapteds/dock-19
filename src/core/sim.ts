@@ -1,20 +1,23 @@
 /**
  * Assemble les modules et fait avancer la partie à 20 Hz.
- * Ordre d'un pas : positions précédentes -> ai -> combat -> world -> economy -> passage au bilan.
+ * Ordre d'un pas : positions précédentes -> ai -> traffic -> combat -> crowd -> world -> city -> economy -> passage au bilan.
  * Les commandes sont appliquées avant les pas, même en pause. Propriétaire : integrateur.
  */
 import { stepAi } from './ai';
+import { applyCityCommand, checkCityCommand, newCity, stepCity } from './city';
 import { applyCombatCommand, stepCombat } from './combat';
+import { newCrowd, stepCrowd } from './crowd';
 import {
   applyEconomyCommand, checkEconomyCommand, initEconomy, settleMission, stepEconomy,
 } from './economy';
 import { noCost } from './query';
 import { createRng, seedRng } from './rng';
 import {
-  MILESTONE_IDS, STAT_IDS, TICK_DT,
+  BUSINESS_IDS, DISTRICT_IDS, MILESTONE_IDS, ROOM_IDS, SHOP_IDS, SITE_IDS, STAT_IDS, STREET_IDS, TICK_DT,
   type Command, type GameEvent, type GameState, type MapDef, type MilestoneId, type MilestoneState, type Phase,
   type RejectReason, type SimContext, type StatId,
 } from './types';
+import { applyTrafficCommand, checkTrafficCommand, newTraffic, stepTraffic } from './traffic';
 import { applyWorldCommand, checkOnSite, checkWorldCommand, getMap, initWorld, stepWorld } from './world';
 
 /** Au-delà, le temps est perdu plutôt que rattrapé (onglet en arrière-plan). */
@@ -53,21 +56,20 @@ export function createNewGame(seed: number): GameState {
     resources: noCost(),
     men: [], recruits: [], nextRecruitRefreshAt: 0, nextPaydayAt: 0,
     items: {}, lootPity: 0,
-    rooms: { dortoir: { level: 0 }, atelier: { level: 0 }, infirmerie: { level: 0 } },
-    businesses: {
-      garage: { level: 0, streetId: null, stored: noCost() },
-      bar: { level: 0, streetId: null, stored: noCost() },
-    },
-    streets: {
-      rue_acacias: { owner: 'gang', heldSince: null, attack: null, cratesReadyAt: 0 },
-      rue_moulin: { owner: 'gang', heldSince: null, attack: null, cratesReadyAt: 0 },
-      rue_gare: { owner: 'gang', heldSince: null, attack: null, cratesReadyAt: 0 },
-    },
+    rooms: byId(ROOM_IDS, () => ({ level: 0 })),
+    businesses: byId(BUSINESS_IDS, () => ({ level: 0, streetId: null, stored: noCost() })),
+    // `initWorld` donne chaque rue à son gang.
+    streets: byId(STREET_IDS, () => ({ owner: 'gang' as const, gang: 'frappes' as const, heldSince: null, attack: null, cratesReadyAt: 0 })),
     heist: { availableAt: 0, done: 0 },
+    sites: byId(SITE_IDS, () => ({ availableAt: 0, done: 0 })),
+    shops: byId(SHOP_IDS, () => ({ status: 'libre' as const, deal: null, until: 0, callUntil: null, nextCallAt: 0 })),
+    jobs: { armoredAt: 0, deliveryAt: 0 },
+    districts: byId(DISTRICT_IDS, () => ({ reputation: 0, controlled: false, bossBeaten: false })),
     police: { heat: 0, level: 0, unseenFor: 0, bribesPaid: 0 },
     milestones: byId<MilestoneId, MilestoneState>(MILESTONE_IDS, () => ({ status: 'en_cours' })),
     unlocks: [],
     stats: byId<StatId, number>(STAT_IDS, () => 0),
+    garage: [], traffic: newTraffic(), crowd: newCrowd(), city: newCity(0),
     mission: null, report: null,
   };
   const ctx = createContext(state, 0);
@@ -101,7 +103,13 @@ export function checkCommand(state: GameState, command: Command): RejectReason |
     case 'call_men':
     case 'send_home':
     case 'defend_now':
+    case 'racket':
+    case 'start_delivery':
       return state.phase === 'mission' && state.mission?.sortie ? checkWorldCommand(state, command) : 'mauvaise_phase';
+    case 'drive':
+      return state.phase === 'mission' && state.mission?.sortie ? checkTrafficCommand(state, command) : 'mauvaise_phase';
+    case 'answer_event':
+      return state.phase === 'mission' && state.mission?.sortie ? checkCityCommand(state, command) : 'mauvaise_phase';
     case 'collect':
     case 'upgrade_business':
     case 'build_business':
@@ -143,8 +151,16 @@ function applyCommand(ctx: SimContext, command: Command): void {
       case 'call_men':
       case 'send_home':
       case 'defend_now':
+      case 'racket':
+      case 'start_delivery':
         reason = applyWorldCommand(ctx, command);
         if (!reason && command.type === 'start_mission') setPhase(ctx, 'mission');
+        break;
+      case 'drive':
+        reason = applyTrafficCommand(ctx, command);
+        break;
+      case 'answer_event':
+        reason = applyCityCommand(ctx, command);
         break;
       default:
         reason = applyEconomyCommand(ctx, command);
@@ -174,16 +190,19 @@ function step(ctx: SimContext): void {
   const { state } = ctx;
   state.time.tick++;
   state.time.now += ctx.dt;
-  if (state.mission) {
-    for (const unit of state.mission.units) {
-      unit.prevPos.x = unit.pos.x;
-      unit.prevPos.z = unit.pos.z;
-      unit.prevHeading = unit.heading;
+  for (const list of [state.mission?.units ?? [], state.traffic.vehicles, state.crowd.walkers]) {
+    for (const body of list) {
+      body.prevPos.x = body.pos.x;
+      body.prevPos.z = body.pos.z;
+      body.prevHeading = body.heading;
     }
-    stepAi(ctx);
-    stepCombat(ctx);
   }
+  if (state.mission) stepAi(ctx);
+  stepTraffic(ctx);
+  if (state.mission) stepCombat(ctx);
+  stepCrowd(ctx);
   stepWorld(ctx);
+  stepCity(ctx);
   stepEconomy(ctx);
   finishMission(ctx);
 }

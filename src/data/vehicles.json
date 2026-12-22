@@ -1,0 +1,12 @@
+{
+  "voiture_a": {"name": "Berline", "seats": 4, "hp": 260, "maxSpeed": 15, "reverseSpeed": 4, "acceleration": 5, "braking": 11, "turnRadius": 4.5, "lockTime": 4, "value": 250, "trafficWeight": 30, "protection": 0.55, "heavy": false},
+  "voiture_b": {"name": "Fourgon", "seats": 6, "hp": 340, "maxSpeed": 13, "reverseSpeed": 4, "acceleration": 4, "braking": 10, "turnRadius": 5.5, "lockTime": 5, "value": 350, "trafficWeight": 18, "protection": 0.65, "heavy": false},
+  "voiture_c": {"name": "Compacte", "seats": 4, "hp": 220, "maxSpeed": 14.5, "reverseSpeed": 4, "acceleration": 5.5, "braking": 12, "turnRadius": 4, "lockTime": 3, "value": 180, "trafficWeight": 28, "protection": 0.5, "heavy": false},
+  "voiture_luxe": {"name": "Coupé de luxe", "seats": 4, "hp": 240, "maxSpeed": 19, "reverseSpeed": 4, "acceleration": 7.5, "braking": 13, "turnRadius": 4.8, "lockTime": 9, "value": 1400, "trafficWeight": 4, "protection": 0.5, "heavy": false},
+  "taxi": {"name": "Taxi", "seats": 4, "hp": 260, "maxSpeed": 15, "reverseSpeed": 4, "acceleration": 5, "braking": 11, "turnRadius": 4.5, "lockTime": 4, "value": 220, "trafficWeight": 12, "protection": 0.55, "heavy": false},
+  "camion": {"name": "Camion", "seats": 2, "hp": 520, "maxSpeed": 10, "reverseSpeed": 4, "acceleration": 2.5, "braking": 7, "turnRadius": 8.5, "lockTime": 7, "value": 500, "trafficWeight": 5, "protection": 0.75, "heavy": true},
+  "bus": {"name": "Bus", "seats": 2, "hp": 600, "maxSpeed": 9.5, "reverseSpeed": 4, "acceleration": 2.2, "braking": 7, "turnRadius": 10, "lockTime": 8, "value": 0, "trafficWeight": 3, "protection": 0.6, "heavy": true},
+  "voiture_police": {"name": "Voiture de police", "seats": 4, "hp": 320, "maxSpeed": 16.5, "reverseSpeed": 4, "acceleration": 6, "braking": 12, "turnRadius": 4.5, "lockTime": 8, "value": 0, "trafficWeight": 0, "protection": 0.6, "heavy": false},
+  "fourgon_blinde": {"name": "Fourgon blindé", "seats": 2, "hp": 900, "maxSpeed": 10.5, "reverseSpeed": 4, "acceleration": 2.8, "braking": 8, "turnRadius": 6.5, "lockTime": 12, "value": 0, "trafficWeight": 0, "protection": 0.95, "heavy": true},
+  "fourgon_intervention": {"name": "Fourgon d'intervention", "seats": 6, "hp": 650, "maxSpeed": 13.5, "reverseSpeed": 4, "acceleration": 4, "braking": 10, "turnRadius": 6, "lockTime": 12, "value": 0, "trafficWeight": 0, "protection": 0.85, "heavy": true}
+}

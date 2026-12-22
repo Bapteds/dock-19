@@ -1,15 +1,21 @@
 /** Jalons et statistiques lues dans l'état. */
-import { MILESTONES } from '../../data';
-import { MILESTONE_IDS, STREET_IDS, type MilestoneId, type SimContext } from '../types';
+import { MILESTONES, STREETS } from '../../data';
+import { content } from '../query';
+import { DISTRICT_IDS, STREET_IDS, type MilestoneId, type SimContext, type StreetId } from '../types';
 import { gain } from './resources';
 
 export function stepMilestones(ctx: SimContext): void {
   const { state } = ctx;
   const { stats } = state;
-  stats.rues_tenues = STREET_IDS.filter((id) => state.streets[id].owner === 'joueur').length;
+  const held = (id: StreetId) => state.streets[id].owner === 'joueur';
+  // « Tenir les 3 rues de la Banlieue » : le jalon de la V1 ne compte que la Banlieue.
+  stats.rues_tenues = STREET_IDS.filter((id) => STREETS[id].district === 'banlieue' && held(id)).length;
+  stats.rues_port = STREET_IDS.filter((id) => STREETS[id].district === 'port' && held(id)).length;
+  stats.rues_centre = STREET_IDS.filter((id) => STREETS[id].district === 'centre' && held(id)).length;
+  stats.quartiers_controles = DISTRICT_IDS.filter((id) => state.districts[id].controlled).length;
   stats.hommes_max = Math.max(stats.hommes_max, state.men.length);
   stats.police_niveau_max = Math.max(stats.police_niveau_max, state.police.level);
-  for (const id of MILESTONE_IDS) {
+  for (const id of content(ctx.map).milestones) {
     const milestone = state.milestones[id];
     if (milestone.status !== 'en_cours' || stats[MILESTONES[id].stat] < MILESTONES[id].target) continue;
     milestone.status = 'atteint';

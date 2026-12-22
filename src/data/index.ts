@@ -3,17 +3,23 @@
  * Une clé manquante ou mal typée est une erreur TypeScript ici.
  */
 import type {
-  AccessoryId, AssetId, BodyPart, BonusId, BusinessId, CharacterModelId, ContainerKind, Cost, EnemyId,
-  Faction, HeldWeaponId, ItemBaseId, MilestoneId, ProtectionId, RarityId, Resources, RoomId, SkillId,
-  SlotId, StatId, StatMods, StreetId, TraitBehavior, TraitId, UniqueId, UnlockId, WeaponId,
+  AccessoryId, AssetId, BodyPart, BonusId, BusinessId, CharacterModelId, ContainerKind, Cost, DistrictId, EnemyId,
+  Faction, GangId, HeldWeaponId, ItemBaseId, MilestoneId, ProtectionId, RarityId, Resources, RoomId, ShopId, SkillId,
+  SlotId, StatId, StatMods, StreetEventId, StreetId, TraitBehavior, TraitId, UniqueId, UnlockId, VehicleId,
+  WalkerLook, WalkSpot, WeaponId, WeatherId,
 } from '../core/types';
+import actions from './actions.json';
 import ai from './ai.json';
 import assets from './assets.json';
 import bonuses from './bonuses.json';
 import business from './business.json';
+import city from './city.json';
 import combat from './combat.json';
+import crowd from './crowd.json';
+import districts from './districts.json';
 import economy from './economy.json';
 import enemies from './enemies.json';
+import gangs from './gangs.json';
 import gear from './gear.json';
 import hideout from './hideout.json';
 import loot from './loot.json';
@@ -21,8 +27,11 @@ import men from './men.json';
 import milestones from './milestones.json';
 import missions from './missions.json';
 import police from './police.json';
+import shops from './shops.json';
 import streets from './streets.json';
+import traffic from './traffic.json';
 import traits from './traits.json';
+import vehicles from './vehicles.json';
 import weapons from './weapons.json';
 
 /** Un intervalle [min, max]. */
@@ -59,6 +68,8 @@ export interface WeaponData {
   bleedChance: number;
   /** Pièces rendues au démontage, avant rareté et atelier. */
   dismantleParts: number;
+  /** Interdite avec un bouclier. */
+  twoHanded: boolean;
 }
 export interface ProtectionData { name: string; description: string; mods: StatMods; dismantleParts: number }
 export interface AccessoryData {
@@ -138,10 +149,14 @@ export type PoliceData = Omit<typeof police, 'levels'> & {
   levels: {
     level: number; threshold: number; squad: SquadData; cars: number; roadblocks: number;
     arrivalDelay: number; waveInterval: number; maxWaves: number;
+    /** Ville ouverte : voitures qui patrouillent et poursuivent en même temps. */
+    patrolCars: number;
+    /** Lance des fumigènes avant d'avancer. */
+    smoke: boolean;
   }[];
 };
 export interface StreetData {
-  name: string; difficulty: number; incomePerMinute: number; influencePerMinute: number;
+  name: string; district: DistrictId; difficulty: number; incomePerMinute: number; influencePerMinute: number;
   captureInfluence: number;
   /** Ville ouverte : guetteurs présents en permanence. Sous-ensemble de `gang` ; le reste sort au début d'une prise. */
   watch: SquadData;
@@ -200,6 +215,10 @@ export interface HideoutData {
     dortoir: RoomBase & { maxMenByLevel: number[]; loyaltyPerPaydayByLevel: number[] };
     atelier: RoomBase & { partsMultByLevel: number[]; rerollCostMultByLevel: number[] };
     infirmerie: RoomBase & { injuryTimeMultByLevel: number[] };
+    /** Multiplie la réserve de munitions au départ. */
+    armurerie: RoomBase & { reserveMultByLevel: number[] };
+    /** Multiplie l'argent des business et des rackets. */
+    bureau: RoomBase & { incomeMultByLevel: number[] };
   };
   startLevels: Record<RoomId, number>;
 }
@@ -210,6 +229,70 @@ export interface MilestoneData {
 export interface EconomyData {
   start: { resources: Resources; unlocks: UnlockId[] };
   offline: { rate: number; maxHours: number };
+}
+export interface DistrictData {
+  name: string;
+  /** Passants visés autour de l'équipe, avant météo et réputation. */
+  walkers: number;
+  /** Part de `traffic.maxVehicles` visée ici. */
+  traffic: number;
+  looks: Record<WalkerLook, number>;
+  /** Quartier contrôlé : revenu des rues, délai entre deux contre-attaques. */
+  controlledIncomeMult: number; controlledAttackMult: number;
+  /** Ajoutés à `loot.itemWeights` pour le butin trouvé dans ce quartier. */
+  lootWeights: Partial<Record<ItemBaseId, number>>;
+}
+export interface GangData {
+  name: string;
+  /** Emblème sur la carte. */
+  crest: 'batte' | 'crochet' | 'chapeau';
+  /** Reste à moins de cette distance du groupe. 0 = chacun pour soi. */
+  groupRadius: number;
+  /** Multiplie la distance de combat recherchée. */
+  preferredRangeMult: number;
+  /** Remplace les valeurs de `ai.json`. */
+  ai: Partial<Pick<AiData, 'flankChance' | 'suppressChance' | 'retreatHpFraction' | 'molotovChance' | 'gangBreakThreshold'>>;
+}
+/** Vitesses en m/s, accélérations en m/s². */
+export interface VehicleData {
+  name: string; seats: number; hp: number;
+  maxSpeed: number; reverseSpeed: number; acceleration: number; braking: number; turnRadius: number;
+  /** Secondes pour forcer la serrure, avant débrouille. */
+  lockTime: number;
+  value: number;
+  /** Fréquence dans la circulation. 0 = jamais. */
+  trafficWeight: number;
+  /** Chance qu'une balle visant un occupant touche la carrosserie. */
+  protection: number;
+  /** Seulement sur les voies `heavy`. */
+  heavy: boolean;
+}
+export type TrafficData = typeof traffic;
+export type CrowdData = Omit<typeof crowd, 'stay' | 'speed' | 'report'> & {
+  speed: Range;
+  stay: Record<WalkSpot['kind'], Range>;
+  report: { chance: number; delay: Range; cooldown: number };
+};
+export interface CityData {
+  weather: {
+    duration: Range; transition: number;
+    types: Record<WeatherId, {
+      name: string; weight: number; sightMult: number; noiseMult: number; gripMult: number; walkersMult: number;
+    }>;
+  };
+  events: {
+    interval: Range; firstDelay: number; spawnMin: number; spawnMax: number;
+    types: Record<StreetEventId, { name: string; weight: number; duration: number; money: number; influence: number; cost: number }>;
+  };
+  clash: { interval: Range; duration: number; attackerWinChance: number; playDistance: number; unitsPerSide: number };
+}
+export interface ActionsData {
+  racket: Omit<typeof actions.racket, 'callInterval'> & { callInterval: Range };
+  fourgon: Omit<typeof actions.fourgon, 'guards'> & { guards: SquadData };
+  entrepot: Omit<typeof actions.entrepot, 'guards'> & { guards: SquadData };
+  bijouterie: Omit<typeof actions.bijouterie, 'guards'> & { guards: SquadData };
+  livraison: Omit<typeof actions.livraison, 'vehicle'> & { vehicle: VehicleId };
+  relais: typeof actions.relais;
 }
 export type AssetFolder = 'ville' | 'objets' | 'personnages';
 export interface AssetData {
@@ -225,6 +308,8 @@ export interface AssetData {
   /** Nœuds vides obligatoires dans le modèle. */
   attach: string[];
   note: string;
+  /** Hauteur du point le plus bas, si le modèle descend sous le sol. */
+  base?: number;
 }
 
 export const WEAPONS = typed<Record<HeldWeaponId, WeaponData>>(weapons);
@@ -243,5 +328,13 @@ export const BUSINESS = typed<BusinessData>(business);
 export const HIDEOUT = typed<HideoutData>(hideout);
 export const MILESTONES = typed<Record<MilestoneId, MilestoneData>>(milestones);
 export const ECONOMY = typed<EconomyData>(economy);
+export const DISTRICTS = typed<Record<DistrictId, DistrictData>>(districts);
+export const GANGS = typed<Record<GangId, GangData>>(gangs);
+export const VEHICLES = typed<Record<VehicleId, VehicleData>>(vehicles);
+export const TRAFFIC: TrafficData = traffic;
+export const CROWD = typed<CrowdData>(crowd);
+export const CITY = typed<CityData>(city);
+export const ACTIONS = typed<ActionsData>(actions);
+export const SHOPS = typed<Record<ShopId, { name: string; incomePerMinute: number }>>(shops);
 /** Catalogue des modèles, propriété d'`architecte`. */
 export const ASSETS = typed<Record<AssetId, AssetData>>(assets);

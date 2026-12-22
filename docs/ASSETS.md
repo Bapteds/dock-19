@@ -1,4 +1,4 @@
-# Assets de la V1
+# Assets
 
 Source unique des identifiants, dimensions et budgets : `src/data/assets.json` (lu par le jeu, par les scripts Blender et par la compression). Les tableaux ci-dessous en sont la copie lisible.
 
@@ -9,7 +9,8 @@ Source unique des identifiants, dimensions et budgets : `src/data/assets.json` (
 - La texture n'est pas dans les `.glb`. Le rendu remplace les matériaux selon leur nom. Réglages de la texture : `flipY = false`, sRGB, filtre `Nearest`, sans mipmaps.
 - Les `.glb` sont compressés en meshopt : `GLTFLoader.setMeshoptDecoder(MeshoptDecoder)`. Les positions restent en mètres, sans échelle cachée.
 - Un modèle qui dépasse son budget, sa taille, ou à qui il manque un nœud obligatoire est refusé.
-- Un nœud obligatoire est un vide (`clan.empty`), sauf `toit`, `porte` et `couvercle`, qui sont des maillages séparés (`clan.join(nom, [...], origin=charnière)`).
+- Un modèle qui descend sous le sol a un champ `base` (hauteur de son point le plus bas) : `quai`, `bateau`.
+- Un nœud obligatoire est un vide (`clan.empty`), sauf `toit`, `porte`, `porte_arriere`, `portiere`, `couvercle`, `roue_*` et `pattes_*`, qui sont des maillages séparés (`clan.join(nom, [...], origin=charnière)`).
 - Marques, enseignes et logos inventés.
 
 ## Chaîne
@@ -22,6 +23,21 @@ npm run assets                                         # palette + tous les scri
 - Plusieurs agents peuvent lancer la commande en même temps. Ne modifiez jamais `manifest.json` à la main.
 - `manifest.json` : `{ version, assets: { <id>: { file, category, tris, bytes, min, max, animations } } }`, `file` relatif à `public/models/`, `min`/`max` en mètres dans Three.js. Un id absent = modèle pas encore fait : boîte de la taille prévue.
 - Personnages fournis : `clan.publish_existing(id, source)` les reprend sans passer par Blender, donc sans abîmer le squelette.
+
+## À faire pour la V2
+Formes, couleurs, enseignes et détails de chaque modèle : `docs/art/v2/DIRECTION-V2.md`. Dimensions, nœuds et budgets : ce document prime. Même niveau de détail que la V1 : regarder les aperçus de `assets-raw/<dossier>/apercus/` avant de commencer. Tout modèle absent est remplacé par une boîte : livrer les premiers de chaque liste d'abord.
+
+| Agent | Ordre de livraison |
+|---|---|
+| `blender-ville` | 1. `avenue_*`, `croisement_*`, `*_bout`, `dalle_*`, `quai`, `feu_tricolore`, `projecteur`, `relais` 2. `conteneur_*`, `entrepot`, `hangar`, `grue`, `bureau_port`, `bateau` 3. `tour_*`, `immeuble_c`, `casino`, `bijouterie`, `boutique_*` 4. `preteur`, `entrepot_business`, `salle_jeux` 5. accessoires |
+| `blender-objets` | 1. `voiture_a`, `voiture_b`, `voiture_police` repris avec roues, portière et sièges 2. `voiture_c`, `taxi`, `voiture_luxe`, `fourgon_blinde`, `camion`, `bus`, `fourgon_intervention` 3. armes, `bouclier`, `fumigene` 4. mobilier et accessoires, `chien` en dernier |
+| `blender-personnages` | 1. les 5 nouveaux passants 2. Dockers, Famille, intervention, convoyeur 3. clips `sit`, `phone`, `film`, `hands_up`, `talk`, `smoke`, `shield_walk` 4. `foule_*`, seulement si `dev-rendu` les demande |
+
+- **Véhicules** : garder l'emprise `cells`, les phares à l'avant (+Z). Les 4 roues ont le même rayon sur un modèle : le rendu le lit dans les nœuds. Roues au sol à y=0, sans rien d'autre qui touche le sol. Sièges d'un fourgon : 2 devant, 4 derrière.
+- **Couleurs de voiture** : la carrosserie peinte des modèles `voiture_a`, `voiture_b`, `voiture_c` garde une seule couleur de palette par modèle (celle d'aujourd'hui pour `voiture_a` et `voiture_b`, `petrole` pour `voiture_c`), réservée à la tôle : le rendu la remplace pour varier (`Vehicle.tint`).
+- **Foule** : `dev-rendu` allège lui-même les passants au chargement. Les `foule_*` ne servent que si ce résultat est laid. 1 200 triangles au plus, 120 à l'écran. Réduire à partir du modèle complet dans Blender en gardant les poids du squelette ; contrôler qu'une marche ne déchire pas le maillage.
+- **Recoloration** : couleurs de sommets seulement, par matière d'origine. Équipe et chefs doivent se distinguer de loin.
+- Poids total visé pour la V2 : 12 Mo de modèles au plus (5,2 Mo en V1). Personnages : 250 Ko au plus, foule : 60 Ko au plus.
 
 ## Animations
 Clips du pack : table de correspondance dans `assets-src/personnages/LISEZMOI.md`. Les noms d'origine sont gardés dans `animations_m` et `animations_f`. Les clips à créer s'appellent exactement `crouch` (boucle), `reload` (une fois), `carry` (marche en portant un homme, boucle), sur les os d'origine.
@@ -46,11 +62,15 @@ Une rue = trottoir 3 + route 8 + trottoir 3. Façades de A, B et C vers le sud (
 Terrain à business : `local_vide`, remplacé par `garage` ou `bar` (même emprise, 12 × 10).
 Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z dans Three.js), à partir de 0.
 
+## Plan du Port et du Centre-ville
+240 × 190 cases en tout, dans `docs/V2-CONSIGNES.md`, « Plan de la ville ».
+
 ## Liste des modèles
+Écrite par `node tools/assets-doc.mjs`, ne pas modifier à la main.
 
 ### ville (`blender-ville`)
 
-**Bâtiments** (fichiers `ville/<identifiant>.glb`)
+**Bâtiments et gros décors** (fichiers `ville/<identifiant>.glb`)
 
 | Identifiant | Cases x × z | Taille x × y × z (m) | Triangles max | Couverture | Nœuds obligatoires | Notes |
 |---|---|---|---|---|---|---|
@@ -63,6 +83,26 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `maison_b` | 10 × 8 | 10 × 7 × 8 | 3000 | mur | - | Pavillon plus large, porche, garage fermé. |
 | `immeuble_a` | 12 × 12 | 12 × 12 × 12 | 3000 | mur | - | Petit immeuble de 4 étages, balcons, quelques fenêtres allumées. |
 | `immeuble_b` | 14 × 12 | 14 × 15 × 12 | 3000 | mur | - | Immeuble de 5 étages, commerce fermé au rez-de-chaussée. |
+| `entrepot` | 24 × 16 | 24 × 8 × 16 | 3000 | mur | `toit`, `enseigne`, `neon` | Coup signature du Port. Intérieur ouvert et vide : murs de 0,3 m au bord extérieur, sol à y=0. Porte de façade de 4 m au centre (cases locales 10 à 13). Porte arrière de 2 m, cases locales 2 et 3 du mur arrière. `toit` = objet séparé (maillage). Tôle ondulée, numéro peint, lampe rouge au-dessus de la porte. |
+| `hangar` | 20 × 14 | 20 × 9 × 14 | 3000 | mur | `enseigne` | Hangar fermé, tôle rouillée, deux portes coulissantes en façade, lanterneaux `neon_menthe` éteints sauf un. `DOCK 9` au pochoir. |
+| `bureau_port` | 10 × 8 | 10 × 7 × 8 | 3000 | mur | `neon` | Capitainerie : deux étages, escalier extérieur, vitres éclairées, petit mât. |
+| `conteneur_rouge` | 3 × 6 | 2,5 × 2,6 × 6 | 300 | haute | - | Conteneur maritime, long de Z, portes côté +Z. Tôle nervurée, numéro inventé. |
+| `conteneur_bleu` | 3 × 6 | 2,5 × 2,6 × 6 | 300 | haute | - | Même modèle, bleu. |
+| `conteneur_vert` | 3 × 6 | 2,5 × 2,6 × 6 | 300 | haute | - | Même modèle, couleur `petrole` : le vert vif est réservé à l'équipe. |
+| `conteneur_pile` | 3 × 6 | 2,5 × 5,2 × 6 | 600 | mur | - | Deux conteneurs empilés, couleurs différentes, celui du haut un peu de travers. |
+| `grue` | 6 × 6 | 6 × 20 × 16 | 3000 | mur | `neon` | Grue de quai sur portique. Pieds dans l'emprise 6 × 6, flèche et contrepoids au-dessus de 8 m qui peuvent dépasser en Z (flèche vers +Z, l'eau). `neon` = feu rouge au sommet. |
+| `bateau` | 8 × 26 | 8 × 11 × 26 | 3000 | mur | `neon` | Petit cargo à quai, avant vers +Z. Posé dans l'eau : coque de y=-1,2 à y=2, passerelle à l'arrière, hublots éclairés, quelques conteneurs sur le pont. |
+| `tour_a` | 14 × 14 | 14 × 26 × 14 | 3000 | mur | `neon` | Tour de bureaux, façade vitrée, bandes de fenêtres allumées, enseigne lumineuse verticale. Rez-de-chaussée avec hall éclairé. |
+| `tour_b` | 16 × 14 | 16 × 32 × 14 | 3000 | mur | `neon` | Tour en deux volumes décalés, antenne avec feu rouge, grand panneau lumineux. |
+| `immeuble_c` | 14 × 12 | 14 × 18 × 12 | 3000 | mur | `neon` | Immeuble bourgeois en pierre, 5 étages, balcons filants, commerce éclairé au rez-de-chaussée. |
+| `casino` | 26 × 16 | 26 × 13 × 16 | 3000 | mur | `enseigne`, `neon` | Casino de La Famille, fermé : marquise à double rang d'ampoules `neon_or`, vitres `neon_violet`, colonnes, tapis `rouge_fonce`, enseigne LE GRAND SEPT. Or et violet, pas de rose : il est pris par le bar. |
+| `bijouterie` | 14 × 10 | 14 × 5 × 10 | 3000 | mur | `toit`, `enseigne`, `neon` | Coup signature du Centre-ville. Intérieur ouvert et vide : murs de 0,3 m au bord extérieur. Vitrines en façade, porte de 2 m au centre (cases locales 6 et 7). Porte arrière de 1 m, case locale 12 du mur arrière. `toit` = objet séparé. |
+| `boutique_a` | 10 × 8 | 10 × 6 × 8 | 3000 | mur | `enseigne`, `neon` | Boutique à un étage, vitrine éclairée, store rayé. Enseigne sans texte lisible : sert à plusieurs commerces. |
+| `boutique_b` | 8 × 8 | 8 × 6 × 8 | 3000 | mur | `enseigne`, `neon` | Boutique étroite, vitrine d'angle, néon cyan. |
+| `preteur` | 12 × 10 | 12 × 5 × 10 | 3000 | mur | `enseigne`, `neon` | Business prêteur sur gages : grilles, vitrine pleine, trois boules dorées. Remplace `local_vide`. |
+| `entrepot_business` | 12 × 10 | 12 × 6 × 10 | 3000 | mur | `enseigne`, `neon` | Business entrepôt : quai de chargement, rideau large, palettes. Remplace `local_vide`. |
+| `salle_jeux` | 12 × 10 | 12 × 5,5 × 10 | 3000 | mur | `enseigne`, `neon` | Business salle de jeux : façade noire, porte étroite, deux dés géants, filet `neon_violet`. Vert limité aux points des dés. Remplace `local_vide`. |
+| `relais` | 8 × 6 | 8 × 4,5 × 6 | 2000 | mur | `enseigne`, `neon` | Petit local du clan : rideau de fer, porte de service, lampe verte (`neon`) allumée par le rendu quand le relais est ouvert. |
 
 **Dalles de sol** (fichiers `ville/<identifiant>.glb`)
 
@@ -73,6 +113,16 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `route_croisement` | 8 × 8 | 8 × 0 × 8 | 60 | aucune | - | Croisement, sans marquage central. |
 | `trottoir` | 4 × 3 | 4 × 0,05 × 3 | 150 | aucune | - | Trottoir le long de X, bordure côté +Z. Dessus à y=0,05. |
 | `trottoir_coin` | 3 × 3 | 3 × 0,05 × 3 | 150 | aucune | - | Coin de trottoir, bordures côtés +Z et +X. |
+| `quai` | 4 × 2 | 4 × 1,6 × 2 | 200 | aucune | - | Bord de quai le long de X. Dessus à y=0, mur vertical côté +Z (l'eau) jusqu'à y=-1,6, bordure jaune usée, pneu de défense. L'eau est dessinée par le rendu à y=-1,2. |
+| `avenue_droite` | 4 × 12 | 4 × 0 × 12 | 80 | aucune | - | Avenue le long de X : axe double au milieu, bandes de stationnement à 2 m des bords. Surface à y=0. |
+| `avenue_passage` | 3 × 12 | 3 × 0 × 12 | 80 | aucune | - | Même avenue, passage piéton (bandes parallèles à X). |
+| `croisement_avenue` | 12 × 12 | 12 × 0 × 12 | 60 | aucune | - | Croisement de deux avenues, sans marquage central. |
+| `croisement_mixte` | 12 × 8 | 12 × 0 × 8 | 60 | aucune | - | Croisement d'une rue le long de X (8 en Z) et d'une avenue le long de Z (12 en X). |
+| `route_bout` | 2 × 8 | 2 × 0 × 8 | 60 | aucune | - | Même rue, morceau de 2 m, pour finir un tronçon. |
+| `avenue_bout` | 2 × 12 | 2 × 0 × 12 | 60 | aucune | - | Même avenue, morceau de 2 m. |
+| `trottoir_bout` | 2 × 3 | 2 × 0,05 × 3 | 150 | aucune | - | Même trottoir, morceau de 2 m, bordure côté +Z. Dessus à y=0,05. |
+| `dalle_place` | 4 × 4 | 4 × 0,05 × 4 | 150 | aucune | - | Pavés de la Place du Marché. Dessus à y=0,05. |
+| `dalle_quai` | 4 × 4 | 4 × 0 × 4 | 100 | aucune | - | Béton du port, joints, taches, rails en option. Surface à y=0. |
 
 **Accessoires** (fichiers `ville/<identifiant>.glb`)
 
@@ -86,25 +136,18 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `distributeur` | 1 × 1 | 0,9 × 1,9 × 0,8 | 400 | haute | `neon` | Distributeur de boissons éclairé. |
 | `muret` | 2 × 1 | 2 × 1 × 0,5 | 400 | basse | - | Muret en béton. |
 | `benne` | 2 × 1 | 1,9 × 1,2 × 1 | 400 | basse | - | Benne à ordures fermée. |
+| `bitte` | 1 × 1 | 0,6 × 0,7 × 0,6 | 200 | basse | - | Bitte d'amarrage en fonte. |
+| `projecteur` | 1 × 1 | 1,6 × 8 × 0,8 | 400 | basse | `lumiere` | Mât du Port à 4 lampes carrées `neon_menthe`, tournées vers +Z. Socle en béton de 0,8 m. `lumiere` = vide au milieu des lampes : le rendu y centre la flaque de lumière. |
+| `palettes` | 2 × 2 | 1,8 × 1,1 × 1,8 | 400 | basse | - | Pile de palettes et caisses bâchées. |
+| `barils` | 2 × 1 | 1,8 × 1,1 × 0,9 | 400 | basse | - | Barils groupés, un couché. |
+| `etal_marche` | 3 × 2 | 2,8 × 2,6 × 1,8 | 400 | basse | - | Étal de marché, bâche rayée, cagettes, ampoule. Client côté +Z. |
+| `terrasse` | 3 × 3 | 2,8 × 2,5 × 2,8 | 400 | basse | - | Table ronde, 3 chaises, parasol toujours fermé (ouvert, il cache les hommes). |
+| `kiosque` | 3 × 3 | 3 × 3,3 × 3 | 400 | haute | `neon` | Kiosque à journaux éclairé, comptoir côté +Z. |
+| `fontaine` | 8 × 8 | 7,6 × 3,2 × 7,6 | 400 | basse | `neon` | Fontaine ronde, bassin de 0,8 m, éclairage cyan sous l'eau. |
+| `feu_tricolore` | 1 × 1 | 0,4 × 4,6 × 1,6 | 400 | aucune | `rouge`, `orange`, `vert` | Mât au centre de la case, boîtier au bout du bras vers +Z. Les feux regardent -X : ils s'adressent aux voitures qui arrivent par -X. `rouge`, `orange`, `vert` = vides au centre de chaque lampe, éteinte dans le modèle : le rendu allume un point émissif. N'arrête ni la marche ni les balles. |
+| `borne` | 1 × 1 | 0,3 × 0,9 × 0,3 | 120 | basse | - | Borne en fonte : ferme la place aux voitures. |
 
 ### objets (`blender-objets`)
-
-**Armes** (fichiers `objets/<identifiant>.glb`)
-
-| Identifiant | Cases x × z | Taille x × y × z (m) | Triangles max | Couverture | Nœuds obligatoires | Notes |
-|---|---|---|---|---|---|---|
-| `arme_pistolet` | 0 × 0 | 0,05 × 0,16 × 0,24 | 600 | aucune | `bouche`, `ejection` | Origine à la poignée (exception à l'origine au sol), canon vers l'avant (-Y Blender, +Z Three.js), haut vers le haut. |
-| `arme_fusil_pompe` | 0 × 0 | 0,06 × 0,2 × 0,95 | 600 | aucune | `bouche`, `ejection`, `main_gauche` | Origine à la poignée (exception à l'origine au sol), canon vers l'avant (-Y Blender, +Z Three.js), haut vers le haut. |
-| `arme_pm` | 0 × 0 | 0,07 × 0,32 × 0,5 | 600 | aucune | `bouche`, `ejection`, `main_gauche` | Origine à la poignée (exception à l'origine au sol), canon vers l'avant (-Y Blender, +Z Three.js), haut vers le haut. |
-| `arme_batte` | 0 × 0 | 0,08 × 0,08 × 0,85 | 600 | aucune | `bouche` | Origine à la poignée, bout de la batte vers l'avant. `bouche` = bout de la batte. |
-
-**Véhicules** (fichiers `objets/<identifiant>.glb`)
-
-| Identifiant | Cases x × z | Taille x × y × z (m) | Triangles max | Couverture | Nœuds obligatoires | Notes |
-|---|---|---|---|---|---|---|
-| `voiture_a` | 2 × 5 | 1,9 × 1,45 × 4,4 | 2000 | basse | `phare_g`, `phare_d` | Berline usée, avant vers +Z. |
-| `voiture_b` | 2 × 5 | 1,95 × 2,2 × 4,9 | 2000 | haute | `phare_g`, `phare_d` | Fourgon utilitaire. |
-| `voiture_police` | 2 × 5 | 1,9 × 1,6 × 4,6 | 2000 | basse | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d` | Voiture de police inventée, sans logo réel. Rampe lumineuse émissive. |
 
 **Accessoires** (fichiers `objets/<identifiant>.glb`)
 
@@ -125,6 +168,45 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `armoire_medicale` | 1 × 1 | 0,9 × 1,8 × 0,5 | 400 | haute | - | Infirmerie, niveaux 3 et plus. Croix verte émissive. |
 | `molotov` | 0 × 0 | 0,09 × 0,3 × 0,09 | 400 | aucune | `flamme` | Origine au milieu : tenu en main et lancé. |
 | `trousse_soins` | 0 × 0 | 0,35 × 0,25 × 0,15 | 400 | aucune | - | Sacoche rouge à croix blanche. |
+| `bouclier` | 0 × 0 | 0,6 × 1,1 × 0,14 | 400 | aucune | - | Bouclier d'intervention, face extérieure vers +Z, hublot, posé au sol à l'origine. Tenu de la main gauche. |
+| `fumigene` | 0 × 0 | 0,09 × 0,2 × 0,09 | 200 | aucune | - | Grenade fumigène, base à y=0. |
+| `ratelier_armes` | 2 × 1 | 1,9 × 1,9 × 0,5 | 400 | haute | - | Armurerie. Râtelier mural avec armes longues. |
+| `caisse_munitions` | 1 × 1 | 0,9 × 0,8 × 0,6 | 300 | basse | - | Armurerie, niveaux 3 et plus. |
+| `bureau_chef` | 2 × 1 | 1,9 × 1,2 × 0,9 | 400 | basse | - | Bureau : table, lampe, téléphone, billets. |
+| `classeur` | 1 × 1 | 0,8 × 1,5 × 0,6 | 200 | haute | - | Bureau, niveaux 3 et plus. |
+| `vitrine_bijoux` | 2 × 1 | 1,9 × 1,1 × 0,8 | 400 | basse | `neon` | Vitrine de bijouterie éclairée. Fouillée comme une caisse. |
+| `caisse_contrebande` | 2 × 1 | 1,8 × 1 × 0,9 | 400 | basse | `couvercle` | Caisse de l'entrepôt du port. `couvercle` = maillage séparé, charnière à son origine. |
+| `caisse_fonds` | 1 × 1 | 0,9 × 0,8 × 0,7 | 300 | basse | `couvercle` | Malle métallique du fourgon blindé. `couvercle` = maillage séparé, charnière à son origine. |
+| `colis` | 0 × 0 | 0,6 × 0,4 × 0,4 | 120 | aucune | - | Colis de livraison, posé au sol. |
+| `chien` | 0 × 0 | 0,3 × 0,65 × 0,95 | 400 | aucune | `pattes_av`, `pattes_ar` | Facultatif, premier sacrifié. Corps fixe, `pattes_av` et `pattes_ar` = maillages séparés, origine à la hanche : le rendu les balance. |
+
+**Armes** (fichiers `objets/<identifiant>.glb`)
+
+| Identifiant | Cases x × z | Taille x × y × z (m) | Triangles max | Couverture | Nœuds obligatoires | Notes |
+|---|---|---|---|---|---|---|
+| `arme_pistolet` | 0 × 0 | 0,05 × 0,16 × 0,24 | 600 | aucune | `bouche`, `ejection` | Origine à la poignée (exception à l'origine au sol), canon vers l'avant (-Y Blender, +Z Three.js), haut vers le haut. |
+| `arme_fusil_pompe` | 0 × 0 | 0,06 × 0,2 × 0,95 | 600 | aucune | `bouche`, `ejection`, `main_gauche` | Origine à la poignée (exception à l'origine au sol), canon vers l'avant (-Y Blender, +Z Three.js), haut vers le haut. |
+| `arme_pm` | 0 × 0 | 0,07 × 0,32 × 0,5 | 600 | aucune | `bouche`, `ejection`, `main_gauche` | Origine à la poignée (exception à l'origine au sol), canon vers l'avant (-Y Blender, +Z Three.js), haut vers le haut. |
+| `arme_batte` | 0 × 0 | 0,08 × 0,08 × 0,85 | 600 | aucune | `bouche` | Origine à la poignée, bout de la batte vers l'avant. `bouche` = bout de la batte. |
+| `arme_fusil_assaut` | 0 × 0 | 0,07 × 0,28 × 0,88 | 600 | aucune | `bouche`, `ejection`, `main_gauche` | Origine à la poignée (exception à l'origine au sol), canon vers l'avant (-Y Blender, +Z Three.js), haut vers le haut. |
+| `arme_precision` | 0 × 0 | 0,07 × 0,24 × 1,18 | 600 | aucune | `bouche`, `ejection`, `main_gauche` | Origine à la poignée (exception à l'origine au sol), canon vers l'avant (-Y Blender, +Z Three.js), haut vers le haut. Lunette. |
+| `arme_revolver` | 0 × 0 | 0,05 × 0,17 × 0,29 | 600 | aucune | `bouche` | Origine à la poignée (exception à l'origine au sol), canon vers l'avant (-Y Blender, +Z Three.js), haut vers le haut. Pas de douille éjectée. |
+| `arme_couteau` | 0 × 0 | 0,04 × 0,05 × 0,3 | 300 | aucune | `bouche` | Origine à la poignée, pointe vers l'avant. `bouche` = pointe. |
+
+**Véhicules** (fichiers `objets/<identifiant>.glb`)
+
+| Identifiant | Cases x × z | Taille x × y × z (m) | Triangles max | Couverture | Nœuds obligatoires | Notes |
+|---|---|---|---|---|---|---|
+| `voiture_a` | 2 × 5 | 1,9 × 1,45 × 4,4 | 2000 | basse | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Berline usée, avant vers +Z. À reprendre pour la V2, même allure. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `voiture_b` | 2 × 5 | 1,95 × 2,2 × 4,9 | 2000 | haute | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4`, `siege_5`, `siege_6` | Fourgon utilitaire. À reprendre pour la V2, même allure. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `voiture_police` | 2 × 5 | 1,9 × 1,6 × 4,6 | 2000 | basse | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Voiture de police inventée, sans logo réel. Rampe lumineuse émissive. À reprendre pour la V2, même allure. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `voiture_c` | 2 × 5 | 1,75 × 1,5 × 3,8 | 2000 | basse | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Compacte. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `voiture_luxe` | 2 × 5 | 1,95 × 1,3 × 4,8 | 2000 | basse | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Coupé de luxe, sombre, chromes, feux fins. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `taxi` | 2 × 5 | 1,9 × 1,65 × 4,6 | 2000 | basse | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `neon`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | `neon` = lanternon allumé sur le toit. Livrée jaune et noire inventée. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `camion` | 3 × 8 | 2,4 × 3,1 × 7,6 | 2000 | haute | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2` | Camion porteur, caisse fermée. Avenues et port seulement. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `bus` | 3 × 11 | 2,5 × 3,1 × 10,6 | 2000 | haute | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2` | Bus de ville, vitres éclairées, girouette lumineuse sans texte lisible. Avenues seulement. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `fourgon_blinde` | 3 × 6 | 2,2 × 2,6 × 5,8 | 2000 | haute | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `porte_arriere`, `siege_1`, `siege_2` | Fourgon de transport de fonds. `porte_arriere` = maillage séparé, charnière à gauche. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `fourgon_intervention` | 3 × 6 | 2,2 × 2,7 × 5,8 | 2000 | haute | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `porte_arriere`, `siege_1`, `siege_2`, `siege_3`, `siege_4`, `siege_5`, `siege_6` | Fourgon noir de l'unité d'intervention, rampe lumineuse, sans logo réel. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 
 ### personnages (`blender-personnages`)
 
@@ -142,12 +224,33 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `passant_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Source fournie. Arme sur l'os `Wrist.R`. |
 | `passante_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette f. Source fournie. Arme sur l'os `Wrist.R`. |
 | `passante_2` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette f. Source fournie. Arme sur l'os `Wrist.R`. |
+| `docker_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `frappe_1`. Docker : un bonnet remplace la crête, gilet orange passé à bande claire, pantalon `petrole`. Arme sur l'os `Wrist.R`. |
+| `docker_2` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `frappe_2`. Docker : bleu de travail, gants et bonnet `jaune`, bottes noires. Arme sur l'os `Wrist.R`. |
+| `docker_chef` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `homme_main_2`. Contremaître, chef du Port : ciré jaune sombre, bande claire, bottes noires peintes (1,03 d'échelle au plus). Arme sur l'os `Wrist.R`. |
+| `famille_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `homme_main_1`. La Famille : costume noir et chapeau clair à bande noire, obligatoire pour ne pas ressembler à `homme_main_1`, un homme du joueur. Arme sur l'os `Wrist.R`. |
+| `famille_2` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `homme_main_3`. La Famille : costume gris, manches peintes, chapeau, cravate et pochette bordeaux. Arme sur l'os `Wrist.R`. |
+| `famille_chef` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `homme_main_1`. Le Parrain du Centre : costume crème, écharpe bordeaux. Arme sur l'os `Wrist.R`. |
+| `intervention_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `policier_1`. Unité d'intervention : tout noir, casque, aucun bleu. Arme sur l'os `Wrist.R`. |
+| `convoyeur_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `policier_1`. Convoyeur de fonds : uniforme gris et vert sourd, casquette à la place du casque. Arme sur l'os `Wrist.R`. |
+| `passant_2` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `passant_1`. Manteau `tissu_beige`, écharpe, sans le chapeau de cow-boy. Arme sur l'os `Wrist.R`. |
+| `passant_3` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `homme_main_3`. Survêtement gris clair à bande blanche, casquette changée. Arme sur l'os `Wrist.R`. |
+| `passant_docker` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `frappe_2`. Ouvrier du port : bleu passé, gilet jaune pâle sans bande, mains vides. Arme sur l'os `Wrist.R`. |
+| `passante_3` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette f. Recoloration de `passante_1`. Manteau rouge sombre, sac clair. Arme sur l'os `Wrist.R`. |
+| `passante_chic` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette f. Recoloration de `passante_2`. Tenue `violet`, bijou `laiton`. Pas de noir : il la confondrait avec la Famille. Arme sur l'os `Wrist.R`. |
+| `foule_passant_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 1200 | aucune | - | Version légère de `passant_1` pour la foule : même silhouette, mêmes couleurs, même squelette m, 1 200 triangles au plus. Le rendu en cuit les animations. |
+| `foule_passant_2` | 0 × 0 | 1,85 × 1,85 × 0,6 | 1200 | aucune | - | Version légère de `passant_2` pour la foule : même silhouette, mêmes couleurs, même squelette m, 1 200 triangles au plus. Le rendu en cuit les animations. |
+| `foule_passant_3` | 0 × 0 | 1,85 × 1,85 × 0,6 | 1200 | aucune | - | Version légère de `passant_3` pour la foule : même silhouette, mêmes couleurs, même squelette m, 1 200 triangles au plus. Le rendu en cuit les animations. |
+| `foule_passant_docker` | 0 × 0 | 1,85 × 1,85 × 0,6 | 1200 | aucune | - | Version légère de `passant_docker` pour la foule : même silhouette, mêmes couleurs, même squelette m, 1 200 triangles au plus. Le rendu en cuit les animations. |
+| `foule_passante_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 1200 | aucune | - | Version légère de `passante_1` pour la foule : même silhouette, mêmes couleurs, même squelette f, 1 200 triangles au plus. Le rendu en cuit les animations. |
+| `foule_passante_2` | 0 × 0 | 1,85 × 1,85 × 0,6 | 1200 | aucune | - | Version légère de `passante_2` pour la foule : même silhouette, mêmes couleurs, même squelette f, 1 200 triangles au plus. Le rendu en cuit les animations. |
+| `foule_passante_3` | 0 × 0 | 1,85 × 1,85 × 0,6 | 1200 | aucune | - | Version légère de `passante_3` pour la foule : même silhouette, mêmes couleurs, même squelette f, 1 200 triangles au plus. Le rendu en cuit les animations. |
+| `foule_passante_chic` | 0 × 0 | 1,85 × 1,85 × 0,6 | 1200 | aucune | - | Version légère de `passante_chic` pour la foule : même silhouette, mêmes couleurs, même squelette f, 1 200 triangles au plus. Le rendu en cuit les animations. |
 
 **Animations** (fichiers `personnages/<identifiant>.glb`)
 
 | Identifiant | Cases x × z | Taille x × y × z (m) | Triangles max | Couverture | Nœuds obligatoires | Notes |
 |---|---|---|---|---|---|---|
 | `animations_m` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | 24 clips du pack pour le squelette m. |
-| `animations_ajouts_m` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Clips à créer pour le squelette m : `crouch`, `reload`, `carry`. |
+| `animations_ajouts_m` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Clips à créer pour le squelette m : `crouch`, `reload`, `carry`. V2 : `sit` (assis sur un banc ou en voiture, boucle), `phone` (téléphone à l'oreille, boucle), `film` (téléphone tendu devant soi, boucle), `hands_up` (mains levées, boucle), `talk` (discute debout, boucle), `smoke` (fume debout, boucle), `shield_walk` (avance bouclier au bras gauche, boucle, squelette m seulement). Garder les clips déjà présents. |
 | `animations_f` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | 24 clips du pack pour le squelette f. |
-| `animations_ajouts_f` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Clips à créer pour le squelette f : `crouch`, `reload`, `carry`. |
+| `animations_ajouts_f` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Clips à créer pour le squelette f : `crouch`, `reload`, `carry`. V2 : `sit` (assis sur un banc ou en voiture, boucle), `phone` (téléphone à l'oreille, boucle), `film` (téléphone tendu devant soi, boucle), `hands_up` (mains levées, boucle), `talk` (discute debout, boucle), `smoke` (fume debout, boucle), `shield_walk` (avance bouclier au bras gauche, boucle, squelette m seulement). Garder les clips déjà présents. |

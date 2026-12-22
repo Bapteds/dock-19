@@ -49,7 +49,8 @@ const NEAR = 8;
 const SAME_ENTRY = 14;
 const LOOT: Record<ContainerKind, { icon: IconId; height: number }> = {
   caisse_enregistreuse: { icon: 'argent', height: 1.9 }, coffre_fort: { icon: 'coffre', height: 1.5 },
-  caisse: { icon: 'stock', height: 1.2 }, corps: { icon: 'mort', height: 0.6 },
+  caisse: { icon: 'stock', height: 1.2 }, vitrine_bijoux: { icon: 'argent', height: 1.4 },
+  caisse_contrebande: { icon: 'stock', height: 1.2 }, caisse_fonds: { icon: 'coffre', height: 1.1 }, corps: { icon: 'mort', height: 0.6 },
 };
 
 const drawings = new Map<IconId, string>();

@@ -5,8 +5,7 @@ import { createUnit } from '../combat';
 import { createItem, enemyStats, manStats } from '../economy';
 import { distance, headingTo, isActive, itemById, manById, newId, rectCenter } from '../query';
 import {
-  STREET_IDS,
-  type AccessoryId, type AiRole, type AssetId, type CellRect, type EnemyId, type EntityId, type Faction, type HeldWeaponId,
+  type AccessoryId, type AiRole, type AssetId, type CellRect, type EnemyId, type EntityId, type GangId, type Faction, type HeldWeaponId,
   type MissionState, type QuarterTurn, type SimContext, type StreetId, type Unit, type Vec2,
 } from '../types';
 import { freeSpot, lineOfSight } from './geometry';
@@ -48,7 +47,7 @@ export function spawnTeam(ctx: SimContext, mission: MissionState, manIds: Entity
 
 export function spawnEnemy(
   ctx: SimContext, mission: MissionState, enemy: EnemyId, role: AiRole, wanted: Vec2, home: Vec2 | null, lookAt: Vec2,
-  streetId: StreetId = mission.streetId,
+  streetId: StreetId = mission.streetId, gang: GangId = ctx.state.streets[streetId].gang,
 ): Unit {
   const { state, rng } = ctx;
   const data = ENEMIES[enemy];
@@ -56,7 +55,7 @@ export function spawnEnemy(
   const weapon = rng.weighted(data.weapons as Record<HeldWeaponId, number>);
   const drops = !data.boss && weapon !== 'poings' && rng.chance(data.dropChance);
   return addUnit(ctx, mission, createUnit(ctx, {
-    faction: data.faction, manId: null, enemy, name: data.name, model: rng.pick(data.models),
+    faction: data.faction, gang: data.faction === 'gang' ? gang : null, manId: null, enemy, name: data.name, model: rng.pick(data.models),
     pos, heading: headingTo(pos, lookAt),
     stats: enemyStats(enemy), weapon, accessory: data.accessory,
     dropItem: drops ? createItem(ctx, weapon, null) : null,
@@ -118,7 +117,7 @@ export function roomFor(ctx: SimContext, mission: MissionState, wanted: number, 
 
 /** Entrées de secours, de la plus proche à la plus lointaine : la rue entière peut être sous les yeux de l'équipe. */
 export function otherEntries(ctx: SimContext, near: Vec2): Vec2[] {
-  return STREET_IDS.flatMap((id) => {
+  return ctx.map.streetIds.flatMap((id) => {
     const s = ctx.map.streets[id];
     return [...s.reinforcementSpawns, ...s.policeSpawns, ...s.enemySpawns, ...s.civilianSpawns];
   }).sort((a, b) => distance(a, near) - distance(b, near));

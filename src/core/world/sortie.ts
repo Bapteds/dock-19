@@ -5,7 +5,7 @@
 import { AI, MISSIONS, STREETS } from '../../data';
 import { giveOrder } from '../combat';
 import { isManAvailable } from '../economy';
-import { distance, inRect, isActive, newId, rectCenter, streetAt, unitById } from '../query';
+import { distance, inRect, isActive, newId, rectCenter, rectDistance, streetAt, unitById } from '../query';
 import {
   STREET_IDS,
   type ActionKind, type CellRect, type GameEvent, type GameState, type MissionOutcome, type MissionState, type Place, type RejectReason,
@@ -42,10 +42,11 @@ export function startSortie(ctx: SimContext, manIds: number[]): void {
     id: newId(state), kind: 'sortie', streetId: hideout.streetId, stage: 'approche', elapsed: 0,
     sortie: {
       actionStartedAt: null, actions: [], notable: false, policeMet: false,
-      fronts: { rue_acacias: newFront(), rue_moulin: newFront(), rue_gare: newFront() },
+      fronts: Object.fromEntries(STREET_IDS.map((id) => [id, newFront()])) as Record<StreetId, StreetFront>,
+      shopId: null, vehicleId: null, dropoff: null,
     },
     area: { cx: 0, cz: 0, w: map.width, d: map.depth }, exitZone: { ...hideout.homeZone }, captureZone: null,
-    units: [], containers: [], props: [], fires: [], objectives: [],
+    units: [], containers: [], props: [], fires: [], smokes: [], objectives: [],
     reinforcements: { left: 0, nextAt: null }, gangMorale: AI.gangMoraleStart,
     loot: { money: 0, materials: 0, items: [] },
     outcome: null,
@@ -166,10 +167,6 @@ export function inActionRange(mission: MissionState, streetId: StreetId): boolea
   return standingTeam(mission).some((u) => distance(u.pos, centre) <= MISSIONS.sortie.actionRange);
 }
 
-function rectDistance(p: Vec2, r: CellRect): number {
-  return Math.hypot(Math.max(r.cx - p.x, 0, p.x - r.cx - r.w), Math.max(r.cz - p.z, 0, p.z - r.cz - r.d));
-}
-
 function lotOf(streetId: StreetId): CellRect {
   return BANLIEUE.buildings.find((b) => b.businessLot === streetId)!.rect;
 }
@@ -198,7 +195,7 @@ export function placesOf(state: GameState): Place[] {
       near: team.some((u) => inRect(u.pos, heist.interior) || distance(u.pos, door) <= reach),
     },
   ];
-  for (const streetId of STREET_IDS) {
+  for (const streetId of BANLIEUE.streetIds) {
     const { owner, attack } = state.streets[streetId];
     if (owner === 'joueur') {
       const lot = lotOf(streetId);
@@ -260,7 +257,7 @@ export function endAction(ctx: SimContext, mission: MissionState, outcome: Missi
   const kind = mission.kind as ActionKind;
   // Avant `street_lost` : `economy` y reconnaît une défense perdue et ne la compte pas deux fois.
   sortie.actions.push({
-    kind, streetId, outcome, duration: mission.elapsed - (sortie.actionStartedAt ?? mission.elapsed), influence: 0, settled: false,
+    kind, streetId, outcome, duration: mission.elapsed - (sortie.actionStartedAt ?? mission.elapsed), money: 0, influence: 0, settled: false,
   });
   const front = sortie.fronts[streetId];
   front.reinforcements = { left: 0, nextAt: null };
@@ -311,7 +308,7 @@ function enterZone(ctx: SimContext, mission: MissionState): void {
   const { streets, unlocks } = ctx.state;
   if (!unlocks.includes('prise_rue')) return;
   const team = standingTeam(mission);
-  for (const id of STREET_IDS) {
+  for (const id of ctx.map.streetIds) {
     if (streets[id].owner !== 'gang' || !unlocks.includes(id)) continue;
     if (!team.some((u) => inRect(u.pos, ctx.map.streets[id].captureZone))) continue;
     startAction(ctx, mission, 'prise', id);

@@ -1,7 +1,7 @@
 /** Passants et épicier : flânent, paniquent, fuient, et préviennent la police s'ils ont vu l'équipe agir. */
 import { AI } from '../../data';
 import { angleDelta, distance, headingTo, inRect, unitById } from '../query';
-import { STREET_IDS, type StreetId, type Unit, type Vec2 } from '../types';
+import type { StreetId, Unit, Vec2 } from '../types';
 import {
   LOOK_TICKS, type AiUnit, type Brain, bark, getPoint, goTo, hold, inTown, num, pause, sees, setPoint,
 } from './common';
@@ -95,13 +95,13 @@ function panic(b: Brain, u: AiUnit, source: Vec2): void {
  * Il ne fait demi-tour que s'il n'a plus rien devant, et ne revient pas d'où il vient.
  */
 function stroll(b: Brain, u: AiUnit): Vec2 | null {
-  const { streets } = b.ctx.map;
+  const { streets, streetIds } = b.ctx.map;
   const { rng } = b.ctx;
   const from = getPoint(u, 'depuis');
-  const at = STREET_IDS.indexOf(u.ai.streetId);
+  const at = streetIds.indexOf(u.ai.streetId);
   const options: { to: Vec2; streetId: StreetId }[] = streets[u.ai.streetId].civilianSpawns.map((to) => ({ to, streetId: u.ai.streetId }));
   // Une seule étape voisine parmi celles de sa rue : il change de rue de temps en temps.
-  const next = rng.pick([at - 1, at + 1].filter((i) => i >= 0 && i < STREET_IDS.length).map((i) => STREET_IDS[i]));
+  const next = rng.pick([at - 1, at + 1].filter((i) => i >= 0 && i < streetIds.length).map((i) => streetIds[i]));
   const near = [...streets[next].civilianSpawns].sort((p, q) => distance(p, u.pos) - distance(q, u.pos))[0];
   if (near) options.push({ to: near, streetId: next });
   const fresh = options.filter((o) => distance(o.to, u.pos) > 3 && (!from || distance(o.to, from) > 3));

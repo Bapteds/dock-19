@@ -1,15 +1,23 @@
 /** Propriétaire : dev-monde. Signatures fixées par docs/ARCHITECTURE.md. */
-import { POLICE } from '../../data';
+import { POLICE, STREETS } from '../../data';
 import { spend } from '../economy';
 import { canAfford, noCost } from '../query';
-import { STREET_IDS, type Cost, type GameState, type MapDef, type RejectReason, type SimContext, type WorldCommand } from '../types';
+import { DISTRICT_IDS, SHOP_IDS, SITE_IDS, STREET_IDS, type Cost, type GameState, type MapDef, type RejectReason, type SimContext, type WorldCommand } from '../types';
 import { BANLIEUE } from './map';
 import { checkExtract, checkStart, extract, startMission, stepMission, stepStreets } from './missions';
+import { DISTRICT_PLAN } from './plan';
 import { addHeat, stepHeat } from './police';
+import { applyActionCommand, checkActionCommand } from './actions';
 import { applySortieCommand, checkSortieCommand } from './sortie';
 
 // Requêtes de géométrie. Toutes tiennent compte de `mission.props` et `mission.containers`.
 export { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight } from './geometry';
+/**
+ * Pour les autres modules de `src/core`. `addHeat` : seule façon de changer la jauge. `spawnEnemy` : crée une unité hors
+ * équipe et l'ajoute à la mission. `roomFor` : places libres sous le plafond de 30 unités debout.
+ */
+export { addHeat } from './police';
+export { roomFor, spawnEnemy } from './spawn';
 export { objectiveText } from './missions';
 /** Ville ouverte. `placesOf` : lieux où agir, pour l'interface. `checkOnSite` : un business se gère-t-il d'ici ? Pour `sim`. */
 export { checkOnSite, placesOf } from './sortie';
@@ -21,8 +29,12 @@ export function getMap(): MapDef {
 /** Remplit les champs de `world` dans un état neuf (jauge, rues, braquage). */
 export function initWorld(ctx: SimContext): void {
   const { state } = ctx;
-  for (const id of STREET_IDS) state.streets[id] = { owner: 'gang', heldSince: null, attack: null, cratesReadyAt: 0 };
+  for (const id of STREET_IDS) state.streets[id] = { owner: 'gang', gang: DISTRICT_PLAN[STREETS[id].district].gang, heldSince: null, attack: null, cratesReadyAt: 0 };
   state.heist = { availableAt: 0, done: 0 };
+  for (const id of SITE_IDS) state.sites[id] = { availableAt: 0, done: 0 };
+  for (const id of SHOP_IDS) state.shops[id] = { status: 'libre', deal: null, until: 0, callUntil: null, nextCallAt: 0 };
+  for (const id of DISTRICT_IDS) state.districts[id] = { reputation: 0, controlled: false, bossBeaten: false };
+  state.jobs = { armoredAt: 0, deliveryAt: 0 };
   state.police = { heat: 0, level: 0, unseenFor: 0, bribesPaid: 0 };
 }
 
@@ -55,6 +67,9 @@ export function applyWorldCommand(ctx: SimContext, command: WorldCommand): Rejec
       ctx.emit({ type: 'bribe_paid', amount, heat: police.heat });
       return null;
     }
+    case 'racket':
+    case 'start_delivery':
+      return applyActionCommand(ctx, command);
     default:
       applySortieCommand(ctx, command);
       return null;
@@ -74,6 +89,9 @@ export function checkWorldCommand(state: GameState, command: WorldCommand): Reje
       const cost: Cost = { ...noCost(), money: bribeCost(state) };
       return canAfford(state, cost) ? null : 'trop_cher';
     }
+    case 'racket':
+    case 'start_delivery':
+      return checkActionCommand(state, command);
     default:
       return checkSortieCommand(state, command);
   }

@@ -141,7 +141,7 @@ export class Director {
   }
 
   private onShot(e: EventOf<'shot'>, state: GameState): void {
-    if (e.weapon === 'batte') return;
+    if (e.weapon === 'batte' || e.weapon === 'couteau') return;
     const place = this.space.place(e.from, 20);
     // Une arme au bonus « bruit » négatif sonne plus sourde.
     const loud = Math.min(1.1, Math.max(0.3, e.noise / WEAPONS[e.weapon].noise));
@@ -168,7 +168,8 @@ export class Director {
       seen.add(hit.surface);
       count++;
       const delay = Math.hypot(hit.to.x - e.from.x, hit.to.z - e.from.z) / BULLET_SPEED + 0.004 + (repeat ? rand(0.006, 0.02) : 0);
-      this.at(`impact_${hit.surface}`, hit.to, { delay, gain: repeat ? 0.5 : 1 });
+      const surface = hit.surface === 'vehicule' || hit.surface === 'bouclier' ? 'couverture' : hit.surface;
+      this.at(`impact_${surface}`, hit.to, { delay, gain: repeat ? 0.5 : 1 });
       if ((hit.surface === 'mur' || hit.surface === 'sol') && Math.random() < 0.1) this.at('ricochet', hit.to, { delay: delay + 0.005 });
     }
 
@@ -271,7 +272,7 @@ export class Director {
       case 'prop_added': return e.asset === 'voiture_police' ? this.at('freinage', e.pos, {}, 25) : undefined;
       case 'container_opened': {
         const kind = state.mission?.containers.find((c) => c.id === e.containerId)?.kind ?? 'caisse';
-        this.at(kind === 'corps' ? 'tissu' : `ouvre_${kind}`, e.pos);
+        this.at(kind === 'corps' ? 'tissu' : kind === 'vitrine_bijoux' || kind === 'caisse_contrebande' || kind === 'caisse_fonds' ? 'ouvre_caisse' : `ouvre_${kind}`, e.pos);
         if (e.loot.money > 0) engine.play('argent', { delay: 0.3, gain: 0.8 });
         return this.loot(e.loot.items, kind === 'coffre_fort' ? 0.65 : 0.4);
       }

@@ -55,10 +55,37 @@ planque -start_mission sortie-> balade -> action -> balade -> ... -extract-> bil
 - `call_men` ajoute des unités, `send_home` les passe en `parti`. Une unité de l'équipe n'est jamais retirée de `mission.units` : c'est ainsi qu'un homme rentré ne ressort pas et que le bilan le retrouve.
 - `world` peut retirer de `mission.units` les autres unités parties, ou mortes et fouillées, loin de l'équipe : ne pas garder un `Unit` d'un pas à l'autre, seulement son id.
 
+## Ville entière (V2)
+Consignes par agent et plan de la ville : `docs/V2-CONSIGNES.md`. Emprises : `src/core/world/plan.ts`.
+
+- **Carte** : `getMap()` rend encore celle de la V1 (`id: 'banlieue'`). `dev-monde` la remplace par `id: 'ville'`. `map.streets` a toujours les 9 rues ; `map.streetIds` dit lesquelles existent. `query.content(map)` cache business, pièces et jalons de la V2 tant que la ville n'est pas là.
+- **Bases** : planque, et un relais par rue tenue hors Banlieue (`query.openRelays`). `mission.exitZone` = la plus proche. Tout le code de la V1 qui lit `exitZone` reste juste.
+- **Gangs** : `streets[].gang` pour une rue, `unit.gang` pour un homme. Deux gangs différents sont ennemis (`areHostile`). La faction reste `gang`.
+- **Quartiers** : `districts[].controlled` = chef battu et au moins une rue tenue.
+
+### Circulation (`src/core/traffic`)
+- Une voiture garée de la carte est un `MapObject`. Dès qu'on la prend : son id va dans `traffic.takenObjects` et un `Vehicle` la remplace. Les deux ne coexistent jamais.
+- Le conducteur civil n'est pas une unité : `seats[0]` null et mode `circule` ou `fuite`. Une unité à bord a `vehicleId` rempli et figure dans `seats` : toujours les deux ensemble.
+- Véhicule arrêté et vide (`gare`, `abandonne`, `epave`) : dans la grille, donc obstacle et couverture. Les autres n'y sont pas ; c'est la voiture qui évite, freine ou renverse. `gridVersion` prévient `world`.
+- Conduite : ordre `conduire` (clic) ou commande `drive` (clavier), qui l'emporte tant qu'une touche est enfoncée.
+- `lightAt` est une fonction pure du temps, appelée aussi par le rendu.
+- Butin : `mission.loot` suit l'équipe, à pied ou en voiture. `Vehicle.trunk` = ce qui traînait dans la voiture, versé une fois à la montée.
+- Fin de sortie : `world.endSortie` appelle `storeVehicle` pour la voiture de l'équipe dans la zone de retour, puis `traffic` se vide.
+
+### Foule (`src/core/crowd`)
+Un `Walker` n'a ni vie ni chemin calculé et n'est pas dans `mission.units`. Règle de promotion : `crowd.promote` le remplace par une `Unit` `passant` à la même place dans quatre cas seulement, `touche`, `temoin`, `vise`, `role`. Elle passe par `world.roomFor` (30 unités debout au plus) : sans place, il reste un passant et rien ne se passe. Redevenu calme et hors de vue, il revient dans la foule.
+Un passant peut appeler la police sans être promu : `crowd_reported`.
+
+### Vie de la ville (`src/core/city`)
+Météo, événements, guerre des gangs. `weatherMult` vaut 1 sous la pluie ordinaire et en mission du menu. Un événement n'empêche jamais une action.
+
+### Sauvegarde
+`toSaved` retire la foule et la circulation ordinaire : elles se recréent. Restent les véhicules volés, occupés, ou qui ont un rôle. Un module ne doit donc jamais supposer qu'un passant ou une voiture ordinaire survit à un rechargement.
+
 ## Ordre d'un pas (`src/core/sim.ts`)
-1. `prevPos`, `prevHeading` copiés, `tick` et `now` avancés.
-2. `stepAi` puis `stepCombat` (en mission).
-3. `stepWorld`, puis `stepEconomy`.
+1. `prevPos`, `prevHeading` copiés (unités, véhicules, passants), `tick` et `now` avancés.
+2. `stepAi` (en mission), `stepTraffic`, `stepCombat` (en mission), `stepCrowd`.
+3. `stepWorld`, `stepCity`, puis `stepEconomy`.
 4. Si `mission.outcome` est posé : `settleMission`, phase `bilan` (ou `planque` après une sortie sans histoire).
 
 `ctx.events` contient les événements du pas en cours : un module voit ceux des modules passés avant lui. `ctx.lastEvents` contient ceux du pas précédent : c'est là que l'IA entend les tirs. Les événements émis par une commande vont au rendu, à l'interface et au son, mais aucun pas ne les revoit.
@@ -72,10 +99,14 @@ Tout le monde peut lire. Écrire hors de sa ligne est interdit.
 | `nextId` | `newId()` |
 | `rng` | `ctx.rng` |
 | `resources`, `men`, `recruits`, `items`, `lootPity`, `rooms`, `businesses`, `milestones`, `unlocks`, `stats`, `report`, `nextRecruitRefreshAt`, `nextPaydayAt` | economy |
-| `streets`, `heist`, `police` | world |
+| `streets`, `heist`, `sites`, `shops`, `jobs`, `police`, `districts` (sauf `reputation`) | world |
+| `districts[].reputation`, `crowd` | crowd, par `addReputation` |
+| `garage` | traffic y range une voiture (`storeVehicle`) et l'en sort au départ ; economy la maquille, la répare, la vend |
+| `traffic`, `Unit.vehicleId`, et `pos`, `heading` d'une unité à bord | traffic |
+| `city` | city |
 | `mission` : création, `stage`, `elapsed`, `containers`, `props`, `objectives`, `reinforcements`, `loot`, `outcome`, `memo`, ajout dans `units` | world |
-| `mission.sortie` (sauf `actions[].influence` et `.settled` : economy) | world |
-| `mission.fires`, et `containers[].progress` | combat |
+| `mission.sortie` (sauf `actions[].influence` et `.settled` : economy ; `actions[].money` est rempli par world, versé par economy) | world |
+| `mission.fires`, `mission.smokes`, et `containers[].progress` | combat |
 | `gangMorale`, de la mission ou de `sortie.fronts` | ai ; world le remet à neuf au début d'une action |
 | `Unit` : tous les champs, sauf ci-dessous | combat |
 | `Unit.ai` | ai |
@@ -96,6 +127,16 @@ Exceptions par appel de fonction : `world` paie avec `economy.spend`, tire le bu
 | `query.frontOf`, `query.streetAt` | tous |
 | `world.placesOf` | ui (étiquettes et boutons des lieux), render |
 | `world.checkOnSite` | sim |
+| `world.spawnEnemy`, `world.roomFor` | crowd, city |
+| `world.addHeat` | world ; les autres modules émettent leur événement, `world` le lit |
+| `traffic.spawnVehicle`, `emptyVehicle`, `storeVehicle` | world, city |
+| `traffic.damageVehicle`, `traffic.checkVehicleOrder` | combat |
+| `traffic.lightAt` | traffic, crowd, render |
+| `combat.hurt` | traffic |
+| `crowd.promote`, `crowd.walkersNear` | combat, traffic, ai, city |
+| `crowd.addReputation`, `reputationMult` | crowd, economy, world |
+| `city.weatherMult` | ai, combat, traffic, crowd |
+| `query.content`, `openRelays`, `districtAt`, `vehicleById` | tous |
 | `sim.checkCommand` | ui, pour griser les boutons |
 | `economy.*Cost`, `businessOutput`, `maxMen`, `manStats`, `dismantleYield`, `xpForNextLevel`, `world.bribeCost` | ui |
 | `economy.applyOffline` | app, après chargement et au retour en planque d'une absence de 60 s ou plus (onglet caché, veille). En mission, un retour met en pause, sans gain. |
@@ -124,9 +165,13 @@ Les événements sont groupés par émetteur dans `types.ts` (`// --- combat ---
 - Probabilités de 0 à 1, jauges de 0 à 100, durées en secondes de jeu. Modificateurs : voir `STAT_MOD_IDS`.
 - Conteneurs : `corps` se traverse, les autres comptent comme `basse`. Modèles : `caisse_enregistreuse` (posée sur le comptoir, y = 1,05), `coffre_fort`, `caisse` -> `caisse_butin`, `corps` -> `sac_butin`.
 
-## Sauvegarde
+## Sauvegarde sur le disque
 `SaveFile { version, savedAt, state }`, possible à tout moment, mission comprise. Changer la forme de `GameState` = augmenter `SAVE_VERSION` et écrire la migration.
 Les réglages sont à part, dans `src/app/game.ts`.
+
+## Performance
+Budget : 4 ms par pas en moyenne, foule et circulation comprises. Mesure : `node tools/bench.mjs [minutes]`. Référence avant la V2 : 0,03 ms en moyenne, 0,15 ms au 99e centile, sur la carte de la V1.
+Points chauds et responsable de chacun : `docs/V2-CONSIGNES.md` (géométrie : dev-monde ; vision et acquisition : dev-combat ; perception et fuite : dev-ia). Règle commune : jamais de comparaison par paires entre passants ou véhicules, jamais de `findPath` pour un passant.
 
 ## Vérification
 - Ses dossiers seulement : `npx tsc --noEmit | grep src/<dossier>`.

@@ -1,7 +1,7 @@
 /** La police : recherche, sommation, avance couverte par binômes, garde des barrages. */
 import { AI, COMBAT } from '../../data';
 import { distance, inRect, rectCenter, streetAt } from '../query';
-import { STREET_IDS, type Vec2 } from '../types';
+import type { Vec2 } from '../types';
 import {
   type AiUnit, type Brain, act, alliesOf, getPoint, goTo, hold, inTown, knownThreats, num, pickCover, sees, setPoint,
 } from './common';
@@ -41,7 +41,7 @@ function goHome(b: Brain, u: AiUnit): boolean {
   let to = getPoint(u, 'depart');
   // Il ne s'évapore pas sous les yeux de l'équipe : l'accès le plus proche hors de vue, sinon le plus proche.
   if (!to || (distance(u.pos, to) <= AI.coverSearchRadius && watched(to))) {
-    const all = STREET_IDS.flatMap((id) => b.ctx.map.streets[id].policeSpawns);
+    const all = b.ctx.map.streetIds.flatMap((id) => b.ctx.map.streets[id].policeSpawns);
     const hidden = all.filter((p) => !watched(p));
     to = (hidden.length ? hidden : all).reduce((p, q) => (distance(q, u.pos) < distance(p, u.pos) ? q : p));
     setPoint(u, 'depart', to);

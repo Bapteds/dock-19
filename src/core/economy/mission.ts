@@ -3,7 +3,7 @@
  * `state.report` sert de brouillon pendant la mission (expérience, éliminations, jauge) : il survit ainsi à une
  * sauvegarde. Il n'est complet, donc affichable, qu'en phase `bilan`.
  */
-import { LOOT, MEN, MISSIONS, STREETS, WEAPONS } from '../../data';
+import { ACTIONS, LOOT, MEN, MISSIONS, STREETS, WEAPONS } from '../../data';
 import { areHostile, distance, inRect, isActive, manById, noCost, unitById } from '../query';
 import {
   SKILL_IDS,
@@ -203,6 +203,7 @@ function influenceOf(kind: MissionKind, streetId: StreetId, outcome: MissionOutc
     case 'braquage': return MISSIONS.braquage.influence;
     case 'prise': return STREETS[streetId].captureInfluence;
     case 'defense': return MISSIONS.defense.influence;
+    default: return ACTIONS[kind].influence;
   }
 }
 

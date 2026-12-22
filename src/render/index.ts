@@ -4,19 +4,22 @@ import {
   OrthographicCamera, PCFShadowMap, RGBAFormat, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import type { Frame, Renderer } from '../app/api';
-import { cellCenter, distance, inRect, itemById, rectCenter, unitById } from '../core/query';
-import { STREET_IDS } from '../core/types';
+import { cellCenter, distance, inRect, itemById, openRelays, rectCenter, unitById, vehicleById } from '../core/query';
 import type { Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Unit, Vec2 } from '../core/types';
 import { getMap } from '../core/world';
-import { ASSETS, GEAR, HIDEOUT, MISSIONS, WEAPONS } from '../data';
+import { ASSETS, ENEMIES, GEAR, HIDEOUT, MISSIONS, WEAPONS } from '../data';
 import { loadLibrary, type Library } from './assets';
 import { CITY_ZOOM_MAX, IsoCamera } from './camera';
 import { Characters, clipFor, shown } from './characters';
 import { City, Merger, type Placed } from './city';
+import { Crowd, type CrowdPerson } from './crowd';
+import { zonesOf } from './district';
 import { Fx } from './fx';
+import { drawWeather, isInvader, Live } from './live';
 import { CIVIL, GOLD, Marks, POLICE, RIVAL, SHAPE, TEAM, type Rgb } from './marks';
 import { Post } from './post';
 import { makeNoise, patchMaterial, REFLECT_LAYER, U } from './shared';
+import { Traffic, type TrafficVehicle } from './traffic';
 import { Weather } from './weather';
 
 export interface RenderStats { calls: number; triangles: number; ms: number; scale: number; lights: number }
@@ -29,6 +32,8 @@ const FOCUS_REACH = 1.6;
 const LEAD = 0.7;
 /** L'ouverture reste sur un mort pendant ce temps, puis tant qu'il est à fouiller près de l'équipe. */
 const DEATH_OPEN = 3.5;
+/** Voiture suivie : recul par m/s, et recul maximal. */
+const SPEED_VIEW = 0.75, SPEED_VIEW_MAX = 12;
 const BODY_REACH = 14;
 /** Ouverture d'un toit : durée, attente avant de refermer (en secondes), largeur du bord qui balaie la pièce (part du trajet). */
 const ROOF_TIME = 0.6;
@@ -37,14 +42,22 @@ const ROOF_SOFT = 0.35;
 /** Zone d'une rue du gang en balade : pleine à cette distance de l'équipe, éteinte à `MISSIONS.sortie.actionRange`. */
 const ZONE_NEAR = 28;
 
-export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats(): RenderStats } {
+/** Ce que le rendu sait faire en plus du contrat commun. Listes relues à chaque image : les mêmes tableaux peuvent servir. */
+export interface CityRenderer extends Renderer {
+  stats(): RenderStats;
+  /** Passants en plus de ceux de la partie : pour la démo. */
+  setCrowd(people: readonly CrowdPerson[]): void;
+  /** Véhicules en plus de ceux de la partie : pour la démo. */
+  setTraffic(vehicles: readonly TrafficVehicle[]): void;
+}
+
+export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()): CityRenderer {
   const gl = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
   gl.shadowMap.enabled = true;
   gl.shadowMap.type = PCFShadowMap;
   gl.info.autoReset = false;
   gl.setClearColor(U.uFog.value, 1);
 
-  const map: MapDef = getMap();
   const scene = new Scene();
   const iso = new IsoCamera(map);
   const post = new Post();
@@ -74,12 +87,26 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   const mask = new Float32Array(map.width * map.depth);
   const maskGoal = new Float32Array(map.width * map.depth);
   const maskTemp = new Float32Array(map.width * map.depth);
+  /** Seule la partie du masque qui bouge est recalculée : cases x0, z0, x1, z1 (comprises), vide si x1 < x0. */
+  type Box = [number, number, number, number];
+  const NOWHERE: Box = [map.width, map.depth, -1, -1];
+  let maskGoalBox: Box = [...NOWHERE];
+  let maskBox: Box = [...NOWHERE];
+  const widen = (b: Box, x0: number, z0: number, x1: number, z1: number) => {
+    b[0] = Math.min(b[0], x0); b[1] = Math.min(b[1], z0); b[2] = Math.max(b[2], x1); b[3] = Math.max(b[3], z1);
+  };
   /** Instant de chaque mort, à l'horloge de l'animation : la pause ne le fait pas avancer. */
   const deaths = new Map<EntityId, number>();
   let animClock = 0;
   const maskTexture = new DataTexture(maskData, map.width, map.depth, RGBAFormat);
   maskTexture.magFilter = maskTexture.minFilter = LinearFilter;
-  map.ground.forEach((g, i) => { maskData[i * 4 + 1] = g === 'interieur' ? 255 : 0; });
+  const zones = zonesOf(map);
+  map.ground.forEach((g, i) => {
+    maskData[i * 4 + 1] = g === 'interieur' ? 255 : 0;
+    maskData[i * 4 + 2] = zones.port[i] * 255;
+    maskData[i * 4 + 3] = zones.centre[i] * 255;
+  });
+  maskTexture.needsUpdate = true;
   U.uReveal.value = maskTexture;
   const clinic = map.hideout.rooms.infirmerie;
   U.uClinic.value.set(clinic.cx + 0.06, clinic.cz - 0.7, clinic.cx + clinic.w + 0.7, clinic.cz + clinic.d + 0.7);
@@ -89,6 +116,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   let city: City | null = null;
   let weather: Weather | null = null;
   let people: Characters | null = null;
+  let crowd: Crowd | null = null;
+  let traffic: Traffic | null = null;
+  let live: Live | null = null;
+  let crowdList: readonly CrowdPerson[] = [];
+  let trafficList: readonly TrafficVehicle[] = [];
   let cityVersion = 0;
   let last: Frame | null = null;
   let phase = '';
@@ -111,7 +143,9 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   let propNeon: MeshBasicMaterial | null = null;
   let beacons: { x: number; y: number; z: number; blue: boolean }[] = [];
   let thrown: { from: Vector3; to: Vector3; t: number; time: number; accessory: string }[] = [];
-  let bottles: Mesh[] = [];
+  const bottles = new Map<string, Mesh[]>();
+  /** Véhicule suivi à l'image précédente. */
+  let ridden: EntityId | null = null;
   /** `libre` : le joueur tient la caméra. `suivi` : elle accompagne les hommes choisis. */
   let watch: 'libre' | 'suivi' = 'libre';
   /** Homme demandé par `focusOn`, jusqu'à la prochaine sélection. */
@@ -157,6 +191,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   function watchPoint(frame: Frame): Vec2 | null {
     const mission = frame.state.mission!;
     const here = (u: Unit) => u.faction === 'equipe' && u.life !== 'mort' && u.life !== 'parti';
+    const car = vehicleById(frame.state, frame.view.followVehicleId ?? null);
+    if (car) {
+      const p = shown(car, frame.alpha), ahead = Math.min(8, Math.max(-5, car.speed * LEAD * 0.8));
+      return { x: p.x + Math.sin(p.heading) * ahead, z: p.z + Math.cos(p.heading) * ahead };
+    }
     const one = watchId === null ? null : unitById(frame.state, watchId);
     if (one && here(one)) return shown(one, frame.alpha);
     const active = mission.units.filter((u) => here(u) && u.life === 'actif');
@@ -184,6 +223,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       if (key !== String(watchId)) watchId = null;
     }
     const frozen = frame.state.time.paused || frame.state.phase !== 'mission';
+    const riding = view.followVehicleId ?? null;
+    if (riding !== ridden) { ridden = riding; if (riding !== null) watch = 'suivi'; }
     if (iso.touring) {
       // L'interface choisit l'équipe toute seule à la première image : ce n'est pas un geste du joueur.
       const acted = frame.events.some((e) => (e.type === 'order_given' && e.byPlayer) || e.type === 'pause_changed' || e.type === 'command_rejected');
@@ -193,7 +234,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     // La carte ne glisse pas sous un cadre de sélection.
     if (watch !== 'suivi' || frozen || view.selectionBox) { iso.hold(); return; }
     const p = watchPoint(frame);
-    if (p) iso.follow(p, realDt); else iso.hold();
+    const car = vehicleById(frame.state, riding);
+    if (p) iso.follow(p, realDt, car ? Math.min(SPEED_VIEW_MAX, Math.abs(car.speed) * SPEED_VIEW) : 0); else iso.hold();
   }
   /** Le joueur agit pendant la présentation : retour direct sur l'équipe. */
   function cutTour(): void {
@@ -233,6 +275,14 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     if (al >= 3) out.push({ asset: 'armoire_outils', x: a.cx + 2.7, z: a.cz + 0.4, rotY: 0 });
     if (al >= 4) out.push({ asset: 'etabli', x: a.cx + 0.5, z: a.cz + 3, rotY: Math.PI / 2 });
     if (al >= 5) out.push({ asset: 'armoire_outils', x: a.cx + 3.6, z: a.cz + 0.4, rotY: 0 });
+    // Armurerie et bureau : contre les cloisons, l'allée de la porte reste libre.
+    const w = rooms.armurerie, wl = level('armurerie');
+    if (wl >= 1) out.push({ asset: 'ratelier_armes', x: w.cx + 0.27, z: w.cz + 1, rotY: Math.PI / 2 });
+    if (wl >= 3) out.push({ asset: 'caisse_munitions', x: w.cx + 0.36, z: w.cz + 2.5, rotY: Math.PI / 2 });
+    if (wl >= 5) out.push({ asset: 'caisse_munitions', x: w.cx + 0.36, z: w.cz + 2.5, y: 0.8, rotY: Math.PI / 2 + 0.2 });
+    const o = rooms.bureau, ol = level('bureau');
+    if (ol >= 1) out.push({ asset: 'bureau_chef', x: o.cx + o.w - 0.5, z: o.cz + 1.5, rotY: -Math.PI / 2 });
+    if (ol >= 3) out.push({ asset: 'classeur', x: o.cx + o.w - 0.35, z: o.cz + 0.1, rotY: -Math.PI / 2 });
     const f = rooms.infirmerie, fl = level('infirmerie');
     if (fl >= 1) out.push({ asset: 'lit_medical', x: f.cx + f.w - 0.6, z: f.cz + 1.2, rotY: 0 });
     if (fl >= 2) out.push({ asset: 'lit_medical', x: f.cx + f.w - 0.6, z: f.cz + 4, rotY: 0 });
@@ -250,10 +300,13 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
 
   /** Postes debout, du plus parlant au plus banal, loin des meubles. */
   function standing(placed: Placed[]): { id: string; x: number; z: number; heading: number; clip: string }[] {
-    const { dortoir: d, atelier: a, infirmerie: f } = map.hideout.rooms;
+    const { dortoir: d, atelier: a, infirmerie: f, armurerie: w, bureau: o } = map.hideout.rooms;
+    const has = (asset: string) => placed.some((p) => p.asset === asset);
     const bench = placed.find((p) => p.asset === 'etabli');
     const spots = [
       ...(bench ? [{ id: 'etabli', x: bench.x, z: bench.z + 0.78, heading: Math.PI, clip: 'Interact' }] : []),
+      ...(has('ratelier_armes') ? [{ id: 'ratelier', x: w.cx + 1.05, z: w.cz + 0.9, heading: -Math.PI / 2, clip: 'arme' }] : []),
+      ...(has('bureau_chef') ? [{ id: 'bureau', x: o.cx + 0.6, z: o.cz + 1.5, heading: Math.PI / 2, clip: 'talk' }] : []),
       { id: 'lits', x: d.cx + d.w / 2, z: d.cz + 4.2, heading: 0.5, clip: 'Idle_Neutral' },
       { id: 'porte', x: a.cx + 0.8, z: a.cz + 8.6, heading: 0.5, clip: 'arme' },
       { id: 'garage', x: a.cx + a.w - 0.6, z: a.cz + 5, heading: -0.7, clip: 'Idle' },
@@ -266,7 +319,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       { id: 'coin', x: f.cx + 2.7, z: f.cz + 9.3, heading: -0.6, clip: 'arme' },
       { id: 'milieu', x: a.cx + 2, z: a.cz + 7.2, heading: 0.1, clip: 'Idle_Neutral' },
     ];
-    return spots.filter((s) => s.id === 'etabli' || placed.every((p) => {
+    return spots.filter((s) => ['etabli', 'ratelier', 'bureau'].includes(s.id) || placed.every((p) => {
       const [w, , depth] = ASSETS[p.asset].size;
       const turned = Math.abs(Math.sin(p.rotY)) > 0.7;
       return Math.abs(p.x - s.x) > (turned ? depth : w) / 2 + 0.35 || Math.abs(p.z - s.z) > (turned ? w : depth) / 2 + 0.35;
@@ -322,7 +375,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     let key = '';
     if (frame) {
       const { rooms, mission } = frame.state;
-      key = `${rooms.dortoir.level}/${rooms.atelier.level}/${rooms.infirmerie.level}`;
+      key = Object.values(rooms).map((r) => r.level).join('/');
       if (mission) key += `|${mission.id}|${mission.props.map((p) => p.id).join()}|${mission.containers.map((c) => `${c.id}${c.opened ? 'o' + Math.round((openness.get(c.id) ?? 0) * 12) : ''}`).join()}`;
     }
     if (key === dynamicKey) return;
@@ -366,6 +419,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   function reveal(x: number, z: number, radius: number): void {
     const x0 = Math.max(0, Math.floor(x - radius)), x1 = Math.min(map.width - 1, Math.ceil(x + radius));
     const z0 = Math.max(0, Math.floor(z - radius)), z1 = Math.min(map.depth - 1, Math.ceil(z + radius));
+    widen(maskGoalBox, x0, z0, x1, z1);
     for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
       const d = Math.hypot(i + 0.5 - x, j + 0.5 - z);
       const o = j * map.width + i;
@@ -374,13 +428,13 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     }
   }
   /** Maximum puis minimum glissants sur 5 cases : comble les petits trous, sans seuil donc sans vibration. */
-  function closeGaps(): void {
-    const W = map.width, D = map.depth;
+  function closeGaps([x0, z0, x1, z1]: Box): void {
+    const W = map.width;
     const slide = (from: Float32Array, to: Float32Array, step: number, max: boolean) => {
-      const length = step === 1 ? W : D, lines = step === 1 ? D : W, jump = step === 1 ? W : 1;
-      for (let l = 0; l < lines; l++) for (let i = 0; i < length; i++) {
+      const [a, b, first, end, jump] = step === 1 ? [x0, x1, z0, z1, W] : [z0, z1, x0, x1, 1];
+      for (let l = first; l <= end; l++) for (let i = a; i <= b; i++) {
         let v = from[l * jump + i * step];
-        for (let k = Math.max(0, i - 2); k <= Math.min(length - 1, i + 2); k++) {
+        for (let k = Math.max(a, i - 2); k <= Math.min(b, i + 2); k++) {
           const q = from[l * jump + k * step];
           if (max ? q > v : q < v) v = q;
         }
@@ -391,8 +445,12 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     slide(maskGoal, maskTemp, 1, false); slide(maskTemp, maskGoal, W, false);
     // Léger flou : bords ronds.
     for (const step of [1, W]) {
-      maskTemp.set(maskGoal);
-      for (let i = step; i < maskGoal.length - step; i++) maskGoal[i] = maskTemp[i] * 0.5 + (maskTemp[i - step] + maskTemp[i + step]) * 0.25;
+      for (let j = z0; j <= z1; j++) maskTemp.set(maskGoal.subarray(j * W + x0, j * W + x1 + 1), j * W + x0);
+      const inX = step === 1 ? 1 : 0, inZ = 1 - inX;
+      for (let j = z0 + inZ; j <= z1 - inZ; j++) for (let i = x0 + inX; i <= x1 - inX; i++) {
+        const o = j * W + i;
+        maskGoal[o] = maskTemp[o] * 0.5 + (maskTemp[o - step] + maskTemp[o + step]) * 0.25;
+      }
     }
   }
 
@@ -405,6 +463,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   }
   const hideoutRoof = roofOf(map.hideout.buildingId, { x: rectCenter(map.hideout.entrance).x, z: map.hideout.entrance.cz });
   const shopRoof = roofOf(map.heist.buildingId, cellCenter(map.heist.doors[0]));
+  const roofs = [hideoutRoof, shopRoof, ...map.sites.map((s) => roofOf(s.buildingId, cellCenter(s.doors[0])))];
 
   /** Les murs s'effacent depuis la porte, et se referment vers elle. */
   function moveRoof(roof: Roof, open: boolean, dt: number): void {
@@ -415,6 +474,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     if (fade) fade.value = 1 - s;
     if (s <= 0) return;
     const { rect: r, door } = roof;
+    widen(maskGoalBox, r.cx, r.cz, r.cx + r.w - 1, r.cz + r.d - 1);
     for (let j = r.cz; j < r.cz + r.d; j++) for (let i = r.cx; i < r.cx + r.w; i++) {
       const far = Math.hypot(i + 0.5 - door.x, j + 0.5 - door.z) / roof.reach;
       const v = Math.min(1, Math.max(0, (s * (1 + ROOF_SOFT) - far) / ROOF_SOFT));
@@ -424,15 +484,17 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   }
 
   function updateMask(frame: Frame | null, dt: number): void {
-    maskGoal.fill(0);
-    const hideout = hideoutRoof, shop = shopRoof;
-    let openHideout = false, openShop = false;
+    const clean = (b: Box, a: Float32Array) => { for (let j = b[1]; j <= b[3]; j++) a.fill(0, j * map.width + b[0], j * map.width + b[2] + 1); };
+    clean(maskBox, maskGoal);
+    maskGoalBox = [...NOWHERE];
+    const open = new Set<Roof>();
+    const enter = (p: Vec2) => { for (const r of roofs) if (inRect(p, r.rect)) open.add(r); };
     if (frame) {
       const mission = frame.state.mission;
-      if (!mission) openHideout = true;
+      if (!mission) open.add(hideoutRoof);
       else {
         // En ville, seules l'équipe et la souris ouvrent un toit.
-        openShop = mission.kind === 'braquage' && !mission.sortie;
+        if (mission.kind === 'braquage' && !mission.sortie) open.add(shopRoof);
         for (const notes of [deaths, lastBlast]) for (const id of notes.keys()) if (!unitById(frame.state, id)) notes.delete(id);
         for (const u of mission.units) {
           if (!u.visible || u.life === 'parti') continue;
@@ -442,34 +504,42 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
             const loot = mission.containers.some((c) => c.kind === 'corps' && c.unitId === u.id && !c.opened);
             const close = loot && mission.units.some((o) => o.faction === 'equipe' && o.life === 'actif' && distance(o.pos, u.pos) < BODY_REACH);
             if (!close && animClock - deaths.get(u.id)! > DEATH_OPEN) continue;
-            if (!mission.sortie) {
-              openHideout ||= inRect(p, hideout.rect);
-              openShop ||= inRect(p, shop.rect);
-            }
+            if (!mission.sortie) enter(p);
           } else deaths.delete(u.id);
           reveal(p.x, p.z, u.faction === 'equipe' ? 5.5 : 3.2);
           if (u.faction !== 'equipe' || (mission.sortie && u.life === 'mort')) continue;
-          openHideout ||= inRect(p, hideout.rect);
-          openShop ||= inRect(p, shop.rect);
+          enter(p);
         }
         if (!iso.touring) reveal(iso.target.x, iso.target.z, 6.5);
         const h = frame.view.hoveredCell;
         if (h) {
           reveal(h.cx + 0.5, h.cz + 0.5, 3.4);
-          openHideout ||= inRect(cellCenter(h), hideout.rect);
-          openShop ||= inRect(cellCenter(h), shop.rect);
+          enter(cellCenter(h));
         }
       }
     }
-    moveRoof(hideoutRoof, openHideout, dt);
-    moveRoof(shopRoof, openShop, dt);
+    for (const r of roofs) moveRoof(r, open.has(r), dt);
     // Sans cela, des morceaux de toit flottent entre deux ouvertures.
-    closeGaps();
-    const k = 1 - Math.exp(-dt * 7);
-    for (let i = 0; i < mask.length; i++) {
-      mask[i] += (maskGoal[i] - mask[i]) * k;
-      maskData[i * 4] = mask[i] * 255;
+    if (maskGoalBox[2] >= maskGoalBox[0]) {
+      // Marge du comblement et du flou.
+      const [x0, z0, x1, z1] = maskGoalBox;
+      widen(maskBox, Math.max(0, x0 - 5), Math.max(0, z0 - 5), Math.min(map.width - 1, x1 + 5), Math.min(map.depth - 1, z1 + 5));
     }
+    if (maskBox[2] < maskBox[0]) return;
+    closeGaps(maskBox);
+    const k = 1 - Math.exp(-dt * 7);
+    const alive: Box = [...NOWHERE];
+    const [x0, z0, x1, z1] = maskBox;
+    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
+      const o = j * map.width + i;
+      mask[o] += (maskGoal[o] - mask[o]) * k;
+      // Refermée : la case sort de la zone suivie.
+      if (mask[o] < 0.002 && maskGoal[o] === 0) mask[o] = 0;
+      else widen(alive, i, j, i, j);
+      maskData[o * 4] = mask[o] * 255;
+    }
+    clean(maskBox, maskGoal);
+    maskBox = alive;
     maskTexture.needsUpdate = true;
   }
 
@@ -494,6 +564,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     }
   }
 
+  function throwMark(accessory: Unit['accessory'], x: number, z: number, a: number): void {
+    const smoke = accessory === 'fumigene', r = GEAR.accessories[smoke ? 'fumigene' : 'molotov'].radius * 2;
+    marks.add(SHAPE.area, x, 0.07, z, r, r, 0, smoke ? [0.75, 0.85, 1] : [1, 0.33, 0.06], a);
+  }
+
   function drawMarks(frame: Frame): void {
     const { state, view, alpha } = frame;
     const mission = state.mission;
@@ -501,15 +576,19 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     const pulse = 0.5 + 0.5 * Math.sin(U.uTime.value * 4);
     if (mission.stage !== 'terminee') {
       // En ville, la zone de retour couvre toute la planque : seul le devant de la porte se dessine.
-      const e = mission.sortie ? map.hideout.entrance : mission.exitZone, c = rectCenter(e);
       const leaving = mission.stage === 'fuite';
-      marks.add(SHAPE.zone, c.x, 0.065, c.z, e.w, e.d, 0, [0.2, 1, 0.55], leaving ? 0.75 + 0.25 * pulse : 0.36);
+      for (const e of mission.sortie ? [map.hideout.entrance, ...openRelays(state, map).map((r) => r.entrance)] : [mission.exitZone]) {
+        const c = rectCenter(e);
+        marks.add(SHAPE.zone, c.x, 0.065, c.z, e.w, e.d, 0, [0.2, 1, 0.55], leaving ? 0.75 + 0.25 * pulse : 0.36);
+      }
+      const drop = mission.sortie?.dropoff;
+      if (drop) { const c = rectCenter(drop); marks.add(SHAPE.zone, c.x, 0.066, c.z, drop.w, drop.d, 0, GOLD, 0.7 + 0.2 * pulse); }
       if (mission.captureZone) {
         const z = rectCenter(mission.captureZone);
         marks.add(SHAPE.zone, z.x, 0.065, z.z, mission.captureZone.w, mission.captureZone.d, 0, GOLD, 0.6);
       } else if (mission.kind === 'sortie') {
         const team = mission.units.filter((u) => u.faction === 'equipe' && u.life === 'actif');
-        for (const id of STREET_IDS) {
+        for (const id of map.streetIds) {
           if (state.streets[id].owner !== 'gang') continue;
           const r = map.streets[id].captureZone, z = rectCenter(r);
           const d = Math.min(...team.map((u) => distance(shown(u, alpha), z)));
@@ -526,7 +605,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     }
     const armed = view.selectedUnitIds.length > 0;
     for (const u of mission.units) {
-      if (!u.visible || u.life === 'parti' || u.carriedBy !== null) continue;
+      if (!u.visible || u.life === 'parti' || u.carriedBy !== null || u.vehicleId !== null) continue;
       const p = shown(u, alpha);
       const c = RING[u.faction];
       const selected = view.selectedUnitIds.includes(u.id), hovered = view.hoveredUnitId === u.id;
@@ -541,7 +620,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       }
       if (u.faction === 'civil' && !hovered) continue;
       const w = selected ? 1.3 : 1.02;
-      marks.add(SHAPE.ring, p.x, 0.075, p.z, w, w, 0, c, selected ? 1 : hovered ? 0.95 : 0.6, selected ? 0.42 : 0.2);
+      // Sans la couleur : quatre crans pour un chef, deux anneaux pour l'intervention, pointillés pour le camp qui attaque.
+      const chief = !!u.enemy && ENEMIES[u.enemy].boss, squad = u.model === 'intervention_1';
+      const shape = chief ? SHAPE.notched : isInvader(state, mission, u) ? SHAPE.dotted : SHAPE.ring, size = chief ? w * 1.5 : w;
+      marks.add(shape, p.x, 0.075, p.z, size, size, 0, c, selected ? 1 : hovered ? 0.95 : chief || squad ? 0.9 : 0.6, selected ? 0.42 : 0.2);
+      if (squad) marks.add(SHAPE.ring, p.x, 0.074, p.z, w + 0.42, w + 0.42, 0, [0.12, 0.36, 1], 0.95);
       marks.add(SHAPE.wedge, p.x + Math.sin(p.heading) * 0.78, 0.076, p.z + Math.cos(p.heading) * 0.78, 0.34, 0.3, p.heading, c, selected ? 1 : 0.65);
       if (hovered) marks.add(SHAPE.ring, p.x, 0.074, p.z, w + 0.35, w + 0.35, 0, [1, 1, 1], 0.7);
       if (u.actionTotal > 0 && u.actionLeft > 0 && ['recharge', 'soigne', 'fouille'].includes(u.action)) {
@@ -562,7 +645,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
             marks.add(SHAPE.target, q.x, 0.085, q.z, 1.5, 1.5, 0, [1, 0.2, 0.12], 0.95);
           }
         } else if (o.type === 'supprimer') marks.add(SHAPE.area, o.at.x, 0.07, o.at.z, 3, 3, 0, [1, 0.45, 0.12], 0.8);
-        else if (o.type === 'lancer') marks.add(SHAPE.area, o.at.x, 0.07, o.at.z, GEAR.accessories.molotov.radius * 2, GEAR.accessories.molotov.radius * 2, 0, [1, 0.3, 0.05], 0.9);
+        else if (o.type === 'lancer') throwMark(u.accessory, o.at.x, o.at.z, 0.9);
       }
     }
     const h = view.hoveredCell;
@@ -570,7 +653,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       const x = h.cx + 0.5, z = h.cz + 0.5;
       const free = kindAt(frame, h.cx, h.cz) === 'libre';
       const order = view.pendingOrder;
-      if (order === 'lancer') marks.add(SHAPE.area, x, 0.07, z, GEAR.accessories.molotov.radius * 2, GEAR.accessories.molotov.radius * 2, 0, [1, 0.35, 0.06], 1);
+      if (order === 'lancer') throwMark(mission.units.find((u) => view.selectedUnitIds.includes(u.id) && (u.accessory === 'fumigene' || u.accessory === 'molotov'))?.accessory ?? null, x, z, 1);
       else if (order === 'supprimer') marks.add(SHAPE.area, x, 0.07, z, 3, 3, 0, [1, 0.55, 0.15], 1);
       else {
         marks.add(SHAPE.cell, x, 0.07, z, 1, 1, 0, free ? [0.8, 0.95, 1] : [1, 0.2, 0.15], 0.85);
@@ -593,15 +676,15 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
         d3.set(event.aim.x - event.from.x, 0, event.aim.z - event.from.z);
         if (d3.lengthSq() < 1e-6) d3.set(0, 0, 1);
         d3.normalize();
-        const shotgun = event.weapon === 'fusil_pompe';
+        const shotgun = event.weapon === 'fusil_pompe' || event.weapon === 'precision';
         if (!people?.weaponPoint(event.shooterId, event.weapon, 'muzzle', a3) || Math.hypot(a3.x - event.from.x, a3.z - event.from.z) > 1.8) {
           a3.set(event.from.x + d3.x * 0.7, 1.35, event.from.z + d3.z * 0.7);
         }
         fx.muzzle(a3, d3, shotgun);
-        if (event.weapon !== 'pistolet') people?.recoil(event.shooterId, shotgun ? 1 : 0.4);
+        if (WEAPONS[event.weapon].twoHanded) people?.recoil(event.shooterId, shotgun ? 1 : 0.4);
         for (const hit of event.impacts) {
           const target = unitById(state, hit.unitId);
-          const y = hit.surface === 'corps' ? (target?.crouched ? 0.75 : 1.2) : hit.surface === 'sol' ? 0.04 : hit.surface === 'couverture' ? 0.75 : hit.surface === 'mur' ? 1.35 : 1.25;
+          const y = hit.surface === 'corps' ? (target?.crouched ? 0.75 : 1.2) : hit.surface === 'sol' ? 0.04 : hit.surface === 'couverture' ? 0.75 : hit.surface === 'vehicule' ? 0.95 : hit.surface === 'bouclier' ? 1.05 : hit.surface === 'mur' ? 1.35 : 1.25;
           b3.set(hit.to.x, y, hit.to.z);
           fx.tracer(a3, b3);
           if (hit.surface === 'corps') {
@@ -609,7 +692,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
             if (hit.unitId !== null) lastBlast.set(hit.unitId, { dx: d3.x, dz: d3.z, at: U.uTime.value, shotgun });
           } else if (hit.surface !== 'rien') {
             fx.sparks(b3.x, b3.y, b3.z, d3.x, d3.z, shotgun ? 3 : 7);
-            fx.dust(b3.x, b3.y, b3.z, shotgun ? 1 : 3);
+            if (hit.surface === 'vehicule') fx.glass(b3.x, b3.y + 0.2, b3.z, 3); else fx.dust(b3.x, b3.y, b3.z, shotgun ? 1 : 3);
           }
         }
         if (people?.weaponPoint(event.shooterId, event.weapon, 'ejection', a3)) fx.casing(a3, side.set(-d3.z, 0, d3.x));
@@ -661,6 +744,38 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       case 'container_opened':
         fx.sparks(event.pos.x, 0.9, event.pos.z, 0, 0, 10);
         break;
+      case 'unit_run_over': {
+        const v = vehicleById(state, event.vehicleId), h = v?.heading ?? 0, s = v && v.speed < 0 ? -1 : 1;
+        const dx = Math.sin(h) * s, dz = Math.cos(h) * s;
+        // Le corps part dans le sens de la voiture ; la chute, elle, vient de `unit_down`.
+        people?.throwBack(event.unitId, dx, dz, Math.min(1.6, event.speed * 0.14));
+        lastBlast.set(event.unitId, { dx, dz, at: U.uTime.value, shotgun: true });
+        fx.blood(event.pos.x, 0.8, event.pos.z, dx, dz, 6);
+        fx.spray(event.pos.x, event.pos.z, 5);
+        shake(0.34, event.pos);
+        hitStop = Math.max(hitStop, 0.05);
+        break;
+      }
+      case 'vehicle_crashed':
+        fx.sparks(event.pos.x, 0.6, event.pos.z, 0, 0, 6 + 14 * event.force);
+        if (event.force > 0.25) fx.glass(event.pos.x, 1, event.pos.z, 8 + 20 * event.force);
+        fx.spray(event.pos.x, event.pos.z, 4);
+        shake(0.15 + 0.45 * event.force, event.pos);
+        break;
+      case 'vehicle_hit':
+        if (event.damage > 14) fx.glass(event.pos.x, 1.05, event.pos.z, 6);
+        break;
+      case 'skid':
+        fx.spray(event.pos.x, event.pos.z, 4 + 8 * event.force);
+        break;
+      case 'vehicle_exploded':
+        fx.blast(event.pos.x, event.pos.z, event.radius);
+        shake(0.95, event.pos);
+        hitStop = Math.max(hitStop, 0.06);
+        break;
+      case 'smoke_started':
+        fx.dust(event.pos.x, 0.4, event.pos.z, 14);
+        break;
       case 'prop_added':
         fx.dust(event.pos.x, 0.3, event.pos.z, 8);
         break;
@@ -669,16 +784,21 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
 
   function flying(dt: number): void {
     thrown = thrown.filter((o) => (o.t += dt) < o.time);
-    thrown.forEach((o, i) => {
+    const used = new Map<string, number>();
+    thrown.forEach((o) => {
       if (!lib) return;
-      let mesh = bottles[i];
+      const asset = o.accessory === 'fumigene' ? 'fumigene' : 'molotov', i = used.get(asset) ?? 0;
+      used.set(asset, i + 1);
+      let pool = bottles.get(asset);
+      if (!pool) bottles.set(asset, (pool = []));
+      let mesh = pool[i];
       if (!mesh) {
         const merger = new Merger(lib);
-        merger.add({ asset: 'molotov', x: 0, z: 0, rotY: 0 });
+        merger.add({ asset, x: 0, z: 0, rotY: 0 });
         propMaterial ??= patchMaterial(new MeshLambertMaterial({ map: lib.palette }), 'prop');
         mesh = new Mesh(Merger.geometry(merger.palette)!, propMaterial);
         scene.add(mesh);
-        bottles.push(mesh);
+        pool.push(mesh);
       }
       const k = o.t / o.time;
       mesh.position.lerpVectors(o.from, o.to, k);
@@ -689,7 +809,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
         fx.light({ x: mesh.position.x, y: mesh.position.y, z: mesh.position.z, c: [1, 0.5, 0.15], power: 7, range: 6 });
       }
     });
-    bottles.forEach((m, i) => { m.visible = i < thrown.length; });
+    for (const [asset, pool] of bottles) pool.forEach((m, i) => { m.visible = i < (used.get(asset) ?? 0); });
   }
 
   // --- Personnages ---------------------------------------------------------------------------
@@ -702,11 +822,15 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     if (frame && mission) {
       for (const u of mission.units) {
         if (u.life === 'parti') continue;
-        const p = shown(u, frame.alpha);
+        const inside = u.vehicleId !== null, at = inside ? live?.window(frame.state, u, frame.alpha) : null;
+        // À bord, vitres fermées : seul le liseré de la voiture dit qui est dedans.
+        if (inside && !at) continue;
+        const p = at ? { ...at, speed: 0 } : shown(u, frame.alpha);
         const down = u.life !== 'actif';
         people.set({
           id: u.id, model: u.model, faction: u.faction, x: p.x, z: p.z, heading: p.heading,
-          clip: clipFor(u, p.speed > 0.15), speed: p.speed, weapon: down ? 'poings' : u.weapon.id, visible: u.visible,
+          clip: at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : clipFor(u, p.speed > 0.15), speed: p.speed,
+          leaning: at?.leaning, shield: u.accessory === 'bouclier', weapon: down ? 'poings' : u.weapon.id, visible: u.visible,
           carriedBy: u.carriedBy, down, duration: u.action === 'recharge' ? u.actionTotal : 0,
           emphasis: frame.view.selectedUnitIds.includes(u.id) || frame.view.hoveredUnitId === u.id ? 1 : 0,
         });
@@ -722,7 +846,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
         const held = r.armed && weapon && weapon in WEAPONS ? weapon as keyof typeof WEAPONS : 'poings';
         people!.set({
           id: man.id, model: man.model, faction: 'equipe', x, z, heading: r.heading, lying: r.lying,
-          clip: r.clip !== 'arme' ? r.clip : held === 'batte' ? 'Idle_Sword' : held === 'poings' ? 'Idle_Neutral' : 'Idle_Gun', speed: 0, weapon: held, visible: true, carriedBy: null, down: false, duration: 0, emphasis: 0,
+          clip: r.clip !== 'arme' ? r.clip : held === 'batte' || held === 'couteau' ? 'Idle_Sword' : held === 'poings' ? 'Idle_Neutral' : 'Idle_Gun', speed: 0, weapon: held, visible: true, carriedBy: null, down: false, duration: 0, emphasis: 0,
         });
         if (r.lying) continue;
         marks.add(SHAPE.shadow, x, 0.05, z, 1.25, 1.25, 0, [0, 0, 0.01], 0.55);
@@ -821,14 +945,19 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
 
   return {
     async load(onProgress) {
+      const simplifier = Crowd.ready();
       lib = await loadLibrary(onProgress);
-      city = new City(map, lib, ground);
+      await simplifier;
+      city = new City(map, lib, zones, ground);
       city.update(null);
       weather = new Weather(map);
       weather.setHalos(city.halos);
       cityVersion = city.version;
       people = new Characters(lib);
-      scene.add(city.group, weather.group, people.group);
+      crowd = new Crowd(lib);
+      traffic = new Traffic(lib);
+      live = new Live(map, lib, city.signals);
+      scene.add(city.group, weather.group, people.group, crowd.group, traffic.group);
       iso.focus(MENU_SPOT, true);
       iso.setView(40);
       iso.update(1);
@@ -859,6 +988,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
         thrown = [];
         lastBlast.clear();
         deaths.clear();
+        live?.clear();
       }
       missionId = mission?.id ?? null;
       if (!frame) iso.drift(Math.sin(U.uTime.value * 0.05) * realDt * 0.7, Math.cos(U.uTime.value * 0.037) * realDt * 0.35);
@@ -868,6 +998,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       hitStop = Math.max(0, hitStop - realDt);
       const dt = paused ? 0 : hitStop > 0 ? realDt * 0.08 : realDt;
 
+      drawWeather(frame?.state ?? null, realDt, (phase === 'menu') !== (nextPhase === 'menu') || last === null);
       updateWatch(frame, realDt);
       animClock += dt;
       iso.update(realDt);
@@ -880,11 +1011,21 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       marks.begin();
       updatePeople(frame, dt, realDt);
       if (frame) {
-        for (const e of frame.events) react(frame, e);
+        for (const e of frame.events) { react(frame, e); live?.react(e, frame.state.time.now); }
         for (const f of mission?.fires ?? []) if (!paused) fx.fire(f.pos.x, f.pos.z, f.radius, Math.min(1, f.timeLeft / 1.5), dt);
         else fx.fire(f.pos.x, f.pos.z, f.radius, 1, 0);
+        for (const s of mission?.smokes ?? []) fx.cloud(s.id, s.pos.x, s.pos.z, s.radius, Math.min(1, s.timeLeft / 2.5));
       }
       flying(dt);
+      let walkers = crowdList, cars = trafficList;
+      if (frame && live) {
+        live.update(frame, dt, iso.view, marks, fx);
+        walkers = crowdList.length ? [...live.people, ...crowdList] : live.people;
+        cars = trafficList.length ? [...live.vehicles, ...trafficList] : live.vehicles;
+      }
+      live?.lights(frame?.state.time.now ?? U.uTime.value, iso.dir, iso.camera, fx);
+      crowd?.update(walkers, dt, iso.camera, iso.view, marks);
+      traffic?.update(cars, dt, iso.camera, fx);
       updateBeacons();
       fx.update(dt, marks, iso.target);
       if (frame) drawMarks(frame);
@@ -917,7 +1058,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
         const perMetre = canvas.getBoundingClientRect().height / iso.view;
         let best = Math.max(13, perMetre * 0.42);
         for (const u of mission.units) {
-          if (!u.visible || u.life === 'parti' || u.life === 'mort') continue;
+          if (!u.visible || u.life === 'parti' || u.life === 'mort' || u.vehicleId !== null) continue;
           const p = shown(u, last.alpha);
           const d = capsuleDistance(clientX, clientY, p.x, p.z, u.life === 'a_terre' ? 0.3 : u.crouched ? 1.1 : 1.75);
           if (d < best) { best = d; unitId = u.id; }
@@ -941,7 +1082,9 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
           if (d < best) { best = d; unitId = r.man.id; }
         }
       }
-      return { unitId, containerId, ground: inside ? g : null };
+      // Un homme devant une voiture passe avant elle.
+      const vehicle = mission?.sortie && last && live && unitId === null ? live.pick(last.state, g, iso.dir, last.alpha) : null;
+      return { unitId, containerId, vehicle, ground: inside ? g : null };
     },
     pickBox(x, y, w, h) {
       const mission = last?.state.mission;
@@ -971,17 +1114,21 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       watchId = man?.id ?? null;
       iso.focus(pos);
     },
+    setCrowd(list) { crowdList = list; },
+    setTraffic(list) { trafficList = list; },
     cameraTarget: () => ({ x: iso.target.x, z: iso.target.z }),
     stats: () => stats,
     dispose() {
       city?.dispose();
       weather?.dispose();
       people?.dispose();
+      crowd?.dispose();
+      traffic?.dispose();
       fx.dispose();
       marks.dispose();
       post.dispose();
       lib?.dispose();
-      for (const m of [...dynamic.children, ...bottles] as Mesh[]) m.geometry.dispose();
+      for (const m of [...dynamic.children, ...[...bottles.values()].flat()] as Mesh[]) m.geometry.dispose();
       propMaterial?.dispose();
       propNeon?.dispose();
       maskTexture.dispose();

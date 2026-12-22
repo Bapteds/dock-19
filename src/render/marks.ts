@@ -5,6 +5,8 @@ import { COMMON_GLSL, U } from './shared';
 
 export const SHAPE = {
   ring: 0, shadow: 1, dash: 2, cell: 3, target: 4, shield: 5, arc: 6, area: 7, blood: 8, scorch: 9, zone: 10, wedge: 12,
+  /** Anneau à quatre crans, anneau pointillé, rectangle arrondi (`param` = voile intérieur). */
+  notched: 11, dotted: 13, box: 14,
 } as const;
 
 export type Rgb = readonly [number, number, number];
@@ -37,7 +39,7 @@ export class Marks {
       void main() {
         int k = int(vK.x + .5);
         vec2 m = vQ * vS * .5;
-        float r = vS.x * .5, d = length(m), a = 0., px = max(uPx * 1.1, .02);
+        float r = vS.x * (k == 11 ? .41 : .5), d = length(m), a = 0., px = max(uPx * 1.1, .02);
         vec3 col = vC.rgb;
         float edge = max(abs(m.x) - vS.x * .5, abs(m.y) - vS.y * .5);
         if (k == 0) a = line(d - (r - px * 2.), px) + smoothstep(r, 0., d) * vK.y;
@@ -63,12 +65,22 @@ export class Marks {
           a = line(edge + px * 2.5, px * 1.8) + inner * .16 + stripes * inner * .20;
         }
         else if (k == 12) { float t = vQ.y * .5 + .5; a = smoothstep(0., .1, (1. - t) * .9 - abs(vQ.x)) * step(0., t); }
+        else if (k == 11) {
+          float cut = min(abs(m.x), abs(m.y));
+          a = line(d - (r - px * 2.), px * 1.3) * smoothstep(r * .10, r * .16, cut) + smoothstep(r, 0., d) * vK.y;
+          a += (1. - smoothstep(r * .07, r * .07 + uPx, cut)) * step(r * .82, d) * step(d, r * 1.22);
+        }
+        else if (k == 13) a = line(d - (r - px * 2.), px * 1.25) * smoothstep(.30, .36, abs(fract(atan(m.x, m.y) * 1.5915494 ) - .5) + .1) + smoothstep(r, 0., d) * vK.y;
+        else if (k == 14) {
+          vec2 q = abs(m) - vS * .5 + .45; float sd = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .45;
+          a = line(sd + px * 2., px * 1.3) + step(sd, 0.) * vK.y;
+        }
         a = clamp(a, 0., 1.) * vC.a;
         if (a < .004) discard;
         gl_FragColor = vec4(col, a);
       }`,
     });
-    this.buffer = new InstanceBuffer(new PlaneGeometry(1, 1), this.material, 512, { iPos: 3, iSize: 3, iCol: 4, iShape: 2 });
+    this.buffer = new InstanceBuffer(new PlaneGeometry(1, 1), this.material, 1024, { iPos: 3, iSize: 3, iCol: 4, iShape: 2 });
     this.buffer.mesh.renderOrder = 2;
   }
   get mesh() { return this.buffer.mesh; }

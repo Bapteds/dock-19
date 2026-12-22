@@ -54,7 +54,7 @@ export class Fx {
       varying vec2 vQ; varying vec4 vC; varying vec3 vK;
       void main() { vQ = position.xy * 2.; vC = iCol; vK = iKind;
         float c = cos(iKind.z), s = sin(iKind.z); vec2 q = mat2(c, s, -s, c) * position.xy;
-        gl_Position = projectionMatrix * viewMatrix * vec4(iPos.xyz + uView * .25 + (uRight * q.x + uUp * q.y) * iPos.w, 1.); }`,
+        gl_Position = projectionMatrix * viewMatrix * vec4(iPos.xyz + uView * max(.25, iPos.w * .62 - .3) + (uRight * q.x + uUp * q.y) * iPos.w, 1.); }`,
       fragmentShader: `uniform sampler2D uNoise; varying vec2 vQ; varying vec4 vC; varying vec3 vK;
       void main() { float d = length(vQ), a;
         if (vK.y < .5) a = pow(max(0., 1. - d), 2.);
@@ -74,7 +74,7 @@ export class Fx {
       void main() { float a = pow(max(0., 1. - abs(vQ.x)), 1.5) * pow(max(0., vQ.y), 1.2) * vA; gl_FragColor = vec4(vec3(5., 3.4, 1.5) * a, 0.); }`,
     });
     this.materials.push(sprite, streak);
-    this.quads = new InstanceBuffer(new PlaneGeometry(1, 1), sprite, MAX_PARTICLES + 80, { iPos: 4, iCol: 4, iKind: 3 });
+    this.quads = new InstanceBuffer(new PlaneGeometry(1, 1), sprite, MAX_PARTICLES + 900, { iPos: 4, iCol: 4, iKind: 3 });
     this.lines = new InstanceBuffer(new PlaneGeometry(1, 1), streak, 64, { iA: 3, iB: 3, iW: 2 });
     this.quads.mesh.renderOrder = 7;
     this.quads.mesh.layers.enable(REFLECT_LAYER);
@@ -102,6 +102,58 @@ export class Fx {
     this.glows.push([x, y, z, size, c[0], c[1], c[2], a]);
   }
   private glows: number[][] = [];
+  private clouds: number[][] = [];
+  /** Point plein et brillant, valable une image : lampe d'un feu, téléphone, cigarette. */
+  dot(x: number, y: number, z: number, size: number, c: Rgb, a = 1): void {
+    this.glows.push([x, y, z, size, c[0], c[1], c[2], a, 2]);
+  }
+  /** Fumigène : bouffées qui tournent sur place, calculées sans mémoire. À appeler à chaque image, pause comprise. */
+  cloud(id: number, x: number, z: number, radius: number, strength: number): void {
+    const t = U.uTime.value, count = Math.round(16 + radius * 5);
+    for (let i = 0; i < count; i++) {
+      const h = (i * 0.618 + id * 0.137) % 1, r = Math.sqrt((i + 0.5) / count) * radius * 0.86;
+      const a = i * 2.4 + t * (0.05 + 0.06 * h) * (i % 2 ? 1 : -1), breath = 0.5 + 0.5 * Math.sin(t * (0.35 + h * 0.4) + i);
+      const y = 0.5 + h * 1.9 * (1 - 0.5 * (r / radius)) + breath * 0.35, k = 0.24 + 0.09 * h;
+      this.clouds.push([x + Math.cos(a) * r, y, z + Math.sin(a) * r, (1.9 + h * 1.5 + breath * 0.3) * (0.5 + 0.5 * strength), k, k * 1.05, k * 1.14, 0.5 * strength, i * 1.7]);
+    }
+  }
+  /** Fumée d'un moteur touché. `dark` : de la vapeur grise à la fumée noire. */
+  smoke(x: number, y: number, z: number, dark: number, dt: number): void {
+    if (Math.random() > dt * (7 + 12 * dark)) return;
+    const k = 0.26 - 0.22 * dark;
+    this.spawn({
+      x: x + rnd(-0.3, 0.3), y, z: z + rnd(-0.3, 0.3), vx: rnd(0.1, 0.5), vy: rnd(0.9, 1.6), vz: rnd(-0.1, 0.3),
+      life: rnd(1.1, 2), size: rnd(0.4, 0.7), grow: 1.1, r: k, g: k, b: k * 1.1, a: 0.24 + 0.24 * dark, add: 0, kind: 1,
+    });
+  }
+  /** Éclats de vitre. */
+  glass(x: number, y: number, z: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      this.spawn({ x, y, z, vx: rnd(-2.4, 2.4), vy: rnd(0.8, 3.2), vz: rnd(-2.4, 2.4), life: rnd(0.5, 1), size: rnd(0.05, 0.11), r: 0.75, g: 1.05, b: 1.25, a: 0.9, kind: 2, gravity: 9 });
+    }
+  }
+  /** Gerbe d'eau sous des roues qui glissent. */
+  spray(x: number, z: number, count: number): void {
+    for (let i = 0; i < count; i++) {
+      this.spawn({ x: x + rnd(-0.8, 0.8), y: 0.15, z: z + rnd(-0.8, 0.8), vx: rnd(-1.4, 1.4), vy: rnd(0.5, 1.8), vz: rnd(-1.4, 1.4), life: rnd(0.3, 0.7), size: 0.3, grow: 1.4, r: 0.3, g: 0.34, b: 0.4, a: 0.22, add: 0, kind: 1, drag: 2 });
+    }
+  }
+  /** Voiture qui explose : boule de feu, débris, colonne noire. */
+  blast(x: number, z: number, radius: number): void {
+    this.explode(x, z, radius);
+    this.glass(x, 1, z, 26);
+    this.spawn({ x, y: 1.2, z, life: 0.16, size: radius * 1.7, r: 4, g: 2.4, b: 1 });
+    for (let i = 0; i < 26; i++) {
+      const a = rnd(0, 6.28), v = rnd(0.5, 3.5);
+      this.spawn({ x, y: rnd(0.5, 1.6), z, vx: Math.cos(a) * v, vy: rnd(2, 5), vz: Math.sin(a) * v, life: rnd(0.45, 1), size: rnd(0.8, 1.7), grow: 1, r: 3, g: 0.95, b: 0.16, a: 0.6, drag: 2, kind: 1 });
+    }
+    for (let i = 0; i < 16; i++) {
+      const a = rnd(0, 6.28), v = rnd(4, 9);
+      this.spawn({ x, y: 0.8, z, vx: Math.cos(a) * v, vy: rnd(3, 7), vz: Math.sin(a) * v, life: rnd(0.8, 1.4), size: rnd(0.12, 0.28), r: 0.03, g: 0.03, b: 0.03, add: 0, kind: 2, gravity: 11 });
+      this.spawn({ x: x + rnd(-1, 1), y: rnd(1, 2.5), z: z + rnd(-1, 1), vx: rnd(-0.4, 0.8), vy: rnd(1, 2.4), vz: rnd(-0.4, 0.6), life: rnd(1.6, 3), size: rnd(1, 1.8), grow: 1.2, r: 0.045, g: 0.045, b: 0.05, a: 0.5, add: 0, kind: 1, drag: 0.4 });
+    }
+    this.flashes.push({ x, y: 2.5, z, c: [1, 0.55, 0.22], power: 60, life: 0.45, max: 0.45, range: 24 });
+  }
 
   muzzle(p: Vector3, dir: Vector3, big: boolean): void {
     const s = big ? 1.5 : 1;
@@ -162,15 +214,15 @@ export class Fx {
     this.decal(SHAPE.scorch, x, z, radius * 1.9, [0.012, 0.011, 0.012], 0.85);
   }
   /** Un foyer entretenu : à appeler à chaque image. */
-  fire(x: number, z: number, radius: number, strength: number, dt: number): void {
+  fire(x: number, z: number, radius: number, strength: number, dt: number, y = 0): void {
     const count = Math.min(9, dt * 95 * radius * strength + Math.random());
     for (let i = 1; i <= count; i++) {
       const a = rnd(0, 6.28), d = Math.sqrt(Math.random()) * radius * 0.92, inner = 1 - d / radius;
-      this.spawn({ x: x + Math.cos(a) * d, y: 0.1, z: z + Math.sin(a) * d, vy: rnd(0.9, 1.9) + inner, life: rnd(0.3, 0.65) + inner * 0.25, size: rnd(0.7, 1.35), grow: -1, r: 1.7, g: 0.42, b: 0.05, a: 0.42, kind: 1 });
+      this.spawn({ x: x + Math.cos(a) * d, y: y + 0.1, z: z + Math.sin(a) * d, vy: rnd(0.9, 1.9) + inner, life: rnd(0.3, 0.65) + inner * 0.25, size: rnd(0.7, 1.35), grow: -1, r: 1.7, g: 0.42, b: 0.05, a: 0.42, kind: 1 });
     }
     if (Math.random() < dt * 9) this.spawn({ x: x + rnd(-1, 1) * radius * 0.5, y: 1.2, z: z + rnd(-1, 1) * radius * 0.5, vx: 0.3, vy: rnd(0.9, 1.5), life: 1.6, size: 0.6, grow: 1, r: 0.05, g: 0.05, b: 0.06, a: 0.35, add: 0, kind: 1 });
-    this.light({ x, y: 1.1, z, c: [1, 0.45, 0.13], power: (8 + Math.sin(U.uTime.value * 23) * 2.5 + Math.sin(U.uTime.value * 37) * 2) * strength, range: radius * 5 });
-    this.glow(x, 0.7, z, radius * 4, [1, 0.38, 0.08], 0.16 * strength);
+    this.light({ x, y: y + 1.1, z, c: [1, 0.45, 0.13], power: (8 + Math.sin(U.uTime.value * 23) * 2.5 + Math.sin(U.uTime.value * 37) * 2) * strength, range: radius * 5 });
+    this.glow(x, y + 0.7, z, radius * 4, [1, 0.38, 0.08], 0.16 * strength);
   }
   trail(p: Vector3): void {
     this.spawn({ x: p.x, y: p.y, z: p.z, life: 0.28, size: 0.32, grow: -0.6, vy: 0.4, r: 3, g: 1.2, b: 0.2, a: 0.8 });
@@ -204,7 +256,9 @@ export class Fx {
       this.quads.push(p.x, p.y, p.z, p.size, p.r, p.g, p.b, p.a * Math.min(1, t * 1.6), p.add, p.kind, p.kind === 3 ? p.x * 7 : p.max * 9);
     }
     this.particles.length = kept;
-    for (const g of this.glows) this.quads.push(g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7], 1, 0, 0);
+    for (const c of this.clouds) this.quads.push(c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7], 0, 1, c[8]);
+    this.clouds.length = 0;
+    for (const g of this.glows) this.quads.push(g[0], g[1], g[2], g[3], g[4], g[5], g[6], g[7], 1, g[8] ?? 0, 0);
     this.glows.length = 0;
 
     this.beams = this.beams.filter((b) => (b.life -= dt) > 0);

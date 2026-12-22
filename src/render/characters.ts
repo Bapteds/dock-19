@@ -1,8 +1,11 @@
-/** Personnages : clones animés, arme en main, contour de camp, chutes et portage. */
+/**
+ * Personnages : clones animés, arme en main, contour de camp, chutes et portage.
+ * Les squelettes restent propres à chaque homme ; le dessin se fait par modèle (`skin.ts`), corps et contours ensemble.
+ */
 import {
-  AnimationClip, AnimationMixer, BackSide, BoxGeometry, CapsuleGeometry, Color, Group, InstancedMesh, LoopOnce, LoopRepeat,
-  Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, NoBlending, Quaternion, SkinnedMesh, Vector3, type AnimationAction,
-  type BufferGeometry, type Object3D,
+  AnimationClip, AnimationMixer, BatchedMesh, BoxGeometry, CapsuleGeometry, Color, DynamicDrawUsage, Group,
+  InstancedBufferAttribute, InstancedBufferGeometry, LoopOnce, LoopRepeat, Matrix4, Mesh, MeshLambertMaterial, NoBlending,
+  Quaternion, Vector3, type AnimationAction, type BufferGeometry, type Camera, type Material, type Object3D, type SkinnedMesh,
 } from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
 import { angleDelta } from '../core/query';
@@ -12,38 +15,48 @@ import type { Library } from './assets';
 import { Merger } from './city';
 import { CIVIL, POLICE, RIVAL, TEAM, type Rgb } from './marks';
 import { patchMaterial, REFLECT_LAYER, U } from './shared';
+import { PEOPLE_ORDER, PoseTexture, rigidAttributes, skinDepth, skinMaterial } from './skin';
 
 const FACTION: Record<Faction, Rgb> = { equipe: TEAM, gang: RIVAL, police: POLICE, civil: CIVIL };
 /** Place de l'arme dans l'os `WristR`, mesurée par blender-personnages. */
 const GRIP = new Matrix4().compose(new Vector3(-0.02, 0.09, -0.03), new Quaternion(-0.5, 0.5, 0.5, 0.5), new Vector3(1, 1, 1));
 /** Vitesse au sol des clips à timeScale 1, en m/s. */
-const PACE = { m: { Walk: 1.37, Run: 3.1, Run_Shoot: 3.1, long_walk: 1.37, long_run: 3.1, carry: 0.97 }, f: { Walk: 1.1, Run: 2.5, Run_Shoot: 2.5, long_walk: 1.1, long_run: 2.5, carry: 0.97 } } as const;
+const PACE = { m: { Walk: 1.37, Run: 3.1, Run_Shoot: 3.1, long_walk: 1.37, long_run: 3.1, carry: 0.97, shield_walk: 0.8, shield_aim: 0.8 }, f: { Walk: 1.1, Run: 2.5, Run_Shoot: 2.5, long_walk: 1.1, long_run: 2.5, carry: 0.97 } } as const;
 const ONCE = new Set(['Death', 'HitRecieve', 'HitRecieve_2', 'reload', 'crouch_reload', 'Sword_Slash', 'Punch_Right', 'Punch_Left', 'Roll']);
 const UPPER = /^(Torso|Chest|Neck|Head|Shoulder|UpperArm|LowerArm|Wrist|Index|Middle|Ring|Pinky|Thumb)/;
 const MAX_REFLECTED = 10;
+const HELD = (Object.keys(WEAPONS) as HeldWeaponId[]).filter((id) => WEAPONS[id].asset);
+const RIGHT = /^(Shoulder|UpperArm|LowerArm|Wrist|Index|Middle|Ring|Pinky|Thumb).*R(_|\.|$)/;
+/** Place du bouclier dans l'os `WristL`, calée sur le clip `shield_walk`. */
+const SHIELD = new Matrix4().compose(new Vector3(-0.58, 0.1, 0.1), new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -Math.PI / 2), new Vector3(1, 1, 1));
+/** Tenues si sombres que le contour doit tout faire. */
+const DARK = new Set(['intervention_1']);
 /**
  * Dessinés après les halos (6) et avant la pluie (8) : aucune lueur ne passe devant un homme.
  * Matière pleine malgré `transparent`, qui ne sert qu'à choisir ce rang. Alpha 0 : `post.ts` n'y ajoute pas de lueur.
  */
 const OVER_HALOS = { transparent: true, blending: NoBlending } as const;
-const PEOPLE_ORDER = 6.5;
 /** Au-delà, l'ombre douce au sol suffit. */
 const MAX_SHADOWS = 14;
 /** Vue de très loin : ni l'ombre portée ni le reflet d'un homme ne se lisent, ces dessins sont économisés. */
-const FAR_VIEW = 70;
+export const FAR_VIEW = 70;
+/** Hommes affichés à la fois, au plus : une ligne de la texture de poses chacun. */
+const MAX_ACTORS = 96;
+const MAX_WEAPONS = 96;
 
 /** Pose à prendre tant qu'un clip manque au pack. */
 const INSTEAD: Record<string, string> = {
   long_aim: 'Idle_Gun_Pointing', crouch_long_aim: 'crouch_aim', long_walk: 'Walk', long_run: 'Run_Shoot', carried: 'Death',
+  shield_aim: 'shield_walk', shield_walk: 'Walk',
 };
 /** Origine de `carried` par rapport à l'os `UpperArmL` du porteur : sa gauche, le haut, l'avant. */
 const LOAD = new Vector3(0.14, 0.2, 0.1);
 
 /** Jambes et bassin d'un clip, buste et bras d'un autre. */
-function combine(clips: Map<string, AnimationClip>, lower: string, upper: string, name: string): void {
+function combine(clips: Map<string, AnimationClip>, lower: string, upper: string, name: string, part = UPPER): void {
   const low = clips.get(lower), high = clips.get(upper);
   if (!low || !high) return;
-  const tracks = [...low.tracks.filter((t) => !UPPER.test(t.name)), ...high.tracks.filter((t) => UPPER.test(t.name))];
+  const tracks = [...low.tracks.filter((t) => !part.test(t.name)), ...high.tracks.filter((t) => part.test(t.name))];
   clips.set(name, new AnimationClip(name, lower === 'crouch' ? high.duration : low.duration, tracks));
 }
 
@@ -63,6 +76,10 @@ export interface ActorInput {
   down: boolean;
   /** Allongé sur un lit à cette hauteur, tête vers l'arrière ; `bend` = angle du dossier, en radians. */
   lying?: { y: number; bend: number };
+  /** Penché à la fenêtre d'une voiture : côté (1 = gauche du véhicule) et cap du véhicule. */
+  leaning?: { side: 1 | -1; heading: number };
+  /** Bouclier au bras gauche. */
+  shield?: boolean;
   /** Durée voulue d'un clip joué une fois. */
   duration: number;
 }
@@ -70,17 +87,19 @@ export interface ActorInput {
 class Actor {
   readonly root = new Group();
   readonly body: Object3D;
-  readonly mesh: Mesh | null = null;
-  readonly outline: Mesh | null = null;
+  /** Squelette seul : la peau est dessinée par `Batch`. Null pour une forme simple. */
+  skin: SkinnedMesh | null = null;
   readonly wrist: Object3D | null = null;
+  readonly left: Object3D | null = null;
   readonly shoulder: Object3D | null = null;
   readonly hips: Object3D | null = null;
   readonly mixer: AnimationMixer | null = null;
   readonly sex: 'm' | 'f';
-  readonly uRim = { value: new Color() };
-  readonly uHit = { value: 0 };
-  readonly uFade = { value: 0 };
-  readonly uWidth = { value: 0.02 };
+  readonly rim = new Color();
+  readonly outlined: boolean;
+  hit = 0;
+  fade = 0;
+  row = 0;
   current = '';
   action: AnimationAction | null = null;
   input!: ActorInput;
@@ -93,61 +112,22 @@ class Actor {
   kick = 0;
   oneShot: { clip: string; left: number } | null = null;
   readonly hand = new Matrix4();
-  onScreen = true;
 
-  constructor(readonly model: string, lib: Library, fallbackGeometry: BufferGeometry, faction: Faction) {
-    this.sex = model === 'policier_2' || model.startsWith('passante') ? 'f' : 'm';
+  constructor(readonly model: string, lib: Library, faction: Faction) {
+    this.sex = sexOf(model);
     const source = lib.characters.get(model);
     const color = FACTION[faction];
-    this.uRim.value.setRGB(color[0], color[1], color[2]).multiplyScalar(faction === 'civil' ? 0.12 : 0.55);
-    const material = patchMaterial(new MeshLambertMaterial({ vertexColors: !!source, ...OVER_HALOS }), 'char', { uRim: this.uRim, uHit: this.uHit, uFade: this.uFade });
+    this.outlined = faction !== 'civil' && !!source;
+    this.rim.setRGB(color[0], color[1], color[2]).multiplyScalar(faction === 'civil' ? 0.12 : DARK.has(model) ? 1.1 : 0.55);
     if (source && lib.clips[this.sex].size) {
       this.body = clone(source.scene);
-      let found: SkinnedMesh | null = null;
-      this.body.traverse((o) => { if ((o as SkinnedMesh).isSkinnedMesh) found ??= o as SkinnedMesh; });
-      const mesh = found as unknown as SkinnedMesh;
-      mesh.material = material;
-      this.mesh = mesh;
-      const ink = new MeshBasicMaterial({ ...OVER_HALOS, opacity: 0, side: BackSide, color: new Color(color[0], color[1], color[2]).multiplyScalar(0.95) });
-      const { uWidth, uFade } = this;
-      ink.onBeforeCompile = (shader) => {
-        Object.assign(shader.uniforms, { uWidth, uFade });
-        shader.vertexShader = shader.vertexShader
-          .replace('#include <common>', '#include <common>\nattribute vec3 aSmooth; uniform float uWidth;')
-          .replace('#include <begin_vertex>', '#include <begin_vertex>\ntransformed += aSmooth * uWidth;')
-          // Reculé de 30 cm : seule la silhouette dépasse, pas les plis du corps.
-          .replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z += .0018;');
-        shader.fragmentShader = shader.fragmentShader
-          .replace('#include <common>', '#include <common>\nuniform float uFade;')
-          .replace('#include <map_fragment>', 'if (uFade < .6) discard;');
-      };
-      ink.customProgramCacheKey = () => 'clan-ink';
-      if (faction !== 'civil') {
-        const outline = new SkinnedMesh(mesh.geometry, ink);
-        outline.position.copy(mesh.position);
-        outline.quaternion.copy(mesh.quaternion);
-        outline.scale.copy(mesh.scale);
-        mesh.parent!.add(outline);
-        outline.bind(mesh.skeleton, mesh.bindMatrix);
-        outline.frustumCulled = false;
-        outline.renderOrder = PEOPLE_ORDER;
-        this.outline = outline;
-      } else ink.dispose();
+      this.body.traverse((o) => { if ((o as SkinnedMesh).isSkinnedMesh) this.skin ??= o as SkinnedMesh; });
       this.wrist = this.body.getObjectByName('WristR') ?? null;
+      this.left = this.body.getObjectByName('WristL') ?? null;
       this.shoulder = this.body.getObjectByName('UpperArmL') ?? null;
       this.hips = this.body.getObjectByName('Body') ?? null;
       this.mixer = new AnimationMixer(this.body);
-    } else {
-      material.color.setRGB(color[0] * 0.4 + 0.15, color[1] * 0.4 + 0.15, color[2] * 0.4 + 0.15);
-      this.body = new Group();
-      const mesh = new Mesh(fallbackGeometry, material);
-      mesh.position.y = 0.9;
-      this.body.add(mesh);
-      this.mesh = mesh;
-    }
-    this.mesh.castShadow = this.mesh.receiveShadow = true;
-    this.mesh.frustumCulled = false;
-    this.mesh.renderOrder = PEOPLE_ORDER;
+    } else this.body = new Group();
     this.root.add(this.body);
   }
 
@@ -173,7 +153,7 @@ class Actor {
     const pace = (PACE[this.sex] as Record<string, number>)[name];
     // Bornes larges : au-delà, les pieds glissent (une femme marche à 2,6 m/s, soit 2,4 fois son clip).
     // Un porteur arrêté ne marche pas sur place.
-    if (name === 'carry' && speed <= 0.05) this.action!.timeScale = 0;
+    if ((name === 'carry' || name === 'shield_walk' || name === 'shield_aim') && speed <= 0.05) this.action!.timeScale = 0;
     else if (pace && speed > 0.05) this.action!.timeScale = Math.min(2.6, Math.max(0.3, speed / pace));
     else this.action!.timeScale = ONCE.has(name) && duration > 0 ? clip.duration / duration : 1;
   }
@@ -183,24 +163,97 @@ class Actor {
     this.body.getObjectByName('Abdomen')?.rotateX(angle);
   }
 
+  /** Recopie la pose de l'image dans la texture commune. */
+  bake(poses: PoseTexture, m: Matrix4): void {
+    if (this.skin) poses.write(this.row, this.skin, m);
+    else poses.set(this.row, 0, m.copy(this.body.matrixWorld).multiply(RAISE));
+  }
+
   dispose(): void {
     this.mixer?.stopAllAction();
-    (this.mesh?.material as MeshLambertMaterial | undefined)?.dispose();
-    (this.outline?.material as MeshBasicMaterial | undefined)?.dispose();
-    const skeleton = (this.mesh as SkinnedMesh | null)?.skeleton;
-    skeleton?.dispose();
     this.root.removeFromParent();
   }
+}
+const LEAN = new Vector3(), HIP = new Vector3(0, 0.95, 0);
+const RAISE = new Matrix4().makeTranslation(0, 0.9, 0);
+export const sexOf = (model: string): 'm' | 'f' => (model === 'policier_2' || model.startsWith('passante') ? 'f' : 'm');
+
+/** Tous les hommes d'un même modèle. Ordre des instances : corps du plus proche au plus lointain, puis contours. */
+class Batch {
+  readonly mesh: Mesh;
+  private geometry = new InstancedBufferGeometry();
+  private fx = new InstancedBufferAttribute(new Float32Array(MAX_ACTORS * 2 * 4), 4);
+  private rim = new InstancedBufferAttribute(new Float32Array(MAX_ACTORS * 2 * 3), 3);
+  private tint = new InstancedBufferAttribute(new Float32Array(MAX_ACTORS * 2 * 3), 3);
+  private bodies: { a: Actor; shadow: boolean; mirror: boolean }[] = [];
+  private shadows = 0;
+  private mirrored = 0;
+
+  constructor(source: BufferGeometry, private real: boolean, material: Material, depth: Material) {
+    const g = this.geometry;
+    g.index = source.index;
+    for (const [name, a] of Object.entries(source.attributes)) g.setAttribute(name, a);
+    for (const [name, a] of [['iFx', this.fx], ['iRim', this.rim], ['iTint', this.tint]] as const) g.setAttribute(name, a.setUsage(DynamicDrawUsage));
+    const mesh = this.mesh = new Mesh(g, material);
+    mesh.customDepthMaterial = depth;
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.renderOrder = PEOPLE_ORDER;
+    mesh.layers.enable(REFLECT_LAYER);
+    // Une même réserve, lue plus ou moins loin selon la passe.
+    mesh.onBeforeShadow = () => { g.instanceCount = this.shadows; };
+    mesh.onAfterShadow = () => { g.instanceCount = this.total; };
+    mesh.onBeforeRender = (_gl, _scene, camera: Camera) => { g.instanceCount = camera.layers.isEnabled(0) ? this.total : this.mirrored; };
+  }
+  private total = 0;
+
+  begin(): void { this.bodies.length = 0; }
+  add(a: Actor, shadow: boolean, mirror: boolean): void { this.bodies.push({ a, shadow, mirror }); }
+  end(): void {
+    const { bodies } = this;
+    this.shadows = this.mirrored = 0;
+    let n = 0;
+    const push = (a: Actor, ink: number) => {
+      this.fx.setXYZW(n, a.row, a.hit, a.fade, ink);
+      this.rim.setXYZ(n, a.rim.r, a.rim.g, a.rim.b);
+      // Forme simple : la couleur du camp, faute de mieux.
+      const c = FACTION[a.input.faction];
+      if (this.real) this.tint.setXYZ(n, 1, 1, 1); else this.tint.setXYZ(n, c[0] * 0.4 + 0.15, c[1] * 0.4 + 0.15, c[2] * 0.4 + 0.15);
+      n++;
+    };
+    for (const b of bodies) {
+      push(b.a, 0);
+      if (b.shadow) this.shadows = n;
+      if (b.mirror) this.mirrored = n;
+    }
+    for (const { a } of bodies) if (a.outlined && a.input.visible) push(a, U.uPx.value * (1.6 + a.input.emphasis + (DARK.has(a.model) ? 0.5 : 0)));
+    this.total = this.geometry.instanceCount = n;
+    this.mesh.visible = n > 0;
+    if (!n) return;
+    for (const a of [this.fx, this.rim, this.tint]) {
+      a.clearUpdateRanges();
+      a.addUpdateRange(0, n * a.itemSize);
+      a.needsUpdate = true;
+    }
+  }
+  dispose(): void { this.geometry.dispose(); }
 }
 
 export class Characters {
   readonly group = new Group();
   private actors = new Map<number, Actor>();
-  private weapons = new Map<HeldWeaponId, { mesh: InstancedMesh; muzzle: Matrix4; ejection: Matrix4 }>();
-  private capsule = new CapsuleGeometry(0.28, 1.2, 4, 10);
+  private weapons = new Map<HeldWeaponId | 'bouclier', { geometry: number; muzzle: Matrix4; ejection: Matrix4 }>();
+  /** Toutes les armes tenues, un seul appel de dessin. */
+  private arsenal: BatchedMesh;
+  private held: number[] = [];
   private mark = 0;
-  /** Retirés de la scène, libérés à l'image suivante : leurs programmes servent encore aux nouveaux venus. */
-  private leaving: Actor[] = [];
+  private batches = new Map<string, Batch>();
+  private poses = new PoseTexture(MAX_ACTORS);
+  private rows: number[] = Array.from({ length: MAX_ACTORS }, (_, i) => MAX_ACTORS - 1 - i);
+  private material = skinMaterial('actor', { value: this.poses.texture });
+  private depth = skinDepth('actor', { value: this.poses.texture });
+  private spare: BufferGeometry | null = null;
 
   constructor(private lib: Library) {
     for (const set of [lib.clips.m, lib.clips.f]) {
@@ -208,53 +261,88 @@ export class Characters {
       combine(set, 'crouch', 'Idle_Gun_Pointing', 'crouch_aim');
       combine(set, 'Walk', 'long_aim', 'long_walk');
       combine(set, 'Run_Shoot', 'long_aim', 'long_run');
+      combine(set, 'shield_walk', 'Idle_Gun_Pointing', 'shield_aim', RIGHT);
     }
-    for (const id of ['pistolet', 'fusil_pompe', 'pm', 'batte'] as const) {
-      const asset = WEAPONS[id].asset as AssetId;
+    const geometries = [...HELD, 'bouclier' as const].map((id) => {
+      const asset = id === 'bouclier' ? id : WEAPONS[id].asset as AssetId;
       const merger = new Merger(lib);
       merger.add({ asset, x: 0, z: 0, rotY: 0 });
-      const geometry = Merger.geometry(merger.palette) ?? new BoxGeometry(...ASSETS[asset].size);
-      const mesh = new InstancedMesh(geometry, patchMaterial(new MeshLambertMaterial({ map: lib.palette, ...OVER_HALOS }), 'prop'), 48);
-      mesh.renderOrder = PEOPLE_ORDER;
-      mesh.count = 0;
-      mesh.frustumCulled = false;
-      this.group.add(mesh);
-      const nodes = lib.model(asset).nodes;
-      this.weapons.set(id, { mesh, muzzle: nodes.get('bouche') ?? new Matrix4(), ejection: nodes.get('ejection') ?? new Matrix4() });
+      let geometry = Merger.geometry(merger.palette);
+      if (!geometry) {
+        geometry = new BoxGeometry(...ASSETS[asset].size);
+        geometry.setAttribute('aObj', new InstancedBufferAttribute(new Float32Array(geometry.attributes.position.count), 1));
+      }
+      return { id, geometry, nodes: lib.model(asset).nodes };
+    });
+    const sum = (f: (g: BufferGeometry) => number) => geometries.reduce((n, g) => n + f(g.geometry), 0);
+    this.arsenal = new BatchedMesh(
+      MAX_WEAPONS, sum((g) => g.attributes.position.count), sum((g) => g.index!.count),
+      patchMaterial(new MeshLambertMaterial({ map: lib.palette, ...OVER_HALOS }), 'prop'),
+    );
+    this.arsenal.renderOrder = PEOPLE_ORDER;
+    this.arsenal.frustumCulled = this.arsenal.perObjectFrustumCulled = this.arsenal.sortObjects = false;
+    for (const { id, geometry, nodes } of geometries) {
+      this.weapons.set(id, { geometry: this.arsenal.addGeometry(geometry), muzzle: nodes.get('bouche') ?? new Matrix4(), ejection: nodes.get('ejection') ?? new Matrix4() });
+      geometry.dispose();
     }
+    for (let i = 0; i < MAX_WEAPONS; i++) {
+      this.held.push(this.arsenal.addInstance(0));
+      this.arsenal.setVisibleAt(i, false);
+    }
+    this.group.add(this.arsenal);
+  }
+
+  private batchOf(a: Actor): Batch {
+    const key = a.skin ? a.model : '';
+    let b = this.batches.get(key);
+    if (!b) {
+      let source = a.skin?.geometry;
+      if (!source) {
+        source = this.spare = new CapsuleGeometry(0.28, 1.2, 4, 10);
+        for (const [name, attr] of Object.entries(rigidAttributes(source.attributes.position.count))) source.setAttribute(name, attr);
+        source.setAttribute('aSmooth', source.attributes.normal);
+      }
+      this.batches.set(key, (b = new Batch(source, !!a.skin, this.material, this.depth)));
+      this.group.add(b.mesh);
+    }
+    return b;
   }
 
   begin(): void { this.mark++; }
 
   set(input: ActorInput): void {
     let a = this.actors.get(input.id);
-    if (a && a.model !== input.model) { a.dispose(); this.actors.delete(input.id); a = undefined; }
+    if (a && a.model !== input.model) { this.remove(input.id, a); a = undefined; }
     if (!a) {
-      a = new Actor(input.model, this.lib, this.capsule, input.faction);
+      const row = this.rows.pop();
+      if (row === undefined) return;
+      a = new Actor(input.model, this.lib, input.faction);
+      a.row = row;
       this.actors.set(input.id, a);
-      this.group.add(a.root);
     }
     a.input = input;
     a.seen = this.mark;
   }
 
+  private remove(id: number, a: Actor): void {
+    a.dispose();
+    this.rows.push(a.row);
+    this.actors.delete(id);
+  }
+
   /** `dt` d'animation : 0 en pause. */
   end(dt: number, realDt: number, focus: { x: number; z: number }, visibleRadius: number, view: number): void {
-    for (const a of this.leaving) a.dispose();
-    this.leaving = [];
-    for (const [id, a] of this.actors) {
-      if (a.seen !== this.mark) { a.root.removeFromParent(); this.leaving.push(a); this.actors.delete(id); }
-    }
-    const counts = new Map<HeldWeaponId, number>();
+    for (const [id, a] of this.actors) if (a.seen !== this.mark) this.remove(id, a);
+    let armed = 0;
     const order = [...this.actors.values()].sort((p, q) => Number(p.input.carriedBy !== null) - Number(q.input.carriedBy !== null));
     const near: { a: Actor; d: number }[] = [];
     const m = new Matrix4();
     for (const a of order) {
       const i = a.input;
-      a.uFade.value = Math.min(1, Math.max(0, a.uFade.value + (i.visible ? realDt * 5 : -realDt * 3)));
+      a.fade = Math.min(1, Math.max(0, a.fade + (i.visible ? realDt * 5 : -realDt * 3)));
       const d = Math.hypot(i.x - focus.x, i.z - focus.z);
-      a.root.visible = a.uFade.value > 0.02 && d < visibleRadius;
-      a.uHit.value = Math.max(0, a.uHit.value - realDt * 7);
+      a.root.visible = a.fade > 0.02 && d < visibleRadius;
+      a.hit = Math.max(0, a.hit - realDt * 7);
       if (a.oneShot && (a.oneShot.left -= dt) <= 0) a.oneShot = null;
       if (!a.root.visible) continue;
       const clip = a.oneShot && !i.down ? a.oneShot.clip : i.clip;
@@ -282,34 +370,49 @@ export class Characters {
           a.body.rotation.x = -Math.PI / 2;
           a.recline(i.lying.bend);
         }
+        if (i.leaning) {
+          // Le bassin reste à la portière, le buste sort. L'axe suit la voiture, l'homme regarde sa cible.
+          const { side, heading } = i.leaning, turn = heading - i.heading;
+          LEAN.set(Math.sin(turn), 0, Math.cos(turn)).multiplyScalar(-side);
+          a.body.quaternion.setFromAxisAngle(LEAN, 0.42);
+          a.body.position.copy(HIP).applyQuaternion(a.body.quaternion).negate().add(HIP);
+        }
         if (!a.mixer && i.down) { a.body.rotation.x = -Math.PI / 2; a.body.position.y = 0.3; }
       }
       a.root.updateMatrixWorld(true);
-      a.uWidth.value = U.uPx.value * (1.6 + i.emphasis * 1);
-      if (a.outline) a.outline.visible = i.visible;
+      a.bake(this.poses, m);
       near.push({ a, d });
 
+      const plate = i.shield && a.left && !i.down && a.fade > 0.6 ? this.weapons.get('bouclier') : undefined;
+      if (plate && armed < MAX_WEAPONS) {
+        const slot = this.held[armed++];
+        this.arsenal.setMatrixAt(slot, m.multiplyMatrices(a.left!.matrixWorld, SHIELD));
+        this.arsenal.setGeometryIdAt(slot, plate.geometry);
+        this.arsenal.setVisibleAt(slot, true);
+      }
       const w = this.weapons.get(i.weapon);
-      if (w && a.uFade.value > 0.6 && i.carriedBy === null) {
+      if (w && a.fade > 0.6 && i.carriedBy === null) {
         if (a.wrist) a.hand.multiplyMatrices(a.wrist.matrixWorld, GRIP);
         else a.hand.copy(a.root.matrixWorld).multiply(m.makeTranslation(-0.3, 1.2, 0.35));
-        const n = counts.get(i.weapon) ?? 0;
-        if (n < 48) w.mesh.setMatrixAt(n, a.hand);
-        counts.set(i.weapon, n + 1);
+        if (armed < MAX_WEAPONS) {
+          const slot = this.held[armed++];
+          this.arsenal.setMatrixAt(slot, a.hand);
+          this.arsenal.setGeometryIdAt(slot, w.geometry);
+          this.arsenal.setVisibleAt(slot, true);
+        }
       }
     }
-    for (const [id, w] of this.weapons) {
-      w.mesh.count = Math.min(48, counts.get(id) ?? 0);
-      w.mesh.visible = w.mesh.count > 0;
-      if (w.mesh.count) w.mesh.instanceMatrix.needsUpdate = true;
-    }
+    for (let k = armed; k < this.shownArms; k++) this.arsenal.setVisibleAt(this.held[k], false);
+    this.shownArms = armed;
+    this.arsenal.visible = armed > 0;
     const far = view > FAR_VIEW;
     near.sort((p, q) => p.d - q.d);
-    near.forEach(({ a }, i) => {
-      if (!far && i < MAX_REFLECTED) a.mesh?.layers.enable(REFLECT_LAYER); else a.mesh?.layers.disable(REFLECT_LAYER);
-      if (a.mesh) a.mesh.castShadow = !far && i < MAX_SHADOWS;
-    });
+    for (const b of this.batches.values()) b.begin();
+    near.forEach(({ a }, i) => this.batchOf(a).add(a, !far && i < MAX_SHADOWS, !far && i < MAX_REFLECTED));
+    for (const b of this.batches.values()) b.end();
+    if (near.length) this.poses.commit();
   }
+  private shownArms = 0;
 
   /** Sur l'épaule gauche du porteur : l'os `Body` de `carried` est à l'origine du personnage. */
   private carry(a: Actor, carrier: Actor): void {
@@ -332,7 +435,7 @@ export class Characters {
   hit(id: number, moving: boolean): void {
     const a = this.actors.get(id);
     if (!a) return;
-    a.uHit.value = 0.55;
+    a.hit = 0.55;
     if (!moving && !a.oneShot) a.oneShot = { clip: Math.random() < 0.5 ? 'HitRecieve' : 'HitRecieve_2', left: 0.32 };
   }
   recoil(id: number, power: number): void {
@@ -353,10 +456,15 @@ export class Characters {
     return Number.isFinite(out.x);
   }
   dispose(): void {
-    for (const a of [...this.leaving, ...this.actors.values()]) a.dispose();
+    for (const a of this.actors.values()) a.dispose();
     this.actors.clear();
-    for (const w of this.weapons.values()) { w.mesh.geometry.dispose(); (w.mesh.material as MeshLambertMaterial).dispose(); w.mesh.dispose(); }
-    this.capsule.dispose();
+    for (const b of this.batches.values()) b.dispose();
+    (this.arsenal.material as Material).dispose();
+    this.arsenal.dispose();
+    this.material.dispose();
+    this.depth.dispose();
+    this.poses.dispose();
+    this.spare?.dispose();
   }
 }
 
@@ -365,9 +473,12 @@ export function clipFor(u: Unit, moving: boolean): string {
   if (u.carriedBy !== null) return 'carried';
   if (u.life === 'a_terre' || u.life === 'mort') return 'Death';
   const gun = !WEAPONS[u.weapon.id].melee;
-  const long = u.weapon.id === 'fusil_pompe' || u.weapon.id === 'pm';
+  const long = WEAPONS[u.weapon.id].twoHanded;
   const calm = gun ? 'Idle_Gun' : u.weapon.id === 'batte' ? 'Idle_Sword' : 'Idle_Neutral';
   if (u.carrying !== null || u.action === 'porte') return 'carry';
+  if (u.accessory === 'bouclier' && !['recharge', 'frappe', 'lance', 'soigne', 'fouille', 'panique'].includes(u.action)) {
+    return u.action === 'vise' || u.action === 'tire' ? 'shield_aim' : 'shield_walk';
+  }
   switch (u.action) {
     case 'marche': return moving ? 'Walk' : u.crouched ? 'crouch' : calm;
     case 'course': return moving ? (gun && u.targetId !== null ? (long ? 'long_run' : 'Run_Shoot') : 'Run') : calm;
@@ -378,7 +489,7 @@ export function clipFor(u: Unit, moving: boolean): string {
       if (long) return moving ? 'long_run' : u.crouched ? 'crouch_long_aim' : 'long_aim';
       return moving ? 'Run_Shoot' : u.crouched ? 'crouch_aim' : 'Idle_Gun_Shoot';
     case 'recharge': return moving ? 'Walk' : u.crouched ? 'crouch_reload' : 'reload';
-    case 'frappe': return u.weapon.id === 'batte' ? 'Sword_Slash' : 'Punch_Right';
+    case 'frappe': return u.weapon.id === 'batte' || u.weapon.id === 'couteau' ? 'Sword_Slash' : 'Punch_Right';
     case 'lance': return 'Punch_Right';
     case 'soigne': case 'fouille': return 'Interact';
     case 'panique': return moving ? 'Run' : 'crouch';
@@ -386,8 +497,8 @@ export function clipFor(u: Unit, moving: boolean): string {
   }
 }
 
-/** Position affichée d'une unité, entre deux pas. */
-export function shown(u: Unit, alpha: number): { x: number; z: number; heading: number; speed: number } {
+/** Position affichée d'une unité, d'un véhicule ou d'un passant, entre deux pas. */
+export function shown(u: Pick<Unit, 'pos' | 'prevPos' | 'heading' | 'prevHeading'>, alpha: number): { x: number; z: number; heading: number; speed: number } {
   const dx = u.pos.x - u.prevPos.x, dz = u.pos.z - u.prevPos.z;
   const step = Math.hypot(dx, dz);
   // Une téléportation ne s'interpole pas.

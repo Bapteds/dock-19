@@ -40,7 +40,8 @@ export interface Library {
   dispose(): void;
 }
 
-const MOVING_NODES = ['toit', 'porte', 'couvercle'];
+/** Nœuds gardés à part : roues, portières et pattes bougent (voir `traffic.ts`). */
+const moving = (name: string) => /^(toit|porte|couvercle|portiere|porte_arriere)$|^(roue|pattes)/.test(name);
 
 function partOf(mesh: Mesh, toModel: Matrix4, neon: boolean, node: string | null, pivot: Matrix4): Part {
   const g = mesh.geometry as BufferGeometry;
@@ -68,7 +69,7 @@ function toModel(scene: Object3D): Model {
     const mesh = o as Mesh;
     if (!mesh.isMesh) return;
     let holder: Object3D | null = o;
-    while (holder && !MOVING_NODES.includes(holder.name)) holder = holder.parent;
+    while (holder && !moving(holder.name)) holder = holder.parent;
     const material = Array.isArray(mesh.material) ? mesh.material[0] : mesh.material;
     const pivot = holder ? holder.matrixWorld.clone() : new Matrix4();
     const local = pivot.clone().invert().multiply(o.matrixWorld);

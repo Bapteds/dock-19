@@ -1935,16 +1935,16 @@
       "file": "ville/quai.glb",
       "category": "dalle",
       "tris": 98,
-      "bytes": 4016,
+      "bytes": 4008,
       "min": [
         -2,
         -1.6,
-        -1
+        -1.5
       ],
       "max": [
         2,
         0,
-        1.031
+        1.531
       ],
       "animations": []
     },
@@ -2002,8 +2002,8 @@
     "route_bout": {
       "file": "ville/route_bout.glb",
       "category": "dalle",
-      "tris": 30,
-      "bytes": 2400,
+      "tris": 40,
+      "bytes": 2508,
       "min": [
         -1,
         0,
@@ -2062,6 +2062,23 @@
       ],
       "max": [
         1.5,
+        0,
+        4
+      ],
+      "animations": []
+    },
+    "rue_droite": {
+      "file": "ville/rue_droite.glb",
+      "category": "dalle",
+      "tris": 48,
+      "bytes": 2584,
+      "min": [
+        -2,
+        0,
+        -4
+      ],
+      "max": [
+        2,
         0,
         4
       ],

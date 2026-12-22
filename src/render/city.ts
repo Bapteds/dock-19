@@ -1,19 +1,26 @@
 /**
- * Le décor : bâtiments et mobilier fondus en quelques maillages, sol mouillé, carte de lumière.
+ * Le décor : bâtiments et mobilier fondus par blocs (`chunks.ts`), sol mouillé, carte de lumière.
  * Construit une fois. Un business qui apparaît, change de rue ou disparaît ne refait que les locaux.
  */
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, DataTexture, DataUtils, DoubleSide, Group, HalfFloatType,
-  LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, PlaneGeometry,
-  RGBAFormat, SRGBColorSpace, Vector3, type IUniform,
+  LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, RGBAFormat, SRGBColorSpace, Vector3, type IUniform,
 } from 'three';
 import { rectCenter } from '../core/query';
-import type { AssetId, CellRect, GameState, MapDef, QuarterTurn } from '../core/types';
+import type { AssetId, CellRect, DistrictId, GameState, MapDef, MapObject, QuarterTurn } from '../core/types';
 import { BUSINESS_IDS } from '../core/types';
+import { ASSETS } from '../data';
 import type { Library } from './assets';
+import { chunkKey, ChunkMesh, type Piece } from './chunks';
+import type { Zones } from './district';
 import { MARGIN, patchMaterial, REFLECT_LAYER, seeded, U } from './shared';
+import { basins, flat, water, without } from './water';
 
-export interface Placed { asset: AssetId; x: number; y?: number; z: number; rotY: number; obj?: number; open?: number }
+export interface Placed {
+  asset: AssetId; x: number; y?: number; z: number; rotY: number; obj?: number; open?: number;
+  /** Rang de palette donné aux parties lumineuses, à la place du leur. */
+  glow?: number;
+}
 
 interface Bucket { pos: number[]; nor: number[]; uv: number[]; obj: number[]; index: number[] }
 const bucket = (): Bucket => ({ pos: [], nor: [], uv: [], obj: [], index: [] });
@@ -43,7 +50,8 @@ export class Merger {
         out.pos.push(this.v.x, this.v.y, this.v.z);
         this.v.fromArray(part.nor, i * 3).transformDirection(m);
         out.nor.push(this.v.x, this.v.y, this.v.z);
-        out.uv.push(part.uv[i * 2], part.uv[i * 2 + 1]);
+        if (part.neon && p.glow !== undefined) out.uv.push(((p.glow % 8) + 0.5) / 8, (Math.floor(p.glow / 8) + 0.5) / 8);
+        else out.uv.push(part.uv[i * 2], part.uv[i * 2 + 1]);
         out.obj.push(p.obj ?? 0);
       }
       for (const i of part.index) out.index.push(base + i);
@@ -86,6 +94,23 @@ export class Merger {
   }
 }
 
+/** Répartit les modèles par blocs, d'après leur centre. */
+class Blocks {
+  private mergers = new Map<string, Merger>();
+  constructor(private lib: Library, private emitters: Map<string, Emitter> | null = null) {}
+  add(p: Placed): void {
+    const key = chunkKey(p.x, p.z);
+    let m = this.mergers.get(key);
+    if (!m) this.mergers.set(key, (m = new Merger(this.lib, this.emitters)));
+    m.add(p);
+  }
+  pieces(part: 'palette' | 'neon', shadow: boolean): Piece[] {
+    return [...this.mergers.values()].map((m) => ({ geometry: Merger.geometry(m[part]), shadow })).filter((p) => p.geometry);
+  }
+}
+
+const MAX_ROOFS = 32;
+
 export interface LightSpot { x: number; y: number; z: number; r: number; g: number; b: number; power: number; radius: number; nx?: number; nz?: number }
 /** Halo ou cône à dessiner autour d'une source. */
 export interface Halo { x: number; y: number; z: number; r: number; g: number; b: number; size: number; cone: boolean }
@@ -93,54 +118,115 @@ export interface Halo { x: number; y: number; z: number; r: number; g: number; b
 const extW = (map: MapDef) => map.width + MARGIN * 2;
 const extD = (map: MapDef) => map.depth + MARGIN * 2;
 
+/** Rangs de `fenetre_chaude` et `neon_menthe` dans la palette : ampoules du Centre-ville et du Port. */
+const GLOW_CENTRE = 54, GLOW_PORT = 60;
+type Lamp = readonly [r: number, g: number, b: number];
+const LAMP: Record<DistrictId, Lamp> = { banlieue: [1, 0.5, 0.16], port: [0.52, 0.91, 0.74], centre: [1, 0.62, 0.27] };
+const LAMP_HALO: Record<DistrictId, Lamp> = { banlieue: [1, 0.56, 0.26], port: [0.52, 0.91, 0.76], centre: [1, 0.69, 0.35] };
+
 interface Tile { asset: AssetId; rect: CellRect; rot: QuarterTurn }
 
-/** Rues prolongées et immeubles autour du quartier : la ville continue. */
-function outskirts(map: MapDef): { tiles: Tile[]; buildings: Placed[] } {
+/** Premières cases des rues (trottoir compris) qui touchent chaque bord de la carte. */
+interface Exits { west: Road[]; east: Road[]; north: Road[]; south: Road[] }
+interface Road { at: number; width: number }
+const WALK = 3;
+
+function exitsOf(map: MapDef): Exits {
+  const scan = (length: number, cell: (i: number) => number): Road[] => {
+    const out: Road[] = [];
+    for (let i = 0; i < length; i++) {
+      if (map.ground[cell(i)] !== 'route') continue;
+      let end = i;
+      while (end < length && map.ground[cell(end)] === 'route') end++;
+      if (end - i >= 8) out.push({ at: i - WALK, width: end - i });
+      i = end;
+    }
+    return out;
+  };
+  const W = map.width, D = map.depth;
+  return {
+    west: scan(D, (i) => i * W), east: scan(D, (i) => i * W + W - 1),
+    north: scan(W, (i) => i), south: scan(W, (i) => (D - 1) * W + i),
+  };
+}
+
+/** Rues prolongées et immeubles autour de la carte : la ville continue. */
+function outskirts(map: MapDef, zones: Zones, lib: Library): { tiles: Tile[]; buildings: Placed[]; exits: Exits } {
   const tiles: Tile[] = [];
   const buildings: Placed[] = [];
-  const streets = Object.values(map.streets).map((s) => s.exitZone.cz);
-  const xs: number[] = [], zs: number[] = [];
-  for (let x = -MARGIN; x < 0; x += 4) xs.push(x);
-  for (let x = map.width; x < map.width + MARGIN - 2; x += 4) xs.push(x);
-  for (let z = -MARGIN; z < 0; z += 4) zs.push(z);
-  for (let z = map.depth; z < map.depth + MARGIN - 2; z += 4) zs.push(z);
-  for (const z of streets) {
-    for (const x of xs) {
-      tiles.push({ asset: 'trottoir', rect: { cx: x, cz: z, w: 4, d: 3 }, rot: 0 });
-      tiles.push({ asset: 'route_droite', rect: { cx: x, cz: z + 3, w: 4, d: 8 }, rot: 0 });
-      tiles.push({ asset: 'trottoir', rect: { cx: x, cz: z + 11, w: 4, d: 3 }, rot: 2 });
+  const exits = exitsOf(map);
+  /** Chaussée de 8 : la Banlieue garde la sienne, les quartiers neufs ont une file de stationnement. */
+  const lane = (x: number, z: number): AssetId => {
+    const part = zones.at(Math.min(map.width - 1, Math.max(0, x)), Math.min(map.depth - 1, Math.max(0, z)));
+    return part.port + part.centre > 0.5 && lib.model('rue_droite').loaded ? 'rue_droite' : 'route_droite';
+  };
+  const steps = (length: number, before: boolean) => {
+    const out: number[] = [];
+    if (before) for (let i = -MARGIN; i < 0; i += 4) out.push(i);
+    else for (let i = length; i < length + MARGIN - 2; i += 4) out.push(i);
+    return out;
+  };
+  for (const [roads, before] of [[exits.west, true], [exits.east, false]] as const) {
+    for (const r of roads) for (const x of steps(map.width, before)) {
+      tiles.push({ asset: 'trottoir', rect: { cx: x, cz: r.at, w: 4, d: 3 }, rot: 0 });
+      if (r.width === 12) tiles.push({ asset: 'avenue_droite', rect: { cx: x, cz: r.at + WALK, w: 4, d: 12 }, rot: 0 });
+      else for (let k = 0; k + 8 <= r.width; k += 8) tiles.push({ asset: lane(x, r.at + 7), rect: { cx: x, cz: r.at + WALK + k, w: 4, d: 8 }, rot: 0 });
+      // Le trottoir sud du quai est le bord de l'eau, dehors comme sur la carte.
+      const edge = r.at + WALK + r.width;
+      if (map.water.some((b) => b.cz === edge + WALK)) tiles.push({ asset: 'quai', rect: { cx: x, cz: edge, w: 4, d: 3 }, rot: 0 });
+      else tiles.push({ asset: 'trottoir', rect: { cx: x, cz: edge, w: 4, d: 3 }, rot: 2 });
     }
   }
-  const avenue = map.tiles.find((t) => t.asset === 'route_croisement')?.rect.cx ?? 43;
-  for (const z of zs) {
-    tiles.push({ asset: 'trottoir', rect: { cx: avenue - 3, cz: z, w: 3, d: 4 }, rot: 1 });
-    tiles.push({ asset: 'route_droite', rect: { cx: avenue, cz: z, w: 8, d: 4 }, rot: 1 });
-    tiles.push({ asset: 'trottoir', rect: { cx: avenue + 8, cz: z, w: 3, d: 4 }, rot: 3 });
+  for (const [roads, before] of [[exits.north, true], [exits.south, false]] as const) {
+    for (const r of roads) for (const z of steps(map.depth, before)) {
+      tiles.push({ asset: 'trottoir', rect: { cx: r.at, cz: z, w: 3, d: 4 }, rot: 1 });
+      if (r.width === 12) tiles.push({ asset: 'avenue_droite', rect: { cx: r.at + WALK, cz: z, w: 12, d: 4 }, rot: 1 });
+      else for (let k = 0; k + 8 <= r.width; k += 8) tiles.push({ asset: lane(r.at + 7, z), rect: { cx: r.at + WALK + k, cz: z, w: 8, d: 4 }, rot: 1 });
+      tiles.push({ asset: 'trottoir', rect: { cx: r.at + WALK + r.width, cz: z, w: 3, d: 4 }, rot: 3 });
+    }
   }
   const rand = seeded(4242);
   const kinds: AssetId[] = ['immeuble_a', 'immeuble_b', 'immeuble_a', 'maison_b', 'immeuble_b', 'maison_a'];
+  // Chaque quartier continue avec ses propres façades ; un modèle absent laisse la place à ceux de la Banlieue.
+  const ready = (list: AssetId[]) => list.filter((id) => lib.model(id).loaded);
+  const dock = ready(['hangar', 'hangar', 'immeuble_a']), smart = ready(['immeuble_c', 'immeuble_c', 'immeuble_b']);
+  const lakes = basins(map);
   const put = (x: number, z: number, turn: number) => {
-    buildings.push({ asset: kinds[Math.floor(rand() * kinds.length)], x, z, rotY: (turn * Math.PI) / 2, obj: 1 });
+    const roll = rand(), part = zones.at(x, z);
+    const list = part.port > 0.5 && dock.length ? dock : part.centre > 0.5 && smart.length ? smart : kinds;
+    const asset = list[Math.floor(roll * list.length)];
+    const [w, d] = ASSETS[asset].cells, reach = Math.max(w, d) / 2;
+    // Rien au large : la vue sur l'eau reste ouverte.
+    if (lakes.some((l) => x + reach > l.cx && x - reach < l.cx + l.w && z + reach > l.cz && z - reach < l.cz + l.d)) return;
+    buildings.push({ asset, x, z, rotY: (turn * Math.PI) / 2, obj: 1 });
   };
-  const bands = [0, ...streets.map((z) => z + 14)];
+  const clear = (roads: Road[], from: number, to: number) => roads.every((r) => to <= r.at || from >= r.at + r.width + WALK * 2);
+  // Rangées de 12 m entre les rues, vues depuis l'ouest puis l'est.
+  const starts = new Set([0]);
+  for (const r of [...exits.west, ...exits.east]) starts.add(r.at + r.width + WALK * 2);
+  const bands = [...starts].sort((a, b) => a - b);
+  for (let i = 0; i < bands.length; i++) {
+    const next = bands[i + 1] ?? map.depth;
+    if (next - bands[i] >= 40) bands.splice(i + 1, 0, bands[i] + 14);
+  }
   bands.forEach((z, i) => {
-    for (const x of [-9, -25, map.width + 9, map.width + 25]) put(x, z + 6, i === bands.length - 1 ? 2 : 0);
+    for (const x of [-9, -25, map.width + 9, map.width + 25]) {
+      if (clear(x < 0 ? exits.west : exits.east, z, z + 12)) put(x, z + 6, i === bands.length - 1 ? 2 : 0);
+    }
   });
   for (let x = 7; x < map.width - 4; x += 16) {
-    if (x > avenue - 11 && x < avenue + 19) continue;
-    put(x, -10, 0);
-    put(x + 4, -26, 0);
-    put(x, map.depth + 10, 2);
+    if (clear(exits.north, x - 7, x + 11)) { put(x, -10, 0); put(x + 4, -26, 0); }
+    if (clear(exits.south, x - 7, x + 11)) put(x, map.depth + 10, 2);
   }
-  put(avenue - 11, -10, 0); put(avenue + 19, -10, 0);
-  put(avenue - 11, map.depth + 10, 2); put(avenue + 19, map.depth + 10, 2);
-  return { tiles, buildings };
+  for (const r of exits.north) { put(r.at - 8, -10, 0); put(r.at + r.width + 14, -10, 0); }
+  for (const r of exits.south) { put(r.at - 8, map.depth + 10, 2); put(r.at + r.width + 14, map.depth + 10, 2); }
+  return { tiles, buildings, exits };
 }
 
 /** Sol peint : remplace les dalles tant qu'elles manquent, et couvre les cours. */
 function paintGround(map: MapDef, tiles: Tile[], lib: Library): CanvasTexture {
-  const S = 10;
+  // La toile reste sous 4096 points de côté.
+  const S = Math.min(10, Math.floor(4096 / Math.max(extW(map), extD(map))));
   const canvas = document.createElement('canvas');
   canvas.width = extW(map) * S;
   canvas.height = extD(map) * S;
@@ -150,7 +236,7 @@ function paintGround(map: MapDef, tiles: Tile[], lib: Library): CanvasTexture {
   c.fillRect(-MARGIN, -MARGIN, extW(map), extD(map));
   const rand = seeded(9);
   // Cours : terre, herbe pauvre et gravier.
-  for (let i = 0; i < 1500; i++) {
+  for (let i = 0; i < (extW(map) * extD(map)) / 23.6; i++) {
     c.fillStyle = ['#2c3a30', '#3a3d3c', '#2f3335', '#34402f', '#41423f'][Math.floor(rand() * 5)];
     c.globalAlpha = 0.16 + rand() * 0.2;
     c.beginPath();
@@ -165,7 +251,12 @@ function paintGround(map: MapDef, tiles: Tile[], lib: Library): CanvasTexture {
     c.translate(cx + w / 2, cz + d / 2);
     c.rotate((-t.rot * Math.PI) / 2);
     const [lw, ld] = t.rot % 2 ? [d, w] : [w, d];
-    if (t.asset.startsWith('trottoir')) {
+    if (t.asset === 'quai' || t.asset.startsWith('dalle')) {
+      c.fillStyle = t.asset === 'dalle_place' ? '#7d725f' : '#5d6065';
+      c.fillRect(-lw / 2, -ld / 2, lw, ld);
+      c.strokeStyle = '#4b4e53'; c.lineWidth = 0.08;
+      c.strokeRect(-lw / 2, -ld / 2, lw, ld);
+    } else if (t.asset.startsWith('trottoir')) {
       c.fillStyle = '#565b64';
       c.fillRect(-lw / 2, -ld / 2, lw, ld);
       c.fillStyle = '#868a90';
@@ -176,6 +267,8 @@ function paintGround(map: MapDef, tiles: Tile[], lib: Library): CanvasTexture {
       c.fillRect(-lw / 2, -ld / 2, lw, ld);
       c.fillStyle = '#b9bab2';
       if (t.asset === 'route_droite') c.fillRect(-lw / 2 + 0.8, -0.07, lw - 1.6, 0.14);
+      if (t.asset === 'rue_droite') c.fillRect(-lw / 2 + 0.8, 0.93, lw - 1.6, 0.14);
+      if (t.asset === 'avenue_droite') c.fillRect(-lw / 2, -0.2, lw, 0.12);
       if (t.asset === 'route_passage') for (let k = -3.25; k < 3.5; k += 1.1) c.fillRect(-lw / 2 + 0.3, k, lw - 0.6, 0.5);
     }
     c.restore();
@@ -224,6 +317,16 @@ class LightMap {
     for (const s of spots) this.paint(this.sum, s);
     for (const r of touched) this.write(r);
     this.texture.needsUpdate = true;
+  }
+  /** Allume (1) ou éteint (-1) des lumières fixes. */
+  toggle(spots: LightSpot[], sign: 1 | -1): void {
+    for (const s of spots) {
+      const lit = { ...s, power: s.power * sign };
+      this.paint(this.base, lit);
+      this.paint(this.sum, lit);
+      this.write(this.bounds(s));
+    }
+    if (spots.length) this.texture.needsUpdate = true;
   }
 
   private wall(x: number, z: number): boolean {
@@ -282,57 +385,73 @@ class LightMap {
       for (let i = x0; i <= x1; i++) {
         const o = j * this.w + i;
         // Les zones très éclairées plafonnent en douceur, sans perdre leur teinte.
-        const peak = Math.max(sum[o * 3], sum[o * 3 + 1], sum[o * 3 + 2]);
+        const peak = Math.max(0, sum[o * 3], sum[o * 3 + 1], sum[o * 3 + 2]);
         const soft = 1.25 / (1 + peak * 0.75);
-        for (let k = 0; k < 3; k++) data[o * 4 + k] = DataUtils.toHalfFloat(sum[o * 3 + k] * soft);
+        for (let k = 0; k < 3; k++) data[o * 4 + k] = DataUtils.toHalfFloat(Math.max(0, sum[o * 3 + k]) * soft);
       }
     }
   }
 }
+
+/** Voiture garée de la carte : elle quitte le décor quand quelqu'un la prend. */
+interface Parked { object: MapObject; placed: Placed; key: string; spots: LightSpot[]; halos: Halo[] }
+/** Lampe d'un feu tricolore, tournée vers les voitures qui arrivent. */
+export interface Signal { lamps: Record<'rouge' | 'orange' | 'vert', Vector3>; junction: number; axis: 'x' | 'z'; nx: number; nz: number }
 
 export class City {
   readonly group = new Group();
   halos: Halo[] = [];
   /** Change à chaque reconstruction. */
   version = 0;
-  readonly roofFade: Record<string, IUniform<number>> = {};
+  /** Présence de chaque toit, de 0 (ouvert) à 1. */
+  readonly roofFade: Record<string, { value: number }> = {};
   private signature = '';
-  private roofs: MeshLambertMaterial[] = [];
-  /** Les trois locaux, seule partie du décor qui change. */
-  private lotMeshes: Mesh[] = [];
+  private uRoofs = { value: new Float32Array(MAX_ROOFS).fill(1) };
+  /** Tout le décor plein, puis tout le lumineux : un appel de dessin chacun. */
+  private walls: ChunkMesh | null = null;
+  private lamps: ChunkMesh | null = null;
+  /** Locaux à business, seule partie du décor qui change : leur place dans `walls` et `lamps`. */
+  private lots: { building: MapDef['buildings'][number]; piece: number }[] = [];
+  /** Voitures garées et leurs blocs, à la suite des locaux dans `walls` et `lamps`. */
+  readonly parked: Parked[] = [];
+  private yards: string[] = [];
+  private taken = '';
+  readonly signals: Signal[] = [];
   private fixedHalos: Halo[] = [];
+  private lotHalos: Halo[] = [];
   private light!: LightMap;
   private solid: MeshLambertMaterial;
   private neon: MeshBasicMaterial;
+  private cover: MeshLambertMaterial;
   private wetTiles: MeshLambertMaterial;
   private wetBase: MeshLambertMaterial;
   private readonly ext: ReturnType<typeof outskirts>;
 
-  constructor(private map: MapDef, private lib: Library, ground: Record<string, IUniform>) {
-    this.ext = outskirts(map);
+  constructor(private map: MapDef, private lib: Library, private zones: Zones, ground: Record<string, IUniform>) {
+    this.ext = outskirts(map, zones, lib);
     this.solid = patchMaterial(new MeshLambertMaterial({ map: lib.palette, side: DoubleSide, shadowSide: DoubleSide }), 'city');
     this.neon = patchMaterial(new MeshBasicMaterial({ map: lib.palette, side: DoubleSide }), 'neon');
+    this.cover = patchMaterial(new MeshLambertMaterial({ map: lib.palette, side: DoubleSide }), 'city');
     this.wetTiles = patchMaterial(new MeshLambertMaterial({ map: lib.palette }), 'ground', ground);
     const tiles: Tile[] = [...map.tiles, ...this.ext.tiles];
     this.wetBase = patchMaterial(new MeshLambertMaterial({ map: paintGround(map, tiles, lib) }), 'ground', ground);
 
-    const plane = new PlaneGeometry(extW(map), extD(map));
-    plane.rotateX(-Math.PI / 2);
-    const base = new Mesh(plane, this.wetBase);
-    base.position.set(map.width / 2, -0.025, map.depth / 2);
+    const whole = { cx: -MARGIN, cz: -MARGIN, w: extW(map), d: extD(map) };
+    const base = new Mesh(flat(without(whole, basins(map)), -0.025, whole), this.wetBase);
     base.receiveShadow = true;
     this.group.add(base);
+    const sea = water(map, ground);
+    if (sea) this.group.add(sea);
 
-    const merger = new Merger(lib);
+    const blocks = new Blocks(lib);
     for (const t of tiles) {
       const c = rectCenter(t.rect);
-      merger.add({ asset: t.asset, x: c.x, z: c.z, rotY: (t.rot * Math.PI) / 2, obj: t.asset.startsWith('trottoir') ? 1 : 0 });
+      blocks.add({ asset: t.asset, x: c.x, z: c.z, rotY: (t.rot * Math.PI) / 2, obj: t.asset.startsWith('trottoir') ? 1 : 0 });
     }
-    const tileGeometry = Merger.geometry(merger.palette);
-    if (tileGeometry) {
-      const mesh = new Mesh(tileGeometry, this.wetTiles);
-      mesh.receiveShadow = true;
-      this.group.add(mesh);
+    const slabs = ChunkMesh.build(blocks.pieces('palette', true), this.wetTiles);
+    if (slabs) {
+      slabs.receiveShadow = true;
+      this.group.add(slabs);
     }
     this.buildFixed();
   }
@@ -343,33 +462,80 @@ export class City {
       const b = state.businesses[id];
       if (b.level > 0 && b.streetId) lots.set(b.streetId, id);
     }
-    const signature = [...lots].map(([k, v]) => `${k}=${v}`).sort().join();
-    if (this.version && signature === this.signature) return;
-    this.signature = signature;
-    this.buildLots(lots);
+    const held = state ? this.map.relays.filter((r) => state.streets[r.streetId].owner === 'joueur').map((r) => r.buildingId) : [];
+    const signature = `${[...lots].map(([k, v]) => `${k}=${v}`).sort().join()}|${held.join()}`;
+    if (!this.version || signature !== this.signature) {
+      this.signature = signature;
+      this.buildLots(lots, held);
+    }
+    const taken = state?.traffic.takenObjects.join() ?? '';
+    if (taken !== this.taken) this.take(new Set(taken.split(',')));
   }
 
-  private buildLots(lots: Map<string, AssetId>): void {
-    for (const m of this.lotMeshes) { this.group.remove(m); m.geometry.dispose(); }
-    const emitters = new Map<string, Emitter>();
-    const merger = new Merger(this.lib, emitters);
-    for (const b of this.map.buildings) {
-      if (!b.businessLot) continue;
-      const c = rectCenter(b.rect);
-      merger.add({ asset: lots.get(b.businessLot) ?? b.asset, x: c.x, z: c.z, rotY: (b.rot * Math.PI) / 2, obj: 1 });
+  /** Retire du décor les voitures prises, remet celles d'une nouvelle sortie. */
+  private take(gone: ReadonlySet<string>): void {
+    const before = new Set(this.taken.split(','));
+    this.taken = [...gone].join();
+    const changed = this.parked.filter((p) => gone.has(p.object.id) !== before.has(p.object.id));
+    if (!changed.length) return;
+    for (const p of changed) this.light.toggle(p.spots, gone.has(p.object.id) ? -1 : 1);
+    for (const key of new Set(changed.map((p) => p.key))) {
+      const merger = new Merger(this.lib), piece = this.lots.length + this.yards.indexOf(key);
+      for (const p of this.parked) if (p.key === key && !gone.has(p.object.id)) merger.add(p.placed);
+      this.walls?.replace(piece, Merger.geometry(merger.palette));
+      this.lamps?.replace(piece, Merger.geometry(merger.neon));
     }
-    this.lotMeshes = this.addMeshes(merger, true);
-    const spots: LightSpot[] = [];
-    this.halos = [...this.fixedHalos];
-    this.emit(emitters, spots, this.halos);
-    this.light.setExtra(spots);
+    this.gather();
+  }
+  private gather(): void {
+    const gone = new Set(this.taken.split(','));
+    this.halos = [...this.fixedHalos, ...this.lotHalos, ...this.parked.filter((p) => !gone.has(p.object.id)).flatMap((p) => p.halos)];
     this.version++;
+  }
+
+  private buildLots(built: Map<string, AssetId>, held: readonly string[]): void {
+    const emitters = new Map<string, Emitter>();
+    for (const { building: b, piece } of this.lots) {
+      const c = rectCenter(b.rect);
+      // La lampe d'un relais s'éteint avec la rue.
+      const lit = b.businessLot !== null || held.includes(b.id);
+      const merger = new Merger(this.lib, lit ? emitters : null);
+      merger.add({ asset: (b.businessLot && built.get(b.businessLot)) || b.asset, x: c.x, z: c.z, rotY: (b.rot * Math.PI) / 2, obj: 1 });
+      this.walls?.replace(piece, Merger.geometry(merger.palette));
+      this.lamps?.replace(piece, lit ? Merger.geometry(merger.neon) : null);
+    }
+    const spots: LightSpot[] = [];
+    this.lotHalos = [];
+    this.emit(emitters, spots, this.lotHalos);
+    // Lampe verte d'un relais ouvert, seule de son quartier.
+    for (const { building: b } of this.lots) {
+      const node = b.asset === 'relais' && held.includes(b.id) ? this.lib.model(b.asset).nodes.get('neon') : null;
+      if (!node) continue;
+      const c = rectCenter(b.rect), turn = (b.rot * Math.PI) / 2, v = new Vector3().setFromMatrixPosition(node).applyMatrix4(new Matrix4().makeRotationY(turn).setPosition(c.x, 0, c.z));
+      const nx = Math.sin(turn), nz = Math.cos(turn);
+      spots.push({ x: v.x + nx * 0.5, y: v.y, z: v.z + nz * 0.5, r: 0.09, g: 1, b: 0.36, power: 1.5, radius: 8, nx, nz });
+      for (const size of [0.3, 1.3]) this.lotHalos.push({ x: v.x + nx * 0.15, y: v.y, z: v.z + nz * 0.15, r: size < 1 ? 3 : 0.12, g: size < 1 ? 20 : 1, b: size < 1 ? 9 : 0.42, size, cone: false });
+    }
+    this.light.setExtra(spots);
+    this.gather();
+  }
+
+  /** Plus gros contenu possible d'un local, pour réserver sa place. */
+  private lotReserve(b: MapDef['buildings'][number], neon: boolean): { vertices: number; indices: number } {
+    let vertices = 0, indices = 0;
+    for (const id of new Set<AssetId>(b.businessLot ? [b.asset, ...BUSINESS_IDS] : [b.asset])) {
+      let v = 0, n = 0;
+      for (const p of this.lib.model(id).parts) if (p.node !== 'toit' && p.neon === neon) { v += p.pos.length / 3; n += p.index.length; }
+      vertices = Math.max(vertices, v); indices = Math.max(indices, n);
+    }
+    return { vertices, indices };
   }
 
   private buildFixed(): void {
     const { map, lib } = this;
     const emitters = new Map<string, Emitter>();
-    const main = new Merger(lib, emitters);
+    const main = new Blocks(lib, emitters);
+    const roofs = new Merger(lib);
     const spots: LightSpot[] = [];
     const halos = this.fixedHalos;
 
@@ -378,17 +544,26 @@ export class City {
       const node = model.nodes.get('lumiere');
       if (!node) return;
       const v = new Vector3().setFromMatrixPosition(node).applyMatrix4(new Matrix4().makeRotationY(p.rotY).setPosition(p.x, 0, p.z));
-      spots.push({ x: v.x, y: v.y, z: v.z, r: 1, g: 0.5, b: 0.16, power: 1.15, radius: 12 });
-      halos.push({ x: v.x, y: v.y - 0.05, z: v.z, r: 1, g: 0.56, b: 0.26, size: 1.35, cone: true });
+      const id = this.lampOf(p.x, p.z), [r, g, b] = LAMP[id], h = LAMP_HALO[id], flood = p.asset === 'projecteur';
+      // Port : flaques nettes et noir entre elles. Centre-ville : lumière presque continue. Le mât éclaire devant lui.
+      const ahead = flood ? 4.5 : 0;
+      spots.push({
+        x: v.x + Math.sin(p.rotY) * ahead, y: flood ? 4 : v.y, z: v.z + Math.cos(p.rotY) * ahead, r, g, b,
+        power: flood ? 2.1 : id === 'centre' ? 1.2 : 1.15, radius: flood ? 13 : id === 'centre' ? 13.5 : 12,
+      });
+      halos.push({ x: v.x, y: v.y - 0.05, z: v.z, r: h[0], g: h[1], b: h[2], size: flood ? 2 : 1.35, cone: true });
     };
 
     for (const b of map.buildings) {
-      if (b.businessLot) continue;
+      if (b.businessLot || b.asset === 'relais') continue;
       const c = rectCenter(b.rect);
-      main.add({ asset: b.asset, x: c.x, z: c.z, rotY: (b.rot * Math.PI) / 2, obj: 1 });
+      const placed: Placed = { asset: b.asset, x: c.x, z: c.z, rotY: (b.rot * Math.PI) / 2, obj: 1 };
+      main.add(placed);
       if (b.enterable) {
-        this.addRoof(b.id, main);
+        this.addRoof(b.id, placed, roofs);
         // Plafonniers : trois ampoules chaudes à la planque, des tubes froids à l'épicerie.
+        // L'entrepôt du Port reste dans le noir.
+        if (b.asset === 'entrepot') continue;
         const warm = b.id === map.hideout.buildingId;
         for (const k of [-0.32, 0, 0.32]) {
           spots.push({
@@ -400,30 +575,93 @@ export class City {
     }
     for (const o of map.objects) {
       const c = rectCenter(o.rect);
-      const p: Placed = { asset: o.asset, x: c.x, z: c.z, rotY: (o.rot * Math.PI) / 2 };
+      const p: Placed = { asset: o.asset, x: c.x, z: c.z, rotY: (o.rot * Math.PI) / 2, glow: this.glowOf(o.asset, c.x, c.z) };
+      if (ASSETS[o.asset].category === 'vehicule') { this.park(o, p); continue; }
+      // -1 : jamais effacé par la découpe des murs, le feu doit rester lisible.
+      if (o.asset === 'feu_tricolore') { p.obj = -1; this.signal(p, o.rot); }
       main.add(p);
       attach(p);
     }
     // Lampadaires des rues prolongées.
-    for (const s of Object.values(map.streets)) {
-      const z = s.exitZone.cz;
-      for (const x of [-34, -20, -8, map.width + 8, map.width + 22]) {
-        const p: Placed = { asset: 'lampadaire', x: x + 0.5, z: z + 2.5, rotY: 0 };
-        main.add(p);
-        attach(p);
-      }
-    }
+    const { west, east } = this.ext.exits;
+    const post = (x: number, z: number, rotY: number) => {
+      if (this.map.water.some((w) => z >= w.cz)) return;
+      const p: Placed = { asset: 'lampadaire', x, z, rotY, glow: this.glowOf('lampadaire', x, z) };
+      main.add(p);
+      attach(p);
+    };
+    for (const r of west) for (const x of [-34, -20, -8]) post(x + 0.5, r.at + 2.5, 0);
+    for (const r of east) for (const x of [map.width + 8, map.width + 22]) post(x + 0.5, r.at + 2.5, 0);
     this.emit(emitters, spots, halos);
-    this.addMeshes(main, true);
 
-    const sides = [0, 1, 2, 3].map(() => new Merger(lib));
-    for (const b of this.ext.buildings) sides[b.x < 0 ? 0 : b.x > map.width ? 1 : b.z < 0 ? 2 : 3].add(b);
-    for (const s of sides) this.addMeshes(s, false);
+    const far = new Blocks(lib);
+    for (const b of this.ext.buildings) far.add(b);
+    const lots = map.buildings.filter((b) => b.businessLot || b.asset === 'relais');
+    const cars = this.yards.map((key) => {
+      const merger = new Merger(lib);
+      for (const p of this.parked) if (p.key === key) merger.add(p.placed);
+      return merger;
+    });
+    // Une voiture garée éteint ses lumières en partant : elles sont comptées à part.
+    for (const p of this.parked) spots.push(...p.spots);
+    const fixed = (part: 'palette' | 'neon'): Piece[] => [
+      ...lots.map((b): Piece => ({ geometry: null, shadow: true, reserve: this.lotReserve(b, part === 'neon') })),
+      ...cars.map((m): Piece => ({ geometry: Merger.geometry(m[part]), shadow: true })),
+      ...main.pieces(part, true), ...far.pieces(part, false),
+    ];
+    this.lots = lots.map((building, piece) => ({ building, piece }));
+    this.walls = ChunkMesh.build(fixed('palette'), this.solid);
+    this.lamps = ChunkMesh.build(fixed('neon'), this.neon);
+    for (const mesh of [this.walls, this.lamps]) {
+      if (!mesh) continue;
+      mesh.castShadow = mesh.receiveShadow = mesh === this.walls;
+      mesh.layers.enable(REFLECT_LAYER);
+      this.group.add(mesh);
+    }
+    const cover = Merger.geometry(roofs.roof);
+    if (cover) {
+      const mesh = new Mesh(cover, this.roofMaterial());
+      mesh.layers.enable(REFLECT_LAYER);
+      this.group.add(mesh);
+    }
 
     this.light = new LightMap(map, spots);
     U.uLight.value.dispose();
     U.uLight.value = this.light.texture;
     U.uLightRect.value.set(-MARGIN, -MARGIN, 1 / extW(map), 1 / extD(map));
+  }
+
+  private lampOf(x: number, z: number): DistrictId {
+    const { port, centre } = this.zones.at(x, z);
+    return port > 0.5 ? 'port' : centre > 0.5 ? 'centre' : 'banlieue';
+  }
+  private glowOf(asset: AssetId, x: number, z: number): number | undefined {
+    if (asset !== 'lampadaire') return undefined;
+    const id = this.lampOf(x, z);
+    return id === 'port' ? GLOW_PORT : id === 'centre' ? GLOW_CENTRE : undefined;
+  }
+  private park(object: MapObject, placed: Placed): void {
+    const key = chunkKey(placed.x, placed.z), emitters = new Map<string, Emitter>();
+    new Merger(this.lib, emitters).add(placed);
+    const p: Parked = { object, placed, key, spots: [], halos: [] };
+    this.emit(emitters, p.spots, p.halos);
+    this.parked.push(p);
+    if (!this.yards.includes(key)) this.yards.push(key);
+  }
+  private signal(p: Placed, rot: QuarterTurn): void {
+    const { nodes } = this.lib.model(p.asset), m = new Matrix4().makeRotationY(p.rotY).setPosition(p.x, 0, p.z);
+    const { junctions } = this.map.roads;
+    const gap = (r: CellRect) => Math.hypot(Math.max(r.cx - p.x, 0, p.x - r.cx - r.w), Math.max(r.cz - p.z, 0, p.z - r.cz - r.d));
+    const near = junctions.filter((j) => j.control === 'feux').sort((a, b) => gap(a.rect) - gap(b.rect))[0];
+    const lamp = (name: string, y: number) => {
+      const node = nodes.get(name);
+      return (node ? new Vector3().setFromMatrixPosition(node) : new Vector3(-0.12, y, 1.1)).applyMatrix4(m);
+    };
+    if (!near) return;
+    this.signals.push({
+      lamps: { rouge: lamp('rouge', 4.3), orange: lamp('orange', 3.85), vert: lamp('vert', 3.4) }, junction: near.id,
+      axis: rot % 2 ? 'z' : 'x', nx: -Math.cos(p.rotY), nz: Math.sin(p.rotY),
+    });
   }
 
   /** Surfaces lumineuses -> lumière au sol et halos. */
@@ -443,43 +681,32 @@ export class City {
     }
   }
 
-  private addMesh(geometry: BufferGeometry | null, material: Mesh['material'], shadow: boolean): Mesh | null {
-    if (!geometry) return null;
-    const mesh = new Mesh(geometry, material);
-    mesh.castShadow = mesh.receiveShadow = shadow;
-    mesh.layers.enable(REFLECT_LAYER);
-    this.group.add(mesh);
-    return mesh;
+  /** Tous les toits qui s'ouvrent en un maillage : `aObj` = 1 + rang du toit. */
+  private addRoof(id: string, placed: Placed, roofs: Merger): void {
+    const rank = Object.keys(this.roofFade).length;
+    if (rank >= MAX_ROOFS) throw new Error(`Plus de ${MAX_ROOFS} toits à ouvrir : augmenter MAX_ROOFS.`);
+    roofs.add({ ...placed, obj: 1 + rank });
+    const fades = this.uRoofs.value;
+    this.roofFade[id] = { get value() { return fades[rank]; }, set value(v) { fades[rank] = v; } };
   }
-  private addMeshes(m: Merger, shadow: boolean): Mesh[] {
-    return [
-      this.addMesh(Merger.geometry(m.palette), this.solid, shadow), this.addMesh(Merger.geometry(m.neon), this.neon, false),
-    ].filter((mesh) => mesh !== null);
-  }
-  private addRoof(id: string, m: Merger): void {
-    const geometry = Merger.geometry(m.roof);
-    m.roof = bucket();
-    if (!geometry) return;
-    const fade = (this.roofFade[id] ??= { value: 1 });
-    const material = patchMaterial(new MeshLambertMaterial({ map: this.lib.palette, side: DoubleSide }), 'city');
+  private roofMaterial(): MeshLambertMaterial {
+    const material = this.cover;
     const patch = material.onBeforeCompile;
     material.onBeforeCompile = (shader, gl) => {
-      patch(shader, gl);
-      shader.uniforms.uRoof = fade;
+      patch.call(material, shader, gl);
+      shader.uniforms.uRoofs = this.uRoofs;
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nuniform float uRoof;')
-        .replace('#include <map_fragment>', '#include <map_fragment>\nif (ign(gl_FragCoord.xy) >= uRoof) discard;');
+        .replace('#include <common>', `#include <common>\nuniform float uRoofs[${MAX_ROOFS}];`)
+        .replace('#include <map_fragment>', '#include <map_fragment>\nif (ign(gl_FragCoord.xy) >= uRoofs[int(vObj - .5)]) discard;');
     };
     material.customProgramCacheKey = () => 'clan-roof';
-    this.roofs.push(material);
-    this.addMesh(geometry, material, false);
+    return material;
   }
 
   dispose(): void {
-    for (const m of this.group.children as Mesh[]) m.geometry.dispose();
-    for (const m of this.roofs) m.dispose();
+    for (const m of this.group.children as Mesh[]) { if (m instanceof ChunkMesh) m.dispose(); else m.geometry.dispose(); }
     this.wetBase.map?.dispose();
-    for (const m of [this.solid, this.neon, this.wetTiles, this.wetBase]) m.dispose();
+    for (const m of [this.solid, this.neon, this.cover, this.wetTiles, this.wetBase]) m.dispose();
     U.uLight.value.dispose();
   }
 }

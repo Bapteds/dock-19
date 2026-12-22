@@ -40,7 +40,7 @@ export class Weather {
     const local: Record<string, IUniform> = { ...U, uCenter: this.uCenter, uSize: this.uSize, uRight: this.uRight, uUp: this.uUp, uView: this.uView };
     const additive = { transparent: true, depthWrite: false, blending: AdditiveBlending } as const;
 
-    this.rainGeometry = instanced(new PlaneGeometry(1, 1), 1700, 'seed', 4, seeds);
+    this.rainGeometry = instanced(new PlaneGeometry(1, 1), 2900, 'seed', 4, seeds);
     const rain = new Mesh(this.rainGeometry, new ShaderMaterial({
       uniforms: local, ...additive, side: DoubleSide,
       vertexShader: `${COMMON_GLSL}
@@ -55,7 +55,7 @@ export class Weather {
         p.xz -= wind.xz * y * -1.;
         vec4 m = maskAt(xz); vec4 l = lightAt(xz);
         float h = 1. - smoothstep(3., 13., y);
-        vC = (vec3(.11, .15, .22) + l.rgb * h * .55) * (1. - m.g) * uRain * .62;
+        vC = (vec3(.11, .15, .22) + l.rgb * h * .55) * (1. - m.g) * min(uRain, 1.25) * .62;
         vQ = position.xy;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
         if (m.g > .5) gl_Position = vec4(2., 2., 2., 1.);
@@ -64,7 +64,7 @@ export class Weather {
     }));
 
     const flat = new PlaneGeometry(1, 1).rotateX(-Math.PI / 2);
-    this.splashGeometry = instanced(flat, 700, 'seed', 4, seeds);
+    this.splashGeometry = instanced(flat, 1100, 'seed', 4, seeds);
     const splash = new Mesh(this.splashGeometry, new ShaderMaterial({
       uniforms: local, ...additive,
       vertexShader: `${COMMON_GLSL}
@@ -90,15 +90,18 @@ export class Weather {
       uniforms: local, transparent: true, depthWrite: false,
       vertexShader: 'varying vec3 vW; void main() { vW = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',
       fragmentShader: `${COMMON_GLSL}
-      varying vec3 vW;
+      varying vec3 vW; const float uWater = ${(map.water.length ? Math.min(...map.water.map((r) => r.cz)) : 9999).toFixed(1)};
       void main() {
         vec2 p = vW.xz;
         float a = texture2D(uNoise, p * .011 + vec2(uTime * .0045, uTime * .002)).b;
         float b = texture2D(uNoise, p * .027 - vec2(uTime * .006, -uTime * .003)).r;
         float m = smoothstep(.42, .95, a * .65 + b * .45);
         vec3 l = lightAt(p).rgb;
-        vec3 c = uFog * 2.3 + l * .34;
-        gl_FragColor = vec4(fogged(c, vW), m * .34 * (1. - maskAt(p).g));
+        vec2 z = zoneAt(p);
+        vec3 c = fogOf(z) * 2.3 + l * .34;
+        // Basse et plus épaisse sur l'eau du Port, légère au Centre-ville.
+        m = mix(m, 1., clamp(uMist - 1., 0., 1.) * .55) * uMist * (1. + z.x * (.15 + .5 * smoothstep(-6., 8., p.y - uWater)) - z.y * .3);
+        gl_FragColor = vec4(fogged(c, vW), min(m * .34, .8) * (1. - maskAt(p).g));
       }`,
     }));
     mist.position.set(map.width / 2, 1.15, map.depth / 2);
@@ -156,8 +159,9 @@ export class Weather {
     this.uRight.value.copy(right);
     this.uUp.value.copy(up);
     this.uView.value.copy(dir);
-    this.rainGeometry.instanceCount = high ? 1700 : 700;
-    this.splashGeometry.instanceCount = high ? 700 : 250;
+    const rain = Math.min(1.7, U.uRain.value), many = Math.max(1, rain);
+    this.rainGeometry.instanceCount = rain < 0.02 ? 0 : (high ? 1700 : 700) * many;
+    this.splashGeometry.instanceCount = rain < 0.02 ? 0 : Math.min(1100, (high ? 700 : 250) * many);
   }
   setBasis(right: Vector3, up: Vector3, dir: Vector3): void {
     this.uRight.value.copy(right);

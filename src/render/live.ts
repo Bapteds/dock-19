@@ -1,0 +1,212 @@
+/**
+ * La ville vivante : passe de l'état de la simulation (passants, véhicules, météo, feux) aux listes que dessinent
+ * `crowd.ts` et `traffic.ts`. Lecture seule, rien n'est gardé sauf les portières qui se referment.
+ */
+import type { OrthographicCamera, Vector3 } from 'three';
+import type { Frame } from '../app/api';
+import { rectCenter, unitById, vehicleById } from '../core/query';
+import type { EntityId, Faction, GameEvent, GameState, MapDef, MapObject, MissionState, Unit, Vec2, Vehicle, Walker, WeatherId } from '../core/types';
+import { lightAt } from '../core/traffic';
+import { ASSETS, CITY, TRAFFIC, VEHICLES } from '../data';
+import type { Library } from './assets';
+import { shown } from './characters';
+import type { Signal } from './city';
+import type { CrowdAnim, CrowdPerson } from './crowd';
+import type { Fx } from './fx';
+import { RIVAL, SHAPE, TEAM, type Marks, type Rgb } from './marks';
+import { U } from './shared';
+import type { TrafficVehicle } from './traffic';
+
+const ANIM: Record<Walker['action'], CrowdAnim> = {
+  marche: 'marche', attend: 'attente', assis: 'assis', discute: 'discute', fume: 'fume', salue: 'salue', regarde: 'attente',
+  filme: 'filme', mains_levees: 'mains_levees', telephone: 'telephone', fuit: 'panique', cache: 'accroupi',
+};
+/** `Vehicle.tint`, ternes exprès : la voiture volée doit être la seule à attirer l'œil. 0 : couleur du modèle. */
+const TINTS = [undefined, '#6b7078', '#2a3d52', '#5c2a28', '#23262b', '#3a4a40', '#8c8672', '#4a4453'];
+/** Les autres ont une livrée. */
+const PAINTED = new Set(['voiture_a', 'voiture_b', 'voiture_c']);
+/** Portière ouverte quand quelqu'un monte ou descend, en secondes. */
+const DOOR_TIME = 0.9;
+const WHITE: Rgb = [0.95, 0.97, 1];
+/** Au-delà de cette hauteur de vue, un téléphone ne se voit plus. */
+const SMALL_VIEW = 34;
+
+const LAMPS: Record<'rouge' | 'orange' | 'vert', Rgb> = { rouge: [5, 0.3, 0.16], orange: [4.6, 1.7, 0.12], vert: [0.35, 4.2, 1.5] };
+/** Réglages d'image de chaque temps : pluie, nappe de brume, voile général. */
+const SKY: Record<WeatherId, { rain: number; mist: number; haze: number }> = {
+  pluie: { rain: 1, mist: 1, haze: 0 }, averse: { rain: 1.7, mist: 1.1, haze: 0.05 },
+  brume: { rain: 0.25, mist: 2, haze: 0.26 }, accalmie: { rain: 0, mist: 0.7, haze: 0 },
+};
+
+/** Le temps qu'il fait, sans à-coup : le passage suit l'horloge de la simulation, l'image suit le passage. */
+export function drawWeather(state: GameState | null, realDt: number, snap: boolean): void {
+  const w = state?.city.weather;
+  const from = SKY[w?.current ?? 'pluie'], to = SKY[w?.next ?? 'pluie'];
+  const t = w ? Math.min(1, Math.max(0, (state.time.now - w.changesAt) / CITY.weather.transition)) : 0;
+  const k = snap ? 1 : 1 - Math.exp(-realDt * 1.5), s = t * t * (3 - 2 * t);
+  for (const [u, key] of [[U.uRain, 'rain'], [U.uMist, 'mist'], [U.uHaze, 'haze']] as const) {
+    u.value += (from[key] + (to[key] - from[key]) * s - u.value) * k;
+  }
+}
+
+/** Camp qui tient le volant ou, à défaut, une place. */
+function campOf(state: GameState, v: Vehicle): Faction | null {
+  for (const id of v.seats) { const u = unitById(state, id); if (u) return u.faction; }
+  return null;
+}
+export const isParkedId = (id: EntityId | string | null | undefined): id is string => typeof id === 'string';
+
+export class Live {
+  readonly people: CrowdPerson[] = [];
+  readonly vehicles: TrafficVehicle[] = [];
+  private persons = new Map<EntityId, CrowdPerson>();
+  private doors = new Map<EntityId, number>();
+  private parked: MapObject[];
+
+  constructor(private map: MapDef, private lib: Library, private signals: readonly Signal[]) {
+    this.parked = map.objects.filter((o) => ASSETS[o.asset].category === 'vehicule');
+  }
+
+  clear(): void { this.doors.clear(); }
+
+  /** Portières qui s'ouvrent pour laisser monter ou descendre. */
+  react(event: GameEvent, now: number): void {
+    if (event.type === 'vehicle_boarded' || event.type === 'vehicle_left' || event.type === 'driver_fled') this.doors.set(event.vehicleId, now + DOOR_TIME);
+    else if (event.type === 'lock_forced') return;
+  }
+
+  update(frame: Frame, dt: number, view: number, marks: Marks, fx: Fx): void {
+    const { state, alpha } = frame, { now } = state.time;
+    this.people.length = this.vehicles.length = 0;
+    this.walk(state, alpha, view, fx);
+    for (const [id, until] of this.doors) if (until < now) this.doors.delete(id);
+    const hovered = frame.view.hoveredVehicle ?? null;
+    for (const v of state.traffic.vehicles) this.drive(frame, v, hovered === v.id, dt, marks, fx);
+    // Voitures gardées, à côté de la planque.
+    state.garage.forEach((g, i) => {
+      const slot = this.map.hideout.garageSlots[i];
+      if (!slot || vehicleById(state, g.id)) return;
+      this.vehicles.push({ id: g.id, model: g.model, x: slot.pos.x, z: slot.pos.z, heading: slot.heading, speed: 0, lights: false, tint: PAINTED.has(g.model) ? TINTS[g.tint % 8] : undefined });
+    });
+    if (isParkedId(hovered) && !state.traffic.takenObjects.includes(hovered)) {
+      const o = this.parked.find((p) => p.id === hovered);
+      if (o) {
+        const c = rectCenter(o.rect);
+        this.vehicles.push({ id: -1, model: o.asset, x: c.x, z: c.z, heading: (o.rot * Math.PI) / 2, speed: 0, lights: false, rim: WHITE, ink: 2.6, outlineOnly: true });
+      }
+    }
+  }
+
+  private walk(state: GameState, alpha: number, view: number, fx: Fx): void {
+    const { walkers } = state.crowd;
+    if (this.persons.size > walkers.length * 2 + 40) this.persons.clear();
+    for (const w of walkers) {
+      const p = shown(w, alpha), moving = w.speed > 0.1;
+      let anim = ANIM[w.action];
+      // Arrêté en pleine marche : il attend un feu ou une voiture.
+      if (anim === 'marche' && !moving) anim = 'attente';
+      else if (anim === 'panique' && !moving) anim = 'accroupi';
+      let q = this.persons.get(w.id);
+      if (!q) this.persons.set(w.id, (q = { id: w.id, model: w.look, x: 0, z: 0, heading: 0, anim, speed: 0 }));
+      q.model = w.look; q.x = p.x; q.z = p.z; q.heading = p.heading; q.anim = anim; q.speed = moving ? w.speed : 0;
+      this.people.push(q);
+      if (w.dog) {
+        // Au pied, à droite et un peu devant.
+        const s = Math.sin(p.heading), c = Math.cos(p.heading);
+        this.vehicles.push({ id: -1000 - w.id, model: 'chien', x: p.x - c * 0.6 + s * 0.35, z: p.z + s * 0.6 + c * 0.35, heading: p.heading, speed: q.speed, lights: false, braking: false });
+      }
+      if (view > SMALL_VIEW) continue;
+      const s = Math.sin(p.heading), c = Math.cos(p.heading);
+      if (anim === 'filme') fx.dot(p.x + s * 0.5, 1.46, p.z + c * 0.5, 0.13, [1.1, 1.5, 2]);
+      else if (anim === 'telephone') fx.dot(p.x - c * 0.14 + s * 0.05, 1.56, p.z + s * 0.14 + c * 0.05, 0.09, [0.8, 1.1, 1.5]);
+      else if (anim === 'fume') fx.dot(p.x - c * 0.1 + s * 0.24, 1.38, p.z + s * 0.1 + c * 0.24, 0.07, [3, 0.7, 0.1], 0.6 + 0.4 * Math.sin(U.uTime.value * 1.3 + w.id));
+    }
+  }
+
+  private drive(frame: Frame, v: Vehicle, hovered: boolean, dt: number, marks: Marks, fx: Fx): void {
+    const { state, alpha } = frame, p = shown(v, alpha), [w, h, d] = ASSETS[v.model].size;
+    const spec = VEHICLES[v.model], camp = campOf(state, v), wreck = v.mode === 'epave', idle = v.mode === 'gare' || v.mode === 'abandonne';
+    const ours = camp === 'equipe' || (camp === null && v.role === 'equipe'), rivals = camp === 'gang';
+    let rim: Rgb | undefined, ink = 2.4;
+    if (!wreck) {
+      if (camp && ours) { rim = TEAM; ink = hovered ? 3.2 : 2.4; }
+      else if (rivals) rim = RIVAL;
+      // Au survol, une voiture que l'on peut prendre.
+      else if (hovered) { rim = WHITE; ink = 2.6; }
+      if (ours || rivals) {
+        marks.add(SHAPE.box, p.x, 0.074, p.z, w + 0.9, d + 0.9, p.heading, ours ? TEAM : RIVAL, camp ? 0.9 : 0.5, camp ? 0.1 : 0.05);
+      }
+    }
+    const rear = v.role === 'fourgon_blinde' && state.mission?.containers.some((c) => c.kind === 'caisse_fonds' && Math.hypot(c.cell.cx + 0.5 - p.x, c.cell.cz + 0.5 - p.z) < d / 2 + 3);
+    this.vehicles.push({
+      id: v.id, model: v.model, x: p.x, z: p.z, heading: p.heading, speed: v.speed,
+      // `steer` va de -1 à 1 : l'angle maximal se déduit du rayon de braquage.
+      steer: v.steer * Math.min(0.62, Math.atan((d * 0.6) / spec.turnRadius)),
+      braking: v.braking, lights: !idle && !wreck, siren: v.siren, burnt: wreck, rim, ink,
+      door: v.mode === 'abandonne' || this.doors.has(v.id) ? 1 : 0, rear: rear ? 1 : 0,
+      tint: PAINTED.has(v.model) ? TINTS[v.tint % 8] : undefined,
+    });
+    const s = Math.sin(p.heading), c = Math.cos(p.heading), hood = d / 2 - (h > 2 ? 0.4 : 0.9), top = h > 2 ? 1.5 : 1;
+    const x = p.x + s * hood, z = p.z + c * hood, part = v.hp / spec.hp;
+    if (v.burnLeft !== null && !wreck) {
+      fx.fire(x, z, 0.75 + 0.5 * (1 - Math.min(1, v.burnLeft / TRAFFIC.damage.burnTime)), 1, dt, top - 0.35);
+      if (dt > 0) fx.smoke(x, top + 0.8, z, 1, dt);
+    } else if (dt > 0 && (wreck || part < TRAFFIC.damage.smokeAt)) fx.smoke(x, top, z, wreck ? 0.45 : 1 - part / TRAFFIC.damage.smokeAt, wreck ? dt * 0.35 : dt);
+  }
+
+  /** Un point brillant par mât, plus fort quand il nous fait face. */
+  lights(now: number, dir: Vector3, camera: OrthographicCamera, fx: Fx): void {
+    const e = camera.matrixWorldInverse.elements, { junctions } = this.map.roads;
+    for (const s of this.signals) {
+      const color = lightAt(junctions[s.junction], s.axis, now), at = s.lamps[color];
+      const cx = e[0] * at.x + e[4] * at.y + e[8] * at.z + e[12], cy = e[1] * at.x + e[5] * at.y + e[9] * at.z + e[13];
+      if (cx < camera.left - 3 || cx > camera.right + 3 || cy < camera.bottom - 3 || cy > camera.top + 3) continue;
+      const facing = Math.max(0, s.nx * dir.x + s.nz * dir.z), rgb = LAMPS[color];
+      if (facing > 0.05) fx.dot(at.x, at.y, at.z, 0.34, rgb);
+      // De dos, il ne reste qu'une lueur sur la brume, du côté des lampes.
+      fx.glow(at.x + s.nx * 0.25, at.y, at.z + s.nz * 0.25, 1.35, [rgb[0] * 0.3, rgb[1] * 0.3, rgb[2] * 0.3], 0.35 + 0.65 * facing);
+    }
+  }
+
+  /** Passager qui tire : où et comment le montrer. Les autres sont cachés par des vitres sombres. */
+  window(state: GameState, unit: Unit, alpha: number): { x: number; z: number; heading: number; leaning: { side: 1 | -1; heading: number } } | null {
+    const v = vehicleById(state, unit.vehicleId), target = unitById(state, unit.targetId);
+    if (!v || !target || unit.action === 'conduit' || unit.life !== 'actif') return null;
+    const seat = this.lib.model(v.model).nodes.get(`siege_${v.seats.indexOf(unit.id) + 1}`);
+    if (!seat) return null;
+    const p = shown(v, alpha), t = shown(target, alpha), [w] = ASSETS[v.model].size;
+    const side = seat.elements[12] >= 0 ? 1 : -1, sx = side * (w / 2 - 0.34), sz = seat.elements[14] + 0.15;
+    const s = Math.sin(p.heading), c = Math.cos(p.heading), x = p.x + sx * c + sz * s, z = p.z - sx * s + sz * c;
+    return { x, z, heading: Math.atan2(t.x - x, t.z - z), leaning: { side, heading: p.heading } };
+  }
+
+  /** Véhicule sous le rayon qui touche le sol en `ground` et monte vers la caméra par `dir`. */
+  pick(state: GameState, ground: Vec2, dir: Vector3, alpha: number): EntityId | string | null {
+    let best: EntityId | string | null = null, high = 0;
+    const test = (id: EntityId | string, model: Vehicle['model'] | MapObject['asset'], x: number, z: number, heading: number) => {
+      if (Math.abs(x - ground.x) > 10 || Math.abs(z - ground.z) > 10) return;
+      const [w, h, d] = ASSETS[model].size, s = Math.sin(heading), c = Math.cos(heading), gx = ground.x - x, gz = ground.z - z;
+      let from = 0, to = h / dir.y;
+      for (const [o, v, half] of [[gx * c - gz * s, dir.x * c - dir.z * s, w / 2 + 0.15], [gx * s + gz * c, dir.x * s + dir.z * c, d / 2 + 0.15]]) {
+        if (Math.abs(v) < 1e-6) { if (Math.abs(o) > half) return; continue; }
+        const a = (-half - o) / v, b = (half - o) / v;
+        from = Math.max(from, Math.min(a, b)); to = Math.min(to, Math.max(a, b));
+      }
+      // Le plus haut sur le rayon est le plus près de la caméra.
+      if (from <= to && to > high) { high = to; best = id; }
+    };
+    for (const v of state.traffic.vehicles) { const p = shown(v, alpha); test(v.id, v.model, p.x, p.z, p.heading); }
+    for (const o of this.parked) {
+      if (state.traffic.takenObjects.includes(o.id)) continue;
+      const c = rectCenter(o.rect);
+      test(o.id, o.asset, c.x, c.z, (o.rot * Math.PI) / 2);
+    }
+    return best;
+  }
+}
+
+/** Deux gangs face à face : celui qui n'est pas chez lui a un anneau pointillé. */
+export function isInvader(state: GameState, mission: MissionState, unit: Unit): boolean {
+  if (unit.faction !== 'gang' || !unit.gang) return false;
+  return unit.gang !== state.streets[unit.ai?.streetId ?? mission.streetId].gang;
+}

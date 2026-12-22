@@ -1,0 +1,378 @@
+/**
+ * Circulation instanciée : tous les véhicules, tous modèles confondus, en un appel de dessin par passe.
+ * Roues, phares et feux sont calculés par la carte graphique. La lumière au sol est peinte : aucune lumière dynamique,
+ * sauf celles des gyrophares, prises dans la réserve commune de `fx.ts`.
+ */
+import {
+  AdditiveBlending, BackSide, BatchedMesh, BufferAttribute, BufferGeometry, Color, DataTexture, DoubleSide, FloatType, Group, Matrix4,
+  MeshLambertMaterial, NearestFilter, PlaneGeometry, RGBAFormat, ShaderMaterial, Vector3, type OrthographicCamera,
+} from 'three';
+import type { AssetId } from '../core/types';
+import { ASSETS } from '../data';
+import type { Library, Part } from './assets';
+import type { Fx } from './fx';
+import { InstanceBuffer } from './instances';
+import type { Rgb } from './marks';
+import { COMMON_GLSL, patchMaterial, REFLECT_LAYER, U } from './shared';
+
+export interface TrafficVehicle {
+  /** Stable d'une image à l'autre : il porte l'angle des roues. */
+  id: number;
+  model: AssetId;
+  x: number; z: number;
+  /** Même angle que la simulation : 0 = +Z. */
+  heading: number;
+  /** m/s, négatif en marche arrière. */
+  speed: number;
+  /** Angle des roues avant en radians, positif vers la gauche du conducteur (même sens que `heading`). */
+  steer?: number;
+  /** Absent : déduit du ralentissement. */
+  braking?: boolean;
+  /** Phares et feux de position. Vrai par défaut. */
+  lights?: boolean;
+  siren?: boolean;
+  /** Portière du conducteur et porte arrière : 0 fermée, 1 ouverte. L'ouverture est animée ici. */
+  door?: number; rear?: number;
+  /** Liseré de camp, ou blanc au survol. */
+  rim?: Rgb;
+  /** Épaisseur du liseré, en pixels. */
+  ink?: number;
+  /** Brûlée : carrosserie noire, tout est éteint. */
+  burnt?: boolean;
+  /** Déjà dessinée par le décor (voiture garée) : seulement son liseré. */
+  outlineOnly?: boolean;
+  /** Couleur de la carrosserie, `#rrggbb`. Absente : couleur du modèle. */
+  tint?: string;
+}
+
+const MAX_VEHICLES = 64;
+/** Un liseré est une instance de plus. */
+const MAX_SLOTS = MAX_VEHICLES + 24;
+/** Texels de données par instance. */
+const TEXELS = 4;
+/** Ouvertures, en radians. */
+const DOOR = 1.05, REAR = 1.75;
+const WHITE: Rgb = [1, 0.84, 0.56];
+const RED: Rgb = [1, 0.06, 0.03];
+const BLUE: Rgb = [0.14, 0.34, 1];
+
+interface Wheel { x: number; y: number; z: number; r: number; front: boolean }
+interface Shape {
+  geometry: number; radius: number; length: number; width: number;
+  heads: Vector3[]; tails: Vector3[]; sirens: { at: Vector3; blue: boolean }[];
+}
+interface State { spin: number; steer: number; door: number; rear: number; speed: number; brake: number; seen: number; tint: Color | null; tintKey: string | undefined }
+
+/** Morceaux d'un maillage qui ne se touchent pas : rang du morceau de chaque sommet. */
+function islands(part: Part): number[] {
+  const ids = new Map<string, number>(), parent: number[] = [], weld: number[] = [];
+  for (let i = 0; i < part.pos.length; i += 3) {
+    const key = `${Math.round(part.pos[i] * 500)},${Math.round(part.pos[i + 1] * 500)},${Math.round(part.pos[i + 2] * 500)}`;
+    let id = ids.get(key);
+    if (id === undefined) { id = parent.length; ids.set(key, id); parent.push(id); }
+    weld.push(id);
+  }
+  const root = (i: number): number => { while (parent[i] !== i) i = parent[i] = parent[parent[i]]; return i; };
+  for (let i = 0; i < part.index.length; i += 3) {
+    const a = root(weld[part.index[i]]);
+    parent[root(weld[part.index[i + 1]])] = a;
+    parent[root(weld[part.index[i + 2]])] = a;
+  }
+  return weld.map(root);
+}
+
+/** Modèle sans nœuds `roue_*` : un pneu est un morceau rond posé au sol, sa jante tient dedans. */
+function findWheels(part: Part): { wheels: Wheel[]; of: Int8Array } {
+  const island = islands(part);
+  const boxes = new Map<number, number[]>();
+  island.forEach((id, i) => {
+    let b = boxes.get(id);
+    if (!b) boxes.set(id, (b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity, 0]));
+    for (let k = 0; k < 3; k++) { b[k] = Math.min(b[k], part.pos[i * 3 + k]); b[k + 3] = Math.max(b[k + 3], part.pos[i * 3 + k]); }
+    b[6]++;
+  });
+  const wheels: (Wheel & { box: number[] })[] = [];
+  for (const b of boxes.values()) {
+    const h = b[4] - b[1], d = b[5] - b[2];
+    if (b[1] < 0.03 && h > 0.45 && h < 1.3 && Math.abs(h - d) < 0.06 && b[3] - b[0] < 0.5 && b[6] > 40) {
+      wheels.push({ x: (b[0] + b[3]) / 2, y: (b[1] + b[4]) / 2, z: (b[2] + b[5]) / 2, r: h / 2, front: b[2] > 0, box: b });
+    }
+  }
+  const owner = new Map<number, number>();
+  for (const [id, b] of boxes) {
+    const w = wheels.findIndex(({ box }) => b[0] > box[0] - 0.05 && b[3] < box[3] + 0.05 && b[1] >= box[1] && b[4] <= box[4] && b[2] >= box[2] && b[5] <= box[5]);
+    if (w >= 0) owner.set(id, w);
+  }
+  return { wheels, of: Int8Array.from(island, (id) => owner.get(id) ?? -1) };
+}
+
+/** Normales moyennées par position : le liseré reste fermé aux arêtes. */
+function smooth(pos: number[], nor: number[]): number[] {
+  const sums = new Map<string, Vector3>(), keys: string[] = [];
+  for (let i = 0; i < pos.length; i += 3) {
+    const key = `${Math.round(pos[i] * 200)},${Math.round(pos[i + 1] * 200)},${Math.round(pos[i + 2] * 200)}`;
+    keys.push(key);
+    const s = sums.get(key) ?? new Vector3();
+    s.x += nor[i]; s.y += nor[i + 1]; s.z += nor[i + 2];
+    sums.set(key, s);
+  }
+  for (const s of sums.values()) s.normalize();
+  return keys.flatMap((k) => sums.get(k)!.toArray());
+}
+
+export class Traffic {
+  readonly group = new Group();
+  private mesh: BatchedMesh | null = null;
+  private shapes = new Map<string, Shape>();
+  private states = new Map<number, State>();
+  private data = new Float32Array(MAX_SLOTS * TEXELS * 4);
+  private texture = new DataTexture(this.data, TEXELS, MAX_SLOTS, RGBAFormat, FloatType);
+  private pools: InstanceBuffer;
+  private poolMaterial: ShaderMaterial;
+  private body: MeshLambertMaterial;
+  private mark = 0;
+  private shown = 0;
+
+  constructor(private lib: Library) {
+    this.texture.minFilter = this.texture.magFilter = NearestFilter;
+    this.body = this.bodyMaterial();
+    this.poolMaterial = new ShaderMaterial({
+      uniforms: U, transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
+      vertexShader: `${COMMON_GLSL} attribute vec4 iAt; attribute vec3 iShape; attribute vec3 iCol; varying vec2 vQ; varying vec3 vC, vW; varying float vK;
+      void main() { vQ = position.xy * 2.; vC = iCol; vK = iShape.z; float c = cos(iAt.z), s = sin(iAt.z);
+        vW = vec3(iAt.x, .068, iAt.y) + vec3(c, 0., -s) * position.x * iShape.x + vec3(s, 0., c) * position.y * iShape.y;
+        gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }`,
+      // 0 : faisceaux des phares, 1 : lueur ronde. Le grain du bitume mouillé accroche la lumière.
+      fragmentShader: `${COMMON_GLSL} varying vec2 vQ; varying vec3 vC, vW; varying float vK;
+      void main() { float a;
+        if (vK < .5) { float t = vQ.y * .5 + .5, w = .16 + .62 * t;
+          float l = (abs(vQ.x) - .26 * (1. - t * .6)) / max(w, .1);
+          a = smoothstep(0., .07, t) * pow(max(0., 1. - t), 1.6) * exp(-l * l * 3.2) * smoothstep(1., .7, abs(vQ.x)); }
+        else a = pow(max(0., 1. - length(vQ)), 1.8);
+        vec4 n = texture2D(uNoise, vW.xz * .37 + .3); float wet = smoothstep(.5, .62, texture2D(uNoise, vW.xz * .043).b);
+        a *= (.45 + .75 * n.g) * mix(1., .6, wet) * (1. - smoothstep(2., 40., outside(vW.xz)));
+        gl_FragColor = vec4(vC * a, 1.); }`,
+    });
+    this.pools = new InstanceBuffer(new PlaneGeometry(1, 1), this.poolMaterial, MAX_VEHICLES * 4, { iAt: 4, iShape: 3, iCol: 3 });
+    this.pools.mesh.renderOrder = 2.5;
+    this.group.add(this.pools.mesh);
+    this.build((Object.keys(ASSETS) as AssetId[]).filter((id) => ASSETS[id].category === 'vehicule' || id === 'chien'));
+  }
+
+  private bodyMaterial(): MeshLambertMaterial {
+    const mat = patchMaterial(new MeshLambertMaterial({ map: this.lib.palette, side: DoubleSide, shadowSide: BackSide }), 'prop');
+    const patch = mat.onBeforeCompile;
+    mat.onBeforeCompile = (shader, gl) => {
+      patch.call(mat, shader, gl);
+      shader.uniforms.uCars = { value: this.texture };
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', `#include <common>
+          attribute vec4 aWheel; attribute float aPart; attribute vec3 aSmooth; uniform highp sampler2D uCars; varying float vGlow, vBurnt; varying vec4 vPaint, vInk;
+          vec3 roll(vec3 v, float kind, float spin, float steer) {
+            // 1 et 2 : roues avant et arrière. 3 : portière, 4 : porte arrière. 5 et 6 : pattes, en opposition.
+            if (kind > 2.5 && kind < 4.5) { float c = cos(steer), s = sin(steer); return vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s); }
+            if (kind > 4.5) spin = sin(spin * 1.6) * (kind > 5.5 ? -.55 : .55);
+            float c = cos(spin), s = sin(spin); v = vec3(v.x, v.y * c - v.z * s, v.y * s + v.z * c);
+            if (kind < 1.5) { c = cos(steer); s = sin(steer); v = vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s); }
+            return v; }`)
+        .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+          int car = int(getIndirectIndex(gl_DrawID)); vec4 k1 = texelFetch(uCars, ivec2(0, car), 0), k2 = texelFetch(uCars, ivec2(1, car), 0), k3 = texelFetch(uCars, ivec2(2, car), 0);
+          vInk = vec4(texelFetch(uCars, ivec2(3, car), 0).rgb, k3.z); vBurnt = k3.w;
+          float turn = aWheel.w < 2.5 ? k1.y : aWheel.w < 3.5 ? k3.x : k3.y;
+          vec3 puffed = aSmooth;
+          if (aWheel.w > .5) { objectNormal = roll(objectNormal, aWheel.w, k1.x, turn); puffed = roll(puffed, aWheel.w, k1.x, turn); }
+          vPaint = vec4(k2.rgb, aPart > .5 && aPart < 1.5 ? k2.a : 0.);
+          // 2 : phares, 3 : feux arrière, 4 et 5 : gyrophare bleu et rouge, 6 : vitres du bus, lanternon. k1.w : 0 éteint, 1 allumé, 2 et 3 : éclat bleu ou rouge.
+          float on = min(k1.w, 1.);
+          vGlow = aPart < 1.5 ? -1. : aPart < 2.5 ? .25 + 2.6 * on : aPart < 3.5 ? .3 + .8 * on + 2.8 * k1.z
+            : aPart < 4.5 ? (abs(k1.w - 2.) < .5 ? 4. : .35) : aPart < 5.5 ? (abs(k1.w - 3.) < .5 ? 4. : .35) : .22 + 1.05 * on;`)
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          if (aWheel.w > .5) transformed = roll(transformed - aWheel.xyz, aWheel.w, k1.x, turn) + aWheel.xyz;
+          transformed += puffed * k3.z;`)
+        .replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z += k3.z > 0. ? .0018 : 0.;');
+      shader.fragmentShader = shader.fragmentShader
+        .replace('#include <common>', '#include <common>\nvarying float vGlow, vBurnt; varying vec4 vPaint, vInk;')
+        .replace('#include <color_fragment>', `#include <color_fragment>
+          // Carrosserie : faces avant. Liseré : faces arrière du même modèle, gonflé.
+          if (gl_FrontFacing == (vInk.a > 0.)) discard;
+          diffuseColor.rgb = mix(mix(diffuseColor.rgb, vPaint.rgb, vPaint.a), vec3(.011, .010, .010), vBurnt * .93);`)
+        .replace('outgoingLight = fogged(', 'if (vGlow >= 0. && vBurnt < .5) outgoingLight = diffuseColor.rgb * vGlow;\nif (vInk.a > 0.) outgoingLight = vInk.rgb;\noutgoingLight = fogged(');
+    };
+    mat.customProgramCacheKey = () => 'clan-traffic';
+    return mat;
+  }
+
+  private build(ids: AssetId[]): void {
+    const made = ids.map((id) => ({ id, ...this.shape(id) }));
+    const sum = (f: (g: BufferGeometry) => number) => made.reduce((n, m) => n + f(m.g), 0);
+    const mesh = this.mesh = new BatchedMesh(MAX_SLOTS, sum((g) => g.attributes.position.count), sum((g) => g.index!.count), this.body);
+    mesh.castShadow = mesh.receiveShadow = true;
+    mesh.frustumCulled = mesh.sortObjects = false;
+    mesh.layers.enable(REFLECT_LAYER);
+    for (const { id, g, shape } of made) {
+      shape.geometry = mesh.addGeometry(g);
+      this.shapes.set(id, shape);
+      g.dispose();
+    }
+    for (let i = 0; i < MAX_SLOTS; i++) mesh.setVisibleAt(mesh.addInstance(0), false);
+    this.group.add(mesh);
+  }
+
+  /** Fond un modèle en une géométrie : `aPart` dit ce que chaque sommet éclaire, `aWheel` autour de quoi il tourne. */
+  private shape(id: AssetId): { g: BufferGeometry; shape: Shape } {
+    const model = this.lib.model(id), [width, height, length] = ASSETS[id].size;
+    const pos: number[] = [], nor: number[] = [], uv: number[] = [], wheel: number[] = [], part: number[] = [], index: number[] = [];
+    const tint = this.lib.colors, lantern = model.nodes.get('neon');
+    // Le tri se fait par couleur : rouge = feu arrière, blanc chaud = phare, le reste brille sans changer.
+    const lampOf = (s: number, y: number, z: number): number => {
+      const [r, g, b] = [tint[s * 3], tint[s * 3 + 1], tint[s * 3 + 2]];
+      if (r > 0.6 && g < 0.2 && b < 0.2) return 3;
+      return r > 0.8 && g > 0.7 && b > 0.5 && z > 0 && !(lantern && y > height - 0.4) ? 2 : 6;
+    };
+    const v = new Vector3(), at = (name: string) => { const m = model.nodes.get(name); return m ? new Vector3().setFromMatrixPosition(m) : null; };
+    const swatch = (p: Part, i: number) => Math.floor(p.uv[i * 2 + 1] * 8) * 8 + Math.floor(p.uv[i * 2] * 8);
+    // Couleur de carrosserie : celle qui couvre le plus de surface.
+    const area = new Map<number, number>(), a = new Vector3(), b = new Vector3(), c = new Vector3();
+    for (const p of model.parts) if (!p.neon && !p.node) for (let i = 0; i < p.index.length; i += 3) {
+      a.fromArray(p.pos, p.index[i] * 3); b.fromArray(p.pos, p.index[i + 1] * 3).sub(a); c.fromArray(p.pos, p.index[i + 2] * 3).sub(a);
+      const s = swatch(p, p.index[i]);
+      area.set(s, (area.get(s) ?? 0) + b.cross(c).length());
+    }
+    const paint = [...area].sort((x, y) => y[1] - x[1])[0]?.[0] ?? -1;
+    const gyros = [at('gyro_bleu'), at('gyro_rouge')];
+    let radius = 0.33, legs = 0;
+    const split = model.parts.some((p) => p.node?.startsWith('roue'));
+    for (const p of model.parts) {
+      const base = pos.length / 3;
+      const found = split || p.neon ? null : findWheels(p);
+      const hub = new Vector3().setFromMatrixPosition(p.pivot), own = p.node?.startsWith('roue') ?? false;
+      const hinge = p.node === 'portiere' ? 3 : p.node === 'porte_arriere' ? 4 : p.node?.startsWith('pattes') ? (++legs % 2 ? 5 : 6) : 0;
+      if (own) radius = Math.max(0.2, hub.y);
+      else if (found?.wheels.length) radius = found.wheels[0].r;
+      for (let i = 0; i < p.pos.length / 3; i++) {
+        v.fromArray(p.pos, i * 3).applyMatrix4(p.pivot).toArray(pos, pos.length);
+        let kind = p.neon ? lampOf(swatch(p, i), v.y, v.z) : swatch(p, i) === paint ? 1 : 0;
+        if (p.neon && gyros[0] && gyros[1] && v.y > gyros[0].y - 0.2) kind = v.distanceTo(gyros[0]) < v.distanceTo(gyros[1]) ? 4 : 5;
+        part.push(kind);
+        v.fromArray(p.nor, i * 3).transformDirection(p.pivot).toArray(nor, nor.length);
+        uv.push(p.uv[i * 2], p.uv[i * 2 + 1]);
+        const w = found && found.of[i] >= 0 ? found.wheels[found.of[i]] : null;
+        if (own) wheel.push(hub.x, hub.y, hub.z, hub.z > 0 ? 1 : 2);
+        else if (hinge) wheel.push(hub.x, hub.y, hub.z, hinge);
+        else if (w) wheel.push(w.x, w.y, w.z, w.front ? 1 : 2);
+        else wheel.push(0, 0, 0, 0);
+      }
+      for (const i of p.index) index.push(base + i);
+    }
+    const g = new BufferGeometry();
+    for (const [name, list, size] of [['position', pos, 3], ['aSmooth', smooth(pos, nor), 3], ['normal', nor, 3], ['uv', uv, 2], ['aWheel', wheel, 4], ['aPart', part, 1], ['aObj', part.map(() => 0), 1]] as const) {
+      g.setAttribute(name, new BufferAttribute(new Float32Array(list), size));
+    }
+    g.setIndex(index);
+    g.computeBoundingSphere();
+    const heads = [at('phare_g'), at('phare_d')].map((p, i) => p ?? new Vector3((i ? -1 : 1) * width * 0.33, 0.65, length / 2));
+    const tails = heads.map((h) => new Vector3(h.x, h.y + 0.1, -length / 2));
+    const sirens = gyros.flatMap((p, i) => (p ? [{ at: p, blue: i === 0 }] : []));
+    return { g, shape: { geometry: 0, radius, length, width, heads, tails, sirens } };
+  }
+
+  update(list: readonly TrafficVehicle[], dt: number, camera: OrthographicCamera, fx: Fx): void {
+    const mesh = this.mesh;
+    if (!mesh) return;
+    this.mark++;
+    this.pools.begin();
+    const e = camera.matrixWorldInverse.elements;
+    const m = new Matrix4(), v = new Vector3();
+    let n = 0, cars = 0;
+    for (const car of list) {
+      const shape = this.shapes.get(car.model) ?? this.shapes.get('voiture_a');
+      if (!shape) continue;
+      let s = this.states.get(car.id);
+      if (!s) this.states.set(car.id, (s = { spin: 0, steer: 0, door: car.door ?? 0, rear: car.rear ?? 0, speed: car.speed, brake: 0, seen: 0, tint: null, tintKey: undefined }));
+      s.seen = this.mark;
+      if (dt > 0) {
+        s.spin = (s.spin + (car.speed * dt) / shape.radius) % (Math.PI * 2);
+        s.steer += ((car.steer ?? 0) - s.steer) * (1 - Math.exp(-dt * 10));
+        const slowing = car.braking ?? (Math.abs(car.speed) < 0.05 || (Math.abs(car.speed) - Math.abs(s.speed)) / dt < -0.8);
+        s.brake += ((slowing ? 1 : 0) - s.brake) * (1 - Math.exp(-dt * 14));
+        s.speed = car.speed;
+        const swing = 1 - Math.exp(-dt * 7);
+        s.door += ((car.door ?? 0) - s.door) * swing;
+        s.rear += ((car.rear ?? 0) - s.rear) * swing;
+      }
+      if (s.tintKey !== car.tint) { s.tintKey = car.tint; s.tint = car.tint ? new Color(car.tint) : null; }
+      // Le faisceau porte à 11 m devant : marge en conséquence.
+      const cx = e[0] * car.x + e[4] + e[8] * car.z + e[12], cy = e[1] * car.x + e[5] + e[9] * car.z + e[13];
+      if (cars >= MAX_VEHICLES || cx < camera.left - 14 || cx > camera.right + 14 || cy < camera.bottom - 14 || cy > camera.top + 14) continue;
+      const on = car.lights !== false && !car.burnt;
+      let flash = 0;
+      if (car.siren && !car.burnt) {
+        const cycle = (U.uTime.value * 1.7 + (car.id % 7) * 0.17) % 1;
+        const pulse = (t: number) => t < 0.12 || (t > 0.2 && t < 0.34);
+        flash = pulse(cycle) ? 2 : pulse((cycle + 0.5) % 1) ? 3 : 0;
+      }
+      m.makeRotationY(car.heading).setPosition(car.x, 0, car.z);
+      const rim = car.rim;
+      for (const ink of rim ? [0, U.uPx.value * (car.ink ?? 2.4)] : [0]) {
+        if ((ink === 0 && car.outlineOnly) || n >= MAX_SLOTS) continue;
+        mesh.setMatrixAt(n, m);
+        mesh.setGeometryIdAt(n, shape.geometry);
+        mesh.setVisibleAt(n, true);
+        this.data.set([
+          s.spin, s.steer, s.brake, flash || (on ? 1 : 0), s.tint?.r ?? 0, s.tint?.g ?? 0, s.tint?.b ?? 0, s.tint ? 1 : 0,
+          -DOOR * s.door, -REAR * s.rear, ink, car.burnt ? 1 : 0, rim?.[0] ?? 0, rim?.[1] ?? 0, rim?.[2] ?? 0, 0,
+        ], n * TEXELS * 4);
+        n++;
+      }
+      cars++;
+      if (car.outlineOnly || car.model === 'chien') continue;
+
+      const fxz = Math.sin(car.heading), fzz = Math.cos(car.heading);
+      // Un phare ne brille que vers qui lui fait face.
+      const toward = (fxz * e[2] + fzz * e[10]) * 1.36;
+      if (on) {
+        const reach = 11, mid = shape.length / 2 - 0.3 + reach / 2;
+        this.pools.push(car.x + fxz * mid, car.z + fzz * mid, car.heading, 0, 6.4, reach, 0, WHITE[0] * 0.3, WHITE[1] * 0.3, WHITE[2] * 0.3);
+        for (const h of shape.heads) {
+          v.copy(h).applyMatrix4(m);
+          const a = 0.12 + 0.88 * Math.max(0, toward);
+          fx.glow(v.x, v.y, v.z, 0.7, [WHITE[0] * 1.2, WHITE[1] * 1.2, WHITE[2] * 1.2], a);
+          fx.glow(v.x, v.y, v.z, 2.6, WHITE, a * 0.2);
+        }
+      }
+      const red = car.burnt ? 0 : (on ? 0.25 : 0) + s.brake * (car.lights === false ? 0 : 0.75);
+      if (red > 0.02) {
+        const back = shape.length / 2 + 0.5;
+        this.pools.push(car.x - fxz * back, car.z - fzz * back, car.heading, 0, 4.2, 3.4, 1, RED[0] * 0.24 * red, RED[1] * 0.24 * red, RED[2] * 0.24 * red);
+        for (const t of shape.tails) {
+          v.copy(t).applyMatrix4(m);
+          fx.glow(v.x, v.y, v.z, 0.5 + red * 0.35, [RED[0], RED[1], RED[2]], red * (0.1 + 0.9 * Math.max(0, -toward)));
+        }
+      }
+      if (flash) for (const g of shape.sirens) {
+        const lit = flash === (g.blue ? 2 : 3);
+        if (!lit) continue;
+        const c = g.blue ? BLUE : RED;
+        v.copy(g.at).applyMatrix4(m);
+        fx.glow(v.x, v.y, v.z, 1.4, [c[0] * 5, c[1] * 5, c[2] * 5], 1);
+        fx.glow(v.x, v.y + 0.2, v.z, 9, c, 0.22);
+        fx.light({ x: v.x, y: v.y + 0.9, z: v.z, c, power: 9, range: 14 });
+        this.pools.push(v.x, v.z, 0, 0, 13, 13, 1, c[0] * 0.4, c[1] * 0.4, c[2] * 0.4);
+      }
+    }
+    for (let i = n; i < this.shown; i++) mesh.setVisibleAt(i, false);
+    this.shown = n;
+    mesh.visible = n > 0;
+    if (n) this.texture.needsUpdate = true;
+    this.pools.end();
+    if (this.states.size > list.length) for (const [id, s] of this.states) if (s.seen !== this.mark) this.states.delete(id);
+  }
+
+  dispose(): void {
+    this.mesh?.dispose();
+    this.body.dispose();
+    this.pools.dispose();
+    this.poolMaterial.dispose();
+    this.texture.dispose();
+  }
+}

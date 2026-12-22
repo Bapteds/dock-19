@@ -1,0 +1,21 @@
+<!doctype html>
+<!-- Banc de mesure du rendu, développement seulement : `npm run dev`, puis /src/render/demo.html
+     Réglages : ?passants=120&vehicules=36&unites=30&qualite=haute&temps=pluie&lieu=150,57
+     Absent du jeu construit : seule index.html est une entrée de Vite. -->
+<html lang="fr">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="data:," />
+    <title>Clan, banc de rendu</title>
+    <style>
+      html, body { margin: 0; height: 100%; overflow: hidden; background: #0b0e14; }
+      #scene { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
+      #mesures { position: fixed; left: 12px; top: 12px; margin: 0; padding: 8px 10px; background: #0b0e14cc; color: #dfe6f2; font: 12px/1.5 ui-monospace, monospace; }
+    </style>
+  </head>
+  <body>
+    <canvas id="scene"></canvas>
+    <pre id="mesures"></pre>
+    <script type="module" src="./demo.ts"></script>
+  </body>
+</html>

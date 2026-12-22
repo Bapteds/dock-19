@@ -40,7 +40,10 @@ export class IsoCamera {
   private velocity = { x: 0, z: 0 };
   /** Vrai quand le suivi conduit `target` : `goal` ne sert plus. */
   private following = false;
+  /** Recul en plus quand on suit une voiture lancée, en mètres. */
+  private speedView = 0;
   private tour: { from: Vec2; to: Vec2; t: number } | null = null;
+  private widerGoal = 0;
   private time = 0;
   private basis = new Matrix4();
 
@@ -77,6 +80,7 @@ export class IsoCamera {
     if (this.following || this.tour) Object.assign(this.goal, this.target);
     this.following = false;
     this.tour = null;
+    this.widerGoal = 0;
     this.velocity.x = this.velocity.z = 0;
   }
   focus(pos: Vec2, instant = false): void {
@@ -94,8 +98,9 @@ export class IsoCamera {
   }
   endTour(): void { if (this.tour) this.release(); }
   /** Amène la vue vers `pos` sans à-coup, même si `pos` saute d'un homme à l'autre. */
-  follow(pos: Vec2, dt: number): void {
+  follow(pos: Vec2, dt: number, wider = 0): void {
     if (this.tour || dt <= 0) return;
+    this.widerGoal = wider;
     if (!this.following) { this.velocity.x = this.velocity.z = 0; this.following = true; }
     // Petits pas et tirs sur place ne font pas bouger l'image.
     const slack = this.view * FOLLOW_SLACK;
@@ -116,7 +121,7 @@ export class IsoCamera {
     this.target[axis] = aim + (change + temp) * decay;
   }
   /** Fige la vue sur place, par exemple en pause. */
-  hold(): void { if (this.following) this.release(); }
+  hold(): void { this.widerGoal = 0; if (this.following) this.release(); }
   shake(amount: number): void { this.trauma = Math.min(1, this.trauma + amount); }
 
   update(dt: number): void {
@@ -135,7 +140,8 @@ export class IsoCamera {
       this.target.x += (this.goal.x - this.target.x) * k;
       this.target.z += (this.goal.z - this.target.z) * k;
     }
-    this.view += (this.goalView + wide - this.view) * (1 - Math.exp(-dt * 9));
+    this.speedView += (this.widerGoal - this.speedView) * (1 - Math.exp(-dt * 1.6));
+    this.view += (this.goalView + wide + this.speedView - this.view) * (1 - Math.exp(-dt * 9));
     const goalYaw = Math.PI / 4 + (this.quarter * Math.PI) / 2;
     this.yaw += (goalYaw - this.yaw) * (1 - Math.exp(-dt * 8));
     this.trauma = Math.max(0, this.trauma - dt * 2.6);

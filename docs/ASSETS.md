@@ -109,11 +109,12 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | Identifiant | Cases x × z | Taille x × y × z (m) | Triangles max | Couverture | Nœuds obligatoires | Notes |
 |---|---|---|---|---|---|---|
 | `route_droite` | 4 × 8 | 4 × 0 × 8 | 60 | aucune | - | Route le long de X, bandes au milieu et aux bords. Surface à y=0, sans épaisseur. |
+| `rue_droite` | 4 × 8 | 4 × 0 × 8 | 60 | aucune | - | Rue neuve le long de X, ligne médiane décalée de 1 m, ligne de stationnement. Surface à y=0, sans épaisseur. |
 | `route_passage` | 3 × 8 | 3 × 0 × 8 | 60 | aucune | - | Même route, passage piéton (bandes parallèles à X). |
 | `route_croisement` | 8 × 8 | 8 × 0 × 8 | 60 | aucune | - | Croisement, sans marquage central. |
 | `trottoir` | 4 × 3 | 4 × 0,05 × 3 | 150 | aucune | - | Trottoir le long de X, bordure côté +Z. Dessus à y=0,05. |
 | `trottoir_coin` | 3 × 3 | 3 × 0,05 × 3 | 150 | aucune | - | Coin de trottoir, bordures côtés +Z et +X. |
-| `quai` | 4 × 2 | 4 × 1,6 × 2 | 200 | aucune | - | Bord de quai le long de X. Dessus à y=0, mur vertical côté +Z (l'eau) jusqu'à y=-1,6, bordure jaune usée, pneu de défense. L'eau est dessinée par le rendu à y=-1,2. |
+| `quai` | 4 × 3 | 4 × 1,6 × 3 | 200 | aucune | - | Bord de quai le long de X. Dessus à y=0, mur vertical côté +Z (l'eau) jusqu'à y=-1,6, bordure jaune usée, pneu de défense. L'eau est dessinée par le rendu à y=-1,2. |
 | `avenue_droite` | 4 × 12 | 4 × 0 × 12 | 80 | aucune | - | Avenue le long de X : axe double au milieu, bandes de stationnement à 2 m des bords. Surface à y=0. |
 | `avenue_passage` | 3 × 12 | 3 × 0 × 12 | 80 | aucune | - | Même avenue, passage piéton (bandes parallèles à X). |
 | `croisement_avenue` | 12 × 12 | 12 × 0 × 12 | 60 | aucune | - | Croisement de deux avenues, sans marquage central. |

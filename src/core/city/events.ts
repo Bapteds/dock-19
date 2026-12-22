@@ -40,6 +40,11 @@ interface Rule {
 // ---------------------------------------------------------------------------
 
 const sidewalk = (ctx: SimContext, streetId: StreetId): Site[] => ctx.map.streets[streetId].civilianSpawns.map((pos) => ({ streetId, pos }));
+/** Pour parler tranquillement : loin des guetteurs du gang, qui tireraient sur l'équipe pendant l'achat. */
+const quietSpots = (ctx: SimContext, streetId: StreetId): Site[] => {
+  const guards = ctx.state.mission?.units.filter((u) => u.faction === 'gang' && isStanding(u)) ?? [];
+  return sidewalk(ctx, streetId).filter(({ pos }) => !guards.some((u) => distance(u.pos, pos) <= ON_SITE));
+};
 const shopDoors = (ctx: SimContext, streetId: StreetId): Site[] => {
   const doors = ctx.map.shops.filter((s) => s.streetId === streetId).map((s) => ({ streetId, pos: s.door }));
   return doors.length ? doors : sidewalk(ctx, streetId);
@@ -201,7 +206,7 @@ const RULES: Record<StreetEventId, Rule> = {
     },
   },
   vendeur: {
-    sites: sidewalk,
+    sites: quietSpots,
     setup(ctx, mission, event) {
       if (!seller(ctx, mission, event, 'vendeur')) return false;
       event.item = createItem(ctx, weaponFor(ctx, event.streetId), null);
@@ -210,7 +215,7 @@ const RULES: Record<StreetEventId, Rule> = {
     outcome: sale,
   },
   indic: {
-    sites: sidewalk,
+    sites: quietSpots,
     setup: (ctx, mission, event) => closedCrate(mission, event.pos) !== null && seller(ctx, mission, event, 'indic'),
     outcome: sale,
   },
@@ -243,7 +248,7 @@ const raidSquad = (): EnemyId[] => Object.entries(POLICE.levels[0].squad).flatMa
 function policeArrives(ctx: SimContext, mission: MissionState, event: StreetEvent): void {
   const { state, map } = ctx;
   const { streetId, pos } = event;
-  if (!isFightTime(state, mission, pos, event)) return;
+  if (!isFightTime(state, mission, map.streets[streetId].captureZone, event)) return;
   const entries = map.streets[streetId].policeSpawns.filter((p) => isHidden(ctx, mission, p)).sort((a, b) => distance(a, pos) - distance(b, pos));
   const squad = raidSquad();
   if (!entries.length || room(ctx, mission, squad.length) < squad.length) return;

@@ -27,7 +27,7 @@ function start(ctx: SimContext): void {
   const open = map.streetIds.filter((id) => streets[id].owner === 'gang'
     && !(mission?.sortie && mission.kind !== 'sortie' && mission.streetId === id)
     // Pas sous les pieds de l'équipe : elle doit avoir le temps de choisir.
-    && !(town && teamDistance(town, rectCenter(map.streets[id].captureZone)) < CITY.events.spawnMin)
+    && !(town && teamDistance(town, rectCenter(map.streets[id].captureZone)) <= CITY.clash.playDistance)
     // La rue d'un chef encore debout ne tombe que face au joueur.
     && !map.districts.some((d) => d.bossStreet === id && !state.districts[d.id].bossBeaten)
     && gangs.some((gang) => gang !== streets[id].gang));
@@ -63,7 +63,7 @@ function bringIn(ctx: SimContext, mission: MissionState, clash: GangClash): void
   if (memo.clash_joue === true || time.now < Number(memo.clash_essai ?? 0)) return;
   const street = map.streets[streetId];
   const centre = rectCenter(street.captureZone);
-  if (teamDistance(mission, centre) > CITY.clash.playDistance || !isFightTime(ctx.state, mission, centre, clash)) return;
+  if (teamDistance(mission, centre) > CITY.clash.playDistance || !isFightTime(ctx.state, mission, street.captureZone, clash)) return;
   memo.clash_essai = time.now + RETRY;
 
   const cached = (p: { x: number; z: number }) => isHidden(ctx, mission, p);

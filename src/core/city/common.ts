@@ -1,8 +1,8 @@
 /** Outils communs aux événements et à la guerre : équipe, cachettes, camps, départs. */
 import { CITY, COMBAT, ENEMIES, STREETS, TRAFFIC } from '../../data';
 import { giveOrder } from '../combat';
-import { distance, isActive, toCell, unitById } from '../query';
-import type { AiRole, EnemyId, EntityId, GameState, GangId, Memo, MissionState, SimContext, StreetId, Unit, Vec2 } from '../types';
+import { distance, isActive, rectDistance, toCell, unitById } from '../query';
+import type { AiRole, CellRect, EnemyId, EntityId, GameState, GangId, Memo, MissionState, SimContext, StreetId, Unit, Vec2 } from '../types';
 import { isWalkable, lineOfSight, roomFor, spawnEnemy } from '../world';
 
 /** Pas entre deux contrôles : une demi-seconde suffit. */
@@ -22,8 +22,10 @@ export function teamDistance(mission: MissionState, p: Vec2): number {
   return best;
 }
 /** Une bagarre annoncée éclate quand l'équipe est assez près pour s'en mêler, sinon à la moitié du temps. */
-export function isFightTime(state: GameState, mission: MissionState, at: Vec2, { startedAt, endsAt }: { startedAt: number; endsAt: number }): boolean {
-  return state.time.now >= (startedAt + endsAt) / 2 || teamDistance(mission, at) <= CITY.events.spawnMin;
+export function isFightTime(state: GameState, mission: MissionState, zone: CellRect, { startedAt, endsAt }: { startedAt: number; endsAt: number }): boolean {
+  // Depuis le bord de la zone : dans une longue rue, la prise commencerait avant.
+  return state.time.now >= (startedAt + endsAt) / 2
+    || mission.units.some((u) => u.faction === 'equipe' && isActive(u) && rectDistance(u.pos, zone) <= CITY.events.spawnMin);
 }
 /** Aucun homme debout ne voit ce point. */
 export function isHidden(ctx: SimContext, mission: MissionState, p: Vec2): boolean {

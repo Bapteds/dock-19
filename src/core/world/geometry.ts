@@ -20,6 +20,8 @@ interface Grid {
   mission: MissionState | null;
   props: number;
   containers: number;
+  /** `memo.grille` : retraits en ville. Un retrait suivi d'un ajout ne change pas les longueurs. */
+  removals: number;
   w: number;
   d: number;
   cells: Uint8Array;
@@ -43,7 +45,8 @@ function gridOf(state: GameState, map: MapDef): Grid {
   const mission = state.mission;
   const props = mission ? mission.props.length : 0;
   const containers = mission ? mission.containers.length : 0;
-  if (cached && cached.map === map && cached.mission === mission && cached.props === props) {
+  const removals = mission ? Number(mission.memo.grille ?? 0) : 0;
+  if (cached && cached.map === map && cached.mission === mission && cached.props === props && cached.removals === removals) {
     if (cached.containers === containers) return cached;
     // Un corps se traverse : la plupart des ajouts ne changent rien.
     let solid = containers < cached.containers;
@@ -80,7 +83,7 @@ function gridOf(state: GameState, map: MapDef): Grid {
     }
   }
   const area: CellRect = mission ? mission.area : { cx: 0, cz: 0, w, d };
-  cached = { map, mission, props, containers, w, d, cells, zone: labelZones(cells, w, d, area) };
+  cached = { map, mission, props, containers, removals, w, d, cells, zone: labelZones(cells, w, d, area) };
   return cached;
 }
 

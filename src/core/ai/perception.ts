@@ -1,11 +1,11 @@
 /** Vue, ouïe et propagation de l'alerte. */
 import { AI, COMBAT, POLICE, WEAPONS } from '../../data';
-import { angleDelta, areHostile, clamp, distance, headingTo, isActive, unitById } from '../query';
+import { angleDelta, areHostile, clamp, distance, headingTo, inRect, isActive, unitById } from '../query';
 import { TICK_DT, type Unit, type Vec2 } from '../types';
 import { coverAgainst } from '../world';
 import {
-  LOOK_TICKS, type AiUnit, type Brain, alliesOf, bark, hold, knownThreats, num, reaction, remember, sees,
-  setPoint, setTask,
+  LOOK_TICKS, type AiUnit, type Brain, alliesOf, attacked, bark, contested, hold, inTown, knownThreats, num, reaction, remember, sees,
+  setPoint, setTask, tooFar,
 } from './common';
 
 /**
@@ -34,6 +34,11 @@ function enterCombat(b: Brain, u: AiUnit): void {
   memo.decideA = 0;
   memo.etapes = 0;
   memo.recule = false;
+  if (inTown(b)) {
+    memo.hostile = true;
+    memo.veille = false;
+    memo.rentre = false;
+  }
   setTask(u, null);
   for (const key of ['suite', 'fouille', 'but']) setPoint(u, key, null);
   ai.nextThinkTick = b.ctx.state.time.tick;
@@ -70,6 +75,30 @@ function endSummons(b: Brain): void {
   }
 }
 
+/**
+ * Ville : tant que personne ne se bat dans sa rue, un guetteur tient à l'œil qui passe, sans tirer.
+ * Entrer dans la zone à prendre, voler l'épicerie de sa rue ou l'attaquer rompt la trêve.
+ */
+function tolerates(b: Brain, u: AiUnit, o: Unit): boolean {
+  if (!inTown(b) || u.faction !== 'gang' || u.ai.mode === 'combat') return false;
+  // Sorti du quartier : l'affaire est close, sauf s'il tire de là-bas.
+  if (tooFar(b, u, o.pos) && !attacked(b, u)) return true;
+  if (u.ai.memo.hostile === true) return false;
+  if (alliesOf(b, u).some((a) => a.ai.mode === 'combat')) return false;
+  if (o.faction === 'police') return true;
+  const { mission } = b;
+  if (mission.kind !== 'sortie' && mission.streetId === u.ai.streetId) return false;
+  return !inRect(o.pos, b.ctx.map.streets[u.ai.streetId].captureZone);
+}
+/** Ville : ce que cette unité ne regarde même pas. */
+function ignores(b: Brain, u: AiUnit, o: Unit, d: number): boolean {
+  if (!inTown(b)) return false;
+  // La police cherche l'équipe, pas le gang qui se tient tranquille.
+  if (u.faction === 'police') return o.faction === 'gang' && o.ai?.mode !== 'combat';
+  // Il rentre chez lui après une poursuite : seul un ennemi tout proche, ou un assaut sur sa rue, l'arrête.
+  return u.ai.memo.rentre === true && d > AI.coverSearchRadius && !contested(b, u.ai.streetId);
+}
+
 /** Part du corps cachée à un guetteur : ce qui protège des balles protège aussi des regards. */
 function hidden(b: Brain, o: Unit, from: Vec2): number {
   const cover = coverAgainst(b.ctx.state, b.ctx.map, o.pos, from);
@@ -103,6 +132,7 @@ export function look(b: Brain, u: AiUnit): void {
   const dt = LOOK_TICKS * TICK_DT;
   let best: Unit | null = null;
   let bestScore = Infinity;
+  let bestTolerated = false;
   let gain = 0;
   for (const o of b.active) {
     if (!areHostile(u, o)) continue;
@@ -110,7 +140,7 @@ export function look(b: Brain, u: AiUnit): void {
     // Un homme qui court se remarque de loin.
     const running = o.action === 'course';
     const range = running ? COMBAT.vision.range : sight;
-    if (d > range) continue;
+    if (d > range || ignores(b, u, o, d)) continue;
     if (!alert && Math.abs(angleDelta(u.heading, headingTo(u.pos, o.pos))) > halfAngle) continue;
     if (!sees(b, u, o.pos)) continue;
     if (alert && !notices(b, u, o, d, halfAngle)) continue;
@@ -118,8 +148,11 @@ export function look(b: Brain, u: AiUnit): void {
     let score = d;
     if (u.faction === 'police' && o.faction !== 'equipe') score += AI.sightRange / 2;
     if (o.id === ai.memo.voit) score -= 2;
+    const tolerated = tolerates(b, u, o);
+    if (tolerated) score += COMBAT.vision.range;
     if (score < bestScore) {
       bestScore = score;
+      bestTolerated = tolerated;
       best = o;
     }
     const stealth = Math.max(0, 1 + AI.discretionPerLevel * o.stats.skills.discretion)
@@ -142,6 +175,14 @@ export function look(b: Brain, u: AiUnit): void {
     return;
   }
   ai.awareness = clamp(ai.awareness + gain * dt, 0, 100);
+  if (bestTolerated) {
+    if (ai.awareness < AI.suspiciousAt) return;
+    // Il se tourne vers l'intrus et ne le lâche plus des yeux, sans donner l'alerte.
+    ai.awareness = Math.min(ai.awareness, 99);
+    suspect(b, u, best.pos);
+    ai.memo.veille = true;
+    return;
+  }
   if (ai.awareness >= 100) {
     ai.memo.voitA = b.now;
     spot(b, u, best);
@@ -169,12 +210,29 @@ function hear(b: Brain, u: AiUnit, source: Vec2, noise: number, gunshot = false)
   if (d > reach || u.ai.mode === 'fuite') return;
   const blur = d / AI.coverSearchRadius;
   const { rng } = b.ctx;
+  if (inTown(b) && u.faction === 'gang') {
+    if (u.ai.memo.rentre === true) return;
+    u.ai.memo.veille = false;
+    // Ça se bat dans une autre rue : il tend l'oreille, mais ce n'est pas son affaire.
+    if (u.ai.mode !== 'combat' && !inRect(source, b.ctx.map.streets[u.ai.streetId].area)) {
+      suspect(b, u, source);
+      return;
+    }
+  }
   suspect(b, u, { x: source.x + rng.range(-blur, blur), z: source.z + rng.range(-blur, blur) });
   // La police veut voir avant de tirer.
   if (u.ai.mode === 'combat' || u.faction === 'police') return;
   u.ai.awareness = clamp(u.ai.awareness + AI.suspiciousAt * (1 - d / reach), 0, 100);
   // Un coup de feu ne laisse aucun doute : toute la garnison à portée d'oreille réagit, les plus proches d'abord.
   if (gunshot || u.ai.awareness >= 100) alarm(b, u, reaction(u) + (gunshot ? AI.thinkInterval * (d / reach) : 0));
+}
+
+/** Attaqué hors de sa rue : il répond sur place au lieu de rentrer. */
+function provoke(b: Brain, u: AiUnit, from: Vec2): void {
+  u.ai.memo.rentre = false;
+  setPoint(u, 'bruit', from);
+  u.ai.memo.bruitA = b.now;
+  alarm(b, u, reaction(u));
 }
 
 /** Lit les événements du pas précédent pour le gang et la police. */
@@ -186,6 +244,11 @@ export function listen(b: Brain): void {
       if (e.faction === 'equipe' && target?.faction === 'police') endSummons(b);
       for (const u of fighters) {
         if (u.id === e.shooterId) continue;
+        if (u.id === e.targetId && inTown(b) && u.faction === 'gang') {
+          // Pris pour cible en rentrant : il se retourne.
+          if (u.ai.memo.rentre === true) provoke(b, u, e.from);
+          u.ai.memo.attaqueA = b.now;
+        }
         // Un tir allié indique où se trouve l'ennemi, un tir ennemi d'où il vient.
         hear(b, u, e.faction === u.faction ? e.aim : e.from, e.noise, true);
       }
@@ -201,6 +264,7 @@ export function listen(b: Brain): void {
       u.ai.memo[`su${attacker.id}`] = b.now;
       setPoint(u, 'bruit', attacker.pos);
       u.ai.memo.bruitA = b.now;
+      if (inTown(b)) u.ai.memo.attaqueA = b.now;
       alarm(b, u, reaction(u));
     } else if (e.type === 'unit_down' || e.type === 'unit_died') {
       // Un compagnon s'écroule sous ses yeux.
@@ -222,6 +286,7 @@ export function listen(b: Brain): void {
 export function spreadAlert(b: Brain, u: AiUnit): void {
   for (const o of alliesOf(b, u)) {
     if (o.ai.mode === 'combat' || o.ai.mode === 'fuite' || pending(o)) continue;
+    if (o.ai.memo.rentre === true && !contested(b, o.ai.streetId)) continue;
     if (u.faction !== 'police' && distance(o.pos, u.pos) > AI.sightRange) continue;
     alarm(b, o, reaction(o));
   }

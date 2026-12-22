@@ -1,15 +1,16 @@
 /** La police : recherche, sommation, avance couverte par binômes, garde des barrages. */
-import { AI } from '../../data';
-import { distance, rectCenter } from '../query';
-import type { Vec2 } from '../types';
+import { AI, COMBAT } from '../../data';
+import { distance, inRect, rectCenter } from '../query';
+import { STREET_IDS, type Vec2 } from '../types';
 import {
-  type AiUnit, type Brain, alliesOf, getPoint, goTo, hold, knownThreats, num, pickCover, setPoint,
+  type AiUnit, type Brain, act, alliesOf, getPoint, goTo, hold, inTown, knownThreats, num, pickCover, sees, setPoint,
 } from './common';
 import { fight, search } from './fight';
 import { keepTrack, spreadAlert } from './perception';
 
 export function thinkPolice(b: Brain, u: AiUnit): void {
   const { ai } = u;
+  if (goHome(b, u)) return;
   const post = roadblock(b, u);
   if (ai.mode === 'combat') {
     if (!keepTrack(b, u)) {
@@ -32,6 +33,24 @@ export function thinkPolice(b: Brain, u: AiUnit): void {
   patrol(b, u);
 }
 
+/** Ville : plus personne n'est recherché et plus personne ne se bat, la patrouille s'en va. */
+function goHome(b: Brain, u: AiUnit): boolean {
+  if (!inTown(b) || b.ctx.state.police.level > 0) return false;
+  if (b.units.some((o) => o.faction === 'police' && o.ai.mode === 'combat')) return false;
+  const watched = (p: Vec2) => b.active.some((o) => o.faction === 'equipe' && distance(o.pos, p) <= COMBAT.vision.range && sees(b, o, p));
+  let to = getPoint(u, 'depart');
+  // Il ne s'évapore pas sous les yeux de l'équipe : l'accès le plus proche hors de vue, sinon le plus proche.
+  if (!to || (distance(u.pos, to) <= AI.coverSearchRadius && watched(to))) {
+    const all = STREET_IDS.flatMap((id) => b.ctx.map.streets[id].policeSpawns);
+    const hidden = all.filter((p) => !watched(p));
+    to = (hidden.length ? hidden : all).reduce((p, q) => (distance(q, u.pos) < distance(p, u.pos) ? q : p));
+    setPoint(u, 'depart', to);
+  }
+  u.ai.mode = 'calme';
+  act(b, u, { type: 'fuir', to: { ...to } });
+  return true;
+}
+
 /** Position signalée par la radio : dernier contact, dernier bruit, dernier corps, sinon le cœur de la mission. */
 function dispatch(b: Brain, u: AiUnit): Vec2 {
   const own = u.ai.lastSeen;
@@ -40,6 +59,12 @@ function dispatch(b: Brain, u: AiUnit): Vec2 {
   const noise = getPoint(u, 'bruit');
   if (noise) return noise;
   const { mission } = b;
+  if (inTown(b)) {
+    // Le lieu signalé à l'arrivée, s'il est dans la rue de l'équipe et pas devant sa planque.
+    const { home } = u.ai;
+    const street = b.ctx.map.streets[mission.streetId];
+    return inRect(home, street.area) && !inRect(home, mission.exitZone) ? { ...home } : rectCenter(street.captureZone);
+  }
   const bodies = mission.containers.filter((c) => c.kind === 'corps');
   if (bodies.length) {
     const c = bodies[bodies.length - 1].cell;
@@ -73,7 +98,9 @@ function patrol(b: Brain, u: AiUnit): void {
     search(b, u);
     return;
   }
-  const points = b.ctx.map.streets[b.mission.streetId].patrol;
+  // En ville, elle suit l'équipe de rue en rue et longe aussi les trottoirs.
+  const street = b.ctx.map.streets[b.mission.streetId];
+  const points = inTown(b) ? [...street.patrol, ...street.civilianSpawns] : street.patrol;
   if (!points.length || b.now < num(u, 'guetA')) return;
   const step = num(u, 'ronde', u.id) % points.length;
   if (!goTo(b, u, points[step], false)) return;
@@ -88,6 +115,11 @@ function roadblock(b: Brain, u: AiUnit): Vec2 | null {
   const props = b.mission.props.filter((p) => p.asset === 'barrage_police');
   const mine = props.find((p) => p.id === u.ai.memo.barrage);
   if (mine) return rectCenter(mine.rect);
+  if (inTown(b) && typeof u.ai.memo.barrage === 'number') {
+    // Barrage retiré : il redevient disponible.
+    u.ai.memo.barrage = null;
+    setPoint(u, 'poste', null);
+  }
   if (!props.length || u.ai.mode === 'combat') return null;
   const squad = b.units.filter((o) => o.faction === 'police');
   const guards = squad.filter((o) => typeof o.ai.memo.barrage === 'number');

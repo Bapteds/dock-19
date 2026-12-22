@@ -1,5 +1,5 @@
 /** Jauge de recherche et arrivées de la police. */
-import { AI, POLICE } from '../../data';
+import { AI, MISSIONS, POLICE } from '../../data';
 import { clamp, isActive, unitById } from '../query';
 import type { EventOf, GameEvent, GameState, MissionState, PoliceState, SimContext } from '../types';
 import { addProp, countFaction, spawnGroup, squadList } from './spawn';
@@ -77,7 +77,8 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
   // Une patrouille en route ne fait pas demi-tour : la jauge ne baisse qu'après son passage.
   const coming = typeof mission?.memo.police_a === 'number';
   if (police.heat > 0 && !coming && police.unseenFor >= POLICE.decay.unseenDelay) {
-    const rate = mission ? POLICE.decay.perSecondMission : POLICE.decay.perSecondHideout;
+    const rate = !mission ? POLICE.decay.perSecondHideout
+      : mission.kind === 'sortie' ? MISSIONS.sortie.heatDecay : POLICE.decay.perSecondMission;
     addHeat(ctx, -rate * ctx.dt, 'baisse');
   }
 }
@@ -96,12 +97,15 @@ function seenByPolice(state: GameState, mission: MissionState): boolean {
 export function stepPolice(ctx: SimContext, mission: MissionState): void {
   const { memo } = mission;
   const level = ctx.state.police.level;
-  if (mission.stage === 'approche') return;
+  // En ville, la patrouille passe même au calme : elle cherche l'équipe.
+  if (mission.stage === 'approche' && !mission.sortie) return;
   const data = POLICE.levels.find((l) => l.level === level);
   if (!data) {
     // Recherche retombée : la patrouille en route fait demi-tour.
     memo.police_a = null;
     memo.police_niveau = 0;
+    // En ville, la prochaine recherche repart à neuf.
+    if (mission.sortie) for (const l of POLICE.levels) delete memo[`police_vagues_${l.level}`];
     return;
   }
   const usedKey = `police_vagues_${level}`;
@@ -118,19 +122,33 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
   }
   memo.police_niveau = level;
   if (typeof memo.police_a !== 'number' || mission.elapsed < memo.police_a) return;
-  memo.police_a = null;
-  if (used >= data.maxWaves) return;
-  memo[usedKey] = used + 1;
+  if (used >= data.maxWaves) {
+    memo.police_a = null;
+    return;
+  }
 
   const street = ctx.map.streets[mission.streetId];
-  const missing = (asset: 'voiture_police' | 'barrage_police', wanted: number) =>
-    wanted - mission.props.filter((p) => p.asset === asset).length;
+  // En balade, ils viennent là où est l'équipe ; sinon, là où elle a agi.
+  const lead = mission.kind === 'sortie' ? mission.units.find((u) => u.faction === 'equipe' && isActive(u)) : null;
+  const crime = lead ? { ...lead.pos } : { x: Number(memo.lieu_x), z: Number(memo.lieu_z) };
+  if (mission.sortie) {
+    // En ville, une patrouille qui ne trouve pas d'entrée hors de vue attend, sans que la vague soit perdue.
+    if (!spawnGroup(ctx, mission, squad, 'police', street.policeSpawns, data.cars, crime, 'police')) return;
+  }
+  memo.police_a = null;
+  memo[usedKey] = used + 1;
+
+  /** Seulement ceux de cette rue : en ville, les voitures d'une autre rue peuvent encore être là. */
+  const missing = (asset: 'voiture_police' | 'barrage_police', wanted: number) => {
+    const slots = asset === 'voiture_police' ? street.policeCarSlots : street.roadblockSlots;
+    return wanted - mission.props.filter((p) => p.asset === asset
+      && slots.some((s) => s.rect.cx === p.rect.cx && s.rect.cz === p.rect.cz)).length;
+  };
   let cars = missing('voiture_police', data.cars);
   for (const slot of street.policeCarSlots) if (cars > 0 && addProp(ctx, mission, 'voiture_police', slot)) cars--;
   let blocks = missing('barrage_police', data.roadblocks);
   for (const slot of street.roadblockSlots) if (blocks > 0 && addProp(ctx, mission, 'barrage_police', slot)) blocks--;
 
   // Une seule voiture = un seul côté : l'autre reste ouvert pour fuir.
-  const crime = { x: Number(memo.lieu_x), z: Number(memo.lieu_z) };
-  spawnGroup(ctx, mission, squad, 'police', street.policeSpawns, data.cars, crime, 'police');
+  if (!mission.sortie) spawnGroup(ctx, mission, squad, 'police', street.policeSpawns, data.cars, crime, 'police');
 }

@@ -63,6 +63,18 @@ function grunt(s: Sketch, at: number, pitch: number, gain: number, length: numbe
   s.tone({ at, from: pitch * 1.25, to: pitch * 0.8, sweep: length * 0.6, gain: gain * 0.4, attack: 0.012, hold: length * 0.3, decay: length * 0.25, shape: 'scie' });
 }
 
+/** `weight` : 1 en marche, plus en course. */
+function footstep(s: Sketch, weight: number): void {
+  s.tone({ from: around(150, 0.12), to: around(78, 0.1), sweep: 0.012, gain: 0.5 * weight, decay: 0.014, attack: 0.002 });
+  s.noise({ gain: 0.6, attack: 0.002, decay: 0.009, filter: 'bp', from: around(950, 0.2), to: 500, sweep: 0.02, q: 0.8 });
+  // Eau : bouffée douce, puis une ou deux gouttes qui retombent.
+  s.noise({ at: 0.012, gain: 0.3 * weight, attack: 0.012, decay: around(0.02, 0.3), filter: 'bp', from: around(3400, 0.2), to: 2000, sweep: 0.05, q: 0.7 });
+  for (let i = 0; i < 2; i++) {
+    const f = rand(1300, 2400);
+    s.tone({ at: rand(0.05, 0.12), from: f, to: f * 1.4, sweep: 0.015, gain: rand(0.02, 0.09), decay: 0.006 });
+  }
+}
+
 export const SOUNDS = {
   // --- Tirs ------------------------------------------------------------------
   // Le corps est saturé d'abord, l'attaque est posée par-dessus : elle reste la crête du son.
@@ -229,6 +241,10 @@ export const SOUNDS = {
     s.noise({ gain: 0.14, attack: 0.02, hold: 0.3, decay: 0.05, filter: 'bp', from: f * 1.2, q: 3 });
   }, { priority: 3, wet: 0.5, gap: 1.5 }),
 
+  /** Talon amorti, semelle, puis un peu d'eau chassée. */
+  pas: def(0.2, 0.1, (s) => footstep(s, 1), { variants: 8, rate: 32000, priority: 0, wet: 0.06, jitter: 0.07, gap: 0.05 }),
+  pas_course: def(0.24, 0.15, (s) => footstep(s, 1.6), { variants: 8, rate: 32000, priority: 0, wet: 0.08, jitter: 0.07, gap: 0.05 }),
+
   // --- Molotov ---------------------------------------------------------------------
   lancer: def(0.4, 0.34, (s) => {
     s.noise({ gain: 1, attack: 0.08, decay: 0.07, filter: 'bp', from: 500, to: 1300, sweep: 0.1, q: 1.2 });
@@ -256,6 +272,14 @@ export const SOUNDS = {
       clack(s, t + 0.012, 1300, g * 0.4);
     }
   }, { priority: 3, wet: 0.35, gap: 0.5 }),
+  /** Porte de la planque : pêne, puis battant de métal, étouffé. */
+  porte: def(0.8, 0.3, (s) => {
+    clack(s, 0, 1400, 0.4);
+    s.noise({ at: 0.05, gain: 0.12, attack: 0.12, hold: 0.05, decay: 0.05, filter: 'bp', from: 380, to: 520, sweep: 0.2, q: 5 });
+    thud(s, 0.32, 74, 1, 0.07);
+    s.modes(0.32, [[236, 0.3, 0.09], [521, 0.16, 0.06]]);
+    clack(s, 0.36, 1050, 0.3);
+  }, { priority: 3, wet: 0.2, gap: 0.5 }),
   freinage: def(1.1, 0.34, (s) => {
     const f = rand(850, 1050);
     s.noise({ gain: 0.8, attack: 0.12, hold: 0.35, decay: 0.08, filter: 'bp', from: f * 1.25, to: f * 0.85, sweep: 0.4, q: 9 });

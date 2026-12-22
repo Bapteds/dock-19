@@ -8,6 +8,8 @@ const ELEVATION = (43 * Math.PI) / 180;
 const DISTANCE = 130;
 const ZOOM_MIN = 11;
 const ZOOM_MAX = 62;
+/** En ville, on recule assez pour voir les trois rues. */
+export const CITY_ZOOM_MAX = 84;
 /** Suivi : temps de réponse en secondes, vitesse maximale en m/s, jeu toléré en part de la hauteur visible. */
 const FOLLOW_TIME = 0.5;
 const FOLLOW_SPEED = 34;
@@ -29,6 +31,7 @@ export class IsoCamera {
   readonly up = new Vector3();
   private goal = { x: 8, z: 9 };
   private goalView = 26;
+  private zoomMax = ZOOM_MAX;
   private quarter = 0;
   private yaw = Math.PI / 4;
   private width = 1;
@@ -53,9 +56,13 @@ export class IsoCamera {
   zoom(delta: number): void {
     // Accepte des crans (±1) comme des deltas de molette bruts (±100).
     const steps = Math.abs(delta) > 10 ? delta / 100 : delta;
-    this.goalView = clamp(this.goalView * Math.exp(-clamp(steps, -4, 4) * 0.14), ZOOM_MIN, ZOOM_MAX);
+    this.goalView = clamp(this.goalView * Math.exp(-clamp(steps, -4, 4) * 0.14), ZOOM_MIN, this.zoomMax);
   }
-  setView(view: number): void { this.goalView = clamp(view, ZOOM_MIN, ZOOM_MAX); }
+  setView(view: number): void { this.goalView = clamp(view, ZOOM_MIN, this.zoomMax); }
+  setCity(city: boolean): void {
+    this.zoomMax = city ? CITY_ZOOM_MAX : ZOOM_MAX;
+    this.setView(this.goalView);
+  }
   /** dx > 0 : la vue part vers la droite ; dy > 0 : vers le bas de l'écran. */
   pan(dx: number, dy: number): void {
     const m = this.view / this.height;

@@ -15,45 +15,55 @@ Chances de toucher, tireur de niveau 5, à découvert / accroupi derrière une c
 | Fusil à pompe, par plomb | 62 / 31 / 18 % | 41 / 19 / 11 % | hors de portée |
 | Pistolet-mitrailleur, par balle | 38 / 17 / 10 % | 28 / 11 / 6 % | 10 / 3 / 3 % |
 
-Victoires, vrai moteur, 300 parties par case (marge d'environ 5 points). Les robots jouent moins bien qu'un humain qui utilise la pause.
+Victoires, vrai moteur, 200 à 240 parties par case, sur des graines non utilisées pour régler (marge d'environ 6 points). Les robots jouent moins bien qu'un humain qui utilise la pause. « Prudent » : retraite dès qu'un tiers de l'équipe est tombé, comptée comme une défaite.
 
-| Prise | Rush | Couverture | Couverture + angles |
-|---|---|---|---|
-| Acacias, 3 hommes de départ | 32 % | 69 % | 63 % |
-| Acacias, 4 hommes | 56 % | 89 % | 89 % |
-| Moulin, 5 hommes, tir 6-7 | 21 % | 73 % | 70 % |
-| Gare, 6 hommes, tir 7-9, 2 gilets | 7 % | 66 % | 70 % |
+| Action | Rush, menu | Couvert, menu | Couvert, ville | Prudent, menu / ville | Morts prudent, menu / ville |
+|---|---|---|---|---|---|
+| Acacias à 3 | 33 % | 64 % | 71 % | 48 / 55 % | 0,40 / 0,32 |
+| Acacias à 4 | 58 % | 88 % | 97 % | 86 / 94 % | 0,30 / 0,11 |
+| Moulin à 5 | 28 % | 70 % | 85 % | 67 / 70 % | 0,66 / 1,34 |
+| Gare à 6 | 10 % | 69 % | 79 % | 66 / 69 % | 0,99 / 1,18 |
+| Défense Acacias à 3 | | 68 % | 48 % | | |
+| Défense Acacias à 4 | | 97 % | 86 % | | |
+| Défense Moulin à 5 | | 68 % | 64 % | | |
+| Défense Gare à 6 | | 82 % | 83 % | | |
 
-- Défenses, robot à couvert : Acacias 69 % à 3 et 94 % à 4, Moulin 76 % à 5, Gare 85 % à 6. Durée 35 à 45 s.
-- Un gang qui craque annule les vagues suivantes. Les deux vagues arrivent donc à 14 s d'écart : plus espacées, la seconde ne vient presque jamais. Des vagues plus grosses rendent la défense plus facile, car le moral casse plus vite.
-- Prudent (retraite dès qu'un tiers de l'équipe est tombé, blessés portés), hommes à terre / morts par mission : Acacias à 4 0,54 / 0,28, Moulin 1,13 / 0,72, Gare 1,62 / 1,15. Aucun mort dans les victoires.
-- Partie entière simulée : 0,47 homme à terre et 0,32 mort par mission.
-- Braquage à 3 : 97 % en jouant proprement, sortie en 59 s, police croisée dans 9 % des cas. En traînant 40 s de plus : 83 %, police dans 98 % des cas, niveau 2 dans 76 %, 0,44 mort.
+- Braquage à 3 : 97 % au menu ; en ville 95 % en neutralisant d'abord le guetteur depuis un abri, 82 % en fonçant.
+- Hors cible : défense d'Acacias à 4 trop facile au menu, à 3 trop dure en ville ; prise du Moulin trop facile en ville.
+- **Piège de mesure** : l'IA cadence ses décisions sur `u.id`. Selon le reste de la division par 4 du premier identifiant, un même cas varie de 31 à 62 %. Toujours moyenner sur 4 décalages de `nextId`. Les tableaux d'avant la ville ouverte ne le faisaient pas.
+- Un gang qui craque annule les vagues suivantes : des vagues plus grosses ou plus espacées ne rendent pas la défense plus dure.
+
+## Ville
+- Balade sans provoquer, jauge à 0 : aucun mort sur 160 parties. 2 à 3 passants dans un rayon de 25 m.
+- Jauge à 50, équipe de départ : rentrer dès l'annonce sauve toujours tout le monde ; rentrer en voyant la police, 78 % sans homme à terre ; se cacher, 46 %. Ne rien faire tue l'équipe. Se cacher reste donc sous la cible de 7 sur 10.
+- De 50 à 15, la jauge met environ 85 s hors de vue en ville, 2 min à la planque.
+- Guetteurs : 2, 2 et 3 selon la rue, de retour après 4 min. Le reste du gang sort 8,5 s après l'entrée dans la zone. Un gang ne poursuit pas à plus de 28 m du centre de sa zone.
 
 ## Économie
 - Gains moyens d'une victoire : épicerie 725 $, Acacias 300 $, Moulin 470 $, Gare 670 $. Défenses : 115 à 165 $.
+- Revenu par minute sur 30 min, missions seules : menu 237 $, ville 217 $, braquages et caisses enchaînés sans rentrer 230 $ (1,4 mort contre 0,3 au menu), caisses seules 22 $, attente dehors 0 $.
+- Une tournée complète des caisses de rue donne environ 330 $ et 80 matériaux en 96 s, avec 0,2 mort. Elles reviennent toutes les 15 min.
 - Coûts : dortoir 595, 1 041 puis 1 822 $ ; recrue 300 à 490 $ ; paie d'environ 58 $ par homme toutes les 10 min.
 - Passif avec 3 rues, garage et bar au niveau 1 : 37 $ par minute, contre 35 $ de paies pour 6 hommes.
-- Nuit de 8 h à 50 %, tout conquis : 9 900 $ avec les business au niveau 3, 15 700 $ au niveau 10 (avant : 21 900 et 34 000 $). C'est environ un tiers de tout ce qui reste à acheter, et cela ne donne ni objets ni jalons.
+- Nuit de 8 h à 50 %, tout conquis : 9 900 $ avec les business au niveau 3, 15 700 $ au niveau 10 (avant : 21 900 et 34 000 $). Tout améliorer au maximum coûte environ 25 000 $ : la première nuit en paie 40 %, sans donner ni objets ni jalons.
 
 ## Rythme estimé
-60 parties simulées, économie comprise, temps humains supposés (pause, préparation, bilan). Médianes. À refaire avec la ville ouverte.
+64 parties simulées par mode, temps humains supposés (pause, préparation, bilan). Médianes en minutes.
 
-| Minute | Événement |
-|---|---|
-| 4 | Premier braquage, dortoir 2 aussitôt |
-| 8-9 | Deuxième braquage, 4e homme, atelier |
-| 12 | Rue des Acacias, dortoir 3 |
-| 15-17 | Infirmerie, garage |
-| 18-20 | Rue du Moulin, bar |
-| 25 | Première contre-attaque repoussée |
-| 30 | 6 jalons, 5 hommes, 1 à 2 rues |
-
-Il manque au plus 313 $ pour l'achat le moins cher dans 9 cas sur 10 : moins d'un braquage.
+| Événement | Ville | Menu |
+|---|---|---|
+| Premier braquage, dortoir 2 | 4 | 4 |
+| Rue des Acacias | 11 | 11 |
+| Garage | 12-13 | 14-15 |
+| Rue du Moulin | 22 | 18 |
+| Première défense gagnée | 22 | 25 |
+| Jalons à 30 min (moyenne) | 5,8 | 6,2 |
+| Attente cumulée sur la partie | 3 min | 7 min |
+| Morts par mission | 0,36 | 0,14 |
 
 ## Les 5 leviers à bouger en premier
 1. **Une rue trop dure ou trop facile** : `streets.json`, `gang`. Un homme de plus ou de moins change beaucoup le résultat.
 2. **Le gang fuit trop tôt ou trop tard** : `moraleWeight` dans `enemies.json`. Le mitrailleur (7) règle surtout la Gare. Ne pas baisser `frappe` sous 16 : deux chutes ne suffiraient plus aux Acacias, et le taux perd 10 à 20 points.
 3. **Rush trop rentable** : `combat.json`, `hit.targetCrouched` (-0,1). Plus bas, il protège qui est à l'abri, donc punit la charge. `ai.awarenessPerSecond` la punit aussi, mais gêne tout le monde.
-4. **Police trop présente en prise de rue** : `police.json`, `heat.shot` (0,35). Elle pèse sur les combats longs, donc sur le joueur prudent.
+4. **Police trop présente en prise de rue** : `police.json`, `heat.shot` (0,32). Elle pèse sur les combats longs, donc sur le joueur prudent.
 5. **Progression trop lente** : `loot.json`, `coffre_fort`, puis `braquage.cooldown` (120 s) et `recruits.costBase` (240).

@@ -1,0 +1,23 @@
+# Lancé par scripts/deploy.sh, qui fournit CLAN_TAG et CLAN_PORT.
+name: clan-web
+services:
+  web:
+    image: clan-web:${CLAN_TAG:?CLAN_TAG manque}
+    pull_policy: never
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${CLAN_PORT:?CLAN_PORT manque}:8080"
+    mem_limit: 128m
+    cpus: 0.5
+    pids_limit: 64
+    read_only: true
+    tmpfs:
+      - /tmp:size=32m,mode=1777
+    cap_drop: [ALL]
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: 5m
+        max-file: "2"

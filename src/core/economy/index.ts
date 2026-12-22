@@ -32,11 +32,8 @@ export function initEconomy(ctx: SimContext): void {
 export function stepEconomy(ctx: SimContext): void {
   const { state } = ctx;
   stepProduction(ctx);
+  countLostStreets(ctx); // avant `stepMission`, qui règle les défenses
   stepMission(ctx);
-  // Une défense perdue est comptée par `settleMission`, qui voit aussi `extract`.
-  if (state.phase === 'planque') {
-    for (const event of ctx.events) if (event.type === 'street_lost') state.stats.rues_perdues++;
-  }
   stepHealing(ctx);
   stepPayday(ctx);
   if (state.time.now >= state.nextRecruitRefreshAt) {
@@ -45,6 +42,20 @@ export function stepEconomy(ctx: SimContext): void {
   }
   if (state.phase === 'planque') ensurePlayable(ctx);
   stepMilestones(ctx);
+}
+
+/**
+ * Rues perdues sans combattre, en planque ou en balade. Une défense perdue est comptée ailleurs, là où `extract` se
+ * voit aussi : `settleActions` en ville, `settleMission` pour une mission lancée du menu.
+ */
+function countLostStreets({ state, events }: SimContext): void {
+  const sortie = state.mission?.sortie;
+  if (state.phase !== 'planque' && !sortie) return;
+  for (const event of events) {
+    if (event.type !== 'street_lost') continue;
+    const fought = sortie?.actions.some((a) => a.kind === 'defense' && a.streetId === event.streetId && !a.settled);
+    if (!fought) state.stats.rues_perdues++;
+  }
 }
 
 /** Retire un prix. Rend false sans rien changer si c'est trop cher. Seule porte de sortie des ressources. */

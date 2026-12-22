@@ -6,7 +6,7 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Frame, GameApi, UiSound } from '../app/api';
-import type { Command, EntityId, GameState, MilestoneId, ActionKind, MissionState, StreetId } from '../core/types';
+import type { Command, EntityId, GameState, MilestoneId, MissionKind, MissionState, StreetId } from '../core/types';
 
 export type PanelId = 'ville' | 'planque' | 'hommes' | 'stock' | 'jalons';
 export const PANEL_ORDER: PanelId[] = ['ville', 'planque', 'hommes', 'stock', 'jalons'];
@@ -20,7 +20,7 @@ export interface ModalSpec {
   dismissable?: boolean;
   wide?: boolean;
 }
-export interface Prep { kind: ActionKind; streetId: StreetId }
+export interface Prep { kind: MissionKind; streetId: StreetId }
 
 export interface LocalState {
   screen: 'chargement' | 'menu' | 'jeu';

@@ -1,10 +1,10 @@
 {
   "maxLevel": 2,
   "levels": [
-    { "level": 1, "threshold": 20, "squad": { "agent": 2 }, "cars": 1, "roadblocks": 0, "arrivalDelay": 28, "waveInterval": 75, "maxWaves": 1 },
-    { "level": 2, "threshold": 45, "squad": { "agent": 2, "agent_pompe": 2 }, "cars": 2, "roadblocks": 2, "arrivalDelay": 25, "waveInterval": 70, "maxWaves": 3 }
+    { "level": 1, "threshold": 20, "squad": { "agent": 2 }, "cars": 1, "roadblocks": 0, "arrivalDelay": 34, "waveInterval": 75, "maxWaves": 1 },
+    { "level": 2, "threshold": 45, "squad": { "agent": 2, "agent_pompe": 2 }, "cars": 2, "roadblocks": 2, "arrivalDelay": 34, "waveInterval": 70, "maxWaves": 3 }
   ],
-  "heat": { "shot": 0.35, "civilianShotMult": 2, "gangDeath": 2, "policeDeath": 12, "civilianDeath": 18, "witness": 5, "heistStart": 5 },
-  "decay": { "unseenDelay": 8, "perSecondMission": 0.6, "perSecondHideout": 0.2, "levelDownMargin": 5 },
+  "heat": { "shot": 0.32, "civilianShotMult": 2, "gangDeath": 1.5, "policeDeath": 12, "civilianDeath": 18, "witness": 5, "heistStart": 5 },
+  "decay": { "unseenDelay": 8, "perSecondMission": 0.6, "perSecondHideout": 0.3, "levelDownMargin": 5 },
   "bribe": { "costBase": 100, "costPerHeat": 5, "heatRemoved": 25 }
 }

@@ -5,11 +5,12 @@ import {
 } from 'three';
 import type { Frame, Renderer } from '../app/api';
 import { cellCenter, distance, inRect, itemById, rectCenter, unitById } from '../core/query';
+import { STREET_IDS } from '../core/types';
 import type { Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Unit, Vec2 } from '../core/types';
 import { getMap } from '../core/world';
-import { ASSETS, GEAR, HIDEOUT, WEAPONS } from '../data';
+import { ASSETS, GEAR, HIDEOUT, MISSIONS, WEAPONS } from '../data';
 import { loadLibrary, type Library } from './assets';
-import { IsoCamera } from './camera';
+import { CITY_ZOOM_MAX, IsoCamera } from './camera';
 import { Characters, clipFor, shown } from './characters';
 import { City, Merger, type Placed } from './city';
 import { Fx } from './fx';
@@ -29,6 +30,12 @@ const LEAD = 0.7;
 /** L'ouverture reste sur un mort pendant ce temps, puis tant qu'il est à fouiller près de l'équipe. */
 const DEATH_OPEN = 3.5;
 const BODY_REACH = 14;
+/** Ouverture d'un toit : durée, attente avant de refermer (en secondes), largeur du bord qui balaie la pièce (part du trajet). */
+const ROOF_TIME = 0.6;
+const ROOF_HOLD = 0.3;
+const ROOF_SOFT = 0.35;
+/** Zone d'une rue du gang en balade : pleine à cette distance de l'équipe, éteinte à `MISSIONS.sortie.actionRange`. */
+const ZONE_NEAR = 28;
 
 export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats(): RenderStats } {
   const gl = new WebGLRenderer({ canvas, antialias: false, powerPreference: 'high-performance', stencil: false });
@@ -128,17 +135,19 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   const objectiveSpot = (mission: NonNullable<Frame['state']['mission']>): Vec2 =>
     rectCenter(mission.kind === 'braquage' ? map.heist.interior : mission.captureZone ?? map.streets[mission.streetId].captureZone);
 
-  function startMissionView(mission: NonNullable<Frame['state']['mission']>): void {
+  function startMissionView(mission: NonNullable<Frame['state']['mission']>, fromHideout: boolean): void {
     const team = mission.units.filter((u) => u.faction === 'equipe' && u.life !== 'parti' && u.life !== 'mort');
     const c = team.length
       ? { x: team.reduce((s, u) => s + u.pos.x, 0) / team.length, z: team.reduce((s, u) => s + u.pos.z, 0) / team.length }
       : rectCenter(mission.area);
-    iso.focus(c, true);
-    iso.setView(24);
+    // Sortie en ville : la vue glisse de la planque à la rue, sans coupure ni visite guidée.
+    iso.focus(c, !(mission.sortie && fromHideout));
+    iso.setView(mission.sortie ? 27 : 24);
     watch = 'suivi';
     watchId = null;
     watchIds = team.map((u) => u.id);
     watchKey = '';
+    if (mission.sortie) return;
     const goal = objectiveSpot(mission);
     // Une mission reprise en cours de route garde la vue sur l'équipe.
     if (mission.elapsed < 1 && distance(c, goal) > 12) iso.startTour(c, goal);
@@ -264,13 +273,14 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     }));
   }
 
-  function settle(frame: Frame): Resident[] {
+  /** `away` : hommes dehors, leur poste reste libre. */
+  function settle(frame: Frame, away: ReadonlySet<EntityId | null> = new Set()): Resident[] {
     const placed = furniture(frame);
     const beds = [
       ...placed.filter((p) => p.asset === 'lit_medical').map((p) => ({ x: p.x, z: p.z, y: 0.84, bend: 0.36 })),
       ...placed.filter((p) => p.asset === 'lit').map((p) => ({ x: p.x, z: p.z, y: 0.56, bend: 0 })),
     ];
-    const men = frame.state.men.slice(0, 12);
+    const men = frame.state.men.filter((m) => !away.has(m.id)).slice(0, 12);
     const out: Resident[] = [];
     const valid: Man[] = [];
     for (const man of men) {
@@ -306,7 +316,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   function updateDynamic(frame: Frame | null, dt: number): void {
     if (!lib) return;
     const boxes = frame?.state.mission?.containers ?? [];
-    if (!boxes.length) openness.clear();
+    for (const id of openness.keys()) if (!boxes.some((c) => c.id === id)) openness.delete(id);
     // Avance par crans de 1/12 : quelques reconstructions courtes, puis plus rien.
     for (const c of boxes) if (c.opened) openness.set(c.id, Math.min(1, (openness.get(c.id) ?? 0) + dt * 2.2));
     let key = '';
@@ -385,21 +395,45 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       for (let i = step; i < maskGoal.length - step; i++) maskGoal[i] = maskTemp[i] * 0.5 + (maskTemp[i - step] + maskTemp[i + step]) * 0.25;
     }
   }
-  function revealRect(r: CellRect): void {
-    for (let j = r.cz; j < r.cz + r.d; j++) for (let i = r.cx; i < r.cx + r.w; i++) maskGoal[j * map.width + i] = 1;
+
+  /** Bâtiment dont le toit s'ouvre : `t` va de 0 (fermé) à 1 (ouvert), `hold` retarde la fermeture. */
+  interface Roof { id: string; rect: CellRect; door: Vec2; reach: number; t: number; hold: number }
+  function roofOf(id: string, door: Vec2): Roof {
+    const { rect } = map.buildings.find((b) => b.id === id)!;
+    const reach = Math.max(...[rect.cx, rect.cx + rect.w].flatMap((x) => [rect.cz, rect.cz + rect.d].map((z) => distance({ x, z }, door))));
+    return { id, rect, door, reach, t: 0, hold: 0 };
+  }
+  const hideoutRoof = roofOf(map.hideout.buildingId, { x: rectCenter(map.hideout.entrance).x, z: map.hideout.entrance.cz });
+  const shopRoof = roofOf(map.heist.buildingId, cellCenter(map.heist.doors[0]));
+
+  /** Les murs s'effacent depuis la porte, et se referment vers elle. */
+  function moveRoof(roof: Roof, open: boolean, dt: number): void {
+    roof.hold = open ? ROOF_HOLD : Math.max(0, roof.hold - dt);
+    roof.t = Math.min(1, Math.max(0, roof.t + (roof.hold > 0 ? dt : -dt) / ROOF_TIME));
+    const s = roof.t * roof.t * (3 - 2 * roof.t);
+    const fade = city?.roofFade[roof.id];
+    if (fade) fade.value = 1 - s;
+    if (s <= 0) return;
+    const { rect: r, door } = roof;
+    for (let j = r.cz; j < r.cz + r.d; j++) for (let i = r.cx; i < r.cx + r.w; i++) {
+      const far = Math.hypot(i + 0.5 - door.x, j + 0.5 - door.z) / roof.reach;
+      const v = Math.min(1, Math.max(0, (s * (1 + ROOF_SOFT) - far) / ROOF_SOFT));
+      const o = j * map.width + i;
+      if (v > maskGoal[o]) maskGoal[o] = v;
+    }
   }
 
   function updateMask(frame: Frame | null, dt: number): void {
     maskGoal.fill(0);
-    const roofs = new Map<string, boolean>();
-    const hideout = map.buildings.find((b) => b.id === map.hideout.buildingId)!;
-    const shop = map.buildings.find((b) => b.id === map.heist.buildingId)!;
+    const hideout = hideoutRoof, shop = shopRoof;
     let openHideout = false, openShop = false;
     if (frame) {
       const mission = frame.state.mission;
       if (!mission) openHideout = true;
       else {
-        openShop = mission.kind === 'braquage';
+        // En ville, seules l'équipe et la souris ouvrent un toit.
+        openShop = mission.kind === 'braquage' && !mission.sortie;
+        for (const notes of [deaths, lastBlast]) for (const id of notes.keys()) if (!unitById(frame.state, id)) notes.delete(id);
         for (const u of mission.units) {
           if (!u.visible || u.life === 'parti') continue;
           const p = shown(u, frame.alpha);
@@ -408,11 +442,13 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
             const loot = mission.containers.some((c) => c.kind === 'corps' && c.unitId === u.id && !c.opened);
             const close = loot && mission.units.some((o) => o.faction === 'equipe' && o.life === 'actif' && distance(o.pos, u.pos) < BODY_REACH);
             if (!close && animClock - deaths.get(u.id)! > DEATH_OPEN) continue;
-            openHideout ||= inRect(p, hideout.rect);
-            openShop ||= inRect(p, shop.rect);
+            if (!mission.sortie) {
+              openHideout ||= inRect(p, hideout.rect);
+              openShop ||= inRect(p, shop.rect);
+            }
           } else deaths.delete(u.id);
           reveal(p.x, p.z, u.faction === 'equipe' ? 5.5 : 3.2);
-          if (u.faction !== 'equipe') continue;
+          if (u.faction !== 'equipe' || (mission.sortie && u.life === 'mort')) continue;
           openHideout ||= inRect(p, hideout.rect);
           openShop ||= inRect(p, shop.rect);
         }
@@ -425,10 +461,8 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
         }
       }
     }
-    if (openHideout) revealRect(hideout.rect);
-    if (openShop) revealRect(shop.rect);
-    roofs.set(hideout.id, openHideout);
-    roofs.set(shop.id, openShop);
+    moveRoof(hideoutRoof, openHideout, dt);
+    moveRoof(shopRoof, openShop, dt);
     // Sans cela, des morceaux de toit flottent entre deux ouvertures.
     closeGaps();
     const k = 1 - Math.exp(-dt * 7);
@@ -437,12 +471,6 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       maskData[i * 4] = mask[i] * 255;
     }
     maskTexture.needsUpdate = true;
-    if (city) for (const [id, open] of roofs) {
-      const fade = city.roofFade[id];
-      if (fade) fade.value += ((open ? 0 : 1) - fade.value) * k;
-      if (fade && open && fade.value < 0.02) fade.value = 0;
-      if (fade && !open && fade.value > 0.98) fade.value = 1;
-    }
   }
 
   // --- Marqueurs ----------------------------------------------------------------------
@@ -472,12 +500,22 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     if (!mission) return;
     const pulse = 0.5 + 0.5 * Math.sin(U.uTime.value * 4);
     if (mission.stage !== 'terminee') {
-      const e = mission.exitZone, c = rectCenter(e);
+      // En ville, la zone de retour couvre toute la planque : seul le devant de la porte se dessine.
+      const e = mission.sortie ? map.hideout.entrance : mission.exitZone, c = rectCenter(e);
       const leaving = mission.stage === 'fuite';
       marks.add(SHAPE.zone, c.x, 0.065, c.z, e.w, e.d, 0, [0.2, 1, 0.55], leaving ? 0.75 + 0.25 * pulse : 0.36);
       if (mission.captureZone) {
         const z = rectCenter(mission.captureZone);
         marks.add(SHAPE.zone, z.x, 0.065, z.z, mission.captureZone.w, mission.captureZone.d, 0, GOLD, 0.6);
+      } else if (mission.kind === 'sortie') {
+        const team = mission.units.filter((u) => u.faction === 'equipe' && u.life === 'actif');
+        for (const id of STREET_IDS) {
+          if (state.streets[id].owner !== 'gang') continue;
+          const r = map.streets[id].captureZone, z = rectCenter(r);
+          const d = Math.min(...team.map((u) => distance(shown(u, alpha), z)));
+          const near = Math.min(1, (MISSIONS.sortie.actionRange - d) / (MISSIONS.sortie.actionRange - ZONE_NEAR));
+          if (near > 0) marks.add(SHAPE.zone, z.x, 0.065, z.z, r.w, r.d, 0, GOLD, 0.26 * near);
+        }
       }
     }
     for (const c of mission.containers) {
@@ -660,8 +698,9 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
     if (!people) return;
     people.begin();
     residents = [];
-    if (frame?.state.mission) {
-      for (const u of frame.state.mission.units) {
+    const mission = frame?.state.mission;
+    if (frame && mission) {
+      for (const u of mission.units) {
         if (u.life === 'parti') continue;
         const p = shown(u, frame.alpha);
         const down = u.life !== 'actif';
@@ -672,8 +711,11 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
           emphasis: frame.view.selectedUnitIds.includes(u.id) || frame.view.hoveredUnitId === u.id ? 1 : 0,
         });
       }
-    } else if (frame) {
-      residents = settle(frame);
+    }
+    // En ville, ceux qui sont restés, ou rentrés, se voient par le toit ouvert.
+    if (frame && (!mission || (mission.sortie && hideoutRoof.t > 0))) {
+      const away = new Set(mission?.units.filter((u) => u.life !== 'parti').map((u) => u.manId));
+      residents = settle(frame, away);
       for (const r of residents) {
         const { man, x, z } = r;
         const weapon = itemById(frame.state, man.equipment.arme)?.base;
@@ -684,10 +726,10 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
         });
         if (r.lying) continue;
         marks.add(SHAPE.shadow, x, 0.05, z, 1.25, 1.25, 0, [0, 0, 0.01], 0.55);
-        marks.add(SHAPE.ring, x, 0.07, z, 1, 1, 0, TEAM, 0.45, 0.15);
+        if (!mission) marks.add(SHAPE.ring, x, 0.07, z, 1, 1, 0, TEAM, 0.45, 0.15);
       }
     }
-    people.end(dt, realDt, iso.target, iso.view * Math.max(1, iso.aspect) * 0.62 + 3);
+    people.end(dt, realDt, iso.target, iso.view * Math.max(1, iso.aspect) * 0.62 + 3, iso.view);
   }
 
   // --- Lumières, ombres, reflet ----------------------------------------------------------------
@@ -706,7 +748,7 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
   }
 
   function updateMoon(): void {
-    const reach = Math.min(48, iso.view * Math.max(1, iso.aspect) * 0.62);
+    const reach = Math.min(CITY_ZOOM_MAX, iso.view * Math.max(1, iso.aspect) * 0.62);
     const cam = moon.shadow.camera;
     if (Math.abs(cam.right - reach) > 0.5) {
       cam.left = -reach; cam.right = reach; cam.top = reach; cam.bottom = -reach; cam.near = 1; cam.far = 150;
@@ -803,14 +845,16 @@ export function createRenderer(canvas: HTMLCanvasElement): Renderer & { stats():
       last = frame;
 
       const nextPhase = frame ? frame.state.phase : 'menu';
+      const fromHideout = phase === 'planque';
       if (nextPhase !== phase) {
         if (nextPhase === 'planque') { iso.focus({ x: 9, z: 8.5 }, phase === '' || phase === 'menu'); iso.setView(23); fx.clear(); }
         if (nextPhase === 'menu') { iso.focus(MENU_SPOT); iso.setView(40); fx.clear(); }
         phase = nextPhase;
       }
       const mission = frame?.state.mission ?? null;
-      if (mission && mission.id !== missionId) {
-        startMissionView(mission);
+      if ((mission?.id ?? null) !== missionId) {
+        iso.setCity(!!mission?.sortie);
+        if (mission) startMissionView(mission, fromHideout);
         fx.clear();
         thrown = [];
         lastBlast.clear();

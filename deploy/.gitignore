@@ -1,0 +1,2 @@
+# Le .gitignore racine exclut .env* : on garde seulement le modèle, sans valeur.
+!.env.deploy.example

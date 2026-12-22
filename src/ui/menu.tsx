@@ -173,10 +173,12 @@ export function openHelp(): void {
     ['Espace', 'Pause active : les ordres passent quand même'],
     ['Clic, cadre', 'Sélectionner ; Majuscule pour ajouter'],
     ['1 à 6, 0', 'Un homme, toute l\'équipe ; deux fois pour le voir'],
-    ['Clic droit', 'Aller, tirer, fouiller ou soigner selon la cible'],
+    ['Clic droit', 'Aller, tirer, fouiller ou soigner selon la cible. En ville, sur un lieu : y envoyer l\'équipe'],
+    ['Entrée', 'En ville : première action du lieu où tu es'],
     ['Maj + clic droit', 'Y aller en courant'],
     [`${k.KeyW} ${k.KeyA} ${k.KeyS} ${k.KeyD}, flèches`, 'Déplacer la caméra'],
     [`${k.KeyQ} et ${k.KeyE}, molette`, 'Tourner, zoomer'],
+    [k.KeyL!, 'Recentrer la vue sur l\'équipe et la suivre'],
     ['Échap', 'Annuler, fermer, menu'],
   ];
   store.openModal({

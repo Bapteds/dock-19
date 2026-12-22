@@ -2,12 +2,13 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { RARITY_IDS, SKILL_IDS, type Item, type MissionReport } from '../core/types';
 import { BONUSES, LOOT, MEN, MILESTONES } from '../data';
-import { Icon, Portrait } from './icons';
+import { Icon, Portrait, type IconId } from './icons';
 import { Button, Plaque, bonusLine } from './parts';
 import { store, useGame } from './store';
-import { OUTCOMES, clock, int, itemData, lossText, many, missionTitle, signed } from './text';
+import { MISSION_NAMES, OUTCOMES, clock, int, itemData, lossText, many, missionTitle, signed } from './text';
 
 const FATES = { indemne: 'Indemne', blesse: 'Blessé léger', blesse_grave: 'Blessé grave', mort: 'Mort' } as const;
+const ACTION_ICONS: Record<MissionReport['actions'][number]['kind'], IconId> = { braquage: 'argent', prise: 'jalons', defense: 'couvrir' };
 const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const delayOf = (item: Item): number => 420 + RARITY_IDS.indexOf(item.rarity) * 230;
 
@@ -40,9 +41,20 @@ export function Report() {
       <header>
         <Plaque small tone={report.outcome !== 'victoire' ? 'gang' : dead.length ? '' : 'equipe'}>{missionTitle(report.kind, report.streetId)}</Plaque>
         <h2>{OUTCOMES[report.kind][report.outcome]}{dead.length > 0 && <>, <em>{lossText(dead.length)}</em></>}</h2>
-        <p class="doux">{clock(report.duration)} sur place, {many(report.enemiesDown, 'ennemi')} à terre, recherche {signed(report.heatGained, int(report.heatGained))}</p>
+        <p class="doux">{clock(report.duration)} {report.kind === 'sortie' ? 'dehors' : 'sur place'}, {many(report.enemiesDown, 'ennemi')} à terre, recherche {signed(report.heatGained, int(report.heatGained))}</p>
       </header>
       {dead.length > 0 && <section class="pertes">{dead.map((m) => <ManResult key={m.manId} m={m} />)}</section>}
+      {report.actions.length > 0 && (
+        <ul class="faits" aria-label="Ce qui a été fait">
+          {report.actions.map((a, i) => (
+            <li key={i} class={a.outcome}>
+              <Icon id={ACTION_ICONS[a.kind]} /><b>{MISSION_NAMES[a.kind]}</b><span class="doux">{missionTitle(a.kind, a.streetId)}</span>
+              <em>{a.kind === 'defense' && a.outcome !== 'victoire' ? 'Rue perdue' : OUTCOMES[a.kind][a.outcome]}</em>
+              {a.influence >= 1 && <span class="chiffre"><Icon id="influence" />+{int(a.influence)}</span>}
+            </li>
+          ))}
+        </ul>
+      )}
       <section class="butin">
         {lost ? <p class="perdu">Tout le butin est perdu.</p> : (
           <div class="gains">

@@ -12,6 +12,7 @@ import { Engine, type PlayOptions } from './engine';
 import { Music } from './music';
 import { LOOT_SOUND, SHOT_SOUND, type SoundId } from './sounds';
 import { Space } from './space';
+import { Steps } from './steps';
 
 /** Vitesse des balles, en m/s : l'impact arrive juste après le coup. */
 const BULLET_SPEED = 330;
@@ -26,6 +27,7 @@ export class Director {
   private readonly space = new Space();
   private readonly ambience: Ambience;
   private readonly music: Music;
+  private readonly steps: Steps;
   private later: Later[] = [];
   private readonly lastGrunt = new Map<EntityId, number>();
   private state: GameState | null = null;
@@ -39,6 +41,7 @@ export class Director {
     this.engine = new Engine(ctx);
     this.ambience = new Ambience(this.engine, this.space);
     this.music = new Music(this.engine);
+    this.steps = new Steps(this.engine, this.space);
     this.lastTime = ctx.currentTime;
   }
 
@@ -75,9 +78,10 @@ export class Director {
 
     if (frame) {
       this.bestLoot = null;
-      for (const event of frame.events) this.onEvent(event, frame.state);
+      for (const event of frame.events) this.onEvent(event, frame.state, frame.events);
       this.playLoot();
       this.playLater(frame.state, gameTime);
+      this.steps.update(paused ? 0 : gameDt, frame, this.heatOfBattle);
     }
     if (!paused) this.heatOfBattle *= Math.exp(-dt / 7);
     this.ambience.update(dt, paused ? 0 : gameDt, frame, listener, this.music.tension);
@@ -91,14 +95,20 @@ export class Director {
       const threatened = Object.values(state.streets).some((s) => s.attack?.warned);
       return state.phase === 'bilan' ? 0.05 : threatened ? 0.3 : state.police.heat > 45 ? 0.12 : 0;
     }
-    const stage = m.stage === 'approche' ? 0.24 : m.stage === 'fuite' ? 0.52 : 0.42;
     const down = m.units.some((u) => u.faction === 'equipe' && u.life === 'a_terre') ? 0.1 : 0;
-    return Math.min(1, stage + this.heatOfBattle * 0.36 + state.police.level * 0.1 + state.police.heat * 0.001 + down);
+    const danger = this.heatOfBattle * 0.36 + state.police.level * 0.1 + state.police.heat * 0.001 + down;
+    if (m.kind === 'sortie') {
+      const threatened = Object.values(state.streets).some((s) => s.attack?.warned);
+      return Math.min(1, (m.stage === 'approche' ? 0.08 : 0.3) + (threatened ? 0.2 : 0) + danger);
+    }
+    const stage = m.stage === 'approche' ? 0.24 : m.stage === 'fuite' ? 0.52 : 0.42;
+    return Math.min(1, stage + danger);
   }
 
   private forgetMission(): void {
     this.later = [];
     this.lastGrunt.clear();
+    this.steps.reset();
     this.heatOfBattle = 0;
   }
   private excite(amount: number): void {
@@ -192,7 +202,7 @@ export class Director {
     }
   }
 
-  private onEvent(e: GameEvent, state: GameState): void {
+  private onEvent(e: GameEvent, state: GameState, batch: readonly GameEvent[]): void {
     const { engine } = this;
     switch (e.type) {
       // --- Combat
@@ -245,7 +255,14 @@ export class Director {
       case 'gang_broken': return engine.play('progres');
 
       // --- Monde
-      case 'mission_started': this.forgetMission(); return engine.play('mission');
+      case 'mission_started':
+        this.forgetMission();
+        return engine.play(e.kind === 'sortie' ? 'porte' : 'mission');
+      case 'action_started': return engine.play('mission');
+      case 'action_ended':
+        // Un son plus parlant part déjà dans la même image : rue prise ou défendue, action suivante, fin de sortie.
+        if (batch.some((o) => o.type === 'street_captured' || o.type === 'street_defended' || o.type === 'action_started' || o.type === 'mission_ended')) return;
+        return engine.play(e.outcome === 'victoire' ? 'progres' : 'depart');
       case 'objective_updated': return e.done ? engine.play('progres') : undefined;
       case 'reinforcements_arrived':
         this.excite(0.15);
@@ -261,7 +278,7 @@ export class Director {
       case 'police_level_changed': return engine.play(e.to > e.from ? 'police_monte' : 'police_baisse');
       case 'mission_ended':
         this.later = [];
-        return engine.play(e.outcome, { priority: 5 });
+        return e.quiet ? engine.play('porte') : engine.play(e.outcome, { priority: 5 });
       case 'street_captured': case 'street_defended': return engine.play('jalon', { delay: state.phase === 'bilan' ? 1.6 : 0 });
       case 'street_lost': return engine.play('depart');
       case 'street_attack_warning': return engine.play('alarme', { priority: 5 });

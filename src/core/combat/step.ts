@@ -273,13 +273,16 @@ function execThrow(ctx: SimContext, m: MissionState, u: Unit, at: Vec2): Gait {
 /**
  * Initiative : tire sur place, ne poursuit jamais.
  * Équipe : pas de premier coup de feu tant que personne n'est repéré, sauf trait `tir_spontane`.
+ * En balade, alerte ou pas : seulement sur qui se bat déjà. C'est au joueur de lancer les hostilités.
  * IA : seulement en mode combat, c'est elle qui décide de l'alerte.
  */
 function mayFire(m: MissionState, u: Unit, t: Unit): boolean {
   if (u.faction !== 'equipe') return u.ai === null || u.ai.mode === 'combat';
   if (!t.visible) return false;
-  if (u.stats.behaviors.includes('tir_spontane')) return true;
-  return u.fireMode === 'libre' && (!isQuiet(m) || t.ai?.mode === 'combat');
+  const eager = u.stats.behaviors.includes('tir_spontane');
+  const fighting = t.ai?.mode === 'combat';
+  if (m.kind === 'sortie') return fighting && (eager || u.fireMode === 'libre');
+  return eager || (u.fireMode === 'libre' && (!isQuiet(m) || fighting));
 }
 
 function freeFire(ctx: SimContext, m: MissionState, u: Unit): void {

@@ -49,6 +49,7 @@ const ICONS = {
   // Butin, lisibles à 20 pixels.
   coffre: <><path {...S} d="M3 4h18v14H3zM6 18v3M18 18v3" /><circle {...S} cx="12" cy="11" r="3" /><path {...S} d="M12 8V7M12 15v-1M9 11H8M16 11h-1" /></>,
   jalons: <path {...S} d="M5 22V3h14l-3.5 5L19 13H5" />,
+  recentrer: <><circle {...F} cx="12" cy="12" r="2.6" /><path {...S} d="M4 9V4h5M15 4h5v5M20 15v5h-5M9 20H4v-5" /></>,
   menu: <path {...S} d="M4 6h16M4 12h16M4 18h16" />,
   pause: <path {...F} d="M6 4h4v16H6zM14 4h4v16h-4z" />,
   lecture: <path {...F} d="M7 4l13 8-13 8z" />,

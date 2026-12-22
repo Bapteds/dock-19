@@ -1,9 +1,9 @@
 /** Outils communs de l'IA : mémoire, ordres, déplacements, couverture, connaissances du groupe. */
-import { AI, COMBAT, ENEMIES, MEN, WEAPONS } from '../../data';
+import { AI, COMBAT, ENEMIES, MEN, MISSIONS, WEAPONS } from '../../data';
 import { giveOrder } from '../combat';
-import { areHostile, cellCenter, distance, inRect, isActive, toCell, unitById } from '../query';
+import { angleDelta, areHostile, cellCenter, distance, headingTo, inRect, isActive, rectCenter, toCell, unitById } from '../query';
 import type {
-  AiState, Cell, EntityId, EventOf, MissionState, Order, SimContext, Unit, Vec2,
+  AiState, Cell, EntityId, EventOf, MissionState, Order, SimContext, StreetId, Unit, Vec2,
 } from '../types';
 import { coverAgainst, findCover, findPath, isWalkable, lineOfSight } from '../world';
 
@@ -32,6 +32,47 @@ const STUCK_MOVE = 0.15;
 const STUCK_THINKS = 4;
 const COVER_CANDIDATES = 14;
 const PATH_SAMPLES = 8;
+/** Écart de regard, en radians, en dessous duquel on fait déjà face. */
+const FACING = Math.PI / 6;
+
+// --- Ville ouverte : hors sortie, rien de tout ceci ne change quoi que ce soit ---------
+
+export function inTown(b: Brain): boolean {
+  return b.mission.sortie !== null;
+}
+/** On se bat pour cette rue : une prise ou une défense y est en cours. */
+export function contested(b: Brain, streetId: StreetId): boolean {
+  const { kind } = b.mission;
+  return b.mission.streetId === streetId && (kind === 'prise' || kind === 'defense');
+}
+/** Même camp. En ville, le gang de chaque rue ne répond que de sa rue. */
+export function sameSide(b: Brain, u: AiUnit, o: AiUnit): boolean {
+  return o.faction === u.faction && (u.faction !== 'gang' || !inTown(b) || o.ai.streetId === u.ai.streetId);
+}
+function fromStreet(b: Brain, u: AiUnit, p: Vec2): number {
+  return distance(p, rectCenter(b.ctx.map.streets[u.ai.streetId].captureZone));
+}
+/** En ville, un homme du gang ne quitte pas les abords de sa rue. */
+export function tooFar(b: Brain, u: AiUnit, p: Vec2): boolean {
+  return inTown(b) && u.faction === 'gang' && fromStreet(b, u, p) > MISSIONS.sortie.actionRange;
+}
+/** Ville : on lui a tiré dessus il y a peu. */
+export function attacked(b: Brain, u: AiUnit): boolean {
+  return b.now - num(u, 'attaqueA', -Infinity) < AI.police.loseTrackAfter;
+}
+/** Se tourne vers un point sans quitter son poste : un pas dans sa direction. */
+export function face(b: Brain, u: AiUnit, p: Vec2): void {
+  const h = headingTo(u.pos, p);
+  if (Math.abs(angleDelta(u.heading, h)) > FACING) {
+    for (const turn of [0, Math.PI / 4, -Math.PI / 4]) {
+      const to = cellCenter(toCell({ x: u.pos.x + Math.sin(h + turn), z: u.pos.z + Math.cos(h + turn) }));
+      if (distance(to, u.pos) < 0.5 || distance(to, u.ai.home) > AI.coverSearchRadius) continue;
+      if (!isWalkable(b.ctx.state, b.ctx.map, toCell(to)) || taken(b, u, to)) continue;
+      if (act(b, u, { type: 'aller', to, run: false })) return;
+    }
+  }
+  hold(b, u);
+}
 
 // --- Mémoire -----------------------------------------------------------------
 
@@ -107,6 +148,8 @@ function sameOrder(a: Order | null, o: Order): boolean {
 /** Donne l'ordre s'il change quelque chose. Faux s'il est refusé. */
 export function act(b: Brain, u: AiUnit, order: Order): boolean {
   if (sameOrder(u.order, order)) return true;
+  if ((order.type === 'aller' || order.type === 'couvrir') && tooFar(b, u, order.to)
+    && fromStreet(b, u, order.to) > fromStreet(b, u, u.pos)) return false;
   const refused = giveOrder(b.ctx, u.id, order);
   if (refused === null) return true;
   if (refused === 'introuvable') u.ai.memo.echec = true;
@@ -263,7 +306,7 @@ export function pathCost(b: Brain, from: Vec2, to: Vec2, watcher: Vec2): { cost:
 // --- Connaissances du groupe --------------------------------------------------------
 
 export function alliesOf(b: Brain, u: AiUnit): AiUnit[] {
-  return b.units.filter((o) => o.faction === u.faction && o.id !== u.id);
+  return b.units.filter((o) => sameSide(b, u, o) && o.id !== u.id);
 }
 export function fightingAllies(b: Brain, u: AiUnit): AiUnit[] {
   return alliesOf(b, u).filter((o) => o.ai.mode === 'combat');
@@ -288,7 +331,7 @@ function sightingsOf(u: AiUnit): Sighting[] {
 export function knownThreats(b: Brain, u: AiUnit): Sighting[] {
   const byId = new Map<EntityId, Sighting>();
   for (const o of b.units) {
-    if (o.faction !== u.faction) continue;
+    if (!sameSide(b, u, o)) continue;
     // Le gang partage à portée de voix, la police a la radio.
     if (o.id !== u.id && (o.ai.mode !== 'combat' || (u.faction !== 'police' && distance(o.pos, u.pos) > AI.hearingRange))) continue;
     for (const s of sightingsOf(o)) {
@@ -304,7 +347,7 @@ export function knownThreats(b: Brain, u: AiUnit): Sighting[] {
 /** Le groupe a vérifié : il n'y a plus personne à cet endroit. */
 export function clearSighting(b: Brain, u: AiUnit, s: Sighting): void {
   for (const o of b.units) {
-    if (o.faction !== u.faction) continue;
+    if (!sameSide(b, u, o)) continue;
     if (o.ai.lastSeen?.unitId === s.unitId && o.ai.lastSeen.at <= s.at) {
       setPoint(o, 'piste', s.pos);
       o.ai.lastSeen = null;

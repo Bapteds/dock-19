@@ -255,14 +255,18 @@ export function stepPayday(ctx: SimContext): void {
   const { state, rng } = ctx;
   if (state.time.now < state.nextPaydayAt) return;
   state.nextPaydayAt += MEN.paydayInterval;
-  if (!state.men.length) return;
-  const amount = state.men.reduce((sum, man) => sum + man.salary, 0);
+  // Une sortie peut durer plusieurs paies : un mort, encore dans la liste jusqu'au bilan, n'est plus payé.
+  const fallen = new Set(state.mission?.sortie
+    ? state.mission.units.filter((u) => u.life === 'mort').map((u) => u.manId) : []);
+  const staff = state.men.filter((man) => !fallen.has(man.id));
+  if (!staff.length) return;
+  const amount = staff.reduce((sum, man) => sum + man.salary, 0);
   const paid = pay(ctx, { ...noCost(), money: amount }, 'salaires');
   ctx.emit({ type: 'payday', amount, paid });
 
   const comfort = HIDEOUT.rooms.dortoir.loyaltyPerPaydayByLevel[state.rooms.dortoir.level];
   const deployed = new Set(state.mission?.units.map((u) => u.manId));
-  for (const man of [...state.men]) {
+  for (const man of staff) {
     changeLoyalty(ctx, man, (paid ? MEN.loyalty.paid : MEN.loyalty.unpaid) + comfort);
     const mayLeave = man.loyalty < MEN.loyalty.leaveThreshold && !deployed.has(man.id)
       && !man.traits.some((trait) => TRAITS[trait].behaviors.includes('ne_part_jamais'));

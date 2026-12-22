@@ -1,14 +1,14 @@
 /** Propriétaire : dev-ia. N'agit que par `giveOrder` (combat) et par des événements. */
-import { AI } from '../../data';
-import { isActive } from '../query';
+import { AI, COMBAT } from '../../data';
+import { distance, isActive } from '../query';
 import { TICK_DT, type AiRole, type AiState, type SimContext, type StreetId, type Vec2 } from '../types';
 import { stepCivilians, thinkCivil } from './civil';
 import {
-  LOOK_TICKS, MAX_THINKS, type AiUnit, type Brain, getPoint, hold, inFire, isStuck, knownThreats, randomSpot, act,
+  LOOK_TICKS, MAX_THINKS, type AiUnit, type Brain, getPoint, hold, inFire, inTown, isStuck, knownThreats, randomSpot, act,
   setPoint, setTask, unstick, travelling,
 } from './common';
 import { thinkFlee } from './flee';
-import { stepMorale, thinkGang } from './gang';
+import { stepMorale, stepTown, thinkGang } from './gang';
 import { listen, look, pending, receiveAlert } from './perception';
 import { thinkPolice } from './police';
 
@@ -39,6 +39,7 @@ export function stepAi(ctx: SimContext): void {
 
   listen(b);
   stepMorale(b);
+  stepTown(b);
   stepCivilians(b);
   for (const u of b.units) {
     if (u.faction === 'civil') continue;
@@ -50,12 +51,18 @@ export function stepAi(ctx: SimContext): void {
   const ready = b.units.filter((u) => u.ai.nextThinkTick <= time.tick)
     .sort((p, q) => p.ai.nextThinkTick - q.ai.nextThinkTick || p.id - q.id);
   for (const u of ready.slice(0, MAX_THINKS)) {
-    u.ai.nextThinkTick = time.tick + THINK_TICKS;
+    u.ai.nextThinkTick = time.tick + (quiet(b, u) ? 2 * THINK_TICKS : THINK_TICKS);
     think(b, u);
   }
 
   // Sans ordre, `combat` tire de sa propre initiative : un homme qui n'a rien vu doit attendre.
   for (const u of b.units) if (u.order === null && u.ai.mode !== 'combat') hold(b, u);
+}
+
+/** Ville : au calme et loin de l'équipe, on réfléchit deux fois moins. Un bruit ou une peur réveille aussitôt. */
+function quiet(b: Brain, u: AiUnit): boolean {
+  return inTown(b) && u.ai.mode === 'calme'
+    && !b.active.some((o) => o.faction === 'equipe' && distance(o.pos, u.pos) <= COMBAT.vision.range);
 }
 
 function think(b: Brain, u: AiUnit): void {

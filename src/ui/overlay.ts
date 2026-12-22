@@ -5,12 +5,15 @@
 import { h, render } from 'preact';
 import type { Frame } from '../app/api';
 import { cellCenter, inRect, isActive, rectCenter, unitById } from '../core/query';
-import type { ContainerKind, MissionState, Unit, Vec2 } from '../core/types';
+import type { ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { Icon, type IconId } from './icons';
 import { store } from './store';
+import { keyOf, isThreat, nearby, placeLabel, sendTo } from './places';
 import { clock } from './text';
 
 interface Tag {
+  /** Lieu de la ville : un clic y amène la vue, un clic droit y envoie l'équipe. */
+  place?: Place;
   el: HTMLElement; body: HTMLElement; line: HTMLElement; html: string; cls: string; seen: number;
   /** Point visé à l'écran, et taille en rem. */
   x: number; y: number; w: number; h: number;
@@ -22,8 +25,8 @@ interface Slot { x: number; y: number; w: number; h: number; goal: number }
 interface Floating extends Slot { el: HTMLElement; unitId: number | null; pos: Vec2; until: number; born: number; bark: 0 | 1 | 2 }
 
 /** Une flèche possible, de la plus importante à la moins importante. */
-interface Mark { key: string; pos: Vec2; height: number; tone: string; label: string; icon: IconId; text: string; width: number }
-interface Arrow { el: HTMLButtonElement; body: HTMLElement; tip: HTMLElement; html: string; x: number; y: number; pos: Vec2; seen: number; fresh: boolean }
+interface Mark { key: string; pos: Vec2; height: number; tone: string; label: string; icon: IconId; text: string; width: number; place?: Place }
+interface Arrow { el: HTMLButtonElement; body: HTMLElement; tip: HTMLElement; html: string; x: number; y: number; pos: Vec2; seen: number; fresh: boolean; place?: Place }
 interface Box { l: number; t: number; r: number; b: number }
 interface Arrival { key: string; pos: Vec2; faction: 'gang' | 'police'; until: number }
 
@@ -105,7 +108,7 @@ export function createOverlay(root: HTMLElement) {
   const offY = (p: Vec2, height: number) => (p.x - lens.tx) * lens.xy + (p.z - lens.tz) * lens.zy + height * lens.h;
 
   /** `html` ne contient que des nombres, des icônes et des textes fixes. `w` et `h` en rem. */
-  function tag(key: string, cls: string, pos: Vec2, height: number, w: number, h: number, html: () => string, refresh: boolean): void {
+  function tag(key: string, cls: string, pos: Vec2, height: number, w: number, h: number, html: () => string, refresh: boolean, place?: Place): void {
     let t = tags.get(key);
     if (!t) {
       const el = document.createElement('div');
@@ -115,10 +118,18 @@ export function createOverlay(root: HTMLElement) {
       layer.append(el);
       t = { el, body, line, html: '', cls: '', seen: 0, x: 0, y: 0, w, h, goal: 0, lift: 0, drawn: 0, idle: 0, rank: -1, fresh: true };
       tags.set(key, t);
+      if (place) {
+        const made = t;
+        el.addEventListener('pointerdown', (e) => {
+          if (e.button === 0) { store.sound('clic'); store.api.renderer.focusOn(made.place!.pos); }
+          if (e.button === 2) sendTo(made.place!, e.shiftKey);
+        });
+      }
       order.push(t);
       refresh = true;
     }
     t.seen = pass;
+    t.place = place;
     if (refresh) {
       const next = html();
       if (next !== t.html) t.body.innerHTML = t.html = next;
@@ -244,11 +255,13 @@ export function createOverlay(root: HTMLElement) {
           store.sound('clic');
           store.api.renderer.focusOn(made.pos);
         };
+        el.oncontextmenu = (e) => { if (made.place) sendTo(made.place, e.shiftKey); };
         edge.append(el);
         arrows.set(m.key, a = made);
       }
       a.seen = pass;
       a.pos = m.pos;
+      a.place = m.place;
       if (refresh || a.fresh) {
         const far = distance(m, squad);
         const next = `${svg(m.icon)}${m.text}${far ? `<b>${far} m</b>` : ''}`;
@@ -285,6 +298,11 @@ export function createOverlay(root: HTMLElement) {
     const standing = squad.filter(isActive);
     const goal = { tone: 'but', text: '', width: 5.2 };
     if (m.kind === 'braquage') {
+      const robbed = m.sortie && m.objectives.some((o) => o.id === 'ouvrir_caisse' && o.done);
+      if (robbed) {
+        return standing.some((u) => inRect(u.pos, heist.interior))
+          ? { ...goal, key: 'porte', pos: cellCenter(heist.doors[0]!), height: 2.4, label: 'Sortir', icon: 'fuir' } : null;
+      }
       if (m.stage === 'fuite') {
         return standing.every((u) => inRect(u.pos, m.exitZone)) ? null
           : { ...goal, key: 'sortie', pos: rectCenter(m.exitZone), height: 0.2, label: 'Sortie', icon: 'fuir' };
@@ -296,8 +314,15 @@ export function createOverlay(root: HTMLElement) {
     if (m.kind !== 'prise' || !m.captureZone || standing.some((u) => inRect(u.pos, m.captureZone!))) return null;
     return { ...goal, key: 'zone', pos: rectCenter(m.captureZone), height: 0.2, label: 'Zone à tenir', icon: 'jalons' };
   }
-  function wanted(m: MissionState, squad: Unit[], goal: Mark | null, alpha: number): Mark[] {
+  function wanted(s: GameState, m: MissionState, squad: Unit[], goal: Mark | null, alpha: number): Mark[] {
     const out: Mark[] = goal ? [goal] : [];
+    // En ville, seules la planque et une rue menacée ont une flèche.
+    const mark = (p: Place): Mark => {
+      const { name, note, icon, tone } = placeLabel(s, p);
+      return { key: keyOf(p), pos: p.pos, height: 0.2, tone, label: name, icon, width: note ? 8.2 : 5.6, text: note, place: p };
+    };
+    const places = nearby(s).all;
+    if (m.kind !== 'defense') out.push(...places.filter((p) => isThreat(s, p)).map(mark));
     const man = (u: Unit, n: number, down: boolean): Mark => ({
       key: `h${u.id}`, pos: at(u, alpha), height: 0.9, tone: down ? 'equipe terre' : 'equipe', icon: down ? 'soigner' : 'sang', width: down ? 8.6 : 6.6,
       label: `${u.name} ${down ? 'à terre' : 'touché'}`,
@@ -312,6 +337,7 @@ export function createOverlay(root: HTMLElement) {
         label: a.faction === 'police' ? 'Police' : 'Renforts', icon: a.faction === 'police' ? 'gyrophare' : 'hommes' });
     }
     out.push(...down.slice(2));
+    out.push(...places.filter((p) => p.kind === 'planque').map(mark));
     squad.forEach((u, i) => {
       if (isActive(u) && (hits.get(u.id) ?? 0) > m.elapsed) out.push(man(u, i + 1, false));
     });
@@ -456,10 +482,28 @@ export function createOverlay(root: HTMLElement) {
       // La caisse a déjà son icône de butin.
       if (goal && goal.key !== 'caisse' && goal.key !== 'sortie') place(goal.key, 'but', goal.pos, goal.height, goal.label);
       const home = squad.some((u) => isActive(u) && inRect(u.pos, mission.exitZone));
-      if (!home && (mission.stage === 'fuite' || mission.kind === 'braquage')) {
+      if (!mission.sortie && !home && (mission.stage === 'fuite' || mission.kind === 'braquage')) {
         place('sortie', mission.stage === 'fuite' ? 'presse' : '', rectCenter(mission.exitZone), 0.2, 'Sortie');
       }
-      const marks = wanted(mission, squad, goal, frame.alpha);
+      layer.classList.toggle('vise', frame.view.pendingOrder !== null || frame.view.selectionBox !== null);
+      const here = nearby(frame.state);
+      for (const p of here.all) {
+        // Celui où l'on se trouve a déjà son panneau.
+        // Une flèche affichée le désigne déjà.
+        if ((here.main && keyOf(here.main) === keyOf(p)) || arrows.has(keyOf(p))) continue;
+        // Le but de l'action en cours a déjà son étiquette.
+        if (p.kind === 'epicerie' && goal && (goal.key === 'epicerie' || goal.key === 'porte')) continue;
+        if (p.kind === 'rue' && mission.sortie?.actionStartedAt != null && p.streetId === mission.streetId && mission.kind !== 'braquage') continue;
+        const { name, note, icon, tone, height } = placeLabel(frame.state, p);
+        const x = innerWidth / 2 + offX(p.pos), y = innerHeight / 2 + offY(p.pos, height);
+        const w = (name.length + note.length) * 0.5 + (note ? 3.3 : 2.7), half = (w / 2) * rem;
+        if (x < -60 || x > innerWidth + 60 || y < -40 || y > innerHeight + 60) continue;
+        // Ni sous un panneau, ni à moitié caché.
+        if (panels.some((b) => x + half > b.l && x - half < b.r && y > b.t && y - 1.65 * rem < b.b)) continue;
+        tag(keyOf(p), `tag-lieu ville ${tone}`, p.pos, height, w, 1.65,
+          () => `${svg(icon)}${name}${note ? `<b>${note}</b>` : ''}`, refresh, p);
+      }
+      const marks = wanted(frame.state, mission, squad, goal, frame.alpha);
       for (const a of arrivals) place(a.key, a.faction, a.pos, 1, a.faction === 'police' ? 'Police' : 'Renforts');
       for (const [key, t] of tags) {
         if (t.seen !== pass) { t.el.remove(); tags.delete(key); }

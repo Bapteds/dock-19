@@ -1,9 +1,9 @@
 /** Passants et épicier : flânent, paniquent, fuient, et préviennent la police s'ils ont vu l'équipe agir. */
 import { AI } from '../../data';
-import { distance, inRect, unitById } from '../query';
-import type { Unit, Vec2 } from '../types';
+import { angleDelta, distance, headingTo, inRect, unitById } from '../query';
+import { STREET_IDS, type StreetId, type Unit, type Vec2 } from '../types';
 import {
-  LOOK_TICKS, type AiUnit, type Brain, bark, getPoint, goTo, hold, num, pause, sees, setPoint,
+  LOOK_TICKS, type AiUnit, type Brain, bark, getPoint, goTo, hold, inTown, num, pause, sees, setPoint,
 } from './common';
 import { startFlee, thinkFlee } from './flee';
 
@@ -85,7 +85,33 @@ function panic(b: Brain, u: AiUnit, source: Vec2): void {
   u.ai.mode = 'panique';
   // Un court instant de stupeur avant de courir.
   u.ai.memo.fuitA = b.now + b.ctx.rng.range(0, AI.thinkInterval);
+  // Au calme, il réfléchit moins souvent : la peur le réveille.
+  if (inTown(b)) u.ai.nextThinkTick = b.ctx.state.time.tick;
   hold(b, u);
+}
+
+/**
+ * Promenade en ville : la prochaine étape est devant lui, dans sa rue ou parfois dans la voisine.
+ * Il ne fait demi-tour que s'il n'a plus rien devant, et ne revient pas d'où il vient.
+ */
+function stroll(b: Brain, u: AiUnit): Vec2 | null {
+  const { streets } = b.ctx.map;
+  const { rng } = b.ctx;
+  const from = getPoint(u, 'depuis');
+  const at = STREET_IDS.indexOf(u.ai.streetId);
+  const options: { to: Vec2; streetId: StreetId }[] = streets[u.ai.streetId].civilianSpawns.map((to) => ({ to, streetId: u.ai.streetId }));
+  // Une seule étape voisine parmi celles de sa rue : il change de rue de temps en temps.
+  const next = rng.pick([at - 1, at + 1].filter((i) => i >= 0 && i < STREET_IDS.length).map((i) => STREET_IDS[i]));
+  const near = [...streets[next].civilianSpawns].sort((p, q) => distance(p, u.pos) - distance(q, u.pos))[0];
+  if (near) options.push({ to: near, streetId: next });
+  const fresh = options.filter((o) => distance(o.to, u.pos) > 3 && (!from || distance(o.to, from) > 3));
+  const ahead = from ? fresh.filter((o) => Math.abs(angleDelta(headingTo(from, u.pos), headingTo(u.pos, o.to))) < Math.PI / 2) : fresh;
+  const pool = ahead.length ? ahead : fresh;
+  if (!pool.length) return null;
+  const choice = rng.pick(pool);
+  setPoint(u, 'depuis', u.pos);
+  u.ai.streetId = choice.streetId;
+  return choice.to;
 }
 
 export function thinkCivil(b: Brain, u: AiUnit): void {
@@ -108,10 +134,13 @@ export function thinkCivil(b: Brain, u: AiUnit): void {
   if (b.now < num(u, 'pauseA')) return;
   let to = getPoint(u, 'but');
   if (!to) {
-    const spots = b.ctx.map.streets[b.mission.streetId].civilianSpawns;
-    const others = spots.filter((p) => distance(p, u.pos) > 3);
-    if (!others.length) return;
-    to = b.ctx.rng.pick(others);
+    if (inTown(b)) to = stroll(b, u);
+    else {
+      const spots = b.ctx.map.streets[u.ai.streetId].civilianSpawns;
+      const others = spots.filter((p) => distance(p, u.pos) > 3);
+      if (others.length) to = b.ctx.rng.pick(others);
+    }
+    if (!to) return;
     setPoint(u, 'but', to);
   }
   if (!goTo(b, u, to, false)) return;

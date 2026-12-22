@@ -35,8 +35,14 @@ export function selectIndex(index: number, add: boolean): void {
   select([unit.id], add);
 }
 
+/** Ramène la vue sur l'équipe, et la vue la suit de nouveau. */
+export function recenter(): void {
+  const unit = selected()[0] ?? activeTeam()[0];
+  if (unit) store.api.renderer.focusOn(unit.pos);
+}
+
 /** `combat` répartit les cases et choisit l'homme pour les ordres à un seul exécutant. */
-const send = (units: Unit[], order: Order): void => {
+export const send = (units: Unit[], order: Order): void => {
   if (units.length) store.dispatch({ type: 'order', unitIds: units.map((u) => u.id), order });
 };
 export const isPanicked = (u: Unit): boolean => u.memo.panic === true;
@@ -147,6 +153,11 @@ export const ORDERS: OrderDef[] = [
 
 /** « Porter » devient « Déposer » quand la sélection porte quelqu'un. */
 export function resolveOrder(def: OrderDef, units: Unit[]): OrderDef {
+  if (mission()?.sortie) {
+    if (def.id === 'fuir') return { ...def, help: 'Court vers la planque.' };
+    if (def.id === 'mode') return { ...def, help: 'Libre : ils ripostent, mais ne tirent jamais d\'eux-mêmes sur quelqu\'un qui n\'est pas déjà hostile, ni sur un fuyard. Retenu : jamais sans ordre, même sous le feu.' };
+    if (def.id === 'porter' && !units.some((u) => u.carrying !== null)) return { ...def, help: 'Ramené à la planque, un homme à terre est sauvé.' };
+  }
   if (def.id === 'porter' && units.some((u) => u.carrying !== null)) {
     return { ...def, id: 'deposer', name: 'Déposer', help: 'Pose l\'homme porté au sol.', aim: false, why: () => null };
   }

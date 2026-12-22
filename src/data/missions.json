@@ -6,7 +6,7 @@
   "defense": { "name": "Défense de rue", "warning": 120, "interval": [1200, 1800], "firstDelay": 480, "waves": 2, "waveInterval": 14, "waveSizeMult": 0.8, "influence": 8 },
   "sortie": {
     "name": "Balade", "maxUnits": 30, "civilians": 6, "civilianRefill": 20, "watchRefill": 240, "crateRefill": 900,
-    "garrisonDelay": 6, "calmDelay": 6, "interactDistance": 4, "actionRange": 40, "cleanupDistance": 35,
-    "heatDecay": 0.3, "stealthXpRange": 25
+    "garrisonDelay": 8.5, "calmDelay": 6, "interactDistance": 4, "actionRange": 28, "cleanupDistance": 35,
+    "heatDecay": 0.45, "stealthXpRange": 25
   }
 }

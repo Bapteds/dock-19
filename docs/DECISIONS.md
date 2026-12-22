@@ -39,3 +39,17 @@
 - Un homme paniqué cherche d'abord un abri proche, au lieu de traverser la carte.
 - Simplifié : être sur le flanc est un avantage réel, mais les robots d'essai n'y gagnent pas plus qu'en restant à couvert, car la course les expose. Deux agents ont essayé, on en reste là. Piste gardée : un ennemi cloué ne tire plus sur celui qui le fixe (elle rend aussi le rush trop fort à la Gare).
 - En réserve : les portraits ne reprennent pas l'apparence des modèles 3D.
+- L'épicerie se braque de nouveau après 2 minutes (4 au départ) : l'attente pesait trop. Le coffre rapporte moins en échange.
+- Une nuit hors ligne rapporte environ 9 900 $ au lieu de 21 900 $, pour que les missions gardent leur intérêt.
+
+## Ville ouverte
+- Demande de Baptiste : balade libre avec actions sur place. Règles dans `docs/GDD.md`, consignes dans `docs/VILLE-OUVERTE.md`.
+- Codex sert aux portraits et aux illustrations de lieux. Le reste du design ne change pas.
+- En défense, chaque vague a son propre moral. Si la première craque, la suivante arrive quand même.
+- En balade, l'équipe ne tire jamais d'elle-même sur quelqu'un qui n'attaque pas, ni sur un fuyard.
+- 6 des 30 places en ville sont réservées à l'équipe, donc 24 autres personnes debout au plus.
+- Se cacher de la police quand on est recherché réussit 46 % du temps en simulation (cible : 70 %). Rentrer à la planque réussit 78 à 100 % du temps.
+- Limite connue : le rythme de réflexion de l'IA dépend de l'identifiant des unités, donc un même combat peut être plus ou moins dur d'une fois à l'autre. Les taux publiés en font la moyenne.
+
+## Vague 4
+- Image construite sur le VPS à partir du dernier commit : Docker n'est pas installé sur le Mac, le conteneur n'a donc jamais été construit.

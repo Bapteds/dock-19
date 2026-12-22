@@ -4,11 +4,11 @@
  * sauvegarde. Il n'est complet, donc affichable, qu'en phase `bilan`.
  */
 import { LOOT, MEN, MISSIONS, STREETS, WEAPONS } from '../../data';
-import { areHostile, inRect, manById, noCost, unitById } from '../query';
+import { areHostile, distance, inRect, isActive, manById, noCost, unitById } from '../query';
 import {
   SKILL_IDS,
-  type BodyPart, type EntityId, type GameState, type MissionReport, type MissionState, type SimContext,
-  type SkillId, type Unit,
+  type BodyPart, type EntityId, type GameState, type MissionKind, type MissionOutcome, type MissionReport,
+  type MissionState, type SimContext, type SkillId, type StreetId, type Unit,
 } from '../types';
 import { addItem } from './items';
 import { changeLoyalty, gainXp, injure, removeMan } from './men';
@@ -22,6 +22,7 @@ const isDown = (unit: Unit) => unit.life === 'a_terre' || unit.life === 'mort';
 /**
  * Victimes déjà comptées, reconstruites depuis l'état au premier pas après un chargement.
  * Toute mort passe d'abord par `unit_down` : un `unit_died` seul concerne quelqu'un déjà compté.
+ * Une unité retirée par `world` ne produit plus d'événement et son id ne resert jamais : rien n'est recompté.
  */
 const countedDown = new WeakMap<MissionState, Set<EntityId>>();
 function downedBefore(ctx: SimContext, mission: MissionState): Set<EntityId> {
@@ -36,7 +37,7 @@ function downedBefore(ctx: SimContext, mission: MissionState): Set<EntityId> {
 
 function openReport(state: GameState, mission: MissionState): MissionReport {
   state.report ??= {
-    kind: mission.kind, streetId: mission.streetId, outcome: 'repli', duration: 0,
+    kind: mission.sortie ? 'sortie' : mission.kind, streetId: mission.streetId, outcome: 'repli', duration: 0,
     loot: { money: 0, materials: 0, items: [] }, influence: 0, men: [], enemiesDown: 0, heatGained: 0, actions: [],
   };
   for (const unit of mission.units) {
@@ -58,6 +59,12 @@ function award(ctx: SimContext, line: ManLine | undefined, skill: SkillId, amoun
   for (let i = 0; i < levels; i++) line.levelUps.push(skill);
 }
 
+/** La victoire renforce ce que l'homme a le plus pratiqué. */
+function awardVictory(ctx: SimContext, line: ManLine): void {
+  const main = SKILL_IDS.reduce((a, b) => (line.xp[b] > line.xp[a] ? b : a), 'debrouille' as SkillId);
+  award(ctx, line, main, MEN.xpGains.missionWon);
+}
+
 /** Lit les événements du pas : expérience à l'usage, éliminations, coffres, jauge. */
 export function stepMission(ctx: SimContext): void {
   const { state } = ctx;
@@ -75,7 +82,9 @@ export function stepMission(ctx: SimContext): void {
   for (const event of [...ctx.events]) {
     switch (event.type) {
       case 'shot':
-        award(ctx, lineOf(event.shooterId), 'tir', gains.shotFired + (event.hit ? gains.shotHit : 0));
+        // En ville, arroser le vide n'apprend rien.
+        award(ctx, lineOf(event.shooterId), 'tir',
+          (mission.sortie && event.targetId === null ? 0 : gains.shotFired) + (event.hit ? gains.shotHit : 0));
         break;
       case 'melee':
         if (event.hit) award(ctx, lineOf(event.attackerId), 'corps_a_corps', gains.meleeHit);
@@ -120,13 +129,52 @@ export function stepMission(ctx: SimContext): void {
   }
 
   // La discrétion s'apprend en avançant sans être repéré, pas en attendant.
-  // En ville, marcher ne suffit pas : voir docs/VILLE-OUVERTE.md, dev-economie.
-  if (mission.stage === 'approche' && !mission.sortie) {
+  // En ville, il faut en plus quelqu'un à éviter tout près.
+  if (mission.stage === 'approche') {
+    const threats = mission.sortie
+      ? mission.units.filter((u) => isActive(u) && (u.faction === 'gang' || u.faction === 'police')) : null;
     for (const unit of mission.units) {
-      if (unit.faction === 'equipe' && unit.life === 'actif' && unit.action === 'marche') {
-        award(ctx, lineOf(unit.id), 'discretion', gains.undetectedSecond * ctx.dt);
-      }
+      if (unit.faction !== 'equipe' || !isActive(unit) || unit.action !== 'marche') continue;
+      if (threats && !threats.some((u) => distance(u.pos, unit.pos) <= MISSIONS.sortie.stealthXpRange)) continue;
+      award(ctx, lineOf(unit.id), 'discretion', gains.undetectedSecond * ctx.dt);
     }
+  }
+  settleActions(ctx);
+}
+
+/**
+ * Ville : règle une seule fois chaque action finie. Influence, statistiques, loyauté et expérience tout de suite ;
+ * le butin attend le retour. `settled` est dans la sauvegarde : un rechargement ne paie rien deux fois.
+ */
+export function settleActions(ctx: SimContext): void {
+  const { state } = ctx;
+  const { mission } = state;
+  if (!mission?.sortie || state.phase !== 'mission') return;
+  const pending = mission.sortie.actions.filter((action) => !action.settled);
+  if (!pending.length) return;
+  const report = openReport(state, mission);
+  const { stats } = state;
+  // `extract` finit l'action puis fait rentrer l'équipe d'un coup : ces hommes y étaient encore.
+  const justLeft = new Set(ctx.events.flatMap((e) => (e.type === 'unit_left' ? [e.unitId] : [])));
+  const present = report.men.filter((line) => mission.units.some((u) => u.manId === line.manId
+    && u.life !== 'mort' && (u.life !== 'parti' || justLeft.has(u.id))));
+
+  for (const action of pending) {
+    const { kind, streetId, outcome } = action;
+    const won = outcome === 'victoire';
+    action.influence = influenceOf(kind, streetId, outcome);
+    gain(ctx, { ...noCost(), influence: action.influence }, 'mission');
+    if (won) countVictory(state, kind);
+    else if (kind === 'defense') stats.rues_perdues++;
+    // Défaite : la fin de la sortie s'en charge. Braquage ou prise abandonnés : sans suite.
+    const mood = won ? MEN.loyalty.victory : kind === 'defense' && outcome === 'repli' ? MEN.loyalty.retreat : 0;
+    for (const line of present) {
+      const man = manById(state, line.manId);
+      if (!man) continue;
+      if (mood) line.loyaltyDelta += changeLoyalty(ctx, man, mood);
+      if (won) awardVictory(ctx, line);
+    }
+    action.settled = true;
   }
 }
 
@@ -148,14 +196,20 @@ function worstPart(unit: Unit): BodyPart {
   return parts.reduce((a, b) => (unit.wounds[b] > unit.wounds[a] ? b : a));
 }
 
-function influenceOf(mission: MissionState): number {
-  if (mission.outcome !== 'victoire') return 0;
-  switch (mission.kind) {
+function influenceOf(kind: MissionKind, streetId: StreetId, outcome: MissionOutcome): number {
+  if (outcome !== 'victoire') return 0;
+  switch (kind) {
     case 'sortie': return 0; // déjà versée, action par action
     case 'braquage': return MISSIONS.braquage.influence;
-    case 'prise': return STREETS[mission.streetId].captureInfluence;
+    case 'prise': return STREETS[streetId].captureInfluence;
     case 'defense': return MISSIONS.defense.influence;
   }
+}
+
+function countVictory({ stats }: GameState, kind: MissionKind): void {
+  if (kind === 'braquage') stats.braquages_reussis++;
+  else if (kind === 'prise') stats.rues_prises++;
+  else if (kind === 'defense') stats.rues_defendues++;
 }
 
 function countOutcome(state: GameState, mission: MissionState): void {
@@ -164,9 +218,7 @@ function countOutcome(state: GameState, mission: MissionState): void {
   if (mission.sortie) {
     // Les actions sont comptées une par une, à leur fin.
   } else if (mission.outcome === 'victoire') {
-    if (mission.kind === 'braquage') stats.braquages_reussis++;
-    else if (mission.kind === 'prise') stats.rues_prises++;
-    else stats.rues_defendues++;
+    countVictory(state, mission.kind);
   } else if (mission.kind === 'defense' && state.streets[mission.streetId].owner === 'gang') {
     stats.rues_perdues++;
   }
@@ -179,17 +231,20 @@ export function settleMission(ctx: SimContext): void {
   const { mission } = state;
   // `sim` passe en `bilan` juste après : un second appel ne ferait rien.
   if (!mission?.outcome || state.phase !== 'mission') return;
+  settleActions(ctx); // celle que `extract` vient d'interrompre
   const report = openReport(state, mission);
   report.outcome = mission.outcome;
   report.duration = mission.elapsed;
-  report.influence = influenceOf(mission);
+  const influence = influenceOf(mission.kind, mission.streetId, mission.outcome);
   report.actions = (mission.sortie?.actions ?? []).map((action) => ({ ...action }));
+  // En ville, le total est affiché mais a déjà été versé.
+  report.influence = report.actions.reduce((sum, action) => sum + action.influence, influence);
 
   // Butin
   if (mission.outcome !== 'defaite') {
     const { money, materials, items } = mission.loot;
     report.loot = { money, materials, items: items.map(copyItem) };
-    gain(ctx, { ...noCost(), money, materials, influence: report.influence }, 'mission');
+    gain(ctx, { ...noCost(), money, materials, influence }, 'mission');
     for (const item of items) addItem(ctx, copyItem(item));
   } else if (mission.loot.items.some((item) => item.rarity === 'legendaire')) {
     // Un légendaire perdu dans la défaite ne compte pas comme obtenu : le prochain coffre le rend.
@@ -222,11 +277,7 @@ export function settleMission(ctx: SimContext): void {
       line.loyaltyDelta += changeLoyalty(ctx, man, mood);
       if (dead) line.loyaltyDelta += changeLoyalty(ctx, man, allyLost * dead);
       if (line.fate === 'blesse_grave') line.loyaltyDelta += changeLoyalty(ctx, man, woundedGrave);
-      if (mission.outcome === 'victoire' && !mission.sortie) {
-        // La victoire renforce ce que l'homme a le plus pratiqué.
-        const main = SKILL_IDS.reduce((a, b) => (line.xp[b] > line.xp[a] ? b : a), 'debrouille' as SkillId);
-        award(ctx, line, main, MEN.xpGains.missionWon);
-      }
+      if (mission.outcome === 'victoire' && !mission.sortie) awardVictory(ctx, line);
     }
     line.loyaltyDelta = Math.round(line.loyaltyDelta);
     for (const skill of SKILL_IDS) line.xp[skill] = Math.round(line.xp[skill]);

@@ -1,14 +1,15 @@
 /** Création des unités et des objets de mission, toujours sur des cases libres et accessibles. */
-import { AI, ASSETS, ENEMIES, type SquadData } from '../../data';
+import { AI, ASSETS, COMBAT, ENEMIES, MISSIONS, type SquadData } from '../../data';
 import { createAiState } from '../ai';
 import { createUnit } from '../combat';
 import { createItem, enemyStats, manStats } from '../economy';
 import { distance, headingTo, isActive, itemById, manById, newId, rectCenter } from '../query';
-import type {
-  AccessoryId, AiRole, AssetId, CellRect, EnemyId, EntityId, Faction, HeldWeaponId, MissionState, QuarterTurn,
-  SimContext, Unit, Vec2,
+import {
+  STREET_IDS,
+  type AccessoryId, type AiRole, type AssetId, type CellRect, type EnemyId, type EntityId, type Faction, type HeldWeaponId,
+  type MissionState, type QuarterTurn, type SimContext, type StreetId, type Unit, type Vec2,
 } from '../types';
-import { freeSpot } from './geometry';
+import { freeSpot, lineOfSight } from './geometry';
 
 function addUnit(ctx: SimContext, mission: MissionState, unit: Unit): Unit {
   mission.units.push(unit);
@@ -18,7 +19,7 @@ function addUnit(ctx: SimContext, mission: MissionState, unit: Unit): Unit {
 
 /** Point de référence de l'accessibilité : tout doit pouvoir rejoindre la sortie. */
 function anchor(ctx: SimContext, mission: MissionState): Vec2 {
-  return rectCenter(ctx.map.streets[mission.streetId].playerSpawn);
+  return rectCenter(mission.sortie ? ctx.map.hideout.entrance : ctx.map.streets[mission.streetId].playerSpawn);
 }
 
 export function spawnTeam(ctx: SimContext, mission: MissionState, manIds: EntityId[], zone: CellRect, heading: number): void {
@@ -47,6 +48,7 @@ export function spawnTeam(ctx: SimContext, mission: MissionState, manIds: Entity
 
 export function spawnEnemy(
   ctx: SimContext, mission: MissionState, enemy: EnemyId, role: AiRole, wanted: Vec2, home: Vec2 | null, lookAt: Vec2,
+  streetId: StreetId = mission.streetId,
 ): Unit {
   const { state, rng } = ctx;
   const data = ENEMIES[enemy];
@@ -58,7 +60,7 @@ export function spawnEnemy(
     pos, heading: headingTo(pos, lookAt),
     stats: enemyStats(enemy), weapon, accessory: data.accessory,
     dropItem: drops ? createItem(ctx, weapon, null) : null,
-    ai: createAiState(ctx, role, home ?? pos),
+    ai: createAiState(ctx, role, home ?? pos, streetId),
   }));
 }
 
@@ -74,6 +76,77 @@ export function squadList(squad: SquadData, mult = 1): EnemyId[] {
     if (first) list.push(first);
   }
   return list;
+}
+
+// ---------------------------------------------------------------------------
+// Ville : hors de vue, et jamais trop de monde
+// ---------------------------------------------------------------------------
+
+/** Aucun homme debout ne voit ce point. */
+export function isHidden(ctx: SimContext, mission: MissionState, p: Vec2): boolean {
+  return !mission.units.some((u) => u.faction === 'equipe' && isActive(u)
+    && distance(u.pos, p) <= COMBAT.vision.range && lineOfSight(ctx.state, ctx.map, u.pos, p));
+}
+
+/** Première case libre et cachée près d'un des points, dans l'ordre. */
+export function hiddenSpot(ctx: SimContext, mission: MissionState, points: readonly Vec2[]): Vec2 | null {
+  for (const p of points) {
+    if (!isHidden(ctx, mission, p)) continue;
+    // La case demandée peut être prise : on vérifie aussi celle qui est trouvée.
+    const spot = freeSpot(ctx.state, ctx.map, p, anchor(ctx, mission));
+    if (isHidden(ctx, mission, spot)) return spot;
+  }
+  return null;
+}
+
+/**
+ * Places libres pour `wanted` arrivants. La place de l'équipe complète est toujours gardée : un renfort ou un homme
+ * relevé ne fait jamais dépasser `maxUnits`. `push` : hors de vue, passants et fuyards du gang laissent la leur, puis les
+ * hommes au calme des rues sans action.
+ */
+export function roomFor(ctx: SimContext, mission: MissionState, wanted: number, push = true): number {
+  const others = mission.units.filter((u) => u.faction !== 'equipe' && isActive(u));
+  const room = MISSIONS.sortie.maxUnits - MISSIONS.squadMax - others.length;
+  if (room >= wanted || !push) return Math.min(room, wanted);
+  const idle = (u: Unit) => ((u.enemy === 'passant' && u.ai?.reportIn === null) || (u.faction === 'gang' && u.ai?.mode === 'fuite') ? 1
+    : u.faction === 'gang' && u.ai?.mode === 'calme' && u.ai.streetId !== mission.streetId ? 2 : 0);
+  const leaving = others.filter((u) => idle(u) && isHidden(ctx, mission, u.pos))
+    .sort((a, b) => idle(a) - idle(b)).slice(0, wanted - room);
+  if (leaving.length) mission.units = mission.units.filter((u) => !leaving.includes(u));
+  return Math.min(room + leaving.length, wanted);
+}
+
+/** Entrées de secours, de la plus proche à la plus lointaine : la rue entière peut être sous les yeux de l'équipe. */
+export function otherEntries(ctx: SimContext, near: Vec2): Vec2[] {
+  return STREET_IDS.flatMap((id) => {
+    const s = ctx.map.streets[id];
+    return [...s.reinforcementSpawns, ...s.policeSpawns, ...s.enemySpawns, ...s.civilianSpawns];
+  }).sort((a, b) => distance(a, near) - distance(b, near));
+}
+
+/** Arrivée en ville : incomplète si la ville est pleine. Faux si personne n'a pu entrer : à retenter. */
+function spawnHiddenGroup(
+  ctx: SimContext, mission: MissionState, squad: EnemyId[], role: AiRole, spawns: readonly Vec2[],
+  entryCount: number, home: Vec2, faction: 'gang' | 'police',
+): boolean {
+  const usable = spawns.filter((p) => isHidden(ctx, mission, p));
+  const entries = usable.length ? pickEntries(ctx, mission, usable, Math.max(1, entryCount)) : [];
+  const spare = [...usable.filter((p) => !entries.includes(p)), ...otherEntries(ctx, home)];
+  if (!hiddenSpot(ctx, mission, [...entries, ...spare])) return false;
+  const room = roomFor(ctx, mission, squad.length);
+  let first: Vec2 | null = null;
+  let count = 0;
+  for (let i = 0; i < room; i++) {
+    const own = entries.length ? [entries[i % entries.length], ...entries] : [];
+    const spot = hiddenSpot(ctx, mission, [...own, ...spare]);
+    if (!spot) break;
+    spawnEnemy(ctx, mission, squad[i], role, spot, home, home);
+    first ??= spot;
+    count++;
+  }
+  if (!first) return false;
+  ctx.emit({ type: 'reinforcements_arrived', faction, count, pos: { ...first } });
+  return true;
 }
 
 /** Points d'arrivée : hors de vue de l'équipe si possible, puis le plus loin les uns des autres. */
@@ -92,15 +165,17 @@ function pickEntries(ctx: SimContext, mission: MissionState, spawns: readonly Ve
   return entries;
 }
 
-/** Fait arriver un groupe par `entryCount` côtés. */
+/** Fait arriver un groupe par `entryCount` côtés. Faux seulement en ville, si personne n'a pu entrer. */
 export function spawnGroup(
   ctx: SimContext, mission: MissionState, squad: EnemyId[], role: AiRole, spawns: readonly Vec2[],
   entryCount: number, home: Vec2, faction: 'gang' | 'police',
-): void {
-  if (!squad.length || !spawns.length) return;
+): boolean {
+  if (!squad.length || !spawns.length) return true;
+  if (mission.sortie) return spawnHiddenGroup(ctx, mission, squad, role, spawns, entryCount, home, faction);
   const entries = pickEntries(ctx, mission, spawns, Math.max(1, entryCount));
   squad.forEach((enemy, i) => { spawnEnemy(ctx, mission, enemy, role, entries[i % entries.length], home, home); });
   ctx.emit({ type: 'reinforcements_arrived', faction, count: squad.length, pos: { ...entries[0] } });
+  return true;
 }
 
 /** Pose un objet s'il ne tombe sur personne et sur aucun conteneur. */
@@ -111,7 +186,7 @@ export function addProp(ctx: SimContext, mission: MissionState, asset: AssetId, 
   const used = mission.props.some((p) => p.rect.cx === rect.cx && p.rect.cz === rect.cz)
     || mission.units.some((u) => (u.life === 'actif' || u.life === 'a_terre') && covers(u.pos, 0.5))
     || mission.containers.some((c) => covers({ x: c.cell.cx + 0.5, z: c.cell.cz + 0.5 }, 0));
-  if (used) return false;
+  if (used || (mission.sortie && !isHidden(ctx, mission, rectCenter(rect)))) return false;
   const id = newId(ctx.state);
   mission.props.push({ id, asset, rect: { ...rect }, rot, kind: ASSETS[asset].cover === 'haute' ? 'haute' : 'basse' });
   ctx.emit({ type: 'prop_added', propId: id, asset, pos: rectCenter(rect) });

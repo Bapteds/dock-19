@@ -27,7 +27,7 @@ Un seul `GameState`, une seule carte, trois phases :
 - Fin : prise et défense finissent sur place. Braquage : tous les hommes debout dans `exitZone`, ou `extract`. Un homme à terre hors de la zone est abandonné et meurt, sauf en prise ou défense gagnée. Porté jusqu'à la zone, il est sauvé.
 - `extract` au braquage sert à partir sans les blessés à terre. Refus : `personne_dans_la_zone`, puis `equipe_hors_zone` tant qu'un homme debout peut encore rejoindre la zone. Un homme enfermé sans chemin ne bloque pas. L'interface grise le bouton avec la raison, via `checkCommand`.
 - En fin de mission, `world` peut passer en `mort` un homme à terre qui n'a pas été ramené.
-- En défense, `gang_broken` annule les vagues restantes.
+- En défense, `gang_broken` ne fait fuir que les hommes présents : la vague suivante arrive à l'heure, `world` remet alors `gangMorale` à neuf, et la défense est gagnée quand toutes les vagues sont venues et qu'il ne reste que des hommes à terre ou en fuite.
 - La jauge de police ne baisse pas tant qu'une patrouille est en route (`mission.memo.police_a`).
 - `settleMission` finit par `stepMilestones` : le bilan annonce les jalons gagnés par la mission.
 

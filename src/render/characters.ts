@@ -29,6 +29,8 @@ const OVER_HALOS = { transparent: true, blending: NoBlending } as const;
 const PEOPLE_ORDER = 6.5;
 /** Au-delà, l'ombre douce au sol suffit. */
 const MAX_SHADOWS = 14;
+/** Vue de très loin : ni l'ombre portée ni le reflet d'un homme ne se lisent, ces dessins sont économisés. */
+const FAR_VIEW = 70;
 
 /** Pose à prendre tant qu'un clip manque au pack. */
 const INSTEAD: Record<string, string> = {
@@ -197,6 +199,8 @@ export class Characters {
   private weapons = new Map<HeldWeaponId, { mesh: InstancedMesh; muzzle: Matrix4; ejection: Matrix4 }>();
   private capsule = new CapsuleGeometry(0.28, 1.2, 4, 10);
   private mark = 0;
+  /** Retirés de la scène, libérés à l'image suivante : leurs programmes servent encore aux nouveaux venus. */
+  private leaving: Actor[] = [];
 
   constructor(private lib: Library) {
     for (const set of [lib.clips.m, lib.clips.f]) {
@@ -235,9 +239,11 @@ export class Characters {
   }
 
   /** `dt` d'animation : 0 en pause. */
-  end(dt: number, realDt: number, focus: { x: number; z: number }, visibleRadius: number): void {
+  end(dt: number, realDt: number, focus: { x: number; z: number }, visibleRadius: number, view: number): void {
+    for (const a of this.leaving) a.dispose();
+    this.leaving = [];
     for (const [id, a] of this.actors) {
-      if (a.seen !== this.mark) { a.dispose(); this.actors.delete(id); }
+      if (a.seen !== this.mark) { a.root.removeFromParent(); this.leaving.push(a); this.actors.delete(id); }
     }
     const counts = new Map<HeldWeaponId, number>();
     const order = [...this.actors.values()].sort((p, q) => Number(p.input.carriedBy !== null) - Number(q.input.carriedBy !== null));
@@ -297,10 +303,11 @@ export class Characters {
       w.mesh.visible = w.mesh.count > 0;
       if (w.mesh.count) w.mesh.instanceMatrix.needsUpdate = true;
     }
+    const far = view > FAR_VIEW;
     near.sort((p, q) => p.d - q.d);
     near.forEach(({ a }, i) => {
-      if (i < MAX_REFLECTED) a.mesh?.layers.enable(REFLECT_LAYER); else a.mesh?.layers.disable(REFLECT_LAYER);
-      if (a.mesh) a.mesh.castShadow = i < MAX_SHADOWS;
+      if (!far && i < MAX_REFLECTED) a.mesh?.layers.enable(REFLECT_LAYER); else a.mesh?.layers.disable(REFLECT_LAYER);
+      if (a.mesh) a.mesh.castShadow = !far && i < MAX_SHADOWS;
     });
   }
 
@@ -346,7 +353,7 @@ export class Characters {
     return Number.isFinite(out.x);
   }
   dispose(): void {
-    for (const a of this.actors.values()) a.dispose();
+    for (const a of [...this.leaving, ...this.actors.values()]) a.dispose();
     this.actors.clear();
     for (const w of this.weapons.values()) { w.mesh.geometry.dispose(); (w.mesh.material as MeshLambertMaterial).dispose(); w.mesh.dispose(); }
     this.capsule.dispose();

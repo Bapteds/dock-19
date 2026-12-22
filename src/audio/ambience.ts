@@ -1,7 +1,7 @@
 /** Pluie, rumeur, néons, feux, orage et sirènes : tout ce qui dure, réglé d'après l'état. */
 import type { Frame } from '../app/api';
 import { inRect, rectCenter } from '../core/query';
-import type { EntityId, GameState, MapDef, Vec2 } from '../core/types';
+import type { EntityId, GameState, MapDef, StreetDef, Vec2 } from '../core/types';
 import { ASSETS, POLICE } from '../data';
 import { rand } from './dsp';
 import { LoopVoice, type Engine } from './engine';
@@ -18,21 +18,37 @@ class Siren {
   private speed = 5;
   private timer = 0;
   private origin: Vec2 = { x: 0, z: 0 };
+  /** L'origine y glisse : changer de rue ou arriver ne fait pas sauter le son d'une oreille à l'autre. */
+  private target: Vec2 = { x: 0, z: 0 };
   private dir: Vec2 = { x: 1, z: 0 };
 
   constructor(private readonly loop: LoopVoice) {}
 
-  approach(origin: Vec2, seconds: number): void {
-    if (this.mode === 'aucune') this.distance = SIREN_START;
-    const angle = rand(0, Math.PI * 2);
-    this.dir = { x: Math.sin(angle), z: Math.cos(angle) };
-    this.origin = origin;
+  /** Par l'avenue, du côté d'une des entrées de la police. */
+  approach(street: StreetDef, seconds: number): void {
+    const entry = street.policeSpawns[Math.floor(Math.random() * street.policeSpawns.length)];
+    if (!entry) return;
+    const centre = middle(street.policeSpawns);
+    const length = Math.hypot(entry.x - centre.x, entry.z - centre.z) || 1;
+    this.dir = { x: (entry.x - centre.x) / length, z: (entry.z - centre.z) / length };
+    this.target = entry;
+    if (this.mode === 'aucune') {
+      this.distance = SIREN_START;
+      this.origin = entry;
+    }
     this.speed = Math.max(4, (this.distance - SIREN_NEAR) / Math.max(4, seconds));
     this.timer = 0;
     this.mode = 'approche';
   }
+  /** L'équipe a changé de rue pendant l'approche : même côté, nouvelle rue. */
+  follow(street: StreetDef): void {
+    if (this.mode !== 'approche' || !street.policeSpawns.length) return;
+    const side = (p: Vec2) => p.x * this.dir.x + p.z * this.dir.z;
+    this.target = street.policeSpawns.reduce((a, b) => (side(b) > side(a) ? b : a));
+  }
   arrive(pos: Vec2): void {
-    this.origin = pos;
+    if (this.mode === 'aucune') this.origin = pos;
+    this.target = pos;
     this.timer = 0;
     this.mode = 'sur_place';
   }
@@ -50,6 +66,11 @@ class Siren {
     let level = 0;
     let rate = 1;
     this.timer += dt;
+    const slide = 1 - Math.exp(-dt / 1.2);
+    this.origin = {
+      x: this.origin.x + (this.target.x - this.origin.x) * slide,
+      z: this.origin.z + (this.target.z - this.origin.z) * slide,
+    };
     if (this.mode === 'approche') {
       this.distance = Math.max(SIREN_NEAR, this.distance - this.speed * dt);
       level = 1;
@@ -164,18 +185,24 @@ export class Ambience {
   private updatePolice(frame: Frame | null): void {
     const mission = frame?.state.phase === 'mission' ? frame.state.mission : null;
     const level = mission ? frame!.state.police.level : 0;
+    const street = mission ? frame!.map.streets[mission.streetId] : null;
+    if (street) for (const siren of this.sirens) siren.follow(street);
     if (level === this.policeLevel) return;
     this.sirens.forEach((siren, i) => {
-      if (mission && level > i && this.policeLevel <= i) {
+      if (street && level > i && this.policeLevel <= i) {
         // La seconde voiture suit de peu.
         const delay = POLICE.levels.find((l) => l.level === level)?.arrivalDelay ?? 20;
-        siren.approach(rectCenter(mission.area), delay * (1 + i * 0.15));
+        siren.approach(street, delay * (1 + i * 0.15));
       } else if (level <= i) siren.leave();
     });
     this.policeLevel = level;
   }
 }
 
+function middle(points: readonly Vec2[]): Vec2 {
+  const sum = points.reduce((a, p) => ({ x: a.x + p.x, z: a.z + p.z }), { x: 0, z: 0 });
+  return { x: sum.x / points.length, z: sum.z / points.length };
+}
 function fixedNeons(map: MapDef): Vec2[] {
   return [...map.buildings, ...map.objects]
     .filter((o) => ASSETS[o.asset]?.attach.includes('neon'))

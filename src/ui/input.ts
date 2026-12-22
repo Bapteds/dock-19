@@ -1,7 +1,8 @@
 /** Souris et clavier. La souris n'est écoutée que sur le canvas : un clic sur un panneau n'arrive jamais ici. */
 import type { Frame, PickResult } from '../app/api';
 import { toCell } from '../core/query';
-import { ORDERS, intentAt, orderAt, select, selectAll, selectIndex, triggerOrder, type PendingId } from './orders';
+import { ORDERS, intentAt, orderAt, recenter, select, selectAll, selectIndex, triggerOrder, type PendingId } from './orders';
+import { placeAt, sendTo } from './places';
 import { PANEL_ORDER, store } from './store';
 import { openPauseMenu } from './menu';
 
@@ -31,7 +32,7 @@ function guarded(): boolean {
 }
 
 /** Lettres réelles du clavier du joueur, pour les touches repérées par leur place. */
-export const keyNames: Record<string, string> = { KeyW: 'Z', KeyA: 'Q', KeyS: 'S', KeyD: 'D', KeyQ: 'A', KeyE: 'E' };
+export const keyNames: Record<string, string> = { KeyW: 'Z', KeyA: 'Q', KeyS: 'S', KeyD: 'D', KeyQ: 'A', KeyE: 'E', KeyL: 'L' };
 
 export function createInput(): { frame(frame: Frame | null, realDt: number): void; dispose(): void } {
   const { api } = store;
@@ -89,7 +90,9 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
       if (view.pendingOrder) { view.pendingOrder = null; store.notify(); return; }
       const pick = pickAt(e);
       const intent = intentAt(pick);
-      if (intent) orderAt(intent, pick, e.shiftKey || e.detail > 1);
+      const place = !intent || intent === 'aller' ? placeAt(pick) : null;
+      if (place) sendTo(place, e.shiftKey);
+      else if (intent) orderAt(intent, pick, e.shiftKey || e.detail > 1);
       return;
     }
     if (!camera && view.pendingOrder) {
@@ -171,6 +174,12 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
       if (focus instanceof HTMLButtonElement && focus.matches(':focus-visible')) return;
       e.preventDefault();
       togglePause();
+    } else if (e.code === 'Enter' || e.code === 'NumpadEnter') {
+      if (focus instanceof HTMLButtonElement && focus.matches(':focus-visible')) return;
+      e.preventDefault();
+      // Le bouton qui porte la touche « Entrée » à l'écran.
+      const target = fighting ? '.sur-place .bouton' : store.local.prep ? (store.local.prep.kind === 'sortie' ? '.panneau-pied .bouton' : '') : '.sortir';
+      if (target) document.querySelector<HTMLElement>(target)?.click();
     } else if (e.code === 'Escape') {
       if (view.pendingOrder) { view.pendingOrder = null; store.notify(); }
       else if (store.local.prep) store.set({ prep: null });
@@ -183,7 +192,8 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
       if (!fighting) { const id = PANEL_ORDER[n - 1]; if (id) togglePanel(id); }
       else if (n === 0) selectAll();
       else selectIndex(n - 1, e.shiftKey);
-    } else if (fighting) {
+    } else if (fighting && e.code === 'KeyL') recenter();
+    else if (fighting) {
       const def = ORDERS.find((o) => o.code === e.code);
       if (def) triggerOrder(def);
     } else if (e.code === 'KeyR') store.dispatch({ type: 'collect', businessId: null });
@@ -224,7 +234,7 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
       view.hoveredUnitId = unitId;
       view.hoveredCell = cell;
       const intent = intentAt(pointer.pick);
-      canvas.style.cursor = view.pendingOrder || intent === 'tirer' ? 'crosshair' : intent && intent !== 'aller' ? 'pointer' : 'default';
+      canvas.style.cursor = view.pendingOrder || intent === 'tirer' ? 'crosshair' : (intent && intent !== 'aller') || placeAt(pointer.pick) ? 'pointer' : 'default';
       store.notify();
     },
     dispose() { abort.abort(); },

@@ -1,12 +1,12 @@
 /** Ce que le joueur doit apprendre des événements de la partie : annonces, messages, répliques. */
 import type { GameEvent, GameState, LootDrop } from '../core/types';
 import { unitById } from '../core/query';
-import { LOOT, MEN, MILESTONES, MISSIONS, STREETS } from '../data';
+import { BUSINESS, LOOT, MEN, MILESTONES, MISSIONS, STREETS } from '../data';
 import type { Overlay } from './overlay';
 import { guardClicks } from './input';
 import { store } from './store';
-import { selectAll } from './orders';
-import { MISSION_NAMES, ORDER_FAILED, REASONS, int, itemData, missionTitle, money, unlockName } from './text';
+import { selectAll, selected } from './orders';
+import { MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, int, itemData, missionTitle, money, unlockName } from './text';
 
 const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string> = {
   repere: 'Là-bas !', recharge: 'Je recharge !', couverture: 'À couvert !', contourne: 'Je contourne !',
@@ -44,11 +44,48 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         store.set({ panel: null, prep: null, won: [] });
         guardClicks();
         selectAll();
-        store.announce(missionTitle(e.kind, e.streetId), MISSION_NAMES[e.kind], 'equipe');
+        store.announce(missionTitle(e.kind, e.streetId), e.kind === 'sortie' ? 'Va où tu veux' : MISSION_NAMES[e.kind], 'equipe');
+        break;
+      case 'action_started':
+        store.announce(MISSION_NAMES[e.kind], missionTitle(e.kind, e.streetId), e.kind === 'defense' ? 'gang' : 'equipe');
+        break;
+      case 'action_ended': {
+        const done = state.mission?.sortie?.actions.at(-1);
+        const won = e.outcome === 'victoire';
+        const gain = won && done && done.influence >= 1 ? `, +${int(done.influence)} influence` : '';
+        store.announce(
+          !won && e.kind === 'defense' ? 'Rue perdue' : OUTCOMES[e.kind][e.outcome],
+          `${missionTitle(e.kind, e.streetId)}${!won && e.kind !== 'defense' ? ' : action abandonnée' : gain}`,
+          won ? 'equipe' : 'accent',
+        );
+        break;
+      }
+      case 'mission_ended':
+        if (e.quiet) store.toast('De retour à la planque');
+        break;
+      case 'unit_left': {
+        const unit = mine(e.unitId);
+        if (unit && state.mission?.sortie && !state.mission.outcome) {
+          store.toast(`${unit.name} est rentré`);
+          if (!selected().length) selectAll();
+        }
+        break;
+      }
+      case 'business_collected': {
+        if (state.phase !== 'mission') break;
+        const parts = [e.gained.money >= 1 && money(e.gained.money), e.gained.materials >= 1 && `${int(e.gained.materials)} matériaux`, e.gained.influence >= 1 && `${int(e.gained.influence)} influence`];
+        store.toast(`Récolté : ${parts.filter(Boolean).join(', ')}`, 'bon');
+        break;
+      }
+      case 'business_built':
+        if (state.phase === 'mission') store.toast(`${BUSINESS.types[e.businessId].name} : ouvert`, 'bon');
+        break;
+      case 'business_upgraded':
+        if (state.phase === 'mission') store.toast(`${BUSINESS.types[e.businessId].name} : niveau ${e.level}`, 'bon');
         break;
       case 'mission_stage':
         if (e.stage === 'action') store.announce('Repérés', 'L\'alerte est donnée', 'gang');
-        if (e.stage === 'fuite') store.announce('On sort !', 'Ramène tout le monde à la sortie', 'accent');
+        if (e.stage === 'fuite' && !state.mission?.sortie) store.announce('On sort !', 'Ramène tout le monde à la sortie', 'accent');
         break;
       case 'objective_updated':
         if (e.done) store.sound('valide');

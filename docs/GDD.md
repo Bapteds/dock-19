@@ -75,7 +75,7 @@ Demande de Baptiste : « balader librement dans la ville, faire les actions que 
 - **Sortir** : depuis la planque, avec 1 à 6 hommes. Ni objectif ni chrono, mêmes ordres et même pause qu'en combat. Le temps, la production et les paies continuent. Les missions lancées depuis les menus restent.
 - **Rentrer** : tous les hommes debout devant la planque, puis « Rentrer ». C'est là que le butin porté est acquis et que les blessés sont soignés. Sans tir, butin, blessé ni action, retour direct sans bilan. Sinon un seul bilan résume toute la sortie.
 - **Une action à la fois**, sans écran de coupure. Finie ou abandonnée, la balade continue. L'influence et la rue sont acquises tout de suite, le butin au retour.
-  - Braquage : commence quand on fouille la caisse ou le coffre. Réussi quand la caisse est vide et l'équipe hors de l'épicerie. L'épicier se méfie ensuite 4 minutes, comme pour un braquage lancé du menu.
+  - Braquage : commence quand on fouille la caisse ou le coffre. Réussi quand la caisse est vide et l'équipe hors de l'épicerie. L'épicier se méfie ensuite 2 minutes, comme pour un braquage lancé du menu.
   - Prise de rue : commence quand un homme entre dans la zone d'une rue débloquée. Quelques guetteurs sont toujours là, le reste de la garnison sort au début de la prise. S'éloigner l'abandonne.
   - Défense : l'alerte de 2 minutes tombe aussi en balade. Être sur place à l'heure lance la défense, qu'on peut avancer. Personne sur place : rue perdue. Pendant une action, le décompte attend.
   - Business : récolter, ouvrir ou améliorer devant le local, au calme.

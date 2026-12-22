@@ -1,9 +1,9 @@
 {
   "sang_froid": { "name": "Sang-froid", "description": "Garde son calme sous le feu.", "drawback": false, "weight": 10, "mods": { "stress_gain": -0.35, "stress_recup": 0.25 }, "behaviors": [] },
   "gachette_facile": { "name": "Gâchette facile", "description": "Tire vite, et sans attendre l'ordre.", "drawback": true, "weight": 12, "mods": { "cadence": 0.15, "precision": -0.04 }, "behaviors": ["tir_spontane"] },
-  "trouillard": { "name": "Trouillard", "description": "Court vite, surtout dans l'autre sens.", "drawback": true, "weight": 12, "mods": { "stress_gain": 0.35, "vitesse": 0.08, "salaire": -0.15 }, "behaviors": ["panique"] },
+  "trouillard": { "name": "Trouillard", "description": "Court vite, surtout dans l'autre sens.", "drawback": true, "weight": 12, "mods": { "stress_gain": 0.25, "vitesse": 0.08, "salaire": -0.2 }, "behaviors": ["panique"] },
   "balafre": { "name": "Balafré", "description": "Dur au mal, mais on se souvient de sa tête.", "drawback": true, "weight": 12, "mods": { "pv": 15, "discretion": -3 }, "behaviors": [] },
   "fidele": { "name": "Fidèle", "description": "Ne trahira jamais.", "drawback": false, "weight": 8, "mods": { "loyaute_gain": 0.3, "loyaute_perte": -0.5 }, "behaviors": ["ne_part_jamais"] },
-  "gourmand": { "name": "Gourmand", "description": "Coûte cher, apprend vite.", "drawback": true, "weight": 12, "mods": { "salaire": 0.5, "xp": 0.2 }, "behaviors": [] },
+  "gourmand": { "name": "Gourmand", "description": "Coûte cher, apprend vite.", "drawback": true, "weight": 12, "mods": { "salaire": 0.5, "xp": 0.25 }, "behaviors": [] },
   "ex_militaire": { "name": "Ex-militaire", "description": "Tireur formé, exigeant sur la paie.", "drawback": true, "weight": 6, "mods": { "tir": 3, "recharge": 0.15, "salaire": 0.25 }, "behaviors": [] }
 }

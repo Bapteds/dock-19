@@ -1,0 +1,326 @@
+/** Outils communs de l'IA : mémoire, ordres, déplacements, couverture, connaissances du groupe. */
+import { AI, COMBAT, ENEMIES, MEN, WEAPONS } from '../../data';
+import { giveOrder } from '../combat';
+import { areHostile, cellCenter, distance, inRect, isActive, toCell, unitById } from '../query';
+import type {
+  AiState, Cell, EntityId, EventOf, MissionState, Order, SimContext, Unit, Vec2,
+} from '../types';
+import { coverAgainst, findCover, findPath, isWalkable, lineOfSight } from '../world';
+
+export type AiUnit = Unit & { ai: AiState };
+
+/** Vue du pas en cours, reconstruite à chaque pas : rien ne survit hors de l'état. */
+export interface Brain {
+  ctx: SimContext;
+  mission: MissionState;
+  now: number;
+  /** Unités non jouées encore debout. */
+  units: AiUnit[];
+  /** Toutes les unités debout, équipe comprise. */
+  active: Unit[];
+}
+
+export interface Sighting { unitId: EntityId; pos: Vec2; at: number }
+
+// Réglages de structure (cadence de calcul, tolérances de grille), pas d'équilibrage.
+/** Pas entre deux regards d'une même unité. */
+export const LOOK_TICKS = 4;
+/** Réflexions par pas au maximum ; le reste attend le pas suivant. */
+export const MAX_THINKS = 4;
+const ARRIVED = 1.2;
+const STUCK_MOVE = 0.15;
+const STUCK_THINKS = 4;
+const COVER_CANDIDATES = 14;
+const PATH_SAMPLES = 8;
+
+// --- Mémoire -----------------------------------------------------------------
+
+export function num(u: AiUnit, key: string, fallback = 0): number {
+  const v = u.ai.memo[key];
+  return typeof v === 'number' ? v : fallback;
+}
+export function getPoint(u: AiUnit, key: string): Vec2 | null {
+  const x = u.ai.memo[`${key}X`];
+  const z = u.ai.memo[`${key}Z`];
+  return typeof x === 'number' && typeof z === 'number' ? { x, z } : null;
+}
+export function setPoint(u: AiUnit, key: string, p: Vec2 | null): void {
+  u.ai.memo[`${key}X`] = p ? p.x : null;
+  u.ai.memo[`${key}Z`] = p ? p.z : null;
+}
+export type Task = 'flanc' | 'bond' | 'repli' | 'degage';
+export function setTask(u: AiUnit, task: Task | null): void {
+  u.ai.memo.tache = task;
+}
+
+// --- Personnalité, tirée des données de l'ennemi et de son arme ----------------
+
+export interface Profile { melee: boolean; boss: boolean; burst: boolean; closeRange: boolean; range: number }
+export function profile(u: Unit): Profile {
+  const w = WEAPONS[u.weapon.id];
+  return {
+    melee: w.melee,
+    boss: u.enemy !== null && ENEMIES[u.enemy].boss,
+    burst: w.burst > 1,
+    closeRange: !w.melee && w.rangeBest < WEAPONS.pistolet.rangeBest,
+    // Distance de tir confortable : à mi-chemin entre portée idéale et portée maximale.
+    range: (w.rangeBest + w.rangeMax) / 2,
+  };
+}
+/** Temps de réaction : plus l'homme tire bien, plus il est vif. */
+export function reaction(u: Unit): number {
+  return AI.thinkInterval * (2 - u.stats.skills.tir / MEN.skillMax);
+}
+/** Un tirage, ou deux si la personnalité y pousse. */
+export function wants(b: Brain, chance: number, keen: boolean): boolean {
+  return b.ctx.rng.chance(keen ? 1 - (1 - chance) ** 2 : chance);
+}
+export function pause(b: Brain): number {
+  return b.ctx.rng.range(AI.patrolPause[0], AI.patrolPause[1]);
+}
+
+// --- Événements et ordres --------------------------------------------------------
+
+export function bark(b: Brain, u: AiUnit, kind: EventOf<'bark'>['kind']): void {
+  if (b.now < num(u, 'barkA')) return;
+  u.ai.memo.barkA = b.now + AI.patrolPause[0];
+  b.ctx.emit({ type: 'bark', unitId: u.id, pos: { ...u.pos }, kind });
+}
+
+function sameOrder(a: Order | null, o: Order): boolean {
+  if (!a || a.type !== o.type) return false;
+  switch (o.type) {
+    case 'aller':
+    case 'couvrir': {
+      const to = (a as typeof o).to;
+      return distance(to, o.to) < 0.1;
+    }
+    case 'tirer':
+      return (a as typeof o).targetId === o.targetId;
+    case 'attendre':
+    case 'recharger':
+      return true;
+    default:
+      return false;
+  }
+}
+/** Donne l'ordre s'il change quelque chose. Faux s'il est refusé. */
+export function act(b: Brain, u: AiUnit, order: Order): boolean {
+  if (sameOrder(u.order, order)) return true;
+  const refused = giveOrder(b.ctx, u.id, order);
+  if (refused === null) return true;
+  if (refused === 'introuvable') u.ai.memo.echec = true;
+  return false;
+}
+export function hold(b: Brain, u: AiUnit): void {
+  act(b, u, { type: 'attendre' });
+}
+/** S'accroupit sur sa case et riposte. */
+export function dig(b: Brain, u: AiUnit): void {
+  act(b, u, { type: 'couvrir', to: cellCenter(toCell(u.pos)) });
+}
+
+/** Destination de l'ordre en cours si l'unité est encore en route. */
+export function travelling(u: Unit): boolean {
+  const o = u.order;
+  if (!o) return false;
+  if (o.type === 'fuir') return true;
+  return (o.type === 'aller' || o.type === 'couvrir') && distance(u.pos, o.to) > ARRIVED;
+}
+
+/**
+ * Va à un point, rend vrai une fois arrivé. Si l'ordre s'est terminé un peu à côté
+ * (case occupée, arrivée déplacée par la recherche de chemin), on se considère arrivé.
+ */
+export function goTo(b: Brain, u: AiUnit, to: Vec2, run: boolean): boolean {
+  const memo = u.ai.memo;
+  const key = `${to.x.toFixed(1)}|${to.z.toFixed(1)}`;
+  const idle = u.order === null || u.order.type === 'attendre';
+  if (distance(u.pos, to) <= ARRIVED || (memo.trajet === key && idle)) {
+    memo.trajet = null;
+    return true;
+  }
+  if (act(b, u, { type: 'aller', to: { ...to }, run })) memo.trajet = key;
+  return false;
+}
+
+/** Vrai si l'unité n'avance plus alors qu'elle devrait, ou si son dernier ordre a échoué. */
+export function isStuck(u: AiUnit): boolean {
+  const memo = u.ai.memo;
+  const last = getPoint(u, 'pos');
+  setPoint(u, 'pos', u.pos);
+  let chasing = false;
+  if (u.order?.type === 'tirer' && WEAPONS[u.weapon.id].melee) chasing = u.action === 'marche' || u.action === 'course';
+  const still = last !== null && distance(last, u.pos) < STUCK_MOVE;
+  memo.bloque = still && u.actionLeft <= 0 && (travelling(u) || chasing) ? num(u, 'bloque') + 1 : 0;
+  const failed = memo.echec === true;
+  memo.echec = false;
+  return failed || num(u, 'bloque') >= STUCK_THINKS;
+}
+/** Sortie de secours : oublie le plan, évite la case visée, fait un pas de côté. */
+export function unstick(b: Brain, u: AiUnit): void {
+  const memo = u.ai.memo;
+  if (u.order && 'to' in u.order && u.order.to) memo.evite = cellKey(toCell(u.order.to));
+  memo.bloque = 0;
+  memo.trajet = null;
+  memo.etapes = 0;
+  memo.decideA = 0;
+  setPoint(u, 'suite', null);
+  const p = randomSpot(b, u.pos, 3, true);
+  setTask(u, p ? 'degage' : null);
+  if (p) act(b, u, { type: 'aller', to: p, run: u.ai.mode !== 'calme' });
+  else hold(b, u);
+}
+
+// --- Terrain ---------------------------------------------------------------------
+
+function cellKey(c: Cell): string {
+  return `${c.cx},${c.cz}`;
+}
+export function inFire(b: Brain, p: Vec2): boolean {
+  return b.mission.fires.some((f) => distance(f.pos, p) < f.radius + 0.5);
+}
+export function randomSpot(b: Brain, around: Vec2, radius: number, reachable: boolean): Vec2 | null {
+  const { state, map, rng } = b.ctx;
+  const c = toCell(around);
+  const r = Math.max(1, Math.round(radius));
+  for (let i = 0; i < 10; i++) {
+    const cell = { cx: c.cx + rng.int(-r, r), cz: c.cz + rng.int(-r, r) };
+    const p = cellCenter(cell);
+    if (!inRect(p, b.mission.area) || !isWalkable(state, map, cell) || inFire(b, p)) continue;
+    if (distance(p, around) < 1.5) continue;
+    if (reachable && !findPath(state, map, around, p)) continue;
+    return p;
+  }
+  return null;
+}
+function taken(b: Brain, u: AiUnit, p: Vec2): boolean {
+  return b.active.some((o) => o.id !== u.id
+    && (distance(o.pos, p) < 0.8 || (o.faction === u.faction && o.order?.type === 'couvrir' && distance(o.order.to, p) < 0.8)));
+}
+
+export interface CoverWish {
+  /** Garder la vue sur ce point. */
+  sight?: Vec2;
+  accept?: (p: Vec2) => boolean;
+}
+/** Meilleure case à couvert : proche, bien classée, avec vue, à distance de tir. */
+export function pickCover(b: Brain, u: AiUnit, around: Vec2, threats: Vec2[], wish: CoverWish = {}): Vec2 | null {
+  if (!threats.length) return null;
+  const { state, map } = b.ctx;
+  const range = profile(u).range;
+  let best: Vec2 | null = null;
+  let bestScore = Infinity;
+  let seen = 0;
+  for (const cell of findCover(state, map, around, threats, AI.coverSearchRadius)) {
+    if (seen >= COVER_CANDIDATES) break;
+    const p = cellCenter(cell);
+    if (cellKey(cell) === u.ai.memo.evite || !inRect(p, b.mission.area)) continue;
+    if (wish.accept && !wish.accept(p)) continue;
+    if (taken(b, u, p) || inFire(b, p)) continue;
+    // Score en mètres : le trajet, plus un demi-mètre par rang perdu, plus les défauts de la position.
+    let score = distance(u.pos, p) + seen / 2;
+    seen++;
+    if (wish.sight) {
+      score += Math.max(0, distance(p, wish.sight) - range);
+      if (!lineOfSight(state, map, p, wish.sight)) score += AI.coverSearchRadius;
+    }
+    if (score < bestScore) {
+      bestScore = score;
+      best = p;
+    }
+  }
+  return best;
+}
+export function covered(b: Brain, u: Unit, from: Vec2): boolean {
+  return coverAgainst(b.ctx.state, b.ctx.map, u.pos, from) !== 'aucune';
+}
+export function sees(b: Brain, u: Unit, p: Vec2): boolean {
+  return lineOfSight(b.ctx.state, b.ctx.map, u.pos, p);
+}
+/** Longueur du trajet, alourdie par la part vue depuis `watcher`. null si pas de chemin. */
+export function pathCost(b: Brain, from: Vec2, to: Vec2, watcher: Vec2): { cost: number; exposed: number } | null {
+  const { state, map } = b.ctx;
+  const path = findPath(state, map, from, to);
+  if (!path) return null;
+  let length = 0;
+  let prev = from;
+  for (const p of path) {
+    length += distance(prev, p);
+    prev = p;
+  }
+  const step = Math.max(1, Math.ceil(path.length / PATH_SAMPLES));
+  let samples = 0;
+  let exposed = 0;
+  for (let i = 0; i < path.length; i += step) {
+    samples++;
+    if (lineOfSight(state, map, path[i], watcher)) exposed++;
+  }
+  const share = samples ? exposed / samples : 0;
+  return { cost: length * (1 + share), exposed: share };
+}
+
+// --- Connaissances du groupe --------------------------------------------------------
+
+export function alliesOf(b: Brain, u: AiUnit): AiUnit[] {
+  return b.units.filter((o) => o.faction === u.faction && o.id !== u.id);
+}
+export function fightingAllies(b: Brain, u: AiUnit): AiUnit[] {
+  return alliesOf(b, u).filter((o) => o.ai.mode === 'combat');
+}
+/** Pour la police, `lastSeen` ne parle que de l'équipe (`world` s'en sert) ; le gang vu va dans la mémoire. */
+export function remember(b: Brain, u: AiUnit, seen: Unit): void {
+  if (u.faction === 'police' && seen.faction !== 'equipe') {
+    u.ai.memo.rivalId = seen.id;
+    u.ai.memo.rivalA = b.now;
+    setPoint(u, 'rival', seen.pos);
+  } else {
+    u.ai.lastSeen = { unitId: seen.id, pos: { ...seen.pos }, at: b.now };
+  }
+}
+function sightingsOf(u: AiUnit): Sighting[] {
+  const list: Sighting[] = u.ai.lastSeen ? [u.ai.lastSeen] : [];
+  const rival = getPoint(u, 'rival');
+  if (rival) list.push({ unitId: num(u, 'rivalId'), pos: rival, at: num(u, 'rivalA') });
+  return list;
+}
+/** Positions ennemies connues du groupe, la plus fraîche par ennemi, triées par fraîcheur. */
+export function knownThreats(b: Brain, u: AiUnit): Sighting[] {
+  const byId = new Map<EntityId, Sighting>();
+  for (const o of b.units) {
+    if (o.faction !== u.faction) continue;
+    // Le gang partage à portée de voix, la police a la radio.
+    if (o.id !== u.id && (o.ai.mode !== 'combat' || (u.faction !== 'police' && distance(o.pos, u.pos) > AI.hearingRange))) continue;
+    for (const s of sightingsOf(o)) {
+      if (b.now - s.at > AI.police.loseTrackAfter) continue;
+      const old = byId.get(s.unitId);
+      if (old && old.at >= s.at) continue;
+      const target = unitById(b.ctx.state, s.unitId);
+      if (target && isActive(target) && areHostile(u, target)) byId.set(s.unitId, s);
+    }
+  }
+  return [...byId.values()].sort((p, q) => q.at - p.at || p.unitId - q.unitId);
+}
+/** Le groupe a vérifié : il n'y a plus personne à cet endroit. */
+export function clearSighting(b: Brain, u: AiUnit, s: Sighting): void {
+  for (const o of b.units) {
+    if (o.faction !== u.faction) continue;
+    if (o.ai.lastSeen?.unitId === s.unitId && o.ai.lastSeen.at <= s.at) {
+      setPoint(o, 'piste', s.pos);
+      o.ai.lastSeen = null;
+    }
+    if (o.ai.memo.rivalId === s.unitId && num(o, 'rivalA') <= s.at) setPoint(o, 'rival', null);
+  }
+}
+/** Cible vue au dernier regard. */
+export function visibleTarget(b: Brain, u: AiUnit): Unit | null {
+  if (b.now - num(u, 'voitA', -Infinity) > AI.thinkInterval) return null;
+  const target = unitById(b.ctx.state, num(u, 'voit', -1));
+  return target && isActive(target) ? target : null;
+}
+export function outOfAmmo(u: Unit): boolean {
+  return !WEAPONS[u.weapon.id].melee && u.weapon.ammo <= 0 && u.weapon.reserve <= 0;
+}
+export function overwhelmed(u: Unit): boolean {
+  return u.stress >= COMBAT.stress.panicThreshold && u.hp < u.stats.maxHp * AI.retreatHpFraction;
+}

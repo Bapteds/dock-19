@@ -1,10 +1,11 @@
 /** Propriétaire : dev-combat. Signatures fixées par docs/ARCHITECTURE.md. */
-import { COMBAT } from '../../data';
-import { distance } from '../query';
+import { GEAR, WEAPONS } from '../../data';
+import { newId } from '../query';
 import type {
-  AccessoryId, AiState, CharacterModelId, CombatCommand, EnemyId, EntityId, Faction, GameState,
-  HeldWeaponId, HitEstimate, Item, MapDef, Order, RejectReason, SimContext, Unit, UnitStats, Vec2,
+  AccessoryId, AiState, CharacterModelId, EnemyId, EntityId, Faction, HeldWeaponId, Item, SimContext,
+  Unit, UnitStats, Vec2,
 } from '../types';
+import { newMemo } from './state';
 
 /** Tout ce qu'il faut pour créer une unité. `world` remplit, `combat` fabrique. */
 export interface UnitSpec {
@@ -24,29 +25,33 @@ export interface UnitSpec {
 
 /** Crée l'unité complète (vie pleine, chargeur plein). Ne l'ajoute pas à la mission. */
 export function createUnit(ctx: SimContext, spec: UnitSpec): Unit {
-  throw new Error('createUnit : à écrire par dev-combat');
+  const w = WEAPONS[spec.weapon];
+  const magSize = w.melee ? 0 : Math.max(1, Math.round(w.magSize + spec.stats.mods.chargeur));
+  return {
+    id: newId(ctx.state),
+    faction: spec.faction, manId: spec.manId, enemy: spec.enemy, name: spec.name, model: spec.model,
+    pos: { ...spec.pos }, heading: spec.heading, prevPos: { ...spec.pos }, prevHeading: spec.heading,
+    life: 'actif', hp: spec.stats.maxHp, stats: spec.stats,
+    wounds: { jambe: 0, bras: 0, torse: 0 }, bleeding: 0, stress: 0,
+    downTimeLeft: null, stabilized: false, carrying: null, carriedBy: null,
+    weapon: { id: spec.weapon, ammo: magSize, magSize, reserve: w.melee ? 0 : w.reserve },
+    dropItem: spec.dropItem,
+    accessory: spec.accessory,
+    accessoryUses: spec.accessory ? GEAR.accessories[spec.accessory].uses : 0,
+    fireMode: 'libre', order: null, action: 'repos', crouched: false, targetId: null, path: [],
+    cooldown: 0, actionLeft: 0, actionTotal: 0,
+    visible: spec.faction === 'equipe',
+    ai: spec.ai, memo: { ...newMemo() },
+  };
 }
 
 /** Un pas : ordres, déplacements, tirs, mêlée, feu, soin, stress, saignement, mises à terre, visibilité. */
-export function stepCombat(ctx: SimContext): void {}
-
+export { stepCombat } from './step';
 /**
- * Donne un ordre à une unité ; remplace le précédent. Appelée par `ai` et par les commandes du joueur.
- * Rend la raison du refus, ou null.
+ * `giveOrder` : donne un ordre à une unité ; remplace le précédent. Appelée par `ai`. Répéter le même ordre est sans
+ * effet. `recharger` et `deposer` sont immédiats et gardent l'ordre en cours. Rend la raison du refus, ou null.
+ * `applyCombatCommand` : `order` et `set_fire_mode`. Ne touche que les unités de l'équipe.
  */
-export function giveOrder(ctx: SimContext, unitId: EntityId, order: Order): RejectReason | null {
-  return 'introuvable';
-}
-
-/** `order` et `set_fire_mode`. Ne touche que les unités de l'équipe. */
-export function applyCombatCommand(ctx: SimContext, command: CombatCommand): RejectReason | null {
-  return 'introuvable';
-}
-
+export { applyCombatCommand, giveOrder } from './orders';
 /** Pure : utilisée par la simulation, par `ai` et par l'interface au survol. */
-export function estimateHit(state: GameState, map: MapDef, shooter: Unit, target: Unit): HitEstimate {
-  return {
-    chance: COMBAT.hit.min, distance: distance(shooter.pos, target.pos),
-    cover: 'aucune', flanked: false, inRange: false, lineOfSight: false,
-  };
-}
+export { estimateHit } from './hit';

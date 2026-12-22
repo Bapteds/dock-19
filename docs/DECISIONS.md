@@ -14,3 +14,12 @@
 - Une contre-attaque ignorée fait perdre la rue ; le business garde son niveau et s'arrête jusqu'à la reprise.
 - La police de niveau 2 arrive à pied avec deux voitures et des barrages posés : la conduite est hors V1.
 - Pas de `@preact/preset-vite` : Vite compile déjà le JSX. Le test utilise le Chrome installé, aucun navigateur téléchargé.
+
+## Vague 1
+- Sans aucun homme, 3 volontaires gratuits arrivent ; sans arme, une arme commune est fournie. Le joueur n'est jamais bloqué.
+- L'équipement des morts revient au stock. Seul un déserteur part avec son arme.
+- Tenir la zone suffit pour prendre une rue. Éliminer le gang est facultatif.
+- Les munitions en réserve sont infinies pour les ennemis, limitées pour l'équipe.
+- La police combat aussi le gang.
+- Les murs s'ouvrent autour de l'équipe et des ennemis visibles, au lieu de rendre tout le bâtiment transparent.
+- Simplifié : la main gauche ne tient pas les armes longues en visée debout ; un homme porté est figé.

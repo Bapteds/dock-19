@@ -69,17 +69,64 @@ for (const z of Object.values(STREET_Z)) {
     object('lampadaire', x, z + 2, 0);
     object('lampadaire', x + 6, z + 11, 2);
   }
-  // Voitures garées. On roule à droite : vers -X sur la file nord, vers +X sur la file sud.
-  object('voiture_a', 10, z + 3, 3);
-  object('voiture_b', 26, z + 9, 1);
-  object('voiture_a', 62, z + 9, 1);
-  object('voiture_b', 76, z + 3, 3);
-  object('benne', 15, z + 12);
-  object('muret', 30, z + 1);
-  object('banc', 66, z + 1);
-  object('muret', 80, z + 12);
   object('distributeur', 53, z);
 }
+type Placed = readonly [asset: AssetId, x: number, z: number, rot?: QuarterTurn];
+/**
+ * Mobilier de chaque rue, z compté depuis son bord nord (0-2 trottoir, 3-10 route, 11-13 trottoir).
+ * On roule à droite : vers -X (rot 3) sur la file nord, vers +X (rot 1) sur la file sud.
+ */
+const FURNITURE: Record<StreetId, readonly Placed[]> = {
+  // Pavillons : beaucoup de couvertures basses, on avance de voiture en muret. Contournement par les jardins.
+  rue_acacias: [
+    ['voiture_a', 10, 3, 3], ['voiture_a', 22, 3, 3], ['voiture_a', 16, 9, 1], ['voiture_b', 29, 9, 1],
+    ['arbre', 14, 1], ['arbre', 26, 0], ['arbre', 36, 1], ['muret', 30, 1], ['muret', 8, 12], ['banc', 23, 12],
+    ['muret', 35, 12], ['muret', 41, 1], ['muret', 51, 12],
+    ['voiture_a', 56, 3, 3], ['voiture_a', 64, 9, 1], ['voiture_a', 67, 3, 3], ['voiture_a', 77, 9, 1], ['voiture_b', 80, 3, 3],
+    ['muret', 59, 12], ['banc', 62, 1], ['arbre', 67, 0], ['muret', 72, 12], ['muret', 74, 0], ['arbre', 81, 12],
+    ['cloture', 84, 12], ['cloture', 86, 12], ['benne', 88, 0],
+    // Bennes poussées en travers par le gang.
+    ['benne', 70, 6, 1], ['benne', 74, 6, 1],
+  ],
+  // Commerces : fourgons et abribus coupent la vue, combats courts. Contournement par la cour de l'épicerie.
+  rue_moulin: [
+    ['voiture_b', 8, 3, 3], ['voiture_b', 21, 3, 3], ['voiture_a', 14, 9, 1], ['voiture_b', 28, 9, 1],
+    ['abribus', 30, 0, 0], ['benne', 15, 12], ['distributeur', 18, 0], ['muret', 23, 12], ['muret', 35, 12],
+    ['benne', 41, 12], ['muret', 51, 1],
+    ['voiture_a', 55, 3, 3], ['voiture_b', 58, 9, 1], ['voiture_b', 67, 3, 3], ['voiture_b', 71, 9, 1], ['voiture_a', 79, 3, 3],
+    ['voiture_b', 85, 9, 1], ['abribus', 73, 12, 2], ['benne', 65, 12], ['banc', 55, 1], ['distributeur', 69, 0],
+    ['muret', 80, 1], ['muret', 80, 12], ['arbre', 84, 1],
+    ['benne', 74, 6, 1], ['benne', 78, 7, 1],
+  ],
+  // Rue large en travaux : longues lignes de tir, murets en quinconce sur la chaussée. Deux longs détours par les cours.
+  rue_gare: [
+    ['voiture_a', 10, 3, 3], ['voiture_b', 15, 9, 1], ['muret', 21, 4, 1], ['muret', 25, 8, 1], ['muret', 30, 5, 1], ['muret', 34, 9, 1],
+    ['benne', 15, 1], ['benne', 30, 12], ['muret', 24, 1], ['muret', 8, 12],
+    ['muret', 56, 5, 1], ['muret', 57, 9, 1], ['muret', 62, 7, 1], ['muret', 67, 4, 1], ['muret', 68, 9, 1], ['muret', 73, 6, 1],
+    ['voiture_b', 76, 3, 3], ['muret', 79, 8, 1], ['voiture_a', 82, 9, 1], ['muret', 85, 5, 1],
+    ['benne', 65, 1], ['benne', 61, 12], ['muret', 72, 12], ['benne', 74, 1], ['muret', 82, 1], ['benne', 84, 12],
+    ['muret', 76, 9, 1], ['muret', 82, 6, 1],
+  ],
+};
+for (const id of Object.keys(STREET_Z) as StreetId[]) {
+  for (const [asset, x, dz, rot] of FURNITURE[id]) object(asset, x, STREET_Z[id] + dz, rot);
+}
+/** Jardins, ruelles et cours, en cases de la carte : chaque passage garde au moins une case libre. */
+const YARDS: readonly Placed[] = [
+  // Rangée A
+  ['cloture', 16, 11], ['arbre', 24, 1], ['cloture', 31, 3], ['benne', 36, 2], ['benne', 66, 9], ['muret', 74, 0],
+  // Rangée B
+  ['arbre', 16, 30], ['benne', 15, 34], ['arbre', 24, 26], ['muret', 34, 27], ['cloture', 31, 28],
+  ['benne', 55, 31], ['muret', 60, 27], ['arbre', 71, 29], ['arbre', 74, 34], ['cloture', 72, 32], ['cloture', 75, 31],
+  ['benne', 76, 28], ['voiture_a', 79, 29, 0], ['muret', 70, 35], ['muret', 77, 36],
+  // Rangée C
+  ['arbre', 5, 53], ['cloture', 14, 53], ['benne', 20, 54], ['arbre', 27, 53], ['muret', 31, 54], ['cloture', 9, 62],
+  ['muret', 20, 60], ['voiture_a', 36, 57, 0], ['arbre', 34, 62], ['muret', 75, 52], ['arbre', 88, 53], ['benne', 90, 54],
+  // Rangée D
+  ['benne', 12, 80], ['arbre', 18, 87], ['muret', 22, 88], ['benne', 30, 86], ['cloture', 23, 83], ['muret', 36, 80],
+  ['arbre', 38, 84], ['muret', 68, 80], ['benne', 72, 87], ['arbre', 77, 88], ['cloture', 79, 83],
+];
+for (const [asset, x, z, rot] of YARDS) object(asset, x, z, rot);
 // Intérieur de l'épicerie (cases 58..67 × 29..36). Caisse et coffre sont des conteneurs de mission, pas des objets.
 object('comptoir', 64, 33);
 object('frigo', 60, 29);
@@ -139,19 +186,60 @@ for (const o of objects) {
   if (cover !== 'aucune') fill(cells, o.rect, cover);
 }
 
+type Spot = readonly [x: number, dz: number];
+interface StreetPlan {
+  /** Premier x de la zone à tenir. */
+  captureX: number;
+  /** Le premier poste est celui du chef, sinon du garde principal. */
+  enemies: readonly Spot[];
+  reinforcements: readonly Spot[];
+  civilians: readonly Spot[];
+  patrol: readonly Spot[];
+  containers: readonly Spot[];
+}
+const PLANS: Record<StreetId, StreetPlan> = {
+  rue_acacias: {
+    captureX: 66,
+    enemies: [[72, 5], [61, 11], [69, 8], [76, 1], [74, 11], [79, 7], [84, 5], [88, 2]],
+    reinforcements: [[92, 5], [92, 8], [92, 1], [92, 12]],
+    civilians: [[22, 1], [36, 11], [57, 12], [78, 1], [30, 14]],
+    patrol: [[56, 6], [70, 11], [86, 6], [70, 2]],
+    containers: [[68, -8], [79, 15], [90, 13], [58, 0]],
+  },
+  rue_moulin: {
+    captureX: 70,
+    enemies: [[61, 1], [76, 6], [73, 1], [71, 12], [79, 6], [83, 10], [78, -5], [88, 2]],
+    reinforcements: [[92, 5], [92, 8], [80, -11], [83, 16]],
+    civilians: [[25, 1], [36, 11], [57, 12], [77, 1], [20, 11]],
+    patrol: [[56, 7], [68, 7], [86, 6], [72, -3]],
+    containers: [[73, -9], [69, 20], [90, 13], [55, -4]],
+  },
+  rue_gare: {
+    captureX: 74,
+    enemies: [[80, 6], [64, 5], [70, 7], [76, 7], [75, 11], [84, 7], [70, 1], [88, 2]],
+    // La dernière vague peut prendre l'équipe à revers par le carrefour.
+    reinforcements: [[92, 5], [92, 8], [46, -11], [48, 24]],
+    civilians: [[22, 1], [36, 11], [57, 11], [71, 1], [27, 11]],
+    patrol: [[58, 7], [71, 9], [87, 7], [69, -3]],
+    containers: [[80, -11], [75, 24], [90, 13], [69, 15]],
+  },
+};
+
 function street(id: StreetId): StreetDef {
   const z = STREET_Z[id];
-  const at = (x: number, dz: number): Vec2 => ({ x: x + 0.5, z: z + dz + 0.5 });
+  const plan = PLANS[id];
+  const at = ([x, dz]: Spot): Vec2 => ({ x: x + 0.5, z: z + dz + 0.5 });
   return {
     id,
     // Une rangée de parcelles de chaque côté, pour contourner par les passages et les cours.
     area: { cx: 0, cz: z - 12, w: W, d: 38 },
     playerSpawn: { cx: 1, cz: z + 4, w: 4, d: 6 },
     exitZone: { cx: 0, cz: z, w: 5, d: 14 },
-    captureZone: { cx: 66, cz: z + 3, w: 10, d: 8 },
-    enemySpawns: [at(56, 1), at(60, 12), at(68, 4), at(70, 12), at(74, 1), at(79, 11), at(84, 5), at(88, 1)],
-    reinforcementSpawns: [at(92, 5), at(92, 8), at(92, 1), at(92, 12)],
-    policeSpawns: [at(45, 0), at(48, 0), at(45, 13), at(48, 13)],
+    captureZone: { cx: plan.captureX, cz: z + 3, w: 10, d: 8 },
+    enemySpawns: plan.enemies.map(at),
+    reinforcementSpawns: plan.reinforcements.map(at),
+    // Au bout de l'avenue nord-sud : on les voit venir avant qu'ils coupent la route de la sortie.
+    policeSpawns: ([[45, -11], [48, -11], [45, 24], [48, 24]] as const).map(at),
     policeCarSlots: [
       { rect: { cx: 41, cz: z + 4, w: 5, d: 2 }, rot: 3 },
       { rect: { cx: 48, cz: z + 8, w: 5, d: 2 }, rot: 1 },
@@ -160,9 +248,9 @@ function street(id: StreetId): StreetDef {
       { rect: { cx: 38, cz: z + 4, w: 1, d: 3 }, rot: 3 },
       { rect: { cx: 38, cz: z + 8, w: 1, d: 3 }, rot: 3 },
     ],
-    civilianSpawns: [at(22, 1), at(36, 12), at(57, 12), at(78, 1)],
-    patrol: [at(56, 5), at(70, 9), at(86, 5), at(70, 1)],
-    containerSpots: [{ cx: 68, cz: z + 13 }, { cx: 80, cz: z }, { cx: 90, cz: z + 13 }, { cx: 56, cz: z }],
+    civilianSpawns: plan.civilians.map(at),
+    patrol: plan.patrol.map(at),
+    containerSpots: plan.containers.map(([x, dz]) => ({ cx: x, cz: z + dz })),
   };
 }
 

@@ -1,0 +1,261 @@
+/** Hommes, recrutement et stock. */
+import type { ComponentChildren } from 'preact';
+import { dismantleYield, manStats, maxMen, rerollCost, xpForNextLevel } from '../core/economy';
+import { itemById, manById, ownerOf } from '../core/query';
+import {
+  RARITY_IDS, SKILL_IDS, SLOT_IDS,
+  type GameState, type Item, type Man, type SlotId, type StatModId, type TraitId,
+} from '../core/types';
+import { BONUSES, LOOT, MEN, TRAITS } from '../data';
+import { PanelHead, manLine } from './hideout';
+import { Icon, Portrait } from './icons';
+import { Amounts, Bar, Button, ItemName, ItemSheet, ItemTile, bonusLine, confirmModal, whyNot } from './parts';
+import { managementKey, store, useGame, useLocal } from './store';
+import { BODY, clock, int, itemData, many, modIsGood, modText, money, of } from './text';
+
+const SLOTS: Record<SlotId, string> = { arme: 'Arme', protection: 'Protection', accessoire: 'Accessoire' };
+const byRarity = (a: Item, b: Item) => RARITY_IDS.indexOf(b.rarity) - RARITY_IDS.indexOf(a.rarity) || a.base.localeCompare(b.base) || a.id - b.id;
+
+// --- Hommes ------------------------------------------------------------------------------
+
+export function Men() {
+  const s = useGame(managementKey);
+  const { manId } = useLocal((l) => l.manId);
+  const man = manById(s, manId);
+  if (man) return <ManSheet s={s} man={man} />;
+  const pay = s.men.reduce((n, m) => n + m.salary, 0);
+  return (
+    <>
+      <PanelHead title={<>Hommes <span class="chiffre doux">{s.men.length}/{maxMen(s)}</span></>} />
+      <div class="defile">
+        <p class={`ligne paie ${pay > s.resources.money ? 'moins' : ''}`}>
+          <span>Paie dans <b class="chiffre">{clock(s.nextPaydayAt - s.time.now)}</b></span>
+          <b class="chiffre">{money(pay)}</b>
+          {pay > s.resources.money && <small>Pas assez d'argent : la loyauté va chuter</small>}
+        </p>
+        {s.men.map((m) => (
+          <button type="button" class="fiche-ligne" key={m.id} onClick={() => { store.sound('ouvre'); store.set({ manId: m.id }); }}>
+            <Portrait id={m.id} scar={m.traits.includes('balafre')} />
+            <span class="grandit"><b>{m.name}</b> <small class="doux">{m.nickname}</small>
+              <small>{m.injury ? <span class="moins">{injury(s, m)}</span> : manLine(s, m)}</small></span>
+            <Loyalty man={m} />
+          </button>
+        ))}
+        <h3>Candidats <small class="doux">d'autres dans <span class="chiffre">{clock(s.nextRecruitRefreshAt - s.time.now)}</span></small></h3>
+        {!s.recruits.length && <p class="doux">Personne ne se présente pour l'instant.</p>}
+        {s.recruits.map((r) => {
+          const command = { type: 'recruit', manId: r.man.id } as const;
+          return (
+            <article class="carte recrue" key={r.man.id}>
+              <header><Portrait id={r.man.id} scar={r.man.traits.includes('balafre')} /><span class="grandit"><b>{r.man.name}</b> <small class="doux">{r.man.nickname}</small>
+                <small>Salaire <span class="chiffre">{money(r.man.salary)}</span>{r.gear.length > 0 && `, vient avec : ${r.gear.map((g) => itemData(g.base).name.toLowerCase()).join(', ')}`}</small></span></header>
+              <dl class="competences court">{SKILL_IDS.map((id) => <div key={id}><dt>{MEN.skills[id].name}</dt><dd class="chiffre">{r.man.skills[id].level}</dd></div>)}</dl>
+              <Traits ids={r.man.traits} />
+              <Button command={command} why={whyNot(s, command, { cost: r.cost, unlock: 'recrutement' })}>Recruter <Amounts value={r.cost} have={s.resources} /></Button>
+            </article>
+          );
+        })}
+      </div>
+    </>
+  );
+}
+const injury = (s: GameState, m: Man): string => m.injury
+  ? `${BODY[m.injury.part].name}, blessure ${m.injury.severity === 'grave' ? 'grave' : 'légère'}, ${clock(m.injury.healsAt - s.time.now)}` : '';
+function Loyalty({ man }: { man: Man }) {
+  const low = man.loyalty < MEN.loyalty.leaveThreshold + 10;
+  return (
+    <span class={`loyaute ${low ? 'moins' : ''}`} title="Sous 20, il peut partir avec son arme">
+      <small>Loyauté</small><b class="chiffre">{int(man.loyalty)}</b><Bar value={man.loyalty} max={100} tone={low ? 'danger' : ''} label="Loyauté" />
+    </span>
+  );
+}
+function Traits({ ids }: { ids: readonly TraitId[] }) {
+  return (
+    <ul class="traits">
+      {ids.map((id) => (
+        <li key={id}><b>{TRAITS[id].name}</b> <span class="doux">{TRAITS[id].description}</span>
+          <small>{(Object.entries(TRAITS[id].mods) as [StatModId, number][]).map(([k, v]) => <span key={k} class={modIsGood(k, v) ? 'mieux' : 'moins'}>{modText(k, v)}</span>)}</small></li>
+      ))}
+    </ul>
+  );
+}
+
+function ManSheet({ s, man }: { s: GameState; man: Man }) {
+  const stats = manStats(s, man.id);
+  const dismiss = { type: 'dismiss', manId: man.id } as const;
+  const why = whyNot(s, dismiss, { say: { equipe_invalide: 'C\'est ton dernier homme valide' } });
+  return (
+    <>
+      <PanelHead title={man.name} back={() => store.set({ manId: null })} />
+      <div class="defile">
+        <div class="identite">
+          <Portrait id={man.id} scar={man.traits.includes('balafre')} />
+          <span class="grandit"><b>« {man.nickname} »</b>
+            <small>{many(man.missions, 'mission')}, {many(man.kills, 'élimination')}</small>
+            <small>Salaire <span class="chiffre">{money(man.salary)}</span></small>
+            {man.injury && <small class="moins">{injury(s, man)}</small>}</span>
+          <Loyalty man={man} />
+        </div>
+        <h3>Équipement</h3>
+        {SLOT_IDS.map((slot) => {
+          const item = itemById(s, man.equipment[slot]);
+          return (
+            <div key={slot} class="emplacement">
+              <button type="button" class={`tuile ${item ? `r-${item.rarity}` : 'vide'}`} onClick={() => openEquip(man.id, slot)}>
+                {item ? <Icon id={item.base} /> : <i class="trou" />}
+                <span class="tuile-texte">{item ? <ItemName item={item} /> : <span class="doux">{SLOTS[slot]} : rien</span>}
+                  {item && item.bonuses.length > 0 && <small class="doux">{bonusLine(item)}</small>}</span>
+                <span class="changer">{item ? 'Changer' : 'Équiper'}</span>
+              </button>
+            </div>
+          );
+        })}
+        <h3>Compétences</h3>
+        <dl class="competences">
+          {SKILL_IDS.map((id) => {
+            const { level, xp } = man.skills[id];
+            const total = Math.round(stats.skills[id]);
+            const top = level >= MEN.skillMax;
+            return (
+              <div key={id}>
+                <dt>{MEN.skills[id].name}</dt>
+                <dd><b class="chiffre">{total}</b>{total !== level && <small class={total > level ? 'mieux' : 'moins'}>{total > level ? '+' : '−'}{Math.abs(total - level)}</small>}</dd>
+                <Bar value={top ? 1 : xp} max={top ? 1 : xpForNextLevel(level)} label={`Expérience, ${MEN.skills[id].name}`} />
+              </div>
+            );
+          })}
+        </dl>
+        <p class="ligne"><span class="doux">Vie</span><b class="chiffre">{Math.round(stats.maxHp)}</b><span class="doux">Armure</span><b class="chiffre">{Math.round(stats.mods.armure)}</b></p>
+        <h3>Caractère</h3>
+        <Traits ids={man.traits} />
+        <Button why={why} onClick={() => confirmModal({
+          title: `Renvoyer ${man.name} ?`, text: 'Il part pour de bon. Son équipement reste au clan.', yes: 'Renvoyer', no: 'Le garder',
+          onYes: () => { store.dispatch(dismiss); store.set({ manId: null }); },
+        })}>Renvoyer</Button>
+      </div>
+    </>
+  );
+}
+
+/** Choix d'un objet pour un emplacement, avec l'écart par rapport à celui qui est porté. */
+function openEquip(manId: number, slot: SlotId): void {
+  store.openModal({ title: `${SLOTS[slot]}`, wide: true, body: () => <EquipPicker manId={manId} slot={slot} /> });
+}
+function EquipPicker({ manId, slot }: { manId: number; slot: SlotId }) {
+  const s = useGame(managementKey);
+  const { itemId } = useLocal((l) => l.itemId);
+  const man = manById(s, manId);
+  if (!man) return null;
+  const worn = itemById(s, man.equipment[slot]);
+  const list = Object.values(s.items).filter((i) => i.slot === slot).sort(byRarity);
+  const item = list.find((i) => i.id === itemId) ?? list.find((i) => i.id !== worn?.id) ?? worn;
+  const owner = item && ownerOf(s, item.id);
+  const equip = item && ({ type: 'equip', manId, slot, itemId: item.id } as const);
+  return (
+    <div class="choix-objet">
+      <div class="liste">
+        {!list.length && <p class="doux">Rien pour cet emplacement. Les coffres et les corps en donnent.</p>}
+        {list.map((i) => <ItemTile key={i.id} item={i} selected={i.id === item?.id} note={ownerOf(s, i.id)?.name} onClick={() => store.set({ itemId: i.id })} />)}
+      </div>
+      {item && (
+        <div class="detail">
+          <h3><ItemName item={item} /></h3>
+          <p class="doux">{worn && worn.id !== item.id ? `Comparé à : ${itemData(worn.base).name.toLowerCase()} ${of(man.name)}` : itemData(item.base).description}</p>
+          <ItemSheet item={item} against={worn} />
+          {owner && owner.id !== man.id && <p class="moins">Porté par {owner.name} : ils échangeront.</p>}
+          <div class="actions">
+            {worn && <Button command={{ type: 'equip', manId, slot, itemId: null }} onClick={() => store.closeModal()}>Retirer</Button>}
+            <Button kind="plein" command={equip!} why={whyNot(s, equip!, { say: { inutile: 'Déjà équipé' } })} onClick={() => store.closeModal()}>Équiper {man.name}</Button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
+
+// --- Stock ----------------------------------------------------------------------------------
+
+export function Stock() {
+  const s = useGame(managementKey);
+  const { itemId } = useLocal((l) => l.itemId);
+  const all = Object.values(s.items).sort(byRarity);
+  const item = itemById(s, itemId);
+  if (item) return <ItemDetail s={s} item={item} />;
+  const free = all.filter((i) => !ownerOf(s, i.id));
+  const worn = all.filter((i) => ownerOf(s, i.id));
+  const group = (title: string, items: Item[], empty: ComponentChildren) => (
+    <>
+      <h3>{title} <span class="chiffre doux">{items.length}</span></h3>
+      {items.length ? <div class="grille">{items.map((i) => <ItemTile key={i.id} item={i} note={ownerOf(s, i.id)?.name ?? (bonusLine(i) || undefined)} onClick={() => store.set({ itemId: i.id, reroll: null })} />)}</div>
+        : <p class="doux">{empty}</p>}
+    </>
+  );
+  return (
+    <>
+      <PanelHead title="Stock"><span class="chiffre pieces" title="Pièces, pour relancer un bonus"><Icon id="pieces" />{int(s.resources.parts)} pièces</span></PanelHead>
+      <div class="defile">
+        {group('Libres', free, 'Rien en réserve. Les coffres, les caisses et les chefs de bande donnent des objets.')}
+        {group('Portés', worn, 'Personne n\'est équipé.')}
+        <p class="raretes">{RARITY_IDS.map((id) => <span key={id} class={`r-${id}`}>{LOOT.rarities[id].name}</span>)}</p>
+      </div>
+    </>
+  );
+}
+
+function ItemDetail({ s, item }: { s: GameState; item: Item }) {
+  const { manId, reroll } = useLocal((l) => `${l.manId}|${l.reroll?.itemId}|${l.reroll?.index}|${l.reroll?.before}`);
+  const owner = ownerOf(s, item.id);
+  const target = owner ?? manById(s, manId) ?? s.men[0] ?? null;
+  const worn = target && itemById(s, target.equipment[item.slot]);
+  const dismantle = { type: 'dismantle', itemId: item.id } as const;
+  const price = rerollCost(s, item.id);
+  const equip = target && ({ type: 'equip', manId: target.id, slot: item.slot, itemId: item.id } as const);
+  const precious = item.rarity === 'epique' || item.rarity === 'legendaire';
+  return (
+    <>
+      <PanelHead title={<ItemName item={item} />} back={() => store.set({ itemId: null, reroll: null })} />
+      <div class="defile">
+        <div class={`vitrine r-${item.rarity}`}><Icon id={item.base} /></div>
+        <p class="doux">{itemData(item.base).description}</p>
+        {!owner && s.men.length > 0 && (
+          <div class="pour" role="group" aria-label="Comparer avec">
+            {s.men.map((m) => <button type="button" key={m.id} title={m.name} aria-label={m.name} aria-pressed={m.id === target?.id} onClick={() => { store.sound('clic'); store.set({ manId: m.id }); }}><Portrait id={m.id} scar={m.traits.includes('balafre')} /></button>)}
+            <small>{worn ? `Comparé à : ${itemData(worn.base).name.toLowerCase()} ${of(target!.name)}` : `${target!.name} n'a rien à cet emplacement`}</small>
+          </div>
+        )}
+        <ItemSheet item={item} against={owner ? null : worn} />
+        {item.bonuses.length > 0 && (
+          <>
+            <h3>Bonus</h3>
+            <ul class="bonus">
+              {item.bonuses.map((b, i) => {
+                const command = { type: 'reroll_bonus', itemId: item.id, bonusIndex: i } as const;
+                const was = reroll?.itemId === item.id && reroll.index === i ? reroll : null;
+                const range = BONUSES.bonuses[b.id];
+                return (
+                  <li key={i} class={was ? 'change' : ''}>
+                    <span class="grandit"><b>{modText(b.id, b.value)}</b>
+                      {was && <small class="doux">avant : {modText(was.beforeId as StatModId, was.before)}</small>}
+                      <Bar value={(b.value - range.min) / (range.max - range.min || 1)} label="Qualité du tirage" tone={modIsGood(b.id, b.value) && LOWER.has(b.id) ? 'inverse' : ''} /></span>
+                    <Button command={command} why={whyNot(s, command, { cost: { money: 0, materials: 0, influence: 0, parts: price }, unlock: 'relance_bonus' })}>Relancer <span class="chiffre"><Icon id="pieces" />{price}</span></Button>
+                  </li>
+                );
+              })}
+            </ul>
+          </>
+        )}
+      </div>
+      <footer class="panneau-pied duo">
+        <Button why={whyNot(s, dismantle, { say: { inutile: 'C\'est ta dernière arme', objet_equipe: `Porté par ${owner?.name ?? 'un homme'}` } })} onClick={() => {
+          const go = () => { store.dispatch(dismantle); store.set({ itemId: null }); };
+          if (precious) confirmModal({ title: 'Démonter cet objet ?', text: `${itemData(item.base).name} ${LOOT.rarities[item.rarity].name.toLowerCase()} : tu ne le reverras pas.`, yes: 'Démonter', no: 'Le garder', onYes: go });
+          else { store.sound('valide'); go(); }
+        }}>Démonter <span class="chiffre">+{dismantleYield(s, item.id)}<Icon id="pieces" /></span></Button>
+        {owner ? <Button command={{ type: 'equip', manId: owner.id, slot: item.slot, itemId: null }}>Retirer à {owner.name.split(' ')[0]}</Button>
+          : equip && <Button kind="plein" command={equip} why={whyNot(s, equip)}>Équiper {target!.name.split(' ')[0]}</Button>}
+      </footer>
+    </>
+  );
+}
+/** Bonus où le meilleur tirage est la valeur la plus basse. */
+const LOWER = new Set<StatModId>(['bruit', 'stress_gain']);

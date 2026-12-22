@@ -1,0 +1,180 @@
+/** Sélection et ordres : traduit les gestes du joueur en `Command`. */
+import type { PickResult, ViewState } from '../app/api';
+import { isActive, unitById } from '../core/query';
+import type { EntityId, MissionState, Order, Unit } from '../core/types';
+import { GEAR, WEAPONS } from '../data';
+import { store } from './store';
+
+export type PendingId = NonNullable<ViewState['pendingOrder']>;
+
+const mission = (): MissionState | null => store.api.getState()?.mission ?? null;
+/** Dans l'ordre des touches 1 à 6. Garde les absents pour que les numéros ne bougent pas. */
+export const team = (m: MissionState | null = mission()): Unit[] => m?.units.filter((u) => u.faction === 'equipe') ?? [];
+export const activeTeam = (): Unit[] => team().filter(isActive);
+export const selected = (): Unit[] => activeTeam().filter((u) => store.api.view.selectedUnitIds.includes(u.id));
+
+export function select(ids: EntityId[], add = false): void {
+  const { view } = store.api;
+  const now = view.selectedUnitIds;
+  if (add) {
+    const all = ids.every((id) => now.includes(id));
+    view.selectedUnitIds = all ? now.filter((id) => !ids.includes(id)) : [...new Set([...now, ...ids])];
+  } else view.selectedUnitIds = ids;
+  if (!view.selectedUnitIds.length) view.pendingOrder = null;
+  store.notify();
+}
+export const selectAll = (): void => select(activeTeam().map((u) => u.id));
+let lastIndex = { index: -1, at: 0 };
+/** Deux fois la même touche : la caméra va sur l'homme. */
+export function selectIndex(index: number, add: boolean): void {
+  const unit = team()[index];
+  if (!unit || unit.life === 'mort' || unit.life === 'parti') return;
+  const now = performance.now();
+  if (lastIndex.index === index && now - lastIndex.at < 400) store.api.renderer.focusOn(unit.pos);
+  lastIndex = { index, at: now };
+  select([unit.id], add);
+}
+
+/** `combat` répartit les cases et choisit l'homme pour les ordres à un seul exécutant. */
+const send = (units: Unit[], order: Order): void => {
+  if (units.length) store.dispatch({ type: 'order', unitIds: units.map((u) => u.id), order });
+};
+export const isPanicked = (u: Unit): boolean => u.memo.panic === true;
+const isGun = (u: Unit): boolean => !WEAPONS[u.weapon.id].melee;
+const hasMolotov = (u: Unit): boolean => u.accessory === 'molotov' && u.accessoryUses > 0;
+const hasKit = (u: Unit): boolean => u.accessory === 'trousse_soins' && u.accessoryUses > 0;
+const isHurt = (u: Unit): boolean => u.hp < u.stats.maxHp || u.wounds.jambe + u.wounds.bras + u.wounds.torse > 0;
+/** Sans trousse, on peut seulement stabiliser un homme à terre ou panser un saignement. */
+function canHeal(units: Unit[], target: Unit): boolean {
+  if (target.faction !== 'equipe' || target.carriedBy !== null || (target.life !== 'actif' && target.life !== 'a_terre')) return false;
+  if (target.bleeding > 0 || (target.life === 'a_terre' && !target.stabilized)) return units.length > 0;
+  return (target.life === 'a_terre' || isHurt(target)) && units.some(hasKit);
+}
+
+/** Ce que ferait un clic droit ici : sert au clic et à l'infobulle. */
+export type Intent = 'tirer' | 'soigner' | 'porter' | 'ramasser' | 'aller' | null;
+export function intentAt(pick: PickResult): Intent {
+  const state = store.api.getState();
+  if (!state?.mission || !selected().length) return null;
+  const unit = unitById(state, pick.unitId);
+  if (unit && unit.visible) {
+    if ((unit.faction === 'gang' || unit.faction === 'police') && isActive(unit)) return 'tirer';
+    if (unit.faction === 'equipe') {
+      if (canHeal(selected(), unit)) return 'soigner';
+      if (unit.life === 'a_terre' && unit.carriedBy === null) return 'porter';
+    }
+  }
+  const box = state.mission.containers.find((c) => c.id === pick.containerId);
+  if (box && !box.opened) return 'ramasser';
+  return pick.ground ? 'aller' : null;
+}
+
+/** Applique un ordre à l'endroit visé. Rend faux si la cible ne convient pas. */
+export function orderAt(kind: PendingId, pick: PickResult, run = false): boolean {
+  const state = store.api.getState();
+  const units = selected();
+  if (!state?.mission || !units.length) return false;
+  const target = unitById(state, pick.unitId);
+  const point = pick.ground ?? target?.pos ?? null;
+  switch (kind) {
+    case 'aller':
+      if (!point) return false;
+      send(units, { type: 'aller', to: point, run });
+      return true;
+    case 'couvrir':
+      if (!point) return false;
+      send(units, { type: 'couvrir', to: point });
+      return true;
+    case 'tirer':
+      if (!target || target.faction === 'equipe' || !target.visible || !isActive(target)) return false;
+      send(units, { type: 'tirer', targetId: target.id });
+      return true;
+    case 'supprimer': {
+      const guns = units.filter(isGun);
+      if (!point || !guns.length) return false;
+      send(guns, { type: 'supprimer', at: target?.visible ? { ...target.pos } : point });
+      return true;
+    }
+    case 'lancer': {
+      const throwers = units.filter(hasMolotov);
+      if (!point || !throwers.length) return false;
+      send(throwers, { type: 'lancer', at: target?.visible ? { ...target.pos } : point });
+      return true;
+    }
+    case 'soigner':
+      if (!target || !canHeal(units, target)) return false;
+      send(units, { type: 'soigner', targetId: target.id });
+      return true;
+    case 'porter':
+      if (target?.faction !== 'equipe' || target.life !== 'a_terre' || target.carriedBy !== null) return false;
+      send(units, { type: 'porter', targetId: target.id });
+      return true;
+    case 'ramasser': {
+      const box = state.mission.containers.find((c) => c.id === pick.containerId && !c.opened);
+      if (!box) return false;
+      send(units, { type: 'ramasser', containerId: box.id });
+      return true;
+    }
+  }
+}
+
+export interface OrderDef {
+  id: PendingId | 'recharger' | 'attendre' | 'fuir' | 'deposer' | 'mode';
+  name: string;
+  help: string;
+  code: string;
+  key: string;
+  /** Attend un clic sur la carte. */
+  aim: boolean;
+  why(units: Unit[]): string | null;
+}
+const some = (units: Unit[], test: (u: Unit) => boolean, why: string): string | null => (units.some(test) ? null : why);
+
+export const ORDERS: OrderDef[] = [
+  { id: 'aller', name: 'Aller', help: 'Clic droit au sol. Majuscule pour courir.', code: 'KeyG', key: 'G', aim: true, why: () => null },
+  { id: 'couvrir', name: 'Se couvrir', help: 'Rejoint l\'abri près du clic et s\'accroupit. Un abri bas ne protège qu\'accroupi.', code: 'KeyC', key: 'C', aim: true, why: () => null },
+  { id: 'tirer', name: 'Tirer', help: 'Clic droit sur un ennemi.', code: 'KeyF', key: 'F', aim: true, why: () => null },
+  { id: 'supprimer', name: 'Suppression', help: 'Cloue l\'ennemi au sol et lui fait perdre son calme.', code: 'KeyX', key: 'X', aim: true, why: (u) => some(u, isGun, 'Il faut une arme à feu') },
+  { id: 'lancer', name: 'Lancer', help: `Cocktail Molotov, ${GEAR.accessories.molotov.throwRange} m au plus.`, code: 'KeyV', key: 'V', aim: true, why: (u) => some(u, hasMolotov, 'Aucun Molotov') },
+  { id: 'soigner', name: 'Soigner', help: 'Sans trousse, on peut seulement stabiliser ou arrêter un saignement.', code: 'KeyT', key: 'T', aim: true, why: (u) => (team().some((t) => canHeal(u, t)) ? null : team().some((t) => t.life === 'a_terre' || (isActive(t) && isHurt(t))) ? 'Il faut une trousse de soins' : 'Personne à soigner') },
+  { id: 'porter', name: 'Porter', help: 'Ramène un homme à terre vers la sortie.', code: 'KeyB', key: 'B', aim: true, why: () => (team().some((t) => t.life === 'a_terre' && !t.carriedBy) ? null : 'Personne à terre') },
+  { id: 'ramasser', name: 'Fouiller', help: 'Clic droit sur une caisse, un coffre ou un corps.', code: 'KeyH', key: 'H', aim: true, why: () => (mission()?.containers.some((c) => !c.opened) ? null : 'Rien à fouiller') },
+  { id: 'recharger', name: 'Recharger', help: 'Remplit le chargeur avant d\'en avoir besoin.', code: 'KeyR', key: 'R', aim: false, why: (u) => some(u, (x) => isGun(x) && x.weapon.ammo < x.weapon.magSize && x.weapon.reserve > 0, u.some(isGun) ? 'Chargeur plein ou plus de réserve' : 'Pas d\'arme à feu') },
+  { id: 'mode', name: 'Feu libre', help: 'Libre : ils restent discrets pendant l\'approche, puis ripostent dès l\'alerte. Retenu : ils ne tirent jamais sans ordre, même sous le feu.', code: 'KeyN', key: 'N', aim: false, why: () => null },
+  { id: 'attendre', name: 'Halte', help: 'Annule l\'ordre en cours et tient la position.', code: 'KeyJ', key: 'J', aim: false, why: () => null },
+  { id: 'fuir', name: 'Repli', help: 'Court vers la zone de sortie.', code: 'KeyK', key: 'K', aim: false, why: () => null },
+];
+
+/** « Porter » devient « Déposer » quand la sélection porte quelqu'un. */
+export function resolveOrder(def: OrderDef, units: Unit[]): OrderDef {
+  if (def.id === 'porter' && units.some((u) => u.carrying !== null)) {
+    return { ...def, id: 'deposer', name: 'Déposer', help: 'Pose l\'homme porté au sol.', aim: false, why: () => null };
+  }
+  return def;
+}
+export function orderBlocked(def: OrderDef, units: Unit[]): string | null {
+  if (!units.length) return 'Sélectionne un homme';
+  return units.every(isPanicked) ? 'Il panique et n\'écoute plus' : def.why(units);
+}
+export function triggerOrder(base: OrderDef): void {
+  const units = selected();
+  const def = resolveOrder(base, units);
+  const why = orderBlocked(def, units);
+  if (why) { store.sound('refus'); store.toast(why, 'mauvais'); return; }
+  const { view } = store.api;
+  store.sound('clic');
+  if (def.aim) {
+    view.pendingOrder = view.pendingOrder === def.id ? null : (def.id as PendingId);
+    store.notify();
+    return;
+  }
+  view.pendingOrder = null;
+  if (def.id === 'mode') {
+    const mode = units.every((u) => u.fireMode === 'libre') ? 'retenu' : 'libre';
+    store.dispatch({ type: 'set_fire_mode', unitIds: units.map((u) => u.id), mode });
+  } else if (def.id === 'fuir') send(units, { type: 'fuir', to: null });
+  else if (def.id === 'deposer') send(units.filter((u) => u.carrying !== null), { type: 'deposer' });
+  else if (def.id === 'recharger') send(units.filter(isGun), { type: 'recharger' });
+  else if (def.id === 'attendre') send(units, { type: 'attendre' });
+  store.notify();
+}

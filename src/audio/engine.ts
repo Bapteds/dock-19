@@ -1,0 +1,367 @@
+/**
+ * Graphe Web Audio fixe : bus, réverbération, sortie, et un nombre fini de voix permanentes.
+ * Jouer un son ne crée qu'une source éphémère, libérée par le navigateur à la fin.
+ *
+ * voix du monde + boucles -> monde -> étouffoir -> volume effets --+
+ * interface ----------------------------------> volume effets -----+-> compresseur -> écrêteur doux -> général
+ * notes -> musique -> étouffoir -> volume musique -----------------+
+ */
+import { Sketch, midi, rand } from './dsp';
+import {
+  LOOPS, LOOP_IDS, NOTES, NOTE_IDS, SOUNDS, SOUND_IDS, streetImpulse,
+  type LoopId, type NoteId, type SoundDef, type SoundId,
+} from './sounds';
+
+const WORLD_VOICES = 28;
+const UI_VOICES = 8;
+const MUSIC_VOICES = 24;
+/** Le compresseur de Web Audio remonte le niveau tout seul : on le compense ici. */
+const OUTPUT_TRIM = 0.8;
+const STEAL_FADE = 0.006;
+
+/** Paramètre qui glisse vers une valeur sans empiler d'automations. */
+export class Glide {
+  private target: number;
+  constructor(private readonly param: AudioParam, private readonly ctx: BaseAudioContext, value: number) {
+    this.target = value;
+    param.value = value;
+  }
+  to(value: number, tau = 0.08): void {
+    if (Math.abs(value - this.target) <= Math.abs(this.target) * 0.01 + 1e-5) return;
+    this.target = value;
+    const t = this.ctx.currentTime;
+    this.param.cancelScheduledValues(t);
+    this.param.setTargetAtTime(value, t, tau);
+  }
+}
+
+/** Où et comment on entend un point du monde. */
+export interface Placement { gain: number; pan: number; cutoff: number; wet: number }
+const HERE: Placement = { gain: 1, pan: 0, cutoff: 20000, wet: 1 };
+
+interface Voice {
+  filter: BiquadFilterNode | null;
+  gain: GainNode;
+  pan: StereoPannerNode;
+  send: GainNode;
+  source: AudioBufferSourceNode | null;
+  until: number;
+  priority: number;
+}
+
+export interface PlayOptions { at?: Placement; delay?: number; gain?: number; pitch?: number; cutoff?: number; priority?: number }
+
+/** Boucle placée dans l'espace. La source n'existe que tant qu'on l'entend. */
+export class LoopVoice {
+  private readonly filter: BiquadFilterNode;
+  private readonly pan: StereoPannerNode;
+  private readonly gain: GainNode;
+  private readonly glides: { gain: Glide; pan: Glide; cutoff: Glide };
+  private source: AudioBufferSourceNode | null = null;
+  private silentSince = 0;
+
+  constructor(private readonly engine: Engine, private readonly id: LoopId, out: AudioNode, private readonly tau = 0.12) {
+    const { ctx } = engine;
+    this.filter = ctx.createBiquadFilter();
+    this.gain = ctx.createGain();
+    this.pan = ctx.createStereoPanner();
+    this.filter.connect(this.gain).connect(this.pan).connect(out);
+    this.glides = {
+      gain: new Glide(this.gain.gain, ctx, 0),
+      pan: new Glide(this.pan.pan, ctx, 0),
+      cutoff: new Glide(this.filter.frequency, ctx, 20000),
+    };
+  }
+
+  set(level: number, pan = 0, cutoff = 20000, rate = 1): void {
+    const now = this.engine.ctx.currentTime;
+    const audible = level > 0.0008;
+    if (audible) this.silentSince = now;
+    if (audible && !this.source) {
+      const buffer = this.engine.loopBuffer(this.id);
+      if (!buffer) return;
+      this.source = this.engine.ctx.createBufferSource();
+      this.source.buffer = buffer;
+      this.source.loop = true;
+      this.source.connect(this.filter);
+      this.source.start(now, rand(0, buffer.duration));
+    } else if (!audible && this.source && now - this.silentSince > 1.5) {
+      this.source.stop();
+      this.source.disconnect();
+      this.source = null;
+    }
+    this.glides.gain.to(audible ? level : 0, this.tau);
+    this.glides.pan.to(pan, this.tau);
+    this.glides.cutoff.to(Math.min(cutoff, 20000), this.tau);
+    if (this.source && Math.abs(this.source.playbackRate.value - rate) > 0.002) this.source.playbackRate.value = rate;
+  }
+}
+
+export class Engine {
+  /** Sons placés dans la rue. */
+  readonly world: GainNode;
+  /** Pluie et rumeur : s'effacent un instant sous les tirs. */
+  readonly ambience: GainNode;
+  private readonly send: GainNode;
+  private readonly master: Glide;
+  private readonly sfxVolume: Glide;
+  private readonly uiVolume: Glide;
+  private readonly musicVolume: Glide;
+  private readonly worldMuffle: Glide;
+  private readonly musicMuffle: Glide;
+
+  private readonly worldVoices: Voice[] = [];
+  private readonly uiVoices: Voice[] = [];
+  private readonly musicVoices: Voice[] = [];
+  private readonly sounds = new Map<SoundId, AudioBuffer[]>();
+  private readonly loops = new Map<LoopId, AudioBuffer>();
+  private readonly notes = new Map<NoteId, AudioBuffer>();
+  private readonly lastStart = new Map<SoundId, number>();
+  private readonly lastVariant = new Map<SoundId, number>();
+  private readonly pending: (() => void)[];
+
+  constructor(readonly ctx: BaseAudioContext) {
+    const gain = (value = 1) => {
+      const node = ctx.createGain();
+      node.gain.value = value;
+      return node;
+    };
+    const lowpass = () => {
+      const node = ctx.createBiquadFilter();
+      node.frequency.value = 20000;
+      node.Q.value = 0.5;
+      return node;
+    };
+
+    const compressor = ctx.createDynamicsCompressor();
+    compressor.threshold.value = -15;
+    compressor.knee.value = 10;
+    compressor.ratio.value = 4;
+    // Assez lent pour laisser passer l'attaque d'un tir.
+    compressor.attack.value = 0.006;
+    compressor.release.value = 0.16;
+    const clip = ctx.createWaveShaper();
+    const curve = new Float32Array(2049);
+    // Droit jusqu'à 0,6, puis arrondi : la sortie ne dépasse jamais 0,97.
+    for (let i = 0; i < curve.length; i++) {
+      const x = ((i / 1024) - 1) * 2;
+      const a = Math.abs(x);
+      curve[i] = Math.sign(x) * (a < 0.6 ? a : 0.6 + 0.37 * Math.tanh((a - 0.6) / 0.37));
+    }
+    clip.curve = curve;
+    const master = gain(0);
+    // L'entrée de l'écrêteur couvre -2 à 2, d'où la moitié ici.
+    compressor.connect(gain(OUTPUT_TRIM / 2)).connect(clip).connect(master).connect(ctx.destination);
+
+    const sfx = gain(), uiOut = gain(), musicOut = gain();
+    const worldFilter = lowpass(), musicFilter = lowpass();
+    this.world = gain();
+    this.world.connect(worldFilter).connect(sfx).connect(compressor);
+    this.ambience = gain();
+    this.ambience.connect(this.world);
+    this.send = gain();
+    const reverb = ctx.createConvolver();
+    const [left, right] = streetImpulse(ctx.sampleRate);
+    const impulse = ctx.createBuffer(2, left.length, ctx.sampleRate);
+    impulse.copyToChannel(left, 0);
+    impulse.copyToChannel(right, 1);
+    reverb.buffer = impulse;
+    this.send.connect(reverb).connect(this.world);
+
+    const uiBus = gain();
+    uiBus.connect(uiOut).connect(compressor);
+    const musicBus = gain();
+    musicBus.connect(musicFilter).connect(musicOut).connect(compressor);
+    // Écho sombre pour la musique.
+    const echo = ctx.createDelay(1);
+    echo.delayTime.value = 0.43;
+    const echoFilter = lowpass();
+    echoFilter.frequency.value = 1500;
+    const feedback = gain(0.36);
+    const echoIn = gain();
+    echoIn.connect(echo).connect(echoFilter).connect(feedback).connect(echo);
+    echoFilter.connect(musicBus);
+
+    this.master = new Glide(master.gain, ctx, 0);
+    this.sfxVolume = new Glide(sfx.gain, ctx, 1);
+    this.uiVolume = new Glide(uiOut.gain, ctx, 1);
+    this.musicVolume = new Glide(musicOut.gain, ctx, 1);
+    this.worldMuffle = new Glide(worldFilter.frequency, ctx, 20000);
+    this.musicMuffle = new Glide(musicFilter.frequency, ctx, 20000);
+
+    const voice = (list: Voice[], out: AudioNode, sendTo: AudioNode | null, filtered: boolean) => {
+      const filter = filtered ? ctx.createBiquadFilter() : null;
+      if (filter) filter.Q.value = 0.5;
+      const v: Voice = { filter, gain: gain(0), pan: ctx.createStereoPanner(), send: gain(0), source: null, until: 0, priority: 0 };
+      filter?.connect(v.gain);
+      v.gain.connect(v.pan).connect(out);
+      if (sendTo) v.pan.connect(v.send).connect(sendTo);
+      list.push(v);
+    };
+    for (let i = 0; i < WORLD_VOICES; i++) voice(this.worldVoices, this.world, this.send, true);
+    for (let i = 0; i < UI_VOICES; i++) voice(this.uiVoices, uiBus, null, false);
+    for (let i = 0; i < MUSIC_VOICES; i++) voice(this.musicVoices, musicBus, echoIn, true);
+
+    // Calculés peu à peu, les plus urgents d'abord ; un son demandé avant son tour est calculé sur-le-champ.
+    const order = [...SOUND_IDS].sort((a, b) => SOUNDS[b].priority - SOUNDS[a].priority);
+    this.pending = [
+      () => this.soundBuffers('clic'),
+      ...LOOP_IDS.slice(0, 3).map((id) => () => this.loopBuffer(id)),
+      ...NOTE_IDS.map((id) => () => this.noteBuffer(id)),
+      ...order.map((id) => () => this.soundBuffers(id)),
+      ...LOOP_IDS.slice(3).map((id) => () => this.loopBuffer(id)),
+    ];
+  }
+
+  /** À chaque image : prépare quelques sons, sans dépasser le temps donné (au moins un). */
+  prepare(budgetMs: number): void {
+    const end = performance.now() + budgetMs;
+    while (this.pending.length) {
+      this.pending.shift()!();
+      if (performance.now() >= end) return;
+    }
+  }
+
+  private toBuffer(rate: number, channels: readonly Float32Array<ArrayBuffer>[]): AudioBuffer {
+    const buffer = this.ctx.createBuffer(channels.length, channels[0]!.length, rate);
+    channels.forEach((data, i) => buffer.copyToChannel(data, i));
+    return buffer;
+  }
+  private soundBuffers(id: SoundId): AudioBuffer[] {
+    let list = this.sounds.get(id);
+    if (!list) {
+      const def: SoundDef = SOUNDS[id];
+      list = Array.from({ length: def.variants }, () => {
+        const sketch = new Sketch(def.seconds, def.rate);
+        def.draw(sketch);
+        return this.toBuffer(def.rate, [sketch.finish(0.9).data]);
+      });
+      this.sounds.set(id, list);
+    }
+    return list;
+  }
+  loopBuffer(id: LoopId): AudioBuffer {
+    let buffer = this.loops.get(id);
+    if (!buffer) {
+      const def = LOOPS[id];
+      const first = def.draw();
+      const channels = [first];
+      // Le second canal est la même matière lue une demi-boucle plus loin : large, sans second calcul.
+      if (def.channels === 2) {
+        const half = first.length >> 1;
+        const other = new Float32Array(first.length);
+        other.set(first.subarray(half));
+        other.set(first.subarray(0, half), first.length - half);
+        channels.push(other);
+      }
+      buffer = this.toBuffer(def.rate, channels);
+      this.loops.set(id, buffer);
+    }
+    return buffer;
+  }
+  private noteBuffer(id: NoteId): AudioBuffer {
+    let buffer = this.notes.get(id);
+    if (!buffer) {
+      const def = NOTES[id];
+      const sketch = new Sketch(def.seconds, def.rate);
+      def.draw(sketch);
+      buffer = this.toBuffer(def.rate, [sketch.finish(0.9).data]);
+      this.notes.set(id, buffer);
+    }
+    return buffer;
+  }
+
+  private start(
+    pool: Voice[], buffer: AudioBuffer, time: number, priority: number,
+    level: number, pan: number, cutoff: number, wet: number, rate: number,
+  ): boolean {
+    const now = this.ctx.currentTime;
+    let best: Voice | null = null;
+    for (const v of pool) {
+      if (v.until <= now) { best = v; break; }
+      if (!best || v.priority < best.priority || (v.priority === best.priority && v.until < best.until)) best = v;
+    }
+    if (!best) return false;
+    const { gain } = best.gain;
+    let at = Math.max(time, now);
+    if (best.until > now) {
+      if (best.priority > priority) return false;
+      gain.cancelScheduledValues(now);
+      gain.setTargetAtTime(0, now, STEAL_FADE / 4);
+      best.source?.stop(now + STEAL_FADE);
+      at = Math.max(at, now + STEAL_FADE);
+    } else {
+      gain.cancelScheduledValues(now);
+    }
+    gain.setValueAtTime(level, at);
+    best.pan.pan.setValueAtTime(pan, at);
+    best.send.gain.setValueAtTime(wet, at);
+    best.filter?.frequency.setValueAtTime(Math.min(cutoff, this.ctx.sampleRate * 0.45), at);
+
+    const source = this.ctx.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    source.connect(best.filter ?? best.gain);
+    source.onended = () => source.disconnect();
+    source.start(at);
+    best.source = source;
+    best.until = at + buffer.duration / rate + 0.01;
+    best.priority = priority;
+    return true;
+  }
+
+  play(id: SoundId, options: PlayOptions = {}): void {
+    const def: SoundDef = SOUNDS[id];
+    const place = options.at ?? HERE;
+    const level = def.gain * place.gain * (options.gain ?? 1);
+    if (level < 0.004) return;
+    let time = this.ctx.currentTime + (options.delay ?? 0);
+    const free = (this.lastStart.get(id) ?? -1) + def.gap;
+    if (time < free) {
+      // Plusieurs tirs dans la même image : légèrement décalés. Le reste est ignoré.
+      if (def.gap > 0.03 || free - time > 0.06) return;
+      time = free;
+    }
+    const buffers = this.soundBuffers(id);
+    let variant = Math.floor(Math.random() * buffers.length);
+    if (buffers.length > 1 && variant === this.lastVariant.get(id)) variant = (variant + 1) % buffers.length;
+    const isUi = def.wet === 0;
+    const started = this.start(
+      isUi ? this.uiVoices : this.worldVoices, buffers[variant]!, time, options.priority ?? def.priority,
+      level * (def.jitter ? rand(0.88, 1.06) : 1), place.pan, Math.min(place.cutoff, options.cutoff ?? 20000),
+      def.wet * place.wet, (options.pitch ?? 1) * (1 + rand(-def.jitter, def.jitter)),
+    );
+    if (started) {
+      this.lastStart.set(id, time);
+      this.lastVariant.set(id, variant);
+    }
+  }
+
+  note(id: NoteId, pitch: number, time: number, level: number, pan = 0, cutoff = 6000, echo = 0): void {
+    const rate = midi(pitch) / midi(NOTES[id].root);
+    this.start(this.musicVoices, this.noteBuffer(id), time, 1, level, pan, cutoff, echo, rate);
+  }
+
+  /** La pluie s'efface un court instant : le tir paraît plus fort sans l'être. */
+  duck(depth: number): void {
+    const { gain } = this.ambience;
+    const t = this.ctx.currentTime;
+    gain.cancelScheduledValues(t);
+    gain.setTargetAtTime(1 - depth, t, 0.008);
+    gain.setTargetAtTime(1, t + 0.09, 0.22);
+  }
+
+  mix(volumes: { master: number; sfx: number; music: number }, world: { gain: number; cutoff: number }, music: { gain: number; cutoff: number }): void {
+    // Au carré : la moitié du curseur s'entend comme la moitié du volume.
+    const curve = (v: number) => (Number.isFinite(v) ? Math.min(1, Math.max(0, v)) ** 2 : 1);
+    this.master.to(curve(volumes.master), 0.05);
+    this.sfxVolume.to(curve(volumes.sfx) * world.gain, 0.09);
+    this.uiVolume.to(curve(volumes.sfx), 0.05);
+    this.musicVolume.to(curve(volumes.music) * music.gain, 0.2);
+    this.worldMuffle.to(world.cutoff, 0.07);
+    this.musicMuffle.to(music.cutoff, 0.15);
+  }
+  silence(): void {
+    this.master.to(0, 0.015);
+  }
+}

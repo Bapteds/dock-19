@@ -1,0 +1,186 @@
+/** Briques communes. */
+import type { ComponentChildren } from 'preact';
+import { useEffect, useRef } from 'preact/hooks';
+import { checkCommand } from '../core/sim';
+import type { Command, Cost, GameState, Item, RejectReason, Resources, UnlockId } from '../core/types';
+import { BONUSES, LOOT } from '../data';
+import { Icon, type IconId } from './icons';
+import { store, useLocal, type ModalSpec } from './store';
+import { REASONS, int, itemData, itemStats, missing, modText, unlockHint } from './text';
+
+/** Raison du refus d'une commande, en phrase utile ; null si elle passe. */
+export function whyNot(state: GameState, command: Command, hint: { cost?: Cost | null; unlock?: UnlockId; say?: Partial<Record<RejectReason, string>> } = {}): string | null {
+  const reason = checkCommand(state, command);
+  if (!reason) return null;
+  if (reason === 'trop_cher' && hint.cost) return missing(state, hint.cost);
+  if (reason === 'verrouille' && hint.unlock) return unlockHint(hint.unlock);
+  return hint.say?.[reason] ?? REASONS[reason];
+}
+
+interface ButtonProps {
+  children: ComponentChildren;
+  onClick?: () => void;
+  /** Envoyée au clic. */
+  command?: Command;
+  /** Affichée sous le libellé, et bloque le clic. */
+  why?: string | null;
+  kind?: 'plein' | 'simple' | 'nu';
+  icon?: IconId;
+  shortcut?: string;
+  sound?: 'clic' | 'valide' | 'ouvre';
+  autoFocus?: boolean;
+  label?: string;
+  pressed?: boolean;
+  class?: string;
+}
+/** Un bouton grisé reste atteignable au clavier et affiche toujours sa raison. */
+export function Button(p: ButtonProps) {
+  const ref = useRef<HTMLButtonElement>(null);
+  useEffect(() => { if (p.autoFocus) ref.current?.focus(); }, []);
+  return (
+    <button
+      ref={ref} type="button" autofocus={p.autoFocus} class={`bouton ${p.kind ?? 'simple'} ${p.class ?? ''}`}
+      aria-disabled={p.why ? 'true' : undefined} aria-label={p.label} aria-pressed={p.pressed}
+      onClick={() => {
+        if (p.why) { store.sound('refus'); return; }
+        store.sound(p.sound ?? (p.command ? 'valide' : 'clic'));
+        if (p.command) store.dispatch(p.command);
+        p.onClick?.();
+      }}
+    >
+      <span class="bouton-ligne">
+        {p.icon && <Icon id={p.icon} />}
+        <span>{p.children}</span>
+        {p.shortcut && <kbd>{p.shortcut}</kbd>}
+      </span>
+      {p.why && <span class="raison">{p.why}</span>}
+    </button>
+  );
+}
+
+const RES: { id: keyof Resources; icon: IconId; name: string }[] = [
+  { id: 'money', icon: 'argent', name: 'argent' }, { id: 'materials', icon: 'materiaux', name: 'matériaux' },
+  { id: 'influence', icon: 'influence', name: 'influence' }, { id: 'parts', icon: 'pieces', name: 'pièces' },
+];
+export const RESOURCES = RES;
+/** Prix ou gain. Avec `have`, ce qui manque est barré d'accent. */
+export function Amounts({ value, have, sign = '', digits = 0 }: { value: Resources; have?: Resources; sign?: string; digits?: number }) {
+  const shown = RES.filter((r) => value[r.id] > 0);
+  if (!shown.length) return <span class="doux">rien</span>;
+  return (
+    <span class="montants">
+      {shown.map((r) => (
+        <span key={r.id} class={have && have[r.id] < value[r.id] ? 'manque' : ''} title={r.name}>
+          <Icon id={r.icon} />{sign}{digits ? value[r.id].toLocaleString('fr-FR', { maximumFractionDigits: digits }) : int(value[r.id])}
+          <span class="sr"> {r.name}</span>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function Bar({ value, max = 1, tone = '', label }: { value: number; max?: number; tone?: string; label: string }) {
+  const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;
+  return (
+    <span class={`barre ${tone}`} role="meter" aria-label={label} aria-valuenow={Math.round(value)} aria-valuemin={0} aria-valuemax={Math.round(max)}>
+      <i style={{ transform: `scaleX(${ratio.toFixed(3)})` }} />
+    </span>
+  );
+}
+
+/** Plaque de rue : le motif du jeu, cadre double, couleur du camp qui tient la rue. */
+export function Plaque({ children, tone = '', small }: { children: ComponentChildren; tone?: string; small?: boolean }) {
+  return <span class={`plaque ${tone} ${small ? 'petite' : ''}`}><span>{children}</span></span>;
+}
+
+export function ItemName({ item }: { item: Item }) {
+  return (
+    <span class={`objet-nom r-${item.rarity}`}>
+      <b>{itemData(item.base).name}</b> <small>{LOOT.rarities[item.rarity].name}</small>
+    </span>
+  );
+}
+export function ItemTile({ item, note, selected, onClick }: { item: Item; note?: string; selected?: boolean; onClick?: () => void }) {
+  return (
+    <button type="button" class={`tuile r-${item.rarity}`} aria-pressed={selected} onClick={() => { store.sound('clic'); onClick?.(); }}>
+      <Icon id={item.base} />
+      <span class="tuile-texte"><ItemName item={item} />{note && <small class="doux">{note}</small>}</span>
+      <span class="crans" aria-hidden="true">{item.bonuses.map((_, i) => <i key={i} />)}{item.unique && <Icon id="etoile" />}</span>
+    </button>
+  );
+}
+/** Valeurs d'un objet, avec l'écart par rapport à celui qui est porté. */
+export function ItemSheet({ item, against }: { item: Item; against?: Item | null }) {
+  const other = against && against.id !== item.id ? itemStats(against) : null;
+  const lines = itemStats(item);
+  const lost = other?.filter((o) => !lines.some((l) => l.id === o.id)) ?? [];
+  return (
+    <div class="fiche">
+      <dl class="valeurs">
+        {lines.map((l) => {
+          const before = other?.find((o) => o.id === l.id);
+          const delta = other ? l.value - (before?.value ?? 0) : 0;
+          const good = l.lessIsBetter ? delta < 0 : delta > 0;
+          return (
+            <div key={l.id}>
+              <dt>{l.name}</dt>
+              <dd>
+                {other && Math.abs(delta) > 0.004
+                  ? <><small class="doux">{before?.text ?? '0'} →</small><span class={good ? 'mieux' : 'moins'}>{l.text} {good ? '▲' : '▼'}</span></> : l.text}
+              </dd>
+            </div>
+          );
+        })}
+        {lost.map((l) => <div key={l.id}><dt>{l.name}</dt><dd><small class="doux">{l.text} →</small><span class={l.lessIsBetter ? 'mieux' : 'moins'}>rien</span></dd></div>)}
+      </dl>
+      {item.unique && (
+        <p class="unique r-legendaire"><Icon id="etoile" /><span><b>{BONUSES.uniques[item.unique].name}</b> {BONUSES.uniques[item.unique].description}</span></p>
+      )}
+    </div>
+  );
+}
+export const bonusLine = (item: Item): string => item.bonuses.map((b) => modText(b.id, b.value)).join(', ');
+
+/** `<dialog>` natif : le reste de la page devient inerte et le focus reste dedans. */
+export function Modals() {
+  const { modals } = useLocal((l) => l.modals.length);
+  const top = modals.at(-1);
+  return top ? <ModalBox key={modals.length} spec={top} /> : null;
+}
+function ModalBox({ spec }: { spec: ModalSpec }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  useEffect(() => {
+    const dialog = ref.current!;
+    const before = document.activeElement as HTMLElement | null;
+    dialog.showModal();
+    if (!dialog.querySelector('[autofocus]')) dialog.focus();
+    return () => { dialog.close(); if (before?.isConnected) before.focus(); };
+  }, []);
+  const free = spec.dismissable !== false;
+  return (
+    <dialog
+      ref={ref} tabIndex={-1} class={`fenetre ${spec.wide ? 'large' : ''}`} aria-label={spec.title}
+      onCancel={(e) => { e.preventDefault(); if (free) store.closeModal(); }}
+    >
+      <header>
+        <h2>{spec.title}</h2>
+        {free && <button type="button" class="rond" aria-label="Fermer" onClick={() => store.closeModal()}><Icon id="fermer" /></button>}
+      </header>
+      {spec.body()}
+    </dialog>
+  );
+}
+export function confirmModal(o: { title: string; text: string; yes: string; no?: string; onYes: () => void }): void {
+  store.openModal({
+    title: o.title,
+    body: () => (
+      <>
+        <p>{o.text}</p>
+        <div class="actions">
+          <Button onClick={() => store.closeModal()} autoFocus>{o.no ?? 'Annuler'}</Button>
+          <Button kind="plein" onClick={() => { store.closeModal(true); o.onYes(); }}>{o.yes}</Button>
+        </div>
+      </>
+    ),
+  });
+}

@@ -8,8 +8,8 @@
   },
   "pityLimit": 250,
   "sources": {
-    "caisse_enregistreuse": { "money": [250, 450], "materials": [0, 0], "itemChance": 0, "itemCount": 1, "countsForPity": false, "openTime": 3 },
-    "coffre_fort": { "money": [500, 900], "materials": [5, 15], "itemChance": 1, "itemCount": 1, "countsForPity": true, "openTime": 12 },
+    "caisse_enregistreuse": { "money": [280, 420], "materials": [0, 0], "itemChance": 0, "itemCount": 1, "countsForPity": false, "openTime": 3 },
+    "coffre_fort": { "money": [450, 750], "materials": [20, 40], "itemChance": 1, "itemCount": 1, "countsForPity": true, "openTime": 12 },
     "caisse": { "money": [40, 120], "materials": [10, 25], "itemChance": 0.7, "itemCount": 1, "countsForPity": true, "openTime": 5 },
     "corps": { "money": [10, 60], "materials": [0, 0], "itemChance": 0, "itemCount": 0, "countsForPity": false, "openTime": 1.5 },
     "boss": { "money": [300, 600], "materials": [20, 40], "itemChance": 1, "itemCount": 1, "countsForPity": true, "openTime": 2.5 }

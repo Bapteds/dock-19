@@ -1,0 +1,378 @@
+/** Interface de mission. */
+import { useEffect, useRef } from 'preact/hooks';
+import { cellCenter, inRect, isActive, unitById } from '../core/query';
+import type { GameState, HitEstimate, Unit } from '../core/types';
+import { estimateHit } from '../core/combat';
+import { coverAt, objectiveText } from '../core/world';
+import { COMBAT, ENEMIES, GEAR, MEN, POLICE, WEAPONS } from '../data';
+import { Icon, Portrait } from './icons';
+import { pointer, togglePause } from './input';
+import { openPauseMenu } from './menu';
+import { ORDERS, activeTeam, intentAt, isPanicked, orderBlocked, resolveOrder, select, selected, team, triggerOrder, type OrderDef } from './orders';
+import { Bar, Button, Plaque, confirmModal } from './parts';
+import { store, useGame, useMission } from './store';
+import { BODY, COVER_NAMES, MISSION_NAMES, STAGES, clock, dec, int, missionTitle, pct } from './text';
+
+const selKey = () => store.api.view.selectedUnitIds.join();
+
+export function Combat() {
+  return (
+    <>
+      <section class="hud-equipe" aria-label="Ton équipe"><Team /></section>
+      <section class="hud-mission" aria-label="Mission"><Mission /><Heat /></section>
+      <Orders />
+      <Tooltip />
+      <SelectionBox />
+    </>
+  );
+}
+
+// --- Équipe --------------------------------------------------------------------
+
+function Team() {
+  const m = useMission((x) => team(x).map((u) => u.id).join());
+  return <>{team(m).map((u, i) => <UnitCard key={u.id} id={u.id} index={i} />)}</>;
+}
+
+function doing(u: Unit): string {
+  if (isPanicked(u)) return 'Panique';
+  if (u.carrying !== null) return 'Porte un homme';
+  switch (u.action) {
+    case 'recharge': return 'Recharge';
+    case 'soigne': return 'Soigne';
+    case 'fouille': return 'Fouille';
+    case 'panique': return 'Panique';
+    case 'lance': return 'Lance';
+    case 'course': return 'Court';
+    case 'marche': return 'Avance';
+    case 'tire': case 'vise': return u.order?.type === 'supprimer' ? 'Arrose' : 'Tire';
+    case 'frappe': return 'Au contact';
+    default: return u.crouched ? 'À couvert' : u.fireMode === 'retenu' ? 'Feu retenu' : 'Prêt';
+  }
+}
+function UnitCard({ id, index }: { id: number; index: number }) {
+  const m = useMission((x, s) => {
+    const u = unitById(s, id);
+    if (!u) return null;
+    const long = u.actionTotal > 0 && u.actionLeft > 0 ? Math.round((1 - u.actionLeft / u.actionTotal) * 12) : -1;
+    return [Math.ceil(u.hp), Math.round(u.stress / 2), u.weapon.ammo, u.weapon.reserve, u.life, Math.ceil(u.downTimeLeft ?? -1), u.stabilized,
+      u.bleeding > 0, u.wounds.jambe, u.wounds.bras, u.wounds.torse, u.accessoryUses, doing(u), long, u.carriedBy, selKey().split(',').includes(String(id))].join('|');
+  });
+  const u = m.units.find((x) => x.id === id);
+  if (!u) return null;
+  const man = store.api.getState()!.men.find((x) => x.id === u.manId);
+  const on = store.api.view.selectedUnitIds.includes(id);
+  const gone = u.life === 'mort' || u.life === 'parti';
+  const gun = !WEAPONS[u.weapon.id].melee;
+  const low = gun && u.weapon.ammo <= u.weapon.magSize * 0.25;
+  const busy = u.actionTotal > 0 && u.actionLeft > 0;
+  return (
+    <button
+      type="button" class={`homme ${on ? 'choisi' : ''} ${u.life} ${isPanicked(u) ? 'panique' : ''}`} aria-pressed={on} aria-disabled={gone ? 'true' : undefined}
+      onClick={(e) => { if (!gone) { store.sound('clic'); select([id], e.shiftKey); } }}
+      onDblClick={() => store.api.renderer.focusOn(u.pos)}
+    >
+      <span class="homme-tete"><Portrait id={u.manId ?? id} scar={man?.traits.includes('balafre') ?? false} /><kbd>{index + 1}</kbd></span>
+      <span class="homme-corps">
+        <span class="homme-ligne">
+          <b class="homme-nom">{u.name}</b>
+          <span class="blessures">
+            {u.bleeding > 0 && <span class="saigne" title="Saigne : perd de la vie"><Icon id="sang" /><span class="sr">saigne</span></span>}
+            {(['jambe', 'bras', 'torse'] as const).filter((p) => u.wounds[p] > 0).map((p) => (
+              <span key={p} title={`${BODY[p].name} : ${BODY[p].effect}`}><Icon id={p} /><span class="sr">{BODY[p].name} touché</span></span>
+            ))}
+          </span>
+        </span>
+        {u.life === 'a_terre' && (
+          <span class="decompte">
+            {u.stabilized || u.downTimeLeft === null ? <>Stabilisé <small>à porter ou soigner</small></>
+              : <><b class="chiffre">{clock(u.downTimeLeft)}</b> <small>{u.carriedBy ? 'porté' : 'à terre'}</small></>}
+          </span>
+        )}
+        {gone && <span class="decompte"><small>{u.life === 'mort' ? 'Mort' : 'Sorti de la zone'}</small></span>}
+        {u.life === 'actif' && (
+          <>
+            <span class="homme-ligne">
+              <Bar value={u.hp} max={u.stats.maxHp} tone={u.hp < u.stats.maxHp * 0.35 ? 'danger' : 'vie'} label="Vie" />
+              <span class="chiffre homme-vie">{Math.ceil(u.hp)}</span>
+            </span>
+            <span class="homme-ligne">
+              <Bar value={u.stress} max={100} tone={u.stress >= COMBAT.stress.panicThreshold ? 'stress haut' : 'stress'} label="Stress" />
+            </span>
+            <span class="homme-ligne bas">
+              <span class={`munitions ${low ? 'peu' : ''}`}>
+                <Icon id={u.weapon.id} />
+                {gun ? <span class="chiffre"><b>{u.weapon.ammo}</b>/{u.weapon.reserve}</span> : null}
+                {u.accessory && <span class="chiffre reste"><Icon id={u.accessory} />{u.accessoryUses}</span>}
+              </span>
+              <span class={`action ${busy ? 'active' : ''}`}>
+                {busy && <i style={{ transform: `scaleX(${(1 - u.actionLeft / u.actionTotal).toFixed(2)})` }} />}
+                <span>{doing(u)}</span>
+              </span>
+            </span>
+          </>
+        )}
+      </span>
+    </button>
+  );
+}
+
+// --- Mission et police ------------------------------------------------------------
+
+function Mission() {
+  const m = useMission((x) => [x.stage, Math.floor(x.elapsed), Math.floor(x.loot.money), x.loot.items.length, Math.floor(x.loot.materials),
+    x.objectives.map((o) => `${o.done}${Math.floor(o.progress)}${x.memo[`texte_${o.id}`]}`).join(), team(x).filter((u) => inRect(u.pos, x.exitZone)).length,
+    team(x).map((u) => u.life).join(), Math.round(x.gangMorale / 5)].join('|'));
+  const squad = team(m);
+  const standing = squad.filter((u) => isActive(u));
+  const inside = standing.filter((u) => inRect(u.pos, m.exitZone));
+  // Même règle que `world` : à terre dans la zone, ou porté par un homme qui y est, il est sauvé.
+  const lost = squad.filter((u) => u.life === 'a_terre' && !inRect(u.pos, m.exitZone) && !inside.some((x) => x.id === u.carriedBy));
+  const leave = () => {
+    const robbed = m.kind === 'braquage' && m.objectives.some((o) => o.id === 'ouvrir_caisse' && o.done);
+    confirmModal({
+      title: lost.length ? (lost.length > 1 ? 'Partir sans eux ?' : 'Partir sans lui ?') : 'Partir maintenant ?',
+      text: [
+        lost.length ? `${lost.map((u) => u.name).join(', ')} ${lost.length > 1 ? 'sont à terre hors de la zone : ils mourront.' : 'est à terre hors de la zone : il mourra.'}` : 'Aucun homme à terre ne sera perdu.',
+        inside.length < standing.length ? 'Les hommes encore debout s\'éclipseront par leurs propres moyens.' : '',
+        robbed ? '' : 'L\'objectif n\'est pas rempli : ce sera un repli. Tu gardes le butin ramassé.',
+      ].filter(Boolean).join(' '),
+      yes: lost.length ? `Abandonner ${lost.length} homme${lost.length > 1 ? 's' : ''}` : 'Partir', no: 'Rester', onYes: () => store.dispatch({ type: 'extract' }),
+    });
+  };
+  return (
+    <div class="bloc">
+      <header class="mission-tete">
+        <Plaque tone={m.kind === 'defense' ? 'equipe' : 'gang'} small>{missionTitle(m.kind, m.streetId)}</Plaque>
+        <span class="chiffre">{clock(m.elapsed)}</span>
+        <button type="button" class="rond" aria-label="Pause (Espace)" onClick={togglePause}><Icon id="pause" /></button>
+        <button type="button" class="rond" aria-label="Menu (Échap)" onClick={openPauseMenu}><Icon id="menu" /></button>
+      </header>
+      <p class={`etape ${m.stage}`}>{MISSION_NAMES[m.kind]}. {STAGES[m.stage]}.</p>
+      <ul class="objectifs">
+        {m.objectives.map((o) => (
+          <li key={o.id} class={o.done ? 'fait' : ''}>
+            <i class="case">{o.done && <Icon id="valide" />}</i>
+            <span class="chiffre">{objectiveText(store.api.getState()!, o)}{o.optional && <small> facultatif</small>}</span>
+            {!o.done && o.target > 1 && o.progress > 0 && <Bar value={o.progress} max={o.target} label="Avancement" />}
+          </li>
+        ))}
+      </ul>
+      <p class="sac"><Icon id="stock" /> Butin
+        <b class="chiffre">{int(m.loot.money)} $</b>
+        {m.loot.materials >= 1 && <span class="chiffre"><Icon id="materiaux" />{int(m.loot.materials)}</span>}
+        {m.loot.items.map((i) => <i key={i.id} class={`pastille r-${i.rarity}`} title={i.rarity} />)}
+      </p>
+      {inside.length > 0 && m.elapsed > 3 && (m.stage !== 'approche' || m.loot.money > 0) && (
+        <Button icon="fuir" onClick={leave} class={lost.length ? 'grave' : ''}>
+          {lost.length ? `Partir, ${lost.length} homme${lost.length > 1 ? 's' : ''} à terre perdu${lost.length > 1 ? 's' : ''}` : m.objectives.every((o) => o.done || o.optional || o.id === 'sortir') ? 'Partir maintenant' : 'Se replier'}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+/** Secondes avant l'arrivée de la police, écrites par `world` dans le bloc-notes de la mission. */
+function policeIn(s: GameState): number | null {
+  const at = s.mission?.memo.police_a;
+  return s.mission && typeof at === 'number' ? Math.max(0, Math.ceil(at - s.mission.elapsed)) : null;
+}
+/** Jauge de recherche, graduée aux seuils de la police. */
+export function Heat() {
+  const s = useGame((x) => `${Math.floor(x.police.heat)}|${x.police.level}|${x.police.unseenFor > POLICE.decay.unseenDelay}|${x.phase}|${policeIn(x)}`);
+  const { heat, level, unseenFor } = s.police;
+  const coming = policeIn(s);
+  const next = POLICE.levels.find((l) => l.level === level + 1);
+  return (
+    <div class={`bloc recherche n${level}`}>
+      <div class="recherche-tete">
+        <Icon id="gyrophare" />
+        <span>{level ? `Recherché, niveau ${level}` : 'Police calme'}</span>
+        <b class="chiffre">{Math.floor(heat)}</b>
+      </div>
+      <div class="jauge" role="meter" aria-label="Jauge de recherche" aria-valuenow={Math.floor(heat)} aria-valuemin={0} aria-valuemax={100}>
+        <i style={{ transform: `scaleX(${(heat / 100).toFixed(3)})` }} />
+        {POLICE.levels.map((l) => <span key={l.level} class={level >= l.level ? 'passe' : ''} style={{ left: `${l.threshold}%` }}><b>{l.level}</b></span>)}
+      </div>
+      {coming !== null && <p class="arrivee">La police arrive dans <b class="chiffre">{clock(coming)}</b></p>}
+      <small class="doux">
+        {s.phase === 'mission' && heat > 0 && unseenFor > POLICE.decay.unseenDelay ? 'Hors de vue : elle baisse'
+          : next ? `Niveau ${next.level} à ${next.threshold}. Tirs, morts et témoins la font monter` : 'Sème la police pour la faire baisser'}
+      </small>
+    </div>
+  );
+}
+
+// --- Ordres ---------------------------------------------------------------------------
+
+function Orders() {
+  useMission((m) => [selKey(), store.api.view.pendingOrder, activeTeam().length, store.rev,
+    selected().map((u) => `${u.fireMode}${u.weapon.ammo}${u.accessoryUses}${u.carrying}`).join(), m.containers.filter((c) => !c.opened).length,
+    team(m).filter((u) => u.life === 'a_terre' || u.hp < u.stats.maxHp - 1).length].join('|'));
+  const units = selected();
+  const { pendingOrder } = store.api.view;
+  const all = units.length > 0 && units.length === activeTeam().length;
+  const who = !units.length ? 'Personne. Clique un homme ou tape 0 pour toute l\'équipe'
+    : all && units.length > 1 ? 'Toute l\'équipe' : units.map((u) => u.name.split(' ')[0]).join(', ');
+  return (
+    <section class="ordres" aria-label="Ordres">
+      <p class="ordres-qui">{who}</p>
+      <div class="ordres-barre" role="toolbar" aria-label="Donner un ordre">
+        {ORDERS.map((base) => <OrderButton key={base.code} base={base} units={units} active={pendingOrder === base.id} />)}
+      </div>
+    </section>
+  );
+}
+function OrderButton({ base, units, active }: { base: OrderDef; units: Unit[]; active: boolean }) {
+  const def = resolveOrder(base, units);
+  const why = orderBlocked(def, units);
+  const held = def.id === 'mode' && units.length > 0 && units.some((u) => u.fireMode === 'retenu');
+  const name = def.id === 'mode' ? (held ? 'Feu retenu' : 'Feu libre') : def.name;
+  return (
+    <button type="button" class={`ordre ${active ? 'arme' : ''} ${held ? 'retenu' : ''}`} aria-disabled={why ? 'true' : undefined} aria-pressed={active} onClick={() => triggerOrder(base)}>
+      <Icon id={def.id === 'mode' ? (held ? 'feu_retenu' : 'feu_libre') : def.id} />
+      <span class="ordre-nom">{name}</span>
+      <kbd>{base.key}</kbd>
+      <span class="bulle"><b>{name}</b>{why && <em>{why}</em>}<span>{def.help}</span></span>
+    </button>
+  );
+}
+
+// --- Souris -------------------------------------------------------------------------------
+
+const PENDING: Record<string, string> = {
+  aller: 'Aller ici', couvrir: 'S\'abriter près d\'ici', tirer: 'Tirer sur…', supprimer: 'Arroser cette zone',
+  lancer: 'Lancer ici', soigner: 'Soigner qui ?', porter: 'Porter qui ?', ramasser: 'Fouiller quoi ?',
+};
+const INTENTS: Record<string, string> = {
+  tirer: 'tirer', soigner: 'soigner', porter: 'porter', ramasser: 'fouiller', aller: 'aller',
+};
+const CONTAINERS = { caisse_enregistreuse: 'Caisse enregistreuse', coffre_fort: 'Coffre-fort', caisse: 'Caisse', corps: 'Corps' } as const;
+
+/** Tout ce qui fait monter ou baisser la chance, avec les nombres du combat. */
+function reasons(shooter: Unit, target: Unit, e: HitEstimate): { text: string; good: boolean }[] {
+  const w = WEAPONS[shooter.weapon.id];
+  const out: { text: string; good: boolean }[] = [];
+  const add = (good: boolean, text: string) => out.push({ text, good });
+  if (w.melee) {
+    if (e.distance > w.rangeMax) add(true, `Au contact, après ${Math.round(e.distance)} m de course`);
+    add(true, `${MEN.skills.corps_a_corps.name} ${Math.round(shooter.stats.skills.corps_a_corps)}`);
+    return out;
+  }
+  if (!e.lineOfSight) add(false, 'Pas de ligne de tir');
+  if (!e.inRange) add(false, `Hors de portée : ${Math.round(e.distance)} m, maximum ${Math.round(w.rangeMax * (1 + shooter.stats.mods.portee))} m`);
+  if (!e.chance) return out;
+  if (e.flanked) add(true, 'Contourné : sa couverture ne compte plus');
+  else if (e.cover !== 'aucune') add(false, `${COVER_NAMES[e.cover]} −${pct(COMBAT.cover[e.cover])}`);
+  else add(true, 'À découvert');
+  const best = w.rangeBest * (1 + shooter.stats.mods.portee);
+  if (e.inRange && e.distance > best) add(false, `Loin : ${Math.round(e.distance)} m, idéal ${Math.round(best)} m`);
+  else if (e.inRange) add(true, `Bonne distance : ${Math.round(e.distance)} m`);
+  if (shooter.stress > 25) add(false, `Stress du tireur ${Math.round(shooter.stress)}`);
+  if (shooter.wounds.bras > 0) add(false, 'Bras blessé');
+  if (shooter.action === 'marche' || shooter.action === 'course') add(false, 'Tireur en mouvement');
+  if (target.action === 'marche' || target.action === 'course') add(false, 'Cible en mouvement');
+  if (target.crouched) add(false, 'Cible accroupie');
+  return out;
+}
+
+function Tooltip() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const follow = () => {
+      const el = ref.current;
+      if (el?.firstChild) {
+        const left = pointer.x + 20 + el.offsetWidth > innerWidth ? pointer.x - el.offsetWidth - 14 : pointer.x + 20;
+        const top = Math.min(pointer.y + 18, innerHeight - el.offsetHeight - 8);
+        el.style.transform = `translate(${left}px, ${top}px)`;
+      }
+      raf = requestAnimationFrame(follow);
+    };
+    raf = requestAnimationFrame(follow);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  const m = useMission((x, s) => {
+    const { view } = store.api;
+    const cell = view.hoveredCell;
+    const u = unitById(s, view.hoveredUnitId);
+    const shot = u && u.faction !== 'equipe' ? selected().map((y) => `${Math.round(y.pos.x * 2)},${Math.round(y.pos.z * 2)},${Math.round(y.stress / 5)}`).join() : '';
+    return [view.hoveredUnitId, cell?.cx, cell?.cz, view.pendingOrder, pointer.pick.containerId, pointer.inside, selKey(), view.selectionBox !== null,
+      u && [Math.ceil(u.hp), Math.round(u.pos.x * 2), Math.round(u.pos.z * 2), u.visible, u.crouched, u.life, u.action].join(), shot].join('|');
+  });
+  return <div ref={ref} class="infobulle">{content()}</div>;
+
+  function content() {
+    const { view, map } = store.api;
+    const state = store.api.getState()!;
+    if (!pointer.inside || view.selectionBox) return null;
+    const pick = pointer.pick;
+    const units = selected();
+    const u = unitById(state, view.hoveredUnitId);
+    const box = m.containers.find((c) => c.id === pick.containerId);
+    const pending = view.pendingOrder;
+    const intent = pending ? null : intentAt(pick);
+    const action = pending ? <p class="geste"><kbd>Clic</kbd> {PENDING[pending]}</p>
+      : intent && intent !== 'aller' ? <p class="geste"><kbd>Clic droit</kbd> {INTENTS[intent]}</p> : null;
+
+    if (u && u.visible) {
+      const hostile = u.faction === 'gang' || u.faction === 'police';
+      const shots = hostile && isActive(u)
+        ? units.map((s) => ({ s, e: estimateHit(state, map, s, u) })).sort((a, b) => b.e.chance - a.e.chance) : [];
+      const best = shots[0];
+      return (
+        <div class={`cible ${u.faction}`}>
+          <p class="cible-nom"><b>{u.name}</b><span class="chiffre">{u.life === 'actif' ? `${Math.ceil(u.hp)}/${Math.round(u.stats.maxHp)}` : 'à terre'}</span></p>
+          {hostile && u.enemy && <p class="doux">{ENEMIES[u.enemy].name === u.name ? '' : `${ENEMIES[u.enemy].name}, `}{WEAPONS[u.weapon.id].name.toLowerCase()}</p>}
+          {best && (
+            <>
+              <p class="chance">{best.e.chance > 0 ? <><b class="chiffre">{pct(best.e.chance)}</b> de toucher</> : <strong>Tir impossible</strong>}{shots.length > 1 && <small> {best.s.name.split(' ')[0]}</small>}</p>
+              <ul class="raisons">{reasons(best.s, u, best.e).map((r) => <li key={r.text} class={r.good ? 'mieux' : 'moins'}>{r.text}</li>)}</ul>
+              {shots.length > 1 && (
+                <ul class="autres">{shots.slice(1).map(({ s, e }) => (
+                  <li key={s.id}><span>{s.name.split(' ')[0]}</span>{e.chance > 0 ? <b class="chiffre">{pct(e.chance)}</b> : <small>{e.inRange ? 'ne le voit pas' : 'trop loin'}</small>}</li>
+                ))}</ul>
+              )}
+            </>
+          )}
+          {action}
+        </div>
+      );
+    }
+    if (box && !box.opened) {
+      return <div class="cible"><p class="cible-nom"><b>{CONTAINERS[box.kind]}</b><span class="chiffre">{dec(box.openTime * (1 - box.progress))} s</span></p>{action}</div>;
+    }
+    const cell = view.hoveredCell;
+    if (!cell) return null;
+    const cover = coverAt(state, map, cell);
+    if (cover === 'aucune' && !pending) return null;
+    const thrower = pending === 'lancer' ? units.find((x) => x.accessory === 'molotov' && x.accessoryUses > 0) : null;
+    const at = cellCenter(cell);
+    const far = thrower ? Math.hypot(thrower.pos.x - at.x, thrower.pos.z - at.z) : 0;
+    return (
+      <div class="cible">
+        {cover !== 'aucune' && <p class={`abri ${cover}`}><Icon id="couvrir" /><b>{COVER_NAMES[cover]}</b> <span class="chiffre">−{pct(COMBAT.cover[cover])}</span></p>}
+        {thrower && <p class="doux">{Math.round(far)} m sur {GEAR.accessories.molotov.throwRange}{far > GEAR.accessories.molotov.throwRange && ' : il devra s\'approcher'}</p>}
+        {action}
+        {cover !== 'aucune' && !pending && units.length > 0 && <p class="geste"><kbd>{ORDERS.find((o) => o.id === 'couvrir')!.key}</kbd> puis clic : s'y abriter</p>}
+      </div>
+    );
+  }
+}
+
+function SelectionBox() {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    let raf = 0;
+    const draw = () => {
+      const box = store.api.view.selectionBox;
+      const el = ref.current!;
+      el.hidden = !box;
+      if (box) Object.assign(el.style, { transform: `translate(${box.x}px, ${box.y}px)`, width: `${box.w}px`, height: `${box.h}px` });
+      raf = requestAnimationFrame(draw);
+    };
+    raf = requestAnimationFrame(draw);
+    return () => cancelAnimationFrame(raf);
+  }, []);
+  return <div ref={ref} class="cadre" hidden />;
+}

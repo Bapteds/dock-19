@@ -1,4 +1,1049 @@
 {
   "version": 1,
-  "assets": {}
+  "assets": {
+    "abribus": {
+      "file": "ville/abribus.glb",
+      "category": "accessoire",
+      "tris": 236,
+      "bytes": 8780,
+      "min": [
+        -1.9,
+        0,
+        -0.8
+      ],
+      "max": [
+        1.905,
+        2.5,
+        0.8
+      ],
+      "animations": []
+    },
+    "animations_ajouts_f": {
+      "file": "personnages/animations_ajouts_f.glb",
+      "category": "animation",
+      "tris": 0,
+      "bytes": 113076,
+      "min": [
+        null,
+        null,
+        null
+      ],
+      "max": [
+        null,
+        null,
+        null
+      ],
+      "animations": [
+        "crouch",
+        "reload",
+        "carry"
+      ]
+    },
+    "animations_ajouts_m": {
+      "file": "personnages/animations_ajouts_m.glb",
+      "category": "animation",
+      "tris": 0,
+      "bytes": 113296,
+      "min": [
+        null,
+        null,
+        null
+      ],
+      "max": [
+        null,
+        null,
+        null
+      ],
+      "animations": [
+        "crouch",
+        "reload",
+        "carry"
+      ]
+    },
+    "animations_f": {
+      "file": "personnages/animations_f.glb",
+      "category": "animation",
+      "tris": 6396,
+      "bytes": 891540,
+      "min": [
+        -0.825,
+        -0.009,
+        -0.099
+      ],
+      "max": [
+        0.825,
+        1.843,
+        0.271
+      ],
+      "animations": [
+        "Death",
+        "Gun_Shoot",
+        "HitRecieve",
+        "HitRecieve_2",
+        "Idle",
+        "Idle_Gun",
+        "Idle_Gun_Pointing",
+        "Idle_Gun_Shoot",
+        "Idle_Neutral",
+        "Idle_Sword",
+        "Interact",
+        "Kick_Left",
+        "Kick_Right",
+        "Punch_Left",
+        "Punch_Right",
+        "Roll",
+        "Run",
+        "Run_Back",
+        "Run_Left",
+        "Run_Right",
+        "Run_Shoot",
+        "Sword_Slash",
+        "Walk",
+        "Wave"
+      ]
+    },
+    "animations_m": {
+      "file": "personnages/animations_m.glb",
+      "category": "animation",
+      "tris": 6634,
+      "bytes": 889336,
+      "min": [
+        -0.838,
+        -0.001,
+        -0.085
+      ],
+      "max": [
+        0.838,
+        1.856,
+        0.287
+      ],
+      "animations": [
+        "Death",
+        "Gun_Shoot",
+        "HitRecieve",
+        "HitRecieve_2",
+        "Idle",
+        "Idle_Gun",
+        "Idle_Gun_Pointing",
+        "Idle_Gun_Shoot",
+        "Idle_Neutral",
+        "Idle_Sword",
+        "Interact",
+        "Kick_Left",
+        "Kick_Right",
+        "Punch_Left",
+        "Punch_Right",
+        "Roll",
+        "Run",
+        "Run_Back",
+        "Run_Left",
+        "Run_Right",
+        "Run_Shoot",
+        "Sword_Slash",
+        "Walk",
+        "Wave"
+      ]
+    },
+    "arbre": {
+      "file": "ville/arbre.glb",
+      "category": "accessoire",
+      "tris": 202,
+      "bytes": 10192,
+      "min": [
+        -1.215,
+        0,
+        -1.169
+      ],
+      "max": [
+        1.196,
+        4.846,
+        1.261
+      ],
+      "animations": []
+    },
+    "arme_batte": {
+      "file": "objets/arme_batte.glb",
+      "category": "arme",
+      "tris": 544,
+      "bytes": 15020,
+      "min": [
+        -0.038,
+        -0.04,
+        -0.12
+      ],
+      "max": [
+        0.038,
+        0.04,
+        0.73
+      ],
+      "animations": []
+    },
+    "arme_fusil_pompe": {
+      "file": "objets/arme_fusil_pompe.glb",
+      "category": "arme",
+      "tris": 580,
+      "bytes": 14724,
+      "min": [
+        -0.028,
+        -0.095,
+        -0.33
+      ],
+      "max": [
+        0.044,
+        0.102,
+        0.621
+      ],
+      "animations": []
+    },
+    "arme_pistolet": {
+      "file": "objets/arme_pistolet.glb",
+      "category": "arme",
+      "tris": 280,
+      "bytes": 8044,
+      "min": [
+        -0.02,
+        -0.094,
+        -0.07
+      ],
+      "max": [
+        0.02,
+        0.077,
+        0.182
+      ],
+      "animations": []
+    },
+    "arme_pm": {
+      "file": "objets/arme_pm.glb",
+      "category": "arme",
+      "tris": 448,
+      "bytes": 11772,
+      "min": [
+        -0.028,
+        -0.215,
+        -0.19
+      ],
+      "max": [
+        0.036,
+        0.12,
+        0.313
+      ],
+      "animations": []
+    },
+    "armoire_medicale": {
+      "file": "objets/armoire_medicale.glb",
+      "category": "accessoire",
+      "tris": 360,
+      "bytes": 11184,
+      "min": [
+        -0.45,
+        0,
+        -0.25
+      ],
+      "max": [
+        0.45,
+        1.82,
+        0.24
+      ],
+      "animations": []
+    },
+    "armoire_outils": {
+      "file": "objets/armoire_outils.glb",
+      "category": "accessoire",
+      "tris": 267,
+      "bytes": 7468,
+      "min": [
+        -0.503,
+        0,
+        -0.3
+      ],
+      "max": [
+        0.508,
+        1.91,
+        0.3
+      ],
+      "animations": []
+    },
+    "banc": {
+      "file": "ville/banc.glb",
+      "category": "accessoire",
+      "tris": 226,
+      "bytes": 6860,
+      "min": [
+        -0.9,
+        0,
+        -0.359
+      ],
+      "max": [
+        0.9,
+        0.902,
+        0.345
+      ],
+      "animations": []
+    },
+    "bar": {
+      "file": "ville/bar.glb",
+      "category": "batiment",
+      "tris": 2913,
+      "bytes": 58528,
+      "min": [
+        -6.06,
+        0,
+        -5.282
+      ],
+      "max": [
+        6.08,
+        6.355,
+        5
+      ],
+      "animations": []
+    },
+    "barrage_police": {
+      "file": "objets/barrage_police.glb",
+      "category": "accessoire",
+      "tris": 342,
+      "bytes": 10132,
+      "min": [
+        -1.4,
+        0,
+        -0.3
+      ],
+      "max": [
+        1.4,
+        1.1,
+        0.3
+      ],
+      "animations": []
+    },
+    "benne": {
+      "file": "ville/benne.glb",
+      "category": "accessoire",
+      "tris": 289,
+      "bytes": 7952,
+      "min": [
+        -0.945,
+        0.01,
+        -0.49
+      ],
+      "max": [
+        0.945,
+        1.107,
+        0.509
+      ],
+      "animations": []
+    },
+    "caisse_butin": {
+      "file": "objets/caisse_butin.glb",
+      "category": "accessoire",
+      "tris": 246,
+      "bytes": 8576,
+      "min": [
+        -0.45,
+        0,
+        -0.353
+      ],
+      "max": [
+        0.45,
+        0.678,
+        0.375
+      ],
+      "animations": []
+    },
+    "caisse_enregistreuse": {
+      "file": "objets/caisse_enregistreuse.glb",
+      "category": "accessoire",
+      "tris": 224,
+      "bytes": 8344,
+      "min": [
+        -0.24,
+        0,
+        -0.21
+      ],
+      "max": [
+        0.24,
+        0.45,
+        0.247
+      ],
+      "animations": []
+    },
+    "cloture": {
+      "file": "ville/cloture.glb",
+      "category": "accessoire",
+      "tris": 282,
+      "bytes": 7824,
+      "min": [
+        -1.015,
+        0,
+        -0.1
+      ],
+      "max": [
+        1.015,
+        1.09,
+        0.1
+      ],
+      "animations": []
+    },
+    "coffre_fort": {
+      "file": "objets/coffre_fort.glb",
+      "category": "accessoire",
+      "tris": 304,
+      "bytes": 10040,
+      "min": [
+        -0.407,
+        0,
+        -0.4
+      ],
+      "max": [
+        0.39,
+        1.004,
+        0.41
+      ],
+      "animations": []
+    },
+    "comptoir": {
+      "file": "objets/comptoir.glb",
+      "category": "accessoire",
+      "tris": 298,
+      "bytes": 7684,
+      "min": [
+        -1.5,
+        0,
+        -0.4
+      ],
+      "max": [
+        1.5,
+        1.095,
+        0.412
+      ],
+      "animations": []
+    },
+    "distributeur": {
+      "file": "ville/distributeur.glb",
+      "category": "accessoire",
+      "tris": 384,
+      "bytes": 11328,
+      "min": [
+        -0.42,
+        0,
+        -0.415
+      ],
+      "max": [
+        0.474,
+        1.9,
+        0.387
+      ],
+      "animations": []
+    },
+    "epicerie": {
+      "file": "ville/epicerie.glb",
+      "category": "batiment",
+      "tris": 2180,
+      "bytes": 44792,
+      "min": [
+        -6.16,
+        0,
+        -5.18
+      ],
+      "max": [
+        6.18,
+        5.05,
+        5.2
+      ],
+      "animations": []
+    },
+    "etabli": {
+      "file": "objets/etabli.glb",
+      "category": "accessoire",
+      "tris": 337,
+      "bytes": 10684,
+      "min": [
+        -1,
+        0,
+        -0.4
+      ],
+      "max": [
+        1,
+        1.3,
+        0.44
+      ],
+      "animations": []
+    },
+    "frappe_1": {
+      "file": "personnages/frappe_1.glb",
+      "category": "personnage",
+      "tris": 5500,
+      "bytes": 192452,
+      "min": [
+        -0.838,
+        -0.004,
+        -0.159
+      ],
+      "max": [
+        0.838,
+        1.965,
+        0.287
+      ],
+      "animations": []
+    },
+    "frappe_2": {
+      "file": "personnages/frappe_2.glb",
+      "category": "personnage",
+      "tris": 5776,
+      "bytes": 197972,
+      "min": [
+        -0.838,
+        -0.001,
+        -0.168
+      ],
+      "max": [
+        0.838,
+        1.857,
+        0.287
+      ],
+      "animations": []
+    },
+    "frigo": {
+      "file": "objets/frigo.glb",
+      "category": "accessoire",
+      "tris": 348,
+      "bytes": 10288,
+      "min": [
+        -1,
+        0,
+        -0.4
+      ],
+      "max": [
+        1,
+        2.01,
+        0.42
+      ],
+      "animations": []
+    },
+    "garage": {
+      "file": "ville/garage.glb",
+      "category": "batiment",
+      "tris": 2664,
+      "bytes": 52728,
+      "min": [
+        -6.182,
+        0,
+        -5.13
+      ],
+      "max": [
+        6.06,
+        5.4,
+        5
+      ],
+      "animations": []
+    },
+    "homme_main_1": {
+      "file": "personnages/homme_main_1.glb",
+      "category": "personnage",
+      "tris": 6634,
+      "bytes": 221044,
+      "min": [
+        -0.838,
+        -0.001,
+        -0.085
+      ],
+      "max": [
+        0.838,
+        1.856,
+        0.287
+      ],
+      "animations": []
+    },
+    "homme_main_2": {
+      "file": "personnages/homme_main_2.glb",
+      "category": "personnage",
+      "tris": 6206,
+      "bytes": 211376,
+      "min": [
+        -0.838,
+        -0.004,
+        -0.091
+      ],
+      "max": [
+        0.838,
+        1.866,
+        0.287
+      ],
+      "animations": []
+    },
+    "homme_main_3": {
+      "file": "personnages/homme_main_3.glb",
+      "category": "personnage",
+      "tris": 5240,
+      "bytes": 184872,
+      "min": [
+        -0.838,
+        -0.004,
+        -0.103
+      ],
+      "max": [
+        0.838,
+        1.863,
+        0.287
+      ],
+      "animations": []
+    },
+    "immeuble_a": {
+      "file": "ville/immeuble_a.glb",
+      "category": "batiment",
+      "tris": 2986,
+      "bytes": 61424,
+      "min": [
+        -6,
+        0,
+        -6
+      ],
+      "max": [
+        6,
+        12.87,
+        6
+      ],
+      "animations": []
+    },
+    "immeuble_b": {
+      "file": "ville/immeuble_b.glb",
+      "category": "batiment",
+      "tris": 2993,
+      "bytes": 61572,
+      "min": [
+        -7,
+        0,
+        -6.106
+      ],
+      "max": [
+        7,
+        15.87,
+        6
+      ],
+      "animations": []
+    },
+    "lampadaire": {
+      "file": "ville/lampadaire.glb",
+      "category": "accessoire",
+      "tris": 182,
+      "bytes": 7844,
+      "min": [
+        -0.185,
+        0,
+        -0.185
+      ],
+      "max": [
+        0.185,
+        5.52,
+        1.6
+      ],
+      "animations": []
+    },
+    "lit": {
+      "file": "objets/lit.glb",
+      "category": "accessoire",
+      "tris": 327,
+      "bytes": 9044,
+      "min": [
+        -0.475,
+        0,
+        -0.97
+      ],
+      "max": [
+        0.475,
+        0.6,
+        0.972
+      ],
+      "animations": []
+    },
+    "lit_medical": {
+      "file": "objets/lit_medical.glb",
+      "category": "accessoire",
+      "tris": 393,
+      "bytes": 9792,
+      "min": [
+        -0.465,
+        0,
+        -0.99
+      ],
+      "max": [
+        0.465,
+        1.003,
+        1
+      ],
+      "animations": []
+    },
+    "local_vide": {
+      "file": "ville/local_vide.glb",
+      "category": "batiment",
+      "tris": 1880,
+      "bytes": 38884,
+      "min": [
+        -6.06,
+        0,
+        -5.11
+      ],
+      "max": [
+        6.06,
+        5.27,
+        5
+      ],
+      "animations": []
+    },
+    "maison_a": {
+      "file": "ville/maison_a.glb",
+      "category": "batiment",
+      "tris": 1215,
+      "bytes": 28364,
+      "min": [
+        -4.001,
+        0,
+        -4
+      ],
+      "max": [
+        4,
+        6.118,
+        4
+      ],
+      "animations": []
+    },
+    "maison_b": {
+      "file": "ville/maison_b.glb",
+      "category": "batiment",
+      "tris": 1784,
+      "bytes": 38500,
+      "min": [
+        -5.06,
+        0,
+        -4
+      ],
+      "max": [
+        5,
+        7.546,
+        4
+      ],
+      "animations": []
+    },
+    "molotov": {
+      "file": "objets/molotov.glb",
+      "category": "accessoire",
+      "tris": 230,
+      "bytes": 9352,
+      "min": [
+        -0.043,
+        -0.15,
+        -0.045
+      ],
+      "max": [
+        0.043,
+        0.15,
+        0.045
+      ],
+      "animations": []
+    },
+    "muret": {
+      "file": "ville/muret.glb",
+      "category": "accessoire",
+      "tris": 162,
+      "bytes": 5080,
+      "min": [
+        -1,
+        0,
+        -0.25
+      ],
+      "max": [
+        1.005,
+        1.016,
+        0.25
+      ],
+      "animations": []
+    },
+    "passant_1": {
+      "file": "personnages/passant_1.glb",
+      "category": "personnage",
+      "tris": 5476,
+      "bytes": 194840,
+      "min": [
+        -0.838,
+        0,
+        -0.113
+      ],
+      "max": [
+        0.838,
+        1.856,
+        0.287
+      ],
+      "animations": []
+    },
+    "passante_1": {
+      "file": "personnages/passante_1.glb",
+      "category": "personnage",
+      "tris": 6396,
+      "bytes": 217220,
+      "min": [
+        -0.825,
+        -0.009,
+        -0.099
+      ],
+      "max": [
+        0.825,
+        1.843,
+        0.271
+      ],
+      "animations": []
+    },
+    "passante_2": {
+      "file": "personnages/passante_2.glb",
+      "category": "personnage",
+      "tris": 6494,
+      "bytes": 220988,
+      "min": [
+        -0.825,
+        -0.002,
+        -0.1
+      ],
+      "max": [
+        0.825,
+        1.843,
+        0.271
+      ],
+      "animations": []
+    },
+    "planque": {
+      "file": "ville/planque.glb",
+      "category": "batiment",
+      "tris": 2923,
+      "bytes": 61264,
+      "min": [
+        -8.18,
+        0,
+        -6.169
+      ],
+      "max": [
+        8.18,
+        5.826,
+        6.219
+      ],
+      "animations": []
+    },
+    "policier_1": {
+      "file": "personnages/policier_1.glb",
+      "category": "personnage",
+      "tris": 7753,
+      "bytes": 241052,
+      "min": [
+        -0.838,
+        -0.001,
+        -0.084
+      ],
+      "max": [
+        0.838,
+        1.852,
+        0.278
+      ],
+      "animations": []
+    },
+    "policier_2": {
+      "file": "personnages/policier_2.glb",
+      "category": "personnage",
+      "tris": 7900,
+      "bytes": 262648,
+      "min": [
+        -0.825,
+        -0.001,
+        -0.068
+      ],
+      "max": [
+        0.825,
+        1.829,
+        0.259
+      ],
+      "animations": []
+    },
+    "rayon": {
+      "file": "objets/rayon.glb",
+      "category": "accessoire",
+      "tris": 390,
+      "bytes": 9904,
+      "min": [
+        -1.5,
+        0,
+        -0.4
+      ],
+      "max": [
+        1.5,
+        1.8,
+        0.4
+      ],
+      "animations": []
+    },
+    "route_croisement": {
+      "file": "ville/route_croisement.glb",
+      "category": "dalle",
+      "tris": 44,
+      "bytes": 2892,
+      "min": [
+        -4,
+        0,
+        -4
+      ],
+      "max": [
+        4,
+        0.035,
+        4
+      ],
+      "animations": []
+    },
+    "route_droite": {
+      "file": "ville/route_droite.glb",
+      "category": "dalle",
+      "tris": 30,
+      "bytes": 2400,
+      "min": [
+        -2,
+        0,
+        -4
+      ],
+      "max": [
+        2,
+        0,
+        4
+      ],
+      "animations": []
+    },
+    "route_passage": {
+      "file": "ville/route_passage.glb",
+      "category": "dalle",
+      "tris": 50,
+      "bytes": 2768,
+      "min": [
+        -1.5,
+        0,
+        -4
+      ],
+      "max": [
+        1.5,
+        0,
+        4
+      ],
+      "animations": []
+    },
+    "sac_butin": {
+      "file": "objets/sac_butin.glb",
+      "category": "accessoire",
+      "tris": 234,
+      "bytes": 7796,
+      "min": [
+        -0.295,
+        0,
+        -0.172
+      ],
+      "max": [
+        0.295,
+        0.341,
+        0.186
+      ],
+      "animations": []
+    },
+    "trottoir": {
+      "file": "ville/trottoir.glb",
+      "category": "dalle",
+      "tris": 105,
+      "bytes": 3292,
+      "min": [
+        -2,
+        0,
+        -1.5
+      ],
+      "max": [
+        2,
+        0.05,
+        1.5
+      ],
+      "animations": []
+    },
+    "trottoir_coin": {
+      "file": "ville/trottoir_coin.glb",
+      "category": "dalle",
+      "tris": 94,
+      "bytes": 3308,
+      "min": [
+        -1.5,
+        0,
+        -1.5
+      ],
+      "max": [
+        1.5,
+        0.05,
+        1.5
+      ],
+      "animations": []
+    },
+    "trousse_soins": {
+      "file": "objets/trousse_soins.glb",
+      "category": "accessoire",
+      "tris": 102,
+      "bytes": 4172,
+      "min": [
+        -0.177,
+        0,
+        -0.074
+      ],
+      "max": [
+        0.177,
+        0.25,
+        0.082
+      ],
+      "animations": []
+    },
+    "voiture_a": {
+      "file": "objets/voiture_a.glb",
+      "category": "vehicule",
+      "tris": 1248,
+      "bytes": 27084,
+      "min": [
+        -0.965,
+        0,
+        -2.212
+      ],
+      "max": [
+        0.965,
+        1.431,
+        2.204
+      ],
+      "animations": []
+    },
+    "voiture_b": {
+      "file": "objets/voiture_b.glb",
+      "category": "vehicule",
+      "tris": 1530,
+      "bytes": 30900,
+      "min": [
+        -0.995,
+        0,
+        -2.459
+      ],
+      "max": [
+        0.995,
+        2.21,
+        2.459
+      ],
+      "animations": []
+    },
+    "voiture_police": {
+      "file": "objets/voiture_police.glb",
+      "category": "vehicule",
+      "tris": 1568,
+      "bytes": 32324,
+      "min": [
+        -0.965,
+        0,
+        -2.31
+      ],
+      "max": [
+        0.965,
+        1.597,
+        2.333
+      ],
+      "animations": []
+    }
+  }
 }

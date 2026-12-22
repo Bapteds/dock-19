@@ -1,6 +1,6 @@
 {
   "protections": {
-    "gilet": { "name": "Gilet pare-balles", "description": "Encaisse une ou deux balles de plus.", "mods": { "armure": 12, "vitesse": -0.05 }, "dismantleParts": 3 }
+    "gilet": { "name": "Gilet pare-balles", "description": "Encaisse une ou deux balles de plus.", "mods": { "armure": 8, "vitesse": -0.05 }, "dismantleParts": 3 }
   },
   "accessories": {
     "trousse_soins": { "name": "Trousse de soins", "description": "Soigne plus vite et rend de la vie.", "asset": "trousse_soins", "mods": { "soin": 0.5 }, "uses": 3, "throwRange": 0, "radius": 0, "duration": 0, "damagePerSecond": 0, "flightTime": 0, "dismantleParts": 1 },

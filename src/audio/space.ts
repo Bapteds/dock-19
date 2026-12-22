@@ -1,0 +1,62 @@
+/** Oreille du joueur : point du sol au centre de l'écran, orientation et zoom de la caméra. */
+import type { Renderer } from '../app/api';
+import type { Vec2 } from '../core/types';
+import type { Placement } from './engine';
+
+type Project = Renderer['project'];
+let probe: Project | null = null;
+
+/**
+ * À appeler une fois après la création du rendu : `connectCamera(renderer.project)`.
+ * Sans cela, la gauche et la droite supposent la vue de départ, et le zoom est ignoré.
+ */
+export function connectCamera(project: Project | null): void {
+  probe = project;
+}
+
+const DEFAULT_HALF_WIDTH = 14;
+
+export class Space {
+  private x = 0;
+  private z = 0;
+  /** Direction du monde qui va vers la droite de l'écran. */
+  private rightX = Math.SQRT1_2;
+  private rightZ = -Math.SQRT1_2;
+  /** Demi-largeur visible, en mètres. */
+  halfWidth = DEFAULT_HALF_WIDTH;
+
+  update(listener: Vec2): void {
+    this.x = listener.x;
+    this.z = listener.z;
+    if (!probe) return;
+    const o = probe(listener, 0);
+    const a = probe({ x: listener.x + 1, z: listener.z }, 0);
+    const b = probe({ x: listener.x, z: listener.z + 1 }, 0);
+    if (!o || !a || !b) return;
+    const dx = a.x - o.x, dz = b.x - o.x;
+    const pixelsPerMeter = Math.hypot(dx, dz);
+    if (!(pixelsPerMeter > 0.5)) return;
+    this.rightX = dx / pixelsPerMeter;
+    this.rightZ = dz / pixelsPerMeter;
+    this.halfWidth = Math.min(80, innerWidth / 2 / pixelsPerMeter);
+  }
+
+  /** Distance à l'oreille, hauteur de la caméra comprise : dézoomer éloigne tout. */
+  distance(pos: Vec2): number {
+    return Math.hypot(pos.x - this.x, pos.z - this.z, this.halfWidth * 0.4);
+  }
+  pan(pos: Vec2): number {
+    const side = (pos.x - this.x) * this.rightX + (pos.z - this.z) * this.rightZ;
+    return Math.max(-0.8, Math.min(0.8, (side / this.halfWidth) * 0.7));
+  }
+  /** `reach` : distance à laquelle le son a perdu la moitié de son niveau. */
+  place(pos: Vec2, reach = 14): Placement {
+    const far = Math.max(0, this.distance(pos) - DEFAULT_HALF_WIDTH * 0.4);
+    return {
+      gain: reach / (reach + far),
+      pan: this.pan(pos),
+      cutoff: Math.max(700, 20000 * Math.exp(-far / 22)),
+      wet: 1 + Math.min(1.5, far / 20),
+    };
+  }
+}

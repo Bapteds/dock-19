@@ -1,0 +1,174 @@
+/** Textes et formats français. */
+import { BONUSES, BUSINESS, ENEMIES, GEAR, HIDEOUT, MILESTONES, STREETS, WEAPONS, type SquadData } from '../data';
+import {
+  MILESTONE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId,
+  type MissionKind, type MissionOutcome, type MissionStage, type RejectReason,
+  type StatModId, type StatMods, type UnlockId, type WeaponId,
+} from '../core/types';
+
+const INT = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
+const DEC = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+export const int = (v: number): string => INT.format(Math.floor(v + 1e-6));
+export const dec = (v: number): string => DEC.format(v);
+export const signed = (v: number, text = dec(Math.abs(v))): string => (v < 0 ? `−${text}` : `+${text}`);
+export const pct = (v: number): string => `${Math.round(v * 100)}\u00a0%`;
+export const money = (v: number): string => `${int(v)}\u00a0$`;
+
+export const many = (n: number, word: string): string => `${int(n)} ${word}${n >= 2 ? 's' : ''}`;
+export const of = (name: string): string => (/^[aeiouyéèêh]/i.test(name) ? `d'${name}` : `de ${name}`);
+
+export function clock(seconds: number): string {
+  const s = Math.max(0, Math.ceil(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const rest = String(s % 60).padStart(2, '0');
+  return h ? `${h} h ${String(m).padStart(2, '0')}` : `${m}:${rest}`;
+}
+
+export const REASONS: Record<RejectReason, string> = {
+  mauvaise_phase: 'Impossible en ce moment',
+  introuvable: 'La cible n\'est plus là',
+  trop_cher: 'Pas assez de ressources',
+  verrouille: 'Pas encore débloqué',
+  niveau_max: 'Niveau maximum atteint',
+  dortoir_plein: 'Dortoir plein : agrandis-le',
+  homme_indisponible: 'Cet homme est blessé ou absent',
+  equipe_invalide: 'Choisis au moins un homme valide',
+  rue_non_tenue: 'Tu ne tiens pas cette rue',
+  rue_deja_tenue: 'Cette rue est déjà à toi',
+  emplacement_occupe: 'Le local est déjà occupé',
+  deja_construit: 'Déjà installé ailleurs',
+  pas_encore_disponible: 'Pas encore disponible',
+  objet_incompatible: 'Ne va pas à cet emplacement',
+  objet_equipe: 'Objet porté : retire-le d\'abord',
+  personne_dans_la_zone: 'Personne dans la zone de sortie',
+  plus_de_munitions: 'Plus de munitions',
+  inutile: 'Rien à faire ici',
+};
+export const ORDER_FAILED: Partial<Record<RejectReason, string>> = {
+  introuvable: 'Cible perdue', inutile: 'Pas besoin', plus_de_munitions: 'À sec !', pas_encore_disponible: 'Impossible',
+  homme_indisponible: 'N\'écoute plus !',
+};
+
+const UNLOCK_NAMES: Partial<Record<UnlockId, string>> = {
+  recrutement: 'Recrutement', prise_rue: 'Prise de rue', pot_de_vin: 'Pots-de-vin', relance_bonus: 'Relance des bonus',
+};
+export function unlockName(id: UnlockId): string {
+  if (id in STREETS) return STREETS[id as keyof typeof STREETS].name;
+  if (id in BUSINESS.types) return BUSINESS.types[id as keyof typeof BUSINESS.types].name;
+  if (id in HIDEOUT.rooms) return HIDEOUT.rooms[id as keyof typeof HIDEOUT.rooms].name;
+  return UNLOCK_NAMES[id] ?? id;
+}
+export function unlockHint(id: UnlockId): string {
+  const by = MILESTONE_IDS.find((m) => MILESTONES[m].unlocks.includes(id));
+  return by ? `Demande le jalon « ${MILESTONES[by].name} »` : REASONS.verrouille;
+}
+export function missing(state: GameState, cost: Cost): string {
+  const r = state.resources;
+  const parts: string[] = [];
+  if (cost.money > r.money) parts.push(money(Math.ceil(cost.money - r.money)));
+  if (cost.materials > r.materials) parts.push(`${int(Math.ceil(cost.materials - r.materials))} matériaux`);
+  if (cost.influence > r.influence) parts.push(`${int(Math.ceil(cost.influence - r.influence))} influence`);
+  if (cost.parts > r.parts) parts.push(`${int(Math.ceil(cost.parts - r.parts))} pièces`);
+  return parts.length ? `Il manque ${parts.join(' et ')}` : REASONS.trop_cher;
+}
+
+export const MISSION_NAMES: Record<MissionKind, string> = {
+  braquage: 'Braquage', prise: 'Prise de rue', defense: 'Défense',
+};
+export const missionTitle = (kind: MissionKind, street: keyof typeof STREETS): string =>
+  kind === 'braquage' ? 'Épicerie de nuit' : STREETS[street].name;
+export const STAGES: Record<MissionStage, string> = {
+  approche: 'Pas encore repérés', action: 'L\'alerte est donnée', fuite: 'Il faut sortir', terminee: 'Terminé',
+};
+export const OUTCOMES: Record<MissionKind, Record<MissionOutcome, string>> = {
+  braquage: { victoire: 'Coup réussi', repli: 'Repli', defaite: 'Débâcle' },
+  prise: { victoire: 'La rue est à nous', repli: 'Repli', defaite: 'Débâcle' },
+  defense: { victoire: 'Rue défendue', repli: 'Repli', defaite: 'Débâcle' },
+};
+export const BODY: Record<BodyPart, { name: string; effect: string }> = {
+  jambe: { name: 'Jambe', effect: 'marche lentement' },
+  bras: { name: 'Bras', effect: 'vise mal' },
+  torse: { name: 'Torse', effect: 'risque de saigner' },
+};
+export const COVER_NAMES = { aucune: 'À découvert', basse: 'Couverture basse', haute: 'Couverture haute' } as const;
+
+const PLURALS: Partial<Record<EnemyId, string>> = {
+  frappe: 'petites frappes', cogneur: 'cogneurs', mitrailleur: 'mitrailleurs', agent: 'agents', agent_pompe: 'agents au fusil à pompe',
+};
+export function squadText(squad: SquadData): string {
+  return (Object.entries(squad) as [EnemyId, number][])
+    .map(([id, n]) => `${n} ${n > 1 ? (PLURALS[id] ?? ENEMIES[id].name.toLowerCase()) : ENEMIES[id].name.toLowerCase()}`)
+    .join(', ');
+}
+export const squadSize = (squad: SquadData): number => Object.values(squad).reduce((a, b) => a + (b ?? 0), 0);
+
+// --- Objets ------------------------------------------------------------------
+
+export const isWeapon = (id: ItemBaseId): id is WeaponId => id in WEAPONS;
+export function itemData(base: ItemBaseId): { name: string; description: string } {
+  if (isWeapon(base)) return WEAPONS[base];
+  return base === 'gilet' ? GEAR.protections.gilet : GEAR.accessories[base];
+}
+
+const MOD_NAMES: Record<StatModId, string> = {
+  tir: 'Tir', corps_a_corps: 'Corps à corps', discretion: 'Discrétion', debrouille: 'Débrouille',
+  pv: 'Vie', armure: 'Armure', chargeur: 'Chargeur', vitesse: 'Vitesse', precision: 'Précision', degats: 'Dégâts',
+  cadence: 'Cadence', portee: 'Portée', recharge: 'Recharge', stress_gain: 'Stress subi', stress_recup: 'Récupération',
+  suppression: 'Suppression', bruit: 'Bruit', soin: 'Soins', salaire: 'Salaire', loyaute_gain: 'Gain de loyauté',
+  loyaute_perte: 'Perte de loyauté', xp: 'Expérience',
+};
+const FLAT = new Set<StatModId>(['tir', 'corps_a_corps', 'discretion', 'debrouille', 'pv', 'armure', 'chargeur']);
+const LESS_IS_BETTER = new Set<StatModId>(['stress_gain', 'bruit', 'salaire', 'loyaute_perte']);
+export function modText(id: StatModId, value: number): string {
+  const name = id in BONUSES.bonuses ? BONUSES.bonuses[id as keyof typeof BONUSES.bonuses].name : MOD_NAMES[id];
+  return `${name} ${signed(value, FLAT.has(id) ? int(Math.round(Math.abs(value))) : pct(Math.abs(value)))}`;
+}
+export const modIsGood = (id: StatModId, value: number): boolean => LESS_IS_BETTER.has(id) ? value < 0 : value > 0;
+
+export interface StatLine { id: string; name: string; value: number; text: string; lessIsBetter: boolean }
+/** Valeurs réelles d'un objet, bonus compris. */
+export function itemStats(item: Item): StatLine[] {
+  const mods: StatMods = {};
+  const add = (more: StatMods) => {
+    for (const [k, v] of Object.entries(more) as [StatModId, number][]) mods[k] = (mods[k] ?? 0) + v;
+  };
+  for (const b of item.bonuses) add({ [b.id]: b.value });
+  const m = (id: StatModId) => mods[id] ?? 0;
+  const lines: StatLine[] = [];
+  const line = (id: string, name: string, value: number, text: string, lessIsBetter = false) =>
+    lines.push({ id, name, value, text, lessIsBetter });
+  if (isWeapon(item.base)) {
+    const w = WEAPONS[item.base];
+    const damage = w.damage * (1 + m('degats'));
+    line('degats', 'Dégâts', damage * w.pellets, w.pellets > 1 ? `${w.pellets} × ${dec(damage)}` : dec(damage));
+    line('precision', 'Précision', w.accuracy + m('precision'), signed(w.accuracy + m('precision'), pct(Math.abs(w.accuracy + m('precision')))));
+    const cycle = w.burst > 1 ? w.fireInterval * (w.burst + 3) : w.fireInterval;
+    const rate = (w.burst / cycle) * (1 + m('cadence'));
+    line('cadence', w.melee ? 'Coups par seconde' : 'Tirs par seconde', rate, dec(rate));
+    if (!w.melee) {
+      const range = 1 + m('portee');
+      line('portee', 'Portée', w.rangeBest * range, `${int(Math.round(w.rangeBest * range))} à ${int(Math.round(w.rangeMax * range))} m`);
+      line('chargeur', 'Chargeur', w.magSize + m('chargeur'), int(Math.round(w.magSize + m('chargeur'))));
+      const reload = w.reloadTime / (1 + m('recharge'));
+      line('recharge', 'Recharge', reload, `${dec(reload)} s`, true);
+    }
+    const noise = w.noise * (1 + m('bruit'));
+    line('bruit', 'Bruit', noise, pct(noise), true);
+    return lines;
+  }
+  if (item.base === 'gilet') add(GEAR.protections.gilet.mods);
+  else {
+    const a = GEAR.accessories[item.base];
+    add(a.mods);
+    line('uses', 'Utilisations', a.uses, int(a.uses));
+    if (a.throwRange) {
+      line('portee', 'Portée de lancer', a.throwRange, `${a.throwRange} m`);
+      line('feu', 'Feu', a.damagePerSecond * a.duration, `${a.damagePerSecond} par s, ${a.duration} s`);
+    }
+  }
+  for (const [id, v] of Object.entries(mods) as [StatModId, number][]) {
+    line(id, MOD_NAMES[id], v, signed(v, FLAT.has(id) ? int(Math.round(Math.abs(v))) : pct(Math.abs(v))), LESS_IS_BETTER.has(id));
+  }
+  return lines;
+}

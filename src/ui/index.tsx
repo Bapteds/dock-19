@@ -4,19 +4,132 @@
  */
 import { render } from 'preact';
 import type { GameApi, Ui } from '../app/api';
+import type { GameState } from '../core/types';
+import { Combat } from './combat';
+import { handleEvents } from './events';
+import { AttackAlert, Hideout } from './hideout';
+import { createInput, togglePause } from './input';
+import { Loading, Menu, SaveWarning } from './menu';
+import { createOverlay } from './overlay';
+import { Modals } from './parts';
+import { Report } from './report';
+import { store, useGame, useLocal } from './store';
+import './style.css';
+
+function App() {
+  const { screen } = useLocal((l) => l.screen);
+  return (
+    <div class="ui">
+      {screen === 'chargement' && <Loading />}
+      {screen === 'menu' && <Menu />}
+      {screen === 'jeu' && <Game />}
+      <Modals />
+    </div>
+  );
+}
+function Game() {
+  const { phase } = useGame((s) => s.phase);
+  return (
+    <>
+      <Paused />
+      {phase === 'mission' ? <Combat /> : phase === 'planque' ? <Hideout /> : <Report />}
+    </>
+  );
+}
+function Paused() {
+  const s = useGame((x) => `${x.time.paused}${x.phase}${store.autoPaused}`);
+  if (!s.time.paused || s.phase === 'bilan' || store.autoPaused) return null;
+  return <div class="cadre-pause" aria-hidden="true" />;
+}
+function PausePlate() {
+  const s = useGame((x) => `${x.time.paused}${x.phase}${store.autoPaused}`);
+  if (!s.time.paused || s.phase === 'bilan' || store.autoPaused) return null;
+  return (
+    <button type="button" class="pause" onClick={togglePause}>
+      <b>Pause</b><span>{s.phase === 'mission' ? 'Donne tes ordres, ils partiront à la reprise' : 'Le temps est arrêté'}</span><kbd>Espace</kbd>
+    </button>
+  );
+}
+/** Tout ce qui s'annonce en haut de l'écran, dans une seule pile pour ne jamais se chevaucher. */
+function TopStack() {
+  const { announce, toasts, screen } = useLocal((l) => `${l.announce?.id}|${l.toasts.map((t) => t.id).join()}|${l.screen}|${store.api.getState()?.phase}`);
+  const managing = screen === 'jeu' && store.api.getState()?.phase === 'planque';
+  return (
+    <div class={`haut ${managing ? 'gestion' : ''}`}>
+      <SaveWarning />
+      {screen === 'jeu' && <PausePlate />}
+      {screen === 'jeu' && <AttackAlert />}
+      <div aria-live="polite" class="annonces">
+        {announce && <div key={announce.id} class={`annonce ${announce.tone}`}><b>{announce.title}</b>{announce.detail && <span>{announce.detail}</span>}</div>}
+        {toasts.map((t) => <p key={t.id} class={`message ${t.tone}`}>{t.text}</p>)}
+      </div>
+    </div>
+  );
+}
 
 export function createUi(root: HTMLElement, api: GameApi): Ui {
+  store.reset(api);
+  const overlay = createOverlay(root);
+  const mount = document.createElement('div');
+  const top = document.createElement('div');
+  root.append(mount, top);
+  const input = createInput();
+  let current: GameState | null = null;
+  render(<App />, mount);
+  render(<TopStack />, top);
+
+  // En jeu, la souris ne donne pas le focus aux boutons : Espace reste la pause.
+  const keepFocus = (e: MouseEvent) => {
+    if (store.local.screen !== 'jeu' || store.local.modals.length || (e.target as Element).closest('dialog')) return;
+    e.preventDefault();
+    (document.activeElement as HTMLElement | null)?.blur?.();
+  };
+  const noMenu = (e: Event) => e.preventDefault();
+  root.addEventListener('mousedown', keepFocus);
+  root.addEventListener('contextmenu', noMenu);
+
+  /** Nouvelle partie ou partie chargée. */
+  function enter(state: GameState): void {
+    current = state;
+    overlay.clear();
+    // La fenêtre des gains hors ligne peut déjà être ouverte : sa pause doit se lever à sa fermeture.
+    if (!store.local.modals.length) store.forgetAutoPause();
+    store.set({ screen: 'jeu', panel: null, prep: null, squad: [], manId: null, itemId: null, announce: null, reroll: null });
+    if (state.phase === 'mission') {
+      // On reprend un combat à froid : le joueur relance quand il est prêt.
+      api.dispatch({ type: 'set_paused', paused: true });
+      const team = state.mission?.units.filter((u) => u.faction === 'equipe' && u.life === 'actif') ?? [];
+      api.view.selectedUnitIds = team.map((u) => u.id);
+    } else if (state.time.paused && !store.local.modals.length) api.dispatch({ type: 'set_paused', paused: false });
+  }
+
   return {
-    setLoading() {},
+    setLoading(ratio) { store.set({ loading: ratio }); },
     showMenu() {
-      render(null, root);
+      current = null;
+      store.frame = null;
+      overlay.clear();
+      store.forgetAutoPause();
+      api.canvas.style.cursor = 'default';
+      store.set({ screen: 'menu', modals: [], announce: null, panel: null, prep: null });
     },
-    update() {},
-    notify(message) {
-      console.warn(message);
+    update(frame) {
+      input.frame(frame, frame?.realDt ?? 0);
+      if (!frame) return;
+      if (frame.state !== current) enter(frame.state);
+      if (frame.events.length) handleEvents(frame.events, frame.state, overlay);
+      store.tick(frame);
+      overlay.frame(frame);
     },
+    notify(message) { store.set({ saveError: message }); },
     dispose() {
-      render(null, root);
+      input.dispose();
+      overlay.dispose();
+      root.removeEventListener('mousedown', keepFocus);
+      root.removeEventListener('contextmenu', noMenu);
+      render(null, mount);
+      render(null, top);
+      root.replaceChildren();
     },
   };
 }

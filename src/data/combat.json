@@ -1,10 +1,10 @@
 {
-  "hit": { "base": 0.45, "perSkill": 0.022, "min": 0.03, "max": 0.95, "falloffPerMeter": 0.025, "moving": -0.15, "targetMoving": -0.1, "targetCrouched": -0.05, "stressMax": -0.35, "armWound": -0.15, "suppressive": -0.25 },
+  "hit": { "base": 0.38, "perSkill": 0.024, "min": 0.03, "max": 0.95, "falloffPerMeter": 0.035, "moving": -0.15, "targetMoving": 0, "targetCrouched": -0.05, "stressMax": -0.3, "armWound": -0.15, "suppressive": -0.25 },
   "cover": { "basse": 0.4, "haute": 0.65, "flankAngleDeg": 60, "requiresCrouchForLow": true },
-  "bodyParts": { "jambe": { "weight": 30, "damageMult": 0.8 }, "bras": { "weight": 25, "damageMult": 0.8 }, "torse": { "weight": 45, "damageMult": 1.2 } },
+  "bodyParts": { "jambe": { "weight": 30, "damageMult": 0.85 }, "bras": { "weight": 25, "damageMult": 0.85 }, "torse": { "weight": 45, "damageMult": 1.2 } },
   "wounds": { "legSpeedMult": 0.6, "bleedPerWound": 0.8, "bleedMax": 3 },
   "down": { "duration": 60, "overkillDeathDamage": 90, "enemyDeathChance": 0.6, "revivedHpFraction": 0.3 },
-  "stress": { "hitTaken": 18, "nearMissRadius": 2, "allyDown": 20, "allyDied": 30, "decayPerSecond": 4, "decayInCoverMult": 2, "calmDelay": 2, "panicThreshold": 85, "firingMult": 1.4 },
+  "stress": { "hitTaken": 18, "nearMissRadius": 2, "allyDown": 20, "allyDied": 30, "decayPerSecond": 4, "decayInCoverMult": 2, "calmDelay": 2, "panicThreshold": 90, "firingMult": 1.4 },
   "move": { "runMult": 1.9, "crouchMult": 0.55, "carryMult": 0.5, "arriveRadius": 0.1, "separation": 0.6, "turnSpeed": 10 },
   "heal": { "stabilizeTime": 5, "healTime": 4, "healAmount": 30, "range": 1.5, "skillSpeedPerLevel": 0.03, "bareHandsMult": 0.5 },
   "interact": { "range": 1.5, "skillSpeedPerLevel": 0.04 },

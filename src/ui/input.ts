@@ -1,0 +1,202 @@
+/** Souris et clavier. La souris n'est écoutée que sur le canvas : un clic sur un panneau n'arrive jamais ici. */
+import type { Frame, PickResult } from '../app/api';
+import { toCell } from '../core/query';
+import { ORDERS, intentAt, orderAt, select, selectAll, selectIndex, triggerOrder, type PendingId } from './orders';
+import { PANEL_ORDER, store } from './store';
+import { openPauseMenu } from './menu';
+
+const NOTHING: PickResult = { unitId: null, containerId: null, ground: null };
+const PAN_SPEED = 900; // pixels par seconde
+const DRAG_MIN = 6;
+
+export const pointer = { x: 0, y: 0, inside: false, pick: NOTHING };
+
+/** Lettres réelles du clavier du joueur, pour les touches repérées par leur place. */
+export const keyNames: Record<string, string> = { KeyW: 'Z', KeyA: 'Q', KeyS: 'S', KeyD: 'D', KeyQ: 'A', KeyE: 'E' };
+
+export function createInput(): { frame(frame: Frame | null, realDt: number): void; dispose(): void } {
+  const { api } = store;
+  const { canvas, renderer, view } = api;
+  const abort = new AbortController();
+  const on = { signal: abort.signal };
+  const held = new Set<string>();
+  let drag: { mode: 'camera' | 'cadre'; x: number; y: number; lastX: number; lastY: number; moved: boolean } | null = null;
+  let moved = false;
+  let lastPick = 0;
+
+  const keyboard = (navigator as { keyboard?: { getLayoutMap?(): Promise<Map<string, string>> } }).keyboard;
+  keyboard?.getLayoutMap?.().then((map) => {
+    for (const code of Object.keys(keyNames)) keyNames[code] = map.get(code)?.toUpperCase() ?? keyNames[code]!;
+    for (const def of ORDERS) def.key = map.get(def.code)?.toUpperCase() ?? def.key;
+    store.notify();
+  }).catch(() => {});
+
+  const inGame = () => store.local.screen === 'jeu' && api.getState() !== null;
+  const phase = () => api.getState()?.phase;
+  const pickAt = (e: MouseEvent): PickResult => {
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+    pointer.pick = renderer.pick(e.clientX, e.clientY);
+    return pointer.pick;
+  };
+
+  canvas.addEventListener('contextmenu', (e) => e.preventDefault(), on);
+  canvas.addEventListener('pointerdown', (e) => {
+    if (!inGame()) return;
+    (document.activeElement as HTMLElement | null)?.blur?.();
+    const camera = e.button === 1 || (e.button === 0 && phase() !== 'mission');
+    if (camera) e.preventDefault();
+    if (e.button === 2) {
+      if (phase() !== 'mission') return;
+      if (view.pendingOrder) { view.pendingOrder = null; store.notify(); return; }
+      const pick = pickAt(e);
+      const intent = intentAt(pick);
+      if (intent) orderAt(intent, pick, e.shiftKey || e.detail > 1);
+      return;
+    }
+    if (!camera && view.pendingOrder) {
+      if (orderAt(view.pendingOrder, pickAt(e), e.shiftKey)) {
+        // Majuscule garde l'ordre en main pour enchaîner, sauf pour « aller » où elle fait courir.
+        if (!e.shiftKey || view.pendingOrder === 'aller') view.pendingOrder = null;
+      } else {
+        store.sound('refus');
+        store.toast(MISSED[view.pendingOrder], 'mauvais');
+      }
+      store.notify();
+      return;
+    }
+    if (e.button > 1) return;
+    canvas.setPointerCapture(e.pointerId);
+    drag = { mode: camera ? 'camera' : 'cadre', x: e.clientX, y: e.clientY, lastX: e.clientX, lastY: e.clientY, moved: false };
+  }, on);
+
+  canvas.addEventListener('pointermove', (e) => {
+    pointer.x = e.clientX;
+    pointer.y = e.clientY;
+    pointer.inside = true;
+    moved = true;
+    if (!drag) return;
+    if (!drag.moved && Math.hypot(e.clientX - drag.x, e.clientY - drag.y) < DRAG_MIN) return;
+    drag.moved = true;
+    if (drag.mode === 'camera') renderer.panCamera(drag.lastX - e.clientX, drag.lastY - e.clientY);
+    else {
+      view.selectionBox = {
+        x: Math.min(drag.x, e.clientX), y: Math.min(drag.y, e.clientY),
+        w: Math.abs(e.clientX - drag.x), h: Math.abs(e.clientY - drag.y),
+      };
+    }
+    drag.lastX = e.clientX;
+    drag.lastY = e.clientY;
+  }, on);
+  const release = (e: PointerEvent, cancelled: boolean) => {
+    const done = drag;
+    const box = view.selectionBox;
+    drag = null;
+    view.selectionBox = null;
+    if (!done || done.mode === 'camera' || cancelled || phase() !== 'mission') return;
+    if (done.moved && box) { select(renderer.pickBox(box.x, box.y, box.w, box.h), e.shiftKey); return; }
+    const id = pickAt(e).unitId;
+    const mine = api.getState()?.mission?.units.some((u) => u.id === id && u.faction === 'equipe');
+    if (id !== null && mine) { store.sound('clic'); select([id], e.shiftKey); } else if (!e.shiftKey) select([]);
+  };
+  canvas.addEventListener('pointerup', (e) => release(e, false), on);
+  canvas.addEventListener('pointercancel', (e) => release(e, true), on);
+  canvas.addEventListener('dblclick', () => { if (phase() === 'mission' && pointer.pick.unitId !== null) selectAll(); }, on);
+  canvas.addEventListener('pointerleave', () => { pointer.inside = false; moved = true; }, on);
+  canvas.addEventListener('wheel', (e) => {
+    e.preventDefault();
+    if (inGame()) renderer.zoomCamera(-Math.sign(e.deltaY) * Math.min(1, Math.abs(e.deltaY) / 80));
+  }, { signal: abort.signal, passive: false });
+
+  addEventListener('blur', () => held.clear(), on);
+  addEventListener('keyup', (e) => held.delete(e.code), on);
+  addEventListener('keydown', (e) => {
+    if (!inGame() || store.local.modals.length || phase() === 'bilan') return;
+    const focus = document.activeElement;
+    if (focus instanceof HTMLInputElement) return;
+    const fighting = phase() === 'mission';
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
+      e.preventDefault();
+      if (fighting) selectAll();
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    held.add(e.code);
+    if (e.repeat) return;
+    if (e.code === 'Space') {
+      // Au clavier, Espace active le bouton visé ; sinon il commande toujours la pause.
+      if (focus instanceof HTMLButtonElement && focus.matches(':focus-visible')) return;
+      e.preventDefault();
+      togglePause();
+    } else if (e.code === 'Escape') {
+      if (view.pendingOrder) { view.pendingOrder = null; store.notify(); }
+      else if (store.local.prep) store.set({ prep: null });
+      else if (store.local.panel && !fighting) store.set({ panel: null });
+      else openPauseMenu();
+    } else if (e.code === 'KeyQ') renderer.rotateCamera(-1);
+    else if (e.code === 'KeyE') renderer.rotateCamera(1);
+    else if (/^(Digit|Numpad)\d$/.test(e.code)) {
+      const n = Number(e.code.at(-1));
+      if (!fighting) { const id = PANEL_ORDER[n - 1]; if (id) togglePanel(id); }
+      else if (n === 0) selectAll();
+      else selectIndex(n - 1, e.shiftKey);
+    } else if (fighting) {
+      const def = ORDERS.find((o) => o.code === e.code);
+      if (def) triggerOrder(def);
+    } else if (e.code === 'KeyR') store.dispatch({ type: 'collect', businessId: null });
+  }, on);
+
+  return {
+    frame(frame, realDt) {
+      if (!frame) { held.clear(); return; }
+      const step = PAN_SPEED * realDt;
+      const dir = (...codes: string[]) => (codes.some((c) => held.has(c)) ? 1 : 0);
+      const dx = dir('ArrowRight', 'KeyD') - dir('ArrowLeft', 'KeyA');
+      const dy = dir('ArrowDown', 'KeyS') - dir('ArrowUp', 'KeyW');
+      if (dx || dy) renderer.panCamera(dx * step, dy * step);
+      if (held.has('Equal') || held.has('NumpadAdd')) renderer.zoomCamera(8 * realDt);
+      if (held.has('Minus') || held.has('NumpadSubtract')) renderer.zoomCamera(-8 * realDt);
+
+      const now = performance.now();
+      if (frame.state.phase !== 'mission') {
+        if (view.hoveredUnitId !== null || view.hoveredCell) { view.hoveredUnitId = null; view.hoveredCell = null; }
+        pointer.pick = NOTHING;
+        canvas.style.cursor = drag?.moved ? 'grabbing' : 'grab';
+        return;
+      }
+      // Les unités bougent sous une souris immobile : on vérifie aussi 10 fois par seconde.
+      if (!moved && now - lastPick < 100) return;
+      moved = false;
+      lastPick = now;
+      pointer.pick = pointer.inside && !view.selectionBox ? renderer.pick(pointer.x, pointer.y) : NOTHING;
+      const { unitId, ground } = pointer.pick;
+      const cell = ground ? toCell(ground) : null;
+      const change = view.hoveredUnitId !== unitId || view.hoveredCell?.cx !== cell?.cx || view.hoveredCell?.cz !== cell?.cz;
+      if (!change) return;
+      view.hoveredUnitId = unitId;
+      view.hoveredCell = cell;
+      const intent = intentAt(pointer.pick);
+      canvas.style.cursor = view.pendingOrder || intent === 'tirer' ? 'crosshair' : intent && intent !== 'aller' ? 'pointer' : 'default';
+      store.notify();
+    },
+    dispose() { abort.abort(); },
+  };
+}
+
+const MISSED: Record<PendingId, string> = {
+  aller: 'Vise le sol', couvrir: 'Vise le sol, près d\'un abri', tirer: 'Vise un ennemi visible',
+  supprimer: 'Vise le sol ou un ennemi', lancer: 'Vise le sol ou un ennemi', soigner: 'Vise un de tes hommes',
+  porter: 'Vise un homme à terre', ramasser: 'Vise une caisse, un coffre ou un corps',
+};
+
+export function togglePause(): void {
+  const state = store.api.getState();
+  if (!state || state.phase === 'bilan') return;
+  store.sound(state.time.paused ? 'ferme' : 'ouvre');
+  store.dispatch({ type: 'set_paused', paused: !state.time.paused });
+}
+export function togglePanel(id: (typeof PANEL_ORDER)[number]): void {
+  const open = store.local.panel === id;
+  store.sound(open ? 'ferme' : 'ouvre');
+  store.set({ panel: open ? null : id, prep: null });
+}

@@ -1,0 +1,146 @@
+/** Dégâts, stress, saignement, mise à terre, mort, portage. */
+import { BONUSES, COMBAT } from '../../data';
+import { areHostile, clamp, distance } from '../query';
+import type { BodyPart, EntityId, MissionState, SimContext, Unit } from '../types';
+import { clearAct, findUnit, mem } from './state';
+
+export function addStress(ctx: SimContext, u: Unit, amount: number): void {
+  if (u.life !== 'actif' || amount <= 0) return;
+  const now = ctx.state.time.now;
+  u.stress = clamp(u.stress + amount * Math.max(0, 1 + u.stats.mods.stress_gain), 0, 100);
+  mem(u).dangerUntil = now + COMBAT.stress.calmDelay;
+}
+
+/** Balles qui passent près de `x, z` : tous les ennemis du tireur autour prennent peur. */
+export function suppressAround(
+  ctx: SimContext, m: MissionState, shooter: Unit, x: number, z: number, amount: number, skipId: EntityId | null,
+): void {
+  const now = ctx.state.time.now;
+  for (const u of m.units) {
+    if (u.life !== 'actif' || u.id === skipId || !areHostile(shooter, u)) continue;
+    if (Math.hypot(u.pos.x - x, u.pos.z - z) > COMBAT.stress.nearMissRadius) continue;
+    addStress(ctx, u, amount);
+    const memo = mem(u);
+    if (now >= memo.suppressedAt) {
+      memo.suppressedAt = now + COMBAT.stress.calmDelay;
+      ctx.emit({ type: 'unit_suppressed', unitId: u.id, pos: { ...u.pos }, stress: u.stress });
+    }
+  }
+}
+
+function stressAllies(ctx: SimContext, m: MissionState, fallen: Unit, amount: number): void {
+  if (fallen.faction === 'civil') return;
+  for (const u of m.units) {
+    if (u !== fallen && u.faction === fallen.faction && distance(u.pos, fallen.pos) <= COMBAT.vision.range) {
+      addStress(ctx, u, amount);
+    }
+  }
+}
+
+export function addWound(u: Unit, part: BodyPart, bleeds: boolean): void {
+  u.wounds[part]++;
+  if (bleeds) u.bleeding = Math.min(COMBAT.wounds.bleedMax, u.bleeding + COMBAT.wounds.bleedPerWound);
+}
+
+/** `damage` est final : armure et partie du corps déjà comptées. */
+export function damageUnit(
+  ctx: SimContext, m: MissionState, u: Unit, damage: number, part: BodyPart, attackerId: EntityId | null, stress: number,
+): void {
+  if (u.life !== 'actif') return;
+  u.hp = Math.max(0, u.hp - damage);
+  if (attackerId !== null) mem(u).lastHitBy = attackerId;
+  ctx.emit({
+    type: 'unit_hit', unitId: u.id, faction: u.faction, attackerId, pos: { ...u.pos }, part, damage, hpLeft: u.hp,
+  });
+  addStress(ctx, u, stress);
+  if (u.hp <= 0) downUnit(ctx, m, u, damage);
+}
+
+export function downUnit(ctx: SimContext, m: MissionState, u: Unit, lastDamage: number): void {
+  const memo = mem(u);
+  if (!memo.increvableUsed && u.stats.uniques.includes('increvable')) {
+    memo.increvableUsed = true;
+    u.hp = BONUSES.uniques.increvable.value;
+    u.bleeding = 0;
+    return;
+  }
+  if (u.carrying !== null) dropCarried(ctx, m, u);
+  const killerId = memo.lastHitBy;
+  u.life = 'a_terre';
+  u.action = 'a_terre';
+  u.hp = 0;
+  u.bleeding = 0;
+  u.order = null;
+  u.path.length = 0;
+  u.targetId = null;
+  u.crouched = false;
+  u.cooldown = 0;
+  clearAct(u);
+  memo.reload = false;
+  memo.moving = false;
+  memo.panic = false;
+  memo.burst = 0;
+  u.stabilized = false;
+  u.downTimeLeft = COMBAT.down.duration;
+  ctx.emit({ type: 'unit_down', unitId: u.id, faction: u.faction, killerId, pos: { ...u.pos } });
+  // Un homme du joueur a toujours ses 60 secondes (GDD) ; les autres peuvent mourir sur le coup.
+  if (u.faction !== 'equipe'
+    && (lastDamage >= COMBAT.down.overkillDeathDamage || ctx.rng.chance(COMBAT.down.enemyDeathChance))) {
+    killUnit(ctx, m, u);
+  } else {
+    stressAllies(ctx, m, u, COMBAT.stress.allyDown);
+  }
+}
+
+function killUnit(ctx: SimContext, m: MissionState, u: Unit): void {
+  if (u.carriedBy !== null) {
+    const carrier = findUnit(m, u.carriedBy);
+    if (carrier) dropCarried(ctx, m, carrier);
+  }
+  u.life = 'mort';
+  u.action = 'mort';
+  u.downTimeLeft = null;
+  ctx.emit({ type: 'unit_died', unitId: u.id, faction: u.faction, killerId: mem(u).lastHitBy, pos: { ...u.pos } });
+  stressAllies(ctx, m, u, COMBAT.stress.allyDied);
+}
+
+export function dropCarried(ctx: SimContext, m: MissionState, carrier: Unit): void {
+  const body = findUnit(m, carrier.carrying);
+  carrier.carrying = null;
+  if (!body) return;
+  body.carriedBy = null;
+  body.pos.x = carrier.pos.x;
+  body.pos.z = carrier.pos.z;
+  ctx.emit({ type: 'unit_dropped', unitId: body.id, carrierId: carrier.id, pos: { ...body.pos } });
+}
+
+/** Saignement et stress d'une unité debout. */
+export function stepVitals(ctx: SimContext, m: MissionState, u: Unit, inCover: boolean): void {
+  const S = COMBAT.stress;
+  if (u.bleeding > 0) {
+    u.hp -= u.bleeding * ctx.dt;
+    if (u.hp <= 0) {
+      downUnit(ctx, m, u, 0);
+      if (u.life !== 'actif') return;
+    }
+  }
+  if (u.stress > 0 && ctx.state.time.now >= mem(u).dangerUntil) {
+    const rate = S.decayPerSecond * Math.max(0, 1 + u.stats.mods.stress_recup) * (inCover ? S.decayInCoverMult : 1);
+    u.stress = Math.max(0, u.stress - rate * ctx.dt);
+  }
+}
+
+/** Compte à rebours d'une unité à terre ; arrêté tant qu'on la porte. */
+export function stepDown(ctx: SimContext, m: MissionState, u: Unit): void {
+  if (u.carriedBy !== null) {
+    const carrier = findUnit(m, u.carriedBy);
+    if (!carrier) { u.carriedBy = null; return; }
+    u.pos.x = carrier.pos.x;
+    u.pos.z = carrier.pos.z;
+    u.heading = carrier.heading;
+    return;
+  }
+  if (u.downTimeLeft === null) return;
+  u.downTimeLeft -= ctx.dt;
+  if (u.downTimeLeft <= 0) killUnit(ctx, m, u);
+}

@@ -1,0 +1,306 @@
+/** Traduit les `GameEvent` en sons. Ne modifie jamais l'état. */
+import type { Frame, Settings, UiSound } from '../app/api';
+import { unitById } from '../core/query';
+import {
+  RARITY_IDS, TICK_DT,
+  type EntityId, type EventOf, type GameEvent, type GameState, type Item, type RarityId, type Unit, type Vec2,
+} from '../core/types';
+import { WEAPONS } from '../data';
+import { Ambience } from './ambience';
+import { rand } from './dsp';
+import { Engine, type PlayOptions } from './engine';
+import { Music } from './music';
+import { LOOT_SOUND, SHOT_SOUND, type SoundId } from './sounds';
+import { Space } from './space';
+
+/** Vitesse des balles, en m/s : l'impact arrive juste après le coup. */
+const BULLET_SPEED = 330;
+const NEAR_MISS = 1.7;
+const MAX_IMPACTS = 3;
+
+/** Son prévu en temps de jeu : il attend pendant la pause et saute si l'homme tombe. */
+interface Later { at: number; unitId: EntityId; sound: SoundId; gain: number; onlyReloading: boolean }
+
+export class Director {
+  readonly engine: Engine;
+  private readonly space = new Space();
+  private readonly ambience: Ambience;
+  private readonly music: Music;
+  private later: Later[] = [];
+  private readonly lastGrunt = new Map<EntityId, number>();
+  private state: GameState | null = null;
+  private lastTime: number;
+  private lastGameTime = 0;
+  /** Intensité récente du combat, 0 à 1. */
+  private heatOfBattle = 0;
+  private bestLoot: { rarity: RarityId; delay: number } | null = null;
+
+  constructor(private readonly ctx: BaseAudioContext) {
+    this.engine = new Engine(ctx);
+    this.ambience = new Ambience(this.engine, this.space);
+    this.music = new Music(this.engine);
+    this.lastTime = ctx.currentTime;
+  }
+
+  playUi(sound: UiSound): void {
+    this.engine.play(sound);
+  }
+
+  update(frame: Frame | null, listener: Vec2, settings: Settings): void {
+    const { engine } = this;
+    engine.prepare(3);
+    const now = this.ctx.currentTime;
+    const dt = Math.min(0.25, Math.max(0, now - this.lastTime));
+    this.lastTime = now;
+
+    const state = frame?.state ?? null;
+    const gameTime = frame ? frame.state.time.now + frame.alpha * TICK_DT : 0;
+    if (state !== this.state) {
+      this.state = state;
+      this.forgetMission();
+      this.ambience.reset();
+      this.lastGameTime = gameTime;
+    }
+    const paused = state?.time.paused ?? false;
+    const gameDt = state?.phase === 'mission' ? Math.max(0, Math.min(0.25, gameTime - this.lastGameTime)) : dt;
+    this.lastGameTime = gameTime;
+
+    this.space.update(listener);
+    const after = state?.phase === 'bilan';
+    engine.mix(
+      { master: settings.masterVolume, sfx: settings.sfxVolume, music: settings.musicVolume },
+      paused ? { gain: 0.5, cutoff: 420 } : after ? { gain: 0.6, cutoff: 1800 } : { gain: 1, cutoff: 20000 },
+      paused ? { gain: 0.65, cutoff: 700 } : { gain: 0.85, cutoff: 20000 },
+    );
+
+    if (frame) {
+      this.bestLoot = null;
+      for (const event of frame.events) this.onEvent(event, frame.state);
+      this.playLoot();
+      this.playLater(frame.state, gameTime);
+    }
+    if (!paused) this.heatOfBattle *= Math.exp(-dt / 7);
+    this.ambience.update(dt, paused ? 0 : gameDt, frame, listener, this.music.tension);
+    this.music.update(dt, this.tensionOf(state));
+  }
+
+  private tensionOf(state: GameState | null): number {
+    if (!state) return 0;
+    const m = state.mission;
+    if (state.phase !== 'mission' || !m) {
+      const threatened = Object.values(state.streets).some((s) => s.attack?.warned);
+      return state.phase === 'bilan' ? 0.05 : threatened ? 0.3 : state.police.heat > 45 ? 0.12 : 0;
+    }
+    const stage = m.stage === 'approche' ? 0.24 : m.stage === 'fuite' ? 0.52 : 0.42;
+    const down = m.units.some((u) => u.faction === 'equipe' && u.life === 'a_terre') ? 0.1 : 0;
+    return Math.min(1, stage + this.heatOfBattle * 0.36 + state.police.level * 0.1 + state.police.heat * 0.001 + down);
+  }
+
+  private forgetMission(): void {
+    this.later = [];
+    this.lastGrunt.clear();
+    this.heatOfBattle = 0;
+  }
+  private excite(amount: number): void {
+    this.heatOfBattle = Math.min(1, this.heatOfBattle + amount);
+  }
+  private at(sound: SoundId, pos: Vec2, options: PlayOptions = {}, reach?: number): void {
+    this.engine.play(sound, { ...options, at: this.space.place(pos, reach) });
+  }
+  private schedule(state: GameState, delay: number, unitId: EntityId, sound: SoundId, gain = 1, onlyReloading = false): void {
+    this.later.push({ at: state.time.now + delay, unitId, sound, gain, onlyReloading });
+  }
+  private playLater(state: GameState, gameTime: number): void {
+    if (!this.later.length) return;
+    this.later = this.later.filter((item) => {
+      if (item.at > gameTime) return true;
+      const unit = unitById(state, item.unitId);
+      if (unit?.life === 'actif' && (!item.onlyReloading || unit.action === 'recharge')) this.at(item.sound, unit.pos, { gain: item.gain });
+      return false;
+    });
+  }
+  private loot(items: readonly Item[], delay: number): void {
+    for (const { rarity } of items) {
+      if (!this.bestLoot || RARITY_IDS.indexOf(rarity) > RARITY_IDS.indexOf(this.bestLoot.rarity)) this.bestLoot = { rarity, delay };
+      else this.bestLoot.delay = Math.max(this.bestLoot.delay, delay);
+    }
+  }
+  /** Un seul son de butin par image : le plus rare. */
+  private playLoot(): void {
+    if (this.bestLoot) this.engine.play(LOOT_SOUND[this.bestLoot.rarity], { delay: this.bestLoot.delay, priority: 5 });
+  }
+
+  private onShot(e: EventOf<'shot'>, state: GameState): void {
+    if (e.weapon === 'batte') return;
+    const place = this.space.place(e.from, 20);
+    // Une arme au bonus « bruit » négatif sonne plus sourde.
+    const loud = Math.min(1.1, Math.max(0.3, e.noise / WEAPONS[e.weapon].noise));
+    const cutoff = loud < 0.95 ? 1200 + 9000 * loud * loud : 20000;
+    this.engine.play(SHOT_SOUND[e.weapon], { at: place, gain: 0.45 + 0.55 * loud, cutoff });
+    this.engine.duck(0.5 * place.gain);
+    this.excite(e.weapon === 'fusil_pompe' ? 0.12 : 0.05);
+
+    const shell: SoundId = e.weapon === 'fusil_pompe' ? 'douille_cartouche' : 'douille';
+    if (e.weapon === 'fusil_pompe') {
+      const ammo = unitById(state, e.shooterId)?.weapon.ammo ?? 1;
+      if (ammo > 0) this.schedule(state, 0.42, e.shooterId, 'pompe');
+    }
+    if (place.gain > 0.45) this.at(shell, e.from, { delay: e.weapon === 'fusil_pompe' ? 0.85 : rand(0.32, 0.45) });
+
+    // Gerbe de plombs : trois impacts suffisent, un par surface d'abord.
+    const seen = new Set<string>();
+    const impacts = [...e.impacts].sort((a, b) => Number(b.surface === 'corps') - Number(a.surface === 'corps'));
+    let count = 0;
+    for (const hit of impacts) {
+      if (hit.surface === 'rien' || count >= MAX_IMPACTS) continue;
+      const repeat = seen.has(hit.surface);
+      if (repeat && hit.surface === 'corps') continue;
+      seen.add(hit.surface);
+      count++;
+      const delay = Math.hypot(hit.to.x - e.from.x, hit.to.z - e.from.z) / BULLET_SPEED + 0.004 + (repeat ? rand(0.006, 0.02) : 0);
+      this.at(`impact_${hit.surface}`, hit.to, { delay, gain: repeat ? 0.5 : 1 });
+      if ((hit.surface === 'mur' || hit.surface === 'sol') && Math.random() < 0.1) this.at('ricochet', hit.to, { delay: delay + 0.005 });
+    }
+
+    // Balle ennemie qui frôle un des nôtres sans le toucher.
+    if (e.faction === 'equipe') return;
+    const team = state.mission?.units ?? [];
+    for (const hit of e.impacts) {
+      const target = team.find((u) => u.faction === 'equipe' && u.life === 'actif' && u.id !== hit.unitId && passes(e.from, hit.to, u.pos));
+      if (!target) continue;
+      this.at('balle_passe', target.pos, { delay: Math.hypot(target.pos.x - e.from.x, target.pos.z - e.from.z) / BULLET_SPEED });
+      break;
+    }
+  }
+
+  private grunt(unit: Unit | null, pos: Vec2, team: boolean): void {
+    const now = this.ctx.currentTime;
+    if (!unit || now - (this.lastGrunt.get(unit.id) ?? -9) < 0.8) return;
+    this.lastGrunt.set(unit.id, now);
+    const pitch = unit.model.startsWith('passante') ? 1.55 : 1 + ((unit.id * 7) % 5 - 2) * 0.04;
+    this.at(team ? 'touche_equipe' : 'touche_autre', pos, { delay: 0.04, pitch });
+  }
+
+  private onReload(e: EventOf<'reload_started'>, state: GameState): void {
+    if (e.weapon === 'fusil_pompe') {
+      const unit = unitById(state, e.unitId);
+      const shells = Math.max(1, Math.min(8, unit ? Math.min(unit.weapon.magSize - unit.weapon.ammo, unit.weapon.reserve || 8) : 5));
+      for (let i = 0; i < shells; i++) this.schedule(state, e.duration * (0.1 + (0.8 * i) / shells), e.unitId, 'cartouche', 1, true);
+    } else {
+      this.schedule(state, e.duration * 0.12, e.unitId, 'chargeur_sort', 1, true);
+      this.schedule(state, e.duration * 0.62, e.unitId, 'chargeur_entre', 1, true);
+    }
+  }
+
+  private onEvent(e: GameEvent, state: GameState): void {
+    const { engine } = this;
+    switch (e.type) {
+      // --- Combat
+      case 'shot': return this.onShot(e, state);
+      case 'dry_fire': return this.at('arme_vide', e.pos);
+      case 'reload_started': return this.onReload(e, state);
+      case 'reload_finished': return this.at(e.weapon === 'fusil_pompe' ? 'pompe' : 'culasse', e.pos);
+      case 'melee': {
+        this.excite(0.08);
+        if (!e.hit) return this.at('souffle_batte', e.pos);
+        if (e.weapon === 'batte') this.at('souffle_batte', e.pos, { gain: 0.6 });
+        return this.at(e.weapon === 'poings' ? 'coup_poing' : 'coup_batte', e.targetPos, { delay: 0.01 });
+      }
+      case 'thrown': return this.at('lancer', e.from);
+      case 'fire_started':
+        this.excite(0.2);
+        this.at('bris_verre', e.pos);
+        engine.duck(0.35);
+        return this.at('embrasement', e.pos, { delay: 0.05 });
+      case 'unit_hit': {
+        const team = e.faction === 'equipe';
+        if (team) this.excite(0.1);
+        if (team || Math.random() < 0.6) this.grunt(unitById(state, e.unitId), e.pos, team);
+        return;
+      }
+      case 'unit_down':
+        this.at('chute', e.pos, { delay: 0.12 });
+        if (e.faction === 'equipe') engine.play('alerte_chute', { delay: 0.1, priority: 5 });
+        return;
+      case 'unit_died':
+        if (e.faction === 'equipe') engine.play('mort_equipe', { priority: 5 });
+        return;
+      case 'unit_panicked': return this.grunt(unitById(state, e.unitId), e.pos, false);
+      case 'heal_started': return this.at('soin', e.pos);
+      case 'unit_stabilized': case 'unit_healed': case 'unit_revived':
+        // Les ennemis ne se soignent pas sous les oreilles du joueur.
+        return unitById(state, e.unitId)?.faction === 'equipe' ? this.at('soigne', e.pos) : undefined;
+      case 'unit_picked_up': case 'unit_dropped': return this.at('tissu', e.pos);
+      case 'search_started': return this.at('fouille', e.pos);
+      case 'order_given': return e.byPlayer ? engine.play('ordre') : undefined;
+      case 'order_failed': return unitById(state, e.unitId)?.faction === 'equipe' ? engine.play('refus', { gain: 0.7 }) : undefined;
+
+      // --- IA
+      case 'enemy_spotted':
+        if (unitById(state, e.unitId)?.faction === 'equipe') { this.excite(0.1); engine.play('repere'); }
+        return;
+      case 'bark': return e.kind === 'repere' ? this.at('sifflet', e.pos, { gain: 0.6 }, 20) : undefined;
+      case 'reinforcements_called': return this.at('sifflet', e.pos, {}, 25);
+      case 'witness_reported': return engine.play('telephone', { at: { ...this.space.place(e.pos, 25), wet: 0 } });
+      case 'gang_broken': return engine.play('progres');
+
+      // --- Monde
+      case 'mission_started': this.forgetMission(); return engine.play('mission');
+      case 'objective_updated': return e.done ? engine.play('progres') : undefined;
+      case 'reinforcements_arrived':
+        this.excite(0.15);
+        if (e.faction === 'police') this.ambience.policeArrived(e.pos);
+        return this.at('portieres', e.pos, { delay: e.faction === 'police' ? 0.7 : 0 }, 25);
+      case 'prop_added': return e.asset === 'voiture_police' ? this.at('freinage', e.pos, {}, 25) : undefined;
+      case 'container_opened': {
+        const kind = state.mission?.containers.find((c) => c.id === e.containerId)?.kind ?? 'caisse';
+        this.at(kind === 'corps' ? 'tissu' : `ouvre_${kind}`, e.pos);
+        if (e.loot.money > 0) engine.play('argent', { delay: 0.3, gain: 0.8 });
+        return this.loot(e.loot.items, kind === 'coffre_fort' ? 0.65 : 0.4);
+      }
+      case 'police_level_changed': return engine.play(e.to > e.from ? 'police_monte' : 'police_baisse');
+      case 'mission_ended':
+        this.later = [];
+        return engine.play(e.outcome, { priority: 5 });
+      case 'street_captured': case 'street_defended': return engine.play('jalon', { delay: state.phase === 'bilan' ? 1.6 : 0 });
+      case 'street_lost': return engine.play('depart');
+      case 'street_attack_warning': return engine.play('alarme', { priority: 5 });
+      case 'bribe_paid': return engine.play('argent');
+
+      // --- Gestion
+      case 'resources_changed':
+        if (e.cause === 'recolte') return engine.play('recolte');
+        return e.cause === 'mission' && e.delta.money > 0 ? engine.play('argent', { delay: 1.1 }) : undefined;
+      case 'business_collected': return engine.play('recolte');
+      case 'man_recruited': return engine.play('recrue');
+      case 'man_left': return engine.play('depart', { delay: state.phase === 'bilan' ? 1.8 : 0 });
+      case 'man_recovered': return engine.play('soigne');
+      case 'skill_up': return engine.play('progres', { delay: state.phase === 'bilan' ? 2 : 0 });
+      case 'loyalty_low': return engine.play('depart', { gain: 0.5, pitch: 0.89 });
+      case 'payday': return engine.play(e.paid ? 'argent' : 'depart');
+      case 'item_gained': return this.loot([e.item], state.phase === 'bilan' ? 1.5 : 0.05);
+      case 'item_equipped': return engine.play('equipe');
+      case 'item_dismantled': return engine.play('demonte');
+      case 'bonus_rerolled': return engine.play('relance');
+      case 'room_upgraded': case 'business_built': case 'business_upgraded': return engine.play('amelioration');
+      case 'milestone_reached': return engine.play('jalon', { delay: state.phase === 'bilan' ? 2.6 : 0.1, priority: 5 });
+      case 'milestone_claimed': return engine.play('jalon_recu');
+
+      // --- Simulation
+      case 'pause_changed': return engine.play(e.paused ? 'pause' : 'reprise');
+      case 'command_rejected': return engine.play('refus');
+      default: return;
+    }
+  }
+}
+
+/** Vrai si la trajectoire passe près de `p`, hors de ses deux extrémités. */
+function passes(from: Vec2, to: Vec2, p: Vec2): boolean {
+  const dx = to.x - from.x, dz = to.z - from.z;
+  const length2 = dx * dx + dz * dz;
+  if (length2 < 1) return false;
+  const t = ((p.x - from.x) * dx + (p.z - from.z) * dz) / length2;
+  // Un tir manqué peut s'arrêter juste devant l'homme.
+  if (t < 0.15 || t > 1.15) return false;
+  return Math.hypot(from.x + dx * t - p.x, from.z + dz * t - p.z) < NEAR_MISS;
+}

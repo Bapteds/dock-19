@@ -761,8 +761,8 @@
     "casino": {
       "file": "ville/casino.glb",
       "category": "batiment",
-      "tris": 2092,
-      "bytes": 45216,
+      "tris": 2096,
+      "bytes": 45236,
       "min": [
         -13,
         0,
@@ -1748,7 +1748,7 @@
       "file": "personnages/passant_3.glb",
       "category": "personnage",
       "tris": 5726,
-      "bytes": 194496,
+      "bytes": 194484,
       "min": [
         -0.838,
         -0.004,

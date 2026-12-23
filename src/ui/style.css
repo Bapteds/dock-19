@@ -233,9 +233,9 @@ dialog::backdrop { background: rgb(5 7 10 / .68); }
 
 /* --- En ville --- */
 .etape.seule { margin-bottom: 0 !important; }
-.a-ramener, .premiers-pas, .risque { font-size: .88rem; line-height: 1.25; color: var(--doux); } .a-ramener, .premiers-pas { margin-top: .15rem !important; } .risque { margin-top: .5rem !important; } #ui .risque.moins { color: var(--accent); font-weight: 600; }
+.a-ramener, .premiers-pas, .risque { font-size: .88rem; line-height: 1.25; color: var(--doux); } .a-ramener { margin-top: .4rem !important; } .premiers-pas { margin-top: .15rem !important; } .risque { margin-top: .5rem !important; } #ui .risque.moins { color: var(--accent); font-weight: 600; }
 .sur-place { pointer-events: auto; display: grid; gap: .5rem; max-width: 60rem; padding: .55rem .6rem .55rem .7rem; background: var(--fond); border-radius: 2px; animation: arrive .16s ease-out; }
-.lieu-ligne { display: flex; align-items: center; gap: .8rem; min-height: 2.3rem; } #ui .lieu-ligne > small { font-size: .92rem; line-height: 1.25; } .lieu-boutons { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: stretch; gap: .4rem .5rem; margin-left: auto; min-width: 0; } .lieu-ligne > :not(.lieu-boutons) { flex-shrink: 0; max-width: 11rem; }
+.lieu-ligne { display: flex; align-items: center; gap: .8rem; min-height: 2.3rem; } #ui .lieu-ligne > small { font-size: .92rem; line-height: 1.25; } .lieu-boutons { display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: stretch; gap: .4rem .5rem; margin-left: auto; min-width: 0; } .lieu-ligne > :not(.lieu-boutons) { flex-shrink: 0; max-width: 28rem; }
 .lieu-boutons .bouton-ligne { white-space: nowrap; } .lieu-boutons .montants { margin-left: .3rem; } .compte-court { font-size: 1.35rem; color: var(--gang); }
 #ui .homme.rentre { padding: .2rem .38rem; } .rentre .portrait { display: none; } #ui .rentre .homme-tete kbd { position: static; } .rentre .homme-corps { flex-direction: row; align-items: center; } .rentre .homme-ligne { flex: 1; min-width: 0; }
 
@@ -278,11 +278,11 @@ dialog::backdrop { background: rgb(5 7 10 / .68); }
 .tag-voiture em { color: var(--police); animation: gyro .7s steps(2, jump-none) infinite; } @keyframes gyro { from { opacity: 1; } to { opacity: .25; } }
 .tag-lieu.coup > div { border-color: var(--legendaire); color: var(--legendaire); } .tag-lieu.accent > div { border-color: var(--accent); color: var(--accent); }
 .etiquettes { position: absolute; inset: 0; overflow: hidden; isolation: isolate; } .etiquettes > div { position: absolute; left: 0; top: 0; will-change: transform; white-space: nowrap; }
-.etiquettes u { position: absolute; left: calc(50% - .75px); top: 100%; width: 1.5px; height: 1px; transform: scaleY(0); transform-origin: top; background: var(--texte); opacity: .8; } .etiquettes .tag-homme > u { background: var(--equipe); } .etiquettes .tag-homme.terre > u { background: var(--accent); }
+.etiquettes u { position: absolute; left: calc(50% - .75px); top: 100%; width: 1.5px; height: 1px; transform: scaleY(0); transform-origin: top; background: var(--texte); opacity: .8; } .etiquettes .tag-homme > u { background: var(--equipe); } .etiquettes .tag-homme.terre > u { background: var(--accent); } .etiquettes .tag-homme.cote > u { display: none; }
 .etiquettes span { display: block; width: 2.2rem; height: .25rem; background: #0a0c10; } .etiquettes i { display: block; height: 100%; background: var(--equipe); transform-origin: left; }
-.tag-homme > div { display: flex; align-items: center; gap: .25rem; font: 600 .95rem/1 var(--etroit); text-shadow: 0 0 4px #000, 0 0 2px #000; }
+.tag-homme > div { display: flex; flex-direction: column; align-items: center; gap: .15rem; font: 600 .95rem/1 var(--etroit); text-shadow: 0 0 4px #000, 0 0 2px #000; }
 .tag-homme.choisi b { background: var(--equipe); color: #04160b; padding: .05rem .28rem; text-shadow: none; }
-.tag-homme.terre > div { background: var(--accent); color: var(--sur-accent); padding: .15rem .4rem; font-size: 1.15rem; text-shadow: none; } .tag-homme.terre.stable > div { background: var(--fond-3); color: var(--texte); }
+.tag-homme.terre > div { flex-direction: row; gap: .25rem; background: var(--accent); color: var(--sur-accent); padding: .15rem .4rem; font-size: 1.15rem; text-shadow: none; } .tag-homme.terre.stable > div { background: var(--fond-3); color: var(--texte); }
 .tag-ennemi.gang i { background: var(--gang); } .tag-ennemi.police i { background: var(--police); }
 .tag-butin > div { display: grid; justify-items: center; gap: .15rem; color: var(--texte); }
 .tag-butin .icone { box-sizing: border-box; width: 1.25rem; height: 1.25rem; padding: .15rem; background: #0d1016; border-radius: 2px; box-shadow: 0 0 0 1px var(--doux); } .tag-butin.pres .icone { width: 1.9rem; height: 1.9rem; padding: .22rem; box-shadow: 0 0 0 1.5px var(--texte); } .tag-butin i { background: var(--texte); }
@@ -387,7 +387,7 @@ dialog::backdrop { background: rgb(5 7 10 / .68); }
 .faits { display: grid; gap: .3rem; margin-top: 1rem !important; } .faits li { display: flex; align-items: center; gap: .7rem; padding: .4rem .8rem; background: var(--fond-2); } .faits em { font-style: normal; font-weight: 600; margin-left: auto; color: var(--accent); } .faits .victoire em { color: var(--equipe); } .faits .icone { color: var(--doux); }
 dialog.bilan { width: min(58rem, 94vw); padding: 1.5rem 2.2rem; } .bilan > header { display: grid; justify-items: start; gap: .35rem; }
 #ui .bilan h2 { font-size: 3.6rem; font-weight: 700; line-height: .95; } .bilan.defaite h2 { color: var(--accent); } .bilan.victoire:not(.endeuille) h2 { color: var(--equipe); } .bilan h2 em { font-style: normal; color: var(--accent); }
-.pertes { display: grid; gap: .5rem; margin-top: 1rem; } .pertes .resultat { box-shadow: inset 3px 0 0 var(--accent); padding-left: .7rem; } .pertes .resultat b { font: 600 1.7rem/1.1 var(--etroit); } .pertes .resultat em { font-size: 1.1rem; }
+.pertes { display: grid; grid-template-columns: 1fr 1fr; gap: .5rem; margin-top: 1rem; } .pertes .resultat { box-shadow: inset 3px 0 0 var(--accent); padding-left: .7rem; } .pertes .resultat b { font: 600 1.7rem/1.1 var(--etroit); } .pertes .resultat em { font-size: 1.1rem; }
 .butin { margin: 1rem 0; } .gains { display: flex; gap: 2.4rem; margin-bottom: 1rem; } .gains > span { display: flex; align-items: center; gap: .5rem; } .gains b { font-size: 2.4rem; line-height: 1; } .gains .icone { width: 1.7rem; height: 1.7rem; color: var(--doux); } .gains small { color: var(--doux); }
 .perdu { font: 600 1.5rem var(--etroit); }
 .revele { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.2rem, 1fr)); gap: .5rem; }

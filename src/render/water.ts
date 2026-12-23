@@ -4,6 +4,8 @@ import type { CellRect, MapDef } from '../core/types';
 import { COMMON_GLSL, MARGIN, U } from './shared';
 
 export const WATER_Y = -1.2;
+/** Au-delà de MARGIN, la nappe continue en brume unie jusqu'à cette distance de la carte : plus que ce que voit la caméra. */
+const FAR = 140;
 
 /** Bassins prolongés hors de la carte quand ils en touchent le bord. */
 export function basins(map: MapDef): CellRect[] {
@@ -51,6 +53,9 @@ export function flat(rects: CellRect[], y: number, whole: CellRect): BufferGeome
 export function water(map: MapDef, mirror: Record<string, IUniform>): Mesh | null {
   const rects = basins(map);
   if (!rects.length) return null;
+  const around = (m: number): CellRect => ({ cx: -m, cz: -m, w: map.width + m * 2, d: map.depth + m * 2 });
+  // Le large passe 2 m sous le bord du sol, plus haut : pas de fente entre les deux.
+  const offshore = without(around(FAR), [around(MARGIN - 2)]);
   const material = new ShaderMaterial({
     uniforms: { ...U, ...mirror, uDeep: { value: new Color('#0e2a30') } },
     vertexShader: 'varying vec3 vW; void main() { vW = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',
@@ -59,8 +64,9 @@ export function water(map: MapDef, mirror: Record<string, IUniform>): Mesh | nul
     varying vec3 vW;
     void main() {
       vec2 p = vW.xz;
-      vec2 a = texture2D(uNoise, p * vec2(.031, .052) + vec2(uTime * .010, uTime * .006)).ra - .5;
-      vec2 b = texture2D(uNoise, p * vec2(.095, .16) - vec2(uTime * .021, -uTime * .013)).ar - .5;
+      if (outside(p) > 44.) { gl_FragColor = vec4(fogged(uDeep, vW), 1.); return; }
+      vec2 a = texture2D(uNoise, p * vec2(.11, .19) + vec2(uTime * .010, uTime * .006)).ra - .5;
+      vec2 b = texture2D(uNoise, p * vec2(.30, .52) - vec2(uTime * .021, -uTime * .013)).ar - .5;
       vec2 w = a * .8 + b * .55;
       vec3 l = lightAt(p).rgb, refl = vec3(0.);
       if (uMirrorOn > .5) {
@@ -72,13 +78,13 @@ export function water(map: MapDef, mirror: Record<string, IUniform>): Mesh | nul
         }
         refl /= sum;
       } else refl = l * .3 + fogOf(zoneAt(p));
-      float crest = smoothstep(.10, .30, w.x + w.y), fine = smoothstep(.16, .34, b.x - a.y);
-      vec3 c = uDeep * (.75 + .7 * crest) + refl * (.50 + .25 * crest);
-      c += (l * .28 + vec3(.52, .91, .74) * .012) * fine;
+      float crest = smoothstep(0., .50, w.x + w.y), fine = smoothstep(.16, .34, b.x - a.y);
+      vec3 c = uDeep * (.55 + .30 * crest) + refl * (.34 + .16 * crest);
+      c += (l * .12 + vec3(.52, .91, .74) * .004) * fine;
       gl_FragColor = vec4(fogged(c, vW), 1.);
     }`,
   });
-  const mesh = new Mesh(flat(rects, WATER_Y, rects[0]), material);
+  const mesh = new Mesh(flat([...rects, ...offshore], WATER_Y, rects[0]), material);
   mesh.matrixAutoUpdate = false;
   return mesh;
 }

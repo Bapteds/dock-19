@@ -22,6 +22,8 @@ interface Tag {
   x: number; y: number; w: number; h: number;
   /** Hauteur gagnée pour ne pas couvrir les voisines : voulue, puis affichée (amortie). */
   goal: number; lift: number; drawn: number; idle: number; rank: number; fresh: boolean;
+  /** Homme à terre au milieu des autres : étiquette posée à sa gauche (-1) ou à sa droite (1). */
+  side: -1 | 0 | 1;
 }
 /** Place prise à l'écran : bas du rectangle en pixels, moins `goal` ; taille en rem. */
 interface Slot { x: number; y: number; w: number; h: number; goal: number }
@@ -48,6 +50,8 @@ const HIT_TIME = 4;
 /** Secondes sans gêne avant qu'une étiquette levée redescende. */
 const SETTLE = 0.5;
 const NEAR = 8;
+/** Mètres entre un homme à terre et un homme debout où leurs étiquettes se gênent. */
+const CROWDED = 3;
 /** Mètres où un commerçant sans histoire montre son nom : de plus loin, la rue serait couverte d'étiquettes. */
 const SHOP_NEAR = 22;
 /** Deux entrées de renforts plus proches que ça n'ont qu'une flèche. */
@@ -105,7 +109,7 @@ export function createOverlay(root: HTMLElement) {
   const offY = (p: Vec2, height: number) => (p.x - lens.tx) * lens.xy + (p.z - lens.tz) * lens.zy + height * lens.h;
 
   /** `html` ne contient que des nombres, des icônes et des textes fixes. `w` et `h` en rem. */
-  function tag(key: string, cls: string, pos: Vec2, height: number, w: number, h: number, html: () => string, refresh: boolean, place?: Place): void {
+  function tag(key: string, cls: string, pos: Vec2, height: number, w: number, h: number, html: () => string, refresh: boolean, place?: Place): Tag {
     let t = tags.get(key);
     if (!t) {
       const el = document.createElement('div');
@@ -113,7 +117,7 @@ export function createOverlay(root: HTMLElement) {
       const body = document.createElement('div');
       el.append(line, body);
       layer.append(el);
-      t = { el, body, line, html: '', cls: '', seen: 0, x: 0, y: 0, w, h, goal: 0, lift: 0, drawn: 0, idle: 0, rank: -1, fresh: true };
+      t = { el, body, line, html: '', cls: '', seen: 0, x: 0, y: 0, w, h, goal: 0, lift: 0, drawn: 0, idle: 0, rank: -1, fresh: true, side: 0 };
       tags.set(key, t);
       if (place) {
         const made = t;
@@ -136,6 +140,16 @@ export function createOverlay(root: HTMLElement) {
     }
     t.x = lens.ox + offX(pos);
     t.y = lens.oy + offY(pos, height);
+    return t;
+  }
+  /** L'écarte vers l'extérieur du groupe, pour que les debout gardent la place au-dessus de lui. Le côté choisi ne change plus. */
+  function aside(t: Tag, u: Unit, squad: Unit[]): void {
+    if (!t.side) {
+      const close = squad.filter((o) => o !== u && isActive(o) && o.vehicleId === null && Math.hypot(o.pos.x - u.pos.x, o.pos.z - u.pos.z) < CROWDED);
+      if (!close.length) return;
+      t.side = close.reduce((sum, o) => sum + offX(o.pos) - offX(u.pos), 0) > 0 ? -1 : 1;
+    }
+    t.x += t.side * (t.w / 2 + 1.1) * rem;
   }
 
   /** Première hauteur libre à partir de `from`, au-dessus des étiquettes déjà placées. */
@@ -459,9 +473,15 @@ export function createOverlay(root: HTMLElement) {
           const on = frame.view.selectedUnitIds.includes(u.id);
           if (u.life === 'a_terre') {
             const timed = !u.stabilized && u.downTimeLeft !== null;
-            tag(`u${u.id}`, `tag-homme terre ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1, timed ? 4.2 : 6.4, 1.5,
+            const t = tag(`u${u.id}`, `tag-homme terre ${tags.get(`u${u.id}`)?.side ? 'cote' : ''} ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1, timed ? 4.2 : 6.4, 1.5,
               () => (timed ? `<b>${n}</b> ${clock(u.downTimeLeft!)}` : `<b>${n}</b> stabilisé`), refresh);
-          } else tag(`u${u.id}`, `tag-homme ${on ? 'choisi' : ''}`, at(u, frame.alpha), 2.05, 3.4, 1.1, () => `<b>${n}</b>${life(u)}`, refresh);
+            aside(t, u, squad);
+          } else {
+            // Pleine vie : le numéro suffit. Étroites, les étiquettes d'une équipe groupée s'empilent moins.
+            const hurt = u.hp < u.stats.maxHp;
+            tag(`u${u.id}`, `tag-homme ${on ? 'choisi' : ''}`, at(u, frame.alpha), 2.05, hurt ? 2.2 : 1.3, hurt ? 1.45 : 1.1,
+              () => `<b>${n}</b>${hurt ? life(u) : ''}`, refresh).side = 0;
+          }
         } else if (u.life === 'actif' && u.faction !== 'civil' && (u.hp < u.stats.maxHp || frame.view.hoveredUnitId === u.id)) {
           tag(`u${u.id}`, `tag-ennemi ${u.faction}`, at(u, frame.alpha), 2.05, 2.2, 0.35, () => life(u), refresh);
         }

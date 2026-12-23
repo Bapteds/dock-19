@@ -169,7 +169,9 @@ b.edicule((7.6, 5.2, ZT), 2.4, 2, 1.7, 'crepi')
 # le grand 7, sur le toit, face à l'angle
 with b.at((CX, CY, ZT), 45):
     b.box((2.6, .3, .5), (0, -3.6, 0), 'noir')
-    b.texte('7', 1.9, (0, -3.6, .75), OR, True, e=.4, saillie=.22, dos=True, l=.62)
+    # Caisson noir, seule la face avant éclaire : vu de dos, un 7 lumineux passe pour une flèche de repère.
+    b.texte('7', 1.9, (0, -3.6, .75), 'noir', e=.4, saillie=.195, dos=True, l=.62)
+    b.texte('7', 1.9, (0, -3.8, .75), OR, True, e=.34, saillie=.02, l=.62)
     for x in (-.5, .5):
         b.tube((x, -3.3, 2.2), (x, -2.2, 0), .05, 'metal_fonce', 3)
 b.objet('corps')

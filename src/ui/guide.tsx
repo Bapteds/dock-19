@@ -22,22 +22,36 @@ function known(s: GameState): GuideId[] {
   }
   return seen.ids;
 }
+/** Le retire sans le compter comme lu : il reviendra. */
 export function closeGuide(): void {
   clearTimeout(timer);
-  store.set({ guide: null });
+  if (store.local.guide) store.set({ guide: null });
 }
-/** À appeler souvent : ne fait rien si le conseil a déjà été donné. */
+/** Fermé par le joueur ou resté assez longtemps : il ne reviendra plus. */
+function finishGuide(): void {
+  const { guide } = store.local;
+  const s = store.api.getState();
+  if (guide && s) {
+    known(s).push(guide);
+    try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch { /* idem */ }
+  }
+  closeGuide();
+}
+/** Action en cours, équipe repérée ou assaut annoncé : la place et l'attention vont au combat. */
+function busy(s: GameState): boolean {
+  const m = s.mission!;
+  return m.stage !== 'approche' || (m.sortie?.actionStartedAt ?? null) !== null
+    || Object.values(s.streets).some((x) => x.attack?.warned);
+}
+/** À appeler souvent : ne fait rien si le conseil a déjà été lu. */
 export function watchGuides(s: GameState): void {
-  if (s.phase !== 'mission') { if (store.local.guide) closeGuide(); return; }
-  if (!s.mission?.sortie || store.local.guide) return;
+  if (s.phase !== 'mission' || !s.mission?.sortie || busy(s)) { closeGuide(); return; }
+  if (store.local.guide) return;
   const id: GuideId | null = ride()?.driver ? 'volant' : currentDistrict(s) !== 'banlieue' ? 'ville' : null;
-  const ids = known(s);
-  if (!id || ids.includes(id)) return;
-  ids.push(id);
-  try { localStorage.setItem(KEY, JSON.stringify(seen)); } catch { /* idem */ }
+  if (!id || known(s).includes(id)) return;
   store.set({ guide: id });
   clearTimeout(timer);
-  timer = window.setTimeout(closeGuide, STAY);
+  timer = window.setTimeout(finishGuide, STAY);
 }
 export function GuideCard() {
   const { guide } = useLocal((l) => l.guide);
@@ -46,7 +60,7 @@ export function GuideCard() {
   return (
     <aside class="guide" key={guide}>
       <header><b>{guide === 'volant' ? 'Au volant' : 'Hors de la Banlieue'}</b>
-        <button type="button" class="rond" aria-label="Fermer le conseil" onClick={closeGuide}><Icon id="fermer" /></button></header>
+        <button type="button" class="rond" aria-label="Fermer le conseil" onClick={finishGuide}><Icon id="fermer" /></button></header>
       {guide === 'volant' ? (
         <ul>
           <li><kbd>Clic droit</kbd> la voiture y va seule</li>

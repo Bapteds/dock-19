@@ -171,12 +171,16 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
   function startMissionView(mission: NonNullable<Frame['state']['mission']>, fromHideout: boolean): void {
     const team = mission.units.filter((u) => u.faction === 'equipe' && u.life !== 'parti' && u.life !== 'mort');
-    const c = team.length
-      ? { x: team.reduce((s, u) => s + u.pos.x, 0) / team.length, z: team.reduce((s, u) => s + u.pos.z, 0) / team.length }
+    const view = mission.sortie ? 27 : 24;
+    // Équipe dispersée (partie reprise) : le milieu serait vide, on vise le groupe le plus nombreux.
+    const group = team.map((a) => team.filter((u) => distance(u.pos, a.pos) < view * 0.55))
+      .reduce<Unit[]>((best, g) => (g.length > best.length ? g : best), []);
+    const c = group.length
+      ? { x: group.reduce((s, u) => s + u.pos.x, 0) / group.length, z: group.reduce((s, u) => s + u.pos.z, 0) / group.length }
       : rectCenter(mission.area);
     // Sortie en ville : la vue glisse de la planque à la rue, sans coupure ni visite guidée.
     iso.focus(c, !(mission.sortie && fromHideout));
-    iso.setView(mission.sortie ? 27 : 24);
+    iso.setView(view);
     watch = 'suivi';
     watchId = null;
     watchIds = team.map((u) => u.id);

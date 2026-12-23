@@ -125,7 +125,7 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
       if (!frame) return;
       if (frame.state !== current) enter(frame.state);
       if (frame.events.length) handleEvents(frame.events, frame.state, overlay);
-      if (frame.state.time.tick % 20 === 0) watchGuides(frame.state);
+      watchGuides(frame.state);
       store.tick(frame);
       overlay.frame(frame);
     },

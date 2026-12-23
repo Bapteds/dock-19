@@ -309,21 +309,21 @@ def passant_2():
 
 def passant_3():
     p = base('homme_main_3')
-    grey = '#9da2a9'
+    grey, pale = '#5f656e', '#a9adb2'  # l'éclairage des personnages pousse les tons clairs vers le blanc
     p.remove(p.of('5c402c') & p.on('Head'))
     p.paint(p.of('463022', '969083', '5c4e32', '756440', '5c402c'), grey)
-    p.paint(p.of('3f3f3f', '242424'), P['blanc'])
+    p.paint(p.of('3f3f3f', '242424'), pale)
     p.paint(p.of('704104'), '#cead86')
     sleeves(p, grey)
-    # Bande blanche le long des jambes et des manches.
+    # Bande claire le long des jambes et des manches.
     legs = lambda q: q.on('UpperLeg', 'LowerLeg', 'Hips') & q.of('756440', '5c4e32')
     p.cut(legs(p), 0, 0.15, mirror=True)
-    p.paint(legs(p) & (p.x > 0.1499), P['blanc'], strict=True)
+    p.paint(legs(p) & (p.x > 0.1499), pale, strict=True)
     top = lambda q: q.on('UpperArm', 'LowerArm', 'Shoulder') & (q.x > 0.17)
     for z in (0.045, 0.085):
         p.cut(top(p), 2, z)
-    p.paint(top(p) & (p.z >= 0.0449) & (p.z <= 0.0851) & (p.nor[:, 1] > 0) & (p.x < 0.576), P['blanc'], strict=True)
-    p.drape([(1.50 - 0.09 * i, -0.012, 0.012) for i in range(6)], P['blanc'], torso)
+    p.paint(top(p) & (p.z >= 0.0449) & (p.z <= 0.0851) & (p.nor[:, 1] > 0) & (p.x < 0.576), pale, strict=True)
+    p.drape([(1.50 - 0.09 * i, -0.012, 0.012) for i in range(6)], pale, torso)
     cap(p, P['ardoise'], P['noir'])
     return p
 

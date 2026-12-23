@@ -6,14 +6,20 @@ import { getMap } from '../core/world';
 import { createRenderer } from '../render';
 import { AUTOSAVE_SLOT, SaveError, createAutosave, createSaveStore } from '../save';
 import { createUi } from '../ui';
-import { UI_SCALES, type Frame, type GameApi, type Settings, type UiScale, type ViewState } from './api';
+import { DEFAULT_MAP, UI_SCALES, type Frame, type GameApi, type MapSettings, type Settings, type UiScale, type ViewState } from './api';
 import { controlOf } from './control';
 import { DEFAULT_KEYS, readKeys } from './keys';
 
 const SETTINGS_KEY = 'clan.reglages';
 const DEFAULT_SETTINGS: Settings = {
   masterVolume: 0.8, sfxVolume: 1, musicVolume: 0.6, quality: 'haute', screenShake: true, uiScale: 'petite', keys: DEFAULT_KEYS,
+  map: DEFAULT_MAP,
 };
+/** Réglages d'avant la V4, ou d'une version où un filtre n'existait pas : le reste prend sa valeur de départ. */
+const readMap = (saved: Partial<MapSettings> | undefined): MapSettings => ({
+  ...DEFAULT_MAP, ...saved, size: UI_SCALES.find((s) => s === saved?.size) ?? DEFAULT_MAP.size,
+  filters: { ...DEFAULT_MAP.filters, ...saved?.filters },
+});
 
 /** Trou entre deux images, en secondes : onglet caché ou ordinateur en veille. Au-delà, le jeu s'était arrêté. */
 const GAP_PAUSE = 2;
@@ -26,7 +32,7 @@ function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
     const uiScale: UiScale = UI_SCALES.find((s) => s === saved?.uiScale) ?? DEFAULT_SETTINGS.uiScale;
-    return { ...DEFAULT_SETTINGS, ...saved, uiScale, keys: readKeys(saved?.keys) };
+    return { ...DEFAULT_SETTINGS, ...saved, uiScale, keys: readKeys(saved?.keys), map: readMap(saved?.map) };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

@@ -62,10 +62,38 @@
   "tenants": {
     "tranquille": {"name": "Tranquille", "weight": 45, "rentMult": 0.9, "moodDrift": 0, "complaintsPerDay": 0.15, "noticePerDay": 2},
     "exigeant": {"name": "Exigeant", "weight": 35, "rentMult": 1.2, "moodDrift": -6, "complaintsPerDay": 0.6, "noticePerDay": 3},
-    "curieux": {"name": "Curieux", "weight": 20, "rentMult": 1, "moodDrift": 0, "complaintsPerDay": 0.25, "noticePerDay": 16}
+    "curieux": {"name": "Curieux", "weight": 20, "rentMult": 1, "moodDrift": 0, "complaintsPerDay": 0.25, "noticePerDay": 16},
+    "fauche": {"name": "Fauché", "weight": 25, "rentMult": 1.1, "moodDrift": 2, "complaintsPerDay": 0.15, "noticePerDay": 3},
+    "bavard": {"name": "Bavard", "weight": 20, "rentMult": 1.05, "moodDrift": 0, "complaintsPerDay": 0.3, "noticePerDay": 9},
+    "debrouillard": {"name": "Débrouillard", "weight": 15, "rentMult": 0.8, "moodDrift": 1, "complaintsPerDay": 0.05, "noticePerDay": 4}
   },
+  "lease": {
+    "share": [0.6, 1.5],
+    "moodPerShare": -30,
+    "unpaidPerDay": {"tranquille": 0.03, "exigeant": 0.05, "curieux": 0.05, "fauche": 0.35, "bavard": 0.08, "debrouillard": 0.15},
+    "owedMax": 3,
+    "roles": {"tranquille": null, "exigeant": null, "curieux": "temoin", "fauche": "recrue", "bavard": "informateur", "debrouillard": "recrue"},
+    "roleMood": 80,
+    "services": {
+      "reparation": {"name": "Faire réparer", "cost": 120, "mood": 15},
+      "delai": {"name": "Laisser du temps", "cost": 0, "mood": 10},
+      "cadeau": {"name": "Offrir un mois", "cost": 0, "mood": 25},
+      "demande": {"name": "Demander un service", "cost": 0, "mood": -10}
+    }
+  },
+  "agency": {"minProperties": 6, "commission": 0.15, "vacancyMult": 0.6},
   "tenant": {"startMood": 70, "leaveAt": 20, "complaintTime": 480, "complaintCostShare": 0.3, "complaintMood": -25, "answeredMood": 12, "searchTime": 240, "noticeSuspicion": 20},
-  "squat": {"max": 1, "evictionPerDay": 22, "evictionPerVisit": 3},
+  "squat": {
+    "max": 1, "evictionPerDay": 22, "evictionPerVisit": 3,
+    "stages": {
+      "vide": {"name": "Vide", "cost": 0, "time": 0, "evictionMult": 1.3},
+      "nettoye": {"name": "Nettoyé", "cost": 60, "time": 60, "evictionMult": 1.1},
+      "amenage": {"name": "Aménagé", "cost": 180, "time": 120, "evictionMult": 1},
+      "confortable": {"name": "Confortable", "cost": 420, "time": 180, "evictionMult": 0.8}
+    },
+    "powerEviction": 6,
+    "occupants": {"chance": 0.4, "count": [1, 3], "negotiate": 150, "expelReputation": -4, "keepNotice": 5}
+  },
   "cars": {
     "models": ["voiture_a", "voiture_b", "voiture_c", "voiture_luxe", "voiture_sport", "voiture_tout_terrain"],
     "priceMult": 8,

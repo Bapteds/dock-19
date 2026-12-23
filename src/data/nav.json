@@ -1,0 +1,28 @@
+{
+  "ways": {
+    "avenue_ouest": "Avenue de l'Ouest",
+    "avenue_centrale": "Avenue Centrale",
+    "avenue_est": "Avenue des Tours",
+    "rue_acacias": "Rue des Acacias",
+    "rue_moulin": "Rue du Moulin",
+    "rue_gare": "Rue de la Gare",
+    "grande_avenue": "Grande Avenue",
+    "boulevard_lumiere": "Boulevard Lumière",
+    "rue_casino": "Rue du Casino",
+    "rue_conteneurs": "Rue des Conteneurs",
+    "rue_docks": "Rue des Docks",
+    "quai_brumes": "Quai des Brumes",
+    "place_marche": "Place du Marché"
+  },
+  "markersMax": 5,
+  "noteMax": 40,
+  "discoverRange": 16,
+  "arriveRange": 4,
+  "entranceRange": 40,
+  "offRoute": 9,
+  "carTargetMin": 45,
+  "intelCost": 400,
+  "search": {"radius": 24, "growPerSecond": 1.2, "maxRadius": 90, "duration": 30},
+  "zoom": {"foot": 60, "car": 130, "carSpeed": 14, "levels": [1.4, 4, 9]},
+  "policeFade": 8
+}

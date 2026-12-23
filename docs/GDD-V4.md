@@ -58,16 +58,17 @@ La règle : **la carte répond à trois questions, dans cet ordre : où suis-je,
 La règle : **le monde réagit même quand personne n'a rien vu, juste plus tard.** Tout suit une chaîne logique que le joueur peut observer, comprendre et retarder, jamais annuler gratuitement.
 
 ### Un mort sans témoin
-Les durées sont en temps de jeu et varient selon la victime. Une personne seule est découverte bien plus tard qu'un père de famille.
+Durées fixées par Baptiste, en **minutes réelles de partie** (pause exclue), pour une victime ordinaire. Elles varient selon la victime : une personne seule est découverte plus tard qu'un père de famille.
 
 | Moment | Ce qui se passe |
 |---|---|
-| Quelques heures | Téléphone qui sonne, lumière restée allumée, chien qui aboie |
-| 1 jour | Absent au travail : un collègue appelle, puis passe |
-| 1 à 2 jours | Un proche sonne à la porte, interroge les voisins, regarde par la fenêtre |
-| 2 à 3 jours | Courrier qui déborde, odeur : les voisins se plaignent, plus vite s'il fait chaud |
-| 3 jours et plus | Signalement de disparition, la police force la porte |
+| 1 minute | Téléphone qui sonne, lumière restée allumée, chien qui aboie |
+| 3 minutes | Un collègue s'inquiète : il appelle, puis passe. **Il a une chance d'entrer, de trouver le corps et de prévenir la police aussitôt** |
+| 3 à 6 minutes | Un proche sonne à la porte, interroge les voisins, regarde par la fenêtre. Lui aussi peut entrer |
+| 6 à 9 minutes | Courrier qui déborde, odeur : les voisins se plaignent, plus vite s'il fait chaud |
+| 9 minutes | Si personne n'a rien trouvé avant : signalement de disparition, la police force la porte |
 
+- La chance d'entrer dépend du lien avec la victime, du caractère du visiteur et de la porte (fermée, forcée, clé). Le joueur peut la réduire.
 - Chaque étape est jouée par un vrai habitant, avec ses liens et son emploi du temps. Si personne ne tient à la victime, personne ne vient avant l'odeur.
 - Le joueur peut gagner du temps : éteindre, fermer, vider la boîte aux lettres, répondre à un message, déplacer le corps. Chaque geste est simple, et peut laisser un indice ou être vu.
 - Un corps déplacé remplace la découverte par une **disparition** : avis de recherche, proches qui cherchent, enquête plus lente.
@@ -96,6 +97,16 @@ Les durées sont en temps de jeu et varient selon la victime. Une personne seule
 - Chaque crime est un petit dossier avec son horloge et sa prochaine étape. Loin du joueur, il avance en données ; s'il est proche, les personnages jouent la scène.
 - 15 dossiers actifs au maximum. Les plus anciens sont résumés.
 - Le joueur doit pouvoir remonter la chaîne : quand la police arrive, il sait par le dossier ou une rumeur qui l'a appelée et pourquoi.
+
+## 2 ter. Le jour, la nuit et la météo
+
+Demande de Baptiste, ajoutée au document. Un jour dure 24 minutes réelles. La découverte d'un crime suit les minutes du tableau de la partie 2 bis, pas des jours entiers. Les autres suites d'un crime gardent ce rythme : « quelques jours » (porte scellée, fleurs, deuil) veut dire 5 à 10 minutes réelles.
+
+- **Cycle visible :** aube, journée, crépuscule, nuit, avec une lumière propre à chaque moment. Lampadaires, néons et fenêtres s'allument le soir et s'éteignent le matin. La nuit garde le style actuel.
+- **Météo plus variée :** aux temps de la V3 (pluie, averse, brume, accalmie) s'ajoutent un ciel dégagé, des nuages et un orage. Le sol sèche quand il ne pleut plus. Une température simple suit l'heure et le temps qu'il fait.
+- **La ville suit :** les habitants vivent selon l'heure et s'abritent sous l'averse, les commerces ouvrent et ferment, les rues se vident la nuit.
+- **Les crimes aussi :** un corps se remarque plus vite s'il fait chaud, la pluie efface les traces dehors, la nuit et la brume cachent, l'orage couvre le bruit.
+- **Lisible :** l'heure, le jour et la météo se voient d'un coup d'œil, sans grossir l'affichage.
 
 ## 3. Enquêtes
 

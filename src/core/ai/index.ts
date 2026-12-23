@@ -18,6 +18,9 @@ import { alarm, listen, look, pending, receiveAlert } from './perception';
 import { followers, stepSquad } from './squad';
 import { thinkPolice } from './police';
 
+/** Conduits par un autre module : `npc`, puis en V4 `crime`, `justice` et `contracts`. */
+const LED_ELSEWHERE: ReadonlySet<AiRole> = new Set<AiRole>(['habitant', 'secours', 'gardien', 'detenu', 'cible']);
+
 /** Hors de la zone proche, un homme au calme réfléchit d'autant moins souvent. Réglages de structure. */
 const QUIET_MULT = 2;
 const FAR_MULT = 4;
@@ -51,7 +54,7 @@ export function stepAi(ctx: SimContext): void {
     ctx, mission, now: time.now, active, byId,
     sight: weatherMult(ctx.state, 'sightMult'), noise: weatherMult(ctx.state, 'noiseMult'),
     feuds: readFeuds(ctx, byId),
-    units: active.filter((u): u is AiUnit => u.ai !== null && u.faction !== 'equipe' && u.ai.role !== 'habitant'),
+    units: active.filter((u): u is AiUnit => u.ai !== null && u.faction !== 'equipe' && !LED_ELSEWHERE.has(u.ai.role)),
     boss, friends: boss ? followers(mission) : [], yields: boss !== null && yielding(ctx.state, boss), known: 0,
   };
   if (boss && b.units.some((u) => u.faction === 'police')) b.known = recognition(ctx.state);

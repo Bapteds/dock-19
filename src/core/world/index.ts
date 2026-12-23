@@ -37,6 +37,9 @@ export { isTargeted, remotePlace, remoteSpots, type RemotePlace } from './remote
 /** V3. Racket suivi. `fairDues` : la somme juste, pour l'interface aussi. */
 export { applyShakedown, checkShakedown, fairDues } from './racket';
 
+/** V4. Commissariat, tribunal, prison. `doorState` : la porte d'une maison vue de dehors. */
+export { civicLayout, doorState, enterCivic, leaveCivic } from './civics';
+
 export function getMap(): MapDef {
   return CITY;
 }

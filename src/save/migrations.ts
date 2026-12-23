@@ -2,8 +2,12 @@
 import { newCity } from '../core/city';
 import { newCrowd } from '../core/crowd';
 import { newRemote } from '../core/combat';
-import { newFinance } from '../core/economy';
-import { newNpc } from '../core/npc';
+import { newContracts } from '../core/contracts';
+import { newCrime } from '../core/crime';
+import { newFinance, newLegacy } from '../core/economy';
+import { newJustice } from '../core/justice';
+import { newNav } from '../core/nav';
+import { newNpc, newPeople } from '../core/npc';
 import { idleIntent, newPlayer } from '../core/player';
 import { newEstate } from '../core/property';
 import { plateOf } from '../core/query';
@@ -110,6 +114,29 @@ const MIGRATIONS: Record<number, (state: any) => any> = {
     state.estate ??= newEstate(map);
     return state;
   },
+  // v5, carte et enquêtes. Rien n'est recalculé : ce que le joueur a, il le garde. Nouveaux blocs vides.
+  4: (state) => {
+    const map = getMap();
+    state.city.news ??= [];
+    // Il pleuvait toujours en V3 : le sol est mouillé.
+    state.city.weather.wet ??= 1;
+    if (state.mission?.sortie) state.mission.sortie.civic ??= null;
+    for (const place of Object.values<any>(state.estate.list)) {
+      place.rentShare ??= 1;
+      // Un squat de la V3 servait déjà de planque : il garde l'usage, sans travaux à refaire.
+      place.squat ??= place.tenure === 'squat' ? { stage: 'amenage', worksUntil: 0, power: false, occupants: 0, kept: false } : null;
+      for (const tenant of [place.tenant, place.candidate]) if (tenant) { tenant.owed ??= 0; tenant.role ??= null; }
+    }
+    state.estate.agency ??= { active: false, since: 0 };
+    // La carte de la V3 montrait tout : rien ne redevient inconnu.
+    state.nav ??= { ...newNav(), allKnown: true, districts: map.districts.map((d) => d.id) };
+    state.people ??= newPeople();
+    state.crime ??= newCrime();
+    state.justice ??= newJustice();
+    state.contracts ??= newContracts();
+    state.legacy ??= newLegacy();
+    return state;
+  },
 };
 const GANG_OF: Record<keyof typeof DISTRICTS, GangId> = { banlieue: 'frappes', port: 'dockers', centre: 'famille' };
 
@@ -127,6 +154,7 @@ function complete(state: GameState): void {
   fill(state.estate.list, newEstate(map).list);
   for (const id of MILESTONE_IDS) state.milestones[id] ??= { status: 'en_cours' };
   for (const id of STAT_IDS) state.stats[id] ??= 0;
+  fill(state.contracts.clients, newContracts().clients);
   for (const v of state.traffic.vehicles) v.input = { throttle: 0, steer: 0, brake: false };
 }
 
@@ -153,6 +181,8 @@ export function toSaved(state: GameState): GameState {
     crowd: { ...crowd, walkers: [], scares: [] },
     // Aucune touche n'est enfoncée au retour. Celles du volant : `complete`, pour les anciennes sauvegardes aussi.
     player: { ...state.player, intent: idleIntent() },
+    // V4 : `stepNav` retrace l'itinéraire vers la destination gardée.
+    nav: { ...state.nav, route: null },
   };
 }
 
@@ -181,6 +211,8 @@ export function decode(raw: string): { file: SaveFile; migratedFrom: number | nu
     && state.player?.man && Array.isArray(state.remote?.missions) && state.homes?.list && Array.isArray(state.npc?.bodies)
     && state.player.status && Array.isArray(state.player.weapons) && Array.isArray(state.player.bag)
     && state.npc.minds && state.finance?.fences && state.estate?.list && state.milestones && state.stats
+    && Array.isArray(state.nav?.markers) && state.people?.list && Array.isArray(state.crime?.cases) && state.justice
+    && state.contracts?.clients && state.legacy
     && (!state.homes.active || homeById(getMap(), state.homes.active.homeId))
     && (state.phase === 'planque' || Array.isArray(state.mission?.units));
   if (!usable) throw new Error('Contenu de sauvegarde incomplet');

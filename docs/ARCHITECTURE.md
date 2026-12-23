@@ -125,13 +125,48 @@ touches, souris -> ui -> player_intent (quand il change) -> sim : player.intent 
 ### Heure
 `city.clockOf(now)` : pure. Un jour = 1 440 s, dont 960 de nuit (19 h à 7 h). Une partie commence à 21 h. « Chaque semaine » = 3 jours de jeu.
 
+## Ville vivante (V4)
+Travail par agent : `docs/V4-CONSIGNES.md`. Types : `src/core/types-v4.ts`, importés depuis `types.ts`. Durées : en secondes de `time.now`, sauf les horaires, en heures de `clockOf`.
+
+`V4_OPEN` (`query.ts`) ferme tout sauf la carte : pas d'étape, commandes `verrouille`, jalons cachés, aucun tirage. Un module qui ajoute un tirage ou un effet de la V4 dans un ancien fichier le met derrière `V4_OPEN`. Essai : `npm run dev`, puis `/?v4`.
+
+### Carte et navigation
+- `map.ways` : 13 voies nommées. `map.entrances` : portes de chaque bâtiment, la principale a l'identifiant du bâtiment, les autres `<bâtiment>:<n>`. Conteneurs, grues et bateau n'en ont pas. `map.civics` : lieux publics.
+- `nav.toMap(vue, position)` et `nav.fromMap` : la seule conversion entre monde et carte, pour les deux cartes, les repères du bord et le rendu. `MapView.yaw` = `renderer.cameraYaw()`, ou 0 pour le nord fixe. `headingOnMap` tourne une flèche, `pinToEdge` colle un repère au bord.
+- `state.nav` : destination, itinéraire, 5 repères, lieux et quartiers connus, pièces vues, zone de recherche. Itinéraire recalculé par `stepNav`, jamais sauvegardé. `allKnown` : partie venue de la V3, tout est connu.
+- Réglages d'affichage : `Settings.map`, hors de la partie.
+- `src/ui/map/` : le reste de l'interface n'importe que `src/ui/map` (index).
+
+### Habitants
+- Fonctions pures : `npc.everyone`, `personOf`, `linksOf`, `scheduleOf`, `whereIs`, `peopleNear`, `moodOf`, `isOpen`. `state.people.list` ne contient que ceux qui ont changé.
+- Identifiants : les habitants de la V3 gardent `<maison>:<rang>`. Les autres : `<bâtiment>/<logement>:<rang>`, plus `~<génération>` pour un remplaçant.
+- Dans la scène : `Walker.personId`, puis unité par `crowd.promote` comme les autres passants.
+
+### Crimes et enquêtes
+```
+acte -> crime.stepCrime ouvre un CaseFile (cache) -> étapes de découverte -> signale (secours) -> enquete -> mandat -> juge | classe
+                                                  corps déplacé -> disparition -> enquete
+```
+- `stepCrime` lit lui-même `ctx.events` : personne n'a à déclarer un meurtre ou un vol joué normalement. `openCase` sert aux crimes mis en scène par un autre module (contrat, vengeance).
+- Un crime, une punition : `heatPaid` devient vrai au premier `heat_changed` causé par ce crime. Ensuite, ni `world/police.ts` ni `crime` n'ajoutent de recherche pour lui. Un corps avec dossier est trouvé par `crime`, plus par `npc/bodies.ts`.
+- Loin du joueur, dossier et secours sont des heures. Près de lui, un habitant, un véhicule et des unités `ai.role === 'secours'` jouent l'étape.
+
+### Lieux publics
+- `world.civicLayout(id)` : plan pur, jamais sauvegardé. `world.enterCivic` ouvre une sortie du personnage avec `sortie.civic` ; la grille se creuse par `geometry.overrides`, comme une maison. `query.civicOf(state)` : le lieu en cours. `sim` n'appelle alors ni `stepTraffic` ni `stepCrowd`.
+- Procès : `player.status` reste `arrete`, donc la simulation est arrêtée ; seules les commandes agissent. Prison : `status` `prison`, la simulation tourne.
+
+### Changer de ville
+`leave_city` : `economy` vérifie, `sim` crée une partie neuve, `economy.carryOver` y écrit ce qui est gardé, puis tout le contenu de `state` est remplacé. L'objet `state` reste le même. Rendu, interface et son vident leurs caches sur `city_left`.
+
 ## Ordre d'un pas (`src/core/sim.ts`)
 1. `prevPos`, `prevHeading` copiés (unités, véhicules, passants), `tick` et `now` avancés.
 2. `stepPlayer`, `stepAi` (en mission, finit par `stepSquad`), `stepNpc`, `stepTraffic`, `stepCombat` (en mission), `stepRemote`, `stepCrowd`.
-3. `stepWorld` (dont `stepHomes`), `stepCity`, `stepProperty`, puis `stepEconomy` (dont `stepFinance`).
+3. `stepWorld` (dont `stepHomes`), **V4** `stepCrime`, `stepJustice`, `stepContracts`, puis `stepCity`, `stepProperty`, `stepEconomy` (dont `stepFinance`) et `stepNav`. `stepPeople` (V4) passe juste après `stepNpc`.
 4. Si `mission.outcome` est posé : `settlePlayer`, `settleMission`, phase `bilan` (ou `planque` après une sortie sans histoire ou celle du personnage).
 
 `ctx.events` contient les événements du pas en cours : un module voit ceux des modules passés avant lui. `ctx.lastEvents` contient ceux du pas précédent : c'est là que l'IA entend les tirs. Les événements émis par une commande vont au rendu, à l'interface et au son, mais aucun pas ne les revoit.
+
+Conséquence en V4 : `world`, `crowd`, `npc`, `ai` et `player` passent avant `crime`, `justice` et `contracts`. Ils lisent donc leurs événements dans `ctx.lastEvents` ; `city`, `property`, `economy` et `nav` les lisent dans `ctx.events`. Et si un autre module doit réagir au résultat d'une commande, elle note la demande dans `memo` et c'est l'étape suivante qui agit et émet.
 
 ## Qui écrit quoi
 Tout le monde peut lire. Écrire hors de sa ligne est interdit.
@@ -167,6 +202,19 @@ Tout le monde peut lire. Écrire hors de sa ligne est interdit.
 | `estate` | property |
 | `garage[].place`, `.origin`, `.plate`, et ajout d'une voiture achetée | property ; `traffic` les garde à l'aller et au retour |
 | `Settings.keys` | ui, par `updateSettings` |
+| **V4** `nav` | nav |
+| `people` | npc, `people/` ; les autres appellent `tell` et `setFate` |
+| `crime` | crime ; les autres appellent `openCase`, `addClue`, `addTrace`, `callEmergency`, `closeCases` |
+| `justice` | justice |
+| `contracts` | contracts |
+| `legacy` | economy, `legacy.ts` |
+| `city.news` | city, `news.ts` ; les autres appellent `publishNews` |
+| `city.weather.wet` | city, `climate.ts` |
+| `mission.sortie.civic` | world, `civics.ts` |
+| `estate.agency`, `PropertyState.squat`, `rentShare`, `Tenant.owed`, `role` | property, `tenancy.ts` |
+| `Walker.personId` | crowd, avec les noms donnés par `npc.peopleNear` |
+| `Unit.ai` des rôles `secours`, `gardien` et `detenu`, `cible` | crime, justice, contracts |
+| `Settings.map` | ui, `map/` |
 
 Exceptions par appel de fonction : `world` paie avec `economy.spend`, tire le butin avec `economy.rollLoot` ; `ai` donne ses ordres avec `combat.giveOrder`. À la perte d'une rue, `economy` lit `streets[].owner` : un business dans une rue du gang ne produit rien.
 
@@ -209,6 +257,28 @@ Exceptions par appel de fonction : `world` paie avec `economy.spend`, tire le bu
 | `property.garagePlaces` | traffic, ui |
 | `city.clockOf` | tous |
 | `economy.*Cost`, `businessOutput`, `maxMen`, `manStats`, `dismantleYield`, `xpForNextLevel`, `world.bribeCost` | ui |
+| **V4** `nav.toMap`, `fromMap`, `headingOnMap`, `pinToEdge` | ui, render |
+| `nav.wayAt`, `entrancesOf`, `targetPos`, `isPlaceKnown`, `isDistrictKnown` | ui, render, contracts |
+| `nav.findRoute` | nav, traffic (entrée des secours) |
+| `npc.tell`, `setFate` | crime, contracts, justice, property |
+| `npc.isOpen` | world (commerces), economy (receleurs), ui |
+| `npc.moodOf` | crowd, render, audio |
+| `crime.signsOf` | render, audio |
+| `crime.stainMult` | npc, `senses.ts` |
+| `crime.crimePriceMult` | property |
+| `crime.chargeable`, `chargeOf`, `closeCases` | justice |
+| `justice.facesTrial` | player, `arrest.ts` ; ui |
+| `world.enterCivic`, `leaveCivic`, `civicLayout` | justice ; le plan : render, ui aussi |
+| `world.doorState` | crime |
+| `traffic.callVehicle`, `dismissVehicle` | crime, contracts |
+| `city.skyOf` | render, ui, audio |
+| `city.smellMult`, `washRate` | crime |
+| `city.needsShelter` | npc, crowd |
+| `city.nextHour` | npc, contracts |
+| `city.publishNews` | crime, justice, contracts |
+| `economy.legacyBonus`, `hardness` | tous ; valent 0 dans la première ville |
+| `economy.fortuneOf` | justice, ui |
+| `property.agencyCommission` | property, ui |
 | `economy.applyOffline` | app, après chargement et au retour en planque d'une absence de 60 s ou plus (onglet caché, veille). En mission, un retour met en pause, sans gain. |
 
 Déroulés à plusieurs :
@@ -238,6 +308,10 @@ Les événements sont groupés par émetteur dans `types.ts` (`// --- combat ---
 ## Sauvegarde sur le disque
 `SaveFile { version, savedAt, state }`, possible à tout moment, mission comprise. Changer la forme de `GameState` = augmenter `SAVE_VERSION` et écrire la migration.
 Version 4 : `player`, `remote`, `homes`, `npc`, `finance`, `estate` ajoutés ; l'argent de la V2 reste dans `resources.money`, donc propre ; une balade V2 en cours se finit avec ses hommes seuls.
+Version 5 : `nav`, `people`, `crime`, `justice`, `contracts`, `legacy`, `city.news`, `weather.wet`, `sortie.civic` et les champs des biens et locataires ajoutés. Une partie V3 garde toute la carte connue (`nav.allKnown`).
+Un champ ajouté pendant la V4 reste en version 5 : valeur par défaut dans `complete` (`src/save/migrations.ts`), à demander à `dev-sauvegarde`.
+Moins de 3 Mo avec 400 habitants : ne jamais sauvegarder ce qui vient d'une graine ou de l'heure (fiche, liens, journée, plan, itinéraire). Pire cas prévu : 400 habitants changés avec 8 souvenirs, environ 530 Ko.
+Contrôle : `node tools/check-save.mjs`, sur les vraies parties de `tools/saves/`.
 Les réglages sont à part, dans `src/app/game.ts`.
 
 ## Performance

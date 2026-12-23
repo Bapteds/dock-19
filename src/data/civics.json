@@ -1,0 +1,5 @@
+{
+  "commissariat": {"name": "Commissariat", "rooms": ["accueil", "bureaux", "interrogatoire", "garde_a_vue"]},
+  "tribunal": {"name": "Tribunal", "rooms": ["attente", "salle_audience"]},
+  "prison": {"name": "Prison du bassin", "rooms": ["cellules", "refectoire", "cour", "parloir", "atelier_prison", "infirmerie_prison", "poste_garde"]}
+}

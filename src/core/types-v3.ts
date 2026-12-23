@@ -4,7 +4,7 @@
  */
 import type {
   AssetId, Cell, CellRect, CharacterModelId, Command, CoverLevel, EntityId, LootDrop, Man, Memo, Pose, QuarterTurn,
-  RejectReason, ShopId, StreetId, Vec2, VehicleId,
+  RejectReason, ShopId, SquatState, StreetId, TenantRole, Vec2, VehicleId,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -505,7 +505,8 @@ export interface PropertyDef {
   homeZone: CellRect;
   vehicleSpawn: Pose;
 }
-export const TENANT_KINDS = ['tranquille', 'exigeant', 'curieux'] as const;
+/** Les trois derniers (V4) ne se présentent qu'une fois `V4_OPEN` vrai. */
+export const TENANT_KINDS = ['tranquille', 'exigeant', 'curieux', 'fauche', 'bavard', 'debrouillard'] as const;
 export type TenantKind = (typeof TENANT_KINDS)[number];
 export interface Tenant {
   kind: TenantKind;
@@ -517,6 +518,10 @@ export interface Tenant {
   complaintUntil: number | null;
   /** curieux : ce qu'il a remarqué, 0 à 100. À 100 il parle : le soupçon monte. */
   noticed: number;
+  /** V4. Loyers en retard, en argent. */
+  owed: number;
+  /** V4. Ce qu'il est devenu pour le joueur, null au début. */
+  role: TenantRole | null;
 }
 export interface PropertyState {
   tenure: 'aucune' | 'achete' | 'squat';
@@ -531,6 +536,10 @@ export interface PropertyState {
   nextRentAt: number;
   /** squat : risque d'expulsion, 0 à 100. À 100, dehors. */
   eviction: number;
+  /** V4. Aménagement d'un squat, null hors squat. */
+  squat: SquatState | null;
+  /** V4. Loyer demandé, part du loyer normal. 1 au départ. */
+  rentShare: number;
 }
 export interface EstateState {
   /** Clé = `PropertyDef.id`. Tous les biens de la carte y sont. */
@@ -538,6 +547,8 @@ export interface EstateState {
   /** Voitures neuves en vente en ce moment, chez le concessionnaire. */
   forSale: { model: VehicleId; tint: number; price: number }[];
   saleChangesAt: number;
+  /** V4. Une agence règle plaintes, candidats et retards contre une commission. */
+  agency: { active: boolean; since: number };
 }
 
 /** Lieux de service : on y entre par la touche E. Position dans `map.services`. */
@@ -691,7 +702,7 @@ export type V3Event =
   | { type: 'described'; description: Description }
   | { type: 'body_found'; bodyId: EntityId; pos: Vec2; byPlayer: boolean; byOther: boolean }
   // --- economy ---
-  | { type: 'dirty_changed'; delta: number; cause: 'coup' | 'vente' | 'achat' | 'salaires' | 'blanchiment' | 'part' | 'perte' | 'saisie' | 'transfert' }
+  | { type: 'dirty_changed'; delta: number; cause: 'coup' | 'vente' | 'achat' | 'salaires' | 'blanchiment' | 'part' | 'perte' | 'saisie' | 'transfert' | 'contrat' }
   | { type: 'laundered'; sourceId: string; dirty: number; clean: number }
   | { type: 'suspicion_changed'; suspicion: number; stage: FinanceState['stage']; targetId: string | null }
   | { type: 'goods_sold'; fenceId: FenceId; count: number; money: number }

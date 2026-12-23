@@ -1,8 +1,8 @@
 /** Le temps qui passe : loyers, locataires, squat, offres du concessionnaire. Aucun tirage tant que rien n'est à lui. */
 import { CLOCK, ESTATE, MEN, VEHICLES } from '../../data';
 import { gain } from '../economy/resources';
-import { noCost } from '../query';
-import type { GameState, PropertyDef, PropertyState, SimContext, Tenant, TenantKind } from '../types';
+import { V4_OPEN, noCost } from '../query';
+import { TENANT_KINDS, type GameState, type PropertyDef, type PropertyState, type SimContext, type Tenant, type TenantKind } from '../types';
 import { isFrozen, propertyPrices } from './places';
 
 const T = ESTATE.tenant;
@@ -12,6 +12,7 @@ const ROLL = 20;
 /** Bien sans propriétaire. */
 export const emptied = (): PropertyState => ({
   tenure: 'aucune', use: null, level: 0, since: 0, paid: 0, tenant: null, candidate: null, nextRentAt: 0, eviction: 0,
+  squat: null, rentShare: 1,
 });
 /** Plus de locataire. Loué : `nextRentAt` devient l'heure du prochain candidat. */
 export function letOut(state: GameState, s: PropertyState): void {
@@ -94,9 +95,9 @@ function stepLet(ctx: SimContext, def: PropertyDef, s: PropertyState): void {
 }
 
 function candidate({ state, rng }: SimContext): Tenant {
-  const weights = Object.fromEntries(Object.entries(ESTATE.tenants).map(([id, t]) => [id, t.weight])) as Record<TenantKind, number>;
+  const weights = Object.fromEntries((V4_OPEN ? TENANT_KINDS : TENANT_KINDS.slice(0, 3)).map((id) => [id, ESTATE.tenants[id].weight])) as Record<TenantKind, number>;
   return {
     kind: rng.weighted(weights), name: `${rng.pick(MEN.firstNames)} ${rng.pick(MEN.lastNames)}`, since: state.time.now,
-    mood: T.startMood, complaintUntil: null, noticed: 0,
+    mood: T.startMood, complaintUntil: null, noticed: 0, owed: 0, role: null,
   };
 }

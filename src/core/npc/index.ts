@@ -22,6 +22,11 @@ export { isWatched, lightAt } from './senses';
 /** `noteSight`, `testify` : pour les passants légers de `crowd`. */
 export { noteSight, recognition, testify } from './witness';
 
+/** V4. 400 habitants : `people/`. Tout ce que les autres modules lisent ou demandent est là. */
+export {
+  everyone, isOpen, linksOf, moodOf, newPeople, opinionOf, peopleNear, peopleOf, personOf, scheduleOf, setFate, stepPeople, tell, whereIs,
+} from './people';
+
 /** Pas entre deux passages des tâches lentes : oubli, retours à la maison. */
 const SLOW = 20;
 /** Ce qu'une victime garde chez elle après un premier vol. Un meurtre ou des coups font passer à plus sérieux. */

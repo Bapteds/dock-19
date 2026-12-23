@@ -23,7 +23,7 @@ const engineOf = (id: VehicleId): LoopId => (isHeavy(id) ? 'moteur_lourd' : id =
 /** Vitesse où l'on passe le rapport suivant, en m/s. */
 const GEARS = { light: [4.5, 8.5, 13.5, 24], heavy: [2.5, 5, 8.5, 16] };
 /** Part de l'eau sous les pneus. */
-const WET: Record<WeatherId, number> = { pluie: 1, averse: 1.35, brume: 0.75, accalmie: 0.6 };
+const WET: Record<WeatherId, number> = { pluie: 1, averse: 1.35, brume: 0.75, accalmie: 0.6, degage: 0, nuages: 0.1, orage: 1.35 };
 
 const running = (v: Vehicle) => v.mode === 'circule' || v.mode === 'fuite' || v.mode === 'conduit';
 

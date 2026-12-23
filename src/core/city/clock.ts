@@ -32,5 +32,11 @@ export function clockOf(now: number): Clock {
   return { day, hour, night, light };
 }
 
+/** V4. Prochain instant de `time.now` où il sera `hour` heure. `now` si c'est maintenant. Pour les horaires des habitants et des cibles. */
+export function nextHour(now: number, hour: number): number {
+  const t = (((now + OFFSET) % CLOCK.dayLength) + CLOCK.dayLength) % CLOCK.dayLength;
+  return now + ((sinceDawn(hour) - t + CLOCK.dayLength) % CLOCK.dayLength);
+}
+
 /** Durée en secondes de jeu. */
 export const days = (n: number): number => n * CLOCK.dayLength;

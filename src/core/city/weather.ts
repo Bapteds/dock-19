@@ -1,7 +1,11 @@
 /** Météo : un temps stable, puis un passage de `CITY.weather.transition` secondes vers le suivant. */
 import { CITY } from '../../data';
 import { WEATHER_IDS, type GameState, type SimContext, type WeatherId } from '../types';
+import { V4_OPEN } from '../query';
 import { blendWeather, weatherWeight } from './rhythm';
+
+/** Ciel dégagé, nuages et orage attendent l'ouverture de la V4. */
+const V3_WEATHER = WEATHER_IDS.slice(0, 4);
 
 /** Hors transition, `next` vaut `current` : le temps suivant n'est tiré qu'au début du passage. */
 export function stepWeather(ctx: SimContext): void {
@@ -11,7 +15,7 @@ export function stepWeather(ctx: SimContext): void {
   if (now < weather.changesAt) return;
   if (weather.next === weather.current) {
     const weights = Object.fromEntries(
-      WEATHER_IDS.filter((id) => id !== weather.current).map((id) => [id, weatherWeight(state, id)]),
+      (V4_OPEN ? WEATHER_IDS : V3_WEATHER).filter((id) => id !== weather.current).map((id) => [id, weatherWeight(state, id)]),
     ) as Record<WeatherId, number>;
     weather.next = rng.weighted(weights);
     ctx.emit({ type: 'weather_changed', from: weather.current, to: weather.next });

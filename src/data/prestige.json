@@ -1,0 +1,23 @@
+{
+  "require": {"stat": "quartiers_controles", "target": 3, "properties": 10},
+  "keep": {"men": 2, "items": 1},
+  "points": {"base": 5, "perMillion": 4, "perPrestige": 2},
+  "hardness": {"perPrestige": 0.2, "max": 1},
+  "upgrades": {
+    "capital": {"name": "Un peu d'avance", "description": "Commencer avec 1 500 $ propres.", "cost": 1, "effect": "argent_depart", "value": 1500},
+    "relations": {"name": "Des relations", "description": "Les quartiers te connaissent en bien.", "cost": 1, "effect": "reputation_depart", "value": 15},
+    "nom_connu": {"name": "Un nom connu", "description": "10 % d'influence en plus.", "cost": 2, "effect": "influence", "value": 0.1},
+    "planque_prete": {"name": "La planque est prête", "description": "Les pièces de départ commencent un niveau plus haut.", "cost": 2, "effect": "pieces_depart", "value": 1},
+    "armes_cachees": {"name": "Une caisse enterrée", "description": "Une arme rare attend à la planque.", "cost": 2, "effect": "arme_depart", "value": 1},
+    "langue_deliee": {"name": "Beau parleur", "description": "Les témoins se méfient 15 % moins vite.", "cost": 2, "effect": "suspicion_temoin", "value": -0.15},
+    "doigts_de_fee": {"name": "Doigts de fée", "description": "2 niveaux d'effraction au départ.", "cost": 2, "effect": "effraction", "value": 2},
+    "reseau_receleurs": {"name": "Le réseau", "description": "Les receleurs paient 8 % de plus.", "cost": 3, "effect": "prix_receleur", "value": 0.08},
+    "comptable": {"name": "Un comptable discret", "description": "15 % de blanchiment en plus.", "cost": 3, "effect": "blanchiment", "value": 0.15},
+    "notaire": {"name": "Un notaire arrangeant", "description": "Les biens coûtent 8 % de moins.", "cost": 3, "effect": "prix_biens", "value": -0.08},
+    "avocat_fidele": {"name": "Un avocat fidèle", "description": "La défense coûte 25 % de moins.", "cost": 2, "effect": "prix_avocat", "value": -0.25},
+    "contact_police": {"name": "Un ami au commissariat", "description": "Les dossiers te parviennent deux fois plus vite.", "cost": 3, "effect": "info_enquete", "value": 0.5},
+    "garage_discret": {"name": "Un garage discret", "description": "2 places de garage en plus à la planque.", "cost": 2, "effect": "places_garage", "value": 2},
+    "vieille_garde": {"name": "La vieille garde", "description": "Les hommes sont plus loyaux.", "cost": 2, "effect": "loyaute", "value": 10},
+    "memoire_des_rues": {"name": "La mémoire des rues", "description": "La carte est connue dès le départ.", "cost": 1, "effect": "carte_connue", "value": 1}
+  }
+}

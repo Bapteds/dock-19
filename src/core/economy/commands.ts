@@ -3,13 +3,14 @@ import { MEN, WEAPONS } from '../../data';
 import { isAway, itemById, manById, noCost, ownerOf } from '../query';
 import {
   BUSINESS_IDS, PLAYER_ID,
-  type Cost, type EconomyCommand, type EntityId, type FinanceCommand, type GameState, type Man, type Purse, type RejectReason, type SimContext, type SlotId,
+  type Cost, type EconomyCommand, type EntityId, type FinanceCommand, type GameState, type Man, type LegacyCommand, type Purse, type RejectReason, type SimContext, type SlotId,
   type UnlockId,
 } from '../types';
 import { businessUpgradeCost, canCollect, collect, roomUpgradeCost } from './business';
 import { applyFinanceCommand, checkFinanceCommand, isFrozen, payFrom, priceReason } from './finance';
 import { applyGarage, checkGarage } from './garage';
 import { countWeapons, dismantleYield, isWeapon, rerollBonus, rerollCost } from './items';
+import { applyLegacyCommand, checkLegacyCommand } from './legacy';
 import { hire, isManAvailable, maxMen, removeMan, speedUpHealing } from './men';
 import { claimMilestone } from './milestones';
 import { gain } from './resources';
@@ -26,7 +27,10 @@ const isFinance = (c: EconomyCommand): c is FinanceCommand => FINANCE_TYPES.has(
 
 const partsCost = (parts: number): Cost => ({ ...noCost(), parts });
 
+const isLegacy = (c: EconomyCommand): c is LegacyCommand => c.type === 'buy_upgrade' || c.type === 'leave_city';
+
 export function checkEconomyCommand(state: GameState, command: EconomyCommand): RejectReason | null {
+  if (isLegacy(command)) return checkLegacyCommand(state, command);
   if (isFinance(command)) return checkFinanceCommand(state, command);
   const locked = (id: UnlockId) => !state.unlocks.includes(id);
   // Hommes, armes et planque : l'argent de la rue convient. Un business est légal, il veut de l'argent propre.
@@ -124,6 +128,7 @@ function equip(ctx: SimContext, manId: EntityId, slot: SlotId, itemId: EntityId 
 }
 
 export function applyEconomyCommand(ctx: SimContext, command: EconomyCommand): RejectReason | null {
+  if (isLegacy(command)) return applyLegacyCommand(ctx, command);
   if (isFinance(command)) return applyFinanceCommand(ctx, command);
   const { state } = ctx;
   const reason = checkEconomyCommand(state, command);

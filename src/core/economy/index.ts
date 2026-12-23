@@ -22,6 +22,8 @@ export { garageRoom, vehiclePrices } from './garage';
 export { addItem, createItem, dismantleYield, loseItem, rerollCost, rollLoot } from './items';
 export { createRecruit, enemyStats, isManAvailable, manStats, maxMen, xpForNextLevel } from './men';
 export { settleMission } from './mission';
+/** V4. Prestige : `legacyBonus` et `hardness` valent 0 dans une première ville. `carryOver` : pour `sim` seulement. */
+export { canLeave, carryOver, fortuneOf, hardness, legacyBonus, newLegacy } from './legacy';
 
 /** Remplit les champs d'`economy` dans un état neuf : ressources, 3 hommes équipés, pièces, jalons. */
 export function initEconomy(ctx: SimContext): void {

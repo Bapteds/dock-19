@@ -1,7 +1,7 @@
 /** Textes et formats français. */
 import { dirtyOf } from '../core/economy';
 import { content } from '../core/query';
-import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GEAR, HIDEOUT, MILESTONES, REMOTE, SHOPS, STREETS, WEAPONS, type SquadData } from '../data';
+import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GEAR, HIDEOUT, MILESTONES, NAV, REMOTE, SHOPS, STREETS, WEAPONS, type SquadData } from '../data';
 import {
   MILESTONE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId, type ProtectionId,
   type FenceId, type GoodFamily, type HomeLevel, type MapDef, type MissionKind, type MissionOutcome, type MissionStage, type NoticeCause, type RejectReason,
@@ -65,6 +65,13 @@ export const REASONS: Record<RejectReason, string> = {
   garage_plein: 'Plus de place dans ce garage',
   bien_gele: 'Ce bien est gelé par le fisc',
   bien_occupe: 'Quelqu\'un y habite',
+  reperes_pleins: `Déjà ${NAV.markersMax} repères`,
+  deja_connu: 'Tu connais déjà ce quartier',
+  trop_tard: 'Trop tard',
+  relation_insuffisante: 'Il ne te fait pas assez confiance',
+  respect_insuffisant: 'On ne te respecte pas assez ici',
+  points_insuffisants: 'Pas assez de points de réputation',
+  conditions_non_remplies: 'Pas encore possible',
 };
 export const ORDER_FAILED: Partial<Record<RejectReason, string>> = {
   introuvable: 'Cible perdue', inutile: 'Pas besoin', plus_de_munitions: 'À sec !', pas_encore_disponible: 'Impossible',
@@ -76,6 +83,7 @@ const UNLOCK_NAMES: Partial<Record<UnlockId, string>> = {
   recrutement: 'Recrutement', prise_rue: 'Prise de rue', pot_de_vin: 'Pots-de-vin', relance_bonus: 'Relance des bonus',
   missions_equipe: 'Missions d\'équipe', blanchiment: 'Blanchiment', avocat: 'Avocat', immobilier: 'Immobilier',
   concessionnaire: 'Concessionnaire', galeriste: 'La Galeriste', villas: 'Villas',
+  contact_police: 'Contact au commissariat', agence: 'Agence immobilière', tenor: 'Ténor du barreau',
 };
 export function unlockName(id: UnlockId): string {
   if (id in STREETS) return STREETS[id as keyof typeof STREETS].name;

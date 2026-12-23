@@ -24,6 +24,8 @@ export { lightAt } from './lights';
 export { damageVehicle } from './damage';
 export { byWheel, emptyVehicle, execBoard, pullOut } from './boarding';
 export { bodyDistance } from './common';
+/** V4. Secours et voitures d'un contrat. */
+export { callVehicle, dismissVehicle, type VehicleCall } from './calls';
 
 export function newTraffic(): TrafficState {
   return { vehicles: [], takenObjects: [], gridVersion: 0, memo: {} };

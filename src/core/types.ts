@@ -14,8 +14,13 @@ import type {
   HomeCommand, NpcCommand, PlayerCommand, PropertyCommand, RemoteCommand, ShakedownCommand, SquadCommand,
   V3Command, V3Event, V3RejectReason,
 } from './types-v3';
+import type {
+  CivicDef, CivicId, ContractCommand, ContractsState, CrimeCommand, CrimeState, EntranceDef, JusticeCommand, JusticeState,
+  LegacyState, NavCommand, NavState, NewsItem, PeopleState, TenancyCommand, V4Command, V4Event, V4RejectReason, WayDef,
+} from './types-v4';
 
 export * from './types-v3';
+export * from './types-v4';
 
 // ---------------------------------------------------------------------------
 // Constantes structurelles (pas de l'équilibrage)
@@ -25,7 +30,7 @@ export const TICK_RATE = 20;
 /** Durée d'un pas de simulation, en secondes. */
 export const TICK_DT = 1 / TICK_RATE;
 /** À augmenter à chaque changement de forme de `GameState` ; `src/save` écrit la migration. */
-export const SAVE_VERSION = 4;
+export const SAVE_VERSION = 5;
 
 // ---------------------------------------------------------------------------
 // Identifiants de contenu. Les clés de `src/data/*.json` sont exactement celles-ci.
@@ -151,6 +156,10 @@ export const MILESTONE_IDS = [
   // V3. Cachés tant que `query.content` ne les montre pas.
   'premier_cambriolage', 'receleur', 'premier_blanchiment', 'premiere_equipe', 'en_douceur', 'premier_bien', 'premiere_voiture',
   'cambrioleur', 'proprietaire', 'chef_d_orchestre', 'main_de_velours', 'rentier', 'oeuvre_rare', 'premiere_villa', 'le_patron',
+  // V4. Cachés tant que `V4_OPEN` est faux (`query.content`).
+  'premier_contrat', 'sang_froid', 'dossier_classe', 'plan_de_la_ville', 'premier_squat', 'bon_voisin', 'relaxe', 'main_tendue',
+  'sans_un_bruit', 'homme_de_parole', 'double_jeu', 'gestionnaire', 'grande_evasion', 'respecte', 'cinq_affaires',
+  'dix_contrats', 'immeuble_entier', 'intouchable', 'depart', 'legende',
 ] as const;
 export type MilestoneId = (typeof MILESTONE_IDS)[number];
 
@@ -165,6 +174,8 @@ export const UNLOCK_IDS = [
   'racket', 'livraison', 'entrepot_port', 'bijouterie', 'garage_planque',
   // V3
   'blanchiment', 'missions_equipe', 'immobilier', 'concessionnaire', 'avocat', 'galeriste', 'villas',
+  // V4
+  'contact_police', 'agence', 'tenor',
 ] as const;
 export type UnlockId = (typeof UNLOCK_IDS)[number];
 
@@ -182,6 +193,10 @@ export const STAT_IDS = [
   'cambriolages', 'cambriolages_discrets', 'cambriolages_luxe', 'objets_voles', 'oeuvres_rares', 'ventes_receleur',
   'argent_sale_gagne', 'argent_blanchi', 'missions_equipe', 'passants_braques', 'meurtres', 'arrestations', 'hospitalisations',
   'biens_possedes', 'villas_possedees', 'loyers_percus', 'voitures_achetees',
+  // V4. `lieux_decouverts`, `biens_loues` se lisent dans l'état.
+  'contrats_remplis', 'contrats_discrets', 'contrats_trahis', 'affaires_suivies', 'affaires_classees', 'relaxes', 'evasions',
+  'respect_prison_max', 'vengeances_reglees', 'squats_amenages', 'locataires_allies', 'biens_loues', 'lieux_decouverts',
+  'commanditaires_allies', 'prestiges',
 ] as const;
 export type StatId = (typeof STAT_IDS)[number];
 
@@ -197,6 +212,8 @@ export const ENEMY_IDS = [
   'commercant', 'vendeur', 'indic', 'recrue', // civils des actions et des événements
   // V3
   'habitant', // civil conduit par `npc`
+  // V4. Civils : secours, justice, prison. `garde_prive`, `tueur` : hostiles, faction gang sans gang.
+  'secouriste', 'pompier', 'technicien', 'inspecteur', 'avocat', 'gardien', 'detenu', 'cible', 'garde_prive', 'tueur',
 ] as const;
 /** Archétype d'une unité non jouée. */
 export type EnemyId = (typeof ENEMY_IDS)[number];
@@ -209,7 +226,9 @@ export type CharacterModelId =
   | 'docker_1' | 'docker_2' | 'docker_chef' | 'famille_1' | 'famille_2' | 'famille_chef'
   | 'intervention_1' | 'convoyeur_1'
   | 'passant_2' | 'passant_3' | 'passant_docker' | 'passante_3' | 'passante_chic'
-  | 'joueur_ville' | 'joueur_sombre' | 'joueur_costume';
+  | 'joueur_ville' | 'joueur_sombre' | 'joueur_costume'
+  // V4. Tant que le modèle manque, `enemies.json` désigne un modèle existant : un identifiant absent n'afficherait personne.
+  | 'secouriste_1' | 'pompier_1' | 'technicien_1' | 'inspecteur_1' | 'avocat_1' | 'gardien_1' | 'detenu_1' | 'detenu_2';
 
 /** Allures de la foule. Le modèle léger est `foule_<allure>`, le modèle complet d'une `Unit` promue est `<allure>`. */
 export const WALKER_LOOKS = [
@@ -223,10 +242,13 @@ export const VEHICLE_IDS = [
   'voiture_police', 'fourgon_blinde', 'fourgon_intervention',
   // V3, jamais dans la circulation
   'voiture_sport', 'voiture_tout_terrain',
+  // V4, secours : appelés par `traffic.callVehicle`, jamais dans la circulation
+  'ambulance', 'camion_pompiers', 'depanneuse',
 ] as const;
 export type VehicleId = (typeof VEHICLE_IDS)[number];
 
-export const WEATHER_IDS = ['pluie', 'averse', 'brume', 'accalmie'] as const;
+/** `degage`, `nuages`, `orage` (V4) : jamais tirés tant que `V4_OPEN` est faux. */
+export const WEATHER_IDS = ['pluie', 'averse', 'brume', 'accalmie', 'degage', 'nuages', 'orage'] as const;
 export type WeatherId = (typeof WEATHER_IDS)[number];
 
 export const STREET_EVENT_IDS = [
@@ -466,6 +488,10 @@ export interface MapDef {
   homes: HomeDef[];
   properties: PropertyDef[];
   services: ServiceDef[];
+  /** V4. Voies nommées, portes de chaque bâtiment, commissariat, tribunal et prison. */
+  ways: WayDef[];
+  entrances: EntranceDef[];
+  civics: CivicDef[];
 }
 export interface WalkSpot extends Pose {
   kind: 'porte' | 'arret' | 'banc' | 'terrasse' | 'groupe' | 'fumeur';
@@ -536,6 +562,14 @@ export interface GameState {
   npc: NpcState;
   finance: FinanceState;
   estate: EstateState;
+
+  // V4
+  nav: NavState;
+  people: PeopleState;
+  crime: CrimeState;
+  justice: JusticeState;
+  contracts: ContractsState;
+  legacy: LegacyState;
 }
 
 export interface RngState { a: number; b: number; c: number; d: number }
@@ -734,7 +768,9 @@ export interface Vehicle {
   id: EntityId;
   model: VehicleId;
   /** ambiant : retiré loin de l'équipe. Les autres restent jusqu'à la fin de leur rôle. */
-  role: 'ambiant' | 'equipe' | 'police' | 'gang' | 'fourgon_blinde' | 'livraison';
+  role: 'ambiant' | 'equipe' | 'police' | 'gang' | 'fourgon_blinde' | 'livraison'
+    /** V4. Secours, `traffic.callVehicle` ; voiture d'une cible, d'un tueur ou qui suit le joueur. */
+    | 'secours' | 'contrat';
   mode: VehicleMode;
   /** Centre de l'emprise. */
   pos: Vec2;
@@ -834,6 +870,8 @@ export interface Walker {
   /** Même numéro = ils marchent ensemble. */
   groupId: number | null;
   dog: boolean;
+  /** V4. Habitant suivi en données (`Person.id`) que ce passant représente. Absent : passant anonyme. */
+  personId?: string;
   memo: Memo;
 }
 
@@ -847,6 +885,8 @@ export interface CityState {
   nextEventAt: number;
   clash: GangClash | null;
   nextClashAt: number;
+  /** V4. Journal et radio, du plus ancien au plus récent. */
+  news: NewsItem[];
   memo: Memo;
 }
 export interface WeatherState {
@@ -854,6 +894,8 @@ export interface WeatherState {
   next: WeatherId;
   /** Début du passage de `current` à `next`, qui dure `CITY.weather.transition` secondes. */
   changesAt: number;
+  /** V4. Sol mouillé, 0 à 1 : monte sous la pluie, sèche ensuite. Reste à 1 tant que `V4_OPEN` est faux. */
+  wet: number;
 }
 export interface StreetEvent {
   id: EntityId;
@@ -983,6 +1025,8 @@ export interface SortieState {
   player: boolean;
   /** V3. Dernier ordre rapide aux hommes qui suivent. null = suivre. */
   squad: SquadOrder | null;
+  /** V4. Scène jouée dans un lieu fermé (prison) : ni foule, ni circulation, ni retour à la planque. null = en ville. */
+  civic: CivicId | null;
 }
 
 /** `gangMorale` et `reinforcements` : missions lancées de la planque ; en ville, ceux de `sortie.fronts`. */
@@ -1201,8 +1245,12 @@ export interface Unit {
   memo: Memo;
 }
 
-/** convoyeur : reste près de son fourgon. garde_corps : reste près de son chef. habitant : conduit par `npc`, `ai` l'ignore. */
-export type AiRole = 'garde' | 'patrouille' | 'assaut' | 'police' | 'civil' | 'convoyeur' | 'garde_corps' | 'habitant';
+/**
+ * V4. secours : conduit par `crime` (examine, relève, garde le ruban). gardien, detenu : par `justice`. cible : par `contracts`. `ai` ignore ces quatre rôles.
+ * convoyeur : reste près de son fourgon. garde_corps : reste près de son chef. habitant : conduit par `npc`, `ai` l'ignore.
+ */
+export type AiRole = 'garde' | 'patrouille' | 'assaut' | 'police' | 'civil' | 'convoyeur' | 'garde_corps' | 'habitant'
+  | 'secours' | 'gardien' | 'detenu' | 'cible';
 
 export interface AiState {
   role: AiRole;
@@ -1326,8 +1374,9 @@ export type Command =
   | { type: 'disguise_vehicle'; vehicleId: EntityId }
   | { type: 'repair_vehicle'; vehicleId: EntityId }
   | { type: 'sell_vehicle'; vehicleId: EntityId }
-  // V3 : détail dans `types-v3.ts`
-  | V3Command;
+  // V3 et V4 : détail dans `types-v3.ts` et `types-v4.ts`
+  | V3Command
+  | V4Command;
 
 export type CommandType = Command['type'];
 export type SimCommand = Extract<Command, { type: 'set_paused' | 'close_report' }>;
@@ -1337,10 +1386,11 @@ export type WorldCommand = Extract<Command, {
 }>;
 export type TrafficCommand = Extract<Command, { type: 'drive' }>;
 export type CityCommand = Extract<Command, { type: 'answer_event' }>;
-/** Celles d'`economy`, V2 et `FinanceCommand`. */
+/** Celles d'`economy`, V2, `FinanceCommand` et `LegacyCommand`. */
 export type EconomyCommand = Exclude<Command,
   SimCommand | CombatCommand | WorldCommand | TrafficCommand | CityCommand
-  | PlayerCommand | SquadCommand | RemoteCommand | HomeCommand | NpcCommand | PropertyCommand | ShakedownCommand>;
+  | PlayerCommand | SquadCommand | RemoteCommand | HomeCommand | NpcCommand | PropertyCommand | ShakedownCommand
+  | NavCommand | CrimeCommand | JusticeCommand | ContractCommand | TenancyCommand>;
 
 /** Pourquoi une commande est refusée. L'interface en fait une phrase. */
 export type RejectReason =
@@ -1353,7 +1403,8 @@ export type RejectReason =
   | 'hors_de_portee' | 'pas_au_calme'
   /** Véhicules : plus de place à bord ; en feu ou épave ; le conducteur n'est pas de l'équipe. */
   | 'vehicule_plein' | 'vehicule_hors_service' | 'pas_au_volant'
-  | V3RejectReason;
+  | V3RejectReason
+  | V4RejectReason;
 
 // ---------------------------------------------------------------------------
 // Événements : sorties ponctuelles pour le rendu, l'interface, le son,
@@ -1481,7 +1532,7 @@ export type GameEvent =
   | { type: 'reinforcements_arrived'; faction: 'gang' | 'police'; count: number; pos: Vec2 }
   | { type: 'container_opened'; containerId: EntityId; unitId: EntityId; pos: Vec2; loot: LootDrop }
   | { type: 'prop_added'; propId: EntityId; asset: AssetId; pos: Vec2 }
-  | { type: 'heat_changed'; heat: number; delta: number; cause: 'tir' | 'mort' | 'temoin' | 'baisse' | 'pot_de_vin' | 'mission' | 'vol' | 'accident' | 'cambriolage' | 'corps' | 'arrestation' }
+  | { type: 'heat_changed'; heat: number; delta: number; cause: 'tir' | 'mort' | 'temoin' | 'baisse' | 'pot_de_vin' | 'mission' | 'vol' | 'accident' | 'cambriolage' | 'corps' | 'arrestation' | 'secours' | 'evasion' }
   | { type: 'police_level_changed'; from: number; to: number }
   /** `quiet` : retour de sortie sans histoire, pas de bilan. */
   | { type: 'mission_ended'; kind: MissionKind; streetId: StreetId; outcome: MissionOutcome; quiet: boolean }
@@ -1494,7 +1545,7 @@ export type GameEvent =
   | { type: 'street_attack_warning'; streetId: StreetId; at: number }
   | { type: 'bribe_paid'; amount: number; heat: number }
   // --- economy ---
-  | { type: 'resources_changed'; delta: Resources; cause: 'recolte' | 'mission' | 'jalon' | 'achat' | 'salaires' | 'demontage' | 'vente' | 'blanchiment' | 'immobilier' | 'loyer' | 'amende' }
+  | { type: 'resources_changed'; delta: Resources; cause: 'recolte' | 'mission' | 'jalon' | 'achat' | 'salaires' | 'demontage' | 'vente' | 'blanchiment' | 'immobilier' | 'loyer' | 'amende' | 'contrat' | 'justice' | 'renseignement' | 'agence' }
   | { type: 'man_recruited'; manId: EntityId; name: string }
   | { type: 'man_left'; manId: EntityId; name: string; cause: 'deloyal' | 'renvoye' | 'mort'; itemLost: Item | null }
   | { type: 'man_recovered'; manId: EntityId; name: string }
@@ -1516,12 +1567,14 @@ export type GameEvent =
   | { type: 'pause_changed'; paused: boolean }
   | { type: 'phase_changed'; from: Phase; to: Phase }
   | { type: 'command_rejected'; command: Command; reason: RejectReason }
-  // V3 : détail dans `types-v3.ts`
-  | V3Event;
+  // V3 et V4 : détail dans `types-v3.ts` et `types-v4.ts`
+  | V3Event
+  | V4Event;
 
 /** touche : balle, coup ou voiture. temoin : il a vu l'équipe et va témoigner. vise : le joueur ou l'IA le vise. role : un événement en a besoin. */
 export type PromoteReason = 'touche' | 'temoin' | 'vise' | 'role';
-export type ReputationCause = 'civil_blesse' | 'vol' | 'racket' | 'aide' | 'defense' | 'rue_tenue' | 'chef' | 'temps' | 'meurtre' | 'cambriolage' | 'corps';
+export type ReputationCause = 'civil_blesse' | 'vol' | 'racket' | 'aide' | 'defense' | 'rue_tenue' | 'chef' | 'temps' | 'meurtre' | 'cambriolage' | 'corps'
+  | 'rumeur' | 'secours' | 'enterrement' | 'contrat' | 'locataire';
 
 export type GameEventType = GameEvent['type'];
 export type EventOf<T extends GameEventType> = Extract<GameEvent, { type: T }>;

@@ -9,6 +9,10 @@ import type {
   Faction, GangId, HeldWeaponId, ItemBaseId, MilestoneId, ProtectionId, RarityId, Resources, RoomId, ShopId, SkillId,
   SlotId, StatId, StatMods, StreetEventId, StreetId, TraitBehavior, TraitId, UniqueId, UnlockId, VehicleId,
   WalkerLook, WalkSpot, WeaponId, WeatherId,
+  ApproachId, CaseActionId, CivicId, CivicRoomId, ClientId, ClueKind, ContractGoal, ContractTemplate, DiscoveryStage,
+  DoorState, EmergencyKind, FactKind, GestureId, InspectorTemper, LawyerId, LegacyEffect, LinkKind, NewsItem, NewsKind,
+  PrisonActId, SquatStage, TenantRole, TenantService, TraceKind, TrialChoice, UpgradeId, VengeanceAnswer, VengeanceKind,
+  WayId, WeaknessId,
 } from '../core/types';
 import actions from './actions.json';
 import ai from './ai.json';
@@ -16,8 +20,11 @@ import assets from './assets.json';
 import bonuses from './bonuses.json';
 import business from './business.json';
 import city from './city.json';
+import civics from './civics.json';
 import clock from './clock.json';
 import combat from './combat.json';
+import contracts from './contracts.json';
+import crime from './crime.json';
 import crowd from './crowd.json';
 import districts from './districts.json';
 import economy from './economy.json';
@@ -29,13 +36,18 @@ import gear from './gear.json';
 import goods from './goods.json';
 import hideout from './hideout.json';
 import homes from './homes.json';
+import justice from './justice.json';
 import loot from './loot.json';
 import men from './men.json';
 import milestones from './milestones.json';
 import missions from './missions.json';
+import nav from './nav.json';
+import news from './news.json';
 import npc from './npc.json';
+import people from './people.json';
 import player from './player.json';
 import police from './police.json';
+import prestige from './prestige.json';
 import remote from './remote.json';
 import shops from './shops.json';
 import streets from './streets.json';
@@ -307,6 +319,26 @@ export interface CityData {
     /** Le jour, multiplie `weather.types[].weight`. */
     dayWeights: Record<WeatherId, number>;
   };
+  /** V4. Ciel, température, sol, abri : lus par `city/climate.ts` seulement. */
+  climate: {
+    /** Degrés sans la météo : la plus froide et la plus chaude heure du jour. */
+    temperature: { night: number; day: number; coldestAt: number; warmestAt: number };
+    /** Degrés ajoutés par le temps qu'il fait. */
+    warmth: Record<WeatherId, number>;
+    clouds: Record<WeatherId, number>; mist: Record<WeatherId, number>; thunder: Record<WeatherId, number>;
+    /** Secondes pour tremper un sol sec sous une averse, et pour sécher. */
+    wetTime: number; dryTime: number;
+    /** Heures. Entre les deux : jour, puis nuit. */
+    phases: { aube: Range; crepuscule: Range };
+    /** Heure où l'éclairage s'allume, puis s'éteint. */
+    lamps: Range;
+    /** Odeur d'un corps : 1 jusqu'à `warmAt` degrés, puis plus vite. */
+    smell: { warmAt: number; perDegree: number; max: number };
+    /** Part d'une trace de dehors effacée par seconde sous une averse. */
+    wash: number;
+    /** Pluie à partir de laquelle on s'abrite. */
+    shelterAt: number;
+  };
   events: {
     interval: Range; firstDelay: number; spawnMin: number; spawnMax: number;
     /** Âge de la partie avant le premier événement ; attente après un essai manqué, et entre deux annonces (s). */
@@ -432,7 +464,22 @@ export interface EstateData {
   resaleShare: number; rentInterval: number;
   tenants: Record<TenantKind, { name: string; weight: number; rentMult: number; moodDrift: number; complaintsPerDay: number; noticePerDay: number }>;
   tenant: typeof estate.tenant;
-  squat: typeof estate.squat;
+  squat: Omit<typeof estate.squat, 'stages' | 'occupants'> & {
+    /** Coût et durée pour ATTEINDRE cette étape. `evictionMult` : tant qu'on y est. */
+    stages: Record<SquatStage, { name: string; cost: number; time: number; evictionMult: number }>;
+    occupants: { chance: number; count: Range; negotiate: number; expelReputation: number; keepNotice: number };
+  };
+  /** V4. Bail : part du loyer (`share`, bornes), humeur perdue par part au-dessus de 1, impayés, rôles, services. */
+  lease: {
+    share: Range; moodPerShare: number; unpaidPerDay: Record<TenantKind, number>;
+    /** Loyers de retard avant de partir. */
+    owedMax: number;
+    roles: Record<TenantKind, TenantRole | null>;
+    /** Humeur à partir de laquelle il prend ce rôle. */
+    roleMood: number;
+    services: Record<TenantService, { name: string; cost: number; mood: number }>;
+  };
+  agency: typeof estate.agency;
   cars: Omit<typeof estate.cars, 'models'> & { models: VehicleId[] };
 }
 export interface RemoteData {
@@ -452,6 +499,112 @@ export interface RemoteData {
   levelPower: Record<HomeLevel, number>;
   difficultyPower: number; missionXp: number;
 }
+// --- V4 : toutes les durées en secondes de `time.now`, sauf les champs dits « heures » -----------------
+
+export interface NavData {
+  ways: Record<WayId, string>;
+  markersMax: number; noteMax: number;
+  /** Mètres : découvrir un bâtiment, être arrivé, montrer la bonne porte, avoir quitté l'itinéraire. */
+  discoverRange: number; arriveRange: number; entranceRange: number; offRoute: number;
+  /** En dessous, l'itinéraire d'une voiture se finit à pied sans la reprendre. */
+  carTargetMin: number;
+  intelCost: number;
+  search: typeof nav.search;
+  /** Largeur montrée par la mini-carte, en mètres, à pied et à `carSpeed` m/s ; échelles de la grande carte en px/m. */
+  zoom: { foot: number; car: number; carSpeed: number; levels: [number, number, number] };
+  /** Secondes avant qu'un policier perdu de vue s'efface. */
+  policeFade: number;
+}
+export interface PeopleData {
+  count: number; sceneMax: number; sceneRange: number;
+  /** Habitants mis à jour par pas. */
+  perStep: number;
+  links: typeof people.links;
+  /** Logements par sorte de bâtiment, et habitants par logement. */
+  dwellings: { maison: number; immeuble: number; tour: number; size: Range };
+  /** Heures de début et durée en heures de `clockOf`. */
+  schedule: {
+    errands: { hours: Range; duration: number; chance: number }; bar: { hours: Range; duration: number; chance: number };
+    walk: { hours: Range; duration: number; chance: number };
+    surprise: number; travel: number;
+  };
+  /** Heures d'ouverture. */
+  open: Record<'commerce' | 'bar' | 'bureau' | 'nuit', Range>;
+  shelter: typeof people.shelter;
+  memory: { max: number; fadePerMinute: number; opinion: Record<FactKind, number> };
+  rumors: Omit<typeof people.rumors, 'interval'> & { interval: Range };
+  replace: { after: Range; mourning: Range };
+}
+export interface CrimeData {
+  cases: typeof crime.cases;
+  discovery: {
+    /** Secondes depuis le crime, pour une victime ordinaire. */
+    after: Record<Exclude<DiscoveryStage, 'silence' | 'trouve'>, Range>;
+    /** Multiplient ces délais : vit seule, vit en famille. */
+    aloneMult: number; familyMult: number;
+    /** Secondes gagnées, et chance que le geste laisse un indice. */
+    gestureDelay: Record<GestureId, number>; gestureClue: Record<GestureId, number>;
+    /** Chance d'entrer = lien × caractère × porte × gestes faits, `max` au plus. */
+    enter: {
+      link: Record<LinkKind, number>; temper: Record<TemperId, number>; door: Record<DoorState, number>;
+      gestureMult: Record<GestureId, number>; max: number;
+    };
+    /** Corps dans la rue, hors de vue ; dans un coffre ; vol découvert au retour de l'habitant ; disparition. */
+    street: Range; trunk: Range; burglary: { after: Range }; missing: { after: Range; progressMult: number };
+  };
+  traces: Omit<typeof crime.traces, 'fadePerSecond' | 'fixAfter'> & { fadePerSecond: Record<TraceKind, number>; fixAfter: Range };
+  emergency: Omit<typeof crime.emergency, 'from' | 'stay' | 'crew'> & {
+    /** Voie par laquelle ils entrent en ville. */
+    from: Partial<Record<EmergencyKind, WayId>>;
+    stay: Record<EmergencyKind, number>; crew: Record<EmergencyKind, number>;
+  };
+  aftermath: {
+    sealed: Range; flowers: Range; funeral: Range; funeralTime: number; emptied: Range; closed: Range; priceMult: number;
+  };
+  /** `life` : null, ne s'efface pas. */
+  clues: { strength: Record<ClueKind, number>; life: Record<ClueKind, number | null> };
+  inquiry: Omit<typeof crime.inquiry, 'interval' | 'searchDelay' | 'tempers'> & {
+    interval: Range; searchDelay: Range;
+    tempers: Record<InspectorTemper, { name: string; weight: number; speed: number; bribe: number; grudge: number }>;
+  };
+  /** `backfire` : ajouté à l'avancement en cas d'échec. */
+  actions: Record<CaseActionId, { name: string; cost: number; success: number; strength: number; backfire: number }>;
+}
+export interface JusticeData {
+  lawyers: Record<LawyerId, { name: string; cost: number; charge: number; unlock: UnlockId | null }>;
+  /** `risk` : chance que la réponse se retourne, et ajoute sa force au lieu de la retirer. */
+  choices: Record<TrialChoice, { name: string; charge: number; risk: number }>;
+  verdict: typeof justice.verdict; fine: typeof justice.fine; sentence: typeof justice.sentence;
+  prison: Omit<typeof justice.prison, 'acts'> & { acts: Record<PrisonActId, { name: string; relation: number; respect: number; escape: number }> };
+}
+export interface ContractsData {
+  start: { stat: StatId; target: number };
+  offers: { interval: Range; max: number; life: number; activeMax: number };
+  clients: Record<ClientId, { name: string; districtId: DistrictId; relation: number }>;
+  relation: typeof contracts.relation;
+  goals: Record<ContractGoal, { name: string; money: Range; influence: number; time: number }>;
+  approaches: Record<ApproachId, { name: string; money: number; guards: number }>;
+  weaknesses: Record<WeaknessId, string>;
+  templates: ContractTemplate[];
+  vengeance: {
+    max: number; chance: number; delay: Range; warningTime: Range;
+    kinds: Record<VengeanceKind, { name: string; weight: number }>;
+    answers: Record<VengeanceAnswer, { name: string; cost: number; success: number }>;
+  };
+}
+export interface NewsData {
+  max: number; delay: Range; wrongChance: number;
+  names: Record<NewsItem['source'], string>;
+  /** `{lieu}` et `{nom}` sont remplacés. */
+  titles: Record<NewsKind, string[]>;
+}
+export interface PrestigeData {
+  require: { stat: StatId; target: number; properties: number };
+  keep: typeof prestige.keep; points: typeof prestige.points; hardness: typeof prestige.hardness;
+  upgrades: Record<UpgradeId, { name: string; description: string; cost: number; effect: LegacyEffect; value: number }>;
+}
+export type CivicsData = Record<CivicId, { name: string; rooms: CivicRoomId[] }>;
+
 export type AssetFolder = 'ville' | 'objets' | 'personnages' | 'interieurs';
 export interface AssetData {
   folder: AssetFolder;
@@ -503,5 +656,14 @@ export const NPC = typed<NpcData>(npc);
 export const FINANCE = typed<FinanceData>(finance);
 export const ESTATE = typed<EstateData>(estate);
 export const REMOTE = typed<RemoteData>(remote);
+// V4
+export const NAV = typed<NavData>(nav);
+export const PEOPLE = typed<PeopleData>(people);
+export const CRIME = typed<CrimeData>(crime);
+export const JUSTICE = typed<JusticeData>(justice);
+export const CONTRACTS = typed<ContractsData>(contracts);
+export const NEWS = typed<NewsData>(news);
+export const PRESTIGE = typed<PrestigeData>(prestige);
+export const CIVICS = typed<CivicsData>(civics);
 /** Catalogue des modèles, propriété d'`architecte`. */
 export const ASSETS = typed<Record<AssetId, AssetData>>(assets);

@@ -6,7 +6,7 @@
  * `?passants=120&vehicules=36&unites=30&qualite=haute&temps=pluie&lieu=150,57`.
  */
 import { DEFAULT_KEYS } from '../app/keys';
-import type { Frame, Settings, ViewState } from '../app/api';
+import { DEFAULT_MAP, type Frame, type Settings, type ViewState } from '../app/api';
 import { createNewGame, createSim } from '../core/sim';
 import { lightAt } from '../core/traffic';
 import {
@@ -161,7 +161,7 @@ function stepWalker(w: Walker, dt: number): void {
 
 // --- Unités d'une vraie sortie --------------------------------------------------------------------
 
-const settings: Settings = { masterVolume: 0, sfxVolume: 0, musicVolume: 0, quality: query.get('qualite') === 'basse' ? 'basse' : 'haute', screenShake: false, uiScale: 'petite', keys: DEFAULT_KEYS };
+const settings: Settings = { masterVolume: 0, sfxVolume: 0, musicVolume: 0, quality: query.get('qualite') === 'basse' ? 'basse' : 'haute', screenShake: false, uiScale: 'petite', keys: DEFAULT_KEYS, map: DEFAULT_MAP };
 const view: ViewState = { control: 'ordres', selectedUnitIds: [], hoveredUnitId: null, hoveredCell: null, pendingOrder: null, hoveredVehicle: null, followVehicleId: null, selectionBox: null };
 type Role = { model: CharacterModelId; faction: Unit['faction']; enemy: Unit['enemy']; gang: Unit['gang']; weapon: Unit['weapon']['id']; accessory?: Unit['accessory'] };
 const CAST: Role[] = [

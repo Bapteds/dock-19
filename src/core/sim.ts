@@ -1,20 +1,25 @@
 /**
  * Assemble les modules et fait avancer la partie à 20 Hz.
- * Ordre d'un pas : positions précédentes -> player -> ai -> npc -> traffic -> combat -> remote -> crowd -> world -> city
- * -> property -> economy -> passage au bilan ou retour à la planque.
+ * Ordre d'un pas : positions précédentes -> player -> ai -> npc (puis people) -> traffic -> combat -> remote -> crowd -> world
+ * -> crime -> justice -> contracts -> city -> property -> economy -> nav -> passage au bilan ou retour à la planque.
+ * V4 : people, crime, justice et contracts attendent `V4_OPEN` ; nav tourne toujours.
  * Les commandes sont appliquées avant les pas, même en pause. Propriétaire : integrateur.
  */
 import { applySquadCommand, checkSquadCommand, stepAi } from './ai';
 import { applyCityCommand, checkCityCommand, newCity, stepCity } from './city';
 import { applyCombatCommand, applyRemoteCommand, checkRemoteCommand, newRemote, stepCombat, stepRemote } from './combat';
+import { applyContractCommand, checkContractCommand, newContracts, stepContracts } from './contracts';
+import { applyCrimeCommand, checkCrimeCommand, newCrime, stepCrime } from './crime';
 import { newCrowd, stepCrowd } from './crowd';
 import {
-  applyEconomyCommand, checkEconomyCommand, initEconomy, newFinance, settleMission, stepEconomy,
+  applyEconomyCommand, carryOver, checkEconomyCommand, initEconomy, newFinance, newLegacy, settleMission, stepEconomy,
 } from './economy';
-import { applyNpcCommand, checkNpcCommand, newNpc, stepNpc } from './npc';
+import { applyJusticeCommand, checkJusticeCommand, newJustice, stepJustice } from './justice';
+import { applyNavCommand, checkNavCommand, newNav, stepNav } from './nav';
+import { applyNpcCommand, checkNpcCommand, newNpc, newPeople, stepNpc, stepPeople } from './npc';
 import { applyPlayerCommand, checkPlayerCommand, newPlayer, settlePlayer, stepPlayer } from './player';
-import { applyPropertyCommand, checkPropertyCommand, newEstate, stepProperty } from './property';
-import { noCost } from './query';
+import { applyPropertyCommand, applyTenancyCommand, checkPropertyCommand, checkTenancyCommand, newEstate, stepProperty } from './property';
+import { V4_OPEN, civicOf, noCost } from './query';
 import { createRng, seedRng } from './rng';
 import {
   BUSINESS_IDS, DISTRICT_IDS, MILESTONE_IDS, ROOM_IDS, SHOP_IDS, SITE_IDS, STAT_IDS, STREET_IDS, TICK_DT,
@@ -79,6 +84,7 @@ export function createNewGame(seed: number): GameState {
     garage: [], traffic: newTraffic(), crowd: newCrowd(), city: newCity(0),
     mission: null, report: null,
     player: newPlayer(), remote: newRemote(), homes: newHomes(getMap()), npc: newNpc(), finance: newFinance(), estate: newEstate(getMap()),
+    nav: newNav(), people: newPeople(), crime: newCrime(), justice: newJustice(), contracts: newContracts(), legacy: newLegacy(),
   };
   const ctx = createContext(state, 0);
   initEconomy(ctx);
@@ -95,6 +101,10 @@ function setPhase(ctx: SimContext, to: Phase): void {
 
 /** Le personnage est en ville. */
 const outing = (state: GameState): boolean => state.phase === 'mission' && state.mission?.sortie?.player === true;
+
+/** V4 : fermée, ou pas le moment. À la planque ou en ville. */
+const closed = (state: GameState): RejectReason | null =>
+  !V4_OPEN ? 'verrouille' : state.phase === 'planque' || outing(state) ? null : 'mauvaise_phase';
 
 /** Raison pour laquelle une commande serait refusée, ou null. Pure : pour l'interface. */
 export function checkCommand(state: GameState, command: Command): RejectReason | null {
@@ -185,6 +195,42 @@ export function checkCommand(state: GameState, command: Command): RejectReason |
     case 'hire_lawyer':
     case 'move_cash':
       return state.phase === 'planque' || outing(state) ? checkEconomyCommand(state, command) : 'mauvaise_phase';
+    // --- V4 : la carte d'abord, ouverte à tous ; le reste attend `V4_OPEN`.
+    case 'set_target':
+    case 'set_marker':
+    case 'remove_marker':
+    case 'buy_intel':
+      return state.phase === 'bilan' ? 'mauvaise_phase' : checkNavCommand(state, command);
+    case 'scene_gesture':
+    case 'wash_clothes':
+    case 'case_action':
+      return closed(state) ?? checkCrimeCommand(state, command);
+    case 'open_trial':
+    case 'trial_choice':
+    case 'close_trial':
+    case 'enter_prison':
+    case 'leave_prison':
+    case 'prison_act':
+    case 'serve_time':
+      return closed(state) ?? checkJusticeCommand(state, command);
+    case 'accept_contract':
+    case 'refuse_contract':
+    case 'set_approach':
+    case 'betray_contract':
+    case 'close_contract':
+    case 'answer_vengeance':
+      return closed(state) ?? checkContractCommand(state, command);
+    case 'squat_works':
+    case 'squat_power':
+    case 'squat_occupants':
+    case 'set_rent':
+    case 'tenant_service':
+    case 'set_agency':
+      return closed(state) ?? checkTenancyCommand(state, command);
+    case 'buy_upgrade':
+    case 'leave_city':
+      if (!V4_OPEN) return 'verrouille';
+      break;
     default:
   }
   return state.phase === 'planque' ? checkEconomyCommand(state, command) : 'mauvaise_phase';
@@ -280,12 +326,60 @@ function applyCommand(ctx: SimContext, command: Command): void {
       case 'move_car':
         reason = applyPropertyCommand(ctx, command);
         break;
+      case 'set_target':
+      case 'set_marker':
+      case 'remove_marker':
+      case 'buy_intel':
+        reason = applyNavCommand(ctx, command);
+        break;
+      case 'scene_gesture':
+      case 'wash_clothes':
+      case 'case_action':
+        reason = applyCrimeCommand(ctx, command);
+        break;
+      case 'open_trial':
+      case 'trial_choice':
+      case 'close_trial':
+      case 'enter_prison':
+      case 'leave_prison':
+      case 'prison_act':
+      case 'serve_time':
+        reason = applyJusticeCommand(ctx, command);
+        break;
+      case 'accept_contract':
+      case 'refuse_contract':
+      case 'set_approach':
+      case 'betray_contract':
+      case 'close_contract':
+      case 'answer_vengeance':
+        reason = applyContractCommand(ctx, command);
+        break;
+      case 'squat_works':
+      case 'squat_power':
+      case 'squat_occupants':
+      case 'set_rent':
+      case 'tenant_service':
+      case 'set_agency':
+        reason = applyTenancyCommand(ctx, command);
+        break;
+      case 'leave_city':
+        reason = applyEconomyCommand(ctx, command);
+        if (!reason) leaveCity(ctx, command);
+        break;
       default:
         reason = applyEconomyCommand(ctx, command);
     }
   }
   if (reason) ctx.emit({ type: 'command_rejected', command, reason });
   finishMission(ctx);
+}
+
+/** Prestige : une ville neuve, à la place de l'ancienne. L'objet `state` reste le même, tout son contenu change. */
+function leaveCity(ctx: SimContext, command: Extract<Command, { type: 'leave_city' }>): void {
+  const { state } = ctx, fresh = createNewGame(ctx.rng.int(1, 2 ** 31 - 1));
+  const event = carryOver(state, fresh, command);
+  Object.assign(state, fresh);
+  ctx.emit(event);
 }
 
 /** `world` a posé `mission.outcome` : règlement puis bilan, ou retour direct après une sortie sans histoire. */
@@ -321,14 +415,23 @@ function step(ctx: SimContext): void {
   stepPlayer(ctx);
   if (state.mission) stepAi(ctx);
   stepNpc(ctx);
-  stepTraffic(ctx);
+  if (V4_OPEN) stepPeople(ctx);
+  // V4 : au tribunal ou en prison, la rue n'existe pas.
+  const inside = civicOf(ctx.state) !== null;
+  if (!inside) stepTraffic(ctx);
   if (state.mission) stepCombat(ctx);
   stepRemote(ctx);
-  stepCrowd(ctx);
+  if (!inside) stepCrowd(ctx);
   stepWorld(ctx);
+  if (V4_OPEN) {
+    stepCrime(ctx);
+    stepJustice(ctx);
+    stepContracts(ctx);
+  }
   stepCity(ctx);
   stepProperty(ctx);
   stepEconomy(ctx);
+  stepNav(ctx);
   finishMission(ctx);
 }
 

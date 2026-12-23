@@ -6,15 +6,31 @@
       "pluie": {"name": "Pluie", "weight": 40, "sightMult": 1, "noiseMult": 1, "gripMult": 1, "walkersMult": 1},
       "averse": {"name": "Averse", "weight": 20, "sightMult": 0.85, "noiseMult": 0.75, "gripMult": 0.8, "walkersMult": 0.6},
       "brume": {"name": "Brume", "weight": 18, "sightMult": 0.7, "noiseMult": 1, "gripMult": 0.95, "walkersMult": 0.85},
-      "accalmie": {"name": "Accalmie", "weight": 22, "sightMult": 1, "noiseMult": 1.1, "gripMult": 1.05, "walkersMult": 1.2}
+      "accalmie": {"name": "Accalmie", "weight": 22, "sightMult": 1, "noiseMult": 1.1, "gripMult": 1.05, "walkersMult": 1.2},
+      "degage": {"name": "Ciel dégagé", "weight": 34, "sightMult": 1.05, "noiseMult": 1.1, "gripMult": 1.1, "walkersMult": 1.25},
+      "nuages": {"name": "Nuages", "weight": 30, "sightMult": 1, "noiseMult": 1.05, "gripMult": 1.08, "walkersMult": 1.15},
+      "orage": {"name": "Orage", "weight": 8, "sightMult": 0.8, "noiseMult": 0.55, "gripMult": 0.78, "walkersMult": 0.45}
     }
   },
   "rhythm": {
     "crowd": [[3, 0.35], [5, 0.4], [7.5, 0.85], [9, 1], [19, 1], [22, 0.8], [0.5, 0.55]],
     "traffic": [[3, 0.35], [5, 0.45], [7.5, 1], [9.5, 0.9], [16, 0.9], [18, 1], [20, 0.85], [23, 0.6], [1, 0.45]],
-    "rain": {"pluie": 0.6, "averse": 1, "brume": 0.15, "accalmie": 0},
-    "sky": {"pluie": 0.75, "averse": 0.6, "brume": 0.7, "accalmie": 0.9},
-    "dayWeights": {"pluie": 1.4, "averse": 1.4, "brume": 0.35, "accalmie": 0.7}
+    "rain": {"pluie": 0.6, "averse": 1, "brume": 0.15, "accalmie": 0, "degage": 0, "nuages": 0, "orage": 1},
+    "sky": {"pluie": 0.75, "averse": 0.6, "brume": 0.7, "accalmie": 0.9, "degage": 1, "nuages": 0.85, "orage": 0.45},
+    "dayWeights": {"pluie": 1.4, "averse": 1.4, "brume": 0.35, "accalmie": 0.7, "degage": 1.3, "nuages": 1.1, "orage": 0.9}
+  },
+  "climate": {
+    "temperature": {"night": 9, "day": 21, "coldestAt": 5, "warmestAt": 15},
+    "warmth": {"pluie": -3, "averse": -4, "brume": -2, "accalmie": 0, "degage": 4, "nuages": 0, "orage": 2},
+    "clouds": {"pluie": 0.9, "averse": 1, "brume": 0.7, "accalmie": 0.5, "degage": 0.05, "nuages": 0.65, "orage": 1},
+    "mist": {"pluie": 0.1, "averse": 0.2, "brume": 1, "accalmie": 0.05, "degage": 0, "nuages": 0, "orage": 0.15},
+    "thunder": {"pluie": 0, "averse": 0, "brume": 0, "accalmie": 0, "degage": 0, "nuages": 0, "orage": 1},
+    "wetTime": 40, "dryTime": 240,
+    "phases": {"aube": [6, 8.5], "crepuscule": [18, 20.5]},
+    "lamps": [18.5, 7.5],
+    "smell": {"warmAt": 18, "perDegree": 0.05, "max": 2},
+    "wash": 0.006,
+    "shelterAt": 0.8
   },
   "events": {
     "interval": [180, 300],

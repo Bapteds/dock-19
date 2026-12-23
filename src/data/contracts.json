@@ -1,0 +1,56 @@
+{
+  "start": {"stat": "cambriolages", "target": 3},
+  "offers": {"interval": [300, 540], "max": 3, "life": 480, "activeMax": 2},
+  "clients": {
+    "armateur": {"name": "L'Armateur", "districtId": "port", "relation": 0},
+    "avocate": {"name": "Maître Sorel", "districtId": "centre", "relation": 0},
+    "veuve": {"name": "La Veuve Danton", "districtId": "banlieue", "relation": 10},
+    "promoteur": {"name": "Le Promoteur", "districtId": "centre", "relation": -10},
+    "inconnu": {"name": "Une voix au téléphone", "districtId": "port", "relation": 0}
+  },
+  "relation": {"success": 12, "failure": -10, "refusal": -3, "betrayal": -60, "allyAt": 50, "enemyAt": -50},
+  "goals": {
+    "eliminer": {"name": "Éliminer", "money": [900, 1500], "influence": 12, "time": 900},
+    "faire_peur": {"name": "Faire peur", "money": [400, 700], "influence": 6, "time": 720},
+    "voler": {"name": "Voler", "money": [600, 1000], "influence": 6, "time": 900},
+    "enlever_preuve": {"name": "Faire disparaître une preuve", "money": [600, 1000], "influence": 8, "time": 720},
+    "ramener": {"name": "Ramener vivant", "money": [900, 1400], "influence": 10, "time": 900},
+    "faire_partir": {"name": "Faire quitter la ville", "money": [600, 1000], "influence": 8, "time": 900}
+  },
+  "approaches": {
+    "discrete": {"name": "Discrète", "money": 1.15, "guards": 1},
+    "frontale": {"name": "Frontale", "money": 1, "guards": 1.25},
+    "indirecte": {"name": "Indirecte", "money": 0.9, "guards": 0.5}
+  },
+  "weaknesses": {
+    "seul_le_soir": "Il rentre seul le soir.",
+    "garde_corruptible": "Un de ses gardes regarde ailleurs contre un billet.",
+    "peur_du_scandale": "Il craint plus que tout pour sa réputation.",
+    "dettes": "Il doit de l'argent à la mauvaise personne.",
+    "voiture_isolee": "Sa voiture dort dans une cour sans lumière.",
+    "confiance_aveugle": "Il fait confiance à son chauffeur."
+  },
+  "templates": [
+    {"id": "le_comptable", "clientId": "veuve", "goal": "faire_partir", "targetKind": "temoin", "title": "Le comptable a trop de mémoire", "brief": "Il a tenu les livres de mon mari. Qu'il prenne le premier train, et qu'il oublie l'adresse.", "targetName": "Anselme Roque", "model": "passant_2", "streetId": "rue_moulin", "gang": null, "guards": 0, "weakness": "dettes", "money": 600, "influence": 6, "time": 900, "relation": -100},
+    {"id": "le_contremaitre", "clientId": "armateur", "goal": "faire_peur", "targetKind": "traitre", "title": "Un homme qui parle trop", "brief": "Un de mes contremaîtres raconte mes horaires au premier venu. Rappelle-lui à qui il doit son salaire.", "targetName": "Yann Kermor", "model": "docker_2", "streetId": "rue_docks", "gang": null, "guards": 1, "weakness": "seul_le_soir", "money": 700, "influence": 8, "time": 720, "relation": -100},
+    {"id": "le_promoteur", "clientId": "avocate", "goal": "enlever_preuve", "targetKind": "affairiste", "title": "Une lettre de trop", "brief": "Une lettre signée dort dans son bureau. Sans elle, mon client dort aussi.", "targetName": "Lucien Vautrin", "model": "famille_2", "streetId": "boulevard_lumiere", "gang": "famille", "guards": 2, "weakness": "peur_du_scandale", "money": 1100, "influence": 12, "time": 900, "relation": 0}
+  ],
+  "vengeance": {
+    "max": 2,
+    "chance": 0.35,
+    "delay": [180, 420],
+    "warningTime": [120, 240],
+    "kinds": {
+      "denonciation": {"name": "Dénonciation", "weight": 35},
+      "embuscade": {"name": "Embuscade", "weight": 25},
+      "tueur": {"name": "Tueur engagé", "weight": 15},
+      "alliance": {"name": "Alliance avec un rival", "weight": 25}
+    },
+    "answers": {
+      "payer": {"name": "Payer", "cost": 800, "success": 0.8},
+      "expliquer": {"name": "S'expliquer", "cost": 0, "success": 0.45},
+      "proteger": {"name": "Protéger sa famille", "cost": 400, "success": 0.7},
+      "eloigner": {"name": "L'aider à partir", "cost": 600, "success": 0.75}
+    }
+  }
+}

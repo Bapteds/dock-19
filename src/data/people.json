@@ -1,0 +1,23 @@
+{
+  "count": 400,
+  "sceneMax": 120,
+  "sceneRange": 45,
+  "perStep": 4,
+  "links": {"min": 2, "max": 6, "familyWeight": 3, "neighborWeight": 2, "colleagueWeight": 2},
+  "dwellings": {"maison": 1, "immeuble": 14, "tour": 22, "size": [1, 4]},
+  "schedule": {
+    "errands": {"hours": [10, 19], "duration": 1.5, "chance": 0.6},
+    "bar": {"hours": [18, 23], "duration": 2.5, "chance": 0.35},
+    "walk": {"hours": [9, 21], "duration": 1, "chance": 0.4},
+    "surprise": 0.08,
+    "travel": 0.4
+  },
+  "open": {"commerce": [9, 20], "bar": [16, 2], "bureau": [8, 18], "nuit": [18, 6]},
+  "shelter": {"walkMult": 0.35, "range": 18},
+  "memory": {"max": 8, "fadePerMinute": 0.012, "opinion": {
+    "vol": -25, "menace": -20, "violence": -35, "meurtre": -60, "corps": -8, "aide": 20, "cadeau": 15, "racket": -12,
+    "disparition": -5, "bruit": -2, "suspect": -8, "deuil": -10
+  }},
+  "rumors": {"max": 40, "startWeight": 0.35, "interval": [45, 120], "truthLoss": 0.18, "wrongUnder": 0.35, "policeChance": 0.25, "reputation": 3},
+  "replace": {"after": [300, 600], "mourning": [300, 600]}
+}

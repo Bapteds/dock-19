@@ -1,0 +1,36 @@
+{
+  "lawyers": {
+    "commis": {"name": "Commis d'office", "cost": 0, "charge": 0, "unlock": null},
+    "habitue": {"name": "Avocate du quartier", "cost": 600, "charge": -15, "unlock": null},
+    "tenor": {"name": "Ténor du barreau", "cost": 2500, "charge": -35, "unlock": "tenor"}
+  },
+  "choices": {
+    "nier": {"name": "Tout nier", "charge": -8, "risk": 0.3},
+    "accuser_rival": {"name": "Accuser un rival", "charge": -18, "risk": 0.45},
+    "negocier": {"name": "Négocier", "charge": -10, "risk": 0},
+    "contester": {"name": "Contester la preuve", "charge": -12, "risk": 0.3},
+    "temoin_favorable": {"name": "Appeler un témoin", "charge": -18, "risk": 0.4},
+    "garder_silence": {"name": "Garder le silence", "charge": -5, "risk": 0},
+    "regrets": {"name": "Exprimer des regrets", "charge": -8, "risk": 0.1},
+    "defi": {"name": "Défier la cour", "charge": -15, "risk": 0.55},
+    "influence": {"name": "Faire jouer ses relations", "charge": -20, "risk": 0.35}
+  },
+  "verdict": {"relaxeUnder": 30, "amendeUnder": 60},
+  "fine": {"perCharge": 25, "maxShare": 0.2},
+  "sentence": {"base": 300, "perCharge": 6, "max": 1200},
+  "prison": {
+    "inmates": 8, "guards": 3, "allyAt": 40, "phoneEvery": 240, "actCooldown": 20,
+    "acts": {
+      "parler": {"name": "Parler", "relation": 8, "respect": 1, "escape": 0},
+      "aider": {"name": "Rendre service", "relation": 18, "respect": 2, "escape": 0},
+      "defier": {"name": "Tenir tête", "relation": -20, "respect": 10, "escape": 0},
+      "travailler": {"name": "Travailler", "relation": 0, "respect": 3, "escape": 0},
+      "telephoner": {"name": "Appeler l'équipe", "relation": 0, "respect": 0, "escape": 0},
+      "recruter": {"name": "Recruter", "relation": 0, "respect": 0, "escape": 0},
+      "preparer_evasion": {"name": "Préparer une évasion", "relation": 0, "respect": 0, "escape": 15},
+      "s_evader": {"name": "S'évader", "relation": 0, "respect": 0, "escape": 0}
+    },
+    "recruitAt": 60, "workOff": 20, "escapeAt": 60,
+    "escape": {"chance": 0.35, "perPoint": 0.006, "addedTime": 240, "heat": 80, "fugitive": 900}
+  }
+}

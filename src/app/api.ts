@@ -2,8 +2,9 @@
  * Contrat entre `src/main.ts`, le rendu, l'interface et le son.
  * Propriétaire : integrateur (rédigé par architecte en vague 0).
  */
-import type {
-  Cell, Command, EntityId, GameEvent, GameState, MapDef, OfflineReport, Vec2,
+import {
+  MAP_FILTER_IDS,
+  type Cell, type Command, type EntityId, type GameEvent, type GameState, type MapDef, type MapFilterId, type OfflineReport, type Vec2,
 } from '../core/types';
 import type { SaveInfo } from '../save';
 import type { KeyMap } from './keys';
@@ -28,6 +29,24 @@ export interface ViewState {
 export const UI_SCALES = ['petite', 'moyenne', 'grande'] as const;
 export type UiScale = (typeof UI_SCALES)[number];
 
+/** V4. Réglages des cartes, mémorisés hors de la partie. Écrits par `ui/map/`. */
+export interface MapSettings {
+  size: UiScale;
+  /** Mini-carte masquée. */
+  hidden: boolean;
+  /** Nord toujours en haut, sinon la mini-carte tourne avec la caméra. */
+  northUp: boolean;
+  /** Ouvrir la grande carte met en pause. */
+  pause: boolean;
+  /** Vrai : affiché. */
+  filters: Record<MapFilterId, boolean>;
+}
+
+export const DEFAULT_MAP: MapSettings = {
+  size: 'moyenne', hidden: false, northUp: false, pause: true,
+  filters: Object.fromEntries(MAP_FILTER_IDS.map((id) => [id, true])) as MapSettings['filters'],
+};
+
 export interface Settings {
   /** 0 à 1. */
   masterVolume: number;
@@ -39,6 +58,8 @@ export interface Settings {
   uiScale: UiScale;
   /** V3. Touches du contrôle direct, voir `app/keys.ts`. */
   keys: KeyMap;
+  /** V4. À changer en entier : `updateSettings({ map: { ...settings.map, hidden: true } })`. */
+  map: MapSettings;
 }
 
 /** Ce que l'écran sous la souris désigne. */

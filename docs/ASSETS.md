@@ -52,6 +52,20 @@ Rien n'est à refaire. Les 14 modules de pièces sont assemblés par le code (`s
 - Réutilisés sans changement : `lit`, `etabli`, `bureau_chef`, `classeur`, `coffre_fort`, `comptoir`, `rayon`, `armoire_outils`, `caisse_butin`, `sac_butin` (sac simple). Voitures à vendre : `voiture_a`, `voiture_b`, `voiture_c`, `voiture_luxe` et les deux nouvelles.
 - Poids : 9,1 Mo de modèles aujourd'hui. 1,5 Mo au plus pour la V3, dont 15 Ko par meuble, 80 Ko par voiture, 250 Ko par personnage. Le premier chargement reste sous 20 Mo.
 
+## À faire pour la V4
+Aucun bâtiment, donc rien pour `blender-ville`. Commissariat, tribunal et prison sont des pièces assemblées par le code (`world.civicLayout`) : murs, sols et portes sont dessinés par le rendu, seuls les meubles se modélisent. Dimensions, budgets et nœuds : listes plus bas.
+
+| Agent | Ordre de livraison |
+|---|---|
+| `blender-interieurs` | 1. prison : `grille_cellule`, `porte_grille`, `lit_superpose`, `sanitaire_cellule`, `table_refectoire`, `telephone_mural`, `poste_controle` 2. tribunal : `tribune_juge`, `barre_temoin`, `banc_public`, `table_avocat` 3. commissariat : `comptoir_accueil`, `bureau_police`, `tableau_enquete`, `table_interrogatoire`, `banc_garde` 4. `vitre_parloir`, `banc_muscu`, `etabli_prison`, `casier_prison` |
+| `blender-objets` | 1. `ambulance`, puis `brancard`, `corps_couvert`, `ruban_police`, `piquet_ruban` 2. `fleurs`, `scelle_porte`, `boite_lettres`, `verre_brise`, `douille` 3. `depanneuse`, `camion_pompiers` 4. `repere_indice`, `mallette_technique`, `avis_recherche` |
+| `blender-personnages` | 1. `secouriste_1`, `inspecteur_1` 2. `gardien_1`, `detenu_1`, `detenu_2` 3. `technicien_1`, `avocat_1`, `pompier_1` |
+
+- **Modèle absent** : un meuble, un véhicule ou un objet devient une boîte à ses dimensions, le jeu ne plante pas. Un personnage absent serait invisible : `enemies.json` garde donc un modèle existant. À la livraison, demander à `equilibrage` de changer `models` dans `enemies.json` : `secouriste` -> `secouriste_1`, et ainsi de suite, `detenu` -> `detenu_1` et `detenu_2`.
+- **Réutilisés** : `lit`, `classeur`, `bureau_chef`, `voiture_police`, `camionnette`. La voiture emportée par la dépanneuse est la voiture du jeu, posée sur `plateau`.
+- Sobre : ni sang visible sur les modèles, ni croix ou insigne réel, ni texte lisible.
+- **Poids** : 1,5 Mo au plus pour la V4, dont 15 Ko par meuble, 80 Ko par véhicule, 250 Ko par personnage. Meubles et personnages de prison se chargent à l'entrée du lieu, pas au départ.
+
 ## Animations
 Clips du pack : table de correspondance dans `assets-src/personnages/LISEZMOI.md`. Les noms d'origine sont gardés dans `animations_m` et `animations_f`. Les clips à créer s'appellent exactement `crouch` (boucle), `reload` (une fois), `carry` (marche en portant un homme, boucle), sur les os d'origine.
 
@@ -204,6 +218,18 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `outil_pied_de_biche` | 0 × 0 | 0,08 × 0,08 × 0,7 | 150 | aucune | - | Origine à la poignée, bout vers +Z, comme une arme. |
 | `outil_perceuse` | 0 × 0 | 0,12 × 0,25 × 0,35 | 250 | aucune | - | Origine à la poignée, mèche vers +Z, comme une arme. |
 | `trousse_crochets` | 0 × 0 | 0,2 × 0,05 × 0,12 | 120 | aucune | - | Petite trousse roulée, tenue en main. |
+| `ruban_police` | 0 × 0 | 2 × 1,05 × 0,05 | 60 | aucune | - | Section de ruban de 2 m, bandes claires, sans texte lisible. Le rendu l'étire entre deux `piquet_ruban`. |
+| `piquet_ruban` | 0 × 0 | 0,3 × 1,1 × 0,3 | 80 | aucune | - | Piquet sur socle. |
+| `brancard` | 1 × 2 | 0,7 × 1 × 2 | 350 | aucune | `corps` | Brancard roulant. `corps` = vide où le rendu allonge le blessé ou pose `corps_couvert`. |
+| `corps_couvert` | 0 × 0 | 0,6 × 0,35 × 1,9 | 150 | aucune | - | Forme allongée sous un drap clair. Ni visage, ni sang. |
+| `fleurs` | 0 × 0 | 0,6 × 0,45 × 0,5 | 200 | aucune | `neon` | Bouquets et deux bougies émissives au pied d'un mur. |
+| `scelle_porte` | 0 × 0 | 0,9 × 0,3 × 0,03 | 40 | aucune | - | Bande de scellé, posée par le rendu en travers d'une porte. |
+| `repere_indice` | 0 × 0 | 0,15 × 0,18 × 0,12 | 30 | aucune | - | Petit chevalet jaune des relevés, sans chiffre. Instancié. |
+| `mallette_technique` | 0 × 0 | 0,45 × 0,35 × 0,2 | 120 | aucune | - | Mallette ouverte de l'équipe technique. |
+| `douille` | 0 × 0 | 0,06 × 0,02 × 0,02 | 12 | aucune | - | Douille, posée par poignées. Instanciée. |
+| `verre_brise` | 0 × 0 | 0,9 × 0,03 × 0,5 | 60 | aucune | - | Éclats au sol sous une fenêtre. |
+| `boite_lettres` | 0 × 0 | 0,4 × 1,15 × 0,35 | 150 | aucune | `courrier` | Boîte aux lettres sur pied. `courrier` = maillage séparé, journaux et lettres qui débordent, caché par défaut. |
+| `avis_recherche` | 0 × 0 | 0,3 × 0,42 × 0,02 | 20 | aucune | - | Affiche : silhouette grise, lignes illisibles. Collée par le rendu sur un mur ou un lampadaire. |
 
 **Armes** (fichiers `objets/<identifiant>.glb`)
 
@@ -234,6 +260,9 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `fourgon_intervention` | 3 × 6 | 2,2 × 2,7 × 5,8 | 2000 | haute | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `porte_arriere`, `siege_1`, `siege_2`, `siege_3`, `siege_4`, `siege_5`, `siege_6` | Fourgon noir de l'unité d'intervention, rampe lumineuse, sans logo réel. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 | `voiture_sport` | 2 × 5 | 2 × 1,2 × 4,5 | 2000 | basse | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Sportive basse inventée, deux portes, aileron discret. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 | `voiture_tout_terrain` | 2 × 5 | 2 × 1,9 × 4,7 | 2000 | haute | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Gros tout-terrain inventé, haut, galerie de toit. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `ambulance` | 3 × 6 | 2,2 × 2,6 × 5,8 | 2000 | haute | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `porte_arriere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Ambulance inventée : caisse blanche, bande menthe, rampe lumineuse émissive, sans croix ni logo réel. `porte_arriere` = maillage séparé. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `camion_pompiers` | 3 × 8 | 2,4 × 3,1 × 7,8 | 2000 | haute | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Camion de pompiers : rouge sombre, échelle repliée sur le toit, rampe lumineuse. Avenues et rues larges. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `depanneuse` | 3 × 7 | 2,2 × 2,5 × 6,6 | 2000 | haute | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `plateau`, `siege_1`, `siege_2` | Dépanneuse à plateau, orange passé, gyrophares. `plateau` = vide où le rendu pose la voiture emportée. `gyro_bleu` et `gyro_rouge` y sont orange. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 
 ### personnages (`blender-personnages`)
 
@@ -275,6 +304,14 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `joueur_ville` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Personnage du joueur : même visage et même carrure dans les trois tenues. Blouson de cuir, jean, baskets. Squelette m, dérivé des sources fournies. Arme sur l'os `Wrist.R`. |
 | `joueur_sombre` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Personnage du joueur : même visage et même carrure dans les trois tenues. Bonnet, sweat noir, gants. Squelette m, dérivé des sources fournies. Arme sur l'os `Wrist.R`. |
 | `joueur_costume` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Personnage du joueur : même visage et même carrure dans les trois tenues. Costume gris, col ouvert, manteau long. Squelette m, dérivé des sources fournies. Arme sur l'os `Wrist.R`. |
+| `secouriste_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette f. Recoloration de `passante_2`. Combinaison blanche et `rouge_fonce`, bandes claires, sac dans le dos. Sans croix. Arme sur l'os `Wrist.R`. |
+| `pompier_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `passant_docker`. Veste sombre à bandes jaunes, casque. Arme sur l'os `Wrist.R`. |
+| `technicien_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `passant_2`. Combinaison blanche à capuche, gants, mallette peinte dans la main gauche. Arme sur l'os `Wrist.R`. |
+| `inspecteur_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `passant_2`. Imperméable `tissu_beige` ouvert, cravate desserrée, sans uniforme. Arme sur l'os `Wrist.R`. |
+| `avocat_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette f. Recoloration de `passante_chic`. Tailleur sombre, robe d'avocate sur le bras, dossier. Arme sur l'os `Wrist.R`. |
+| `gardien_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `policier_1`. Uniforme gris bleu, casquette, trousseau. À ne pas confondre avec la police. Arme sur l'os `Wrist.R`. |
+| `detenu_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `passant_3`. Tenue de prison unie, orange passé, sans numéro lisible. Arme sur l'os `Wrist.R`. |
+| `detenu_2` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `frappe_1`. Même tenue, manches retroussées, tatouages abstraits. Arme sur l'os `Wrist.R`. |
 
 **Animations** (fichiers `personnages/<identifiant>.glb`)
 
@@ -321,3 +358,23 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `boitier_alarme` | 0 × 0 | 0,25 × 0,35 × 0,08 | 60 | aucune | `neon` | Boîtier mural, voyant émissif. Accroché par le rendu à 1,4 m près de la porte. |
 | `radio` | 0 × 0 | 0,35 × 0,2 × 0,15 | 100 | aucune | `neon` | Petit poste, posé par le rendu sur un meuble bas. Cadran émissif. |
 | `porte_interieure` | 1 × 1 | 0,95 × 2,1 × 0,1 | 60 | aucune | - | Battant seul, charnière à son origine, au bord gauche. Le rendu l'ouvre à 100 degrés. |
+| `comptoir_accueil` | 3 × 1 | 2,9 × 1,15 × 0,8 | 400 | basse | `neon` | Commissariat, accueil. Vitre basse, sonnette, lampe. Face public vers +Z. |
+| `bureau_police` | 2 × 1 | 1,6 × 1,2 × 0,8 | 400 | basse | `neon` | Bureau d'inspecteur : écran émissif, tasses, piles de dossiers. Face vers +Z. |
+| `tableau_enquete` | 2 × 1 | 1,9 × 1,9 × 0,4 | 300 | haute | - | Panneau sur pieds, photos et fils rouges, sans texte lisible. Face vers +Z. |
+| `table_interrogatoire` | 2 × 2 | 1,5 × 0,8 × 1,7 | 300 | basse | - | Table nue et deux chaises face à face, lampe au-dessus non comprise. |
+| `banc_garde` | 2 × 1 | 1,9 × 0,5 × 0,5 | 150 | basse | - | Banc métallique fixé au mur, dos vers -Z. Garde à vue, attente, parloir. |
+| `grille_cellule` | 1 × 1 | 1 × 2,2 × 0,12 | 200 | aucune | - | Panneau de barreaux d'une case, posé en ligne pour fermer une cellule. On voit à travers. La grille de jeu le compte comme un mur bas. |
+| `porte_grille` | 1 × 1 | 0,95 × 2,2 × 0,12 | 200 | aucune | - | Battant de barreaux, charnière à son origine, au bord gauche, comme `porte_interieure`. |
+| `tribune_juge` | 4 × 2 | 3,8 × 2 × 1,8 | 400 | haute | - | Estrade du juge, bois sombre, trois fauteuils hauts, balance sculptée. Face vers +Z. |
+| `barre_temoin` | 1 × 1 | 0,95 × 1,1 × 0,9 | 200 | basse | - | Barre arrondie, face vers +Z. |
+| `banc_public` | 3 × 1 | 2,9 × 1 × 0,7 | 250 | basse | - | Banc d'église à dossier, face vers +Z. Répété par `InstancedMesh`. |
+| `table_avocat` | 2 × 1 | 1,9 × 0,85 × 0,8 | 250 | basse | - | Table et chaise, dossiers empilés. Face vers +Z. |
+| `lit_superpose` | 1 × 2 | 0,95 × 1,75 × 1,95 | 300 | haute | - | Lits superposés en métal, tête vers -Z. |
+| `sanitaire_cellule` | 1 × 1 | 0,9 × 1,1 × 0,8 | 250 | basse | - | Cuvette et lavabo en inox, un seul bloc. Dos vers -Z. |
+| `table_refectoire` | 3 × 2 | 2,9 × 0,8 × 1,8 | 350 | basse | - | Longue table et deux bancs soudés. |
+| `telephone_mural` | 1 × 1 | 0,5 × 1,6 × 0,35 | 150 | aucune | `neon` | Téléphone à pièces sur colonne, voyant émissif. Dos vers -Z. |
+| `vitre_parloir` | 2 × 1 | 1,9 × 2 × 0,7 | 300 | haute | - | Tablette, vitre et combinés des deux côtés. |
+| `banc_muscu` | 1 × 2 | 1 × 1,2 × 1,8 | 300 | basse | - | Banc et haltères, cour. |
+| `etabli_prison` | 2 × 1 | 1,9 × 1 × 0,9 | 300 | basse | - | Établi d'atelier boulonné, outils peints au mur non compris. |
+| `casier_prison` | 1 × 1 | 0,8 × 1,9 × 0,5 | 150 | haute | - | Deux casiers métalliques. Dos vers -Z. |
+| `poste_controle` | 3 × 2 | 2,8 × 2,2 × 1,8 | 400 | haute | `neon` | Guérite vitrée du gardien, pupitre et écrans émissifs. Face vers +Z. |

@@ -10,9 +10,12 @@ import { ACTIONS, MISSIONS, PLAYER, TRAFFIC, VEHICLES } from '../../data';
 import { checkCityCommand } from '../city';
 import { checkCarry, checkHeal } from '../combat/aid';
 import { checkEconomyCommand } from '../economy';
+import { contractInteractions } from '../contracts';
+import { crimeInteractions } from '../crime';
+import { justiceInteractions } from '../justice';
 import { npcInteractions } from '../npc';
 import { propertyInteractions } from '../property';
-import { cellCenter, distance, inRect, isActive, rectCenter, rectDistance } from '../query';
+import { V4_OPEN, cellCenter, distance, inRect, isActive, rectCenter, rectDistance } from '../query';
 import { bodyDistance, checkVehicleOrder } from '../traffic';
 import {
   BUSINESS_IDS, VEHICLE_IDS,
@@ -55,6 +58,7 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
     }
     bodies(state, map, unit, add);
     found.push(...homeInteractions(state).filter((i) => i.command.type !== 'scout_home' || i.command.homeId === null), ...npcInteractions(state), ...propertyInteractions(state));
+    if (V4_OPEN) found.push(...crimeInteractions(state), ...justiceInteractions(state), ...contractInteractions(state));
     watchable(state, map, unit, add);
     for (const service of map.services) {
       if (distance(unit.pos, service.pos) <= REACH) for (const o of serviceOffers(state, service)) add(o.id, o.label, service.pos, o.command, o.reason);

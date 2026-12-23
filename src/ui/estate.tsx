@@ -141,7 +141,8 @@ function Property({ s, def }: { s: GameState; def: PropertyDef }) {
 }
 function Person({ t }: { t: Tenant }) {
   const kind = ESTATE.tenants[t.kind];
-  const notes = { tranquille: 'Paie un peu moins, ne pose pas de questions', exigeant: 'Paie plus, se plaint souvent', curieux: 'Remarque ce qui se passe' } as const;
+  const notes = { tranquille: 'Paie un peu moins, ne pose pas de questions', exigeant: 'Paie plus, se plaint souvent', curieux: 'Remarque ce qui se passe',
+    fauche: 'Paie bien, quand il paie', bavard: 'Parle à tout le monde, et entend tout', debrouillard: 'Paie peu, rend service' } as const;
   return <span class="grandit"><b>{t.name}</b> <small>{kind.name}. {notes[t.kind]}</small></span>;
 }
 function Tenancy({ s, id, p, rent, complaint }: { s: GameState; id: string; p: PropertyState; rent: number; complaint: number }) {

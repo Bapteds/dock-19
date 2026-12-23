@@ -3,6 +3,8 @@
  * `places` : lectures pures. `commands` : les 12 commandes. `tenants` : ce qui avance avec le temps. `interactions` : touche E.
  */
 import type { EstateState, MapDef, PropertyState, SimContext } from '../types';
+import { V4_OPEN } from '../query';
+import { stepTenancy } from './tenancy';
 import { emptied, stepEstate } from './tenants';
 
 export {
@@ -10,15 +12,18 @@ export {
 } from './places';
 export { applyPropertyCommand, checkPropertyCommand, seizeProperty } from './commands';
 export { propertyInteractions } from './interactions';
+/** V4. Squat par étapes, bail, services, agence. */
+export { agencyCommission, applyTenancyCommand, checkTenancyCommand } from './tenancy';
 
 export function newEstate(map: MapDef): EstateState {
   return {
     list: Object.fromEntries(map.properties.map((p): [string, PropertyState] => [p.id, emptied()])),
-    forSale: [], saleChangesAt: 0,
+    forSale: [], saleChangesAt: 0, agency: { active: false, since: 0 },
   };
 }
 
 /** Un pas, en dernier : loyers, humeur des locataires, squat, offres du concessionnaire. */
 export function stepProperty(ctx: SimContext): void {
   stepEstate(ctx);
+  if (V4_OPEN) stepTenancy(ctx);
 }

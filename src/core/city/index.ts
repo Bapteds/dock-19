@@ -4,22 +4,28 @@
  */
 import { CITY } from '../../data';
 import type { CityCommand, CityState, GameState, RejectReason, SimContext } from '../types';
+import { V4_OPEN } from '../query';
 import { leaveClash, stepClash } from './clash';
 import { PERIOD, RETRY, stepDismissed, townMission } from './common';
 import { applyAnswer, checkAnswer, leaveEvents, stepEvents, sweepEvents } from './events';
+import { stepClimate } from './climate';
 import { stepWeather } from './weather';
 
 export { weatherMult } from './weather';
 /** V3. Heure, nuit et lumière. */
-export { clockOf, days } from './clock';
+export { clockOf, days, nextHour } from './clock';
 /** V3. Foule et circulation selon l'heure, pluie et lumière du moment. */
 export { crowdDensity, daylightOf, rainOf, trafficDensity } from './rhythm';
+/** V4. Ciel, température, sol, abri. `skyOf` : tout d'un coup, pour le rendu, l'interface et le son. */
+export { dayPhase, needsShelter, skyOf, smellMult, temperatureOf, washRate } from './climate';
+/** V4. Journal et radio. */
+export { publishNews } from './news';
 
 /** `now` : heure de la partie, pour qu'une ancienne sauvegarde ne reçoive pas tout en retard d'un coup. */
 export function newCity(now: number): CityState {
   return {
-    weather: { current: 'pluie', next: 'pluie', changesAt: now + CITY.weather.duration[1] },
-    events: [], nextEventAt: now + CITY.events.firstDelay, clash: null, nextClashAt: now + CITY.clash.interval[1], memo: {},
+    weather: { current: 'pluie', next: 'pluie', changesAt: now + CITY.weather.duration[1], wet: 1 },
+    events: [], nextEventAt: now + CITY.events.firstDelay, clash: null, nextClashAt: now + CITY.clash.interval[1], news: [], memo: {},
   };
 }
 
@@ -51,6 +57,7 @@ export function stepCity(ctx: SimContext): void {
     return;
   }
   stepWeather(ctx);
+  if (V4_OPEN) stepClimate(ctx);
   if (mission && city.memo.sortie === undefined) {
     city.memo.sortie = mission.id;
     // Rien ne tombe sur l'équipe au moment où elle passe la porte.

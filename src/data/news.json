@@ -1,0 +1,15 @@
+{
+  "max": 20,
+  "delay": [30, 90],
+  "wrongChance": 0.2,
+  "names": {"journal": "Le Quotidien des Brumes", "radio": "Radio Quai"},
+  "titles": {
+    "crime": ["Un corps {lieu}", "Drame {lieu}"],
+    "disparition": ["{nom} n'est jamais rentré"],
+    "enquete": ["L'enquête avance {lieu}"],
+    "proces": ["Verdict au tribunal"],
+    "gang": ["Nuit agitée {lieu}"],
+    "ville": ["La ville ce matin"],
+    "deces": ["Les obsèques de {nom}"]
+  }
+}

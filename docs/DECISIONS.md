@@ -179,9 +179,44 @@
 ## V4, cadrage
 - La V3 est gardée sous l'étiquette Git `v3`, du même nom que sa branche : écrire `refs/tags/v3` ou `refs/heads/v3` pour les distinguer. La V4 se fait sur la branche `v4`.
 - V3 jugée jouable sur la partie de référence jouée en fin de V3 (ZQSD, cambriolage, blanchiment, bien acheté, équipe envoyée) et sur `npm run check`, relancé au départ de la V4.
-- Durées du document en jours de jeu : un jour dure 24 minutes réelles (V3). « 3 jours et plus » avant que la police force une porte = 72 minutes de jeu et plus.
+- Durées : celles qui suivent un crime sont en secondes de `time.now`, donc en minutes réelles de partie, pause exclue (décision de Baptiste, partie 2 bis). Sans témoin, un corps est trouvé en 3 à 9 minutes, et la police force la porte à 9 minutes. « Quelques jours » (scellés, fleurs, deuil) = 5 à 10 minutes. Le jour de 24 minutes, les horaires des habitants et les règles de la V3 en jours (maison qui se repose, racket) ne changent pas.
 - La mini-carte passe en bas à gauche, à 220 px. La vie, l'arme et l'argent, qui y étaient, se déplacent. La limite de 5 % de l'écran pour l'affichage en ville passe à 7 %, dont 4 % pour la mini-carte : le document fixe sa taille, et elle se masque et se réduit.
 - Le clic droit sur la carte faisait marcher le personnage tout seul. Il pose maintenant une destination ; Maj + clic droit garde l'ancien déplacement automatique.
 - La couleur d'accent est réservée à la flèche du joueur sur les cartes. Les commerces, biens et services prennent une autre teinte.
 - `src/ui/map.tsx` devient `src/ui/map/`, retiré à `dev-ui`. Les alertes de ville (`News`) et la jauge de réputation, qui y étaient rangées, reviennent à `dev-ui`.
 - `blender-ville` n'a pas de travail en V4 : pas de nouveau bâtiment, commissariat, tribunal et prison sont des intérieurs.
+
+## V4, contrats
+
+### Lieux publics
+- Commissariat, tribunal et prison se jouent dans la grille, à leur vraie place, comme les maisons de la V3. Pas de deuxième carte. Leurs données sont `map.civics`, séparées de `map.homes` : aucune ne se cambriole.
+- Commissariat dans l'immeuble `facade_1`, tribunal au pied de la tour `tour_a_0`, tous deux boulevard Lumière, avec leur porte à 4 m du milieu de la façade. L'immeuble garde ses logements : une seule grille y est ouverte à la fois.
+- Prison sur le bassin du port, face au Quai des Brumes. Ces cases sont de l'eau, donc déjà infranchissables : rien ne change pour la V3, et aucun bâtiment n'est à modéliser.
+- Commissariat et tribunal sont des scènes courtes, où la simulation attend un choix. La prison se joue librement. Pendant ces scènes, ni foule, ni circulation, ni police de rue ; les équipes envoyées continuent.
+
+### Trois sortes d'habitants
+- **400 habitants** (`npc/people/`) : nom, logement, métier, liens et journée sont calculés depuis une graine et l'heure, jamais sauvegardés. L'état ne garde que ce qui a changé : souvenirs, avis, mort, deuil. Quatre habitants mis à jour par pas.
+- **Les 65 de la V3** (`npc/residents.ts`) en font partie, avec les mêmes identifiants : souvenirs et maisons des parties V3 restent valables.
+- **La foule anonyme** (`crowd/`) complète le décor. Un habitant dehors et proche y prend la place d'un passant (`Walker.personId`), qui devient une unité seulement si on l'approche. Plafonds : 120 dans la scène, 30 unités comme en V3.
+
+### Recherche immédiate et enquête
+- La jauge de recherche punit ce qui est vu ou entendu sur le moment. L'enquête travaille plus tard, sur des indices. Un crime = un seul dossier.
+- Un crime qui a déjà fait monter la jauge (`heatPaid`) ne la fait plus jamais monter. Un corps qui a un dossier et qu'on trouve plus tard n'ajoute rien à la jauge : il appelle les secours et ouvre l'enquête. L'enquête ne fait jamais monter la jauge.
+- Arrêté sans dossier : choix de la V3, avocat ou peine. Arrêté avec un dossier : procès à la place, jamais les deux. Le jugement ferme ensemble tous les dossiers jugés, qui ne reviennent jamais.
+- Aucune condamnation ne prend plus de 20 % de la fortune totale (`economy.fortuneOf` : argent propre, sale, sur lui, et prix payé des biens).
+
+### Prestige
+- **Gardé :** 2 hommes avec leur niveau, 1 objet, les points de réputation, les améliorations achetées, le nombre de villes quittées.
+- **Perdu :** argent, biens, voitures, rues, business, planque, stocks, dossiers, contrats, relations, jalons et statistiques de la ville. Tout repart comme une partie neuve, plus dure de 20 % par ville quittée, 100 % au plus.
+- Condition de départ : 3 quartiers contrôlés et 10 biens. C'est un choix du joueur, jamais imposé.
+
+### Jour, nuit et météo
+- Le jour couvert et sombre de la V3 est remplacé par un vrai cycle : aube, journée, crépuscule, nuit. La nuit garde son style. Les missions du menu gardent leurs règles.
+- Trois temps de plus : dégagé, nuages, orage. Ils ne sont pas tirés tant que la V4 est fermée. Température et sol mouillé : `city.skyOf`.
+
+### Ouverture
+- `V4_OPEN` (`src/core/query.ts`) est à `false` : aucun tirage, aucun jalon, commandes refusées. La carte n'en dépend pas. Pour essayer avant l'ouverture : `npm run dev`, puis `/?v4`. Sans effet dans le jeu publié.
+- Une partie V3 garde toute la carte connue. Seule une partie neuve commence avec des quartiers à découvrir.
+- Un squat de la V3 devient un squat « aménagé » : mêmes effets, aucun travail à refaire.
+- Contrats ouverts après 3 cambriolages, sans jalon à demander : le premier doit arriver vers 30 minutes.
+- `src/core/combat/` n'a pas d'agent en V4 : rien n'y est prévu, `integrateur` seul y corrige un défaut.

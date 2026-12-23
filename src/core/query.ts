@@ -1,7 +1,7 @@
 /** Petites fonctions partagées par tous les modules : lecture de l'état, géométrie, identifiants. */
 import {
   BUSINESS_IDS, MILESTONE_IDS, PLAYER_ID, ROOM_IDS,
-  type BusinessId, type Cell, type CellRect, type Cost, type DistrictId, type EntityId, type Front, type GameState,
+  type BusinessId, type Cell, type CellRect, type CivicId, type Cost, type DistrictId, type EntityId, type Front, type GameState,
   type Item, type Man, type MapDef, type MilestoneId, type MissionState, type RelayDef, type RoomId, type StreetId,
   type Unit, type Vec2, type Vehicle,
 } from './types';
@@ -82,11 +82,23 @@ export function vehicleById(state: GameState, id: EntityId | null): Vehicle | nu
  * Tout s'ouvre dès que `getMap()` rend la ville entière.
  */
 export function content(map: MapDef): { businesses: readonly BusinessId[]; rooms: readonly RoomId[]; milestones: readonly MilestoneId[] } {
-  return map.id === 'ville' ? FULL : V1;
+  return map.id === 'ville' ? (V4_OPEN ? FULL : V3) : V1;
 }
-/** Jalons de la V3. À faux, ils sont cachés, donc impossibles à atteindre (docs/V3-CONSIGNES.md). */
-const V3_OPEN = true;
-const FULL = { businesses: BUSINESS_IDS, rooms: ROOM_IDS, milestones: V3_OPEN ? MILESTONE_IDS : MILESTONE_IDS.slice(0, 20) };
+/**
+ * Systèmes de la V4, sauf la carte (`nav`), ouverte dès la vague 2. À faux : aucune étape, commande refusée (`verrouille`), aucun
+ * jalon, aucun texte, aucun tirage. Seul `integrateur` passe la valeur à `true`, à la fin de la vague 3.
+ */
+export let V4_OPEN = false;
+/** Essais pendant la vague 3 : page de développement ouverte avec `?v4`, ou outils. Jamais dans le jeu. */
+export function openV4(open = true): void {
+  V4_OPEN = open;
+}
+/** V4. Lieu public où se joue la scène (`world.enterCivic`), null en ville et dans une mission du menu. */
+export function civicOf(state: GameState): CivicId | null {
+  return state.mission?.sortie?.civic ?? null;
+}
+const FULL = { businesses: BUSINESS_IDS, rooms: ROOM_IDS, milestones: MILESTONE_IDS };
+const V3 = { ...FULL, milestones: MILESTONE_IDS.slice(0, 35) };
 const V1 = { businesses: BUSINESS_IDS.slice(0, 2), rooms: ROOM_IDS.slice(0, 3), milestones: MILESTONE_IDS.slice(0, 8) };
 
 export function distance(a: Vec2, b: Vec2): number {

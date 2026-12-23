@@ -78,7 +78,7 @@ export function startSortie(
     sortie: {
       actionStartedAt: null, actions: [], notable: false, policeMet: false,
       fronts: Object.fromEntries(STREET_IDS.map((id) => [id, newFront()])) as Record<StreetId, StreetFront>,
-      shopId: null, vehicleId: null, dropoff: null, player, squad: null,
+      shopId: null, vehicleId: null, dropoff: null, player, squad: null, civic: null,
     },
     area: { cx: 0, cz: 0, w: map.width, d: map.depth }, exitZone: { ...base.homeZone }, captureZone: null,
     units: [], containers: [], props: [], fires: [], smokes: [], objectives: [],

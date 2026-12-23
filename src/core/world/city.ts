@@ -8,12 +8,14 @@ import {
   type AssetId, type BuildingPlacement, type CellKind, type CellRect, type ContainerKind, type DistrictDef, type GroundKind, type MapDef,
   type MapObject, type Pose, type QuarterTurn, type RelayDef, type ShopDef, type SiteDef, type SiteId, type StreetId, type WalkSpot,
 } from '../types';
+import { buildCivics } from './civics';
 import { buildEstate } from './estate';
 import { DECOR, FACADES, INTERIORS, PARKED } from './decor';
 import { BANLIEUE, V1_STREETS } from './map';
 import { CITY_SIZE, DISTRICT_PLAN, LANDMARKS, SHOP_PLAN, SITE_PLAN, STREET_PLAN, WATER, type NewStreetId } from './plan';
 import { buildRoads, layLamps, layLights, layRoads } from './roads';
 import { newStreet } from './streets';
+import { buildEntrances, buildWays } from './ways';
 
 const { width: W, depth: D } = CITY_SIZE;
 const NEW_STREETS = Object.keys(STREET_PLAN) as NewStreetId[];
@@ -221,6 +223,8 @@ export const CITY: MapDef = {
   },
   heist, hideout: BANLIEUE.hideout, districts, relays, sites, shops, roads: buildRoads(), water: WATER.map((r) => ({ ...r })),
   walkSpots: buildWalkSpots(),
-  homes: [], properties: [], services: [],
+  homes: [], properties: [], services: [], ways: buildWays(), entrances: [], civics: [],
 };
 Object.assign(CITY, buildEstate(CITY));
+CITY.civics = buildCivics(CITY);
+CITY.entrances = buildEntrances(CITY);

@@ -35,6 +35,8 @@ const LAMPS: Record<'rouge' | 'orange' | 'vert', Rgb> = { rouge: [5, 0.3, 0.16],
 /** Réglages d'image de chaque temps : nappe de brume, voile général. */
 const SKY: Record<WeatherId, { mist: number; haze: number }> = {
   pluie: { mist: 1, haze: 0 }, averse: { mist: 1.1, haze: 0.05 }, brume: { mist: 2, haze: 0.26 }, accalmie: { mist: 0.7, haze: 0 },
+  // V4, à régler par dev-rendu.
+  degage: { mist: 0.2, haze: 0 }, nuages: { mist: 0.4, haze: 0 }, orage: { mist: 1.2, haze: 0.06 },
 };
 /** De la pluie de la simulation (0,6 : pluie, 1 : averse) à celle de l'image, 1 pour une pluie ordinaire. */
 const rainDrawn = (r: number): number => (r <= 0.6 ? r / 0.6 : 1 + (r - 0.6) * 1.75);

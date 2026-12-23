@@ -22,6 +22,10 @@ const SKIES: Record<WeatherId, Sky> = {
   brume: { rain: 0.12, drops: 0.35, downpour: 0, wind: 0.2, storm: 0, fog: 1 },
   // Il ne pleut plus : les gouttières s'égouttent encore.
   accalmie: { rain: 0, drops: 0.28, downpour: 0, wind: 0.5, storm: 0.1, fog: 0 },
+  // V4, à régler par dev-son.
+  degage: { rain: 0, drops: 0, downpour: 0, wind: 0.2, storm: 0, fog: 0 },
+  nuages: { rain: 0, drops: 0, downpour: 0, wind: 0.4, storm: 0, fog: 0 },
+  orage: { rain: 1.2, drops: 1.2, downpour: 1, wind: 1, storm: 8, fog: 0 },
 };
 function skyOf(state: GameState | null): Sky {
   if (!state) return SKIES.pluie;

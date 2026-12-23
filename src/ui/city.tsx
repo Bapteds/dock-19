@@ -9,7 +9,9 @@ import { ride } from './cars';
 import { manLine } from './hideout';
 import { Icon, Portrait } from './icons';
 import { businessAt, shopAt } from './income';
-import { keyNames, togglePause } from './input';
+import { hero, isDirectView, spotted } from './direct';
+import { togglePause } from './input';
+import { keyLabel, keyNames } from './keyboard';
 import { openPauseMenu } from './menu';
 import { recenter, selected, send, team } from './orders';
 import { Amounts, Bar, Button, Plaque, confirmModal, whyNot } from './parts';
@@ -41,8 +43,8 @@ export function HudButtons() {
   const label = `Recentrer sur l'équipe (${keyNames.KeyL})`;
   return (
     <>
-      <button type="button" class="rond" aria-label={label} title={label} onClick={() => { store.sound('clic'); recenter(); }}><Icon id="recentrer" /></button>
-      <button type="button" class="rond" aria-label="Pause (Espace)" onClick={togglePause}><Icon id="pause" /></button>
+      {!isDirectView(store.api.getState()!) && <button type="button" class="rond" aria-label={label} title={label} onClick={() => { store.sound('clic'); recenter(); }}><Icon id="recentrer" /></button>}
+      <button type="button" class="rond" aria-label={`Pause (${keyLabel('pause')})`} onClick={togglePause}><Icon id="pause" /></button>
       <button type="button" class="rond" aria-label="Menu (Échap)" onClick={openPauseMenu}><Icon id="menu" /></button>
     </>
   );
@@ -56,7 +58,7 @@ export function Stroll() {
         <Plaque tone={store.api.getState()!.streets[m.streetId].owner === 'joueur' ? 'equipe' : 'gang'} small>{STREETS[m.streetId].name}</Plaque>
         <HudButtons />
       </header>
-      <p class={`etape seule ${m.stage}`}>{DISTRICTS[currentDistrict(store.api.getState()!)].name}. {alert ? 'En alerte' : 'Pas repérés'}</p>
+      <p class={`etape seule ${m.stage}`}>{DISTRICTS[currentDistrict(store.api.getState()!)].name}. {alert ? 'En alerte' : `Pas ${spotted(m, 'repéré')}`}</p>
       {!alert && store.api.getState()!.heist.done === 0 && currentDistrict(store.api.getState()!) === 'banlieue' && <p class="premiers-pas">Clic droit : marcher. Molette : voir plus loin. La flèche mène à l'épicerie, ton premier coup.</p>}
       <Bag m={m} />
     </div>
@@ -82,7 +84,7 @@ export function risk(m: MissionState): { text: string; urgent: boolean } | null 
 // --- Boutons du lieu ---------------------------------------------------------------------
 
 /** Rentre tout de suite, sauf s'il y a quelque chose à perdre. */
-function goHome(m: MissionState): void {
+export function goHome(m: MissionState): void {
   const lost = leftBehind(m);
   const acting = m.sortie!.actionStartedAt !== null;
   const leave = () => store.dispatch({ type: 'extract' });
@@ -131,7 +133,7 @@ function Home({ s, m, relay }: { s: GameState; m: MissionState; relay: boolean }
   const chosen = selected();
   const names = chosen.length === 1 ? chosen[0]!.name.split(' ')[0] : `${chosen.length} hommes`;
   const home = { type: 'send_home', unitIds: chosen.map((u) => u.id) } as const;
-  const some = chosen.length > 0 && chosen.length < standing.length && chosen.every((u) => inRect(u.pos, m.exitZone));
+  const some = chosen.length > 0 && chosen.length < standing.length && !chosen.includes(hero()!) && chosen.every((u) => inRect(u.pos, m.exitZone));
   const lost = leftBehind(m).length;
   return (
     <Spot name={relay ? ACTIONS.relais.name : 'Planque'} tone="equipe" note={some ? 'Un homme renvoyé ne ressort pas de cette balade' : ''}>
@@ -298,8 +300,8 @@ function Delivery({ s, m }: { s: GameState; m: MissionState }) {
 
 // --- En voiture ---------------------------------------------------------------------------
 
-/** Tableau de bord : carrosserie, places, et si la police reconnaît la voiture. */
-export function Dashboard() {
+/** Tableau de bord, sans les places avec `bare` : carrosserie, places, et si la police reconnaît la voiture. */
+export function Dashboard({ bare = false }: { bare?: boolean }) {
   const m = useMission(() => {
     const r = ride();
     if (!r) return '';
@@ -319,14 +321,14 @@ export function Dashboard() {
         {v.burnLeft !== null ? <b class="moins">Elle brûle, descends ! <span class="chiffre">{Math.ceil(v.burnLeft)} s</span></b>
           : <><span class="homme-ligne"><small class="doux">Carrosserie</small><b class={`chiffre ${low ? 'moins' : ''}`}>{Math.ceil(v.hp)}<small>/{data.hp}</small></b></span><Bar value={v.hp} max={data.hp} tone={low ? 'danger' : 'vie'} label="Carrosserie" /></>}
       </div>
-      <ol class="sieges" aria-label={`Places : ${v.seats.filter((x) => x !== null).length} sur ${v.seats.length}`}>
+      {!bare && <ol class="sieges" aria-label={`Places : ${v.seats.filter((x) => x !== null).length} sur ${v.seats.length}`}>
         {v.seats.map((id, i) => {
           const u = men.find((x) => x.id === id);
           return <li key={i} class={u ? 'pris' : ''} title={u ? `${u.name}${i ? '' : ', au volant'}` : i ? 'Place libre' : 'Volant libre'}>{i === 0 && <Icon id="volant" />}{u && team(m).indexOf(u) + 1}</li>;
         })}
-      </ol>
+      </ol>}
       <b class="chiffre vitesse">{Math.round(Math.abs(v.speed) * 3.6)}<small>km/h</small></b>
-      {v.burnLeft !== null && <Button kind="plein" icon="descendre" shortcut="P" onClick={() => send(men, { type: 'descendre' })}>Descendre</Button>}
+      {v.burnLeft !== null && <Button kind="plein" icon="descendre" shortcut={bare ? keyLabel('agir') : 'P'} onClick={() => send(men, { type: 'descendre' })}>Descendre</Button>}
     </div>
   );
 }

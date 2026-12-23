@@ -107,6 +107,11 @@ export function addItem(ctx: SimContext, item: Item): void {
   ctx.emit({ type: 'item_gained', item });
 }
 
+/** Perdu pour de bon : l'arme en main d'un personnage qu'on emmène à l'hôpital. Ceux qui le portaient sont déjà vidés. */
+export function loseItem(ctx: SimContext, itemId: EntityId): void {
+  delete ctx.state.items[itemId];
+}
+
 export function countWeapons(state: GameState): number {
   return Object.values(state.items).filter((item) => item.slot === 'arme').length;
 }

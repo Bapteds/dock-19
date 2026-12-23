@@ -1,7 +1,7 @@
 /** Soins, stabilisation, relèvement, portage, fouille. */
-import { BONUSES, COMBAT } from '../../data';
+import { BONUSES, COMBAT, PLAYER } from '../../data';
 import { distance, headingTo } from '../query';
-import type { EntityId, MissionState, Order, RejectReason, SimContext, Unit } from '../types';
+import { PLAYER_ID, type EntityId, type MissionState, type Order, type RejectReason, type SimContext, type Unit } from '../types';
 import { chase, turnTo, type Gait } from './move';
 import { clearAct, endOrder, failOrder, findUnit, interruptAct, isQuiet, mem, setAct } from './state';
 
@@ -12,11 +12,12 @@ export function hasKit(u: Unit): boolean {
 /**
  * Sans trousse : on stabilise, ou on panse un saignement. Avec : on rend de la vie, on efface les blessures
  * et on relève un homme à terre, une utilisation à chaque fois.
+ * Le personnage du joueur, lui, se relève d'un seul geste, même sans trousse : sinon la sortie serait finie pour lui.
  */
 export function checkHeal(u: Unit, t: Unit | null): RejectReason | null {
   if (!t || (t.life !== 'actif' && t.life !== 'a_terre')) return 'introuvable';
   if (t.faction !== u.faction || t.carriedBy !== null || t.vehicleId !== null) return 'inutile';
-  if (t.life === 'a_terre') return !t.stabilized || hasKit(u) ? null : 'inutile';
+  if (t.life === 'a_terre') return !t.stabilized || hasKit(u) || t.manId === PLAYER_ID ? null : 'inutile';
   if (t.bleeding > 0) return null;
   const hurt = t.hp < t.stats.maxHp || t.wounds.jambe + t.wounds.bras + t.wounds.torse > 0;
   return hurt && hasKit(u) ? null : 'inutile';
@@ -45,7 +46,7 @@ export function execHeal(ctx: SimContext, m: MissionState, u: Unit, targetId: En
 
   const memo = mem(u);
   const mods = u.stats.mods;
-  const stabilizing = t.life === 'a_terre' && !t.stabilized;
+  const stabilizing = t.life === 'a_terre' && !t.stabilized && t.manId !== PLAYER_ID;
   if (memo.act !== 'soigne') {
     const base = stabilizing ? H.stabilizeTime : H.healTime;
     const duration = base / ((1 + mods.soin) * (1 + H.skillSpeedPerLevel * u.stats.skills.debrouille));
@@ -70,9 +71,10 @@ export function execHeal(ctx: SimContext, m: MissionState, u: Unit, targetId: En
   if (kit) u.accessoryUses--;
   t.bleeding = 0;
   if (t.life === 'a_terre') {
-    const fraction = u.stats.uniques.includes('miracle') ? BONUSES.uniques.miracle.value : COMBAT.down.revivedHpFraction;
+    const fraction = !kit ? PLAYER.hospital.raisedHp : u.stats.uniques.includes('miracle') ? BONUSES.uniques.miracle.value : COMBAT.down.revivedHpFraction;
     t.life = 'actif';
     t.stabilized = false;
+    t.downTimeLeft = null;
     t.hp = t.stats.maxHp * fraction;
     t.action = 'repos';
     mem(t).dangerUntil = 0;

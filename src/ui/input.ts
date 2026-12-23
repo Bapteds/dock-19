@@ -1,9 +1,14 @@
-/** Souris et clavier. La souris n'est écoutée que sur le canvas : un clic sur un panneau n'arrive jamais ici. */
+/**
+ * Souris et clavier. La souris n'est écoutée que sur le canvas : un clic sur un panneau n'arrive jamais ici.
+ * Personnage en ville et jeu lancé : tout passe par `direct.ts`. Sinon, les ordres : ce fichier.
+ */
 import type { Frame, PickResult } from '../app/api';
 import { toCell } from '../core/query';
 import { checkCommand } from '../core/sim';
 import type { DriveInput, EntityId } from '../core/types';
 import { aboard, carAt, carById, isOurs, ride } from './cars';
+import { createDirect, hero } from './direct';
+import { actionFor, learnKey, readLayout } from './keyboard';
 import { ORDERS, intentAt, orderAt, recenter, select, selectAll, selectIndex, triggerOrder, type PendingId } from './orders';
 import { placeAt, sendTo } from './places';
 import { PANEL_ORDER, store } from './store';
@@ -20,7 +25,7 @@ export const pointer = { x: 0, y: 0, inside: false, pick: NOTHING };
  * Tout clic est ignoré pendant 0,7 s, puis tant que la souris n'a pas bougé. Le clavier répond toujours.
  */
 const GUARD_TIME = 700;
-const last = { x: 0, y: 0 };
+const last = { x: 0, y: 0, seen: false };
 let guard: { until: number; x: number; y: number } | null = null;
 export function guardClicks(): void {
   guard = { until: performance.now() + GUARD_TIME, ...last };
@@ -33,9 +38,6 @@ function guarded(): boolean {
   }
   return guard !== null;
 }
-
-/** Lettres réelles du clavier du joueur, pour les touches repérées par leur place. */
-export const keyNames: Record<string, string> = { KeyW: 'Z', KeyA: 'Q', KeyS: 'S', KeyD: 'D', KeyQ: 'A', KeyE: 'E', KeyL: 'L' };
 
 const IDLE: DriveInput = { throttle: 0, steer: 0, brake: false };
 /** Vrai tant qu'un conducteur est choisi : les touches de la caméra tiennent alors le volant. */
@@ -55,13 +57,9 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
   /** Planque : un homme sous la souris, un clic ouvre sa fiche. */
   let overMan = false;
 
-  const keyboard = (navigator as { keyboard?: { getLayoutMap?(): Promise<Map<string, string>> } }).keyboard;
-  keyboard?.getLayoutMap?.().then((map) => {
-    for (const code of Object.keys(keyNames)) keyNames[code] = map.get(code)?.toUpperCase() ?? keyNames[code]!;
-    for (const def of ORDERS) def.key = map.get(def.code)?.toUpperCase() ?? def.key;
-    store.notify();
-  }).catch(() => {});
+  readLayout();
 
+  const direct = createDirect(abort.signal, last, () => { held.clear(); drag = null; pointer.pick = NOTHING; });
   const inGame = () => store.local.screen === 'jeu' && api.getState() !== null;
   const phase = () => api.getState()?.phase;
   const pickAt = (e: MouseEvent): PickResult => {
@@ -100,7 +98,7 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
 
   const first = { signal: abort.signal, capture: true };
   let eaten = false;
-  addEventListener('pointermove', (e) => { last.x = e.clientX; last.y = e.clientY; guarded(); }, first);
+  addEventListener('pointermove', (e) => { last.x = e.clientX; last.y = e.clientY; last.seen = true; guarded(); }, first);
   addEventListener('pointerdown', (e) => {
     last.x = e.clientX;
     last.y = e.clientY;
@@ -119,6 +117,7 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
   canvas.addEventListener('pointerdown', (e) => {
     if (!inGame()) return;
     (document.activeElement as HTMLElement | null)?.blur?.();
+    if (view.control === 'direct') return;
     const camera = e.button === 1 || (e.button === 0 && phase() !== 'mission');
     if (camera) e.preventDefault();
     if (e.button === 2) {
@@ -198,9 +197,19 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
   addEventListener('blur', () => held.clear(), on);
   addEventListener('keyup', (e) => held.delete(e.code), on);
   addEventListener('keydown', (e) => {
+    learnKey(e);
     if (!inGame() || store.local.modals.length || phase() === 'bilan') return;
     const focus = document.activeElement;
     if (focus instanceof HTMLInputElement) return;
+    const outing = hero() !== null;
+    if (outing && !direct.track(e)) return;
+    if (outing && view.control === 'direct' && !store.local.mapOpen) {
+      const action = direct.keydown(e);
+      if (action === 'pause') togglePause();
+      else if (action === 'carte') toggleMap();
+      else if (e.code === 'Escape' && !e.repeat) openPauseMenu();
+      return;
+    }
     const fighting = phase() === 'mission';
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a') {
       e.preventDefault();
@@ -212,7 +221,10 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
     if (steering && e.code.startsWith('Arrow')) e.preventDefault();
     held.add(e.code);
     if (e.repeat) return;
-    if (e.code === 'Space') {
+    const action = actionFor(e);
+    // Hors de la ville, Tab passe d'un bouton à l'autre.
+    const map = action === 'carte' && (e.code !== 'Tab' || outing);
+    if (action === 'pause') {
       // Au clavier, Espace active le bouton visé ; sinon il commande toujours la pause.
       if (focus instanceof HTMLButtonElement && focus.matches(':focus-visible')) return;
       e.preventDefault();
@@ -229,7 +241,7 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
       else if (store.local.prep) store.set({ prep: null });
       else if (store.local.panel && !fighting) store.set({ panel: null });
       else openPauseMenu();
-    } else if (e.key.toLowerCase() === 'm') toggleMap();
+    } else if (map) { e.preventDefault(); toggleMap(); }
     else if (e.code === 'KeyQ') renderer.rotateCamera(-1);
     else if (e.code === 'KeyE') renderer.rotateCamera(1);
     else if (/^(Digit|Numpad)\d$/.test(e.code)) {
@@ -247,7 +259,9 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
   return {
     frame(frame, realDt) {
       if (!frame) { held.clear(); return; }
-      steer(frame);
+      direct.frame(frame, realDt);
+      if (view.control === 'direct') return;
+      if (hero(frame.state)) steering = false; else steer(frame);
       const step = steering ? 0 : PAN_SPEED * realDt;
       const dir = (...codes: string[]) => (codes.some((c) => held.has(c)) ? 1 : 0);
       const dx = dir('ArrowRight', 'KeyD') - dir('ArrowLeft', 'KeyA');
@@ -302,10 +316,13 @@ export function toggleMap(): void {
   const open = !store.local.mapOpen;
   store.sound(open ? 'ouvre' : 'ferme');
   store.set({ mapOpen: open });
+  // En ville avec le personnage, le jeu attend : on ne lit pas une carte en pleine rue.
+  if (open && hero()) store.holdPause(); else store.dropPause();
 }
 export function togglePause(): void {
   const state = store.api.getState();
   if (!state || state.phase === 'bilan') return;
+  if (store.local.mapOpen && hero()) { toggleMap(); return; }
   store.sound(state.time.paused ? 'ferme' : 'ouvre');
   store.dispatch({ type: 'set_paused', paused: !state.time.paused });
 }

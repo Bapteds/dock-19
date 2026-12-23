@@ -239,6 +239,40 @@ dialog::backdrop { background: rgb(5 7 10 / .68); }
 .lieu-boutons .bouton-ligne { white-space: nowrap; } .lieu-boutons .montants { margin-left: .3rem; } .compte-court { font-size: 1.35rem; color: var(--gang); }
 #ui .homme.rentre { padding: .2rem .38rem; } .rentre .portrait { display: none; } #ui .rentre .homme-tete kbd { position: static; } .rentre .homme-corps { flex-direction: row; align-items: center; } .rentre .homme-ligne { flex: 1; min-width: 0; }
 
+/* --- Ton personnage en ville --- */
+#ui.direct .etiquettes *, #ui.direct .reperes *, #ui.direct .mini, #ui.direct .bloc { pointer-events: none; }
+.perso { position: absolute; left: var(--bord); bottom: var(--bord); display: grid; grid-template-columns: minmax(0, 1fr); gap: .4rem; width: 19rem; }
+.perso-fiche { display: grid; gap: .5rem; padding: .55rem; background: var(--fond); border-radius: 2px; } .perso-fiche.danger { box-shadow: inset 0 0 0 2px var(--accent); }
+.perso-etat { display: flex; align-items: center; gap: .7rem; } .perso-etat .portrait { width: 4.1rem; height: 4.1rem; }
+.perso-corps { flex: 1; min-width: 0; display: grid; gap: .3rem; } .perso-corps .barre { height: .6rem; }
+.perso-vie { min-width: 2.2rem; font-size: 2.1rem; line-height: 1; }
+.perso-poches { gap: .7rem; font-size: 1.02rem; } .perso-poches > span { white-space: nowrap; } .perso-poches b { font-size: 1.35rem; line-height: 1; } .perso-poches .icone { margin-right: .3rem; color: var(--doux); }
+.perso-blessures { display: flex; flex-wrap: wrap; gap: .2rem .9rem; font-size: .9rem; } .perso-blessures .saigne { font-weight: 600; }
+.perso-armes { display: grid; gap: .4rem; }
+.perso-main { display: flex; align-items: baseline; justify-content: space-between; gap: .8rem; min-height: 2.1rem; } .perso-main > b { font: 600 1.25rem/1.1 var(--etroit); }
+.perso-main .chiffre { font-size: 1.3rem; line-height: 1; color: var(--doux); } .perso-main .chiffre b { font-size: 2.1rem; color: var(--texte); } .perso-main .peu b { color: var(--accent); } .perso-main kbd { margin-right: .5rem; vertical-align: .3rem; }
+.perso-recharge { display: grid; gap: .25rem; width: 7rem; align-self: center; } .perso-recharge small { color: var(--doux); line-height: 1; }
+.perso-armes ol { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: .25rem; }
+.perso-armes li { position: relative; display: grid; place-items: center; height: 2.5rem; background: var(--fond-2); border-radius: 2px; } .perso-armes li > .icone { width: 1.6rem; height: 1.6rem; }
+#ui .perso-armes li kbd { position: absolute; left: .2rem; top: .2rem; min-width: 0; padding: 0; background: none; border: 0; color: var(--doux); } .perso-armes li small { position: absolute; right: .25rem; bottom: .1rem; line-height: 1.1; color: var(--doux); }
+.perso-armes li.vide > .icone { opacity: .3; } #ui .perso-armes li.en-main { background: var(--texte); color: #0d0f14; } #ui .perso-armes li.en-main kbd { color: #4a515d; } .perso-armes li.en-main > .icone { opacity: 1; } .perso-armes li.a-part { margin-left: .35rem; }
+.perso-suite { display: grid; gap: .2rem; padding: .4rem .55rem !important; background: var(--fond); border-radius: 2px; } .perso-suite li { display: grid; grid-template-columns: 6rem 1fr auto; align-items: center; gap: .6rem; } .perso-suite li > b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .95rem; } .perso-suite small { color: var(--doux); } .perso-suite li:not(.actif) small { grid-column: 2 / -1; } #ui .perso-suite .moins { color: var(--accent); }
+#ui .perso .guide { padding-bottom: .6rem; }
+/* Entre la fiche et la carte. */
+.perso-centre { position: absolute; left: calc((100vw + 1rem) / 2); bottom: var(--bord); transform: translateX(-50%); display: flex; flex-direction: column; align-items: center; gap: .4rem; width: max-content; max-width: calc(100vw - 42rem); }
+.invite { display: flex; align-items: center; gap: .6rem; min-height: 2.6rem; padding: .35rem .9rem .35rem .5rem !important; background: var(--fond); border-radius: 2px; animation: arrive .12s ease-out; } .invite b { font-size: 1.1rem; line-height: 1.15; } .invite small { color: var(--doux); line-height: 1.15; }
+#ui .invite > kbd { font-size: 1.15rem; padding: .3em .5em; background: var(--accent); color: var(--sur-accent); border-color: #a52a48; } #ui .invite.refus > kbd { background: var(--fond-3); color: var(--doux); border-color: #11141a; } .invite.refus b { color: var(--doux); } #ui .invite.refus small { color: var(--texte); }
+.invite.occupe { padding-left: .9rem !important; } .invite .barre { width: 8rem; }
+.perso-terre { display: grid; justify-items: center; gap: .2rem; padding: .7rem 1.4rem .9rem; background: var(--fond); border: 2px solid var(--accent); border-radius: 3px; text-align: center; } .perso-terre h2 { color: var(--accent); } .perso-terre > .chiffre { font-size: 3rem; line-height: 1; } .perso-terre p { max-width: 22rem; font-weight: 600; }
+.pause span small { display: block; font-weight: 400; margin-top: .15rem; } .pause span small kbd { margin-right: .15rem; } .pause span small kbd + kbd, .pause small kbd:not(:first-child) { margin-left: .6rem; }
+.faits-suite { margin-left: auto; } .faits-temps { margin-left: auto; font-size: 1.5rem; line-height: 1; } .hopital-suite { margin-top: 1rem !important; }
+.armes-choix { align-items: stretch; } #ui .armes-choix button { position: relative; flex: 1 1 0; min-width: 0; display: grid; justify-items: center; gap: .2rem; padding: .55rem .2rem .4rem; background: var(--fond-2); border-radius: 2px; } #ui .armes-choix button:hover { background: var(--fond-3); }
+.armes-choix .icone { width: 1.9rem; height: 1.9rem; color: var(--rarete); } .armes-choix .vide .icone { opacity: .3; } .armes-choix small { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } #ui .armes-choix button kbd { position: absolute; left: .25rem; top: .25rem; background: none; border: 0; padding: 0; min-width: 0; color: var(--doux); } .armes-choix p { flex-basis: 100%; font-size: .92rem; }
+dialog .quartiers { padding: 0 0 1rem; }
+.touches { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2rem; margin-top: .6rem; } .touches section { display: grid; align-content: start; gap: 2px; margin-bottom: .6rem; } .touches h3 { margin-bottom: .3rem !important; }
+#ui .touches button { display: flex; align-items: center; justify-content: space-between; gap: 1rem; min-height: 1.6rem; padding: .05rem .6rem; background: var(--fond-2); border-radius: 2px; } #ui .touches button:hover { background: var(--fond-3); } #ui .touches .attend { box-shadow: inset 0 0 0 2px var(--accent); } .touches .attend b { color: var(--accent); } .touches kbd { margin-left: .3rem; }
+.touches-note { min-height: 1.4em; font-weight: 600; } .touches-note + .actions { margin-top: .6rem; }
+
 /* --- Coin de la carte --- */
 .coin { position: absolute; right: var(--bord); bottom: var(--bord); width: 18rem; display: grid; gap: .4rem; }
 .mini { pointer-events: auto; background: var(--fond); border-radius: 2px; overflow: hidden; }

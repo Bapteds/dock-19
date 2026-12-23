@@ -232,7 +232,7 @@ export class Director {
       case 'reload_started': return this.onReload(e, state);
       case 'reload_finished': return this.at(e.weapon === 'fusil_pompe' ? 'pompe' : e.weapon === 'revolver' ? 'barillet' : e.weapon === 'precision' ? 'verrou' : 'culasse', e.pos);
       case 'melee': {
-        this.excite(0.08);
+        if (e.targetId !== null) this.excite(0.08);
         if (e.weapon === 'couteau') return e.hit ? this.at('coup_couteau', e.targetPos) : this.at('souffle_lame', e.pos);
         if (!e.hit) return this.at('souffle_batte', e.pos);
         if (e.weapon === 'batte') this.at('souffle_batte', e.pos, { gain: 0.6 });

@@ -6,7 +6,7 @@
 import { TICK_DT, type GameState, type MapDef, type PlayerIntent, type Pose, type Vec2 } from '../types';
 import { angleDelta } from '../query';
 import { isWalkable } from '../world';
-import { isDirect, movePlayer, playerSpeed, playerUnit, type PlayerBody } from './move';
+import { carsAround, isDirect, movePlayer, playerSpeed, playerUnit, type PlayerBody } from './move';
 
 /** Temps d'effacement d'une correction, en secondes, et saut au-delà duquel on affiche tout de suite la vraie place. */
 const SETTLE = 0.05;
@@ -27,9 +27,10 @@ export function createPredictor(): Predictor {
       const cell = { cx: 0, cz: 0 };
       const blocked = (cx: number, cz: number) => { cell.cx = cx; cell.cz = cz; return !isWalkable(state, map, cell); };
       const { player, time } = state;
+      const cars = carsAround(state, unit.pos);
       const run = (from: PlayerBody, intent: PlayerIntent, speed: number, dt: number): PlayerBody => {
         const body = { pos: { ...from.pos }, velocity: { ...from.velocity }, heading: from.heading };
-        movePlayer(body, intent, speed, blocked, dt);
+        movePlayer(body, intent, speed, blocked, dt, cars);
         return body;
       };
       const direct = isDirect(state, unit);

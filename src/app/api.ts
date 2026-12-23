@@ -78,7 +78,10 @@ export interface Renderer {
   /** Déplacement en pixels de l'écran. */
   panCamera(dx: number, dy: number): void;
   focusOn(pos: Vec2): void;
-  /** V3. Point du sol sous la souris, pour viser. Moins cher que `pick`, à appeler à chaque image. */
+  /**
+   * V3. Point du sol sous la souris, pour viser. Moins cher que `pick`, à appeler à chaque image.
+   * En contrôle direct, si le curseur est sur le corps de quelqu'un, rend ses pieds et non le sol derrière lui.
+   */
   groundAt(clientX: number, clientY: number): Vec2;
   /**
    * V3. Angle de la caméra, en radians. « Haut de l'écran » = la direction (-sin, -cos) au sol, « droite » = (cos, -sin).

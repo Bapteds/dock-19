@@ -1,5 +1,5 @@
 /** Déroulé du braquage, des prises et des défenses de rue. */
-import { ACTIONS, AI, ENEMIES, LOOT, MISSIONS, POLICE, STREETS } from '../../data';
+import { ACTIONS, AI, ENEMIES, LOOT, MISSIONS, PLAYER, POLICE, STREETS } from '../../data';
 import { giveOrder } from '../combat';
 import { createItem, isManAvailable, rollLoot } from '../economy';
 import { distance, frontOf, inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
@@ -279,6 +279,8 @@ function readEvents(ctx: SimContext, mission: MissionState, events: readonly Gam
         goLoud(ctx, mission);
         break;
       case 'melee':
+        if (e.targetId !== null) goLoud(ctx, mission);
+        break;
       case 'fire_started':
         goLoud(ctx, mission);
         break;
@@ -603,6 +605,9 @@ function checkEnd(ctx: SimContext, mission: MissionState): void {
   // Le personnage laissé à terre trop longtemps : la sortie s'arrête là, même si ses hommes tiennent debout.
   const fallen = mission.sortie?.player && mission.units.some((u) => u.manId === PLAYER_ID && u.life === 'mort');
   if (!standing || fallen) {
+    // On le voit tomber avant l'hôpital.
+    const { now } = ctx.state.time;
+    if (mission.sortie?.player && now < Number(mission.memo.tombeA ??= now) + PLAYER.hospital.fallTime) return;
     endMission(ctx, 'defaite');
   } else if (mission.sortie) {
     // Une sortie ne finit que sur demande : `extract`. L'action en cours, elle, peut finir.

@@ -10,6 +10,8 @@ import { aboard, carAt, isOurs, riding, whyNotBoard } from './cars';
 import { Bag, Dashboard, HudButtons, OnSite, Stroll, risk } from './city';
 import { Icon, Portrait } from './icons';
 import { pointer } from './input';
+import { hero, isDirectView } from './direct';
+import { HeroHud } from './hero';
 import { MiniMap, News } from './map';
 import { GuideCard } from './guide';
 import { ORDERS, activeTeam, canThrow, intentAt, isPanicked, orderBlocked, resolveOrder, select, selected, team, triggerOrder, type OrderDef } from './orders';
@@ -20,7 +22,11 @@ import { BODY, COVER_NAMES, MISSION_NAMES, REASONS, STAGES, clock, dec, itemData
 
 const selKey = () => store.api.view.selectedUnitIds.join();
 
+/** Le personnage conduit au clavier : son écran, plus léger. Les ordres reviennent avec la pause. */
 export function Combat() {
+  return isDirectView(useGame(isDirectView)) ? <HeroHud /> : <Orderly />;
+}
+function Orderly() {
   return (
     <>
       <section class="hud-equipe" aria-label="Ton équipe"><Team /><GuidePlace few /></section>
@@ -54,7 +60,7 @@ function Team() {
   return <>{team(m).map((u, i) => <UnitCard key={u.id} id={u.id} index={i} />)}</>;
 }
 
-function doing(u: Unit): string {
+export function doing(u: Unit): string {
   if (isPanicked(u)) return 'Panique';
   if (u.carrying !== null) return 'Porte';
   if (u.vehicleId !== null && u.action !== 'tire' && u.action !== 'vise' && u.action !== 'recharge') {
@@ -84,7 +90,7 @@ function UnitCard({ id, index }: { id: number; index: number }) {
   const u = m.units.find((x) => x.id === id);
   if (!u) return null;
   const man = store.api.getState()!.men.find((x) => x.id === u.manId);
-  const on = store.api.view.selectedUnitIds.includes(id);
+  const on = selected().includes(u);
   const gone = u.life === 'mort' || u.life === 'parti';
   const home = u.life === 'parti' && m.sortie !== null;
   const gun = !WEAPONS[u.weapon.id].melee;
@@ -143,7 +149,7 @@ function UnitCard({ id, index }: { id: number; index: number }) {
 
 // --- Mission et police ------------------------------------------------------------
 
-function Mission() {
+export function Mission() {
   const m = useMission((x) => [x.stage, Math.floor(x.elapsed), Math.floor(x.loot.money), x.loot.items.length, Math.floor(x.loot.materials), x.containers.filter((c) => !c.opened).length,
     x.objectives.map((o) => `${o.done}${Math.floor(o.progress)}${x.memo[`texte_${o.id}`]}`).join(), team(x).filter((u) => inRect(u.pos, x.exitZone)).length,
     team(x).map((u) => u.life).join(), Math.round(frontOf(x, x.streetId).gangMorale / 5), risk(x)?.text, Math.ceil(countdown(x)?.left ?? -1)].join('|'));
@@ -198,7 +204,7 @@ function Mission() {
 }
 
 /** Secondes avant l'arrivée de la police, écrites par `world` dans le bloc-notes de la mission. */
-function policeIn(s: GameState): number | null {
+export function policeIn(s: GameState): number | null {
   const at = s.mission?.memo.police_a;
   return s.mission && typeof at === 'number' ? Math.max(0, Math.ceil(at - s.mission.elapsed)) : null;
 }
@@ -258,7 +264,7 @@ function Orders() {
   const inCar = riding(units);
   const all = units.length > 0 && units.length === activeTeam().length;
   const who = !units.length ? 'Personne. Clique un homme ou tape 0 pour toute l\'équipe'
-    : all && units.length > 1 ? 'Toute l\'équipe' : units.map((u) => u.name.split(' ')[0]).join(', ');
+    : all && units.length > 1 ? 'Toute l\'équipe' : units.map((u) => (u === hero() ? 'Toi' : u.name.split(' ')[0])).join(', ');
   return (
     <section class="ordres" aria-label="Ordres">
       {m.sortie && <OnSite />}

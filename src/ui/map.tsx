@@ -9,7 +9,9 @@ import { BUSINESS, CITY, DISTRICTS, GANGS, SHOPS, STREETS } from '../data';
 import { aboard, isOurs, moveTo } from './cars';
 import { glyph } from './glyphs';
 import { Icon, type IconId } from './icons';
+import { hero } from './direct';
 import { toggleMap } from './input';
+import { keyLabel } from './keyboard';
 import { activeTeam, selected, team } from './orders';
 import { Button, Plaque } from './parts';
 import { EVENT_ICONS, actionSpot, businessIn, crew, siteName } from './places';
@@ -187,7 +189,7 @@ function blips(s: GameState): Blip[] {
       return;
     }
     const down = u.life === 'a_terre';
-    out.push({ pos: u.pos, shape: 'rond', color: down ? C.accent : C.equipe, text: down ? '!' : undefined, size: down ? 1.2 : 0.9, label: `${i + 1}. ${u.name}${down ? ', à terre' : ''}`, pin: true });
+    out.push({ pos: u.pos, shape: 'rond', color: down ? C.accent : C.equipe, text: down ? '!' : undefined, size: down ? 1.2 : 0.9, label: `${u === hero(s) ? 'Toi' : `${i + 1}. ${u.name}`}${down ? ', à terre' : ''}`, pin: true });
   });
   return out;
 }
@@ -436,7 +438,7 @@ export function MiniMap() {
     <div class="mini">
       <MapCanvas big={false} />
       <footer><b>{DISTRICTS[currentDistrict(s)].name}</b><span class="doux">{weather}</span>
-        <button type="button" onClick={toggleMap}><Icon id="carte" /> Carte <kbd>M</kbd></button></footer>
+        <button type="button" onClick={toggleMap}><Icon id="carte" /> Carte <kbd>{keyLabel('carte')}</kbd></button></footer>
     </div>
   );
 }
@@ -529,10 +531,10 @@ function BigMapBody() {
       <section aria-label="Carte de la ville">
         <div class="grande-carte-vue" style={{ aspectRatio: `${map.width} / ${map.depth}` }}>
           <MapCanvas big onHover={setHover} />
-          <p class="grande-carte-aide">{hover ? <b>{hover}</b> : mission ? <>Clic : y amener la vue. Clic droit : y envoyer l'équipe</> : 'Clic : y amener la vue'}</p>
+          <p class="grande-carte-aide">{hover ? <b>{hover}</b> : hero(s) ? 'Clic droit : y aller tout seul. Bouge pour reprendre la main' : mission ? <>Clic : y amener la vue. Clic droit : y envoyer l'équipe</> : 'Clic : y amener la vue'}</p>
         </div>
         <aside>
-          <header><h2>La ville</h2><button type="button" class="rond" aria-label="Fermer la carte (M)" onClick={toggleMap}><Icon id="fermer" /></button></header>
+          <header><h2>La ville</h2><button type="button" class="rond" aria-label="Fermer la carte" onClick={toggleMap}><Icon id="fermer" /></button></header>
           {map.districts.map((d) => {
             const held = d.streetIds.filter((id) => s.streets[id].owner === 'joueur').length;
             const { controlled, reputation } = s.districts[d.id];

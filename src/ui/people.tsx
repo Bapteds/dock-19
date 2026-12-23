@@ -4,11 +4,13 @@ import { dismantleYield, manStats, maxMen, rerollCost, xpForNextLevel } from '..
 import { itemById, manById, ownerOf } from '../core/query';
 import {
   RARITY_IDS, SKILL_IDS, SLOT_IDS,
-  type GameState, type Item, type Man, type SlotId, type StatModId, type TraitId,
+  PLAYER_ID,
+  type Command, type GameState, type Item, type Man, type SlotId, type StatModId, type TraitId,
 } from '../core/types';
 import { BONUSES, LOOT, MEN, TRAITS } from '../data';
 import { PanelHead, manLine } from './hideout';
 import { Icon, Portrait } from './icons';
+import { keyLabel } from './keyboard';
 import { Amounts, Bar, Button, ItemName, ItemSheet, ItemTile, bonusLine, confirmModal, whyNot } from './parts';
 import { managementKey, store, useGame, useLocal } from './store';
 import { BODY, clock, int, itemData, many, modIsGood, modText, money, of } from './text';
@@ -151,6 +153,7 @@ function EquipPicker({ manId, slot }: { manId: number; slot: SlotId }) {
   const item = list.find((i) => i.id === itemId) ?? list.find((i) => i.id !== worn?.id) ?? worn;
   const owner = item && ownerOf(s, item.id);
   const equip = item && ({ type: 'equip', manId, slot, itemId: item.id } as const);
+  const mine = owner?.id === PLAYER_ID;
   return (
     <div class="choix-objet">
       <div class="liste">
@@ -162,7 +165,7 @@ function EquipPicker({ manId, slot }: { manId: number; slot: SlotId }) {
           <h3><ItemName item={item} /></h3>
           <p class="doux">{worn && worn.id !== item.id ? `Comparé à : ${itemData(worn.base).name.toLowerCase()} ${of(man.name)}` : itemData(item.base).description}</p>
           <ItemSheet item={item} against={worn} />
-          {owner && owner.id !== man.id && <p class="moins">Porté par {owner.name} : ils échangeront.</p>}
+          {owner && owner.id !== man.id && <p class="moins">{mine ? 'C\'est ton arme : range-la d\'abord, avant de sortir.' : `Porté par ${owner.name} : ils échangeront.`}</p>}
           <div class="actions">
             {worn && <Button command={{ type: 'equip', manId, slot, itemId: null }} onClick={() => store.closeModal()}>Retirer</Button>}
             <Button kind="plein" command={equip!} why={whyNot(s, equip!, { say: { inutile: 'Déjà équipé' } })} onClick={() => store.closeModal()}>Équiper {man.name}</Button>
@@ -170,6 +173,44 @@ function EquipPicker({ manId, slot }: { manId: number; slot: SlotId }) {
         </div>
       )}
     </div>
+  );
+}
+
+// --- Armes du personnage -----------------------------------------------------------------------
+
+/** Les quatre emplacements qu'il emporte en ville. */
+export function Loadout({ s }: { s: GameState }) {
+  const { weapons, memo } = s.player;
+  return (
+    <div class="depart armes-choix" role="group" aria-label="Tes armes">
+      <h3>Tes armes</h3>
+      {weapons.map((id, i) => {
+        const item = itemById(s, id);
+        return (
+          <button type="button" key={i} class={item ? `r-${item.rarity}` : 'vide'} title={item ? 'Changer' : 'Choisir une arme'} onClick={() => { store.sound('ouvre'); store.set({ itemId: null }); store.openModal({ title: `Arme ${i + 1}`, body: () => <WeaponPicker slot={i} /> }); }}>
+            <kbd>{keyLabel(`arme_${(i + 1) as 1 | 2 | 3 | 4}`)}</kbd><Icon id={item?.base ?? 'poings'} /><small>{item ? itemData(item.base).name : 'Vide'}</small>
+          </button>
+        );
+      })}
+      {memo.equipe !== true && <p class="doux">Pour ta première sortie, on te donne un pistolet.</p>}
+    </div>
+  );
+}
+const withWeapon = (s: GameState, slot: number, id: number | null) =>
+  ({ type: 'set_loadout', weapons: s.player.weapons.map((w, i) => (i === slot ? id : w)) } as Command);
+function WeaponPicker({ slot }: { slot: number }) {
+  const s = useGame(managementKey);
+  const held = s.player.weapons[slot] ?? null;
+  const list = Object.values(s.items).filter((i) => i.slot === 'arme' && (i.id === held || !ownerOf(s, i.id))).sort(byRarity);
+  const put = (id: number | null) => { store.dispatch(withWeapon(s, slot, id)); store.closeModal(); };
+  return (
+    <>
+      <div class="grille">
+        {!list.length && <p class="doux">Aucune arme libre. Retire-la à un homme, ou trouve-en une dans la rue.</p>}
+        {list.map((i) => <ItemTile key={i.id} item={i} selected={i.id === held} note={bonusLine(i) || undefined} onClick={() => put(i.id)} />)}
+      </div>
+      <div class="actions">{held !== null && <Button onClick={() => put(null)}>Laisser vide</Button>}<Button onClick={() => store.closeModal()}>Fermer</Button></div>
+    </>
   );
 }
 
@@ -205,6 +246,8 @@ export function Stock() {
 function ItemDetail({ s, item }: { s: GameState; item: Item }) {
   const { manId, reroll } = useLocal((l) => `${l.manId}|${l.reroll?.itemId}|${l.reroll?.index}|${l.reroll?.before}`);
   const owner = ownerOf(s, item.id);
+  // L'arme du personnage se range depuis ici, ou se choisit avant de sortir.
+  const mine = owner?.id === PLAYER_ID ? s.player.weapons.indexOf(item.id) : -1;
   const target = owner ?? manById(s, manId) ?? s.men[0] ?? null;
   const worn = target && itemById(s, target.equipment[item.slot]);
   const dismantle = { type: 'dismantle', itemId: item.id } as const;
@@ -246,12 +289,13 @@ function ItemDetail({ s, item }: { s: GameState; item: Item }) {
         )}
       </div>
       <footer class="panneau-pied duo">
-        <Button why={whyNot(s, dismantle, { say: { inutile: 'C\'est ta dernière arme', objet_equipe: `Porté par ${owner?.name ?? 'un homme'}` } })} onClick={() => {
+        <Button why={whyNot(s, dismantle, { say: { inutile: 'C\'est ta dernière arme', objet_equipe: mine >= 0 ? 'Tu la portes' : `Porté par ${owner?.name ?? 'un homme'}` } })} onClick={() => {
           const go = () => { store.dispatch(dismantle); store.set({ itemId: null }); };
           if (precious) confirmModal({ title: 'Démonter cet objet ?', text: `${itemData(item.base).name} ${LOOT.rarities[item.rarity].name.toLowerCase()} : tu ne le reverras pas.`, yes: 'Démonter', no: 'Le garder', onYes: go });
           else { store.sound('valide'); go(); }
         }}>Démonter <span class="chiffre">+{dismantleYield(s, item.id)}<Icon id="pieces" /></span></Button>
-        {owner ? <Button command={{ type: 'equip', manId: owner.id, slot: item.slot, itemId: null }}>Retirer à {owner.name.split(' ')[0]}</Button>
+        {mine >= 0 ? <Button command={withWeapon(s, mine, null)}>La ranger</Button>
+          : owner ? <Button command={{ type: 'equip', manId: owner.id, slot: item.slot, itemId: null }}>Retirer à {owner.name.split(' ')[0]}</Button>
           : equip && <Button kind="plein" command={equip} why={whyNot(s, equip)}>Équiper {target!.name.split(' ')[0]}</Button>}
       </footer>
     </>

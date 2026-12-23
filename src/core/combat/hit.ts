@@ -1,7 +1,8 @@
 /** Probabilité de toucher : une seule formule pour la simulation, l'IA et l'interface. */
-import { BONUSES, COMBAT, TRAFFIC, VEHICLES, WEAPONS } from '../../data';
+import { BONUSES, COMBAT, PLAYER, TRAFFIC, VEHICLES, WEAPONS } from '../../data';
 import { angleDelta, clamp, distance, headingTo, toCell, vehicleById } from '../query';
 import type { CoverLevel, GameState, HitEstimate, MapDef, Unit } from '../types';
+import { isDirect } from '../player/move';
 import { coverAgainst, coverAt, lineOfSight } from '../world';
 import { isUnaware, mem, weaponOf } from './state';
 
@@ -48,7 +49,10 @@ export function computeHit(
   out.cover = 'aucune';
   out.flanked = false;
 
-  let p = w.accuracy + mods.precision + H.stressMax * (shooter.stress / 100);
+  const hands = isDirect(state, shooter) ? PLAYER.hands : null;
+  const { intent } = state.player;
+  let p = w.accuracy + mods.precision + H.stressMax * (shooter.stress / 100) * (hands?.stressMult ?? 1);
+  if (hands) p += w.melee ? hands.melee : hands.hit + (intent.aiming ? hands.aiming : 0);
   if (shooter.wounds.bras > 0) p += H.armWound;
 
   if (w.melee) {
@@ -66,6 +70,7 @@ export function computeHit(
   p -= H.falloffPerMeter * Math.max(0, out.distance - w.rangeBest * (1 + mods.portee));
   if (mem(shooter).moving) p += H.moving;
   if (mem(target).moving) p += H.targetMoving;
+  if (mem(target).moving && intent.run && isDirect(state, target)) p -= PLAYER.hands.runDodge;
   if (target.crouched) p += H.targetCrouched;
   if (suppressive) p += H.suppressive;
 
@@ -89,6 +94,7 @@ export function computeHit(
     reduction = COMBAT.shield.stop;
     out.guard = 'bouclier';
   }
+  if (hands && !car) reduction *= hands.coverMult;
   if (piercing(shooter)) reduction *= 1 - BONUSES.uniques.perforant.value;
   out.open = clamp(p, H.min, H.max);
   out.chance = clamp(p * (1 - reduction), H.min, H.max);

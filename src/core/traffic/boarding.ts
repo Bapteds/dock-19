@@ -4,7 +4,7 @@ import { followUp } from '../combat';
 import { walkersNear } from '../crowd';
 import { cellCenter, distance, isActive, newId, parkedTint, rectCenter, toCell } from '../query';
 import {
-  VEHICLE_IDS,
+  PLAYER_ID, VEHICLE_IDS,
   type EntityId, type LootDrop, type MapDef, type MapObject, type MissionState, type RejectReason, type SimContext, type Unit, type Vec2,
   type Vehicle, type VehicleId,
 } from '../types';
@@ -118,13 +118,15 @@ export function execBoard(ctx: SimContext, m: MissionState, u: Unit, ref: Entity
     ctx.state.traffic.gridVersion++;
   }
   u.memo.serrure = null;
-  // Le plus débrouillard conduit : s'il arrive, on lui laisse le volant.
-  const skill = u.stats.skills.debrouille;
+  // Le joueur conduit toujours, sinon le plus débrouillard : s'il arrive, on lui laisse le volant.
   const better = car.seats[0] === null && m.units.some((o) => o !== u && isActive(o) && o.vehicleId === null && o.order?.type === 'monter'
-    && (o.order.vehicle === ref || o.order.vehicle === car.id) && o.stats.skills.debrouille > skill);
+    && (o.order.vehicle === ref || o.order.vehicle === car.id) && byWheel(o, u) < 0);
   board(ctx, m, car, u, civilian === true, better ? 1 : 0);
   return 'monte';
 }
+/** Ordre de préférence au volant : le personnage du joueur, puis le plus débrouillard. */
+export const byWheel = (a: Unit, b: Unit): number =>
+  Number(b.manId === PLAYER_ID) - Number(a.manId === PLAYER_ID) || b.stats.skills.debrouille - a.stats.skills.debrouille;
 const nearBody = (b: { pos: Vec2; heading: number; model: VehicleId }, p: Vec2) => bodyDistance(b as Vehicle, p);
 const driverSeatFree = (v: Vehicle | null) => !v || v.seats[0] === null;
 
@@ -165,6 +167,14 @@ function board(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, civilian: 
   }
   const body = unitIn(m, u.carrying);
   seat(v, u, from);
+  // Un de ses hommes tenait le volant : il lui rend la place.
+  const wheel = unitIn(m, v.seats[0]);
+  if (u.manId === PLAYER_ID && wheel !== u) {
+    if (wheel?.order?.type === 'conduire') wheel.order = null;
+    v.seats[v.seats.indexOf(u.id)] = v.seats[0];
+    v.seats[0] = u.id;
+    clearDrive(v);
+  }
   const at = v.seats.indexOf(u.id);
   if (body) {
     u.carrying = null;

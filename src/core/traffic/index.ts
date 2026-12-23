@@ -21,7 +21,7 @@ import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFl
 
 export { lightAt } from './lights';
 export { damageVehicle } from './damage';
-export { emptyVehicle, execBoard } from './boarding';
+export { byWheel, emptyVehicle, execBoard } from './boarding';
 export { bodyDistance } from './common';
 
 export function newTraffic(): TrafficState {

@@ -3,18 +3,36 @@
  * Seul module à écrire dans `state.player`. Travail à faire : docs/V3-CONSIGNES.md, « dev-joueur ».
  */
 import { PLAYER } from '../../data';
-import { addDirty, createItem, depositHaul } from '../economy';
-import { itemById } from '../query';
+import { weatherMult } from '../city';
+import { directAim, type DirectAim } from '../combat/direct';
+import { interruptAct } from '../combat/state';
+import { addDirty, createItem, depositHaul, loseItem } from '../economy';
+import { angleDelta, headingTo, itemById } from '../query';
 import {
   PLAYER_ID, SKILL_IDS,
-  type GameState, type Interaction, type Man, type PlayerCommand, type PlayerState, type RejectReason, type SimContext,
+  type GameState, type Man, type PlayerCommand, type PlayerState, type RejectReason, type SimContext, type Unit, type WeaponSlot,
 } from '../types';
-import { checkOuting, isWalkable, startOuting } from '../world';
-import { idleIntent, isDirect, movePlayer, playerSpeed, playerUnit } from './move';
+import { applyWorldCommand, checkOuting, checkWorldCommand, getMap, isWalkable, startOuting } from '../world';
+import { carsAround, idleIntent, isDirect, movePlayer, playerSpeed, playerUnit } from './move';
+import { applyHand, checkHand } from './weapons';
 
-export { idleIntent, isDirect, movePlayer, playerSpeed, playerUnit, type Blocked, type PlayerBody } from './move';
+export { carsAround, idleIntent, isDirect, movePlayer, playerSpeed, playerUnit, type Blocked, type PlayerBody } from './move';
 export { addGood, bagRoom, bagSize, dropKey, giveKey, giveSupply, hasSupply, takeGoods } from './bag';
 export { createPredictor, type Predictor } from './predict';
+export { interactionsOf } from './interactions';
+export type { DirectAim } from '../combat/direct';
+
+// Réglages techniques, sans effet sur l'équilibrage.
+/** Secondes entre deux bruits de pas. */
+const STEP_NOISE = 0.5;
+/** Changement de direction qui reprend la main sur un ordre, en radians. La touche déjà tenue, elle, ne compte pas. */
+const NEW_WAY = Math.PI / 6;
+
+/** Ce que toucherait un coup parti maintenant, et avec quelle chance. Pure, pour la visée à l'écran. null : pas en contrôle direct. */
+export function playerAim(state: GameState): DirectAim | null {
+  const unit = playerUnit(state);
+  return unit && isDirect(state, unit) ? directAim(state, getMap(), unit) : null;
+}
 
 /** Personnage neuf. Ni tirage ni numéro d'entité : une partie V2 n'en est pas changée. */
 export function newPlayer(): PlayerState {
@@ -44,9 +62,16 @@ export function stepPlayer(ctx: SimContext): void {
   }
   const unit = playerUnit(state);
   if (!unit || !state.mission?.sortie?.player) return;
-  // Bouger ou attaquer reprend la main sur un ordre donné en pause.
+  // Ramené à la planque sur le dos d'un homme : la sortie finit dès que tout le monde est là.
+  if (unit.life === 'parti' && !checkWorldCommand(state, { type: 'extract' })) applyWorldCommand(ctx, { type: 'extract' });
+  if (unit.life !== 'actif') {
+    player.velocity.x = player.velocity.z = 0;
+    pocketLoot(ctx);
+    return;
+  }
   const { intent } = player;
-  if (unit.order && unit.vehicleId === null && (intent.attack || intent.move.x !== 0 || intent.move.z !== 0)) {
+  if (unit.order && unit.vehicleId === null && takesBack(player)) {
+    interruptAct(unit);
     unit.order = null;
     unit.path = [];
   }
@@ -54,11 +79,43 @@ export function stepPlayer(ctx: SimContext): void {
     const body = { pos: unit.pos, velocity: player.velocity, heading: unit.heading };
     const cell = { cx: 0, cz: 0 };
     movePlayer(body, intent, playerSpeed(unit, intent, player.bodyId !== null),
-      (cx, cz) => { cell.cx = cx; cell.cz = cz; return !isWalkable(state, map, cell); }, ctx.dt);
+      (cx, cz) => { cell.cx = cx; cell.cz = cz; return !isWalkable(state, map, cell); }, ctx.dt,
+      carsAround(state, unit.pos));
     unit.heading = body.heading;
     unit.crouched = intent.crouch;
+    player.memo.tenuX = intent.move.x;
+    player.memo.tenuZ = intent.move.z;
+    player.memo.libreA = state.time.now;
   } else player.velocity.x = player.velocity.z = 0;
+  footsteps(ctx, unit);
   pocketLoot(ctx);
+}
+
+/**
+ * Bouger ou attaquer annule l'ordre en cours : une touche enfoncée ou un clic donné après lui. Celle qu'il tenait déjà en
+ * demandant à monter en voiture ne l'annule pas.
+ */
+function takesBack({ intent, memo }: PlayerState): boolean {
+  if (typeof memo.appui === 'number' && memo.appui > Number(memo.libreA ?? 0)) return true;
+  const { x, z } = intent.move;
+  if (x === 0 && z === 0) { memo.tenuX = memo.tenuZ = 0; return false; }
+  const held = { x: Number(memo.tenuX ?? 0), z: Number(memo.tenuZ ?? 0) }, origin = { x: 0, z: 0 };
+  return (held.x === 0 && held.z === 0) || Math.abs(angleDelta(headingTo(origin, held), headingTo(origin, intent.move))) > NEW_WAY;
+}
+
+/** Ses pas s'entendent, au plus deux fois par seconde. Accroupi, rien. La pluie en couvre une part. */
+function footsteps(ctx: SimContext, unit: Unit): void {
+  const { state } = ctx, { player } = state, { walk, run, crouch } = PLAYER.noise;
+  const { velocity, intent, memo } = player, now = state.time.now;
+  if (unit.vehicleId !== null || now < Number(memo.pasA ?? 0)) return;
+  // Sous un ordre, `combat` le fait marcher : son allure du pas précédent fait foi.
+  const base = isDirect(state, unit)
+    ? Math.hypot(velocity.x, velocity.z) < 0.5 ? 0 : intent.crouch ? crouch : intent.run && !intent.aiming ? run : walk
+    : unit.action === 'course' ? run : unit.action === 'marche' && !unit.crouched ? walk : 0;
+  const radius = base * weatherMult(state, 'noiseMult');
+  if (radius < 1) return;
+  memo.pasA = now + STEP_NOISE;
+  ctx.emit({ type: 'noise_made', pos: { ...unit.pos }, radius, unitId: unit.id, cause: 'pas' });
 }
 
 /** L'argent trouvé en ville est sale et il est sur lui. Objets et matériaux attendent le retour dans `mission.loot`. */
@@ -80,7 +137,7 @@ export function settlePlayer(ctx: SimContext): void {
   player.magazines = {};
   player.bodyId = null;
   if (playerUnit(state)?.life === 'mort' || mission.outcome === 'defaite') {
-    // À faire (dev-joueur) : arme en main perdue, voir le document de design, partie 1.
+    loseHeld(ctx);
     const lost = player.cash, until = state.time.now + PLAYER.hospital.duration;
     player.status = { kind: 'hopital', until };
     state.stats.hospitalisations++;
@@ -91,9 +148,13 @@ export function settlePlayer(ctx: SimContext): void {
   ctx.emit({ type: 'player_back', ...depositHaul(ctx) });
 }
 
-/** Actions possibles autour de lui, la plus proche d'abord. Pure. À faire : réunit aussi celles de `world/home`, `npc`, `property`. */
-export function interactionsOf(_state: GameState): Interaction[] {
-  return [];
+/** L'arme en main est perdue pour de bon : il se réveille avec la suivante. */
+function loseHeld(ctx: SimContext): void {
+  const { player } = ctx.state, held = player.weapons[player.slot];
+  player.weapons[player.slot] = null;
+  player.slot = Math.max(0, player.weapons.findIndex((id) => id !== null)) as WeaponSlot;
+  player.man.equipment.arme = player.weapons[player.slot];
+  if (held !== null) loseItem(ctx, held);
 }
 
 export function checkPlayerCommand(state: GameState, command: PlayerCommand): RejectReason | null {
@@ -118,6 +179,10 @@ export function checkPlayerCommand(state: GameState, command: PlayerCommand): Re
       }
       return null;
     }
+    case 'player_weapon':
+    case 'player_reload':
+    case 'player_accessory':
+      return checkHand(state, command);
     default:
       return 'pas_encore_disponible';
   }
@@ -130,18 +195,26 @@ export function applyPlayerCommand(ctx: SimContext, command: PlayerCommand): Rej
   switch (command.type) {
     case 'player_intent': {
       const { move, aim, run, crouch, aiming, attack } = command.intent;
+      // Un clic plus court qu'un pas compte aussi : l'appui est noté ici, `combat/direct.ts` le consomme.
+      if (attack && !player.intent.attack) player.memo.appui = ctx.state.time.now;
       player.intent = { move: { ...move }, aim: aim && { ...aim }, run, crouch, aiming, attack };
       return null;
     }
     case 'enter_city':
       equipOnce(ctx);
       player.magazines = {};
+      for (const key of ['appui', 'tenuX', 'tenuZ', 'libreA', 'pasA', 'sortieA']) delete player.memo[key];
       startOuting(ctx, command.streetId, command.followerIds, command.vehicleId);
       ctx.emit({ type: 'player_out', streetId: command.streetId, followerIds: [...command.followerIds] });
       return null;
     case 'set_loadout':
       player.weapons = [...command.weapons];
       player.man.equipment.arme = player.weapons[player.slot];
+      return null;
+    case 'player_weapon':
+    case 'player_reload':
+    case 'player_accessory':
+      applyHand(ctx, command);
       return null;
     default:
       return 'pas_encore_disponible';

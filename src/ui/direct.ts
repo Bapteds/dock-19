@@ -1,0 +1,272 @@
+/**
+ * Contrôle direct du personnage : touches et boutons tenus -> `player_intent` à pied, `drive` en voiture.
+ * Une touche tenue vient toujours d'un appui réel : perte de la fenêtre, Cmd ou Alt vident tout, un menu ou la pause la
+ * mettent au repos. Les touches des ordres (`input.ts`) ne passent jamais par ici.
+ */
+import type { Frame, ViewState } from '../app/api';
+import { intentChanged, moveOf } from '../app/control';
+import { LATER, type KeyAction } from '../app/keys';
+import { distance, isActive } from '../core/query';
+import { idleIntent, interactionsOf, isDirect, playerUnit } from '../core/player';
+import { checkCommand } from '../core/sim';
+import type { Command, DriveInput, EntityId, GameState, Interaction, MissionState, PlayerIntent, RejectReason, Unit, Vec2, WeaponSlot } from '../core/types';
+import { goHome } from './city';
+import { actionFor } from './keyboard';
+import { store } from './store';
+import { REASONS } from './text';
+
+/** Le personnage, s'il est en ville. */
+export function hero(state: GameState | null = store.api.getState()): Unit | null {
+  return state?.phase === 'mission' && state.mission?.sortie?.player ? playerUnit(state) : null;
+}
+/** L'écran du contrôle direct : il reste sous un menu ou la carte, qui n'arrêtent le jeu que le temps de les lire. */
+export const isDirectView = (s: GameState): boolean =>
+  s.phase === 'mission' && s.mission?.sortie?.player === true && (!s.time.paused || store.autoPaused);
+
+/** « Repérés », ou « Repéré » quand il est seul. */
+export const spotted = (m: MissionState, word = 'Repéré'): string => word + (hero() && m.units.filter((u) => u.faction === 'equipe').length < 2 ? '' : 's');
+
+// --- Action proposée -------------------------------------------------------------------
+
+/** Mètres dont une autre action doit être plus proche pour prendre la place de celle affichée. */
+const STICKY = 0.5;
+let offer: { state: GameState; tick: number; value: Interaction | null } | null = null;
+/** Vrai s'il y a plusieurs choses à faire au même endroit : la pause montre les autres. */
+export const hasChoice = (state: GameState, p: Interaction): boolean =>
+  interactionsOf(state).some((i) => i.id !== p.id && i.reason === null && distance(i.pos, p.pos) < 0.1);
+/** Ce que fera la touche « Agir » : exactement ce qui est affiché. La plus proche possible, sinon la plus proche avec sa raison. */
+export function proposal(state: GameState): Interaction | null {
+  const unit = hero(state);
+  if (!unit || !isActive(unit) || unit.vehicleId !== null) return (offer = null);
+  if (offer?.state === state && offer.tick === state.time.tick) return offer.value;
+  const list = interactionsOf(state), free = list.filter((i) => i.reason === null);
+  const shown = free.find((i) => i.id === offer?.value?.id);
+  // Devant chez lui, « Rentrer » reste affiché même s'il faut attendre ses hommes : sinon la touche volerait la voiture d'à côté.
+  let value = (list[0]?.id === 'rentrer' ? list[0] : free[0]) ?? list[0] ?? null;
+  if (shown && value && value.id !== 'rentrer' && distance(shown.pos, unit.pos) < distance(value.pos, unit.pos) + STICKY) value = shown;
+  offer = { state, tick: state.time.tick, value };
+  return value;
+}
+
+// --- Actions d'un appui ------------------------------------------------------------------
+
+type Say = Partial<Record<RejectReason, string>>;
+function refuse(text: string): void {
+  store.sound('refus');
+  store.toast(text, 'mauvais');
+}
+function attempt(state: GameState, command: Command, say: Say = {}): boolean {
+  const reason = checkCommand(state, command);
+  if (reason) refuse(say[reason] ?? REASONS[reason]);
+  else store.dispatch(command);
+  return reason === null;
+}
+
+const IDLE: DriveInput = { throttle: 0, steer: 0, brake: false };
+const LEFT = 'Mouse0', RIGHT = 'Mouse2';
+/** Millisecondes laissées à un ordre pour commencer, avant de rendre les touches tenues. */
+const ORDER_DELAY = 300;
+
+export function createDirect(signal: AbortSignal, pointer: { x: number; y: number; seen: boolean }, onSwitch: () => void) {
+  const { api } = store;
+  const { renderer, view, canvas, settings } = api;
+  /** Tenus en ce moment, par leur code. Ceux de `muted` attendent d'être relâchés : un ordre est en cours. */
+  const down = new Set<string>(), muted = new Set<string>();
+  /** Pas de simulation de l'appui. Relâché avant la fin de ce pas, il compte quand même : un clic bref tire. */
+  const since = new Map<string, number>(), late = new Set<string>();
+  let sent: PlayerIntent | null = null;
+  let wheel: { id: EntityId; input: DriveInput } | null = null;
+  let missionId = -1, vehicleId: EntityId | null = null;
+  let control: ViewState['control'] = 'ordres';
+  let order: { seen: boolean; at: number } | null = null;
+
+  const tick = () => api.getState()?.time.tick ?? 0;
+  const live = () => view.control === 'direct' && !store.local.modals.length && !store.local.mapOpen;
+  const on = (code: string) => down.has(code) && !muted.has(code);
+  const held = (action: KeyAction) => settings.keys[action].some(on);
+  const axis = (plus: KeyAction, minus: KeyAction) => Number(held(plus)) - Number(held(minus));
+  const aim = (): Vec2 | null => (pointer.seen ? renderer.groundAt(pointer.x, pointer.y) : null);
+
+  function intent(unit: Unit): PlayerIntent {
+    if (!live() || !isActive(unit) || unit.vehicleId !== null) return idleIntent();
+    return {
+      move: moveOf(axis('droite', 'gauche'), axis('haut', 'bas'), renderer.cameraYaw()), aim: aim(),
+      run: held('courir'), crouch: held('accroupi'), aiming: on(RIGHT), attack: on(LEFT),
+    };
+  }
+  /** Envoie ce qui a changé. Appelé dès l'appui, puis à chaque image pour la visée et la caméra. */
+  function push(): void {
+    const state = api.getState(), unit = hero(state);
+    if (!state || !unit) return;
+    const next = intent(unit);
+    if (intentChanged(sent ?? state.player.intent, next)) {
+      const command = { type: 'player_intent', intent: next } as const;
+      if (!checkCommand(state, command)) { api.dispatch(command); sent = next; }
+    }
+    steer(state, unit);
+  }
+  /** Le joueur conduit, quelle que soit sa place à bord. */
+  function steer(state: GameState, unit: Unit): void {
+    const id = unit.vehicleId;
+    if (wheel && wheel.id !== id) { turn(state, wheel.id, IDLE); wheel = null; }
+    if (id === null) return;
+    turn(state, id, !live() || !isActive(unit) ? IDLE
+      : { throttle: axis('haut', 'bas'), steer: axis('gauche', 'droite'), brake: held('courir') });
+  }
+  function turn(state: GameState, id: EntityId, input: DriveInput): void {
+    const old = wheel?.input ?? IDLE;
+    if (old.throttle === input.throttle && old.steer === input.steer && old.brake === input.brake) return;
+    const command = { type: 'drive', vehicleId: id, input: { ...input } } as const;
+    if (checkCommand(state, command)) return;
+    api.dispatch(command);
+    wheel = { id, input };
+  }
+
+  function press(code: string): void {
+    late.delete(code);
+    muted.delete(code);
+    if (!down.has(code)) since.set(code, tick());
+    down.add(code);
+    push();
+  }
+  function release(code: string): void {
+    if (!down.has(code)) return;
+    if (live() && since.get(code) === tick()) { late.add(code); return; }
+    drop(code);
+    push();
+  }
+  function drop(code: string): void {
+    down.delete(code);
+    muted.delete(code);
+    late.delete(code);
+  }
+  function clear(): void {
+    down.clear();
+    muted.clear();
+    late.clear();
+    push();
+  }
+  /** Bouger annule un ordre : les touches déjà tenues sont ignorées jusqu'à la fin de l'ordre, ou un nouvel appui. */
+  function yieldToOrder(): void {
+    for (const code of down) muted.add(code);
+    order = { seen: false, at: performance.now() };
+    push();
+  }
+
+  function heal(state: GameState, unit: Unit): void {
+    const command: Command = { type: 'order', unitIds: [unit.id], order: { type: 'soigner', targetId: unit.id } };
+    const kit = unit.accessory === 'trousse_soins' && unit.accessoryUses > 0;
+    const hurt = unit.hp < unit.stats.maxHp || unit.wounds.jambe + unit.wounds.bras + unit.wounds.torse > 0;
+    if (unit.vehicleId !== null) refuse('Descends d\'abord de voiture');
+    else if (unit.bleeding > 0 || (hurt && kit)) { yieldToOrder(); attempt(state, command); }
+    else refuse(hurt ? 'Il te faut une trousse de soins' : 'Tu n\'es pas blessé');
+  }
+  function act(state: GameState, unit: Unit): void {
+    if (unit.vehicleId !== null) {
+      yieldToOrder();
+      attempt(state, { type: 'order', unitIds: [unit.id], order: { type: 'descendre' } });
+      return;
+    }
+    const found = proposal(state);
+    if (!found) return;
+    if (found.reason) { refuse(REASONS[found.reason]); return; }
+    store.sound('clic');
+    // Rentrer demande confirmation s'il y a un homme ou une action à perdre.
+    if (found.command.type === 'extract') { goHome(state.mission!); return; }
+    if (found.command.type === 'order') yieldToOrder();
+    attempt(state, found.command);
+  }
+  function run(action: KeyAction, state: GameState, unit: Unit): void {
+    if (action === 'camera_gauche') { renderer.rotateCamera(-1); return; }
+    if (action === 'camera_droite') { renderer.rotateCamera(1); return; }
+    if (LATER.includes(action)) { store.toast(REASONS.pas_encore_disponible); return; }
+    if (!isActive(unit)) return;
+    switch (action) {
+      case 'agir': act(state, unit); break;
+      case 'soin': heal(state, unit); break;
+      case 'recharger': attempt(state, { type: 'player_reload' }, { inutile: 'Rien à recharger' }); break;
+      case 'accessoire': {
+        const at = aim();
+        if (!unit.accessory || unit.accessoryUses <= 0) refuse('Tu n\'as pas d\'accessoire');
+        else if (unit.accessory === 'trousse_soins') heal(state, unit);
+        else if (at) attempt(state, { type: 'player_accessory', at });
+        break;
+      }
+      case 'arme_1': case 'arme_2': case 'arme_3': case 'arme_4': {
+        const slot = (Number(action.at(-1)) - 1) as WeaponSlot;
+        if (slot !== state.player.slot) attempt(state, { type: 'player_weapon', slot });
+        break;
+      }
+      default:
+    }
+  }
+
+  const listen = { signal };
+  // Événements `mouse` et non `pointer` : un second bouton pressé en même temps y a son propre appui.
+  canvas.addEventListener('mousedown', (e) => {
+    if (!live() || (e.button !== 0 && e.button !== 2)) return;
+    Object.assign(pointer, { x: e.clientX, y: e.clientY, seen: true });
+    press(e.button ? RIGHT : LEFT);
+  }, listen);
+  addEventListener('mouseup', (e) => release(e.button === 2 ? RIGHT : e.button === 0 ? LEFT : ''), listen);
+  addEventListener('mousemove', (e) => {
+    // Relâché hors de la fenêtre : aucun `mouseup` n'est venu.
+    if (!(e.buttons & 1)) release(LEFT);
+    if (!(e.buttons & 2)) release(RIGHT);
+  }, listen);
+  addEventListener('keyup', (e) => { if (e.key === 'Meta' || e.key === 'Alt') clear(); else release(e.code); }, listen);
+  addEventListener('blur', clear, listen);
+  document.addEventListener('visibilitychange', clear, listen);
+
+  return {
+    clear,
+    /** Note la touche tenue, même en pause : on repart sans avoir à la relâcher. Faux : à ignorer, c'est un raccourci du système. */
+    track(e: KeyboardEvent): boolean {
+      // Sur Mac, une touche relâchée pendant que Cmd est tenu n'envoie rien.
+      if (e.metaKey || e.altKey || e.key === 'Meta' || e.key === 'Alt') { clear(); return false; }
+      if (!e.repeat || !down.has(e.code)) press(e.code);
+      return true;
+    },
+    /** Rend l'action, pour celles que les deux modes partagent. */
+    keydown(e: KeyboardEvent): KeyAction | null {
+      const action = actionFor(e);
+      if (action || e.code.startsWith('Arrow') || e.code === 'Tab' || e.code === 'Space') e.preventDefault();
+      const state = api.getState(), unit = hero(state);
+      if (action && !e.repeat && state && unit) run(action, state, unit);
+      return e.repeat ? null : action;
+    },
+    frame({ state }: Frame, realDt: number): void {
+      const unit = hero(state);
+      if (view.control !== control) {
+        control = view.control;
+        view.selectedUnitIds = [];
+        view.pendingOrder = null;
+        view.selectionBox = null;
+        onSwitch();
+        canvas.style.cursor = 'default';
+        if (control === 'direct') {
+          (document.activeElement as HTMLElement | null)?.blur?.();
+          view.hoveredUnitId = view.hoveredCell = view.hoveredVehicle = null;
+          // Un ordre donné en pause s'exécute, même si une touche est restée tenue.
+          if (unit?.order) yieldToOrder();
+        }
+        store.notify();
+      }
+      if (!unit) { sent = null; wheel = null; order = null; return; }
+      if (state.mission!.id !== missionId) { missionId = state.mission!.id; sent = null; wheel = null; order = null; }
+      if (unit.vehicleId !== vehicleId) { vehicleId = unit.vehicleId; order = null; muted.clear(); }
+      if (order) {
+        if (unit.order) order.seen = true;
+        else if (order.seen || performance.now() - order.at > ORDER_DELAY) { order = null; muted.clear(); }
+      }
+      for (const code of [...late]) if (!live() || tick() > since.get(code)!) drop(code);
+      push();
+      view.followVehicleId = control === 'direct' ? unit.vehicleId : null;
+      if (control !== 'direct') return;
+      // À pied, la scène dessine le réticule. Sous un ordre ou à terre, elle ne dessine rien.
+      canvas.style.cursor = isDirect(state, unit) ? 'none' : 'default';
+      if (live() && down.has('Equal')) renderer.zoomCamera(8 * realDt);
+      if (live() && down.has('Minus')) renderer.zoomCamera(-8 * realDt);
+    },
+  };
+}

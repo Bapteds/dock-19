@@ -7,6 +7,8 @@ export const SHAPE = {
   ring: 0, shadow: 1, dash: 2, cell: 3, target: 4, shield: 5, arc: 6, area: 7, blood: 8, scorch: 9, zone: 10, wedge: 12,
   /** Anneau à quatre crans, anneau pointillé, rectangle arrondi (`param` = voile intérieur). */
   notched: 11, dotted: 13, box: 14,
+  /** Visée : réticule (`param` 1 = tir impossible), croix d'un obstacle, trait (`param` 1 = pointillé), butée, arc de mêlée (`param` = demi-angle). */
+  reticle: 15, cross: 16, beam: 17, bar: 18, sector: 19,
 } as const;
 
 export type Rgb = readonly [number, number, number];
@@ -15,13 +17,16 @@ export const RIVAL: Rgb = [1, 0.21, 0.015];
 export const POLICE: Rgb = [0.05, 0.25, 1];
 export const CIVIL: Rgb = [0.5, 0.55, 0.6];
 export const GOLD: Rgb = [1, 0.7, 0.22];
+/** Le personnage du joueur : ivoire. Aucun camp, aucun quartier et aucun passant n'a ce liseré. */
+export const HERO: Rgb = [0.78, 0.73, 0.62];
 
 export class Marks {
   private buffer: InstanceBuffer;
   private material: ShaderMaterial;
-  constructor() {
+  /** `over` : par-dessus la ville et la pluie, pour ce que le joueur ne doit jamais perdre de vue. */
+  constructor(over = false) {
     this.material = new ShaderMaterial({
-      uniforms: U, transparent: true, depthWrite: false, side: DoubleSide,
+      uniforms: U, transparent: true, depthWrite: false, depthTest: !over, side: DoubleSide,
       vertexShader: `${COMMON_GLSL}
       attribute vec3 iPos; attribute vec3 iSize; attribute vec4 iCol; attribute vec2 iShape;
       varying vec2 vQ; varying vec2 vS; varying vec4 vC; varying vec2 vK;
@@ -75,13 +80,37 @@ export class Marks {
           vec2 q = abs(m) - vS * .5 + .45; float sd = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .45;
           a = line(sd + px * 2., px * 1.3) + step(sd, 0.) * vK.y;
         }
+        else if (k == 15 || k == 16 || k == 18) {
+          // Un filet sombre autour du trait : lisible sur un néon comme sur le bitume.
+          float w = uPx * 1.05, sd;
+          vec2 q = abs(m);
+          if (k == 15) {
+            float inner = r * (vK.y > .5 ? .62 : .46);
+            vec2 t = q.x < q.y ? q : q.yx;
+            sd = max(t.x - w, max(inner - t.y, t.y - r));
+            if (vK.y < .5) sd = min(sd, d - uPx * 1.9);
+          } else if (k == 16) { vec2 t = vec2(abs(q.x - q.y), q.x + q.y) * .7071; sd = max(t.x - w * 1.3, t.y - r); }
+          else sd = max(q.y - w * 1.2, q.x - r);
+          a = smoothstep(uPx * 2.6, uPx * .4, sd) * .62;
+          float ink = smoothstep(uPx * .6, -uPx * .4, sd);
+          col *= ink; a = max(a, ink);
+        }
+        else if (k == 17) {
+          float along = m.y + vS.y * .5;
+          a = smoothstep(1., .35, abs(vQ.x)) * (vK.y > .5 ? step(fract(along / (uPx * 12.)), .45) : smoothstep(0., 1.2, along));
+        }
+        else if (k == 19) {
+          float an = abs(atan(m.x, m.y)), side = smoothstep(vK.y + .02, vK.y - .02, an);
+          a = side * (line(d - (r - px * 2.), px * 1.4) + smoothstep(r * .15, r, d) * step(d, r) * .15);
+          a += smoothstep(px * 1.6, px * .4, abs(an - vK.y) * d) * step(d, r) * smoothstep(r * .3, r, d) * .55;
+        }
         a = clamp(a, 0., 1.) * vC.a;
         if (a < .004) discard;
         gl_FragColor = vec4(col, a);
       }`,
     });
-    this.buffer = new InstanceBuffer(new PlaneGeometry(1, 1), this.material, 1024, { iPos: 3, iSize: 3, iCol: 4, iShape: 2 });
-    this.buffer.mesh.renderOrder = 2;
+    this.buffer = new InstanceBuffer(new PlaneGeometry(1, 1), this.material, over ? 32 : 1024, { iPos: 3, iSize: 3, iCol: 4, iShape: 2 });
+    this.buffer.mesh.renderOrder = over ? 9 : 2;
   }
   get mesh() { return this.buffer.mesh; }
   begin(): void { this.buffer.begin(); }

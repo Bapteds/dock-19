@@ -287,6 +287,8 @@ export function listen(b: Brain): void {
         hear(b, u, allied(u, e.faction, e.shooterId) ? e.aim : e.from, e.noise, true);
       }
     } else if (e.type === 'melee') {
+      // Un coup dans le vide ne s'entend pas plus loin que ses pas.
+      if (e.targetId === null) continue;
       for (const u of fighters) if (u.id !== e.attackerId) hear(b, u, e.pos, WEAPONS[e.weapon].noise);
     } else if (e.type === 'fire_started') {
       for (const u of fighters) hear(b, u, e.pos, 1);

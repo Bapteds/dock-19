@@ -1,11 +1,14 @@
 /** Chargement, menu principal, réglages, aide, pause. */
-import { useEffect, useRef, useState } from 'preact/hooks';
+import type { ComponentChildren } from 'preact';
+import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Settings } from '../app/api';
+import { KEY_LABELS, LATER, readKeys, rebind, type KeyAction } from '../app/keys';
 import type { OfflineReport } from '../core/types';
 import { SaveError, type SaveInfo } from '../save';
 import { Icon } from './icons';
 import { Amounts, Button, confirmModal } from './parts';
-import { keyNames } from './input';
+import { hero } from './direct';
+import { actionFor, keyLabel, keyLabels, keyName, keyNames, learnKey, moveLabel } from './keyboard';
 import { ORDERS } from './orders';
 import { store, useLocal } from './store';
 import { clock, int, money } from './text';
@@ -161,38 +164,153 @@ function SettingsBody() {
         <Button pressed={!settings.screenShake} onClick={() => set({ screenShake: false })}>Non</Button>
         <Button pressed={settings.screenShake} onClick={() => set({ screenShake: true })}>Oui</Button>
       </div>
+      <div class="choix"><span>Touches du personnage</span><Button onClick={openKeys}>Changer</Button></div>
       <div class="actions"><Button kind="plein" onClick={() => store.closeModal()}>C'est bon</Button></div>
     </div>
   );
 }
 export const openSettings = (): void => store.openModal({ title: 'Réglages', body: () => <SettingsBody /> });
 
-export function openHelp(): void {
-  const k = keyNames;
-  const rows: [string, string][] = [
-    ['Espace', 'Pause active : les ordres passent quand même'],
-    ['Clic, cadre', 'Sélectionner ; Majuscule pour ajouter'],
-    ['1 à 6, 0', 'Un homme, toute l\'équipe ; deux fois pour le voir'],
-    ['M', 'La carte de la ville'],
-    ['Clic droit', 'Aller, monter en voiture, tirer, fouiller ou soigner selon la cible. En ville, sur un lieu : y envoyer l\'équipe'],
-    ['Entrée', 'En ville : première action du lieu où tu es'],
-    ['Maj + clic droit', 'Y aller en courant'],
-    [`${k.KeyW} ${k.KeyA} ${k.KeyS} ${k.KeyD}, flèches`, 'Déplacer la caméra'],
-    ['Les mêmes, au volant', 'Conduire ; Majuscule pour freiner. Au clic droit, la voiture y va seule'],
-    [`${k.KeyQ} et ${k.KeyE}, molette`, 'Tourner, zoomer'],
-    [k.KeyL!, 'Recentrer la vue sur l\'équipe et la suivre'],
-    ['Échap', 'Annuler, fermer, menu'],
-  ];
-  store.openModal({
-    title: 'Commandes', wide: true,
-    body: () => (
-      <div class="aide">
-        <dl>{rows.map(([key, what]) => <div key={key}><dt><kbd>{key}</kbd></dt><dd>{what}</dd></div>)}</dl>
-        <dl>{ORDERS.map((o) => <div key={o.id}><dt><kbd>{o.key}</kbd></dt><dd><b>{o.name}</b> <span class="doux">{o.help}</span></dd></div>)}</dl>
-      </div>
-    ),
-  });
+type Row = [keys: string[], what: ComponentChildren];
+const Rows = ({ rows }: { rows: Row[] }) => (
+  <dl>{rows.map(([keys, what]) => <div key={keys.join()}><dt>{keys.map((k) => <kbd key={k}>{k}</kbd>)}</dt><dd>{what}</dd></div>)}</dl>
+);
+/** Avec le personnage : les touches viennent des réglages. */
+function HeroHelp() {
+  const k = keyLabel;
+  return (
+    <div class="aide">
+      <Rows rows={[
+        [[moveLabel()], 'Bouger, ou conduire en voiture'],
+        [[k('courir')], 'Courir ; en voiture, freiner'],
+        [[k('accroupi')], 'Se baisser, sans bruit'],
+        [['Souris'], 'Regarder et viser'],
+        [['Clic'], 'Tirer ou frapper'],
+        [['Clic droit'], 'Tenir l\'arme levée : tu marches moins vite'],
+        [[k('agir')], 'Agir : monter, fouiller, rentrer. L\'action s\'affiche en bas'],
+        [[k('recharger')], 'Recharger'],
+      ]} />
+      <Rows rows={[
+        [(['arme_1', 'arme_2', 'arme_3', 'arme_4'] as const).map(k), 'Changer d\'arme'],
+        [[k('accessoire')], 'Lancer ou utiliser l\'accessoire'],
+        [[k('soin')], 'Se soigner, arrêter un saignement'],
+        [[k('camera_gauche'), k('camera_droite')], 'Tourner la vue ; molette pour zoomer'],
+        [keyLabels('carte'), 'La carte : le jeu attend'],
+        [[k('pause')], 'Pause : les ordres reviennent, avec leurs touches'],
+        [['Échap'], 'Menu'],
+      ]} />
+    </div>
+  );
 }
+function OrdersHelp() {
+  const k = keyNames;
+  return (
+    <div class="aide">
+      <Rows rows={[
+        [[keyLabel('pause')], 'Pause active : les ordres passent quand même'],
+        [['Clic, cadre'], 'Sélectionner ; Majuscule pour ajouter'],
+        [['1 à 6, 0'], 'Un homme, toute l\'équipe ; deux fois pour le voir'],
+        [[keyLabel('carte')], 'La carte de la ville'],
+        [['Clic droit'], 'Aller, monter en voiture, tirer, fouiller ou soigner selon la cible. En ville, sur un lieu : y envoyer l\'équipe'],
+        [['Entrée'], 'En ville : première action du lieu où tu es'],
+        [['Maj + clic droit'], 'Y aller en courant'],
+        [[`${k.KeyW} ${k.KeyA} ${k.KeyS} ${k.KeyD}, flèches`], 'Déplacer la caméra'],
+        [['Les mêmes, au volant'], 'Conduire, avec tes hommes seuls ; Majuscule pour freiner. Au clic droit, la voiture y va seule'],
+        [[`${k.KeyQ} et ${k.KeyE}, molette`], 'Tourner, zoomer'],
+        [[k.KeyL!], 'Recentrer la vue sur l\'équipe et la suivre'],
+        [['Échap'], 'Annuler, fermer, menu'],
+      ]} />
+      <Rows rows={ORDERS.map((o): Row => [[o.key], <><b>{o.name}</b> <span class="doux">{o.help}</span></>])} />
+    </div>
+  );
+}
+function HelpBody({ first }: { first: 'perso' | 'ordres' }) {
+  const [tab, setTab] = useState(first);
+  useLocal(() => null);
+  const pick = (id: typeof tab, name: string, note: string) => (
+    <button type="button" aria-pressed={tab === id} onClick={() => { store.sound('clic'); setTab(id); }}><b>{name}</b><small>{note}</small></button>
+  );
+  return (
+    <>
+      <nav class="quartiers" aria-label="Commandes">
+        {pick('perso', 'Ton personnage', 'En ville, quand le jeu tourne')}
+        {pick('ordres', 'Les ordres', 'En pause, et avec tes hommes seuls')}
+      </nav>
+      {tab === 'perso' ? <HeroHelp /> : <OrdersHelp />}
+      <div class="actions">{tab === 'perso' && <Button onClick={openKeys}>Changer les touches</Button>}<Button kind="plein" onClick={() => store.closeModal()}>C'est bon</Button></div>
+    </>
+  );
+}
+export function openHelp(): void {
+  const s = store.api.getState();
+  const first = s?.phase === 'mission' && (!hero(s) || (s.time.paused && !store.autoPaused)) ? 'ordres' : 'perso';
+  store.openModal({ title: 'Commandes', wide: true, body: () => <HelpBody first={first} /> });
+}
+
+// --- Touches ------------------------------------------------------------------------------
+
+const GROUPS: { name: string; ids: KeyAction[] }[] = [
+  { name: 'Bouger', ids: ['haut', 'bas', 'gauche', 'droite', 'courir', 'accroupi'] },
+  { name: 'Agir', ids: ['agir', 'recharger', 'accessoire', 'soin', 'arme_1', 'arme_2', 'arme_3', 'arme_4'] },
+  { name: 'Vue et jeu', ids: ['camera_gauche', 'camera_droite', 'carte', 'pause'] },
+  { name: 'Pas encore dans le jeu', ids: [...LATER] },
+];
+/** Touches du système, du navigateur, ou du menu : jamais à nous. */
+const FORBIDDEN = /^(Escape|Meta|Alt|CapsLock|ContextMenu|Fn|F\d+|OS|Unidentified|NumLock|ScrollLock|Pause|PrintScreen)/;
+/** Pause et carte marchent aussi avec les ordres : elles ne peuvent pas y prendre une touche. */
+const inOrders = (code: string): boolean => ORDERS.some((o) => o.code === code) || /^(Arrow|Digit|Numpad|Shift|Enter|Key[WASDQEL]$)/.test(code);
+
+function KeysBody() {
+  const [waiting, setWaiting] = useState<KeyAction | null>(null);
+  const [note, setNote] = useState('');
+  useLocal(() => null);
+  const { keys } = store.api.settings;
+  useLayoutEffect(() => {
+    if (!waiting) return;
+    const listen = (e: KeyboardEvent) => {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      if (e.repeat) return;
+      learnKey(e);
+      if (e.code === 'Escape') { setWaiting(null); setNote(''); return; }
+      if (!e.code || FORBIDDEN.test(e.code)) { store.sound('refus'); setNote('Cette touche est réservée. Essaie une autre.'); return; }
+      if ((waiting === 'pause' || waiting === 'carte') && inOrders(e.code)) { store.sound('refus'); setNote(`${keyName(e.code)} sert déjà aux ordres. Essaie une autre.`); return; }
+      const before = actionFor(e);
+      const next = rebind(store.api.settings.keys, waiting, e.code);
+      store.api.updateSettings({ keys: next });
+      store.sound('valide');
+      setNote(before && before !== waiting ? `${keyName(e.code)} servait à : ${KEY_LABELS[before].toLowerCase()}.${next[before].length ? '' : ' Donne-lui une autre touche.'}` : '');
+      setWaiting(null);
+      store.relabel();
+    };
+    addEventListener('keydown', listen, true);
+    return () => removeEventListener('keydown', listen, true);
+  }, [waiting]);
+  return (
+    <>
+      <p class="doux">Clique sur une ligne, puis appuie sur la nouvelle touche. Échap annule. Les touches des ordres, en pause, ne changent pas.</p>
+      <div class="touches">
+        {GROUPS.map((g) => (
+          <section key={g.name}>
+            <h3>{g.name}</h3>
+            {g.ids.map((id) => (
+              <button type="button" key={id} class={waiting === id ? 'attend' : ''} aria-pressed={waiting === id} onClick={() => { store.sound('clic'); setNote(''); setWaiting(waiting === id ? null : id); }}>
+                <span>{KEY_LABELS[id]}</span>
+                {waiting === id ? <b>Appuie sur une touche</b> : keys[id].length ? <span>{keyLabels(id).map((k) => <kbd key={k}>{k}</kbd>)}</span> : <b class="moins">Aucune touche</b>}
+              </button>
+            ))}
+          </section>
+        ))}
+      </div>
+      <p class="touches-note" role="status">{note}</p>
+      <div class="actions">
+        <Button onClick={() => { store.api.updateSettings({ keys: readKeys(null) }); setWaiting(null); setNote('Touches de départ remises.'); store.relabel(); }}>Touches de départ</Button>
+        <Button kind="plein" onClick={() => store.closeModal()}>C'est bon</Button>
+      </div>
+    </>
+  );
+}
+export const openKeys = (): void => store.openModal({ title: 'Touches du personnage', wide: true, body: () => <KeysBody /> });
 
 export function openPauseMenu(): void {
   store.openModal({

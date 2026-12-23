@@ -1,7 +1,7 @@
 /** Réception des ordres : contrôle, répartition de l'équipe, chemin. Accepté aussi en pause (dt = 0). */
 import { COMBAT, TRAFFIC, WEAPONS } from '../../data';
 import { cellCenter, distance } from '../query';
-import { checkVehicleOrder } from '../traffic';
+import { byWheel, checkVehicleOrder } from '../traffic';
 import type {
   CombatCommand, EntityId, MissionState, Order, RejectReason, SimContext, Unit, Vec2,
 } from '../types';
@@ -304,8 +304,8 @@ export function applyCombatCommand(ctx: SimContext, command: CombatCommand): Rej
   }
 
   if (order.type === 'monter') {
-    // Le plus débrouillard prend le volant : il est servi d'abord.
-    active.sort((a, b) => b.stats.skills.debrouille - a.stats.skills.debrouille || a.id - b.id);
+    // Celui qui prendra le volant est servi d'abord.
+    active.sort((a, b) => byWheel(a, b) || a.id - b.id);
   } else if (order.type === 'conduire') {
     // Un conducteur par voiture ; ses passagers n'ont rien à faire.
     const seat = (u: Unit) => { const v = ctx.state.traffic.vehicles.find((o) => o.id === u.vehicleId); return v ? v.seats.indexOf(u.id) : 99; };

@@ -9,7 +9,10 @@ import { Combat } from './combat';
 import { handleEvents } from './events';
 import { AttackAlert, Hideout } from './hideout';
 import { closeGuide, watchGuides } from './guide';
+import { hero } from './direct';
+import { watchHand } from './hospital';
 import { createInput, togglePause } from './input';
+import { keyLabel, moveLabel } from './keyboard';
 import { BigMap } from './map';
 import { Loading, Menu, SaveWarning, showOffline } from './menu';
 import { createOverlay } from './overlay';
@@ -49,7 +52,10 @@ function PausePlate() {
   if (!s.time.paused || s.phase === 'bilan' || store.autoPaused) return null;
   return (
     <button type="button" class="pause" onClick={togglePause}>
-      <b>Pause</b><span>{s.phase === 'mission' ? 'Donne tes ordres, ils partiront à la reprise' : 'Le temps est arrêté'}</span><kbd>Espace</kbd>
+      <b>Pause</b>
+      {hero() ? <span>Tu donnes les ordres<small><kbd>Clic droit</kbd> y aller, tirer, fouiller <kbd>{moveLabel()}</kbd> déplacer la vue</small></span>
+        : <span>{s.phase === 'mission' ? 'Donne tes ordres, ils partiront à la reprise' : 'Le temps est arrêté'}</span>}
+      <kbd>{keyLabel('pause')}</kbd>
     </button>
   );
 }
@@ -103,7 +109,7 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
     if (state.phase === 'mission') {
       // On reprend un combat à froid : le joueur relance quand il est prêt.
       api.dispatch({ type: 'set_paused', paused: true });
-      const team = state.mission?.units.filter((u) => u.faction === 'equipe' && u.life === 'actif') ?? [];
+      const team = hero(state) ? [] : state.mission?.units.filter((u) => u.faction === 'equipe' && u.life === 'actif') ?? [];
       api.view.selectedUnitIds = team.map((u) => u.id);
     } else if (state.time.paused && !store.local.modals.length) api.dispatch({ type: 'set_paused', paused: false });
   }
@@ -126,6 +132,7 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
       if (frame.state !== current) enter(frame.state);
       if (frame.events.length) handleEvents(frame.events, frame.state, overlay);
       watchGuides(frame.state);
+      watchHand(frame.state);
       store.tick(frame);
       overlay.frame(frame);
     },

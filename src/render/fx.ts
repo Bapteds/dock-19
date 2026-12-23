@@ -155,8 +155,9 @@ export class Fx {
     this.flashes.push({ x, y: 2.5, z, c: [1, 0.55, 0.22], power: 60, life: 0.45, max: 0.45, range: 24 });
   }
 
-  muzzle(p: Vector3, dir: Vector3, big: boolean): void {
-    const s = big ? 1.5 : 1;
+  /** `own` : tir du joueur, un peu plus vif que les autres. */
+  muzzle(p: Vector3, dir: Vector3, big: boolean, own = false): void {
+    const s = (big ? 1.5 : 1) * (own ? 1.22 : 1);
     this.spawn({ x: p.x + dir.x * 0.15, y: p.y, z: p.z + dir.z * 0.15, life: 0.06, size: 1.25 * s, r: 5, g: 3.4, b: 1.5, kind: 3 });
     this.spawn({ x: p.x + dir.x * 0.4, y: p.y, z: p.z + dir.z * 0.4, life: 0.05, size: 0.6 * s, r: 4, g: 2.2, b: 0.8 });
     for (let i = 0; i < 3 * s; i++) {
@@ -165,10 +166,15 @@ export class Fx {
         life: rnd(0.4, 0.9), size: 0.22, grow: 0.8, r: 0.32, g: 0.34, b: 0.4, a: 0.28, add: 0, kind: 1, drag: 2.5,
       });
     }
-    this.flashes.push({ x: p.x, y: p.y + 0.3, z: p.z, c: [1, 0.72, 0.38], power: big ? 9 : 5.5, life: 0.09, max: 0.09, range: 10 });
+    this.flashes.push({ x: p.x, y: p.y + 0.3, z: p.z, c: [1, 0.72, 0.38], power: (big ? 9 : 5.5) * (own ? 1.5 : 1), life: 0.09, max: 0.09, range: own ? 12 : 10 });
   }
-  tracer(a: Vector3, b: Vector3): void {
-    if (this.beams.length < 64) this.beams.push({ ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, life: 0.11, max: 0.11, w: 0.07 });
+  /** Éclat bref là où la balle du joueur arrive. */
+  impact(x: number, y: number, z: number, body: boolean): void {
+    this.spawn({ x, y, z, life: 0.09, size: body ? 0.8 : 1.05, r: 4.4, g: body ? 2.6 : 3.3, b: body ? 1.7 : 1.6, kind: 3 });
+    if (!body) this.flashes.push({ x, y: y + 0.2, z, c: [1, 0.75, 0.42], power: 2.6, life: 0.07, max: 0.07, range: 6 });
+  }
+  tracer(a: Vector3, b: Vector3, own = false): void {
+    if (this.beams.length < 64) this.beams.push({ ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, life: 0.11, max: 0.11, w: own ? 0.115 : 0.07 });
   }
   casing(p: Vector3, right: Vector3): void {
     if (this.casings.length >= CASINGS) this.casings.shift();

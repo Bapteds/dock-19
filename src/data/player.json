@@ -7,6 +7,9 @@
   "interactDistance": 1.8,
   "move": {"walk": 3.1, "run": 5.4, "crouch": 1.6, "aim": 1.9, "acceleration": 38, "braking": 48, "radius": 0.28, "turnSpeed": 16},
   "wounds": {"legSpeedMult": 0.6, "carrySpeedMult": 0.6},
+  "drawTime": 0.35,
+  "quickShot": 0.4,
+  "hands": {"hit": 0.27, "aiming": 0.12, "stressMult": 0.4, "coverMult": 0.55, "melee": 0.25, "runDodge": 0.15, "damageTaken": 0.65},
   "aimAssist": {"angleDeg": 7, "range": 1.2},
   "noise": {"walk": 3.5, "run": 9, "crouch": 0.8},
   "solo": {"noticeMult": 0.75, "perFollower": 0.2},
@@ -30,6 +33,6 @@
     "tenue_costume": {"model": "homme_main_2", "noticeNight": 1, "noticeDay": 0.85}
   },
   "maskNotice": 1.6,
-  "hospital": {"duration": 60, "cost": 0},
+  "hospital": {"duration": 60, "cost": 0, "fallTime": 2.4, "raisedHp": 0.25},
   "arrest": {"reach": 1.4, "holdTime": 2, "lawyerBase": 300, "lawyerPerHeat": 8, "sentenceBase": 120, "sentencePerHeat": 1.5, "loyaltyLost": 8, "heatAfter": 10}
 }

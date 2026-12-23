@@ -20,7 +20,7 @@ function shockOf(e: GameEvent): Shock | null {
   const { shotRadius, weaponRadius, bodyRadius } = CROWD.fear;
   switch (e.type) {
     case 'shot': return { pos: e.from, radius: shotRadius * Math.min(1.3, Math.max(0.3, e.noise)), level: 1, culpritId: e.shooterId };
-    case 'melee': return { pos: e.pos, radius: weaponRadius, level: LEVEL.melee, culpritId: e.attackerId };
+    case 'melee': return e.targetId === null ? null : { pos: e.pos, radius: weaponRadius, level: LEVEL.melee, culpritId: e.attackerId };
     case 'unit_down': return { pos: e.pos, radius: bodyRadius, level: LEVEL.down, culpritId: e.killerId };
     case 'unit_died': return { pos: e.pos, radius: bodyRadius, level: LEVEL.died, culpritId: e.killerId };
     case 'fire_started': return { pos: e.pos, radius: bodyRadius, level: LEVEL.fire, culpritId: null };
@@ -68,7 +68,7 @@ export function armedUnits(c: Crowd): { threats: Unit[]; carriers: Unit[] } {
   const threats: Unit[] = [], carriers: Unit[] = [];
   for (const u of c.bodies) {
     if (u.weapon.id === 'poings' || u.faction === 'civil') continue;
-    if (u.action === 'vise' || u.action === 'tire' || u.action === 'frappe' || u.action === 'recharge') threats.push(u);
+    if (u.action === 'vise' || u.action === 'tire' || (u.action === 'frappe' && u.targetId !== null) || u.action === 'recharge') threats.push(u);
     else if (u.faction !== 'police' && !WEAPONS[u.weapon.id].melee) carriers.push(u);
   }
   return { threats, carriers };

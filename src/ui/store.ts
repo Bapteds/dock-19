@@ -15,7 +15,7 @@ export interface Toast { id: number; text: string; tone: 'info' | 'bon' | 'mauva
 /** 3 : vie d'un homme, fin d'une action, police. 2 : tournant du combat. 1 : le reste. */
 export type Rank = 1 | 2 | 3;
 export interface Announce { id: number; title: string; detail: string; tone: 'neutre' | 'gang' | 'police' | 'equipe' | 'accent'; rank: Rank; born: number }
-export type GuideId = 'volant' | 'ville';
+export type GuideId = 'perso' | 'volant' | 'ville';
 export interface ModalSpec {
   title: string;
   body: () => ComponentChildren;
@@ -23,8 +23,11 @@ export interface ModalSpec {
   dismissable?: boolean;
   wide?: boolean;
 }
-/** `streetId` d'une sortie : la rue de départ, planque ou relais. */
-export interface Prep { kind: MissionKind; streetId: StreetId; vehicleId?: EntityId | null }
+/**
+ * `streetId` d'une sortie : la rue de départ, planque ou relais.
+ * `player` : le personnage sort, `squad` le suit. Sinon, les hommes seuls.
+ */
+export interface Prep { kind: MissionKind; streetId: StreetId; vehicleId?: EntityId | null; player?: boolean }
 
 export interface LocalState {
   screen: 'chargement' | 'menu' | 'jeu';
@@ -69,6 +72,9 @@ class Store {
   frame: Frame | null = null;
   /** Augmente à chaque événement notable de la partie. */
   rev = 0;
+  /** Change avec les touches ou le clavier : les lettres sont partout, tout se redessine. */
+  labels = 0;
+  relabel(): void { this.labels++; this.notify(); }
   private listeners = new Set<() => void>();
   private lastTick = 0;
   private serial = 0;
@@ -151,11 +157,7 @@ class Store {
   }
 
   openModal(modal: ModalSpec): void {
-    const state = this.api.getState();
-    if (state && !this.local.modals.length && state.phase !== 'bilan' && !state.time.paused) {
-      this.autoPaused = true;
-      this.api.dispatch({ type: 'set_paused', paused: true });
-    }
+    if (!this.local.modals.length) this.holdPause();
     this.sound('ouvre');
     this.set({ modals: [...this.local.modals, modal] });
   }
@@ -163,11 +165,20 @@ class Store {
     const modals = all ? [] : this.local.modals.slice(0, -1);
     this.sound('ferme');
     this.set({ modals });
-    if (!modals.length && this.autoPaused) {
-      this.autoPaused = false;
-      const phase = this.api.getState()?.phase;
-      if (phase && phase !== 'bilan') this.api.dispatch({ type: 'set_paused', paused: false });
-    }
+    this.dropPause();
+  }
+  holdPause(): void {
+    const state = this.api.getState();
+    if (!state || state.phase === 'bilan' || state.time.paused) return;
+    this.autoPaused = true;
+    this.api.dispatch({ type: 'set_paused', paused: true });
+  }
+  /** Lève la pause d'une fenêtre ou de la carte, quand la dernière se ferme. */
+  dropPause(): void {
+    const state = this.api.getState();
+    if (!this.autoPaused || this.local.modals.length || (this.local.mapOpen && state?.mission?.sortie?.player)) return;
+    this.autoPaused = false;
+    if (state && state.phase !== 'bilan') this.api.dispatch({ type: 'set_paused', paused: false });
   }
   forgetAutoPause(): void { this.autoPaused = false; }
 
@@ -183,7 +194,8 @@ const STALE = 7000;
 export const store = new Store();
 export type Key = string | number | boolean | null;
 
-function useKey(read: () => Key | undefined): void {
+function useKey(key: () => Key | undefined): void {
+  const read = () => { const k = key(); return k === undefined ? k : `${store.labels} ${k}`; };
   const [, force] = useState(0);
   const ref = useRef<{ read: () => Key | undefined; last: Key | undefined }>({ read, last: undefined });
   ref.current.read = read;

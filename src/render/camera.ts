@@ -18,6 +18,10 @@ const FOLLOW_SLACK = 0.055;
 const TOUR = [0.15, 0.95, 1.35, 2.2] as const;
 /** Recul au milieu du trajet : la rue défile moins vite. */
 const TOUR_VIEW = 9;
+/** Personnage du joueur : retard de la vue, en secondes. */
+const TRACK_TIME = 0.09;
+/** Avance vers le curseur : temps de réponse. */
+const LEAD_TIME = 0.24;
 const ease = (t: number) => { const k = clamp(t, 0, 1); return k * k * k * (k * (k * 6 - 15) + 10); };
 
 export class IsoCamera {
@@ -44,6 +48,12 @@ export class IsoCamera {
   private speedView = 0;
   private tour: { from: Vec2; to: Vec2; t: number } | null = null;
   private widerGoal = 0;
+  /** Suivi serré du personnage : où il était, avance et retard affichés, écart de départ et part déjà résorbée. Null : pas de suivi. */
+  private tracked: { x: number; z: number; lead: Vec2; late: Vec2; from: Vec2; join: number; time: number } | null = null;
+  /** Recul d'un tir, en mètres à l'écran. */
+  private punch = { x: 0, z: 0 };
+  /** Décalage de l'image par les secousses, à ne pas compter dans la visée. */
+  private jolt = new Vector3();
   private time = 0;
   private basis = new Matrix4();
 
@@ -77,8 +87,9 @@ export class IsoCamera {
   }
   /** La vue s'arrête où elle est, sans élan. */
   private release(): void {
-    if (this.following || this.tour) Object.assign(this.goal, this.target);
+    if (this.following || this.tour || this.tracked) Object.assign(this.goal, this.target);
     this.following = false;
+    this.tracked = null;
     this.tour = null;
     this.widerGoal = 0;
     this.velocity.x = this.velocity.z = 0;
@@ -97,11 +108,44 @@ export class IsoCamera {
     this.tour = { from: { ...from }, to: { ...to }, t: 0 };
   }
   endTour(): void { if (this.tour) this.release(); }
+  /**
+   * Garde le personnage à sa place dans l'image, avec `lead` mètres d'avance vers le curseur. Le retard est calculé pour
+   * une cible qui avance droit : il ne dépend pas de la durée de l'image, donc rien ne tremble. En prenant la suite d'un
+   * autre mode, la vue garde son écart et le perd en douceur.
+   */
+  track(pos: Vec2, lead: Vec2, dt: number): void {
+    if (this.tour || dt <= 0) return;
+    let t = this.tracked;
+    if (!t || Math.hypot(pos.x - t.x, pos.z - t.z) > 3) {
+      const from = { x: this.target.x - pos.x, z: this.target.z - pos.z };
+      this.following = false;
+      this.widerGoal = 0;
+      t = this.tracked = { x: pos.x, z: pos.z, lead: { x: 0, z: 0 }, late: { x: 0, z: 0 }, from, join: 0, time: clamp(0.45 + Math.hypot(from.x, from.z) * 0.04, 0.45, 1.1) };
+    }
+    t.join = Math.min(1, t.join + dt / t.time);
+    const k = 1 - Math.exp(-dt / LEAD_TIME), keep = Math.exp(-dt / TRACK_TIME), left = 1 - ease(t.join);
+    for (const axis of ['x', 'z'] as const) {
+      const lag = ((pos[axis] - t[axis]) / dt) * TRACK_TIME;
+      t.late[axis] = (t.late[axis] + lag) * keep - lag;
+      t.lead[axis] += (lead[axis] - t.lead[axis]) * k;
+      t[axis] = pos[axis];
+      this.target[axis] = clamp(pos[axis] + t.late[axis] + t.lead[axis] + t.from[axis] * left, 0, axis === 'x' ? this.bounds.width : this.bounds.depth);
+    }
+    Object.assign(this.goal, this.target);
+  }
+  /** L'arme du joueur recule : la vue part à l'opposé du tir et revient aussitôt. */
+  kick(dx: number, dz: number, amount: number): void {
+    this.punch.x -= dx * amount;
+    this.punch.z -= dz * amount;
+    const l = Math.hypot(this.punch.x, this.punch.z);
+    if (l > 0.4) { this.punch.x *= 0.4 / l; this.punch.z *= 0.4 / l; }
+  }
+
   /** Amène la vue vers `pos` sans à-coup, même si `pos` saute d'un homme à l'autre. */
   follow(pos: Vec2, dt: number, wider = 0): void {
     if (this.tour || dt <= 0) return;
     this.widerGoal = wider;
-    if (!this.following) { this.velocity.x = this.velocity.z = 0; this.following = true; }
+    if (!this.following) { this.velocity.x = this.velocity.z = 0; this.following = true; this.tracked = null; }
     // Petits pas et tirs sur place ne font pas bouger l'image.
     const slack = this.view * FOLLOW_SLACK;
     const dx = pos.x - this.target.x, dz = pos.z - this.target.z, d = Math.hypot(dx, dz);
@@ -121,7 +165,7 @@ export class IsoCamera {
     this.target[axis] = aim + (change + temp) * decay;
   }
   /** Fige la vue sur place, par exemple en pause. */
-  hold(): void { this.widerGoal = 0; if (this.following) this.release(); }
+  hold(): void { this.widerGoal = 0; if (this.following || this.tracked) this.release(); }
   shake(amount: number): void { this.trauma = Math.min(1, this.trauma + amount); }
 
   update(dt: number): void {
@@ -159,20 +203,24 @@ export class IsoCamera {
     this.basis.extractRotation(cam.matrixWorld);
     this.right.setFromMatrixColumn(this.basis, 0);
     this.up.setFromMatrixColumn(this.basis, 1);
+    const back = Math.exp(-dt * 13), { punch } = this, size = this.view / 26;
+    punch.x *= back; punch.z *= back;
+    this.jolt.set(punch.x * size, 0, punch.z * size);
     if (this.trauma > 0) {
-      const a = this.trauma * this.trauma * 0.32 * (this.view / 26), t = this.time * 38;
-      cam.position.addScaledVector(this.right, a * Math.sin(t * 1.13 + 1)).addScaledVector(this.up, a * Math.sin(t * 1.71));
-      cam.updateMatrixWorld();
+      const a = this.trauma * this.trauma * 0.32 * size, t = this.time * 38;
+      this.jolt.addScaledVector(this.right, a * Math.sin(t * 1.13 + 1)).addScaledVector(this.up, a * Math.sin(t * 1.71));
     }
+    cam.position.add(this.jolt);
+    cam.updateMatrixWorld();
     U.uShift.value.set(-this.dir.x / this.dir.y, -this.dir.z / this.dir.y);
   }
 
   /** Sens et règle : `Renderer.cameraYaw`. */
   get angle(): number { return this.yaw; }
 
-  /** Point du sol sous une position normalisée (-1 à 1). */
+  /** Point du sol sous une position normalisée (-1 à 1), sans les secousses : elles ne dévient pas la visée. */
   ground(nx: number, ny: number): Vec2 {
-    const p = new Vector3(nx, ny, -1).unproject(this.camera);
+    const p = new Vector3(nx, ny, -1).unproject(this.camera).sub(this.jolt);
     const t = p.y / this.dir.y;
     return { x: p.x - this.dir.x * t, z: p.z - this.dir.z * t };
   }

@@ -16,7 +16,7 @@ export { applyEconomyCommand, checkEconomyCommand } from './commands';
 /** V3. Argent sale et propre : `payFrom` pour tout nouvel achat, `addDirty` pour tout gain d'un coup. */
 export { addDirty, canPay, depositHaul, dirtyOf, newFinance, payFrom } from './finance';
 export { garageRoom, vehiclePrices } from './garage';
-export { addItem, createItem, dismantleYield, rerollCost, rollLoot } from './items';
+export { addItem, createItem, dismantleYield, loseItem, rerollCost, rollLoot } from './items';
 export { createRecruit, enemyStats, isManAvailable, manStats, maxMen, xpForNextLevel } from './men';
 export { settleMission } from './mission';
 

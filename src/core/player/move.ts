@@ -3,14 +3,29 @@
  * et rejoue le temps écoulé depuis avec la même formule. À la fin du pas, les deux tombent au même endroit.
  * Pour que ce soit vrai, la position est une fonction continue de `dt` : on s'arrête au contact d'un mur, sans rebond.
  */
-import { MEN, PLAYER } from '../../data';
+import { ASSETS, COMBAT, MEN, PLAYER } from '../../data';
 import { angleDelta, headingTo } from '../query';
 import { PLAYER_ID, type GameState, type PlayerIntent, type Unit, type Vec2 } from '../types';
 
 /** Ce que `movePlayer` fait avancer. Dans la simulation : `unit.pos`, `player.velocity`, `unit.heading`. */
 export interface PlayerBody { pos: Vec2; velocity: Vec2; heading: number }
+/** Vitesse de côté, en m/s, en dessous de laquelle il va tout droit. */
+const DRIFT = 0.05;
 /** Vrai si on ne peut pas être dans cette case. Dans le jeu : `!isWalkable(state, map, { cx, cz })`. */
 export type Blocked = (cx: number, cz: number) => boolean;
+/** Une carrosserie hors de la grille : centre, orientation, demi-longueur et demi-largeur. */
+export interface CarBody { pos: Vec2; heading: number; long: number; wide: number }
+
+/** Voitures proches qui ne sont pas dans la grille : celles qui roulent ou attendent. Les garées y sont déjà. */
+export function carsAround(state: GameState, at: Vec2): CarBody[] {
+  const near: CarBody[] = [];
+  for (const v of state.traffic.vehicles) {
+    if (v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave') continue;
+    const [w, , l] = ASSETS[v.model].size;
+    if (Math.abs(v.pos.x - at.x) < l && Math.abs(v.pos.z - at.z) < l) near.push({ pos: v.pos, heading: v.heading, long: l / 2, wide: w / 2 });
+  }
+  return near;
+}
 
 export function idleIntent(): PlayerIntent {
   return { move: { x: 0, z: 0 }, aim: null, run: false, crouch: false, aiming: false, attack: false };
@@ -37,7 +52,7 @@ export function playerSpeed(unit: Unit, intent: PlayerIntent, burdened: boolean)
 }
 
 /** Avance `body` de `dt` secondes, au plus un pas de simulation. Ne lit rien d'autre que ses arguments. */
-export function movePlayer(body: PlayerBody, intent: PlayerIntent, speed: number, blocked: Blocked, dt: number): void {
+export function movePlayer(body: PlayerBody, intent: PlayerIntent, speed: number, blocked: Blocked, dt: number, cars: readonly CarBody[] = []): void {
   const { acceleration, braking, turnSpeed, radius } = PLAYER.move;
   const { pos, velocity } = body;
   const length = Math.hypot(intent.move.x, intent.move.z);
@@ -50,6 +65,7 @@ export function movePlayer(body: PlayerBody, intent: PlayerIntent, speed: number
 
   slide(body, 'x', 'z', radius, blocked, dt);
   slide(body, 'z', 'x', radius, blocked, dt);
+  for (const car of cars) alongCar(body, car, radius, blocked);
 
   const goal = intent.aim && Math.hypot(intent.aim.x - pos.x, intent.aim.z - pos.z) > 0.2 ? headingTo(pos, intent.aim)
     : length > 0 ? Math.atan2(intent.move.x, intent.move.z) : body.heading;
@@ -57,7 +73,35 @@ export function movePlayer(body: PlayerBody, intent: PlayerIntent, speed: number
   body.heading = Math.abs(turn) <= most ? goal : body.heading + Math.sign(turn) * most;
 }
 
-/** Un axe : avance jusqu'au contact. Bloqué par un simple coin, la distance perdue sert à le contourner. */
+/**
+ * Contre une carrosserie : il reste au contact et garde sa vitesse le long. Même écart que `aroundVehicles` de `combat`,
+ * qui n'a alors plus rien à corriger : sans cela il avancerait et reculerait à chaque pas.
+ */
+function alongCar({ pos, velocity }: PlayerBody, car: CarBody, radius: number, blocked: Blocked): void {
+  const gap = COMBAT.move.separation / 2 + 1e-6, s = Math.sin(car.heading), c = Math.cos(car.heading);
+  const dx = pos.x - car.pos.x, dz = pos.z - car.pos.z, along = dx * s + dz * c, across = dx * c - dz * s;
+  const outLong = Math.abs(along) - car.long, outWide = Math.abs(across) - car.wide;
+  // Normale au contact, dans le repère de la voiture : une face, ou l'arrondi d'un coin.
+  let nl = 0, nw = 0, depth: number;
+  if (outLong > 0 && outWide > 0) {
+    const d = Math.hypot(outLong, outWide);
+    nl = outLong / d; nw = outWide / d; depth = gap - d;
+  } else if (outWide > outLong) { nw = 1; depth = gap - outWide; } else { nl = 1; depth = gap - outLong; }
+  if (depth <= 0) return;
+  nl *= Math.sign(along || 1); nw *= Math.sign(across || 1);
+  const nx = nl * s + nw * c, nz = nl * c - nw * s, x = pos.x + nx * depth, z = pos.z + nz * depth;
+  const inward = velocity.x * nx + velocity.z * nz;
+  if (inward < 0) { velocity.x -= inward * nx; velocity.z -= inward * nz; }
+  // Coincé entre la voiture et un mur : le mur l'emporte.
+  for (const i of [-1, 1]) for (const j of [-1, 1]) if (blocked(Math.floor(x + i * radius), Math.floor(z + j * radius))) return;
+  pos.x = x;
+  pos.z = z;
+}
+
+/**
+ * Un axe : avance jusqu'au contact. Bloqué par un coin, un poteau ou une voiture garée de travers (un escalier de cases),
+ * la distance perdue sert à le contourner, sans perdre l'élan. Un mur plat arrête net.
+ */
 function slide(body: PlayerBody, axis: 'x' | 'z', side: 'x' | 'z', radius: number, blocked: Blocked, dt: number): void {
   const { pos, velocity } = body;
   const move = velocity[axis] * dt;
@@ -75,10 +119,32 @@ function slide(body: PlayerBody, axis: 'x' | 'z', side: 'x' | 'z', radius: numbe
   const edge = (sign > 0 ? cell : cell + 1) - sign * (radius + 1e-6);
   const free = sign > 0 ? Math.max(0, Math.min(move, edge - pos[axis])) : Math.min(0, Math.max(move, edge - pos[axis]));
   pos[axis] += free;
+
+  const need = aside(solid, cell, sign, pos[side], radius);
+  // Il pousse de l'autre côté : c'est l'autre axe qui le fait avancer. Un reste d'arrondi (cosinus d'un angle droit) n'en est pas un.
+  if (need !== 0 && Math.sign(need) * velocity[side] > -DRIFT) {
+    const dodge = Math.sign(need) * Math.min(Math.abs(need), Math.abs(move - free));
+    if (!solid(Math.floor(pos[axis]), Math.floor(pos[side] + dodge + Math.sign(need) * radius))) {
+      pos[side] += dodge;
+      return;
+    }
+  }
   velocity[axis] = 0;
-  if (solid(cell, mid)) return;
-  const need = s0 < mid && solid(cell, s0) ? mid + radius + 1e-6 - pos[side] : mid + 1 - radius - 1e-6 - pos[side];
-  const dodge = Math.sign(need) * Math.min(Math.abs(need), Math.abs(move - free));
-  const near = Math.floor(pos[side] + dodge + Math.sign(need) * radius);
-  if (!(axis === 'x' ? blocked(Math.floor(pos.x), near) : blocked(near, Math.floor(pos.z)))) pos[side] += dodge;
+}
+
+/** Pas de côté, en mètres, qui libère le passage vers la rangée `cell`. 0 : rien à contourner. */
+function aside(solid: Blocked, cell: number, sign: number, at: number, radius: number): number {
+  const mid = Math.floor(at), gap = radius + 1e-6, from = cell - sign;
+  if (!solid(cell, mid)) return solid(cell, Math.floor(at - radius)) ? mid + gap - at : mid + 1 - gap - at;
+  const open = (s: number) => !solid(cell, mid + s) && !solid(from, mid + s);
+  let best = 0;
+  for (const s of [-1, 1]) {
+    if (!open(s)) continue;
+    const need = s < 0 ? mid - gap - at : mid + 1 + gap - at;
+    // Au bord d'un obstacle, devant un poteau, ou sur un escalier de cases. Plus loin du bord d'un mur, on s'arrête.
+    const stairs = solid(from, mid - s) || solid(cell + sign, mid + s);
+    if (Math.abs(need) > radius * 2 && !stairs && !open(-s)) continue;
+    if (best === 0 || Math.abs(need) < Math.abs(best)) best = need;
+  }
+  return best;
 }

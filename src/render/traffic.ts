@@ -14,7 +14,7 @@ import type { Fx } from './fx';
 import { InstanceBuffer } from './instances';
 import type { Rgb } from './marks';
 import { bodySwatch, nearestSwatch, swatchOf } from './paint';
-import { COMMON_GLSL, patchMaterial, REFLECT_LAYER, U } from './shared';
+import { COMMON_GLSL, HOLE_GLSL, patchMaterial, REFLECT_LAYER, U } from './shared';
 
 export interface TrafficVehicle {
   /** Stable d'une image à l'autre : il porte l'angle des roues. */
@@ -196,8 +196,10 @@ export class Traffic {
         .replace('#include <color_fragment>', `#include <color_fragment>
           // Carrosserie : faces avant. Liseré : faces arrière du même modèle, gonflé.
           if (gl_FrontFacing == (vInk.a > 0.)) discard;
+          float cutEdge = 0.;
+          ${HOLE_GLSL}
           diffuseColor.rgb = mix(mix(diffuseColor.rgb, vPaint.rgb, vPaint.a), vec3(.011, .010, .010), vBurnt * .93);`)
-        .replace('outgoingLight = fogged(', 'if (vGlow >= 0. && vBurnt < .5) outgoingLight = diffuseColor.rgb * vGlow;\nif (vInk.a > 0.) outgoingLight = vInk.rgb;\noutgoingLight = fogged(');
+        .replace('outgoingLight = fogged(', 'if (vGlow >= 0. && vBurnt < .5) outgoingLight = diffuseColor.rgb * vGlow;\noutgoingLight *= 1. - .8 * cutEdge;\nif (vInk.a > 0.) outgoingLight = vInk.rgb;\noutgoingLight = fogged(');
     };
     mat.customProgramCacheKey = () => 'clan-traffic';
     return mat;

@@ -6,7 +6,7 @@ import { ACTIONS, AI, MISSIONS, STREETS } from '../../data';
 import { giveOrder } from '../combat';
 import { isManAvailable } from '../economy';
 import { distance, inRect, isActive, newId, rectCenter, rectDistance, streetAt, unitById } from '../query';
-import { storeVehicle, takeVehicle } from '../traffic';
+import { byWheel, storeVehicle, takeVehicle } from '../traffic';
 import {
   PLAYER_ID, STREET_IDS,
   type ActionKind, type BuildingPlacement, type GameEvent, type GameState, type MissionOutcome, type MissionState, type Place, type RejectReason,
@@ -79,9 +79,9 @@ export function startSortie(ctx: SimContext, manIds: number[], streetId: StreetI
   ctx.emit({ type: 'mission_stage', stage: mission.stage });
 }
 
-/** L'équipe part à bord, le plus débrouillard au volant. Les hommes en trop restent devant la porte. Pas de place : à pied. */
+/** L'équipe part à bord, le personnage ou le plus débrouillard au volant. Les hommes en trop restent devant la porte. Pas de place : à pied. */
 function driveOut(ctx: SimContext, mission: MissionState, vehicleId: number): void {
-  const crew = standingTeam(mission).sort((a, b) => b.stats.skills.debrouille - a.stats.skills.debrouille);
+  const crew = standingTeam(mission).sort(byWheel);
   takeVehicle(ctx, vehicleId, ctx.map.hideout.vehicleSpawn, crew);
 }
 
@@ -121,7 +121,7 @@ export function noteEvents(ctx: SimContext, mission: MissionState, events: reado
   sortie.notable = sortie.policeMet || sortie.actionStartedAt !== null || events.some((e) => {
     switch (e.type) {
       case 'shot': return e.faction === 'equipe';
-      case 'melee': return mine(e.attackerId);
+      case 'melee': return e.targetId !== null && mine(e.attackerId);
       case 'unit_hit': case 'unit_down': return e.faction === 'equipe';
       case 'search_finished': return true;
       case 'vehicle_boarded': return e.stolen && mine(e.unitId);

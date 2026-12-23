@@ -1,7 +1,7 @@
 /** Dégâts, stress, saignement, mise à terre, mort, portage. */
-import { BONUSES, COMBAT } from '../../data';
+import { BONUSES, COMBAT, PLAYER } from '../../data';
 import { areHostile, clamp, distance } from '../query';
-import type { BodyPart, EntityId, MissionState, SimContext, Unit } from '../types';
+import { PLAYER_ID, type BodyPart, type EntityId, type MissionState, type SimContext, type Unit } from '../types';
 import { clearAct, findUnit, mem } from './state';
 
 export function addStress(ctx: SimContext, u: Unit, amount: number): void {
@@ -48,6 +48,7 @@ export function damageUnit(
   ctx: SimContext, m: MissionState, u: Unit, damage: number, part: BodyPart, attackerId: EntityId | null, stress: number,
 ): void {
   if (u.life !== 'actif') return;
+  if (u.manId === PLAYER_ID) damage *= PLAYER.hands.damageTaken;
   u.hp = Math.max(0, u.hp - damage);
   if (attackerId !== null) mem(u).lastHitBy = attackerId;
   ctx.emit({

@@ -38,6 +38,8 @@ export const U = {
   uShift: { value: new Vector2() },
   /** 1 dans la vue, 0 dans le reflet. */
   uCut: { value: 1 },
+  /** Personnage du joueur : x, z, présence, rayon du trou percé dans ce qui le cache. */
+  uHero: { value: new Vector4(0, 0, 0, 0.9) },
   uFog: { value: new Color('#0d1524') },
   uFogPort: { value: new Color('#10232a') },
   uFogCentre: { value: new Color('#19162c') },
@@ -57,7 +59,7 @@ export const U = {
 export const COMMON_GLSL = /* glsl */ `
 uniform float uTime, uCut, uPx, uRain, uHaze, uMist;
 uniform sampler2D uLight, uReveal, uNoise;
-uniform vec4 uLightRect, uMapRect, uClinic;
+uniform vec4 uLightRect, uMapRect, uClinic, uHero;
 uniform vec2 uShift;
 uniform vec3 uFog, uFogPort, uFogCentre;
 vec4 lightAt(vec2 p) { return texture2D(uLight, (p - uLightRect.xy) * uLightRect.zw); }
@@ -93,6 +95,22 @@ vec3 cityLight(vec3 p, vec3 n) {
 }
 `;
 
+/** Trou autour du personnage du joueur, dans ce qui passe devant lui : murs, voitures. */
+export const HOLE_GLSL = /* glsl */ `
+if (uCut > .5 && uHero.z > .01 && vW.y > .3) {
+  // Le rayon de la vue passe-t-il, plus loin, par le corps du personnage ? \`t\` : hauteur où il en est le plus près.
+  vec2 g = vW.xz + uShift * vW.y - uHero.xy;
+  float t = dot(g, uShift) / dot(uShift, uShift), hole = uHero.w * uHero.z;
+  float d = length(g - uShift * clamp(t, .1, 1.6));
+  if (t < vW.y - .2) {
+    float cover = clamp((d - hole) / max(fwidth(d), 1e-4) + .5, 0., 1.);
+    if (cover <= 0.) discard;
+    diffuseColor.a = min(diffuseColor.a, cover);
+    cutEdge = max(cutEdge, smoothstep(hole + .22, hole, d));
+  }
+}
+`;
+
 /** Découpe : le fragment cache-t-il un point du sol à montrer ? */
 const CUT_GLSL = /* glsl */ `
 float cutEdge = 0.;
@@ -104,7 +122,7 @@ if (uCut > .5 && vObj > -.5 && vW.y > (vObj > .5 ? 1. : 2.6)) {
   diffuseColor.a = cover;
   cutEdge = smoothstep(.16, .46, reveal);
 }
-`;
+${HOLE_GLSL}`;
 
 export type PatchKind = 'city' | 'neon' | 'char' | 'ground' | 'prop' | 'propNeon';
 

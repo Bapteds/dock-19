@@ -1,6 +1,9 @@
 /** Ce que le joueur doit apprendre des événements de la partie : annonces, messages, répliques. */
 import type { GameEvent, GameState, LootDrop } from '../core/types';
-import { unitById } from '../core/query';
+import { manById, unitById } from '../core/query';
+import { PLAYER_ID } from '../core/types';
+import { hero, spotted } from './direct';
+import { openHospital } from './hospital';
 import { BUSINESS, CITY, DISTRICTS, GANGS, LOOT, MEN, MILESTONES, MISSIONS, SHOPS, STREETS, VEHICLES } from '../data';
 import type { Overlay } from './overlay';
 import { guardClicks } from './input';
@@ -35,6 +38,8 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
   for (const e of events) {
     switch (e.type) {
       case 'command_rejected':
+        // Touches envoyées pendant que la sortie se terminait : personne n'a rien demandé.
+        if (e.command.type === 'player_intent' || e.command.type === 'drive') break;
         store.sound('refus');
         store.toast(REASONS[e.reason], 'mauvais');
         break;
@@ -49,7 +54,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'mission_started':
         store.set({ panel: null, prep: null, won: [] });
         guardClicks();
-        selectAll();
+        if (!hero(state)) selectAll();
         store.announce(missionTitle(e.kind, e.streetId), e.kind === 'sortie' ? 'Va où tu veux' : MISSION_NAMES[e.kind], 'equipe', 2);
         break;
       case 'action_started':
@@ -67,13 +72,21 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       }
       case 'mission_ended':
-        if (e.quiet) store.toast('De retour à la planque');
+        // Le personnage a son propre retour, juste en dessous.
+        if (e.quiet && !events.some((x) => x.type === 'player_back' || x.type === 'player_status')) store.toast('De retour à la planque');
+        break;
+      case 'player_back':
+        store.toast(e.cash >= 1 ? `De retour : ${money(e.cash)} d'argent sale à l'abri` : 'De retour à la planque', e.cash >= 1 ? 'bon' : 'info');
+        break;
+      case 'player_status':
+        if (e.status === 'hopital') openHospital(e.until, e.lost);
+        if (e.status === 'libre') store.toast('Tu sors de l\'hôpital', 'bon');
         break;
       case 'unit_left': {
         const unit = mine(e.unitId);
-        if (unit && state.mission?.sortie && !state.mission.outcome) {
+        if (unit && unit.manId !== PLAYER_ID && state.mission?.sortie && !state.mission.outcome) {
           store.toast(`${unit.name} est rentré`);
-          if (!selected().length) selectAll();
+          if (!hero(state) && !selected().length) selectAll();
         }
         break;
       }
@@ -91,7 +104,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       case 'mission_stage':
         // L'annonce de l'action dit déjà l'essentiel, et une défense s'ouvre sur l'alerte : pas de « Repérés ».
-        if (e.stage === 'action' && state.mission?.kind !== 'defense' && !events.some((x) => x.type === 'action_started')) store.announce('Repérés', 'L\'alerte est donnée', 'gang');
+        if (e.stage === 'action' && state.mission?.kind !== 'defense' && !events.some((x) => x.type === 'action_started')) store.announce(spotted(state.mission!), 'L\'alerte est donnée', 'gang');
         if (e.stage === 'fuite' && !state.mission?.sortie) store.announce('On sort !', 'Ramène tout le monde à la sortie', 'accent');
         break;
       case 'objective_updated':
@@ -119,12 +132,13 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       case 'unit_down': {
         const unit = mine(e.unitId);
-        if (unit) store.announce(`${unit.name} est à terre`, 'Soigne-le ou porte-le avant la fin du décompte', 'accent', 3);
+        // Le sien s'affiche au centre, avec le décompte.
+        if (unit && unit.manId !== PLAYER_ID) store.announce(`${unit.name} est à terre`, 'Soigne-le ou porte-le avant la fin du décompte', 'accent', 3);
         break;
       }
       case 'unit_died': {
         const unit = mine(e.unitId);
-        if (unit) store.announce(`${unit.name} est mort`, '', 'accent', 3);
+        if (unit && unit.manId !== PLAYER_ID) store.announce(`${unit.name} est mort`, '', 'accent', 3);
         break;
       }
       case 'unit_healed':
@@ -156,8 +170,8 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       case 'loyalty_low': store.toast(`${e.name} pense à partir (loyauté ${int(e.loyalty)})`, 'mauvais'); break;
       case 'skill_up': {
-        const man = state.men.find((m) => m.id === e.manId);
-        if (man && state.phase !== 'bilan') store.toast(`${man.name} : ${MEN.skills[e.skill].name} ${e.level}`, 'bon');
+        const man = manById(state, e.manId);
+        if (man && state.phase !== 'bilan') store.toast(`${man.id === PLAYER_ID ? 'Toi' : man.name} : ${MEN.skills[e.skill].name} ${e.level}`, 'bon');
         break;
       }
       case 'item_gained':

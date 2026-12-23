@@ -1385,7 +1385,10 @@ export type GameEvent =
   | { type: 'reload_started'; unitId: EntityId; weapon: WeaponId; pos: Vec2; duration: number }
   | { type: 'reload_finished'; unitId: EntityId; weapon: WeaponId; pos: Vec2 }
   | {
-      type: 'melee'; attackerId: EntityId; targetId: EntityId; weapon: HeldWeaponId;
+      type: 'melee'; attackerId: EntityId;
+      /** null : un coup dans le vide. Il ne menace personne et ne donne pas l'alerte. */
+      targetId: EntityId | null;
+      weapon: HeldWeaponId;
       pos: Vec2; targetPos: Vec2; hit: boolean; damage: number;
     }
   | { type: 'thrown'; unitId: EntityId; accessory: AccessoryId; from: Vec2; to: Vec2; flightTime: number }

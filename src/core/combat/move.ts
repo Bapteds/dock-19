@@ -2,7 +2,7 @@
 import { ASSETS, COMBAT } from '../../data';
 import { bodyDistance } from '../traffic';
 import { angleDelta, areHostile, cellCenter, distance, headingTo, inRect, isActive, toCell } from '../query';
-import type { Cell, EntityId, MissionState, SimContext, Unit, Vec2 } from '../types';
+import { PLAYER_ID, type Cell, type EntityId, type MissionState, type SimContext, type Unit, type Vec2 } from '../types';
 import { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight } from '../world';
 import { failOrder, mem } from './state';
 
@@ -253,6 +253,13 @@ export function separate(ctx: SimContext, m: MissionState): void {
       if (d < 1e-4) { dx = (a.id + b.id) % 2 ? 1 : -1; dz = 1; d = Math.SQRT2; }
       dx /= d;
       dz /= d;
+      // Ses hommes et les passants laissent passer le personnage : arrêtés dans une porte, ils l'y enfermeraient.
+      const lead = a.manId === PLAYER_ID ? a : b.manId === PLAYER_ID ? b : null, other = lead === a ? b : a;
+      if (lead && (other.faction === 'equipe' || other.faction === 'civil')) {
+        const away = other === b ? 1 : -1;
+        push(ctx, other, dx * away, dz * away, min - d, false);
+        continue;
+      }
       const aMoves = mem(a).moving;
       const bMoves = mem(b).moving;
       const both = aMoves === bMoves;

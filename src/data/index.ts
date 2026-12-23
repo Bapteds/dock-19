@@ -327,6 +327,19 @@ export interface PlayerData {
   /** m/s et m/s². `radius` : demi-largeur contre les murs. `turnSpeed` : rad/s. */
   move: typeof player.move;
   wounds: typeof player.wounds;
+  /** Secondes pour sortir une arme, avant de pouvoir tirer. */
+  drawTime: number;
+  /**
+   * Tir pressé, arme au coup par coup : part de l'attente normale à partir de laquelle un clic tire déjà. La chance de
+   * toucher baisse d'autant : tirer vite ne touche pas plus souvent par seconde, mais répond au doigt.
+   */
+  quickShot: number;
+  /**
+   * Dirigé à la main, c'est le joueur qui vise : sa chance de toucher monte (`hit`, `melee`, et `aiming` au clic droit), le
+   * stress et la couverture d'en face pèsent moins. `runDodge` : ce qu'on perd à lui tirer dessus quand il court.
+   * `damageTaken` : part des dégâts qu'il prend, pour lui laisser le temps de réagir.
+   */
+  hands: typeof player.hands;
   /** Une cible à cet écart du curseur est prise pour cible. */
   aimAssist: typeof player.aimAssist;
   /** Rayon du bruit de pas, en mètres. */
@@ -340,6 +353,7 @@ export interface PlayerData {
   supplies: Record<SupplyId, { name: string; description: string; cost: number; where: 'receleur' | 'boutique'; purse: Purse }>;
   outfits: Record<OutfitId, { model: CharacterModelId; noticeNight: number; noticeDay: number }>;
   maskNotice: number;
+  /** `fallTime` : secondes où on le voit tomber, sans personne pour le relever, avant l'hôpital. `raisedHp` : part de vie quand un homme le relève sans trousse. */
   hospital: typeof player.hospital;
   arrest: typeof player.arrest;
 }

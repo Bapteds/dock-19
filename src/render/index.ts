@@ -5,10 +5,13 @@ import {
 } from 'three';
 import type { Frame, Renderer } from '../app/api';
 import { cellCenter, distance, inRect, itemById, openRelays, rectCenter, unitById, vehicleById } from '../core/query';
-import type { Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Unit, Vec2 } from '../core/types';
+import type { Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Unit, Vec2, WeaponId } from '../core/types';
 import { getMap } from '../core/world';
 import { ASSETS, ENEMIES, GEAR, HIDEOUT, MISSIONS, WEAPONS } from '../data';
+import { PLAYER_ID } from '../core/types';
+import { Aim, onBody } from './aim';
 import { loadLibrary, type Library } from './assets';
+import { Hero, type HeroPose } from './avatar';
 import { CITY_ZOOM_MAX, IsoCamera } from './camera';
 import { Characters, clipFor, shown } from './characters';
 import { City, Merger, type Placed } from './city';
@@ -16,7 +19,7 @@ import { Crowd, type CrowdPerson } from './crowd';
 import { zonesOf } from './district';
 import { Fx } from './fx';
 import { drawWeather, isInvader, Live } from './live';
-import { CIVIL, GOLD, Marks, POLICE, RIVAL, SHAPE, TEAM, type Rgb } from './marks';
+import { CIVIL, GOLD, HERO, Marks, POLICE, RIVAL, SHAPE, TEAM, type Rgb } from './marks';
 import { Post } from './post';
 import { makeNoise, patchMaterial, REFLECT_LAYER, U } from './shared';
 import { Traffic, type TrafficVehicle } from './traffic';
@@ -24,6 +27,10 @@ import { Weather } from './weather';
 
 export interface RenderStats { calls: number; triangles: number; ms: number; scale: number; lights: number }
 
+/** Recul de la vue quand le joueur tire, par arme, de 0 à 1. */
+const KICK: Record<WeaponId, number> = { pistolet: 0.25, revolver: 0.55, pm: 0.08, fusil_assaut: 0.16, fusil_pompe: 1, precision: 0.9, batte: 0, couteau: 0 };
+/** Gestes de tout le corps : pas de jambes à part. */
+const WHOLE = new Set<Unit['action']>(['porte', 'lance', 'panique']);
 const RING: Record<Unit['faction'], Rgb> = { equipe: TEAM, gang: RIVAL, police: POLICE, civil: CIVIL };
 const MENU_SPOT: Vec2 = { x: 52, z: 24 };
 /** Un ordre de suivre un point à moins de cette distance d'un homme désigne cet homme. */
@@ -41,6 +48,13 @@ const ROOF_HOLD = 0.3;
 const ROOF_SOFT = 0.35;
 /** Zone d'une rue du gang en balade : pleine à cette distance de l'équipe, éteinte à `MISSIONS.sortie.actionRange`. */
 const ZONE_NEAR = 28;
+
+/** Personnage du joueur. Avance de la vue vers le curseur : part de l'écart et maximum, en mètres. */
+const HERO_LEAD = 0.15, HERO_LEAD_MAX = 3;
+/** Hauteur de vue au début de sa sortie. */
+const HERO_VIEW = 23;
+/** Murs effacés autour de lui, et autour du curseur quand il vise. */
+const HERO_OPEN = 6, AIM_OPEN = 3;
 
 /** Ce que le rendu sait faire en plus du contrat commun. Listes relues à chaque image : les mêmes tableaux peuvent servir. */
 export interface CityRenderer extends Renderer {
@@ -61,7 +75,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   const scene = new Scene();
   const iso = new IsoCamera(map);
   const post = new Post();
-  const marks = new Marks();
+  const marks = new Marks(), over = new Marks(true);
+  const hero = new Hero(), aim = new Aim();
   const fx = new Fx();
   U.uNoise.value = makeNoise();
 
@@ -72,7 +87,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   moon.shadow.bias = -0.0006;
   moon.shadow.normalBias = 0.05;
   moon.layers.enable(REFLECT_LAYER);
-  scene.add(moon, moon.target, marks.mesh, fx.group);
+  scene.add(moon, moon.target, marks.mesh, over.mesh, fx.group);
 
   // Reflet : la scène vue par une caméra passée sous le sol.
   const mirrorCamera = new OrthographicCamera();
@@ -125,6 +140,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let last: Frame | null = null;
   let phase = '';
   let missionId: EntityId | null = null;
+  /** Dernier appel de `groundAt` : le réticule reste collé au curseur de l'image affichée. */
+  let pointer: { x: number; y: number; age: number } | null = null;
   let hitStop = 0;
   let size = { w: 1, h: 1, ratio: 1 };
   let scale = 1;
@@ -164,6 +181,23 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     iso.resize(size.w, size.h);
   }
 
+  // --- Personnage du joueur --------------------------------------------------------------
+
+  /** Place affichée d'une unité : prédite pour le personnage, entre deux pas pour les autres. */
+  function placeOf(u: Unit, alpha: number): { x: number; z: number; heading: number; speed: number } {
+    const h = hero.pose;
+    return h && h.unit === u ? { x: h.x, z: h.z, heading: h.heading, speed: h.speed } : shown(u, alpha);
+  }
+  /** Le personnage est affiché par la prédiction et tenu au centre : à pied, contrôle direct. */
+  const conducted = (frame: Frame): HeroPose | null => (frame.view.control === 'direct' && hero.pose && hero.pose.unit.vehicleId === null ? hero.pose : null);
+  /** Sol sous le curseur dans l'image en cours, ou point visé si personne ne suit la souris. */
+  function cursorPoint(frame: Frame): Vec2 | null {
+    const { aim: asked } = frame.state.player.intent;
+    if (!asked || !pointer || pointer.age > 3) return asked;
+    const n = toNdc(pointer.x, pointer.y);
+    return iso.ground(n.x, n.z);
+  }
+
   // --- Caméra --------------------------------------------------------------------------
 
   const objectiveSpot = (mission: NonNullable<Frame['state']['mission']>): Vec2 =>
@@ -171,7 +205,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
   function startMissionView(mission: NonNullable<Frame['state']['mission']>, fromHideout: boolean): void {
     const team = mission.units.filter((u) => u.faction === 'equipe' && u.life !== 'parti' && u.life !== 'mort');
-    const view = mission.sortie ? 27 : 24;
+    const view = mission.sortie?.player ? HERO_VIEW : mission.sortie ? 27 : 24;
     // Équipe dispersée (partie reprise) : le milieu serait vide, on vise le groupe le plus nombreux.
     const group = team.map((a) => team.filter((u) => distance(u.pos, a.pos) < view * 0.55))
       .reduce<Unit[]>((best, g) => (g.length > best.length ? g : best), []);
@@ -179,7 +213,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       ? { x: group.reduce((s, u) => s + u.pos.x, 0) / group.length, z: group.reduce((s, u) => s + u.pos.z, 0) / group.length }
       : rectCenter(mission.area);
     // Sortie en ville : la vue glisse de la planque à la rue, sans coupure ni visite guidée.
-    iso.focus(c, !(mission.sortie && fromHideout));
+    const own = team.find((u) => u.manId === PLAYER_ID);
+    iso.focus(own ? own.pos : c, !(mission.sortie && fromHideout));
     iso.setView(view);
     watch = 'suivi';
     watchId = null;
@@ -195,18 +230,18 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   function watchPoint(frame: Frame): Vec2 | null {
     const mission = frame.state.mission!;
     const here = (u: Unit) => u.faction === 'equipe' && u.life !== 'mort' && u.life !== 'parti';
-    const car = vehicleById(frame.state, frame.view.followVehicleId ?? null);
+    const car = vehicleById(frame.state, ridden);
     if (car) {
       const p = shown(car, frame.alpha), ahead = Math.min(8, Math.max(-5, car.speed * LEAD * 0.8));
       return { x: p.x + Math.sin(p.heading) * ahead, z: p.z + Math.cos(p.heading) * ahead };
     }
     const one = watchId === null ? null : unitById(frame.state, watchId);
-    if (one && here(one)) return shown(one, frame.alpha);
+    if (one && here(one)) return placeOf(one, frame.alpha);
     const active = mission.units.filter((u) => here(u) && u.life === 'actif');
     const chosen = active.filter((u) => watchIds.includes(u.id));
     // Un peu d'avance dans le sens de la marche : compense le retard du ressort.
     const spots = (chosen.length ? chosen : active).map((u) => {
-      const p = shown(u, frame.alpha);
+      const p = placeOf(u, frame.alpha);
       return { x: p.x + Math.sin(p.heading) * p.speed * LEAD, z: p.z + Math.cos(p.heading) * p.speed * LEAD };
     });
     if (!spots.length) return null;
@@ -227,7 +262,19 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (key !== String(watchId)) watchId = null;
     }
     const frozen = frame.state.time.paused || frame.state.phase !== 'mission';
-    const riding = view.followVehicleId ?? null;
+    // Le personnage tient la vue ; au volant ou en passager, c'est sa voiture. En pause active, elle redevient libre.
+    const own = view.control === 'direct' && !frozen ? hero.pose : null;
+    if (own && own.unit.vehicleId === null) {
+      ridden = null;
+      watch = 'suivi';
+      watchId = own.unit.id;
+      const at = own.direct ? frame.state.player.intent.aim : null;
+      const dx = at ? (at.x - own.x) * HERO_LEAD : 0, dz = at ? (at.z - own.z) * HERO_LEAD : 0;
+      const k = Math.min(1, HERO_LEAD_MAX / Math.max(1e-6, Math.hypot(dx, dz)));
+      iso.track(own, { x: dx * k, z: dz * k }, realDt);
+      return;
+    }
+    const riding = own?.unit.vehicleId ?? view.followVehicleId ?? null;
     if (riding !== ridden) { ridden = riding; if (riding !== null) watch = 'suivi'; }
     if (iso.touring) {
       // L'interface choisit l'équipe toute seule à la première image : ce n'est pas un geste du joueur.
@@ -488,6 +535,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   }
 
   function updateMask(frame: Frame | null, dt: number): void {
+    const own = frame && hero.pose?.unit.vehicleId === null ? hero.pose : null, hole = U.uHero.value;
+    if (own) { hole.x = own.x; hole.y = own.z; }
+    hole.z += ((own ? 1 : 0) - hole.z) * (1 - Math.exp(-dt * 9));
     const clean = (b: Box, a: Float32Array) => { for (let j = b[1]; j <= b[3]; j++) a.fill(0, j * map.width + b[0], j * map.width + b[2] + 1); };
     clean(maskBox, maskGoal);
     maskGoalBox = [...NOWHERE];
@@ -500,9 +550,10 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         // En ville, seules l'équipe et la souris ouvrent un toit.
         if (mission.kind === 'braquage' && !mission.sortie) open.add(shopRoof);
         for (const notes of [deaths, lastBlast]) for (const id of notes.keys()) if (!unitById(frame.state, id)) notes.delete(id);
+        const own = conducted(frame);
         for (const u of mission.units) {
           if (!u.visible || u.life === 'parti') continue;
-          const p = shown(u, frame.alpha);
+          const p = placeOf(u, frame.alpha);
           if (u.life === 'mort') {
             if (!deaths.has(u.id)) deaths.set(u.id, animClock);
             const loot = mission.containers.some((c) => c.kind === 'corps' && c.unitId === u.id && !c.opened);
@@ -510,12 +561,16 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
             if (!close && animClock - deaths.get(u.id)! > DEATH_OPEN) continue;
             if (!mission.sortie) enter(p);
           } else deaths.delete(u.id);
-          reveal(p.x, p.z, u.faction === 'equipe' ? 5.5 : 3.2);
+          reveal(p.x, p.z, own?.unit === u ? HERO_OPEN : u.faction === 'equipe' ? 5.5 : 3.2);
           if (u.faction !== 'equipe' || (mission.sortie && u.life === 'mort')) continue;
           enter(p);
         }
-        if (!iso.touring) reveal(iso.target.x, iso.target.z, 6.5);
-        const h = frame.view.hoveredCell;
+        // Autour de lui seulement : promener le curseur ne fait pas fondre les murs, sauf arme levée.
+        if (own) {
+          const at = own.ready ? frame.state.player.intent.aim : null;
+          if (at) reveal(at.x, at.z, AIM_OPEN);
+        } else if (!iso.touring) reveal(iso.target.x, iso.target.z, 6.5);
+        const h = own ? null : frame.view.hoveredCell;
         if (h) {
           reveal(h.cx + 0.5, h.cz + 0.5, 3.4);
           enter(cellCenter(h));
@@ -573,6 +628,21 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     marks.add(SHAPE.area, x, 0.07, z, r, r, 0, smoke ? [0.75, 0.85, 1] : [1, 0.33, 0.06], a);
   }
 
+  /** Reçoit les ordres. Personne de choisi en pause : ils vont au personnage. */
+  function chosen({ view, state }: Frame, u: Unit): boolean {
+    const ids = view.selectedUnitIds;
+    if (ids.includes(u.id)) return true;
+    return view.control === 'ordres' && hero.pose?.unit === u && u.life === 'actif'
+      && !state.mission!.units.some((o) => o.faction === 'equipe' && o.life === 'actif' && ids.includes(o.id));
+  }
+
+  /** Disque vert de l'équipe cerclé d'ivoire, et une pointe large vers son regard. */
+  function heroMark(p: { x: number; z: number; heading: number }, selected: boolean): void {
+    marks.add(SHAPE.ring, p.x, 0.074, p.z, 1.3, 1.3, 0, TEAM, selected ? 1 : 0.85, selected ? 0.5 : 0.34);
+    marks.add(SHAPE.ring, p.x, 0.076, p.z, 1.42, 1.42, 0, HERO, 0.95, 0);
+    marks.add(SHAPE.wedge, p.x + Math.sin(p.heading) * 0.92, 0.077, p.z + Math.cos(p.heading) * 0.92, 0.44, 0.34, p.heading, HERO, 0.95);
+  }
+
   function drawMarks(frame: Frame): void {
     const { state, view, alpha } = frame;
     const mission = state.mission;
@@ -607,12 +677,12 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       const p = body ? body.pos : cellCenter(c.cell);
       marks.add(SHAPE.arc, p.x, 0.08, p.z, 1.7, 1.7, 0, GOLD, 1, c.progress);
     }
-    const armed = view.selectedUnitIds.length > 0;
+    const armed = mission.units.some((u) => chosen(frame, u));
     for (const u of mission.units) {
       if (!u.visible || u.life === 'parti' || u.carriedBy !== null || u.vehicleId !== null) continue;
-      const p = shown(u, alpha);
+      const p = placeOf(u, alpha), mine = hero.pose?.unit === u;
       const c = RING[u.faction];
-      const selected = view.selectedUnitIds.includes(u.id), hovered = view.hoveredUnitId === u.id;
+      const selected = chosen(frame, u), hovered = view.hoveredUnitId === u.id;
       if (u.life === 'mort') continue;
       marks.add(SHAPE.shadow, p.x, 0.05, p.z, 1.25, 1.25, 0, [0, 0, 0.01], 0.6);
       if (u.life === 'a_terre') {
@@ -627,14 +697,16 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       // Sans la couleur : quatre crans pour un chef, deux anneaux pour l'intervention, pointillés pour le camp qui attaque.
       const chief = !!u.enemy && ENEMIES[u.enemy].boss, squad = u.model === 'intervention_1';
       const shape = chief ? SHAPE.notched : isInvader(state, mission, u) ? SHAPE.dotted : SHAPE.ring, size = chief ? w * 1.5 : w;
-      marks.add(shape, p.x, 0.075, p.z, size, size, 0, c, selected ? 1 : hovered ? 0.95 : chief || squad ? 0.9 : 0.6, selected ? 0.42 : 0.2);
+      if (mine) heroMark(p, selected);
+      else marks.add(shape, p.x, 0.075, p.z, size, size, 0, c, selected ? 1 : hovered ? 0.95 : chief || squad ? 0.9 : 0.6, selected ? 0.42 : 0.2);
       if (squad) marks.add(SHAPE.ring, p.x, 0.074, p.z, w + 0.42, w + 0.42, 0, [0.12, 0.36, 1], 0.95);
-      marks.add(SHAPE.wedge, p.x + Math.sin(p.heading) * 0.78, 0.076, p.z + Math.cos(p.heading) * 0.78, 0.34, 0.3, p.heading, c, selected ? 1 : 0.65);
+      if (!mine) marks.add(SHAPE.wedge, p.x + Math.sin(p.heading) * 0.78, 0.076, p.z + Math.cos(p.heading) * 0.78, 0.34, 0.3, p.heading, c, selected ? 1 : 0.65);
       if (hovered) marks.add(SHAPE.ring, p.x, 0.074, p.z, w + 0.35, w + 0.35, 0, [1, 1, 1], 0.7);
       if (u.actionTotal > 0 && u.actionLeft > 0 && ['recharge', 'soigne', 'fouille'].includes(u.action)) {
         marks.add(SHAPE.arc, p.x, 0.08, p.z, w + 0.3, w + 0.3, 0, [0.9, 0.95, 1], 0.9, 1 - u.actionLeft / u.actionTotal);
       }
-      if (u.faction !== 'equipe') continue;
+      // Dirigé à la main, ses hommes le suivent d'eux-mêmes : leurs chemins ne servent qu'en pause, pour donner des ordres.
+      if (u.faction !== 'equipe' || view.control === 'direct') continue;
       const strength = selected ? 0.95 : 0.35;
       let from: Vec2 = p;
       for (const q of u.path) { marks.path(from.x, from.z, q.x, q.z, selected ? 0.17 : 0.11, TEAM, strength); from = q; }
@@ -684,32 +756,41 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         if (!people?.weaponPoint(event.shooterId, event.weapon, 'muzzle', a3) || Math.hypot(a3.x - event.from.x, a3.z - event.from.z) > 1.8) {
           a3.set(event.from.x + d3.x * 0.7, 1.35, event.from.z + d3.z * 0.7);
         }
-        fx.muzzle(a3, d3, shotgun);
-        if (WEAPONS[event.weapon].twoHanded) people?.recoil(event.shooterId, shotgun ? 1 : 0.4);
+        const mine = hero.pose?.unit.id === event.shooterId, heavy = mine ? KICK[event.weapon] : 0;
+        fx.muzzle(a3, d3, shotgun, mine);
+        if (mine) {
+          hero.fired(WEAPONS[event.weapon].twoHanded ? null : 'Idle_Gun_Shoot');
+          people?.recoil(event.shooterId, Math.min(1, 0.45 + heavy));
+          if (settings.screenShake) iso.kick(d3.x, d3.z, 0.1 + 0.2 * heavy);
+        } else if (WEAPONS[event.weapon].twoHanded) people?.recoil(event.shooterId, shotgun ? 1 : 0.4);
         for (const hit of event.impacts) {
           const target = unitById(state, hit.unitId);
           const y = hit.surface === 'corps' ? (target?.crouched ? 0.75 : 1.2) : hit.surface === 'sol' ? 0.04 : hit.surface === 'couverture' ? 0.75 : hit.surface === 'vehicule' ? 0.95 : hit.surface === 'bouclier' ? 1.05 : hit.surface === 'mur' ? 1.35 : 1.25;
           b3.set(hit.to.x, y, hit.to.z);
-          fx.tracer(a3, b3);
+          fx.tracer(a3, b3, mine);
           if (hit.surface === 'corps') {
             fx.blood(b3.x, b3.y, b3.z, d3.x, d3.z, shotgun ? 4 : 8);
             if (hit.unitId !== null) lastBlast.set(hit.unitId, { dx: d3.x, dz: d3.z, at: U.uTime.value, shotgun });
+            // Le coup au but du joueur se sent : un souffle d'arrêt, un éclat sur la cible.
+            if (mine) { fx.impact(b3.x, b3.y, b3.z, true); hitStop = Math.max(hitStop, 0.035); }
           } else if (hit.surface !== 'rien') {
-            fx.sparks(b3.x, b3.y, b3.z, d3.x, d3.z, shotgun ? 3 : 7);
+            fx.sparks(b3.x, b3.y, b3.z, d3.x, d3.z, shotgun ? 3 : mine ? 11 : 7);
+            if (mine) fx.impact(b3.x, b3.y, b3.z, false);
             if (hit.surface === 'vehicule') fx.glass(b3.x, b3.y + 0.2, b3.z, 3); else fx.dust(b3.x, b3.y, b3.z, shotgun ? 1 : 3);
           }
         }
         if (people?.weaponPoint(event.shooterId, event.weapon, 'ejection', a3)) fx.casing(a3, side.set(-d3.z, 0, d3.x));
-        shake(shotgun ? 0.36 : 0.17, event.from);
+        shake((shotgun ? 0.36 : 0.17) * (mine ? 0.7 : 1), event.from);
         break;
       }
       case 'melee':
+        if (hero.pose?.unit.id === event.attackerId) hero.struck(event.weapon !== 'poings', WEAPONS[event.weapon].fireInterval);
         if (event.hit) {
           const l = Math.max(0.01, distance(event.pos, event.targetPos));
           const dx = (event.targetPos.x - event.pos.x) / l, dz = (event.targetPos.z - event.pos.z) / l;
           fx.blood(event.targetPos.x, 1.3, event.targetPos.z, dx, dz, 4);
           fx.dust(event.targetPos.x, 1.2, event.targetPos.z, 2);
-          lastBlast.set(event.targetId, { dx, dz, at: U.uTime.value, shotgun: false });
+          if (event.targetId !== null) lastBlast.set(event.targetId, { dx, dz, at: U.uTime.value, shotgun: false });
           shake(0.24, event.pos);
           hitStop = Math.max(hitStop, 0.04);
         }
@@ -829,14 +910,16 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         const inside = u.vehicleId !== null, at = inside ? live?.window(frame.state, u, frame.alpha) : null;
         // À bord, vitres fermées : seul le liseré de la voiture dit qui est dedans.
         if (inside && !at) continue;
-        const p = at ? { ...at, speed: 0 } : shown(u, frame.alpha);
+        const own = hero.pose?.unit === u ? hero.pose : null;
+        const p = at ? { ...at, speed: 0 } : placeOf(u, frame.alpha);
         const down = u.life !== 'actif';
         people.set({
           id: u.id, model: u.model, faction: u.faction, x: p.x, z: p.z, heading: p.heading,
           clip: at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : clipFor(u, p.speed > 0.15), speed: p.speed,
           leaning: at?.leaning, shield: u.accessory === 'bouclier', weapon: down ? 'poings' : u.weapon.id, visible: u.visible,
+          hero: !!own, puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && u.accessory !== 'bouclier' ? own : undefined,
           carriedBy: u.carriedBy, down, duration: u.action === 'recharge' ? u.actionTotal : 0,
-          emphasis: frame.view.selectedUnitIds.includes(u.id) || frame.view.hoveredUnitId === u.id ? 1 : 0,
+          emphasis: chosen(frame, u) || frame.view.hoveredUnitId === u.id ? 1 : 0,
         });
       }
     }
@@ -992,6 +1075,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         thrown = [];
         lastBlast.clear();
         deaths.clear();
+        hero.clear();
         live?.clear();
       }
       missionId = mission?.id ?? null;
@@ -1003,9 +1087,11 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       const dt = paused ? 0 : hitStop > 0 ? realDt * 0.08 : realDt;
 
       drawWeather(frame?.state ?? null, realDt, (phase === 'menu') !== (nextPhase === 'menu') || last === null);
+      hero.update(frame, map, realDt, dt);
       updateWatch(frame, realDt);
       animClock += dt;
       iso.update(realDt);
+      if (pointer) pointer.age++;
       U.uPx.value = iso.view / Math.max(1, post.target.height);
       city.update(frame?.state ?? null);
       if (city.version !== cityVersion) { cityVersion = city.version; weather.setHalos(city.halos); }
@@ -1032,8 +1118,14 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       traffic?.update(cars, dt, iso.camera, fx);
       updateBeacons();
       fx.update(dt, marks, iso.target);
-      if (frame) drawMarks(frame);
+      over.begin();
+      if (frame) {
+        drawMarks(frame);
+        const cursor = cursorPoint(frame);
+        aim.update(frame, map, conducted(frame), cursor && onBody(frame, cursor), cursor, iso.angle, realDt, marks, over);
+      }
       marks.end();
+      over.end();
       updateMoon();
 
       gl.info.reset();
@@ -1053,8 +1145,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       applySize();
     },
     groundAt(clientX, clientY) {
-      const n = toNdc(clientX, clientY);
-      return iso.ground(n.x, n.z);
+      const n = toNdc(clientX, clientY), g = iso.ground(n.x, n.z);
+      pointer = { x: clientX, y: clientY, age: 0 };
+      return last?.view.control === 'direct' ? onBody(last, g) : g;
     },
     cameraYaw: () => iso.angle,
     pick(clientX, clientY) {
@@ -1068,7 +1161,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         let best = Math.max(13, perMetre * 0.42);
         for (const u of mission.units) {
           if (!u.visible || u.life === 'parti' || u.life === 'mort' || u.vehicleId !== null) continue;
-          const p = shown(u, last.alpha);
+          const p = placeOf(u, last.alpha);
           const d = capsuleDistance(clientX, clientY, p.x, p.z, u.life === 'a_terre' ? 0.3 : u.crouched ? 1.1 : 1.75);
           if (d < best) { best = d; unitId = u.id; }
         }
@@ -1101,7 +1194,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       const x0 = Math.min(x, x + w), x1 = Math.max(x, x + w), y0 = Math.min(y, y + h), y1 = Math.max(y, y + h);
       return mission.units.filter((u) => {
         if (u.faction !== 'equipe' || u.life !== 'actif') return false;
-        const p = shown(u, last!.alpha);
+        const p = placeOf(u, last!.alpha);
         const s = toPage(p.x, 0.9, p.z);
         return s.x >= x0 && s.x <= x1 && s.z >= y0 && s.z <= y1;
       }).map((u) => u.id);
@@ -1113,8 +1206,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     },
     rotateCamera(direction) { cutTour(); iso.rotate(direction); },
     zoomCamera(delta) { cutTour(); iso.zoom(delta); },
-    panCamera(dx, dy) { watch = 'libre'; iso.pan(dx, dy); },
+    panCamera(dx, dy) { if (last && conducted(last)) return; watch = 'libre'; iso.pan(dx, dy); },
     focusOn(pos) {
+      if (last && conducted(last)) return;
       // Un homme : la vue l'accompagne. Un lieu : elle y reste jusqu'au prochain `focusOn` sur un homme.
       const man = last?.state.mission?.units
         .filter((u) => u.faction === 'equipe' && u.life !== 'mort' && u.life !== 'parti' && distance(u.pos, pos) < FOCUS_REACH)
@@ -1135,6 +1229,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       traffic?.dispose();
       fx.dispose();
       marks.dispose();
+      over.dispose();
       post.dispose();
       lib?.dispose();
       for (const m of [...dynamic.children, ...[...bottles.values()].flat()] as Mesh[]) m.geometry.dispose();

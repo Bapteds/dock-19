@@ -6,6 +6,7 @@ import type { Frame } from '../app/api';
 import { cellCenter, inRect, isActive, rectCenter, unitById } from '../core/query';
 import type { ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { aboard, isOurs } from './cars';
+import { hero, isDirectView } from './direct';
 import { svg } from './glyphs';
 import type { IconId } from './icons';
 import { NOTICE } from './map';
@@ -201,7 +202,7 @@ export function createOverlay(root: HTMLElement) {
   function measure(): void {
     rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     panels = [{ l: innerWidth / 2 - 13 * rem, r: innerWidth / 2 + 13 * rem, t: 0, b: 6 * rem }];
-    for (const el of root.querySelectorAll('.hud-equipe, .hud-mission, .coin, .ordres, .haut')) {
+    for (const el of root.querySelectorAll('.hud-equipe, .hud-mission, .coin, .ordres, .haut, .perso, .perso-centre')) {
       const r = el.getBoundingClientRect();
       if (r.width && r.height) panels.push({ l: r.left, t: r.top, r: r.right, b: r.bottom });
     }
@@ -464,22 +465,27 @@ export function createOverlay(root: HTMLElement) {
       if (refresh) { lastText = now; measure(); }
       aim();
       const squad = mission.units.filter((u) => u.faction === 'equipe');
+      // Personnage au clavier : la souris vise, rien sur la ville ne prend le clic. Les hommes portent leur prénom.
+      const direct = isDirectView(frame.state), me = hero(frame.state);
+      root.classList.toggle('direct', direct);
       for (const u of mission.units) {
+        if (direct && u === me) continue;
         if (u.life === 'parti' || u.life === 'mort' || !u.visible) continue;
         // À bord, c'est la voiture qui porte l'étiquette.
         if (u.vehicleId !== null && u.life === 'actif') continue;
         if (u.faction === 'equipe') {
-          const n = squad.indexOf(u) + 1;
-          const on = frame.view.selectedUnitIds.includes(u.id);
+          const n = direct ? u.name.split(' ')[0]! : u === me ? 'Toi' : squad.indexOf(u) + 1;
+          const wide = typeof n === 'string' ? n.length * 0.5 : 0;
+          const on = (!frame.view.selectedUnitIds.length && u === me) || frame.view.selectedUnitIds.includes(u.id);
           if (u.life === 'a_terre') {
             const timed = !u.stabilized && u.downTimeLeft !== null;
-            const t = tag(`u${u.id}`, `tag-homme terre ${tags.get(`u${u.id}`)?.side ? 'cote' : ''} ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1, timed ? 4.2 : 6.4, 1.5,
+            const t = tag(`u${u.id}`, `tag-homme terre ${tags.get(`u${u.id}`)?.side ? 'cote' : ''} ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1, (timed ? 4.2 : 6.4) + wide, 1.5,
               () => (timed ? `<b>${n}</b> ${clock(u.downTimeLeft!)}` : `<b>${n}</b> stabilisé`), refresh);
             aside(t, u, squad);
           } else {
             // Pleine vie : le numéro suffit. Étroites, les étiquettes d'une équipe groupée s'empilent moins.
             const hurt = u.hp < u.stats.maxHp;
-            tag(`u${u.id}`, `tag-homme ${on ? 'choisi' : ''}`, at(u, frame.alpha), 2.05, hurt ? 2.2 : 1.3, hurt ? 1.45 : 1.1,
+            tag(`u${u.id}`, `tag-homme ${on ? 'choisi' : ''}`, at(u, frame.alpha), 2.05, Math.max(hurt ? 2.2 : 1.3, wide + 0.6), hurt ? 1.45 : 1.1,
               () => `<b>${n}</b>${hurt ? life(u) : ''}`, refresh).side = 0;
           }
         } else if (u.life === 'actif' && u.faction !== 'civil' && (u.hp < u.stats.maxHp || frame.view.hoveredUnitId === u.id)) {
@@ -554,7 +560,8 @@ export function createOverlay(root: HTMLElement) {
         if (t.seen !== pass) { t.el.remove(); tags.delete(key); }
       }
       spread(frame.realDt);
-      point(marks, squad, refresh, frame.realDt);
+      // Au clavier, une distance se compte depuis lui.
+      point(marks, direct && me && isActive(me) ? [me] : squad, refresh, frame.realDt);
       talk(mission, frame.alpha, now);
     },
     dispose(): void { layer.remove(); edge.remove(); },

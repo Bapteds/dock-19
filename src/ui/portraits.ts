@@ -37,7 +37,7 @@ export function faceOf(id: number): string | null {
   if (!s) return null;
   load(s);
   const byId = (a: Man, b: Man) => a.id - b.id;
-  const known = [...[...s.men].sort(byId), ...s.recruits.map((r) => r.man).sort(byId)];
+  const known = [...[...s.men].sort(byId), ...s.recruits.map((r) => r.man).sort(byId), s.player.man];
   let changed = false;
   for (const man of known) {
     if (!MODELS.has(man.model) || faces[man.id]?.startsWith(man.model)) continue;

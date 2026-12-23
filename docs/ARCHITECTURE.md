@@ -106,7 +106,7 @@ touches, souris -> ui -> player_intent (quand il change) -> sim : player.intent 
 ```
 - `movePlayer` (`src/core/player/move.ts`) est pure et continue en `dt`. Le rendu repart à chaque image du dernier état simulé : la réponse vient à l'image suivante et l'erreur ne s'accumule pas. Une petite correction amortie efface les sauts.
 - `isDirect` : à pied, debout, sans ordre. Un ordre V2 (monter, soigner, porter…) suit le chemin normal de `combat` ; bouger ou attaquer l'annule. Au volant : commande `drive` de la V2.
-- L'attaque passe par `combat/direct.ts`, appelé par `stepUnit` à la place des ordres, avec les mêmes règles que les autres.
+- L'attaque passe par `combat/direct.ts`, appelé par `stepUnit` à la place des ordres, avec les mêmes règles que les autres. Seuls écarts, tous dans `PLAYER.hands` : `computeHit` (tireur ou cible en contrôle direct) et `damageUnit`. L'événement `melee` a `targetId: null` pour un coup dans le vide.
 - Touches : `src/app/keys.ts`, enregistrées dans `Settings.keys`. `ViewState.control` choisit entre le jeu de touches direct et celui de la V2 : en pause active, tous les raccourcis et la sélection à la souris de la V2 reviennent.
 
 ### Contrat d'intérieur

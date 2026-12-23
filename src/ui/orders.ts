@@ -4,6 +4,7 @@ import { isActive, unitById } from '../core/query';
 import type { EntityId, MissionState, Order, Unit } from '../core/types';
 import { GEAR, WEAPONS } from '../data';
 import { carAt, goHome, moveTo, freeSeats, nearestCar, ride, riding, shooters, whyNotBoard } from './cars';
+import { hero } from './direct';
 import type { IconId } from './icons';
 import { store } from './store';
 import { itemData } from './text';
@@ -14,7 +15,12 @@ const mission = (): MissionState | null => store.api.getState()?.mission ?? null
 /** Dans l'ordre des touches 1 à 6. Garde les absents pour que les numéros ne bougent pas. */
 export const team = (m: MissionState | null = mission()): Unit[] => m?.units.filter((u) => u.faction === 'equipe') ?? [];
 export const activeTeam = (): Unit[] => team().filter(isActive);
-export const selected = (): Unit[] => activeTeam().filter((u) => store.api.view.selectedUnitIds.includes(u.id));
+/** Avec le personnage en ville, personne de choisi veut dire lui. */
+export const selected = (): Unit[] => {
+  const list = activeTeam().filter((u) => store.api.view.selectedUnitIds.includes(u.id));
+  const me = list.length ? null : hero();
+  return me && isActive(me) ? [me] : list;
+};
 
 export function select(ids: EntityId[], add = false): void {
   const { view } = store.api;

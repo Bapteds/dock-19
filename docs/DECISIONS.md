@@ -133,3 +133,12 @@
 - 4 maisons, 1 boutique, et des logements d'immeubles sont à la fois cambriolables et à vendre. Une maison achetée ne se cambriole plus ; un appartement ne bloque pas le reste de l'immeuble.
 - Pas de nouveau bâtiment sauf `villa`, qui remplace deux immeubles du Centre.
 - Les jalons de la V3 restent cachés jusqu'à la fin de la vague 3 (`V3_OPEN`).
+
+## V3, le personnage joué (vague 2)
+- Dirigé à la main, il vise mieux qu'un homme aux mêmes compétences et encaisse 35 % de moins (`player.json`, `hands`). Avec les seules règles de la V2, un tir bien visé à 8 m sur un ennemi abrité touchait 1 fois sur 10. Les hommes et les ennemis ne changent pas.
+- Pistolet, revolver, fusils : un clic tire dès 40 % de l'attente (`quickShot`), avec une chance réduite d'autant, et le réticule s'ouvre. Avant, la moitié des clics rapides ne faisait rien. Au corps à corps, un clic donné trop tôt lance le coup suivant.
+- Un coup dans le vide n'alerte et n'effraie personne.
+- À terre avec ses hommes : le plus proche vient le relever dès que c'est calme, même sans trousse, à 25 % de vie. Seul : on le voit tomber 2,4 s, puis l'hôpital. L'arme en main est détruite.
+- En voiture, il a toujours le volant. Ses hommes montent et descendent avec lui. Suivi simple dans `ai/squad.ts`, à remplacer en vague 3.
+- Devant la planque, à pied, E rentre avant de proposer une voiture garée là.
+- Ses hommes et les passants s'écartent devant lui (`separate`) : arrêtés dans une porte, ils l'y bloquaient.

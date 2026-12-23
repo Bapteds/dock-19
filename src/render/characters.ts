@@ -12,8 +12,9 @@ import { angleDelta } from '../core/query';
 import { TICK_DT, type AssetId, type Faction, type HeldWeaponId, type MissionState, type Unit } from '../core/types';
 import { ASSETS, WEAPONS } from '../data';
 import type { Library } from './assets';
+import { Puppet, type HeroPose } from './avatar';
 import { Merger } from './city';
-import { CIVIL, POLICE, RIVAL, TEAM, type Rgb } from './marks';
+import { CIVIL, HERO, POLICE, RIVAL, TEAM, type Rgb } from './marks';
 import { patchMaterial, REFLECT_LAYER, U } from './shared';
 import { PEOPLE_ORDER, PoseTexture, rigidAttributes, skinDepth, skinMaterial } from './skin';
 
@@ -82,6 +83,10 @@ export interface ActorInput {
   shield?: boolean;
   /** Durée voulue d'un clip joué une fois. */
   duration: number;
+  /** Personnage du joueur : liseré à lui. */
+  hero?: boolean;
+  /** Personnage du joueur debout : jambes et buste séparés, `clip` ne sert plus. */
+  puppet?: HeroPose;
 }
 
 class Actor {
@@ -111,6 +116,7 @@ class Actor {
   /** Recul d'une arme longue, de 1 à 0 : son clip de visée ne contient pas de tir. */
   kick = 0;
   oneShot: { clip: string; left: number } | null = null;
+  puppet: Puppet | null = null;
   readonly hand = new Matrix4();
 
   constructor(readonly model: string, lib: Library, faction: Faction) {
@@ -129,6 +135,21 @@ class Actor {
       this.mixer = new AnimationMixer(this.body);
     } else this.body = new Group();
     this.root.add(this.body);
+  }
+
+  /** Jambes et buste séparés ; faux si le modèle n'a pas de squelette. */
+  mime(clips: Map<string, AnimationClip>, pose: HeroPose, dt: number): boolean {
+    if (!this.mixer) return false;
+    if (!this.puppet) { this.mixer.stopAllAction(); this.puppet = new Puppet(this.body, this.mixer, clips); }
+    this.puppet.pose(pose, dt);
+    return true;
+  }
+  /** Retour aux clips entiers. */
+  unmime(): void {
+    if (!this.puppet) return;
+    this.puppet.release();
+    this.puppet = this.action = null;
+    this.current = 'debout';
   }
 
   play(clips: Map<string, AnimationClip>, wanted: string, speed: number, duration: number): void {
@@ -227,7 +248,7 @@ class Batch {
       if (b.shadow) this.shadows = n;
       if (b.mirror) this.mirrored = n;
     }
-    for (const { a } of bodies) if (a.outlined && a.input.visible) push(a, U.uPx.value * (1.6 + a.input.emphasis + (DARK.has(a.model) ? 0.5 : 0)));
+    for (const { a } of bodies) if (a.outlined && a.input.visible) push(a, U.uPx.value * (1.6 + a.input.emphasis + (a.input.hero ? 0.9 : 0) + (DARK.has(a.model) ? 0.5 : 0)));
     this.total = this.geometry.instanceCount = n;
     this.mesh.visible = n > 0;
     if (!n) return;
@@ -321,6 +342,7 @@ export class Characters {
       this.actors.set(input.id, a);
     }
     a.input = input;
+    if (input.hero) a.rim.setRGB(HERO[0], HERO[1], HERO[2]);
     a.seen = this.mark;
   }
 
@@ -346,7 +368,8 @@ export class Characters {
       if (a.oneShot && (a.oneShot.left -= dt) <= 0) a.oneShot = null;
       if (!a.root.visible) continue;
       const clip = a.oneShot && !i.down ? a.oneShot.clip : i.clip;
-      a.play(this.lib.clips[a.sex], clip, i.speed, a.oneShot ? 0 : i.duration);
+      const mimed = !!i.puppet && !!a.mixer;
+      if (!mimed) { a.unmime(); a.play(this.lib.clips[a.sex], clip, i.speed, a.oneShot ? 0 : i.duration); }
       if (!i.down) a.knockGoal.set(0, 0, 0);
       a.knock.lerp(a.knockGoal, 1 - Math.exp(-dt * 9));
       a.hop = Math.max(0, a.hop - dt * 2.4);
@@ -354,9 +377,16 @@ export class Characters {
       const borne = !!carrier?.root.visible && a.current === 'carried' && carrier.current === 'carry';
       // Les secousses suivent les appuis du porteur, déjà animé à cette image.
       if (borne) { a.action!.timeScale = 0; a.action!.time = carrier.action!.time; }
-      a.mixer?.update(dt);
+      if (mimed) {
+        a.body.position.set(0, 0, 0);
+        a.body.rotation.set(0, 0, 0);
+        a.root.position.set(i.x, 0, i.z);
+        a.root.rotation.set(0, i.puppet!.legs, 0);
+        a.mime(this.lib.clips[a.sex], i.puppet!, dt);
+      } else a.mixer?.update(dt);
 
-      if (carrier?.root.visible && carrier.shoulder) this.carry(a, carrier);
+      if (mimed) a.kick = 0;
+      else if (carrier?.root.visible && carrier.shoulder) this.carry(a, carrier);
       else {
         a.body.position.set(0, 0, 0);
         a.kick = Math.max(0, a.kick - dt * 7);
@@ -440,7 +470,9 @@ export class Characters {
   }
   recoil(id: number, power: number): void {
     const a = this.actors.get(id);
-    if (a) a.kick = Math.max(a.kick, power);
+    if (!a) return;
+    a.kick = Math.max(a.kick, power);
+    a.puppet?.recoil(power);
   }
   throwBack(id: number, dx: number, dz: number, power: number): void {
     const a = this.actors.get(id);

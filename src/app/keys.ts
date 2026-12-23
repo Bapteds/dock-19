@@ -1,6 +1,6 @@
 /**
  * Touches du contrôle direct, par `event.code` : la place sur le clavier, pas la lettre. Modifiables dans les réglages.
- * Propriétaire : dev-ui (rédigé par architecte). La lettre à afficher vient de `keyNames` (`ui/input.ts`).
+ * Propriétaire : dev-ui (rédigé par architecte). La lettre à afficher vient de `ui/keyboard.ts`.
  *
  * Deux jeux de touches, jamais ensemble (`ViewState.control`) :
  * - 'direct' : le personnage est en ville, le jeu tourne. Seules les touches d'ici comptent. Aucun raccourci d'ordre de la V2,
@@ -25,6 +25,9 @@ export const KEY_LABELS: Record<KeyAction, string> = {
   suivre: 'Équipe : suivez-moi', tenir: 'Équipe : tenez ici', attaquer: 'Équipe : attaquez', repli: 'Équipe : repli',
   camera_gauche: 'Tourner la caméra à gauche', camera_droite: 'Tourner la caméra à droite', carte: 'Carte de la ville', pause: 'Pause',
 };
+
+/** Actions prévues, pas encore dans le jeu : une phrase le dit si on appuie. */
+export const LATER: readonly KeyAction[] = ['masque', 'sac', 'suivre', 'tenir', 'attaquer', 'repli'];
 
 /** Ctrl reste possible, mais Ctrl+W ferme l'onglet sous Windows : la touche C fait la même chose et passe en premier. */
 export const DEFAULT_KEYS: KeyMap = {

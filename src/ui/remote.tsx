@@ -53,6 +53,19 @@ export function pickTarget(s: GameState, p: Vec2): boolean {
   return true;
 }
 
+/** Depuis la carte : une équipe pour cette cible, prête à composer dans l'onglet « L'équipe ». */
+export function prepareTeam(s: GameState, target: RemoteTarget): void {
+  const fits = REMOTE_KINDS.filter((k) => {
+    const u = REMOTE.kinds[k].unlock;
+    return (u === null || s.unlocks.includes(u)) && targets(s, k, target).some((x) => x.reason === null && key(x.target) === key(target));
+  });
+  const kind = fits[0] ?? draft.kind;
+  if (!fits.length) store.toast('Tes hommes n\'ont rien à faire là pour l\'instant');
+  draft = { ...draft, kind, target: fits.length ? target : null };
+  store.set({ mapTab: 'equipe' });
+  changed();
+}
+
 const running = (s: GameState): RemoteMission[] => s.remote.missions.filter((m) => m.memo.fini !== true);
 /** Pour le badge et l'alerte : missions qui tournent mal. */
 export const inTrouble = (s: GameState): RemoteMission[] => running(s).filter((m) => m.alert !== null && !m.live && m.phase !== 'rappel' && m.phase !== 'retour');
@@ -96,7 +109,8 @@ function Away({ s, m }: { s: GameState; m: RemoteMission }) {
   );
 }
 
-function targets(s: GameState, kind: RemoteKind): { target: RemoteTarget; reason: RejectReason | null }[] {
+/** `first` : cible déjà choisie, sur la carte par exemple. Elle passe en tête, même si la liste est coupée. */
+function targets(s: GameState, kind: RemoteKind, first: RemoteTarget | null = draft.target): { target: RemoteTarget; reason: RejectReason | null }[] {
   const { map } = store.api;
   const man = s.men.find((m) => isManAvailable(s, m.id))?.id;
   const all: RemoteTarget[] = kind === 'racketter' ? map.shops.map((x) => ({ type: 'commerce', shopId: x.id }))
@@ -107,7 +121,7 @@ function targets(s: GameState, kind: RemoteKind): { target: RemoteTarget; reason
     // Le manque d'hommes ou d'équipes se dit au bouton, pas sur chaque cible.
     return { target, reason: reason === 'homme_indisponible' || reason === 'equipe_invalide' || reason === 'trop_de_missions' ? null : reason };
   }).filter((x) => x.reason !== 'rue_deja_tenue' && x.reason !== 'rue_non_tenue' && x.reason !== 'bien_occupe')
-    .sort((a, b) => Number(a.reason !== null) - Number(b.reason !== null) || known(b.target) - known(a.target)).slice(0, HOME_KINDS.has(kind) ? MOST : undefined);
+    .sort((a, b) => Number(first !== null && key(b.target) === key(first)) - Number(first !== null && key(a.target) === key(first)) || Number(a.reason !== null) - Number(b.reason !== null) || known(b.target) - known(a.target)).slice(0, HOME_KINDS.has(kind) ? MOST : undefined);
 }
 function targetNote(s: GameState, t: RemoteTarget): string {
   if (t.type === 'rue') return `Difficulté ${STREETS[t.streetId].difficulty}`;

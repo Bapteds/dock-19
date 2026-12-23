@@ -200,7 +200,9 @@ dialog::backdrop { background: rgb(6 6 8 / .55); }
 /* Le personnage, en bas à gauche. */
 #ui.direct .etiquettes *, #ui.direct .reperes *, #ui.direct .mini, #ui.direct .bloc { pointer-events: none; }
 .perso { position: absolute; left: var(--bord); bottom: var(--bord); display: grid; justify-items: start; gap: .5rem; }
-.perso-etat { display: flex; align-items: center; gap: .7rem; }
+.perso-etat { position: relative; isolation: isolate; display: flex; align-items: center; gap: .7rem; }
+/* Une ombre douce derrière les chiffres : une fenêtre allumée ou une chaussée claire ne les efface plus. */
+.perso-etat::before { content: ''; position: absolute; z-index: -1; inset: .45rem .3rem .3rem 1.7rem; background: rgb(6 6 9 / .7); box-shadow: 0 0 .9rem .75rem rgb(6 6 9 / .7); border-radius: 1rem; }
 .anneau { position: relative; display: block; width: 3.4rem; height: 3.4rem; flex: none; }
 .anneau .portrait { position: absolute; inset: 7%; width: 86%; height: 86%; background: #17171b; }
 .anneau svg { position: absolute; inset: 0; width: 100%; height: 100%; transform: rotate(-90deg); overflow: visible; filter: drop-shadow(0 0 2px rgb(0 0 0 / .8)); }
@@ -210,7 +212,7 @@ dialog::backdrop { background: rgb(6 6 8 / .55); }
 .perso-lignes { display: grid; gap: .22rem; min-width: 7.4rem; }
 .perso-ligne { display: flex; align-items: center; gap: .5rem; min-height: 1.2rem; line-height: 1.1; white-space: nowrap; }
 .perso-ligne + .perso-ligne { padding-top: .24rem; border-top: 1px solid rgb(217 186 125 / .3); }
-.perso-ligne .chiffre { font-size: 1.15rem; } .perso-ligne .reserve { color: var(--doux); } .perso-ligne .peu { color: var(--danger); } .perso-ligne > .icone { width: 1.35rem; height: 1.35rem; }
+.perso-ligne .chiffre { font-size: 1.15rem; } .perso-ligne .reserve { color: #d8d2c3; } .perso-ligne .peu { color: var(--danger); } .perso-ligne > .icone { width: 1.35rem; height: 1.35rem; }
 .perso-ligne .barre { width: 4.2rem; } .perso-ligne .argents { font-size: 1.1rem; } .perso-ligne .accessoire { display: inline-flex; align-items: center; gap: .15rem; color: var(--doux); margin-left: auto; padding-left: .4rem; }
 .perso-suite { display: flex; align-items: center; gap: .32rem; margin-left: .2rem !important; } .perso-suite li { display: flex; align-items: center; gap: .2rem; } .perso-suite .a_terre .chiffre { color: var(--danger); } .perso-suite .mort .portrait { filter: grayscale(1) brightness(.45); }
 .perso-notes { display: flex; align-items: center; gap: .8rem; font-size: .92rem; } .perso-notes .saigne { font-weight: 600; } .perso-notes:empty { display: none; }
@@ -313,28 +315,17 @@ dialog::backdrop { background: rgb(6 6 8 / .55); }
 .vitesse { min-width: 3.4rem; text-align: right; font-size: 1.15rem; line-height: 1; }
 .objet-prix { color: var(--rarete); }
 
-/* --- Carte --- */
+/* --- Coin bas droit. La carte a ses styles dans `map/map.css` --- */
 .coin { position: absolute; right: var(--bord); bottom: var(--bord); display: grid; justify-items: end; gap: .55rem; width: 15rem; }
-.mini { position: relative; pointer-events: auto; width: 10rem; height: 10rem; border-radius: 50%; box-shadow: 0 0 0 1px rgb(217 186 125 / .75), 0 0 0 3px rgb(8 8 11 / .55), 0 0 1rem rgb(0 0 0 / .5); overflow: hidden; }
-.mini .carte-dessin { width: 100%; height: 100%; } .carte-dessin { display: block; cursor: crosshair; touch-action: none; }
-.mini-lieu { text-align: right; line-height: 1.2; animation: apparait .3s ease-out; } .mini-lieu small { display: block; color: var(--doux); }
 .nouvelles { display: grid; gap: .3rem; width: 100%; }
 #ui .nouvelles button { display: flex; align-items: center; gap: .5rem; width: 100%; } #ui .nouvelles button:hover b { color: var(--accent); }
 .nouvelles span { flex: 1; min-width: 0; text-align: right; } .nouvelles span b { display: block; line-height: 1.15; } .nouvelles small { display: block; color: var(--doux); line-height: 1.2; } .nouvelles .chiffre { font-size: 1.1rem; line-height: 1; min-width: 2.2rem; text-align: right; }
 .nouvelles .accent > .icone { color: var(--accent); } .nouvelles .gang > .icone { color: var(--gang); } .nouvelles .police > .icone, .nouvelles .danger > .icone { color: var(--danger); }
 .guide { pointer-events: auto; animation: arrive .2s ease-out; font-size: .92rem; } .guide header { display: none; } .guide ul { display: grid; gap: .28rem; line-height: 1.2; } .guide li { color: #d5cfc0; } .perso .guide { margin-bottom: .2rem; }
-.grande-carte { position: absolute; inset: 0; z-index: 6; display: grid; place-items: center; background: rgb(6 6 8 / .66); pointer-events: auto; }
-.grande-carte > section { display: flex; height: min(80vh, 50rem); max-width: 96vw; background: rgb(15 15 18 / .97); box-shadow: 0 0 0 1px var(--trait), 0 1.2rem 4rem rgb(0 0 0 / .6); border-radius: 4px; overflow: hidden; }
-.grande-carte-vue { position: relative; height: 100%; min-width: 0; } .grande-carte-vue canvas { width: 100%; height: 100%; }
-.grande-carte-aide { position: absolute; left: .8rem; bottom: .6rem; text-shadow: var(--ombre); pointer-events: none; }
-.grande-carte aside { width: 22rem; flex: none; padding: .8rem 1.1rem 1rem; display: flex; flex-direction: column; gap: .8rem; min-height: 0; } .grande-carte aside > header { display: flex; justify-content: space-between; align-items: center; margin-right: -.4rem; } .grande-carte .nouvelles span { text-align: left; }
 .carte-onglets, .sous-onglets { display: flex; gap: 1.1rem; } #ui :is(.carte-onglets, .sous-onglets) button { font: 600 1.2rem/1.2 var(--etroit); color: var(--doux); padding: .1rem 0 .2rem; border-bottom: 1.5px solid transparent; } #ui :is(.carte-onglets, .sous-onglets) button[aria-pressed='true'] { color: var(--texte); border-color: var(--accent); } #ui :is(.carte-onglets, .sous-onglets) button:hover { color: var(--texte); }
-.carte-corps { flex: 1; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: .8rem; scrollbar-width: thin; scrollbar-color: var(--trait) transparent; margin-right: -.5rem; padding-right: .5rem; } .carte-corps > * { flex: none; }
-.quartier-ligne { display: grid; gap: .25rem; } .quartier-ligne h3 { display: flex; justify-content: space-between; align-items: baseline; } .quartier-ligne h3 span { font: 400 .92rem 'Barlow', sans-serif; }
 .reputation { display: grid; gap: .25rem; } .reputation-tete { display: flex; justify-content: space-between; } .reputation-tete b { margin-left: .25rem; }
 .balance { position: relative; display: block; height: 2px; background: var(--trait); } .balance::before { content: ''; position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--doux); }
 .balance i { position: absolute; top: 0; bottom: 0; background: var(--equipe); } .balance i.bas { background: var(--danger); }
-.legende { display: grid; grid-template-columns: 1fr 1fr; gap: .15rem .6rem; margin-top: auto !important; font-size: .92rem; color: var(--doux); } .legende li { display: flex; align-items: center; gap: .3rem; white-space: nowrap; } .legende canvas { width: 1.15rem; height: 1.15rem; flex: none; }
 
 /* --- Étiquettes sur la ville --- */
 .etiquettes { position: absolute; inset: 0; overflow: hidden; isolation: isolate; } .etiquettes > div { position: absolute; left: 0; top: 0; will-change: transform; white-space: nowrap; }
@@ -353,14 +344,14 @@ dialog::backdrop { background: rgb(6 6 8 / .55); }
 .tag-maison > div { display: grid; justify-items: center; gap: .2rem; line-height: 1.1; padding: .2rem .45rem .25rem; background: rgb(12 12 14 / .6); border-radius: 3px; } .tag-maison b { font: 600 1rem/1.1 'Barlow', sans-serif; } .etiquettes .tag-maison span { width: 6rem; } .etiquettes .tag-maison i { background: var(--accent); }
 .tag-lieu > div { font: 600 1rem/1 'Barlow', sans-serif; } .tag-lieu { color: var(--texte); } .tag-lieu.but { color: var(--accent); } .tag-lieu.presse, .tag-lieu.accent { color: var(--danger); } .tag-lieu.coup { color: var(--legendaire); }
 .tag-lieu.zone { color: var(--texte); } .tag-lieu.zone > div { display: grid; justify-items: center; gap: .3rem; padding: .2rem .45rem .25rem; background: rgb(12 12 14 / .6); border-radius: 3px; } .etiquettes .tag-lieu.zone span { width: 6rem; } .etiquettes .tag-lieu.zone i { background: var(--accent); }
-.tag-lieu.police { color: var(--police); } .tag-lieu.gang { color: var(--gang); } .tag-lieu.equipe { color: var(--equipe); }
+.tag-lieu.police { color: var(--police); } .tag-lieu.gang { color: var(--gang); } .tag-lieu.equipe { color: var(--equipe); } .tag-lieu.cap { color: #fff8e8; }
 .tag-lieu.ville > div { display: flex; align-items: center; gap: .3rem; font-weight: 400; pointer-events: auto; cursor: pointer; } .tag-lieu.ville .icone { width: 1rem; height: 1rem; filter: drop-shadow(0 0 2px #000) drop-shadow(0 1px 1px #000); } .tag-lieu.ville b { color: var(--texte); }
 .tag-lieu.ville > div:hover { color: var(--accent); } .etiquettes.vise .tag-lieu.ville > div { pointer-events: none; }
 .replique { z-index: 300; padding: .1rem .5rem; background: rgb(12 12 14 / .72); border-radius: .7rem; } .replique.bon { color: var(--equipe); background: none; text-shadow: var(--ombre); font-weight: 600; } .replique.sale { color: var(--sale); background: none; text-shadow: var(--ombre); font-weight: 600; } .replique.refus { color: var(--danger); } .replique.peur { color: #ffd9a8; }
 
 /* --- Flèches au bord de l'écran --- */
 #ui .repere { position: absolute; left: 0; top: 0; height: 1.3rem; color: var(--camp, var(--accent)); animation: apparait .2s ease-out; }
-.repere.equipe { --camp: var(--equipe); } .repere.gang { --camp: var(--gang); } .repere.police { --camp: var(--police); } .repere.danger { --camp: var(--danger); }
+.repere.equipe { --camp: var(--equipe); } .repere.gang { --camp: var(--gang); } .repere.police { --camp: var(--police); } .repere.danger { --camp: var(--danger); } .repere.cap { --camp: #fff8e8; }
 .repere > span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; gap: .25rem; font: 600 1rem/1 var(--etroit); font-variant-numeric: tabular-nums; white-space: nowrap; text-shadow: var(--ombre); } .repere .icone { width: 1.05rem; height: 1.05rem; filter: drop-shadow(0 0 2px #000) drop-shadow(0 1px 1px #000); }
 .repere b { color: var(--texte); } .repere em { font-style: normal; } .repere.terre b:first-of-type { color: var(--danger); }
 .repere > i { position: absolute; left: calc(50% - .3rem); top: calc(50% - .35rem); width: .6rem; height: .7rem; background: currentColor; clip-path: polygon(15% 0, 100% 50%, 15% 100%, 35% 50%); filter: drop-shadow(0 0 2px #000); }

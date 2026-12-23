@@ -506,6 +506,8 @@ export interface NavData {
   markersMax: number; noteMax: number;
   /** Mètres : découvrir un bâtiment, être arrivé, montrer la bonne porte, avoir quitté l'itinéraire. */
   discoverRange: number; arriveRange: number; entranceRange: number; offRoute: number;
+  /** Être arrivé à une porte : assez près pour que la touche E y serve, donc sous `PLAYER.interactDistance`. */
+  doorRange: number;
   /** En dessous, l'itinéraire d'une voiture se finit à pied sans la reprendre. */
   carTargetMin: number;
   intelCost: number;
@@ -514,6 +516,10 @@ export interface NavData {
   zoom: { foot: number; car: number; carSpeed: number; levels: [number, number, number] };
   /** Secondes avant qu'un policier perdu de vue s'efface. */
   policeFade: number;
+  /** Itinéraire en voiture. Mètres : prix d'un demi-tour, écart accepté entre deux voies, bord de la chaussée, être arrivé. `walkWeight` : prix d'un mètre à pied. */
+  drive: { uTurn: number; walkWeight: number; laneSlack: number; curb: number; arrive: number };
+  /** Traversées hors passage : une tous les `every` mètres, coût ajouté, le même dans une rue barrée, nœuds reliés de chaque côté. */
+  crossing: { every: number; extra: number; extraClosed: number; links: number };
 }
 export interface PeopleData {
   count: number; sceneMax: number; sceneRange: number;

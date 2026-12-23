@@ -1,87 +1,512 @@
-/** Grande carte (Tab ou M) : la ville, l'équipe, la légende. */
+/** Grande carte (Tab ou M) : elle s'ouvre sur lui, se déplace, cherche, filtre, et envoie quelqu'un. */
 import { useEffect, useRef, useState } from 'preact/hooks';
-import { DISTRICTS } from '../../data';
+import type { Frame } from '../../app/api';
+import { fromMap, headingOnMap, isDistrictKnown, isFullyKnown, toMap } from '../../core/nav';
+import { clamp, distance } from '../../core/query';
+import { MAP_FILTER_IDS, MARKER_ICONS, type DistrictId, type GameState, type MapFilterId, type MapView, type MarkerIcon, type Vec2 } from '../../core/types';
+import { DISTRICTS, NAV } from '../../data';
 import { hero } from '../direct';
-import { glyph } from '../glyphs';
 import { Icon, type IconId } from '../icons';
 import { toggleMap } from '../input';
+import { keyName } from '../keyboard';
 import { News, news } from '../news';
-import { Team, inTrouble } from '../remote';
+import { Button, whyNot } from '../parts';
+import { Team, inTrouble, pickTarget, prepareTeam } from '../remote';
 import { Reputation } from '../reputation';
 import { managementKey, store, useGame, useLocal } from '../store';
-import { v3Open } from '../text';
-import { C } from './base';
-import { SERVICE_ICONS, type Shape } from './blips';
-import { MapCanvas } from './canvas';
-import { mark } from './draw';
+import { money, v3Open } from '../text';
+import { SCALE_NAMES } from '../scale';
+import { followers, goThere, goToSubject, sendMen, sendThere } from './act';
+import { C, LEVELS, levelOf } from './base';
+import { MARKER_LOOK, targetOf, type Blip, type Subject } from './blips';
+import { Field, brush, crests, districtNames, ground, outline, remaining, route, searchZone, tally, wayNames, type Point } from './draw';
+import { describe, find, goalOf, underPoint, type Facts, type Found } from './facts';
+import { cost, onFrame, placeOf, refresh, shownBlips, whereIAm } from './loop';
+import { arrow, label, mark, widthOf } from './marks';
+import { meters } from './mini';
+import { insideOf } from './plan';
 
-const LEGEND: { shape: Shape; color: string; name: string; icon?: IconId; hollow?: boolean }[] = [
-  { shape: 'rond', color: C.equipe, name: 'Tes hommes' }, { shape: 'auto', color: C.equipe, name: 'Ta voiture' },
-  { shape: 'triangle', color: C.gang, name: 'Ennemi vu' }, { shape: 'carre', color: C.police, name: 'Police vue' },
-  { shape: 'losange', color: C.coup, name: 'Gros coup' }, { shape: 'alerte', color: C.accent, name: 'Événement' },
-  { shape: 'icone', icon: 'planque', color: C.equipe, name: 'Planque, relais' }, { shape: 'icone', icon: 'argent', color: '#a3abb8', name: 'Commerçant' },
-  { shape: 'icone', icon: 'main', color: C.accent, name: 'Receleur' }, { shape: 'icone', icon: SERVICE_ICONS.boutique, color: C.accent, name: 'Boutique' },
-  { shape: 'icone', icon: SERVICE_ICONS.hopital, color: C.accent, name: 'Hôpital' }, { shape: 'icone', icon: SERVICE_ICONS.avocat, color: C.accent, name: 'Avocat' },
-  { shape: 'icone', icon: SERVICE_ICONS.concessionnaire, color: C.accent, name: 'Concessionnaire' }, { shape: 'rond', color: C.accent, name: 'Bien à vendre', hollow: true },
-];
-/** La ville d'avant la V3 n'a ni services ni biens. */
-const V2_LEGEND = 8;
-function Symbol({ item }: { item: (typeof LEGEND)[number] }) {
-  const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => {
-    let left = 20;
-    const paint = () => {
-      const c = ref.current;
-      const g = c?.getContext('2d');
-      if (!c || !g) return;
-      g.clearRect(0, 0, 44, 44);
-      mark(g, { ...item, pos: { x: 0, z: 0 }, label: '', heading: Math.PI }, 22, 22, 1.9);
-      // L'icône se décode après coup.
-      if (item.icon && !glyph(item.icon, item.color) && left-- > 0) setTimeout(paint, 60);
-    };
-    paint();
-  }, []);
-  return <canvas ref={ref} width="44" height="44" aria-hidden="true" />;
+const [CITY, AREA, STREET] = LEVELS;
+const MAX_SCALE = STREET * 1.7;
+/** Millisecondes de la pulsation à l'ouverture. */
+const PULSE = 1800;
+/** Pixels par seconde au clavier. */
+const PAN = 900;
+
+/** La vue : gardée tant que la carte est ouverte. `to` : là où elle glisse. */
+const cam = { center: { x: 0, z: 0 } as Vec2, scale: AREA, to: null as { center: Vec2; scale: number } | null, pulse: -1e9 };
+let view: MapView | null = null;
+let hits: (Point & { blip: Blip })[] = [];
+let hovered: Subject | null = null;
+const held = new Set<string>();
+
+interface Card { subject: Subject; at: Vec2 }
+let openCard: ((c: Card | null) => void) | null = null, cardOpen = false;
+let dropTip: (() => void) | null = null;
+let focusSearch: (() => void) | null = null;
+
+export function recenterMap(): void {
+  const s = store.api.getState();
+  if (!s) return;
+  cam.to = { center: { ...whereIAm(s, 1).pos }, scale: Math.max(cam.scale, AREA) };
+  cam.pulse = performance.now();
 }
+const DIRS: Record<string, Point> = {
+  KeyW: { x: 0, y: -1 }, ArrowUp: { x: 0, y: -1 }, KeyS: { x: 0, y: 1 }, ArrowDown: { x: 0, y: 1 },
+  KeyA: { x: -1, y: 0 }, ArrowLeft: { x: -1, y: 0 }, KeyD: { x: 1, y: 0 }, ArrowRight: { x: 1, y: 0 },
+};
+/** Touches de la grande carte ouverte. Vrai : la touche est à elle, personne d'autre ne doit la lire. */
+export function mapKey(e: KeyboardEvent): boolean {
+  if (DIRS[e.code]) { held.add(e.code); e.preventDefault(); return true; }
+  if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomBy(1.35);
+  else if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomBy(1 / 1.35);
+  else if (e.code === 'KeyC') { if (!e.repeat) { store.sound('clic'); recenterMap(); } }
+  else if (e.code === 'KeyF' || e.code === 'Slash') { e.preventDefault(); focusSearch?.(); }
+  else if (e.code === 'Escape' && cardOpen) openCard?.(null);
+  else if (store.api.settings.keys.camera_gauche.includes(e.code)) { if (!e.repeat) store.api.renderer.rotateCamera(-1); }
+  else if (store.api.settings.keys.camera_droite.includes(e.code)) { if (!e.repeat) store.api.renderer.rotateCamera(1); }
+  // Ni les ordres, ni les onglets, ni la caméra dessous.
+  else return /^(Key|Digit|Numpad\d)/.test(e.code) && !store.api.settings.keys.carte.includes(e.code) && !store.api.settings.keys.pause.includes(e.code);
+  return true;
+}
+export const mapKeyUp = (code: string): void => { held.delete(code); };
+const lowest = (): number => (view ? Math.min(CITY, Math.min(view.width, view.height) / 330) : CITY);
+function zoomBy(k: number, x?: number, y?: number): void {
+  if (!view) return;
+  const from = cam.to ?? cam, scale = clamp(from.scale * k, lowest(), MAX_SCALE);
+  // Le point sous le curseur ne bouge pas.
+  const v = { ...view, center: from.center, scale: from.scale }, px = x ?? view.width / 2, py = y ?? view.height / 2;
+  const p = fromMap(v, px, py), q = fromMap({ ...v, scale }, px, py);
+  const center = { x: from.center.x + p.x - q.x, z: from.center.z + p.z - q.z };
+  // En s'éloignant, la ville revient dans le cadre : tout au bout, on la voit en entier.
+  const { map } = store.api, pull = k < 1 ? clamp((AREA - scale) / (AREA - lowest()), 0, 1) ** 2 : 0;
+  cam.to = { scale, center: inTown({ x: center.x + (map.width / 2 - center.x) * pull, z: center.z + (map.depth / 2 - center.z) * pull }) };
+}
+const inTown = (p: Vec2): Vec2 => ({ x: clamp(p.x, 0, store.api.map.width), z: clamp(p.z, 0, store.api.map.depth) });
+function drag(dx: number, dy: number): void {
+  if (!view) return;
+  const a = fromMap(view, 0, 0), b = fromMap(view, dx, dy);
+  cam.to = null;
+  cam.center = inTown({ x: cam.center.x - (b.x - a.x), z: cam.center.z - (b.z - a.z) });
+}
+function lookAt(p: Vec2, scale = Math.max(cam.scale, AREA * 1.3)): void { cam.to = { center: inTown(p), scale }; }
+
+// --- Dessin ------------------------------------------------------------------------------------
+
+function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, card: Card | null): void {
+  const { state: s, alpha } = frame, { renderer, settings, map } = store.api, now = performance.now();
+  const dx = [...held].reduce((n, c) => n + DIRS[c]!.x, 0), dy = [...held].reduce((n, c) => n + DIRS[c]!.y, 0);
+  if (dx || dy) dropTip?.();
+  if (dx || dy) drag(-dx * PAN * frame.realDt, -dy * PAN * frame.realDt);
+  if (cam.to) {
+    const k = 1 - Math.exp(-frame.realDt * 16);
+    cam.center = { x: cam.center.x + (cam.to.center.x - cam.center.x) * k, z: cam.center.z + (cam.to.center.z - cam.center.z) * k };
+    cam.scale += (cam.to.scale - cam.scale) * k;
+    if (Math.abs(cam.to.scale / cam.scale - 1) < 0.002 && distance(cam.to.center, cam.center) * cam.scale < 0.5) { Object.assign(cam, cam.to); cam.to = null; }
+  }
+  view = { center: cam.center, scale: cam.scale, yaw: settings.map.northUp ? 0 : renderer.cameraYaw(), width: w, height: h };
+  const level = levelOf(view.scale), me = whereIAm(s, alpha), u = 1.12, g = brush(canvas, w, h), field = new Field();
+  g.imageSmoothingQuality = 'high';
+  ground(g, s, view, level);
+  const inside = me.there ? insideOf(s, me.pos) : null;
+  if (inside) outline(g, view, inside.buildingId, C.toi, 2);
+  if (hovered?.kind === 'batiment') outline(g, view, hovered.id, C.contour, 2);
+  if (card?.subject.kind === 'batiment') outline(g, view, card.subject.id, C.contour, 2.5);
+  searchZone(g, s, view, u);
+  if (level < 2) crests(g, s, view, 20, field);
+  const at = toMap(view, me.pos);
+  if (me.there) field.take(at.x, at.y, 20);
+
+  // D'abord les places des repères, puis les noms autour.
+  const shown: (Point & { blip: Blip })[] = [];
+  for (const b of [...shownBlips(s)].sort((a, c) => c.rank - a.rank)) {
+    if (b.level > level && !(b.level === level + 1 && b.rank >= 4 && view.scale > CITY * 1.25)) continue;
+    const p = toMap(view, placeOf(b, alpha));
+    if (p.x < -20 || p.y < -20 || p.x > w + 20 || p.y > h + 20) continue;
+    if (b.rank < 7 && shown.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 17 * u)) continue;
+    shown.push({ ...p, blip: b });
+    field.take(p.x, p.y, 10 * u);
+  }
+  if (level === 0) {
+    districtNames(g, s, view, 17, field, true);
+    wayNames(g, s, view, 13, field, 420, (x) => x.kind !== 'rue', 0.85);
+  } else {
+    districtNames(g, s, view, 17, field, false);
+    wayNames(g, s, view, level === 1 ? 14 : 16, field, 380);
+  }
+  route(g, s, view, me.pos, u);
+  for (const o of shown.reverse()) {
+    const { blip: b } = o;
+    g.globalAlpha = b.alpha ?? 1;
+    mark(g, b, o.x, o.y, u, b.heading === undefined && !(b.body && b.shape === 'auto') ? 0 : headingOnMap(view, b.body?.heading ?? b.heading ?? 0), b.ratio);
+    g.globalAlpha = 1;
+  }
+  hits = shown;
+  // Les noms des lieux : tous dans la rue, les plus utiles dans le quartier.
+  for (const o of [...shown].reverse()) {
+    const { blip: b } = o, min = level === 2 ? 1 : level === 1 ? 4 : 9;
+    if (b.rank < min || (b.key === 'but' && level < 2)) continue;
+    const text = b.label.split(',')[0]!, width = widthOf(g, text, 13), y = o.y + (o.y > h - 34 ? -19 : 19) * (b.size && b.size > 1.1 ? 1.12 : 1);
+    if (!field.text(o.x, y, width, 13)) continue;
+    // Le nom d'un policier perdu de vue s'efface avec lui.
+    g.globalAlpha = b.alpha ?? 1;
+    label(g, text, o.x, y, 13, b.color === C.equipe ? '#bff3d1' : C.texte);
+    g.globalAlpha = 1;
+  }
+  // Entrées : un trait clair devant chaque porte, au plus près.
+  if (level === 2) {
+    g.fillStyle = C.contour;
+    for (const e of map.entrances) {
+      const p = toMap(view, e.pos);
+      if (p.x < 0 || p.y < 0 || p.x > w || p.y > h || !field.free(p.x, p.y, 3)) continue;
+      g.globalAlpha = e.kind === 'principale' ? 0.75 : 0.35;
+      g.beginPath();
+      g.arc(p.x, p.y, e.kind === 'principale' ? 2.6 : 1.9, 0, Math.PI * 2);
+      g.fill();
+    }
+    g.globalAlpha = 1;
+  }
+  const age = now - cam.pulse;
+  if (age < PULSE) {
+    for (const late of [0, 0.33]) {
+      const t = age / PULSE * 1.5 - late;
+      if (t <= 0 || t >= 1) continue;
+      g.beginPath();
+      g.arc(at.x, at.y, 14 + t * 62, 0, Math.PI * 2);
+      g.strokeStyle = me.there ? C.toi : C.equipe;
+      g.globalAlpha = (1 - t) * 0.9;
+      g.lineWidth = 3;
+      g.stroke();
+    }
+    g.globalAlpha = 1;
+  }
+  if (me.there) {
+    arrow(g, at.x, at.y, 1.35, headingOnMap(view, me.heading));
+    if (inside) label(g, 'Rez-de-chaussée', at.x, at.y + 27, 13, C.contour);
+  }
+}
+
+// --- Écran -------------------------------------------------------------------------------------
+
 export function BigMap() {
   const { mapOpen } = useLocal((l) => l.mapOpen);
   return mapOpen ? <BigMapBody /> : null;
 }
+let openedAt = 0;
+/** Appelé par la touche : la mesure part de l'appui. */
+export function mapOpening(): void {
+  openedAt = performance.now();
+  const s = store.api.getState();
+  if (!s) return;
+  Object.assign(cam, { center: { ...whereIAm(s, 1).pos }, scale: AREA, to: null, pulse: openedAt });
+  held.clear();
+  hovered = null;
+  refresh();
+}
 function BigMapBody() {
-  const s = useGame((x) => `${managementKey(x)}${news(x).length}`);
-  const [hover, setHover] = useState('');
-  const { mapTab } = useLocal((l) => l.mapTab);
-  const bad = inTrouble(s).length, open = v3Open(store.api.map);
-  const tab = open ? mapTab : 'ville';
-  const { map } = store.api;
-  const mission = s.phase === 'mission';
+  const [card, setCard] = useState<Card | null>(null), { mapTab } = useLocal((l) => l.mapTab);
+  const open = v3Open(store.api.map), tab = open ? mapTab : 'ville', s = useGame((x) => inTrouble(x).length), bad = inTrouble(s).length;
+  const cardRef = useRef<Card | null>(null);
+  cardRef.current = card;
+  useEffect(() => {
+    openCard = setCard;
+    cardOpen = card !== null;
+    return () => { openCard = null; cardOpen = false; };
+  }, [card]);
   return (
     <div class="grande-carte" onPointerDown={(e) => { if (e.target === e.currentTarget) toggleMap(); }}>
       <section aria-label="Carte de la ville">
-        <div class="grande-carte-vue" style={{ aspectRatio: `${map.width} / ${map.depth}` }}>
-          <MapCanvas big onHover={setHover} />
-          <p class="grande-carte-aide">{hover ? <b>{hover}</b> : tab === 'equipe' ? 'Clic : choisir la cible de ton équipe' : hero(s) ? 'Clic droit : y aller tout seul. Bouge pour reprendre la main' : mission ? <>Clic : y amener la vue. Clic droit : y envoyer l'équipe</> : 'Clic : y amener la vue'}</p>
-        </div>
+        <View card={cardRef} setCard={setCard} team={tab === 'equipe'}>
+          {card && <CardBox card={card} close={() => setCard(null)} show={setCard} />}
+        </View>
         <aside>
           <header>{open ? <nav class="carte-onglets" aria-label="Carte et équipe">
-            {(['ville', 'equipe'] as const).map((id) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => { store.sound('clic'); store.set({ mapTab: id }); }}>{id === 'ville' ? 'La ville' : 'L\'équipe'}{id === 'equipe' && bad > 0 && <b class="moins"> !</b>}</button>)}
+            {(['ville', 'equipe'] as const).map((id) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => { store.sound('clic'); setCard(null); store.set({ mapTab: id }); refresh(); }}>{id === 'ville' ? 'La ville' : 'L\'équipe'}{id === 'equipe' && bad > 0 && <b class="moins"> !</b>}</button>)}
           </nav> : <h2>La ville</h2>}<button type="button" class="rond" aria-label="Fermer la carte" onClick={toggleMap}><Icon id="fermer" /></button></header>
-          <div class="carte-corps" key={tab}>{tab === 'equipe' ? <Team /> : <>
-          {map.districts.map((d) => {
-            const held = d.streetIds.filter((id) => s.streets[id].owner === 'joueur').length;
-            const { controlled, reputation } = s.districts[d.id];
-            return (
-              <div class="quartier-ligne" key={d.id}>
-                <h3>{DISTRICTS[d.id].name}<span class={held ? 'mieux' : 'doux'}>{controlled ? 'Contrôlé' : `${held} rue${held > 1 ? 's' : ''} sur ${d.streetIds.length}`}</span></h3>
-                <Reputation value={reputation} />
-              </div>
-            );
-          })}
-          <News />
-          <ul class="legende">{LEGEND.slice(0, open ? undefined : V2_LEGEND).map((l) => <li key={l.name}><Symbol item={l} />{l.name}</li>)}</ul>
-          </>}</div>
+          <div class="carte-corps" key={tab}>{tab === 'equipe' ? <Team /> : <Town show={setCard} />}</div>
         </aside>
       </section>
     </div>
   );
+}
+
+function View({ card, setCard, team, children }: { card: { current: Card | null }; setCard: (c: Card | null) => void; team: boolean; children: preact.ComponentChildren }) {
+  const canvas = useRef<HTMLCanvasElement>(null), box = useRef<HTMLDivElement>(null);
+  const [tip, setTip] = useState<{ facts: Facts; x: number; y: number } | null>(null);
+  const grab = useRef<{ x: number; y: number; moved: boolean } | null>(null);
+  useEffect(() => {
+    dropTip = () => setTip(null);
+    const c = canvas.current!, wrap = box.current!;
+    let w = wrap.clientWidth, h = wrap.clientHeight, first = true;
+    const watch = new ResizeObserver(() => { w = wrap.clientWidth; h = wrap.clientHeight; });
+    watch.observe(wrap);
+    const draw = (frame: Frame) => {
+      paint(c, w, h, frame, card.current);
+      const el = wrap.querySelector<HTMLElement>('.fiche-carte');
+      if (el && card.current && view) {
+        // La fiche suit son point, et reste dans le cadre.
+        const p = toMap(view, card.current.at), bw = el.offsetWidth, bh = el.offsetHeight;
+        const x = p.x + 22 + bw > w - 8 ? p.x - 22 - bw : p.x + 22;
+        el.style.transform = `translate(${Math.round(clamp(x, 8, w - bw - 8))}px, ${Math.round(clamp(p.y - bh / 3, 8, Math.max(8, h - bh - 8)))}px)`;
+      }
+      if (first) { first = false; cost.open = performance.now() - openedAt; }
+    };
+    // Tout de suite : la carte est là dès la première image.
+    if (store.frame) draw({ ...store.frame, realDt: 0 });
+    const stop = onFrame(draw);
+    const wheel = (e: WheelEvent) => { e.preventDefault(); setTip(null); zoomBy(Math.exp(-clamp(e.deltaY, -120, 120) * 0.0022), e.offsetX, e.offsetY); };
+    c.addEventListener('wheel', wheel, { passive: false });
+    return () => { stop(); watch.disconnect(); c.removeEventListener('wheel', wheel); view = null; dropTip = null; held.clear(); };
+  }, []);
+  const hit = (e: MouseEvent): Card | null => {
+    const s = store.api.getState();
+    if (!view || !s) return null;
+    // `hits` va du moins important au plus important.
+    const near = hits.filter((o) => Math.hypot(o.x - e.offsetX, o.y - e.offsetY) < 14 && o.blip.subject).at(-1);
+    if (near) return { subject: near.blip.subject!, at: near.blip.pos };
+    const p = fromMap(view, e.offsetX, e.offsetY);
+    return { subject: underPoint(s, p), at: p };
+  };
+  return (
+    <div class="grande-carte-vue" ref={box}>
+      <canvas
+        ref={canvas} role="img" aria-label="Carte de la ville"
+        onPointerDown={(e) => {
+          const s = store.api.getState(), c = hit(e);
+          if (!s || !c) return;
+          setTip(null);
+          if (e.button === 2) {
+            const p = fromMap(view!, e.offsetX, e.offsetY);
+            // Sans personnage, ou avec Majuscule : l'équipe y va toute seule, comme avant.
+            if (s.phase === 'mission' && (e.shiftKey || !hero(s))) { sendThere(p, e.shiftKey); return; }
+            if (goToSubject(s, c.subject, p)) setCard(null);
+            return;
+          }
+          if (e.button > 1) return;
+          e.preventDefault();
+          grab.current = { x: e.clientX, y: e.clientY, moved: false };
+          e.currentTarget.setPointerCapture(e.pointerId);
+        }}
+        onPointerMove={(e) => {
+          const g = grab.current;
+          if (g) {
+            if (!g.moved && Math.hypot(e.clientX - g.x, e.clientY - g.y) < 4) return;
+            g.moved = true;
+            drag(e.clientX - g.x, e.clientY - g.y);
+            g.x = e.clientX;
+            g.y = e.clientY;
+            return;
+          }
+          const s = store.api.getState(), c = hit(e);
+          hovered = c?.subject ?? null;
+          setTip(s && c && c.subject.kind !== 'point' ? { facts: describe(s, c.subject, c.at), x: e.offsetX, y: e.offsetY } : null);
+        }}
+        onPointerUp={(e) => {
+          const g = grab.current, s = store.api.getState();
+          grab.current = null;
+          if (!g || g.moved || e.button !== 0 || !s || !view) return;
+          store.sound('clic');
+          if (team && pickTarget(s, fromMap(view, e.offsetX, e.offsetY))) { refresh(); return; }
+          setCard(hit(e));
+        }}
+        onPointerCancel={() => { grab.current = null; }}
+        onPointerLeave={() => { hovered = null; setTip(null); }}
+      />
+      {tip && !grab.current && <Tip {...tip} />}
+      {children}
+      <Tools team={team && (store.api.getState()?.unlocks.includes('missions_equipe') ?? false)} />
+    </div>
+  );
+}
+/** Au survol : nom, à qui, état, ce qu'on peut y faire. */
+function Tip({ facts: f, x, y }: { facts: Facts; x: number; y: number }) {
+  const left = view !== null && x > view.width - 270, up = view !== null && y > view.height - 150;
+  return (
+    <div class="bulle-carte" style={{ left: `${x + (left ? -16 : 16)}px`, top: `${y + (up ? -12 : 14)}px`, transform: `translate(${left ? '-100%' : '0'}, ${up ? '-100%' : '0'})` }}>
+      <b>{f.title}</b>{f.also && <span>{f.also}</span>}{f.owner && <small>{f.owner}</small>}
+      {f.lines.slice(0, 3).map((l) => <span key={l}>{l}</span>)}
+      {f.actions.length > 0 && <em>{f.actions.join(', ')}</em>}
+    </div>
+  );
+}
+/** En bas de la carte : l'échelle, le nord, recentrer, et les gestes. */
+function Tools({ team }: { team: boolean }) {
+  const { settings } = store.api, { northUp } = settings.map, needle = useRef<HTMLSpanElement>(null);
+  useLocal(() => settings.map.northUp);
+  useEffect(() => onFrame(() => { if (needle.current && view) needle.current.style.transform = `rotate(${(view.yaw * 180) / Math.PI}deg)`; }), []);
+  const s = store.api.getState()!, solo = s.phase === 'mission' && !hero(s);
+  return (
+    <>
+      <p class="grande-carte-aide">{team ? 'Clic : choisir la cible de ton équipe' : solo ? <><kbd>Clic droit</kbd> y envoyer l'équipe</> : <><kbd>Clic droit</kbd> itinéraire <kbd>Clic</kbd> détails et repère</>}</p>
+      <div class="carte-outils">
+        <button type="button" aria-label="Zoomer" title="Zoomer" onClick={() => zoomBy(1.6)}>+</button>
+        <button type="button" aria-label="Dézoomer" title="Dézoomer" onClick={() => zoomBy(1 / 1.6)}>−</button>
+        <button type="button" aria-pressed={northUp} title={northUp ? 'Nord en haut. Clic : comme la caméra' : 'Orientée comme la caméra. Clic : nord en haut'} onClick={() => { store.sound('clic'); setMap({ northUp: !northUp }); }}><span ref={needle} class="boussole">N<i /></span></button>
+        <button type="button" title={`Revenir à toi (${keyName('KeyC')})`} aria-label="Revenir à toi" onClick={() => { store.sound('clic'); recenterMap(); }}><Icon id="recentrer" /></button>
+      </div>
+    </>
+  );
+}
+export function setMap(patch: Partial<typeof store.api.settings.map>): void {
+  store.api.updateSettings({ map: { ...store.api.settings.map, ...patch } });
+  // Changé carte ouverte : le jeu s'arrête ou repart tout de suite.
+  if (patch.pause !== undefined && store.local.mapOpen && store.api.getState()?.phase === 'mission') { if (patch.pause) store.holdPause(); else store.dropPause(); }
+  refresh();
+  store.notify();
+}
+
+// --- La fiche d'un point ------------------------------------------------------------------------
+
+function CardBox({ card, close, show }: { card: Card; close: () => void; show: (c: Card | null) => void }) {
+  const s = useGame((x) => `${Math.floor(x.time.now)}${store.rev}${JSON.stringify(x.nav.target)}${x.nav.markers.length}`);
+  const [placing, setPlacing] = useState(false);
+  const { subject: x, at } = card, f = describe(s, x, at), own = x.kind === 'repere' ? s.nav.markers.find((k) => k.id === x.id) : undefined;
+  useEffect(() => setPlacing(false), [card]);
+  if (x.kind === 'repere' && !own) { queueMicrotask(close); return null; }
+  const target = targetOf(s, x) ?? ({ type: 'point', pos: at } as const), current = s.nav.target !== null && JSON.stringify(s.nav.target) === JSON.stringify(target);
+  const solo = s.phase === 'mission' && !hero(s), left = current ? remaining(s, whereIAm(s, 1).pos) : null;
+  const men = followers(), full = s.nav.markers.length >= NAV.markersMax;
+  return (
+    <article class="fiche-carte" aria-label={f.title}>
+      <header><h3>{f.title}</h3><button type="button" class="rond" aria-label="Fermer" onClick={() => { store.sound('ferme'); close(); }}><Icon id="fermer" /></button></header>
+      {f.also && <p>{f.also}</p>}
+      {f.owner && <p class="doux">{f.owner}</p>}
+      {f.lines.map((l) => <p key={l}>{l}</p>)}
+      {f.actions.length > 0 && <p class="fiche-actions">{f.actions.join(', ')}</p>}
+      {placing || own ? <MarkerForm key={own?.id ?? 'neuf'} id={own?.id ?? null} pos={own?.pos ?? at} icon={own?.icon ?? 'point'} note={own?.note ?? (x.kind === 'batiment' ? f.title.slice(0, NAV.noteMax) : '')} done={() => { refresh(); close(); }} /> : null}
+      {!placing && (
+        <div class="fiche-boutons">
+          {solo ? <Button kind="plein" onClick={() => { sendThere(at, false); close(); }}>Y envoyer l'équipe</Button>
+            : current ? <Button onClick={() => goThere(null)}>Arrêter le guidage{left !== null && `, ${meters(left)}`}</Button>
+              : <Button kind="plein" onClick={() => { if (goThere(target)) close(); }}>{x.kind === 'homme' ? 'Le rejoindre' : 'Y aller'}</Button>}
+          {!solo && men.length > 0 && x.kind !== 'homme' && <Button onClick={() => { sendMen(at); close(); }}>Y envoyer mes hommes</Button>}
+          {f.team && s.unlocks.includes('missions_equipe') && <Button onClick={() => { prepareTeam(s, f.team!); show(null); refresh(); }}>Envoyer une équipe</Button>}
+          {!hero(s) && <Button onClick={() => { store.api.renderer.focusOn(at); toggleMap(); }}>Y amener la vue</Button>}
+          {!own && x.kind !== 'homme' && x.kind !== 'equipe' && <Button why={full ? `${NAV.markersMax} repères au plus : retires-en un` : null} onClick={() => setPlacing(true)}>Poser un repère</Button>}
+        </div>
+      )}
+    </article>
+  );
+}
+function MarkerForm({ id, pos, icon: first, note: text, done }: { id: number | null; pos: Vec2; icon: MarkerIcon; note: string; done: () => void }) {
+  const [icon, setIcon] = useState(first), input = useRef<HTMLInputElement>(null);
+  const save = () => {
+    store.sound('valide');
+    store.dispatch({ type: 'set_marker', id, pos: { ...pos }, icon, note: input.current!.value });
+    done();
+  };
+  return (
+    <form class="repere-forme" onSubmit={(e) => { e.preventDefault(); save(); }}>
+      <div role="group" aria-label="Icône">{MARKER_ICONS.map((k) => <button type="button" key={k} aria-pressed={icon === k} title={MARKER_LOOK[k].name} aria-label={MARKER_LOOK[k].name} onClick={() => { store.sound('clic'); setIcon(k); }}><Icon id={MARKER_LOOK[k].icon} /></button>)}</div>
+      <input ref={input} type="text" maxLength={NAV.noteMax} value={text} placeholder="Une note, si tu veux" aria-label="Note" onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') e.currentTarget.blur(); }} />
+      <div class="fiche-boutons"><Button kind="plein" onClick={save}>{id === null ? 'Poser' : 'Enregistrer'}</Button>
+        {id !== null && <Button onClick={() => { store.sound('ferme'); store.dispatch({ type: 'remove_marker', id }); done(); }}>Retirer</Button>}</div>
+    </form>
+  );
+}
+
+// --- La colonne ---------------------------------------------------------------------------------
+
+const FILTERS: Record<MapFilterId, { name: string; icon: IconId; color: string }> = {
+  equipe: { name: 'Équipe', icon: 'hommes', color: C.equipe }, biens: { name: 'Biens', icon: 'planque', color: C.equipe }, cibles: { name: 'Cibles', icon: 'coffre', color: C.texte },
+  commerces: { name: 'Commerces', icon: 'argent', color: C.gris }, receleurs: { name: 'Receleurs', icon: 'main', color: C.texte }, garages: { name: 'Garages', icon: 'volant', color: C.texte },
+  contrats: { name: 'Contrats', icon: 'jalons', color: C.texte }, police: { name: 'Police', icon: 'gyrophare', color: C.police },
+};
+/** La ville d'avant la V3 n'a ni receleur ni garage. */
+const V2_FILTERS: MapFilterId[] = ['equipe', 'biens', 'cibles', 'commerces', 'police'];
+
+function Town({ show }: { show: (c: Card) => void }) {
+  const s = useGame((x) => `${managementKey(x)}${news(x).length}${JSON.stringify(x.nav.target)}${JSON.stringify(x.nav.markers)}${x.nav.districts.length}`);
+  const { map, settings } = store.api, { filters } = settings.map;
+  useLocal(() => JSON.stringify(settings.map));
+  const go = (pos: Vec2, subject: Subject) => { lookAt(pos); show({ subject, at: pos }); };
+  const from = whereIAm(s, 1).pos, goal = goalOf(s, from);
+  return (
+    <>
+      <Search s={s} go={go} />
+      {goal && (
+        <div class="carte-but">
+          <span class="grandit"><small>Destination</small><b>{goal.name}</b></span>
+          <b class="chiffre">{meters(goal.left)}</b>
+          <button type="button" class="rond" aria-label="Effacer la destination" onClick={() => goThere(null)}><Icon id="fermer" /></button>
+        </div>
+      )}
+      <div class="carte-filtres" role="group" aria-label="Ce que la carte montre">
+        {(v3Open(map) ? MAP_FILTER_IDS : V2_FILTERS).map((id) => (
+          <button type="button" key={id} aria-pressed={filters[id]} title={`${filters[id] ? 'Cacher' : 'Montrer'} : ${FILTERS[id].name.toLowerCase()}`} onClick={() => { store.sound('clic'); setMap({ filters: { ...filters, [id]: !filters[id] } }); }}>
+            <span style={{ color: FILTERS[id].color }}><Icon id={FILTERS[id].icon} /></span>{FILTERS[id].name}
+          </button>
+        ))}
+      </div>
+      {s.nav.markers.length > 0 && (
+        <ul class="carte-reperes" aria-label="Tes repères">
+          {s.nav.markers.map((k) => <li key={k.id}><button type="button" onClick={() => { store.sound('clic'); go(k.pos, { kind: 'repere', id: k.id }); }}><Icon id={MARKER_LOOK[k.icon].icon} /><span class="grandit">{k.note || MARKER_LOOK[k.icon].name}</span><small class="doux chiffre">{meters(distance(from, k.pos))}</small></button></li>)}
+        </ul>
+      )}
+      {map.districts.map((d) => <District key={d.id} s={s} id={d.id} look={() => { lookAt({ x: d.rect.cx + d.rect.w / 2, z: d.rect.cz + d.rect.d / 2 }, AREA); }} />)}
+      <News />
+      <Display />
+    </>
+  );
+}
+function District({ s, id, look }: { s: GameState; id: DistrictId; look: () => void }) {
+  const known = isDistrictKnown(s, id), full = isFullyKnown(s, id), ask = { type: 'buy_intel', districtId: id } as const;
+  const { controlled, reputation } = s.districts[id];
+  return (
+    <div class="quartier-ligne">
+      <h3><button type="button" onClick={() => { store.sound('clic'); look(); }}>{DISTRICTS[id].name}</button><span class={controlled ? 'mieux' : 'doux'}>{known ? tally(s, id) : 'Inconnu'}</span></h3>
+      {known && <Reputation value={reputation} />}
+      {!full && <Button command={ask} why={whyNot(s, ask)} onClick={() => refresh()}>{known ? 'Payer pour les lieux cachés' : 'Payer un informateur'} <b class="chiffre">{money(NAV.intelCost)}</b></Button>}
+    </div>
+  );
+}
+function Search({ s, go }: { s: GameState; go: (pos: Vec2, subject: Subject) => void }) {
+  const [text, setText] = useState(''), [pick, setPick] = useState(0), input = useRef<HTMLInputElement>(null);
+  useEffect(() => { focusSearch = () => input.current?.focus(); return () => { focusSearch = null; }; }, []);
+  const list: Found[] = text.trim() ? find(s, text, whereIAm(s, 1).pos) : [];
+  const take = (f: Found | undefined) => { if (!f) { store.sound('refus'); return; } store.sound('clic'); setText(''); input.current?.blur(); go(f.pos, f.subject); };
+  return (
+    <div class="carte-recherche" role="search">
+      <input
+        ref={input} type="text" value={text} placeholder={`Chercher une rue, un lieu, un homme (${keyName('KeyF')})`} aria-label="Chercher sur la carte" autocomplete="off" spellcheck={false}
+        onInput={(e) => { setText(e.currentTarget.value); setPick(0); }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.key === 'Escape') { if (text) setText(''); else input.current?.blur(); }
+          else if (e.key === 'Enter') take(list[pick]);
+          else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') { e.preventDefault(); setPick(clamp(pick + (e.key === 'ArrowDown' ? 1 : -1), 0, Math.max(0, list.length - 1))); }
+        }}
+      />
+      {text.trim() !== '' && (
+        <ul>
+          {list.map((f, i) => <li key={f.key}><button type="button" class={i === pick ? 'choisi' : ''} onPointerEnter={() => setPick(i)} onClick={() => take(f)}><Icon id={f.icon} /><span class="grandit"><b>{f.name}</b><small>{f.note}</small></span><small class="chiffre doux">{meters(distance(f.pos, whereIAm(s, 1).pos))}</small></button></li>)}
+          {!list.length && <li class="doux">Rien de ce nom, ou pas encore découvert.</li>}
+        </ul>
+      )}
+    </div>
+  );
+}
+const SIZES = ['petite', 'moyenne', 'grande'] as const;
+/** Réglages de la mini-carte. Repris tels quels dans la fenêtre des réglages. */
+export function MapOptions() {
+  const { settings } = store.api, m = settings.map;
+  useLocal(() => JSON.stringify(settings.map));
+  const set = (patch: Partial<typeof m>) => { store.sound('clic'); setMap(patch); };
+  return (
+    <>
+      <div class="choix"><span>Mini-carte</span>
+        {SIZES.map((x) => <Button key={x} pressed={!m.hidden && m.size === x} onClick={() => set({ size: x, hidden: false })}>{SCALE_NAMES[x]}</Button>)}
+        <Button pressed={m.hidden} onClick={() => set({ hidden: true })}>Non</Button>
+      </div>
+      <div class="choix"><span>Haut de la carte</span>
+        <Button pressed={!m.northUp} onClick={() => set({ northUp: false })}>Comme la vue</Button><Button pressed={m.northUp} onClick={() => set({ northUp: true })}>Nord</Button>
+      </div>
+      <div class="choix"><span>Carte ouverte</span>
+        <Button pressed={m.pause} onClick={() => set({ pause: true })}>Jeu en pause</Button><Button pressed={!m.pause} onClick={() => set({ pause: false })}>Il continue</Button>
+      </div>
+    </>
+  );
+}
+function Display() {
+  return <details class="carte-reglages"><summary>Affichage</summary><MapOptions /></details>;
 }

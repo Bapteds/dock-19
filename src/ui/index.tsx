@@ -13,7 +13,7 @@ import { hero } from './direct';
 import { watchStatus } from './hospital';
 import { createInput, togglePause } from './input';
 import { keyLabel, moveLabel } from './keyboard';
-import { BigMap } from './map';
+import { BigMap, DistrictBanner, frameMaps, watchDistrict } from './map';
 import { Loading, Menu, SaveWarning, showOffline } from './menu';
 import { createOverlay } from './overlay';
 import { Modals } from './parts';
@@ -39,6 +39,7 @@ function Game() {
   return (
     <>
       <Paused />
+      <DistrictBanner />
       {phase !== 'bilan' && <BigMap />}
       {phase === 'mission' ? <Combat /> : phase === 'planque' ? <Hideout /> : <Report />}
     </>
@@ -146,6 +147,9 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
       watchStatus(frame.state);
       store.tick(frame);
       overlay.frame(frame);
+      watchDistrict(frame.state);
+      // En dernier : la ville vient d'être dessinée, l'angle de la caméra est celui de cette image.
+      frameMaps(frame);
     },
     notify(message) { store.set({ saveError: message }); },
     showOffline,

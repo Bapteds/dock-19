@@ -10,7 +10,7 @@ import { aboard, isOurs } from './cars';
 import { hero, isDirectView } from './direct';
 import { svg } from './glyphs';
 import type { IconId } from './icons';
-import { NOTICE } from './map';
+import { NOTICE, goalOf, meters as metersText } from './map';
 import { store } from './store';
 import { canTake, firstSteps, keyOf, isThreat, nearby, nextStop, placeLabel, sendTo, strolling } from './places';
 import { ASSETS, MISSIONS } from '../data';
@@ -34,7 +34,7 @@ interface Slot { x: number; y: number; w: number; h: number; goal: number }
 interface Floating extends Slot { el: HTMLElement; unitId: number | null; pos: Vec2; until: number; born: number; bark: 0 | 1 | 2 }
 
 /** Une flèche possible, de la plus importante à la moins importante. */
-interface Mark { key: string; pos: Vec2; height: number; tone: string; label: string; icon: IconId; text: string; width: number; place?: Place }
+interface Mark { key: string; pos: Vec2; height: number; tone: string; label: string; icon: IconId; text: string; width: number; place?: Place; far?: number }
 interface Arrow { el: HTMLButtonElement; body: HTMLElement; tip: HTMLElement; html: string; x: number; y: number; pos: Vec2; seen: number; fresh: boolean; place?: Place }
 interface Box { l: number; t: number; r: number; b: number }
 interface Arrival { key: string; pos: Vec2; faction: 'gang' | 'police'; until: number }
@@ -277,7 +277,7 @@ export function createOverlay(root: HTMLElement) {
   function measure(): void {
     rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     panels = [{ l: innerWidth / 2 - 12 * rem, r: innerWidth / 2 + 12 * rem, t: 0, b: 5 * rem }];
-    for (const el of root.querySelectorAll('.hud-equipe, .hud-mission > *, .mini, .nouvelles, .ordres-barre, .sur-place, .haut, .perso-etat, .perso .guide, .perso-terre')) {
+    for (const el of root.querySelectorAll('.hud-equipe, .hud-mission > *, .mini, .coin > *, .nouvelles, .ordres-barre, .sur-place, .haut, .perso-etat, .perso .guide, .perso-terre')) {
       const r = el.getBoundingClientRect();
       if (r.width && r.height) panels.push({ l: r.left, t: r.top, r: r.right, b: r.bottom });
     }
@@ -352,8 +352,8 @@ export function createOverlay(root: HTMLElement) {
       a.pos = m.pos;
       a.place = m.place;
       if (refresh || a.fresh) {
-        const far = distance(m, squad);
-        const next = `${svg(m.icon)}${m.text}${far ? `<b>${far} m</b>` : ''}`;
+        const far = m.far ?? distance(m, squad);
+        const next = `${svg(m.icon)}${m.text}${far ? `<b>${m.far === undefined ? `${far} m` : metersText(far)}</b>` : ''}`;
         if (next !== a.html) {
           a.body.innerHTML = a.html = next;
           a.el.setAttribute('aria-label', `${m.label}${far ? `, à ${far} mètres` : ''}. Y amener la vue`);
@@ -413,6 +413,9 @@ export function createOverlay(root: HTMLElement) {
       return { key: keyOf(p), pos: p.pos, height: 0.2, tone, label: name, icon, width: note ? 6.4 : 4, text: note, place: p };
     };
     const places = nearby(s).all;
+    // Où mène l'itinéraire, avec les mètres de marche ou de route.
+    const me = hero(s), aim = goalOf(s, (me ?? squad.find(isActive))?.pos ?? { x: 0, z: 0 });
+    if (aim) out.push({ key: 'nav', pos: aim.pos, height: 1.2, tone: 'cap', label: aim.name, icon: 'jalons', text: '', width: 5, far: Math.max(1, Math.round(aim.left)) });
     if (m.kind !== 'defense') out.push(...places.filter((p) => isThreat(s, p)).map(mark));
     const next = firstSteps(s, m);
     if (next) out.push({ ...mark(next), tone: 'but' });
@@ -430,7 +433,7 @@ export function createOverlay(root: HTMLElement) {
         label: a.faction === 'police' ? 'Police' : 'Renforts', icon: a.faction === 'police' ? 'gyrophare' : 'hommes' });
     }
     out.push(...down.slice(2));
-    out.push(...places.filter((p) => p.kind === 'planque' || (p.kind === 'livraison' && m.kind === 'livraison' && !goal)).map(mark));
+    out.push(...places.filter((p) => (p.kind === 'planque' && aim?.buildingId !== store.api.map.hideout.buildingId) || (p.kind === 'livraison' && m.kind === 'livraison' && !goal)).map(mark));
     squad.forEach((u, i) => {
       if (isActive(u) && (hits.get(u.id) ?? 0) > m.elapsed) out.push(man(u, i + 1, false));
     });
@@ -635,6 +638,9 @@ export function createOverlay(root: HTMLElement) {
       }
       if (me && isActive(me)) watched(frame.state, me, refresh);
       const marks = wanted(frame.state, mission, squad, goal, frame.alpha);
+      const course = marks.find((x) => x.key === 'nav');
+      // Elle a une flèche quand elle est hors champ, son nom quand on la voit.
+      if (course && !arrows.has('nav')) place('nav', 'cap', course.pos, 3.4, course.label);
       for (const a of arrivals) place(a.key, a.faction, a.pos, 1, a.faction === 'police' ? 'Police' : 'Renforts');
       for (const [key, t] of tags) {
         if (t.seen !== pass) { t.el.remove(); tags.delete(key); }

@@ -46,7 +46,7 @@ export function Hideout() {
         <MapTab />
       </nav>
       <GoOut />
-      {!panel && <section class="coin" aria-label="Carte"><News /><MiniMap /></section>}
+      {!panel && <><section class="coin" aria-label="En ville"><News /></section><MiniMap /></>}
       {panel && (
         <aside class="panneau" key={panel} aria-label={TABS[panel].name}>
           {panel === 'ville' && <City />}

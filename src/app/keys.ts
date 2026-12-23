@@ -13,7 +13,7 @@ export const KEY_ACTION_IDS = [
   'agir', 'autre', 'recharger', 'accessoire', 'soin', 'masque', 'sac', 'rendre',
   'arme_1', 'arme_2', 'arme_3', 'arme_4',
   'suivre', 'tenir', 'attaquer', 'repli',
-  'camera_gauche', 'camera_droite', 'carte', 'pause',
+  'camera_gauche', 'camera_droite', 'carte', 'pause', 'mini_carte',
 ] as const;
 export type KeyAction = (typeof KEY_ACTION_IDS)[number];
 export type KeyMap = Record<KeyAction, string[]>;
@@ -24,6 +24,7 @@ export const KEY_LABELS: Record<KeyAction, string> = {
   arme_1: 'Arme 1', arme_2: 'Arme 2', arme_3: 'Arme 3', arme_4: 'Arme 4',
   suivre: 'Équipe : suivez-moi', tenir: 'Équipe : tenez ici', attaquer: 'Équipe : attaquez', repli: 'Équipe : repli',
   camera_gauche: 'Tourner la caméra à gauche', camera_droite: 'Tourner la caméra à droite', carte: 'Carte de la ville', pause: 'Pause',
+  mini_carte: 'Montrer ou cacher la mini-carte',
 };
 
 /** Actions prévues, pas encore dans le jeu : une phrase le dit si on appuie. Plus aucune depuis la V3. */
@@ -37,6 +38,7 @@ export const DEFAULT_KEYS: KeyMap = {
   arme_1: ['Digit1'], arme_2: ['Digit2'], arme_3: ['Digit3'], arme_4: ['Digit4'],
   suivre: ['KeyF'], tenir: ['KeyG'], attaquer: ['KeyV'], repli: ['KeyB'],
   camera_gauche: ['KeyZ'], camera_droite: ['KeyX'], carte: ['KeyM', 'Tab'], pause: ['Space'],
+  mini_carte: ['KeyU'],
 };
 
 export function actionOf(keys: KeyMap, code: string): KeyAction | null {

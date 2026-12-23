@@ -186,7 +186,7 @@ class Store {
   /** Lève la pause d'une fenêtre ou de la carte, quand la dernière se ferme. */
   dropPause(): void {
     const state = this.api.getState();
-    if (!this.autoPaused || this.local.modals.length || (this.local.mapOpen && state?.mission?.sortie?.player)) return;
+    if (!this.autoPaused || this.local.modals.length || (this.local.mapOpen && state?.phase === 'mission' && this.api.settings.map.pause)) return;
     this.autoPaused = false;
     if (state && state.phase !== 'bilan') this.api.dispatch({ type: 'set_paused', paused: false });
   }

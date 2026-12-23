@@ -33,7 +33,8 @@ function Orderly() {
       <div class="coins ordonne" aria-hidden="true" />
       <section class="hud-equipe" aria-label="Ton équipe"><Team /><GuidePlace few /></section>
       <section class="hud-mission" aria-label="Mission"><Situation /></section>
-      <section class="coin" aria-label="Carte"><GuidePlace /><News /><MiniMap /></section>
+      <section class="coin" aria-label="En ville"><GuidePlace /><News /></section>
+      <MiniMap />
       <Orders />
       <Tooltip />
       <SelectionBox />

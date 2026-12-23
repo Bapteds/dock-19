@@ -1,7 +1,8 @@
-/** Repères : ce que l'équipe voit ou sait, et rien d'autre. Refaits à chaque dessin. */
+/** Repères : ce que l'équipe voit ou sait, et rien d'autre. La liste est refaite 10 fois par seconde, les corps bougent à chaque image. */
+import { buildingAt, isPlaceKnown, targetPos as destination } from '../../core/nav';
 import { distance, isActive, rectCenter } from '../../core/query';
-import type { GameState, MissionState, ServiceKind, Unit, Vec2 } from '../../core/types';
-import { BUSINESS, CITY, SHOPS, STREETS } from '../../data';
+import type { EntityId, GameState, MapDef, MapFilterId, MarkerIcon, MissionState, NavTarget, ServiceKind, Unit, Vec2, WayId } from '../../core/types';
+import { BUSINESS, CITY, NAV, SHOPS, STREETS } from '../../data';
 import { aboard, isOurs } from '../cars';
 import { hero } from '../direct';
 import type { IconId } from '../icons';
@@ -9,143 +10,218 @@ import { activeTeam, team } from '../orders';
 import { actionSpot, businessIn, siteName } from '../places';
 import { draftTarget, draftTargets, targetPos } from '../remote';
 import { store } from '../store';
-import { REMOTE_NAMES, SERVICE_NAMES, targetName, clock, v3Open } from '../text';
-import { C, FADE, HUDDLE, NOTICE } from './base';
+import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, targetName, v3Open } from '../text';
+import { C, NOTICE, type Level } from './base';
+import type { Look } from './marks';
 
-export type Shape = 'rond' | 'triangle' | 'carre' | 'auto' | 'barre' | 'losange' | 'icone' | 'alerte' | 'drapeau';
-export interface Blip {
-  pos: Vec2; shape: Shape; color: string; label: string;
-  icon?: IconId; text?: string; heading?: number; alpha?: number; size?: number; hollow?: boolean;
-  /** Le tour seul : ce qui est dessiné dessous reste lisible. */
-  ring?: boolean;
+/** Ce qu'un point de la carte désigne : pour la bulle, la fiche et la destination. */
+export type Subject =
+  /** `door` : une porte précise, `EntranceDef.id`. Absente : celle de `doorOf`. */
+  | { kind: 'batiment'; id: string; door?: string } | { kind: 'voie'; id: WayId } | { kind: 'homme'; manId: EntityId } | { kind: 'repere'; id: EntityId }
+  | { kind: 'point'; pos: Vec2 } | { kind: 'equipe'; missionId: EntityId } | { kind: 'voiture'; id: EntityId } | { kind: 'note'; pos: Vec2; text: string };
+interface Body { pos: Vec2; prevPos: Vec2; heading: number }
+export interface Blip extends Look {
+  key: string;
+  pos: Vec2;
+  /** Suit ce corps entre deux pas de simulation. */
+  body?: Body;
+  label: string;
+  heading?: number; alpha?: number;
   /** Part du temps restant, en arc. */
   ratio?: number;
-  /** Hors de la mini-carte : reste collé au bord. */
+  /** Hors champ : reste accroché au bord, avec sa distance. */
   pin?: boolean;
-  /** Seulement sur la grande carte. */
-  bigOnly?: boolean;
+  /** Premier niveau de détail où il se montre sur la grande carte. */
+  level: Level;
+  /** Aussi sur la mini-carte. */
+  mini?: boolean;
+  /** Qui garde sa place quand deux repères se touchent. */
+  rank: number;
+  subject?: Subject;
 }
-interface Seen { pos: Vec2; at: number; police: boolean }
-let memory = { mission: -1, seen: new Map<number, Seen>() };
-export const CRESTS: Record<string, IconId> = { batte: 'batte', crochet: 'crochet', chapeau: 'chapeau' };
-const knownVan = new Map<number, { pos: Vec2; heading: number }>();
 
-/** Ennemis vus, et ceux qu'on vient de perdre de vue. */
-function sightings(m: MissionState): Seen[] {
-  if (memory.mission !== m.id) { memory = { mission: m.id, seen: new Map() }; knownVan.clear(); }
-  for (const u of m.units) {
-    if (u.faction !== 'gang' && u.faction !== 'police') continue;
-    if (!isActive(u) || u.vehicleId !== null) memory.seen.delete(u.id);
-    else if (u.visible) memory.seen.set(u.id, { pos: { ...u.pos }, at: m.elapsed, police: u.faction === 'police' });
-  }
-  for (const [id, x] of memory.seen) if (m.elapsed - x.at > FADE) memory.seen.delete(id);
-  return [...memory.seen.values()];
-}
+const FADE = 3;
+/** Hommes plus proches que ça, en mètres : un seul rond avec le nombre, sur la grande carte. */
+const HUDDLE = 9;
+export const CRESTS: Record<string, IconId> = { batte: 'batte', crochet: 'crochet', chapeau: 'chapeau' };
+export const SERVICE_ICONS: Record<ServiceKind, IconId> = { receleur: 'main', boutique: 'gilet', concessionnaire: 'volant', avocat: 'influence', hopital: 'soigner' };
+export const MARKER_LOOK: Record<MarkerIcon, { icon: IconId; name: string }> = {
+  point: { icon: 'recentrer', name: 'Point' }, etoile: { icon: 'etoile', name: 'Étoile' }, drapeau: { icon: 'jalons', name: 'Drapeau' }, maison: { icon: 'planque', name: 'Maison' },
+  argent: { icon: 'argent', name: 'Argent' }, danger: { icon: 'mort', name: 'Danger' }, voiture: { icon: 'monter', name: 'Voiture' }, coeur: { icon: 'soigner', name: 'Soins' },
+};
+
+interface Seen { pos: Vec2; at: number; police: boolean; car: boolean; heading: number }
+let memory = { mission: -1, seen: new Map<number, Seen>() };
+const knownVan = new Map<number, { pos: Vec2; heading: number }>();
 const near = (squad: Unit[], p: Vec2, d: number): boolean => squad.some((u) => distance(u.pos, p) <= d);
 
+/** Ennemis et policiers vus ou entendus, puis leur dernière place, qui s'efface. */
+function sightings(s: GameState, m: MissionState, squad: Unit[]): Seen[] {
+  if (memory.mission !== m.id) { memory = { mission: m.id, seen: new Map() }; knownVan.clear(); }
+  const { seen } = memory;
+  for (const u of m.units) {
+    if (u.faction !== 'gang' && u.faction !== 'police') continue;
+    if (!isActive(u) || u.vehicleId !== null) seen.delete(u.id);
+    else if (u.visible) seen.set(u.id, { pos: { ...u.pos }, at: m.elapsed, police: u.faction === 'police', car: false, heading: u.heading });
+  }
+  for (const v of s.traffic.vehicles) {
+    if (v.role !== 'police' || v.mode === 'epave') continue;
+    if (near(squad, v.pos, NOTICE)) seen.set(v.id, { pos: { ...v.pos }, at: m.elapsed, police: true, car: true, heading: v.heading });
+  }
+  for (const [id, x] of seen) if (m.elapsed - x.at > (x.police ? NAV.policeFade : FADE)) seen.delete(id);
+  return [...seen.values()];
+}
+
+const servicePlace = new WeakMap<MapDef, Map<string, string | null>>();
+/** Bâtiment devant lequel se tient un service. */
+export function buildingOfService(map: MapDef, id: string): string | null {
+  let table = servicePlace.get(map);
+  if (!table) servicePlace.set(map, (table = new Map(map.services.map((x) => [x.id, buildingAt(map, x.pos, 4)]))));
+  return table.get(id) ?? null;
+}
+/** L'entrée où se tient le service d'un bâtiment : à quelques mètres de celle des habitants. null s'il n'en a pas. */
+export function serviceDoor(map: MapDef, buildingId: string): string | null {
+  const x = map.services.find((o) => buildingOfService(map, o.id) === buildingId);
+  if (!x) return null;
+  const doors = map.entrances.filter((e) => e.buildingId === buildingId && e.kind === 'service');
+  return doors.sort((a, b) => distance(a.pos, x.pos) - distance(b.pos, x.pos))[0]?.id ?? null;
+}
+
 export function blips(s: GameState): Blip[] {
-  const { map } = store.api;
-  const m = s.mission;
+  const { map, settings } = store.api, { filters } = settings.map;
+  const m = s.mission, now = s.time.now, open = v3Open(map);
   const out: Blip[] = [];
-  const now = s.time.now;
+  const known = (id: string | null) => id === null || isPlaceKnown(s, id);
+  const add = (filter: MapFilterId | null, b: Blip) => { if (!filter || filters[filter]) out.push(b); };
+  const house = (id: string, door?: string): Subject => ({ kind: 'batiment', id, door });
+
   // Cibles possibles de l'équipe en préparation : dessous, pour laisser lire l'icône du lieu.
   if (store.local.mapOpen) for (const t of draftTargets(s)) {
     const pos = targetPos(t);
-    if (pos) out.push({ pos, shape: 'rond', color: C.coup, hollow: true, ring: t.type === 'rue', size: t.type === 'rue' ? 2 : 1.5, bigOnly: true, label: `Choisir : ${targetName(map, t)}` });
+    if (pos) add(null, { key: `choix${targetName(map, t)}${pos.x}`, pos, shape: 'rond', color: C.texte, hollow: true, ring: t.type === 'rue', size: t.type === 'rue' ? 2 : 1.5, level: 0, rank: 1, label: `Choisir : ${targetName(map, t)}` });
   }
-  // Lieux.
+  // Lieux connus.
   for (const id of map.streetIds) {
-    const b = businessIn(s, id);
-    const lot = map.buildings.find((x) => x.businessLot === id);
-    if (b && lot) out.push({ pos: rectCenter(lot.rect), shape: 'icone', icon: 'ville', color: C.texte, label: BUSINESS.types[b].name });
+    const b = businessIn(s, id), lot = map.buildings.find((x) => x.businessLot === id);
+    if (b && lot && known(lot.id)) add(b === 'garage' ? 'garages' : 'commerces', { key: lot.id, pos: rectCenter(lot.rect), shape: 'icone', icon: b === 'garage' ? 'volant' : 'ville', color: s.streets[id].owner === 'joueur' ? C.equipe : C.texte, level: 1, mini: true, rank: 5, label: BUSINESS.types[b].name, subject: house(lot.id) });
   }
   for (const shop of map.shops) {
-    const { status, callUntil } = s.shops[shop.id];
-    const paying = status === 'protege';
-    out.push({ pos: shop.door, shape: 'icone', icon: 'argent', color: paying ? C.equipe : '#a3abb8', size: 0.8, bigOnly: !paying, label: `${SHOPS[shop.id].name}${paying ? ', il paie' : ''}` });
-    if (callUntil !== null) out.push({ pos: shop.door, shape: 'alerte', color: C.gang, label: `${SHOPS[shop.id].name} : il appelle`, pin: true });
+    const { status, callUntil } = s.shops[shop.id], paying = status === 'protege';
+    if (callUntil !== null) add(null, { key: `appel${shop.id}`, pos: shop.door, shape: 'alerte', color: C.gang, level: 0, mini: true, rank: 8, pin: true, label: `${SHOPS[shop.id].name} : il appelle`, subject: house(shop.buildingId) });
+    else if (known(shop.buildingId)) add('commerces', { key: shop.id, pos: shop.door, shape: 'icone', icon: 'argent', color: paying ? C.equipe : C.gris, size: 0.9, level: 1, mini: paying, rank: 3, label: `${SHOPS[shop.id].name}${paying ? ', il paie' : ''}`, subject: house(shop.buildingId) });
   }
-  for (const site of map.sites) {
-    if (!s.unlocks.includes(site.id)) continue;
-    const wait = s.sites[site.id].availableAt - now;
-    out.push({ pos: rectCenter(site.interior), shape: 'losange', color: C.coup, hollow: wait > 0, label: `${siteName(site.id)}${wait > 0 ? `, dans ${clock(wait)}` : ''}` });
+  const coup = (id: string, pos: Vec2, name: string, wait: number) =>
+    add('cibles', { key: `coup${id}`, pos, shape: 'losange', color: C.texte, hollow: wait > 0, level: 1, mini: true, rank: 6, label: `${name}${wait > 0 ? `, dans ${clock(wait)}` : ''}`, subject: house(id) });
+  for (const site of map.sites) if (s.unlocks.includes(site.id) && known(site.buildingId)) coup(site.buildingId, rectCenter(site.interior), siteName(site.id), s.sites[site.id].availableAt - now);
+  coup(map.heist.buildingId, rectCenter(map.heist.interior), 'Épicerie de nuit', s.heist.availableAt - now);
+  if (open) for (const h of map.homes) {
+    const { scouted } = s.homes.list[h.id]!;
+    if (!known(h.id)) continue;
+    add('cibles', { key: `maison${h.id}`, pos: h.doorOutside, shape: 'losange', color: scouted > 0 ? C.texte : C.gris, hollow: true, size: scouted > 0 ? 0.75 : 0.55, level: scouted > 0 ? 1 : 2, rank: scouted > 0 ? 2 : 0, label: h.kind === 'commerce' ? 'Boutique' : HOME_NAMES[h.level], subject: house(h.id, h.id) });
   }
-  const heist = s.heist.availableAt - now;
-  out.push({ pos: rectCenter(map.heist.interior), shape: 'losange', color: C.coup, hollow: heist > 0, label: `Épicerie de nuit${heist > 0 ? `, dans ${clock(heist)}` : ''}` });
   for (const r of map.relays) {
-    const open = s.streets[r.streetId].owner === 'joueur';
-    out.push({ pos: rectCenter(r.entrance), shape: 'icone', icon: 'planque', color: open ? C.equipe : '#7d8796', size: 0.85, bigOnly: !open, label: `${open ? 'Relais' : 'Relais fermé'}, ${STREETS[r.streetId].name}` });
+    const mine = s.streets[r.streetId].owner === 'joueur';
+    if (mine || known(r.buildingId)) add(mine ? null : 'biens', { key: r.buildingId, pos: rectCenter(map.buildings.find((b) => b.id === r.buildingId)!.rect), shape: 'icone', icon: 'planque', color: mine ? C.equipe : C.gris, size: 0.9, level: mine ? 0 : 1, mini: mine, rank: mine ? 6 : 1, label: `${mine ? 'Relais' : 'Relais fermé'}, ${STREETS[r.streetId].name}`, subject: house(r.buildingId) });
   }
-  out.push({ pos: rectCenter(map.hideout.entrance), shape: 'icone', icon: 'planque', color: C.equipe, size: 1.2, label: 'Planque', pin: true });
+  if (open) for (const x of map.services) {
+    const at = buildingOfService(map, x.id);
+    if (!known(at)) continue;
+    add(x.kind === 'receleur' ? 'receleurs' : x.kind === 'concessionnaire' ? 'garages' : 'commerces', { key: x.id, pos: x.pos, shape: 'icone', icon: SERVICE_ICONS[x.kind], color: C.texte, level: 1, mini: true, rank: 4, label: SERVICE_NAMES[x.kind](x.fenceId), subject: at ? house(at, serviceDoor(map, at) ?? undefined) : undefined });
+  }
+  if (open) for (const p of map.properties) {
+    const own = s.estate.list[p.id]!.tenure !== 'aucune';
+    if (own || known(p.buildingId)) add('biens', { key: p.id, pos: p.door, shape: 'rond', color: own ? C.equipe : C.gris, hollow: !own, size: own ? 0.9 : 0.6, level: own ? 0 : 2, mini: own, rank: own ? 5 : 1, label: `${p.name}${own ? ', à toi' : ', à vendre'}`, subject: house(p.buildingId, p.buildingId) });
+  }
+  add(null, { key: 'planque', pos: rectCenter(map.buildings.find((b) => b.id === map.hideout.buildingId)!.rect), shape: 'icone', icon: 'planque', color: C.equipe, size: 1.25, level: 0, mini: true, rank: 10, pin: true, label: 'Planque', subject: house(map.hideout.buildingId) });
 
+  // Ce qui se passe.
   const { indic_x: x, indic_z: z } = s.city.memo;
-  if (typeof x === 'number' && typeof z === 'number') out.push({ pos: { x, z }, shape: 'icone', icon: 'stock', color: C.coup, label: 'La caisse de l\'indic', pin: true });
+  if (typeof x === 'number' && typeof z === 'number') add(null, { key: 'indic', pos: { x, z }, shape: 'icone', icon: 'stock', color: C.texte, level: 0, mini: true, rank: 7, pin: true, label: 'La caisse de l\'indic', subject: { kind: 'note', pos: { x, z }, text: 'La caisse de l\'indic' } });
   for (const e of s.city.events) {
     if (e.memo.fini === true) continue;
-    out.push({ pos: e.pos, shape: 'alerte', color: C.accent, label: CITY.events.types[e.kind].name, ratio: (e.endsAt - now) / Math.max(1, e.endsAt - e.startedAt), pin: true });
+    const name = CITY.events.types[e.kind].name;
+    add(null, { key: `e${e.id}`, pos: e.pos, shape: 'alerte', color: C.texte, level: 0, mini: true, rank: 7, pin: true, ratio: (e.endsAt - now) / Math.max(1, e.endsAt - e.startedAt), label: `${name}, encore ${clock(e.endsAt - now)}`, subject: { kind: 'note', pos: e.pos, text: name } });
   }
-  if (v3Open(map)) for (const x of map.services) {
-    out.push({ pos: x.pos, shape: 'icone', icon: SERVICE_ICONS[x.kind], color: C.accent, size: 0.85, label: SERVICE_NAMES[x.kind](x.fenceId) });
+  const aimed = draftTarget(), aim = aimed && targetPos(aimed);
+  if (aim && store.local.mapOpen) add(null, { key: 'visee', pos: aim, shape: 'drapeau', color: C.texte, level: 0, rank: 9, label: targetName(map, aimed) });
+  for (const r of s.remote.missions) {
+    if (r.live || r.memo.fini === true) continue;
+    const bad = r.alert !== null;
+    add('equipe', { key: `loin${r.id}`, pos: r.pos, shape: 'rond', color: bad ? C.danger : C.equipe, text: bad ? '!' : String(r.manIds.length), size: 1.2, level: 0, mini: true, rank: 8, pin: bad, label: `${REMOTE_NAMES[r.kind]}, ${targetName(map, r.target)}`, subject: { kind: 'equipe', missionId: r.id } });
   }
-  if (v3Open(map)) for (const p of map.properties) {
-    const { tenure } = s.estate.list[p.id]!, own = tenure !== 'aucune';
-    out.push({ pos: p.door, shape: 'rond', color: own ? C.equipe : C.accent, hollow: !own, size: 0.62, bigOnly: !own, label: `${p.name}${own ? ', à toi' : ', à vendre'}` });
+  for (const k of s.nav.markers) {
+    add(null, { key: `r${k.id}`, pos: k.pos, shape: 'repere', icon: MARKER_LOOK[k.icon].icon, color: C.texte, level: 0, mini: true, rank: 7, label: k.note || MARKER_LOOK[k.icon].name, subject: { kind: 'repere', id: k.id } });
   }
-  const target = draftTarget(), aimed = target && targetPos(target);
-  if (aimed) out.push({ pos: aimed, shape: 'drapeau', color: C.accent, label: targetName(map, target) });
-  for (const x of s.remote.missions) {
-    if (x.live || x.memo.fini === true) continue;
-    const bad = x.alert !== null;
-    out.push({ pos: x.pos, shape: 'rond', color: bad ? C.danger : C.equipe, text: bad ? '!' : String(x.manIds.length), size: 1.1, pin: bad, label: `${REMOTE_NAMES[x.kind]}, ${targetName(map, x.target)}` });
-  }
+  const goal = s.nav.target && destination(s, map, s.nav.target);
+  if (goal) add(null, { key: 'but', pos: goal, shape: 'drapeau', color: C.contour, size: 1.1, level: 0, mini: true, rank: 9, pin: true, label: 'Ta destination' });
   if (!m) return out;
 
   const squad = activeTeam();
   for (const v of s.traffic.vehicles) {
-    const crew = aboard(m, v);
     if (v.mode === 'epave') continue;
     if (v.role === 'fourgon_blinde') {
-      if (near(squad, v.pos, NOTICE)) knownVan.set(v.id, { pos: { ...v.pos }, heading: v.heading });
+      const seen = near(squad, v.pos, NOTICE);
+      if (seen) knownVan.set(v.id, { pos: { ...v.pos }, heading: v.heading });
       const last = knownVan.get(v.id);
-      if (last) out.push({ ...last, shape: 'auto', color: C.coup, label: 'Fourgon blindé', size: 1.2, hollow: !near(squad, v.pos, NOTICE) });
-    } else if (v.role === 'police') {
-      if (near(squad, v.pos, NOTICE)) out.push({ pos: v.pos, heading: v.heading, shape: 'auto', color: C.police, label: 'Voiture de police', alpha: v.siren ? 0.35 + 0.65 * blink() : 1 });
-    } else if (isOurs(m, v) && !crew.length) {
-      out.push({ pos: v.pos, heading: v.heading, shape: 'auto', color: C.equipe, hollow: true, label: v.role === 'livraison' ? 'La camionnette' : 'Ta voiture', pin: true });
+      if (last) add(null, { ...last, key: `v${v.id}`, shape: 'auto', color: C.texte, size: 1.2, hollow: !seen, level: 0, mini: true, rank: 7, label: 'Fourgon blindé' });
+    } else if (v.role !== 'police' && isOurs(m, v) && !aboard(m, v).length) {
+      add('equipe', { key: `v${v.id}`, pos: v.pos, heading: v.heading, shape: 'auto', color: C.equipe, hollow: true, level: 0, mini: true, rank: 6, pin: true, label: v.role === 'livraison' ? 'La camionnette' : 'Ta voiture', subject: { kind: 'voiture', id: v.id } });
     }
   }
   for (const p of m.props) {
-    if (p.asset === 'barrage_police' && near(squad, rectCenter(p.rect), NOTICE)) out.push({ pos: rectCenter(p.rect), shape: 'barre', heading: p.rot * (Math.PI / 2), color: C.police, label: 'Barrage' });
+    if (p.asset === 'barrage_police' && near(squad, rectCenter(p.rect), NOTICE)) add('police', { key: `b${p.id}`, pos: rectCenter(p.rect), shape: 'barre', heading: p.rot * (Math.PI / 2), color: C.police, level: 0, mini: true, rank: 7, label: 'Barrage' });
   }
-  for (const e of sightings(m)) {
-    const alpha = 1 - (m.elapsed - e.at) / FADE;
-    out.push(e.police ? { pos: e.pos, shape: 'carre', color: C.police, alpha, label: 'Police' } : { pos: e.pos, shape: 'triangle', color: C.gang, alpha, label: 'Ennemi' });
+  for (const [i, e] of sightings(s, m, squad).entries()) {
+    const alpha = Math.max(0.12, 1 - (m.elapsed - e.at) / (e.police ? NAV.policeFade : FADE));
+    if (e.police) add('police', { key: `p${i}`, pos: e.pos, shape: e.car ? 'auto' : 'carre', heading: e.heading, color: C.police, alpha, level: 0, mini: true, rank: 7, label: e.car ? 'Voiture de police' : 'Police' });
+    else add(null, { key: `g${i}`, pos: e.pos, shape: 'triangle', color: C.gang, alpha, level: 0, mini: true, rank: 7, label: 'Ennemi' });
   }
-  const goal = m.kind === 'sortie' || m.kind === 'fourgon' ? null : actionSpot(m);
-  if (goal) out.push({ pos: goal, shape: 'drapeau', color: C.texte, label: m.kind === 'livraison' ? 'À livrer ici' : 'Objectif', pin: true });
-  if (!m.sortie) out.push({ pos: rectCenter(m.exitZone), shape: 'icone', icon: 'fuir', color: C.texte, label: 'Sortie', pin: true });
+  const spot = m.kind === 'sortie' || m.kind === 'fourgon' ? null : actionSpot(m);
+  if (spot) add(null, { key: 'objectif', pos: spot, shape: 'drapeau', color: C.gang, level: 0, mini: true, rank: 9, pin: true, label: m.kind === 'livraison' ? 'À livrer ici' : 'Objectif' });
+  if (!m.sortie) add(null, { key: 'sortie', pos: rectCenter(m.exitZone), shape: 'icone', icon: 'fuir', color: C.texte, level: 0, mini: true, rank: 9, pin: true, label: 'Sortie' });
 
-  // L'équipe, toujours au-dessus.
-  const done = new Set<number>();
+  // L'équipe. Le personnage n'y est pas : il a sa flèche.
+  const me = hero(s), done = new Set<number>(me ? [me.id] : []);
+  const man = (u: Unit): Subject | undefined => (u.manId === null ? undefined : { kind: 'homme', manId: u.manId });
   for (const v of s.traffic.vehicles) {
     const crew = aboard(m, v);
     if (!crew.length) continue;
     crew.forEach((u) => done.add(u.id));
-    out.push({ pos: v.pos, heading: v.heading, shape: 'auto', color: C.equipe, size: 1.35, text: String(crew.length), label: crew.map((u) => u.name).join(', '), pin: true });
+    if (me && crew.includes(me)) continue;
+    add('equipe', { key: `v${v.id}`, pos: v.pos, body: v, shape: 'auto', color: C.equipe, size: 1.3, text: String(crew.length), level: 0, mini: true, rank: 8, pin: true, label: crew.map((u) => u.name).join(', '), subject: man(crew[0]!) });
   }
-  team(m).forEach((u, i) => {
-    if (done.has(u.id) || u.life === 'mort' || u.life === 'parti') return;
-    const group = team(m).filter((o) => !done.has(o.id) && isActive(o) && isActive(u) && distance(o.pos, u.pos) < HUDDLE);
-    if (isActive(u) && group.length > 1) {
-      group.forEach((o) => done.add(o.id));
-      const pos = { x: group.reduce((n, o) => n + o.pos.x, 0) / group.length, z: group.reduce((n, o) => n + o.pos.z, 0) / group.length };
-      out.push({ pos, shape: 'rond', color: C.equipe, size: 1.25, text: String(group.length), label: group.map((o) => o.name).join(', '), pin: true });
-      return;
-    }
-    const down = u.life === 'a_terre';
-    out.push({ pos: u.pos, shape: 'rond', color: down ? C.danger : C.equipe, text: down ? '!' : undefined, size: down ? 1.2 : 0.9, label: `${u === hero(s) ? 'Toi' : `${i + 1}. ${u.name}`}${down ? ', à terre' : ''}`, pin: true });
-  });
+  const men = team(m).filter((u) => !done.has(u.id) && u.life !== 'mort' && u.life !== 'parti');
+  for (const u of men) {
+    if (done.has(u.id)) continue;
+    const down = u.life === 'a_terre', group = down ? [u] : men.filter((o) => !done.has(o.id) && isActive(o) && distance(o.pos, u.pos) < HUDDLE);
+    group.forEach((o) => done.add(o.id));
+    add('equipe', {
+      key: `h${u.id}`, pos: u.pos, body: u, shape: 'rond', color: down ? C.danger : C.equipe, text: down ? '!' : group.length > 1 ? String(group.length) : undefined,
+      size: down || group.length > 1 ? 1.15 : 0.85, level: 0, mini: true, rank: 8, pin: true, label: `${group.map((o) => o.name).join(', ')}${down ? ', à terre' : ''}`, subject: man(u),
+    });
+  }
   return out;
 }
-export const SERVICE_ICONS: Record<ServiceKind, IconId> = { receleur: 'main', boutique: 'gilet', concessionnaire: 'volant', avocat: 'influence', hopital: 'soigner' };
-export const blink = (): number => (Math.sin(performance.now() / 160) + 1) / 2;
+
+/** Un bâtiment qui porte le nom d'un service mène à ce service, sauf si on a visé la maison ou le bien. null : l'entrée principale. */
+const doorOf = (map: MapDef, x: { id: string; door?: string }): string | null => {
+  const door = x.door ?? (v3Open(map) ? serviceDoor(map, x.id) : null);
+  return door === x.id ? null : door;
+};
+/** Où mène un clic droit sur ce sujet. */
+export function targetOf(s: GameState, x: Subject): NavTarget | null {
+  const { map } = store.api;
+  switch (x.kind) {
+    case 'batiment': return map.entrances.some((e) => e.buildingId === x.id) ? { type: 'batiment', buildingId: x.id, entranceId: doorOf(map, x) } : null;
+    case 'homme': return { type: 'homme', manId: x.manId };
+    case 'repere': {
+      // Posé sur un bâtiment, il mène à sa porte, que la scène montre.
+      const k = s.nav.markers.find((o) => o.id === x.id), at = k && buildingAt(map, k.pos);
+      return at && map.entrances.some((e) => e.buildingId === at) ? { type: 'batiment', buildingId: at, entranceId: doorOf(map, { id: at }) } : { type: 'repere', markerId: x.id };
+    }
+    case 'equipe': { const r = s.remote.missions.find((o) => o.id === x.missionId); return r?.manIds.length ? { type: 'homme', manId: r.manIds[0]! } : null; }
+    case 'voiture': { const v = s.traffic.vehicles.find((o) => o.id === x.id); return v ? { type: 'point', pos: { ...v.pos } } : null; }
+    case 'point': case 'note': return { type: 'point', pos: { ...x.pos } };
+    case 'voie': return null;
+  }
+}

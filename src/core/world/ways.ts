@@ -1,7 +1,7 @@
 /** V4. Voies nommées et portes des bâtiments, en données. Propriétaire : dev-monde. Calculées une fois, avec la carte. */
 import { NAV } from '../../data';
 import { distance, headingTo, rectCenter, rectDistance } from '../query';
-import type { BuildingPlacement, EntranceDef, MapDef, StreetId, Vec2, WayDef, WayId } from '../types';
+import type { AssetId, BuildingPlacement, EntranceDef, MapDef, StreetId, Vec2, WayDef, WayId } from '../types';
 import { CLOSED_ROADS, ROADS, STREET_PLAN } from './plan';
 
 const STREETS: ReadonlySet<string> = new Set<StreetId>([
@@ -22,20 +22,35 @@ export function buildWays(): WayDef[] {
 
 const FRONT = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }];
 
-/** La porte connue d'un bâtiment, sinon le milieu de sa façade. La principale d'abord, puis portes arrière et fenêtres. */
+/** Porte peinte sur le mur arrière du modèle : décalage en mètres depuis le milieu, vers la droite de qui regarde la façade. */
+const BACK_DOOR: Partial<Record<AssetId, number>> = { relais: -2, hangar: 0.6, casino: 0.6, boutique_a: 1.3, boutique_b: 0.5, villa: 0 };
+/** Porte principale qui n'est pas au milieu de la façade : celle du casino est dans son angle arrondi. */
+const FRONT_DOOR: Partial<Record<AssetId, number>> = { casino: 9 };
+
+/**
+ * Portes de chaque bâtiment, la principale d'abord. Là où le joueur agit (maison, bien, commerce, coup, relais, service), c'est
+ * exactement ce point ; sinon la porte du modèle. Les numéros suivent l'ordre d'ajout et sont sauvegardés : ajouter à la fin.
+ */
 export function buildEntrances(map: MapDef): EntranceDef[] {
-  const free = (p: Vec2) => map.cells[Math.floor(p.z) * map.width + Math.floor(p.x)] === 'libre';
+  const free = (p: Vec2) => {
+    const i = Math.floor(p.z) * map.width + Math.floor(p.x);
+    return map.cells[i] === 'libre' && map.ground[i] !== 'interieur';
+  };
   const wayAt = (p: Vec2) => map.ways.reduce((best, w) => (rectDistance(p, w.band) < rectDistance(p, best.band) ? w : best)).id;
-  /** Le point libre le plus proche, devant la façade d'abord. */
-  const clear = (b: BuildingPlacement, p: Vec2): Vec2 => {
-    const f = FRONT[b.rot];
+  /** Le point libre le plus proche, devant le mur tourné vers `f` ; null si tout est pris. */
+  const clear = (f: Vec2, p: Vec2, sides = [0, 1, -1, 2, -2, 3, -3, 4, -4]): Vec2 | null => {
     for (let ahead = 0; ahead <= 3; ahead++) {
-      for (const aside of [0, 1, -1, 2, -2, 3, -3, 4, -4]) {
+      for (const aside of sides) {
         const q = { x: p.x + f.x * ahead + f.z * aside, z: p.z + f.z * ahead - f.x * aside };
         if (free(q)) return q;
       }
     }
-    return p;
+    return null;
+  };
+  /** Droit vers le mur, même si la porte n'est pas au milieu. */
+  const facing = (b: BuildingPlacement, p: Vec2): number => {
+    const { cx, cz, w, d } = b.rect;
+    return headingTo(p, { x: Math.max(cx, Math.min(cx + w, p.x)), z: Math.max(cz, Math.min(cz + d, p.z)) });
   };
   const list: EntranceDef[] = [];
   for (const b of map.buildings) {
@@ -44,15 +59,19 @@ export function buildEntrances(map: MapDef): EntranceDef[] {
     const home = map.homes.find((h) => h.id === b.id), middle = rectCenter(b.rect), f = FRONT[b.rot];
     const site = map.sites.find((s) => s.buildingId === b.id), property = map.properties.find((p) => p.buildingId === b.id);
     const relay = map.relays.find((r) => r.buildingId === b.id), shop = map.shops.find((s) => s.buildingId === b.id);
-    const front = { x: middle.x + f.x * (b.rect.w / 2 + 1), z: middle.z + f.z * (b.rect.d / 2 + 1) };
+    /** À un mètre du mur avant (`side` 1) ou arrière (-1), décalé de `aside`. */
+    const facade = (side: 1 | -1, aside: number): Vec2 => ({
+      x: middle.x + side * f.x * (b.rect.w / 2 + 1) + f.z * aside, z: middle.z + side * f.z * (b.rect.d / 2 + 1) - f.x * aside,
+    });
+    const front = facade(1, FRONT_DOOR[b.asset] ?? 0);
     const outside = (door: { cx: number; cz: number }): Vec2 => {
       const c = { x: door.cx + 0.5, z: door.cz + 0.5 }, { cx, cz, w, d } = b.rect;
       return door.cz === cz ? { x: c.x, z: cz - 1 } : door.cz === cz + d - 1 ? { x: c.x, z: cz + d + 1 }
         : door.cx === cx ? { x: cx - 1, z: c.z } : { x: cx + w + 1, z: c.z };
     };
     const add = (kind: EntranceDef['kind'], at: Vec2) => {
-      const pos = clear(b, at), n = list.filter((e) => e.buildingId === b.id).length;
-      list.push({ id: n ? `${b.id}:${n}` : b.id, buildingId: b.id, kind, pos, heading: headingTo(pos, middle), wayId: wayAt(pos) });
+      const pos = clear(f, at) ?? at, n = list.filter((e) => e.buildingId === b.id).length;
+      list.push({ id: n ? `${b.id}:${n}` : b.id, buildingId: b.id, kind, pos, heading: facing(b, pos), wayId: wayAt(pos) });
     };
     if (b.id === map.hideout.buildingId) add('principale', rectCenter(map.hideout.entrance));
     else if (relay) add('principale', rectCenter(relay.entrance));
@@ -65,6 +84,14 @@ export function buildEntrances(map: MapDef): EntranceDef[] {
     const back = doors.find((c) => distance(outside(c), list.find((e) => e.id === b.id)!.pos) > 6);
     if (back) add('arriere', outside(back));
     for (const s of map.services) if (rectDistance(s.pos, b.rect) <= 1.5) add('service', s.pos);
+    // Commissariat et tribunal partagent un immeuble : leur porte est à côté de celle des habitants.
+    for (const c of map.civics) if (c.buildingId === b.id) add('service', c.doorOutside);
+    // Une maison cambriolable ne s'ouvre que par sa porte et sa fenêtre : ne pas y envoyer le joueur ailleurs.
+    const rear = BACK_DOOR[b.asset];
+    if (rear !== undefined && !home) {
+      const p = facade(-1, rear), pos = clear({ x: -f.x, z: -f.z }, { x: Math.floor(p.x) + 0.5, z: Math.floor(p.z) + 0.5 }, [0, 1, -1]);
+      if (pos) add('arriere', pos);
+    }
   }
   return list;
 }

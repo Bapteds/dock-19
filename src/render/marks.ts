@@ -11,6 +11,8 @@ export const SHAPE = {
   reticle: 15, cross: 16, beam: 17, bar: 18, sector: 19,
   /** Vie du personnage (`param` = part qui reste), coup reçu (`param` = demi-angle), ouverture d'une façade : debout, comme le bouclier. */
   gauge: 20, blow: 21, pane: 22,
+  /** Pas de porte : seuil côté porte et chevron qui y mène (`param` 1 = vu à travers un mur, en pointillé). */
+  doorstep: 23,
 } as const;
 
 export type Rgb = readonly [number, number, number];
@@ -38,7 +40,7 @@ export class Marks {
         vQ = position.xy * 2.; vS = iSize.xy; vC = iCol; vK = iShape;
         float c = cos(iSize.z), s = sin(iSize.z);
         vec3 p;
-        if (abs(iShape.x - 5.) < .5 || iShape.x > 21.5) p = iPos + vec3(c, 0., -s) * position.x * iSize.x + vec3(0., 1., 0.) * position.y * iSize.y;
+        if (abs(iShape.x - 5.) < .5 || abs(iShape.x - 22.) < .5) p = iPos + vec3(c, 0., -s) * position.x * iSize.x + vec3(0., 1., 0.) * position.y * iSize.y;
         else p = iPos + vec3(c, 0., -s) * position.x * iSize.x + vec3(s, 0., c) * position.y * iSize.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
       }`,
@@ -119,6 +121,16 @@ export class Marks {
         else if (k == 22) {
           vec2 q = abs(m) - vS * .5 + .06; float sd = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .06;
           a = line(sd + px * 2., px * 1.2) + step(sd, 0.) * vK.y;
+        }
+        else if (k == 23) {
+          // Un filet sombre autour, comme le réticule : lisible de jour sur un trottoir clair.
+          float w = max(uPx * 1.5, .055), y = m.y - vS.y * .5 + .14, x = abs(m.x);
+          float sill = max(abs(y) - w, x - vS.x * .5 + .1);
+          float chevron = max(abs(y + .34 + x * .7) * .82 - w, x - vS.x * .27);
+          float sd = min(sill, chevron);
+          float ink = smoothstep(uPx * .6, -uPx * .4, sd);
+          a = max(smoothstep(uPx * 2.4, uPx * .4, sd) * .6, ink) * (vK.y > .5 ? step(fract((m.x + m.y) / (uPx * 7.)), .6) : 1.);
+          col *= ink;
         }
         a = clamp(a, 0., 1.) * vC.a;
         if (a < .004) discard;

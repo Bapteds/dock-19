@@ -220,3 +220,10 @@
 - Un squat de la V3 devient un squat « aménagé » : mêmes effets, aucun travail à refaire.
 - Contrats ouverts après 3 cambriolages, sans jalon à demander : le premier doit arriver vers 30 minutes.
 - `src/core/combat/` n'a pas d'agent en V4 : rien n'y est prévu, `integrateur` seul y corrige un défaut.
+
+## V4, vague 2 : la carte
+- À pied, traverser une petite rue hors passage piéton est permis avec un surcoût : en Banlieue les passages sont rares et le détour était absurde (85 m au lieu de 34).
+- Sur la grande carte, un clic ouvre la fiche du lieu, le clic droit trace l'itinéraire. Près de la planque, la carte centrée sur le joueur est à moitié vide : c'est la règle du document.
+- « Rez-de-chaussée » partout : les données n'ont pas d'étages.
+- Tour B : la porte de cambriolage reste au milieu de la façade, la déplacer changerait les plans sauvegardés. Pour l'avocat, marqueur, porte et touche E coïncident.
+- Laissé : le trajet à pied ignore les voitures garées.

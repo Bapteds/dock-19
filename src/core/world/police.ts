@@ -151,7 +151,8 @@ function once(mission: MissionState, key: string): boolean {
   return true;
 }
 
-function seenByPolice(ctx: SimContext, mission: MissionState): boolean {
+/** Un agent voit l'équipe, ou vient de la voir. `police.unseenFor` ne suffit pas à le dire : après un corps, il reste négatif. */
+export function seenByPolice(ctx: SimContext, mission: MissionState): boolean {
   const { state } = ctx;
   // Dans une voiture qu'elle ne reconnaît pas, il faut que l'agent ait vraiment repéré l'équipe.
   const car = aboard(ctx, mission);
@@ -164,6 +165,9 @@ function seenByPolice(ctx: SimContext, mission: MissionState): boolean {
   }
   return false;
 }
+
+/** Une patrouille est annoncée, en route ou sur place. */
+export const patrolOut = (mission: MissionState): boolean => typeof mission.memo.police_a === 'number' || countPatrol(mission) > 0;
 
 /** Programme et fait arriver les patrouilles selon le niveau. Notes : `mission.memo.police_*`. */
 export function stepPolice(ctx: SimContext, mission: MissionState): void {

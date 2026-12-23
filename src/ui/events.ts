@@ -13,6 +13,7 @@ import { guardClicks } from './input';
 import { store } from './store';
 import { selectAll, selected } from './orders';
 import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, int, itemData, missionTitle, money, pct, targetName, unlockName } from './text';
+import { discovered, placeWorth, refresh, rewarm } from './map';
 
 const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string> = {
   repere: 'Là-bas !', recharge: 'Je recharge !', couverture: 'À couvert !', contourne: 'Je contourne !',
@@ -343,6 +344,21 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         store.announce(SHOPS[e.shopId].name, { ruine: 'Il ferme : tu lui as trop pris', police: 'Il a appelé la police', rival: 'Il s\'est mis sous la protection d\'un autre gang' }[e.cause], e.cause === 'police' ? 'police' : 'gang', 2);
         break;
       case 'weather_changed': store.toast(`Le temps change : ${CITY.weather.types[e.to].name.toLowerCase()}`); break;
+      // --- Carte ---
+      case 'target_reached': store.sound('valide'); store.toast('Tu es arrivé', 'bon'); break;
+      case 'target_changed': refresh(); break;
+      case 'district_found':
+        discovered(e.districtId);
+        rewarm();
+        if (e.byIntel) store.toast(`${DISTRICTS[e.districtId].name} : tous ses lieux sont sur ta carte`, 'bon');
+        break;
+      case 'place_found': {
+        // Une maison de plus ne mérite pas un message : seulement ce qui sert.
+        const name = placeWorth(e.buildingId);
+        if (name) store.toast(`Sur ta carte : ${name}`);
+        rewarm();
+        break;
+      }
       default:
     }
   }

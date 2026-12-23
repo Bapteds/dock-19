@@ -19,6 +19,7 @@ import { City, Merger, type Placed } from './city';
 import { Crowd, type CrowdPerson } from './crowd';
 import { zonesOf } from './district';
 import { Fx } from './fx';
+import { Guide } from './guide';
 import { Home } from './home';
 import { Hurt } from './hurt';
 import { drawWeather, isInvader, Live } from './live';
@@ -100,6 +101,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   const fx = new Fx();
   const minds = new Minds(map);
   const hurt = new Hurt();
+  const guide = new Guide(map);
   let lookout: Lookout | null = null;
   /** Biens au joueur, là où brille leur lanterne. */
   let lanterns: { x: number; y: number; z: number }[] = [];
@@ -1303,6 +1305,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         hero.clear();
         hurt.clear();
         lookout?.clear();
+        guide.clear();
         live?.clear();
         minds.clear();
       }
@@ -1352,6 +1355,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       updateBeacons();
       over.begin();
       if (frame) { home?.mark(frame, marks, over, fx); cityMarks(frame); lookout?.draw(marks, over, fx, minds, iso.right, iso.dir); }
+      guide.update(frame, mission?.sortie?.player && !frame?.state.homes.active?.enteredBy ? hero.pose : null, danger > 0, iso.dir, realDt);
+      guide.draw(marks, over);
       drawLanterns();
       fx.update(dt, marks, iso.target);
       if (frame) {

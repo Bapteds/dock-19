@@ -1,195 +1,239 @@
-/** Dessin d'une carte sur son canvas : fond, rues, repères. */
+/** Dessin partagé par les deux cartes. Toute position passe par `toMap` : le repère du monde lui-même en est tiré. */
+import { alongRoute, districtOf, isDistrictKnown, toMap } from '../../core/nav';
 import { rectCenter } from '../../core/query';
-import type { GameState, Vec2 } from '../../core/types';
-import { GANGS, STREETS } from '../../data';
-import { hero } from '../direct';
+import type { DistrictId, GameState, MapDef, MapView, Vec2, WayDef } from '../../core/types';
+import { DISTRICTS, GANGS } from '../../data';
 import { glyph } from '../glyphs';
-import type { IconId } from '../icons';
 import { store } from '../store';
-import { BASE, C, SPAN, background } from './base';
-import { CRESTS, blink, blips, type Blip } from './blips';
+import { C, GANG_COLORS, chunk, isMain, type Level } from './base';
+import { CRESTS } from './blips';
+import { dpr, label, widthOf } from './marks';
 
-/** Coin haut gauche en mètres, et pixels par mètre. */
-export interface View { x: number; z: number; k: number; w: number; h: number }
+type G = CanvasRenderingContext2D;
+export interface Point { x: number; y: number }
 
-function streetsOn(g: CanvasRenderingContext2D, s: GameState, v: View, big: boolean, u: number): void {
+/** Ajuste le canvas et rend son pinceau, en pixels d'écran. `w`, `h` : taille gardée, jamais relue à chaque image. */
+export function brush(canvas: HTMLCanvasElement, w: number, h: number): G {
+  const d = dpr(), cw = Math.round(w * d), ch = Math.round(h * d);
+  if (canvas.width !== cw || canvas.height !== ch) { canvas.width = cw; canvas.height = ch; }
+  const g = canvas.getContext('2d', { alpha: false })!;
+  g.setTransform(d, 0, 0, d, 0, 0);
+  return g;
+}
+/** Dessine en mètres, dans le repère du monde, puis revient aux pixels. */
+function inWorld(g: G, view: MapView, paint: () => void): void {
+  const o = toMap(view, { x: 0, z: 0 }), x = toMap(view, { x: 1, z: 0 }), z = toMap(view, { x: 0, z: 1 });
+  g.save();
+  g.transform(x.x - o.x, x.y - o.y, z.x - o.x, z.y - o.y, o.x, o.y);
+  paint();
+  g.restore();
+}
+
+export const districtKnown = (id: DistrictId): boolean => { const s = store.api.getState(); return s === null || isDistrictKnown(s, id); };
+/** Vrai si le rectangle peut toucher le cadre. */
+function visible(view: MapView, r: { x: number; z: number; w: number; d: number }): boolean {
+  const c = toMap(view, { x: r.x + r.w / 2, z: r.z + r.d / 2 }), far = (Math.hypot(r.w, r.d) / 2) * view.scale;
+  return c.x > -far && c.y > -far && c.x < view.width + far && c.y < view.height + far;
+}
+export function ground(g: G, s: GameState, view: MapView, level: Level): void {
   const { map } = store.api;
-  const fighting = s.city.clash;
-  for (const id of map.streetIds) {
-    const street = s.streets[id];
-    const { band, captureZone } = map.streets[id];
-    const [x, y, w, h] = [(band.cx - v.x) * v.k, (band.cz - v.z) * v.k, band.w * v.k, band.d * v.k];
-    if (x > v.w || y > v.h || x + w < 0 || y + h < 0) continue;
-    const mine = street.owner === 'joueur';
-    const war = street.attack?.warned || fighting?.streetId === id || (s.mission?.streetId === id && (s.mission.kind === 'prise' || s.mission.kind === 'defense'));
-    g.globalAlpha = mine ? 0.35 : 0.3;
-    g.fillStyle = mine ? C.equipe : C.gang;
-    g.fillRect(x, y, w, h);
-    if (war) {
-      // Rue disputée : rayures qui pulsent.
+  g.fillStyle = C.vide;
+  g.fillRect(0, 0, view.width, view.height);
+  inWorld(g, view, () => {
+    for (const d of map.districts) {
+      const c = chunk(map, d.id, level, isDistrictKnown(s, d.id));
+      if (visible(view, c)) g.drawImage(c.image, c.x, c.z, c.w, c.d);
+    }
+    // Qui tient la rue, et les hachures d'une rue disputée.
+    const clash = s.city.clash, m = s.mission;
+    for (const id of map.streetIds) {
+      const { band, districtId } = map.streets[id], street = s.streets[id];
+      if (!isDistrictKnown(s, districtId) || !visible(view, { x: band.cx, z: band.cz, w: band.w, d: band.d })) continue;
+      const mine = street.owner === 'joueur', color = mine ? C.equipe : GANG_COLORS[street.gang];
+      g.globalAlpha = mine ? 0.42 : 0.4;
+      g.fillStyle = color;
+      g.fillRect(band.cx, band.cz, band.w, band.d);
+      const taking = m?.streetId === id && (m.kind === 'prise' || m.kind === 'defense'), war = clash?.streetId === id;
+      if (!street.attack?.warned && !taking && !war) { g.globalAlpha = 1; continue; }
       g.save();
       g.beginPath();
-      g.rect(x, y, w, h);
+      g.rect(band.cx, band.cz, band.w, band.d);
       g.clip();
-      g.globalAlpha = 0.3 + 0.4 * blink();
-      g.strokeStyle = mine ? C.gang : fighting?.streetId === id ? '#ffd9b8' : C.equipe;
-      g.lineWidth = 4 * u;
+      g.globalAlpha = 0.9;
+      g.strokeStyle = war && clash ? GANG_COLORS[clash.attacker] : mine ? GANG_COLORS[street.gang] : C.equipe;
+      // Trait et écart constants à l'écran.
+      const gap = 11 / view.scale;
+      g.lineWidth = 3.2 / view.scale;
       g.beginPath();
-      for (let d = -h; d < w; d += 13 * u) { g.moveTo(x + d, y + h); g.lineTo(x + d + h, y); }
+      for (let v = -band.d; v < band.w; v += gap) { g.moveTo(band.cx + v, band.cz + band.d); g.lineTo(band.cx + v + band.d, band.cz); }
       g.stroke();
       g.restore();
     }
     g.globalAlpha = 1;
-    const c = rectCenter(captureZone);
-    const px = (c.x - v.x) * v.k, py = (c.z - v.z) * v.k;
-    if (!mine) stamp(g, CRESTS[GANGS[street.gang].crest]!, C.gang, px, py, (big ? 21 : 17) * u);
-    if (!big) continue;
-    g.font = `600 ${15.5 * u}px "Barlow Condensed", sans-serif`;
-    g.textBaseline = 'middle';
-    g.textAlign = 'left';
-    const name = STREETS[id].name;
-    // À côté de l'emblème, du côté où il y a la place.
-    const width = g.measureText(name).width;
-    const left = px + 15 * u + width > (band.cx + band.w - v.x) * v.k ? px - 15 * u - width : px + (mine ? -width / 2 : 15 * u);
-    g.lineJoin = 'round';
-    g.lineWidth = 3.5 * u;
-    g.strokeStyle = C.noir;
-    g.strokeText(name, left, py);
-    g.fillStyle = C.texte;
-    g.fillText(name, left, py);
-  }
-}
-function stamp(g: CanvasRenderingContext2D, icon: IconId, color: string, x: number, y: number, size: number): void {
-  const image = glyph(icon, color);
-  if (image) g.drawImage(image, x - size / 2, y - size / 2, size, size);
-}
-export function mark(g: CanvasRenderingContext2D, b: Blip, x: number, y: number, u: number): void {
-  const r = 5.2 * u * (b.size ?? 1);
-  g.save();
-  g.translate(x, y);
-  g.globalAlpha = b.alpha ?? 1;
-  g.fillStyle = b.hollow ? C.noir : b.color;
-  g.strokeStyle = b.hollow ? b.color : C.noir;
-  g.lineWidth = 1.6 * u;
-  const trace = (...points: [number, number][]) => {
-    g.beginPath();
-    points.forEach(([px, py], i) => (i ? g.lineTo(px * r, py * r) : g.moveTo(px * r, py * r)));
-    g.closePath();
-    g.stroke();
-    g.fill();
-    if (b.hollow) g.stroke();
-  };
-  const dot = (radius: number) => { g.beginPath(); g.arc(0, 0, radius, 0, Math.PI * 2); };
-  switch (b.shape) {
-    case 'rond': dot(r); g.stroke(); if (!b.ring) g.fill(); break;
-    case 'triangle': trace([0, -1.05], [1, 0.8], [-1, 0.8]); break;
-    case 'carre': trace([-0.85, -0.85], [0.85, -0.85], [0.85, 0.85], [-0.85, 0.85]); break;
-    case 'losange': trace([0, -1.35], [1.2, 0], [0, 1.35], [-1.2, 0]); break;
-    case 'barre': g.rotate(-(b.heading ?? 0)); trace([-1.5, -0.4], [1.5, -0.4], [1.5, 0.4], [-1.5, 0.4]); break;
-    // Le nez pointu dit où va la voiture.
-    case 'auto': g.save(); g.rotate(-(b.heading ?? 0)); trace([-0.75, -1.35], [0.75, -1.35], [0.75, 0.85], [0, 1.6], [-0.75, 0.85]); g.restore(); break;
-    case 'drapeau': trace([-0.2, 0], [-0.2, -2.5], [1.8, -1.8], [0.2, -1.1], [0.2, 0]); break;
-    case 'icone': {
-      const side = 15 * u * (b.size ?? 1);
-      g.fillStyle = C.noir;
-      g.strokeStyle = b.color;
-      g.lineWidth = u;
-      g.fillRect(-side / 2, -side / 2, side, side);
-      g.strokeRect(-side / 2, -side / 2, side, side);
-      stamp(g, b.icon!, b.color, 0, 0, side * 0.8);
-      break;
-    }
-    case 'alerte': {
-      dot(8.5 * u);
-      g.fillStyle = C.noir;
-      g.fill();
-      g.strokeStyle = b.color;
-      g.lineWidth = 2.4 * u;
-      g.beginPath();
-      g.arc(0, 0, 7.6 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, Math.max(0, b.ratio ?? 1)));
-      g.stroke();
-      break;
-    }
-  }
-  const text = b.shape === 'alerte' ? '!' : b.text;
-  if (text) {
-    g.fillStyle = b.shape === 'alerte' ? b.color : C.noir;
-    g.font = `700 ${(b.shape === 'alerte' ? 12.5 : 10.5) * u}px "Barlow Condensed", sans-serif`;
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(text, 0, 0.6 * u);
-  }
-  g.restore();
-}
-
-/** Coins de l'écran sur le sol. La caméra est orthographique : trois projections suffisent. */
-function screenCorners(): Vec2[] {
-  const { renderer } = store.api;
-  const t = renderer.cameraTarget();
-  const o = renderer.project(t, 0), x = renderer.project({ x: t.x + 1, z: t.z }, 0), z = renderer.project({ x: t.x, z: t.z + 1 }, 0);
-  const [a, b, c, d] = [x.x - o.x, z.x - o.x, x.y - o.y, z.y - o.y];
-  const det = a * d - b * c;
-  if (Math.abs(det) < 1e-6) return [];
-  return [[0, 0], [innerWidth, 0], [innerWidth, innerHeight], [0, innerHeight]].map(([px, py]) => {
-    const dx = px! - o.x, dy = py! - o.y;
-    return { x: t.x + (d * dx - b * dy) / det, z: t.z + (a * dy - c * dx) / det };
   });
 }
-interface Hit { x: number; y: number; label: string }
-export function draw(canvas: HTMLCanvasElement, big: boolean): { view: View; hits: Hit[] } | null {
-  const s = store.api.getState();
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  if (!s || !w || !h) return null;
-  const { map, renderer } = store.api;
-  const dpr = Math.min(2, devicePixelRatio);
-  if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) { canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr); }
-  const g = canvas.getContext('2d')!;
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  /** Taille des symboles : suit celle du texte de l'interface. */
-  const u = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / (big ? 14 : 17);
-  const k = big ? w / map.width : w / SPAN;
-  const me = big ? null : hero(s);
-  const c = me?.pos ?? renderer.cameraTarget();
-  const slide = (v: number, size: number, total: number) => Math.min(Math.max(v - size / 2, 0), Math.max(0, total - size));
-  const v: View = { k, w, h, x: big ? 0 : slide(c.x, w / k, map.width), z: big ? 0 : slide(c.z, h / k, map.depth) };
-  if (me) {
-    // La vue s'arrête au bord de la ville, et c'est lui qui se décale. Dans un coin, elle le garde dans le rond.
-    const dx = c.x - v.x - w / k / 2, dz = c.z - v.z - h / k / 2, far = Math.hypot(dx, dz), most = (w / 2 - 9 * u) / k;
-    if (far > most) { v.x += dx * (1 - most / far); v.z += dz * (1 - most / far); }
-  }
-  g.fillStyle = C.fond;
-  g.fillRect(0, 0, w, h);
-  g.imageSmoothingQuality = 'high';
-  g.drawImage(background(map), v.x * BASE, v.z * BASE, (w / k) * BASE, (h / k) * BASE, 0, 0, w, h);
-  streetsOn(g, s, v, big, u);
-  const hits: Hit[] = [];
-  const edge = 9 * u;
-  for (const b of blips(s)) {
-    if (b.bigOnly && !big) continue;
-    let x = (b.pos.x - v.x) * k, y = (b.pos.z - v.z) * k;
-    const out = x < edge || y < edge || x > w - edge || y > h - edge;
-    if (out && !b.pin && (x < -edge || y < -edge || x > w + edge || y > h + edge)) continue;
-    if (out && b.pin) { x = Math.min(w - edge, Math.max(edge, x)); y = Math.min(h - edge, Math.max(edge, y)); }
-    // La petite carte est ronde : un repère lointain se colle à son bord.
-    const away = Math.hypot(x - w / 2, y - h / 2), rim = w / 2 - edge;
-    if (!big && away > rim) {
-      if (!b.pin) continue;
-      x = w / 2 + ((x - w / 2) * rim) / away;
-      y = h / 2 + ((y - h / 2) * rim) / away;
-    }
-    mark(g, b, x, y, u);
-    hits.push({ x, y, label: b.label });
-  }
-  const corners = big ? screenCorners() : [];
-  if (corners.length) {
+/** L'emblème du gang, sur la zone à prendre. */
+export function crests(g: G, s: GameState, view: MapView, size: number, field: Field): void {
+  const { map } = store.api;
+  for (const id of map.streetIds) {
+    const street = s.streets[id];
+    if (street.owner === 'joueur' || !isDistrictKnown(s, map.streets[id].districtId)) continue;
+    const p = toMap(view, rectCenter(map.streets[id].captureZone));
+    if (p.x < -size || p.y < -size || p.x > view.width + size || p.y > view.height + size) continue;
+    const image = glyph(CRESTS[GANGS[street.gang].crest]!, GANG_COLORS[street.gang]);
+    if (!image) continue;
     g.beginPath();
-    corners.forEach((p, i) => (i ? g.lineTo((p.x - v.x) * k, (p.z - v.z) * k) : g.moveTo((p.x - v.x) * k, (p.z - v.z) * k)));
-    g.closePath();
-    g.strokeStyle = C.texte;
-    g.globalAlpha = 0.75;
-    g.lineWidth = 1.2 * u;
+    g.arc(p.x, p.y, size * 0.72, 0, Math.PI * 2);
+    g.fillStyle = 'rgb(11 13 18 / .88)';
+    g.fill();
+    g.strokeStyle = GANG_COLORS[street.gang];
+    g.lineWidth = 1;
     g.stroke();
-    g.globalAlpha = 1;
+    g.drawImage(image, p.x - size / 2, p.y - size / 2, size, size);
+    field.take(p.x, p.y, size * 0.7);
   }
-  return { view: v, hits };
+}
+
+// --- Noms ------------------------------------------------------------------------------------
+
+/** Place déjà prise à l'écran : des disques, assez justes pour un texte penché. */
+export class Field {
+  private spots: { x: number; y: number; r: number }[] = [];
+  free(x: number, y: number, r: number): boolean { return this.spots.every((o) => Math.hypot(o.x - x, o.y - y) >= o.r + r); }
+  take(x: number, y: number, r: number): void { this.spots.push({ x, y, r }); }
+  /** Un texte de `width`, penché de `turn`. Le prend s'il est libre. */
+  text(x: number, y: number, width: number, size: number, turn = 0): boolean {
+    const r = size * 0.55, n = Math.max(1, Math.ceil(width / size)), c = Math.cos(turn), sn = Math.sin(turn), at: [number, number][] = [];
+    for (let i = 0; i <= n; i++) { const v = (i / n - 0.5) * Math.max(0, width - size * 0.6); at.push([x + v * c, y + v * sn]); }
+    if (!at.every(([px, py]) => this.free(px, py, r))) return false;
+    for (const [px, py] of at) this.take(px, py, r);
+    return true;
+  }
+}
+
+interface Anchor { way: WayDef; pos: Vec2; room: number }
+const anchors = new WeakMap<MapDef, Anchor[]>();
+/** Où écrire le nom de chaque voie : au milieu de ses tronçons, jamais sur un croisement. Le plus long d'abord. */
+function anchorsOf(map: MapDef): Anchor[] {
+  let list = anchors.get(map);
+  if (list) return list;
+  list = [];
+  for (const way of map.ways) {
+    const { cx, cz, w, d } = way.band, along = way.axis === 'x', from = along ? cx : cz, to = from + (along ? w : d), mid = along ? cz + d / 2 : cx + w / 2;
+    const cuts = map.ways.filter((o) => o !== way && o.axis !== way.axis && o.band.cx < cx + w && o.band.cx + o.band.w > cx && o.band.cz < cz + d && o.band.cz + o.band.d > cz)
+      .map((o) => (along ? [o.band.cx, o.band.cx + o.band.w] : [o.band.cz, o.band.cz + o.band.d]) as [number, number]).sort((a, b) => a[0] - b[0]);
+    let at = from;
+    for (const [a, b] of [...cuts, [to, to] as [number, number]]) {
+      if (a - at > 6) list.push({ way, pos: along ? { x: (at + a) / 2, z: mid } : { x: mid, z: (at + a) / 2 }, room: a - at });
+      at = Math.max(at, b);
+    }
+  }
+  list.sort((a, b) => Number(isMain(b.way)) - Number(isMain(a.way)) || b.room - a.room);
+  anchors.set(map, list);
+  return list;
+}
+/** Noms des voies, le long de la rue, toujours lisibles de gauche à droite. `apart` : pixels entre deux fois le même nom. */
+export function wayNames(g: G, s: GameState, view: MapView, size: number, field: Field, apart: number, only?: (w: WayDef) => boolean, alpha = 1): void {
+  const { map } = store.api, done = new Map<string, Point[]>();
+  g.globalAlpha = alpha;
+  for (const { way, pos, room } of anchorsOf(map)) {
+    if (only && !only(way)) continue;
+    if (!isMain(way) && !isDistrictKnown(s, districtOf(map, pos))) continue;
+    const p = toMap(view, pos), width = widthOf(g, way.name, size);
+    if (width > room * view.scale * 1.12 || p.x < -width / 3 || p.y < -width / 3 || p.x > view.width + width / 3 || p.y > view.height + width / 3) continue;
+    const others = done.get(way.id) ?? [];
+    if (others.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < apart)) continue;
+    const e = toMap(view, way.axis === 'x' ? { x: pos.x + 1, z: pos.z } : { x: pos.x, z: pos.z + 1 });
+    let turn = Math.atan2(e.y - p.y, e.x - p.x);
+    if (turn > Math.PI / 2 + 0.01) turn -= Math.PI; else if (turn < -Math.PI / 2 + 0.01) turn += Math.PI;
+    if (!field.text(p.x, p.y, width, size, turn)) continue;
+    done.set(way.id, [...others, p]);
+    g.save();
+    g.translate(p.x, p.y);
+    g.rotate(turn);
+    label(g, way.name, 0, 0, size, way.streetId && s.streets[way.streetId].owner === 'joueur' ? '#bff3d1' : C.texte);
+    g.restore();
+  }
+  g.globalAlpha = 1;
+}
+const SPOTS = [[0.5, 0.5], [0.4, 0.5], [0.6, 0.5], [0.5, 0.35], [0.5, 0.65], [0.3, 0.4], [0.7, 0.4], [0.3, 0.7], [0.7, 0.7], [0.8, 0.3], [0.2, 0.3]] as const;
+export function districtNames(g: G, s: GameState, view: MapView, size: number, field: Field, all: boolean): void {
+  for (const d of store.api.map.districts) {
+    const known = isDistrictKnown(s, d.id);
+    if (!all && known) continue;
+    const text = DISTRICTS[d.id].name, note = known ? tally(s, d.id) : 'Quartier inconnu';
+    const width = Math.max(widthOf(g, text, size * 1.35), widthOf(g, note, size * 0.8));
+    // Au milieu, sinon à côté : un emblème ne fait pas disparaître le nom du quartier.
+    const p = SPOTS.map(([x, z]) => toMap(view, { x: d.rect.cx + d.rect.w * x, z: d.rect.cz + d.rect.d * z })).find((q) => field.text(q.x, q.y, width, size * 2.4));
+    if (!p) continue;
+    label(g, text, p.x, p.y - size * 0.35, size * 1.35, known ? C.texte : C.doux, 'center', 700);
+    label(g, note, p.x, p.y + size * 0.72, size * 0.8, C.doux);
+  }
+}
+export const tally = (s: GameState, id: DistrictId): string => {
+  const { streetIds } = store.api.map.districts.find((d) => d.id === id)!, held = streetIds.filter((x) => s.streets[x].owner === 'joueur').length;
+  return s.districts[id].controlled ? 'Contrôlé' : `${held} rue${held > 1 ? 's' : ''} sur ${streetIds.length} à toi`;
+};
+
+// --- Trajet et recherche ------------------------------------------------------------------------
+
+/** Mètres qui restent, null sans trajet. */
+export function remaining(s: GameState, from: Vec2): number | null {
+  const { route } = s.nav;
+  return route ? alongRoute(route, from).left : null;
+}
+/** Ce qui reste du trajet : plein en voiture, pointillé à pied. */
+export function route(g: G, s: GameState, view: MapView, from: Vec2, u: number): void {
+  const r = s.nav.route;
+  if (!r) return;
+  const { index, point, gap } = alongRoute(r, from);
+  const cut = r.mode === 'pied' ? -1 : r.walkFrom ?? r.points.length - 1;
+  const ahead = r.points.slice(index + 1), wheels = r.mode === 'voiture' ? Math.max(0, cut - index) : 0;
+  const start = gap > 1.5 ? [from, point] : [from];
+  const stroke = (points: Vec2[], dashed: boolean) => {
+    if (points.length < 2) return;
+    g.beginPath();
+    points.forEach((p, i) => { const q = toMap(view, p); if (i) g.lineTo(q.x, q.y); else g.moveTo(q.x, q.y); });
+    g.lineCap = g.lineJoin = 'round';
+    g.setLineDash([]);
+    g.strokeStyle = 'rgb(8 9 13 / .75)';
+    g.lineWidth = 6 * u;
+    g.stroke();
+    g.setLineDash(dashed ? [0.1, 5.6 * u] : []);
+    g.strokeStyle = C.contour;
+    g.lineWidth = 3.1 * u;
+    g.stroke();
+    g.setLineDash([]);
+  };
+  stroke([...start, ...ahead.slice(0, wheels)], r.mode === 'pied');
+  if (r.mode === 'pied') { stroke([...start, ...ahead], true); return; }
+  stroke(wheels ? ahead.slice(wheels - 1) : [...start, ...ahead], true);
+}
+/** Où la police le cherche. */
+export function searchZone(g: G, s: GameState, view: MapView, u: number): void {
+  const z = s.nav.search;
+  if (!z) return;
+  const p = toMap(view, z.center), r = z.radius * view.scale;
+  g.beginPath();
+  g.arc(p.x, p.y, r, 0, Math.PI * 2);
+  g.fillStyle = 'rgb(105 176 255 / .13)';
+  g.fill();
+  g.setLineDash([7 * u, 5 * u]);
+  g.strokeStyle = 'rgb(105 176 255 / .85)';
+  g.lineWidth = 1.6 * u;
+  g.stroke();
+  g.setLineDash([]);
+}
+
+// --- Aide -------------------------------------------------------------------------------------
+
+/** Un bâtiment entouré : sous la souris, ou celui où il se trouve. */
+export function outline(g: G, view: MapView, buildingId: string, color: string, width: number): void {
+  const b = store.api.map.buildings.find((x) => x.id === buildingId);
+  if (!b) return;
+  inWorld(g, view, () => {
+    g.strokeStyle = color;
+    g.lineWidth = width / view.scale;
+    g.strokeRect(b.rect.cx, b.rect.cz, b.rect.w, b.rect.d);
+  });
 }

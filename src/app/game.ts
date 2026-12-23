@@ -1,6 +1,7 @@
 /** Relie simulation, rendu, interface, son et sauvegarde. Propriétaire : integrateur. */
 import { connectCamera, createAudio } from '../audio';
 import { applyOffline } from '../core/economy';
+import { graphOf } from '../core/nav';
 import { createNewGame, createSim, createWarmUp, type Sim } from '../core/sim';
 import { getMap } from '../core/world';
 import { createRenderer } from '../render';
@@ -121,6 +122,8 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
   await renderer.load((ratio) => ui.setLoading(ratio * 0.96));
   const warm = createWarmUp();
   while (!warm()) await new Promise((resolve) => setTimeout(resolve));
+  // Réseau à pied de la ville, plus de 100 ms : ici, et non au premier itinéraire.
+  graphOf(map, 'pied');
   ui.setLoading(1);
   ui.showMenu();
 

@@ -21,7 +21,7 @@ export { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight, st
  * Pour les autres modules de `src/core`. `addHeat` : seule façon de changer la jauge. `spawnEnemy` : crée une unité hors
  * équipe et l'ajoute à la mission. `roomFor` : places libres sous le plafond de 30 unités debout.
  */
-export { addHeat } from './police';
+export { addHeat, patrolOut, seenByPolice } from './police';
 export { EVENT_GRACE, removeProps } from './population';
 export { isSiteGuard } from './sites';
 export { isGuest, roomFor, spawnEnemy } from './spawn';
@@ -39,6 +39,11 @@ export { applyShakedown, checkShakedown, fairDues } from './racket';
 
 /** V4. Commissariat, tribunal, prison. `doorState` : la porte d'une maison vue de dehors. */
 export { civicLayout, doorState, enterCivic, leaveCivic } from './civics';
+/**
+ * V4. Marche en ville, pour `nav`. `walkLinks(map)` : le graphe à pied complet (trottoirs, passages piétons, ruelles, cours,
+ * portes), rendu tel quel par `graphOf(map, 'pied')`. `walkAccess(map, p)` : par quels nœuds y entrer ou en sortir.
+ */
+export { walkAccess, walkLinks } from './foot';
 
 export function getMap(): MapDef {
   return CITY;

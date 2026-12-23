@@ -15,7 +15,7 @@ import {
   applyEconomyCommand, carryOver, checkEconomyCommand, initEconomy, newFinance, newLegacy, settleMission, stepEconomy,
 } from './economy';
 import { applyJusticeCommand, checkJusticeCommand, newJustice, stepJustice } from './justice';
-import { applyNavCommand, checkNavCommand, newNav, stepNav } from './nav';
+import { applyNavCommand, checkNavCommand, newNav, retrace, stepNav } from './nav';
 import { applyNpcCommand, checkNpcCommand, newNpc, newPeople, stepNpc, stepPeople } from './npc';
 import { applyPlayerCommand, checkPlayerCommand, newPlayer, settlePlayer, stepPlayer } from './player';
 import { applyPropertyCommand, applyTenancyCommand, checkPropertyCommand, checkTenancyCommand, newEstate, stepProperty } from './property';
@@ -440,6 +440,7 @@ export function createSim(state: GameState): Sim {
   const queue: Command[] = [];
   let accumulator = 0;
   let lastEvents: GameEvent[] = [];
+  retrace(state, map);
 
   return {
     state,

@@ -5,9 +5,9 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { clockOf } from '../core/city/clock';
 import { bagSize } from '../core/player';
-import { isActive, itemById, streetAt, vehicleById } from '../core/query';
+import { isActive, itemById, vehicleById } from '../core/query';
 import type { GameState, Unit } from '../core/types';
-import { DISTRICTS, GOODS, POLICE, STREETS, TRAFFIC, VEHICLES, WEAPONS } from '../data';
+import { GOODS, POLICE, TRAFFIC, VEHICLES, WEAPONS } from '../data';
 import { Mission, policeIn } from './combat';
 import { fallOf } from './blame';
 import { hero } from './direct';
@@ -28,7 +28,8 @@ export function HeroHud() {
     <>
       <div class="coins" aria-hidden="true" />
       <section class="hud-mission leger" aria-label="Heure et police"><Watch /><Situation /></section>
-      <section class="coin leger" aria-label="Carte"><News few /><WhereAmI /><MiniMap /></section>
+      <section class="coin leger" aria-label="En ville"><News few /></section>
+      <MiniMap />
       <section class="perso" aria-label="Ton personnage"><GuideCard /><Notes /><Slots /><Sheet /></section>
       <NearHero />
       <div class="perso-centre"><Fallen /></div>
@@ -197,23 +198,6 @@ function Slots() {
   );
 }
 export const slow = (s: GameState, u: Unit): boolean => Math.abs(vehicleById(s, u.vehicleId)?.speed ?? 0) <= TRAFFIC.drive.exitMaxSpeed;
-
-/** La rue où il vient d'entrer, quelques secondes. */
-const STREET_SHOWN = 3500;
-function WhereAmI() {
-  useMission((_, s) => { const u = hero(s); return u && streetAt(store.api.map, u.pos); });
-  const u = hero(), s = store.api.getState()!;
-  const street = u && streetAt(store.api.map, u.pos);
-  const [open, setOpen] = useState(true);
-  useEffect(() => {
-    setOpen(true);
-    const timer = setTimeout(() => setOpen(false), STREET_SHOWN);
-    return () => clearTimeout(timer);
-  }, [street]);
-  if (!open || !street) return null;
-  const mine = s.streets[street].owner === 'joueur';
-  return <p class="mini-lieu" key={street}><b>{STREETS[street].name}</b><small>{DISTRICTS[STREETS[street].district].name}{mine && <span class="mieux">, à nous</span>}</small></p>;
-}
 
 function Fallen() {
   const m = useMission((x, s) => { const u = hero(s); return `${u?.life}${Math.ceil(u?.downTimeLeft ?? -1)}${team(x).filter(isActive).length}`; });

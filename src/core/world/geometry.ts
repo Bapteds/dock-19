@@ -55,6 +55,8 @@ interface Grid {
   zone: Int32Array;
   labels: number;
 }
+/** Ce qu'il faut pour suivre une ligne droite : 0 = case libre. */
+export type Floor = Pick<Grid, 'w' | 'd' | 'cells'>;
 let cached: Grid | null = null;
 /** Carte nue, calculée une fois. */
 let baseMap: MapDef | null = null;
@@ -404,7 +406,7 @@ function aStar(g: Grid, start: number, goal: number, limit = Infinity): boolean 
  * `ends` : les cases de départ et d'arrivée comptent aussi. Un passage exact par un coin est bloqué
  * si les deux cases voisines bloquent (`strict` : si une seule bloque).
  */
-function trace(g: Grid, ax: number, az: number, bx: number, bz: number, min: number, ends: boolean, strict: boolean): number {
+function trace(g: Floor, ax: number, az: number, bx: number, bz: number, min: number, ends: boolean, strict: boolean): number {
   const { w, d, cells } = g;
   let x = Math.floor(ax), z = Math.floor(az);
   const ex = Math.floor(bx), ez = Math.floor(bz);
@@ -437,7 +439,7 @@ function trace(g: Grid, ax: number, az: number, bx: number, bz: number, min: num
 }
 
 /** Un homme peut marcher tout droit de a à b. */
-function walkableLine(g: Grid, ax: number, az: number, bx: number, bz: number): boolean {
+export function walkableLine(g: Floor, ax: number, az: number, bx: number, bz: number): boolean {
   const len = Math.hypot(bx - ax, bz - az);
   if (len < EPS) return true;
   const ox = (-(bz - az) / len) * BODY_RADIUS, oz = ((bx - ax) / len) * BODY_RADIUS;

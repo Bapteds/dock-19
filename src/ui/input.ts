@@ -11,6 +11,7 @@ import { createDirect, hero } from './direct';
 import { actionFor, learnKey, readLayout } from './keyboard';
 import { ORDERS, intentAt, orderAt, recenter, select, selectAll, selectIndex, triggerOrder, type PendingId } from './orders';
 import { placeAt, sendTo } from './places';
+import { mapKey, mapKeyUp, mapOpening, setMap } from './map';
 import { panels, store, type PanelId } from './store';
 import { openPauseMenu } from './menu';
 
@@ -195,7 +196,7 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
   }, { signal: abort.signal, passive: false });
 
   addEventListener('blur', () => held.clear(), on);
-  addEventListener('keyup', (e) => held.delete(e.code), on);
+  addEventListener('keyup', (e) => { held.delete(e.code); mapKeyUp(e.code); }, on);
   addEventListener('keydown', (e) => {
     learnKey(e);
     if (!inGame() || store.local.modals.length || phase() === 'bilan') return;
@@ -203,6 +204,9 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
     if (focus instanceof HTMLInputElement) return;
     const outing = hero() !== null;
     if (outing && !direct.track(e)) return;
+    // La grande carte ouverte a ses touches : rien ne bouge dessous.
+    if (store.local.mapOpen && !e.ctrlKey && !e.metaKey && !e.altKey && mapKey(e)) return;
+    if (actionFor(e) === 'mini_carte' && !e.repeat && !(e.ctrlKey || e.metaKey || e.altKey)) { toggleMini(); return; }
     if (outing && view.control === 'direct' && !store.local.mapOpen) {
       const action = direct.keydown(e);
       if (action === 'pause') togglePause();
@@ -314,15 +318,21 @@ const MISSED: Record<PendingId, string> = {
 
 export function toggleMap(): void {
   const open = !store.local.mapOpen;
+  if (open) mapOpening();
   store.sound(open ? 'ouvre' : 'ferme');
   store.set({ mapOpen: open });
-  // En ville avec le personnage, le jeu attend : on ne lit pas une carte en pleine rue.
-  if (open && hero()) store.holdPause(); else store.dropPause();
+  // En ville, le jeu attend, sauf réglage contraire. À la planque, rien ne presse : le temps continue.
+  if (open && store.api.getState()?.phase === 'mission' && store.api.settings.map.pause) store.holdPause(); else store.dropPause();
+}
+export function toggleMini(): void {
+  const { hidden } = store.api.settings.map;
+  store.sound(hidden ? 'ouvre' : 'ferme');
+  setMap({ hidden: !hidden });
 }
 export function togglePause(): void {
   const state = store.api.getState();
   if (!state || state.phase === 'bilan') return;
-  if (store.local.mapOpen && hero()) { toggleMap(); return; }
+  if (store.local.mapOpen && state.phase === 'mission') { toggleMap(); return; }
   store.sound(state.time.paused ? 'ferme' : 'ouvre');
   store.dispatch({ type: 'set_paused', paused: !state.time.paused });
 }

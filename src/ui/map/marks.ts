@@ -1,0 +1,164 @@
+/** Symboles des cartes : dessinés une fois dans une petite image, puis recopiés. Seule la flèche du joueur est dorée. */
+import { glyph } from '../glyphs';
+import type { IconId } from '../icons';
+import { C } from './base';
+
+export type Shape = 'rond' | 'triangle' | 'carre' | 'auto' | 'barre' | 'losange' | 'icone' | 'alerte' | 'drapeau' | 'repere';
+export interface Look {
+  shape: Shape; color: string;
+  icon?: IconId; text?: string; size?: number; hollow?: boolean;
+  /** Le tour seul : ce qui est dessiné dessous reste lisible. */
+  ring?: boolean;
+}
+type G = CanvasRenderingContext2D;
+export const FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
+/** Demi-côté d'un symbole, en pixels d'écran avant `u`. */
+export const HALF = 13;
+
+const sprites = new Map<string, HTMLCanvasElement>();
+export function dpr(): number { return Math.min(2, devicePixelRatio || 1); }
+/** `turn` : angle de l'avant sur la carte, 0 = vers le haut, pour une voiture ou un barrage. `ratio` : temps restant, en arc. */
+export function mark(g: G, b: Look, x: number, y: number, u: number, turn = 0, ratio?: number): void {
+  const key = `${b.shape}${b.color}${b.icon ?? ''}${b.text ?? ''}${b.size ?? 1}${b.hollow ? 'h' : ''}${b.ring ? 'r' : ''}|${u.toFixed(2)}|${dpr()}`;
+  const half = HALF * u * Math.max(1, b.size ?? 1) * (b.shape === 'drapeau' ? 1.3 : 1);
+  let s = sprites.get(key);
+  if (!s) {
+    s = document.createElement('canvas');
+    s.width = s.height = Math.ceil(half * 2 * dpr());
+    const c = s.getContext('2d')!;
+    c.scale(s.width / (half * 2), s.width / (half * 2));
+    c.translate(half, half);
+    // L'icône se décode après coup : on la redemande au prochain dessin.
+    if (paint(c, b, u)) { if (sprites.size > 400) sprites.clear(); sprites.set(key, s); }
+  }
+  if (turn) {
+    g.save();
+    g.translate(x, y);
+    g.rotate(turn);
+    g.drawImage(s, -half, -half, half * 2, half * 2);
+    g.restore();
+  } else g.drawImage(s, x - half, y - half, half * 2, half * 2);
+  if (ratio === undefined) return;
+  g.strokeStyle = b.color;
+  g.lineWidth = 2 * u;
+  g.beginPath();
+  g.arc(x, y, 7.4 * u, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, Math.max(0, ratio)));
+  g.stroke();
+}
+/** Faux si une icône n'est pas encore prête. */
+function paint(g: G, b: Look, u: number): boolean {
+  const r = 5 * u * (b.size ?? 1);
+  let ready = true;
+  g.lineJoin = 'round';
+  g.fillStyle = b.hollow ? C.noir : b.color;
+  g.strokeStyle = b.hollow ? b.color : C.noir;
+  g.lineWidth = 1.5 * u;
+  const shape = (...points: [number, number][]) => {
+    g.beginPath();
+    points.forEach(([px, py], i) => (i ? g.lineTo(px * r, py * r) : g.moveTo(px * r, py * r)));
+    g.closePath();
+    g.stroke();
+    g.fill();
+    if (b.hollow) g.stroke();
+  };
+  const disc = (radius: number) => { g.beginPath(); g.arc(0, 0, radius, 0, Math.PI * 2); };
+  const stamp = (icon: IconId, color: string, size: number) => {
+    const image = glyph(icon, color);
+    if (image) g.drawImage(image, -size / 2, -size / 2, size, size); else ready = false;
+  };
+  switch (b.shape) {
+    case 'rond': disc(r); g.stroke(); if (!b.ring) g.fill(); if (b.hollow) g.stroke(); break;
+    case 'triangle': shape([0, -1.1], [1.05, 0.85], [-1.05, 0.85]); break;
+    case 'carre': shape([-0.85, -0.85], [0.85, -0.85], [0.85, 0.85], [-0.85, 0.85]); break;
+    case 'losange': shape([0, -1.3], [1.15, 0], [0, 1.3], [-1.15, 0]); break;
+    case 'barre': shape([-1.6, -0.4], [1.6, -0.4], [1.6, 0.4], [-1.6, 0.4]); break;
+    // Un capot arrondi : la pointe reste à la flèche du joueur.
+    case 'auto': shape([-0.75, 1.4], [0.75, 1.4], [0.75, -0.8], [0.45, -1.4], [-0.45, -1.4], [-0.75, -0.8]); break;
+    case 'drapeau': shape([-0.2, 0], [-0.2, -2.5], [1.8, -1.8], [0.2, -1.1], [0.2, 0]); break;
+    // Repère du joueur : une goutte qui montre le point exact.
+    case 'repere':
+      g.beginPath();
+      g.arc(0, -r * 0.55, r * 1.45, Math.PI * 0.8, Math.PI * 2.2);
+      g.lineTo(0, r * 1.9);
+      g.closePath();
+      g.fillStyle = b.color;
+      g.strokeStyle = C.noir;
+      g.stroke();
+      g.fill();
+      g.translate(0, -r * 0.55);
+      if (b.icon) stamp(b.icon, C.noir, r * 1.9);
+      break;
+    case 'icone': {
+      const side = 15 * u * (b.size ?? 1);
+      g.fillStyle = C.noir;
+      g.strokeStyle = b.color;
+      g.lineWidth = u;
+      g.beginPath();
+      g.roundRect(-side / 2, -side / 2, side, side, 2.5 * u);
+      g.fill();
+      g.stroke();
+      stamp(b.icon!, b.color, side * 0.78);
+      break;
+    }
+    case 'alerte': disc(8.6 * u); g.fillStyle = C.noir; g.fill(); break;
+  }
+  const text = b.shape === 'alerte' ? '!' : b.text;
+  if (text) {
+    g.fillStyle = b.shape === 'alerte' ? b.color : C.noir;
+    g.font = `700 ${(b.shape === 'alerte' ? 12 : 10.5) * u}px ${FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillText(text, 0, 0.6 * u);
+  }
+  return ready;
+}
+
+/** La flèche du joueur : or, contour clair, ombre nette. `turn` : angle sur la carte. */
+export function arrow(g: G, x: number, y: number, u: number, turn: number): void {
+  g.save();
+  g.translate(x, y);
+  g.rotate(turn);
+  g.scale(u, u);
+  g.beginPath();
+  g.moveTo(0, -12.5);
+  g.lineTo(9, 9.5);
+  g.lineTo(0, 5);
+  g.lineTo(-9, 9.5);
+  g.closePath();
+  g.lineJoin = 'round';
+  g.strokeStyle = 'rgb(6 7 10 / .8)';
+  g.lineWidth = 7;
+  g.stroke();
+  g.strokeStyle = C.contour;
+  g.lineWidth = 3.6;
+  g.stroke();
+  g.fillStyle = C.toi;
+  g.fill();
+  g.restore();
+}
+/** Texte à contour sombre, lisible sur tout. */
+export function label(g: G, text: string, x: number, y: number, size: number, color: string = C.texte, align: CanvasTextAlign = 'center', weight = 600): void {
+  g.font = `${weight} ${size}px ${FONT}`;
+  g.textAlign = align;
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = size * 0.28;
+  g.strokeStyle = 'rgb(8 9 13 / .88)';
+  g.strokeText(text, x, y);
+  g.fillStyle = color;
+  g.fillText(text, x, y);
+}
+/** Largeur d'un texte, mesurée une fois. */
+const widths = new Map<string, number>();
+export function widthOf(g: G, text: string, size: number, weight = 600): number {
+  const key = `${weight}|${text}`;
+  let w = widths.get(key);
+  if (w === undefined) {
+    // Tant que la police n'est pas là, la mesure serait fausse.
+    if (!document.fonts.check(`${weight} 20px "Barlow Condensed"`)) return text.length * size * 0.42;
+    g.font = `${weight} 100px ${FONT}`;
+    if (widths.size > 600) widths.clear();
+    widths.set(key, (w = g.measureText(text).width / 100));
+  }
+  return w * size;
+}

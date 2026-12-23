@@ -10,6 +10,7 @@ import { SaveError, type SaveInfo } from '../save';
 import { Icon } from './icons';
 import { Amounts, Button, Purses, confirmModal } from './parts';
 import { hero } from './direct';
+import { MapOptions } from './map';
 import { actionFor, keyLabel, keyLabels, keyName, keyNames, learnKey, moveLabel } from './keyboard';
 import { ORDERS } from './orders';
 import { SCALE_NAMES, applyScale } from './scale';
@@ -167,6 +168,7 @@ function SettingsBody() {
       <div class="choix"><span>Taille de l'interface</span>
         {UI_SCALES.map((x) => <Button key={x} pressed={settings.uiScale === x} onClick={() => { applyScale(x); set({ uiScale: x }); }}>{SCALE_NAMES[x]}</Button>)}
       </div>
+      <MapOptions />
       <div class="choix"><span>Qualité d'image</span>
         <Button pressed={settings.quality === 'basse'} onClick={() => set({ quality: 'basse' })}>Basse</Button>
         <Button pressed={settings.quality === 'haute'} onClick={() => set({ quality: 'haute' })}>Haute</Button>
@@ -211,7 +213,8 @@ function HeroHelp() {
         [[k('sac')], 'Ton sac et ta tenue'],
         [[k('masque')], 'Mettre ou ôter la cagoule'],
         [[k('rendre')], 'Te rendre à la police'],
-        [keyLabels('carte'), 'La carte et tes équipes : le jeu attend'],
+        [keyLabels('carte'), 'La carte : clic droit pour un itinéraire, clic pour le détail'],
+        [[k('mini_carte')], 'Montrer ou cacher la mini-carte'],
         [[k('pause')], 'Pause : les ordres reviennent, avec leurs touches'],
         [['Échap'], 'Menu'],
       ]} />
@@ -270,7 +273,7 @@ const GROUPS: { name: string; ids: KeyAction[] }[] = [
   { name: 'Agir', ids: ['agir', 'autre', 'recharger', 'accessoire', 'soin', 'arme_1', 'arme_2', 'arme_3', 'arme_4'] },
   { name: 'Toi', ids: ['sac', 'masque', 'rendre'] },
   { name: 'Tes hommes', ids: ['suivre', 'tenir', 'attaquer', 'repli'] },
-  { name: 'Vue et jeu', ids: ['camera_gauche', 'camera_droite', 'carte', 'pause'] },
+  { name: 'Vue et jeu', ids: ['camera_gauche', 'camera_droite', 'carte', 'mini_carte', 'pause'] },
 ];
 /** Touches du système, du navigateur, ou du menu : jamais à nous. */
 const FORBIDDEN = /^(Escape|Meta|Alt|CapsLock|ContextMenu|Fn|F\d+|OS|Unidentified|NumLock|ScrollLock|Pause|PrintScreen)/;
@@ -291,7 +294,7 @@ function KeysBody() {
       learnKey(e);
       if (e.code === 'Escape') { setWaiting(null); setNote(''); return; }
       if (!e.code || FORBIDDEN.test(e.code)) { store.sound('refus'); setNote('Cette touche est réservée. Essaie une autre.'); return; }
-      if ((waiting === 'pause' || waiting === 'carte') && inOrders(e.code)) { store.sound('refus'); setNote(`${keyName(e.code)} sert déjà aux ordres. Essaie une autre.`); return; }
+      if ((waiting === 'pause' || waiting === 'carte' || waiting === 'mini_carte') && inOrders(e.code)) { store.sound('refus'); setNote(`${keyName(e.code)} sert déjà aux ordres. Essaie une autre.`); return; }
       const before = actionFor(e);
       const next = rebind(store.api.settings.keys, waiting, e.code);
       store.api.updateSettings({ keys: next });

@@ -28,9 +28,9 @@ type StartCommand = Extract<WorldCommand, { type: 'start_mission' }>;
 
 export function scheduleAttack(ctx: SimContext, streetId: StreetId, delay: number): void {
   const { state } = ctx;
-  const gap = MISSIONS.defense.warning;
+  const gap = MISSIONS.defense.minGap;
   let at = state.time.now + delay * attackDelayMult(state, streetId);
-  // Deux assauts ne se chevauchent pas : on doit pouvoir défendre chaque rue.
+  // Deux assauts restent espacés : on doit pouvoir défendre chaque rue, et souffler entre deux.
   for (let i = 0; i < ctx.map.streetIds.length; i++) {
     for (const other of ctx.map.streetIds) {
       const attack = state.streets[other].attack;

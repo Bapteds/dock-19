@@ -167,7 +167,10 @@ export interface MissionsData {
   braquage: { name: string; cooldown: number; influence: number; gang: SquadData; clerkAlarmDelay: number };
   prise: { name: string; holdTime: number };
   defense: {
-    name: string; warning: number; interval: Range; firstDelay: number; waves: number;
+    name: string; warning: number; interval: Range; firstDelay: number;
+    /** Secondes au moins entre deux contre-attaques, toutes rues confondues. */
+    minGap: number;
+    waves: number;
     waveInterval: number; waveSizeMult: number; influence: number;
   };
   /** Ville ouverte. Distances en mètres, durées en secondes. */
@@ -250,6 +253,8 @@ export interface GangData {
   groupRadius: number;
   /** Multiplie la distance de combat recherchée. */
   preferredRangeMult: number;
+  /** Le chef se retire derrière sa fumée à cette part de sa vie. Absent : jamais. */
+  bossSmokeAt?: number;
   /** Remplace les valeurs de `ai.json`. */
   ai: Partial<Pick<AiData, 'flankChance' | 'suppressChance' | 'retreatHpFraction' | 'molotovChance' | 'gangBreakThreshold'>>;
 }

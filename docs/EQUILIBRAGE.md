@@ -68,3 +68,21 @@ Victoires, vrai moteur, 200 à 240 parties par case, sur des graines non utilis�
 3. **Rush trop rentable** : `combat.json`, `hit.targetCrouched` (-0,1). Plus bas, il protège qui est à l'abri, donc punit la charge. `ai.awarenessPerSecond` la punit aussi, mais gêne tout le monde.
 4. **Police trop présente en prise de rue** : `police.json`, `heat.shot` (0,32). Elle pèse sur les combats longs, donc sur le joueur prudent.
 5. **Progression trop lente** : `loot.json`, `coffre_fort`, puis `braquage.cooldown` (120 s) et `recruits.costBase` (240).
+
+# Équilibrage de la V2
+Robot à couvert, qui soigne et lance ses molotovs, sans aide ni téléportation, départ du relais le plus proche. 160 parties par case sur des graines non utilisées pour régler, marge d'environ 8 points. Avant / après.
+
+| Rue, en ville | Équipe moyenne, niveau 8 | Bien équipée, niveau 10 | Faible, niveau 5 | Bien équipée, en fonçant |
+|---|---|---|---|---|
+| Gare, Chef de bande | 95 / 76 % | 100 / 97 % | 66 / 23 % | 79 / 62 % |
+| Conteneurs, Contremaître | 49 / 48 % | 76 / 74 % | 3 / 3 % | 37 / 37 % |
+| Casino, Parrain | 1 / 16 % | 9 / 57 % | 0 / 4 % | 3 / 29 % |
+| Quai (5 hommes, niveau 7) | 70 / 62 % | | | |
+| Docks | 62 / 72 % | | | |
+| Boulevard | 85 / 77 % | | | |
+| Marché | 48 / 66 % | | | |
+
+- `watch` règle une rue en ville sans toucher au menu. Mais les guetteurs du Moulin s'entendent depuis les Acacias : un troisième y fait perdre 15 à 20 points. En laisser deux.
+- Une prise gagnée dure 21 à 27 s, car la zone se tient 20 s. Des hommes en plus font des blessés, pas de la durée.
+- Police niveau 3, équipe de 4 à pied : fuir dès l'annonce ou en voiture sauve l'équipe ; fuir en la voyant, 39 à 100 % selon le lieu ; rester, moins de 20 %.
+- Entrepôt : aucun garde ne se bat si la rue des Docks est tenue (défaut de code, à corriger dans `ai/gang.ts`).

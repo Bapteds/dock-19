@@ -19,8 +19,6 @@ import { findPath } from '../world';
 const GUARD_RADIUS = 4;
 /** Part de la meute à rassembler avant le bond suivant. */
 const PACK_SHARE = 0.6;
-/** Le chef de la Famille se retire derrière sa fumée à cette part de sa vie. */
-const SMOKE_AT = 0.5;
 
 export const isForeman = (u: Unit): boolean => u.enemy === 'contremaitre';
 export const isGodfather = (u: Unit): boolean => u.enemy === 'capo';
@@ -232,7 +230,7 @@ export const bodyguard: Tactic = (s) => {
 export const godfather: Tactic = (s) => {
   const { b, u, target, focus, near, spots, threats } = s;
   const { memo } = u.ai;
-  if (u.hp <= u.stats.maxHp * SMOKE_AT && u.accessory === 'fumigene' && u.accessoryUses > 0 && memo.fume !== true) {
+  if (u.hp <= u.stats.maxHp * (GANGS[u.gang!].bossSmokeAt ?? 0) && u.accessory === 'fumigene' && u.accessoryUses > 0 && memo.fume !== true) {
     if (u.order?.type === 'lancer') return true;
     if (typeof memo.fumeA !== 'number') {
       const reach = Math.min(near / 2, GEAR.accessories.fumigene.throwRange / 2);

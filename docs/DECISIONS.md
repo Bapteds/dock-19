@@ -97,3 +97,11 @@
 - Police niveau 3 ouverte (`maxLevel` 3).
 - Fourgon blindé : une voiture en travers compte comme barrage même décalée de 3,6 m.
 - Les hommes d'un événement restent 15 s après le départ de l'équipe.
+
+## V2, équilibrage et passe visuelle
+- Le Quai s'ouvre avec « Tenir bon », le Boulevard avec la première rue du Port ; les parties existantes les gardent.
+- Six minutes au moins entre deux contre-attaques. Police 3 : 2 tireurs et 2 boucliers.
+- Casino allégé (6 hommes et un seul renfort), Parrain à 220 PV, fumée à 75 % de sa vie.
+- Le Moulin garde deux guetteurs : un troisième s'entend depuis les Acacias et durcit la première rue.
+- La durée de tenue d'une rue reste à 20 s partout : les prises sont courtes mais coûtent déjà du sang.
+- Un conseil à l'écran attend le calme : il ne s'ouvre ni pendant une action ni pendant une alerte.

@@ -46,7 +46,7 @@ export function readDeeds(ctx: SimContext): void {
         if (e.faction === 'civil' && isTeam(e.attackerId) && once(`blesse_${e.unitId}`)) addReputation(ctx, districtAt(map, e.pos), reputation.civilianHurt, 'civil_blesse');
         break;
       case 'unit_died':
-        if (e.faction === 'civil' && isTeam(e.killerId) && once(`mort_${e.unitId}`)) addReputation(ctx, districtAt(map, e.pos), reputation.civilianKilled, 'civil_blesse');
+        if (e.faction === 'civil' && e.killerFaction === 'equipe' && once(`mort_${e.unitId}`)) addReputation(ctx, districtAt(map, e.pos), reputation.civilianKilled, 'civil_blesse');
         break;
       case 'unit_down': {
         const enemy = unitById(state, e.unitId)?.enemy;

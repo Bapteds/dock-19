@@ -2,7 +2,7 @@
 import { NPC } from '../../data';
 import { walkersNear } from '../crowd';
 import { angleDelta, distance, headingTo, inRect, isActive, newId, streetAt } from '../query';
-import type { Body, EntityId, GameState, MissionState, SimContext, Unit, Vec2 } from '../types';
+import type { Body, EntityId, Faction, GameState, MissionState, SimContext, Unit, Vec2 } from '../types';
 import { lineOfSight, spawnEnemy } from '../world';
 import { num, type Scene } from './common';
 
@@ -33,19 +33,19 @@ function forget(state: GameState, body: Body): void {
 /** Découvert : `world` fait monter la recherche, `crowd` la peur et la réputation. */
 function found(ctx: SimContext, body: Body): void {
   const { state } = ctx;
-  if (state.npc.memo[known(body.id)] !== true) ctx.emit({ type: 'body_found', bodyId: body.id, pos: { ...body.pos }, byPlayer: body.byPlayer });
+  if (state.npc.memo[known(body.id)] !== true) ctx.emit({ type: 'body_found', bodyId: body.id, pos: { ...body.pos }, byPlayer: body.byPlayer, byOther: body.byOther === true });
   if (state.player.bodyId === body.id) state.npc.memo[known(body.id)] = true;
   else forget(state, body);
 }
 
-/** Un civil vient de mourir. `byPlayer` : de la main du personnage ou de l'un de ses hommes. */
-export function addBody(s: Scene, u: Unit, killerId: EntityId | null): void {
+/** Un civil vient de mourir. `byPlayer` : de la main du personnage ou de l'un de ses hommes. `killer` null : coupable inconnu. */
+export function addBody(s: Scene, u: Unit, killer: Faction | null): void {
   const { ctx, npc } = s;
   if (npc.bodies.some((b) => b.unitId === u.id)) return;
   const home = ctx.map.homes.find((h) => inRect(u.pos, h.interior));
   const body: Body = {
     id: newId(ctx.state), unitId: u.id, name: u.name, model: u.model, pos: { ...u.pos }, homeId: home?.id ?? null, vehicleId: null,
-    byPlayer: s.byId.get(killerId ?? -Infinity)?.faction === 'equipe', diedAt: s.now,
+    byPlayer: killer === 'equipe', ...(killer !== null && killer !== 'equipe' ? { byOther: true as const } : {}), diedAt: s.now,
   };
   npc.bodies.push(body);
   schedule(ctx, body);
@@ -118,7 +118,8 @@ export function stepBodies(ctx: SimContext, mission: MissionState | null, onFoun
         if (!unit) stage(ctx, mission, body);
         const finder = finderOf(ctx, mission, body);
         if (finder !== null) {
-          onFound(finder, body);
+          // Victime d'un autre : personne n'appelle contre le personnage.
+          if (!body.byOther) onFound(finder, body);
           found(ctx, body);
         }
         continue;

@@ -1,4 +1,5 @@
 /** Ce qui le tient loin de la rue : l'hôpital, l'arrestation et son choix, la prison. */
+import { isManAvailable } from '../core/economy';
 import { sentenceOf } from '../core/player';
 import { itemById } from '../core/query';
 import type { EntityId, GameState, PlayerStatus } from '../core/types';
@@ -13,8 +14,8 @@ import { clock, itemData, many, money } from './text';
 let inHand: { id: EntityId; name: string } | null = null;
 /** Objets de son sac, vus en ville : à l'hôpital, `player` les a rangés dans la cachette. */
 let carried: EntityId[] = [];
-/** Hommes sortis avec lui : ceux qui manquent à l'appel après sa chute sont morts. */
-let went: { id: EntityId; name: string }[] = [];
+/** Hommes sortis avec lui. `home` : rentré debout avant sa chute. Ceux qui manquent à l'appel ensuite étaient déjà morts. */
+let went: { id: EntityId; name: string; home: boolean }[] = [];
 /** D'où il sort : l'annonce de sa liberté arrive quand il n'y est déjà plus. */
 let from: PlayerStatus['kind'] = 'libre';
 export const cameFrom = (): PlayerStatus['kind'] => from;
@@ -25,7 +26,7 @@ export function watchStatus(s: GameState): void {
   if (s.phase !== 'mission' || !s.mission?.sortie?.player) return;
   const item = itemById(s, s.player.weapons[s.player.slot]);
   carried = s.player.bag.map((g) => g.id);
-  went = s.mission.units.flatMap((u) => (u.faction === 'equipe' && u.manId !== null && s.men.some((m) => m.id === u.manId) ? [{ id: u.manId, name: u.name }] : []));
+  went = s.mission.units.flatMap((u) => (u.faction === 'equipe' && u.manId !== null && s.men.some((m) => m.id === u.manId) ? [{ id: u.manId, name: u.name, home: u.life === 'parti' && u.hp > 0 }] : []));
   inHand = item && { id: item.id, name: itemData(item.base).name };
 }
 
@@ -44,12 +45,25 @@ function Left() {
   const s = useGame((x) => Math.ceil(awayLeft(x) ?? 0));
   return <b class="chiffre">{clock(awayLeft(s) ?? 0)}</b>;
 }
+/** Le sort de ceux qui étaient avec lui, vivants puis morts. `bad` : indisponible. */
+function crewFate(s: GameState): { alive: { text: string; bad: boolean }[]; dead: string[] } {
+  const firsts = went.map((w) => w.name.split(' ')[0]!), short = (w: { name: string }) => (firsts.filter((f) => f === w.name.split(' ')[0]).length > 1 ? w.name : w.name.split(' ')[0]!);
+  const dead: string[] = [], grave: string[] = [], hurtFled: string[] = [], fled: string[] = [];
+  for (const w of went) {
+    const man = s.men.find((m) => m.id === w.id);
+    if (!man) dead.push(short(w));
+    else if (man.injury?.severity === 'grave') grave.push(short(w));
+    else if (!w.home) (man.injury ? hurtFled : fled).push(short(w));
+  }
+  const say = (names: string[], one: string, all: string, bad = false) => (names.length ? [{ text: `${names.join(', ')} : ${names.length > 1 ? all : one}`, bad }] : []);
+  return { alive: [...say(grave, 'gravement blessé', 'gravement blessés', true), ...say(hurtFled, 'enfui, blessé', 'enfuis, blessés'), ...say(fled, 'enfui', 'enfuis')], dead };
+}
 export function openHospital(lost: number): void {
   const s = store.api.getState()!;
   const gun = inHand && !s.player.weapons.includes(inHand.id) ? inHand : null;
   // Seulement ce qui est vraiment dans la cachette.
   const safe = s.finance.goods.filter((g) => carried.includes(g.id)).length, fall = fallOf(s);
-  const dead = went.filter((w) => !s.men.some((m) => m.id === w.id)).map((w) => w.name);
+  const { alive, dead } = crewFate(s);
   store.openModal({
     title: 'Réveil à l\'hôpital',
     body: () => (
@@ -58,12 +72,13 @@ export function openHospital(lost: number): void {
         <ul class="faits">
           {lost >= 1 && <li><Icon id="argent" />Argent sale sur toi<em>−{money(lost)}</em></li>}
           {gun && <li><Icon id="alerte" />Arme en main<em>{gun.name}, perdu</em></li>}
-          {dead.length > 0 && <li><Icon id="mort" /><span class="grandit">{dead.length > 1 ? 'Morts' : 'Mort'}</span><em>{dead.join(', ')}</em></li>}
+          {alive.length > 0 && <li><Icon id="hommes" />Tes hommes<em class="sort">{alive.map((a) => <span key={a.text} class={a.bad ? '' : 'sauf'}>{a.text}</span>)}</em></li>}
+          {dead.length > 0 && <li><Icon id="mort" /><span class="grandit">{dead.length > 1 ? 'Morts' : 'Mort'} avant ta chute</span><em>{dead.join(', ')}</em></li>}
           {safe > 0 && <li class="victoire"><Icon id="stock" />Ton sac est à l'abri<em>{many(safe, 'objet')}</em></li>}
-          {lost < 1 && !gun && !safe && !dead.length && <li><Icon id="valide" />Tu n'avais rien à perdre</li>}
+          {lost < 1 && !gun && !safe && !dead.length && !alive.some((a) => a.bad) && <li><Icon id="valide" />Tu n'avais rien à perdre</li>}
           <li><Icon id="horloge" />Tu peux ressortir dans<span class="faits-temps"><Left /></span></li>
         </ul>
-        <p class="doux hopital-suite">La planque est intacte. En attendant, tes hommes peuvent travailler.</p>
+        <p class="doux hopital-suite">La planque est intacte.{s.men.some((m) => isManAvailable(s, m.id)) ? ' En attendant, tes hommes peuvent travailler.' : ''}</p>
         <div class="actions"><Button kind="plein" autoFocus onClick={() => store.closeModal()}>Retour à la planque</Button></div>
       </>
     ),

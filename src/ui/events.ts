@@ -1,6 +1,6 @@
 /** Ce que le joueur doit apprendre des événements de la partie : annonces, messages, répliques. */
 import type { BarkId, GameEvent, GameState, HomeFact, LootDrop } from '../core/types';
-import { manById, unitById } from '../core/query';
+import { isChiefDown, manById, unitById } from '../core/query';
 import { homeFacts } from '../core/world';
 import { PLAYER_ID } from '../core/types';
 import { alertCause, isAttacked, isWarning, noteFall } from './blame';
@@ -163,7 +163,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         const unit = mine(e.unitId);
         // Le sien s'affiche au centre, avec le décompte.
         if (unit?.manId === PLAYER_ID) noteFall(events, i, state);
-        if (unit && unit.manId !== PLAYER_ID) store.announce(`${unit.name} est à terre`, 'Soigne-le ou porte-le avant la fin du décompte', 'accent', 3);
+        if (unit && unit.manId !== PLAYER_ID) store.announce(`${unit.name} est à terre`, isChiefDown(state) ? '' : 'Soigne-le ou porte-le avant la fin du décompte', 'accent', 3);
         break;
       }
       case 'unit_died': {

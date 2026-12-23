@@ -79,7 +79,7 @@ function readEvents(s: Scene): void {
           npc.memo[away(residentId)] = true;
           npc.grudges = npc.grudges.filter((g) => g.residentId !== residentId);
         }
-        addBody(s, u, e.killerId);
+        addBody(s, u, e.killerFaction);
         break;
       }
       case 'home_left':

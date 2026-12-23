@@ -171,3 +171,7 @@
 - Hors combat, « Prendre » passe avant « Sortir par la fenêtre » devant un meuble ouvert. 8 meubles sur 292, collés à une fenêtre, se fouillent par T.
 - La taille d'interface « grande » peut dépasser 5 % de l'écran : c'est le choix du joueur.
 - Laissé : voitures parfois bloquées derrière une épave en balade V2 (défaut ancien), prix de l'avocat fixe quel que soit le rang, commerçant immobile pendant une menace, calcul de la part sale au retour d'absence fait par l'interface.
+
+## V3, corrections après l'accord de Baptiste
+- Quand le chef tombe, plus aucun de ses hommes ne meurt : le compte à rebours de ceux qui sont à terre s'arrête, et reprend s'il est relevé. Un mort d'avant sa chute reste mort, et le chef ne compte plus comme un allié mort dans la loyauté. Abandon par un chef debout, arrestation, balade V2, missions du menu et à distance : inchangés.
+- Le coupable d'un meurtre de civil est noté au moment du coup (camp compris) : il peut quitter la carte ensuite. Un corps dû à la police, au gang ou à un civil ne coûte rien au joueur ; un corps sans coupable connu garde sa règle (+25 de recherche).

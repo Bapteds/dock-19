@@ -52,9 +52,9 @@ export function createUnit(ctx: SimContext, spec: UnitSpec): Unit {
  * Blessure venue d'ailleurs que d'une arme : voiture, explosion, choc. Pour `traffic`. L'armure ne compte pas.
  * Émet `unit_hit`, puis `unit_down` ou `unit_died`. `attackerId` : le conducteur, pour l'expérience et la jauge.
  */
-export function hurt(ctx: SimContext, unit: Unit, damage: number, attackerId: EntityId | null, part: BodyPart = 'jambe'): void {
+export function hurt(ctx: SimContext, unit: Unit, damage: number, attackerId: EntityId | null, part: BodyPart = 'jambe', side: Faction | null = null): void {
   const { mission } = ctx.state;
-  if (mission) damageUnit(ctx, mission, unit, damage, part, attackerId, COMBAT.stress.hitTaken);
+  if (mission) damageUnit(ctx, mission, unit, damage, part, attackerId, COMBAT.stress.hitTaken, side);
 }
 
 /** Un pas : ordres, déplacements, tirs, mêlée, feu, soin, stress, saignement, mises à terre, visibilité. */

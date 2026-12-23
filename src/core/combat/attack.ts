@@ -5,7 +5,7 @@ import { angleDelta, areHostile, cellCenter, headingTo, newId, vehicleById } fro
 import { damageVehicle } from '../traffic';
 import { stopsShot } from '../world';
 import type { AccessoryId, BodyPart, MissionState, ShotImpact, SimContext, Unit, Vec2, Vehicle, WeaponId } from '../types';
-import { addWound, damageUnit, suppressAround } from './health';
+import { addWound, damageUnit, noteBleed, suppressAround } from './health';
 import { hasWeaponUnique, maxRange, piercing, type HitDetail } from './hit';
 import { pathTo, pickCell, turnTo } from './move';
 import { clearAct, mem, setAct, weaponOf } from './state';
@@ -106,7 +106,9 @@ function swing(ctx: SimContext, m: MissionState, u: Unit, t: Unit, h: HitDetail)
   });
   suppressAround(ctx, m, u, t.pos.x, t.pos.z, suppressionOf(u, w), hit ? t.id : null);
   if (hit) {
-    addWound(t, part, part === 'torse' && ctx.rng.chance(w.bleedChance));
+    const bleeds = part === 'torse' && ctx.rng.chance(w.bleedChance);
+    addWound(t, part, bleeds);
+    if (bleeds) noteBleed(t, u);
     damageUnit(ctx, m, t, damage, part, u.id, COMBAT.stress.hitTaken + suppressionOf(u, w));
   }
 }
@@ -181,6 +183,7 @@ export function shoot(
     for (let i = 0; i < v.bleeds; i++) {
       v.unit.bleeding = Math.min(COMBAT.wounds.bleedMax, v.unit.bleeding + COMBAT.wounds.bleedPerWound);
     }
+    if (v.bleeds) noteBleed(v.unit, u);
     damageUnit(ctx, m, v.unit, v.damage, v.part, u.id,
       COMBAT.stress.hitTaken * (v.unit.id === flankedId ? COMBAT.stress.flankedMult : 1));
   }

@@ -32,6 +32,10 @@ Relevés par les agents de la vague 3, repris un par un en vague 4. Coché : fai
 - [x] alerte de contre-attaque : elle dit quand des hommes défendent déjà la rue
 - [x] captures dans `docs/art/v3/final/`
 
+### Corrections demandées par Baptiste après la V3
+- [x] chef à terre : ses hommes ne meurent plus. Debout, ils s'enfuient ; à terre, ils sont blessés graves 10 minutes. 85 défaites simulées, 164 hommes : 164 morts avant, 0 après. La fenêtre de l'hôpital dit le sort de chacun (`hopital-equipe.jpg`)
+- [x] passant tué par la police, le gang ou un civil au volant : son corps ne fait plus monter la recherche (+25 avant, 0 après). Tué par le chef ou un de ses hommes, rien ne change
+
 ## Voulu, rien à faire
 - voiture_sport : 4 sièges dans le modèle, 2 dans vehicles.json
 - facade_2 et facade_11 (villas) : pas d'intérieur
@@ -44,7 +48,7 @@ Relevés par les agents de la vague 3, repris un par un en vague 4. Coché : fai
 - [ ] face à un habitant qui obéit, E propose d'abord la radio ou le meuble s'ils sont plus près ; « Exiger l'argent » est sur T, ou sur E en le visant. Ordre décidé, non rouvert
 - [ ] marque de livraison devant la planque : E dit « Rentrer », la livraison se lance par T
 - [ ] receleur : « Vendre 5 objets » peut n'en vendre qu'un quand son plafond du jour est atteint, seul le petit texte le dit
-- [ ] à juger par Baptiste : chef à terre, tous les hommes qui l'accompagnent meurent ; police de niveau 3 très vite pendant une prise de rue ; un passant écrasé par la police compte comme un corps du joueur
+- [ ] à juger par Baptiste : police de niveau 3 très vite pendant une prise de rue ; chef arrêté : ses hommes à terre meurent encore, ceux qui sont debout rentrent
 - [ ] squad.ts : distances et délais de comportement en dur. Ce ne sont pas des nombres d'équilibrage ; les déplacer risquait de changer le suivi sans rien apporter au jeu
 - [ ] commerçants menacés sans arme (2 sur 12 paient) : à régler après un essai de Baptiste, une menace sans arme peut rester faible
 - [ ] équilibrages à juger en jouant longtemps : surplus de ~3 300 $ blanchi en vidant la jauge, `stashRisk`, cambriolage de fin de partie, 292 meubles et 16 coffres, tutoriel

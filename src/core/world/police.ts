@@ -71,7 +71,7 @@ function victimHeat(ctx: SimContext, mission: MissionState, e: EventOf<'unit_dow
   const key = `victime_${e.unitId}`;
   if (mission.memo[key]) return 0;
   mission.memo[key] = true;
-  if (unitById(ctx.state, e.killerId)?.faction !== 'equipe') return 0;
+  if (e.killerFaction !== 'equipe') return 0;
   return e.faction === 'gang' ? POLICE.heat.gangDeath
     : e.faction === 'police' ? POLICE.heat.policeDeath : POLICE.heat.civilianDeath;
 }
@@ -136,6 +136,8 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
 
 /** V3. Un corps découvert, même loin du joueur ou à la planque : la recherche monte fort et ne redescend pas avant longtemps. */
 function bodyHeat(ctx: SimContext, e: EventOf<'body_found'>): void {
+  // Tué par la police, le gang ou un civil : ce n'est pas lui qu'on cherche.
+  if (e.byOther) return;
   const { mission, police } = ctx.state, { heat, heatPlayer, heatHoldMinutes } = NPC.bodies;
   addHeat(ctx, e.byPlayer ? heatPlayer : heat, 'corps');
   police.unseenFor = Math.min(police.unseenFor, -heatHoldMinutes * 60);

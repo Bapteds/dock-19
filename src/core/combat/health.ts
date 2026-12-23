@@ -1,7 +1,7 @@
 /** Dégâts, stress, saignement, mise à terre, mort, portage. */
 import { BONUSES, COMBAT, PLAYER } from '../../data';
-import { areHostile, clamp, distance } from '../query';
-import { PLAYER_ID, type BodyPart, type EntityId, type MissionState, type SimContext, type Unit } from '../types';
+import { areHostile, clamp, distance, isChiefDown } from '../query';
+import { PLAYER_ID, type BodyPart, type EntityId, type Faction, type MissionState, type SimContext, type Unit } from '../types';
 import { clearAct, findUnit, isComrade, mem } from './state';
 
 export function addStress(ctx: SimContext, u: Unit, amount: number): void {
@@ -43,14 +43,24 @@ export function addWound(u: Unit, part: BodyPart, bleeds: boolean): void {
   if (bleeds) u.bleeding = Math.min(COMBAT.wounds.bleedMax, u.bleeding + COMBAT.wounds.bleedPerWound);
 }
 
-/** `damage` est final : armure et partie du corps déjà comptées. */
+/** Un civil saigne : le coupable de sa mort sera celui-là, même s'il a quitté la carte. */
+export function noteBleed(v: Unit, shooter: Unit): void {
+  if (v.faction === 'civil' && v.bleeding > 0) Object.assign(mem(v), { bledBy: shooter.id, bledSide: shooter.faction });
+}
+
+/**
+ * `damage` est final : armure et partie du corps déjà comptées. `side` : camp du coupable quand il n'est pas une unité, comme
+ * un civil au volant. Un civil n'accuse que son dernier agresseur, même inconnu, jamais le précédent.
+ */
 export function damageUnit(
   ctx: SimContext, m: MissionState, u: Unit, damage: number, part: BodyPart, attackerId: EntityId | null, stress: number,
+  side: Faction | null = null,
 ): void {
   if (u.life !== 'actif') return;
   if (u.manId === PLAYER_ID) damage *= PLAYER.hands.damageTaken;
   u.hp = Math.max(0, u.hp - damage);
-  if (attackerId !== null) mem(u).lastHitBy = attackerId;
+  if (u.faction === 'civil') Object.assign(mem(u), { lastHitBy: attackerId, lastHitSide: findUnit(m, attackerId)?.faction ?? side });
+  else if (attackerId !== null) mem(u).lastHitBy = attackerId;
   ctx.emit({
     type: 'unit_hit', unitId: u.id, faction: u.faction, attackerId, pos: { ...u.pos }, part, damage, hpLeft: u.hp,
   });
@@ -67,7 +77,6 @@ export function downUnit(ctx: SimContext, m: MissionState, u: Unit, lastDamage: 
     return;
   }
   if (u.carrying !== null) dropCarried(ctx, m, u);
-  const killerId = memo.lastHitBy;
   u.life = 'a_terre';
   u.action = 'a_terre';
   u.hp = 0;
@@ -84,7 +93,7 @@ export function downUnit(ctx: SimContext, m: MissionState, u: Unit, lastDamage: 
   memo.burst = 0;
   u.stabilized = false;
   u.downTimeLeft = COMBAT.down.duration;
-  ctx.emit({ type: 'unit_down', unitId: u.id, faction: u.faction, killerId, pos: { ...u.pos } });
+  ctx.emit({ type: 'unit_down', unitId: u.id, faction: u.faction, ...killerOf(m, u), pos: { ...u.pos } });
   // Un homme du joueur a toujours ses 60 secondes (GDD) ; les autres peuvent mourir sur le coup.
   if (u.faction !== 'equipe'
     && (lastDamage >= COMBAT.down.overkillDeathDamage || ctx.rng.chance(COMBAT.down.enemyDeathChance))) {
@@ -92,6 +101,12 @@ export function downUnit(ctx: SimContext, m: MissionState, u: Unit, lastDamage: 
   } else {
     stressAllies(ctx, m, u, COMBAT.stress.allyDown);
   }
+}
+
+/** Le camp noté au moment du coup pour un civil ; sinon celui qui se lit sur la carte. */
+function killerOf(m: MissionState, u: Unit): { killerId: EntityId | null; killerFaction: Faction | null } {
+  const { lastHitBy, lastHitSide } = mem(u);
+  return { killerId: lastHitBy, killerFaction: lastHitSide === undefined ? findUnit(m, lastHitBy)?.faction ?? null : lastHitSide };
 }
 
 function killUnit(ctx: SimContext, m: MissionState, u: Unit): void {
@@ -102,7 +117,7 @@ function killUnit(ctx: SimContext, m: MissionState, u: Unit): void {
   u.life = 'mort';
   u.action = 'mort';
   u.downTimeLeft = null;
-  ctx.emit({ type: 'unit_died', unitId: u.id, faction: u.faction, killerId: mem(u).lastHitBy, pos: { ...u.pos } });
+  ctx.emit({ type: 'unit_died', unitId: u.id, faction: u.faction, ...killerOf(m, u), pos: { ...u.pos } });
   stressAllies(ctx, m, u, COMBAT.stress.allyDied);
 }
 
@@ -122,6 +137,8 @@ export function stepVitals(ctx: SimContext, m: MissionState, u: Unit, inCover: b
   if (u.bleeding > 0) {
     u.hp -= u.bleeding * ctx.dt;
     if (u.hp <= 0) {
+      const memo = mem(u);
+      if (memo.bledBy !== undefined) Object.assign(memo, { lastHitBy: memo.bledBy, lastHitSide: memo.bledSide });
       downUnit(ctx, m, u, 0);
       if (u.life !== 'actif') return;
     }
@@ -145,6 +162,8 @@ export function stepDown(ctx: SimContext, m: MissionState, u: Unit): void {
   }
   // En voiture comme sur une épaule, le compte à rebours s'arrête.
   if (u.downTimeLeft === null || u.vehicleId !== null) return;
+  // Le personnage est tombé : le compte à rebours de ses hommes attend. Il reprend s'il se relève.
+  if (isComrade(m, u) && isChiefDown(ctx.state)) return;
   u.downTimeLeft -= ctx.dt;
   if (u.downTimeLeft <= 0) killUnit(ctx, m, u);
 }

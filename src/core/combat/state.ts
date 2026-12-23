@@ -1,6 +1,6 @@
 /** Mémoire de combat des unités et petites aides partagées. Propriétaire : dev-combat. */
 import { WEAPONS, type WeaponData } from '../../data';
-import { PLAYER_ID, type AccessoryId, type EntityId, type MissionState, type Order, type RejectReason, type SimContext, type Unit } from '../types';
+import { PLAYER_ID, type AccessoryId, type EntityId, type Faction, type MissionState, type Order, type RejectReason, type SimContext, type Unit } from '../types';
 
 /** Action longue en cours. La recharge continue en marchant, les autres se font sur place. */
 export type Act = 'recharge' | 'soigne' | 'fouille' | 'lance' | 'monte';
@@ -27,6 +27,11 @@ export interface UnitMemo {
   panicExit: boolean;
   increvableUsed: boolean;
   lastHitBy: number | null;
+  /** Civil : camp de `lastHitBy` au moment du coup. Il peut avoir quitté la carte depuis. Une voiture civile n'a que ça. */
+  lastHitSide?: Faction | null;
+  /** Civil qui saigne : qui l'a blessé. Un choc sans gravité reçu ensuite n'en fait pas le coupable. */
+  bledBy?: number | null;
+  bledSide?: Faction | null;
   /** V3. À terre pendant une sortie du personnage : relevé sans trousse, comme lui. Absent : non. */
   comrade?: boolean;
   /** Ordre `tirer` : dernière fois que la cible était en vue. */

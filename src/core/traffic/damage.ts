@@ -3,7 +3,7 @@ import { TRAFFIC } from '../../data';
 import { giveOrder, hurt, shove } from '../combat';
 import { promote, walkersNear } from '../crowd';
 import { cellCenter, clamp, distance, isActive, toCell } from '../query';
-import type { EntityId, SimContext, Unit, Vec2, Vehicle } from '../types';
+import type { EntityId, Faction, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { isWalkable, removeProps } from '../world';
 import { emptyVehicle, freeUnder } from './boarding';
 import { BARRIER, driverOf, gaveUp, isBought, isParked, shapeOf, specOf, spillTrunk, toLocal, unitIn, vm } from './common';
@@ -128,6 +128,13 @@ export function nudge(ctx: SimContext, v: Vehicle): void {
   }
 }
 
+/** À qui la faute quand personne de debout n'est au volant. Un civil qui conduit n'est pas une unité. null : une voiture de l'équipe laissée seule. */
+function wheelSide(ctx: SimContext, v: Vehicle): Faction | null {
+  if (v.mode === 'circule' || v.mode === 'fuite') return 'civil';
+  const seat = unitIn(ctx.state.mission, v.seats[0]);
+  return seat && seat.faction !== 'equipe' ? seat.faction : null;
+}
+
 /** Devant les roues d'une voiture qui roule : renversé, ou il saute de côté. */
 export function runOver(ctx: SimContext, v: Vehicle): void {
   const m = ctx.state.mission;
@@ -158,7 +165,7 @@ export function runOver(ctx: SimContext, v: Vehicle): void {
     ctx.emit({ type: 'unit_run_over', unitId: u.id, vehicleId: v.id, driverId: driver?.id ?? null, pos: { ...u.pos }, speed });
     if (driver?.faction === 'equipe' && !isBought(v)) { v.wanted = true; v.disguised = false; }
     const damage = speed * R.damagePerSpeed;
-    hurt(ctx, u, speed >= R.downSpeed ? Math.max(damage, u.hp) : damage, driver?.id ?? null, 'jambe');
+    hurt(ctx, u, speed >= R.downSpeed ? Math.max(damage, u.hp) : damage, driver?.id ?? null, 'jambe', wheelSide(ctx, v));
     v.speed *= 0.92;
   }
 }

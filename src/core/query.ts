@@ -36,6 +36,16 @@ export function isAway(state: GameState, manId: EntityId): boolean {
 export function isActive(unit: Unit): boolean {
   return unit.life === 'actif';
 }
+/**
+ * V3. Le personnage est tombé pendant sa sortie : à terre, mort, ou ramené couché. À partir de là, plus aucun de ses hommes ne meurt.
+ * Faux s'il s'est relevé, s'il est arrêté, et dans toute sortie ou mission sans lui.
+ */
+export function isChiefDown(state: GameState): boolean {
+  const { mission, player } = state;
+  if (!mission?.sortie?.player || typeof player.memo.prise === 'number') return false;
+  const chief = mission.units.find((u) => u.manId === PLAYER_ID);
+  return !!chief && !isActive(chief) && (chief.life !== 'parti' || chief.hp <= 0);
+}
 /** Équipe contre gang et police ; gang contre équipe, police et autre gang ; les civils n'ont pas d'ennemi. */
 export function areHostile(a: Unit, b: Unit): boolean {
   if (a.faction === 'gang' && b.faction === 'gang') return a.gang !== b.gang;

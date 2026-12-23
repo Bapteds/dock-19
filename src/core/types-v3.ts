@@ -422,6 +422,8 @@ export interface Body {
   /** Dans ce coffre : `Vehicle.id` ou `StoredVehicle.id`. */
   vehicleId: EntityId | null;
   byPlayer: boolean;
+  /** Tué par la police, le gang ou un civil : rien n'est reproché au personnage. Absent : non, ou coupable inconnu. */
+  byOther?: true;
   diedAt: number;
 }
 export interface NpcState {
@@ -687,7 +689,7 @@ export type V3Event =
   | { type: 'call_stopped'; unitId: EntityId; pos: Vec2; done: boolean }
   | { type: 'demand_met'; unitId: EntityId; pos: Vec2; what: DemandId; money: number }
   | { type: 'described'; description: Description }
-  | { type: 'body_found'; bodyId: EntityId; pos: Vec2; byPlayer: boolean }
+  | { type: 'body_found'; bodyId: EntityId; pos: Vec2; byPlayer: boolean; byOther: boolean }
   // --- economy ---
   | { type: 'dirty_changed'; delta: number; cause: 'coup' | 'vente' | 'achat' | 'salaires' | 'blanchiment' | 'part' | 'perte' | 'saisie' | 'transfert' }
   | { type: 'laundered'; sourceId: string; dirty: number; clean: number }

@@ -465,7 +465,7 @@ dialog .quartiers { padding: 0 0 .9rem; }
 .places { display: flex; gap: 2px; margin: .3rem 0 .5rem; } .places i { flex: 1; height: 4px; background: var(--fond-3); border-radius: 1px; } .places i.pris { background: var(--accent); }
 
 /* --- Bilan --- */
-.faits { display: grid; gap: .1rem; margin-top: .7rem !important; } .faits li { display: flex; align-items: center; gap: .6rem; padding: .25rem 0; } .faits em { font-style: normal; font-weight: 600; margin-left: auto; color: var(--danger); } .faits .victoire em { color: var(--equipe); } .faits .icone { color: var(--doux); }
+.faits { display: grid; gap: .1rem; margin-top: .7rem !important; } .faits li { display: flex; align-items: center; gap: .6rem; padding: .25rem 0; } .faits em { font-style: normal; font-weight: 600; margin-left: auto; color: var(--danger); } .faits .victoire em, .faits .sauf { color: var(--equipe); } .faits .sort { flex: 0 1 auto; max-width: 68%; text-align: right; } .faits .sort span { display: block; } .faits .icone { color: var(--doux); }
 .faits-suite { margin-left: auto; } .faits-temps { margin-left: auto; font-size: 1.15rem; line-height: 1; } .hopital-suite { margin-top: .7rem !important; }
 dialog.bilan { width: min(46rem, 94vw); padding: 1.3rem 1.7rem; } .bilan > header { display: grid; justify-items: start; gap: .2rem; }
 #ui .bilan h2 { font-size: 2.1rem; line-height: 1; } .bilan.defaite h2 { color: var(--danger); } .bilan.victoire:not(.endeuille) h2 { color: var(--equipe); } .bilan h2 em { font-style: normal; color: var(--danger); }

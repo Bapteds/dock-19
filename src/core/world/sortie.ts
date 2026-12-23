@@ -5,7 +5,7 @@
 import { ACTIONS, AI, MISSIONS, STREETS } from '../../data';
 import { giveOrder } from '../combat';
 import { isManAvailable } from '../economy';
-import { distance, inRect, isActive, newId, rectCenter, rectDistance, streetAt, unitById } from '../query';
+import { distance, inRect, isActive, isChiefDown, newId, rectCenter, rectDistance, streetAt, unitById } from '../query';
 import { byWheel, storeVehicle, takeVehicle } from '../traffic';
 import {
   PLAYER_ID, STREET_IDS,
@@ -111,12 +111,14 @@ export function endSortie(ctx: SimContext, mission: MissionState, outcome: Missi
   for (const zone of homes) {
     for (const v of ctx.state.traffic.vehicles) if (v.role === 'equipe' && inRect(v.pos, zone)) storeVehicle(ctx, v);
   }
+  // Le personnage est tombé : ses hommes à terre s'en sortent, `economy` les compte blessés graves.
+  const spared = isChiefDown(ctx.state);
   for (const u of mission.units) {
     // Les hommes d'une mission à distance ne rentrent pas avec lui : leur sort appartient à `combat/remote`.
     if (u.faction !== 'equipe' || isGuest(u)) continue;
     const home = inRect(u.pos, mission.exitZone);
     if (isActive(u) && home) leave(ctx, u);
-    else if (u.life === 'a_terre' && !home) u.life = 'mort';
+    else if (u.life === 'a_terre' && !home && !spared) u.life = 'mort';
   }
   setStage(ctx, mission, 'terminee');
   mission.kind = 'sortie';

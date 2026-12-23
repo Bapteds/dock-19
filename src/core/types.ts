@@ -1403,8 +1403,9 @@ export type GameEvent =
     }
   | { type: 'unit_suppressed'; unitId: EntityId; pos: Vec2; stress: number }
   | { type: 'unit_panicked'; unitId: EntityId; pos: Vec2 }
-  | { type: 'unit_down'; unitId: EntityId; faction: Faction; killerId: EntityId | null; pos: Vec2 }
-  | { type: 'unit_died'; unitId: EntityId; faction: Faction; killerId: EntityId | null; pos: Vec2 }
+  /** `killerFaction` : camp du coupable au moment du coup, même s'il a quitté la carte ou n'est pas une unité. null : inconnu. */
+  | { type: 'unit_down'; unitId: EntityId; faction: Faction; killerId: EntityId | null; killerFaction: Faction | null; pos: Vec2 }
+  | { type: 'unit_died'; unitId: EntityId; faction: Faction; killerId: EntityId | null; killerFaction: Faction | null; pos: Vec2 }
   | { type: 'heal_started'; unitId: EntityId; targetId: EntityId; pos: Vec2; duration: number }
   | { type: 'unit_stabilized'; unitId: EntityId; healerId: EntityId; pos: Vec2 }
   | { type: 'unit_healed'; unitId: EntityId; healerId: EntityId; pos: Vec2; amount: number }

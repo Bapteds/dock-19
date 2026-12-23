@@ -4,7 +4,7 @@
  * sauvegarde. Il n'est complet, donc affichable, qu'en phase `bilan`.
  */
 import { ACTIONS, LOOT, MEN, MISSIONS, STREETS, WEAPONS } from '../../data';
-import { areHostile, distance, inRect, isActive, isAway, manById, noCost, unitById } from '../query';
+import { areHostile, distance, inRect, isActive, isAway, isChiefDown, manById, noCost, unitById } from '../query';
 import {
   PLAYER_ID, SKILL_IDS,
   type BodyPart, type EntityId, type GameState, type MissionKind, type MissionOutcome, type MissionReport,
@@ -188,9 +188,9 @@ function isRescued(mission: MissionState, unit: Unit): boolean {
   const carrier = mission.units.find((u) => u.id === unit.carriedBy);
   return !!carrier && (carrier.life === 'parti' || inRect(carrier.pos, mission.exitZone));
 }
-function fateOf(mission: MissionState, unit: Unit, line: ManLine): ManLine['fate'] {
+function fateOf(state: GameState, mission: MissionState, unit: Unit, line: ManLine): ManLine['fate'] {
   if (unit.life === 'mort') return 'mort';
-  if (unit.life === 'a_terre') return isRescued(mission, unit) ? 'blesse_grave' : 'mort';
+  if (unit.life === 'a_terre') return isRescued(mission, unit) || isChiefDown(state) ? 'blesse_grave' : 'mort';
   if (line.fate === 'blesse_grave' || unit.hp <= 0) return 'blesse_grave';
   return unit.hp < unit.stats.maxHp * MEN.injury.hpFractionLegere ? 'blesse' : 'indemne';
 }
@@ -270,13 +270,14 @@ export function settleMission(ctx: SimContext): void {
     const unit = mission.units.find((u) => u.manId === line.manId);
     const man = manById(state, line.manId);
     if (!unit || !man) continue;
-    line.fate = fateOf(mission, unit, line);
+    line.fate = fateOf(state, mission, unit, line);
     if (!mission.sortie || mission.sortie.notable) man.missions++;
     if (man.id === PLAYER_ID) continue;
     if (line.fate === 'blesse_grave') injure(state, man, 'grave', worstPart(unit));
     else if (line.fate === 'blesse') injure(state, man, 'legere', worstPart(unit));
   }
-  const dead = report.men.filter((line) => line.fate === 'mort').length;
+  // Le personnage ne meurt pas : le laisser à terre trop longtemps ne fait pas un mort de plus.
+  const dead = report.men.filter((line) => line.fate === 'mort' && line.manId !== PLAYER_ID).length;
 
   // Loyauté et expérience des survivants
   const { victory, retreat, defeat, allyLost, woundedGrave } = MEN.loyalty;

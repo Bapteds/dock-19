@@ -5,6 +5,7 @@
  * `reel=1` : la vraie simulation seule, sans rien de factice.
  * `?passants=120&vehicules=36&unites=30&qualite=haute&temps=pluie&lieu=150,57`.
  */
+import { DEFAULT_KEYS } from '../app/keys';
 import type { Frame, Settings, ViewState } from '../app/api';
 import { createNewGame, createSim } from '../core/sim';
 import { lightAt } from '../core/traffic';
@@ -160,8 +161,8 @@ function stepWalker(w: Walker, dt: number): void {
 
 // --- Unités d'une vraie sortie --------------------------------------------------------------------
 
-const settings: Settings = { masterVolume: 0, sfxVolume: 0, musicVolume: 0, quality: query.get('qualite') === 'basse' ? 'basse' : 'haute', screenShake: false };
-const view: ViewState = { selectedUnitIds: [], hoveredUnitId: null, hoveredCell: null, pendingOrder: null, hoveredVehicle: null, followVehicleId: null, selectionBox: null };
+const settings: Settings = { masterVolume: 0, sfxVolume: 0, musicVolume: 0, quality: query.get('qualite') === 'basse' ? 'basse' : 'haute', screenShake: false, keys: DEFAULT_KEYS };
+const view: ViewState = { control: 'ordres', selectedUnitIds: [], hoveredUnitId: null, hoveredCell: null, pendingOrder: null, hoveredVehicle: null, followVehicleId: null, selectionBox: null };
 type Role = { model: CharacterModelId; faction: Unit['faction']; enemy: Unit['enemy']; gang: Unit['gang']; weapon: Unit['weapon']['id']; accessory?: Unit['accessory'] };
 const CAST: Role[] = [
   { model: 'intervention_1', faction: 'police', enemy: 'intervention_bouclier', gang: null, weapon: 'pistolet', accessory: 'bouclier' },

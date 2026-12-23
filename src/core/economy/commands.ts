@@ -1,12 +1,13 @@
 /** Commandes d'`economy` : un seul contrôle, partagé par l'interface et par l'application. */
 import { MEN, WEAPONS } from '../../data';
-import { canAfford, itemById, manById, noCost, ownerOf } from '../query';
+import { canAfford, isAway, itemById, manById, noCost, ownerOf } from '../query';
 import {
-  BUSINESS_IDS,
-  type Cost, type EconomyCommand, type EntityId, type GameState, type Man, type RejectReason, type SimContext, type SlotId,
+  BUSINESS_IDS, PLAYER_ID,
+  type Cost, type EconomyCommand, type EntityId, type FinanceCommand, type GameState, type Man, type RejectReason, type SimContext, type SlotId,
   type UnlockId,
 } from '../types';
 import { businessUpgradeCost, canCollect, collect, roomUpgradeCost } from './business';
+import { applyFinanceCommand, checkFinanceCommand } from './finance';
 import { applyGarage, checkGarage } from './garage';
 import { countWeapons, dismantleYield, isWeapon, rerollBonus, rerollCost } from './items';
 import { hire, isManAvailable, maxMen, removeMan, speedUpHealing } from './men';
@@ -20,9 +21,13 @@ function clashes(state: GameState, man: Man, slot: SlotId, itemId: EntityId | nu
   return itemById(state, worn.accessoire)?.base === 'bouclier' && weapon !== undefined && isWeapon(weapon) && WEAPONS[weapon].twoHanded;
 }
 
+const FINANCE_TYPES: ReadonlySet<string> = new Set<FinanceCommand['type']>(['sell_goods', 'buy_supply', 'set_laundering', 'hire_lawyer', 'move_cash']);
+const isFinance = (c: EconomyCommand): c is FinanceCommand => FINANCE_TYPES.has(c.type);
+
 const partsCost = (parts: number): Cost => ({ ...noCost(), parts });
 
 export function checkEconomyCommand(state: GameState, command: EconomyCommand): RejectReason | null {
+  if (isFinance(command)) return checkFinanceCommand(state, command);
   const locked = (id: UnlockId) => !state.unlocks.includes(id);
   const price = (cost: Cost | null): RejectReason | null =>
     cost === null ? 'niveau_max' : canAfford(state, cost) ? null : 'trop_cher';
@@ -36,18 +41,24 @@ export function checkEconomyCommand(state: GameState, command: EconomyCommand): 
       return state.men.length >= maxMen(state) ? 'dortoir_plein' : price(recruit.cost);
     }
     case 'dismiss':
-      if (!manById(state, command.manId)) return 'introuvable';
+      if (command.manId === PLAYER_ID || !manById(state, command.manId)) return 'introuvable';
+      if (isAway(state, command.manId)) return 'homme_indisponible';
       // Le dernier homme valide ne se renvoie pas.
       return state.men.some((m) => m.id !== command.manId && isManAvailable(state, m.id)) ? null : 'equipe_invalide';
     case 'equip': {
       const man = manById(state, command.manId);
       if (!man) return 'introuvable';
+      // Ses armes se rangent par `set_loadout` ; un homme parti au loin garde ce qu'il porte.
+      if (man.id === PLAYER_ID && command.slot === 'arme') return 'objet_incompatible';
+      if (isAway(state, man.id)) return 'homme_indisponible';
       if (command.itemId !== null) {
         const item = itemById(state, command.itemId);
         if (!item) return 'introuvable';
         if (item.slot !== command.slot || clashes(state, man, command.slot, item.id)) return 'objet_incompatible';
         // Échange : l'autre homme reçoit ce que celui-ci portait.
         const other = ownerOf(state, item.id);
+        if (command.slot === 'arme' && other === state.player.man) return 'objet_equipe';
+        if (other && isAway(state, other.id)) return 'homme_indisponible';
         if (other && other !== man && clashes(state, other, command.slot, man.equipment[command.slot])) return 'objet_incompatible';
       }
       return man.equipment[command.slot] === command.itemId ? 'inutile' : null;

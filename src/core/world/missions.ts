@@ -4,6 +4,7 @@ import { giveOrder } from '../combat';
 import { createItem, isManAvailable, rollLoot } from '../economy';
 import { distance, frontOf, inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
 import {
+  PLAYER_ID,
   type ActionKind, type Cell, type ContainerKind, type EnemyId, type EventOf, type GameEvent, type GameState, type LootContainer, type LootDrop,
   type MissionOutcome, type MissionStage, type MissionState, type Objective, type ObjectiveId, type RejectReason,
   type SimContext, type StreetId, type Unit, type Vec2, type WorldCommand,
@@ -599,7 +600,9 @@ function checkEnd(ctx: SimContext, mission: MissionState): void {
     standing++;
     if (inRect(u.pos, mission.exitZone)) inside++;
   }
-  if (!standing) {
+  // Le personnage laissé à terre trop longtemps : la sortie s'arrête là, même si ses hommes tiennent debout.
+  const fallen = mission.sortie?.player && mission.units.some((u) => u.manId === PLAYER_ID && u.life === 'mort');
+  if (!standing || fallen) {
     endMission(ctx, 'defaite');
   } else if (mission.sortie) {
     // Une sortie ne finit que sur demande : `extract`. L'action en cours, elle, peut finir.
@@ -640,6 +643,12 @@ export function extract(ctx: SimContext): void {
   }
   const robbed = mission.kind === 'braquage' && (getObjective(mission, 'ouvrir_caisse')?.done ?? false);
   endMission(ctx, robbed ? 'victoire' : 'repli');
+}
+
+/** V3. Fin d'une sortie du personnage hors de la planque : arrestation. Pour `player`, qui a déjà posé son `status`. */
+export function endOuting(ctx: SimContext): void {
+  const { mission } = ctx.state;
+  if (mission?.sortie?.player && !mission.outcome) endMission(ctx, 'defaite');
 }
 
 function endMission(ctx: SimContext, outcome: MissionOutcome): void {

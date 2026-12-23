@@ -1,0 +1,623 @@
+{
+  "modules": {
+    "entree": {
+      "name": "Entrée",
+      "min": [2, 2],
+      "max": [4, 6],
+      "pieces": [
+        {
+          "asset": {"modeste": "armoire_a", "moyen": "armoire_a", "aise": "armoire_a", "luxe": "armoire_a"},
+          "where": "mur",
+          "loot": "vetements",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "commode_a", "moyen": "commode_a", "aise": "commode_b", "luxe": "commode_b"},
+          "where": "mur",
+          "loot": "rangement",
+          "chance": 0.8,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "tableau_mural", "moyen": "tableau_mural", "aise": "tableau_mural", "luxe": "tableau_mural"},
+          "where": "accroche",
+          "loot": null,
+          "chance": 0.5,
+          "use": null
+        }
+      ]
+    },
+    "salon": {
+      "name": "Salon",
+      "min": [3, 3],
+      "max": [8, 8],
+      "pieces": [
+        {
+          "asset": {"modeste": "canape_a", "moyen": "canape_a", "aise": "canape_b", "luxe": "canape_b"},
+          "where": "mur",
+          "loot": null,
+          "chance": 1,
+          "use": "fauteuil"
+        },
+        {
+          "asset": {"modeste": "meuble_tv_a", "moyen": "meuble_tv_a", "aise": "meuble_tv_b", "luxe": "meuble_tv_b"},
+          "where": "mur",
+          "loot": "electronique",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "commode_a", "moyen": "commode_a", "aise": "commode_b", "luxe": "commode_b"},
+          "where": "mur",
+          "loot": "rangement",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "fauteuil", "moyen": "fauteuil", "aise": "fauteuil", "luxe": "fauteuil"},
+          "where": "mur",
+          "loot": null,
+          "chance": 0.6,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "lampadaire_salon", "moyen": "lampadaire_salon", "aise": "lampadaire_salon", "luxe": "lampadaire_salon"},
+          "where": "mur",
+          "loot": null,
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "plante", "moyen": "plante", "aise": "plante", "luxe": "plante"},
+          "where": "mur",
+          "loot": null,
+          "chance": 0.5,
+          "use": null
+        },
+        {
+          "asset": {"modeste": null, "moyen": null, "aise": "vitrine_art", "luxe": "vitrine_art"},
+          "where": "mur",
+          "loot": "vitrine",
+          "chance": 0.5,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "tapis", "moyen": "tapis", "aise": "tapis", "luxe": "tapis"},
+          "where": "centre",
+          "loot": null,
+          "chance": 0.7,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "tableau_mural", "moyen": "tableau_mural", "aise": "tableau_mural", "luxe": "tableau_mural"},
+          "where": "accroche",
+          "loot": null,
+          "chance": 0.7,
+          "use": null
+        }
+      ]
+    },
+    "cuisine": {
+      "name": "Cuisine",
+      "min": [2, 3],
+      "max": [6, 6],
+      "pieces": [
+        {
+          "asset": {"modeste": "cuisine_a", "moyen": "cuisine_a", "aise": "cuisine_b", "luxe": "cuisine_b"},
+          "where": "mur",
+          "loot": "cuisine",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "refrigerateur", "moyen": "refrigerateur", "aise": "refrigerateur", "luxe": "refrigerateur"},
+          "where": "mur",
+          "loot": null,
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "table_repas_a", "moyen": "table_repas_a", "aise": "table_repas_a", "luxe": "table_repas_a"},
+          "where": "mur",
+          "loot": null,
+          "chance": 0.8,
+          "use": null
+        }
+      ]
+    },
+    "chambre": {
+      "name": "Chambre",
+      "min": [2, 3],
+      "max": [5, 6],
+      "pieces": [
+        {
+          "asset": {"modeste": "lit", "moyen": "lit", "aise": "lit_double_a", "luxe": "lit_double_b"},
+          "where": "mur",
+          "loot": null,
+          "chance": 1,
+          "use": "lit"
+        },
+        {
+          "asset": {"modeste": "armoire_a", "moyen": "armoire_a", "aise": "armoire_a", "luxe": "armoire_a"},
+          "where": "mur",
+          "loot": "vetements",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "commode_a", "moyen": "commode_a", "aise": "commode_b", "luxe": "commode_b"},
+          "where": "mur",
+          "loot": "rangement",
+          "chance": 0.8,
+          "use": null
+        }
+      ]
+    },
+    "chambre_double": {
+      "name": "Grande chambre",
+      "min": [3, 3],
+      "max": [7, 7],
+      "pieces": [
+        {
+          "asset": {"modeste": "lit_double_a", "moyen": "lit_double_a", "aise": "lit_double_b", "luxe": "lit_double_b"},
+          "where": "mur",
+          "loot": null,
+          "chance": 1,
+          "use": "lit"
+        },
+        {
+          "asset": {"modeste": "armoire_a", "moyen": "armoire_b", "aise": "armoire_b", "luxe": "armoire_b"},
+          "where": "mur",
+          "loot": "vetements",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "commode_a", "moyen": "commode_b", "aise": "commode_b", "luxe": "commode_b"},
+          "where": "mur",
+          "loot": "rangement",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": null, "moyen": "coffre_fort", "aise": "coffre_fort", "luxe": "coffre_fort"},
+          "where": "mur",
+          "loot": "coffre",
+          "chance": 0.35,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "tapis", "moyen": "tapis", "aise": "tapis", "luxe": "tapis"},
+          "where": "centre",
+          "loot": null,
+          "chance": 0.6,
+          "use": null
+        }
+      ]
+    },
+    "salle_de_bain": {
+      "name": "Salle de bain",
+      "min": [2, 2],
+      "max": [5, 5],
+      "pieces": [
+        {
+          "asset": {"modeste": "salle_eau_a", "moyen": "salle_eau_a", "aise": "salle_eau_a", "luxe": "salle_eau_a"},
+          "where": "mur",
+          "loot": "cuisine",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "baignoire", "moyen": "baignoire", "aise": "baignoire", "luxe": "baignoire"},
+          "where": "mur",
+          "loot": null,
+          "chance": 0.7,
+          "use": null
+        }
+      ]
+    },
+    "bureau": {
+      "name": "Bureau",
+      "min": [2, 3],
+      "max": [6, 6],
+      "pieces": [
+        {
+          "asset": {"modeste": "etabli", "moyen": "bureau_bois", "aise": "bureau_bois", "luxe": "bureau_chef"},
+          "where": "mur",
+          "loot": "bureau",
+          "chance": 1,
+          "use": "travail"
+        },
+        {
+          "asset": {"modeste": "classeur", "moyen": "classeur", "aise": "classeur", "luxe": "classeur"},
+          "where": "mur",
+          "loot": "bureau",
+          "chance": 0.7,
+          "use": null
+        },
+        {
+          "asset": {"modeste": null, "moyen": "coffre_fort", "aise": "coffre_fort", "luxe": "coffre_fort"},
+          "where": "mur",
+          "loot": "coffre",
+          "chance": 0.7,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "bibliotheque", "moyen": "bibliotheque", "aise": "bibliotheque", "luxe": "bibliotheque"},
+          "where": "mur",
+          "loot": null,
+          "chance": 0.5,
+          "use": null
+        }
+      ]
+    },
+    "buanderie": {
+      "name": "Buanderie",
+      "min": [2, 2],
+      "max": [5, 5],
+      "pieces": [
+        {
+          "asset": {"modeste": "lave_linge", "moyen": "lave_linge", "aise": "lave_linge", "luxe": "lave_linge"},
+          "where": "mur",
+          "loot": null,
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "armoire_outils", "moyen": "armoire_outils", "aise": "armoire_outils", "luxe": "armoire_outils"},
+          "where": "mur",
+          "loot": "rangement",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "caisse_butin", "moyen": "caisse_butin", "aise": "caisse_butin", "luxe": "caisse_butin"},
+          "where": "mur",
+          "loot": "rangement",
+          "chance": 0.4,
+          "use": null
+        }
+      ]
+    },
+    "dressing": {
+      "name": "Dressing",
+      "min": [2, 2],
+      "max": [5, 5],
+      "pieces": [
+        {
+          "asset": {"modeste": "armoire_b", "moyen": "armoire_b", "aise": "armoire_b", "luxe": "armoire_b"},
+          "where": "mur",
+          "loot": "vetements",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "commode_b", "moyen": "commode_b", "aise": "commode_b", "luxe": "commode_b"},
+          "where": "mur",
+          "loot": "rangement",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "armoire_a", "moyen": "armoire_a", "aise": "armoire_a", "luxe": "armoire_a"},
+          "where": "mur",
+          "loot": "vetements",
+          "chance": 0.5,
+          "use": null
+        }
+      ]
+    },
+    "salle_a_manger": {
+      "name": "Salle à manger",
+      "min": [4, 4],
+      "max": [8, 8],
+      "pieces": [
+        {
+          "asset": {"modeste": "table_repas_a", "moyen": "table_repas_a", "aise": "table_repas_b", "luxe": "table_repas_b"},
+          "where": "centre",
+          "loot": null,
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "commode_b", "moyen": "commode_b", "aise": "commode_b", "luxe": "commode_b"},
+          "where": "mur",
+          "loot": "cuisine",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "tableau_mural", "moyen": "tableau_mural", "aise": "tableau_mural", "luxe": "tableau_mural"},
+          "where": "accroche",
+          "loot": null,
+          "chance": 1,
+          "use": null
+        }
+      ]
+    },
+    "bibliotheque": {
+      "name": "Bibliothèque",
+      "min": [3, 3],
+      "max": [7, 7],
+      "pieces": [
+        {
+          "asset": {"modeste": "bibliotheque", "moyen": "bibliotheque", "aise": "bibliotheque", "luxe": "bibliotheque"},
+          "where": "mur",
+          "loot": null,
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "bibliotheque", "moyen": "bibliotheque", "aise": "bibliotheque", "luxe": "bibliotheque"},
+          "where": "mur",
+          "loot": "bureau",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "fauteuil", "moyen": "fauteuil", "aise": "fauteuil", "luxe": "fauteuil"},
+          "where": "mur",
+          "loot": null,
+          "chance": 1,
+          "use": "fauteuil"
+        },
+        {
+          "asset": {"modeste": "lampadaire_salon", "moyen": "lampadaire_salon", "aise": "lampadaire_salon", "luxe": "lampadaire_salon"},
+          "where": "mur",
+          "loot": null,
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "tapis", "moyen": "tapis", "aise": "tapis", "luxe": "tapis"},
+          "where": "centre",
+          "loot": null,
+          "chance": 1,
+          "use": null
+        }
+      ]
+    },
+    "galerie": {
+      "name": "Galerie",
+      "min": [3, 3],
+      "max": [8, 8],
+      "pieces": [
+        {
+          "asset": {"modeste": "vitrine_art", "moyen": "vitrine_art", "aise": "vitrine_art", "luxe": "vitrine_art"},
+          "where": "mur",
+          "loot": "vitrine",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "vitrine_art", "moyen": "vitrine_art", "aise": "vitrine_art", "luxe": "vitrine_art"},
+          "where": "mur",
+          "loot": "vitrine",
+          "chance": 0.7,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "statue", "moyen": "statue", "aise": "statue", "luxe": "statue"},
+          "where": "mur",
+          "loot": null,
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "tableau_mural", "moyen": "tableau_mural", "aise": "tableau_mural", "luxe": "tableau_mural"},
+          "where": "accroche",
+          "loot": null,
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "coffre_fort", "moyen": "coffre_fort", "aise": "coffre_fort", "luxe": "coffre_fort"},
+          "where": "mur",
+          "loot": "coffre",
+          "chance": 0.6,
+          "use": null
+        }
+      ]
+    },
+    "boutique": {
+      "name": "Boutique",
+      "min": [3, 3],
+      "max": [9, 9],
+      "pieces": [
+        {
+          "asset": {"modeste": "comptoir", "moyen": "comptoir", "aise": "comptoir", "luxe": "comptoir"},
+          "where": "mur",
+          "loot": "caisse",
+          "chance": 1,
+          "use": "travail"
+        },
+        {
+          "asset": {"modeste": "rayon", "moyen": "rayon", "aise": "rayon", "luxe": "rayon"},
+          "where": "mur",
+          "loot": "rangement",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "rayon", "moyen": "rayon", "aise": "rayon", "luxe": "rayon"},
+          "where": "mur",
+          "loot": "electronique",
+          "chance": 0.8,
+          "use": null
+        },
+        {
+          "asset": {"modeste": null, "moyen": null, "aise": "vitrine_art", "luxe": "vitrine_art"},
+          "where": "mur",
+          "loot": "vitrine",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "plante", "moyen": "plante", "aise": "plante", "luxe": "plante"},
+          "where": "mur",
+          "loot": null,
+          "chance": 0.5,
+          "use": null
+        }
+      ]
+    },
+    "reserve": {
+      "name": "Réserve",
+      "min": [2, 2],
+      "max": [7, 7],
+      "pieces": [
+        {
+          "asset": {"modeste": "armoire_outils", "moyen": "armoire_outils", "aise": "armoire_outils", "luxe": "armoire_outils"},
+          "where": "mur",
+          "loot": "rangement",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "caisse_butin", "moyen": "caisse_butin", "aise": "caisse_butin", "luxe": "caisse_butin"},
+          "where": "mur",
+          "loot": "electronique",
+          "chance": 1,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "caisse_butin", "moyen": "caisse_butin", "aise": "caisse_butin", "luxe": "caisse_butin"},
+          "where": "mur",
+          "loot": "rangement",
+          "chance": 0.6,
+          "use": null
+        },
+        {
+          "asset": {"modeste": "coffre_fort", "moyen": "coffre_fort", "aise": "coffre_fort", "luxe": "coffre_fort"},
+          "where": "mur",
+          "loot": "coffre",
+          "chance": 0.4,
+          "use": null
+        }
+      ]
+    }
+  },
+  "plans": {
+    "logement": {
+      "door": "salon",
+      "bigDoor": "entree",
+      "rooms": {
+        "modeste": ["chambre", "cuisine", "salle_de_bain", "buanderie"],
+        "moyen": ["chambre_double", "cuisine", "salle_de_bain", "bureau", "chambre"],
+        "aise": ["chambre_double", "salle_a_manger", "cuisine", "bureau", "salle_de_bain", "dressing", "salon", "chambre"],
+        "luxe": ["chambre_double", "salle_a_manger", "galerie", "bibliotheque", "dressing", "cuisine", "salle_de_bain", "bureau", "salon", "chambre"]
+      }
+    },
+    "commerce": {
+      "door": "boutique",
+      "bigDoor": "boutique",
+      "rooms": {
+        "modeste": ["reserve", "bureau"],
+        "moyen": ["reserve", "bureau", "cuisine"],
+        "aise": ["bureau", "reserve", "salle_de_bain"],
+        "luxe": ["galerie", "bureau", "reserve"]
+      }
+    }
+  },
+  "roomArea": {"modeste": 14, "moyen": 16, "aise": 20, "luxe": 24},
+  "lootTables": {
+    "rangement": {
+      "time": 4,
+      "money": [0, 30],
+      "count": [0, 2],
+      "goods": {"bijoux": 10, "montre": 12, "telephone": 20, "papiers": 14, "argenterie": 14}
+    },
+    "vetements": {
+      "time": 5,
+      "money": [0, 40],
+      "count": [0, 1],
+      "goods": {"manteau": 40, "bijoux": 12, "montre": 8}
+    },
+    "electronique": {
+      "time": 4,
+      "money": [0, 0],
+      "count": [1, 2],
+      "goods": {"television": 25, "console": 30, "ordinateur": 30, "telephone": 20}
+    },
+    "bureau": {
+      "time": 5,
+      "money": [10, 90],
+      "count": [0, 2],
+      "goods": {"ordinateur": 30, "papiers": 35, "montre": 10}
+    },
+    "cuisine": {
+      "time": 3,
+      "money": [0, 20],
+      "count": [0, 1],
+      "goods": {"argenterie": 30, "bouteille": 40}
+    },
+    "vitrine": {
+      "time": 7,
+      "money": [0, 0],
+      "count": [1, 1],
+      "goods": {"antiquite": 50, "tableau": 30, "oeuvre_rare": 4}
+    },
+    "caisse": {
+      "time": 5,
+      "money": [60, 220],
+      "count": [0, 0],
+      "goods": {"papiers": 1}
+    },
+    "coffre": {
+      "time": 14,
+      "money": [150, 500],
+      "count": [1, 2],
+      "goods": {"bijoux": 50, "papiers": 25, "antiquite": 15, "oeuvre_rare": 3}
+    }
+  },
+  "levels": {
+    "modeste": {
+      "name": "Modeste",
+      "valueMult": 0.6,
+      "moneyMult": 0.6,
+      "lock": 1,
+      "alarm": 0.05,
+      "residents": [1, 2]
+    },
+    "moyen": {
+      "name": "Moyen",
+      "valueMult": 0.9,
+      "moneyMult": 1,
+      "lock": 2,
+      "alarm": 0.3,
+      "residents": [1, 3]
+    },
+    "aise": {
+      "name": "Aisé",
+      "valueMult": 1.4,
+      "moneyMult": 1.8,
+      "lock": 3,
+      "alarm": 0.7,
+      "residents": [1, 3]
+    },
+    "luxe": {
+      "name": "Luxe",
+      "valueMult": 2.2,
+      "moneyMult": 3,
+      "lock": 4,
+      "alarm": 0.95,
+      "residents": [1, 2]
+    }
+  },
+  "scout": {"range": 22, "perSecond": 0.02, "hiddenMult": 1.5},
+  "entry": {
+    "force": {"time": 5, "noise": 16, "skill": "debrouille", "tool": null},
+    "crochetage": {"time": 0, "noise": 2, "skill": "effraction", "tool": "crochets"},
+    "fenetre": {"time": 7, "noise": 9, "skill": "discretion", "tool": null},
+    "cle": {"time": 1, "noise": 1, "skill": null, "tool": null}
+  },
+  "crowbarTimeMult": 0.5,
+  "lock": {"speed": 0.55, "speedPerLock": 0.12, "width": 0.3, "widthPerSkill": 0.012, "widthPerLock": -0.035, "needed": 2, "maxMisses": 3},
+  "alarm": {"delay": 12, "policeDelay": 45, "policeDelayPerLevel": -5, "cutTime": 6, "callDelay": 50},
+  "search": {"noise": 3.5, "skillTimeMult": 0.03, "drillNoise": 12, "drillTime": 18, "radioCover": 0.55, "nightCover": 0.8, "rainCover": 0.75},
+  "restDays": 3,
+  "maxProtection": 3,
+  "heat": {"seen": 8, "alarm": 14},
+  "xp": {"lock": 20, "furniture": 6, "home": 40}
+}

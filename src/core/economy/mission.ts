@@ -6,7 +6,7 @@
 import { ACTIONS, LOOT, MEN, MISSIONS, STREETS, WEAPONS } from '../../data';
 import { areHostile, distance, inRect, isActive, manById, noCost, unitById } from '../query';
 import {
-  SKILL_IDS,
+  PLAYER_ID, SKILL_IDS,
   type BodyPart, type EntityId, type GameState, type MissionKind, type MissionOutcome, type MissionReport,
   type MissionState, type SimContext, type SkillId, type StreetId, type Unit,
 } from '../types';
@@ -45,7 +45,7 @@ function openReport(state: GameState, mission: MissionState): MissionReport {
     if (!man || state.report.men.some((line) => line.manId === man.id)) continue;
     state.report.men.push({
       manId: man.id, name: man.name, fate: 'indemne', kills: 0,
-      xp: { tir: 0, corps_a_corps: 0, discretion: 0, debrouille: 0 }, levelUps: [], loyaltyDelta: 0,
+      xp: { tir: 0, corps_a_corps: 0, discretion: 0, debrouille: 0, effraction: 0 }, levelUps: [], loyaltyDelta: 0,
     });
   }
   return state.report;
@@ -171,7 +171,7 @@ export function settleActions(ctx: SimContext): void {
     for (const line of present) {
       const man = manById(state, line.manId);
       if (!man) continue;
-      if (mood) line.loyaltyDelta += changeLoyalty(ctx, man, mood);
+      if (mood && man.id !== PLAYER_ID) line.loyaltyDelta += changeLoyalty(ctx, man, mood);
       if (won) awardVictory(ctx, line);
     }
     action.settled = true;
@@ -267,6 +267,7 @@ export function settleMission(ctx: SimContext): void {
     if (!unit || !man) continue;
     line.fate = fateOf(mission, unit, line);
     if (!mission.sortie || mission.sortie.notable) man.missions++;
+    if (man.id === PLAYER_ID) continue;
     if (line.fate === 'blesse_grave') injure(state, man, 'grave', worstPart(unit));
     else if (line.fate === 'blesse') injure(state, man, 'legere', worstPart(unit));
   }
@@ -279,7 +280,8 @@ export function settleMission(ctx: SimContext): void {
     : { victoire: victory, repli: retreat, defaite: defeat }[mission.outcome];
   for (const line of report.men) {
     const man = manById(state, line.manId);
-    if (!man) continue;
+    // Le personnage ne meurt pas et n'a pas de loyauté : `player.settlePlayer` décide de la suite.
+    if (!man || man.id === PLAYER_ID) continue;
     if (line.fate === 'mort') {
       removeMan(ctx, man, 'mort');
     } else {

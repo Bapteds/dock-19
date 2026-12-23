@@ -1,7 +1,8 @@
 {
   "skills": {
     "tir": { "name": "Tir" }, "corps_a_corps": { "name": "Corps à corps" },
-    "discretion": { "name": "Discrétion" }, "debrouille": { "name": "Débrouille" }
+    "discretion": { "name": "Discrétion" }, "debrouille": { "name": "Débrouille" },
+    "effraction": { "name": "Effraction" }
   },
   "skillMax": 20,
   "startSkill": [3, 7],

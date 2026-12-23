@@ -11,7 +11,7 @@ const TITLES = {
 const MARK = '## Liste des modèles';
 const fr = (v) => String(v).replace('.', ',');
 let out = `${MARK}\nÉcrite par \`node tools/assets-doc.mjs\`, ne pas modifier à la main.\n`;
-for (const folder of ['ville', 'objets', 'personnages']) {
+for (const folder of ['ville', 'objets', 'personnages', 'interieurs']) {
   out += `\n### ${folder} (\`blender-${folder}\`)\n`;
   for (const [category, title] of Object.entries(TITLES)) {
     const rows = assets.filter(([, a]) => a.folder === folder && a.category === category);

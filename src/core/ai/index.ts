@@ -13,6 +13,7 @@ import { readFeuds, stepFeuds } from './feud';
 import { thinkFlee } from './flee';
 import { stepMorale, stepTown, thinkGang } from './gang';
 import { listen, look, pending, receiveAlert } from './perception';
+import { stepSquad } from './squad';
 import { thinkPolice } from './police';
 
 /** Hors de la zone proche, un homme au calme réfléchit d'autant moins souvent. Réglages de structure. */
@@ -34,6 +35,9 @@ export function createAiState(
   };
 }
 
+/** V3. Ordres rapides aux hommes qui suivent. */
+export { applySquadCommand, checkSquadCommand } from './squad';
+
 /** Un pas : perception, alerte, décisions, moral, témoins. Sans effet hors mission. */
 export function stepAi(ctx: SimContext): void {
   const { mission, time } = ctx.state;
@@ -44,7 +48,7 @@ export function stepAi(ctx: SimContext): void {
     ctx, mission, now: time.now, active, byId,
     sight: weatherMult(ctx.state, 'sightMult'), noise: weatherMult(ctx.state, 'noiseMult'),
     feuds: readFeuds(ctx, byId),
-    units: active.filter((u): u is AiUnit => u.ai !== null && u.faction !== 'equipe'),
+    units: active.filter((u): u is AiUnit => u.ai !== null && u.faction !== 'equipe' && u.ai.role !== 'habitant'),
   };
 
   listen(b);
@@ -67,6 +71,7 @@ export function stepAi(ctx: SimContext): void {
   }
 
   stepAside(b);
+  stepSquad(ctx);
 
   // Sans ordre, `combat` tire de sa propre initiative : un homme qui n'a rien vu doit attendre.
   for (const u of b.units) if (u.order === null && u.ai.mode !== 'combat') hold(b, u);

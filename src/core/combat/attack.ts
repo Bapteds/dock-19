@@ -3,7 +3,8 @@ import { ASSETS, BONUSES, COMBAT, GEAR, TRAFFIC, VEHICLES, WEAPONS, type WeaponD
 import { promote, walkersNear } from '../crowd';
 import { angleDelta, areHostile, cellCenter, headingTo, newId, vehicleById } from '../query';
 import { damageVehicle } from '../traffic';
-import type { AccessoryId, BodyPart, MapDef, MissionState, ShotImpact, SimContext, Unit, Vec2, Vehicle, WeaponId } from '../types';
+import { stopsShot } from '../world';
+import type { AccessoryId, BodyPart, MissionState, ShotImpact, SimContext, Unit, Vec2, Vehicle, WeaponId } from '../types';
 import { addWound, damageUnit, suppressAround } from './health';
 import { hasWeaponUnique, maxRange, piercing, type HitDetail } from './hit';
 import { pathTo, pickCell, turnTo } from './move';
@@ -198,9 +199,10 @@ function strike(ctx: SimContext, u: Unit, w: WeaponData, t: Unit, to: Vec2, vict
   return { to, surface: 'corps', unitId: t.id, part, damage };
 }
 
-function blocksShot(m: MissionState, map: MapDef, x: number, z: number): boolean {
+function blocksShot({ state, map }: SimContext, m: MissionState, x: number, z: number): boolean {
   const cx = Math.floor(x);
   const cz = Math.floor(z);
+  if (state.homes.active?.enteredBy) return stopsShot(state, map, { cx, cz });
   if (cx < 0 || cz < 0 || cx >= map.width || cz >= map.depth) return true;
   const kind = map.cells[cz * map.width + cx];
   if (kind === 'haute' || kind === 'mur') return true;
@@ -226,7 +228,7 @@ function stray(
   let end = range;
   let wall = false;
   for (let d = RAY_START; d < range; d += RAY_STEP) {
-    if (blocksShot(m, ctx.map, u.pos.x + sx * d, u.pos.z + sz * d)) { end = d; wall = true; break; }
+    if (blocksShot(ctx, m, u.pos.x + sx * d, u.pos.z + sz * d)) { end = d; wall = true; break; }
   }
   let struck: Unit | null = null;
   const body = COMBAT.move.separation / 2;

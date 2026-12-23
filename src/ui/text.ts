@@ -50,6 +50,18 @@ export const REASONS: Record<RejectReason, string> = {
   vehicule_plein: 'Plus de place à bord',
   vehicule_hors_service: 'Ce véhicule ne roulera plus',
   pas_au_volant: 'Personne de chez nous au volant',
+  personnage_indisponible: 'Tu ne peux pas sortir pour l\'instant',
+  sac_plein: 'Ton sac est plein',
+  outil_manquant: 'Il te manque l\'outil',
+  argent_propre: 'Il faut de l\'argent propre',
+  argent_sale: 'Pas assez d\'argent sale',
+  trop_de_missions: 'Trois missions sont déjà en cours',
+  trop_de_monde: 'Trop de monde',
+  deja_fait: 'Reviens plus tard',
+  en_vue: 'Quelqu\'un te regarde',
+  garage_plein: 'Plus de place dans ce garage',
+  bien_gele: 'Ce bien est gelé par le fisc',
+  bien_occupe: 'Ce bien sert déjà',
 };
 export const ORDER_FAILED: Partial<Record<RejectReason, string>> = {
   introuvable: 'Cible perdue', inutile: 'Pas besoin', plus_de_munitions: 'À sec !', pas_encore_disponible: 'Impossible',
@@ -149,7 +161,7 @@ export function itemData(base: ItemBaseId): { name: string; description: string 
 }
 
 const MOD_NAMES: Record<StatModId, string> = {
-  tir: 'Tir', corps_a_corps: 'Corps à corps', discretion: 'Discrétion', debrouille: 'Débrouille',
+  tir: 'Tir', corps_a_corps: 'Corps à corps', discretion: 'Discrétion', debrouille: 'Débrouille', effraction: 'Effraction',
   pv: 'Vie', armure: 'Armure', chargeur: 'Chargeur', vitesse: 'Vitesse', precision: 'Précision', degats: 'Dégâts',
   cadence: 'Cadence', portee: 'Portée', recharge: 'Recharge', stress_gain: 'Stress subi', stress_recup: 'Récupération',
   suppression: 'Suppression', bruit: 'Bruit', soin: 'Soins', salaire: 'Salaire', loyaute_gain: 'Gain de loyauté',

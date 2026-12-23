@@ -8,7 +8,7 @@
  */
 import { warmPaths } from './plan';
 import { TRAFFIC, VEHICLES } from '../../data';
-import { angleDelta, clamp, distance, isActive } from '../query';
+import { angleDelta, clamp, distance, isActive, plateOf } from '../query';
 import type {
   EntityId, GameState, MissionState, Order, Pose, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
   Vec2, Vehicle, VehicleId,
@@ -230,8 +230,11 @@ export function takeVehicle(ctx: SimContext, storedId: EntityId, at: Pose, crew:
     v.hp = g.hp;
     v.tint = g.tint;
     v.disguised = g.disguised;
-    v.stolen = true;
-    v.wanted = !g.disguised;
+    v.stolen = g.origin === 'volee';
+    // Retrouvés au retour par `storeVehicle`.
+    if (g.origin === 'achetee') v.memo.achetee = true;
+    if (g.place !== 'planque') v.memo.place = g.place;
+    v.wanted = v.stolen && !g.disguised;
     garage.splice(i, 1);
     return v;
   }
@@ -245,7 +248,11 @@ const garageOpen = (s: GameState) => s.unlocks.includes('garage_planque') || s.m
 export function storeVehicle(ctx: SimContext, v: Vehicle): StoredVehicle | null {
   const { garage, traffic, mission } = ctx.state;
   if (v.role !== 'equipe' || outOfOrder(v) || VEHICLES[v.model].heavy || !garageOpen(ctx.state) || garage.length >= TRAFFIC.garage.size) return null;
-  const stored: StoredVehicle = { id: v.id, model: v.model, hp: v.hp, disguised: v.disguised, tint: v.tint };
+  const stored: StoredVehicle = {
+    id: v.id, model: v.model, hp: v.hp, disguised: v.disguised, tint: v.tint,
+    origin: v.memo.achetee === true ? 'achetee' : 'volee', plate: plateOf(v.id),
+    place: typeof v.memo.place === 'string' ? v.memo.place : 'planque',
+  };
   for (const id of v.seats) { const u = unitIn(mission, id); if (u) u.vehicleId = null; }
   traffic.vehicles = traffic.vehicles.filter((o) => o !== v);
   if (isParked(v)) traffic.gridVersion++;

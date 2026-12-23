@@ -3,10 +3,12 @@ import { readFeuds } from '../ai/feud';
 import { AI, COMBAT, GEAR, TRAFFIC, WEAPONS } from '../../data';
 import { distance, headingTo, toCell, vehicleById } from '../query';
 import type { EntityId, MissionState, SimContext, Unit, Vec2 } from '../types';
+import { isDirect } from '../player/move';
 import { execBoard } from '../traffic';
 import { coverAt, lineOfSight } from '../world';
 import { execCarry, execHeal, execSearch } from './aid';
 import { engage, isTarget, isThrowable, readyToFire, releaseThrow, shoot, startReload, stepFires, stepReload } from './attack';
+import { stepDirect } from './direct';
 import { dropCarried, stepDown, stepVitals } from './health';
 import { computeHit, maxRange, newDetail } from './hit';
 import {
@@ -72,6 +74,10 @@ function stepUnit(ctx: SimContext, m: MissionState, u: Unit): void {
     return;
   }
 
+  if (isDirect(ctx.state, u)) {
+    stepDirect(ctx, m, u);
+    return;
+  }
   const gait = stepPanic(ctx, m, u) ? 'course' : execute(ctx, m, u);
   if (u.life !== 'actif' || u.vehicleId !== null) return;
   const facing = u.targetId !== null && gait === 'marche' && u.path.length > 0;

@@ -1,0 +1,76 @@
+{
+  "fullRange": 40,
+  "simpleRange": 100,
+  "thinkInterval": 0.4,
+  "vision": {"range": 16, "angleDeg": 110, "near": 2, "nightMult": 0.55, "indoorLit": 1, "crouchMult": 0.6, "perSecond": 90},
+  "hearing": {"asleepMult": 0.45, "suspicion": 35, "throughWall": 0.6},
+  "suspicion": {"mefiantAt": 30, "alerteAt": 75, "decayPerSecond": 4, "checkTime": 6},
+  "reactions": {
+    "peureux": {"se_cacher": 45, "fuir": 30, "appeler": 15, "obeir": 10, "se_battre": 0, "faire_semblant": 0},
+    "cooperatif": {"se_cacher": 5, "fuir": 10, "appeler": 10, "obeir": 75, "se_battre": 0, "faire_semblant": 0},
+    "courageux": {"se_cacher": 5, "fuir": 5, "appeler": 50, "obeir": 15, "se_battre": 20, "faire_semblant": 5},
+    "bagarreur": {"se_cacher": 0, "fuir": 5, "appeler": 10, "obeir": 10, "se_battre": 70, "faire_semblant": 5},
+    "malin": {"se_cacher": 15, "fuir": 10, "appeler": 20, "obeir": 10, "se_battre": 0, "faire_semblant": 45}
+  },
+  "tempers": {
+    "peureux": {"name": "Peureux", "weight": 26},
+    "cooperatif": {"name": "Coopératif", "weight": 28},
+    "courageux": {"name": "Courageux", "weight": 18},
+    "bagarreur": {"name": "Bagarreur", "weight": 12},
+    "malin": {"name": "Malin", "weight": 16}
+  },
+  "jobs": {
+    "bureau": {
+      "name": "Employé de bureau",
+      "weight": 34,
+      "away": [8, 18],
+      "exception": 0.12
+    },
+    "boutique": {
+      "name": "Commerçant",
+      "weight": 24,
+      "away": [9, 20],
+      "exception": 0.1
+    },
+    "nuit": {
+      "name": "Travaille de nuit",
+      "weight": 14,
+      "away": [21, 6],
+      "exception": 0.15
+    },
+    "retraite": {
+      "name": "Retraité",
+      "weight": 16,
+      "away": [10, 12],
+      "exception": 0.4
+    },
+    "sans": {
+      "name": "Sans emploi",
+      "weight": 12,
+      "away": [14, 17],
+      "exception": 0.5
+    }
+  },
+  "sleep": [23, 7],
+  "call": {"duration": 5, "policeDelay": 50},
+  "demand": {
+    "range": 5,
+    "time": 3,
+    "weaponMult": 1.5,
+    "cash": [15, 90],
+    "shopCash": [80, 300],
+    "cooldown": 300
+  },
+  "witness": {"faceRange": 9, "outfitRange": 16, "fadePerMinute": 0.04, "maskedMult": 0.25, "outfitMult": 0.4, "recognizeAt": 0.45},
+  "grudges": {"max": 40, "forgetDays": 12, "armedChance": 0.5},
+  "bodies": {"findRange": 10, "heat": 35, "heatPlayer": 60, "reputation": -12, "heatHoldMinutes": 6, "max": 6},
+  "barks": {
+    "bruit": ["C'était quoi ?", "Il y a quelqu'un ?"],
+    "vue": ["Hé ! Vous faites quoi là ?", "Qui êtes-vous ?"],
+    "arme": ["Il est armé !", "Ne tirez pas !"],
+    "porte_ouverte": ["J'avais fermé cette porte."],
+    "corps": ["Mon Dieu…", "Il ne bouge plus !"],
+    "lumiere": ["La lumière est allumée ?"],
+    "souvenir": ["Encore vous !", "Je vous reconnais."]
+  }
+}

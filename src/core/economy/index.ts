@@ -1,6 +1,7 @@
 /** Propriétaire : dev-economie. Signatures fixées par docs/ARCHITECTURE.md. */
 import { ECONOMY, HIDEOUT, MEN } from '../../data';
 import { ROOM_IDS, type Cost, type GameState, type SimContext } from '../types';
+import { stepFinance } from './finance';
 import { stepProduction } from './business';
 import { createStartingMen, ensurePlayable, refreshRecruits, stepHealing, stepPayday } from './men';
 import { stepMilestones } from './milestones';
@@ -12,6 +13,8 @@ export {
   applyOffline, businessIncome, businessOutput, businessUpgradeCost, roomUpgradeCost, shopIncome, streetIncome,
 } from './business';
 export { applyEconomyCommand, checkEconomyCommand } from './commands';
+/** V3. Argent sale et propre : `payFrom` pour tout nouvel achat, `addDirty` pour tout gain d'un coup. */
+export { addDirty, canPay, depositHaul, dirtyOf, newFinance, payFrom } from './finance';
 export { garageRoom, vehiclePrices } from './garage';
 export { addItem, createItem, dismantleYield, rerollCost, rollLoot } from './items';
 export { createRecruit, enemyStats, isManAvailable, manStats, maxMen, xpForNextLevel } from './men';
@@ -36,6 +39,7 @@ export function initEconomy(ctx: SimContext): void {
 export function stepEconomy(ctx: SimContext): void {
   const { state } = ctx;
   stepProduction(ctx);
+  stepFinance(ctx);
   countLostStreets(ctx); // avant `stepMission`, qui règle les défenses
   stepMission(ctx);
   stepTown(ctx);

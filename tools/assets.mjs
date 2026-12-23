@@ -6,7 +6,7 @@ import './palette.mjs';
 import { buildAsset } from './asset.mjs';
 
 let failed = 0;
-for (const folder of ['ville', 'objets', 'personnages']) {
+for (const folder of ['ville', 'objets', 'personnages', 'interieurs']) {
   const dir = join('tools/blender', folder);
   if (!existsSync(dir)) continue;
   for (const file of readdirSync(dir).filter((f) => f.endsWith('.py') && !f.startsWith('_')).sort()) {

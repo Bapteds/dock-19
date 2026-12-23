@@ -1,0 +1,77 @@
+{
+  "kinds": {
+    "studio": {
+      "name": "Studio",
+      "price": 4000,
+      "rent": 140,
+      "uses": ["planque", "logement", "location"],
+      "beds": 1,
+      "cars": 0
+    },
+    "appartement": {
+      "name": "Appartement",
+      "price": 8500,
+      "rent": 290,
+      "uses": ["planque", "logement", "location"],
+      "beds": 2,
+      "cars": 0
+    },
+    "maison": {
+      "name": "Maison",
+      "price": 16000,
+      "rent": 520,
+      "uses": ["planque", "atelier", "garage", "logement", "location"],
+      "beds": 3,
+      "cars": 1
+    },
+    "local": {
+      "name": "Local commercial",
+      "price": 22000,
+      "rent": 760,
+      "uses": ["atelier", "garage", "location"],
+      "beds": 0,
+      "cars": 2
+    },
+    "entrepot": {
+      "name": "Entrepôt",
+      "price": 36000,
+      "rent": 1150,
+      "uses": ["planque", "atelier", "garage", "location"],
+      "beds": 0,
+      "cars": 6
+    },
+    "villa": {
+      "name": "Villa",
+      "price": 90000,
+      "rent": 2600,
+      "uses": ["planque", "garage", "logement", "location"],
+      "beds": 4,
+      "cars": 3
+    }
+  },
+  "uses": {
+    "planque": {"name": "Planque"},
+    "atelier": {"name": "Atelier", "repairMult": 0.6},
+    "garage": {"name": "Garage"},
+    "logement": {"name": "Logement de l'équipe", "loyaltyPerDay": 2},
+    "location": {"name": "Location"}
+  },
+  "renovation": {"max": 3, "costShare": 0.2, "valueShare": 0.25, "rentPerLevel": 0.3},
+  "resaleShare": 0.85,
+  "rentInterval": 1440,
+  "tenants": {
+    "tranquille": {"name": "Tranquille", "weight": 45, "rentMult": 0.9, "moodDrift": 0, "complaintsPerDay": 0.15, "noticePerDay": 2},
+    "exigeant": {"name": "Exigeant", "weight": 35, "rentMult": 1.2, "moodDrift": -6, "complaintsPerDay": 0.6, "noticePerDay": 3},
+    "curieux": {"name": "Curieux", "weight": 20, "rentMult": 1, "moodDrift": 0, "complaintsPerDay": 0.25, "noticePerDay": 16}
+  },
+  "tenant": {"startMood": 70, "leaveAt": 20, "complaintTime": 480, "complaintCostShare": 0.3, "complaintMood": -25, "answeredMood": 12, "searchTime": 240, "noticeSuspicion": 20},
+  "squat": {"max": 1, "evictionPerDay": 22, "evictionPerVisit": 3},
+  "cars": {
+    "models": ["voiture_a", "voiture_b", "voiture_c", "voiture_luxe", "voiture_sport", "voiture_tout_terrain"],
+    "priceMult": 8,
+    "offers": 4,
+    "refreshInterval": 1440,
+    "repaintCost": 180,
+    "tints": 8
+  }
+}

@@ -1,0 +1,696 @@
+/**
+ * Contrats de la V3. Seul `architecte` modifie ce fichier. Mêmes règles que `types.ts`, qui le réexporte :
+ * toujours importer depuis `types.ts`. Qui écrit quoi : docs/ARCHITECTURE.md. Travail par agent : docs/V3-CONSIGNES.md.
+ */
+import type {
+  AssetId, Cell, CellRect, CharacterModelId, Command, CoverLevel, EntityId, LootDrop, Man, Memo, Pose, QuarterTurn,
+  RejectReason, ShopId, StreetId, Vec2, VehicleId,
+} from './types';
+
+// ---------------------------------------------------------------------------
+// Horloge : déduite de `time.now` par `clockOf` (`src/core/city/clock.ts`), jamais sauvegardée.
+// ---------------------------------------------------------------------------
+
+export interface Clock {
+  /** Jour de jeu, à partir de 0. Change à minuit. */
+  day: number;
+  /** 0 à 24, avec décimales. */
+  hour: number;
+  night: boolean;
+  /** Lumière du ciel, 0 en pleine nuit, 1 en plein jour. Passe en douceur à l'aube et au soir. */
+  light: number;
+}
+
+// ---------------------------------------------------------------------------
+// Personnage du joueur. Propriétaire : `src/core/player`.
+// ---------------------------------------------------------------------------
+
+/**
+ * `Man.id` du personnage. Négatif : il ne prend aucun numéro à `newId`. Il n'est jamais dans `state.men` :
+ * ni lit, ni salaire, ni loyauté. `manById(state, PLAYER_ID)` le rend, son `Unit` a donc `manId` = PLAYER_ID.
+ */
+export const PLAYER_ID: EntityId = -1;
+
+/** Ce que le joueur demande avec ses touches et sa souris. Envoyé quand il change, jamais à chaque image. */
+export interface PlayerIntent {
+  /** Direction dans le monde, longueur 0 à 1. L'interface la tourne selon la caméra. */
+  move: Vec2;
+  /** Point du sol sous le curseur. null : il regarde où il marche. */
+  aim: Vec2 | null;
+  run: boolean;
+  crouch: boolean;
+  /** Arme levée (clic droit tenu) : il marche moins vite et tient les gens en respect. */
+  aiming: boolean;
+  /** Clic gauche tenu. */
+  attack: boolean;
+}
+
+/** Ce qui s'achète chez un receleur ou dans une boutique. Effets dans `player.json`. */
+export const SUPPLY_IDS = [
+  'crochets', 'pied_de_biche', 'perceuse',
+  'sac', 'grand_sac',
+  'masque', 'tenue_ville', 'tenue_sombre', 'tenue_costume',
+] as const;
+export type SupplyId = (typeof SUPPLY_IDS)[number];
+export const TOOL_IDS = ['crochets', 'pied_de_biche', 'perceuse'] as const satisfies readonly SupplyId[];
+export type ToolId = (typeof TOOL_IDS)[number];
+export const OUTFIT_IDS = ['tenue_ville', 'tenue_sombre', 'tenue_costume'] as const satisfies readonly SupplyId[];
+export type OutfitId = (typeof OUTFIT_IDS)[number];
+
+export const WEAPON_SLOTS = 4;
+export type WeaponSlot = 0 | 1 | 2 | 3;
+
+export type PlayerStatus =
+  | { kind: 'libre' }
+  /** Réveil à l'hôpital, dehors à `until`. */
+  | { kind: 'hopital'; until: number }
+  /** Pris par la police : il doit choisir, `choose_sentence`. */
+  | { kind: 'arrete' }
+  | { kind: 'prison'; until: number };
+
+export interface PlayerState {
+  /** Nom, modèle de base, compétences, blessure, `equipment`. `equipment.arme` vaut toujours `weapons[slot]`. */
+  man: Man;
+  status: PlayerStatus;
+  /** Remis au repos en planque, au chargement et quand la fenêtre perd le clavier. */
+  intent: PlayerIntent;
+  /** m/s. Avec `Unit.pos`, tout ce qu'il faut à `movePlayer`. */
+  velocity: Vec2;
+  /** Touches 1 à 4 : ids dans `state.items`. null = mains nues. */
+  weapons: [EntityId | null, EntityId | null, EntityId | null, EntityId | null];
+  slot: WeaponSlot;
+  /** Cartouches des armes rangées pendant cette sortie. Clé = id de l'objet. Vidé en planque. */
+  magazines: Record<string, { ammo: number; reserve: number }>;
+  /** Argent sale sur lui. Le reste est dans `finance.dirty`. */
+  cash: number;
+  /** Objets volés sur lui, `player.json` donne la capacité. */
+  bag: Good[];
+  /** Achetés une fois pour toutes. */
+  supplies: SupplyId[];
+  outfit: OutfitId;
+  masked: boolean;
+  /** Clés volées : ids de `map.homes`. */
+  keys: string[];
+  /** Corps porté (`Body.id`), sinon null. */
+  bodyId: EntityId | null;
+  memo: Memo;
+}
+
+/** Ce que la touche E propose, du plus proche au plus lointain. Donné par `player.interactionsOf(state)`. */
+export interface Interaction {
+  /** Stable d'un pas à l'autre, par exemple 'maison:a_maison_1:crochetage'. */
+  id: string;
+  /** Phrase courte à afficher telle quelle. */
+  label: string;
+  pos: Vec2;
+  command: Command;
+  /** Pourquoi c'est impossible maintenant : affiché grisé. */
+  reason: RejectReason | null;
+}
+
+// ---------------------------------------------------------------------------
+// Hommes qui suivent. Propriétaire : `src/core/ai`. Rangé dans `mission.sortie.squad`.
+// ---------------------------------------------------------------------------
+
+export const SQUAD_ORDER_IDS = ['suivre', 'tenir', 'attaquer', 'repli'] as const;
+export type SquadOrderId = (typeof SQUAD_ORDER_IDS)[number];
+export interface SquadOrder {
+  id: SquadOrderId;
+  /** tenir : point à garder. attaquer : zone, si pas de cible. */
+  at: Vec2 | null;
+  targetId: EntityId | null;
+  givenAt: number;
+}
+
+// ---------------------------------------------------------------------------
+// Missions à distance. Propriétaire : `src/core/combat/remote`.
+// ---------------------------------------------------------------------------
+
+export const REMOTE_KINDS = ['attaquer', 'defendre', 'racketter', 'cambrioler', 'escorter', 'surveiller'] as const;
+export type RemoteKind = (typeof REMOTE_KINDS)[number];
+
+/** attaquer, defendre, escorter (rue d'arrivée) : rue. racketter : commerce. cambrioler : maison. surveiller : rue ou maison. */
+export type RemoteTarget =
+  | { type: 'rue'; streetId: StreetId }
+  | { type: 'commerce'; shopId: ShopId }
+  | { type: 'maison'; homeId: string };
+
+export interface RemotePlan {
+  kind: RemoteKind;
+  target: RemoteTarget;
+  manIds: EntityId[];
+  stance: 'prudent' | 'agressif';
+}
+/** Pure et sans tirage : même plan, même état, même prévision. */
+export interface Forecast {
+  /** 0 à 1. C'est exactement la chance utilisée ensuite. */
+  chance: number;
+  /** Aller, action et retour, en secondes. */
+  duration: number;
+  /** Argent sale attendu, avant la part des hommes. */
+  money: [number, number];
+  influence: number;
+  /** Chance que quelqu'un soit gravement blessé, puis tué, 0 à 1. */
+  injury: number;
+  death: number;
+  heat: number;
+}
+export interface RemoteMission extends RemotePlan {
+  id: EntityId;
+  /**
+   * trajet -> action -> retour -> fini (retirée au pas suivant). `rappel` : ils rentrent sans finir.
+   * Simplifiée tant que `live` est faux.
+   */
+  phase: 'trajet' | 'action' | 'retour' | 'rappel';
+  startedAt: number;
+  phaseStartedAt: number;
+  phaseEndsAt: number;
+  forecast: Forecast;
+  /** Position du groupe, pour la carte et pour savoir si le joueur est là. */
+  pos: Vec2;
+  from: Vec2;
+  /** Avancement de l'action, 0 à 1. */
+  progress: number;
+  /** Force adverse restante, 0 à 1 : combien d'ennemis placer au passage en temps réel. */
+  opposition: number;
+  /** Part de vie de chaque homme, dans l'ordre de `manIds`. 0 = à terre. */
+  health: number[];
+  /** Ça tourne mal : alerte jusqu'à `until`, après quoi l'issue est tirée. */
+  alert: { at: number; until: number } | null;
+  /** Vrai : le joueur est sur place, des `Unit` jouent la scène dans `state.mission`. */
+  live: boolean;
+  /** Ces unités, équipe et ennemis, tant que `live`. */
+  unitIds: EntityId[];
+  loot: LootDrop;
+  goods: Good[];
+  outcome: 'reussite' | 'echec' | 'rappel' | null;
+  memo: Memo;
+}
+export interface RemoteState {
+  missions: RemoteMission[];
+  /** Dernières missions finies, pour l'écran d'équipe. 10 au plus. */
+  history: { kind: RemoteKind; target: RemoteTarget; outcome: 'reussite' | 'echec' | 'rappel'; money: number; endedAt: number; lost: string[] }[];
+}
+
+// ---------------------------------------------------------------------------
+// Maisons cambriolables et intérieurs. Propriétaire : `src/core/world` (dossier `home/`).
+// ---------------------------------------------------------------------------
+
+export const HOME_LEVELS = ['modeste', 'moyen', 'aise', 'luxe'] as const;
+export type HomeLevel = (typeof HOME_LEVELS)[number];
+
+/** Carte : statique. `id` = `BuildingPlacement.id`. */
+export interface HomeDef {
+  id: string;
+  kind: 'logement' | 'commerce';
+  level: HomeLevel;
+  streetId: StreetId;
+  /** Emprise moins un rang de murs : l'intérieur se joue à sa vraie place dans la grille. */
+  interior: CellRect;
+  /** Case du mur percée par la porte, et point d'où on l'ouvre. */
+  door: Cell;
+  doorOutside: Vec2;
+  window: Cell;
+  windowOutside: Vec2;
+}
+
+export const MODULE_IDS = [
+  'entree', 'salon', 'cuisine', 'chambre', 'chambre_double', 'salle_de_bain', 'bureau', 'buanderie', 'dressing',
+  'salle_a_manger', 'bibliotheque', 'galerie', 'boutique', 'reserve',
+] as const;
+export type ModuleId = (typeof MODULE_IDS)[number];
+
+/** Meuble posé. `index` = place dans `InteriorLayout.furniture`, c'est son identifiant dans les commandes. */
+export interface Furniture {
+  index: number;
+  asset: AssetId;
+  rect: CellRect;
+  rot: QuarterTurn;
+  cover: CoverLevel;
+  /** Table de butin de `homes.json`, null si on ne le fouille pas. */
+  loot: FurnitureLoot | null;
+}
+export const FURNITURE_LOOT_IDS = ['rangement', 'vetements', 'electronique', 'bureau', 'cuisine', 'vitrine', 'caisse', 'coffre'] as const;
+export type FurnitureLoot = (typeof FURNITURE_LOOT_IDS)[number];
+
+/**
+ * Plan complet, en cases de la carte. Rendu par `interiorOf(homeId)` : pur, tiré d'une graine liée au bâtiment,
+ * jamais sauvegardé. La grille, les chemins, la vue et le rendu lisent tous ce même objet.
+ */
+export interface InteriorLayout {
+  homeId: string;
+  level: HomeLevel;
+  rooms: { module: ModuleId; rect: CellRect }[];
+  /** Cloisons d'une case, portes exclues. */
+  walls: Cell[];
+  /** Portes intérieures, toujours ouvertes. `axis` : sens du mur percé. */
+  doors: { cell: Cell; axis: 'x' | 'z' }[];
+  furniture: Furniture[];
+  /** Où un habitant dort, travaille ou s'assied. Au moins un. */
+  spots: { pos: Vec2; heading: number; use: 'lit' | 'fauteuil' | 'travail' }[];
+}
+
+/** Ce que l'observation révèle, dans l'ordre. */
+export const HOME_FACTS = ['habitants', 'horaires', 'alarme', 'butin'] as const;
+export type HomeFact = (typeof HOME_FACTS)[number];
+
+export interface HomeState {
+  /** Observation, 0 à 1 : un fait de plus à chaque quart. */
+  scouted: number;
+  /** Rien à voler avant cet instant (`time.now`). */
+  restUntil: number;
+  robberies: number;
+  /** Protection gagnée après chaque vol : serrure, alarme, garde. 0 à 3. */
+  protection: number;
+}
+
+export const ENTRY_WAYS = ['force', 'crochetage', 'fenetre', 'cle'] as const;
+export type EntryWay = (typeof ENTRY_WAYS)[number];
+
+/** Épreuve d'adresse abstraite : une aiguille va et vient, il faut appuyer dans la zone. Voir `needleAt`. */
+export interface LockTest {
+  startedAt: number;
+  /** Allers-retours par seconde. */
+  speed: number;
+  /** Centre et largeur de la zone bonne, 0 à 1. */
+  center: number;
+  width: number;
+  /** Réussites demandées, obtenues, et erreurs permises. */
+  needed: number;
+  hits: number;
+  misses: number;
+  maxMisses: number;
+}
+export interface FurnitureSearch {
+  index: number;
+  /** 0 à 1, gardé si on s'interrompt. */
+  progress: number;
+  opened: boolean;
+  /** Tirés à l'ouverture. Ce qui ne tient pas dans le sac reste ici. */
+  goods: Good[];
+}
+/** Le seul intérieur chargé. Créé à l'approche de l'entrée, effacé quand toute l'équipe est ressortie. */
+export interface ActiveHome {
+  homeId: string;
+  /** null tant que la porte résiste : la grille reste fermée. */
+  enteredBy: EntryWay | null;
+  /** Augmenté dès que la grille de l'intérieur change : porte percée, fermeture. */
+  revision: number;
+  lock: LockTest | null;
+  /** Entrée ou fouille en cours, tenue par une unité. */
+  task: { kind: 'entree' | 'fouille'; index: number; unitId: EntityId; progress: number; duration: number } | null;
+  searches: FurnitureSearch[];
+  /** Le butin en argent et matériaux pris ici, pour le règlement. */
+  taken: number;
+  alarm: 'absente' | 'armee' | 'coupee' | 'sonne';
+  /** Compte à rebours visible : arrivée de la police (`time.now`). */
+  policeAt: number | null;
+  /** Radio allumée : couvre une part du bruit. */
+  radio: boolean;
+  memo: Memo;
+}
+export interface HomesState {
+  /** Clé = `HomeDef.id`. Toutes les maisons de la carte y sont. */
+  list: Record<string, HomeState>;
+  active: ActiveHome | null;
+  /** Maison observée en ce moment, null sinon. */
+  scoutingId: string | null;
+}
+
+// --- Objets volés ----------------------------------------------------------------
+
+export const GOOD_IDS = [
+  'montre', 'bijoux', 'argenterie', 'telephone', 'ordinateur', 'console', 'television', 'manteau',
+  'bouteille', 'papiers', 'antiquite', 'tableau', 'oeuvre_rare',
+] as const;
+export type GoodId = (typeof GOOD_IDS)[number];
+export type GoodFamily = 'bijoux' | 'electronique' | 'maison' | 'art';
+export interface Good {
+  id: EntityId;
+  kind: GoodId;
+  /** Prix de référence, tiré à la fouille. Le receleur applique le sien. */
+  value: number;
+  takenAt: number;
+}
+
+// ---------------------------------------------------------------------------
+// Habitants, victimes et témoins. Propriétaire : `src/core/npc`.
+// ---------------------------------------------------------------------------
+
+export const TEMPER_IDS = ['peureux', 'cooperatif', 'courageux', 'bagarreur', 'malin'] as const;
+export type TemperId = (typeof TEMPER_IDS)[number];
+export const JOB_IDS = ['bureau', 'boutique', 'nuit', 'retraite', 'sans'] as const;
+export type JobId = (typeof JOB_IDS)[number];
+
+/** Pur, tiré de la graine du bâtiment par `residentsOf(homeId)`. Jamais sauvegardé. Toujours des adultes. */
+export interface Resident {
+  /** `${homeId}:${rang}` */
+  id: string;
+  homeId: string;
+  name: string;
+  model: CharacterModelId;
+  temper: TemperId;
+  job: JobId;
+}
+
+/** calme -> mefiant (va vérifier) -> alerte (réagit). Les trois états visibles du document. */
+export type MindMode = 'calme' | 'mefiant' | 'alerte';
+export type Reaction = 'se_cacher' | 'fuir' | 'appeler' | 'obeir' | 'se_battre' | 'faire_semblant';
+/** Pourquoi il réagit : l'interface en fait une phrase. */
+export type NoticeCause = 'bruit' | 'vue' | 'arme' | 'porte_ouverte' | 'corps' | 'lumiere' | 'souvenir';
+
+/**
+ * Tête d'une unité civile conduite par `npc` : habitant, passant visé, commerçant braqué. Tant qu'elle existe, `ai`
+ * laisse cette unité tranquille. Clé de `npc.minds` : l'id de l'unité.
+ */
+export interface Mind {
+  unitId: EntityId;
+  residentId: string | null;
+  temper: TemperId;
+  mode: MindMode;
+  /** 0 à 100 : passe méfiant puis alerté aux seuils de `npc.json`. */
+  suspicion: number;
+  reaction: Reaction | null;
+  cause: NoticeCause | null;
+  /** Où il va vérifier. */
+  look: Vec2 | null;
+  asleep: boolean;
+  /** Appel en cours : fini à `endsAt`, coupé si on l'en empêche avant. */
+  call: { startedAt: number; endsAt: number } | null;
+  /** Ce que l'équipe exige de lui, et jusqu'où il a obéi, 0 à 1. */
+  demand: { what: DemandId; progress: number } | null;
+  nextThinkTick: number;
+  memo: Memo;
+}
+export const DEMAND_IDS = ['argent', 'coffre', 'silence', 'partir'] as const;
+export type DemandId = (typeof DEMAND_IDS)[number];
+
+/** Signalement donné par un témoin. La police reconnaît le joueur selon ce qui correspond encore. */
+export interface Description {
+  id: EntityId;
+  at: number;
+  streetId: StreetId;
+  /** Il a vu le visage : ne compte plus si le joueur était masqué. */
+  face: boolean;
+  outfit: OutfitId | null;
+  vehicle: { model: VehicleId; tint: number; plate: string | null } | null;
+  /** 1 au début, baisse avec le temps, retiré à 0. */
+  strength: number;
+}
+/** Une victime reconnaît le joueur et s'équipe mieux. 40 au plus, les plus anciens oubliés d'abord. */
+export interface Grudge {
+  residentId: string;
+  at: number;
+  kind: 'vol' | 'menace' | 'violence';
+  sawFace: boolean;
+}
+/** Corps d'un mort, gardé jusqu'à sa découverte. */
+export interface Body {
+  id: EntityId;
+  /** Son unité tant qu'elle existe dans `mission.units`. */
+  unitId: EntityId | null;
+  name: string;
+  model: CharacterModelId;
+  pos: Vec2;
+  /** Maison où il est, sinon null. */
+  homeId: string | null;
+  /** Dans ce coffre : `Vehicle.id` ou `StoredVehicle.id`. */
+  vehicleId: EntityId | null;
+  byPlayer: boolean;
+  diedAt: number;
+}
+export interface NpcState {
+  minds: Record<string, Mind>;
+  descriptions: Description[];
+  grudges: Grudge[];
+  bodies: Body[];
+  memo: Memo;
+}
+
+// ---------------------------------------------------------------------------
+// Argent sale et propre. Propriétaire : `src/core/economy`.
+// `state.resources.money` = argent propre, en banque. `state.finance.dirty` = argent sale à la planque.
+// ---------------------------------------------------------------------------
+
+/** libre : l'argent sale d'abord, le propre complète. propre : le propre seulement. */
+export type Purse = 'libre' | 'propre';
+
+export const FENCE_IDS = ['brocanteur', 'marin', 'galeriste'] as const;
+export type FenceId = (typeof FENCE_IDS)[number];
+export interface FenceState {
+  /** Ce qu'il cherche en ce moment : il paie mieux cette famille. */
+  taste: GoodFamily;
+  /** Part de la valeur payée aujourd'hui. */
+  rate: number;
+  /** Achats du jour : au-delà du plafond, il ne prend plus rien jusqu'au lendemain. */
+  bought: number;
+  changesAt: number;
+}
+/** Source de blanchiment : `BusinessId` ou `PropertyDef.id`. */
+export interface LaunderState {
+  /** Réglage du joueur : argent sale par jour. Au-dessus de la capacité, le soupçon monte. */
+  daily: number;
+  /** Déjà passé aujourd'hui. */
+  done: number;
+}
+export interface FinanceState {
+  dirty: number;
+  /** Objets volés déposés à la planque. */
+  goods: Good[];
+  /** Clé = `BusinessId` ou `PropertyDef.id`. Une source absente ne blanchit rien. */
+  launder: Record<string, LaunderState>;
+  /** Jour de `clockOf` déjà compté : les totaux du jour repartent quand il change. */
+  day: number;
+  /** 0 à 100. */
+  suspicion: number;
+  /** controle : prévenu, amende possible. gel : `targetId` ne rapporte plus. saisie : `targetId` perdu à `until`. */
+  stage: 'calme' | 'controle' | 'gel' | 'saisie';
+  /** Fin de l'étape en cours, 0 si calme. */
+  until: number;
+  /** Bien ou business visé. */
+  targetId: string | null;
+  /** L'avocat fait baisser le soupçon jusqu'à cet instant. */
+  lawyerUntil: number;
+  fences: Record<FenceId, FenceState>;
+}
+
+// ---------------------------------------------------------------------------
+// Immobilier et voitures. Propriétaire : `src/core/property`.
+// ---------------------------------------------------------------------------
+
+export const PROPERTY_KINDS = ['studio', 'appartement', 'maison', 'local', 'entrepot', 'villa'] as const;
+export type PropertyKind = (typeof PROPERTY_KINDS)[number];
+export const PROPERTY_USES = ['planque', 'atelier', 'garage', 'logement', 'location'] as const;
+export type PropertyUse = (typeof PROPERTY_USES)[number];
+
+/** Carte : statique. Un studio ou un appartement partage son immeuble avec d'autres habitants. */
+export interface PropertyDef {
+  /** 'bien_01' à 'bien_20'. */
+  id: string;
+  kind: PropertyKind;
+  buildingId: string;
+  streetId: StreetId;
+  name: string;
+  door: Vec2;
+  /** Panneau « à vendre ». */
+  sign: Pose;
+  /** Devant la porte : y être, c'est être rentré, si le bien sert de planque. Comprend de quoi arrêter une voiture. */
+  homeZone: CellRect;
+  vehicleSpawn: Pose;
+}
+export const TENANT_KINDS = ['tranquille', 'exigeant', 'curieux'] as const;
+export type TenantKind = (typeof TENANT_KINDS)[number];
+export interface Tenant {
+  kind: TenantKind;
+  name: string;
+  since: number;
+  /** 0 à 100. Sous le seuil, il part. */
+  mood: number;
+  /** Plainte à régler avant cet instant, null sinon. */
+  complaintUntil: number | null;
+  /** curieux : ce qu'il a remarqué, 0 à 100. À 100 il parle : le soupçon monte. */
+  noticed: number;
+}
+export interface PropertyState {
+  tenure: 'aucune' | 'achete' | 'squat';
+  use: PropertyUse | null;
+  /** Rénovations faites, 0 à 3. */
+  level: number;
+  since: number;
+  paid: number;
+  tenant: Tenant | null;
+  /** Prochain candidat à la location, null tant qu'il n'y en a pas. */
+  candidate: Tenant | null;
+  nextRentAt: number;
+  /** squat : risque d'expulsion, 0 à 100. À 100, dehors. */
+  eviction: number;
+}
+export interface EstateState {
+  /** Clé = `PropertyDef.id`. Tous les biens de la carte y sont. */
+  list: Record<string, PropertyState>;
+  /** Voitures neuves en vente en ce moment, chez le concessionnaire. */
+  forSale: { model: VehicleId; tint: number; price: number }[];
+  saleChangesAt: number;
+}
+
+/** Lieux de service : on y entre par la touche E. Position dans `map.services`. */
+export type ServiceKind = 'receleur' | 'boutique' | 'concessionnaire' | 'avocat' | 'hopital';
+export interface ServiceDef {
+  id: string;
+  kind: ServiceKind;
+  /** receleur : lequel. */
+  fenceId: FenceId | null;
+  streetId: StreetId;
+  pos: Vec2;
+  heading: number;
+}
+
+// ---------------------------------------------------------------------------
+// Commandes de la V3, par module
+// ---------------------------------------------------------------------------
+
+export type PlayerCommand =
+  /** À envoyer quand il change : touches tout de suite, visée au plus une fois par image. */
+  | { type: 'player_intent'; intent: PlayerIntent }
+  /** Planque : sortir en ville avec 0 à 3 hommes. `streetId` : la planque, un relais ouvert ou un bien « planque ». */
+  | { type: 'enter_city'; streetId: StreetId; followerIds: EntityId[]; vehicleId?: EntityId }
+  | { type: 'player_weapon'; slot: WeaponSlot }
+  | { type: 'player_reload' }
+  /** Accessoire en main : molotov, fumigène ou soins sur soi. */
+  | { type: 'player_accessory'; at: Vec2 }
+  /** Planque : les quatre armes, dans l'ordre des touches. */
+  | { type: 'set_loadout'; weapons: PlayerState['weapons'] }
+  /** Tenue et masque. En ville, seulement si personne ne regarde. */
+  | { type: 'wear'; outfit: OutfitId; masked: boolean }
+  /** Laisser un objet volé sur place. */
+  | { type: 'drop_good'; goodId: EntityId }
+  | { type: 'carry_body'; bodyId: EntityId }
+  | { type: 'drop_body' }
+  /** Mettre le corps porté dans le coffre, ou l'en sortir. */
+  | { type: 'trunk_body'; vehicleId: EntityId }
+  | { type: 'surrender' }
+  | { type: 'choose_sentence'; choice: 'avocat' | 'peine' };
+
+export type SquadCommand =
+  | { type: 'squad_order'; order: SquadOrderId; at: Vec2 | null; targetId: EntityId | null };
+
+export type RemoteCommand =
+  | { type: 'send_team'; plan: RemotePlan }
+  | { type: 'recall_team'; missionId: EntityId };
+
+export type HomeCommand =
+  /** Observer : il faut rester en vue de la maison. null = arrêter. */
+  | { type: 'scout_home'; homeId: string | null }
+  | { type: 'enter_home'; homeId: string; way: EntryWay }
+  /** Crochetage : appui du joueur. L'instant du pas décide. */
+  | { type: 'lock_try' }
+  | { type: 'search_furniture'; index: number }
+  /** Du meuble ouvert vers le sac. */
+  | { type: 'take_good'; index: number; goodId: EntityId }
+  | { type: 'cut_alarm' }
+  | { type: 'toggle_radio' }
+  | { type: 'stop_task' };
+
+export type NpcCommand =
+  /** En visant quelqu'un à portée de voix. Un passant léger est d'abord promu en `Unit`. */
+  | { type: 'demand'; target: { unitId: EntityId } | { walkerId: EntityId }; what: DemandId };
+
+export type FinanceCommand =
+  /** Devant un receleur. */
+  | { type: 'sell_goods'; fenceId: FenceId; goodIds: EntityId[] }
+  /** Outils et sacs chez un receleur, masque et tenues en boutique. */
+  | { type: 'buy_supply'; supplyId: SupplyId }
+  | { type: 'set_laundering'; sourceId: string; daily: number }
+  | { type: 'hire_lawyer' }
+  /** Planque : argent sale entre la cachette et ses poches. Positif = il en prend. */
+  | { type: 'move_cash'; amount: number };
+
+export type PropertyCommand =
+  | { type: 'buy_property'; propertyId: string }
+  | { type: 'sell_property'; propertyId: string }
+  | { type: 'squat_property'; propertyId: string }
+  | { type: 'leave_squat'; propertyId: string }
+  | { type: 'set_property_use'; propertyId: string; use: PropertyUse }
+  | { type: 'renovate_property'; propertyId: string }
+  | { type: 'accept_tenant'; propertyId: string }
+  /** Payer ce que le locataire demande. */
+  | { type: 'answer_tenant'; propertyId: string }
+  | { type: 'evict_tenant'; propertyId: string }
+  /** `index` dans `estate.forSale`. `place` : 'planque' ou l'id d'un bien « garage ». */
+  | { type: 'buy_car'; index: number; place: string }
+  | { type: 'repaint_car'; vehicleId: EntityId; tint: number }
+  | { type: 'move_car'; vehicleId: EntityId; place: string };
+
+/** Racket suivi, dans `world` : la somme demandée à chaque passage. */
+export type ShakedownCommand = { type: 'collect_racket'; shopId: ShopId; amount: number };
+
+export type V3Command =
+  | PlayerCommand | SquadCommand | RemoteCommand | HomeCommand | NpcCommand | FinanceCommand | PropertyCommand | ShakedownCommand;
+
+/** Ajoutées à `RejectReason`. */
+export type V3RejectReason =
+  /** Hôpital, garde à vue ou prison ; à terre. */
+  | 'personnage_indisponible'
+  | 'sac_plein' | 'outil_manquant'
+  /** Il a de quoi payer, mais pas dans la bonne bourse. */
+  | 'argent_propre' | 'argent_sale'
+  | 'trop_de_missions' | 'trop_de_monde'
+  /** Maison vidée récemment ; receleur qui a assez acheté aujourd'hui. */
+  | 'deja_fait'
+  /** Quelqu'un regarde. */
+  | 'en_vue'
+  | 'garage_plein' | 'bien_gele' | 'bien_occupe';
+
+// ---------------------------------------------------------------------------
+// Événements de la V3
+// ---------------------------------------------------------------------------
+
+export type V3Event =
+  // --- player ---
+  | { type: 'player_out'; streetId: StreetId; followerIds: EntityId[] }
+  | { type: 'player_back'; cash: number; goods: number }
+  | { type: 'weapon_drawn'; unitId: EntityId; slot: WeaponSlot; pos: Vec2 }
+  | { type: 'outfit_changed'; outfit: OutfitId; masked: boolean }
+  /** Fin de la défaite : hôpital ou arrestation. `lost` : argent sale perdu. */
+  | { type: 'player_status'; status: PlayerStatus['kind']; until: number; lost: number }
+  | { type: 'body_moved'; bodyId: EntityId; pos: Vec2; vehicleId: EntityId | null }
+  // --- ai ---
+  | { type: 'squad_ordered'; order: SquadOrderId; at: Vec2 | null }
+  /** Un policier tient le joueur, à terre ou rendu : `player` fait la suite. */
+  | { type: 'player_caught'; byId: EntityId; pos: Vec2 }
+  // --- combat/remote ---
+  | { type: 'team_sent'; missionId: EntityId; kind: RemoteKind; duration: number }
+  | { type: 'team_alert'; missionId: EntityId; until: number; pos: Vec2 }
+  /** Passage du calcul simplifié au temps réel, et retour. */
+  | { type: 'team_live'; missionId: EntityId; live: boolean }
+  | { type: 'team_done'; missionId: EntityId; kind: RemoteKind; outcome: 'reussite' | 'echec' | 'rappel'; money: number; lost: string[] }
+  // --- world/home ---
+  | { type: 'home_scouted'; homeId: string; fact: HomeFact }
+  | { type: 'home_entered'; homeId: string; way: EntryWay; unitId: EntityId }
+  | { type: 'home_left'; homeId: string; taken: number }
+  | { type: 'lock_result'; hit: boolean; hits: number; needed: number; open: boolean }
+  | { type: 'furniture_opened'; homeId: string; index: number; pos: Vec2; goods: Good[]; money: number }
+  | { type: 'good_taken'; good: Good; pos: Vec2 }
+  | { type: 'home_alarm'; homeId: string; pos: Vec2; policeAt: number }
+  /** Tout bruit qui n'est pas un tir : cercle au sol pour le rendu, oreille pour `npc`. Rayon déjà réduit. */
+  | { type: 'noise_made'; pos: Vec2; radius: number; unitId: EntityId | null; cause: 'pas' | 'porte' | 'fenetre' | 'fouille' | 'outil' | 'cri' | 'chute' }
+  // --- npc ---
+  | { type: 'mind_changed'; unitId: EntityId; pos: Vec2; mode: MindMode; reaction: Reaction | null; cause: NoticeCause | null }
+  | { type: 'call_started'; unitId: EntityId; pos: Vec2; duration: number }
+  | { type: 'call_stopped'; unitId: EntityId; pos: Vec2; done: boolean }
+  | { type: 'demand_met'; unitId: EntityId; pos: Vec2; what: DemandId; money: number }
+  | { type: 'described'; description: Description }
+  | { type: 'body_found'; bodyId: EntityId; pos: Vec2; byPlayer: boolean }
+  // --- economy ---
+  | { type: 'dirty_changed'; delta: number; cause: 'coup' | 'vente' | 'achat' | 'salaires' | 'blanchiment' | 'part' | 'perte' | 'saisie' | 'transfert' }
+  | { type: 'laundered'; sourceId: string; dirty: number; clean: number }
+  | { type: 'suspicion_changed'; suspicion: number; stage: FinanceState['stage']; targetId: string | null }
+  | { type: 'goods_sold'; fenceId: FenceId; count: number; money: number }
+  // --- property ---
+  | { type: 'property_changed'; propertyId: string; change: 'achat' | 'vente' | 'usage' | 'renovation' | 'squat' | 'expulsion' | 'saisie' }
+  | { type: 'rent_paid'; propertyId: string; amount: number }
+  | { type: 'tenant_event'; propertyId: string; what: 'arrive' | 'se_plaint' | 'part' | 'remarque' }
+  | { type: 'car_bought'; vehicleId: EntityId; model: VehicleId; price: number }
+  // --- world ---
+  | { type: 'racket_paid'; shopId: ShopId; amount: number; wealth: number }
+  | { type: 'racket_broken'; shopId: ShopId; cause: 'ruine' | 'police' | 'rival' };

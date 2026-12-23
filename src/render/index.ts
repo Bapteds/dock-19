@@ -1052,6 +1052,11 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       size = { w: Math.max(1, width), h: Math.max(1, height), ratio: pixelRatio };
       applySize();
     },
+    groundAt(clientX, clientY) {
+      const n = toNdc(clientX, clientY);
+      return iso.ground(n.x, n.z);
+    },
+    cameraYaw: () => iso.angle,
     pick(clientX, clientY) {
       const n = toNdc(clientX, clientY);
       const g = iso.ground(n.x, n.z);

@@ -1,0 +1,92 @@
+{
+  "max": 3,
+  "menMax": 4,
+  "joinRange": 45,
+  "leaveRange": 70,
+  "speed": 4,
+  "alertTime": 90,
+  "alertChance": 0.35,
+  "minChance": 0.05,
+  "maxChance": 0.95,
+  "stances": {
+    "prudent": {"chance": -0.05, "injury": 0.5, "death": 0.25, "money": 0.8, "duration": 1.25, "heat": 0.6},
+    "agressif": {"chance": 0.08, "injury": 1.4, "death": 1.5, "money": 1.2, "duration": 0.85, "heat": 1.5}
+  },
+  "kinds": {
+    "attaquer": {
+      "name": "Attaquer une rue",
+      "skill": "tir",
+      "duration": 240,
+      "power": 34,
+      "money": [80, 220],
+      "influence": 8,
+      "heat": 14,
+      "injury": 0.35,
+      "death": 0.08,
+      "unlock": "prise_rue"
+    },
+    "defendre": {
+      "name": "Défendre une rue",
+      "skill": "tir",
+      "duration": 180,
+      "power": 28,
+      "money": [0, 60],
+      "influence": 6,
+      "heat": 8,
+      "injury": 0.28,
+      "death": 0.05,
+      "unlock": null
+    },
+    "racketter": {
+      "name": "Racketter",
+      "skill": "corps_a_corps",
+      "duration": 120,
+      "power": 12,
+      "money": [60, 160],
+      "influence": 2,
+      "heat": 5,
+      "injury": 0.06,
+      "death": 0,
+      "unlock": "racket"
+    },
+    "cambrioler": {
+      "name": "Cambrioler",
+      "skill": "effraction",
+      "duration": 300,
+      "power": 14,
+      "money": [120, 420],
+      "influence": 0,
+      "heat": 8,
+      "injury": 0.08,
+      "death": 0.01,
+      "unlock": null
+    },
+    "escorter": {
+      "name": "Escorter",
+      "skill": "debrouille",
+      "duration": 210,
+      "power": 22,
+      "money": [150, 320],
+      "influence": 3,
+      "heat": 5,
+      "injury": 0.2,
+      "death": 0.04,
+      "unlock": "livraison"
+    },
+    "surveiller": {
+      "name": "Surveiller",
+      "skill": "discretion",
+      "duration": 240,
+      "power": 8,
+      "money": [0, 0],
+      "influence": 1,
+      "heat": 0,
+      "injury": 0.02,
+      "death": 0,
+      "unlock": null
+    }
+  },
+  "levelPower": {"modeste": 0.7, "moyen": 1, "aise": 1.5, "luxe": 2.2},
+  "difficultyPower": 0.3,
+  "missionXp": 30
+}

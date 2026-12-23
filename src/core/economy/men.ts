@@ -1,8 +1,8 @@
 /** Hommes : génération, statistiques, expérience, loyauté, blessures, paies, départs. */
 import { CROWD, ENEMIES, HIDEOUT, MEN, TRAITS, WEAPONS } from '../../data';
-import { clamp, itemById, manById, newId, noCost } from '../query';
+import { clamp, isAway, itemById, manById, newId, noCost } from '../query';
 import {
-  SKILL_IDS, STAT_MOD_IDS, TRAIT_IDS,
+  PLAYER_ID, SKILL_IDS, STAT_MOD_IDS, TRAIT_IDS,
   type BodyPart, type EnemyId, type EntityId, type EventOf, type GameState, type Injury, type Item, type Man,
   type Recruit, type SimContext, type SkillId, type StatModId, type StatMods, type TraitBehavior, type TraitId,
   type UniqueId, type UnitStats, type WeaponId,
@@ -17,7 +17,8 @@ export function maxMen(state: GameState): number {
 }
 export function isManAvailable(state: GameState, manId: EntityId): boolean {
   const man = manById(state, manId);
-  return man !== null && man.injury?.severity !== 'grave';
+  // Le personnage n'est pas un homme qu'on envoie : `player.status` dit s'il peut sortir.
+  return man !== null && man.id !== PLAYER_ID && man.injury?.severity !== 'grave' && !isAway(state, manId);
 }
 export function xpForNextLevel(level: number): number {
   return Math.round(MEN.xpBase * MEN.xpGrowth ** (level - 1));
@@ -85,8 +86,10 @@ export function enemyStats(enemy: EnemyId): UnitStats {
 
 // --- Génération ------------------------------------------------------------------
 
+/** `effraction` ne se paie pas et ne se tire pas au sort : elle s'apprend, en partant de 1. */
+const PAID_SKILLS = SKILL_IDS.filter((id) => id !== 'effraction');
 function skillTotal(man: Man): number {
-  return SKILL_IDS.reduce((sum, id) => sum + man.skills[id].level, 0);
+  return PAID_SKILLS.reduce((sum, id) => sum + man.skills[id].level, 0);
 }
 function salaryOf(man: Man): number {
   const base = MEN.salaryBase + MEN.salaryPerSkillPoint * skillTotal(man);
@@ -120,7 +123,7 @@ function createMan(ctx: SimContext, skillRange: [number, number]): Man {
     nickname: pickFresh(ctx, MEN.nicknames, known.map((m) => m.nickname)),
     model: rng.pick(MEN.models.filter((_, i) => uses[i] === Math.min(...uses))),
     skills: Object.fromEntries(SKILL_IDS.map((id) => [
-      id, { level: rng.int(skillRange[0], skillRange[1]), xp: 0 },
+      id, { level: id === 'effraction' ? 1 : rng.int(skillRange[0], skillRange[1]), xp: 0 },
     ])) as Man['skills'],
     traits: rollTraits(ctx),
     loyalty: rng.int(MEN.loyalty.start[0], MEN.loyalty.start[1]),

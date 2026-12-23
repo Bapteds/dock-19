@@ -167,6 +167,9 @@ export class IsoCamera {
     U.uShift.value.set(-this.dir.x / this.dir.y, -this.dir.z / this.dir.y);
   }
 
+  /** Sens et règle : `Renderer.cameraYaw`. */
+  get angle(): number { return this.yaw; }
+
   /** Point du sol sous une position normalisée (-1 à 1). */
   ground(nx: number, ny: number): Vec2 {
     const p = new Vector3(nx, ny, -1).unproject(this.camera);

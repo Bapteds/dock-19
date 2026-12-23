@@ -39,6 +39,19 @@ Formes, couleurs, enseignes et détails de chaque modèle : `docs/art/v2/DIRECTI
 - **Recoloration** : couleurs de sommets seulement, par matière d'origine. Équipe et chefs doivent se distinguer de loin.
 - Poids total visé pour la V2 : 12 Mo de modèles au plus (5,2 Mo en V1). Personnages : 250 Ko au plus, foule : 60 Ko au plus.
 
+## À faire pour la V3
+Rien n'est à refaire. Les 14 modules de pièces sont assemblés par le code (`src/data/homes.json`) : murs et sols sont dessinés par le rendu, il n'y a **pas** de modèle de pièce. Un meuble marqué « dos vers -Z » a sa face vers +Z. Les suffixes `_a` et `_b` couvrent les quatre niveaux (`_a` modeste et moyen, `_b` aisé et luxe).
+
+| Agent | Ordre de livraison |
+|---|---|
+| `blender-interieurs` | 1. `canape_*`, `lit_double_*`, `armoire_*`, `commode_*`, `cuisine_*`, `refrigerateur`, `salle_eau_a`, `baignoire`, `porte_interieure` 2. `meuble_tv_*`, `table_repas_*`, `bureau_bois`, `bibliotheque`, `lave_linge`, `fauteuil`, `vitrine_art` 3. le reste |
+| `blender-objets` | 1. `voiture_sport`, `voiture_tout_terrain` 2. `sac_dos`, `masque` 3. `outil_*`, `trousse_crochets` |
+| `blender-ville` | `villa`, `panneau_a_vendre` |
+| `blender-personnages` | `joueur_ville`, puis `joueur_sombre`, `joueur_costume`. En attendant : `homme_main_1` à `3`. À la livraison, demander à `equilibrage` de changer `outfits[].model` et `model` dans `player.json` |
+
+- Réutilisés sans changement : `lit`, `etabli`, `bureau_chef`, `classeur`, `coffre_fort`, `comptoir`, `rayon`, `armoire_outils`, `caisse_butin`, `sac_butin` (sac simple). Voitures à vendre : `voiture_a`, `voiture_b`, `voiture_c`, `voiture_luxe` et les deux nouvelles.
+- Poids : 9,1 Mo de modèles aujourd'hui. 1,5 Mo au plus pour la V3, dont 15 Ko par meuble, 80 Ko par voiture, 250 Ko par personnage. Le premier chargement reste sous 20 Mo.
+
 ## Animations
 Clips du pack : table de correspondance dans `assets-src/personnages/LISEZMOI.md`. Les noms d'origine sont gardés dans `animations_m` et `animations_f`. Les clips à créer s'appellent exactement `crouch` (boucle), `reload` (une fois), `carry` (marche en portant un homme, boucle), sur les os d'origine.
 
@@ -103,6 +116,7 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `entrepot_business` | 12 × 10 | 12 × 6 × 10 | 3000 | mur | `enseigne`, `neon` | Business entrepôt : quai de chargement, rideau large, palettes. Remplace `local_vide`. |
 | `salle_jeux` | 12 × 10 | 12 × 5,5 × 10 | 3000 | mur | `enseigne`, `neon` | Business salle de jeux : façade noire, porte étroite, deux dés géants, filet `neon_violet`. Vert limité aux points des dés. Remplace `local_vide`. |
 | `relais` | 8 × 6 | 8 × 4,5 × 6 | 2000 | mur | `enseigne`, `neon` | Petit local du clan : rideau de fer, porte de service, lampe verte (`neon`) allumée par le rendu quand le relais est ouvert. |
+| `villa` | 14 × 12 | 14 × 8 × 12 | 3000 | mur | - | Villa de deux étages, crépi clair, colonnes, balcon, grandes baies allumées. Prend la place de `immeuble_c` à deux endroits du Centre. |
 
 **Dalles de sol** (fichiers `ville/<identifiant>.glb`)
 
@@ -147,6 +161,7 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `fontaine` | 8 × 8 | 7,6 × 3,2 × 7,6 | 400 | basse | `neon` | Fontaine ronde, bassin de 0,8 m, éclairage cyan sous l'eau. |
 | `feu_tricolore` | 1 × 1 | 0,4 × 4,6 × 1,6 | 400 | aucune | `rouge`, `orange`, `vert` | Mât au centre de la case, boîtier au bout du bras vers +Z. Les feux regardent -X : ils s'adressent aux voitures qui arrivent par -X. `rouge`, `orange`, `vert` = vides au centre de chaque lampe, éteinte dans le modèle : le rendu allume un point émissif. N'arrête ni la marche ni les balles. |
 | `borne` | 1 × 1 | 0,3 × 0,9 × 0,3 | 120 | basse | - | Borne en fonte : ferme la place aux voitures. |
+| `panneau_a_vendre` | 0 × 0 | 0,8 × 1,6 × 0,1 | 120 | aucune | - | Panneau sur piquet, pictogramme de maison, sans texte. Face vers +Z. |
 
 ### objets (`blender-objets`)
 
@@ -180,6 +195,11 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `caisse_fonds` | 1 × 1 | 0,9 × 0,8 × 0,7 | 300 | basse | `couvercle` | Malle métallique du fourgon blindé. `couvercle` = maillage séparé, charnière à son origine. |
 | `colis` | 0 × 0 | 0,6 × 0,4 × 0,4 | 120 | aucune | - | Colis de livraison, posé au sol. |
 | `chien` | 0 × 0 | 0,3 × 0,65 × 0,95 | 400 | aucune | `pattes_av`, `pattes_ar` | Facultatif, premier sacrifié. Corps fixe, `pattes_av` et `pattes_ar` = maillages séparés, origine à la hanche : le rendu les balance. |
+| `masque` | 0 × 0 | 0,3 × 0,35 × 0,3 | 250 | aucune | - | Cagoule simple. Origine au centre de la tête, fixée par le rendu sur l'os `Head`. |
+| `sac_dos` | 0 × 0 | 0,4 × 0,5 × 0,25 | 250 | aucune | - | Grand sac porté dans le dos. Origine au milieu des bretelles, fixé sur l'os `Chest`. Le sac simple est `sac_butin`. |
+| `outil_pied_de_biche` | 0 × 0 | 0,08 × 0,08 × 0,7 | 150 | aucune | - | Origine à la poignée, bout vers +Z, comme une arme. |
+| `outil_perceuse` | 0 × 0 | 0,12 × 0,25 × 0,35 | 250 | aucune | - | Origine à la poignée, mèche vers +Z, comme une arme. |
+| `trousse_crochets` | 0 × 0 | 0,2 × 0,05 × 0,12 | 120 | aucune | - | Petite trousse roulée, tenue en main. |
 
 **Armes** (fichiers `objets/<identifiant>.glb`)
 
@@ -208,6 +228,8 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `bus` | 3 × 11 | 2,5 × 3,1 × 10,6 | 2000 | haute | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2` | Bus de ville, vitres éclairées, girouette lumineuse sans texte lisible. Avenues seulement. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 | `fourgon_blinde` | 3 × 6 | 2,2 × 2,6 × 5,8 | 2000 | haute | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `porte_arriere`, `siege_1`, `siege_2` | Fourgon de transport de fonds. `porte_arriere` = maillage séparé, charnière à gauche. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 | `fourgon_intervention` | 3 × 6 | 2,2 × 2,7 × 5,8 | 2000 | haute | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `porte_arriere`, `siege_1`, `siege_2`, `siege_3`, `siege_4`, `siege_5`, `siege_6` | Fourgon noir de l'unité d'intervention, rampe lumineuse, sans logo réel. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `voiture_sport` | 2 × 5 | 2 × 1,2 × 4,5 | 2000 | basse | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Sportive basse inventée, deux portes, aileron discret. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `voiture_tout_terrain` | 2 × 5 | 2 × 1,9 × 4,7 | 2000 | haute | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Gros tout-terrain inventé, haut, galerie de toit. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 
 ### personnages (`blender-personnages`)
 
@@ -246,6 +268,9 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `foule_passante_2` | 0 × 0 | 1,85 × 1,85 × 0,6 | 1200 | aucune | - | Version légère de `passante_2` pour la foule : même silhouette, mêmes couleurs, même squelette f, 1 200 triangles au plus. Le rendu en cuit les animations. |
 | `foule_passante_3` | 0 × 0 | 1,85 × 1,85 × 0,6 | 1200 | aucune | - | Version légère de `passante_3` pour la foule : même silhouette, mêmes couleurs, même squelette f, 1 200 triangles au plus. Le rendu en cuit les animations. |
 | `foule_passante_chic` | 0 × 0 | 1,85 × 1,85 × 0,6 | 1200 | aucune | - | Version légère de `passante_chic` pour la foule : même silhouette, mêmes couleurs, même squelette f, 1 200 triangles au plus. Le rendu en cuit les animations. |
+| `joueur_ville` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Personnage du joueur : même visage et même carrure dans les trois tenues. Blouson de cuir, jean, baskets. Squelette m, dérivé des sources fournies. Arme sur l'os `Wrist.R`. |
+| `joueur_sombre` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Personnage du joueur : même visage et même carrure dans les trois tenues. Bonnet, sweat noir, gants. Squelette m, dérivé des sources fournies. Arme sur l'os `Wrist.R`. |
+| `joueur_costume` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Personnage du joueur : même visage et même carrure dans les trois tenues. Costume gris, col ouvert, manteau long. Squelette m, dérivé des sources fournies. Arme sur l'os `Wrist.R`. |
 
 **Animations** (fichiers `personnages/<identifiant>.glb`)
 
@@ -255,3 +280,40 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `animations_ajouts_m` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Clips à créer pour le squelette m : `crouch`, `reload`, `carry`. V2 : `sit` (assis sur un banc ou en voiture, boucle), `phone` (téléphone à l'oreille, boucle), `film` (téléphone tendu devant soi, boucle), `hands_up` (mains levées, boucle), `talk` (discute debout, boucle), `smoke` (fume debout, boucle), `shield_walk` (avance bouclier au bras gauche, boucle, squelette m seulement). Garder les clips déjà présents. |
 | `animations_f` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | 24 clips du pack pour le squelette f. |
 | `animations_ajouts_f` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Clips à créer pour le squelette f : `crouch`, `reload`, `carry`. V2 : `sit` (assis sur un banc ou en voiture, boucle), `phone` (téléphone à l'oreille, boucle), `film` (téléphone tendu devant soi, boucle), `hands_up` (mains levées, boucle), `talk` (discute debout, boucle), `smoke` (fume debout, boucle), `shield_walk` (avance bouclier au bras gauche, boucle, squelette m seulement). Garder les clips déjà présents. |
+
+### interieurs (`blender-interieurs`)
+
+**Accessoires** (fichiers `interieurs/<identifiant>.glb`)
+
+| Identifiant | Cases x × z | Taille x × y × z (m) | Triangles max | Couverture | Nœuds obligatoires | Notes |
+|---|---|---|---|---|---|---|
+| `lit_double_a` | 2 × 2 | 1,7 × 0,7 × 1,95 | 400 | basse | - | Lit double simple, couverture unie. Tête vers -Z. Modeste et moyen (le lit simple est `lit`). |
+| `lit_double_b` | 2 × 2 | 1,9 × 1,2 × 1,95 | 400 | basse | - | Grand lit, tête capitonnée, coussins. Tête vers -Z. Aisé et luxe. |
+| `canape_a` | 2 × 1 | 1,9 × 0,85 × 0,9 | 400 | basse | - | Canapé fatigué, deux places. Face vers +Z. Modeste et moyen. |
+| `canape_b` | 3 × 1 | 2,8 × 0,8 × 0,95 | 400 | basse | - | Canapé bas en cuir, trois places. Aisé et luxe. |
+| `fauteuil` | 1 × 1 | 0,85 × 0,95 × 0,85 | 300 | basse | - | Fauteuil. Face vers +Z. |
+| `meuble_tv_a` | 2 × 1 | 1,6 × 1,1 × 0,5 | 300 | basse | `neon` | Vieux téléviseur sur meuble bas. Écran émissif bleu pâle. |
+| `meuble_tv_b` | 2 × 1 | 1,9 × 1,4 × 0,45 | 300 | basse | `neon` | Grand écran plat, meuble laqué. Écran émissif. |
+| `table_repas_a` | 2 × 1 | 1,5 × 0,8 × 0,9 | 400 | basse | - | Petite table et deux chaises rentrées. |
+| `table_repas_b` | 3 × 2 | 2,8 × 0,85 × 1,7 | 600 | basse | - | Longue table de réception, six chaises, chandelier éteint. |
+| `cuisine_a` | 2 × 1 | 1,9 × 0,95 × 0,7 | 400 | basse | - | Plan de travail, évier, plaque. Dos vers -Z. |
+| `cuisine_b` | 3 × 1 | 2,9 × 2,1 × 0,7 | 500 | haute | - | Cuisine équipée : four, hotte, placards hauts. Dos vers -Z. |
+| `refrigerateur` | 1 × 1 | 0,75 × 1,8 × 0,7 | 150 | haute | - | Réfrigérateur. Dos vers -Z. |
+| `commode_a` | 1 × 1 | 0,95 × 0,9 × 0,5 | 200 | basse | - | Commode à tiroirs, un tiroir de travers. Dos vers -Z. |
+| `commode_b` | 2 × 1 | 1,6 × 0,95 × 0,55 | 350 | basse | - | Commode marquetée, dessus de marbre, vase. |
+| `armoire_a` | 1 × 1 | 0,95 × 2 × 0,6 | 150 | haute | - | Penderie simple. Dos vers -Z. |
+| `armoire_b` | 2 × 1 | 1,9 × 2,2 × 0,65 | 300 | haute | - | Grande armoire à moulures. Dos vers -Z. |
+| `bibliotheque` | 2 × 1 | 1,9 × 2,1 × 0,45 | 400 | haute | - | Rayonnages pleins de livres. Dos vers -Z. |
+| `bureau_bois` | 2 × 1 | 1,6 × 1,2 × 0,8 | 400 | basse | `neon` | Bureau ancien, lampe émissive verte, dossiers. Face vers +Z. Moyen à luxe (le bureau simple est `etabli`). |
+| `salle_eau_a` | 2 × 1 | 1,9 × 1,2 × 0,8 | 400 | basse | - | Un seul bloc : lavabo, miroir et cuvette. Dos vers -Z. |
+| `baignoire` | 2 × 1 | 1,75 × 0,65 × 0,85 | 300 | basse | - | Baignoire. Long côté contre le mur, vers -Z. |
+| `lave_linge` | 1 × 1 | 0,65 × 0,9 × 0,65 | 200 | basse | - | Machine à laver, panier de linge dessus. |
+| `plante` | 1 × 1 | 0,7 × 1,5 × 0,7 | 250 | aucune | - | Plante en pot. N'arrête pas la marche. |
+| `lampadaire_salon` | 1 × 1 | 0,4 × 1,7 × 0,4 | 150 | aucune | `lumiere` | Lampe sur pied, abat-jour émissif orange. N'arrête pas la marche. |
+| `tapis` | 2 × 2 | 1,9 × 0,02 × 1,9 | 20 | aucune | - | Tapis, posé au sol au milieu de la pièce. |
+| `vitrine_art` | 1 × 1 | 0,8 × 1,7 × 0,8 | 300 | basse | `objet`, `neon` | Vitrine éclairée avec un objet précieux. `objet` = maillage séparé, caché une fois volé. |
+| `statue` | 1 × 1 | 0,7 × 1,9 × 0,7 | 400 | haute | - | Buste sur socle. |
+| `tableau_mural` | 0 × 0 | 1,2 × 0,9 × 0,06 | 60 | aucune | - | Cadre doré, dos vers -Z. Accroché par le rendu à 1,5 m sur un mur haut. |
+| `boitier_alarme` | 0 × 0 | 0,25 × 0,35 × 0,08 | 60 | aucune | `neon` | Boîtier mural, voyant émissif. Accroché par le rendu à 1,4 m près de la porte. |
+| `radio` | 0 × 0 | 0,35 × 0,2 × 0,15 | 100 | aucune | `neon` | Petit poste, posé par le rendu sur un meuble bas. Cadran émissif. |
+| `porte_interieure` | 1 × 1 | 0,95 × 2,1 × 0,1 | 60 | aucune | - | Battant seul, charnière à son origine, au bord gauche. Le rendu l'ouvre à 100 degrés. |

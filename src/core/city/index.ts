@@ -10,6 +10,8 @@ import { applyAnswer, checkAnswer, leaveEvents, stepEvents, sweepEvents } from '
 import { stepWeather } from './weather';
 
 export { weatherMult } from './weather';
+/** V3. Heure, nuit et lumière. */
+export { clockOf, days } from './clock';
 
 /** `now` : heure de la partie, pour qu'une ancienne sauvegarde ne reçoive pas tout en retard d'un coup. */
 export function newCity(now: number): CityState {

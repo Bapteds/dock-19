@@ -3,6 +3,8 @@
  * Une clé manquante ou mal typée est une erreur TypeScript ici.
  */
 import type {
+  EntryWay, FenceId, FurnitureLoot, GoodFamily, GoodId, HomeLevel, JobId, ModuleId, NoticeCause, OutfitId, PropertyKind,
+  PropertyUse, Purse, Reaction, RemoteKind, RemotePlan, SupplyId, TemperId, TenantKind, ToolId,
   AccessoryId, AssetId, BodyPart, BonusId, BusinessId, CharacterModelId, ContainerKind, Cost, DistrictId, EnemyId,
   Faction, GangId, HeldWeaponId, ItemBaseId, MilestoneId, ProtectionId, RarityId, Resources, RoomId, ShopId, SkillId,
   SlotId, StatId, StatMods, StreetEventId, StreetId, TraitBehavior, TraitId, UniqueId, UnlockId, VehicleId,
@@ -14,19 +16,27 @@ import assets from './assets.json';
 import bonuses from './bonuses.json';
 import business from './business.json';
 import city from './city.json';
+import clock from './clock.json';
 import combat from './combat.json';
 import crowd from './crowd.json';
 import districts from './districts.json';
 import economy from './economy.json';
 import enemies from './enemies.json';
+import estate from './estate.json';
+import finance from './finance.json';
 import gangs from './gangs.json';
 import gear from './gear.json';
+import goods from './goods.json';
 import hideout from './hideout.json';
+import homes from './homes.json';
 import loot from './loot.json';
 import men from './men.json';
 import milestones from './milestones.json';
 import missions from './missions.json';
+import npc from './npc.json';
+import player from './player.json';
 import police from './police.json';
+import remote from './remote.json';
 import shops from './shops.json';
 import streets from './streets.json';
 import traffic from './traffic.json';
@@ -302,8 +312,114 @@ export interface ActionsData {
   bijouterie: Omit<typeof actions.bijouterie, 'guards'> & { guards: SquadData };
   livraison: Omit<typeof actions.livraison, 'vehicle'> & { vehicle: VehicleId };
   relais: typeof actions.relais;
+  /** V3. Racket suivi : le joueur choisit la somme à chaque passage. `amount` : bornes proposées. */
+  collecte: Omit<typeof actions.collecte, 'amount'> & { amount: Range };
 }
-export type AssetFolder = 'ville' | 'objets' | 'personnages';
+// --- V3 ------------------------------------------------------------------------------
+
+/** Secondes de jeu par jour, heures de bascule. `dayShare` : part du temps réel passée de jour. `weekDays` : « chaque semaine ». */
+export type ClockData = typeof clock;
+export interface PlayerData {
+  name: string; model: CharacterModelId; skills: Record<SkillId, number>;
+  /** Donnés à la première sortie, une seule fois (`player.memo.equipe`). */
+  startGear: WeaponId[]; startSupplies: SupplyId[];
+  followersMax: number; interactDistance: number;
+  /** m/s et m/s². `radius` : demi-largeur contre les murs. `turnSpeed` : rad/s. */
+  move: typeof player.move;
+  wounds: typeof player.wounds;
+  /** Une cible à cet écart du curseur est prise pour cible. */
+  aimAssist: typeof player.aimAssist;
+  /** Rayon du bruit de pas, en mètres. */
+  noise: typeof player.noise;
+  /** Vitesse à laquelle on le remarque : seul, puis par homme qui suit. */
+  solo: typeof player.solo;
+  /** Part de l'argent sale gardée par chaque homme présent. */
+  share: typeof player.share;
+  /** Places dans le sac. */
+  bag: Record<'poches' | 'sac' | 'grand_sac', number>;
+  supplies: Record<SupplyId, { name: string; description: string; cost: number; where: 'receleur' | 'boutique'; purse: Purse }>;
+  outfits: Record<OutfitId, { model: CharacterModelId; noticeNight: number; noticeDay: number }>;
+  maskNotice: number;
+  hospital: typeof player.hospital;
+  arrest: typeof player.arrest;
+}
+export interface ModulePiece {
+  /** Modèle par niveau, null = pas à ce niveau. */
+  asset: Record<HomeLevel, AssetId | null>;
+  /** mur : dos contre un mur. centre : au milieu. accroche : sur un mur, sans emprise. */
+  where: 'mur' | 'centre' | 'accroche';
+  loot: FurnitureLoot | null;
+  chance: number;
+  use: 'lit' | 'fauteuil' | 'travail' | null;
+}
+export interface HomesData {
+  /** Taille en cases, la petite puis la grande dimension : un module tourne librement. */
+  modules: Record<ModuleId, { name: string; min: [number, number]; max: [number, number]; pieces: ModulePiece[] }>;
+  /** `door` : pièce de la porte. `bigDoor` : la même à partir de 5 pièces. `rooms` : dans l'ordre, tant qu'il reste de la place. */
+  plans: Record<'logement' | 'commerce', { door: ModuleId; bigDoor: ModuleId; rooms: Record<HomeLevel, ModuleId[]> }>;
+  /** Surface visée par pièce, en cases. */
+  roomArea: Record<HomeLevel, number>;
+  lootTables: Record<FurnitureLoot, { time: number; money: Range; count: Range; goods: Partial<Record<GoodId, number>> }>;
+  levels: Record<HomeLevel, { name: string; valueMult: number; moneyMult: number; lock: number; alarm: number; residents: Range }>;
+  scout: typeof homes.scout;
+  entry: Record<EntryWay, { time: number; noise: number; skill: SkillId | null; tool: ToolId | null }>;
+  crowbarTimeMult: number;
+  lock: typeof homes.lock;
+  alarm: typeof homes.alarm;
+  search: typeof homes.search;
+  restDays: number; maxProtection: number;
+  heat: typeof homes.heat; xp: typeof homes.xp;
+}
+export interface GoodData { name: string; family: GoodFamily; value: Range; size: number; rare: boolean }
+export type NpcData = Omit<typeof npc, 'reactions' | 'tempers' | 'jobs' | 'sleep' | 'demand' | 'barks'> & {
+  reactions: Record<TemperId, Record<Reaction, number>>;
+  tempers: Record<TemperId, { name: string; weight: number }>;
+  /** `away` : heures d'absence. `exception` : chance, chaque jour, de ne pas suivre l'horaire. */
+  jobs: Record<JobId, { name: string; weight: number; away: Range; exception: number }>;
+  sleep: Range;
+  demand: Omit<typeof npc.demand, 'cash' | 'shopCash'> & { cash: Range; shopCash: Range };
+  barks: Record<NoticeCause, string[]>;
+};
+export interface FinanceData {
+  fences: Record<FenceId, {
+    name: string; unlock: UnlockId | null; rate: Range; tasteBonus: number; dailyCap: number; refuses: GoodFamily[];
+  }>;
+  rareHeat: number; changeEvery: number;
+  /** Capacité par jour, avant niveau. `commission` : part perdue. */
+  launder: {
+    commission: number; business: Record<BusinessId, number>; businessPerLevel: number;
+    property: Record<PropertyKind, number>; propertyPerLevel: number;
+  };
+  suspicion: typeof finance.suspicion;
+  lawyer: typeof finance.lawyer;
+  theft: typeof finance.theft;
+}
+export interface EstateData {
+  kinds: Record<PropertyKind, { name: string; price: number; rent: number; uses: PropertyUse[]; beds: number; cars: number }>;
+  uses: typeof estate.uses;
+  renovation: typeof estate.renovation;
+  resaleShare: number; rentInterval: number;
+  tenants: Record<TenantKind, { name: string; weight: number; rentMult: number; moodDrift: number; complaintsPerDay: number; noticePerDay: number }>;
+  tenant: typeof estate.tenant;
+  squat: typeof estate.squat;
+  cars: Omit<typeof estate.cars, 'models'> & { models: VehicleId[] };
+}
+export interface RemoteData {
+  max: number; menMax: number;
+  /** Le joueur est sur place en dessous de `joinRange` ; la scène redevient simplifiée au-delà de `leaveRange`. */
+  joinRange: number; leaveRange: number;
+  /** Trajet, en m/s. */
+  speed: number;
+  alertTime: number; alertChance: number; minChance: number; maxChance: number;
+  stances: Record<RemotePlan['stance'], { chance: number; injury: number; death: number; money: number; duration: number; heat: number }>;
+  kinds: Record<RemoteKind, {
+    name: string; skill: SkillId; duration: number; power: number; money: Range; influence: number; heat: number;
+    injury: number; death: number; unlock: UnlockId | null;
+  }>;
+  levelPower: Record<HomeLevel, number>;
+  difficultyPower: number; missionXp: number;
+}
+export type AssetFolder = 'ville' | 'objets' | 'personnages' | 'interieurs';
 export interface AssetData {
   folder: AssetFolder;
   category: 'batiment' | 'vehicule' | 'personnage' | 'arme' | 'accessoire' | 'dalle' | 'animation';
@@ -345,5 +461,14 @@ export const CROWD = typed<CrowdData>(crowd);
 export const CITY = typed<CityData>(city);
 export const ACTIONS = typed<ActionsData>(actions);
 export const SHOPS = typed<Record<ShopId, { name: string; incomePerMinute: number }>>(shops);
+// V3
+export const CLOCK: ClockData = clock;
+export const PLAYER = typed<PlayerData>(player);
+export const HOMES = typed<HomesData>(homes);
+export const GOODS = typed<Record<GoodId, GoodData>>(goods);
+export const NPC = typed<NpcData>(npc);
+export const FINANCE = typed<FinanceData>(finance);
+export const ESTATE = typed<EstateData>(estate);
+export const REMOTE = typed<RemoteData>(remote);
 /** Catalogue des modèles, propriété d'`architecte`. */
 export const ASSETS = typed<Record<AssetId, AssetData>>(assets);

@@ -4,7 +4,8 @@
  */
 import { ASSETS, COMBAT } from '../../data';
 import { isActive } from '../query';
-import type { Cell, CellKind, CellRect, CoverLevel, GameState, MapDef, MissionState, Vec2 } from '../types';
+import type { ActiveHome, Cell, CellKind, CellRect, CoverLevel, GameState, MapDef, MissionState, Vec2 } from '../types';
+import { layoutOf } from './home/interior';
 import { buildWalkGraph, type WalkGraph } from './roads';
 
 /** Dès `WALK_STOP` on ne marche plus, dès `COVER` on est à couvert, dès `SIGHT_STOP` on ne voit plus. */
@@ -41,6 +42,9 @@ interface Grid {
   /** `traffic.gridVersion` et voitures prises sur la carte. */
   vehicles: number;
   taken: number;
+  /** Intérieur ouvert et sa version : voir `homes.active`. */
+  home: ActiveHome | null;
+  homeRevision: number;
   w: number;
   d: number;
   base: Uint8Array;
@@ -75,9 +79,11 @@ function gridOf(state: GameState, map: MapDef): Grid {
   const containers = mission ? mission.containers.length : 0;
   const removals = mission ? Number(mission.memo.grille ?? 0) : 0;
   const vehicles = traffic.gridVersion, taken = traffic.takenObjects.length;
+  const home = state.homes.active, homeRevision = home ? home.revision : 0;
   const g = cached;
   if (g && g.map === map && g.mission === mission && (!mission || sameRect(g.area, mission.area))) {
-    if (g.props === props && g.removals === removals && g.vehicles === vehicles && g.taken === taken) {
+    if (g.props === props && g.removals === removals && g.vehicles === vehicles && g.taken === taken
+      && g.home === home && g.homeRevision === homeRevision) {
       if (g.containers === containers) return g;
       // Un corps se traverse : la plupart des ajouts ne changent rien.
       let solid = containers < g.containers;
@@ -92,6 +98,8 @@ function gridOf(state: GameState, map: MapDef): Grid {
     g.removals = removals;
     g.vehicles = vehicles;
     g.taken = taken;
+    g.home = home;
+    g.homeRevision = homeRevision;
     updateGrid(g, overrides(state, g));
     return g;
   }
@@ -113,7 +121,7 @@ function gridOf(state: GameState, map: MapDef): Grid {
   }
   const area: CellRect = mission ? { ...mission.area } : { cx: 0, cz: 0, w, d };
   const grid: Grid = {
-    map, mission, area, props, containers, removals, vehicles, taken, w, d,
+    map, mission, area, props, containers, removals, vehicles, taken, home, homeRevision, w, d,
     base: baseCells, cells: baseCells.slice(), over: new Map(), zone: new Int32Array(size), labels: 0,
   };
   grid.over = overrides(state, grid);
@@ -139,6 +147,22 @@ function overrides(state: GameState, g: Grid): Map<number, number> {
       if (!gone.has(o.id)) continue;
       for (let z = o.rect.cz; z < o.rect.cz + o.rect.d; z++) for (let x = o.rect.cx; x < o.rect.cx + o.rect.w; x++) over.set(z * w + x, 0);
     }
+  }
+  const home = state.homes.active;
+  const def = home?.enteredBy ? g.map.homes.find((h) => h.id === home.homeId) : undefined;
+  if (home && def) {
+    // Intérieur ouvert, à sa vraie place : le bloc plein du bâtiment se creuse, cloisons et meubles s'y posent.
+    const { interior: r } = def, { walls, furniture } = layoutOf(def);
+    const set = (x: number, z: number, code: number) => over.set(z * w + x, code);
+    for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) set(x, z, CODE.libre);
+    for (const c of walls) set(c.cx, c.cz, CODE.mur);
+    for (const f of furniture) {
+      if (f.cover === 'aucune') continue;
+      for (let z = f.rect.cz; z < f.rect.cz + f.rect.d; z++) for (let x = f.rect.cx; x < f.rect.cx + f.rect.w; x++) set(x, z, CODE[f.cover]);
+    }
+    // De l'intérieur, la porte s'ouvre toujours. La fenêtre, seulement si on est passé par là.
+    set(def.door.cx, def.door.cz, CODE.libre);
+    if (home.enteredBy === 'fenetre') set(def.window.cx, def.window.cz, CODE.libre);
   }
   // Une voiture qui roule n'est pas dans la grille : c'est elle qui évite.
   for (const v of traffic.vehicles) {
@@ -248,6 +272,12 @@ function labelZones(g: Grid): void {
 export function isWalkable(state: GameState, map: MapDef, cell: Cell): boolean {
   const { cx, cz } = cell;
   return cx >= 0 && cz >= 0 && cx < map.width && cz < map.depth && gridOf(state, map).cells[cz * map.width + cx] === 0;
+}
+
+/** V3. Arrête une balle : mur ou couverture haute, intérieur ouvert compris. */
+export function stopsShot(state: GameState, map: MapDef, cell: Cell): boolean {
+  const { cx, cz } = cell;
+  return cx < 0 || cz < 0 || cx >= map.width || cz >= map.depth || gridOf(state, map).cells[cz * map.width + cx] >= CODE.haute;
 }
 
 function unitOnCell(state: GameState, cx: number, cz: number): boolean {

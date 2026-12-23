@@ -120,3 +120,16 @@
 - Le clic gauche attaque et les lettres déplacent : les raccourcis d'ordres de la V2 changent. Les ordres précis restent possibles pendant la pause active.
 - Les 6 voitures à vendre reprennent les voitures civiles de la V2, complétées par de nouveaux modèles. Taxi, bus et camion restent dans la circulation.
 - 60 images par seconde avec moins de 200 draw calls (150 en V2), comme le demande le document.
+
+## V3, contrats
+- Pas de quatrième phase : le personnage en ville est une sortie de la V2 marquée `player`, qui ne finit jamais par un bilan. Les missions du menu restent aux hommes.
+- Les missions à distance vivent hors de `mission` et avancent aussi en planque et pendant une mission du menu.
+- Le personnage n'est pas un `Man` de la liste : ni salaire, ni loyauté, ni dortoir, et sa mort est l'hôpital.
+- Intérieurs joués à la vraie place du bâtiment, dans la même grille, plutôt que sur une carte à part. Les pièces sont du code, seuls les meubles sont des modèles.
+- Effraction commence à 1 pour tous, sans tirage, et ne compte pas dans le salaire : les parties V2 gardent les mêmes prix. Elle s'affiche déjà sur les fiches des hommes.
+- Touches : C s'accroupit aussi, car Ctrl+W ferme l'onglet sous Windows. En pause active, tous les raccourcis de la V2 reviennent.
+- « Chaque semaine » (racket) = 3 jours de jeu, soit 72 minutes.
+- Une partie commence à 21 h.
+- 4 maisons, 1 boutique, et des logements d'immeubles sont à la fois cambriolables et à vendre. Une maison achetée ne se cambriole plus ; un appartement ne bloque pas le reste de l'immeuble.
+- Pas de nouveau bâtiment sauf `villa`, qui remplace deux immeubles du Centre.
+- Les jalons de la V3 restent cachés jusqu'à la fin de la vague 3 (`V3_OPEN`).

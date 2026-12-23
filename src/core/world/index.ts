@@ -8,12 +8,13 @@ import { checkExtract, checkStart, extract, startMission, stepMission, stepStree
 import { DISTRICT_PLAN } from './plan';
 import { addHeat, stepHeat } from './police';
 import { stepShops } from './shops';
+import { stepHomes } from './home';
 import { stepClashes } from './turf';
 import { applyActionCommand, checkActionCommand } from './actions';
 import { applySortieCommand, checkSortieCommand } from './sortie';
 
 // Requêtes de géométrie. Toutes tiennent compte de `mission.props` et `mission.containers`.
-export { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight } from './geometry';
+export { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight, stopsShot } from './geometry';
 /**
  * Pour les autres modules de `src/core`. `addHeat` : seule façon de changer la jauge. `spawnEnemy` : crée une unité hors
  * équipe et l'ajoute à la mission. `roomFor` : places libres sous le plafond de 30 unités debout.
@@ -22,9 +23,15 @@ export { addHeat } from './police';
 export { EVENT_GRACE, removeProps } from './population';
 export { isSiteGuard } from './sites';
 export { roomFor, spawnEnemy } from './spawn';
-export { objectiveText } from './missions';
+export { endOuting, objectiveText } from './missions';
 /** Ville ouverte. `placesOf` : lieux où agir, pour l'interface. `checkOnSite` : un business se gère-t-il d'ici ? Pour `sim`. */
 export { checkOnSite, placesOf } from './sortie';
+/** V3. Sortie du personnage, pour `player`. */
+export { checkOuting, startOuting } from './sortie';
+/** V3. Cambriolages et intérieurs. `interiorOf` et `needleAt` : aussi pour le rendu, `npc` et l'interface. */
+export { applyHomeCommand, checkHomeCommand, homeById, homeInteractions, interiorOf, needleAt, newHomes } from './home';
+/** V3. Racket suivi. */
+export { applyShakedown, checkShakedown } from './racket';
 
 export function getMap(): MapDef {
   return CITY;
@@ -36,7 +43,7 @@ export function initWorld(ctx: SimContext): void {
   for (const id of STREET_IDS) state.streets[id] = { owner: 'gang', gang: DISTRICT_PLAN[STREETS[id].district].gang, heldSince: null, attack: null, cratesReadyAt: 0 };
   state.heist = { availableAt: 0, done: 0 };
   for (const id of SITE_IDS) state.sites[id] = { availableAt: 0, done: 0 };
-  for (const id of SHOP_IDS) state.shops[id] = { status: 'libre', deal: null, until: 0, callUntil: null, nextCallAt: 0 };
+  for (const id of SHOP_IDS) state.shops[id] = { status: 'libre', deal: null, until: 0, callUntil: null, nextCallAt: 0, wealth: 100, nextDueAt: 0 };
   for (const id of DISTRICT_IDS) state.districts[id] = { reputation: 0, controlled: false, bossBeaten: false };
   state.jobs = { armoredAt: 0, deliveryAt: 0 };
   state.police = { heat: 0, level: 0, unseenFor: 0, bribesPaid: 0 };
@@ -50,6 +57,7 @@ export function stepWorld(ctx: SimContext): void {
   stepClashes(ctx);
   stepStreets(ctx);
   stepShops(ctx);
+  stepHomes(ctx);
   stepMission(ctx, events);
 }
 

@@ -7,10 +7,12 @@ import { createRenderer } from '../render';
 import { AUTOSAVE_SLOT, SaveError, createAutosave, createSaveStore } from '../save';
 import { createUi } from '../ui';
 import type { Frame, GameApi, Settings, ViewState } from './api';
+import { controlOf } from './control';
+import { DEFAULT_KEYS, readKeys } from './keys';
 
 const SETTINGS_KEY = 'clan.reglages';
 const DEFAULT_SETTINGS: Settings = {
-  masterVolume: 0.8, sfxVolume: 1, musicVolume: 0.6, quality: 'haute', screenShake: true,
+  masterVolume: 0.8, sfxVolume: 1, musicVolume: 0.6, quality: 'haute', screenShake: true, keys: DEFAULT_KEYS,
 };
 
 /** Trou entre deux images, en secondes : onglet caché ou ordinateur en veille. Au-delà, le jeu s'était arrêté. */
@@ -22,7 +24,8 @@ const saveMessage = (error: unknown): string =>
 
 function loadSettings(): Settings {
   try {
-    return { ...DEFAULT_SETTINGS, ...JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}') };
+    const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
+    return { ...DEFAULT_SETTINGS, ...saved, keys: readKeys(saved?.keys) };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }
@@ -36,12 +39,12 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
   const audio = createAudio();
   const settings = loadSettings();
   const view: ViewState = {
-    selectedUnitIds: [], hoveredUnitId: null, hoveredCell: null, pendingOrder: null, selectionBox: null,
+    control: 'ordres', selectedUnitIds: [], hoveredUnitId: null, hoveredCell: null, pendingOrder: null, selectionBox: null,
   };
   let sim: Sim | null = null;
   const resetView = () => {
     Object.assign(view, {
-      selectedUnitIds: [], hoveredUnitId: null, hoveredCell: null, pendingOrder: null, selectionBox: null,
+      control: 'ordres', selectedUnitIds: [], hoveredUnitId: null, hoveredCell: null, pendingOrder: null, selectionBox: null,
     });
   };
 
@@ -142,6 +145,7 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
     let frame: Frame | null = null;
     if (sim) {
       const events = sim.update(realDt);
+      view.control = controlOf(sim.state);
       frame = { state: sim.state, map, alpha: sim.alpha, realDt, events, view, settings };
       if (events.some((e) => e.type === 'mission_ended')) void autosave.flush();
     }

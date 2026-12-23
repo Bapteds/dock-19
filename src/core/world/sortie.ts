@@ -8,7 +8,7 @@ import { isManAvailable } from '../economy';
 import { distance, inRect, isActive, newId, rectCenter, rectDistance, streetAt, unitById } from '../query';
 import { storeVehicle, takeVehicle } from '../traffic';
 import {
-  STREET_IDS,
+  PLAYER_ID, STREET_IDS,
   type ActionKind, type BuildingPlacement, type GameEvent, type GameState, type MissionOutcome, type MissionState, type Place, type RejectReason,
   type SimContext, type StreetFront, type StreetId, type Unit, type Vec2, type WorldCommand,
 } from '../types';
@@ -42,7 +42,17 @@ function newFront(): StreetFront {
   return { gangMorale: AI.gangMoraleStart, reinforcements: { left: 0, nextAt: null }, deployed: false, refillAt: null };
 }
 
-export function startSortie(ctx: SimContext, manIds: number[], streetId: StreetId, vehicleId?: number): void {
+/** V3. Sortie du personnage : lui et ceux qui le suivent. Même contrôles que `start_mission`, sans exiger d'homme. */
+export function checkOuting(state: GameState, streetId: StreetId, followerIds: number[], vehicleId?: number): RejectReason | null {
+  if (new Set(followerIds).size !== followerIds.length || followerIds.some((id) => !state.men.some((m) => m.id === id))) return 'equipe_invalide';
+  if (followerIds.some((id) => !isManAvailable(state, id))) return 'homme_indisponible';
+  return checkSortieStart(state, streetId, vehicleId);
+}
+export function startOuting(ctx: SimContext, streetId: StreetId, followerIds: number[], vehicleId?: number): void {
+  startSortie(ctx, [PLAYER_ID, ...followerIds], streetId, vehicleId, true);
+}
+
+export function startSortie(ctx: SimContext, manIds: number[], streetId: StreetId, vehicleId?: number, player = false): void {
   const { state, map } = ctx;
   const base = openBases(state).find((b) => b.streetId === streetId)!;
   const door = rectCenter(base.entrance);
@@ -51,7 +61,7 @@ export function startSortie(ctx: SimContext, manIds: number[], streetId: StreetI
     sortie: {
       actionStartedAt: null, actions: [], notable: false, policeMet: false,
       fronts: Object.fromEntries(STREET_IDS.map((id) => [id, newFront()])) as Record<StreetId, StreetFront>,
-      shopId: null, vehicleId: null, dropoff: null,
+      shopId: null, vehicleId: null, dropoff: null, player, squad: null,
     },
     area: { cx: 0, cz: 0, w: map.width, d: map.depth }, exitZone: { ...base.homeZone }, captureZone: null,
     units: [], containers: [], props: [], fires: [], smokes: [], objectives: [],
@@ -93,7 +103,7 @@ export function endSortie(ctx: SimContext, mission: MissionState, outcome: Missi
   mission.kind = 'sortie';
   const result = outcome === 'defaite' ? 'defaite' : sortie.actions.some((a) => a.outcome === 'victoire') ? 'victoire' : 'repli';
   mission.outcome = result;
-  ctx.emit({ type: 'mission_ended', kind: 'sortie', streetId: mission.streetId, outcome: result, quiet: !sortie.notable });
+  ctx.emit({ type: 'mission_ended', kind: 'sortie', streetId: mission.streetId, outcome: result, quiet: sortie.player || !sortie.notable });
 }
 
 function leave(ctx: SimContext, u: Unit): void {
@@ -144,7 +154,8 @@ export function checkSortieCommand(state: GameState, c: SortieCommand): RejectRe
       const going = units.filter((u) => c.unitIds.includes(u.id));
       if (!going.length || going.length !== c.unitIds.length) return 'introuvable';
       if (going.some((u) => !inRect(u.pos, mission.exitZone))) return 'hors_de_portee';
-      return going.length < units.length ? null : 'equipe_invalide';
+      // Le personnage rentre par `extract`, avec tout le monde.
+      return going.length < units.length && !going.some((u) => u.manId === PLAYER_ID) ? null : 'equipe_invalide';
     }
     case 'defend_now': {
       const street = state.streets[c.streetId];

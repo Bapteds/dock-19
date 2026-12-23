@@ -1,0 +1,93 @@
+{
+  "montre": {
+    "name": "Montre",
+    "family": "bijoux",
+    "value": [40, 120],
+    "size": 1,
+    "rare": false
+  },
+  "bijoux": {
+    "name": "Bijoux",
+    "family": "bijoux",
+    "value": [60, 220],
+    "size": 1,
+    "rare": false
+  },
+  "argenterie": {
+    "name": "Argenterie",
+    "family": "maison",
+    "value": [30, 90],
+    "size": 2,
+    "rare": false
+  },
+  "telephone": {
+    "name": "Téléphone",
+    "family": "electronique",
+    "value": [25, 80],
+    "size": 1,
+    "rare": false
+  },
+  "ordinateur": {
+    "name": "Ordinateur",
+    "family": "electronique",
+    "value": [80, 240],
+    "size": 2,
+    "rare": false
+  },
+  "console": {
+    "name": "Console de jeux",
+    "family": "electronique",
+    "value": [60, 130],
+    "size": 2,
+    "rare": false
+  },
+  "television": {
+    "name": "Téléviseur",
+    "family": "electronique",
+    "value": [90, 260],
+    "size": 5,
+    "rare": false
+  },
+  "manteau": {
+    "name": "Manteau de marque",
+    "family": "maison",
+    "value": [30, 110],
+    "size": 2,
+    "rare": false
+  },
+  "bouteille": {
+    "name": "Grande bouteille",
+    "family": "maison",
+    "value": [25, 140],
+    "size": 1,
+    "rare": false
+  },
+  "papiers": {
+    "name": "Papiers compromettants",
+    "family": "maison",
+    "value": [50, 200],
+    "size": 1,
+    "rare": false
+  },
+  "antiquite": {
+    "name": "Antiquité",
+    "family": "art",
+    "value": [150, 450],
+    "size": 3,
+    "rare": false
+  },
+  "tableau": {
+    "name": "Tableau",
+    "family": "art",
+    "value": [200, 650],
+    "size": 4,
+    "rare": false
+  },
+  "oeuvre_rare": {
+    "name": "Œuvre rare",
+    "family": "art",
+    "value": [1200, 2600],
+    "size": 3,
+    "rare": true
+  }
+}

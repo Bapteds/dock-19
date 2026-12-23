@@ -1,5 +1,7 @@
 # Document de design V3
 
+Le code fait foi. Précisions prises en posant les contrats : `docs/DECISIONS.md`, « V3, cadrage » et « V3, contrats ».
+
 ## 1. Le personnage du joueur
 
 - Contrôle direct : ZQSD pour bouger, souris pour viser. Clic gauche : attaquer. Maj : courir. Ctrl : s'accroupir, sans bruit. E : interagir. R : recharger. 1 à 4 : armes. Tab : carte et équipe. Espace : pause active.

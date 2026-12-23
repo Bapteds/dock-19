@@ -1,6 +1,6 @@
 /** Petites fonctions partagées par tous les modules : lecture de l'état, géométrie, identifiants. */
 import {
-  BUSINESS_IDS, MILESTONE_IDS, ROOM_IDS,
+  BUSINESS_IDS, MILESTONE_IDS, PLAYER_ID, ROOM_IDS,
   type BusinessId, type Cell, type CellRect, type Cost, type DistrictId, type EntityId, type Front, type GameState,
   type Item, type Man, type MapDef, type MilestoneId, type MissionState, type RelayDef, type RoomId, type StreetId,
   type Unit, type Vec2, type Vehicle,
@@ -15,7 +15,9 @@ export function unitById(state: GameState, id: EntityId | null): Unit | null {
   if (id === null || !state.mission) return null;
   return state.mission.units.find((u) => u.id === id) ?? null;
 }
+/** Homme du clan, ou le personnage du joueur avec `PLAYER_ID`. */
 export function manById(state: GameState, id: EntityId | null): Man | null {
+  if (id === PLAYER_ID) return state.player.man;
   return id === null ? null : (state.men.find((m) => m.id === id) ?? null);
 }
 export function itemById(state: GameState, id: EntityId | null): Item | null {
@@ -23,7 +25,13 @@ export function itemById(state: GameState, id: EntityId | null): Item | null {
 }
 /** Homme qui porte cet objet. */
 export function ownerOf(state: GameState, itemId: EntityId): Man | null {
+  const { player } = state;
+  if (player.weapons.includes(itemId) || Object.values(player.man.equipment).includes(itemId)) return player.man;
   return state.men.find((m) => Object.values(m.equipment).includes(itemId)) ?? null;
+}
+/** Parti en mission à distance : ni sortie, ni mission du menu, ni renvoi. */
+export function isAway(state: GameState, manId: EntityId): boolean {
+  return state.remote.missions.some((m) => m.manIds.includes(manId));
 }
 export function isActive(unit: Unit): boolean {
   return unit.life === 'actif';
@@ -66,7 +74,9 @@ export function vehicleById(state: GameState, id: EntityId | null): Vehicle | nu
 export function content(map: MapDef): { businesses: readonly BusinessId[]; rooms: readonly RoomId[]; milestones: readonly MilestoneId[] } {
   return map.id === 'ville' ? FULL : V1;
 }
-const FULL = { businesses: BUSINESS_IDS, rooms: ROOM_IDS, milestones: MILESTONE_IDS };
+/** Jalons de la V3 : cachés, donc impossibles à atteindre, jusqu'à ce que `integrateur` ouvre la V3 (docs/V3-CONSIGNES.md). */
+const V3_OPEN = false;
+const FULL = { businesses: BUSINESS_IDS, rooms: ROOM_IDS, milestones: V3_OPEN ? MILESTONE_IDS : MILESTONE_IDS.slice(0, 20) };
 const V1 = { businesses: BUSINESS_IDS.slice(0, 2), rooms: ROOM_IDS.slice(0, 3), milestones: MILESTONE_IDS.slice(0, 8) };
 
 export function distance(a: Vec2, b: Vec2): number {
@@ -115,4 +125,10 @@ export function parkedTint(objectId: string, tints: number): number {
   let h = 7;
   for (let i = 0; i < objectId.length; i++) h = Math.imul(h ^ objectId.charCodeAt(i), 16777619);
   return ((h ^ (h >>> 15)) >>> 0) % tints;
+}
+
+/** Plaque inventée, unique : tirée du numéro de la voiture, sans tirage. */
+export function plateOf(id: EntityId): string {
+  const n = (Math.imul(id, 7919) >>> 0) % 676000, letters = Math.floor(n / 1000);
+  return `${String.fromCharCode(65 + Math.floor(letters / 26), 65 + (letters % 26))}-${String(n % 1000).padStart(3, '0')}-${id % 100}`;
 }

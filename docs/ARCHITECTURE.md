@@ -6,7 +6,7 @@ souris, clavier -> ui -> Command -> sim.dispatch
 sim.update(dt réel) : commandes, puis 0 à 5 pas de 50 ms -> GameEvent[]
 Frame { state, map, alpha, events, view, settings } -> render, ui, audio (à chaque image)
 ```
-- `src/core/types.ts` : tous les types. `src/core/query.ts` : aides communes (`newId`, `unitById`, `distance`, `toCell`...). `src/data/index.ts` : données typées. `src/app/api.ts` : contrat entre rendu, interface, son et application.
+- `src/core/types.ts` : tous les types (ceux de la V3 sont écrits dans `types-v3.ts`, à importer depuis `types.ts`). `src/core/query.ts` : aides communes (`newId`, `unitById`, `distance`, `toCell`...). `src/data/index.ts` : données typées. `src/app/api.ts` : contrat entre rendu, interface, son et application.
 - `src/app/game.ts` relie déjà tous les modules : remplir les stubs suffit. Ne changez pas une signature exportée. Des fonctions en plus sont permises, mais les autres agents ne les connaissent pas.
 - `src/core` compile sans DOM (`tsconfig.core.json`). `Math.random`, `Date.now` et Three.js y font échouer `npm run check`.
 
@@ -82,11 +82,52 @@ Météo, événements, guerre des gangs. `weatherMult` vaut 1 sous la pluie ordi
 ### Sauvegarde
 `toSaved` retire la foule et la circulation ordinaire : elles se recréent. Restent les véhicules volés, occupés, ou qui ont un rôle. Un module ne doit donc jamais supposer qu'un passant ou une voiture ordinaire survit à un rechargement.
 
+## Personnage et ville (V3)
+Travail par agent : `docs/V3-CONSIGNES.md`.
+
+### Le personnage et les trois phases
+Rien n'est ajouté aux phases de la V2. Le personnage en ville est une sortie avec `sortie.player === true` :
+
+```
+planque -enter_city-> mission (sortie, player) -extract à une base-> planque
+                                               -mort-> planque, status hopital jusqu'à `until`
+                                               -arrêté-> choix -> planque, status libre ou prison
+```
+- Jamais de `bilan` : `sim.finishMission` passe directement à la planque, même après une prise de rue. Une action finie en ville rend la balade, comme en V2. Il peut donc rester en ville sans limite.
+- La planque est l'écran de gestion ; le temps y avance. À l'hôpital ou en prison, on y est aussi, et `enter_city` est refusé.
+- Missions du menu et balade V2 : inchangées, avec les hommes seuls. Le personnage n'y va pas. `isManAvailable(PLAYER_ID)` est faux.
+- Missions à distance : dans `state.remote`, hors de `state.mission`. Elles avancent en planque, en ville et pendant une mission du menu. Seuls la pause et le bilan les arrêtent. `isManAvailable` est faux pour un homme parti (`query.isAway`).
+- Sa fiche est `state.player.man`, numéro `PLAYER_ID` (-1). Il ne prend ni place au dortoir, ni salaire, ni loyauté, et ne meurt jamais pour de bon.
+
+### Contrôle direct
+```
+touches, souris -> ui -> player_intent (quand il change) -> sim : player.intent -> stepPlayer -> movePlayer(…, 50 ms)
+                                                       rendu : createPredictor -> movePlayer(…, alpha × 50 ms)
+```
+- `movePlayer` (`src/core/player/move.ts`) est pure et continue en `dt`. Le rendu repart à chaque image du dernier état simulé : la réponse vient à l'image suivante et l'erreur ne s'accumule pas. Une petite correction amortie efface les sauts.
+- `isDirect` : à pied, debout, sans ordre. Un ordre V2 (monter, soigner, porter…) suit le chemin normal de `combat` ; bouger ou attaquer l'annule. Au volant : commande `drive` de la V2.
+- L'attaque passe par `combat/direct.ts`, appelé par `stepUnit` à la place des ordres, avec les mêmes règles que les autres.
+- Touches : `src/app/keys.ts`, enregistrées dans `Settings.keys`. `ViewState.control` choisit entre le jeu de touches direct et celui de la V2 : en pause active, tous les raccourcis et la sélection à la souris de la V2 reviennent.
+
+### Contrat d'intérieur
+- Un intérieur est joué à la vraie place du bâtiment : `HomeDef.interior` = son emprise moins un mur d'une case. Pas de deuxième carte, pas de chargement de zone.
+- `world.interiorOf(map, homeId)` rend toujours le même plan, tiré de l'identifiant. 14 modules (`homes.json`), de 2 × 2 à 9 × 9 cases, tournés librement. L'emprise est coupée par des cloisons d'une case, avec une porte d'une case par cloison : toutes les pièces communiquent. Jamais de cloison devant la porte ou la fenêtre.
+- Meubles : dos au mur (`rot` = sens de la face), au centre, ou accrochés. Chaque pose garde le sol d'un seul tenant et un accès à chaque meuble à fouiller. `spots` : lits, sièges, postes, pour les habitants.
+- Grille : `geometry.overrides` creuse le bâtiment et pose cloisons (`mur`) et meubles (`cover`) quand `homes.active.enteredBy` n'est pas null. Chemins, vues, couverture et balles suivent sans autre code. Porte ouverte ; fenêtre ouverte seulement si on est passé par là. Changer `homes.active` ou `revision` refait la grille.
+- Rendu : lit le même plan. Un seul intérieur actif, `state.homes.active`.
+- `FACADES` (`decor.ts`), les listes d'`estate.ts` et `interior.ts` donnent des identifiants et des plans déjà dans les sauvegardes : ajouter à la fin, ne pas réordonner.
+
+### Argent
+`resources.money` = argent propre. Argent sale = `finance.dirty` (planque) + `player.cash` (sur lui). Il ne change que par `economy.addDirty`, `payFrom` et `depositHaul`. En sortie du personnage, l'argent de `mission.loot` passe dans ses poches à chaque pas ; objets et matériaux restent dans `mission.loot` jusqu'au retour.
+
+### Heure
+`city.clockOf(now)` : pure. Un jour = 1 440 s, dont 960 de nuit (19 h à 7 h). Une partie commence à 21 h. « Chaque semaine » = 3 jours de jeu.
+
 ## Ordre d'un pas (`src/core/sim.ts`)
 1. `prevPos`, `prevHeading` copiés (unités, véhicules, passants), `tick` et `now` avancés.
-2. `stepAi` (en mission), `stepTraffic`, `stepCombat` (en mission), `stepCrowd`.
-3. `stepWorld`, `stepCity`, puis `stepEconomy`.
-4. Si `mission.outcome` est posé : `settleMission`, phase `bilan` (ou `planque` après une sortie sans histoire).
+2. `stepPlayer`, `stepAi` (en mission, finit par `stepSquad`), `stepNpc`, `stepTraffic`, `stepCombat` (en mission), `stepRemote`, `stepCrowd`.
+3. `stepWorld` (dont `stepHomes`), `stepCity`, `stepProperty`, puis `stepEconomy` (dont `stepFinance`).
+4. Si `mission.outcome` est posé : `settlePlayer`, `settleMission`, phase `bilan` (ou `planque` après une sortie sans histoire ou celle du personnage).
 
 `ctx.events` contient les événements du pas en cours : un module voit ceux des modules passés avant lui. `ctx.lastEvents` contient ceux du pas précédent : c'est là que l'IA entend les tirs. Les événements émis par une commande vont au rendu, à l'interface et au son, mais aucun pas ne les revoit.
 
@@ -111,7 +152,19 @@ Tout le monde peut lire. Écrire hors de sa ligne est interdit.
 | `Unit` : tous les champs, sauf ci-dessous | combat |
 | `Unit.ai` | ai |
 | `Unit.life = 'parti'` (sortie de carte ou de zone, retour à la planque) | world |
-| `ViewState` | ui |
+| `ViewState` | ui, sauf `control` : app |
+| **V3** `player` (sauf ci-dessous), `Unit.pos`, `heading` et `crouched` du personnage sous contrôle direct | player |
+| `player.cash`, `finance` | economy, `finance.ts` |
+| `player.bag`, `supplies`, `keys` | player, `bag.ts` ; les autres appellent `addGood`, `takeGoods`, `giveSupply`, `giveKey`, `dropKey` |
+| `player.man.skills` (expérience) | economy, comme pour les hommes |
+| `stats.hospitalisations`, `stats.arrestations` | player ; toutes les autres : economy |
+| `mission.sortie.squad` | ai, `squad.ts` |
+| `remote` | combat, `remote/` |
+| `homes`, `shops[].wealth`, `shops[].nextDueAt` | world |
+| `npc`, `Unit.ai` d'un habitant | npc |
+| `estate` | property |
+| `garage[].place`, `.origin`, `.plate`, et ajout d'une voiture achetée | property ; `traffic` les garde à l'aller et au retour |
+| `Settings.keys` | ui, par `updateSettings` |
 
 Exceptions par appel de fonction : `world` paie avec `economy.spend`, tire le butin avec `economy.rollLoot` ; `ai` donne ses ordres avec `combat.giveOrder`. À la perte d'une rue, `economy` lit `streets[].owner` : un business dans une rue du gang ne produit rien.
 
@@ -138,6 +191,21 @@ Exceptions par appel de fonction : `world` paie avec `economy.spend`, tire le bu
 | `city.weatherMult` | ai, combat, traffic, crowd |
 | `query.content`, `openRelays`, `districtAt`, `vehicleById` | tous |
 | `sim.checkCommand` | ui, pour griser les boutons |
+| `player.playerUnit`, `isDirect`, `bagRoom`, `hasSupply` | tous |
+| `player.createPredictor` | render |
+| `player.interactionsOf` | ui ; réunit `homeInteractions`, `npcInteractions`, `propertyInteractions` |
+| `world.checkOuting`, `startOuting`, `endOuting` | player |
+| `world.interiorOf`, `homeById` | npc, render, ui |
+| `world.needleAt` | ui |
+| `npc.populateHome` | world, une fois la porte ouverte |
+| `npc.recognition`, `isWatched`, `lightAt` | ai, player, ui |
+| `npc.placeBody` | player, traffic |
+| `combat.forecast` | ui |
+| `economy.payFrom`, `canPay`, `addDirty`, `dirtyOf` | world, player, npc, combat/remote, property ; ui pour les deux lectures |
+| `property.hideoutsOf` | world |
+| `property.extraBeds`, `launderCapacity`, `seizeProperty` | economy |
+| `property.garagePlaces` | traffic, ui |
+| `city.clockOf` | tous |
 | `economy.*Cost`, `businessOutput`, `maxMen`, `manStats`, `dismantleYield`, `xpForNextLevel`, `world.bribeCost` | ui |
 | `economy.applyOffline` | app, après chargement et au retour en planque d'une absence de 60 s ou plus (onglet caché, veille). En mission, un retour met en pause, sans gain. |
 
@@ -167,10 +235,11 @@ Les événements sont groupés par émetteur dans `types.ts` (`// --- combat ---
 
 ## Sauvegarde sur le disque
 `SaveFile { version, savedAt, state }`, possible à tout moment, mission comprise. Changer la forme de `GameState` = augmenter `SAVE_VERSION` et écrire la migration.
+Version 4 : `player`, `remote`, `homes`, `npc`, `finance`, `estate` ajoutés ; l'argent de la V2 reste dans `resources.money`, donc propre ; une balade V2 en cours se finit avec ses hommes seuls.
 Les réglages sont à part, dans `src/app/game.ts`.
 
 ## Performance
-Budget : 4 ms par pas en moyenne, foule et circulation comprises. Mesure : `node tools/bench.mjs [minutes]`. Référence avant la V2 : 0,03 ms en moyenne, 0,15 ms au 99e centile, sur la carte de la V1.
+Budget : 4 ms par pas en moyenne, foule, circulation et habitants compris. Moins de 200 draw calls en V3. Mesure : `node tools/bench.mjs [minutes]`. Référence avant la V2 : 0,03 ms en moyenne, 0,15 ms au 99e centile, sur la carte de la V1.
 Points chauds et responsable de chacun : `docs/V2-CONSIGNES.md` (géométrie : dev-monde ; vision et acquisition : dev-combat ; perception et fuite : dev-ia). Règle commune : jamais de comparaison par paires entre passants ou véhicules, jamais de `findPath` pour un passant.
 
 ## Vérification

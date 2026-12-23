@@ -9,6 +9,14 @@
  * - Qui a le droit d'écrire quel champ : `docs/ARCHITECTURE.md`.
  */
 
+import type {
+  EstateState, FinanceState, HomeDef, HomesState, NpcState, PlayerState, PropertyDef, RemoteState, ServiceDef, SquadOrder,
+  HomeCommand, NpcCommand, PlayerCommand, PropertyCommand, RemoteCommand, ShakedownCommand, SquadCommand,
+  V3Command, V3Event, V3RejectReason,
+} from './types-v3';
+
+export * from './types-v3';
+
 // ---------------------------------------------------------------------------
 // Constantes structurelles (pas de l'équilibrage)
 // ---------------------------------------------------------------------------
@@ -17,13 +25,14 @@ export const TICK_RATE = 20;
 /** Durée d'un pas de simulation, en secondes. */
 export const TICK_DT = 1 / TICK_RATE;
 /** À augmenter à chaque changement de forme de `GameState` ; `src/save` écrit la migration. */
-export const SAVE_VERSION = 3;
+export const SAVE_VERSION = 4;
 
 // ---------------------------------------------------------------------------
 // Identifiants de contenu. Les clés de `src/data/*.json` sont exactement celles-ci.
 // ---------------------------------------------------------------------------
 
-export const SKILL_IDS = ['tir', 'corps_a_corps', 'discretion', 'debrouille'] as const;
+/** `effraction` (V3) part toujours de 1 et ne compte ni dans le salaire ni dans le prix d'une recrue. */
+export const SKILL_IDS = ['tir', 'corps_a_corps', 'discretion', 'debrouille', 'effraction'] as const;
 export type SkillId = (typeof SKILL_IDS)[number];
 
 export const TRAIT_IDS = [
@@ -67,14 +76,14 @@ export type RarityId = (typeof RARITY_IDS)[number];
 /**
  * Vocabulaire unique des modificateurs, partagé par traits, objets, bonus et pièces.
  * Les valeurs s'additionnent.
- * - Valeur absolue : les 4 compétences (niveaux), `pv` (points), `armure` (dégâts retirés par balle),
+ * - Valeur absolue : les 5 compétences (niveaux), `pv` (points), `armure` (dégâts retirés par balle),
  *   `chargeur` (cartouches).
  * - Fraction, 0.1 = +10 % : tous les autres. S'applique par `valeur × (1 + mod)`,
  *   sauf `precision` qui s'ajoute directement à la probabilité de toucher.
  * - `recharge` et `cadence` positifs = plus rapide. `bruit` négatif = plus silencieux.
  */
 export const STAT_MOD_IDS = [
-  'tir', 'corps_a_corps', 'discretion', 'debrouille',
+  'tir', 'corps_a_corps', 'discretion', 'debrouille', 'effraction',
   'pv', 'armure', 'chargeur',
   'vitesse', 'precision', 'degats', 'cadence', 'portee', 'recharge',
   'stress_gain', 'stress_recup', 'suppression', 'bruit', 'soin',
@@ -139,6 +148,9 @@ export const MILESTONE_IDS = [
   // V2
   'premier_volant', 'pied_a_terre', 'protection', 'fourgon_blinde', 'contrebande', 'maitre_du_port',
   'lumieres', 'vitrine_brisee', 'livreur', 'gros_calibre', 'maitre_du_centre', 'la_ville_est_a_nous',
+  // V3. Cachés tant que `query.content` ne les montre pas.
+  'premier_cambriolage', 'receleur', 'premier_blanchiment', 'premiere_equipe', 'en_douceur', 'premier_bien', 'premiere_voiture',
+  'cambrioleur', 'proprietaire', 'chef_d_orchestre', 'main_de_velours', 'rentier', 'oeuvre_rare', 'premiere_villa', 'le_patron',
 ] as const;
 export type MilestoneId = (typeof MILESTONE_IDS)[number];
 
@@ -151,6 +163,8 @@ export const UNLOCK_IDS = [
   'quai_brumes', 'rue_docks', 'rue_conteneurs', 'boulevard_lumiere', 'rue_casino', 'place_marche',
   'preteur', 'entrepot_business', 'salle_jeux', 'armurerie', 'bureau',
   'racket', 'livraison', 'entrepot_port', 'bijouterie', 'garage_planque',
+  // V3
+  'blanchiment', 'missions_equipe', 'immobilier', 'concessionnaire', 'avocat', 'galeriste', 'villas',
 ] as const;
 export type UnlockId = (typeof UNLOCK_IDS)[number];
 
@@ -164,6 +178,10 @@ export const STAT_IDS = [
   'voitures_volees', 'voitures_vendues', 'fourgons_braques', 'entrepots_pilles', 'bijouteries_braquees',
   'livraisons', 'rackets', 'evenements_saisis', 'chefs_battus', 'fuites_police_3', 'armes_v2',
   'rues_port', 'rues_centre', 'quartiers_controles',
+  // V3
+  'cambriolages', 'cambriolages_discrets', 'cambriolages_luxe', 'objets_voles', 'oeuvres_rares', 'ventes_receleur',
+  'argent_sale_gagne', 'argent_blanchi', 'missions_equipe', 'passants_braques', 'meurtres', 'arrestations', 'hospitalisations',
+  'biens_possedes', 'villas_possedees', 'loyers_percus', 'voitures_achetees',
 ] as const;
 export type StatId = (typeof STAT_IDS)[number];
 
@@ -177,6 +195,8 @@ export const ENEMY_IDS = [
   'intervention', 'intervention_bouclier', // police 3
   'convoyeur', // fourgon blindé, faction police
   'commercant', 'vendeur', 'indic', 'recrue', // civils des actions et des événements
+  // V3
+  'habitant', // civil conduit par `npc`
 ] as const;
 /** Archétype d'une unité non jouée. */
 export type EnemyId = (typeof ENEMY_IDS)[number];
@@ -188,7 +208,8 @@ export type CharacterModelId =
   | 'passant_1' | 'passante_1' | 'passante_2'
   | 'docker_1' | 'docker_2' | 'docker_chef' | 'famille_1' | 'famille_2' | 'famille_chef'
   | 'intervention_1' | 'convoyeur_1'
-  | 'passant_2' | 'passant_3' | 'passant_docker' | 'passante_3' | 'passante_chic';
+  | 'passant_2' | 'passant_3' | 'passant_docker' | 'passante_3' | 'passante_chic'
+  | 'joueur_ville' | 'joueur_sombre' | 'joueur_costume';
 
 /** Allures de la foule. Le modèle léger est `foule_<allure>`, le modèle complet d'une `Unit` promue est `<allure>`. */
 export const WALKER_LOOKS = [
@@ -200,6 +221,8 @@ export type WalkerLook = (typeof WALKER_LOOKS)[number];
 export const VEHICLE_IDS = [
   'voiture_a', 'voiture_b', 'voiture_c', 'voiture_luxe', 'taxi', 'camion', 'bus',
   'voiture_police', 'fourgon_blinde', 'fourgon_intervention',
+  // V3, jamais dans la circulation
+  'voiture_sport', 'voiture_tout_terrain',
 ] as const;
 export type VehicleId = (typeof VEHICLE_IDS)[number];
 
@@ -439,6 +462,10 @@ export interface MapDef {
    * `seat` : on s'y assied.
    */
   walkSpots: WalkSpot[];
+  /** V3. Maisons cambriolables, biens à vendre, services. */
+  homes: HomeDef[];
+  properties: PropertyDef[];
+  services: ServiceDef[];
 }
 export interface WalkSpot extends Pose {
   kind: 'porte' | 'arret' | 'banc' | 'terrasse' | 'groupe' | 'fumeur';
@@ -456,6 +483,7 @@ export interface WalkSpot extends Pose {
  * bilan   : mission finie et figée derrière l'écran de résultat, `report` rempli.
  * Passages : planque -(start_mission)-> mission -(world pose outcome)-> bilan -(close_report)-> planque.
  * Une sortie sans histoire (`mission.sortie.notable` faux) revient droit en planque, sans bilan.
+ * V3 : une sortie du personnage (`mission.sortie.player`) dure tant que le joueur veut et n'a jamais de bilan.
  */
 export type Phase = 'planque' | 'mission' | 'bilan';
 
@@ -500,6 +528,14 @@ export interface GameState {
 
   mission: MissionState | null;
   report: MissionReport | null;
+
+  // V3
+  player: PlayerState;
+  remote: RemoteState;
+  homes: HomesState;
+  npc: NpcState;
+  finance: FinanceState;
+  estate: EstateState;
 }
 
 export interface RngState { a: number; b: number; c: number; d: number }
@@ -515,6 +551,7 @@ export interface TimeState {
 
 /** Nombres à virgule : l'interface arrondit vers le bas. */
 export interface Resources {
+  /** Argent propre, en banque. L'argent sale est dans `finance.dirty` et `player.cash`. */
   money: number;
   materials: number;
   influence: number;
@@ -624,6 +661,10 @@ export interface ShopState {
   callUntil: number | null;
   /** Prochain appel possible, tiré à chaque accord et après chaque appel. */
   nextCallAt: number;
+  /** V3. Ce qu'il peut encore payer, 0 à 100 : trop demander le ruine. */
+  wealth: number;
+  /** V3. Prochain passage pour encaisser, 0 = pas de racket suivi. */
+  nextDueAt: number;
 }
 
 export interface DistrictState {
@@ -644,6 +685,12 @@ export interface StoredVehicle {
   /** Maquillée : la police ne la reconnaît plus, jusqu'au prochain délit commis avec. */
   disguised: boolean;
   tint: number;
+  /** V3. Volée : recherchée tant qu'elle n'est pas maquillée ou repeinte (`disguised`). */
+  origin: 'volee' | 'achetee';
+  /** Unique. Tirée de l'id par `plateOf` (`query.ts`). */
+  plate: string;
+  /** Où elle dort : 'planque', ou l'id d'un bien « garage ». */
+  place: string;
 }
 
 /** Persiste entre les missions. */
@@ -932,6 +979,10 @@ export interface SortieState {
   vehicleId: EntityId | null;
   /** Destination de la livraison. */
   dropoff: CellRect | null;
+  /** V3. Sortie du personnage : contrôle direct, pas de bilan. Faux : sortie de la V2, hommes seuls. */
+  player: boolean;
+  /** V3. Dernier ordre rapide aux hommes qui suivent. null = suivre. */
+  squad: SquadOrder | null;
 }
 
 /** `gangMorale` et `reinforcements` : missions lancées de la planque ; en ville, ceux de `sortie.fronts`. */
@@ -1150,8 +1201,8 @@ export interface Unit {
   memo: Memo;
 }
 
-/** convoyeur : reste près de son fourgon. garde_corps : reste près de son chef. */
-export type AiRole = 'garde' | 'patrouille' | 'assaut' | 'police' | 'civil' | 'convoyeur' | 'garde_corps';
+/** convoyeur : reste près de son fourgon. garde_corps : reste près de son chef. habitant : conduit par `npc`, `ai` l'ignore. */
+export type AiRole = 'garde' | 'patrouille' | 'assaut' | 'police' | 'civil' | 'convoyeur' | 'garde_corps' | 'habitant';
 
 export interface AiState {
   role: AiRole;
@@ -1274,7 +1325,9 @@ export type Command =
   /** Planque, avec une voiture de `state.garage`. Maquiller demande le business garage. */
   | { type: 'disguise_vehicle'; vehicleId: EntityId }
   | { type: 'repair_vehicle'; vehicleId: EntityId }
-  | { type: 'sell_vehicle'; vehicleId: EntityId };
+  | { type: 'sell_vehicle'; vehicleId: EntityId }
+  // V3 : détail dans `types-v3.ts`
+  | V3Command;
 
 export type CommandType = Command['type'];
 export type SimCommand = Extract<Command, { type: 'set_paused' | 'close_report' }>;
@@ -1284,7 +1337,10 @@ export type WorldCommand = Extract<Command, {
 }>;
 export type TrafficCommand = Extract<Command, { type: 'drive' }>;
 export type CityCommand = Extract<Command, { type: 'answer_event' }>;
-export type EconomyCommand = Exclude<Command, SimCommand | CombatCommand | WorldCommand | TrafficCommand | CityCommand>;
+/** Celles d'`economy`, V2 et `FinanceCommand`. */
+export type EconomyCommand = Exclude<Command,
+  SimCommand | CombatCommand | WorldCommand | TrafficCommand | CityCommand
+  | PlayerCommand | SquadCommand | RemoteCommand | HomeCommand | NpcCommand | PropertyCommand | ShakedownCommand>;
 
 /** Pourquoi une commande est refusée. L'interface en fait une phrase. */
 export type RejectReason =
@@ -1296,7 +1352,8 @@ export type RejectReason =
   /** Ville : personne devant le lieu ; ennemis encore en alerte, ou action en cours. */
   | 'hors_de_portee' | 'pas_au_calme'
   /** Véhicules : plus de place à bord ; en feu ou épave ; le conducteur n'est pas de l'équipe. */
-  | 'vehicule_plein' | 'vehicule_hors_service' | 'pas_au_volant';
+  | 'vehicule_plein' | 'vehicule_hors_service' | 'pas_au_volant'
+  | V3RejectReason;
 
 // ---------------------------------------------------------------------------
 // Événements : sorties ponctuelles pour le rendu, l'interface, le son,
@@ -1420,7 +1477,7 @@ export type GameEvent =
   | { type: 'reinforcements_arrived'; faction: 'gang' | 'police'; count: number; pos: Vec2 }
   | { type: 'container_opened'; containerId: EntityId; unitId: EntityId; pos: Vec2; loot: LootDrop }
   | { type: 'prop_added'; propId: EntityId; asset: AssetId; pos: Vec2 }
-  | { type: 'heat_changed'; heat: number; delta: number; cause: 'tir' | 'mort' | 'temoin' | 'baisse' | 'pot_de_vin' | 'mission' | 'vol' | 'accident' }
+  | { type: 'heat_changed'; heat: number; delta: number; cause: 'tir' | 'mort' | 'temoin' | 'baisse' | 'pot_de_vin' | 'mission' | 'vol' | 'accident' | 'cambriolage' | 'corps' | 'arrestation' }
   | { type: 'police_level_changed'; from: number; to: number }
   /** `quiet` : retour de sortie sans histoire, pas de bilan. */
   | { type: 'mission_ended'; kind: MissionKind; streetId: StreetId; outcome: MissionOutcome; quiet: boolean }
@@ -1433,7 +1490,7 @@ export type GameEvent =
   | { type: 'street_attack_warning'; streetId: StreetId; at: number }
   | { type: 'bribe_paid'; amount: number; heat: number }
   // --- economy ---
-  | { type: 'resources_changed'; delta: Resources; cause: 'recolte' | 'mission' | 'jalon' | 'achat' | 'salaires' | 'demontage' | 'vente' }
+  | { type: 'resources_changed'; delta: Resources; cause: 'recolte' | 'mission' | 'jalon' | 'achat' | 'salaires' | 'demontage' | 'vente' | 'blanchiment' | 'immobilier' | 'loyer' | 'amende' }
   | { type: 'man_recruited'; manId: EntityId; name: string }
   | { type: 'man_left'; manId: EntityId; name: string; cause: 'deloyal' | 'renvoye' | 'mort'; itemLost: Item | null }
   | { type: 'man_recovered'; manId: EntityId; name: string }
@@ -1454,11 +1511,13 @@ export type GameEvent =
   // --- sim ---
   | { type: 'pause_changed'; paused: boolean }
   | { type: 'phase_changed'; from: Phase; to: Phase }
-  | { type: 'command_rejected'; command: Command; reason: RejectReason };
+  | { type: 'command_rejected'; command: Command; reason: RejectReason }
+  // V3 : détail dans `types-v3.ts`
+  | V3Event;
 
 /** touche : balle, coup ou voiture. temoin : il a vu l'équipe et va témoigner. vise : le joueur ou l'IA le vise. role : un événement en a besoin. */
 export type PromoteReason = 'touche' | 'temoin' | 'vise' | 'role';
-export type ReputationCause = 'civil_blesse' | 'vol' | 'racket' | 'aide' | 'defense' | 'rue_tenue' | 'chef' | 'temps';
+export type ReputationCause = 'civil_blesse' | 'vol' | 'racket' | 'aide' | 'defense' | 'rue_tenue' | 'chef' | 'temps' | 'meurtre' | 'cambriolage' | 'corps';
 
 export type GameEventType = GameEvent['type'];
 export type EventOf<T extends GameEventType> = Extract<GameEvent, { type: T }>;

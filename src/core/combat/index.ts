@@ -70,3 +70,5 @@ export { shove } from './move';
 export { followUp } from './orders';
 /** Pure : utilisée par la simulation, par `ai` et par l'interface au survol. */
 export { estimateHit } from './hit';
+/** V3. Missions à distance. */
+export { applyRemoteCommand, checkRemoteCommand, forecast, newRemote, stepRemote } from './remote';

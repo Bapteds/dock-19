@@ -6,9 +6,12 @@ import type {
   Cell, Command, EntityId, GameEvent, GameState, MapDef, OfflineReport, Vec2,
 } from '../core/types';
 import type { SaveInfo } from '../save';
+import type { KeyMap } from './keys';
 
 /** État d'affichage, hors simulation et hors sauvegarde. Écrit par `ui`, lu par `render` et `audio`. */
 export interface ViewState {
+  /** V3. 'direct' : clavier et souris conduisent le personnage. 'ordres' : touches de la V2. Règle : `controlOf` (`app/control.ts`). */
+  control: 'direct' | 'ordres';
   selectedUnitIds: EntityId[];
   hoveredUnitId: EntityId | null;
   hoveredCell: Cell | null;
@@ -29,6 +32,8 @@ export interface Settings {
   musicVolume: number;
   quality: 'basse' | 'haute';
   screenShake: boolean;
+  /** V3. Touches du contrôle direct, voir `app/keys.ts`. */
+  keys: KeyMap;
 }
 
 /** Ce que l'écran sous la souris désigne. */
@@ -73,6 +78,13 @@ export interface Renderer {
   /** Déplacement en pixels de l'écran. */
   panCamera(dx: number, dy: number): void;
   focusOn(pos: Vec2): void;
+  /** V3. Point du sol sous la souris, pour viser. Moins cher que `pick`, à appeler à chaque image. */
+  groundAt(clientX: number, clientY: number): Vec2;
+  /**
+   * V3. Angle de la caméra, en radians. « Haut de l'écran » = la direction (-sin, -cos) au sol, « droite » = (cos, -sin).
+   * `moveOf` (`app/control.ts`) fait le calcul.
+   */
+  cameraYaw(): number;
   /** Point du sol au centre de l'écran. */
   cameraTarget(): Vec2;
   dispose(): void;

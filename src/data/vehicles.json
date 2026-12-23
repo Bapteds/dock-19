@@ -8,5 +8,7 @@
   "bus": {"name": "Bus", "seats": 2, "hp": 600, "maxSpeed": 9.5, "reverseSpeed": 4, "acceleration": 2.2, "braking": 7, "turnRadius": 10, "lockTime": 8, "value": 0, "trafficWeight": 3, "protection": 0.6, "heavy": true},
   "voiture_police": {"name": "Voiture de police", "seats": 4, "hp": 320, "maxSpeed": 16.5, "reverseSpeed": 4, "acceleration": 6, "braking": 12, "turnRadius": 4.5, "lockTime": 8, "value": 0, "trafficWeight": 0, "protection": 0.6, "heavy": false},
   "fourgon_blinde": {"name": "Fourgon blindé", "seats": 2, "hp": 900, "maxSpeed": 10.5, "reverseSpeed": 4, "acceleration": 2.8, "braking": 8, "turnRadius": 6.5, "lockTime": 12, "value": 0, "trafficWeight": 0, "protection": 0.95, "heavy": true},
-  "fourgon_intervention": {"name": "Fourgon d'intervention", "seats": 6, "hp": 650, "maxSpeed": 13.5, "reverseSpeed": 4, "acceleration": 4, "braking": 10, "turnRadius": 6, "lockTime": 12, "value": 0, "trafficWeight": 0, "protection": 0.85, "heavy": true}
+  "fourgon_intervention": {"name": "Fourgon d'intervention", "seats": 6, "hp": 650, "maxSpeed": 13.5, "reverseSpeed": 4, "acceleration": 4, "braking": 10, "turnRadius": 6, "lockTime": 12, "value": 0, "trafficWeight": 0, "protection": 0.85, "heavy": true},
+  "voiture_sport": {"name": "Sportive", "seats": 2, "hp": 220, "maxSpeed": 21, "reverseSpeed": 4, "acceleration": 9, "braking": 13, "turnRadius": 4.8, "lockTime": 10, "value": 2200, "trafficWeight": 0, "protection": 0.5, "heavy": false},
+  "voiture_tout_terrain": {"name": "Tout-terrain", "seats": 4, "hp": 380, "maxSpeed": 16, "reverseSpeed": 4, "acceleration": 5.5, "braking": 11, "turnRadius": 5, "lockTime": 7, "value": 1100, "trafficWeight": 0, "protection": 0.7, "heavy": false}
 }

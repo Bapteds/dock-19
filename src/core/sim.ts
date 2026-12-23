@@ -1,15 +1,19 @@
 /**
  * Assemble les modules et fait avancer la partie à 20 Hz.
- * Ordre d'un pas : positions précédentes -> ai -> traffic -> combat -> crowd -> world -> city -> economy -> passage au bilan.
+ * Ordre d'un pas : positions précédentes -> player -> ai -> npc -> traffic -> combat -> remote -> crowd -> world -> city
+ * -> property -> economy -> passage au bilan ou retour à la planque.
  * Les commandes sont appliquées avant les pas, même en pause. Propriétaire : integrateur.
  */
-import { stepAi } from './ai';
+import { applySquadCommand, checkSquadCommand, stepAi } from './ai';
 import { applyCityCommand, checkCityCommand, newCity, stepCity } from './city';
-import { applyCombatCommand, stepCombat } from './combat';
+import { applyCombatCommand, applyRemoteCommand, checkRemoteCommand, newRemote, stepCombat, stepRemote } from './combat';
 import { newCrowd, stepCrowd } from './crowd';
 import {
-  applyEconomyCommand, checkEconomyCommand, initEconomy, settleMission, stepEconomy,
+  applyEconomyCommand, checkEconomyCommand, initEconomy, newFinance, settleMission, stepEconomy,
 } from './economy';
+import { applyNpcCommand, checkNpcCommand, newNpc, stepNpc } from './npc';
+import { applyPlayerCommand, checkPlayerCommand, newPlayer, settlePlayer, stepPlayer } from './player';
+import { applyPropertyCommand, checkPropertyCommand, newEstate, stepProperty } from './property';
 import { noCost } from './query';
 import { createRng, seedRng } from './rng';
 import {
@@ -18,7 +22,10 @@ import {
   type RejectReason, type SimContext, type StatId,
 } from './types';
 import { applyTrafficCommand, checkTrafficCommand, newTraffic, stepTraffic } from './traffic';
-import { applyWorldCommand, checkOnSite, checkWorldCommand, getMap, initWorld, stepWorld } from './world';
+import {
+  applyHomeCommand, applyShakedown, applyWorldCommand, checkHomeCommand, checkOnSite, checkShakedown, checkWorldCommand, getMap,
+  initWorld, newHomes, stepWorld,
+} from './world';
 
 /** Au-delà, le temps est perdu plutôt que rattrapé (onglet en arrière-plan). */
 const MAX_STEPS_PER_UPDATE = 5;
@@ -62,7 +69,7 @@ export function createNewGame(seed: number): GameState {
     streets: byId(STREET_IDS, () => ({ owner: 'gang' as const, gang: 'frappes' as const, heldSince: null, attack: null, cratesReadyAt: 0 })),
     heist: { availableAt: 0, done: 0 },
     sites: byId(SITE_IDS, () => ({ availableAt: 0, done: 0 })),
-    shops: byId(SHOP_IDS, () => ({ status: 'libre' as const, deal: null, until: 0, callUntil: null, nextCallAt: 0 })),
+    shops: byId(SHOP_IDS, () => ({ status: 'libre' as const, deal: null, until: 0, callUntil: null, nextCallAt: 0, wealth: 100, nextDueAt: 0 })),
     jobs: { armoredAt: 0, deliveryAt: 0 },
     districts: byId(DISTRICT_IDS, () => ({ reputation: 0, controlled: false, bossBeaten: false })),
     police: { heat: 0, level: 0, unseenFor: 0, bribesPaid: 0 },
@@ -71,6 +78,7 @@ export function createNewGame(seed: number): GameState {
     stats: byId<StatId, number>(STAT_IDS, () => 0),
     garage: [], traffic: newTraffic(), crowd: newCrowd(), city: newCity(0),
     mission: null, report: null,
+    player: newPlayer(), remote: newRemote(), homes: newHomes(getMap()), npc: newNpc(), finance: newFinance(), estate: newEstate(getMap()),
   };
   const ctx = createContext(state, 0);
   initEconomy(ctx);
@@ -84,6 +92,9 @@ function setPhase(ctx: SimContext, to: Phase): void {
   ctx.state.phase = to;
   ctx.emit({ type: 'phase_changed', from, to });
 }
+
+/** Le personnage est en ville. */
+const outing = (state: GameState): boolean => state.phase === 'mission' && state.mission?.sortie?.player === true;
 
 /** Raison pour laquelle une commande serait refusée, ou null. Pure : pour l'interface. */
 export function checkCommand(state: GameState, command: Command): RejectReason | null {
@@ -120,6 +131,60 @@ export function checkCommand(state: GameState, command: Command): RejectReason |
         return streetId ? checkOnSite(state, streetId) ?? checkEconomyCommand(state, command) : 'introuvable';
       }
       break;
+    // --- V3 : la phase ici, le reste dans le module.
+    case 'enter_city':
+    case 'set_loadout':
+      return state.phase === 'planque' ? checkPlayerCommand(state, command) : 'mauvaise_phase';
+    case 'player_intent':
+    case 'player_weapon':
+    case 'player_reload':
+    case 'player_accessory':
+    case 'carry_body':
+    case 'drop_body':
+    case 'trunk_body':
+    case 'surrender':
+      return outing(state) ? checkPlayerCommand(state, command) : 'mauvaise_phase';
+    case 'wear':
+    case 'drop_good':
+    case 'choose_sentence':
+      return state.phase === 'planque' || outing(state) ? checkPlayerCommand(state, command) : 'mauvaise_phase';
+    case 'squad_order':
+      return outing(state) ? checkSquadCommand(state, command) : 'mauvaise_phase';
+    case 'send_team':
+    case 'recall_team':
+      return state.phase === 'planque' || outing(state) ? checkRemoteCommand(state, command) : 'mauvaise_phase';
+    case 'scout_home':
+    case 'enter_home':
+    case 'lock_try':
+    case 'search_furniture':
+    case 'take_good':
+    case 'cut_alarm':
+    case 'toggle_radio':
+    case 'stop_task':
+      return outing(state) ? checkHomeCommand(state, command) : 'mauvaise_phase';
+    case 'demand':
+      return outing(state) ? checkNpcCommand(state, command) : 'mauvaise_phase';
+    case 'collect_racket':
+      return outing(state) ? checkShakedown(state, command) : 'mauvaise_phase';
+    case 'buy_property':
+    case 'sell_property':
+    case 'squat_property':
+    case 'leave_squat':
+    case 'set_property_use':
+    case 'renovate_property':
+    case 'accept_tenant':
+    case 'answer_tenant':
+    case 'evict_tenant':
+    case 'buy_car':
+    case 'repaint_car':
+    case 'move_car':
+      return state.phase === 'planque' || outing(state) ? checkPropertyCommand(state, command) : 'mauvaise_phase';
+    case 'sell_goods':
+    case 'buy_supply':
+    case 'set_laundering':
+    case 'hire_lawyer':
+    case 'move_cash':
+      return state.phase === 'planque' || outing(state) ? checkEconomyCommand(state, command) : 'mauvaise_phase';
     default:
   }
   return state.phase === 'planque' ? checkEconomyCommand(state, command) : 'mauvaise_phase';
@@ -162,6 +227,59 @@ function applyCommand(ctx: SimContext, command: Command): void {
       case 'answer_event':
         reason = applyCityCommand(ctx, command);
         break;
+      case 'enter_city':
+      case 'set_loadout':
+      case 'player_intent':
+      case 'player_weapon':
+      case 'player_reload':
+      case 'player_accessory':
+      case 'carry_body':
+      case 'drop_body':
+      case 'trunk_body':
+      case 'surrender':
+      case 'wear':
+      case 'drop_good':
+      case 'choose_sentence':
+        reason = applyPlayerCommand(ctx, command);
+        if (!reason && command.type === 'enter_city') setPhase(ctx, 'mission');
+        break;
+      case 'squad_order':
+        reason = applySquadCommand(ctx, command);
+        break;
+      case 'send_team':
+      case 'recall_team':
+        reason = applyRemoteCommand(ctx, command);
+        break;
+      case 'scout_home':
+      case 'enter_home':
+      case 'lock_try':
+      case 'search_furniture':
+      case 'take_good':
+      case 'cut_alarm':
+      case 'toggle_radio':
+      case 'stop_task':
+        reason = applyHomeCommand(ctx, command);
+        break;
+      case 'demand':
+        reason = applyNpcCommand(ctx, command);
+        break;
+      case 'collect_racket':
+        reason = applyShakedown(ctx, command);
+        break;
+      case 'buy_property':
+      case 'sell_property':
+      case 'squat_property':
+      case 'leave_squat':
+      case 'set_property_use':
+      case 'renovate_property':
+      case 'accept_tenant':
+      case 'answer_tenant':
+      case 'evict_tenant':
+      case 'buy_car':
+      case 'repaint_car':
+      case 'move_car':
+        reason = applyPropertyCommand(ctx, command);
+        break;
       default:
         reason = applyEconomyCommand(ctx, command);
     }
@@ -174,7 +292,10 @@ function applyCommand(ctx: SimContext, command: Command): void {
 function finishMission(ctx: SimContext): void {
   const { state } = ctx;
   if (state.phase !== 'mission' || !state.mission?.outcome) return;
-  const quiet = state.mission.sortie !== null && !state.mission.sortie.notable;
+  const { sortie } = state.mission;
+  // Le personnage rentre toujours sans bilan : la ville est son mode normal.
+  const quiet = sortie !== null && (sortie.player || !sortie.notable);
+  settlePlayer(ctx);
   settleMission(ctx);
   state.time.paused = false;
   if (quiet) {
@@ -197,12 +318,16 @@ function step(ctx: SimContext): void {
       body.prevHeading = body.heading;
     }
   }
+  stepPlayer(ctx);
   if (state.mission) stepAi(ctx);
+  stepNpc(ctx);
   stepTraffic(ctx);
   if (state.mission) stepCombat(ctx);
+  stepRemote(ctx);
   stepCrowd(ctx);
   stepWorld(ctx);
   stepCity(ctx);
+  stepProperty(ctx);
   stepEconomy(ctx);
   finishMission(ctx);
 }

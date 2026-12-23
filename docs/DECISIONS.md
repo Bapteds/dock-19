@@ -175,3 +175,13 @@
 ## V3, corrections après l'accord de Baptiste
 - Quand le chef tombe, plus aucun de ses hommes ne meurt : le compte à rebours de ceux qui sont à terre s'arrête, et reprend s'il est relevé. Un mort d'avant sa chute reste mort, et le chef ne compte plus comme un allié mort dans la loyauté. Abandon par un chef debout, arrestation, balade V2, missions du menu et à distance : inchangés.
 - Le coupable d'un meurtre de civil est noté au moment du coup (camp compris) : il peut quitter la carte ensuite. Un corps dû à la police, au gang ou à un civil ne coûte rien au joueur ; un corps sans coupable connu garde sa règle (+25 de recherche).
+
+## V4, cadrage
+- La V3 est gardée sous l'étiquette Git `v3`, du même nom que sa branche : écrire `refs/tags/v3` ou `refs/heads/v3` pour les distinguer. La V4 se fait sur la branche `v4`.
+- V3 jugée jouable sur la partie de référence jouée en fin de V3 (ZQSD, cambriolage, blanchiment, bien acheté, équipe envoyée) et sur `npm run check`, relancé au départ de la V4.
+- Durées du document en jours de jeu : un jour dure 24 minutes réelles (V3). « 3 jours et plus » avant que la police force une porte = 72 minutes de jeu et plus.
+- La mini-carte passe en bas à gauche, à 220 px. La vie, l'arme et l'argent, qui y étaient, se déplacent. La limite de 5 % de l'écran pour l'affichage en ville passe à 7 %, dont 4 % pour la mini-carte : le document fixe sa taille, et elle se masque et se réduit.
+- Le clic droit sur la carte faisait marcher le personnage tout seul. Il pose maintenant une destination ; Maj + clic droit garde l'ancien déplacement automatique.
+- La couleur d'accent est réservée à la flèche du joueur sur les cartes. Les commerces, biens et services prennent une autre teinte.
+- `src/ui/map.tsx` devient `src/ui/map/`, retiré à `dev-ui`. Les alertes de ville (`News`) et la jauge de réputation, qui y étaient rangées, reviennent à `dev-ui`.
+- `blender-ville` n'a pas de travail en V4 : pas de nouveau bâtiment, commissariat, tribunal et prison sont des intérieurs.

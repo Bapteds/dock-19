@@ -8,6 +8,7 @@
  *   `memo.guet` : guetteurs de la rue pris dans la bagarre ; ils restent à leur poste après elle.
  * - Un événement fini reste dans la liste jusqu'au pas suivant (`memo.fini`) : au moment de `street_event_ended`,
  *   `economy` y lit encore `recruit`. `crowd` et `world` passent avant `city` : ils lisent `ctx.lastEvents`.
+ * - `event.memo.vu` : dernière heure où l'équipe était sur place. Il n'échoue pas à cause de son départ avant `EVENT_GRACE`.
  * - `city.memo.indic_caisse`, `indic_x`, `indic_z` : la caisse vendue par l'indic, jusqu'à son ouverture ou au retour.
  */
 import { CITY, CROWD, DISTRICTS, LOOT, MISSIONS, POLICE, WEAPONS } from '../../data';
@@ -15,6 +16,7 @@ import { reputationMult } from '../crowd';
 import { addItem, createItem, createRecruit, spend } from '../economy';
 import { canAfford, cellCenter, distance, isActive, newId, noCost, rectCenter, unitById, vehicleById } from '../query';
 import { spawnVehicle } from '../traffic';
+import { EVENT_GRACE } from '../world';
 import {
   STREET_EVENT_IDS, WEAPON_IDS,
   type CityCommand, type Cost, type EnemyId, type EntityId, type GameState, type LootContainer, type MissionState,
@@ -86,11 +88,19 @@ function localCamp(ctx: SimContext, mission: MissionState, event: StreetEvent, s
   const squad = gangSquad(ctx, gang, Math.max(0, size - here.length));
   return [...here, ...spawnCamp(ctx, mission, squad, 'garde', [at], lookAt, streetId, gang)];
 }
+/** L'équipe était sur place il y a peu : elle peut encore revenir. */
+function justLeft(state: GameState, event: StreetEvent): boolean {
+  return typeof event.memo.vu === 'number' && state.time.now - event.memo.vu < EVENT_GRACE;
+}
+/** L'affaire est réglée : réussi si l'équipe est là, raté sinon, mais pas tout de suite si elle vient de partir. */
+function settled(ctx: SimContext, mission: MissionState, event: StreetEvent): boolean | null {
+  return teamDistance(mission, event.pos) <= ON_SITE ? true : justLeft(ctx.state, event) ? null : false;
+}
 /** Un camp est à terre ou en fuite : réussi si l'équipe est là. */
 function brawl(ctx: SimContext, mission: MissionState, event: StreetEvent): boolean | null {
   const [a, b] = camps(ctx, event);
   if (a.standing && b.standing) return null;
-  return (a.beaten || b.beaten) && teamDistance(mission, event.pos) <= ON_SITE;
+  return a.beaten || b.beaten ? settled(ctx, mission, event) : false;
 }
 /** Les agresseurs sont à terre ou en fuite et la victime n'est pas tombée. Elle a pu se sauver au premier coup de feu. */
 function rescue(ctx: SimContext, mission: MissionState, event: StreetEvent): boolean | null {
@@ -98,7 +108,7 @@ function rescue(ctx: SimContext, mission: MissionState, event: StreetEvent): boo
   const victim = unitById(ctx.state, event.unitIds[0]);
   if (victim?.life === 'a_terre' || victim?.life === 'mort') return false;
   if (attackers.standing) return null;
-  return attackers.beaten && teamDistance(mission, event.pos) <= ON_SITE;
+  return attackers.beaten ? settled(ctx, mission, event) : false;
 }
 /** Payé : réussi. Vendeur tombé, enfui ou retiré : raté. */
 function sale(ctx: SimContext, _mission: MissionState, event: StreetEvent): boolean | null {
@@ -336,10 +346,13 @@ export function stepEvents(ctx: SimContext, mission: MissionState): void {
     const body = vehicleById(state, event.vehicleId) ?? actor;
     // Une victime qui se sauve n'emmène pas le repère avec elle.
     if (body && !(body === actor && actor.ai?.mode === 'panique')) event.pos = { ...body.pos };
-    if (teamDistance(mission, event.pos) <= ON_SITE) event.status = 'engage';
+    if (teamDistance(mission, event.pos) <= ON_SITE) {
+      event.status = 'engage';
+      event.memo.vu = state.time.now;
+    }
     const result = RULES[event.kind].outcome(ctx, mission, event);
     if (result !== null) end(ctx, event, result);
-    else if (state.time.now >= event.endsAt && outOfSight(ctx, mission, event)) end(ctx, event, false);
+    else if (state.time.now >= event.endsAt && !justLeft(state, event) && outOfSight(ctx, mission, event)) end(ctx, event, false);
   }
   stepTip(ctx, mission);
   if (!state.city.events.length && mayStart(ctx, mission)) start(ctx, mission);

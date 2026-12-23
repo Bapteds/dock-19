@@ -1,8 +1,8 @@
 /** Le gang : garde, ronde, enquête, combat, moral collectif et renforts. */
-import { AI, ENEMIES } from '../../data';
+import { ACTIONS, AI, ENEMIES } from '../../data';
 import { distance, frontOf, headingTo, inRect, rectCenter, toCell } from '../query';
 import type { AiRole, Front, CellRect, StreetId, Unit, Vec2 } from '../types';
-import { isWalkable } from '../world';
+import { isSiteGuard, isWalkable } from '../world';
 import {
   type AiUnit, type Brain, alliesOf, attacked, bark, contested, dig, face, find, getPoint, goTo, hold, inTown, knownThreats, num, pause, profile,
   randomSpot, setPoint, setTask, tooFar, tuneOf,
@@ -21,6 +21,18 @@ function roleOf(b: Brain, u: AiUnit): AiRole {
   const feud = b.feuds.get(u.id);
   if (feud) return feud.attacks ? 'assaut' : 'garde';
   return u.ai.role === 'assaut' && inTown(b) && !contested(b, u.ai.streetId) ? 'patrouille' : u.ai.role;
+}
+
+/** Garde d'un lieu encore à défendre. Le lieu vidé, il finit son combat puis redevient un homme de la rue. */
+function guardsSite(b: Brain, u: AiUnit): boolean {
+  const site = b.ctx.map.sites.find((s) => s.streetId === u.ai.streetId);
+  if (!site || !isSiteGuard(b.mission, u.id)) return false;
+  if (u.ai.mode === 'combat' || b.ctx.state.sites[site.id].availableAt <= b.now) return true;
+  // Équipe repoussée : le délai court, mais il reste de quoi voler. On compte les pleins : `world` retire les vides au loin.
+  const { entrepot, bijouterie } = ACTIONS;
+  const [kind, spare] = site.id === 'bijouterie'
+    ? ['vitrine_bijoux', bijouterie.showcases - bijouterie.showcasesToWin] : ['caisse_contrebande', entrepot.crates - entrepot.cratesToWin];
+  return b.mission.containers.filter((c) => c.kind === kind && !c.opened).length > Number(spare);
 }
 
 /** Ville, à chaque pas : la rue perdue se vide, et personne ne poursuit loin de chez lui. */
@@ -42,7 +54,7 @@ export function stepTown(b: Brain): void {
   for (const u of b.units) {
     if (u.faction !== 'gang' || u.ai.mode === 'fuite') continue;
     // Lu dans l'état et pas dans `street_captured` : une partie rechargée à cet instant se comporte pareil.
-    if (b.ctx.state.streets[u.ai.streetId].owner === 'joueur' && !contested(b, u.ai.streetId)) {
+    if (b.ctx.state.streets[u.ai.streetId].owner === 'joueur' && !contested(b, u.ai.streetId) && !guardsSite(b, u)) {
       startFlee(b, u, knownThreats(b, u).map((t) => t.pos));
       continue;
     }
@@ -238,6 +250,8 @@ function stepFront(b: Brain, streetId: StreetId): void {
   // En ville, seul le gang qui tient la rue compte : ses rivaux de passage ont leur propre moral (`feud.ts`).
   const owner = ctx.state.streets[streetId].gang;
   const mine = (u: Pick<Unit, 'ai' | 'gang'>) => !town || (u.ai?.streetId === streetId && u.gang === owner);
+  // Les gardes d'un lieu ne craquent avec la rue que pendant le braquage de leur lieu.
+  const together = !town || (mission.streetId === streetId && (mission.kind === 'entrepot' || mission.kind === 'bijouterie'));
   const breakAt = tuneOf(owner).gangBreakThreshold;
   const everyone = mission.units.filter((u): u is AiUnit => u.faction === 'gang' && u.ai !== null && mine(u));
   const gang = b.units.filter((u) => u.faction === 'gang' && mine(u));
@@ -262,7 +276,7 @@ function stepFront(b: Brain, streetId: StreetId): void {
   if (!gang.length) return;
 
   if (front.gangMorale < breakAt) {
-    const standing = gang.filter((u) => u.ai.mode !== 'fuite');
+    const standing = gang.filter((u) => u.ai.mode !== 'fuite' && (together || !guardsSite(b, u)));
     if (!standing.length) return;
     if (!everyone.some((u) => u.ai.memo.rompu === true)) {
       ctx.emit({ type: 'gang_broken', streetId: standing[0].ai.streetId, pos: { ...standing[0].pos } });

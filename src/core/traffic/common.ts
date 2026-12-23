@@ -75,8 +75,10 @@ export interface VehicleMemo {
   neuf?: boolean;
   /** Se dégage en frottant : signe = sens, valeur = braquage, jusqu'à `degageA`. */
   degage?: number; degageA?: number;
-  /** Clavier : secondes passées à forcer contre un obstacle, et sens dans lequel elle pivote pour en sortir. */
-  cale?: number; caleSens?: number;
+  /** Clavier : secondes passées à forcer au même endroit (`caleX`, `caleZ`), dont `bloque` d'affilée sans bouger. */
+  cale?: number; caleX?: number; caleZ?: number; bloque?: number;
+  /** Clavier : se dégage au pas. Sens dans lequel elle pivote, choisi pour cette marche (avant 1, arrière -1). */
+  glisse?: boolean; caleSens?: number; caleDir?: number;
   /** Prochain bruit de choc ou de dérapage permis. */
   choc?: number; crisse?: number;
 }

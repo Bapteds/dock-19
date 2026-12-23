@@ -3,7 +3,7 @@ import { AI, ASSETS, COMBAT, ENEMIES, MISSIONS, type SquadData } from '../../dat
 import { createAiState } from '../ai';
 import { createUnit } from '../combat';
 import { createItem, enemyStats, manStats, reserveMult } from '../economy';
-import { distance, headingTo, isActive, itemById, manById, newId, rectCenter } from '../query';
+import { distance, headingTo, inRect, isActive, itemById, manById, newId, rectCenter } from '../query';
 import {
   type AccessoryId, type AiRole, type AssetId, type CellRect, type EnemyId, type EntityId, type GangId, type Faction, type HeldWeaponId,
   type MissionState, type QuarterTurn, type SimContext, type StreetId, type Unit, type Vec2,
@@ -21,22 +21,36 @@ function anchor(ctx: SimContext, mission: MissionState): Vec2 {
   return rectCenter(mission.sortie ? ctx.map.hideout.entrance : ctx.map.streets[mission.streetId].playerSpawn);
 }
 
-export function spawnTeam(ctx: SimContext, mission: MissionState, manIds: EntityId[], zone: CellRect, heading: number): void {
+/** Une voiture couvre ce point, même en marche : celles-là ne sont pas dans la grille. */
+function underCar(ctx: SimContext, p: Vec2): boolean {
+  return ctx.state.traffic.vehicles.some((v) => {
+    const { size } = ASSETS[v.model];
+    const sin = Math.sin(v.heading), cos = Math.cos(v.heading), dx = p.x - v.pos.x, dz = p.z - v.pos.z;
+    const margin = COMBAT.move.separation / 2;
+    return Math.abs(dx * sin + dz * cos) < size[2] / 2 + margin && Math.abs(dx * cos - dz * sin) < size[0] / 2 + margin;
+  });
+}
+
+/** Range l'équipe dans `zone`. `home` : zone de retour d'où personne ne doit déborder. */
+export function spawnTeam(ctx: SimContext, mission: MissionState, manIds: EntityId[], zone: CellRect, heading: number, home?: CellRect): void {
   const { state } = ctx;
+  // Une case sur deux, pour ne pas partir serrés, en colonnes d'est en ouest.
+  const rows = Math.ceil(zone.d / 2);
+  const cols = Math.min(Math.ceil(manIds.length / rows), Math.ceil(zone.w / 2));
+  const east = Math.min(zone.w - 0.5, Math.max(zone.w / 2 + 0.5, 2 * cols - 1.5));
+  const north = Math.floor((zone.d - 2 * (rows - 1)) / 2) + 0.5;
+  // Un lampadaire ne bloque pas sa case, mais personne ne part dedans.
+  const poles = ctx.map.objects.filter((o) => ASSETS[o.asset].cover === 'aucune');
+  const fits = home && ((p: Vec2) => inRect(p, home) && !underCar(ctx, p) && !poles.some((o) => inRect(p, o.rect)));
   manIds.forEach((manId, i) => {
     const man = manById(state, manId);
     if (!man) return;
-    // Une case sur deux, pour ne pas partir serrés.
-    const rows = Math.max(1, Math.floor(zone.d / 2));
-    const wanted = {
-      x: Math.min(zone.cx + zone.w - 0.5, zone.cx + zone.w / 2 + 0.5 - 2 * Math.floor(i / rows)),
-      z: zone.cz + 1.5 + 2 * (i % rows),
-    };
+    const wanted = { x: zone.cx + east - 2 * Math.floor(i / rows), z: zone.cz + north + 2 * (i % rows) };
     const weapon = itemById(state, man.equipment.arme);
     const accessory = itemById(state, man.equipment.accessoire);
     const unit = createUnit(ctx, {
       faction: 'equipe', manId, enemy: null, name: man.name, model: man.model,
-      pos: freeSpot(state, ctx.map, wanted, anchor(ctx, mission)), heading,
+      pos: freeSpot(state, ctx.map, wanted, anchor(ctx, mission), fits), heading,
       stats: manStats(state, manId),
       weapon: weapon ? (weapon.base as HeldWeaponId) : 'poings',
       accessory: accessory ? (accessory.base as AccessoryId) : null,

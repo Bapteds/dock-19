@@ -61,7 +61,7 @@ function gapTo(ctx: SimContext, mission: MissionState, streetId: StreetId): numb
 }
 
 /** Secondes laissées à l'équipe pour revenir vers un événement dont elle s'éloigne. */
-const EVENT_GRACE = 15;
+export const EVENT_GRACE = 15;
 
 /** Loin derrière l'équipe, guetteurs au calme et passants s'effacent. Ils reviennent, hors de vue, quand elle revient. */
 function dismissFar(ctx: SimContext, mission: MissionState): void {

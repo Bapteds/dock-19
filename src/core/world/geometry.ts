@@ -259,7 +259,7 @@ function unitOnCell(state: GameState, cx: number, cz: number): boolean {
 }
 
 /** Index de la case libre la plus proche du point, dans la zone `zone` (0 = n'importe laquelle), ou -1. */
-function nearestFree(g: Grid, p: Vec2, zone: number, unoccupiedIn: GameState | null): number {
+function nearestFree(g: Grid, p: Vec2, zone: number, unoccupiedIn: GameState | null, accept?: (spot: Vec2) => boolean): number {
   const cx = Math.floor(p.x), cz = Math.floor(p.z);
   let best = -1, bestD = Infinity;
   for (let r = 0; r <= FREE_REACH; r++) {
@@ -274,6 +274,7 @@ function nearestFree(g: Grid, p: Vec2, zone: number, unoccupiedIn: GameState | n
         if (g.zone[i] === 0 || (zone && g.zone[i] !== zone)) continue;
         const dist = (x + 0.5 - p.x) ** 2 + (z + 0.5 - p.z) ** 2;
         if (dist >= bestD || (unoccupiedIn && unitOnCell(unoccupiedIn, x, z))) continue;
+        if (accept && !accept({ x: x + 0.5, z: z + 0.5 })) continue;
         best = i;
         bestD = dist;
       }
@@ -282,12 +283,16 @@ function nearestFree(g: Grid, p: Vec2, zone: number, unoccupiedIn: GameState | n
   return best;
 }
 
-/** Centre de la case libre, inoccupée et accessible depuis `reachableFrom` la plus proche de `wanted`. */
-export function freeSpot(state: GameState, map: MapDef, wanted: Vec2, reachableFrom: Vec2): Vec2 {
+/**
+ * Centre de la case libre, inoccupée et accessible depuis `reachableFrom` la plus proche de `wanted`. `accept` : condition
+ * de plus sur la place, oubliée si aucune ne la remplit.
+ */
+export function freeSpot(state: GameState, map: MapDef, wanted: Vec2, reachableFrom: Vec2, accept?: (spot: Vec2) => boolean): Vec2 {
   const g = gridOf(state, map);
   const origin = nearestFree(g, reachableFrom, 0, null);
   const zone = origin < 0 ? 0 : g.zone[origin];
-  let i = nearestFree(g, wanted, zone, state);
+  let i = nearestFree(g, wanted, zone, state, accept);
+  if (i < 0 && accept) i = nearestFree(g, wanted, zone, state);
   if (i < 0) i = origin;
   return i < 0 ? { ...wanted } : { x: (i % g.w) + 0.5, z: Math.floor(i / g.w) + 0.5 };
 }

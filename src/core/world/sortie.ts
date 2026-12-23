@@ -62,7 +62,7 @@ export function startSortie(ctx: SimContext, manIds: number[], streetId: StreetI
   };
   state.mission = mission;
   state.police.unseenFor = 0;
-  spawnTeam(ctx, mission, manIds, base.entrance, 0);
+  spawnTeam(ctx, mission, manIds, base.entrance, 0, base.homeZone);
   if (vehicleId !== undefined) driveOut(ctx, mission, vehicleId);
   populate(ctx, mission);
   ctx.emit({ type: 'mission_started', kind: 'sortie', streetId });
@@ -162,9 +162,9 @@ export function applySortieCommand(ctx: SimContext, c: SortieCommand): void {
   switch (c.type) {
     case 'call_men': {
       // Au relais si un homme y attend, sinon à la planque.
-      const base = currentBase(state, mission);
-      const near = teamGap(mission, base.entrance) <= ACTIONS.relais.radius;
-      spawnTeam(ctx, mission, c.manIds, near ? base.entrance : map.hideout.entrance, 0);
+      const current = currentBase(state, mission);
+      const { entrance, homeZone } = teamGap(mission, current.entrance) <= ACTIONS.relais.radius ? current : map.hideout;
+      spawnTeam(ctx, mission, c.manIds, entrance, 0, homeZone);
       break;
     }
     case 'send_home':

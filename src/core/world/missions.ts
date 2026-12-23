@@ -1,7 +1,8 @@
 /** Déroulé du braquage, des prises et des défenses de rue. */
 import { ACTIONS, AI, ENEMIES, LOOT, MISSIONS, POLICE, STREETS } from '../../data';
+import { giveOrder } from '../combat';
 import { createItem, isManAvailable, rollLoot } from '../economy';
-import { frontOf, inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
+import { distance, frontOf, inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
 import {
   type ActionKind, type Cell, type ContainerKind, type EnemyId, type EventOf, type GameEvent, type GameState, type LootContainer, type LootDrop,
   type MissionOutcome, type MissionStage, type MissionState, type Objective, type ObjectiveId, type RejectReason,
@@ -17,7 +18,7 @@ import {
 } from './sortie';
 import { breakDeal } from './shops';
 import { isSiteGuard } from './sites';
-import { spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
+import { isHidden, otherEntries, spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
 import { attackDelayMult, noteCapture, noteLoss, streetSquad } from './turf';
 
 type StartCommand = Extract<WorldCommand, { type: 'start_mission' }>;
@@ -432,7 +433,16 @@ function stepAlarm(ctx: SimContext, mission: MissionState): void {
   if (clerk && (isActive(clerk) || clerk.life === 'parti')) raiseAlarm(ctx);
 }
 
-/** Gang, police et civils en fuite sortent de la carte au bord de l'aire. */
+/** Fuyard arrivé sous les yeux de l'équipe : il continue vers une entrée cachée, de préférence sans la croiser. */
+function runOutOfSight(ctx: SimContext, mission: MissionState, u: Unit): void {
+  const team = mission.units.filter((o) => o.faction === 'equipe' && isActive(o));
+  const hidden = otherEntries(ctx, u.pos).filter((p) => isHidden(ctx, mission, p));
+  const ahead = (p: Vec2) => team.every((o) => distance(o.pos, p) > distance(u.pos, p));
+  const spots = [...hidden.filter(ahead), ...hidden.filter((p) => !ahead(p))];
+  for (const to of spots.slice(0, 4)) if (!giveOrder(ctx, u.id, { type: 'fuir', to })) return;
+}
+
+/** Gang, police et civils en fuite sortent de la carte au bord de l'aire. En ville, jamais sous les yeux de l'équipe. */
 function stepDepartures(ctx: SimContext, mission: MissionState): void {
   const { area } = mission;
   for (const u of mission.units) {
@@ -444,6 +454,11 @@ function stepDepartures(ctx: SimContext, mission: MissionState): void {
     const atEdge = u.pos.x < area.cx + 1.5 || u.pos.z < area.cz + 1.5
       || u.pos.x > area.cx + area.w - 1.5 || u.pos.z > area.cz + area.d - 1.5;
     if (!reached && !atEdge) continue;
+    if (mission.sortie && !isHidden(ctx, mission, u.pos)) {
+      const onWay = running && !reached && order.to !== null && isHidden(ctx, mission, order.to);
+      if (!onWay && ctx.state.time.tick % 10 === 0) runOutOfSight(ctx, mission, u);
+      continue;
+    }
     u.life = 'parti';
     ctx.emit({ type: 'unit_left', unitId: u.id, faction: u.faction, pos: { ...u.pos } });
   }

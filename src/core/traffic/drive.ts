@@ -47,12 +47,14 @@ export function stepDriven(ctx: SimContext, v: Vehicle, driver: Unit | null): vo
   if (throttle || steer || brake) {
     if (v.goal) clearDrive(v);
     const top = topSpeed(ctx, v);
-    const from = { x: v.pos.x, z: v.pos.z };
-    if (brake) roll(ctx, v, 0, steer, true);
+    const from = { x: v.pos.x, z: v.pos.z }, forcing = throttle !== 0 && !brake;
+    const freeing = forcing && vm(v).glisse === true && wriggle(ctx, v, Math.sign(throttle), steer);
+    if (freeing) v.braking = false;
+    else if (brake) roll(ctx, v, 0, steer, true);
     else if (throttle > 0) roll(ctx, v, v.speed < -0.3 ? 0 : top * throttle, steer, v.speed < -0.3);
     else if (throttle < 0) roll(ctx, v, v.speed > 0.3 ? 0 : specOf(v).reverseSpeed * throttle, steer, v.speed > 0.3);
     else roll(ctx, v, null, steer, false);
-    if (throttle && !brake) wriggle(ctx, v, Math.sign(throttle), steer, distance(from, v.pos) / ctx.dt);
+    if (forcing) insist(ctx, v, distance(from, v.pos) / ctx.dt);
     return;
   }
   if (!v.goal) {
@@ -64,32 +66,70 @@ export function stepDriven(ctx: SimContext, v: Vehicle, driver: Unit | null): vo
   autopilot(ctx, v, driver);
 }
 
-/** Allure et rotation d'une voiture qui se dégage. */
-const CRAWL = 1.1, PIVOT = 0.9;
-/**
- * Calée contre un arbre ou un mur alors que le joueur insiste : elle pivote et glisse au pas, dans le sens demandé. Plus
- * il insiste, plus elle peut frotter, jamais assez pour passer au travers d'un mur.
- */
-function wriggle(ctx: SimContext, v: Vehicle, dir: number, steer: number, pace: number): void {
-  const m = vm(v), { dt } = ctx;
-  if (pace > 0.6) { m.cale = Math.max(0, (m.cale ?? 0) - dt * 3); return; }
-  m.cale = (m.cale ?? 0) + dt;
-  if (m.cale < 0.3) return;
-  const shape = shapeOf(v.model), discs = discsAround(ctx, v, shape.l / 2 + 1.5);
-  const here = touch(ctx, { x: v.pos.x, z: v.pos.z, h: v.heading }, shape, discs).depth;
-  const allowed = Math.max(here, m.cale > 2.4 ? 0.45 : m.cale > 1.1 ? 0.22 : 0.08);
-  const step = CRAWL * dt * dir, side = CRAWL * 0.7 * dt;
-  // Sans volant, il garde le sens de rotation qui marchait.
-  const turn = (steer ? Math.sign(steer) * dir : m.caleSens ?? 1) * PIVOT * dt;
-  for (const [a, s, t] of [[1, 0, 0], [1, 0, 1], [1, 1, 1], [1, -1, 1], [1, 1, 0], [1, -1, 0], [0, 0, 1], [0, 1, 1], [0, -1, 1], [1, 0, -1], [1, 1, -1], [1, -1, -1], [0, 0, -1], [0, 1, 0], [0, -1, 0]]) {
-    if (!t && steer && !a) continue;
-    const h = v.heading + turn * t, sin = Math.sin(h), cos = Math.cos(h);
-    const p: Pose3 = { x: v.pos.x + sin * step * a + cos * side * s, z: v.pos.z + cos * step * a - sin * side * s, h };
-    if (touch(ctx, p, shape, discs).depth > allowed) continue;
-    if (t) m.caleSens = Math.sign(turn * t);
-    v.pos.x = p.x; v.pos.z = p.z; v.heading = p.h;
-    return;
+/** Allure et rotation d'une voiture qui se dégage, et distance au-delà de laquelle elle est tirée d'affaire. */
+const CRAWL = 1.6, PIVOT = 1.2, CLEAR = 1.5;
+/** Place libre exigée devant avant d'avancer : sans elle, on pousse le mur au lieu de tourner. */
+const AHEAD = 1.8, FREE = 2;
+
+/** Compte le temps passé à forcer sans quitter l'endroit. Bloquée 0,3 s, la voiture passe en dégagement. */
+function insist(ctx: SimContext, v: Vehicle, pace: number): void {
+  const m = vm(v);
+  if (m.caleX === undefined || Math.hypot(v.pos.x - m.caleX, v.pos.z - m.caleZ!) > CLEAR) {
+    m.caleX = v.pos.x; m.caleZ = v.pos.z;
+    m.cale = m.bloque = 0;
   }
+  m.cale = (m.cale ?? 0) + ctx.dt;
+  m.bloque = pace < 0.6 ? (m.bloque ?? 0) + ctx.dt : 0;
+  if (m.bloque >= 0.3 && !m.glisse) { m.glisse = true; delete m.caleDir; }
+}
+/**
+ * Calée alors que le joueur insiste : elle avance au pas dans le sens demandé dès qu'il y a la place, sinon elle pivote
+ * sur elle-même, du côté du volant. Plus il insiste, plus elle peut frotter, jamais assez pour traverser un mur.
+ */
+function wriggle(ctx: SimContext, v: Vehicle, dir: number, steer: number): boolean {
+  const m = vm(v), { dt } = ctx, shape = shapeOf(v.model), discs = discsAround(ctx, v, shape.l / 2 + 2.5);
+  const here = touch(ctx, { x: v.pos.x, z: v.pos.z, h: v.heading }, shape, discs).depth, cale = m.cale ?? 0;
+  const allowed = Math.max(here, cale > 4 ? 0.6 : cale > 2.4 ? 0.45 : cale > 1.1 ? 0.22 : 0.08);
+  const ahead = (h: number, ds: number, depth: number) =>
+    touch(ctx, { x: v.pos.x + Math.sin(h) * ds * dir, z: v.pos.z + Math.cos(h) * ds * dir, h }, shape, discs).depth <= depth;
+  // Plus rien ne la touche et la voie est libre : conduite normale.
+  if (here <= SKIN && ahead(v.heading, 1, SKIN) && ahead(v.heading, FREE, SKIN)) { delete m.glisse; return false; }
+  // Le côté du volant ; sans volant, celui où la voie se libère le plus tôt.
+  const way = dir * 2 + Math.sign(steer);
+  if (m.caleSens === undefined || m.caleDir !== way) {
+    m.caleSens = Math.sign(steer) * dir || 1;
+    for (let a = 0.15; !steer && a < Math.PI; a += 0.15) {
+      const left = ahead(v.heading + a, 1.2, 0.08);
+      if (left || ahead(v.heading - a, 1.2, 0.08)) { m.caleSens = left ? 1 : -1; break; }
+    }
+  }
+  m.caleDir = way;
+  const turn = m.caleSens * PIVOT * dt, step = CRAWL * dt;
+  v.speed = 0;
+  v.steer += clamp(m.caleSens * dir - v.steer, -STEER_RATE * dt, STEER_RATE * dt);
+  const curve = (Math.sign(steer) * dir * step) / specOf(v).turnRadius;
+  for (const h of steer ? [v.heading + curve, v.heading] : [v.heading]) {
+    if (!ahead(h, AHEAD, allowed) || !ahead(h, AHEAD / 2, allowed) || !ahead(h, step, allowed)) continue;
+    v.pos.x += Math.sin(h) * step * dir; v.pos.z += Math.cos(h) * step * dir; v.heading = h;
+    v.speed = CRAWL * dir;
+    return true;
+  }
+  for (const t of [turn, -turn]) {
+    // Elle s'écarte de ce qu'elle touche en tournant.
+    const p: Pose3 = { x: v.pos.x, z: v.pos.z, h: v.heading + t };
+    let c = touch(ctx, p, shape, discs);
+    for (let i = 0; i < 4 && c.depth > allowed; i++) {
+      const push = Math.min(0.05, c.depth - allowed + 0.005);
+      p.x += c.nx * push; p.z += c.nz * push;
+      c = touch(ctx, p, shape, discs);
+    }
+    if (c.depth > allowed) continue;
+    v.pos.x = p.x; v.pos.z = p.z; v.heading = p.h;
+    // Ce côté est bouché : elle continue de l'autre, sinon elle oscillerait.
+    m.caleSens = Math.sign(t);
+    return true;
+  }
+  return true;
 }
 
 function topSpeed(ctx: SimContext, v: Vehicle): number {

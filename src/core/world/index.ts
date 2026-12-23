@@ -19,7 +19,8 @@ export { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight } f
  * équipe et l'ajoute à la mission. `roomFor` : places libres sous le plafond de 30 unités debout.
  */
 export { addHeat } from './police';
-export { removeProps } from './population';
+export { EVENT_GRACE, removeProps } from './population';
+export { isSiteGuard } from './sites';
 export { roomFor, spawnEnemy } from './spawn';
 export { objectiveText } from './missions';
 /** Ville ouverte. `placesOf` : lieux où agir, pour l'interface. `checkOnSite` : un business se gère-t-il d'ici ? Pour `sim`. */

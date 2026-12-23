@@ -7,6 +7,7 @@ import {
   LOOK_TICKS, type AiUnit, type Brain, alliesOf, attacked, bark, contested, find, hold, inTown, knownThreats, num, reaction, remember, sees,
   setPoint, setTask, tooFar,
 } from './common';
+import { arrest, betrayed, isArresting, noticeMult, surrendered, wantedMult } from './arrest';
 import { busyElsewhere, isFeudEnemy, provokeCamp } from './feud';
 
 /** À partir de ce niveau, la police tire sans sommation. */
@@ -18,7 +19,7 @@ const NO_SUMMONS = Math.min(2, POLICE.maxLevel);
  */
 export function alarm(b: Brain, u: AiUnit, delay: number): void {
   const { ai } = u;
-  if (ai.mode === 'combat' || ai.mode === 'fuite' || pending(u)) return;
+  if (ai.mode === 'combat' || ai.mode === 'fuite' || pending(u) || isArresting(u)) return;
   ai.mode = 'mefiant';
   ai.memo.alerteA = b.now + delay;
   // Surpris, il se fige le temps de comprendre.
@@ -55,6 +56,8 @@ function enterCombat(b: Brain, u: AiUnit): void {
 
 function spot(b: Brain, u: AiUnit, seen: Unit): void {
   remember(b, u, seen);
+  // Désarmé ou rendu : il vient le prendre au lieu de se préparer à tirer.
+  if (seen === b.boss && arrest(b, u)) return;
   u.ai.memo.repere = seen.id;
   const delay = u.faction === 'police' && u.enemy !== 'convoyeur' && seen.faction === 'equipe' ? Math.max(reaction(u), summon(b, u)) : reaction(u);
   alarm(b, u, delay);
@@ -105,6 +108,7 @@ function ignores(b: Brain, u: AiUnit, o: Unit, d: number): boolean {
   if (o.faction === 'equipe') {
     if (busyElsewhere(b, u, d)) return true;
     // Une voiture maquillée passe inaperçue tant qu'on ne l'a pas vue servir.
+    if (u.faction === 'police' && o !== b.boss && b.boss && surrendered(b.ctx.state) && !attacked(b, u)) return true;
     if (u.faction === 'police' && o.vehicleId !== null && vehicleById(b.ctx.state, o.vehicleId)?.disguised && !attacked(b, u)) return true;
   }
   // La police cherche l'équipe, pas le gang qui se tient tranquille.
@@ -140,7 +144,9 @@ function notices(b: Brain, u: AiUnit, o: Unit, d: number, halfAngle: number): bo
 export function look(b: Brain, u: AiUnit): void {
   const { ai } = u;
   if (ai.mode === 'fuite') return;
-  const alert = ai.mode === 'combat';
+  const alert = ai.mode === 'combat' || isArresting(u);
+  // La police d'une sortie du personnage ne s'en prend qu'à qui elle recherche.
+  const wanted = u.faction === 'police' ? wantedMult(b, u) : 1;
   // En voiture, on regarde partout et plus loin.
   const riding = u.vehicleId !== null;
   const sight = (riding ? POLICE.pursuit.sightRange : alert ? COMBAT.vision.range : AI.sightRange) * b.sight;
@@ -158,7 +164,7 @@ export function look(b: Brain, u: AiUnit): void {
     // Un homme qui court se remarque de loin.
     const running = o.action === 'course';
     const range = running ? far : sight;
-    if (d > range || ignores(b, u, o, d)) continue;
+    if (d > range || ignores(b, u, o, d) || (wanted === 0 && o.faction === 'equipe')) continue;
     if (!alert && !riding && Math.abs(angleDelta(u.heading, headingTo(u.pos, o.pos))) > halfAngle) continue;
     if (!sees(b, u, o.pos)) continue;
     if (alert && !riding && !notices(b, u, o, d, halfAngle)) continue;
@@ -166,6 +172,8 @@ export function look(b: Brain, u: AiUnit): void {
     let score = d;
     if (u.faction === 'police' && o.faction !== 'equipe') score += AI.sightRange / 2;
     if (o.id === ai.memo.voit) score -= 2;
+    // Un homme désarmé passe après ses gardes du corps.
+    if (o === b.boss && b.yields && u.faction === 'police') score += isArresting(u) ? -AI.sightRange : b.friends.length ? AI.sightRange : 0;
     const tolerated = tolerates(b, u, o);
     if (tolerated) score += COMBAT.vision.range;
     if (score < bestScore) {
@@ -174,7 +182,8 @@ export function look(b: Brain, u: AiUnit): void {
       best = o;
     }
     const stealth = Math.max(0, 1 + AI.discretionPerLevel * o.stats.skills.discretion)
-      * (o.crouched ? AI.crouchedMult * (1 - hidden(b, o, u.pos)) : 1) * (running ? COMBAT.move.runMult : 1);
+      * (o.crouched ? AI.crouchedMult * (1 - hidden(b, o, u.pos)) : 1) * (running ? COMBAT.move.runMult : 1)
+      * noticeMult(b, o) * (o.faction === 'equipe' ? wanted : 1);
     gain = Math.max(gain, AI.awarenessPerSecond * (1 - (d / range) ** 2) * stealth);
   }
   if (!best) {
@@ -302,6 +311,7 @@ export function listen(b: Brain): void {
       setPoint(u, 'bruit', attacker.pos);
       u.ai.memo.bruitA = b.now;
       if (inTown(b)) u.ai.memo.attaqueA = b.now;
+      betrayed(b, u, attacker);
       alarm(b, u, reaction(u));
     } else if (e.type === 'unit_down' || e.type === 'unit_died') {
       // Un compagnon s'écroule sous ses yeux.

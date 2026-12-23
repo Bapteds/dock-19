@@ -3,25 +3,25 @@
     "brocanteur": {
       "name": "Le Brocanteur",
       "unlock": null,
-      "rate": [0.35, 0.5],
+      "rate": [0.4, 0.54],
       "tasteBonus": 0.2,
-      "dailyCap": 900,
+      "dailyCap": 1200,
       "refuses": ["art"]
     },
     "marin": {
       "name": "Le Marin",
       "unlock": null,
-      "rate": [0.4, 0.55],
+      "rate": [0.4, 0.54],
       "tasteBonus": 0.2,
-      "dailyCap": 1800,
+      "dailyCap": 1500,
       "refuses": []
     },
     "galeriste": {
       "name": "La Galeriste",
       "unlock": "galeriste",
-      "rate": [0.5, 0.7],
+      "rate": [0.4, 0.54],
       "tasteBonus": 0.15,
-      "dailyCap": 6000,
+      "dailyCap": 2400,
       "refuses": ["electronique"]
     }
   },
@@ -29,12 +29,12 @@
   "changeEvery": 1440,
   "launder": {
     "commission": 0.2,
-    "business": {"garage": 260, "bar": 340, "preteur": 520, "entrepot_business": 600, "salle_jeux": 900},
-    "businessPerLevel": 0.25,
-    "property": {"studio": 90, "appartement": 150, "maison": 260, "local": 450, "entrepot": 600, "villa": 900},
+    "business": {"garage": 500, "bar": 550, "preteur": 650, "entrepot_business": 750, "salle_jeux": 1000},
+    "businessPerLevel": 0.15,
+    "property": {"studio": 200, "appartement": 300, "maison": 450, "local": 700, "entrepot": 900, "villa": 1500},
     "propertyPerLevel": 0.3
   },
   "suspicion": {"perExcess": 0.03, "decayPerDay": 12, "lawyerPerDay": 45, "controleAt": 35, "gelAt": 65, "saisieAt": 90, "controleDuration": 360, "gelDuration": 720, "fine": 0.1},
-  "lawyer": {"cost": 800, "duration": 1440},
-  "theft": {"stashRisk": 0.0, "raidShare": 0.4}
+  "lawyer": {"cost": 1200, "duration": 1440},
+  "theft": {"stashRisk": 0.03, "raidShare": 0.25}
 }

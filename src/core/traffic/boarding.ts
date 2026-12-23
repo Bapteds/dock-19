@@ -9,7 +9,7 @@ import {
   type Vehicle, type VehicleId,
 } from '../types';
 import { isWalkable, lineOfSight } from '../world';
-import { bodyDistance, driverOf, fromLocal, hasCrew, isParked, outOfOrder, shapeOf, toLocal, unitIn, vm } from './common';
+import { bodyDistance, driverOf, fromLocal, hasCrew, isBought, isParked, outOfOrder, shapeOf, toLocal, unitIn, vm } from './common';
 import { clearDrive } from './drive';
 
 const B = TRAFFIC.board;
@@ -150,7 +150,7 @@ function board(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, civilian: 
     if (o && !isActive(o) && o.faction !== u.faction) leave(ctx, m, v, o);
   }
   const first = !hasCrew(v);
-  const stolen = first && v.role !== 'livraison' && v.role !== u.faction;
+  const stolen = first && v.role !== 'livraison' && v.role !== u.faction && !isBought(v);
   const seen = stolen && witnessed(ctx, m, v.pos);
   if (first) {
     if (stolen) v.stolen = true;
@@ -283,6 +283,23 @@ export function stepExits(ctx: SimContext, m: MissionState, v: Vehicle): void {
     }
     followUp(ctx, m, u);
   }
+}
+
+/**
+ * Sort d'une voiture arrêtée un homme à terre, depuis l'extérieur, et le pose sur une case libre à côté. Immédiat, sans
+ * tirage. Même portée que pour monter. null si c'est fait, sinon la raison, sans rien changer. Pour `ai`.
+ */
+export function pullOut(ctx: SimContext, vehicleId: EntityId, unitId: EntityId, byUnitId: EntityId): RejectReason | null {
+  const m = ctx.state.mission, v = ctx.state.traffic.vehicles.find((o) => o.id === vehicleId);
+  const u = unitIn(m, unitId), by = unitIn(m, byUnitId);
+  if (!m || !v || !u || !by || u.vehicleId !== v.id) return 'introuvable';
+  if (u.life !== 'a_terre' || u.faction !== by.faction) return 'inutile';
+  if (!isActive(by) || by.vehicleId !== null) return 'homme_indisponible';
+  if (Math.abs(v.speed) > TRAFFIC.drive.exitMaxSpeed || bodyDistance(v, by.pos) > B.range) return 'hors_de_portee';
+  if (!leave(ctx, m, v, u)) return 'emplacement_occupe';
+  // Vide, elle redevient un obstacle fixe : `stepTraffic` ne le fait que pour une voiture encore occupée.
+  if (!hasCrew(v) && !isParked(v)) park(ctx, v, 'gare');
+  return null;
 }
 
 /** Fait descendre tout le monde à côté, corps compris. La voiture reste sur place, vide. */

@@ -8,16 +8,16 @@ import type {
 import { CITY } from './city';
 import { isFighting, setObjective } from './missions';
 import { startAction } from './sortie';
-import { hiddenSpot, roomFor, spawnEnemy } from './spawn';
+import { hiddenSpot, ownTeam, roomFor, spawnEnemy } from './spawn';
 import { gangSquad } from './turf';
 
 type RacketCommand = Extract<WorldCommand, { type: 'racket' }>;
 
 export const shopById = (id: ShopId | null): ShopDef | null => CITY.shops.find((s) => s.id === id) ?? null;
-const footTeam = (m: MissionState): Unit[] => m.units.filter((u) => u.faction === 'equipe' && isActive(u) && u.vehicleId === null);
+const footTeam = (m: MissionState): Unit[] => ownTeam(m).filter((u) => u.vehicleId === null);
 export const isAtShop = (m: MissionState, shop: ShopDef): boolean => footTeam(m).some((u) => distance(u.pos, shop.door) <= ACTIONS.racket.range);
-const shopGap = (m: MissionState, shop: ShopDef): number => m.units.reduce(
-  (gap, u) => (u.faction === 'equipe' && isActive(u) ? Math.min(gap, distance(u.pos, shop.door)) : gap), Infinity);
+const shopGap = (m: MissionState, shop: ShopDef): number => ownTeam(m).reduce(
+  (gap, u) => Math.min(gap, distance(u.pos, shop.door)), Infinity);
 const protectionCost = () => ({ ...noCost(), influence: ACTIONS.racket.protectionInfluence });
 const reputationAt = (state: GameState, shop: ShopDef) => state.districts[CITY.streets[shop.streetId].districtId].reputation;
 

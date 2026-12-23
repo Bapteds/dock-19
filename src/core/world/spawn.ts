@@ -10,6 +10,11 @@ import {
 } from '../types';
 import { freeSpot, lineOfSight } from './geometry';
 
+/** V3. Homme d'une mission à distance jouée en temps réel (`manId` null) : il aide, mais il n'est pas de la sortie du joueur. */
+export const isGuest = (u: Unit): boolean => u.faction === 'equipe' && u.manId === null;
+/** Équipe de la sortie encore debout. */
+export const ownTeam = (mission: MissionState): Unit[] => mission.units.filter((u) => u.faction === 'equipe' && isActive(u) && !isGuest(u));
+
 function addUnit(ctx: SimContext, mission: MissionState, unit: Unit): Unit {
   mission.units.push(unit);
   ctx.emit({ type: 'unit_spawned', unitId: unit.id, faction: unit.faction, pos: { ...unit.pos } });
@@ -118,11 +123,13 @@ export function hiddenSpot(ctx: SimContext, mission: MissionState, points: reado
 /**
  * Places libres pour `wanted` arrivants. La place de l'équipe complète est toujours gardée : un renfort ou un homme
  * relevé ne fait jamais dépasser `maxUnits`. `push` : hors de vue, passants et fuyards du gang laissent la leur, puis les
- * hommes au calme des rues sans action.
+ * hommes au calme des rues sans action. V3 : avec les hommes d'une mission à distance, l'équipe peut dépasser `squadMax` ;
+ * demander alors hommes et ennemis ensemble, les habitants d'une maison ne sont jamais poussés dehors.
  */
 export function roomFor(ctx: SimContext, mission: MissionState, wanted: number, push = true): number {
   const others = mission.units.filter((u) => u.faction !== 'equipe' && isActive(u));
-  const room = MISSIONS.sortie.maxUnits - MISSIONS.squadMax - others.length;
+  const team = mission.units.filter((u) => u.faction === 'equipe' && isActive(u)).length;
+  const room = MISSIONS.sortie.maxUnits - Math.max(MISSIONS.squadMax, team) - others.length;
   if (room >= wanted || !push) return Math.min(room, wanted);
   const idle = (u: Unit) => ((u.enemy === 'passant' && u.ai?.reportIn === null) || (u.faction === 'gang' && u.ai?.mode === 'fuite') ? 1
     : u.faction === 'gang' && u.ai?.mode === 'calme' && u.ai.streetId !== mission.streetId ? 2 : 0);

@@ -2,7 +2,7 @@
  * Graphe Web Audio fixe : bus, réverbération, sortie, et un nombre fini de voix permanentes.
  * Jouer un son ne crée qu'une source éphémère, libérée par le navigateur à la fin.
  *
- * météo, quartier, foule, moteurs -> fond (s'efface sous les tirs et les alertes) -> monde
+ * météo, quartier, foule, moteurs -> fond (s'efface sous les tirs et les alertes) -> murs (en intérieur) -> monde
  * voix du monde + sirènes, feux, alarmes -> monde -> étouffoir -> volume effets --+
  * interface ----------------------------------> volume effets -----+-> compresseur -> écrêteur doux -> général
  * notes -> musique -> étouffoir -> volume musique -----------------+
@@ -10,7 +10,7 @@
 import { Sketch, midi, rand } from './dsp';
 import type { SoundDef } from './kit';
 import {
-  LOOPS, LOOP_IDS, NOTES, NOTE_IDS, SOUNDS, SOUND_IDS, streetImpulse,
+  LOOPS, LOOP_IDS, NOTES, NOTE_IDS, SOUNDS, SOUND_IDS, roomImpulse, streetImpulse,
   type LoopId, type NoteId, type SoundId,
 } from './sounds';
 
@@ -123,6 +123,7 @@ export class Engine {
   /** Tout le fond : météo, quartier, foule, moteurs. S'efface un instant sous les tirs et les alertes. */
   readonly ambience: GainNode;
   private readonly bedLevel: Glide;
+  private readonly walls: { gain: Glide; cutoff: Glide; street: Glide; room: Glide };
   private readonly send: GainNode;
   private readonly master: Glide;
   private readonly sfxVolume: Glide;
@@ -182,16 +183,24 @@ export class Engine {
     this.world.connect(worldFilter).connect(sfx).connect(compressor);
     this.ambience = gain();
     const bed = gain();
-    this.ambience.connect(bed).connect(this.world);
+    const wallFilter = lowpass(), wallGain = gain();
+    this.ambience.connect(bed).connect(wallFilter).connect(wallGain).connect(this.world);
     this.bedLevel = new Glide(bed.gain, ctx, 1);
     this.send = gain();
-    const reverb = ctx.createConvolver();
-    const [left, right] = streetImpulse(ctx.sampleRate);
-    const impulse = ctx.createBuffer(2, left.length, ctx.sampleRate);
-    impulse.copyToChannel(left, 0);
-    impulse.copyToChannel(right, 1);
-    reverb.buffer = impulse;
-    this.send.connect(reverb).connect(this.world);
+    const reverb = ([left, right]: ReturnType<typeof streetImpulse>, level: number) => {
+      const node = ctx.createConvolver();
+      const impulse = ctx.createBuffer(2, left.length, ctx.sampleRate);
+      impulse.copyToChannel(left, 0);
+      impulse.copyToChannel(right, 1);
+      node.buffer = impulse;
+      const input = gain(level);
+      this.send.connect(input).connect(node).connect(this.world);
+      return new Glide(input.gain, ctx, level);
+    };
+    this.walls = {
+      gain: new Glide(wallGain.gain, ctx, 1), cutoff: new Glide(wallFilter.frequency, ctx, 20000),
+      street: reverb(streetImpulse(ctx.sampleRate), 1), room: reverb(roomImpulse(ctx.sampleRate), 0),
+    };
 
     const uiBus = gain();
     uiBus.connect(uiOut).connect(compressor);
@@ -376,6 +385,14 @@ export class Engine {
   /** Niveau durable du fond : plus bas pendant un combat. */
   bed(level: number): void {
     this.bedLevel.to(level, 0.6);
+  }
+
+  /** Dans une maison : la ville passe derrière les murs, la réverbération devient celle d'une pièce. */
+  indoors(inside: boolean): void {
+    this.walls.gain.to(inside ? 0.5 : 1, 0.18);
+    this.walls.cutoff.to(inside ? 850 : 20000, 0.18);
+    this.walls.street.to(inside ? 0.12 : 1, 0.1);
+    this.walls.room.to(inside ? 1 : 0, 0.1);
   }
 
   /** Le fond s'efface pendant `hold` secondes : le tir paraît plus fort sans l'être. */

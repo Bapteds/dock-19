@@ -142,3 +142,12 @@
 - En voiture, il a toujours le volant. Ses hommes montent et descendent avec lui. Suivi simple dans `ai/squad.ts`, à remplacer en vague 3.
 - Devant la planque, à pied, E rentre avant de proposer une voiture garée là.
 - Ses hommes et les passants s'écartent devant lui (`separate`) : arrêtés dans une porte, ils l'y bloquaient.
+
+## V3, vague 3
+- Baptiste a essayé la vague 2 et donné son accord pour la suite. Il n'aime pas le HUD et trouve tout trop gros : refonte d'après la maquette C de Codex (`docs/art/v3/hud/`), les maquettes A et B sont écartées.
+- dev-joueur et dev-combat s'ajoutent à la liste de la vague : le masque, l'arrestation et les missions à distance sont dans leurs dossiers.
+- En sortie avec le personnage, ses hommes relèvent aussi un compagnon à terre, une fois le calme revenu. Le chef passe en premier.
+- Devant un immeuble où le joueur a un logement, E propose son bien avant de crocheter chez les voisins.
+- L'hôpital est seulement le lieu du réveil : le document ne prévoit pas de soin payant.
+- Sans trousse, un compagnon se relève au calme avec la même part de vie que le chef, au lieu de rester couché. La trousse en rend davantage.
+- Les habitants ne peuvent plus être placés dans un meuble : 292 meubles à fouiller au lieu de 299, 16 coffres au lieu de 19.

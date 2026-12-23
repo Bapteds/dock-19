@@ -4,12 +4,13 @@
  * sauvegarde. Il n'est complet, donc affichable, qu'en phase `bilan`.
  */
 import { ACTIONS, LOOT, MEN, MISSIONS, STREETS, WEAPONS } from '../../data';
-import { areHostile, distance, inRect, isActive, manById, noCost, unitById } from '../query';
+import { areHostile, distance, inRect, isActive, isAway, manById, noCost, unitById } from '../query';
 import {
   PLAYER_ID, SKILL_IDS,
   type BodyPart, type EntityId, type GameState, type MissionKind, type MissionOutcome, type MissionReport,
   type MissionState, type SimContext, type SkillId, type StreetId, type Unit,
 } from '../types';
+import { addDirty, emptyPockets } from './finance';
 import { addItem } from './items';
 import { changeLoyalty, gainXp, injure, removeMan } from './men';
 import { stepMilestones } from './milestones';
@@ -42,7 +43,8 @@ function openReport(state: GameState, mission: MissionState): MissionReport {
   };
   for (const unit of mission.units) {
     const man = manById(state, unit.manId);
-    if (!man || state.report.men.some((line) => line.manId === man.id)) continue;
+    // Une équipe envoyée depuis la carte et croisée sur place garde son propre règlement : `teams.ts`.
+    if (!man || isAway(state, man.id) || state.report.men.some((line) => line.manId === man.id)) continue;
     state.report.men.push({
       manId: man.id, name: man.name, fate: 'indemne', kills: 0,
       xp: { tir: 0, corps_a_corps: 0, discretion: 0, debrouille: 0, effraction: 0 }, levelUps: [], loyaltyDelta: 0,
@@ -163,7 +165,8 @@ export function settleActions(ctx: SimContext): void {
     const { kind, streetId, outcome } = action;
     const won = outcome === 'victoire';
     action.influence = influenceOf(kind, streetId, outcome);
-    gain(ctx, { ...noCost(), money: action.money, influence: action.influence }, 'mission');
+    addDirty(ctx, action.money, 'coup');
+    gain(ctx, { ...noCost(), influence: action.influence }, 'mission');
     if (won) countVictory(state, kind);
     else if (kind === 'defense') stats.rues_perdues++;
     // Défaite : la fin de la sortie s'en charge. Braquage ou prise abandonnés : sans suite.
@@ -241,6 +244,7 @@ export function settleMission(ctx: SimContext): void {
   // `sim` passe en `bilan` juste après : un second appel ne ferait rien.
   if (!mission?.outcome || state.phase !== 'mission') return;
   settleActions(ctx); // celle que `extract` vient d'interrompre
+  if (mission.sortie?.player) emptyPockets(ctx); // sa récompense arrive après `player.settlePlayer`
   const report = openReport(state, mission);
   report.outcome = mission.outcome;
   report.duration = mission.elapsed;
@@ -253,7 +257,8 @@ export function settleMission(ctx: SimContext): void {
   if (mission.outcome !== 'defaite') {
     const { money, materials, items } = mission.loot;
     report.loot = { money, materials, items: items.map(copyItem) };
-    gain(ctx, { ...noCost(), money, materials, influence }, 'mission');
+    addDirty(ctx, money, 'coup');
+    gain(ctx, { ...noCost(), materials, influence }, 'mission');
     for (const item of items) addItem(ctx, copyItem(item));
   } else if (mission.loot.items.some((item) => item.rarity === 'legendaire')) {
     // Un légendaire perdu dans la défaite ne compte pas comme obtenu : le prochain coffre le rend.

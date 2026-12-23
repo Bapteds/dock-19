@@ -4,28 +4,28 @@
  */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { cellCenter, distance, districtAt, inRect, isActive, rectCenter } from '../core/query';
-import type { DistrictId, GameState, MapDef, MissionState, SiteId, StreetId, Unit, Vec2, Vehicle } from '../core/types';
+import type { DistrictId, GameState, MapDef, MissionState, ServiceKind, SiteId, StreetId, Unit, Vec2, Vehicle } from '../core/types';
 import { BUSINESS, CITY, DISTRICTS, GANGS, SHOPS, STREETS } from '../data';
 import { aboard, isOurs, moveTo } from './cars';
 import { glyph } from './glyphs';
 import { Icon, type IconId } from './icons';
+import { REMOTE_NAMES, SERVICE_NAMES, targetName, v3Open, clock, reputationName } from './text';
+import { Team, draftTarget, inTrouble, targetPos } from './remote';
 import { hero } from './direct';
 import { toggleMap } from './input';
 import { keyLabel } from './keyboard';
 import { activeTeam, selected, team } from './orders';
-import { Button, Plaque } from './parts';
 import { EVENT_ICONS, actionSpot, businessIn, crew, siteName } from './places';
 import { managementKey, store, useGame, useLocal } from './store';
-import { clock, reputationName } from './text';
 
 const C = {
   fond: '#12161e', eau: '#12343b', bord: '#4d7f88', bati: '#2b313c', trottoir: '#363d49', rue: '#59616e', avenue: '#737c8a',
-  equipe: '#4fdc85', gang: '#ff9445', police: '#5ea8ff', coup: '#ffd45c', accent: '#ff5178', texte: '#ece9e2', noir: '#0b0d12',
+  equipe: '#4fdc85', gang: '#ff8a4f', police: '#69b0ff', coup: '#ffd45c', accent: '#d9ba7d', danger: '#ff6a62', texte: '#f1ebdd', noir: '#0b0d12',
 } as const;
 /** Pixels par mètre du fond. */
 const BASE = 5;
 /** Mètres montrés en largeur par la mini-carte. */
-const SPAN = 132;
+const SPAN = 84;
 /** Secondes de mission où un ennemi perdu de vue reste sur la carte, en s'effaçant. */
 const FADE = 3;
 /** Mètres où l'équipe remarque une voiture de police, un barrage ou le fourgon blindé. */
@@ -144,6 +144,20 @@ function blips(s: GameState): Blip[] {
     if (e.memo.fini === true) continue;
     out.push({ pos: e.pos, shape: 'alerte', color: C.accent, label: CITY.events.types[e.kind].name, ratio: (e.endsAt - now) / Math.max(1, e.endsAt - e.startedAt), pin: true });
   }
+  if (v3Open(map)) for (const x of map.services) {
+    out.push({ pos: x.pos, shape: 'icone', icon: SERVICE_ICONS[x.kind], color: C.accent, size: 0.85, label: SERVICE_NAMES[x.kind](x.fenceId) });
+  }
+  if (v3Open(map)) for (const p of map.properties) {
+    const { tenure } = s.estate.list[p.id]!, own = tenure !== 'aucune';
+    out.push({ pos: p.door, shape: 'rond', color: own ? C.equipe : C.accent, hollow: !own, size: 0.62, bigOnly: !own, label: `${p.name}${own ? ', à toi' : ', à vendre'}` });
+  }
+  const target = draftTarget(), aimed = target && targetPos(target);
+  if (aimed) out.push({ pos: aimed, shape: 'drapeau', color: C.accent, label: targetName(map, target) });
+  for (const x of s.remote.missions) {
+    if (x.live || x.memo.fini === true) continue;
+    const bad = x.alert !== null;
+    out.push({ pos: x.pos, shape: 'rond', color: bad ? C.danger : C.equipe, text: bad ? '!' : String(x.manIds.length), size: 1.1, pin: bad, label: `${REMOTE_NAMES[x.kind]}, ${targetName(map, x.target)}` });
+  }
   if (!m) return out;
 
   const squad = activeTeam();
@@ -189,10 +203,11 @@ function blips(s: GameState): Blip[] {
       return;
     }
     const down = u.life === 'a_terre';
-    out.push({ pos: u.pos, shape: 'rond', color: down ? C.accent : C.equipe, text: down ? '!' : undefined, size: down ? 1.2 : 0.9, label: `${u === hero(s) ? 'Toi' : `${i + 1}. ${u.name}`}${down ? ', à terre' : ''}`, pin: true });
+    out.push({ pos: u.pos, shape: 'rond', color: down ? C.danger : C.equipe, text: down ? '!' : undefined, size: down ? 1.2 : 0.9, label: `${u === hero(s) ? 'Toi' : `${i + 1}. ${u.name}`}${down ? ', à terre' : ''}`, pin: true });
   });
   return out;
 }
+const SERVICE_ICONS: Record<ServiceKind, IconId> = { receleur: 'main', boutique: 'gilet', concessionnaire: 'volant', avocat: 'influence', hopital: 'soigner' };
 const blink = (): number => (Math.sin(performance.now() / 160) + 1) / 2;
 
 // --- Dessin ---------------------------------------------------------------------------------
@@ -334,11 +349,17 @@ function draw(canvas: HTMLCanvasElement, big: boolean): { view: View; hits: Hit[
   const g = canvas.getContext('2d')!;
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   /** Taille des symboles : suit celle du texte de l'interface. */
-  const u = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / 16;
+  const u = (parseFloat(getComputedStyle(document.documentElement).fontSize) || 16) / (big ? 14 : 17);
   const k = big ? w / map.width : w / SPAN;
-  const c = renderer.cameraTarget();
+  const me = big ? null : hero(s);
+  const c = me?.pos ?? renderer.cameraTarget();
   const slide = (v: number, size: number, total: number) => Math.min(Math.max(v - size / 2, 0), Math.max(0, total - size));
   const v: View = { k, w, h, x: big ? 0 : slide(c.x, w / k, map.width), z: big ? 0 : slide(c.z, h / k, map.depth) };
+  if (me) {
+    // La vue s'arrête au bord de la ville, et c'est lui qui se décale. Dans un coin, elle le garde dans le rond.
+    const dx = c.x - v.x - w / k / 2, dz = c.z - v.z - h / k / 2, far = Math.hypot(dx, dz), most = (w / 2 - 9 * u) / k;
+    if (far > most) { v.x += dx * (1 - most / far); v.z += dz * (1 - most / far); }
+  }
   g.fillStyle = C.fond;
   g.fillRect(0, 0, w, h);
   g.imageSmoothingQuality = 'high';
@@ -352,10 +373,17 @@ function draw(canvas: HTMLCanvasElement, big: boolean): { view: View; hits: Hit[
     const out = x < edge || y < edge || x > w - edge || y > h - edge;
     if (out && !b.pin && (x < -edge || y < -edge || x > w + edge || y > h + edge)) continue;
     if (out && b.pin) { x = Math.min(w - edge, Math.max(edge, x)); y = Math.min(h - edge, Math.max(edge, y)); }
+    // La petite carte est ronde : un repère lointain se colle à son bord.
+    const away = Math.hypot(x - w / 2, y - h / 2), rim = w / 2 - edge;
+    if (!big && away > rim) {
+      if (!b.pin) continue;
+      x = w / 2 + ((x - w / 2) * rim) / away;
+      y = h / 2 + ((y - h / 2) * rim) / away;
+    }
     mark(g, b, x, y, u);
     hits.push({ x, y, label: b.label });
   }
-  const corners = screenCorners();
+  const corners = big ? screenCorners() : [];
   if (corners.length) {
     g.beginPath();
     corners.forEach((p, i) => (i ? g.lineTo((p.x - v.x) * k, (p.z - v.z) * k) : g.moveTo((p.x - v.x) * k, (p.z - v.z) * k)));
@@ -434,11 +462,10 @@ export function MiniMap() {
   const s = useGame((x) => `${currentDistrict(x)}${x.city.weather.current}${x.city.weather.next}${x.time.now >= x.city.weather.changesAt}`);
   const { current, next, changesAt } = s.city.weather;
   const weather = CITY.weather.types[s.time.now >= changesAt ? next : current].name;
+  // Un clic en planque ouvre la grande : la petite ne fait que situer.
   return (
-    <div class="mini">
+    <div class="mini" data-hud title={`${DISTRICTS[currentDistrict(s)].name}, ${weather.toLowerCase()}. ${keyLabel('carte')} : carte et équipe`}>
       <MapCanvas big={false} />
-      <footer><b>{DISTRICTS[currentDistrict(s)].name}</b><span class="doux">{weather}</span>
-        <button type="button" onClick={toggleMap}><Icon id="carte" /> Carte <kbd>{keyLabel('carte')}</kbd></button></footer>
     </div>
   );
 }
@@ -460,11 +487,12 @@ function news(s: GameState): NewsLine[] {
   return out.sort((a, b) => a.until - b.until);
 }
 const MAX_NEWS = 3;
-export function News() {
+/** `few` : personnage en ville, seulement le plus pressé. */
+export function News({ few = false }: { few?: boolean }) {
   const s = useGame((x) => `${x.police.heat >= 1}${x.mission?.kind}${news(x).map((n) => n.key + Math.ceil(n.until - x.time.now)).join()}`);
   // En action ou recherché, la colonne est déjà pleine : la plus pressée seulement.
   const busy = s.phase === 'mission' && (s.mission?.kind !== 'sortie' || s.police.heat >= 1);
-  const list = news(s).slice(0, busy ? 1 : MAX_NEWS);
+  const list = news(s).slice(0, busy || few ? 1 : MAX_NEWS);
   if (!list.length) return null;
   return (
     <ul class="nouvelles" aria-label="En ville">
@@ -499,6 +527,7 @@ const LEGEND: { shape: Shape; color: string; name: string; icon?: IconId; hollow
   { shape: 'triangle', color: C.gang, name: 'Ennemi vu' }, { shape: 'carre', color: C.police, name: 'Police vue' },
   { shape: 'losange', color: C.coup, name: 'Gros coup' }, { shape: 'alerte', color: C.accent, name: 'Événement' },
   { shape: 'icone', icon: 'planque', color: C.equipe, name: 'Planque, relais' }, { shape: 'icone', icon: 'argent', color: '#a3abb8', name: 'Commerçant' },
+  { shape: 'icone', icon: 'main', color: C.accent, name: 'Receleur' }, { shape: 'rond', color: C.accent, name: 'Bien à vendre', hollow: true },
 ];
 function Symbol({ item }: { item: (typeof LEGEND)[number] }) {
   const ref = useRef<HTMLCanvasElement>(null);
@@ -524,6 +553,9 @@ export function BigMap() {
 function BigMapBody() {
   const s = useGame((x) => `${managementKey(x)}${news(x).length}`);
   const [hover, setHover] = useState('');
+  const { mapTab } = useLocal((l) => l.mapTab);
+  const bad = inTrouble(s).length, open = v3Open(store.api.map);
+  const tab = open ? mapTab : 'ville';
   const { map } = store.api;
   const mission = s.phase === 'mission';
   return (
@@ -534,7 +566,10 @@ function BigMapBody() {
           <p class="grande-carte-aide">{hover ? <b>{hover}</b> : hero(s) ? 'Clic droit : y aller tout seul. Bouge pour reprendre la main' : mission ? <>Clic : y amener la vue. Clic droit : y envoyer l'équipe</> : 'Clic : y amener la vue'}</p>
         </div>
         <aside>
-          <header><h2>La ville</h2><button type="button" class="rond" aria-label="Fermer la carte" onClick={toggleMap}><Icon id="fermer" /></button></header>
+          <header>{open ? <nav class="carte-onglets" aria-label="Carte et équipe">
+            {(['ville', 'equipe'] as const).map((id) => <button type="button" key={id} aria-pressed={tab === id} onClick={() => { store.sound('clic'); store.set({ mapTab: id }); }}>{id === 'ville' ? 'La ville' : 'L\'équipe'}{id === 'equipe' && bad > 0 && <b class="moins"> !</b>}</button>)}
+          </nav> : <h2>La ville</h2>}<button type="button" class="rond" aria-label="Fermer la carte" onClick={toggleMap}><Icon id="fermer" /></button></header>
+          <div class="carte-corps" key={tab}>{tab === 'equipe' ? <Team /> : <>
           {map.districts.map((d) => {
             const held = d.streetIds.filter((id) => s.streets[id].owner === 'joueur').length;
             const { controlled, reputation } = s.districts[d.id];
@@ -546,7 +581,8 @@ function BigMapBody() {
             );
           })}
           <News />
-          <ul class="legende">{LEGEND.map((l) => <li key={l.name}><Symbol item={l} />{l.name}</li>)}</ul>
+          <ul class="legende">{LEGEND.slice(0, open ? undefined : -2).map((l) => <li key={l.name}><Symbol item={l} />{l.name}</li>)}</ul>
+          </>}</div>
         </aside>
       </section>
     </div>

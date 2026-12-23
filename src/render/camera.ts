@@ -72,6 +72,8 @@ export class IsoCamera {
     this.goalView = clamp(this.goalView * Math.exp(-clamp(steps, -4, 4) * 0.14), ZOOM_MIN, this.zoomMax);
   }
   setView(view: number): void { this.goalView = clamp(view, ZOOM_MIN, this.zoomMax); }
+  /** Mètres de hauteur de vue en moins, dans une maison. */
+  closer = 0;
   setCity(city: boolean): void {
     this.zoomMax = city ? CITY_ZOOM_MAX : ZOOM_MAX;
     this.setView(this.goalView);
@@ -185,7 +187,7 @@ export class IsoCamera {
       this.target.z += (this.goal.z - this.target.z) * k;
     }
     this.speedView += (this.widerGoal - this.speedView) * (1 - Math.exp(-dt * 1.6));
-    this.view += (this.goalView + wide + this.speedView - this.view) * (1 - Math.exp(-dt * 9));
+    this.view += (Math.max(ZOOM_MIN, this.goalView - this.closer) + wide + this.speedView - this.view) * (1 - Math.exp(-dt * 9));
     const goalYaw = Math.PI / 4 + (this.quarter * Math.PI) / 2;
     this.yaw += (goalYaw - this.yaw) * (1 - Math.exp(-dt * 8));
     this.trauma = Math.max(0, this.trauma - dt * 2.6);

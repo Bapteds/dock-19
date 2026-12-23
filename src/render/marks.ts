@@ -44,7 +44,7 @@ export class Marks {
       void main() {
         int k = int(vK.x + .5);
         vec2 m = vQ * vS * .5;
-        float r = vS.x * (k == 11 ? .41 : .5), d = length(m), a = 0., px = max(uPx * 1.1, .02);
+        float r = vS.x * (k == 11 ? .41 : .5), d = length(m), a = 0., px = max(uPx * .72, .013);
         vec3 col = vC.rgb;
         float edge = max(abs(m.x) - vS.x * .5, abs(m.y) - vS.y * .5);
         if (k == 0) a = line(d - (r - px * 2.), px) + smoothstep(r, 0., d) * vK.y;
@@ -57,7 +57,7 @@ export class Marks {
           float sd = max(abs(q.x) - w, q.y - .85);
           a = smoothstep(.06, 0., sd) * (vK.y > .5 || q.x < 0. ? .85 : .16) + smoothstep(.10, .02, abs(sd)) * .9;
         }
-        else if (k == 6) { float an = fract(atan(m.x, -m.y) / 6.28318 + .5); a = line(d - (r - px * 2.5), px * 2.) * (an < vK.y ? 1. : .16); }
+        else if (k == 6) { float an = fract(atan(m.x, -m.y) / 6.28318 + .5); a = line(d - (r - px * 2.5), px * 1.7) * (an < vK.y ? 1. : .16); }
         else if (k == 7) a = line(d - (r - px * 2.), px * 1.4) + smoothstep(r + .01, r, d) * (.10 + .06 * sin(uTime * 5.));
         else if (k == 8 || k == 9) {
           float n = texture2D(uNoise, m * .23 + vK.y).r - .5, n2 = texture2D(uNoise, m * .9 + vK.y).a - .5;
@@ -67,7 +67,7 @@ export class Marks {
         else if (k == 10) {
           float stripes = smoothstep(.45, .5, abs(fract((m.x + m.y) * .5 - uTime * .35) - .5) * 1.0 + .02);
           float inner = smoothstep(-2.2, 0., edge);
-          a = line(edge + px * 2.5, px * 1.8) + inner * .16 + stripes * inner * .20;
+          a = line(edge + px * 2.5, px * 1.2) + inner * .11 + stripes * inner * .10;
         }
         else if (k == 12) { float t = vQ.y * .5 + .5; a = smoothstep(0., .1, (1. - t) * .9 - abs(vQ.x)) * step(0., t); }
         else if (k == 11) {
@@ -82,16 +82,16 @@ export class Marks {
         }
         else if (k == 15 || k == 16 || k == 18) {
           // Un filet sombre autour du trait : lisible sur un néon comme sur le bitume.
-          float w = uPx * 1.05, sd;
+          float w = uPx * .7, sd;
           vec2 q = abs(m);
           if (k == 15) {
             float inner = r * (vK.y > .5 ? .62 : .46);
             vec2 t = q.x < q.y ? q : q.yx;
             sd = max(t.x - w, max(inner - t.y, t.y - r));
-            if (vK.y < .5) sd = min(sd, d - uPx * 1.9);
+            if (vK.y < .5) sd = min(sd, d - uPx * 1.3);
           } else if (k == 16) { vec2 t = vec2(abs(q.x - q.y), q.x + q.y) * .7071; sd = max(t.x - w * 1.3, t.y - r); }
           else sd = max(q.y - w * 1.2, q.x - r);
-          a = smoothstep(uPx * 2.6, uPx * .4, sd) * .62;
+          a = smoothstep(uPx * 2.1, uPx * .4, sd) * .55;
           float ink = smoothstep(uPx * .6, -uPx * .4, sd);
           col *= ink; a = max(a, ink);
         }

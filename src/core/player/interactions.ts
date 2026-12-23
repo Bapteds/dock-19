@@ -1,11 +1,14 @@
 /**
  * Ce que la touche E propose autour de lui. Pure : ne lit que l'état, appelée par l'interface.
- * Vague 3 : ajouter `world.homeInteractions`, `npc.npcInteractions`, `property.propertyInteractions` et les services.
+ * Réunit ce que proposent les autres modules : `world.homeInteractions`, `npc.npcInteractions`, `property.propertyInteractions`.
+ * Les services et la collecte sont dans `services.ts`. Se rendre a sa propre touche : jamais ici, un appui de trop le livrerait.
  */
 import { ACTIONS, MISSIONS, PLAYER, TRAFFIC, VEHICLES } from '../../data';
 import { checkCityCommand } from '../city';
 import { checkCarry, checkHeal } from '../combat/aid';
 import { checkEconomyCommand } from '../economy';
+import { npcInteractions } from '../npc';
+import { propertyInteractions } from '../property';
 import { cellCenter, distance, inRect, isActive, rectCenter, rectDistance } from '../query';
 import { bodyDistance, checkVehicleOrder } from '../traffic';
 import {
@@ -13,11 +16,15 @@ import {
   type Command, type ContainerKind, type GameState, type Interaction, type MapDef, type MapObject, type MissionState, type Order, type Place,
   type RejectReason, type ShopId, type SimContext, type Unit, type Vec2, type VehicleId,
 } from '../types';
-import { checkOnSite, checkWorldCommand, getMap, placesOf } from '../world';
-import { playerUnit } from './move';
+import { checkOnSite, checkWorldCommand, getMap, homeInteractions, placesOf } from '../world';
+import { bodyInTrunk, canReachBody, checkTrunk } from './body';
+import { isHeld, playerUnit } from './move';
+import { collectOffers, serviceOffers } from './services';
 
 const MOST = 10;
 const REACH = PLAYER.interactDistance;
+/** Rang d'une action à ne jamais prendre par erreur. */
+const LAST = 1000;
 
 const BOXES: Record<ContainerKind, string> = {
   caisse_enregistreuse: 'Vider la caisse', coffre_fort: 'Ouvrir le coffre', caisse: 'Ouvrir la caisse', corps: 'Fouiller le corps',
@@ -29,7 +36,7 @@ type Found = Interaction & { gap: number };
 export function interactionsOf(state: GameState): Interaction[] {
   const { mission } = state;
   const unit = playerUnit(state);
-  if (!unit || !isActive(unit) || !mission?.sortie?.player || mission.outcome) return [];
+  if (!unit || !isActive(unit) || !mission?.sortie?.player || mission.outcome || isHeld(state.player)) return [];
   const map = getMap();
   const found: Found[] = [];
   const add = (id: string, label: string, pos: Vec2, gap: number, command: Command, reason: RejectReason | null) =>
@@ -37,13 +44,27 @@ export function interactionsOf(state: GameState): Interaction[] {
   const order = (id: string, label: string, pos: Vec2, gap: number, what: Order, reason: RejectReason | null) =>
     add(id, label, pos, gap, { type: 'order', unitIds: [unit.id], order: what }, reason);
 
+  // Un corps dans les bras : le cacher, le poser ou rentrer, rien d'autre.
+  const burdened = unit.vehicleId === null && state.player.bodyId !== null;
   if (unit.vehicleId !== null) order('descendre', 'Descendre', unit.pos, 0, { type: 'descendre' }, null);
+  else if (burdened) burden(state, unit, add);
   else {
     people(mission, unit, order);
     cars(state, map, unit, order);
     for (const box of mission.containers) {
       const pos = cellCenter(box.cell), gap = distance(unit.pos, pos);
       if (!box.opened && gap <= REACH) order(`caisse:${box.id}`, BOXES[box.kind], pos, gap, { type: 'ramasser', containerId: box.id }, null);
+    }
+    bodies(state, map, unit, add);
+    for (const i of [...homeInteractions(state), ...npcInteractions(state), ...propertyInteractions(state)]) {
+      // Arme levée sur quelqu'un, c'est à lui qu'on parle, même devant une porte.
+      const gap = isStop(i.command) ? LAST : i.command.type === 'demand' && state.player.intent.aiming ? -1
+        : Math.max(distance(unit.pos, i.pos), ownDoorGap(state, map, unit, i.command));
+      add(i.id, i.label, i.pos, gap, i.command, i.reason);
+    }
+    for (const service of map.services) {
+      const gap = distance(unit.pos, service.pos);
+      if (gap <= REACH) for (const o of serviceOffers(state, service)) add(o.id, o.label, service.pos, gap, o.command, o.reason);
     }
   }
   if (inRect(unit.pos, mission.exitZone)) {
@@ -52,10 +73,51 @@ export function interactionsOf(state: GameState): Interaction[] {
     const gap = unit.vehicleId === null ? -1 : distance(unit.pos, pos);
     add('rentrer', 'Rentrer à la planque', pos, gap, { type: 'extract' }, checkWorldCommand(state, { type: 'extract' }));
   }
-  if (unit.vehicleId === null) for (const place of placesOf(state)) if (place.near) atPlace(state, map, mission, unit, place, add);
+  if (unit.vehicleId === null && !burdened) for (const place of placesOf(state)) if (place.near) atPlace(state, map, mission, unit, place, add);
 
-  return found.sort((a, b) => a.gap - b.gap).slice(0, MOST).map(({ gap: _gap, ...rest }) => rest);
+  // Deux modules peuvent proposer la même commande : la plus proche reste.
+  const seen = new Set<string>();
+  return found.sort((a, b) => a.gap - b.gap).filter((i) => {
+    const key = JSON.stringify(i.command);
+    return !seen.has(key) && seen.add(key);
+  }).slice(0, MOST).map(({ gap: _gap, ...rest }) => rest);
 }
+
+/** Arrêter ce qu'il fait : proposé, mais après tout le reste. Sinon la touche couperait le crochetage au lieu de tourner. */
+const isStop = (c: Command): boolean => c.type === 'stop_task' || (c.type === 'scout_home' && c.homeId === null);
+
+/** Immeuble où il a un logement : cambrioler les voisins se propose juste après les actions de son bien. */
+function ownDoorGap(state: GameState, map: MapDef, unit: Unit, c: Command): number {
+  if (c.type !== 'enter_home' && c.type !== 'scout_home') return 0;
+  const own = map.properties.find((p) => p.buildingId === c.homeId && (state.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune');
+  return own ? distance(unit.pos, own.door) + 0.01 : 0;
+}
+
+type Add = (id: string, label: string, pos: Vec2, gap: number, command: Command, reason: RejectReason | null) => void;
+
+function burden(state: GameState, unit: Unit, add: Add): void {
+  for (const car of state.traffic.vehicles) {
+    const gap = bodyDistance(car, unit.pos);
+    if (gap > REACH || car.role !== 'equipe') continue;
+    add(`coffre:${car.id}`, 'Mettre le corps dans le coffre', car.pos, gap, { type: 'trunk_body', vehicleId: car.id }, checkTrunk(state, unit, car));
+  }
+  add('poser_corps', 'Poser le corps', unit.pos, REACH, { type: 'drop_body' }, null);
+}
+
+function bodies(state: GameState, map: MapDef, unit: Unit, add: Add): void {
+  if (!state.npc.bodies.length || unit.carrying !== null) return;
+  for (const b of state.npc.bodies) {
+    if (canReachBody(state, map, unit, b)) add(`corps:${b.id}`, `Porter le corps ${of(b.name)}`, b.pos, distance(unit.pos, b.pos), { type: 'carry_body', bodyId: b.id }, null);
+  }
+  for (const car of state.traffic.vehicles) {
+    const gap = bodyDistance(car, unit.pos);
+    // Juste après la portière : monter reste l'action de la touche.
+    if (gap <= REACH && bodyInTrunk(state, car.id) && !checkTrunk(state, unit, car)) {
+      add(`coffre:${car.id}`, 'Sortir le corps du coffre', car.pos, gap + 0.01, { type: 'trunk_body', vehicleId: car.id }, null);
+    }
+  }
+}
+const of = (name: string): string => (/^[aeiouyéèêh]/i.test(name) ? `d'${name}` : `de ${name}`);
 
 type AddOrder = (id: string, label: string, pos: Vec2, gap: number, what: Order, reason: RejectReason | null) => void;
 
@@ -105,8 +167,7 @@ function cars(state: GameState, map: MapDef, unit: Unit, order: AddOrder): void 
 
 /** `place.near` vaut pour toute l'équipe : ici, c'est lui qui doit être devant. */
 function atPlace(
-  state: GameState, map: MapDef, mission: MissionState, unit: Unit, place: Place,
-  add: (id: string, label: string, pos: Vec2, gap: number, command: Command, reason: RejectReason | null) => void,
+  state: GameState, map: MapDef, mission: MissionState, unit: Unit, place: Place, add: Add,
 ): void {
   const { pos, ref, streetId } = place;
   const gap = distance(unit.pos, pos), reach = MISSIONS.sortie.interactDistance;
@@ -127,6 +188,7 @@ function atPlace(
         // Déjà sous protection : rien à demander.
         if (reason !== 'inutile') add(`commerce:${ref}:${deal}`, label, pos, gap, command, reason);
       }
+      for (const o of collectOffers(state, ref as ShopId)) add(o.id, o.label, pos, gap, o.command, o.reason);
       return;
     case 'evenement': {
       const command = { type: 'answer_event', eventId: Number(ref) } as const;

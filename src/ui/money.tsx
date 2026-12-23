@@ -1,0 +1,102 @@
+/** L'argent : le sale, le propre, comment l'un devient l'autre, et ce que le fisc en pense. Jamais un total des deux. */
+import { useState } from 'preact/hooks';
+import { launderSources, type LaunderSource } from '../core/economy';
+import type { GameState } from '../core/types';
+import { BUSINESS, FINANCE } from '../data';
+import { propertyName } from './estate';
+import { PanelHead } from './hideout';
+import { Icon } from './icons';
+import { whyNot } from './parts';
+import { managementKey, store, useGame } from './store';
+import { clock, money, pct, unlockHint, v3Open } from './text';
+
+const sourceName = (id: string): string => (id in BUSINESS.types ? BUSINESS.types[id as keyof typeof BUSINESS.types].name : propertyName(id));
+const STAGES = { calme: 'Le fisc ne te regarde pas', controle: 'Contrôle en cours', gel: 'Un bien est gelé', saisie: 'Saisie annoncée' } as const;
+
+export function Money() {
+  const s = useGame(managementKey);
+  const { dirty, goods } = s.finance, { stashRisk, raidShare } = FINANCE.theft;
+  const worth = goods.reduce((n, g) => n + g.value, 0);
+  return (
+    <>
+      <PanelHead title="Argent" />
+      <div class="defile">
+        <div class="compte-total">
+          <div><b class="chiffre sale">{money(dirty)}</b><small>Sale, dans la cachette. Paie les hommes, les armes, le matériel</small></div>
+          <div><b class="chiffre propre">{money(s.resources.money)}</b><small>Propre, en banque. Paie les business, les biens, l'avocat</small></div>
+        </div>
+        {stashRisk > 0 && <p class="pied-note"><Icon id="alerte" /> L'argent de la cachette peut être volé : {pct(stashRisk)} de risque par jour, et {pct(raidShare)} de la somme part.</p>}
+        <Pocket s={s} />
+        {goods.length > 0 && <p class="ligne"><span class="doux">{goods.length} objet{goods.length > 1 ? 's' : ''} volé{goods.length > 1 ? 's' : ''} à écouler</span><b class="chiffre" title="Prix de référence : un receleur en paie une part">{money(worth)}</b></p>}
+        <h3>Blanchir</h3>
+        <Laundry s={s} />
+        {v3Open(store.api.map) && <Tax s={s} />}
+      </div>
+    </>
+  );
+}
+/** Ce qu'il emporte avant de sortir. */
+function Pocket({ s }: { s: GameState }) {
+  const stash = Math.floor(s.finance.dirty), on = Math.floor(s.player.cash), all = stash + on;
+  const [want, setWant] = useState<number | null>(null);
+  const value = Math.min(all, want ?? on), delta = value - on;
+  if (!all) return null;
+  const command = { type: 'move_cash', amount: delta || 1 } as const;
+  return (
+    <div class="reglette">
+      <span>Sur toi en sortant</span><b class="chiffre sale">{money(value)}</b>
+      <input class="somme" type="range" min={0} max={all} step={Math.max(1, Math.min(10, all))} value={value} aria-label="Argent sale à emporter"
+        style={{ '--part': `${(value / all) * 100}%` }} onInput={(e) => setWant(Number(e.currentTarget.value))}
+        onChange={() => { if (delta) { store.sound('clic'); store.dispatch(command); } setWant(null); }} />
+      <small>Perdu si tu tombes ou si on t'arrête.{whyNot(s, command) && delta !== 0 ? ` ${whyNot(s, command)}.` : ''}</small>
+    </div>
+  );
+}
+function Laundry({ s }: { s: GameState }) {
+  if (!s.unlocks.includes('blanchiment')) return <p class="doux">Un business ou un bien loué fait passer l'argent sale pour une recette. {unlockHint('blanchiment')}.</p>;
+  const sources = launderSources(s), day = sources.reduce((n, x) => n + (x.frozen ? 0 : x.daily), 0);
+  if (!sources.length) return <p class="doux">Il te faut un business dans une rue à toi, ou un bien loué.</p>;
+  return (
+    <>
+      <p class="pied-note">Chaque nuit à minuit, {pct(FINANCE.launder.commission)} de la somme est perdu en route. Au-dessus de la limite sûre, le soupçon monte.</p>
+      {sources.map((x) => <Source key={x.id} s={s} x={x} />)}
+      {day > 0 && <p class="ligne"><span class="doux">Cette nuit</span><span class="argents"><span class="sale">−{money(Math.min(day, s.finance.dirty))}</span><span class="propre">+{money(Math.min(day, s.finance.dirty) * (1 - FINANCE.launder.commission))}</span></span></p>}
+    </>
+  );
+}
+/** La réglette va au double de la limite sûre : dépasser reste un choix. */
+const REACH = 2, STEP = 10;
+function Source({ s, x }: { s: GameState; x: LaunderSource }) {
+  const [draft, setDraft] = useState<number | null>(null);
+  const value = draft ?? x.daily, top = Math.max(STEP, Math.ceil((x.capacity * REACH) / STEP) * STEP, x.daily), over = value > x.capacity;
+  const why = whyNot(s, { type: 'set_laundering', sourceId: x.id, daily: value });
+  return (
+    <div class="reglette">
+      <span>{sourceName(x.id)}</span><b class={`chiffre ${over ? 'trop' : 'sale'}`}>{money(value)} par jour</b>
+      <input class={`somme ${over ? 'trop' : ''}`} type="range" min={0} max={top} step={STEP} value={value} disabled={x.frozen} aria-label={`Argent blanchi, ${sourceName(x.id)}`}
+        style={{ '--part': `${(value / top) * 100}%` }} onInput={(e) => setDraft(Number(e.currentTarget.value))}
+        onChange={() => { if (value !== x.daily) { store.sound('clic'); store.dispatch({ type: 'set_laundering', sourceId: x.id, daily: value }); } setDraft(null); }} />
+      <small class={over || x.frozen ? 'trop' : ''}>{x.frozen ? 'Gelé par le fisc' : why ?? (over ? `Soupçon +${Math.round((value - x.capacity) * FINANCE.suspicion.perExcess)} par jour. Limite sûre : ${money(x.capacity)}` : `Limite sûre : ${money(x.capacity)}`)}</small>
+    </div>
+  );
+}
+/** Le soupçon et ses trois étapes, avec ce qui se passe à chacune. */
+function Tax({ s }: { s: GameState }) {
+  const { suspicion, stage, until, targetId, lawyerUntil } = s.finance, d = FINANCE.suspicion, now = s.time.now;
+  const steps = [[d.controleAt, 'Contrôle'], [d.gelAt, 'Gel'], [d.saisieAt, 'Saisie']] as const;
+  const left = until > now ? <> dans <b class="chiffre">{clock(until - now)}</b></> : null, name = targetId ? sourceName(targetId) : 'Un bien';
+  return (
+    <>
+      <h3>Soupçon du fisc <span class="chiffre">{Math.round(suspicion)}</span></h3>
+      <div class="seuils" role="meter" aria-label="Soupçon" aria-valuenow={Math.round(suspicion)} aria-valuemin={0} aria-valuemax={100}>
+        <i style={{ width: `${suspicion}%` }} />{steps.map(([at, label]) => <span key={label} class={suspicion >= at ? 'passe' : ''} style={{ left: `${at}%` }}><small>{label}</small></span>)}
+      </div>
+      <p class={stage === 'calme' ? 'doux' : 'moins'}>{stage === 'calme' ? `${STAGES.calme}.`
+        : stage === 'controle' ? (left ? <>Contrôle : amende de {pct(d.fine)} de l'argent propre{left}, sauf si le soupçon retombe sous {d.controleAt}.</> : <>Contrôle : redescends sous {d.controleAt} pour qu'il s'arrête.</>)
+        : stage === 'gel' ? <>{name} : gelé, ne rapporte plus. Redescends sous {d.gelAt}{suspicion >= d.saisieAt && left ? <>, ou c'est la saisie{left}</> : ''}.</>
+        : <>{name} : saisi{left}, sauf si le soupçon retombe ou si un avocat te défend.</>}</p>
+      <p class="pied-note">{lawyerUntil > now ? <>Ton avocat travaille encore <b class="chiffre">{clock(lawyerUntil - now)}</b>.</> : s.unlocks.includes('avocat') ? 'Un avocat le fait retomber bien plus vite : son bureau est sur la carte.' : `Un avocat le fera retomber plus vite. ${unlockHint('avocat')}.`}</p>
+    </>
+  );
+}
+export const moneyAlert = (s: GameState): number => (s.finance.stage === 'calme' ? 0 : 1);

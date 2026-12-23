@@ -8,20 +8,21 @@
  */
 import { warmPaths } from './plan';
 import { TRAFFIC, VEHICLES } from '../../data';
+import { placeForReturn } from '../property/places';
 import { angleDelta, clamp, distance, isActive, plateOf } from '../query';
 import type {
   EntityId, GameState, MissionState, Order, Pose, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
   Vec2, Vehicle, VehicleId,
 } from '../types';
 import { checkBoard, makeVehicle, park, seat, sit, stepExits, takeWheel } from './boarding';
-import { driverOf, hasCrew, isParked, outOfOrder, shapeOf, unitIn, vm } from './common';
+import { driverOf, hasCrew, isBought, isParked, outOfOrder, shapeOf, spillTrunk, unitIn, vm } from './common';
 import { runOver, smash, stepBurning } from './damage';
 import { clearDrive, readOrder, stepDriven } from './drive';
 import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
 
 export { lightAt } from './lights';
 export { damageVehicle } from './damage';
-export { byWheel, emptyVehicle, execBoard } from './boarding';
+export { byWheel, emptyVehicle, execBoard, pullOut } from './boarding';
 export { bodyDistance } from './common';
 
 export function newTraffic(): TrafficState {
@@ -35,6 +36,9 @@ function refresh(ctx: SimContext): void {
   if ((traffic.memo.sortie ?? null) === id) return;
   // Une sauvegarde d'avant la circulation : sa sortie est déjà commencée, mais il n'y a rien à vider.
   if (traffic.vehicles.length || traffic.takenObjects.length) traffic.gridVersion++;
+  // Achetée puis laissée en ville : elle retrouve son garage. Détruite, elle est perdue.
+  for (const v of traffic.vehicles) if (isBought(v)) storeVehicle(ctx, v);
+  for (const v of traffic.vehicles) spillTrunk(ctx, v);
   traffic.vehicles = [];
   traffic.takenObjects = [];
   traffic.memo = { sortie: id };
@@ -241,17 +245,18 @@ export function takeVehicle(ctx: SimContext, storedId: EntityId, at: Pose, crew:
   return null;
 }
 
-/** La toute première voiture volée ouvre le garage : elle y entre, même si la récompense n'est pas encore touchée. */
-const garageOpen = (s: GameState) => s.unlocks.includes('garage_planque') || s.milestones.premier_volant.status !== 'en_cours';
-
-/** Fin de sortie : range la voiture de l'équipe si le garage a de la place. Ses occupants en sont sortis. */
+/**
+ * Range la voiture de l'équipe à sa place, ou dans le premier garage libre. Ses occupants en sont sortis. Son numéro ne
+ * change pas : un corps dans le coffre y reste.
+ */
 export function storeVehicle(ctx: SimContext, v: Vehicle): StoredVehicle | null {
-  const { garage, traffic, mission } = ctx.state;
-  if (v.role !== 'equipe' || outOfOrder(v) || VEHICLES[v.model].heavy || !garageOpen(ctx.state) || garage.length >= TRAFFIC.garage.size) return null;
+  const { garage, traffic, mission } = ctx.state, bought = isBought(v);
+  if (v.role !== 'equipe' || outOfOrder(v) || VEHICLES[v.model].heavy) return null;
+  const place = placeForReturn(ctx.state, vm(v).place ?? 'planque', bought);
+  if (!place) return null;
   const stored: StoredVehicle = {
     id: v.id, model: v.model, hp: v.hp, disguised: v.disguised, tint: v.tint,
-    origin: v.memo.achetee === true ? 'achetee' : 'volee', plate: plateOf(v.id),
-    place: typeof v.memo.place === 'string' ? v.memo.place : 'planque',
+    origin: bought ? 'achetee' : 'volee', plate: plateOf(v.id), place,
   };
   for (const id of v.seats) { const u = unitIn(mission, id); if (u) u.vehicleId = null; }
   traffic.vehicles = traffic.vehicles.filter((o) => o !== v);

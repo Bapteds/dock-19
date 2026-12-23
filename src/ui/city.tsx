@@ -178,7 +178,7 @@ function Local({ s, id }: { s: GameState; id: StreetId }) {
         <Button kind="plein" shortcut="Entrée" command={collect} why={whyNot(s, collect, { say: { inutile: 'Rien à récolter' } })}>
           Récolter {Object.values(ready).some((v) => v > 0) && <Amounts value={ready} />}
         </Button>
-        <Button command={upgrade} why={whyNot(s, upgrade, { cost })}>Améliorer {cost && <Amounts value={cost} have={s.resources} />}</Button>
+        <Button command={upgrade} why={whyNot(s, upgrade, { cost, clean: true })}>Améliorer {cost && <Amounts value={cost} have={s.resources} />}</Button>
       </Spot>
     );
   }
@@ -191,7 +191,7 @@ function Local({ s, id }: { s: GameState; id: StreetId }) {
         const cost = businessUpgradeCost(s, x);
         const command = { type: 'build_business', businessId: x, streetId: id } as const;
         return (
-          <Button key={x} kind={i ? 'simple' : 'plein'} shortcut={i ? undefined : 'Entrée'} command={command} why={whyNot(s, command, { cost, unlock: x })}
+          <Button key={x} kind={i ? 'simple' : 'plein'} shortcut={i ? undefined : 'Entrée'} command={command} why={whyNot(s, command, { cost, clean: true, unlock: x })}
             label={`Ouvrir : ${BUSINESS.types[x].name}, ${int(businessAt(s, x, 1).money)} $ par minute`}>
             {BUSINESS.types[x].name} {cost && <Amounts value={cost} have={s.resources} />}
           </Button>

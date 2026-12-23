@@ -1,0 +1,129 @@
+/** Corps des morts civils : posés, portés, cachés dans un coffre, puis découverts. Seul fichier à écrire dans `npc.bodies`. */
+import { NPC } from '../../data';
+import { walkersNear } from '../crowd';
+import { angleDelta, distance, headingTo, inRect, isActive, newId, streetAt } from '../query';
+import type { Body, EntityId, GameState, MissionState, SimContext, Unit, Vec2 } from '../types';
+import { lineOfSight, spawnEnemy } from '../world';
+import { num, type Scene } from './common';
+
+// Réglages techniques : ce qui se passe loin des yeux du joueur.
+/** Délai avant qu'on trouve un corps, en secondes : dans la rue, dans une maison, dans un coffre. */
+const FOUND_AFTER = { rue: [90, 240], maison: [360, 900], coffre: [1200, 2700] } as const;
+/** Le corps réapparaît à l'écran en dessous de cette distance ; `world` retire les morts au-delà de 35 m. */
+const STAGE = 30;
+/** Pas entre deux regards sur les corps. */
+export const BODY_TICKS = 10;
+const HALF_CONE = (NPC.vision.angleDeg * Math.PI) / 360;
+
+const due = (id: EntityId) => `corps_${id}`;
+/** Trouvé alors qu'on le portait : il reste dans la liste jusqu'à ce qu'il soit posé. */
+const known = (id: EntityId) => `corps_su_${id}`;
+
+function schedule(ctx: SimContext, body: Body): void {
+  const { npc, time } = ctx.state;
+  const [min, max] = FOUND_AFTER[body.vehicleId !== null ? 'coffre' : body.homeId !== null ? 'maison' : 'rue'];
+  npc.memo[due(body.id)] = time.now + ctx.rng.range(min, max);
+}
+function forget(state: GameState, body: Body): void {
+  const { npc } = state;
+  npc.bodies = npc.bodies.filter((b) => b !== body);
+  delete npc.memo[due(body.id)];
+  delete npc.memo[known(body.id)];
+}
+/** Découvert : `world` fait monter la recherche, `crowd` la peur et la réputation. */
+function found(ctx: SimContext, body: Body): void {
+  const { state } = ctx;
+  if (state.npc.memo[known(body.id)] !== true) ctx.emit({ type: 'body_found', bodyId: body.id, pos: { ...body.pos }, byPlayer: body.byPlayer });
+  if (state.player.bodyId === body.id) state.npc.memo[known(body.id)] = true;
+  else forget(state, body);
+}
+
+/** Un civil vient de mourir. `byPlayer` : de la main du personnage ou de l'un de ses hommes. */
+export function addBody(s: Scene, u: Unit, killerId: EntityId | null): void {
+  const { ctx, npc } = s;
+  if (npc.bodies.some((b) => b.unitId === u.id)) return;
+  const home = ctx.map.homes.find((h) => inRect(u.pos, h.interior));
+  const body: Body = {
+    id: newId(ctx.state), unitId: u.id, name: u.name, model: u.model, pos: { ...u.pos }, homeId: home?.id ?? null, vehicleId: null,
+    byPlayer: s.byId.get(killerId ?? -Infinity)?.faction === 'equipe', diedAt: s.now,
+  };
+  npc.bodies.push(body);
+  schedule(ctx, body);
+  // Au-delà, le plus ancien est trouvé.
+  while (npc.bodies.length > NPC.bodies.max) found(ctx, npc.bodies.find((b) => b.id !== ctx.state.player.bodyId) ?? body);
+}
+
+/** Seule façon de déplacer un corps, pour `player` : au sol, porté (`pos` suit) ou dans un coffre. */
+export function placeBody(ctx: SimContext, bodyId: EntityId, pos: Vec2, vehicleId: EntityId | null): void {
+  const { state, map } = ctx, { mission, npc } = state;
+  const body = npc.bodies.find((b) => b.id === bodyId);
+  if (!body) return;
+  const from = body.vehicleId;
+  body.pos = { ...pos };
+  body.vehicleId = vehicleId;
+  body.homeId = vehicleId === null ? (map.homes.find((h) => inRect(pos, h.interior))?.id ?? null) : null;
+  if (from !== vehicleId) schedule(ctx, body);
+  const unit = mission?.units.find((u) => u.id === body.unitId) ?? null;
+  if (vehicleId !== null) {
+    // Dans le coffre, il n'y a plus rien à montrer.
+    if (unit) unit.life = 'parti';
+    body.unitId = null;
+  } else if (unit) lay(unit, body);
+  else if (mission?.sortie) stage(ctx, mission, body);
+}
+
+function lay(unit: Unit, body: Body): void {
+  unit.pos.x = body.pos.x;
+  unit.pos.z = body.pos.z;
+}
+/** Redonne une forme à un corps dont l'unité n'existe plus : sorti d'un coffre, ou retrouvé après être parti loin. */
+function stage(ctx: SimContext, mission: MissionState, body: Body): void {
+  const u = spawnEnemy(ctx, mission, 'habitant', 'habitant', body.pos, null, body.pos, streetAt(ctx.map, body.pos));
+  Object.assign(u, { name: body.name, model: body.model, life: 'mort', action: 'mort', hp: 0, prevPos: { ...body.pos } });
+  lay(u, body);
+  body.unitId = u.id;
+}
+
+/** Qui, parmi les vivants, voit ce corps. Un gang n'appelle personne et l'équipe se tait. */
+export function finderOf(ctx: SimContext, mission: MissionState, body: Body): EntityId | null {
+  const { state, map } = ctx, { findRange } = NPC.bodies;
+  const looks = (p: Vec2, heading: number) => {
+    const gap = distance(p, body.pos);
+    return gap <= findRange && (gap <= NPC.vision.near || Math.abs(angleDelta(heading, headingTo(p, body.pos))) <= HALF_CONE)
+      && lineOfSight(state, map, p, body.pos);
+  };
+  for (const u of mission.units) {
+    if ((u.faction === 'civil' || u.faction === 'police') && isActive(u) && !state.npc.minds[u.id]?.asleep && looks(u.pos, u.heading)) return u.id;
+  }
+  return walkersNear(ctx, body.pos, findRange).find((w) => w.action !== 'cache' && looks(w.pos, w.heading))?.id ?? null;
+}
+
+/** Tous les `BODY_TICKS` pas. `mission` : sortie du personnage, null ailleurs. `onFound` prévient le témoin. */
+export function stepBodies(ctx: SimContext, mission: MissionState | null, onFound: (finder: EntityId, body: Body) => void): void {
+  const { state } = ctx, { npc, player, homes } = state;
+  for (const body of [...npc.bodies]) {
+    const unit = mission?.units.find((u) => u.id === body.unitId && u.life === 'mort') ?? null;
+    if (!unit) body.unitId = null;
+    const carried = player.bodyId === body.id;
+    if (npc.memo[known(body.id)] === true && !carried) { forget(state, body); continue; }
+    if (body.vehicleId !== null) {
+      // Rangée au garage, personne n'ouvre la voiture.
+      if (state.garage.some((v) => v.id === body.vehicleId)) { npc.memo[due(body.id)] = num(npc.memo, due(body.id)) + BODY_TICKS * ctx.dt; continue; }
+      const car = state.traffic.vehicles.find((v) => v.id === body.vehicleId);
+      if (car) body.pos = { ...car.pos };
+    } else if (mission) {
+      const open = body.homeId === null || (homes.active?.homeId === body.homeId && homes.active.enteredBy !== null);
+      const near = mission.units.some((u) => u.faction === 'equipe' && isActive(u) && distance(u.pos, body.pos) < STAGE);
+      if (open && near) {
+        if (!unit) stage(ctx, mission, body);
+        const finder = finderOf(ctx, mission, body);
+        if (finder !== null) {
+          onFound(finder, body);
+          found(ctx, body);
+        }
+        continue;
+      }
+    }
+    if (!carried && state.time.now >= num(npc.memo, due(body.id), Infinity)) found(ctx, body);
+  }
+}

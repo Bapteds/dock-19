@@ -2,6 +2,7 @@
 import { CITY, ENEMIES } from '../../data';
 import { noCost, unitById } from '../query';
 import type { EntityId, MissionState, SimContext } from '../types';
+import { addDirty } from './finance';
 import { gain } from './resources';
 
 /** Voitures déjà comptées pendant cette sortie, reconstruites depuis l'état après un chargement. */
@@ -36,7 +37,8 @@ export function stepTown(ctx: SimContext): void {
         if (!e.success) break;
         stats.evenements_saisis++;
         const { money, influence } = CITY.events.types[e.kind];
-        gain(ctx, { ...noCost(), money, influence }, 'mission');
+        addDirty(ctx, money, 'coup');
+        gain(ctx, { ...noCost(), influence }, 'mission');
         const recruit = state.city.events.find((o) => o.id === e.eventId)?.recruit;
         if (recruit && !state.recruits.some((r) => r.man.id === recruit.man.id)) state.recruits.push(recruit);
         break;

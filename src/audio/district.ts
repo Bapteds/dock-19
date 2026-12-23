@@ -12,16 +12,22 @@ const BLEND = 2;
 const WATER_RANGE = 60;
 const CLUB_RANGE = 75;
 
-interface Far { sound: SoundId; weight: number; gain: number; cutoff: number }
+/** `day` : poids de jour, au lieu de `weight` la nuit. */
+interface Far { sound: SoundId; weight: number; day: number; gain: number; cutoff: number }
 const FAR: Record<DistrictId, { every: [number, number]; sounds: Far[] }> = {
   banlieue: { every: [14, 34], sounds: [
-    { sound: 'aboiement', weight: 5, gain: 0.45, cutoff: 1500 }, { sound: 'volet', weight: 3, gain: 0.7, cutoff: 3000 }, { sound: 'train', weight: 2, gain: 0.8, cutoff: 1800 },
+    { sound: 'aboiement', weight: 5, day: 2, gain: 0.45, cutoff: 1500 }, { sound: 'volet', weight: 3, day: 2, gain: 0.7, cutoff: 3000 },
+    { sound: 'train', weight: 2, day: 2, gain: 0.8, cutoff: 1800 },
+    { sound: 'moineaux', weight: 0, day: 5, gain: 0.8, cutoff: 9000 }, { sound: 'pigeon', weight: 0, day: 3, gain: 0.7, cutoff: 3000 }, { sound: 'marteau', weight: 0, day: 1, gain: 0.5, cutoff: 2200 },
   ] },
   port: { every: [9, 24], sounds: [
-    { sound: 'conteneur', weight: 4, gain: 0.55, cutoff: 1600 }, { sound: 'grincement', weight: 4, gain: 0.6, cutoff: 2600 }, { sound: 'corne_brume', weight: 2, gain: 0.55, cutoff: 1100 },
+    { sound: 'conteneur', weight: 4, day: 5, gain: 0.55, cutoff: 1600 }, { sound: 'grincement', weight: 4, day: 4, gain: 0.6, cutoff: 2600 },
+    { sound: 'corne_brume', weight: 2, day: 1, gain: 0.55, cutoff: 1100 }, { sound: 'recul', weight: 0, day: 3, gain: 0.7, cutoff: 2400 },
   ] },
   centre: { every: [8, 20], sounds: [
-    { sound: 'klaxon_court', weight: 5, gain: 0.22, cutoff: 1000 }, { sound: 'klaxon_double', weight: 2, gain: 0.2, cutoff: 900 }, { sound: 'interpellation', weight: 3, gain: 0.6, cutoff: 2200 },
+    { sound: 'klaxon_court', weight: 5, day: 5, gain: 0.22, cutoff: 1000 }, { sound: 'klaxon_double', weight: 2, day: 3, gain: 0.2, cutoff: 900 },
+    { sound: 'interpellation', weight: 3, day: 3, gain: 0.6, cutoff: 2200 }, { sound: 'pigeon', weight: 0, day: 3, gain: 0.6, cutoff: 3000 },
+    { sound: 'marteau', weight: 0, day: 3, gain: 0.55, cutoff: 2200 }, { sound: 'recul', weight: 0, day: 2, gain: 0.55, cutoff: 2000 },
   ] },
 };
 
@@ -40,8 +46,8 @@ export class Districts {
     this.club = new LoopVoice(engine, 'club', engine.ambience, 0.3);
   }
 
-  /** `fog` de 0 à 1 : la corne de brume revient plus souvent. `quiet` : ni combat ni pause, les lointains ont leur place. */
-  update(dt: number, frame: Frame | null, listener: Vec2, indoor: boolean, fog: number, quiet: boolean): void {
+  /** `fog` de 0 à 1 : la corne de brume revient plus souvent. `light` de 0 à 1 : jour. `quiet` : ni combat ni pause, les lointains ont leur place. */
+  update(dt: number, frame: Frame | null, listener: Vec2, indoor: boolean, fog: number, light: number, quiet: boolean): void {
     const here = frame ? districtAt(frame.map, listener) : null;
     const k = 1 - Math.exp(-dt / BLEND);
     const cutoff = indoor ? 700 : 20000;
@@ -59,7 +65,7 @@ export class Districts {
     if (this.farIn > 0) return;
     const { every, sounds } = FAR[here];
     this.farIn = rand(...every);
-    const weigh = (f: Far) => f.weight * (f.sound === 'corne_brume' ? 1 + 4 * fog : 1);
+    const weigh = (f: Far) => (f.weight + (f.day - f.weight) * light) * (f.sound === 'corne_brume' ? 1 + 4 * fog : 1);
     let roll = rand(0, sounds.reduce((sum, f) => sum + weigh(f), 0));
     const far = sounds.find((f) => (roll -= weigh(f)) <= 0) ?? sounds[0]!;
     this.engine.play(far.sound, {

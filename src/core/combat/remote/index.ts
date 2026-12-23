@@ -1,23 +1,172 @@
 /**
  * Missions à distance. Propriétaire : dev-combat. Seul module à écrire dans `state.remote`.
- * Loin du joueur : un calcul court par seconde. Sur place : de vraies `Unit` dans `state.mission`. Règles du passage de
- * l'un à l'autre : docs/V3-CONSIGNES.md, « dev-combat ».
+ * Loin du joueur : un calcul court par seconde (`plan.ts`). Sur place : de vraies `Unit` dans `state.mission` (`live.ts`).
+ * `forecast.ts` : refus et prévision. Règles du passage de l'un à l'autre : docs/V3-CONSIGNES.md, « dev-combat ».
  */
-import type { Forecast, GameState, RejectReason, RemoteCommand, RemotePlan, RemoteState, SimContext } from '../../types';
+import { REMOTE } from '../../../data';
+import { addDirty, addItem, rollLoot } from '../../economy';
+import { clamp, manById, newId } from '../../query';
+import {
+  TICK_DT,
+  type Forecast, type GameState, type RejectReason, type RemoteCommand, type RemoteMission, type RemotePlan, type RemoteState, type SimContext,
+} from '../../types';
+import { addHeat, remotePlace } from '../../world';
+import { actionTime, baseFor, checkPlan, forecastOf, isSpent, startHealth, travelTime } from './forecast';
+import { closeLive, stepLive, tryLive } from './live';
+import { begin, momentOf, moneyOf, planOf, rngOf } from './plan';
+
+export { isRemoteUnit } from './live';
+export { teamFates, type TeamFate } from './plan';
+
+/** Missions finies gardées pour l'écran d'équipe (contrat de `RemoteState`). */
+const HISTORY = 10;
+/** Un calcul par seconde de jeu. */
+const PERIOD = Math.round(1 / TICK_DT);
 
 export function newRemote(): RemoteState {
   return { missions: [], history: [] };
 }
-/** Un pas, après `combat`. Tourne en planque, en ville et, toujours simplifié, pendant une mission du menu. */
-export function stepRemote(_ctx: SimContext): void {}
-
 /** Prévision affichée avant l'envoi. Pure et sans tirage. null si le plan est refusé. */
-export function forecast(_state: GameState, _plan: RemotePlan): Forecast | null {
+export function forecast(state: GameState, plan: RemotePlan): Forecast | null {
+  return checkPlan(state, plan) ? null : forecastOf(state, plan);
+}
+
+// ---------------------------------------------------------------------------
+// Un pas
+// ---------------------------------------------------------------------------
+
+/** Après `combat`. Tourne en planque, en ville et, toujours simplifié, pendant une mission du menu. */
+export function stepRemote(ctx: SimContext): void {
+  const { remote, time } = ctx.state;
+  if (!remote.missions.length) return;
+  if (remote.missions.some((r) => r.memo.fini === true)) remote.missions = remote.missions.filter((r) => r.memo.fini !== true);
+  for (const r of remote.missions) {
+    if (r.live) {
+      const end = stepLive(ctx, r);
+      if (end) finishAction(ctx, r, end === 'reussite');
+    }
+    if (time.tick % PERIOD === 0) stepOne(ctx, r);
+  }
+}
+
+function setPhase(ctx: SimContext, r: RemoteMission, phase: RemoteMission['phase'], duration: number): void {
+  r.phase = phase;
+  r.phaseStartedAt = ctx.state.time.now;
+  r.phaseEndsAt = ctx.state.time.now + duration;
+}
+
+function stepOne(ctx: SimContext, r: RemoteMission): void {
+  const { now } = ctx.state.time, over = now >= r.phaseEndsAt;
+  const site = remotePlace(r.target)!.pos;
+  if (r.phase === 'trajet') {
+    walk(r, r.from, site, now);
+    if (!over) return;
+    setPhase(ctx, r, 'action', actionTime(r));
+    begin(r, now);
+    return;
+  }
+  if (r.phase !== 'action') {
+    if (over) finish(ctx, r);
+    // Tant que des hommes se retirent sous les yeux du joueur, la carte montre encore le lieu.
+    else if (!r.live) walk(r, { x: Number(r.memo.departX), z: Number(r.memo.departZ) }, r.from, now);
+    return;
+  }
+  if (!r.live) tryLive(ctx, r);
+  if (r.memo.feu === true) return; // les unités décident
+  const plan = planOf(r), moment = momentOf(r, now, plan);
+  r.progress = moment.progress;
+  r.opposition = moment.opposition;
+  r.health = moment.health;
+  for (const i of moment.dead) r.memo[`mort_${i}`] = true;
+  if (!plan.won && !r.alert && now >= r.phaseEndsAt - REMOTE.alertTime) {
+    r.alert = { at: now, until: r.phaseEndsAt };
+    ctx.emit({ type: 'team_alert', missionId: r.id, until: r.alert.until, pos: { ...r.pos } });
+  }
+  if (over) finishAction(ctx, r, plan.won);
+}
+
+function walk(r: RemoteMission, from: { x: number; z: number }, to: { x: number; z: number }, now: number): void {
+  const t = r.phaseEndsAt > r.phaseStartedAt ? clamp((now - r.phaseStartedAt) / (r.phaseEndsAt - r.phaseStartedAt), 0, 1) : 1;
+  r.pos = { x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t };
+}
+
+/** Ils repartent d'où ils sont. En temps réel, ils s'éloignent d'abord à pied sous les yeux du joueur. */
+function headBack(ctx: SimContext, r: RemoteMission, phase: 'retour' | 'rappel'): void {
+  r.memo.departX = r.pos.x;
+  r.memo.departZ = r.pos.z;
+  r.memo.feu = false;
+  r.alert = null;
+  setPhase(ctx, r, phase, travelTime(r.pos, r.from));
+}
+
+function finishAction(ctx: SimContext, r: RemoteMission, won: boolean): void {
+  r.outcome = won ? 'reussite' : 'echec';
+  r.progress = won ? 1 : r.progress;
+  if (won) {
+    r.opposition = 0;
+    // Le joueur est passé avant eux : il ne reste rien à prendre.
+    r.loot.money = r.kind !== 'surveiller' && isSpent(ctx.state, r.target) ? 0 : moneyOf(r);
+    // Une rue prise laisse sa réserve : seulement les objets, l'argent est celui annoncé.
+    if (r.kind === 'attaquer') r.loot.items = rollLoot({ ...ctx, rng: rngOf(r, 'butin') }, 'caisse').items;
+  }
+  headBack(ctx, r, 'retour');
+}
+
+/** De retour : on règle. La mission reste un pas dans la liste, `world` et `economy` la lisent avec `team_done`. */
+function finish(ctx: SimContext, r: RemoteMission): void {
+  const { state } = ctx, outcome = r.outcome!;
+  if (r.live) closeLive(ctx, r);
+  // Parti déjà blessé : on ne compte que ce qui lui est arrivé là-bas.
+  r.health = r.health.map((h, i) => h / Number(r.memo[`depart_${i}`]));
+  const lost = r.manIds.flatMap((id, i) => (r.memo[`mort_${i}`] === true ? [manById(state, id)?.name ?? ''] : [])).filter(Boolean);
+  const { money, items } = r.loot;
+  // À la planque, même si le joueur est en ville. La part des hommes : `economy/teams.ts`.
+  if (money) addDirty(ctx, money, 'coup', true);
+  for (const item of items) addItem(ctx, item);
+  // Jouée sous les yeux du joueur, la scène a déjà fait son bruit. Rappelés avant d'agir, ils n'en ont fait aucun.
+  if (r.memo.vu !== true && r.memo.t0 !== undefined) addHeat(ctx, r.forecast.heat * r.progress, 'mission');
+  r.memo.fini = true;
+  state.remote.history = [...state.remote.history, { kind: r.kind, target: { ...r.target }, outcome, money, endedAt: state.time.now, lost }].slice(-HISTORY);
+  ctx.emit({ type: 'team_done', missionId: r.id, kind: r.kind, outcome, money, lost });
+}
+
+// ---------------------------------------------------------------------------
+// Commandes
+// ---------------------------------------------------------------------------
+
+export function checkRemoteCommand(state: GameState, command: RemoteCommand): RejectReason | null {
+  if (command.type === 'send_team') return checkPlan(state, command.plan);
+  const r = state.remote.missions.find((m) => m.id === command.missionId);
+  return !r ? 'introuvable' : r.phase === 'trajet' || r.phase === 'action' ? null : 'inutile';
+}
+
+export function applyRemoteCommand(ctx: SimContext, command: RemoteCommand): RejectReason | null {
+  const { state } = ctx, reason = checkRemoteCommand(state, command);
+  if (reason) return reason;
+  if (command.type === 'send_team') {
+    send(ctx, command.plan);
+    return null;
+  }
+  const r = state.remote.missions.find((m) => m.id === command.missionId)!;
+  r.outcome = 'rappel';
+  headBack(ctx, r, 'rappel');
   return null;
 }
-export function checkRemoteCommand(_state: GameState, _command: RemoteCommand): RejectReason | null {
-  return 'pas_encore_disponible';
+
+function send(ctx: SimContext, plan: RemotePlan): void {
+  const { state } = ctx, { now } = state.time;
+  const to = remotePlace(plan.target)!.pos, from = baseFor(state, to), known = forecastOf(state, plan);
+  const health = plan.manIds.map((id) => startHealth(state, id));
+  const r: RemoteMission = {
+    kind: plan.kind, target: { ...plan.target }, manIds: [...plan.manIds], stance: plan.stance,
+    id: newId(state), phase: 'trajet', startedAt: now, phaseStartedAt: now, phaseEndsAt: now + travelTime(from, to), forecast: known,
+    pos: { ...from }, from, progress: 0, opposition: 1, health, alert: null, live: false, unitIds: [],
+    loot: { money: 0, materials: 0, items: [] }, goods: [], outcome: null,
+    memo: { graine: ctx.rng.int(1, MAX_SEED), chance: known.chance },
+  };
+  health.forEach((h, i) => { r.memo[`depart_${i}`] = h; });
+  state.remote.missions.push(r);
+  ctx.emit({ type: 'team_sent', missionId: r.id, kind: r.kind, duration: known.duration });
 }
-export function applyRemoteCommand(ctx: SimContext, command: RemoteCommand): RejectReason | null {
-  return checkRemoteCommand(ctx.state, command);
-}
+/** Technique : un entier signé positif. */
+const MAX_SEED = 0x7fffffff;

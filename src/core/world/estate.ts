@@ -63,8 +63,13 @@ function front(b: BuildingPlacement, ahead: number, aside = 0): Vec2 {
   return { x: cx + w / 2 + f.x * (w / 2 + ahead) + f.z * aside, z: cz + d / 2 + f.z * (d / 2 + ahead) - f.x * aside };
 }
 
+/** Bâtiments à acheter comme villas : leur propre modèle, de même emprise que l'immeuble du Centre qu'il remplace. */
+const VILLAS = PROPERTIES.filter(([kind]) => kind === 'villa').map(([, id]) => id);
+
+/** Donne aussi leur modèle aux villas : `asset` change, jamais l'ordre ni la place des bâtiments. */
 export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 'services'> {
   const byId = new Map(map.buildings.map((b) => [b.id, b]));
+  for (const id of VILLAS) byId.get(id)!.asset = 'villa';
   const get = (id: string): BuildingPlacement => {
     const b = byId.get(id);
     if (!b) throw new Error(`Bâtiment absent de la carte : ${id}`);

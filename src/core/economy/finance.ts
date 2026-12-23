@@ -1,16 +1,25 @@
 /**
  * Argent sale, blanchiment, soupçon, receleurs. Propriétaire : dev-economie. Seul fichier à écrire dans `state.finance`
- * et dans `player.cash`. Travail à faire : docs/V3-CONSIGNES.md.
+ * et dans `player.cash`. Le blanchiment n'est qu'un curseur : une somme par jour et par source, moins une commission.
  */
-import { FINANCE } from '../../data';
-import { canAfford } from '../query';
-import { takeGoods } from '../player/bag';
+import { CLOCK, ESTATE, FINANCE, GOODS, MISSIONS, PLAYER } from '../../data';
+import { clockOf } from '../city/clock';
+import { giveSupply, hasSupply, takeGoods } from '../player/bag';
+import { launderCapacity as propertyCapacity, seizeProperty } from '../property';
+import { canAfford, clamp, distance, isActive, isAway, noCost } from '../query';
+import { createRng, seedRng } from '../rng';
 import {
-  FENCE_IDS,
-  type Cost, type EventOf, type FenceId, type FenceState, type FinanceCommand, type FinanceState, type GameState, type Purse,
-  type RejectReason, type SimContext,
+  BUSINESS_IDS, FENCE_IDS, PLAYER_ID,
+  type BusinessId, type Cost, type EventOf, type FenceId, type FenceState, type FinanceCommand, type FinanceState,
+  type GameState, type Good, type GoodFamily, type Purse, type RejectReason, type ServiceDef, type ServiceKind, type SimContext,
 } from '../types';
-import { pay } from './resources';
+import { CITY } from '../world/city';
+import { addHeat } from '../world/police';
+import { gain, pay } from './resources';
+
+type DirtyCause = EventOf<'dirty_changed'>['cause'];
+
+const money = (amount: number): Cost => ({ ...noCost(), money: amount });
 
 export function newFinance(): FinanceState {
   return {
@@ -21,17 +30,27 @@ export function newFinance(): FinanceState {
   };
 }
 
+// ---------------------------------------------------------------------------
+// Les deux bourses
+// ---------------------------------------------------------------------------
+
 /** Argent sale disponible : celui de la planque, et celui sur lui quand il est en ville. */
 export function dirtyOf(state: GameState): number {
   return state.finance.dirty + state.player.cash;
 }
-/** Seule façon de gagner ou perdre de l'argent sale. En ville, ses poches d'abord. */
-export function addDirty(ctx: SimContext, amount: number, cause: EventOf<'dirty_changed'>['cause']): void {
+/**
+ * Seule façon de gagner ou perdre de l'argent sale. En ville, ses poches d'abord. `toHideout` : gagné loin de lui et rapporté
+ * droit à la planque, par une équipe envoyée depuis la carte. Ni dans ses poches, ni partagé avec ceux qui le suivent.
+ */
+export function addDirty(ctx: SimContext, amount: number, cause: DirtyCause, toHideout = false): void {
   const { finance, player, mission } = ctx.state;
   if (!amount) return;
   if (amount > 0) {
     if (cause === 'coup' || cause === 'vente') ctx.state.stats.argent_sale_gagne += amount;
-    if (mission?.sortie?.player) player.cash += amount; else finance.dirty += amount;
+    if (mission?.sortie?.player && !toHideout) {
+      player.cash += amount;
+      if (cause === 'coup') noteShare(ctx.state, amount);
+    } else finance.dirty += amount;
   } else {
     const pocket = Math.min(player.cash, -amount);
     player.cash -= pocket;
@@ -39,34 +58,370 @@ export function addDirty(ctx: SimContext, amount: number, cause: EventOf<'dirty_
   }
   ctx.emit({ type: 'dirty_changed', delta: amount, cause });
 }
-/** Retour à la planque : l'argent et le sac dans la cachette. Pour `player.settlePlayer`. */
+/** Petits revenus continus, sans événement : les commerçants qui paient chaque minute. Toujours à la planque. */
+export function creditDirty(state: GameState, amount: number): void {
+  state.finance.dirty += amount;
+  state.stats.argent_sale_gagne += amount;
+}
+/** De la cachette seulement, sans toucher à ses poches, et jamais plus qu'elle ne contient. */
+export function takeStash(ctx: SimContext, wanted: number, cause: DirtyCause): void {
+  const { finance } = ctx.state, amount = Math.min(wanted, Math.floor(finance.dirty));
+  if (amount <= 0) return;
+  finance.dirty -= amount;
+  ctx.emit({ type: 'dirty_changed', delta: -amount, cause });
+}
+
+/**
+ * Chaque homme présent au moment du coup touche sa part, payée au retour. Le total dû attend dans le brouillon du bilan
+ * (`report.loot.money`), qui n'est jamais montré après une sortie du personnage et survit à une sauvegarde.
+ */
+function noteShare(state: GameState, amount: number): void {
+  const present = state.mission?.units.filter((u) => u.faction === 'equipe' && u.manId !== null && u.manId !== PLAYER_ID && isActive(u) && !isAway(state, u.manId));
+  if (state.report && present) state.report.loot.money += amount * PLAYER.share.perFollower * present.length;
+}
+/** Retour à la planque : la part des hommes, puis l'argent et le sac dans la cachette. Pour `player.settlePlayer`. */
 export function depositHaul(ctx: SimContext): { cash: number; goods: number } {
-  const { finance, player } = ctx.state, { cash } = player;
-  player.cash = 0;
-  finance.dirty += cash;
-  if (cash) ctx.emit({ type: 'dirty_changed', delta: 0, cause: 'transfert' });
+  const { finance, player, report } = ctx.state;
+  if (report) {
+    // Ce qui a été dépensé ou perdu en route ne se partage plus.
+    addDirty(ctx, -Math.min(Math.floor(player.cash), Math.round(report.loot.money)), 'part');
+    report.loot.money = 0;
+  }
+  const cash = emptyPockets(ctx);
   const goods = takeGoods(ctx, player.bag.map((g) => g.id));
   finance.goods.push(...goods);
   return { cash, goods: goods.length };
 }
+/** Ses poches dans la cachette. Rend la somme. */
+export function emptyPockets(ctx: SimContext): number {
+  const { finance, player } = ctx.state, { cash } = player;
+  player.cash = 0;
+  finance.dirty += cash;
+  if (cash) ctx.emit({ type: 'dirty_changed', delta: 0, cause: 'transfert' });
+  return cash;
+}
+
+/** Ce que l'argent sale paie dans ce prix, en dollars entiers. */
+function dirtyPart(state: GameState, cost: Cost, purse: Purse): number {
+  return purse === 'libre' ? Math.min(cost.money, Math.floor(dirtyOf(state))) : 0;
+}
 /** `libre` : l'argent sale d'abord, le propre complète. Sans argent sale, c'est exactement `canAfford` de la V2. */
 export function canPay(state: GameState, cost: Cost, purse: Purse): boolean {
-  const dirty = purse === 'libre' ? Math.min(cost.money, dirtyOf(state)) : 0;
-  return canAfford(state, { ...cost, money: cost.money - dirty });
+  return canAfford(state, { ...cost, money: cost.money - dirtyPart(state, cost, purse) });
 }
 export function payFrom(ctx: SimContext, cost: Cost, purse: Purse, cause: EventOf<'resources_changed'>['cause']): boolean {
   if (!canPay(ctx.state, cost, purse)) return false;
-  const dirty = purse === 'libre' ? Math.min(cost.money, dirtyOf(ctx.state)) : 0;
-  if (dirty) addDirty(ctx, -dirty, 'achat');
+  const dirty = dirtyPart(ctx.state, cost, purse);
+  if (dirty) addDirty(ctx, -dirty, cause === 'salaires' ? 'salaires' : 'achat');
   return pay(ctx, { ...cost, money: cost.money - dirty }, cause);
 }
-
-/** Un pas, dans `stepEconomy` : blanchiment du jour, soupçon, goûts et prix des receleurs. */
-export function stepFinance(_ctx: SimContext): void {}
-
-export function checkFinanceCommand(_state: GameState, _command: FinanceCommand): RejectReason | null {
-  return 'pas_encore_disponible';
+/** Raison à afficher, ou null si ça passe. `argent_propre` : il a la somme, mais elle est sale. */
+export function priceReason(state: GameState, cost: Cost, purse: Purse): RejectReason | null {
+  if (canPay(state, cost, purse)) return null;
+  return purse === 'propre' && canPay(state, cost, 'libre') ? 'argent_propre' : 'trop_cher';
 }
+
+// ---------------------------------------------------------------------------
+// Blanchiment
+// ---------------------------------------------------------------------------
+
+export interface LaunderSource {
+  /** `BusinessId` ou `PropertyDef.id`. */
+  id: string;
+  /** Argent sale par jour sans éveiller de soupçon. */
+  capacity: number;
+  daily: number;
+  done: number;
+  frozen: boolean;
+}
+const isBusiness = (id: string): id is BusinessId => (BUSINESS_IDS as readonly string[]).includes(id);
+
+/** Bien ou business gelé : il ne rapporte plus et ne blanchit plus. */
+export function isFrozen({ finance }: GameState, id: string): boolean {
+  return finance.targetId === id && (finance.stage === 'gel' || finance.stage === 'saisie');
+}
+/** Limite sûre d'une source, par jour. 0 si elle n'existe pas, n'est pas à lui ou n'est pas louée. */
+export function launderLimit(state: GameState, id: string): number {
+  if (!isBusiness(id)) return state.estate.list[id] ? Math.max(0, Math.round(propertyCapacity(state, id))) : 0;
+  const { level, streetId } = state.businesses[id];
+  if (level === 0 || streetId === null || state.streets[streetId].owner !== 'joueur') return 0;
+  return Math.round(FINANCE.launder.business[id] * (1 + FINANCE.launder.businessPerLevel * (level - 1)));
+}
+/** Tout ce qui peut blanchir en ce moment, réglé ou non. Pour l'interface aussi. */
+export function launderSources(state: GameState): LaunderSource[] {
+  return [...BUSINESS_IDS, ...Object.keys(state.estate.list)].flatMap((id) => {
+    const frozen = isFrozen(state, id), capacity = launderLimit(state, id);
+    if (capacity <= 0 && !frozen) return [];
+    const { daily = 0, done = 0 } = state.finance.launder[id] ?? {};
+    return [{ id, capacity, daily, done, frozen }];
+  });
+}
+
+/** Minuit : chaque source passe sa somme. Tout le monde reste d'abord dans sa limite, le surplus vient après. */
+function launder(ctx: SimContext): void {
+  const { state } = ctx, { finance } = state;
+  for (const entry of Object.values(finance.launder)) entry.done = 0;
+  const sources = launderSources(state).filter((s) => s.daily > 0 && s.capacity > 0 && !s.frozen);
+  let left = Math.floor(finance.dirty);
+  const amounts = sources.map((s) => {
+    const amount = Math.min(s.daily, s.capacity, left);
+    left -= amount;
+    return amount;
+  });
+  // Jauge pleine : plus personne n'accepte rien. C'est la seule borne du surplus.
+  let room = Math.floor((100 - finance.suspicion) / FINANCE.suspicion.perExcess), excess = 0;
+  sources.forEach((s, i) => {
+    const extra = Math.min(s.daily - amounts[i], left, room);
+    amounts[i] += extra;
+    left -= extra;
+    room -= extra;
+    excess += extra;
+  });
+  sources.forEach(({ id }, i) => {
+    const dirty = amounts[i], clean = Math.round(dirty * (1 - FINANCE.launder.commission));
+    if (!dirty) return;
+    finance.launder[id].done = dirty;
+    state.stats.argent_blanchi += dirty;
+    takeStash(ctx, dirty, 'blanchiment');
+    gain(ctx, money(clean), 'blanchiment');
+    ctx.emit({ type: 'laundered', sourceId: id, dirty, clean });
+  });
+  if (excess) addSuspicion(ctx, excess * FINANCE.suspicion.perExcess);
+}
+
+// ---------------------------------------------------------------------------
+// Soupçon : contrôle, gel, saisie. Toujours dans cet ordre, une étape à la fois.
+// ---------------------------------------------------------------------------
+
+function tellSuspicion(ctx: SimContext, targetId = ctx.state.finance.targetId): void {
+  const { suspicion, stage } = ctx.state.finance;
+  ctx.emit({ type: 'suspicion_changed', suspicion, stage, targetId });
+}
+function addSuspicion(ctx: SimContext, amount: number): void {
+  const { finance } = ctx.state;
+  finance.suspicion = clamp(finance.suspicion + amount, 0, 100);
+  tellSuspicion(ctx);
+}
+/** `duration` 0 : l'étape dure tant que le soupçon ne redescend pas. */
+function setStage(ctx: SimContext, stage: FinanceState['stage'], duration: number, targetId: string | null): void {
+  Object.assign(ctx.state.finance, { stage, targetId, until: duration ? ctx.state.time.now + duration : 0 });
+  tellSuspicion(ctx);
+}
+/** La source la plus au-dessus de sa limite, sinon la plus réglée, sinon la plus grosse. */
+function pickTarget(state: GameState): string | null {
+  const [first] = launderSources(state).sort((a, b) =>
+    Math.max(0, b.daily - b.capacity) - Math.max(0, a.daily - a.capacity) || b.daily - a.daily || b.capacity - a.capacity);
+  return first?.id ?? null;
+}
+
+function stepSuspicion(ctx: SimContext): void {
+  const { state } = ctx, { finance } = state, { now } = state.time;
+  if (finance.suspicion <= 0 && finance.stage === 'calme') return;
+  const {
+    decayPerDay, lawyerPerDay, controleAt, gelAt, saisieAt, controleDuration, gelDuration, fine,
+  } = FINANCE.suspicion;
+  const defended = finance.lawyerUntil > now;
+  finance.suspicion = Math.max(0, finance.suspicion - (decayPerDay + (defended ? lawyerPerDay : 0)) * ctx.dt / CLOCK.dayLength);
+  const { suspicion } = finance, due = finance.until > 0 && now >= finance.until;
+  switch (finance.stage) {
+    case 'calme':
+      if (suspicion >= controleAt) setStage(ctx, 'controle', controleDuration, null);
+      return;
+    case 'controle':
+      if (suspicion < controleAt) setStage(ctx, 'calme', 0, null);
+      else if (due) {
+        // Une seule amende par contrôle, évitée si le soupçon est retombé à temps.
+        payFrom(ctx, money(Math.floor(state.resources.money * fine)), 'propre', 'amende');
+        finance.until = 0;
+      } else if (finance.until === 0 && suspicion >= gelAt) setStage(ctx, 'gel', gelDuration, pickTarget(state));
+      return;
+    case 'gel':
+      if (suspicion < gelAt) setStage(ctx, 'controle', 0, null);
+      else if (due && suspicion >= saisieAt) setStage(ctx, 'saisie', controleDuration, finance.targetId ?? pickTarget(state));
+      else if (due) setStage(ctx, 'gel', gelDuration, finance.targetId ?? pickTarget(state));
+      return;
+    case 'saisie':
+      if (suspicion < gelAt) setStage(ctx, 'controle', 0, null);
+      // Dernier recours : un avocat en poste à l'échéance fait revenir au gel.
+      else if (due && defended) setStage(ctx, 'gel', gelDuration, finance.targetId);
+      else if (due) seize(ctx);
+  }
+}
+/** Le bien visé est perdu, et une part de l'argent sale de la planque avec lui. L'affaire est close. */
+function seize(ctx: SimContext): void {
+  const { state } = ctx, { finance } = state, id = finance.targetId;
+  if (id !== null) {
+    if (isBusiness(id)) state.businesses[id] = { level: 0, streetId: null, stored: noCost() };
+    else seizeProperty(ctx, id);
+    delete finance.launder[id];
+  }
+  takeStash(ctx, Math.floor(finance.dirty * FINANCE.theft.raidShare), 'saisie');
+  Object.assign(finance, { suspicion: Math.min(finance.suspicion, FINANCE.suspicion.controleAt), stage: 'calme', until: 0, targetId: null });
+  tellSuspicion(ctx, id);
+}
+
+// ---------------------------------------------------------------------------
+// Receleurs
+// ---------------------------------------------------------------------------
+
+/** Goût et prix du moment : tirés de la graine de la partie et de la date, sans toucher au tirage commun. */
+function refreshFences(state: GameState): void {
+  const { now } = state.time, period = Math.floor(now / FINANCE.changeEvery);
+  FENCE_IDS.forEach((id, i) => {
+    const fence = state.finance.fences[id], { rate, refuses } = FINANCE.fences[id];
+    if (now < fence.changesAt) return;
+    const seed = seedRng(state.seed + (period * FENCE_IDS.length + i + 1) * 7919), rng = createRng(() => seed);
+    const families = [...new Set(Object.values(GOODS).map((g): GoodFamily => g.family))].filter((f) => !refuses.includes(f));
+    fence.taste = rng.pick(families);
+    fence.rate = Math.round(rng.range(rate[0], rate[1]) * 100) / 100;
+    fence.changesAt = (period + 1) * FINANCE.changeEvery;
+  });
+}
+/** Ce qu'il donne pour cet objet aujourd'hui. 0 : il n'en veut pas. */
+export function fencePrice(state: GameState, fenceId: FenceId, good: Good): number {
+  const { family } = GOODS[good.kind], { taste, rate } = state.finance.fences[fenceId], { refuses, tasteBonus } = FINANCE.fences[fenceId];
+  return refuses.includes(family) ? 0 : Math.round(good.value * (rate + (taste === family ? tasteBonus : 0)));
+}
+/** Objets à vendre : ceux de son sac, puis ceux de la planque. */
+export function sellableGoods(state: GameState): Good[] {
+  return [...state.player.bag, ...state.finance.goods];
+}
+
+/** Le service de ce genre devant lequel se tient le personnage, à pied. */
+export function serviceHere(state: GameState, kind: ServiceKind, fenceId: FenceId | null = null): ServiceDef | null {
+  const { mission } = state;
+  const unit = mission?.sortie?.player && !mission.outcome ? mission.units.find((u) => u.manId === PLAYER_ID) : null;
+  if (!unit || !isActive(unit) || unit.vehicleId !== null) return null;
+  return CITY.services.find((s) => s.kind === kind && (fenceId === null || s.fenceId === fenceId)
+    && distance(s.pos, unit.pos) <= MISSIONS.sortie.interactDistance) ?? null;
+}
+const isOpen = (state: GameState, id: FenceId): boolean => {
+  const { unlock } = FINANCE.fences[id];
+  return unlock === null || state.unlocks.includes(unlock);
+};
+
+function checkSale(state: GameState, fenceId: FenceId, goodIds: readonly number[]): RejectReason | null {
+  if (!FINANCE.fences[fenceId]) return 'introuvable';
+  if (!isOpen(state, fenceId)) return 'verrouille';
+  if (!serviceHere(state, 'receleur', fenceId)) return 'hors_de_portee';
+  const goods = sellableGoods(state).filter((g) => goodIds.includes(g.id));
+  if (!goods.length || goods.length !== goodIds.length) return 'introuvable';
+  if (goods.some((g) => fencePrice(state, fenceId, g) <= 0)) return 'objet_incompatible';
+  return state.finance.fences[fenceId].bought >= FINANCE.fences[fenceId].dailyCap ? 'deja_fait' : null;
+}
+/**
+ * Il prend les objets un par un jusqu'à son plafond du jour ; le reste n'est pas touché. Le dernier peut le dépasser :
+ * une belle pièce se vend toujours.
+ */
+function sell(ctx: SimContext, fenceId: FenceId, goodIds: readonly number[]): void {
+  const { state } = ctx, { finance } = state;
+  const { dailyCap } = FINANCE.fences[fenceId], { bought } = finance.fences[fenceId];
+  let total = 0;
+  const goods = sellableGoods(state).filter((g) => {
+    if (!goodIds.includes(g.id) || bought + total >= dailyCap) return false;
+    total += fencePrice(state, fenceId, g);
+    return true;
+  });
+  takeGoods(ctx, goods.map((g) => g.id));
+  finance.goods = finance.goods.filter((g) => !goods.includes(g));
+  finance.fences[fenceId].bought += total;
+  state.stats.ventes_receleur += goods.length;
+  addDirty(ctx, total, 'vente');
+  ctx.emit({ type: 'goods_sold', fenceId, count: goods.length, money: total });
+  // Une pièce rare fait parler. Appel direct : aucun pas ne revoit les événements d'une commande.
+  const rare = goods.filter((g) => GOODS[g.kind].rare).length;
+  if (rare) addHeat(ctx, rare * FINANCE.rareHeat, 'vol');
+}
+
+// ---------------------------------------------------------------------------
+// Pas et commandes
+// ---------------------------------------------------------------------------
+
+/** Un pas, dans `stepEconomy` : receleurs, passage de minuit, soupçon. Rend vrai quand le jour change. */
+export function stepFinance(ctx: SimContext): boolean {
+  const { state } = ctx, { finance } = state;
+  refreshFences(state);
+  for (const e of [...ctx.events]) {
+    // Un locataire curieux a parlé.
+    if (e.type === 'tenant_event' && e.what === 'remarque') addSuspicion(ctx, ESTATE.tenant.noticeSuspicion);
+  }
+  const { day } = clockOf(state.time.now), newDay = day !== finance.day;
+  if (newDay) {
+    finance.day = day;
+    for (const id of FENCE_IDS) finance.fences[id].bought = 0;
+    launder(ctx);
+    const { stashRisk, raidShare } = FINANCE.theft;
+    if (stashRisk > 0 && finance.dirty >= 1 && ctx.rng.chance(stashRisk)) takeStash(ctx, Math.floor(finance.dirty * raidShare), 'perte');
+  }
+  stepSuspicion(ctx);
+  return newDay;
+}
+
+export function checkFinanceCommand(state: GameState, command: FinanceCommand): RejectReason | null {
+  const { finance, player, unlocks } = state;
+  switch (command.type) {
+    case 'sell_goods':
+      return checkSale(state, command.fenceId, command.goodIds);
+    case 'buy_supply': {
+      const supply = PLAYER.supplies[command.supplyId];
+      if (!supply) return 'introuvable';
+      const place = serviceHere(state, supply.where);
+      if (!place) return 'hors_de_portee';
+      if (place.fenceId && !isOpen(state, place.fenceId)) return 'verrouille';
+      if (hasSupply(state, command.supplyId) || (command.supplyId === 'sac' && hasSupply(state, 'grand_sac'))) return 'inutile';
+      return priceReason(state, money(supply.cost), supply.purse);
+    }
+    case 'set_laundering':
+      if (!unlocks.includes('blanchiment')) return 'verrouille';
+      if (!Number.isFinite(command.daily) || command.daily < 0) return 'inutile';
+      if (isFrozen(state, command.sourceId)) return 'bien_gele';
+      // Arrêter reste possible même si la source ne tourne plus.
+      return launderLimit(state, command.sourceId) > 0 || (command.daily < 1 && finance.launder[command.sourceId]) ? null : 'introuvable';
+    case 'hire_lawyer':
+      if (!unlocks.includes('avocat')) return 'verrouille';
+      if (!serviceHere(state, 'avocat')) return 'hors_de_portee';
+      return finance.lawyerUntil > state.time.now ? 'inutile' : priceReason(state, money(FINANCE.lawyer.cost), 'propre');
+    case 'move_cash': {
+      if (state.phase !== 'planque') return 'mauvaise_phase';
+      if (player.status.kind !== 'libre') return 'personnage_indisponible';
+      const amount = Math.trunc(command.amount);
+      if (!amount) return 'inutile';
+      return Math.abs(amount) <= (amount > 0 ? finance.dirty : player.cash) ? null : 'argent_sale';
+    }
+  }
+}
+
 export function applyFinanceCommand(ctx: SimContext, command: FinanceCommand): RejectReason | null {
-  return checkFinanceCommand(ctx.state, command);
+  const { state } = ctx, { finance, player } = state;
+  const reason = checkFinanceCommand(state, command);
+  if (reason) return reason;
+  switch (command.type) {
+    case 'sell_goods':
+      sell(ctx, command.fenceId, command.goodIds);
+      return null;
+    case 'buy_supply': {
+      const { cost, purse } = PLAYER.supplies[command.supplyId];
+      if (!payFrom(ctx, money(cost), purse, 'achat')) return 'trop_cher';
+      giveSupply(ctx, command.supplyId);
+      return null;
+    }
+    case 'set_laundering': {
+      const daily = Math.floor(command.daily);
+      if (daily) finance.launder[command.sourceId] = { daily, done: finance.launder[command.sourceId]?.done ?? 0 };
+      else delete finance.launder[command.sourceId];
+      return null;
+    }
+    case 'hire_lawyer':
+      if (!payFrom(ctx, money(FINANCE.lawyer.cost), 'propre', 'achat')) return 'trop_cher';
+      finance.lawyerUntil = state.time.now + FINANCE.lawyer.duration;
+      tellSuspicion(ctx);
+      return null;
+    case 'move_cash': {
+      const amount = Math.trunc(command.amount);
+      finance.dirty -= amount;
+      player.cash += amount;
+      ctx.emit({ type: 'dirty_changed', delta: 0, cause: 'transfert' });
+      return null;
+    }
+  }
 }

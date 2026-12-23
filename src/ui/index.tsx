@@ -10,14 +10,16 @@ import { handleEvents } from './events';
 import { AttackAlert, Hideout } from './hideout';
 import { closeGuide, watchGuides } from './guide';
 import { hero } from './direct';
-import { watchHand } from './hospital';
+import { watchStatus } from './hospital';
 import { createInput, togglePause } from './input';
 import { keyLabel, moveLabel } from './keyboard';
 import { BigMap } from './map';
 import { Loading, Menu, SaveWarning, showOffline } from './menu';
 import { createOverlay } from './overlay';
 import { Modals } from './parts';
+import { TeamAlert } from './remote';
 import { Report } from './report';
+import { readScale } from './scale';
 import { store, useGame, useLocal } from './store';
 import './style.css';
 
@@ -53,7 +55,7 @@ function PausePlate() {
   return (
     <button type="button" class="pause" onClick={togglePause}>
       <b>Pause</b>
-      {hero() ? <span>Tu donnes les ordres<small><kbd>Clic droit</kbd> y aller, tirer, fouiller <kbd>{moveLabel()}</kbd> déplacer la vue</small></span>
+      {hero() ? <span>Tu donnes les ordres <small><kbd>Clic droit</kbd> y aller, tirer, fouiller <kbd>{moveLabel()}</kbd> déplacer la vue</small></span>
         : <span>{s.phase === 'mission' ? 'Donne tes ordres, ils partiront à la reprise' : 'Le temps est arrêté'}</span>}
       <kbd>{keyLabel('pause')}</kbd>
     </button>
@@ -67,6 +69,7 @@ function TopStack() {
     <div class={`haut ${managing ? 'gestion' : ''}`}>
       <SaveWarning />
       {screen === 'jeu' && <PausePlate />}
+      {screen === 'jeu' && <TeamAlert />}
       {screen === 'jeu' && <AttackAlert />}
       <div aria-live="polite" class="annonces">
         {announce && <div key={announce.id} class={`annonce ${announce.tone}`}><b>{announce.title}</b>{announce.detail && <span>{announce.detail}</span>}</div>}
@@ -78,6 +81,7 @@ function TopStack() {
 
 export function createUi(root: HTMLElement, api: GameApi): Ui {
   store.reset(api);
+  readScale();
   const overlay = createOverlay(root);
   const mount = document.createElement('div');
   const top = document.createElement('div');
@@ -89,13 +93,16 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
 
   // En jeu, la souris ne donne pas le focus aux boutons : Espace reste la pause.
   const keepFocus = (e: MouseEvent) => {
-    if (store.local.screen !== 'jeu' || store.local.modals.length || (e.target as Element).closest('dialog')) return;
+    if (store.local.screen !== 'jeu' || store.local.modals.length || (e.target as Element).closest('dialog, input')) return;
     e.preventDefault();
     (document.activeElement as HTMLElement | null)?.blur?.();
   };
+  // Une réglette lâchée rend le clavier au jeu.
+  const freeKeys = (e: Event) => { if (!store.local.modals.length) (e.target as HTMLElement).blur?.(); };
   const noMenu = (e: Event) => e.preventDefault();
   root.addEventListener('mousedown', keepFocus);
   root.addEventListener('contextmenu', noMenu);
+  root.addEventListener('change', freeKeys);
 
   /** Nouvelle partie ou partie chargée. */
   function enter(state: GameState): void {
@@ -105,7 +112,7 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
     if (!store.local.modals.length) store.forgetAutoPause();
     store.hush();
     closeGuide();
-    store.set({ screen: 'jeu', mapOpen: false, panel: null, prep: null, squad: [], manId: null, itemId: null, announce: null, won: [], reroll: null });
+    store.set({ screen: 'jeu', mapOpen: false, panel: null, prep: null, squad: [], manId: null, itemId: null, propertyId: null, announce: null, won: [], reroll: null });
     if (state.phase === 'mission') {
       // On reprend un combat à froid : le joueur relance quand il est prêt.
       api.dispatch({ type: 'set_paused', paused: true });
@@ -132,7 +139,7 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
       if (frame.state !== current) enter(frame.state);
       if (frame.events.length) handleEvents(frame.events, frame.state, overlay);
       watchGuides(frame.state);
-      watchHand(frame.state);
+      watchStatus(frame.state);
       store.tick(frame);
       overlay.frame(frame);
     },
@@ -143,6 +150,7 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
       overlay.dispose();
       root.removeEventListener('mousedown', keepFocus);
       root.removeEventListener('contextmenu', noMenu);
+      root.removeEventListener('change', freeKeys);
       render(null, mount);
       render(null, top);
       root.replaceChildren();

@@ -13,7 +13,7 @@ import { clearAct, mem, setAct, weaponOf } from './state';
 // Réglages techniques, sans effet sur l'équilibrage.
 const AIM_TOLERANCE = 0.3;
 /** Pause après une rafale, en intervalles (voir `WeaponData.fireInterval`). */
-const BURST_PAUSE = 4;
+export const BURST_PAUSE = 4;
 /** Écart latéral d'une balle perdue à hauteur de la cible, en mètres. */
 const MISS_MIN = 0.4;
 const MISS_MAX = 1.2;

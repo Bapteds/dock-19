@@ -1,0 +1,150 @@
+/** Missions à distance : ce qu'on a le droit d'envoyer, et ce que ça donnera. Tout est pur, sans aucun tirage. */
+import { CLOCK, COMBAT, MEN, REMOTE, STREETS, WEAPONS } from '../../../data';
+import { isManAvailable, manStats } from '../../economy';
+import { clamp, distance, itemById, manById, rectCenter } from '../../query';
+import {
+  REMOTE_KINDS,
+  type EntityId, type Forecast, type GameState, type HeldWeaponId, type RejectReason, type RemoteKind, type RemotePlan,
+  type RemoteTarget, type StreetId, type UnitStats, type Vec2,
+} from '../../types';
+import { getMap, remotePlace } from '../../world';
+import { isOwned } from '../../world/home/facts';
+import { openBases } from '../../world/turf';
+import { BURST_PAUSE } from '../attack';
+
+const TARGETS: Record<RemoteKind, readonly RemoteTarget['type'][]> = {
+  attaquer: ['rue'], defendre: ['rue'], escorter: ['rue'], racketter: ['commerce'], cambrioler: ['maison'], surveiller: ['rue', 'maison'],
+};
+
+export function sameTarget(a: RemoteTarget, b: RemoteTarget): boolean {
+  return (a.type === 'rue' && b.type === 'rue' && a.streetId === b.streetId)
+    || (a.type === 'commerce' && b.type === 'commerce' && a.shopId === b.shopId)
+    || (a.type === 'maison' && b.type === 'maison' && a.homeId === b.homeId);
+}
+/** L'équipe part de la base ouverte la plus proche de la cible, et y rentre. */
+export function baseFor(state: GameState, to: Vec2): Vec2 {
+  return openBases(state).map((b) => rectCenter(b.entrance)).reduce((a, b) => (distance(b, to) < distance(a, to) ? b : a));
+}
+
+// ---------------------------------------------------------------------------
+// Refus
+// ---------------------------------------------------------------------------
+
+function checkTarget(state: GameState, { kind, target }: RemotePlan): RejectReason | null {
+  const { now } = state.time;
+  if (!TARGETS[kind].includes(target.type) || !remotePlace(target)) return 'introuvable';
+  const { unlock } = REMOTE.kinds[kind];
+  if (unlock && !state.unlocks.includes(unlock)) return 'verrouille';
+  // Celle qui rentre avec l'argent compte encore : la cible n'est notée comme visitée qu'à son retour.
+  if (state.remote.missions.some((m) => m.kind === kind && (m.outcome === null || m.outcome === 'reussite') && sameTarget(m.target, target))) return 'deja_fait';
+  // La même équipe ne refait pas le même coup en boucle, même si `world` n'a rien noté sur la cible.
+  const rest = now - CLOCK.weekDays * CLOCK.dayLength;
+  const recent = state.remote.history.some((h) => h.kind === kind && h.outcome === 'reussite' && h.endedAt > rest && sameTarget(h.target, target));
+  if (target.type === 'rue') {
+    const { owner, attack } = state.streets[target.streetId];
+    if (kind === 'attaquer') {
+      if (owner === 'joueur') return 'rue_deja_tenue';
+      return state.unlocks.includes(target.streetId) ? null : 'verrouille';
+    }
+    if (kind === 'defendre') {
+      if (owner !== 'joueur') return 'rue_non_tenue';
+      // Un assaut annoncé se défend toujours.
+      if (attack?.warned) return null;
+    }
+    return recent && kind !== 'surveiller' ? 'deja_fait' : null;
+  }
+  if (kind === 'surveiller') return null;
+  if (recent) return 'deja_fait';
+  if (isSpent(state, target)) return 'deja_fait';
+  if (target.type === 'commerce') return null;
+  if (isOwned(state, target.homeId)) return 'bien_occupe';
+  if (state.homes.active?.homeId === target.homeId) return 'pas_au_calme';
+  return null;
+}
+/** Commerce ou maison déjà passé à la caisse cette semaine, par n'importe qui. */
+export function isSpent(state: GameState, target: RemoteTarget): boolean {
+  const until = target.type === 'commerce' ? state.shops[target.shopId].nextDueAt : target.type === 'maison' ? state.homes.list[target.homeId]?.restUntil : 0;
+  return (until ?? 0) > state.time.now;
+}
+
+export function checkPlan(state: GameState, plan: RemotePlan): RejectReason | null {
+  const { manIds, kind, stance } = plan;
+  if (!REMOTE_KINDS.includes(kind) || !REMOTE.stances[stance]) return 'introuvable';
+  const reason = checkTarget(state, plan);
+  if (reason) return reason;
+  if (!manIds.length || new Set(manIds).size !== manIds.length) return 'equipe_invalide';
+  if (manIds.length > REMOTE.menMax) return 'trop_de_monde';
+  if (manIds.some((id) => !state.men.some((m) => m.id === id))) return 'introuvable';
+  if (manIds.some((id) => !isManAvailable(state, id) || state.mission?.units.some((u) => u.manId === id))) return 'homme_indisponible';
+  return state.remote.missions.filter((m) => m.memo.fini !== true).length >= REMOTE.max ? 'trop_de_missions' : null;
+}
+
+// ---------------------------------------------------------------------------
+// Prévision
+// ---------------------------------------------------------------------------
+
+const RISKIEST = Math.max(...REMOTE_KINDS.map((k) => REMOTE.kinds[k].injury));
+
+/** Arme en main : dégâts par seconde, chance de toucher et portée ensemble. Racine cubique : une arme aide, elle ne fait pas tout. */
+function firepower(id: HeldWeaponId, mods: Partial<UnitStats['mods']> = {}): number {
+  const w = WEAPONS[id];
+  const interval = (w.burst > 1 ? (w.fireInterval * (w.burst - 1 + BURST_PAUSE)) / w.burst : w.fireInterval) / (1 + (mods.cadence ?? 0));
+  const hit = clamp((w.melee ? COMBAT.melee.base : COMBAT.hit.base) + w.accuracy + (mods.precision ?? 0), COMBAT.hit.min, COMBAT.hit.max);
+  return Math.cbrt((w.damage * w.pellets * (1 + (mods.degats ?? 0)) * hit * w.rangeMax * (1 + (mods.portee ?? 0))) / interval);
+}
+
+/**
+ * Force d'un homme : sa compétence, pondérée par son arme, sa vie, son armure et ses nerfs. Plus la mission est dangereuse,
+ * plus ceux-là comptent : un fusil n'aide pas à surveiller une rue. Traits et bonus d'objets sont déjà dans `manStats`.
+ */
+export function forceOf(state: GameState, manId: EntityId, kind: RemoteKind): number {
+  const man = manById(state, manId);
+  if (!man) return 0;
+  const { skills, maxHp, mods } = manStats(state, manId);
+  const weapon = (itemById(state, man.equipment.arme)?.base ?? 'poings') as HeldWeaponId;
+  const { skill, injury } = REMOTE.kinds[kind];
+  const level = skills[skill === 'tir' && WEAPONS[weapon].melee ? 'corps_a_corps' : skill];
+  const fight = (firepower(weapon, mods) / firepower('pistolet')) * (maxHp / MEN.baseHp)
+    * (1 + mods.armure / WEAPONS.pistolet.damage) * Math.max(0, 1 - mods.stress_gain);
+  return level * fight ** (injury / RISKIEST) * startHealth(state, manId);
+}
+/** Un blessé léger part déjà diminué. */
+export function startHealth(state: GameState, manId: EntityId): number {
+  return manById(state, manId)?.injury ? MEN.injury.hpFractionLegere : 1;
+}
+
+/** Ce que vaut la cible : 1 pour la plus simple. Rapporte et résiste d'autant plus. */
+export function gradeOf(state: GameState, target: RemoteTarget, streetId: StreetId): { power: number; money: number } {
+  if (target.type === 'maison') {
+    const level = REMOTE.levelPower[getMap().homes.find((h) => h.id === target.homeId)!.level];
+    return { power: level * (1 + REMOTE.difficultyPower * (state.homes.list[target.homeId]?.protection ?? 0)), money: level };
+  }
+  const grade = 1 + REMOTE.difficultyPower * (STREETS[streetId].difficulty - 1);
+  return { power: grade, money: target.type === 'commerce' ? (grade * state.shops[target.shopId].wealth) / 100 : grade };
+}
+
+export function forecastOf(state: GameState, plan: RemotePlan): Forecast {
+  const site = remotePlace(plan.target)!;
+  const kind = REMOTE.kinds[plan.kind], stance = REMOTE.stances[plan.stance];
+  const grade = gradeOf(state, plan.target, site.streetId);
+  const against = kind.power * grade.power;
+  const force = plan.manIds.reduce((sum, id) => sum + forceOf(state, id, plan.kind), 0);
+  const chance = clamp(force / (force + against) + stance.chance, REMOTE.minChance, REMOTE.maxChance);
+  // Les risques des données valent à forces égales. Un homme seul qui tombe, c'est la mission qui échoue.
+  const exposure = (2 * against) / (force + against);
+  const cap = plan.manIds.length > 1 ? REMOTE.maxChance : 1 - chance;
+  const injury = Math.min(cap, kind.injury * stance.injury * exposure);
+  return {
+    chance,
+    duration: 2 * travelTime(baseFor(state, site.pos), site.pos) + actionTime(plan),
+    money: [Math.round(kind.money[0] * stance.money * grade.money), Math.round(kind.money[1] * stance.money * grade.money)],
+    influence: kind.influence,
+    injury, death: Math.min(injury, kind.death * stance.death * exposure),
+    heat: kind.heat * stance.heat,
+  };
+}
+export const travelTime = (from: Vec2, to: Vec2): number => distance(from, to) / REMOTE.speed;
+export const actionTime = (plan: Pick<RemotePlan, 'kind' | 'stance'>): number => REMOTE.kinds[plan.kind].duration * REMOTE.stances[plan.stance].duration;
+
+/** On s'y bat dès l'arrivée ; ailleurs, seulement si ça tourne mal. */
+export const isAssault = (kind: RemoteKind): boolean => kind === 'attaquer' || kind === 'defendre';

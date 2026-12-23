@@ -72,7 +72,7 @@ class EngineVoice {
     const wanted = v.braking ? 0 : Math.max(0, Math.min(1, 0.3 + push * 0.7));
     this.throttle += (wanted - this.throttle) * (1 - Math.exp(-dt / 0.2));
 
-    const place = space.place(v.pos, ENGINE_REACH);
+    const place = space.place(v.pos, ENGINE_REACH, false);
     this.pan = place.pan;
     this.level = 0.5 * place.gain * (0.45 + 0.55 * this.throttle) * (0.6 + 0.4 * load) * (v.role === 'equipe' ? 1.5 : 1);
     this.cutoff = Math.min(place.cutoff, 1100 + 2600 * this.throttle + 1700 * load);
@@ -155,7 +155,7 @@ export class VehicleSounds {
       const speed = Math.abs(v.speed);
       const d = this.space.distance(v.pos);
       if (speed < 1 || d > TYRE_RANGE || v.mode === 'epave') continue;
-      const p = (this.space.place(v.pos, 7).gain * Math.min(1.4, speed / 11) ** 1.3 * Math.min(1, (TYRE_RANGE - d) / 12)) ** 2;
+      const p = (this.space.place(v.pos, 7, false).gain * Math.min(1.4, speed / 11) ** 1.3 * Math.min(1, (TYRE_RANGE - d) / 12)) ** 2;
       power += p;
       pan += p * this.space.pan(v.pos);
       nearest = Math.min(nearest, d);
@@ -185,7 +185,8 @@ export class VehicleSounds {
       const d = this.space.distance(v.pos);
       // Arrêtée, elle reste mais laisse parler le combat.
       const moving = Math.min(1, 0.45 + Math.abs(v.speed) / 6);
-      loop.set(0.85 * moving * (22 / (22 + d)), this.space.pan(v.pos), Math.max(700, 7500 * Math.exp(-d / 60)), this.space.doppler(v.pos, v.heading, v.speed));
+      const wall = this.space.wall(v.pos);
+      loop.set(0.85 * moving * wall.gain * (22 / (22 + d)), this.space.pan(v.pos), Math.min(wall.cutoff * 1.5, Math.max(700, 7500 * Math.exp(-d / 60))), this.space.doppler(v.pos, v.heading, v.speed));
     }
   }
 

@@ -4,7 +4,7 @@
  */
 import {
   BufferAttribute, BufferGeometry, CanvasTexture, DataTexture, DataUtils, DoubleSide, Group, HalfFloatType,
-  LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial, RGBAFormat, SRGBColorSpace, Vector3, type IUniform,
+  LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, MeshLambertMaterial, RGBAFormat, SRGBColorSpace, Vector3, type IUniform,
 } from 'three';
 import { rectCenter } from '../core/query';
 import type { AssetId, CellRect, DistrictId, GameState, MapDef, MapObject, QuarterTurn } from '../core/types';
@@ -23,6 +23,8 @@ export interface Placed {
   glow?: number;
   /** Carrosserie repeinte : rang de palette remplacé, et le nouveau. */
   paint?: { from: number; to: number } | null;
+  /** Nœud laissé de côté, ou seul gardé. */
+  without?: string; only?: string;
 }
 
 interface Bucket { pos: number[]; nor: number[]; uv: number[]; obj: number[]; index: number[] }
@@ -42,6 +44,7 @@ export class Merger {
     const model = this.lib.model(p.asset);
     const world = new Matrix4().makeRotationY(p.rotY).setPosition(p.x, p.y ?? 0, p.z);
     for (const part of model.parts) {
+      if ((p.without && part.node === p.without) || (p.only && part.node !== p.only)) continue;
       const m = world.clone().multiply(part.pivot);
       if (p.open && part.node === 'porte') m.multiply(new Matrix4().makeRotationY(-p.open * 1.92));
       if (p.open && part.node === 'couvercle') m.multiply(new Matrix4().makeRotationX(-p.open * 1.833));
@@ -284,6 +287,10 @@ function paintGround(map: MapDef, tiles: Tile[], lib: Library): CanvasTexture {
   return tex;
 }
 
+type Box = [x0: number, z0: number, x1: number, z1: number];
+/** Lumière d'un point d'un intérieur : r, g, b, puis part du ciel. */
+export type Tone = (x: number, z: number, out: [number, number, number, number]) => void;
+
 /** Texels de la carte de lumière par mètre. */
 const LIGHT_RES = 3;
 
@@ -298,6 +305,10 @@ class LightMap {
   private readonly data: Uint16Array;
   /** Lumières ajoutées par les locaux affichés. */
   private extra: LightSpot[] = [];
+  /** Intérieur ouvert : sa lumière remplace celle de la carte sur ce rectangle. */
+  private room: { rect: CellRect; tone: Tone } | null = null;
+  /** Vrai une fois la texture sur la carte graphique : ensuite, seules les lignes changées y repartent. */
+  private sent = false;
 
   constructor(private map: MapDef, fixed: LightSpot[]) {
     this.w = extW(map) * LIGHT_RES;
@@ -306,10 +317,11 @@ class LightMap {
     this.data = new Uint16Array(this.w * this.d * 4);
     for (const s of fixed) this.paint(this.base, s);
     this.sum = this.base.slice();
-    this.shade();
+    this.shade([0, 0, this.w - 1, this.d - 1]);
     this.write([0, 0, this.w - 1, this.d - 1]);
     this.texture = new DataTexture(this.data, this.w, this.d, RGBAFormat, HalfFloatType);
     this.texture.magFilter = this.texture.minFilter = LinearFilter;
+    this.texture.onUpdate = () => { this.sent = true; };
     this.texture.needsUpdate = true;
   }
 
@@ -333,13 +345,32 @@ class LightMap {
     if (spots.length) this.texture.needsUpdate = true;
   }
 
+  /** Éclaire un intérieur, ou rend le rectangle à la ville avec null. */
+  setRoom(room: { rect: CellRect; tone: Tone } | null): void {
+    const old = this.room;
+    this.room = room;
+    for (const r of [old, room]) {
+      if (!r) continue;
+      const box = this.box(r.rect.cx, r.rect.cz, r.rect.cx + r.rect.w, r.rect.cz + r.rect.d);
+      if (r === old && r.rect !== room?.rect) this.shade(box);
+      this.write(box);
+    }
+    if (old || room) this.texture.needsUpdate = true;
+  }
+  private box(x0: number, z0: number, x1: number, z1: number): Box {
+    return [
+      Math.max(0, Math.round((x0 + MARGIN) * LIGHT_RES)), Math.max(0, Math.round((z0 + MARGIN) * LIGHT_RES)),
+      Math.min(this.w, Math.round((x1 + MARGIN) * LIGHT_RES)) - 1, Math.min(this.d, Math.round((z1 + MARGIN) * LIGHT_RES)) - 1,
+    ];
+  }
+
   private wall(x: number, z: number): boolean {
     const { map } = this;
     const cx = Math.floor(x), cz = Math.floor(z);
     return cx >= 0 && cz >= 0 && cx < map.width && cz < map.depth && map.cells[cz * map.width + cx] === 'mur';
   }
 
-  private bounds(s: LightSpot): [number, number, number, number] {
+  private bounds(s: LightSpot): Box {
     return [
       Math.max(0, Math.floor((s.x - s.radius + MARGIN) * LIGHT_RES)), Math.max(0, Math.floor((s.z - s.radius + MARGIN) * LIGHT_RES)),
       Math.min(this.w - 1, Math.ceil((s.x + s.radius + MARGIN) * LIGHT_RES)), Math.min(this.d - 1, Math.ceil((s.z + s.radius + MARGIN) * LIGHT_RES)),
@@ -370,9 +401,9 @@ class LightMap {
     }
   }
 
-  private shade(): void {
-    for (let j = 0; j < this.d; j++) {
-      for (let i = 0; i < this.w; i++) {
+  private shade([x0, z0, x1, z1]: Box): void {
+    for (let j = z0; j <= z1; j++) {
+      for (let i = x0; i <= x1; i++) {
         const x = (i + 0.5) / LIGHT_RES - MARGIN, z = (j + 0.5) / LIGHT_RES - MARGIN;
         let near = 0;
         for (const [a, b, w] of [[0.5, 0, 1], [-0.5, 0, 1], [0, 0.5, 1], [0, -0.5, 1], [1.2, 0, 0.6], [-1.2, 0, 0.6], [0, 1.2, 0.6], [0, -1.2, 0.6]]) {
@@ -383,7 +414,7 @@ class LightMap {
     }
   }
 
-  private write([x0, z0, x1, z1]: [number, number, number, number]): void {
+  private write([x0, z0, x1, z1]: Box): void {
     const { sum, data } = this;
     for (let j = z0; j <= z1; j++) {
       for (let i = x0; i <= x1; i++) {
@@ -393,6 +424,15 @@ class LightMap {
         const soft = 1.25 / (1 + peak * 0.75);
         for (let k = 0; k < 3; k++) data[o * 4 + k] = DataUtils.toHalfFloat(Math.max(0, sum[o * 3 + k]) * soft);
       }
+      if (this.sent && x1 >= x0) this.texture.addUpdateRange((j * this.w + x0) * 4, (x1 - x0 + 1) * 4);
+    }
+    const { room } = this;
+    if (!room) return;
+    const [rx0, rz0, rx1, rz1] = this.box(room.rect.cx, room.rect.cz, room.rect.cx + room.rect.w, room.rect.cz + room.rect.d);
+    const out: [number, number, number, number] = [0, 0, 0, 1];
+    for (let j = Math.max(z0, rz0); j <= Math.min(z1, rz1); j++) for (let i = Math.max(x0, rx0); i <= Math.min(x1, rx1); i++) {
+      room.tone((i + 0.5) / LIGHT_RES - MARGIN, (j + 0.5) / LIGHT_RES - MARGIN, out);
+      for (let k = 0; k < 4; k++) data[(j * this.w + i) * 4 + k] = DataUtils.toHalfFloat(out[k]);
     }
   }
 }
@@ -430,9 +470,21 @@ export class City {
   private wetTiles: MeshLambertMaterial;
   private wetBase: MeshLambertMaterial;
   private readonly ext: ReturnType<typeof outskirts>;
+  /** Numéro (`aObj`) des bâtiments où l'on entre par effraction : `U.uHome` en efface un seul, voisins intacts. */
+  private readonly homeRank = new Map<string, number>();
+  private depth = new MeshDepthMaterial();
 
   constructor(private map: MapDef, private lib: Library, private zones: Zones, ground: Record<string, IUniform>) {
     this.ext = outskirts(map, zones, lib);
+    map.homes.forEach((h, i) => this.homeRank.set(h.id, 2 + i));
+    // Ombre : un bâtiment ouvert ne couvre plus ses pièces.
+    this.depth.onBeforeCompile = (shader) => {
+      shader.uniforms.uHome = U.uHome;
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute float aObj; uniform vec2 uHome;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nif (abs(aObj - uHome.x) < .5 && uHome.y < .5) gl_Position = vec4(2., 2., 2., 1.);');
+    };
+    this.depth.customProgramCacheKey = () => 'clan-city-depth';
     this.solid = patchMaterial(new MeshLambertMaterial({ map: lib.palette, side: DoubleSide, shadowSide: DoubleSide }), 'city');
     this.neon = patchMaterial(new MeshBasicMaterial({ map: lib.palette, side: DoubleSide }), 'neon');
     this.cover = patchMaterial(new MeshLambertMaterial({ map: lib.palette, side: DoubleSide }), 'city');
@@ -475,6 +527,10 @@ export class City {
     const taken = state?.traffic.takenObjects.join() ?? '';
     if (taken !== this.taken) this.take(new Set(taken.split(',')));
   }
+
+  /** Ouvre ce bâtiment, ou tous les referme avec null. Sa hauteur de coupe est dans `U.uHome.y`. */
+  openHome(id: string | null): void { U.uHome.value.set((id !== null && this.homeRank.get(id)) || -9, 99); }
+  lightRoom(room: { rect: CellRect; tone: Tone } | null): void { this.light.setRoom(room); }
 
   /** Retire du décor les voitures prises, remet celles d'une nouvelle sortie. */
   private take(gone: ReadonlySet<string>): void {
@@ -561,7 +617,7 @@ export class City {
     for (const b of map.buildings) {
       if (b.businessLot || b.asset === 'relais') continue;
       const c = rectCenter(b.rect);
-      const placed: Placed = { asset: b.asset, x: c.x, z: c.z, rotY: (b.rot * Math.PI) / 2, obj: 1 };
+      const placed: Placed = { asset: b.asset, x: c.x, z: c.z, rotY: (b.rot * Math.PI) / 2, obj: this.homeRank.get(b.id) ?? 1 };
       main.add(placed);
       if (b.enterable) {
         this.addRoof(b.id, placed, roofs);
@@ -619,6 +675,7 @@ export class City {
     for (const mesh of [this.walls, this.lamps]) {
       if (!mesh) continue;
       mesh.castShadow = mesh.receiveShadow = mesh === this.walls;
+      mesh.customDepthMaterial = this.depth;
       mesh.layers.enable(REFLECT_LAYER);
       this.group.add(mesh);
     }
@@ -711,7 +768,7 @@ export class City {
   dispose(): void {
     for (const m of this.group.children as Mesh[]) { if (m instanceof ChunkMesh) m.dispose(); else m.geometry.dispose(); }
     this.wetBase.map?.dispose();
-    for (const m of [this.solid, this.neon, this.cover, this.wetTiles, this.wetBase]) m.dispose();
+    for (const m of [this.solid, this.neon, this.cover, this.wetTiles, this.wetBase, this.depth]) m.dispose();
     U.uLight.value.dispose();
   }
 }

@@ -57,9 +57,9 @@
     "range": 5,
     "time": 3,
     "weaponMult": 1.5,
-    "cash": [15, 90],
-    "shopCash": [80, 300],
-    "cooldown": 300
+    "cash": [70, 250],
+    "shopCash": [350, 700],
+    "cooldown": 600
   },
   "witness": {"faceRange": 9, "outfitRange": 16, "fadePerMinute": 0.04, "maskedMult": 0.25, "outfitMult": 0.4, "recognizeAt": 0.45},
   "grudges": {"max": 40, "forgetDays": 12, "armedChance": 0.5},

@@ -1,5 +1,6 @@
 /** Formes, mémoire et collisions des véhicules. Tout le reste du dossier s'appuie dessus. Propriétaire : dev-combat. */
 import { ASSETS, VEHICLES, type VehicleData } from '../../data';
+import { placeBody } from '../npc';
 import type { EntityId, MapDef, MissionState, SimContext, Unit, Vec2, Vehicle, VehicleId } from '../types';
 import { isWalkable } from '../world';
 
@@ -23,6 +24,8 @@ export const specOf = (v: Vehicle): VehicleData => VEHICLES[v.model];
 export interface VehicleMemo {
   /** `MapObject.id` de la voiture garée qu'il remplace. */
   objet?: string;
+  /** Achetée, et place de garage à retrouver au retour (`takeVehicle`, `storeVehicle`). */
+  achetee?: boolean; place?: string;
   /** Serrure ouverte : on monte sans la forcer. */
   ouvert?: boolean;
   // Circulation
@@ -87,6 +90,14 @@ export const vm = (v: Vehicle): VehicleMemo => v.memo as unknown as VehicleMemo;
 
 export const isParked = (v: Vehicle): boolean => v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave';
 export const outOfOrder = (v: Vehicle): boolean => v.mode === 'epave' || v.burnLeft !== null || v.hp <= 0;
+
+/** Achetée neuve : en règle, jamais recherchée, et toujours rendue à son garage. Posé par `takeVehicle`. */
+export const isBought = (v: Vehicle): boolean => v.memo.achetee === true;
+
+/** Cette voiture disparaît : un corps caché dans son coffre reste sur place. */
+export function spillTrunk(ctx: SimContext, v: Vehicle): void {
+  for (const body of [...ctx.state.npc.bodies]) if (body.vehicleId === v.id) placeBody(ctx, body.id, { ...v.pos }, null);
+}
 
 export function unitIn(m: MissionState | null, id: EntityId | null): Unit | null {
   if (id === null || !m) return null;

@@ -10,7 +10,7 @@
  */
 export const KEY_ACTION_IDS = [
   'haut', 'bas', 'gauche', 'droite', 'courir', 'accroupi',
-  'agir', 'recharger', 'accessoire', 'soin', 'masque', 'sac',
+  'agir', 'autre', 'recharger', 'accessoire', 'soin', 'masque', 'sac', 'rendre',
   'arme_1', 'arme_2', 'arme_3', 'arme_4',
   'suivre', 'tenir', 'attaquer', 'repli',
   'camera_gauche', 'camera_droite', 'carte', 'pause',
@@ -20,20 +20,20 @@ export type KeyMap = Record<KeyAction, string[]>;
 
 export const KEY_LABELS: Record<KeyAction, string> = {
   haut: 'Avancer', bas: 'Reculer', gauche: 'Gauche', droite: 'Droite', courir: 'Courir', accroupi: "S'accroupir",
-  agir: 'Agir', recharger: 'Recharger', accessoire: 'Lancer ou utiliser l\'accessoire', soin: 'Se soigner', masque: 'Mettre le masque', sac: 'Ouvrir le sac',
+  agir: 'Agir', autre: 'Voir l\'action suivante', rendre: 'Se rendre à la police', recharger: 'Recharger', accessoire: 'Lancer ou utiliser l\'accessoire', soin: 'Se soigner', masque: 'Mettre ou ôter la cagoule', sac: 'Sac et tenue',
   arme_1: 'Arme 1', arme_2: 'Arme 2', arme_3: 'Arme 3', arme_4: 'Arme 4',
   suivre: 'Équipe : suivez-moi', tenir: 'Équipe : tenez ici', attaquer: 'Équipe : attaquez', repli: 'Équipe : repli',
   camera_gauche: 'Tourner la caméra à gauche', camera_droite: 'Tourner la caméra à droite', carte: 'Carte de la ville', pause: 'Pause',
 };
 
-/** Actions prévues, pas encore dans le jeu : une phrase le dit si on appuie. */
-export const LATER: readonly KeyAction[] = ['masque', 'sac', 'suivre', 'tenir', 'attaquer', 'repli'];
+/** Actions prévues, pas encore dans le jeu : une phrase le dit si on appuie. Plus aucune depuis la V3. */
+export const LATER: readonly KeyAction[] = [];
 
 /** Ctrl reste possible, mais Ctrl+W ferme l'onglet sous Windows : la touche C fait la même chose et passe en premier. */
 export const DEFAULT_KEYS: KeyMap = {
   haut: ['KeyW', 'ArrowUp'], bas: ['KeyS', 'ArrowDown'], gauche: ['KeyA', 'ArrowLeft'], droite: ['KeyD', 'ArrowRight'],
   courir: ['ShiftLeft', 'ShiftRight'], accroupi: ['KeyC', 'ControlLeft'],
-  agir: ['KeyE'], recharger: ['KeyR'], accessoire: ['KeyQ'], soin: ['KeyH'], masque: ['KeyN'], sac: ['KeyI'],
+  agir: ['KeyE'], autre: ['KeyT'], rendre: ['KeyK'], recharger: ['KeyR'], accessoire: ['KeyQ'], soin: ['KeyH'], masque: ['KeyN'], sac: ['KeyI'],
   arme_1: ['Digit1'], arme_2: ['Digit2'], arme_3: ['Digit3'], arme_4: ['Digit4'],
   suivre: ['KeyF'], tenir: ['KeyG'], attaquer: ['KeyV'], repli: ['KeyB'],
   camera_gauche: ['KeyZ'], camera_droite: ['KeyX'], carte: ['KeyM', 'Tab'], pause: ['Space'],

@@ -17,9 +17,10 @@ import { crateStreet } from './population';
 import {
   checkAction, checkSortieStart, endAction, endSortie, inActionRange, noteEvents, startAction, startSortie, stepSortie,
 } from './sortie';
+import { isTargeted } from './remote';
 import { breakDeal } from './shops';
 import { isSiteGuard } from './sites';
-import { isHidden, otherEntries, spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
+import { isGuest, isHidden, otherEntries, ownTeam, spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
 import { attackDelayMult, noteCapture, noteLoss, streetSquad } from './turf';
 
 type StartCommand = Extract<WorldCommand, { type: 'start_mission' }>;
@@ -73,7 +74,8 @@ export function stepStreets(ctx: SimContext): void {
     const attack = state.streets[id].attack;
     if (!attack) continue;
     // En balade, l'heure tourne ; en mission ou pendant une action, le décompte attend.
-    if (mission && (!mission.sortie || mission.sortie.actionStartedAt !== null)) {
+    // V3. Des hommes partis la défendre : l'assaut attend l'issue de leur mission.
+    if ((mission && (!mission.sortie || mission.sortie.actionStartedAt !== null)) || isTargeted(state, { type: 'rue', streetId: id }, 'defendre')) {
       attack.at += ctx.dt;
       continue;
     }
@@ -108,6 +110,7 @@ export function checkStart(state: GameState, c: StartCommand): RejectReason | nu
   } else {
     if (street.owner !== 'joueur') return 'rue_non_tenue';
     if (!street.attack?.warned) return 'pas_encore_disponible';
+    if (isTargeted(state, { type: 'rue', streetId: c.streetId }, 'defendre')) return 'deja_fait';
   }
   const ids = c.manIds;
   if (!ids.length || ids.length > MISSIONS.squadMax || new Set(ids).size !== ids.length) return 'equipe_invalide';
@@ -169,7 +172,7 @@ export function startMission(ctx: SimContext, c: StartCommand): void {
     memo: { lieu_x: target.x, lieu_z: target.z, tenue: 0, police_a: null, police_niveau: 0 },
   };
   state.mission = mission;
-  state.police.unseenFor = 0;
+  state.police.unseenFor = Math.min(0, state.police.unseenFor);
 
   // Conteneurs avant les unités : personne n'apparaît dessus.
   if (kind === 'braquage') {
@@ -555,7 +558,7 @@ function stepHold(ctx: SimContext, mission: MissionState): void {
   for (const u of mission.units) {
     // Une zone ne se tient qu'à pied.
     if (u.vehicleId !== null || !inRect(u.pos, zone)) continue;
-    if (u.faction === 'equipe' && isActive(u)) team++;
+    if (u.faction === 'equipe' && isActive(u) && !isGuest(u)) team++;
     else if (u.faction === 'gang' && isFighting(u)) gang++;
   }
   const holdTime = MISSIONS.prise.holdTime;
@@ -598,7 +601,7 @@ function isRescued(mission: MissionState, unit: Unit): boolean {
 function checkEnd(ctx: SimContext, mission: MissionState): void {
   let standing = 0, inside = 0;
   for (const u of mission.units) {
-    if (u.faction !== 'equipe' || !isActive(u)) continue;
+    if (u.faction !== 'equipe' || !isActive(u) || isGuest(u)) continue;
     standing++;
     if (inRect(u.pos, mission.exitZone)) inside++;
   }
@@ -625,7 +628,7 @@ function checkEnd(ctx: SimContext, mission: MissionState): void {
 export function checkExtract(state: GameState): RejectReason | null {
   const mission = state.mission;
   if (!mission || mission.outcome) return 'mauvaise_phase';
-  const standing = mission.units.filter((u) => u.faction === 'equipe' && isActive(u));
+  const standing = ownTeam(mission);
   const outside = standing.filter((u) => !inRect(u.pos, mission.exitZone));
   if (outside.length === standing.length) return 'personne_dans_la_zone';
   // Au braquage, un seul homme sorti ne sauve pas les autres : tous ceux qui tiennent debout doivent être là.

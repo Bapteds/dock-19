@@ -44,7 +44,15 @@ export class Weather {
     const rain = new Mesh(this.rainGeometry, new ShaderMaterial({
       uniforms: local, ...additive, side: DoubleSide,
       vertexShader: `${COMMON_GLSL}
-      attribute vec4 seed; uniform vec3 uCenter, uRight; uniform float uSize; varying vec3 vC; varying vec2 vQ;
+      attribute vec4 seed; uniform vec3 uCenter, uRight; uniform vec4 uDry; uniform float uSize; varying vec3 vC; varying vec2 vQ;
+      /** La goutte passe-t-elle, à l'écran, devant l'intérieur ouvert ? Du sol jusqu'en haut des murs du fond. */
+      bool dry(vec3 p) {
+        for (int i = 0; i < 4; i++) {
+          vec2 g = p.xz + uShift * (p.y - min(p.y, float(i) * .85));
+          if (g.x > uDry.x && g.y > uDry.y && g.x < uDry.z && g.y < uDry.w) return true;
+        }
+        return false;
+      }
       void main() {
         float fall = fract(seed.z - uTime * (1.15 + seed.w * .4));
         vec2 xz = uCenter.xz + (fract(seed.xy - uCenter.xz / uSize) - .5) * uSize;
@@ -55,10 +63,11 @@ export class Weather {
         p.xz -= wind.xz * y * -1.;
         vec4 m = maskAt(xz); vec4 l = lightAt(xz);
         float h = 1. - smoothstep(3., 13., y);
-        vC = (vec3(.11, .15, .22) + l.rgb * h * .55) * (1. - m.g) * min(uRain, 1.25) * .62;
+        vC = (vec3(.11, .15, .22) + l.rgb * h * .55) * (1. - m.g) * min(uRain, 1.25) * .62 * (1. + .6 * uDay);
         vQ = position.xy;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
-        if (m.g > .5) gl_Position = vec4(2., 2., 2., 1.);
+        vec3 mid = vec3(xz.x + wind.x * y, y, xz.y + wind.z * y), end = wind * len * .5;
+        if (m.g > .5 || (uDry.z > uDry.x && (dry(mid - end) || dry(mid) || dry(mid + end)))) gl_Position = vec4(2., 2., 2., 1.);
       }`,
       fragmentShader: 'varying vec3 vC; varying vec2 vQ; void main() { gl_FragColor = vec4(vC * (1. - abs(vQ.y) * 2.), 1.); }',
     }));
@@ -114,7 +123,7 @@ export class Weather {
       uniforms: local, ...additive, depthTest: true,
       // Une source découpée avec son mur s'éteint avec lui.
       vertexShader: `${COMMON_GLSL} attribute vec4 iPos; attribute vec4 iCol; uniform vec3 uRight, uUp, uView; varying vec2 vQ; varying vec3 vC;
-      void main() { vQ = position.xy * 2.; vC = iCol.rgb * iCol.a * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r));
+      void main() { vQ = position.xy * 2.; vC = iCol.rgb * iCol.a * (1. - .97 * uDay) * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r));
         vec3 p = iPos.xyz + uView * .9 + (uRight * position.x + uUp * position.y) * iPos.w * 2.;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
       fragmentShader: `varying vec2 vQ; varying vec3 vC;
@@ -123,7 +132,7 @@ export class Weather {
     this.coneMaterial = new ShaderMaterial({
       uniforms: local, ...additive, side: DoubleSide,
       vertexShader: `${COMMON_GLSL} attribute vec4 iPos; attribute vec4 iCol; varying float vH; varying vec3 vC; varying vec3 vN; varying vec3 vP;
-      void main() { vH = position.y; vC = iCol.rgb * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r)); vN = normalize(vec3(position.x, 0., position.z) + 1e-5);
+      void main() { vH = position.y; vC = iCol.rgb * (1. - uDay) * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r)); vN = normalize(vec3(position.x, 0., position.z) + 1e-5);
         vP = vec3(iPos.x + position.x * 3.3, iPos.y * (position.y), iPos.z + position.z * 3.3);
         gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }`,
       fragmentShader: `${COMMON_GLSL} uniform vec3 uView; varying float vH; varying vec3 vC; varying vec3 vN; varying vec3 vP;

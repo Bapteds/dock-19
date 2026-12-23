@@ -12,7 +12,7 @@ import {
   BUSINESS_IDS, DISTRICT_IDS, MILESTONE_IDS, ROOM_IDS, SAVE_VERSION, SHOP_IDS, SITE_IDS, STAT_IDS, STREET_IDS,
   type GameState, type GangId,
 } from '../core/types';
-import { getMap, newHomes } from '../core/world';
+import { getMap, homeById, newHomes } from '../core/world';
 import { AI, DISTRICTS, STREETS } from '../data';
 import type { SaveFile } from './index';
 
@@ -114,12 +114,32 @@ const MIGRATIONS: Record<number, (state: any) => any> = {
 const GANG_OF: Record<keyof typeof DISTRICTS, GangId> = { banlieue: 'frappes', port: 'dockers', centre: 'famille' };
 
 /**
+ * Dernière étape de toute lecture. Les touches du volant sont relâchées, sinon la voiture repart seule.
+ * Contenu ajouté à la carte ou aux listes sans changer la forme de l'état : une sauvegarde de la même version le reçoit
+ * vide. Une entrée qui n'existe plus reste là, sans effet.
+ */
+function complete(state: GameState): void {
+  const map = getMap();
+  const fill = <T>(target: Record<string, T>, blank: Record<string, T>) => {
+    for (const id of Object.keys(blank)) target[id] ??= blank[id];
+  };
+  fill(state.homes.list, newHomes(map).list);
+  fill(state.estate.list, newEstate(map).list);
+  for (const id of MILESTONE_IDS) state.milestones[id] ??= { status: 'en_cours' };
+  for (const id of STAT_IDS) state.stats[id] ??= 0;
+  for (const v of state.traffic.vehicles) v.input = { throttle: 0, steer: 0, brake: false };
+}
+
+/**
  * Ce qui s'écrit vraiment. La foule et la circulation ordinaire se recréent seules autour de l'équipe : elles restent
- * dehors. Voitures volées, occupées, de police, de gang ou d'événement : gardées. Ne modifie pas `state`.
+ * dehors. Voitures volées, occupées, de police, de gang, d'événement, ou avec un corps dans le coffre : gardées. Les
+ * unités le sont toutes, habitants d'une maison active et hommes d'une mission à distance compris. Ne modifie pas `state`.
  */
 export function toSaved(state: GameState): GameState {
-  const { traffic, crowd, city, mission } = state;
-  const named = new Set<unknown>([mission?.sortie?.vehicleId, ...city.events.map((e) => e.vehicleId)]);
+  const { traffic, crowd, city, mission, npc } = state;
+  const named = new Set<unknown>([
+    mission?.sortie?.vehicleId, ...city.events.map((e) => e.vehicleId), ...npc.bodies.map((b) => b.vehicleId),
+  ]);
   // Un homme en route vers une portière doit la retrouver.
   for (const { order } of mission?.units ?? []) if (order?.type === 'monter') named.add(order.vehicle);
   return {
@@ -131,7 +151,7 @@ export function toSaved(state: GameState): GameState {
       gridVersion: traffic.gridVersion + 1,
     },
     crowd: { ...crowd, walkers: [], scares: [] },
-    // Aucune touche n'est enfoncée au retour.
+    // Aucune touche n'est enfoncée au retour. Celles du volant : `complete`, pour les anciennes sauvegardes aussi.
     player: { ...state.player, intent: idleIntent() },
   };
 }
@@ -159,9 +179,12 @@ export function decode(raw: string): { file: SaveFile; migratedFrom: number | nu
     && state.streets && state.districts && Array.isArray(state.traffic?.vehicles) && Array.isArray(state.crowd?.walkers)
     && Array.isArray(state.city?.events) && state.city.weather
     && state.player?.man && Array.isArray(state.remote?.missions) && state.homes?.list && Array.isArray(state.npc?.bodies)
-    && state.finance?.fences && state.estate?.list
+    && state.player.status && Array.isArray(state.player.weapons) && Array.isArray(state.player.bag)
+    && state.npc.minds && state.finance?.fences && state.estate?.list && state.milestones && state.stats
+    && (!state.homes.active || homeById(getMap(), state.homes.active.homeId))
     && (state.phase === 'planque' || Array.isArray(state.mission?.units));
   if (!usable) throw new Error('Contenu de sauvegarde incomplet');
+  complete(state);
   return {
     file: { version: SAVE_VERSION, savedAt: file.savedAt, state },
     migratedFrom: from < SAVE_VERSION ? from : null,

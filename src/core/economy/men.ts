@@ -1,5 +1,6 @@
 /** Hommes : génération, statistiques, expérience, loyauté, blessures, paies, départs. */
-import { CROWD, ENEMIES, HIDEOUT, MEN, TRAITS, WEAPONS } from '../../data';
+import { CROWD, ENEMIES, HIDEOUT, MEN, PLAYER, TRAITS, WEAPONS } from '../../data';
+import { extraBeds, lodgingLoyalty } from '../property';
 import { clamp, isAway, itemById, manById, newId, noCost } from '../query';
 import {
   PLAYER_ID, SKILL_IDS, STAT_MOD_IDS, TRAIT_IDS,
@@ -8,12 +9,12 @@ import {
   type UniqueId, type UnitStats, type WeaponId,
 } from '../types';
 import { addItem, baseMods, countWeapons, createItem, isWeapon, rarityRank } from './items';
-import { pay } from './resources';
+import { payFrom } from './finance';
 
 // --- Lectures ------------------------------------------------------------------
 
 export function maxMen(state: GameState): number {
-  return Math.min(MEN.maxMen, HIDEOUT.rooms.dortoir.maxMenByLevel[state.rooms.dortoir.level]);
+  return Math.min(MEN.maxMen, HIDEOUT.rooms.dortoir.maxMenByLevel[state.rooms.dortoir.level]) + extraBeds(state);
 }
 export function isManAvailable(state: GameState, manId: EntityId): boolean {
   const man = manById(state, manId);
@@ -222,6 +223,14 @@ export function changeLoyalty(ctx: SimContext, man: Man, delta: number): number 
   return man.loyalty - before;
 }
 
+/** Le patron en prison : l'équipe doute. Une fois par jour, être bien logé la rassure. */
+export function stepMood(ctx: SimContext, newDay: boolean): void {
+  const { state } = ctx;
+  const jailed = ctx.events.some((e) => e.type === 'player_status' && e.status === 'prison');
+  const change = (newDay ? lodgingLoyalty(state) : 0) - (jailed ? PLAYER.arrest.loyaltyLost : 0);
+  if (change) for (const man of state.men) changeLoyalty(ctx, man, change);
+}
+
 // --- Blessures ---------------------------------------------------------------------
 
 function injuryMult(level: number): number {
@@ -273,14 +282,14 @@ export function stepPayday(ctx: SimContext): void {
   const staff = state.men.filter((man) => !fallen.has(man.id));
   if (!staff.length) return;
   const amount = staff.reduce((sum, man) => sum + man.salary, 0);
-  const paid = pay(ctx, { ...noCost(), money: amount }, 'salaires');
+  const paid = payFrom(ctx, { ...noCost(), money: amount }, 'libre', 'salaires');
   ctx.emit({ type: 'payday', amount, paid });
 
   const comfort = HIDEOUT.rooms.dortoir.loyaltyPerPaydayByLevel[state.rooms.dortoir.level];
   const deployed = new Set(state.mission?.units.map((u) => u.manId));
   for (const man of staff) {
     changeLoyalty(ctx, man, (paid ? MEN.loyalty.paid : MEN.loyalty.unpaid) + comfort);
-    const mayLeave = man.loyalty < MEN.loyalty.leaveThreshold && !deployed.has(man.id)
+    const mayLeave = man.loyalty < MEN.loyalty.leaveThreshold && !deployed.has(man.id) && !isAway(state, man.id)
       && !man.traits.some((trait) => TRAITS[trait].behaviors.includes('ne_part_jamais'));
     if (mayLeave && rng.chance(MEN.loyalty.leaveChancePerPayday)) removeMan(ctx, man, 'deloyal');
   }
@@ -291,7 +300,8 @@ export function stepPayday(ctx: SimContext): void {
 /** L'arme libre la plus banale du stock. */
 function spareWeapon(state: GameState, man: Man): Item | null {
   const shield = itemById(state, man.equipment.accessoire)?.base === 'bouclier';
-  const worn = new Set(state.men.flatMap((man) => Object.values(man.equipment)));
+  // Les armes du patron ne sont pas au stock.
+  const worn = new Set([...state.men.flatMap((man) => Object.values(man.equipment)), ...state.player.weapons]);
   return Object.values(state.items)
     .filter((item) => item.slot === 'arme' && !worn.has(item.id)
       && !(shield && isWeapon(item.base) && WEAPONS[item.base].twoHanded))
@@ -305,14 +315,14 @@ function armFromStock(ctx: SimContext, man: Man): void {
 }
 
 /**
- * En planque, il reste toujours au moins un homme disponible et une arme :
+ * En planque, il reste toujours au moins un homme disponible, ou parti en mission au loin, et une arme :
  * - plus personne : une nouvelle équipe de départ se présente, gratuitement ;
  * - tous blessés graves : un volontaire s'il y a un lit, sinon le moins atteint se relève ;
  * - plus aucune arme : une arme commune est fournie.
  */
 export function ensurePlayable(ctx: SimContext): void {
   const { state } = ctx;
-  if (!state.men.some((man) => isManAvailable(state, man.id))) {
+  if (!state.men.some((man) => isManAvailable(state, man.id) || isAway(state, man.id))) {
     const beds = maxMen(state) - state.men.length;
     if (beds > 0) {
       const count = state.men.length ? 1 : Math.min(beds, MEN.startCount);

@@ -1,6 +1,6 @@
 /** Mémoire de combat des unités et petites aides partagées. Propriétaire : dev-combat. */
 import { WEAPONS, type WeaponData } from '../../data';
-import type { AccessoryId, EntityId, MissionState, Order, RejectReason, SimContext, Unit } from '../types';
+import { PLAYER_ID, type AccessoryId, type EntityId, type MissionState, type Order, type RejectReason, type SimContext, type Unit } from '../types';
 
 /** Action longue en cours. La recharge continue en marchant, les autres se font sur place. */
 export type Act = 'recharge' | 'soigne' | 'fouille' | 'lance' | 'monte';
@@ -27,6 +27,8 @@ export interface UnitMemo {
   panicExit: boolean;
   increvableUsed: boolean;
   lastHitBy: number | null;
+  /** V3. À terre pendant une sortie du personnage : relevé sans trousse, comme lui. Absent : non. */
+  comrade?: boolean;
   /** Ordre `tirer` : dernière fois que la cible était en vue. */
   seenAt: number;
   repathAt: number;
@@ -47,6 +49,10 @@ export function newMemo(): UnitMemo {
     panic: false, panicUntil: 0, panicExit: false, increvableUsed: false, lastHitBy: null, seenAt: 0, repathAt: 0, stuck: 0,
     suppressEnd: 0, reqX: 0, reqZ: 0, flyX: 0, flyZ: 0, flyAt: 0,
   };
+}
+/** V3. Homme sorti avec le personnage. Ni lui, ni une équipe à distance (`manId` null), ni une balade sans lui. */
+export function isComrade(m: MissionState, u: Unit): boolean {
+  return m.sortie?.player === true && u.faction === 'equipe' && u.manId !== null && u.manId !== PLAYER_ID;
 }
 export function mem(u: Unit): UnitMemo {
   return u.memo as unknown as UnitMemo;

@@ -31,7 +31,7 @@ const RIGHT = /^(Shoulder|UpperArm|LowerArm|Wrist|Index|Middle|Ring|Pinky|Thumb)
 /** Place du bouclier dans l'os `WristL`, calée sur le clip `shield_walk`. */
 const SHIELD = new Matrix4().compose(new Vector3(-0.58, 0.1, 0.1), new Quaternion().setFromAxisAngle(new Vector3(0, 0, 1), -Math.PI / 2), new Vector3(1, 1, 1));
 /** Tenues si sombres que le contour doit tout faire. */
-const DARK = new Set(['intervention_1']);
+const DARK = new Set(['intervention_1', 'joueur_sombre']);
 /**
  * Dessinés après les halos (6) et avant la pluie (8) : aucune lueur ne passe devant un homme.
  * Matière pleine malgré `transparent`, qui ne sert qu'à choisir ce rang. Alpha 0 : `post.ts` n'y ajoute pas de lueur.
@@ -85,9 +85,15 @@ export interface ActorInput {
   duration: number;
   /** Personnage du joueur : liseré à lui. */
   hero?: boolean;
+  /** Sur lui, et outil en main à la place de l'arme. */
+  gear?: { bag: 'sac_dos' | 'sac_butin' | null; /** Remplissage, de 0 à 1. */ fill: number; masked: boolean; tool: Tool | null };
   /** Personnage du joueur debout : jambes et buste séparés, `clip` ne sert plus. */
   puppet?: HeroPose;
 }
+
+/** Portés sur le corps ou tenus pendant une effraction. */
+const GEAR = ['sac_dos', 'sac_butin', 'masque', 'outil_pied_de_biche', 'outil_perceuse', 'trousse_crochets'] as const satisfies readonly AssetId[];
+export type Tool = 'outil_pied_de_biche' | 'outil_perceuse' | 'trousse_crochets';
 
 class Actor {
   readonly root = new Group();
@@ -98,6 +104,8 @@ class Actor {
   readonly left: Object3D | null = null;
   readonly shoulder: Object3D | null = null;
   readonly hips: Object3D | null = null;
+  readonly head: Object3D | null = null;
+  readonly chest: Object3D | null = null;
   readonly mixer: AnimationMixer | null = null;
   readonly sex: 'm' | 'f';
   readonly rim = new Color();
@@ -132,6 +140,8 @@ class Actor {
       this.left = this.body.getObjectByName('WristL') ?? null;
       this.shoulder = this.body.getObjectByName('UpperArmL') ?? null;
       this.hips = this.body.getObjectByName('Body') ?? null;
+      this.head = this.body.getObjectByName('Head') ?? null;
+      this.chest = this.body.getObjectByName('Chest') ?? null;
       this.mixer = new AnimationMixer(this.body);
     } else this.body = new Group();
     this.root.add(this.body);
@@ -195,6 +205,9 @@ class Actor {
     this.root.removeFromParent();
   }
 }
+/** Sac à dos, et sac de sport en travers des reins. */
+const BACKPACK = new Matrix4().makeTranslation(0, -0.047, -0.121), DUFFEL = new Matrix4().makeRotationZ(0.35).setPosition(0, -0.16, -0.24);
+const THICK = new Vector3();
 const LEAN = new Vector3(), HIP = new Vector3(0, 0.95, 0);
 const RAISE = new Matrix4().makeTranslation(0, 0.9, 0);
 export const sexOf = (model: string): 'm' | 'f' => (model === 'policier_2' || model.startsWith('passante') ? 'f' : 'm');
@@ -248,7 +261,7 @@ class Batch {
       if (b.shadow) this.shadows = n;
       if (b.mirror) this.mirrored = n;
     }
-    for (const { a } of bodies) if (a.outlined && a.input.visible) push(a, U.uPx.value * (1.6 + a.input.emphasis + (a.input.hero ? 0.9 : 0) + (DARK.has(a.model) ? 0.5 : 0)));
+    for (const { a } of bodies) if (a.outlined && a.input.visible) push(a, U.uPx.value * (1.05 + a.input.emphasis * 0.7 + (a.input.hero ? 0.25 : 0) + (DARK.has(a.model) ? 0.35 : 0)));
     this.total = this.geometry.instanceCount = n;
     this.mesh.visible = n > 0;
     if (!n) return;
@@ -264,7 +277,7 @@ class Batch {
 export class Characters {
   readonly group = new Group();
   private actors = new Map<number, Actor>();
-  private weapons = new Map<HeldWeaponId | 'bouclier', { geometry: number; muzzle: Matrix4; ejection: Matrix4 }>();
+  private weapons = new Map<HeldWeaponId | 'bouclier' | (typeof GEAR)[number], { geometry: number; muzzle: Matrix4; ejection: Matrix4 }>();
   /** Toutes les armes tenues, un seul appel de dessin. */
   private arsenal: BatchedMesh;
   private held: number[] = [];
@@ -284,8 +297,8 @@ export class Characters {
       combine(set, 'Run_Shoot', 'long_aim', 'long_run');
       combine(set, 'shield_walk', 'Idle_Gun_Pointing', 'shield_aim', RIGHT);
     }
-    const geometries = [...HELD, 'bouclier' as const].map((id) => {
-      const asset = id === 'bouclier' ? id : WEAPONS[id].asset as AssetId;
+    const geometries = [...HELD, 'bouclier' as const, ...GEAR].map((id) => {
+      const asset = id in WEAPONS ? WEAPONS[id as HeldWeaponId].asset as AssetId : id as AssetId;
       const merger = new Merger(lib);
       merger.add({ asset, x: 0, z: 0, rotY: 0 });
       let geometry = Merger.geometry(merger.palette);
@@ -420,7 +433,14 @@ export class Characters {
         this.arsenal.setGeometryIdAt(slot, plate.geometry);
         this.arsenal.setVisibleAt(slot, true);
       }
-      const w = this.weapons.get(i.weapon);
+      const { gear } = i;
+      if (gear && a.fade > 0.6 && a.head && a.chest) {
+        const rest = this.restOf(a.model);
+        if (gear.bag) this.wear(armed++, gear.bag, m.copy(a.chest.matrixWorld).multiply(rest.chest).multiply(gear.bag === 'sac_dos' ? BACKPACK : DUFFEL), 0.72 + 0.28 * gear.fill);
+        if (gear.masked) this.wear(armed++, 'masque', m.copy(a.head.matrixWorld).multiply(rest.head), 1);
+        if (gear.tool && a.wrist) this.wear(armed++, gear.tool, m.copy(a.wrist.matrixWorld).multiply(GRIP), 1);
+      }
+      const w = gear?.tool ? undefined : this.weapons.get(i.weapon);
       if (w && a.fade > 0.6 && i.carriedBy === null) {
         if (a.wrist) a.hand.multiplyMatrices(a.wrist.matrixWorld, GRIP);
         else a.hand.copy(a.root.matrixWorld).multiply(m.makeTranslation(-0.3, 1.2, 0.35));
@@ -443,6 +463,28 @@ export class Characters {
     if (near.length) this.poses.commit();
   }
   private shownArms = 0;
+  /** `thick` : épaisseur, un sac se gonfle en se remplissant. */
+  private wear(at: number, id: (typeof GEAR)[number], m: Matrix4, thick: number): void {
+    if (at >= MAX_WEAPONS) return;
+    this.arsenal.setMatrixAt(this.held[at], thick === 1 ? m : m.scale(THICK.set(1, 1, thick)));
+    this.arsenal.setGeometryIdAt(this.held[at], this.weapons.get(id)!.geometry);
+    this.arsenal.setVisibleAt(this.held[at], true);
+  }
+  /** Du modèle debout, bras écartés, vers ses os : place le sac et la cagoule quel que soit le squelette. */
+  private rests = new Map<string, { head: Matrix4; chest: Matrix4 }>();
+  private restOf(model: string): { head: Matrix4; chest: Matrix4 } {
+    let r = this.rests.get(model);
+    if (!r) {
+      const { scene } = this.lib.characters.get(model)!;
+      scene.updateMatrixWorld(true);
+      const of = (name: string) => {
+        const m = scene.getObjectByName(name)!.matrixWorld, p = new Vector3().setFromMatrixPosition(m);
+        return m.clone().invert().multiply(new Matrix4().makeTranslation(p));
+      };
+      this.rests.set(model, (r = { head: of('Head').multiply(new Matrix4().makeTranslation(0, 0.128, 0)), chest: of('Chest') }));
+    }
+    return r;
+  }
 
   /** Sur l'épaule gauche du porteur : l'os `Body` de `carried` est à l'origine du personnage. */
   private carry(a: Actor, carrier: Actor): void {

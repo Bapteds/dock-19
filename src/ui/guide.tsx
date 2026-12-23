@@ -1,16 +1,21 @@
-/** Trois conseils, une seule fois par partie : les touches du personnage, la première voiture, la première sortie hors de la Banlieue. Rien ne s'arrête. */
-import { isActive } from '../core/query';
-import type { GameState } from '../core/types';
+/**
+ * Conseils courts, une seule fois par partie : les touches, la voiture, la ville, puis le premier cambriolage et la première
+ * vente. Ils s'effacent seuls et rien ne s'arrête. La suite (blanchir, acheter) se lit dans « À faire », à la planque.
+ */
+import type { ComponentChildren } from 'preact';
+import type { KeyAction } from '../app/keys';
+import { distance, isActive } from '../core/query';
+import type { GameState, Unit } from '../core/types';
 import { ride } from './cars';
-import { Icon } from './icons';
 import { hero, isDirectView } from './direct';
 import { keyLabel, keyNames, moveLabel } from './keyboard';
 import { currentDistrict } from './map';
 import { store, useLocal, type GuideId } from './store';
+import { v3Open } from './text';
 
 const KEY = 'clan.guides';
 /** Millisecondes avant qu'il s'efface tout seul. */
-const STAY = 26000;
+const STAY = 16000;
 let seen: { seed: number; ids: GuideId[] } | null = null;
 let timer = 0;
 
@@ -54,51 +59,36 @@ export function watchGuides(s: GameState): void {
   // Au volant, les touches de la marche n'aident plus, et l'inverse.
   if (me && store.local.guide === (driving ? 'perso' : 'volant')) finishGuide();
   if (store.local.guide) return;
-  const wanted: (GuideId | false)[] = [me !== null && !driving && 'perso', driving && 'volant', currentDistrict(s) !== 'banlieue' && 'ville'];
+  const wanted: (GuideId | false)[] = [me !== null && !driving && 'perso', driving && 'volant', ...(me && v3Open(store.api.map) ? theft(s, me) : []), currentDistrict(s) !== 'banlieue' && 'ville'];
   const id = wanted.find((x): x is GuideId => x !== false && !known(s).includes(x));
   if (!id) return;
   store.set({ guide: id });
   clearTimeout(timer);
   timer = window.setTimeout(finishGuide, STAY);
 }
-const TITLES: Record<GuideId, string> = { perso: 'Tes touches', volant: 'Au volant', ville: 'Hors de la Banlieue' };
+/** Le premier vol, au moment où chaque chose se présente. */
+function theft(s: GameState, me: Unit): (GuideId | false)[] {
+  const { active, list } = s.homes, inside = active !== null && active.enteredBy !== null;
+  const near = !inside && me.vehicleId === null && store.api.map.homes.some((h) => distance(h.doorOutside, me.pos) < DOOR && list[h.id]!.restUntil <= s.time.now);
+  return [near && 'maison', inside && 'dedans', !inside && s.player.bag.length > 0 && 'vendre'];
+}
+/** Mètres d'une porte où le conseil du premier cambriolage arrive. */
+const DOOR = 6;
+const K = ({ of }: { of: KeyAction }) => <kbd>{keyLabel(of)}</kbd>;
 export function GuideCard() {
   const { guide } = useLocal((l) => l.guide);
   const me = hero() !== null;
   // Ses touches ne servent pas en pause.
   if (!guide || (me && guide !== 'ville' && !isDirectView(store.api.getState()!))) return null;
   const k = keyNames;
-  return (
-    <aside class="guide" key={guide}>
-      <header><b>{TITLES[guide]}</b>
-        <button type="button" class="rond" aria-label="Fermer le conseil" onClick={finishGuide}><Icon id="fermer" /></button></header>
-      {guide === 'perso' ? (
-        <ul>
-          <li><kbd>{moveLabel()}</kbd> bouger, <kbd>{keyLabel('courir')}</kbd> courir</li>
-          <li><kbd>Clic</kbd> tirer ou frapper, <kbd>Clic droit</kbd> viser</li>
-          <li><kbd>{keyLabel('agir')}</kbd> agir, <kbd>{keyLabel('recharger')}</kbd> recharger, <kbd>{keyLabel('accroupi')}</kbd> se baisser</li>
-          <li><kbd>{keyLabel('pause')}</kbd> pause : tu donnes des ordres</li>
-        </ul>
-      ) : guide === 'volant' && me ? (
-        <ul>
-          <li><kbd>{moveLabel()}</kbd> conduire, <kbd>{keyLabel('courir')}</kbd> freiner</li>
-          <li><kbd>{keyLabel('agir')}</kbd> descendre, une fois arrêté</li>
-          <li>Laisse-la devant la planque : elle reste au garage</li>
-        </ul>
-      ) : guide === 'volant' ? (
-        <ul>
-          <li><kbd>Clic droit</kbd> la voiture y va seule</li>
-          <li><kbd>{k.KeyW} {k.KeyA} {k.KeyS} {k.KeyD}</kbd> tu conduis, <kbd>Maj</kbd> freine</li>
-          <li><kbd>P</kbd> descendre</li>
-          <li>Rentre avec : elle reste au garage</li>
-        </ul>
-      ) : (
-        <ul>
-          <li><kbd>{keyLabel('carte')}</kbd> toute la ville, et ta réputation</li>
-          <li>Ici, un autre gang tient les rues : il se bat autrement</li>
-          <li>Une rue prise ouvre un relais, pour rentrer et repartir d'ici</li>
-        </ul>
-      )}
-    </aside>
-  );
+  const lines: Record<GuideId, ComponentChildren[]> = {
+    perso: [<><kbd>{moveLabel()}</kbd> bouger, <K of="courir" /> courir</>, <><kbd>Clic</kbd> tirer, <kbd>Clic droit</kbd> viser</>, <><K of="agir" /> agir, <K of="pause" /> pause</>],
+    volant: me ? [<><kbd>{moveLabel()}</kbd> conduire, <K of="courir" /> freiner</>, 'Rentre avec : elle reste au garage']
+      : [<><kbd>Clic droit</kbd> la voiture y va seule</>, <><kbd>{k.KeyW} {k.KeyA} {k.KeyS} {k.KeyD}</kbd> conduire, <kbd>Maj</kbd> freiner, <kbd>P</kbd> descendre</>],
+    ville: ['Ici, un autre gang tient les rues', <><K of="carte" /> la carte de la ville</>],
+    maison: ['Cette maison se cambriole', <><K of="agir" /> l'observer, <K of="autre" /> une autre façon d'entrer</>, 'La nuit, ou quand il n\'y a personne'],
+    dedans: [<><K of="agir" /> fouiller, <K of="accroupi" /> sans bruit</>, <><K of="sac" /> ton sac : prends ce qui vaut le plus</>],
+    vendre: ['Un receleur rachète ça contre de l\'argent sale', <><K of="carte" /> pour le trouver</>],
+  };
+  return <aside class="guide" key={guide} data-hud><ul>{lines[guide].map((x, i) => <li key={i}>{x}</li>)}</ul></aside>;
 }

@@ -8,14 +8,14 @@ import { coverAt, objectiveText } from '../core/world';
 import { COMBAT, ENEMIES, GEAR, MEN, POLICE, VEHICLES, WEAPONS } from '../data';
 import { aboard, carAt, isOurs, riding, whyNotBoard } from './cars';
 import { Bag, Dashboard, HudButtons, OnSite, Stroll, risk } from './city';
-import { Icon, Portrait } from './icons';
+import { Icon } from './icons';
 import { pointer } from './input';
 import { hero, isDirectView } from './direct';
 import { HeroHud } from './hero';
 import { MiniMap, News } from './map';
 import { GuideCard } from './guide';
 import { ORDERS, activeTeam, canThrow, intentAt, isPanicked, orderBlocked, resolveOrder, select, selected, team, triggerOrder, type OrderDef } from './orders';
-import { Bar, Button, Plaque, confirmModal } from './parts';
+import { Bar, Button, Plaque, Ring, confirmModal } from './parts';
 import { countdown, leftBehind, placeAt, placeLabel, strolling } from './places';
 import { store, useGame, useMission } from './store';
 import { BODY, COVER_NAMES, MISSION_NAMES, REASONS, STAGES, clock, dec, itemData, missionTitle, pct } from './text';
@@ -29,6 +29,7 @@ export function Combat() {
 function Orderly() {
   return (
     <>
+      <div class="coins ordonne" aria-hidden="true" />
       <section class="hud-equipe" aria-label="Ton équipe"><Team /><GuidePlace few /></section>
       <section class="hud-mission" aria-label="Mission"><Situation /></section>
       <section class="coin" aria-label="Carte"><GuidePlace /><News /><MiniMap /></section>
@@ -79,6 +80,8 @@ export function doing(u: Unit): string {
     default: return u.crouched ? 'À couvert' : u.fireMode === 'retenu' ? 'Feu retenu' : 'Prêt';
   }
 }
+/** En dessous, le stress ne change presque rien : on ne le montre pas. */
+const STRESSED = 25;
 function UnitCard({ id, index }: { id: number; index: number }) {
   const m = useMission((x, s) => {
     const u = unitById(s, id);
@@ -102,7 +105,7 @@ function UnitCard({ id, index }: { id: number; index: number }) {
       onClick={(e) => { if (!gone) { store.sound('clic'); select([id], e.shiftKey); } }}
       onDblClick={() => store.api.renderer.focusOn(u.pos)}
     >
-      <span class="homme-tete"><Portrait id={u.manId ?? id} scar={man?.traits.includes('balafre') ?? false} /><kbd>{index + 1}</kbd></span>
+      <span class="homme-tete"><Ring id={u.manId ?? id} scar={man?.traits.includes('balafre') ?? false} value={u.life === 'actif' ? u.hp : 0} max={u.stats.maxHp} /><kbd>{index + 1}</kbd></span>
       <span class="homme-corps">
         <span class="homme-ligne">
           <b class="homme-nom">{u.name}</b>
@@ -122,13 +125,7 @@ function UnitCard({ id, index }: { id: number; index: number }) {
         {gone && <span class="decompte"><small>{u.life === 'mort' ? 'Mort' : home ? 'Rentré' : 'Sorti de la zone'}</small></span>}
         {u.life === 'actif' && (
           <>
-            <span class="homme-ligne">
-              <Bar value={u.hp} max={u.stats.maxHp} tone={u.hp < u.stats.maxHp * 0.35 ? 'danger' : 'vie'} label="Vie" />
-              <span class="chiffre homme-vie">{Math.ceil(u.hp)}</span>
-            </span>
-            <span class="homme-ligne">
-              <Bar value={u.stress} max={100} tone={u.stress >= COMBAT.stress.panicThreshold ? 'stress haut' : 'stress'} label="Stress" />
-            </span>
+            {u.stress >= STRESSED && <Bar value={u.stress} max={100} tone={u.stress >= COMBAT.stress.panicThreshold ? 'stress haut' : 'stress'} label="Stress" />}
             <span class="homme-ligne bas">
               <span class={`munitions ${low ? 'peu' : ''}`}>
                 <Icon id={u.weapon.id} />
@@ -153,6 +150,7 @@ export function Mission() {
   const m = useMission((x) => [x.stage, Math.floor(x.elapsed), Math.floor(x.loot.money), x.loot.items.length, Math.floor(x.loot.materials), x.containers.filter((c) => !c.opened).length,
     x.objectives.map((o) => `${o.done}${Math.floor(o.progress)}${x.memo[`texte_${o.id}`]}`).join(), team(x).filter((u) => inRect(u.pos, x.exitZone)).length,
     team(x).map((u) => u.life).join(), Math.round(frontOf(x, x.streetId).gangMorale / 5), risk(x)?.text, Math.ceil(countdown(x)?.left ?? -1)].join('|'));
+  const direct = isDirectView(store.api.getState()!);
   const squad = team(m);
   const standing = squad.filter((u) => isActive(u));
   const left = m.containers.filter((c) => !c.opened).length;
@@ -175,13 +173,13 @@ export function Mission() {
     });
   };
   return (
-    <div class="bloc">
+    <div class="bloc" data-hud>
       <header class="mission-tete">
         <Plaque tone={m.kind === 'defense' ? 'equipe' : 'gang'} small>{missionTitle(m.kind, m.streetId)}</Plaque>
         <span class="chiffre">{clock(m.elapsed - (m.sortie?.actionStartedAt ?? 0))}</span>
-        <HudButtons />
+        {!direct && <HudButtons />}
       </header>
-      <p class={`etape ${m.stage}`}>{MISSION_NAMES[m.kind]}. {STAGES[m.stage]}.</p>
+      {!direct && <p class={`etape ${m.stage}`}>{MISSION_NAMES[m.kind]}. {STAGES[m.stage]}.</p>}
       {rush && <p class={`rebours ${rush.left < 30 ? 'presse' : ''}`}><b class="chiffre">{clock(rush.left)}</b> {rush.text}</p>}
       <ul class="objectifs">
         {m.objectives.map((o) => (
@@ -192,8 +190,8 @@ export function Mission() {
           </li>
         ))}
       </ul>
-      {danger && <p class={`risque ${danger.urgent ? 'moins' : ''}`}>{danger.text}</p>}
-      <Bag m={m}>{!m.sortie && left > 0 && <span class="a-fouiller">À fouiller : <b class="chiffre">{left}</b></span>}</Bag>
+      {danger && (!direct || danger.urgent) && <p class={`risque ${danger.urgent ? 'moins' : ''}`}>{danger.text}</p>}
+      {!direct && <Bag m={m}>{!m.sortie && left > 0 && <span class="a-fouiller">À fouiller : <b class="chiffre">{left}</b></span>}</Bag>}
       {!m.sortie && inside.length > 0 && m.elapsed > 3 && (m.stage !== 'approche' || m.loot.money > 0) && (
         <Button icon="fuir" onClick={leave} why={why && REASONS[why]} class={lost.length && !why ? 'grave' : ''}>
           {lost.length ? `Partir, ${lost.length} homme${lost.length > 1 ? 's' : ''} à terre perdu${lost.length > 1 ? 's' : ''}` : m.objectives.every((o) => o.done || o.optional || o.id === 'sortir') ? 'Partir maintenant' : 'Se replier'}
@@ -206,7 +204,11 @@ export function Mission() {
 /** Secondes avant l'arrivée de la police, écrites par `world` dans le bloc-notes de la mission. */
 export function policeIn(s: GameState): number | null {
   const at = s.mission?.memo.police_a;
-  return s.mission && typeof at === 'number' ? Math.max(0, Math.ceil(at - s.mission.elapsed)) : null;
+  const known = s.mission && typeof at === 'number' ? Math.max(0, Math.ceil(at - s.mission.elapsed)) : null;
+  // Alarme ou appel depuis une maison : son propre compte à rebours, en temps de jeu.
+  const home = s.homes.active?.policeAt ?? null;
+  if (home === null || home <= s.time.now) return known;
+  return Math.min(known ?? Infinity, Math.ceil(home - s.time.now));
 }
 /** Jauge de recherche, graduée aux seuils de la police. */
 export function Heat() {
@@ -224,7 +226,7 @@ export function Heat() {
     <div class={`bloc recherche n${level}`}>
       <div class="recherche-tete">
         <Icon id="gyrophare" />
-        <span>{level ? `Recherché, niveau ${level}` : 'Police calme'}</span>
+        <span>{level ? `Recherché, niveau ${level} sur ${levels.length}` : 'Police calme'}</span>
         <b class="chiffre">{Math.floor(heat)}</b>
       </div>
       <div class="jauge" role="meter" aria-label="Jauge de recherche" aria-valuenow={Math.floor(heat)} aria-valuemin={0} aria-valuemax={100}>
@@ -232,7 +234,7 @@ export function Heat() {
         {levels.map((l) => <span key={l.level} class={level >= l.level ? 'passe' : ''} style={{ left: `${l.threshold}%` }}><b>{l.level}</b></span>)}
       </div>
       {coming !== null && <p class="arrivee">La police arrive dans <b class="chiffre">{clock(coming)}</b></p>}
-      <small class="doux">{advice()}</small>
+      {(heat > 0 || s.phase === 'mission') && <small class="doux">{advice()}</small>}
     </div>
   );
 }
@@ -269,7 +271,7 @@ function Orders() {
     <section class="ordres" aria-label="Ordres">
       {m.sortie && <OnSite />}
       {m.sortie && <Dashboard />}
-      <p class="ordres-qui">{who}</p>
+      {!(units.length === 1 && units[0] === hero()) && <p class="ordres-qui">{who}</p>}
       <div class="ordres-barre" role="toolbar" aria-label="Donner un ordre">
         {ORDERS.filter((o) => (inCar ? RIDING.has(o.id) && (!calm || (o.id !== 'tirer' && o.id !== 'supprimer' && o.id !== 'recharger')) : !calm) || pendingOrder === o.id || (!inCar && usefulInCalm(o, units))).map((base) => <OrderButton key={base.code} base={base} units={units} active={pendingOrder === base.id} />)}
       </div>

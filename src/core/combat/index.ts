@@ -70,5 +70,8 @@ export { shove } from './move';
 export { followUp } from './orders';
 /** Pure : utilisée par la simulation, par `ai` et par l'interface au survol. */
 export { estimateHit } from './hit';
-/** V3. Missions à distance. */
-export { applyRemoteCommand, checkRemoteCommand, forecast, newRemote, stepRemote } from './remote';
+/**
+ * V3. Missions à distance. `teamFates` : ce qu'est devenu chaque homme, à lire au pas de `team_done`. `isRemoteUnit` : unité,
+ * amie ou ennemie, d'une mission jouée sur place.
+ */
+export { applyRemoteCommand, checkRemoteCommand, forecast, isRemoteUnit, newRemote, stepRemote, teamFates, type TeamFate } from './remote';

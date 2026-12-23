@@ -12,6 +12,8 @@ import { stepWeather } from './weather';
 export { weatherMult } from './weather';
 /** V3. Heure, nuit et lumière. */
 export { clockOf, days } from './clock';
+/** V3. Foule et circulation selon l'heure, pluie et lumière du moment. */
+export { crowdDensity, daylightOf, rainOf, trafficDensity } from './rhythm';
 
 /** `now` : heure de la partie, pour qu'une ancienne sauvegarde ne reçoive pas tout en retard d'un coup. */
 export function newCity(now: number): CityState {

@@ -9,6 +9,8 @@ import { COMBAT, PLAYER, WEAPONS } from '../../data';
 import { promote } from '../crowd';
 import { angleDelta, distance, headingTo } from '../query';
 import type { EntityId, GameState, HitEstimate, MapDef, MissionState, SimContext, Unit, Vec2 } from '../types';
+import { dropBody } from '../player/body';
+import { intentOf, isHeld } from '../player/move';
 import { lineOfSight } from '../world';
 import { engage, isTarget, readyToFire, releaseThrow, shoot, startReload } from './attack';
 import { dropCarried } from './health';
@@ -100,7 +102,7 @@ export function directAim(state: GameState, map: MapDef, unit: Unit, hit: HitDet
 
 export function stepDirect(ctx: SimContext, m: MissionState, unit: Unit): void {
   const { player, time } = ctx.state;
-  const { intent, velocity } = player;
+  const { velocity } = player, intent = intentOf(player);
   const memo = mem(unit);
   const pace = Math.hypot(velocity.x, velocity.z);
   memo.moving = pace > 0.05;
@@ -110,7 +112,8 @@ export function stepDirect(ctx: SimContext, m: MissionState, unit: Unit): void {
 
   const w = weaponOf(unit);
   // Un clic pendant un coup lance toujours le suivant : les coups s'enchaînent.
-  const pressed = typeof player.memo.appui === 'number'
+  // Arrêté, rien ne part. Rendu, un nouveau clic a déjà mis fin à la reddition dans `stepPlayer`.
+  const pressed = !isHeld(player) && typeof player.memo.appui === 'number'
     && (intent.attack || time.now - player.memo.appui <= (w.melee ? Math.max(PRESS_MEMORY, w.fireInterval) : PRESS_MEMORY));
   if (!pressed) player.memo.appui = null;
   const attacking = pressed || (intent.attack && w.burst > 1);
@@ -118,6 +121,7 @@ export function stepDirect(ctx: SimContext, m: MissionState, unit: Unit): void {
   if (!attacking && time.now - memo.shotAt > w.fireInterval * (w.burst + 1)) memo.burst = 0;
 
   if (attacking && unit.carrying !== null) dropCarried(ctx, m, unit);
+  if (attacking && player.bodyId !== null) dropBody(ctx);
   if (attacking) attack(ctx, m, unit, pressed);
   // Chargeur vide : comme les autres, il n'attend pas le calme.
   if (!WEAPONS[unit.weapon.id].melee && unit.weapon.ammo <= 0 && unit.cooldown <= 0) startReload(ctx, unit);
@@ -130,7 +134,7 @@ export function stepDirect(ctx: SimContext, m: MissionState, unit: Unit): void {
   if (memo.act === 'lance') unit.action = 'lance';
   else if (recent) unit.action = w.melee ? 'frappe' : 'tire';
   else if (memo.act === 'recharge') unit.action = 'recharge';
-  else if (unit.carrying !== null) unit.action = 'porte';
+  else if (unit.carrying !== null || player.bodyId !== null) unit.action = 'porte';
   else if (memo.moving) unit.action = intent.run && !intent.crouch && !intent.aiming ? 'course' : 'marche';
   else unit.action = intent.aiming ? 'vise' : 'repos';
 }

@@ -3,7 +3,7 @@ import { AI, COMBAT, ENEMIES, GANGS, MEN, MISSIONS, WEAPONS, type AiData } from 
 import { giveOrder } from '../combat';
 import { angleDelta, areHostile, cellCenter, distance, headingTo, inRect, isActive, rectCenter, toCell } from '../query';
 import type {
-  AiState, Cell, EntityId, EventOf, GangId, MissionState, Order, SimContext, StreetId, Unit, Vec2,
+  AiState, Cell, EntityId, EventOf, GameState, GangId, MissionState, Order, RemoteTarget, SimContext, StreetId, Unit, Vec2,
 } from '../types';
 import type { Feud } from './feud';
 import { coverAgainst, findCover, findPath, isWalkable, lineOfSight } from '../world';
@@ -25,6 +25,11 @@ export interface Brain {
   noise: number;
   /** Bagarres écrites par `city` : à qui chaque homme en veut. Vide hors sortie. */
   feuds: ReadonlyMap<EntityId, Feud>;
+  /** V3. Le personnage, debout ou à terre ; ses hommes debout ; se laisse-t-il prendre ; à quel point la police le reconnaît. */
+  boss: Unit | null;
+  friends: readonly Unit[];
+  yields: boolean;
+  known: number;
 }
 /** Comme `unitById`, sans parcourir la liste. */
 export function find(b: Brain, id: EntityId | null | undefined): Unit | null {
@@ -53,10 +58,17 @@ const FACING = Math.PI / 6;
 export function inTown(b: Brain): boolean {
   return b.mission.sortie !== null;
 }
-/** On se bat pour cette rue : une prise ou une défense y est en cours. */
+/** On se bat pour cette rue : une prise ou une défense y est en cours, ou une mission à distance s'y joue sous nos yeux. */
 export function contested(b: Brain, streetId: StreetId): boolean {
   const { kind } = b.mission;
-  return b.mission.streetId === streetId && (kind === 'prise' || kind === 'defense');
+  if (b.mission.streetId === streetId && (kind === 'prise' || kind === 'defense')) return true;
+  return b.ctx.state.remote.missions.some((r) => r.live && remoteStreet(b, r.target) === streetId);
+}
+function remoteStreet(b: Brain, target: RemoteTarget): StreetId | null {
+  if (target.type === 'rue') return target.streetId;
+  const places: readonly { id: string; streetId: StreetId }[] = target.type === 'maison' ? b.ctx.map.homes : b.ctx.map.shops;
+  const id = target.type === 'maison' ? target.homeId : target.shopId;
+  return places.find((p) => p.id === id)?.streetId ?? null;
 }
 /** Même camp : même gang, et en ville la même rue. */
 export function sameSide(b: Brain, u: AiUnit, o: AiUnit): boolean {
@@ -366,7 +378,7 @@ export function knownThreats(b: Brain, u: AiUnit): Sighting[] {
   for (const o of b.units) {
     if (!sameSide(b, u, o)) continue;
     // Le gang partage à portée de voix, la police a la radio.
-    if (o.id !== u.id && (o.ai.mode !== 'combat' || (u.faction !== 'police' && distance(o.pos, u.pos) > AI.hearingRange))) continue;
+    if (o.id !== u.id && ((o.ai.mode !== 'combat' && o.ai.memo.arrete !== true) || (u.faction !== 'police' && distance(o.pos, u.pos) > AI.hearingRange))) continue;
     for (const s of sightingsOf(o)) {
       if (b.now - s.at > AI.police.loseTrackAfter) continue;
       const old = byId.get(s.unitId);

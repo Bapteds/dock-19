@@ -1,12 +1,13 @@
 /** Propriétaire : dev-economie. Signatures fixées par docs/ARCHITECTURE.md. */
 import { ECONOMY, HIDEOUT, MEN } from '../../data';
 import { ROOM_IDS, type Cost, type GameState, type SimContext } from '../types';
-import { stepFinance } from './finance';
+import { payFrom, stepFinance } from './finance';
 import { stepProduction } from './business';
-import { createStartingMen, ensurePlayable, refreshRecruits, stepHealing, stepPayday } from './men';
+import { createStartingMen, ensurePlayable, refreshRecruits, stepHealing, stepMood, stepPayday } from './men';
 import { stepMilestones } from './milestones';
 import { stepMission } from './mission';
-import { pay } from './resources';
+import { stepTally } from './tally';
+import { stepTeams } from './teams';
 import { stepTown } from './town';
 
 export {
@@ -14,7 +15,9 @@ export {
 } from './business';
 export { applyEconomyCommand, checkEconomyCommand } from './commands';
 /** V3. Argent sale et propre : `payFrom` pour tout nouvel achat, `addDirty` pour tout gain d'un coup. */
-export { addDirty, canPay, depositHaul, dirtyOf, newFinance, payFrom } from './finance';
+export { addDirty, canPay, depositHaul, dirtyOf, newFinance, payFrom, priceReason } from './finance';
+/** V3. Pour l'interface : receleurs, sources de blanchiment, gel. `serviceHere` : le service devant lequel il se tient. */
+export { fencePrice, isFrozen, launderLimit, launderSources, sellableGoods, serviceHere, type LaunderSource } from './finance';
 export { garageRoom, vehiclePrices } from './garage';
 export { addItem, createItem, dismantleYield, loseItem, rerollCost, rollLoot } from './items';
 export { createRecruit, enemyStats, isManAvailable, manStats, maxMen, xpForNextLevel } from './men';
@@ -39,10 +42,12 @@ export function initEconomy(ctx: SimContext): void {
 export function stepEconomy(ctx: SimContext): void {
   const { state } = ctx;
   stepProduction(ctx);
-  stepFinance(ctx);
+  stepMood(ctx, stepFinance(ctx));
   countLostStreets(ctx); // avant `stepMission`, qui règle les défenses
   stepMission(ctx);
   stepTown(ctx);
+  stepTeams(ctx);
+  stepTally(ctx);
   stepHealing(ctx);
   stepPayday(ctx);
   if (state.time.now >= state.nextRecruitRefreshAt) {
@@ -72,7 +77,7 @@ export function reserveMult(state: GameState): number {
   return HIDEOUT.rooms.armurerie.reserveMultByLevel[state.rooms.armurerie.level];
 }
 
-/** Retire un prix. Rend false sans rien changer si c'est trop cher. Seule porte de sortie des ressources. */
+/** Retire un prix, argent sale d'abord : pots-de-vin, accords, vendeurs de rue. Faux sans rien changer si c'est trop cher. */
 export function spend(ctx: SimContext, cost: Cost): boolean {
-  return pay(ctx, cost, 'achat');
+  return payFrom(ctx, cost, 'libre', 'achat');
 }

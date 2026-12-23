@@ -13,8 +13,8 @@
  */
 import { CITY, CROWD, DISTRICTS, LOOT, MISSIONS, POLICE, WEAPONS } from '../../data';
 import { reputationMult } from '../crowd';
-import { addItem, createItem, createRecruit, spend } from '../economy';
-import { canAfford, cellCenter, distance, isActive, newId, noCost, rectCenter, unitById, vehicleById } from '../query';
+import { addItem, canPay, createItem, createRecruit, spend } from '../economy';
+import { cellCenter, distance, isActive, newId, noCost, rectCenter, unitById, vehicleById } from '../query';
 import { spawnVehicle } from '../traffic';
 import { EVENT_GRACE } from '../world';
 import {
@@ -383,7 +383,7 @@ export function checkAnswer(state: GameState, { eventId }: CityCommand): RejectR
   if (teamDistance(mission, who.pos) > MISSIONS.sortie.interactDistance) return 'hors_de_portee';
   if (mission.kind !== 'sortie' || mission.stage !== 'approche' || who.ai?.mode === 'panique') return 'pas_au_calme';
   if (event.kind === 'indic' && !closedCrate(mission, who.pos)) return 'inutile';
-  return canAfford(state, event.cost) ? null : 'trop_cher';
+  return canPay(state, event.cost, 'libre') ? null : 'trop_cher';
 }
 
 /** Livré tout de suite, même en pause. La fin est annoncée au pas suivant, pour que les autres modules la voient. */

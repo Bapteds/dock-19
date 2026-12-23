@@ -1,8 +1,11 @@
 /** Textes et formats français. */
-import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, GEAR, HIDEOUT, MILESTONES, STREETS, WEAPONS, type SquadData } from '../data';
+import { dirtyOf } from '../core/economy';
+import { content } from '../core/query';
+import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GEAR, HIDEOUT, MILESTONES, REMOTE, SHOPS, STREETS, WEAPONS, type SquadData } from '../data';
 import {
   MILESTONE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId, type ProtectionId,
-  type MissionKind, type MissionOutcome, type MissionStage, type RejectReason,
+  type FenceId, type GoodFamily, type HomeLevel, type MapDef, type MissionKind, type MissionOutcome, type MissionStage, type NoticeCause, type RejectReason,
+  type RemoteKind, type RemoteTarget, type Resources, type ServiceKind,
   type StatModId, type StatMods, type UnlockId, type WeaponId,
 } from '../core/types';
 
@@ -53,15 +56,15 @@ export const REASONS: Record<RejectReason, string> = {
   personnage_indisponible: 'Tu ne peux pas sortir pour l\'instant',
   sac_plein: 'Ton sac est plein',
   outil_manquant: 'Il te manque l\'outil',
-  argent_propre: 'Il faut de l\'argent propre',
+  argent_propre: 'Il faut de l\'argent propre : fais-le blanchir',
   argent_sale: 'Pas assez d\'argent sale',
-  trop_de_missions: 'Trois missions sont déjà en cours',
+  trop_de_missions: `Déjà ${REMOTE.max} équipes dehors`,
   trop_de_monde: 'Trop de monde',
   deja_fait: 'Reviens plus tard',
   en_vue: 'Quelqu\'un te regarde',
   garage_plein: 'Plus de place dans ce garage',
   bien_gele: 'Ce bien est gelé par le fisc',
-  bien_occupe: 'Ce bien sert déjà',
+  bien_occupe: 'Quelqu\'un y habite',
 };
 export const ORDER_FAILED: Partial<Record<RejectReason, string>> = {
   introuvable: 'Cible perdue', inutile: 'Pas besoin', plus_de_munitions: 'À sec !', pas_encore_disponible: 'Impossible',
@@ -71,6 +74,8 @@ export const ORDER_FAILED: Partial<Record<RejectReason, string>> = {
 const UNLOCK_NAMES: Partial<Record<UnlockId, string>> = {
   racket: 'Racket', livraison: 'Livraison', entrepot_port: 'Entrepôt du Port', bijouterie: 'Bijouterie', garage_planque: 'Garage de la planque',
   recrutement: 'Recrutement', prise_rue: 'Prise de rue', pot_de_vin: 'Pots-de-vin', relance_bonus: 'Relance des bonus',
+  missions_equipe: 'Missions d\'équipe', blanchiment: 'Blanchiment', avocat: 'Avocat', immobilier: 'Immobilier',
+  concessionnaire: 'Concessionnaire', galeriste: 'La Galeriste', villas: 'Villas',
 };
 export function unlockName(id: UnlockId): string {
   if (id in STREETS) return STREETS[id as keyof typeof STREETS].name;
@@ -82,14 +87,41 @@ export function unlockHint(id: UnlockId): string {
   const by = MILESTONE_IDS.find((m) => MILESTONES[m].unlocks.includes(id));
   return by ? `Demande le jalon « ${MILESTONES[by].name} »` : REASONS.verrouille;
 }
-export function missing(state: GameState, cost: Cost): string {
-  const r = state.resources;
+/** Ce qu'il peut dépenser : l'argent sale paie d'abord, sauf pour ce qui se déclare. */
+export const wallet = (s: GameState, clean = false): Resources => (clean ? s.resources : { ...s.resources, money: s.resources.money + dirtyOf(s) });
+export function missing(state: GameState, cost: Cost, clean = false): string {
+  const r = wallet(state, clean);
   const parts: string[] = [];
-  if (cost.money > r.money) parts.push(money(Math.ceil(cost.money - r.money)));
+  if (cost.money > r.money) parts.push(`${money(Math.ceil(cost.money - r.money))}${clean ? ' d\'argent propre' : ''}`);
   if (cost.materials > r.materials) parts.push(`${int(Math.ceil(cost.materials - r.materials))} matériaux`);
   if (cost.influence > r.influence) parts.push(`${int(Math.ceil(cost.influence - r.influence))} influence`);
   if (cost.parts > r.parts) parts.push(`${int(Math.ceil(cost.parts - r.parts))} pièces`);
   return parts.length ? `Il manque ${parts.join(' et ')}` : REASONS.trop_cher;
+}
+/** Les écrans de la V3 n'apparaissent qu'une fois ouverte : rien ne promet ce qui n'existe pas. */
+export const v3Open = (map: MapDef): boolean => content(map).milestones.includes('premier_cambriolage');
+
+// --- V3 -------------------------------------------------------------------------------------
+
+/** Pourquoi on l'a remarqué, vu du joueur. */
+export const CAUSES: Record<NoticeCause, string> = {
+  bruit: 'il t\'a entendu', vue: 'il t\'a vu', arme: 'il a vu ton arme', porte_ouverte: 'il a trouvé la porte ouverte',
+  corps: 'il a trouvé un corps', lumiere: 'il a vu la lumière', souvenir: 'il t\'a reconnu',
+};
+export const FAMILIES: Record<GoodFamily, string> = { bijoux: 'les bijoux', electronique: 'l\'électronique', maison: 'le contenu des maisons', art: 'l\'art' };
+export const SERVICE_NAMES: Record<ServiceKind, (fenceId: FenceId | null) => string> = {
+  receleur: (id) => (id ? FINANCE.fences[id].name : 'Receleur'), boutique: () => 'La boutique', concessionnaire: () => 'Le concessionnaire',
+  avocat: () => 'L\'avocat', hopital: () => 'L\'hôpital',
+};
+export const HOME_NAMES: Record<HomeLevel, string> = { modeste: 'Maison modeste', moyen: 'Maison ordinaire', aise: 'Belle maison', luxe: 'Maison de luxe' };
+export const REMOTE_NAMES: Record<RemoteKind, string> = {
+  attaquer: 'Attaque', defendre: 'Défense', racketter: 'Racket', cambrioler: 'Cambriolage', escorter: 'Escorte', surveiller: 'Surveillance',
+};
+export function targetName(map: MapDef, t: RemoteTarget): string {
+  if (t.type === 'rue') return STREETS[t.streetId].name;
+  if (t.type === 'commerce') return SHOPS[t.shopId].name;
+  const home = map.homes.find((h) => h.id === t.homeId);
+  return home ? `${home.kind === 'commerce' ? 'Boutique' : HOME_NAMES[home.level]}, ${STREETS[home.streetId].name}` : 'Une maison';
 }
 
 export const MISSION_NAMES: Record<MissionKind, string> = {

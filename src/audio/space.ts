@@ -1,6 +1,7 @@
 /** Oreille du joueur : point du sol au centre de l'écran, orientation et zoom de la caméra. */
 import type { Renderer } from '../app/api';
-import type { Vec2 } from '../core/types';
+import { inRect, rectDistance } from '../core/query';
+import type { CellRect, Vec2 } from '../core/types';
 import type { Placement } from './engine';
 
 type Project = Renderer['project'];
@@ -15,6 +16,11 @@ export function connectCamera(project: Project | null): void {
 }
 
 const DEFAULT_HALF_WIDTH = 14;
+/** Un son qui traverse le mur d'une maison : il perd du niveau et ses aigus. */
+const WALL = { gain: 0.55, cutoff: 1000 };
+const OPEN = { gain: 1, cutoff: 20000 };
+/** Porte et fenêtre sont dans le mur : on les entend des deux côtés. */
+const WALL_DEPTH = 1.6;
 
 export class Space {
   private x = 0;
@@ -24,6 +30,23 @@ export class Space {
   private rightZ = -Math.SQRT1_2;
   /** Demi-largeur visible, en mètres. */
   halfWidth = DEFAULT_HALF_WIDTH;
+  /** Vrai quand le personnage est dans la maison ouverte. */
+  inside = false;
+  private room: CellRect | null = null;
+
+  /** Intérieur ouvert, null sinon. */
+  setRoom(room: CellRect | null, inside: boolean): void {
+    this.room = room;
+    this.inside = inside;
+  }
+  indoors(pos: Vec2): boolean {
+    return this.room !== null && inRect(pos, this.room);
+  }
+  /** Ce qu'un mur retire à un son venu de `pos`. */
+  wall(pos: Vec2): { gain: number; cutoff: number } {
+    if (!this.room || this.indoors(pos) === this.inside || (!this.indoors(pos) && rectDistance(pos, this.room) < WALL_DEPTH)) return OPEN;
+    return WALL;
+  }
 
   update(listener: Vec2): void {
     this.x = listener.x;
@@ -54,13 +77,14 @@ export class Space {
     const side = (pos.x - this.x) * this.rightX + (pos.z - this.z) * this.rightZ;
     return Math.max(-0.8, Math.min(0.8, (side / this.halfWidth) * 0.7));
   }
-  /** `reach` : distance à laquelle le son a perdu la moitié de son niveau. */
-  place(pos: Vec2, reach = 14): Placement {
+  /** `reach` : distance à laquelle le son a perdu la moitié de son niveau. `walls` faux : le bus du fond étouffe déjà. */
+  place(pos: Vec2, reach = 14, walls = true): Placement {
+    const wall = walls ? this.wall(pos) : OPEN;
     const far = Math.max(0, this.distance(pos) - DEFAULT_HALF_WIDTH * 0.4);
     return {
-      gain: reach / (reach + far),
+      gain: (wall.gain * reach) / (reach + far),
       pan: this.pan(pos),
-      cutoff: Math.max(700, 20000 * Math.exp(-far / 22)),
+      cutoff: Math.min(wall.cutoff, Math.max(700, 20000 * Math.exp(-far / 22))),
       wet: 1 + Math.min(1.5, far / 20),
     };
   }

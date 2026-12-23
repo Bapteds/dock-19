@@ -1,0 +1,558 @@
+/**
+ * Intérieur ouvert : le bâtiment s'efface, le plan de `world.interiorOf` est dessiné à sa place. Murs et sols sont un seul
+ * maillage, tous les meubles un autre : un appel de dessin chacun, plus leur ombre et les écrans. Rien n'existe tant
+ * qu'aucune maison n'est ouverte, et tout est rendu à la sortie.
+ */
+import {
+  BatchedMesh, BoxGeometry, BufferAttribute, BufferGeometry, Color, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  Quaternion, Vector3, type IUniform,
+} from 'three';
+import type { Frame } from '../app/api';
+import { angleDelta, inRect, rectCenter } from '../core/query';
+import type { ActiveHome, AssetId, Cell, CellRect, EntryWay, Furniture, HomeDef, InteriorLayout, MapDef, ModuleId, Unit, Vec2 } from '../core/types';
+import { homeById, interiorOf } from '../core/world';
+import { ASSETS } from '../data';
+import type { Library } from './assets';
+import { Merger, type City, type Placed, type Tone } from './city';
+import type { Fx } from './fx';
+import { GOLD, SHAPE, type Marks, type Rgb } from './marks';
+import { patchMaterial, U } from './shared';
+
+/** Mur entier au fond, coupé du côté de la caméra et entre les pièces. */
+const TALL = 2.5, LOW = 1;
+/** Épaisseurs dessinées. La grille donne une case à chaque mur : les meubles reculent d'autant pour le toucher. */
+const OUTER = 0.35, INNER = 0.5;
+const SILL = 0.9, LINTEL = 2.05;
+/** Durée de l'ouverture et de la fermeture, en secondes. */
+const OPEN_TIME = 0.65;
+/** La pièce où quelqu'un se tient reste la plus claire ce temps après son départ. */
+const LIT_HOLD = 2.5;
+/** Lumière des autres pièces quand quelqu'un est debout : pour la simulation, toute la maison est éclairée. */
+const LIT_REST = 0.6;
+/** Rang de côté des cloisons, puis de ce qui n'est jamais coupé. Avant : les quatre façades, dans l'ordre de `FACE`. */
+const PARTITION = 4, WHOLE = 5;
+const FACE = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }] as const;
+
+const MURAL: Partial<Record<AssetId, number>> = { tableau_mural: 1.35, boitier_alarme: 1.4 };
+/** Déjà entrouverts dans leur modèle : seule la teinte dit qu'ils sont fouillés. */
+const AJAR = new Set<AssetId>(['armoire_a', 'commode_a']);
+/** Ce qui garde sa lumière dans une pièce éteinte. */
+const ALWAYS_ON = new Set<AssetId>(['vitrine_art', 'frigo', 'vitrine_bijoux']);
+
+const KIND = { wall: 0, wood: 1, tile: 2, carpet: 3, marble: 4, concrete: 5, top: 6 } as const;
+type Floor = keyof typeof KIND;
+const tint = (hex: string) => new Color(hex);
+const TOP = tint('#b9b3a4'), SLAB = tint('#4c5058'), STEP = tint('#91694a'), GLASS = tint('#6f93ad');
+interface Style { wall: Color; wood: Color; tile: Color; carpet: Color; marble: Color; concrete: Color }
+const style = (wall: string, wood: string, tile: string, carpet: string, marble: string): Style => (
+  { wall: tint(wall), wood: tint(wood), tile: tint(tile), carpet: tint(carpet), marble: tint(marble), concrete: tint('#5d6065') });
+const STYLES: Record<InteriorLayout['level'], Style> = {
+  modeste: style('#71766a', '#6b4d37', '#68736f', '#5f5a49', '#8a8577'),
+  moyen: style('#76808a', '#7d5a3f', '#7b878a', '#4b5a68', '#938c7d'),
+  aise: style('#8b7f6b', '#744a31', '#9a968b', '#64343a', '#a39c8d'),
+  luxe: style('#46566c', '#57361f', '#a39c8d', '#35415a', '#aaa292'),
+};
+const FLOORS: Record<ModuleId, readonly [plain: Floor, rich: Floor]> = {
+  entree: ['wood', 'marble'], salon: ['wood', 'wood'], cuisine: ['tile', 'tile'], chambre: ['wood', 'carpet'], chambre_double: ['carpet', 'carpet'],
+  salle_de_bain: ['tile', 'marble'], bureau: ['wood', 'wood'], buanderie: ['concrete', 'tile'], dressing: ['carpet', 'carpet'],
+  salle_a_manger: ['wood', 'marble'], bibliotheque: ['carpet', 'carpet'], galerie: ['marble', 'marble'], boutique: ['tile', 'marble'], reserve: ['concrete', 'concrete'],
+};
+const WARM: Rgb = [1.02, 0.70, 0.41], WHITE: Rgb = [0.92, 0.86, 0.74], SHOP: Rgb = [0.80, 0.90, 0.98];
+const COLD = new Set<ModuleId>(['cuisine', 'salle_de_bain', 'buanderie']);
+
+// --- Murs et sols ---------------------------------------------------------------------------------
+
+class Shell {
+  private pos: number[] = []; private nor: number[] = []; private col: number[] = []; private kind: number[] = [];
+  private side: number[] = []; private index: number[] = [];
+
+  private quad(p: readonly (readonly [number, number, number])[], n: readonly [number, number, number], c: Color, kind: number, side: number, base: number): void {
+    const o = this.pos.length / 3;
+    for (const v of p) { this.pos.push(...v); this.nor.push(...n); this.col.push(c.r, c.g, c.b); this.kind.push(kind); this.side.push(side, base); }
+    this.index.push(o, o + 1, o + 2, o, o + 2, o + 3);
+  }
+  floor(x0: number, z0: number, x1: number, z1: number, y: number, c: Color, kind: number): void {
+    this.quad([[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]], [0, 1, 0], c, kind, WHOLE, 0);
+  }
+  /** `side` décide de la hauteur où la boîte est coupée. */
+  box(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, side: number, c: Color, kind: number = KIND.wall, top: Color = TOP): void {
+    const q = (p: [number, number, number][], n: [number, number, number]) => this.quad(p, n, c, kind, side, y0);
+    q([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1]);
+    q([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], [0, 0, -1]);
+    q([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [1, 0, 0]);
+    q([[x0, y0, z0], [x0, y0, z1], [x0, y1, z1], [x0, y1, z0]], [-1, 0, 0]);
+    this.quad([[x0, y1, z0], [x0, y1, z1], [x1, y1, z1], [x1, y1, z0]], [0, 1, 0], top, KIND.top, side, y0);
+  }
+  geometry(): BufferGeometry {
+    const g = new BufferGeometry();
+    for (const [name, list, size] of [['position', this.pos, 3], ['normal', this.nor, 3], ['color', this.col, 3], ['aObj', this.kind, 1], ['aSide', this.side, 2]] as const) {
+      g.setAttribute(name, new BufferAttribute(new Float32Array(list), size));
+    }
+    g.setIndex(this.index);
+    return g;
+  }
+}
+
+const cellKey = (x: number, z: number) => z * 1000 + x;
+
+/** Emprise extérieure, cloisons et sols. Les ouvertures de la porte et de la fenêtre traversent le mur. */
+function shellOf(home: HomeDef, plan: InteriorLayout, outer: CellRect, byWindow: boolean): BufferGeometry {
+  const s = new Shell(), look = STYLES[plan.level], { interior: r } = home, rich = plan.level === 'aise' || plan.level === 'luxe';
+  s.floor(outer.cx + 0.1, outer.cz + 0.1, outer.cx + outer.w - 0.1, outer.cz + outer.d - 0.1, 0.02, SLAB, KIND.concrete);
+  s.floor(r.cx, r.cz, r.cx + r.w, r.cz + r.d, 0.026, look.concrete, KIND.concrete);
+  for (const { module, rect } of plan.rooms) {
+    const floor = FLOORS[module][rich ? 1 : 0];
+    s.floor(rect.cx, rect.cz, rect.cx + rect.w, rect.cz + rect.d, 0.032, look[floor as keyof Style], KIND[floor]);
+  }
+  const walls = new Set(plan.walls.map((c) => cellKey(c.cx, c.cz)));
+  for (const { cell: { cx, cz }, axis } of plan.doors) {
+    // Seuil clair, en travers du mur percé : la porte se lit même battant caché.
+    const h = INNER / 2 + 0.06, x = cx + 0.5, z = cz + 0.5;
+    s.floor(cx, cz, cx + 1, cz + 1, 0.034, look.wood, KIND.wood);
+    if (axis === 'x') s.floor(x - h, cz, x + h, cz + 1, 0.038, STEP, KIND.wood); else s.floor(cx, z - h, cx + 1, z + h, 0.038, STEP, KIND.wood);
+  }
+  // Cloisons : un poteau par case, un bras vers chaque voisin plein.
+  const t = INNER / 2, door = new Map(plan.doors.map((d) => [cellKey(d.cell.cx, d.cell.cz), d.axis]));
+  const inside = (x: number, z: number) => x >= r.cx && z >= r.cz && x < r.cx + r.w && z < r.cz + r.d;
+  for (const { cx, cz } of plan.walls) {
+    const x = cx + 0.5, z = cz + 0.5;
+    s.box(x - t, z - t, x + t, z + t, 0, TALL, PARTITION, look.wall);
+    for (const f of FACE) {
+      const nx = cx + f.x, nz = cz + f.z;
+      if (inside(nx, nz) && !walls.has(cellKey(nx, nz)) && !door.has(cellKey(nx, nz))) continue;
+      if (f.x) s.box(f.x > 0 ? x + t : cx, z - t, f.x > 0 ? cx + 1 : x - t, z + t, 0, TALL, PARTITION, look.wall);
+      else s.box(x - t, f.z > 0 ? z + t : cz, x + t, f.z > 0 ? cz + 1 : z - t, 0, TALL, PARTITION, look.wall);
+    }
+  }
+  // Façades : la face intérieure est au bord des pièces.
+  for (let side = 0; side < 4; side++) {
+    const f = FACE[side], along = f.x ? r.cz : r.cx, length = f.x ? r.d : r.w;
+    const line = f.x > 0 ? r.cx + r.w : f.x < 0 ? r.cx : f.z > 0 ? r.cz + r.d : r.cz, sign = f.x || f.z;
+    const wall = (a: number, b: number, y0: number, y1: number, c = look.wall, thick = OUTER, back = 0) => {
+      if (b - a < 0.01) return;
+      const p = line + sign * back, q = line + sign * (back + thick), lo = Math.min(p, q), hi = Math.max(p, q);
+      if (f.x) s.box(lo, a, hi, b, y0, y1, side, c); else s.box(a, lo, b, hi, y0, y1, side, c);
+    };
+    const gaps = [{ cell: home.door, door: true }, { cell: home.window, door: false }].filter(({ cell }) => (
+      f.x ? cell.cx === (f.x > 0 ? r.cx + r.w : r.cx - 1) : cell.cz === (f.z > 0 ? r.cz + r.d : r.cz - 1)))
+      .map(({ cell, door: d }) => ({ at: f.x ? cell.cz : cell.cx, door: d })).sort((a, b) => a.at - b.at);
+    let from = along - OUTER;
+    for (const g of gaps) {
+      wall(from, g.at, 0, TALL);
+      wall(g.at, g.at + 1, LINTEL, TALL);
+      if (!g.door) {
+        wall(g.at, g.at + 1, 0, byWindow ? 0.3 : SILL);
+        if (!byWindow) wall(g.at + 0.04, g.at + 0.96, SILL, LINTEL, GLASS, 0.05, OUTER / 2);
+      } else {
+        const a = line, b = line + sign, lo = Math.min(a, b), hi = Math.max(a, b);
+        if (f.x) s.floor(lo, g.at, hi, g.at + 1, 0.036, STEP, KIND.wood); else s.floor(g.at, lo, g.at + 1, hi, 0.036, STEP, KIND.wood);
+      }
+      from = g.at + 1;
+    }
+    wall(from, along + length + OUTER, 0, TALL);
+  }
+  return s.geometry();
+}
+
+// --- Meubles ----------------------------------------------------------------------------------------
+
+/** Meuble à l'écran : ses morceaux dans le lot commun, -1 s'il n'en a pas. */
+interface Piece {
+  f: Furniture; x: number; z: number; rotY: number; room: number;
+  body: number; neon: number; object: number; ajar: number; /** Écran ou abat-jour éteint, sous la partie qui brille. */ off: number;
+  /** Accroché : hauteur entière, et façade qui le porte (-1 = cloison). */
+  mural: { y: number; side: number } | null;
+  state: string;
+}
+
+const PLAIN = new Color(0.86, 0.86, 0.88), LOOT = new Color(1.5, 1.34, 1.1), EMPTY = new Color(0.42, 0.45, 0.52), OFF = new Color(0.2, 0.21, 0.24);
+const ONE = new Vector3(1, 1, 1), Y = new Vector3(0, 1, 0);
+const at = (x: number, y: number, z: number, rotY: number, size = ONE) => new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(Y, rotY), size);
+
+/** Lot d'objets : chaque modèle une fois en mémoire, un seul appel de dessin. */
+class Lot {
+  readonly mesh: BatchedMesh;
+  private ids = new Map<string, number>();
+  constructor(models: Map<string, BufferGeometry>, material: MeshLambertMaterial | MeshBasicMaterial, count: number) {
+    let v = 0, n = 0;
+    for (const g of models.values()) { v += g.attributes.position.count; n += g.index!.count; }
+    this.mesh = new BatchedMesh(count, v, n, material);
+    this.mesh.frustumCulled = this.mesh.perObjectFrustumCulled = this.mesh.sortObjects = false;
+    for (const [key, g] of models) { this.ids.set(key, this.mesh.addGeometry(g)); g.dispose(); }
+  }
+  has(key: string): boolean { return this.ids.has(key); }
+  add(key: string, m: Matrix4, color?: Color): number {
+    const id = this.ids.get(key);
+    if (id === undefined) return -1;
+    const i = this.mesh.addInstance(id);
+    this.mesh.setMatrixAt(i, m);
+    if (color) this.mesh.setColorAt(i, color);
+    return i;
+  }
+  become(i: number, key: string): void { const id = this.ids.get(key); if (i >= 0 && id !== undefined) this.mesh.setGeometryIdAt(i, id); }
+  show(i: number, on: boolean): void { if (i >= 0) this.mesh.setVisibleAt(i, on); }
+}
+
+function box(swatch: number): BufferGeometry {
+  const g = new BoxGeometry(1, 1, 1), n = g.attributes.position.count;
+  g.setAttribute('uv', new BufferAttribute(new Float32Array(n * 2).map((_, i) => ((i % 2 ? Math.floor(swatch / 8) : swatch % 8) + 0.5) / 8), 2));
+  g.setAttribute('aObj', new BufferAttribute(new Float32Array(n), 1));
+  g.clearGroups();
+  return g;
+}
+
+interface Open {
+  home: HomeDef; plan: InteriorLayout; outer: CellRect; height: number; key: string;
+  shell: Mesh; goods: Lot; screens: Lot | null; pieces: Piece[];
+  radio: { x: number; z: number; body: number; neon: number } | null;
+  /** Dernier instant où quelqu'un d'éveillé était dans la pièce. */
+  awake: number[]; /** Lumière de chaque pièce, 0 à 1. */ lit: number[]; litKey: string;
+  t: number;
+}
+
+export class Home {
+  readonly group = new Group();
+  private open: Open | null = null;
+  private tops: IUniform<number[]> = { value: [TALL, TALL, TALL, TALL, LOW, 9] };
+  private walls: MeshLambertMaterial;
+  private wood: MeshLambertMaterial;
+  private glow: MeshBasicMaterial;
+
+  constructor(private map: MapDef, private lib: Library, private city: City) {
+    this.wood = patchMaterial(new MeshLambertMaterial({ map: lib.palette, side: DoubleSide }), 'home');
+    this.glow = patchMaterial(new MeshBasicMaterial({ map: lib.palette, polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2 }), 'propNeon');
+    this.walls = patchMaterial(new MeshLambertMaterial({ vertexColors: true, side: DoubleSide }), 'shell');
+    const patch = this.walls.onBeforeCompile;
+    this.walls.onBeforeCompile = (shader, gl) => {
+      patch.call(this.walls, shader, gl);
+      shader.uniforms.uTops = this.tops;
+      // La boîte est coupée à la hauteur de son côté ; ce qui commence plus haut disparaît.
+      shader.vertexShader = shader.vertexShader
+        .replace('#include <common>', '#include <common>\nattribute vec2 aSide; uniform float uTops[6];')
+        .replace('#include <begin_vertex>', `#include <begin_vertex>
+          { float top = uTops[int(aSide.x + .5)]; if (aSide.y > top - .01) transformed = vec3(0., -9., 0.); else transformed.y = min(transformed.y, top); }`);
+    };
+  }
+
+  /** Bâtiment ouvert et part de l'ouverture, pour effacer ce qui le cache. */
+  get shown(): { id: string; rect: CellRect; door: Cell; t: number } | null {
+    const o = this.open;
+    return o && { id: o.home.id, rect: o.outer, door: o.home.door, t: o.t };
+  }
+
+  /** Au chargement : ouvre une maison le temps de `compile`, pour que la première porte ne fige pas l'image. */
+  warm(compile: () => void): void {
+    const { homes } = this.map;
+    // Une maison riche : tous les genres de sol, des écrans et des vitrines.
+    const home = homes.find((h) => h.level === 'luxe') ?? homes[0];
+    if (!home) return;
+    this.build(home.id, 'force');
+    compile();
+    this.close();
+  }
+
+  /** `dir` : du sol vers la caméra. */
+  update(frame: Frame | null, dir: Vector3, dt: number): void {
+    const active = frame?.state.mission ? frame.state.homes.active : null;
+    const wanted = active?.enteredBy ? active : null;
+    if (this.open && wanted && this.open.home.id !== wanted.homeId) this.close();
+    if (!this.open && wanted) this.build(wanted.homeId, wanted.enteredBy!);
+    const o = this.open;
+    if (!o) return;
+    if (!frame?.state.mission) { this.close(); return; }
+    o.t = Math.min(1, Math.max(0, o.t + (wanted ? dt : -dt) / OPEN_TIME));
+    if (o.t <= 0 && !wanted) { this.close(); return; }
+    // Le bâtiment est tranché de haut en bas, puis il repousse.
+    const s = o.t * o.t * (3 - 2 * o.t);
+    U.uHome.value.y = o.t >= 1 ? -1 : (o.height + 0.5) * (1 - s);
+    const k = 1 - Math.exp(-dt * 8);
+    const cut = this.tops.value;
+    let turned = false;
+    for (let side = 0; side < 4; side++) {
+      const goal = FACE[side].x * dir.x + FACE[side].z * dir.z > 0.05 ? LOW : TALL, was = cut[side];
+      cut[side] = Math.abs(goal - was) < 0.01 || o.t < 0.05 ? goal : was + (goal - was) * k;
+      if (cut[side] !== was) turned = true;
+    }
+    if (turned) this.hang(o);
+    if (wanted) this.dress(o, wanted, frame);
+  }
+
+  private build(id: string, way: EntryWay): void {
+    const { map, lib } = this, home = homeById(map, id), plan = interiorOf(map, id), house = map.buildings.find((b) => b.id === id);
+    if (!home || !plan || !house) return;
+    const walls = new Set(plan.walls.map((c) => cellKey(c.cx, c.cz))), { interior: r } = home;
+    const beyond = (c: Cell) => c.cx < r.cx || c.cz < r.cz || c.cx >= r.cx + r.w || c.cz >= r.cz + r.d;
+    const roomOf = (p: Vec2) => plan.rooms.findIndex((q) => inRect(p, q.rect));
+
+    const solid = new Map<string, BufferGeometry>(), bright = new Map<string, BufferGeometry>();
+    const learn = (key: string, p: Partial<Placed> & { asset: AssetId }) => {
+      if (solid.has(key) || bright.has(key)) return;
+      const m = new Merger(lib);
+      m.add({ x: 0, z: 0, rotY: 0, ...p });
+      const a = Merger.geometry(m.palette), b = Merger.geometry(m.neon);
+      if (a) solid.set(key, a);
+      if (b) { bright.set(key, b); solid.set(`${key}-`, b.clone()); }
+    };
+    const nodes = (id: AssetId) => new Set(lib.model(id).parts.map((p) => p.node));
+    for (const { asset } of plan.furniture) {
+      const has = nodes(asset);
+      learn(asset, { asset, without: 'objet' });
+      if (has.has('porte') || has.has('couvercle')) learn(`${asset}+`, { asset, open: 1, without: 'objet' });
+      if (has.has('objet')) learn(`${asset}*`, { asset, only: 'objet' });
+    }
+    learn('porte_interieure', { asset: 'porte_interieure' });
+    learn('radio', { asset: 'radio' });
+    // Tiroir tiré et battant entrouvert, pour les meubles sans pièce mobile.
+    solid.set('tiroir', box(21));
+
+    const count = plan.furniture.length * 4 + plan.doors.length + 4;
+    const goods = new Lot(solid, this.wood, count), screens = bright.size ? new Lot(bright, this.glow, plan.furniture.length + 2) : null;
+    goods.mesh.castShadow = goods.mesh.receiveShadow = true;
+
+    const pieces = plan.furniture.map((f): Piece => {
+      const c = rectCenter(f.rect), face = FACE[f.rot], [, , depth] = ASSETS[f.asset].size, mural = MURAL[f.asset];
+      const deep = face.x ? f.rect.w : f.rect.d;
+      // Cases juste derrière : façade, cloison, ou rien.
+      let outside = -1, partition = true;
+      for (let z = f.rect.cz; z < f.rect.cz + f.rect.d; z++) for (let x = f.rect.cx; x < f.rect.cx + f.rect.w; x++) {
+        const b = { cx: x - face.x, cz: z - face.z };
+        if (inRect({ x: b.cx + 0.5, z: b.cz + 0.5 }, f.rect)) continue;
+        if (beyond(b)) outside = (f.rot + 2) % 4; else if (!walls.has(cellKey(b.cx, b.cz))) partition = false;
+      }
+      const back = f.asset === 'tapis' || (outside < 0 && !partition) ? 0 : deep / 2 - depth / 2 - 0.02 + (outside < 0 ? (1 - INNER) / 2 : 0);
+      const x = c.x - face.x * back, z = c.z - face.z * back, rotY = (f.rot * Math.PI) / 2, m = at(x, 0, z, rotY);
+      const p: Piece = { f, x, z, rotY, room: roomOf(c), body: -1, neon: -1, object: -1, ajar: -1, off: -1, mural: mural === undefined ? null : { y: mural, side: outside }, state: '' };
+      p.body = goods.add(f.asset, m, PLAIN);
+      p.neon = screens?.add(f.asset, m) ?? -1;
+      p.off = goods.add(`${f.asset}-`, m, OFF);
+      p.object = goods.add(`${f.asset}*`, m);
+      if (f.loot && !AJAR.has(f.asset) && !goods.has(`${f.asset}+`) && !goods.has(`${f.asset}*`)) {
+        const [w, h, d] = ASSETS[f.asset].size;
+        // Bas : un tiroir dépasse. Haut : un battant bâille.
+        if (h < 1.35) p.ajar = goods.add('tiroir', m.clone().multiply(at(0, h * 0.62, d / 2 + 0.13, 0, new Vector3(Math.min(1, w * 0.72), 0.17, 0.3))));
+        else {
+          const leaf = Math.min(0.6, w * 0.48);
+          p.ajar = goods.add('tiroir', m.clone().multiply(at(-w / 2 + 0.03, h * 0.5, d / 2, 0)).multiply(at(0, 0, 0, -1.15)).multiply(at(leaf / 2, 0, 0, 0, new Vector3(leaf, h * 0.86, 0.04))));
+        }
+        goods.show(p.ajar, false);
+      }
+      return p;
+    });
+
+    // Battants : charnière au bord de l'ouverture, ouverts dans la pièce qui suit.
+    const leaf = lib.model('porte_interieure').parts.flatMap((p) => [...p.pos].filter((_, i) => i % 3 === 0));
+    const hand = leaf.reduce((sum, v) => sum + v, 0) >= 0 ? 1 : -1;
+    const hinge = (x: number, z: number, wall: number) => goods.add('porte_interieure', at(x, 0.03, z, wall - hand * 1.745), PLAIN);
+    for (const { cell: { cx, cz }, axis } of plan.doors) {
+      // À 0 le battant ferme un mur le long de X, à -90° un mur le long de Z.
+      if (axis === 'z') hinge(hand > 0 ? cx + 0.03 : cx + 0.97, cz + 0.5, 0); else hinge(cx + 0.5, hand > 0 ? cz + 0.03 : cz + 0.97, -Math.PI / 2);
+    }
+    const front = home.door, side = front.cz >= r.cz + r.d ? 0 : front.cx >= r.cx + r.w ? 1 : front.cz < r.cz ? 2 : 3, inward = FACE[(side + 2) % 4];
+    const turn = (side * Math.PI) / 2 + Math.PI, edge = { x: front.cx + 0.5 + inward.x * 0.5, z: front.cz + 0.5 + inward.z * 0.5 };
+    goods.add('porte_interieure', at(edge.x - Math.cos(turn) * hand * 0.47, 0.03, edge.z + Math.sin(turn) * hand * 0.47, turn - hand * 1.745), PLAIN);
+
+    const shell = new Mesh(shellOf(home, plan, house.rect, way === 'fenetre'), this.walls);
+    shell.castShadow = false;
+    shell.receiveShadow = true;
+    shell.frustumCulled = false;
+    this.group.add(shell, goods.mesh);
+    if (screens) this.group.add(screens.mesh);
+
+    // Même meuble que le son (`src/audio/home.ts`) : le premier meuble de télévision, sinon le premier meuble bas.
+    const stand = pieces.find((p) => p.f.asset.startsWith('meuble_tv')) ?? pieces.find((p) => p.f.cover === 'basse');
+    const spot = stand && this.shelf(stand.f.asset);
+    const radio = stand && spot ? { x: stand.x, z: stand.z, body: -1, neon: -1 } : null;
+    if (radio) {
+      const m = at(stand!.x, 0, stand!.z, stand!.rotY).multiply(at(spot!.x, spot!.y, 0.02, 0));
+      radio.x = m.elements[12]; radio.z = m.elements[14];
+      radio.body = goods.add('radio', m, PLAIN);
+      radio.neon = screens?.add('radio', m) ?? -1;
+    }
+    this.open = {
+      home, plan, outer: house.rect, height: ASSETS[house.asset].size[1], key: '', shell, goods, screens, pieces, radio,
+      awake: plan.rooms.map(() => -Infinity), lit: plan.rooms.map(() => 0), litKey: '-', t: 0,
+    };
+    this.city.openHome(home.id);
+    this.hang(this.open);
+  }
+
+  /** Où poser la radio sur ce modèle : la place libre la plus basse du dessus, au milieu ou vers un bout. */
+  private shelf(asset: AssetId): { x: number; y: number } {
+    const { parts } = this.lib.model(asset), end = ASSETS[asset].size[0] / 2 - 0.2;
+    const top = (x: number, z: number) => {
+      let y = 0;
+      for (const p of parts) for (let i = 0; i < p.index.length; i += 3) {
+        const [a, b, c] = [p.index[i] * 3, p.index[i + 1] * 3, p.index[i + 2] * 3], v = p.pos, m = p.pivot.elements;
+        const ax = v[a] + m[12] - x, az = v[a + 2] + m[14] - z, bx = v[b] + m[12] - x, bz = v[b + 2] + m[14] - z, cx = v[c] + m[12] - x, cz = v[c + 2] + m[14] - z;
+        const u = bx * cz - cx * bz, w = cx * az - ax * cz, q = ax * bz - bx * az;
+        if ((u < 0 || w < 0 || q < 0) && (u > 0 || w > 0 || q > 0)) continue;
+        const sum = u + w + q;
+        if (Math.abs(sum) > 1e-9) y = Math.max(y, (u * v[a + 1] + w * v[b + 1] + q * v[c + 1]) / sum + m[13]);
+      }
+      return y;
+    };
+    return [0, -end, end].map((x) => ({ x, y: Math.max(...[-0.16, 0, 0.16].flatMap((dx) => [-0.05, 0.09].map((z) => top(x + dx, z)))) }))
+      .reduce((best, s) => (s.y > 0.2 && s.y < best.y - 0.01 ? s : best));
+  }
+
+  /** Tableaux : à leur hauteur sur un mur entier, posés contre un mur coupé. */
+  private hang(o: Open): void {
+    for (const p of o.pieces) {
+      if (!p.mural) continue;
+      const high = p.mural.side >= 0 && this.tops.value[p.mural.side] > p.mural.y + ASSETS[p.f.asset].size[1];
+      const m = at(p.x, high ? p.mural.y : 0.05, p.z, p.rotY);
+      o.goods.mesh.setMatrixAt(p.body, m);
+      if (p.neon >= 0) o.screens!.mesh.setMatrixAt(p.neon, m);
+      if (p.off >= 0) o.goods.mesh.setMatrixAt(p.off, m);
+    }
+  }
+
+  /** Meubles fouillés, objets pris, pièces éclairées. Ne touche qu'à ce qui a changé. */
+  private dress(o: Open, active: ActiveHome, frame: Frame): void {
+    const { state } = frame, { now } = state.time;
+    let someone = false;
+    for (const u of state.mission!.units) {
+      const mind = state.npc.minds[u.id];
+      if (!mind || mind.asleep || u.life !== 'actif' || !mind.residentId?.startsWith(`${active.homeId}:`)) continue;
+      someone = true;
+      const room = o.plan.rooms.findIndex((r) => inRect(u.pos, r.rect));
+      if (room >= 0) o.awake[room] = now;
+    }
+    o.lit = o.awake.map((t) => (!someone ? 0 : now - t < LIT_HOLD ? 1 : LIT_REST));
+    const litKey = o.lit.join();
+    if (litKey !== o.litKey) {
+      o.litKey = litKey;
+      this.city.lightRoom({ rect: o.outer, tone: toneOf(o) });
+    }
+    for (const p of o.pieces) {
+      const search = active.searches.find((q) => q.index === p.f.index), opened = search?.opened ?? false, gone = opened && !search!.goods.length;
+      const on = o.lit[p.room] > 0 || ALWAYS_ON.has(p.f.asset), key = `${opened}${gone}${on}`;
+      if (key === p.state) continue;
+      p.state = key;
+      o.goods.mesh.setColorAt(p.body, opened ? EMPTY : p.f.loot ? LOOT : PLAIN);
+      o.goods.become(p.body, opened ? `${p.f.asset}+` : p.f.asset);
+      o.goods.show(p.ajar, opened);
+      o.goods.show(p.object, !gone);
+      o.screens?.show(p.neon, on && !gone);
+    }
+    if (o.radio) { o.goods.show(o.radio.body, true); o.screens?.show(o.radio.neon, active.radio); }
+  }
+
+  /** Ce qui reste à fouiller, la fouille en cours, l'alarme et la radio. */
+  mark(frame: Frame, marks: Marks, over: Marks, fx: Fx): void {
+    const o = this.open, active = frame.state.homes.active;
+    if (active?.task && active.task.kind === 'entree') {
+      const door = homeById(this.map, active.homeId);
+      const p = door && (active.memo.entree === 'fenetre' ? door.windowOutside : door.doorOutside);
+      if (p && active.task.duration > 0) over.add(SHAPE.arc, p.x, 0.08, p.z, 0.8, 0.8, 0, GOLD, 0.95, active.task.progress);
+    }
+    if (!o || !active || o.home.id !== active.homeId || o.t < 0.6) return;
+    const show = (o.t - 0.6) / 0.4;
+    for (const p of o.pieces) {
+      if (!p.f.loot) continue;
+      const search = active.searches.find((q) => q.index === p.f.index);
+      if (search?.opened && !search.goods.length) continue;
+      const [w, , d] = ASSETS[p.f.asset].size, f = FACE[p.f.rot];
+      // Un filet doré au pied du meuble, qui déborde devant. Plus pâle : ouvert, il reste de quoi prendre.
+      marks.add(SHAPE.box, p.x + f.x * 0.09, 0.06, p.z + f.z * 0.09, w + 0.2, d + 0.34, p.rotY, GOLD, show * (search?.opened ? 0.5 : 0.95), 0.28);
+      const progress = active.task?.kind === 'fouille' && active.task.index === p.f.index ? active.task.progress : search?.opened ? 0 : search?.progress ?? 0;
+      if (progress > 0) over.add(SHAPE.arc, p.x + f.x * (d / 2 + 0.5), 0.08, p.z + f.z * (d / 2 + 0.5), 0.8, 0.8, 0, GOLD, 0.95, Math.min(1, progress));
+    }
+    const { door, interior: r } = o.home, t = U.uTime.value;
+    if (active.task?.kind === 'fouille' && active.task.index < 0) {
+      // Boîtier de l'alarme, juste derrière la porte.
+      over.add(SHAPE.arc, Math.min(r.cx + r.w - 0.5, Math.max(r.cx + 0.5, door.cx + 0.5)), 0.08, Math.min(r.cz + r.d - 0.5, Math.max(r.cz + 0.5, door.cz + 0.5)), 0.8, 0.8, 0, GOLD, 0.95, active.task.progress);
+    }
+    if (active.alarm !== 'absente') {
+      // Un voyant au bord de la porte, au-dessus du mur coupé.
+      const x = Math.min(r.cx + r.w - 0.1, Math.max(r.cx + 0.1, door.cx + 1.25)), z = Math.min(r.cz + r.d + 0.15, Math.max(r.cz - 0.15, door.cz + 0.5));
+      const ring = active.alarm === 'sonne', on = ring ? (t * 3) % 1 < 0.5 : active.alarm === 'armee' ? (t * 0.8) % 1 < 0.6 : true;
+      const c: Rgb = active.alarm === 'coupee' ? [0.3, 1.6, 0.6] : [3.2, 0.25, 0.15];
+      if (on) { fx.dot(x, 1.12, z, 0.12, c); fx.glow(x, 1.12, z, ring ? 3.2 : 0.7, [c[0] * 0.3, c[1] * 0.3, c[2] * 0.3], ring ? 0.9 : 0.5); }
+      if (ring && on) fx.light({ x, y: 2, z, c: [1, 0.12, 0.08], power: 7, range: 12 });
+    }
+    if (active.radio && o.radio) {
+      const k = (t * 0.7) % 1;
+      marks.add(SHAPE.ring, o.radio.x, 0.07, o.radio.z, 0.8 + k * 1.6, 0.8 + k * 1.6, 0, [0.5, 0.85, 1], 0.4 * (1 - k), 0);
+    }
+  }
+
+  /** Où montrer un habitant couché ou assis : la simulation le place à côté du meuble. */
+  seat(u: Unit, asleep: boolean): { x: number; z: number; heading: number; lying?: { y: number; bend: number } } | null {
+    const o = this.open;
+    if (!o || !inRect(u.pos, o.home.interior)) return null;
+    let best: { p: Piece; d: number } | null = null;
+    for (const p of o.pieces) {
+      if (asleep ? !p.f.asset.startsWith('lit') : !(p.f.asset.startsWith('canape') || p.f.asset === 'fauteuil')) continue;
+      const d = Math.hypot(Math.max(p.f.rect.cx - u.pos.x, 0, u.pos.x - p.f.rect.cx - p.f.rect.w), Math.max(p.f.rect.cz - u.pos.z, 0, u.pos.z - p.f.rect.cz - p.f.rect.d));
+      if (d < (asleep ? 1.6 : 0.8) && d < (best?.d ?? Infinity)) best = { p, d };
+    }
+    if (!best) return null;
+    if (!asleep && Math.abs(angleDelta(u.heading, best.p.rotY)) > 0.6) return null;
+    const { p } = best, f = FACE[p.f.rot], reach = asleep ? 0.9 : 0.12;
+    return { x: p.x + f.x * reach, z: p.z + f.z * reach, heading: p.rotY, lying: asleep ? { y: p.f.asset === 'lit' ? 0.56 : 0.58, bend: 0 } : undefined };
+  }
+
+  private close(): void {
+    const o = this.open;
+    if (!o) return;
+    this.open = null;
+    this.group.clear();
+    o.shell.geometry.dispose();
+    o.goods.mesh.dispose();
+    o.screens?.mesh.dispose();
+    this.city.openHome(null);
+    this.city.lightRoom(null);
+  }
+  dispose(): void {
+    this.close();
+    for (const m of [this.walls, this.wood, this.glow]) m.dispose();
+  }
+}
+
+/** Lumière au sol : une lampe par pièce éclairée, ce qui en passe par les portes, et la rue par la fenêtre. */
+function toneOf({ plan, home, lit }: Open): Tone {
+  const rooms = plan.rooms.map(({ module, rect }, i) => ({
+    rect, on: lit[i] > 0, power: lit[i], c: rectCenter(rect), color: home.kind === 'commerce' ? SHOP : COLD.has(module) ? WHITE : WARM,
+    reach: 0.35 / Math.max(3, Math.max(rect.w, rect.d)),
+  }));
+  const at = (p: Vec2) => rooms.findIndex((r) => inRect(p, r.rect));
+  const walls = new Set(plan.walls.map((c) => cellKey(c.cx, c.cz)));
+  const { interior: r } = home;
+  /** Portes entre une pièce éclairée et une pièce sombre. */
+  const spills = plan.doors.flatMap(({ cell: { cx, cz }, axis }) => {
+    const p = { x: cx + 0.5, z: cz + 0.5 }, d = axis === 'x' ? { x: 1, z: 0 } : { x: 0, z: 1 };
+    const a = at({ x: p.x - d.x, z: p.z - d.z }), b = at({ x: p.x + d.x, z: p.z + d.z });
+    if (a < 0 || b < 0 || rooms[a].on === rooms[b].on) return [];
+    return [{ p, to: rooms[a].on ? b : a, d: rooms[a].on ? d : { x: -d.x, z: -d.z }, color: rooms[rooms[a].on ? a : b].color }];
+  });
+  const glass = { x: home.window.cx + 0.5, z: home.window.cz + 0.5 };
+  const full = (x: number, z: number) => { const cx = Math.floor(x), cz = Math.floor(z); return cx < r.cx || cz < r.cz || cx >= r.cx + r.w || cz >= r.cz + r.d || walls.has(cellKey(cx, cz)); };
+  return (x, z, out) => {
+    const p = { x, z }, i = at(p);
+    if (i < 0) {
+      // Mur, seuil ou bord du bâtiment : entre deux.
+      const door = plan.doors.some(({ cell }) => inRect(p, { cx: cell.cx, cz: cell.cz, w: 1, d: 1 })), near = spills.find((s) => Math.hypot(s.p.x - x, s.p.z - z) < 0.8);
+      const k = near ? 0.55 : door ? 0.2 : 0.06, c = near?.color ?? WARM;
+      out[0] = c[0] * k; out[1] = c[1] * k; out[2] = c[2] * k; out[3] = 0.85;
+      return;
+    }
+    const room = rooms[i];
+    const dx = x - room.c.x, dz = z - room.c.z, k = room.on ? 1.05 * room.power / (1 + (dx * dx + dz * dz) * room.reach * 1.2) : 0;
+    let red = room.color[0] * k, green = room.color[1] * k, blue = room.color[2] * k;
+    if (!room.on) {
+      const d2 = (x - glass.x) ** 2 + (z - glass.z) ** 2, moon = 0.05 + 0.32 * Math.exp(-d2 / 5);
+      red = 0.42 * moon; green = 0.58 * moon; blue = moon;
+      for (const s of spills) {
+        if (s.to !== i) continue;
+        const ox = x - s.p.x, oz = z - s.p.z, ahead = ox * s.d.x + oz * s.d.z, off = Math.abs(ox * s.d.z) + Math.abs(oz * s.d.x);
+        if (ahead < 0) continue;
+        const q = 0.62 * Math.exp(-ahead * 0.55) * Math.max(0, 1 - off / (0.55 + ahead * 0.75));
+        red += s.color[0] * q; green += s.color[1] * q; blue += s.color[2] * q;
+      }
+    }
+    let shade = 1;
+    for (const f of FACE) if (full(x + f.x * 0.4, z + f.z * 0.4)) shade -= 0.14;
+    out[0] = red * (0.7 + 0.3 * shade); out[1] = green * (0.7 + 0.3 * shade); out[2] = blue * (0.7 + 0.3 * shade); out[3] = Math.max(0.5, shade);
+  };
+}

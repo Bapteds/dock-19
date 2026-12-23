@@ -1,6 +1,6 @@
 /** Entrées et sorties de la foule : apparition hors de vue, retrait au loin, promotion en `Unit` et retour. */
 import { AI, CROWD, DISTRICTS } from '../../data';
-import { weatherMult } from '../city';
+import { crowdDensity, weatherMult } from '../city';
 import { districtAt, headingTo, isActive, newId, streetAt } from '../query';
 import { WALKER_LOOKS, type EntityId, type PromoteReason, type SimContext, type Unit, type Vec2, type Walker, type WalkerLook } from '../types';
 import { isWalkable, lineOfSight, roomFor, spawnEnemy } from '../world';
@@ -25,7 +25,7 @@ export function targetCount(c: Crowd): number {
   const { reputation } = state.districts[id];
   const terror = reputation < 0 ? reputationMult(reputation, CROWD.effects.walkersMultAtMin, 1) : 1;
   const weather: number = weatherMult(state, 'walkersMult');
-  return Math.min(CROWD.maxWalkers, Math.round(DISTRICTS[id].walkers * weather * terror));
+  return Math.min(CROWD.maxWalkers, Math.round(DISTRICTS[id].walkers * weather * terror * crowdDensity(state)));
 }
 
 function create(c: Crowd, pos: Vec2): Walker {
@@ -252,6 +252,8 @@ export function promote(ctx: SimContext, walkerId: EntityId, reason: PromoteReas
     }
     if (reason === 'temoin' || typeof w.memo.appel === 'number') u.ai.reportIn = rng.range(...AI.civilian.reportDelay);
     if (w.memo.temoin === true) u.ai.memo.temoin = true;
+    // Déjà dépouillé : ses poches restent vides, qu'il soit passant ou unité.
+    if (typeof w.memo.argentA === 'number') u.ai.memo.argentA = w.memo.argentA;
   }
   state.crowd.walkers = state.crowd.walkers.filter((o) => o !== w);
   state.crowd.memo[NOTE + u.id] = `${w.look}|${state.time.now}`;
@@ -265,6 +267,8 @@ export function demote(c: Crowd): void {
   for (const id of promotedIds(ctx)) {
     const u = mission.units.find((o) => o.id === id);
     if (!u) { delete crowd.memo[NOTE + id]; continue; }
+    // `npc` le conduit : il redeviendra un passant quand il se sera calmé.
+    if (ctx.state.npc.minds[id]) continue;
     const [look, at] = String(crowd.memo[NOTE + id]).split('|');
     if (!isActive(u) || u.hp < u.stats.maxHp || u.vehicleId !== null || u.ai?.reportIn !== null || now - Number(at) < CROWD.promote.calmDelay) continue;
     if (c.crowd.scares.some((s) => gap(s.pos, u.pos) < s.radius) || ctx.state.city.events.some((e) => e.unitIds.includes(id))) continue;
@@ -275,6 +279,7 @@ export function demote(c: Crowd): void {
     const w = create(c, u.pos);
     w.look = WALKER_LOOKS.find((l) => l === look) ?? (u.model as WalkerLook);
     w.heading = w.prevHeading = u.heading;
+    if (typeof u.ai?.memo.argentA === 'number') w.memo.argentA = u.ai.memo.argentA;
     joinNet(ctx, netOf(ctx.map), w);
   }
 }

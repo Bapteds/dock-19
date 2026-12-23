@@ -151,7 +151,7 @@ export class Traffic {
           a = smoothstep(0., .07, t) * pow(max(0., 1. - t), 1.6) * exp(-l * l * 3.2) * smoothstep(1., .7, abs(vQ.x)); }
         else a = pow(max(0., 1. - length(vQ)), 1.8);
         vec4 n = texture2D(uNoise, vW.xz * .37 + .3); float wet = smoothstep(.5, .62, texture2D(uNoise, vW.xz * .043).b);
-        a *= (.45 + .75 * n.g) * mix(1., .6, wet) * (1. - smoothstep(2., 40., outside(vW.xz)));
+        a *= (1. - .9 * uDay) * (.45 + .75 * n.g) * mix(1., .6, wet) * (1. - smoothstep(2., 40., outside(vW.xz)));
         gl_FragColor = vec4(vC * a, 1.); }`,
     });
     this.pools = new InstanceBuffer(new PlaneGeometry(1, 1), this.poolMaterial, MAX_VEHICLES * 4, { iAt: 4, iShape: 3, iCol: 3 });
@@ -196,6 +196,8 @@ export class Traffic {
         .replace('#include <color_fragment>', `#include <color_fragment>
           // Carrosserie : faces avant. Liseré : faces arrière du même modèle, gonflé.
           if (gl_FrontFacing == (vInk.a > 0.)) discard;
+          // Pas de liseré dans le reflet : il bavait sur le bitume mouillé.
+          if (vInk.a > 0. && uCut < .5) discard;
           float cutEdge = 0.;
           ${HOLE_GLSL}
           diffuseColor.rgb = mix(mix(diffuseColor.rgb, vPaint.rgb, vPaint.a), vec3(.011, .010, .010), vBurnt * .93);`)
@@ -308,7 +310,7 @@ export class Traffic {
       }
       m.makeRotationY(car.heading).setPosition(car.x, 0, car.z);
       const rim = car.rim;
-      for (const ink of rim ? [0, U.uPx.value * (car.ink ?? 2.4)] : [0]) {
+      for (const ink of rim ? [0, U.uPx.value * (car.ink ?? 1.1)] : [0]) {
         if ((ink === 0 && car.outlineOnly) || n >= MAX_SLOTS) continue;
         mesh.setMatrixAt(n, m);
         mesh.setGeometryIdAt(n, shape.geometry);
@@ -330,7 +332,7 @@ export class Traffic {
         this.pools.push(car.x + fxz * mid, car.z + fzz * mid, car.heading, 0, 6.4, reach, 0, WHITE[0] * 0.3, WHITE[1] * 0.3, WHITE[2] * 0.3);
         for (const h of shape.heads) {
           v.copy(h).applyMatrix4(m);
-          const a = 0.12 + 0.88 * Math.max(0, toward);
+          const a = (0.12 + 0.88 * Math.max(0, toward)) * (1 - 0.75 * U.uDay.value);
           fx.glow(v.x, v.y, v.z, 0.7, [WHITE[0] * 1.2, WHITE[1] * 1.2, WHITE[2] * 1.2], a);
           fx.glow(v.x, v.y, v.z, 2.6, WHITE, a * 0.2);
         }

@@ -95,6 +95,7 @@ planque -enter_city-> mission (sortie, player) -extract à une base-> planque
 ```
 - Jamais de `bilan` : `sim.finishMission` passe directement à la planque, même après une prise de rue. Une action finie en ville rend la balade, comme en V2. Il peut donc rester en ville sans limite.
 - La planque est l'écran de gestion ; le temps y avance. À l'hôpital ou en prison, on y est aussi, et `enter_city` est refusé.
+- `enter_city.propertyId` (facultatif) : bien de `property.hideoutsOf` dont on part, `streetId` étant alors sa rue ; absent, la base est choisie par `streetId`, comme avant. `src/core/player` (dev-joueur) refuse un bien hors de cette liste et transmet le champ à `world.checkOuting` et `startOuting` ; `src/core/world` (dev-monde) en tire la zone de retour et le point de départ ; `src/ui` (dev-ui) propose le choix à l'écran.
 - Missions du menu et balade V2 : inchangées, avec les hommes seuls. Le personnage n'y va pas. `isManAvailable(PLAYER_ID)` est faux.
 - Missions à distance : dans `state.remote`, hors de `state.mission`. Elles avancent en planque, en ville et pendant une mission du menu. Seuls la pause et le bilan les arrêtent. `isManAvailable` est faux pour un homme parti (`query.isAway`).
 - Sa fiche est `state.player.man`, numéro `PLAYER_ID` (-1). Il ne prend ni place au dortoir, ni salaire, ni loyauté, et ne meurt jamais pour de bon.

@@ -285,7 +285,8 @@ export function applyCombatCommand(ctx: SimContext, command: CombatCommand): Rej
   const m = ctx.state.mission;
   if (!m) return 'mauvaise_phase';
   const { unitIds } = command;
-  const units = m.units.filter((u) => u.faction === 'equipe' && (unitIds === 'equipe' || unitIds.includes(u.id)));
+  // Les hommes d'une mission à distance (`manId` null) ont leur propre conduite : `remote/live.ts`.
+  const units = m.units.filter((u) => u.faction === 'equipe' && u.manId !== null && (unitIds === 'equipe' || unitIds.includes(u.id)));
   if (!units.length) return 'introuvable';
   if (command.type === 'set_fire_mode') {
     for (const u of units) u.fireMode = command.mode;

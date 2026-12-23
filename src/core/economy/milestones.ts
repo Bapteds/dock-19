@@ -17,6 +17,11 @@ export function stepMilestones(ctx: SimContext): void {
   stats.chefs_battus = Math.max(stats.chefs_battus, bossesBeaten(ctx));
   stats.hommes_max = Math.max(stats.hommes_max, state.men.length);
   stats.police_niveau_max = Math.max(stats.police_niveau_max, state.police.level);
+  // Immobilier : les achats sont des commandes, aucun pas n'en voit les événements. On lit ce qu'il possède.
+  const owned = ctx.map.properties.filter((p) => state.estate.list[p.id]?.tenure === 'achete');
+  stats.biens_possedes = owned.length;
+  stats.villas_possedees = owned.filter((p) => p.kind === 'villa').length;
+  stats.voitures_achetees = Math.max(stats.voitures_achetees, state.garage.filter((v) => v.origin === 'achetee').length);
   for (const id of content(ctx.map).milestones) {
     const milestone = state.milestones[id];
     if (milestone.status !== 'en_cours' || stats[MILESTONES[id].stat] < MILESTONES[id].target) continue;

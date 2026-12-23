@@ -1,6 +1,6 @@
 /** Hommes, recrutement et stock. */
 import type { ComponentChildren } from 'preact';
-import { dismantleYield, manStats, maxMen, rerollCost, xpForNextLevel } from '../core/economy';
+import { canPay, dismantleYield, manStats, maxMen, rerollCost, xpForNextLevel } from '../core/economy';
 import { itemById, manById, ownerOf } from '../core/query';
 import {
   RARITY_IDS, SKILL_IDS, SLOT_IDS,
@@ -13,7 +13,7 @@ import { Icon, Portrait } from './icons';
 import { keyLabel } from './keyboard';
 import { Amounts, Bar, Button, ItemName, ItemSheet, ItemTile, bonusLine, confirmModal, whyNot } from './parts';
 import { managementKey, store, useGame, useLocal } from './store';
-import { BODY, clock, int, itemData, many, modIsGood, modText, money, of } from './text';
+import { BODY, clock, int, itemData, many, modIsGood, modText, money, of, wallet } from './text';
 
 const SLOTS: Record<SlotId, string> = { arme: 'Arme', protection: 'Protection', accessoire: 'Accessoire' };
 const byRarity = (a: Item, b: Item) => RARITY_IDS.indexOf(b.rarity) - RARITY_IDS.indexOf(a.rarity) || a.base.localeCompare(b.base) || a.id - b.id;
@@ -26,14 +26,15 @@ export function Men() {
   const man = manById(s, manId);
   if (man) return <ManSheet s={s} man={man} />;
   const pay = s.men.reduce((n, m) => n + m.salary, 0);
+  const short = !canPay(s, { money: pay, materials: 0, influence: 0, parts: 0 }, 'libre');
   return (
     <>
       <PanelHead title={<>Hommes <span class="chiffre doux">{s.men.length}/{maxMen(s)}</span></>} />
       <div class="defile">
-        <p class={`ligne paie ${pay > s.resources.money ? 'moins' : ''}`}>
+        <p class={`ligne paie ${short ? 'moins' : ''}`}>
           <span>Paie dans <b class="chiffre">{clock(s.nextPaydayAt - s.time.now)}</b></span>
           <b class="chiffre">{money(pay)}</b>
-          {pay > s.resources.money && <small>Pas assez d'argent : la loyauté va chuter</small>}
+          {short && <small>Pas assez d'argent : la loyauté va chuter</small>}
         </p>
         {s.men.map((m) => (
           <button type="button" class="fiche-ligne" key={m.id} onClick={() => { store.sound('ouvre'); store.set({ manId: m.id }); }}>
@@ -53,7 +54,7 @@ export function Men() {
                 <small>Salaire <span class="chiffre">{money(r.man.salary)}</span>{r.gear.length > 0 && `, vient avec : ${r.gear.map((g) => itemData(g.base).name.toLowerCase()).join(', ')}`}</small></span></header>
               <dl class="competences court">{SKILL_IDS.map((id) => <div key={id}><dt>{MEN.skills[id].name}</dt><dd class="chiffre">{r.man.skills[id].level}</dd></div>)}</dl>
               <Traits ids={r.man.traits} />
-              <Button command={command} why={whyNot(s, command, { cost: r.cost, unlock: 'recrutement' })}>Recruter <Amounts value={r.cost} have={s.resources} /></Button>
+              <Button command={command} why={whyNot(s, command, { cost: r.cost, unlock: 'recrutement' })}>Recruter <Amounts value={r.cost} have={wallet(s)} /></Button>
             </article>
           );
         })}

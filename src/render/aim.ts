@@ -110,12 +110,12 @@ export class Aim {
     const line = (a: number, b: number, alpha: number, dotted: number) => {
       if (b - a < 0.1) return;
       const m = (a + b) / 2;
-      marks.add(SHAPE.beam, from.x + dx * m, 0.09, from.z + dz * m, Math.max(0.07, px * 3), b - a, Math.atan2(dx, dz), color, alpha, dotted);
+      marks.add(SHAPE.beam, from.x + dx * m, 0.09, from.z + dz * m, Math.max(0.045, px * 2), b - a, Math.atan2(dx, dz), color, alpha, dotted);
     };
     line(0.75, end, s * (0.12 + 0.6 * this.strong), 0);
     line(end, gap, s * (0.1 + 0.3 * this.strong), 1);
-    if (wall && end < gap) over.add(SHAPE.cross, from.x + dx * end, 0.1, from.z + dz * end, px * 20, px * 20, yaw, STOP, s * (0.35 + 0.65 * this.strong));
-    else if (this.state === 'loin') over.add(SHAPE.bar, from.x + dx * end, 0.1, from.z + dz * end, px * 26, px * 14, Math.atan2(dx, dz), FREE, s * (0.35 + 0.6 * this.strong));
+    if (wall && end < gap) over.add(SHAPE.cross, from.x + dx * end, 0.1, from.z + dz * end, px * 14, px * 14, yaw, STOP, s * (0.35 + 0.65 * this.strong));
+    else if (this.state === 'loin') over.add(SHAPE.bar, from.x + dx * end, 0.1, from.z + dz * end, px * 18, px * 10, Math.atan2(dx, dz), FREE, s * (0.35 + 0.6 * this.strong));
     this.reticle(over, cursor, yaw, color, good, hero.speed, 1 - steadiness(state, hero.unit));
     if (target) this.ring(marks, target, color, shot.hit ? shot.hit.chance : -1);
   }
@@ -137,13 +137,13 @@ export class Aim {
   private reticle(over: Marks, at: Vec2, yaw: number, color: Rgb, good: boolean, speed: number, recoil: number): void {
     const px = U.uPx.value;
     // En marche ou juste après un tir, on vise moins bien : les branches s'écartent. Sur une cible, elles se resserrent.
-    const size = px * (34 + Math.min(10, speed * 2.6) + 22 * recoil - 7 * this.lock);
+    const size = px * (22 + Math.min(7, speed * 1.8) + 15 * recoil - 4 * this.lock);
     over.add(SHAPE.reticle, at.x, 0.1, at.z, size, size, yaw, color, this.show * (0.72 + 0.28 * Math.max(this.strong, this.lock)), good ? 0 : 1);
   }
   /** Aux pieds de la cible. L'arc se remplit avec la chance de toucher. */
   private ring(marks: Marks, p: Vec2, color: Rgb, chance: number): void {
     const a = this.show * (0.55 + 0.45 * this.strong);
-    if (chance >= 0) marks.add(SHAPE.arc, p.x, 0.086, p.z, 1.62, 1.62, Math.PI, color, a, chance);
-    else marks.add(SHAPE.dotted, p.x, 0.086, p.z, 1.5, 1.5, 0, color, a, 0);
+    if (chance >= 0) marks.add(SHAPE.arc, p.x, 0.086, p.z, 1.3, 1.3, Math.PI, color, a, chance);
+    else marks.add(SHAPE.dotted, p.x, 0.086, p.z, 1.2, 1.2, 0, color, a, 0);
   }
 }

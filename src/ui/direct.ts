@@ -7,11 +7,13 @@ import type { Frame, ViewState } from '../app/api';
 import { intentChanged, moveOf } from '../app/control';
 import { LATER, type KeyAction } from '../app/keys';
 import { distance, isActive } from '../core/query';
-import { idleIntent, interactionsOf, isDirect, playerUnit } from '../core/player';
+import { idleIntent, isDirect, playerAim, playerUnit } from '../core/player';
 import { checkCommand } from '../core/sim';
-import type { Command, DriveInput, EntityId, GameState, Interaction, MissionState, PlayerIntent, RejectReason, Unit, Vec2, WeaponSlot } from '../core/types';
+import type { Command, DriveInput, EntityId, GameState, MissionState, PlayerIntent, RejectReason, SquadOrderId, Unit, Vec2, WeaponSlot } from '../core/types';
 import { goHome } from './city';
 import { actionFor } from './keyboard';
+import { offers, type Offer } from './offers';
+import { openBag } from './bag';
 import { store } from './store';
 import { REASONS } from './text';
 
@@ -30,22 +32,38 @@ export const spotted = (m: MissionState, word = 'Repéré'): string => word + (h
 
 /** Mètres dont une autre action doit être plus proche pour prendre la place de celle affichée. */
 const STICKY = 0.5;
-let offer: { state: GameState; tick: number; value: Interaction | null } | null = null;
-/** Vrai s'il y a plusieurs choses à faire au même endroit : la pause montre les autres. */
-export const hasChoice = (state: GameState, p: Interaction): boolean =>
-  interactionsOf(state).some((i) => i.id !== p.id && i.reason === null && distance(i.pos, p.pos) < 0.1);
-/** Ce que fera la touche « Agir » : exactement ce qui est affiché. La plus proche possible, sinon la plus proche avec sa raison. */
-export function proposal(state: GameState): Interaction | null {
+let offer: { state: GameState; tick: number; rev: number; list: Offer[]; value: Offer | null } | null = null;
+/** Choisie avec la touche « action suivante ». Oubliée dès qu'elle n'est plus proposée. */
+let picked: string | null = null;
+function look(state: GameState): NonNullable<typeof offer> | null {
   const unit = hero(state);
-  if (!unit || !isActive(unit) || unit.vehicleId !== null) return (offer = null);
-  if (offer?.state === state && offer.tick === state.time.tick) return offer.value;
-  const list = interactionsOf(state), free = list.filter((i) => i.reason === null);
+  if (!unit || !isActive(unit) || unit.vehicleId !== null) { picked = null; return (offer = null); }
+  if (offer?.state === state && offer.tick === state.time.tick && offer.rev === store.rev) return offer;
+  const list = offers(state, unit), free = list.filter((i) => i.reason === null);
+  const chosen = list.find((i) => i.id === picked);
+  if (!chosen) picked = null;
   const shown = free.find((i) => i.id === offer?.value?.id);
   // Devant chez lui, « Rentrer » reste affiché même s'il faut attendre ses hommes : sinon la touche volerait la voiture d'à côté.
   let value = (list[0]?.id === 'rentrer' ? list[0] : free[0]) ?? list[0] ?? null;
-  if (shown && value && value.id !== 'rentrer' && distance(shown.pos, unit.pos) < distance(value.pos, unit.pos) + STICKY) value = shown;
-  offer = { state, tick: state.time.tick, value };
-  return value;
+  if (shown && value && value.id !== 'rentrer' && !value.id.startsWith('prendre:') && distance(shown.pos, unit.pos) < distance(value.pos, unit.pos) + STICKY) value = shown;
+  return (offer = { state, tick: state.time.tick, rev: store.rev, list, value: chosen ?? value });
+}
+/** Ce que fera la touche « Agir » : exactement ce qui est affiché. La plus proche possible, sinon la plus proche avec sa raison. */
+export const proposal = (state: GameState): Offer | null => look(state)?.value ?? null;
+/** Les autres choix d'ici, dans l'ordre où « action suivante » les montre. */
+export function others(state: GameState): Offer[] {
+  const found = look(state);
+  if (!found?.value) return [];
+  const at = found.list.indexOf(found.value);
+  return [...found.list.slice(at + 1), ...found.list.slice(0, at)];
+}
+function nextOffer(state: GameState): void {
+  const next = others(state)[0];
+  if (!next) return;
+  picked = next.id;
+  offer = null;
+  store.sound('clic');
+  store.notify();
 }
 
 // --- Actions d'un appui ------------------------------------------------------------------
@@ -167,14 +185,24 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
       attempt(state, { type: 'order', unitIds: [unit.id], order: { type: 'descendre' } });
       return;
     }
+    const { active } = state.homes;
+    if (active?.lock) { attempt(state, { type: 'lock_try' }); return; }
+    if (active?.task?.unitId === unit.id) { attempt(state, { type: 'stop_task' }); return; }
     const found = proposal(state);
     if (!found) return;
     if (found.reason) { refuse(REASONS[found.reason]); return; }
     store.sound('clic');
+    if (!found.command) { found.open?.(); return; }
     // Rentrer demande confirmation s'il y a un homme ou une action à perdre.
     if (found.command.type === 'extract') { goHome(state.mission!); return; }
     if (found.command.type === 'order') yieldToOrder();
     attempt(state, found.command);
+  }
+  function squad(state: GameState, unit: Unit, id: SquadOrderId): void {
+    if (state.mission!.units.filter((u) => u.faction === 'equipe' && u !== unit && isActive(u)).length === 0) { refuse('Personne ne te suit'); return; }
+    const target = id === 'attaquer' ? playerAim(state)?.target : null;
+    const at = id === 'tenir' || id === 'attaquer' ? aim() ?? { ...unit.pos } : null;
+    attempt(state, { type: 'squad_order', order: id, at, targetId: target && target.faction !== 'civil' ? target.id : null });
   }
   function run(action: KeyAction, state: GameState, unit: Unit): void {
     if (action === 'camera_gauche') { renderer.rotateCamera(-1); return; }
@@ -183,6 +211,15 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
     if (!isActive(unit)) return;
     switch (action) {
       case 'agir': act(state, unit); break;
+      case 'autre': nextOffer(state); break;
+      case 'sac': openBag(); break;
+      case 'masque': {
+        const { outfit, masked } = state.player;
+        attempt(state, { type: 'wear', outfit, masked: !masked }, { outil_manquant: 'Il te faut une cagoule : on en vend en boutique', en_vue: 'Pas maintenant : quelqu\'un te regarde' });
+        break;
+      }
+      case 'rendre': attempt(state, { type: 'surrender' }, { inutile: 'Aucun policier à qui te rendre' }); break;
+      case 'suivre': case 'tenir': case 'attaquer': case 'repli': squad(state, unit, action); break;
       case 'soin': heal(state, unit); break;
       case 'recharger': attempt(state, { type: 'player_reload' }, { inutile: 'Rien à recharger' }); break;
       case 'accessoire': {

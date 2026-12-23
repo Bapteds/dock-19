@@ -1,10 +1,120 @@
-/** Racket suivi (V3) : la somme demandée à chaque passage, la richesse du commerçant, ses recours. Propriétaire : dev-monde. */
-import type { GameState, RejectReason, ShakedownCommand, SimContext } from '../types';
+/**
+ * Racket suivi (V3) : la somme demandée à chaque passage, la richesse du commerçant, ses recours. Et le commerçant lui-même,
+ * devant sa porte, qu'on peut braquer. Propriétaire : dev-monde.
+ */
+import { ACTIONS, CLOCK, POLICE } from '../../data';
+import { addDirty } from '../economy';
+import { playerUnit } from '../player/move';
+import { distance, isActive, unitById } from '../query';
+import type { EventOf, GameState, MissionState, RejectReason, ShakedownCommand, ShopId, SimContext } from '../types';
+import { callPatrol } from './police';
+import { breakDeal, shopById } from './shops';
+import { isHidden, roomFor, spawnEnemy } from './spawn';
 
-export function checkShakedown(_state: GameState, _command: ShakedownCommand): RejectReason | null {
-  return 'pas_encore_disponible';
+const { collecte } = ACTIONS;
+const WEEK = CLOCK.weekDays * CLOCK.dayLength;
+/** Mètres : le commerçant sort quand le personnage approche. */
+const SHOW_UP = 45;
+
+/** La somme juste, celle qu'on peut demander chaque semaine sans risque. Seule source : l'interface propose la même. Pure. */
+export function fairDues(): number {
+  const [min, max] = collecte.amount;
+  return Math.round(min + (max - min) * collecte.fairShare);
 }
-/** À faire : `ACTIONS.collecte`, `economy.addDirty`, événements `racket_paid` et `racket_broken`. */
-export function applyShakedown(ctx: SimContext, command: ShakedownCommand): RejectReason | null {
-  return checkShakedown(ctx.state, command);
+
+export function checkShakedown(state: GameState, c: ShakedownCommand): RejectReason | null {
+  const { mission, time } = state, unit = playerUnit(state), shop = shopById(c.shopId);
+  if (!mission?.sortie?.player || mission.outcome || !unit || !isActive(unit)) return 'personnage_indisponible';
+  if (!shop) return 'introuvable';
+  if (!state.unlocks.includes('racket')) return 'verrouille';
+  const s = state.shops[c.shopId];
+  if (s.status !== 'protege' || !(Math.floor(c.amount) > 0)) return 'inutile';
+  if (time.now < s.nextDueAt) return 'pas_encore_disponible';
+  if (unit.vehicleId !== null || distance(unit.pos, shop.door) > ACTIONS.racket.range) return 'hors_de_portee';
+  return mission.kind === 'sortie' && mission.stage === 'approche' ? null : 'pas_au_calme';
+}
+
+/** Il paie ce qu'il peut. Demander plus que la somme juste le pousse à chercher de l'aide. */
+export function applyShakedown(ctx: SimContext, c: ShakedownCommand): RejectReason | null {
+  const { state, rng } = ctx, reason = checkShakedown(state, c);
+  if (reason) return reason;
+  const asked = Math.floor(c.amount), paid = Math.min(asked, Math.floor(state.shops[c.shopId].wealth / collecte.wealthPerDollar));
+  addDirty(ctx, paid, 'coup');
+  const ruined = payDues(ctx, c.shopId, paid);
+  if (ruined || asked <= fairDues()) return null;
+  if (rng.chance(collecte.policeChance)) breakOff(ctx, c.shopId, 'police');
+  else if (rng.chance(collecte.rivalChance)) breakOff(ctx, c.shopId, 'rival');
+  return null;
+}
+
+/** L'argent est déjà versé. Vrai si le commerce fait faillite. Aussi pour une équipe à distance : payer vaut accord. */
+export function payDues(ctx: SimContext, shopId: ShopId, amount: number): boolean {
+  const { state, rng } = ctx, s = state.shops[shopId];
+  s.wealth = Math.max(0, s.wealth - amount * collecte.wealthPerDollar);
+  s.nextDueAt = state.time.now + WEEK;
+  if (s.status !== 'protege') {
+    Object.assign(s, { status: 'protege', deal: 'menace', callUntil: null, nextCallAt: state.time.now + rng.range(...ACTIONS.racket.callInterval) });
+    ctx.emit({ type: 'shop_deal', shopId, deal: 'menace', accepted: true });
+  }
+  ctx.emit({ type: 'racket_paid', shopId, amount, wealth: s.wealth });
+  if (s.wealth > collecte.ruinAt) return false;
+  breakOff(ctx, shopId, 'ruine');
+  return true;
+}
+
+function breakOff(ctx: SimContext, shopId: ShopId, cause: EventOf<'racket_broken'>['cause']): void {
+  const { state } = ctx, { mission } = state;
+  refuse(ctx, shopId, WEEK);
+  ctx.emit({ type: 'racket_broken', shopId, cause });
+  if (!mission?.sortie) return;
+  if (cause === 'police') callPatrol(ctx, mission, shopById(shopId)!.door, POLICE.levels[0].arrivalDelay, POLICE.heat.witness);
+  else if (cause === 'rival') mission.memo.voyous = shopId;
+}
+/** Plus d'accord, et il ne veut plus rien entendre pendant ce temps. */
+function refuse(ctx: SimContext, shopId: ShopId, delay: number): void {
+  breakDeal(ctx, shopId);
+  Object.assign(ctx.state.shops[shopId], { status: 'refuse', deal: null, callUntil: null, until: ctx.state.time.now + delay });
+}
+
+// ---------------------------------------------------------------------------
+// À chaque pas
+// ---------------------------------------------------------------------------
+
+/** Les affaires reprennent d'elles-mêmes, puis la vie des commerçants autour du personnage. */
+export function stepRacketeering(ctx: SimContext): void {
+  const { mission, shops, time } = ctx.state;
+  for (const shop of ctx.map.shops) {
+    const s = shops[shop.id];
+    if (s.wealth < 100) s.wealth = Math.min(100, s.wealth + (collecte.wealthPerDay * ctx.dt) / CLOCK.dayLength);
+  }
+  if (!mission?.sortie?.player || mission.outcome) return;
+  for (const e of ctx.events.slice()) if (e.type === 'demand_met') robbed(ctx, mission, e);
+  if (time.tick % 20 === 0) stepClerks(ctx, mission);
+}
+
+const clerkKey = (shopId: ShopId) => `commercant_${shopId}`;
+
+/** Le commerçant sort devant sa porte, hors de vue, sauf celui de l'épicerie qui a déjà le sien. */
+function stepClerks(ctx: SimContext, mission: MissionState): void {
+  const { state, map } = ctx, unit = playerUnit(state);
+  if (!unit) return;
+  for (const shop of map.shops) {
+    const key = clerkKey(shop.id), s = state.shops[shop.id];
+    // Une seule fois par sortie : battu ou enfui, il ne revient pas.
+    if (shop.id === 'epicerie' || mission.memo[key] !== undefined || (s.status === 'refuse' && state.time.now < s.until)) continue;
+    if (distance(unit.pos, shop.door) > SHOW_UP || !isHidden(ctx, mission, shop.door) || roomFor(ctx, mission, 1, false) < 1) continue;
+    mission.memo[key] = spawnEnemy(ctx, mission, 'commercant', 'civil', shop.door, null, { x: shop.door.x, z: shop.door.z + 5 }, shop.streetId).id;
+  }
+}
+
+/** Il a donné sa recette sous la menace : l'argent est versé par `npc`, la boutique ferme un jour. */
+function robbed(ctx: SimContext, mission: MissionState, e: EventOf<'demand_met'>): void {
+  if (e.what !== 'argent') return;
+  const unit = unitById(ctx.state, e.unitId);
+  const shop = ctx.map.shops.find((s) => mission.memo[clerkKey(s.id)] === e.unitId
+    || (s.id === 'epicerie' && unit?.enemy === 'epicier'));
+  if (!shop) return;
+  const s = ctx.state.shops[shop.id];
+  s.wealth = Math.max(0, s.wealth - e.money * collecte.wealthPerDollar);
+  refuse(ctx, shop.id, CLOCK.dayLength);
 }

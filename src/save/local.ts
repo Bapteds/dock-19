@@ -93,9 +93,9 @@ export function createLocalStore(): SaveStore {
         const slots = access((s) => Object.keys(s)).filter((k) => k.startsWith(MAIN)).map((k) => k.slice(MAIN.length));
         return slots.map((slot) => {
           const file = read(slot).good?.file;
-          if (!file) return { slot, savedAt: 0, phase: 'planque' as const, money: 0, men: 0, unreadable: true };
-          const { phase, resources, men } = file.state;
-          return { slot, savedAt: file.savedAt, phase, money: resources.money, men: men.length };
+          if (!file) return { slot, savedAt: 0, phase: 'planque' as const, money: 0, dirty: 0, men: 0, unreadable: true };
+          const { phase, resources, men, finance, player } = file.state;
+          return { slot, savedAt: file.savedAt, phase, money: resources.money, dirty: finance.dirty + player.cash, men: men.length };
         }).sort((a, b) => b.savedAt - a.savedAt);
       } catch {
         return []; // Stockage interdit : le jeu démarre, `save` le signalera.

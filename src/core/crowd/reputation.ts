@@ -1,6 +1,7 @@
 /** Réputation de chaque quartier, de -100 (terreur) à +100 (respect). */
-import { CROWD, ENEMIES } from '../../data';
+import { CROWD, ENEMIES, NPC } from '../../data';
 import { clamp, districtAt, unitById } from '../query';
+import { residentsOf } from '../npc/residents';
 import type { DistrictId, EntityId, GameEvent, ReputationCause, SimContext, StreetEventId } from '../types';
 
 /** Événements où l'équipe rend service à quelqu'un du quartier. */
@@ -55,6 +56,9 @@ export function readDeeds(ctx: SimContext): void {
       case 'vehicle_boarded':
         if (e.stolen && e.seen && isTeam(e.unitId)) addReputation(ctx, districtAt(map, e.pos), reputation.carStolenSeen, 'vol');
         break;
+      case 'body_found':
+        if (e.byPlayer) addReputation(ctx, districtAt(map, e.pos), NPC.bodies.reputation, 'corps');
+        break;
       default:
     }
   }
@@ -74,6 +78,13 @@ function readTown(ctx: SimContext, e: GameEvent): void {
     case 'shop_lost': {
       const id = shopDistrict(ctx, e.shopId);
       if (id) addReputation(ctx, id, reputation.shopIgnored, 'racket');
+      break;
+    }
+    case 'home_left': {
+      // Un cambriolage dont quelqu'un a vu l'auteur se raconte comme un vol de voiture en pleine rue.
+      const home = map.homes.find((h) => h.id === e.homeId);
+      const seen = residentsOf(e.homeId).some((r) => ctx.state.npc.grudges.some((g) => g.residentId === r.id && g.sawFace && g.at === ctx.state.time.now));
+      if (home && e.taken > 0 && seen) addReputation(ctx, map.streets[home.streetId].districtId, reputation.carStolenSeen, 'cambriolage');
       break;
     }
     case 'street_event_ended':

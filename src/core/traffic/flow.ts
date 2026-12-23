@@ -3,13 +3,13 @@
  * Une voie de croisement ne se prend qu'avec un accord : jamais deux véhicules sur des voies qui se coupent.
  */
 import { DISTRICTS, TRAFFIC, VEHICLES } from '../../data';
-import { weatherMult } from '../city';
+import { trafficDensity, weatherMult } from '../city';
 import { angleDelta, clamp, distance, districtAt, rectCenter } from '../query';
 import type { CellRect, EntityId, Lane, MapDef, MissionState, SimContext, Vec2, Vehicle, VehicleId } from '../types';
 import { lineOfSight } from '../world';
 import { emptyVehicle, makeVehicle, park, spotNear } from './boarding';
 import {
-  addDiscs, discsAround, hasCrew, isParked, shapeOf, specOf, teamDistance, unitIn, vm, type Cause, type Disc,
+  addDiscs, discsAround, hasCrew, isParked, shapeOf, spillTrunk, specOf, teamDistance, unitIn, vm, type Cause, type Disc,
 } from './common';
 import { startManoeuvre, stepManoeuvre, stopDistance } from './drive';
 import { lightAt } from './lights';
@@ -606,6 +606,7 @@ export function gone(ctx: SimContext, m: MissionState, v: Vehicle): void {
     u.vehicleId = null;
     if (u.faction !== 'equipe') u.life = 'parti';
   }
+  spillTrunk(ctx, v);
   const list = ctx.state.traffic.vehicles, i = list.indexOf(v);
   if (i >= 0) list.splice(i, 1);
   if (isParked(v)) ctx.state.traffic.gridVersion++;
@@ -628,7 +629,8 @@ export function stepPopulation(ctx: SimContext, m: MissionState): void {
   const events = state.city.events;
   let count = 0;
   for (const v of [...traffic.vehicles]) {
-    const used = hasCrew(v) || v.id === m.sortie!.vehicleId || events.some((e) => e.vehicleId === v.id);
+    // Un corps dans le coffre : la voiture attend là où il l'a laissée.
+    const used = hasCrew(v) || v.id === m.sortie!.vehicleId || events.some((e) => e.vehicleId === v.id) || state.npc.bodies.some((b) => b.vehicleId === v.id);
     if (v.role === 'police' && idlePolice(ctx, m, v)) { gone(ctx, m, v); continue; }
     const far = !used && (time.tick + v.id) % FAR_STEPS === 0 && teamDistance(m, v.pos) > T.despawnDistance;
     if (far && (v.role === 'ambiant' ? !(v.mode === 'gare' && v.stolen) : v.role !== 'equipe' || v.mode === 'epave')) { gone(ctx, m, v); continue; }
@@ -638,7 +640,7 @@ export function stepPopulation(ctx: SimContext, m: MissionState): void {
   }
   const centre = m.units.find((u) => u.faction === 'equipe' && u.life === 'actif');
   if (!centre) return;
-  const target = Math.round(T.maxVehicles * DISTRICTS[districtAt(map, centre.pos)].traffic);
+  const target = Math.round(T.maxVehicles * DISTRICTS[districtAt(map, centre.pos)].traffic * trafficDensity(state));
   // D'un coup au départ, puis un tous les quarts de seconde.
   const first = traffic.memo.peuple !== m.id;
   if (!first && time.tick % 5) return;

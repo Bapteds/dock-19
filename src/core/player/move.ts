@@ -5,7 +5,7 @@
  */
 import { ASSETS, COMBAT, MEN, PLAYER } from '../../data';
 import { angleDelta, headingTo } from '../query';
-import { PLAYER_ID, type GameState, type PlayerIntent, type Unit, type Vec2 } from '../types';
+import { PLAYER_ID, type GameState, type PlayerIntent, type PlayerState, type Unit, type Vec2 } from '../types';
 
 /** Ce que `movePlayer` fait avancer. Dans la simulation : `unit.pos`, `player.velocity`, `unit.heading`. */
 export interface PlayerBody { pos: Vec2; velocity: Vec2; heading: number }
@@ -29,6 +29,20 @@ export function carsAround(state: GameState, at: Vec2): CarBody[] {
 
 export function idleIntent(): PlayerIntent {
   return { move: { x: 0, z: 0 }, aim: null, run: false, crouch: false, aiming: false, attack: false };
+}
+
+const STILL: Readonly<PlayerIntent> = idleIntent();
+/** Mains levées : il ne bouge plus et ne tire plus. Un nouvel appui sur une touche de direction ou d'attaque y met fin. Pure. */
+export function hasSurrendered(player: PlayerState): boolean {
+  return player.memo.rendu === true;
+}
+/** Rendu ou déjà arrêté : ni déplacement, ni attaque. Pour `ai` : ne plus lui tirer dessus. Pure. */
+export function isHeld(player: PlayerState): boolean {
+  return player.status.kind === 'arrete' || hasSurrendered(player);
+}
+/** Ce qui est vraiment suivi : ses touches, ou rien s'il est tenu. La simulation et l'affichage lisent la même. */
+export function intentOf(player: PlayerState): Readonly<PlayerIntent> {
+  return isHeld(player) ? STILL : player.intent;
 }
 
 /** L'unité du personnage pendant une sortie, sinon null. */

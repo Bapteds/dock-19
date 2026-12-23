@@ -11,7 +11,7 @@ import { createDirect, hero } from './direct';
 import { actionFor, learnKey, readLayout } from './keyboard';
 import { ORDERS, intentAt, orderAt, recenter, select, selectAll, selectIndex, triggerOrder, type PendingId } from './orders';
 import { placeAt, sendTo } from './places';
-import { PANEL_ORDER, store } from './store';
+import { panels, store, type PanelId } from './store';
 import { openPauseMenu } from './menu';
 
 const NOTHING: PickResult = { unitId: null, containerId: null, ground: null };
@@ -233,7 +233,7 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
       if (focus instanceof HTMLButtonElement && focus.matches(':focus-visible')) return;
       e.preventDefault();
       // Le bouton qui porte la touche « Entrée » à l'écran.
-      const target = fighting ? '.sur-place .bouton' : store.local.prep ? (store.local.prep.kind === 'sortie' ? '.panneau-pied .bouton' : '') : '.sortir';
+      const target = fighting ? '.sur-place .bouton' : store.local.prep ? (store.local.prep.kind === 'sortie' ? '.panneau-pied .bouton' : '') : store.local.mapOpen ? '' : '.sortir';
       if (target) document.querySelector<HTMLElement>(target)?.click();
     } else if (e.code === 'Escape') {
       if (store.local.mapOpen) toggleMap();
@@ -246,7 +246,7 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
     else if (e.code === 'KeyE') renderer.rotateCamera(1);
     else if (/^(Digit|Numpad)\d$/.test(e.code)) {
       const n = Number(e.code.at(-1));
-      if (!fighting) { const id = PANEL_ORDER[n - 1]; if (id) togglePanel(id); }
+      if (!fighting) { const id = panels()[n - 1]; if (id) togglePanel(id); }
       else if (n === 0) selectAll();
       else selectIndex(n - 1, e.shiftKey);
     } else if (fighting && e.code === 'KeyL') recenter();
@@ -326,8 +326,8 @@ export function togglePause(): void {
   store.sound(state.time.paused ? 'ferme' : 'ouvre');
   store.dispatch({ type: 'set_paused', paused: !state.time.paused });
 }
-export function togglePanel(id: (typeof PANEL_ORDER)[number]): void {
+export function togglePanel(id: PanelId): void {
   const open = store.local.panel === id;
   store.sound(open ? 'ferme' : 'ouvre');
-  store.set({ panel: open ? null : id, prep: null, manId: null, itemId: null });
+  store.set({ panel: open ? null : id, prep: null, manId: null, itemId: null, propertyId: null });
 }

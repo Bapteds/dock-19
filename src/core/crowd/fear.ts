@@ -1,6 +1,7 @@
 /** Foyers de panique : naissance, propagation par une grille de 4 m, retombée. */
 import { CROWD, WEAPONS } from '../../data';
-import type { EntityId, GameEvent, Unit, Vec2, Walker } from '../types';
+import { testify } from '../npc/witness';
+import { PLAYER_ID, type EntityId, type GameEvent, type Unit, type Vec2, type Walker } from '../types';
 import { gap, num, type Crowd } from './common';
 import { reputationMult } from './reputation';
 import { setDanger, witness } from './think';
@@ -23,6 +24,7 @@ function shockOf(e: GameEvent): Shock | null {
     case 'melee': return e.targetId === null ? null : { pos: e.pos, radius: weaponRadius, level: LEVEL.melee, culpritId: e.attackerId };
     case 'unit_down': return { pos: e.pos, radius: bodyRadius, level: LEVEL.down, culpritId: e.killerId };
     case 'unit_died': return { pos: e.pos, radius: bodyRadius, level: LEVEL.died, culpritId: e.killerId };
+    case 'body_found': return { pos: e.pos, radius: bodyRadius, level: LEVEL.down, culpritId: null };
     case 'fire_started': return { pos: e.pos, radius: bodyRadius, level: LEVEL.fire, culpritId: null };
     case 'vehicle_exploded': return { pos: e.pos, radius: shotRadius * 1.3, level: LEVEL.blast, culpritId: null };
     case 'unit_run_over': return { pos: e.pos, radius: bodyRadius, level: LEVEL.runOver, culpritId: e.driverId };
@@ -66,7 +68,10 @@ function reportChance(c: Crowd): number {
 /** Ceux qui menacent : arme levée, tir ou coup. Et ceux qui portent seulement une arme. */
 export function armedUnits(c: Crowd): { threats: Unit[]; carriers: Unit[] } {
   const threats: Unit[] = [], carriers: Unit[] = [];
+  const { masked } = c.ctx.state.player;
   for (const u of c.bodies) {
+    // Une cagoule en pleine rue inquiète autant qu'une arme à la ceinture.
+    if (masked && u.manId === PLAYER_ID && u.action !== 'vise' && u.action !== 'tire' && u.action !== 'frappe') { carriers.push(u); continue; }
     if (u.weapon.id === 'poings' || u.faction === 'civil') continue;
     if (u.action === 'vise' || u.action === 'tire' || (u.action === 'frappe' && u.targetId !== null) || u.action === 'recharge') threats.push(u);
     else if (u.faction !== 'police' && !WEAPONS[u.weapon.id].melee) carriers.push(u);
@@ -156,6 +161,7 @@ export function report(c: Crowd): void {
     if (typeof memo.appel === 'number' && now - memo.appel < CROWD.report.cooldown) continue;
     memo.appel = now;
     ctx.emit({ type: 'crowd_reported', walkerId: w.id, pos: { ...w.pos } });
+    if (c.mission.sortie?.player) testify(ctx, w.memo, w.pos);
   }
   const count = Number(memo.fuyards ?? 0);
   if (!count || now < Number(memo.cri ?? 0)) return;

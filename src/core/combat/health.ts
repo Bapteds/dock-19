@@ -2,7 +2,7 @@
 import { BONUSES, COMBAT, PLAYER } from '../../data';
 import { areHostile, clamp, distance } from '../query';
 import { PLAYER_ID, type BodyPart, type EntityId, type MissionState, type SimContext, type Unit } from '../types';
-import { clearAct, findUnit, mem } from './state';
+import { clearAct, findUnit, isComrade, mem } from './state';
 
 export function addStress(ctx: SimContext, u: Unit, amount: number): void {
   if (u.life !== 'actif' || amount <= 0) return;
@@ -134,6 +134,7 @@ export function stepVitals(ctx: SimContext, m: MissionState, u: Unit, inCover: b
 
 /** Compte à rebours d'une unité à terre ; arrêté tant qu'on la porte. */
 export function stepDown(ctx: SimContext, m: MissionState, u: Unit): void {
+  if (isComrade(m, u)) mem(u).comrade = true;
   if (u.carriedBy !== null) {
     const carrier = findUnit(m, u.carriedBy);
     if (!carrier) { u.carriedBy = null; return; }

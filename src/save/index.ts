@@ -17,7 +17,10 @@ export interface SaveInfo {
   slot: string;
   savedAt: number;
   phase: Phase;
+  /** Argent propre. */
   money: number;
+  /** Argent sale, à la planque et sur le personnage. */
+  dirty: number;
   men: number;
   /** Présente mais illisible : les autres champs sont vides, `load` donnera le détail. */
   unreadable?: boolean;

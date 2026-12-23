@@ -1,50 +1,172 @@
 /**
  * Habitants, victimes, témoins et corps. Propriétaire : dev-pnj. Seul module à écrire dans `state.npc`.
- * Conduit les unités dont `ai.role` vaut `habitant`, par `combat.giveOrder`. Travail à faire : docs/V3-CONSIGNES.md.
+ * Conduit les unités dont `ai.role` vaut `habitant`, par `combat.giveOrder`. N'agit que pendant une sortie du personnage.
+ *
+ * `residents.ts` : qui habite où, et quand. `senses.ts` : voir et entendre. `mind.ts` : calme, méfiant, alerté.
+ * `react.ts` : réactions et appel. `demand.ts` : exiger. `witness.ts` : signalements et souvenirs. `bodies.ts` : les corps.
  */
-import type {
-  EntityId, GameState, Interaction, MapDef, NpcCommand, NpcState, RejectReason, Resident, SimContext, Vec2,
-} from '../types';
+import { NPC, WEAPONS } from '../../data';
+import { distance, inRect, isActive } from '../query';
+import type { HeldWeaponId, MissionState, NpcState, Resident, SimContext, TemperId, Unit, Vec2 } from '../types';
+import { homeById, interiorOf, lineOfSight, roomFor, spawnEnemy } from '../world';
+import { BODY_TICKS, addBody, stepBodies } from './bodies';
+import { createMind, go, openScene, outing, setMode, type Scene } from './common';
+import { hear, shock, stepMinds } from './mind';
+import { isAsleep, residentsAtHome, residentsOf } from './residents';
+import { addGrudge, fade, grudgeOf, noteSight, testify } from './witness';
+
+export { placeBody } from './bodies';
+export { applyNpcCommand, checkNpcCommand, npcInteractions } from './demand';
+export { isAsleep, residentsAtHome, residentsOf } from './residents';
+export { isWatched, lightAt } from './senses';
+/** `noteSight`, `testify` : pour les passants légers de `crowd`. */
+export { noteSight, recognition, testify } from './witness';
+
+/** Pas entre deux passages des tâches lentes : oubli, retours à la maison. */
+const SLOW = 20;
+/** Ce qu'une victime garde chez elle après un premier vol. Un meurtre ou des coups font passer à plus sérieux. */
+const GUARD: Record<TemperId, HeldWeaponId> = { peureux: 'couteau', cooperatif: 'couteau', courageux: 'batte', bagarreur: 'batte', malin: 'batte' };
+const GUARD_VIOLENCE: HeldWeaponId = 'revolver';
 
 export function newNpc(): NpcState {
   return { minds: {}, descriptions: [], grudges: [], bodies: [], memo: {} };
 }
 
 /** Un pas, après `ai` et avant `traffic`. Entend `ctx.lastEvents` : `shot`, `noise_made`, `unit_down`, `home_alarm`. */
-export function stepNpc(_ctx: SimContext): void {}
+export function stepNpc(ctx: SimContext): void {
+  const { state } = ctx, { npc, time } = state;
+  const mission = outing(ctx);
+  if (!mission) {
+    // Hors de la ville, il ne reste que le temps qui passe. Sans personnage, tout est vide : rien ne change.
+    for (const id in npc.minds) delete npc.minds[id];
+    // La maison se referme aussi quand la sortie s'arrête : le vol compte quand même.
+    for (const e of ctx.lastEvents) if (e.type === 'home_left') robbed(ctx, e.homeId, e.taken);
+    if (time.tick % SLOW === 0) fade(ctx, SLOW * ctx.dt);
+    if (npc.bodies.length && time.tick % BODY_TICKS === 0) stepBodies(ctx, null, () => {});
+    return;
+  }
+  const s = openScene(ctx, mission);
+  readEvents(s);
+  hear(s, ctx.lastEvents);
+  stepMinds(s);
+  if (npc.bodies.length && time.tick % BODY_TICKS === 0) stepBodies(ctx, mission, (finder, body) => shock(s, finder, body.pos));
+  if (time.tick % SLOW) return;
+  fade(ctx, SLOW * ctx.dt);
+  comeHome(s);
+}
 
-/** Habitants d'une maison : toujours les mêmes, tirés de l'identifiant du bâtiment. Pure. */
-export function residentsOf(_homeId: string): Resident[] {
-  return [];
+const away = (id: string) => `mort_${id}`;
+const face = (id: string) => `visage_${id}`;
+
+/** Volés, présents ou non : ils s'en souviendront. */
+function robbed(ctx: SimContext, homeId: string, taken: number): void {
+  const { memo } = ctx.state.npc;
+  for (const r of residentsOf(homeId)) {
+    if (taken > 0 && memo[away(r.id)] !== true) addGrudge(ctx, r.id, 'vol', memo[face(r.id)] === true);
+    delete memo[face(r.id)];
+  }
 }
-/** Chez eux à cet instant, selon leur travail et les exceptions du jour. Pure. */
-export function residentsAtHome(_homeId: string, _now: number): Resident[] {
-  return [];
+
+/** Morts, vols et témoignages du pas précédent. */
+function readEvents(s: Scene): void {
+  const { ctx, npc, byId } = s;
+  for (const e of ctx.lastEvents) {
+    switch (e.type) {
+      case 'unit_died': {
+        const u = byId.get(e.unitId), residentId = npc.minds[e.unitId]?.residentId;
+        if (e.faction !== 'civil' || !u) break;
+        if (residentId) {
+          npc.memo[away(residentId)] = true;
+          npc.grudges = npc.grudges.filter((g) => g.residentId !== residentId);
+        }
+        addBody(s, u, e.killerId);
+        break;
+      }
+      case 'home_left':
+        robbed(ctx, e.homeId, e.taken);
+        break;
+      case 'witness_reported': {
+        // Témoin conduit par `ai` : ce qu'il voit encore, sinon la silhouette qu'il a suivie des yeux.
+        const u = byId.get(e.unitId);
+        if (!u || npc.minds[u.id]) break;
+        const memo = {};
+        noteSight(ctx.state, ctx.map, memo, u.pos);
+        if (!Object.keys(memo).length && s.player && u.ai?.lastSeen?.unitId === s.player.id && s.player.vehicleId === null) Object.assign(memo, { vuTenue: ctx.state.player.outfit });
+        testify(ctx, memo, e.pos);
+        break;
+      }
+      default:
+    }
+  }
 }
+
+// ---------------------------------------------------------------------------
+// Une maison s'ouvre
+// ---------------------------------------------------------------------------
+
 /** `world` vient d'ouvrir une maison : place ses habitants présents, avec leur `Mind`. */
-export function populateHome(_ctx: SimContext, _homeId: string): void {}
+export function populateHome(ctx: SimContext, homeId: string): void {
+  const { state, map } = ctx, { npc, time } = state;
+  const mission = outing(ctx), home = homeById(map, homeId), plan = home && interiorOf(map, homeId);
+  if (!mission || !home || !plan) return;
+  const s = openScene(ctx, mission);
+  const present = residentsAtHome(homeId, time.now).filter((r) => npc.memo[away(r.id)] !== true && !isPlaced(s, r));
+  npc.memo.maison = homeId;
+  npc.memo.presents = present.map((r) => r.id).join(',');
+  const taken: Vec2[] = [];
+  for (const r of present) {
+    if (roomFor(ctx, mission, 1) < 1) return;
+    const asleep = isAsleep(r, time.now);
+    const free = plan.spots.filter((p) => !taken.includes(p.pos));
+    // Deux dormeurs partagent un lit double : à défaut, la place la plus proche.
+    const spot = free.find((p) => (p.use === 'lit') === asleep) ?? plan.spots.find((p) => (p.use === 'lit') === asleep) ?? free[0] ?? plan.spots[0];
+    taken.push(spot.pos);
+    const look = { x: spot.pos.x + Math.sin(spot.heading), z: spot.pos.z + Math.cos(spot.heading) };
+    const u = place(s, mission, r, spot.pos, look, asleep);
+    // Coupé du reste de la ville par un obstacle : mieux vaut absent que dans la rue.
+    if (!inRect(u.pos, home.interior)) {
+      mission.units = mission.units.filter((o) => o !== u);
+      delete npc.minds[u.id];
+    }
+  }
+}
+const isPlaced = (s: Scene, r: Resident): boolean => Object.values(s.npc.minds).some((m) => m.residentId === r.id);
 
-/** À quel point la police reconnaît le joueur maintenant, 0 à 1 : visage, tenue, voiture. Pure. Pour `ai` et l'interface. */
-export function recognition(_state: GameState): number {
-  return 0;
+function place(s: Scene, mission: MissionState, r: Resident, pos: Vec2, look: Vec2, asleep: boolean): Unit {
+  const { ctx } = s, home = homeById(ctx.map, r.homeId)!;
+  const u = spawnEnemy(ctx, mission, 'habitant', 'habitant', pos, null, look, home.streetId);
+  u.name = r.name;
+  u.model = r.model;
+  const mind = createMind(s, u, r.temper, r.id, asleep);
+  const grudge = grudgeOf(ctx.state, r.id);
+  if (grudge && ctx.rng.chance(NPC.grudges.armedChance)) arm(u, grudge.kind === 'violence' ? GUARD_VIOLENCE : GUARD[r.temper], () => { mind.memo.arme = true; });
+  return u;
 }
-/** Lumière en ce point, 0 à 1 : heure, lampadaires, pièces éclairées. Pure. */
-export function lightAt(_state: GameState, _map: MapDef, _pos: Vec2): number {
-  return 1;
+/** Une victime s'équipe mieux. */
+function arm(u: Unit, id: HeldWeaponId, note: () => void): void {
+  const { melee, magSize, reserve } = WEAPONS[id];
+  u.weapon = { id, ammo: melee ? 0 : magSize, magSize: melee ? 0 : magSize, reserve: melee ? 0 : reserve };
+  note();
 }
-/** Quelqu'un voit ce point en ce moment, `except` mis à part. Pour changer de tenue ou cacher un corps. */
-export function isWatched(_state: GameState, _pos: Vec2, _except: readonly EntityId[] = []): boolean {
-  return false;
-}
-/** Seule façon de déplacer un corps, pour `player` : au sol, porté (`pos` suit) ou dans un coffre. */
-export function placeBody(_ctx: SimContext, _bodyId: EntityId, _pos: Vec2, _vehicleId: EntityId | null): void {}
 
-export function npcInteractions(_state: GameState): Interaction[] {
-  return [];
-}
-export function checkNpcCommand(_state: GameState, _command: NpcCommand): RejectReason | null {
-  return 'pas_encore_disponible';
-}
-export function applyNpcCommand(ctx: SimContext, command: NpcCommand): RejectReason | null {
-  return checkNpcCommand(ctx.state, command);
+/** Celui dont la journée finit rentre pendant qu'on est chez lui, et trouve la porte ouverte. Jamais sous les yeux de l'équipe. */
+function comeHome(s: Scene): void {
+  const { ctx, npc, mission, home, def, now } = s, { state, map } = ctx;
+  if (!home || !def || npc.memo.maison !== def.id) return;
+  const known = String(npc.memo.presents ?? '').split(',');
+  for (const r of residentsAtHome(def.id, now)) {
+    if (known.includes(r.id) || npc.memo[away(r.id)] === true || isPlaced(s, r)) continue;
+    if (s.team.some((o) => distance(o.pos, def.doorOutside) < NPC.vision.range && lineOfSight(state, map, o.pos, def.doorOutside))) return;
+    if (mission.units.some((o) => isActive(o) && distance(o.pos, def.doorOutside) < 1) || roomFor(ctx, mission, 1, false) < 1) return;
+    npc.memo.presents = [...known.filter(Boolean), r.id].join(',');
+    const inside = { x: def.interior.cx + def.interior.w / 2, z: def.interior.cz + def.interior.d / 2 };
+    const u = place(s, mission, r, def.doorOutside, inside, false), mind = npc.minds[u.id];
+    if (home.enteredBy === 'cle' || home.enteredBy === 'crochetage') { go(s, u, inside, false); return; }
+    mind.memo.porte = true;
+    mind.suspicion = NPC.suspicion.mefiantAt;
+    mind.memo.percuA = now;
+    mind.look = inside;
+    setMode(s, mind, u, 'mefiant', null, 'porte_ouverte');
+    return;
+  }
 }

@@ -6,16 +6,20 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Frame, GameApi, UiSound } from '../app/api';
+import { v3Open } from './text';
 import type { Command, DistrictId, EntityId, GameState, MilestoneId, MissionKind, MissionState, StreetId } from '../core/types';
 
-export type PanelId = 'ville' | 'planque' | 'hommes' | 'stock' | 'jalons';
-export const PANEL_ORDER: PanelId[] = ['ville', 'planque', 'hommes', 'stock', 'jalons'];
+export type PanelId = 'ville' | 'planque' | 'hommes' | 'stock' | 'biens' | 'argent' | 'jalons';
+const PANELS: PanelId[] = ['ville', 'planque', 'hommes', 'stock', 'biens', 'argent', 'jalons'];
+const V3_PANELS = new Set<PanelId>(['biens', 'argent']);
+/** Dans l'ordre des touches 1 à 7. */
+export const panels = (): PanelId[] => (v3Open(store.api.map) ? PANELS : PANELS.filter((id) => !V3_PANELS.has(id)));
 
 export interface Toast { id: number; text: string; tone: 'info' | 'bon' | 'mauvais' }
 /** 3 : vie d'un homme, fin d'une action, police. 2 : tournant du combat. 1 : le reste. */
 export type Rank = 1 | 2 | 3;
 export interface Announce { id: number; title: string; detail: string; tone: 'neutre' | 'gang' | 'police' | 'equipe' | 'accent'; rank: Rank; born: number }
-export type GuideId = 'perso' | 'volant' | 'ville';
+export type GuideId = 'perso' | 'volant' | 'ville' | 'maison' | 'dedans' | 'vendre';
 export interface ModalSpec {
   title: string;
   body: () => ComponentChildren;
@@ -27,7 +31,7 @@ export interface ModalSpec {
  * `streetId` d'une sortie : la rue de départ, planque ou relais.
  * `player` : le personnage sort, `squad` le suit. Sinon, les hommes seuls.
  */
-export interface Prep { kind: MissionKind; streetId: StreetId; vehicleId?: EntityId | null; player?: boolean }
+export interface Prep { kind: MissionKind; streetId: StreetId; vehicleId?: EntityId | null; player?: boolean; propertyId?: string }
 
 export interface LocalState {
   screen: 'chargement' | 'menu' | 'jeu';
@@ -43,6 +47,9 @@ export interface LocalState {
   saveError: string | null;
   /** Grande carte ouverte. */
   mapOpen: boolean;
+  mapTab: 'ville' | 'equipe';
+  /** Bien ouvert dans le panneau. */
+  propertyId: string | null;
   guide: GuideId | null;
   /** Quartier montré dans le panneau Ville, et partie de la planque. */
   district: DistrictId;
@@ -56,14 +63,14 @@ export interface LocalState {
 const initialLocal = (): LocalState => ({
   screen: 'chargement', loading: 0, panel: null, prep: null, squad: [], manId: null, itemId: null,
   modals: [], toasts: [], announce: null, saveError: null, won: [], reroll: null,
-  mapOpen: false, guide: null, district: 'banlieue', rooms: 'pieces',
+  mapOpen: false, mapTab: 'ville', propertyId: null, guide: null, district: 'banlieue', rooms: 'pieces',
 });
 
 /** Changements gérés par les clés de chaque composant : inutile de tout réveiller pour eux. */
 const NOISE = new Set([
   'shot', 'dry_fire', 'melee', 'thrown', 'unit_hit', 'unit_suppressed', 'heat_changed', 'bark', 'order_given',
   'reload_started', 'reload_finished', 'fire_started', 'fire_ended', 'enemy_spotted',
-  'horn', 'skid', 'vehicle_hit', 'vehicle_crashed', 'crowd_scared', 'walker_promoted', 'smoke_started', 'smoke_ended', 'driver_fled',
+  'horn', 'skid', 'vehicle_hit', 'vehicle_crashed', 'noise_made', 'weapon_drawn', 'mind_changed', 'crowd_scared', 'walker_promoted', 'smoke_started', 'smoke_ended', 'driver_fled',
 ]);
 
 class Store {

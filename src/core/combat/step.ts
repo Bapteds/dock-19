@@ -2,7 +2,7 @@
 import { readFeuds } from '../ai/feud';
 import { AI, COMBAT, GEAR, TRAFFIC, WEAPONS } from '../../data';
 import { distance, headingTo, toCell, vehicleById } from '../query';
-import type { EntityId, MissionState, SimContext, Unit, Vec2 } from '../types';
+import { PLAYER_ID, type EntityId, type MissionState, type SimContext, type Unit, type Vec2 } from '../types';
 import { isDirect } from '../player/move';
 import { execBoard } from '../traffic';
 import { coverAt, lineOfSight } from '../world';
@@ -14,7 +14,7 @@ import { computeHit, maxRange, newDetail } from './hit';
 import {
   aroundVehicles, chase, followPath, isSheltered, pathToExit, pathToShelter, REPATH_DELAY, separate, turnTo, type Gait,
 } from './move';
-import { clearAct, endOrder, failOrder, findUnit, interruptAct, isQuiet, mem, outOfAmmo, setAct, weaponOf } from './state';
+import { clearAct, endOrder, failOrder, findUnit, interruptAct, isComrade, isQuiet, mem, outOfAmmo, setAct, weaponOf } from './state';
 
 // Réglages techniques, sans effet sur l'équilibrage.
 /** Un pas sur N : recherche de cible, posture, visibilité. Étalé selon l'identifiant. */
@@ -143,7 +143,7 @@ function findTarget(m: MissionState, u: Unit): Unit | null {
 /**
  * Trait `panique` : file vers un abri proche et y reste jusqu'à ce que le stress retombe, ou vers la sortie s'il n'y en
  * a aucun. Il refuse les ordres d'ici là. Sous un feu continu le stress ne baisse pas : la crise finit quand même,
- * après le temps qu'il aurait mis à se calmer au repos.
+ * après le temps qu'il aurait mis à se calmer au repos. Aux côtés du personnage, pas de crise sans ennemi tout proche, ni loin de lui.
  */
 function stepPanic(ctx: SimContext, m: MissionState, u: Unit): boolean {
   const memo = mem(u);
@@ -152,6 +152,8 @@ function stepPanic(ctx: SimContext, m: MissionState, u: Unit): boolean {
   const calm = S.panicThreshold / 2;
   if (!memo.panic) {
     if (u.stress < S.panicThreshold || u.faction !== 'equipe' || !u.stats.behaviors.includes('panique')) return false;
+    // Une crise coupée court ne reprend pas avant l'heure où elle aurait fini.
+    if (isComrade(m, u) && (now < memo.panicUntil || !mayHide(m, u))) return false;
     memo.panic = true;
     memo.panicUntil = now + (u.stress - calm) / S.decayPerSecond;
     memo.panicExit = false;
@@ -161,7 +163,7 @@ function stepPanic(ctx: SimContext, m: MissionState, u: Unit): boolean {
     memo.burst = 0;
     if (u.carrying !== null) dropCarried(ctx, m, u);
     ctx.emit({ type: 'unit_panicked', unitId: u.id, pos: { ...u.pos } });
-  } else if (u.stress < calm || !(now < memo.panicUntil)) {
+  } else if (u.stress < calm || !(now < memo.panicUntil) || (isComrade(m, u) && !mayHide(m, u))) {
     memo.panic = false;
     u.stress = Math.min(u.stress, calm);
     u.path.length = 0;
@@ -173,6 +175,15 @@ function stepPanic(ctx: SimContext, m: MissionState, u: Unit): boolean {
     hide(ctx, m, u);
   }
   return true;
+}
+
+/**
+ * V3. Aux côtés du personnage, on ne se terre que si un ennemi qui se bat est tout près, et lui aussi : s'il s'éloigne, on le
+ * suit. Missions du menu et balades sans lui : inchangées.
+ */
+function mayHide(m: MissionState, u: Unit): boolean {
+  const close = (o: Unit) => distance(o.pos, u.pos) <= COMBAT.stress.panicCoverRange;
+  return m.units.some((o) => o.manId === PLAYER_ID && close(o)) && m.units.some((e) => isTarget(u, e) && e.ai?.mode === 'combat' && close(e));
 }
 
 function hide(ctx: SimContext, m: MissionState, u: Unit): void {

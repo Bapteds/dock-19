@@ -1,18 +1,18 @@
 /** Commandes d'`economy` : un seul contrôle, partagé par l'interface et par l'application. */
 import { MEN, WEAPONS } from '../../data';
-import { canAfford, isAway, itemById, manById, noCost, ownerOf } from '../query';
+import { isAway, itemById, manById, noCost, ownerOf } from '../query';
 import {
   BUSINESS_IDS, PLAYER_ID,
-  type Cost, type EconomyCommand, type EntityId, type FinanceCommand, type GameState, type Man, type RejectReason, type SimContext, type SlotId,
+  type Cost, type EconomyCommand, type EntityId, type FinanceCommand, type GameState, type Man, type Purse, type RejectReason, type SimContext, type SlotId,
   type UnlockId,
 } from '../types';
 import { businessUpgradeCost, canCollect, collect, roomUpgradeCost } from './business';
-import { applyFinanceCommand, checkFinanceCommand } from './finance';
+import { applyFinanceCommand, checkFinanceCommand, isFrozen, payFrom, priceReason } from './finance';
 import { applyGarage, checkGarage } from './garage';
 import { countWeapons, dismantleYield, isWeapon, rerollBonus, rerollCost } from './items';
 import { hire, isManAvailable, maxMen, removeMan, speedUpHealing } from './men';
 import { claimMilestone } from './milestones';
-import { gain, pay } from './resources';
+import { gain } from './resources';
 
 /** Un bouclier prend une main : aucune arme longue avec. `slot` et `itemId` : le changement prévu. */
 function clashes(state: GameState, man: Man, slot: SlotId, itemId: EntityId | null): boolean {
@@ -29,8 +29,9 @@ const partsCost = (parts: number): Cost => ({ ...noCost(), parts });
 export function checkEconomyCommand(state: GameState, command: EconomyCommand): RejectReason | null {
   if (isFinance(command)) return checkFinanceCommand(state, command);
   const locked = (id: UnlockId) => !state.unlocks.includes(id);
-  const price = (cost: Cost | null): RejectReason | null =>
-    cost === null ? 'niveau_max' : canAfford(state, cost) ? null : 'trop_cher';
+  // Hommes, armes et planque : l'argent de la rue convient. Un business est légal, il veut de l'argent propre.
+  const price = (cost: Cost | null, purse: Purse = 'libre'): RejectReason | null =>
+    cost === null ? 'niveau_max' : priceReason(state, cost, purse);
 
   switch (command.type) {
     case 'recruit': {
@@ -82,17 +83,19 @@ export function checkEconomyCommand(state: GameState, command: EconomyCommand): 
       if (state.businesses[command.businessId].level > 0) return 'deja_construit';
       if (state.streets[command.streetId].owner !== 'joueur') return 'rue_non_tenue';
       if (BUSINESS_IDS.some((id) => state.businesses[id].streetId === command.streetId)) return 'emplacement_occupe';
-      return price(businessUpgradeCost(state, command.businessId));
+      return price(businessUpgradeCost(state, command.businessId), 'propre');
     }
     case 'upgrade_business': {
       const { level, streetId } = state.businesses[command.businessId];
       if (level === 0 || streetId === null) return 'introuvable';
       if (state.streets[streetId].owner !== 'joueur') return 'rue_non_tenue';
-      return price(businessUpgradeCost(state, command.businessId));
+      if (isFrozen(state, command.businessId)) return 'bien_gele';
+      return price(businessUpgradeCost(state, command.businessId), 'propre');
     }
     case 'collect': {
       const ids = command.businessId === null ? BUSINESS_IDS : [command.businessId];
-      return ids.some((id) => canCollect(state, id)) ? null : 'inutile';
+      if (ids.some((id) => canCollect(state, id))) return null;
+      return command.businessId !== null && isFrozen(state, command.businessId) ? 'bien_gele' : 'inutile';
     }
     case 'claim_milestone': {
       const { status } = state.milestones[command.milestoneId];
@@ -121,6 +124,7 @@ function equip(ctx: SimContext, manId: EntityId, slot: SlotId, itemId: EntityId 
 }
 
 export function applyEconomyCommand(ctx: SimContext, command: EconomyCommand): RejectReason | null {
+  if (isFinance(command)) return applyFinanceCommand(ctx, command);
   const { state } = ctx;
   const reason = checkEconomyCommand(state, command);
   if (reason) return reason;
@@ -128,7 +132,7 @@ export function applyEconomyCommand(ctx: SimContext, command: EconomyCommand): R
   switch (command.type) {
     case 'recruit': {
       const recruit = state.recruits.find((r) => r.man.id === command.manId);
-      if (!recruit || !pay(ctx, recruit.cost, 'achat')) return 'trop_cher';
+      if (!recruit || !payFrom(ctx, recruit.cost, 'libre', 'achat')) return 'trop_cher';
       hire(ctx, recruit);
       break;
     }
@@ -149,13 +153,13 @@ export function applyEconomyCommand(ctx: SimContext, command: EconomyCommand): R
     }
     case 'reroll_bonus': {
       const item = itemById(state, command.itemId);
-      if (!item || !pay(ctx, partsCost(rerollCost(state, command.itemId)), 'achat')) return 'trop_cher';
+      if (!item || !payFrom(ctx, partsCost(rerollCost(state, command.itemId)), 'libre', 'achat')) return 'trop_cher';
       rerollBonus(ctx, item, command.bonusIndex);
       break;
     }
     case 'upgrade_room': {
       const cost = roomUpgradeCost(state, command.roomId);
-      if (!cost || !pay(ctx, cost, 'achat')) return 'trop_cher';
+      if (!cost || !payFrom(ctx, cost, 'libre', 'achat')) return 'trop_cher';
       const level = ++state.rooms[command.roomId].level;
       if (command.roomId === 'infirmerie') speedUpHealing(state, level - 1, level);
       ctx.emit({ type: 'room_upgraded', roomId: command.roomId, level });
@@ -164,7 +168,7 @@ export function applyEconomyCommand(ctx: SimContext, command: EconomyCommand): R
     case 'build_business': {
       const { businessId, streetId } = command;
       const cost = businessUpgradeCost(state, businessId);
-      if (!cost || !pay(ctx, cost, 'achat')) return 'trop_cher';
+      if (!cost || !payFrom(ctx, cost, 'propre', 'achat')) return 'trop_cher';
       state.businesses[businessId] = { level: 1, streetId, stored: noCost() };
       state.stats.business_construits++;
       ctx.emit({ type: 'business_built', businessId, streetId });
@@ -172,7 +176,7 @@ export function applyEconomyCommand(ctx: SimContext, command: EconomyCommand): R
     }
     case 'upgrade_business': {
       const cost = businessUpgradeCost(state, command.businessId);
-      if (!cost || !pay(ctx, cost, 'achat')) return 'trop_cher';
+      if (!cost || !payFrom(ctx, cost, 'propre', 'achat')) return 'trop_cher';
       const level = ++state.businesses[command.businessId].level;
       ctx.emit({ type: 'business_upgraded', businessId: command.businessId, level });
       break;

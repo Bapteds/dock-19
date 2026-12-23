@@ -1,15 +1,17 @@
 /** Ce que le joueur doit apprendre des événements de la partie : annonces, messages, répliques. */
-import type { GameEvent, GameState, LootDrop } from '../core/types';
+import type { GameEvent, GameState, HomeFact, LootDrop, NoticeCause } from '../core/types';
 import { manById, unitById } from '../core/query';
+import { homeFacts } from '../core/world';
 import { PLAYER_ID } from '../core/types';
 import { hero, spotted } from './direct';
-import { openHospital } from './hospital';
-import { BUSINESS, CITY, DISTRICTS, GANGS, LOOT, MEN, MILESTONES, MISSIONS, SHOPS, STREETS, VEHICLES } from '../data';
+import { propertyName } from './estate';
+import { cameFrom, openHospital, openSentence } from './hospital';
+import { BUSINESS, CITY, DISTRICTS, FINANCE, GANGS, GOODS, LOOT, MEN, MILESTONES, MISSIONS, NPC, SHOPS, STREETS, VEHICLES } from '../data';
 import type { Overlay } from './overlay';
 import { guardClicks } from './input';
 import { store } from './store';
 import { selectAll, selected } from './orders';
-import { ACTION_GAINS, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, int, itemData, missionTitle, money, unlockName } from './text';
+import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, int, itemData, missionTitle, money, pct, targetName, unlockName } from './text';
 
 const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string> = {
   repere: 'Là-bas !', recharge: 'Je recharge !', couverture: 'À couvert !', contourne: 'Je contourne !',
@@ -30,11 +32,26 @@ function lootText(loot: LootDrop): string {
   return parts.join(', ') || 'Vide';
 }
 
+/** Une phrase par témoin, toujours la même pour lui. */
+const phrase = (cause: NoticeCause, unitId: number): string => NPC.barks[cause][unitId % NPC.barks[cause].length]!;
+const FACTS: Record<HomeFact, (s: GameState, homeId: string) => string> = {
+  habitants: (s, id) => { const n = homeFacts(s, id)?.residents?.length ?? 0; return `Observée : ${n} habitant${n > 1 ? 's' : ''}`; },
+  horaires: (s, id) => { const n = homeFacts(s, id)?.present?.length ?? 0; return n ? `Observée : ${n} personne${n > 1 ? 's' : ''} dedans en ce moment` : 'Observée : personne dedans en ce moment'; },
+  alarme: (s, id) => (homeFacts(s, id)?.alarm ? 'Observée : il y a une alarme' : 'Observée : pas d\'alarme'),
+  butin: (s, id) => { const l = homeFacts(s, id)?.loot; return l ? `Observée : ${money(l.value[0])} à ${money(l.value[1])}${l.safe ? ', et un coffre' : ''}` : 'Observée'; },
+};
+const TAX = { calme: 'Le fisc te laisse tranquille', controle: 'Contrôle du fisc', gel: 'Bien gelé par le fisc', saisie: 'Saisie annoncée' } as const;
+const RANKS = { calme: 0, controle: 1, gel: 2, saisie: 3 } as const;
+/** Dernière étape connue : on n'annonce que ce qui s'aggrave. */
+let stage: keyof typeof RANKS | null = 'calme';
+
 export function handleEvents(events: readonly GameEvent[], state: GameState, overlay: Overlay): void {
   const mine = (id: number | null) => {
     const unit = unitById(state, id);
     return unit?.faction === 'equipe' ? unit : null;
   };
+  /** Blanchi cette nuit, toutes sources ensemble. */
+  const clean: number[] = [];
   for (const e of events) {
     switch (e.type) {
       case 'command_rejected':
@@ -79,8 +96,13 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         store.toast(e.cash >= 1 ? `De retour : ${money(e.cash)} d'argent sale à l'abri` : 'De retour à la planque', e.cash >= 1 ? 'bon' : 'info');
         break;
       case 'player_status':
-        if (e.status === 'hopital') openHospital(e.until, e.lost);
-        if (e.status === 'libre') store.toast('Tu sors de l\'hôpital', 'bon');
+        if (e.status === 'hopital') openHospital(e.lost);
+        if (e.status === 'arrete' && !store.local.modals.length) openSentence();
+        if (e.status === 'prison') store.toast(`Tu purges ta peine${e.lost >= 1 ? `. Saisi : ${money(e.lost)}` : ''}`, 'mauvais');
+        if (e.status === 'libre') {
+          const place = cameFrom();
+          store.toast(place === 'arrete' ? `Ton avocat t'a fait sortir${e.lost >= 1 ? `. Saisi : ${money(e.lost)}` : ''}` : place === 'prison' ? 'Tu sors de prison' : 'Tu sors de l\'hôpital', 'bon');
+        }
         break;
       case 'unit_left': {
         const unit = mine(e.unitId);
@@ -233,8 +255,84 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'vehicle_burning':
         if (state.mission?.units.some((u) => u.faction === 'equipe' && u.vehicleId === e.vehicleId)) store.announce('La voiture brûle', 'Descends avant l\'explosion', 'accent', 3);
         break;
+      // --- Maisons ---
+      case 'home_scouted': store.toast(FACTS[e.fact](state, e.homeId), 'bon'); break;
+      case 'lock_result':
+        store.sound(e.hit ? 'valide' : 'refus');
+        if (e.open) store.toast('La serrure cède', 'bon');
+        else if (!e.hit && !state.homes.active?.lock) store.toast('Serrure manquée : tu as fait du bruit', 'mauvais');
+        break;
+      case 'furniture_opened':
+        overlay.say(e.money >= 1 ? `+${money(e.money)}` : e.goods.length ? `${e.goods.length} objet${e.goods.length > 1 ? 's' : ''}` : 'Vide', null, e.pos, 'bon');
+        break;
+      case 'good_taken': overlay.say(GOODS[e.good.kind].name, null, e.pos, 'bon'); break;
+      case 'home_alarm':
+        store.announce('L\'alarme est partie', `Police dans ${Math.max(0, Math.round(e.policeAt - state.time.now))} secondes`, 'police', 3);
+        break;
+      case 'home_left': if (e.taken >= 1) store.toast(`Tu ressors avec ${money(e.taken)} de butin`, 'bon'); break;
+      // --- Gens ---
+      case 'mind_changed':
+        if (e.mode !== 'calme' && e.cause && unitById(state, e.unitId)?.visible) overlay.bark(phrase(e.cause, e.unitId), e.unitId, e.pos, e.mode === 'alerte');
+        break;
+      case 'call_started': {
+        const cause = state.npc.minds[e.unitId]?.cause;
+        store.announce('Il appelle la police', `${cause ? `${CAUSES[cause].replace(/^./, (c) => c.toUpperCase())}. ` : ''}${Math.round(e.duration)} secondes pour l'arrêter`, 'police', 3);
+        break;
+      }
+      case 'call_stopped': if (!e.done) store.toast('Appel coupé à temps', 'bon'); else store.toast('L\'appel est passé', 'mauvais'); break;
+      case 'demand_met':
+        overlay.say(e.what === 'argent' ? `+${money(e.money)}` : e.what === 'coffre' ? 'Le coffre est ouvert' : e.what === 'silence' ? 'Il se taira' : 'Il s\'en va', null, e.pos, 'bon');
+        break;
+      case 'described': {
+        const { face, outfit, vehicle } = e.description;
+        const saw = [face && 'ton visage', outfit && 'ta tenue', vehicle && 'ta voiture'].filter(Boolean).join(', ');
+        store.toast(saw ? `Un témoin a décrit ${saw}` : 'Un témoin t\'a vu de loin', 'mauvais');
+        break;
+      }
+      case 'body_found': store.toast(e.byPlayer ? 'On a trouvé un corps : la police te cherche' : 'On a trouvé un corps', 'mauvais'); break;
+      // --- Équipes ---
+      case 'team_sent': store.toast(`${REMOTE_NAMES[e.kind]} : ils sont partis`); break;
+      case 'team_alert': store.sound('refus'); break;
+      case 'team_live': if (e.live) store.announce('Tu as rejoint tes hommes', '', 'equipe', 2); break;
+      case 'team_done':
+        store.toast(`${REMOTE_NAMES[e.kind]} : ${e.outcome === 'reussite' ? `réussi${e.money >= 1 ? `, +${money(e.money)} d'argent sale` : ''}` : e.outcome === 'echec' ? 'échoué' : 'ils sont rentrés'}${e.lost.length ? `. Perdu : ${e.lost.join(', ')}` : ''}`,
+          e.outcome === 'echec' || e.lost.length ? 'mauvais' : e.outcome === 'reussite' ? 'bon' : 'info');
+        break;
+      // --- Argent ---
+      case 'dirty_changed':
+        if (e.cause === 'perte' && e.delta <= -1) store.announce('On a volé ta cachette', `${money(-e.delta)} d'argent sale ont disparu. Blanchis-le, ou garde moins sur place`, 'accent', 3);
+        if (e.cause === 'saisie' && e.delta <= -1 && state.phase === 'planque') store.toast(`Saisi : ${money(-e.delta)} d'argent sale`, 'mauvais');
+        break;
+      case 'laundered': clean.push(e.clean); break;
+      case 'goods_sold': store.toast(`${FINANCE.fences[e.fenceId].name} : ${e.count} objet${e.count > 1 ? 's' : ''}, +${money(e.money)} d'argent sale`, 'bon'); break;
+      case 'suspicion_changed':
+        if (e.stage !== stage && stage !== null && RANKS[e.stage] > RANKS[stage]) {
+          const name = e.targetId && (e.targetId in BUSINESS.types ? BUSINESS.types[e.targetId as keyof typeof BUSINESS.types].name : propertyName(e.targetId));
+          store.announce(TAX[e.stage], e.stage === 'controle' ? `Amende de ${pct(FINANCE.suspicion.fine)} si le soupçon ne retombe pas` : name || '', 'accent', 3);
+        }
+        stage = e.stage;
+        break;
+      // --- Biens ---
+      case 'property_changed': {
+        const name = propertyName(e.propertyId);
+        if (e.change === 'expulsion' || e.change === 'saisie') store.announce(e.change === 'saisie' ? 'Bien saisi' : 'Expulsé du squat', name, 'accent', 3);
+        else if (e.change !== 'usage') store.toast(`${name} : ${{ achat: 'à toi', vente: 'vendu', renovation: 'rénové', squat: 'occupé' }[e.change]}`, 'bon');
+        break;
+      }
+      case 'rent_paid': store.toast(`Loyer, ${propertyName(e.propertyId)} : +${money(e.amount)}`, 'bon'); break;
+      case 'tenant_event': {
+        const name = propertyName(e.propertyId);
+        store.toast(`${name} : ${{ arrive: 'le locataire s\'installe', se_plaint: 'le locataire se plaint', part: 'le locataire est parti', remarque: 'le locataire a parlé, le fisc se méfie' }[e.what]}`, e.what === 'arrive' ? 'bon' : 'mauvais');
+        break;
+      }
+      case 'car_bought': store.toast(`${VEHICLES[e.model].name} : au garage`, 'bon'); break;
+      case 'racket_paid': store.toast(`${SHOPS[e.shopId].name} : +${money(e.amount)} d'argent sale`, 'bon'); break;
+      case 'racket_broken':
+        store.announce(SHOPS[e.shopId].name, { ruine: 'Il ferme : tu lui as trop pris', police: 'Il a appelé la police', rival: 'Il s\'est mis sous la protection d\'un autre gang' }[e.cause], e.cause === 'police' ? 'police' : 'gang', 2);
+        break;
       case 'weather_changed': store.toast(`Le temps change : ${CITY.weather.types[e.to].name.toLowerCase()}`); break;
       default:
     }
   }
+  if (clean.length) store.toast(`Blanchi cette nuit : +${money(clean.reduce((a, b) => a + b, 0))} d'argent propre`, 'bon');
 }

@@ -1,6 +1,6 @@
 /** Gestion entre deux missions : ressources, conseils, ville, planque, jalons. */
 import type { ComponentChildren } from 'preact';
-import { businessIncome, businessUpgradeCost, garageRoom, isManAvailable, manStats, maxMen, roomUpgradeCost, shopIncome, vehiclePrices } from '../core/economy';
+import { businessIncome, businessUpgradeCost, garageRoom, isManAvailable, launderSources, manStats, maxMen, roomUpgradeCost, shopIncome, vehiclePrices } from '../core/economy';
 import { content, itemById, openRelays, rectCenter } from '../core/query';
 import { checkCommand } from '../core/sim';
 import {
@@ -9,22 +9,25 @@ import {
 import { bribeCost } from '../core/world';
 import { ACTIONS, BUSINESS, DISTRICTS, GANGS, HIDEOUT, MILESTONES, MISSIONS, PLAYER, SHOPS, STREETS, TRAFFIC, VEHICLES, type SquadData } from '../data';
 import { Heat } from './combat';
-import { hospitalLeft } from './hospital';
+import { CarExtras, Estate, propertyName, startsFrom } from './estate';
+import { awayLeft, awayText, openSentence } from './hospital';
 import { Icon, Place, Portrait, type IconId } from './icons';
 import { businessAt, shopAt, streetHeld } from './income';
-import { togglePanel, togglePause } from './input';
+import { toggleMap, togglePanel, togglePause } from './input';
 import { keyLabel } from './keyboard';
 import { MiniMap, News, Reputation } from './map';
 import { openPauseMenu } from './menu';
-import { Amounts, Bar, Button, Plaque, RESOURCES, confirmModal, whyNot } from './parts';
+import { Money, moneyAlert } from './money';
+import { Amounts, Bar, Button, Plaque, Purses, RESOURCES, confirmModal, whyNot } from './parts';
 import { Loadout, Men, Stock } from './people';
 import { canTake, nearby, siteName } from './places';
-import { PANEL_ORDER, managementKey, store, useGame, useLocal, type PanelId } from './store';
-import { ACTION_GAINS, DIFFICULTY_MAX, MISSION_NAMES, clock, dec, difficultyName, int, missionTitle, money, pct, squadSize, squadText, theStreet, unlockHint, unlockName } from './text';
+import { inTrouble } from './remote';
+import { managementKey, panels, store, useGame, useLocal, type PanelId } from './store';
+import { ACTION_GAINS, DIFFICULTY_MAX, MISSION_NAMES, clock, dec, difficultyName, int, missionTitle, money, pct, squadSize, squadText, theStreet, unlockHint, unlockName, v3Open, wallet } from './text';
 
 const TABS: Record<PanelId, { name: string; icon: IconId }> = {
   ville: { name: 'Ville', icon: 'ville' }, planque: { name: 'Planque', icon: 'planque' }, hommes: { name: 'Hommes', icon: 'hommes' },
-  stock: { name: 'Stock', icon: 'stock' }, jalons: { name: 'Jalons', icon: 'jalons' },
+  stock: { name: 'Stock', icon: 'stock' }, biens: { name: 'Biens', icon: 'cadenas' }, argent: { name: 'Argent', icon: 'argent' }, jalons: { name: 'Jalons', icon: 'jalons' },
 };
 const heistStreet = (): StreetId => store.api.map.heist.streetId;
 
@@ -32,11 +35,13 @@ export function Hideout() {
   const { panel } = useLocal((l) => l.panel);
   return (
     <>
+      <div class="voile" aria-hidden="true" />
       <Resources />
       <Todo />
       <section class="hud-droite"><Police /></section>
       <nav class="onglets" aria-label="Gestion">
-        {PANEL_ORDER.map((id, i) => <Tab key={id} id={id} index={i} />)}
+        {panels().map((id, i) => <Tab key={id} id={id} index={i} />)}
+        <MapTab />
       </nav>
       <GoOut />
       {!panel && <section class="coin" aria-label="Carte"><News /><MiniMap /></section>}
@@ -46,6 +51,8 @@ export function Hideout() {
           {panel === 'planque' && <Rooms />}
           {panel === 'hommes' && <Men />}
           {panel === 'stock' && <Stock />}
+          {panel === 'biens' && <Estate />}
+          {panel === 'argent' && <Money />}
           {panel === 'jalons' && <Milestones />}
         </aside>
       )}
@@ -71,14 +78,22 @@ const shown = () => content(store.api.map);
 function badge(s: GameState, id: PanelId): number {
   if (id === 'jalons') return shown().milestones.filter((m) => s.milestones[m].status === 'atteint').length;
   if (id === 'ville') return streetIds().filter((x) => s.streets[x].attack?.warned).length;
+  if (id === 'argent') return moneyAlert(s);
+  if (id === 'biens') return Object.values(s.estate.list).filter((p) => p.tenant?.complaintUntil || (p.candidate && !p.tenant)).length;
   return 0;
+}
+/** La carte et les équipes dehors, au même rang que le reste. */
+function MapTab() {
+  const s = useGame((x) => inTrouble(x).length);
+  const n = inTrouble(s).length;
+  return <button type="button" class="onglet" title={`Carte et équipe (${keyLabel('carte')})`} onClick={toggleMap}><Icon id="carte" /><span>Carte</span>{n > 0 && <b class="puce chiffre">{n}<span class="sr"> à voir</span></b>}</button>;
 }
 function Tab({ id, index }: { id: PanelId; index: number }) {
   const s = useGame((x) => badge(x, id));
   const { panel } = useLocal((l) => l.panel === id);
   const n = badge(s, id);
   return (
-    <button type="button" class="onglet" aria-pressed={panel === id} onClick={() => togglePanel(id)}>
+    <button type="button" class="onglet" title={`Touche ${index + 1}`} aria-pressed={panel === id} onClick={() => togglePanel(id)}>
       <Icon id={TABS[id].icon} /><span>{TABS[id].name}</span><kbd>{index + 1}</kbd>
       {n > 0 && <b class="puce chiffre">{n}<span class="sr"> à voir</span></b>}
     </button>
@@ -86,34 +101,35 @@ function Tab({ id, index }: { id: PanelId; index: number }) {
 }
 
 const readyMen = (s: GameState): Man[] => s.men.filter((m) => isManAvailable(s, m.id));
-const openStroll = (vehicleId: number | null = null): void => {
+export const openStroll = (vehicleId: number | null = null): void => {
   const streetId = store.api.map.hideout.streetId;
   openPrep('sortie', streetId);
   store.set({ prep: { kind: 'sortie', streetId, vehicleId, player: true }, squad: [] });
 };
-/** L'action la plus visible de la planque. */
+/** L'action la plus visible de la planque. Jamais pendant une préparation : Entrée y lance autre chose, ou rien. */
 function GoOut() {
-  const s = useGame((x) => Math.ceil(hospitalLeft(x) ?? -1));
-  const { prep } = useLocal((l) => l.prep?.kind === 'sortie');
-  if (prep?.kind === 'sortie') return null;
-  const left = hospitalLeft(s);
+  const s = useGame((x) => `${x.player.status.kind}${Math.ceil(awayLeft(x) ?? -1)}`);
+  const { prep } = useLocal((l) => l.prep !== null);
+  if (prep) return null;
+  const away = awayText(s);
   return (
-    <button type="button" class="sortir" onClick={() => openStroll()}>
-      <b>Sortir en ville<kbd>Entrée</kbd></b><small>{left !== null ? <>Tu es à l'hôpital, encore <span class="chiffre">{clock(left)}</span></> : 'Toi, seul ou avec tes hommes'}</small>
+    <button type="button" class={`sortir ${away ? 'attend' : ''}`} onClick={() => (s.player.status.kind === 'arrete' ? openSentence() : openStroll())}>
+      <b>Sortir en ville<kbd>Entrée</kbd></b>{away && <small>{away}</small>}
     </button>
   );
 }
 
 function Resources() {
   const s = useGame((x) => `${Math.floor(x.resources.money)}|${Math.floor(x.resources.materials)}|${Math.floor(x.resources.influence)}|${x.resources.parts}|${Math.floor(x.finance.dirty)}`);
+  const more = RESOURCES.filter((r) => r.id !== 'money' && s.resources[r.id] >= 1);
   return (
     <section class="ressources" aria-label="Ressources">
-      {RESOURCES.map((r) => (
+      <Purses dirty={s.finance.dirty} clean={s.resources.money} />
+      {more.map((r) => (
         <span key={r.id} class={r.id} title={r.id === 'parts' ? 'Pièces, pour relancer un bonus' : r.name}>
-          <Icon id={r.icon} /><b class="chiffre">{int(s.resources[r.id])}</b><small>{r.name}</small>
+          <Icon id={r.icon} /><b class="chiffre">{int(s.resources[r.id])}</b><span class="sr">{r.name}</span>
         </span>
       ))}
-      {s.finance.dirty >= 1 && <span title="Argent sale, rapporté de la rue. Il est à l'abri à la planque."><Icon id="argent" /><b class="chiffre">{int(s.finance.dirty)}</b><small>argent sale</small></span>}
       <button type="button" class="rond" aria-label={`Pause (${keyLabel('pause')})`} onClick={togglePause}><Icon id="pause" /></button>
       <button type="button" class="rond" aria-label="Menu (Échap)" onClick={openPauseMenu}><Icon id="menu" /></button>
     </section>
@@ -171,11 +187,19 @@ function tips(s: GameState): Tip[] {
     const street = streetIds().find((x) => !checkCommand(s, { type: 'start_mission', kind: 'prise', streetId: x, manIds: ready }));
     if (street) out.push({ id: 'rue', text: `Prendre ${theStreet(STREETS[street].name)}`, detail: `${money(streetHeld(s, street).money)} par minute`, go: () => openPrep('prise', street) });
   }
+  const waiting = Object.entries(s.estate.list).find(([, p]) => p.tenant?.complaintUntil || (p.candidate && !p.tenant && p.use === 'location'));
+  if (waiting) out.unshift({ id: 'bien', text: waiting[1].tenant ? 'Répondre à ton locataire' : 'Louer ton bien', detail: propertyName(waiting[0]), go: () => { show('biens')(); store.set({ propertyId: waiting[0] }); } });
+  // Les premiers pas de la V3 : voler, vendre, blanchir.
+  if (v3Open(store.api.map)) {
+    if (!s.stats.cambriolages) out.unshift({ id: 'vol', text: 'Cambrioler une maison', detail: 'Observe-la d\'abord, entre quand elle est vide', go: () => openStroll() });
+    else if (s.finance.goods.length || s.player.bag.length) out.unshift({ id: 'vente', text: 'Vendre ce que tu as volé', detail: `${s.finance.goods.length + s.player.bag.length} objets. Les receleurs sont sur la carte`, go: toggleMap });
+  }
+  if (s.unlocks.includes('blanchiment') && s.finance.dirty >= 100 && !Object.keys(s.finance.launder).length && launderSources(s).length) out.unshift({ id: 'blanchir', text: 'Blanchir ton argent', detail: `${money(s.finance.dirty)} d'argent sale dort ici`, go: show('argent') });
+  if (s.finance.stage !== 'calme') out.unshift({ id: 'fisc', text: 'Le fisc s\'intéresse à toi', detail: 'Baisse les sommes, ou prends un avocat', go: show('argent') });
   const room = shown().rooms.find((r) => !checkCommand(s, { type: 'upgrade_room', roomId: r }));
   if (room) out.push({ id: 'piece', text: s.rooms[room].level ? `Améliorer : ${HIDEOUT.rooms[room].name.toLowerCase()}` : `Construire : ${HIDEOUT.rooms[room].name.toLowerCase()}`, detail: HIDEOUT.rooms[room].description, go: show('planque') });
   const urgent = streetIds().some((x) => s.streets[x].attack?.warned);
-  if (urgent || hospitalLeft(s) !== null) return out.slice(0, 3);
-  return [...out.slice(0, 2), { id: 'balade', text: 'Sortir en ville', detail: 'Tu décides sur place', go: () => openStroll() }];
+  return out.slice(0, urgent ? 2 : 3);
 }
 function Todo() {
   const s = useGame((x) => tips(x).map((t) => t.id + t.detail).join('|'));
@@ -229,7 +253,7 @@ function City() {
         <District s={s} id={def.id} />
         {def.id === 'banlieue' && <article class="carte rang">
           <header><Plaque>Sortir en ville</Plaque>
-            <Button kind="plein" onClick={openStroll} why={readyMen(s).length ? null : 'Toute l\'équipe est blessée'}>Choisir l'équipe</Button></header>
+            <Button kind="plein" onClick={() => openStroll()} why={readyMen(s).length ? null : 'Toute l\'équipe est blessée'}>Choisir l'équipe</Button></header>
           <p class="doux">Va où tu veux, agis sur place, dans l'ordre que tu veux.</p>
         </article>}
         {STREETS[heistStreet()].district === def.id && <article class="carte rang">
@@ -334,7 +358,7 @@ function Street({ s, id }: { s: GameState; id: StreetId }) {
                 <Place id={b} class="vignette" />
                 <span><b>{BUSINESS.types[b].name}</b><small class="doux">{BUSINESS.types[b].description}</small></span>
                 <span class="par-minute"><Amounts value={businessAt(s, b, 1)} digits={1} /> <small>/min</small></span>
-                <Button command={command} why={whyNot(s, command, { cost, unlock: b })}>Ouvrir {cost && <Amounts value={cost} have={s.resources} />}</Button>
+                <Button command={command} why={whyNot(s, command, { cost, clean: true, unlock: b })}>Ouvrir {cost && <Amounts value={cost} have={s.resources} />}</Button>
               </div>
             );
           })}
@@ -367,7 +391,7 @@ function Business({ s, id, stopped }: { s: GameState; id: BusinessId; stopped: b
       <p class="ligne"><span class="doux">{b.stored[main] >= cap * 0.98 ? 'Coffre plein, la production est perdue' : 'En attente'}</span><Amounts value={b.stored} /></p>
       <div class="duo">
         <Button command={collect} why={whyNot(s, collect, { say: { inutile: 'Rien à récolter' } })}>Récolter</Button>
-        <Button command={upgrade} why={whyNot(s, upgrade, { cost })}>Améliorer {cost && <Amounts value={cost} have={s.resources} />}</Button>
+        <Button command={upgrade} why={whyNot(s, upgrade, { cost, clean: true })}>Améliorer {cost && <Amounts value={cost} have={s.resources} />}</Button>
       </div>
     </div>
   );
@@ -379,7 +403,7 @@ const scaled = (squad: SquadData, mult: number): SquadData =>
   Object.fromEntries(Object.entries(squad).map(([k, n]) => [k, Math.max(1, Math.round((n ?? 0) * mult))]));
 function Prep() {
   const s = useGame(managementKey);
-  const { squad, prep } = useLocal((l) => `${l.squad.join()}|${l.prep?.kind}${l.prep?.streetId}${l.prep?.vehicleId}${l.prep?.player}`);
+  const { squad, prep } = useLocal((l) => `${l.squad.join()}|${l.prep?.kind}${l.prep?.streetId}${l.prep?.vehicleId}${l.prep?.player}${l.prep?.propertyId}`);
   if (!prep) return null;
   const { kind, streetId } = prep;
   const stroll = kind === 'sortie', me = stroll && prep.player === true;
@@ -390,10 +414,12 @@ function Prep() {
   const home = store.api.map.hideout.streetId;
   const relays = stroll ? openRelays(s, store.api.map) : [];
   // La voiture part de la planque seulement, et n'est peut-être plus au garage.
-  const car = stroll && streetId === home ? s.garage.find((v) => v.id === prep.vehicleId) : undefined;
-  const command: Command = me ? { type: 'enter_city', streetId, followerIds: chosen, ...(car && { vehicleId: car.id }) }
+  const bases = me ? startsFrom(s) : [];
+  const base = bases.find((p) => p.id === prep.propertyId);
+  const car = stroll && streetId === home && !base ? s.garage.find((v) => v.id === prep.vehicleId) : undefined;
+  const command: Command = me ? { type: 'enter_city', streetId: base?.streetId ?? streetId, followerIds: chosen, ...(car && { vehicleId: car.id }), ...(base && { propertyId: base.id }) }
     : { type: 'start_mission', kind, streetId, manIds: chosen, ...(car && { vehicleId: car.id }) };
-  const left = me ? hospitalLeft(s) : null;
+  const away = me ? awayText(s) : null;
   const heads = chosen.length + (me ? 1 : 0);
   const steps = {
     sortie: me ? ['Tu bouges au clavier, tu vises à la souris. En pause, tu donnes des ordres', 'L\'argent est sur toi : à l\'abri une fois rentré, perdu si tu tombes']
@@ -422,13 +448,16 @@ function Prep() {
         )}
         {me && <Loadout s={s} />}
         <ol class={`etapes ${stroll ? 'libres' : ''}`}>{steps.map((x) => <li key={x}>{x}</li>)}</ol>
-        {relays.length > 0 && (
+        {relays.length + bases.length > 0 && (
           <div class="depart" role="group" aria-label="Départ">
             <h3>Départ</h3>
-            {[{ id: home, name: 'Planque' }, ...relays.map((r) => ({ id: r.streetId, name: `Relais, ${STREETS[r.streetId].name}` }))].map((x) => (
-              <Button key={x.id} pressed={streetId === x.id} onClick={() => {
-                store.api.renderer.focusOn(rectCenter((relays.find((r) => r.streetId === x.id) ?? store.api.map.hideout).entrance));
-                store.set({ prep: { ...prep, streetId: x.id } });
+            {[{ id: home, name: 'Planque', at: store.api.map.hideout.entrance, propertyId: undefined as string | undefined },
+              ...relays.map((r) => ({ id: r.streetId, name: `Relais, ${STREETS[r.streetId].name}`, at: r.entrance, propertyId: undefined })),
+              ...bases.map((p) => ({ id: p.streetId, name: p.name, at: p.homeZone, propertyId: p.id })),
+            ].map((x) => (
+              <Button key={x.propertyId ?? x.id} pressed={base ? x.propertyId === base.id : !x.propertyId && streetId === x.id} onClick={() => {
+                store.api.renderer.focusOn(rectCenter(x.at));
+                store.set({ prep: { ...prep, streetId: x.id, propertyId: x.propertyId } });
               }}>{x.name}</Button>
             ))}
           </div>
@@ -438,7 +467,7 @@ function Prep() {
             <h3>Voiture</h3>
             <Button pressed={!car} onClick={() => store.set({ prep: { ...prep, vehicleId: null } })}>À pied</Button>
             {s.garage.map((v) => (
-              <Button key={v.id} pressed={car?.id === v.id} why={streetId === home ? null : 'Elle est à la planque'} onClick={() => store.set({ prep: { ...prep, vehicleId: v.id } })}>
+              <Button key={v.id} pressed={car?.id === v.id} why={v.place !== 'planque' ? `Garée : ${propertyName(v.place)}` : streetId === home && !base ? null : 'Elle est à la planque'} onClick={() => store.set({ prep: { ...prep, vehicleId: v.id } })}>
                 {VEHICLES[v.model].name} <small>{VEHICLES[v.model].seats} places</small>
               </Button>
             ))}
@@ -482,7 +511,7 @@ function Prep() {
       <footer class="panneau-pied">
         {car && heads > VEHICLES[car.model].seats && <p class="moins">{VEHICLES[car.model].seats} places seulement : les autres suivront à pied.</p>}
         {crowd > chosen.length * 2 && chosen.length > 0 && <p class="moins">{chosen.length} contre {crowd} : reste à couvert et contourne.</p>}
-        <Button kind="plein" command={command} why={left !== null ? `Tu es à l'hôpital, encore ${clock(left)}` : whyNot(s, command, {
+        <Button kind="plein" command={command} why={away ?? whyNot(s, command, {
           unlock: kind === 'prise' ? (s.unlocks.includes(streetId) ? 'prise_rue' : streetId) : undefined,
           say: { pas_encore_disponible: kind === 'braquage' ? `L'épicier se méfie encore ${clock(s.heist.availableAt - s.time.now)}` : 'Aucun assaut annoncé' },
         })} shortcut={stroll ? 'Entrée' : undefined}>{stroll ? 'Sortir en ville' : kind === 'defense' ? 'Défendre la rue' : kind === 'prise' ? 'Attaquer la rue' : 'Lancer le braquage'}</Button>
@@ -541,7 +570,7 @@ function Rooms() {
                 ))}
               </dl>
               <Button command={command} why={whyNot(s, command, { cost, unlock: id === 'dortoir' ? undefined : id })}>
-                {level ? 'Améliorer' : 'Construire'} {cost && <Amounts value={cost} have={s.resources} />}
+                {level ? 'Améliorer' : 'Construire'} {cost && <Amounts value={cost} have={wallet(s)} />}
               </Button>
             </article>
           );
@@ -571,17 +600,17 @@ function StoredCar({ s, v }: { s: GameState; v: StoredVehicle }) {
   const worth = prices.sell;
   return (
     <article class="carte">
-      <header><h3>{data.name}</h3><span class={v.disguised ? 'mieux' : 'moins'}>{v.disguised ? 'Maquillée' : 'Reconnaissable'}</span></header>
+      <header><h3>{data.name}</h3><span class={v.disguised || v.origin === 'achetee' ? 'mieux' : 'moins'}>{v.origin === 'achetee' ? 'À ton nom' : v.disguised ? 'Maquillée' : 'Reconnaissable'}</span></header>
       <p class="ligne"><span class="doux">Carrosserie</span><b class="chiffre">{Math.ceil(v.hp)}/{data.hp}</b></p>
       <Bar value={v.hp} max={data.hp} tone={v.hp <= data.hp * TRAFFIC.damage.smokeAt ? 'danger' : 'vie'} label="Carrosserie" />
       <p class="ligne"><span class="doux">Places</span><b class="chiffre">{data.seats}</b></p>
       <Button kind="plein" icon="monter" onClick={() => {
         openStroll(v.id);
       }}>Partir avec</Button>
-      <Button command={paint} why={v.disguised ? 'La police ne la reconnaît plus' : whyNot(s, paint, { cost: price(prices.disguise), say: { verrouille: 'Ouvre d\'abord un garage en ville', inutile: 'La police ne la reconnaît plus' } })}>Maquiller <Amounts value={price(prices.disguise)} have={s.resources} /></Button>
+      {v3Open(store.api.map) ? <CarExtras s={s} v={v} /> : <Button command={paint} why={v.disguised ? 'La police ne la reconnaît plus' : whyNot(s, paint, { cost: price(prices.disguise), say: { verrouille: 'Ouvre d\'abord un garage en ville', inutile: 'La police ne la reconnaît plus' } })}>Maquiller <Amounts value={price(prices.disguise)} have={wallet(s)} /></Button>}
       <div class="duo">
-        <Button command={repair} why={v.hp >= data.hp ? 'En parfait état' : whyNot(s, repair, { cost: fix })}>Réparer {v.hp < data.hp && <Amounts value={fix} have={s.resources} />}</Button>
-        <Button onClick={() => confirmModal({ title: `Vendre : ${data.name} ?`, text: `Tu en tires ${money(worth)}. Elle quitte le garage pour de bon.`, yes: 'Vendre', no: 'Garder', onYes: () => store.dispatch(sell) })} why={whyNot(s, sell)}>Vendre <Amounts value={price(worth)} sign="+" /></Button>
+        <Button command={repair} why={v.hp >= data.hp ? 'En parfait état' : whyNot(s, repair, { cost: fix })}>Réparer {v.hp < data.hp && <Amounts value={fix} have={wallet(s)} />}</Button>
+        <Button onClick={() => confirmModal({ title: `Vendre : ${data.name} ?`, text: `Tu en tires ${money(worth)}. Elle quitte le garage pour de bon.`, yes: 'Vendre', no: 'Garder', onYes: () => store.dispatch(sell) })} why={whyNot(s, sell, { say: { bien_occupe: 'Il y a un corps dans le coffre' } })}>Vendre <Amounts value={price(worth)} sign="+" /></Button>
       </div>
     </article>
   );

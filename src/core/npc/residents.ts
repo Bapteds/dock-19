@@ -1,0 +1,97 @@
+/** Qui habite où, et quand il y est. Pur : la graine vient de l'identifiant de la maison, jamais de `ctx.rng`. */
+import { ENEMIES, HOMES, NPC } from '../../data';
+import { clockOf } from '../city';
+import { createRng, seedRng } from '../rng';
+import type { CharacterModelId, HomeDef, Resident, Rng } from '../types';
+import { getMap, homeById } from '../world';
+
+const LAST = [
+  'Marchetti', 'Keller', 'Novak', 'Delmas', 'Ortega', 'Brandt', 'Rossi', 'Lindqvist', 'Moreau', 'Vasseur', 'Kowalski', 'Santoro',
+  'Haddad', 'Berger', 'Costa', 'Petrov', 'Lambert', 'Fischer', 'Amara', 'Doyle',
+];
+const MEN = ['Paul', 'Victor', 'Hugo', 'Sami', 'Karl', 'Enzo', 'Marc', 'Yanis', 'Leon', 'Oscar', 'Bruno', 'Ivan'];
+const WOMEN = ['Nora', 'Alice', 'Irina', 'Clara', 'Salma', 'Judith', 'Elena', 'Mona', 'Greta', 'Louise', 'Carla', 'Ines'];
+
+/** Écart de chacun avec l'horaire type, en heures : deux voisins ne partent pas à la même minute. */
+const SHIFT = 0.75;
+/** Une nuit sur huit, il ne dort pas. */
+const SLEEPLESS = 0.12;
+/** Qui travaille la nuit dort une heure après son retour, aussi longtemps que les autres. */
+const AFTER_WORK = 1;
+
+function seedOf(text: string): number {
+  let h = 2166136261;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
+  return h | 0;
+}
+function rngOf(text: string): Rng {
+  const state = seedRng(seedOf(text));
+  return createRng(() => state);
+}
+const weights = <K extends string>(table: Record<K, { weight: number }>) => Object.fromEntries(
+  Object.entries<{ weight: number }>(table).map(([id, { weight }]) => [id, weight]),
+) as Record<K, number>;
+/** Poids de chaque caractère, pour un passant tiré au hasard. */
+export const TEMPERS = weights(NPC.tempers);
+const JOBS = weights(NPC.jobs);
+
+const cached = new Map<string, Resident[]>();
+
+/** Habitants d'une maison, ou commerçants d'une boutique : toujours les mêmes. Pure. */
+export function residentsOf(homeId: string): Resident[] {
+  let list = cached.get(homeId);
+  if (!list) {
+    const home = homeById(getMap(), homeId);
+    if (!home) return [];
+    cached.set(homeId, (list = build(home)));
+  }
+  return list;
+}
+
+function build(home: HomeDef): Resident[] {
+  const rng = rngOf(`habitants:${home.id}`);
+  const count = rng.int(...HOMES.levels[home.level].residents);
+  const family = rng.pick(LAST);
+  const models = rng.shuffle(ENEMIES.habitant.models as CharacterModelId[]);
+  return Array.from({ length: count }, (_, i) => {
+    const model = models[i % models.length];
+    return {
+      id: `${home.id}:${i}`, homeId: home.id, name: `${rng.pick(model.startsWith('passante') ? WOMEN : MEN)} ${family}`, model,
+      temper: rng.weighted(TEMPERS), job: home.kind === 'commerce' ? 'boutique' : rng.weighted(JOBS),
+    };
+  });
+}
+
+const within = (hour: number, from: number, to: number) => (from <= to ? hour >= from && hour < to : hour >= from || hour < to);
+const wrap = (hour: number) => ((hour % 24) + 24) % 24;
+const isShop = (r: Resident) => homeById(getMap(), r.homeId)?.kind === 'commerce';
+
+/** Parti travailler à cette heure. L'exception du jour se compte depuis le jour où l'absence commence. */
+function isAway(r: Resident, now: number): boolean {
+  const { day, hour } = clockOf(now), { away, exception } = NPC.jobs[r.job];
+  const shift = rngOf(`horaire:${r.id}`).range(-SHIFT, SHIFT);
+  const from = wrap(away[0] + shift), to = wrap(away[1] + shift);
+  if (!within(hour, from, to)) return false;
+  const start = from > to && hour < to ? day - 1 : day;
+  return !rngOf(`jour:${r.id}:${start}`).chance(exception);
+}
+
+export function isAtHome(r: Resident, now: number): boolean {
+  // Une boutique vit à l'envers d'un logement : le commerçant y est quand il travaille.
+  return isShop(r) === isAway(r, now);
+}
+/** Chez eux à cet instant, selon leur travail et les exceptions du jour. Pure. */
+export function residentsAtHome(homeId: string, now: number): Resident[] {
+  return residentsOf(homeId).filter((r) => isAtHome(r, now));
+}
+
+/** Dort-il à cette heure ? Pure. */
+export function isAsleep(r: Resident, now: number): boolean {
+  if (isShop(r)) return false;
+  const { day, hour } = clockOf(now), [bed, up] = NPC.sleep;
+  const shift = rngOf(`horaire:${r.id}`).range(-SHIFT, SHIFT);
+  const from = wrap((r.job === 'nuit' ? NPC.jobs.nuit.away[1] + AFTER_WORK : bed) + shift), to = wrap(from + wrap(up - bed));
+  if (!within(hour, from, to)) return false;
+  const night = from > to && hour < to ? day - 1 : day;
+  return !rngOf(`nuit:${r.id}:${night}`).chance(SLEEPLESS);
+}

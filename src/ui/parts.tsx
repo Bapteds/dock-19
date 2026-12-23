@@ -4,15 +4,16 @@ import { useEffect, useRef } from 'preact/hooks';
 import { checkCommand } from '../core/sim';
 import type { Command, Cost, GameState, Item, RejectReason, Resources, UnlockId } from '../core/types';
 import { BONUSES, LOOT } from '../data';
-import { Icon, type IconId } from './icons';
+import { Icon, Portrait, type IconId } from './icons';
 import { store, useLocal, type ModalSpec } from './store';
-import { REASONS, int, itemData, itemStats, missing, modText, unlockHint } from './text';
+import { REASONS, int, itemData, itemStats, missing, modText, money, unlockHint } from './text';
 
 /** Raison du refus d'une commande, en phrase utile ; null si elle passe. */
-export function whyNot(state: GameState, command: Command, hint: { cost?: Cost | null; unlock?: UnlockId; say?: Partial<Record<RejectReason, string>> } = {}): string | null {
+export function whyNot(state: GameState, command: Command, hint: { cost?: Cost | null; clean?: boolean; unlock?: UnlockId; say?: Partial<Record<RejectReason, string>> } = {}): string | null {
   const reason = checkCommand(state, command);
   if (!reason) return null;
-  if (reason === 'trop_cher' && hint.cost) return missing(state, hint.cost);
+  if (reason === 'trop_cher' && hint.cost) return missing(state, hint.cost, hint.clean);
+  if (reason === 'argent_propre' && hint.cost) return `${missing(state, hint.cost, true)} : fais blanchir le sale`;
   if (reason === 'verrouille' && hint.unlock) return unlockHint(hint.unlock);
   return hint.say?.[reason] ?? REASONS[reason];
 }
@@ -78,6 +79,40 @@ export function Amounts({ value, have, sign = '', digits = 0 }: { value: Resourc
     </span>
   );
 }
+
+/**
+ * Argent sale (ambre) et propre (vert pâle), toujours côte à côte, jamais un total.
+ * `named` : les mots à côté des nombres, pour les écrans qu'on lit posément.
+ */
+export function Purses({ dirty, clean, named }: { dirty: number | null; clean: number | null; named?: boolean }) {
+  return (
+    <span class="argents">
+      {dirty !== null && <span class="sale" title="Argent sale">{money(dirty)}{named ? <small> sale</small> : <span class="sr"> d'argent sale</span>}</span>}
+      {clean !== null && <span class="propre" title="Argent propre">{money(clean)}{named ? <small> propre</small> : <span class="sr"> d'argent propre</span>}</span>}
+    </span>
+  );
+}
+/** Un prix, dans la couleur de la bourse qui le paie. `libre` : le sale d'abord, le propre complète. */
+export function Price({ value, clean }: { value: number; clean?: boolean }) {
+  return <b class={`chiffre ${clean ? 'propre' : ''}`} title={clean ? 'Argent propre seulement' : 'Argent sale d\'abord, le propre complète'}>{money(value)}</b>;
+}
+
+const TURN = 2 * Math.PI * 22;
+/** Visage cerclé de vie : l'anneau se vide, puis rougit. */
+export function Ring({ id, scar = false, value, max, small }: { id: number; scar?: boolean; value: number; max: number; small?: boolean }) {
+  const ratio = Math.min(1, Math.max(0, value / Math.max(1, max)));
+  return (
+    <span class={`anneau ${small ? 'petit' : ''} ${ratio < LOW ? 'bas' : ''}`} role="meter" aria-label="Vie" aria-valuenow={Math.ceil(Math.max(0, value))} aria-valuemin={0} aria-valuemax={Math.round(max)}>
+      <Portrait id={id} scar={scar} />
+      <svg viewBox="0 0 48 48" aria-hidden="true">
+        <circle class="reste" cx="24" cy="24" r="22" />
+        <circle class="plein" cx="24" cy="24" r="22" stroke-dasharray={TURN.toFixed(1)} stroke-dashoffset={(TURN * (1 - ratio)).toFixed(1)} />
+      </svg>
+    </span>
+  );
+}
+/** Part de vie sous laquelle l'anneau devient rouge. */
+export const LOW = 0.35;
 
 export function Bar({ value, max = 1, tone = '', label }: { value: number; max?: number; tone?: string; label: string }) {
   const ratio = max > 0 ? Math.min(1, Math.max(0, value / max)) : 0;

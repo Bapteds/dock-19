@@ -9,7 +9,7 @@ import { addContainer, goLoud, setObjective } from './missions';
 import { addHeat } from './police';
 import { isOccupied, removeContainers, removeUnits } from './population';
 import { startAction } from './sortie';
-import { isHidden, roomFor, spawnEnemy, squadList } from './spawn';
+import { isHidden, ownTeam, roomFor, spawnEnemy, squadList } from './spawn';
 import { nativeGang, teamGap } from './turf';
 
 type SiteAction = 'entrepot' | 'bijouterie';
@@ -18,7 +18,7 @@ const KIND_OF: Record<SiteId, ContainerKind> = { entrepot_port: 'caisse_contreba
 const siteOf = (kind: SiteAction): SiteDef => CITY.sites.find((s) => ACTION_OF[s.id] === kind)!;
 const stockOf = (id: SiteId): number => (id === 'entrepot_port' ? ACTIONS.entrepot.crates : ACTIONS.bijouterie.showcases);
 const goalOf = (kind: SiteAction): number => (kind === 'entrepot' ? ACTIONS.entrepot.cratesToWin : ACTIONS.bijouterie.showcasesToWin);
-const team = (m: MissionState): Unit[] => m.units.filter((u) => u.faction === 'equipe' && isActive(u));
+const team = (m: MissionState): Unit[] => ownTeam(m);
 
 /** Gardes d'un lieu : ni guetteurs, ni adversaires d'une prise de la rue. Ids dans `memo.gardes_<lieu>`. */
 function guardIds(m: MissionState, id: SiteId): EntityId[] {

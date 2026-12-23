@@ -1,5 +1,6 @@
 /** Traduit les `GameEvent` en sons. Ne modifie jamais l'état. */
 import type { Frame, Settings, UiSound } from '../app/api';
+import { playerUnit } from '../core/player';
 import { unitById, vehicleById } from '../core/query';
 import {
   RARITY_IDS, TICK_DT,
@@ -10,6 +11,8 @@ import { Ambience } from './ambience';
 import { rand } from './dsp';
 import { CrowdSounds } from './crowd';
 import { Engine, type PlayOptions } from './engine';
+import { HomeSounds } from './home';
+import { LifeSounds } from './life';
 import { Music } from './music';
 import { LOOT_SOUND, SHOT_SOUND, type SoundId } from './sounds';
 import { Space } from './space';
@@ -34,6 +37,8 @@ export class Director {
   private readonly steps: Steps;
   private readonly vehicles: VehicleSounds;
   private readonly crowd: CrowdSounds;
+  private readonly home: HomeSounds;
+  private readonly life: LifeSounds;
   private later: Later[] = [];
   private readonly lastGrunt = new Map<EntityId, number>();
   private state: GameState | null = null;
@@ -50,6 +55,8 @@ export class Director {
     this.steps = new Steps(this.engine, this.space);
     this.vehicles = new VehicleSounds(this.engine, this.space);
     this.crowd = new CrowdSounds(this.engine, this.space);
+    this.home = new HomeSounds(this.engine, this.space);
+    this.life = new LifeSounds(this.engine, this.space, this.crowd);
     this.lastTime = ctx.currentTime;
   }
 
@@ -70,6 +77,7 @@ export class Director {
       this.state = state;
       this.forgetMission();
       this.ambience.reset();
+      this.life.reset(state);
       this.lastGameTime = gameTime;
     }
     const paused = state?.time.paused ?? false;
@@ -77,11 +85,14 @@ export class Director {
     this.lastGameTime = gameTime;
 
     this.space.update(listener);
+    // Dans une maison, c'est sa place qui compte : la caméra, elle, déborde des murs.
+    this.home.locate(frame, (state && playerUnit(state)?.pos) ?? listener);
+    engine.indoors(this.space.inside);
     const after = state?.phase === 'bilan';
     engine.mix(
       { master: settings.masterVolume, sfx: settings.sfxVolume, music: settings.musicVolume },
       paused ? { gain: 0.5, cutoff: 420 } : after ? { gain: 0.6, cutoff: 1800 } : { gain: 1, cutoff: 20000 },
-      paused ? { gain: 0.65, cutoff: 700 } : { gain: 0.85, cutoff: 20000 },
+      paused ? { gain: 0.65, cutoff: 700 } : { gain: 0.85 * (1 - 0.75 * this.home.radio), cutoff: 20000 },
     );
 
     if (frame) {
@@ -95,6 +106,7 @@ export class Director {
     const live = state?.phase === 'mission' && !paused ? state : null;
     this.vehicles.update(dt, live);
     this.crowd.update(dt, live, this.heatOfBattle);
+    this.home.update(paused ? 0 : gameDt, frame, live);
     engine.bed(1 - 0.4 * this.heatOfBattle);
     this.ambience.update(dt, paused ? 0 : gameDt, frame, listener, this.music.tension, this.vehicles);
     this.music.update(dt, this.tensionOf(state));
@@ -111,7 +123,11 @@ export class Director {
     const danger = this.heatOfBattle * 0.36 + state.police.level * 0.1 + state.police.heat * 0.001 + down;
     if (m.kind === 'sortie') {
       const threatened = Object.values(state.streets).some((s) => s.attack?.warned);
-      return Math.min(1, (m.stage === 'approche' ? 0.08 : 0.3) + (threatened ? 0.2 : 0) + danger);
+      // Chez quelqu'un : l'attente, puis l'urgence dès que la police est en route.
+      const { active } = state.homes;
+      const home = !active?.enteredBy ? 0 : active.policeAt !== null ? 0.42 : 0.16;
+      const team = state.remote.missions.some((r) => r.alert) ? 0.12 : 0;
+      return Math.min(1, (m.stage === 'approche' ? 0.08 : 0.3) + (threatened ? 0.2 : 0) + home + team + danger);
     }
     const stage = m.stage === 'approche' ? 0.24 : m.stage === 'fuite' ? 0.52 : 0.42;
     return Math.min(1, stage + danger);
@@ -122,6 +138,7 @@ export class Director {
     this.lastGrunt.clear();
     this.steps.reset();
     this.ambience.stopAlarms();
+    this.home.reset();
     this.heatOfBattle = 0;
   }
   private excite(amount: number): void {
@@ -303,10 +320,14 @@ export class Director {
         if (e.loot.money > 0) engine.play('argent', { delay: 0.3, gain: 0.8 });
         return this.loot(e.loot.items, kind === 'coffre_fort' || kind === 'caisse_contrebande' || kind === 'caisse_fonds' ? 0.65 : 0.4);
       }
-      case 'police_level_changed': return e.to > e.from ? engine.alert('police_monte') : engine.play('police_baisse');
+      case 'police_level_changed':
+        if (e.to <= e.from) return engine.play('police_baisse');
+        // Un appel abouti sonne déjà dans la même image : l'un explique l'autre, à la suite.
+        return engine.alert('police_monte', { delay: batch.some((o) => o.type === 'call_stopped' && o.done) ? 1 : 0 });
       case 'mission_ended':
         this.later = [];
         this.ambience.stopAlarms();
+        this.home.reset();
         return e.quiet ? engine.play('porte') : engine.play(e.outcome, { priority: 5 });
       case 'street_captured': case 'street_defended': return engine.play('jalon', { delay: state.phase === 'bilan' ? 1.6 : 0 });
       case 'street_lost': return engine.play('depart');
@@ -362,6 +383,8 @@ export class Director {
       case 'pause_changed': return engine.play(e.paused ? 'pause' : 'reprise');
       case 'command_rejected': return engine.play('refus');
       default:
+        if (e.type === 'home_alarm') this.excite(0.15);
+        if (this.home.onEvent(e, state, batch) || this.life.onEvent(e, state, batch, this.heatOfBattle)) return;
         if (!this.vehicles.onEvent(e, state, this.heatOfBattle)) this.crowd.onEvent(e, this.heatOfBattle);
     }
   }

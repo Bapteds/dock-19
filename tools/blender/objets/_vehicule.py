@@ -19,9 +19,9 @@ def passage(c, r, zc, bas, n=7):
     return [(c - r * math.cos(t), zc + r * math.sin(t)) for t in (t0 + (math.pi - 2 * t0) * i / n for i in range(n + 1))]
 
 
-def caisse(haut, roues, r, zc, bas, demi, chanfrein, color, retraits):
+def caisse(haut, roues, r, zc, bas, demi, chanfrein, color, retraits, ombre='noir'):
     """Coque : contour de côté avec passages de roue, bords supérieurs adoucis.
-    haut = [(a, z)] de l'avant bas à l'arrière bas ; retraits = [(da, dz)] du bord latéral pour chaque point."""
+    haut = [(a, z)] de l'avant bas à l'arrière bas ; retraits = [(da, dz)] du bord latéral pour chaque point ; ombre = dessous de caisse."""
     dessous = []
     for c in sorted(roues):
         dessous += passage(c, r, zc, bas)
@@ -31,23 +31,23 @@ def caisse(haut, roues, r, zc, bas, demi, chanfrein, color, retraits):
     coque = anneaux([[(x, -a, z) for a, z in p] for x, p in ((-demi, bord), (-k, milieu), (k, milieu), (demi, bord))], color)
     lim = max(z for _, z in dessous) + .001
     lo, hi = min(a for a, _ in haut) + .06, max(a for a, _ in haut) - .06
-    return peindre(coque, 'noir', lambda c, n: abs(n.x) < .3 and c.z < lim and (n.z < -.3 or any(abs(-c.y - w) < r * 1.02 for w in roues) and lo < -c.y < hi))
+    return peindre(coque, ombre, lambda c, n: abs(n.x) < .3 and c.z < lim and (n.z < -.3 or any(abs(-c.y - w) < r * 1.02 for w in roues) and lo < -c.y < hi))
 
 
 # --- roues ---------------------------------------------------------------------------------------
 
-def roues(essieux, dehors, r=.33, large=.24):
+def roues(essieux, dehors, r=.33, large=.24, jante='acier', trous='noir'):
     """La roue du jeu : un seul dessin, partagé par les quatre nœuds. essieux = (avant, arrière), dehors = flanc du pneu."""
     n0 = len(_outils._pieces)
     h = large / 2
     tour([(-h, r * .94), (h - r * .11, r), (h, r * .90)], 14, 'caoutchouc', axe='x')
-    tour([(h - .01, r * .66), (h + .008, r * .60)], 10, 'acier', axe='x')
+    tour([(h - .01, r * .66), (h + .008, r * .60)], 10, jante, axe='x')
     q = face(-1, h + .001, -r, r, -r, r, 'r')
     for i in range(5):
         t = 2 * math.pi * i / 5 + .3
         c, d = math.cos(t), math.sin(t)
         P = lambda m, l: (.5 + (c * m - d * l) / 2, .5 + (d * m + c * l) / 2)
-        decal(q, [P(.22, -.05), P(.50, -.12), P(.50, .12), P(.22, .05)], 'noir', .011)
+        decal(q, [P(.22, -.05), P(.50, -.12), P(.50, .12), P(.22, .05)], trous, .011)
     neuves = _outils._pieces[n0:]
     del _outils._pieces[n0:]
     g = clan.join('roue_ag', neuves)

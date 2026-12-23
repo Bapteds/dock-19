@@ -1,31 +1,34 @@
 /** Propriétaire : dev-rendu. Assemble la ville, les personnages, les effets et l'image finale. */
 import {
-  DataTexture, DirectionalLight, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  Color, DataTexture, DirectionalLight, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   OrthographicCamera, PCFShadowMap, RGBAFormat, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import type { Frame, Renderer } from '../app/api';
 import { cellCenter, distance, inRect, itemById, openRelays, rectCenter, unitById, vehicleById } from '../core/query';
-import type { Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Unit, Vec2, WeaponId } from '../core/types';
-import { getMap } from '../core/world';
-import { ASSETS, ENEMIES, GEAR, HIDEOUT, MISSIONS, WEAPONS } from '../data';
+import type { Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Mind, Unit, Vec2, WeaponId } from '../core/types';
+import { getMap, interiorOf } from '../core/world';
+import { daylightOf } from '../core/city';
+import { ASSETS, ENEMIES, GEAR, HIDEOUT, MISSIONS, PLAYER, WEAPONS } from '../data';
 import { PLAYER_ID } from '../core/types';
 import { Aim, onBody } from './aim';
 import { loadLibrary, type Library } from './assets';
 import { Hero, type HeroPose } from './avatar';
 import { CITY_ZOOM_MAX, IsoCamera } from './camera';
-import { Characters, clipFor, shown } from './characters';
+import { Characters, clipFor, shown, type ActorInput } from './characters';
 import { City, Merger, type Placed } from './city';
 import { Crowd, type CrowdPerson } from './crowd';
 import { zonesOf } from './district';
 import { Fx } from './fx';
+import { Home } from './home';
 import { drawWeather, isInvader, Live } from './live';
 import { CIVIL, GOLD, HERO, Marks, POLICE, RIVAL, SHAPE, TEAM, type Rgb } from './marks';
 import { Post } from './post';
+import { Minds } from './minds';
 import { makeNoise, patchMaterial, REFLECT_LAYER, U } from './shared';
 import { Traffic, type TrafficVehicle } from './traffic';
 import { Weather } from './weather';
 
-export interface RenderStats { calls: number; triangles: number; ms: number; scale: number; lights: number }
+export interface RenderStats { calls: number; triangles: number; ms: number; scale: number; lights: number; geometries: number; textures: number }
 
 /** Recul de la vue quand le joueur tire, par arme, de 0 à 1. */
 const KICK: Record<WeaponId, number> = { pistolet: 0.25, revolver: 0.55, pm: 0.08, fusil_assaut: 0.16, fusil_pompe: 1, precision: 0.9, batte: 0, couteau: 0 };
@@ -52,7 +55,14 @@ const ZONE_NEAR = 28;
 /** Personnage du joueur. Avance de la vue vers le curseur : part de l'écart et maximum, en mètres. */
 const HERO_LEAD = 0.15, HERO_LEAD_MAX = 3;
 /** Hauteur de vue au début de sa sortie. */
-const HERO_VIEW = 23;
+const HERO_VIEW = 26;
+/** La vue se rapproche d'autant dans une maison. */
+const INDOOR_CLOSER = 6;
+/** Lumière de la simulation à midi sous une pluie ordinaire : l'image y est en plein jour. */
+const FULL_DAY = 0.75;
+/** Repères de la ville : de quelle distance ils se voient. */
+const SIGN_REACH = 26;
+const NIGHT_MOON = new Color('#8fb2ff'), DAY_SKY = new Color('#c9d2e0');
 /** Murs effacés autour de lui, et autour du curseur quand il vise. */
 const HERO_OPEN = 6, AIM_OPEN = 3;
 
@@ -78,6 +88,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   const marks = new Marks(), over = new Marks(true);
   const hero = new Hero(), aim = new Aim();
   const fx = new Fx();
+  const minds = new Minds(map);
   U.uNoise.value = makeNoise();
 
   // Lune : seule lumière avec ombres.
@@ -87,7 +98,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   moon.shadow.bias = -0.0006;
   moon.shadow.normalBias = 0.05;
   moon.layers.enable(REFLECT_LAYER);
-  scene.add(moon, moon.target, marks.mesh, over.mesh, fx.group);
+  scene.add(moon, moon.target, marks.mesh, over.mesh, fx.group, minds.group);
 
   // Reflet : la scène vue par une caméra passée sous le sol.
   const mirrorCamera = new OrthographicCamera();
@@ -134,6 +145,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let crowd: Crowd | null = null;
   let traffic: Traffic | null = null;
   let live: Live | null = null;
+  let home: Home | null = null;
   let crowdList: readonly CrowdPerson[] = [];
   let trafficList: readonly TrafficVehicle[] = [];
   let cityVersion = 0;
@@ -148,7 +160,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let slow = 0;
   let quality: 'basse' | 'haute' = 'haute';
   let frameMs = 16;
-  let stats: RenderStats = { calls: 0, triangles: 0, ms: 0, scale: 1, lights: 6 };
+  let stats: RenderStats = { calls: 0, triangles: 0, ms: 0, scale: 1, lights: 6, geometries: 0, textures: 0 };
 
   // Décor qui change en cours de partie : mobilier de la planque, voitures de police, conteneurs.
   const dynamic = new Group();
@@ -196,6 +208,41 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     if (!asked || !pointer || pointer.age > 3) return asked;
     const n = toNdc(pointer.x, pointer.y);
     return iso.ground(n.x, n.z);
+  }
+
+  // --- Habitants --------------------------------------------------------------------------
+
+  /** Unité du corps qu'il porte. */
+  const carriedUnit = ({ state }: Frame): EntityId | null => state.npc.bodies.find((b) => b.id === state.player.bodyId)?.unitId ?? null;
+  const mindOf = (frame: Frame, u: Unit): Mind | null => frame.state.npc.minds[u.id] ?? null;
+  /** Place d'un habitant : couché, il est sur son lit et non à côté. */
+  function restOf(frame: Frame, u: Unit): { x: number; z: number; heading: number; speed: number; lying?: ActorInput['lying']; seated?: boolean } {
+    const p = placeOf(u, frame.alpha), mind = mindOf(frame, u);
+    if (!mind || u.life !== 'actif' || u.carriedBy !== null || p.speed > 0.05) return p;
+    const spot = mind.asleep || mind.mode === 'calme' ? home?.seat(u, mind.asleep) : null;
+    return spot ? { ...spot, speed: 0, seated: !mind.asleep } : p;
+  }
+  /** Geste d'un habitant, sans parler : ce qu'il a compris se lit au corps. Null : son action habituelle. */
+  function mindClip(mind: Mind, moving: boolean): string | null {
+    if (mind.asleep) return 'Idle_Neutral';
+    if (moving) return null;
+    if (mind.call) return 'phone';
+    if (mind.mode === 'alerte') switch (mind.reaction) {
+      case 'obeir': case 'faire_semblant': return 'hands_up';
+      case 'se_cacher': return 'crouch';
+      default: return null;
+    }
+    return mind.mode === 'mefiant' && mind.demand ? 'talk' : null;
+  }
+  /** Ce que le personnage a sur lui. L'outil ne se montre que pendant le geste. */
+  function gearOf({ state }: Frame): ActorInput['gear'] {
+    const { supplies, bag, masked } = state.player, active = state.homes.active, task = active?.task ?? null;
+    const big = supplies.includes('grand_sac'), any = big || supplies.includes('sac');
+    const own = active && task && task.unitId === hero.pose?.unit.id;
+    const tool = active?.lock ? 'trousse_crochets' : !own ? null
+      : task.kind === 'entree' ? (active.memo.entree === 'force' && supplies.includes('pied_de_biche') ? 'outil_pied_de_biche' : null)
+      : active.memo.coffre !== true && interiorOf(map, active.homeId)?.furniture[task.index]?.loot === 'coffre' ? 'outil_perceuse' : null;
+    return { bag: big ? 'sac_dos' : any ? 'sac_butin' : null, fill: Math.min(1, bag.length / (big ? PLAYER.bag.grand_sac : PLAYER.bag.sac)), masked, tool };
   }
 
   // --- Caméra --------------------------------------------------------------------------
@@ -424,10 +471,11 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     // Avance par crans de 1/12 : quelques reconstructions courtes, puis plus rien.
     for (const c of boxes) if (c.opened) openness.set(c.id, Math.min(1, (openness.get(c.id) ?? 0) + dt * 2.2));
     let key = '';
+    const signs = frame?.state.mission?.sortie?.player ? map.properties.filter((p) => frame.state.estate.list[p.id]?.tenure === 'aucune') : [];
     if (frame) {
       const { rooms, mission } = frame.state;
       key = Object.values(rooms).map((r) => r.level).join('/');
-      if (mission) key += `|${mission.id}|${mission.props.map((p) => p.id).join()}|${mission.containers.map((c) => `${c.id}${c.opened ? 'o' + Math.round((openness.get(c.id) ?? 0) * 12) : ''}`).join()}`;
+      if (mission) key += `|${mission.id}|${mission.props.map((p) => p.id).join()}|${mission.containers.map((c) => `${c.id}${c.opened ? 'o' + Math.round((openness.get(c.id) ?? 0) * 12) : ''}`).join()}|${signs.map((p) => p.id).join()}`;
     }
     if (key === dynamicKey) return;
     dynamicKey = key;
@@ -435,6 +483,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     beacons = [];
     if (!frame) return;
     const list = furniture(frame);
+    for (const { sign } of signs) list.push({ asset: 'panneau_a_vendre', x: sign.pos.x, z: sign.pos.z, rotY: sign.heading });
     const mission = frame.state.mission;
     if (mission) {
       for (const c of mission.containers) { const p = containerPlace(c, mission); if (p) list.push(p); }
@@ -534,7 +583,31 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     }
   }
 
+  /** Maison ouverte : elle s'efface comme un toit, et la pluie s'arrête à ses murs. */
+  let indoor: Roof | null = null;
+  const dry: { rect: CellRect; was: Uint8Array } = { rect: { cx: 0, cz: 0, w: 0, d: 0 }, was: new Uint8Array(0) };
+  function openHome(): void {
+    const s = home?.shown ?? null;
+    if (s?.id === indoor?.id) return;
+    const { rect } = dry;
+    let n = 0;
+    for (let j = rect.cz; j < rect.cz + rect.d; j++) for (let i = rect.cx; i < rect.cx + rect.w; i++) maskData[(j * map.width + i) * 4 + 1] = dry.was[n++];
+    if (indoor && !s) moveRoof(indoor, false, 99);
+    indoor = s && roofOf(s.id, cellCenter(s.door));
+    dry.rect = s ? s.rect : { cx: 0, cz: 0, w: 0, d: 0 };
+    dry.was = new Uint8Array(dry.rect.w * dry.rect.d);
+    U.uDry.value.set(dry.rect.cx, dry.rect.cz, dry.rect.cx + (s ? dry.rect.w : -1), dry.rect.cz + (s ? dry.rect.d : -1));
+    n = 0;
+    for (let j = dry.rect.cz; j < dry.rect.cz + dry.rect.d; j++) for (let i = dry.rect.cx; i < dry.rect.cx + dry.rect.w; i++) {
+      const o = (j * map.width + i) * 4 + 1;
+      dry.was[n++] = maskData[o];
+      maskData[o] = 255;
+    }
+    maskTexture.needsUpdate = true;
+  }
+
   function updateMask(frame: Frame | null, dt: number): void {
+    openHome();
     const own = frame && hero.pose?.unit.vehicleId === null ? hero.pose : null, hole = U.uHero.value;
     if (own) { hole.x = own.x; hole.y = own.z; }
     hole.z += ((own ? 1 : 0) - hole.z) * (1 - Math.exp(-dt * 9));
@@ -578,6 +651,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       }
     }
     for (const r of roofs) moveRoof(r, open.has(r), dt);
+    if (indoor && home?.shown) moveRoof(indoor, !!frame?.state.homes.active?.enteredBy, dt);
     // Sans cela, des morceaux de toit flottent entre deux ouvertures.
     if (maskGoalBox[2] >= maskGoalBox[0]) {
       // Marge du comblement et du flou.
@@ -636,11 +710,11 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       && !state.mission!.units.some((o) => o.faction === 'equipe' && o.life === 'actif' && ids.includes(o.id));
   }
 
-  /** Disque vert de l'équipe cerclé d'ivoire, et une pointe large vers son regard. */
+  /** Disque vert de l'équipe cerclé d'ivoire, et une pointe vers son regard. */
   function heroMark(p: { x: number; z: number; heading: number }, selected: boolean): void {
-    marks.add(SHAPE.ring, p.x, 0.074, p.z, 1.3, 1.3, 0, TEAM, selected ? 1 : 0.85, selected ? 0.5 : 0.34);
-    marks.add(SHAPE.ring, p.x, 0.076, p.z, 1.42, 1.42, 0, HERO, 0.95, 0);
-    marks.add(SHAPE.wedge, p.x + Math.sin(p.heading) * 0.92, 0.077, p.z + Math.cos(p.heading) * 0.92, 0.44, 0.34, p.heading, HERO, 0.95);
+    marks.add(SHAPE.ring, p.x, 0.074, p.z, 0.98, 0.98, 0, TEAM, selected ? 1 : 0.8, selected ? 0.4 : 0.26);
+    marks.add(SHAPE.ring, p.x, 0.076, p.z, 1.1, 1.1, 0, HERO, 0.95, 0);
+    marks.add(SHAPE.wedge, p.x + Math.sin(p.heading) * 0.72, 0.077, p.z + Math.cos(p.heading) * 0.72, 0.28, 0.22, p.heading, HERO, 0.95);
   }
 
   function drawMarks(frame: Frame): void {
@@ -653,7 +727,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       const leaving = mission.stage === 'fuite';
       for (const e of mission.sortie ? [map.hideout.entrance, ...openRelays(state, map).map((r) => r.entrance)] : [mission.exitZone]) {
         const c = rectCenter(e);
-        marks.add(SHAPE.zone, c.x, 0.065, c.z, e.w, e.d, 0, [0.2, 1, 0.55], leaving ? 0.75 + 0.25 * pulse : 0.36);
+        marks.add(SHAPE.zone, c.x, 0.065, c.z, e.w, e.d, 0, [0.2, 1, 0.55], leaving ? 0.7 + 0.25 * pulse : 0.3);
       }
       const drop = mission.sortie?.dropoff;
       if (drop) { const c = rectCenter(drop); marks.add(SHAPE.zone, c.x, 0.066, c.z, drop.w, drop.d, 0, GOLD, 0.7 + 0.2 * pulse); }
@@ -675,33 +749,35 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (c.opened || c.progress <= 0) continue;
       const body = c.kind === 'corps' ? unitById(state, c.unitId) : null;
       const p = body ? body.pos : cellCenter(c.cell);
-      marks.add(SHAPE.arc, p.x, 0.08, p.z, 1.7, 1.7, 0, GOLD, 1, c.progress);
+      marks.add(SHAPE.arc, p.x, 0.08, p.z, 1.3, 1.3, 0, GOLD, 1, c.progress);
     }
-    const armed = mission.units.some((u) => chosen(frame, u));
+    const armed = mission.units.some((u) => chosen(frame, u)), carried = carriedUnit(frame);
     for (const u of mission.units) {
       if (!u.visible || u.life === 'parti' || u.carriedBy !== null || u.vehicleId !== null) continue;
-      const p = placeOf(u, alpha), mine = hero.pose?.unit === u;
+      if (u.id === carried) continue;
+      const p = restOf(frame, u), mine = hero.pose?.unit === u;
+      if (p.lying) continue;
       const c = RING[u.faction];
       const selected = chosen(frame, u), hovered = view.hoveredUnitId === u.id;
       if (u.life === 'mort') continue;
       marks.add(SHAPE.shadow, p.x, 0.05, p.z, 1.25, 1.25, 0, [0, 0, 0.01], 0.6);
       if (u.life === 'a_terre') {
         if (u.faction === 'equipe') {
-          marks.add(SHAPE.ring, p.x, 0.08, p.z, 2 + pulse * 0.25, 2 + pulse * 0.25, 0, u.stabilized ? TEAM : [1, 0.1, 0.08], 0.95, 0.1);
-          if (u.downTimeLeft !== null) marks.add(SHAPE.arc, p.x, 0.085, p.z, 1.6, 1.6, 0, [1, 0.25, 0.15], 1, Math.min(1, u.downTimeLeft / 60));
+          marks.add(SHAPE.ring, p.x, 0.08, p.z, 1.6 + pulse * 0.2, 1.6 + pulse * 0.2, 0, u.stabilized ? TEAM : [1, 0.1, 0.08], 0.95, 0.06);
+          if (u.downTimeLeft !== null) marks.add(SHAPE.arc, p.x, 0.085, p.z, 1.3, 1.3, 0, [1, 0.25, 0.15], 1, Math.min(1, u.downTimeLeft / 60));
         }
         continue;
       }
       if (u.faction === 'civil' && !hovered) continue;
-      const w = selected ? 1.3 : 1.02;
+      const w = selected ? 0.98 : 0.8;
       // Sans la couleur : quatre crans pour un chef, deux anneaux pour l'intervention, pointillés pour le camp qui attaque.
       const chief = !!u.enemy && ENEMIES[u.enemy].boss, squad = u.model === 'intervention_1';
       const shape = chief ? SHAPE.notched : isInvader(state, mission, u) ? SHAPE.dotted : SHAPE.ring, size = chief ? w * 1.5 : w;
       if (mine) heroMark(p, selected);
-      else marks.add(shape, p.x, 0.075, p.z, size, size, 0, c, selected ? 1 : hovered ? 0.95 : chief || squad ? 0.9 : 0.6, selected ? 0.42 : 0.2);
-      if (squad) marks.add(SHAPE.ring, p.x, 0.074, p.z, w + 0.42, w + 0.42, 0, [0.12, 0.36, 1], 0.95);
-      if (!mine) marks.add(SHAPE.wedge, p.x + Math.sin(p.heading) * 0.78, 0.076, p.z + Math.cos(p.heading) * 0.78, 0.34, 0.3, p.heading, c, selected ? 1 : 0.65);
-      if (hovered) marks.add(SHAPE.ring, p.x, 0.074, p.z, w + 0.35, w + 0.35, 0, [1, 1, 1], 0.7);
+      else marks.add(shape, p.x, 0.075, p.z, size, size, 0, c, selected ? 1 : hovered ? 0.95 : chief || squad ? 0.9 : 0.55, selected ? 0.3 : 0.1);
+      if (squad) marks.add(SHAPE.ring, p.x, 0.074, p.z, w + 0.3, w + 0.3, 0, [0.12, 0.36, 1], 0.95);
+      if (!mine) marks.add(SHAPE.wedge, p.x + Math.sin(p.heading) * 0.58, 0.076, p.z + Math.cos(p.heading) * 0.58, 0.22, 0.18, p.heading, c, selected ? 1 : 0.6);
+      if (hovered) marks.add(SHAPE.ring, p.x, 0.074, p.z, w + 0.25, w + 0.25, 0, [1, 1, 1], 0.7);
       if (u.actionTotal > 0 && u.actionLeft > 0 && ['recharge', 'soigne', 'fouille'].includes(u.action)) {
         marks.add(SHAPE.arc, p.x, 0.08, p.z, w + 0.3, w + 0.3, 0, [0.9, 0.95, 1], 0.9, 1 - u.actionLeft / u.actionTotal);
       }
@@ -709,16 +785,16 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (u.faction !== 'equipe' || view.control === 'direct') continue;
       const strength = selected ? 0.95 : 0.35;
       let from: Vec2 = p;
-      for (const q of u.path) { marks.path(from.x, from.z, q.x, q.z, selected ? 0.17 : 0.11, TEAM, strength); from = q; }
-      if (u.path.length) marks.add(SHAPE.target, from.x, 0.08, from.z, selected ? 0.95 : 0.7, selected ? 0.95 : 0.7, 0, TEAM, strength);
+      for (const q of u.path) { marks.path(from.x, from.z, q.x, q.z, selected ? 0.1 : 0.07, TEAM, strength); from = q; }
+      if (u.path.length) marks.add(SHAPE.target, from.x, 0.08, from.z, selected ? 0.7 : 0.55, selected ? 0.7 : 0.55, 0, TEAM, strength);
       const o = u.order;
       if (o && selected) {
         if (o.type === 'tirer') {
           const t = unitById(state, o.targetId);
           if (t?.visible) {
             const q = shown(t, alpha);
-            marks.path(p.x, p.z, q.x, q.z, 0.09, [1, 0.2, 0.12], 0.75);
-            marks.add(SHAPE.target, q.x, 0.085, q.z, 1.5, 1.5, 0, [1, 0.2, 0.12], 0.95);
+            marks.path(p.x, p.z, q.x, q.z, 0.06, [1, 0.2, 0.12], 0.75);
+            marks.add(SHAPE.target, q.x, 0.085, q.z, 1.15, 1.15, 0, [1, 0.2, 0.12], 0.95);
           }
         } else if (o.type === 'supprimer') marks.add(SHAPE.area, o.at.x, 0.07, o.at.z, 3, 3, 0, [1, 0.45, 0.12], 0.8);
         else if (o.type === 'lancer') throwMark(u.accessory, o.at.x, o.at.z, 0.9);
@@ -905,20 +981,34 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     residents = [];
     const mission = frame?.state.mission;
     if (frame && mission) {
+      const { state } = frame;
+      // Corps sans unité : resté là depuis une autre sortie, porté, ou dans un coffre (alors invisible).
+      const present = new Set(mission.units.filter((u) => u.life !== 'parti').map((u) => u.id)), carried = carriedUnit(frame);
+      for (const b of state.npc.bodies) {
+        if (b.vehicleId !== null || (b.unitId !== null && present.has(b.unitId)) || (b.homeId !== null && b.homeId !== home?.shown?.id)) continue;
+        const mine = b.id === state.player.bodyId;
+        people.set({
+          id: b.id, model: b.model, faction: 'civil', x: b.pos.x, z: b.pos.z, heading: (b.id * 2.4) % 6.28, clip: mine ? 'carried' : 'Death', speed: 0, weapon: 'poings',
+          visible: true, carriedBy: mine ? hero.pose?.unit.id ?? null : null, down: true, duration: 0, emphasis: 0,
+        });
+      }
       for (const u of mission.units) {
         if (u.life === 'parti') continue;
         const inside = u.vehicleId !== null, at = inside ? live?.window(frame.state, u, frame.alpha) : null;
         // À bord, vitres fermées : seul le liseré de la voiture dit qui est dedans.
         if (inside && !at) continue;
         const own = hero.pose?.unit === u ? hero.pose : null;
-        const p = at ? { ...at, speed: 0 } : placeOf(u, frame.alpha);
-        const down = u.life !== 'actif';
+        const p = at ? { ...at, speed: 0, lying: undefined, seated: false } : restOf(frame, u);
+        const down = u.life !== 'actif', mind = mindOf(frame, u), loaded = !!own && state.player.bodyId !== null;
+        const tool = own && !at ? gearOf(frame) : undefined, busy = !!own && (!!state.homes.active?.lock || state.homes.active?.task?.unitId === u.id);
+        const outfit = own ? PLAYER.outfits[state.player.outfit].model : u.model;
         people.set({
-          id: u.id, model: u.model, faction: u.faction, x: p.x, z: p.z, heading: p.heading,
-          clip: at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : clipFor(u, p.speed > 0.15), speed: p.speed,
-          leaning: at?.leaning, shield: u.accessory === 'bouclier', weapon: down ? 'poings' : u.weapon.id, visible: u.visible,
-          hero: !!own, puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && u.accessory !== 'bouclier' ? own : undefined,
-          carriedBy: u.carriedBy, down, duration: u.action === 'recharge' ? u.actionTotal : 0,
+          id: u.id, model: lib!.characters.has(outfit) ? outfit : u.model, faction: u.faction, x: p.x, z: p.z, heading: p.heading,
+          clip: u.id === carried ? 'carried' : at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : (!down && (loaded ? 'carry' : p.seated ? 'sit' : mind && mindClip(mind, p.speed > 0.15))) || clipFor(u, p.speed > 0.15), speed: p.speed,
+          lying: p.lying, gear: tool,
+          leaning: at?.leaning, shield: u.accessory === 'bouclier', weapon: down || p.lying || loaded || busy || mind?.call ? 'poings' : u.weapon.id, visible: u.visible,
+          hero: !!own, puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && !loaded && u.accessory !== 'bouclier' ? busy ? { ...own, upper: 'Interact', ready: false } : own : undefined,
+          carriedBy: u.id === carried ? hero.pose?.unit.id ?? null : u.carriedBy, down, duration: u.action === 'recharge' ? u.actionTotal : 0,
           emphasis: chosen(frame, u) || frame.view.hoveredUnitId === u.id ? 1 : 0,
         });
       }
@@ -970,7 +1060,37 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     const x = Math.round(iso.target.x / texel) * texel, z = Math.round(iso.target.z / texel) * texel;
     moon.target.position.set(x, 0, z);
     moon.position.set(x - 34, 62, z + 26);
+    const day = U.uDay.value;
+    moon.color.lerpColors(NIGHT_MOON, DAY_SKY, day);
+    moon.intensity = 0.95 + 0.9 * day;
   }
+
+  /** Jour couvert ou nuit : la partie suit la lumière de la simulation, celle que voient les habitants. Le menu reste de nuit. */
+  function updateDay(frame: Frame | null, realDt: number): void {
+    const goal = frame ? Math.min(1, daylightOf(frame.state) / FULL_DAY) : 0, day = U.uDay;
+    day.value += (goal - day.value) * (Math.abs(goal - day.value) > 0.5 ? 1 : 1 - Math.exp(-realDt * 2));
+    U.uLamps.value = 1 - 0.95 * day.value;
+    gl.setClearColor(clear.lerpColors(U.uFog.value, U.uDayFog.value, day.value), 1);
+  }
+  const clear = new Color();
+
+  /** Biens à vendre et services : un point discret, seulement près du personnage et en liberté. */
+  function cityMarks(frame: Frame): void {
+    const at = hero.pose, { mission, estate } = frame.state;
+    if (!mission?.sortie?.player || !at || home?.shown) return;
+    const near = (p: Vec2) => Math.min(1, Math.max(0, (SIGN_REACH - distance(at, p)) / 6));
+    for (const p of map.properties) {
+      const k = near(p.sign.pos);
+      if (k > 0 && estate.list[p.id]?.tenure === 'aucune') minds.icon('maison', p.sign.pos.x, 1.7, p.sign.pos.z, 19, GOLD, 0.9 * k);
+    }
+    for (const s of map.services) {
+      const k = near(s.pos);
+      if (k <= 0) continue;
+      marks.add(SHAPE.ring, s.pos.x, 0.072, s.pos.z, 0.95, 0.95, 0, SERVICE, 0.6 * k, 0.12);
+      fx.glow(s.pos.x, 0.5, s.pos.z, 1.5, SERVICE, 0.16 * k);
+    }
+  }
+  const SERVICE: Rgb = [0.95, 0.82, 0.55];
 
   function drawMirror(): void {
     const cam = iso.camera;
@@ -1044,10 +1164,13 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       crowd = new Crowd(lib);
       traffic = new Traffic(lib);
       live = new Live(map, lib, city.signals);
-      scene.add(city.group, weather.group, people.group, crowd.group, traffic.group);
+      home = new Home(map, lib, city);
+      scene.add(city.group, home.group, weather.group, people.group, crowd.group, traffic.group);
       iso.focus(MENU_SPOT, true);
       iso.setView(40);
       iso.update(1);
+      gl.setRenderTarget(post.target);
+      home.warm(() => gl.compile(scene, iso.camera));
       onProgress(1);
     },
 
@@ -1077,6 +1200,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         deaths.clear();
         hero.clear();
         live?.clear();
+        minds.clear();
       }
       missionId = mission?.id ?? null;
       if (!frame) iso.drift(Math.sin(U.uTime.value * 0.05) * realDt * 0.7, Math.cos(U.uTime.value * 0.037) * realDt * 0.35);
@@ -1088,6 +1212,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
       drawWeather(frame?.state ?? null, realDt, (phase === 'menu') !== (nextPhase === 'menu') || last === null);
       hero.update(frame, map, realDt, dt);
+      home?.update(frame, iso.dir, realDt);
+      iso.closer = home?.shown && frame?.state.homes.active?.enteredBy ? INDOOR_CLOSER : 0;
+      updateDay(frame, realDt);
       updateWatch(frame, realDt);
       animClock += dt;
       iso.update(realDt);
@@ -1101,7 +1228,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       marks.begin();
       updatePeople(frame, dt, realDt);
       if (frame) {
-        for (const e of frame.events) { react(frame, e); live?.react(e, frame.state.time.now); }
+        for (const e of frame.events) { react(frame, e); live?.react(e, frame.state.time.now); minds.react(e, frame); }
         for (const f of mission?.fires ?? []) if (!paused) fx.fire(f.pos.x, f.pos.z, f.radius, Math.min(1, f.timeLeft / 1.5), dt);
         else fx.fire(f.pos.x, f.pos.z, f.radius, 1, 0);
         for (const s of mission?.smokes ?? []) fx.cloud(s.id, s.pos.x, s.pos.z, s.radius, Math.min(1, s.timeLeft / 2.5));
@@ -1117,13 +1244,15 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       crowd?.update(walkers, dt, iso.camera, iso.view, marks);
       traffic?.update(cars, dt, iso.camera, fx);
       updateBeacons();
-      fx.update(dt, marks, iso.target);
       over.begin();
+      if (frame) { home?.mark(frame, marks, over, fx); cityMarks(frame); }
+      fx.update(dt, marks, iso.target);
       if (frame) {
         drawMarks(frame);
         const cursor = cursorPoint(frame);
         aim.update(frame, map, conducted(frame), cursor && onBody(frame, cursor), cursor, iso.angle, realDt, marks, over);
       }
+      minds.update(frame, dt, iso.right, iso.up, hero.pose, (u) => restOf(frame!, u), marks);
       marks.end();
       over.end();
       updateMoon();
@@ -1137,7 +1266,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       gl.setRenderTarget(post.target);
       gl.render(scene, iso.camera);
       post.present(gl, high);
-      stats = { calls: gl.info.render.calls, triangles: gl.info.render.triangles, ms: performance.now() - start, scale, lights: 6 };
+      stats = { calls: gl.info.render.calls, triangles: gl.info.render.triangles, ms: performance.now() - start, scale, lights: 6, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures };
     },
 
     resize(width, height, pixelRatio) {
@@ -1227,6 +1356,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       people?.dispose();
       crowd?.dispose();
       traffic?.dispose();
+      home?.dispose();
+      minds.dispose();
       fx.dispose();
       marks.dispose();
       over.dispose();

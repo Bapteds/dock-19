@@ -1,6 +1,7 @@
 /** Ce que décide un passant : où aller, combien de temps rester, comment réagir à la peur. */
 import { CROWD } from '../../data';
 import { angleDelta, headingTo } from '../query';
+import { noteSight } from '../npc/witness';
 import type { Unit, Vec2, Walker, WalkSpot } from '../types';
 import {
   APPROCHE, HORS, NOEUD, PLACE, RESEAU, RETOUR, capacity, fromTeam, gap, isCalm, num, teamGap, type Crowd,
@@ -319,5 +320,7 @@ export function reach(c: Crowd, w: Walker): boolean {
 export function witness(c: Crowd, w: Walker, culpritId: number | null, chance: number): void {
   if (w.memo.temoin === true || !fromTeam(c, culpritId)) return;
   w.memo.temoin = true;
+  // Ce qu'il distingue du personnage à cet instant : son signalement, s'il appelle.
+  if (c.mission.sortie?.player) noteSight(c.ctx.state, c.ctx.map, w.memo, w.pos);
   if (c.ctx.rng.chance(chance)) w.memo.appel = c.now + c.ctx.rng.range(...CROWD.report.delay);
 }

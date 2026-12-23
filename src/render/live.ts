@@ -6,6 +6,7 @@ import type { OrthographicCamera, Vector3 } from 'three';
 import type { Frame } from '../app/api';
 import { rectCenter, unitById, vehicleById } from '../core/query';
 import type { EntityId, Faction, GameEvent, GameState, MapDef, MapObject, MissionState, Unit, Vec2, Vehicle, Walker, WeatherId } from '../core/types';
+import { rainOf } from '../core/city';
 import { lightAt } from '../core/traffic';
 import { ASSETS, CITY, TRAFFIC, VEHICLES } from '../data';
 import type { Library } from './assets';
@@ -25,15 +26,18 @@ const ANIM: Record<Walker['action'], CrowdAnim> = {
 /** Portière ouverte quand quelqu'un monte ou descend, en secondes. */
 const DOOR_TIME = 0.9;
 const WHITE: Rgb = [0.95, 0.97, 1];
+/** Vert de l'équipe, adouci : un filet de 1 px sur toute une carrosserie. */
+const CAR: Rgb = [0.10, 0.62, 0.24];
 /** Au-delà de cette hauteur de vue, un téléphone ne se voit plus. */
 const SMALL_VIEW = 34;
 
 const LAMPS: Record<'rouge' | 'orange' | 'vert', Rgb> = { rouge: [5, 0.3, 0.16], orange: [4.6, 1.7, 0.12], vert: [0.35, 4.2, 1.5] };
-/** Réglages d'image de chaque temps : pluie, nappe de brume, voile général. */
-const SKY: Record<WeatherId, { rain: number; mist: number; haze: number }> = {
-  pluie: { rain: 1, mist: 1, haze: 0 }, averse: { rain: 1.7, mist: 1.1, haze: 0.05 },
-  brume: { rain: 0.25, mist: 2, haze: 0.26 }, accalmie: { rain: 0, mist: 0.7, haze: 0 },
+/** Réglages d'image de chaque temps : nappe de brume, voile général. */
+const SKY: Record<WeatherId, { mist: number; haze: number }> = {
+  pluie: { mist: 1, haze: 0 }, averse: { mist: 1.1, haze: 0.05 }, brume: { mist: 2, haze: 0.26 }, accalmie: { mist: 0.7, haze: 0 },
 };
+/** De la pluie de la simulation (0,6 : pluie, 1 : averse) à celle de l'image, 1 pour une pluie ordinaire. */
+const rainDrawn = (r: number): number => (r <= 0.6 ? r / 0.6 : 1 + (r - 0.6) * 1.75);
 
 /** Le temps qu'il fait, sans à-coup : le passage suit l'horloge de la simulation, l'image suit le passage. */
 export function drawWeather(state: GameState | null, realDt: number, snap: boolean): void {
@@ -41,7 +45,8 @@ export function drawWeather(state: GameState | null, realDt: number, snap: boole
   const from = SKY[w?.current ?? 'pluie'], to = SKY[w?.next ?? 'pluie'];
   const t = w ? Math.min(1, Math.max(0, (state.time.now - w.changesAt) / CITY.weather.transition)) : 0;
   const k = snap ? 1 : 1 - Math.exp(-realDt * 1.5), s = t * t * (3 - 2 * t);
-  for (const [u, key] of [[U.uRain, 'rain'], [U.uMist, 'mist'], [U.uHaze, 'haze']] as const) {
+  U.uRain.value += ((state ? rainDrawn(rainOf(state)) : 1) - U.uRain.value) * k;
+  for (const [u, key] of [[U.uMist, 'mist'], [U.uHaze, 'haze']] as const) {
     u.value += (from[key] + (to[key] - from[key]) * s - u.value) * k;
   }
 }
@@ -80,7 +85,7 @@ export class Live {
     const hovered = frame.view.hoveredVehicle ?? null;
     for (const v of state.traffic.vehicles) this.drive(frame, v, hovered === v.id, dt, marks, fx);
     // Voitures gardées, à côté de la planque.
-    state.garage.forEach((g, i) => {
+    state.garage.filter((g) => g.place === 'planque').forEach((g, i) => {
       const slot = this.map.hideout.garageSlots[i];
       if (!slot || vehicleById(state, g.id)) return;
       this.vehicles.push({ id: g.id, model: g.model, x: slot.pos.x, z: slot.pos.z, heading: slot.heading, speed: 0, lights: false, tint: tintHex(g.model, g.tint) });
@@ -89,7 +94,7 @@ export class Live {
       const o = this.parked.find((p) => p.id === hovered);
       if (o) {
         const c = rectCenter(o.rect);
-        this.vehicles.push({ id: -1, model: o.asset, x: c.x, z: c.z, heading: (o.rot * Math.PI) / 2, speed: 0, lights: false, rim: WHITE, ink: 2.6, outlineOnly: true });
+        this.vehicles.push({ id: -1, model: o.asset, x: c.x, z: c.z, heading: (o.rot * Math.PI) / 2, speed: 0, lights: false, rim: WHITE, ink: 1.7, outlineOnly: true });
       }
     }
   }
@@ -124,15 +129,14 @@ export class Live {
     const { state, alpha } = frame, p = shown(v, alpha), [w, h, d] = ASSETS[v.model].size;
     const spec = VEHICLES[v.model], camp = campOf(state, v), wreck = v.mode === 'epave', idle = v.mode === 'gare' || v.mode === 'abandonne';
     const ours = camp === 'equipe' || (camp === null && v.role === 'equipe'), rivals = camp === 'gang';
-    let rim: Rgb | undefined, ink = 2.4;
+    let rim: Rgb | undefined, ink = 1.1;
     if (!wreck) {
-      if (camp && ours) { rim = TEAM; ink = hovered ? 3.2 : 2.4; }
+      if (camp && ours) { rim = CAR; ink = hovered ? 1.8 : 1.1; }
       else if (rivals) rim = RIVAL;
       // Au survol, une voiture que l'on peut prendre.
-      else if (hovered) { rim = WHITE; ink = 2.6; }
-      if (ours || rivals) {
-        marks.add(SHAPE.box, p.x, 0.074, p.z, w + 0.9, d + 0.9, p.heading, ours ? TEAM : RIVAL, camp ? 0.9 : 0.5, camp ? 0.1 : 0.05);
-      }
+      else if (hovered) { rim = WHITE; ink = 1.7; }
+      // Au sol, un filet : une rivale occupée, ou la sienne laissée vide, pour la retrouver. Rien autour de celle qu'il conduit.
+      if (rivals || (ours && !camp)) marks.add(SHAPE.box, p.x, 0.074, p.z, w + 0.5, d + 0.5, p.heading, ours ? TEAM : RIVAL, ours ? 0.4 : 0.6, 0);
     }
     const rear = v.role === 'fourgon_blinde' && state.mission?.containers.some((c) => c.kind === 'caisse_fonds' && Math.hypot(c.cell.cx + 0.5 - p.x, c.cell.cz + 0.5 - p.z) < d / 2 + 3);
     this.vehicles.push({

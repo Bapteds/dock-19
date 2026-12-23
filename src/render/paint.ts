@@ -11,7 +11,7 @@ import type { Library, Part } from './assets';
 /** `Vehicle.tint`, ternes exprès : la voiture volée doit être la seule à attirer l'œil. 0 : couleur du modèle. */
 const TINTS = [undefined, '#6b7078', '#2a3d52', '#5c2a28', '#23262b', '#3a4a40', '#8c8672', '#4a4453'];
 /** Les autres ont une livrée. */
-const PAINTED = new Set<string>(['voiture_a', 'voiture_b', 'voiture_c']);
+const PAINTED = new Set<string>(['voiture_a', 'voiture_b', 'voiture_c', 'voiture_sport', 'voiture_tout_terrain']);
 
 export const tintHex = (model: AssetId, tint: number): string | undefined => (PAINTED.has(model) ? TINTS[tint % TINTS.length] : undefined);
 

@@ -1,14 +1,17 @@
-/** Pas mouillés de l'équipe, calés sur le déplacement réel : ni horloge propre, ni pas en pause ou contre un mur. */
+/** Pas calés sur le déplacement réel : ni horloge propre, ni pas en pause ou contre un mur. L'allure règle le niveau. */
 import type { Frame } from '../app/api';
 import { inRect } from '../core/query';
-import { TICK_DT, type EntityId, type Unit, type Vec2 } from '../core/types';
+import { PLAYER_ID, TICK_DT, type EntityId, type GameState, type Unit, type Vec2 } from '../core/types';
 import type { Engine } from './engine';
+import type { SoundId } from './sounds';
 import type { Space } from './space';
 
-/** Mètres par pas : ceux des animations de marche et de course. */
-const STRIDE_WALK = 0.91;
+/** Mètres par pas : ceux des animations de marche et de course, mêlées entre ces deux vitesses comme dans le rendu. */
+const STRIDE_WALK = 0.915;
 const STRIDE_RUN = 1.24;
-/** Entre la marche (2,6 m/s) et la course (4,9 m/s). */
+const BLEND_FROM = 2.4;
+const BLEND_TO = 4.6;
+/** Entre la marche (2,6 m/s) et la course (4,9 m/s) des hommes. */
 const RUN_SPEED = 3.6;
 const MIN_SPEED = 0.3;
 /** Au-delà, c'est une apparition ou un transport, pas un homme qui court. */
@@ -17,8 +20,31 @@ const MAX_SPEED = 9;
 const HEARD = 3;
 const REACH = 9;
 const SILENT_AT = 24;
+/** Habitants : assez près pour savoir de quelle pièce ils viennent. */
+const RESIDENTS_HEARD = 2;
+const RESIDENT_RANGE = 14;
 
-interface Walker { unit: Unit; speed: number; distance: number }
+type Gait = 'accroupi' | 'marche' | 'course';
+/** Niveau du personnage : c'est l'allure de `player.json`, `noise`, rendue à l'oreille. Mesuré, voir le contrôle hors ligne. */
+const PLAYER_GAIN: Record<Gait, number> = { accroupi: 1.3, marche: 1.6, course: 2.4 };
+const SOUND: Record<'rue' | 'maison', Record<Gait, SoundId>> = {
+  rue: { accroupi: 'pas_discret', marche: 'pas', course: 'pas_course' },
+  maison: { accroupi: 'pas_discret', marche: 'pas_maison', course: 'pas_maison_course' },
+};
+
+interface Walker { unit: Unit; speed: number; distance: number; mine: boolean }
+
+const isPlayer = (unit: Unit) => unit.manId === PLAYER_ID;
+function strideOf(speed: number): number {
+  const t = Math.max(0, Math.min(1, (speed - BLEND_FROM) / (BLEND_TO - BLEND_FROM)));
+  return STRIDE_WALK + (STRIDE_RUN - STRIDE_WALK) * t * t * (3 - 2 * t);
+}
+/** Le personnage court quand le joueur le demande : un blessé qui court reste bruyant, un homme rapide qui marche non. */
+function gaitOf(state: GameState, unit: Unit, speed: number): Gait {
+  if (unit.crouched) return 'accroupi';
+  if (isPlayer(unit) && unit.order === null) return state.player.intent.run && !state.player.intent.aiming ? 'course' : 'marche';
+  return speed > RUN_SPEED ? 'course' : 'marche';
+}
 
 export class Steps {
   /** Part du pas en cours, 0 à 1, par homme. */
@@ -32,30 +58,36 @@ export class Steps {
 
   /** `gameDt` nul en pause. `battle` de 0 à 1 : les pas s'effacent sous la fusillade. */
   update(gameDt: number, frame: Frame, battle: number): void {
-    const { mission, phase } = frame.state;
-    if (phase !== 'mission' || !mission || gameDt <= 0) return;
+    const { state } = frame;
+    const { mission } = state;
+    if (state.phase !== 'mission' || !mission || gameDt <= 0) return;
 
-    const walkers: Walker[] = [];
+    const team: Walker[] = [], residents: Walker[] = [];
     for (const unit of mission.units) {
-      if (unit.faction !== 'equipe' || unit.life !== 'actif' || unit.carriedBy !== null || unit.vehicleId !== null) continue;
+      const mine = unit.faction === 'equipe';
+      if ((!mine && unit.ai?.role !== 'habitant') || unit.life !== 'actif' || unit.carriedBy !== null || unit.vehicleId !== null) continue;
       const speed = Math.hypot(unit.pos.x - unit.prevPos.x, unit.pos.z - unit.prevPos.z) / TICK_DT;
-      if (speed > MIN_SPEED && speed < MAX_SPEED) walkers.push({ unit, speed, distance: this.space.distance(unit.pos) });
+      if (speed <= MIN_SPEED || speed >= MAX_SPEED) continue;
+      const distance = this.space.distance(unit.pos);
+      if (mine) team.push({ unit, speed, distance: isPlayer(unit) ? -1 : distance, mine });
+      else if (distance < RESIDENT_RANGE) residents.push({ unit, speed, distance, mine });
     }
-    walkers.sort((a, b) => a.distance - b.distance);
-
-    walkers.forEach(({ unit, speed }, rank) => {
-      const run = speed > RUN_SPEED;
-      // Premier pas tout de suite, mais décalé d'un homme à l'autre : ils ne marchent pas au pas.
-      const before = this.phases.get(unit.id) ?? 0.5 + ((unit.id * 0.37) % 0.5);
-      const phase = before + (speed * gameDt) / (run ? STRIDE_RUN : STRIDE_WALK);
-      this.phases.set(unit.id, phase % 1);
-      if (phase < 1 || rank >= HEARD) return;
-      this.play(frame, unit, run, rank, battle);
-    });
+    for (const list of [team, residents]) {
+      list.sort((a, b) => a.distance - b.distance);
+      const heard = list === team ? HEARD : RESIDENTS_HEARD;
+      list.forEach((walker, rank) => {
+        const { unit, speed } = walker;
+        // Premier pas tout de suite, mais décalé d'un homme à l'autre : ils ne marchent pas au pas.
+        const before = this.phases.get(unit.id) ?? 0.5 + ((unit.id * 0.37) % 0.5);
+        const phase = before + (speed * gameDt) / strideOf(speed);
+        this.phases.set(unit.id, phase % 1);
+        if (phase >= 1 && rank < heard) this.play(frame, walker, rank, battle);
+      });
+    }
   }
 
-  private play(frame: Frame, unit: Unit, run: boolean, rank: number, battle: number): void {
-    const { alpha, map } = frame;
+  private play(frame: Frame, { unit, speed, mine }: Walker, rank: number, battle: number): void {
+    const { alpha, map, state } = frame;
     const pos: Vec2 = {
       x: unit.prevPos.x + (unit.pos.x - unit.prevPos.x) * alpha,
       z: unit.prevPos.z + (unit.pos.z - unit.prevPos.z) * alpha,
@@ -64,10 +96,13 @@ export class Steps {
     if (near <= 0) return;
     const at = this.space.place(pos, REACH);
     at.gain *= Math.min(1, near * 2);
+    const gait = gaitOf(state, unit, speed);
+    const home = this.space.indoors(pos);
     const dry = inRect(pos, map.hideout.interior) || inRect(pos, map.heist.interior);
-    this.engine.play(run ? 'pas_course' : 'pas', {
+    const gain = !mine ? 0.9 : isPlayer(unit) ? PLAYER_GAIN[gait] : rank === 0 ? 1 : 0.65;
+    this.engine.play(SOUND[home ? 'maison' : 'rue'][gait], {
       at,
-      gain: (rank === 0 ? 1 : 0.65) * (unit.crouched ? 0.5 : 1) * (1 - 0.6 * battle),
+      gain: gain * (1 - 0.6 * battle),
       // Chacun son poids ; sur un sol sec, il ne reste que le talon.
       pitch: 1 + ((unit.id * 7) % 5 - 2) * 0.035,
       cutoff: dry ? 1300 : 20000,

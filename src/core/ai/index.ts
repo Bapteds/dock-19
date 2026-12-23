@@ -3,6 +3,8 @@ import { AI, COMBAT, TRAFFIC } from '../../data';
 import { weatherMult } from '../city';
 import { distance, isActive } from '../query';
 import { TICK_DT, type AiRole, type AiState, type SimContext, type StreetId, type Vec2 } from '../types';
+import { recognition } from '../npc';
+import { bossOfTeam, isArresting, restrain, stepArrest, thinkArrest, yielding } from './arrest';
 import { stepCivilians, thinkCivil } from './civil';
 import {
   LOOK_TICKS, MAX_THINKS, type AiUnit, type Brain, getPoint, hold, inFire, inTown, isStuck, knownThreats, randomSpot, act,
@@ -12,8 +14,8 @@ import { stepAside, thinkAboard } from './drive';
 import { readFeuds, stepFeuds } from './feud';
 import { thinkFlee } from './flee';
 import { stepMorale, stepTown, thinkGang } from './gang';
-import { listen, look, pending, receiveAlert } from './perception';
-import { stepSquad } from './squad';
+import { alarm, listen, look, pending, receiveAlert } from './perception';
+import { followers, stepSquad } from './squad';
 import { thinkPolice } from './police';
 
 /** Hors de la zone proche, un homme au calme réfléchit d'autant moins souvent. Réglages de structure. */
@@ -44,12 +46,15 @@ export function stepAi(ctx: SimContext): void {
   if (!mission || mission.outcome) return;
   const active = mission.units.filter(isActive);
   const byId = new Map(mission.units.map((u) => [u.id, u]));
+  const boss = bossOfTeam(mission);
   const b: Brain = {
     ctx, mission, now: time.now, active, byId,
     sight: weatherMult(ctx.state, 'sightMult'), noise: weatherMult(ctx.state, 'noiseMult'),
     feuds: readFeuds(ctx, byId),
     units: active.filter((u): u is AiUnit => u.ai !== null && u.faction !== 'equipe' && u.ai.role !== 'habitant'),
+    boss, friends: boss ? followers(ctx.state, mission) : [], yields: boss !== null && yielding(ctx.state, boss), known: 0,
   };
+  if (boss && b.units.some((u) => u.faction === 'police')) b.known = recognition(ctx.state);
 
   listen(b);
   stepMorale(b);
@@ -62,6 +67,8 @@ export function stepAi(ctx: SimContext): void {
     if ((time.tick + u.id) % LOOK_TICKS === 0) look(b, u);
   }
 
+  if (boss) stepArrest(b, (u, delay) => alarm(b, u, delay));
+
   // Les plus en retard d'abord : personne n'est oublié quand le budget du pas est atteint.
   const ready = b.units.filter((u) => u.ai.nextThinkTick <= time.tick)
     .sort((p, q) => p.ai.nextThinkTick - q.ai.nextThinkTick || p.id - q.id);
@@ -72,6 +79,7 @@ export function stepAi(ctx: SimContext): void {
 
   stepAside(b);
   stepSquad(ctx);
+  restrain(b);
 
   // Sans ordre, `combat` tire de sa propre initiative : un homme qui n'a rien vu doit attendre.
   for (const u of b.units) if (u.order === null && u.ai.mode !== 'combat') hold(b, u);
@@ -97,6 +105,10 @@ function think(b: Brain, u: AiUnit): void {
       setTask(u, 'degage');
       return;
     }
+  }
+  if (isArresting(u) && ai.mode !== 'fuite') {
+    thinkArrest(b, u);
+    return;
   }
   if (ai.mode === 'fuite') {
     thinkFlee(b, u, knownThreats(b, u).map((t) => t.pos));

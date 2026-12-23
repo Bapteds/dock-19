@@ -36,15 +36,16 @@ export class Post {
         gl_FragColor = vec4(c * .82 + texture2D(add, vUv).rgb, 1.); }`,
     });
     this.final = new ShaderMaterial({
-      ...flat, uniforms: { tex: { value: null }, bloom: { value: null }, glow: { value: 0.3 }, uTime: U.uTime }, vertexShader: VERT,
-      fragmentShader: `uniform sampler2D tex, bloom; uniform float glow, uTime; varying vec2 vUv;
+      ...flat, uniforms: { tex: { value: null }, bloom: { value: null }, glow: { value: 0.3 }, uTime: U.uTime, uDay: U.uDay }, vertexShader: VERT,
+      fragmentShader: `uniform sampler2D tex, bloom; uniform float glow, uTime, uDay; varying vec2 vUv;
       float h(vec2 p) { return fract(sin(dot(p, vec2(12.98, 78.23))) * 43758.5); }
       void main() {
         // Alpha 0 sur les hommes : la lueur des néons voisins ne délave pas leur contour.
         vec4 s = texture2D(tex, vUv);
         vec3 c = s.rgb + texture2D(bloom, vUv).rgb * glow * mix(.15, 1., clamp(s.a, 0., 1.));
         vec2 q = vUv - .5; c *= 1. - dot(q, q) * .62;
-        c *= 1.3;
+        // Le jour, l'œil est plus ouvert : le milieu de journée ne ressemble à aucune heure de nuit.
+        c *= 1.3 + .5 * uDay;
         c = c * (2.35 * c + .06) / (c * (2.2 * c + .60) + .12);
         float l = dot(c, vec3(.3, .59, .11));
         c = mix(vec3(l), c, 1.12);

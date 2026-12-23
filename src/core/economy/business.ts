@@ -8,6 +8,7 @@ import {
   type SimContext, type StreetId,
 } from '../types';
 import { CITY } from '../world/city';
+import { creditDirty, isFrozen } from './finance';
 import { credit, gain, RESOURCE_KEYS, scaleCost, scaleResources } from './resources';
 
 /** Production nue, sans le bureau. Ce qui tombe vraiment : `businessIncome`. */
@@ -66,7 +67,7 @@ export function roomUpgradeCost(state: GameState, roomId: RoomId): Cost | null {
 function store(state: GameState, id: BusinessId, minutes: number, capMinutes: number): Resources {
   const added = noCost();
   const business = state.businesses[id];
-  if (business.level === 0 || business.streetId === null || state.streets[business.streetId].owner !== 'joueur') {
+  if (business.level === 0 || business.streetId === null || state.streets[business.streetId].owner !== 'joueur' || isFrozen(state, id)) {
     return added;
   }
   const output = businessIncome(state, id);
@@ -77,8 +78,8 @@ function store(state: GameState, id: BusinessId, minutes: number, capMinutes: nu
   }
   return added;
 }
-/** Rues tenues et commerçants : versés directement, sans récolte. */
-function directIncome(state: GameState, minutes: number): Resources {
+/** Rues tenues et commerçants : versés directement, sans récolte. L'argent du racket est sale. Rend le total. */
+function payDirectIncome(state: GameState, minutes: number): Resources {
   const total = noCost();
   for (const id of STREET_IDS) {
     if (state.streets[id].owner !== 'joueur') continue;
@@ -86,14 +87,18 @@ function directIncome(state: GameState, minutes: number): Resources {
     total.money += money * minutes;
     total.influence += influence * minutes;
   }
-  for (const id of SHOP_IDS) if (state.shops[id].status === 'protege') total.money += shopIncome(state, id) * minutes;
+  credit(state, total);
+  let racket = 0;
+  for (const id of SHOP_IDS) if (state.shops[id].status === 'protege') racket += shopIncome(state, id) * minutes;
+  creditDirty(state, racket);
+  total.money += racket;
   return total;
 }
 
 export function stepProduction(ctx: SimContext): void {
   const minutes = ctx.dt / 60;
   for (const id of BUSINESS_IDS) store(ctx.state, id, minutes, BUSINESS.types[id].storageMinutes);
-  credit(ctx.state, directIncome(ctx.state, minutes));
+  payDirectIncome(ctx.state, minutes);
 }
 
 /** Les business remplissent leur stock (à récolter), les rues et les commerçants versent directement. */
@@ -103,8 +108,7 @@ export function applyOffline(state: GameState, seconds: number): OfflineReport {
   const minutes = (counted / 60) * ECONOMY.offline.rate;
   const capMinutes = (maxSeconds / 60) * ECONOMY.offline.rate;
   // Les commerçants paient, sans appeler : leurs échéances suivent `time.now`, qui n'avance pas hors ligne.
-  const gained = directIncome(state, minutes);
-  credit(state, gained);
+  const gained = payDirectIncome(state, minutes);
   for (const id of BUSINESS_IDS) {
     const added = store(state, id, minutes, Math.max(capMinutes, BUSINESS.types[id].storageMinutes));
     for (const key of RESOURCE_KEYS) gained[key] += added[key];
@@ -114,7 +118,7 @@ export function applyOffline(state: GameState, seconds: number): OfflineReport {
 
 /** Il y a au moins une unité entière à prendre. */
 export function canCollect(state: GameState, id: BusinessId): boolean {
-  return RESOURCE_KEYS.some((key) => state.businesses[id].stored[key] >= 1);
+  return !isFrozen(state, id) && RESOURCE_KEYS.some((key) => state.businesses[id].stored[key] >= 1);
 }
 export function collect(ctx: SimContext, id: BusinessId): void {
   const business = ctx.state.businesses[id];

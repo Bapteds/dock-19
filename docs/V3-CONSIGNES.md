@@ -85,6 +85,25 @@ Branche ce qui manque, joue une sortie complète (à pied, tir, mêlée, voiture
 
 ## Vague 3 : tout le reste
 
+### Règles communes de la vague 3
+- Tous les agents travaillent en même temps dans le même dossier. N'écrire que dans ses dossiers (table plus haut). Relire un fichier d'un autre juste avant de s'appuyer dessus : il a pu changer.
+- `npx tsc --noEmit` une fois à la fin, en ne corrigeant que ses propres dossiers. Pas de `npm run check`, pas de `npm install`, aucun commit, aucun déploiement, `V3_OPEN` reste `false`.
+- Pour essayer avec `V3_OPEN` à `true` : passer par une copie dans son dossier temporaire, jamais dans le projet.
+- La machine est partagée : un seul Chrome et un seul serveur par agent, sur un port libre à soi (pas 5173, 5183 ni 5191). Fermer ses propres processus par leur numéro, jamais par un filtre de nom : d'autres projets tournent.
+- Un script de mesure ou de contrôle finit en une minute environ, sauf si un résultat fiable demande plus. Des vérifications indépendantes se lancent ensemble, sans saturer la machine. Ne sauter aucune vérification pour autant.
+- Le dossier temporaire est partagé : chaque agent travaille dans un sous-dossier à son nom, copies du projet comprises.
+- Ne jamais effacer un fichier qu'on n'a pas créé sans l'avoir lu ; dans le doute, le signaler.
+- Violence sobre, aucun enfant. Crochetage abstrait, blanchiment en simple curseur, sans méthode réelle. La partie 10 de GDD-V3 est pour la V4 : ne rien en commencer.
+
+### Refonte du HUD (demande de Baptiste)
+« Je n'aime pas et je trouve tout trop gros. » Modèle : `docs/art/v3/hud/C.png`, dessiné par Codex, à réduire encore.
+- En ville, au plus 5 % de l'écran à 1440 × 900, centre vide. Textes de 11 à 13 px, 15 px au plus pour un chiffre clé. Aucun grand panneau : texte posé sur l'image, ombre douce, léger dégradé dans les coins.
+- Ivoire et laiton discret. Vert = équipe et vie, bleu = police, ambre = argent sale, vert pâle = argent propre.
+- Bas gauche : anneau de vie de 44 px autour du portrait, arme et cartouches, argent sale et propre, hommes en anneaux de 20 px. Bas droite : mini-carte ronde de 130 px. Haut droite : heure et trois crans de police.
+- Ce qui ne sert pas maintenant disparaît : emplacements d'arme montrés 2 s au changement, recherche seulement si elle existe, conseils courts et effacés seuls. L'action [E] s'affiche près du personnage.
+- Même style et même réduction pour la planque, la carte, les menus, le bilan et les étiquettes posées sur la ville. Un réglage « Taille de l'interface » (petite par défaut, moyenne, grande).
+
+
 ### dev-joueur
 - `wear` (en ville : refus `en_vue` si `npc.isWatched`), `drop_good`, `carry_body`, `drop_body`, `trunk_body` par `npc.placeBody` ; `player_caught` lu dans `ctx.lastEvents` : `status` `arrete`, jeu en attente du choix ; `surrender`.
 - `choose_sentence` : `avocat` paie en argent propre par `economy.payFrom(…, 'propre')`, `peine` met `prison` jusqu'à `until`. Les deux finissent par `world.endOuting(ctx)`, `status` posé avant : `settlePlayer` ne doit alors pas mettre `hopital`. Loyauté perdue pendant la peine : `economy` lit `player_status`.

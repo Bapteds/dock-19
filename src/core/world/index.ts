@@ -1,7 +1,7 @@
 /** Propriétaire : dev-monde. Signatures fixées par docs/ARCHITECTURE.md. */
 import { POLICE, STREETS } from '../../data';
-import { spend } from '../economy';
-import { canAfford, noCost } from '../query';
+import { canPay, spend } from '../economy';
+import { noCost } from '../query';
 import { DISTRICT_IDS, SHOP_IDS, SITE_IDS, STREET_IDS, type Cost, type GameState, type MapDef, type RejectReason, type SimContext, type WorldCommand } from '../types';
 import { CITY } from './city';
 import { checkExtract, checkStart, extract, startMission, stepMission, stepStreets } from './missions';
@@ -9,6 +9,8 @@ import { DISTRICT_PLAN } from './plan';
 import { addHeat, stepHeat } from './police';
 import { stepShops } from './shops';
 import { stepHomes } from './home';
+import { stepRacketeering } from './racket';
+import { stepRemoteResults } from './remote';
 import { stepClashes } from './turf';
 import { applyActionCommand, checkActionCommand } from './actions';
 import { applySortieCommand, checkSortieCommand } from './sortie';
@@ -29,9 +31,11 @@ export { checkOnSite, placesOf } from './sortie';
 /** V3. Sortie du personnage, pour `player`. */
 export { checkOuting, startOuting } from './sortie';
 /** V3. Cambriolages et intérieurs. `interiorOf` et `needleAt` : aussi pour le rendu, `npc` et l'interface. */
-export { applyHomeCommand, checkHomeCommand, homeById, homeInteractions, interiorOf, needleAt, newHomes } from './home';
-/** V3. Racket suivi. */
-export { applyShakedown, checkShakedown } from './racket';
+export { applyHomeCommand, checkHomeCommand, homeById, homeFacts, homeInteractions, interiorOf, needleAt, newHomes, type HomeFacts } from './home';
+/** V3. Missions à distance, pour `combat/remote` et l'interface : lieu, nom, places de départ en temps réel. */
+export { remotePlace, remoteSpots, type RemotePlace } from './remote';
+/** V3. Racket suivi. `fairDues` : la somme juste, pour l'interface aussi. */
+export { applyShakedown, checkShakedown, fairDues } from './racket';
 
 export function getMap(): MapDef {
   return CITY;
@@ -55,8 +59,11 @@ export function stepWorld(ctx: SimContext): void {
   const events = ctx.events.slice();
   stepHeat(ctx, events);
   stepClashes(ctx);
+  // Avant les rues : une défense réussie reprogramme l'assaut avant que son heure ne passe.
+  stepRemoteResults(ctx);
   stepStreets(ctx);
   stepShops(ctx);
+  stepRacketeering(ctx);
   stepHomes(ctx);
   stepMission(ctx, events);
 }
@@ -101,7 +108,8 @@ export function checkWorldCommand(state: GameState, command: WorldCommand): Reje
       if (!state.unlocks.includes('pot_de_vin')) return 'verrouille';
       if (state.police.heat <= 0) return 'inutile';
       const cost: Cost = { ...noCost(), money: bribeCost(state) };
-      return canAfford(state, cost) ? null : 'trop_cher';
+      // Même bourse que `spend` : l'argent sale passe aussi.
+      return canPay(state, cost, 'libre') ? null : 'trop_cher';
     }
     case 'racket':
     case 'start_delivery':

@@ -6,7 +6,7 @@
 import { TICK_DT, type GameState, type MapDef, type PlayerIntent, type Pose, type Vec2 } from '../types';
 import { angleDelta } from '../query';
 import { isWalkable } from '../world';
-import { carsAround, isDirect, movePlayer, playerSpeed, playerUnit, type PlayerBody } from './move';
+import { carsAround, intentOf, isDirect, movePlayer, playerSpeed, playerUnit, type PlayerBody } from './move';
 
 /** Temps d'effacement d'une correction, en secondes, et saut au-delà duquel on affiche tout de suite la vraie place. */
 const SETTLE = 0.05;
@@ -34,10 +34,11 @@ export function createPredictor(): Predictor {
         return body;
       };
       const direct = isDirect(state, unit);
-      const speed = playerSpeed(unit, player.intent, player.bodyId !== null);
+      const intent = intentOf(player);
+      const speed = playerSpeed(unit, intent, player.bodyId !== null);
       const base: PlayerBody = { pos: unit.pos, velocity: player.velocity, heading: unit.heading };
       const lead = alpha * TICK_DT;
-      const shown = direct ? run(base, player.intent, speed, lead) : {
+      const shown = direct ? run(base, intent, speed, lead) : {
         // Ordre ou véhicule : comme les autres unités.
         pos: { x: unit.prevPos.x + (unit.pos.x - unit.prevPos.x) * alpha, z: unit.prevPos.z + (unit.pos.z - unit.prevPos.z) * alpha },
         heading: unit.prevHeading + angleDelta(unit.prevHeading, unit.heading) * alpha, velocity: { ...player.velocity },
@@ -63,7 +64,7 @@ export function createPredictor(): Predictor {
       offset.z *= keep;
 
       last = {
-        unitId: unit.id, tick: time.tick, speed, direct, intent: player.intent,
+        unitId: unit.id, tick: time.tick, speed, direct, intent,
         body: { pos: { ...unit.pos }, velocity: { ...player.velocity }, heading: unit.heading },
       };
       return { pos: { x: shown.pos.x + offset.x, z: shown.pos.z + offset.z }, heading: shown.heading, velocity: shown.velocity };

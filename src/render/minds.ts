@@ -1,0 +1,233 @@
+/**
+ * Ce que voient et entendent les habitants : champ de vision coupé par les murs, icône au-dessus de la tête, cercles de
+ * bruit. Le texte des répliques est à l'interface. Deux appels de dessin en tout.
+ */
+import { BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, DynamicDrawUsage, Group, Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace, Vector3 } from 'three';
+import type { Frame } from '../app/api';
+import { sightTo } from '../core/npc/senses';
+import { homeById, stopsShot } from '../core/world';
+import type { CellRect, EntityId, GameEvent, MapDef, Mind, Unit, Vec2 } from '../core/types';
+import { inRect, rectCenter } from '../core/query';
+import { NPC } from '../data';
+import { InstanceBuffer } from './instances';
+import { SHAPE, type Marks, type Rgb } from './marks';
+import { COMMON_GLSL, U } from './shared';
+
+const CALM: Rgb = [0.62, 0.74, 0.9], WARY: Rgb = [1, 0.66, 0.16], ALERT: Rgb = [1, 0.2, 0.13], YIELD: Rgb = [0.8, 0.86, 0.9], SLEEP: Rgb = [0.5, 0.62, 0.82];
+const COLOR: Record<Mind['mode'], Rgb> = { calme: CALM, mefiant: WARY, alerte: ALERT };
+
+/** Dessins de l'atlas, dans l'ordre des cases. */
+const GLYPHS = ['doute', 'alerte', 'dort', 'appelle', 'obeit', 'frappe', 'fuit', 'cache', 'maison'] as const;
+type Glyph = (typeof GLYPHS)[number];
+const CELL = 64;
+
+function atlas(): CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = CELL * GLYPHS.length; canvas.height = CELL;
+  const c = canvas.getContext('2d')!;
+  c.lineCap = c.lineJoin = 'round';
+  const lines = (...paths: number[][]) => () => {
+    for (const p of paths) { c.beginPath(); c.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) c.lineTo(p[i], p[i + 1]); c.stroke(); }
+  };
+  const draw: Record<Glyph, () => void> = {
+    doute: () => { c.beginPath(); c.arc(32, 22, 10, Math.PI * 1.05, Math.PI * 2.3); c.quadraticCurveTo(32, 33, 32, 40); c.stroke(); lines([32, 52, 32, 52.1])(); },
+    alerte: lines([32, 12, 32, 38], [32, 52, 32, 52.1]),
+    dort: lines([20, 18, 44, 18, 20, 46, 44, 46]),
+    appelle: () => { c.beginPath(); c.arc(46, 18, 32, Math.PI * 0.62, Math.PI * 0.98); c.stroke(); lines([14, 14, 22, 22], [36, 46, 46, 50], [15, 19, 21, 25], [36, 50, 42, 53])(); },
+    obeit: () => { lines([18, 12, 18, 54])(); c.beginPath(); c.moveTo(18, 14); c.lineTo(48, 18); c.lineTo(42, 27); c.lineTo(48, 36); c.lineTo(18, 34); c.closePath(); c.stroke(); c.fillStyle = c.strokeStyle; c.fill(); },
+    frappe: lines([16, 16, 48, 48], [48, 16, 16, 48]),
+    fuit: lines([16, 16, 32, 32, 16, 48], [34, 16, 50, 32, 34, 48]),
+    maison: lines([12, 32, 32, 13, 52, 32], [19, 29, 19, 51, 45, 51, 45, 29], [32, 51, 32, 40]),
+    cache: () => { c.beginPath(); c.ellipse(32, 32, 20, 12, 0, 0, 7); c.stroke(); lines([32, 32, 32, 32.1], [16, 50, 48, 14])(); },
+  };
+  GLYPHS.forEach((id, i) => {
+    c.save();
+    c.translate(i * CELL, 0);
+    // Un cerne sombre d'abord : lisible sur un néon comme sur un mur clair.
+    c.strokeStyle = 'rgba(6,9,15,.8)'; c.lineWidth = 15; draw[id]();
+    c.strokeStyle = '#fff'; c.lineWidth = 6.5; draw[id]();
+    c.restore();
+  });
+  const t = new CanvasTexture(canvas);
+  t.colorSpace = SRGBColorSpace;
+  t.anisotropy = 4;
+  return t;
+}
+
+const CONES = 10, RAYS = 44, STEP = 0.25;
+/** Un champ de vision ne se montre que près du personnage. */
+const NEAR = 20;
+const NOISE_TIME = 0.75;
+
+interface Noise { x: number; z: number; radius: number; t: number; color: Rgb; strong: number }
+
+export class Minds {
+  readonly group = new Group();
+  private texture = atlas();
+  private icons: InstanceBuffer;
+  private iconMaterial: ShaderMaterial;
+  private coneMaterial: ShaderMaterial;
+  private cones: Mesh<BufferGeometry, ShaderMaterial>;
+  private uRight = { value: new Vector3() };
+  private uUp = { value: new Vector3() };
+  private noises: Noise[] = [];
+  /** Sursaut de l'icône quand l'état change. */
+  private pops = new Map<EntityId, number>();
+
+  constructor(private map: MapDef) {
+    this.iconMaterial = new ShaderMaterial({
+      uniforms: { ...U, uRight: this.uRight, uUp: this.uUp, uAtlas: { value: this.texture } }, transparent: true, depthTest: false, depthWrite: false,
+      vertexShader: `${COMMON_GLSL} attribute vec4 iAt; attribute vec4 iCol; attribute vec2 iWhat; uniform vec3 uRight, uUp; varying vec2 vQ; varying vec4 vC; varying vec2 vK;
+      void main() { vQ = position.xy * 2.; vC = iCol; vK = iWhat; float s = iAt.w * uPx;
+        gl_Position = projectionMatrix * viewMatrix * vec4(iAt.xyz + (uRight * position.x + uUp * (position.y + .5)) * s, 1.); }`,
+      // Glyphe au centre ; autour, un arc fin : le doute qui monte ou l'appel qui avance.
+      fragmentShader: `uniform sampler2D uAtlas; varying vec2 vQ; varying vec4 vC; varying vec2 vK;
+      void main() {
+        vec2 q = vQ / .66 * .5 + .5; vec4 g = vec4(0.);
+        if (q.x > 0. && q.y > 0. && q.x < 1. && q.y < 1.) g = texture2D(uAtlas, vec2((vK.x + q.x) / ${GLYPHS.length}., q.y));
+        vec3 col = vC.rgb * g.rgb; float a = g.a, d = length(vQ), w = fwidth(d);
+        if (vK.y >= 0.) {
+          float band = smoothstep(.09 + w, .09, abs(d - .86)), ink = smoothstep(.045 + w, .045, abs(d - .86));
+          float on = step(fract(atan(vQ.x, vQ.y) / 6.28318 + 1.), vK.y);
+          col = mix(col, vC.rgb * ink * mix(.25, 1., on), band); a = max(a, band * mix(.45, .95, on));
+        }
+        a *= vC.a; if (a < .01) discard;
+        gl_FragColor = vec4(col, a);
+      }`,
+    });
+    this.icons = new InstanceBuffer(new PlaneGeometry(1, 1), this.iconMaterial, 48, { iAt: 4, iCol: 4, iWhat: 2 });
+    this.icons.mesh.renderOrder = 9.5;
+
+    this.coneMaterial = new ShaderMaterial({
+      uniforms: U, transparent: true, depthWrite: false, side: DoubleSide,
+      vertexShader: 'attribute vec4 aTone; attribute vec2 aAt; varying vec4 vC; varying vec2 vA; void main() { vC = aTone; vA = aAt; gl_Position = projectionMatrix * viewMatrix * vec4(position, 1.); }',
+      // `vA` : distance à l'œil puis écart à l'axe, de 0 à 1.
+      fragmentShader: `varying vec4 vC; varying vec2 vA;
+      void main() { float far = 1. - vA.x, side = abs(vA.y), w = fwidth(vA.y);
+        float a = .13 * pow(max(far, 0.), .9) + .4 * smoothstep(1. - w * 2.2, 1. - w * .6, side) * far;
+        gl_FragColor = vec4(vC.rgb, a * vC.a); }`,
+    });
+    const g = new BufferGeometry(), n = CONES * (RAYS + 1) * 2;
+    for (const [name, size] of [['position', 3], ['aTone', 4], ['aAt', 2]] as const) g.setAttribute(name, new BufferAttribute(new Float32Array(n * size), size).setUsage(DynamicDrawUsage));
+    const index: number[] = [];
+    for (let k = 0; k < CONES; k++) for (let i = 0; i < RAYS; i++) { const o = (k * (RAYS + 1) + i) * 2; index.push(o, o + 1, o + 3, o, o + 3, o + 2); }
+    g.setIndex(index);
+    this.cones = new Mesh(g, this.coneMaterial);
+    this.cones.frustumCulled = false;
+    this.cones.renderOrder = 1.9;
+    this.group.add(this.icons.mesh, this.cones);
+  }
+
+  /** Repère flottant, valable une image. */
+  icon(glyph: Glyph, x: number, y: number, z: number, px: number, c: Rgb, a: number): void {
+    this.extra.push([x, y, z, px, c[0], c[1], c[2], a, GLYPHS.indexOf(glyph), -1]);
+  }
+  private extra: number[][] = [];
+
+  clear(): void { this.noises = []; this.pops.clear(); }
+
+  react(event: GameEvent, frame: Frame): void {
+    if (event.type === 'mind_changed' && event.mode !== 'calme') this.pops.set(event.unitId, 1);
+    if (event.type !== 'noise_made' || event.radius < 0.5) return;
+    const { state } = frame, unit = state.mission?.units.find((u) => u.id === event.unitId);
+    if (event.cause === 'pas') {
+      // Les pas ne se montrent que si quelqu'un peut les entendre.
+      if (unit?.faction !== 'equipe') return;
+      const heard = state.mission!.units.some((u) => state.npc.minds[u.id] && u.life === 'actif' && Math.hypot(u.pos.x - event.pos.x, u.pos.z - event.pos.z) < event.radius + 8);
+      if (!heard && !state.homes.active) return;
+    }
+    if (this.noises.length > 14) this.noises.shift();
+    const theirs = event.cause === 'cri' && unit?.faction !== 'equipe';
+    this.noises.push({ x: event.pos.x, z: event.pos.z, radius: event.radius, t: 0, color: theirs ? ALERT : [0.86, 0.84, 0.76], strong: event.cause === 'pas' ? 0.3 : 0.8 });
+  }
+
+  /** `place` : où l'unité est dessinée. `lying` : elle est couchée, l'icône descend. */
+  update(frame: Frame | null, dt: number, right: Vector3, up: Vector3, hero: (Vec2 & { crouch: number }) | null, place: (u: Unit) => { x: number; z: number; heading: number; lying?: unknown }, marks: Marks): void {
+    this.uRight.value.copy(right); this.uUp.value.copy(up);
+    this.icons.begin();
+    for (const e of this.extra) this.icons.push(...e);
+    this.extra.length = 0;
+    let cones = 0;
+    const mission = frame?.state.mission;
+    if (frame && mission) {
+      const { minds } = frame.state.npc, { now } = frame.state.time, def = homeById(this.map, frame.state.homes.active?.homeId ?? null);
+      // Jusqu'où l'on verrait le personnage, là où il est : la nuit et l'ombre raccourcissent les cônes.
+      const home = frame.state.homes.active?.enteredBy ? def : null, indoor = !!hero && !!home && inRect(hero, home.interior);
+      const low = !!hero && hero.crouch > 0.5, sight = (p: Vec2, inside: boolean) => sightTo(frame.state, this.map, p, low, inside);
+      // Dans la maison et dehors : la lumière n'y est pas la même, un cône s'arrête plus tôt dans la rue noire.
+      const out = !hero ? 0 : indoor ? sight(home!.doorOutside, true) : sight(hero, false), inside = !hero || !home ? 0 : sight(indoor ? hero : rectCenter(home.interior), true);
+      for (const u of mission.units) {
+        const mind = minds[u.id];
+        if (!mind || !u.visible || u.life !== 'actif' || u.vehicleId !== null) continue;
+        const p = place(u), pop = this.pops.get(u.id) ?? 0;
+        if (pop > 0) this.pops.set(u.id, Math.max(0, pop - dt * 3));
+        const [glyph, color, fill] = this.look(mind, now);
+        if (glyph) {
+          const calm = glyph === 'dort' ? 0.55 + 0.25 * Math.sin(U.uTime.value * 1.8 + u.id) : 1;
+          // Couché, il a les pieds à son point d'attache et la tête derrière.
+          const back = p.lying ? 1.5 : 0;
+          this.icons.push(p.x - Math.sin(p.heading) * back, p.lying ? 1 : u.crouched || glyph === 'cache' ? 1.55 : glyph === 'obeit' ? 2.3 : 2.05, p.z - Math.cos(p.heading) * back, (glyph === 'dort' ? 22 : 26) * (1 + 0.45 * pop * pop), color[0], color[1], color[2], calm, GLYPHS.indexOf(glyph), fill);
+        }
+        const looking = !mind.asleep && mind.reaction !== 'obeir' && mind.reaction !== 'faire_semblant' && mind.reaction !== 'se_cacher';
+        if (looking && cones < CONES && hero && Math.hypot(hero.x - p.x, hero.z - p.z) < NEAR) this.cone(cones++, frame, { x: p.x, z: p.z, heading: u.heading }, home?.interior ?? null, inside, out, COLOR[mind.mode], mind.mode === 'calme' ? 0.55 : 0.9);
+      }
+    }
+    this.icons.end();
+    this.cones.visible = cones > 0;
+    if (cones) {
+      this.cones.geometry.setDrawRange(0, cones * RAYS * 6);
+      for (const a of Object.values(this.cones.geometry.attributes) as BufferAttribute[]) a.needsUpdate = true;
+    }
+    for (const n of this.noises) {
+      n.t += dt / NOISE_TIME;
+      const k = 1 - (1 - Math.min(1, n.t)) ** 3, size = n.radius * 2 * (0.25 + 0.75 * k);
+      if (n.t < 1) marks.add(SHAPE.ring, n.x, 0.082, n.z, size, size, 0, n.color, n.strong * (1 - n.t * n.t), 0);
+    }
+    if (this.noises.length && this.noises[0].t >= 1) this.noises = this.noises.filter((n) => n.t < 1);
+  }
+
+  private look(mind: Mind, now: number): [Glyph | null, Rgb, number] {
+    if (mind.asleep) return ['dort', SLEEP, -1];
+    if (mind.call) return ['appelle', ALERT, Math.min(1, Math.max(0, (now - mind.call.startedAt) / Math.max(0.1, mind.call.endsAt - mind.call.startedAt)))];
+    const doubt = Math.min(1, mind.suspicion / NPC.suspicion.alerteAt);
+    if (mind.mode === 'mefiant') return ['doute', WARY, doubt];
+    // Encore calme, mais quelque chose l'intrigue : le doute se remplit avant qu'il ne bouge.
+    if (mind.mode === 'calme') return mind.suspicion > 4 ? ['doute', CALM, doubt] : [null, CALM, -1];
+    switch (mind.reaction) {
+      // Il fait semblant : le joueur voit la même chose, à lui de rester sur ses gardes.
+      case 'obeir': case 'faire_semblant': return ['obeit', YIELD, mind.demand ? mind.demand.progress : -1];
+      case 'se_battre': return ['frappe', ALERT, -1];
+      case 'fuir': return ['fuit', ALERT, -1];
+      case 'se_cacher': return ['cache', WARY, -1];
+      default: return ['alerte', ALERT, -1];
+    }
+  }
+
+  private cone(slot: number, { state }: Frame, eye: { x: number; z: number; heading: number }, home: CellRect | null, inside: number, out: number, c: Rgb, a: number): void {
+    const g = this.cones.geometry.attributes, pos = g.position.array as Float32Array, tone = g.aTone.array as Float32Array, at = g.aAt.array as Float32Array;
+    const half = (NPC.vision.angleDeg * Math.PI) / 360, cell = { cx: 0, cz: 0 }, reach = Math.max(inside, out);
+    for (let i = 0; i <= RAYS; i++) {
+      const off = (i / RAYS) * 2 - 1, angle = eye.heading + off * half, dx = Math.sin(angle), dz = Math.cos(angle);
+      let d = 0.4;
+      for (; d < reach; d += STEP) {
+        cell.cx = Math.floor(eye.x + dx * d); cell.cz = Math.floor(eye.z + dz * d);
+        if (d > (home && inRect({ x: cell.cx + 0.5, z: cell.cz + 0.5 }, home) ? inside : out) || stopsShot(state, this.map, cell)) break;
+      }
+      d = Math.min(d, reach);
+      const o = (slot * (RAYS + 1) + i) * 2;
+      for (const [k, r] of [[0, 0.3], [1, d]]) {
+        pos.set([eye.x + dx * r, 0.052, eye.z + dz * r], (o + k) * 3);
+        tone.set([c[0], c[1], c[2], a], (o + k) * 4);
+        at.set([r / reach, off], (o + k) * 2);
+      }
+    }
+  }
+
+  dispose(): void {
+    this.icons.dispose();
+    this.cones.geometry.dispose();
+    this.iconMaterial.dispose();
+    this.coneMaterial.dispose();
+    this.texture.dispose();
+  }
+}

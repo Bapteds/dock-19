@@ -552,8 +552,9 @@ export interface ServiceDef {
 export type PlayerCommand =
   /** À envoyer quand il change : touches tout de suite, visée au plus une fois par image. */
   | { type: 'player_intent'; intent: PlayerIntent }
-  /** Planque : sortir en ville avec 0 à 3 hommes. `streetId` : la planque, un relais ouvert ou un bien « planque ». */
-  | { type: 'enter_city'; streetId: StreetId; followerIds: EntityId[]; vehicleId?: EntityId }
+  /** Planque : sortir en ville avec 0 à 3 hommes. `streetId` : la planque, un relais ouvert ou un bien « planque ».
+   *  `propertyId` : bien possédé ou squatté dont on part, un de `property.hideoutsOf`. Absent : base choisie par `streetId`. */
+  | { type: 'enter_city'; streetId: StreetId; followerIds: EntityId[]; vehicleId?: EntityId; propertyId?: string }
   | { type: 'player_weapon'; slot: WeaponSlot }
   | { type: 'player_reload' }
   /** Accessoire en main : molotov, fumigène ou soins sur soi. */

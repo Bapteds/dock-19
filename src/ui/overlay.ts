@@ -201,8 +201,8 @@ export function createOverlay(root: HTMLElement) {
   /** Panneaux à éviter, en pixels. Le haut du centre est toujours réservé aux annonces. */
   function measure(): void {
     rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
-    panels = [{ l: innerWidth / 2 - 13 * rem, r: innerWidth / 2 + 13 * rem, t: 0, b: 6 * rem }];
-    for (const el of root.querySelectorAll('.hud-equipe, .hud-mission, .coin, .ordres, .haut, .perso, .perso-centre')) {
+    panels = [{ l: innerWidth / 2 - 12 * rem, r: innerWidth / 2 + 12 * rem, t: 0, b: 5 * rem }];
+    for (const el of root.querySelectorAll('.hud-equipe, .hud-mission > *, .mini, .nouvelles, .ordres-barre, .sur-place, .haut, .perso-etat, .perso .guide, .perso-terre')) {
       const r = el.getBoundingClientRect();
       if (r.width && r.height) panels.push({ l: r.left, t: r.top, r: r.right, b: r.bottom });
     }
@@ -247,8 +247,8 @@ export function createOverlay(root: HTMLElement) {
         && !panels.some((p) => x > p.l - inset && x < p.r + inset && y > p.t - inset && y < p.b + inset);
       if (seen) continue;
       count++;
-      const w = m.width * rem, hgt = 1.9 * rem;
-      const hw = w / 2 + 1.05 * rem, hh = hgt / 2 + 1.05 * rem;
+      const w = m.width * rem, hgt = 1.3 * rem;
+      const hw = w / 2 + 1 * rem, hh = hgt / 2 + 1 * rem;
       let t = Math.min(1, (cx - hw) / Math.max(1e-6, Math.abs(dx)), (cy - hh) / Math.max(1e-6, Math.abs(dy)));
       const around = (b: Box): Box => ({ l: b.l - cx - hw, r: b.r - cx + hw, t: b.t - cy - hh, b: b.b - cy + hh });
       for (const p of panels) t = Math.min(t, entry(dx, dy, around(p)));
@@ -308,7 +308,7 @@ export function createOverlay(root: HTMLElement) {
   function objective(m: MissionState, squad: Unit[]): Mark | null {
     const { heist } = store.api.map;
     const standing = squad.filter(isActive);
-    const goal = { tone: 'but', text: '', width: 5.2 };
+    const goal = { tone: 'but', text: '', width: 4 };
     if (m.kind === 'braquage') {
       const robbed = m.sortie && m.objectives.some((o) => o.id === 'ouvrir_caisse' && o.done);
       if (robbed) {
@@ -333,14 +333,14 @@ export function createOverlay(root: HTMLElement) {
     // En ville, seules la planque et une rue menacée ont une flèche.
     const mark = (p: Place): Mark => {
       const { name, note, icon, tone } = placeLabel(s, p);
-      return { key: keyOf(p), pos: p.pos, height: 0.2, tone, label: name, icon, width: note ? 8.2 : 5.6, text: note, place: p };
+      return { key: keyOf(p), pos: p.pos, height: 0.2, tone, label: name, icon, width: note ? 6.4 : 4, text: note, place: p };
     };
     const places = nearby(s).all;
     if (m.kind !== 'defense') out.push(...places.filter((p) => isThreat(s, p)).map(mark));
     const next = firstSteps(s, m);
     if (next) out.push({ ...mark(next), tone: 'but' });
     const man = (u: Unit, n: number, down: boolean): Mark => ({
-      key: `h${u.id}`, pos: at(u, alpha), height: 0.9, tone: down ? 'equipe terre' : 'equipe', icon: down ? 'soigner' : 'sang', width: down ? 8.6 : 6.6,
+      key: `h${u.id}`, pos: at(u, alpha), height: 0.9, tone: down ? 'equipe terre' : 'equipe', icon: down ? 'soigner' : 'sang', width: down ? 6.2 : 4.6,
       label: `${u.name} ${down ? 'à terre' : 'touché'}`,
       text: `<em>${n}</em>${down ? (u.stabilized || u.downTimeLeft === null ? 'stable' : `<b>${clock(u.downTimeLeft)}</b>`) : ''}`,
     });
@@ -349,7 +349,7 @@ export function createOverlay(root: HTMLElement) {
     out.push(...down.slice(0, 2));
     arrivals = arrivals.filter((a) => a.until > m.elapsed);
     for (const a of arrivals) {
-      out.push({ key: a.key, pos: a.pos, height: 1, tone: a.faction, text: '', width: 5.2,
+      out.push({ key: a.key, pos: a.pos, height: 1, tone: a.faction, text: '', width: 4,
         label: a.faction === 'police' ? 'Police' : 'Renforts', icon: a.faction === 'police' ? 'gyrophare' : 'hommes' });
     }
     out.push(...down.slice(2));
@@ -479,17 +479,17 @@ export function createOverlay(root: HTMLElement) {
           const on = (!frame.view.selectedUnitIds.length && u === me) || frame.view.selectedUnitIds.includes(u.id);
           if (u.life === 'a_terre') {
             const timed = !u.stabilized && u.downTimeLeft !== null;
-            const t = tag(`u${u.id}`, `tag-homme terre ${tags.get(`u${u.id}`)?.side ? 'cote' : ''} ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1, (timed ? 4.2 : 6.4) + wide, 1.5,
+            const t = tag(`u${u.id}`, `tag-homme terre ${tags.get(`u${u.id}`)?.side ? 'cote' : ''} ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1, (timed ? 2.8 : 4.8) + wide, 1.2,
               () => (timed ? `<b>${n}</b> ${clock(u.downTimeLeft!)}` : `<b>${n}</b> stabilisé`), refresh);
             aside(t, u, squad);
           } else {
             // Pleine vie : le numéro suffit. Étroites, les étiquettes d'une équipe groupée s'empilent moins.
             const hurt = u.hp < u.stats.maxHp;
-            tag(`u${u.id}`, `tag-homme ${on ? 'choisi' : ''}`, at(u, frame.alpha), 2.05, Math.max(hurt ? 2.2 : 1.3, wide + 0.6), hurt ? 1.45 : 1.1,
+            tag(`u${u.id}`, `tag-homme ${on ? 'choisi' : ''}`, at(u, frame.alpha), 2.05, Math.max(hurt ? 1.8 : 0.9, wide + 0.4), hurt ? 1.25 : 0.95,
               () => `<b>${n}</b>${hurt ? life(u) : ''}`, refresh).side = 0;
           }
         } else if (u.life === 'actif' && u.faction !== 'civil' && (u.hp < u.stats.maxHp || frame.view.hoveredUnitId === u.id)) {
-          tag(`u${u.id}`, `tag-ennemi ${u.faction}`, at(u, frame.alpha), 2.05, 2.2, 0.35, () => life(u), refresh);
+          tag(`u${u.id}`, `tag-ennemi ${u.faction}`, at(u, frame.alpha), 2.05, 1.8, 0.2, () => life(u), refresh);
         }
       }
       const goal = objective(mission, squad);
@@ -498,7 +498,7 @@ export function createOverlay(root: HTMLElement) {
         if (v.role === 'fourgon_blinde' && v.mode !== 'epave' && !(goal?.key === 'etape' && mission.kind === 'fourgon')
           && squad.some((u) => isActive(u) && Math.hypot(u.pos.x - v.pos.x, u.pos.z - v.pos.z) < NOTICE)) {
           if (toldVan !== v.id && mission.kind === 'sortie') { toldVan = v.id; store.toast('Fourgon blindé en vue : barre-lui la route, à deux ou en voiture', 'bon'); }
-          tag(`v${v.id}`, 'tag-lieu coup', v.pos, ASSETS[v.model].size[1] + 0.4, 7.6, 1.55, () => 'Fourgon blindé', refresh);
+          tag(`v${v.id}`, 'tag-lieu coup', v.pos, ASSETS[v.model].size[1] + 0.4, 7, 1, () => 'Fourgon blindé', refresh);
           continue;
         }
         if (v.mode === 'epave' || !isOurs(mission, v)) continue;
@@ -506,7 +506,7 @@ export function createOverlay(root: HTMLElement) {
         const known = v.wanted && !v.disguised;
         const pos = { x: v.prevPos.x + (v.pos.x - v.prevPos.x) * frame.alpha, z: v.prevPos.z + (v.pos.z - v.prevPos.z) * frame.alpha };
         const on = crew.some((u) => frame.view.selectedUnitIds.includes(u.id));
-        tag(`v${v.id}`, `tag-voiture ${on ? 'choisi' : ''} ${crew.length ? '' : 'vide'}`, pos, ASSETS[v.model].size[1] + 0.5, known ? 3.6 : 2.4, 1.7,
+        tag(`v${v.id}`, `tag-voiture ${on ? 'choisi' : ''} ${crew.length ? '' : 'vide'}`, pos, ASSETS[v.model].size[1] + 0.5, known ? 2.7 : 1.4, 1.3,
           () => `${known ? `<em>${svg('gyrophare')}</em>` : ''}<b>${crew.length || svg('monter')}</b>`, refresh);
       }
       for (const c of mission.containers) {
@@ -518,12 +518,12 @@ export function createOverlay(root: HTMLElement) {
           else nearLoot.delete(c.id);
         }
         const near = nearLoot.has(c.id), busy = c.progress > 0;
-        const size = near ? 1.9 : 1.25;
-        tag(`c${c.id}`, `tag-butin ${near ? 'pres' : ''}`, pos, LOOT[c.kind].height, busy ? 2.2 : size, size + (busy ? 0.4 : 0),
+        const size = near ? 1.2 : 0.85;
+        tag(`c${c.id}`, `tag-butin ${near ? 'pres' : ''}`, pos, LOOT[c.kind].height, busy ? 1.8 : size, size + (busy ? 0.3 : 0),
           () => svg(LOOT[c.kind].icon) + (busy ? `<span><i style="transform:scaleX(${c.progress.toFixed(2)})"></i></span>` : ''), refresh);
       }
       const place = (key: string, cls: string, pos: Vec2, height: number, text: string) =>
-        tag(key, `tag-lieu ${cls}`, pos, height, text.length * 0.5 + 1.2, 1.55, () => text, refresh);
+        tag(key, `tag-lieu ${cls}`, pos, height, text.length * 0.53, 1, () => text, refresh);
       // La caisse a déjà son icône de butin.
       if (goal && goal.key !== 'caisse' && goal.key !== 'sortie') place(goal.key, 'but', goal.pos, goal.height, goal.label);
       const home = squad.some((u) => isActive(u) && inRect(u.pos, mission.exitZone));
@@ -547,11 +547,11 @@ export function createOverlay(root: HTMLElement) {
         const { name, note, icon, tone, height } = placeLabel(frame.state, p);
         if (p.kind === 'commerce' && !note && !squad.some((u) => isActive(u) && Math.hypot(u.pos.x - p.pos.x, u.pos.z - p.pos.z) < SHOP_NEAR)) continue;
         const x = innerWidth / 2 + offX(p.pos), y = innerHeight / 2 + offY(p.pos, height);
-        const w = (name.length + note.length) * 0.5 + (note ? 3.3 : 2.7), half = (w / 2) * rem;
+        const w = (name.length + note.length) * 0.5 + (note ? 1.9 : 1.3), half = (w / 2) * rem;
         if (x < -60 || x > innerWidth + 60 || y < -40 || y > innerHeight + 60) continue;
         // Ni sous un panneau, ni à moitié caché.
-        if (panels.some((b) => x + half > b.l && x - half < b.r && y > b.t && y - 1.65 * rem < b.b)) continue;
-        tag(keyOf(p), `tag-lieu ville ${tone}`, p.pos, height, w, 1.65,
+        if (panels.some((b) => x + half > b.l && x - half < b.r && y > b.t && y - 1.1 * rem < b.b)) continue;
+        tag(keyOf(p), `tag-lieu ville ${tone}`, p.pos, height, w, 1.1,
           () => `${svg(icon)}${name}${note ? `<b>${note}</b>` : ''}`, refresh, p);
       }
       const marks = wanted(frame.state, mission, squad, goal, frame.alpha);

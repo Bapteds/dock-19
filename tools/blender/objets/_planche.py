@@ -17,7 +17,7 @@ DROITE = Vector((.7071, .7071, 0))
 HAUT = DIR.cross(DROITE)
 
 
-def pose(nom, u, v, echelle=1.0, tourne=0.0, portes=None):
+def pose(nom, u, v, echelle=1.0, tourne=0.0, portes=None, leve=0.0):
     avant = set(bpy.data.objects)
     bpy.ops.import_scene.gltf(filepath=os.path.join(BRUTS, nom + '.glb'))
     neufs = [o for o in bpy.data.objects if o not in avant]
@@ -44,14 +44,18 @@ def pose(nom, u, v, echelle=1.0, tourne=0.0, portes=None):
     racine.location = DROITE * (u - milieu(DROITE)) + sol * ((v - milieu(HAUT)) / math.sin(P))
     if nom.startswith('arme'):
         racine.location += DIR * 1.2  # l'origine est dans la main : sortir l'arme du sol, sans changer le cadrage
+    racine.location += DIR * leve
+    return neufs
 
 
-def planche(fichier, largeur, hauteur, poses):
+def planche(fichier, largeur, hauteur, poses, sortie=SORTIE, apres=None):
     clan.reset()
     clan.material(), clan.material(True)  # avant l'import, qui apporte des matériaux de même nom sans texture
     sc = bpy.context.scene
     for p in poses:
         pose(*p[:3], **(p[3] if len(p) > 3 else {}))
+    if apres:
+        apres()
     bpy.ops.mesh.primitive_plane_add(size=400)
     m = bpy.data.materials.new('sol')
     m.use_nodes = True
@@ -81,26 +85,31 @@ def planche(fichier, largeur, hauteur, poses):
     sc.render.resolution_y = round(1920 * hauteur / largeur)
     sc.render.image_settings.file_format = 'JPEG'
     sc.render.image_settings.quality = 88
-    sc.render.filepath = os.path.join(SORTIE, fichier)
+    sc.render.filepath = os.path.join(sortie, fichier)
     bpy.ops.render.render(write_still=True)
 
 
-OUV = [('portiere', 'z', -60), ('porte_arriere', 'z', -100), ('roue_ag', 'z', 28), ('roue_ad', 'z', 28)]
-rangees = [
-    (9.6, [('voiture_a', {}), ('voiture_b', {}), ('voiture_police', {}), ('voiture_c', {}), ('voiture_luxe', {}), ('taxi', {})]),
-    (3.0, [('camion', {}), ('bus', {}), ('fourgon_blinde', {}), ('fourgon_intervention', {})]),
-    (-4.2, [(n, {'portes': OUV}) for n in ('voiture_a', 'voiture_police', 'voiture_luxe', 'fourgon_blinde', 'fourgon_intervention')]),
-    (-10.4, [(n, {'tourne': 180}) for n in ('voiture_a', 'voiture_c', 'voiture_luxe', 'taxi')] + [(n, {'tourne': 180, 'portes': OUV[:2]}) for n in ('fourgon_blinde', 'fourgon_intervention')]),
-]
-L = 39.5
-planche('modeles-vehicules.jpg', L, 27.5, [(n, -L / 2 + L * (i + .5) / len(r), v, o) for v, r in rangees for i, (n, o) in enumerate(r)])
+def v2():
+    OUV = [('portiere', 'z', -60), ('porte_arriere', 'z', -100), ('roue_ag', 'z', 28), ('roue_ad', 'z', 28)]
+    rangees = [
+        (9.6, [('voiture_a', {}), ('voiture_b', {}), ('voiture_police', {}), ('voiture_c', {}), ('voiture_luxe', {}), ('taxi', {})]),
+        (3.0, [('camion', {}), ('bus', {}), ('fourgon_blinde', {}), ('fourgon_intervention', {})]),
+        (-4.2, [(n, {'portes': OUV}) for n in ('voiture_a', 'voiture_police', 'voiture_luxe', 'fourgon_blinde', 'fourgon_intervention')]),
+        (-10.4, [(n, {'tourne': 180}) for n in ('voiture_a', 'voiture_c', 'voiture_luxe', 'taxi')] + [(n, {'tourne': 180, 'portes': OUV[:2]}) for n in ('fourgon_blinde', 'fourgon_intervention')]),
+    ]
+    L = 39.5
+    planche('modeles-vehicules.jpg', L, 27.5, [(n, -L / 2 + L * (i + .5) / len(r), v, o) for v, r in rangees for i, (n, o) in enumerate(r)])
 
-COUV = [('couvercle', 'x', -100)]
-rangees = [
-    (3.9, [('ratelier_armes', {}), ('bureau_chef', {}), ('classeur', {}), ('vitrine_bijoux', {}), ('caisse_munitions', {})]),
-    (.9, [('caisse_contrebande', {}), ('caisse_contrebande', {'portes': COUV}), ('caisse_fonds', {'echelle': 1.3}), ('caisse_fonds', {'echelle': 1.3, 'portes': COUV}), ('colis', {'echelle': 1.5}), ('chien', {'echelle': 1.5})]),
-    (-2.2, [('arme_fusil_assaut', {'echelle': 3, 'tourne': -45}), ('arme_precision', {'echelle': 2.7, 'tourne': -45}), ('bouclier', {'echelle': 1.5}), ('bouclier', {'echelle': 1.5, 'tourne': 180})]),
-    (-4.5, [('arme_revolver', {'echelle': 6, 'tourne': -45}), ('arme_couteau', {'echelle': 6, 'tourne': -45}), ('fumigene', {'echelle': 5})]),
-]
-L = 15
-planche('modeles-objets.jpg', L, 12.2, [(n, -L / 2 + L * (i + .5) / len(r), v, o) for v, r in rangees for i, (n, o) in enumerate(r)])
+    COUV = [('couvercle', 'x', -100)]
+    rangees = [
+        (3.9, [('ratelier_armes', {}), ('bureau_chef', {}), ('classeur', {}), ('vitrine_bijoux', {}), ('caisse_munitions', {})]),
+        (.9, [('caisse_contrebande', {}), ('caisse_contrebande', {'portes': COUV}), ('caisse_fonds', {'echelle': 1.3}), ('caisse_fonds', {'echelle': 1.3, 'portes': COUV}), ('colis', {'echelle': 1.5}), ('chien', {'echelle': 1.5})]),
+        (-2.2, [('arme_fusil_assaut', {'echelle': 3, 'tourne': -45}), ('arme_precision', {'echelle': 2.7, 'tourne': -45}), ('bouclier', {'echelle': 1.5}), ('bouclier', {'echelle': 1.5, 'tourne': 180})]),
+        (-4.5, [('arme_revolver', {'echelle': 6, 'tourne': -45}), ('arme_couteau', {'echelle': 6, 'tourne': -45}), ('fumigene', {'echelle': 5})]),
+    ]
+    L = 15
+    planche('modeles-objets.jpg', L, 12.2, [(n, -L / 2 + L * (i + .5) / len(r), v, o) for v, r in rangees for i, (n, o) in enumerate(r)])
+
+
+if __name__ == '__main__':
+    v2()

@@ -2,8 +2,10 @@
  * Quel visage pour quel homme : `<modèle>_<1 à 4>`, le même que l'homme vu dans la rue.
  * Le premier choix vient de son identifiant, puis on évite les doublons dans l'équipe.
  * Le choix est retenu à côté des réglages : un départ ou un mort ne change pas le visage des autres.
+ * Le personnage du joueur a les siens, un par tenue : rien n'est tiré.
  */
-import type { GameState, Man } from '../core/types';
+import { PLAYER } from '../data';
+import { PLAYER_ID, type GameState, type Man } from '../core/types';
 import { store } from './store';
 
 const KEY = 'clan.portraits';
@@ -31,13 +33,19 @@ function choose(man: Man, others: readonly Man[]): string {
   return names.find((n) => !taken.has(n)) ?? names[0]!;
 }
 
+/** Images `joueur_ville`, `joueur_sombre`, `joueur_costume` : sans suffixe. */
+const OWN = /^joueur_/;
+
 /** Nom de l'image, ou null si l'homme est inconnu ou son modèle sans portrait. */
 export function faceOf(id: number): string | null {
   const s = store.api.getState();
   if (!s) return null;
+  // La tenue du moment. Un modèle d'homme (`homme_main_1`) à cette place : il passe par le tirage, comme les autres.
+  const { model } = PLAYER.outfits[s.player.outfit];
+  if (id === PLAYER_ID && OWN.test(model)) return model;
   load(s);
   const byId = (a: Man, b: Man) => a.id - b.id;
-  const known = [...[...s.men].sort(byId), ...s.recruits.map((r) => r.man).sort(byId), s.player.man];
+  const known = [...[...s.men].sort(byId), ...s.recruits.map((r) => r.man).sort(byId), { ...s.player.man, model }];
   let changed = false;
   for (const man of known) {
     if (!MODELS.has(man.model) || faces[man.id]?.startsWith(man.model)) continue;

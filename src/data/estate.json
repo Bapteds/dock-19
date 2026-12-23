@@ -2,48 +2,48 @@
   "kinds": {
     "studio": {
       "name": "Studio",
-      "price": 4000,
-      "rent": 140,
+      "price": 6500,
+      "rent": 170,
       "uses": ["planque", "logement", "location"],
       "beds": 1,
       "cars": 0
     },
     "appartement": {
       "name": "Appartement",
-      "price": 8500,
-      "rent": 290,
+      "price": 14000,
+      "rent": 360,
       "uses": ["planque", "logement", "location"],
       "beds": 2,
       "cars": 0
     },
     "maison": {
       "name": "Maison",
-      "price": 16000,
-      "rent": 520,
+      "price": 28000,
+      "rent": 700,
       "uses": ["planque", "atelier", "garage", "logement", "location"],
       "beds": 3,
       "cars": 1
     },
     "local": {
       "name": "Local commercial",
-      "price": 22000,
-      "rent": 760,
+      "price": 40000,
+      "rent": 1000,
       "uses": ["atelier", "garage", "location"],
       "beds": 0,
       "cars": 2
     },
     "entrepot": {
       "name": "Entrepôt",
-      "price": 36000,
-      "rent": 1150,
+      "price": 65000,
+      "rent": 1550,
       "uses": ["planque", "atelier", "garage", "location"],
       "beds": 0,
       "cars": 6
     },
     "villa": {
       "name": "Villa",
-      "price": 90000,
-      "rent": 2600,
+      "price": 200000,
+      "rent": 4600,
       "uses": ["planque", "garage", "logement", "location"],
       "beds": 4,
       "cars": 3
@@ -56,7 +56,7 @@
     "logement": {"name": "Logement de l'équipe", "loyaltyPerDay": 2},
     "location": {"name": "Location"}
   },
-  "renovation": {"max": 3, "costShare": 0.2, "valueShare": 0.25, "rentPerLevel": 0.3},
+  "renovation": {"max": 3, "costShare": 0.2, "valueShare": 0.22, "rentPerLevel": 0.3},
   "resaleShare": 0.85,
   "rentInterval": 1440,
   "tenants": {

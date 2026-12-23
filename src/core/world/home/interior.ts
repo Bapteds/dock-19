@@ -138,17 +138,21 @@ function build(home: HomeDef): InteriorLayout {
       furniture.push({ index: furniture.length, asset, rect, rot, cover, loot: piece.loot });
       if (cover !== 'aucune') each(rect, (x, z) => { solid.add(key(x, z)); });
       if (piece.use) {
-        const f = FACE[rot], ahead = piece.use === 'lit' ? bedside(rect) : null;
-        const pos = ahead ?? { x: rect.cx + rect.w / 2 + f.x * (rect.w / 2 + 0.5), z: rect.cz + rect.d / 2 + f.z * (rect.d / 2 + 0.5) };
-        spots.push({ pos: { x: Math.floor(pos.x) + 0.5, z: Math.floor(pos.z) + 0.5 }, heading: Math.atan2(f.x, f.z), use: piece.use });
+        const f = FACE[rot], c = standing(rect, rot, piece.use === 'lit');
+        spots.push({ pos: { x: c.cx + 0.5, z: c.cz + 0.5 }, heading: Math.atan2(f.x, f.z), use: piece.use });
+        // Réservée : aucun meuble posé ensuite ne la prend.
+        keep.add(key(c.cx, c.cz));
       }
       return;
     }
   }
-  /** À côté du lit : la première case libre du tour. */
-  function bedside(r: CellRect): { x: number; z: number } {
-    for (const [x, z] of around(r)) if (isOpen(x, z)) return { x: x + 0.5, z: z + 0.5 };
-    return { x: r.cx + 0.5, z: r.cz + 0.5 };
+  /** Case libre où se tient celui qui s'en sert : devant le meuble, ou à côté d'un lit. Ni un passage ni la place d'un autre, si possible. */
+  function standing(r: CellRect, rot: QuarterTurn, beside: boolean): Cell {
+    const f = FACE[rot];
+    const front = { cx: Math.floor(r.cx + r.w / 2 + f.x * (r.w / 2 + 0.5)), cz: Math.floor(r.cz + r.d / 2 + f.z * (r.d / 2 + 0.5)) };
+    const free = [...(beside ? [] : [front]), ...around(r).map(([cx, cz]) => ({ cx, cz }))].filter((c) => isOpen(c.cx, c.cz));
+    // `canPut` a vérifié qu'il en reste au moins une.
+    return free.find((c) => !keep.has(key(c.cx, c.cz))) ?? free[0];
   }
   function isOpen(x: number, z: number): boolean {
     return has(interior, x, z) && !solid.has(key(x, z));

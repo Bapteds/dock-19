@@ -41,6 +41,7 @@ export const U = {
   /** Personnage du joueur : x, z, présence, rayon du trou percé dans ce qui le cache. */
   uHero: { value: new Vector4(0, 0, 0, 0.9) },
   uFog: { value: new Color('#0d1524') },
+  uDayFog: { value: new Color('#626a74') },
   uFogPort: { value: new Color('#10232a') },
   uFogCentre: { value: new Color('#19162c') },
   /** Voile sur toute l'image, 0 sous la pluie ordinaire. */
@@ -54,15 +55,23 @@ export const U = {
   uRain: { value: 1 },
   /** Sol de l'infirmerie : x0, z0, x1, z1. */
   uClinic: { value: new Vector4(0, 0, 0, 0) },
+  /** Jour : 0 en pleine nuit, 1 en plein jour couvert. */
+  uDay: { value: 0 },
+  /** Part des lumières de la ville, 1 la nuit : lampadaires, enseignes, fenêtres. */
+  uLamps: { value: 1 },
+  /** Emprise de la maison ouverte, x0, z0, x1, z1 : aucune goutte devant. Vide : x1 < x0. */
+  uDry: { value: new Vector4(0, 0, -1, -1) },
+  /** Bâtiment ouvert : son numéro (`aObj`), hauteur où il est tranché. Rien au-dessus n'est dessiné. */
+  uHome: { value: new Vector2(-9, 99) },
 } satisfies Record<string, IUniform>;
 
 export const COMMON_GLSL = /* glsl */ `
-uniform float uTime, uCut, uPx, uRain, uHaze, uMist;
+uniform float uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uLamps;
 uniform sampler2D uLight, uReveal, uNoise;
 uniform vec4 uLightRect, uMapRect, uClinic, uHero;
-uniform vec2 uShift;
-uniform vec3 uFog, uFogPort, uFogCentre;
-vec4 lightAt(vec2 p) { return texture2D(uLight, (p - uLightRect.xy) * uLightRect.zw); }
+uniform vec2 uShift, uHome;
+uniform vec3 uFog, uFogPort, uFogCentre, uDayFog;
+vec4 lightAt(vec2 p) { vec4 l = texture2D(uLight, (p - uLightRect.xy) * uLightRect.zw); return vec4(l.rgb * uLamps, l.a); }
 vec4 maskAt(vec2 p) {
   vec2 q = (p - uMapRect.xy) * uMapRect.zw;
   if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) return vec4(0.);
@@ -79,12 +88,16 @@ float outside(vec2 p) {
   vec2 d = max(uMapRect.xy - p, p - uMapRect.xy - size);
   return length(max(d, 0.));
 }
-vec3 fogOf(vec2 z) { return uFog * (1. - z.x - z.y) + uFogPort * z.x + uFogCentre * z.y; }
+/** Le jour, un ciel couvert : gris à peine bleu, le même sur toute la carte. */
+vec3 fogOf(vec2 z) { return mix(uFog * (1. - z.x - z.y) + uFogPort * z.x + uFogCentre * z.y, uDayFog, uDay); }
 vec3 fogged(vec3 c, vec3 p) {
   float f = max(smoothstep(2., 40., outside(p.xz)) * .97, uHaze * (.55 + .45 * smoothstep(9., 0., p.y)));
   return f > 0. ? mix(c, fogOf(zoneAt(p.xz)) * (1. + uHaze), f) : c;
 }
-vec3 ambient(vec3 n) { return mix(vec3(.075, .085, .118), vec3(.160, .205, .320), n.y * .5 + .5); }
+vec3 ambient(vec3 n) {
+  float up = n.y * .5 + .5;
+  return mix(mix(vec3(.075, .085, .118), vec3(.160, .205, .320), up), mix(vec3(.330, .350, .385), vec3(.800, .870, .980), up), uDay);
+}
 /** Le ciel prend une pointe de la teinte du quartier. */
 vec3 skyLight(vec3 n, vec2 p) { vec2 z = zoneAt(p); return ambient(n) * (1. + z.x * vec3(-.20, .12, .06) + z.y * vec3(.20, .04, .02)); }
 vec3 cityLight(vec3 p, vec3 n) {
@@ -114,6 +127,7 @@ if (uCut > .5 && uHero.z > .01 && vW.y > .3) {
 /** Découpe : le fragment cache-t-il un point du sol à montrer ? */
 const CUT_GLSL = /* glsl */ `
 float cutEdge = 0.;
+if (abs(vObj - uHome.x) < .5 && vW.y > uHome.y) discard;
 if (uCut > .5 && vObj > -.5 && vW.y > (vObj > .5 ? 1. : 2.6)) {
   float reveal = maskAt(vW.xz + uShift * vW.y).r;
   // Bord net au pixel près : la couverture alpha du multi-échantillonnage le lisse, sans grain.
@@ -124,7 +138,11 @@ if (uCut > .5 && vObj > -.5 && vW.y > (vObj > .5 ? 1. : 2.6)) {
 }
 ${HOLE_GLSL}`;
 
-export type PatchKind = 'city' | 'neon' | 'char' | 'ground' | 'prop' | 'propNeon';
+/**
+ * `home` : meubles. `shell` : murs et sols d'un intérieur, `aObj` dit la matière.
+ * 0 mur, 1 parquet, 2 carrelage, 3 moquette, 4 marbre, 5 béton, 6 tranche d'un mur coupé.
+ */
+export type PatchKind = 'city' | 'neon' | 'char' | 'ground' | 'prop' | 'propNeon' | 'home' | 'shell';
 
 const HEAD: Partial<Record<PatchKind, string>> = {
   /** Voir `skin.ts`. `vFx` : coup reçu, présence, contour. */
@@ -170,7 +188,34 @@ const ALBEDO: Partial<Record<PatchKind, string>> = {
     diffuseColor.rgb *= (1. - .42 * joint) * (.86 + .28 * hash12(floor(vW.xz)));
   }
   diffuseColor.rgb *= mix(.78, .38, puddle);`,
+  shell: `
+  { float kind = floor(vObj + .5), g = texture2D(uNoise, vW.xz * .31).g, thin = max(.012, uPx * .7);
+    vec2 p = vW.xz;
+    if (kind < .5) {
+      // Soubassement plus sombre, filet clair au-dessus.
+      float along = vW.x + vW.z;
+      diffuseColor.rgb *= mix(.66, 1., smoothstep(.84, .86, vW.y)) * (.94 + .12 * texture2D(uNoise, vec2(along * .2, vW.y * .3)).r);
+      diffuseColor.rgb *= 1. - .35 * smoothstep(.12, .02, vW.y);
+    } else if (kind < 1.5) {
+      float row = floor(p.y / .24), at = p.x / 1.7 + hash12(vec2(row, 3.)) * 7.;
+      float joint = max(smoothstep(.12 - thin, .12, abs(fract(p.y / .24) - .5) * .24), smoothstep(.85 - thin, .85, abs(fract(at) - .5) * 1.7));
+      diffuseColor.rgb *= (.80 + .30 * hash12(vec2(row, floor(at)))) * (.92 + .16 * texture2D(uNoise, vec2(p.x * .12, p.y * 1.3)).r) * (1. - .34 * joint);
+    } else if (kind < 2.5) {
+      vec2 c = floor(p * 2.), q = abs(fract(p * 2.) - .5) * .5;
+      diffuseColor.rgb *= (.90 + .14 * mod(c.x + c.y, 2.)) * (1. - .30 * smoothstep(.25 - thin, .25, max(q.x, q.y)));
+    } else if (kind < 3.5) diffuseColor.rgb *= .82 + .34 * g;
+    else if (kind < 4.5) {
+      vec2 q = abs(fract(p) - .5);
+      float vein = smoothstep(.035, .0, abs(texture2D(uNoise, p * .13).r - .5)) * .5;
+      diffuseColor.rgb *= (.90 + .12 * hash12(floor(p)) + .30 * vein) * (1. - .30 * smoothstep(.5 - thin, .5, max(q.x, q.y)));
+    } else if (kind < 5.5) diffuseColor.rgb *= .80 + .36 * texture2D(uNoise, p * .12).r;
+  }`,
 };
+
+const PROP_LIT = `
+  vec3 wn = inverseTransformDirection(normal, viewMatrix);
+  outgoingLight += diffuseColor.rgb * (cityLight(vW, wn) * 1.05 + .05);
+  outgoingLight += pow(1. - abs(normal.z), 3.) * lightAt(vW.xz + wn.xz * 1.2).rgb * .10;`;
 
 const LIT: Record<PatchKind, string> = {
   city: `
@@ -179,19 +224,27 @@ const LIT: Record<PatchKind, string> = {
   outgoingLight *= mix(.6, 1., smoothstep(0., 1.4, vW.y + step(.5, wn.y)));
   outgoingLight += wn.y > .4 ? vec3(.010, .014, .022) * texture2D(uNoise, vW.xz * .12).b * 1.6 * (1. - clinic(vW)) : vec3(0.);
   outgoingLight *= 1. - .94 * cutEdge;`,
-  prop: `
+  prop: PROP_LIT,
+  home: `${PROP_LIT}
+  outgoingLight *= 1. - .8 * cutEdge;`,
+  shell: `
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
-  outgoingLight += diffuseColor.rgb * (cityLight(vW, wn) * 1.05 + .05);
-  outgoingLight += pow(1. - abs(normal.z), 3.) * lightAt(vW.xz + wn.xz * 1.2).rgb * .10;`,
+  outgoingLight += diffuseColor.rgb * cityLight(vW, wn) * 1.1;
+  outgoingLight *= 1. - .8 * cutEdge;`,
   neon: `
   float sat = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)) - min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b));
   float tube = smoothstep(.84, .94, sat);
+  // Ampoule de lampadaire : ambre, en hauteur, hors d'un bâtiment. Le jour elle s'éteint, dans le reflet aussi.
+  vec3 hue = outgoingLight;
+  tube *= 1. - uDay * step(vObj, .5) * step(4.6, vW.y) * step(hue.g, hue.r) * step(hue.r * .2, hue.g) * step(hue.b, hue.r * .6);
   // Lettres en relief : seule la face brille, la tranche reste sombre et sépare les traits.
   vec3 gn = normalize(cross(dFdx(vW), dFdy(vW)));
-  float edgeOn = vObj * tube * step(.5, max(abs(gn.x), abs(gn.y)));
+  float edgeOn = min(vObj, 1.) * tube * step(.5, max(abs(gn.x), abs(gn.y)));
   outgoingLight *= 1. - .86 * edgeOn;
   float buzz = step(.985, hash12(vec2(floor(uTime * 14.), floor(vW.x * .1) + floor(vW.z * .1) * 7.)));
-  outgoingLight *= mix(.85, 2.0, tube) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge);`,
+  outgoingLight *= mix(.85, 2.0, tube) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(1., mix(.07, .5, tube), uDay);
+  // Le jour, une fenêtre et une ampoule sont éteintes : il reste du verre gris qui prend le ciel.
+  outgoingLight += vec3(.115, .135, .155) * (1. - tube) * uDay * (1. - cutEdge);`,
   propNeon: 'outgoingLight *= 1.8;',
   char: `
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
@@ -231,8 +284,8 @@ const LIT: Record<PatchKind, string> = {
 };
 
 export function patchMaterial<M extends Material>(mat: M, kind: PatchKind, extra: Record<string, IUniform> = {}): M {
-  const cut = kind === 'city' || kind === 'neon';
-  if (cut) mat.alphaToCoverage = true;
+  const cut = kind === 'city' || kind === 'neon', indoor = kind === 'home' || kind === 'shell';
+  if (cut || indoor) mat.alphaToCoverage = true;
   mat.onBeforeCompile = (shader) => {
     Object.assign(shader.uniforms, U, extra);
     shader.vertexShader = shader.vertexShader
@@ -248,7 +301,7 @@ export function patchMaterial<M extends Material>(mat: M, kind: PatchKind, extra
         vW = (modelMatrix * vWp).xyz; vObj = aObj;`);
     shader.fragmentShader = shader.fragmentShader
       .replace('#include <common>', `#include <common>\nvarying vec3 vW; varying float vObj;\n${COMMON_GLSL}\n${HEAD[kind] ?? ''}`)
-      .replace('#include <color_fragment>', `#include <color_fragment>\n${cut ? CUT_GLSL : ''}\n${ALBEDO[kind] ?? ''}`)
+      .replace('#include <color_fragment>', `#include <color_fragment>\n${cut ? CUT_GLSL : indoor ? `float cutEdge = 0.;\n${kind === 'home' ? HOLE_GLSL : ''}` : ''}\n${ALBEDO[kind] ?? ''}`)
       .replace('#include <opaque_fragment>', `${LIT[kind]}\noutgoingLight = fogged(outgoingLight, vW);\n#include <opaque_fragment>`);
   };
   mat.customProgramCacheKey = () => `clan-${kind}`;

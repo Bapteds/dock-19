@@ -1,27 +1,36 @@
 /** Territoire : zones de retour (planque et relais), quartiers et chefs, gangs qui changent de rue. */
 import { DISTRICTS, ENEMIES, STREETS, type SquadData } from '../../data';
-import { isActive, openRelays, rectDistance } from '../query';
+import { hideoutsOf } from '../property';
+import { openRelays, rectDistance } from '../query';
 import type {
   CellRect, DistrictId, EnemyId, GameState, GangId, MissionState, Pose, SimContext, StreetId,
 } from '../types';
 import { CITY } from './city';
 import { DISTRICT_PLAN } from './plan';
-import { squadList } from './spawn';
+import { ownTeam, squadList } from './spawn';
 
 // ---------------------------------------------------------------------------
 // Zones de retour
 // ---------------------------------------------------------------------------
 
-export interface Base { streetId: StreetId; relay: boolean; entrance: CellRect; homeZone: CellRect; vehicleSpawn: Pose }
+/** `propertyId` : bien du joueur qui sert de planque (V3). Il compte comme un relais : on y part, on y rentre. */
+export interface Base { propertyId: string | null; streetId: StreetId; relay: boolean; entrance: CellRect; homeZone: CellRect; vehicleSpawn: Pose }
 
-/** La planque, puis les relais des rues tenues. */
+/** La planque, les relais des rues tenues, puis les biens qui servent de planque. Même rue : la première de la liste. */
 export function openBases(state: GameState): Base[] {
   const { hideout } = CITY;
   return [
-    { streetId: hideout.streetId, relay: false, entrance: hideout.entrance, homeZone: hideout.homeZone, vehicleSpawn: hideout.vehicleSpawn },
+    { propertyId: null, streetId: hideout.streetId, relay: false, entrance: hideout.entrance, homeZone: hideout.homeZone, vehicleSpawn: hideout.vehicleSpawn },
     ...openRelays(state, CITY).map((r) => ({
-      streetId: r.streetId, relay: true, entrance: r.entrance, homeZone: r.homeZone, vehicleSpawn: r.vehicleSpawn,
+      propertyId: null, streetId: r.streetId, relay: true, entrance: r.entrance, homeZone: r.homeZone, vehicleSpawn: r.vehicleSpawn,
     })),
+    ...hideoutsOf(state).flatMap((id): Base[] => {
+      const p = CITY.properties.find((o) => o.id === id);
+      if (!p) return [];
+      // Le trottoir devant la porte, sans sortir de la zone de retour.
+      const entrance = { cx: Math.max(p.homeZone.cx, Math.floor(p.door.x) - 1), cz: Math.max(p.homeZone.cz, Math.floor(p.door.z) - 1), w: 3, d: 3 };
+      return [{ propertyId: id, streetId: p.streetId, relay: true, entrance, homeZone: p.homeZone, vehicleSpawn: p.vehicleSpawn }];
+    }),
   ];
 }
 
@@ -36,7 +45,7 @@ export function currentBase(state: GameState, mission: MissionState): Base {
 /** Mètres entre l'équipe debout et ce rectangle. */
 export function teamGap(mission: MissionState, r: CellRect): number {
   let gap = Infinity;
-  for (const u of mission.units) if (u.faction === 'equipe' && isActive(u)) gap = Math.min(gap, rectDistance(u.pos, r));
+  for (const u of ownTeam(mission)) gap = Math.min(gap, rectDistance(u.pos, r));
   return gap;
 }
 
@@ -45,7 +54,8 @@ export function stepExit(ctx: SimContext, mission: MissionState): void {
   let best: Base | null = null, gap = Infinity;
   for (const base of openBases(ctx.state)) {
     const d = teamGap(mission, base.homeZone);
-    if (d < gap) { best = base; gap = d; }
+    // Deux zones se touchent (un bien à côté de la planque) : on garde celle d'où il est parti.
+    if (d < gap || (d === gap && sameRect(base.homeZone, mission.exitZone))) { best = base; gap = d; }
   }
   if (best && !sameRect(best.homeZone, mission.exitZone)) mission.exitZone = { ...best.homeZone };
 }

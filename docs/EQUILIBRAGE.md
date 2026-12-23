@@ -89,3 +89,62 @@ Robot à couvert, qui soigne et lance ses molotovs, sans aide ni téléportation
 - Entrepôt, 6 hommes de niveau 8 : 100 % de réussite, environ 20 % de vie perdue, rue des Docks tenue ou non.
 - Bijouterie, 6 hommes de niveau 8, équipement moyen : 29 % de vie perdue depuis le relais du Marché, 16 % depuis celui du Casino. La police arrive 60 s après l'alarme : `alarmDelay` (26) plus `arrivalDelay` du niveau 2 (34). Changer l'un oblige à revoir l'autre.
 - Bijouterie : `openTime` (13,5) est très sensible. À 13 la fuite est calme, à 14 l'équipe perd 40 %. À deux ou trois fouilleurs, on repart avant la police : 13 à 28 % de vie perdue, presque tout à cause des tireurs.
+
+# V3, première passe calculée
+**Rien ici n'est mesuré en jeu.** La simulation V3 s'écrivait en même temps : les chiffres viennent d'un modèle de calcul et d'hypothèses de temps humains. Seuls les meubles des 40 intérieurs et les distances sont ceux de la vraie carte. Les gains de la V2 sont ceux mesurés plus haut. À remplacer par une passe mesurée.
+
+## Gain par activité
+En dollars sales par minute passée à l'activité, une fois lancée. Référence : 217 à 237 $ par minute en V2.
+
+| Activité | Avant | Maintenant | Ce que ça suppose |
+|---|---|---|---|
+| Missions V2 au menu, paies déduites | 214 | 214 | 4 hommes, 23 $ de paies par minute |
+| Missions V2 en ville avec 2 / 3 hommes | 152 / 119 | 191 / 178 | part de 6 % par homme au lieu de 15 % |
+| Cambriolage, début (Banlieue, sac) | 73 à 75 | 185 à 188 | 3 min 30 par vol, revente comprise |
+| Cambriolage, milieu (toute la ville, perceuse) | 201 à 352 | 203 à 241 | maisons déjà volées une fois |
+| Cambriolage, fin (grand sac, Galeriste) | 240 à 435 | 229 à 281 | effraction 10, protection 2 |
+| Commerces et passants braqués | 66 à 91 | 168 à 234 | 39 à 54 % des victimes obéissent |
+| Tournée de racket, somme juste | 135 | 203 | 7 commerces en 5 min 40, une fois tous les 3 jours |
+| Équipe à distance, 3 missions, 6 à 8 hommes | 29 à 40 | 210 à 221 | paies déduites, chances supposées ci-dessous |
+
+- Fourchettes du cambriolage : maisons prises au hasard, puis les meilleures seulement.
+- Au milieu de chaque fourchette, l'écart entre activités est de 24 % au début (221 contre 178).
+- **En fin de partie, la limite de 25 % n'est pas tenue.** Le cambriolage (255) dépasse de 27 % le racket et le braquage à la volée (200), et de 43 % une mission V2 en ville avec 3 hommes (178). Aux bornes hautes, l'écart est plus grand.
+- Hors de la règle : défendre et surveiller (utilité), attaquer une rue (59 $ par équipe, la rue fait le reste), une équipe de 4 hommes (148 $), le racket passif, les loyers, le vol de voitures.
+- Jouer et faire tourner l'équipe en même temps additionne les deux gains.
+- La fin de partie V2 (fourgon, bijouterie, livraisons) n'a jamais été mesurée en gain par minute.
+
+## Paliers
+| Palier | Cible | Calcul |
+|---|---|---|
+| Premier cambriolage | 10 min | 9 à 10 min : épicerie 4 min, sortie et trajet 1 min 30, repérage, serrure et fouille 2 min 30, retour et menus 1 min 30 |
+| Blanchiment réglé | 25 min | vers 25 min : il faut le garage, donc une rue |
+| Premier argent blanchi | 25 min | **28 min** : le blanchiment passe à minuit, soit 4, 28, 52 min de jeu |
+| Premier bien, studio à 6 500 $ | 1 h 30 | 1 h 16 à 1 h 51 |
+| Première villa, 200 000 $ | 15 h | 14 h pour un joueur moyen ; de 11 h (n'achète que 3 biens) à 19 h (9 biens, 3 voitures, joue lentement) |
+
+La nuit hors ligne n'est pas comptée : elle donne de l'argent propre et avance la villa.
+
+## Hypothèses à vérifier d'abord
+- **Vol** : trajet 20 à 35 s, 6 s de déplacement et de choix par meuble, 75 s de sortie, revente et menus. 10 à 34 % des vols écourtés selon le niveau, 5 points de plus par protection.
+- **Missions à distance** : réussite de 80 % (racket), 70 % (cambriolage, escorte), 60 % (attaque) ; 130 m de trajet. La formule de `forecast` n'existait pas. `cambrioler.power` passe de 14 à 10, car les hommes ont 1 en effraction.
+- **`demand.cooldown`** compte par victime. S'il est commun à toutes, le braquage à la volée ne vaut plus rien.
+- **Racket** : la somme juste est `amount[0] + (amount[1] - amount[0]) × fairShare`, comme dans `player/services.ts`, soit 180 $. Elle coûte 36 de richesse, trois jours en rendent 42. Exiger 300 $ ruine le commerçant au troisième passage.
+- **Rythme** : V2 mêlée à la V3 environ deux fois plus lente que la V2 seule ; 130 à 165 $ sales par minute pour le joueur, menus compris, et 45 à 140 $ pour l'équipe.
+- Le revenu des rues reste propre, comme dans `business.ts`. S'il devenait sale, le premier bien passerait à 1 h 40 et la villa reculerait de 30 min à 2 h.
+
+## Choix
+- **Niveaux de maison** : les multiplicateurs vont de 1 à 1,1 seulement. Le luxe rapporte déjà plus par ses meubles ; avec les anciens (0,6 à 3), il gagnait 6 à 9 fois plus que le modeste.
+- **Coffre** : moins d'argent et 30 s de perceuse, sinon il dominait toute la fouille.
+- **Receleurs** : mêmes prix pour les trois. La Galeriste apporte un plafond plus haut.
+- **Blanchiment** : 500 $ par jour dès le garage, pour atteindre le jalon au premier passage. Les niveaux de business comptent moins, les biens plus.
+- **Rénovation** : 20 % du prix pour 18,7 % de plus à la revente. Avant, rénover puis revendre rapportait.
+- **Avocat fiscal** : 1 200 $. À 800 $, dépasser la limite avec lui était rentable.
+- **Peine** : à 60 de recherche, 550 $ propres ou 162 s. Les deux se valent, la peine coûte en plus de la loyauté.
+- **Cachette** : 3 % de risque de vol par jour, un quart de la somme. L'interface doit le dire, sinon cela passera pour un bug.
+
+## Leviers pour la passe mesurée
+1. Cambriolage : `goods.json`, `value`, puis `finance.json`, `rate`.
+2. Équipe : `remote.json`, `money`, une fois les vraies chances connues.
+3. Premier bien : prix du studio. Il avance par sauts de 24 min, à chaque minuit.
+4. Villa : son prix ; 20 000 $ valent 30 à 50 min.

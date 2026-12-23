@@ -3,10 +3,10 @@ import { around, midi, rand, type Sketch } from './dsp';
 import { bell, brass, clack, coins, def, thud, ui, type SoundDef } from './kit';
 
 /** Panneau de tôle : creux et mat, sans la résonance claire d'une poubelle. */
-function sheet(s: Sketch, at: number, gain: number, f = rand(150, 230)): void {
+export function sheet(s: Sketch, at: number, gain: number, f = rand(150, 230)): void {
   s.modes(at, [[f, gain, 0.05], [f * 1.7, gain * 0.7, 0.04], [f * 2.9, gain * 0.5, 0.03], [f * 5.3, gain * 0.25, 0.018]], 0.05);
 }
-function glass(s: Sketch, at: number, count: number, gain: number, spread: number): void {
+export function glass(s: Sketch, at: number, count: number, gain: number, spread: number): void {
   for (let i = 0; i < count; i++) {
     const t = rand(0, 1) ** 2 * spread;
     s.modes(at + t, [[rand(2700, 8200), gain * rand(0.2, 1) * (1 - (0.7 * t) / spread), rand(0.01, 0.045)]]);

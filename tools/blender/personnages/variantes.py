@@ -370,6 +370,7 @@ def passante_chic():
     return p
 
 
-for make in (passant_2, passant_3, passant_docker, passante_3, passante_chic, docker_1, docker_2, docker_chef,
-             famille_1, famille_2, famille_chef, intervention_1, convoyeur_1):
-    publish(make(), make.__name__)
+if __name__ == '__main__':  # `joueur.py` reprend les pièces sans tout reconstruire
+    for make in (passant_2, passant_3, passant_docker, passante_3, passante_chic, docker_1, docker_2, docker_chef,
+                 famille_1, famille_2, famille_chef, intervention_1, convoyeur_1):
+        publish(make(), make.__name__)

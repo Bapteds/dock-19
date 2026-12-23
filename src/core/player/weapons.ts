@@ -11,14 +11,14 @@ import {
   type GameState, type HeldWeaponId, type MapDef, type PlayerCommand, type RejectReason, type SimContext, type Unit, type Vec2,
 } from '../types';
 import { stopsShot } from '../world';
-import { playerUnit } from './move';
+import { isHeld, playerUnit } from './move';
 
 export type HandCommand = Extract<PlayerCommand, { type: 'player_weapon' | 'player_reload' | 'player_accessory' }>;
 
 export function checkHand(state: GameState, command: HandCommand): RejectReason | null {
   const { player } = state;
   const unit = playerUnit(state);
-  if (!unit || unit.life !== 'actif') return 'personnage_indisponible';
+  if (!unit || unit.life !== 'actif' || isHeld(player)) return 'personnage_indisponible';
   const memo = mem(unit);
   switch (command.type) {
     case 'player_weapon': {

@@ -2,16 +2,17 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Settings } from '../app/api';
-import { KEY_LABELS, LATER, readKeys, rebind, type KeyAction } from '../app/keys';
+import { KEY_LABELS, readKeys, rebind, type KeyAction } from '../app/keys';
 import type { OfflineReport } from '../core/types';
 import { SaveError, type SaveInfo } from '../save';
 import { Icon } from './icons';
-import { Amounts, Button, confirmModal } from './parts';
+import { Amounts, Button, Purses, confirmModal } from './parts';
 import { hero } from './direct';
 import { actionFor, keyLabel, keyLabels, keyName, keyNames, learnKey, moveLabel } from './keyboard';
 import { ORDERS } from './orders';
+import { SCALES, SCALE_NAMES, scale, setScale } from './scale';
 import { store, useLocal } from './store';
-import { clock, int, money } from './text';
+import { clock, int, money, v3Open } from './text';
 
 export function Loading() {
   const { loading } = useLocal((l) => Math.round(l.loading * 100));
@@ -40,6 +41,7 @@ export function showOffline({ seconds, gained }: OfflineReport): void {
       <>
         <p>Les affaires ont tourné pendant <b class="chiffre">{clock(seconds)}</b>, au ralenti.</p>
         <p class="gros"><Amounts value={gained} sign="+" /></p>
+        {v3Open(store.api.map) && <p class="pied-note">Tes équipes dehors et tes loyers t'ont attendu.</p>}
         <div class="actions"><Button kind="plein" autoFocus onClick={() => store.closeModal()}>Reprendre les affaires</Button></div>
       </>
     ),
@@ -85,7 +87,7 @@ export function Menu() {
     confirmModal({
       title: 'Recommencer à zéro ?',
       text: save.unreadable ? 'Ta partie est abîmée. « Continuer » permet d\'en garder une copie avant de la remplacer.'
-        : `Ta partie actuelle (${save.men} homme${save.men > 1 ? 's' : ''}, ${money(save.money)}) sera remplacée.`,
+        : `Ta partie actuelle (${save.men} homme${save.men > 1 ? 's' : ''}, ${money(save.money)} propres${save.dirty >= 1 ? ` et ${money(save.dirty)} sales` : ''}) sera remplacée.`,
       yes: 'Effacer et recommencer', no: 'Garder ma partie', onYes: start,
     });
   };
@@ -105,7 +107,7 @@ export function Menu() {
         <Button kind="nu" onClick={resume} why={save === null ? 'Aucune partie enregistrée' : null}>
           Continuer
           {save && save !== 'attente' && save.unreadable && <small>Sauvegarde abîmée, voir quoi faire</small>}
-          {save && save !== 'attente' && !save.unreadable && <small>{int(save.men)} homme{save.men > 1 ? 's' : ''}, {money(save.money)}, {ago(save.savedAt)}</small>}
+          {save && save !== 'attente' && !save.unreadable && <small>{int(save.men)} homme{save.men > 1 ? 's' : ''}, {ago(save.savedAt)}{' '}<Purses dirty={save.dirty >= 1 ? save.dirty : null} clean={save.money} /></small>}
         </Button>
         <Button kind="nu" onClick={fresh}>Nouvelle partie</Button>
         <Button kind="nu" onClick={openSettings}>Réglages</Button>
@@ -156,6 +158,9 @@ function SettingsBody() {
           <b class="chiffre">{Math.round(settings[v.id] * 100)}</b>
         </label>
       ))}
+      <div class="choix"><span>Taille de l'interface</span>
+        {SCALES.map((x) => <Button key={x} pressed={scale() === x} onClick={() => { setScale(x); redraw((n) => n + 1); }}>{SCALE_NAMES[x]}</Button>)}
+      </div>
       <div class="choix"><span>Qualité d'image</span>
         <Button pressed={settings.quality === 'basse'} onClick={() => set({ quality: 'basse' })}>Basse</Button>
         <Button pressed={settings.quality === 'haute'} onClick={() => set({ quality: 'haute' })}>Haute</Button>
@@ -187,7 +192,8 @@ function HeroHelp() {
         [['Souris'], 'Regarder et viser'],
         [['Clic'], 'Tirer ou frapper'],
         [['Clic droit'], 'Tenir l\'arme levée : tu marches moins vite'],
-        [[k('agir')], 'Agir : monter, fouiller, rentrer. L\'action s\'affiche en bas'],
+        [[k('agir')], 'Agir : l\'action s\'affiche à côté de toi'],
+        [[k('autre')], 'Choisir une autre action'],
         [[k('recharger')], 'Recharger'],
       ]} />
       <Rows rows={[
@@ -195,7 +201,11 @@ function HeroHelp() {
         [[k('accessoire')], 'Lancer ou utiliser l\'accessoire'],
         [[k('soin')], 'Se soigner, arrêter un saignement'],
         [[k('camera_gauche'), k('camera_droite')], 'Tourner la vue ; molette pour zoomer'],
-        [keyLabels('carte'), 'La carte : le jeu attend'],
+        [(['suivre', 'tenir', 'attaquer', 'repli'] as const).map(k), 'Tes hommes : suivre, tenir, attaquer, se replier'],
+        [[k('sac')], 'Ton sac et ta tenue'],
+        [[k('masque')], 'Mettre ou ôter la cagoule'],
+        [[k('rendre')], 'Te rendre à la police'],
+        [keyLabels('carte'), 'La carte et tes équipes : le jeu attend'],
         [[k('pause')], 'Pause : les ordres reviennent, avec leurs touches'],
         [['Échap'], 'Menu'],
       ]} />
@@ -251,9 +261,10 @@ export function openHelp(): void {
 
 const GROUPS: { name: string; ids: KeyAction[] }[] = [
   { name: 'Bouger', ids: ['haut', 'bas', 'gauche', 'droite', 'courir', 'accroupi'] },
-  { name: 'Agir', ids: ['agir', 'recharger', 'accessoire', 'soin', 'arme_1', 'arme_2', 'arme_3', 'arme_4'] },
+  { name: 'Agir', ids: ['agir', 'autre', 'recharger', 'accessoire', 'soin', 'arme_1', 'arme_2', 'arme_3', 'arme_4'] },
+  { name: 'Toi', ids: ['sac', 'masque', 'rendre'] },
+  { name: 'Tes hommes', ids: ['suivre', 'tenir', 'attaquer', 'repli'] },
   { name: 'Vue et jeu', ids: ['camera_gauche', 'camera_droite', 'carte', 'pause'] },
-  { name: 'Pas encore dans le jeu', ids: [...LATER] },
 ];
 /** Touches du système, du navigateur, ou du menu : jamais à nous. */
 const FORBIDDEN = /^(Escape|Meta|Alt|CapsLock|ContextMenu|Fn|F\d+|OS|Unidentified|NumLock|ScrollLock|Pause|PrintScreen)/;

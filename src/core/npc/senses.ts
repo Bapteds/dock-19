@@ -1,0 +1,130 @@
+/** Ce que l'on voit et entend : lumière, cône de vision, bruit. */
+import { AI, NPC, PLAYER } from '../../data';
+import { clockOf, daylightOf, weatherMult } from '../city';
+import { angleDelta, clamp, distance, headingTo, inRect, isActive } from '../query';
+import { PLAYER_ID, type EntityId, type GameState, type MapDef, type Mind, type Unit, type Vec2 } from '../types';
+import { getMap, homeById, lineOfSight } from '../world';
+import { isHome, sees, type Scene } from './common';
+
+/** Portée d'un lampadaire, en mètres, et lumière à son pied. Les néons et le ciel éclairent un peu partout. */
+const LAMP_REACH = 7, LAMP_LIGHT = 0.85, GLOW = 0.15;
+/** Part du jour qui entre par les fenêtres ; lumière d'une maison où tout dort. */
+const WINDOWS = 0.75, DARK_ROOM = 0.08;
+/** À la limite de la vue, on se remarque trois fois moins vite que de tout près. */
+const FAR_SHARE = 0.35;
+/** Une arme levée se remarque plus vite qu'une silhouette. */
+const MENACE = 1.6;
+const HALF_CONE = (NPC.vision.angleDeg * Math.PI) / 360;
+
+let lamps: { map: MapDef; cells: Map<number, Vec2[]> } | null = null;
+const keyOf = (x: number, z: number) => Math.floor(z / LAMP_REACH) * 1024 + Math.floor(x / LAMP_REACH);
+/** Lampadaires par carreau : la carte ne change jamais, la liste se fait une fois. */
+function lampsOf(map: MapDef): Map<number, Vec2[]> {
+  if (lamps?.map === map) return lamps.cells;
+  const cells = new Map<number, Vec2[]>();
+  for (const o of map.objects) {
+    if (o.asset !== 'lampadaire' && o.asset !== 'projecteur') continue;
+    const p = { x: o.rect.cx + o.rect.w / 2, z: o.rect.cz + o.rect.d / 2 }, key = keyOf(p.x, p.z);
+    const list = cells.get(key);
+    if (list) list.push(p); else cells.set(key, [p]);
+  }
+  lamps = { map, cells };
+  return cells;
+}
+
+/** Quelqu'un est debout chez lui : il a allumé. */
+function isLit(state: GameState, homeId: string): boolean {
+  for (const mind of Object.values(state.npc.minds)) {
+    if (mind.asleep || !mind.residentId?.startsWith(`${homeId}:`)) continue;
+    if (state.mission?.units.some((u) => u.id === mind.unitId && isActive(u))) return true;
+  }
+  return false;
+}
+
+/** Lumière en ce point, 0 à 1 : heure, lampadaires, pièces éclairées. Pure. */
+export function lightAt(state: GameState, map: MapDef, pos: Vec2): number {
+  const sky = daylightOf(state);
+  const active = state.homes.active;
+  if (active?.enteredBy) {
+    const home = homeById(map, active.homeId);
+    if (home && inRect(pos, home.interior)) return isLit(state, home.id) ? NPC.vision.indoorLit : Math.max(DARK_ROOM, sky * WINDOWS);
+  }
+  let light = Math.max(GLOW, sky);
+  const cells = lampsOf(map);
+  for (let dz = -1; dz <= 1; dz++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      for (const p of cells.get(keyOf(pos.x + dx * LAMP_REACH, pos.z + dz * LAMP_REACH)) ?? []) {
+        light = Math.max(light, LAMP_LIGHT * (1 - (distance(p, pos) / LAMP_REACH) ** 2));
+      }
+    }
+  }
+  return clamp(light, 0, 1);
+}
+
+/** Jusqu'où l'on voit quelqu'un placé à cet endroit. */
+export function sightTo(state: GameState, map: MapDef, pos: Vec2, crouched: boolean, indoor: boolean): number {
+  const { range, nightMult, crouchMult } = NPC.vision;
+  return range * (nightMult + (1 - nightMult) * lightAt(state, map, pos)) * (crouched ? crouchMult : 1) * (indoor ? 1 : weatherMult(state, 'sightMult'));
+}
+
+/** Une arme levée, ou un coup porté à quelqu'un. Des poings en garde ne sont pas une arme. */
+export const isThreatening = (o: Unit): boolean => o.vehicleId === null
+  && (((o.action === 'vise' || o.action === 'tire') && o.weapon.id !== 'poings') || (o.action === 'frappe' && o.targetId !== null));
+
+/** À quel point la tenue, le masque et la compagnie du personnage attirent l'œil. */
+function notice(s: Scene, o: Unit): number {
+  const { state } = s.ctx, { player } = state;
+  const skill = Math.max(0, 1 + AI.discretionPerLevel * o.stats.skills.discretion);
+  if (o.manId !== PLAYER_ID) return skill;
+  const outfit = PLAYER.outfits[player.outfit], { light } = clockOf(s.now);
+  return skill * (outfit.noticeNight + (outfit.noticeDay - outfit.noticeNight) * light) * (player.masked ? PLAYER.maskNotice : 1)
+    * (PLAYER.solo.noticeMult + PLAYER.solo.perFollower * (s.team.length - 1));
+}
+
+export interface Glimpse { unit: Unit; gap: number; menace: boolean; /** Soupçon par seconde. */ gain: number }
+
+/** L'homme de l'équipe qu'il remarque le plus, ou null. Le cône, la lumière et les murs comptent ; tout près, on se sent observé. */
+export function watch(s: Scene, mind: Mind, u: Unit): Glimpse | null {
+  if (mind.asleep) return null;
+  const { state, map } = s.ctx, { near, perSecond } = NPC.vision;
+  const home = isHome(s, mind, u);
+  let best: Glimpse | null = null;
+  for (const o of s.team) {
+    const gap = distance(u.pos, o.pos);
+    if (gap > NPC.vision.range || (o.vehicleId !== null && home)) continue;
+    const close = gap <= near;
+    if (!close && Math.abs(angleDelta(u.heading, headingTo(u.pos, o.pos))) > HALF_CONE) continue;
+    const range = sightTo(state, map, o.pos, o.crouched, home);
+    if ((!close && gap > range) || !sees(s, u.pos, o.pos)) continue;
+    const menace = isThreatening(o);
+    // Dans la rue, seul un geste menaçant inquiète. Chez soi, une simple présence suffit.
+    const intruder = home && s.def !== null && inRect(o.pos, s.def.interior);
+    const gain = !menace && !intruder ? 0
+      : perSecond * notice(s, o) * (1 - (1 - FAR_SHARE) * Math.min(1, gap / Math.max(range, near))) * (menace ? MENACE : 1);
+    if (!best || gain > best.gain || (gain === best.gain && gap < best.gap)) best = { unit: o, gap, menace, gain };
+  }
+  return best;
+}
+
+/** Ce qu'il reste d'un bruit à son oreille, 0 à 1. Le sommeil et les murs l'étouffent. */
+export function loudness(s: Scene, mind: Mind, u: Unit, from: Vec2, radius: number): number {
+  const gap = distance(u.pos, from);
+  if (gap >= radius) return 0;
+  const { asleepMult, throughWall } = NPC.hearing;
+  const reach = radius * (mind.asleep ? asleepMult : 1) * (sees(s, u.pos, from) ? 1 : throughWall);
+  return gap >= reach ? 0 : 1 - gap / reach;
+}
+
+/** Quelqu'un voit ce point en ce moment, `except` mis à part : passant, policier, homme d'un gang ou habitant éveillé. Pure. */
+export function isWatched(state: GameState, pos: Vec2, except: readonly EntityId[] = []): boolean {
+  const { mission, npc, crowd } = state;
+  if (!mission) return false;
+  const map = getMap();
+  const range = sightTo(state, map, pos, false, false);
+  const looks = (p: Vec2, heading: number) => {
+    const gap = distance(p, pos);
+    return gap <= range && (gap <= NPC.vision.near || Math.abs(angleDelta(heading, headingTo(p, pos))) <= HALF_CONE) && lineOfSight(state, map, p, pos);
+  };
+  return mission.units.some((u) => u.faction !== 'equipe' && isActive(u) && !except.includes(u.id) && !npc.minds[u.id]?.asleep && looks(u.pos, u.heading))
+    || crowd.walkers.some((w) => !except.includes(w.id) && w.action !== 'cache' && looks(w.pos, w.heading));
+}

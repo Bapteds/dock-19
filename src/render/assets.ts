@@ -41,7 +41,7 @@ export interface Library {
 }
 
 /** Nœuds gardés à part : roues, portières et pattes bougent (voir `traffic.ts`). */
-const moving = (name: string) => /^(toit|porte|couvercle|portiere|porte_arriere)$|^(roue|pattes)/.test(name);
+const moving = (name: string) => /^(toit|porte|couvercle|portiere|porte_arriere|objet)$|^(roue|pattes)/.test(name);
 
 function partOf(mesh: Mesh, toModel: Matrix4, neon: boolean, node: string | null, pivot: Matrix4): Part {
   const g = mesh.geometry as BufferGeometry;

@@ -1,6 +1,7 @@
 /**
  * Nom affiché de chaque touche, selon le clavier du joueur. Le jeu repère les touches par leur place (`event.code`) ;
- * ici, on retrouve la lettre imprimée dessus. Départ en AZERTY, corrigé par le navigateur, puis par les touches tapées.
+ * ici, on retrouve la lettre imprimée dessus. Départ en AZERTY, corrigé au lancement par le navigateur, ou par ce que le
+ * joueur a tapé avant. Une partie en cours ne change jamais de lettres : ce qu'elle apprend sert au lancement suivant.
  */
 import { actionOf, type KeyAction } from '../app/keys';
 import { ORDERS } from './orders';
@@ -49,8 +50,16 @@ function rename(letters: Letters): void {
   for (const def of ORDERS) def.key = keyNames[def.code] ?? def.key;
   store.relabel();
 }
-/** Chrome connaît le clavier. Les autres navigateurs l'apprennent à la première lettre tapée. */
+const KEY = 'clan.clavier';
+function learned(): Letters {
+  try {
+    const saved: unknown = JSON.parse(localStorage.getItem(KEY) ?? '{}');
+    return Object.fromEntries(Object.entries(saved ?? {}).filter(([code, name]) => code in keyNames && typeof name === 'string' && name.length === 1)) as Letters;
+  } catch { return {}; }
+}
+/** Chrome connaît le clavier. Les autres navigateurs l'apprennent aux lettres tapées. */
 export function readLayout(): void {
+  rename(learned());
   const { keyboard } = navigator as { keyboard?: { getLayoutMap?(): Promise<Map<string, string>> } };
   keyboard?.getLayoutMap?.().then((map) => {
     const letters: Letters = {};
@@ -64,5 +73,7 @@ export function learnKey(e: KeyboardEvent): void {
   if (keyNames[e.code] === name) return;
   // Une seule de ces lettres suffit à reconnaître tout le clavier.
   const family = [AZERTY, QWERTY].find((x) => x[e.code] === name) ?? {};
-  rename({ ...family, [e.code]: name });
+  const letters = { ...family, [e.code]: name };
+  try { localStorage.setItem(KEY, JSON.stringify({ ...learned(), ...letters })); } catch { /* stockage refusé : on réapprendra */ }
+  if (!store.api.getState()) rename(letters);
 }

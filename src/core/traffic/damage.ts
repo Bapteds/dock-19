@@ -6,7 +6,7 @@ import { cellCenter, clamp, distance, isActive, toCell } from '../query';
 import type { EntityId, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { isWalkable, removeProps } from '../world';
 import { emptyVehicle, freeUnder } from './boarding';
-import { BARRIER, driverOf, isParked, shapeOf, specOf, toLocal, unitIn, vm } from './common';
+import { BARRIER, driverOf, isBought, isParked, shapeOf, specOf, spillTrunk, toLocal, unitIn, vm } from './common';
 import { startle } from './flow';
 
 const D = TRAFFIC.damage, R = TRAFFIC.runOver;
@@ -76,6 +76,7 @@ export function explode(ctx: SimContext, v: Vehicle): void {
   v.goal = null;
   v.siren = v.braking = false;
   v.memo = {};
+  spillTrunk(ctx, v);
   emptyVehicle(ctx, v);
   if (!wasParked) state.traffic.gridVersion++;
   freeUnder(ctx, v);
@@ -143,7 +144,7 @@ export function runOver(ctx: SimContext, v: Vehicle): void {
     shove(ctx, u, Math.cos(v.heading) * side * 0.4 + Math.sin(v.heading) * dir * 0.3, -Math.sin(v.heading) * side * 0.4 + Math.cos(v.heading) * dir * 0.3);
     if (!fresh) continue;
     ctx.emit({ type: 'unit_run_over', unitId: u.id, vehicleId: v.id, driverId: driver?.id ?? null, pos: { ...u.pos }, speed });
-    if (driver?.faction === 'equipe') { v.wanted = true; v.disguised = false; }
+    if (driver?.faction === 'equipe' && !isBought(v)) { v.wanted = true; v.disguised = false; }
     const damage = speed * R.damagePerSpeed;
     hurt(ctx, u, speed >= R.downSpeed ? Math.max(damage, u.hp) : damage, driver?.id ?? null, 'jambe');
     v.speed *= 0.92;

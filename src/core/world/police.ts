@@ -1,7 +1,7 @@
 /** Jauge de recherche et arrivées de la police. */
-import { AI, MISSIONS, POLICE } from '../../data';
+import { AI, MISSIONS, NPC, POLICE } from '../../data';
 import { clamp, isActive, streetAt, unitById } from '../query';
-import type { EventOf, GameEvent, MissionState, PoliceState, SimContext } from '../types';
+import type { EventOf, GameEvent, MissionState, PoliceState, SimContext, Vec2 } from '../types';
 import { aboard, countPatrol, isOurs, isPatrol, noteRaids, sendCars, stepRoadblocks } from './patrol';
 import { addProp, spawnGroup, squadList } from './spawn';
 
@@ -42,6 +42,27 @@ export function addHeat(ctx: SimContext, amount: number, cause: HeatCause): void
 export function raiseAlarm(ctx: SimContext): void {
   const patrol = POLICE.levels[0].threshold - ctx.state.police.heat;
   addHeat(ctx, Math.max(POLICE.heat.witness, patrol), 'temoin');
+}
+
+/**
+ * V3. Alarme d'une maison, ou appel d'un habitant : une patrouille part à coup sûr vers `at` et arrive dans `delay` secondes,
+ * plus tôt si une autre est déjà en route. Rend l'heure d'arrivée (`time.now`).
+ */
+export function callPatrol(
+  ctx: SimContext, mission: MissionState, at: Vec2, delay: number, heat: number, cause: HeatCause = 'temoin',
+): number {
+  const { police, time } = ctx.state, { memo } = mission;
+  addHeat(ctx, Math.max(heat, POLICE.levels[0].threshold - police.heat), cause);
+  const planned = typeof memo.police_a === 'number' ? memo.police_a : Infinity;
+  const arrival = Math.min(planned, mission.elapsed + delay);
+  memo.police_a = arrival;
+  memo.police_niveau = police.level;
+  // Même si les patrouilles de ce niveau sont déjà toutes venues.
+  const data = POLICE.levels.find((l) => l.level === police.level), key = `police_vagues_${police.level}`;
+  if (data) memo[key] = Math.min(Number(memo[key] ?? 0), data.maxWaves - 1);
+  memo.appel_x = at.x;
+  memo.appel_z = at.z;
+  return time.now + arrival - mission.elapsed;
 }
 
 /** Victime de l'équipe, comptée une seule fois : à terre, ou morte sur le coup. */
@@ -97,8 +118,11 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
   if (crashes) addHeat(ctx, crashes, 'accident');
   if (robbery) addHeat(ctx, robbery, 'mission');
 
+  for (const e of events) if (e.type === 'body_found') bodyHeat(ctx, e);
+
   if (mission?.sortie) noteRaids(ctx, mission);
-  police.unseenFor = mission && seenByPolice(ctx, mission) ? 0 : police.unseenFor + ctx.dt;
+  // Négatif : la recherche tient encore ce temps-là, même s'il est vu puis perdu de vue. Voir `bodyHeat`.
+  police.unseenFor = mission && seenByPolice(ctx, mission) && police.unseenFor >= 0 ? 0 : police.unseenFor + ctx.dt;
   // Une patrouille en route ne fait pas demi-tour : la jauge ne baisse qu'après son passage.
   const coming = typeof mission?.memo.police_a === 'number';
   if (police.heat > 0 && !coming && police.unseenFor >= POLICE.decay.unseenDelay) {
@@ -108,6 +132,15 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
     const fled = mission?.sortie && aboard(ctx, mission).all ? POLICE.pursuit.unseenDecayMult : 1;
     addHeat(ctx, -rate * fled * ctx.dt, 'baisse');
   }
+}
+
+/** V3. Un corps découvert, même loin du joueur ou à la planque : la recherche monte fort et ne redescend pas avant longtemps. */
+function bodyHeat(ctx: SimContext, e: EventOf<'body_found'>): void {
+  const { mission, police } = ctx.state, { heat, heatPlayer, heatHoldMinutes } = NPC.bodies;
+  addHeat(ctx, e.byPlayer ? heatPlayer : heat, 'corps');
+  police.unseenFor = Math.min(police.unseenFor, -heatHoldMinutes * 60);
+  // La patrouille va d'abord voir le corps.
+  if (mission?.sortie) Object.assign(mission.memo, { appel_x: e.pos.x, appel_z: e.pos.z });
 }
 
 function once(mission: MissionState, key: string): boolean {
@@ -142,6 +175,8 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
     // Recherche retombée : la patrouille en route fait demi-tour.
     memo.police_a = null;
     memo.police_niveau = 0;
+    delete memo.appel_x;
+    delete memo.appel_z;
     // En ville, la prochaine recherche repart à neuf.
     if (mission.sortie) for (const l of POLICE.levels) delete memo[`police_vagues_${l.level}`];
     return;
@@ -170,8 +205,10 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
   // En balade, ou si l'action roule, ils viennent là où est l'équipe ; sinon, là où elle a agi.
   const moving = mission.kind === 'sortie' || mission.kind === 'livraison' || mission.kind === 'fourgon';
   const lead = moving ? mission.units.find((u) => u.faction === 'equipe' && isActive(u)) : null;
-  const crime = lead ? { ...lead.pos } : { x: Number(memo.lieu_x), z: Number(memo.lieu_z) };
-  const street = ctx.map.streets[lead && mission.sortie ? streetAt(ctx.map, lead.pos) : mission.streetId];
+  // V3. Un appel : ils vont là d'où il vient.
+  const called = typeof memo.appel_x === 'number' ? { x: memo.appel_x, z: Number(memo.appel_z) } : null;
+  const crime = called ?? (lead ? { ...lead.pos } : { x: Number(memo.lieu_x), z: Number(memo.lieu_z) });
+  const street = ctx.map.streets[called || (lead && mission.sortie) ? streetAt(ctx.map, crime) : mission.streetId];
   let driven = 0;
   if (mission.sortie) {
     driven = sendCars(ctx, mission, squad, level, crime);
@@ -180,6 +217,8 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
     if (walking.length && !spawnGroup(ctx, mission, walking, 'police', street.policeSpawns, data.cars, crime, 'police') && !driven) return;
   }
   memo.police_a = null;
+  delete memo.appel_x;
+  delete memo.appel_z;
   memo[usedKey] = used + 1;
 
   /** Seulement ceux de cette rue : en ville, les voitures d'une autre rue peuvent encore être là. */

@@ -9,7 +9,7 @@ import { distance, inRect, isActive, newId, rectCenter, rectDistance, streetAt, 
 import { byWheel, storeVehicle, takeVehicle } from '../traffic';
 import {
   PLAYER_ID, STREET_IDS,
-  type ActionKind, type BuildingPlacement, type GameEvent, type GameState, type MissionOutcome, type MissionState, type Place, type RejectReason,
+  type ActionKind, type BuildingPlacement, type GameEvent, type GameState, type MissionOutcome, type MissionState, type Place, type Pose, type RejectReason,
   type SimContext, type StreetFront, type StreetId, type Unit, type Vec2, type WorldCommand,
 } from '../types';
 import { actionOver, isNewAction, settleAction, stepTriggers } from './actions';
@@ -17,44 +17,61 @@ import { CITY, frontPoint } from './city';
 import {
   OBJECTIVES, captureStreet, goLoud, loseStreet, scheduleAttack, setStage, sweepLoot,
 } from './missions';
+import { leaveHome } from './home/active';
 import { isPatrol } from './patrol';
 import { populate, stepPopulation } from './population';
+import { isTargeted } from './remote';
 import { isAtShop } from './shops';
-import { hiddenSpot, otherEntries, roomFor, spawnEnemy, spawnTeam, squadList } from './spawn';
-import { currentBase, nativeGang, openBases, stepExit, streetSquad, teamGap } from './turf';
+import { hiddenSpot, isGuest, otherEntries, ownTeam, roomFor, spawnEnemy, spawnTeam, squadList } from './spawn';
+import { type Base, currentBase, nativeGang, openBases, stepExit, streetSquad, teamGap } from './turf';
 
 type SortieCommand = Extract<WorldCommand, { type: 'call_men' | 'send_home' | 'defend_now' }>;
 
-const standingTeam = (mission: MissionState): Unit[] => mission.units.filter((u) => u.faction === 'equipe' && isActive(u));
+const standingTeam = (mission: MissionState): Unit[] => ownTeam(mission);
 
 // ---------------------------------------------------------------------------
 // Départ et retour
 // ---------------------------------------------------------------------------
 
-/** Planque, ou relais d'une rue tenue. Une voiture du garage ne part que de la planque. */
-export function checkSortieStart(state: GameState, streetId: StreetId, vehicleId?: number): RejectReason | null {
-  const base = openBases(state).find((b) => b.streetId === streetId);
+/** `propertyId` : ce bien précis, même si une autre base est dans sa rue. Sinon, la première base de la rue. */
+function startBase(state: GameState, streetId: StreetId, propertyId?: string): Base | null {
+  return openBases(state).find((b) => (propertyId === undefined ? b.streetId === streetId : b.propertyId === propertyId)) ?? null;
+}
+
+/**
+ * Planque, relais d'une rue tenue, ou bien qui sert de planque. Une voiture du garage part de la planque ou d'un bien, où
+ * qu'elle dorme : on la lui amène. Jamais d'un relais.
+ */
+export function checkSortieStart(state: GameState, streetId: StreetId, vehicleId?: number, propertyId?: string): RejectReason | null {
+  const base = startBase(state, streetId, propertyId);
   if (!base) return 'introuvable';
-  return vehicleId === undefined || (!base.relay && state.garage.some((v) => v.id === vehicleId)) ? null : 'introuvable';
+  return vehicleId === undefined || ((base.propertyId !== null || !base.relay) && state.garage.some((v) => v.id === vehicleId)) ? null : 'introuvable';
 }
 
 function newFront(): StreetFront {
   return { gangMorale: AI.gangMoraleStart, reinforcements: { left: 0, nextAt: null }, deployed: false, refillAt: null };
 }
 
-/** V3. Sortie du personnage : lui et ceux qui le suivent. Même contrôles que `start_mission`, sans exiger d'homme. */
-export function checkOuting(state: GameState, streetId: StreetId, followerIds: number[], vehicleId?: number): RejectReason | null {
+/**
+ * V3. Sortie du personnage : lui et ceux qui le suivent. Même contrôles que `start_mission`, sans exiger d'homme.
+ * `propertyId` : partir de ce bien, un de `property.hideoutsOf`. `streetId` ne compte alors plus.
+ */
+export function checkOuting(
+  state: GameState, streetId: StreetId, followerIds: number[], vehicleId?: number, propertyId?: string,
+): RejectReason | null {
   if (new Set(followerIds).size !== followerIds.length || followerIds.some((id) => !state.men.some((m) => m.id === id))) return 'equipe_invalide';
   if (followerIds.some((id) => !isManAvailable(state, id))) return 'homme_indisponible';
-  return checkSortieStart(state, streetId, vehicleId);
+  return checkSortieStart(state, streetId, vehicleId, propertyId);
 }
-export function startOuting(ctx: SimContext, streetId: StreetId, followerIds: number[], vehicleId?: number): void {
-  startSortie(ctx, [PLAYER_ID, ...followerIds], streetId, vehicleId, true);
+export function startOuting(ctx: SimContext, streetId: StreetId, followerIds: number[], vehicleId?: number, propertyId?: string): void {
+  startSortie(ctx, [PLAYER_ID, ...followerIds], streetId, vehicleId, true, propertyId);
 }
 
-export function startSortie(ctx: SimContext, manIds: number[], streetId: StreetId, vehicleId?: number, player = false): void {
+export function startSortie(
+  ctx: SimContext, manIds: number[], from: StreetId, vehicleId?: number, player = false, propertyId?: string,
+): void {
   const { state, map } = ctx;
-  const base = openBases(state).find((b) => b.streetId === streetId)!;
+  const base = startBase(state, from, propertyId)!, { streetId } = base;
   const door = rectCenter(base.entrance);
   const mission: MissionState = {
     id: newId(state), kind: 'sortie', streetId, stage: 'approche', elapsed: 0,
@@ -71,30 +88,32 @@ export function startSortie(ctx: SimContext, manIds: number[], streetId: StreetI
     memo: { lieu_x: door.x, lieu_z: door.z, tenue: 0, police_a: null, police_niveau: 0, passants: '' },
   };
   state.mission = mission;
-  state.police.unseenFor = 0;
+  state.police.unseenFor = Math.min(0, state.police.unseenFor);
   spawnTeam(ctx, mission, manIds, base.entrance, 0, base.homeZone);
-  if (vehicleId !== undefined) driveOut(ctx, mission, vehicleId);
+  if (vehicleId !== undefined) driveOut(ctx, mission, vehicleId, base.propertyId ? base.vehicleSpawn : map.hideout.vehicleSpawn);
   populate(ctx, mission);
   ctx.emit({ type: 'mission_started', kind: 'sortie', streetId });
   ctx.emit({ type: 'mission_stage', stage: mission.stage });
 }
 
 /** L'équipe part à bord, le personnage ou le plus débrouillard au volant. Les hommes en trop restent devant la porte. Pas de place : à pied. */
-function driveOut(ctx: SimContext, mission: MissionState, vehicleId: number): void {
+function driveOut(ctx: SimContext, mission: MissionState, vehicleId: number, from: Pose): void {
   const crew = standingTeam(mission).sort(byWheel);
-  takeVehicle(ctx, vehicleId, ctx.map.hideout.vehicleSpawn, crew);
+  takeVehicle(ctx, vehicleId, from, crew);
 }
 
 /** Retour (`extract`) ou équipe entière à terre. Une action en cours doit être finie avant. */
 export function endSortie(ctx: SimContext, mission: MissionState, outcome: MissionOutcome): void {
   const sortie = mission.sortie!;
+  leaveHome(ctx);
   // Ses voitures laissées devant la planque ou un relais sont rangées, même si elle rentre à pied. Celle du retour d'abord.
   const homes = [mission.exitZone, ...openBases(ctx.state).map((b) => b.homeZone)];
   for (const zone of homes) {
     for (const v of ctx.state.traffic.vehicles) if (v.role === 'equipe' && inRect(v.pos, zone)) storeVehicle(ctx, v);
   }
   for (const u of mission.units) {
-    if (u.faction !== 'equipe') continue;
+    // Les hommes d'une mission à distance ne rentrent pas avec lui : leur sort appartient à `combat/remote`.
+    if (u.faction !== 'equipe' || isGuest(u)) continue;
     const home = inRect(u.pos, mission.exitZone);
     if (isActive(u) && home) leave(ctx, u);
     else if (u.life === 'a_terre' && !home) u.life = 'mort';
@@ -140,7 +159,7 @@ export function checkSortieCommand(state: GameState, c: SortieCommand): RejectRe
   switch (c.type) {
     case 'call_men': {
       const { manIds } = c;
-      const out = mission.units.filter((u) => u.faction === 'equipe' && (u.life === 'actif' || u.life === 'a_terre')).length;
+      const out = mission.units.filter((u) => u.faction === 'equipe' && !isGuest(u) && (u.life === 'actif' || u.life === 'a_terre')).length;
       if (!manIds.length || new Set(manIds).size !== manIds.length || out + manIds.length > MISSIONS.squadMax) return 'equipe_invalide';
       for (const id of manIds) {
         if (!state.men.some((m) => m.id === id)) return 'introuvable';
@@ -161,6 +180,7 @@ export function checkSortieCommand(state: GameState, c: SortieCommand): RejectRe
       const street = state.streets[c.streetId];
       if (street.owner !== 'joueur') return 'rue_non_tenue';
       if (!street.attack?.warned) return 'pas_encore_disponible';
+      if (isTargeted(state, { type: 'rue', streetId: c.streetId }, 'defendre')) return 'deja_fait';
       if (mission.sortie.actionStartedAt !== null) return 'pas_au_calme';
       return inActionRange(mission, c.streetId) ? null : 'hors_de_portee';
     }
@@ -249,7 +269,7 @@ export function placesOf(state: GameState): Place[] {
   }
   for (const base of openBases(state)) {
     if (!base.relay) continue;
-    places.push({ kind: 'relais', streetId: base.streetId, pos: rectCenter(base.entrance), near: team.some((u) => inRect(u.pos, base.homeZone)) });
+    places.push({ kind: 'relais', ...(base.propertyId ? { ref: base.propertyId } : {}), streetId: base.streetId, pos: rectCenter(base.entrance), near: team.some((u) => inRect(u.pos, base.homeZone)) });
   }
   for (const site of CITY.sites) {
     if (!state.unlocks.includes(site.id)) continue;
@@ -388,6 +408,11 @@ function stepGarrison(ctx: SimContext, mission: MissionState): void {
   const sortie = mission.sortie!;
   const front = sortie.fronts[streetId];
   if (mission.kind !== 'prise' || front.deployed) return;
+  // V3. Les hommes d'une attaque à distance se battent déjà contre cette garnison.
+  if (isTargeted(ctx.state, { type: 'rue', streetId }, 'attaquer', true)) {
+    front.deployed = true;
+    return;
+  }
   if (mission.elapsed < (sortie.actionStartedAt ?? 0) + MISSIONS.sortie.garrisonDelay) return;
   const street = ctx.map.streets[streetId];
   const native = ctx.state.streets[streetId].gang === nativeGang(streetId);
@@ -437,7 +462,7 @@ function stepCalm(ctx: SimContext, mission: MissionState): void {
 /** À terre à la planque, ou porté par un homme qui y est : sauvé, il ne reste pas dehors. */
 function stepRescue(ctx: SimContext, mission: MissionState): void {
   for (const u of mission.units) {
-    if (u.faction !== 'equipe' || u.life !== 'a_terre') continue;
+    if (u.faction !== 'equipe' || u.life !== 'a_terre' || isGuest(u)) continue;
     const carrier = unitById(ctx.state, u.carriedBy);
     if (!inRect((carrier ?? u).pos, mission.exitZone)) continue;
     if (carrier) giveOrder(ctx, carrier.id, { type: 'deposer' });

@@ -52,7 +52,7 @@ export function Report() {
             <li key={i} class={a.outcome}>
               <Icon id={ACTION_ICONS[a.kind]} /><b>{MISSION_NAMES[a.kind]}</b><span class="doux">{missionTitle(a.kind, a.streetId)}</span>
               <em>{a.kind === 'defense' && a.outcome !== 'victoire' ? 'Rue perdue' : OUTCOMES[a.kind][a.outcome]}</em>
-              {a.money >= 1 && <span class="chiffre"><Icon id="argent" />+{int(a.money)}</span>}
+              {a.money >= 1 && <span class="chiffre sale"><Icon id="argent" />+{int(a.money)}</span>}
               {a.influence >= 1 && <span class="chiffre"><Icon id="influence" />+{int(a.influence)}</span>}
             </li>
           ))}
@@ -61,7 +61,7 @@ export function Report() {
       <section class="butin">
         {lost ? <p class="perdu">Tout le butin est perdu.</p> : (
           <div class="gains">
-            <Gain icon="argent" value={report.loot.money} name="argent" />
+            <Gain icon="argent" value={report.loot.money} name="argent sale" />
             {report.loot.materials >= 1 && <Gain icon="materiaux" value={report.loot.materials} name="matériaux" />}
             {report.influence >= 1 && <Gain icon="influence" value={report.influence} name="influence" />}
           </div>
@@ -107,7 +107,7 @@ function Gain({ icon, value, name }: { icon: 'argent' | 'materiaux' | 'influence
     if (icon === 'argent') store.sound('argent');
     return () => { cancelAnimationFrame(raf); if (ref.current) ref.current.textContent = int(value); };
   }, []);
-  return <span><Icon id={icon} /><b class="chiffre" ref={ref}>{int(value)}</b><small>{name}</small></span>;
+  return <span class={icon === 'argent' ? 'sale' : ''}><Icon id={icon} /><b class="chiffre" ref={ref}>{int(value)}</b><small>{name}</small></span>;
 }
 
 function ManResult({ m }: { m: MissionReport['men'][number] }) {

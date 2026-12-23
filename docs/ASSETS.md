@@ -161,7 +161,7 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `fontaine` | 8 × 8 | 7,6 × 3,2 × 7,6 | 400 | basse | `neon` | Fontaine ronde, bassin de 0,8 m, éclairage cyan sous l'eau. |
 | `feu_tricolore` | 1 × 1 | 0,4 × 4,6 × 1,6 | 400 | aucune | `rouge`, `orange`, `vert` | Mât au centre de la case, boîtier au bout du bras vers +Z. Les feux regardent -X : ils s'adressent aux voitures qui arrivent par -X. `rouge`, `orange`, `vert` = vides au centre de chaque lampe, éteinte dans le modèle : le rendu allume un point émissif. N'arrête ni la marche ni les balles. |
 | `borne` | 1 × 1 | 0,3 × 0,9 × 0,3 | 120 | basse | - | Borne en fonte : ferme la place aux voitures. |
-| `panneau_a_vendre` | 0 × 0 | 0,8 × 1,6 × 0,1 | 120 | aucune | - | Panneau sur piquet, pictogramme de maison, sans texte. Face vers +Z. |
+| `panneau_a_vendre` | 0 × 0 | 0,8 × 1,6 × 0,1 | 120 | aucune | - | Panneau sur piquet, pictogramme de maison. Face vers +Z. |
 
 ### objets (`blender-objets`)
 
@@ -295,9 +295,9 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `meuble_tv_a` | 2 × 1 | 1,6 × 1,1 × 0,5 | 300 | basse | `neon` | Vieux téléviseur sur meuble bas. Écran émissif bleu pâle. |
 | `meuble_tv_b` | 2 × 1 | 1,9 × 1,4 × 0,45 | 300 | basse | `neon` | Grand écran plat, meuble laqué. Écran émissif. |
 | `table_repas_a` | 2 × 1 | 1,5 × 0,8 × 0,9 | 400 | basse | - | Petite table et deux chaises rentrées. |
-| `table_repas_b` | 3 × 2 | 2,8 × 0,85 × 1,7 | 600 | basse | - | Longue table de réception, six chaises, chandelier éteint. |
+| `table_repas_b` | 3 × 2 | 2,8 × 0,85 × 1,7 | 400 | basse | - | Longue table de réception, six chaises, chandelier éteint. |
 | `cuisine_a` | 2 × 1 | 1,9 × 0,95 × 0,7 | 400 | basse | - | Plan de travail, évier, plaque. Dos vers -Z. |
-| `cuisine_b` | 3 × 1 | 2,9 × 2,1 × 0,7 | 500 | haute | - | Cuisine équipée : four, hotte, placards hauts. Dos vers -Z. |
+| `cuisine_b` | 3 × 1 | 2,9 × 2,1 × 0,7 | 400 | haute | - | Cuisine équipée : four, hotte, placards hauts. Dos vers -Z. |
 | `refrigerateur` | 1 × 1 | 0,75 × 1,8 × 0,7 | 150 | haute | - | Réfrigérateur. Dos vers -Z. |
 | `commode_a` | 1 × 1 | 0,95 × 0,9 × 0,5 | 200 | basse | - | Commode à tiroirs, un tiroir de travers. Dos vers -Z. |
 | `commode_b` | 2 × 1 | 1,6 × 0,95 × 0,55 | 350 | basse | - | Commode marquetée, dessus de marbre, vase. |

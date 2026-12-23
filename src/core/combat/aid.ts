@@ -13,11 +13,12 @@ export function hasKit(u: Unit): boolean {
  * Sans trousse : on stabilise, ou on panse un saignement. Avec : on rend de la vie, on efface les blessures
  * et on relève un homme à terre, une utilisation à chaque fois.
  * Le personnage du joueur, lui, se relève d'un seul geste, même sans trousse : sinon la sortie serait finie pour lui.
+ * V3 : l'homme sorti avec lui aussi, une fois stabilisé et au calme, avec aussi peu de vie. Une trousse en rend plus.
  */
 export function checkHeal(u: Unit, t: Unit | null): RejectReason | null {
   if (!t || (t.life !== 'actif' && t.life !== 'a_terre')) return 'introuvable';
   if (t.faction !== u.faction || t.carriedBy !== null || t.vehicleId !== null) return 'inutile';
-  if (t.life === 'a_terre') return !t.stabilized || hasKit(u) || t.manId === PLAYER_ID ? null : 'inutile';
+  if (t.life === 'a_terre') return !t.stabilized || hasKit(u) || t.manId === PLAYER_ID || mem(t).comrade === true ? null : 'inutile';
   if (t.bleeding > 0) return null;
   const hurt = t.hp < t.stats.maxHp || t.wounds.jambe + t.wounds.bras + t.wounds.torse > 0;
   return hurt && hasKit(u) ? null : 'inutile';
@@ -47,7 +48,12 @@ export function execHeal(ctx: SimContext, m: MissionState, u: Unit, targetId: En
   const memo = mem(u);
   const mods = u.stats.mods;
   const stabilizing = t.life === 'a_terre' && !t.stabilized && t.manId !== PLAYER_ID;
+  const calm = ctx.state.time.now >= memo.dangerUntil;
   if (memo.act !== 'soigne') {
+    if (t.life === 'a_terre' && t.stabilized && t.manId !== PLAYER_ID && !hasKit(u) && !calm) {
+      failOrder(ctx, u, 'pas_au_calme');
+      return 'arret';
+    }
     const base = stabilizing ? H.stabilizeTime : H.healTime;
     const duration = base / ((1 + mods.soin) * (1 + H.skillSpeedPerLevel * u.stats.skills.debrouille));
     setAct(u, 'soigne', duration);
@@ -62,8 +68,8 @@ export function execHeal(ctx: SimContext, m: MissionState, u: Unit, targetId: En
     t.stabilized = true;
     t.downTimeLeft = null;
     ctx.emit({ type: 'unit_stabilized', unitId: t.id, healerId: u.id, pos: { ...t.pos } });
-    // Avec une trousse, on enchaîne pour le remettre debout.
-    if (!hasKit(u)) endOrder(u);
+    // Avec une trousse, ou au calme pour un compagnon de sortie, on enchaîne pour le remettre debout.
+    if (!hasKit(u) && !(mem(t).comrade === true && calm)) endOrder(u);
     return 'arret';
   }
   const before = t.hp;

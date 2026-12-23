@@ -19,7 +19,7 @@ import { createOverlay } from './overlay';
 import { Modals } from './parts';
 import { TeamAlert } from './remote';
 import { Report } from './report';
-import { readScale } from './scale';
+import { applyScale } from './scale';
 import { store, useGame, useLocal } from './store';
 import './style.css';
 
@@ -81,7 +81,7 @@ function TopStack() {
 
 export function createUi(root: HTMLElement, api: GameApi): Ui {
   store.reset(api);
-  readScale();
+  applyScale(api.settings.uiScale);
   const overlay = createOverlay(root);
   const mount = document.createElement('div');
   const top = document.createElement('div');

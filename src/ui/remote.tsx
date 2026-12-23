@@ -2,10 +2,10 @@
  * Carte et équipe : envoyer des hommes, voir ce que ça donnera avant de décider, les suivre, les rappeler, les rejoindre.
  * La prévision affichée est exactement celle que la simulation utilise.
  */
-import { useState } from 'preact/hooks';
+import { useEffect, useState } from 'preact/hooks';
 import { isManAvailable } from '../core/economy';
 import { forecast } from '../core/combat';
-import { rectCenter } from '../core/query';
+import { distance, inRect, rectCenter } from '../core/query';
 import { checkCommand } from '../core/sim';
 import { homeFacts } from '../core/world';
 import { REMOTE_KINDS, type EntityId, type GameState, type RejectReason, type RemoteKind, type RemoteMission, type RemotePlan, type RemoteTarget, type Vec2 } from '../core/types';
@@ -35,6 +35,23 @@ export function targetPos(t: RemoteTarget): Vec2 | null {
 /** Plan en cours de préparation : il survit à la fermeture de la carte, et la carte montre sa cible. */
 let draft: { kind: RemoteKind; target: RemoteTarget | null; manIds: EntityId[]; stance: RemotePlan['stance'] } = { kind: 'racketter', target: null, manIds: [], stance: 'prudent' };
 export const draftTarget = (): RemoteTarget | null => (store.local.mapTab === 'equipe' ? draft.target : null);
+
+/** Mètres autour d'une porte où un clic la choisit. */
+const PICK = 9;
+let changed = (): void => {};
+/** Cibles possibles de la mission en préparation, pour les montrer sur la carte. */
+export const draftTargets = (s: GameState): RemoteTarget[] =>
+  store.local.mapTab === 'equipe' && s.unlocks.includes('missions_equipe') ? targets(s, draft.kind).filter((x) => x.reason === null).map((x) => x.target) : [];
+/** Clic sur la carte : la rue, le commerce ou la maison devient la cible. Faux s'il n'y a rien là. */
+export function pickTarget(s: GameState, p: Vec2): boolean {
+  const { map } = store.api;
+  const gap = (t: RemoteTarget) => (t.type === 'rue' && inRect(p, map.streets[t.streetId].band) ? 0 : distance(targetPos(t)!, p));
+  const best = draftTargets(s).filter((t) => targetPos(t)).sort((a, b) => gap(a) - gap(b))[0];
+  if (!best || gap(best) > PICK) return false;
+  draft = { ...draft, target: best };
+  changed();
+  return true;
+}
 
 const running = (s: GameState): RemoteMission[] => s.remote.missions.filter((m) => m.memo.fini !== true);
 /** Pour le badge et l'alerte : missions qui tournent mal. */
@@ -100,6 +117,7 @@ function targetNote(s: GameState, t: RemoteTarget): string {
 }
 function Plan({ s }: { s: GameState }) {
   const [, redraw] = useState(0);
+  useEffect(() => { changed = () => redraw((n) => n + 1); return () => { changed = () => {}; }; }, []);
   const set = (patch: Partial<typeof draft>) => { draft = { ...draft, ...patch }; store.sound('clic'); redraw((n) => n + 1); };
   const kinds = REMOTE_KINDS.filter((k) => { const u = REMOTE.kinds[k].unlock; return u === null || s.unlocks.includes(u); });
   if (!kinds.includes(draft.kind)) draft = { ...draft, kind: kinds[0]!, target: null };

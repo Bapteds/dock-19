@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { launderLimit } from '../core/economy';
 import { extraBeds, garagePlaces, hideoutsOf, isFrozen, propertyPrices, repaintPrice } from '../core/property';
 import { PROPERTY_KINDS, type Cost, type GameState, type PropertyCommand, type PropertyDef, type PropertyState, type PropertyUse, type StoredVehicle, type Tenant } from '../core/types';
-import { ESTATE, STREETS, VEHICLES } from '../data';
+import { CAR_TINTS, ESTATE, STREETS, VEHICLES } from '../data';
 import { PanelHead } from './hideout';
 import { Icon } from './icons';
 import { Bar, Button, Price, confirmModal, whyNot } from './parts';
@@ -181,12 +181,10 @@ export const startsFrom = (s: GameState): PropertyDef[] => hideoutsOf(s).flatMap
 
 // --- Voitures ----------------------------------------------------------------------------------
 
-/** Mêmes teintes que la scène (`render/paint.ts`). null : couleur du modèle. */
-const TINTS = ['Couleur d\'origine', '#6b7078', '#2a3d52', '#5c2a28', '#23262b', '#3a4a40', '#8c8672', '#4a4453'];
 const TINT_NAMES = ['Couleur d\'origine', 'Gris', 'Bleu nuit', 'Bordeaux', 'Noir', 'Vert sombre', 'Sable', 'Prune'];
 export function Swatch({ tint }: { tint: number }) {
-  const i = tint % TINTS.length;
-  return <i class="teinte" title={TINT_NAMES[i]} style={{ background: i ? TINTS[i] : 'linear-gradient(135deg, #b9b3a4 50%, #55524b 50%)' }} />;
+  const i = tint % CAR_TINTS.length;
+  return <i class="teinte" title={TINT_NAMES[i]} style={{ background: i ? CAR_TINTS[i] : 'linear-gradient(135deg, #b9b3a4 50%, #55524b 50%)' }} />;
 }
 /** Peinture et rangement d'une voiture gardée. Rien de plus tant qu'il n'y a qu'un garage. */
 export function CarExtras({ s, v }: { s: GameState; v: StoredVehicle }) {

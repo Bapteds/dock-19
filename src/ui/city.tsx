@@ -6,7 +6,7 @@ import { checkCommand } from '../core/sim';
 import { type ContainerKind, type GameState, type MissionState, type Place, type ShopId, type SiteId, type StreetEventId, type StreetId } from '../core/types';
 import { ACTIONS, BUSINESS, CITY, DISTRICTS, MISSIONS, SHOPS, STREETS, TRAFFIC, VEHICLES } from '../data';
 import { ride } from './cars';
-import { manLine } from './hideout';
+import { awayLine, manLine } from './hideout';
 import { Icon, Portrait } from './icons';
 import { businessAt, shopAt } from './income';
 import { hero, isDirectView, spotted } from './direct';
@@ -109,7 +109,7 @@ function openCall(): void {
         <div class="equipe-choix">
           {waiting(s).map((x, i) => {
             const why = whyNot(s, { type: 'call_men', manIds: [x.id] }, {
-              say: { equipe_invalide: `Déjà ${MISSIONS.squadMax} hommes dehors`, homme_indisponible: `Blessé, encore ${clock((x.injury?.healsAt ?? s.time.now) - s.time.now)}` },
+              say: { equipe_invalide: `Déjà ${MISSIONS.squadMax} hommes dehors`, homme_indisponible: awayLine(s, x) },
             });
             return (
               <button type="button" key={x.id} autofocus={i === 0} aria-disabled={why ? 'true' : undefined} onClick={() => {

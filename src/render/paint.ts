@@ -3,17 +3,15 @@
  * prennent leur couleur dans la palette commune, pour que rien ne change quand on la vole.
  */
 import { Color, Vector3 } from 'three';
-import { TRAFFIC } from '../data';
+import { CAR_TINTS, TRAFFIC } from '../data';
 import { parkedTint } from '../core/query';
 import type { AssetId, MapObject } from '../core/types';
 import type { Library, Part } from './assets';
 
-/** `Vehicle.tint`, ternes exprès : la voiture volée doit être la seule à attirer l'œil. 0 : couleur du modèle. */
-const TINTS = [undefined, '#6b7078', '#2a3d52', '#5c2a28', '#23262b', '#3a4a40', '#8c8672', '#4a4453'];
 /** Les autres ont une livrée. */
 const PAINTED = new Set<string>(['voiture_a', 'voiture_b', 'voiture_c', 'voiture_sport', 'voiture_tout_terrain']);
 
-export const tintHex = (model: AssetId, tint: number): string | undefined => (PAINTED.has(model) ? TINTS[tint % TINTS.length] : undefined);
+export const tintHex = (model: AssetId, tint: number): string | undefined => (PAINTED.has(model) ? CAR_TINTS[tint % CAR_TINTS.length] : undefined);
 
 export const swatchOf = (p: Part, i: number): number => Math.floor(p.uv[i * 2 + 1] * 8) * 8 + Math.floor(p.uv[i * 2] * 8);
 

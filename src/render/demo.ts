@@ -161,7 +161,7 @@ function stepWalker(w: Walker, dt: number): void {
 
 // --- Unités d'une vraie sortie --------------------------------------------------------------------
 
-const settings: Settings = { masterVolume: 0, sfxVolume: 0, musicVolume: 0, quality: query.get('qualite') === 'basse' ? 'basse' : 'haute', screenShake: false, keys: DEFAULT_KEYS };
+const settings: Settings = { masterVolume: 0, sfxVolume: 0, musicVolume: 0, quality: query.get('qualite') === 'basse' ? 'basse' : 'haute', screenShake: false, uiScale: 'petite', keys: DEFAULT_KEYS };
 const view: ViewState = { control: 'ordres', selectedUnitIds: [], hoveredUnitId: null, hoveredCell: null, pendingOrder: null, hoveredVehicle: null, followVehicleId: null, selectionBox: null };
 type Role = { model: CharacterModelId; faction: Unit['faction']; enemy: Unit['enemy']; gang: Unit['gang']; weapon: Unit['weapon']['id']; accessory?: Unit['accessory'] };
 const CAST: Role[] = [

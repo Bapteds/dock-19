@@ -6,7 +6,7 @@ import { computeHit, newDetail } from '../combat/hit';
 import { turnTo } from '../combat/move';
 import { angleDelta, cellCenter, distance, headingTo, isActive } from '../query';
 import type { Mind, NoticeCause, Reaction, Unit, Vec2 } from '../types';
-import { findCover, interiorOf, isWalkable } from '../world';
+import { findCover, homeById, interiorOf, isWalkable } from '../world';
 import { getPoint, go, hold, isHome, isInside, num, sees, setMode, setPoint, type Scene } from './common';
 import { isThreatening } from './senses';
 import { testify } from './witness';
@@ -106,8 +106,10 @@ export function cutCall(s: Scene, mind: Mind, u: Unit): void {
 export function endCall(s: Scene, mind: Mind, pos: Vec2): void {
   mind.call = null;
   mind.memo.appele = true;
-  s.ctx.emit({ type: 'call_stopped', unitId: mind.unitId, pos: { ...pos }, done: true });
-  testify(s.ctx, mind.memo, pos);
+  // Un habitant donne son adresse, même s'il téléphone de loin.
+  const home = homeById(s.ctx.map, mind.residentId?.split(':')[0] ?? null), at = home?.doorOutside ?? pos;
+  s.ctx.emit({ type: 'call_stopped', unitId: mind.unitId, pos: { ...at }, done: true });
+  testify(s.ctx, mind.memo, at);
 }
 
 // --- Jouer la réaction ---------------------------------------------------------------

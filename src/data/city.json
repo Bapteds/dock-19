@@ -9,6 +9,13 @@
       "accalmie": {"name": "Accalmie", "weight": 22, "sightMult": 1, "noiseMult": 1.1, "gripMult": 1.05, "walkersMult": 1.2}
     }
   },
+  "rhythm": {
+    "crowd": [[3, 0.35], [5, 0.4], [7.5, 0.85], [9, 1], [19, 1], [22, 0.8], [0.5, 0.55]],
+    "traffic": [[3, 0.35], [5, 0.45], [7.5, 1], [9.5, 0.9], [16, 0.9], [18, 1], [20, 0.85], [23, 0.6], [1, 0.45]],
+    "rain": {"pluie": 0.6, "averse": 1, "brume": 0.15, "accalmie": 0},
+    "sky": {"pluie": 0.75, "averse": 0.6, "brume": 0.7, "accalmie": 0.9},
+    "dayWeights": {"pluie": 1.4, "averse": 1.4, "brume": 0.35, "accalmie": 0.7}
+  },
   "events": {
     "interval": [180, 300],
     "firstDelay": 120,

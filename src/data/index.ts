@@ -288,12 +288,24 @@ export type CrowdData = Omit<typeof crowd, 'stay' | 'speed' | 'report'> & {
   stay: Record<WalkSpot['kind'], Range>;
   report: { chance: number; delay: Range; cooldown: number };
 };
+/** `Vehicle.tint`, ternes exprès : la voiture volée doit être la seule à attirer l'œil. 0 : couleur du modèle. Rendu et interface. */
+export const CAR_TINTS: readonly (string | undefined)[] = [undefined, '#6b7078', '#2a3d52', '#5c2a28', '#23262b', '#3a4a40', '#8c8672', '#4a4453'];
+
 export interface CityData {
   weather: {
     duration: Range; transition: number;
     types: Record<WeatherId, {
       name: string; weight: number; sightMult: number; noiseMult: number; gripMult: number; walkersMult: number;
     }>;
+  };
+  /** V3, personnage en ville seulement. */
+  rhythm: {
+    /** [heure, part du plein] : 1 = les nombres de `DISTRICTS`. Ligne droite entre deux heures, la dernière rejoint la première. */
+    crowd: readonly (readonly [hour: number, share: number])[]; traffic: readonly (readonly [hour: number, share: number])[];
+    /** Pluie : 0 sec, 1 averse. Ciel : part de la lumière du jour qui passe. */
+    rain: Record<WeatherId, number>; sky: Record<WeatherId, number>;
+    /** Le jour, multiplie `weather.types[].weight`. */
+    dayWeights: Record<WeatherId, number>;
   };
   events: {
     interval: Range; firstDelay: number; spawnMin: number; spawnMax: number;
@@ -422,6 +434,8 @@ export interface RemoteData {
   max: number; menMax: number;
   /** Le joueur est sur place en dessous de `joinRange` ; la scène redevient simplifiée au-delà de `leaveRange`. */
   joinRange: number; leaveRange: number;
+  /** Attaque vue de près : adversaires par homme envoyé, à chances égales. */
+  foesPerMan: number;
   /** Trajet, en m/s. */
   speed: number;
   alertTime: number; alertChance: number; minChance: number; maxChance: number;

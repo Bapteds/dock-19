@@ -1,7 +1,7 @@
 /** Chargement, menu principal, réglages, aide, pause. */
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
-import type { Settings } from '../app/api';
+import { UI_SCALES, type Settings } from '../app/api';
 import { KEY_LABELS, readKeys, rebind, type KeyAction } from '../app/keys';
 import type { OfflineReport } from '../core/types';
 import { SaveError, type SaveInfo } from '../save';
@@ -10,7 +10,7 @@ import { Amounts, Button, Purses, confirmModal } from './parts';
 import { hero } from './direct';
 import { actionFor, keyLabel, keyLabels, keyName, keyNames, learnKey, moveLabel } from './keyboard';
 import { ORDERS } from './orders';
-import { SCALES, SCALE_NAMES, scale, setScale } from './scale';
+import { SCALE_NAMES, applyScale } from './scale';
 import { store, useLocal } from './store';
 import { clock, int, money, v3Open } from './text';
 
@@ -159,7 +159,7 @@ function SettingsBody() {
         </label>
       ))}
       <div class="choix"><span>Taille de l'interface</span>
-        {SCALES.map((x) => <Button key={x} pressed={scale() === x} onClick={() => { setScale(x); redraw((n) => n + 1); }}>{SCALE_NAMES[x]}</Button>)}
+        {UI_SCALES.map((x) => <Button key={x} pressed={settings.uiScale === x} onClick={() => { applyScale(x); set({ uiScale: x }); }}>{SCALE_NAMES[x]}</Button>)}
       </div>
       <div class="choix"><span>Qualité d'image</span>
         <Button pressed={settings.quality === 'basse'} onClick={() => set({ quality: 'basse' })}>Basse</Button>

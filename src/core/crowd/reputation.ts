@@ -84,7 +84,7 @@ function readTown(ctx: SimContext, e: GameEvent): void {
       // Un cambriolage dont quelqu'un a vu l'auteur se raconte comme un vol de voiture en pleine rue.
       const home = map.homes.find((h) => h.id === e.homeId);
       const seen = residentsOf(e.homeId).some((r) => ctx.state.npc.grudges.some((g) => g.residentId === r.id && g.sawFace && g.at === ctx.state.time.now));
-      if (home && e.taken > 0 && seen) addReputation(ctx, map.streets[home.streetId].districtId, reputation.carStolenSeen, 'cambriolage');
+      if (home && e.taken > 0 && seen) addReputation(ctx, map.streets[home.streetId].districtId, reputation.burglarySeen, 'cambriolage');
       break;
     }
     case 'street_event_ended':

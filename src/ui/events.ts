@@ -295,7 +295,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'team_alert': store.sound('refus'); break;
       case 'team_live': if (e.live) store.announce('Tu as rejoint tes hommes', '', 'equipe', 2); break;
       case 'team_done':
-        store.toast(`${REMOTE_NAMES[e.kind]} : ${e.outcome === 'reussite' ? `réussi${e.money >= 1 ? `, +${money(e.money)} d'argent sale` : ''}` : e.outcome === 'echec' ? 'échoué' : 'ils sont rentrés'}${e.lost.length ? `. Perdu : ${e.lost.join(', ')}` : ''}`,
+        store.toast(`${REMOTE_NAMES[e.kind]} : ${e.outcome === 'reussite' ? `c'est réussi${e.money >= 1 ? `, +${money(e.money)} d'argent sale` : ''}` : e.outcome === 'echec' ? 'c\'est raté' : 'ils sont rentrés'}${e.lost.length ? `. Perdu : ${e.lost.join(', ')}` : ''}`,
           e.outcome === 'echec' || e.lost.length ? 'mauvais' : e.outcome === 'reussite' ? 'bon' : 'info');
         break;
       // --- Argent ---

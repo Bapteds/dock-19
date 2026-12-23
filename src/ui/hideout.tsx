@@ -23,7 +23,7 @@ import { Loadout, Men, Stock } from './people';
 import { canTake, nearby, siteName } from './places';
 import { inTrouble } from './remote';
 import { managementKey, panels, store, useGame, useLocal, type PanelId } from './store';
-import { ACTION_GAINS, DIFFICULTY_MAX, MISSION_NAMES, clock, dec, difficultyName, int, missionTitle, money, pct, squadSize, squadText, theStreet, unlockHint, unlockName, v3Open, wallet } from './text';
+import { ACTION_GAINS, DIFFICULTY_MAX, MISSION_NAMES, REMOTE_NAMES, clock, dec, difficultyName, int, missionTitle, money, pct, squadSize, squadText, theStreet, unlockHint, unlockName, v3Open, wallet } from './text';
 
 const TABS: Record<PanelId, { name: string; icon: IconId }> = {
   ville: { name: 'Ville', icon: 'ville' }, planque: { name: 'Planque', icon: 'planque' }, hommes: { name: 'Hommes', icon: 'hommes' },
@@ -498,7 +498,7 @@ function Prep() {
               >
                 <i class="case">{on && <Icon id="valide" />}</i>
                 <Portrait id={m.id} scar={m.traits.includes('balafre')} />
-                <span><b>{m.name}</b><small class="doux">{ok ? manLine(s, m) : `Blessé, encore ${clock((m.injury?.healsAt ?? s.time.now) - s.time.now)}`}</small></span>
+                <span><b>{m.name}</b><small class="doux">{ok ? manLine(s, m) : awayLine(s, m)}</small></span>
                 <span class="equipements">{(['arme', 'protection', 'accessoire'] as const).map((slot) => {
                   const item = itemById(s, m.equipment[slot]);
                   return item ? <i key={slot} class={`r-${item.rarity}`}><Icon id={item.base} /></i> : null;
@@ -518,6 +518,11 @@ function Prep() {
       </footer>
     </>
   );
+}
+/** Pourquoi il ne peut pas venir. */
+export function awayLine(s: GameState, m: Man): string {
+  const team = s.remote.missions.find((r) => r.manIds.includes(m.id) && r.memo.fini !== true);
+  return team ? `En mission : ${REMOTE_NAMES[team.kind].toLowerCase()}` : m.injury ? `Blessé, encore ${clock(m.injury.healsAt - s.time.now)}` : 'Pris ailleurs';
 }
 export function manLine(s: GameState, m: Man): string {
   const { skills } = manStats(s, m.id);

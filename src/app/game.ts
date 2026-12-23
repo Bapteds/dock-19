@@ -6,13 +6,13 @@ import { getMap } from '../core/world';
 import { createRenderer } from '../render';
 import { AUTOSAVE_SLOT, SaveError, createAutosave, createSaveStore } from '../save';
 import { createUi } from '../ui';
-import type { Frame, GameApi, Settings, ViewState } from './api';
+import { UI_SCALES, type Frame, type GameApi, type Settings, type UiScale, type ViewState } from './api';
 import { controlOf } from './control';
 import { DEFAULT_KEYS, readKeys } from './keys';
 
 const SETTINGS_KEY = 'clan.reglages';
 const DEFAULT_SETTINGS: Settings = {
-  masterVolume: 0.8, sfxVolume: 1, musicVolume: 0.6, quality: 'haute', screenShake: true, keys: DEFAULT_KEYS,
+  masterVolume: 0.8, sfxVolume: 1, musicVolume: 0.6, quality: 'haute', screenShake: true, uiScale: 'petite', keys: DEFAULT_KEYS,
 };
 
 /** Trou entre deux images, en secondes : onglet caché ou ordinateur en veille. Au-delà, le jeu s'était arrêté. */
@@ -25,7 +25,8 @@ const saveMessage = (error: unknown): string =>
 function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem(SETTINGS_KEY) ?? '{}');
-    return { ...DEFAULT_SETTINGS, ...saved, keys: readKeys(saved?.keys) };
+    const uiScale: UiScale = UI_SCALES.find((s) => s === saved?.uiScale) ?? DEFAULT_SETTINGS.uiScale;
+    return { ...DEFAULT_SETTINGS, ...saved, uiScale, keys: readKeys(saved?.keys) };
   } catch {
     return { ...DEFAULT_SETTINGS };
   }

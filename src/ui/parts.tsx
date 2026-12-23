@@ -14,7 +14,7 @@ export function whyNot(state: GameState, command: Command, hint: { cost?: Cost |
   if (!reason) return null;
   if (reason === 'trop_cher' && hint.cost) return missing(state, hint.cost, hint.clean);
   if (reason === 'argent_propre' && hint.cost) return `${missing(state, hint.cost, true)} : fais blanchir le sale`;
-  if (reason === 'verrouille' && hint.unlock) return unlockHint(hint.unlock);
+  if (reason === 'verrouille' && hint.unlock && !state.unlocks.includes(hint.unlock)) return unlockHint(hint.unlock);
   return hint.say?.[reason] ?? REASONS[reason];
 }
 

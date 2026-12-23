@@ -4,7 +4,7 @@
  *
  * Notes (`RemoteMission.memo`) : `graine` ; `chance` courante, celle affichée tant que rien n'a été joué sous les yeux du
  * joueur ; `t0`, `p0`, `opp0`, `vie_<i>` : point de départ des courbes ; `fige` : une scène a été jouée, plus personne ne
- * tombe tout seul ; `mort_<i>` ; `feu` : la scène se joue pour de vrai ; `vu` : elle s'est jouée au moins une fois.
+ * tombe tout seul ; `mort_<i>` ; `sauve_<i>` : relevé sur place après une victoire ; `feu` : la scène se joue pour de vrai ; `vu` : elle s'est jouée au moins une fois.
  */
 import { MEN, REMOTE } from '../../../data';
 import { clamp } from '../../query';
@@ -98,6 +98,6 @@ export interface TeamFate { manId: EntityId; fate: 'mort' | 'blesse_grave' | 'bl
 export function teamFates(r: RemoteMission): TeamFate[] {
   return r.manIds.map((manId, i) => ({
     manId,
-    fate: r.memo[`mort_${i}`] === true ? 'mort' : r.health[i] <= 0 ? 'blesse_grave' : r.health[i] < MEN.injury.hpFractionLegere ? 'blesse' : 'indemne',
+    fate: r.memo[`mort_${i}`] === true ? 'mort' : r.health[i] <= 0 ? (r.memo[`sauve_${i}`] === true ? 'blesse' : 'blesse_grave') : r.health[i] < MEN.injury.hpFractionLegere ? 'blesse' : 'indemne',
   }));
 }

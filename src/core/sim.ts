@@ -353,7 +353,8 @@ export function createSim(state: GameState): Sim {
         const ctx = createContext(state, 0, all);
         for (const command of queue.splice(0)) applyCommand(ctx, command);
       }
-      const frozen = () => state.time.paused || state.phase === 'bilan';
+      // Au poste, tout attend son choix : avocat ou peine.
+      const frozen = () => state.time.paused || state.phase === 'bilan' || state.player.status.kind === 'arrete';
       // En pause, l'accumulateur garde sa valeur : `alpha` reste fixe et rien ne saute à l'écran.
       if (!frozen()) accumulator += Math.min(realDt, MAX_STEPS_PER_UPDATE * TICK_DT);
       while (accumulator >= TICK_DT && !frozen()) {

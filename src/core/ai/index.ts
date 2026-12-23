@@ -52,7 +52,7 @@ export function stepAi(ctx: SimContext): void {
     sight: weatherMult(ctx.state, 'sightMult'), noise: weatherMult(ctx.state, 'noiseMult'),
     feuds: readFeuds(ctx, byId),
     units: active.filter((u): u is AiUnit => u.ai !== null && u.faction !== 'equipe' && u.ai.role !== 'habitant'),
-    boss, friends: boss ? followers(ctx.state, mission) : [], yields: boss !== null && yielding(ctx.state, boss), known: 0,
+    boss, friends: boss ? followers(mission) : [], yields: boss !== null && yielding(ctx.state, boss), known: 0,
   };
   if (boss && b.units.some((u) => u.faction === 'police')) b.known = recognition(ctx.state);
 

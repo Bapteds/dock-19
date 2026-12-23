@@ -85,7 +85,7 @@ export function unlockName(id: UnlockId): string {
 }
 export function unlockHint(id: UnlockId): string {
   const by = MILESTONE_IDS.find((m) => MILESTONES[m].unlocks.includes(id));
-  return by ? `Demande le jalon « ${MILESTONES[by].name} »` : REASONS.verrouille;
+  return by ? `Demande le jalon «\u00a0${MILESTONES[by].name}\u00a0»` : REASONS.verrouille;
 }
 /** Ce qu'il peut dépenser : l'argent sale paie d'abord, sauf pour ce qui se déclare. */
 export const wallet = (s: GameState, clean = false): Resources => (clean ? s.resources : { ...s.resources, money: s.resources.money + dirtyOf(s) });

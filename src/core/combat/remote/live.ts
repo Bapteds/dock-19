@@ -40,11 +40,6 @@ const crewOf = (m: MissionState, r: RemoteMission): (Unit | null)[] => r.manIds.
 const foesOf = (m: MissionState, r: RemoteMission): Unit[] => theirs(m, r).filter((u) => u.faction !== 'equipe');
 const fights = (u: Unit): boolean => isActive(u) && u.ai?.mode !== 'fuite';
 
-/** Unité, amie ou ennemie, d'une mission à distance jouée sur place. */
-export function isRemoteUnit(state: GameState, unitId: EntityId): boolean {
-  return state.remote.missions.some((r) => r.live && r.unitIds.includes(unitId));
-}
-
 function watcher(ctx: SimContext): { mission: MissionState; boss: Unit } | null {
   const { mission } = ctx.state;
   if (!mission?.sortie?.player || mission.outcome) return null;
@@ -100,7 +95,10 @@ export function tryLive(ctx: SimContext, r: RemoteMission): void {
   ctx.emit({ type: 'team_live', missionId: r.id, live: true });
 }
 
-/** Adversaires encore debout : la garnison entière au départ, puis la part qui reste. */
+/**
+ * Adversaires encore debout : la garnison au départ, puis la part qui reste. Pour un assaut, pas toute la garnison :
+ * autant d'hommes que la prévision affichée en suppose, sinon rejoindre l'équipe la ferait perdre.
+ */
 function rosterOf(ctx: SimContext, r: RemoteMission): EnemyId[] {
   const own = { ...ctx, rng: rngOf(r, 'scene') }, { streetId } = remotePlace(r.target)!, { racket } = ACTIONS;
   const { gang } = ctx.state.streets[streetId];
@@ -109,7 +107,9 @@ function rosterOf(ctx: SimContext, r: RemoteMission): EnemyId[] {
       : r.kind === 'surveiller' ? streetSquad(own, streetId, STREETS[streetId].watch)
         : gangSquad(own, gang, r.kind === 'racketter' ? racket.thugsWhenRefused
           : r.kind === 'escorter' ? racket.raid : Math.max(1, Math.round(levelOf(r))));
-  return r.opposition > 0 ? full.slice(0, Math.max(1, Math.ceil(r.opposition * full.length))) : [];
+  const { chance } = r.forecast;
+  const size = r.kind === 'attaquer' ? Math.min(full.length, Math.ceil((r.manIds.length * REMOTE.foesPerMan * (1 - chance)) / chance)) : full.length;
+  return r.opposition > 0 ? full.slice(0, Math.max(1, Math.ceil(r.opposition * size))) : [];
 }
 function levelOf(r: RemoteMission): number {
   const level = remotePlace(r.target)!.level;
@@ -178,9 +178,17 @@ export function stepLive(ctx: SimContext, r: RemoteMission): 'reussite' | 'echec
   rebase(r, now);
   return settle(m, r, planOf(r).won ? 'reussite' : 'echec');
 }
-/** Le combat est fini : les hommes à terre ne meurent plus après coup, les leurs viennent les chercher. */
+/**
+ * Le combat est fini : les hommes à terre ne meurent plus après coup, les leurs viennent les chercher.
+ * La place est à eux : relevé tout de suite, un homme tombé sous les yeux du joueur s'en tire avec une blessure légère.
+ */
 function settle(m: MissionState, r: RemoteMission, outcome: 'reussite' | 'echec'): 'reussite' | 'echec' {
-  for (const u of crewOf(m, r)) if (u?.life === 'a_terre') { u.stabilized = true; u.downTimeLeft = null; }
+  crewOf(m, r).forEach((u, i) => {
+    if (u?.life !== 'a_terre') return;
+    u.stabilized = true;
+    u.downTimeLeft = null;
+    if (outcome === 'reussite') r.memo[`sauve_${i}`] = true;
+  });
   return outcome;
 }
 

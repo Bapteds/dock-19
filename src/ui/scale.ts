@@ -1,19 +1,8 @@
-/** « Taille de l'interface » : un seul nombre multiplie tout, dans `style.css`. Retenue à part, `Settings` n'a pas ce champ. */
-const KEY = 'clan.taille';
-export const SCALES = ['petite', 'moyenne', 'grande'] as const;
-export type Scale = (typeof SCALES)[number];
-export const SCALE_NAMES: Record<Scale, string> = { petite: 'Petite', moyenne: 'Moyenne', grande: 'Grande' };
+/** « Taille de l'interface » : un seul nombre multiplie tout, dans `style.css`. Le choix est gardé dans `Settings.uiScale`. */
+import type { UiScale } from '../app/api';
 
-export function scale(): Scale {
-  const now = document.documentElement.dataset.taille;
-  return SCALES.find((s) => s === now) ?? 'petite';
-}
-export function setScale(next: Scale): void {
-  document.documentElement.dataset.taille = next;
-  try { localStorage.setItem(KEY, next); } catch { /* stockage refusé : le choix vaut pour cette visite */ }
-}
-export function readScale(): void {
-  let saved: string | null = null;
-  try { saved = localStorage.getItem(KEY); } catch { /* idem */ }
-  document.documentElement.dataset.taille = SCALES.find((s) => s === saved) ?? 'petite';
+export const SCALE_NAMES: Record<UiScale, string> = { petite: 'Petite', moyenne: 'Moyenne', grande: 'Grande' };
+
+export function applyScale(scale: UiScale): void {
+  document.documentElement.dataset.taille = scale;
 }

@@ -151,3 +151,11 @@
 - L'hôpital est seulement le lieu du réveil : le document ne prévoit pas de soin payant.
 - Sans trousse, un compagnon se relève au calme avec la même part de vie que le chef, au lieu de rester couché. La trousse en rend davantage.
 - Les habitants ne peuvent plus être placés dans un meuble : 292 meubles à fouiller au lieu de 299, 16 coffres au lieu de 19.
+
+## V3, vague 4
+- Attaque à distance vue sur place : l'effectif d'en face suit la chance annoncée (`remote.json`, `foesPerMan`), sinon la scène contredisait la prévision. Si la rue est prise, les hommes à terre s'en tirent avec une blessure légère.
+- Une rue prise ou défendue par une équipe envoyée compte pour les jalons. Sans cela « Chez nous » ne se débloquait jamais.
+- La cible d'une équipe se choisit aussi d'un clic sur la grande carte.
+- Devant un bien à vendre, E propose d'abord de crocheter, puis la fiche du bien. Devant un bien à soi, le bien passe en premier.
+- Pendant l'observation, une étiquette au-dessus de la maison dit ce qu'on sait. L'icône d'appel d'un habitant se voit à travers les murs à moins de 20 m : sinon la police arrivait sans explication.
+- Le rythme de la ville est dans `city.json`.

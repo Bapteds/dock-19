@@ -350,6 +350,7 @@ dialog::backdrop { background: rgb(6 6 8 / .55); }
 .tag-ennemi.gang i { background: var(--gang); } .tag-ennemi.police i { background: var(--police); }
 .tag-butin > div { display: grid; justify-items: center; gap: .15rem; }
 .tag-butin .icone { width: .85rem; height: .85rem; opacity: .7; filter: drop-shadow(0 0 2px #000) drop-shadow(0 1px 1px #000); } .tag-butin.pres .icone { width: 1.2rem; height: 1.2rem; opacity: 1; color: var(--accent); } .tag-butin i { background: var(--accent); }
+.tag-maison > div { display: grid; justify-items: center; gap: .2rem; line-height: 1.1; padding: .2rem .45rem .25rem; background: rgb(12 12 14 / .6); border-radius: 3px; } .tag-maison b { font: 600 1rem/1.1 'Barlow', sans-serif; } .etiquettes .tag-maison span { width: 6rem; } .etiquettes .tag-maison i { background: var(--accent); }
 .tag-lieu > div { font: 600 1rem/1 'Barlow', sans-serif; } .tag-lieu { color: var(--texte); } .tag-lieu.but { color: var(--accent); } .tag-lieu.presse, .tag-lieu.accent { color: var(--danger); } .tag-lieu.coup { color: var(--legendaire); }
 .tag-lieu.police { color: var(--police); } .tag-lieu.gang { color: var(--gang); } .tag-lieu.equipe { color: var(--equipe); }
 .tag-lieu.ville > div { display: flex; align-items: center; gap: .3rem; font-weight: 400; pointer-events: auto; cursor: pointer; } .tag-lieu.ville .icone { width: 1rem; height: 1rem; filter: drop-shadow(0 0 2px #000) drop-shadow(0 1px 1px #000); } .tag-lieu.ville b { color: var(--texte); }

@@ -22,6 +22,7 @@ export function stepTeams(ctx: SimContext): void {
     if (won) state.stats.missions_equipe++;
     const mission = state.remote.missions.find((m) => m.id === e.missionId);
     if (!mission) continue;
+    if (won && mission.kind === 'defendre') state.stats.rues_defendues++;
     if (won) gain(ctx, { ...noCost(), influence: mission.forecast.influence }, 'mission');
 
     const fates = teamFates(mission), dead = fates.filter((f) => f.fate === 'mort').length;

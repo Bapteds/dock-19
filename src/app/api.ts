@@ -25,6 +25,9 @@ export interface ViewState {
   selectionBox: { x: number; y: number; w: number; h: number } | null;
 }
 
+export const UI_SCALES = ['petite', 'moyenne', 'grande'] as const;
+export type UiScale = (typeof UI_SCALES)[number];
+
 export interface Settings {
   /** 0 à 1. */
   masterVolume: number;
@@ -32,6 +35,8 @@ export interface Settings {
   musicVolume: number;
   quality: 'basse' | 'haute';
   screenShake: boolean;
+  /** V3. Taille de l'interface, voir `ui/scale.ts`. */
+  uiScale: UiScale;
   /** V3. Touches du contrôle direct, voir `app/keys.ts`. */
   keys: KeyMap;
 }

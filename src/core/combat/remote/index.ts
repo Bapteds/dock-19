@@ -15,7 +15,6 @@ import { actionTime, baseFor, checkPlan, forecastOf, isSpent, startHealth, trave
 import { closeLive, stepLive, tryLive } from './live';
 import { begin, momentOf, moneyOf, planOf, rngOf } from './plan';
 
-export { isRemoteUnit } from './live';
 export { teamFates, type TeamFate } from './plan';
 
 /** Missions finies gardées pour l'écran d'équipe (contrat de `RemoteState`). */

@@ -158,7 +158,14 @@ export class Minds {
       const out = !hero ? 0 : indoor ? sight(home!.doorOutside, true) : sight(hero, false), inside = !hero || !home ? 0 : sight(indoor ? hero : rectCenter(home.interior), true);
       for (const u of mission.units) {
         const mind = minds[u.id];
-        if (!mind || !u.visible || u.life !== 'actif' || u.vehicleId !== null) continue;
+        if (!mind || u.life !== 'actif' || u.vehicleId !== null) continue;
+        if (!u.visible) {
+          // Derrière un mur, on l'entend téléphoner : sans ce signe, on ne saurait pas qu'il faut courir le faire taire.
+          if (!mind.call || !hero || Math.hypot(hero.x - u.pos.x, hero.z - u.pos.z) > NEAR) continue;
+          const [ring, tone, part] = this.look(mind, now);
+          this.icons.push(u.pos.x, 2.05, u.pos.z, 26, tone[0], tone[1], tone[2], 0.8, GLYPHS.indexOf(ring!), part);
+          continue;
+        }
         const p = place(u), pop = this.pops.get(u.id) ?? 0;
         if (pop > 0) this.pops.set(u.id, Math.max(0, pop - dt * 3));
         const [glyph, color, fill] = this.look(mind, now);

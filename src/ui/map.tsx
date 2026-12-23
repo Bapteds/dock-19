@@ -10,7 +10,7 @@ import { aboard, isOurs, moveTo } from './cars';
 import { glyph } from './glyphs';
 import { Icon, type IconId } from './icons';
 import { REMOTE_NAMES, SERVICE_NAMES, targetName, v3Open, clock, reputationName } from './text';
-import { Team, draftTarget, inTrouble, targetPos } from './remote';
+import { Team, draftTarget, draftTargets, inTrouble, pickTarget, targetPos } from './remote';
 import { hero } from './direct';
 import { toggleMap } from './input';
 import { keyLabel } from './keyboard';
@@ -113,6 +113,11 @@ function blips(s: GameState): Blip[] {
   const m = s.mission;
   const out: Blip[] = [];
   const now = s.time.now;
+  // Cibles possibles de l'équipe en préparation : dessous, pour laisser lire l'icône du lieu.
+  if (store.local.mapOpen) for (const t of draftTargets(s)) {
+    const pos = targetPos(t);
+    if (pos) out.push({ pos, shape: 'rond', color: C.coup, hollow: true, size: 1.5, bigOnly: true, label: `Choisir : ${targetName(map, t)}` });
+  }
   // Lieux.
   for (const id of map.streetIds) {
     const b = businessIn(s, id);
@@ -421,6 +426,8 @@ function MapCanvas({ big, onHover }: { big: boolean; onHover?: (label: string) =
         if (e.button === 2) { const p = at(e); if (p) sendThere(p, e.shiftKey); return; }
         if (e.button) return;
         store.sound('clic');
+        // On prépare une équipe : la carte sert à choisir la cible, elle reste ouverte.
+        if (big && store.local.mapTab === 'equipe') { const p = at(e), s = store.api.getState(); if (p && s) pickTarget(s, p); return; }
         look(e);
         if (big) toggleMap(); else e.currentTarget.setPointerCapture(e.pointerId);
       }}
@@ -563,7 +570,7 @@ function BigMapBody() {
       <section aria-label="Carte de la ville">
         <div class="grande-carte-vue" style={{ aspectRatio: `${map.width} / ${map.depth}` }}>
           <MapCanvas big onHover={setHover} />
-          <p class="grande-carte-aide">{hover ? <b>{hover}</b> : hero(s) ? 'Clic droit : y aller tout seul. Bouge pour reprendre la main' : mission ? <>Clic : y amener la vue. Clic droit : y envoyer l'équipe</> : 'Clic : y amener la vue'}</p>
+          <p class="grande-carte-aide">{hover ? <b>{hover}</b> : tab === 'equipe' ? 'Clic : choisir la cible de ton équipe' : hero(s) ? 'Clic droit : y aller tout seul. Bouge pour reprendre la main' : mission ? <>Clic : y amener la vue. Clic droit : y envoyer l'équipe</> : 'Clic : y amener la vue'}</p>
         </div>
         <aside>
           <header>{open ? <nav class="carte-onglets" aria-label="Carte et équipe">

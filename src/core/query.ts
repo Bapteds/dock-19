@@ -74,8 +74,8 @@ export function vehicleById(state: GameState, id: EntityId | null): Vehicle | nu
 export function content(map: MapDef): { businesses: readonly BusinessId[]; rooms: readonly RoomId[]; milestones: readonly MilestoneId[] } {
   return map.id === 'ville' ? FULL : V1;
 }
-/** Jalons de la V3 : cachés, donc impossibles à atteindre, jusqu'à ce que `integrateur` ouvre la V3 (docs/V3-CONSIGNES.md). */
-const V3_OPEN = false;
+/** Jalons de la V3. À faux, ils sont cachés, donc impossibles à atteindre (docs/V3-CONSIGNES.md). */
+const V3_OPEN = true;
 const FULL = { businesses: BUSINESS_IDS, rooms: ROOM_IDS, milestones: V3_OPEN ? MILESTONE_IDS : MILESTONE_IDS.slice(0, 20) };
 const V1 = { businesses: BUSINESS_IDS.slice(0, 2), rooms: ROOM_IDS.slice(0, 3), milestones: MILESTONE_IDS.slice(0, 8) };
 

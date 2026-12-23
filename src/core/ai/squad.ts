@@ -10,7 +10,7 @@
  * `sorti` = blessé qu'il sort d'une voiture, à poser ensuite.
  */
 import { COMBAT, TRAFFIC, WEAPONS } from '../../data';
-import { estimateHit, giveOrder, isRemoteUnit } from '../combat';
+import { estimateHit, giveOrder } from '../combat';
 import { areHostile, cellCenter, distance, headingTo, inRect, isActive, toCell, unitById, vehicleById } from '../query';
 import {
   PLAYER_ID, TICK_DT,
@@ -18,7 +18,7 @@ import {
   type Vec2, type Vehicle,
 } from '../types';
 import { bodyDistance, pullOut } from '../traffic';
-import { coverAgainst, findCover, isWalkable, lineOfSight } from '../world';
+import { coverAgainst, findCover, isGuest, isWalkable, lineOfSight } from '../world';
 import { surrendered } from './arrest';
 
 // Réglages de structure, sans clé dans `src/data`.
@@ -46,8 +46,8 @@ const HOLD = 3.5, ZONE = 12, ZONE_TIME = 40;
 const LEFT = 35, SPARE = 30, TRAIL = 9, NEW_COURSE = 6;
 
 /** Ceux qui le suivent : ni lui, ni une équipe partie en mission à distance qui se joue ici. */
-export function followers(state: GameState, m: MissionState): Unit[] {
-  return m.units.filter((u) => u.faction === 'equipe' && u.manId !== PLAYER_ID && isActive(u) && !isRemoteUnit(state, u.id));
+export function followers(m: MissionState): Unit[] {
+  return m.units.filter((u) => u.faction === 'equipe' && u.manId !== PLAYER_ID && isActive(u) && !isGuest(u));
 }
 const leader = (m: MissionState): Unit | null => m.units.find((u) => u.manId === PLAYER_ID) ?? null;
 
@@ -68,7 +68,7 @@ function teamOf(ctx: SimContext, m: MissionState, boss: Unit): Team {
   const { intent, velocity } = ctx.state.player;
   const pace = Math.hypot(velocity.x, velocity.z);
   return {
-    ctx, m, boss, men: followers(ctx.state, m), squad: m.sortie!.squad,
+    ctx, m, boss, men: followers(m), squad: m.sortie!.squad,
     aim: intent.aim && distance(intent.aim, boss.pos) > 0.3 ? headingTo(boss.pos, intent.aim) : boss.heading,
     way: pace > 0.5 ? Math.atan2(velocity.x, velocity.z) : null,
     lead: { x: boss.pos.x + velocity.x * 0.5, z: boss.pos.z + velocity.z * 0.5 },
@@ -102,7 +102,7 @@ function aid(t: Team): void {
   const { boss, ctx, m } = t;
   if (boss.life === 'a_terre' && rescue(t, boss)) return;
   if (!helpsMates(t)) return;
-  const down = m.units.filter((o) => o.faction === 'equipe' && o !== boss && o.life === 'a_terre' && !isRemoteUnit(ctx.state, o.id));
+  const down = m.units.filter((o) => o.faction === 'equipe' && o !== boss && o.life === 'a_terre' && !isGuest(o));
   for (const o of down) rescue(t, o);
 }
 /** Ils s'arrêtent pour un compagnon seulement en `suivre` ou `tenir`, et pas quand le personnage s'en va en voiture. */
@@ -568,7 +568,7 @@ export function checkSquadCommand(state: GameState, command: SquadCommand): Reje
   const { mission } = state, boss = mission && leader(mission);
   if (!mission?.sortie?.player || !boss) return 'mauvaise_phase';
   if (!isActive(boss)) return 'personnage_indisponible';
-  if (!followers(state, mission).length) return 'homme_indisponible';
+  if (!followers(mission).length) return 'homme_indisponible';
   if (command.order !== 'attaquer') return null;
   if (command.targetId === null) return command.at || pointed(state, mission, boss) ? null : 'introuvable';
   const target = unitById(state, command.targetId);

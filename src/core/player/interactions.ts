@@ -25,6 +25,8 @@ const MOST = 10;
 const REACH = PLAYER.interactDistance;
 /** Rang d'une action à ne jamais prendre par erreur. */
 const LAST = 1000;
+/** Pendant qu'il observe : arrêter passe devant une voiture garée, jamais devant la porte de la maison. */
+const WATCHING = REACH + 1;
 
 const BOXES: Record<ContainerKind, string> = {
   caisse_enregistreuse: 'Vider la caisse', coffre_fort: 'Ouvrir le coffre', caisse: 'Ouvrir la caisse', corps: 'Fouiller le corps',
@@ -58,8 +60,8 @@ export function interactionsOf(state: GameState): Interaction[] {
     bodies(state, map, unit, add);
     for (const i of [...homeInteractions(state), ...npcInteractions(state), ...propertyInteractions(state)]) {
       // Arme levée sur quelqu'un, c'est à lui qu'on parle, même devant une porte.
-      const gap = isStop(i.command) ? LAST : i.command.type === 'demand' && state.player.intent.aiming ? -1
-        : Math.max(distance(unit.pos, i.pos), ownDoorGap(state, map, unit, i.command));
+      const gap = i.command.type === 'scout_home' && i.command.homeId === null ? WATCHING : isStop(i.command) ? LAST : i.command.type === 'demand' && state.player.intent.aiming ? -1
+        : Math.max(distance(unit.pos, i.pos), doorRank(state, map, unit, i.command));
       add(i.id, i.label, i.pos, gap, i.command, i.reason);
     }
     for (const service of map.services) {
@@ -86,11 +88,23 @@ export function interactionsOf(state: GameState): Interaction[] {
 /** Arrêter ce qu'il fait : proposé, mais après tout le reste. Sinon la touche couperait le crochetage au lieu de tourner. */
 const isStop = (c: Command): boolean => c.type === 'stop_task' || (c.type === 'scout_home' && c.homeId === null);
 
-/** Immeuble où il a un logement : cambrioler les voisins se propose juste après les actions de son bien. */
-function ownDoorGap(state: GameState, map: MapDef, unit: Unit, c: Command): number {
+/** Mètres ajoutés pour ranger les actions d'une même porte, sans la faire passer derrière la voiture d'à côté. */
+const NEXT = 0.15;
+/**
+ * Un bien et la maison qui l'abrite ont la même porte. À lui : ses actions d'abord, cambrioler les voisins ensuite.
+ * À vendre : crocheter d'abord, la fiche du bien à un appui, puis les autres façons d'entrer.
+ */
+function doorRank(state: GameState, map: MapDef, unit: Unit, c: Command): number {
+  const isOwn = (id: string) => (state.estate.list[id]?.tenure ?? 'aucune') !== 'aucune';
+  if ('propertyId' in c && c.propertyId) {
+    const def = map.properties.find((p) => p.id === c.propertyId);
+    return def && !isOwn(def.id) ? distance(unit.pos, def.door) + NEXT : 0;
+  }
   if (c.type !== 'enter_home' && c.type !== 'scout_home') return 0;
-  const own = map.properties.find((p) => p.buildingId === c.homeId && (state.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune');
-  return own ? distance(unit.pos, own.door) + 0.01 : 0;
+  const here = map.properties.filter((p) => p.buildingId === c.homeId), own = here.find((p) => isOwn(p.id));
+  if (own) return distance(unit.pos, own.door) + 0.01;
+  const late = c.type === 'scout_home' || c.way === 'force' || c.way === 'fenetre';
+  return late && here[0] && state.unlocks.includes('immobilier') ? distance(unit.pos, here[0].door) + 2 * NEXT : 0;
 }
 
 type Add = (id: string, label: string, pos: Vec2, gap: number, command: Command, reason: RejectReason | null) => void;
@@ -144,12 +158,12 @@ function parkedCars(map: MapDef): MapObject[] {
 }
 
 function cars(state: GameState, map: MapDef, unit: Unit, order: AddOrder): void {
-  const { vehicles, takenObjects } = state.traffic;
+  const { vehicles, takenObjects } = state.traffic, later = state.homes.scoutingId !== null ? WATCHING + 1 : 0;
   // `checkVehicleOrder` ne lit que ces deux champs : aucun pas n'est en cours ici.
   const ctx = { state, map } as SimContext;
   const offer = (ref: number | string, label: string, pos: Vec2, gap: number) => {
     const what = { type: 'monter', vehicle: ref } as const;
-    order(`voiture:${ref}`, label, pos, gap, what, checkVehicleOrder(ctx, unit, what));
+    order(`voiture:${ref}`, label, pos, gap + later, what, checkVehicleOrder(ctx, unit, what));
   };
   for (const v of vehicles) {
     // Celle qui passe n'est pas proposée : elle clignoterait à l'écran.
@@ -202,7 +216,8 @@ function atPlace(
       }
       return;
     case 'rue': {
-      if (state.streets[streetId].owner !== 'joueur' || gap > MISSIONS.sortie.actionRange) return;
+      // Pendant qu'il la défend, le proposer encore volerait la touche.
+      if (state.streets[streetId].owner !== 'joueur' || gap > MISSIONS.sortie.actionRange || mission.sortie?.actionStartedAt != null) return;
       const command = { type: 'defend_now', streetId } as const;
       add(`rue:${streetId}`, 'Défendre la rue maintenant', pos, gap, command, checkWorldCommand(state, command));
       return;

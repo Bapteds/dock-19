@@ -13,6 +13,8 @@ export function stepMilestones(ctx: SimContext): void {
   stats.rues_tenues = STREET_IDS.filter((id) => STREETS[id].district === 'banlieue' && held(id)).length;
   stats.rues_port = STREET_IDS.filter((id) => STREETS[id].district === 'port' && held(id)).length;
   stats.rues_centre = STREET_IDS.filter((id) => STREETS[id].district === 'centre' && held(id)).length;
+  // Une rue prise par une équipe envoyée compte aussi : sans ça, la suivante ne s'ouvrirait jamais.
+  stats.rues_prises = Math.max(stats.rues_prises, stats.rues_tenues + stats.rues_port + stats.rues_centre);
   stats.quartiers_controles = DISTRICT_IDS.filter((id) => state.districts[id].controlled).length;
   stats.chefs_battus = Math.max(stats.chefs_battus, bossesBeaten(ctx));
   stats.hommes_max = Math.max(stats.hommes_max, state.men.length);

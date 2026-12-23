@@ -3,6 +3,7 @@
  * Hors de Preact : positions mises à jour à chaque image par `transform`, contenu 10 fois par seconde.
  */
 import type { Frame } from '../app/api';
+import { homeFacts } from '../core/world';
 import { cellCenter, inRect, isActive, rectCenter, unitById } from '../core/query';
 import type { ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { aboard, isOurs } from './cars';
@@ -13,7 +14,7 @@ import { NOTICE } from './map';
 import { store } from './store';
 import { firstSteps, keyOf, isThreat, nearby, nextStop, placeLabel, sendTo } from './places';
 import { ASSETS } from '../data';
-import { clock } from './text';
+import { HOME_NAMES, clock, money } from './text';
 
 interface Tag {
   /** Lieu de la ville : un clic y amène la vue, un clic droit y envoie l'équipe. */
@@ -55,6 +56,8 @@ const NEAR = 8;
 const CROWDED = 3;
 /** Mètres où un commerçant sans histoire montre son nom : de plus loin, la rue serait couverte d'étiquettes. */
 const SHOP_NEAR = 22;
+/** Mètres devant une porte où l'on se rappelle ce qu'on a vu de la maison. */
+const HOME_NEAR = 7;
 /** Deux entrées de renforts plus proches que ça n'ont qu'une flèche. */
 const SAME_ENTRY = 14;
 const LOOT: Record<ContainerKind, { icon: IconId; height: number }> = {
@@ -153,6 +156,27 @@ export function createOverlay(root: HTMLElement) {
     t.x += t.side * (t.w / 2 + 1.1) * rem;
   }
 
+  /** Maison observée, ou déjà connue et toute proche : ce qu'on en sait, et l'avancée de l'observation. */
+  function watched(s: GameState, me: Unit, refresh: boolean): void {
+    const { active, scoutingId, list } = s.homes;
+    if (active?.enteredBy) return;
+    const gap = (h: { doorOutside: Vec2 }) => Math.hypot(h.doorOutside.x - me.pos.x, h.doorOutside.z - me.pos.z);
+    const { homes } = store.api.map;
+    const home = homes.find((h) => h.id === scoutingId)
+      ?? homes.filter((h) => list[h.id]!.scouted > 0 && gap(h) < HOME_NEAR).sort((a, b) => gap(a) - gap(b))[0];
+    if (!home) return;
+    const on = home.id === scoutingId;
+    tag('maison', 'tag-maison', home.doorOutside, 2.6, 13, on ? 3 : 2.3, () => {
+      const f = homeFacts(s, home.id)!, some = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
+      const facts = [
+        f.present ? (f.present.length ? `${some(f.present.length, 'personne')} dedans` : 'Personne dedans') : f.residents && some(f.residents.length, 'habitant'),
+        f.alarm === null ? null : f.alarm ? 'alarme' : 'pas d\'alarme',
+        f.loot && `${money(f.loot.value[0])} à ${money(f.loot.value[1])}${f.loot.safe ? ', coffre' : ''}`,
+      ].filter(Boolean);
+      const seen = Math.round(f.scouted * 100);
+      return `<b>${HOME_NAMES[home.level]}${on ? ` ${seen} %` : ''}</b>${on ? `<span><i style="transform:scaleX(${f.scouted.toFixed(2)})"></i></span>` : ''}<small>${facts.join(', ') || (on ? 'Tu observes' : 'À observer encore')}</small>`;
+    }, refresh);
+  }
   /** Première hauteur libre à partir de `from`, au-dessus des étiquettes déjà placées. */
   function climb(t: Slot, placed: readonly Slot[], count: number, from: number): number {
     let y = t.y - from;
@@ -554,6 +578,7 @@ export function createOverlay(root: HTMLElement) {
         tag(keyOf(p), `tag-lieu ville ${tone}`, p.pos, height, w, 1.1,
           () => `${svg(icon)}${name}${note ? `<b>${note}</b>` : ''}`, refresh, p);
       }
+      if (me && isActive(me)) watched(frame.state, me, refresh);
       const marks = wanted(frame.state, mission, squad, goal, frame.alpha);
       for (const a of arrivals) place(a.key, a.faction, a.pos, 1, a.faction === 'police' ? 'Police' : 'Renforts');
       for (const [key, t] of tags) {

@@ -13,7 +13,7 @@
     "caisse": {"money": [30, 70], "materials": [8, 16], "itemChance": 0.5, "itemCount": 1, "countsForPity": true, "openTime": 5},
     "corps": {"money": [20, 50], "materials": [0, 0], "itemChance": 0, "itemCount": 0, "countsForPity": false, "openTime": 1.5},
     "boss": {"money": [200, 400], "materials": [20, 40], "itemChance": 1, "itemCount": 1, "countsForPity": true, "openTime": 2.5},
-    "vitrine_bijoux": {"money": [180, 320], "materials": [0, 0], "itemChance": 0, "itemCount": 0, "countsForPity": false, "openTime": 4},
+    "vitrine_bijoux": {"money": [150, 260], "materials": [0, 0], "itemChance": 0, "itemCount": 0, "countsForPity": false, "openTime": 13.5},
     "caisse_contrebande": {"money": [80, 160], "materials": [20, 40], "itemChance": 0.8, "itemCount": 1, "countsForPity": true, "openTime": 6},
     "caisse_fonds": {"money": [700, 1100], "materials": [0, 0], "itemChance": 0.3, "itemCount": 1, "countsForPity": true, "openTime": 5}
   },

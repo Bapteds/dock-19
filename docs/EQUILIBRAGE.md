@@ -76,7 +76,7 @@ Robot à couvert, qui soigne et lance ses molotovs, sans aide ni téléportation
 |---|---|---|---|---|
 | Gare, Chef de bande | 95 / 76 % | 100 / 97 % | 66 / 23 % | 79 / 62 % |
 | Conteneurs, Contremaître | 49 / 48 % | 76 / 74 % | 3 / 3 % | 37 / 37 % |
-| Casino, Parrain | 1 / 16 % | 9 / 57 % | 0 / 4 % | 3 / 29 % |
+| Casino, Parrain | 1 / 16 % | 9 / 60 % | 0 / 4 % | 3 / 29 % |
 | Quai (5 hommes, niveau 7) | 70 / 62 % | | | |
 | Docks | 62 / 72 % | | | |
 | Boulevard | 85 / 77 % | | | |
@@ -85,4 +85,7 @@ Robot à couvert, qui soigne et lance ses molotovs, sans aide ni téléportation
 - `watch` règle une rue en ville sans toucher au menu. Mais les guetteurs du Moulin s'entendent depuis les Acacias : un troisième y fait perdre 15 à 20 points. En laisser deux.
 - Une prise gagnée dure 21 à 27 s, car la zone se tient 20 s. Des hommes en plus font des blessés, pas de la durée.
 - Police niveau 3, équipe de 4 à pied : fuir dès l'annonce ou en voiture sauve l'équipe ; fuir en la voyant, 39 à 100 % selon le lieu ; rester, moins de 20 %.
-- Entrepôt : aucun garde ne se bat si la rue des Docks est tenue (défaut de code, à corriger dans `ai/gang.ts`).
+- Parrain : un seul soldat de renfort (`reinforcement`). 60 % sur 640 parties, contre 51 % avec deux. Les cases « faible » et « en fonçant » datent d'avant ce réglage. Remplacer son tireur par un soldat le rend trop facile (72 % en baissant aussi ses points de vie à 200).
+- Entrepôt, 6 hommes de niveau 8 : 100 % de réussite, environ 20 % de vie perdue, rue des Docks tenue ou non.
+- Bijouterie, 6 hommes de niveau 8, équipement moyen : 29 % de vie perdue depuis le relais du Marché, 16 % depuis celui du Casino. La police arrive 60 s après l'alarme : `alarmDelay` (26) plus `arrivalDelay` du niveau 2 (34). Changer l'un oblige à revoir l'autre.
+- Bijouterie : `openTime` (13,5) est très sensible. À 13 la fuite est calme, à 14 l'équipe perd 40 %. À deux ou trois fouilleurs, on repart avant la police : 13 à 28 % de vie perdue, presque tout à cause des tireurs.

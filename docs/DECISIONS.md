@@ -105,3 +105,6 @@
 - Le Moulin garde deux guetteurs : un troisième s'entend depuis les Acacias et durcit la première rue.
 - La durée de tenue d'une rue reste à 20 s partout : les prises sont courtes mais coûtent déjà du sang.
 - Un conseil à l'écran attend le calme : il ne s'ouvre ni pendant une action ni pendant une alerte.
+- Bijouterie renforcée (2 tireurs, 5 vitrines à fouiller) ; la police y arrive toujours 60 s après l'entrée : partir vite avec plusieurs fouilleurs est une bonne tactique, pas un défaut.
+- Parrain : un seul soldat de renfort.
+- Au clavier, une voiture bloquée 0,3 s se dégage au pas ou pivote tant que la touche est tenue. Touche relâchée, l'aide s'arrête.

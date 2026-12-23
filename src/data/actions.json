@@ -2,7 +2,7 @@
   "racket": {"name": "Racket", "talkTime": 6, "range": 4, "threatSuccess": 0.65, "threatPerReputation": -0.003, "protectionInfluence": 8, "protectionMinReputation": -20, "refuseDelay": 600, "protectionMult": 0.7, "callInterval": [900, 1500], "callDuration": 240, "influence": 2, "raid": 3, "thugsWhenRefused": 2},
   "fourgon": {"name": "Fourgon blindé", "firstDelay": 300, "cooldown": 900, "lifetime": 420, "guards": {"convoyeur": 2}, "stopDistance": 7, "stopTime": 2.5, "openTime": 10, "crates": 3, "influence": 8},
   "entrepot": {"name": "Entrepôt du Port", "cooldown": 900, "guards": {"docker": 1, "docker_pompe": 5}, "crates": 5, "cratesToWin": 4, "influence": 8},
-  "bijouterie": {"name": "Bijouterie", "cooldown": 1200, "guards": {"soldat": 2}, "showcases": 6, "showcasesToWin": 3, "alarmDelay": 60, "policeLevel": 2, "influence": 8},
+  "bijouterie": {"name": "Bijouterie", "cooldown": 1200, "guards": {"tireur": 2}, "showcases": 6, "showcasesToWin": 5, "alarmDelay": 26, "policeLevel": 2, "influence": 8},
   "livraison": {"name": "Livraison", "cooldown": 420, "vehicle": "voiture_b", "timeLimit": 240, "minDistance": 90, "pay": 420, "intactBonus": 250, "intactHpFraction": 0.85, "stopRadius": 6, "influence": 3},
   "relais": {"name": "Relais", "radius": 9}
 }

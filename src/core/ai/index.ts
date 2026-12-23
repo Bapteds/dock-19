@@ -10,7 +10,7 @@ import {
   LOOK_TICKS, MAX_THINKS, type AiUnit, type Brain, getPoint, hold, inFire, inTown, isStuck, knownThreats, randomSpot, act,
   setPoint, setTask, unstick, travelling,
 } from './common';
-import { stepAside, thinkAboard } from './drive';
+import { spareBoss, stepAside, thinkAboard } from './drive';
 import { readFeuds, stepFeuds } from './feud';
 import { thinkFlee } from './flee';
 import { stepMorale, stepTown, thinkGang } from './gang';
@@ -78,6 +78,7 @@ export function stepAi(ctx: SimContext): void {
   }
 
   stepAside(b);
+  spareBoss(b);
   stepSquad(ctx);
   restrain(b);
 

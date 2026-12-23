@@ -8,8 +8,9 @@ import { angleDelta, clamp, distance, districtAt, rectCenter } from '../query';
 import type { CellRect, EntityId, Lane, MapDef, MissionState, SimContext, Vec2, Vehicle, VehicleId } from '../types';
 import { lineOfSight } from '../world';
 import { emptyVehicle, makeVehicle, park, spotNear } from './boarding';
+import { nudge } from './damage';
 import {
-  addDiscs, discsAround, hasCrew, isParked, shapeOf, spillTrunk, specOf, teamDistance, unitIn, vm, type Cause, type Disc,
+  addDiscs, discsAround, hasCrew, isParked, shapeOf, spillTrunk, specOf, teamDistance, toLocal, unitIn, vm, type Cause, type Disc,
 } from './common';
 import { startManoeuvre, stepManoeuvre, stopDistance } from './drive';
 import { lightAt } from './lights';
@@ -28,6 +29,10 @@ const PASS_AFTER = 3, TURN_AFTER = 7, GONE_AFTER = 15;
 const REROUTE = 8;
 const QUEUE_CLAIM = 3, PATIENCE = 30, WALK_PATIENCE = 9;
 const SIDE_SPEED = 1.6;
+/** Allure pour frôler quelqu'un en déboîtant, en m/s : sous `runOver.minSpeed`, personne n'est renversé. */
+const CREEP = 2;
+/** Ni place pour contourner ni pour faire demi-tour : attente avant d'avancer au pas, et durée, en secondes. */
+const PUSH_AFTER = 15, PUSH_FOR = 6;
 /** Place gardée devant un obstacle fixe, pour pouvoir le contourner. */
 const SWERVE = 3.6;
 /** Une voiture abandonnée hors de vue finit par être enlevée. */
@@ -205,6 +210,7 @@ function ride(f: Flow, v: Vehicle): void {
   v.braking = down || want < 0.1;
   if (mem.abandon && v.speed < 0.1) { flee(ctx, m, v); return; }
   advance(f, v, v.speed * dt);
+  if (mem.pousse !== undefined) nudge(ctx, v);
 }
 
 /** Avance sur la voie et les suivantes. L'arrière suit le point avant : dans un virage il coupe un peu, comme un vrai. */
@@ -354,7 +360,13 @@ function think(f: Flow, v: Vehicle, dt: number): void {
 
   // Quelqu'un ou quelque chose sur la voie.
   const block = obstacle(f, v, look, mem.ecartVoulu ?? 0);
-  if (block) hold(block.gap - (block.soft ? 1.2 : block.speed > 1 ? T.follow.gap * 0.6 : SWERVE), block.speed, block.soft ? 'pieton' : 'obstacle');
+  const pushing = mem.pousse !== undefined && now < mem.pousse;
+  if (!pushing) delete mem.pousse;
+  // Un homme à terre ne peut pas s'écarter : on ne lui roule pas dessus.
+  if (block && !(pushing && block.soft && unitIn(m, block.id)?.life !== 'a_terre')) hold(block.gap - (block.soft ? 1.2 : block.speed > 1 ? T.follow.gap * 0.6 : SWERVE), block.speed, block.soft ? 'pieton' : 'obstacle');
+
+  // Il déboîte ou se rabat : `obstacle` regarde la voie visée, il reste à ménager celui que l'aile va frôler.
+  if (want > CREEP && (pushing || Math.abs((mem.ecart ?? 0) - (mem.ecartVoulu ?? 0)) > 0.05) && brushes(f, v, stopDistance(v.speed, brake) + 1)) want = CREEP;
 
   mem.vise = want < 0.15 ? 0 : want;
   mem.cause = cause;
@@ -425,7 +437,17 @@ function crossing(f: Flow, r: CellRect): boolean {
   return busy;
 }
 
-interface Block { gap: number; speed: number; soft: boolean }
+/** Quelqu'un tout près devant la carrosserie, dans l'axe où elle est vraiment. */
+function brushes(f: Flow, v: Vehicle, reach: number): boolean {
+  const { w, l } = shapeOf(v.model);
+  return f.people.some((p) => {
+    if (Math.abs(p.x - v.pos.x) > l + reach || Math.abs(p.z - v.pos.z) > l + reach) return false;
+    const q = toLocal(v, p);
+    return q.along > 0 && q.along < l / 2 + reach && Math.abs(q.side) < w / 2 + p.r + 0.4;
+  });
+}
+
+interface Block { gap: number; speed: number; soft: boolean; id: EntityId }
 /** Premier obstacle devant, en suivant la route, décalé de `side`. */
 function obstacle(f: Flow, v: Vehicle, look: number, side: number): Block | null {
   const { w } = shapeOf(v.model), reach = Math.min(26, look);
@@ -451,7 +473,7 @@ function obstacle(f: Flow, v: Vehicle, look: number, side: number): Block | null
       const along = dx * Math.sin(h) + dz * Math.cos(h), across = Math.abs(dx * Math.cos(h) - dz * Math.sin(h));
       if (across > w / 2 + o.r + (o.soft ? 0.25 : 0.09) || Math.abs(along) > 0.8 + (o.soft ? 0 : o.r)) continue;
       const speed = Math.max(0, o.vx * Math.sin(h) + o.vz * Math.cos(h));
-      return { gap: Math.max(0, s + along - o.r), speed, soft: o.soft };
+      return { gap: Math.max(0, s + along - o.r), speed, soft: o.soft, id: o.id };
     }
   }
   return null;
@@ -470,7 +492,13 @@ function blocked(f: Flow, v: Vehicle, m: MissionState, cause: Cause, length: num
   if (hasCrew(v)) return;
   if (cause === 'pieton') {
     // Quelqu'un reste planté là : on le contourne.
-    if (wait > PASS_AFTER * 2 && mem.depasse === undefined) pass(f, v, length);
+    if (wait > PASS_AFTER * 2 && mem.depasse === undefined && pass(f, v, length)) return;
+    // Pas la place : il finit par faire demi-tour.
+    if (v.mode === 'circule' && wait > TURN_AFTER * 2 && now >= (mem.prochainPlan ?? 0)) {
+      mem.prochainPlan = now + TURN_RETRY;
+      if (turnBack(f, v)) return;
+    }
+    if (wait > PUSH_AFTER) mem.pousse = now + PUSH_FOR;
     return;
   }
   if (cause !== 'obstacle') return;
@@ -532,7 +560,7 @@ function turnBack(f: Flow, v: Vehicle): boolean {
   for (let at = mid - 3; at < mid + 12; at += 1.5) {
     if (at > l / 2 && at < other.length - l / 2 - 1) targets.push({ ...pointAt(other, at), h: headingAt(other, at) });
   }
-  const arcs = manoeuvre(f.ctx, v, targets, 0.4, discsAround(f.ctx, v, 16), TURN_NODES);
+  const arcs = manoeuvre(f.ctx, v, targets, 0.4, [...discsAround(f.ctx, v, 16), ...f.people.filter((p) => distance(p, v.pos) < 12)], TURN_NODES);
   if (!arcs) return false;
   v.lane = null;
   v.route = [];

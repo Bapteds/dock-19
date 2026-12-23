@@ -2,14 +2,19 @@
 import { sentenceOf } from '../core/player';
 import { itemById } from '../core/query';
 import type { EntityId, GameState, PlayerStatus } from '../core/types';
+import { fallOf } from './blame';
 import { cash } from './estate';
 import { Icon } from './icons';
 import { Button, Price, whyNot } from './parts';
 import { store, useGame } from './store';
-import { clock, itemData, money } from './text';
+import { clock, itemData, many, money } from './text';
 
 /** Dernière arme en main vue en ville : à l'hôpital, elle n'y est plus. */
 let inHand: { id: EntityId; name: string } | null = null;
+/** Objets de son sac, vus en ville : à l'hôpital, `player` les a rangés dans la cachette. */
+let carried: EntityId[] = [];
+/** Hommes sortis avec lui : ceux qui manquent à l'appel après sa chute sont morts. */
+let went: { id: EntityId; name: string }[] = [];
 /** D'où il sort : l'annonce de sa liberté arrive quand il n'y est déjà plus. */
 let from: PlayerStatus['kind'] = 'libre';
 export const cameFrom = (): PlayerStatus['kind'] => from;
@@ -19,6 +24,8 @@ export function watchStatus(s: GameState): void {
   if (s.player.status.kind === 'arrete' && s.phase !== 'bilan' && !store.local.modals.length) openSentence();
   if (s.phase !== 'mission' || !s.mission?.sortie?.player) return;
   const item = itemById(s, s.player.weapons[s.player.slot]);
+  carried = s.player.bag.map((g) => g.id);
+  went = s.mission.units.flatMap((u) => (u.faction === 'equipe' && u.manId !== null && s.men.some((m) => m.id === u.manId) ? [{ id: u.manId, name: u.name }] : []));
   inHand = item && { id: item.id, name: itemData(item.base).name };
 }
 
@@ -40,15 +47,20 @@ function Left() {
 export function openHospital(lost: number): void {
   const s = store.api.getState()!;
   const gun = inHand && !s.player.weapons.includes(inHand.id) ? inHand : null;
+  // Seulement ce qui est vraiment dans la cachette.
+  const safe = s.finance.goods.filter((g) => carried.includes(g.id)).length, fall = fallOf(s);
+  const dead = went.filter((w) => !s.men.some((m) => m.id === w.id)).map((w) => w.name);
   store.openModal({
     title: 'Réveil à l\'hôpital',
     body: () => (
       <>
-        <p>Personne ne t'a relevé à temps. Tu es soigné{lost >= 1 ? ', mais tes poches sont vides' : ''}.</p>
+        <p>{fall ? `${fall.what}, ${fall.street}` : 'Personne ne t\'a relevé à temps'}. Tu es soigné{lost >= 1 ? ', mais tes poches sont vides' : ''}.</p>
         <ul class="faits">
           {lost >= 1 && <li><Icon id="argent" />Argent sale sur toi<em>−{money(lost)}</em></li>}
           {gun && <li><Icon id="alerte" />Arme en main<em>{gun.name}, perdu</em></li>}
-          {lost < 1 && !gun && <li><Icon id="valide" />Tu n'avais rien à perdre</li>}
+          {dead.length > 0 && <li><Icon id="mort" /><span class="grandit">{dead.length > 1 ? 'Morts' : 'Mort'}</span><em>{dead.join(', ')}</em></li>}
+          {safe > 0 && <li class="victoire"><Icon id="stock" />Ton sac est à l'abri<em>{many(safe, 'objet')}</em></li>}
+          {lost < 1 && !gun && !safe && !dead.length && <li><Icon id="valide" />Tu n'avais rien à perdre</li>}
           <li><Icon id="horloge" />Tu peux ressortir dans<span class="faits-temps"><Left /></span></li>
         </ul>
         <p class="doux hopital-suite">La planque est intacte. En attendant, tes hommes peuvent travailler.</p>

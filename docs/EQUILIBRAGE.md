@@ -82,7 +82,7 @@ Robot à couvert, qui soigne et lance ses molotovs, sans aide ni téléportation
 | Boulevard | 85 / 77 % | | | |
 | Marché | 48 / 66 % | | | |
 
-- `watch` règle une rue en ville sans toucher au menu. Mais les guetteurs du Moulin s'entendent depuis les Acacias : un troisième y fait perdre 15 à 20 points. En laisser deux.
+- `watch` règle une rue en ville sans toucher au menu. Mais les guetteurs du Moulin s'entendent depuis les Acacias : un troisième y fait perdre 15 à 20 points. En laisser deux. (V3 : un seul depuis le 23 décembre, voir plus bas.)
 - Une prise gagnée dure 21 à 27 s, car la zone se tient 20 s. Des hommes en plus font des blessés, pas de la durée.
 - Police niveau 3, équipe de 4 à pied : fuir dès l'annonce ou en voiture sauve l'équipe ; fuir en la voyant, 39 à 100 % selon le lieu ; rester, moins de 20 %.
 - Parrain : un seul soldat de renfort (`reinforcement`). 60 % sur 640 parties, contre 51 % avec deux. Les cases « faible » et « en fonçant » datent d'avant ce réglage. Remplacer son tireur par un soldat le rend trop facile (72 % en baissant aussi ses points de vie à 200).
@@ -90,61 +90,113 @@ Robot à couvert, qui soigne et lance ses molotovs, sans aide ni téléportation
 - Bijouterie, 6 hommes de niveau 8, équipement moyen : 29 % de vie perdue depuis le relais du Marché, 16 % depuis celui du Casino. La police arrive 60 s après l'alarme : `alarmDelay` (26) plus `arrivalDelay` du niveau 2 (34). Changer l'un oblige à revoir l'autre.
 - Bijouterie : `openTime` (13,5) est très sensible. À 13 la fuite est calme, à 14 l'équipe perd 40 %. À deux ou trois fouilleurs, on repart avant la police : 13 à 28 % de vie perdue, presque tout à cause des tireurs.
 
-# V3, première passe calculée
-**Rien ici n'est mesuré en jeu.** La simulation V3 s'écrivait en même temps : les chiffres viennent d'un modèle de calcul et d'hypothèses de temps humains. Seuls les meubles des 40 intérieurs et les distances sont ceux de la vraie carte. Les gains de la V2 sont ceux mesurés plus haut. À remplacer par une passe mesurée.
+# V3, passe mesurée (23 décembre)
+Chiffres pris en faisant tourner `src/core` sans écran, sauf mention « calculé ». Ils remplacent la première passe, qui était seulement calculée.
+
+## Comment lire les chiffres
+- **Avant** : code du 23 décembre à 14 h 07, anciennes valeurs. **Après** : code de 14 h 18, nouvelles valeurs. Entre les deux, seul `src/data` a changé, donc l'écart vient des réglages. Les mêmes graines servent aux deux, sauf pour le cambriolage et les braquages. Police et équipes ont été mesurées à 14 h 07, leurs valeurs n'ont pas bougé ensuite.
+- La copie figée de 13 h 01, avant les sommations des gardes et la nouvelle sortie de la garnison, est citée quand elle éclaire.
+- **Trois joueurs simulés** : bon (réagit en 0,25 s, 3 % de clics ratés, s'abrite), moyen (0,6 s, 15 %, s'abrite moins), débutant (0,9 s, 30 %, fonce sans viser). Le chiffre donné est leur moyenne, le détail est entre parenthèses.
+- **Sens de l'erreur** : aucun ne sait esquiver, contourner un garde ou fuir pour se soigner. Un humain attentif fera mieux en combat. En gains, c'est l'inverse : les robots courent sans pause ni menus, un humain gagnera moins par minute.
+- **Cibles** : `docs/GDD-V3.md` n'en donne pas. Ce sont celles de la demande de la vague 5.
+
+## Combat, chef en contrôle direct
+160 graines par profil, soit 480 parties par case (graines non utilisées pour régler, marge d'environ 4 points).
+
+| Action | Avant | Après | Visé |
+|---|---|---|---|
+| Acacias, seul | 41 % (73 / 51 / 0) | **31 %** (66 / 26 / 3) | 35 % |
+| Acacias, chef et 2 hommes | 90 % (99 / 96 / 76) | **94 %** (100 / 100 / 84) | 70 %, **non tenu** |
+| Moulin, seul | 1 % (2 / 1 / 1) | **16 %** (41 / 9 / 0) | 15 à 25 % |
+| Moulin, chef et 3 hommes | 46 % (63 / 51 / 25) | **70 %** (83 / 72 / 56) | 65 à 70 % |
+| Épicerie, seul | 40 % (66 / 44 / 11) | **68 %** (83 / 64 / 58) | 75 % |
+
+- **Acacias à deux hommes reste trop facile.** Aucune valeur de la ville seule ne l'approche de 70 % sans casser l'épicerie : le mieux essayé donne 82 %, avec l'épicerie à 54 %. Il faut du code, voir « Demandes ».
+- Les guetteurs du Moulin faisaient plus de la moitié des dégâts reçus à l'épicerie. Un seul suffit.
+- `arrivalReady` est très sensible : 3 s donnent 43 % au Moulin à trois hommes, 5,5 s 66 %, 6 s 70 %, 7 s plus de 80 %. Il joue sur toutes les rues.
+- Il avait rendu le Marché et le Boulevard trop faciles (92 % sans chef). Un guetteur de plus dans chacun les ramène à 65 % et 73 % (60 graines ; avant : 73 % et 62 %).
+- **Missions du menu : inchangées**, 80 graines par case : Acacias 6 % à trois et 34 % à quatre, Moulin 3 %, Gare 14 %, braquage 89 %, défenses 68 et 95 %.
+- En ville sans chef, 60 graines, avant puis après : Quai 57 / 62, Docks 62 / 72, Gare 78 / 87, Conteneurs 45 / 37, Casino 67 / 52. Marge de 12 points : seule la tendance compte.
+
+## Passants, commerçants, police
+| Cas | Graines | Avant | Après | Visé |
+|---|---|---|---|---|
+| Police après 1 tir, 20 témoins autour | 60 | 0 % | 25 % | rare |
+| Police après 10 tirs | 60 | 5 % | 37 % | crédible |
+| Police après 20 tirs | 60 | 8 % | 52 % | probable |
+| Un mort devant témoins : niveau moyen de recherche | 60 | 2,08 | 1,68 | 2, pas 3 |
+| Deux morts | 60 | 2,62 | 2,87 | 3 |
+| Un mort sans témoin : police | 60 | 3 % | 3 % | presque rien |
+| Recette exigée d'un commerçant, sans arme : il paie | 80 | 35 % | 42 % | un sur trois ou plus |
+| Même chose, arme pointée | 80 | 65 % | 70 % | |
+| Entente par la menace, sans arme | 80 | 54 % | 41 % | non réglé |
+
+- La police arrive 45 s environ après le premier tir, 38 s après un mort.
+- **Sans arme** : sur la copie de 13 h 01, 18 % seulement payaient, car les gardes tiraient tout de suite. La sommation a fait le plus gros. L'entente ne dépend d'aucune valeur changée ici : son écart est du hasard.
+- Pour une entente, l'arme dessert : 25 % acceptent, 50 % des chefs finissent à l'hôpital, car les gardes tirent. Avec deux hommes armés, 6 %.
+- **Passant bagarreur** : non réglé. Le chef gagne toujours s'il se bat, et perd 12 points de vie à mains nues. S'il ne riposte pas mais insiste toutes les 2 s, il tombe dans 21 % des cas (80 % à 13 h 01).
 
 ## Gain par activité
-En dollars sales par minute passée à l'activité, une fois lancée. Référence : 217 à 237 $ par minute en V2.
+En dollars sales par minute, argent perdu à l'hôpital déduit. Sessions de 30 min, 40 pour les équipes. 20 à 24 graines par case.
 
-| Activité | Avant | Maintenant | Ce que ça suppose |
-|---|---|---|---|
-| Missions V2 au menu, paies déduites | 214 | 214 | 4 hommes, 23 $ de paies par minute |
-| Missions V2 en ville avec 2 / 3 hommes | 152 / 119 | 191 / 178 | part de 6 % par homme au lieu de 15 % |
-| Cambriolage, début (Banlieue, sac) | 73 à 75 | 185 à 188 | 3 min 30 par vol, revente comprise |
-| Cambriolage, milieu (toute la ville, perceuse) | 201 à 352 | 203 à 241 | maisons déjà volées une fois |
-| Cambriolage, fin (grand sac, Galeriste) | 240 à 435 | 229 à 281 | effraction 10, protection 2 |
-| Commerces et passants braqués | 66 à 91 | 168 à 234 | 39 à 54 % des victimes obéissent |
-| Tournée de racket, somme juste | 135 | 203 | 7 commerces en 5 min 40, une fois tous les 3 jours |
-| Équipe à distance, 3 missions, 6 à 8 hommes | 29 à 40 | 210 à 221 | paies déduites, chances supposées ci-dessous |
+| Activité | Avant : début / milieu / fin | Après : début / milieu / fin |
+|---|---|---|
+| Cambriolage | 188 / 293 / 296 | **167 / 223 / 234** |
+| Commerces et passants braqués | 125 / 118 / 113 | **190 / 234 / 205** |
+| Équipe à distance, 4 / 6 / 8 hommes, paies et morts déduites | 385 / 572 / 669 | **174 / 251 / 264** |
+| Missions V2 au menu, en ville avec 2 / 3 hommes | 214, 191 / 178 (calculé) | inchangé |
 
-- Fourchettes du cambriolage : maisons prises au hasard, puis les meilleures seulement.
-- Au milieu de chaque fourchette, l'écart entre activités est de 24 % au début (221 contre 178).
-- **En fin de partie, la limite de 25 % n'est pas tenue.** Le cambriolage (255) dépasse de 27 % le racket et le braquage à la volée (200), et de 43 % une mission V2 en ville avec 3 hommes (178). Aux bornes hautes, l'écart est plus grand.
-- Hors de la règle : défendre et surveiller (utilité), attaquer une rue (59 $ par équipe, la rue fait le reste), une équipe de 4 hommes (148 $), le racket passif, les loyers, le vol de voitures.
-- Jouer et faire tourner l'équipe en même temps additionne les deux gains.
-- La fin de partie V2 (fourgon, bijouterie, livraisons) n'a jamais été mesurée en gain par minute.
+- **Écart entre le meilleur et le moins bon mesuré** : 14 % au début, 13 % au milieu, 29 % en fin de partie. Le +43 % calculé du cambriolage est réglé. La fin dépasse encore un peu 25 %, à cause d'une équipe de 8 envoyée sans une seconde de pause. Face aux missions V2 en ville avec 3 hommes (178 $, chiffre ancien, non remesuré), l'écart de fin atteint 31 % pour le cambriolage et 48 % pour cette équipe.
+- Le vrai déséquilibre était l'équipe à distance : elle visait les maisons de luxe et gagnait plus de deux fois le reste, sans jouer.
+- La tournée de racket donne 1 290 $ en 2 min, mais une seule fois tous les 3 jours. C'est un bonus, hors de la règle.
+- **Conditions** : rues au joueur, pour ne mesurer que l'activité. Recherche plafonnée à 30 pour les équipes. Avec 20 graines, le cambriolage bouge de 30 $ d'une série à l'autre, selon les passages à l'hôpital.
+- **Prévisions des équipes** : 1,6 point d'écart au pire entre annoncé et joué (2 000 tirages par ligne). Seul l'argent a changé dans `remote.json`.
 
 ## Paliers
-| Palier | Cible | Calcul |
+| Palier | Visé | Obtenu |
 |---|---|---|
-| Premier cambriolage | 10 min | 9 à 10 min : épicerie 4 min, sortie et trajet 1 min 30, repérage, serrure et fouille 2 min 30, retour et menus 1 min 30 |
-| Blanchiment réglé | 25 min | vers 25 min : il faut le garage, donc une rue |
-| Premier argent blanchi | 25 min | **28 min** : le blanchiment passe à minuit, soit 4, 28, 52 min de jeu |
-| Premier bien, studio à 6 500 $ | 1 h 30 | 1 h 16 à 1 h 51 |
-| Première villa, 200 000 $ | 15 h | 14 h pour un joueur moyen ; de 11 h (n'achète que 3 biens) à 19 h (9 biens, 3 voitures, joue lentement) |
+| Premier cambriolage | 10 min | Le robot ressort avec son butin 2 min après le début de sa sortie, plus 1 min d'épicerie (60 graines). 8 à 10 min pour un humain qui découvre, **estimé** |
+| Premier blanchiment | 25 min | 28 min : il passe à minuit, soit 4, 28, 52 min de jeu (calculé) |
+| Premier bien | 1 h 30 | 1 h 24 à 2 h 04, 1 h 40 au milieu (calculé) |
+| Villa | 15 h | 14 h 48 pour un joueur moyen, de 12 h 54 à 19 h 24 (calculé) |
 
-La nuit hors ligne n'est pas comptée : elle donne de l'argent propre et avance la villa.
+Le calcul suppose 130 à 165 $ par minute pour le joueur et 45 à 140 $ pour l'équipe. C'est 60 à 80 % des gains mesurés du joueur et un quart à la moitié de ceux de l'équipe, donc prudent. Le studio à 6 000 $ avancerait le premier bien à 1 h 16 : laissé à 6 500 $.
 
-## Hypothèses à vérifier d'abord
-- **Vol** : trajet 20 à 35 s, 6 s de déplacement et de choix par meuble, 75 s de sortie, revente et menus. 10 à 34 % des vols écourtés selon le niveau, 5 points de plus par protection.
-- **Missions à distance** : réussite de 80 % (racket), 70 % (cambriolage, escorte), 60 % (attaque) ; 130 m de trajet. La formule de `forecast` n'existait pas. `cambrioler.power` passe de 14 à 10, car les hommes ont 1 en effraction.
-- **`demand.cooldown`** compte par victime. S'il est commun à toutes, le braquage à la volée ne vaut plus rien.
-- **Racket** : la somme juste est `amount[0] + (amount[1] - amount[0]) × fairShare`, comme dans `player/services.ts`, soit 180 $. Elle coûte 36 de richesse, trois jours en rendent 42. Exiger 300 $ ruine le commerçant au troisième passage.
-- **Rythme** : V2 mêlée à la V3 environ deux fois plus lente que la V2 seule ; 130 à 165 $ sales par minute pour le joueur, menus compris, et 45 à 140 $ pour l'équipe.
-- Le revenu des rues reste propre, comme dans `business.ts`. S'il devenait sale, le premier bien passerait à 1 h 40 et la villa reculerait de 30 min à 2 h.
+## Valeurs changées
+| Fichier | Clé | Avant | Après |
+|---|---|---|---|
+| `ai.json` | `arrivalReady` | 3 | 6 |
+| `streets.json` | `watch` Acacias | 2 frappes | 1 frappe, 1 mitrailleur |
+| | `watch` Moulin | 1 frappe, 1 mitrailleur | 1 frappe |
+| | `watch` Boulevard | 3 soldats | 4 soldats |
+| | `watch` Marché | 2 soldats, 1 garde du corps | 2 et 2 |
+| `police.json` | `heat.crowdReport` | 4 | 15 |
+| `crowd.json` | `report.chance`, `cooldown` | 0,12 ; 12 | 0,25 ; 10 |
+| `npc.json` | `bodies.heat`, `heatPlayer` | 35 ; 60 | 25 ; 25 |
+| | `reactions`, `obeir` du peureux, du malin | 10 ; 10 | 30 ; 22 |
+| | `demand.cash`, `shopCash` | 70 à 250 ; 350 à 700 | 110 à 360 ; 450 à 850 |
+| `homes.json` | `scout.perSecond` | 0,02 (50 s) | 0,03 (33 s, 22 s caché) |
+| | `search.drillTime` | 30 | 20 |
+| | `money` : rangement, vêtements | 25 à 90 ; 20 à 80 | 20 à 70 ; 15 à 60 |
+| | `money` : bureau, caisse, coffre | 30 à 110 ; 90 à 220 ; 60 à 180 | 20 à 80 ; 60 à 150 ; 40 à 130 |
+| | `count` du coffre | 1 à 2 | 1 |
+| | multiplicateurs aisé, luxe | 1,05 ; 1,1 | 1 ; 1 |
+| `goods.json` | antiquité, tableau | 180 à 420 ; 240 à 560 | 140 à 320 ; 190 à 430 |
+| `player.json` | `bag.grand_sac` | 12 | 10 |
+| | `arrest.lawyerBase`, `lawyerPerHeat` | 250 ; 5 | 60 ; 1 |
+| `remote.json` | `money` : racket, cambriolage, escorte | 280 à 500 ; 550 à 1 100 ; 480 à 860 | 200 à 350 ; 220 à 440 ; 190 à 340 |
 
-## Choix
-- **Niveaux de maison** : les multiplicateurs vont de 1 à 1,1 seulement. Le luxe rapporte déjà plus par ses meubles ; avec les anciens (0,6 à 3), il gagnait 6 à 9 fois plus que le modeste.
-- **Coffre** : moins d'argent et 30 s de perceuse, sinon il dominait toute la fouille.
+- **Avocat** : à 83 de recherche, 143 $ propres au lieu de 665, donc payable une fois avec les 150 $ du départ. Calculé avec la formule de `player/arrest.ts`. Plus tard il devient bon marché : à relever si la peine n'est plus jamais choisie.
+
+## Choix gardés de la première passe
 - **Receleurs** : mêmes prix pour les trois. La Galeriste apporte un plafond plus haut.
-- **Blanchiment** : 500 $ par jour dès le garage, pour atteindre le jalon au premier passage. Les niveaux de business comptent moins, les biens plus.
+- **Blanchiment** : 500 $ par jour dès le garage, pour atteindre le jalon au premier passage.
+- **Racket** : la somme juste est de 180 $. Elle coûte 36 de richesse, trois jours en rendent 42. Exiger 300 $ ruine le commerçant au troisième passage.
 - **Rénovation** : 20 % du prix pour 18,7 % de plus à la revente. Avant, rénover puis revendre rapportait.
 - **Avocat fiscal** : 1 200 $. À 800 $, dépasser la limite avec lui était rentable.
-- **Peine** : à 60 de recherche, 550 $ propres ou 162 s. Les deux se valent, la peine coûte en plus de la loyauté.
-- **Cachette** : 3 % de risque de vol par jour, un quart de la somme. L'interface doit le dire, sinon cela passera pour un bug.
+- **Cachette** : 3 % de risque de vol par jour, un quart de la somme. L'interface doit le dire.
 
-## Leviers pour la passe mesurée
-1. Cambriolage : `goods.json`, `value`, puis `finance.json`, `rate`.
-2. Équipe : `remote.json`, `money`, une fois les vraies chances connues.
-3. Premier bien : prix du studio. Il avance par sauts de 24 min, à chaque minuit.
-4. Villa : son prix ; 20 000 $ valent 30 à 50 min.
+## Demandes qui passent par du code
+1. **Acacias à plusieurs** : une clé par rue, lue seulement en ville, pour ajouter des hommes selon la taille de l'équipe (`stepGarrison` dans `src/core/world/sortie.ts`). `gang` et `reinforcement` durciraient aussi le menu.
+2. **`arrivalReady` par rue** (`src/core/ai/gang.ts`) : le Moulin en a besoin, les Acacias non.
+3. **Avocat selon l'avancée** (`src/core/player/arrest.ts`) : un prix qui monte avec le rang, pour rester un choix en fin de partie.

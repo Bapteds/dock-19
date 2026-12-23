@@ -2,10 +2,11 @@
  * Police motorisée. `world` pose la voiture sur une voie avec son équipage (place 0 = conducteur) ; ici on donne
  * `conduire`, `descendre` et `monter`. Notes : `voiture` = la sienne, une fois descendu. Et pour tous : s'écarter d'une voiture.
  */
-import { AI, POLICE, TRAFFIC } from '../../data';
-import { cellCenter, distance, isActive, toCell, vehicleById } from '../query';
+import { AI, ASSETS, POLICE, TRAFFIC, VEHICLES } from '../../data';
+import { angleDelta, cellCenter, distance, headingTo, isActive, toCell, vehicleById } from '../query';
 import type { Unit, Vec2, Vehicle } from '../types';
 import { isWalkable } from '../world';
+import { surrendered } from './arrest';
 import { type AiUnit, type Brain, act, bark, clearSighting, find, getPoint, inTown, knownThreats, num, setPoint, type Sighting } from './common';
 
 const { pursuit } = POLICE;
@@ -29,6 +30,9 @@ const CRUISE_RADIUS = 80;
 const CAR_SIDE = 1.8;
 const CAR_AHEAD = 1.4;
 const SIDE_STEP = 2.5;
+/** Un homme qui se laisse prendre : place gardée devant le capot, et demi-angle où la voiture peut encore tourner vers lui. */
+const SPARE_GAP = 2.5;
+const SPARE_ANGLE = Math.PI / 3;
 
 const moving = (v: Vehicle | null): boolean => v !== null && Math.abs(v.speed) > TRAFFIC.drive.exitMaxSpeed;
 const usable = (v: Vehicle) => v.mode !== 'epave' && v.burnLeft === null;
@@ -216,6 +220,26 @@ function clearBlast(b: Brain, v: Vehicle): void {
       act(b, u, { type: 'aller', to, run: true });
       break;
     }
+  }
+}
+
+/**
+ * À chaque pas : une voiture de police ne renverse pas le personnage qui se laisse prendre. `traffic` ne freine pas pour un
+ * ennemi : dès que la distance d'arrêt atteint cet homme, le conducteur descend, donc il freine à fond. On finit à pied.
+ */
+export function spareBoss(b: Brain): void {
+  const { boss, ctx } = b;
+  if (!boss || !b.yields || boss.vehicleId !== null || !isActive(boss)) return;
+  // Personne ne le cherche : la voiture suit sa route, comme avec n'importe quel passant.
+  if (ctx.state.police.level === 0 && !surrendered(ctx.state)) return;
+  for (const v of ctx.state.traffic.vehicles) {
+    const speed = Math.abs(v.speed);
+    const driver = speed > TRAFFIC.drive.exitMaxSpeed ? find(b, v.seats[0]) : null;
+    if (driver?.faction !== 'police' || !driver.ai) continue;
+    const stop = speed ** 2 / (2 * VEHICLES[v.model].braking) + ASSETS[v.model].size[2] / 2 + SPARE_GAP;
+    if (distance(v.pos, boss.pos) > stop) continue;
+    const course = v.speed > 0 ? v.heading : v.heading + Math.PI;
+    if (Math.abs(angleDelta(course, headingTo(v.pos, boss.pos))) <= SPARE_ANGLE) getOut(b, driver as AiUnit);
   }
 }
 

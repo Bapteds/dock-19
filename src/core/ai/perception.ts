@@ -7,8 +7,9 @@ import {
   LOOK_TICKS, type AiUnit, type Brain, alliesOf, attacked, bark, contested, find, hold, inTown, knownThreats, num, reaction, remember, sees,
   setPoint, setTask, tooFar,
 } from './common';
-import { arrest, betrayed, isArresting, noticeMult, surrendered, wantedMult } from './arrest';
+import { arrest, betrayed, isArresting, noticeMult, standsDown, surrendered, wantedMult } from './arrest';
 import { busyElsewhere, isFeudEnemy, provokeCamp } from './feud';
+import { spares, warn } from './warn';
 
 /** À partir de ce niveau, la police tire sans sommation. */
 const NO_SUMMONS = Math.min(2, POLICE.maxLevel);
@@ -19,9 +20,9 @@ const NO_SUMMONS = Math.min(2, POLICE.maxLevel);
  */
 export function alarm(b: Brain, u: AiUnit, delay: number): void {
   const { ai } = u;
-  if (ai.mode === 'combat' || ai.mode === 'fuite' || pending(u) || isArresting(u)) return;
+  if (ai.mode === 'combat' || ai.mode === 'fuite' || pending(u) || isArresting(u) || standsDown(b, u)) return;
   ai.mode = 'mefiant';
-  ai.memo.alerteA = b.now + delay;
+  ai.memo.alerteA = Math.max(b.now + delay, num(u, 'pretA', -Infinity));
   // Surpris, il se fige le temps de comprendre.
   hold(b, u);
 }
@@ -105,6 +106,7 @@ function tolerates(b: Brain, u: AiUnit, o: Unit): boolean {
 function ignores(b: Brain, u: AiUnit, o: Unit, d: number): boolean {
   if (!inTown(b)) return false;
   if (isFeudEnemy(b, u, o)) return false;
+  if (standsDown(b, u)) return true;
   if (o.faction === 'equipe') {
     if (busyElsewhere(b, u, d)) return true;
     // Une voiture maquillée passe inaperçue tant qu'on ne l'a pas vue servir.
@@ -212,7 +214,8 @@ export function look(b: Brain, u: AiUnit): void {
   }
   if (ai.awareness >= 100) {
     ai.memo.voitA = b.now;
-    spot(b, u, best);
+    // Un homme seul et sans arme est d'abord prié de partir.
+    if (!warn(b, u, best, dt)) spot(b, u, best);
   } else if (ai.awareness >= AI.suspiciousAt) suspect(b, u, best.pos);
 }
 
@@ -298,7 +301,13 @@ export function listen(b: Brain): void {
     } else if (e.type === 'melee') {
       // Un coup dans le vide ne s'entend pas plus loin que ses pas.
       if (e.targetId === null) continue;
-      for (const u of fighters) if (u.id !== e.attackerId) hear(b, u, e.pos, WEAPONS[e.weapon].noise);
+      const beaten = find(b, e.targetId), brawler = find(b, e.attackerId);
+      for (const u of fighters) {
+        if (u.id === e.attackerId) continue;
+        // Un des siens chasse l'intrus sans arme : pas de quoi sortir les armes.
+        if (beaten && brawler?.faction === 'gang' && allied(u, brawler.faction, brawler.id) && spares(b, u, beaten)) continue;
+        hear(b, u, e.pos, WEAPONS[e.weapon].noise);
+      }
     } else if (e.type === 'fire_started') {
       for (const u of fighters) hear(b, u, e.pos, 1);
     } else if (e.type === 'unit_hit') {
@@ -312,6 +321,11 @@ export function listen(b: Brain): void {
       u.ai.memo.bruitA = b.now;
       if (inTown(b)) u.ai.memo.attaqueA = b.now;
       betrayed(b, u, attacker);
+      // Touché avant d'être en place, il n'attend plus.
+      if (num(u, 'pretA', -Infinity) > b.now) {
+        u.ai.memo.pretA = null;
+        if (pending(u)) u.ai.memo.alerteA = Math.min(num(u, 'alerteA'), b.now + reaction(u));
+      }
       alarm(b, u, reaction(u));
     } else if (e.type === 'unit_down' || e.type === 'unit_died') {
       // Un compagnon s'écroule sous ses yeux.

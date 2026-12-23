@@ -2,8 +2,10 @@
  * L'intérieur en cours : entrée, serrure, fouille, alarme, fermeture. Seul fichier à écrire dans `homes.active`.
  *
  * `active.memo` : `alarme_a` (l'alarme sonne à cet instant), `coffre` (l'habitant a ouvert le coffre), `bruit_a` (prochain
- * bruit de la tâche), `ferme_a` (la maison se referme sur les intrus), `entree` (façon de la tâche d'entrée).
- * `src/audio` lit `alarme_a`, `coffre` et `entree` : ne pas les renommer.
+ * bruit de la tâche), `ferme_a` (la maison se referme sur les intrus), `entree` (façon de la tâche d'entrée),
+ * `par_fenetre` (le personnage est sorti par la fenêtre), `saut_<id>` (début du passage d'un homme par la fenêtre).
+ * `src/audio` et `src/render` lisent `alarme_a`, `coffre` et `entree` : ne pas les renommer.
+ * Tâche `entree` quand `enteredBy` est déjà posé : il ressort par la fenêtre.
  * Tâche `fouille` d'index `ALARM_BOX` : boîtier de l'alarme, à côté de la porte.
  */
 import { GOODS, HOMES, NPC } from '../../../data';
@@ -13,10 +15,10 @@ import { cellCenter, distance, inRect, isActive, newId, rectCenter, rectDistance
 import { dropKey, hasSupply } from '../../player/bag';
 import { playerUnit } from '../../player/move';
 import type {
-  ActiveHome, CellRect, EntryWay, Furniture, GameEvent, GameState, Good, GoodId, HomeDef, MissionState, SimContext, Unit, Vec2,
+  ActiveHome, Cell, CellRect, EntryWay, Furniture, GameEvent, GameState, Good, GoodId, HomeDef, MissionState, SimContext, Unit, Vec2,
 } from '../../types';
 import { CITY } from '../city';
-import { lineOfSight } from '../geometry';
+import { freeSpot, lineOfSight } from '../geometry';
 import { goLoud } from '../missions';
 import { callPatrol } from '../police';
 import { hasAlarm, isOpenShop, lockLevel, makeNoise, markRobbed, policeDelay, scout } from './facts';
@@ -38,10 +40,12 @@ export const homeDef = (id: string | null): HomeDef | null => (id === null ? nul
 /** Le bâtiment, murs compris. */
 export const shell = ({ interior: r }: HomeDef): CellRect => ({ cx: r.cx - 1, cz: r.cz - 1, w: r.w + 2, d: r.d + 2 });
 export const isInside = (home: HomeDef, p: Vec2): boolean => inRect(p, home.interior);
-export const alarmBox = (home: HomeDef): Vec2 => cellCenter({
-  cx: Math.max(home.interior.cx, Math.min(home.interior.cx + home.interior.w - 1, home.door.cx)),
-  cz: Math.max(home.interior.cz, Math.min(home.interior.cz + home.interior.d - 1, home.door.cz)),
+/** Case de l'intérieur juste derrière une ouverture. Le plan n'y pose jamais de meuble. */
+const behind = ({ interior: r }: HomeDef, c: Cell): Cell => ({
+  cx: Math.max(r.cx, Math.min(r.cx + r.w - 1, c.cx)), cz: Math.max(r.cz, Math.min(r.cz + r.d - 1, c.cz)),
 });
+export const alarmBox = (home: HomeDef): Vec2 => cellCenter(behind(home, home.door));
+export const windowSill = (home: HomeDef): Vec2 => cellCenter(behind(home, home.window));
 
 /** À portée de main, sans mur entre les deux. */
 export function canReach(state: GameState, unit: Unit, r: CellRect, reach: number): boolean {
@@ -51,6 +55,8 @@ export function canReach(state: GameState, unit: Unit, r: CellRect, reach: numbe
   };
   return lineOfSight(state, CITY, unit.pos, near);
 }
+export const canReachWindow = (state: GameState, unit: Unit, home: HomeDef, reach: number): boolean =>
+  canReach(state, unit, { ...behind(home, home.window), w: 1, d: 1 }, reach);
 
 /** Durée d'un geste avec l'habitude, compétence de l'homme. */
 function timeOf(unit: Unit, base: number, skill: keyof Unit['stats']['skills'] | null): number {
@@ -121,6 +127,47 @@ function openHome(ctx: SimContext, active: ActiveHome, home: HomeDef, way: Entry
 }
 
 // ---------------------------------------------------------------------------
+// Sortie par la fenêtre. La grille reste fermée : ni habitant ni policier ne passe par là.
+// ---------------------------------------------------------------------------
+
+/** De l'intérieur, le loquet s'ouvre aussi vite qu'une porte avec sa clé. */
+const latchTime = (): number => HOMES.entry.cle.time;
+
+export function startWindowExit(ctx: SimContext, active: ActiveHome, unit: Unit): void {
+  setTask(ctx, active, 'entree', 0, unit, latchTime(), 0);
+  active.memo.entree = 'fenetre';
+}
+
+/** Dehors, sous la fenêtre. Une voiture garée là le décale à côté, jamais dedans. */
+function climbOut(ctx: SimContext, home: HomeDef, unit: Unit): void {
+  const { state } = ctx, walls = shell(home);
+  unit.pos = freeSpot(state, CITY, home.windowOutside, home.windowOutside, (p) => !inRect(p, walls));
+  unit.path = [];
+  unit.order = null;
+  makeNoise(ctx, home.windowOutside, HOMES.entry.fenetre.noise, unit.id, 'fenetre');
+}
+
+/** Ceux qui le suivent et sont près de la fenêtre passent après lui, un par un. Les autres prennent la porte. */
+function stepWindowFollowers(ctx: SimContext, mission: MissionState, active: ActiveHome, home: HomeDef, reach: number): void {
+  const { memo } = active, { state } = ctx, boss = playerUnit(state), squad = mission.sortie?.squad?.id ?? 'suivre';
+  if (memo.par_fenetre !== true || !boss) return;
+  const goes = isActive(boss) && !isInside(home, boss.pos) && (squad === 'suivre' || squad === 'repli');
+  let turn = true;
+  for (const u of mission.units) {
+    if (u.faction !== 'equipe' || u === boss) continue;
+    const key = `saut_${u.id}`;
+    if (!goes || !turn || !isActive(u) || u.vehicleId !== null || u.carrying !== null || !isInside(home, u.pos) || !canReachWindow(state, u, home, reach)) {
+      delete memo[key];
+      continue;
+    }
+    turn = false;
+    if (state.time.now < Number(memo[key] ??= state.time.now + latchTime())) continue;
+    delete memo[key];
+    climbOut(ctx, home, u);
+  }
+}
+
+// ---------------------------------------------------------------------------
 // Fouille
 // ---------------------------------------------------------------------------
 
@@ -168,9 +215,11 @@ function stepTask(ctx: SimContext, active: ActiveHome, home: HomeDef, reach: num
   const { state } = ctx, unit = unitById(state, task.unitId);
   const furniture = task.kind === 'fouille' && task.index !== ALARM_BOX ? layoutOf(home).furniture[task.index] : null;
   const way = memo.entree as EntryWay;
+  const leaving = task.kind === 'entree' && active.enteredBy !== null;
   const at = furniture ? rectCenter(furniture.rect) : task.kind === 'fouille' ? alarmBox(home) : way === 'fenetre' ? home.windowOutside : home.doorOutside;
   const near = unit && isActive(unit) && unit.vehicleId === null
-    && (furniture ? canReach(state, unit, furniture.rect, reach) : distance(unit.pos, at) <= reach);
+    && (furniture ? canReach(state, unit, furniture.rect, reach)
+      : leaving ? isInside(home, unit.pos) && canReachWindow(state, unit, home, reach) : distance(unit.pos, at) <= reach);
   // S'éloigner, tomber ou se battre interrompt. Ce qui est fait dans un meuble reste fait.
   if (!near || unit.action === 'tire' || unit.action === 'frappe') {
     active.task = null;
@@ -187,7 +236,10 @@ function stepTask(ctx: SimContext, active: ActiveHome, home: HomeDef, reach: num
     return;
   }
   active.task = null;
-  if (task.kind === 'entree') openHome(ctx, active, home, way, unit);
+  if (leaving) {
+    memo.par_fenetre = true;
+    climbOut(ctx, home, unit);
+  } else if (task.kind === 'entree') openHome(ctx, active, home, way, unit);
   else if (furniture) openFurniture(ctx, active, home, furniture);
   else if (active.alarm === 'armee') {
     active.alarm = 'coupee';
@@ -248,7 +300,7 @@ function readCalls(ctx: SimContext, mission: MissionState, events: readonly Game
 
 /** Quelqu'un de l'équipe, même à terre, est dedans ou sur le seuil. */
 function isManned(mission: MissionState, active: ActiveHome, home: HomeDef): boolean {
-  const doors = active.enteredBy === null || active.enteredBy === 'fenetre' ? [home.doorOutside, home.windowOutside] : [home.doorOutside];
+  const doors = active.enteredBy === null || active.enteredBy === 'fenetre' || active.memo.par_fenetre === true ? [home.doorOutside, home.windowOutside] : [home.doorOutside];
   return mission.units.some((u) => u.faction === 'equipe' && (u.life === 'actif' || u.life === 'a_terre')
     && (inRect(u.pos, shell(home)) || (u.vehicleId === null && doors.some((d) => distance(u.pos, d) <= DOORSTEP))));
 }
@@ -299,6 +351,7 @@ export function stepActive(ctx: SimContext, mission: MissionState, reach: number
     return;
   }
   stepAlarm(ctx, mission, active, home);
+  stepWindowFollowers(ctx, mission, active, home, reach);
   if (isManned(mission, active, home)) { delete active.memo.ferme_a; return; }
   // Un policier entré derrière l'équipe ressort d'abord : la maison ne se referme pas sous ses yeux.
   const intruders = mission.units.some((u) => isActive(u) && (u.faction === 'police' || u.faction === 'gang') && inRect(u.pos, shell(home)));

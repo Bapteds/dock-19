@@ -571,6 +571,74 @@
       ],
       "animations": []
     },
+    "bien_atelier": {
+      "file": "ville/bien_atelier.glb",
+      "category": "accessoire",
+      "tris": 348,
+      "bytes": 11556,
+      "min": [
+        -0.593,
+        0,
+        -0.4
+      ],
+      "max": [
+        0.6,
+        1.09,
+        0.393
+      ],
+      "animations": []
+    },
+    "bien_garage": {
+      "file": "ville/bien_garage.glb",
+      "category": "accessoire",
+      "tris": 233,
+      "bytes": 8688,
+      "min": [
+        -0.59,
+        0,
+        -0.37
+      ],
+      "max": [
+        0.59,
+        1.48,
+        0.358
+      ],
+      "animations": []
+    },
+    "bien_lanterne": {
+      "file": "ville/bien_lanterne.glb",
+      "category": "accessoire",
+      "tris": 158,
+      "bytes": 7328,
+      "min": [
+        -0.35,
+        0,
+        -0.2
+      ],
+      "max": [
+        0.35,
+        2,
+        0.2
+      ],
+      "animations": []
+    },
+    "bien_logement": {
+      "file": "ville/bien_logement.glb",
+      "category": "accessoire",
+      "tris": 240,
+      "bytes": 9904,
+      "min": [
+        -0.608,
+        0,
+        -0.368
+      ],
+      "max": [
+        0.608,
+        0.9,
+        0.386
+      ],
+      "animations": []
+    },
     "bijouterie": {
       "file": "ville/bijouterie.glb",
       "category": "batiment",

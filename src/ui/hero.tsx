@@ -9,6 +9,7 @@ import { isActive, itemById, streetAt, vehicleById } from '../core/query';
 import type { GameState, Unit } from '../core/types';
 import { DISTRICTS, GOODS, POLICE, STREETS, TRAFFIC, VEHICLES, WEAPONS } from '../data';
 import { Mission, policeIn } from './combat';
+import { fallOf } from './blame';
 import { hero } from './direct';
 import { GuideCard } from './guide';
 import { Icon } from './icons';
@@ -220,7 +221,7 @@ function Fallen() {
   const helped = team(m).some(isActive);
   return (
     <div class="perso-terre" role="alert">
-      <h2>Tu es à terre</h2>
+      <h2>{fallOf(store.api.getState()!)?.what ?? 'Tu es à terre'}</h2>
       {helped && u.downTimeLeft !== null && <b class="chiffre">{clock(u.downTimeLeft)}</b>}
       <p>{helped ? <>Un de tes hommes te relève dès que c'est calme. <kbd>{keyLabel('pause')}</kbd> pour en envoyer un</> : 'Personne pour te relever : tu te réveilleras à l\'hôpital'}</p>
     </div>

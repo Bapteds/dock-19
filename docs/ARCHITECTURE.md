@@ -109,12 +109,13 @@ touches, souris -> ui -> player_intent (quand il change) -> sim : player.intent 
 - `isDirect` : à pied, debout, sans ordre. Un ordre V2 (monter, soigner, porter…) suit le chemin normal de `combat` ; bouger ou attaquer l'annule. Au volant : commande `drive` de la V2.
 - L'attaque passe par `combat/direct.ts`, appelé par `stepUnit` à la place des ordres, avec les mêmes règles que les autres. Seuls écarts, tous dans `PLAYER.hands` : `computeHit` (tireur ou cible en contrôle direct) et `damageUnit`. L'événement `melee` a `targetId: null` pour un coup dans le vide.
 - Touches : `src/app/keys.ts`, enregistrées dans `Settings.keys`. `ViewState.control` choisit entre le jeu de touches direct et celui de la V2 : en pause active, tous les raccourcis et la sélection à la souris de la V2 reviennent.
+- Touche E : un seul classement, dans `src/core/player/rank.ts` (`rankOffers` trie, `mainOffer` choisit). L'interface le réutilise avec ses propres offres, elle ne trie rien elle-même.
 
 ### Contrat d'intérieur
 - Un intérieur est joué à la vraie place du bâtiment : `HomeDef.interior` = son emprise moins un mur d'une case. Pas de deuxième carte, pas de chargement de zone.
 - `world.interiorOf(map, homeId)` rend toujours le même plan, tiré de l'identifiant. 14 modules (`homes.json`), de 2 × 2 à 9 × 9 cases, tournés librement. L'emprise est coupée par des cloisons d'une case, avec une porte d'une case par cloison : toutes les pièces communiquent. Jamais de cloison devant la porte ou la fenêtre.
 - Meubles : dos au mur (`rot` = sens de la face), au centre, ou accrochés. Chaque pose garde le sol d'un seul tenant et un accès à chaque meuble à fouiller. `spots` : lits, sièges, postes, pour les habitants.
-- Grille : `geometry.overrides` creuse le bâtiment et pose cloisons (`mur`) et meubles (`cover`) quand `homes.active.enteredBy` n'est pas null. Chemins, vues, couverture et balles suivent sans autre code. Porte ouverte ; fenêtre ouverte seulement si on est passé par là. Changer `homes.active` ou `revision` refait la grille.
+- Grille : `geometry.overrides` creuse le bâtiment et pose cloisons (`mur`) et meubles (`cover`) quand `homes.active.enteredBy` n'est pas null. Chemins, vues, couverture et balles suivent sans autre code. Porte ouverte ; fenêtre ouverte dans la grille seulement si on est entré par elle. Sinon l'équipe en sort par `enter_home` `fenetre` envoyé de l'intérieur (`memo.par_fenetre`) : la grille reste fermée, ni habitant ni police n'y passent. Changer `homes.active` ou `revision` refait la grille.
 - Rendu : lit le même plan. Un seul intérieur actif, `state.homes.active`.
 - `FACADES` (`decor.ts`), les listes d'`estate.ts` et `interior.ts` donnent des identifiants et des plans déjà dans les sauvegardes : ajouter à la fin, ne pas réordonner.
 

@@ -63,10 +63,13 @@ interface Team {
   engaged: boolean;
   /** Ennemis déjà au combat et en vue de l'équipe. */
   foes: Unit[];
+  /** Il tient la zone d'une rue. Ses hommes se mettent à couvert sans attendre le premier tir, tournés vers ces arrivées. */
+  gates: Vec2[] | null;
 }
 function teamOf(ctx: SimContext, m: MissionState, boss: Unit): Team {
   const { intent, velocity } = ctx.state.player;
   const pace = Math.hypot(velocity.x, velocity.z);
+  const zone = m.kind === 'prise' || m.kind === 'defense' ? m.captureZone : null;
   return {
     ctx, m, boss, men: followers(m), squad: m.sortie!.squad,
     aim: intent.aim && distance(intent.aim, boss.pos) > 0.3 ? headingTo(boss.pos, intent.aim) : boss.heading,
@@ -75,7 +78,17 @@ function teamOf(ctx: SimContext, m: MissionState, boss: Unit): Team {
     engaged: intent.attack || ctx.state.time.now < Number(boss.memo.dangerUntil),
     shooting: boss.vehicleId === null && (intent.attack || intent.aiming),
     foes: m.units.filter((e) => e.ai?.mode === 'combat' && e.visible && isActive(e) && areHostile(boss, e)),
+    gates: zone && boss.vehicleId === null && inRect(boss.pos, zone)
+      ? hiddenWays(ctx, m, boss) : null,
   };
+}
+
+/** D'où peut sortir le gang : les trois arrivées les plus proches que le personnage ne voit pas. */
+function hiddenWays(ctx: SimContext, m: MissionState, boss: Unit): Vec2[] {
+  const { enemySpawns, reinforcementSpawns } = ctx.map.streets[m.streetId];
+  const near = (p: Vec2) => distance(p, boss.pos);
+  return [...enemySpawns, ...reinforcementSpawns].filter((p) => near(p) > PATH && !lineOfSight(ctx.state, ctx.map, boss.pos, p))
+    .sort((a, b) => near(a) - near(b)).slice(0, 3);
 }
 
 /** Un pas, à la fin de `stepAi`. Sans effet hors d'une sortie du personnage. */
@@ -410,7 +423,8 @@ function fightNear(t: Team, u: Unit, at: Vec2): boolean {
   const { now } = t.ctx.state.time;
   const foes = t.foes.filter((e) => distance(e.pos, u.pos) <= COMBAT.vision.range).sort((a, b) => distance(a.pos, u.pos) - distance(b.pos, u.pos));
   // Un ennemi en colère qui ne s'occupe plus d'eux ne les retient pas.
-  if (!foes.length || (!t.engaged && u.targetId === null && now >= Number(u.memo.dangerUntil))) return now < Number(u.memo.dangerUntil) && distance(goalOf(u), at) <= FIGHT && fits(t, u, goalOf(u));
+  if (!foes.length && t.gates) return brace(t, u, at, t.gates);
+  if (!foes.length || (!t.engaged && !t.gates && u.targetId === null && now >= Number(u.memo.dangerUntil))) return now < Number(u.memo.dangerUntil) && distance(goalOf(u), at) <= FIGHT && fits(t, u, goalOf(u));
   if (bareHanded(u)) {
     // Il ne court pas sur un tireur : il l'attend à l'abri, et frappe qui vient au contact.
     const near = foes.find((e) => distance(e.pos, u.pos) <= SHELTER / 2 || (WEAPONS[e.weapon.id].melee && distance(e.pos, at) <= SHELTER));
@@ -419,14 +433,39 @@ function fightNear(t: Team, u: Unit, at: Vec2): boolean {
   } else {
     const goal = goalOf(u);
     if (u.order?.type === 'couvrir' && !inLine(t, goal) && distance(goal, at) <= FIGHT
-      && (u.path.length || coverAgainst(t.ctx.state, t.ctx.map, goal, foes[0].pos) !== 'aucune')) return true;
+      && (u.path.length || coverAgainst(t.ctx.state, t.ctx.map, goal, foes[0].pos) !== 'aucune')) {
+      // Couvert contre le plus proche, mais pris de côté par un autre : il cherche mieux, sans bouger pour rien.
+      if (!u.path.length && bare(t, goal, foes) > 0) takeCover(t, u, at, foes, false, bare(t, goal, foes));
+      // Bien caché mais aveugle : il ne sert à rien. Un abri d'où l'on tire, s'il y en a un.
+      else if (!u.path.length && !foes.some((e) => estimateHit(t.ctx.state, t.ctx.map, u, e).inRange && lineOfSight(t.ctx.state, t.ctx.map, u.pos, e.pos))) takeCover(t, u, at, foes, true);
+      return true;
+    }
   }
   if (takeCover(t, u, at, foes, false)) return true;
   // Pas d'abri : il reste où il est et riposte, sauf s'il gêne ou s'il est loin.
   return distance(goalOf(u), at) <= FIGHT && fits(t, u, goalOf(u));
 }
-/** Le meilleur abri proche contre ces ennemis. `sight` : d'où l'on voit le premier, à portée. */
-function takeCover(t: Team, u: Unit, at: Vec2, foes: Unit[], sight: boolean): boolean {
+/** Combien des trois plus proches le verraient à découvert sur cette case. */
+function bare(t: Team, p: Vec2, foes: readonly Unit[]): number {
+  const { state, map } = t.ctx;
+  return foes.slice(0, 3).filter((e) => coverAgainst(state, map, p, e.pos) === 'aucune' && lineOfSight(state, map, p, e.pos)).length;
+}
+/** La zone est tenue et personne n'est encore là : à couvert, face à l'arrivée la plus proche. Une arme de mêlée reste près de lui. */
+function brace(t: Team, u: Unit, at: Vec2, gates: readonly Vec2[]): boolean {
+  const { state, map } = t.ctx, { now } = state.time, goal = goalOf(u);
+  if (bareHanded(u) || !gates.length) return false;
+  if (u.order?.type === 'couvrir' && !inLine(t, goal) && distance(goal, at) <= FIGHT
+    && (u.path.length || coverAgainst(state, map, goal, gates[0]) !== 'aucune')) return true;
+  if (now < Number(u.memo.abriA ?? 0)) return u.order?.type === 'couvrir';
+  u.memo.abriA = now + SETTLE;
+  for (const cell of findCover(state, map, distance(u.pos, at) <= FIGHT ? u.pos : at, [...gates], SHELTER)) {
+    const p = cellCenter(cell);
+    if (distance(p, at) <= FIGHT && !inLine(t, p) && !crowded(t, u, p) && ask(t.ctx, u, { type: 'couvrir', to: p })) return true;
+  }
+  return false;
+}
+/** Le meilleur abri proche contre ces ennemis. `sight` : d'où l'on voit le premier, à portée. `under` : seulement s'il laisse moins d'ennemis à découvert. */
+function takeCover(t: Team, u: Unit, at: Vec2, foes: Unit[], sight: boolean, under = Infinity): boolean {
   const { ctx } = t, { state, map } = ctx, { now } = state.time;
   if (now < Number(u.memo.abriA ?? 0) && !inLine(t, goalOf(u))) return false;
   u.memo.abriA = now + SETTLE;
@@ -438,7 +477,7 @@ function takeCover(t: Team, u: Unit, at: Vec2, foes: Unit[], sight: boolean): bo
     if (distance(p, at) > FIGHT || inLine(t, p) || crowded(t, u, p)) continue;
     if (++seen > SHELTERS) break;
     const view = distance(p, foes[0].pos) <= reach && lineOfSight(state, map, p, foes[0].pos);
-    if (sight && !view) continue;
+    if ((sight && !view) || (under < Infinity && bare(t, p, foes) >= under)) continue;
     const s = distance(p, u.pos) + (view ? 0 : SHELTER);
     if (s < score) { best = p; score = s; }
   }

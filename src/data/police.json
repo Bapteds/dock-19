@@ -5,7 +5,7 @@
     {"level": 2, "threshold": 45, "squad": {"agent": 2, "agent_pompe": 2}, "cars": 2, "roadblocks": 2, "arrivalDelay": 34, "waveInterval": 70, "maxWaves": 3, "patrolCars": 2, "smoke": false},
     {"level": 3, "threshold": 75, "squad": {"intervention": 2, "intervention_bouclier": 2}, "cars": 2, "roadblocks": 2, "arrivalDelay": 38, "waveInterval": 90, "maxWaves": 3, "patrolCars": 3, "smoke": true}
   ],
-  "heat": {"shot": 0.32, "civilianShotMult": 2, "gangDeath": 1.5, "policeDeath": 12, "civilianDeath": 18, "witness": 5, "heistStart": 5, "carTheft": 2, "carTheftSeen": 7, "runOver": 10, "crowdReport": 4, "jewelryAlarm": 30, "armoredTruck": 25, "explosion": 8},
+  "heat": {"shot": 0.32, "civilianShotMult": 2, "gangDeath": 1.5, "policeDeath": 12, "civilianDeath": 18, "witness": 5, "heistStart": 5, "carTheft": 2, "carTheftSeen": 7, "runOver": 10, "crowdReport": 15, "jewelryAlarm": 30, "armoredTruck": 25, "explosion": 8},
   "decay": {"unseenDelay": 4, "perSecondMission": 0.6, "perSecondHideout": 0.3, "levelDownMargin": 5},
   "bribe": {"costBase": 100, "costPerHeat": 5, "heatRemoved": 25},
   "pursuit": {"speedMult": 1.05, "sightRange": 35, "loseDistance": 55, "dismountDistance": 12, "ramChance": 0.15, "unseenDecayMult": 2}

@@ -12,7 +12,7 @@
   "dogChance": 0.04,
   "stay": {"porte": [1, 4], "arret": [20, 60], "banc": [30, 90], "terrasse": [45, 140], "groupe": [30, 100], "fumeur": [20, 50]},
   "fear": {"shotRadius": 28, "weaponRadius": 9, "weaponPerSecond": 0.12, "bodyRadius": 12, "spreadRadius": 7, "spreadPerSecond": 0.35, "decayPerSecond": 0.05, "watchAt": 0.15, "handsUpAt": 0.4, "fleeAt": 0.55, "hideChance": 0.3, "filmChance": 0.2},
-  "report": {"chance": 0.12, "delay": [6, 14], "cooldown": 12},
+  "report": {"chance": 0.25, "delay": [6, 14], "cooldown": 10},
   "promote": {"max": 6, "calmDelay": 20},
   "reputation": {"civilianHurt": -6, "civilianKilled": -12, "carStolenSeen": -2, "burglarySeen": -2, "racketThreat": -5, "racketProtection": 3, "shopHelped": 5, "shopIgnored": -4, "eventHelped": 6, "streetDefended": 4, "bossBeaten": 10, "heldPerMinute": 0.25, "driftPerMinute": 0.1, "passiveMax": 40},
   "effects": {"witnessMultAtMax": 0.5, "witnessMultAtMin": 1.4, "priceMultAtMax": 0.85, "priceMultAtMin": 1.15, "racketMultAtMin": 1.4, "walkersMultAtMin": 0.35, "saluteAt": 30, "saluteHeldFor": 600, "volunteerAt": 60}

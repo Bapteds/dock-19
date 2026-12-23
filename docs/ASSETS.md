@@ -162,6 +162,10 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `feu_tricolore` | 1 × 1 | 0,4 × 4,6 × 1,6 | 400 | aucune | `rouge`, `orange`, `vert` | Mât au centre de la case, boîtier au bout du bras vers +Z. Les feux regardent -X : ils s'adressent aux voitures qui arrivent par -X. `rouge`, `orange`, `vert` = vides au centre de chaque lampe, éteinte dans le modèle : le rendu allume un point émissif. N'arrête ni la marche ni les balles. |
 | `borne` | 1 × 1 | 0,3 × 0,9 × 0,3 | 120 | basse | - | Borne en fonte : ferme la place aux voitures. |
 | `panneau_a_vendre` | 0 × 0 | 0,8 × 1,6 × 0,1 | 120 | aucune | - | Panneau sur piquet, pictogramme de maison. Face vers +Z. |
+| `bien_lanterne` | 0 × 0 | 0,7 × 2 × 0,4 | 400 | aucune | - | Bien au joueur : lanterne verte émissive sur une potence. Prend la place de `panneau_a_vendre`, lisible de tous les côtés. |
+| `bien_atelier` | 0 × 0 | 1,2 × 1,1 × 0,8 | 400 | aucune | - | Bien au joueur, usage atelier : pile de pneus, établi, caisse à outils, étau, lampe. Face vers +Z. |
+| `bien_garage` | 0 × 0 | 1,2 × 1,5 × 0,8 | 400 | aucune | - | Bien au joueur, usage garage : rideau de fer entrouvert sur un cadre autoportant, bidon et cale. Ne touche pas la façade. Face vers +Z. |
+| `bien_logement` | 0 × 0 | 1,2 × 0,9 × 0,8 | 400 | aucune | - | Bien au joueur, usage logement : deux chaises face à face, caisse servant de table, cendrier. Face vers +Z. |
 
 ### objets (`blender-objets`)
 

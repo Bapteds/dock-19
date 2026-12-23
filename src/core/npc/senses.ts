@@ -4,7 +4,7 @@ import { clockOf, daylightOf, weatherMult } from '../city';
 import { angleDelta, clamp, distance, headingTo, inRect, isActive } from '../query';
 import { PLAYER_ID, type EntityId, type GameState, type MapDef, type Mind, type Unit, type Vec2 } from '../types';
 import { getMap, homeById, lineOfSight } from '../world';
-import { isHome, sees, type Scene } from './common';
+import { isHome, num, sees, type Scene } from './common';
 
 /** Portée d'un lampadaire, en mètres, et lumière à son pied. Les néons et le ciel éclairent un peu partout. */
 const LAMP_REACH = 7, LAMP_LIGHT = 0.85, GLOW = 0.15;
@@ -35,7 +35,8 @@ function lampsOf(map: MapDef): Map<number, Vec2[]> {
 /** Quelqu'un est debout chez lui : il a allumé. */
 function isLit(state: GameState, homeId: string): boolean {
   for (const mind of Object.values(state.npc.minds)) {
-    if (mind.asleep || !mind.residentId?.startsWith(`${homeId}:`)) continue;
+    // Encore sur le seuil, il n'a rien allumé.
+    if (mind.asleep || state.time.now < num(mind.memo, 'seuilA') || !mind.residentId?.startsWith(`${homeId}:`)) continue;
     if (state.mission?.units.some((u) => u.id === mind.unitId && isActive(u))) return true;
   }
   return false;

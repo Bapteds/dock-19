@@ -77,6 +77,12 @@ export class Space {
     const side = (pos.x - this.x) * this.rightX + (pos.z - this.z) * this.rightZ;
     return Math.max(-0.8, Math.min(0.8, (side / this.halfWidth) * 0.7));
   }
+  /** Comme `place`, gauche et droite plus marquées : pour un son qui doit dire d'où l'on vient. */
+  whereabouts(pos: Vec2, reach: number): Placement {
+    const at = this.place(pos, reach);
+    at.pan = Math.max(-0.85, Math.min(0.85, at.pan * 1.8));
+    return at;
+  }
   /** `reach` : distance à laquelle le son a perdu la moitié de son niveau. `walls` faux : le bus du fond étouffe déjà. */
   place(pos: Vec2, reach = 14, walls = true): Placement {
     const wall = walls ? this.wall(pos) : OPEN;

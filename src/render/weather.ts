@@ -44,7 +44,7 @@ export class Weather {
     const rain = new Mesh(this.rainGeometry, new ShaderMaterial({
       uniforms: local, ...additive, side: DoubleSide,
       vertexShader: `${COMMON_GLSL}
-      attribute vec4 seed; uniform vec3 uCenter, uRight; uniform vec4 uDry; uniform float uSize; varying vec3 vC; varying vec2 vQ;
+      attribute vec4 seed; uniform vec3 uCenter, uRight; uniform float uSize; varying vec3 vC; varying vec2 vQ;
       /** La goutte passe-t-elle, à l'écran, devant l'intérieur ouvert ? Du sol jusqu'en haut des murs du fond. */
       bool dry(vec3 p) {
         for (int i = 0; i < 4; i++) {
@@ -63,7 +63,7 @@ export class Weather {
         p.xz -= wind.xz * y * -1.;
         vec4 m = maskAt(xz); vec4 l = lightAt(xz);
         float h = 1. - smoothstep(3., 13., y);
-        vC = (vec3(.11, .15, .22) + l.rgb * h * .55) * (1. - m.g) * min(uRain, 1.25) * .62 * (1. + .6 * uDay);
+        vC = (vec3(.11, .15, .22) + l.rgb * h * .55) * (1. - m.g) * min(uRain, 1.25) * .62 * (1. + .25 * uDay);
         vQ = position.xy;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
         vec3 mid = vec3(xz.x + wind.x * y, y, xz.y + wind.z * y), end = wind * len * .5;
@@ -121,9 +121,9 @@ export class Weather {
 
     this.haloMaterial = new ShaderMaterial({
       uniforms: local, ...additive, depthTest: true,
-      // Une source découpée avec son mur s'éteint avec lui.
+      // Une source découpée avec son mur s'éteint avec lui. Le jour, les enseignes gardent leur halo, pas les lampadaires.
       vertexShader: `${COMMON_GLSL} attribute vec4 iPos; attribute vec4 iCol; uniform vec3 uRight, uUp, uView; varying vec2 vQ; varying vec3 vC;
-      void main() { vQ = position.xy * 2.; vC = iCol.rgb * iCol.a * (1. - .97 * uDay) * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r));
+      void main() { vQ = position.xy * 2.; vC = iCol.rgb * iCol.a * (1. - mix(.25, .97, step(.2, iCol.a)) * uDay) * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r));
         vec3 p = iPos.xyz + uView * .9 + (uRight * position.x + uUp * position.y) * iPos.w * 2.;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
       fragmentShader: `varying vec2 vQ; varying vec3 vC;

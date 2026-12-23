@@ -178,7 +178,7 @@ dialog::backdrop { background: rgb(6 6 8 / .55); }
 .annonce b { display: block; font: 600 1.35rem/1.15 var(--etroit); color: var(--camp, var(--texte)); letter-spacing: .015em; }
 .annonce.gang { --camp: var(--gang); } .annonce.police { --camp: var(--police); } .annonce.equipe { --camp: var(--equipe); } .annonce.accent { --camp: var(--danger); }
 .message { padding: .1rem 1.5rem !important; font-weight: 500; text-shadow: var(--ombre); animation: arrive .18s ease-out; text-align: center; }
-.message.mauvais { color: #ffb0a8; } .message.bon { color: #b5f0c9; }
+.message.mauvais { color: #ffb0a8; } .message.bon { color: #b5f0c9; } .message.sale { color: var(--sale); } .message.propre { color: var(--propre); }
 @keyframes arrive { from { opacity: 0; transform: translateY(-.4rem); } }
 .alerte { pointer-events: auto; display: flex; align-items: center; gap: .8rem; padding: .45rem .7rem; background: var(--fond); box-shadow: inset 0 0 0 1px var(--danger); border-radius: 3px; }
 .alerte p { font-size: .92rem; color: var(--doux); } .alerte.gang { box-shadow: inset 0 0 0 1px var(--gang); } .alerte.gang > .icone { color: var(--gang); }
@@ -223,7 +223,7 @@ dialog::backdrop { background: rgb(6 6 8 / .55); }
 .invite { padding: .12rem .5rem .12rem .15rem !important; margin-left: -.15rem !important; background: linear-gradient(90deg, rgb(8 8 11 / .66), rgb(8 8 11 / .5) 70%, transparent); border-radius: 3px; display: flex; align-items: center; gap: .4rem; line-height: 1.15; animation: apparait .12s ease-out; } .invite b { font-weight: 600; } .invite small { color: var(--doux); }
 #ui .invite > kbd:first-child { font-size: 1rem; background: rgb(12 12 14 / .82); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
 #ui .invite.refus > kbd:first-child { box-shadow: inset 0 0 0 1px var(--trait); color: var(--doux); } .invite.refus b { color: var(--doux); } #ui .invite.refus small { color: var(--texte); }
-.invite .barre { width: 5rem; } .invite.autre { color: #cfc9ba; font-size: .92rem; }
+.invite .barre { width: 5rem; } .invite.autre { color: #cfc9ba; font-size: .92rem; } .invite.somme { color: #ffb0a8; padding-left: .5rem !important; white-space: nowrap; background: rgb(8 8 11 / .72); }
 .trouvailles { display: grid; gap: .1rem; padding: .35rem .55rem !important; background: linear-gradient(90deg, rgb(8 8 11 / .7), rgb(8 8 11 / .45) 75%, transparent); border-left: 1px solid var(--accent); min-width: 13rem; }
 .trouvailles li { display: grid; grid-template-columns: 1fr auto auto; gap: .8rem; align-items: baseline; color: var(--doux); } .trouvailles li.vise { color: var(--texte); font-weight: 600; } .trouvailles li.trop b { text-decoration: line-through; } .trouvailles header { display: flex; justify-content: space-between; gap: 1rem; color: var(--doux); font-size: .92rem; }
 .serrure { display: grid; gap: .3rem; padding: .35rem .5rem; background: rgb(8 8 11 / .55); border-radius: 3px; } .serrure-piste { position: relative; width: 11rem; height: .5rem; background: rgb(8 8 11 / .8); box-shadow: 0 0 0 1px rgb(217 186 125 / .5); border-radius: 2px; } .serrure-piste > i { position: absolute; top: 0; bottom: 0; background: rgb(79 220 133 / .55); } .serrure-piste > b { position: absolute; left: 0; top: -.25rem; width: 2px; height: 1rem; background: var(--texte); box-shadow: 0 0 4px #000; }
@@ -352,10 +352,11 @@ dialog::backdrop { background: rgb(6 6 8 / .55); }
 .tag-butin .icone { width: .85rem; height: .85rem; opacity: .7; filter: drop-shadow(0 0 2px #000) drop-shadow(0 1px 1px #000); } .tag-butin.pres .icone { width: 1.2rem; height: 1.2rem; opacity: 1; color: var(--accent); } .tag-butin i { background: var(--accent); }
 .tag-maison > div { display: grid; justify-items: center; gap: .2rem; line-height: 1.1; padding: .2rem .45rem .25rem; background: rgb(12 12 14 / .6); border-radius: 3px; } .tag-maison b { font: 600 1rem/1.1 'Barlow', sans-serif; } .etiquettes .tag-maison span { width: 6rem; } .etiquettes .tag-maison i { background: var(--accent); }
 .tag-lieu > div { font: 600 1rem/1 'Barlow', sans-serif; } .tag-lieu { color: var(--texte); } .tag-lieu.but { color: var(--accent); } .tag-lieu.presse, .tag-lieu.accent { color: var(--danger); } .tag-lieu.coup { color: var(--legendaire); }
+.tag-lieu.zone { color: var(--texte); } .tag-lieu.zone > div { display: grid; justify-items: center; gap: .3rem; padding: .2rem .45rem .25rem; background: rgb(12 12 14 / .6); border-radius: 3px; } .etiquettes .tag-lieu.zone span { width: 6rem; } .etiquettes .tag-lieu.zone i { background: var(--accent); }
 .tag-lieu.police { color: var(--police); } .tag-lieu.gang { color: var(--gang); } .tag-lieu.equipe { color: var(--equipe); }
 .tag-lieu.ville > div { display: flex; align-items: center; gap: .3rem; font-weight: 400; pointer-events: auto; cursor: pointer; } .tag-lieu.ville .icone { width: 1rem; height: 1rem; filter: drop-shadow(0 0 2px #000) drop-shadow(0 1px 1px #000); } .tag-lieu.ville b { color: var(--texte); }
 .tag-lieu.ville > div:hover { color: var(--accent); } .etiquettes.vise .tag-lieu.ville > div { pointer-events: none; }
-.replique { z-index: 300; padding: .1rem .5rem; background: rgb(12 12 14 / .72); border-radius: .7rem; } .replique.bon { color: var(--equipe); background: none; text-shadow: var(--ombre); font-weight: 600; } .replique.refus { color: var(--danger); } .replique.peur { color: #ffd9a8; }
+.replique { z-index: 300; padding: .1rem .5rem; background: rgb(12 12 14 / .72); border-radius: .7rem; } .replique.bon { color: var(--equipe); background: none; text-shadow: var(--ombre); font-weight: 600; } .replique.sale { color: var(--sale); background: none; text-shadow: var(--ombre); font-weight: 600; } .replique.refus { color: var(--danger); } .replique.peur { color: #ffd9a8; }
 
 /* --- Flèches au bord de l'écran --- */
 #ui .repere { position: absolute; left: 0; top: 0; height: 1.3rem; color: var(--camp, var(--accent)); animation: apparait .2s ease-out; }

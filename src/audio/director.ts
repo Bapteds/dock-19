@@ -14,6 +14,7 @@ import { Engine, type PlayOptions } from './engine';
 import { HomeSounds } from './home';
 import { LifeSounds } from './life';
 import { Music } from './music';
+import { Pulse } from './pulse';
 import { LOOT_SOUND, SHOT_SOUND, type SoundId } from './sounds';
 import { Space } from './space';
 import { Steps } from './steps';
@@ -23,6 +24,8 @@ import { VehicleSounds } from './vehicles';
 const BULLET_SPEED = 330;
 const NEAR_MISS = 1.7;
 const MAX_IMPACTS = 3;
+/** Ce que le chef reçoit perd ses aigus : un coup donné claque, un coup reçu cogne. */
+const TAKEN_CUTOFF = 900;
 
 /** Son prévu en temps de jeu : il attend pendant la pause et saute si l'homme tombe. */
 interface Later { at: number; unitId: EntityId; sound: SoundId; gain: number; while?: (unit: Unit) => boolean }
@@ -39,6 +42,9 @@ export class Director {
   private readonly crowd: CrowdSounds;
   private readonly home: HomeSounds;
   private readonly life: LifeSounds;
+  private readonly pulse: Pulse;
+  /** Prise de rue déjà annoncée. */
+  private holding = false;
   private later: Later[] = [];
   private readonly lastGrunt = new Map<EntityId, number>();
   private state: GameState | null = null;
@@ -57,6 +63,7 @@ export class Director {
     this.crowd = new CrowdSounds(this.engine, this.space);
     this.home = new HomeSounds(this.engine, this.space);
     this.life = new LifeSounds(this.engine, this.space, this.crowd);
+    this.pulse = new Pulse(this.engine);
     this.lastTime = ctx.currentTime;
   }
 
@@ -109,6 +116,9 @@ export class Director {
     this.home.update(paused ? 0 : gameDt, frame, live);
     engine.bed(1 - 0.4 * this.heatOfBattle);
     this.ambience.update(dt, paused ? 0 : gameDt, frame, listener, this.music.tension, this.vehicles);
+    this.pulse.update(paused ? 0 : gameDt, state);
+    this.announceHold(state);
+    this.music.hush = this.pulse.beating;
     this.music.update(dt, this.tensionOf(state));
   }
 
@@ -139,7 +149,19 @@ export class Director {
     this.steps.reset();
     this.ambience.stopAlarms();
     this.home.reset();
+    this.pulse.reset();
+    this.holding = false;
     this.heatOfBattle = 0;
+  }
+  /** Mission lancée de la planque : la prise commence au premier pas dans la zone. En ville, c'est `action_started`. */
+  private announceHold(state: GameState | null): void {
+    const m = state?.phase === 'mission' ? state.mission : null;
+    const held = m?.kind === 'prise' && Number(m.memo.tenue ?? 0) > 0;
+    if (held && !this.holding && !m.sortie) this.engine.play('prise_debut', { priority: 5 });
+    this.holding ||= held;
+  }
+  private isPlayer(state: GameState, id: EntityId | null): boolean {
+    return id !== null && playerUnit(state)?.id === id;
   }
   private excite(amount: number): void {
     this.heatOfBattle = Math.min(1, this.heatOfBattle + amount);
@@ -202,8 +224,9 @@ export class Director {
       if (repeat && hit.surface === 'corps') continue;
       seen.add(hit.surface);
       count++;
+      const mine = hit.surface === 'corps' && this.isPlayer(state, hit.unitId);
       const delay = Math.hypot(hit.to.x - e.from.x, hit.to.z - e.from.z) / BULLET_SPEED + 0.004 + (repeat ? rand(0.006, 0.02) : 0);
-      this.at(`impact_${hit.surface}`, hit.to, { delay, gain: repeat ? 0.5 : 1 });
+      this.at(`impact_${hit.surface}`, hit.to, { delay, gain: repeat || mine ? 0.5 : 1, cutoff: mine ? TAKEN_CUTOFF : 20000 });
       if ((hit.surface === 'mur' || hit.surface === 'sol') && Math.random() < 0.1) this.at('ricochet', hit.to, { delay: delay + 0.005 });
     }
 
@@ -250,6 +273,11 @@ export class Director {
       case 'reload_finished': return this.at(e.weapon === 'fusil_pompe' ? 'pompe' : e.weapon === 'revolver' ? 'barillet' : e.weapon === 'precision' ? 'verrou' : 'culasse', e.pos);
       case 'melee': {
         if (e.targetId !== null) this.excite(0.08);
+        // Reçu par le chef : `unit_hit` donne le choc sourd, l'arme ne fait que l'accompagner.
+        if (e.hit && this.isPlayer(state, e.targetId)) {
+          if (e.weapon !== 'poings') this.at(e.weapon === 'couteau' ? 'coup_couteau' : 'coup_batte', e.targetPos, { gain: 0.4, cutoff: TAKEN_CUTOFF });
+          return;
+        }
         if (e.weapon === 'couteau') return e.hit ? this.at('coup_couteau', e.targetPos) : this.at('souffle_lame', e.pos);
         if (!e.hit) return this.at('souffle_batte', e.pos);
         if (e.weapon === 'batte') this.at('souffle_batte', e.pos, { gain: 0.6 });
@@ -264,6 +292,7 @@ export class Director {
       case 'unit_hit': {
         const team = e.faction === 'equipe';
         if (team) this.excite(0.1);
+        if (this.isPlayer(state, e.unitId)) engine.play('coup_recu', { gain: 0.75 + 0.25 * Math.min(1, e.damage / 30) });
         if (team || Math.random() < 0.6) this.grunt(unitById(state, e.unitId), e.pos, team);
         return;
       }
@@ -282,6 +311,7 @@ export class Director {
       case 'smoke_started': return this.at('fumigene', e.pos);
       case 'heal_started': return this.at('soin', e.pos);
       case 'unit_stabilized': case 'unit_healed': case 'unit_revived':
+        this.pulse.onEvent(e, state);
         // Les ennemis ne se soignent pas sous les oreilles du joueur.
         return unitById(state, e.unitId)?.faction === 'equipe' ? this.at('soigne', e.pos) : undefined;
       case 'unit_picked_up': case 'unit_dropped': return this.at('tissu', e.pos);
@@ -303,15 +333,24 @@ export class Director {
       case 'mission_started':
         this.forgetMission();
         return engine.play(e.kind === 'sortie' ? 'porte' : 'mission');
-      case 'action_started': return engine.play('mission');
+      case 'action_started':
+        this.holding = e.kind === 'prise';
+        return e.kind === 'prise' ? engine.play('prise_debut', { priority: 5 }) : engine.play('mission');
       case 'action_ended':
         // Un son plus parlant part déjà dans la même image : rue prise ou défendue, action suivante, fin de sortie.
         if (batch.some((o) => o.type === 'street_captured' || o.type === 'street_defended' || o.type === 'action_started' || o.type === 'mission_ended')) return;
         return engine.play(e.outcome === 'victoire' ? 'progres' : 'depart');
-      case 'objective_updated': return e.done ? engine.play('progres') : undefined;
+      case 'objective_updated':
+        // La rue prise a son propre signal, dans la même image.
+        if (e.done && batch.some((o) => o.type === 'street_captured')) return;
+        return e.done ? engine.play('progres') : undefined;
       case 'reinforcements_arrived':
         this.excite(0.15);
         if (e.faction === 'police') this.ambience.policeArrived(e.pos);
+        else if (state.mission?.kind === 'prise' && this.holding) {
+          engine.duck(0.3, 0.6);
+          engine.play('renforts', { priority: 5, delay: 0.1 });
+        }
         return this.at('portieres', e.pos, { delay: e.faction === 'police' ? 0.7 : 0 }, 25);
       case 'prop_added': return e.asset === 'voiture_police' ? this.at('freinage', e.pos, {}, 25) : undefined;
       case 'container_opened': {
@@ -329,7 +368,11 @@ export class Director {
         this.ambience.stopAlarms();
         this.home.reset();
         return e.quiet ? engine.play('porte') : engine.play(e.outcome, { priority: 5 });
-      case 'street_captured': case 'street_defended': return engine.play('jalon', { delay: state.phase === 'bilan' ? 1.6 : 0 });
+      case 'street_captured':
+        // Prise sous les yeux du joueur : un signal léger. Au bilan ou à distance, la fanfare habituelle.
+        if (batch.some((o) => o.type === 'action_ended' && o.kind === 'prise' && o.streetId === e.streetId)) return engine.play('prise_fin', { priority: 5 });
+        return engine.play('jalon', { delay: state.phase === 'bilan' ? 1.6 : 0 });
+      case 'street_defended': return engine.play('jalon', { delay: state.phase === 'bilan' ? 1.6 : 0 });
       case 'street_lost': return engine.play('depart');
       case 'street_attack_warning': return engine.alert('alarme');
       case 'bribe_paid': return engine.play('argent');
@@ -376,12 +419,17 @@ export class Director {
       case 'item_dismantled': return engine.play('demonte');
       case 'bonus_rerolled': return engine.play('relance');
       case 'room_upgraded': case 'business_built': case 'business_upgraded': return engine.play('amelioration');
-      case 'milestone_reached': return engine.play('jalon', { delay: state.phase === 'bilan' ? 2.6 : 0.1, priority: 5 });
+      case 'milestone_reached': return engine.play('jalon', { delay: state.phase === 'bilan' ? 2.6 : batch.some((o) => o.type === 'street_captured') ? 1.6 : 0.1, priority: 5 });
       case 'milestone_claimed': return engine.play('jalon_recu');
 
       // --- Simulation
       case 'pause_changed': return engine.play(e.paused ? 'pause' : 'reprise');
       case 'command_rejected': return engine.play('refus');
+      case 'noise_made': {
+        const unit = unitById(state, e.unitId);
+        if (e.cause === 'pas' && unit && unit.faction !== 'equipe') return this.steps.onNoise(e, unit, this.heatOfBattle);
+        return void (this.home.onEvent(e, state, batch) || this.life.onEvent(e, state, batch, this.heatOfBattle));
+      }
       default:
         if (e.type === 'home_alarm') this.excite(0.15);
         if (this.home.onEvent(e, state, batch) || this.life.onEvent(e, state, batch, this.heatOfBattle)) return;

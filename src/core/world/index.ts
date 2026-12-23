@@ -33,7 +33,7 @@ export { checkOuting, startOuting } from './sortie';
 /** V3. Cambriolages et intérieurs. `interiorOf` et `needleAt` : aussi pour le rendu, `npc` et l'interface. */
 export { applyHomeCommand, checkHomeCommand, homeById, homeFacts, homeInteractions, interiorOf, needleAt, newHomes, type HomeFacts } from './home';
 /** V3. Missions à distance, pour `combat/remote` et l'interface : lieu, nom, places de départ en temps réel. */
-export { remotePlace, remoteSpots, type RemotePlace } from './remote';
+export { isTargeted, remotePlace, remoteSpots, type RemotePlace } from './remote';
 /** V3. Racket suivi. `fairDues` : la somme juste, pour l'interface aussi. */
 export { applyShakedown, checkShakedown, fairDues } from './racket';
 

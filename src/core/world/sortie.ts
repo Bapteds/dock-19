@@ -22,7 +22,7 @@ import { isPatrol } from './patrol';
 import { populate, stepPopulation } from './population';
 import { isTargeted } from './remote';
 import { isAtShop } from './shops';
-import { hiddenSpot, isGuest, otherEntries, ownTeam, roomFor, spawnEnemy, spawnTeam, squadList } from './spawn';
+import { hiddenSpot, isGuest, ownTeam, rankEntries, roomFor, spawnEnemy, spawnTeam, squadList, teamOrFallen } from './spawn';
 import { type Base, currentBase, nativeGang, openBases, stepExit, streetSquad, teamGap } from './turf';
 
 type SortieCommand = Extract<WorldCommand, { type: 'call_men' | 'send_home' | 'defend_now' }>;
@@ -424,8 +424,10 @@ function stepGarrison(ctx: SimContext, mission: MissionState): void {
   }
   const centre = rectCenter(street.captureZone);
   const west = rectCenter(street.playerSpawn);
-  const posts = [...street.enemySpawns];
-  const entries = [...street.reinforcementSpawns, ...otherEntries(ctx, centre)];
+  const entries = rankEntries(ctx, mission, [...street.enemySpawns, ...street.reinforcementSpawns], centre);
+  const team = teamOrFallen(mission);
+  // Un poste assez loin garde son homme ; les autres arrivent en marchant sur la zone.
+  const posts = entries.filter((p) => street.enemySpawns.includes(p) && team.every((u) => distance(u.pos, p) >= AI.sightRange));
   const room = roomFor(ctx, mission, squad.length);
   let first: Vec2 | null = null;
   let count = 0;

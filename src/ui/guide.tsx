@@ -5,12 +5,12 @@
 import type { ComponentChildren } from 'preact';
 import type { KeyAction } from '../app/keys';
 import { distance, isActive } from '../core/query';
-import type { GameState, Unit } from '../core/types';
+import type { Command, GameState, Unit } from '../core/types';
 import { ride } from './cars';
-import { hero, isDirectView } from './direct';
+import { hero, isDirectView, others, proposal } from './direct';
 import { keyLabel, keyNames, moveLabel } from './keyboard';
 import { currentDistrict } from './map';
-import { store, useLocal, type GuideId } from './store';
+import { store, useGame, useLocal, type GuideId } from './store';
 import { v3Open } from './text';
 
 const KEY = 'clan.guides';
@@ -75,6 +75,26 @@ function theft(s: GameState, me: Unit): (GuideId | false)[] {
 /** Mètres d'une porte où le conseil du premier cambriolage arrive. */
 const DOOR = 6;
 const K = ({ of }: { of: KeyAction }) => <kbd>{keyLabel(of)}</kbd>;
+type Now = 'agir' | 'autre' | 'plus_loin' | 'en_cours' | null;
+/** Où est « observer » en ce moment : sous la touche Agir, un appui plus loin, plusieurs, déjà lancé, ou pas proposé. */
+function watching(s: GameState): Now {
+  if (s.homes.scoutingId !== null) return 'en_cours';
+  const scouts = (o: { command: Command | null } | null | undefined) => o?.command?.type === 'scout_home';
+  if (scouts(proposal(s))) return 'agir';
+  const at = others(s).findIndex(scouts);
+  return at < 0 ? null : at === 0 ? 'autre' : 'plus_loin';
+}
+/** Ce qu'il peut faire de cette maison, avec la touche qui le fait vraiment ici. */
+function HomeLine() {
+  const s = useGame((g) => [watching(g), proposal(g)?.command?.type].join());
+  const now = watching(s), enter = proposal(s)?.command?.type === 'enter_home';
+  switch (now) {
+    case 'en_cours': return <>Reste près d'elle : tu apprends ce qu'elle cache</>;
+    case 'agir': return <><K of="agir" /> l'observer, puis va à la porte</>;
+    case 'autre': case 'plus_loin': return <>{enter && <><K of="agir" /> entrer, </>}<K of="autre" /> {now === 'autre' ? 'l\'observer' : 'plusieurs fois : l\'observer'}</>;
+    default: return enter ? <><K of="agir" /> entrer</> : <>Tourne-toi vers elle pour l'observer</>;
+  }
+}
 export function GuideCard() {
   const { guide } = useLocal((l) => l.guide);
   const me = hero() !== null;
@@ -86,8 +106,8 @@ export function GuideCard() {
     volant: me ? [<><kbd>{moveLabel()}</kbd> conduire, <K of="courir" /> freiner</>, 'Rentre avec : elle reste au garage']
       : [<><kbd>Clic droit</kbd> la voiture y va seule</>, <><kbd>{k.KeyW} {k.KeyA} {k.KeyS} {k.KeyD}</kbd> conduire, <kbd>Maj</kbd> freiner, <kbd>P</kbd> descendre</>],
     ville: ['Ici, un autre gang tient les rues', <><K of="carte" /> la carte de la ville</>],
-    maison: ['Cette maison se cambriole', <><K of="agir" /> l'observer, <K of="autre" /> une autre façon d'entrer</>, 'La nuit, ou quand il n\'y a personne'],
-    dedans: [<><K of="agir" /> fouiller, <K of="accroupi" /> sans bruit</>, <><K of="sac" /> ton sac : prends ce qui vaut le plus</>],
+    maison: ['Cette maison se cambriole', <HomeLine />, 'La nuit, ou quand il n\'y a personne'],
+    dedans: [<>Devant un meuble, <K of="agir" /> fouiller</>, <><K of="accroupi" /> te baisser, sans bruit</>, <><K of="sac" /> ton sac : prends ce qui vaut le plus</>],
     vendre: ['Un receleur rachète ça contre de l\'argent sale', <><K of="carte" /> pour le trouver</>],
   };
   return <aside class="guide" key={guide} data-hud><ul>{lines[guide].map((x, i) => <li key={i}>{x}</li>)}</ul></aside>;

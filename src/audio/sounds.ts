@@ -1,7 +1,8 @@
-/** Recettes de tous les sons ponctuels. Une entrée = un son, tiré en plusieurs variantes. La ville : `city-sounds.ts`. La V3 : `life-sounds.ts`. */
+/** Recettes de tous les sons ponctuels. Une entrée = un son, tiré en plusieurs variantes. La ville : `city-sounds.ts`. La V3 : `life-sounds.ts`, `feel-sounds.ts`. */
 import type { RarityId, WeaponId } from '../core/types';
 import { CITY_LOOPS } from './city-loops';
 import { CITY_SOUNDS } from './city-sounds';
+import { FEEL_SOUNDS } from './feel-sounds';
 import { LIFE_LOOPS } from './life-loops';
 import { LIFE_SOUNDS } from './life-sounds';
 import { around, midi, rand, Sketch } from './dsp';
@@ -61,9 +62,11 @@ export const SOUNDS = {
     s.drive(1.5);
   }, { variants: 4, priority: 5, wet: 0.25 }),
   coup_poing: def(0.25, 0.6, (s) => {
-    thud(s, 0, 95, 1, 0.045);
-    s.noise({ gain: 0.7, decay: 0.014, filter: 'bp', from: 1100, q: 0.8 });
+    thud(s, 0, 95, 0.9, 0.04);
+    s.noise({ gain: 1.1, decay: 0.014, filter: 'bp', from: 1700, to: 1100, sweep: 0.015, q: 0.8 });
     s.drive(1.4);
+    // Il claque : c'est ce qui le sépare de `coup_recu`.
+    s.crack(0, 0.4, 0.0011);
   }, { variants: 3, priority: 4 }),
   souffle_batte: def(0.32, 0.32, (s) => {
     s.noise({ gain: 1, attack: 0.09, decay: 0.05, filter: 'bp', from: 350, to: 1500, sweep: 0.12, q: 1.6 });
@@ -364,6 +367,7 @@ export const SOUNDS = {
   }, 0.5),
   ...CITY_SOUNDS,
   ...LIFE_SOUNDS,
+  ...FEEL_SOUNDS,
 } satisfies Record<string, SoundDef>;
 
 export type SoundId = keyof typeof SOUNDS;

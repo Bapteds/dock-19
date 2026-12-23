@@ -44,8 +44,7 @@ export class Post {
         vec4 s = texture2D(tex, vUv);
         vec3 c = s.rgb + texture2D(bloom, vUv).rgb * glow * mix(.15, 1., clamp(s.a, 0., 1.));
         vec2 q = vUv - .5; c *= 1. - dot(q, q) * .62;
-        // Le jour, l'œil est plus ouvert : le milieu de journée ne ressemble à aucune heure de nuit.
-        c *= 1.3 + .5 * uDay;
+        c *= 1.3 + .12 * uDay;
         c = c * (2.35 * c + .06) / (c * (2.2 * c + .60) + .12);
         float l = dot(c, vec3(.3, .59, .11));
         c = mix(vec3(l), c, 1.12);

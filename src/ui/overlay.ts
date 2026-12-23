@@ -4,16 +4,16 @@
  */
 import type { Frame } from '../app/api';
 import { homeFacts } from '../core/world';
-import { cellCenter, inRect, isActive, rectCenter, unitById } from '../core/query';
-import type { ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
+import { cellCenter, inRect, isActive, rectCenter, rectDistance, unitById } from '../core/query';
+import type { CellRect, ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { aboard, isOurs } from './cars';
 import { hero, isDirectView } from './direct';
 import { svg } from './glyphs';
 import type { IconId } from './icons';
 import { NOTICE } from './map';
 import { store } from './store';
-import { firstSteps, keyOf, isThreat, nearby, nextStop, placeLabel, sendTo } from './places';
-import { ASSETS } from '../data';
+import { canTake, firstSteps, keyOf, isThreat, nearby, nextStop, placeLabel, sendTo, strolling } from './places';
+import { ASSETS, MISSIONS } from '../data';
 import { HOME_NAMES, clock, money } from './text';
 
 interface Tag {
@@ -26,6 +26,8 @@ interface Tag {
   goal: number; lift: number; drawn: number; idle: number; rank: number; fresh: boolean;
   /** Homme à terre au milieu des autres : étiquette posée à sa gauche (-1) ou à sa droite (1). */
   side: -1 | 0 | 1;
+  /** Consigne à lire : elle passe au-dessus du personnage et de l'action proposée, au lieu de les couvrir. */
+  clear?: boolean;
 }
 /** Place prise à l'écran : bas du rectangle en pixels, moins `goal` ; taille en rem. */
 interface Slot { x: number; y: number; w: number; h: number; goal: number }
@@ -58,6 +60,9 @@ const CROWDED = 3;
 const SHOP_NEAR = 22;
 /** Mètres devant une porte où l'on se rappelle ce qu'on a vu de la maison. */
 const HOME_NEAR = 7;
+/** Mètres autour d'une zone à prendre où l'on dit comment faire, et ceux qu'il faut de plus pour que ça s'efface. */
+const ZONE_NEAR = 12;
+const ZONE_HOLD = 1;
 /** Deux entrées de renforts plus proches que ça n'ont qu'une flèche. */
 const SAME_ENTRY = 14;
 const LOOT: Record<ContainerKind, { icon: IconId; height: number }> = {
@@ -88,6 +93,8 @@ export function createOverlay(root: HTMLElement) {
   /** Dernier fourgon blindé signalé : une fois suffit. */
   let toldVan = -1;
   let panels: Box[] = [];
+  /** L'action proposée à côté du personnage. */
+  let beside: Box | null = null;
   let pass = 0;
   let lastText = 0;
   let rem = 16;
@@ -166,7 +173,7 @@ export function createOverlay(root: HTMLElement) {
       ?? homes.filter((h) => list[h.id]!.scouted > 0 && gap(h) < HOME_NEAR).sort((a, b) => gap(a) - gap(b))[0];
     if (!home) return;
     const on = home.id === scoutingId;
-    tag('maison', 'tag-maison', home.doorOutside, 2.6, 13, on ? 3 : 2.3, () => {
+    const t = tag('maison', 'tag-maison', home.doorOutside, 3.7, 13, on ? 3 : 2.3, () => {
       const f = homeFacts(s, home.id)!, some = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
       const facts = [
         f.present ? (f.present.length ? `${some(f.present.length, 'personne')} dedans` : 'Personne dedans') : f.residents && some(f.residents.length, 'habitant'),
@@ -176,6 +183,47 @@ export function createOverlay(root: HTMLElement) {
       const seen = Math.round(f.scouted * 100);
       return `<b>${HOME_NAMES[home.level]}${on ? ` ${seen} %` : ''}</b>${on ? `<span><i style="transform:scaleX(${f.scouted.toFixed(2)})"></i></span>` : ''}<small>${facts.join(', ') || (on ? 'Tu observes' : 'À observer encore')}</small>`;
     }, refresh);
+    // À la porte, elle tomberait sur l'invite de la touche « Agir ».
+    t.clear = true;
+  }
+  /**
+   * Prendre une rue. À moins de 12 m d'une zone, ce qu'il faut faire, posé sur elle ; pendant la prise, l'avancée au-dessus.
+   * En pause, le panneau du lieu dit déjà comment. Rend la rue dont il parle.
+   */
+  function turf(s: GameState, m: MissionState, me: Unit | null, direct: boolean, squad: Unit[], refresh: boolean): string | null {
+    const taking = m.kind === 'prise' && m.sortie !== null && m.captureZone !== null;
+    const zones = store.api.map.streets;
+    const gap = (r: CellRect) => Math.min(...(direct && me ? [me] : squad).filter(isActive).map((u) => rectDistance(u.pos, r)));
+    let streetId = taking ? m.streetId : null, text = '', bar: number | null = null;
+    if (!taking && direct && me && isActive(me) && strolling(m)) {
+      const near = nearby(s).all.filter((p) => p.kind === 'rue' && !isThreat(s, p) && canTake(s, p.streetId))
+        .map((p) => ({ id: p.streetId, d: gap(zones[p.streetId].captureZone) })).sort((a, b) => a.d - b.d)[0];
+      if (near && near.d <= ZONE_NEAR + (tags.has('zone') ? ZONE_HOLD : 0)) streetId = near.id;
+      text = `Entre${me.vehicleId === null ? '' : ' à pied'} pour prendre la rue, ${MISSIONS.prise.holdTime} s à tenir`;
+    }
+    // Plus personne debout : « reviens » n'aurait pas de sens.
+    if (!streetId || !squad.some(isActive)) return null;
+    const zone = zones[streetId].captureZone, { x, z } = rectCenter(zone);
+    if (taking) {
+      const held = Number(m.memo.tenue ?? 0), inside = squad.filter((u) => isActive(u) && inRect(u.pos, zone));
+      text = !inside.length ? 'Reviens dans la zone' : inside.every((u) => u.vehicleId !== null) ? 'Descends pour tenir la zone'
+        : typeof m.memo.chef === 'string' ? `${m.memo.chef} tient encore la rue` : m.memo.dispute === true ? 'Chasse le gang de la zone'
+        : `Tiens encore ${Math.max(1, Math.ceil(MISSIONS.prise.holdTime - held))} s`;
+      bar = Math.min(1, held / MISSIONS.prise.holdTime);
+    }
+    // Pendant la prise il est dedans : le coin du haut de l'écran le laisse voir.
+    const corners = [[zone.cx, zone.cz], [zone.cx + zone.w, zone.cz], [zone.cx, zone.cz + zone.d], [zone.cx + zone.w, zone.cz + zone.d]].map(([cx, cz]) => ({ x: cx!, z: cz! }));
+    const pos = taking ? corners.reduce((a, b) => (offY(b, 0) < offY(a, 0) ? b : a)) : { x, z };
+    const w = text.length * 0.5 + 0.9;
+    const t = tag('zone', 'tag-lieu zone', pos, 0.2, w, bar === null ? 1.45 : 1.85,
+      () => text + (bar === null ? '' : `<span><i style="transform:scaleX(${bar.toFixed(2)})"></i></span>`), refresh);
+    t.clear = true;
+    if (gap(zone) <= ZONE_NEAR + ZONE_HOLD) {
+      const half = (w / 2 + 0.6) * rem;
+      t.x = Math.min(innerWidth - half, Math.max(half, t.x));
+      t.y = Math.min(innerHeight - 2 * rem, Math.max(7 * rem, t.y));
+    }
+    return streetId;
   }
   /** Première hauteur libre à partir de `from`, au-dessus des étiquettes déjà placées. */
   function climb(t: Slot, placed: readonly Slot[], count: number, from: number): number {
@@ -194,7 +242,9 @@ export function createOverlay(root: HTMLElement) {
     return t.y - y;
   }
   /** Empile les étiquettes qui se couvriraient : la plus basse reste en place, les autres montent. */
-  function spread(realDt: number): void {
+  function spread(realDt: number, me: Unit | null): void {
+    const solid: Slot[] = beside ? [{ x: (beside.l + beside.r) / 2, y: beside.b, w: (beside.r - beside.l) / rem, h: (beside.b - beside.t) / rem, goal: 0 }] : [];
+    if (me) solid.push({ x: lens.ox + offX(me.pos), y: lens.oy + offY(me.pos, -0.2), w: (Math.abs(lens.h) / rem) * 1.1, h: (Math.abs(lens.h) / rem) * 2.3, goal: 0 });
     order = order.filter((t) => t.seen === pass);
     // Tri par insertion : deux voisines n'échangent leur place qu'avec un écart net.
     for (let i = 1; i < order.length; i++) {
@@ -208,9 +258,10 @@ export function createOverlay(root: HTMLElement) {
     for (let i = 0; i < order.length; i++) {
       const t = order[i]!;
       // Elle garde sa hauteur tant que la place est libre, et ne redescend qu'après un moment sans gêne.
-      const low = climb(t, order, i, 0);
+      const around = t.clear ? [...solid, ...order.slice(0, i)] : order, count = t.clear ? around.length : i;
+      const low = climb(t, around, count, 0);
       if (low < t.goal - 1) t.idle += realDt; else t.idle = 0;
-      if (t.idle > SETTLE || t.fresh) { t.goal = low; t.idle = 0; } else t.goal = climb(t, order, i, t.goal);
+      if (t.idle > SETTLE || t.fresh) { t.goal = low; t.idle = 0; } else t.goal = climb(t, around, count, t.goal);
       t.lift = t.fresh ? t.goal : t.lift + (t.goal - t.lift) * ease;
       t.fresh = false;
       t.el.style.transform = `translate(${t.x.toFixed(1)}px, ${(t.y - t.lift).toFixed(1)}px) translate(-50%, -100%)`;
@@ -230,6 +281,8 @@ export function createOverlay(root: HTMLElement) {
       const r = el.getBoundingClientRect();
       if (r.width && r.height) panels.push({ l: r.left, t: r.top, r: r.right, b: r.bottom });
     }
+    const near = root.querySelector('.pres[data-hud]')?.getBoundingClientRect();
+    beside = near?.width && near.height ? { l: near.left, t: near.top, r: near.right, b: near.bottom } : null;
   }
   /** Part du trajet centre -> cible où l'on entre dans le rectangle, 1 si on ne le touche pas. */
   function entry(dx: number, dy: number, b: Box): number {
@@ -548,8 +601,9 @@ export function createOverlay(root: HTMLElement) {
       }
       const place = (key: string, cls: string, pos: Vec2, height: number, text: string) =>
         tag(key, `tag-lieu ${cls}`, pos, height, text.length * 0.53, 1, () => text, refresh);
-      // La caisse a déjà son icône de butin.
-      if (goal && goal.key !== 'caisse' && goal.key !== 'sortie') place(goal.key, 'but', goal.pos, goal.height, goal.label);
+      const taken = turf(frame.state, mission, me, direct, squad, refresh);
+      // La caisse a déjà son icône de butin ; en ville, la zone à prendre a sa consigne.
+      if (goal && goal.key !== 'caisse' && goal.key !== 'sortie' && !(goal.key === 'zone' && mission.sortie)) place(goal.key, 'but', goal.pos, goal.height, goal.label);
       const home = squad.some((u) => isActive(u) && inRect(u.pos, mission.exitZone));
       if (!mission.sortie && !home && (mission.stage === 'fuite' || mission.kind === 'braquage')) {
         place('sortie', mission.stage === 'fuite' ? 'presse' : '', rectCenter(mission.exitZone), 0.2, 'Sortie');
@@ -560,7 +614,8 @@ export function createOverlay(root: HTMLElement) {
       for (const p of here.all) {
         // Celui où l'on se trouve a déjà son panneau.
         // Une flèche affichée le désigne déjà.
-        if ((here.main && keyOf(here.main) === keyOf(p)) || arrows.has(keyOf(p))) continue;
+        if ((here.main && keyOf(here.main) === keyOf(p) && !(direct && p.kind === 'rue')) || arrows.has(keyOf(p))) continue;
+        if (p.kind === 'rue' && p.streetId === taken) continue;
         // Le but de l'action en cours a déjà son étiquette.
         if (p.kind === 'epicerie' && goal && (goal.key === 'epicerie' || goal.key === 'porte')) continue;
         if (p.kind === 'rue' && mission.sortie?.actionStartedAt != null && p.streetId === mission.streetId && mission.kind !== 'braquage') continue;
@@ -584,7 +639,7 @@ export function createOverlay(root: HTMLElement) {
       for (const [key, t] of tags) {
         if (t.seen !== pass) { t.el.remove(); tags.delete(key); }
       }
-      spread(frame.realDt);
+      spread(frame.realDt, direct ? me : null);
       // Au clavier, une distance se compte depuis lui.
       point(marks, direct && me && isActive(me) ? [me] : squad, refresh, frame.realDt);
       talk(mission, frame.alpha, now);

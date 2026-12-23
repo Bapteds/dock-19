@@ -1,13 +1,13 @@
 /** Une tête : percevoir, douter, vérifier, réagir. Étalé dans le temps, simplifié avec la distance. */
-import { AI, NPC } from '../../data';
-import { cellCenter, distance, isActive } from '../query';
+import { AI, NPC, PLAYER } from '../../data';
+import { cellCenter, distance, isActive, rectCenter } from '../query';
 import { type GameEvent, type Mind, type NoticeCause, type Unit, type Vec2 } from '../types';
 import { interiorOf } from '../world';
 import {
-  THINK_TICKS, createMind, getPoint, go, hold, isHome, nearestTeam, num, sees, setMode, setPoint, temperOf, type Scene,
+  THINK_TICKS, createMind, getPoint, go, hold, isHome, isInside, nearestTeam, num, sees, setMode, setPoint, temperOf, type Scene,
 } from './common';
 import { stepDemand } from './demand';
-import { act, alarm, cutCall, decide, endCall, face, react, startCall, strike } from './react';
+import { act, alarm, answered, cutCall, decide, endCall, face, react, startCall, strike } from './react';
 import { loudness, watch } from './senses';
 import { addGrudge, grudgeOf, noteSight } from './witness';
 
@@ -24,6 +24,8 @@ const SCAN = 1.5;
 const CRY_MULT = 2;
 /** Chez lui et éveillé, il change de place de temps en temps. */
 const ROUTINE = [15, 45] as const;
+/** Secondes entre deux pas entendus, comme pour le personnage. */
+const STEP_NOISE = 0.5;
 
 /** Quelque chose cloche. `cap` : un bruit seul ne suffit jamais à le convaincre, il doit aller voir. */
 function raise(s: Scene, mind: Mind, amount: number, cause: NoticeCause, where: Vec2, cap = 100): void {
@@ -61,8 +63,12 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
         alarm(s, mind, u, 'arme');
         break;
       }
+      case 'melee':
+        if (ours(e.attackerId)) each((mind, u) => { if (e.targetId === u.id || (e.targetId === null && distance(e.pos, u.pos) <= NPC.restraint.chaseRange)) answered(s, mind); });
+        break;
       case 'shot':
         each((mind, u) => {
+          if (ours(e.shooterId) && distance(e.from, u.pos) <= NPC.vision.range) answered(s, mind);
           if (mind.mode === 'alerte' || e.shooterId === u.id || loudness(s, mind, u, e.from, AI.hearingRange * e.noise) <= 0) return;
           mind.look = { ...e.from };
           alarm(s, mind, u, 'bruit');
@@ -87,13 +93,14 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
         });
         break;
       case 'unit_hit': {
-        const mind = npc.minds[e.unitId], u = byId.get(e.unitId);
+        const mind = npc.minds[e.unitId], u = byId.get(e.unitId), by = npc.minds[e.attackerId ?? -Infinity];
+        if (by && ours(e.unitId)) by.memo.coups = num(by.memo, 'coups') + 1;
         if (!mind || !ours(e.attackerId)) break;
         if (mind.residentId !== null) addGrudge(ctx, mind.residentId, 'violence', mind.memo.vuVisage === true);
         if (!u || !isActive(u)) break;
         mind.look = { ...byId.get(e.attackerId!)!.pos };
         if (mind.mode !== 'alerte') alarm(s, mind, u, 'arme');
-        else if (mind.reaction !== 'se_battre' && mind.reaction !== 'fuir') {
+        else if (mind.reaction !== 'se_battre' && mind.reaction !== 'fuir' && mind.memo.sommeA === undefined) {
           // Obéir ne l'a pas protégé, se cacher non plus.
           react(s, mind, u, decide(s, mind, u, 1, ['obeir', 'faire_semblant', 'se_cacher', 'appeler']), 'arme');
         }
@@ -127,6 +134,7 @@ export function stepMinds(s: Scene): void {
       continue;
     }
     if (mind.call && s.now >= mind.call.endsAt) endCall(s, mind, u.pos);
+    if (mind.memo.rentre === true) footsteps(s, mind, u);
     if (mind.mode === 'alerte') {
       stepDemand(s, mind, u);
       if (mind.reaction === 'se_battre') strike(s, mind, u);
@@ -137,6 +145,13 @@ export function stepMinds(s: Scene): void {
     mind.nextThinkTick = tick + THINK_TICKS * (gap > NPC.fullRange ? FAR_MULT : 1);
     if (gap <= NPC.simpleRange) think(s, mind, u, gap <= NPC.fullRange);
   }
+}
+
+/** Rentré pendant le vol, on l'entend marcher tant qu'on ne le voit pas. Pour le joueur seul : `hear` ignore les pas des habitants. */
+function footsteps(s: Scene, { memo }: Mind, u: Unit): void {
+  if (u.visible || (u.action !== 'marche' && u.action !== 'course') || s.now < num(memo, 'pasA')) return;
+  memo.pasA = s.now + STEP_NOISE;
+  s.ctx.emit({ type: 'noise_made', pos: { ...u.pos }, radius: PLAYER.noise[u.action === 'course' ? 'run' : 'walk'], unitId: u.id, cause: 'pas' });
 }
 
 /** Sorti de la carte, mort, ou maison refermée sur lui. Qui s'est enfui sans rien promettre peut encore téléphoner. */
@@ -188,7 +203,8 @@ function think(s: Scene, mind: Mind, u: Unit, full: boolean): void {
     delete memo.surPlaceA;
     setMode(s, mind, u, 'mefiant', null, cause);
     hold(s, u);
-  } else if (mind.mode === 'mefiant') check(s, mind, u);
+  } else if (s.now < num(memo, 'seuilA')) return;
+  else if (mind.mode === 'mefiant') check(s, mind, u);
   else live(s, mind, u);
 }
 
@@ -200,11 +216,13 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
     noteSight(ctx.state, ctx.map, memo, u.pos);
     if (memo.vuVisage === true && mind.residentId !== null) {
       npc.memo[`visage_${mind.residentId}`] = true;
-      if (mind.mode !== 'alerte' && grudgeOf(ctx.state, mind.residentId)?.sawFace) {
+      if (mind.mode !== 'alerte' && grudgeOf(ctx.state, mind.residentId)?.sawFace && (memo.averti !== true || isInside(s, seen.unit.pos))) {
         raise(s, mind, 100, 'souvenir', seen.unit.pos);
         return;
       }
     }
+    // Il l'a fait sortir : tant que l'autre reste dehors sans menacer, l'affaire est close.
+    if (memo.averti === true && !seen.menace && !isInside(s, seen.unit.pos)) return;
     // Pris de court : la surprise fait d'abord un méfiant, puis un alerté.
     raise(s, mind, seen.gain * dt, seen.menace ? 'arme' : 'vue', seen.unit.pos);
   }
@@ -218,7 +236,7 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
     }
     return;
   }
-  if (memo.porte !== true && (s.home.enteredBy === 'force' || s.home.enteredBy === 'fenetre')) {
+  if (memo.porte !== true && memo.averti !== true && (s.home.enteredBy === 'force' || s.home.enteredBy === 'fenetre')) {
     const hole = cellCenter(s.home.enteredBy === 'force' ? s.def.door : s.def.window);
     if (distance(hole, u.pos) <= NPC.vision.range / 2 && sees(s, u.pos, hole)) {
       memo.porte = true;
@@ -248,11 +266,15 @@ function check(s: Scene, mind: Mind, u: Unit): void {
 function live(s: Scene, mind: Mind, u: Unit): void {
   const { memo } = mind;
   if (mind.asleep) { hold(s, u); return; }
-  if (mind.residentId === null) {
+  const coming = memo.seuilA !== undefined;
+  delete memo.seuilA;
+  // Un passant, ou un habitant dont la maison s'est refermée avant qu'il entre.
+  if (mind.residentId === null || (coming && !s.def)) {
     if (u.ai) u.ai.role = 'civil';
     delete s.npc.minds[mind.unitId];
     return;
   }
+  if (coming && s.def) { go(s, u, rectCenter(s.def.interior), false); return; }
   if (!s.def || !isHome(s, mind, u)) return;
   if (memo.routineA === undefined) memo.routineA = s.now + s.ctx.rng.range(...ROUTINE);
   if (s.now < num(memo, 'routineA')) return;

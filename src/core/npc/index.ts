@@ -6,11 +6,11 @@
  * `react.ts` : réactions et appel. `demand.ts` : exiger. `witness.ts` : signalements et souvenirs. `bodies.ts` : les corps.
  */
 import { NPC, WEAPONS } from '../../data';
-import { distance, inRect, isActive } from '../query';
+import { cellCenter, distance, inRect, isActive } from '../query';
 import type { HeldWeaponId, MissionState, NpcState, Resident, SimContext, TemperId, Unit, Vec2 } from '../types';
 import { homeById, interiorOf, lineOfSight, roomFor, spawnEnemy } from '../world';
 import { BODY_TICKS, addBody, stepBodies } from './bodies';
-import { createMind, go, openScene, outing, setMode, type Scene } from './common';
+import { createMind, openScene, outing, setMode, type Scene } from './common';
 import { hear, shock, stepMinds } from './mind';
 import { isAsleep, residentsAtHome, residentsOf } from './residents';
 import { addGrudge, fade, grudgeOf, noteSight, testify } from './witness';
@@ -149,7 +149,10 @@ function arm(u: Unit, id: HeldWeaponId, note: () => void): void {
   note();
 }
 
-/** Celui dont la journée finit rentre pendant qu'on est chez lui, et trouve la porte ouverte. Jamais sous les yeux de l'équipe. */
+/**
+ * Celui dont la journée finit rentre pendant qu'on est chez lui, et trouve la porte ouverte. Jamais sous les yeux de l'équipe.
+ * La porte s'entend, puis il s'attarde sur le seuil : le joueur a le temps de finir, de se cacher ou de sortir.
+ */
 function comeHome(s: Scene): void {
   const { ctx, npc, mission, home, def, now } = s, { state, map } = ctx;
   if (!home || !def || npc.memo.maison !== def.id) return;
@@ -161,7 +164,10 @@ function comeHome(s: Scene): void {
     npc.memo.presents = [...known.filter(Boolean), r.id].join(',');
     const inside = { x: def.interior.cx + def.interior.w / 2, z: def.interior.cz + def.interior.d / 2 };
     const u = place(s, mission, r, def.doorOutside, inside, false), mind = npc.minds[u.id];
-    if (home.enteredBy === 'cle' || home.enteredBy === 'crochetage') { go(s, u, inside, false); return; }
+    mind.memo.rentre = true;
+    mind.memo.seuilA = now + NPC.homecoming.linger;
+    ctx.emit({ type: 'noise_made', pos: cellCenter(def.door), radius: NPC.homecoming.doorNoise, unitId: u.id, cause: 'porte' });
+    if (home.enteredBy === 'cle' || home.enteredBy === 'crochetage') return;
     mind.memo.porte = true;
     mind.suspicion = NPC.suspicion.mefiantAt;
     mind.memo.percuA = now;

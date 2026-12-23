@@ -6,7 +6,7 @@ import { checkCommand } from '../core/sim';
 import {
   type BusinessId, type Command, type DistrictId, type GameState, type SiteId, type StoredVehicle, type Man, type MissionKind, type RoomId, type StreetId,
 } from '../core/types';
-import { bribeCost } from '../core/world';
+import { bribeCost, isTargeted } from '../core/world';
 import { ACTIONS, BUSINESS, DISTRICTS, GANGS, HIDEOUT, MILESTONES, MISSIONS, PLAYER, SHOPS, STREETS, TRAFFIC, VEHICLES, type SquadData } from '../data';
 import { Heat } from './combat';
 import { CarExtras, Estate, propertyName, startsFrom } from './estate';
@@ -180,7 +180,11 @@ function tips(s: GameState): Tip[] {
   const lot = streetIds().find((x) => shown().businesses.some((b) => !checkCommand(s, { type: 'build_business', businessId: b, streetId: x })));
   if (lot) out.push({ id: 'local', text: 'Ouvrir un business', detail: STREETS[lot].name, go: show('ville') });
   if (!s.men.length) { if (!recruit) out.push({ id: 'seul', text: 'Refaire une équipe', detail: 'Gagne d\'abord de quoi recruter', go: show('hommes') }); }
-  else if (!ready.length) out.push({ id: 'repos', text: 'Attendre un rétablissement', detail: 'Toute l\'équipe est blessée', go: show('hommes') });
+  else if (!ready.length) {
+    // Envoyés depuis la carte, ils ne sont pas blessés : ils travaillent.
+    const hurt = s.men.every((m) => m.injury);
+    out.push({ id: 'repos', text: hurt ? 'Attendre un rétablissement' : 'Attendre tes hommes', detail: hurt ? 'Toute l\'équipe est blessée' : 'Aucun n\'est libre pour l\'instant', go: show('hommes') });
+  }
   else {
     const heist = { type: 'start_mission', kind: 'braquage', streetId: heistStreet(), manIds: ready } as const;
     if (!checkCommand(s, heist)) out.push({ id: 'braquage', text: 'Braquer l\'épicerie de nuit', detail: 'De l\'argent vite gagné', go: () => openPrep('braquage', heistStreet()) });
@@ -253,7 +257,7 @@ function City() {
         <District s={s} id={def.id} />
         {def.id === 'banlieue' && <article class="carte rang">
           <header><Plaque>Sortir en ville</Plaque>
-            <Button kind="plein" onClick={() => openStroll()} why={readyMen(s).length ? null : 'Toute l\'équipe est blessée'}>Choisir l'équipe</Button></header>
+            <Button kind="plein" onClick={() => openStroll()} why={readyMen(s).length || !awayText(s) ? null : 'Personne ne peut sortir'}>Choisir l'équipe</Button></header>
           <p class="doux">Va où tu veux, agis sur place, dans l'ordre que tu veux.</p>
         </article>}
         {STREETS[heistStreet()].district === def.id && <article class="carte rang">
@@ -603,6 +607,8 @@ function StoredCar({ s, v }: { s: GameState; v: StoredVehicle }) {
   const price = (money: number) => ({ money, materials: 0, influence: 0, parts: 0 });
   const fix = price(prices.repair);
   const worth = prices.sell;
+  // Achetée, elle se vend en argent propre ; volée, en argent sale.
+  const owned = v.origin === 'achetee';
   return (
     <article class="carte">
       <header><h3>{data.name}</h3><span class={v.disguised || v.origin === 'achetee' ? 'mieux' : 'moins'}>{v.origin === 'achetee' ? 'À ton nom' : v.disguised ? 'Maquillée' : 'Reconnaissable'}</span></header>
@@ -615,7 +621,7 @@ function StoredCar({ s, v }: { s: GameState; v: StoredVehicle }) {
       {v3Open(store.api.map) ? <CarExtras s={s} v={v} /> : <Button command={paint} why={v.disguised ? 'La police ne la reconnaît plus' : whyNot(s, paint, { cost: price(prices.disguise), say: { verrouille: 'Ouvre d\'abord un garage en ville', inutile: 'La police ne la reconnaît plus' } })}>Maquiller <Amounts value={price(prices.disguise)} have={wallet(s)} /></Button>}
       <div class="duo">
         <Button command={repair} why={v.hp >= data.hp ? 'En parfait état' : whyNot(s, repair, { cost: fix })}>Réparer {v.hp < data.hp && <Amounts value={fix} have={wallet(s)} />}</Button>
-        <Button onClick={() => confirmModal({ title: `Vendre : ${data.name} ?`, text: `Tu en tires ${money(worth)}. Elle quitte le garage pour de bon.`, yes: 'Vendre', no: 'Garder', onYes: () => store.dispatch(sell) })} why={whyNot(s, sell, { say: { bien_occupe: 'Il y a un corps dans le coffre' } })}>Vendre <Amounts value={price(worth)} sign="+" /></Button>
+        <Button onClick={() => confirmModal({ title: `Vendre : ${data.name} ?`, text: `Tu en tires ${money(worth)} d'argent ${owned ? 'propre' : 'sale'}. Elle quitte le garage pour de bon.`, yes: 'Vendre', no: 'Garder', onYes: () => store.dispatch(sell) })} why={whyNot(s, sell, { say: { bien_occupe: 'Il y a un corps dans le coffre' } })}>Vendre <Amounts value={price(owned ? worth : 0)} dirty={owned ? 0 : worth} sign="+" /></Button>
       </div>
     </article>
   );
@@ -662,16 +668,18 @@ export function AttackAlert() {
   // En ville, la rue où l'on se trouve a déjà son décompte et son bouton en bas.
   const read = (s: GameState) => streetIds().filter((id) => s.streets[id].attack?.warned
     && (s.phase === 'planque' || (s.phase === 'mission' && s.mission?.sortie && !(s.mission.kind === 'defense' && s.mission.streetId === id) && nearby(s).threat?.streetId !== id)));
-  const s = useGame((x) => read(x).map((id) => id + Math.ceil(x.streets[id].attack!.at - x.time.now)).join() + x.phase + (x.mission?.sortie?.actionStartedAt ?? ''));
+  const s = useGame((x) => read(x).map((id) => id + Math.ceil(x.streets[id].attack!.at - x.time.now)).join() + x.phase + (x.mission?.sortie?.actionStartedAt ?? '') + x.remote.missions.length);
   const { prep } = useLocal((l) => (l.prep ? `${l.prep.kind}${l.prep.streetId}` : null));
+  // Des hommes déjà envoyés la défendre : le décompte attend l'issue, il n'y a rien d'autre à lancer.
+  const guarded = (id: StreetId) => isTargeted(s, { type: 'rue', streetId: id }, 'defendre');
   return (
     <>
       {read(s).filter((id) => !(prep?.kind === 'defense' && prep.streetId === id)).map((id) => (
         <div class="alerte gang" role="alert" key={id}>
           <b class="chiffre compte">{clock(s.streets[id].attack!.at - s.time.now)}</b>
-          <div><b>Le gang arrive : {STREETS[id].name}</b><p>{s.phase === 'planque' ? 'Sans défense, la rue est perdue et son business s\'arrête.'
+          <div><b>Le gang arrive : {STREETS[id].name}</b><p>{guarded(id) ? 'Tes hommes la défendent : l\'assaut attend l\'issue.' : s.phase === 'planque' ? 'Sans défense, la rue est perdue et son business s\'arrête.'
             : s.mission?.sortie?.actionStartedAt != null ? 'L\'assaut attend la fin de l\'action en cours.' : 'Sois sur place à l\'heure, ou la rue est perdue.'}</p></div>
-          {s.phase === 'planque' ? <Button kind="plein" onClick={() => openPrep('defense', id)}>Défendre</Button>
+          {s.phase === 'planque' ? !guarded(id) && <Button kind="plein" onClick={() => openPrep('defense', id)}>Défendre</Button>
             : <Button kind="plein" onClick={() => store.api.renderer.focusOn(rectCenter(store.api.map.streets[id].captureZone))}>Voir</Button>}
         </div>
       ))}

@@ -22,6 +22,8 @@ const TOUR_VIEW = 9;
 const TRACK_TIME = 0.09;
 /** Avance vers le curseur : temps de réponse. */
 const LEAD_TIME = 0.24;
+/** Vue réglée sur la situation : elle s'élargit vite, se resserre sans hâte. Temps de réponse, en secondes. */
+const WIDEN_TIME = 0.45, NARROW_TIME = 1.3;
 const ease = (t: number) => { const k = clamp(t, 0, 1); return k * k * k * (k * (k * 6 - 15) + 10); };
 
 export class IsoCamera {
@@ -69,11 +71,27 @@ export class IsoCamera {
   zoom(delta: number): void {
     // Accepte des crans (±1) comme des deltas de molette bruts (±100).
     const steps = Math.abs(delta) > 10 ? delta / 100 : delta;
+    if (this.led) {
+      // Première molette de la sortie : elle part de ce qui est affiché, puis la situation ne touche plus à la vue.
+      this.goalView += this.speedView;
+      this.speedView = this.widerGoal = 0;
+      this.led = false;
+      this.manual = true;
+    }
     this.goalView = clamp(this.goalView * Math.exp(-clamp(steps, -4, 4) * 0.14), ZOOM_MIN, this.zoomMax);
   }
   setView(view: number): void { this.goalView = clamp(view, ZOOM_MIN, this.zoomMax); }
-  /** Mètres de hauteur de vue en moins, dans une maison. */
-  closer = 0;
+  /** La situation du personnage règle la hauteur de vue, jusqu'à la première molette de la sortie. */
+  private led = false;
+  private manual = false;
+  /** Nouvelle sortie, ou mission sans lui : la molette n'a encore rien dit. */
+  reset(): void { this.led = this.manual = false; }
+  /** Hauteur de vue voulue par la situation, à chaque image. Sans effet après un geste du joueur. */
+  suit(view: number, dt: number): void {
+    if (this.manual) return;
+    this.led = true;
+    this.goalView += (clamp(view, ZOOM_MIN, this.zoomMax) - this.goalView) * (1 - Math.exp(-dt / (view > this.goalView ? WIDEN_TIME : NARROW_TIME)));
+  }
   setCity(city: boolean): void {
     this.zoomMax = city ? CITY_ZOOM_MAX : ZOOM_MAX;
     this.setView(this.goalView);
@@ -146,7 +164,7 @@ export class IsoCamera {
   /** Amène la vue vers `pos` sans à-coup, même si `pos` saute d'un homme à l'autre. */
   follow(pos: Vec2, dt: number, wider = 0): void {
     if (this.tour || dt <= 0) return;
-    this.widerGoal = wider;
+    this.widerGoal = this.manual ? 0 : wider;
     if (!this.following) { this.velocity.x = this.velocity.z = 0; this.following = true; this.tracked = null; }
     // Petits pas et tirs sur place ne font pas bouger l'image.
     const slack = this.view * FOLLOW_SLACK;
@@ -187,7 +205,7 @@ export class IsoCamera {
       this.target.z += (this.goal.z - this.target.z) * k;
     }
     this.speedView += (this.widerGoal - this.speedView) * (1 - Math.exp(-dt * 1.6));
-    this.view += (Math.max(ZOOM_MIN, this.goalView - this.closer) + wide + this.speedView - this.view) * (1 - Math.exp(-dt * 9));
+    this.view += (this.goalView + wide + this.speedView - this.view) * (1 - Math.exp(-dt * 9));
     const goalYaw = Math.PI / 4 + (this.quarter * Math.PI) / 2;
     this.yaw += (goalYaw - this.yaw) * (1 - Math.exp(-dt * 8));
     this.trauma = Math.max(0, this.trauma - dt * 2.6);

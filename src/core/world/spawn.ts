@@ -8,12 +8,18 @@ import {
   type AccessoryId, type AiRole, type AssetId, type CellRect, type EnemyId, type EntityId, type GangId, type Faction, type HeldWeaponId,
   type MissionState, type QuarterTurn, type SimContext, type StreetId, type Unit, type Vec2,
 } from '../types';
-import { freeSpot, lineOfSight } from './geometry';
+import { findPath, freeSpot, lineOfSight } from './geometry';
 
 /** V3. Homme d'une mission à distance jouée en temps réel (`manId` null) : il aide, mais il n'est pas de la sortie du joueur. */
 export const isGuest = (u: Unit): boolean => u.faction === 'equipe' && u.manId === null;
 /** Équipe de la sortie encore debout. */
 export const ownTeam = (mission: MissionState): Unit[] => mission.units.filter((u) => u.faction === 'equipe' && isActive(u) && !isGuest(u));
+
+/** D'où mesurer une arrivée : l'équipe debout, sinon là où ses hommes sont tombés. Vide si plus personne n'est là. */
+export function teamOrFallen(mission: MissionState): Unit[] {
+  const up = ownTeam(mission);
+  return up.length ? up : mission.units.filter((u) => u.faction === 'equipe' && u.life === 'a_terre' && !isGuest(u));
+}
 
 function addUnit(ctx: SimContext, mission: MissionState, unit: Unit): Unit {
   mission.units.push(unit);
@@ -147,18 +153,63 @@ export function otherEntries(ctx: SimContext, near: Vec2): Vec2[] {
   }).sort((a, b) => distance(a, near) - distance(b, near));
 }
 
+/** Entrées comparées pour un groupe, et pas entre deux regards sur leur chemin, en mètres. */
+const COMPARED = 16, GLANCE = 1;
+/** Aucun chemin. Fini : deux entrées sans chemin se comparent encore. */
+const NO_WAY = Number.MAX_SAFE_INTEGER;
+
+/** Distance à laquelle un homme parti de `from` apparaît à l'équipe en marchant vers elle, et longueur de son chemin. */
+function approach(ctx: SimContext, team: readonly Unit[], from: Vec2): { seenAt: number; length: number } {
+  if (!team.length) return { seenAt: 0, length: NO_WAY };
+  const { state, map } = ctx, gap = (p: Vec2) => team.reduce((min, u) => Math.min(min, distance(u.pos, p)), Infinity);
+  const goal = team.reduce((a, b) => (distance(b.pos, from) < distance(a.pos, from) ? b : a)).pos;
+  let last = from, length = 0, seenAt: number | null = null;
+  for (const next of findPath(state, map, from, goal) ?? []) {
+    const leg = distance(last, next);
+    for (let d = 0; d < leg && seenAt === null; d += GLANCE) {
+      const p = { x: last.x + ((next.x - last.x) * d) / leg, z: last.z + ((next.z - last.z) * d) / leg };
+      if (team.some((u) => distance(u.pos, p) <= COMBAT.vision.range && lineOfSight(state, map, u.pos, p))) seenAt = gap(p);
+    }
+    length += leg;
+    last = next;
+  }
+  return { seenAt: seenAt ?? 0, length: length || NO_WAY };
+}
+
+/**
+ * Entrées de la meilleure à la pire : hors de vue et à plus de `AI.sightRange` de l'équipe, d'abord celles d'où on voit venir
+ * l'homme de loin. Celles de la rue (`own`) passent devant, dans l'ordre : elle garde son front. Puis le chemin le plus court.
+ * S'il n'y a rien d'assez loin, la plus lointaine.
+ */
+export function rankEntries(ctx: SimContext, mission: MissionState, own: readonly Vec2[], centre: Vec2): Vec2[] {
+  const team = teamOrFallen(mission), { sightRange } = AI;
+  const gap = (p: Vec2) => team.reduce((min, u) => Math.min(min, distance(u.pos, p)), Infinity);
+  const free = [...new Set([...own, ...otherEntries(ctx, centre)])].filter((p) => isHidden(ctx, mission, p)).map((p) => ({ p, gap: gap(p) }));
+  const far = free.filter((e) => e.gap >= sightRange);
+  const seen = far.slice(0, COMPARED).map(({ p }) => ({ p, home: own.includes(p), ...approach(ctx, team, p) }));
+  const clear = (e: (typeof seen)[number]) => e.seenAt >= sightRange / 2 && e.length <= sightRange * 2;
+  const good = seen.filter(clear);
+  return [
+    ...good.filter((e) => e.home), ...good.filter((e) => !e.home).sort((a, b) => a.length - b.length),
+    ...seen.filter((e) => !clear(e)).sort((a, b) => b.seenAt - a.seenAt || a.length - b.length),
+    ...far.slice(COMPARED), ...free.filter((e) => e.gap < sightRange).sort((a, b) => b.gap - a.gap),
+  ].map((e) => e.p);
+}
+
 /** Arrivée en ville : incomplète si la ville est pleine. Faux si personne n'a pu entrer : à retenter. */
 function spawnHiddenGroup(
   ctx: SimContext, mission: MissionState, squad: EnemyId[], role: AiRole, spawns: readonly Vec2[],
   entryCount: number, home: Vec2, faction: 'gang' | 'police',
 ): boolean {
-  const usable = spawns.filter((p) => isHidden(ctx, mission, p));
+  // V3. Renfort d'une rue attaquée : comme sa garnison, jamais à bout portant.
+  const ranked = faction === 'gang' && mission.kind === 'prise' ? rankEntries(ctx, mission, ctx.rng.shuffle(spawns), home) : null;
+  const usable = ranked ? [] : spawns.filter((p) => isHidden(ctx, mission, p));
   const entries = usable.length ? pickEntries(ctx, mission, usable, Math.max(1, entryCount)) : [];
-  const open = [...usable.filter((p) => !entries.includes(p)), ...otherEntries(ctx, home)];
+  const open = ranked ? [] : [...usable.filter((p) => !entries.includes(p)), ...otherEntries(ctx, home)];
   // Jamais dans le dos de l'équipe s'il y a plus loin : elle doit les voir venir.
   const team = mission.units.filter((u) => u.faction === 'equipe' && isActive(u));
   const close = (p: Vec2) => team.some((u) => distance(u.pos, p) < AI.sightRange);
-  const spare = [...open.filter((p) => !close(p)), ...open.filter(close)];
+  const spare = ranked ?? [...open.filter((p) => !close(p)), ...open.filter(close)];
   if (!hiddenSpot(ctx, mission, [...entries, ...spare])) return false;
   const room = roomFor(ctx, mission, squad.length);
   let first: Vec2 | null = null;

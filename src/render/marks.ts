@@ -9,11 +9,15 @@ export const SHAPE = {
   notched: 11, dotted: 13, box: 14,
   /** Visée : réticule (`param` 1 = tir impossible), croix d'un obstacle, trait (`param` 1 = pointillé), butée, arc de mêlée (`param` = demi-angle). */
   reticle: 15, cross: 16, beam: 17, bar: 18, sector: 19,
+  /** Vie du personnage (`param` = part qui reste), coup reçu (`param` = demi-angle), ouverture d'une façade : debout, comme le bouclier. */
+  gauge: 20, blow: 21, pane: 22,
 } as const;
 
 export type Rgb = readonly [number, number, number];
 export const TEAM: Rgb = [0.09, 1, 0.26];
 export const RIVAL: Rgb = [1, 0.21, 0.015];
+/** Un civil qui se bat : rouge clair, sans rien de l'orange du gang. */
+export const FOE: Rgb = [1, 0.1, 0.13];
 export const POLICE: Rgb = [0.05, 0.25, 1];
 export const CIVIL: Rgb = [0.5, 0.55, 0.6];
 export const GOLD: Rgb = [1, 0.7, 0.22];
@@ -34,7 +38,7 @@ export class Marks {
         vQ = position.xy * 2.; vS = iSize.xy; vC = iCol; vK = iShape;
         float c = cos(iSize.z), s = sin(iSize.z);
         vec3 p;
-        if (abs(iShape.x - 5.) < .5) p = iPos + vec3(c, 0., -s) * position.x * iSize.x + vec3(0., 1., 0.) * position.y * iSize.y;
+        if (abs(iShape.x - 5.) < .5 || iShape.x > 21.5) p = iPos + vec3(c, 0., -s) * position.x * iSize.x + vec3(0., 1., 0.) * position.y * iSize.y;
         else p = iPos + vec3(c, 0., -s) * position.x * iSize.x + vec3(s, 0., c) * position.y * iSize.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
       }`,
@@ -103,6 +107,18 @@ export class Marks {
           float an = abs(atan(m.x, m.y)), side = smoothstep(vK.y + .02, vK.y - .02, an);
           a = side * (line(d - (r - px * 2.), px * 1.4) + smoothstep(r * .15, r, d) * step(d, r) * .15);
           a += smoothstep(px * 1.6, px * .4, abs(an - vK.y) * d) * step(d, r) * smoothstep(r * .3, r, d) * .55;
+        }
+        else if (k == 20) {
+          float an = fract(atan(m.x, -m.y) / 6.28318 + .5), w = max(uPx * 1.5, .038);
+          a = line(d - (r - w - uPx), w) * (an < vK.y ? 1. : 0.);
+        }
+        else if (k == 21) {
+          float side = max(0., 1. - abs(atan(m.x, m.y)) / vK.y), w = max(uPx * 3.4, .12) * sqrt(side);
+          a = line(d - (r - max(uPx * 4.2, .13)), w) * smoothstep(0., .12, side);
+        }
+        else if (k == 22) {
+          vec2 q = abs(m) - vS * .5 + .06; float sd = length(max(q, 0.)) + min(max(q.x, q.y), 0.) - .06;
+          a = line(sd + px * 2., px * 1.2) + step(sd, 0.) * vK.y;
         }
         a = clamp(a, 0., 1.) * vC.a;
         if (a < .004) discard;

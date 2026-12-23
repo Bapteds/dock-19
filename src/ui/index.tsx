@@ -61,6 +61,8 @@ function PausePlate() {
     </button>
   );
 }
+/** Une somme dans une phrase : « +1 200 $ ». Les espaces sont ceux de `money`. */
+const SUM = /([+−]?\d[\d\s]*\$)/;
 /** Tout ce qui s'annonce en haut de l'écran, dans une seule pile pour ne jamais se chevaucher. */
 function TopStack() {
   const { announce, toasts, screen } = useLocal((l) => `${l.announce?.id}|${l.toasts.map((t) => t.id).join()}|${l.screen}|${store.api.getState()?.phase}`);
@@ -73,7 +75,9 @@ function TopStack() {
       {screen === 'jeu' && <AttackAlert />}
       <div aria-live="polite" class="annonces">
         {announce && <div key={announce.id} class={`annonce ${announce.tone}`}><b>{announce.title}</b>{announce.detail && <span>{announce.detail}</span>}</div>}
-        {toasts.slice(announce ? -1 : -3).map((t) => <p key={t.id} class={`message ${t.tone}`}>{t.text}</p>)}
+        {toasts.slice(announce ? -1 : -3).map((t) => (
+          <p key={t.id} class={`message ${t.tone}`}>{t.purse ? t.text.split(SUM).map((x, i) => (i % 2 ? <b class={t.purse}>{x}</b> : x)) : t.text}</p>
+        ))}
       </div>
     </div>
   );

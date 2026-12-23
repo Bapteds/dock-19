@@ -34,6 +34,8 @@ const TAKE: Record<GoodFamily, SoundId> = { bijoux: 'prend_bijou', electronique:
 const ALARM_TAIL = 20;
 const CALL_RANGE = 30;
 
+const isTeam = (state: GameState, id: EntityId | null) => unitById(state, id)?.faction === 'equipe';
+
 export class HomeSounds {
   /** 0 à 1 : la radio s'entend, la musique du jeu lui laisse la place. */
   radio = 0;
@@ -248,17 +250,25 @@ export class HomeSounds {
         if (e.done) engine.alert('appel_abouti');
         else this.at('combine_tombe', e.pos);
         return true;
-      case 'noise_made': return this.onNoise(e, batch);
+      case 'noise_made': return this.onNoise(e, state, batch);
       default: return false;
     }
   }
 
+  /** Quelqu'un rentre : net malgré la pluie. Sonne à la porte même, dans le mur, donc sans être étouffé. */
+  private residentDoor(pos: Vec2): void {
+    const door = this.home && cellCenter(this.home.door);
+    this.engine.duck(0.35, 1.1);
+    this.engine.play('porte_habitant', { at: this.space.whereabouts(door && Math.hypot(door.x - pos.x, door.z - pos.z) < 3 ? door : pos, 16) });
+  }
+
   /** Bruits sans autre événement. Le rayon, déjà réduit par la nuit, la pluie et la radio, règle le niveau. */
-  private onNoise(e: EventOf<'noise_made'>, batch: readonly GameEvent[]): boolean {
+  private onNoise(e: EventOf<'noise_made'>, state: GameState, batch: readonly GameEvent[]): boolean {
     const gain = Math.min(1, 0.35 + e.radius / 18);
     const has = (type: GameEvent['type']) => batch.some((o) => o.type === type);
     switch (e.cause) {
-      case 'porte': if (!has('home_entered') && !has('home_left')) { this.effortIn = 1.2; this.at('coup_porte', e.pos, { gain }); } return true;
+      case 'porte': if (!isTeam(state, e.unitId)) { this.residentDoor(e.pos); return true; }
+        if (!has('home_entered') && !has('home_left')) { this.effortIn = 1.2; this.at('coup_porte', e.pos, { gain }); } return true;
       case 'fenetre': if (!has('home_entered')) { this.effortIn = 1.2; this.at('force_fenetre', e.pos, { gain }); } return true;
       case 'outil':
         // Perceuse : déjà en boucle. Crochetage : `lock_result` a sonné, sauf si la serrure casse, bien plus fort.

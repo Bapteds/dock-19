@@ -29,7 +29,7 @@ export function Bag({ m, children }: { m: MissionState; children?: ComponentChil
   return (
     <>
       <p class="sac"><Icon id="stock" /> {m.sortie ? 'Butin porté' : 'Butin'}
-        <b class="chiffre">{int(m.loot.money)} $</b>
+        <b class="chiffre sale">{int(m.loot.money)} $</b>
         {m.loot.materials >= 1 && <span class="chiffre"><Icon id="materiaux" />{int(m.loot.materials)}</span>}
         {m.loot.items.map((i) => <i key={i.id} class={`pastille r-${i.rarity}`} title={i.rarity} />)}
         {children}
@@ -68,6 +68,9 @@ export function Stroll() {
 /** Ce qui ferait abandonner l'action en cours, en ville. */
 export function risk(m: MissionState): { text: string; urgent: boolean } | null {
   if (!m.sortie || m.kind === 'sortie') return null;
+  // À terre, il ne reviendra nulle part.
+  const me = hero();
+  if (me ? !isActive(me) : !team(m).some(isActive)) return null;
   if (m.kind === 'braquage') {
     return m.objectives.some((o) => o.id === 'ouvrir_caisse' && o.done) ? null : { text: 'S\'éloigner sans la caisse abandonne le coup', urgent: false };
   }
@@ -77,7 +80,7 @@ export function risk(m: MissionState): { text: string; urgent: boolean } | null 
   const left = leash(m) ?? Infinity;
   const loss = m.kind === 'prise' ? 'la prise est abandonnée' : m.kind === 'defense' ? 'la rue est perdue' : m.kind === 'racket' ? 'la discussion s\'arrête' : 'le coup est abandonné';
   const reach = m.kind === 'racket' ? ACTIONS.racket.range : MISSIONS.sortie.actionRange;
-  if (left < reach / 4) return { text: `Reviens : dans ${Math.max(0, Math.round(left))} m, ${loss}`, urgent: true };
+  if (left < reach / 4) return { text: `Reviens : dans ${Math.max(1, Math.ceil(left))} m, ${loss}`, urgent: true };
   return { text: `Si tout le monde s'éloigne, ${loss}`, urgent: false };
 }
 
@@ -293,7 +296,7 @@ function Delivery({ s, m }: { s: GameState; m: MissionState }) {
   const command = { type: 'start_delivery' } as const;
   return (
     <Button icon="stock" command={command} why={whyNot(s, command)} label={`Livraison : ${ACTION_GAINS.livraison}, en ${clock(ACTIONS.livraison.timeLimit)} au plus`}>
-      Livraison <Amounts value={{ money: ACTIONS.livraison.pay, materials: 0, influence: 0, parts: 0 }} sign="+" />
+      Livraison <Amounts value={{ money: 0, materials: 0, influence: 0, parts: 0 }} dirty={ACTIONS.livraison.pay} sign="+" />
     </Button>
   );
 }

@@ -6,11 +6,11 @@
   "hearing": {"asleepMult": 0.45, "suspicion": 35, "throughWall": 0.6},
   "suspicion": {"mefiantAt": 30, "alerteAt": 75, "decayPerSecond": 4, "checkTime": 6},
   "reactions": {
-    "peureux": {"se_cacher": 45, "fuir": 30, "appeler": 15, "obeir": 10, "se_battre": 0, "faire_semblant": 0},
+    "peureux": {"se_cacher": 45, "fuir": 30, "appeler": 15, "obeir": 30, "se_battre": 0, "faire_semblant": 0},
     "cooperatif": {"se_cacher": 5, "fuir": 10, "appeler": 10, "obeir": 75, "se_battre": 0, "faire_semblant": 0},
     "courageux": {"se_cacher": 5, "fuir": 5, "appeler": 50, "obeir": 15, "se_battre": 20, "faire_semblant": 5},
     "bagarreur": {"se_cacher": 0, "fuir": 5, "appeler": 10, "obeir": 10, "se_battre": 70, "faire_semblant": 5},
-    "malin": {"se_cacher": 15, "fuir": 10, "appeler": 20, "obeir": 10, "se_battre": 0, "faire_semblant": 45}
+    "malin": {"se_cacher": 15, "fuir": 10, "appeler": 20, "obeir": 22, "se_battre": 0, "faire_semblant": 45}
   },
   "tempers": {
     "peureux": {"name": "Peureux", "weight": 26},
@@ -57,13 +57,15 @@
     "range": 5,
     "time": 3,
     "weaponMult": 1.5,
-    "cash": [70, 250],
-    "shopCash": [350, 700],
+    "cash": [110, 360],
+    "shopCash": [450, 850],
     "cooldown": 600
   },
   "witness": {"faceRange": 9, "outfitRange": 16, "fadePerMinute": 0.04, "maskedMult": 0.25, "outfitMult": 0.4, "recognizeAt": 0.45},
   "grudges": {"max": 40, "forgetDays": 12, "armedChance": 0.5},
-  "bodies": {"findRange": 10, "heat": 35, "heatPlayer": 60, "reputation": -12, "heatHoldMinutes": 6, "max": 6},
+  "restraint": {"blowsMin": 3, "blowsMax": 4, "idle": 4, "chaseRange": 4, "chaseMove": 2.5, "orderTime": 6},
+  "homecoming": {"linger": 4.5, "doorNoise": 8},
+  "bodies": {"findRange": 10, "heat": 25, "heatPlayer": 25, "reputation": -12, "heatHoldMinutes": 6, "max": 6},
   "barks": {
     "bruit": ["C'était quoi ?", "Il y a quelqu'un ?"],
     "vue": ["Hé ! Vous faites quoi là ?", "Qui êtes-vous ?"],
@@ -71,6 +73,8 @@
     "porte_ouverte": ["J'avais fermé cette porte."],
     "corps": ["Mon Dieu…", "Il ne bouge plus !"],
     "lumiere": ["La lumière est allumée ?"],
-    "souvenir": ["Encore vous !", "Je vous reconnais."]
+    "souvenir": ["Encore vous !", "Je vous reconnais."],
+    "renonce": ["Ça suffit. Je m'en vais.", "Restons-en là."],
+    "sommation": ["Sortez d'ici.", "Dehors, ou j'appelle la police."]
   }
 }

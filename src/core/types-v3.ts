@@ -358,6 +358,11 @@ export type MindMode = 'calme' | 'mefiant' | 'alerte';
 export type Reaction = 'se_cacher' | 'fuir' | 'appeler' | 'obeir' | 'se_battre' | 'faire_semblant';
 /** Pourquoi il réagit : l'interface en fait une phrase. */
 export type NoticeCause = 'bruit' | 'vue' | 'arme' | 'porte_ouverte' | 'corps' | 'lumiere' | 'souvenir';
+/**
+ * Clés de `barks` dans `npc.json`. `renonce` et `sommation` ne sont pas des causes d'alerte : elles ne passent que par
+ * l'événement `mind_changed`, jamais par `Mind.cause`.
+ */
+export type BarkId = NoticeCause | 'renonce' | 'sommation';
 
 /**
  * Tête d'une unité civile conduite par `npc` : habitant, passant visé, commerçant braqué. Tant qu'elle existe, `ai`
@@ -676,7 +681,8 @@ export type V3Event =
   /** Tout bruit qui n'est pas un tir : cercle au sol pour le rendu, oreille pour `npc`. Rayon déjà réduit. */
   | { type: 'noise_made'; pos: Vec2; radius: number; unitId: EntityId | null; cause: 'pas' | 'porte' | 'fenetre' | 'fouille' | 'outil' | 'cri' | 'chute' }
   // --- npc ---
-  | { type: 'mind_changed'; unitId: EntityId; pos: Vec2; mode: MindMode; reaction: Reaction | null; cause: NoticeCause | null }
+  /** `cause` : la réplique à dire. La vraie raison reste dans `Mind.cause`. */
+  | { type: 'mind_changed'; unitId: EntityId; pos: Vec2; mode: MindMode; reaction: Reaction | null; cause: BarkId | null }
   | { type: 'call_started'; unitId: EntityId; pos: Vec2; duration: number }
   | { type: 'call_stopped'; unitId: EntityId; pos: Vec2; done: boolean }
   | { type: 'demand_met'; unitId: EntityId; pos: Vec2; what: DemandId; money: number }

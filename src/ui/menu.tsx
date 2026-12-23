@@ -3,7 +3,9 @@ import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { UI_SCALES, type Settings } from '../app/api';
 import { KEY_LABELS, readKeys, rebind, type KeyAction } from '../app/keys';
-import type { OfflineReport } from '../core/types';
+import { shopIncome } from '../core/economy';
+import { SHOP_IDS, type OfflineReport } from '../core/types';
+import { ECONOMY } from '../data';
 import { SaveError, type SaveInfo } from '../save';
 import { Icon } from './icons';
 import { Amounts, Button, Purses, confirmModal } from './parts';
@@ -35,12 +37,16 @@ function ago(at: number): string {
 
 export function showOffline({ seconds, gained }: OfflineReport): void {
   if (!Object.values(gained).some((v) => v >= 1)) return;
+  // Le total mêle les deux bourses : seuls les commerçants paient en argent sale (`payDirectIncome`).
+  const s = store.api.getState(), minutes = (seconds / 60) * ECONOMY.offline.rate;
+  const dirty = s ? Math.min(gained.money, SHOP_IDS.reduce((n, id) => n + shopIncome(s, id), 0) * minutes) : 0;
+  const clean = gained.money - dirty;
   store.openModal({
     title: 'Pendant ton absence',
     body: () => (
       <>
         <p>Les affaires ont tourné pendant <b class="chiffre">{clock(seconds)}</b>, au ralenti.</p>
-        <p class="gros"><Amounts value={gained} sign="+" /></p>
+        <p class="gros"><Amounts value={{ ...gained, money: clean >= 1 ? clean : 0 }} dirty={dirty >= 1 ? dirty : 0} sign="+" /></p>
         {v3Open(store.api.map) && <p class="pied-note">Tes équipes dehors et tes loyers t'ont attendu.</p>}
         <div class="actions"><Button kind="plein" autoFocus onClick={() => store.closeModal()}>Reprendre les affaires</Button></div>
       </>

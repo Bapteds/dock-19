@@ -11,6 +11,7 @@ import { feudGoal, inTruce } from './feud';
 import { fight, search } from './fight';
 import { startFlee } from './flee';
 import { keepTrack, spreadAlert } from './perception';
+import { thinkWarning, warning } from './warn';
 import { bossOf, engageBoss, isBigBoss, isForeman, tacticOf } from './styles';
 
 /** Élargissements de la fouille avant de repartir du plus près. Réglage de structure. */
@@ -107,7 +108,8 @@ export function thinkGang(b: Brain, u: AiUnit): void {
       canFlank: !boss && !away, canAdvance: (!boss || !others) && !away, holds: away || roleOf(b, u) !== 'assaut',
       loyal: u.enemy === 'garde_corps' && bossOf(b, u) !== null, tactic: tacticOf(u),
     });
-  } else if (ai.mode === 'mefiant') investigate(b, u);
+  } else if (warning(b, u) && b.now - num(u, 'voitA', -Infinity) <= AI.patrolPause[0]) thinkWarning(b, u);
+  else if (ai.mode === 'mefiant') investigate(b, u);
   else routine(b, u);
 }
 
@@ -270,7 +272,11 @@ function stepFront(b: Brain, streetId: StreetId): void {
       front.gangMorale = Math.min(AI.gangMoraleStart, front.gangMorale + boost);
     }
   }
-  for (const u of gang) u.ai.memo.connu = true;
+  for (const u of gang) {
+    // Sorti pendant qu'on se bat pour sa rue, souvent d'un coin tout proche : il lui faut le temps de se placer.
+    if (town && u.ai.memo.connu !== true && contested(b, streetId)) u.ai.memo.pretA = b.now + AI.arrivalReady;
+    u.ai.memo.connu = true;
+  }
   // Moral refait à neuf par `world` : l'ancienne débandade n'empêche pas la suivante.
   if ((town || defense) && front.gangMorale >= breakAt) for (const u of everyone) if (u.ai.memo.rompu === true) u.ai.memo.rompu = false;
   if (!gang.length) return;

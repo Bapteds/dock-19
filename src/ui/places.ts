@@ -228,6 +228,7 @@ export function leash(m: MissionState): number | null {
 export function nextStop(s: GameState, m: MissionState): { pos: Vec2; label: string; icon: IconId } | null {
   if (!m.sortie || m.sortie.actionStartedAt === null) return null;
   const standing = team(m).filter(isActive);
+  if (!standing.length) return null;
   const done = m.objectives.filter((o) => !o.optional && o.id !== 'sortir').every((o) => o.done);
   const pos = actionSpot(m);
   if (!pos) return null;

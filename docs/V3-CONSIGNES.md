@@ -204,3 +204,14 @@ Listes et ordre : `docs/ASSETS.md`, « À faire pour la V3 ». Modèle absent = 
 ### integrateur, puis equilibrage
 - integrateur : passe `V3_OPEN` à `true`, joue du premier cambriolage au premier bien, vérifie que rien de la partie 10 n'a été commencé.
 - equilibrage : premier cambriolage 10 min, blanchiment 25 min, bien 1 h 30, villa 15 h ; aucune activité à plus de 25 % des autres en gain horaire. Mesure à noter dans `docs/EQUILIBRAGE.md`.
+
+## Règles communes de la vague 5 (ressenti)
+Les règles communes de la vague 3 restent valables, sauf `V3_OPEN`, maintenant à `true` : on n'y touche plus. En plus :
+- Référence : `docs/art/v3/CORRECTIONS.md`, captures dans `docs/art/v3/vague5/avant/`. « Lu » y veut dire supposé : à vérifier dans le code avant de corriger.
+- Chacun fait ses corrections, dans l'ordre donné, et rien d'autre. Un autre défaut se signale dans le rapport.
+- `src/data/*.json` appartient à `equilibrage`. Un autre agent peut seulement y ajouter une clé nouvelle dont il a besoin, par une petite édition, après avoir relu le fichier, et le dit dans son rapport. Il ne change jamais une valeur existante.
+- Le HUD ne grossit pas : au plus 5 % de l'écran en ville à 1440 × 900, textes de 11 à 13 px.
+- Une correction visible se regarde à l'écran avant d'être annoncée faite, avec une capture « après » du même moment que la capture « avant », dans `docs/art/v3/vague5/apres/`, même nom de fichier. Le rapport sépare ce qui a été vu, ce qui a été mesuré et ce qui n'a pas été vérifié.
+- Le code des autres bouge pendant la vague : une erreur hors de ses dossiers se relit une fois, puis se signale.
+- Les sauvegardes V1, V2 et V3 doivent toujours se charger. Champ manquant : valeur par défaut à la lecture.
+- Modèles des biens à soi (correction 9), identifiants fixés : `bien_lanterne`, `bien_atelier`, `bien_garage`, `bien_logement`, dans `public/models/ville/`. Tant qu'un modèle manque, le rendu n'affiche rien à sa place et ne plante pas.

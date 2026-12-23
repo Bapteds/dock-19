@@ -1,22 +1,24 @@
 /**
- * Ce que la touche « Agir » propose. La simulation donne la liste (`interactionsOf`) ; ici on la complète par ce qui ouvre
- * un écran (services, biens, commerçants) et par ce qu'aucun module ne propose encore, tant que sa commande répond.
+ * Ce que la touche « Agir » propose. La simulation donne la liste (`interactionsOf`) ; ici on y ajoute ce qui ouvre un écran
+ * (services, biens, commerçants) et le butin du meuble ouvert, trié. Le classement, lui, est à `player/rank.ts`.
  */
 import { distance, isActive, rectDistance, vehicleById } from '../core/query';
-import { bagRoom, interactionsOf, playerAim } from '../core/player';
+import { bagRoom, interactionsOf, rankOffers, type Ranked } from '../core/player';
 import { checkCommand } from '../core/sim';
 import { interiorOf } from '../core/world';
-import { ENTRY_WAYS, type Command, type EntityId, type EntryWay, type FurnitureLoot, type GameState, type Good, type Interaction, type RejectReason, type ServiceDef, type Unit, type Vec2 } from '../core/types';
-import { GOODS, HOMES, NPC, PLAYER, SHOPS } from '../data';
+import { type Command, type EntityId, type EntryWay, type FurnitureLoot, type GameState, type Good, type Interaction, type RejectReason, type ServiceDef, type Unit, type Vec2 } from '../core/types';
+import { GOODS, PLAYER, SHOPS } from '../data';
 import { openProperty } from './estate';
 import { openRacket, openService } from './services';
 import { store } from './store';
-import { SERVICE_NAMES } from './text';
+import { SERVICE_NAMES, itemData, money } from './text';
 
 export interface Offer extends Omit<Interaction, 'command'> {
   /** null : la touche ouvre un écran. */
   command: Command | null;
   open?: () => void;
+  /** Commande du même genre, quand la touche ouvre un écran : le classement la range avec elle. */
+  like?: Command;
 }
 const REACH = PLAYER.interactDistance;
 /** Un comptoir se voit d'un peu plus loin qu'une portière. */
@@ -28,7 +30,7 @@ const ON_SCREEN = new Set<Command['type']>([
   'buy_car', 'sell_goods', 'buy_supply', 'hire_lawyer', 'collect_racket',
 ]);
 /** Refus qui veulent dire « rien à proposer », pas « presque possible ». */
-const SILENT = new Set<RejectReason>(['pas_encore_disponible', 'inutile', 'introuvable', 'hors_de_portee', 'mauvaise_phase', 'verrouille', 'personnage_indisponible', 'deja_fait']);
+const SILENT = new Set<RejectReason>(['pas_encore_disponible', 'inutile', 'introuvable', 'hors_de_portee', 'mauvaise_phase', 'verrouille', 'personnage_indisponible']);
 
 export const LOOT_NAMES: Record<FurnitureLoot, string> = {
   rangement: 'Fouiller le meuble', vetements: 'Fouiller l\'armoire', electronique: 'Fouiller le meuble télé', bureau: 'Fouiller le bureau',
@@ -65,13 +67,18 @@ export function ranked(state: GameState, goods: readonly Good[]): Good[] {
   return [...goods].sort((a, b) => fits(b) - fits(a) || b.value / GOODS[b.kind].size - a.value / GOODS[a.kind].size || a.id - b.id);
 }
 
-export function offers(state: GameState, me: Unit): Offer[] {
+/** Un seul appui paie : ce qu'il achète et la somme sont écrits avant. */
+function priceOf(state: GameState, eventId: EntityId): string | null {
+  const e = state.city.events.find((x) => x.id === eventId);
+  if (!e?.cost) return null;
+  return `${e.kind === 'vendeur' && e.item ? `Acheter : ${itemData(e.item.base).name}` : 'Payer l\'indic'}, ${money(e.cost.money)}`;
+}
+
+/** Classées, la meilleure d'abord : l'ordre et ce qu'on retire viennent de `player/rank.ts`, le seul classement du jeu. */
+export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
   if (!isActive(me) || me.vehicleId !== null) return [];
   const out: Offer[] = [];
   const doors = new Set<string>();
-  const given = interactionsOf(state);
-  const calm = state.mission!.stage === 'approche' && state.police.level === 0;
-  // Le butin du meuble ouvert passe devant tout : c'est le geste en cours.
   const box = openFurniture(state, me.pos);
   if (box) {
     for (const g of ranked(state, box.goods)) {
@@ -82,79 +89,23 @@ export function offers(state: GameState, me: Unit): Offer[] {
   const service = serviceNear(me.pos);
   // L'hôpital ne propose rien : on y est amené.
   if (service && service.kind !== 'hopital') out.push({ id: `service:${service.id}`, label: SERVICE_NAMES[service.kind](service.fenceId), pos: service.pos, command: null, open: () => openService(service), reason: null });
-  for (const i of given) {
+  for (const i of interactionsOf(state)) {
     // Déjà proposés plus haut, triés, ou à choisir devant le comptoir.
-    // En plein combat, on n'observe pas une maison.
-    if (i.command.type === 'scout_home' && i.command.homeId !== null && !calm) continue;
     if (i.command.type === 'take_good' || i.id.startsWith('service:')) continue;
-    if (!ON_SCREEN.has(i.command.type)) { out.push(i); continue; }
+    if (!ON_SCREEN.has(i.command.type)) { out.push(i.command.type === 'answer_event' ? { ...i, label: priceOf(state, i.command.eventId) ?? i.label } : i); continue; }
     const propertyId = 'propertyId' in i.command ? i.command.propertyId : undefined;
     if (!propertyId || doors.has(propertyId)) continue;
     const def = store.api.map.properties.find((p) => p.id === propertyId);
     doors.add(propertyId);
-    if (def) out.push({ id: `bien:${propertyId}`, label: `${state.estate.list[propertyId]?.tenure === 'aucune' ? 'À vendre' : 'Chez toi'} : ${def.name}`, pos: def.door, command: null, open: () => openProperty(propertyId), reason: null });
+    if (def) out.push({ id: `bien:${propertyId}`, label: `${state.estate.list[propertyId]?.tenure === 'aucune' ? 'À vendre' : 'Chez toi'} : ${def.name}`, pos: def.door, command: null, like: { type: 'buy_property', propertyId }, open: () => openProperty(propertyId), reason: null });
   }
   for (const x of store.api.map.shops) {
     if (state.shops[x.id].status !== 'protege' || distance(x.door, me.pos) > COUNTER + 1) continue;
-    const reason = checkCommand(state, { type: 'collect_racket', shopId: x.id, amount: 1 });
-    if (reason && SILENT.has(reason) && reason !== 'deja_fait') continue;
-    out.push({ id: `racket:${x.id}`, label: `Encaisser : ${SHOPS[x.id].name}`, pos: x.door, command: null, open: () => openRacket(x.id), reason });
+    const collect: Command = { type: 'collect_racket', shopId: x.id, amount: 1 }, reason = checkCommand(state, collect);
+    if (reason && SILENT.has(reason)) continue;
+    out.push({ id: `racket:${x.id}`, label: `Encaisser : ${SHOPS[x.id].name}`, pos: x.door, command: null, like: collect, open: () => openRacket(x.id), reason });
   }
-  const known = new Set(given.map((i) => JSON.stringify(i.command)));
-  const add = (id: string, label: string, pos: Vec2, command: Command) => {
-    if (known.has(JSON.stringify(command))) return;
-    const reason = checkCommand(state, command);
-    if (!reason || !SILENT.has(reason)) out.push({ id, label, pos, command, reason });
-  };
-  extras(state, me, add);
-  return out;
-}
-
-/** Gestes de la V3 que `interactionsOf` ne donne pas encore. S'ils y sont, `known` les écarte. */
-function extras(state: GameState, me: Unit, add: (id: string, label: string, pos: Vec2, command: Command) => void): void {
-  const { map } = store.api;
-  const { active } = state.homes;
-  if (active?.enteredBy) {
-    const plan = interiorOf(map, active.homeId);
-    for (const f of plan?.furniture ?? []) {
-      if (f.loot && rectDistance(me.pos, f.rect) <= REACH && !active.searches.some((s) => s.index === f.index && s.opened)) {
-        add(`fouille:${f.index}`, LOOT_NAMES[f.loot], { x: f.rect.cx + f.rect.w / 2, z: f.rect.cz + f.rect.d / 2 }, { type: 'search_furniture', index: f.index });
-      }
-    }
-    if (active.alarm === 'armee') add('alarme', 'Couper l\'alarme', me.pos, { type: 'cut_alarm' });
-  } else {
-    for (const h of map.homes) {
-      const door = distance(h.doorOutside, me.pos), pane = distance(h.windowOutside, me.pos);
-      if (door > HOMES.scout.range && pane > HOMES.scout.range) continue;
-      for (const way of ENTRY_WAYS) {
-        const at = way === 'fenetre' ? h.windowOutside : h.doorOutside;
-        if ((way === 'fenetre' ? pane : door) > REACH || (way === 'cle' && !state.player.keys.includes(h.id))) continue;
-        add(`maison:${h.id}:${way}`, WAY_NAMES[way], at, { type: 'enter_home', homeId: h.id, way });
-      }
-      if (door <= REACH * 2 && state.homes.scoutingId !== h.id && state.homes.list[h.id]!.scouted < 1) add(`observer:${h.id}`, 'Observer la maison', h.doorOutside, { type: 'scout_home', homeId: h.id });
-    }
-  }
-  // Les corps.
-  if (state.player.bodyId !== null) add('corps:poser', 'Poser le corps', me.pos, { type: 'drop_body' });
-  for (const v of state.traffic.vehicles) {
-    if (v.role === 'equipe' && distance(v.pos, me.pos) < 5) add(`coffre:${v.id}`, state.player.bodyId !== null ? 'Mettre le corps dans le coffre' : 'Sortir le corps du coffre', v.pos, { type: 'trunk_body', vehicleId: v.id });
-  }
-  for (const b of state.npc.bodies) if (b.vehicleId === null && distance(b.pos, me.pos) <= REACH) add(`corps:${b.id}`, `Porter ${b.name}`, b.pos, { type: 'carry_body', bodyId: b.id });
-  // Quelqu'un tenu en respect : ce qu'on exige de lui.
-  const held = state.player.intent.aiming ? aimedCivil(state) : null;
-  if (held) {
-    for (const what of ['argent', 'coffre', 'silence', 'partir'] as const) add(`exiger:${held.key}:${what}`, DEMANDS[what], held.pos, { type: 'demand', target: held.target, what });
-  }
-}
-export const DEMANDS = { argent: 'Exiger son argent', coffre: 'Lui faire ouvrir le coffre', silence: 'Exiger le silence', partir: 'Le laisser partir' } as const;
-
-function aimedCivil(state: GameState): { key: string; pos: Vec2; target: { unitId: EntityId } | { walkerId: EntityId } } | null {
-  const me = state.mission!.units.find((u) => u.manId === state.player.man.id)!;
-  const aim = playerAim(state);
-  if (aim?.target?.faction === 'civil') return { key: `u${aim.target.id}`, pos: aim.target.pos, target: { unitId: aim.target.id } };
-  const walker = aim?.walkerId != null && state.crowd.walkers.find((w) => w.id === aim.walkerId);
-  if (!walker || distance(walker.pos, me.pos) > NPC.demand.range) return null;
-  return { key: `w${walker.id}`, pos: walker.pos, target: { walkerId: walker.id } };
+  return rankOffers(state, out);
 }
 
 /** Policier assez près pour se rendre, quand on est recherché. */

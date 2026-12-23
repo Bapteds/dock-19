@@ -11,7 +11,7 @@ function floorStep(s: Sketch, weight: number): void {
   s.noise({ at: around(0.045, 0.2), gain: 0.16, attack: 0.008, decay: 0.012, filter: 'bp', from: around(1700, 0.2), q: 0.8 });
 }
 /** Battant qui tourne : le bois frotte par à-coups. */
-function creak(s: Sketch, at: number, f: number, seconds: number, gain: number): void {
+export function creak(s: Sketch, at: number, f: number, seconds: number, gain: number): void {
   const steps = Math.max(3, Math.round(seconds / 0.035));
   for (let i = 0; i < steps; i++) {
     s.noise({ at: at + i * 0.035 + rand(0, 0.01), gain: gain * rand(0.4, 1), attack: 0.006, decay: 0.012, filter: 'bp', from: f * (1 + (0.35 * i) / steps), q: 9 });

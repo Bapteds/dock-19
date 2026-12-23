@@ -15,7 +15,10 @@ const V3_PANELS = new Set<PanelId>(['biens', 'argent']);
 /** Dans l'ordre des touches 1 à 7. */
 export const panels = (): PanelId[] => (v3Open(store.api.map) ? PANELS : PANELS.filter((id) => !V3_PANELS.has(id)));
 
-export interface Toast { id: number; text: string; tone: 'info' | 'bon' | 'mauvais' }
+/** Bourse qui reçoit l'argent : sa couleur. Ambre pour le sale, vert pâle pour le propre. */
+export type PurseTone = 'sale' | 'propre';
+/** `purse` : couleur des sommes du texte quand le reste garde celle du message. */
+export interface Toast { id: number; text: string; tone: 'info' | 'bon' | 'mauvais' | PurseTone; purse?: PurseTone }
 /** 3 : vie d'un homme, fin d'une action, police. 2 : tournant du combat. 1 : le reste. */
 export type Rank = 1 | 2 | 3;
 export interface Announce { id: number; title: string; detail: string; tone: 'neutre' | 'gang' | 'police' | 'equipe' | 'accent'; rank: Rank; born: number }
@@ -119,11 +122,11 @@ class Store {
     this.notify();
   }
 
-  toast(text: string, tone: Toast['tone'] = 'info'): void {
+  toast(text: string, tone: Toast['tone'] = 'info', purse?: PurseTone): void {
     const same = this.local.toasts.find((t) => t.text === text);
     if (same) return;
     const id = ++this.serial;
-    this.set({ toasts: [...this.local.toasts.slice(-3), { id, text, tone }] });
+    this.set({ toasts: [...this.local.toasts.slice(-3), { id, text, tone, purse }] });
     setTimeout(() => this.set({ toasts: this.local.toasts.filter((t) => t.id !== id) }), tone === 'info' ? 3800 : 5500);
   }
   /**

@@ -27,6 +27,7 @@ export { sentenceOf } from './arrest';
 export { addGood, bagRoom, bagSize, dropKey, giveKey, giveSupply, hasSupply, takeGoods } from './bag';
 export { createPredictor, type Predictor } from './predict';
 export { interactionsOf } from './interactions';
+export { TIER, homeLookedAt, mainOffer, rankOffers, underThreat, type Rankable, type Ranked } from './rank';
 export type { DirectAim } from '../combat/direct';
 
 // Réglages techniques, sans effet sur l'équilibrage.

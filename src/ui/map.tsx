@@ -83,6 +83,8 @@ type Shape = 'rond' | 'triangle' | 'carre' | 'auto' | 'barre' | 'losange' | 'ico
 interface Blip {
   pos: Vec2; shape: Shape; color: string; label: string;
   icon?: IconId; text?: string; heading?: number; alpha?: number; size?: number; hollow?: boolean;
+  /** Le tour seul : ce qui est dessiné dessous reste lisible. */
+  ring?: boolean;
   /** Part du temps restant, en arc. */
   ratio?: number;
   /** Hors de la mini-carte : reste collé au bord. */
@@ -116,7 +118,7 @@ function blips(s: GameState): Blip[] {
   // Cibles possibles de l'équipe en préparation : dessous, pour laisser lire l'icône du lieu.
   if (store.local.mapOpen) for (const t of draftTargets(s)) {
     const pos = targetPos(t);
-    if (pos) out.push({ pos, shape: 'rond', color: C.coup, hollow: true, size: 1.5, bigOnly: true, label: `Choisir : ${targetName(map, t)}` });
+    if (pos) out.push({ pos, shape: 'rond', color: C.coup, hollow: true, ring: t.type === 'rue', size: t.type === 'rue' ? 2 : 1.5, bigOnly: true, label: `Choisir : ${targetName(map, t)}` });
   }
   // Lieux.
   for (const id of map.streetIds) {
@@ -289,7 +291,7 @@ function mark(g: CanvasRenderingContext2D, b: Blip, x: number, y: number, u: num
   };
   const dot = (radius: number) => { g.beginPath(); g.arc(0, 0, radius, 0, Math.PI * 2); };
   switch (b.shape) {
-    case 'rond': dot(r); g.stroke(); g.fill(); break;
+    case 'rond': dot(r); g.stroke(); if (!b.ring) g.fill(); break;
     case 'triangle': trace([0, -1.05], [1, 0.8], [-1, 0.8]); break;
     case 'carre': trace([-0.85, -0.85], [0.85, -0.85], [0.85, 0.85], [-0.85, 0.85]); break;
     case 'losange': trace([0, -1.35], [1.2, 0], [0, 1.35], [-1.2, 0]); break;
@@ -534,8 +536,12 @@ const LEGEND: { shape: Shape; color: string; name: string; icon?: IconId; hollow
   { shape: 'triangle', color: C.gang, name: 'Ennemi vu' }, { shape: 'carre', color: C.police, name: 'Police vue' },
   { shape: 'losange', color: C.coup, name: 'Gros coup' }, { shape: 'alerte', color: C.accent, name: 'Événement' },
   { shape: 'icone', icon: 'planque', color: C.equipe, name: 'Planque, relais' }, { shape: 'icone', icon: 'argent', color: '#a3abb8', name: 'Commerçant' },
-  { shape: 'icone', icon: 'main', color: C.accent, name: 'Receleur' }, { shape: 'rond', color: C.accent, name: 'Bien à vendre', hollow: true },
+  { shape: 'icone', icon: 'main', color: C.accent, name: 'Receleur' }, { shape: 'icone', icon: SERVICE_ICONS.boutique, color: C.accent, name: 'Boutique' },
+  { shape: 'icone', icon: SERVICE_ICONS.hopital, color: C.accent, name: 'Hôpital' }, { shape: 'icone', icon: SERVICE_ICONS.avocat, color: C.accent, name: 'Avocat' },
+  { shape: 'icone', icon: SERVICE_ICONS.concessionnaire, color: C.accent, name: 'Concessionnaire' }, { shape: 'rond', color: C.accent, name: 'Bien à vendre', hollow: true },
 ];
+/** La ville d'avant la V3 n'a ni services ni biens. */
+const V2_LEGEND = 8;
 function Symbol({ item }: { item: (typeof LEGEND)[number] }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
@@ -588,7 +594,7 @@ function BigMapBody() {
             );
           })}
           <News />
-          <ul class="legende">{LEGEND.slice(0, open ? undefined : -2).map((l) => <li key={l.name}><Symbol item={l} />{l.name}</li>)}</ul>
+          <ul class="legende">{LEGEND.slice(0, open ? undefined : V2_LEGEND).map((l) => <li key={l.name}><Symbol item={l} />{l.name}</li>)}</ul>
           </>}</div>
         </aside>
       </section>

@@ -6,6 +6,7 @@ import { interiorOf, needleAt } from '../core/world';
 import type { GameState, LockTest, Unit } from '../core/types';
 import { GOODS } from '../data';
 import { doing } from './combat';
+import { mustLeave } from './blame';
 import { hero, others, proposal } from './direct';
 import { placesText } from './bag';
 import { keyLabel } from './keyboard';
@@ -43,7 +44,9 @@ function task(s: GameState, u: Unit): string | null {
   const { active } = s.homes, t = active?.task;
   if (!active || t?.unitId !== u.id || active.lock) return null;
   const loot = t.kind === 'fouille' ? interiorOf(store.api.map, active.homeId)?.furniture.find((f) => f.index === t.index)?.loot : null;
-  return t.kind === 'fouille' && t.index < 0 ? 'Couper l\'alarme' : t.kind === 'fouille' ? (loot ? LOOT_NAMES[loot] : 'Fouiller') : WAY_NAMES.force.replace('Forcer', 'Ouvrir');
+  // Déjà entré : la même tâche le fait ressortir, toujours par la fenêtre.
+  if (t.kind === 'entree') return active.enteredBy !== null ? 'Sortir par la fenêtre' : active.memo.entree === 'fenetre' ? WAY_NAMES.fenetre : WAY_NAMES.force.replace('Forcer', 'Ouvrir');
+  return t.index < 0 ? 'Couper l\'alarme' : loot ? LOOT_NAMES[loot] : 'Fouiller';
 }
 const SHOWN = 2;
 function Act() {
@@ -51,7 +54,7 @@ function Act() {
     const u = hero(s);
     if (!u) return '';
     const p = proposal(s), t = task(s, u);
-    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), u.order?.type, doing(u), progress(u) !== null, t, s.homes.active?.lock !== null, canSurrender(s), s.player.memo.rendu === true].join('|');
+    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), u.order?.type, doing(u), progress(u) !== null, t, s.homes.active?.lock !== null, canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true].join('|');
   });
   const s = store.api.getState()!, u = hero(s);
   if (!u || !isActive(u) || s.homes.active?.lock) return null;
@@ -61,16 +64,18 @@ function Act() {
   if (now) return <p class="invite">{agir}<b>{now}</b><small>arrêter</small></p>;
   if (u.order && progress(u) !== null) return <p class="invite"><b>{doing(u)}</b></p>;
   const give = canSurrender(s) && <p class="invite autre"><kbd>{keyLabel('rendre')}</kbd><span>Te rendre</span></p>;
-  if (u.vehicleId !== null) return slow(s, u) ? <><p class="invite">{agir}<b>Descendre</b></p>{give}</> : null;
+  // Prend la place des autres choix : rien de plus à l'écran. Pendant la prise il doit tenir : on le prévient sans le renvoyer.
+  const leave = mustLeave(s) && <p class="invite somme"><b>{s.mission?.kind === 'prise' ? 'Il va frapper' : 'Éloigne-toi, ou il frappe'}</b></p>;
+  if (u.vehicleId !== null) return leave || slow(s, u) ? <>{leave}{slow(s, u) && <p class="invite">{agir}<b>Descendre</b></p>}{give}</> : null;
   const p = proposal(s);
-  if (!p) return give || null;
   // Le contenu d'un meuble a déjà sa liste.
   // Deux meubles pareils : une seule fois le mot.
-  const more = [...new Set(others(s).filter((o) => !(p.id.startsWith('prendre:') && o.id.startsWith('prendre:'))).map((o) => o.label))].filter((l) => l !== p.label);
+  const more = [...new Set(others(s).filter((o) => !(p?.id.startsWith('prendre:') && o.id.startsWith('prendre:'))).map((o) => o.label))].filter((l) => l !== p?.label);
   return (
     <>
-      <p class={`invite ${p.reason ? 'refus' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{p.reason && <small>{REASONS[p.reason]}</small>}</p>
-      {more.length > 0 && <p class="invite autre"><kbd>{keyLabel('autre')}</kbd><span>{more.slice(0, SHOWN).join(', ')}{more.length > SHOWN && '…'}</span></p>}
+      {leave}
+      {p && <p class={`invite ${p.reason ? 'refus' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{p.reason && <small>{REASONS[p.reason]}</small>}</p>}
+      {!leave && more.length > 0 && <p class="invite autre"><kbd>{keyLabel('autre')}</kbd><span>{more.slice(0, SHOWN).join(', ')}{more.length > SHOWN && '…'}</span></p>}
       {give}
     </>
   );

@@ -6,10 +6,12 @@ import { cellCenter, clamp, distance, isActive, toCell } from '../query';
 import type { EntityId, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { isWalkable, removeProps } from '../world';
 import { emptyVehicle, freeUnder } from './boarding';
-import { BARRIER, driverOf, isBought, isParked, shapeOf, specOf, spillTrunk, toLocal, unitIn, vm } from './common';
+import { BARRIER, driverOf, gaveUp, isBought, isParked, shapeOf, specOf, spillTrunk, toLocal, unitIn, vm } from './common';
 import { startle } from './flow';
 
 const D = TRAFFIC.damage, R = TRAFFIC.runOver;
+/** Allure de celui qui s'écarte d'une voiture au pas, en m/s. */
+const NUDGE = 3;
 
 /** Balle, choc ou explosion. `attackerId` null : accident. */
 export function damageVehicle(ctx: SimContext, v: Vehicle, amount: number, attackerId: EntityId | null): void {
@@ -116,6 +118,16 @@ function dodges(ctx: SimContext, id: EntityId, v: Vehicle): boolean {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296 < R.civilianDodgeChance;
 }
 
+/** Au pas, devant le capot : on s'écarte, sans mal. */
+export function nudge(ctx: SimContext, v: Vehicle): void {
+  const { w, l } = shapeOf(v.model), step = NUDGE * ctx.dt;
+  for (const u of ctx.state.mission?.units ?? []) {
+    if (!isActive(u) || u.vehicleId !== null || Math.abs(u.pos.x - v.pos.x) > l || Math.abs(u.pos.z - v.pos.z) > l) continue;
+    const q = toLocal(v, u.pos), side = Math.sign(q.side) || 1;
+    if (q.along > 0 && q.along < l / 2 + 0.6 && Math.abs(q.side) < w / 2 + 0.3) shove(ctx, u, Math.cos(v.heading) * side * step, -Math.sin(v.heading) * side * step);
+  }
+}
+
 /** Devant les roues d'une voiture qui roule : renversé, ou il saute de côté. */
 export function runOver(ctx: SimContext, v: Vehicle): void {
   const m = ctx.state.mission;
@@ -132,9 +144,9 @@ export function runOver(ctx: SimContext, v: Vehicle): void {
   for (const u of [...m.units]) {
     if (!isActive(u) || u.vehicleId !== null || Math.abs(u.pos.x - v.pos.x) > l || Math.abs(u.pos.z - v.pos.z) > l || !inFront(u.pos)) continue;
     const side = Math.sign(toLocal(v, u.pos).side) || 1;
-    const friend = driver?.faction === u.faction && u.faction !== 'gang';
+    const friend = (driver?.faction === u.faction && u.faction !== 'gang') || gaveUp(ctx, u);
     const fresh = u.memo.roueDe !== v.id || ctx.state.time.now - Number(u.memo.roueA) > 2;
-    // Les siens s'écartent toujours.
+    // Les siens s'écartent toujours, et on épargne le personnage qui se rend.
     if (friend || (u.faction === 'civil' && fresh && dodges(ctx, u.id, v))) {
       shove(ctx, u, Math.cos(v.heading) * side * 0.5, -Math.sin(v.heading) * side * 0.5);
       continue;

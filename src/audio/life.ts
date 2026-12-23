@@ -8,6 +8,8 @@ import type { Space } from './space';
 
 const VOICE_RANGE = 34;
 const SAME_VOICE_GAP = 1.6;
+/** Durée de `porte_habitant`. */
+const DOOR_FIRST = 1.4;
 /** Un ordre d'équipe se reconnaît à sa hauteur. */
 const ORDER_PITCH: Record<SquadOrderId, number> = { suivre: 1, tenir: 0.79, attaquer: 1.26, repli: 0.63 };
 const STAGES: readonly FinanceState['stage'][] = ['calme', 'controle', 'gel', 'saisie'];
@@ -39,11 +41,13 @@ export class LifeSounds {
     if (e.mode === 'alerte') this.alerted.add(e.unitId);
     else this.alerted.delete(e.unitId);
     if (this.space.distance(e.pos) > VOICE_RANGE) return;
+    // Il rentre et trouve la porte ouverte : on entend d'abord la porte, puis sa question.
+    const wait = batch.some((o) => o.type === 'noise_made' && o.cause === 'porte' && o.unitId === e.unitId) ? DOOR_FIRST : 0;
     // Obéir ou faire semblant : même son, sinon l'oreille trahirait le malin.
     const yields = e.reaction === 'obeir' || e.reaction === 'faire_semblant';
     // Une arme pointée : le joueur sait pourquoi. Sinon il vient d'être repéré, et doit l'entendre.
     if (e.mode === 'alerte' && fresh && !yields && e.cause !== null && e.cause !== 'arme') this.engine.alert('repere');
-    else if (e.mode === 'mefiant') this.engine.play('mefiance');
+    else if (e.mode === 'mefiant') this.engine.play('mefiance', { delay: wait });
 
     // Il crie déjà : `noise_made` s'en charge.
     if (batch.some((o) => o.type === 'noise_made' && o.cause === 'cri' && o.unitId === e.unitId)) return;
@@ -58,7 +62,7 @@ export class LifeSounds {
     const unit = unitById(state, e.unitId);
     // Chacun garde sa hauteur.
     const pitch = (unit && isWoman(unit.model) ? 1.42 : 1) * (1 + ((e.unitId * 7) % 5 - 2) * 0.03);
-    this.at(sound, e.pos, { pitch, delay: 0.08, gain: 1 - 0.5 * battle }, 12);
+    this.at(sound, e.pos, { pitch, delay: 0.08 + wait, gain: 1 - 0.5 * battle }, 12);
   }
 
   private onStatus(e: EventOf<'player_status'>, batch: readonly GameEvent[]): void {

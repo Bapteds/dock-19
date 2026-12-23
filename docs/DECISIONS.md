@@ -159,3 +159,15 @@
 - Devant un bien à vendre, E propose d'abord de crocheter, puis la fiche du bien. Devant un bien à soi, le bien passe en premier.
 - Pendant l'observation, une étiquette au-dessus de la maison dit ce qu'on sait. L'icône d'appel d'un habitant se voit à travers les murs à moins de 20 m : sinon la police arrivait sans explication.
 - Le rythme de la ville est dans `city.json`.
+
+## V3, vague 5
+- Un civil qui se bat s'arrête après 3 ou 4 coups si le chef ne se défend pas. Le document ne prévoyait pas de fin de bagarre. Viser ou suivre compte comme se défendre.
+- On peut fuir par la fenêtre même entré par la porte. Aucun habitant ni policier n'y passe.
+- Un garde somme 5 s un chef sans arme, puis frappe, puis tire. S'il est armé, rien ne change.
+- Garnison et renforts sortent hors de vue, à plus de 21 m de l'équipe.
+- Aucune voiture ne blesse un chef qui se rend, et le gang cesse le feu tant qu'il se rend.
+- La rue des Acacias reste facile avec deux hommes (94 % en simulation, 70 % visés) : c'est la première rue, et la durcir durcissait aussi les missions du menu. Le Moulin prend le relais (16 % seul, 70 % à trois hommes).
+- Gains de fin de partie : 29 % d'écart entre activités au lieu de 25 % visés, accepté.
+- Hors combat, « Prendre » passe avant « Sortir par la fenêtre » devant un meuble ouvert. 8 meubles sur 292, collés à une fenêtre, se fouillent par T.
+- La taille d'interface « grande » peut dépasser 5 % de l'écran : c'est le choix du joueur.
+- Laissé : voitures parfois bloquées derrière une épave en balade V2 (défaut ancien), prix de l'avocat fixe quel que soit le rang, commerçant immobile pendant une menace, calcul de la part sale au retour d'absence fait par l'interface.

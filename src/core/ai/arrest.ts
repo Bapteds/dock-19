@@ -233,12 +233,31 @@ export function thinkArrest(b: Brain, u: AiUnit): void {
 }
 
 /**
+ * Il s'est rendu : il est à la police, `player` ne le permet que si elle est là. Le gang autour ne tire plus, ni sur lui, ni
+ * sur les agents qui viennent le prendre : une balle perdue le tuerait. Un geste de sa part efface `rendu` et tout recommence. Les bagarres entre gangs, elles, continuent.
+ */
+export function standsDown(b: Brain, u: AiUnit): boolean {
+  return b.boss !== null && surrendered(b.ctx.state) && u.faction === 'gang' && !b.feuds.has(u.id) && distance(u.pos, b.boss.pos) <= COMBAT.vision.range;
+}
+function letGo(b: Brain, u: AiUnit): void {
+  const { ai } = u;
+  if (ai.mode === 'fuite') return;
+  ai.lastSeen = null;
+  setPoint(u, 'rival', null);
+  ai.memo.repere = ai.memo.alerteA = ai.memo.voit = null;
+  const o = u.order?.type;
+  if (ai.mode === 'combat' || o === 'tirer' || o === 'supprimer' || o === 'lancer') hold(b, u);
+  if (ai.mode === 'combat') { ai.mode = 'mefiant'; setTask(u, null); }
+}
+
+/**
  * À chaque pas, après les décisions : personne ne tire sur un homme désarmé. `combat` choisit seul sa cible quand un agent
  * n'a pas d'ordre précis : on lui en donne un sur un compagnon armé, sinon il baisse son arme.
  */
 export function restrain(b: Brain): void {
   const { boss } = b;
   if (!boss || !b.yields) return;
+  for (const u of b.units) if (standsDown(b, u)) letGo(b, u);
   for (const u of b.units) {
     if (u.faction !== 'police') continue;
     const o = u.order;

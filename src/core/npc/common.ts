@@ -102,8 +102,15 @@ export function temperOf({ ctx }: Scene, u: Unit): TemperId {
   if (u.ai) u.ai.memo.caractere = temper;
   return temper;
 }
-/** Seule porte de sortie vers le joueur : chaque changement dit ce qu'il fait et pourquoi. */
-export function setMode(s: Scene, mind: Mind, u: Unit, mode: MindMode, reaction: Reaction | null, cause: NoticeCause | null): void {
+/** Répliques de `barks` qui ne sont pas une cause d'alerte. */
+export type Saying = 'renonce' | 'sommation';
+/**
+ * Seule porte de sortie vers le joueur : chaque changement dit ce qu'il fait et pourquoi. `saying` remplace la réplique de la
+ * cause dans l'événement seulement : `mind.cause` garde la vraie raison.
+ */
+export function setMode(
+  s: Scene, mind: Mind, u: Unit, mode: MindMode, reaction: Reaction | null, cause: NoticeCause | null, saying: Saying | null = null,
+): void {
   if (mind.mode === mode && mind.reaction === reaction) return;
   mind.mode = mode;
   mind.reaction = reaction;
@@ -111,7 +118,7 @@ export function setMode(s: Scene, mind: Mind, u: Unit, mode: MindMode, reaction:
   if (mode !== 'calme') mind.asleep = false;
   mind.memo.depuis = s.now;
   if (u.ai) u.ai.mode = mode === 'calme' ? 'calme' : mode === 'mefiant' ? 'mefiant' : reaction === 'se_battre' ? 'combat' : 'panique';
-  s.ctx.emit({ type: 'mind_changed', unitId: u.id, pos: { ...u.pos }, mode, reaction, cause: mind.cause });
+  s.ctx.emit({ type: 'mind_changed', unitId: u.id, pos: { ...u.pos }, mode, reaction, cause: saying ?? mind.cause });
 }
 
 /** Vrai si l'ordre est accepté. */

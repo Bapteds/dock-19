@@ -1,7 +1,7 @@
 /** Formes, mémoire et collisions des véhicules. Tout le reste du dossier s'appuie dessus. Propriétaire : dev-combat. */
 import { ASSETS, VEHICLES, type VehicleData } from '../../data';
 import { placeBody } from '../npc';
-import type { EntityId, MapDef, MissionState, SimContext, Unit, Vec2, Vehicle, VehicleId } from '../types';
+import { PLAYER_ID, type EntityId, type MapDef, type MissionState, type SimContext, type Unit, type Vec2, type Vehicle, type VehicleId } from '../types';
 import { isWalkable } from '../world';
 
 /** Une forme = des cercles alignés d'un pare-chocs à l'autre. */
@@ -46,6 +46,8 @@ export interface VehicleMemo {
   /** Dépassement d'un obstacle : fin, en mètres sur la voie. */
   depasse?: number;
   peur?: number;
+  /** Trop longtemps retenu par quelqu'un : il avance au pas jusqu'à cet instant, on s'écarte devant lui. */
+  pousse?: number;
   /** Police : à l'arrêt sans raison depuis cet instant. */
   arret?: number;
   /** Il s'arrête puis abandonne la voiture. */
@@ -109,6 +111,8 @@ export function driverOf(ctx: { state: SimContext['state'] }, v: Vehicle): Unit 
   const u = unitIn(ctx.state.mission, v.seats[0]);
   return u && u.life === 'actif' ? u : null;
 }
+/** Le personnage, mains levées : `player` pose et efface `memo.rendu`. Plus aucune voiture ne lui fait de mal. */
+export const gaveUp = (ctx: SimContext, u: Unit): boolean => u.manId === PLAYER_ID && ctx.state.player.memo.rendu === true;
 export function hasCrew(v: Vehicle): boolean {
   for (const id of v.seats) if (id !== null) return true;
   return false;

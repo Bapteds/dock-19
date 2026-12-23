@@ -13,7 +13,8 @@ import type {
 import { CITY } from '../city';
 import { isTargeted } from '../remote';
 import {
-  alarmBox, canReach, homeDef, inView, isInside, leaveHome, noteTaken, shell, startCut, startEntry, startSearch, stepActive, stepScouting, tryLock,
+  alarmBox, canReach, canReachWindow, homeDef, inView, isInside, leaveHome, noteTaken, shell, startCut, startEntry, startSearch, startWindowExit,
+  stepActive, stepScouting, tryLock, windowSill,
 } from './active';
 import { isOpenShop, isOwned } from './facts';
 import { layoutOf } from './interior';
@@ -79,6 +80,20 @@ function checkEntry(state: GameState, homeId: string, way: EntryWay): RejectReas
   return null;
 }
 
+/** `enter_home` par la fenêtre, demandé de l'intérieur de la même maison : il en sort. */
+const isWindowExit = (state: GameState, homeId: string, way: EntryWay): boolean => {
+  const { active } = state.homes, home = homeDef(homeId), unit = playerUnit(state);
+  return way === 'fenetre' && !!home && !!unit && active?.homeId === homeId && active.enteredBy !== null && isInside(home, unit.pos);
+};
+function checkWindowExit(state: GameState): RejectReason | null {
+  const reason = checkInside(state), { active } = state.homes;
+  if (reason) return reason;
+  // Entré par elle, elle est grande ouverte : il passe en marchant.
+  if (active!.enteredBy === 'fenetre') return 'inutile';
+  if (busy(active)) return 'deja_fait';
+  return canReachWindow(state, playerUnit(state)!, homeDef(active!.homeId)!, REACH) ? null : 'hors_de_portee';
+}
+
 /** Pourquoi il ne peut rien faire dans la maison ouverte. */
 function checkInside(state: GameState): RejectReason | null {
   const { active } = state.homes, home = homeDef(active?.homeId ?? null);
@@ -103,7 +118,7 @@ export function checkHomeCommand(state: GameState, c: HomeCommand): RejectReason
       return rectDistance(unit.pos, shell(home)) <= HOMES.scout.range && inView(state, unit, home) ? null : 'hors_de_portee';
     }
     case 'enter_home':
-      return checkEntry(state, c.homeId, c.way);
+      return isWindowExit(state, c.homeId, c.way) ? checkWindowExit(state) : checkEntry(state, c.homeId, c.way);
     case 'lock_try':
       return active?.lock ? null : 'inutile';
     case 'stop_task':
@@ -144,7 +159,10 @@ export function applyHomeCommand(ctx: SimContext, c: HomeCommand): RejectReason 
   const home = homeDef(c.type === 'enter_home' ? c.homeId : active?.homeId ?? null);
   switch (c.type) {
     case 'scout_home': homes.scoutingId = c.homeId; break;
-    case 'enter_home': startEntry(ctx, home!, c.way, unit); break;
+    case 'enter_home':
+      if (isWindowExit(state, c.homeId, c.way)) startWindowExit(ctx, active!, unit);
+      else startEntry(ctx, home!, c.way, unit);
+      break;
     case 'lock_try': tryLock(ctx, active!, home!, unit, needleAt(active!.lock!, state.time.now)); break;
     case 'stop_task': active!.lock = active!.task = null; break;
     case 'cut_alarm': startCut(ctx, active!, unit); break;
@@ -188,6 +206,9 @@ export function homeInteractions(state: GameState): Interaction[] {
       else for (const g of search.goods) add(`objet:${g.id}`, `Prendre : ${GOODS[g.kind].name}`, at, { type: 'take_good', index: f.index, goodId: g.id });
     }
     if (active.alarm === 'armee' && distance(unit.pos, alarmBox(current)) <= REACH) add(`maison:${current.id}:alarme`, "Couper l'alarme", alarmBox(current), { type: 'cut_alarm' });
+    if (active.enteredBy !== 'fenetre' && canReachWindow(state, unit, current, REACH)) {
+      add(`maison:${current.id}:sortie_fenetre`, 'Sortir par la fenêtre', windowSill(current), { type: 'enter_home', homeId: current.id, way: 'fenetre' });
+    }
     const radio = radioSpot(current);
     if (radio && canReach(state, unit, radio.rect, REACH)) {
       add(`maison:${current.id}:radio`, active.radio ? 'Éteindre la radio' : 'Allumer la radio', rectCenter(radio.rect), { type: 'toggle_radio' });

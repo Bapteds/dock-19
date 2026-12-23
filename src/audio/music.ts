@@ -29,6 +29,8 @@ const pick = <T>(list: readonly T[]): T => list[Math.floor(Math.random() * list.
 export class Music {
   /** 0 = planque, 1 = fusillade avec la police. */
   tension = 0;
+  /** Le chef est blessé : son battement remplace celui de la musique. */
+  hush = false;
   private next = 0;
   private step = 0;
   private bar = 0;
@@ -104,7 +106,7 @@ export class Music {
 
     // Battement, puis pulsation.
     const beat = Math.max(0, Math.min(1, (tension - 0.22) / 0.3));
-    if (beat > 0 && (step === 0 || step === 3 || (tension > 0.7 && step === 8))) {
+    if (beat > 0 && !this.hush && (step === 0 || step === 3 || (tension > 0.7 && step === 8))) {
       engine.note('coeur', 38, t, beat * (step === 3 ? 0.26 : 0.42), 0, 2000);
     }
     const drive = Math.max(0, Math.min(1, (tension - 0.45) / 0.25));

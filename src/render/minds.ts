@@ -10,14 +10,14 @@ import type { CellRect, EntityId, GameEvent, MapDef, Mind, Unit, Vec2 } from '..
 import { inRect, rectCenter } from '../core/query';
 import { NPC } from '../data';
 import { InstanceBuffer } from './instances';
-import { SHAPE, type Marks, type Rgb } from './marks';
+import { FOE, SHAPE, type Marks, type Rgb } from './marks';
 import { COMMON_GLSL, U } from './shared';
 
 const CALM: Rgb = [0.62, 0.74, 0.9], WARY: Rgb = [1, 0.66, 0.16], ALERT: Rgb = [1, 0.2, 0.13], YIELD: Rgb = [0.8, 0.86, 0.9], SLEEP: Rgb = [0.5, 0.62, 0.82];
 const COLOR: Record<Mind['mode'], Rgb> = { calme: CALM, mefiant: WARY, alerte: ALERT };
 
 /** Dessins de l'atlas, dans l'ordre des cases. */
-const GLYPHS = ['doute', 'alerte', 'dort', 'appelle', 'obeit', 'frappe', 'fuit', 'cache', 'maison'] as const;
+const GLYPHS = ['doute', 'alerte', 'dort', 'appelle', 'obeit', 'frappe', 'fuit', 'cache', 'maison', 'habitant', 'alarme'] as const;
 type Glyph = (typeof GLYPHS)[number];
 const CELL = 64;
 
@@ -38,6 +38,8 @@ function atlas(): CanvasTexture {
     frappe: lines([16, 16, 48, 48], [48, 16, 16, 48]),
     fuit: lines([16, 16, 32, 32, 16, 48], [34, 16, 50, 32, 34, 48]),
     maison: lines([12, 32, 32, 13, 52, 32], [19, 29, 19, 51, 45, 51, 45, 29], [32, 51, 32, 40]),
+    habitant: () => { c.beginPath(); c.arc(32, 21, 9, 0, 7); c.stroke(); c.beginPath(); c.arc(32, 54, 17, Math.PI, 0); c.closePath(); c.stroke(); c.fillStyle = c.strokeStyle; c.fill(); },
+    alarme: () => { c.beginPath(); c.moveTo(14, 44); c.quadraticCurveTo(20, 38, 20, 28); c.arc(32, 26, 12, Math.PI, 0); c.quadraticCurveTo(44, 38, 50, 44); c.closePath(); c.stroke(); lines([32, 53, 32, 53.1])(); },
     cache: () => { c.beginPath(); c.ellipse(32, 32, 20, 12, 0, 0, 7); c.stroke(); lines([32, 32, 32, 32.1], [16, 50, 48, 14])(); },
   };
   GLYPHS.forEach((id, i) => {
@@ -57,9 +59,11 @@ function atlas(): CanvasTexture {
 const CONES = 10, RAYS = 44, STEP = 0.25;
 /** Un champ de vision ne se montre que près du personnage. */
 const NEAR = 20;
+/** Distance où un bagarreur n'a plus de cône. */
+const BRAWL = 5;
 const NOISE_TIME = 0.75;
 
-interface Noise { x: number; z: number; radius: number; t: number; color: Rgb; strong: number }
+interface Noise { x: number; z: number; radius: number; t: number; color: Rgb; strong: number; /** Bruit d'un habitant, tracé par-dessus les murs. */ through: 'pas' | 'porte' | null }
 
 export class Minds {
   readonly group = new Group();
@@ -83,8 +87,9 @@ export class Minds {
       // Glyphe au centre ; autour, un arc fin : le doute qui monte ou l'appel qui avance.
       fragmentShader: `uniform sampler2D uAtlas; varying vec2 vQ; varying vec4 vC; varying vec2 vK;
       void main() {
-        vec2 q = vQ / .66 * .5 + .5; vec4 g = vec4(0.);
-        if (q.x > 0. && q.y > 0. && q.x < 1. && q.y < 1.) g = texture2D(uAtlas, vec2((vK.x + q.x) / ${GLYPHS.length}., q.y));
+        // Lu partout puis masqué : dans une branche, le bord de la case prendrait la mauvaise finesse de texture.
+        vec2 q = vQ / .66 * .5 + .5;
+        vec4 g = step(max(abs(q.x - .5), abs(q.y - .5)), .5) * texture2D(uAtlas, vec2((vK.x + q.x) / ${GLYPHS.length}., q.y));
         vec3 col = vC.rgb * g.rgb; float a = g.a, d = length(vQ), w = fwidth(d);
         if (vK.y >= 0.) {
           float band = smoothstep(.09 + w, .09, abs(d - .86)), ink = smoothstep(.045 + w, .045, abs(d - .86));
@@ -124,25 +129,42 @@ export class Minds {
   }
   private extra: number[][] = [];
 
-  clear(): void { this.noises = []; this.pops.clear(); }
+  clear(): void { this.noises = []; this.pops.clear(); this.sides.clear(); }
+
+  /** Côté où l'icône s'écarte du personnage, gardé tant qu'ils sont l'un devant l'autre. */
+  private sides = new Map<EntityId, number>();
+  /** Au contact, l'icône d'un autre tomberait sur la tête du personnage : écart à prendre vers la droite de l'écran, en mètres. */
+  private aside(id: EntityId, x: number, y: number, z: number, hero: Vec2 | null): number {
+    if (!hero) return 0;
+    const px = U.uPx.value, r = this.uRight.value, u = this.uUp.value, dx = x - hero.x, dz = z - hero.z;
+    const across = dx * r.x + dz * r.z, above = dx * u.x + dz * u.z + (y - 1.75) * u.y, close = 1 - Math.abs(above) / (52 * px);
+    if (close <= 0) { this.sides.delete(id); return 0; }
+    const side = Math.abs(across) > 0.15 || !this.sides.has(id) ? (across < 0 ? -1 : 1) : this.sides.get(id)!;
+    this.sides.set(id, side);
+    return side * Math.max(0, 25 * px * Math.min(1, close * 2.5) - side * across);
+  }
 
   react(event: GameEvent, frame: Frame): void {
     if (event.type === 'mind_changed' && event.mode !== 'calme') this.pops.set(event.unitId, 1);
     if (event.type !== 'noise_made' || event.radius < 0.5) return;
     const { state } = frame, unit = state.mission?.units.find((u) => u.id === event.unitId);
     if (event.cause === 'pas') {
-      // Les pas ne se montrent que si quelqu'un peut les entendre.
-      if (unit?.faction !== 'equipe') return;
+      // Quelqu'un qui rentre, qu'on ne voit pas encore : la simulation ne le dit que dans ce cas.
+      if (unit?.faction !== 'equipe') {
+        if (unit && !unit.visible) this.noises.push({ x: event.pos.x, z: event.pos.z, radius: event.radius, t: 0, color: WARY, strong: 0.62, through: 'pas' });
+        return;
+      }
+      // Ses propres pas ne se montrent que si quelqu'un peut les entendre.
       const heard = state.mission!.units.some((u) => state.npc.minds[u.id] && u.life === 'actif' && Math.hypot(u.pos.x - event.pos.x, u.pos.z - event.pos.z) < event.radius + 8);
       if (!heard && !state.homes.active) return;
     }
     if (this.noises.length > 14) this.noises.shift();
     const theirs = event.cause === 'cri' && unit?.faction !== 'equipe';
-    this.noises.push({ x: event.pos.x, z: event.pos.z, radius: event.radius, t: 0, color: theirs ? ALERT : [0.86, 0.84, 0.76], strong: event.cause === 'pas' ? 0.3 : 0.8 });
+    this.noises.push({ x: event.pos.x, z: event.pos.z, radius: event.radius, t: 0, color: theirs ? ALERT : [0.86, 0.84, 0.76], strong: event.cause === 'pas' ? 0.3 : 0.8, through: event.cause === 'porte' && unit && unit.faction !== 'equipe' ? 'porte' : null });
   }
 
   /** `place` : où l'unité est dessinée. `lying` : elle est couchée, l'icône descend. */
-  update(frame: Frame | null, dt: number, right: Vector3, up: Vector3, hero: (Vec2 & { crouch: number }) | null, place: (u: Unit) => { x: number; z: number; heading: number; lying?: unknown }, marks: Marks): void {
+  update(frame: Frame | null, dt: number, right: Vector3, up: Vector3, hero: (Vec2 & { crouch: number }) | null, place: (u: Unit) => { x: number; z: number; heading: number; lying?: unknown }, marks: Marks, over: Marks): void {
     this.uRight.value.copy(right); this.uUp.value.copy(up);
     this.icons.begin();
     for (const e of this.extra) this.icons.push(...e);
@@ -173,10 +195,14 @@ export class Minds {
           const calm = glyph === 'dort' ? 0.55 + 0.25 * Math.sin(U.uTime.value * 1.8 + u.id) : 1;
           // Couché, il a les pieds à son point d'attache et la tête derrière.
           const back = p.lying ? 1.5 : 0;
-          this.icons.push(p.x - Math.sin(p.heading) * back, p.lying ? 1 : u.crouched || glyph === 'cache' ? 1.55 : glyph === 'obeit' ? 2.3 : 2.05, p.z - Math.cos(p.heading) * back, (glyph === 'dort' ? 22 : 26) * (1 + 0.45 * pop * pop), color[0], color[1], color[2], calm, GLYPHS.indexOf(glyph), fill);
+          const x = p.x - Math.sin(p.heading) * back, z = p.z - Math.cos(p.heading) * back, y = p.lying ? 1 : u.crouched || glyph === 'cache' ? 1.55 : glyph === 'obeit' ? 2.3 : glyph === 'frappe' ? 1.88 : 2.05;
+          const off = this.aside(u.id, x, y, z, hero);
+          this.icons.push(x + right.x * off, y, z + right.z * off, (glyph === 'dort' ? 22 : 26) * (1 + 0.45 * pop * pop), color[0], color[1], color[2], calm, GLYPHS.indexOf(glyph), fill);
         }
         const looking = !mind.asleep && mind.reaction !== 'obeir' && mind.reaction !== 'faire_semblant' && mind.reaction !== 'se_cacher';
-        if (looking && cones < CONES && hero && Math.hypot(hero.x - p.x, hero.z - p.z) < NEAR) this.cone(cones++, frame, { x: p.x, z: p.z, heading: u.heading }, home?.interior ?? null, inside, out, COLOR[mind.mode], mind.mode === 'calme' ? 0.55 : 0.9);
+        // Au corps à corps, il ne cherche plus personne : son cône couvrirait le sol où se lisent les coups.
+        const brawl = mind.reaction === 'se_battre' && hero && Math.hypot(hero.x - p.x, hero.z - p.z) < BRAWL;
+        if (looking && !brawl && cones < CONES && hero && Math.hypot(hero.x - p.x, hero.z - p.z) < NEAR) this.cone(cones++, frame, { x: p.x, z: p.z, heading: u.heading }, home?.interior ?? null, inside, out, COLOR[mind.mode], mind.mode === 'calme' ? 0.55 : 0.9);
       }
     }
     this.icons.end();
@@ -188,7 +214,11 @@ export class Minds {
     for (const n of this.noises) {
       n.t += dt / NOISE_TIME;
       const k = 1 - (1 - Math.min(1, n.t)) ** 3, size = n.radius * 2 * (0.25 + 0.75 * k);
-      if (n.t < 1) marks.add(SHAPE.ring, n.x, 0.082, n.z, size, size, 0, n.color, n.strong * (1 - n.t * n.t), 0);
+      if (n.t >= 1) continue;
+      const a = n.strong * (1 - n.t * n.t);
+      (n.through ? over : marks).add(SHAPE.ring, n.x, 0.082, n.z, size, size, 0, n.color, a, 0);
+      // Un pas : une tache à l'endroit du pied, sous un cercle fin. La porte, elle, n'a que son grand cercle.
+      if (n.through === 'pas') over.add(SHAPE.shadow, n.x, 0.083, n.z, 1.1, 1.1, 0, n.color, 0.75 * (1 - n.t));
     }
     if (this.noises.length && this.noises[0].t >= 1) this.noises = this.noises.filter((n) => n.t < 1);
   }
@@ -203,7 +233,7 @@ export class Minds {
     switch (mind.reaction) {
       // Il fait semblant : le joueur voit la même chose, à lui de rester sur ses gardes.
       case 'obeir': case 'faire_semblant': return ['obeit', YIELD, mind.demand ? mind.demand.progress : -1];
-      case 'se_battre': return ['frappe', ALERT, -1];
+      case 'se_battre': return ['frappe', FOE, -1];
       case 'fuir': return ['fuit', ALERT, -1];
       case 'se_cacher': return ['cache', WARY, -1];
       default: return ['alerte', ALERT, -1];

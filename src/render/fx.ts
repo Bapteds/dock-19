@@ -173,6 +173,11 @@ export class Fx {
     this.spawn({ x, y, z, life: 0.09, size: body ? 0.8 : 1.05, r: 4.4, g: body ? 2.6 : 3.3, b: body ? 1.7 : 1.6, kind: 3 });
     if (!body) this.flashes.push({ x, y: y + 0.2, z, c: [1, 0.75, 0.42], power: 2.6, life: 0.07, max: 0.07, range: 6 });
   }
+  /** Coup encaissé par le personnage : un éclat rouge sur lui, plus petit que celui d'un tir. */
+  hurt(x: number, y: number, z: number, power: number): void {
+    this.spawn({ x, y, z, life: 0.16, size: 0.75 + 0.45 * power, r: 3.4, g: 0.22, b: 0.12, a: 0.85, kind: 3 });
+    this.spawn({ x, y, z, life: 0.22, size: 1.1 + 0.4 * power, r: 1.1, g: 0.05, b: 0.03, a: 0.5 });
+  }
   tracer(a: Vector3, b: Vector3, own = false): void {
     if (this.beams.length < 64) this.beams.push({ ax: a.x, ay: a.y, az: a.z, bx: b.x, by: b.y, bz: b.z, life: 0.11, max: 0.11, w: own ? 0.115 : 0.07 });
   }

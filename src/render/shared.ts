@@ -41,7 +41,7 @@ export const U = {
   /** Personnage du joueur : x, z, présence, rayon du trou percé dans ce qui le cache. */
   uHero: { value: new Vector4(0, 0, 0, 0.9) },
   uFog: { value: new Color('#0d1524') },
-  uDayFog: { value: new Color('#626a74') },
+  uDayFog: { value: new Color('#3c4857') },
   uFogPort: { value: new Color('#10232a') },
   uFogCentre: { value: new Color('#19162c') },
   /** Voile sur toute l'image, 0 sous la pluie ordinaire. */
@@ -68,10 +68,15 @@ export const U = {
 export const COMMON_GLSL = /* glsl */ `
 uniform float uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uLamps;
 uniform sampler2D uLight, uReveal, uNoise;
-uniform vec4 uLightRect, uMapRect, uClinic, uHero;
+uniform vec4 uLightRect, uMapRect, uClinic, uHero, uDry;
 uniform vec2 uShift, uHome;
 uniform vec3 uFog, uFogPort, uFogCentre, uDayFog;
-vec4 lightAt(vec2 p) { vec4 l = texture2D(uLight, (p - uLightRect.xy) * uLightRect.zw); return vec4(l.rgb * uLamps, l.a); }
+vec4 lightAt(vec2 p) {
+  vec4 l = texture2D(uLight, (p - uLightRect.xy) * uLightRect.zw);
+  // Dans une maison ouverte, les lampes restent allumées en plein jour.
+  float inside = step(uDry.x, p.x) * step(uDry.y, p.y) * step(p.x, uDry.z) * step(p.y, uDry.w);
+  return vec4(l.rgb * mix(uLamps, max(uLamps, .85), inside), l.a);
+}
 vec4 maskAt(vec2 p) {
   vec2 q = (p - uMapRect.xy) * uMapRect.zw;
   if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) return vec4(0.);
@@ -88,7 +93,7 @@ float outside(vec2 p) {
   vec2 d = max(uMapRect.xy - p, p - uMapRect.xy - size);
   return length(max(d, 0.));
 }
-/** Le jour, un ciel couvert : gris à peine bleu, le même sur toute la carte. */
+/** Le jour, un ciel d'orage : gris bleu sombre, le même sur toute la carte. */
 vec3 fogOf(vec2 z) { return mix(uFog * (1. - z.x - z.y) + uFogPort * z.x + uFogCentre * z.y, uDayFog, uDay); }
 vec3 fogged(vec3 c, vec3 p) {
   float f = max(smoothstep(2., 40., outside(p.xz)) * .97, uHaze * (.55 + .45 * smoothstep(9., 0., p.y)));
@@ -96,7 +101,7 @@ vec3 fogged(vec3 c, vec3 p) {
 }
 vec3 ambient(vec3 n) {
   float up = n.y * .5 + .5;
-  return mix(mix(vec3(.075, .085, .118), vec3(.160, .205, .320), up), mix(vec3(.330, .350, .385), vec3(.800, .870, .980), up), uDay);
+  return mix(mix(vec3(.075, .085, .118), vec3(.160, .205, .320), up), mix(vec3(.170, .190, .230), vec3(.385, .455, .565), up), uDay);
 }
 /** Le ciel prend une pointe de la teinte du quartier. */
 vec3 skyLight(vec3 n, vec2 p) { vec2 z = zoneAt(p); return ambient(n) * (1. + z.x * vec3(-.20, .12, .06) + z.y * vec3(.20, .04, .02)); }
@@ -236,21 +241,30 @@ const LIT: Record<PatchKind, string> = {
   float tube = smoothstep(.84, .94, sat);
   // Ampoule de lampadaire : ambre, en hauteur, hors d'un bâtiment. Le jour elle s'éteint, dans le reflet aussi.
   vec3 hue = outgoingLight;
-  tube *= 1. - uDay * step(vObj, .5) * step(4.6, vW.y) * step(hue.g, hue.r) * step(hue.r * .2, hue.g) * step(hue.b, hue.r * .6);
+  float bulb = step(vObj, .5) * step(4.6, vW.y) * step(hue.g, hue.r) * step(hue.r * .2, hue.g) * step(hue.b, hue.r * .6);
+  tube *= 1. - uDay * bulb;
   // Lettres en relief : seule la face brille, la tranche reste sombre et sépare les traits.
   vec3 gn = normalize(cross(dFdx(vW), dFdy(vW)));
   float edgeOn = min(vObj, 1.) * tube * step(.5, max(abs(gn.x), abs(gn.y)));
   outgoingLight *= 1. - .86 * edgeOn;
+  // Sous l'orage, une fenêtre sur quatre reste allumée. Tirée par pan de façade, pour qu'une fenêtre ne soit jamais coupée en deux.
+  float awake = (1. - tube) * (1. - bulb) * step(.74, hash12(floor(vec2(vW.x + vW.z, vW.y * 1.02) / 3.) + 11.)) * step(vW.y, 40.) * step(hue.b, hue.r * 1.02);
   float buzz = step(.985, hash12(vec2(floor(uTime * 14.), floor(vW.x * .1) + floor(vW.z * .1) * 7.)));
-  outgoingLight *= mix(.85, 2.0, tube) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(1., mix(.07, .5, tube), uDay);
-  // Le jour, une fenêtre et une ampoule sont éteintes : il reste du verre gris qui prend le ciel.
-  outgoingLight += vec3(.115, .135, .155) * (1. - tube) * uDay * (1. - cutEdge);`,
-  propNeon: 'outgoingLight *= 1.8;',
+  outgoingLight *= mix(.85, 2.0, tube) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(1., mix(mix(.07, .62, awake), .9, tube), uDay);
+  // Une fenêtre éteinte est du verre gris qui prend le ciel.
+  outgoingLight += vec3(.055, .070, .092) * (1. - tube) * (1. - awake) * uDay * (1. - cutEdge);`,
+  propNeon: `
+  // Vert de la palette : poussé au-delà du blanc, il virait au turquoise. On lui ôte du bleu, il reste le vert de l'équipe.
+  float green = step(outgoingLight.r * 3., outgoingLight.g) * step(outgoingLight.b * 2., outgoingLight.g);
+  outgoingLight *= mix(vec3(1.8), vec3(1.5, 1.15, .62), green);`,
   char: `
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
   float rim = pow(1. - clamp(normal.z, 0., 1.), 2.6);
   outgoingLight += diffuseColor.rgb * (cityLight(vW, wn) * 1.25 + .22 + .22 * max(normal.z, 0.));
-  outgoingLight += vRim * rim * .45 + vec3(1., .85, .75) * vFx.x;
+  // Coup : éclair blanc. Négatif, c'est le personnage du joueur qui l'encaisse : rouge.
+  float ache = max(0., -vFx.x);
+  outgoingLight = mix(outgoingLight, vec3(1.15, .05, .035) * (.45 + .55 * max(normal.z, 0.)), min(ache, .68));
+  outgoingLight += vRim * rim * .45 + vec3(1., .85, .75) * max(vFx.x, 0.);
   // Encre du contour : la couleur du camp, sans éclairage.
   if (vFx.z > 0.) outgoingLight = vRim * 1.7273;
   diffuseColor.a = 0.;`,

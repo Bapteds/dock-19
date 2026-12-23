@@ -64,14 +64,18 @@ const RES: { id: keyof Resources; icon: IconId; name: string }[] = [
   { id: 'influence', icon: 'influence', name: 'influence' }, { id: 'parts', icon: 'pieces', name: 'pièces' },
 ];
 export const RESOURCES = RES;
-/** Prix ou gain. Avec `have`, ce qui manque est barré d'accent. */
-export function Amounts({ value, have, sign = '', digits = 0 }: { value: Resources; have?: Resources; sign?: string; digits?: number }) {
+/**
+ * Prix ou gain. Avec `have`, ce qui manque est barré d'accent. `dirty` : part de l'argent qui arrive dans la bourse sale,
+ * en plus de `value.money` ; chaque somme prend alors la couleur de sa bourse.
+ */
+export function Amounts({ value, have, sign = '', digits = 0, dirty }: { value: Resources; have?: Resources; sign?: string; digits?: number; dirty?: number }) {
   const shown = RES.filter((r) => value[r.id] > 0);
-  if (!shown.length) return <span class="doux">rien</span>;
+  if (!shown.length && !dirty) return <span class="doux">rien</span>;
   return (
     <span class="montants">
+      {!!dirty && <span class="sale" title="argent sale"><Icon id="argent" />{sign}{int(dirty)}<span class="sr"> argent sale</span></span>}
       {shown.map((r) => (
-        <span key={r.id} class={have && have[r.id] < value[r.id] ? 'manque' : ''} title={r.name}>
+        <span key={r.id} class={have && have[r.id] < value[r.id] ? 'manque' : dirty !== undefined && r.id === 'money' ? 'propre' : ''} title={dirty !== undefined && r.id === 'money' ? 'argent propre' : r.name}>
           <Icon id={r.icon} />{sign}{digits ? value[r.id].toLocaleString('fr-FR', { maximumFractionDigits: digits }) : int(value[r.id])}
           <span class="sr"> {r.name}</span>
         </span>

@@ -8,7 +8,7 @@ import { angleDelta, clamp, distance, headingTo } from '../query';
 import type { SimContext, Unit, Vec2, Vehicle } from '../types';
 import { walkersNear } from '../crowd';
 import {
-  discsAround, driverOf, fromLocal, groundAt, movePose, outOfOrder, shapeOf, SKIN, specOf, touch, vm,
+  discsAround, driverOf, fromLocal, gaveUp, groundAt, movePose, outOfOrder, shapeOf, SKIN, specOf, touch, vm,
   type Disc, type Pose3,
 } from './common';
 import { crash } from './damage';
@@ -254,12 +254,15 @@ function pathOf(v: Vehicle): Path | null {
   return path;
 }
 
+/** Un civil évite tout le monde. Les autres évitent les civils, les leurs, et le personnage qui se rend. */
+const spares = (ctx: SimContext, driver: Unit, u: Unit): boolean =>
+  u.faction === 'civil' || u.faction === driver.faction || (driver.faction === 'civil' && u.faction === 'equipe') || gaveUp(ctx, u);
 /** Quelqu'un que cette voiture préfère éviter. Un ennemi, non. */
 function people(ctx: SimContext, v: Vehicle, driver: Unit, reach: number): Disc[] {
   const list: Disc[] = [];
   const add = (p: Vec2, id: number) => list.push({ x: p.x, z: p.z, r: 0.45, vx: 0, vz: 0, soft: true, id });
   for (const u of ctx.state.mission?.units ?? []) {
-    if (u.vehicleId !== null || (u.life !== 'actif' && u.life !== 'a_terre') || (u.faction !== 'civil' && u.faction !== driver.faction)) continue;
+    if (u.vehicleId !== null || (u.life !== 'actif' && u.life !== 'a_terre') || !spares(ctx, driver, u)) continue;
     if (distance(u.pos, v.pos) <= reach) add(u.pos, u.id);
   }
   for (const w of walkersNear(ctx, v.pos, reach)) add(w.pos, w.id);

@@ -524,13 +524,13 @@
   "lootTables": {
     "rangement": {
       "time": 4,
-      "money": [25, 90],
+      "money": [20, 70],
       "count": [0, 2],
       "goods": {"bijoux": 10, "montre": 12, "telephone": 20, "papiers": 14, "argenterie": 14}
     },
     "vetements": {
       "time": 5,
-      "money": [20, 80],
+      "money": [15, 60],
       "count": [0, 1],
       "goods": {"manteau": 40, "bijoux": 12, "montre": 8}
     },
@@ -542,7 +542,7 @@
     },
     "bureau": {
       "time": 5,
-      "money": [30, 110],
+      "money": [20, 80],
       "count": [0, 2],
       "goods": {"ordinateur": 30, "papiers": 35, "montre": 10}
     },
@@ -560,14 +560,14 @@
     },
     "caisse": {
       "time": 5,
-      "money": [90, 220],
+      "money": [60, 150],
       "count": [0, 0],
       "goods": {"papiers": 1}
     },
     "coffre": {
       "time": 14,
-      "money": [60, 180],
-      "count": [1, 2],
+      "money": [40, 130],
+      "count": [1, 1],
       "goods": {"bijoux": 50, "papiers": 25, "antiquite": 15, "oeuvre_rare": 3}
     }
   },
@@ -590,22 +590,22 @@
     },
     "aise": {
       "name": "Aisé",
-      "valueMult": 1.05,
-      "moneyMult": 1.05,
+      "valueMult": 1,
+      "moneyMult": 1,
       "lock": 3,
       "alarm": 0.7,
       "residents": [1, 3]
     },
     "luxe": {
       "name": "Luxe",
-      "valueMult": 1.1,
-      "moneyMult": 1.1,
+      "valueMult": 1,
+      "moneyMult": 1,
       "lock": 4,
       "alarm": 0.95,
       "residents": [1, 2]
     }
   },
-  "scout": {"range": 22, "perSecond": 0.02, "hiddenMult": 1.5},
+  "scout": {"range": 22, "perSecond": 0.03, "hiddenMult": 1.5},
   "entry": {
     "force": {"time": 5, "noise": 16, "skill": "debrouille", "tool": null},
     "crochetage": {"time": 0, "noise": 2, "skill": "effraction", "tool": "crochets"},
@@ -615,7 +615,7 @@
   "crowbarTimeMult": 0.5,
   "lock": {"speed": 0.55, "speedPerLock": 0.12, "width": 0.3, "widthPerSkill": 0.012, "widthPerLock": -0.035, "needed": 2, "maxMisses": 3},
   "alarm": {"delay": 12, "policeDelay": 45, "policeDelayPerLevel": -5, "cutTime": 6, "callDelay": 50},
-  "search": {"noise": 3.5, "skillTimeMult": 0.03, "drillNoise": 12, "drillTime": 30, "radioCover": 0.55, "nightCover": 0.8, "rainCover": 0.75},
+  "search": {"noise": 3.5, "skillTimeMult": 0.03, "drillNoise": 12, "drillTime": 20, "radioCover": 0.55, "nightCover": 0.8, "rainCover": 0.75},
   "restDays": 3,
   "maxProtection": 3,
   "heat": {"seen": 8, "alarm": 14},

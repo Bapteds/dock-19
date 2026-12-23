@@ -6,8 +6,8 @@
 import type { Frame, ViewState } from '../app/api';
 import { intentChanged, moveOf } from '../app/control';
 import { LATER, type KeyAction } from '../app/keys';
-import { distance, isActive } from '../core/query';
-import { idleIntent, isDirect, playerAim, playerUnit } from '../core/player';
+import { isActive } from '../core/query';
+import { idleIntent, isDirect, mainOffer, playerAim, playerUnit } from '../core/player';
 import { checkCommand } from '../core/sim';
 import type { Command, DriveInput, EntityId, GameState, MissionState, PlayerIntent, RejectReason, SquadOrderId, Unit, Vec2, WeaponSlot } from '../core/types';
 import { goHome } from './city';
@@ -30,8 +30,6 @@ export const spotted = (m: MissionState, word = 'Repéré'): string => word + (h
 
 // --- Action proposée -------------------------------------------------------------------
 
-/** Mètres dont une autre action doit être plus proche pour prendre la place de celle affichée. */
-const STICKY = 0.5;
 let offer: { state: GameState; tick: number; rev: number; list: Offer[]; value: Offer | null } | null = null;
 /** Choisie avec la touche « action suivante ». Oubliée dès qu'elle n'est plus proposée. */
 let picked: string | null = null;
@@ -39,23 +37,18 @@ function look(state: GameState): NonNullable<typeof offer> | null {
   const unit = hero(state);
   if (!unit || !isActive(unit) || unit.vehicleId !== null) { picked = null; return (offer = null); }
   if (offer?.state === state && offer.tick === state.time.tick && offer.rev === store.rev) return offer;
-  const list = offers(state, unit), free = list.filter((i) => i.reason === null);
-  const chosen = list.find((i) => i.id === picked);
+  const list = offers(state, unit), chosen = list.find((i) => i.id === picked);
   if (!chosen) picked = null;
-  const shown = free.find((i) => i.id === offer?.value?.id);
-  // Devant chez lui, « Rentrer » reste affiché même s'il faut attendre ses hommes : sinon la touche volerait la voiture d'à côté.
-  let value = (list[0]?.id === 'rentrer' ? list[0] : free[0]) ?? list[0] ?? null;
-  if (shown && value && value.id !== 'rentrer' && !value.id.startsWith('prendre:') && distance(shown.pos, unit.pos) < distance(value.pos, unit.pos) + STICKY) value = shown;
-  return (offer = { state, tick: state.time.tick, rev: store.rev, list, value: chosen ?? value });
+  return (offer = { state, tick: state.time.tick, rev: store.rev, list, value: chosen ?? mainOffer(list, offer?.value?.id ?? null) });
 }
-/** Ce que fera la touche « Agir » : exactement ce qui est affiché. La plus proche possible, sinon la plus proche avec sa raison. */
+/** Ce que fera la touche « Agir » : exactement ce qui est affiché. null : rien, ou seulement ce qui se choisit d'abord. */
 export const proposal = (state: GameState): Offer | null => look(state)?.value ?? null;
 /** Les autres choix d'ici, dans l'ordre où « action suivante » les montre. */
 export function others(state: GameState): Offer[] {
   const found = look(state);
-  if (!found?.value) return [];
-  const at = found.list.indexOf(found.value);
-  return [...found.list.slice(at + 1), ...found.list.slice(0, at)];
+  if (!found) return [];
+  const at = found.value ? found.list.indexOf(found.value) : -1;
+  return [...found.list.slice(at + 1), ...found.list.slice(0, Math.max(0, at))];
 }
 function nextOffer(state: GameState): void {
   const next = others(state)[0];

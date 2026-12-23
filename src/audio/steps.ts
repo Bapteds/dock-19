@@ -1,7 +1,7 @@
 /** Pas calés sur le déplacement réel : ni horloge propre, ni pas en pause ou contre un mur. L'allure règle le niveau. */
 import type { Frame } from '../app/api';
 import { inRect } from '../core/query';
-import { PLAYER_ID, TICK_DT, type EntityId, type GameState, type Unit, type Vec2 } from '../core/types';
+import { PLAYER_ID, TICK_DT, type EntityId, type EventOf, type GameState, type Unit, type Vec2 } from '../core/types';
 import type { Engine } from './engine';
 import type { SoundId } from './sounds';
 import type { Space } from './space';
@@ -23,6 +23,10 @@ const SILENT_AT = 24;
 /** Habitants : assez près pour savoir de quelle pièce ils viennent. */
 const RESIDENTS_HEARD = 2;
 const RESIDENT_RANGE = 14;
+/** Court : à deux pièces, il ne reste qu'un choc sourd. */
+const RESIDENT_REACH = 3;
+/** Un peu plus que l'écart entre deux pas annoncés (`npc/mind.ts`). */
+const TOLD_FOR = 0.65;
 
 type Gait = 'accroupi' | 'marche' | 'course';
 /** Niveau du personnage : c'est l'allure de `player.json`, `noise`, rendue à l'oreille. Mesuré, voir le contrôle hors ligne. */
@@ -50,10 +54,14 @@ export class Steps {
   /** Part du pas en cours, 0 à 1, par homme. */
   private readonly phases = new Map<EntityId, number>();
 
+  /** Habitants dont la simulation annonce chaque pas : jusqu'à quand se fier à elle plutôt qu'à la foulée. */
+  private readonly told = new Map<EntityId, number>();
+
   constructor(private readonly engine: Engine, private readonly space: Space) {}
 
   reset(): void {
     this.phases.clear();
+    this.told.clear();
   }
 
   /** `gameDt` nul en pause. `battle` de 0 à 1 : les pas s'effacent sous la fusillade. */
@@ -86,6 +94,18 @@ export class Steps {
     }
   }
 
+  /** Pas annoncé par la simulation : il tombe avec son cercle au sol. */
+  onNoise(e: EventOf<'noise_made'>, unit: Unit, battle: number): void {
+    this.told.set(unit.id, this.engine.ctx.currentTime + TOLD_FOR);
+    this.muffled(unit, e.pos, battle);
+  }
+  /** Un habitant marche dans la maison. La distance s'entend au niveau et aux aigus, le côté à l'oreille. */
+  private muffled(unit: Unit, pos: Vec2, battle: number): void {
+    const at = this.space.whereabouts(pos, RESIDENT_REACH);
+    at.cutoff = Math.min(at.cutoff, 1500 * Math.exp(-this.space.distance(pos) / 9));
+    this.engine.play('pas_etouffe', { at, gain: 1 - 0.6 * battle, pitch: 1 + ((unit.id * 7) % 5 - 2) * 0.03 });
+  }
+
   private play(frame: Frame, { unit, speed, mine }: Walker, rank: number, battle: number): void {
     const { alpha, map, state } = frame;
     const pos: Vec2 = {
@@ -98,6 +118,10 @@ export class Steps {
     at.gain *= Math.min(1, near * 2);
     const gait = gaitOf(state, unit, speed);
     const home = this.space.indoors(pos);
+    if (!mine && (home || this.space.inside)) {
+      if ((this.told.get(unit.id) ?? 0) <= this.engine.ctx.currentTime) this.muffled(unit, pos, battle);
+      return;
+    }
     const dry = inRect(pos, map.hideout.interior) || inRect(pos, map.heist.interior);
     const gain = !mine ? 0.9 : isPlayer(unit) ? PLAYER_GAIN[gait] : rank === 0 ? 1 : 0.65;
     this.engine.play(SOUND[home ? 'maison' : 'rue'][gait], {

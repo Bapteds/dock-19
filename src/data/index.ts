@@ -3,7 +3,7 @@
  * Une clé manquante ou mal typée est une erreur TypeScript ici.
  */
 import type {
-  EntryWay, FenceId, FurnitureLoot, GoodFamily, GoodId, HomeLevel, JobId, ModuleId, NoticeCause, OutfitId, PropertyKind,
+  BarkId, EntryWay, FenceId, FurnitureLoot, GoodFamily, GoodId, HomeLevel, JobId, ModuleId, OutfitId, PropertyKind,
   PropertyUse, Purse, Reaction, RemoteKind, RemotePlan, SupplyId, TemperId, TenantKind, ToolId,
   AccessoryId, AssetId, BodyPart, BonusId, BusinessId, CharacterModelId, ContainerKind, Cost, DistrictId, EnemyId,
   Faction, GangId, HeldWeaponId, ItemBaseId, MilestoneId, ProtectionId, RarityId, Resources, RoomId, ShopId, SkillId,
@@ -336,6 +336,11 @@ export interface PlayerData {
   /** Donnés à la première sortie, une seule fois (`player.memo.equipe`). */
   startGear: WeaponId[]; startSupplies: SupplyId[];
   followersMax: number; interactDistance: number;
+  /**
+   * Touche E (`core/player/rank.ts`). Mètres : ennemi en vue (`threat`) ou tout proche (`threatClose`) qui ne laisse que les
+   * actions de combat ; portée du regard vers une maison (`look`). `moving` : m/s au-delà desquels il ne fait que passer.
+   */
+  offers: typeof player.offers;
   /** m/s et m/s². `radius` : demi-largeur contre les murs. `turnSpeed` : rad/s. */
   move: typeof player.move;
   wounds: typeof player.wounds;
@@ -404,7 +409,7 @@ export type NpcData = Omit<typeof npc, 'reactions' | 'tempers' | 'jobs' | 'sleep
   jobs: Record<JobId, { name: string; weight: number; away: Range; exception: number }>;
   sleep: Range;
   demand: Omit<typeof npc.demand, 'cash' | 'shopCash'> & { cash: Range; shopCash: Range };
-  barks: Record<NoticeCause, string[]>;
+  barks: Record<BarkId, string[]>;
 };
 export interface FinanceData {
   fences: Record<FenceId, {

@@ -22,6 +22,16 @@ Relevés par les agents de la vague 3, repris un par un en vague 4. Coché : fai
 - [x] HUD : 60 images/s avec les ombres floues, en ville et dans une maison
 - [x] economy : compteurs de cambriolage et loyauté en prison
 
+### Dernier passage, vague 5
+- [x] partie de référence jouée d'une traite, partie neuve, sans argent ajouté ni téléportation. Seules les attentes ont été accélérées. Le bien acheté et loué est un studio (6 500 $), pas un appartement (14 000 $)
+- [x] vus à l'écran : collecte du racket, corps porté puis mis au coffre, perceuse et coffre-fort, retour d'un habitant pendant le vol, logement et atelier d'un bien, livraison, récolte, vente d'une voiture volée, garnison et renforts, fuite par la fenêtre à trois, poursuite de police, peine complète, concessionnaire, squat, villa
+- [x] étiquette de la maison observée remontée, conversion inutile retirée dans npc/common.ts
+- [x] hôpital : la fenêtre nomme les hommes morts avec le chef, plus de fausse annonce de vol de la cachette
+- [x] planque : conseil « Attendre tes hommes » quand ils sont en mission et non blessés, et le chef seul peut préparer une action
+- [x] carte : les cibles de l'équipe sont cerclées, l'icône du gang reste lisible
+- [x] alerte de contre-attaque : elle dit quand des hommes défendent déjà la rue
+- [x] captures dans `docs/art/v3/final/`
+
 ## Voulu, rien à faire
 - voiture_sport : 4 sièges dans le modèle, 2 dans vehicles.json
 - facade_2 et facade_11 (villas) : pas d'intérieur
@@ -30,7 +40,11 @@ Relevés par les agents de la vague 3, repris un par un en vague 4. Coché : fai
 
 ## Laissé
 - [ ] son : jamais écouté, un agent ne peut pas l'entendre. Baptiste : course, alarme, répliques, radio
-- [ ] pas vus à l'écran : collecte du racket, corps porté et coffre de voiture, retour d'un habitant pendant le vol, perceuse, coffre-fort, tout-terrain repeint, logement et atelier d'un bien
+- [ ] pas vus à l'écran : tout-terrain repeint, habitant qui se bat à côté de la fenêtre pendant la fuite (seulement un habitant alerté qui obéit)
+- [ ] face à un habitant qui obéit, E propose d'abord la radio ou le meuble s'ils sont plus près ; « Exiger l'argent » est sur T, ou sur E en le visant. Ordre décidé, non rouvert
+- [ ] marque de livraison devant la planque : E dit « Rentrer », la livraison se lance par T
+- [ ] receleur : « Vendre 5 objets » peut n'en vendre qu'un quand son plafond du jour est atteint, seul le petit texte le dit
+- [ ] à juger par Baptiste : chef à terre, tous les hommes qui l'accompagnent meurent ; police de niveau 3 très vite pendant une prise de rue ; un passant écrasé par la police compte comme un corps du joueur
 - [ ] squad.ts : distances et délais de comportement en dur. Ce ne sont pas des nombres d'équilibrage ; les déplacer risquait de changer le suivi sans rien apporter au jeu
 - [ ] commerçants menacés sans arme (2 sur 12 paient) : à régler après un essai de Baptiste, une menace sans arme peut rester faible
 - [ ] équilibrages à juger en jouant longtemps : surplus de ~3 300 $ blanchi en vidant la jauge, `stashRisk`, cambriolage de fin de partie, 292 meubles et 16 coffres, tutoriel

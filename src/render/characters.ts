@@ -14,7 +14,7 @@ import { ASSETS, WEAPONS } from '../data';
 import type { Library } from './assets';
 import { Puppet, type HeroPose } from './avatar';
 import { Merger } from './city';
-import { CIVIL, HERO, POLICE, RIVAL, TEAM, type Rgb } from './marks';
+import { CIVIL, FOE, HERO, POLICE, RIVAL, TEAM, type Rgb } from './marks';
 import { patchMaterial, REFLECT_LAYER, U } from './shared';
 import { PEOPLE_ORDER, PoseTexture, rigidAttributes, skinDepth, skinMaterial } from './skin';
 
@@ -85,6 +85,8 @@ export interface ActorInput {
   duration: number;
   /** Personnage du joueur : liseré à lui. */
   hero?: boolean;
+  /** Civil qui se bat : liseré rouge tant que cela dure. */
+  foe?: boolean;
   /** Sur lui, et outil en main à la place de l'arme. */
   gear?: { bag: 'sac_dos' | 'sac_butin' | null; /** Remplissage, de 0 à 1. */ fill: number; masked: boolean; tool: Tool | null };
   /** Personnage du joueur debout : jambes et buste séparés, `clip` ne sert plus. */
@@ -109,9 +111,14 @@ class Actor {
   readonly mixer: AnimationMixer | null = null;
   readonly sex: 'm' | 'f';
   readonly rim = new Color();
+  /** Le liseré de son camp. */
+  readonly calm = new Color();
   readonly outlined: boolean;
+  /** Éclat d'un coup, vers 0. Négatif : rouge, pour le personnage du joueur. */
   hit = 0;
   fade = 0;
+  /** Présence du liseré d'un civil qui se bat, de 0 à 1. */
+  foe = 0;
   row = 0;
   current = '';
   action: AnimationAction | null = null;
@@ -133,6 +140,7 @@ class Actor {
     const color = FACTION[faction];
     this.outlined = faction !== 'civil' && !!source;
     this.rim.setRGB(color[0], color[1], color[2]).multiplyScalar(faction === 'civil' ? 0.12 : DARK.has(model) ? 1.1 : 0.55);
+    this.calm.copy(this.rim);
     if (source && lib.clips[this.sex].size) {
       this.body = clone(source.scene);
       this.body.traverse((o) => { if ((o as SkinnedMesh).isSkinnedMesh) this.skin ??= o as SkinnedMesh; });
@@ -205,6 +213,7 @@ class Actor {
     this.root.removeFromParent();
   }
 }
+const FOE_RIM = new Color().setRGB(FOE[0], FOE[1], FOE[2]).multiplyScalar(0.62);
 /** Sac à dos, et sac de sport en travers des reins. */
 const BACKPACK = new Matrix4().makeTranslation(0, -0.047, -0.121), DUFFEL = new Matrix4().makeRotationZ(0.35).setPosition(0, -0.16, -0.24);
 const THICK = new Vector3();
@@ -261,7 +270,7 @@ class Batch {
       if (b.shadow) this.shadows = n;
       if (b.mirror) this.mirrored = n;
     }
-    for (const { a } of bodies) if (a.outlined && a.input.visible) push(a, U.uPx.value * (1.05 + a.input.emphasis * 0.7 + (a.input.hero ? 0.25 : 0) + (DARK.has(a.model) ? 0.35 : 0)));
+    for (const { a } of bodies) if ((a.outlined || a.foe > 0.05) && a.input.visible) push(a, U.uPx.value * (a.outlined ? 1 : a.foe) * (1.05 + (a.foe > 0 ? 0.3 : 0) + a.input.emphasis * 0.7 + (a.input.hero ? 0.25 : 0) + (DARK.has(a.model) ? 0.35 : 0)));
     this.total = this.geometry.instanceCount = n;
     this.mesh.visible = n > 0;
     if (!n) return;
@@ -377,7 +386,11 @@ export class Characters {
       a.fade = Math.min(1, Math.max(0, a.fade + (i.visible ? realDt * 5 : -realDt * 3)));
       const d = Math.hypot(i.x - focus.x, i.z - focus.z);
       a.root.visible = a.fade > 0.02 && d < visibleRadius;
-      a.hit = Math.max(0, a.hit - realDt * 7);
+      a.hit = a.hit < 0 ? Math.min(0, a.hit + realDt * 4.2) : Math.max(0, a.hit - realDt * 7);
+      if (i.foe || a.foe > 0) {
+        a.foe = Math.min(1, Math.max(0, a.foe + (i.foe ? realDt * 6 : -realDt * 4)));
+        a.rim.copy(a.calm).lerp(FOE_RIM, a.foe);
+      }
       if (a.oneShot && (a.oneShot.left -= dt) <= 0) a.oneShot = null;
       if (!a.root.visible) continue;
       const clip = a.oneShot && !i.down ? a.oneShot.clip : i.clip;
@@ -504,10 +517,11 @@ export class Characters {
     a.body.position.sub(hips);
   }
 
-  hit(id: number, moving: boolean): void {
+  /** `own` : le coup est pour le personnage du joueur. */
+  hit(id: number, moving: boolean, own = false): void {
     const a = this.actors.get(id);
     if (!a) return;
-    a.hit = 0.55;
+    a.hit = own ? -0.95 : 0.55;
     if (!moving && !a.oneShot) a.oneShot = { clip: Math.random() < 0.5 ? 'HitRecieve' : 'HitRecieve_2', left: 0.32 };
   }
   recoil(id: number, power: number): void {

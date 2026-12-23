@@ -108,3 +108,4 @@
 - Bijouterie renforcée (2 tireurs, 5 vitrines à fouiller) ; la police y arrive toujours 60 s après l'entrée : partir vite avec plusieurs fouilleurs est une bonne tactique, pas un défaut.
 - Parrain : un seul soldat de renfort.
 - Au clavier, une voiture bloquée 0,3 s se dégage au pas ou pivote tant que la touche est tenue. Touche relâchée, l'aide s'arrête.
+- Bijouterie : 4 postes pour 2 gardes, dont deux au fond, invisibles de la rue ; ils sont là même en partant du relais du Casino. Le compte à rebours additionne l'alarme et le trajet de la patrouille.

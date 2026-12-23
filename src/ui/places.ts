@@ -3,7 +3,7 @@ import type { PickResult } from '../app/api';
 import { cellCenter, distance, inRect, isActive, rectCenter, vehicleById } from '../core/query';
 import type { CellRect, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { placesOf } from '../core/world';
-import { ACTIONS, ASSETS, BUSINESS, CITY, MISSIONS, SHOPS, STREETS } from '../data';
+import { ACTIONS, ASSETS, BUSINESS, CITY, MISSIONS, POLICE, SHOPS, STREETS } from '../data';
 import { homeStop, moveTo, riding } from './cars';
 import type { IconId } from './icons';
 import { activeTeam, selected, selectAll, team } from './orders';
@@ -205,9 +205,14 @@ export function countdown(m: MissionState): { left: number; text: string } | nul
   }
   // Écrit par `world` : l'instant où l'alarme fait venir la police, puis false.
   const alarm = m.memo.alarme_bijoux;
-  // Déjà recherchée à ce niveau : la jauge de police donne le vrai délai.
-  const known = (store.api.getState()?.police.level ?? 0) >= ACTIONS.bijouterie.policeLevel;
-  if (m.kind === 'bijouterie' && typeof alarm === 'number' && !known) return { left: Math.max(0, alarm - m.elapsed), text: 'avant la police' };
+  // Déjà recherchée à ce niveau, ou patrouille en route : la jauge de police donne le vrai délai.
+  const { policeLevel } = ACTIONS.bijouterie;
+  const known = (store.api.getState()?.police.level ?? 0) >= policeLevel || typeof m.memo.police_a === 'number';
+  if (m.kind === 'bijouterie' && typeof alarm === 'number' && !known) {
+    // La patrouille ne part qu'à la fin de l'alarme.
+    const drive = POLICE.levels.find((l) => l.level === policeLevel)?.arrivalDelay ?? 0;
+    return { left: Math.max(0, alarm - m.elapsed) + drive, text: 'avant la police' };
+  }
   return null;
 }
 export const canTake = (s: GameState, id: StreetId): boolean => s.unlocks.includes(id) && s.unlocks.includes('prise_rue');

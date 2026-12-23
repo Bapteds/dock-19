@@ -93,7 +93,8 @@ const SITE_FILL: Record<SiteId, { kind: ContainerKind; spots: [number, number][]
   bijouterie: {
     kind: 'vitrine_bijoux',
     spots: [[148, 47], [150, 47], [155, 47], [157, 47], [156, 43], [157, 44]],
-    guards: [[153, 45], [150, 50]],
+    // Les deux derniers au fond, invisibles de la rue : les 2 gardes prévus trouvent toujours leur place.
+    guards: [[153, 45], [150, 50], [148, 42], [151, 42]],
   },
 };
 const sites: SiteDef[] = (Object.keys(SITE_PLAN) as SiteId[]).map((id) => {

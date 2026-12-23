@@ -1,7 +1,7 @@
 # Clan (titre provisoire)
 
 Jeu web solo de gestion et de combats de rue en temps réel, vue isométrique, univers mafia.
-La référence de conception est `docs/GDD.md`. Les contrats entre modules sont dans `src/core/types.ts`.
+La référence de conception est `docs/GDD.md`, complété par `docs/V2.md` puis `docs/GDD-V3.md`, le plus récent prime. Les contrats entre modules sont dans `src/core/types.ts`.
 
 ## Commandes
 - Dev : `npm run dev` (http://localhost:5173)
@@ -30,7 +30,7 @@ La référence de conception est `docs/GDD.md`. Les contrats entre modules sont 
   Le MCP Blender pilote une seule fenêtre : un seul agent à la fois peut s'en servir, pour des retouches.
 
 ## Performance (MacBook Air M2)
-- 60 images par seconde, moins de 150 draw calls, premier chargement sous 20 Mo.
+- 60 images par seconde, moins de 200 draw calls, premier chargement sous 20 Mo.
 - `InstancedMesh` pour tout objet répété, fusion des décors fixes.
 - 6 lumières dynamiques maximum, une seule avec ombres. Les néons sont émissifs.
 

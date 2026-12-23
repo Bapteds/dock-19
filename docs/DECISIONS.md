@@ -109,3 +109,14 @@
 - Parrain : un seul soldat de renfort.
 - Au clavier, une voiture bloquée 0,3 s se dégage au pas ou pivote tant que la touche est tenue. Touche relâchée, l'aide s'arrête.
 - Bijouterie : 4 postes pour 2 gardes, dont deux au fond, invisibles de la rue ; ils sont là même en partant du relais du Casino. Le compte à rebours additionne l'alarme et le trajet de la patrouille.
+
+## V3, cadrage
+- La V2 est gardée sous l'étiquette Git `v2`. La V3 se fait sur la branche `v3`.
+- Le document ne fixe pas la durée d'une journée. Choix : 24 minutes réelles par jour de jeu, 16 de nuit et 8 de jour. Une maison cambriolée se repose donc 72 minutes de jeu.
+- La V2 est toujours de nuit et Baptiste aime ce style. Le jour de la V3 est une journée couverte et pluvieuse, sombre, avec les mêmes teintes : il sert surtout aux horaires des habitants.
+- Le personnage du joueur s'ajoute aux hommes. Une partie V2 garde tous ses hommes, et reçoit en plus ce personnage.
+- La sortie en ville de la V2 devient le mode normal : le joueur est dans la ville, seul ou suivi. La planque reste l'écran de gestion.
+- L'argent d'une partie V2 devient de l'argent propre : rien n'est perdu et rien n'est soupçonné.
+- Le clic gauche attaque et les lettres déplacent : les raccourcis d'ordres de la V2 changent. Les ordres précis restent possibles pendant la pause active.
+- Les 6 voitures à vendre reprennent les voitures civiles de la V2, complétées par de nouveaux modèles. Taxi, bus et camion restent dans la circulation.
+- 60 images par seconde avec moins de 200 draw calls (150 en V2), comme le demande le document.

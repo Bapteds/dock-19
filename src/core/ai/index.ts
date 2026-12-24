@@ -42,7 +42,7 @@ export function createAiState(
 }
 
 /** V3. Ordres rapides aux hommes qui suivent. */
-export { applySquadCommand, checkSquadCommand } from './squad';
+export { applySquadCommand, checkSquadCommand, joinSquad } from './squad';
 
 /** Un pas : perception, alerte, décisions, moral, témoins. Sans effet hors mission. */
 export function stepAi(ctx: SimContext): void {

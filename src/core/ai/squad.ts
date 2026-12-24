@@ -14,7 +14,7 @@ import { estimateHit, giveOrder } from '../combat';
 import { areHostile, cellCenter, distance, headingTo, inRect, isActive, toCell, unitById, vehicleById } from '../query';
 import {
   PLAYER_ID, TICK_DT,
-  type GameState, type MissionState, type Order, type RejectReason, type SimContext, type SquadCommand, type SquadOrder, type Unit,
+  type EntityId, type GameState, type MissionState, type Order, type RejectReason, type SimContext, type SquadCommand, type SquadOrder, type Unit,
   type Vec2, type Vehicle,
 } from '../types';
 import { bodyDistance, pullOut } from '../traffic';
@@ -216,6 +216,13 @@ function ask(ctx: SimContext, u: Unit, order: Order): boolean {
   if (giveOrder(ctx, u.id, order)) return false;
   u.memo.suite = signature(u);
   return true;
+}
+/** Téléphone : sa venue est finie. Il s'arrête, et cet arrêt vient d'ici : dès le prochain tour, il suit le personnage comme les autres. */
+export function joinSquad(ctx: SimContext, unitIds: readonly EntityId[]): void {
+  for (const id of unitIds) {
+    const u = unitById(ctx.state, id);
+    if (u && isActive(u)) ask(ctx, u, { type: 'attendre' });
+  }
 }
 /** Va là, sans insister sur un chemin impossible. */
 function walk(t: Team, u: Unit, to: Vec2, run: boolean): void {

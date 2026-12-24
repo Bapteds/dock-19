@@ -3,13 +3,16 @@
  * deux couches, jambes d'un côté, buste de l'autre, à partir des mêmes clips que tout le monde.
  */
 import {
-  AnimationClip, LoopRepeat, Quaternion, Vector3, type AnimationAction, type AnimationMixer, type Interpolant, type KeyframeTrack, type Object3D,
+  AnimationClip, LoopRepeat, Matrix4, Quaternion, Vector3, type AnimationAction, type AnimationMixer, type Interpolant, type KeyframeTrack, type Object3D,
 } from 'three';
 import type { Frame } from '../app/api';
+import { isPhoneOut } from '../core/phone/read';
 import { createPredictor, playerUnit } from '../core/player';
+import { intentOf } from '../core/player/move';
 import { angleDelta, clamp } from '../core/query';
 import type { MapDef, Unit, Vec2 } from '../core/types';
 import { WEAPONS } from '../data';
+import { GRIP_AT, GRIP_TURN } from './phone';
 
 /** Os du buste : le reste (bassin, jambes, pieds) suit la marche. */
 const UPPER = /^(Torso|Chest|Neck|Head|Shoulder|UpperArm|LowerArm|Wrist|Index|Middle|Ring|Pinky|Thumb)/;
@@ -24,6 +27,9 @@ const JOLT = 0.012;
 const JOLT_TIME = 0.07;
 /** Après un tir ou un coup, il garde la garde haute pendant ce temps. */
 const ALERT = 0.7;
+
+/** Gestes qui prennent les deux mains : le téléphone attend. */
+const BUSY = new Set<Unit['action']>(['soigne', 'fouille', 'porte', 'lance', 'panique', 'recharge']);
 
 export interface Gesture { clip: string; /** 0 à 1. */ at: number }
 export interface HeroPose {
@@ -42,6 +48,8 @@ export interface HeroPose {
   turning: boolean;
   upper: string;
   gesture: Gesture | null;
+  /** Téléphone en main : il lit l'écran, ou le tient à l'oreille. Null : rangé, l'arme est là. */
+  phone: 'regarde' | 'appelle' | null;
   /** Conduit au clavier : les pas et la visée viennent d'ici. Sinon, il suit un ordre comme les autres. */
   direct: boolean;
 }
@@ -78,7 +86,7 @@ export class Hero {
     const unit = frame && playerUnit(frame.state);
     const seen = unit ? this.predictor.update(frame!.state, map, frame!.alpha, realDt) : null;
     if (!frame || !unit || !seen || unit.life === 'parti') { this.clear(); return null; }
-    const { state } = frame, { intent } = state.player, dt = state.time.paused ? 0 : realDt;
+    const { state } = frame, held = isPhoneOut(state), intent = held ? intentOf(state) : state.player.intent, dt = state.time.paused ? 0 : realDt;
     const direct = unit.life === 'actif' && unit.vehicleId === null && unit.order === null;
 
     // Ce que la vitesse n'explique pas est un saut (coin de mur, poussée) : le corps le rattrape en douceur.
@@ -139,9 +147,12 @@ export class Hero {
     const working = unit.actionTotal > 0 && unit.actionLeft > 0 ? 1 - unit.actionLeft / unit.actionTotal : -1;
     if (working >= 0 && unit.action === 'recharge') gesture = { clip: 'reload', at: working };
 
+    const { call } = state.phone, phone = !held || gesture || BUSY.has(unit.action) ? null
+      : call && (call.stage !== 'sonne' || call.direction === 'sortant') ? 'appelle' : 'regarde';
+
     this.pose = {
-      unit, x, z, heading, legs, vx, vz, speed, ready, crouch: this.crouch, turning: this.turning, gesture, direct,
-      upper: upperFor(unit, ready, melee, speed, intent.run),
+      unit, x, z, heading, legs, vx, vz, speed, ready, crouch: this.crouch, turning: this.turning, gesture, phone, direct,
+      upper: phone ? (speed > 0.6 ? 'pas' : 'Idle_Neutral') : upperFor(unit, ready, melee, speed, intent.run),
     };
     return this.pose;
   }
@@ -173,6 +184,18 @@ const UP = new Vector3(0, 1, 0);
 const SQUAT = 0.27;
 const TOUCHED = ['Body', 'Abdomen', 'Torso', 'Chest', 'UpperLegL', 'LowerLegL', 'UpperLegR', 'LowerLegR'] as const;
 
+/**
+ * Téléphone en main. Place par rapport à la tête, à sa droite, au-dessus, devant ; puis vers où regardent l'écran (`face`) et le haut
+ * de l'appareil (`top`), et de quel côté part le coude. Un peu à droite : de dos, il dépasse de l'épaule.
+ */
+interface Hold { at: Vector3; face: Vector3; top: Vector3; elbow: Vector3 }
+const READ: Hold = { at: new Vector3(0.14, -0.15, 0.42), face: new Vector3(-0.1, 0.92, -0.38), top: new Vector3(0, 0.4, 0.9), elbow: new Vector3(0.6, -1, -0.05) };
+const EAR: Hold = { at: new Vector3(0.165, 0.05, 0.07), face: new Vector3(-1, 0.1, 0.1), top: new Vector3(0, 0.85, -0.5), elbow: new Vector3(0.75, -0.8, 0.35) };
+/** Durées, en secondes : lever, ranger, ranger pour viser, passer de l'écran à l'oreille. */
+const LIFT = 0.32, DROP = 0.24, DROP_FAST = 0.1, TO_EAR = 0.36;
+/** Le clip `film` referme les doigts sur un appareil. */
+const FINGERS = /^(Index|Middle|Ring|Pinky|Thumb)\dR$/;
+
 const halves = new WeakMap<Map<string, AnimationClip>, Map<string, AnimationClip>>();
 function half(clips: Map<string, AnimationClip>, name: string, upper: boolean): AnimationClip | null {
   let set = halves.get(clips);
@@ -198,6 +221,10 @@ export class Puppet {
   private kept = new Map<Object3D, { p: Vector3; q: Quaternion }>();
   private ankles: { thigh: Object3D; shin: Object3D; foot: Object3D; length: number; at: Vector3 }[] = [];
   private gesture = '';
+  /** Bras levé, et part du chemin vers l'oreille, de 0 à 1. */
+  private held = 0;
+  private ear = 0;
+  private arm: { upper: Object3D; lower: Object3D; wrist: Object3D; neck: Object3D; head: Object3D; fingers: { bone: Object3D; q: Quaternion }[] } | null = null;
 
   constructor(private body: Object3D, private mixer: AnimationMixer, private clips: Map<string, AnimationClip>) {
     for (const name of [...TOUCHED, 'FootL', 'FootR']) {
@@ -253,7 +280,8 @@ export class Puppet {
     this.kept.clear();
   }
 
-  pose(h: HeroPose, dt: number): void {
+  /** `realDt` : le téléphone se sort aussi en pause. */
+  pose(h: HeroPose, dt: number, realDt: number): void {
     this.restore();
     if (!this.ankles.length) this.calibrate();
 
@@ -261,6 +289,7 @@ export class Puppet {
     const s = Math.sin(h.legs), c = Math.cos(h.legs), k = ease(dt, 0.05);
     this.local.x += (h.vx * c - h.vz * s - this.local.x) * k;
     this.local.z += (h.vx * s + h.vz * c - this.local.z) * k;
+    const settled = h.phone || this.held > 0 ? realDt : dt;
     const { x, z } = this.local, speed = Math.hypot(x, z);
     this.step += ((h.turning ? 1 : 0) - this.step) * ease(dt, 0.07);
     const moving = smooth(0.12, 0.9, speed), n = 1 / Math.max(0.05, Math.abs(x) + Math.abs(z));
@@ -277,8 +306,8 @@ export class Puppet {
     this.want(this.lower, 'Walk', march);
     const rest = Math.max(0, 1 - used - march), kneel = h.crouch * (1 - moving);
     this.want(this.lower, 'crouch', rest * kneel);
-    this.want(this.lower, h.ready || WEAPONS[h.unit.weapon.id].asset ? 'Idle_Gun' : 'Idle_Neutral', rest * (1 - kneel));
-    this.settle(this.lower, ease(dt, 0.07));
+    this.want(this.lower, !h.phone && (h.ready || WEAPONS[h.unit.weapon.id].asset) ? 'Idle_Gun' : 'Idle_Neutral', rest * (1 - kneel));
+    this.settle(this.lower, ease(settled, 0.07));
     // Cadence : distance parcourue sur longueur du pas, donc le pied posé ne glisse pas.
     const stride = Math.max(0.5, Math.hypot(sx, sz));
     this.phase = (this.phase + dt * Math.max(Math.min(2.7, speed / stride) * moving, 1.5 * this.step)) % 1;
@@ -288,7 +317,7 @@ export class Puppet {
     else this.want(this.upper, h.upper, 1);
     const fresh = h.gesture && h.gesture.clip !== this.gesture;
     this.gesture = h.gesture?.clip ?? '';
-    this.settle(this.upper, fresh ? 0.75 : ease(dt, h.ready || h.gesture ? 0.035 : 0.11));
+    this.settle(this.upper, fresh ? 0.75 : ease(settled, h.ready || h.gesture ? 0.035 : 0.11));
 
     for (const set of [this.lower, this.upper]) for (const [name, l] of set) {
       const { duration } = l.action.getClip(), beat = STEPS[name];
@@ -321,6 +350,56 @@ export class Puppet {
       if (name === 'Abdomen' && lean > 0.01) spin(b, TOP, lean);
       if (name === 'Chest') spin(b, TOP, -lean * 0.8 - 0.2 * this.kick * this.kick);
     }
+    if (h.phone || this.held > 0) this.lift(h, h.legs + twist, realDt);
+  }
+
+  /** Le bras droit porte le téléphone devant ses yeux ou à son oreille, par-dessus n'importe quel pas. */
+  private lift(h: HeroPose, facing: number, dt: number): void {
+    this.held = clamp(this.held + (h.phone ? dt / LIFT : -dt / (h.ready || h.gesture ? DROP_FAST : DROP)), 0, 1);
+    const goal = h.phone ? Number(h.phone === 'appelle') : this.ear, step = dt / TO_EAR;
+    this.ear = this.held === 0 ? 0 : clamp(goal, this.ear - step, this.ear + step);
+    const arm = (this.arm ??= this.findArm());
+    if (!arm || this.held === 0) return;
+    const w = smooth(0, 1, this.held), e = smooth(0, 1, this.ear), { upper, lower, wrist, neck, head } = arm;
+    for (const b of [upper, lower, wrist, neck, head, ...arm.fingers.map((f) => f.bone)]) this.kept.set(b, { p: b.position.clone(), q: b.quaternion.clone() });
+
+    const s = Math.sin(facing), c = Math.cos(facing);
+    const world = (out: Vector3, v: Vector3) => out.set(-c * v.x + s * v.z, v.y, s * v.x + c * v.z);
+    const between = (out: Vector3, a: Vector3, b: Vector3) => world(out, H.lerpVectors(a, b, e));
+    // Il baisse les yeux vers l'écran, ou penche la tête vers l'appareil.
+    const spot = head.getWorldPosition(new Vector3());
+    TOP.set(c, 0, -s);
+    spin(neck, TOP, 0.14 * w * (1 - e));
+    spin(head, TOP, 0.2 * w * (1 - e));
+    spin(head, TOP.set(s, 0, c), 0.13 * w * e);
+
+    // De l'écran à l'oreille, la main contourne la joue.
+    spot.add(between(A, READ.at, EAR.at)).add(world(A, H.set(0.09 * Math.sin(Math.PI * e), 0, 0)));
+    const turn = facingOf(READ, world, new Quaternion()).slerp(facingOf(EAR, world, new Quaternion()), e).multiply(Q.copy(GRIP_TURN).invert());
+    spot.sub(A.copy(GRIP_AT).applyQuaternion(turn));
+
+    const shoulder = upper.getWorldPosition(new Vector3()), elbow = lower.getWorldPosition(new Vector3()), hand = wrist.getWorldPosition(new Vector3());
+    const a = elbow.distanceTo(shoulder), b = hand.distanceTo(elbow), line = spot.sub(shoulder), reach = clamp(line.length(), Math.abs(a - b) + 0.01, a + b - 0.002);
+    line.normalize();
+    const pole = between(new Vector3(), READ.elbow, EAR.elbow);
+    pole.addScaledVector(line, -pole.dot(line)).normalize();
+    const along = (a * a - b * b + reach * reach) / (2 * reach), out = Math.sqrt(Math.max(0, a * a - along * along));
+    const bent = new Vector3().addScaledVector(line, along).addScaledVector(pole, out), end = new Vector3().addScaledVector(line, reach);
+    aim(upper, elbow.sub(shoulder), B.copy(bent));
+    lower.getWorldPosition(elbow); wrist.getWorldPosition(hand);
+    aim(lower, hand.sub(elbow), B.subVectors(end, bent));
+    wrist.quaternion.copy(lower.getWorldQuaternion(Q).invert().multiply(turn));
+    for (const bone of [upper, lower, wrist]) { Q.copy(bone.quaternion); bone.quaternion.copy(this.kept.get(bone)!.q).slerp(Q, w); }
+    for (const f of arm.fingers) f.bone.quaternion.slerp(f.q, w);
+  }
+  private findArm(): Puppet['arm'] {
+    const [upper, lower, wrist, neck, head] = ['UpperArmR', 'LowerArmR', 'WristR', 'Neck', 'Head'].map((n) => this.body.getObjectByName(n));
+    if (!upper || !lower || !wrist || !neck || !head) return null;
+    const fingers = (this.clips.get('film')?.tracks ?? []).flatMap((t) => {
+      const [name, what] = t.name.split('.'), bone = what === 'quaternion' && FINGERS.test(name) ? this.body.getObjectByName(name) : undefined;
+      return bone ? [{ bone, q: new Quaternion().fromArray(t.values) }] : [];
+    });
+    return { upper, lower, wrist, neck, head, fingers };
   }
 
   /**
@@ -378,6 +457,12 @@ export class Puppet {
 
 const A = new Vector3(), B = new Vector3(), C = new Vector3(), D = new Vector3(), E = new Vector3(), F = new Vector3(), G = new Vector3(), H = new Vector3(), I = new Vector3(), TOP = new Vector3();
 const Q = new Quaternion(), MIX = new Quaternion(), TURN = new Quaternion(), PARENT = new Quaternion();
+/** Orientation du téléphone dans le monde. */
+function facingOf(hold: Hold, world: (out: Vector3, v: Vector3) => Vector3, out: Quaternion): Quaternion {
+  const z = world(new Vector3(), hold.face).normalize(), y = world(new Vector3(), hold.top);
+  y.addScaledVector(z, -y.dot(z)).normalize();
+  return out.setFromRotationMatrix(new Matrix4().makeBasis(new Vector3().crossVectors(y, z), y, z));
+}
 /** Applique une rotation du monde à un os. */
 function rotate(b: Object3D, turn: Quaternion): void {
   b.parent!.getWorldQuaternion(PARENT);

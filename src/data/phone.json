@@ -1,24 +1,34 @@
 {
-  "apps": [],
+  "apps": ["contacts", "messages", "appels", "reglages"],
   "choices": {"ringtone": 4, "wallpaper": 4, "shell": 4},
   "move": {"walkMult": 0.6},
   "price": {"normal": 150, "jetable": 40, "radio": 1200},
   "burner": {"calls": 10},
-  "battery": {"dayShare": 1, "outMult": 2, "chargePerMinute": 20, "low": 15},
+  "battery": {"dayShare": 1, "outMult": 2, "chargePerMinute": 20, "low": 15, "wakeAt": 5},
   "contacts": {"max": 60, "historyMax": 5, "startRelation": 50, "awayWhenAngry": 180},
-  "messages": {"max": 50, "calmEvery": 300, "replyTime": 240},
+  "messages": {
+    "max": 50, "first": 50, "calmEvery": 300, "replyTime": 240, "answerIn": [1.5, 3.5],
+    "aloneAfter": 35, "idleAfter": 45, "topicEvery": 900, "freshFor": 420, "goodHaul": 100
+  },
+  "hintTime": 8,
   "photosMax": 30,
-  "calls": {"ring": 12, "waitAnswer": [2, 5], "unansweredTime": 3, "logMax": 30, "callback": [60, 180], "dangerQuiet": 10},
+  "calls": {
+    "ring": 12, "waitAnswer": [2, 5], "unansweredTime": 3, "talk": 45, "goodbye": 2.8, "logMax": 30, "callback": [60, 180], "dangerQuiet": 10,
+    "newsEvery": 600, "calmTime": 600, "attackFrom": 30
+  },
   "relation": {
     "call": 1, "meet": 4, "helped": 8, "refused": -3, "ignored": -4,
     "forgetAfter": 1200, "forgetPerMinute": 0.2, "forgetFloor": 30,
-    "angryUnder": 20, "gladOver": 70
+    "angryUnder": 20, "coldUnder": 40, "gladOver": 70
   },
   "friends": {
     "favors": {"bar": 0, "service": 40, "voiture": 40, "combat": 65, "cadeau": 85, "mission": 85},
     "favorEvery": 600, "stepEvery": 1200
   },
-  "trips": {"max": 3, "arriveRange": 5, "prepare": [3, 8], "driveSpeed": 9, "walkSpeed": 3.2, "lateAfter": 8, "giveUpAfter": 300},
+  "trips": {
+    "max": 3, "arriveRange": 5, "prepare": [3, 8], "driveSpeed": 9, "walkSpeed": 3.2, "lateAfter": 8, "alarmAfter": 2, "giveUpAfter": 300,
+    "nearRange": 15, "followGap": 4, "coverRange": 30, "fightRange": 25, "fightTime": 8, "curbRange": 11, "walkRange": 40, "curbTime": 60, "driveTries": 3
+  },
   "deals": {
     "max": 3, "delay": {"rendezvous": [60, 120], "livraison": [90, 180], "atelier": [45, 90]},
     "wait": 180, "range": 3, "trapChance": 0.08, "relationLost": 6

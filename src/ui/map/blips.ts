@@ -34,6 +34,8 @@ export interface Blip extends Look {
   /** Suit ce corps entre deux pas de simulation. */
   body?: Body;
   label: string;
+  /** Il vient : dans combien de temps. Toujours écrit, sur les deux cartes. */
+  note?: string;
   heading?: number; alpha?: number;
   /** Part du temps restant, en arc. */
   ratio?: number;
@@ -49,6 +51,8 @@ export interface Blip extends Look {
 }
 
 const FADE = 3;
+/** Son nom, et son temps d'arrivée s'il vient. */
+export const titleOf = (b: Blip): string => `${b.label.split(',')[0]!}${b.note ? ` · ${b.note}` : ''}`;
 /** Hommes plus proches que ça, en mètres : un seul rond avec le nombre, sur la grande carte. */
 const HUDDLE = 9;
 export const CRESTS: Record<string, IconId> = { batte: 'batte', crochet: 'crochet', chapeau: 'chapeau' };
@@ -239,16 +243,18 @@ export function blips(s: GameState): Blip[] {
     if (!crew.length) continue;
     crew.forEach((u) => done.add(u.id));
     if (me && crew.includes(me)) continue;
-    add('equipe', { key: `v${v.id}`, pos: v.pos, body: v, shape: 'auto', color: C.equipe, size: 1.3, text: String(crew.length), level: 0, mini: true, rank: 8, pin: true, label: crew.map((u) => u.name).join(', ') + note(crew[0]!), subject: man(crew[0]!) });
+    add('equipe', { key: `v${v.id}`, pos: v.pos, body: v, shape: 'auto', color: C.equipe, size: 1.3, text: String(crew.length), level: 0, mini: true, rank: 8, pin: true, label: crew.map((u) => u.name).join(', '), note: note(crew[0]!), subject: man(crew[0]!) });
   }
   const men = team(m).filter((u) => !done.has(u.id) && u.life !== 'mort' && u.life !== 'parti');
   for (const u of men) {
     if (done.has(u.id)) continue;
-    const down = u.life === 'a_terre', group = down ? [u] : men.filter((o) => !done.has(o.id) && isActive(o) && distance(o.pos, u.pos) < HUDDLE);
+    // Celui qui vient garde son point et son temps : il ne se fond pas dans un groupe.
+    const down = u.life === 'a_terre', coming = down ? '' : note(u);
+    const group = down || coming ? [u] : men.filter((o) => !done.has(o.id) && isActive(o) && distance(o.pos, u.pos) < HUDDLE && !note(o));
     group.forEach((o) => done.add(o.id));
     add('equipe', {
       key: `h${u.id}`, pos: u.pos, body: u, shape: 'rond', color: down ? C.danger : C.equipe, text: down ? '!' : group.length > 1 ? String(group.length) : undefined,
-      size: down || group.length > 1 ? 1.15 : 0.85, level: 0, mini: true, rank: 8, pin: true, label: `${group.map((o) => o.name).join(', ')}${down ? ', à terre' : note(u)}`, subject: man(u),
+      size: down || group.length > 1 ? 1.15 : 0.85, level: 0, mini: true, rank: 8, pin: true, label: `${group.map((o) => o.name).join(', ')}${down ? ', à terre' : ''}`, note: coming, subject: man(u),
     });
   }
   return out;

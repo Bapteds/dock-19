@@ -7,8 +7,10 @@
  * interface ----------------------------------> volume effets -----+-> compresseur -> écrêteur doux -> général
  * notes -> musique -> étouffoir -> volume musique -----------------+
  */
+import { PHONE_OPEN } from '../core/query';
 import { Sketch, midi, rand } from './dsp';
 import type { SoundDef } from './kit';
+import { PHONE_LOOPS, PHONE_SOUNDS } from './phone-sounds';
 import {
   LOOPS, LOOP_IDS, NOTES, NOTE_IDS, SOUNDS, SOUND_IDS, hallImpulse, roomImpulse, streetImpulse,
   type LoopId, type NoteId, type SoundId,
@@ -143,6 +145,10 @@ export class Engine {
   readonly world: GainNode;
   /** Tout le fond : météo, quartier, foule, moteurs. S'efface un instant sous les tirs et les alertes. */
   readonly ambience: GainNode;
+  /** Sur le joueur lui-même, comme l'interface : ni mur, ni écho, ni étouffoir. */
+  readonly close: GainNode;
+  /** Niveaux qui s'effacent sous un tir ou une alerte. */
+  readonly yielding: AudioParam[] = [];
   private readonly bedLevel: Glide;
   private readonly walls: { gain: Glide; cutoff: Glide; street: Glide; room: Glide; hall: Glide };
   /** Entrée des réverbérations. */
@@ -226,7 +232,9 @@ export class Engine {
       hall: reverb(hallImpulse(ctx.sampleRate), 0),
     };
 
-    const uiBus = gain();
+    this.yielding.push(this.ambience.gain);
+
+    const uiBus = this.close = gain();
     uiBus.connect(uiOut).connect(compressor);
     const musicBus = gain();
     musicBus.connect(musicFilter).connect(musicOut).connect(compressor);
@@ -261,13 +269,15 @@ export class Engine {
     for (let i = 0; i < MUSIC_VOICES; i++) voice(this.musicVoices, musicBus, echoIn, true);
 
     // Calculés peu à peu, les plus urgents d'abord ; un son demandé avant son tour est calculé sur-le-champ.
-    const order = [...SOUND_IDS].sort((a, b) => SOUNDS[b].priority - SOUNDS[a].priority);
+    // Téléphone fermé : ses sons ne sont même pas calculés.
+    const useful = (id: string) => PHONE_OPEN || !(id in PHONE_SOUNDS || id in PHONE_LOOPS);
+    const order = SOUND_IDS.filter(useful).sort((a, b) => SOUNDS[b].priority - SOUNDS[a].priority);
     this.pending = [
       () => this.soundBuffers('clic'),
       ...LOOP_IDS.slice(0, 3).map((id) => () => this.loopBuffer(id)),
       ...NOTE_IDS.map((id) => () => this.noteBuffer(id)),
       ...order.map((id) => () => this.soundBuffers(id)),
-      ...LOOP_IDS.slice(3).map((id) => () => this.loopBuffer(id)),
+      ...LOOP_IDS.slice(3).filter(useful).map((id) => () => this.loopBuffer(id)),
     ];
   }
 
@@ -432,11 +442,11 @@ export class Engine {
     if (now < this.duckUntil && depth < this.duckDepth) return;
     this.duckUntil = now + hold;
     this.duckDepth = depth;
-    const { gain } = this.ambience;
-    const t = this.ctx.currentTime;
-    gain.cancelScheduledValues(t);
-    gain.setTargetAtTime(1 - depth, t, 0.008);
-    gain.setTargetAtTime(1, t + hold, 0.22);
+    for (const gain of this.yielding) {
+      gain.cancelScheduledValues(now);
+      gain.setTargetAtTime(1 - depth, now, 0.008);
+      gain.setTargetAtTime(1, now + hold, 0.22);
+    }
   }
 
   mix(volumes: { master: number; sfx: number; music: number }, world: { gain: number; cutoff: number }, music: { gain: number; cutoff: number }): void {

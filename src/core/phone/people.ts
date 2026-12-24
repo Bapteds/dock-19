@@ -1,0 +1,83 @@
+/** Un homme au bout du fil : où il est, comment il parle, ce qu'on retient de lui. Lectures pures, sauf `speak` et `note`. */
+import { PHONE, PHONE_TEXTS, STREETS } from '../../data';
+import { PLAYER_ID, type Contact, type EntityId, type GameState, type Man, type SimContext, type StreetId, type TextRef, type Unit } from '../types';
+import { isAway, manById } from '../query';
+import { say } from './messages';
+
+/** `avec_moi` : dans la rue avec le joueur. `rentre` : déjà sorti cette fois, il ne ressort pas. */
+export type Whereabouts = 'base' | 'soin' | 'mission' | 'avec_moi' | 'en_route' | 'a_terre' | 'mort' | 'rentre';
+
+export function unitOf(state: GameState, manId: EntityId): Unit | null {
+  return state.mission?.units.find((u) => u.manId === manId) ?? null;
+}
+export const bossOf = (state: GameState): Unit | null => unitOf(state, PLAYER_ID);
+
+export function whereIs(state: GameState, manId: EntityId): Whereabouts {
+  const unit = unitOf(state, manId);
+  if (unit) {
+    if (unit.life === 'mort') return 'mort';
+    if (unit.life === 'a_terre') return 'a_terre';
+    if (unit.life === 'parti') return 'rentre';
+    return unit.memo.venue === undefined ? 'avec_moi' : 'en_route';
+  }
+  if (isAway(state, manId)) return 'mission';
+  return manById(state, manId)?.injury?.severity === 'grave' ? 'soin' : 'base';
+}
+
+/** Le téléphone du jeu : à la planque, ou en ville avec le personnage. Ni dans une mission du menu, ni dans un lieu public. */
+export function inPlay(state: GameState): boolean {
+  return state.phase === 'planque' || (state.phase === 'mission' && state.mission?.sortie?.player === true && !state.mission.sortie.civic);
+}
+/** On se bat, ou on s'est battu il y a un instant : personne n'écrit ni n'appelle. */
+export function inDanger(state: GameState): boolean {
+  const until = Number(bossOf(state)?.memo.dangerUntil ?? 0);
+  return until > 0 && state.time.now < until + PHONE.calls.dangerQuiet;
+}
+
+export const firstName = (name: string): string => name.split(' ')[0];
+export const manOf = (state: GameState, contact: Contact | null): Man | null =>
+  (contact?.ref.type === 'homme' ? manById(state, contact.ref.manId) : null);
+
+/** Sa façon de parler, d'après son humeur puis son caractère. '' : ordinaire. */
+export function toneOf(man: Man): string {
+  if (man.loyalty < PHONE.relation.coldUnder) return 'froid';
+  if (man.traits.includes('trouillard')) return 'nerveux';
+  if (man.traits.includes('gachette_facile')) return 'chaud';
+  if (man.traits.includes('fidele') || man.loyalty > PHONE.relation.gladOver) return 'proche';
+  return man.traits.includes('sang_froid') || man.traits.includes('ex_militaire') ? 'sec' : '';
+}
+/** Une réplique de cet homme : à sa façon si elle est écrite, sinon celle de tout le monde. */
+export function speak(ctx: SimContext, man: Man, key: string, params: TextRef['params'] = {}): TextRef {
+  const own = `${key}/${toneOf(man)}`;
+  return say(ctx, PHONE_TEXTS.lines[own] ? own : key, params);
+}
+/** Une ligne de l'historique de sa fiche. */
+export function note({ state }: SimContext, contact: Contact | null, key: string, params: TextRef['params'] = {}): void {
+  if (!contact) return;
+  contact.lastAt = state.time.now;
+  contact.history.push({ at: state.time.now, text: { key: `note/${key}`, variant: 0, params } });
+  contact.history.splice(0, contact.history.length - PHONE.contacts.historyMax);
+}
+
+/** « la rue du Casino », « le quai des Brumes ». */
+export function streetName(id: StreetId): string {
+  const { name } = STREETS[id], low = name.charAt(0).toLowerCase() + name.slice(1);
+  return `${/^(quai|boulevard)/.test(low) ? 'le' : 'la'} ${low}`;
+}
+/** « 40 secondes », « 2 minutes ». */
+export function spanOf(seconds: number): string {
+  const s = Math.max(5, Math.ceil(seconds / 5) * 5);
+  if (s < 60) return `${s} secondes`;
+  const m = Math.round(s / 60);
+  return m === 1 ? 'une minute' : `${m} minutes`;
+}
+export const countOf = (n: number): string => ['personne', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit'][n] ?? String(n);
+
+/** Une étape du guide ou un rappel, montré une fois. */
+export const GUIDE = ['sortir', 'appeler', 'choisir', 'repondre'] as const;
+export function hint({ phone }: GameState, id: string): boolean {
+  if (phone.hints.includes(id)) return false;
+  phone.hints.push(id);
+  phone.guide = GUIDE.filter((g) => phone.hints.includes(g)).length as typeof phone.guide;
+  return true;
+}

@@ -156,10 +156,10 @@ class Actor {
   }
 
   /** Jambes et buste séparés ; faux si le modèle n'a pas de squelette. */
-  mime(clips: Map<string, AnimationClip>, pose: HeroPose, dt: number): boolean {
+  mime(clips: Map<string, AnimationClip>, pose: HeroPose, dt: number, realDt: number): boolean {
     if (!this.mixer) return false;
     if (!this.puppet) { this.mixer.stopAllAction(); this.puppet = new Puppet(this.body, this.mixer, clips); }
-    this.puppet.pose(pose, dt);
+    this.puppet.pose(pose, dt, realDt);
     return true;
   }
   /** Retour aux clips entiers. */
@@ -354,6 +354,11 @@ export class Characters {
   }
 
   begin(): void { this.mark++; }
+  /** Main droite de cet homme à cette image, s'il se voit. */
+  handOf(id: number): Matrix4 | null {
+    const a = this.actors.get(id);
+    return a?.wrist && a.root.visible && a.fade > 0.6 ? a.wrist.matrixWorld : null;
+  }
   clear(): void { for (const [id, a] of this.actors) this.remove(id, a); }
 
   set(input: ActorInput): void {
@@ -413,7 +418,7 @@ export class Characters {
         a.body.rotation.set(0, 0, 0);
         a.root.position.set(i.x, 0, i.z);
         a.root.rotation.set(0, i.puppet!.legs, 0);
-        a.mime(this.lib.clips[a.sex], i.puppet!, dt);
+        a.mime(this.lib.clips[a.sex], i.puppet!, dt, realDt);
       } else a.mixer?.update(dt);
 
       if (mimed) a.kick = 0;

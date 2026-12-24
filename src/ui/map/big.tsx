@@ -18,7 +18,7 @@ import { money, v3Open } from '../text';
 import { SCALE_NAMES } from '../scale';
 import { followers, goThere, goToSubject, sendMen, sendThere } from './act';
 import { C, GANG_COLORS, LEVELS, levelOf } from './base';
-import { CRESTS, MARKER_LOOK, targetOf, type Blip, type Subject } from './blips';
+import { CRESTS, MARKER_LOOK, targetOf, titleOf, type Blip, type Subject } from './blips';
 import { Field, brush, crests, districtNames, gangsKnown, ground, outline, overlap, remaining, route, searchZone, slide, tally, wayNames, type Box, type Point } from './draw';
 import { describe, find, goalOf, underPoint, type Facts, type Found } from './facts';
 import { drawHouses, houseNames } from './houses';
@@ -192,6 +192,12 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   // Un lieu au ras du cadre laisse la place au repère du bord. Un homme, lui, se montre toujours.
   for (let i = shown.length - 1; i >= 0; i--) if (!shown[i]!.blip.body && shown[i]!.blip.rank < 7 && pins.some((p) => overlap(p.box, { x: shown[i]!.x - 9, y: shown[i]!.y - 9, w: 18, h: 18 }))) shown.splice(i, 1);
   for (const p of pins) { field.take(p.x, p.y, 11 * u); if (p.text) field.text(p.textX, p.textY, widthOf(g, p.text, 13), 13); }
+  // Celui qui vient dit toujours son nom et son temps, à tous les zooms.
+  for (const o of shown) {
+    if (!o.blip.note || told.has(o.blip)) continue;
+    entitle(o, titleOf(o.blip), 14, '#bff3d1', 21);
+    told.add(o.blip);
+  }
   // La planque dit son nom à tous les zooms ; l'épicerie, tant qu'elle n'a pas été braquée.
   for (const o of shown) {
     if (told.has(o.blip) || !(o.blip.key === 'planque' || (s.heist.done === 0 && o.blip.key === `coup${map.heist.buildingId}`))) continue;
@@ -272,7 +278,7 @@ function pinned(g: CanvasRenderingContext2D, s: GameState, away: { b: Blip; p: P
     // Il va à la planque : un seul repère pour les deux.
     if (b.key === 'but' && home && distance(home.pos, pos) < 14) continue;
     const far = meters(b.key === 'but' && goal ? goal.left : distance(from, pos)), name = b.key === 'but' ? goal?.name ?? '' : b.text ? '' : b.label.split(',')[0]!;
-    const long = `${name} ${far}`, text = name && widthOf(g, long, 13) < 190 ? long : far, half = Math.max(12 * u, widthOf(g, text, 13) / 2 + 4);
+    const long = `${name} ${far}`, text = b.note ? titleOf(b) : name && widthOf(g, long, 13) < 190 ? long : far, half = Math.max(12 * u, widthOf(g, text, 13) / 2 + 4);
     const lay = (q: Point) => {
       const low = q.y > v.height - 46, textX = clamp(q.x, half + 4, v.width - half - 4), left = Math.min(q.x - 12 * u, textX - half), right = Math.max(q.x + 12 * u, textX + half);
       return { textX, textY: q.y + (low ? -21 : 21), box: { x: left, y: q.y - (low ? 31 : 13), w: right - left, h: 44 } };

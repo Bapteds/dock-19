@@ -304,3 +304,14 @@
 - **Place** : en bas à droite, 300 px. Les alertes de rue glissent à sa gauche tant qu'il est sorti.
 - Une photo garde ce qu'elle montre, pas une image. L'interface la dessine.
 - Famille, conquêtes, billard, prêts, virements et faux papiers n'ont ni type, ni commande.
+
+## Téléphone, vague 2
+
+- **À l'arrivée, l'homme rejoint l'équipe, il ne reçoit pas un ordre du joueur** (`joinSquad`). Avec un ordre « attendre », il restait sur place.
+- **Une attaque en route s'annonce après 2 s**, les autres retards après 8 s. Au bout de 8 s, l'attaque était déjà finie.
+- **Le temps d'arrivée est toujours écrit**, à tous les zooms. Sur la mini-carte, il se pose dessous, à côté ou dessus, jamais sur un autre repère.
+- **Échap** : un appui range le téléphone, le suivant ferme la fenêtre ouverte par-dessus.
+- **Alertes** : à gauche du téléphone sorti, au-dessus de lui rangé. En pause, la barre d'ordres se centre entre la mini-carte et le téléphone, sur deux rangs en grande police.
+- **Appel déjà rangé** : il reste muet après un rechargement.
+- **Pic de 16 ms en simulation** : il vient des conducteurs effrayés par un tir (code V4), pas du chemin. Chemin à pied 2,4 ms au pire, route 3,8 ms. Rien n'a été borné.
+- **Non vu** : la cause « circulation » d'un retard. Une voiture bloquée s'affiche « bloqué ».

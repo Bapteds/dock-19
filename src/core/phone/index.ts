@@ -15,15 +15,16 @@ import { stepIncidents } from './incidents';
 import { stepMessages } from './messages';
 import { stepTrips } from './trips';
 
-export { offersOf } from './calls';
+export { isHushed, offersOf } from './calls';
 export { applyPhoneCommand, checkPhoneCommand, linkedCommand } from './commands';
-export { addContact, contactById, contactIdOf, isServiceUnlocked, noAnswerOf, relationOf, seedContacts, serviceOf } from './contacts';
+export { addContact, contactById, contactIdOf, isServiceUnlocked, nameOf, noAnswerOf, relationOf, seedContacts, serviceOf } from './contacts';
 export { checkRequest, quoteOf } from './deals';
 export { checkLine, losePhone, newPhone, settlePhone } from './device';
 export { photoSubjects } from './messages';
+export { GUIDE, firstName, inDanger, spanOf, streetName, whereIs, type Whereabouts } from './people';
 export { deviceOf, handsBusy, isPhoneLive, isPhoneOut, networkOf, pactWith, phoneGlow, phonePace } from './read';
 export { agendaOf, appsOf, noticesOf, phoneText, unreadOf } from './screen';
-export { checkTrip, tripPos } from './trips';
+export { checkTrip, tripOf, tripPos } from './trips';
 
 /** Le répertoire se relit une fois par seconde : un homme recruté ou perdu y est aussitôt. */
 const SYNC_STEPS = 20;

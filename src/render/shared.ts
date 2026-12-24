@@ -55,6 +55,10 @@ export const U = {
   /** Épaisseur de la nappe de brume, 1 sous la pluie ordinaire. */
   uMist: { value: 1 },
   uNoise: { value: EMPTY as Texture },
+  /** Écran du téléphone en main : place, puis force de sa lueur sur les corps tout proches. 0 : rangé, rien n'est calculé. */
+  uPhone: { value: new Vector4(0, 0, 0, 0) },
+  /** Vers où il regarde. */
+  uPhoneTo: { value: new Vector3(0, 1, 0) },
   /** Mètres par pixel d'écran. */
   uPx: { value: 0.02 },
   /** 0 : il ne pleut pas, 1 : pluie ordinaire, au-delà : averse. */
@@ -195,7 +199,7 @@ export type PatchKind = 'city' | 'neon' | 'char' | 'ground' | 'prop' | 'propNeon
 
 const HEAD: Partial<Record<PatchKind, string>> = {
   /** Voir `skin.ts`. `vFx` : coup reçu, présence, contour. */
-  char: 'varying vec3 vRim, vFx, vTint;',
+  char: 'varying vec3 vRim, vFx, vTint; uniform vec4 uPhone; uniform vec3 uPhoneTo;',
   ground: `
 uniform sampler2D uMirror; uniform mat4 uMirrorMat; uniform vec2 uMirrorUp, uMirrorRight; uniform float uMirrorOn;
 vec2 ripples(vec2 p) {
@@ -321,6 +325,12 @@ const LIT: Record<PatchKind, string> = {
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
   float rim = pow(1. - clamp(normal.z, 0., 1.), 2.6);
   outgoingLight += diffuseColor.rgb * (cityLight(vW, wn) * 1.25 + .22 + .22 * max(normal.z, 0.));
+  // Lueur du téléphone sur son visage, sa main et sa poitrine : une lampe qui n'existe que pour les personnages.
+  if (uPhone.w > 0.) {
+    vec3 toward = uPhone.xyz - vW; float far = length(toward); toward /= max(far, 1e-3);
+    outgoingLight += (diffuseColor.rgb * .85 + .06) * vec3(.62, .92, 1.3) * uPhone.w * 1.8 * smoothstep(.95, .12, far)
+      * (.25 + .75 * max(dot(wn, toward), 0.)) * smoothstep(-.1, .6, dot(-toward, uPhoneTo));
+  }
   // Coup : éclair blanc. Négatif, c'est le personnage du joueur qui l'encaisse : rouge.
   float ache = max(0., -vFx.x);
   outgoingLight = mix(outgoingLight, vec3(1.15, .05, .035) * (.45 + .55 * max(normal.z, 0.)), min(ache, .68));

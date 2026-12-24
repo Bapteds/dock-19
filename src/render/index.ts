@@ -7,6 +7,7 @@ import type { Frame, Renderer } from '../app/api';
 import { PHONE_OPEN, V4_OPEN, areHostile, cellCenter, civicOf, districtAt, distance, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById } from '../core/query';
 import type { AssetId, Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Mind, PropertyDef, PropertyUse, Unit, Vec2, WeaponId } from '../core/types';
 import { moodOf } from '../core/npc';
+import { isPhoneOut } from '../core/phone/read';
 import { getMap, interiorOf } from '../core/world';
 import { ASSETS, ENEMIES, GEAR, HIDEOUT, MISSIONS, PLAYER, WEAPONS } from '../data';
 import { PLAYER_ID } from '../core/types';
@@ -26,7 +27,7 @@ import { Hurt } from './hurt';
 import { isInvader, Live } from './live';
 import { Lookout } from './lookout';
 import { CIVIL, FOE, GOLD, HERO, Marks, POLICE, RIVAL, SHAPE, TEAM, type Rgb } from './marks';
-import { HeldPhone } from './phone';
+import { dashOf, HeldPhone } from './phone';
 import { Post } from './post';
 import { Minds } from './minds';
 import { makeNoise, patchMaterial, REFLECT_LAYER, U } from './shared';
@@ -226,6 +227,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   /** Sol sous le curseur dans l'image en cours, ou point visé si personne ne suit la souris. */
   function cursorPoint(frame: Frame): Vec2 | null {
     const { aim: asked } = frame.state.player.intent;
+    if (isPhoneOut(frame.state)) return null;
     if (!asked || !pointer || pointer.age > 3) return asked;
     const n = toNdc(pointer.x, pointer.y);
     return iso.ground(n.x, n.z);
@@ -360,7 +362,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       ridden = null;
       watch = 'suivi';
       watchId = own.unit.id;
-      const at = own.direct ? frame.state.player.intent.aim : null;
+      const at = own.direct && !isPhoneOut(frame.state) ? frame.state.player.intent.aim : null;
       const dx = at ? (at.x - own.x) * HERO_LEAD : 0, dz = at ? (at.z - own.z) * HERO_LEAD : 0;
       const k = Math.min(1, HERO_LEAD_MAX / Math.max(1e-6, Math.hypot(dx, dz)));
       iso.track(own, { x: dx * k, z: dz * k }, realDt);
@@ -1128,6 +1130,22 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
   // --- Personnages ---------------------------------------------------------------------------
 
+  /** Un de ses hommes au bout du fil. */
+  function manOnLine({ state }: Frame): EntityId | null {
+    const { call, contacts } = state.phone, ref = PHONE_OPEN && call?.stage === 'parle' ? contacts.find((c) => c.id === call.contactId)?.ref : null;
+    return ref?.type === 'homme' ? ref.manId : null;
+  }
+  const dashes = new Map<string, Matrix4>(), dashAt = new Matrix4();
+  /** À bord : où le téléphone est posé dans la voiture, à cette image. */
+  function dashboard(frame: Frame): Matrix4 | null {
+    const car = hero.pose?.phone ? vehicleById(frame.state, hero.pose.unit.vehicleId) : null;
+    if (!car || !lib) return null;
+    let rest = dashes.get(car.model);
+    if (!rest) dashes.set(car.model, (rest = dashOf(lib.model(car.model), ASSETS[car.model].size[2])));
+    const p = shown(car, frame.alpha);
+    return dashAt.makeRotationY(p.heading).setPosition(p.x, 0, p.z).multiply(rest);
+  }
+
   function updatePeople(frame: Frame | null, dt: number, realDt: number): void {
     if (!people) return;
     people.begin();
@@ -1145,6 +1163,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
           visible: true, carriedBy: mine ? hero.pose?.unit.id ?? null : null, down: true, duration: 0, emphasis: 0,
         });
       }
+      const caller = manOnLine(frame);
       for (const u of mission.units) {
         // Couvert par les secours : `aftermath` le montre.
         if (u.life === 'parti' || aftermath?.covered.has(u.id)) continue;
@@ -1154,14 +1173,18 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         const own = hero.pose?.unit === u ? hero.pose : null;
         const p = at ? { ...at, speed: 0, lying: undefined, seated: false } : restOf(frame, u);
         const down = u.life !== 'actif', mind = mindOf(frame, u), loaded = !!own && state.player.bodyId !== null;
+        const reads = !at && !!own?.phone;
+        // Au bout du fil et arrêté : il répond, l'appareil à l'oreille. Un seul point lumineux, comme pour les passants.
+        const answers = caller !== null && !own && u.manId === caller && !down && !p.lying && p.speed <= 0.15 && !u.crouched && u.action === 'repos';
+        if (answers) { const c = Math.cos(p.heading), s = Math.sin(p.heading); fx.dot(p.x - c * 0.14 + s * 0.05, u.crouched ? 1.08 : 1.56, p.z + s * 0.14 + c * 0.05, 0.12, [0.8, 1.1, 1.5]); }
         const tool = own && !at ? gearOf(frame) : undefined, busy = !!own && (!!state.homes.active?.lock || state.homes.active?.task?.unitId === u.id);
         const outfit = own ? PLAYER.outfits[state.player.outfit].model : u.model;
         people.set({
           id: u.id, model: lib!.characters.has(outfit) ? outfit : u.model, faction: u.faction, x: p.x, z: p.z, heading: p.heading,
-          clip: u.id === carried ? 'carried' : at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : (!down && (loaded ? 'carry' : p.seated ? 'sit' : mind && mindClip(mind, p.speed > 0.15))) || clipFor(u, p.speed > 0.15), speed: p.speed,
-          lying: p.lying, gear: tool,
-          leaning: at?.leaning, shield: u.accessory === 'bouclier', weapon: down || p.lying || loaded || busy || mind?.call ? 'poings' : u.weapon.id, visible: u.visible,
-          hero: !!own, foe: isFoe(frame, u), puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && !loaded && u.accessory !== 'bouclier' ? busy ? { ...own, upper: 'Interact', ready: false } : own : undefined,
+          clip: u.id === carried ? 'carried' : at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : (!down && (loaded ? 'carry' : p.seated ? 'sit' : mind && mindClip(mind, p.speed > 0.15))) || (answers ? 'phone' : clipFor(u, p.speed > 0.15)), speed: p.speed,
+          lying: p.lying, gear: tool && reads ? { ...tool, tool: null } : tool,
+          leaning: at?.leaning, shield: u.accessory === 'bouclier' && !reads, weapon: down || p.lying || loaded || busy || reads || answers || mind?.call ? 'poings' : u.weapon.id, visible: u.visible,
+          hero: !!own, foe: isFoe(frame, u), puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && !loaded && (reads || u.accessory !== 'bouclier') ? busy ? { ...own, upper: 'Interact', ready: false } : own : undefined,
           carriedBy: u.id === carried ? hero.pose?.unit.id ?? null : u.carriedBy, down, duration: u.action === 'recharge' ? u.actionTotal : 0,
           emphasis: chosen(frame, u) || frame.view.hoveredUnitId === u.id ? 1 : 0,
         });
@@ -1388,7 +1411,6 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
       sky.update(frame?.state ?? null, realDt);
       hero.update(frame, map, realDt, dt);
-      if (PHONE_OPEN) phone.update(frame, hero.pose, realDt);
       home?.update(frame, iso.dir, realDt);
       if (hero.pose) hurt.update(hero.pose.unit.life === 'actif' ? hero.pose.unit.hp / hero.pose.unit.stats.maxHp : 0, dt);
       updateView(frame, realDt);
@@ -1411,6 +1433,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         shutters(frame.state);
       }
       updatePeople(frame, dt, realDt);
+      if (PHONE_OPEN) phone.update(frame, hero.pose, realDt, hero.pose && people ? people.handOf(hero.pose.unit.id) : null, frame && dashboard(frame), fx);
       if (frame) {
         for (const e of frame.events) { react(frame, e); live?.react(e, frame.state.time.now); minds.react(e, frame); }
         for (const f of mission?.fires ?? []) if (!paused) fx.fire(f.pos.x, f.pos.z, f.radius, Math.min(1, f.timeLeft / 1.5), dt);

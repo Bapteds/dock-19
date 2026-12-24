@@ -1,10 +1,11 @@
-/** Recettes de tous les sons ponctuels. Une entrée = un son, tiré en plusieurs variantes. La ville : `city-sounds.ts`. La V3 : `life-sounds.ts`, `feel-sounds.ts`. La V4 : `town-sounds.ts`. */
+/** Recettes de tous les sons ponctuels. Une entrée = un son, tiré en plusieurs variantes. La ville : `city-sounds.ts`. La V3 : `life-sounds.ts`, `feel-sounds.ts`. La V4 : `town-sounds.ts`. Le téléphone : `phone-sounds.ts`. */
 import type { RarityId, WeaponId } from '../core/types';
 import { CITY_LOOPS } from './city-loops';
 import { CITY_SOUNDS } from './city-sounds';
 import { FEEL_SOUNDS } from './feel-sounds';
 import { LIFE_LOOPS } from './life-loops';
 import { LIFE_SOUNDS } from './life-sounds';
+import { PHONE_LOOPS, PHONE_SOUNDS } from './phone-sounds';
 import { TOWN_LOOPS } from './town-loops';
 import { TOWN_SOUNDS } from './town-sounds';
 import { around, midi, rand, Sketch } from './dsp';
@@ -371,6 +372,7 @@ export const SOUNDS = {
   ...LIFE_SOUNDS,
   ...FEEL_SOUNDS,
   ...TOWN_SOUNDS,
+  ...PHONE_SOUNDS,
 } satisfies Record<string, SoundDef>;
 
 export type SoundId = keyof typeof SOUNDS;
@@ -452,6 +454,7 @@ export const LOOPS = {
   ...CITY_LOOPS,
   ...LIFE_LOOPS,
   ...TOWN_LOOPS,
+  ...PHONE_LOOPS,
 } satisfies Record<string, LoopDef>;
 export type LoopId = keyof typeof LOOPS;
 export const LOOP_IDS = Object.keys(LOOPS) as LoopId[];

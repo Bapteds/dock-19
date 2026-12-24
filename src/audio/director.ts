@@ -80,11 +80,12 @@ export class Director {
     this.civic = new CivicSounds(this.engine);
     this.aftermath = new AftermathSounds(this.engine, this.space, this.crowd);
     this.bulletin = new Bulletin(this.engine, this.space, this.home);
-    this.phone = new PhoneSounds(this.engine, this.space);
+    this.phone = new PhoneSounds(this.engine);
     this.lastTime = ctx.currentTime;
   }
 
   playUi(sound: UiSound): void {
+    if (PHONE_OPEN && this.phone.press(sound, this.state)) return;
     this.engine.play(sound);
   }
 
@@ -141,7 +142,7 @@ export class Director {
     this.home.update(paused ? 0 : gameDt, frame, live);
     this.bulletin.update(paused ? 0 : dt, frame, rush);
     this.civic.update(paused ? 0 : dt, frame, rush);
-    if (PHONE_OPEN) this.phone.update(paused ? 0 : dt, frame);
+    if (PHONE_OPEN) this.phone.update(dt, state, this.heatOfBattle);
     engine.bed(1 - 0.4 * this.heatOfBattle);
     this.ambience.update(dt, paused ? 0 : gameDt, frame, ear, this.music.tension, {
       sirens: this.sirens.police, density: this.vehicles.density, walled: this.civic.place !== null, rush,

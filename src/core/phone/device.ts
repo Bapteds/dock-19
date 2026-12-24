@@ -1,11 +1,12 @@
 /**
  * L'appareil : sorti ou rangé, en main ou perdu. Écrit `state.phone`, sauf le répertoire (`contacts.ts`).
- * Fait en vague 1 : sortir et ranger. Batterie, jetable, usure et écoute : dev-telephone, vague 3.
+ * Vague 2 : sortir, ranger, allumer, batterie. Jetable, usure et écoute : vague 3.
  */
-import { PHONE } from '../../data';
+import { CLOCK, PHONE } from '../../data';
 import { PHONE_OPEN, isActive } from '../query';
 import { createRng, seedRng } from '../rng';
-import type { EventOf, GameState, PhoneDevice, PhoneModel, PhoneState, RejectReason, SimContext } from '../types';
+import { TICK_DT, type EventOf, type GameState, type PhoneDevice, type PhoneModel, type PhoneState, type RejectReason, type SimContext } from '../types';
+import { announceMissed } from './messages';
 import { deviceOf, handsBusy, isPhoneOut, networkOf } from './read';
 
 /** Numéro inventé. Même graine, même numéro : aucun tirage dans la partie. `rank` : combien d'appareils avant lui. */
@@ -27,7 +28,7 @@ export function newPhone(seed: number, now = 0): PhoneState {
     main: newDevice(seed, 'normal', 0, now), burner: null, inUse: 'normal',
     contacts: [], friends: [], messages: {}, photos: [], call: null, callbacks: [], log: [], trips: [], deals: [], incidents: [],
     incidentsSeen: {}, pacts: [], victims: [], unlocked: [], ledger: [], guide: 0, hints: [],
-    nextLifeAt: now + PHONE.messages.calmEvery, nextIncidentAt: now + PHONE.incidents.first, memo: { numeros: 1 },
+    nextLifeAt: now + PHONE.messages.first, nextIncidentAt: now + PHONE.incidents.first, memo: { numeros: 1 },
   };
 }
 
@@ -47,6 +48,9 @@ export function setOut(ctx: SimContext, out: boolean, cause: EventOf<'phone_move
   const { phone } = ctx.state;
   if (phone.out === out) return;
   phone.out = out;
+  // Rangé pendant qu'il sonnait : cet appel se tait, pour le joueur comme pour les habitants. Il finira manqué.
+  const { call } = phone;
+  if (!out && call?.stage === 'sonne' && call.direction === 'entrant') phone.memo.tu = call.id;
   ctx.emit({ type: 'phone_moved', out, cause });
 }
 /** Il se range tout seul : coup reçu, mains prises, arrestation, chute, lieu public, fin de sortie. */
@@ -73,12 +77,42 @@ export function checkLine(state: GameState): RejectReason | null {
  * `phone_lost`. Appelé par `player/arrest.ts` à chaque arrestation, seulement si `PHONE_OPEN`. À écrire : dev-telephone, vague 3.
  */
 export function losePhone(_ctx: SimContext, _model: PhoneModel, _cause: 'jete' | 'saisi'): void {}
-/** Un pas : batterie, charge à la planque et en voiture, usure qui baisse, écoute (`crime.tapRisk`). dev-telephone, vague 3. */
-export function stepDevice(_ctx: SimContext): void {}
+
+/** Allumer ou éteindre. Éteint, rien n'arrive ; au rallumage, ce qui attendait se signale. */
+export function setPower(ctx: SimContext, on: boolean, cause: EventOf<'phone_power_changed'>['cause']): void {
+  const { phone } = ctx.state;
+  if (phone.on === on) return;
+  phone.on = on;
+  if (on) delete phone.memo.vide;
+  ctx.emit({ type: 'phone_power_changed', on, cause });
+  if (on) announceMissed(ctx);
+}
+const DEVICE_STEPS = 20;
+/** Un pas : batterie, et charge à la planque ou en voiture. Usure et écoute (`crime.tapRisk`) : vague 3. */
+export function stepDevice(ctx: SimContext): void {
+  const { state } = ctx, { phone } = state, { battery: B } = PHONE;
+  if (state.time.tick % DEVICE_STEPS !== 0 || !deviceOf(state)) return;
+  if (!phone.settings.battery) { phone.battery = 100; delete phone.memo.faible; return; }
+  const seconds = DEVICE_STEPS * TICK_DT, boss = state.mission?.units.find((u) => u.manId === state.player.man.id);
+  const charging = state.phase === 'planque' || (boss?.vehicleId ?? null) !== null;
+  if (charging) {
+    phone.battery = Math.min(100, phone.battery + (B.chargePerMinute * seconds) / 60);
+    // Vidé, il se rallume dès qu'il a repris un peu.
+    if (!phone.on && phone.memo.vide === true && phone.battery > B.wakeAt) setPower(ctx, true, 'batterie');
+    if (phone.battery >= 100 && phone.memo.faible === true) { delete phone.memo.faible; ctx.emit({ type: 'phone_battery', level: 'pleine' }); }
+    return;
+  }
+  if (!phone.on) return;
+  phone.battery = Math.max(0, phone.battery - (100 * seconds * (phone.out ? B.outMult : 1)) / (CLOCK.dayLength * B.dayShare));
+  if (phone.battery < B.low && phone.memo.faible !== true) { phone.memo.faible = true; ctx.emit({ type: 'phone_battery', level: 'faible' }); }
+  if (phone.battery <= 0) { phone.memo.vide = true; setPower(ctx, false, 'batterie'); }
+}
 
 /** Fin de sortie, avant le retour à la planque : rangé, et plus rien en route dans la rue. Pour `player.settlePlayer`. */
 export function settlePhone(ctx: SimContext): void {
   if (!PHONE_OPEN) return;
   setOut(ctx, false, 'fin');
+  // Sans son : la scène de fin a déjà les siens.
+  ctx.state.phone.call = null;
   ctx.state.phone.trips = [];
 }

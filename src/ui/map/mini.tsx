@@ -64,6 +64,7 @@ function paint(canvas: HTMLCanvasElement, size: number, frame: Frame, live: Live
     field.take(plan.north.x, plan.north.y, 9 * u);
     for (const h of plan.near) if (h.blip.key === 'but') field.take(h.x + 5 * u, h.y - 8 * u, 9 * u);
     for (const h of plan.near) if (h.blip.rank > 3) field.take(h.x, h.y, 8 * u);
+    for (const n of plan.notes) field.text(n.x, n.y, widthOf(g, n.text, 10.5 * u), 10.5 * u);
     crests(g, s, view, 15 * u, field);
     wayNames(g, s, view, 10.5 * u, field, size, undefined, 0.82);
     route(g, s, view, me.pos, u);
@@ -73,7 +74,9 @@ function paint(canvas: HTMLCanvasElement, size: number, frame: Frame, live: Live
 }
 
 interface Pin extends Hit { text: string; textX: number; textY: number }
-interface Arrangement { near: Hit[]; pins: Pin[]; north: Point }
+/** Le temps d'arrivée, à côté du point de celui qui vient. */
+interface Note extends Point { text: string }
+interface Arrangement { near: Hit[]; pins: Pin[]; north: Point; notes: Note[] }
 /** Où va chaque repère, avant de dessiner : les noms de rue se rangent autour. */
 function arrange(g: CanvasRenderingContext2D, s: GameState, view: MapView, u: number, alpha: number, inside: boolean): Arrangement {
   const { width: size } = view, edge = 11 * u, away: { b: Blip; p: Point; far: number }[] = [], put: Point[] = [];
@@ -102,12 +105,20 @@ function arrange(g: CanvasRenderingContext2D, s: GameState, view: MapView, u: nu
     if (!at) continue;
     taken.push(at);
     // La destination a déjà ses mètres de trajet dessous : un second nombre, à vol d'oiseau, dirait le contraire.
-    const low = at.y > size - 26 * u, text = b.key === 'but' ? '' : meters(far), half = widthOf(g, text, 10.5 * u) / 2 + 3 * u;
+    const low = at.y > size - 26 * u, text = b.key === 'but' ? '' : b.note || meters(far), half = widthOf(g, text, 10.5 * u) / 2 + 3 * u;
     pins.push({ ...at, blip: b, text, textX: clamp(at.x, half, size - half), textY: at.y + (low ? -14 : 14.5) * u });
   }
-  return { near: inFrame.reverse(), pins, north: n };
+  const notes = inFrame.filter((h) => h.blip.note).map((h) => noteAt(g, h, size, u, [n, ...pins.flatMap((p) => [p, { x: p.textX, y: p.textY }])]));
+  return { near: inFrame.reverse(), pins, north: n, notes };
 }
-function blipsOn(g: CanvasRenderingContext2D, view: MapView, u: number, { near, pins, north: n }: Arrangement, live: Live): void {
+/** Sous le point de celui qui vient, sinon à côté ou dessus : jamais sur un repère du bord ni sur ses mètres. */
+function noteAt(g: CanvasRenderingContext2D, h: Hit, size: number, u: number, taken: readonly Point[]): Note {
+  const text = h.blip.note!, half = widthOf(g, text, 10.5 * u) / 2 + 3 * u, side = half + 8 * u;
+  const spots: Point[] = [{ x: clamp(h.x, half, size - half), y: h.y + 14.5 * u }, { x: h.x + side, y: h.y }, { x: h.x - side, y: h.y }, { x: clamp(h.x, half, size - half), y: h.y - 14 * u }];
+  const free = (p: Point) => p.x >= half && p.x <= size - half && p.y > 7 * u && p.y < size - 7 * u && taken.every((o) => Math.abs(o.x - p.x) > half + 11 * u || Math.abs(o.y - p.y) > 13 * u);
+  return { ...(spots.find(free) ?? spots[0]!), text };
+}
+function blipsOn(g: CanvasRenderingContext2D, view: MapView, u: number, { near, pins, north: n, notes }: Arrangement, live: Live): void {
   for (const h of near) one(g, view, h.blip, h.x, h.y, u, live);
   g.beginPath();
   g.arc(n.x, n.y, 8.2 * u, 0, Math.PI * 2);
@@ -116,8 +127,9 @@ function blipsOn(g: CanvasRenderingContext2D, view: MapView, u: number, { near, 
   label(g, 'N', n.x, n.y + 0.5 * u, 12.5 * u, C.texte, 'center', 700);
   for (const p of pins) {
     one(g, view, p.blip, p.x, p.y, u, live);
-    if (p.text) label(g, p.text, p.textX, p.textY, 10.5 * u, C.texte);
+    if (p.text) label(g, p.text, p.textX, p.textY, 10.5 * u, p.blip.note ? '#bff3d1' : C.texte);
   }
+  for (const o of notes) label(g, o.text, o.x, o.y, 10.5 * u, '#bff3d1');
 }
 function one(g: CanvasRenderingContext2D, view: MapView, b: Blip, x: number, y: number, u: number, live: Live): void {
   g.globalAlpha = b.alpha ?? 1;

@@ -12,10 +12,12 @@ import { homeById, interiorOf, lineOfSight, roomFor, spawnEnemy } from '../world
 import { BODY_TICKS, addBody, stepBodies } from './bodies';
 import { createMind, openScene, outing, setMode, type Scene } from './common';
 import { hear, shock, stepMinds } from './mind';
-import { isAsleep, residentsAtHome, residentsOf } from './residents';
+import { householdOf, presentAt } from './people';
+import { isAsleep } from './residents';
 import { addGrudge, fade, grudgeOf, noteSight, testify } from './witness';
 
-export { placeBody } from './bodies';
+/** V4. `finderOf` : qui voit ce corps. `removeBody` : emporté par les secours, pour `crime`. */
+export { finderOf, placeBody, removeBody } from './bodies';
 export { applyNpcCommand, checkNpcCommand, npcInteractions } from './demand';
 export { isAsleep, residentsAtHome, residentsOf } from './residents';
 export { isWatched, lightAt } from './senses';
@@ -24,7 +26,8 @@ export { noteSight, recognition, testify } from './witness';
 
 /** V4. 400 habitants : `people/`. Tout ce que les autres modules lisent ou demandent est là. */
 export {
-  everyone, isOpen, linksOf, moodOf, newPeople, opinionOf, peopleNear, peopleOf, personOf, scheduleOf, setFate, stepPeople, tell, whereIs,
+  everyone, gesture, householdOf, isOpen, linkUnit, linksOf, moodOf, newPeople, opinionOf, peopleNear, peopleOf, personOf, personOfUnit, presentAt, warmPeople,
+  scheduleOf, setFate, stepPeople, tell, whereIs,
 } from './people';
 
 /** Pas entre deux passages des tâches lentes : oubli, retours à la maison. */
@@ -66,7 +69,7 @@ const face = (id: string) => `visage_${id}`;
 /** Volés, présents ou non : ils s'en souviendront. */
 function robbed(ctx: SimContext, homeId: string, taken: number): void {
   const { memo } = ctx.state.npc;
-  for (const r of residentsOf(homeId)) {
+  for (const r of householdOf(ctx.state, homeId)) {
     if (taken > 0 && memo[away(r.id)] !== true) addGrudge(ctx, r.id, 'vol', memo[face(r.id)] === true);
     delete memo[face(r.id)];
   }
@@ -115,7 +118,7 @@ export function populateHome(ctx: SimContext, homeId: string): void {
   const mission = outing(ctx), home = homeById(map, homeId), plan = home && interiorOf(map, homeId);
   if (!mission || !home || !plan) return;
   const s = openScene(ctx, mission);
-  const present = residentsAtHome(homeId, time.now).filter((r) => npc.memo[away(r.id)] !== true && !isPlaced(s, r));
+  const present = presentAt(state, homeId).filter((r) => npc.memo[away(r.id)] !== true && !isPlaced(s, r));
   npc.memo.maison = homeId;
   npc.memo.presents = present.map((r) => r.id).join(',');
   const taken: Vec2[] = [];
@@ -162,7 +165,7 @@ function comeHome(s: Scene): void {
   const { ctx, npc, mission, home, def, now } = s, { state, map } = ctx;
   if (!home || !def || npc.memo.maison !== def.id) return;
   const known = String(npc.memo.presents ?? '').split(',');
-  for (const r of residentsAtHome(def.id, now)) {
+  for (const r of presentAt(state, def.id)) {
     if (known.includes(r.id) || npc.memo[away(r.id)] === true || isPlaced(s, r)) continue;
     if (s.team.some((o) => distance(o.pos, def.doorOutside) < NPC.vision.range && lineOfSight(state, map, o.pos, def.doorOutside))) return;
     if (mission.units.some((o) => isActive(o) && distance(o.pos, def.doorOutside) < 1) || roomFor(ctx, mission, 1, false) < 1) return;

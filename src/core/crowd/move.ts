@@ -4,7 +4,7 @@ import { angleDelta, headingTo } from '../query';
 import { lightAt } from '../traffic';
 import type { Vec2, Walker } from '../types';
 import { isWalkable } from '../world';
-import { APPROCHE, HORS, NOEUD, PLACE, RESEAU, RETOUR, capacity, gap, isMoving, num, type Crowd } from './common';
+import { APPROCHE, HORS, NOEUD, PLACE, RESEAU, RETOUR, capacity, gap, isMoving, num, underTape, type Crowd } from './common';
 import { isClear, isPath, routeTo, type Crossing, type Edge } from './net';
 
 /** Réglages de démarche, en mètres et secondes : ils ne changent pas l'équilibre du jeu. */
@@ -283,6 +283,13 @@ export function stepMoves(c: Crowd): void {
       w.pos.z = there ? w.to.z : w.pos.z + Math.cos(h) * step;
       if (step > 1e-6) turnTo(w, h, dt);
       if (there) arrive(c, w);
+      continue;
+    }
+    // V4. Un ruban en travers : il fait demi-tour et choisit un autre chemin, comme devant une rue barrée. En fuite, il passe.
+    if (c.taped.length && w.action === 'marche' && typeof w.memo.barre !== 'number'
+      && underTape(c, w.pos, { x: w.pos.x + dir.x * LOOK, z: w.pos.z + dir.z * LOOK })) {
+      w.memo.barre = num(w, 'e');
+      turnBack(w, net.edges);
       continue;
     }
     let wanted = 0;

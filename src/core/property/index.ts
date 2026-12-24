@@ -1,6 +1,7 @@
 /**
  * Biens, locataires, squat et voitures achetées. Propriétaire : dev-immobilier. Seul module à écrire dans `state.estate`.
  * `places` : lectures pures. `commands` : les 12 commandes. `tenants` : ce qui avance avec le temps. `interactions` : touche E.
+ * V4 : `squat` : étapes. `lease` : bail, impayés, rôles, agence. `tenancy` : leurs 6 commandes et leur pas.
  */
 import type { EstateState, MapDef, PropertyState, SimContext } from '../types';
 import { V4_OPEN } from '../query';
@@ -13,7 +14,9 @@ export {
 export { applyPropertyCommand, checkPropertyCommand, seizeProperty } from './commands';
 export { propertyInteractions } from './interactions';
 /** V4. Squat par étapes, bail, services, agence. */
-export { agencyCommission, applyTenancyCommand, checkTenancyCommand } from './tenancy';
+export { agencyCommission, applyTenancyCommand, checkTenancyCommand, tenantAllies } from './tenancy';
+/** V4. Pour l'interface : prochains travaux d'un squat, et s'il sert déjà de planque. */
+export { isLivable, nextWorks, squatOf } from './squat';
 
 export function newEstate(map: MapDef): EstateState {
   return {

@@ -1,5 +1,7 @@
 /** Foyers de panique : naissance, propagation par une grille de 4 m, retombée. */
 import { CROWD, WEAPONS } from '../../data';
+import { stainMult } from '../crime';
+import { V4_OPEN } from '../query';
 import { testify } from '../npc/witness';
 import { PLAYER_ID, type EntityId, type GameEvent, type Unit, type Vec2, type Walker } from '../types';
 import { gap, num, type Crowd } from './common';
@@ -68,10 +70,10 @@ function reportChance(c: Crowd): number {
 /** Ceux qui menacent : arme levée, tir ou coup. Et ceux qui portent seulement une arme. */
 export function armedUnits(c: Crowd): { threats: Unit[]; carriers: Unit[] } {
   const threats: Unit[] = [], carriers: Unit[] = [];
-  const { masked } = c.ctx.state.player;
+  const { masked } = c.ctx.state.player, stained = V4_OPEN && stainMult(c.ctx.state) > 1;
   for (const u of c.bodies) {
-    // Une cagoule en pleine rue inquiète autant qu'une arme à la ceinture.
-    if (masked && u.manId === PLAYER_ID && u.action !== 'vise' && u.action !== 'tire' && u.action !== 'frappe') { carriers.push(u); continue; }
+    // Une cagoule, ou une tenue tachée (V4), inquiète autant qu'une arme à la ceinture.
+    if ((masked || stained) && u.manId === PLAYER_ID && u.action !== 'vise' && u.action !== 'tire' && u.action !== 'frappe') { carriers.push(u); continue; }
     if (u.weapon.id === 'poings' || u.faction === 'civil') continue;
     if (u.action === 'vise' || u.action === 'tire' || (u.action === 'frappe' && u.targetId !== null) || u.action === 'recharge') threats.push(u);
     else if (u.faction !== 'police' && !WEAPONS[u.weapon.id].melee) carriers.push(u);

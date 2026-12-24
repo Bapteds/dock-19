@@ -1,7 +1,7 @@
 /** Dessin partagé par les deux cartes. Toute position passe par `toMap` : le repère du monde lui-même en est tiré. */
-import { alongRoute, districtOf, isDistrictKnown, toMap } from '../../core/nav';
-import { rectCenter } from '../../core/query';
-import type { DistrictId, GameState, MapDef, MapView, Vec2, WayDef } from '../../core/types';
+import { alongRoute, districtOf, isDistrictKnown, isPlaceKnown, toMap } from '../../core/nav';
+import { V4_OPEN, rectCenter } from '../../core/query';
+import type { CellRect, DistrictId, GameState, MapDef, MapView, Vec2, WayDef } from '../../core/types';
 import { DISTRICTS, GANGS } from '../../data';
 import { glyph } from '../glyphs';
 import { store } from '../store';
@@ -43,6 +43,14 @@ export function ground(g: G, s: GameState, view: MapView, level: Level): void {
     for (const d of map.districts) {
       const c = chunk(map, d.id, level, isDistrictKnown(s, d.id));
       if (visible(view, c)) g.drawImage(c.image, c.x, c.z, c.w, c.d);
+    }
+    // La prison est posée sur le bassin : le fond, tiré des bâtiments, ne la connaît pas.
+    if (V4_OPEN) for (const c of map.civics) {
+      if (c.buildingId !== null || !visible(view, { x: c.rect.cx, z: c.rect.cz, w: c.rect.w, d: c.rect.d }) || !isPlaceKnown(s, c.id)) continue;
+      g.fillStyle = C.arete;
+      g.fillRect(c.rect.cx, c.rect.cz, c.rect.w, c.rect.d);
+      g.fillStyle = C.bati;
+      g.fillRect(c.interior.cx - 0.5, c.interior.cz - 0.5, c.interior.w + 1, c.interior.d + 1);
     }
     // Qui tient la rue, et les hachures d'une rue disputée.
     const clash = s.city.clash, m = s.mission;
@@ -212,7 +220,7 @@ export function route(g: G, s: GameState, view: MapView, from: Vec2, u: number):
 /** Où la police le cherche. */
 export function searchZone(g: G, s: GameState, view: MapView, u: number): void {
   const z = s.nav.search;
-  if (!z) return;
+  if (!z || !store.api.settings.map.filters.police) return;
   const p = toMap(view, z.center), r = z.radius * view.scale;
   g.beginPath();
   g.arc(p.x, p.y, r, 0, Math.PI * 2);
@@ -228,12 +236,12 @@ export function searchZone(g: G, s: GameState, view: MapView, u: number): void {
 // --- Aide -------------------------------------------------------------------------------------
 
 /** Un bâtiment entouré : sous la souris, ou celui où il se trouve. */
-export function outline(g: G, view: MapView, buildingId: string, color: string, width: number): void {
-  const b = store.api.map.buildings.find((x) => x.id === buildingId);
-  if (!b) return;
+export function outline(g: G, view: MapView, at: string | CellRect, color: string, width: number): void {
+  const rect = typeof at === 'string' ? store.api.map.buildings.find((x) => x.id === at)?.rect : at;
+  if (!rect) return;
   inWorld(g, view, () => {
     g.strokeStyle = color;
     g.lineWidth = width / view.scale;
-    g.strokeRect(b.rect.cx, b.rect.cz, b.rect.w, b.rect.d);
+    g.strokeRect(rect.cx, rect.cz, rect.w, rect.d);
   });
 }

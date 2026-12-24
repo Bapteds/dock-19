@@ -4,12 +4,80 @@
   "wrongChance": 0.2,
   "names": {"journal": "Le Quotidien des Brumes", "radio": "Radio Quai"},
   "titles": {
-    "crime": ["Un corps {lieu}", "Drame {lieu}"],
-    "disparition": ["{nom} n'est jamais rentré"],
-    "enquete": ["L'enquête avance {lieu}"],
-    "proces": ["Verdict au tribunal"],
-    "gang": ["Nuit agitée {lieu}"],
-    "ville": ["La ville ce matin"],
-    "deces": ["Les obsèques de {nom}"]
+    "crime": ["Fait divers {lieu}", "Émotion {lieu}", "Que s'est-il passé {lieu} ?"],
+    "disparition": ["{nom} n'est jamais rentré", "Avis de recherche : {nom}", "Sans nouvelles de {nom}", "Les proches de {nom} s'inquiètent"],
+    "enquete": ["L'enquête avance {lieu}", "Du nouveau {lieu}", "Les enquêteurs reviennent {lieu}"],
+    "proces": ["Verdict au tribunal", "Le tribunal a tranché"],
+    "gang": ["Tensions {lieu}", "Rideaux baissés {lieu}"],
+    "ville": ["La ville ce matin", "Les brèves du matin"],
+    "deces": ["Les obsèques de {nom}", "Un dernier adieu à {nom}", "Le quartier dit adieu à {nom}"]
+  },
+  "radioShare": 0.5,
+  "spacing": 8,
+  "morning": [7, 12],
+  "unnamed": {
+    "disparition": ["Une disparition {lieu}", "Avis de recherche {lieu}"],
+    "deces": ["Des obsèques {lieu}", "Le quartier en deuil"]
+  },
+  "details": {
+    "meurtre": ["Un corps découvert {lieu}", "Drame {lieu}", "Mort suspecte {lieu}", "La police boucle les lieux {lieu}"],
+    "agression": ["Agression {lieu}", "Un blessé {lieu}"],
+    "cambriolage": ["Cambriolage {lieu}", "Un logement visité {lieu}", "Porte forcée {lieu}"],
+    "braquage": ["Braquage {lieu}", "Un commerce attaqué {lieu}"],
+    "vol_voiture": ["Une voiture volée {lieu}", "Vol de voiture {lieu}"],
+    "incendie": ["Incendie {lieu}", "Les pompiers appelés {lieu}"],
+    "enlevement": ["Enlèvement {lieu}", "Emmené de force {lieu}"],
+    "mandat": ["Enquête {lieu} : un mandat signé", "Le juge signe : l'étau se resserre"],
+    "classe": ["Affaire classée {lieu}", "L'enquête s'arrête {lieu}"],
+    "autre_coupable": ["Un coupable désigné {lieu}", "Affaire résolue, dit la police"],
+    "relaxe": ["Relaxe au tribunal", "Libre, faute de preuves"],
+    "amende": ["Une amende au tribunal", "Condamné à payer"],
+    "peine": ["De la prison ferme", "Condamné : direction la prison"],
+    "gang_nuit": ["Nuit agitée {lieu}", "Nuit blanche {lieu}"],
+    "gang_jour": ["Bagarre en plein jour {lieu}", "Affrontement {lieu}"],
+    "rue_prise": ["Changement de main {lieu}", "De nouveaux maîtres {lieu}"],
+    "ville_rues": ["Les rues bougent", "La carte des gangs se redessine"],
+    "ville_affaires": ["La police a eu du travail", "Les sirènes d'hier"],
+    "ville_orage": ["Après l'orage", "La ville se réveille trempée"],
+    "ville_gronde": ["L'orage gronde ce matin", "Matin d'orage"],
+    "ville_pluie": ["Pluie sur la ville", "Sortez les parapluies"],
+    "ville_averse": ["Des trombes d'eau ce matin", "L'averse avant le café"],
+    "ville_brume": ["La ville dans la brume", "On n'y voit rien ce matin"],
+    "ville_accalmie": ["Une accalmie, enfin", "Matin calme"],
+    "ville_degage": ["Grand ciel bleu ce matin", "Du soleil dès le matin"],
+    "ville_nuages": ["Ciel gris sur la ville", "Un matin sous les nuages"]
+  },
+  "errors": {
+    "crime": ["rue", "nom", "piste"],
+    "disparition": ["nom", "piste"],
+    "enquete": ["nom", "piste"],
+    "proces": ["nom"],
+    "gang": ["piste"],
+    "ville": [],
+    "deces": ["nom"]
+  },
+  "rumors": {
+    "crime": ["Un voisin parle d'une dette de jeu.", "On évoque une affaire de famille.", "Selon une source, le coupable aurait déjà quitté la ville.", "Un témoin jure avoir vu une camionnette blanche."],
+    "disparition": ["On l'aurait vu prendre un train.", "Un ami parle d'un voyage prévu de longue date.", "Quelqu'un croit l'avoir croisé au port."],
+    "enquete": ["La police suivrait la piste d'un homme de passage.", "Une arrestation serait prévue dans l'heure.", "L'inspecteur serait sur le point d'être remplacé."],
+    "gang": ["On parle de trente hommes. Les riverains en ont compté bien moins.", "Un chef serait venu en personne, sans que personne ne l'ait vu."]
+  },
+  "surnames": ["Morel", "Vasseur", "Delmas", "Carlier", "Roussel", "Pasquier", "Lemoine", "Besson"],
+  "texts": {
+    "unknown": "Un inconnu",
+    "town": "en ville",
+    "clashTaken": "Affrontement {lieu}. Nouveaux maîtres : {gang}. Repoussés : {autre}.",
+    "clashHeld": "Assaut repoussé {lieu}. Toujours en place : {gang}.",
+    "captured": "Un clan tient désormais {rue}. Chassés : {autre}.",
+    "lost": "Le clan a perdu {rue}. De retour : {gang}.",
+    "streets": ["Une rue a changé de main depuis hier.", "{n} rues ont changé de main depuis hier."],
+    "cases": ["La police a été appelée pour une affaire depuis hier.", "La police a été appelée pour {n} affaires depuis hier."],
+    "verdicts": {
+      "relaxe": "Le tribunal n'a pas retenu les charges. L'accusé est sorti libre.",
+      "amende": "Le tribunal a prononcé une amende de {montant} $. L'accusé est reparti libre.",
+      "peine": "Le tribunal a prononcé une peine de prison."
+    },
+    "storm": "L'orage a grondé sur la ville.",
+    "weather": "Ce matin : {temps}, {degres} °C."
   }
 }

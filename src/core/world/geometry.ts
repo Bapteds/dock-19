@@ -5,6 +5,7 @@
 import { ASSETS, COMBAT } from '../../data';
 import { isActive } from '../query';
 import type { ActiveHome, Cell, CellKind, CellRect, CoverLevel, GameState, MapDef, MissionState, Vec2 } from '../types';
+import { civicDef, civicLayout } from './civicplan';
 import { layoutOf } from './home/interior';
 import { buildWalkGraph, type WalkGraph } from './roads';
 
@@ -166,9 +167,22 @@ function overrides(state: GameState, g: Grid): Map<number, number> {
     set(def.door.cx, def.door.cz, CODE.libre);
     if (home.enteredBy === 'fenetre') set(def.window.cx, def.window.cz, CODE.libre);
   }
+  const civicId = mission?.sortie?.civic;
+  if (civicId) {
+    // V4. Lieu public joué : même principe. Le tour est un mur, porte comprise : on n'en sort que par `leaveCivic`. Hors de la
+    // scène, rien ici ne tourne : la prison reste de l'eau.
+    const { rect: s, interior: r } = civicDef(civicId), { walls, furniture } = civicLayout(civicId);
+    const fill = (b: CellRect, code: number) => { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) over.set(z * w + x, code); };
+    fill(s, CODE.mur);
+    fill(r, CODE.libre);
+    for (const c of walls) over.set(c.cz * w + c.cx, CODE.mur);
+    for (const f of furniture) if (f.cover !== 'aucune') fill(f.rect, CODE[f.cover]);
+  }
   // Une voiture qui roule n'est pas dans la grille : c'est elle qui évite.
   for (const v of traffic.vehicles) {
     if (v.mode !== 'gare' && v.mode !== 'abandonne' && v.mode !== 'epave') continue;
+    // V4. Tirée ou portée par la dépanneuse : c'est le camion qui compte.
+    if (v.memo.remorque !== undefined) continue;
     const { size, cover } = ASSETS[v.model];
     const sin = Math.sin(v.heading), cos = Math.cos(v.heading);
     const halfW = size[0] / 2, halfL = size[2] / 2, reach = Math.hypot(halfW, halfL);

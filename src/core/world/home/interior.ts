@@ -11,10 +11,21 @@ import type { AssetId, Cell, CellRect, Furniture, HomeDef, InteriorLayout, Modul
 const MIN_SIDE = 2;
 const MIN_FIRST = 3;
 
+/**
+ * Portes déplacées sous celle du modèle après que les plans ont servi. Le plan reste tiré avec l'ancienne (`cx`) : mêmes pièces,
+ * mêmes numéros de meubles, qui sont dans les sauvegardes. `aside` : le meuble qui était derrière la nouvelle, et sa place.
+ */
+const MOVED: Record<string, { cx: number; aside: { index: number; cz: number } }> = { tour_b_1: { cx: 213, aside: { index: 20, cz: 10 } } };
+
 const cached = new Map<string, InteriorLayout>();
 export function layoutOf(home: HomeDef): InteriorLayout {
   let layout = cached.get(home.id);
-  if (!layout) cached.set(home.id, (layout = build(home)));
+  if (!layout) {
+    const moved = MOVED[home.id];
+    layout = build(moved ? { ...home, door: { ...home.door, cx: moved.cx } } : home);
+    if (moved) layout.furniture[moved.aside.index].rect.cz = moved.aside.cz;
+    cached.set(home.id, layout);
+  }
   return layout;
 }
 

@@ -155,6 +155,12 @@ function complete(state: GameState): void {
   for (const id of MILESTONE_IDS) state.milestones[id] ??= { status: 'en_cours' };
   for (const id of STAT_IDS) state.stats[id] ??= 0;
   fill(state.contracts.clients, newContracts().clients);
+  // V4 : champ ajouté à un bloc pendant la vague 3. Une partie d'avant le reçoit neuf, `null` compris.
+  const blocks: [object, object][] = [
+    [state.nav, newNav()], [state.people, newPeople()], [state.crime, newCrime()], [state.justice, newJustice()],
+    [state.contracts, newContracts()], [state.legacy, newLegacy()],
+  ];
+  for (const [block, blank] of blocks) Object.assign(block, { ...blank, ...block });
   for (const v of state.traffic.vehicles) v.input = { throttle: 0, steer: 0, brake: false };
 }
 
@@ -164,17 +170,20 @@ function complete(state: GameState): void {
  * unités le sont toutes, habitants d'une maison active et hommes d'une mission à distance compris. Ne modifie pas `state`.
  */
 export function toSaved(state: GameState): GameState {
-  const { traffic, crowd, city, mission, npc } = state;
+  const { traffic, crowd, city, mission, npc, crime } = state;
   const named = new Set<unknown>([
     mission?.sortie?.vehicleId, ...city.events.map((e) => e.vehicleId), ...npc.bodies.map((b) => b.vehicleId),
   ]);
   // Un homme en route vers une portière doit la retrouver.
   for (const { order } of mission?.units ?? []) if (order?.type === 'monter') named.add(order.vehicle);
+  // V4 : une dépanneuse en route doit retrouver son épave. Secours et voitures de contrat ont leur propre rôle, donc restent.
+  const towed = crime.calls.some((c) => c.kind === 'depanneuse');
   return {
     ...state,
     traffic: {
       ...traffic,
-      vehicles: traffic.vehicles.filter((v) => v.role !== 'ambiant' || v.stolen || named.has(v.id) || v.seats.some((id) => id !== null)),
+      vehicles: traffic.vehicles.filter((v) => v.role !== 'ambiant' || v.stolen || named.has(v.id) || v.seats.some((id) => id !== null)
+        || (towed && v.mode === 'epave')),
       // Des voitures arrêtées ont pu disparaître : la grille est à refaire.
       gridVersion: traffic.gridVersion + 1,
     },
@@ -211,8 +220,9 @@ export function decode(raw: string): { file: SaveFile; migratedFrom: number | nu
     && state.player?.man && Array.isArray(state.remote?.missions) && state.homes?.list && Array.isArray(state.npc?.bodies)
     && state.player.status && Array.isArray(state.player.weapons) && Array.isArray(state.player.bag)
     && state.npc.minds && state.finance?.fences && state.estate?.list && state.milestones && state.stats
-    && Array.isArray(state.nav?.markers) && state.people?.list && Array.isArray(state.crime?.cases) && state.justice
-    && state.contracts?.clients && state.legacy
+    && Array.isArray(state.nav?.markers) && state.people?.list && Array.isArray(state.crime?.cases) && Array.isArray(state.crime.calls) && state.justice
+    && state.contracts?.clients && Array.isArray(state.contracts.list) && state.legacy && Array.isArray(state.city.news)
+    && (!state.mission?.sortie?.civic || getMap().civics.some((c) => c.id === state.mission.sortie.civic))
     && (!state.homes.active || homeById(getMap(), state.homes.active.homeId))
     && (state.phase === 'planque' || Array.isArray(state.mission?.units));
   if (!usable) throw new Error('Contenu de sauvegarde incomplet');

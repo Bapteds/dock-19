@@ -15,7 +15,7 @@ import { C } from './base';
 import { targetOf, type Blip } from './blips';
 import { brush, crests, Field, ground, remaining, route, searchZone, wayNames, type Point } from './draw';
 import { cost, onFrame, placeOf, shownBlips, whereIAm } from './loop';
-import { arrow, label, mark, widthOf } from './marks';
+import { arrow, label, mark, plant, widthOf } from './marks';
 import { drawExits, drawPlan, insideOf, planSpan, roomAt } from './plan';
 
 /** Quartier de l'équipe, ou de la planque. */
@@ -60,6 +60,7 @@ function paint(canvas: HTMLCanvasElement, size: number, frame: Frame, live: Live
     field.take(size / 2, size / 2, 17 * u);
     for (const p of plan.pins) { field.take(p.x, p.y, 10 * u); field.take(p.x, p.textY, 8 * u); }
     field.take(plan.north.x, plan.north.y, 9 * u);
+    for (const h of plan.near) if (h.blip.key === 'but') field.take(h.x + 5 * u, h.y - 8 * u, 9 * u);
     for (const h of plan.near) if (h.blip.rank > 3) field.take(h.x, h.y, 8 * u);
     crests(g, s, view, 15 * u, field);
     wayNames(g, s, view, 10.5 * u, field, size, undefined, 0.82);
@@ -85,9 +86,11 @@ function arrange(g: CanvasRenderingContext2D, s: GameState, view: MapView, u: nu
     }
     // Deux lieux l'un sur l'autre : le plus important reste. Un homme ou un ennemi se montre toujours.
     if (!b.body && b.rank < 7 && put.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 13 * u)) continue;
-    put.push(p);
+    if (b.key !== 'but') put.push(p);
     inFrame.push({ ...p, blip: b });
   }
+  const but = inFrame.find((h) => h.blip.key === 'but');
+  if (but) Object.assign(but, plant(but, inFrame.filter((h) => h !== but), u));
   // Le nord, puis les repères hors champ : du plus important au plus lointain, sans se couvrir.
   const north = toMap(view, { x: view.center.x, z: view.center.z - 1e4 }), n = pinToEdge(view, north, 10 * u);
   const taken: Point[] = [n], pins: Pin[] = [];

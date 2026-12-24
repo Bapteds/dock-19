@@ -69,7 +69,7 @@
   },
   "lease": {
     "share": [0.6, 1.5],
-    "moodPerShare": -30,
+    "moodPerShare": -60,
     "unpaidPerDay": {"tranquille": 0.03, "exigeant": 0.05, "curieux": 0.05, "fauche": 0.35, "bavard": 0.08, "debrouillard": 0.15},
     "owedMax": 3,
     "roles": {"tranquille": null, "exigeant": null, "curieux": "temoin", "fauche": "recrue", "bavard": "informateur", "debrouillard": "recrue"},
@@ -81,7 +81,30 @@
       "demande": {"name": "Demander un service", "cost": 0, "mood": -10}
     }
   },
-  "agency": {"minProperties": 6, "commission": 0.15, "vacancyMult": 0.6},
+  "agency": {"minProperties": 6, "commission": 0.15, "vacancyMult": 0.6, "unpaidMult": 0.5, "refuses": ["fauche"], "careAt": 35},
+  "tenancy": {
+    "kinds": {
+      "tranquille": {"rentSense": 0.7, "gossip": 0, "barter": 0},
+      "exigeant": {"rentSense": 1.5, "gossip": 0, "barter": 0},
+      "curieux": {"rentSense": 1, "gossip": 0, "barter": 0},
+      "fauche": {"rentSense": 1.6, "gossip": 0, "barter": 0},
+      "bavard": {"rentSense": 1, "gossip": 1.5, "barter": 0},
+      "debrouillard": {"rentSense": 0.8, "gossip": 0, "barter": 0.08}
+    },
+    "shareStep": 0.05,
+    "raiseMood": 1,
+    "unpaid": {"perShare": 1, "perMood": 0.015, "mult": [0.3, 2]},
+    "vacancy": {"perShare": 8, "min": 0.4},
+    "roleAfter": 720,
+    "delay": 0.5,
+    "gossip": {"badUnder": 40, "goodFrom": 65, "weight": 0.4},
+    "repairUnder": 60,
+    "ask": {"mood": 70, "reputation": {"informateur": 2, "recrue": 0, "temoin": 3}, "materials": 8, "noticed": -50},
+    "serviceReputation": {"reparation": 0.5, "delai": 0.5, "cadeau": 2, "demande": 0},
+    "factWeight": {"service": 0.3, "cadeau": 0.5, "expulsion": 0.5, "occupants": 0.45},
+    "evictReputation": -3,
+    "badPayer": 1
+  },
   "tenant": {"startMood": 70, "leaveAt": 20, "complaintTime": 480, "complaintCostShare": 0.3, "complaintMood": -25, "answeredMood": 12, "searchTime": 240, "noticeSuspicion": 20},
   "squat": {
     "max": 1, "evictionPerDay": 22, "evictionPerVisit": 3,
@@ -92,6 +115,10 @@
       "confortable": {"name": "Confortable", "cost": 420, "time": 180, "evictionMult": 0.8}
     },
     "powerEviction": 6,
+    "hideoutFrom": "amenage",
+    "powerFor": "confortable",
+    "comfortBeds": 1,
+    "keptWorksMult": 0.6,
     "occupants": {"chance": 0.4, "count": [1, 3], "negotiate": 150, "expelReputation": -4, "keepNotice": 5}
   },
   "cars": {

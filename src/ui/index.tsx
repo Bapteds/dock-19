@@ -5,7 +5,11 @@
 import { render } from 'preact';
 import type { GameApi, Ui } from '../app/api';
 import type { GameState } from '../core/types';
+import { forgetNews } from './affairs';
+import { forgetCases, watchCases } from './cases';
 import { Combat } from './combat';
+import { VengeanceAlert } from './contracts';
+import { V4_OPEN } from '../core/query';
 import { handleEvents } from './events';
 import { AttackAlert, Hideout } from './hideout';
 import { closeGuide, watchGuides } from './guide';
@@ -74,6 +78,7 @@ function TopStack() {
       {screen === 'jeu' && <PausePlate />}
       {screen === 'jeu' && <TeamAlert />}
       {screen === 'jeu' && <AttackAlert />}
+      {screen === 'jeu' && <VengeanceAlert />}
       <div aria-live="polite" class="annonces">
         {announce && <div key={announce.id} class={`annonce ${announce.tone}`}><b>{announce.title}</b>{announce.detail && <span>{announce.detail}</span>}</div>}
         {toasts.slice(announce ? -1 : -3).map((t) => (
@@ -117,7 +122,8 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
     if (!store.local.modals.length) store.forgetAutoPause();
     store.hush();
     closeGuide();
-    store.set({ screen: 'jeu', mapOpen: false, panel: null, prep: null, squad: [], manId: null, itemId: null, propertyId: null, announce: null, won: [], reroll: null });
+    store.set({ screen: 'jeu', mapOpen: false, panel: null, prep: null, squad: [], manId: null, itemId: null, propertyId: null, announce: null, won: [], reroll: null, caseId: null, contractId: null });
+    if (V4_OPEN) { forgetNews(state); forgetCases(); }
     if (state.phase === 'mission') {
       // On reprend un combat à froid : le joueur relance quand il est prêt.
       api.dispatch({ type: 'set_paused', paused: true });
@@ -141,7 +147,9 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
     update(frame) {
       input.frame(frame, frame?.realDt ?? 0);
       if (!frame) return;
-      if (frame.state !== current) enter(frame.state);
+      // Changer de ville garde le même objet d'état : tout ce qui montrait l'ancienne se referme.
+      if (frame.state !== current || frame.events.some((e) => e.type === 'city_left')) enter(frame.state);
+      if (V4_OPEN) watchCases(frame.state);
       if (frame.events.length) handleEvents(frame.events, frame.state, overlay);
       watchGuides(frame.state);
       watchStatus(frame.state);

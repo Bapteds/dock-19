@@ -8,10 +8,16 @@ import { checkCommand } from '../core/sim';
 import { interiorOf } from '../core/world';
 import { type Command, type EntityId, type EntryWay, type FurnitureLoot, type GameState, type Good, type Interaction, type RejectReason, type ServiceDef, type Unit, type Vec2 } from '../core/types';
 import { GOODS, PLAYER, SHOPS } from '../data';
+import { MORE } from '../core/contracts/common';
+import { openAffairs } from './affairs';
+import { openVengeance } from './contracts';
+import { keyLabel } from './keyboard';
 import { openProperty } from './estate';
+import { openPrison } from './prison';
 import { openRacket, openService } from './services';
 import { store } from './store';
 import { SERVICE_NAMES, itemData, money } from './text';
+import { closedNote, serviceNote } from './text-v4';
 
 export interface Offer extends Omit<Interaction, 'command'> {
   /** null : la touche ouvre un écran. */
@@ -19,6 +25,8 @@ export interface Offer extends Omit<Interaction, 'command'> {
   open?: () => void;
   /** Commande du même genre, quand la touche ouvre un écran : le classement la range avec elle. */
   like?: Command;
+  /** Pourquoi pas maintenant, quand la phrase du refus ne suffit pas. */
+  note?: string;
 }
 const REACH = PLAYER.interactDistance;
 /** Un comptoir se voit d'un peu plus loin qu'une portière. */
@@ -27,14 +35,25 @@ const COUNTER = REACH + 0.8;
 /** Commandes qui se décident devant un écran, jamais d'un seul appui : on n'achète pas une villa par erreur. */
 const ON_SCREEN = new Set<Command['type']>([
   'buy_property', 'sell_property', 'squat_property', 'leave_squat', 'set_property_use', 'renovate_property', 'accept_tenant', 'answer_tenant', 'evict_tenant',
+  'squat_works', 'squat_power', 'squat_occupants', 'set_rent', 'tenant_service',
   'buy_car', 'sell_goods', 'buy_supply', 'hire_lawyer', 'collect_racket',
 ]);
+/** V4 : trahir, répondre à une vengeance, toucher à un dossier ou tenter l'évasion se décident devant l'écran qui en dit le prix. */
+function screenOf(command: Command): (() => void) | null {
+  switch (command.type) {
+    case 'betray_contract': case 'accept_contract': case 'set_approach': { const { contractId } = command; return () => openAffairs('contrats', { contractId }); }
+    case 'case_action': { const { caseId } = command; return () => openAffairs('dossiers', { caseId }); }
+    case 'answer_vengeance': { const { vengeanceId } = command; return () => openVengeance(vengeanceId); }
+    case 'prison_act': return command.act === 's_evader' ? openPrison : null;
+    default: return null;
+  }
+}
 /** Refus qui veulent dire « rien à proposer », pas « presque possible ». */
 const SILENT = new Set<RejectReason>(['pas_encore_disponible', 'inutile', 'introuvable', 'hors_de_portee', 'mauvaise_phase', 'verrouille', 'personnage_indisponible']);
 
 export const LOOT_NAMES: Record<FurnitureLoot, string> = {
   rangement: 'Fouiller le meuble', vetements: 'Fouiller l\'armoire', electronique: 'Fouiller le meuble télé', bureau: 'Fouiller le bureau',
-  cuisine: 'Fouiller la cuisine', vitrine: 'Ouvrir la vitrine', caisse: 'Ouvrir la caisse', coffre: 'Ouvrir le coffre',
+  cuisine: 'Fouiller les placards', vitrine: 'Ouvrir la vitrine', caisse: 'Ouvrir la caisse', coffre: 'Ouvrir le coffre',
 };
 export const WAY_NAMES: Record<EntryWay, string> = { cle: 'Ouvrir avec la clé', crochetage: 'Crocheter la serrure', fenetre: 'Passer par la fenêtre', force: 'Forcer la porte' };
 
@@ -74,6 +93,12 @@ function priceOf(state: GameState, eventId: EntityId): string | null {
   return `${e.kind === 'vendeur' && e.item ? `Acheter : ${itemData(e.item.base).name}` : 'Payer l\'indic'}, ${money(e.cost.money)}`;
 }
 
+/** Discret, donc seul : ses propres hommes comptent aussi parmi ceux qui regardent. */
+function watcher(state: GameState, me: Unit): string {
+  const near = state.mission!.units.some((u) => u.faction === 'equipe' && u !== me && isActive(u) && distance(u.pos, me.pos) <= MORE.act.aloneRange);
+  return near ? `Viens seul : ${keyLabel('tenir')} laisse tes hommes sur place` : 'Quelqu\'un te regarde';
+}
+
 /** Classées, la meilleure d'abord : l'ordre et ce qu'on retire viennent de `player/rank.ts`, le seul classement du jeu. */
 export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
   if (!isActive(me) || me.vehicleId !== null) return [];
@@ -88,10 +113,16 @@ export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
   }
   const service = serviceNear(me.pos);
   // L'hôpital ne propose rien : on y est amené.
-  if (service && service.kind !== 'hopital') out.push({ id: `service:${service.id}`, label: SERVICE_NAMES[service.kind](service.fenceId), pos: service.pos, command: null, open: () => openService(service), reason: null });
+  const shutter = service && service.kind !== 'receleur' ? serviceNote(state, service) : null;
+  if (service && service.kind !== 'hopital') out.push({ id: `service:${service.id}`, label: SERVICE_NAMES[service.kind](service.fenceId), pos: service.pos, command: null, open: () => openService(service), reason: shutter ? 'pas_encore_disponible' : null, note: shutter ?? undefined });
   for (const i of interactionsOf(state)) {
     // Déjà proposés plus haut, triés, ou à choisir devant le comptoir.
     if (i.command.type === 'take_good' || i.id.startsWith('service:')) continue;
+    // Rideau baissé : une seule ligne le dit, plus bas.
+    if (i.command.type === 'racket' && i.reason === 'pas_encore_disponible') continue;
+    const screen = screenOf(i.command);
+    if (screen) { if (!out.some((o) => o.id === i.id)) out.push({ ...i, command: null, like: i.command, open: screen }); continue; }
+    if (i.command.type === 'close_contract' && i.reason === 'en_vue') { out.push({ ...i, note: watcher(state, me) }); continue; }
     if (!ON_SCREEN.has(i.command.type)) { out.push(i.command.type === 'answer_event' ? { ...i, label: priceOf(state, i.command.eventId) ?? i.label } : i); continue; }
     const propertyId = 'propertyId' in i.command ? i.command.propertyId : undefined;
     if (!propertyId || doors.has(propertyId)) continue;
@@ -100,6 +131,8 @@ export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
     if (def) out.push({ id: `bien:${propertyId}`, label: `${state.estate.list[propertyId]?.tenure === 'aucune' ? 'À vendre' : 'Chez toi'} : ${def.name}`, pos: def.door, command: null, like: { type: 'buy_property', propertyId }, open: () => openProperty(propertyId), reason: null });
   }
   for (const x of store.api.map.shops) {
+    const shut = distance(x.door, me.pos) <= COUNTER + 1 ? closedNote(state, x.buildingId) : null;
+    if (shut) { out.push({ id: `ferme:${x.id}`, label: SHOPS[x.id].name, pos: x.door, command: null, like: { type: 'collect_racket', shopId: x.id, amount: 1 }, reason: 'pas_encore_disponible', note: shut }); continue; }
     if (state.shops[x.id].status !== 'protege' || distance(x.door, me.pos) > COUNTER + 1) continue;
     const collect: Command = { type: 'collect_racket', shopId: x.id, amount: 1 }, reason = checkCommand(state, collect);
     if (reason && SILENT.has(reason)) continue;

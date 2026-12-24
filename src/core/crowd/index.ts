@@ -4,16 +4,18 @@
  * Contrat complet : docs/ARCHITECTURE.md, « Foule ».
  *
  * `net.ts` : trottoirs et lieux reliés, calculés une fois. `move.ts` : marcher. `think.ts` : décider. `fear.ts` : la panique.
- * `people.ts` : arriver, partir, devenir une `Unit`. `reputation.ts` : ce que le quartier pense du clan.
+ * `people.ts` : arriver, partir, devenir une `Unit`. `locals.ts` (V4) : les habitants parmi les passants. `reputation.ts` : ce que le quartier pense du clan.
  */
 import { CROWD } from '../../data';
+import { V4_OPEN } from '../query';
 import { distance, isActive } from '../query';
 import type { CrowdState, MissionState, SimContext, Vec2, Walker } from '../types';
 import { APPROCHE, PLACE, num, teamGap, teamOf, townMission, type Crowd } from './common';
 import { armedUnits, dodgeCars, hearEvents, report, stepFear } from './fear';
 import { stepMoves, watchProgress } from './move';
 import { netOf, warm } from './net';
-import { demote, driverFled, dropFar, populate, refill } from './people';
+import { LOCAL_TICKS } from './locals';
+import { demote, driverFled, dropFar, locals, populate, refill } from './people';
 import { readDeeds, stepReputationTime, watchShops } from './reputation';
 import { pose, reach, think } from './think';
 
@@ -46,6 +48,7 @@ function open(ctx: SimContext, mission: MissionState): Crowd {
     seated: new Uint8Array(spots), booked: new Uint8Array(spots),
     cluttered: mission.props.length > 0 || mission.containers.length > 0
       || traffic.vehicles.some((v) => v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave'),
+    taped: V4_OPEN ? ctx.state.crime.calls.filter((e) => e.kind === 'police' && e.status === 'sur_place').map((e) => e.pos) : [],
   };
   for (const w of crowd.walkers) {
     if (w.spot < 0) continue;
@@ -113,6 +116,7 @@ export function stepCrowd(ctx: SimContext): void {
   for (const w of gone) if (typeof w.memo.appel === 'number' && w.memo.appel > c.now) w.memo.appel = c.now;
   report(c);
   if (gone.size) crowd.walkers = crowd.walkers.filter((w) => !gone.has(w));
+  if (V4_OPEN && time.tick % LOCAL_TICKS === 11) locals(c, false);
   if (slow) {
     dropFar(c);
     refill(c, SLOW * ctx.dt);

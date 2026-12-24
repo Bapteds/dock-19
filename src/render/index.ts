@@ -1,15 +1,16 @@
 /** Propriétaire : dev-rendu. Assemble la ville, les personnages, les effets et l'image finale. */
 import {
-  Color, DataTexture, DirectionalLight, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  DataTexture, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   OrthographicCamera, PCFShadowMap, RGBAFormat, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import type { Frame, Renderer } from '../app/api';
-import { areHostile, cellCenter, distance, inRect, itemById, openRelays, rectCenter, unitById, vehicleById } from '../core/query';
+import { V4_OPEN, areHostile, cellCenter, civicOf, districtAt, distance, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById } from '../core/query';
 import type { AssetId, Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Mind, PropertyDef, PropertyUse, Unit, Vec2, WeaponId } from '../core/types';
+import { moodOf } from '../core/npc';
 import { getMap, interiorOf } from '../core/world';
-import { daylightOf } from '../core/city';
 import { ASSETS, ENEMIES, GEAR, HIDEOUT, MISSIONS, PLAYER, WEAPONS } from '../data';
 import { PLAYER_ID } from '../core/types';
+import { Aftermath } from './aftermath';
 import { Aim, onBody } from './aim';
 import { loadLibrary, type Library } from './assets';
 import { Hero, type HeroPose } from './avatar';
@@ -22,12 +23,13 @@ import { Fx } from './fx';
 import { Guide } from './guide';
 import { Home } from './home';
 import { Hurt } from './hurt';
-import { drawWeather, isInvader, Live } from './live';
+import { isInvader, Live } from './live';
 import { Lookout } from './lookout';
 import { CIVIL, FOE, GOLD, HERO, Marks, POLICE, RIVAL, SHAPE, TEAM, type Rgb } from './marks';
 import { Post } from './post';
 import { Minds } from './minds';
 import { makeNoise, patchMaterial, REFLECT_LAYER, U } from './shared';
+import { Sky } from './sky';
 import { Traffic, type TrafficVehicle } from './traffic';
 import { Weather } from './weather';
 
@@ -61,8 +63,6 @@ const HERO_LEAD = 0.15, HERO_LEAD_MAX = 3;
 const HERO_VIEW = 19.5, WIDE_VIEW = 26, INDOOR_VIEW = 18, INDOOR_WIDE = 21;
 /** Un ennemi qui l'a repéré compte jusqu'à cette distance ; la vue reste large ce temps après le dernier danger, en secondes. */
 const FIGHT_REACH = 24, FIGHT_HOLD = 4;
-/** Lumière de la simulation à midi sous une pluie ordinaire : l'image y est en plein jour. */
-const FULL_DAY = 0.75;
 /** Repères de la ville : de quelle distance ils se voient. */
 const SIGN_REACH = 26;
 /** Objet posé devant un bien au joueur, selon son usage. Les autres usages n'ont que la lanterne. */
@@ -73,7 +73,8 @@ const LANTERN_ARM = 0.12;
 const DOOR_FREE = 1.1;
 /** De la lanterne à cet objet, le long de la façade, en mètres. */
 const LANTERN_GAP = 1.4;
-const NIGHT_MOON = new Color('#8fb2ff'), DAY_SKY = new Color('#c9d2e0');
+/** Humeur d'un quartier sous laquelle les volets se ferment, et part fermée quand elle est au plus bas. */
+const SHUT_FROM = -0.35, SHUT_MOST = 0.85;
 /** Murs effacés autour de lui, et autour du curseur quand il vise. */
 const HERO_OPEN = 6, AIM_OPEN = 3;
 
@@ -91,7 +92,6 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   gl.shadowMap.enabled = true;
   gl.shadowMap.type = PCFShadowMap;
   gl.info.autoReset = false;
-  gl.setClearColor(U.uFog.value, 1);
 
   const scene = new Scene();
   const iso = new IsoCamera(map);
@@ -109,14 +109,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let danger = 0;
   U.uNoise.value = makeNoise();
 
-  // Lune : seule lumière avec ombres.
-  const moon = new DirectionalLight('#8fb2ff', 0.95);
-  moon.castShadow = true;
-  moon.shadow.mapSize.set(2048, 2048);
-  moon.shadow.bias = -0.0006;
-  moon.shadow.normalBias = 0.05;
-  moon.layers.enable(REFLECT_LAYER);
-  scene.add(moon, moon.target, marks.mesh, over.mesh, fx.group, minds.group);
+  // Soleil ou lune : seule lumière avec ombres.
+  const sky = new Sky();
+  scene.add(sky.light, sky.light.target, marks.mesh, over.mesh, fx.group, minds.group);
 
   // Reflet : la scène vue par une caméra passée sous le sol.
   const mirrorCamera = new OrthographicCamera();
@@ -164,6 +159,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let traffic: Traffic | null = null;
   let live: Live | null = null;
   let home: Home | null = null;
+  let aftermath: Aftermath | null = null;
   let crowdList: readonly CrowdPerson[] = [];
   let trafficList: readonly TrafficVehicle[] = [];
   let cityVersion = 0;
@@ -230,6 +226,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
   // --- Habitants --------------------------------------------------------------------------
 
+  /** Dans une maison ou un lieu public. */
+  const insideOf = ({ state }: Frame): boolean => !!state.homes.active?.enteredBy || civicOf(state) !== null;
   /** Unité du corps qu'il porte. */
   const carriedUnit = ({ state }: Frame): EntityId | null => state.npc.bodies.find((b) => b.id === state.player.bodyId)?.unitId ?? null;
   const mindOf = (frame: Frame, u: Unit): Mind | null => frame.state.npc.minds[u.id] ?? null;
@@ -333,7 +331,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     danger = threat || own.ready || aiming ? FIGHT_HOLD : Math.max(0, danger - realDt);
     // L'arme levée le temps d'un geste compte comme un danger ; la visée tenue aussi, mais elle se relâche plus vite.
     if (aiming && !threat) danger = Math.min(danger, 1);
-    const inside = home?.shown && frame.state.homes.active?.enteredBy, wide = danger > 0 || unit.vehicleId !== null;
+    const inside = home?.shown && insideOf(frame), wide = danger > 0 || unit.vehicleId !== null;
     iso.suit(inside ? (wide ? INDOOR_WIDE : INDOOR_VIEW) : wide ? WIDE_VIEW : HERO_VIEW, realDt);
   }
 
@@ -609,8 +607,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
   /** Bâtiment dont le toit s'ouvre : `t` va de 0 (fermé) à 1 (ouvert), `hold` retarde la fermeture. */
   interface Roof { id: string; rect: CellRect; door: Vec2; reach: number; t: number; hold: number }
-  function roofOf(id: string, door: Vec2): Roof {
-    const { rect } = map.buildings.find((b) => b.id === id)!;
+  function roofOf(id: string, door: Vec2, rect = map.buildings.find((b) => b.id === id)!.rect): Roof {
     const reach = Math.max(...[rect.cx, rect.cx + rect.w].flatMap((x) => [rect.cz, rect.cz + rect.d].map((z) => distance({ x, z }, door))));
     return { id, rect, door, reach, t: 0, hold: 0 };
   }
@@ -646,15 +643,18 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     let n = 0;
     for (let j = rect.cz; j < rect.cz + rect.d; j++) for (let i = rect.cx; i < rect.cx + rect.w; i++) maskData[(j * map.width + i) * 4 + 1] = dry.was[n++];
     if (indoor && !s) moveRoof(indoor, false, 99);
-    indoor = s && roofOf(s.id, cellCenter(s.door));
+    indoor = s && roofOf(s.id, cellCenter(s.door), s.rect);
     dry.rect = s ? s.rect : { cx: 0, cz: 0, w: 0, d: 0 };
     dry.was = new Uint8Array(dry.rect.w * dry.rect.d);
+    // Une cour laisse entrer la pluie : là, seul le masque dit ce qui est couvert.
+    const closed = !!s && !s.sky.length;
     U.uDry.value.set(dry.rect.cx, dry.rect.cz, dry.rect.cx + (s ? dry.rect.w : -1), dry.rect.cz + (s ? dry.rect.d : -1));
+    U.uInside.value.set(dry.rect.cx, dry.rect.cz, dry.rect.cx + (closed ? dry.rect.w : -1), dry.rect.cz + (closed ? dry.rect.d : -1));
     n = 0;
     for (let j = dry.rect.cz; j < dry.rect.cz + dry.rect.d; j++) for (let i = dry.rect.cx; i < dry.rect.cx + dry.rect.w; i++) {
       const o = (j * map.width + i) * 4 + 1;
       dry.was[n++] = maskData[o];
-      maskData[o] = 255;
+      if (!s?.sky.some((r) => inRect({ x: i + 0.5, z: j + 0.5 }, r))) maskData[o] = 255;
     }
     maskTexture.needsUpdate = true;
   }
@@ -704,7 +704,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       }
     }
     for (const r of roofs) moveRoof(r, open.has(r), dt);
-    if (indoor && home?.shown) moveRoof(indoor, !!frame?.state.homes.active?.enteredBy, dt);
+    if (indoor && home?.shown) moveRoof(indoor, !!frame && insideOf(frame), dt);
     // Sans cela, des morceaux de toit flottent entre deux ouvertures.
     if (maskGoalBox[2] >= maskGoalBox[0]) {
       // Marge du comblement et du flou.
@@ -1003,6 +1003,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         shake(0.95, event.pos);
         hitStop = Math.max(hitStop, 0.06);
         break;
+      case 'city_left':
+        forget();
+        break;
       case 'smoke_started':
         fx.dust(event.pos.x, 0.4, event.pos.z, 14);
         break;
@@ -1010,6 +1013,40 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         fx.dust(event.pos.x, 0.3, event.pos.z, 8);
         break;
     }
+  }
+
+  /** Une autre ville, une autre vie : rien de l'ancienne ne reste à l'image. */
+  function forget(): void {
+    people?.clear();
+    live?.clear();
+    aftermath?.clear();
+    lookout?.clear();
+    minds.clear();
+    hero.clear();
+    hurt.clear();
+    guide.clear();
+    fx.clear();
+    thrown = [];
+    residents = [];
+    deaths.clear();
+    lastBlast.clear();
+    openness.clear();
+    lanterns = [];
+    beacons = [];
+    dynamicKey = '-';
+    ridden = watchId = null;
+    watchIds = [];
+    watchKey = '';
+    danger = 0;
+  }
+
+  /** Volets : aucun tant qu'on l'aime ou l'ignore, presque tous quand un quartier a peur de lui. */
+  let shutAt = -1;
+  function shutters(state: Frame['state']): void {
+    if (Math.floor(state.time.now) === shutAt) return;
+    shutAt = Math.floor(state.time.now);
+    const [port, centre, banlieue] = (['port', 'centre', 'banlieue'] as const).map((id) => Math.min(1, Math.max(0, (SHUT_FROM - moodOf(state, id)) / (SHUT_FROM + 1))) * SHUT_MOST);
+    U.uShut.value.set(banlieue, port, centre);
   }
 
   function flying(dt: number): void {
@@ -1054,7 +1091,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       // Corps sans unité : resté là depuis une autre sortie, porté, ou dans un coffre (alors invisible).
       const present = new Set(mission.units.filter((u) => u.life !== 'parti').map((u) => u.id)), carried = carriedUnit(frame);
       for (const b of state.npc.bodies) {
-        if (b.vehicleId !== null || (b.unitId !== null && present.has(b.unitId)) || (b.homeId !== null && b.homeId !== home?.shown?.id)) continue;
+        if (b.vehicleId !== null || aftermath?.covered.has(b.id) || (b.unitId !== null && present.has(b.unitId)) || (b.homeId !== null && b.homeId !== home?.shown?.id)) continue;
         const mine = b.id === state.player.bodyId;
         people.set({
           id: b.id, model: b.model, faction: 'civil', x: b.pos.x, z: b.pos.z, heading: (b.id * 2.4) % 6.28, clip: mine ? 'carried' : 'Death', speed: 0, weapon: 'poings',
@@ -1062,7 +1099,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         });
       }
       for (const u of mission.units) {
-        if (u.life === 'parti') continue;
+        // Couvert par les secours : `aftermath` le montre.
+        if (u.life === 'parti' || aftermath?.covered.has(u.id)) continue;
         const inside = u.vehicleId !== null, at = inside ? live?.window(frame.state, u, frame.alpha) : null;
         // À bord, vitres fermées : seul le liseré de la voiture dit qui est dedans.
         if (inside && !at) continue;
@@ -1117,32 +1155,6 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     });
   }
 
-  function updateMoon(): void {
-    const reach = Math.min(CITY_ZOOM_MAX, iso.view * Math.max(1, iso.aspect) * 0.62);
-    const cam = moon.shadow.camera;
-    if (Math.abs(cam.right - reach) > 0.5) {
-      cam.left = -reach; cam.right = reach; cam.top = reach; cam.bottom = -reach; cam.near = 1; cam.far = 150;
-      cam.updateProjectionMatrix();
-    }
-    // Calé sur la grille de l'ombre pour éviter le scintillement en déplacement.
-    const texel = (reach * 2) / 1024;
-    const x = Math.round(iso.target.x / texel) * texel, z = Math.round(iso.target.z / texel) * texel;
-    moon.target.position.set(x, 0, z);
-    moon.position.set(x - 34, 62, z + 26);
-    const day = U.uDay.value;
-    moon.color.lerpColors(NIGHT_MOON, DAY_SKY, day);
-    moon.intensity = 0.95 - 0.35 * day;
-  }
-
-  /** Jour d'orage ou nuit : la partie suit la lumière de la simulation, celle que voient les habitants. Le menu reste de nuit. */
-  function updateDay(frame: Frame | null, realDt: number): void {
-    const goal = frame ? Math.min(1, daylightOf(frame.state) / FULL_DAY) : 0, day = U.uDay;
-    day.value += (goal - day.value) * (Math.abs(goal - day.value) > 0.5 ? 1 : 1 - Math.exp(-realDt * 2));
-    U.uLamps.value = 1 - 0.8 * day.value;
-    gl.setClearColor(clear.lerpColors(U.uFog.value, U.uDayFog.value, day.value), 1);
-  }
-  const clear = new Color();
-
   /** Biens à vendre et services : un point discret, seulement près du personnage et en liberté. */
   function cityMarks(frame: Frame): void {
     const at = hero.pose, { mission, estate } = frame.state;
@@ -1194,6 +1206,11 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   }
   const SERVICE: Rgb = [0.95, 0.82, 0.55];
 
+  /** Un bassin est-il assez près pour que son reflet se voie ? */
+  function waterNear(): boolean {
+    const reach = iso.view * Math.max(1, iso.aspect) * 0.75 + 4;
+    return map.water.some((w) => rectDistance(iso.target, w) < reach);
+  }
   function drawMirror(): void {
     const cam = iso.camera;
     mirrorCamera.copy(cam, false);
@@ -1218,6 +1235,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     U.uCut.value = 0;
     const auto = gl.shadowMap.autoUpdate;
     gl.shadowMap.autoUpdate = false;
+    sky.clear(gl, true);
     gl.setRenderTarget(post.mirror);
     gl.render(scene, mirrorCamera);
     gl.shadowMap.autoUpdate = auto;
@@ -1268,6 +1286,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       live = new Live(map, lib, city.signals);
       home = new Home(map, lib, city);
       lookout = new Lookout(map, lib);
+      aftermath = new Aftermath(map, lib, (mesh) => scene.add(mesh));
       scene.add(lookout.mesh, city.group, home.group, weather.group, people.group, crowd.group, traffic.group);
       iso.focus(MENU_SPOT, true);
       iso.setView(40);
@@ -1308,6 +1327,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         guide.clear();
         live?.clear();
         minds.clear();
+        aftermath?.clear();
       }
       missionId = mission?.id ?? null;
       if (!frame) iso.drift(Math.sin(U.uTime.value * 0.05) * realDt * 0.7, Math.cos(U.uTime.value * 0.037) * realDt * 0.35);
@@ -1317,13 +1337,12 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       hitStop = Math.max(0, hitStop - realDt);
       const dt = paused ? 0 : hitStop > 0 ? realDt * 0.08 : realDt;
 
-      drawWeather(frame?.state ?? null, realDt, (phase === 'menu') !== (nextPhase === 'menu') || last === null);
+      sky.update(frame?.state ?? null, realDt);
       hero.update(frame, map, realDt, dt);
       home?.update(frame, iso.dir, realDt);
       if (hero.pose) hurt.update(hero.pose.unit.life === 'actif' ? hero.pose.unit.hp / hero.pose.unit.stats.maxHp : 0, dt);
       updateView(frame, realDt);
       lookout?.update(frame, realDt);
-      updateDay(frame, realDt);
       updateWatch(frame, realDt);
       animClock += dt;
       iso.update(realDt);
@@ -1335,6 +1354,12 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       updateMask(frame, realDt);
 
       marks.begin();
+      if (V4_OPEN && frame) {
+        const inside = home?.shown?.id ?? null;
+        aftermath?.update(frame.state, iso.target, inside);
+        aftermath?.draw(frame.state, marks, fx, inside, iso.target);
+        shutters(frame.state);
+      }
       updatePeople(frame, dt, realDt);
       if (frame) {
         for (const e of frame.events) { react(frame, e); live?.react(e, frame.state.time.now); minds.react(e, frame); }
@@ -1355,7 +1380,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       updateBeacons();
       over.begin();
       if (frame) { home?.mark(frame, marks, over, fx); cityMarks(frame); lookout?.draw(marks, over, fx, minds, iso.right, iso.dir); }
-      guide.update(frame, mission?.sortie?.player && !frame?.state.homes.active?.enteredBy ? hero.pose : null, danger > 0, iso.dir, realDt);
+      guide.update(frame, mission?.sortie?.player && frame && !insideOf(frame) ? hero.pose : null, danger > 0, iso.dir, realDt);
       guide.draw(marks, over);
       drawLanterns();
       fx.update(dt, marks, iso.target);
@@ -1368,12 +1393,15 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       minds.update(frame, dt, iso.right, iso.up, hero.pose, (u) => restOf(frame!, u), marks, over);
       marks.end();
       over.end();
-      updateMoon();
+      sky.frame(iso.target, Math.min(CITY_ZOOM_MAX, iso.view * Math.max(1, iso.aspect) * 0.62));
 
       gl.info.reset();
       weather.update(iso.target, iso.view, iso.aspect, iso.right, iso.up, iso.dir, high);
-      ground.uMirrorOn.value = high ? 1 : 0;
-      if (high) drawMirror();
+      // Sol sec et pas d'eau en vue : rien à refléter, la passe est économisée.
+      const mirror = high && (U.uWet.value > 0.01 || waterNear());
+      ground.uMirrorOn.value = mirror ? 1 : 0;
+      if (mirror) drawMirror();
+      sky.clear(gl, false);
       weather.setBasis(iso.right, iso.up, iso.dir);
       fx.uRight.value.copy(iso.right); fx.uUp.value.copy(iso.up); fx.uView.value.copy(iso.dir);
       gl.setRenderTarget(post.target);
@@ -1470,6 +1498,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       crowd?.dispose();
       traffic?.dispose();
       home?.dispose();
+      aftermath?.dispose();
       lookout?.dispose();
       minds.dispose();
       fx.dispose();
@@ -1482,7 +1511,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       propNeon?.dispose();
       maskTexture.dispose();
       U.uNoise.value.dispose();
-      moon.shadow.dispose();
+      sky.dispose();
       gl.dispose();
     },
   };

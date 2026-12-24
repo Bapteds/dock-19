@@ -68,10 +68,24 @@ export function applyHand(ctx: SimContext, command: HandCommand): void {
 
 /** Range l'arme en main avec ses cartouches et sort l'autre, qui retrouve les siennes. */
 function draw(ctx: SimContext, unit: Unit, slot: 0 | 1 | 2 | 3): void {
+  const { player } = ctx.state, before = player.weapons[player.slot];
+  if (before !== null) player.magazines[before] = { ammo: unit.weapon.ammo, reserve: unit.weapon.reserve };
+  take(ctx, unit, slot);
+}
+/** V4. En prison : les mains vides. Ses armes l'attendent à la sortie. */
+export function disarm(unit: Unit): void {
+  unit.weapon = { id: 'poings', ammo: 0, magSize: 0, reserve: 0 };
+}
+/** V4. Dehors, il retrouve l'arme qu'il avait en main. */
+export function rearm(ctx: SimContext, unit: Unit): void {
+  const { slot, weapons } = ctx.state.player;
+  if (unit.weapon.id === 'poings' && weapons[slot] !== null) take(ctx, unit, slot);
+}
+
+function take(ctx: SimContext, unit: Unit, slot: 0 | 1 | 2 | 3): void {
   const { state } = ctx;
   const { player } = state;
-  const memo = mem(unit), before = player.weapons[player.slot];
-  if (before !== null) player.magazines[before] = { ammo: unit.weapon.ammo, reserve: unit.weapon.reserve };
+  const memo = mem(unit);
   player.slot = slot;
   const id = player.weapons[slot];
   player.man.equipment.arme = id;

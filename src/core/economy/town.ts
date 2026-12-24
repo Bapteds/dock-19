@@ -1,8 +1,10 @@
 /** Ce que la ville rapporte en dehors des missions : événements réussis, commerçants, voitures volées. */
 import { CITY, ENEMIES } from '../../data';
-import { noCost, unitById } from '../query';
+import { V4_OPEN, noCost, unitById } from '../query';
 import type { EntityId, MissionState, SimContext } from '../types';
 import { addDirty } from './finance';
+import { influenceGain } from './legacy';
+import { createRecruit } from './men';
 import { gain } from './resources';
 
 /** Voitures déjà comptées pendant cette sortie, reconstruites depuis l'état après un chargement. */
@@ -38,9 +40,18 @@ export function stepTown(ctx: SimContext): void {
         stats.evenements_saisis++;
         const { money, influence } = CITY.events.types[e.kind];
         addDirty(ctx, money, 'coup');
-        gain(ctx, { ...noCost(), influence }, 'mission');
+        gain(ctx, { ...noCost(), influence: influenceGain(state, influence) }, 'mission');
         const recruit = state.city.events.find((o) => o.id === e.eventId)?.recruit;
         if (recruit && !state.recruits.some((r) => r.man.id === recruit.man.id)) state.recruits.push(recruit);
+        break;
+      }
+      case 'tenant_role': {
+        // V4. Un locataire prêt à le suivre : candidat gratuit, qui attend qu'il y ait un lit.
+        const tenant = state.estate.list[e.propertyId]?.tenant;
+        if (!V4_OPEN || e.role !== 'recrue' || !tenant) break;
+        const recruit = createRecruit(ctx);
+        recruit.man.name = tenant.name;
+        state.recruits.push({ ...recruit, cost: noCost() });
         break;
       }
       default:

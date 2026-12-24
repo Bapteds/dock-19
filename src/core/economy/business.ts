@@ -9,6 +9,7 @@ import {
 } from '../types';
 import { CITY } from '../world/city';
 import { creditDirty, isFrozen } from './finance';
+import { hardPrice, legacyBonus } from './legacy';
 import { credit, gain, RESOURCE_KEYS, scaleCost, scaleResources } from './resources';
 
 /** Production nue, sans le bureau. Ce qui tombe vraiment : `businessIncome`. */
@@ -24,6 +25,7 @@ function officeMult(state: GameState): number {
 export function businessIncome(state: GameState, businessId: BusinessId): Resources {
   const output = businessOutput(businessId, state.businesses[businessId].level);
   output.money *= officeMult(state);
+  output.influence *= 1 + legacyBonus(state, 'influence');
   return output;
 }
 /** Par minute, quartier contrôlé compris. 0 si la rue n'est pas tenue. */
@@ -32,7 +34,7 @@ export function streetIncome(state: GameState, id: StreetId): Resources {
   if (state.streets[id].owner !== 'joueur') return total;
   const { district, incomePerMinute, influencePerMinute } = STREETS[id];
   total.money = incomePerMinute * (state.districts[district].controlled ? DISTRICTS[district].controlledIncomeMult : 1);
-  total.influence = influencePerMinute;
+  total.influence = influencePerMinute * (1 + legacyBonus(state, 'influence'));
   return total;
 }
 /** Argent par minute d'un commerçant sous accord. La terreur le fait payer plus, la protection un peu moins. */
@@ -54,13 +56,13 @@ export function businessUpgradeCost(state: GameState, businessId: BusinessId): C
   const { level, streetId } = state.businesses[businessId];
   const data = BUSINESS.types[businessId];
   if (level >= BUSINESS.maxLevel) return null;
-  return level === 0 ? { ...data.buildCost }
-    : scaleCost(data.upgradeCost, BUSINESS.costGrowth ** level * (streetId ? localPrice(state, streetId) : 1));
+  return hardPrice(state, level === 0 ? { ...data.buildCost }
+    : scaleCost(data.upgradeCost, BUSINESS.costGrowth ** level * (streetId ? localPrice(state, streetId) : 1)));
 }
 export function roomUpgradeCost(state: GameState, roomId: RoomId): Cost | null {
   const { level } = state.rooms[roomId];
   if (level >= HIDEOUT.maxLevel) return null;
-  return scaleCost(HIDEOUT.rooms[roomId].baseCost, HIDEOUT.costGrowth ** level);
+  return hardPrice(state, scaleCost(HIDEOUT.rooms[roomId].baseCost, HIDEOUT.costGrowth ** level));
 }
 
 /** Ajoute une production au stock sans dépasser `capMinutes` ; ne retire jamais rien. Rend l'ajout réel. */

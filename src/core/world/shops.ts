@@ -1,7 +1,8 @@
 /** Racket des commerçants, puis leurs appels à l'aide. */
 import { ACTIONS, MISSIONS, TRAFFIC } from '../../data';
 import { spend } from '../economy';
-import { canAfford, distance, isActive, noCost, unitById } from '../query';
+import { isOpen } from '../npc';
+import { V4_OPEN, canAfford, distance, isActive, noCost, unitById } from '../query';
 import type {
   EntityId, GameState, MissionOutcome, MissionState, RejectReason, ShopDef, ShopId, SimContext, Unit, WorldCommand,
 } from '../types';
@@ -14,6 +15,8 @@ import { gangSquad } from './turf';
 type RacketCommand = Extract<WorldCommand, { type: 'racket' }>;
 
 export const shopById = (id: ShopId | null): ShopDef | null => CITY.shops.find((s) => s.id === id) ?? null;
+/** V4. Quelqu'un tient la boutique à cette heure. Avant l'ouverture : toujours, comme en V3. */
+export const isTrading = (state: GameState, buildingId: string): boolean => !V4_OPEN || isOpen(state, buildingId);
 const footTeam = (m: MissionState): Unit[] => ownTeam(m).filter((u) => u.vehicleId === null);
 export const isAtShop = (m: MissionState, shop: ShopDef): boolean => footTeam(m).some((u) => distance(u.pos, shop.door) <= ACTIONS.racket.range);
 const shopGap = (m: MissionState, shop: ShopDef): number => ownTeam(m).reduce(
@@ -35,6 +38,7 @@ export function checkRacket(state: GameState, c: RacketCommand): RejectReason | 
   if (status === 'protege') return 'inutile';
   if (status === 'refuse' && state.time.now < until) return 'pas_encore_disponible';
   if (!isAtShop(mission, shop)) return 'hors_de_portee';
+  if (!isTrading(state, shop.buildingId)) return 'pas_encore_disponible';
   if (mission.kind !== 'sortie' || mission.stage !== 'approche') return 'pas_au_calme';
   if (c.deal === 'protection') {
     // Trop de terreur dans le quartier : il n'y croit pas.
@@ -116,7 +120,7 @@ const raidIds = (mission: MissionState, shopId: ShopId): EntityId[] => {
 export function stepShops(ctx: SimContext): void {
   const { state } = ctx;
   const { mission } = state;
-  const paused = !!mission && (!mission.sortie || mission.sortie.actionStartedAt !== null);
+  const paused = !!mission && (!mission.sortie || mission.sortie.civic !== null || mission.sortie.actionStartedAt !== null);
   let calling = false;
   for (const shop of ctx.map.shops) if (state.shops[shop.id].callUntil !== null) calling = true;
   for (const shop of ctx.map.shops) {
@@ -129,6 +133,8 @@ export function stepShops(ctx: SimContext): void {
     }
     const town = mission && !mission.outcome ? mission : null;
     if (s.callUntil === null) {
+      // V4. Boutique fermée : personne à menacer, donc personne qui appelle.
+      if (!isTrading(state, shop.buildingId)) { s.nextCallAt += ctx.dt; continue; }
       // Un seul appel à la fois : on ne peut pas être partout.
       if (calling || state.time.now < s.nextCallAt) continue;
       s.callUntil = state.time.now + ACTIONS.racket.callDuration;

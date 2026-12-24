@@ -15,7 +15,7 @@ import { crimeInteractions } from '../crime';
 import { justiceInteractions } from '../justice';
 import { npcInteractions } from '../npc';
 import { propertyInteractions } from '../property';
-import { V4_OPEN, cellCenter, distance, inRect, isActive, rectCenter, rectDistance } from '../query';
+import { V4_OPEN, cellCenter, civicOf, distance, inRect, isActive, rectCenter, rectDistance } from '../query';
 import { bodyDistance, checkVehicleOrder } from '../traffic';
 import {
   BUSINESS_IDS, VEHICLE_IDS,
@@ -39,6 +39,8 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
   const { mission } = state;
   const unit = playerUnit(state);
   if (!unit || !isActive(unit) || !mission?.sortie?.player || mission.outcome || isHeld(state.player)) return [];
+  // V4. En prison : ni voiture, ni maison, ni retour à la planque.
+  if (civicOf(state)) return rankOffers(state, justiceInteractions(state));
   const map = getMap();
   const found: Interaction[] = [];
   const add: Add = (id, label, pos, command, reason) => found.push({ id, label, pos: { ...pos }, command, reason });

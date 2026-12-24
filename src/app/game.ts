@@ -2,6 +2,7 @@
 import { connectCamera, createAudio } from '../audio';
 import { applyOffline } from '../core/economy';
 import { graphOf } from '../core/nav';
+import { warmPeople } from '../core/npc';
 import { createNewGame, createSim, createWarmUp, type Sim } from '../core/sim';
 import { getMap } from '../core/world';
 import { createRenderer } from '../render';
@@ -76,7 +77,9 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
         console.warn(error);
       }
       resetView();
-      sim = createSim(createNewGame(Math.floor(Math.random() * 2 ** 31)));
+      const state = createNewGame(Math.floor(Math.random() * 2 ** 31));
+      warmPeople(state);
+      sim = createSim(state);
     },
     async continueGame() {
       const loaded = await store.load(AUTOSAVE_SLOT);
@@ -84,6 +87,8 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
       const away = Math.max(0, (Date.now() - loaded.file.savedAt) / 1000);
       const offline = applyOffline(loaded.file.state, away);
       resetView();
+      // Pendant le chargement, et non au premier pas en ville.
+      warmPeople(loaded.file.state);
       sim = createSim(loaded.file.state);
       return { status: 'ok', offline: offline.seconds >= GAP_OFFLINE ? offline : null, recovered: loaded.recovered ?? false };
     },
@@ -157,7 +162,8 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
       const events = sim.update(realDt);
       view.control = controlOf(sim.state);
       frame = { state: sim.state, map, alpha: sim.alpha, realDt, events, view, settings };
-      if (events.some((e) => e.type === 'mission_ended')) void autosave.flush();
+      // Changer de ville efface l'ancienne : écrit tout de suite, comme une fin de sortie.
+      if (events.some((e) => e.type === 'mission_ended' || e.type === 'city_left')) void autosave.flush();
     }
     renderer.render(frame, realDt);
     ui.update(frame);

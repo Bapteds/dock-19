@@ -5,7 +5,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { clockOf } from '../core/city/clock';
 import { bagSize } from '../core/player';
-import { isActive, itemById, vehicleById } from '../core/query';
+import { V4_OPEN, isActive, itemById, vehicleById } from '../core/query';
 import type { GameState, Unit } from '../core/types';
 import { GOODS, POLICE, TRAFFIC, VEHICLES, WEAPONS } from '../data';
 import { Mission, policeIn } from './combat';
@@ -21,13 +21,16 @@ import { team } from './orders';
 import { Bar, Purses, Ring } from './parts';
 import { strolling } from './places';
 import { store, useGame, useMission } from './store';
+import { PrisonLine, inPrison } from './prison';
 import { BODY, clock, itemData } from './text';
+import { hourOf } from './text-v4';
+import { Day, Sky } from './weather';
 
 export function HeroHud() {
   return (
     <>
       <div class="coins" aria-hidden="true" />
-      <section class="hud-mission leger" aria-label="Heure et police"><Watch /><Situation /></section>
+      <section class="hud-mission leger" aria-label="Heure et police"><Watch /><PrisonLine /><Situation /></section>
       <section class="coin leger" aria-label="En ville"><News few /></section>
       <MiniMap />
       <section class="perso" aria-label="Ton personnage"><GuideCard /><Notes /><Slots /><Sheet /></section>
@@ -39,24 +42,21 @@ export function HeroHud() {
 
 // --- En haut à droite ------------------------------------------------------------------------
 
-export const hourText = (now: number): string => {
-  const h = clockOf(now).hour, tens = Math.floor((h % 1) * 6) * 10;
-  return `${String(Math.floor(h)).padStart(2, '0')}:${String(tens).padStart(2, '0')}`;
-};
+export const hourText = (now: number): string => hourOf(clockOf(now).hour);
 /** L'heure, trois crans de police, et la recherche en filet : il se remplit de bleu. */
 export function Watch() {
-  const s = useGame((x) => `${hourText(x.time.now)}|${x.police.level}|${Math.floor(x.police.heat)}`);
+  const s = useGame((x) => `${hourText(x.time.now)}|${x.police.level}|${Math.floor(x.police.heat)}|${inPrison(x)}`);
   const { level, heat } = s.police;
   const crans = POLICE.levels.filter((l) => l.level <= POLICE.maxLevel);
   return (
     <div class="montre" data-hud>
       <div class="montre-ligne">
-        <b class="chiffre">{hourText(s.time.now)}</b><span class="bord" />
+        <Day /><b class="chiffre">{hourText(s.time.now)}</b><Sky />{!inPrison(s) && <><span class="bord" />
         <span class="boucliers" role="img" aria-label={level ? `Recherché, niveau ${level} sur ${crans.length}` : 'La police ne te cherche pas'}>
           {crans.map((l) => <span key={l.level} class={level >= l.level ? 'oui' : ''}><Icon id="couvrir" /></span>)}
-        </span>
+        </span></>}
       </div>
-      <span class="filet"><i style={{ width: `${Math.min(100, heat)}%` }} /></span>
+      {!inPrison(s) && <span class="filet"><i style={{ width: `${Math.min(100, heat)}%` }} /></span>}
     </div>
   );
 }
@@ -145,21 +145,22 @@ function Followers() {
 function Notes() {
   useMission((x, s) => {
     const u = hero(s), v = vehicleById(s, u?.vehicleId ?? null);
-    return u ? [u.bleeding > 0, PARTS.map((p) => u.wounds[p] > 0), u.vehicleId, v && v.burnLeft !== null && Math.ceil(v.burnLeft), s.player.bag.length, s.player.masked, s.player.bodyId, Math.floor(x.loot.materials), x.loot.items.length].join('|') : '';
+    return u ? [u.bleeding > 0, PARTS.map((p) => u.wounds[p] > 0), u.vehicleId, v && v.burnLeft !== null && Math.ceil(v.burnLeft), s.player.bag.length, s.player.masked, V4_OPEN && s.crime.stain !== null, s.player.bodyId, Math.floor(x.loot.materials), x.loot.items.length].join('|') : '';
   });
   const s = store.api.getState()!, u = hero(s);
   if (!u) return null;
-  const { bag, masked, bodyId } = s.player, { loot } = s.mission!;
+  const { bag, masked, bodyId } = s.player, { loot } = s.mission!, stained = V4_OPEN && s.crime.stain !== null;
   const hurt = PARTS.filter((p) => u.wounds[p] > 0);
   const burning = vehicleById(s, u.vehicleId)?.burnLeft ?? null;
   const used = bag.reduce((n, g) => n + GOODS[g.kind].size, 0);
-  if (!u.bleeding && !hurt.length && burning === null && !used && !masked && bodyId === null && loot.materials < 1 && !loot.items.length) return null;
+  if (!u.bleeding && !hurt.length && burning === null && !used && !masked && !stained && bodyId === null && loot.materials < 1 && !loot.items.length) return null;
   return (
     <p class="perso-notes" data-hud>
       {burning !== null && <b class="moins">Elle brûle, descends <span class="chiffre">{clock(burning)}</span></b>}
       {u.bleeding > 0 && <span class="saigne"><Icon id="sang" /> Tu saignes <kbd>{keyLabel('soin')}</kbd></span>}
       {hurt.map((p) => <span key={p} title={`${BODY[p].name} : ${BODY[p].effect}`}><Icon id={p} /> {BODY[p].effect}</span>)}
       {bodyId !== null && <span>Tu portes un corps</span>}
+      {stained && <span class="moins" title="On te remarque. Change-toi, ou lave-toi à la planque"><Icon id="sang" /> Taché</span>}
       {masked && <span class="doux">Cagoule</span>}
       {used > 0 && <span class="doux"><Icon id="stock" /> <b class="chiffre">{used}/{bagSize(s)}</b></span>}
       {loot.materials >= 1 && <span class="doux"><Icon id="materiaux" /> <b class="chiffre">{Math.floor(loot.materials)}</b></span>}

@@ -150,7 +150,7 @@ function board(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, civilian: 
     if (o && !isActive(o) && o.faction !== u.faction) leave(ctx, m, v, o);
   }
   const first = !hasCrew(v);
-  const stolen = first && v.role !== 'livraison' && v.role !== u.faction && !isBought(v);
+  const stolen = first && !crewIds(v).includes(u.id) && v.role !== 'livraison' && v.role !== u.faction && !isBought(v);
   const seen = stolen && witnessed(ctx, m, v.pos);
   if (first) {
     if (stolen) v.stolen = true;
@@ -183,6 +183,11 @@ function board(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, civilian: 
   }
   ctx.emit({ type: 'vehicle_boarded', vehicleId: v.id, unitId: u.id, seat: at, stolen, seen, pos: { ...v.pos } });
 }
+/** V4. Équipage d'un véhicule appelé, à bord ou pas. */
+export function crewOf(m: MissionState, v: Vehicle): Unit[] {
+  return crewIds(v).map((id) => unitIn(m, id)).filter((u): u is Unit => u !== null && u.life !== 'parti');
+}
+const crewIds = (v: Vehicle): EntityId[] => (vm(v).equipage ? vm(v).equipage!.split(',').map(Number) : []);
 /** Assied sans rien vérifier. */
 export function seat(v: Vehicle, u: Unit, from = 0): boolean {
   let i = from;

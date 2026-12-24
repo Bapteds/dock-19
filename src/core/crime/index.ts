@@ -1,11 +1,24 @@
 /**
  * V4. Dossiers de crime, traces, secours, enquêtes. Propriétaire : dev-enquete. Seul module à écrire dans `state.crime`.
  * Un crime = un dossier. Contrat : docs/ARCHITECTURE.md, « Crimes et enquêtes (V4) ». Appelé seulement si `V4_OPEN`.
+ *
+ * `open.ts` : quel acte ouvre quel dossier. `discover.ts` : qui le découvre, quand, pourquoi. `emergency.ts` : secours. `traces.ts` : traces et
+ * vêtements. `inquiry.ts` : indices, inspecteur, mandat. `aftermath.ts` : suites. `actors.ts` : les gens qui jouent une étape à l'écran.
  */
+import { CRIME } from '../../data';
+import { V4_OPEN } from '../query';
 import type {
   CaseFile, CaseSummary, Clue, CrimeCommand, CrimeReport, CrimeState, EmergencyKind, EntityId, GameState, Interaction, Person,
   RejectReason, SimContext, Trace, Vec2,
 } from '../types';
+import { getMap } from '../world';
+import { stepAftermath } from './aftermath';
+import { isOpen, outing, putClue } from './common';
+import { EVERY, applyGesture, chanceOf, checkGesture, gestureOffers, signs, stepDiscovery, type Sign } from './discover';
+import * as emergency from './emergency';
+import { applyAction, chargeFor, chargeableIds, checkAction, stepInquiry, watchSales } from './inquiry';
+import { open, readEvents, stepFires } from './open';
+import { addTraceAt, canWash, clean, isStained, readShots, stepStain, stepTraces } from './traces';
 
 export function newCrime(): CrimeState {
   return { cases: [], archive: [], traces: [], calls: [], inspectors: [], stain: null, weapons: {}, memo: {} };
@@ -18,61 +31,126 @@ export function caseById(state: GameState, id: EntityId | null): CaseFile | null
 }
 /** Dossier de ce corps. Tant qu'il existe, `npc/bodies.ts` ne le fait plus trouver tout seul et `world/police.ts` ne compte pas `body_found`. */
 export function caseOfBody(state: GameState, bodyId: EntityId): CaseFile | null {
-  return state.crime.cases.find((c) => c.bodyId === bodyId) ?? null;
+  const { cases } = state.crime;
+  if (!cases.length) return null;
+  const own = cases.find((c) => c.bodyId === bodyId || c.memo[`corps_${bodyId}`] === true);
+  if (own) return own;
+  // Le corps vient d'être posé, un pas après la mort : on le reconnaît à son unité.
+  const unitId = state.npc.bodies.find((b) => b.id === bodyId)?.unitId ?? null;
+  return unitId === null ? null : (cases.find((c) => c.memo[`unite_${unitId}`] === true) ?? null);
 }
 /** Dossiers à montrer au joueur. */
 export function knownCases(state: GameState): CaseFile[] {
   return state.crime.cases.filter((c) => c.known);
 }
 /** Chance que ce visiteur entre et trouve le corps : lien, caractère, porte, gestes du joueur. Pure, 0 à 1. */
-export function enterChance(_state: GameState, _file: CaseFile, _visitor: Person): number {
-  return 0;
+export function enterChance(state: GameState, file: CaseFile, visitor: Person): number {
+  return chanceOf(state, file, visitor);
 }
 /** Ce qui trahit un lieu vu de dehors, avant la découverte. Pour le rendu (fenêtre, boîte aux lettres) et le son (téléphone, chien). */
-export function signsOf(_state: GameState): { caseId: EntityId; buildingId: string; pos: Vec2; sign: 'telephone' | 'lumiere' | 'chien' | 'courrier' }[] {
-  return [];
+export function signsOf(state: GameState): Sign[] {
+  return signs(state);
 }
 /** Vitesse à laquelle les gens se méfient : au-dessus de 1 avec des vêtements tachés. Pour `npc/senses.ts`. */
-export function stainMult(_state: GameState): number {
-  return 1;
+export function stainMult(state: GameState): number {
+  return isStained(state) ? CRIME.traces.stainNotice : 1;
 }
 /** Prix d'un bien après un crime dans ses murs, 1 sinon. Pour `property.propertyPrices`. */
-export function crimePriceMult(_state: GameState, _buildingId: string): number {
-  return 1;
+export function crimePriceMult(state: GameState, buildingId: string): number {
+  const until = state.crime.memo[`prix_${buildingId}`];
+  return typeof until === 'number' && state.time.now < until ? CRIME.aftermath.priceMult : 1;
 }
 /** Force de l'accusation contre le joueur sur ces dossiers, 0 à 100. Pour `justice`. */
-export function chargeOf(_state: GameState, _caseIds: readonly EntityId[]): number {
-  return 0;
+export function chargeOf(state: GameState, caseIds: readonly EntityId[]): number {
+  return chargeFor(state, caseIds);
 }
 /** Dossiers au mandat ou en enquête contre le joueur, à juger ensemble. */
-export function chargeable(_state: GameState): EntityId[] {
-  return [];
+export function chargeable(state: GameState): EntityId[] {
+  return chargeableIds(state);
 }
 /** Touche E : gestes sur un lieu de crime. */
-export function crimeInteractions(_state: GameState): Interaction[] {
-  return [];
+export function crimeInteractions(state: GameState): Interaction[] {
+  if (!V4_OPEN) return [];
+  const offers = gestureOffers(state), unit = outing(state)?.units.find((u) => u.manId === state.player.man.id);
+  if (unit && isStained(state) && canWash(state, getMap())) offers.push({ id: 'crime:laver', label: 'Laver ses vêtements', pos: { ...unit.pos }, command: { type: 'wash_clothes' }, reason: null });
+  return offers;
 }
 
 // --- Demander ---------------------------------------------------------------------
 
 /** Ouvre un dossier, ou rend celui du même crime. null si la V4 est fermée. */
-export function openCase(_ctx: SimContext, _report: CrimeReport): EntityId | null {
-  return null;
+export function openCase(ctx: SimContext, report: CrimeReport): EntityId | null {
+  return V4_OPEN ? open(ctx, report).id : null;
 }
-export function addClue(_ctx: SimContext, _caseId: EntityId, _clue: Pick<Clue, 'kind' | 'ref' | 'label'> & { strength?: number }): void {}
-export function addTrace(_ctx: SimContext, _trace: Pick<Trace, 'kind' | 'pos' | 'heading' | 'buildingId' | 'caseId'>): void {}
+export function addClue(ctx: SimContext, caseId: EntityId, clue: Pick<Clue, 'kind' | 'ref' | 'label'> & { strength?: number }): void {
+  const file = V4_OPEN ? caseById(ctx.state, caseId) : null;
+  if (file) putClue(ctx, file, clue);
+}
+export function addTrace(ctx: SimContext, trace: Pick<Trace, 'kind' | 'pos' | 'heading' | 'buildingId' | 'caseId'>): void {
+  if (V4_OPEN) addTraceAt(ctx, trace.kind, trace.pos, trace.heading, trace.buildingId, trace.caseId);
+}
 /** Appel aux secours. Les véhicules passent par `traffic.callVehicle`. */
-export function callEmergency(_ctx: SimContext, _kind: EmergencyKind, _pos: Vec2, _caseId: EntityId | null, _calledBy: string | null): void {}
+export function callEmergency(ctx: SimContext, kind: EmergencyKind, pos: Vec2, caseId: EntityId | null, calledBy: string | null): void {
+  if (V4_OPEN) emergency.callEmergency(ctx, kind, pos, caseId, calledBy);
+}
 /** Le jugement est rendu : ces dossiers se ferment et ne seront jamais punis une seconde fois. Pour `justice`. */
-export function closeCases(_ctx: SimContext, _caseIds: readonly EntityId[], _outcome: CaseSummary['outcome']): void {}
+export function closeCases(ctx: SimContext, caseIds: readonly EntityId[], outcome: CaseSummary['outcome']): void {
+  for (const c of ctx.state.crime.cases) {
+    if (!caseIds.includes(c.id) || !isOpen(c)) continue;
+    c.status = outcome === 'classe' || outcome === 'oublie' || outcome === 'autre_coupable' ? 'classe' : 'juge';
+    c.nextAt = null;
+    // Souvent demandé par une commande, qu'aucun pas ne revoit : le résumé et `case_closed` partent à l'étape suivante.
+    c.memo.issue = outcome;
+    c.steps.push({ at: ctx.state.time.now, what: 'classe', personId: null, text: VERDICTS[outcome], known: true });
+  }
+}
+const VERDICTS: Record<CaseSummary['outcome'], string> = {
+  classe: "L'affaire est classée.", relaxe: 'Relaxe : cette affaire est finie.', amende: 'Jugé : une amende.', peine: 'Jugé : une peine de prison.',
+  oublie: "L'affaire est oubliée.", autre_coupable: 'Un autre a été condamné.',
+};
 
 // --- Commandes et pas ----------------------------------------------------------------
 
-export function checkCrimeCommand(_state: GameState, _command: CrimeCommand): RejectReason | null {
-  return 'pas_encore_disponible';
+export function checkCrimeCommand(state: GameState, command: CrimeCommand): RejectReason | null {
+  switch (command.type) {
+    case 'scene_gesture': return checkGesture(state, command.caseId, command.gesture);
+    case 'wash_clothes': return !isStained(state) ? 'inutile' : canWash(state, getMap()) ? null : 'hors_de_portee';
+    case 'case_action': return checkAction(state, command);
+  }
 }
 export function applyCrimeCommand(ctx: SimContext, command: CrimeCommand): RejectReason | null {
-  return checkCrimeCommand(ctx.state, command);
+  const reason = checkCrimeCommand(ctx.state, command);
+  if (reason) return reason;
+  if (command.type === 'case_action') return applyAction(ctx, command);
+  if (command.type === 'wash_clothes') clean(ctx);
+  else applyGesture(ctx, command.caseId, command.gesture);
+  return null;
 }
+
+/** Notes qui n'ont de sens que pendant une sortie. */
+const OUTING_NOTES = /^(touche|epave|entree|vol)_/;
+
 /** Un pas, après `world` : lit `ctx.events` (morts, vols, tirs, corps), fait avancer dossiers, traces et secours. */
-export function stepCrime(_ctx: SimContext): void {}
+export function stepCrime(ctx: SimContext): void {
+  const { state } = ctx, { crime, time } = state;
+  readEvents(ctx);
+  readShots(ctx);
+  stepStain(ctx);
+  stepTraces(ctx);
+  emergency.stepEmergency(ctx);
+  if (time.tick % EVERY) return;
+  stepFires(ctx);
+  for (const file of [...crime.cases]) {
+    if (isOpen(file)) {
+      stepDiscovery(ctx, file);
+      emergency.stepScene(ctx, file);
+      stepInquiry(ctx, file);
+    }
+    emergency.stepRemains(ctx, file);
+    if (stepAftermath(ctx, file) && emergency.forgetBodies(ctx, file)) crime.cases = crime.cases.filter((c) => c !== file);
+  }
+  if (time.tick % (EVERY * 10)) return;
+  watchSales(ctx);
+  if (!state.mission) for (const key in crime.memo) if (OUTING_NOTES.test(key)) delete crime.memo[key];
+  for (const key in crime.memo) if (key.startsWith('prix_') && Number(crime.memo[key]) <= time.now) delete crime.memo[key];
+}

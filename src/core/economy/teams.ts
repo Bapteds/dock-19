@@ -8,6 +8,7 @@ import { teamFates } from '../combat/remote/plan';
 import { manById, noCost } from '../query';
 import type { BodyPart, SimContext } from '../types';
 import { takeStash } from './finance';
+import { influenceGain } from './legacy';
 import { changeLoyalty, gainXp, injure, removeMan } from './men';
 import { gain } from './resources';
 
@@ -23,7 +24,7 @@ export function stepTeams(ctx: SimContext): void {
     const mission = state.remote.missions.find((m) => m.id === e.missionId);
     if (!mission) continue;
     if (won && mission.kind === 'defendre') state.stats.rues_defendues++;
-    if (won) gain(ctx, { ...noCost(), influence: mission.forecast.influence }, 'mission');
+    if (won) gain(ctx, { ...noCost(), influence: influenceGain(state, mission.forecast.influence) }, 'mission');
 
     const fates = teamFates(mission), dead = fates.filter((f) => f.fate === 'mort').length;
     // La prévision annonce la somme avant leur part. Un mort ne touche rien.

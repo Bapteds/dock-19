@@ -86,9 +86,42 @@ export interface VehicleMemo {
   glisse?: boolean; caleSens?: number; caleDir?: number;
   /** Prochain bruit de choc ou de dérapage permis. */
   choc?: number; crisse?: number;
+  // V4. Véhicule appelé, voir `calls.ts`
+  appel?: CallStage;
+  /** Lieu demandé, voie et point de l'arrêt, écart de l'arrêt (vers la gauche, donc négatif au bord). */
+  versX?: number; versZ?: number; voie?: number; halte?: number; cote?: number;
+  /** Appelé sirène allumée. */
+  sirene?: boolean;
+  /** Son équipage, `id,id` : ce n'est pas un vol s'il remonte. */
+  equipage?: string;
+  /** Heures : arrivée au plus tard, arrivée, renvoi, prêt à partir. */
+  limite?: number; butoir?: number; arriveA?: number; departA?: number; pretA?: number;
+  /** D'où il est reparti. */
+  partX?: number; partZ?: number;
+  /** Jusqu'à cet instant : franchit un passage occupé, contourne aussi les gens. */
+  franchit?: number; contourne?: number;
+  /** Jusqu'à cet instant : ceux de devant roulent au lieu de se ranger. */
+  ouvreA?: number;
+  /** Fois où un bouchon hors de vue a été sauté. */
+  sauts?: number;
+  /** Filature : unité suivie, prochaine vérification, allure permise. */
+  suit?: EntityId; filA?: number; allure?: number;
+  /** Cherche à faire demi-tour jusqu'à cet instant. */
+  demiA?: number;
+  /** Prochain essai de demi-tour d'un véhicule appelé coincé. */
+  demiTour?: number;
+  /** Dépanneuse : épave emportée, déjà chargée, longueur qui dépasse du plateau. Sur l'épave : le camion, et sa hauteur en mètres. */
+  tire?: EntityId; charge?: boolean; traine?: number; remorque?: EntityId; hauteur?: number;
+  /** Circulation : se range, ou dégage le croisement, devant une sirène jusqu'à cet instant. */
+  range?: number; presse?: number;
 }
+/** route : il arrive. sur_place : garé. repart : renvoyé, l'équipage remonte puis il s'en va. */
+export type CallStage = 'route' | 'sur_place' | 'repart';
 export type Cause = 'feu' | 'croisement' | 'pieton' | 'obstacle' | 'file' | null;
 export const vm = (v: Vehicle): VehicleMemo => v.memo as unknown as VehicleMemo;
+
+/** V4. Secours ou voiture de contrat, encore en service : ni volé, ni détruit, ni abandonné. */
+export const isCalled = (v: Vehicle): boolean => (v.role === 'secours' || v.role === 'contrat') && v.mode !== 'epave' && vm(v).appel !== undefined;
 
 export const isParked = (v: Vehicle): boolean => v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave';
 export const outOfOrder = (v: Vehicle): boolean => v.mode === 'epave' || v.burnLeft !== null || v.hp <= 0;

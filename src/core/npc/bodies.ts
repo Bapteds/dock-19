@@ -1,7 +1,8 @@
 /** Corps des morts civils : posés, portés, cachés dans un coffre, puis découverts. Seul fichier à écrire dans `npc.bodies`. */
 import { NPC } from '../../data';
+import { caseOfBody } from '../crime';
 import { walkersNear } from '../crowd';
-import { angleDelta, distance, headingTo, inRect, isActive, newId, streetAt } from '../query';
+import { V4_OPEN, angleDelta, distance, headingTo, inRect, isActive, newId, streetAt } from '../query';
 import type { Body, EntityId, Faction, GameState, MissionState, SimContext, Unit, Vec2 } from '../types';
 import { lineOfSight, spawnEnemy } from '../world';
 import { num, type Scene } from './common';
@@ -30,6 +31,16 @@ function forget(state: GameState, body: Body): void {
   delete npc.memo[due(body.id)];
   delete npc.memo[known(body.id)];
 }
+/** Emporté : il n'est plus là pour personne. */
+export function removeBody(ctx: SimContext, bodyId: EntityId): void {
+  const { state } = ctx, body = state.npc.bodies.find((b) => b.id === bodyId);
+  if (!body) return;
+  const unit = state.mission?.units.find((u) => u.id === body.unitId);
+  if (unit) unit.life = 'parti';
+  forget(state, body);
+}
+/** V4. Son dossier décide seul de sa découverte : ici, on ne fait que le montrer. */
+const hasCase = (state: GameState, body: Body): boolean => V4_OPEN && caseOfBody(state, body.id) !== null;
 /** Découvert : `world` fait monter la recherche, `crowd` la peur et la réputation. */
 function found(ctx: SimContext, body: Body): void {
   const { state } = ctx;
@@ -50,7 +61,10 @@ export function addBody(s: Scene, u: Unit, killer: Faction | null): void {
   npc.bodies.push(body);
   schedule(ctx, body);
   // Au-delà, le plus ancien est trouvé.
-  while (npc.bodies.length > NPC.bodies.max) found(ctx, npc.bodies.find((b) => b.id !== ctx.state.player.bodyId) ?? body);
+  while (npc.bodies.length > NPC.bodies.max) {
+    const free = npc.bodies.filter((b) => b.id !== ctx.state.player.bodyId);
+    found(ctx, free.find((b) => !hasCase(ctx.state, b)) ?? free[0] ?? body);
+  }
 }
 
 /** Seule façon de déplacer un corps, pour `player` : au sol, porté (`pos` suit) ou dans un coffre. */
@@ -104,11 +118,12 @@ export function stepBodies(ctx: SimContext, mission: MissionState | null, onFoun
   for (const body of [...npc.bodies]) {
     const unit = mission?.units.find((u) => u.id === body.unitId && u.life === 'mort') ?? null;
     if (!unit) body.unitId = null;
-    const carried = player.bodyId === body.id;
+    const carried = player.bodyId === body.id, led = hasCase(state, body);
+    if (led) npc.memo[due(body.id)] = num(npc.memo, due(body.id)) + BODY_TICKS * ctx.dt;
     if (npc.memo[known(body.id)] === true && !carried) { forget(state, body); continue; }
     if (body.vehicleId !== null) {
       // Rangée au garage, personne n'ouvre la voiture.
-      if (state.garage.some((v) => v.id === body.vehicleId)) { npc.memo[due(body.id)] = num(npc.memo, due(body.id)) + BODY_TICKS * ctx.dt; continue; }
+      if (state.garage.some((v) => v.id === body.vehicleId)) { if (!led) npc.memo[due(body.id)] = num(npc.memo, due(body.id)) + BODY_TICKS * ctx.dt; continue; }
       const car = state.traffic.vehicles.find((v) => v.id === body.vehicleId);
       if (car) body.pos = { ...car.pos };
     } else if (mission) {
@@ -116,6 +131,7 @@ export function stepBodies(ctx: SimContext, mission: MissionState | null, onFoun
       const near = mission.units.some((u) => u.faction === 'equipe' && isActive(u) && distance(u.pos, body.pos) < STAGE);
       if (open && near) {
         if (!unit) stage(ctx, mission, body);
+        if (led) continue;
         const finder = finderOf(ctx, mission, body);
         if (finder !== null) {
           // Victime d'un autre : personne n'appelle contre le personnage.
@@ -125,6 +141,6 @@ export function stepBodies(ctx: SimContext, mission: MissionState | null, onFoun
         continue;
       }
     }
-    if (!carried && state.time.now >= num(npc.memo, due(body.id), Infinity)) found(ctx, body);
+    if (!led && !carried && state.time.now >= num(npc.memo, due(body.id), Infinity)) found(ctx, body);
   }
 }

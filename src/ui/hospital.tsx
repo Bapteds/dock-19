@@ -1,7 +1,8 @@
 /** Ce qui le tient loin de la rue : l'hôpital, l'arrestation et son choix, la prison. */
 import { isManAvailable } from '../core/economy';
 import { sentenceOf } from '../core/player';
-import { itemById } from '../core/query';
+import { V4_OPEN, itemById } from '../core/query';
+import { facesTrial } from '../core/justice';
 import type { EntityId, GameState, PlayerStatus } from '../core/types';
 import { fallOf } from './blame';
 import { cash } from './estate';
@@ -9,6 +10,7 @@ import { Icon } from './icons';
 import { Button, Price, whyNot } from './parts';
 import { store, useGame } from './store';
 import { clock, itemData, many, money } from './text';
+import { openTrial } from './trial';
 
 /** Dernière arme en main vue en ville : à l'hôpital, elle n'y est plus. */
 let inHand: { id: EntityId; name: string } | null = null;
@@ -39,7 +41,7 @@ const PLACES = { libre: '', hopital: 'à l\'hôpital', arrete: 'au poste', priso
 /** « Tu es à l'hôpital, encore 0:42 », ou null. */
 export function awayText(s: GameState): string | null {
   const left = awayLeft(s), { kind } = s.player.status;
-  return left === null ? null : kind === 'arrete' ? 'Tu es au poste : avocat ou peine' : `Tu es ${PLACES[kind]}, encore ${clock(left)}`;
+  return left === null ? null : kind === 'arrete' ? (onTrial(s) ? 'Tu es au tribunal' : 'Tu es au poste : avocat ou peine') : `Tu es ${PLACES[kind]}, encore ${clock(left)}`;
 }
 function Left() {
   const s = useGame((x) => Math.ceil(awayLeft(x) ?? 0));
@@ -87,7 +89,10 @@ export function openHospital(lost: number): void {
 
 // --- Avocat ou peine -------------------------------------------------------------------------
 
+/** Avec un dossier contre lui, le procès remplace le choix entre l'avocat et la peine. */
+export const onTrial = (s: GameState): boolean => V4_OPEN && s.player.status.kind === 'arrete' && (s.justice.trial !== null || facesTrial(s));
 export function openSentence(): void {
+  if (onTrial(store.api.getState()!)) { openTrial(); return; }
   store.openModal({ title: 'Arrêté', dismissable: false, body: () => <Sentence /> });
 }
 function Sentence() {

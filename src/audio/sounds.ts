@@ -1,10 +1,12 @@
-/** Recettes de tous les sons ponctuels. Une entrée = un son, tiré en plusieurs variantes. La ville : `city-sounds.ts`. La V3 : `life-sounds.ts`, `feel-sounds.ts`. */
+/** Recettes de tous les sons ponctuels. Une entrée = un son, tiré en plusieurs variantes. La ville : `city-sounds.ts`. La V3 : `life-sounds.ts`, `feel-sounds.ts`. La V4 : `town-sounds.ts`. */
 import type { RarityId, WeaponId } from '../core/types';
 import { CITY_LOOPS } from './city-loops';
 import { CITY_SOUNDS } from './city-sounds';
 import { FEEL_SOUNDS } from './feel-sounds';
 import { LIFE_LOOPS } from './life-loops';
 import { LIFE_SOUNDS } from './life-sounds';
+import { TOWN_LOOPS } from './town-loops';
+import { TOWN_SOUNDS } from './town-sounds';
 import { around, midi, rand, Sketch } from './dsp';
 import { bell, brass, clack, coins, def, grunt, thud, ui, type LoopDef, type SoundDef } from './kit';
 
@@ -368,6 +370,7 @@ export const SOUNDS = {
   ...CITY_SOUNDS,
   ...LIFE_SOUNDS,
   ...FEEL_SOUNDS,
+  ...TOWN_SOUNDS,
 } satisfies Record<string, SoundDef>;
 
 export type SoundId = keyof typeof SOUNDS;
@@ -448,6 +451,7 @@ export const LOOPS = {
   sirene_b: { rate: 22050, channels: 1, draw: () => siren(425, 566) },
   ...CITY_LOOPS,
   ...LIFE_LOOPS,
+  ...TOWN_LOOPS,
 } satisfies Record<string, LoopDef>;
 export type LoopId = keyof typeof LOOPS;
 export const LOOP_IDS = Object.keys(LOOPS) as LoopId[];
@@ -512,6 +516,16 @@ export function roomImpulse(rate: number): [Float32Array<ArrayBuffer>, Float32Ar
     return s.finish(0.9).data;
   };
   return [side(0), side(0.0017)];
+}
+/** Grand volume de pierre ou de béton : tribunal, coursives. Une traîne longue et sombre. */
+export function hallImpulse(rate: number): [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>] {
+  const side = (offset: number) => {
+    const s = new Sketch(2.2, rate);
+    for (const [t, g] of [[0.013, 0.4], [0.029, 0.36], [0.047, 0.3], [0.081, 0.24]] as const) s.noise({ at: t + offset, gain: g, decay: 0.003, filter: 'lp', from: 3200 });
+    s.noise({ at: 0.02, gain: 0.15, attack: 0.03, decay: 0.36, filter: 'lp', from: 2800, to: 700, sweep: 0.5 });
+    return s.finish(0.9).data;
+  };
+  return [side(0), side(0.0061)];
 }
 /** Écho d'une rue bordée de façades : premières réflexions, puis traîne sombre et courte. */
 export function streetImpulse(rate: number): [Float32Array<ArrayBuffer>, Float32Array<ArrayBuffer>] {

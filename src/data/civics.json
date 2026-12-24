@@ -1,5 +1,78 @@
 {
-  "commissariat": {"name": "Commissariat", "rooms": ["accueil", "bureaux", "interrogatoire", "garde_a_vue"]},
-  "tribunal": {"name": "Tribunal", "rooms": ["attente", "salle_audience"]},
-  "prison": {"name": "Prison du bassin", "rooms": ["cellules", "refectoire", "cour", "parloir", "atelier_prison", "infirmerie_prison", "poste_garde"]}
+  "commissariat": {
+    "name": "Commissariat",
+    "rooms": ["accueil", "bureaux", "interrogatoire", "garde_a_vue"],
+    "plan": {
+      "rooms": [["bureaux", 0, 0, 7, 4], ["interrogatoire", 8, 0, 4, 4], ["garde_a_vue", 0, 5, 5, 5], ["accueil", 6, 5, 6, 5]],
+      "doors": [["x", 7, 2], ["z", 6, 4], ["z", 2, 4]],
+      "bars": [[0, 7, 2, 1], [3, 7, 2, 1]],
+      "gates": [[2, 7, 0]],
+      "furniture": [
+        ["comptoir_accueil", 7, 6, 0], ["banc_garde", 11, 7, 3], ["plante", 6, 9, 0],
+        ["bureau_police", 0, 0, 0], ["bureau_police", 3, 0, 0], ["tableau_enquete", 5, 0, 0], ["classeur", 0, 3, 2],
+        ["table_interrogatoire", 9, 1, 0],
+        ["banc_garde", 0, 9, 2], ["banc_garde", 3, 9, 2], ["sanitaire_cellule", 4, 8, 3]
+      ],
+      "spots": [
+        ["joueur", 9, 3, 2], ["avocat", 10, 3, 2], ["garde", 9, 0, 0], ["garde", 8, 5, 0], ["garde", 4, 6, 3], ["garde", 1, 1, 2],
+        ["detenu", 1, 8, 2], ["detenu", 3, 8, 2], ["public", 8, 7, 2], ["public", 10, 7, 3], ["sortie", 10, 9, 0]
+      ]
+    }
+  },
+  "tribunal": {
+    "name": "Tribunal",
+    "rooms": ["attente", "salle_audience"],
+    "plan": {
+      "rooms": [["salle_audience", 0, 0, 12, 8], ["attente", 0, 9, 12, 3]],
+      "doors": [["z", 5, 8]],
+      "bars": [],
+      "gates": [],
+      "furniture": [
+        ["tribune_juge", 4, 0, 0], ["barre_temoin", 5, 3, 2], ["table_avocat", 1, 4, 2], ["table_avocat", 9, 4, 2],
+        ["banc_public", 1, 7, 2], ["banc_public", 7, 7, 2],
+        ["banc_garde", 1, 11, 2], ["banc_garde", 4, 11, 2], ["plante", 11, 9, 0]
+      ],
+      "spots": [
+        ["joueur", 5, 4, 2], ["juge", 3, 1, 0], ["juge", 8, 1, 0], ["avocat", 2, 5, 2], ["avocat", 9, 5, 2], ["garde", 0, 2, 1], ["garde", 11, 2, 3],
+        ["public", 2, 6, 2], ["public", 8, 6, 2], ["public", 9, 6, 2], ["public", 2, 10, 2], ["sortie", 10, 11, 0]
+      ]
+    }
+  },
+  "prison": {
+    "name": "Prison du bassin",
+    "rooms": ["cellules", "refectoire", "cour", "parloir", "atelier_prison", "infirmerie_prison", "poste_garde"],
+    "plan": {
+      "rooms": [
+        ["cellules", 0, 0, 11, 10], ["atelier_prison", 0, 11, 11, 4], ["poste_garde", 12, 0, 11, 4], ["cour", 12, 5, 11, 10],
+        ["refectoire", 24, 0, 10, 6], ["parloir", 24, 7, 10, 3], ["infirmerie_prison", 24, 11, 10, 4]
+      ],
+      "doors": [["x", 11, 5], ["x", 11, 12], ["z", 17, 4], ["x", 23, 2], ["x", 23, 5], ["x", 23, 8], ["x", 23, 12], ["z", 24, 10]],
+      "bars": [
+        [0, 3, 1, 1], [2, 3, 3, 1], [6, 3, 3, 1], [10, 3, 1, 1], [3, 0, 1, 3], [7, 0, 1, 3],
+        [0, 6, 1, 1], [2, 6, 3, 1], [6, 6, 3, 1], [10, 6, 1, 1], [3, 7, 1, 3], [7, 7, 1, 3]
+      ],
+      "gates": [[1, 3, 0], [5, 3, 0], [9, 3, 0], [1, 6, 0], [5, 6, 0], [9, 6, 0]],
+      "furniture": [
+        ["lit_superpose", 0, 0, 0], ["sanitaire_cellule", 2, 0, 0], ["lit_superpose", 4, 0, 0], ["sanitaire_cellule", 6, 0, 0],
+        ["lit_superpose", 8, 0, 0], ["sanitaire_cellule", 10, 0, 0],
+        ["lit_superpose", 0, 8, 2], ["sanitaire_cellule", 2, 9, 2], ["lit_superpose", 4, 8, 2], ["sanitaire_cellule", 6, 9, 2],
+        ["lit_superpose", 8, 8, 2], ["sanitaire_cellule", 10, 9, 2],
+        ["etabli_prison", 1, 14, 2], ["etabli_prison", 4, 14, 2], ["etabli_prison", 7, 14, 2], ["casier_prison", 0, 11, 0],
+        ["poste_controle", 12, 0, 0], ["casier_prison", 20, 0, 0], ["casier_prison", 21, 0, 0], ["bureau_police", 19, 3, 2], ["classeur", 12, 3, 2],
+        ["telephone_mural", 20, 5, 0], ["banc_muscu", 14, 12, 0], ["banc_muscu", 16, 12, 0], ["banc_garde", 22, 10, 3], ["banc_garde", 12, 8, 1],
+        ["table_refectoire", 25, 1, 0], ["table_refectoire", 29, 1, 0], ["table_refectoire", 25, 4, 0], ["table_refectoire", 29, 4, 0],
+        ["vitre_parloir", 26, 8, 0], ["vitre_parloir", 28, 8, 0], ["vitre_parloir", 30, 8, 0],
+        ["lit_medical", 27, 11, 0], ["lit_medical", 29, 11, 0], ["lit_medical", 31, 11, 0], ["armoire_medicale", 33, 11, 0], ["classeur", 33, 14, 2]
+      ],
+      "spots": [
+        ["joueur", 1, 2, 0],
+        ["garde", 18, 6, 0], ["garde", 32, 3, 3], ["garde", 10, 4, 3], ["garde", 19, 2, 0], ["garde", 9, 12, 3],
+        ["detenu", 26, 3, 2], ["detenu", 15, 11, 1], ["detenu", 1, 13, 0], ["detenu", 21, 10, 3], ["detenu", 30, 3, 2], ["detenu", 5, 2, 0],
+        ["detenu", 13, 8, 1], ["detenu", 7, 13, 0], ["detenu", 17, 11, 3], ["detenu", 26, 7, 0], ["detenu", 9, 7, 2], ["detenu", 25, 3, 0],
+        ["lit", 1, 0, 0], ["lit", 5, 0, 0], ["lit", 9, 0, 0], ["lit", 1, 9, 2], ["lit", 5, 9, 2], ["lit", 9, 9, 2],
+        ["lit", 28, 12, 3], ["lit", 30, 12, 3], ["lit", 32, 12, 3],
+        ["telephone", 20, 6, 2], ["public", 27, 9, 2], ["avocat", 29, 9, 2], ["sortie", 17, 0, 2]
+      ]
+    }
+  }
 }

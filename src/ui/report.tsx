@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'preact/hooks';
 import { RARITY_IDS, SKILL_IDS, type Item, type MissionReport } from '../core/types';
 import { BONUSES, LOOT, MEN, MILESTONES } from '../data';
 import { Icon, Portrait, type IconId } from './icons';
-import { Button, Plaque, bonusLine } from './parts';
+import { Button, Plaque, bonusLine, stayOpen } from './parts';
 import { store, useGame } from './store';
 import { MISSION_NAMES, OUTCOMES, clock, int, itemData, lossText, many, missionTitle, signed } from './text';
 
@@ -39,7 +39,7 @@ export function Report() {
   const over = step >= last;
   const lost = report.outcome === 'defaite';
   return (
-    <dialog ref={ref} class={`bilan ${report.outcome} ${dead.length ? 'endeuille' : ''}`} aria-label="Bilan de la mission" onCancel={(e) => { e.preventDefault(); setStep(last); }} onClick={() => setStep(last)}>
+    <dialog ref={ref} class={`bilan ${report.outcome} ${dead.length ? 'endeuille' : ''}`} aria-label="Bilan de la mission" onCancel={(e) => { e.preventDefault(); setStep(last); }} onClose={stayOpen} onClick={() => setStep(last)}>
       <header>
         <Plaque small tone={report.outcome !== 'victoire' ? 'gang' : dead.length ? '' : 'equipe'}>{missionTitle(report.kind, report.streetId)}</Plaque>
         <h2>{OUTCOMES[report.kind][report.outcome]}{dead.length > 0 && <>, <em>{lossText(dead.length)}</em></>}</h2>

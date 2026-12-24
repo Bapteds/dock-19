@@ -13,6 +13,8 @@ export const SHAPE = {
   gauge: 20, blow: 21, pane: 22,
   /** Pas de porte : seuil côté porte et chevron qui y mène (`param` 1 = vu à travers un mur, en pointillé). */
   doorstep: 23,
+  /** Sur une façade, debout : impact de balle, vitre brisée, porte forcée. */
+  hole: 24, shatter: 25, gap: 26,
 } as const;
 
 export type Rgb = readonly [number, number, number];
@@ -40,7 +42,7 @@ export class Marks {
         vQ = position.xy * 2.; vS = iSize.xy; vC = iCol; vK = iShape;
         float c = cos(iSize.z), s = sin(iSize.z);
         vec3 p;
-        if (abs(iShape.x - 5.) < .5 || abs(iShape.x - 22.) < .5) p = iPos + vec3(c, 0., -s) * position.x * iSize.x + vec3(0., 1., 0.) * position.y * iSize.y;
+        if (abs(iShape.x - 5.) < .5 || abs(iShape.x - 22.) < .5 || iShape.x > 23.5) p = iPos + vec3(c, 0., -s) * position.x * iSize.x + vec3(0., 1., 0.) * position.y * iSize.y;
         else p = iPos + vec3(c, 0., -s) * position.x * iSize.x + vec3(s, 0., c) * position.y * iSize.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
       }`,
@@ -132,6 +134,21 @@ export class Marks {
           a = max(smoothstep(uPx * 2.4, uPx * .4, sd) * .6, ink) * (vK.y > .5 ? step(fract((m.x + m.y) / (uPx * 7.)), .6) : 1.);
           col *= ink;
         }
+        else if (k == 24) {
+          // Trou noir, éclat clair autour.
+          float n = texture2D(uNoise, m * 1.7 + vK.y).r - .5, q = length(vQ) + n * .5;
+          a = smoothstep(.8, .55, q) * .8; col = mix(vec3(.30, .29, .27) * (.35 + .65 * uDay), col, smoothstep(.42, .28, q));
+        }
+        else if (k == 25) {
+          // Étoile d'éclats : le noir du trou, des fêlures claires.
+          float an = atan(m.x, m.y) + vK.y * 6.283, ray = abs(fract(an * 1.432) - .5) * 2.;
+          float star = .42 + .5 * pow(ray, 2.) * (.6 + .4 * hash12(vec2(floor(an * 1.432), 3.)));
+          float q = length(vQ);
+          a = smoothstep(star + .03, star - .03, q) * .94;
+          float crack = smoothstep(.10, .0, abs(ray - 1.)) * smoothstep(1., .5, q) * step(star, q);
+          a = max(a, crack * .5); col = mix(col, vec3(.45, .5, .55) * (.3 + .7 * uDay), crack);
+        }
+        else if (k == 26) a = smoothstep(0., -.03, edge) * .92;
         a = clamp(a, 0., 1.) * vC.a;
         if (a < .004) discard;
         gl_FragColor = vec4(col, a);

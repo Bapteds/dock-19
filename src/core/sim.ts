@@ -14,11 +14,12 @@ import { newCrowd, stepCrowd } from './crowd';
 import {
   applyEconomyCommand, carryOver, checkEconomyCommand, initEconomy, newFinance, newLegacy, settleMission, stepEconomy,
 } from './economy';
-import { applyJusticeCommand, checkJusticeCommand, newJustice, stepJustice } from './justice';
+import { applyJusticeCommand, checkJusticeCommand, newJustice, serveTimeLeft, stepJustice } from './justice';
 import { applyNavCommand, checkNavCommand, newNav, retrace, stepNav } from './nav';
 import { applyNpcCommand, checkNpcCommand, newNpc, newPeople, stepNpc, stepPeople } from './npc';
 import { applyPlayerCommand, checkPlayerCommand, newPlayer, settlePlayer, stepPlayer } from './player';
 import { applyPropertyCommand, applyTenancyCommand, checkPropertyCommand, checkTenancyCommand, newEstate, stepProperty } from './property';
+import { JUSTICE } from '../data';
 import { V4_OPEN, civicOf, noCost } from './query';
 import { createRng, seedRng } from './rng';
 import {
@@ -460,13 +461,22 @@ export function createSim(state: GameState): Sim {
       // Au poste, tout attend son choix : avocat ou peine.
       const frozen = () => state.time.paused || state.phase === 'bilan' || state.player.status.kind === 'arrete';
       // En pause, l'accumulateur garde sa valeur : `alpha` reste fixe et rien ne saute à l'écran.
-      if (!frozen()) accumulator += Math.min(realDt, MAX_STEPS_PER_UPDATE * TICK_DT);
-      while (accumulator >= TICK_DT && !frozen()) {
-        accumulator -= TICK_DT;
+      const once = () => {
         const events: GameEvent[] = [];
         step(createContext(state, TICK_DT, events, lastEvents));
         lastEvents = events;
         for (const event of events) all.push(event);
+      };
+      // V4. « Passer la peine » : des pas ordinaires, plus nombreux par image, jusqu'à la sortie.
+      if (realDt > 0 && !frozen() && serveTimeLeft(state) > 0) {
+        accumulator = 0;
+        for (let i = 0; i < JUSTICE.prison.serve.steps && !frozen() && serveTimeLeft(state) > 0; i++) once();
+        return all;
+      }
+      if (!frozen()) accumulator += Math.min(realDt, MAX_STEPS_PER_UPDATE * TICK_DT);
+      while (accumulator >= TICK_DT && !frozen()) {
+        accumulator -= TICK_DT;
+        once();
       }
       return all;
     },

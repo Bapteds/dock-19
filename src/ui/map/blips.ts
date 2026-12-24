@@ -1,7 +1,10 @@
 /** Repères : ce que l'équipe voit ou sait, et rien d'autre. La liste est refaite 10 fois par seconde, les corps bougent à chaque image. */
-import { buildingAt, isPlaceKnown, targetPos as destination } from '../../core/nav';
-import { distance, isActive, rectCenter } from '../../core/query';
-import type { EntityId, GameState, MapDef, MapFilterId, MarkerIcon, MissionState, NavTarget, ServiceKind, Unit, Vec2, WayId } from '../../core/types';
+import { contractById, contractMarks } from '../../core/contracts';
+import { knownCases } from '../../core/crime';
+import { buildingAt, homeOf, isPlaceKnown, knownPeople, sightOf, targetPos as destination } from '../../core/nav';
+import { personOf } from '../../core/npc';
+import { V4_OPEN, distance, isActive, rectCenter } from '../../core/query';
+import type { CaseFile, CivicId, CrimeKind, EmergencyKind, EntityId, GameState, MapDef, MapFilterId, MarkerIcon, MissionState, NavTarget, ServiceKind, Unit, Vec2, WayId } from '../../core/types';
 import { BUSINESS, CITY, NAV, SHOPS, STREETS } from '../../data';
 import { aboard, isOurs } from '../cars';
 import { hero } from '../direct';
@@ -11,6 +14,7 @@ import { actionSpot, businessIn, siteName } from '../places';
 import { draftTarget, draftTargets, targetPos } from '../remote';
 import { store } from '../store';
 import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, targetName, v3Open } from '../text';
+import { CRIMES } from '../text-v4';
 import { C, NOTICE, type Level } from './base';
 import type { Look } from './marks';
 
@@ -18,6 +22,9 @@ import type { Look } from './marks';
 export type Subject =
   /** `door` : une porte précise, `EntranceDef.id`. Absente : celle de `doorOf`. */
   | { kind: 'batiment'; id: string; door?: string } | { kind: 'voie'; id: WayId } | { kind: 'homme'; manId: EntityId } | { kind: 'repere'; id: EntityId }
+  /** Ce qu'il sait d'un contrat : la cible, où rendre compte, une menace (`Vengeance.id`). */
+  | { kind: 'contrat'; id: EntityId; what: 'cible' | 'rendu' | 'menace'; pos: Vec2; label: string } | { kind: 'affaire'; id: EntityId }
+  | { kind: 'habitant'; id: string } | { kind: 'civique'; id: CivicId }
   | { kind: 'point'; pos: Vec2 } | { kind: 'equipe'; missionId: EntityId } | { kind: 'voiture'; id: EntityId } | { kind: 'note'; pos: Vec2; text: string };
 interface Body { pos: Vec2; prevPos: Vec2; heading: number }
 export interface Blip extends Look {
@@ -50,7 +57,17 @@ export const MARKER_LOOK: Record<MarkerIcon, { icon: IconId; name: string }> = {
   argent: { icon: 'argent', name: 'Argent' }, danger: { icon: 'mort', name: 'Danger' }, voiture: { icon: 'monter', name: 'Voiture' }, coeur: { icon: 'soigner', name: 'Soins' },
 };
 
-interface Seen { pos: Vec2; at: number; police: boolean; car: boolean; heading: number }
+const CIVIC_ICONS: Record<CivicId, IconId> = { commissariat: 'gyrophare', tribunal: 'influence', prison: 'cadenas' };
+export const CASE_ICONS: Record<CrimeKind, IconId> = { meurtre: 'mort', agression: 'poings', cambriolage: 'coffre', braquage: 'argent', vol_voiture: 'monter', incendie: 'molotov', enlevement: 'hommes' };
+export const openCase = (c: CaseFile): boolean => c.status !== 'juge' && c.status !== 'classe';
+const CONTRACT_LOOK = {
+  cible: { shape: 'icone', icon: 'tirer', color: C.texte, size: 1.15 }, rendu: { shape: 'icone', icon: 'valide', color: C.texte, size: 1.15 }, menace: { shape: 'alerte', color: C.danger },
+} as const satisfies Record<string, Look>;
+const RESCUE: Record<EmergencyKind, string> = {
+  ambulance: 'Ambulance', police: 'Voiture de police', inspecteur: 'L\'inspecteur', technique: 'Police technique', pompiers: 'Pompiers', depanneuse: 'Dépanneuse',
+};
+
+interface Seen { pos: Vec2; at: number; police: boolean; car: boolean; heading: number; name?: string; color?: string }
 let memory = { mission: -1, seen: new Map<number, Seen>() };
 const knownVan = new Map<number, { pos: Vec2; heading: number }>();
 const near = (squad: Unit[], p: Vec2, d: number): boolean => squad.some((u) => distance(u.pos, p) <= d);
@@ -65,8 +82,11 @@ function sightings(s: GameState, m: MissionState, squad: Unit[]): Seen[] {
     else if (u.visible) seen.set(u.id, { pos: { ...u.pos }, at: m.elapsed, police: u.faction === 'police', car: false, heading: u.heading });
   }
   for (const v of s.traffic.vehicles) {
-    if (v.role !== 'police' || v.mode === 'epave') continue;
-    if (near(squad, v.pos, NOTICE)) seen.set(v.id, { pos: { ...v.pos }, at: m.elapsed, police: true, car: true, heading: v.heading });
+    if ((v.role !== 'police' && v.role !== 'secours') || v.mode === 'epave' || !near(squad, v.pos, NOTICE)) continue;
+    if (v.role === 'secours') {
+      const kind = s.crime.calls.find((c) => c.vehicleId === v.id)?.kind, law = kind === 'police' || kind === 'inspecteur' || kind === 'technique';
+      seen.set(v.id, { pos: { ...v.pos }, at: m.elapsed, police: true, car: true, heading: v.heading, name: kind ? RESCUE[kind] : 'Secours', color: law ? C.police : C.texte });
+    } else seen.set(v.id, { pos: { ...v.pos }, at: m.elapsed, police: true, car: true, heading: v.heading });
   }
   for (const [id, x] of seen) if (m.elapsed - x.at > (x.police ? NAV.policeFade : FADE)) seen.delete(id);
   return [...seen.values()];
@@ -85,6 +105,14 @@ export function serviceDoor(map: MapDef, buildingId: string): string | null {
   if (!x) return null;
   const doors = map.entrances.filter((e) => e.buildingId === buildingId && e.kind === 'service');
   return doors.sort((a, b) => distance(a.pos, x.pos) - distance(b.pos, x.pos))[0]?.id ?? null;
+}
+
+/** L'entrée du commissariat ou du tribunal, à côté de celle des habitants de l'immeuble. */
+export function civicDoor(map: MapDef, buildingId: string): string | null {
+  const c = V4_OPEN ? map.civics.find((o) => o.buildingId === buildingId) : undefined;
+  if (!c) return null;
+  const doors = map.entrances.filter((e) => e.buildingId === buildingId && e.kind === 'service');
+  return doors.sort((a, b) => distance(a.pos, c.doorOutside) - distance(b.pos, c.doorOutside))[0]?.id ?? null;
 }
 
 export function blips(s: GameState): Blip[] {
@@ -134,6 +162,25 @@ export function blips(s: GameState): Blip[] {
   }
   add(null, { key: 'planque', pos: rectCenter(map.buildings.find((b) => b.id === map.hideout.buildingId)!.rect), shape: 'icone', icon: 'planque', color: C.equipe, size: 1.25, level: 0, mini: true, rank: 10, pin: true, label: 'Planque', subject: house(map.hideout.buildingId) });
 
+  if (V4_OPEN) {
+    for (const c of map.civics) {
+      if (!known(c.buildingId ?? c.id)) continue;
+      add('police', { key: `civique${c.id}`, pos: c.doorOutside, shape: 'icone', icon: CIVIC_ICONS[c.id], color: C.police, level: 1, mini: true, rank: 4, label: c.name, subject: { kind: 'civique', id: c.id } });
+    }
+    for (const x of contractMarks(s)) {
+      add('contrats', { key: `contrat${x.what}${x.contractId}${x.label}`, pos: x.pos, ...CONTRACT_LOOK[x.what], level: 0, mini: true, rank: 8, pin: true, label: x.label, subject: { kind: 'contrat', id: x.contractId, what: x.what, pos: { ...x.pos }, label: x.label } });
+    }
+    // Les affaires dont on lui a parlé, là où ça s'est passé.
+    for (const c of knownCases(s)) {
+      if (openCase(c)) add('police', { key: `affaire${c.id}`, pos: c.pos, shape: 'icone', icon: CASE_ICONS[c.kind], color: C.police, level: 1, mini: true, rank: 5, label: CRIMES[c.kind], subject: { kind: 'affaire', id: c.id } });
+    }
+    // Ceux qu'il connaît par leur nom, seulement s'il les a sous les yeux.
+    if (m) for (const id of knownPeople(s)) {
+      const seen = sightOf(s, id);
+      if (seen) add(null, { key: `gens${id}`, pos: seen.pos, shape: 'rond', color: C.texte, hollow: true, size: 0.8, level: 1, mini: true, rank: 7, label: personOf(s, id)!.name, subject: { kind: 'habitant', id } });
+    }
+  }
+
   // Ce qui se passe.
   const { indic_x: x, indic_z: z } = s.city.memo;
   if (typeof x === 'number' && typeof z === 'number') add(null, { key: 'indic', pos: { x, z }, shape: 'icone', icon: 'stock', color: C.texte, level: 0, mini: true, rank: 7, pin: true, label: 'La caisse de l\'indic', subject: { kind: 'note', pos: { x, z }, text: 'La caisse de l\'indic' } });
@@ -153,7 +200,7 @@ export function blips(s: GameState): Blip[] {
     add(null, { key: `r${k.id}`, pos: k.pos, shape: 'repere', icon: MARKER_LOOK[k.icon].icon, color: C.texte, level: 0, mini: true, rank: 7, label: k.note || MARKER_LOOK[k.icon].name, subject: { kind: 'repere', id: k.id } });
   }
   const goal = s.nav.target && destination(s, map, s.nav.target);
-  if (goal) add(null, { key: 'but', pos: goal, shape: 'drapeau', color: C.contour, size: 1.1, level: 0, mini: true, rank: 9, pin: true, label: 'Ta destination' });
+  if (goal) add(null, { key: 'but', pos: goal, shape: 'drapeau', color: C.contour, size: 1.1, level: 0, mini: true, rank: 9, pin: true, label: '' });
   if (!m) return out;
 
   const squad = activeTeam();
@@ -173,7 +220,7 @@ export function blips(s: GameState): Blip[] {
   }
   for (const [i, e] of sightings(s, m, squad).entries()) {
     const alpha = Math.max(0.12, 1 - (m.elapsed - e.at) / (e.police ? NAV.policeFade : FADE));
-    if (e.police) add('police', { key: `p${i}`, pos: e.pos, shape: e.car ? 'auto' : 'carre', heading: e.heading, color: C.police, alpha, level: 0, mini: true, rank: 7, label: e.car ? 'Voiture de police' : 'Police' });
+    if (e.police) add('police', { key: `p${i}`, pos: e.pos, shape: e.car ? 'auto' : 'carre', heading: e.heading, color: e.color ?? C.police, alpha, level: 0, mini: true, rank: 7, label: e.name ?? (e.car ? 'Voiture de police' : 'Police') });
     else add(null, { key: `g${i}`, pos: e.pos, shape: 'triangle', color: C.gang, alpha, level: 0, mini: true, rank: 7, label: 'Ennemi' });
   }
   const spot = m.kind === 'sortie' || m.kind === 'fourgon' ? null : actionSpot(m);
@@ -205,7 +252,7 @@ export function blips(s: GameState): Blip[] {
 
 /** Un bâtiment qui porte le nom d'un service mène à ce service, sauf si on a visé la maison ou le bien. null : l'entrée principale. */
 const doorOf = (map: MapDef, x: { id: string; door?: string }): string | null => {
-  const door = x.door ?? (v3Open(map) ? serviceDoor(map, x.id) : null);
+  const door = x.door ?? (v3Open(map) ? serviceDoor(map, x.id) ?? civicDoor(map, x.id) : null);
   return door === x.id ? null : door;
 };
 /** Où mène un clic droit sur ce sujet. */
@@ -222,6 +269,21 @@ export function targetOf(s: GameState, x: Subject): NavTarget | null {
     case 'equipe': { const r = s.remote.missions.find((o) => o.id === x.missionId); return r?.manIds.length ? { type: 'homme', manId: r.manIds[0]! } : null; }
     case 'voiture': { const v = s.traffic.vehicles.find((o) => o.id === x.id); return v ? { type: 'point', pos: { ...v.pos } } : null; }
     case 'point': case 'note': return { type: 'point', pos: { ...x.pos } };
+    // La cible bouge avec ses heures : on la suit, tant qu'on sait où elle est. Un morceau de rue ou une cachette ne bouge pas.
+    case 'contrat': return x.what === 'cible' && x.label === contractById(s, x.id)?.target.name ? { type: 'homme', manId: x.id } : { type: 'point', pos: { ...x.pos } };
+    case 'affaire': {
+      const c = s.crime.cases.find((o) => o.id === x.id);
+      if (!c) return null;
+      return c.buildingId && map.entrances.some((e) => e.buildingId === c.buildingId) ? { type: 'batiment', buildingId: c.buildingId, entranceId: null } : { type: 'point', pos: { ...c.pos } };
+    }
+    case 'habitant': {
+      const seen = sightOf(s, x.id), person = personOf(s, x.id), home = person && homeOf(s, person);
+      return seen ? { type: 'homme', manId: seen.id } : home ? { type: 'batiment', buildingId: home, entranceId: null } : null;
+    }
+    case 'civique': {
+      const c = map.civics.find((o) => o.id === x.id)!, door = c.buildingId && civicDoor(map, c.buildingId);
+      return c.buildingId && door ? { type: 'batiment', buildingId: c.buildingId, entranceId: door } : { type: 'point', pos: { ...c.doorOutside } };
+    }
     case 'voie': return null;
   }
 }

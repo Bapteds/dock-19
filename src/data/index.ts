@@ -520,6 +520,10 @@ export interface NavData {
   drive: { uTurn: number; walkWeight: number; laneSlack: number; curb: number; arrive: number };
   /** Traversées hors passage : une tous les `every` mètres, coût ajouté, le même dans une rue barrée, nœuds reliés de chaque côté. */
   crossing: { every: number; extra: number; extraClosed: number; links: number };
+  /** Contourner à pied ce qui s'est arrêté en travers, en mètres : pas de contrôle, largeur du corps, marge, détour au plus. */
+  detour: { step: number; body: number; margin: number; extraMax: number };
+  /** Un habitant suivi se voit jusque-là. */
+  personRange: number;
 }
 export interface PeopleData {
   count: number; sceneMax: number; sceneRange: number;
@@ -535,7 +539,7 @@ export interface PeopleData {
     surprise: number; travel: number;
   };
   /** Heures d'ouverture. */
-  open: Record<'commerce' | 'bar' | 'bureau' | 'nuit', Range>;
+  open: Record<'commerce' | 'epicerie' | 'bar' | 'bureau' | 'nuit', Range>;
   shelter: typeof people.shelter;
   memory: { max: number; fadePerMinute: number; opinion: Record<FactKind, number> };
   rumors: Omit<typeof people.rumors, 'interval'> & { interval: Range };

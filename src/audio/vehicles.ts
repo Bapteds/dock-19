@@ -1,6 +1,7 @@
-/** Moteurs, pneus et sirènes des véhicules proches, et leurs bruits ponctuels. */
+/** Moteurs et pneus des véhicules proches, et leurs bruits ponctuels. Les sirènes : `sirens.ts`. */
+import { blendWeather, rainOf } from '../core/city/rhythm';
 import type { GameEvent, GameState, Vec2, Vehicle, VehicleId, WeatherId } from '../core/types';
-import { vehicleById } from '../core/query';
+import { V4_OPEN, vehicleById } from '../core/query';
 import { TRAFFIC, VEHICLES } from '../data';
 import { rand } from './dsp';
 import { LoopVoice, Quota, type Engine, type PlayOptions } from './engine';
@@ -17,12 +18,12 @@ const TYRE_RANGE = 45;
 const ENGINE_CAP = 0.24;
 const EVENT_RANGE = 70;
 
-const HEAVY: readonly VehicleId[] = ['camion', 'bus', 'fourgon_blinde', 'fourgon_intervention'];
+const HEAVY: readonly VehicleId[] = ['camion', 'bus', 'fourgon_blinde', 'fourgon_intervention', 'camion_pompiers', 'depanneuse'];
 const isHeavy = (id: VehicleId) => HEAVY.includes(id);
 const engineOf = (id: VehicleId): LoopId => (isHeavy(id) ? 'moteur_lourd' : id === 'voiture_luxe' ? 'moteur_luxe' : 'moteur');
 /** Vitesse où l'on passe le rapport suivant, en m/s. */
 const GEARS = { light: [4.5, 8.5, 13.5, 24], heavy: [2.5, 5, 8.5, 16] };
-/** Part de l'eau sous les pneus. */
+/** Part de l'eau sous les pneus. En V4, c'est le sol mouillé qui compte, et une chaussée sèche gronde. */
 const WET: Record<WeatherId, number> = { pluie: 1, averse: 1.35, brume: 0.75, accalmie: 0.6, degage: 0, nuages: 0.1, orage: 1.35 };
 
 const running = (v: Vehicle) => v.mode === 'circule' || v.mode === 'fuite' || v.mode === 'conduit';
@@ -86,13 +87,11 @@ class EngineVoice {
 }
 
 export class VehicleSounds {
-  /** Sirènes portées par de vraies voitures : les sirènes de scène se taisent. */
-  sirens = 0;
   /** 0 à 1 : circulation alentour, pour la rumeur de la ville. */
   density = 0;
   private readonly voices: EngineVoice[] = [];
   private readonly tyres: LoopVoice;
-  private readonly sirenVoices: { loop: LoopVoice; vehicleId: number | null }[];
+  private readonly dryTyres: LoopVoice;
   private readonly horns = new Quota(2, 0.55);
   private readonly skids = new Quota(2, 1);
   private readonly crashes = new Quota(3, 1.5);
@@ -100,15 +99,15 @@ export class VehicleSounds {
   constructor(private readonly engine: Engine, private readonly space: Space) {
     for (let i = 0; i < SLOTS; i++) this.voices.push(new EngineVoice(engine));
     this.tyres = new LoopVoice(engine, 'pneus', engine.ambience, 0.15);
-    this.sirenVoices = (['sirene_a', 'sirene_b'] as const).map((id) => ({ loop: new LoopVoice(engine, id, engine.world), vehicleId: null }));
+    this.dryTyres = new LoopVoice(engine, 'pneus_secs', engine.ambience, 0.15);
   }
 
   /** `state` null : pause, planque ou bilan, tout s'éteint en douceur. */
   update(dt: number, state: GameState | null): void {
     const vehicles = state?.traffic.vehicles ?? [];
     this.updateEngines(dt, vehicles);
-    this.updateTyres(vehicles, state ? WET[state.city.weather.current] : 0);
-    this.updateSirens(vehicles);
+    const wet = !state ? 0 : V4_OPEN ? state.city.weather.wet * (0.7 + 0.65 * rainOf(state)) : blendWeather(state, (id) => WET[id]);
+    this.updateTyres(vehicles, wet, state && V4_OPEN ? 1 - state.city.weather.wet : 0);
     const around = vehicles.reduce((n, v) => n + (running(v) ? 1 : 0), 0);
     this.density += (Math.min(1, around / 25) - this.density) * (1 - Math.exp(-dt / 2));
   }
@@ -149,7 +148,7 @@ export class VehicleSounds {
   }
 
   /** Une seule voix pour tous les pneus : leur somme est un souffle, placé là où ça roule le plus. */
-  private updateTyres(vehicles: readonly Vehicle[], wet: number): void {
+  private updateTyres(vehicles: readonly Vehicle[], wet: number, dry: number): void {
     let power = 0, pan = 0, nearest = TYRE_RANGE;
     for (const v of vehicles) {
       const speed = Math.abs(v.speed);
@@ -160,34 +159,13 @@ export class VehicleSounds {
       pan += p * this.space.pan(v.pos);
       nearest = Math.min(nearest, d);
     }
-    if (power < 1e-6) return this.tyres.set(0);
-    this.tyres.set(Math.min(0.2, 0.26 * Math.sqrt(power)) * wet, pan / power, 1200 + 9000 * Math.exp(-nearest / 14));
-  }
-
-  private updateSirens(vehicles: readonly Vehicle[]): void {
-    const loud = vehicles.filter((v) => v.siren && v.mode !== 'epave')
-      .sort((a, b) => this.space.distance(a.pos) - this.space.distance(b.pos));
-    this.sirens = loud.length;
-    for (const voice of this.sirenVoices) {
-      if (voice.vehicleId !== null && !loud.some((v) => v.id === voice.vehicleId)) voice.vehicleId = null;
+    if (power < 1e-6) {
+      this.tyres.set(0);
+      return this.dryTyres.set(0);
     }
-    for (const v of loud.slice(0, this.sirenVoices.length)) {
-      if (this.sirenVoices.some((x) => x.vehicleId === v.id)) continue;
-      const free = this.sirenVoices.find((x) => x.vehicleId === null && x.loop.idle);
-      if (free) {
-        free.vehicleId = v.id;
-        free.loop.use(free === this.sirenVoices[0] ? 'sirene_a' : 'sirene_b', this.space.pan(v.pos), 3000);
-      }
-    }
-    for (const { loop, vehicleId } of this.sirenVoices) {
-      const v = loud.find((x) => x.id === vehicleId);
-      if (!v) { loop.set(0); continue; }
-      const d = this.space.distance(v.pos);
-      // Arrêtée, elle reste mais laisse parler le combat.
-      const moving = Math.min(1, 0.45 + Math.abs(v.speed) / 6);
-      const wall = this.space.wall(v.pos);
-      loop.set(0.85 * moving * wall.gain * (22 / (22 + d)), this.space.pan(v.pos), Math.min(wall.cutoff * 1.5, Math.max(700, 7500 * Math.exp(-d / 60))), this.space.doppler(v.pos, v.heading, v.speed));
-    }
+    const level = Math.min(0.2, 0.26 * Math.sqrt(power)), cutoff = 1200 + 9000 * Math.exp(-nearest / 14);
+    this.tyres.set(level * wet, pan / power, cutoff);
+    this.dryTyres.set(level * 0.85 * dry, pan / power, cutoff);
   }
 
   private at(sound: SoundId, pos: Vec2, options: PlayOptions = {}, reach?: number): void {

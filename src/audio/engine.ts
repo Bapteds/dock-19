@@ -2,7 +2,7 @@
  * Graphe Web Audio fixe : bus, réverbération, sortie, et un nombre fini de voix permanentes.
  * Jouer un son ne crée qu'une source éphémère, libérée par le navigateur à la fin.
  *
- * météo, quartier, foule, moteurs -> fond (s'efface sous les tirs et les alertes) -> murs (en intérieur) -> monde
+ * météo, quartier, foule, moteurs -> fond (s'efface sous les tirs et les alertes) -> murs (selon le lieu) -> monde
  * voix du monde + sirènes, feux, alarmes -> monde -> étouffoir -> volume effets --+
  * interface ----------------------------------> volume effets -----+-> compresseur -> écrêteur doux -> général
  * notes -> musique -> étouffoir -> volume musique -----------------+
@@ -10,7 +10,7 @@
 import { Sketch, midi, rand } from './dsp';
 import type { SoundDef } from './kit';
 import {
-  LOOPS, LOOP_IDS, NOTES, NOTE_IDS, SOUNDS, SOUND_IDS, roomImpulse, streetImpulse,
+  LOOPS, LOOP_IDS, NOTES, NOTE_IDS, SOUNDS, SOUND_IDS, hallImpulse, roomImpulse, streetImpulse,
   type LoopId, type NoteId, type SoundId,
 } from './sounds';
 
@@ -58,6 +58,17 @@ interface Voice {
   priority: number;
 }
 
+/**
+ * Où est l'oreille : ce qui passe de la ville, et l'écho du lieu. salle : tribunal, coursive. cour : à ciel ouvert entre de hauts murs.
+ */
+export type Setting = 'rue' | 'maison' | 'salle' | 'cour';
+const SETTINGS: Record<Setting, { gain: number; cutoff: number; street: number; room: number; hall: number }> = {
+  rue: { gain: 1, cutoff: 20000, street: 1, room: 0, hall: 0 },
+  maison: { gain: 0.5, cutoff: 850, street: 0.12, room: 1, hall: 0 },
+  salle: { gain: 0.3, cutoff: 480, street: 0, room: 0, hall: 1 },
+  cour: { gain: 0.8, cutoff: 5200, street: 0.5, room: 0, hall: 0.4 },
+};
+
 export interface PlayOptions { at?: Placement; delay?: number; gain?: number; pitch?: number; cutoff?: number; priority?: number }
 
 /** Boucle placée dans l'espace. La source n'existe que tant qu'on l'entend. */
@@ -68,13 +79,19 @@ export class LoopVoice {
   private readonly glides: { gain: Glide; pan: Glide; cutoff: Glide };
   private source: AudioBufferSourceNode | null = null;
   private silentSince = 0;
+  private readonly send: Glide | null = null;
 
-  constructor(private readonly engine: Engine, private id: LoopId, out: AudioNode, private readonly tau = 0.12) {
+  constructor(private readonly engine: Engine, private id: LoopId, out: AudioNode, private readonly tau = 0.12, echoes = false) {
     const { ctx } = engine;
     this.filter = ctx.createBiquadFilter();
     this.gain = ctx.createGain();
     this.pan = ctx.createStereoPanner();
     this.filter.connect(this.gain).connect(this.pan).connect(out);
+    if (echoes) {
+      const send = ctx.createGain();
+      this.pan.connect(send).connect(engine.send);
+      this.send = new Glide(send.gain, ctx, 0);
+    }
     this.glides = {
       gain: new Glide(this.gain.gain, ctx, 0),
       pan: new Glide(this.pan.pan, ctx, 0),
@@ -85,6 +102,10 @@ export class LoopVoice {
   /** Vrai quand la voix est éteinte et sa source rendue. */
   get idle(): boolean {
     return this.source === null;
+  }
+  /** Part renvoyée par le lieu, pour une voix créée avec `echoes`. */
+  echo(level: number): void {
+    this.send?.to(level, this.tau);
   }
   /** Autre matière, une fois la voix éteinte. Place aussi les réglages d'un coup : rien ne glisse depuis l'ancien objet. */
   use(id: LoopId, pan: number, cutoff: number): void {
@@ -123,8 +144,9 @@ export class Engine {
   /** Tout le fond : météo, quartier, foule, moteurs. S'efface un instant sous les tirs et les alertes. */
   readonly ambience: GainNode;
   private readonly bedLevel: Glide;
-  private readonly walls: { gain: Glide; cutoff: Glide; street: Glide; room: Glide };
-  private readonly send: GainNode;
+  private readonly walls: { gain: Glide; cutoff: Glide; street: Glide; room: Glide; hall: Glide };
+  /** Entrée des réverbérations. */
+  readonly send: GainNode;
   private readonly master: Glide;
   private readonly sfxVolume: Glide;
   private readonly uiVolume: Glide;
@@ -141,6 +163,7 @@ export class Engine {
   private readonly lastStart = new Map<SoundId, number>();
   private readonly lastVariant = new Map<SoundId, number>();
   private readonly pending: (() => void)[];
+  private place: Setting = 'rue';
   private duckUntil = 0;
   private duckDepth = 0;
 
@@ -200,6 +223,7 @@ export class Engine {
     this.walls = {
       gain: new Glide(wallGain.gain, ctx, 1), cutoff: new Glide(wallFilter.frequency, ctx, 20000),
       street: reverb(streetImpulse(ctx.sampleRate), 1), room: reverb(roomImpulse(ctx.sampleRate), 0),
+      hall: reverb(hallImpulse(ctx.sampleRate), 0),
     };
 
     const uiBus = gain();
@@ -350,7 +374,7 @@ export class Engine {
     const level = def.gain * place.gain * (options.gain ?? 1);
     if (level < 0.004) return;
     let time = this.ctx.currentTime + (options.delay ?? 0);
-    const free = (this.lastStart.get(id) ?? -1) + def.gap;
+    const free = (this.lastStart.get(id) ?? -Infinity) + def.gap;
     if (time < free) {
       // Plusieurs tirs dans la même image : légèrement décalés. Le reste est ignoré.
       if (def.gap > 0.03 || free - time > 0.06) return;
@@ -387,12 +411,18 @@ export class Engine {
     this.bedLevel.to(level, 0.6);
   }
 
-  /** Dans une maison : la ville passe derrière les murs, la réverbération devient celle d'une pièce. */
-  indoors(inside: boolean): void {
-    this.walls.gain.to(inside ? 0.5 : 1, 0.18);
-    this.walls.cutoff.to(inside ? 850 : 20000, 0.18);
-    this.walls.street.to(inside ? 0.12 : 1, 0.1);
-    this.walls.room.to(inside ? 1 : 0, 0.1);
+  /** Change de lieu en glissant : la ville passe derrière les murs, l'écho devient celui de l'endroit. */
+  setting(id: Setting): void {
+    if (id === this.place) return;
+    const wide = (s: Setting) => s === 'salle' || s === 'cour';
+    // Une porte de maison se passe vite ; entrer au tribunal ou en prison est un changement de scène.
+    const { gain, cutoff, street, room, hall } = SETTINGS[id], tau = wide(id) || wide(this.place) ? 0.5 : 0.18;
+    this.place = id;
+    this.walls.gain.to(gain, tau);
+    this.walls.cutoff.to(cutoff, tau);
+    this.walls.street.to(street, 0.1);
+    this.walls.room.to(room, 0.1);
+    this.walls.hall.to(hall, 0.3);
   }
 
   /** Le fond s'efface pendant `hold` secondes : le tir paraît plus fort sans l'être. */

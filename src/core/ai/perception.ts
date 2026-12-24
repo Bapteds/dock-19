@@ -160,7 +160,7 @@ export function look(b: Brain, u: AiUnit): void {
   let bestTolerated = false;
   let gain = 0;
   for (const o of b.active) {
-    if (!areHostile(u, o)) continue;
+    if (!areHostile(u, o) || o.ai?.role === 'secours') continue;
     const d = distance(u.pos, o.pos);
     if (d > far) continue;
     // Un homme qui court se remarque de loin.
@@ -313,7 +313,7 @@ export function listen(b: Brain): void {
     } else if (e.type === 'unit_hit') {
       const u = fighters.find((o) => o.id === e.unitId);
       const attacker = find(b, e.attackerId);
-      if (!u || !attacker || !areHostile(u, attacker)) continue;
+      if (!u || !attacker || !areHostile(u, attacker) || attacker.ai?.role === 'secours') continue;
       if (attacker.faction === 'equipe') provokeCamp(b, u);
       if (u.faction === 'police' && attacker.faction === 'equipe') endSummons(b);
       u.ai.memo[`su${attacker.id}`] = b.now;

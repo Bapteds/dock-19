@@ -18,6 +18,8 @@ import { GuideCard } from './guide';
 import { ORDERS, activeTeam, canThrow, intentAt, isPanicked, orderBlocked, resolveOrder, select, selected, team, triggerOrder, type OrderDef } from './orders';
 import { Bar, Button, Plaque, Ring, confirmModal } from './parts';
 import { countdown, leftBehind, placeAt, placeLabel, strolling } from './places';
+import { PrisonLine } from './prison';
+import { DayLine } from './weather';
 import { store, useGame, useMission } from './store';
 import { BODY, COVER_NAMES, MISSION_NAMES, REASONS, STAGES, clock, dec, itemData, missionTitle, pct } from './text';
 
@@ -52,8 +54,8 @@ function GuidePlace({ few = false }: { few?: boolean }) {
 function Situation() {
   const m = useMission((x, s) => `${strolling(x)}${s.police.heat >= 1 || s.police.level > 0 || policeIn(s) !== null}`);
   const s = store.api.getState()!;
-  if (!strolling(m)) return <><Mission /><Heat /></>;
-  return <><Stroll />{(s.police.heat >= 1 || s.police.level > 0 || policeIn(s) !== null) && <Heat />}</>;
+  if (!strolling(m)) return <><DayLine /><PrisonLine /><Mission /><Heat /></>;
+  return <><DayLine /><PrisonLine /><Stroll />{(s.police.heat >= 1 || s.police.level > 0 || policeIn(s) !== null) && <Heat />}</>;
 }
 
 // --- Équipe --------------------------------------------------------------------

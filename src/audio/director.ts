@@ -1,13 +1,16 @@
 /** Traduit les `GameEvent` en sons. Ne modifie jamais l'état. */
 import type { Frame, Settings, UiSound } from '../app/api';
 import { playerUnit } from '../core/player';
-import { unitById, vehicleById } from '../core/query';
+import { V4_OPEN, unitById, vehicleById } from '../core/query';
 import {
   RARITY_IDS, TICK_DT,
   type EntityId, type EventOf, type GameEvent, type GameState, type Item, type RarityId, type Unit, type Vec2,
 } from '../core/types';
 import { WEAPONS } from '../data';
+import { AftermathSounds } from './aftermath';
 import { Ambience } from './ambience';
+import { Bulletin } from './bulletin';
+import { CivicSounds } from './civic';
 import { rand } from './dsp';
 import { CrowdSounds } from './crowd';
 import { Engine, type PlayOptions } from './engine';
@@ -15,6 +18,7 @@ import { HomeSounds } from './home';
 import { LifeSounds } from './life';
 import { Music } from './music';
 import { Pulse } from './pulse';
+import { Sirens } from './sirens';
 import { LOOT_SOUND, SHOT_SOUND, type SoundId } from './sounds';
 import { Space } from './space';
 import { Steps } from './steps';
@@ -26,6 +30,8 @@ const NEAR_MISS = 1.7;
 const MAX_IMPACTS = 3;
 /** Ce que le chef reçoit perd ses aigus : un coup donné claque, un coup reçu cogne. */
 const TAKEN_CUTOFF = 900;
+/** Le temps de jeu file tant de fois plus vite que l'horloge : une peine passée en accéléré. */
+const RUSH = 4;
 
 /** Son prévu en temps de jeu : il attend pendant la pause et saute si l'homme tombe. */
 interface Later { at: number; unitId: EntityId; sound: SoundId; gain: number; while?: (unit: Unit) => boolean }
@@ -43,6 +49,10 @@ export class Director {
   private readonly home: HomeSounds;
   private readonly life: LifeSounds;
   private readonly pulse: Pulse;
+  private readonly sirens: Sirens;
+  private readonly civic: CivicSounds;
+  private readonly aftermath: AftermathSounds;
+  private readonly bulletin: Bulletin;
   /** Prise de rue déjà annoncée. */
   private holding = false;
   private later: Later[] = [];
@@ -64,6 +74,10 @@ export class Director {
     this.home = new HomeSounds(this.engine, this.space);
     this.life = new LifeSounds(this.engine, this.space, this.crowd);
     this.pulse = new Pulse(this.engine);
+    this.sirens = new Sirens(this.engine, this.space);
+    this.civic = new CivicSounds(this.engine);
+    this.aftermath = new AftermathSounds(this.engine, this.space, this.crowd);
+    this.bulletin = new Bulletin(this.engine, this.space, this.home);
     this.lastTime = ctx.currentTime;
   }
 
@@ -82,24 +96,26 @@ export class Director {
     const gameTime = frame ? frame.state.time.now + frame.alpha * TICK_DT : 0;
     if (state !== this.state) {
       this.state = state;
-      this.forgetMission();
-      this.ambience.reset();
-      this.life.reset(state);
+      this.forgetCity(state);
       this.lastGameTime = gameTime;
     }
     const paused = state?.time.paused ?? false;
     const gameDt = state?.phase === 'mission' ? Math.max(0, Math.min(0.25, gameTime - this.lastGameTime)) : dt;
+    // Peine passée en accéléré : le temps file, les bruits d'une heure ne doivent pas s'empiler.
+    const rush = gameTime - this.lastGameTime > Math.max(0.5, dt * RUSH);
     this.lastGameTime = gameTime;
 
-    this.space.update(listener);
+    this.civic.locate(frame);
+    const ear = this.civic.ear ?? listener;
+    this.space.update(ear);
     // Dans une maison, c'est sa place qui compte : la caméra, elle, déborde des murs.
-    this.home.locate(frame, (state && playerUnit(state)?.pos) ?? listener);
-    engine.indoors(this.space.inside);
+    this.home.locate(frame, (state && playerUnit(state)?.pos) ?? ear);
+    engine.setting(this.space.inside ? 'maison' : this.civic.setting);
     const after = state?.phase === 'bilan';
     engine.mix(
       { master: settings.masterVolume, sfx: settings.sfxVolume, music: settings.musicVolume },
       paused ? { gain: 0.5, cutoff: 420 } : after ? { gain: 0.6, cutoff: 1800 } : { gain: 1, cutoff: 20000 },
-      paused ? { gain: 0.65, cutoff: 700 } : { gain: 0.85 * (1 - 0.75 * this.home.radio), cutoff: 20000 },
+      paused ? { gain: 0.65, cutoff: 700 } : { gain: 0.85 * (1 - 0.75 * Math.max(this.home.radio, this.bulletin.speaking)), cutoff: 20000 },
     );
 
     if (frame) {
@@ -107,15 +123,24 @@ export class Director {
       for (const event of frame.events) this.onEvent(event, frame.state, frame.events);
       this.playLoot();
       this.playLater(frame.state, gameTime);
-      this.steps.update(paused ? 0 : gameDt, frame, this.heatOfBattle);
+      // Avant la V4, la ville est toujours mouillée ; dans un lieu public, on marche au sec.
+      const wet = !V4_OPEN ? 1 : this.civic.setting === 'salle' ? 0 : frame.state.city.weather.wet;
+      this.steps.update(paused ? 0 : gameDt, frame, this.heatOfBattle, wet);
     }
     if (!paused) this.heatOfBattle *= Math.exp(-dt / 7);
     const live = state?.phase === 'mission' && !paused ? state : null;
-    this.vehicles.update(dt, live);
-    this.crowd.update(dt, live, this.heatOfBattle);
+    const outside = this.civic.place ? null : live;
+    this.vehicles.update(dt, outside);
+    this.sirens.update(dt, outside, frame?.map ?? null);
+    this.aftermath.update(paused ? 0 : gameDt, outside, frame?.map ?? null, ear);
+    this.crowd.update(dt, outside, this.heatOfBattle);
     this.home.update(paused ? 0 : gameDt, frame, live);
+    this.bulletin.update(paused ? 0 : dt, frame, rush);
+    this.civic.update(paused ? 0 : dt, frame, rush);
     engine.bed(1 - 0.4 * this.heatOfBattle);
-    this.ambience.update(dt, paused ? 0 : gameDt, frame, listener, this.music.tension, this.vehicles);
+    this.ambience.update(dt, paused ? 0 : gameDt, frame, ear, this.music.tension, {
+      sirens: this.sirens.police, density: this.vehicles.density, walled: this.civic.place !== null, rush,
+    });
     this.pulse.update(paused ? 0 : gameDt, state);
     this.announceHold(state);
     this.music.hush = this.pulse.beating;
@@ -127,6 +152,7 @@ export class Director {
     const m = state.mission;
     if (state.phase !== 'mission' || !m) {
       const threatened = Object.values(state.streets).some((s) => s.attack?.warned);
+      if (state.justice.trial) return 0.2;
       return state.phase === 'bilan' ? 0.05 : threatened ? 0.3 : state.police.heat > 45 ? 0.12 : 0;
     }
     const down = m.units.some((u) => u.faction === 'equipe' && u.life === 'a_terre') ? 0.1 : 0;
@@ -143,6 +169,15 @@ export class Director {
     return Math.min(1, stage + danger);
   }
 
+  /** Autre partie, ou autre ville : rien de l'ancienne ne doit sonner. */
+  private forgetCity(state: GameState | null): void {
+    this.forgetMission();
+    this.ambience.reset();
+    this.life.reset(state);
+    this.civic.reset();
+    this.aftermath.reset();
+    this.bulletin.reset();
+  }
   private forgetMission(): void {
     this.later = [];
     this.lastGrunt.clear();
@@ -430,8 +465,14 @@ export class Director {
         if (e.cause === 'pas' && unit && unit.faction !== 'equipe') return this.steps.onNoise(e, unit, this.heatOfBattle);
         return void (this.home.onEvent(e, state, batch) || this.life.onEvent(e, state, batch, this.heatOfBattle));
       }
+      // V4. L'état garde la même adresse, mais c'est une autre ville.
+      case 'city_left':
+        this.forgetCity(state);
+        engine.play('train', { gain: 0.9, priority: 4 });
+        return engine.play('depart', { delay: 0.4 });
       default:
         if (e.type === 'home_alarm') this.excite(0.15);
+        if (this.aftermath.onEvent(e, state) || this.civic.onEvent(e) || this.bulletin.onEvent(e)) return;
         if (this.home.onEvent(e, state, batch) || this.life.onEvent(e, state, batch, this.heatOfBattle)) return;
         if (!this.vehicles.onEvent(e, state, this.heatOfBattle)) this.crowd.onEvent(e, this.heatOfBattle);
     }

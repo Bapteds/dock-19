@@ -1,6 +1,6 @@
 /** Masque et tenue, objets volés laissés sur place. */
 import { isWatched } from '../npc';
-import { isActive } from '../query';
+import { V4_OPEN, isActive } from '../query';
 import type { GameState, PlayerCommand, RejectReason, SimContext } from '../types';
 import { hasSupply, takeGoods } from './bag';
 import { playerUnit } from './move';
@@ -29,5 +29,18 @@ export function applyOutfit(ctx: SimContext, command: OutfitCommand): void {
   if (command.type === 'drop_good') { takeGoods(ctx, [command.goodId]); return; }
   player.outfit = command.outfit;
   player.masked = command.masked;
-  ctx.emit({ type: 'outfit_changed', outfit: player.outfit, masked: player.masked });
+  // V4 : `crime` oublie les taches d'une tenue changée, mais aucun pas ne revoit l'événement d'une commande. Il part au pas suivant.
+  if (V4_OPEN) player.memo.change = true;
+  else tellOutfit(ctx);
+}
+function tellOutfit(ctx: SimContext): void {
+  const { outfit, masked } = ctx.state.player;
+  ctx.emit({ type: 'outfit_changed', outfit, masked });
+}
+/** Au début du pas. */
+export function announceOutfit(ctx: SimContext): void {
+  const { memo } = ctx.state.player;
+  if (memo.change !== true) return;
+  delete memo.change;
+  tellOutfit(ctx);
 }

@@ -1,0 +1,247 @@
+/**
+ * V4. La police sur une scène : périmètre, curieux écartés, passants interrogés, perquisition d'un bien.
+ *
+ * Une scène = un véhicule de secours garé (`traffic.callVehicle`) avec au moins un policier descendu. Deux façons d'y être :
+ * - rôle `secours` : `crime` place l'agent ; ici on ne fait que parler aux passants, sans lui donner d'ordre ;
+ * - rôle `police` : tout est conduit d'ici, descente et retour compris. Si l'adresse est celle d'un bien dont le mandat vient
+ *   de tomber, il entre, fouille et ressort.
+ * L'équipage que `crime` envoie à une perquisition prend le rôle `police` le temps de la fouille (`memo.prete`), sans changer
+ * de camp : il n'est toujours l'ennemi de personne.
+ * Une menace passe avant : en `combat`, `police.ts` reprend la main. Véhicule parti ou détruit : la scène est finie.
+ */
+import { CRIME } from '../../data';
+import { promote, walkersNear } from '../crowd';
+import { angleDelta, cellCenter, distance, headingTo, isActive, toCell, vehicleById } from '../query';
+import { callPlace, callStatus } from '../traffic';
+import type { EntityId, Unit, Vec2, Vehicle, Walker } from '../types';
+import { isWalkable } from '../world';
+import { type AiUnit, type Brain, act, bark, find, getPoint, goTo, hold, num, setPoint } from './common';
+
+// Réglages de structure, sans clé dans `src/data`.
+const RADIUS = CRIME.emergency.tapeRadius;
+/** Pas entre deux regards sur les scènes. */
+const EVERY = 10;
+/** Un agent parle aux gens jusque-là. */
+const REACH = 9;
+/** Secondes entre deux rappels à l'ordre, puis entre deux témoins, pour toute la scène. */
+const SHOO_EVERY = 3, ASK_EVERY = [14, 24] as const;
+/** Il s'écarte jusque-là, au-delà du ruban. */
+const PUSHED = 7;
+/** Durée d'un interrogatoire une fois face à face, et temps au plus pour venir. */
+const TALK = 6, COME = 9, FACE = 2;
+/** Secondes après l'heure du mandat où une arrivée compte encore ; un bien sous mandat à moins de ça de l'adresse : perquisition. Durée dedans, en secondes. */
+const SEARCH_LATE = 240, DOOR_REACH = 12, SEARCH = [18, 26] as const, INSIDE = 3;
+
+const isOfficer = (u: Unit) => u.enemy === 'agent' || u.enemy === 'agent_pompe';
+
+/** Agent de `crime` conduit d'ici le temps d'une perquisition. */
+export const isLent = (u: AiUnit): boolean => u.ai.memo.prete === true && u.faction !== 'police' && u.ai.role === 'police';
+
+/** Véhicule de la scène de cet homme : le sien, à bord ou descendu. */
+function carOf(b: Brain, u: AiUnit): Vehicle | null {
+  if (u.vehicleId !== null) {
+    const car = vehicleById(b.ctx.state, u.vehicleId);
+    if (car?.role !== 'secours') return null;
+    u.ai.memo.scene = car.id;
+    return car;
+  }
+  return typeof u.ai.memo.scene === 'number' ? vehicleById(b.ctx.state, u.ai.memo.scene) : null;
+}
+
+/** Policier venu par un véhicule de secours. Vrai : cette réflexion est faite. */
+export function thinkScene(b: Brain, u: AiUnit): boolean {
+  const car = carOf(b, u), { memo } = u.ai;
+  if (!car) {
+    return typeof memo.scene === 'number' && finish(b, u);
+  }
+  const status = callStatus(b.ctx.state, car.id), place = callPlace(car);
+  if (u.vehicleId !== null) {
+    // En route il reste assis ; arrivé, ou si la voiture ne sert plus, il descend.
+    if (status === 'sur_place' || status === null) act(b, u, { type: 'descendre' });
+    return true;
+  }
+  if (!status || !place) return finish(b, u);
+  if (status === 'repart') { surface(b, u); return true; }
+  if (u.ai.mode === 'combat' && !getPoint(u, 'dedans')) return false;
+  const door = searched(b, place);
+  if (door) search(b, u, door);
+  else post(b, u, place);
+  return true;
+}
+
+/** Plus de scène. Vrai s'il est rendu à `crime`. */
+function finish(b: Brain, u: AiUnit): boolean {
+  const { memo } = u.ai, lent = memo.prete === true && u.faction !== 'police';
+  surface(b, u);
+  memo.scene = null;
+  if (memo.prete !== undefined) memo.prete = null;
+  if (lent) u.ai.role = 'secours';
+  return lent;
+}
+
+/** Sa place autour du ruban, le dos à la scène. */
+function post(b: Brain, u: AiUnit, place: Vec2): void {
+  const { state, map } = b.ctx;
+  let to = getPoint(u, 'poste');
+  if (!to) {
+    const crew = b.units.filter((o) => o.ai.memo.scene === u.ai.memo.scene).map((o) => o.id).sort((p, q) => p - q);
+    const own = (Math.max(0, crew.indexOf(u.id)) / Math.max(1, crew.length)) * 2 * Math.PI;
+    for (let k = 0; k < 16 && !to; k++) {
+      const a = own + (k % 2 ? 1 : -1) * Math.ceil(k / 2) * 0.4, p = cellCenter(toCell({ x: place.x + Math.sin(a) * RADIUS, z: place.z + Math.cos(a) * RADIUS }));
+      if (isWalkable(state, map, toCell(p))) to = p;
+    }
+    setPoint(u, 'poste', to ?? u.pos);
+    return;
+  }
+  if (goTo(b, u, to, false)) hold(b, u);
+}
+
+/** Porte du bien fouillé à cette adresse, ou null. */
+function searched(b: Brain, place: Vec2): Vec2 | null {
+  for (const { warrant: w } of b.ctx.state.crime.cases) {
+    const id = w?.done && b.now - w.at < SEARCH_LATE ? w.propertyId : null;
+    const def = id ? b.ctx.map.properties.find((p) => p.id === id) : null;
+    if (def && distance(def.door, place) <= DOOR_REACH) return def.door;
+  }
+  return null;
+}
+/** Il entre, on ne le voit plus, il ressort. Le bien n'a pas d'intérieur dans la grille : il attend derrière le mur. */
+function search(b: Brain, u: AiUnit, door: Vec2): void {
+  const { memo } = u.ai, { map, rng } = b.ctx;
+  if (memo.fouille === true) { post(b, u, door); return; }
+  if (getPoint(u, 'dedans')) {
+    if (b.now >= num(u, 'fouilleA')) { surface(b, u); memo.fouille = true; }
+    return;
+  }
+  if (!goTo(b, u, door, false)) return;
+  const home = map.buildings.find((o) => door.x > o.rect.cx - 2 && door.x < o.rect.cx + o.rect.w + 2 && door.z > o.rect.cz - 2 && door.z < o.rect.cz + o.rect.d + 2);
+  if (!home) { memo.fouille = true; return; }
+  const { cx, cz, w, d } = home.rect, clampTo = (v: number, from: number, size: number) => Math.max(from + Math.min(INSIDE, size / 2), Math.min(from + size - Math.min(INSIDE, size / 2), v));
+  setPoint(u, 'dedans', u.pos);
+  memo.fouilleA = b.now + rng.range(SEARCH[0], SEARCH[1]);
+  hold(b, u);
+  u.pos = { x: clampTo(u.pos.x, cx, w), z: clampTo(u.pos.z, cz, d) };
+}
+/** Ressort par où il est entré. */
+function surface(_b: Brain, u: AiUnit): void {
+  const at = getPoint(u, 'dedans');
+  if (!at) return;
+  u.pos = at;
+  setPoint(u, 'dedans', null);
+}
+
+// --- Parler aux passants -----------------------------------------------------------------
+
+/** Une fois par demi-seconde : chaque scène écarte un curieux, ou interroge quelqu'un du coin. */
+export function stepScenes(b: Brain): void {
+  const { state } = b.ctx;
+  if (state.time.tick % EVERY) return;
+  for (const car of state.traffic.vehicles) {
+    if (car.role !== 'secours') continue;
+    const status = callStatus(state, car.id), place = callPlace(car);
+    if (!place || (status !== 'sur_place' && status !== 'route')) continue;
+    const crew = String(car.memo.equipage ?? '').split(',').map(Number);
+    if (searched(b, place)) for (const id of crew) {
+      const u = find(b, id);
+      if (!u?.ai || !isOfficer(u) || !isActive(u) || u.ai.role !== 'secours') continue;
+      u.ai.role = 'police';
+      Object.assign(u.ai.memo, { prete: true, scene: car.id });
+    }
+    if (status !== 'sur_place') continue;
+    const agents = crew.map((id) => find(b, id)).filter((u): u is AiUnit => u !== null && u.ai !== null && isOfficer(u) && isActive(u)
+      && u.vehicleId === null && u.ai.mode !== 'combat' && u.ai.mode !== 'fuite' && getPoint(u as AiUnit, 'dedans') === null && distance(u.pos, place) <= RADIUS + 5);
+    if (agents.length) talk(b, agents, place);
+  }
+}
+function talk(b: Brain, agents: AiUnit[], place: Vec2): void {
+  const { ctx, now } = b, lead = agents[0], calm = (w: Walker) => w.memo.peur !== true && w.action !== 'mains_levees';
+  const near = [...walkersNear(ctx, place, RADIUS + REACH)].filter(calm).sort((p, q) => distance(p.pos, place) - distance(q.pos, place));
+  const nearest = (p: Vec2) => agents.reduce((a, o) => (distance(o.pos, p) < distance(a.pos, p) ? o : a));
+  // Un curieux trop près : on lui demande de reculer.
+  if (now >= num(lead, 'ecarterA')) {
+    const nosy = near.find((w) => distance(w.pos, place) < RADIUS + 1 || ((w.action === 'regarde' || w.action === 'filme') && distance(w.pos, place) < RADIUS + 3));
+    const guest = nosy && promote(ctx, nosy.id, 'role');
+    if (guest?.ai) {
+      const agent = nearest(guest.pos), out = headingTo(place, guest.pos);
+      bark(b, agent, 'police');
+      setPoint(guest as AiUnit, 'recule', away(b, place, out) ?? guest.pos);
+      guest.ai.memo.reculeA = now + COME * 2;
+      lead.ai.memo.ecarterA = now + SHOO_EVERY;
+      return;
+    }
+  }
+  if (typeof lead.ai.memo.temoinA !== 'number') lead.ai.memo.temoinA = now + ASK_EVERY[0] / 2;
+  if (now < num(lead, 'temoinA')) return;
+  lead.ai.memo.temoinA = now + ctx.rng.range(ASK_EVERY[0], ASK_EVERY[1]);
+  // Quelqu'un du quartier d'abord, plutôt qu'un inconnu.
+  const known = near.filter((w) => w.personId !== undefined), who = (known.length ? known : near)[0];
+  if (!who) return;
+  const agent = nearest(who.pos), guest = promote(ctx, who.id, 'role');
+  if (!guest?.ai) return;
+  Object.assign(guest.ai.memo, { agent: agent.id, agentA: now + COME, personId: who.personId ?? String(who.id) });
+}
+function away(b: Brain, place: Vec2, out: number): Vec2 | null {
+  for (const turn of [0, 0.5, -0.5, 1, -1, 1.6, -1.6]) {
+    const p = cellCenter(toCell({ x: place.x + Math.sin(out + turn) * (RADIUS + PUSHED), z: place.z + Math.cos(out + turn) * (RADIUS + PUSHED) }));
+    if (isWalkable(b.ctx.state, b.ctx.map, toCell(p))) return p;
+  }
+  return null;
+}
+
+/** Passant à qui un agent a parlé : il recule, ou vient répondre. Vrai : il est occupé. */
+export function answersPolice(b: Brain, u: AiUnit): boolean {
+  const { memo } = u.ai, back = getPoint(u, 'recule');
+  if (back) {
+    if (b.now < num(u, 'reculeA') && !goTo(b, u, back, false)) return true;
+    setPoint(u, 'recule', null);
+    return false;
+  }
+  if (typeof memo.agent !== 'number') return false;
+  const agent = find(b, memo.agent as EntityId);
+  if (!agent || !isActive(agent) || agent.vehicleId !== null || b.now > num(u, 'agentA')) { memo.agent = null; return false; }
+  if (memo.parle !== true) {
+    if (distance(u.pos, agent.pos) > FACE + 0.6) {
+      const h = headingTo(agent.pos, u.pos), to = { x: agent.pos.x + Math.sin(h) * FACE, z: agent.pos.z + Math.cos(h) * FACE };
+      if (act(b, u, { type: 'aller', to, run: false })) return true;
+      memo.agent = null;
+      return false;
+    }
+    memo.parle = true;
+    memo.agentA = b.now + TALK;
+    b.ctx.emit({ type: 'person_acts', personId: String(memo.personId), pos: { ...u.pos }, act: 'interroge' });
+  }
+  hold(b, u);
+  // Face à face, sans quitter sa place.
+  const turn = headingTo(u.pos, agent.pos);
+  if (Math.abs(angleDelta(u.heading, turn)) > 0.3) u.heading = turn;
+  return true;
+}
+
+// --- Épargner les secours ------------------------------------------------------------------
+
+/** Écart d'une balle perdue à hauteur de la cible, portée regardée, et largeur d'un homme, en mètres. */
+const STRAY = 1.3, SHOT_REACH = 30, BODY = 0.5;
+export const isRescuer = (u: Unit): boolean => u.ai?.role === 'secours';
+
+/**
+ * Gangs et police ne prennent jamais un secouriste pour cible, et ne tirent pas quand l'un d'eux est dans l'axe : les balles
+ * perdues les tuaient. Le tir attend, l'ordre reste. Appelé en dernier.
+ */
+export function spareRescuers(b: Brain): void {
+  const rescuers = b.active.filter((u) => isRescuer(u) && u.vehicleId === null);
+  if (!rescuers.length) return;
+  for (const u of b.units) {
+    if (u.faction === 'civil') continue;
+    const o = u.order, aimed = find(b, o?.type === 'tirer' ? o.targetId : u.targetId);
+    if (aimed && isRescuer(aimed)) { hold(b, u); u.targetId = null; }
+    const at = o?.type === 'supprimer' || o?.type === 'lancer' ? o.at : aimed?.pos;
+    // Sans cible connue, `combat` en choisira une pendant ce pas : personne ne doit être devant lui.
+    const heading = at ? headingTo(u.pos, at) : u.heading, far = at ? Math.max(2, distance(u.pos, at)) : 4;
+    const exposed = rescuers.some((r) => {
+      if (o?.type === 'lancer' && distance(r.pos, o.at) < STRAY * 4) return true;
+      const dx = r.pos.x - u.pos.x, dz = r.pos.z - u.pos.z, along = dx * Math.sin(heading) + dz * Math.cos(heading);
+      return along > 0 && along < SHOT_REACH && Math.abs(dx * Math.cos(heading) - dz * Math.sin(heading)) < BODY + (STRAY * along) / far;
+    });
+    if (exposed) u.cooldown = Math.max(u.cooldown, b.ctx.dt * 2);
+  }
+}

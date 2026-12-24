@@ -1,16 +1,21 @@
 /** Ce qu'on sait d'un point de la carte : nom, à qui, état, ce qu'on peut y faire. Et la recherche par nom. */
+import { clockOf } from '../../core/city/clock';
+import { contractById, contractMarks } from '../../core/contracts';
+import { caseById, knownCases } from '../../core/crime';
+import { buildingAt, districtOf, homeOf, isDistrictKnown, isPlaceKnown, knownPeople, personIdOf, sightOf, targetPos as destination, wayAt } from '../../core/nav';
+import { personOf } from '../../core/npc';
 import { V4_OPEN } from '../../core/query';
-import { buildingAt, districtOf, isDistrictKnown, isPlaceKnown, targetPos as destination, wayAt } from '../../core/nav';
 import { distance, manById, rectCenter, rectDistance } from '../../core/query';
-import type { GameState, RemoteTarget, Vec2, WayDef } from '../../core/types';
+import type { CivicId, EntityId, GameState, RemoteTarget, Vec2, WayDef } from '../../core/types';
 import { homeFacts } from '../../core/world';
-import { BUSINESS, DISTRICTS, GANGS, SHOPS, STREETS } from '../../data';
+import { BUSINESS, CONTRACTS, DISTRICTS, GANGS, SHOPS, STREETS } from '../../data';
 import type { IconId } from '../icons';
 import { businessIn, siteName } from '../places';
 import { store } from '../store';
 import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, money, pct, targetName, v3Open } from '../text';
+import { CASE_STATUS, CRIMES, TARGETS, WARNINGS } from '../text-v4';
 import { remaining } from './draw';
-import { MARKER_LOOK, SERVICE_ICONS, buildingOfService, type Subject } from './blips';
+import { CASE_ICONS, MARKER_LOOK, SERVICE_ICONS, buildingOfService, openCase, targetOf, type Subject } from './blips';
 
 export interface Facts {
   title: string;
@@ -87,11 +92,31 @@ function building(s: GameState, id: string, main = false): Facts {
   }
   if (main) services();
   const civic = V4_OPEN ? map.civics.find((c) => c.buildingId === id) : undefined;
-  if (civic) names.unshift(civic.name);
+  if (civic) { if (main) names.push(civic.name); else names.unshift(civic.name); }
   const unique = [...new Set(names)];
   return { title: unique[0] ?? 'Bâtiment', owner: own || holder(s, wayAt(map, door)), also: unique.slice(1).join(', '), lines, actions: [...new Set(actions)], team };
 }
 const SERVICE_ACTIONS = { receleur: 'Vendre tes objets', boutique: 'Acheter une tenue', concessionnaire: 'Acheter une voiture', avocat: 'Baisser la pression', hopital: 'Te faire soigner' } as const;
+
+const CIVIC_LINES: Record<CivicId, string> = { commissariat: 'La police travaille ici', tribunal: 'On y juge les affaires', prison: 'On y purge les peines' };
+/** Ce qu'il sait d'un contrat, et rien de plus : un fait qu'il n'a pas appris n'a pas de ligne. */
+function contract(s: GameState, x: Extract<Subject, { kind: 'contrat' }>): Facts {
+  const { map } = store.api, c = contractById(s, x.id), place = wayAt(map, x.pos).name, facts: Facts = { title: x.label, owner: place, lines: [], actions: [], team: null };
+  if (x.what === 'menace') {
+    const v = s.contracts.vengeances.find((o) => o.id === x.id);
+    if (v) facts.lines.push(...(v.name === x.label ? [] : [v.name]), ...(v.warning ? [WARNINGS[v.warning]] : []));
+    return facts;
+  }
+  if (!c) return facts;
+  const left = c.until - s.time.now, wait = left > 0 ? [`Encore ${clock(left)}`] : [];
+  if (x.what === 'rendu') return { ...facts, title: c.title, also: 'Où rendre compte', lines: wait, actions: ['Finir le contrat, sur place'] };
+  if (x.label !== c.target.name) return { ...facts, also: c.title, lines: [...(x.label.includes(c.target.name) ? [] : [c.target.name]), ...wait] };
+  const { hour } = clockOf(s.time.now), slot = c.target.routine.find((r) => (hour >= r.from && hour < r.to) || hour + 24 < r.to);
+  if (c.known.includes('routine') && slot) facts.lines.push(`Ici jusque vers ${Math.floor(slot.to) % 24} h`);
+  if (c.known.includes('gardes')) facts.lines.push(c.target.guards ? `${c.target.guards} garde${c.target.guards > 1 ? 's' : ''}` : 'Aucun garde');
+  if (c.known.includes('faiblesse')) facts.lines.push(CONTRACTS.weaknesses[c.target.weakness]);
+  return { ...facts, title: c.target.name, also: `${TARGETS[c.target.kind]}, ${CONTRACTS.goals[c.goal].name.toLowerCase()}`, lines: [...facts.lines, ...wait], actions: ['Suivre, observer'] };
+}
 
 export function describe(s: GameState, x: Subject, at: Vec2): Facts {
   const { map } = store.api, none = { lines: [], actions: [], team: null };
@@ -120,6 +145,19 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
     case 'repere': { const k = s.nav.markers.find((o) => o.id === x.id); return { ...none, title: k?.note || (k ? MARKER_LOOK[k.icon].name : 'Repère'), owner: 'Ton repère', lines: [wayAt(map, k?.pos ?? at)?.name ?? ''].filter(Boolean) }; }
     case 'voiture': return { ...none, title: 'Ta voiture', owner: wayAt(map, at)?.name ?? '' , actions: ['La reprendre'] };
     case 'note': return { ...none, title: x.text, owner: wayAt(map, x.pos)?.name ?? '' };
+    case 'contrat': return contract(s, x);
+    case 'affaire': {
+      const c = caseById(s, x.id), known = c?.known ? c : null, last = known?.steps.filter((o) => o.known).at(-1), clues = known?.clues.filter((o) => o.known).length ?? 0;
+      return {
+        ...none, title: known ? CRIMES[known.kind] : 'Affaire finie', owner: wayAt(map, known?.pos ?? at).name, also: known?.victim ? `Victime : ${known.victim.name}` : undefined,
+        lines: known ? [CASE_STATUS[known.status], ...(last?.text ? [last.text] : []), ...(clues ? [`${clues} indice${clues > 1 ? 's' : ''} connu${clues > 1 ? 's' : ''}`] : [])] : [],
+      };
+    }
+    case 'habitant': {
+      const p = personOf(s, x.id), seen = sightOf(s, x.id), home = p && homeOf(s, p);
+      return { ...none, title: p?.name ?? 'Quelqu\'un', owner: 'Une connaissance', lines: [seen ? 'Sous tes yeux' : home ? `Habite ${wayAt(map, map.entrances.find((e) => e.buildingId === home)?.pos ?? at).name}` : 'Tu ne sais pas où'] };
+    }
+    case 'civique': { const c = map.civics.find((o) => o.id === x.id)!; return { ...none, title: c.name, owner: wayAt(map, c.doorOutside).name, lines: [CIVIC_LINES[c.id]] }; }
     case 'point': return { ...none, title: wayAt(map, x.pos)?.name ?? 'Point sur la carte', owner: DISTRICTS[districtOf(map, x.pos)].name };
   }
 }
@@ -127,28 +165,39 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
 export function underPoint(s: GameState, p: Vec2): Subject {
   const { map } = store.api;
   if (p.x < 0 || p.z < 0 || p.x > map.width || p.z > map.depth) return { kind: 'point', pos: p };
+  const lone = V4_OPEN && map.civics.find((c) => c.buildingId === null && isPlaceKnown(s, c.id) && rectDistance(p, c.rect) === 0);
+  if (lone) return { kind: 'civique', id: lone.id };
   const id = buildingAt(map, p);
   if (id && isDistrictKnown(s, districtOf(map, p)) && isPlaceKnown(s, id) && map.entrances.some((e) => e.buildingId === id)) return { kind: 'batiment', id };
   const way = id ? null : map.ways.filter((w) => rectDistance(p, w.band) === 0).sort((a, b) => Number(a.streetId === null) - Number(b.streetId === null))[0];
   return way ? { kind: 'voie', id: way.id } : { kind: 'point', pos: p };
 }
 
+/** Le nom de celui qu'on suit hors de l'équipe : la cible d'un contrat, ou un habitant. */
+function quarryName(s: GameState, id: EntityId): string {
+  const { suivi, suiviNom } = s.nav.memo, person = personIdOf(s, id) ?? (suivi === id && typeof suiviNom === 'string' ? suiviNom : null);
+  return contractById(s, id)?.target.name ?? (person && personOf(s, person)?.name) ?? 'Quelqu\'un';
+}
 /** La destination : son nom, sa place, et les mètres de trajet qui restent. */
 let goalMemo: { key: string; name: string } | null = null;
 export function goalOf(s: GameState, from: Vec2): { name: string; pos: Vec2; left: number; buildingId: string | null } | null {
   const { target } = s.nav, pos = target && destination(s, store.api.map, target);
   if (!target || !pos) return null;
   const key = JSON.stringify(target);
+  if (goalMemo?.key !== key && target.type === 'homme' && !manById(s, target.manId)) goalMemo = { key, name: quarryName(s, target.manId) };
   if (goalMemo?.key !== key) {
+    // Une porte de lieu public ou une prison porte le nom du lieu, pas celui de l'immeuble ou du quai.
+    const civic = V4_OPEN && store.api.map.civics.find((c) => distance(pos, c.doorOutside) < 1.6);
     const x: Subject = target.type === 'batiment' ? { kind: 'batiment', id: target.buildingId, door: target.entranceId ?? target.buildingId } : target.type === 'homme' ? { kind: 'homme', manId: target.manId } : target.type === 'repere' ? { kind: 'repere', id: target.markerId } : { kind: 'point', pos: target.pos };
-    goalMemo = { key, name: describe(s, x, pos).title };
+    goalMemo = { key, name: civic ? civic.name : describe(s, x, pos).title };
   }
   return { name: goalMemo.name, pos, left: s.nav.route ? remaining(s, from)! : distance(from, pos), buildingId: target.type === 'batiment' ? target.buildingId : null };
 }
 
 /** Nom d'un lieu utile qu'on vient de trouver : service, commerce, coup. null pour un logement. */
 export function placeWorth(id: string): string | null {
-  const s = store.api.getState(), { map } = store.api;
+  const s = store.api.getState(), { map } = store.api, civic = V4_OPEN && map.civics.find((c) => (c.buildingId ?? c.id) === id);
+  if (civic) return civic.name;
   if (!s || !(map.shops.some((x) => x.buildingId === id) || map.sites.some((x) => x.buildingId === id && s.unlocks.includes(x.id)) || (v3Open(map) && map.services.some((x) => buildingOfService(map, x.id) === id)))) return null;
   return building(s, id).title;
 }
@@ -173,12 +222,27 @@ export function find(s: GameState, text: string, from: Vec2): Found[] {
   const services = new Map((v3Open(map) ? map.services : []).map((x) => [buildingOfService(map, x.id), x.kind]));
   for (const id of new Set(map.entrances.map((e) => e.buildingId))) {
     if (!isPlaceKnown(s, id)) continue;
-    const f = building(s, id), pos = map.entrances.find((e) => e.buildingId === id)!.pos;
+    // Un lieu public a sa propre ligne, plus bas : ici, ce qu'il y a d'autre dans l'immeuble.
+    const civic = V4_OPEN && map.civics.find((c) => c.buildingId === id), f = building(s, id, !!civic);
+    if (civic && f.title === civic.name) continue;
+    const pos = map.entrances.find((e) => e.buildingId === id)!.pos;
     if (f.title === 'Bâtiment') continue;
     const kind = services.get(id), shop = map.shops.some((x) => x.buildingId === id);
-    all.push({ key: id, useful: !!kind || shop, words: `${kind ? KIND_WORDS[kind] : ''} ${shop ? 'commerce racket' : ''} ${f.actions.join(' ')}`, name: f.title, note: `${kind === 'receleur' ? 'Receleur, ' : ''}${wayAt(map, pos)?.name ?? ''}`, icon: id === map.hideout.buildingId ? 'planque' : kind ? SERVICE_ICONS[kind] : shop ? 'argent' : 'ville', pos, subject: { kind: 'batiment', id } });
+    all.push({ key: id, useful: !!kind || shop, words: `${kind ? KIND_WORDS[kind] : ''} ${shop ? 'commerce racket' : ''} ${f.actions.join(' ')}`, name: f.title, note: `${kind === 'receleur' ? 'Receleur, ' : ''}${wayAt(map, pos)?.name ?? ''}`, icon: id === map.hideout.buildingId ? 'planque' : kind ? SERVICE_ICONS[kind] : shop ? 'argent' : 'ville', pos, subject: { kind: 'batiment', id, ...(civic && { door: id }) } });
     // Le second nom du bâtiment compte aussi : un bien au-dessus d'un commerce.
     if (f.also && words.every((x) => plain(f.also!).includes(x))) all.push({ key: `${id}+`, name: f.also, note: f.title, icon: 'ville', pos, subject: { kind: 'batiment', id, ...(kind && { door: id }) } });
+  }
+  if (V4_OPEN) {
+    for (const c of map.civics) if (isPlaceKnown(s, c.buildingId ?? c.id)) all.push({ key: `civique${c.id}`, useful: true, words: 'police justice', name: c.name, note: wayAt(map, c.doorOutside).name, icon: 'gyrophare', pos: c.doorOutside, subject: { kind: 'civique', id: c.id } });
+    for (const m of contractMarks(s)) {
+      const x: Subject = { kind: 'contrat', id: m.contractId, what: m.what, pos: { ...m.pos }, label: m.label }, f = contract(s, x);
+      all.push({ key: `contrat${m.what}${m.contractId}${m.label}`, useful: true, words: `contrat ${m.label} ${contractById(s, m.contractId)?.title ?? ''}`, name: f.title, note: f.also ?? f.owner, icon: m.what === 'menace' ? 'alerte' : 'tirer', pos: m.pos, subject: x });
+    }
+    for (const c of knownCases(s)) if (openCase(c)) all.push({ key: `affaire${c.id}`, words: `affaire enquete police ${c.victim?.name ?? ''}`, name: CRIMES[c.kind], note: wayAt(map, c.pos).name, icon: CASE_ICONS[c.kind], pos: c.pos, subject: { kind: 'affaire', id: c.id } });
+    for (const id of knownPeople(s)) {
+      const x: Subject = { kind: 'habitant', id }, to = targetOf(s, x), pos = to && destination(s, map, to), seen = sightOf(s, id);
+      if (pos) all.push({ key: `gens${id}`, words: 'habitant', name: personOf(s, id)!.name, note: seen ? 'Sous tes yeux' : 'Chez lui, sans doute', icon: 'hommes', pos: seen?.pos ?? pos, subject: x });
+    }
   }
   for (const man of s.men) {
     const u = s.mission?.units.find((o) => o.manId === man.id), away = s.remote.missions.find((m) => m.manIds.includes(man.id));

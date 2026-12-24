@@ -16,8 +16,9 @@ import { openPauseMenu } from './menu';
 import { recenter, selected, send, team } from './orders';
 import { Amounts, Bar, Button, Plaque, confirmModal, whyNot } from './parts';
 import { currentDistrict } from './map';
-import { EVENT_ICONS, businessIn, canTake, crew, eventOf, keyOf, leash, leftBehind, nearby, siteName, strolling } from './places';
+import { EVENT_ICONS, businessIn, canTake, crew, eventOf, firstJob, keyOf, leash, leftBehind, nearby, siteName, strolling } from './places';
 import { store, useMission } from './store';
+import { closedNote } from './text-v4';
 import { ACTION_GAINS, MISSION_NAMES, clock, dec, int, itemData, pct, squadText, unlockHint } from './text';
 
 // --- Bandeau --------------------------------------------------------------------------
@@ -59,7 +60,7 @@ export function Stroll() {
         <HudButtons />
       </header>
       <p class={`etape seule ${m.stage}`}>{DISTRICTS[currentDistrict(store.api.getState()!)].name}. {alert ? 'En alerte' : `Pas ${spotted(m, 'repéré')}`}</p>
-      {!alert && store.api.getState()!.heist.done === 0 && currentDistrict(store.api.getState()!) === 'banlieue' && <p class="premiers-pas">Clic droit : marcher. Molette : voir plus loin. La flèche mène à l'épicerie, ton premier coup.</p>}
+      {!alert && firstJob(store.api.getState()!) && <p class="premiers-pas">Clic droit : marcher. Molette : voir plus loin. La flèche mène à l'épicerie, ton premier coup.</p>}
       <Bag m={m} />
     </div>
   );
@@ -155,7 +156,8 @@ function Shop({ s, m }: { s: GameState; m: MissionState }) {
   const box = (kind: ContainerKind) => m.containers.find((c) => c.kind === kind && !c.opened);
   const register = box('caisse_enregistreuse'), safe = box('coffre_fort');
   const search = (id: number) => send(crew(), { type: 'ramasser', containerId: id });
-  const calm = strolling(m);
+  const calm = strolling(m), shut = closedNote(s, store.api.map.heist.buildingId);
+  if (shut && calm) return <Spot name="Épicerie" note={shut} />;
   const racket = calm && s.unlocks.includes('racket') && <Racket s={s} m={m} id="epicerie" />;
   if (racket && !register && !safe) return racket;
   if (!register && !safe) {
@@ -245,6 +247,8 @@ function Racket({ s, m, id }: { s: GameState; m: MissionState; id: ShopId }) {
     return <Spot name={name} tone="equipe" note={`Il paie ${dec(shopIncome(s, id))} $ par minute${deal === 'protection' ? ', et compte sur toi' : ''}`} />;
   }
   if (status === 'refuse' && until > s.time.now) return <Spot name={name} note={<>Il a dit non. Réessaie dans <b class="chiffre">{clock(until - s.time.now)}</b></>} />;
+  const shut = closedNote(s, store.api.map.shops.find((x) => x.id === id)!.buildingId);
+  if (shut) return <Spot name={name} note={shut} />;
   if (!s.unlocks.includes('racket')) return <Spot name={name} note={unlockHint('racket')} />;
   const threat = { type: 'racket', shopId: id, deal: 'menace' } as const;
   const shield = { type: 'racket', shopId: id, deal: 'protection' } as const;

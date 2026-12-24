@@ -1,5 +1,5 @@
 /** Outils communs de la foule : équipe, notes d'un passant, contexte d'un pas. */
-import { CROWD } from '../../data';
+import { CRIME, CROWD } from '../../data';
 import { isActive } from '../query';
 import type { CrowdState, EntityId, MissionState, SimContext, Unit, Vec2, Walker, WalkSpot } from '../types';
 import type { Net } from './net';
@@ -32,6 +32,14 @@ export interface Crowd {
   booked: Uint8Array;
   /** Quelque chose a été ajouté au décor : barrages, voitures arrêtées. */
   cluttered: boolean;
+  /** V4. Milieu des scènes de crime tenues par la police : personne ne passe le ruban. */
+  taped: readonly Vec2[];
+}
+/** Marge devant le ruban, en mètres : on s'arrête avant de le toucher. */
+const TAPE_GAP = 0.6;
+/** V4. Aller à `to` depuis `from` fait passer sous un ruban, ou avancer vers le milieu de la scène. Celui qui en sort passe. */
+export function underTape(c: Crowd, from: Vec2, to: Vec2): boolean {
+  return c.taped.some((p) => { const d = gap(p, to); return d < CRIME.emergency.tapeRadius + TAPE_GAP && d < gap(p, from); });
 }
 
 export function num(w: Walker, key: string): number {

@@ -1,10 +1,12 @@
 /** Entrées et sorties de la foule : apparition hors de vue, retrait au loin, promotion en `Unit` et retour. */
 import { AI, CROWD, DISTRICTS } from '../../data';
+import { linkUnit, moodOf, personOf, personOfUnit } from '../npc/people';
 import { crowdDensity, weatherMult } from '../city';
-import { districtAt, headingTo, isActive, newId, streetAt } from '../query';
+import { V4_OPEN, districtAt, headingTo, isActive, newId, streetAt } from '../query';
 import { WALKER_LOOKS, type EntityId, type PromoteReason, type SimContext, type Unit, type Vec2, type Walker, type WalkerLook } from '../types';
 import { isWalkable, lineOfSight, roomFor, spawnEnemy } from '../world';
 import { HORS, NOEUD, PLACE, RESEAU, capacity, gap, num, teamGap, townMission, type Crowd } from './common';
+import { meetLocals } from './locals';
 import { netOf, isClear, type Net } from './net';
 import { reputationMult } from './reputation';
 import { pickGoal, pose, setDanger } from './think';
@@ -22,7 +24,8 @@ export function targetCount(c: Crowd): number {
   const lead = c.team[0];
   if (!lead) return 0;
   const id = districtAt(map, lead.pos);
-  const { reputation } = state.districts[id];
+  // V4 : une peur récente vide la rue, même là où le clan est respecté.
+  const reputation = V4_OPEN ? moodOf(state, id) * 100 : state.districts[id].reputation;
   const terror = reputation < 0 ? reputationMult(reputation, CROWD.effects.walkersMultAtMin, 1) : 1;
   const weather: number = weatherMult(state, 'walkersMult');
   return Math.min(CROWD.maxWalkers, Math.round(DISTRICTS[id].walkers * weather * terror * crowdDensity(state)));
@@ -150,6 +153,11 @@ export function populate(c: Crowd): void {
   const target = targetCount(c);
   const free = (p: Vec2) => { const d = teamGap(c, p); return d > START_GAP && d < CROWD.spawnMax; };
   for (let k = 0; k < target * 2 && c.crowd.walkers.length < target; k++) arriveSome(c, free, true, target - c.crowd.walkers.length);
+  if (V4_OPEN) locals(c, true);
+}
+/** V4. Les habitants qui passent par ici prennent la place d'inconnus. */
+export function locals(c: Crowd, start: boolean): void {
+  meetLocals(c, (p) => create(c, p), (p) => isHiddenPoint(c, p), targetCount(c), start);
 }
 
 /** `seconds` écoulées depuis le dernier passage. */
@@ -256,6 +264,13 @@ export function promote(ctx: SimContext, walkerId: EntityId, reason: PromoteReas
     if (typeof w.memo.argentA === 'number') u.ai.memo.argentA = w.memo.argentA;
   }
   state.crowd.walkers = state.crowd.walkers.filter((o) => o !== w);
+  const person = w.personId ? personOf(state, w.personId) : null;
+  if (person) {
+    u.name = person.name;
+    u.model = person.model;
+    if (u.ai) u.ai.memo.caractere = person.temper;
+    linkUnit(state, u.id, person.id);
+  }
   state.crowd.memo[NOTE + u.id] = `${w.look}|${state.time.now}`;
   ctx.emit({ type: 'walker_promoted', walkerId, unitId: u.id, reason });
   return u;
@@ -279,6 +294,8 @@ export function demote(c: Crowd): void {
     const w = create(c, u.pos);
     w.look = WALKER_LOOKS.find((l) => l === look) ?? (u.model as WalkerLook);
     w.heading = w.prevHeading = u.heading;
+    const personId = V4_OPEN ? personOfUnit(ctx.state, id) : null;
+    if (personId) w.personId = personId;
     if (typeof u.ai?.memo.argentA === 'number') w.memo.argentA = u.ai.memo.argentA;
     joinNet(ctx, netOf(ctx.map), w);
   }

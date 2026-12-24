@@ -7,6 +7,7 @@ import { angleDelta, cellCenter, distance, headingTo, isActive, toCell, vehicleB
 import type { Unit, Vec2, Vehicle } from '../types';
 import { isWalkable } from '../world';
 import { surrendered } from './arrest';
+import { thinkScene } from './scene';
 import { type AiUnit, type Brain, act, bark, clearSighting, find, getPoint, inTown, knownThreats, num, setPoint, type Sighting } from './common';
 
 const { pursuit } = POLICE;
@@ -65,6 +66,8 @@ function getOut(b: Brain, u: AiUnit): void {
 
 export function thinkAboard(b: Brain, u: AiUnit): void {
   const car = carOf(b, u);
+  // V4. Venu pour une scène : la voiture suit son trajet toute seule.
+  if (car?.role === 'secours') { thinkScene(b, u); return; }
   // Les convoyeurs restent à bord tant que `world` ne les fait pas descendre.
   if (!car || u.ai.role === 'convoyeur' || car.role === 'fourgon_blinde') return;
   if (!usable(car)) {
@@ -233,6 +236,7 @@ export function spareBoss(b: Brain): void {
   // Personne ne le cherche : la voiture suit sa route, comme avec n'importe quel passant.
   if (ctx.state.police.level === 0 && !surrendered(ctx.state)) return;
   for (const v of ctx.state.traffic.vehicles) {
+    if (v.role === 'secours') continue;
     const speed = Math.abs(v.speed);
     const driver = speed > TRAFFIC.drive.exitMaxSpeed ? find(b, v.seats[0]) : null;
     if (driver?.faction !== 'police' || !driver.ai) continue;

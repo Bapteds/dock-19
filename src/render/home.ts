@@ -1,5 +1,5 @@
 /**
- * Intérieur ouvert : le bâtiment s'efface, le plan de `world.interiorOf` est dessiné à sa place. Murs et sols sont un seul
+ * Intérieur ouvert, maison ou lieu public : le bâtiment s'efface, le plan de `world.interiorOf` ou de `civicLayout` est dessiné à sa place. Murs et sols sont un seul
  * maillage, tous les meubles un autre : un appel de dessin chacun, plus leur ombre et les écrans. Rien n'existe tant
  * qu'aucune maison n'est ouverte, et tout est rendu à la sortie.
  */
@@ -8,9 +8,11 @@ import {
   Quaternion, Vector3, type IUniform,
 } from 'three';
 import type { Frame } from '../app/api';
-import { angleDelta, inRect, rectCenter } from '../core/query';
-import type { ActiveHome, AssetId, Cell, CellRect, EntryWay, Furniture, HomeDef, InteriorLayout, MapDef, ModuleId, Unit, Vec2 } from '../core/types';
+import { V4_OPEN, angleDelta, civicOf, inRect, rectCenter } from '../core/query';
+import { CIVIC_IDS } from '../core/types';
+import type { ActiveHome, AssetId, Cell, CellRect, CivicId, CivicRoomId, EntryWay, Furniture, InteriorLayout, MapDef, ModuleId, Unit, Vec2 } from '../core/types';
 import { homeById, interiorOf } from '../core/world';
+import { civicLayout } from '../core/world/civics';
 import { ASSETS } from '../data';
 import type { Library } from './assets';
 import { Merger, type City, type Placed, type Tone } from './city';
@@ -42,7 +44,7 @@ const ALWAYS_ON = new Set<AssetId>(['vitrine_art', 'frigo', 'vitrine_bijoux']);
 const KIND = { wall: 0, wood: 1, tile: 2, carpet: 3, marble: 4, concrete: 5, top: 6 } as const;
 type Floor = keyof typeof KIND;
 const tint = (hex: string) => new Color(hex);
-const TOP = tint('#b9b3a4'), SLAB = tint('#4c5058'), STEP = tint('#91694a'), GLASS = tint('#6f93ad');
+const TOP = tint('#b9b3a4'), SLAB = tint('#4c5058'), STEP = tint('#91694a'), GLASS = tint('#6f93ad'), WIRE = tint('#2b2f36');
 interface Style { wall: Color; wood: Color; tile: Color; carpet: Color; marble: Color; concrete: Color }
 const style = (wall: string, wood: string, tile: string, carpet: string, marble: string): Style => (
   { wall: tint(wall), wood: tint(wood), tile: tint(tile), carpet: tint(carpet), marble: tint(marble), concrete: tint('#5d6065') });
@@ -59,6 +61,31 @@ const FLOORS: Record<ModuleId, readonly [plain: Floor, rich: Floor]> = {
 };
 const WARM: Rgb = [1.02, 0.70, 0.41], WHITE: Rgb = [0.92, 0.86, 0.74], SHOP: Rgb = [0.80, 0.90, 0.98];
 const COLD = new Set<ModuleId>(['cuisine', 'salle_de_bain', 'buanderie']);
+
+/** Ce que la maison et le lieu public ont en commun pour être dessinés. */
+interface Site { id: string; civic: CivicId | null; rect: CellRect; interior: CellRect; door: Cell; window: Cell | null; /** Du bâtiment fermé. */ height: number; /** Murs du fond. */ tall: number }
+interface Space { rect: CellRect; floor: Floor; light: Rgb; /** Sans toit : la cour. */ sky: boolean; /** Derrière des barreaux. */ barred: boolean }
+interface Layout { rooms: Space[]; walls: Cell[]; doors: InteriorLayout['doors']; furniture: Furniture[]; look: Style }
+
+const TUBE: Rgb = [0.84, 0.94, 0.98], LAMP: Rgb = [1.0, 0.80, 0.55], FLOOD: Rgb = [0.62, 0.66, 0.70];
+const CIVIC_ROOMS: Record<CivicRoomId, readonly [Floor, Rgb]> = {
+  accueil: ['tile', TUBE], bureaux: ['wood', WHITE], interrogatoire: ['concrete', WHITE], garde_a_vue: ['concrete', TUBE], attente: ['marble', LAMP], salle_audience: ['wood', LAMP],
+  cellules: ['concrete', TUBE], refectoire: ['tile', WHITE], cour: ['concrete', FLOOD], parloir: ['tile', TUBE], atelier_prison: ['concrete', WHITE], infirmerie_prison: ['tile', TUBE], poste_garde: ['tile', WHITE],
+};
+const BARRED = new Set<CivicRoomId>(['cellules', 'garde_a_vue']);
+const CIVIC_LOOK: Record<CivicId, Style> = {
+  commissariat: style('#6d7f88', '#6f5642', '#7f8a8c', '#4b5a68', '#938c7d'),
+  tribunal: style('#7d6a53', '#6a4229', '#9a968b', '#64343a', '#a39c8d'),
+  prison: style('#737a70', '#6b4d37', '#7b8a84', '#5f5a49', '#8a8577'),
+};
+/** Hauteur du bâtiment fermé de la prison, et de son mur d'enceinte vu de l'intérieur. */
+const PRISON_HIGH = 9, PRISON_WALL = 3.4;
+/** Posés au milieu de leur case, jamais poussés contre un mur : des barreaux se raccordent au pas de 1 m. */
+const CENTRED = new Set<AssetId>(['grille_cellule', 'porte_grille', 'vitre_parloir', 'banc_muscu', 'table_interrogatoire', 'barre_temoin']);
+/** Une grille ouverte reste contre les barreaux : elle tourne plus qu'une porte. */
+const GATE_OPEN = 1.5;
+/** Personnages propres aux lieux publics, demandés avec les meubles. */
+const CIVIC_PEOPLE = ['gardien_1', 'detenu_1', 'detenu_2', 'avocat_1'];
 
 // --- Murs et sols ---------------------------------------------------------------------------------
 
@@ -96,12 +123,11 @@ class Shell {
 const cellKey = (x: number, z: number) => z * 1000 + x;
 
 /** Emprise extérieure, cloisons et sols. Les ouvertures de la porte et de la fenêtre traversent le mur. */
-function shellOf(home: HomeDef, plan: InteriorLayout, outer: CellRect, byWindow: boolean): BufferGeometry {
-  const s = new Shell(), look = STYLES[plan.level], { interior: r } = home, rich = plan.level === 'aise' || plan.level === 'luxe';
+function shellOf(site: Site, plan: Layout, byWindow: boolean): BufferGeometry {
+  const s = new Shell(), { look } = plan, { interior: r, rect: outer, tall } = site;
   s.floor(outer.cx + 0.1, outer.cz + 0.1, outer.cx + outer.w - 0.1, outer.cz + outer.d - 0.1, 0.02, SLAB, KIND.concrete);
   s.floor(r.cx, r.cz, r.cx + r.w, r.cz + r.d, 0.026, look.concrete, KIND.concrete);
-  for (const { module, rect } of plan.rooms) {
-    const floor = FLOORS[module][rich ? 1 : 0];
+  for (const { floor, rect } of plan.rooms) {
     s.floor(rect.cx, rect.cz, rect.cx + rect.w, rect.cz + rect.d, 0.032, look[floor as keyof Style], KIND[floor]);
   }
   const walls = new Set(plan.walls.map((c) => cellKey(c.cx, c.cz)));
@@ -133,13 +159,13 @@ function shellOf(home: HomeDef, plan: InteriorLayout, outer: CellRect, byWindow:
       const p = line + sign * back, q = line + sign * (back + thick), lo = Math.min(p, q), hi = Math.max(p, q);
       if (f.x) s.box(lo, a, hi, b, y0, y1, side, c); else s.box(a, lo, b, hi, y0, y1, side, c);
     };
-    const gaps = [{ cell: home.door, door: true }, { cell: home.window, door: false }].filter(({ cell }) => (
+    const gaps = [{ cell: site.door, door: true }, ...(site.window ? [{ cell: site.window, door: false }] : [])].filter(({ cell }) => (
       f.x ? cell.cx === (f.x > 0 ? r.cx + r.w : r.cx - 1) : cell.cz === (f.z > 0 ? r.cz + r.d : r.cz - 1)))
       .map(({ cell, door: d }) => ({ at: f.x ? cell.cz : cell.cx, door: d })).sort((a, b) => a.at - b.at);
     let from = along - OUTER;
     for (const g of gaps) {
-      wall(from, g.at, 0, TALL);
-      wall(g.at, g.at + 1, LINTEL, TALL);
+      wall(from, g.at, 0, tall);
+      wall(g.at, g.at + 1, LINTEL, tall);
       if (!g.door) {
         wall(g.at, g.at + 1, 0, byWindow ? 0.3 : SILL);
         if (!byWindow) wall(g.at + 0.04, g.at + 0.96, SILL, LINTEL, GLASS, 0.05, OUTER / 2);
@@ -149,7 +175,9 @@ function shellOf(home: HomeDef, plan: InteriorLayout, outer: CellRect, byWindow:
       }
       from = g.at + 1;
     }
-    wall(from, along + length + OUTER, 0, TALL);
+    wall(from, along + length + OUTER, 0, tall);
+    // Barbelés : trois fils au-dessus du mur d'enceinte.
+    if (site.civic === 'prison') for (const y of [0.14, 0.3, 0.46]) wall(along - OUTER, along + length + OUTER, tall + y, tall + y + 0.04, WIRE, 0.04, OUTER / 2);
   }
   return s.geometry();
 }
@@ -202,7 +230,7 @@ function box(swatch: number): BufferGeometry {
 }
 
 interface Open {
-  home: HomeDef; plan: InteriorLayout; outer: CellRect; height: number; key: string;
+  site: Site; plan: Layout;
   shell: Mesh; goods: Lot; screens: Lot | null; pieces: Piece[];
   radio: { x: number; z: number; body: number; neon: number } | null;
   /** Dernier instant où quelqu'un d'éveillé était dans la pièce. */
@@ -235,9 +263,9 @@ export class Home {
   }
 
   /** Bâtiment ouvert et part de l'ouverture, pour effacer ce qui le cache. */
-  get shown(): { id: string; rect: CellRect; door: Cell; t: number } | null {
+  get shown(): { id: string; civic: boolean; rect: CellRect; door: Cell; /** Pièces sans toit : il y pleut. */ sky: CellRect[]; t: number } | null {
     const o = this.open;
-    return o && { id: o.home.id, rect: o.outer, door: o.home.door, t: o.t };
+    return o && { id: o.site.id, civic: o.site.civic !== null, rect: o.site.rect, door: o.site.door, sky: o.plan.rooms.filter((r) => r.sky).map((r) => r.rect), t: o.t };
   }
 
   /** Au chargement : ouvre une maison le temps de `compile`, pour que la première porte ne fige pas l'image. */
@@ -246,7 +274,7 @@ export class Home {
     // Une maison riche : tous les genres de sol, des écrans et des vitrines.
     const home = homes.find((h) => h.level === 'luxe') ?? homes[0];
     if (!home) return;
-    this.build(home.id, 'force');
+    this.build(home.id, false, false);
     compile();
     this.close();
   }
@@ -254,9 +282,12 @@ export class Home {
   /** `dir` : du sol vers la caméra. */
   update(frame: Frame | null, dir: Vector3, dt: number): void {
     const active = frame?.state.mission ? frame.state.homes.active : null;
-    const wanted = active?.enteredBy ? active : null;
-    if (this.open && wanted && this.open.home.id !== wanted.homeId) this.close();
-    if (!this.open && wanted) this.build(wanted.homeId, wanted.enteredBy!);
+    const civic = V4_OPEN && frame?.state.mission ? civicOf(frame.state) : null;
+    // Arrêté ou détenu : il va entrer dans l'un d'eux, ses meubles arrivent d'avance.
+    if (V4_OPEN && frame && (civic || frame.state.player.status.kind !== 'libre')) this.lib.fetch(this.needs(civic));
+    const way: EntryWay | null = active?.enteredBy ?? null, wanted = civic ?? (way ? active!.homeId : null);
+    if (this.open && wanted && this.open.site.id !== wanted) this.close();
+    if (!this.open && wanted && (!civic || this.lib.ready(this.needs(civic)))) this.build(wanted, civic !== null, way === 'fenetre');
     const o = this.open;
     if (!o) return;
     if (!frame?.state.mission) { this.close(); return; }
@@ -264,23 +295,51 @@ export class Home {
     if (o.t <= 0 && !wanted) { this.close(); return; }
     // Le bâtiment est tranché de haut en bas, puis il repousse.
     const s = o.t * o.t * (3 - 2 * o.t);
-    U.uHome.value.y = o.t >= 1 ? -1 : (o.height + 0.5) * (1 - s);
+    U.uHome.value.y = o.t >= 1 ? -1 : (o.site.height + 0.5) * (1 - s);
     const k = 1 - Math.exp(-dt * 8);
     const cut = this.tops.value;
     let turned = false;
     for (let side = 0; side < 4; side++) {
-      const goal = FACE[side].x * dir.x + FACE[side].z * dir.z > 0.05 ? LOW : TALL, was = cut[side];
+      const goal = FACE[side].x * dir.x + FACE[side].z * dir.z > 0.05 ? LOW : o.site.tall + (o.site.civic === 'prison' ? 0.6 : 0), was = cut[side];
       cut[side] = Math.abs(goal - was) < 0.01 || o.t < 0.05 ? goal : was + (goal - was) * k;
       if (cut[side] !== was) turned = true;
     }
     if (turned) this.hang(o);
-    if (wanted) this.dress(o, wanted, frame);
+    if (wanted) this.dress(o, civic ? null : active, frame);
   }
 
-  private build(id: string, way: EntryWay): void {
-    const { map, lib } = this, home = homeById(map, id), plan = interiorOf(map, id), house = map.buildings.find((b) => b.id === id);
-    if (!home || !plan || !house) return;
-    const walls = new Set(plan.walls.map((c) => cellKey(c.cx, c.cz))), { interior: r } = home;
+  private needed = new Map<string, Set<string>>();
+  /** Modèles d'un lieu public, ou de tous. */
+  private needs(id: CivicId | null): Set<string> {
+    let set = this.needed.get(id ?? '');
+    if (!set) this.needed.set(id ?? '', (set = new Set([...(id ? [id] : CIVIC_IDS).flatMap((c) => civicLayout(c).furniture.map((f) => f.asset as string)), 'porte_grille', ...CIVIC_PEOPLE])));
+    return set;
+  }
+
+  private read(id: string, civic: boolean): { site: Site; plan: Layout } | null {
+    const { map } = this;
+    if (!civic) {
+      const home = homeById(map, id), plan = interiorOf(map, id), house = map.buildings.find((b) => b.id === id);
+      if (!home || !plan || !house) return null;
+      const rich = plan.level === 'aise' || plan.level === 'luxe';
+      const rooms = plan.rooms.map(({ module, rect }): Space => ({ rect, floor: FLOORS[module][rich ? 1 : 0], light: home.kind === 'commerce' ? SHOP : COLD.has(module) ? WHITE : WARM, sky: false, barred: false }));
+      return { site: { id, civic: null, rect: house.rect, interior: home.interior, door: home.door, window: home.window, height: ASSETS[house.asset].size[1], tall: TALL }, plan: { rooms, walls: plan.walls, doors: plan.doors, furniture: plan.furniture, look: STYLES[plan.level] } };
+    }
+    const def = map.civics.find((c) => c.id === id);
+    if (!def) return null;
+    const plan = civicLayout(def.id), house = map.buildings.find((b) => b.id === def.buildingId), jail = def.id === 'prison';
+    if (!plan.rooms.length) return null;
+    const rooms = plan.rooms.map(({ room, rect }): Space => ({ rect, floor: CIVIC_ROOMS[room][0], light: CIVIC_ROOMS[room][1], sky: room === 'cour', barred: BARRED.has(room) }));
+    return {
+      site: { id, civic: def.id, rect: def.rect, interior: def.interior, door: def.door, window: null, height: house ? ASSETS[house.asset].size[1] : PRISON_HIGH, tall: jail ? PRISON_WALL : TALL },
+      plan: { rooms, walls: plan.walls, doors: plan.doors, furniture: plan.furniture.map((f) => ({ ...f, loot: null })), look: CIVIC_LOOK[def.id] },
+    };
+  }
+
+  private build(id: string, civic: boolean, byWindow: boolean): void {
+    const { lib } = this, found = this.read(id, civic);
+    if (!found) return;
+    const { site, plan } = found, walls = new Set(plan.walls.map((c) => cellKey(c.cx, c.cz))), { interior: r } = site;
     const beyond = (c: Cell) => c.cx < r.cx || c.cz < r.cz || c.cx >= r.cx + r.w || c.cz >= r.cz + r.d;
     const roomOf = (p: Vec2) => plan.rooms.findIndex((q) => inRect(p, q.rect));
 
@@ -301,7 +360,8 @@ export class Home {
       if (has.has('objet')) learn(`${asset}*`, { asset, only: 'objet' });
     }
     learn('porte_interieure', { asset: 'porte_interieure' });
-    learn('radio', { asset: 'radio' });
+    if (civic) learn('porte_grille', { asset: 'porte_grille' });
+    else learn('radio', { asset: 'radio' });
     // Tiroir tiré et battant entrouvert, pour les meubles sans pièce mobile.
     solid.set('tiroir', box(21));
 
@@ -309,7 +369,7 @@ export class Home {
     const goods = new Lot(solid, this.wood, count), screens = bright.size ? new Lot(bright, this.glow, plan.furniture.length + 2) : null;
     goods.mesh.castShadow = goods.mesh.receiveShadow = true;
 
-    const pieces = plan.furniture.map((f): Piece => {
+    const pieces = plan.furniture.filter((f) => f.asset !== 'porte_grille').map((f): Piece => {
       const c = rectCenter(f.rect), face = FACE[f.rot], [, , depth] = ASSETS[f.asset].size, mural = MURAL[f.asset];
       const deep = face.x ? f.rect.w : f.rect.d;
       // Cases juste derrière : façade, cloison, ou rien.
@@ -319,7 +379,7 @@ export class Home {
         if (inRect({ x: b.cx + 0.5, z: b.cz + 0.5 }, f.rect)) continue;
         if (beyond(b)) outside = (f.rot + 2) % 4; else if (!walls.has(cellKey(b.cx, b.cz))) partition = false;
       }
-      const back = f.asset === 'tapis' || (outside < 0 && !partition) ? 0 : deep / 2 - depth / 2 - 0.02 + (outside < 0 ? (1 - INNER) / 2 : 0);
+      const back = f.asset === 'tapis' || CENTRED.has(f.asset) || (outside < 0 && !partition) ? 0 : deep / 2 - depth / 2 - 0.02 + (outside < 0 ? (1 - INNER) / 2 : 0);
       const x = c.x - face.x * back, z = c.z - face.z * back, rotY = (f.rot * Math.PI) / 2, m = at(x, 0, z, rotY);
       const p: Piece = { f, x, z, rotY, room: roomOf(c), body: -1, neon: -1, object: -1, ajar: -1, off: -1, mural: mural === undefined ? null : { y: mural, side: outside }, state: '' };
       p.body = goods.add(f.asset, m, PLAIN);
@@ -343,15 +403,20 @@ export class Home {
     const leaf = lib.model('porte_interieure').parts.flatMap((p) => [...p.pos].filter((_, i) => i % 3 === 0));
     const hand = leaf.reduce((sum, v) => sum + v, 0) >= 0 ? 1 : -1;
     const hinge = (x: number, z: number, wall: number) => goods.add('porte_interieure', at(x, 0.03, z, wall - hand * 1.745), PLAIN);
+    // Grille : même charnière qu'une porte, ouverte dans l'axe du passage.
+    const gate = (cx: number, cz: number, rot: number) => goods.add('porte_grille', at(rot % 2 ? cx + 0.5 : cx + 0.03, 0.02, rot % 2 ? cz + 0.97 : cz + 0.5, (rot % 2 ? Math.PI / 2 : 0) - GATE_OPEN), PLAIN);
+    for (const f of plan.furniture) if (f.asset === 'porte_grille') gate(f.rect.cx, f.rect.cz, f.rot);
     for (const { cell: { cx, cz }, axis } of plan.doors) {
       // À 0 le battant ferme un mur le long de X, à -90° un mur le long de Z.
-      if (axis === 'z') hinge(hand > 0 ? cx + 0.03 : cx + 0.97, cz + 0.5, 0); else hinge(cx + 0.5, hand > 0 ? cz + 0.03 : cz + 0.97, -Math.PI / 2);
+      if (plan.rooms.some((q) => q.barred && inRect({ x: cx + 0.5, z: cz + 0.5 }, { cx: q.rect.cx - 1, cz: q.rect.cz - 1, w: q.rect.w + 2, d: q.rect.d + 2 }))) gate(cx, cz, axis === 'z' ? 0 : 1);
+      else if (axis === 'z') hinge(hand > 0 ? cx + 0.03 : cx + 0.97, cz + 0.5, 0); else hinge(cx + 0.5, hand > 0 ? cz + 0.03 : cz + 0.97, -Math.PI / 2);
     }
-    const front = home.door, side = front.cz >= r.cz + r.d ? 0 : front.cx >= r.cx + r.w ? 1 : front.cz < r.cz ? 2 : 3, inward = FACE[(side + 2) % 4];
+    const front = site.door, side = front.cz >= r.cz + r.d ? 0 : front.cx >= r.cx + r.w ? 1 : front.cz < r.cz ? 2 : 3, inward = FACE[(side + 2) % 4];
     const turn = (side * Math.PI) / 2 + Math.PI, edge = { x: front.cx + 0.5 + inward.x * 0.5, z: front.cz + 0.5 + inward.z * 0.5 };
-    goods.add('porte_interieure', at(edge.x - Math.cos(turn) * hand * 0.47, 0.03, edge.z + Math.sin(turn) * hand * 0.47, turn - hand * 1.745), PLAIN);
+    // Maison : la porte qu'il vient de pousser. Lieu public : elle ferme.
+    goods.add('porte_interieure', at(edge.x - Math.cos(turn) * hand * 0.47, 0.03, edge.z + Math.sin(turn) * hand * 0.47, civic ? turn : turn - hand * 1.745), PLAIN);
 
-    const shell = new Mesh(shellOf(home, plan, house.rect, way === 'fenetre'), this.walls);
+    const shell = new Mesh(shellOf(site, plan, byWindow), this.walls);
     shell.castShadow = false;
     shell.receiveShadow = true;
     shell.frustumCulled = false;
@@ -359,7 +424,7 @@ export class Home {
     if (screens) this.group.add(screens.mesh);
 
     // Même meuble que le son (`src/audio/home.ts`) : le premier meuble de télévision, sinon le premier meuble bas.
-    const stand = pieces.find((p) => p.f.asset.startsWith('meuble_tv')) ?? pieces.find((p) => p.f.cover === 'basse');
+    const stand = civic ? undefined : pieces.find((p) => p.f.asset.startsWith('meuble_tv')) ?? pieces.find((p) => p.f.cover === 'basse');
     const spot = stand && this.shelf(stand.f.asset);
     const radio = stand && spot ? { x: stand.x, z: stand.z, body: -1, neon: -1 } : null;
     if (radio) {
@@ -369,10 +434,10 @@ export class Home {
       radio.neon = screens?.add('radio', m) ?? -1;
     }
     this.open = {
-      home, plan, outer: house.rect, height: ASSETS[house.asset].size[1], key: '', shell, goods, screens, pieces, radio,
+      site, plan, shell, goods, screens, pieces, radio,
       awake: plan.rooms.map(() => -Infinity), lit: plan.rooms.map(() => 0), litKey: '-', t: 0,
     };
-    this.city.openHome(home.id);
+    this.city.openHome(site.id);
     this.hang(this.open);
   }
 
@@ -408,7 +473,15 @@ export class Home {
   }
 
   /** Meubles fouillés, objets pris, pièces éclairées. Ne touche qu'à ce qui a changé. */
-  private dress(o: Open, active: ActiveHome, frame: Frame): void {
+  private dress(o: Open, active: ActiveHome | null, frame: Frame): void {
+    if (!active) {
+      // Lieu public : tout reste allumé, et rien ne s'y fouille.
+      if (o.litKey === '') return;
+      o.litKey = '';
+      o.lit = o.plan.rooms.map((r) => (r.sky ? 0.75 : 0.9));
+      this.city.lightRoom({ rect: o.site.rect, tone: toneOf(o) });
+      return;
+    }
     const { state } = frame, { now } = state.time;
     let someone = false;
     for (const u of state.mission!.units) {
@@ -422,7 +495,7 @@ export class Home {
     const litKey = o.lit.join();
     if (litKey !== o.litKey) {
       o.litKey = litKey;
-      this.city.lightRoom({ rect: o.outer, tone: toneOf(o) });
+      this.city.lightRoom({ rect: o.site.rect, tone: toneOf(o) });
     }
     for (const p of o.pieces) {
       const search = active.searches.find((q) => q.index === p.f.index), opened = search?.opened ?? false, gone = opened && !search!.goods.length;
@@ -446,7 +519,7 @@ export class Home {
       const p = door && (active.memo.entree === 'fenetre' ? door.windowOutside : door.doorOutside);
       if (p && active.task.duration > 0) over.add(SHAPE.arc, p.x, 0.08, p.z, 0.8, 0.8, 0, GOLD, 0.95, active.task.progress);
     }
-    if (!o || !active || o.home.id !== active.homeId || o.t < 0.6) return;
+    if (!o || !active || o.site.id !== active.homeId || o.t < 0.6) return;
     const show = (o.t - 0.6) / 0.4;
     for (const p of o.pieces) {
       if (!p.f.loot) continue;
@@ -458,7 +531,7 @@ export class Home {
       const progress = active.task?.kind === 'fouille' && active.task.index === p.f.index ? active.task.progress : search?.opened ? 0 : search?.progress ?? 0;
       if (progress > 0) over.add(SHAPE.arc, p.x + f.x * (d / 2 + 0.5), 0.08, p.z + f.z * (d / 2 + 0.5), 0.8, 0.8, 0, GOLD, 0.95, Math.min(1, progress));
     }
-    const { door, interior: r } = o.home, t = U.uTime.value;
+    const { door, interior: r } = o.site, t = U.uTime.value;
     if (active.task?.kind === 'fouille' && active.task.index < 0) {
       // Boîtier de l'alarme, juste derrière la porte.
       over.add(SHAPE.arc, Math.min(r.cx + r.w - 0.5, Math.max(r.cx + 0.5, door.cx + 0.5)), 0.08, Math.min(r.cz + r.d - 0.5, Math.max(r.cz + 0.5, door.cz + 0.5)), 0.8, 0.8, 0, GOLD, 0.95, active.task.progress);
@@ -480,7 +553,7 @@ export class Home {
   /** Où montrer un habitant couché ou assis : la simulation le place à côté du meuble. */
   seat(u: Unit, asleep: boolean): { x: number; z: number; heading: number; lying?: { y: number; bend: number } } | null {
     const o = this.open;
-    if (!o || !inRect(u.pos, o.home.interior)) return null;
+    if (!o || !inRect(u.pos, o.site.interior)) return null;
     let best: { p: Piece; d: number } | null = null;
     for (const p of o.pieces) {
       if (asleep ? !p.f.asset.startsWith('lit') : !(p.f.asset.startsWith('canape') || p.f.asset === 'fauteuil')) continue;
@@ -511,14 +584,14 @@ export class Home {
 }
 
 /** Lumière au sol : une lampe par pièce éclairée, ce qui en passe par les portes, et la rue par la fenêtre. */
-function toneOf({ plan, home, lit }: Open): Tone {
-  const rooms = plan.rooms.map(({ module, rect }, i) => ({
-    rect, on: lit[i] > 0, power: lit[i], c: rectCenter(rect), color: home.kind === 'commerce' ? SHOP : COLD.has(module) ? WHITE : WARM,
+function toneOf({ plan, site, lit }: Open): Tone {
+  const rooms = plan.rooms.map(({ rect, light, sky }, i) => ({
+    rect, sky, on: lit[i] > 0, power: lit[i], c: rectCenter(rect), color: light,
     reach: 0.35 / Math.max(3, Math.max(rect.w, rect.d)),
   }));
   const at = (p: Vec2) => rooms.findIndex((r) => inRect(p, r.rect));
   const walls = new Set(plan.walls.map((c) => cellKey(c.cx, c.cz)));
-  const { interior: r } = home;
+  const { interior: r } = site;
   /** Portes entre une pièce éclairée et une pièce sombre. */
   const spills = plan.doors.flatMap(({ cell: { cx, cz }, axis }) => {
     const p = { x: cx + 0.5, z: cz + 0.5 }, d = axis === 'x' ? { x: 1, z: 0 } : { x: 0, z: 1 };
@@ -526,7 +599,7 @@ function toneOf({ plan, home, lit }: Open): Tone {
     if (a < 0 || b < 0 || rooms[a].on === rooms[b].on) return [];
     return [{ p, to: rooms[a].on ? b : a, d: rooms[a].on ? d : { x: -d.x, z: -d.z }, color: rooms[rooms[a].on ? a : b].color }];
   });
-  const glass = { x: home.window.cx + 0.5, z: home.window.cz + 0.5 };
+  const glass = site.window ? { x: site.window.cx + 0.5, z: site.window.cz + 0.5 } : { x: -1e3, z: -1e3 };
   const full = (x: number, z: number) => { const cx = Math.floor(x), cz = Math.floor(z); return cx < r.cx || cz < r.cz || cx >= r.cx + r.w || cz >= r.cz + r.d || walls.has(cellKey(cx, cz)); };
   return (x, z, out) => {
     const p = { x, z }, i = at(p);
@@ -553,6 +626,6 @@ function toneOf({ plan, home, lit }: Open): Tone {
     }
     let shade = 1;
     for (const f of FACE) if (full(x + f.x * 0.4, z + f.z * 0.4)) shade -= 0.14;
-    out[0] = red * (0.7 + 0.3 * shade); out[1] = green * (0.7 + 0.3 * shade); out[2] = blue * (0.7 + 0.3 * shade); out[3] = Math.max(0.5, shade);
+    out[0] = red * (0.7 + 0.3 * shade); out[1] = green * (0.7 + 0.3 * shade); out[2] = blue * (0.7 + 0.3 * shade); out[3] = room.sky ? 1 : Math.max(0.5, shade);
   };
 }

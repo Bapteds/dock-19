@@ -3,10 +3,13 @@
  * `state.traffic` et `state.crowd` tant que la simulation les laisse vides, donc par le même chemin que le jeu.
  * Ouvert par `demo.html`, jamais importé par le jeu. Glisser : déplacer. Molette : zoom. A, E : tourner. Clic : désigner.
  * `reel=1` : la vraie simulation seule, sans rien de factice.
+ * `v4` ouvre la V4, `heure=12.8` règle l'horloge.
  * `?passants=120&vehicules=36&unites=30&qualite=haute&temps=pluie&lieu=150,57`.
  */
 import { DEFAULT_KEYS } from '../app/keys';
 import { DEFAULT_MAP, type Frame, type Settings, type ViewState } from '../app/api';
+import { clockOf } from '../core/city';
+import { openV4 } from '../core/query';
 import { createNewGame, createSim } from '../core/sim';
 import { lightAt } from '../core/traffic';
 import {
@@ -19,6 +22,7 @@ import { createRenderer } from '.';
 import { seeded } from './shared';
 
 const query = new URLSearchParams(location.search);
+if (query.has('v4')) openV4();
 const amount = (name: string, usual: number) => Number(query.get(name) ?? usual);
 const map = getMap();
 const rand = seeded(12);
@@ -222,6 +226,9 @@ async function start(): Promise<void> {
   if (!real) state.traffic.vehicles = fleet(amount('vehicules', 36));
   const wanted = query.get('temps') as WeatherId | null;
   if (wanted && WEATHER_IDS.includes(wanted)) Object.assign(state.city.weather, { current: wanted, next: wanted, changesAt: 1e9 });
+  const hour = query.get('heure');
+  if (hour !== null) for (let i = 0; i < 20000 && Math.abs(clockOf(state.time.now).hour - Number(hour)) > 0.02; i++) state.time.now += 0.25;
+  if (wanted) state.city.weather.wet = query.has('mouille') ? 1 : ['pluie', 'averse', 'orage'].includes(wanted) ? 1 : 0;
   const events: GameEvent[] = [];
   /** Déplace la scène : foule, unités et caméra. */
   const go = (x: number, z: number) => {

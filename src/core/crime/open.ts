@@ -1,0 +1,341 @@
+/**
+ * Ouverture : lit les événements du pas et range chaque crime dans un seul dossier. Une fusillade, une famille, un braquage qui
+ * tourne mal : tout ce qui arrive au même endroit dans la même minute reste une seule affaire.
+ */
+import { CRIME, VEHICLES } from '../../data';
+import { setFate } from '../npc';
+import { distance, isActive, itemById, manById, newId, plateOf, rectCenter, streetAt, unitById, vehicleById } from '../query';
+import {
+  PLAYER_ID,
+  type CaseFile, type CaseSummary, type CrimeReport, type EntityId, type EventOf, type GameEvent, type GameState, type SimContext, type Unit, type Vec2,
+} from '../types';
+import { doorState, homeById } from '../world';
+import { num, addStep, inSight, isOpen, lastAct, outing, person, personIdOf, putClue, range, sceneOf } from './common';
+import { bodiesOf, callEmergency } from './emergency';
+import { found, planBurglary, planHome, planStreet, witnessed } from './discover';
+import { addTraceAt } from './traces';
+
+const K = CRIME.cases;
+/** Actions de la ville qui sont un braquage. Un racket ou une prise de rue n'en est pas un. */
+const ROBBERIES: ReadonlySet<string> = new Set(['braquage', 'bijouterie', 'fourgon', 'entrepot']);
+/** Du plus grave au moins grave : une affaire prend le nom du pire. */
+const GRAVITY = ['meurtre', 'enlevement', 'braquage', 'agression', 'incendie', 'cambriolage', 'vol_voiture'];
+
+const PLACES: Record<CaseFile['kind'], string> = {
+  meurtre: 'Un homme est mort', agression: 'Quelqu’un a été blessé', cambriolage: 'Un cambriolage', braquage: 'Un braquage', vol_voiture: 'Une voiture volée',
+  incendie: 'Un incendie', enlevement: 'Un enlèvement',
+};
+
+/** L'affaire déjà ouverte pour ce même crime. */
+function sameCrime(state: GameState, r: CrimeReport): CaseFile | null {
+  const { now } = state.time;
+  if (r.bodyId !== null) {
+    const own = state.crime.cases.find((c) => c.bodyId === r.bodyId || c.memo[`corps_${r.bodyId}`] === true);
+    if (own) return own;
+  }
+  const theft = (k: CaseFile['kind']) => k === 'vol_voiture';
+  return state.crime.cases.find((c) => isOpen(c) && c.byPlayer === r.byPlayer && theft(c.kind) === theft(r.kind)
+    && now - lastAct(c) <= K.mergeTime && (r.buildingId !== null && c.buildingId === r.buildingId || distance(c.pos, r.pos) <= K.mergeRange)) ?? null;
+}
+
+/** Fait de la place : les affaires finies, puis les petites, puis les plus anciennes. Un corps caché garde la sienne le plus longtemps. */
+function makeRoom(ctx: SimContext): void {
+  const { state } = ctx, { crime } = state;
+  while (crime.cases.length >= K.max) {
+    const cost = (c: CaseFile) => (!isOpen(c) ? 0 : K.minor.includes(c.kind) ? 1 : c.memo.guerre === true ? 2 : bodiesOf(ctx, c).length && c.memo.emporte !== true ? 5 : c.status === 'mandat' ? 4 : 3);
+    const old = [...crime.cases].sort((a, b) => cost(a) - cost(b) || lastAct(a) - lastAct(b))[0];
+    archive(ctx, old, 'oublie');
+    crime.cases = crime.cases.filter((c) => c !== old);
+  }
+}
+/** Résumé, une seule fois par affaire. */
+export function archive(ctx: SimContext, file: CaseFile, outcome: CaseSummary['outcome']): void {
+  const { crime, time } = ctx.state;
+  if (file.memo.resume === true) return;
+  file.memo.resume = true;
+  const summary: CaseSummary = {
+    id: file.id, kind: file.kind, at: file.at, endedAt: time.now, streetId: file.streetId, victim: file.victim?.name ?? null, outcome, byPlayer: file.byPlayer,
+  };
+  crime.archive.push(summary);
+  if (crime.archive.length > K.archive) crime.archive.splice(0, crime.archive.length - K.archive);
+  for (const key in crime.weapons) {
+    // Une arme garde la mémoire des affaires sans coupable, pas de celles déjà jugées.
+    if (outcome === 'relaxe' || outcome === 'amende' || outcome === 'peine') crime.weapons[key] = crime.weapons[key].filter((id) => id !== file.id);
+    if (!crime.weapons[key].length) delete crime.weapons[key];
+  }
+  ctx.emit({ type: 'case_closed', summary });
+}
+
+export function open(ctx: SimContext, r: CrimeReport, war = false): CaseFile {
+  const { state, map } = ctx, { crime, time } = state, { now } = time;
+  const old = sameCrime(state, r);
+  if (old) {
+    const real = r.victim !== null && (old.victim === null || old.memo.guerre === true) && !war;
+    if (GRAVITY.indexOf(r.kind) < GRAVITY.indexOf(old.kind)) {
+      old.kind = r.kind;
+      if (old.discovery.stage !== 'trouve' && r.kind === 'meurtre' && old.memo.mode === 'vol') planHome(ctx, old);
+    }
+    if (real) { old.victim = r.victim; delete old.memo.guerre; }
+    if (r.victim?.personId) old.memo[`victime_${r.victim.personId}`] = true;
+    if (r.bodyId !== null) { if (old.bodyId === null) old.bodyId = r.bodyId; else old.memo[`corps_${r.bodyId}`] = true; }
+    for (const id of r.manIds) if (!old.manIds.includes(id)) old.manIds.push(id);
+    old.heatPaid ||= r.heatPaid;
+    old.memo.dernier = now;
+    old.memo.morts = num(old.memo, 'morts') + (r.kind === 'meurtre' ? 1 : 0);
+    if (r.seen) witnessed(ctx, old, null, null, r.byPlayer);
+    return old;
+  }
+  makeRoom(ctx);
+  const file: CaseFile = {
+    id: newId(state), kind: r.kind, status: 'cache', at: now, pos: { ...r.pos }, streetId: streetAt(map, r.pos), buildingId: r.buildingId, victim: r.victim,
+    bodyId: r.bodyId, byPlayer: r.byPlayer, manIds: [...r.manIds], heatPaid: r.heatPaid,
+    discovery: { stage: 'silence', nextAt: null, byId: null, gestures: [], door: r.buildingId !== null && homeById(map, r.buildingId) ? doorState(state, r.buildingId) : 'ouverte', enterChance: 0, missing: false },
+    steps: [], clues: [], inspectorId: null, progress: 0, nextAt: null, suspects: [], known: false, warrant: null,
+    aftermath: { sealedUntil: 0, flowersUntil: 0, funeralAt: 0, emptiedAt: 0, closedUntil: 0 },
+    memo: { dernier: now, morts: r.kind === 'meurtre' ? 1 : 0 },
+  };
+  if (war) file.memo.guerre = true;
+  if (r.victim?.personId) file.memo[`victime_${r.victim.personId}`] = true;
+  if (r.buildingId !== null && (crime.memo[`entree_${r.buildingId}`] === 'force' || file.discovery.door === 'forcee')) { file.memo.forcee = true; file.discovery.door = 'forcee'; }
+  crime.cases.push(file);
+  const place = map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'la rue';
+  addStep(ctx, file, 'crime', r.victim?.personId ?? null, `${PLACES[r.kind]}${r.victim && !war ? ` : ${r.victim.name}` : ''}. ${place}.`, inSight(state, r.pos));
+  ctx.emit({ type: 'case_opened', caseId: file.id, kind: file.kind, pos: { ...file.pos } });
+  if (r.kind === 'cambriolage') planBurglary(ctx, file);
+  else if (r.buildingId !== null && r.kind === 'meurtre') planHome(ctx, file);
+  else planStreet(ctx, file);
+  if (r.seen) witnessed(ctx, file, null, null, r.byPlayer);
+  return file;
+}
+
+// --- Événements --------------------------------------------------------------------------
+
+export function readEvents(ctx: SimContext): void {
+  const { state } = ctx, { crime, time } = state, mission = outing(state);
+  linkBodies(state);
+  // Une copie : ouvrir un dossier émet pendant la lecture.
+  const events = [...ctx.events];
+  for (const e of events) {
+    // Mort sur le coup : une seule chose est arrivée.
+    if (e.type === 'unit_down' && events.some((o) => o.type === 'unit_died' && o.unitId === e.unitId)) continue;
+    if (e.type === 'team_done') remoteBurglary(ctx, e);
+    if (mission || e.type === 'home_left') read(ctx, e);
+  }
+  // Une fois les dossiers du pas ouverts : la jauge vient de punir l'un d'eux, ou un crime tout récent.
+  for (const e of events) if (e.type === 'heat_changed' && e.delta > 0) for (const o of events) payFor(ctx, e.cause, o);
+}
+/**
+ * `heat_changed` ne dit pas où : l'événement du même pas qui l'a causé donne le lieu. Seule l'affaire de cet endroit est payée, jamais
+ * celle d'une autre rue. Un vol de voiture ne paie que ce vol.
+ */
+function payFor(ctx: SimContext, cause: EventOf<'heat_changed'>['cause'], e: GameEvent): void {
+  const { state } = ctx;
+  let file: CaseFile | null = null;
+  if (cause === 'mort' && (e.type === 'unit_down' || e.type === 'unit_died') && e.killerFaction === 'equipe') {
+    file = state.crime.cases.find((c) => c.memo[`unite_${e.unitId}`] === true) ?? caseNear(ctx, e.pos);
+  } else if (cause === 'tir' && e.type === 'shot' && e.faction === 'equipe') file = caseNear(ctx, e.from);
+  else if ((cause === 'temoin' && (e.type === 'witness_reported' || e.type === 'crowd_reported')) || (cause === 'corps' && e.type === 'body_found')
+    || ((cause === 'temoin' || cause === 'cambriolage') && e.type === 'call_stopped' && e.done)) file = caseNear(ctx, e.pos);
+  else if (cause === 'cambriolage' && (e.type === 'home_alarm' || e.type === 'home_left')) {
+    const home = homeById(ctx.map, e.homeId);
+    file = home && caseNear(ctx, home.doorOutside);
+  } else if (cause === 'vol' && e.type === 'vehicle_boarded' && e.stolen && isOurs(state, e.unitId)) {
+    file = caseNear(ctx, e.pos);
+    if (file?.kind !== 'vol_voiture') file = null;
+  }
+  if (file?.byPlayer) file.heatPaid = true;
+}
+/** L'affaire dont on parle à cet endroit : proche, et la plus récente. Même règle que `world/police.ts`. */
+function caseNear({ state, map }: SimContext, pos: Vec2): CaseFile | null {
+  const { now } = state.time;
+  return state.crime.cases.filter((c) => isOpen(c) && now - lastAct(c) <= K.witnessTime
+    && Math.min(distance(c.pos, pos), distance(sceneOf(map, c), pos)) <= K.witnessRange).sort((a, b) => lastAct(b) - lastAct(a))[0] ?? null;
+}
+
+const homeAt = (ctx: SimContext, p: Vec2): string | null => ctx.map.homes.find((h) => p.x >= h.interior.cx && p.x < h.interior.cx + h.interior.w
+  && p.z >= h.interior.cz && p.z < h.interior.cz + h.interior.d)?.id ?? null;
+const isOurs = (state: GameState, id: EntityId | null): boolean => unitById(state, id)?.faction === 'equipe';
+
+function read(ctx: SimContext, e: GameEvent): void {
+  const { state, map, rng } = ctx, { crime } = state;
+  switch (e.type) {
+    case 'unit_died':
+    case 'unit_down': fallen(ctx, e); return;
+    case 'witness_reported':
+    case 'crowd_reported': {
+      const u = e.type === 'witness_reported' ? unitById(state, e.unitId) : null;
+      const who = u ? personIdOf(state, u) : e.type === 'crowd_reported' ? state.crowd.walkers.find((w) => w.id === e.walkerId)?.personId ?? null : null;
+      told(ctx, e.pos, who, u);
+      return;
+    }
+    case 'call_stopped':
+      if (e.done) told(ctx, e.pos, personIdOf(state, unitById(state, e.unitId)), unitById(state, e.unitId));
+      return;
+    case 'home_entered': {
+      const home = homeById(map, e.homeId);
+      crime.memo[`entree_${e.homeId}`] = e.way;
+      if (!home) return;
+      if (e.way === 'fenetre') addTraceAt(ctx, 'vitre', home.windowOutside, 0, home.id, null);
+      if (e.way === 'force') addTraceAt(ctx, 'porte', home.doorOutside, 0, home.id, null);
+      return;
+    }
+    case 'home_alarm': {
+      const file = burglary(ctx, e.homeId, playerSide(state));
+      if (file.discovery.stage !== 'trouve') found(ctx, file, null, "L'alarme a sonné : la centrale a appelé la police aussitôt.");
+      return;
+    }
+    case 'home_left':
+      if (e.taken > 0) burglary(ctx, e.homeId, playerSide(state));
+      delete crime.memo[`entree_${e.homeId}`];
+      return;
+    case 'vehicle_boarded': {
+      const car = vehicleById(state, e.vehicleId), key = `vol_${e.vehicleId}`;
+      if (!e.stolen || !car || !isOurs(state, e.unitId) || crime.memo[key] === true) return;
+      crime.memo[key] = true;
+      // Vol jamais vu : pas de quoi ouvrir une affaire. La plaque reste dans les fichiers de `world`.
+      if (!e.seen) return;
+      const file = open(ctx, report('vol_voiture', e.pos, null, null, true, manOf(state, e.unitId)));
+      putClue(ctx, file, { kind: 'voiture', ref: plateOf(car.id), label: `${VEHICLES[car.model].name} volée, plaque ${plateOf(car.id)}.`, known: true });
+      witnessed(ctx, file, null, null, true);
+      return;
+    }
+    case 'action_started': {
+      if (!ROBBERIES.has(e.kind)) return;
+      const at = state.mission?.units.find((u) => u.manId === PLAYER_ID)?.pos ?? rectCenter(map.streets[e.streetId].captureZone);
+      const file = open(ctx, report('braquage', at, null, null, true, playerSide(state)));
+      witnessed(ctx, file, null, 'Le gérant', true);
+      return;
+    }
+    case 'vehicle_hit':
+      if (isOurs(state, e.attackerId)) crime.memo[`touche_${e.vehicleId}`] = true;
+      return;
+    case 'thrown':
+      if (isOurs(state, e.unitId) && e.accessory === 'molotov') crime.memo.lanceA = state.time.now;
+      return;
+    case 'vehicle_exploded':
+    case 'fire_started': {
+      const ours = e.type === 'vehicle_exploded' ? crime.memo[`touche_${e.vehicleId}`] === true : state.time.now - num(crime.memo, 'lanceA', -Infinity) < 5;
+      if (e.type === 'vehicle_exploded') { delete crime.memo[`touche_${e.vehicleId}`]; crime.memo[`epave_${e.vehicleId}`] = true; }
+      const file = ours ? open(ctx, report('incendie', e.pos, null, null, true, playerSide(state))) : null;
+      addTraceAt(ctx, 'feu', e.pos, rng.range(0, 6.28), null, file?.id ?? null);
+      // Un incendie ne passe pas inaperçu : les pompiers viennent, coupable connu ou non.
+      if (state.time.now - num(crime.memo, 'feuA', -Infinity) < CRIME.emergency.fireCooldown) return;
+      Object.assign(crime.memo, { feuA: state.time.now, pompiersA: state.time.now + range(ctx, CRIME.emergency.fireDelay), feuX: e.pos.x, feuZ: e.pos.z, feuCas: file?.id ?? null });
+      return;
+    }
+    default:
+  }
+}
+const manOf = (state: GameState, unitId: EntityId | null): EntityId[] => { const id = unitById(state, unitId)?.manId; return id === null || id === undefined ? [] : [id]; };
+const playerSide = (state: GameState): EntityId[] => state.mission?.units.filter((u) => u.faction === 'equipe' && u.manId !== null && isActive(u)).map((u) => u.manId!) ?? [];
+const report = (
+  kind: CrimeReport['kind'], pos: Vec2, buildingId: string | null, victim: CrimeReport['victim'], byPlayer: boolean, manIds: EntityId[],
+): CrimeReport => ({ kind, pos, buildingId, victim, bodyId: null, byPlayer, manIds, seen: false, heatPaid: false });
+
+/** Quelqu'un tombe. Un blessé peut encore être sauvé ; un mort ouvre ou aggrave l'affaire. */
+function fallen(ctx: SimContext, e: EventOf<'unit_died'> | EventOf<'unit_down'>): void {
+  const { state } = ctx, u = unitById(state, e.unitId), dead = e.type === 'unit_died';
+  // Les siens ne portent pas plainte. Un homme de gang seulement blessé non plus.
+  if (!u || e.faction === 'equipe' || (!dead && e.faction !== 'civil')) return;
+  const ours = e.killerFaction === 'equipe', personId = personIdOf(state, u), war = e.faction === 'gang' || (e.faction === 'police' && !ours);
+  const key = `unite_${u.id}`, home = homeAt(ctx, u.pos);
+  // Blessé tout à l'heure, mort maintenant : même affaire, même si la minute est passée.
+  const before = state.crime.cases.find((c) => c.memo[key] === true);
+  const r = report(dead ? 'meurtre' : 'agression', u.pos, home, { name: u.name, personId }, ours, manOf(state, e.killerId));
+  let file: CaseFile;
+  if (before && dead) {
+    file = before;
+    if (file.memo.patient === u.id) delete file.memo.patient;
+    if (file.kind !== 'meurtre') {
+      file.kind = 'meurtre';
+      addStep(ctx, file, 'crime', personId, `${u.name} n'a pas survécu.`);
+      if (file.discovery.stage !== 'trouve') { if (home !== null) planHome(ctx, file); }
+      else if (personId) setFate(ctx, personId, 'mort', state.time.now + range(ctx, CRIME.aftermath.emptied), file.id);
+    }
+    file.memo.dernier = state.time.now;
+  } else {
+    file = open(ctx, r, war);
+    file.memo[key] = true;
+    if (!dead && file.memo.patient === undefined) file.memo.patient = u.id;
+  }
+  if (!dead) return;
+  // Personne ne le sait encore, mais il ne sort plus dans la rue.
+  if (personId && file.discovery.stage !== 'trouve') setFate(ctx, personId, 'mort', null, file.id);
+  addTraceAt(ctx, 'sang', u.pos, u.heading, file.buildingId, file.id);
+  if (ctx.rng.chance(CRIME.traces.clueChance)) putClue(ctx, file, { kind: 'trace', ref: null, label: 'Des traces sur place.' });
+  if (ours) weaponUsed(ctx, file, unitById(state, e.killerId));
+}
+
+/** L'arme du coup. Déjà servie ailleurs, elle relie les deux affaires. */
+function weaponUsed(ctx: SimContext, file: CaseFile, killer: Unit | null): void {
+  const { state } = ctx, { crime, player } = state;
+  if (!killer || killer.weapon.id === 'poings') return;
+  const itemId = killer.manId === PLAYER_ID ? player.weapons[player.slot] : manById(state, killer.manId)?.equipment.arme ?? null;
+  const item = itemById(state, itemId);
+  if (!item || itemId === null) return;
+  const key = String(itemId), used = (crime.weapons[key] ??= []);
+  if (used.includes(file.id)) return;
+  const link = used.length > 0;
+  used.push(file.id);
+  // Dix affaires suffisent à la reconnaître.
+  if (used.length > 10) used.shift();
+  putClue(ctx, file, {
+    kind: 'arme', ref: key, known: true, strength: CRIME.clues.strength.arme + (link ? CRIME.inquiry.linkedBonus : 0),
+    label: link ? "L'arme a déjà servi dans une autre affaire." : "L'arme du crime.",
+  });
+  if (!link) return;
+  for (const c of crime.cases) {
+    if (c === file || !used.includes(c.id) || !isOpen(c) || c.memo[`lie_${file.id}`] === true) continue;
+    c.memo[`lie_${file.id}`] = true;
+    putClue(ctx, c, { kind: 'arme', ref: key, label: "L'arme relie cette affaire à une autre.", known: true });
+  }
+}
+
+/** `npc` crée le corps au pas suivant : on le reconnaît à son unité. */
+function linkBodies(state: GameState): void {
+  for (const b of state.npc.bodies) {
+    if (b.unitId === null) continue;
+    const file = state.crime.cases.find((c) => c.memo[`unite_${b.unitId}`] === true);
+    if (!file || file.bodyId === b.id || file.memo[`corps_${b.id}`] === true) continue;
+    file.memo[`corps_${b.id}`] = true;
+    file.memo.corps = true;
+    file.bodyId ??= b.id;
+  }
+}
+
+/** Un témoin a fini d'appeler : l'affaire la plus proche et la plus fraîche est signalée. */
+function told(ctx: SimContext, pos: Vec2, who: string | null, u: Unit | null): void {
+  const { state } = ctx, near = caseNear(ctx, pos);
+  if (!near) return;
+  witnessed(ctx, near, who, person(state, who)?.name ?? (u && who ? u.name : null), true);
+}
+
+function burglary(ctx: SimContext, homeId: string, manIds: EntityId[]): CaseFile {
+  const { state, map } = ctx, home = homeById(map, homeId)!;
+  // Un mort dans la même maison : c'est la même affaire, et la pire des deux.
+  const same = state.crime.cases.find((c) => isOpen(c) && c.buildingId === homeId && c.byPlayer && state.time.now - lastAct(c) < CRIME.aftermath.sealed[0]);
+  if (same) { same.memo.vol = true; same.memo.dernier = state.time.now; return same; }
+  const file = open(ctx, report('cambriolage', home.doorOutside, homeId, null, true, manIds));
+  for (const t of state.crime.traces) if (t.buildingId === homeId && t.caseId === null) t.caseId = file.id;
+  if (state.crime.traces.some((t) => t.caseId === file.id)) putClue(ctx, file, { kind: 'trace', ref: null, label: 'Des traces à la porte ou à la fenêtre.' });
+  return file;
+}
+function remoteBurglary(ctx: SimContext, e: EventOf<'team_done'>): void {
+  const last = ctx.state.remote.history.at(-1);
+  if (e.kind !== 'cambrioler' || e.outcome !== 'reussite' || last?.target.type !== 'maison' || last.endedAt < ctx.state.time.now - 1) return;
+  burglary(ctx, last.target.homeId, ctx.state.remote.missions.find((m) => m.id === e.missionId)?.manIds ?? []);
+}
+
+/** Feux signalés, puis épaves à enlever. */
+export function stepFires(ctx: SimContext): void {
+  const { state } = ctx, { crime, time } = state;
+  if (typeof crime.memo.pompiersA !== 'number' || time.now < crime.memo.pompiersA) return;
+  const at = { x: num(crime.memo, 'feuX'), z: num(crime.memo, 'feuZ') }, id = typeof crime.memo.feuCas === 'number' ? crime.memo.feuCas : null;
+  for (const key of ['pompiersA', 'feuX', 'feuZ', 'feuCas']) delete crime.memo[key];
+  callEmergency(ctx, 'pompiers', at, id, null);
+  for (const key of Object.keys(crime.memo)) if (key.startsWith('epave_')) {
+    delete crime.memo[key];
+    const car = vehicleById(state, Number(key.slice(6)));
+    if (car?.mode === 'epave') callEmergency(ctx, 'depanneuse', car.pos, id, null);
+  }
+}

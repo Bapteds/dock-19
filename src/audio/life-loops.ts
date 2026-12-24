@@ -33,7 +33,7 @@ function room(): Float32Array<ArrayBuffer> {
 }
 
 /** Petit haut-parleur : ni grave ni aigu, un peu saturé. */
-function speaker(data: Float32Array<ArrayBuffer>, rate: number): Float32Array<ArrayBuffer> {
+export function speaker(data: Float32Array<ArrayBuffer>, rate: number): Float32Array<ArrayBuffer> {
   const low = 1 - Math.exp((-2 * Math.PI * 330) / rate), high = 1 - Math.exp((-2 * Math.PI * 3000) / rate);
   let a = 0, b = 0, c = 0;
   // Deux tours : les filtres sont déjà en régime au point de raccord.

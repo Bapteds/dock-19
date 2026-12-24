@@ -27,5 +27,7 @@
   "zoom": {"foot": 88, "car": 165, "carSpeed": 14, "levels": [2.4, 5, 10]},
   "drive": {"uTurn": 25, "walkWeight": 1.6, "laneSlack": 6, "curb": 3, "arrive": 7},
   "crossing": {"every": 6, "extra": 22, "extraClosed": 3, "links": 14},
+  "detour": {"step": 0.5, "body": 0.3, "margin": 2.2, "extraMax": 24},
+  "personRange": 45,
   "policeFade": 8
 }

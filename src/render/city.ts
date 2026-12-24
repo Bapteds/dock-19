@@ -6,7 +6,7 @@ import {
   BufferAttribute, BufferGeometry, CanvasTexture, DataTexture, DataUtils, DoubleSide, Group, HalfFloatType,
   LinearFilter, LinearMipmapLinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, MeshLambertMaterial, RGBAFormat, SRGBColorSpace, Vector3, type IUniform,
 } from 'three';
-import { rectCenter } from '../core/query';
+import { V4_OPEN, rectCenter } from '../core/query';
 import type { AssetId, CellRect, DistrictId, GameState, MapDef, MapObject, QuarterTurn } from '../core/types';
 import { BUSINESS_IDS } from '../core/types';
 import { ASSETS } from '../data';
@@ -15,6 +15,7 @@ import type { Library } from './assets';
 import { chunkKey, ChunkMesh, type Piece } from './chunks';
 import type { Zones } from './district';
 import { MARGIN, patchMaterial, REFLECT_LAYER, seeded, U } from './shared';
+import { prisonLamps, prisonOf } from './prison';
 import { basins, flat, water, without } from './water';
 
 export interface Placed {
@@ -470,6 +471,8 @@ export class City {
   private wetTiles: MeshLambertMaterial;
   private wetBase: MeshLambertMaterial;
   private readonly ext: ReturnType<typeof outskirts>;
+  /** Toits qui s'ouvrent. */
+  private cap: Mesh | null = null;
   /** Numéro (`aObj`) des bâtiments où l'on entre par effraction : `U.uHome` en efface un seul, voisins intacts. */
   private readonly homeRank = new Map<string, number>();
   private depth = new MeshDepthMaterial();
@@ -477,12 +480,15 @@ export class City {
   constructor(private map: MapDef, private lib: Library, private zones: Zones, ground: Record<string, IUniform>) {
     this.ext = outskirts(map, zones, lib);
     map.homes.forEach((h, i) => this.homeRank.set(h.id, 2 + i));
-    // Ombre : un bâtiment ouvert ne couvre plus ses pièces.
+    // Lieux publics : l'immeuble qui les abrite, ou la prison, dessinée ici.
+    map.civics.forEach((c, i) => { const rank = this.homeRank.get(c.buildingId ?? '') ?? 2 + map.homes.length + i; this.homeRank.set(c.id, rank); if (c.buildingId) this.homeRank.set(c.buildingId, rank); });
+    // Ombre : la nuit, un bâtiment ouvert ne couvre plus ses pièces. Le jour il les garde à l'abri du soleil.
     this.depth.onBeforeCompile = (shader) => {
       shader.uniforms.uHome = U.uHome;
+      shader.uniforms.uDay = U.uDay;
       shader.vertexShader = shader.vertexShader
-        .replace('#include <common>', '#include <common>\nattribute float aObj; uniform vec2 uHome;')
-        .replace('#include <project_vertex>', '#include <project_vertex>\nif (abs(aObj - uHome.x) < .5 && uHome.y < .5) gl_Position = vec4(2., 2., 2., 1.);');
+        .replace('#include <common>', '#include <common>\nattribute float aObj; uniform vec2 uHome; uniform float uDay;')
+        .replace('#include <project_vertex>', '#include <project_vertex>\nif (uDay < .5 && abs(aObj - uHome.x) < .5 && uHome.y < .5) gl_Position = vec4(2., 2., 2., 1.);');
     };
     this.depth.customProgramCacheKey = () => 'clan-city-depth';
     this.solid = patchMaterial(new MeshLambertMaterial({ map: lib.palette, side: DoubleSide, shadowSide: DoubleSide }), 'city');
@@ -513,6 +519,8 @@ export class City {
   }
 
   update(state: GameState | null): void {
+    // Le jour, un toit ouvert à l'image arrête encore le soleil.
+    if (this.cap) this.cap.castShadow = U.uDay.value > 0.5;
     const lots = new Map<string, AssetId>();
     if (state) for (const id of BUSINESS_IDS) {
       const b = state.businesses[id];
@@ -664,10 +672,14 @@ export class City {
     });
     // Une voiture garée éteint ses lumières en partant : elles sont comptées à part.
     for (const p of this.parked) spots.push(...p.spots);
+    // La prison n'existe pas avant la V4 : le bassin reste vide.
+    const prison = V4_OPEN ? map.civics.find((c) => c.id === 'prison') : undefined, jail = prison && prisonOf(prison, this.homeRank.get('prison')!, new Merger(lib));
+    if (prison) for (const l of prisonLamps(prison)) spots.push(l);
     const fixed = (part: 'palette' | 'neon'): Piece[] => [
       ...lots.map((b): Piece => ({ geometry: null, shadow: true, reserve: this.lotReserve(b, part === 'neon') })),
       ...cars.map((m): Piece => ({ geometry: Merger.geometry(m[part]), shadow: true })),
       ...main.pieces(part, true), ...far.pieces(part, false),
+      ...(jail ? [{ geometry: Merger.geometry(jail[part]), shadow: true }] : []),
     ];
     this.lots = lots.map((building, piece) => ({ building, piece }));
     this.walls = ChunkMesh.build(fixed('palette'), this.solid);
@@ -681,7 +693,7 @@ export class City {
     }
     const cover = Merger.geometry(roofs.roof);
     if (cover) {
-      const mesh = new Mesh(cover, this.roofMaterial());
+      const mesh = this.cap = new Mesh(cover, this.roofMaterial());
       mesh.layers.enable(REFLECT_LAYER);
       this.group.add(mesh);
     }

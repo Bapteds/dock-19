@@ -17,6 +17,7 @@ import { stepMorale, stepTown, thinkGang } from './gang';
 import { alarm, listen, look, pending, receiveAlert } from './perception';
 import { followers, stepSquad } from './squad';
 import { thinkPolice } from './police';
+import { isLent, spareRescuers, stepScenes, thinkScene } from './scene';
 
 /** Conduits par un autre module : `npc`, puis en V4 `crime`, `justice` et `contracts`. */
 const LED_ELSEWHERE: ReadonlySet<AiRole> = new Set<AiRole>(['habitant', 'secours', 'gardien', 'detenu', 'cible']);
@@ -80,6 +81,7 @@ export function stepAi(ctx: SimContext): void {
     think(b, u);
   }
 
+  stepScenes(b);
   stepAside(b);
   spareBoss(b);
   stepSquad(ctx);
@@ -87,6 +89,7 @@ export function stepAi(ctx: SimContext): void {
 
   // Sans ordre, `combat` tire de sa propre initiative : un homme qui n'a rien vu doit attendre.
   for (const u of b.units) if (u.order === null && u.ai.mode !== 'combat') hold(b, u);
+  spareRescuers(b);
 }
 
 /** Ville : au calme et loin de l'équipe, on réfléchit deux fois moins. Un bruit ou une peur réveille aussitôt. */
@@ -101,6 +104,7 @@ function think(b: Brain, u: AiUnit): void {
   const { ai } = u;
   if (u.vehicleId !== null) {
     if (u.faction === 'police') thinkAboard(b, u);
+    else if (isLent(u)) thinkScene(b, u);
     return;
   }
   if (inFire(b, u.pos) && ai.memo.tache !== 'degage') {
@@ -118,6 +122,8 @@ function think(b: Brain, u: AiUnit): void {
     thinkFlee(b, u, knownThreats(b, u).map((t) => t.pos));
     return;
   }
+  // V4. Agent de `crime` le temps d'une perquisition.
+  if (isLent(u)) { thinkScene(b, u); return; }
   if (u.faction === 'civil') {
     if (ai.mode !== 'panique' && isStuck(u)) giveUp(b, u);
     else thinkCivil(b, u);

@@ -6,10 +6,11 @@ import { CITY, type CityData } from '../../data';
 import type { GameState, WeatherId } from '../types';
 import { clockOf } from './clock';
 
-type Curve = CityData['rhythm']['crowd'];
+export type Curve = CityData['rhythm']['crowd'];
 const { crowd: CROWD_HOURS, traffic: TRAFFIC_HOURS, rain: RAIN, sky: SKY, dayWeights: DAY_WEIGHTS } = CITY.rhythm;
 
-function read(curve: Curve, hour: number): number {
+/** Valeur d'une courbe à cette heure. Deux repères au moins. */
+export function read(curve: Curve, hour: number): number {
   // Heures écoulées depuis chaque repère : le plus récent est celui qui précède.
   let at = 0;
   const since = (i: number) => (hour - curve[i][0] + 24) % 24;
@@ -46,7 +47,7 @@ export function daylightOf(state: GameState): number {
   return clockOf(state.time.now).light * blendWeather(state, (id) => SKY[id]);
 }
 
-/** Chances du temps suivant à cette heure. Une balade de la V2 garde les siennes. */
+/** V3. Chances du temps suivant à cette heure. Une balade de la V2 garde les siennes. V4 : `climate.nextWeight`. */
 export function weatherWeight(state: GameState, id: WeatherId): number {
   const day = !clockOf(state.time.now).night && state.mission?.sortie?.player !== false;
   return CITY.weather.types[id].weight * (day ? DAY_WEIGHTS[id] : 1);

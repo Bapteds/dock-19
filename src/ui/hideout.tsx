@@ -1,13 +1,16 @@
 /** Gestion entre deux missions : ressources, conseils, ville, planque, jalons. */
 import type { ComponentChildren } from 'preact';
 import { businessIncome, businessUpgradeCost, garageRoom, isManAvailable, launderSources, manStats, maxMen, roomUpgradeCost, shopIncome, vehiclePrices } from '../core/economy';
-import { content, itemById, openRelays, rectCenter } from '../core/query';
+import { V4_OPEN, content, itemById, openRelays, rectCenter } from '../core/query';
 import { checkCommand } from '../core/sim';
 import {
   type BusinessId, type Command, type DistrictId, type GameState, type SiteId, type StoredVehicle, type Man, type MissionKind, type RoomId, type StreetId,
 } from '../core/types';
+import { garagePlaces } from '../core/property';
 import { bribeCost, isTargeted } from '../core/world';
 import { ACTIONS, BUSINESS, DISTRICTS, GANGS, HIDEOUT, MILESTONES, MISSIONS, PLAYER, SHOPS, STREETS, TRAFFIC, VEHICLES, type SquadData } from '../data';
+import { Affairs, affairAlerts, openAffairs } from './affairs';
+import { openCases } from './cases';
 import { Heat } from './combat';
 import { CarExtras, Estate, propertyName, startsFrom } from './estate';
 import { awayLeft, awayText, openSentence } from './hospital';
@@ -24,12 +27,16 @@ import { Amounts, Bar, Button, Plaque, Purses, RESOURCES, confirmModal, whyNot }
 import { Loadout, Men, Stock } from './people';
 import { canTake, nearby, siteName } from './places';
 import { inTrouble } from './remote';
+import { Prestige } from './prestige';
+import { jailed, openPrison } from './prison';
+import { DayLine } from './weather';
+import { caseTitle, closedNote } from './text-v4';
 import { managementKey, panels, store, useGame, useLocal, type PanelId } from './store';
 import { ACTION_GAINS, DIFFICULTY_MAX, MISSION_NAMES, REMOTE_NAMES, clock, dec, difficultyName, int, missionTitle, money, pct, squadSize, squadText, theStreet, unlockHint, unlockName, v3Open, wallet } from './text';
 
 const TABS: Record<PanelId, { name: string; icon: IconId }> = {
   ville: { name: 'Ville', icon: 'ville' }, planque: { name: 'Planque', icon: 'planque' }, hommes: { name: 'Hommes', icon: 'hommes' },
-  stock: { name: 'Stock', icon: 'stock' }, biens: { name: 'Biens', icon: 'cadenas' }, argent: { name: 'Argent', icon: 'argent' }, jalons: { name: 'Jalons', icon: 'jalons' },
+  stock: { name: 'Stock', icon: 'stock' }, biens: { name: 'Biens', icon: 'cadenas' }, argent: { name: 'Argent', icon: 'argent' }, jalons: { name: 'Jalons', icon: 'jalons' }, affaires: { name: 'Affaires', icon: 'affaires' },
 };
 const heistStreet = (): StreetId => store.api.map.heist.streetId;
 
@@ -40,7 +47,7 @@ export function Hideout() {
       <div class="voile" aria-hidden="true" />
       <Resources />
       <Todo />
-      <section class="hud-droite"><Police /></section>
+      <section class="hud-droite"><DayLine /><Police /></section>
       <nav class="onglets" aria-label="Gestion">
         {panels().map((id, i) => <Tab key={id} id={id} index={i} />)}
         <MapTab />
@@ -56,6 +63,7 @@ export function Hideout() {
           {panel === 'biens' && <Estate />}
           {panel === 'argent' && <Money />}
           {panel === 'jalons' && <Milestones />}
+          {panel === 'affaires' && V4_OPEN && <Affairs />}
         </aside>
       )}
     </>
@@ -80,8 +88,9 @@ const shown = () => content(store.api.map);
 function badge(s: GameState, id: PanelId): number {
   if (id === 'jalons') return shown().milestones.filter((m) => s.milestones[m].status === 'atteint').length;
   if (id === 'ville') return streetIds().filter((x) => s.streets[x].attack?.warned).length;
+  if (id === 'affaires') return affairAlerts(s);
   if (id === 'argent') return moneyAlert(s);
-  if (id === 'biens') return Object.values(s.estate.list).filter((p) => p.tenant?.complaintUntil || (p.candidate && !p.tenant)).length;
+  if (id === 'biens') return Object.values(s.estate.list).filter((p) => p.tenant?.complaintUntil || (p.candidate && !p.tenant) || (V4_OPEN && p.squat && p.squat.occupants > 0 && !p.squat.kept)).length;
   return 0;
 }
 /** La carte et les équipes dehors, au même rang que le reste. */
@@ -110,13 +119,13 @@ export const openStroll = (vehicleId: number | null = null): void => {
 };
 /** L'action la plus visible de la planque. Jamais pendant une préparation : Entrée y lance autre chose, ou rien. */
 function GoOut() {
-  const s = useGame((x) => `${x.player.status.kind}${Math.ceil(awayLeft(x) ?? -1)}`);
+  const s = useGame((x) => `${x.player.status.kind}${Math.ceil(awayLeft(x) ?? -1)}${jailed(x) !== null}`);
   const { prep } = useLocal((l) => l.prep !== null);
   if (prep) return null;
   const away = awayText(s);
   return (
-    <button type="button" class={`sortir ${away ? 'attend' : ''}`} onClick={() => (s.player.status.kind === 'arrete' ? openSentence() : openStroll())}>
-      <b>Sortir en ville<kbd>Entrée</kbd></b>{away && <small>{away}</small>}
+    <button type="button" class={`sortir ${away ? 'attend' : ''}`} onClick={() => (s.player.status.kind === 'arrete' ? openSentence() : jailed(s) ? openPrison() : openStroll())}>
+      <b>{jailed(s) ? 'La prison' : 'Sortir en ville'}<kbd>Entrée</kbd></b>{away && <small>{away}</small>}
     </button>
   );
 }
@@ -178,7 +187,7 @@ function tips(s: GameState): Tip[] {
     out.push({ id: 'recolte', text: 'Récolter les business', detail: `${money(total)} en attente`, key: 'R', go: () => { store.sound('valide'); store.dispatch({ type: 'collect', businessId: null }); } });
   }
   const recruit = s.recruits.find((r) => !checkCommand(s, { type: 'recruit', manId: r.man.id }));
-  if (recruit) out.push({ id: 'recrue', text: 'Recruter un homme', detail: `Dès ${money(Math.min(...s.recruits.map((r) => r.cost.money)))}`, go: show('hommes') });
+  if (recruit) out.push({ id: 'recrue', text: 'Recruter un homme', detail: s.recruits.some((r) => !r.cost.money) ? 'L\'un d\'eux ne demande rien' : `Dès ${money(Math.min(...s.recruits.map((r) => r.cost.money)))}`, go: show('hommes') });
   const lot = streetIds().find((x) => shown().businesses.some((b) => !checkCommand(s, { type: 'build_business', businessId: b, streetId: x })));
   if (lot) out.push({ id: 'local', text: 'Ouvrir un business', detail: STREETS[lot].name, go: show('ville') });
   if (!s.men.length) { if (!recruit) out.push({ id: 'seul', text: 'Refaire une équipe', detail: 'Gagne d\'abord de quoi recruter', go: show('hommes') }); }
@@ -202,6 +211,12 @@ function tips(s: GameState): Tip[] {
   }
   if (s.unlocks.includes('blanchiment') && s.finance.dirty >= 100 && !Object.keys(s.finance.launder).length && launderSources(s).length) out.unshift({ id: 'blanchir', text: 'Blanchir ton argent', detail: `${money(s.finance.dirty)} d'argent sale dort ici`, go: show('argent') });
   if (s.finance.stage !== 'calme') out.unshift({ id: 'fisc', text: 'Le fisc s\'intéresse à toi', detail: 'Baisse les sommes, ou prends un avocat', go: show('argent') });
+  if (V4_OPEN) {
+    if (s.crime.stain) out.unshift({ id: 'laver', text: 'Laver tes vêtements', detail: 'Ils sont tachés : on te remarque, et c\'est une preuve', go: () => { store.sound('valide'); store.dispatch({ type: 'wash_clothes' }); } });
+    const offer = s.contracts.list.find((c) => c.status === 'propose'), hunted = openCases(s).find((c) => c.progress >= 50);
+    if (offer) out.unshift({ id: 'contrat', text: 'Répondre à un contrat', detail: offer.title, go: () => openAffairs('contrats', { contractId: offer.id }) });
+    if (hunted) out.unshift({ id: 'dossier', text: 'Étouffer une enquête', detail: `${caseTitle(hunted)}, ${Math.round(hunted.progress)} %`, go: () => openAffairs('dossiers', { caseId: hunted.id }) });
+  }
   const room = shown().rooms.find((r) => !checkCommand(s, { type: 'upgrade_room', roomId: r }));
   if (room) out.push({ id: 'piece', text: s.rooms[room].level ? `Améliorer : ${HIDEOUT.rooms[room].name.toLowerCase()}` : `Construire : ${HIDEOUT.rooms[room].name.toLowerCase()}`, detail: HIDEOUT.rooms[room].description, go: show('planque') });
   const urgent = streetIds().some((x) => s.streets[x].attack?.warned);
@@ -266,7 +281,7 @@ function City() {
           <Place id="epicerie" />
           <header><Plaque>Épicerie de nuit</Plaque><Difficulty value={1} /></header>
           <div class="cote"><p class="doux">La caisse suffit. Le coffre donne toujours un objet.</p>
-            <Button onClick={() => openPrep('braquage', heistStreet())} why={wait > 0 ? `L'épicier se méfie encore ${clock(wait)}` : null}>Préparer le braquage</Button></div>
+            <Button onClick={() => openPrep('braquage', heistStreet())} why={wait > 0 ? `L'épicier se méfie encore ${clock(wait)}` : closedNote(s, store.api.map.heist.buildingId)}>Préparer le braquage</Button></div>
         </article>}
         {[...def.streetIds].sort((a, b) => STREETS[a].difficulty - STREETS[b].difficulty).map((id) => <Street key={id} s={s} id={id} />)}
         {store.api.map.sites.filter((x) => STREETS[x.streetId].district === def.id).map((x) => <SiteCard key={x.id} s={s} id={x.id} />)}
@@ -519,7 +534,7 @@ function Prep() {
         {crowd > chosen.length * 2 && chosen.length > 0 && <p class="moins">{chosen.length} contre {crowd} : reste à couvert et contourne.</p>}
         <Button kind="plein" command={command} why={away ?? whyNot(s, command, {
           unlock: kind === 'prise' ? (s.unlocks.includes(streetId) ? 'prise_rue' : streetId) : undefined,
-          say: { pas_encore_disponible: kind === 'braquage' ? `L'épicier se méfie encore ${clock(s.heist.availableAt - s.time.now)}` : 'Aucun assaut annoncé' },
+          say: { pas_encore_disponible: kind === 'braquage' ? s.heist.availableAt <= s.time.now && closedNote(s, store.api.map.heist.buildingId) || `L'épicier se méfie encore ${clock(s.heist.availableAt - s.time.now)}` : 'Aucun assaut annoncé' },
         })} shortcut={stroll ? 'Entrée' : undefined}>{stroll ? 'Sortir en ville' : kind === 'defense' ? 'Défendre la rue' : kind === 'prise' ? 'Attaquer la rue' : 'Lancer le braquage'}</Button>
       </footer>
     </>
@@ -555,12 +570,13 @@ function Rooms() {
   const s = useGame(managementKey);
   const { rooms } = useLocal((l) => l.rooms);
   const hasGarage = s.unlocks.includes('garage_planque') || s.garage.length > 0;
+  const parked = garagePlaces(s).find((x) => x.place === 'planque') ?? { used: 0, total: 0 };
   return (
     <>
       <PanelHead title="La planque" />
       <nav class="quartiers" aria-label="Partie de la planque">
         <button type="button" aria-pressed={rooms === 'pieces'} onClick={() => { store.sound('clic'); store.set({ rooms: 'pieces' }); }}><b>Pièces</b><small>{shown().rooms.filter((r) => s.rooms[r].level > 0).length} sur {shown().rooms.length}</small></button>
-        <button type="button" aria-pressed={rooms === 'garage'} onClick={() => { store.sound('clic'); store.set({ rooms: 'garage' }); }}><b>Garage</b><small>{hasGarage ? `${s.garage.length} voiture${s.garage.length > 1 ? 's' : ''} sur ${TRAFFIC.garage.size}` : 'Fermé'}</small></button>
+        <button type="button" aria-pressed={rooms === 'garage'} onClick={() => { store.sound('clic'); store.set({ rooms: 'garage' }); }}><b>Garage</b><small>{hasGarage ? `${parked.used} voiture${parked.used > 1 ? 's' : ''} sur ${parked.total}` : 'Fermé'}</small></button>
       </nav>
       {rooms === 'garage' ? <Garage s={s} open={hasGarage} /> : <div class="defile">
         {shown().rooms.map((id) => {
@@ -636,10 +652,14 @@ function Milestones() {
   const rank = { atteint: 0, en_cours: 1, recu: 2 };
   const list = [...shown().milestones].sort((a, b) => rank[s.milestones[a].status] - rank[s.milestones[b].status]);
   const done = shown().milestones.filter((id) => s.milestones[id].status === 'recu').length;
+  const { goals } = useLocal((l) => l.goals), tab = (id: typeof goals, name: string) => <button type="button" aria-pressed={goals === id} onClick={() => { store.sound('clic'); store.set({ goals: id }); }}>{name}</button>;
+  const tabs = V4_OPEN && <nav class="sous-onglets" aria-label="Jalons">{tab('jalons', 'Jalons')}{tab('prestige', 'Prestige')}</nav>;
+  if (V4_OPEN && goals === 'prestige') return <><PanelHead title="Prestige" /><div class="defile" key="prestige">{tabs}<Prestige s={s} /></div></>;
   return (
     <>
       <PanelHead title={<>Jalons <span class="chiffre doux">{done}/{shown().milestones.length}</span></>} />
       <div class="defile">
+        {tabs}
         {list.map((id) => {
           const m = MILESTONES[id];
           const { status } = s.milestones[id];

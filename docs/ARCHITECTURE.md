@@ -128,7 +128,7 @@ touches, souris -> ui -> player_intent (quand il change) -> sim : player.intent 
 ## Ville vivante (V4)
 Travail par agent : `docs/V4-CONSIGNES.md`. Types : `src/core/types-v4.ts`, importés depuis `types.ts`. Durées : en secondes de `time.now`, sauf les horaires, en heures de `clockOf`.
 
-`V4_OPEN` (`query.ts`) ferme tout sauf la carte : pas d'étape, commandes `verrouille`, jalons cachés, aucun tirage. Un module qui ajoute un tirage ou un effet de la V4 dans un ancien fichier le met derrière `V4_OPEN`. Essai : `npm run dev`, puis `/?v4`.
+`V4_OPEN` (`query.ts`) vaut `true` depuis la vague 3 : la ville vivante est ouverte à toutes les parties. `openV4(false)` redonne les règles de la V3, pour les outils de comparaison seulement. Un tirage ou un effet de la V4 ajouté dans un ancien fichier reste derrière `V4_OPEN`.
 
 ### Carte et navigation
 - `map.ways` : 13 voies nommées. `map.entrances` : portes de chaque bâtiment, la principale a l'identifiant du bâtiment, les autres `<bâtiment>:<n>`. Conteneurs, grues et bateau n'en ont pas. `map.civics` : lieux publics.
@@ -141,6 +141,7 @@ Travail par agent : `docs/V4-CONSIGNES.md`. Types : `src/core/types-v4.ts`, impo
 - Fonctions pures : `npc.everyone`, `personOf`, `linksOf`, `scheduleOf`, `whereIs`, `peopleNear`, `moodOf`, `isOpen`. `state.people.list` ne contient que ceux qui ont changé.
 - Identifiants : les habitants de la V3 gardent `<maison>:<rang>`. Les autres : `<bâtiment>/<logement>:<rang>`, plus `~<génération>` pour un remplaçant.
 - Dans la scène : `Walker.personId`, puis unité par `crowd.promote` comme les autres passants.
+- `npc.warmPeople(state)` calcule les 400 journées d'avance. `app/game.ts` l'appelle au début et au chargement d'une partie, pour éviter un à-coup en jeu.
 
 ### Crimes et enquêtes
 ```
@@ -150,13 +151,16 @@ acte -> crime.stepCrime ouvre un CaseFile (cache) -> étapes de découverte -> s
 - `stepCrime` lit lui-même `ctx.events` : personne n'a à déclarer un meurtre ou un vol joué normalement. `openCase` sert aux crimes mis en scène par un autre module (contrat, vengeance).
 - Un crime, une punition : `heatPaid` devient vrai au premier `heat_changed` causé par ce crime. Ensuite, ni `world/police.ts` ni `crime` n'ajoutent de recherche pour lui. Un corps avec dossier est trouvé par `crime`, plus par `npc/bodies.ts`.
 - Loin du joueur, dossier et secours sont des heures. Près de lui, un habitant, un véhicule et des unités `ai.role === 'secours'` jouent l'étape.
+- Véhicules de service (`traffic/calls.ts`) : l'épave portée est à la hauteur `memo.hauteur`, `memo.remorque` désigne son camion ; elle n'est plus un obstacle. Un véhicule qui doit repartir et reste bloqué plus de 40 s disparaît, avec son équipe, dès que le joueur ne les voit plus.
+- Ruban de police : les passants font demi-tour devant une scène de crime (`crowd/common.ts`, `underTape`).
 
 ### Lieux publics
 - `world.civicLayout(id)` : plan pur, jamais sauvegardé. `world.enterCivic` ouvre une sortie du personnage avec `sortie.civic` ; la grille se creuse par `geometry.overrides`, comme une maison. `query.civicOf(state)` : le lieu en cours. `sim` n'appelle alors ni `stepTraffic` ni `stepCrowd`.
 - Procès : `player.status` reste `arrete`, donc la simulation est arrêtée ; seules les commandes agissent. Prison : `status` `prison`, la simulation tourne.
+- « Passer la peine » : tant que `justice.serveTimeLeft(state) > 0`, `sim.update` joue `JUSTICE.prison.serve.steps` pas ordinaires par appel. Rien n'est sauté : paie, équipes et enquêtes suivent leur cours.
 
 ### Changer de ville
-`leave_city` : `economy` vérifie, `sim` crée une partie neuve, `economy.carryOver` y écrit ce qui est gardé, puis tout le contenu de `state` est remplacé. L'objet `state` reste le même. Rendu, interface et son vident leurs caches sur `city_left`.
+`leave_city` : `economy` vérifie, `sim` crée une partie neuve, `economy.carryOver` y écrit ce qui est gardé, puis tout le contenu de `state` est remplacé. L'objet `state` reste le même. Rendu, interface et son vident leurs caches sur `city_left`, et `app/game.ts` sauvegarde aussitôt.
 
 ## Ordre d'un pas (`src/core/sim.ts`)
 1. `prevPos`, `prevHeading` copiés (unités, véhicules, passants), `tick` et `now` avancés.

@@ -1,7 +1,9 @@
 /** Jauge de recherche et arrivées de la police. */
-import { AI, MISSIONS, NPC, POLICE } from '../../data';
-import { clamp, isActive, streetAt, unitById } from '../query';
-import type { EventOf, GameEvent, MissionState, PoliceState, SimContext, Vec2 } from '../types';
+import { AI, CRIME, JUSTICE, MISSIONS, NPC, POLICE } from '../../data';
+import { caseOfBody } from '../crime';
+import { isOpen, lastAct, sceneOf } from '../crime/common';
+import { V4_OPEN, clamp, distance, isActive, streetAt, unitById } from '../query';
+import type { CaseFile, EventOf, GameEvent, MissionState, PoliceState, SimContext, Vec2 } from '../types';
 import { aboard, countPatrol, isOurs, isPatrol, noteRaids, sendCars, stepRoadblocks } from './patrol';
 import { addProp, spawnGroup, squadList } from './spawn';
 
@@ -76,13 +78,36 @@ function victimHeat(ctx: SimContext, mission: MissionState, e: EventOf<'unit_dow
     : e.faction === 'police' ? POLICE.heat.policeDeath : POLICE.heat.civilianDeath;
 }
 
+/** V4. L'affaire dont parle un témoin placé là : proche et la plus récente, comme `crime` la choisit (`told`). null : aucune, ou V4 fermée. */
+function caseToldAt({ state, map }: SimContext, at: Vec2): CaseFile | null {
+  if (!V4_OPEN) return null;
+  const { witnessTime, witnessRange } = CRIME.cases;
+  return state.crime.cases.filter((c) => isOpen(c) && state.time.now - lastAct(c) <= witnessTime
+    && Math.min(distance(c.pos, at), distance(sceneOf(map, c), at)) <= witnessRange).sort((a, b) => lastAct(b) - lastAct(a))[0] ?? null;
+}
+/** V4. Recherche d'un appel passé de là : 0 si ce crime a déjà fait monter la jauge. La patrouille, elle, part quand même (`callPatrol`). */
+export function callHeat(ctx: SimContext, at: Vec2, heat: number): number {
+  return caseToldAt(ctx, at)?.heatPaid ? 0 : heat;
+}
+
 /** `events` : ce que combat et ai ont produit pendant ce pas. */
 export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
   const { state } = ctx;
   const mission = state.mission;
   const police = state.police;
+  // V4. Au tribunal ou en prison, la rue n'existe pas : ce qui s'y passe appartient à `justice`.
+  const inside = !!mission?.sortie?.civic;
+  /** Affaires dont un témoin vient de parler dans ce même pas : `crime` ne les marque payées qu'après. */
+  const told = new Set<CaseFile>();
+  const seen = (at: Vec2, heat: number): number => {
+    const file = caseToldAt(ctx, at);
+    if (!file?.byPlayer) return heat;
+    if (file.heatPaid || told.has(file)) return 0;
+    told.add(file);
+    return heat;
+  };
   let shots = 0, deaths = 0, witnesses = 0, thefts = 0, crashes = 0, robbery = 0;
-  if (mission) {
+  if (mission && !inside) {
     for (const e of events) {
       if (e.type === 'shot') {
         if (e.faction !== 'equipe') continue;
@@ -91,9 +116,9 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
       } else if (e.type === 'unit_down' || e.type === 'unit_died') {
         deaths += victimHeat(ctx, mission, e);
       } else if (e.type === 'witness_reported') {
-        witnesses += POLICE.heat.witness;
+        witnesses += seen(e.pos, POLICE.heat.witness);
       } else if (e.type === 'crowd_reported') {
-        witnesses += POLICE.heat.crowdReport;
+        witnesses += seen(e.pos, POLICE.heat.crowdReport);
       } else if (e.type === 'vehicle_boarded') {
         // Une seule fois par voiture, même si toute l'équipe y monte.
         if (e.stolen && isOurs(ctx, e.unitId) && once(mission, `vol_${e.vehicleId}`)) thefts += e.seen ? POLICE.heat.carTheftSeen : POLICE.heat.carTheft;
@@ -119,14 +144,15 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
   if (robbery) addHeat(ctx, robbery, 'mission');
 
   for (const e of events) if (e.type === 'body_found') bodyHeat(ctx, e);
+  if (V4_OPEN) manhunt(ctx);
 
-  if (mission?.sortie) noteRaids(ctx, mission);
+  if (mission?.sortie && !inside) noteRaids(ctx, mission);
   // Négatif : la recherche tient encore ce temps-là, même s'il est vu puis perdu de vue. Voir `bodyHeat`.
   police.unseenFor = mission && seenByPolice(ctx, mission) && police.unseenFor >= 0 ? 0 : police.unseenFor + ctx.dt;
   // Une patrouille en route ne fait pas demi-tour : la jauge ne baisse qu'après son passage.
   const coming = typeof mission?.memo.police_a === 'number';
   if (police.heat > 0 && !coming && police.unseenFor >= POLICE.decay.unseenDelay) {
-    const rate = !mission ? POLICE.decay.perSecondHideout
+    const rate = !mission || inside ? POLICE.decay.perSecondHideout
       : mission.kind === 'sortie' ? MISSIONS.sortie.heatDecay : POLICE.decay.perSecondMission;
     // Au volant et hors de vue, on sème la police plus vite.
     const fled = mission?.sortie && aboard(ctx, mission).all ? POLICE.pursuit.unseenDecayMult : 1;
@@ -138,11 +164,24 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
 function bodyHeat(ctx: SimContext, e: EventOf<'body_found'>): void {
   // Tué par la police, le gang ou un civil : ce n'est pas lui qu'on cherche.
   if (e.byOther) return;
+  // V4. Un dossier est ouvert : c'est l'enquête qui le punira, pas la recherche. Jamais deux fois pour le même crime.
+  if (V4_OPEN && caseOfBody(ctx.state, e.bodyId)) return;
   const { mission, police } = ctx.state, { heat, heatPlayer, heatHoldMinutes } = NPC.bodies;
   addHeat(ctx, e.byPlayer ? heatPlayer : heat, 'corps');
   police.unseenFor = Math.min(police.unseenFor, -heatHoldMinutes * 60);
   // La patrouille va d'abord voir le corps.
   if (mission?.sortie) Object.assign(mission.memo, { appel_x: e.pos.x, appel_z: e.pos.z });
+}
+
+/** V4. Secours attaqués, ou évasion : toute la ville le cherche. `crime` et `justice` passent après `world` : événements du pas d'avant. */
+function manhunt(ctx: SimContext): void {
+  for (const e of ctx.lastEvents) {
+    const cause = e.type === 'emergency_attacked' ? 'secours' : e.type === 'prison_changed' && e.what === 'evasion' ? 'evasion' : null;
+    if (!cause) continue;
+    addHeat(ctx, cause === 'secours' ? CRIME.emergency.attackHeat : JUSTICE.prison.escape.heat, cause);
+    // La baisse repart de zéro, même s'il se cachait déjà depuis un moment.
+    ctx.state.police.unseenFor = Math.min(0, ctx.state.police.unseenFor);
+  }
 }
 
 function once(mission: MissionState, key: string): boolean {

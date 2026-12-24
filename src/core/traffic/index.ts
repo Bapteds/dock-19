@@ -4,7 +4,7 @@
  * Contrat complet : docs/ARCHITECTURE.md, « Circulation ».
  *
  * `flow` : civils sur les voies. `drive` : clavier et clic. `plan` : chemins. `boarding` : monter, descendre.
- * `damage` : chocs, feu, explosion, personnes renversées. `common` : formes et collisions.
+ * `calls` : V4, secours et voitures de contrat, sur les mêmes voies. `damage` : chocs, feu, explosion, personnes renversées. `common` : formes et collisions.
  */
 import { warmPaths } from './plan';
 import { TRAFFIC, VEHICLES } from '../../data';
@@ -14,8 +14,9 @@ import type {
   EntityId, GameState, MissionState, Order, Pose, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
   Vec2, Vehicle, VehicleId,
 } from '../types';
+import { stepCalls, stepTowed } from './calls';
 import { checkBoard, makeVehicle, park, seat, sit, stepExits, takeWheel } from './boarding';
-import { driverOf, hasCrew, isBought, isParked, outOfOrder, shapeOf, spillTrunk, unitIn, vm } from './common';
+import { driverOf, hasCrew, isBought, isCalled, isParked, outOfOrder, shapeOf, spillTrunk, unitIn, vm } from './common';
 import { runOver, smash, stepBurning } from './damage';
 import { clearDrive, readOrder, stepDriven } from './drive';
 import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
@@ -25,7 +26,7 @@ export { damageVehicle } from './damage';
 export { byWheel, emptyVehicle, execBoard, pullOut } from './boarding';
 export { bodyDistance } from './common';
 /** V4. Secours et voitures d'un contrat. */
-export { callVehicle, dismissVehicle, type VehicleCall } from './calls';
+export { callPlace, callStatus, callVehicle, dismissVehicle, type VehicleCall } from './calls';
 
 export function newTraffic(): TrafficState {
   return { vehicles: [], takenObjects: [], gridVersion: 0, memo: {} };
@@ -55,6 +56,7 @@ export function stepTraffic(ctx: SimContext): void {
   seats(m, traffic.vehicles);
   scare(ctx);
   stepPopulation(ctx, m);
+  stepCalls(ctx, m);
   for (const v of traffic.vehicles) {
     // Un équipage qui suivait les voies reçoit un but : le conducteur prend la main.
     if ((v.mode !== 'circule' && v.mode !== 'fuite') || driverOf(ctx, v)?.order?.type !== 'conduire') continue;
@@ -63,6 +65,7 @@ export function stepTraffic(ctx: SimContext): void {
     v.route = [];
   }
   stepFlow(ctx, m);
+  stepTowed(ctx);
   for (const v of [...traffic.vehicles]) {
     stepBurning(ctx, v);
     if (v.mode === 'conduit') drive(ctx, m, v);
@@ -127,7 +130,8 @@ function crew(ctx: SimContext, m: MissionState, v: Vehicle): void {
       if (u && isActive(u) && (!u.order || !exits(u.order))) u.order = { type: 'descendre' };
     }
   }
-  if (v.mode === 'conduit' || v.speed === 0) stepExits(ctx, m, v);
+  // V4. Appelé, il ne lâche personne à un feu rouge : on descend une fois garé.
+  if ((v.mode === 'conduit' || v.speed === 0) && !(isCalled(v) && onRails(v))) stepExits(ctx, m, v);
   if (!hasCrew(v)) {
     if (!isParked(v) && Math.abs(v.speed) <= TRAFFIC.drive.exitMaxSpeed) park(ctx, v, 'gare');
     return;

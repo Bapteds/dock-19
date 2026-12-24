@@ -7,8 +7,10 @@ import { ACTIONS, ASSETS, BUSINESS, CITY, MISSIONS, POLICE, SHOPS, STREETS } fro
 import { homeStop, moveTo, riding } from './cars';
 import type { IconId } from './icons';
 import { activeTeam, selected, selectAll, team } from './orders';
+import { currentDistrict } from './map';
 import { store } from './store';
 import { clock, money } from './text';
+import { closedNote } from './text-v4';
 import { BUSINESS_IDS, type BusinessId, type ShopId, type SiteId, type StreetEvent, type StreetEventId, type StreetId } from '../core/types';
 
 /** Secondes de jeu où un lieu quitté reste affiché : à la limite, ses boutons ne clignotent pas. */
@@ -82,12 +84,15 @@ export function nearby(state: GameState): Nearby {
   return value;
 }
 
+/** L'épicerie, premier coup conseillé, peut se braquer maintenant. */
+export const firstJob = (s: GameState): boolean =>
+  s.heist.done === 0 && currentDistrict(s) === 'banlieue' && s.heist.availableAt <= s.time.now && !closedNote(s, store.api.map.heist.buildingId);
 /** Débuts : le prochain lieu utile garde une flèche, jusqu'au premier braquage puis jusqu'à la première rue. */
 export function firstSteps(s: GameState, m: MissionState): Place | null {
   if (!strolling(m) || m.stage !== 'approche' || s.stats.rues_prises > 0) return null;
   const { all, main } = nearby(s);
   const heist = s.heist.done === 0;
-  if (heist ? s.heist.availableAt > s.time.now : m.loot.money >= 1 || !canTake(s, 'rue_acacias')) return null;
+  if (heist ? s.heist.availableAt > s.time.now || closedNote(s, store.api.map.heist.buildingId) : m.loot.money >= 1 || !canTake(s, 'rue_acacias')) return null;
   const place = all.find((p) => (heist ? p.kind === 'epicerie' : p.kind === 'rue' && p.streetId === 'rue_acacias'));
   return place && (!main || keyOf(main) !== keyOf(place)) ? place : null;
 }
@@ -156,7 +161,7 @@ export function placeLabel(s: GameState, p: Place): PlaceLabel {
     case 'planque': return { name: 'Planque', note: '', icon: 'planque', tone: 'equipe', height: 3 };
     case 'epicerie': {
       const wait = s.heist.availableAt - s.time.now;
-      return { name: 'Épicerie', note: wait > 0 ? clock(wait) : '', icon: 'argent', tone: '', height: 3.4 };
+      return { name: 'Épicerie', note: wait > 0 ? clock(wait) : closedNote(s, store.api.map.heist.buildingId) ? 'fermé' : '', icon: 'argent', tone: '', height: 3.4 };
     }
     case 'local': {
       const id = businessIn(s, p.streetId);
@@ -182,7 +187,7 @@ export function placeLabel(s: GameState, p: Place): PlaceLabel {
     case 'commerce': {
       const { status, callUntil } = s.shops[p.ref as ShopId];
       return {
-        name: SHOPS[p.ref as ShopId].name, note: callUntil !== null ? clock(callUntil - s.time.now) : '',
+        name: SHOPS[p.ref as ShopId].name, note: callUntil !== null ? clock(callUntil - s.time.now) : closedNote(s, store.api.map.shops.find((x) => x.id === p.ref)!.buildingId) ? 'fermé' : '',
         icon: callUntil !== null ? 'alerte' : 'argent', tone: callUntil !== null ? 'gang' : status === 'protege' ? 'equipe' : '', height: 3.4,
       };
     }

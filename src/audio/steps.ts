@@ -28,10 +28,14 @@ const RESIDENT_REACH = 3;
 /** Un peu plus que l'écart entre deux pas annoncés (`npc/mind.ts`). */
 const TOLD_FOR = 0.65;
 
+/** V4. Sous ce niveau d'eau, une semelle ne chasse plus rien. */
+const DRY_BELOW = 0.35;
+
 type Gait = 'accroupi' | 'marche' | 'course';
 /** Niveau du personnage : c'est l'allure de `player.json`, `noise`, rendue à l'oreille. Mesuré, voir le contrôle hors ligne. */
 const PLAYER_GAIN: Record<Gait, number> = { accroupi: 1.3, marche: 1.6, course: 2.4 };
-const SOUND: Record<'rue' | 'maison', Record<Gait, SoundId>> = {
+const SOUND: Record<'rue' | 'sec' | 'maison', Record<Gait, SoundId>> = {
+  sec: { accroupi: 'pas_discret', marche: 'pas_sec', course: 'pas_sec_course' },
   rue: { accroupi: 'pas_discret', marche: 'pas', course: 'pas_course' },
   maison: { accroupi: 'pas_discret', marche: 'pas_maison', course: 'pas_maison_course' },
 };
@@ -57,6 +61,8 @@ export class Steps {
   /** Habitants dont la simulation annonce chaque pas : jusqu'à quand se fier à elle plutôt qu'à la foulée. */
   private readonly told = new Map<EntityId, number>();
 
+  private wet = 1;
+
   constructor(private readonly engine: Engine, private readonly space: Space) {}
 
   reset(): void {
@@ -64,8 +70,9 @@ export class Steps {
     this.told.clear();
   }
 
-  /** `gameDt` nul en pause. `battle` de 0 à 1 : les pas s'effacent sous la fusillade. */
-  update(gameDt: number, frame: Frame, battle: number): void {
+  /** `gameDt` nul en pause. `battle` de 0 à 1 : les pas s'effacent sous la fusillade. `wet` de 0 à 1 : eau au sol. */
+  update(gameDt: number, frame: Frame, battle: number, wet: number): void {
+    this.wet = wet;
     const { state } = frame;
     const { mission } = state;
     if (state.phase !== 'mission' || !mission || gameDt <= 0) return;
@@ -124,7 +131,9 @@ export class Steps {
     }
     const dry = inRect(pos, map.hideout.interior) || inRect(pos, map.heist.interior);
     const gain = !mine ? 0.9 : isPlayer(unit) ? PLAYER_GAIN[gait] : rank === 0 ? 1 : 0.65;
-    this.engine.play(SOUND[home ? 'maison' : 'rue'][gait], {
+    // En séchant, il reste des flaques : un pas sur deux, puis sur dix.
+    const splash = this.wet >= 1 || Math.random() < (this.wet - DRY_BELOW) / (1 - DRY_BELOW) + 0.05 * Math.sign(this.wet);
+    this.engine.play(SOUND[home ? 'maison' : splash ? 'rue' : 'sec'][gait], {
       at,
       gain: gain * (1 - 0.6 * battle),
       // Chacun son poids ; sur un sol sec, il ne reste que le talon.

@@ -1,50 +1,94 @@
 /**
- * V4. Commissariat, tribunal, prison. Propriétaire : dev-monde.
- *
- * Joués dans la grille, à leur vraie place, comme les maisons de la V3. Commissariat et tribunal partagent un immeuble existant,
- * porte décalée le long de la façade (comme l'hôpital). La prison est posée sur le bassin du port, face au quai : ses cases sont
- * de l'eau tant qu'elle n'est pas jouée, donc rien ne change pour la V3, et aucun bâtiment n'est à modéliser. Rendu : murs en code.
+ * V4. Entrer au commissariat, au tribunal ou en prison, en sortir, et l'état des portes des maisons. Propriétaire : dev-monde.
+ * Lieux et plans : `civicplan.ts`. Contrat d'une scène : une sortie du personnage seul, `sortie.civic` posé. Le reste de `world`
+ * se tait (`stepMission`, recherche, rues, commerces, foule, maisons) : ce qui s'y passe appartient à `justice`.
  */
-import { CIVICS } from '../../data';
-import { rectCenter } from '../query';
-import { CIVIC_IDS, type CellRect, type CivicDef, type CivicId, type CivicLayout, type DoorState, type GameState, type MapDef, type SimContext, type StreetId } from '../types';
+import { createUnit } from '../combat';
+import { manStats, settleMission } from '../economy';
+import { settlePlayer } from '../player';
+import { V4_OPEN } from '../query';
+import type { CivicId, MissionState, SimContext } from '../types';
+import { civicDef, civicSpot } from './civicplan';
+import { endOuting, extract } from './missions';
+import { populate } from './population';
+import { newSortie } from './sortie';
+import { spawnTeam } from './spawn';
 
-const PLACES: Record<CivicId, { buildingId: string | null; streetId: StreetId; rect: CellRect | null; aside: number }> = {
-  commissariat: { buildingId: 'facade_1', streetId: 'boulevard_lumiere', rect: null, aside: 4 },
-  tribunal: { buildingId: 'tour_a_0', streetId: 'boulevard_lumiere', rect: null, aside: 4 },
-  // Entre le bout de l'avenue de l'Ouest et celui de l'avenue Centrale. Le rang 172 est le bord du quai.
-  prison: { buildingId: null, streetId: 'quai_brumes', rect: { cx: 56, cz: 172, w: 36, d: 17 }, aside: 0 },
-};
+export { civicLayout } from './civicplan';
+export { doorState } from './home/doors';
 
-/** Commissariat et tribunal ont leur façade au sud (rot 0) ; la porte de la prison est au nord, côté quai. */
-export function buildCivics(map: MapDef): CivicDef[] {
-  return CIVIC_IDS.map((id) => {
-    const { buildingId, streetId, rect: water, aside } = PLACES[id];
-    const rect = water ?? map.buildings.find((b) => b.id === buildingId)!.rect;
-    const cx = Math.floor(rectCenter(rect).x) + aside, cz = water ? rect.cz : rect.cz + rect.d - 1;
-    return {
-      id, name: CIVICS[id].name, buildingId, streetId, rect: { ...rect },
-      interior: { cx: rect.cx + 1, cz: rect.cz + 1, w: rect.w - 2, d: rect.d - 2 },
-      door: { cx, cz }, doorOutside: { x: cx + 0.5, z: water ? cz - 1.5 : cz + 2 },
-    };
-  });
-}
-
-/** Plan du lieu : pur, calculé une fois. Stub : vide. */
-export function civicLayout(civicId: CivicId): CivicLayout {
-  return { civicId, rooms: [], walls: [], doors: [], furniture: [], spots: [] };
-}
 /**
  * Fait jouer une scène dans ce lieu : crée une sortie du personnage seul (`sortie.civic`), sa grille ouverte, sans foule, sans
- * circulation, sans recherche. Faux si ce n'est pas possible. Pour `justice` seulement.
+ * circulation, sans recherche. Faux si ce n'est pas possible : V4 fermée, bilan à l'écran, mission du menu. Pour `justice` seulement.
+ *
+ * Il est à la place `joueur`, sans arme. `justice` crée les autres par `world.spawnEnemy` aux places de `civicLayout` ; ne pas
+ * demander `roomFor`, qui rend 0 ici pour que personne d'autre n'entre. Une sortie en ville se finit d'abord, règlement compris ;
+ * une autre scène est remplacée. Passe en phase `mission`, événement compris : `sim` n'a rien à faire. Personne n'y finit la
+ * sortie, même à terre : seulement `leaveCivic`.
  */
-export function enterCivic(_ctx: SimContext, _civicId: CivicId): boolean {
-  return false;
+export function enterCivic(ctx: SimContext, civicId: CivicId): boolean {
+  const { state } = ctx, before = state.mission;
+  if (!V4_OPEN || state.phase === 'bilan' || (before && !before.sortie?.player)) return false;
+  if (before?.sortie?.civic) closeScene(ctx, before);
+  else if (before) {
+    if (!before.outcome) {
+      // Arrêté, ce qu'il a sur lui est saisi. Libre, il rentre d'abord.
+      if (state.player.status.kind === 'libre') extract(ctx);
+      else endOuting(ctx);
+    }
+    settlePlayer(ctx);
+    settleMission(ctx);
+    state.mission = state.report = null;
+  }
+  const { rect, streetId } = civicDef(civicId), at = civicSpot(civicId, 'joueur'), exit = civicSpot(civicId, 'sortie').pos;
+  const mission = newSortie(ctx, streetId, exit, { cx: Math.floor(exit.x), cz: Math.floor(exit.z), w: 1, d: 1 }, true);
+  mission.sortie!.civic = civicId;
+  mission.area = { ...rect };
+  state.mission = mission;
+  const { man } = state.player;
+  const unit = createUnit(ctx, {
+    faction: 'equipe', manId: man.id, enemy: null, name: man.name, model: man.model, pos: { ...at.pos }, heading: at.heading,
+    stats: manStats(state, man.id), weapon: 'poings', accessory: null, dropItem: null, ai: null,
+  });
+  mission.units.push(unit);
+  ctx.emit({ type: 'unit_spawned', unitId: unit.id, faction: unit.faction, pos: { ...unit.pos } });
+  goTo(ctx, 'mission');
+  ctx.emit({ type: 'mission_started', kind: 'sortie', streetId });
+  return true;
 }
-/** Finit la scène. `free` : il sort par la porte, en ville ; sinon retour à la phase `planque`. */
-export function leaveCivic(_ctx: SimContext, _free: boolean): void {}
 
-/** La porte de cette maison, pour un visiteur sans clé. Une porte forcée le reste jusqu'à ce que l'habitant la répare. */
-export function doorState(_state: GameState, _homeId: string): Exclude<DoorState, 'cle'> {
-  return 'fermee';
+/**
+ * Finit la scène. `free` : il sort par la porte, en ville ; sinon retour à la phase `planque`. Sans `mission_ended` ni
+ * `player_back` : il n'est pas rentré à la planque. Rien si aucune scène n'est en cours.
+ */
+export function leaveCivic(ctx: SimContext, free: boolean): void {
+  const { state, map } = ctx, before = state.mission, civicId = before?.sortie?.civic;
+  if (!before || !civicId) return;
+  closeScene(ctx, before);
+  if (!free) {
+    goTo(ctx, 'planque');
+    return;
+  }
+  const { doorOutside: at, streetId, door } = civicDef(civicId);
+  const mission = newSortie(ctx, streetId, at, { ...map.hideout.homeZone }, true);
+  state.mission = mission;
+  state.police.unseenFor = Math.min(0, state.police.unseenFor);
+  const steps = { cx: Math.floor(at.x), cz: Math.floor(at.z), w: 1, d: 1 };
+  spawnTeam(ctx, mission, [state.player.man.id], steps, at.z > door.cz ? 0 : Math.PI);
+  populate(ctx, mission);
+  ctx.emit({ type: 'mission_started', kind: 'sortie', streetId });
+  ctx.emit({ type: 'mission_stage', stage: mission.stage });
+}
+
+function closeScene(ctx: SimContext, mission: MissionState): void {
+  mission.outcome = 'repli';
+  settlePlayer(ctx);
+  ctx.state.mission = ctx.state.report = null;
+  ctx.state.time.paused = false;
+}
+function goTo(ctx: SimContext, to: 'mission' | 'planque'): void {
+  const { state } = ctx, from = state.phase;
+  if (from === to) return;
+  state.phase = to;
+  ctx.emit({ type: 'phase_changed', from, to });
 }

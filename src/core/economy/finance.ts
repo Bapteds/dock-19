@@ -5,16 +5,18 @@
 import { CLOCK, ESTATE, FINANCE, GOODS, MISSIONS, PLAYER } from '../../data';
 import { clockOf } from '../city/clock';
 import { giveSupply, hasSupply, takeGoods } from '../player/bag';
+import { isServiceOpen } from '../player/services';
 import { launderCapacity as propertyCapacity, seizeProperty } from '../property';
 import { canAfford, clamp, distance, isActive, isAway, noCost } from '../query';
 import { createRng, seedRng } from '../rng';
 import {
   BUSINESS_IDS, FENCE_IDS, PLAYER_ID,
   type BusinessId, type Cost, type EventOf, type FenceId, type FenceState, type FinanceCommand, type FinanceState,
-  type GameState, type Good, type GoodFamily, type Purse, type RejectReason, type ServiceDef, type ServiceKind, type SimContext,
+  type GameState, type Good, type GoodFamily, type Purse, type RejectReason, type ServiceDef, type ServiceKind, type SimContext, type SupplyId,
 } from '../types';
 import { CITY } from '../world/city';
 import { addHeat } from '../world/police';
+import { hardPrice, legacyBonus } from './legacy';
 import { gain, pay } from './resources';
 
 type DirtyCause = EventOf<'dirty_changed'>['cause'];
@@ -142,10 +144,11 @@ export function isFrozen({ finance }: GameState, id: string): boolean {
 }
 /** Limite sûre d'une source, par jour. 0 si elle n'existe pas, n'est pas à lui ou n'est pas louée. */
 export function launderLimit(state: GameState, id: string): number {
-  if (!isBusiness(id)) return state.estate.list[id] ? Math.max(0, Math.round(propertyCapacity(state, id))) : 0;
+  const better = 1 + legacyBonus(state, 'blanchiment');
+  if (!isBusiness(id)) return state.estate.list[id] ? Math.max(0, Math.round(propertyCapacity(state, id) * better)) : 0;
   const { level, streetId } = state.businesses[id];
   if (level === 0 || streetId === null || state.streets[streetId].owner !== 'joueur') return 0;
-  return Math.round(FINANCE.launder.business[id] * (1 + FINANCE.launder.businessPerLevel * (level - 1)));
+  return Math.round(FINANCE.launder.business[id] * (1 + FINANCE.launder.businessPerLevel * (level - 1)) * better);
 }
 /** Tout ce qui peut blanchir en ce moment, réglé ou non. Pour l'interface aussi. */
 export function launderSources(state: GameState): LaunderSource[] {
@@ -280,11 +283,19 @@ function refreshFences(state: GameState): void {
 /** Ce qu'il donne pour cet objet aujourd'hui. 0 : il n'en veut pas. */
 export function fencePrice(state: GameState, fenceId: FenceId, good: Good): number {
   const { family } = GOODS[good.kind], { taste, rate } = state.finance.fences[fenceId], { refuses, tasteBonus } = FINANCE.fences[fenceId];
-  return refuses.includes(family) ? 0 : Math.round(good.value * (rate + (taste === family ? tasteBonus : 0)));
+  return refuses.includes(family) ? 0 : Math.round(good.value * (rate + (taste === family ? tasteBonus : 0)) * (1 + legacyBonus(state, 'prix_receleur')));
 }
 /** Objets à vendre : ceux de son sac, puis ceux de la planque. */
 export function sellableGoods(state: GameState): Good[] {
   return [...state.player.bag, ...state.finance.goods];
+}
+
+/** Prix d'une fourniture et de l'avocat dans cette ville, améliorations comprises. À afficher, à la place du prix des données. */
+export function supplyPrice(state: GameState, id: SupplyId): number {
+  return hardPrice(state, money(PLAYER.supplies[id].cost)).money;
+}
+export function lawyerPrice(state: GameState): number {
+  return hardPrice(state, money(Math.round(FINANCE.lawyer.cost * (1 + legacyBonus(state, 'prix_avocat'))))).money;
 }
 
 /** Le service de ce genre devant lequel se tient le personnage, à pied. */
@@ -369,7 +380,8 @@ export function checkFinanceCommand(state: GameState, command: FinanceCommand): 
       if (!place) return 'hors_de_portee';
       if (place.fenceId && !isOpen(state, place.fenceId)) return 'verrouille';
       if (hasSupply(state, command.supplyId) || (command.supplyId === 'sac' && hasSupply(state, 'grand_sac'))) return 'inutile';
-      return priceReason(state, money(supply.cost), supply.purse);
+      if (!isServiceOpen(state, place)) return 'pas_encore_disponible';
+      return priceReason(state, money(supplyPrice(state, command.supplyId)), supply.purse);
     }
     case 'set_laundering':
       if (!unlocks.includes('blanchiment')) return 'verrouille';
@@ -377,10 +389,14 @@ export function checkFinanceCommand(state: GameState, command: FinanceCommand): 
       if (isFrozen(state, command.sourceId)) return 'bien_gele';
       // Arrêter reste possible même si la source ne tourne plus.
       return launderLimit(state, command.sourceId) > 0 || (command.daily < 1 && finance.launder[command.sourceId]) ? null : 'introuvable';
-    case 'hire_lawyer':
+    case 'hire_lawyer': {
+      // Son cabinet a des horaires. Celui d'un procès se choisit par `open_trial` (`justice`), à toute heure.
       if (!unlocks.includes('avocat')) return 'verrouille';
-      if (!serviceHere(state, 'avocat')) return 'hors_de_portee';
-      return finance.lawyerUntil > state.time.now ? 'inutile' : priceReason(state, money(FINANCE.lawyer.cost), 'propre');
+      const office = serviceHere(state, 'avocat');
+      if (!office) return 'hors_de_portee';
+      if (finance.lawyerUntil > state.time.now) return 'inutile';
+      return !isServiceOpen(state, office) ? 'pas_encore_disponible' : priceReason(state, money(lawyerPrice(state)), 'propre');
+    }
     case 'move_cash': {
       if (state.phase !== 'planque') return 'mauvaise_phase';
       if (player.status.kind !== 'libre') return 'personnage_indisponible';
@@ -400,8 +416,8 @@ export function applyFinanceCommand(ctx: SimContext, command: FinanceCommand): R
       sell(ctx, command.fenceId, command.goodIds);
       return null;
     case 'buy_supply': {
-      const { cost, purse } = PLAYER.supplies[command.supplyId];
-      if (!payFrom(ctx, money(cost), purse, 'achat')) return 'trop_cher';
+      const { purse } = PLAYER.supplies[command.supplyId];
+      if (!payFrom(ctx, money(supplyPrice(state, command.supplyId)), purse, 'achat')) return 'trop_cher';
       giveSupply(ctx, command.supplyId);
       return null;
     }
@@ -412,7 +428,7 @@ export function applyFinanceCommand(ctx: SimContext, command: FinanceCommand): R
       return null;
     }
     case 'hire_lawyer':
-      if (!payFrom(ctx, money(FINANCE.lawyer.cost), 'propre', 'achat')) return 'trop_cher';
+      if (!payFrom(ctx, money(lawyerPrice(state)), 'propre', 'achat')) return 'trop_cher';
       finance.lawyerUntil = state.time.now + FINANCE.lawyer.duration;
       tellSuspicion(ctx);
       return null;

@@ -57,8 +57,8 @@
     "range": 5,
     "time": 3,
     "weaponMult": 1.5,
-    "cash": [110, 360],
-    "shopCash": [450, 850],
+    "cash": [90, 290],
+    "shopCash": [370, 700],
     "cooldown": 600
   },
   "witness": {"faceRange": 9, "outfitRange": 16, "fadePerMinute": 0.04, "maskedMult": 0.25, "outfitMult": 0.4, "recognizeAt": 0.45},

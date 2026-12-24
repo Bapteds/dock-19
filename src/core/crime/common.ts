@@ -1,0 +1,119 @@
+/** Outils communs des dossiers : mémoire, lieux, habitants, étapes et indices. Rien ici ne tire au sort. */
+import { CRIME, PLAYER } from '../../data';
+import extra from '../../data/crime.json';
+import { linksOf, personOf, personOfUnit, whereIs } from '../npc';
+import { playerUnit } from '../player/move';
+import { distance, newId, rectCenter } from '../query';
+import type {
+  CaseFile, CaseStep, Clue, EntityId, GameState, LinkKind, MapDef, Memo, MissionState, Person, SimContext, Unit, Vec2,
+} from '../types';
+import { homeById } from '../world';
+
+/** Clés ajoutées à `crime.json` que `CrimeData` ne décrit pas encore. */
+export const FIND = extra.discovery;
+export const LATE = extra.aftermath;
+export const REACH = PLAYER.interactDistance;
+
+export const num = (memo: Memo, key: string, fallback = 0): number => {
+  const v = memo[key];
+  return typeof v === 'number' ? v : fallback;
+};
+export const range = (ctx: SimContext, r: readonly number[]): number => ctx.rng.range(r[0], r[1]);
+
+/** Sortie du personnage en ville : là seulement, des unités peuvent jouer une étape. */
+export function outing(state: GameState): MissionState | null {
+  const { mission } = state;
+  return mission?.sortie?.player && !mission.sortie.civic && !mission.outcome ? mission : null;
+}
+/** Le personnage est à moins de `gap` mètres. */
+export function isNear(state: GameState, pos: Vec2, gap: number): boolean {
+  const u = outing(state) && playerUnit(state);
+  return !!u && distance(u.pos, pos) <= gap;
+}
+export const inSight = (state: GameState, pos: Vec2): boolean => isNear(state, pos, CRIME.cases.sightRange);
+
+// --- Lieux -------------------------------------------------------------------------
+
+/** Où l'on se tient pour cette affaire : devant la porte, ou sur place. */
+export function sceneOf(map: MapDef, file: Pick<CaseFile, 'buildingId' | 'pos'>): Vec2 {
+  if (file.buildingId === null) return file.pos;
+  return homeById(map, file.buildingId)?.doorOutside ?? map.entrances.find((e) => e.buildingId === file.buildingId)?.pos ?? file.pos;
+}
+export function streetName(map: MapDef, file: CaseFile): string {
+  return map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'la rue';
+}
+
+// --- Habitants ---------------------------------------------------------------------
+
+export const person = (state: GameState, id: string | null): Person | null => (id === null ? null : personOf(state, id));
+export const nameOf = (state: GameState, id: string | null, fallback: string): string => person(state, id)?.name ?? fallback;
+
+/** Encore là, et libre de ses mouvements : ni mort, ni disparu, ni remplacé, ni à l'hôpital. `linksOf` garde les morts. */
+export function isAround(state: GameState, id: string): boolean {
+  const where = whereIs(state, id, state.time.now);
+  return where !== null && where.activity !== 'absent';
+}
+export function linkBetween(state: GameState, aId: string | null, bId: string): LinkKind | null {
+  if (aId === null) return null;
+  const link = linksOf(state, aId).find((l) => l.personId === bId);
+  if (link) return link.kind;
+  const a = person(state, aId), b = person(state, bId);
+  return a && b && a.dwelling === b.dwelling ? 'famille' : null;
+}
+/** L'habitant que joue cette unité, ou null pour un inconnu. */
+export function personIdOf(state: GameState, u: Unit | null): string | null {
+  return u ? personOfUnit(state, u.id) : null;
+}
+
+// --- Dossier -----------------------------------------------------------------------
+
+export const isOpen = (c: CaseFile): boolean => c.status !== 'juge' && c.status !== 'classe';
+/** Une étape de plus dans la chaîne. Le joueur la voit s'il suit le dossier, ou s'il est sur place. */
+export function addStep(ctx: SimContext, file: CaseFile, what: CaseStep['what'], personId: string | null, text: string, known?: boolean): void {
+  const { state, map } = ctx;
+  file.steps.push({ at: state.time.now, what, personId, text, known: known ?? (file.known || inSight(state, sceneOf(map, file))) });
+  // Le début de la chaîne (l'acte, puis qui a appelé) reste toujours lisible.
+  while (file.steps.length > CRIME.cases.stepsMax) {
+    const i = file.steps.findIndex((s) => s.what === 'indice' || s.what === 'collegue' || s.what === 'proche' || s.what === 'voisins');
+    file.steps.splice(i > 0 ? i : 1, 1);
+  }
+}
+export function makeKnown(ctx: SimContext, file: CaseFile): void {
+  if (file.known) return;
+  file.known = true;
+  for (const s of file.steps) s.known = true;
+  for (const c of file.clues) if (c.collected) c.known = true;
+  ctx.emit({ type: 'case_known', caseId: file.id });
+}
+/** Dernier acte de ce crime : une fusillade reste une seule affaire tant qu'elle dure. */
+export const lastAct = (c: CaseFile): number => num(c.memo, 'dernier', c.at);
+
+export function putClue(ctx: SimContext, file: CaseFile, clue: Pick<Clue, 'kind' | 'ref' | 'label'> & { strength?: number; known?: boolean }): Clue | null {
+  const { state } = ctx, { now } = state.time;
+  if (!isOpen(file)) return null;
+  const old = file.clues.find((c) => c.kind === clue.kind && c.ref === clue.ref);
+  // Le même indice deux fois n'en fait qu'un. Une trace de plus ne pèse plus rien au-delà de quelques-unes.
+  if (old || (clue.kind === 'trace' && file.clues.filter((c) => c.kind === 'trace').length >= CRIME.traces.clueMax)) return old ?? null;
+  const life = CRIME.clues.life[clue.kind], share = file.memo.guerre === true ? CRIME.cases.gangMult : 1;
+  const made: Clue = {
+    id: newId(state), kind: clue.kind, at: now, strength: Math.round((clue.strength ?? CRIME.clues.strength[clue.kind]) * share),
+    until: life === null ? null : now + life, collected: false, known: clue.known ?? false, ref: clue.ref, label: clue.label, action: null,
+  };
+  file.clues.push(made);
+  return made;
+}
+/** Force des indices relevés, plus ce que les actions du joueur ont ajouté ou retiré. */
+export function refresh(ctx: SimContext, file: CaseFile, clueId: EntityId | null): void {
+  const sum = file.clues.reduce((n, c) => n + (c.collected ? c.strength : 0), num(file.memo, 'ecart'));
+  const progress = Math.round(Math.min(100, Math.max(0, sum)));
+  const me = file.suspects.find((s) => s.isPlayer);
+  if (me) me.weight = progress;
+  if (progress === file.progress && clueId === null) return;
+  file.progress = progress;
+  ctx.emit({ type: 'case_progress', caseId: file.id, progress, clueId });
+}
+/** Centre d'un bâtiment, pour les biens. */
+export function buildingPos(map: MapDef, buildingId: string): Vec2 {
+  const b = map.buildings.find((o) => o.id === buildingId);
+  return b ? rectCenter(b.rect) : { x: 0, z: 0 };
+}

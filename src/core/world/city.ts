@@ -8,7 +8,7 @@ import {
   type AssetId, type BuildingPlacement, type CellKind, type CellRect, type ContainerKind, type DistrictDef, type GroundKind, type MapDef,
   type MapObject, type Pose, type QuarterTurn, type RelayDef, type ShopDef, type SiteDef, type SiteId, type StreetId, type WalkSpot,
 } from '../types';
-import { buildCivics } from './civics';
+import { buildCivics } from './civicplan';
 import { buildEstate } from './estate';
 import { DECOR, FACADES, INTERIORS, PARKED } from './decor';
 import { BANLIEUE, V1_STREETS } from './map';

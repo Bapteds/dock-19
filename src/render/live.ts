@@ -5,10 +5,9 @@
 import type { OrthographicCamera, Vector3 } from 'three';
 import type { Frame } from '../app/api';
 import { rectCenter, unitById, vehicleById } from '../core/query';
-import type { EntityId, Faction, GameEvent, GameState, MapDef, MapObject, MissionState, Unit, Vec2, Vehicle, Walker, WeatherId } from '../core/types';
-import { rainOf } from '../core/city';
+import type { EntityId, Faction, GameEvent, GameState, MapDef, MapObject, MissionState, Unit, Vec2, Vehicle, Walker } from '../core/types';
 import { lightAt } from '../core/traffic';
-import { ASSETS, CITY, TRAFFIC, VEHICLES } from '../data';
+import { ASSETS, TRAFFIC, VEHICLES } from '../data';
 import type { Library } from './assets';
 import { shown } from './characters';
 import type { Signal } from './city';
@@ -32,27 +31,6 @@ const CAR: Rgb = [0.10, 0.62, 0.24];
 const SMALL_VIEW = 34;
 
 const LAMPS: Record<'rouge' | 'orange' | 'vert', Rgb> = { rouge: [5, 0.3, 0.16], orange: [4.6, 1.7, 0.12], vert: [0.35, 4.2, 1.5] };
-/** Réglages d'image de chaque temps : nappe de brume, voile général. */
-const SKY: Record<WeatherId, { mist: number; haze: number }> = {
-  pluie: { mist: 1, haze: 0 }, averse: { mist: 1.1, haze: 0.05 }, brume: { mist: 2, haze: 0.26 }, accalmie: { mist: 0.7, haze: 0 },
-  // V4, à régler par dev-rendu.
-  degage: { mist: 0.2, haze: 0 }, nuages: { mist: 0.4, haze: 0 }, orage: { mist: 1.2, haze: 0.06 },
-};
-/** De la pluie de la simulation (0,6 : pluie, 1 : averse) à celle de l'image, 1 pour une pluie ordinaire. */
-const rainDrawn = (r: number): number => (r <= 0.6 ? r / 0.6 : 1 + (r - 0.6) * 1.75);
-
-/** Le temps qu'il fait, sans à-coup : le passage suit l'horloge de la simulation, l'image suit le passage. */
-export function drawWeather(state: GameState | null, realDt: number, snap: boolean): void {
-  const w = state?.city.weather;
-  const from = SKY[w?.current ?? 'pluie'], to = SKY[w?.next ?? 'pluie'];
-  const t = w ? Math.min(1, Math.max(0, (state.time.now - w.changesAt) / CITY.weather.transition)) : 0;
-  const k = snap ? 1 : 1 - Math.exp(-realDt * 1.5), s = t * t * (3 - 2 * t);
-  U.uRain.value += ((state ? rainDrawn(rainOf(state)) : 1) - U.uRain.value) * k;
-  for (const [u, key] of [[U.uMist, 'mist'], [U.uHaze, 'haze']] as const) {
-    u.value += (from[key] + (to[key] - from[key]) * s - u.value) * k;
-  }
-}
-
 /** Camp qui tient le volant ou, à défaut, une place. */
 function campOf(state: GameState, v: Vehicle): Faction | null {
   for (const id of v.seats) { const u = unitById(state, id); if (u) return u.faction; }
@@ -71,7 +49,9 @@ export class Live {
     this.parked = map.objects.filter((o) => ASSETS[o.asset].category === 'vehicule');
   }
 
-  clear(): void { this.doors.clear(); }
+  clear(): void { this.doors.clear(); this.persons.clear(); }
+  /** Ambulance au travail : arrière ouvert. */
+  private caring(state: GameState, id: EntityId): boolean { return state.crime.calls.some((c) => c.kind === 'ambulance' && c.vehicleId === id && c.status === 'sur_place'); }
 
   /** Portières qui s'ouvrent pour laisser monter ou descendre. */
   react(event: GameEvent, now: number): void {
@@ -142,11 +122,12 @@ export class Live {
     }
     const rear = v.role === 'fourgon_blinde' && state.mission?.containers.some((c) => c.kind === 'caisse_fonds' && Math.hypot(c.cell.cx + 0.5 - p.x, c.cell.cz + 0.5 - p.z) < d / 2 + 3);
     this.vehicles.push({
-      id: v.id, model: v.model, x: p.x, z: p.z, heading: p.heading, speed: v.speed,
+      id: v.id, model: v.model, x: p.x, z: p.z, y: Number(v.memo.hauteur ?? 0), heading: p.heading, speed: v.speed,
       // `steer` va de -1 à 1 : l'angle maximal se déduit du rayon de braquage.
       steer: v.steer * Math.min(0.62, Math.atan((d * 0.6) / spec.turnRadius)),
-      braking: v.braking, lights: !idle && !wreck, siren: v.siren, burnt: wreck, rim, ink,
-      door: v.mode === 'abandonne' || this.doors.has(v.id) ? 1 : 0, rear: rear ? 1 : 0,
+      // En plein soleil, on roule feux éteints. Avant la V4, `uSun` vaut 0.
+      braking: v.braking, lights: !idle && !wreck && U.uSun.value < 0.3, siren: v.siren || (v.model === 'depanneuse' && !idle), burnt: wreck, rim, ink,
+      door: v.mode === 'abandonne' || this.doors.has(v.id) ? 1 : 0, rear: rear || this.caring(state, v.id) ? 1 : 0,
       tint: tintHex(v.model, v.tint),
     });
     const s = Math.sin(p.heading), c = Math.cos(p.heading), hood = d / 2 - (h > 2 ? 0.4 : 0.9), top = h > 2 ? 1.5 : 1;

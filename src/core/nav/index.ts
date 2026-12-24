@@ -2,23 +2,25 @@
  * Carte, destination, itinéraire, lieux découverts, zone de recherche. Propriétaire : dev-carte. Seul module à écrire dans
  * `state.nav`. Ouvert dès la vague 2 : ne dépend jamais de `V4_OPEN`. Contrat : docs/ARCHITECTURE.md, « Carte et navigation (V4) ».
  *
- * `view.ts` : conversion monde vers carte. `route.ts` : graphes et itinéraires. `known.ts` : ce que le joueur connaît.
+ * `view.ts` : conversion monde vers carte. `route.ts` : graphes et itinéraires. `detour.ts` : voitures arrêtées
+ * en travers. `known.ts` : ce que le joueur connaît.
  */
 import { NAV } from '../../data';
 import { payFrom, priceReason } from '../economy/finance';
 import { clamp, distance, isActive, manById, newId, noCost, rectDistance, unitById, vehicleById } from '../query';
 import {
   MARKER_ICONS, PLAYER_ID,
-  type Cost, type EntranceDef, type GameState, type MapDef, type NavCommand, type NavState, type NavTarget, type RejectReason, type RouteMode,
+  type Cost, type EntranceDef, type GameState, type MapDef, type NavCommand, type NavState, type NavTarget, type RejectReason, type Route, type RouteMode,
   type SimContext, type Vec2, type WayDef,
 } from '../types';
 import { getMap, patrolOut, seenByPolice } from '../world';
-import { buildingAt, discover, isFullyKnown, lookAround, revealDistrict } from './known';
+import { goAround, isCut } from './detour';
+import { buildingAt, discover, isFullyKnown, lookAround, personIdOf, quarryAt, revealDistrict } from './known';
 import { alongRoute, findRoute } from './route';
 
 export { fromMap, headingOnMap, pinToEdge, toMap } from './view';
 export { alongRoute, findRoute, graphOf } from './route';
-export { buildingAt, districtOf, isDistrictKnown, isFullyKnown, isPlaceKnown } from './known';
+export { buildingAt, districtOf, isDistrictKnown, homeOf, isFullyKnown, isPlaceKnown, knownPeople, personIdOf, quarryAt, sightOf } from './known';
 
 export function newNav(): NavState {
   return { target: null, route: null, markers: [], allKnown: false, districts: [], places: [], rooms: {}, search: null, memo: {} };
@@ -46,8 +48,12 @@ export function targetPos(state: GameState, map: MapDef, target: NavTarget): Vec
       const marker = state.nav.markers.find((m) => m.id === target.markerId);
       return marker ? atDoor(map, marker.pos) : null;
     }
+    // `manId` : un homme de l'équipe, ou celui qu'on suit (`quarryAt`). Perdu de vue, on va là où on l'a vu pour la dernière fois.
     case 'homme': {
-      if (!manById(state, target.manId)) return null;
+      if (!manById(state, target.manId)) {
+        const { suivi, suiviX, suiviZ } = state.nav.memo, at = quarryAt(state, target.manId);
+        return at ? atDoor(map, at) : suivi === target.manId ? atDoor(map, { x: Number(suiviX), z: Number(suiviZ) }) : null;
+      }
       const unit = state.mission?.units.find((u) => u.manId === target.manId);
       return (unit && unitById(state, unit.id)?.pos) ?? state.remote.missions.find((m) => m.manIds.includes(target.manId))?.pos ?? null;
     }
@@ -110,8 +116,20 @@ function aimAt(ctx: SimContext, target: NavTarget | null): void {
   const { nav: own } = ctx.state;
   own.target = target;
   own.route = null;
+  for (const key of ['suivi', 'suiviX', 'suiviZ', 'suiviNom']) delete own.memo[key];
+  watch(ctx.state);
   if (target) trace(ctx.state, ctx.map, targetPos(ctx.state, ctx.map, target)!);
   ctx.emit({ type: 'target_changed', target });
+}
+/** Celui qu'on suit : sa place, tant qu'on la connaît. Vrai s'il est perdu de vue. */
+function watch(state: GameState): boolean {
+  const { target, memo } = state.nav;
+  if (target?.type !== 'homme' || manById(state, target.manId)) return false;
+  const at = quarryAt(state, target.manId);
+  if (!at) return true;
+  const name = personIdOf(state, target.manId);
+  Object.assign(memo, { suivi: target.manId, suiviX: at.x, suiviZ: at.z }, name && { suiviNom: name });
+  return false;
 }
 /** Partie rechargée : le trajet n'est pas sauvegardé, et le jeu reprend en pause. Il doit être là quand même. */
 export function retrace(state: GameState, map: MapDef): void {
@@ -119,9 +137,20 @@ export function retrace(state: GameState, map: MapDef): void {
   if (to) trace(state, map, to);
 }
 function trace(state: GameState, map: MapDef, to: Vec2): void {
-  const me = traveller(state, map);
-  state.nav.route = findRoute(map, me.pos, to, me.mode, me.heading);
+  const me = traveller(state, map), route = findRoute(map, me.pos, to, me.mode, me.heading);
+  state.nav.route = route && goAround(state, map, route);
+  if (state.nav.route) seenGrid.set(state.nav.route, gridStamp(state));
   Object.assign(state.nav.memo, { traceA: state.time.now, versX: to.x, versZ: to.z, mode: me.mode });
+}
+
+/** Ce qui était arrêté en ville quand ce trajet a été vérifié : on ne regarde de nouveau que si ça change. */
+const seenGrid = new WeakMap<Route, string>();
+const gridStamp = (state: GameState): string => `${state.traffic.gridVersion}/${state.mission?.props.length ?? 0}`;
+function cutNow(state: GameState, map: MapDef, route: Route): boolean {
+  const stamp = gridStamp(state);
+  if (seenGrid.get(route) === stamp) return false;
+  seenGrid.set(route, stamp);
+  return isCut(state, map, route);
 }
 
 /** Secondes entre deux tracés, et mètres dont la cible bouge avant d'en refaire un. */
@@ -138,6 +167,7 @@ export function stepNav(ctx: SimContext): void {
   }
   search(ctx, me);
   if (!own.target) return;
+  const lost = watch(state);
   const to = targetPos(state, map, own.target);
   // L'homme est mort, le repère n'existe plus.
   if (!to) { aimAt(ctx, null); return; }
@@ -145,8 +175,8 @@ export function stepNav(ctx: SimContext): void {
   // Deux portes d'un même bâtiment sont à quelques pas : on n'est arrivé que devant la bonne.
   const near = me.mode === 'voiture' ? NAV.drive.arrive : own.target.type === 'batiment' ? NAV.doorRange : NAV.arriveRange;
   if (inside || distance(me.pos, to) <= near) {
-    // Un homme qu'on suit reste la destination : on l'a seulement rejoint.
-    if (own.target.type === 'homme') { own.route = null; return; }
+    // Un homme qu'on suit reste la destination : on l'a seulement rejoint. Perdu de vue et plus là : la piste s'arrête.
+    if (own.target.type === 'homme') { if (lost) aimAt(ctx, null); else own.route = null; return; }
     // En voiture, la porte est encore à quelques pas.
     if (inside || me.mode === 'pied' || own.route?.walkFrom == null) {
       aimAt(ctx, null);
@@ -157,7 +187,7 @@ export function stepNav(ctx: SimContext): void {
   const { traceA, versX, versZ, mode } = own.memo;
   if (time.now - Number(traceA ?? -1e9) < RETRACE) return;
   const moved = Math.hypot(to.x - Number(versX), to.z - Number(versZ)) > MOVED;
-  if (!own.route || mode !== me.mode || moved || alongRoute(own.route, me.pos).gap > NAV.offRoute) trace(state, map, to);
+  if (!own.route || mode !== me.mode || moved || alongRoute(own.route, me.pos).gap > NAV.offRoute || cutNow(state, map, own.route)) trace(state, map, to);
 }
 
 /**

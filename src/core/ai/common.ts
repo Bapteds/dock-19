@@ -384,7 +384,7 @@ export function knownThreats(b: Brain, u: AiUnit): Sighting[] {
       const old = byId.get(s.unitId);
       if (old && old.at >= s.at) continue;
       const target = find(b, s.unitId);
-      if (target && isActive(target) && areHostile(u, target)) byId.set(s.unitId, s);
+      if (target && isActive(target) && areHostile(u, target) && target.ai?.role !== 'secours') byId.set(s.unitId, s);
     }
   }
   return [...byId.values()].sort((p, q) => q.at - p.at || p.unitId - q.unitId);

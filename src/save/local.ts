@@ -82,8 +82,8 @@ function setAsideUnreadable(slot: string): void {
 }
 
 export function createLocalStore(): SaveStore {
-  /** Partie suivie par cet onglet, et contenu du disque à sa dernière lecture ou écriture. */
-  const tracked = new Map<string, { seed: number; raw: string | null }>();
+  /** Partie suivie par cet onglet, et contenu du disque à sa dernière lecture ou écriture. `ours` : écrit d'ici, donc lisible et de cette partie. */
+  const tracked = new Map<string, { seed: number; raw: string | null; ours: boolean }>();
   /** Parties effacées depuis cet onglet : la sauvegarde automatique ne doit pas les réécrire. */
   const erased = new Set<number>();
 
@@ -121,7 +121,7 @@ export function createLocalStore(): SaveStore {
       }
       if (!good) return { status: 'illisible', raw, error: error ?? '' };
       const { file, migratedFrom, recovered } = good;
-      tracked.set(slot, { seed: file.state.seed, raw });
+      tracked.set(slot, { seed: file.state.seed, raw, ours: false });
       // Horloge reculée : jamais de date dans le futur, donc jamais d'absence négative.
       file.savedAt = Math.min(file.savedAt, Date.now());
       return { status: 'ok', file, migratedFrom, recovered };
@@ -130,25 +130,38 @@ export function createLocalStore(): SaveStore {
     // Aucun `await` ici : tout doit être écrit avant que la page disparaisse.
     async save(slot, state) {
       if (erased.has(state.seed)) return;
-      const { raw, good, error } = read(slot);
-      let mine = tracked.get(slot);
-      if (mine?.seed !== state.seed) {
-        mine = { seed: state.seed, raw }; // Nouvelle partie commencée dans cet onglet.
-        tracked.set(slot, mine);
-      }
-      if (mine.raw !== raw) throw new SaveError('conflit');
-
-      if (error !== null) setAsideUnreadable(slot);
-      if (good && good.file.state.seed !== state.seed) {
-        set(REPLACED + slot, good.raw);
-        drop(PREVIOUS + slot);
-      } else if (good && !good.recovered) {
-        set(PREVIOUS + slot, good.raw);
+      const { seed } = state;
+      let mine = tracked.get(slot), backup: string | null = null;
+      if (mine?.seed === seed && mine.ours && get(MAIN + slot) === mine.raw) {
+        // Cas de presque toutes les sauvegardes automatiques : rien à relire, une grosse partie coûterait une image.
+        backup = mine.raw;
+      } else {
+        const { raw, good, error } = read(slot);
+        if (mine?.seed !== seed) {
+          // Nouvelle partie commencée dans cet onglet, ou nouvelle ville (V4) : l'ancienne est gardée à part.
+          mine = { seed, raw, ours: false };
+          tracked.set(slot, mine);
+        }
+        if (mine.raw !== raw) throw new SaveError('conflit');
+        if (error !== null) setAsideUnreadable(slot);
+        if (good && good.file.state.seed !== seed) {
+          set(REPLACED + slot, good.raw);
+          drop(PREVIOUS + slot);
+        } else if (good && !good.recovered) backup = good.raw;
       }
       const file: SaveFile = { version: SAVE_VERSION, savedAt: Date.now(), state: toSaved(state) };
       const next = JSON.stringify(file);
-      set(MAIN + slot, next);
+      try {
+        if (backup !== null) set(PREVIOUS + slot, backup);
+        set(MAIN + slot, next);
+      } catch (error) {
+        // Plus de place pour deux copies : la partie d'abord. Tant que la nouvelle n'est pas écrite, la principale reste intacte.
+        if (!(error instanceof SaveError && error.code === 'plein') || backup === null) throw error;
+        drop(PREVIOUS + slot);
+        set(MAIN + slot, next);
+      }
       mine.raw = next;
+      mine.ours = true;
     },
 
     async remove(slot) {

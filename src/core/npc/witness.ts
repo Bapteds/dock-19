@@ -1,11 +1,14 @@
 /** Témoignages et souvenirs : ce qu'un témoin a retenu, ce que la police reconnaît, qui en veut au personnage. */
 import { CLOCK, NPC } from '../../data';
-import { angleDelta, clamp, distance, headingTo, isActive, newId, plateOf, streetAt, vehicleById } from '../query';
+import DATA from '../../data/people.json';
+import { V4_OPEN, angleDelta, clamp, distance, headingTo, isActive, newId, plateOf, streetAt, vehicleById } from '../query';
 import {
   PLAYER_ID,
   type Description, type GameState, type Grudge, type MapDef, type Memo, type SimContext, type Unit, type Vec2, type Vehicle, type VehicleId,
 } from '../types';
 import { lineOfSight } from '../world';
+import { personOf, tell } from './people';
+import { placePos } from './people/day';
 import { sightTo } from './senses';
 
 /** Descriptions gardées par la police. Les plus effacées partent d'abord. */
@@ -102,6 +105,14 @@ export function addGrudge(ctx: SimContext, residentId: string, kind: Grudge['kin
   npc.grudges = [...npc.grudges.filter((g) => g !== old), {
     residentId, at: time.now, kind: old && WORST[old.kind] > WORST[kind] ? old.kind : kind, sawFace: sawFace || old?.sawFace === true,
   }].slice(-NPC.grudges.max);
+  const person = V4_OPEN && (kind !== 'vol' || sawFace) ? personOf(ctx.state, residentId) : null;
+  if (person) {
+    // Sans avoir vu son visage, il raconte ce qu'on lui a fait, pas qui. Un vol en son absence : `crime` le dira, une fois découvert.
+    tell(ctx, {
+      kind, personIds: [residentId], pos: placePos(person.homeId.includes('/') ? person.buildingId : person.homeId), weight: DATA.weights[kind], aboutPlayer: sawFace,
+      subjectId: residentId, caseId: null,
+    });
+  }
 }
 export function grudgeOf(state: GameState, residentId: string | null): Grudge | null {
   return residentId === null ? null : (state.npc.grudges.find((g) => g.residentId === residentId) ?? null);

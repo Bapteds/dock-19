@@ -3,7 +3,9 @@
  * Personnage en ville et jeu lancé : tout passe par `direct.ts`. Sinon, les ordres : ce fichier.
  */
 import type { Frame, PickResult } from '../app/api';
-import { toCell } from '../core/query';
+import { V4_OPEN, toCell } from '../core/query';
+import { openAffairs } from './affairs';
+import { inPrison, openPrison } from './prison';
 import { checkCommand } from '../core/sim';
 import type { DriveInput, EntityId } from '../core/types';
 import { aboard, carAt, carById, isOurs, ride } from './cars';
@@ -207,6 +209,7 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
     // La grande carte ouverte a ses touches : rien ne bouge dessous.
     if (store.local.mapOpen && !e.ctrlKey && !e.metaKey && !e.altKey && mapKey(e)) return;
     if (actionFor(e) === 'mini_carte' && !e.repeat && !(e.ctrlKey || e.metaKey || e.altKey)) { toggleMini(); return; }
+    if (V4_OPEN && phase() === 'mission' && !store.local.mapOpen && actionFor(e) === 'affaires' && !e.repeat && !(e.ctrlKey || e.metaKey || e.altKey)) { if (inPrison(api.getState()!)) openPrison(); else openAffairs(); return; }
     if (outing && view.control === 'direct' && !store.local.mapOpen) {
       const action = direct.keydown(e);
       if (action === 'pause') togglePause();
@@ -339,5 +342,5 @@ export function togglePause(): void {
 export function togglePanel(id: PanelId): void {
   const open = store.local.panel === id;
   store.sound(open ? 'ferme' : 'ouvre');
-  store.set({ panel: open ? null : id, prep: null, manId: null, itemId: null, propertyId: null });
+  store.set({ panel: open ? null : id, prep: null, manId: null, itemId: null, propertyId: null, caseId: null, contractId: null });
 }

@@ -1,25 +1,51 @@
 /**
  * V4. Procès et prison jouable. Propriétaire : dev-joueur. Seul module à écrire dans `state.justice`.
  * `player.status` reste celui de la V3 (`arrete`, puis `prison` jusqu'à `until`), écrit par `player`. Appelé seulement si `V4_OPEN`.
+ *
+ * `trial.ts` : avocat, trois réponses, verdict. `prison.ts` : peine, séances, évasion. `yard.ts` : détenus, gardiens, bagarres.
+ * `cast.ts` : les gens placés dans ces lieux.
  */
 import type { GameState, Interaction, JusticeCommand, JusticeState, RejectReason, SimContext } from '../types';
+import { applyPrison, checkPrison, prisonInteractions, stepPrison } from './prison';
+import { applyTrial, checkTrial, tellVerdict } from './trial';
+
+/** Pour l'interface. `choiceOdds` : effet et risque réels d'une réponse, indices et avocat compris. */
+export { choiceOdds, facesTrial, trialLawyerCost, trialStep } from './trial';
+/** `serveTimeLeft` : pour `sim`, l'accéléré de `serve_time`. `alliesOf`, `escapeChance` : pour l'interface. */
+export { alliesOf, clearFugitive, escapeChance, owedTime, serveTimeLeft } from './prison';
 
 export function newJustice(): JusticeState {
   return { trial: null, prison: null, record: [], fugitiveUntil: 0, memo: {} };
 }
-/** Arrêté avec un dossier contre lui : un procès remplace le choix avocat ou peine de la V3 (`choose_sentence`). */
-export function facesTrial(_state: GameState): boolean {
-  return false;
-}
 /** Touche E en prison : détenus, téléphone, atelier, sortie. */
-export function justiceInteractions(_state: GameState): Interaction[] {
-  return [];
+export function justiceInteractions(state: GameState): Interaction[] {
+  return prisonInteractions(state);
 }
-export function checkJusticeCommand(_state: GameState, _command: JusticeCommand): RejectReason | null {
-  return 'pas_encore_disponible';
+export function checkJusticeCommand(state: GameState, command: JusticeCommand): RejectReason | null {
+  switch (command.type) {
+    case 'open_trial':
+    case 'trial_choice':
+    case 'close_trial':
+      return checkTrial(state, command);
+    default:
+      return checkPrison(state, command);
+  }
 }
 export function applyJusticeCommand(ctx: SimContext, command: JusticeCommand): RejectReason | null {
-  return checkJusticeCommand(ctx.state, command);
+  const reason = checkJusticeCommand(ctx.state, command);
+  if (reason) return reason;
+  switch (command.type) {
+    case 'open_trial':
+    case 'trial_choice':
+    case 'close_trial':
+      applyTrial(ctx, command);
+      return null;
+    default:
+      return applyPrison(ctx, command);
+  }
 }
-/** Un pas, après `crime` : peine qui court, séance de prison, évasion. */
-export function stepJustice(_ctx: SimContext): void {}
+/** Un pas, après `crime` : verdict annoncé, peine qui court, séance de prison, évasion. */
+export function stepJustice(ctx: SimContext): void {
+  tellVerdict(ctx);
+  stepPrison(ctx);
+}

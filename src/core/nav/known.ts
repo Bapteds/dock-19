@@ -1,8 +1,12 @@
 /** Ce que le joueur connaît de la ville, et ce que lui et ses hommes découvrent en passant. */
 import { NAV } from '../../data';
-import { inRect, isActive, openRelays, rectCenter, rectDistance } from '../query';
-import type { DistrictId, GameState, MapDef, SimContext, Vec2 } from '../types';
-import { getMap, interiorOf } from '../world';
+import { contractMarks } from '../contracts';
+import { knownCases } from '../crime';
+import { legacyBonus } from '../economy/legacy';
+import { personOf, personOfUnit } from '../npc';
+import { V4_OPEN, civicOf, distance, inRect, isActive, openRelays, rectCenter, rectDistance } from '../query';
+import type { CivicDef, DistrictId, EntityId, GameState, MapDef, Memory, Person, SimContext, Vec2 } from '../types';
+import { civicLayout, getMap, interiorOf } from '../world';
 
 /** Quartier d'un point, d'après les limites de la carte. */
 export function districtOf(map: MapDef, p: Vec2): DistrictId {
@@ -26,10 +30,12 @@ export function buildingAt(map: MapDef, p: Vec2, slack = 0): string | null {
   return best;
 }
 
-/** Ce bâtiment est connu du joueur : à afficher sur la carte. */
+/** Partie venue de la V3, ou amélioration « La mémoire des rues » : rien n'est à découvrir. */
+const knowsAll = (state: GameState): boolean => state.nav.allKnown || (V4_OPEN && legacyBonus(state, 'carte_connue') > 0);
+
+/** Ce bâtiment est connu du joueur : à afficher sur la carte. La prison, sans bâtiment, a son `CivicId` pour nom. */
 export function isPlaceKnown(state: GameState, buildingId: string): boolean {
-  const { nav } = state;
-  if (nav.allKnown || nav.places.includes(buildingId)) return true;
+  if (knowsAll(state) || state.nav.places.includes(buildingId)) return true;
   const map = getMap();
   // Toujours connus : la planque, le premier coup, ce qu'il possède, et là où il a envoyé ses hommes.
   if (buildingId === map.hideout.buildingId || buildingId === map.heist.buildingId) return true;
@@ -42,12 +48,14 @@ export function isPlaceKnown(state: GameState, buildingId: string): boolean {
 /** Quartier inconnu : seulement ses grandes rues. */
 export function isDistrictKnown(state: GameState, districtId: DistrictId): boolean {
   const { nav, streets } = state, map = getMap();
-  return nav.allKnown || nav.districts.includes(districtId) || map.streets[map.hideout.streetId].districtId === districtId
+  return knowsAll(state) || nav.districts.includes(districtId) || map.streets[map.hideout.streetId].districtId === districtId
     || map.districts.some((d) => d.id === districtId && d.streetIds.some((id) => streets[id].owner === 'joueur'));
 }
 /** Bâtiments d'un quartier où il y a quelque chose à voir. */
 const placesIn = (map: MapDef, districtId: DistrictId): string[] =>
   map.buildings.filter((b) => withDoor(map).has(b.id) && districtOf(map, rectCenter(b.rect)) === districtId).map((b) => b.id);
+/** Lieu public posé hors de tout bâtiment : la prison. */
+const lone = (map: MapDef): CivicDef[] => (V4_OPEN ? map.civics.filter((c) => c.buildingId === null) : []);
 /** Un informateur n'a plus rien à apprendre sur ce quartier. */
 export const isFullyKnown = (state: GameState, districtId: DistrictId): boolean =>
   isDistrictKnown(state, districtId) && placesIn(getMap(), districtId).every((id) => isPlaceKnown(state, id));
@@ -56,6 +64,7 @@ export function revealDistrict(ctx: SimContext, districtId: DistrictId): void {
   const { nav } = ctx.state;
   if (!nav.districts.includes(districtId)) nav.districts.push(districtId);
   for (const id of placesIn(ctx.map, districtId)) if (!nav.places.includes(id)) nav.places.push(id);
+  for (const c of lone(ctx.map)) if (districtOf(ctx.map, c.doorOutside) === districtId && !nav.places.includes(c.id)) nav.places.push(c.id);
   ctx.emit({ type: 'district_found', districtId, byIntel: true });
 }
 
@@ -71,7 +80,12 @@ export function discover(ctx: SimContext): void {
     nav.districts.push(id);
     if (fresh) ctx.emit({ type: 'district_found', districtId: id, byIntel: false });
   }
-  if (nav.allKnown) return;
+  if (knowsAll(state)) return;
+  for (const c of lone(map)) {
+    if (nav.places.includes(c.id) || !crew.some((u) => rectDistance(u.pos, c.rect) <= NAV.discoverRange)) continue;
+    nav.places.push(c.id);
+    ctx.emit({ type: 'place_found', buildingId: c.id, pos: { ...c.doorOutside } });
+  }
   for (const b of map.buildings) {
     if (!withDoor(map).has(b.id) || nav.places.includes(b.id) || !crew.some((u) => rectDistance(u.pos, b.rect) <= NAV.discoverRange)) continue;
     const fresh = !isPlaceKnown(state, b.id);
@@ -79,12 +93,58 @@ export function discover(ctx: SimContext): void {
     if (fresh) ctx.emit({ type: 'place_found', buildingId: b.id, pos: rectCenter(b.rect) });
   }
 }
-/** Pièces vues : celle où il est, et celle dont il passe la porte. */
+/** Pièces vues : celle où il est, et celle dont il passe la porte. Un lieu public est rangé sous son `CivicId`. */
 export function lookAround(ctx: SimContext, p: Vec2): void {
-  const { homes, nav } = ctx.state, { active } = homes;
-  const plan = active?.enteredBy ? interiorOf(ctx.map, active.homeId) : null;
+  const { state, map } = ctx, { homes, nav } = state, civic = civicOf(state);
+  const plan = civic ? civicLayout(civic) : homes.active?.enteredBy ? interiorOf(map, homes.active.homeId) : null;
   if (!plan) return;
-  const seen = (nav.rooms[plan.homeId] ??= []);
+  const key = civic ?? homes.active!.homeId, seen = (nav.rooms[key] ??= []);
   plan.rooms.forEach(({ rect }, i) => { if (!seen.includes(i) && (inRect(p, rect) || rectDistance(p, rect) < 0.6)) seen.push(i); });
-  if (!seen.length) delete nav.rooms[plan.homeId];
+  if (!seen.length) delete nav.rooms[key];
+}
+
+// --- Gens --------------------------------------------------------------------------------------
+
+/** Un face à face : le menacer, ou racketter son commerce. Après ça, il sait qui c'est. Ni un témoin caché, ni un voisin qui en a entendu parler. */
+const met = (key: string, m: Memory): boolean =>
+  m.aboutPlayer && m.hops === 0 && (m.kind === 'racket' || (m.kind === 'menace' && m.personId?.split('~')[0] === key));
+/** Habitants dont le joueur connaît le nom : rencontrés, témoins d'une affaire qu'on lui a racontée, ou venus le prévenir. */
+export function knownPeople(state: GameState): string[] {
+  if (!V4_OPEN) return [];
+  const out = new Set<string>();
+  for (const [id, p] of Object.entries(state.people.list)) {
+    if (p.fate === 'vivant' && p.memories.some((m) => met(id, m))) out.add(p.generation ? `${id}~${p.generation}` : id);
+  }
+  for (const c of knownCases(state)) for (const k of c.clues) if (k.known && k.kind === 'temoin' && k.ref) out.add(k.ref);
+  for (const v of state.contracts.vengeances) if (v.stage !== 'colere' && v.personId) out.add(v.personId);
+  return [...out].filter((id) => personOf(state, id) !== null);
+}
+/** Un habitant que ses hommes ou lui ont sous les yeux. `id` : son passant, ou son unité. */
+export function sightOf(state: GameState, personId: string): { id: EntityId; pos: Vec2 } | null {
+  const { mission, crowd } = state, body = crowd.walkers.find((w) => w.personId === personId) ?? mission?.units.find((u) => u.faction === 'civil' && isActive(u) && personOfUnit(state, u.id) === personId);
+  return body && inSight(state, body.pos) ? { id: body.id, pos: body.pos } : null;
+}
+/** Nom de l'habitant que joue ce passant ou cette unité, null pour un inconnu. */
+export function personIdOf(state: GameState, id: EntityId): string | null {
+  return state.crowd.walkers.find((w) => w.id === id)?.personId ?? personOfUnit(state, id);
+}
+const inSight = (state: GameState, p: Vec2): boolean =>
+  state.mission?.units.some((u) => u.faction === 'equipe' && isActive(u) && distance(u.pos, p) <= NAV.personRange) ?? false;
+/** Où il habite, si le joueur connaît l'endroit. */
+export function homeOf(state: GameState, person: Person): string | null {
+  return isPlaceKnown(state, person.buildingId) ? person.buildingId : null;
+}
+/**
+ * Où est maintenant celui que l'itinéraire suit, hors de l'équipe : la cible d'un contrat (numéro du contrat), ou un habitant en
+ * vue (numéro de son passant ou de son unité). null dès qu'on ne le sait plus.
+ */
+export function quarryAt(state: GameState, id: EntityId): Vec2 | null {
+  if (!V4_OPEN) return null;
+  const mark = contractMarks(state).find((m) => m.contractId === id && m.what === 'cible');
+  if (mark) return mark.pos;
+  const body = state.crowd.walkers.find((w) => w.id === id) ?? state.mission?.units.find((u) => u.id === id && u.faction === 'civil');
+  if (body) return inSight(state, body.pos) ? body.pos : null;
+  // Le passant est devenu une unité, ou l'inverse : même nom, autre numéro.
+  const { suivi, suiviNom } = state.nav.memo;
+  return suivi === id && typeof suiviNom === 'string' ? sightOf(state, suiviNom)?.pos ?? null : null;
 }

@@ -1,13 +1,14 @@
 /** Ce qu'on sait d'une maison sans y entrer : repérage, alarme, serrure, butin attendu. Pur, sauf `scout`. */
 import { CITY as TOWN, CLOCK, GOODS, HOMES, type Range } from '../../../data';
 import { clockOf } from '../../city';
-import { residentsAtHome, residentsOf } from '../../npc';
-import { clamp } from '../../query';
+import { householdOf, isOpen, presentAt } from '../../npc';
+import { V4_OPEN, clamp } from '../../query';
 import {
   HOME_FACTS, HOME_LEVELS,
   type GameState, type GoodId, type HomeDef, type HomeState, type Resident, type SimContext, type Vec2,
 } from '../../types';
 import { CITY } from '../city';
+import { noteRobbery } from './doors';
 import { layoutOf } from './interior';
 
 /** Marge autour de la moyenne : une estimation n'est jamais juste. */
@@ -36,7 +37,7 @@ export function policeDelay(home: HomeDef): number {
 }
 /** Boutique ouverte au public : porte ouverte, alarme coupée, le commerçant est là. */
 export function isOpenShop(state: GameState, home: HomeDef): boolean {
-  return home.kind === 'commerce' && !clockOf(state.time.now).night;
+  return home.kind === 'commerce' && (V4_OPEN ? isOpen(state, home.id) : !clockOf(state.time.now).night);
 }
 /** Achetée ou squattée par le joueur. Un logement n'est qu'une part de son immeuble : le reste se cambriole. */
 export function isOwned(state: GameState, homeId: string): boolean {
@@ -66,8 +67,8 @@ export function homeFacts(state: GameState, homeId: string): HomeFacts | null {
   const known = (i: number) => scouted >= (i + 1) / HOME_FACTS.length - 1e-6;
   return {
     scouted, restUntil, protection, owned: isOwned(state, homeId), openShop: isOpenShop(state, home),
-    residents: known(0) ? residentsOf(homeId) : null,
-    present: known(1) ? residentsAtHome(homeId, state.time.now).map((r) => r.id) : null,
+    residents: known(0) ? householdOf(state, homeId) : null,
+    present: known(1) ? presentAt(state, homeId).map((r) => r.id) : null,
     alarm: known(2) ? hasAlarm(state, home) : null,
     loot: known(3) ? expectedLoot(home) : null,
   };
@@ -99,11 +100,16 @@ export function scout(ctx: SimContext, homeId: string, amount: number): void {
   });
 }
 
-/** Vidée : au repos, serrure changée et mieux protégée. Alarme et butin sont à repérer de nouveau. */
+/** Vidée : au repos, puis serrure changée et mieux protégée (V4 : à la découverte). Alarme et butin sont à repérer de nouveau. */
 export function markRobbed(ctx: SimContext, homeId: string): void {
   const home = homeState(ctx.state, homeId);
   home.restUntil = ctx.state.time.now + HOMES.restDays * CLOCK.dayLength;
   home.robberies++;
+  noteRobbery(ctx, homeId);
+}
+/** Serrure neuve, et un cran de protection. Pour `doors.ts`. */
+export function changeLock(state: GameState, homeId: string): void {
+  const home = homeState(state, homeId);
   home.protection = Math.min(HOMES.maxProtection, home.protection + 1);
   home.scouted = Math.min(home.scouted, 0.5);
 }

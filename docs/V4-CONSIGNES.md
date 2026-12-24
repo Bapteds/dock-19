@@ -12,6 +12,7 @@ Règles du jeu : `docs/GDD-V4.md`. Décisions : `docs/DECISIONS.md`, « V4 ». T
 - N'écrire que dans ses dossiers. Aucun commit, `git stash`, `checkout` ou `reset`. Seul `architecte` lance `npm install`.
 - Fichiers temporaires dans `/private/tmp/claude-501/s/305275674002/scratchpad/<nom de l'agent>/`. Pour un essai dans Chrome : un port libre vérifié et son propre profil. Ne jamais toucher aux serveurs des ports 5173, 5183, 5191 et 5194, ni aux processus d'un autre projet.
 - N'arrêter que les processus qu'on a lancés. Ne rien supprimer qu'on n'a pas créé.
+- Commandes lentes : découper en parties indépendantes, lancées en même temps dans un seul appel, sans surcharger la machine (d'autres agents l'utilisent). Un script de mesure vise une minute environ, plus seulement si le résultat en a besoin pour être fiable. Aucune vérification supprimée ni réduite pour aller plus vite.
 - Vérification : une fois, à la fin, `npx tsc --noEmit` filtré sur ses dossiers. `npm run check` est réservé à `integrateur` (et à `architecte` en vague 1).
 - Rapport final : 10 lignes maximum (fait, manquant, demandes aux autres). Dire franchement ce qui n'a pas été vérifié.
 
@@ -68,7 +69,7 @@ Types, commandes, refus, événements, données de départ, ordre du pas, stubs 
 
 ## À lire par tous
 - Contrats : `docs/ARCHITECTURE.md`, « Ville vivante (V4) », « Qui écrit quoi », « Qui appelle quoi ». Choix : `docs/DECISIONS.md`, « V4, contrats ».
-- **`V4_OPEN` reste à `false`.** Tout effet de la V4 dans un ancien fichier (tirage, texte, calcul) est derrière `V4_OPEN`. Pour essayer : `npm run dev -- --port <libre>` puis `/?v4`, ou `openV4()` dans un script. La carte n'est jamais derrière.
+- **`V4_OPEN` reste à `false`** (ouvert depuis la vague 3)**.** Tout effet de la V4 dans un ancien fichier (tirage, texte, calcul) est derrière `V4_OPEN`. Pour essayer : `npm run dev -- --port <libre>` puis `/?v4`, ou `openV4()` dans un script. La carte n'est jamais derrière.
 - **Événements** : un module qui passe avant `crime`, `justice` et `contracts` (`player`, `ai`, `npc`, `traffic`, `crowd`, `world`) lit leurs événements dans `ctx.lastEvents`. Les suivants dans `ctx.events`. Un événement émis par une commande n'est vu par aucun pas : si un autre module doit y réagir, noter la demande dans `memo` et agir à l'étape suivante.
 - **Aléatoire** : `ctx.rng` pour ce qui arrive ; graine = identifiant, avec `createRng`, pour ce qui se recalcule. Jamais `ctx.rng` dans une fonction de lecture.
 - **Nombre manquant** : ajouter une clé à son propre fichier de données et la lire par un import direct (`import crime from '../../data/crime.json'`), sans toucher `src/data/index.ts`. Ne pas renommer ni retirer une clé.

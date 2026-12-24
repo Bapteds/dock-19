@@ -24,7 +24,8 @@ function seedOf(text: string): number {
   for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 16777619);
   return h | 0;
 }
-function rngOf(text: string): Rng {
+/** Générateur propre à un texte : même texte, mêmes tirages. Ne touche jamais `state.rng`. */
+export function rngOf(text: string): Rng {
   const state = seedRng(seedOf(text));
   return createRng(() => state);
 }
@@ -33,7 +34,7 @@ const weights = <K extends string>(table: Record<K, { weight: number }>) => Obje
 ) as Record<K, number>;
 /** Poids de chaque caractère, pour un passant tiré au hasard. */
 export const TEMPERS = weights(NPC.tempers);
-const JOBS = weights(NPC.jobs);
+export const JOBS = weights(NPC.jobs);
 
 const cached = new Map<string, Resident[]>();
 
@@ -66,10 +67,30 @@ const within = (hour: number, from: number, to: number) => (from <= to ? hour >=
 const wrap = (hour: number) => ((hour % 24) + 24) % 24;
 const isShop = (r: Resident) => homeById(getMap(), r.homeId)?.kind === 'commerce';
 
+const shiftOf = (r: Resident): number => rngOf(`horaire:${r.id}`).range(-SHIFT, SHIFT);
+
+/**
+ * Absence qui commence ce jour-là, en heures depuis minuit (`to` dépasse 24 si elle finit le lendemain). null : exception du
+ * jour, il reste chez lui. Pour l'emploi du temps des 400.
+ */
+export function awayWindow(r: Resident, day: number): { from: number; to: number } | null {
+  const { away, exception } = NPC.jobs[r.job], shift = shiftOf(r);
+  if (rngOf(`jour:${r.id}:${day}`).chance(exception)) return null;
+  const from = wrap(away[0] + shift), to = wrap(away[1] + shift);
+  return { from, to: from > to ? to + 24 : to };
+}
+/** Sommeil qui commence ce jour-là, mêmes heures que `awayWindow`. null : nuit blanche. */
+export function sleepWindow(r: Resident, day: number): { from: number; to: number } | null {
+  const [bed, up] = NPC.sleep;
+  if (rngOf(`nuit:${r.id}:${day}`).chance(SLEEPLESS)) return null;
+  const from = wrap((r.job === 'nuit' ? NPC.jobs.nuit.away[1] + AFTER_WORK : bed) + shiftOf(r));
+  return { from, to: from + wrap(up - bed) };
+}
+
 /** Parti travailler à cette heure. L'exception du jour se compte depuis le jour où l'absence commence. */
 function isAway(r: Resident, now: number): boolean {
   const { day, hour } = clockOf(now), { away, exception } = NPC.jobs[r.job];
-  const shift = rngOf(`horaire:${r.id}`).range(-SHIFT, SHIFT);
+  const shift = shiftOf(r);
   const from = wrap(away[0] + shift), to = wrap(away[1] + shift);
   if (!within(hour, from, to)) return false;
   const start = from > to && hour < to ? day - 1 : day;
@@ -89,7 +110,7 @@ export function residentsAtHome(homeId: string, now: number): Resident[] {
 export function isAsleep(r: Resident, now: number): boolean {
   if (isShop(r)) return false;
   const { day, hour } = clockOf(now), [bed, up] = NPC.sleep;
-  const shift = rngOf(`horaire:${r.id}`).range(-SHIFT, SHIFT);
+  const shift = shiftOf(r);
   const from = wrap((r.job === 'nuit' ? NPC.jobs.nuit.away[1] + AFTER_WORK : bed) + shift), to = wrap(from + wrap(up - bed));
   if (!within(hour, from, to)) return false;
   const night = from > to && hour < to ? day - 1 : day;

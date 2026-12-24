@@ -6,20 +6,20 @@ import { ESTATE, MISSIONS, VEHICLES } from '../../data';
 import { canPay, payFrom } from '../economy';
 import { gain } from '../economy/resources';
 import { playerUnit } from '../player/move';
-import { distance, isActive, newId, noCost, plateOf } from '../query';
+import { V4_OPEN, distance, isActive, newId, plateOf } from '../query';
 import type {
-  Cost, EventOf, GameState, PropertyCommand, PropertyDef, PropertyState, Purse, RejectReason, SimContext, Vec2,
+  EventOf, GameState, PropertyCommand, PropertyDef, PropertyState, Purse, RejectReason, SimContext, Vec2,
 } from '../types';
 import { getMap } from '../world';
+import { TENANCY, cash, moveIn, spread } from './lease';
 import {
   HIDEOUT_PLACE, garagePlaces, isFrozen, propertyDef, propertyPrices, rehouse, repaintPrice,
 } from './places';
+import { newSquat } from './squat';
 import { emptied, letOut } from './tenants';
 
-const cash = (money: number): Cost => ({ ...noCost(), money });
-
 /** null s'il peut payer, sinon la raison : pas assez, ou pas dans la bonne bourse. */
-function short(state: GameState, money: number, purse: Purse): RejectReason | null {
+export function short(state: GameState, money: number, purse: Purse): RejectReason | null {
   if (canPay(state, cash(money), purse)) return null;
   return purse === 'propre' && canPay(state, cash(money), 'libre') ? 'argent_propre' : 'trop_cher';
 }
@@ -28,7 +28,7 @@ export function isAt(state: GameState, pos: Vec2): boolean {
   const unit = playerUnit(state);
   return unit !== null && isActive(unit) && unit.vehicleId === null && distance(unit.pos, pos) <= MISSIONS.sortie.interactDistance;
 }
-const away = (state: GameState, pos: Vec2 | undefined): RejectReason | null =>
+export const away = (state: GameState, pos: Vec2 | undefined): RejectReason | null =>
   state.phase === 'planque' || (pos && isAt(state, pos)) ? null : 'hors_de_portee';
 export const dealer = () => getMap().services.find((s) => s.kind === 'concessionnaire');
 
@@ -142,8 +142,10 @@ export function applyPropertyCommand(ctx: SimContext, c: PropertyCommand): Rejec
       gain(ctx, cash(prices.sell), 'immobilier');
       return changed('vente');
     case 'squat_property':
-      Object.assign(s, { ...emptied(), tenure: 'squat', use: 'planque', since: state.time.now });
-      return changed('squat');
+      Object.assign(s, { ...emptied(), tenure: 'squat', use: 'planque', since: state.time.now, squat: V4_OPEN ? newSquat(ctx) : null });
+      changed('squat');
+      if (s.squat?.occupants) ctx.emit({ type: 'squat_changed', propertyId, stage: s.squat.stage, what: 'occupants' });
+      return null;
     case 'leave_squat':
       Object.assign(s, emptied());
       return changed('usage');
@@ -158,10 +160,7 @@ export function applyPropertyCommand(ctx: SimContext, c: PropertyCommand): Rejec
       s.paid += prices.renovate;
       return changed('renovation');
     case 'accept_tenant':
-      s.tenant = { ...s.candidate!, since: state.time.now };
-      s.candidate = null;
-      s.nextRentAt = state.time.now + ESTATE.rentInterval;
-      ctx.emit({ type: 'tenant_event', propertyId, what: 'arrive' });
+      moveIn(ctx, propertyId, s);
       return null;
     case 'answer_tenant': {
       if (!payFrom(ctx, cash(prices.complaint), 'propre', 'immobilier')) return 'argent_propre';
@@ -171,6 +170,10 @@ export function applyPropertyCommand(ctx: SimContext, c: PropertyCommand): Rejec
       return null;
     }
     case 'evict_tenant':
+      // Mettre dehors un bon payeur se sait. Un mauvais payeur, personne ne le reproche.
+      if (V4_OPEN && s.tenant!.owed < prices.rent * TENANCY.badPayer) {
+        spread(ctx, propertyDef(propertyId)!, 'menace', TENANCY.factWeight.expulsion, TENANCY.evictReputation);
+      }
       letOut(state, s);
       ctx.emit({ type: 'tenant_event', propertyId, what: 'part' });
       return null;

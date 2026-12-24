@@ -4,6 +4,7 @@ import { garagePlaces, workshopMult } from '../property';
 import { noCost } from '../query';
 import type { Cost, EconomyCommand, EntityId, GameState, RejectReason, SimContext } from '../types';
 import { addDirty, payFrom, priceReason } from './finance';
+import { hardness } from './legacy';
 import { gain } from './resources';
 
 export type GarageCommand = Extract<EconomyCommand, { type: 'disguise_vehicle' | 'repair_vehicle' | 'sell_vehicle' }>;
@@ -22,9 +23,10 @@ export function vehiclePrices(state: GameState, vehicleId: EntityId): { disguise
   const { disguiseCost, repairCostPerHp, sellMult } = TRAFFIC.garage;
   // Une voiture achetée a des papiers : elle se revend sur son prix neuf. Un bien « atelier » répare moins cher.
   const worth = car.origin === 'achetee' ? value * ESTATE.cars.priceMult * ESTATE.resaleShare : value * sellMult;
+  const hard = 1 + hardness(state);
   return {
-    disguise: disguiseCost,
-    repair: Math.ceil(Math.max(0, hp - car.hp) * repairCostPerHp * workshopMult(state)),
+    disguise: Math.round(disguiseCost * hard),
+    repair: Math.ceil(Math.max(0, hp - car.hp) * repairCostPerHp * workshopMult(state) * hard),
     sell: Math.round(worth * Math.min(1, Math.max(0, car.hp / hp))),
   };
 }

@@ -1,10 +1,14 @@
 /**
  * Lectures de l'immobilier : bases, lits, garages, blanchiment, prix. Tout est pur et sans tirage.
- * N'importe ni `economy` ni `player` : `traffic`, `world` et `economy` s'en servent.
+ * N'importe ni `player` ni l'index d'`economy` : `traffic`, `world` et `economy` s'en servent.
  */
 import { ESTATE, FINANCE, TRAFFIC } from '../../data';
+import { crimePriceMult } from '../crime';
+import { hardness, legacyBonus } from '../economy/legacy';
+import { V4_OPEN } from '../query';
 import type { EntityId, GameState, PropertyDef, PropertyState, PropertyUse, StoredVehicle } from '../types';
 import { getMap } from '../world';
+import { hasReached, isLivable } from './squat';
 
 export const HIDEOUT_PLACE = 'planque';
 
@@ -23,17 +27,19 @@ export function isFrozen(state: GameState, propertyId: string): boolean {
   return targetId === propertyId && (stage === 'gel' || stage === 'saisie');
 }
 
-/** Biens qui servent de planque, squat compris : `world` en fait des points de départ et de retour. Pure. */
+/** Biens qui servent de planque, squat aménagé compris : `world` en fait des points de départ et de retour. Pure. */
 export function hideoutsOf(state: GameState): string[] {
-  return defsWhere(state, (s) => s.tenure === 'squat' || uses(s, 'planque')).map((p) => p.id);
+  return defsWhere(state, (s) => (s.tenure === 'squat' && isLivable(s)) || uses(s, 'planque')).map((p) => p.id);
 }
 /** Lits en plus pour les hommes. Pour `economy.maxMen`. Pure. */
 export function extraBeds(state: GameState): number {
-  return defsWhere(state, (s) => uses(s, 'logement')).reduce((sum, p) => sum + ESTATE.kinds[p.kind].beds, 0);
+  return lodgingBeds(state) + defsWhere(state, (s) => s.tenure === 'squat' && V4_OPEN && hasReached(s, 'confortable')).length * ESTATE.squat.comfortBeds;
 }
+const lodgingBeds = (state: GameState): number =>
+  defsWhere(state, (s) => uses(s, 'logement')).reduce((sum, p) => sum + ESTATE.kinds[p.kind].beds, 0);
 /** Loyauté gagnée par jour et par homme quand l'équipe est logée, 0 sinon. Pour `economy`. */
 export function lodgingLoyalty(state: GameState): number {
-  return extraBeds(state) > 0 ? ESTATE.uses.logement.loyaltyPerDay : 0;
+  return lodgingBeds(state) > 0 ? ESTATE.uses.logement.loyaltyPerDay : 0;
 }
 /** Part du prix d'une réparation ou d'une peinture : moins cher dès qu'un bien sert d'atelier. Pour `economy` et l'interface. */
 export function workshopMult(state: GameState): number {
@@ -61,7 +67,7 @@ export function garagePlaces(state: GameState): { place: string; total: number; 
   const used = (place: string) => state.garage.filter((v) => v.place === place).length
     + out.filter((v) => (v.memo.place ?? HIDEOUT_PLACE) === place).length;
   return [
-    { place: HIDEOUT_PLACE, total: hideoutGarageOpen(state) ? TRAFFIC.garage.size : 0 },
+    { place: HIDEOUT_PLACE, total: hideoutGarageOpen(state) ? TRAFFIC.garage.size + legacyBonus(state, 'places_garage') : 0 },
     ...defsWhere(state, (s) => uses(s, 'garage')).map((p) => ({ place: p.id, total: ESTATE.kinds[p.kind].cars })),
   ].map((p) => ({ ...p, used: used(p.place) }));
 }
@@ -83,19 +89,25 @@ export function rehouse(state: GameState, place: string): Map<EntityId, string> 
 
 // --- Prix ------------------------------------------------------------------------------------
 
-/** Prix et revenus d'un bien dans son état actuel, pour l'interface. `rent` : par jour, avec son locataire s'il y en a un. */
+/**
+ * Prix et revenus d'un bien dans son état actuel, pour l'interface. `rent` : par jour, au loyer demandé, avec son locataire s'il
+ * y en a un, avant la commission de l'agence. Un crime dans ses murs baisse achat et revente ; le notaire et la dureté
+ * de la ville, l'achat seulement : loyers, travaux et revente restent ceux de la première ville.
+ */
 export function propertyPrices(state: GameState, propertyId: string): {
   buy: number; sell: number; renovate: number; rent: number; complaint: number;
 } | null {
   const def = propertyDef(propertyId), s = state.estate.list[propertyId];
   if (!def || !s) return null;
   const { price, rent } = ESTATE.kinds[def.kind], { costShare, valueShare, rentPerLevel } = ESTATE.renovation;
-  const full = rent * (1 + rentPerLevel * s.level);
+  const full = rent * (1 + rentPerLevel * s.level), crime = crimePriceMult(state, def.buildingId);
+  const sell = Math.round(price * (1 + valueShare * s.level) * ESTATE.resaleShare * crime);
   return {
-    buy: price,
-    sell: Math.round(price * (1 + valueShare * s.level) * ESTATE.resaleShare),
+    buy: Math.round(price * crime * (1 + hardness(state)) * (1 + legacyBonus(state, 'prix_biens'))),
+    // Jamais plus que ce qu'il a coûté : acheter après un crime puis revendre ne rapporte rien.
+    sell: s.tenure === 'achete' ? Math.min(sell, s.paid) : sell,
     renovate: Math.round(price * costShare),
-    rent: Math.round(full * (s.tenant ? ESTATE.tenants[s.tenant.kind].rentMult : 1)),
+    rent: Math.round(full * s.rentShare * (s.tenant ? ESTATE.tenants[s.tenant.kind].rentMult : 1)),
     complaint: Math.round(full * ESTATE.tenant.complaintCostShare),
   };
 }

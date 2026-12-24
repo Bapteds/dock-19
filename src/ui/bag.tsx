@@ -1,4 +1,5 @@
 /** Sac et tenue : ce qu'il a sur lui, et ce qu'on voit de lui. */
+import { V4_OPEN } from '../core/query';
 import { bagSize, hasSupply } from '../core/player';
 import { OUTFIT_IDS, type Good } from '../core/types';
 import { GOODS, PLAYER } from '../data';
@@ -18,7 +19,7 @@ export function openBag(): void {
   store.openModal({ title: 'Sac et tenue', body: () => <BagBody /> });
 }
 function BagBody() {
-  const s = useGame((x) => `${store.rev}|${x.player.bag.map((g) => g.id).join()}|${x.player.outfit}|${x.player.masked}|${Math.floor(x.player.cash)}`);
+  const s = useGame((x) => `${store.rev}|${x.player.bag.map((g) => g.id).join()}|${x.player.outfit}|${x.player.masked}|${Math.floor(x.player.cash)}|${V4_OPEN && x.crime.stain !== null}`);
   const { bag, outfit, masked, cash, keys } = s.player;
   const size = bagSize(s), used = bag.reduce((n, g) => n + GOODS[g.kind].size, 0);
   return (
@@ -49,6 +50,8 @@ function BagBody() {
         })}
       </div>
       <p class="pied-note" style={{ margin: '.4rem 0 .7rem' }}>{PLAYER.supplies[outfit].description}</p>
+      {V4_OPEN && s.crime.stain && <div class="acte tache"><span class="grandit"><b class="moins">Tes vêtements sont tachés</b><small>On te remarque plus vite, et c'est une preuve. Change de tenue, ou lave-toi.</small></span>
+        <Button command={{ type: 'wash_clothes' }} why={whyNot(s, { type: 'wash_clothes' }, { say: { hors_de_portee: 'À la planque ou chez toi', mauvaise_phase: 'À la planque ou chez toi' } })}>Se laver</Button></div>}
       <Button pressed={masked} command={{ type: 'wear', outfit, masked: !masked }} why={hasSupply(s, 'masque') ? whyNot(s, { type: 'wear', outfit, masked: !masked }) : 'Il te faut une cagoule : en boutique'}>
         <Icon id="hommes" /> {masked ? 'Ôter la cagoule' : 'Mettre la cagoule'}
       </Button>

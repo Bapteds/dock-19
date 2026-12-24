@@ -7,10 +7,10 @@ import { rectCenter } from '../query';
 import type { EventOf, GameState, HomeLevel, RemoteKind, RemoteTarget, SimContext, StreetId, Vec2 } from '../types';
 import { CITY } from './city';
 import { homeDef } from './home/active';
+import { noteEntry } from './home/doors';
 import { markRobbed, scout } from './home/facts';
 import { layoutOf } from './home/interior';
 import { captureStreet, scheduleAttack } from './missions';
-import { dropKey } from '../player/bag';
 import { payDues } from './racket';
 import { shopById } from './shops';
 import { endAction } from './sortie';
@@ -86,6 +86,6 @@ function settle(ctx: SimContext, e: EventOf<'team_done'>): void {
   // Le joueur y est entré entre-temps : la fermeture de la maison s'en charge.
   else if (kind === 'cambrioler' && state.homes.active?.homeId !== target.homeId) {
     markRobbed(ctx, target.homeId);
-    dropKey(ctx, target.homeId);
+    noteEntry(ctx, target.homeId, 'force');
   }
 }

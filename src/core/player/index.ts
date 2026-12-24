@@ -8,7 +8,7 @@ import { directAim, type DirectAim } from '../combat/direct';
 import { interruptAct } from '../combat/state';
 import { addDirty, createItem, depositHaul, loseItem } from '../economy';
 import { hideoutsOf } from '../property';
-import { angleDelta, headingTo, itemById } from '../query';
+import { angleDelta, civicOf, headingTo, itemById } from '../query';
 import {
   PLAYER_ID, SKILL_IDS,
   type GameState, type Man, type PlayerCommand, type PlayerState, type RejectReason, type SimContext, type Unit, type WeaponSlot,
@@ -17,9 +17,10 @@ import { applyWorldCommand, checkOuting, checkWorldCommand, endOuting, getMap, i
 import { announce, applyArrest, checkArrest, drivesOff, isArrested, readCaught, seize } from './arrest';
 import { applyBody, checkBody, dropBody, stepBody } from './body';
 import { carsAround, hasSurrendered, idleIntent, intentOf, isDirect, isHeld, movePlayer, playerSpeed, playerUnit } from './move';
-import { applyOutfit, checkOutfit } from './outfit';
+import { announceOutfit, applyOutfit, checkOutfit } from './outfit';
 import { applyHand, checkHand } from './weapons';
 
+export { isServiceOpen } from './services';
 export {
   carsAround, hasSurrendered, idleIntent, isDirect, isHeld, movePlayer, playerSpeed, playerUnit, type Blocked, type PlayerBody,
 } from './move';
@@ -47,6 +48,11 @@ export function playerAim(state: GameState): DirectAim | null {
 /** Notes de `player.memo` qui ne valent que pour une sortie. */
 const OUTING_NOTES = ['appui', 'tenuX', 'tenuZ', 'libreA', 'pasA', 'sortieA', 'tombeA', 'tombeX', 'tombeZ', 'rendu'] as const;
 
+/** Commandes sans objet dans un lieu public fermé. */
+const NO_INSIDE: ReadonlySet<PlayerCommand['type']> = new Set<PlayerCommand['type']>([
+  'player_weapon', 'player_reload', 'player_accessory', 'wear', 'drop_good', 'carry_body', 'trunk_body', 'surrender',
+]);
+
 /** Personnage neuf. Ni tirage ni numéro d'entité : une partie V2 n'en est pas changée. */
 export function newPlayer(): PlayerState {
   const man: Man = {
@@ -70,6 +76,7 @@ export function stepPlayer(ctx: SimContext): void {
   const { player } = state;
   const { status } = player;
   announce(ctx);
+  announceOutfit(ctx);
   if ((status.kind === 'hopital' || status.kind === 'prison') && state.time.now >= status.until) {
     player.status = { kind: 'libre' };
     ctx.emit({ type: 'player_status', status: 'libre', until: 0, lost: 0 });
@@ -80,6 +87,8 @@ export function stepPlayer(ctx: SimContext): void {
   if (unit.life !== 'actif') {
     delete player.memo.rendu;
     player.velocity.x = player.velocity.z = 0;
+    // En prison, c'est l'infirmerie : `justice` finit la séance.
+    if (civicOf(state)) return;
     stepBody(ctx, unit);
     pocketLoot(ctx);
     stepFallen(ctx, unit);
@@ -177,6 +186,8 @@ export function settlePlayer(ctx: SimContext): void {
   player.magazines = {};
   dropBody(ctx);
   for (const key of OUTING_NOTES) delete player.memo[key];
+  // V4. Fin d'une scène au tribunal ou en prison : ni hôpital, ni butin, ni saisie.
+  if (mission.sortie.civic) return;
   // Arrêté : ni hôpital ni retour. Tant qu'il n'a pas choisi, il reste `arrete` à la planque.
   if (isArrested(player)) { seize(ctx); return; }
   const unit = playerUnit(state);
@@ -207,6 +218,8 @@ function loseHeld(ctx: SimContext): void {
 
 export function checkPlayerCommand(state: GameState, command: PlayerCommand): RejectReason | null {
   const { player } = state;
+  // V4. Au tribunal et en prison, rien dans les mains ni dans les poches.
+  if (civicOf(state) && NO_INSIDE.has(command.type)) return 'mauvaise_phase';
   switch (command.type) {
     case 'player_intent':
       return playerUnit(state) ? null : 'personnage_indisponible';

@@ -22,8 +22,11 @@ export { garageRoom, vehiclePrices } from './garage';
 export { addItem, createItem, dismantleYield, loseItem, rerollCost, rollLoot } from './items';
 export { createRecruit, enemyStats, isManAvailable, manStats, maxMen, xpForNextLevel } from './men';
 export { settleMission } from './mission';
-/** V4. Prestige : `legacyBonus` et `hardness` valent 0 dans une première ville. `carryOver` : pour `sim` seulement. */
-export { canLeave, carryOver, fortuneOf, hardness, legacyBonus, newLegacy } from './legacy';
+/** V4. Prix de cette ville, à afficher à la place de ceux des données. */
+export { lawyerPrice, supplyPrice } from './finance';
+/** V4. Prestige : `legacyBonus` et `hardness` valent 0 dans une première ville. `carryOver` : pour `sim` seulement. `leavePoints` : points gagnés en partant maintenant.
+ * `influenceGain` : influence d'une récompense, avec l'amélioration `nom_connu`. */
+export { canLeave, carryOver, fortuneOf, hardness, influenceGain, leavePoints, legacyBonus, newLegacy } from './legacy';
 
 /** Remplit les champs d'`economy` dans un état neuf : ressources, 3 hommes équipés, pièces, jalons. */
 export function initEconomy(ctx: SimContext): void {

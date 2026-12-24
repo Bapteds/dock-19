@@ -262,6 +262,11 @@ export interface HomeState {
   robberies: number;
   /** Protection gagnée après chaque vol : serrure, alarme, garde. 0 à 3. */
   protection: number;
+  /** V4. Absents d'une maison en ordre. Porte ou fenêtre par où l'on est passé, depuis cet instant. */
+  porte?: 'ouverte' | 'forcee';
+  porteA?: number;
+  /** V4. Vol pas encore découvert, depuis cet instant : la serrure est la même et la clé volée marche. */
+  volA?: number;
 }
 
 export const ENTRY_WAYS = ['force', 'crochetage', 'fenetre', 'cle'] as const;

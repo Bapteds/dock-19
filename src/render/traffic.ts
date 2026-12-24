@@ -21,6 +21,8 @@ export interface TrafficVehicle {
   id: number;
   model: AssetId;
   x: number; z: number;
+  /** Posée sur le plateau d'une dépanneuse : hauteur en mètres. */
+  y?: number;
   /** Même angle que la simulation : 0 = +Z. */
   heading: number;
   /** m/s, négatif en marche arrière. */
@@ -55,7 +57,9 @@ const TEXELS = 4;
 const DOOR = 1.05, REAR = 1.75;
 const WHITE: Rgb = [1, 0.84, 0.56];
 const RED: Rgb = [1, 0.06, 0.03];
-const BLUE: Rgb = [0.14, 0.34, 1];
+const BLUE: Rgb = [0.14, 0.34, 1], AMBER: Rgb = [1, 0.46, 0.05];
+/** Gyrophares orange, allumés sans sirène quand elle travaille. */
+const AMBER_LAMPS = new Set<AssetId>(['depanneuse']);
 
 interface Wheel { x: number; y: number; z: number; r: number; front: boolean }
 interface Shape {
@@ -308,7 +312,7 @@ export class Traffic {
         const pulse = (t: number) => t < 0.12 || (t > 0.2 && t < 0.34);
         flash = pulse(cycle) ? 2 : pulse((cycle + 0.5) % 1) ? 3 : 0;
       }
-      m.makeRotationY(car.heading).setPosition(car.x, 0, car.z);
+      m.makeRotationY(car.heading).setPosition(car.x, car.y ?? 0, car.z);
       const rim = car.rim;
       for (const ink of rim ? [0, U.uPx.value * (car.ink ?? 1.1)] : [0]) {
         if ((ink === 0 && car.outlineOnly) || n >= MAX_SLOTS) continue;
@@ -349,7 +353,7 @@ export class Traffic {
       if (flash) for (const g of shape.sirens) {
         const lit = flash === (g.blue ? 2 : 3);
         if (!lit) continue;
-        const c = g.blue ? BLUE : RED;
+        const c = AMBER_LAMPS.has(car.model) ? AMBER : g.blue ? BLUE : RED;
         v.copy(g.at).applyMatrix4(m);
         fx.glow(v.x, v.y, v.z, 1.4, [c[0] * 5, c[1] * 5, c[2] * 5], 1);
         fx.glow(v.x, v.y + 0.2, v.z, 9, c, 0.22);

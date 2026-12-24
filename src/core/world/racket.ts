@@ -8,7 +8,8 @@ import { playerUnit } from '../player/move';
 import { distance, isActive, unitById } from '../query';
 import type { EventOf, GameState, MissionState, RejectReason, ShakedownCommand, ShopId, SimContext } from '../types';
 import { callPatrol } from './police';
-import { breakDeal, shopById } from './shops';
+import { removeUnits } from './population';
+import { breakDeal, isTrading, shopById } from './shops';
 import { isHidden, roomFor, spawnEnemy } from './spawn';
 
 const { collecte } = ACTIONS;
@@ -31,6 +32,7 @@ export function checkShakedown(state: GameState, c: ShakedownCommand): RejectRea
   if (s.status !== 'protege' || !(Math.floor(c.amount) > 0)) return 'inutile';
   if (time.now < s.nextDueAt) return 'pas_encore_disponible';
   if (unit.vehicleId !== null || distance(unit.pos, shop.door) > ACTIONS.racket.range) return 'hors_de_portee';
+  if (!isTrading(state, shop.buildingId)) return 'pas_encore_disponible';
   return mission.kind === 'sortie' && mission.stage === 'approche' ? null : 'pas_au_calme';
 }
 
@@ -87,7 +89,7 @@ export function stepRacketeering(ctx: SimContext): void {
     const s = shops[shop.id];
     if (s.wealth < 100) s.wealth = Math.min(100, s.wealth + (collecte.wealthPerDay * ctx.dt) / CLOCK.dayLength);
   }
-  if (!mission?.sortie?.player || mission.outcome) return;
+  if (!mission?.sortie?.player || mission.sortie.civic || mission.outcome) return;
   for (const e of ctx.events.slice()) if (e.type === 'demand_met') robbed(ctx, mission, e);
   if (time.tick % 20 === 0) stepClerks(ctx, mission);
 }
@@ -100,6 +102,15 @@ function stepClerks(ctx: SimContext, mission: MissionState): void {
   if (!unit) return;
   for (const shop of map.shops) {
     const key = clerkKey(shop.id), s = state.shops[shop.id];
+    if (!isTrading(state, shop.buildingId)) {
+      // V4. Fermé : il rentre, hors de vue, et ressort à l'ouverture.
+      const clerk = unitById(state, Number(mission.memo[key] ?? -1));
+      if (clerk && isActive(clerk) && clerk.ai?.mode === 'calme' && isHidden(ctx, mission, clerk.pos)) {
+        removeUnits(mission, new Set([clerk.id]));
+        delete mission.memo[key];
+      }
+      continue;
+    }
     // Une seule fois par sortie : battu ou enfui, il ne revient pas.
     if (shop.id === 'epicerie' || mission.memo[key] !== undefined || (s.status === 'refuse' && state.time.now < s.until)) continue;
     if (distance(unit.pos, shop.door) > SHOW_UP || !isHidden(ctx, mission, shop.door) || roomFor(ctx, mission, 1, false) < 1) continue;

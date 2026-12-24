@@ -1,7 +1,7 @@
 {
   "lawyers": {
-    "commis": {"name": "Commis d'office", "cost": 0, "charge": 0, "unlock": null},
-    "habitue": {"name": "Avocate du quartier", "cost": 600, "charge": -15, "unlock": null},
+    "commis": {"name": "Commis d'office", "cost": 0, "charge": -5, "unlock": null},
+    "habitue": {"name": "Avocate du quartier", "cost": 250, "charge": -15, "unlock": null},
     "tenor": {"name": "Ténor du barreau", "cost": 2500, "charge": -35, "unlock": "tenor"}
   },
   "choices": {
@@ -15,7 +15,18 @@
     "defi": {"name": "Défier la cour", "charge": -15, "risk": 0.55},
     "influence": {"name": "Faire jouer ses relations", "charge": -20, "risk": 0.35}
   },
-  "verdict": {"relaxeUnder": 30, "amendeUnder": 60},
+  "plea": {
+    "lawyerRisk": {"commis": 1, "habitue": 0.8, "tenor": 0.6},
+    "perClue": 0.08,
+    "maxRisk": 0.9,
+    "weakAgainst": {
+      "nier": ["temoin", "camera", "corps"],
+      "accuser_rival": ["camera", "voiture"],
+      "contester": ["camera", "arme", "vetement"],
+      "temoin_favorable": ["temoin"]
+    }
+  },
+  "verdict": {"relaxeUnder": 25, "amendeUnder": 65},
   "fine": {"perCharge": 25, "maxShare": 0.2},
   "sentence": {"base": 300, "perCharge": 6, "max": 1200},
   "prison": {
@@ -31,6 +42,17 @@
       "s_evader": {"name": "S'évader", "relation": 0, "respect": 0, "escape": 0}
     },
     "recruitAt": 60, "workOff": 20, "escapeAt": 60,
-    "escape": {"chance": 0.35, "perPoint": 0.006, "addedTime": 240, "heat": 80, "fugitive": 900}
-  }
+    "helpCooldown": 60, "prepareCooldown": 75, "respectScale": 120, "phoneLoyalty": 2,
+    "recruitRespect": 15, "rareSkill": [9, 13],
+    "gangShare": 0.5, "startRelation": [-15, 20], "winRelation": 15,
+    "escapePerAlly": 3, "searchRisk": 0.12, "searchLoss": 20, "watchRange": 6,
+    "stare": {"base": 0.5, "perSkill": 0.02, "perRespect": 0.003, "max": 0.9},
+    "brawl": {"hostileAt": -40, "guardDelay": 14, "yieldHp": 0.4, "winRespect": 8, "loseRespect": 5, "attackRelation": -15, "calm": 10, "grudgeEvery": 90, "grudgeRange": 5},
+    "isolation": {"addedTime": 60, "rest": 30},
+    "infirmary": 45,
+    "move": {"stay": [12, 35], "guardStay": [8, 20]},
+    "escape": {"chance": 0.35, "perPoint": 0.006, "addedTime": 240, "heat": 80, "fugitive": 900, "minHeat": 25, "heatEvery": 30, "charge": 15, "lawyerPerSecond": 3},
+    "serve": {"steps": 40}
+  },
+  "recordMax": 20
 }

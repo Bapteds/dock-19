@@ -9,6 +9,7 @@ import {
 } from '../types';
 import { addContainer, isFighting } from './missions';
 import { isPatrol } from './patrol';
+import { isTrading } from './shops';
 import { isSiteGuard, stockSites } from './sites';
 import { hiddenSpot, isHidden, roomFor, spawnEnemy, squadList } from './spawn';
 import { streetSquad } from './turf';
@@ -162,10 +163,18 @@ function stockCrates(ctx: SimContext, mission: MissionState, streetId: StreetId)
 function stockShop(ctx: SimContext, mission: MissionState): void {
   const { state, map: { heist } } = ctx;
   const due = state.heist.availableAt;
-  if (state.time.now < due || mission.memo.epicerie === due) return;
+  if (state.time.now < due || (mission.memo.epicerie === due && isTrading(state, heist.buildingId))) return;
   const door = cellCenter(heist.doors[0]);
   const spots = [heist.clerkPos, cellCenter(heist.registerCell), cellCenter(heist.safeCell), rectCenter(heist.interior)];
   if (spots.some((p) => !isHidden(ctx, mission, p))) return;
+  if (!isTrading(state, heist.buildingId)) {
+    // V4. Fermée : l'épicier rentre chez lui, caisse et coffre sont hors de portée. Rien à braquer avant la réouverture.
+    if (mission.memo.epicerie === undefined) return;
+    delete mission.memo.epicerie;
+    removeContainers(mission, isShopBox);
+    removeUnits(mission, new Set([Number(mission.memo.epicier ?? -1)]));
+    return;
+  }
   if (isOccupied(mission, heist.registerCell) || isOccupied(mission, heist.safeCell)) return;
   if (roomFor(ctx, mission, 1, false) < 1) return;
   mission.memo.epicerie = due;

@@ -17,6 +17,11 @@ export const HALF = 13;
 
 const sprites = new Map<string, HTMLCanvasElement>();
 export function dpr(): number { return Math.min(2, devicePixelRatio || 1); }
+/** Le drapeau se plante au-dessus de l'icône du lieu qu'il désigne : ni elle ni son nom ne sont couverts. `others` : repères voisins. */
+export function plant(at: { x: number; y: number }, others: Iterable<{ x: number; y: number }>, u: number): { x: number; y: number } {
+  for (const o of others) if (Math.hypot(o.x - at.x, o.y - at.y) < 15 * u) return { x: o.x, y: o.y - 8.5 * u };
+  return at;
+}
 /** `turn` : angle de l'avant sur la carte, 0 = vers le haut, pour une voiture ou un barrage. `ratio` : temps restant, en arc. */
 export function mark(g: G, b: Look, x: number, y: number, u: number, turn = 0, ratio?: number): void {
   const key = `${b.shape}${b.color}${b.icon ?? ''}${b.text ?? ''}${b.size ?? 1}${b.hollow ? 'h' : ''}${b.ring ? 'r' : ''}|${u.toFixed(2)}|${dpr()}`;

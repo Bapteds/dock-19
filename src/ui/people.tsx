@@ -1,7 +1,7 @@
 /** Hommes, recrutement et stock. */
 import type { ComponentChildren } from 'preact';
 import { canPay, dismantleYield, manStats, maxMen, rerollCost, xpForNextLevel } from '../core/economy';
-import { itemById, manById, ownerOf } from '../core/query';
+import { V4_OPEN, itemById, manById, ownerOf } from '../core/query';
 import {
   RARITY_IDS, SKILL_IDS, SLOT_IDS,
   PLAYER_ID,
@@ -47,14 +47,16 @@ export function Men() {
         <h3>Candidats <small class="doux">d'autres dans <span class="chiffre">{clock(s.nextRecruitRefreshAt - s.time.now)}</span></small></h3>
         {!s.recruits.length && <p class="doux">Personne ne se présente pour l'instant.</p>}
         {s.recruits.map((r) => {
-          const command = { type: 'recruit', manId: r.man.id } as const;
+          const command = { type: 'recruit', manId: r.man.id } as const, free = Object.values(r.cost).every((x) => !x);
+          const tenant = free && V4_OPEN && Object.values(s.estate.list).some((p) => p.tenant?.role === 'recrue' && p.tenant.name === r.man.name);
           return (
             <article class="carte recrue" key={r.man.id}>
               <header><Portrait id={r.man.id} scar={r.man.traits.includes('balafre')} /><span class="grandit"><b>{r.man.name}</b> <small class="doux">{r.man.nickname}</small>
                 <small>Salaire <span class="chiffre">{money(r.man.salary)}</span>{r.gear.length > 0 && `, vient avec : ${r.gear.map((g) => itemData(g.base).name.toLowerCase()).join(', ')}`}</small></span></header>
               <dl class="competences court">{SKILL_IDS.map((id) => <div key={id}><dt>{MEN.skills[id].name}</dt><dd class="chiffre">{r.man.skills[id].level}</dd></div>)}</dl>
               <Traits ids={r.man.traits} />
-              <Button command={command} why={whyNot(s, command, { cost: r.cost, unlock: 'recrutement' })}>Recruter <Amounts value={r.cost} have={wallet(s)} /></Button>
+              {tenant && <p class="pied-note">Ton locataire. Il garde son logement.</p>}
+              <Button command={command} why={whyNot(s, command, { cost: r.cost, unlock: 'recrutement' })}>Recruter {free ? <span class="propre">gratuit</span> : <Amounts value={r.cost} have={wallet(s)} />}</Button>
             </article>
           );
         })}

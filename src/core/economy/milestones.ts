@@ -1,7 +1,8 @@
 /** Jalons et statistiques lues dans l'état. */
 import { MILESTONES, STREETS } from '../../data';
-import { content } from '../query';
+import { V4_OPEN, content } from '../query';
 import { DISTRICT_IDS, STREET_IDS, type MilestoneId, type SimContext, type StreetId } from '../types';
+import { legacyBonus } from './legacy';
 import { gain } from './resources';
 import { bossesBeaten } from './town';
 
@@ -24,6 +25,12 @@ export function stepMilestones(ctx: SimContext): void {
   stats.biens_possedes = owned.length;
   stats.villas_possedees = owned.filter((p) => p.kind === 'villa').length;
   stats.voitures_achetees = Math.max(stats.voitures_achetees, state.garage.filter((v) => v.origin === 'achetee').length);
+  if (V4_OPEN) {
+    stats.biens_loues = owned.filter((p) => state.estate.list[p.id].tenant).length;
+    // Carte connue d'avance (partie V3, ou `carte_connue`) : `nav` n'y note plus rien, toute la ville compte.
+    stats.lieux_decouverts = state.nav.allKnown || legacyBonus(state, 'carte_connue') ? new Set(ctx.map.entrances.map((e) => e.buildingId)).size : state.nav.places.length;
+    stats.prestiges = state.legacy.prestiges;
+  }
   for (const id of content(ctx.map).milestones) {
     const milestone = state.milestones[id];
     if (milestone.status !== 'en_cours' || stats[MILESTONES[id].stat] < MILESTONES[id].target) continue;

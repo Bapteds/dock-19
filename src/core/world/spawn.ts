@@ -8,6 +8,7 @@ import {
   type AccessoryId, type AiRole, type AssetId, type CellRect, type EnemyId, type EntityId, type GangId, type Faction, type HeldWeaponId,
   type MissionState, type QuarterTurn, type SimContext, type StreetId, type Unit, type Vec2,
 } from '../types';
+import { civicSpot } from './civicplan';
 import { findPath, freeSpot, lineOfSight } from './geometry';
 
 /** V3. Homme d'une mission à distance jouée en temps réel (`manId` null) : il aide, mais il n'est pas de la sortie du joueur. */
@@ -29,6 +30,8 @@ function addUnit(ctx: SimContext, mission: MissionState, unit: Unit): Unit {
 
 /** Point de référence de l'accessibilité : tout doit pouvoir rejoindre la sortie. */
 function anchor(ctx: SimContext, mission: MissionState): Vec2 {
+  // Lieu public (V4) : tout se rejoint à l'intérieur, rien ne mène dehors.
+  if (mission.sortie?.civic) return civicSpot(mission.sortie.civic, 'sortie').pos;
   return rectCenter(mission.sortie ? ctx.map.hideout.entrance : ctx.map.streets[mission.streetId].playerSpawn);
 }
 
@@ -85,7 +88,7 @@ export function spawnEnemy(
   return addUnit(ctx, mission, createUnit(ctx, {
     faction: data.faction, gang: data.faction === 'gang' ? gang : null, manId: null, enemy, name: data.name, model: rng.pick(data.models),
     pos, heading: headingTo(pos, lookAt),
-    stats: enemyStats(enemy), weapon, accessory: data.accessory,
+    stats: enemyStats(enemy, state), weapon, accessory: data.accessory,
     dropItem: drops ? createItem(ctx, weapon, null) : null,
     ai: createAiState(ctx, role, home ?? pos, streetId),
   }));
@@ -130,9 +133,11 @@ export function hiddenSpot(ctx: SimContext, mission: MissionState, points: reado
  * Places libres pour `wanted` arrivants. La place de l'équipe complète est toujours gardée : un renfort ou un homme
  * relevé ne fait jamais dépasser `maxUnits`. `push` : hors de vue, passants et fuyards du gang laissent la leur, puis les
  * hommes au calme des rues sans action. V3 : avec les hommes d'une mission à distance, l'équipe peut dépasser `squadMax` ;
- * demander alors hommes et ennemis ensemble, les habitants d'une maison ne sont jamais poussés dehors.
+ * demander alors hommes et ennemis ensemble, les habitants d'une maison ne sont jamais poussés dehors. V4 : toujours 0 dans un
+ * lieu public. Ni la ville, ni une équipe à distance n'y entre ; `justice` y crée les siens sans demander.
  */
 export function roomFor(ctx: SimContext, mission: MissionState, wanted: number, push = true): number {
+  if (mission.sortie?.civic) return 0;
   const others = mission.units.filter((u) => u.faction !== 'equipe' && isActive(u));
   const team = mission.units.filter((u) => u.faction === 'equipe' && isActive(u)).length;
   const room = MISSIONS.sortie.maxUnits - Math.max(MISSIONS.squadMax, team) - others.length;

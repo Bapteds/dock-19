@@ -85,11 +85,11 @@ export function content(map: MapDef): { businesses: readonly BusinessId[]; rooms
   return map.id === 'ville' ? (V4_OPEN ? FULL : V3) : V1;
 }
 /**
- * Systèmes de la V4, sauf la carte (`nav`), ouverte dès la vague 2. À faux : aucune étape, commande refusée (`verrouille`), aucun
- * jalon, aucun texte, aucun tirage. Seul `integrateur` passe la valeur à `true`, à la fin de la vague 3.
+ * Systèmes de la V4, sauf la carte (`nav`), ouverte dès la vague 2. Vrai depuis la fin de la vague 3. À faux : aucune étape, commande
+ * refusée (`verrouille`), aucun jalon, aucun texte, aucun tirage.
  */
-export let V4_OPEN = false;
-/** Essais pendant la vague 3 : page de développement ouverte avec `?v4`, ou outils. Jamais dans le jeu. */
+export let V4_OPEN = true;
+/** Pour les outils : `openV4(false)` rejoue les règles de la V3. Jamais dans le jeu. */
 export function openV4(open = true): void {
   V4_OPEN = open;
 }

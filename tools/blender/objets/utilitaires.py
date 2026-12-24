@@ -476,5 +476,6 @@ def bus():
     finir('bus', (.85, av + .04, .90))
 
 
-for f in (voiture_b, fourgon_blinde, fourgon_intervention, camion, bus):
-    f()
+if __name__ == '__main__':  # `vehicules4.py` reprend les aides de ce fichier
+    for f in (voiture_b, fourgon_blinde, fourgon_intervention, camion, bus):
+        f()

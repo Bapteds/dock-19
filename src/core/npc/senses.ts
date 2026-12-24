@@ -1,7 +1,9 @@
 /** Ce que l'on voit et entend : lumière, cône de vision, bruit. */
 import { AI, NPC, PLAYER } from '../../data';
 import { clockOf, daylightOf, weatherMult } from '../city';
-import { angleDelta, clamp, distance, headingTo, inRect, isActive } from '../query';
+import { stainMult } from '../crime';
+import { legacyBonus } from '../economy';
+import { V4_OPEN, angleDelta, clamp, distance, headingTo, inRect, isActive } from '../query';
 import { PLAYER_ID, type EntityId, type GameState, type MapDef, type Mind, type Unit, type Vec2 } from '../types';
 import { getMap, homeById, lineOfSight } from '../world';
 import { isHome, num, sees, type Scene } from './common';
@@ -79,7 +81,9 @@ function notice(s: Scene, o: Unit): number {
   if (o.manId !== PLAYER_ID) return skill;
   const outfit = PLAYER.outfits[player.outfit], { light } = clockOf(s.now);
   return skill * (outfit.noticeNight + (outfit.noticeDay - outfit.noticeNight) * light) * (player.masked ? PLAYER.maskNotice : 1)
-    * (PLAYER.solo.noticeMult + PLAYER.solo.perFollower * (s.team.length - 1));
+    * (PLAYER.solo.noticeMult + PLAYER.solo.perFollower * (s.team.length - 1))
+    // V4 : une tenue tachée inquiète, un beau parleur rassure.
+    * (V4_OPEN ? stainMult(state) * Math.max(0, 1 + legacyBonus(state, 'suspicion_temoin')) : 1);
 }
 
 export interface Glimpse { unit: Unit; gap: number; menace: boolean; /** Soupçon par seconde. */ gain: number }

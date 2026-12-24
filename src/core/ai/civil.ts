@@ -6,6 +6,7 @@ import {
   LOOK_TICKS, type AiUnit, type Brain, bark, find, getPoint, goTo, hold, inTown, num, pause, sees, setPoint,
 } from './common';
 import { startFlee, thinkFlee } from './flee';
+import { answersPolice } from './scene';
 
 const isClerk = (u: AiUnit) => u.enemy === 'epicier';
 /** Personnages d'événements : ils attendent à leur place. Seul un passant se promène. */
@@ -147,6 +148,7 @@ export function thinkCivil(b: Brain, u: AiUnit): void {
     if (goTo(b, u, u.ai.home, false)) hold(b, u);
     return;
   }
+  if (answersPolice(b, u)) return;
   if (b.now < num(u, 'pauseA')) return;
   let to = getPoint(u, 'but');
   if (!to) {

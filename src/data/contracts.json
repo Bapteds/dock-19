@@ -1,6 +1,12 @@
 {
   "start": {"stat": "cambriolages", "target": 3},
-  "offers": {"interval": [300, 540], "max": 3, "life": 480, "activeMax": 2},
+  "offers": {
+    "interval": [180, 300],
+    "max": 3,
+    "life": 900,
+    "activeMax": 2,
+    "first": 420
+  },
   "clients": {
     "armateur": {"name": "L'Armateur", "districtId": "port", "relation": 0},
     "avocate": {"name": "Maître Sorel", "districtId": "centre", "relation": 0},
@@ -8,49 +14,106 @@
     "promoteur": {"name": "Le Promoteur", "districtId": "centre", "relation": -10},
     "inconnu": {"name": "Une voix au téléphone", "districtId": "port", "relation": 0}
   },
-  "relation": {"success": 12, "failure": -10, "refusal": -3, "betrayal": -60, "allyAt": 50, "enemyAt": -50},
+  "relation": {"success": 12, "failure": -10, "refusal": -3, "betrayal": -60, "allyAt": 50, "enemyAt": -50, "driftPerMinute": 1, "betrayalSilence": 1500, "allyMoney": 1.1},
   "goals": {
-    "eliminer": {"name": "Éliminer", "money": [900, 1500], "influence": 12, "time": 900},
-    "faire_peur": {"name": "Faire peur", "money": [400, 700], "influence": 6, "time": 720},
-    "voler": {"name": "Voler", "money": [600, 1000], "influence": 6, "time": 900},
-    "enlever_preuve": {"name": "Faire disparaître une preuve", "money": [600, 1000], "influence": 8, "time": 720},
-    "ramener": {"name": "Ramener vivant", "money": [900, 1400], "influence": 10, "time": 900},
-    "faire_partir": {"name": "Faire quitter la ville", "money": [600, 1000], "influence": 8, "time": 900}
+    "eliminer": {"name": "Éliminer", "money": [650, 1300], "influence": 8, "time": 900},
+    "faire_peur": {"name": "Faire peur", "money": [650, 1300], "influence": 8, "time": 900},
+    "voler": {"name": "Voler", "money": [650, 1300], "influence": 8, "time": 900},
+    "enlever_preuve": {"name": "Faire disparaître une preuve", "money": [650, 1300], "influence": 8, "time": 900},
+    "ramener": {"name": "Ramener vivant", "money": [650, 1300], "influence": 8, "time": 900},
+    "faire_partir": {"name": "Faire quitter la ville", "money": [650, 1300], "influence": 8, "time": 900}
   },
   "approaches": {
     "discrete": {"name": "Discrète", "money": 1.15, "guards": 1},
     "frontale": {"name": "Frontale", "money": 1, "guards": 1.25},
     "indirecte": {"name": "Indirecte", "money": 0.9, "guards": 0.5}
   },
-  "weaknesses": {
-    "seul_le_soir": "Il rentre seul le soir.",
-    "garde_corruptible": "Un de ses gardes regarde ailleurs contre un billet.",
-    "peur_du_scandale": "Il craint plus que tout pour sa réputation.",
-    "dettes": "Il doit de l'argent à la mauvaise personne.",
-    "voiture_isolee": "Sa voiture dort dans une cour sans lumière.",
-    "confiance_aveugle": "Il fait confiance à son chauffeur."
-  },
+  "weaknesses": {"seul_le_soir": "Rentre sans escorte le soir.", "garde_corruptible": "Un de ses gardes regarde ailleurs contre un billet.", "peur_du_scandale": "Craint plus que tout pour sa réputation.", "dettes": "Doit de l'argent à la mauvaise personne.", "voiture_isolee": "Sa voiture dort dans une cour sans lumière.", "confiance_aveugle": "Fait une confiance aveugle à son chauffeur."},
   "templates": [
-    {"id": "le_comptable", "clientId": "veuve", "goal": "faire_partir", "targetKind": "temoin", "title": "Le comptable a trop de mémoire", "brief": "Il a tenu les livres de mon mari. Qu'il prenne le premier train, et qu'il oublie l'adresse.", "targetName": "Anselme Roque", "model": "passant_2", "streetId": "rue_moulin", "gang": null, "guards": 0, "weakness": "dettes", "money": 600, "influence": 6, "time": 900, "relation": -100},
-    {"id": "le_contremaitre", "clientId": "armateur", "goal": "faire_peur", "targetKind": "traitre", "title": "Un homme qui parle trop", "brief": "Un de mes contremaîtres raconte mes horaires au premier venu. Rappelle-lui à qui il doit son salaire.", "targetName": "Yann Kermor", "model": "docker_2", "streetId": "rue_docks", "gang": null, "guards": 1, "weakness": "seul_le_soir", "money": 700, "influence": 8, "time": 720, "relation": -100},
-    {"id": "le_promoteur", "clientId": "avocate", "goal": "enlever_preuve", "targetKind": "affairiste", "title": "Une lettre de trop", "brief": "Une lettre signée dort dans son bureau. Sans elle, mon client dort aussi.", "targetName": "Lucien Vautrin", "model": "famille_2", "streetId": "boulevard_lumiere", "gang": "famille", "guards": 2, "weakness": "peur_du_scandale", "money": 1100, "influence": 12, "time": 900, "relation": 0}
+    {"id": "le_comptable", "clientId": "veuve", "goal": "faire_partir", "targetKind": "temoin", "title": "Le comptable a trop de mémoire", "brief": "Il a tenu les livres de mon mari. Qu'il prenne le premier train, et qu'il oublie l'adresse.", "targetName": "Anselme Roque", "model": "passant_2", "streetId": "rue_moulin", "gang": null, "guards": 0, "weakness": "dettes", "money": 650, "influence": 8, "time": 900, "relation": -100},
+    {"id": "le_contremaitre", "clientId": "armateur", "goal": "faire_peur", "targetKind": "traitre", "title": "Un homme qui parle trop", "brief": "Un de mes contremaîtres raconte mes horaires au premier venu. Rappelle-lui à qui il doit son salaire.", "targetName": "Yann Kermor", "model": "docker_2", "streetId": "rue_docks", "gang": null, "guards": 1, "weakness": "seul_le_soir", "money": 800, "influence": 8, "time": 900, "relation": -100},
+    {"id": "la_bague", "clientId": "veuve", "goal": "voler", "targetKind": "affairiste", "title": "La bague de Danton", "brief": "Il a vendu la bague de mon mari, puis il a menti. Il l'a gardée. Rapporte-la-moi, sans faire de bruit si tu peux.", "targetName": "Octave Sérignan", "model": "homme_main_1", "streetId": "rue_casino", "gang": null, "guards": 1, "weakness": "confiance_aveugle", "money": 800, "influence": 8, "time": 900, "relation": -100},
+    {"id": "le_geometre", "clientId": "promoteur", "goal": "faire_peur", "targetKind": "temoin", "title": "Le géomètre refuse de signer", "brief": "Trois mois que mon chantier attend sa signature. Fais-lui comprendre que la rue s'impatiente. Je le veux entier.", "targetName": "Basile Tournemine", "model": "passant_1", "streetId": "rue_acacias", "gang": null, "guards": 0, "weakness": "dettes", "money": 650, "influence": 8, "time": 900, "relation": -100},
+    {"id": "le_chauffeur", "clientId": "inconnu", "goal": "ramener", "targetKind": "traitre", "title": "Un passager à ramener", "brief": "Mon chauffeur est parti avec les clés et la mémoire de mes trajets. Je le veux debout, et capable de parler.", "targetName": "Milan Cardoval", "model": "passant_3", "streetId": "rue_gare", "gang": null, "guards": 1, "weakness": "voiture_isolee", "money": 850, "influence": 8, "time": 900, "relation": -100},
+    {"id": "le_promoteur", "clientId": "avocate", "goal": "enlever_preuve", "targetKind": "affairiste", "title": "Une lettre de trop", "brief": "Une lettre signée dort dans son bureau. Sans elle, mon client dort aussi.", "targetName": "Lucien Vautrin", "model": "famille_2", "streetId": "boulevard_lumiere", "gang": "famille", "guards": 2, "weakness": "peur_du_scandale", "money": 1050, "influence": 10, "time": 900, "relation": 0},
+    {"id": "le_registre", "clientId": "armateur", "goal": "enlever_preuve", "targetKind": "temoin", "title": "Le registre du quai", "brief": "Elle note tout, même ce qui n'arrive jamais. Ce registre ne doit pas voir le prochain contrôle.", "targetName": "Solène Kerbrac", "model": "passante_3", "streetId": "quai_brumes", "gang": null, "guards": 1, "weakness": "garde_corruptible", "money": 800, "influence": 8, "time": 900, "relation": -20},
+    {"id": "le_croupier", "clientId": "avocate", "goal": "faire_partir", "targetKind": "temoin", "title": "Le croupier a bien vu", "brief": "Il doit parler lundi. Je préfère qu'il commence une nouvelle vie, loin, et en bonne santé.", "targetName": "Aurélien Fauvel", "model": "homme_main_2", "streetId": "place_marche", "gang": null, "guards": 1, "weakness": "peur_du_scandale", "money": 800, "influence": 8, "time": 900, "relation": -20},
+    {"id": "le_caid", "clientId": "inconnu", "goal": "eliminer", "targetKind": "chef_de_gang", "title": "La Gare change de main", "brief": "Il rackette ceux qui me paient. Je ne veux plus entendre son nom. La façon te regarde.", "targetName": "Rudy Vasseline", "model": "frappe_1", "streetId": "rue_gare", "gang": "frappes", "guards": 3, "weakness": "garde_corruptible", "money": 1300, "influence": 12, "time": 900, "relation": 5},
+    {"id": "le_faux_associe", "clientId": "promoteur", "goal": "eliminer", "targetKind": "affairiste", "title": "Un associé de trop", "brief": "Il a signé à ma place, avec ma main. Deux gardes, un chauffeur, des habitudes. Règle ça.", "targetName": "Edgar Malvoisin", "model": "famille_1", "streetId": "boulevard_lumiere", "gang": "famille", "guards": 2, "weakness": "confiance_aveugle", "money": 1050, "influence": 10, "time": 900, "relation": 0},
+    {"id": "le_passeur", "clientId": "armateur", "goal": "eliminer", "targetKind": "traitre", "title": "Le passeur a changé de camp", "brief": "Il vend mes arrivages aux autres. J'ai déjà prévenu une fois. Je ne préviens pas deux fois.", "targetName": "Tadeo Brisemar", "model": "docker_1", "streetId": "rue_conteneurs", "gang": "dockers", "guards": 2, "weakness": "voiture_isolee", "money": 1050, "influence": 10, "time": 900, "relation": 10},
+    {"id": "le_tableau", "clientId": "veuve", "goal": "voler", "targetKind": "chef_de_gang", "title": "Le tableau du salon", "brief": "Ce tableau était au-dessus de notre cheminée. Il décore maintenant l'antichambre d'un voyou. Reprends-le.", "targetName": "Silvio Mancastella", "model": "famille_2", "streetId": "rue_casino", "gang": "famille", "guards": 3, "weakness": "seul_le_soir", "money": 1300, "influence": 12, "time": 900, "relation": 10}
   ],
   "vengeance": {
     "max": 2,
     "chance": 0.35,
     "delay": [180, 420],
     "warningTime": [120, 240],
-    "kinds": {
-      "denonciation": {"name": "Dénonciation", "weight": 35},
-      "embuscade": {"name": "Embuscade", "weight": 25},
-      "tueur": {"name": "Tueur engagé", "weight": 15},
-      "alliance": {"name": "Alliance avec un rival", "weight": 25}
-    },
-    "answers": {
-      "payer": {"name": "Payer", "cost": 800, "success": 0.8},
-      "expliquer": {"name": "S'expliquer", "cost": 0, "success": 0.45},
-      "proteger": {"name": "Protéger sa famille", "cost": 400, "success": 0.7},
-      "eloigner": {"name": "L'aider à partir", "cost": 600, "success": 0.75}
-    }
-  }
+    "kinds": {"denonciation": {"name": "Dénonciation", "weight": 35}, "embuscade": {"name": "Embuscade", "weight": 25}, "tueur": {"name": "Tueur engagé", "weight": 15}, "alliance": {"name": "Alliance avec un rival", "weight": 25}},
+    "answers": {"payer": {"name": "Payer", "cost": 800, "success": 0.8}, "expliquer": {"name": "S'expliquer", "cost": 0, "success": 0.3}, "proteger": {"name": "Protéger sa famille", "cost": 400, "success": 0.7}, "eloigner": {"name": "L'aider à partir", "cost": 600, "success": 0.75}},
+    "failBonus": 0.2,
+    "retry": 60,
+    "attackTime": 90,
+    "attackRange": [18, 40],
+    "lookTime": 25,
+    "clueStrength": 25,
+    "reputation": -8,
+    "linkWeights": {"famille": 6, "collegue": 1, "voisin": 1},
+    "boldMult": {"peureux": 0.4, "cooperatif": 0.7, "courageux": 1.6, "bagarreur": 1.8, "malin": 1.2},
+    "outcomes": ["classe", "oublie", "relaxe"], "client": {"chance": 0.5, "kinds": ["embuscade", "tueur"], "answers": ["payer", "expliquer"]},
+    "squads": {"embuscade": ["frappe", "cogneur"], "tueur": ["tueur"]},
+    "rivals": {"frappes": ["frappe", "cogneur"], "dockers": ["docker", "docker"], "famille": ["soldat", "soldat"]},
+    "car": "voiture_c",
+    "clue": "{nom} dit t'avoir reconnu", "news": "Des hommes d'un gang rival cherchaient quelqu'un en ville."
+  },
+  "observe": {
+    "range": 32,
+    "placeRange": 14,
+    "placeMult": 0.5,
+    "facts": {"routine": 6, "gardes": 12, "faiblesse": 20}
+  },
+  "act": {"range": 3, "leverRange": 10, "cacheTime": 6, "time": 4, "leverTimeMult": 0.5, "watchRange": 15, "aloneRange": 20, "guardRange": 25, "deliverRange": 5, "downTime": 12, "reportGrace": 600},
+  "scene": {"spawnRange": 58, "despawnRange": 85, "guardRing": 2.5, "noticeRange": 12, "aimRange": 10, "hearRange": 28, "chaseRange": 24, "calmRange": 45, "followGap": 3, "followLost": 35, "keepEnded": 40},
+  "betrayal": {"cible": 0.6, "voler": 1.1, "enlever_preuve": 1.1, "ramener": 0.7},
+  "routines": {
+    "affairiste": [{"from": 8, "to": 12, "place": "travail", "alone": false}, {"from": 12, "to": 14, "place": "repaire", "alone": true}, {"from": 14, "to": 19, "place": "travail", "alone": false}, {"from": 19, "to": 22, "place": "repaire", "alone": false}, {"from": 22, "to": 8, "place": "domicile", "alone": true}],
+    "chef_de_gang": [{"from": 10, "to": 14, "place": "travail", "alone": false}, {"from": 14, "to": 17, "place": "repaire", "alone": true}, {"from": 17, "to": 20, "place": "travail", "alone": false}, {"from": 20, "to": 24, "place": "repaire", "alone": false}, {"from": 0, "to": 10, "place": "domicile", "alone": true}],
+    "traitre": [{"from": 7, "to": 12, "place": "travail", "alone": false}, {"from": 12, "to": 14, "place": "repaire", "alone": true}, {"from": 14, "to": 18, "place": "travail", "alone": false}, {"from": 18, "to": 21, "place": "repaire", "alone": false}, {"from": 21, "to": 7, "place": "domicile", "alone": true}],
+    "temoin": [{"from": 9, "to": 13, "place": "travail", "alone": false}, {"from": 13, "to": 15, "place": "repaire", "alone": true}, {"from": 15, "to": 18, "place": "travail", "alone": false}, {"from": 18, "to": 21, "place": "repaire", "alone": true}, {"from": 21, "to": 9, "place": "domicile", "alone": true}]
+  },
+  "placeRange": [22, 90],
+  "homes": ["maison_a", "maison_b", "immeuble_a", "immeuble_b", "immeuble_c", "tour_a", "tour_b", "villa", "bureau_port"],
+  "contacts": {"armateur": "bar_marins", "avocate": "facade_2", "veuve": "c_immeuble_1", "promoteur": "casino_3", "inconnu": "hangar_5"},
+  "handover": [35, 100],
+  "levers": {
+    "seul_le_soir": {"place": "domicile", "cost": 0, "label": "Laisser un mot sous sa porte"},
+    "garde_corruptible": {"place": "cible", "cost": 180, "label": "Payer son garde"},
+    "peur_du_scandale": {"place": "travail", "cost": 0, "label": "Déposer une lettre anonyme"},
+    "dettes": {"place": "repaire", "cost": 150, "label": "Racheter sa dette"},
+    "voiture_isolee": {"place": "domicile", "cost": 0, "label": "Immobiliser sa voiture"},
+    "confiance_aveugle": {"place": "repaire", "cost": 150, "label": "S'entendre avec son chauffeur"}
+  },
+  "items": {"la_bague": "bijoux", "le_tableau": "tableau"},
+  "itemPool": ["montre", "bijoux", "papiers", "argenterie", "antiquite"],
+  "labels": {
+    "act": {"eliminer": "", "faire_peur": "Faire peur à {nom}", "voler": "Prendre ce qu'on t'a demandé", "enlever_preuve": "Prendre la preuve", "ramener": "Dire à {nom} de te suivre", "faire_partir": "Convaincre {nom} de partir"},
+    "cache": "Fouiller son bureau",
+    "deliver": {"eliminer": "Rendre compte", "faire_peur": "Rendre compte", "voler": "Remettre l'objet", "enlever_preuve": "Remettre la preuve", "ramener": "Remettre {nom}", "faire_partir": "Rendre compte"},
+    "warn": "Prévenir {nom}",
+    "around": "{nom} : vu dans cette rue",
+    "lever": "Son point faible",
+    "report": "{client} t'attend",
+    "taken": "{nom} n'a plus donné de nouvelles."
+  },
+  "generator": {
+    "guards": {"0": 20, "1": 35, "2": 30, "3": 15},
+    "spread": 0.05,
+    "kinds": {"eliminer": ["chef_de_gang", "affairiste", "traitre"], "faire_peur": ["affairiste", "traitre", "temoin"], "voler": ["chef_de_gang", "affairiste"], "enlever_preuve": ["affairiste", "temoin", "traitre"], "ramener": ["traitre", "temoin"], "faire_partir": ["temoin", "affairiste"]},
+    "firstNames": {"h": ["Anatole", "Bruno", "Cyprien", "Desmond", "Félix", "Gaspard", "Hugo", "Ismaël", "Lazare", "Marceau", "Nestor", "Raoul"], "f": ["Adèle", "Brune", "Clarisse", "Dalia", "Estelle", "Fanny", "Irène", "Josiane", "Ludivine", "Mireille", "Nadège", "Roxane"]},
+    "lastNames": ["Barsac", "Corvane", "Delombre", "Estoque", "Fargeas", "Grenaille", "Harcelin", "Jourdanne", "Lormier", "Montrésor", "Norvège", "Pontevrac", "Quillan", "Roquefeuil", "Santoline", "Tresbois", "Valcourbe", "Yverneau"],
+    "models": {"h": ["passant_1", "passant_2", "passant_3", "homme_main_1", "homme_main_2"], "f": ["passante_1", "passante_2", "passante_3", "passante_chic"], "gang": {"frappes": ["frappe_1", "frappe_2"], "dockers": ["docker_1", "docker_2"], "famille": ["famille_1", "famille_2"]}},
+    "titles": {"eliminer": ["Un nom à rayer", "Plus de place pour {nom}", "La rue a tranché"], "faire_peur": ["Une visite de courtoisie", "{nom} oublie ses promesses", "Un rappel à l'ordre"], "voler": ["Un objet mal rangé", "Ce que cache {nom}", "Reprise à domicile"], "enlever_preuve": ["Un dossier trop complet", "Des pages en trop", "La mémoire de {nom}"], "ramener": ["Quelqu'un manque à l'appel", "{nom} doit s'expliquer", "Un rendez-vous manqué"], "faire_partir": ["Un départ anticipé", "Changer d'air", "Un aller simple"]},
+    "kindBriefs": {"chef_de_gang": "{nom} fait la loi du côté {rue}.", "affairiste": "{nom} fait de bonnes affaires du côté {rue}, un peu trop bonnes.", "traitre": "{nom} travaillait pour moi, du côté {rue}. Plus maintenant.", "temoin": "{nom} a vu ce qu'il ne fallait pas voir, du côté {rue}."},
+    "goalBriefs": {"eliminer": "Je ne veux plus en entendre parler. La façon te regarde.", "faire_peur": "Une bonne frayeur suffira. Pas une égratignure.", "voler": "Il y a là un objet qui me revient. Rapporte-le.", "enlever_preuve": "Des papiers traînent dans son bureau. Fais-les disparaître et apporte-les-moi.", "ramener": "Amène-moi cette personne, debout et en bonne santé.", "faire_partir": "Un départ sans retour, et sans histoire."}
+  },
+  "history": 30
 }

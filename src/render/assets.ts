@@ -35,13 +35,26 @@ export interface Library {
   /** Couleurs linéaires de la palette, 8 × 8 × 3. */
   colors: Float32Array;
   model(id: AssetId): Model;
+  /** Demande ces modèles chargés à la demande (`LAZY`). Sans effet sur les autres. */
+  fetch(ids: Iterable<string>): void;
+  /** Tous arrivés, ou absents pour de bon. */
+  ready(ids: Iterable<string>): boolean;
   characters: Map<string, CharacterModel>;
   clips: { m: Map<string, AnimationClip>; f: Map<string, AnimationClip> };
   dispose(): void;
 }
 
 /** Nœuds gardés à part : roues, portières et pattes bougent (voir `traffic.ts`). */
-const moving = (name: string) => /^(toit|porte|couvercle|portiere|porte_arriere|objet)$|^(roue|pattes)/.test(name);
+const moving = (name: string) => /^(toit|porte|couvercle|portiere|porte_arriere|objet|courrier)$|^(roue|pattes)/.test(name);
+
+/** V4 : meubles et gens des lieux publics, suites d'un crime. Absents du premier chargement, demandés quand on en a besoin. */
+const LAZY = new Set<string>([
+  'comptoir_accueil', 'bureau_police', 'tableau_enquete', 'table_interrogatoire', 'banc_garde', 'grille_cellule', 'porte_grille', 'tribune_juge', 'barre_temoin',
+  'banc_public', 'table_avocat', 'lit_superpose', 'sanitaire_cellule', 'table_refectoire', 'telephone_mural', 'vitre_parloir', 'banc_muscu', 'etabli_prison',
+  'casier_prison', 'poste_controle', 'ruban_police', 'piquet_ruban', 'brancard', 'corps_couvert', 'fleurs', 'scelle_porte', 'repere_indice', 'mallette_technique',
+  'douille', 'verre_brise', 'boite_lettres', 'avis_recherche',
+  'secouriste_1', 'pompier_1', 'technicien_1', 'inspecteur_1', 'avocat_1', 'gardien_1', 'detenu_1', 'detenu_2',
+]);
 
 function partOf(mesh: Mesh, toModel: Matrix4, neon: boolean, node: string | null, pivot: Matrix4): Part {
   const g = mesh.geometry as BufferGeometry;
@@ -238,10 +251,13 @@ export async function loadLibrary(onProgress: (ratio: number) => void): Promise<
   } catch (error) {
     console.warn('Manifeste des modèles illisible, formes simples utilisées', error);
   }
-  const entries = Object.entries(manifest.assets ?? {}).filter(([id]) => id in ASSETS);
+  const known = Object.entries(manifest.assets ?? {}).filter(([id]) => id in ASSETS);
+  const entries = known.filter(([id]) => !LAZY.has(id)), later = new Map(known.filter(([id]) => LAZY.has(id)));
+  /** En route : ni redemandés, ni prêts. */
+  const coming = new Set<string>();
   let done = 0;
   onProgress(0.05);
-  await Promise.all(entries.map(async ([id, entry]) => {
+  const take = async (id: string, entry: { file: string }) => {
     try {
       const gltf = await loader.loadAsync(base + entry.file);
       const spec = ASSETS[id as AssetId];
@@ -261,6 +277,9 @@ export async function loadLibrary(onProgress: (ratio: number) => void): Promise<
     } catch (error) {
       console.warn(`Modèle ${id} illisible, forme simple utilisée`, error);
     }
+  };
+  await Promise.all(entries.map(async ([id, entry]) => {
+    await take(id, entry);
     onProgress(0.05 + (0.85 * ++done) / entries.length);
   }));
 
@@ -270,6 +289,18 @@ export async function loadLibrary(onProgress: (ratio: number) => void): Promise<
       let m = models.get(id);
       if (!m) models.set(id, (m = fallback(id)));
       return m;
+    },
+    fetch(ids) {
+      for (const id of ids) {
+        const entry = later.get(id);
+        if (!entry || coming.has(id)) continue;
+        coming.add(id);
+        void take(id, entry).then(() => { coming.delete(id); later.delete(id); });
+      }
+    },
+    ready(ids) {
+      for (const id of ids) if (later.has(id)) return false;
+      return true;
     },
     dispose() {
       palette.dispose();

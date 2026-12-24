@@ -1,4 +1,4 @@
-/** Le reste de la V3 : habitants, personnage, équipe à distance, argent sale, biens. Que des sons ponctuels. */
+/** Habitants, personnage, équipe à distance, argent sale, biens ; contrats, vengeances et prestige de la V4. Que des sons ponctuels. */
 import { unitById } from '../core/query';
 import type { CharacterModelId, EntityId, EventOf, FinanceState, GameEvent, GameState, SquadOrderId, Vec2 } from '../core/types';
 import type { CrowdSounds } from './crowd';
@@ -139,6 +139,25 @@ export class LifeSounds {
         engine.play(e.what === 'part' ? 'porte' : e.what === 'remarque' ? 'evenement' : 'sonnette', { pitch: e.what === 'remarque' ? 0.84 : 1 });
         return true;
       case 'car_bought': engine.play('portiere'); engine.play('demarreur', { delay: 0.4 }); return true;
+
+      // --- V4 : contrats et vengeances
+      case 'contract_offered': engine.play('evenement', { pitch: 0.89 }); return true;
+      case 'contract_changed': {
+        const sound: SoundId = e.status === 'reussi' ? 'jalon_recu' : e.status === 'accepte' ? 'valide' : e.status === 'refuse' ? 'ferme' : 'depart';
+        if (e.status !== 'propose') engine.play(sound, { gain: e.status === 'expire' ? 0.5 : 1, delay: e.status === 'reussi' ? 0.4 : 0 });
+        return true;
+      }
+      case 'target_fact': engine.play('note_carnet'); return true;
+      case 'vengeance_warned': engine.alert('menace'); return true;
+      case 'vengeance_struck': engine.alert('repere'); return true;
+      case 'vengeance_settled': if (e.answer) engine.play('progres'); return true;
+
+      // --- V4 : squat, bail, prestige
+      case 'squat_changed': engine.play(e.what === 'travaux' ? 'outil' : e.what === 'fini' ? 'amelioration' : e.what === 'courant' ? 'bouton_radio' : 'porte'); return true;
+      case 'rent_missed': engine.play('depart', { gain: 0.5 }); return true;
+      case 'tenant_role': engine.play('note_carnet'); return true;
+      case 'agency_changed': engine.play(e.active ? 'valide' : 'ferme'); return true;
+      case 'upgrade_bought': engine.play('achat_bien'); return true;
 
       // Rien à entendre : un autre son part déjà, ou l'interface suffit.
       case 'player_out': case 'team_live': case 'described': return true;

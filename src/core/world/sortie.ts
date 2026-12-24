@@ -9,7 +9,7 @@ import { distance, inRect, isActive, isChiefDown, newId, rectCenter, rectDistanc
 import { byWheel, storeVehicle, takeVehicle } from '../traffic';
 import {
   PLAYER_ID, STREET_IDS,
-  type ActionKind, type BuildingPlacement, type GameEvent, type GameState, type MissionOutcome, type MissionState, type Place, type Pose, type RejectReason,
+  type ActionKind, type BuildingPlacement, type CellRect, type GameEvent, type GameState, type MissionOutcome, type MissionState, type Place, type Pose, type RejectReason,
   type SimContext, type StreetFront, type StreetId, type Unit, type Vec2, type WorldCommand,
 } from '../types';
 import { actionOver, isNewAction, settleAction, stepTriggers } from './actions';
@@ -67,26 +67,30 @@ export function startOuting(ctx: SimContext, streetId: StreetId, followerIds: nu
   startSortie(ctx, [PLAYER_ID, ...followerIds], streetId, vehicleId, true, propertyId);
 }
 
-export function startSortie(
-  ctx: SimContext, manIds: number[], from: StreetId, vehicleId?: number, player = false, propertyId?: string,
-): void {
-  const { state, map } = ctx;
-  const base = startBase(state, from, propertyId)!, { streetId } = base;
-  const door = rectCenter(base.entrance);
-  const mission: MissionState = {
+/** Sortie vide, partout la même : de la planque, ou d'un lieu public (`civics.ts`). `door` : point de départ. */
+export function newSortie({ state, map }: SimContext, streetId: StreetId, door: Vec2, exitZone: CellRect, player: boolean): MissionState {
+  return {
     id: newId(state), kind: 'sortie', streetId, stage: 'approche', elapsed: 0,
     sortie: {
       actionStartedAt: null, actions: [], notable: false, policeMet: false,
       fronts: Object.fromEntries(STREET_IDS.map((id) => [id, newFront()])) as Record<StreetId, StreetFront>,
       shopId: null, vehicleId: null, dropoff: null, player, squad: null, civic: null,
     },
-    area: { cx: 0, cz: 0, w: map.width, d: map.depth }, exitZone: { ...base.homeZone }, captureZone: null,
+    area: { cx: 0, cz: 0, w: map.width, d: map.depth }, exitZone, captureZone: null,
     units: [], containers: [], props: [], fires: [], smokes: [], objectives: [],
     reinforcements: { left: 0, nextAt: null }, gangMorale: AI.gangMoraleStart,
     loot: { money: 0, materials: 0, items: [] },
     outcome: null,
     memo: { lieu_x: door.x, lieu_z: door.z, tenue: 0, police_a: null, police_niveau: 0, passants: '' },
   };
+}
+
+export function startSortie(
+  ctx: SimContext, manIds: number[], from: StreetId, vehicleId?: number, player = false, propertyId?: string,
+): void {
+  const { state, map } = ctx;
+  const base = startBase(state, from, propertyId)!, { streetId } = base;
+  const mission = newSortie(ctx, streetId, rectCenter(base.entrance), { ...base.homeZone }, player);
   state.mission = mission;
   state.police.unseenFor = Math.min(0, state.police.unseenFor);
   spawnTeam(ctx, mission, manIds, base.entrance, 0, base.homeZone);
@@ -232,7 +236,7 @@ function lotOf(streetId: StreetId): BuildingPlacement {
 /** Récolter, ouvrir ou améliorer un business en ville : au calme, un homme debout devant le local. */
 export function checkOnSite(state: GameState, streetId: StreetId): RejectReason | null {
   const mission = state.mission;
-  if (!mission?.sortie || mission.outcome) return 'mauvaise_phase';
+  if (!mission?.sortie || mission.outcome || mission.sortie.civic) return 'mauvaise_phase';
   const lot = lotOf(streetId).rect;
   if (!standingTeam(mission).some((u) => rectDistance(u.pos, lot) <= MISSIONS.sortie.interactDistance)) return 'hors_de_portee';
   return mission.kind === 'sortie' && mission.stage === 'approche' ? null : 'pas_au_calme';
@@ -241,7 +245,7 @@ export function checkOnSite(state: GameState, streetId: StreetId): RejectReason 
 /** Lieux où l'on peut agir pendant une sortie. Vide hors sortie. Pure : pour l'interface. */
 export function placesOf(state: GameState): Place[] {
   const mission = state.mission;
-  if (!mission?.sortie || mission.outcome) return [];
+  if (!mission?.sortie || mission.outcome || mission.sortie.civic) return [];
   const { heist, hideout, streets } = CITY;
   const team = standingTeam(mission);
   const door = { x: heist.doors[0].cx + 0.5, z: heist.doors[0].cz + 0.5 };

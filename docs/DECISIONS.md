@@ -208,14 +208,14 @@
 ### Prestige
 - **Gardé :** 2 hommes avec leur niveau, 1 objet, les points de réputation, les améliorations achetées, le nombre de villes quittées.
 - **Perdu :** argent, biens, voitures, rues, business, planque, stocks, dossiers, contrats, relations, jalons et statistiques de la ville. Tout repart comme une partie neuve, plus dure de 20 % par ville quittée, 100 % au plus.
-- Condition de départ : 3 quartiers contrôlés et 10 biens. C'est un choix du joueur, jamais imposé.
+- Condition de départ : 3 quartiers contrôlés et les 20 biens de la carte (10 au départ ; relevé à l'équilibrage, car le prestige arrivait dès 7 à 11 h au lieu des 40 h visées). C'est un choix du joueur, jamais imposé.
 
 ### Jour, nuit et météo
 - Le jour couvert et sombre de la V3 est remplacé par un vrai cycle : aube, journée, crépuscule, nuit. La nuit garde son style. Les missions du menu gardent leurs règles.
 - Trois temps de plus : dégagé, nuages, orage. Ils ne sont pas tirés tant que la V4 est fermée. Température et sol mouillé : `city.skyOf`.
 
 ### Ouverture
-- `V4_OPEN` (`src/core/query.ts`) est à `false` : aucun tirage, aucun jalon, commandes refusées. La carte n'en dépend pas. Pour essayer avant l'ouverture : `npm run dev`, puis `/?v4`. Sans effet dans le jeu publié.
+- `V4_OPEN` (`src/core/query.ts`) est resté à `false` jusqu'à la vague 3. Il est à `true` depuis, et l'adresse `/?v4` n'existe plus.
 - Une partie V3 garde toute la carte connue. Seule une partie neuve commence avec des quartiers à découvrir.
 - Un squat de la V3 devient un squat « aménagé » : mêmes effets, aucun travail à refaire.
 - Contrats ouverts après 3 cambriolages, sans jalon à demander : le premier doit arriver vers 30 minutes.
@@ -227,3 +227,14 @@
 - « Rez-de-chaussée » partout : les données n'ont pas d'étages.
 - Tour B : la porte de cambriolage reste au milieu de la façade, la déplacer changerait les plans sauvegardés. Pour l'avocat, marqueur, porte et touche E coïncident.
 - Laissé : le trajet à pied ignore les voitures garées.
+
+## V4, vague 3 : ouverture
+- L'épicerie est une épicerie de nuit, ouverte de 9 h à 3 h. Une partie commence à 21 h : le premier braquage conseillé se fait tout de suite.
+- Un véhicule de secours bloqué sous les yeux du joueur reste bloqué : il ne disparaît que hors de sa vue.
+- L'enterrement se tient au bord de la place du Marché. Le milieu est gardé par le gang, qui tirait sur un visiteur venu armé.
+- Rendre un contrat passe en touche E quand on le peut. Trahir le commanditaire ne se fait que par T, pour éviter l'accident.
+- Contrat « discret » : les hommes du joueur comptent comme des témoins. L'interface dit de venir seul (G les laisse sur place).
+- L'alerte de vengeance tient sur une ligne, pour que l'interface reste sous 7 % de l'écran.
+- L'intérieur du commissariat est dessiné mais aucune règle n'y mène : une arrestation passe par le tribunal ou l'écran de la V3. Laissé ainsi.
+- Une fenêtre qui attend une réponse (procès, arrestation) se rouvre si Chrome la ferme : au deuxième Échap, il passait outre le refus et la partie restait bloquée.
+- Écran de 1280 px de large : l'interface en ville occupe 7,3 % (1280 × 800) à 8,1 % (1280 × 720) à cause de la taille fixe de la mini-carte. La limite de 7 % est tenue à 1440 × 900. Laissé : la mini-carte se réduit dans les réglages.

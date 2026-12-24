@@ -1,5 +1,7 @@
 // node tools/check-save.mjs : vraies parties de chaque version (tools/saves), puis situations de jeu, par le vrai `SaveStore`.
-// Vérifie que rien ne se perd à la migration ni à l'aller-retour. À lancer quand l'état ou `src/save` change.
+// Vérifie que rien ne se perd à la migration ni à l'aller-retour, puis la météo, le journal et le poids de la V4.
+// `--heures=10` joue aussi une longue partie avec les 400 habitants. Parties V4 : `tools/saves/make-v5.mjs`.
+// À lancer quand l'état ou `src/save` change.
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
@@ -7,7 +9,8 @@ import { createServer } from 'vite';
 const SAVES = fileURLToPath(new URL('./saves', import.meta.url));
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
 const L = (p) => vite.ssrLoadModule(p);
-const { createNewGame, createSim, createContext } = await L('/src/core/sim.ts');
+const { createNewGame, createSim, createContext, checkCommand } = await L('/src/core/sim.ts');
+const { openV4 } = await L('/src/core/query.ts');
 const { TICK_DT, SAVE_VERSION, REMOTE_KINDS } = await L('/src/core/types.ts');
 const { toSaved } = await L('/src/save/migrations.ts');
 const { createSaveStore } = await L('/src/save/index.ts');
@@ -52,6 +55,41 @@ function same(name, a, b, steps) {
   const d = diff(toSaved(a), toSaved(b)).filter((x) => !x.startsWith('.traffic.gridVersion'));
   ok(d.length === 0, `${name}, même suite après ${steps * TICK_DT} s`, d.slice(0, 4).join(' | '));
 }
+/** Une partie V4 rechargée au milieu d'une scène : elle doit pouvoir la finir. Rend ce qui s'est passé. `V4_OPEN` vrai. */
+const RESUME = {
+  proces(s, sim) {
+    const { trial } = s.justice; if (!ok(!!trial && s.player.status.kind === 'arrete' && trial.choices.length > 0, 'le procès reprend où il en était', trial?.choices.join())) return;
+    const next = [['nier', 'accuser_rival', 'negocier'], ['contester', 'temoin_favorable', 'garder_silence'], ['regrets', 'defi', 'influence']].slice(trial.choices.length);
+    if (next.length && checkCommand(s, { type: 'trial_choice', choice: next[0][0] }) !== null) return note(`procès pas encore jouable : ${checkCommand(s, { type: 'trial_choice', choice: next[0][0] })}`);
+    const no = [...next.flatMap(([choice]) => send(sim, { type: 'trial_choice', choice })), ...send(sim, { type: 'close_trial' })]; run(sim, 40);
+    ok(!no.length && s.player.status.kind !== 'arrete' && s.justice.trial === null, 'le procès finit après rechargement', `${no} ${s.player.status.kind}, casier ${s.justice.record.at(-1)?.verdict}`);
+    if (s.justice.record.length) { for (let i = 0; i < 10 && !s.city.news.some((n) => n.kind === 'proces'); i++) run(sim, 200); const n = s.city.news.filter((x) => x.kind === 'proces'); ok(n.length === 1, 'le verdict paraît une fois dans le journal', n.map((x) => `${x.title} | ${x.body}`).join(' / ')); }
+  },
+  prison(s, sim) {
+    if (!ok(s.player.status.kind === 'prison' && !!s.justice.prison, 'toujours en prison', `${s.justice.prison?.inmates.length} détenus, séance ${s.justice.prison?.playing}`)) return;
+    s.player.status.until = Math.min(s.player.status.until, s.time.now + 30); s.justice.prison.until = Math.min(s.justice.prison.until, s.time.now + 30);
+    if (s.justice.prison.playing) send(sim, { type: 'leave_prison' });
+    run(sim, 900); if (s.justice.prison) note('prison pas encore jouable : la peine finit sans vider `justice.prison`'); ok(s.player.status.kind === 'libre', 'libéré à la fin de la peine', s.phase);
+  },
+  secours(s, sim) {
+    const n = s.crime.calls.length, first = s.crime.calls.map((c) => c.id); if (!ok(n > 0, 'secours toujours là', s.crime.calls.map((c) => `${c.kind} ${c.status}`).join(', '))) return;
+    for (let i = 0; i < 480 && s.crime.calls.length; i++) { const u = pu(s); if (u) u.hp = 100; run(sim, 20); }
+    const left = s.crime.calls.filter((c) => first.includes(c.id)); if (left.length === n) note('secours pas encore joués : rien ne les fait repartir'); else ok(!left.length, 'la scène de secours finit après rechargement', `reste ${left.map((c) => c.kind)}`);
+  },
+  contrat(s, sim) {
+    const c = s.contracts.list.find((x) => x.status === 'accepte'); if (!ok(!!c, 'contrat toujours en cours', c?.title)) return;
+    const v = s.contracts.vengeances[0], given = v?.answers.join(); if (ok(v?.stage === 'avertissement' && v.answers.length > 0, 'vengeance avertie, avec ses réponses', given)) {
+      const no = []; for (let i = 0; i < 8 && s.contracts.vengeances.includes(v) && v.answers.length; i++) { no.push(...send(sim, { type: 'answer_vengeance', vengeanceId: v.id, answer: v.answers.find((a) => a !== 'expliquer') ?? 'expliquer' })); run(sim, 20); }
+      ok(!no.length && !s.contracts.vengeances.includes(v), 'elle se règle sans violence après rechargement', no.join());
+    }
+    run(sim, 1200); c.until = Math.min(c.until, s.time.now + 1); run(sim, 200); const now = s.contracts.list.find((x) => x.id === c.id);
+    if (now?.status === 'accepte') note('contrats pas encore joués : le délai passé ne le ferme pas'); else ok(true, 'le contrat finit après rechargement', now?.status ?? 'retiré');
+  },
+  prestige(s, sim) {
+    ok(s.legacy.prestiges === 1 && s.legacy.upgrades.length > 0 && s.men.length > 0, 'deuxième ville, avec ce qui a été gardé', `${s.men.length} hommes, ${s.legacy.upgrades}`);
+    run(sim, 12000); ok(s.phase === 'planque', '10 minutes de plus dans la deuxième ville');
+  },
+};
 const pu = (s) => s.mission?.units.find((u) => u.manId === -1);
 const outing = (seed, men = 0) => { const s = createNewGame(seed); s.resources.money = 5000; const sim = createSim(s);
   send(sim, { type: 'enter_city', streetId: sim.map.hideout.streetId, followerIds: s.men.slice(0, men).map((m) => m.id) }); run(sim, 40); return [s, sim]; };
@@ -69,6 +107,7 @@ const inside = (s, map, home) => { const { spots } = interiorOf(map, home.id), u
 await part('anciennes sauvegardes', async () => {
   for (const f of readdirSync(SAVES).filter((x) => x.endsWith('.json')).sort()) {
     const raw = readFileSync(`${SAVES}/${f}`, 'utf8'), old = JSON.parse(raw);
+    openV4(old.version >= 5);
     mem.clear(); mem.set('clan.sauvegarde.auto', raw);
     const info = (await createSaveStore().list())[0], r = await createSaveStore().load('auto');
     if (!ok(r.status === 'ok', `${f} (v${old.version}) se charge`, r.error ?? '')) continue;
@@ -81,6 +120,10 @@ await part('anciennes sauvegardes', async () => {
       ok(s.nav.allKnown && s.nav.districts.length === sim.map.districts.length, `${f} toute la carte reste connue`);
       ok(Object.values(s.estate.list).every((p) => (p.squat !== null) === (p.tenure === 'squat') && p.rentShare === 1), `${f} biens complétés`);
       ok(s.mission?.sortie ? s.mission.sortie.civic === null : true, `${f} sortie ordinaire`);
+    }
+    if (old.version >= 5) {
+      const name = f.replace(/^v5-|\.json$/g, ''), t = await createSaveStore().load('auto'); if (t.status === 'ok' && RESUME[name]) RESUME[name](t.file.state, createSim(t.file.state));
+      run(sim, 600); await trip(`${f} 30 s plus tard`, s); continue;
     }
     if (f.includes('volant')) {
       const v = s.traffic.vehicles.find((o) => o.seats.includes((pu(s) ?? s.mission.units.find((u) => u.vehicleId !== null)).id));
@@ -96,6 +139,7 @@ await part('anciennes sauvegardes', async () => {
     }
   }
 });
+openV4(false);
 await part('planque, prison, arrestation', async () => {
   { const s = createNewGame(3), sim = createSim(s); run(sim, 200); const b = await trip('planque', s); if (b) same('planque', s, b, 3000); }
   { const s = createNewGame(4), sim = createSim(s); run(sim, 40); s.player.status = { kind: 'prison', until: s.time.now + 60 }; const b = await trip('prison', s); if (b) { same('prison', s, b, 1400); ok(b.player.status.kind === 'libre', 'prison, on en sort à l\'heure'); } }
@@ -176,5 +220,80 @@ await part('ville selon l\'heure', async () => {
   s.mission.sortie.player = false; ok(crowdDensity(s) === 1 && trafficDensity(s) === 1, 'balade V2 : densité 1');
   const w = createNewGame(31), c = { jour: {}, nuit: {} }; for (let i = 0; i < 1440 * 200; i++) { w.time.now += 1; w.time.tick = 1; stepCity(createContext(w, 1)); const k = clockOf(w.time.now).night ? 'nuit' : 'jour'; c[k][w.city.weather.current] = (c[k][w.city.weather.current] ?? 0) + 1; }
   for (const k of ['jour', 'nuit']) { const n = Object.values(c[k]).reduce((a, b) => a + b); note(k + ' ' + Object.entries(c[k]).map(([id, x]) => `${id} ${Math.round(100 * x / n)} %`).join(', ')); }
+});
+await part('météo de la V4', async () => {
+  openV4(); const { skyOf, smellMult, stepCity, clockOf } = await L('/src/core/city/index.ts');
+  const s = createNewGame(32), seen = {}, jump = {}; let prev = null, hot = 0, n = 0, wet = [1, 0], lit = 0;
+  for (let i = 0; i < 1440 * 120; i++) {
+    s.time.now += 1; s.time.tick = 1; stepCity(createContext(s, 1)); const k = skyOf(s), { hour } = clockOf(s.time.now); n++;
+    (seen[k.phase] ??= {})[s.city.weather.current] = (seen[k.phase][s.city.weather.current] ?? 0) + 1; hot = Math.max(hot, smellMult(s)); wet = [Math.min(wet[0], k.wet), Math.max(wet[1], k.wet)];
+    if ((hour > 20 || hour < 6) && k.lamps < 1) lit++; if (hour > 9 && hour < 17 && k.thunder === 0 && k.lamps > 0) lit++;
+    if (prev) for (const key of ['light', 'clouds', 'rain', 'mist', 'thunder', 'wet']) jump[key] = Math.max(jump[key] ?? 0, Math.abs(k[key] - prev[key])); prev = k;
+  }
+  ok(Object.values(jump).every((v) => v < 0.05), 'ciel sans saut', Object.entries(jump).map(([k, v]) => `${k} ${v.toFixed(3)}`).join(', '));
+  ok(wet[0] === 0 && wet[1] === 1, 'le sol sèche et se trempe'); ok(lit === 0, 'éclairage allumé la nuit, éteint le jour'); ok(hot > 1 && hot <= 2, 'odeur plus vive par la chaleur', hot.toFixed(2));
+  for (const [k, c] of Object.entries(seen)) { const t = Object.values(c).reduce((a, b) => a + b); note(`${k} ${Object.entries(c).sort((a, b) => b[1] - a[1]).map(([id, x]) => `${id} ${Math.round(100 * x / t)} %`).join(', ')}`); }
+  const m = createNewGame(33), sim = createSim(m); send(sim, { type: 'start_mission', kind: 'prise', streetId: 'rue_acacias', manIds: m.men.map((x) => x.id) });
+  if (m.mission && !m.mission.sortie) { const w = JSON.stringify([m.city.weather.current, m.city.weather.wet]), left = m.city.weather.changesAt - m.time.now; run(sim, 600); ok(JSON.stringify([m.city.weather.current, m.city.weather.wet]) === w && Math.abs(m.city.weather.changesAt - m.time.now - left) < 1e-6, 'mission du menu : météo figée'); } else note('mission du menu pas lancée');
+});
+await part('lieu public : pas d\'événement de rue', async () => {
+  openV4(); const { enterCivic, leaveCivic } = await L('/src/core/world/index.ts'), { stepCity } = await L('/src/core/city/index.ts'), STREET = ['street_event_started', 'clash_started', 'clash_ended'];
+  const s = createNewGame(36), ctx = createContext(s, 0); s.time.now = 2000; if (!enterCivic(ctx, 'prison')) return note('`enterCivic` refuse la prison');
+  // Tout est dû, et une guerre est en cours sur le quai d'en face.
+  s.city.nextEventAt = s.city.nextClashAt = s.time.now; s.city.clash = { streetId: 'quai_brumes', attacker: 'famille', defender: 'dockers', startedAt: s.time.now, endsAt: s.time.now + 60, live: false };
+  const go = (n) => { const ev = []; for (let i = 0; i < n * 20; i++) { s.time.now += TICK_DT; s.time.tick++; const c = createContext(s, TICK_DT); stepCity(c); for (const e of c.events) ev.push(e.type); } return ev; };
+  const units = s.mission.units.length, inside = go(1200), weather = inside.filter((t) => t === 'weather_changed').length;
+  ok(!inside.some((t) => STREET.includes(t)) && !s.city.events.length && s.mission.units.length === units, '20 minutes de prison, tout étant dû : aucun', `${weather} changements de temps, eux`);
+  leaveCivic(ctx, true); const outside = go(900).filter((t) => STREET.includes(t)); ok(s.mission?.sortie?.civic === null && outside.includes('clash_ended') && outside.includes('street_event_started'), 'dehors, tout reprend', outside.join()); openV4(false);
+});
+await part('journal', async () => {
+  openV4(); const { publishNews, stepCity, clockOf } = await L('/src/core/city/index.ts'), { STREETS, NEWS } = await L('/src/data/index.ts');
+  const s = createNewGame(34), step = (t, seen = []) => { for (let i = 0; i < t; i++) { s.time.now += 1; s.time.tick = 1; const ctx = createContext(s, 1, seen); stepCity(ctx); } return seen; };
+  const out = [], send1 = (kind, name, body, streetId = 'rue_gare', caseId = null, source = 'journal') => { const ctx = createContext(s, 0); publishNews(ctx, { kind, caseId, streetId, name, body, source }); return ctx.events.length; };
+  s.city.nextClashAt = 1e9; let now = s.time.now;
+  ok(send1('crime', 'Marc Vidal', 'Marc Vidal a été retrouvé rue de la Gare.') === 0 && s.city.news.length === 0, 'rien ne paraît tout de suite'); send1('crime', 'Marc Vidal', 'Marc Vidal a été retrouvé rue de la Gare.');
+  const b = await trip('nouvelle en attente', s); ok(b && b.city.memo.presse === s.city.memo.presse, 'gardée au rechargement');
+  let first = step(100).filter((e) => e.type === 'news_published' && e.news.kind === 'crime'); ok(first.length === 1 && first[0].news.at - now >= NEWS.delay[0] && first[0].news.at - now <= NEWS.delay[1] + 1, 'une seule parution, dans le délai', `${(first[0]?.news.at - now).toFixed(0)} s`);
+  const titles = new Set(); let wrong = 0; const N = 400;
+  for (let i = 0; i < N; i++) { const body = `Marc Vidal a été retrouvé rue de la Gare, dossier ${i}.`; send1('crime', 'Marc Vidal', body); for (const e of step(100)) if (e.type === 'news_published' && e.news.kind === 'crime') { titles.add(e.news.title); out.push(e.news); if (e.news.body !== body) wrong++; if (e.news.streetId !== 'rue_gare') ok(STREETS[e.news.streetId].district === 'banlieue' && !/rue de la Gare/i.test(e.news.body + e.news.title), 'mauvaise rue, partout la même'); } }
+  ok(out.length === N && Math.abs(wrong / N - NEWS.wrongChance) < 0.06, 'le journal se trompe parfois', `${wrong} sur ${N}`); ok(titles.size >= 3, 'titres variés', titles.size); ok(s.city.news.length <= NEWS.max, 'journal borné', s.city.news.length);
+  const loose = [];
+  for (const kind of ['crime', 'disparition', 'enquete', 'proces', 'gang', 'deces']) for (const name of [null, 'Marc Vidal']) for (const streetId of [null, 'quai_brumes']) for (let i = 0; i < 12; i++) { send1(kind, name, `Fait ${i}.`, streetId, null, i % 2 ? 'radio' : 'journal'); }
+  for (const e of step(12 * 24 * 10)) if (e.type === 'news_published' && (/[{}]|null|undefined/.test(e.news.title + e.news.body) || !e.news.title)) loose.push(e.news.title); ok(!loose.length && !s.city.memo.presse, 'aucun mot manquant, plus rien en attente', loose.slice(0, 3).join());
+  { const a = s.city.news.length; s.city.news = []; const days = step(1440 * 20).filter((e) => e.type === 'news_published'); ok(days.length === 20 && days.every((e) => e.news.kind === 'ville'), 'ville calme : une page par matin, rien d\'autre', `${days.length} pages en 20 jours, vers ${clockOf(days[0]?.news.at ?? 0).hour.toFixed(1)} h, avant ${a}`); note(days.slice(0, 3).map((e) => `${e.news.title} | ${e.news.body}`).join(' / ')); }
+  openV4(false); const z = createNewGame(35), before = JSON.stringify(z.rng); publishNews(createContext(z, 0), { kind: 'crime', caseId: null, streetId: null, name: null, body: 'x', source: 'journal' }); ok(z.city.news.length === 0 && !z.city.memo.presse && JSON.stringify(z.rng) === before, 'V4 fermée : ni nouvelle, ni tirage');
+});
+await part('poids', async () => {
+  openV4(); const [s, sim] = outing(60, 3), now = s.time.now; const { spawnEnemy } = await L('/src/core/world/index.ts'), npc = await L('/src/core/npc/index.ts'), ctx = createContext(s, 0), u = pu(s);
+  // Pire cas : tout ce que les règles bornent est plein en même temps, en ville, avec 30 unités.
+  const all = npc.everyone(s), ids = Array.from({ length: 400 }, (_, i) => all[i] ?? `immeuble_a_${i % 40}/${Math.floor(i / 40)}:${i % 3}`), text = 'Un voisin a entendu du bruit, puis a vu quelqu\'un sortir par la porte de derrière en courant.', nid = () => s.nextId++;
+  for (const id of ids) s.people.list[id] = { memories: Array.from({ length: 8 }, (_, i) => ({ kind: 'violence', at: now + i * 13.37219, weight: 0.7318294 / (i + 1), aboutPlayer: true, personId: ids[i * 7], caseId: 1000 + i, hops: i % 4 })), opinion: -34.28172, fate: 'vivant', since: 1234.5678, until: null, generation: 2, mourningUntil: 0 };
+  s.people.rumors = Array.from({ length: 40 }, () => ({ id: nid(), kind: 'meurtre', at: now, districtId: 'banlieue', streetId: 'rue_gare', aboutPlayer: true, personId: ids[3], caseId: 1001, truth: 0.7312, heard: 12, nextAt: now + 33.3331, effect: 'police' }));
+  s.crime.cases = Array.from({ length: 15 }, () => ({ id: nid(), kind: 'meurtre', status: 'enquete', at: now, pos: { ...u.pos }, streetId: 'rue_gare', buildingId: 'immeuble_a_1', victim: { name: 'Anselme Roquefeuille', personId: ids[1] }, bodyId: null, byPlayer: true, manIds: [-1, 1, 2], heatPaid: true, discovery: { stage: 'trouve', nextAt: null, byId: ids[2], gestures: ['eteindre', 'fermer', 'courrier', 'message'], door: 'forcee', enterChance: 0.3512, missing: false }, steps: Array.from({ length: 24 }, () => ({ at: now, what: 'indice', personId: ids[4], text, known: true })), clues: Array.from({ length: 12 }, () => ({ id: nid(), kind: 'temoin', at: now, strength: 30, until: now + 1800, collected: true, known: true, ref: ids[5], label: text, action: 'intimider' })), inspectorId: 1, progress: 73.123, nextAt: now, suspects: Array.from({ length: 4 }, () => ({ name: 'La Famille', gang: 'famille', isPlayer: false, weight: 33.33 })), known: true, warrant: null, aftermath: { sealedUntil: now, flowersUntil: now, funeralAt: now, emptiedAt: now, closedUntil: now }, memo: { a: text, b: 1234.5678 } }));
+  s.crime.archive = Array.from({ length: 40 }, () => ({ id: nid(), kind: 'meurtre', at: now, endedAt: now, streetId: 'rue_gare', victim: 'Anselme Roquefeuille', outcome: 'classe', byPlayer: true }));
+  s.crime.traces = Array.from({ length: 60 }, () => ({ id: nid(), kind: 'sang', pos: { ...u.pos }, heading: 1.234567, buildingId: 'immeuble_a_1', outside: true, at: now, strength: 0.123456, fixedAt: null, caseId: 1001 }));
+  s.city.news = Array.from({ length: 20 }, () => ({ id: nid(), at: now, source: 'journal', kind: 'crime', title: 'Un corps découvert boulevard Lumière', body: text + text, caseId: 1, streetId: 'rue_gare' })); s.city.memo.presse = JSON.stringify(s.city.news);
+  while (s.mission.units.length < 30) spawnEnemy(ctx, s.mission, 'soldat', 'garde', { x: u.pos.x + 6, z: u.pos.z + 3 }, null, u.pos, s.mission.streetId);
+  mem.clear(); const store = createSaveStore(); await store.save('auto', s); const raw = mem.get('clan.sauvegarde.auto'), r = await store.load('auto'), d = r.status === 'ok' ? diff(kept(s), r.file.state) : ['illisible'];
+  ok(raw.length < 3e6 && !d.length, 'pire cas sous 3 Mo, relu à l\'identique', `${(raw.length / 1e6).toFixed(2)} Mo, habitants ${(JSON.stringify(s.people).length / 1e6).toFixed(2)}, dossiers ${(JSON.stringify(s.crime).length / 1e6).toFixed(2)}, unités ${(JSON.stringify(s.mission).length / 1e6).toFixed(2)} ${d[0] ?? ''}`);
+  const times = []; for (let i = 0; i < 12; i++) { s.time.now += 0.05; const t = performance.now(); await store.save('auto', s); times.push(performance.now() - t); } times.sort((a, b) => a - b); ok(times[0] < 16, 'écrite en moins d\'une image', `${times[0].toFixed(1)} ms au mieux, ${times[6].toFixed(1)} en médiane (machine chargée : compter le mieux)`);
+  // Navigateur plein : la partie passe avant sa copie, et rien n'est perdu si même cela ne tient pas.
+  const free = globalThis.localStorage; let room = raw.length * 1.5; const used = () => [...mem.values()].reduce((a, v) => a + v.length, 0);
+  globalThis.localStorage = new Proxy({ getItem: (k) => mem.get(k) ?? null, removeItem: (k) => { mem.delete(k); }, setItem: (k, v) => { if (used() - (mem.get(k)?.length ?? 0) + v.length > room) throw new DOMException('plein', 'QuotaExceededError'); mem.set(k, v); } }, { ownKeys: () => [...mem.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
+  mem.delete('clan.precedente.auto'); s.resources.money = 777; let failed = null; await store.save('auto', s).catch((e) => { failed = e; }); let back = await createSaveStore().load('auto'); ok(!failed && back.status === 'ok' && back.file.state.resources.money === 777, 'place pour une seule copie : la partie est écrite');
+  room = raw.length * 0.5; s.resources.money = 888; await store.save('auto', s).catch((e) => { failed = e; }); back = await createSaveStore().load('auto'); ok(failed?.code === 'plein' && back.status === 'ok' && back.file.state.resources.money === 777, 'plus aucune place : signalé, partie d\'avant intacte'); globalThis.localStorage = free; openV4(false);
+});
+await part('partie longue', async () => {
+  openV4(); const hours = Number(process.argv.find((a) => a.startsWith('--heures='))?.slice(9) ?? 0); if (!hours) return note('passée : `--heures=10` pour la jouer');
+  const npc = await L('/src/core/npc/index.ts'), crime = await L('/src/core/crime/index.ts'); const s = createNewGame(61), sim = createSim(s), all = npc.everyone(s); let top = 0, facts = 0, opened = 0; const t0 = performance.now(), kinds = ['vol', 'menace', 'violence', 'meurtre', 'aide', 'bruit', 'suspect'];
+  // À la planque, un fait par demi-minute et un crime toutes les dix : bien plus qu'une vraie partie.
+  for (let m = 0; m < hours * 120; m++) {
+    run(sim, 600); if (s.resources.money < 500) s.resources.money = 5000; const ctx = createContext(s, 0), who = all[(m * 131) % (all.length || 1)], p = who ? npc.personOf(s, who) : null, st = sim.map.streets[sim.map.streetIds[m % 9]], pos = st.civilianSpawns[m % st.civilianSpawns.length];
+    if (all.length) { npc.tell(ctx, { kind: kinds[m % 7], personIds: m % 3 && p ? [who] : [], pos, weight: 0.4 + (m % 6) / 10, aboutPlayer: m % 2 === 0, subjectId: null, caseId: null }); facts++; }
+    if (p && m % 20 === 0 && crime.openCase(ctx, { kind: 'meurtre', pos, buildingId: p.buildingId, victim: { name: p.name, personId: p.id }, bodyId: null, byPlayer: true, manIds: [], seen: m % 40 === 0, heatPaid: true }) !== null) { npc.setFate(ctx, p.id, 'mort', null, null); opened++; }
+    if (m % 60 === 59) top = Math.max(top, JSON.stringify(toSaved(s)).length);
+  }
+  const raw = JSON.stringify(toSaved(s)); ok(Math.max(top, raw.length) < 3e6, `${hours} heures simulées sous 3 Mo`, `${(raw.length / 1e6).toFixed(3)} Mo à la fin, ${(Math.max(top, raw.length) / 1e6).toFixed(3)} au plus, ${all.length} habitants, ${facts} faits, ${opened} crimes, en ${((performance.now() - t0) / 1000).toFixed(0)} s`);
+  note(Object.entries(toSaved(s)).map(([k, v]) => [k, JSON.stringify(v)?.length ?? 0]).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${k} ${Math.round(n / 1024)} Ko`).join(', ')); await trip('partie longue', s); openV4(false);
 });
 console.log(bad ? `${bad} ECHECS` : 'TOUT PASSE'); await vite.close(); process.exit(0);

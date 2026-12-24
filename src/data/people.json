@@ -10,14 +10,53 @@
     "bar": {"hours": [18, 23], "duration": 2.5, "chance": 0.35},
     "walk": {"hours": [9, 21], "duration": 1, "chance": 0.4},
     "surprise": 0.08,
-    "travel": 0.4
+    "travel": 0.4,
+    "travelMax": 1.2,
+    "metersPerHour": 75,
+    "visit": {"hours": [15, 21], "duration": 1.5, "chance": 0.15},
+    "strollRange": 70
   },
-  "open": {"commerce": [9, 20], "bar": [16, 2], "bureau": [8, 18], "nuit": [18, 6]},
+  "open": {"epicerie": [9, 3], "commerce": [9, 20], "bar": [16, 2], "bureau": [8, 18], "nuit": [18, 6]},
+  "places": {
+    "bar": ["bar_marins"],
+    "nuit": ["casino_3"],
+    "bureau": ["tour_a_0", "bureau_port_7", "tour_b_1", "entrepot_port", "hangar_5", "tour_a_2", "hangar_6"],
+    "epicerie": ["epicerie"],
+    "commerce": ["cantine", "tailleur", "horloger", "fleuriste", "kiosque", "bijouterie"]
+  },
   "shelter": {"walkMult": 0.35, "range": 18},
   "memory": {"max": 8, "fadePerMinute": 0.012, "opinion": {
     "vol": -25, "menace": -20, "violence": -35, "meurtre": -60, "corps": -8, "aide": 20, "cadeau": 15, "racket": -12,
     "disparition": -5, "bruit": -2, "suspect": -8, "deuil": -10
-  }},
-  "rumors": {"max": 40, "startWeight": 0.35, "interval": [45, 120], "truthLoss": 0.18, "wrongUnder": 0.35, "policeChance": 0.25, "reputation": 3},
-  "replace": {"after": [300, 600], "mourning": [300, 600]}
+  }, "opinionDriftPerMinute": 0.4, "hearsay": 0.5, "carry": 0.8},
+  "rumors": {
+    "max": 40, "startWeight": 0.35, "interval": [45, 120], "truthLoss": 0.18, "wrongUnder": 0.35, "policeChance": 0.25, "reputation": 3,
+    "listeners": 3, "asleepMult": 0.2, "newDistrictMult": 5, "mergeTime": 45, "mergeRange": 40, "clueMult": 0.5, "quietAbove": 40
+  },
+  "witness": {"neighborhood": 45, "neighbors": 6, "windowRange": 16, "windowChance": 0.6, "windows": 3, "noiseEvery": 60, "stainRange": 6},
+  "weights": {
+    "meurtre": 1, "violence": 0.7, "vol": 0.5, "menace": 0.55, "corps": 0.7, "bruit": 0.3, "racket": 0.5, "aide": 0.6, "deuil": 0.7,
+    "disparition": 0.6, "suspect": 0.25
+  },
+  "mood": {"recent": 6, "recentMax": 0.5, "offerAt": 0.45, "closeAt": -0.45},
+  "acts": {"range": 6, "again": 90, "avoidAt": -25, "offerAt": 50, "shopAgain": 600},
+  "replace": {"after": [300, 600], "mourning": [300, 600], "unknownDeath": 540, "hospital": [300, 600]},
+  "names": {
+    "last": [
+      "Marchetti", "Keller", "Novak", "Delmas", "Ortega", "Brandt", "Rossi", "Lindqvist", "Moreau", "Vasseur", "Kowalski", "Santoro",
+      "Haddad", "Berger", "Costa", "Petrov", "Lambert", "Fischer", "Amara", "Doyle", "Girard", "Ferrand", "Benali", "Mercier", "Silva",
+      "Popescu", "Roussel", "Weber", "Nguyen", "Caron", "Dumont", "Laurent", "Perrin", "Lopez", "Marin", "Olsen", "Garnier", "Faure",
+      "Bianchi", "Diallo", "Traoré", "Hoffmann", "Jansen", "Chevalier", "Barbier", "Leroy", "Renard", "Horvat", "Conti", "Meyer",
+      "Guillot", "Picard", "Sorel", "Bouvier", "Nowak", "Cohen", "Aubry", "Sato", "Lemaire", "Rivière"
+    ],
+    "men": [
+      "Paul", "Victor", "Hugo", "Sami", "Karl", "Enzo", "Marc", "Yanis", "Leon", "Oscar", "Bruno", "Ivan", "Louis", "Karim", "Adrien",
+      "Simon", "Pietro", "Mathis", "Gaël", "Omar", "Félix", "Anton", "Rémi", "Luca", "Joseph", "Tomas", "Denis", "Alain", "Noé", "Gilles"
+    ],
+    "women": [
+      "Nora", "Alice", "Irina", "Clara", "Salma", "Judith", "Elena", "Mona", "Greta", "Louise", "Carla", "Ines", "Agathe", "Leïla",
+      "Marta", "Sonia", "Hélène", "Yasmine", "Rosa", "Camille", "Anna", "Fatou", "Diane", "Odile", "Vera", "Lucie", "Jeanne", "Maud",
+      "Sofia", "Colette"
+    ]
+  }
 }

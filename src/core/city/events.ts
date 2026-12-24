@@ -14,7 +14,7 @@
 import { CITY, CROWD, DISTRICTS, LOOT, MISSIONS, POLICE, WEAPONS } from '../../data';
 import { reputationMult } from '../crowd';
 import { addItem, canPay, createItem, createRecruit, spend } from '../economy';
-import { cellCenter, distance, isActive, newId, noCost, rectCenter, unitById, vehicleById } from '../query';
+import { cellCenter, civicOf, distance, isActive, newId, noCost, rectCenter, unitById, vehicleById } from '../query';
 import { spawnVehicle } from '../traffic';
 import { EVENT_GRACE } from '../world';
 import {
@@ -270,10 +270,10 @@ function policeArrives(ctx: SimContext, mission: MissionState, event: StreetEven
 // Tirage
 // ---------------------------------------------------------------------------
 
-/** Au calme, sans police sur place ni en route. Les 5 premières minutes d'une partie restent tranquilles. */
+/** Au calme, sans police sur place ni en route, et dehors : au tribunal ou en prison, la rue n'existe pas (V4). Les 5 premières minutes d'une partie restent tranquilles. */
 function mayStart(ctx: SimContext, mission: MissionState): boolean {
   const { now } = ctx.state.time;
-  return now >= ctx.state.city.nextEventAt && now >= CITY.events.startDelay
+  return civicOf(ctx.state) === null && now >= ctx.state.city.nextEventAt && now >= CITY.events.startDelay
     && mission.kind === 'sortie' && mission.stage === 'approche'
     && typeof mission.memo.police_a !== 'number'
     && !mission.units.some((u) => u.faction === 'police' && u.enemy !== 'convoyeur' && isActive(u))

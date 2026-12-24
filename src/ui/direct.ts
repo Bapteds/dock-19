@@ -183,7 +183,7 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
     if (active?.task?.unitId === unit.id) { attempt(state, { type: 'stop_task' }); return; }
     const found = proposal(state);
     if (!found) return;
-    if (found.reason) { refuse(REASONS[found.reason]); return; }
+    if (found.reason) { refuse(found.note ?? REASONS[found.reason]); return; }
     store.sound('clic');
     if (!found.command) { found.open?.(); return; }
     // Rentrer demande confirmation s'il y a un homme ou une action à perdre.

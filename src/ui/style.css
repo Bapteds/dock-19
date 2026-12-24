@@ -91,7 +91,7 @@ html[data-taille='grande'] { --taille: 1.34; }
 #ui .bouton[aria-disabled] kbd { opacity: .5; }
 .bouton .raison { font-size: .88rem; text-align: center; color: var(--texte); line-height: 1.2; }
 .bouton[aria-pressed='true'] { box-shadow: inset 0 0 0 1.5px var(--accent); color: var(--accent) !important; }
-.bouton.grave { box-shadow: inset 0 0 0 1.5px var(--danger); }
+.bouton.grave:not([aria-disabled]) { box-shadow: inset 0 0 0 1.5px var(--danger); }
 .rond { display: inline-grid; place-items: center; width: 1.8rem; height: 1.8rem; flex: none; border-radius: 50%; color: var(--doux) !important; }
 .rond:hover { background: var(--fond-3) !important; color: var(--texte) !important; }
 .montants { vertical-align: -.08em; display: inline-flex; gap: .6rem; font: 600 1.05rem/1.2 var(--etroit); font-variant-numeric: tabular-nums; white-space: nowrap; }
@@ -444,7 +444,7 @@ dialog .quartiers { padding: 0 0 .9rem; }
 
 /* --- Écrans de la V3 : argent, biens, services, équipe --- */
 .compte-total { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem 1rem; } .compte-total div { display: grid; } .compte-total b { font-size: 1.5rem; line-height: 1.15; } .compte-total small { color: var(--doux); line-height: 1.25; }
-.reglette { display: grid; grid-template-columns: 1fr auto; gap: .1rem .8rem; align-items: baseline; } .reglette .somme { grid-column: 1 / -1; } .reglette small { color: var(--doux); } .reglette .trop { color: var(--danger); }
+.reglette { display: grid; grid-template-columns: 1fr auto; gap: .1rem .8rem; align-items: baseline; } .reglette .somme { grid-column: 1 / -1; } .reglette small { grid-column: 1 / -1; color: var(--doux); } .reglette .trop { color: var(--danger); }
 .seuils { position: relative; height: 2px; margin: .5rem 0 1.4rem; background: var(--trait); } .seuils > i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--sale); } .seuils > span { position: absolute; top: -3px; width: 1px; height: 8px; background: var(--doux); } .seuils small { position: absolute; top: .7rem; transform: translateX(-50%); color: var(--doux); white-space: nowrap; } .seuils .passe small { color: var(--sale); }
 .liste-sobre { display: grid; } .liste-sobre > li { display: flex; align-items: center; gap: .7rem; padding: .38rem 0; border-top: 1px solid rgb(240 226 192 / .08); line-height: 1.25; } .liste-sobre > li:first-child { border-top: 0; } .liste-sobre .grandit small { display: block; color: var(--doux); } .liste-sobre .chiffre { font-size: 1.05rem; white-space: nowrap; } .liste-sobre .icone { color: var(--doux); }
 #ui .ligne-clic { display: flex; align-items: center; gap: .7rem; width: 100%; padding: .38rem .5rem; margin: 0 -.5rem; border-radius: 3px; line-height: 1.25; width: calc(100% + 1rem); } #ui .ligne-clic:hover { background: var(--fond-2); } #ui .ligne-clic[aria-pressed='true'] { background: var(--fond-3); } .ligne-clic small { display: block; color: var(--doux); } .ligne-clic > .chiffre { white-space: nowrap; } .ligne-clic .icone { color: var(--doux); } #ui .ligne-clic[aria-disabled] { opacity: .5; }
@@ -488,3 +488,37 @@ dialog.bilan { width: min(46rem, 94vw); padding: 1.3rem 1.7rem; } .bilan > heade
 #ui .hommes-choix button { display: grid; justify-items: center; gap: .1rem; opacity: .6; } #ui .hommes-choix button[aria-pressed='true'] { opacity: 1; } #ui .hommes-choix button[aria-disabled] { opacity: .3; }
 .hommes-choix .anneau { width: 2.5rem; height: 2.5rem; } .hommes-choix button:not([aria-pressed='true']) .plein { stroke: transparent; }
 .ligne-hommes { display: flex; align-items: center; gap: .3rem; } .ligne-hommes .grandit { flex: 1; }
+
+/* Écrans de la V4 */
+.ciel { display: inline-flex; align-items: center; gap: .25rem; } .ciel .chiffre { font-weight: 500; } #ui .ciel .icone { width: 1.05rem; height: 1.05rem; color: #cfc9ba; } #ui .jour { color: #cfc9ba; font-size: .92rem; } .jour-ligne { text-shadow: var(--ombre); }
+.prison-ligne { display: flex; align-items: center; gap: .6rem; font-size: .92rem; } .prison-ligne b { font-size: 1rem; }
+.lien { display: inline-flex; align-items: center; gap: .35rem; } #ui .lien { color: var(--accent); } #ui .lien:hover { color: #ecd19a; }
+.gazette { display: grid; gap: .9rem; } .gazette li { display: grid; gap: .1rem; } .gazette li + li { padding-top: .8rem; border-top: 1px solid rgb(240 226 192 / .08); } .gazette b { font: 600 1.15rem/1.2 var(--etroit); } .gazette p { color: #cfc9ba; } .gazette .lien { justify-self: start; margin-top: .15rem; }
+.affaire-ligne .barre { margin-top: .3rem; }
+/* Une action et son prix, sur une ligne : la même forme pour les dossiers, les vengeances, les squats. */
+.acte { display: flex; align-items: center; gap: .7rem; padding: .3rem 0; } .acte b { font-weight: 600; } #ui .acte .grandit small { display: block; color: var(--doux); line-height: 1.25; } .acte > .bouton { flex: none; max-width: 9.5rem; min-width: 4.6rem; } .acte.large { flex-wrap: wrap; } .acte.large > .grandit { flex-basis: 100%; } .acte.large > .puces { width: 100%; display: grid; grid-template-columns: repeat(3, 1fr); } .acte > .icone { color: var(--doux); }
+.indices { display: grid; gap: .3rem; } .indices > li + li { padding-top: .3rem; border-top: 1px solid rgb(240 226 192 / .08); } .indice { display: flex; align-items: center; gap: .6rem; } .indice > .icone { color: var(--doux); } #ui .indice small { display: block; color: var(--doux); } .indice > .chiffre { font-size: 1.05rem; } .indices .acte { padding-left: 1.8rem; }
+.fil { display: grid; gap: .35rem; } .fil li { display: grid; grid-template-columns: 6.2rem 1fr; gap: .6rem; align-items: baseline; line-height: 1.3; } #ui .fil small { color: var(--doux); }
+.relation { display: grid; grid-template-columns: 4.6rem 2.2rem; align-items: center; gap: .5rem; flex: none; } .relation .chiffre { text-align: right; } .relation .balance { margin: 0; }
+.citation { font-style: italic; color: #dcd5c5; line-height: 1.4; } #ui .citation small { display: block; margin-top: .2rem; font-style: normal; color: var(--doux); }
+.savoir > div { display: grid; grid-template-columns: 6.2rem 1fr; gap: .6rem; padding: .2rem 0; } .savoir dt { color: var(--doux); } .savoir .inconnu dd { color: var(--doux); } .savoir dd > span { display: block; } .savoir .maintenant { color: var(--accent); }
+.approches { display: grid; grid-template-columns: repeat(3, 1fr); gap: .3rem; } .approches .bouton { padding: .3rem .4rem !important; justify-content: flex-start; } .approches .bouton-ligne > span { display: grid; text-align: center; } #ui .approches small { font-weight: 400; font-size: .85rem; line-height: 1.2; color: var(--doux); }
+.alerte.menace { gap: .6rem; padding: .2rem .3rem .2rem .6rem; } .menace .compte { color: var(--danger); } .menace-ligne .icone, #ui .menace-ligne b { color: var(--danger); }
+/* Procès */
+.accusation { margin: .9rem 0 .3rem; } .accusation .ligne .chiffre { font-size: 1.5rem; line-height: 1; } .balance-juge { position: relative; display: flex; gap: 2px; margin: .4rem 0 1.6rem; } .balance-juge .zone { position: relative; height: 4px; background: var(--trait); } .balance-juge .relaxe { background: rgb(79 220 133 / .45); } .balance-juge .peine { background: rgb(255 106 98 / .5); } .balance-juge small { position: absolute; top: .55rem; left: 0; font-style: normal; color: var(--doux); } .balance-juge > b { position: absolute; top: -5px; width: 3px; height: 14px; margin-left: -1.5px; background: var(--texte); border-radius: 1px; transition: left .5s cubic-bezier(.2, .8, .3, 1); }
+#ui .question { margin: .9rem 0 .55rem; font-size: 1.25rem; } .etape-juge { color: var(--doux); }
+.reponses { display: grid; gap: .4rem; } .reponses > .bouton { width: 100%; padding: .45rem .8rem !important; } .reponses > .bouton .bouton-ligne > span { flex: 1; } .reponse { display: flex; align-items: center; gap: 1rem; } #ui .reponse small { display: block; font-weight: 400; color: var(--doux); } .effet { display: grid; justify-items: end; } .effet > .chiffre { font-size: 1.25rem; line-height: 1.1; }
+.verdict { font: 600 2.4rem/1 var(--etroit); } .verdict.relaxe { color: var(--equipe); } .verdict.peine { color: var(--danger); }
+/* Prison */
+.jauges, .conditions { display: grid; grid-template-columns: 1fr 1fr; gap: .4rem 1.4rem; margin: .5rem 0 .7rem; } .actes-prison { margin-bottom: .4rem; } .detenus { max-height: 38vh; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--trait) transparent; } .liste-sobre > .detenu { flex-wrap: wrap; } .detenu .puces { flex-basis: 100%; }
+/* Squat, bail, agence */
+.paliers { display: flex; } .paliers li { flex: 1; padding-top: .35rem; border-top: 2px solid var(--trait); color: var(--doux); font-size: .92rem; } .paliers li + li { margin-left: 2px; } .paliers .fait { border-color: var(--texte); } .paliers .ici { border-color: var(--accent); color: var(--texte); font-weight: 600; }
+.services { display: grid; grid-template-columns: 1fr 1fr; gap: .3rem; margin: .3rem 0; } .services .bouton { padding: .2rem .4rem !important; } .services .bouton-ligne { font-weight: 400; } .occupants { padding-left: .7rem; border-left: 1.5px solid var(--gang); }
+/* Prestige */
+.garde-perd { display: grid; grid-template-columns: 1fr 1fr; gap: 0 2rem; margin: .2rem 0 .9rem; } .garde-perd li { padding: .12rem 0; } .objets-choix { max-height: 9rem; overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--trait) transparent; } dialog .hommes-choix { margin: .4rem 0 .9rem; } dialog .objets-choix { margin-top: .4rem; }
+.hommes-choix [aria-pressed='true'] .portrait { box-shadow: 0 0 0 1.5px var(--accent); } .ameliorations .acquise { opacity: .6; } .ameliorations .acquise .icone { color: var(--equipe); } .ameliorations .bouton { flex: none; min-height: 1.7rem; } .ameliorations .cher .raison { display: none; } .compte-total sup { font-size: .6em; }
+.affaires-ville .sous-onglets { margin-bottom: .3rem; } .defile > .sous-onglets { margin-bottom: -.2rem; } .sous-onglets small { color: var(--accent); }
+.defile .ligne + .barre, .jauges .barre, .conditions .barre { margin: .15rem 0 .3rem; }
+.une-ligne .ligne { white-space: nowrap; gap: .3rem; } .une-ligne .icone { width: .8rem; height: .8rem; margin-right: .2rem; }
+#ui h3.question, dialog .jauges + h3, .actes-prison + .pied-note + h3 { margin-top: .9rem !important; } dialog .verdict + .accusation, .accusation + .liste-sobre { margin-top: .5rem; }
+#ui .accusation { padding-bottom: .7rem; }

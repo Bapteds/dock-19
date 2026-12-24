@@ -51,9 +51,12 @@ const SERVICES: readonly [id: string, kind: ServiceKind, buildingId: string, asi
   ['boutique_banlieue', 'boutique', 'c_immeuble_1', 4, null],
   ['boutique_centre', 'boutique', 'facade_12', 3, null],
   ['concessionnaire', 'concessionnaire', 'facade_19', 3, null],
-  ['avocat', 'avocat', 'tour_b_1', 4, null],
+  ['avocat', 'avocat', 'tour_b_1', 0, null],
   ['hopital', 'hopital', 'd_immeuble_2', 5, null],
 ];
+
+/** Porte du modèle loin du milieu de la façade : décalage de la case, vers la droite de qui la regarde. L'avocat a la vitrine du milieu. */
+const DOOR_ASIDE: Record<string, number> = { tour_b_1: 5 };
 
 const FRONT = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }];
 
@@ -78,9 +81,9 @@ export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 
   const isFree = (x: number, z: number) => x >= 0 && z >= 0 && x < map.width && z < map.depth && map.cells[z * map.width + x] === 'libre';
 
   /** Case du mur percée de ce côté, la plus proche du milieu dont le dehors et l'intérieur se rejoignent. */
-  const opening = ({ rect: r }: BuildingPlacement, side: number): { cell: Cell; outside: Vec2 } | null => {
-    const f = FRONT[side], length = f.x ? r.d : r.w;
-    const order = [...Array(length - 2).keys()].map((i) => i + 1).sort((a, b) => Math.abs(a - (length - 1) / 2) - Math.abs(b - (length - 1) / 2));
+  const opening = ({ rect: r }: BuildingPlacement, side: number, aside = 0): { cell: Cell; outside: Vec2 } | null => {
+    const f = FRONT[side], length = f.x ? r.d : r.w, middle = (length - 1) / 2 + aside;
+    const order = [...Array(length - 2).keys()].map((i) => i + 1).sort((a, b) => Math.abs(a - middle) - Math.abs(b - middle));
     for (const i of order) {
       const cell = f.x ? { cx: f.x > 0 ? r.cx + r.w - 1 : r.cx, cz: r.cz + i } : { cx: r.cx + i, cz: f.z > 0 ? r.cz + r.d - 1 : r.cz };
       if (isFree(cell.cx + f.x, cell.cz + f.z)) return { cell, outside: { x: cell.cx + f.x + 0.5, z: cell.cz + f.z + 0.5 } };
@@ -93,7 +96,7 @@ export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 
     for (const [level, ids] of Object.entries(levels) as [HomeLevel, readonly string[]][]) {
       for (const id of ids) {
         const b = get(id);
-        const door = opening(b, b.rot);
+        const door = opening(b, b.rot, DOOR_ASIDE[id]);
         // Fenêtre : derrière si possible, sinon sur un côté.
         const window = [2, 1, 3].map((turn) => opening(b, (b.rot + turn) % 4)).find((o) => o !== null);
         if (!door || !window) throw new Error(`Maison sans porte ou sans fenêtre : ${id}`);

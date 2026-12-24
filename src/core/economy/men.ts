@@ -8,8 +8,9 @@ import {
   type Recruit, type SimContext, type SkillId, type StatModId, type StatMods, type TraitBehavior, type TraitId,
   type UniqueId, type UnitStats, type WeaponId,
 } from '../types';
-import { addItem, baseMods, countWeapons, createItem, isWeapon, rarityRank } from './items';
 import { payFrom } from './finance';
+import { addItem, baseMods, countWeapons, createItem, isWeapon, rarityRank } from './items';
+import { harden, hardPrice, legacyBonus } from './legacy';
 
 // --- Lectures ------------------------------------------------------------------
 
@@ -78,11 +79,13 @@ export function manStats(state: GameState, manId: EntityId): UnitStats {
     [...new Set(man.traits.flatMap((trait) => TRAITS[trait].behaviors))],
   );
 }
-export function enemyStats(enemy: EnemyId): UnitStats {
+/** `state` : la ville où il se bat, plus dure après un prestige. Les civils n'en changent pas. */
+export function enemyStats(enemy: EnemyId, state?: GameState): UnitStats {
   const data = ENEMIES[enemy];
   const mods = zeroMods();
   mods.armure = data.armor;
-  return buildStats(data.skills, data.hp, data.speed, mods, [], []);
+  const stats = buildStats(data.skills, data.hp, data.speed, mods, [], []);
+  return state && data.faction !== 'civil' ? harden(state, stats, MEN.skillMax) : stats;
 }
 
 // --- Génération ------------------------------------------------------------------
@@ -127,7 +130,7 @@ function createMan(ctx: SimContext, skillRange: [number, number]): Man {
       id, { level: id === 'effraction' ? 1 : rng.int(skillRange[0], skillRange[1]), xp: 0 },
     ])) as Man['skills'],
     traits: rollTraits(ctx),
-    loyalty: rng.int(MEN.loyalty.start[0], MEN.loyalty.start[1]),
+    loyalty: clamp(rng.int(MEN.loyalty.start[0], MEN.loyalty.start[1]) + legacyBonus(state, 'loyaute'), 0, 100),
     salary: 0,
     equipment: { arme: null, protection: null, accessoire: null },
     injury: null, missions: 0, kills: 0, hiredAt: state.time.now,
@@ -160,7 +163,8 @@ export function createRecruit(ctx: SimContext): Recruit {
     gear.push(item);
     man.equipment[item.slot] = item.id;
   }
-  return { man, cost: { ...noCost(), money: Math.round(data.costBase + data.costPerSkillPoint * skillTotal(man)) }, gear };
+  const cost = { ...noCost(), money: Math.round(data.costBase + data.costPerSkillPoint * skillTotal(man)) };
+  return { man, cost: hardPrice(ctx.state, cost), gear };
 }
 export function refreshRecruits(ctx: SimContext): void {
   const { state } = ctx;

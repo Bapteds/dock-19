@@ -1,0 +1,72 @@
+/**
+ * V4. Ce qu'un cambriolage laisse derrière lui : la porte forcée ou restée ouverte, et la serrure changée une fois le vol
+ * découvert. Propriétaire : dev-monde. Noté dans `homes.list`, seulement quand la V4 est ouverte.
+ */
+import { presentAt } from '../../npc';
+import { isAtHome } from '../../npc/residents';
+import { dropKey } from '../../player/bag';
+import { V4_OPEN } from '../../query';
+import { caseById } from '../../crime';
+import type { DoorState, EntryWay, GameState, HomeState, SimContext } from '../../types';
+import { changeLock } from './facts';
+
+const marksOf = (state: GameState, homeId: string): HomeState | undefined => state.homes.list[homeId];
+
+/**
+ * La porte de cette maison, pour un visiteur sans clé. Une porte forcée le reste jusqu'à ce que l'habitant la répare. `ouverte` :
+ * serrure crochetée, ou fenêtre par laquelle on est passé. Bâtiment qui n'est pas une maison : `fermee`. Pure.
+ */
+export function doorState(state: GameState, homeId: string): Exclude<DoorState, 'cle'> {
+  return marksOf(state, homeId)?.porte ?? 'fermee';
+}
+
+/** On est passé par là. Avec la clé, il referme derrière lui. */
+export function noteEntry(ctx: SimContext, homeId: string, way: EntryWay): void {
+  const home = marksOf(ctx.state, homeId);
+  if (!V4_OPEN || !home || way === 'cle') return;
+  home.porte = way === 'force' || home.porte === 'forcee' ? 'forcee' : 'ouverte';
+  home.porteA = ctx.state.time.now;
+}
+/** Vidée. Avant la V4, la serrure change aussitôt ; ensuite, quand quelqu'un s'en aperçoit. */
+export function noteRobbery(ctx: SimContext, homeId: string): void {
+  if (V4_OPEN) marksOf(ctx.state, homeId)!.volA ??= ctx.state.time.now;
+  else renewLock(ctx, homeId);
+}
+function renewLock(ctx: SimContext, homeId: string): void {
+  changeLock(ctx.state, homeId);
+  dropKey(ctx, homeId);
+}
+
+/** Pas entre deux regards : une seconde. */
+const PERIOD = 20;
+
+/** Un pas, partout : l'habitant qui rentre répare et découvre le vol ; un cambriolage signalé suffit aussi. */
+export function stepDoors(ctx: SimContext): void {
+  if (!V4_OPEN) return;
+  const { state } = ctx, { time, homes } = state;
+  for (const e of ctx.lastEvents) {
+    if (e.type !== 'case_reported') continue;
+    const file = caseById(state, e.caseId), home = file?.kind === 'cambriolage' && file.buildingId ? marksOf(state, file.buildingId) : undefined;
+    if (home?.volA === undefined) continue;
+    delete home.volA;
+    renewLock(ctx, file!.buildingId!);
+  }
+  if (time.tick % PERIOD) return;
+  for (const id in homes.list) {
+    const home = marksOf(state, id)!;
+    // Tant qu'on y est, personne ne répare.
+    if ((home.porte === undefined && home.volA === undefined) || homes.active?.homeId === id) continue;
+    if (!cameBack(ctx, id, Math.max(home.porteA ?? 0, home.volA ?? 0))) continue;
+    const robbed = home.volA !== undefined;
+    delete home.porte;
+    delete home.porteA;
+    delete home.volA;
+    if (robbed) renewLock(ctx, id);
+  }
+}
+
+/** Un habitant en vie est là, qui n'y était pas à cet instant ou vient de passer la porte. */
+function cameBack({ state, dt }: SimContext, homeId: string, since: number): boolean {
+  const before = Math.max(since, state.time.now - PERIOD * dt);
+  return presentAt(state, homeId).some((r) => state.npc.memo[`mort_${r.id}`] !== true && (!isAtHome(r, since) || !isAtHome(r, before)));
+}

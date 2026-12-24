@@ -4,8 +4,9 @@ import { angleDelta, headingTo } from '../query';
 import { noteSight } from '../npc/witness';
 import type { Unit, Vec2, Walker, WalkSpot } from '../types';
 import {
-  APPROCHE, HORS, NOEUD, PLACE, RESEAU, RETOUR, capacity, fromTeam, gap, isCalm, num, teamGap, type Crowd,
+  APPROCHE, HORS, NOEUD, PLACE, RESEAU, RETOUR, capacity, fromTeam, gap, isCalm, num, teamGap, underTape, type Crowd,
 } from './common';
+import { headFor, isBack, react as greet, shelter } from './locals';
 import { aheadNode, leaveNode, setGoal, takeEdge, turnBack, waitAt } from './move';
 import { routeTo } from './net';
 
@@ -37,12 +38,15 @@ export function pickGoal(c: Crowd, w: Walker): void {
   const { rng, map } = c.ctx;
   const { net } = c;
   if (num(w, 'm') === HORS) return; // il choisira une fois sur le trottoir
+  // Un habitant sait où il va, sauf si la rue est barrée : il fait alors un détour comme tout le monde.
+  if (w.personId && w.memo.barre === undefined && isCalm(w) && headFor(c, w)) return;
   const party = groupOf(c, w).filter((o) => isCalm(o));
   const from = aheadNode(c, w);
   const barred = num(w, 'm') === RESEAU && typeof w.memo.barre === 'number' ? w.memo.barre : -1;
   delete w.memo.barre;
   const many = party.length > 1;
   const fits = (node: number) => {
+    if (c.taped.length && underTape(c, w.pos, net.nodes[node])) return false;
     const { left, edge } = routeTo(net, node);
     return left[from] >= TRIP[0] && left[from] <= TRIP[1] * 1.6 && (barred < 0 || edge[from] !== barred);
   };
@@ -261,7 +265,9 @@ export function think(c: Crowd, w: Walker, threats: readonly Unit[], salute: boo
     w.until = num(w, 'reprise');
     w.action = num(w, 'm') === PLACE ? actionAt(c, w, map.walkSpots[w.spot]) : num(w, 'm') === NOEUD ? 'attend' : 'marche';
   }
-  if (salute && c.now > num(w, 'salut') && w.action !== 'assis' && !road && teamGap(c, w.pos) < SALUTE_RANGE) {
+  if (shelter(c, w)) return false;
+  const warm = greet(c, w) === 'salue';
+  if ((salute || warm) && c.now > num(w, 'salut') && w.action !== 'assis' && !road && teamGap(c, w.pos) < SALUTE_RANGE) {
     const chief = c.team.reduce((a, b) => (gap(b.pos, w.pos) < gap(a.pos, w.pos) ? b : a));
     w.memo.salut = c.now + SALUTE_AGAIN;
     w.memo.reprise = w.until;
@@ -280,12 +286,12 @@ export function think(c: Crowd, w: Walker, threats: readonly Unit[], salute: boo
       if (spot.kind === 'porte' && w.memo.sort !== true) return true;
       delete w.memo.cap;
       pickGoal(c, w);
-      return false;
+      return w.memo.entre === true;
     }
     case NOEUD:
       if (typeof w.memo.feu === 'number') leaveNode(c, w);
       else if (c.now >= w.until) pickGoal(c, w);
-      return false;
+      return w.memo.entre === true;
     case RESEAU:
       if (typeof w.memo.barre === 'number') pickGoal(c, w);
       else together(c, w);
@@ -307,6 +313,7 @@ function together(c: Crowd, w: Walker): void {
 export function reach(c: Crowd, w: Walker): boolean {
   delete w.memo.arrive;
   if (w.action === 'fuit') return fleeFrom(c, w);
+  if (isBack(c, w)) return true;
   if (num(w, 'g') === num(w, 'n') && w.spot < 0) { waitAt(c, w, num(w, 'n')); delete w.memo.feu; w.until = 0; }
   else leaveNode(c, w);
   return false;

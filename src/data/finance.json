@@ -5,7 +5,7 @@
       "unlock": null,
       "rate": [0.4, 0.54],
       "tasteBonus": 0.2,
-      "dailyCap": 1200,
+      "dailyCap": 1500,
       "refuses": ["art"]
     },
     "marin": {

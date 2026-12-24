@@ -180,6 +180,11 @@ export function ItemSheet({ item, against }: { item: Item; against?: Item | null
 }
 export const bonusLine = (item: Item): string => item.bonuses.map((b) => modText(b.id, b.value)).join(', ');
 
+/** Chrome ferme une fenêtre native au deuxième Échap, même refusé. Sans cela, un procès resterait sans réponse possible. */
+export function stayOpen(e: Event): void {
+  const dialog = e.currentTarget as HTMLDialogElement;
+  if (dialog.isConnected && !dialog.open) dialog.showModal();
+}
 /** `<dialog>` natif : le reste de la page devient inerte et le focus reste dedans. */
 export function Modals() {
   const { modals } = useLocal((l) => l.modals.length);
@@ -199,7 +204,7 @@ function ModalBox({ spec }: { spec: ModalSpec }) {
   return (
     <dialog
       ref={ref} tabIndex={-1} class={`fenetre ${spec.wide ? 'large' : ''}`} aria-label={spec.title}
-      onCancel={(e) => { e.preventDefault(); if (free) store.closeModal(); }}
+      onCancel={(e) => { e.preventDefault(); if (free) store.closeModal(); }} onClose={stayOpen}
     >
       <header>
         <h2>{spec.title}</h2>

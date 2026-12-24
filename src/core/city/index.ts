@@ -4,11 +4,12 @@
  */
 import { CITY } from '../../data';
 import type { CityCommand, CityState, GameState, RejectReason, SimContext } from '../types';
-import { V4_OPEN } from '../query';
+import { V4_OPEN, civicOf } from '../query';
 import { leaveClash, stepClash } from './clash';
 import { PERIOD, RETRY, stepDismissed, townMission } from './common';
 import { applyAnswer, checkAnswer, leaveEvents, stepEvents, sweepEvents } from './events';
 import { stepClimate } from './climate';
+import { stepNews } from './news';
 import { stepWeather } from './weather';
 
 export { weatherMult } from './weather';
@@ -32,6 +33,10 @@ export function newCity(now: number): CityState {
 /** Mission du menu : le temps de la ville s'arrête, sans un seul tirage. Le combat se joue comme en V1. */
 function freeze(city: CityState, dt: number): void {
   city.weather.changesAt += dt;
+  freezeStreets(city, dt);
+}
+/** V4. Dans un lieu public aussi : ni événement ni guerre de gangs, tout reprend à la sortie avec le même délai. Le temps qu'il fait continue. */
+function freezeStreets(city: CityState, dt: number): void {
   city.nextEventAt += dt;
   city.nextClashAt += dt;
   if (city.clash) {
@@ -40,8 +45,14 @@ function freeze(city: CityState, dt: number): void {
   }
 }
 
-/** Un pas, après `world` et avant `economy`. */
+/** Un pas, après `world` (V4 : et `contracts`), avant `property` et `economy`. */
 export function stepCity(ctx: SimContext): void {
+  stepTown(ctx);
+  const { mission } = ctx.state;
+  // En dernier : le journal lit les événements de tout le pas, ceux de la ville compris.
+  if (V4_OPEN) stepNews(ctx, mission !== null && !mission.sortie);
+}
+function stepTown(ctx: SimContext): void {
   const { state } = ctx;
   const { city, time } = state;
   sweepEvents(state);
@@ -62,6 +73,10 @@ export function stepCity(ctx: SimContext): void {
     city.memo.sortie = mission.id;
     // Rien ne tombe sur l'équipe au moment où elle passe la porte.
     city.nextEventAt = Math.max(city.nextEventAt, time.now + RETRY);
+  }
+  if (civicOf(state) !== null) {
+    freezeStreets(city, ctx.dt);
+    return;
   }
   // Le délai entre deux événements se compte en balade : ni à la planque, ni pendant une action.
   if (mission?.kind !== 'sortie') city.nextEventAt += ctx.dt;

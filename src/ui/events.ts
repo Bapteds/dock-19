@@ -5,6 +5,7 @@ import { homeFacts } from '../core/world';
 import { PLAYER_ID } from '../core/types';
 import { alertCause, isAttacked, isWarning, noteFall } from './blame';
 import { hero, spotted } from './direct';
+import { firstJob } from './places';
 import { propertyName } from './estate';
 import { cameFrom, openHospital, openSentence } from './hospital';
 import { BUSINESS, CITY, DISTRICTS, FINANCE, GANGS, GOODS, LOOT, MEN, MILESTONES, MISSIONS, NPC, SHOPS, STREETS, VEHICLES } from '../data';
@@ -14,6 +15,10 @@ import { store } from './store';
 import { selectAll, selected } from './orders';
 import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, int, itemData, missionTitle, money, pct, targetName, unlockName } from './text';
 import { discovered, placeWorth, refresh, rewarm } from './map';
+import { V4_OPEN, civicOf } from '../core/query';
+import { handleV4 } from './events-v4';
+import { jailed, openPrison } from './prison';
+import { wasJudged } from './trial';
 
 const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string> = {
   repere: 'Là-bas !', recharge: 'Je recharge !', couverture: 'À couvert !', contourne: 'Je contourne !',
@@ -80,7 +85,8 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         store.set({ panel: null, prep: null, won: [] });
         guardClicks();
         if (!hero(state)) selectAll();
-        store.announce(missionTitle(e.kind, e.streetId), e.kind === 'sortie' ? 'Va où tu veux' : MISSION_NAMES[e.kind], 'equipe', 2);
+        // Au tribunal ou en prison, il ne va pas où il veut.
+        if (!civicOf(state)) store.announce(missionTitle(e.kind, e.streetId), e.kind === 'sortie' ? (firstJob(state) ? 'La flèche mène à l\'épicerie, ton premier coup' : 'Va où tu veux') : MISSION_NAMES[e.kind], 'equipe', 2);
         break;
       case 'action_started':
         store.announce(MISSION_NAMES[e.kind], ACTION_GAINS[e.kind] ?? missionTitle(e.kind, e.streetId), e.kind === 'defense' ? 'gang' : 'equipe', 2);
@@ -106,10 +112,11 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'player_status':
         if (e.status === 'hopital') openHospital(e.lost);
         if (e.status === 'arrete' && !store.local.modals.length) openSentence();
+        if (e.status === 'prison' && jailed(state) && !store.local.modals.length) openPrison();
         if (e.status === 'prison') store.toast(`Tu purges ta peine${e.lost >= 1 ? `. Saisi : ${money(e.lost)}` : ''}`, 'mauvais');
         if (e.status === 'libre') {
           const place = cameFrom();
-          store.toast(place === 'arrete' ? `Ton avocat t'a fait sortir${e.lost >= 1 ? `. Saisi : ${money(e.lost)}` : ''}` : place === 'prison' ? 'Tu sors de prison' : 'Tu sors de l\'hôpital', 'bon');
+          store.toast(place === 'arrete' && wasJudged() ? 'Le tribunal te laisse sortir' : place === 'arrete' ? `Ton avocat t'a fait sortir${e.lost >= 1 ? `. Saisi : ${money(e.lost)}` : ''}` : place === 'prison' ? 'Tu sors de prison' : 'Tu sors de l\'hôpital', 'bon');
         }
         break;
       case 'unit_left': {
@@ -134,7 +141,9 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       case 'mission_stage':
         // L'annonce de l'action dit déjà l'essentiel, et une défense s'ouvre sur l'alerte : pas de « Repérés ».
-        if (e.stage === 'action' && state.mission?.kind !== 'defense' && !events.some((x) => x.type === 'action_started')) store.announce(alertCause(events, state) ?? spotted(state.mission!), 'L\'alerte est donnée', 'gang');
+        // V4. Un mort sans témoin : personne n'est au courant, donc pas d'alerte.
+        if (e.stage === 'action' && events.some((x) => x.type === 'case_opened' && state.crime.cases.some((c) => c.id === x.caseId && c.status === 'cache'))) store.announce('Personne n\'a rien vu', 'On finira par le trouver', 'equipe');
+        else if (e.stage === 'action' && state.mission?.kind !== 'defense' && !events.some((x) => x.type === 'action_started')) store.announce(alertCause(events, state) ?? spotted(state.mission!), 'L\'alerte est donnée', 'gang');
         if (e.stage === 'fuite' && !state.mission?.sortie) store.announce('On sort !', 'Ramène tout le monde à la sortie', 'accent');
         break;
       case 'objective_updated':
@@ -301,7 +310,8 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         store.toast(saw ? `Un témoin a décrit ${saw}` : 'Un témoin t\'a vu de loin', 'mauvais');
         break;
       }
-      case 'body_found': store.toast(e.byPlayer ? 'On a trouvé un corps : la police te cherche' : 'On a trouvé un corps', 'mauvais'); break;
+      // V4 : son dossier l'annonce, si quelqu'un en parle au joueur. Le jeu ne dit jamais qui a tué.
+      case 'body_found': if (V4_OPEN) break; store.toast(e.byPlayer ? 'On a trouvé un corps : la police te cherche' : 'On a trouvé un corps', 'mauvais'); break;
       // --- Équipes ---
       case 'team_sent': store.toast(`${REMOTE_NAMES[e.kind]} : ils sont partis`); break;
       case 'team_alert': store.sound('refus'); break;
@@ -361,6 +371,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       }
       default:
     }
+    if (V4_OPEN) handleV4(e, state, overlay);
   }
   if (clean.length) store.toast(`Blanchi cette nuit : +${money(clean.reduce((a, b) => a + b, 0))} d'argent propre`, 'propre');
 }

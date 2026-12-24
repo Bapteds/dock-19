@@ -23,9 +23,9 @@ export class Post {
     for (const t of [...this.chain, this.mirror]) t.texture.minFilter = t.texture.magFilter = LinearFilter;
     const flat = { depthTest: false, depthWrite: false } as const;
     this.down = new ShaderMaterial({
-      ...flat, uniforms: { tex: { value: null }, px: { value: new Vector2() }, first: { value: 0 } }, vertexShader: VERT,
-      fragmentShader: `uniform sampler2D tex; uniform vec2 px; uniform float first; varying vec2 vUv;
-      vec3 s(vec2 o) { vec3 c = min(texture2D(tex, vUv + o * px).rgb, vec3(12.)); if (first > .5) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(.62, 1.7, l); } return c; }
+      ...flat, uniforms: { tex: { value: null }, px: { value: new Vector2() }, first: { value: 0 }, uSun: U.uSun }, vertexShader: VERT,
+      fragmentShader: `uniform sampler2D tex; uniform vec2 px; uniform float first, uSun; varying vec2 vUv;
+      vec3 s(vec2 o) { vec3 c = min(texture2D(tex, vUv + o * px).rgb, vec3(12.)); if (first > .5) { float l = max(c.r, max(c.g, c.b)); c *= smoothstep(.62 + 1.1 * uSun, 1.7 + 1.6 * uSun, l); } return c; }
       void main() { gl_FragColor = vec4(s(vec2(0.)) * .5 + (s(vec2(1., 1.)) + s(vec2(-1., 1.)) + s(vec2(1., -1.)) + s(vec2(-1., -1.))) * .125, 1.); }`,
     });
     this.upsample = new ShaderMaterial({
@@ -36,15 +36,15 @@ export class Post {
         gl_FragColor = vec4(c * .82 + texture2D(add, vUv).rgb, 1.); }`,
     });
     this.final = new ShaderMaterial({
-      ...flat, uniforms: { tex: { value: null }, bloom: { value: null }, glow: { value: 0.3 }, uTime: U.uTime, uDay: U.uDay }, vertexShader: VERT,
-      fragmentShader: `uniform sampler2D tex, bloom; uniform float glow, uTime, uDay; varying vec2 vUv;
+      ...flat, uniforms: { tex: { value: null }, bloom: { value: null }, glow: { value: 0.3 }, uTime: U.uTime, uExposure: U.uExposure }, vertexShader: VERT,
+      fragmentShader: `uniform sampler2D tex, bloom; uniform float glow, uTime, uExposure; varying vec2 vUv;
       float h(vec2 p) { return fract(sin(dot(p, vec2(12.98, 78.23))) * 43758.5); }
       void main() {
         // Alpha 0 sur les hommes : la lueur des néons voisins ne délave pas leur contour.
         vec4 s = texture2D(tex, vUv);
         vec3 c = s.rgb + texture2D(bloom, vUv).rgb * glow * mix(.15, 1., clamp(s.a, 0., 1.));
         vec2 q = vUv - .5; c *= 1. - dot(q, q) * .62;
-        c *= 1.3 + .12 * uDay;
+        c *= uExposure;
         c = c * (2.35 * c + .06) / (c * (2.2 * c + .60) + .12);
         float l = dot(c, vec3(.3, .59, .11));
         c = mix(vec3(l), c, 1.12);

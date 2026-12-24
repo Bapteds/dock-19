@@ -1,7 +1,7 @@
 /** Réputation de chaque quartier, de -100 (terreur) à +100 (respect). */
 import { CROWD, ENEMIES, NPC } from '../../data';
 import { clamp, districtAt, unitById } from '../query';
-import { residentsOf } from '../npc/residents';
+import { householdOf } from '../npc/people';
 import type { DistrictId, EntityId, GameEvent, ReputationCause, SimContext, StreetEventId } from '../types';
 
 /** Événements où l'équipe rend service à quelqu'un du quartier. */
@@ -83,7 +83,7 @@ function readTown(ctx: SimContext, e: GameEvent): void {
     case 'home_left': {
       // Un cambriolage dont quelqu'un a vu l'auteur se raconte comme un vol de voiture en pleine rue.
       const home = map.homes.find((h) => h.id === e.homeId);
-      const seen = residentsOf(e.homeId).some((r) => ctx.state.npc.grudges.some((g) => g.residentId === r.id && g.sawFace && g.at === ctx.state.time.now));
+      const seen = householdOf(ctx.state, e.homeId).some((r) => ctx.state.npc.grudges.some((g) => g.residentId === r.id && g.sawFace && g.at === ctx.state.time.now));
       if (home && e.taken > 0 && seen) addReputation(ctx, map.streets[home.streetId].districtId, reputation.burglarySeen, 'cambriolage');
       break;
     }

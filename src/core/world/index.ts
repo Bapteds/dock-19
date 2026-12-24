@@ -1,7 +1,7 @@
 /** Propriétaire : dev-monde. Signatures fixées par docs/ARCHITECTURE.md. */
 import { POLICE, STREETS } from '../../data';
 import { canPay, spend } from '../economy';
-import { noCost } from '../query';
+import { civicOf, noCost } from '../query';
 import { DISTRICT_IDS, SHOP_IDS, SITE_IDS, STREET_IDS, type Cost, type GameState, type MapDef, type RejectReason, type SimContext, type WorldCommand } from '../types';
 import { CITY } from './city';
 import { checkExtract, checkStart, extract, startMission, stepMission, stepStreets } from './missions';
@@ -107,6 +107,8 @@ export function applyWorldCommand(ctx: SimContext, command: WorldCommand): Rejec
 
 /** Même contrôle, sans rien changer : l'interface grise ses boutons avec. */
 export function checkWorldCommand(state: GameState, command: WorldCommand): RejectReason | null {
+  // V4. Au tribunal ou en prison : ni retour, ni renfort, ni affaire. Seulement `leaveCivic`.
+  if (civicOf(state) !== null) return 'mauvaise_phase';
   switch (command.type) {
     case 'start_mission':
       return checkStart(state, command);

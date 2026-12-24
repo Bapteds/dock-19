@@ -200,3 +200,99 @@ Le calcul suppose 130 à 165 $ par minute pour le joueur et 45 à 140 $ pour l'�
 1. **Acacias à plusieurs** : une clé par rue, lue seulement en ville, pour ajouter des hommes selon la taille de l'équipe (`stepGarrison` dans `src/core/world/sortie.ts`). `gang` et `reinforcement` durciraient aussi le menu.
 2. **`arrivalReady` par rue** (`src/core/ai/gang.ts`) : le Moulin en a besoin, les Acacias non.
 3. **Avocat selon l'avancée** (`src/core/player/arrest.ts`) : un prix qui monte avec le rang, pour rester un choix en fin de partie.
+
+# V4, passe mesurée (24 décembre)
+Même méthode que la V3 : `src/core` tourne sans écran, trois joueurs simulés, 20 Hz. « Avant » et « Après » ont le même code et les mêmes graines, jamais utilisées pour régler. Seuls les nombres ci-dessous ont changé, aucune clé.
+
+## Repères de la partie 8
+| Repère | Visé | Avant | Après | Nature |
+|---|---|---|---|---|
+| Première offre de contrat, robot (42 parties) | | 7 min | 14 min | mesuré |
+| Premier contrat, joueur humain | 30 min | 23 à 25 min | 29 à 31 min | **estimé** : 3e cambriolage vers 20 min, 7 min d'attente, 2 à 4 min de travail |
+| Premier dossier affiché, robot | | 3 min | 3 min | mesuré |
+| Premier dossier qui pèse 30 ou plus, robot | | 9 min | 11 min | mesuré, atteint par 32 parties sur 42 en 40 min |
+| Même chose, joueur humain | 1 h | 35 min | 40 à 50 min | **estimé**, le robot va 3 à 4 fois plus vite qu'un humain. **Non atteint** |
+| Prestige possible | 40 h | 7 à 11 h | 22 à 29 h | **calculé**, **non atteint** |
+
+- Un cambriolage découvert ouvre un dossier dès la première sortie : aucune valeur ne le repousse à 1 h sans cacher au joueur ce qui se passe.
+- Prestige : il faut maintenant les 20 biens de la carte (858 000 $), au lieu de 10. C'est le plus que les données permettent. Le modèle est celui de la V3, sans procès ni amendes. Le reste demande du code ou une ville plus grande.
+
+## Gain par activité
+Argent sale par minute, pertes déduites. 24 parties par case, 20 pour les contrats. Marge d'environ 10 à 20 $.
+
+| Activité | Avant : début / milieu / fin | Après : début / milieu / fin |
+|---|---|---|
+| Cambriolage | 170 / 265 / 241 | **195 / 249 / 252** |
+| Commerces et passants braqués | 220 / 300 / 303 | **210 / 242 / 236** |
+| Équipe à distance, 4 / 6 / 8 hommes | 168 / 233 / 282 | 162 / 233 / 278 (inchangé) |
+| Contrats seuls, en attendant l'offre suivante | 74 / 87 / 87 | 62 / 98 / 98 |
+| Contrats seuls, toujours par la faiblesse (16 parties) | 108 au milieu (14 parties, autres graines) | 92 / 146 |
+
+- **Écart entre les trois premières activités** : début 31 % puis 30 %, milieu 29 % puis 7 %, fin 26 % puis 18 %. Le début reste un peu au-dessus de 25 %, à cause de l'équipe de 4.
+- **Contrats, hors de la règle** : seuls, ils rapportent 40 % de moins, car on attend les deux tiers du temps. Pendant le travail, ils rapportent environ 450 $ par minute. Combinés à des cambriolages pendant l'attente : environ 314 $ par minute (calculé), 26 % de plus que le cambriolage seul. Monter les primes casserait cet équilibre.
+- Contrats de front, seul contre les gardes, anciennes valeurs : 9 passages à l'hôpital en 40 min. L'approche frontale demande des hommes.
+- **Revenus passifs** (calculés, argent propre) : les 5 business donnent 66 $ par minute au niveau 1, 156 au niveau 10. Les 20 biens loués donnent 858 $ par minute. Ils ne se comparent pas à une activité jouée, mais les deux villas pèsent lourd.
+- **Squat** : aucun revenu, c'est une planque et un lit pour 660 $. Hors de la règle.
+- **Missions du menu et de la ville** : non remesurées, leurs valeurs n'ont pas changé (178 à 214 $ en V3).
+
+## Découverte d'un mort sans témoin
+500 victimes, tableau de la partie 2 bis. Aucune valeur changée : il est respecté.
+
+| Mesure | Résultat |
+|---|---|
+| Trouvé : plus tôt / médiane / plus tard | 181 / 389 / 540 s |
+| Au-delà de 9 min | 0 sur 500 |
+| Un collègue part vers la maison | 71 % des cas, à 160 s en médiane (2 min 40), sur place 20 à 40 s plus tard |
+| Il entre, quand il vient | 11 %, 10 % annoncés |
+| Un proche entre, quand il vient | 45 %, vers 4 min 20 |
+| Qui trouve le corps | proche 39 %, voisins 35 %, police qui force la porte 19 %, collègue 8 % |
+
+- Avec les quatre gestes qui font gagner du temps : 697 s en médiane, 715 s au plus (11 min 55).
+
+## Procès
+Réponses au hasard, relaxe / amende / prison en %. 300 procès par genre de crime, quatre genres.
+
+| Dossier, défense | Avant | Après |
+|---|---|---|
+| Léger (moins de 45), commis d'office | 63 / 32 / 5 | 63 / 35 / 2 |
+| Moyen (45 à 74), commis d'office | 25 / 49 / 26 | 25 / 59 / 16 |
+| Lourd (75 et plus), commis d'office | 1 / 18 / 80 | 1 / 38 / 61 |
+| Lourd, avocate du quartier | 13 / 50 / 37 | 9 / 59 / 33 |
+
+- Banc de `dev-joueur`, 200 procès, un à trois dossiers au hasard : 12 relaxes, 62 amendes et 126 prisons avant, 10, 98 et 92 après.
+- Un joueur qui choisit bien ses réponses n'est jamais allé en prison sous 75 de charge.
+- La condamnation seule ne dépasse jamais 20 % de la fortune.
+- **Avocat** : l'avocate du quartier coûte 250 $ au lieu de 600. Avec 627 $ en poche, elle prend 40 % au lieu de 96 %. Mais un prix fixe n'a pas de borne : le Ténor prend encore 95,7 % à qui possède 2 600 $. Il faut du code.
+
+## Risques et ambiance
+- **Vengeances** : s'expliquer, gratuit, marchait toujours, en 21 s. Maintenant 91 %, en 68 s, sur 400 cas. Payer 800 $ règle l'affaire dans 99 % des cas en 9 s. Leur fréquence n'a pas été mesurée ; 2 à la fois au plus.
+- **Impayés** (calculés) : 1,3 par heure avec 5 biens, 0,7 avec 10 biens et l'agence. Plaintes : 3,4 par heure avec 5 biens. Inchangé.
+- **Météo** (21 parties de 2 jours et demi) : un changement toutes les 5 min, il pleut 43 % du temps, dont 3 % d'orage. Le ciel est dégagé 19 % du temps. Inchangé.
+- **Journal** : une nouvelle toutes les 2 min pour un robot qui cambriole sans arrêt. Le fait est déformé une fois sur cinq au plus. Inchangé, à juger en jouant.
+
+## Défauts de la V3
+- **Police au niveau 3 pendant une prise de rue** : 7 à 14 % des prises d'Acacias à trois. La cause est presque toujours la même : l'ambulance arrive en plein combat, une balle perdue la touche, et cela compte comme une attaque de secouristes (+100). Passé à +78 : toujours le niveau maximum, comme le veut le document, mais il retombe en 18 s hors de vue au lieu de 67 (calculé). La fréquence ne change pas.
+- **« Vendre 5 objets »** : le Brocanteur achète 1 500 $ par jour au lieu de 1 200. Un seul objet cher peut encore l'épuiser.
+- **Acacias à deux hommes** : toujours 93 à 99 %, visé 70 %. Trois guetteurs au lieu de deux donnent 82 à 86 %, mais l'épicerie, premier coup du jeu, perd 4 à 6 points. Quatre lui en font perdre 22 à 26. Laissé.
+
+## Valeurs changées
+| Fichier | Clé | Avant | Après |
+|---|---|---|---|
+| `contracts.json` | `offers.first` | 30 | 420 |
+| | `offers.interval` | 300 à 540 | 180 à 300 |
+| | `vengeance.answers.expliquer.success` | 0,45 | 0,3 |
+| | `vengeance.retry` | 25 | 60 |
+| `crime.json` | `inquiry.interval` | 90 à 180 | 120 à 240 |
+| | `emergency.attackHeat` | 100 | 78 |
+| `justice.json` | `lawyers.commis.charge` | 0 | -5 |
+| | `lawyers.habitue.cost` | 600 | 250 |
+| | `verdict.relaxeUnder`, `amendeUnder` | 30 ; 60 | 25 ; 65 |
+| `npc.json` | `demand.cash`, `shopCash` | 110 à 360 ; 450 à 850 | 90 à 290 ; 370 à 700 |
+| `finance.json` | `fences.brocanteur.dailyCap` | 1 200 | 1 500 |
+| `prestige.json` | `require.properties` | 10 | 20 |
+
+## Demandes qui passent par du code
+1. **Avocat** (`src/core/justice/trial.ts`, `trialLawyerCost`) : au plus 20 % de la fortune, sinon le prix fixe.
+2. **Secours** (`src/core/crime/emergency.ts`) : l'ambulance attend la fin de la fusillade, et une balle perdue ne compte pas comme une attaque.
+3. **Prestige** (`src/core/economy/legacy.ts`) : une condition de plus pour tenir 40 h, par exemple une fortune ou un nombre de contrats.
+4. **Acacias** (`src/core/world/sortie.ts`) : la garnison grandit avec l'équipe, déjà demandé en V3.

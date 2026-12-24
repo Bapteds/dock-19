@@ -3,7 +3,9 @@ import { CLOCK, ESTATE, MEN, VEHICLES } from '../../data';
 import { gain } from '../economy/resources';
 import { V4_OPEN, noCost } from '../query';
 import { TENANT_KINDS, type GameState, type PropertyDef, type PropertyState, type SimContext, type Tenant, type TenantKind } from '../types';
+import { agencySettles, collectRent, rentMood, vacancyMult } from './lease';
 import { isFrozen, propertyPrices } from './places';
+import { evictionPerDay } from './squat';
 
 const T = ESTATE.tenant;
 /** Une plainte se tire une fois par seconde. */
@@ -18,7 +20,7 @@ export const emptied = (): PropertyState => ({
 export function letOut(state: GameState, s: PropertyState): void {
   s.tenant = null;
   s.candidate = null;
-  s.nextRentAt = s.use === 'location' ? state.time.now + T.searchTime : 0;
+  s.nextRentAt = s.use === 'location' ? state.time.now + T.searchTime * vacancyMult(state, s) : 0;
 }
 
 export function stepEstate(ctx: SimContext): void {
@@ -40,8 +42,8 @@ function stepOffers({ state, rng }: SimContext): void {
 }
 
 function stepSquat(ctx: SimContext, def: PropertyDef, s: PropertyState): void {
-  const { state, dt } = ctx, { mission } = state, { evictionPerDay, evictionPerVisit } = ESTATE.squat;
-  s.eviction += (evictionPerDay * dt) / CLOCK.dayLength;
+  const { state, dt } = ctx, { mission } = state, { evictionPerVisit } = ESTATE.squat;
+  s.eviction += (evictionPerDay(s) * dt) / CLOCK.dayLength;
   // Une sortie vient de partir d'ici : le voisinage l'a vue.
   const { cx, cz } = mission?.exitZone ?? { cx: -1, cz: -1 };
   if (mission?.sortie && mission.elapsed <= dt * 1.5 && cx === def.homeZone.cx && cz === def.homeZone.cz) s.eviction += evictionPerVisit;
@@ -62,25 +64,34 @@ function stepLet(ctx: SimContext, def: PropertyDef, s: PropertyState): void {
     // Un candidat attend jusqu'au suivant : on peut le laisser passer.
     if (now < s.nextRentAt) return;
     s.candidate = candidate(ctx);
-    s.nextRentAt = now + T.searchTime;
+    s.nextRentAt = now + T.searchTime * vacancyMult(state, s);
     return;
   }
   const kind = ESTATE.tenants[tenant.kind], perDay = dt / CLOCK.dayLength;
-  if (now >= s.nextRentAt) {
+  const leave = () => {
+    letOut(state, s);
+    ctx.emit({ type: 'tenant_event', propertyId: def.id, what: 'part' });
+  };
+  if (now >= s.nextRentAt && V4_OPEN) {
+    s.nextRentAt += ESTATE.rentInterval;
+    // Trop de retard : il part sans payer.
+    if (collectRent(ctx, def, s, tenant)) return leave();
+  } else if (now >= s.nextRentAt) {
     const amount = propertyPrices(state, def.id)!.rent;
     gain(ctx, { ...noCost(), money: amount }, 'loyer');
     s.nextRentAt += ESTATE.rentInterval;
     ctx.emit({ type: 'rent_paid', propertyId: def.id, amount });
   }
-  tenant.mood = Math.max(0, Math.min(100, tenant.mood + kind.moodDrift * perDay));
-  tenant.noticed += kind.noticePerDay * perDay;
+  tenant.mood = Math.max(0, Math.min(100, tenant.mood + (kind.moodDrift + (V4_OPEN ? rentMood(tenant, s.rentShare) : 0)) * perDay));
+  // Dans la confidence, il garde pour lui ce qu'il voit.
+  if (!tenant.role) tenant.noticed += kind.noticePerDay * perDay;
   if (tenant.noticed >= 100) {
     // `economy` lit l'événement et fait monter le soupçon.
     tenant.noticed = 0;
     ctx.emit({ type: 'tenant_event', propertyId: def.id, what: 'remarque' });
   }
   if (tenant.complaintUntil === null) {
-    if (tick % ROLL === 0 && rng.chance(kind.complaintsPerDay * perDay * ROLL)) {
+    if (tick % ROLL === 0 && rng.chance(kind.complaintsPerDay * perDay * ROLL) && !agencySettles(ctx, def.id, tenant)) {
       tenant.complaintUntil = now + T.complaintTime;
       ctx.emit({ type: 'tenant_event', propertyId: def.id, what: 'se_plaint' });
     }
@@ -88,10 +99,7 @@ function stepLet(ctx: SimContext, def: PropertyDef, s: PropertyState): void {
     tenant.complaintUntil = null;
     tenant.mood += T.complaintMood;
   }
-  if (tenant.mood < T.leaveAt) {
-    letOut(state, s);
-    ctx.emit({ type: 'tenant_event', propertyId: def.id, what: 'part' });
-  }
+  if (tenant.mood < T.leaveAt) leave();
 }
 
 function candidate({ state, rng }: SimContext): Tenant {

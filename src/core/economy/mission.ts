@@ -12,6 +12,7 @@ import {
 } from '../types';
 import { addDirty, emptyPockets } from './finance';
 import { addItem } from './items';
+import { influenceGain } from './legacy';
 import { changeLoyalty, gainXp, injure, removeMan } from './men';
 import { stepMilestones } from './milestones';
 import { gain } from './resources';
@@ -164,7 +165,7 @@ export function settleActions(ctx: SimContext): void {
   for (const action of pending) {
     const { kind, streetId, outcome } = action;
     const won = outcome === 'victoire';
-    action.influence = influenceOf(kind, streetId, outcome);
+    action.influence = influenceGain(state, influenceOf(kind, streetId, outcome));
     addDirty(ctx, action.money, 'coup');
     gain(ctx, { ...noCost(), influence: action.influence }, 'mission');
     if (won) countVictory(state, kind);
@@ -248,7 +249,7 @@ export function settleMission(ctx: SimContext): void {
   const report = openReport(state, mission);
   report.outcome = mission.outcome;
   report.duration = mission.elapsed;
-  const influence = influenceOf(mission.kind, mission.streetId, mission.outcome);
+  const influence = influenceGain(state, influenceOf(mission.kind, mission.streetId, mission.outcome));
   report.actions = (mission.sortie?.actions ?? []).map((action) => ({ ...action }));
   // En ville, le total est affiché mais a déjà été versé.
   report.influence = report.actions.reduce((sum, action) => sum + action.influence, influence);

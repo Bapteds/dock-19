@@ -48,7 +48,7 @@ const MAX_WEAPONS = 96;
 /** Pose à prendre tant qu'un clip manque au pack. */
 const INSTEAD: Record<string, string> = {
   long_aim: 'Idle_Gun_Pointing', crouch_long_aim: 'crouch_aim', long_walk: 'Walk', long_run: 'Run_Shoot', carried: 'Death',
-  shield_aim: 'shield_walk', shield_walk: 'Walk',
+  shield_aim: 'shield_walk', shield_walk: 'Walk', crouch_treat: 'Interact',
 };
 /** Origine de `carried` par rapport à l'os `UpperArmL` du porteur : sa gauche, le haut, l'avant. */
 const LOAD = new Vector3(0.14, 0.2, 0.1);
@@ -219,7 +219,8 @@ const BACKPACK = new Matrix4().makeTranslation(0, -0.047, -0.121), DUFFEL = new 
 const THICK = new Vector3();
 const LEAN = new Vector3(), HIP = new Vector3(0, 0.95, 0);
 const RAISE = new Matrix4().makeTranslation(0, 0.9, 0);
-export const sexOf = (model: string): 'm' | 'f' => (model === 'policier_2' || model.startsWith('passante') ? 'f' : 'm');
+const WOMEN = new Set(['policier_2', 'secouriste_1', 'avocat_1']);
+export const sexOf = (model: string): 'm' | 'f' => (WOMEN.has(model) || model.startsWith('passante') ? 'f' : 'm');
 
 /** Tous les hommes d'un même modèle. Ordre des instances : corps du plus proche au plus lointain, puis contours. */
 class Batch {
@@ -302,6 +303,7 @@ export class Characters {
     for (const set of [lib.clips.m, lib.clips.f]) {
       combine(set, 'crouch', 'reload', 'crouch_reload');
       combine(set, 'crouch', 'Idle_Gun_Pointing', 'crouch_aim');
+      combine(set, 'crouch', 'Interact', 'crouch_treat');
       combine(set, 'Walk', 'long_aim', 'long_walk');
       combine(set, 'Run_Shoot', 'long_aim', 'long_run');
       combine(set, 'shield_walk', 'Idle_Gun_Pointing', 'shield_aim', RIGHT);
@@ -352,8 +354,11 @@ export class Characters {
   }
 
   begin(): void { this.mark++; }
+  clear(): void { for (const [id, a] of this.actors) this.remove(id, a); }
 
   set(input: ActorInput): void {
+    // Personnage chargé à la demande : invisible le temps d'arriver, jamais une capsule.
+    if (!this.lib.ready([input.model])) { this.lib.fetch([input.model]); return; }
     let a = this.actors.get(input.id);
     if (a && a.model !== input.model) { this.remove(input.id, a); a = undefined; }
     if (!a) {
@@ -579,7 +584,8 @@ export function clipFor(u: Unit, moving: boolean): string {
     case 'recharge': return moving ? 'Walk' : u.crouched ? 'crouch_reload' : 'reload';
     case 'frappe': return u.weapon.id === 'batte' || u.weapon.id === 'couteau' ? 'Sword_Slash' : 'Punch_Right';
     case 'lance': return 'Punch_Right';
-    case 'soigne': case 'fouille': return 'Interact';
+    // Un secouriste s'accroupit près du blessé.
+    case 'soigne': case 'fouille': return u.ai?.role === 'secours' && !moving ? 'crouch_treat' : 'Interact';
     case 'panique': return moving ? 'Run' : 'crouch';
     default: return moving ? 'Walk' : u.crouched ? 'crouch' : u.faction === 'civil' ? 'Idle_Neutral' : calm;
   }

@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Frame } from '../../app/api';
 import { fromMap, headingOnMap, isDistrictKnown, isFullyKnown, toMap } from '../../core/nav';
-import { clamp, distance } from '../../core/query';
+import { clamp, distance, inRect } from '../../core/query';
 import { MAP_FILTER_IDS, MARKER_ICONS, type DistrictId, type GameState, type MapFilterId, type MapView, type MarkerIcon, type Vec2 } from '../../core/types';
 import { DISTRICTS, NAV } from '../../data';
 import { hero } from '../direct';
@@ -22,7 +22,7 @@ import { MARKER_LOOK, targetOf, type Blip, type Subject } from './blips';
 import { Field, brush, crests, districtNames, ground, outline, remaining, route, searchZone, tally, wayNames, type Point } from './draw';
 import { describe, find, goalOf, underPoint, type Facts, type Found } from './facts';
 import { cost, onFrame, placeOf, refresh, shownBlips, whereIAm } from './loop';
-import { arrow, label, mark, widthOf } from './marks';
+import { arrow, label, mark, plant, widthOf } from './marks';
 import { meters } from './mini';
 import { insideOf } from './plan';
 
@@ -34,7 +34,7 @@ const PULSE = 1800;
 const PAN = 900;
 
 /** La vue : gardée tant que la carte est ouverte. `to` : là où elle glisse. */
-const cam = { center: { x: 0, z: 0 } as Vec2, scale: AREA, to: null as { center: Vec2; scale: number } | null, pulse: -1e9 };
+const cam = { center: { x: 0, z: 0 } as Vec2, scale: AREA, to: null as { center: Vec2; scale: number } | null, pulse: -1e9, fresh: false };
 let view: MapView | null = null;
 let hits: (Point & { blip: Blip })[] = [];
 let hovered: Subject | null = null;
@@ -45,6 +45,30 @@ let openCard: ((c: Card | null) => void) | null = null, cardOpen = false;
 let dropTip: (() => void) | null = null;
 let focusSearch: (() => void) | null = null;
 
+/** À l'ouverture : jusqu'où il peut être du centre, en part de la demi-carte. */
+const AWAY = 0.6;
+/**
+ * Le cadrage d'ouverture. Au milieu de la ville, il est au centre. Près du bord, la vue glisse vers la ville pour ne pas montrer
+ * du vide, sans jamais l'éloigner de plus de `AWAY` du centre. Yaw, taille et échelle sont ceux du premier dessin.
+ */
+function framed(p: Vec2, v: MapView): Vec2 {
+  const { map } = store.api, COLS = 14, ROWS = 10;
+  const spots = Array.from({ length: COLS * ROWS }, (_, i) => fromMap({ ...v, center: { x: 0, z: 0 } }, ((i % COLS) + 0.5) * v.width / COLS, (Math.floor(i / COLS) + 0.5) * v.height / ROWS));
+  /** Part de la vue où il y a quelque chose à voir. L'eau compte peu. */
+  const full = (c: Vec2) => spots.reduce((n, o) => {
+    const x = c.x + o.x, z = c.z + o.z;
+    return x < 0 || z < 0 || x > map.width || z > map.depth ? n : n + (map.water.some((r) => inRect({ x, z }, r)) ? 0.4 : 1);
+  }, 0) / spots.length;
+  let best = p, top = -Infinity;
+  for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
+    const c = fromMap({ ...v, center: p }, v.width / 2 * (1 + (i / 4) * AWAY), v.height / 2 * (1 + (j / 4) * AWAY));
+    // À peu de chose près, il reste au centre.
+    const score = full(c) - 0.1 * Math.hypot(i / 4, j / 4);
+    if (score > top + 1e-9) { top = score; best = c; }
+  }
+  return best;
+}
+/** C ou le bouton : lui, au centre exactement, même s'il y a du vide autour. */
 export function recenterMap(): void {
   const s = store.api.getState();
   if (!s) return;
@@ -89,7 +113,7 @@ function drag(dx: number, dy: number): void {
   cam.to = null;
   cam.center = inTown({ x: cam.center.x - (b.x - a.x), z: cam.center.z - (b.z - a.z) });
 }
-function lookAt(p: Vec2, scale = Math.max(cam.scale, AREA * 1.3)): void { cam.to = { center: inTown(p), scale }; }
+function lookAt(p: Vec2, scale = Math.max(cam.scale, AREA * 1.3)): void { cam.to = { center: view ? framed(inTown(p), { ...view, scale }) : inTown(p), scale }; }
 
 // --- Dessin ------------------------------------------------------------------------------------
 
@@ -104,18 +128,22 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
     cam.scale += (cam.to.scale - cam.scale) * k;
     if (Math.abs(cam.to.scale / cam.scale - 1) < 0.002 && distance(cam.to.center, cam.center) * cam.scale < 0.5) { Object.assign(cam, cam.to); cam.to = null; }
   }
-  view = { center: cam.center, scale: cam.scale, yaw: settings.map.northUp ? 0 : renderer.cameraYaw(), width: w, height: h };
-  const level = levelOf(view.scale), me = whereIAm(s, alpha), u = 1.12, g = brush(canvas, w, h), field = new Field();
+  const yaw = settings.map.northUp ? 0 : renderer.cameraYaw(), me = whereIAm(s, alpha);
+  if (cam.fresh && w && h) { cam.fresh = false; cam.center = framed(me.pos, { center: me.pos, scale: cam.scale, yaw, width: w, height: h }); }
+  view = { center: cam.center, scale: cam.scale, yaw, width: w, height: h };
+  const level = levelOf(view.scale), u = 1.12, g = brush(canvas, w, h), field = new Field();
   g.imageSmoothingQuality = 'high';
   ground(g, s, view, level);
   const inside = me.there ? insideOf(s, me.pos) : null;
-  if (inside) outline(g, view, inside.buildingId, C.toi, 2);
+  if (inside) outline(g, view, inside.rect, C.toi, 2);
   if (hovered?.kind === 'batiment') outline(g, view, hovered.id, C.contour, 2);
   if (card?.subject.kind === 'batiment') outline(g, view, card.subject.id, C.contour, 2.5);
   searchZone(g, s, view, u);
   if (level < 2) crests(g, s, view, 20, field);
   const at = toMap(view, me.pos);
   if (me.there) field.take(at.x, at.y, 20);
+  const floor = inside && `${inside.name}, rez-de-chaussée`;
+  if (floor && !field.text(at.x, at.y + 28, widthOf(g, floor, 14), 14)) field.take(at.x, at.y + 28, 14);
 
   // D'abord les places des repères, puis les noms autour.
   const shown: (Point & { blip: Blip })[] = [];
@@ -123,9 +151,21 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
     if (b.level > level && !(b.level === level + 1 && b.rank >= 4 && view.scale > CITY * 1.25)) continue;
     const p = toMap(view, placeOf(b, alpha));
     if (p.x < -20 || p.y < -20 || p.x > w + 20 || p.y > h + 20) continue;
-    if (b.rank < 7 && shown.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 17 * u)) continue;
+    // Le drapeau ne chasse pas l'icône du lieu où il mène : il se plante au-dessus.
+    if (b.rank < 7 && shown.some((o) => o.blip.key !== 'but' && Math.hypot(o.x - p.x, o.y - p.y) < 17 * u)) continue;
     shown.push({ ...p, blip: b });
     field.take(p.x, p.y, 10 * u);
+  }
+  // La destination dit toujours son nom, au plus près, et le garde avant les noms des rues.
+  const but = shown.find((o) => o.blip.key === 'but'), name = but && goalOf(s, me.pos)?.name, host = but && shown.find((o) => o !== but && Math.hypot(o.x - but.x, o.y - but.y) < 15 * u);
+  let title: Point | null = null;
+  if (but && name) {
+    const foot = host ?? but, wide = widthOf(g, name, 14.5), tall = host ? 32 : 24;
+    Object.assign(but, plant(but, host ? [host] : [], u));
+    const spots: Point[] = [{ x: foot.x, y: foot.y + 20 }, { x: foot.x + wide / 2 + 22, y: foot.y }, { x: foot.x - wide / 2 - 16, y: foot.y }, { x: foot.x, y: foot.y - tall - 10 }];
+    const inFrame = (p: Point) => p.x > wide / 2 + 4 && p.x < w - wide / 2 - 4 && p.y > 10 && p.y < h - 10;
+    title = spots.find((p) => inFrame(p) && field.text(p.x, p.y, wide, 14.5)) ?? spots.find(inFrame) ?? spots[0]!;
+    field.take(but.x + 5 * u, but.y - 8 * u, 8 * u);
   }
   if (level === 0) {
     districtNames(g, s, view, 17, field, true);
@@ -145,14 +185,16 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   // Les noms des lieux : tous dans la rue, les plus utiles dans le quartier.
   for (const o of [...shown].reverse()) {
     const { blip: b } = o, min = level === 2 ? 1 : level === 1 ? 4 : 9;
-    if (b.rank < min || (b.key === 'but' && level < 2)) continue;
-    const text = b.label.split(',')[0]!, width = widthOf(g, text, 13), y = o.y + (o.y > h - 34 ? -19 : 19) * (b.size && b.size > 1.1 ? 1.12 : 1);
+    const text = b.label.split(',')[0]!;
+    if (b.rank < min || o === but || o === host || text === inside?.name) continue;
+    const width = widthOf(g, text, 13), y = o.y + (o.y > h - 34 ? -19 : 19) * (b.size && b.size > 1.1 ? 1.12 : 1);
     if (!field.text(o.x, y, width, 13)) continue;
     // Le nom d'un policier perdu de vue s'efface avec lui.
     g.globalAlpha = b.alpha ?? 1;
     label(g, text, o.x, y, 13, b.color === C.equipe ? '#bff3d1' : C.texte);
     g.globalAlpha = 1;
   }
+  if (title && name) label(g, name, title.x, title.y, 14.5, C.contour, 'center', 700);
   // Entrées : un trait clair devant chaque porte, au plus près.
   if (level === 2) {
     g.fillStyle = C.contour;
@@ -182,7 +224,7 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   }
   if (me.there) {
     arrow(g, at.x, at.y, 1.35, headingOnMap(view, me.heading));
-    if (inside) label(g, 'Rez-de-chaussée', at.x, at.y + 27, 13, C.contour);
+    if (floor) label(g, floor, at.x, at.y + 28, 14, C.contour);
   }
 }
 
@@ -198,7 +240,7 @@ export function mapOpening(): void {
   openedAt = performance.now();
   const s = store.api.getState();
   if (!s) return;
-  Object.assign(cam, { center: { ...whereIAm(s, 1).pos }, scale: AREA, to: null, pulse: openedAt });
+  Object.assign(cam, { center: { ...whereIAm(s, 1).pos }, scale: AREA, to: null, pulse: openedAt, fresh: true });
   held.clear();
   hovered = null;
   refresh();
@@ -378,7 +420,7 @@ function CardBox({ card, close, show }: { card: Card; close: () => void; show: (
         <div class="fiche-boutons">
           {solo ? <Button kind="plein" onClick={() => { sendThere(at, false); close(); }}>Y envoyer l'équipe</Button>
             : current ? <Button onClick={() => goThere(null)}>Arrêter le guidage{left !== null && `, ${meters(left)}`}</Button>
-              : <Button kind="plein" onClick={() => { if (goThere(target)) close(); }}>{x.kind === 'homme' ? 'Le rejoindre' : 'Y aller'}</Button>}
+              : <Button kind="plein" onClick={() => { if (goThere(target)) close(); }}>{x.kind === 'homme' ? 'Le rejoindre' : target.type === 'homme' && x.kind !== 'equipe' ? 'Le suivre' : 'Y aller'}</Button>}
           {!solo && men.length > 0 && x.kind !== 'homme' && <Button onClick={() => { sendMen(at); close(); }}>Y envoyer mes hommes</Button>}
           {f.team && s.unlocks.includes('missions_equipe') && <Button onClick={() => { prepareTeam(s, f.team!); show(null); refresh(); }}>Envoyer une équipe</Button>}
           {!hero(s) && <Button onClick={() => { store.api.renderer.focusOn(at); toggleMap(); }}>Y amener la vue</Button>}
@@ -410,7 +452,7 @@ function MarkerForm({ id, pos, icon: first, note: text, done }: { id: number | n
 const FILTERS: Record<MapFilterId, { name: string; icon: IconId; color: string }> = {
   equipe: { name: 'Équipe', icon: 'hommes', color: C.equipe }, biens: { name: 'Biens', icon: 'planque', color: C.equipe }, cibles: { name: 'Cibles', icon: 'coffre', color: C.texte },
   commerces: { name: 'Commerces', icon: 'argent', color: C.gris }, receleurs: { name: 'Receleurs', icon: 'main', color: C.texte }, garages: { name: 'Garages', icon: 'volant', color: C.texte },
-  contrats: { name: 'Contrats', icon: 'jalons', color: C.texte }, police: { name: 'Police', icon: 'gyrophare', color: C.police },
+  contrats: { name: 'Contrats', icon: 'tirer', color: C.texte }, police: { name: 'Police', icon: 'gyrophare', color: C.police },
 };
 /** La ville d'avant la V3 n'a ni receleur ni garage. */
 const V2_FILTERS: MapFilterId[] = ['equipe', 'biens', 'cibles', 'commerces', 'police'];

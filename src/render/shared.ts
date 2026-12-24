@@ -3,7 +3,7 @@
  * brume au bord du quartier. Les matériaux Three.js sont complétés par injection.
  */
 import {
-  Color, DataTexture, LinearFilter, RepeatWrapping, RGBAFormat, UnsignedByteType, Vector2, Vector4,
+  Color, DataTexture, LinearFilter, RepeatWrapping, RGBAFormat, UnsignedByteType, Vector2, Vector3, Vector4,
   type IUniform, type Material, type Texture,
 } from 'three';
 
@@ -55,10 +55,33 @@ export const U = {
   uRain: { value: 1 },
   /** Sol de l'infirmerie : x0, z0, x1, z1. */
   uClinic: { value: new Vector4(0, 0, 0, 0) },
-  /** Jour : 0 en pleine nuit, 1 en plein jour couvert. */
+  // Écrits par `sky.ts`. En pleine nuit, chacun vaut ce qui est écrit ici.
+  /** Jour : 0 en pleine nuit, 1 en plein jour, couvert ou non. */
   uDay: { value: 0 },
-  /** Part des lumières de la ville, 1 la nuit : lampadaires, enseignes, fenêtres. */
+  /** Force du soleil direct, 0 à 1. */
+  uSun: { value: 0 },
+  /** Lumière du ciel sur ce qui regarde en haut, puis en bas. */
+  uSkyUp: { value: new Color().setRGB(0.160, 0.205, 0.320) },
+  uSkyDown: { value: new Color().setRGB(0.075, 0.085, 0.118) },
+  /** Ciel vu dans une flaque. */
+  uMirrorSky: { value: new Color('#0d1524') },
+  /** Part de la lumière au sol qui vient des lampes de la ville. */
   uLamps: { value: 1 },
+  /** Lampadaires et fenêtres allumés (0 à 1, l'un après l'autre), éclat des enseignes, part des fenêtres qui restent allumées le jour. */
+  uGlow: { value: new Vector4(1, 1, 1, 0.26) },
+  /** Ciel pris par les vitres éteintes. */
+  uGlass: { value: 0 },
+  /** Sol : 0 sec, 1 trempé. */
+  uWet: { value: 1 },
+  /** Éclat de la nappe de brume et de l'image finale. */
+  uMistGain: { value: 2.3 },
+  uExposure: { value: 1.3 },
+  /** Part des volets fermés : Banlieue, Port, Centre-ville. */
+  uShut: { value: new Vector3() },
+  /** Bâtiments où une lumière reste allumée jour et nuit : x0, z0, x1, z1. */
+  uLit: { value: Array.from({ length: 4 }, () => new Vector4(0, 0, -1, -1)) },
+  /** Intérieur ouvert : ses lampes restent allumées en plein jour. */
+  uInside: { value: new Vector4(0, 0, -1, -1) },
   /** Emprise de la maison ouverte, x0, z0, x1, z1 : aucune goutte devant. Vide : x1 < x0. */
   uDry: { value: new Vector4(0, 0, -1, -1) },
   /** Bâtiment ouvert : son numéro (`aObj`), hauteur où il est tranché. Rien au-dessus n'est dessiné. */
@@ -66,15 +89,16 @@ export const U = {
 } satisfies Record<string, IUniform>;
 
 export const COMMON_GLSL = /* glsl */ `
-uniform float uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uLamps;
+uniform float uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
 uniform sampler2D uLight, uReveal, uNoise;
-uniform vec4 uLightRect, uMapRect, uClinic, uHero, uDry;
+uniform vec4 uLightRect, uMapRect, uClinic, uHero, uDry, uInside, uGlow, uLit[4];
 uniform vec2 uShift, uHome;
-uniform vec3 uFog, uFogPort, uFogCentre, uDayFog;
+uniform vec3 uFog, uFogPort, uFogCentre, uDayFog, uSkyUp, uSkyDown, uMirrorSky, uShut;
 vec4 lightAt(vec2 p) {
   vec4 l = texture2D(uLight, (p - uLightRect.xy) * uLightRect.zw);
-  // Dans une maison ouverte, les lampes restent allumées en plein jour.
-  float inside = step(uDry.x, p.x) * step(uDry.y, p.y) * step(p.x, uDry.z) * step(p.y, uDry.w);
+  // Sous un toit, les lampes restent allumées en plein jour.
+  float inside = step(uInside.x, p.x) * step(uInside.y, p.y) * step(p.x, uInside.z) * step(p.y, uInside.w);
+  if (uLamps < .85) inside = max(inside, smoothstep(.5, .9, texture2D(uReveal, clamp((p - uMapRect.xy) * uMapRect.zw, 0., 1.)).g));
   return vec4(l.rgb * mix(uLamps, max(uLamps, .85), inside), l.a);
 }
 vec4 maskAt(vec2 p) {
@@ -93,7 +117,7 @@ float outside(vec2 p) {
   vec2 d = max(uMapRect.xy - p, p - uMapRect.xy - size);
   return length(max(d, 0.));
 }
-/** Le jour, un ciel d'orage : gris bleu sombre, le même sur toute la carte. */
+/** Le jour, un seul lointain pour toute la carte. */
 vec3 fogOf(vec2 z) { return mix(uFog * (1. - z.x - z.y) + uFogPort * z.x + uFogCentre * z.y, uDayFog, uDay); }
 vec3 fogged(vec3 c, vec3 p) {
   float f = max(smoothstep(2., 40., outside(p.xz)) * .97, uHaze * (.55 + .45 * smoothstep(9., 0., p.y)));
@@ -101,15 +125,21 @@ vec3 fogged(vec3 c, vec3 p) {
 }
 vec3 ambient(vec3 n) {
   float up = n.y * .5 + .5;
-  return mix(mix(vec3(.075, .085, .118), vec3(.160, .205, .320), up), mix(vec3(.170, .190, .230), vec3(.385, .455, .565), up), uDay);
+  return mix(uSkyDown, uSkyUp, up);
 }
-/** Le ciel prend une pointe de la teinte du quartier. */
-vec3 skyLight(vec3 n, vec2 p) { vec2 z = zoneAt(p); return ambient(n) * (1. + z.x * vec3(-.20, .12, .06) + z.y * vec3(.20, .04, .02)); }
+/** Le ciel prend une pointe de la teinte du quartier, surtout la nuit. Le jour, il n'entre pas sous un toit. */
+vec3 skyLight(vec3 n, vec3 p) {
+  vec4 m = texture2D(uReveal, clamp((p.xz - uMapRect.xy) * uMapRect.zw, .003, .997));
+  vec3 sky = mix(ambient(n), mix(vec3(.11, .11, .13), vec3(.24, .26, .31), n.y * .5 + .5), uDay * smoothstep(.5, .9, m.g) * step(p.y, 2.7));
+  return sky * (1. + (1. - .6 * uDay) * (m.b * vec3(-.20, .12, .06) + m.a * vec3(.20, .04, .02)));
+}
+/** Une lampe de la ville est-elle allumée ? Chacune à son tour. */
+float lampOn(vec2 p) { float h = hash12(floor(p / 9.) + 3.) * .8; return smoothstep(h, h + .2, uGlow.x); }
 vec3 cityLight(vec3 p, vec3 n) {
   vec4 l = lightAt(p.xz + n.xz * .9);
   float up = max(n.y, 0.);
   float h = mix(1., .10, smoothstep(1.5, 9., p.y));
-  return l.rgb * (up > .5 && p.y > 3.2 ? .22 : mix(.75, 1., up)) * h + skyLight(n, p.xz) * mix(.55, 1., l.a);
+  return l.rgb * (up > .5 && p.y > 3.2 ? .22 : mix(.75, 1., up)) * h + skyLight(n, p) * mix(.55, 1., l.a);
 }
 `;
 
@@ -185,14 +215,16 @@ const ALBEDO: Partial<Record<PatchKind, string>> = {
   ground: `
   vec4 n1 = texture2D(uNoise, vW.xz * .043);
   vec4 n2 = texture2D(uNoise, vW.xz * .37 + .3);
-  float puddle = smoothstep(.535, .60, n1.b + (n2.r - .5) * .10 - vObj * .05);
+  // En séchant, les flaques rétrécissent et le bitume s'éclaircit par plaques.
+  float dryness = 1. - uWet, film = smoothstep(0., .45, uWet + (n1.r - .5) * .5 * dryness);
+  float puddle = smoothstep(.535, .60, n1.b + (n2.r - .5) * .10 - vObj * .05 - .13 * dryness) * smoothstep(0., .1, uWet);
   diffuseColor.rgb *= .62 + .5 * n2.g + .35 * (n1.r - .5);
   if (vObj > .5) {
     vec2 slab = abs(fract(vW.xz) - .5);
     float joint = smoothstep(.5 - max(.022, uPx * 1.1), .5, max(slab.x, slab.y));
     diffuseColor.rgb *= (1. - .42 * joint) * (.86 + .28 * hash12(floor(vW.xz)));
   }
-  diffuseColor.rgb *= mix(.78, .38, puddle);`,
+  diffuseColor.rgb *= mix(1.4, mix(.78, .38, puddle), film);`,
   shell: `
   { float kind = floor(vObj + .5), g = texture2D(uNoise, vW.xz * .31).g, thin = max(.012, uPx * .7);
     vec2 p = vW.xz;
@@ -242,17 +274,29 @@ const LIT: Record<PatchKind, string> = {
   // Ampoule de lampadaire : ambre, en hauteur, hors d'un bâtiment. Le jour elle s'éteint, dans le reflet aussi.
   vec3 hue = outgoingLight;
   float bulb = step(vObj, .5) * step(4.6, vW.y) * step(hue.g, hue.r) * step(hue.r * .2, hue.g) * step(hue.b, hue.r * .6);
-  tube *= 1. - uDay * bulb;
+  float burning = lampOn(vW.xz);
+  tube *= mix(1., burning, bulb);
   // Lettres en relief : seule la face brille, la tranche reste sombre et sépare les traits.
   vec3 gn = normalize(cross(dFdx(vW), dFdy(vW)));
   float edgeOn = min(vObj, 1.) * tube * step(.5, max(abs(gn.x), abs(gn.y)));
   outgoingLight *= 1. - .86 * edgeOn;
-  // Sous l'orage, une fenêtre sur quatre reste allumée. Tirée par pan de façade, pour qu'une fenêtre ne soit jamais coupée en deux.
-  float awake = (1. - tube) * (1. - bulb) * step(.74, hash12(floor(vec2(vW.x + vW.z, vW.y * 1.02) / 3.) + 11.)) * step(vW.y, 40.) * step(hue.b, hue.r * 1.02);
+  // Le jour, quelques fenêtres restent allumées. Tirées par pan de façade, pour qu'une fenêtre ne soit jamais coupée en deux.
+  vec2 pane = floor(vec2(vW.x + vW.z, vW.y * 1.02) / 3.);
+  float window = (1. - tube) * (1. - bulb), turn = hash12(pane + 5.) * .85;
+  float awake = window * step(1. - uGlow.w, hash12(pane + 11.)) * step(vW.y, 40.) * step(hue.b, hue.r * 1.02);
+  float open = smoothstep(turn, turn + .15, uGlow.y);
+  // Lumière restée allumée chez quelqu'un qui ne répond plus.
+  for (int i = 0; i < 4; i++) if (vW.x > uLit[i].x && vW.z > uLit[i].y && vW.x < uLit[i].z && vW.z < uLit[i].w) { open = max(open, step(.45, hash12(pane + 23.))); }
   float buzz = step(.985, hash12(vec2(floor(uTime * 14.), floor(vW.x * .1) + floor(vW.z * .1) * 7.)));
-  outgoingLight *= mix(.85, 2.0, tube) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(1., mix(mix(.07, .62, awake), .9, tube), uDay);
+  outgoingLight *= mix(.85, 2.0, tube) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(mix(mix(mix(.07, .62, awake), 1., open), uGlow.z, tube), mix(.07, 1., burning), bulb);
   // Une fenêtre éteinte est du verre gris qui prend le ciel.
-  outgoingLight += vec3(.055, .070, .092) * (1. - tube) * (1. - awake) * uDay * (1. - cutEdge);`,
+  outgoingLight += uSkyUp * .155 * (1. - tube) * (1. - awake) * (1. - open * window) * uGlass * (1. - cutEdge);
+  // Quartier qui a peur du joueur : volets fermés, une lame claire sur deux.
+  float shut = window * step(.5, vObj) * step(abs(gn.y), .5) * step(hash12(pane + 41.), dot(vec3(1. - zoneAt(vW.xz).x - zoneAt(vW.xz).y, zoneAt(vW.xz)), uShut));
+  if (shut > .5) {
+    float slat = smoothstep(.12, .3, abs(fract(vW.y * 6.) - .5)), wide = smoothstep(.17, .04, fwidth(vW.y * 6.));
+    outgoingLight = vec3(.135, .125, .115) * mix(.8, .45 + .75 * slat, wide) * (cityLight(vW, gn) + .5 * uSun) * (1. - .94 * cutEdge);
+  }`,
   propNeon: `
   // Vert de la palette : poussé au-delà du blanc, il virait au turquoise. On lui ôte du bleu, il reste le vert de l'équipe.
   float green = step(outgoingLight.r * 3., outgoingLight.g) * step(outgoingLight.b * 2., outgoingLight.g);
@@ -271,10 +315,11 @@ const LIT: Record<PatchKind, string> = {
   ground: `
   vec4 lm = lightAt(vW.xz);
   float grain = n2.g;
-  outgoingLight += diffuseColor.rgb * (lm.rgb * 1.15 + skyLight(vec3(0., 1., 0.), vW.xz) * mix(.45, 1., lm.a));
+  outgoingLight += diffuseColor.rgb * (lm.rgb * 1.15 + skyLight(vec3(0., 1., 0.), vW) * mix(.45, 1., lm.a));
   vec2 rip = puddle * uRain * ripples(vW.xz);
   vec3 refl = vec3(0.);
-  if (uMirrorOn > .5) {
+  if (film < .01) refl = vec3(0.);
+  else if (uMirrorOn > .5) {
     vec2 uv = (uMirrorMat * vec4(vW, 1.)).xy;
     float spread = mix(1.9, .10, puddle);
     vec2 wob = (n2.ra - .5) * mix(.55, .05, puddle) + rip * .22;
@@ -288,13 +333,13 @@ const LIT: Record<PatchKind, string> = {
     }
     refl /= sum;
   } else {
-    refl = lm.rgb * .30 + fogOf(zoneAt(vW.xz));
+    refl = lm.rgb * .30 + mix(fogOf(zoneAt(vW.xz)), uMirrorSky, uDay);
   }
   float wet = mix(.30 + .25 * smoothstep(.35, .75, grain), .82, puddle) * mix(1., .72, vObj);
   // Le mur du quai ne reflète pas comme le sol.
   wet *= mix(.12, 1., step(.5, inverseTransformDirection(normal, viewMatrix).y));
-  outgoingLight += refl * wet;
-  outgoingLight += lm.rgb * (rip.x + rip.y) * .10 * puddle + lm.rgb * pow(grain, 6.) * .14;`,
+  outgoingLight += refl * wet * film;
+  outgoingLight += lm.rgb * (rip.x + rip.y) * .10 * puddle + lm.rgb * pow(grain, 6.) * .14 * film;`,
 };
 
 export function patchMaterial<M extends Material>(mat: M, kind: PatchKind, extra: Record<string, IUniform> = {}): M {

@@ -77,9 +77,9 @@ export function water(map: MapDef, mirror: Record<string, IUniform>): Mesh | nul
           refl += min(texture2D(uMirror, uv + uMirrorUp * ((k - .35) * 2.2 + w.y * 1.6) + uMirrorRight * w.x * 1.3).rgb, vec3(2.4)) * f; sum += f;
         }
         refl /= sum;
-      } else refl = l * .3 + fogOf(zoneAt(p));
+      } else refl = l * .3 + mix(fogOf(zoneAt(p)), uMirrorSky, uDay);
       float crest = smoothstep(0., .50, w.x + w.y), fine = smoothstep(.16, .34, b.x - a.y);
-      vec3 c = uDeep * (.55 + .30 * crest) + refl * (.34 + .16 * crest);
+      vec3 c = uDeep * (.55 + .30 * crest) * (1. + 3.2 * uDay * uSkyUp.g) + refl * (.34 + .16 * crest);
       c += (l * .12 + vec3(.52, .91, .74) * .004) * fine;
       gl_FragColor = vec4(fogged(c, vW), 1.);
     }`,

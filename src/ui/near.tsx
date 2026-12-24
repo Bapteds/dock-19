@@ -70,11 +70,11 @@ function Act() {
   const p = proposal(s);
   // Le contenu d'un meuble a déjà sa liste.
   // Deux meubles pareils : une seule fois le mot.
-  const more = [...new Set(others(s).filter((o) => !(p?.id.startsWith('prendre:') && o.id.startsWith('prendre:'))).map((o) => o.label))].filter((l) => l !== p?.label);
+  const more = [...new Set(others(s).filter((o) => !(p?.id.startsWith('prendre:') && o.id.startsWith('prendre:'))).map((o) => (o.note ? `${o.label} (${o.note.toLowerCase()})` : o.label)))].filter((l) => l !== p?.label);
   return (
     <>
       {leave}
-      {p && <p class={`invite ${p.reason ? 'refus' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{p.reason && <small>{REASONS[p.reason]}</small>}</p>}
+      {p && <p class={`invite ${p.reason ? 'refus' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{p.reason && <small>{p.note ?? REASONS[p.reason]}</small>}</p>}
       {!leave && more.length > 0 && <p class="invite autre"><kbd>{keyLabel('autre')}</kbd><span>{more.slice(0, SHOWN).join(', ')}{more.length > SHOWN && '…'}</span></p>}
       {give}
     </>

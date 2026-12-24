@@ -18,7 +18,7 @@ import {
   checkAction, checkSortieStart, endAction, endSortie, inActionRange, noteEvents, startAction, startSortie, stepSortie,
 } from './sortie';
 import { isTargeted } from './remote';
-import { breakDeal } from './shops';
+import { breakDeal, isTrading } from './shops';
 import { isSiteGuard } from './sites';
 import { isGuest, isHidden, otherEntries, ownTeam, spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
 import { attackDelayMult, noteCapture, noteLoss, streetSquad } from './turf';
@@ -75,7 +75,7 @@ export function stepStreets(ctx: SimContext): void {
     if (!attack) continue;
     // En balade, l'heure tourne ; en mission ou pendant une action, le décompte attend.
     // V3. Des hommes partis la défendre : l'assaut attend l'issue de leur mission.
-    if ((mission && (!mission.sortie || mission.sortie.actionStartedAt !== null)) || isTargeted(state, { type: 'rue', streetId: id }, 'defendre')) {
+    if ((mission && (!mission.sortie || mission.sortie.civic || mission.sortie.actionStartedAt !== null)) || isTargeted(state, { type: 'rue', streetId: id }, 'defendre')) {
       attack.at += ctx.dt;
       continue;
     }
@@ -102,7 +102,7 @@ export function checkStart(state: GameState, c: StartCommand): RejectReason | nu
     if (reason) return reason;
   } else if (c.kind === 'braquage') {
     if (c.streetId !== CITY.heist.streetId) return 'introuvable';
-    if (state.time.now < state.heist.availableAt) return 'pas_encore_disponible';
+    if (state.time.now < state.heist.availableAt || !isTrading(state, CITY.heist.buildingId)) return 'pas_encore_disponible';
   } else if (c.kind === 'prise') {
     if (!CITY.streetIds.includes(c.streetId)) return 'introuvable';
     if (!state.unlocks.includes('prise_rue') || !state.unlocks.includes(c.streetId)) return 'verrouille';
@@ -656,7 +656,8 @@ export function extract(ctx: SimContext): void {
 /** V3. Fin d'une sortie du personnage hors de la planque : arrestation. Pour `player`, qui a déjà posé son `status`. */
 export function endOuting(ctx: SimContext): void {
   const { mission } = ctx.state;
-  if (mission?.sortie?.player && !mission.outcome) endMission(ctx, 'defaite');
+  // V4. Une scène au tribunal ou en prison ne finit que par `leaveCivic`.
+  if (mission?.sortie?.player && !mission.sortie.civic && !mission.outcome) endMission(ctx, 'defaite');
 }
 
 function endMission(ctx: SimContext, outcome: MissionOutcome): void {
@@ -764,6 +765,8 @@ export function stepMission(ctx: SimContext, events: readonly GameEvent[]): void
   const mission = ctx.state.mission;
   if (!mission || mission.outcome) return;
   mission.elapsed += ctx.dt;
+  // V4. Au tribunal ou en prison : ni patrouille, ni population, ni fin de sortie.
+  if (mission.sortie?.civic) return;
   noteEvents(ctx, mission, events);
   readEvents(ctx, mission, events);
   if (mission.stage === 'approche'

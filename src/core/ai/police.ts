@@ -9,6 +9,7 @@ import { thinkAboard, remount } from './drive';
 import { feudGoal } from './feud';
 import { fight, search } from './fight';
 import { keepTrack, spreadAlert } from './perception';
+import { thinkScene } from './scene';
 import { raid } from './styles';
 
 /** Un convoyeur ne s'éloigne pas davantage de son fourgon. Réglage de structure. */
@@ -24,6 +25,7 @@ export function thinkPolice(b: Brain, u: AiUnit): void {
     escort(b, u);
     return;
   }
+  if (thinkScene(b, u)) return;
   if (remount(b, u) || goHome(b, u)) return;
   const post = roadblock(b, u);
   if (ai.mode === 'combat') {

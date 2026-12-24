@@ -16,6 +16,7 @@ import {
   alarmBox, canReach, canReachWindow, homeDef, inView, isInside, leaveHome, noteTaken, shell, startCut, startEntry, startSearch, startWindowExit,
   stepActive, stepScouting, tryLock, windowSill,
 } from './active';
+import { stepDoors } from './doors';
 import { isOpenShop, isOwned } from './facts';
 import { layoutOf } from './interior';
 
@@ -46,7 +47,8 @@ export function needleAt(test: LockTest, now: number): number {
 /** Un pas, dans `stepWorld`, avant la mission. Sans sortie du personnage, rien ne bouge et rien n'est tiré. */
 export function stepHomes(ctx: SimContext): void {
   const { homes, mission } = ctx.state;
-  if (!mission?.sortie?.player || mission.outcome) {
+  stepDoors(ctx);
+  if (!mission?.sortie?.player || mission.sortie.civic || mission.outcome) {
     if (homes.active || homes.scoutingId !== null) leaveHome(ctx);
     return;
   }
@@ -108,7 +110,7 @@ function radioSpot(home: HomeDef): Furniture | null {
 
 export function checkHomeCommand(state: GameState, c: HomeCommand): RejectReason | null {
   const { active, list, scoutingId } = state.homes, unit = playerUnit(state);
-  if (!state.mission?.sortie?.player || state.mission.outcome || !unit || !isActive(unit)) return 'personnage_indisponible';
+  if (!state.mission?.sortie?.player || state.mission.sortie.civic || state.mission.outcome || !unit || !isActive(unit)) return 'personnage_indisponible';
   switch (c.type) {
     case 'scout_home': {
       if (c.homeId === null) return scoutingId === null ? 'inutile' : null;
@@ -183,12 +185,12 @@ export function applyHomeCommand(ctx: SimContext, c: HomeCommand): RejectReason 
 
 const FURNITURE: Record<FurnitureLoot, string> = {
   rangement: 'Fouiller le rangement', vetements: 'Fouiller les vêtements', electronique: 'Fouiller le meuble télé', bureau: 'Fouiller le bureau',
-  cuisine: 'Fouiller la cuisine', vitrine: 'Vider la vitrine', caisse: 'Vider la caisse', coffre: 'Ouvrir le coffre',
+  cuisine: 'Fouiller les placards', vitrine: 'Vider la vitrine', caisse: 'Vider la caisse', coffre: 'Ouvrir le coffre',
 };
 
 export function homeInteractions(state: GameState): Interaction[] {
   const unit = playerUnit(state), { active, scoutingId, list } = state.homes;
-  if (!state.mission?.sortie?.player || state.mission.outcome || !unit || !isActive(unit)) return [];
+  if (!state.mission?.sortie?.player || state.mission.sortie.civic || state.mission.outcome || !unit || !isActive(unit)) return [];
   const found: Interaction[] = [];
   const add = (id: string, label: string, pos: Vec2, command: HomeCommand) =>
     found.push({ id, label, pos: { ...pos }, command, reason: checkHomeCommand(state, command) });

@@ -259,7 +259,14 @@ class Personnage:
         m = np.einsum('vk,vkij->vij', self.weights, np.array(mats)[self.joints])
         return np.einsum('vij,vj->vi', m[:, :3, :3], self.pos) + m[:, :3, 3]
 
-    def write(self):
+    def write(self, light=False):
+        """`light` : positions au demi-millimètre, normales et poids arrondis. Invisible, et un quart plus léger."""
+        pos, nor, weights = self.pos, self.nor, self.weights
+        if light:
+            pos, nor = np.rint(pos * 2048) / 2048, np.rint(nor * 32) / 32
+            nor /= np.maximum(np.linalg.norm(nor, axis=1, keepdims=True), 1e-9)
+            weights = np.rint(weights * 16) / 16
+            weights[np.arange(len(weights)), weights.argmax(1)] += 1 - weights.sum(1)
         doc = json.loads(json.dumps(self.doc))
         doc.pop('animations', None)
         blob, views, accessors = bytearray(), [], []
@@ -280,8 +287,8 @@ class Personnage:
 
         prim = next(p for m in doc['meshes'] for p in m['primitives'])
         prim['attributes'] = {
-            'POSITION': add(self.pos, 'VEC3', 5126, True, 34962), 'NORMAL': add(self.nor, 'VEC3', 5126, target=34962),
-            'JOINTS_0': add(self.joints, 'VEC4', 5121, target=34962), 'WEIGHTS_0': add(self.weights, 'VEC4', 5126, target=34962),
+            'POSITION': add(pos, 'VEC3', 5126, True, 34962), 'NORMAL': add(nor, 'VEC3', 5126, target=34962),
+            'JOINTS_0': add(self.joints, 'VEC4', 5121, target=34962), 'WEIGHTS_0': add(weights, 'VEC4', 5126, target=34962),
             'COLOR_0': add(self.color, 'VEC3', 5126, target=34962)}
         prim['indices'] = add(self.tris.reshape(-1, 1), 'SCALAR', 5123 if len(self.pos) < 65535 else 5125, target=34963)
         doc['skins'][0]['inverseBindMatrices'] = add(self.inverse.transpose(0, 2, 1).reshape(-1, 16), 'MAT4', 5126)

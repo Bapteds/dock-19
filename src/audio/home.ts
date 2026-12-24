@@ -39,6 +39,8 @@ const isTeam = (state: GameState, id: EntityId | null) => unitById(state, id)?.f
 export class HomeSounds {
   /** 0 à 1 : la radio s'entend, la musique du jeu lui laisse la place. */
   radio = 0;
+  /** V4. 0 à 1 : le journal parlé couvre la musique du poste (`bulletin.ts`). */
+  bulletin = 0;
   private readonly tone: LoopVoice;
   private readonly radioLoop: LoopVoice;
   private readonly drill: LoopVoice;
@@ -46,7 +48,7 @@ export class HomeSounds {
   private map: MapDef | null = null;
   private home: HomeDef | null = null;
   private layout: InteriorLayout | null = null;
-  private radioAt: Vec2 = { x: 0, z: 0 };
+  radioAt: Vec2 = { x: 0, z: 0 };
   /** Dernier état vu : ces changements n'ont pas d'événement. */
   private seen: { alarm: ActiveHome['alarm']; radio: boolean } | null = null;
   private enteredFor = 0;
@@ -115,7 +117,7 @@ export class HomeSounds {
     const on = active?.radio === true && active.enteredBy !== null;
     if (active && this.seen && this.seen.radio !== active.radio) this.at('bouton_radio', this.radioAt);
     const place = this.space.place(this.radioAt, 9);
-    this.radioLoop.set(on ? 0.6 * place.gain : 0, place.pan, Math.min(6000, place.cutoff));
+    this.radioLoop.set(on ? 0.6 * place.gain * (1 - 0.94 * this.bulletin) : 0, place.pan, Math.min(6000, place.cutoff));
     this.radio = on ? Math.min(1, place.gain * 1.3) : 0;
   }
 

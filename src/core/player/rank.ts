@@ -5,7 +5,7 @@
  *
  * Ordre : corps porté, argent à encaisser, objets du meuble ouvert, secours en combat, personne tenue en joue,
  * ce qui est là (du plus proche au plus lointain), observer, arrêter. Tout ce qui est possible passe avant tout ce qui est refusé.
- * « Rentrer » mène ce qui est là, sauf devant ce qui fait avancer une action en cours.
+ * « Rentrer » mène ce qui est là, sauf devant ce qui fait avancer une action en cours ou un contrat.
  * Retiré : cambrioler ou observer un bien à soi ; observer pendant une entrée ou une fouille ; observer sans être à la porte ni tourné vers la maison ; voler une voiture
  * qu'on ne fait que longer ; tout ce qui ne sert pas au combat quand un ennemi est proche ; ce qui est refusé parce qu'il n'y a rien à faire.
  */
@@ -140,6 +140,8 @@ function place(state: GameState, map: MapDef, unit: Unit, c: Command | null, at:
     case 'extract': return { tier: ici, gap: unit.vehicleId === null ? -1 : gap };
     case 'scout_home': return c.homeId === null ? { tier: ici, gap: WATCHING } : { tier: TIER.observer, gap };
     case 'stop_task': return { tier: TIER.arreter, gap };
+    // V4. Le travail promis passe devant la porte, la voiture et les passants du même endroit.
+    case 'close_contract': return { tier: ici, gap: AHEAD + gap / 10 };
     case 'order': {
       // Un blessé dans les bras : le ramener chez lui passe avant de le poser.
       if (c.order.type === 'deposer' || c.order.type === 'descendre') return { tier: ici, gap: 0 };
@@ -193,7 +195,9 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
     // Rentrer abandonne l'action en cours : ce qui la fait avancer passe devant. Sinon, rentrer reste premier.
     const gap = home && tier === TIER.ici && advances(state, c) ? AHEAD + far / 10 : far;
     // Il attend ses hommes devant chez lui, ou il se bat : voler une voiture reste possible, jamais par erreur.
-    found.push({ ...o, tier: tier + (o.reason === null ? 0 : TIER.refus), gap, aside: theft && (fight || waits) });
+    // Contrat : tant qu'on le regarde, l'offre reste sous la touche et dit pourquoi elle attend. Trahir ne se fait jamais par erreur.
+    const shown = o.reason === null || (c?.type === 'close_contract' && o.reason === 'en_vue');
+    found.push({ ...o, tier: tier + (shown ? 0 : TIER.refus), gap, aside: (theft && (fight || waits)) || c?.type === 'betray_contract' });
   }
   // Deux modules peuvent proposer la même commande : la mieux placée reste.
   const seen = new Set<string>();

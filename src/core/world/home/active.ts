@@ -12,7 +12,7 @@ import { GOODS, HOMES, NPC } from '../../../data';
 import { addDirty } from '../../economy';
 import { populateHome } from '../../npc';
 import { cellCenter, distance, inRect, isActive, newId, rectCenter, rectDistance, unitById } from '../../query';
-import { dropKey, hasSupply } from '../../player/bag';
+import { hasSupply } from '../../player/bag';
 import { playerUnit } from '../../player/move';
 import type {
   ActiveHome, Cell, CellRect, EntryWay, Furniture, GameEvent, GameState, Good, GoodId, HomeDef, MissionState, SimContext, Unit, Vec2,
@@ -20,8 +20,9 @@ import type {
 import { CITY } from '../city';
 import { freeSpot, lineOfSight } from '../geometry';
 import { goLoud } from '../missions';
-import { callPatrol } from '../police';
+import { callHeat, callPatrol } from '../police';
 import { hasAlarm, isOpenShop, lockLevel, makeNoise, markRobbed, policeDelay, scout } from './facts';
+import { noteEntry } from './doors';
 import { layoutOf } from './interior';
 
 export const ALARM_BOX = -1;
@@ -123,6 +124,7 @@ function openHome(ctx: SimContext, active: ActiveHome, home: HomeDef, way: Entry
   if (active.alarm === 'armee') active.memo.alarme_a = ctx.state.time.now + HOMES.alarm.delay;
   makeNoise(ctx, way === 'fenetre' ? home.windowOutside : home.doorOutside, HOMES.entry[way].noise, unit.id, way === 'fenetre' ? 'fenetre' : 'porte');
   populateHome(ctx, home.id);
+  noteEntry(ctx, home.id, way);
   ctx.emit({ type: 'home_entered', homeId: home.id, way, unitId: unit.id });
 }
 
@@ -238,6 +240,7 @@ function stepTask(ctx: SimContext, active: ActiveHome, home: HomeDef, reach: num
   active.task = null;
   if (leaving) {
     memo.par_fenetre = true;
+    noteEntry(ctx, home.id, 'fenetre');
     climbOut(ctx, home, unit);
   } else if (task.kind === 'entree') openHome(ctx, active, home, way, unit);
   else if (furniture) openFurniture(ctx, active, home, furniture);
@@ -285,9 +288,9 @@ function readCalls(ctx: SimContext, mission: MissionState, events: readonly Game
     } else if (e.type === 'call_stopped' && e.done) {
       if (mission.memo[`appel_${e.unitId}`] === true) continue;
       mission.memo[`appel_${e.unitId}`] = true;
-      if (active && home && rectDistance(e.pos, shell(home)) <= DOORSTEP) callPolice(ctx, mission, active, home, HOMES.alarm.callDelay, HOMES.heat.seen);
+      if (active && home && rectDistance(e.pos, shell(home)) <= DOORSTEP) callPolice(ctx, mission, active, home, HOMES.alarm.callDelay, callHeat(ctx, e.pos, HOMES.heat.seen));
       else {
-        callPatrol(ctx, mission, e.pos, NPC.call.policeDelay, HOMES.heat.seen);
+        callPatrol(ctx, mission, e.pos, NPC.call.policeDelay, callHeat(ctx, e.pos, HOMES.heat.seen));
         goLoud(ctx, mission);
       }
     }
@@ -316,15 +319,12 @@ function closeHome(ctx: SimContext, mission: MissionState | null, active: Active
     const call = state.npc.minds[u.id]?.call;
     if (call && mission && !mission.outcome && mission.memo[`appel_${u.id}`] !== true) {
       mission.memo[`appel_${u.id}`] = true;
-      callPatrol(ctx, mission, home.doorOutside, Math.max(0, call.endsAt - state.time.now) + HOMES.alarm.callDelay, HOMES.heat.seen, 'cambriolage');
+      callPatrol(ctx, mission, home.doorOutside, Math.max(0, call.endsAt - state.time.now) + HOMES.alarm.callDelay, callHeat(ctx, u.pos, HOMES.heat.seen), 'cambriolage');
     }
     u.life = 'parti';
     ctx.emit({ type: 'unit_left', unitId: u.id, faction: u.faction, pos: { ...u.pos } });
   }
-  if (active.searches.some((s) => s.opened)) {
-    markRobbed(ctx, home.id);
-    dropKey(ctx, home.id);
-  }
+  if (active.searches.some((s) => s.opened)) markRobbed(ctx, home.id);
   // Pour les statistiques : ni alarme, ni appel. `active` n'existe plus quand `economy` lit l'événement.
   if (mission) mission.memo.vol_discret = active.alarm !== 'sonne' && active.policeAt === null;
   ctx.emit({ type: 'home_left', homeId: home.id, taken: active.taken });

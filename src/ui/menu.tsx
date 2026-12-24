@@ -4,6 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { UI_SCALES, type Settings } from '../app/api';
 import { KEY_LABELS, readKeys, rebind, type KeyAction } from '../app/keys';
 import { shopIncome } from '../core/economy';
+import { V4_OPEN } from '../core/query';
 import { SHOP_IDS, type OfflineReport } from '../core/types';
 import { ECONOMY } from '../data';
 import { SaveError, type SaveInfo } from '../save';
@@ -215,6 +216,7 @@ function HeroHelp() {
         [[k('rendre')], 'Te rendre à la police'],
         [keyLabels('carte'), 'La carte : clic droit pour un itinéraire, clic pour le détail'],
         [[k('mini_carte')], 'Montrer ou cacher la mini-carte'],
+        ...(V4_OPEN ? [[[k('affaires')], 'Tes contrats, tes dossiers et le journal'] as Row] : []),
         [[k('pause')], 'Pause : les ordres reviennent, avec leurs touches'],
         [['Échap'], 'Menu'],
       ]} />
@@ -273,8 +275,10 @@ const GROUPS: { name: string; ids: KeyAction[] }[] = [
   { name: 'Agir', ids: ['agir', 'autre', 'recharger', 'accessoire', 'soin', 'arme_1', 'arme_2', 'arme_3', 'arme_4'] },
   { name: 'Toi', ids: ['sac', 'masque', 'rendre'] },
   { name: 'Tes hommes', ids: ['suivre', 'tenir', 'attaquer', 'repli'] },
-  { name: 'Vue et jeu', ids: ['camera_gauche', 'camera_droite', 'carte', 'mini_carte', 'pause'] },
+  { name: 'Vue et jeu', ids: ['camera_gauche', 'camera_droite', 'carte', 'mini_carte', 'affaires', 'pause'] },
 ];
+/** V4 fermée : ses touches ne s'annoncent pas. */
+const shownKeys = (ids: KeyAction[]): KeyAction[] => (V4_OPEN ? ids : ids.filter((id) => id !== 'affaires'));
 /** Touches du système, du navigateur, ou du menu : jamais à nous. */
 const FORBIDDEN = /^(Escape|Meta|Alt|CapsLock|ContextMenu|Fn|F\d+|OS|Unidentified|NumLock|ScrollLock|Pause|PrintScreen)/;
 /** Pause et carte marchent aussi avec les ordres : elles ne peuvent pas y prendre une touche. */
@@ -294,7 +298,7 @@ function KeysBody() {
       learnKey(e);
       if (e.code === 'Escape') { setWaiting(null); setNote(''); return; }
       if (!e.code || FORBIDDEN.test(e.code)) { store.sound('refus'); setNote('Cette touche est réservée. Essaie une autre.'); return; }
-      if ((waiting === 'pause' || waiting === 'carte' || waiting === 'mini_carte') && inOrders(e.code)) { store.sound('refus'); setNote(`${keyName(e.code)} sert déjà aux ordres. Essaie une autre.`); return; }
+      if ((waiting === 'pause' || waiting === 'carte' || waiting === 'mini_carte' || waiting === 'affaires') && inOrders(e.code)) { store.sound('refus'); setNote(`${keyName(e.code)} sert déjà aux ordres. Essaie une autre.`); return; }
       const before = actionFor(e);
       const next = rebind(store.api.settings.keys, waiting, e.code);
       store.api.updateSettings({ keys: next });
@@ -313,7 +317,7 @@ function KeysBody() {
         {GROUPS.map((g) => (
           <section key={g.name}>
             <h3>{g.name}</h3>
-            {g.ids.map((id) => (
+            {shownKeys(g.ids).map((id) => (
               <button type="button" key={id} class={waiting === id ? 'attend' : ''} aria-pressed={waiting === id} onClick={() => { store.sound('clic'); setNote(''); setWaiting(waiting === id ? null : id); }}>
                 <span>{KEY_LABELS[id]}</span>
                 {waiting === id ? <b>Appuie sur une touche</b> : keys[id].length ? <span>{keyLabels(id).map((k) => <kbd key={k}>{k}</kbd>)}</span> : <b class="moins">Aucune touche</b>}

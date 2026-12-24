@@ -34,7 +34,7 @@ def rig(body):
 
 
 def body_of(name):
-    return 'f' if 'passante' in name or name == 'policier_2' else 'm'
+    return 'f' if 'passante' in name or name in ('policier_2', 'secouriste_1', 'avocat_1') else 'm'
 
 
 def scene():

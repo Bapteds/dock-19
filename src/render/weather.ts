@@ -49,7 +49,8 @@ export class Weather {
       bool dry(vec3 p) {
         for (int i = 0; i < 4; i++) {
           vec2 g = p.xz + uShift * (p.y - min(p.y, float(i) * .85));
-          if (g.x > uDry.x && g.y > uDry.y && g.x < uDry.z && g.y < uDry.w) return true;
+          // Dans la cour d'une prison, le masque dit ce qui a un toit.
+          if (g.x > uDry.x && g.y > uDry.y && g.x < uDry.z && g.y < uDry.w && maskAt(g).g > .5) return true;
         }
         return false;
       }
@@ -107,7 +108,7 @@ export class Weather {
         float m = smoothstep(.42, .95, a * .65 + b * .45);
         vec3 l = lightAt(p).rgb;
         vec2 z = zoneAt(p);
-        vec3 c = fogOf(z) * 2.3 + l * .34;
+        vec3 c = fogOf(z) * uMistGain + l * .34;
         // Basse et plus épaisse sur l'eau du Port, légère au Centre-ville.
         m = mix(m, 1., clamp(uMist - 1., 0., 1.) * .55) * uMist * (1. + z.x * (.15 + .5 * smoothstep(-6., 8., p.y - uWater)) - z.y * .3);
         gl_FragColor = vec4(fogged(c, vW), min(m * .34, .8) * (1. - maskAt(p).g));
@@ -123,7 +124,7 @@ export class Weather {
       uniforms: local, ...additive, depthTest: true,
       // Une source découpée avec son mur s'éteint avec lui. Le jour, les enseignes gardent leur halo, pas les lampadaires.
       vertexShader: `${COMMON_GLSL} attribute vec4 iPos; attribute vec4 iCol; uniform vec3 uRight, uUp, uView; varying vec2 vQ; varying vec3 vC;
-      void main() { vQ = position.xy * 2.; vC = iCol.rgb * iCol.a * (1. - mix(.25, .97, step(.2, iCol.a)) * uDay) * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r));
+      void main() { vQ = position.xy * 2.; vC = iCol.rgb * iCol.a * mix(pow(uGlow.z, 2.5), lampOn(iPos.xz) * (1. - .5 * uDay), step(.2, iCol.a)) * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r));
         vec3 p = iPos.xyz + uView * .9 + (uRight * position.x + uUp * position.y) * iPos.w * 2.;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
       fragmentShader: `varying vec2 vQ; varying vec3 vC;
@@ -132,7 +133,7 @@ export class Weather {
     this.coneMaterial = new ShaderMaterial({
       uniforms: local, ...additive, side: DoubleSide,
       vertexShader: `${COMMON_GLSL} attribute vec4 iPos; attribute vec4 iCol; varying float vH; varying vec3 vC; varying vec3 vN; varying vec3 vP;
-      void main() { vH = position.y; vC = iCol.rgb * (1. - uDay) * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r)); vN = normalize(vec3(position.x, 0., position.z) + 1e-5);
+      void main() { vH = position.y; vC = iCol.rgb * lampOn(iPos.xz) * (1. - .8 * uDay) * (1. - uCut * smoothstep(.2, .5, maskAt(iPos.xz + uShift * iPos.y).r)); vN = normalize(vec3(position.x, 0., position.z) + 1e-5);
         vP = vec3(iPos.x + position.x * 3.3, iPos.y * (position.y), iPos.z + position.z * 3.3);
         gl_Position = projectionMatrix * viewMatrix * vec4(vP, 1.); }`,
       fragmentShader: `${COMMON_GLSL} uniform vec3 uView; varying float vH; varying vec3 vC; varying vec3 vN; varying vec3 vP;

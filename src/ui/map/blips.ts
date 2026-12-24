@@ -3,13 +3,14 @@ import { contractById, contractMarks } from '../../core/contracts';
 import { knownCases } from '../../core/crime';
 import { buildingAt, homeOf, isPlaceKnown, knownPeople, sightOf, targetPos as destination } from '../../core/nav';
 import { personOf } from '../../core/npc';
-import { V4_OPEN, distance, isActive, rectCenter } from '../../core/query';
+import { PHONE_OPEN, V4_OPEN, distance, isActive, rectCenter } from '../../core/query';
 import type { CaseFile, CivicId, CrimeKind, EmergencyKind, EntityId, GameState, MapDef, MapFilterId, MarkerIcon, MissionState, NavTarget, ServiceKind, Unit, Vec2, WayId } from '../../core/types';
 import { BUSINESS, CITY, NAV, SHOPS, STREETS } from '../../data';
 import { aboard, isOurs } from '../cars';
 import { hero } from '../direct';
 import type { IconId } from '../icons';
 import { activeTeam, team } from '../orders';
+import { tripNote } from '../phone/act';
 import { actionSpot, businessIn, siteName } from '../places';
 import { draftTarget, draftTargets, targetPos } from '../remote';
 import { store } from '../store';
@@ -230,13 +231,15 @@ export function blips(s: GameState): Blip[] {
 
   // L'équipe. Le personnage n'y est pas : il a sa flèche.
   const me = hero(s), done = new Set<number>(me ? [me.id] : []);
+  // Téléphone : il vient, et dans combien de temps.
+  const note = (u: Unit): string => (PHONE_OPEN ? tripNote(s, u.id) : '');
   const man = (u: Unit): Subject | undefined => (u.manId === null ? undefined : { kind: 'homme', manId: u.manId });
   for (const v of s.traffic.vehicles) {
     const crew = aboard(m, v);
     if (!crew.length) continue;
     crew.forEach((u) => done.add(u.id));
     if (me && crew.includes(me)) continue;
-    add('equipe', { key: `v${v.id}`, pos: v.pos, body: v, shape: 'auto', color: C.equipe, size: 1.3, text: String(crew.length), level: 0, mini: true, rank: 8, pin: true, label: crew.map((u) => u.name).join(', '), subject: man(crew[0]!) });
+    add('equipe', { key: `v${v.id}`, pos: v.pos, body: v, shape: 'auto', color: C.equipe, size: 1.3, text: String(crew.length), level: 0, mini: true, rank: 8, pin: true, label: crew.map((u) => u.name).join(', ') + note(crew[0]!), subject: man(crew[0]!) });
   }
   const men = team(m).filter((u) => !done.has(u.id) && u.life !== 'mort' && u.life !== 'parti');
   for (const u of men) {
@@ -245,7 +248,7 @@ export function blips(s: GameState): Blip[] {
     group.forEach((o) => done.add(o.id));
     add('equipe', {
       key: `h${u.id}`, pos: u.pos, body: u, shape: 'rond', color: down ? C.danger : C.equipe, text: down ? '!' : group.length > 1 ? String(group.length) : undefined,
-      size: down || group.length > 1 ? 1.15 : 0.85, level: 0, mini: true, rank: 8, pin: true, label: `${group.map((o) => o.name).join(', ')}${down ? ', à terre' : ''}`, subject: man(u),
+      size: down || group.length > 1 ? 1.15 : 0.85, level: 0, mini: true, rank: 8, pin: true, label: `${group.map((o) => o.name).join(', ')}${down ? ', à terre' : note(u)}`, subject: man(u),
     });
   }
   return out;

@@ -1,0 +1,17 @@
+{
+  "apps": {
+    "contacts": "Contacts", "messages": "Messages", "appels": "Appels", "carte": "Carte", "equipe": "Équipe", "banque": "Banque",
+    "photo": "Photo", "marche": "Marché noir", "annonces": "Annonces", "garage": "Garage", "actus": "Actus", "radio": "Radio de police",
+    "contrats": "Contrats", "agenda": "Agenda", "reglages": "Réglages"
+  },
+  "friends": {
+    "serveuse": {"name": "", "model": "passant_a", "temper": "cooperatif", "buildingId": "", "hours": [18, 24]},
+    "chauffeur": {"name": "", "model": "passant_a", "temper": "cooperatif", "buildingId": "", "hours": [18, 24]},
+    "infirmier": {"name": "", "model": "passant_a", "temper": "cooperatif", "buildingId": "", "hours": [18, 24]},
+    "boxeuse": {"name": "", "model": "passant_a", "temper": "cooperatif", "buildingId": "", "hours": [18, 24]},
+    "photographe": {"name": "", "model": "passant_a", "temper": "cooperatif", "buildingId": "", "hours": [18, 24]},
+    "docker": {"name": "", "model": "passant_a", "temper": "cooperatif", "buildingId": "", "hours": [18, 24]}
+  },
+  "trades": {"medecin": "Médecin", "mecanicien": "Mécanicien", "informateur": "Informateur"},
+  "lines": {}
+}

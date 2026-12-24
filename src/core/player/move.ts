@@ -4,6 +4,7 @@
  * Pour que ce soit vrai, la position est une fonction continue de `dt` : on s'arrête au contact d'un mur, sans rebond.
  */
 import { ASSETS, COMBAT, MEN, PLAYER } from '../../data';
+import { isPhoneOut, phonePace } from '../phone/read';
 import { angleDelta, headingTo } from '../query';
 import { PLAYER_ID, type GameState, type PlayerIntent, type PlayerState, type Unit, type Vec2 } from '../types';
 
@@ -40,9 +41,14 @@ export function hasSurrendered(player: PlayerState): boolean {
 export function isHeld(player: PlayerState): boolean {
   return player.status.kind === 'arrete' || hasSurrendered(player);
 }
-/** Ce qui est vraiment suivi : ses touches, ou rien s'il est tenu. La simulation et l'affichage lisent la même. */
-export function intentOf(player: PlayerState): Readonly<PlayerIntent> {
-  return isHeld(player) ? STILL : player.intent;
+/**
+ * Ce qui est vraiment suivi : ses touches, ou rien s'il est tenu. La simulation et l'affichage lisent la même. Téléphone en main : il
+ * marche, sans courir, viser ni frapper, et regarde où il va.
+ */
+export function intentOf(state: GameState): Readonly<PlayerIntent> {
+  const { player } = state;
+  if (isHeld(player)) return STILL;
+  return isPhoneOut(state) ? { ...player.intent, aim: null, run: false, aiming: false, attack: false } : player.intent;
 }
 
 /** L'unité du personnage pendant une sortie, sinon null. */
@@ -55,14 +61,14 @@ export function isDirect(state: GameState, unit: Unit): boolean {
     && state.mission?.sortie?.player === true;
 }
 
-/** Vitesse visée, en m/s : allure, traits et objets, jambe blessée, charge. */
-export function playerSpeed(unit: Unit, intent: PlayerIntent, burdened: boolean): number {
+/** Vitesse visée, en m/s : allure, traits et objets, jambe blessée, charge, téléphone en main. */
+export function playerSpeed(state: GameState, unit: Unit, intent: PlayerIntent): number {
   const { move, wounds } = PLAYER;
   let v = intent.crouch ? move.crouch : intent.aiming ? move.aim : intent.run ? move.run : move.walk;
   v *= unit.stats.speed / MEN.baseSpeed;
   if (unit.wounds.jambe > 0) v *= wounds.legSpeedMult;
-  if (burdened || unit.carrying !== null) v *= wounds.carrySpeedMult;
-  return v;
+  if (state.player.bodyId !== null || unit.carrying !== null) v *= wounds.carrySpeedMult;
+  return v * phonePace(state);
 }
 
 /** Avance `body` de `dt` secondes, au plus un pas de simulation. Ne lit rien d'autre que ses arguments. */

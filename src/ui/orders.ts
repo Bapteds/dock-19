@@ -169,7 +169,7 @@ export const ORDERS: OrderDef[] = [
   { id: 'recharger', name: 'Recharger', help: 'Remplit le chargeur avant d\'en avoir besoin.', code: 'KeyR', key: 'R', aim: false, why: (u) => some(u, (x) => isGun(x) && x.weapon.ammo < x.weapon.magSize && x.weapon.reserve > 0, u.some(isGun) ? 'Chargeur plein ou plus de réserve' : 'Pas d\'arme à feu') },
   { id: 'mode', name: 'Feu libre', help: 'Libre : ils restent discrets pendant l\'approche, puis ripostent dès l\'alerte. Retenu : ils ne tirent jamais sans ordre, même sous le feu.', code: 'KeyN', key: 'N', aim: false, why: () => null },
   { id: 'attendre', name: 'Halte', help: 'Annule l\'ordre en cours et tient la position.', code: 'KeyJ', key: 'J', aim: false, why: () => null },
-  { id: 'monter', name: 'Monter', help: 'La voiture la plus proche, ou clic droit sur une autre. Un témoin du vol prévient la police.', code: 'KeyP', key: 'P', aim: true, why: () => (mission()?.sortie ? null : 'Seulement pendant une sortie en ville') },
+  { id: 'monter', name: 'Monter', help: 'La voiture la plus proche, ou clic droit sur une autre. Un témoin du vol prévient la police.', code: 'KeyY', key: 'Y', aim: true, why: () => (mission()?.sortie ? null : 'Seulement pendant une sortie en ville') },
   { id: 'fuir', name: 'Repli', help: 'Court vers la zone de sortie.', code: 'KeyK', key: 'K', aim: false, why: () => null },
 ];
 

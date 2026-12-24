@@ -6,8 +6,9 @@
  * en travers. `known.ts` : ce que le joueur connaît.
  */
 import { NAV } from '../../data';
+import { traceZone } from '../crime/phone';
 import { payFrom, priceReason } from '../economy/finance';
-import { clamp, distance, isActive, manById, newId, noCost, rectDistance, unitById, vehicleById } from '../query';
+import { PHONE_OPEN, clamp, distance, isActive, manById, newId, noCost, rectDistance, unitById, vehicleById } from '../query';
 import {
   MARKER_ICONS, PLAYER_ID,
   type Cost, type EntranceDef, type GameState, type MapDef, type NavCommand, type NavState, type NavTarget, type RejectReason, type Route, type RouteMode,
@@ -195,14 +196,17 @@ export function stepNav(ctx: SimContext): void {
  * c'est lui qu'elle a vu. Tant qu'elle ne l'a jamais vu, l'endroit où il était quand l'alerte est montée. La zone tient tant
  * qu'une patrouille est en route ou le cherche : l'écran et les sirènes le disent déjà.
  */
+const NO_TRACE = { radius: 1, growth: 1 } as const;
 function search(ctx: SimContext, me: { pos: Vec2; inCity: boolean }): void {
   const { state } = ctx, { nav: own, police, time, mission } = state;
   if (!me.inCity || !mission || !police.level) { own.search = null; return; }
+  // Téléphone : allumé, il se trace. Sans lui, 1 et 1.
+  const trace = PHONE_OPEN ? traceZone(state) : NO_TRACE;
   const raised = ctx.events.some((e) => e.type === 'police_level_changed' && e.to > e.from);
   if (raised || seenByPolice(ctx, mission)) {
-    own.search = { center: { ...me.pos }, radius: NAV.search.radius, until: time.now + NAV.search.duration };
+    own.search = { center: { ...me.pos }, radius: NAV.search.radius * trace.radius, until: time.now + NAV.search.duration };
   } else if (own.search) {
     if (time.now >= own.search.until && !patrolOut(mission)) own.search = null;
-    else own.search.radius = clamp(own.search.radius + NAV.search.growPerSecond * ctx.dt, 0, NAV.search.maxRadius);
+    else own.search.radius = clamp(own.search.radius + NAV.search.growPerSecond * trace.growth * ctx.dt, 0, NAV.search.maxRadius);
   }
 }

@@ -164,10 +164,41 @@ acte -> crime.stepCrime ouvre un CaseFile (cache) -> étapes de découverte -> s
 ### Changer de ville
 `leave_city` : `economy` vérifie, `sim` crée une partie neuve, `economy.carryOver` y écrit ce qui est gardé, puis tout le contenu de `state` est remplacé. L'objet `state` reste le même. Rendu, interface et son vident leurs caches sur `city_left`, et `app/game.ts` sauvegarde aussitôt.
 
+## Téléphone
+Règles : `docs/GDD-TELEPHONE.md`. Travail par agent : `docs/TELEPHONE-CONSIGNES.md`, « Vagues ». Types : `src/core/types-phone.ts`, importés depuis `types.ts`. Commandes et événements commencent par `phone_`.
+
+`PHONE_OPEN` (`query.ts`) vaut `false` tant que le téléphone n'est pas fini. `/?tel` l'ouvre dans le navigateur (`src/main.ts`), `openPhone()` dans les outils. Fermé : aucune étape, commandes refusées (`verrouille`), touche P sans effet, rien à l'écran. Tout effet ajouté dans un ancien fichier reste derrière lui, et ne tire rien dans `ctx.rng`.
+
+### Flux
+```
+touche P, clic -> Command phone_* -> sim.checkPhone -> phone.applyPhoneCommand -> state.phone
+                                          choix ou réponse qui porte une commande -> sim.applyCommand (ses contrôles, ses prix)
+stepPhone, après stepEconomy : lit tous les événements du pas -> state.phone, événements phone_* -> interface, son, rendu
+```
+- **Aucun droit en plus.** Un `CallChoice` d'effet `commande` porte la commande d'un autre système. `sim` la contrôle avec `checkCommand`, puis la joue comme si son écran l'avait envoyée. Une commande réservée à la planque reste donc refusée en ville.
+- **Rendez-vous.** Quand un système exige d'être sur place, un `Deal` porte ses termes. `deals.dealCommand` dit quelle commande il vaut, `checkDeal` et `settleDeal` la passent au système avec le comptoir venu à lui : `applyFinanceCommand(ctx, commande, comptoir)`, `applyPropertyCommand(ctx, commande, true)`. Seule la condition « être devant » tombe. Prix, verrou, horaires, plafond du jour et bourse sont ceux du système, recontrôlés à l'instant de l'échange ; `Deal.quote` n'est qu'une annonce.
+- **Venues.** `world.startArrival` met l'homme dans la ville depuis la même base que `call_men`, à pied ou dans une voiture du garage. Tant que `unit.memo.venue` est posé, `ai/squad.ts` ne le dirige pas et il ne compte ni pour la zone de retour, ni pour le droit de rentrer : `phone/trips.ts` le conduit avec `combat.giveOrder`. `world.endArrival` rend la main à `ai`, ou le fait rentrer. Sa place sur la carte est la sienne (`phone.tripPos`). Fin de sortie : `recallArrivals` les ramène, voiture comprise.
+- **Contacts.** `Contact.id` = `contactIdOf(ref)`, un texte stable. Nom, lieu et état se lisent chez leur propriétaire. `phone.relationOf` : loyauté pour un homme, opinion pour un habitant, relation du commanditaire pour un client, `Contact.relation` pour les autres. Un homme mort ou parti garde sa fiche et sa conversation (`gone`).
+- **Textes.** L'état garde un `TextRef` (clé, variante tirée une fois, paramètres). `phone.phoneText` rend la phrase de `src/data/phone-texts.json`.
+- **En main.** `player.intentOf(state)` retire course, visée et attaque, `playerSpeed(state, …)` ralentit : la simulation et l'affichage prévu lisent les mêmes. `stepOut` le range sur un coup, une arrestation, une chute, un ordre qui demande ses mains.
+
+### Coût
+Rangé : `stepPhone` ne parcourt que ce qui est en cours, le répertoire se relit une fois par seconde, l'interface ne rend rien et `render/phone.ts` sort tout de suite. Sorti : moins de 1 ms par image. Un chemin (`nav.findRoute`) au plus une fois par seconde et par venue.
+
+### À l'écran
+En bas à droite, 19 rem (300 px), variable CSS `--telephone`. La mini-carte reste en bas à gauche. Sorti, `<html data-telephone>` est posé et les alertes de rue (`.coin`) glissent à gauche du téléphone, à la même hauteur : `src/ui/phone/phone.css`. Rangé, elles reviennent au bord. Un appel reçu quand il est rangé s'annonce dans `.coin`, jamais au centre.
+Toute touche passe d'abord par `ui/phone/act.ts` (`phoneKey`) : Échap range le téléphone avant de fermer quoi que ce soit d'autre.
+
+### Pièges
+- Créer l'état du téléphone ne prend ni `newId` ni `ctx.rng`.
+- `call_started` existe déjà : c'est un témoin qui appelle la police. Le téléphone du joueur émet `phone_call_started`.
+- Les événements émis par une commande ne sont vus d'aucun pas. `stepPhone` lit l'état, pas un `phone_` venu d'une commande.
+- La sortie du joueur finit : `phone.settlePhone` range le téléphone et vide `trips`. Les rendez-vous de la rue sont à annuler là aussi.
+
 ## Ordre d'un pas (`src/core/sim.ts`)
 1. `prevPos`, `prevHeading` copiés (unités, véhicules, passants), `tick` et `now` avancés.
 2. `stepPlayer`, `stepAi` (en mission, finit par `stepSquad`), `stepNpc`, `stepTraffic`, `stepCombat` (en mission), `stepRemote`, `stepCrowd`.
-3. `stepWorld` (dont `stepHomes`), **V4** `stepCrime`, `stepJustice`, `stepContracts`, puis `stepCity`, `stepProperty`, `stepEconomy` (dont `stepFinance`) et `stepNav`. `stepPeople` (V4) passe juste après `stepNpc`.
+3. `stepWorld` (dont `stepHomes`), **V4** `stepCrime`, `stepJustice`, `stepContracts`, puis `stepCity`, `stepProperty`, `stepEconomy` (dont `stepFinance`), `stepPhone` (si `PHONE_OPEN`) et `stepNav`. `stepPeople` (V4) passe juste après `stepNpc`.
 4. Si `mission.outcome` est posé : `settlePlayer`, `settleMission`, phase `bilan` (ou `planque` après une sortie sans histoire ou celle du personnage).
 
 `ctx.events` contient les événements du pas en cours : un module voit ceux des modules passés avant lui. `ctx.lastEvents` contient ceux du pas précédent : c'est là que l'IA entend les tirs. Les événements émis par une commande vont au rendu, à l'interface et au son, mais aucun pas ne les revoit.
@@ -221,14 +252,17 @@ Tout le monde peut lire. Écrire hors de sa ligne est interdit.
 | `Walker.personId` | crowd, avec les noms donnés par `npc.peopleNear` |
 | `Unit.ai` des rôles `secours`, `gardien` et `detenu`, `cible` | crime, justice, contracts |
 | `Settings.map` | ui, `map/` |
+| **Téléphone** `phone` (sauf ci-dessous) | phone |
+| `phone.ledger` | economy, `phone.ts` |
+| `Unit.memo.venue` | world, `arrivals.ts` |
 
-Exceptions par appel de fonction : `world` paie avec `economy.spend`, tire le butin avec `economy.rollLoot` ; `ai` donne ses ordres avec `combat.giveOrder`. À la perte d'une rue, `economy` lit `streets[].owner` : un business dans une rue du gang ne produit rien.
+Exceptions par appel de fonction : `world` paie avec `economy.spend`, tire le butin avec `economy.rollLoot` ; `ai` donne ses ordres avec `combat.giveOrder`, et `phone` aux hommes en route. À la perte d'une rue, `economy` lit `streets[].owner` : un business dans une rue du gang ne produit rien.
 
 ## Qui appelle quoi
 | Fonction | Appelée par |
 |---|---|
 | `combat.createUnit`, `ai.createAiState`, `economy.manStats`, `economy.enemyStats`, `economy.createItem`, `economy.rollLoot`, `economy.spend` | world |
-| `combat.giveOrder` | ai (et combat pour les commandes) |
+| `combat.giveOrder` | ai (et combat pour les commandes), phone pour une venue |
 | `combat.estimateHit` | combat, ai, ui |
 | `world.findPath`, `lineOfSight`, `coverAgainst`, `isWalkable` | combat, ai |
 | `world.findCover` | ai |
@@ -287,6 +321,17 @@ Exceptions par appel de fonction : `world` paie avec `economy.spend`, tire le bu
 | `economy.legacyBonus`, `hardness` | tous ; valent 0 dans la première ville |
 | `economy.fortuneOf` | justice, ui |
 | `property.agencyCommission` | property, ui |
+| **Téléphone** `phone.isPhoneOut`, `phonePace`, `phoneGlow`, `pactWith` (`phone/read.ts`, sans dépendance) | player, combat, npc, world, ai, render, audio, ui |
+| `phone.settlePhone`, `losePhone` | player, fin de sortie et arrestation |
+| `phone.newPhone`, `seedContacts` | sim, save |
+| `phone.contactById`, `relationOf`, `noAnswerOf`, `offersOf`, `checkRequest`, `checkTrip`, `tripPos`, `appsOf`, `noticesOf`, `phoneText` | ui |
+| `world.checkArrival`, `startArrival`, `endArrival`, `startVisitor`, `meetingSpot`, `openIncident`, `incidentResult`, `closeIncident`, `policeCalls` | phone ; `policeCalls` : ui aussi |
+| `npc.personAnswer`, `personMood`, `givesNumber`, `lifeMessage`, `rumorLines` | phone ; `rumorLines` : ui aussi |
+| `npc/phone.glowNotice` | npc, `senses.ts` |
+| `crime.tapRisk`, `overhear`, `seizePhone`, `photoValue`, `victimPhoneOf`, `stallDiscovery`, `relativeWarns` | phone |
+| `crime.traceZone` | nav, `search` |
+| `economy.careFor`, `checkCare`, `applyFinanceCommand(…, at)`, `property.applyPropertyCommand(…, met)` | phone, `deals.ts` |
+| `economy.weekStatement`, `marketOffers` | ui |
 | `economy.applyOffline` | app, après chargement et au retour en planque d'une absence de 60 s ou plus (onglet caché, veille). En mission, un retour met en pause, sans gain. |
 
 Déroulés à plusieurs :
@@ -317,8 +362,9 @@ Les événements sont groupés par émetteur dans `types.ts` (`// --- combat ---
 `SaveFile { version, savedAt, state }`, possible à tout moment, mission comprise. Changer la forme de `GameState` = augmenter `SAVE_VERSION` et écrire la migration.
 Version 4 : `player`, `remote`, `homes`, `npc`, `finance`, `estate` ajoutés ; l'argent de la V2 reste dans `resources.money`, donc propre ; une balade V2 en cours se finit avec ses hommes seuls.
 Version 5 : `nav`, `people`, `crime`, `justice`, `contracts`, `legacy`, `city.news`, `weather.wet`, `sortie.civic` et les champs des biens et locataires ajoutés. Une partie V3 garde toute la carte connue (`nav.allKnown`).
-Un champ ajouté pendant la V4 reste en version 5 : valeur par défaut dans `complete` (`src/save/migrations.ts`), à demander à `dev-sauvegarde`.
-Moins de 3 Mo avec 400 habitants : ne jamais sauvegarder ce qui vient d'une graine ou de l'heure (fiche, liens, journée, plan, itinéraire). Pire cas prévu : 400 habitants changés avec 8 souvenirs, environ 530 Ko.
+Version 6 : `phone`. Une partie d'avant reçoit un téléphone neuf ; ses hommes, et les services débloqués dont elle connaît l'adresse, sont déjà au répertoire.
+Un champ ajouté à un bloc existant ne change pas la version : valeur par défaut dans `complete` (`src/save/migrations.ts`), à demander à `dev-sauvegarde`.
+Moins de 3 Mo avec 400 habitants : ne jamais sauvegarder ce qui vient d'une graine ou de l'heure (fiche, liens, journée, plan, itinéraire). Pire cas prévu : 400 habitants changés avec 8 souvenirs, environ 530 Ko. Téléphone plein (60 contacts, 50 messages chacun) : 1,6 Mo de plus, soit 2,3 Mo en tout.
 Contrôle : `node tools/check-save.mjs`, sur les vraies parties de `tools/saves/`.
 Les réglages sont à part, dans `src/app/game.ts`.
 

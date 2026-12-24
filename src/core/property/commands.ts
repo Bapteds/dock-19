@@ -32,9 +32,13 @@ export const away = (state: GameState, pos: Vec2 | undefined): RejectReason | nu
   state.phase === 'planque' || (pos && isAt(state, pos)) ? null : 'hors_de_portee';
 export const dealer = () => getMap().services.find((s) => s.kind === 'concessionnaire');
 
-export function checkPropertyCommand(state: GameState, c: PropertyCommand): RejectReason | null {
-  if (c.type === 'buy_car') return checkBuyCar(state, c);
-  if (c.type === 'repaint_car' || c.type === 'move_car') return checkCar(state, c);
+/**
+ * `met` : le vendeur ou le mécanicien est venu, par un rendez-vous ou une livraison (`phone/deals.ts`). Voitures seulement. Il remplace
+ * « être devant », et rien d'autre : verrou, place, prix et bourse ne changent pas.
+ */
+export function checkPropertyCommand(state: GameState, c: PropertyCommand, met = false): RejectReason | null {
+  if (c.type === 'buy_car') return checkBuyCar(state, c, met);
+  if (c.type === 'repaint_car' || c.type === 'move_car') return checkCar(state, c, met);
   const def = propertyDef(c.propertyId), s = state.estate.list[c.propertyId];
   if (!def || !s) return 'introuvable';
   const { estate, unlocks } = state;
@@ -89,24 +93,24 @@ function room(state: GameState, place: string): RejectReason | null {
   if (!p.total) return 'verrouille';
   return p.used < p.total ? null : 'garage_plein';
 }
-function checkBuyCar(state: GameState, c: Extract<PropertyCommand, { type: 'buy_car' }>): RejectReason | null {
+function checkBuyCar(state: GameState, c: Extract<PropertyCommand, { type: 'buy_car' }>, met: boolean): RejectReason | null {
   if (!state.unlocks.includes('concessionnaire')) return 'verrouille';
   const offer = state.estate.forSale[c.index];
   if (!offer) return 'introuvable';
-  return away(state, dealer()?.pos) ?? room(state, c.place) ?? short(state, offer.price, 'propre');
+  return (met ? null : away(state, dealer()?.pos)) ?? room(state, c.place) ?? short(state, offer.price, 'propre');
 }
-function checkCar(state: GameState, c: Extract<PropertyCommand, { type: 'repaint_car' | 'move_car' }>): RejectReason | null {
+function checkCar(state: GameState, c: Extract<PropertyCommand, { type: 'repaint_car' | 'move_car' }>, met: boolean): RejectReason | null {
   const car = state.garage.find((v) => v.id === c.vehicleId);
   if (!car) return 'introuvable';
-  const far = away(state, propertyDef(car.place)?.door);
+  const far = met ? null : away(state, propertyDef(car.place)?.door);
   if (c.type === 'move_car') return car.place === c.place ? 'inutile' : room(state, c.place) ?? far;
   if (!Number.isInteger(c.tint) || c.tint < 0 || c.tint >= ESTATE.cars.tints) return 'introuvable';
   return car.tint === c.tint ? 'inutile' : far ?? short(state, repaintPrice(state), 'libre');
 }
 
-export function applyPropertyCommand(ctx: SimContext, c: PropertyCommand): RejectReason | null {
+export function applyPropertyCommand(ctx: SimContext, c: PropertyCommand, met = false): RejectReason | null {
   const { state } = ctx;
-  const reason = checkPropertyCommand(state, c);
+  const reason = checkPropertyCommand(state, c, met);
   if (reason) return reason;
   if (c.type === 'buy_car') {
     const [offer] = state.estate.forSale.slice(c.index, c.index + 1);

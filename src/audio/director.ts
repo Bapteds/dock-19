@@ -1,7 +1,7 @@
 /** Traduit les `GameEvent` en sons. Ne modifie jamais l'état. */
 import type { Frame, Settings, UiSound } from '../app/api';
 import { playerUnit } from '../core/player';
-import { V4_OPEN, unitById, vehicleById } from '../core/query';
+import { PHONE_OPEN, V4_OPEN, unitById, vehicleById } from '../core/query';
 import {
   RARITY_IDS, TICK_DT,
   type EntityId, type EventOf, type GameEvent, type GameState, type Item, type RarityId, type Unit, type Vec2,
@@ -17,6 +17,7 @@ import { Engine, type PlayOptions } from './engine';
 import { HomeSounds } from './home';
 import { LifeSounds } from './life';
 import { Music } from './music';
+import { PhoneSounds } from './phone';
 import { Pulse } from './pulse';
 import { Sirens } from './sirens';
 import { LOOT_SOUND, SHOT_SOUND, type SoundId } from './sounds';
@@ -53,6 +54,7 @@ export class Director {
   private readonly civic: CivicSounds;
   private readonly aftermath: AftermathSounds;
   private readonly bulletin: Bulletin;
+  private readonly phone: PhoneSounds;
   /** Prise de rue déjà annoncée. */
   private holding = false;
   private later: Later[] = [];
@@ -78,6 +80,7 @@ export class Director {
     this.civic = new CivicSounds(this.engine);
     this.aftermath = new AftermathSounds(this.engine, this.space, this.crowd);
     this.bulletin = new Bulletin(this.engine, this.space, this.home);
+    this.phone = new PhoneSounds(this.engine, this.space);
     this.lastTime = ctx.currentTime;
   }
 
@@ -121,6 +124,7 @@ export class Director {
     if (frame) {
       this.bestLoot = null;
       for (const event of frame.events) this.onEvent(event, frame.state, frame.events);
+      if (PHONE_OPEN) for (const event of frame.events) this.phone.onEvent(event, frame.state);
       this.playLoot();
       this.playLater(frame.state, gameTime);
       // Avant la V4, la ville est toujours mouillée ; dans un lieu public, on marche au sec.
@@ -137,6 +141,7 @@ export class Director {
     this.home.update(paused ? 0 : gameDt, frame, live);
     this.bulletin.update(paused ? 0 : dt, frame, rush);
     this.civic.update(paused ? 0 : dt, frame, rush);
+    if (PHONE_OPEN) this.phone.update(paused ? 0 : dt, frame);
     engine.bed(1 - 0.4 * this.heatOfBattle);
     this.ambience.update(dt, paused ? 0 : gameDt, frame, ear, this.music.tension, {
       sirens: this.sirens.police, density: this.vehicles.density, walled: this.civic.place !== null, rush,
@@ -177,6 +182,7 @@ export class Director {
     this.civic.reset();
     this.aftermath.reset();
     this.bulletin.reset();
+    this.phone.reset();
   }
   private forgetMission(): void {
     this.later = [];

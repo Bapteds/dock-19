@@ -697,7 +697,7 @@ export type V3Event =
   | { type: 'good_taken'; good: Good; pos: Vec2 }
   | { type: 'home_alarm'; homeId: string; pos: Vec2; policeAt: number }
   /** Tout bruit qui n'est pas un tir : cercle au sol pour le rendu, oreille pour `npc`. Rayon déjà réduit. */
-  | { type: 'noise_made'; pos: Vec2; radius: number; unitId: EntityId | null; cause: 'pas' | 'porte' | 'fenetre' | 'fouille' | 'outil' | 'cri' | 'chute' }
+  | { type: 'noise_made'; pos: Vec2; radius: number; unitId: EntityId | null; cause: 'pas' | 'porte' | 'fenetre' | 'fouille' | 'outil' | 'cri' | 'chute' | 'telephone' }
   // --- npc ---
   /** `cause` : la réplique à dire. La vraie raison reste dans `Mind.cause`. */
   | { type: 'mind_changed'; unitId: EntityId; pos: Vec2; mode: MindMode; reaction: Reaction | null; cause: BarkId | null }

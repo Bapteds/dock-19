@@ -4,7 +4,7 @@ import {
   OrthographicCamera, PCFShadowMap, RGBAFormat, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import type { Frame, Renderer } from '../app/api';
-import { V4_OPEN, areHostile, cellCenter, civicOf, districtAt, distance, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById } from '../core/query';
+import { PHONE_OPEN, V4_OPEN, areHostile, cellCenter, civicOf, districtAt, distance, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById } from '../core/query';
 import type { AssetId, Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Mind, PropertyDef, PropertyUse, Unit, Vec2, WeaponId } from '../core/types';
 import { moodOf } from '../core/npc';
 import { getMap, interiorOf } from '../core/world';
@@ -26,6 +26,7 @@ import { Hurt } from './hurt';
 import { isInvader, Live } from './live';
 import { Lookout } from './lookout';
 import { CIVIL, FOE, GOLD, HERO, Marks, POLICE, RIVAL, SHAPE, TEAM, type Rgb } from './marks';
+import { HeldPhone } from './phone';
 import { Post } from './post';
 import { Minds } from './minds';
 import { makeNoise, patchMaterial, REFLECT_LAYER, U } from './shared';
@@ -103,7 +104,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   const iso = new IsoCamera(map);
   const post = new Post();
   const marks = new Marks(), over = new Marks(true);
-  const hero = new Hero(), aim = new Aim();
+  const hero = new Hero(), aim = new Aim(), phone = new HeldPhone();
   const fx = new Fx();
   const minds = new Minds(map);
   const hurt = new Hurt();
@@ -117,7 +118,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
   // Soleil ou lune : seule lumière avec ombres.
   const sky = new Sky();
-  scene.add(sky.light, sky.light.target, marks.mesh, over.mesh, fx.group, minds.group);
+  scene.add(sky.light, sky.light.target, marks.mesh, over.mesh, fx.group, minds.group, phone.group);
 
   // Reflet : la scène vue par une caméra passée sous le sol.
   const mirrorCamera = new OrthographicCamera();
@@ -1369,6 +1370,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         deaths.clear();
         concealed.clear();
         hero.clear();
+        phone.clear();
         hurt.clear();
         lookout?.clear();
         guide.clear();
@@ -1386,6 +1388,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
       sky.update(frame?.state ?? null, realDt);
       hero.update(frame, map, realDt, dt);
+      if (PHONE_OPEN) phone.update(frame, hero.pose, realDt);
       home?.update(frame, iso.dir, realDt);
       if (hero.pose) hurt.update(hero.pose.unit.life === 'actif' ? hero.pose.unit.hp / hero.pose.unit.stats.maxHp : 0, dt);
       updateView(frame, realDt);

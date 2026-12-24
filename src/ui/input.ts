@@ -3,7 +3,7 @@
  * Personnage en ville et jeu lancé : tout passe par `direct.ts`. Sinon, les ordres : ce fichier.
  */
 import type { Frame, PickResult } from '../app/api';
-import { V4_OPEN, toCell } from '../core/query';
+import { PHONE_OPEN, V4_OPEN, toCell } from '../core/query';
 import { openAffairs } from './affairs';
 import { inPrison, openPrison } from './prison';
 import { checkCommand } from '../core/sim';
@@ -16,6 +16,7 @@ import { placeAt, sendTo } from './places';
 import { mapKey, mapKeyUp, mapOpening, setMap } from './map';
 import { panels, store, type PanelId } from './store';
 import { openPauseMenu } from './menu';
+import { phoneKey } from './phone/act';
 
 const NOTHING: PickResult = { unitId: null, containerId: null, ground: null };
 const PAN_SPEED = 900; // pixels par seconde
@@ -201,7 +202,10 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
   addEventListener('keyup', (e) => { held.delete(e.code); mapKeyUp(e.code); }, on);
   addEventListener('keydown', (e) => {
     learnKey(e);
-    if (!inGame() || store.local.modals.length || phase() === 'bilan') return;
+    if (!inGame()) return;
+    // En premier : Échap range le téléphone avant toute autre fenêtre, et ses flèches ne font pas marcher le personnage.
+    if (PHONE_OPEN && phase() !== 'bilan' && phoneKey(e)) { e.preventDefault(); return; }
+    if (store.local.modals.length || phase() === 'bilan') return;
     const focus = document.activeElement;
     if (focus instanceof HTMLInputElement) return;
     const outing = hero() !== null;

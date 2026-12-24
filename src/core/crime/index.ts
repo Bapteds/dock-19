@@ -20,6 +20,9 @@ import { applyAction, chargeFor, chargeableIds, checkAction, redHanded, stepInqu
 import { open, readEvents, stepFires } from './open';
 import { addTraceAt, canWash, clean, isStained, readShots, stepStain, stepTraces } from './traces';
 
+/** Téléphone, pour `phone` et `nav` : écoute, traçage, saisie, téléphone d'une victime. */
+export { overhear, photoValue, relativeWarns, seizePhone, stallDiscovery, tapRisk, traceZone, victimPhoneOf } from './phone';
+
 export function newCrime(): CrimeState {
   return { cases: [], archive: [], traces: [], calls: [], inspectors: [], stain: null, weapons: {}, memo: {} };
 }

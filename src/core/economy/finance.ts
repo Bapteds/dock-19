@@ -311,10 +311,10 @@ const isOpen = (state: GameState, id: FenceId): boolean => {
   return unlock === null || state.unlocks.includes(unlock);
 };
 
-function checkSale(state: GameState, fenceId: FenceId, goodIds: readonly number[]): RejectReason | null {
+function checkSale(state: GameState, fenceId: FenceId, goodIds: readonly number[], at: ServiceDef | null): RejectReason | null {
   if (!FINANCE.fences[fenceId]) return 'introuvable';
   if (!isOpen(state, fenceId)) return 'verrouille';
-  if (!serviceHere(state, 'receleur', fenceId)) return 'hors_de_portee';
+  if (at?.fenceId !== fenceId && !serviceHere(state, 'receleur', fenceId)) return 'hors_de_portee';
   const goods = sellableGoods(state).filter((g) => goodIds.includes(g.id));
   if (!goods.length || goods.length !== goodIds.length) return 'introuvable';
   if (goods.some((g) => fencePrice(state, fenceId, g) <= 0)) return 'objet_incompatible';
@@ -368,15 +368,19 @@ export function stepFinance(ctx: SimContext): boolean {
   return newDay;
 }
 
-export function checkFinanceCommand(state: GameState, command: FinanceCommand): RejectReason | null {
+/**
+ * `at` : ce comptoir est venu à lui, par un rendez-vous ou une livraison (`phone/deals.ts`). Il remplace « être devant », et rien
+ * d'autre : verrou, horaires, plafond du jour, prix et bourse sont ceux de la boutique.
+ */
+export function checkFinanceCommand(state: GameState, command: FinanceCommand, at: ServiceDef | null = null): RejectReason | null {
   const { finance, player, unlocks } = state;
   switch (command.type) {
     case 'sell_goods':
-      return checkSale(state, command.fenceId, command.goodIds);
+      return checkSale(state, command.fenceId, command.goodIds, at);
     case 'buy_supply': {
       const supply = PLAYER.supplies[command.supplyId];
       if (!supply) return 'introuvable';
-      const place = serviceHere(state, supply.where);
+      const place = at?.kind === supply.where ? at : serviceHere(state, supply.where);
       if (!place) return 'hors_de_portee';
       if (place.fenceId && !isOpen(state, place.fenceId)) return 'verrouille';
       if (hasSupply(state, command.supplyId) || (command.supplyId === 'sac' && hasSupply(state, 'grand_sac'))) return 'inutile';
@@ -392,7 +396,7 @@ export function checkFinanceCommand(state: GameState, command: FinanceCommand): 
     case 'hire_lawyer': {
       // Son cabinet a des horaires. Celui d'un procès se choisit par `open_trial` (`justice`), à toute heure.
       if (!unlocks.includes('avocat')) return 'verrouille';
-      const office = serviceHere(state, 'avocat');
+      const office = at?.kind === 'avocat' ? at : serviceHere(state, 'avocat');
       if (!office) return 'hors_de_portee';
       if (finance.lawyerUntil > state.time.now) return 'inutile';
       return !isServiceOpen(state, office) ? 'pas_encore_disponible' : priceReason(state, money(lawyerPrice(state)), 'propre');
@@ -407,9 +411,9 @@ export function checkFinanceCommand(state: GameState, command: FinanceCommand): 
   }
 }
 
-export function applyFinanceCommand(ctx: SimContext, command: FinanceCommand): RejectReason | null {
+export function applyFinanceCommand(ctx: SimContext, command: FinanceCommand, at: ServiceDef | null = null): RejectReason | null {
   const { state } = ctx, { finance, player } = state;
-  const reason = checkFinanceCommand(state, command);
+  const reason = checkFinanceCommand(state, command, at);
   if (reason) return reason;
   switch (command.type) {
     case 'sell_goods':

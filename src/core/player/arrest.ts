@@ -11,7 +11,8 @@ import { giveOrder } from '../combat';
 import { interruptAct } from '../combat/state';
 import { addDirty, canPay, fortuneOf, payFrom } from '../economy';
 import { clearFugitive, facesTrial, owedTime } from '../justice';
-import { distance, isActive, noCost, unitById, vehicleById } from '../query';
+import { losePhone } from '../phone/device';
+import { PHONE_OPEN, distance, isActive, noCost, unitById, vehicleById } from '../query';
 import type { Cost, GameState, PlayerCommand, PlayerState, RejectReason, SimContext, Unit } from '../types';
 import { addHeat, endOuting } from '../world';
 import { takeGoods } from './bag';
@@ -129,6 +130,7 @@ export function seize(ctx: SimContext): void {
   const lost = facesTrial(state) ? Math.min(player.cash, Math.floor(JUSTICE.fine.maxShare * fortuneOf(state))) : player.cash;
   addDirty(ctx, -lost, 'saisie');
   takeGoods(ctx, player.bag.map((g) => g.id));
+  if (PHONE_OPEN) losePhone(ctx, state.phone.inUse, 'saisi');
   player.memo.perdu = lost;
   if (player.status.kind !== 'arrete') delete player.memo.prise;
 }

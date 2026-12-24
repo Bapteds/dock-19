@@ -5,6 +5,7 @@ import { checkHeal } from '../combat/aid';
 import { isThrowable, startReload } from '../combat/attack';
 import { clearAct, mem, setAct } from '../combat/state';
 import { manStats, reserveMult } from '../economy';
+import { isPhoneOut } from '../phone/read';
 import { distance, itemById } from '../query';
 import {
   PLAYER_ID,
@@ -34,6 +35,7 @@ export function checkHand(state: GameState, command: HandCommand): RejectReason 
       return unit.weapon.reserve > 0 ? null : 'plus_de_munitions';
     case 'player_accessory':
       if (unit.vehicleId !== null) return 'inutile';
+      if (isPhoneOut(state)) return 'telephone_en_main';
       if (!isThrowable(unit.accessory)) return checkHeal(unit, unit);
       if (unit.accessoryUses <= 0) return 'plus_de_munitions';
       // Une seule bouteille en l'air, et pas pendant une recharge.

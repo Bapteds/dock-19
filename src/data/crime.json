@@ -68,8 +68,8 @@
   },
   "aftermath": {"sealed": [300, 600], "flowers": [300, 600], "funeral": [300, 480], "funeralTime": 120, "emptied": [420, 600], "closed": [300, 600], "priceMult": 0.8, "mourners": 4, "attendRange": 14, "attendReputation": 4},
   "clues": {
-    "strength": {"temoin": 35, "camera": 25, "arme": 35, "voiture": 25, "objet_revendu": 15, "corps": 30, "trace": 10, "vetement": 20},
-    "life": {"temoin": 1800, "camera": 600, "arme": null, "voiture": 2400, "objet_revendu": 1800, "corps": null, "trace": 480, "vetement": null}
+    "strength": {"temoin": 35, "camera": 25, "arme": 35, "voiture": 25, "objet_revendu": 15, "corps": 30, "trace": 10, "vetement": 20, "telephone": 20},
+    "life": {"temoin": 1800, "camera": 600, "arme": null, "voiture": 2400, "objet_revendu": 1800, "corps": null, "trace": 480, "vetement": null, "telephone": null}
   },
   "inquiry": {
     "interval": [120, 240],

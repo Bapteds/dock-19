@@ -13,6 +13,8 @@ import { findPath, freeSpot, lineOfSight } from './geometry';
 
 /** V3. Homme d'une mission à distance jouée en temps réel (`manId` null) : il aide, mais il n'est pas de la sortie du joueur. */
 export const isGuest = (u: Unit): boolean => u.faction === 'equipe' && u.manId === null;
+/** Téléphone. Homme du clan encore en route vers le joueur : voir `arrivals.ts`. */
+export const isComing = (u: Unit): boolean => u.memo.venue !== undefined;
 /** Équipe de la sortie encore debout. */
 export const ownTeam = (mission: MissionState): Unit[] => mission.units.filter((u) => u.faction === 'equipe' && isActive(u) && !isGuest(u));
 

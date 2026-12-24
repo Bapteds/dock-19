@@ -290,7 +290,7 @@ export interface Trace {
   caseId: EntityId | null;
 }
 
-export const CLUE_KINDS = ['temoin', 'camera', 'arme', 'voiture', 'objet_revendu', 'corps', 'trace', 'vetement'] as const;
+export const CLUE_KINDS = ['temoin', 'camera', 'arme', 'voiture', 'objet_revendu', 'corps', 'trace', 'vetement', 'telephone'] as const;
 export type ClueKind = (typeof CLUE_KINDS)[number];
 export interface Clue {
   id: EntityId;

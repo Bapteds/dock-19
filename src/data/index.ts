@@ -13,6 +13,7 @@ import type {
   DoorState, EmergencyKind, FactKind, GestureId, InspectorTemper, LawyerId, LegacyEffect, LinkKind, NewsItem, NewsKind,
   PrisonActId, SquatStage, TenantRole, TenantService, TraceKind, TrialChoice, UpgradeId, VengeanceAnswer, VengeanceKind,
   WayId, WeaknessId,
+  AppId, DealWay, FavorId, FriendId, PhoneModel, TradeId,
 } from '../core/types';
 import actions from './actions.json';
 import ai from './ai.json';
@@ -45,6 +46,8 @@ import nav from './nav.json';
 import news from './news.json';
 import npc from './npc.json';
 import people from './people.json';
+import phoneTexts from './phone-texts.json';
+import phone from './phone.json';
 import player from './player.json';
 import police from './police.json';
 import prestige from './prestige.json';
@@ -615,6 +618,34 @@ export interface PrestigeData {
   keep: typeof prestige.keep; points: typeof prestige.points; hardness: typeof prestige.hardness;
   upgrades: Record<UpgradeId, { name: string; description: string; cost: number; effect: LegacyEffect; value: number }>;
 }
+// --- Téléphone : durées en secondes, distances en mètres, jauges de 0 à 100 -------------------------------
+
+export type PhoneData = Omit<typeof phone, 'apps' | 'price' | 'calls' | 'friends' | 'trips' | 'deals' | 'incidents' | 'victim'> & {
+  /** Applications écrites, dans l'ordre de l'écran d'accueil. Une application n'y entre que finie : aucun bouton vide. */
+  apps: AppId[];
+  /** `radio` : débloquer la radio de police. */
+  price: Record<PhoneModel | 'radio', number>;
+  /** `dayShare` : jours de `clockOf` que dure une charge, rangé. `outMult` : décharge quand il est sorti. */
+  battery: typeof phone.battery;
+  /** `waitAnswer` : sonneries avant qu'il décroche. `dangerQuiet` : secondes de calme avant un message ou un appel. */
+  calls: Omit<typeof phone.calls, 'waitAnswer' | 'callback'> & { waitAnswer: Range; callback: Range };
+  /** `favors` : relation demandée par chaque faveur. */
+  friends: Omit<typeof phone.friends, 'favors'> & { favors: Record<FavorId, number> };
+  /** `lateAfter` : secondes d'écart avant d'annoncer un retard. Vitesses en m/s, pour la prévision seulement. */
+  trips: Omit<typeof phone.trips, 'prepare'> & { prepare: Range };
+  deals: Omit<typeof phone.deals, 'delay'> & { delay: Record<DealWay, Range> };
+  incidents: Omit<typeof phone.incidents, 'interval'> & { interval: Range };
+  victim: Omit<typeof phone.victim, 'ringEvery'> & { ringEvery: Range };
+};
+/** `src/data/phone-texts.json` : tous les mots du téléphone. */
+export interface PhoneTextsData {
+  apps: Record<AppId, string>;
+  /** `buildingId` : là où on le croise, vers ces heures de `clockOf`. */
+  friends: Record<FriendId, { name: string; model: CharacterModelId; temper: TemperId; buildingId: string; hours: Range }>;
+  trades: Record<TradeId, string>;
+  /** Clé d'un `TextRef` -> variantes. `{nom}` : paramètre. Une clé commence par son dossier : 'appel/homme/decroche'. */
+  lines: Record<string, string[]>;
+}
 export type CivicsData = Record<CivicId, { name: string; rooms: CivicRoomId[] }>;
 
 export type AssetFolder = 'ville' | 'objets' | 'personnages' | 'interieurs';
@@ -677,5 +708,8 @@ export const CONTRACTS = typed<ContractsData>(contracts);
 export const NEWS = typed<NewsData>(news);
 export const PRESTIGE = typed<PrestigeData>(prestige);
 export const CIVICS = typed<CivicsData>(civics);
+// Téléphone
+export const PHONE = typed<PhoneData>(phone);
+export const PHONE_TEXTS = typed<PhoneTextsData>(phoneTexts);
 /** Catalogue des modèles, propriété d'`architecte`. */
 export const ASSETS = typed<Record<AssetId, AssetData>>(assets);

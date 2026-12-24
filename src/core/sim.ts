@@ -1,8 +1,8 @@
 /**
  * Assemble les modules et fait avancer la partie à 20 Hz.
  * Ordre d'un pas : positions précédentes -> player -> ai -> npc (puis people) -> traffic -> combat -> remote -> crowd -> world
- * -> crime -> justice -> contracts -> city -> property -> economy -> nav -> passage au bilan ou retour à la planque.
- * V4 : people, crime, justice et contracts attendent `V4_OPEN` ; nav tourne toujours.
+ * -> crime -> justice -> contracts -> city -> property -> economy -> phone -> nav -> passage au bilan ou retour à la planque.
+ * V4 : people, crime, justice et contracts attendent `V4_OPEN` ; nav tourne toujours. phone attend `PHONE_OPEN`.
  * Les commandes sont appliquées avant les pas, même en pause. Propriétaire : integrateur.
  */
 import { applySquadCommand, checkSquadCommand, stepAi } from './ai';
@@ -17,15 +17,16 @@ import {
 import { applyJusticeCommand, checkJusticeCommand, newJustice, serveTimeLeft, startCustody, stepJustice } from './justice';
 import { applyNavCommand, checkNavCommand, newNav, retrace, stepNav } from './nav';
 import { applyNpcCommand, checkNpcCommand, newNpc, newPeople, stepNpc, stepPeople } from './npc';
+import { applyPhoneCommand, checkPhoneCommand, linkedCommand, newPhone, seedContacts, stepPhone } from './phone';
 import { applyPlayerCommand, checkPlayerCommand, newPlayer, settlePlayer, stepPlayer } from './player';
 import { applyPropertyCommand, applyTenancyCommand, checkPropertyCommand, checkTenancyCommand, newEstate, stepProperty } from './property';
 import { JUSTICE } from '../data';
-import { V4_OPEN, civicOf, noCost } from './query';
+import { PHONE_OPEN, V4_OPEN, civicOf, noCost } from './query';
 import { createRng, seedRng } from './rng';
 import {
   BUSINESS_IDS, DISTRICT_IDS, MILESTONE_IDS, ROOM_IDS, SHOP_IDS, SITE_IDS, STAT_IDS, STREET_IDS, TICK_DT,
   type Command, type GameEvent, type GameState, type MapDef, type MilestoneId, type MilestoneState, type Phase,
-  type RejectReason, type SimContext, type StatId,
+  type PhoneCommand, type RejectReason, type SimContext, type StatId,
 } from './types';
 import { applyTrafficCommand, checkTrafficCommand, newTraffic, stepTraffic } from './traffic';
 import {
@@ -86,10 +87,12 @@ export function createNewGame(seed: number): GameState {
     mission: null, report: null,
     player: newPlayer(), remote: newRemote(), homes: newHomes(getMap()), npc: newNpc(), finance: newFinance(), estate: newEstate(getMap()),
     nav: newNav(), people: newPeople(), crime: newCrime(), justice: newJustice(), contracts: newContracts(), legacy: newLegacy(),
+    phone: newPhone(seed),
   };
   const ctx = createContext(state, 0);
   initEconomy(ctx);
   initWorld(ctx);
+  seedContacts(state);
   return state;
 }
 
@@ -107,8 +110,18 @@ const outing = (state: GameState): boolean => state.phase === 'mission' && state
 const closed = (state: GameState): RejectReason | null =>
   !V4_OPEN ? 'verrouille' : state.phase === 'planque' || outing(state) ? null : 'mauvaise_phase';
 
+const isPhone = (command: Command): command is PhoneCommand => command.type.startsWith('phone_');
+/** Téléphone. Un choix qui porte la commande d'un autre système passe aussi tous les contrôles de cette commande. */
+function checkPhone(state: GameState, command: PhoneCommand): RejectReason | null {
+  if (!PHONE_OPEN) return 'verrouille';
+  if (state.phase !== 'planque' && !outing(state)) return 'mauvaise_phase';
+  const linked = linkedCommand(state, command);
+  return checkPhoneCommand(state, command) ?? (linked ? checkCommand(state, linked) : null);
+}
+
 /** Raison pour laquelle une commande serait refusée, ou null. Pure : pour l'interface. */
 export function checkCommand(state: GameState, command: Command): RejectReason | null {
+  if (isPhone(command)) return checkPhone(state, command);
   switch (command.type) {
     case 'set_paused':
       return state.phase === 'bilan' ? 'mauvaise_phase' : null;
@@ -240,7 +253,12 @@ export function checkCommand(state: GameState, command: Command): RejectReason |
 function applyCommand(ctx: SimContext, command: Command): void {
   const { state } = ctx;
   let reason = checkCommand(state, command);
-  if (!reason) {
+  if (isPhone(command)) {
+    // Lue avant : le choix disparaît une fois fait. Un refus de la commande liée est annoncé pour elle, comme d'habitude.
+    const linked = linkedCommand(state, command);
+    reason ??= applyPhoneCommand(ctx, command);
+    if (!reason && linked) applyCommand(ctx, linked);
+  } else if (!reason) {
     switch (command.type) {
       case 'set_paused':
         if (state.time.paused !== command.paused) {
@@ -379,6 +397,9 @@ function applyCommand(ctx: SimContext, command: Command): void {
 function leaveCity(ctx: SimContext, command: Extract<Command, { type: 'leave_city' }>): void {
   const { state } = ctx, fresh = createNewGame(ctx.rng.int(1, 2 ** 31 - 1));
   const event = carryOver(state, fresh, command);
+  // Ses hommes l'ont suivi : une ville neuve, un répertoire neuf.
+  fresh.phone = newPhone(fresh.seed, fresh.time.now);
+  seedContacts(fresh);
   Object.assign(state, fresh);
   ctx.emit(event);
 }
@@ -433,6 +454,7 @@ function step(ctx: SimContext): void {
   stepCity(ctx);
   stepProperty(ctx);
   stepEconomy(ctx);
+  if (PHONE_OPEN) stepPhone(ctx);
   stepNav(ctx);
   finishMission(ctx);
 }

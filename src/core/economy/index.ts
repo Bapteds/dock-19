@@ -1,11 +1,13 @@
 /** Propriétaire : dev-economie. Signatures fixées par docs/ARCHITECTURE.md. */
 import { ECONOMY, HIDEOUT, MEN } from '../../data';
+import { PHONE_OPEN } from '../query';
 import { ROOM_IDS, type Cost, type GameState, type SimContext } from '../types';
 import { payFrom, stepFinance } from './finance';
 import { stepProduction } from './business';
 import { createStartingMen, ensurePlayable, refreshRecruits, stepHealing, stepMood, stepPayday } from './men';
 import { stepMilestones } from './milestones';
 import { stepMission } from './mission';
+import { stepLedger } from './phone';
 import { stepTally } from './tally';
 import { stepTeams } from './teams';
 import { stepTown } from './town';
@@ -19,6 +21,10 @@ export { addDirty, canPay, depositHaul, dirtyOf, newFinance, payFrom, priceReaso
 /** V3. Pour l'interface : receleurs, sources de blanchiment, gel. `serviceHere` : le service devant lequel il se tient. */
 export { fencePrice, isFrozen, launderLimit, launderSources, sellableGoods, serviceHere, type LaunderSource } from './finance';
 export { garageRoom, vehiclePrices } from './garage';
+/** Téléphone. Mêmes règles qu'au comptoir, `at` : celui qui est venu au rendez-vous. Pour `phone/deals.ts` seulement. */
+export { applyFinanceCommand, checkFinanceCommand } from './finance';
+/** Téléphone. Relevé de la semaine, marché noir, soin d'un homme par le médecin. */
+export { careFor, checkCare, marketOffers, weekStatement } from './phone';
 export { addItem, createItem, dismantleYield, loseItem, rerollCost, rollLoot } from './items';
 export { createRecruit, enemyStats, isManAvailable, manStats, maxMen, xpForNextLevel } from './men';
 export { settleMission } from './mission';
@@ -61,6 +67,7 @@ export function stepEconomy(ctx: SimContext): void {
   }
   if (state.phase === 'planque') ensurePlayable(ctx);
   stepMilestones(ctx);
+  if (PHONE_OPEN) stepLedger(ctx);
 }
 
 /**

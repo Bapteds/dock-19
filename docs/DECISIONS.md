@@ -280,3 +280,27 @@
 - Le trajet à pied ignore les voitures garées.
 - Un véhicule de secours peut rester coincé contre un mur (1 cas sur 20 bouchons construits exprès). Il part quand on ne le voit plus.
 - L'épicerie reste conseillée comme premier coup tant qu'elle n'a pas été faite, même tard dans la partie.
+
+## Téléphone, cadrage
+- Branche `telephone`, partie du tag `avant-telephone` (fin de la V4).
+- Les neuf systèmes demandés existent : missions d'équipe, receleurs, immobilier, voitures, enquêtes, contrats, prison, rumeurs, itinéraires.
+- **Absents du jeu, donc absents du téléphone** : prêts et virements bancaires, faux papiers, conquêtes, famille du joueur, billard. Aucun bouton ne les montre.
+- **Touche P** : le téléphone. En pause active, P servait à l'ordre « Monter » : cet ordre change de touche.
+- Les amis, les relations et les conversations n'existaient pas : ils font partie du téléphone lui-même.
+
+## Téléphone, contrats
+- **Interrupteur** : `PHONE_OPEN` à faux, `/?tel` pour essayer. Fermé, la V4 se joue à l'identique.
+- **Une commande portée par un choix est une commande ordinaire.** Mêmes contrôles, même prix, mêmes refus. Le téléphone ne donne aucun droit.
+- **Un rendez-vous remplace seulement « être devant le comptoir ».** Le système rejoue sa propre règle à l'instant de l'échange, donc le prix peut avoir bougé depuis l'annonce.
+- **Celui qui vient est une vraie unité dès le départ.** Aucun trajet simulé à part : sa place, ses dangers et ses retards sont réels.
+- Pendant une venue, l'homme n'obéit pas aux ordres d'équipe. Rentrer à la planque ne l'attend pas : il rentre aussi.
+- **Une relation, une seule source** : la loyauté pour un homme, l'opinion pour un habitant. Le téléphone ne garde que celles qui n'existaient pas.
+- **Les contacts survivent au téléphone, pas les messages.** Jeté ou saisi, il emporte conversations et photos.
+- Au jetable : ni répertoire, ni conversations, ni applications.
+- Une partie d'avant reçoit ses hommes et les services débloqués dont elle connaît l'adresse. Une partie neuve n'a que ses hommes.
+- Une ville neuve (prestige) donne un répertoire neuf.
+- **Touches** : P pour le téléphone, Y pour « Monter ». Si le joueur avait déjà donné P à autre chose, il la garde et le téléphone attend une touche dans les réglages.
+- **Échap** range le téléphone avant tout, même avant un dialogue ouvert par-dessus.
+- **Place** : en bas à droite, 300 px. Les alertes de rue glissent à sa gauche tant qu'il est sorti.
+- Une photo garde ce qu'elle montre, pas une image. L'interface la dessine.
+- Famille, conquêtes, billard, prêts, virements et faux papiers n'ont ni type, ni commande.

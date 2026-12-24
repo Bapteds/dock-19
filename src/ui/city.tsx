@@ -13,7 +13,7 @@ import { hero, isDirectView, spotted } from './direct';
 import { togglePause } from './input';
 import { keyLabel, keyNames } from './keyboard';
 import { openPauseMenu } from './menu';
-import { recenter, selected, send, team } from './orders';
+import { ORDERS, recenter, selected, send, team } from './orders';
 import { Amounts, Bar, Button, Plaque, confirmModal, whyNot } from './parts';
 import { currentDistrict } from './map';
 import { EVENT_ICONS, businessIn, canTake, crew, eventOf, firstJob, keyOf, leash, leftBehind, nearby, siteName, strolling } from './places';
@@ -335,7 +335,7 @@ export function Dashboard({ bare = false }: { bare?: boolean }) {
         })}
       </ol>}
       <b class="chiffre vitesse">{Math.round(Math.abs(v.speed) * 3.6)}<small>km/h</small></b>
-      {v.burnLeft !== null && <Button kind="plein" icon="descendre" shortcut={bare ? keyLabel('agir') : 'P'} onClick={() => send(men, { type: 'descendre' })}>Descendre</Button>}
+      {v.burnLeft !== null && <Button kind="plein" icon="descendre" shortcut={bare ? keyLabel('agir') : ORDERS.find((o) => o.id === 'monter')!.key} onClick={() => send(men, { type: 'descendre' })}>Descendre</Button>}
     </div>
   );
 }

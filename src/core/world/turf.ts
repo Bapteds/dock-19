@@ -7,7 +7,7 @@ import type {
 } from '../types';
 import { CITY } from './city';
 import { DISTRICT_PLAN } from './plan';
-import { ownTeam, squadList } from './spawn';
+import { isComing, ownTeam, squadList } from './spawn';
 
 // ---------------------------------------------------------------------------
 // Zones de retour
@@ -45,7 +45,7 @@ export function currentBase(state: GameState, mission: MissionState): Base {
 /** Mètres entre l'équipe debout et ce rectangle. */
 export function teamGap(mission: MissionState, r: CellRect): number {
   let gap = Infinity;
-  for (const u of ownTeam(mission)) gap = Math.min(gap, rectDistance(u.pos, r));
+  for (const u of ownTeam(mission)) if (!isComing(u)) gap = Math.min(gap, rectDistance(u.pos, r));
   return gap;
 }
 

@@ -3,10 +3,11 @@ import { AI, NPC, PLAYER } from '../../data';
 import { clockOf, daylightOf, weatherMult } from '../city';
 import { stainMult } from '../crime';
 import { legacyBonus } from '../economy';
-import { V4_OPEN, angleDelta, clamp, distance, headingTo, inRect, isActive } from '../query';
+import { PHONE_OPEN, V4_OPEN, angleDelta, clamp, distance, headingTo, inRect, isActive } from '../query';
 import { PLAYER_ID, type EntityId, type GameState, type MapDef, type Mind, type Unit, type Vec2 } from '../types';
 import { getMap, homeById, lineOfSight } from '../world';
 import { isHome, num, sees, type Scene } from './common';
+import { glowNotice } from './phone';
 
 /** Portée d'un lampadaire, en mètres, et lumière à son pied. Les néons et le ciel éclairent un peu partout. */
 const LAMP_REACH = 7, LAMP_LIGHT = 0.85, GLOW = 0.15;
@@ -83,7 +84,9 @@ function notice(s: Scene, o: Unit): number {
   return skill * (outfit.noticeNight + (outfit.noticeDay - outfit.noticeNight) * light) * (player.masked ? PLAYER.maskNotice : 1)
     * (PLAYER.solo.noticeMult + PLAYER.solo.perFollower * (s.team.length - 1))
     // V4 : une tenue tachée inquiète, un beau parleur rassure.
-    * (V4_OPEN ? stainMult(state) * Math.max(0, 1 + legacyBonus(state, 'suspicion_temoin')) : 1);
+    * (V4_OPEN ? stainMult(state) * Math.max(0, 1 + legacyBonus(state, 'suspicion_temoin')) : 1)
+    // Téléphone : l'écran éclaire son visage.
+    * (PHONE_OPEN ? glowNotice(state) : 1);
 }
 
 export interface Glimpse { unit: Unit; gap: number; menace: boolean; /** Soupçon par seconde. */ gain: number }

@@ -9,7 +9,7 @@ import { forgetNews } from './affairs';
 import { forgetCases, watchCases } from './cases';
 import { Combat } from './combat';
 import { VengeanceAlert } from './contracts';
-import { V4_OPEN } from '../core/query';
+import { PHONE_OPEN, V4_OPEN } from '../core/query';
 import { handleEvents } from './events';
 import { AttackAlert, Hideout } from './hideout';
 import { closeGuide, watchGuides } from './guide';
@@ -21,6 +21,7 @@ import { BigMap, DistrictBanner, frameMaps, watchDistrict } from './map';
 import { Loading, Menu, SaveWarning, showOffline } from './menu';
 import { createOverlay } from './overlay';
 import { Modals } from './parts';
+import { Phone } from './phone';
 import { TeamAlert } from './remote';
 import { Report } from './report';
 import { applyScale } from './scale';
@@ -45,6 +46,7 @@ function Game() {
       <Paused />
       <DistrictBanner />
       {phase !== 'bilan' && <BigMap />}
+      {PHONE_OPEN && phase !== 'bilan' && <Phone />}
       {phase === 'mission' ? <Combat /> : phase === 'planque' ? <Hideout /> : <Report />}
     </>
   );

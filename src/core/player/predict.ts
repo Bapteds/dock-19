@@ -34,8 +34,8 @@ export function createPredictor(): Predictor {
         return body;
       };
       const direct = isDirect(state, unit);
-      const intent = intentOf(player);
-      const speed = playerSpeed(unit, intent, player.bodyId !== null);
+      const intent = intentOf(state);
+      const speed = playerSpeed(state, unit, intent);
       const base: PlayerBody = { pos: unit.pos, velocity: player.velocity, heading: unit.heading };
       const lead = alpha * TICK_DT;
       const shown = direct ? run(base, intent, speed, lead) : {

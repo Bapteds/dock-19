@@ -8,6 +8,7 @@ import { newFinance, newLegacy } from '../core/economy';
 import { newJustice } from '../core/justice';
 import { newNav } from '../core/nav';
 import { newNpc, newPeople } from '../core/npc';
+import { newPhone, seedContacts } from '../core/phone';
 import { idleIntent, newPlayer } from '../core/player';
 import { newEstate } from '../core/property';
 import { plateOf } from '../core/query';
@@ -137,6 +138,14 @@ const MIGRATIONS: Record<number, (state: any) => any> = {
     state.legacy ??= newLegacy();
     return state;
   },
+  // v6, téléphone. Un appareil neuf ; ses hommes et les services dont il connaît l'adresse sont déjà au répertoire.
+  5: (state) => {
+    if (!state.phone) {
+      state.phone = newPhone(state.seed, state.time.now);
+      seedContacts(state);
+    }
+    return state;
+  },
 };
 const GANG_OF: Record<keyof typeof DISTRICTS, GangId> = { banlieue: 'frappes', port: 'dockers', centre: 'famille' };
 
@@ -158,7 +167,7 @@ function complete(state: GameState): void {
   // V4 : champ ajouté à un bloc pendant la vague 3. Une partie d'avant le reçoit neuf, `null` compris.
   const blocks: [object, object][] = [
     [state.nav, newNav()], [state.people, newPeople()], [state.crime, newCrime()], [state.justice, newJustice()],
-    [state.contracts, newContracts()], [state.legacy, newLegacy()],
+    [state.contracts, newContracts()], [state.legacy, newLegacy()], [state.phone, newPhone(state.seed, state.time.now)],
   ];
   for (const [block, blank] of blocks) Object.assign(block, { ...blank, ...block });
   for (const v of state.traffic.vehicles) v.input = { throttle: 0, steer: 0, brake: false };
@@ -222,6 +231,7 @@ export function decode(raw: string): { file: SaveFile; migratedFrom: number | nu
     && state.npc.minds && state.finance?.fences && state.estate?.list && state.milestones && state.stats
     && Array.isArray(state.nav?.markers) && state.people?.list && Array.isArray(state.crime?.cases) && Array.isArray(state.crime.calls) && state.justice
     && state.contracts?.clients && Array.isArray(state.contracts.list) && state.legacy && Array.isArray(state.city.news)
+    && Array.isArray(state.phone?.contacts) && state.phone.messages && Array.isArray(state.phone.trips)
     && (!state.mission?.sortie?.civic || getMap().civics.some((c) => c.id === state.mission.sortie.civic))
     && (!state.homes.active || homeById(getMap(), state.homes.active.homeId))
     && (state.phase === 'planque' || Array.isArray(state.mission?.units));

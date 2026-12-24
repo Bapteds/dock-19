@@ -45,9 +45,12 @@ const HOLD = 3.5, ZONE = 12, ZONE_TIME = 40;
 /** Convoi : distance où l'on prend une autre voiture de l'équipe, à combien elle peut être, écart gardé, nouveau cap. */
 const LEFT = 35, SPARE = 30, TRAIL = 9, NEW_COURSE = 6;
 
-/** Ceux qui le suivent : ni lui, ni une équipe partie en mission à distance qui se joue ici. */
+/**
+ * Ceux qui le suivent : ni lui, ni une équipe partie en mission à distance qui se joue ici. Téléphone : ni un homme encore en route
+ * (`memo.venue`), que `phone/trips.ts` conduit jusqu'à lui.
+ */
 export function followers(m: MissionState): Unit[] {
-  return m.units.filter((u) => u.faction === 'equipe' && u.manId !== PLAYER_ID && isActive(u) && !isGuest(u));
+  return m.units.filter((u) => u.faction === 'equipe' && u.manId !== PLAYER_ID && isActive(u) && !isGuest(u) && u.memo.venue === undefined);
 }
 const leader = (m: MissionState): Unit | null => m.units.find((u) => u.manId === PLAYER_ID) ?? null;
 

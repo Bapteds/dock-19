@@ -1,0 +1,8 @@
+/*
+ * Téléphone : en bas à droite, 300 px environ (`--telephone`), collé au bord de l'écran. La mini-carte reste en bas à gauche.
+ * Sorti, `<html data-telephone>` est posé : les alertes de rue (`.coin`) glissent à sa gauche et y restent lisibles.
+ */
+:root { --telephone: 19rem; }
+.coin { transition: right .18s ease-out; }
+[data-telephone] .coin { right: calc(var(--bord) + var(--telephone) + .75rem); }
+@media (prefers-reduced-motion: reduce) { .coin { transition: none; } }

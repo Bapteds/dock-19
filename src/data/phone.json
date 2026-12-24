@@ -1,0 +1,37 @@
+{
+  "apps": [],
+  "choices": {"ringtone": 4, "wallpaper": 4, "shell": 4},
+  "move": {"walkMult": 0.6},
+  "price": {"normal": 150, "jetable": 40, "radio": 1200},
+  "burner": {"calls": 10},
+  "battery": {"dayShare": 1, "outMult": 2, "chargePerMinute": 20, "low": 15},
+  "contacts": {"max": 60, "historyMax": 5, "startRelation": 50, "awayWhenAngry": 180},
+  "messages": {"max": 50, "calmEvery": 300, "replyTime": 240},
+  "photosMax": 30,
+  "calls": {"ring": 12, "waitAnswer": [2, 5], "unansweredTime": 3, "logMax": 30, "callback": [60, 180], "dangerQuiet": 10},
+  "relation": {
+    "call": 1, "meet": 4, "helped": 8, "refused": -3, "ignored": -4,
+    "forgetAfter": 1200, "forgetPerMinute": 0.2, "forgetFloor": 30,
+    "angryUnder": 20, "gladOver": 70
+  },
+  "friends": {
+    "favors": {"bar": 0, "service": 40, "voiture": 40, "combat": 65, "cadeau": 85, "mission": 85},
+    "favorEvery": 600, "stepEvery": 1200
+  },
+  "trips": {"max": 3, "arriveRange": 5, "prepare": [3, 8], "driveSpeed": 9, "walkSpeed": 3.2, "lateAfter": 8, "giveUpAfter": 300},
+  "deals": {
+    "max": 3, "delay": {"rendezvous": [60, 120], "livraison": [90, 180], "atelier": [45, 90]},
+    "wait": 180, "range": 3, "trapChance": 0.08, "relationLost": 6
+  },
+  "care": {"cost": 250, "timeMult": 0.5},
+  "incidents": {"first": 420, "interval": [900, 1500], "repeatAfter": 5400, "answerTime": 45, "helpTime": 180},
+  "line": {
+    "wear": {"call": 2, "message": 1, "deal": 8, "decayPerMinute": 0.3},
+    "doubtAt": 50, "tapAt": 80, "checkEvery": 60
+  },
+  "trace": {"growthMult": 0.5, "radiusMult": 0.55, "minLevel": 2},
+  "glow": {"noticeMult": 1.25, "darkUnder": 0.35},
+  "noise": {"ring": 7, "vibrate": 1.5, "every": 2.5},
+  "victim": {"ringEvery": [60, 150], "lieGain": 180, "messageGain": 90, "doubt": {"mentir": 25, "message": 15, "ignorer": 35}},
+  "ledgerDays": 7
+}

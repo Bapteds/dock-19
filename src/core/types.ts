@@ -18,9 +18,11 @@ import type {
   CivicDef, CivicId, ContractCommand, ContractsState, CrimeCommand, CrimeState, EntranceDef, JusticeCommand, JusticeState,
   LegacyState, NavCommand, NavState, NewsItem, PeopleState, TenancyCommand, V4Command, V4Event, V4RejectReason, WayDef,
 } from './types-v4';
+import type { PhoneCommand, PhoneEvent, PhoneRejectReason, PhoneState } from './types-phone';
 
 export * from './types-v3';
 export * from './types-v4';
+export * from './types-phone';
 
 // ---------------------------------------------------------------------------
 // Constantes structurelles (pas de l'équilibrage)
@@ -30,7 +32,7 @@ export const TICK_RATE = 20;
 /** Durée d'un pas de simulation, en secondes. */
 export const TICK_DT = 1 / TICK_RATE;
 /** À augmenter à chaque changement de forme de `GameState` ; `src/save` écrit la migration. */
-export const SAVE_VERSION = 5;
+export const SAVE_VERSION = 6;
 
 // ---------------------------------------------------------------------------
 // Identifiants de contenu. Les clés de `src/data/*.json` sont exactement celles-ci.
@@ -570,6 +572,9 @@ export interface GameState {
   justice: JusticeState;
   contracts: ContractsState;
   legacy: LegacyState;
+
+  // Téléphone
+  phone: PhoneState;
 }
 
 export interface RngState { a: number; b: number; c: number; d: number }
@@ -1376,7 +1381,9 @@ export type Command =
   | { type: 'sell_vehicle'; vehicleId: EntityId }
   // V3 et V4 : détail dans `types-v3.ts` et `types-v4.ts`
   | V3Command
-  | V4Command;
+  | V4Command
+  // Téléphone : `types-phone.ts`
+  | PhoneCommand;
 
 export type CommandType = Command['type'];
 export type SimCommand = Extract<Command, { type: 'set_paused' | 'close_report' }>;
@@ -1390,7 +1397,7 @@ export type CityCommand = Extract<Command, { type: 'answer_event' }>;
 export type EconomyCommand = Exclude<Command,
   SimCommand | CombatCommand | WorldCommand | TrafficCommand | CityCommand
   | PlayerCommand | SquadCommand | RemoteCommand | HomeCommand | NpcCommand | PropertyCommand | ShakedownCommand
-  | NavCommand | CrimeCommand | JusticeCommand | ContractCommand | TenancyCommand>;
+  | NavCommand | CrimeCommand | JusticeCommand | ContractCommand | TenancyCommand | PhoneCommand>;
 
 /** Pourquoi une commande est refusée. L'interface en fait une phrase. */
 export type RejectReason =
@@ -1404,7 +1411,8 @@ export type RejectReason =
   /** Véhicules : plus de place à bord ; en feu ou épave ; le conducteur n'est pas de l'équipe. */
   | 'vehicule_plein' | 'vehicule_hors_service' | 'pas_au_volant'
   | V3RejectReason
-  | V4RejectReason;
+  | V4RejectReason
+  | PhoneRejectReason;
 
 // ---------------------------------------------------------------------------
 // Événements : sorties ponctuelles pour le rendu, l'interface, le son,
@@ -1569,7 +1577,9 @@ export type GameEvent =
   | { type: 'command_rejected'; command: Command; reason: RejectReason }
   // V3 et V4 : détail dans `types-v3.ts` et `types-v4.ts`
   | V3Event
-  | V4Event;
+  | V4Event
+  // Téléphone : `types-phone.ts`
+  | PhoneEvent;
 
 /** touche : balle, coup ou voiture. temoin : il a vu l'équipe et va témoigner. vise : le joueur ou l'IA le vise. role : un événement en a besoin. */
 export type PromoteReason = 'touche' | 'temoin' | 'vise' | 'role';

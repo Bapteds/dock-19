@@ -93,6 +93,14 @@ export let V4_OPEN = true;
 export function openV4(open = true): void {
   V4_OPEN = open;
 }
+/**
+ * Téléphone. Faux tant qu'il n'est pas fini : aucune étape, commande refusée (`verrouille`), touche sans effet, rien à l'écran, aucun
+ * tirage. `/?tel` l'ouvre dans le navigateur (`src/main.ts`), `openPhone()` dans les outils.
+ */
+export let PHONE_OPEN = false;
+export function openPhone(open = true): void {
+  PHONE_OPEN = open;
+}
 /** V4. Lieu public où se joue la scène (`world.enterCivic`), null en ville et dans une mission du menu. */
 export function civicOf(state: GameState): CivicId | null {
   return state.mission?.sortie?.civic ?? null;

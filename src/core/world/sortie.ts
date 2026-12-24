@@ -12,6 +12,7 @@ import {
   type ActionKind, type BuildingPlacement, type CellRect, type GameEvent, type GameState, type MissionOutcome, type MissionState, type Place, type Pose, type RejectReason,
   type SimContext, type StreetFront, type StreetId, type Unit, type Vec2, type WorldCommand,
 } from '../types';
+import { recallArrivals } from './arrivals';
 import { actionOver, isNewAction, settleAction, stepTriggers } from './actions';
 import { CITY, frontPoint } from './city';
 import {
@@ -110,6 +111,7 @@ function driveOut(ctx: SimContext, mission: MissionState, vehicleId: number, fro
 export function endSortie(ctx: SimContext, mission: MissionState, outcome: MissionOutcome): void {
   const sortie = mission.sortie!;
   leaveHome(ctx);
+  recallArrivals(ctx, mission);
   // Ses voitures laissées devant la planque ou un relais sont rangées, même si elle rentre à pied. Celle du retour d'abord.
   const homes = [mission.exitZone, ...openBases(ctx.state).map((b) => b.homeZone)];
   for (const zone of homes) {

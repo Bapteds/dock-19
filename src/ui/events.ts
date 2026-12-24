@@ -15,8 +15,9 @@ import { store } from './store';
 import { selectAll, selected } from './orders';
 import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, int, itemData, missionTitle, money, pct, targetName, unlockName } from './text';
 import { discovered, placeWorth, refresh, rewarm } from './map';
-import { V4_OPEN, civicOf } from '../core/query';
+import { PHONE_OPEN, V4_OPEN, civicOf } from '../core/query';
 import { handleV4 } from './events-v4';
+import { handlePhone } from './phone/act';
 import { jailed, openPrison } from './prison';
 import { wasJudged } from './trial';
 
@@ -372,6 +373,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       default:
     }
     if (V4_OPEN) handleV4(e, state, overlay);
+    if (PHONE_OPEN) handlePhone(e, state);
   }
   if (clean.length) store.toast(`Blanchi cette nuit : +${money(clean.reduce((a, b) => a + b, 0))} d'argent propre`, 'propre');
 }

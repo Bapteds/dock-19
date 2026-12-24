@@ -9,6 +9,7 @@ import { COMBAT, PLAYER, WEAPONS } from '../../data';
 import { promote } from '../crowd';
 import { angleDelta, distance, headingTo } from '../query';
 import type { EntityId, GameState, HitEstimate, MapDef, MissionState, SimContext, Unit, Vec2 } from '../types';
+import { isPhoneOut } from '../phone/read';
 import { dropBody } from '../player/body';
 import { intentOf, isHeld } from '../player/move';
 import { lineOfSight } from '../world';
@@ -102,7 +103,7 @@ export function directAim(state: GameState, map: MapDef, unit: Unit, hit: HitDet
 
 export function stepDirect(ctx: SimContext, m: MissionState, unit: Unit): void {
   const { player, time } = ctx.state;
-  const { velocity } = player, intent = intentOf(player);
+  const { velocity } = player, intent = intentOf(ctx.state);
   const memo = mem(unit);
   const pace = Math.hypot(velocity.x, velocity.z);
   memo.moving = pace > 0.05;
@@ -113,7 +114,8 @@ export function stepDirect(ctx: SimContext, m: MissionState, unit: Unit): void {
   const w = weaponOf(unit);
   // Un clic pendant un coup lance toujours le suivant : les coups s'enchaînent.
   // Arrêté, rien ne part. Rendu, un nouveau clic a déjà mis fin à la reddition dans `stepPlayer`.
-  const pressed = !isHeld(player) && typeof player.memo.appui === 'number'
+  // Téléphone en main : non plus.
+  const pressed = !isHeld(player) && !isPhoneOut(ctx.state) && typeof player.memo.appui === 'number'
     && (intent.attack || time.now - player.memo.appui <= (w.melee ? Math.max(PRESS_MEMORY, w.fireInterval) : PRESS_MEMORY));
   if (!pressed) player.memo.appui = null;
   const attacking = pressed || (intent.attack && w.burst > 1);

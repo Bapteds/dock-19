@@ -7,6 +7,7 @@ import { weatherMult } from '../city';
 import { directAim, type DirectAim } from '../combat/direct';
 import { interruptAct } from '../combat/state';
 import { addDirty, createItem, depositHaul, loseItem } from '../economy';
+import { settlePhone } from '../phone/device';
 import { hideoutsOf } from '../property';
 import { angleDelta, civicOf, headingTo, itemById } from '../query';
 import {
@@ -102,11 +103,11 @@ export function stepPlayer(ctx: SimContext): void {
     unit.order = null;
     unit.path = [];
   }
-  const intent = intentOf(player);
+  const intent = intentOf(state);
   if (isDirect(state, unit)) {
     const body = { pos: unit.pos, velocity: player.velocity, heading: unit.heading };
     const cell = { cx: 0, cz: 0 };
-    movePlayer(body, intent, playerSpeed(unit, intent, player.bodyId !== null),
+    movePlayer(body, intent, playerSpeed(state, unit, intent),
       (cx, cz) => { cell.cx = cx; cell.cz = cz; return !isWalkable(state, map, cell); }, ctx.dt,
       carsAround(state, unit.pos));
     unit.heading = body.heading;
@@ -155,7 +156,7 @@ function takesBack({ intent, memo }: PlayerState): boolean {
 /** Ses pas s'entendent, au plus deux fois par seconde. Accroupi, rien. La pluie en couvre une part. */
 function footsteps(ctx: SimContext, unit: Unit): void {
   const { state } = ctx, { player } = state, { walk, run, crouch } = PLAYER.noise;
-  const { velocity, memo } = player, intent = intentOf(player), now = state.time.now;
+  const { velocity, memo } = player, intent = intentOf(state), now = state.time.now;
   if (unit.vehicleId !== null || now < Number(memo.pasA ?? 0)) return;
   // Sous un ordre, `combat` le fait marcher : son allure du pas précédent fait foi.
   const base = isDirect(state, unit)
@@ -185,6 +186,7 @@ export function settlePlayer(ctx: SimContext): void {
   player.velocity = { x: 0, z: 0 };
   player.magazines = {};
   dropBody(ctx);
+  settlePhone(ctx);
   for (const key of OUTING_NOTES) delete player.memo[key];
   // V4. Fin d'une scène au tribunal ou en prison : ni hôpital, ni butin, ni saisie.
   if (mission.sortie.civic) return;

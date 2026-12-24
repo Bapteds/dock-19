@@ -29,6 +29,7 @@ export const CLUES: Record<ClueKind, { name: string; icon: IconId; actions: Case
   corps: { name: 'Corps', icon: 'mort', actions: [] },
   trace: { name: 'Trace', icon: 'ramasser', actions: [] },
   vetement: { name: 'Vêtement', icon: 'sang', actions: [] },
+  telephone: { name: 'Téléphone', icon: 'telephone', actions: [] },
 };
 /** Ce qu'on en a fait. */
 export const DONE: Record<CaseActionId, string> = {

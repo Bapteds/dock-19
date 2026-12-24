@@ -20,7 +20,7 @@ import {
 import { isTargeted } from './remote';
 import { breakDeal, isTrading } from './shops';
 import { isSiteGuard } from './sites';
-import { isGuest, isHidden, otherEntries, ownTeam, spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
+import { isComing, isGuest, isHidden, otherEntries, ownTeam, spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
 import { attackDelayMult, noteCapture, noteLoss, streetSquad } from './turf';
 
 type StartCommand = Extract<WorldCommand, { type: 'start_mission' }>;
@@ -628,7 +628,8 @@ function checkEnd(ctx: SimContext, mission: MissionState): void {
 export function checkExtract(state: GameState): RejectReason | null {
   const mission = state.mission;
   if (!mission || mission.outcome) return 'mauvaise_phase';
-  const standing = ownTeam(mission);
+  // Téléphone : ceux qui venaient n'empêchent pas de rentrer, `recallArrivals` les ramène.
+  const standing = ownTeam(mission).filter((u) => !isComing(u));
   const outside = standing.filter((u) => !inRect(u.pos, mission.exitZone));
   if (outside.length === standing.length) return 'personne_dans_la_zone';
   // Au braquage, un seul homme sorti ne sauve pas les autres : tous ceux qui tiennent debout doivent être là.

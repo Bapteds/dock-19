@@ -4,7 +4,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { UI_SCALES, type Settings } from '../app/api';
 import { KEY_LABELS, readKeys, rebind, type KeyAction } from '../app/keys';
 import { shopIncome } from '../core/economy';
-import { V4_OPEN } from '../core/query';
+import { PHONE_OPEN, V4_OPEN } from '../core/query';
 import { SHOP_IDS, type OfflineReport } from '../core/types';
 import { ECONOMY } from '../data';
 import { SaveError, type SaveInfo } from '../save';
@@ -217,6 +217,7 @@ function HeroHelp() {
         [keyLabels('carte'), 'La carte : clic droit pour un itinéraire, clic pour le détail'],
         [[k('mini_carte')], 'Montrer ou cacher la mini-carte'],
         ...(V4_OPEN ? [[[k('affaires')], 'Tes contrats, tes dossiers et le journal'] as Row] : []),
+        ...(PHONE_OPEN ? [[[k('telephone')], 'Sortir ou ranger ton téléphone'] as Row] : []),
         [[k('pause')], 'Pause : les ordres reviennent, avec leurs touches'],
         [['Échap'], 'Menu'],
       ]} />
@@ -275,10 +276,10 @@ const GROUPS: { name: string; ids: KeyAction[] }[] = [
   { name: 'Agir', ids: ['agir', 'autre', 'recharger', 'accessoire', 'soin', 'arme_1', 'arme_2', 'arme_3', 'arme_4'] },
   { name: 'Toi', ids: ['sac', 'masque', 'rendre'] },
   { name: 'Tes hommes', ids: ['suivre', 'tenir', 'attaquer', 'repli'] },
-  { name: 'Vue et jeu', ids: ['camera_gauche', 'camera_droite', 'carte', 'mini_carte', 'affaires', 'pause'] },
+  { name: 'Vue et jeu', ids: ['camera_gauche', 'camera_droite', 'carte', 'mini_carte', 'affaires', 'telephone', 'pause'] },
 ];
-/** V4 fermée : ses touches ne s'annoncent pas. */
-const shownKeys = (ids: KeyAction[]): KeyAction[] => (V4_OPEN ? ids : ids.filter((id) => id !== 'affaires'));
+/** V4 ou téléphone fermés : leurs touches ne s'annoncent pas. */
+const shownKeys = (ids: KeyAction[]): KeyAction[] => ids.filter((id) => (id !== 'affaires' || V4_OPEN) && (id !== 'telephone' || PHONE_OPEN));
 /** Touches du système, du navigateur, ou du menu : jamais à nous. */
 const FORBIDDEN = /^(Escape|Meta|Alt|CapsLock|ContextMenu|Fn|F\d+|OS|Unidentified|NumLock|ScrollLock|Pause|PrintScreen)/;
 /** Pause et carte marchent aussi avec les ordres : elles ne peuvent pas y prendre une touche. */
@@ -298,7 +299,7 @@ function KeysBody() {
       learnKey(e);
       if (e.code === 'Escape') { setWaiting(null); setNote(''); return; }
       if (!e.code || FORBIDDEN.test(e.code)) { store.sound('refus'); setNote('Cette touche est réservée. Essaie une autre.'); return; }
-      if ((waiting === 'pause' || waiting === 'carte' || waiting === 'mini_carte' || waiting === 'affaires') && inOrders(e.code)) { store.sound('refus'); setNote(`${keyName(e.code)} sert déjà aux ordres. Essaie une autre.`); return; }
+      if ((waiting === 'pause' || waiting === 'carte' || waiting === 'mini_carte' || waiting === 'affaires' || waiting === 'telephone') && inOrders(e.code)) { store.sound('refus'); setNote(`${keyName(e.code)} sert déjà aux ordres. Essaie une autre.`); return; }
       const before = actionFor(e);
       const next = rebind(store.api.settings.keys, waiting, e.code);
       store.api.updateSettings({ keys: next });

@@ -10,12 +10,14 @@ const SAVES = fileURLToPath(new URL('./saves', import.meta.url));
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
 const L = (p) => vite.ssrLoadModule(p);
 const { createNewGame, createSim, createContext, checkCommand } = await L('/src/core/sim.ts');
-const { openV4 } = await L('/src/core/query.ts');
+const { openV4, openPhone } = await L('/src/core/query.ts');
 const { TICK_DT, SAVE_VERSION, REMOTE_KINDS } = await L('/src/core/types.ts');
 const { toSaved } = await L('/src/save/migrations.ts');
 const { createSaveStore } = await L('/src/save/index.ts');
 const { interiorOf, isWalkable } = await L('/src/core/world/index.ts');
 const { isManAvailable } = await L('/src/core/economy/index.ts');
+const { getMap } = await L('/src/core/world/index.ts'), { buildingAt, isPlaceKnown } = await L('/src/core/nav/index.ts'), { isServiceUnlocked } = await L('/src/core/phone/index.ts');
+const { PHONE } = await L('/src/data/index.ts');
 const mem = new Map();
 globalThis.localStorage = new Proxy({ getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); } }, { ownKeys: () => [...mem.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
 console.warn = () => {};
@@ -104,6 +106,14 @@ function burgle(s, sim, i = 0, mid = null) {
 }
 const inside = (s, map, home) => { const { spots } = interiorOf(map, home.id), u = pu(s); for (const { pos } of spots) for (const [dx, dz] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [2, 0], [0, 2]]) { const p = { x: Math.floor(pos.x + dx) + 0.5, z: Math.floor(pos.z + dz) + 0.5 }; if (isWalkable(s, map, { cx: Math.floor(p.x), cz: Math.floor(p.z) }) && p.x > home.interior.cx && p.x < home.interior.cx + home.interior.w && p.z > home.interior.cz && p.z < home.interior.cz + home.interior.d) { u.pos = p; u.path = []; u.order = null; return true; } } return false; };
 
+/** Téléphone neuf d'une partie d'avant : ses hommes et ses services connus, rien d'autre. */
+function phoned(name, s) {
+  const p = s.phone, men = p.contacts.filter((c) => c.kind === 'homme'), others = p.contacts.filter((c) => c.kind !== 'homme');
+  const map = getMap(), at = (id) => map.services.find((x) => x.id === id), known = map.services.filter((x) => isServiceUnlocked(s, x) && isPlaceKnown(s, buildingAt(map, x.pos, 3)));
+  ok(men.length === s.men.length && s.men.every((m) => men.some((c) => c.ref.manId === m.id && c.hasNumber && !c.gone)) && others.length === known.length && others.every((c) => known.includes(at(c.ref.serviceId))),
+    `${name} répertoire : ses hommes et ses services connus`, `${men.length} hommes, ${others.map((c) => c.ref.serviceId).join(', ') || 'aucun service'}`);
+  ok(!p.out && p.on && p.battery === 100 && !!p.main && !p.call && !Object.keys(p.messages).length && !p.trips.length, `${name} téléphone neuf et rangé`, p.main?.number);
+}
 await part('anciennes sauvegardes', async () => {
   for (const f of readdirSync(SAVES).filter((x) => x.endsWith('.json')).sort()) {
     const raw = readFileSync(`${SAVES}/${f}`, 'utf8'), old = JSON.parse(raw);
@@ -115,6 +125,7 @@ await part('anciennes sauvegardes', async () => {
     ok(l.length === 0, `${f} rien de perdu`, l.slice(0, 5).join(' | '));
     const cash = old.state.resources.money; ok(info.money === cash && s.resources.money === cash && s.men.length === old.state.men.length, `${f} argent et hommes`, `${s.resources.money}, ${s.men.length}`);
     await trip(f, s);
+    if (old.version < 6) phoned(f, s);
     const sim = createSim(s);
     if (old.version === 4) {
       ok(s.nav.allKnown && s.nav.districts.length === sim.map.districts.length, `${f} toute la carte reste connue`);
@@ -209,9 +220,36 @@ await part('contenus abîmés', async () => {
   const s = createNewGame(20), st = createSaveStore(), key = 'clan.sauvegarde.auto'; mem.clear(); await st.save('auto', s); createSim(s).update(0.05); await st.save('auto', s);
   const good = mem.get(key), cut = good.slice(0, good.length / 2); mem.set(key, cut); let r = await createSaveStore().load('auto');
   ok(r.status === 'ok' && r.recovered && mem.get('clan.illisible.auto.1') === cut, 'coupée : copie précédente, original gardé');
-  for (const k of ['player', 'homes', 'npc', 'estate', 'finance', 'remote', 'nav', 'people', 'crime', 'justice', 'contracts', 'legacy', 'mission']) { const o = JSON.parse(good); if (k === 'mission') o.state.phase = 'mission'; else delete o.state[k]; const x = JSON.stringify(o); mem.clear(); mem.set(key, x); r = await createSaveStore().load('auto'); ok(r.status === 'illisible' && mem.get('clan.illisible.auto.1') === x && mem.get(key) === x, `sans ${k} : refusée et gardée`); }
+  for (const k of ['player', 'homes', 'npc', 'estate', 'finance', 'remote', 'nav', 'people', 'crime', 'justice', 'contracts', 'legacy', 'phone', 'mission']) { const o = JSON.parse(good); if (k === 'mission') o.state.phase = 'mission'; else delete o.state[k]; const x = JSON.stringify(o); mem.clear(); mem.set(key, x); r = await createSaveStore().load('auto'); ok(r.status === 'illisible' && mem.get('clan.illisible.auto.1') === x && mem.get(key) === x, `sans ${k} : refusée et gardée`); }
   { const o = JSON.parse(good); delete o.state.homes.list[Object.keys(o.state.homes.list)[0]]; delete o.state.estate.list.bien_01; mem.clear(); mem.set(key, JSON.stringify(o)); r = await createSaveStore().load('auto'); ok(r.status === 'ok' && diff(s.homes, r.file.state.homes).length === 0 && !!r.file.state.estate.list.bien_01, 'maison et bien ajoutés depuis : complétés'); }
   { const o = JSON.parse(good); o.version = SAVE_VERSION + 1; mem.set(key, JSON.stringify(o)); r = await createSaveStore().load('auto'); ok(r.status === 'illisible' && /récente/.test(r.error), 'version plus récente : refusée'); }
+});
+/** Tout ce que les règles bornent, plein. `text` : une phrase longue en paramètre. */
+function fillPhone(s, text) {
+  const { phone } = s, now = s.time.now, id = () => s.nextId++, say = () => ({ key: 'message/homme/avance', variant: 412, params: { nom: 'Anselme Roquefeuille', rue: 'boulevard Lumière', phrase: text } });
+  const reply = (i) => ({ id: `r${i}`, label: say(), effect: { type: 'commande', command: { type: 'set_target', target: { type: 'point', pos: { x: 101.5, z: 60.25 } } } } });
+  while (phone.contacts.length < PHONE.contacts.max) phone.contacts.push({ ...structuredClone(phone.contacts[0]), id: `habitant:immeuble_a_${phone.contacts.length}/3:1`, kind: 'habitant', ref: { type: 'habitant', personId: `immeuble_a_${phone.contacts.length}/3:1` } });
+  for (const c of phone.contacts) { c.history = Array.from({ length: PHONE.contacts.historyMax }, () => ({ at: now, text: say() }));
+    phone.messages[c.id] = Array.from({ length: PHONE.messages.max }, (_, i) => ({ id: id(), at: now + i * 1.37, from: 'lui', text: say(), attachment: { type: 'photo', photoId: 12, subject: { type: 'voiture', model: 'berline', tint: 3, objectId: 'voiture_12' } }, replies: i < PHONE.messages.max - 1 ? [] : [0, 1, 2, 3].map(reply), repliesUntil: now + 240, read: false, compromising: true, incidentId: null })); }
+  phone.photos = Array.from({ length: PHONE.photosMax }, () => ({ id: id(), at: now, subject: { type: 'maison', homeId: 'pavillon_3' }, pos: { x: 101.5, z: 60.25 }, streetId: 'rue_gare', fromContactId: null, compromising: true }));
+  phone.log = Array.from({ length: PHONE.calls.logMax }, () => ({ contactId: phone.contacts[0].id, at: now, direction: 'entrant', outcome: 'manque', seen: false }));
+  phone.call = { id: id(), contactId: phone.contacts[0].id, direction: 'sortant', stage: 'parle', startedAt: now, until: now + 1e6, line: say(), choices: [0, 1, 2, 3].map(reply), noAnswer: null, incidentId: null, model: 'normal' };
+  phone.ledger = Array.from({ length: PHONE.ledgerDays }, (_, day) => ({ day, in: { business: 1200, loyers: 300 }, out: { salaires: 640 } }));
+}
+await part('téléphone', async () => {
+  openV4(); openPhone();
+  { const [s, sim] = outing(70, 1), u = pu(s); let no = send(sim, { type: 'phone_out', out: true }); ok(!no.length && s.phone.out, 'sorti en ville', no.join());
+    const walk = () => { const a = { ...u.pos }; send(sim, { type: 'player_intent', intent: { move: { x: 1, z: 0 }, aim: null, run: true, crouch: false, aiming: false, attack: true } }); run(sim, 40); return Math.hypot(u.pos.x - a.x, u.pos.z - a.z); };
+    const shots = u.weapon.ammo, slow = walk(); ok(s.phone.out && u.weapon.ammo === shots, 'il marche sans tirer', slow.toFixed(1) + ' m en 2 s');
+    fillPhone(s, 'Un voisin a entendu du bruit.'); const b = await trip('en ligne, tout est plein', s); if (b) { ok(b.phone.out && b.phone.call?.stage === 'parle', 'l\'appel est toujours là'); run(createSim(b), 400); ok(true, '20 s de plus en ville'); }
+    send(sim, { type: 'phone_out', out: false }); send(sim, { type: 'phone_out', out: true }); const ctx = createContext(s, 0, []), hit = { type: 'unit_hit', unitId: u.id };
+    const { stepPhone } = await L('/src/core/phone/index.ts'); ctx.events.push(hit); stepPhone(ctx); ok(!s.phone.out && ctx.events.some((e) => e.type === 'phone_moved' && e.cause === 'coup'), 'un coup reçu le range'); }
+  { const s = createNewGame(71), sim = createSim(s); run(sim, 20); send(sim, { type: 'phone_out', out: true }); const raw = structuredClone(toSaved(s)); delete raw.phone; mem.clear(); mem.set('clan.sauvegarde.auto', JSON.stringify({ version: 5, savedAt: 1, state: raw }));
+    const r = await createSaveStore().load('auto'); if (ok(r.status === 'ok', 'une partie v5 reçoit un téléphone', r.error ?? '')) { phoned('v5 fraîche', r.file.state); ok(r.file.state.nextId === raw.nextId && JSON.stringify(r.file.state.rng) === JSON.stringify(raw.rng), 'sans tirage ni numéro pris'); } }
+  { const s = createNewGame(73), sim = createSim(s); run(sim, 20); send(sim, { type: 'phone_out', out: true }); fillPhone(s, 'Un voisin a entendu du bruit.'); const b = await trip('en ligne à la planque', s); if (b) same('en ligne à la planque', s, b, 1200); }
+  openPhone(false);
+  { const [s, sim] = outing(72), no = send(sim, { type: 'phone_out', out: true }); ok(no.join() === 'phone_out verrouille' && !s.phone.out, 'fermé : refusé, sans effet', no.join()); }
+  openV4(false);
 });
 await part('ville selon l\'heure', async () => {
   const { crowdDensity, trafficDensity, clockOf, stepCity } = await L('/src/core/city/index.ts'); const [s] = outing(30); let jump = 0, prev = null; const at = {};
@@ -274,8 +312,9 @@ await part('poids', async () => {
   s.crime.traces = Array.from({ length: 60 }, () => ({ id: nid(), kind: 'sang', pos: { ...u.pos }, heading: 1.234567, buildingId: 'immeuble_a_1', outside: true, at: now, strength: 0.123456, fixedAt: null, caseId: 1001 }));
   s.city.news = Array.from({ length: 20 }, () => ({ id: nid(), at: now, source: 'journal', kind: 'crime', title: 'Un corps découvert boulevard Lumière', body: text + text, caseId: 1, streetId: 'rue_gare' })); s.city.memo.presse = JSON.stringify(s.city.news);
   while (s.mission.units.length < 30) spawnEnemy(ctx, s.mission, 'soldat', 'garde', { x: u.pos.x + 6, z: u.pos.z + 3 }, null, u.pos, s.mission.streetId);
+  fillPhone(s, text);
   mem.clear(); const store = createSaveStore(); await store.save('auto', s); const raw = mem.get('clan.sauvegarde.auto'), r = await store.load('auto'), d = r.status === 'ok' ? diff(kept(s), r.file.state) : ['illisible'];
-  ok(raw.length < 3e6 && !d.length, 'pire cas sous 3 Mo, relu à l\'identique', `${(raw.length / 1e6).toFixed(2)} Mo, habitants ${(JSON.stringify(s.people).length / 1e6).toFixed(2)}, dossiers ${(JSON.stringify(s.crime).length / 1e6).toFixed(2)}, unités ${(JSON.stringify(s.mission).length / 1e6).toFixed(2)} ${d[0] ?? ''}`);
+  ok(raw.length < 3e6 && !d.length, 'pire cas sous 3 Mo, relu à l\'identique', `${(raw.length / 1e6).toFixed(2)} Mo, habitants ${(JSON.stringify(s.people).length / 1e6).toFixed(2)}, dossiers ${(JSON.stringify(s.crime).length / 1e6).toFixed(2)}, téléphone ${(JSON.stringify(s.phone).length / 1e6).toFixed(2)}, unités ${(JSON.stringify(s.mission).length / 1e6).toFixed(2)} ${d[0] ?? ''}`);
   const times = []; for (let i = 0; i < 12; i++) { s.time.now += 0.05; const t = performance.now(); await store.save('auto', s); times.push(performance.now() - t); } times.sort((a, b) => a - b); ok(times[0] < 16, 'écrite en moins d\'une image', `${times[0].toFixed(1)} ms au mieux, ${times[6].toFixed(1)} en médiane (machine chargée : compter le mieux)`);
   // Navigateur plein : la partie passe avant sa copie, et rien n'est perdu si même cela ne tient pas.
   const free = globalThis.localStorage; let room = raw.length * 1.5; const used = () => [...mem.values()].reduce((a, v) => a + v.length, 0);

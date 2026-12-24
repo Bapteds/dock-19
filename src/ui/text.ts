@@ -72,6 +72,18 @@ export const REASONS: Record<RejectReason, string> = {
   respect_insuffisant: 'On ne te respecte pas assez ici',
   points_insuffisants: 'Pas assez de points de réputation',
   conditions_non_remplies: 'Pas encore possible',
+  telephone_absent: 'Tu n\'as plus de téléphone',
+  telephone_eteint: 'Ton téléphone est éteint',
+  batterie_vide: 'Plus de batterie',
+  pas_de_reseau: 'Pas de réseau ici',
+  telephone_en_main: 'Range d\'abord ton téléphone',
+  mains_prises: 'Tu as les mains prises',
+  numero_inconnu: 'Tu n\'as pas son numéro',
+  ligne_occupee: 'Tu es déjà en ligne',
+  plus_d_appels: 'Plus d\'appels sur ce téléphone',
+  deja_en_route: 'Il est déjà en route',
+  rendezvous_en_cours: 'Tu as déjà rendez-vous avec lui',
+  galerie_pleine: 'Ta galerie est pleine',
 };
 export const ORDER_FAILED: Partial<Record<RejectReason, string>> = {
   introuvable: 'Cible perdue', inutile: 'Pas besoin', plus_de_munitions: 'À sec !', pas_encore_disponible: 'Impossible',

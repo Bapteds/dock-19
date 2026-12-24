@@ -85,7 +85,10 @@ function carOf(state: GameState, map: MapDef, c: Command): { theft: boolean; gap
 /** Il passe à côté sans s'arrêter ni aller vers elle. */
 function walksPast(state: GameState, unit: Unit, gap: (p: Vec2) => number): boolean {
   const { x, z } = state.player.velocity;
-  if (Math.hypot(x, z) <= SETTINGS.moving) return false;
+  return Math.hypot(x, z) > SETTINGS.moving && turnsAway(unit, gap);
+}
+/** Il ne la regarde pas. */
+function turnsAway(unit: Unit, gap: (p: Vec2) => number): boolean {
   for (let d = 0; d <= REACH; d += GLANCE / 2) {
     if (gap({ x: unit.pos.x + Math.sin(unit.heading) * d, z: unit.pos.z + Math.cos(unit.heading) * d }) <= 0) return false;
   }
@@ -160,7 +163,11 @@ function place(state: GameState, map: MapDef, unit: Unit, c: Command | null, at:
     case 'scout_home': return c.homeId === null ? { tier: ici, gap: WATCHING } : { tier: TIER.observer, gap };
     case 'stop_task': return { tier: TIER.arreter, gap };
     // V4. Le travail promis passe devant la porte, la voiture et les passants du même endroit.
-    case 'close_contract': return { tier: ici, gap: AHEAD + gap / 10 };
+    case 'close_contract':
+    // Il est venu pour ça : conclure passe devant le comptoir et la porte d'à côté.
+    case 'phone_settle': return { tier: ici, gap: AHEAD + gap / 10 };
+    // Un ami ne reste qu'un moment, et souvent devant un commerce : lui parler passe devant le comptoir.
+    case 'phone_ask_number': return { tier: ici, gap: c.ref.type === 'ami' ? AHEAD + gap / 10 : gap };
     case 'order': {
       // Un blessé dans les bras : le ramener chez lui passe avant de le poser.
       if (c.order.type === 'deposer' || c.order.type === 'descendre') return { tier: ici, gap: 0 };
@@ -195,6 +202,7 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
   if (!unit || !offers.length) return [];
   const fight = underThreat(state), home = offers.find((o) => o.command?.type === 'extract'), waits = !!home && home.reason !== null;
   const holding = isHolding(state, map, unit, offers);
+  const scouting = state.homes.scoutingId === null && offers.some((o) => o.command?.type === 'scout_home' && o.command.homeId !== null && o.reason === null);
   let looked: string | null | undefined;
   const seenHome = () => (looked === undefined ? (looked = homeLookedAt(map, unit)) : looked);
   const found: (T & Ranked)[] = [];
@@ -214,12 +222,12 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
     const { tier, gap: far } = place(state, map, unit, c, o.pos, fight);
     // Rentrer abandonne l'action en cours : ce qui la fait avancer passe devant. Sinon, rentrer reste premier.
     const gap = home && tier === TIER.ici && advances(state, c) ? AHEAD + far / 10 : far;
-    // Il attend ses hommes devant chez lui, ou il se bat : voler une voiture reste possible, jamais par erreur.
+    // Il attend ses hommes devant chez lui, il se bat, ou il regarde une maison à observer : voler une voiture reste possible, jamais par erreur.
     // Contrat : tant qu'on le regarde, l'offre reste sous la touche et dit pourquoi elle attend. Trahir ne se fait jamais par erreur.
-    const shown = o.reason === null || (c?.type === 'close_contract' && o.reason === 'en_vue');
+    const shown = o.reason === null || (c?.type === 'close_contract' && (o.reason === 'en_vue' || o.reason === 'equipe_trop_pres'));
     // Tenu en joue : la touche reste aux demandes, même refusées à cet instant. Le reste s'atteint par T.
     const kept = holding && !(c?.type === 'demand' && c.what !== 'partir');
-    found.push({ ...o, tier: tier + (shown ? 0 : TIER.refus), gap, aside: (theft && (fight || waits)) || kept || c?.type === 'betray_contract' });
+    found.push({ ...o, tier: tier + (shown ? 0 : TIER.refus), gap, aside: (theft && (fight || waits || (scouting && turnsAway(unit, car!.gap)))) || kept || c?.type === 'betray_contract' });
   }
   // Deux modules peuvent proposer la même commande : la mieux placée reste.
   const seen = new Set<string>();

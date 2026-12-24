@@ -326,7 +326,7 @@ export function openTrap(ctx: SimContext, deal: Pick<Deal, 'trap' | 'pos'>): boo
 function springTrap(ctx: SimContext, m: MissionState, kind: 'police' | 'gang', at: Vec2, from: GangId | null): boolean {
   const { state } = ctx, me = chiefOf(m);
   if (!me || !isActive(me)) return false;
-  if (kind === 'police') { callPatrol(ctx, m, me.pos, RULES.trapPatrol, POLICE.heat.witness); return true; }
+  if (kind === 'police') { callPatrol(ctx, m, me.pos, RULES.trapPatrol, RULES.trapHeat); return true; }
   const streetId = streetAt(ctx.map, at), local = state.streets[streetId].gang;
   // Un gang avec qui un accord tient n'envoie personne.
   const gang = [from, local, ...GANG_IDS].find((g) => g !== null && !isAtPeace(state, g, streetId)) ?? null;

@@ -2,6 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { businessIncome, businessUpgradeCost, garageRoom, isManAvailable, launderSources, manStats, maxMen, roomUpgradeCost, shopIncome, vehiclePrices } from '../core/economy';
 import { isNamed } from '../core/crime';
+import { buildingAt, isPlaceKnown } from '../core/nav';
 import { V4_OPEN, content, itemById, openRelays, rectCenter } from '../core/query';
 import { checkCommand } from '../core/sim';
 import {
@@ -208,7 +209,11 @@ function tips(s: GameState): Tip[] {
   // Les premiers pas de la V3 : voler, vendre, blanchir.
   if (v3Open(store.api.map)) {
     if (!s.stats.cambriolages) out.unshift({ id: 'vol', text: 'Cambrioler une maison', detail: 'Observe-la d\'abord, entre quand elle est vide', go: () => openStroll() });
-    else if (s.finance.goods.length || s.player.bag.length) out.unshift({ id: 'vente', text: 'Vendre ce que tu as volé', detail: `${s.finance.goods.length + s.player.bag.length} objets. Les receleurs sont sur la carte`, go: toggleMap });
+    else if (s.finance.goods.length || s.player.bag.length) {
+      const { map } = store.api, count = s.finance.goods.length + s.player.bag.length;
+      const known = map.services.some((x) => { const at = x.kind === 'receleur' ? buildingAt(map, x.pos, 3) : null; return at !== null && isPlaceKnown(s, at); });
+      out.unshift({ id: 'vente', text: 'Vendre ce que tu as volé', detail: `${count} objet${count > 1 ? 's' : ''}. ${known ? 'Les receleurs sont sur la carte' : 'Trouve un receleur : explore, ou paie pour les lieux cachés'}`, go: toggleMap });
+    }
   }
   if (s.unlocks.includes('blanchiment') && s.finance.dirty >= 100 && !Object.keys(s.finance.launder).length && launderSources(s).length) out.unshift({ id: 'blanchir', text: 'Blanchir ton argent', detail: `${money(s.finance.dirty)} d'argent sale dort ici`, go: show('argent') });
   if (s.finance.stage !== 'calme') out.unshift({ id: 'fisc', text: 'Le fisc s\'intéresse à toi', detail: 'Baisse les sommes, ou prends un avocat', go: show('argent') });

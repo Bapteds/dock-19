@@ -15,8 +15,9 @@ export function Places({ goods, size }: { goods: readonly Good[]; size: number }
 }
 export const placesText = (n: number): string => `${n} place${n > 1 ? 's' : ''}`;
 
+export const BAG_TITLE = 'Sac et tenue';
 export function openBag(): void {
-  store.openModal({ title: 'Sac et tenue', body: () => <BagBody /> });
+  store.openModal({ title: BAG_TITLE, body: () => <BagBody /> });
 }
 function BagBody() {
   const s = useGame((x) => `${store.rev}|${x.player.bag.map((g) => g.id).join()}|${x.player.outfit}|${x.player.masked}|${Math.floor(x.player.cash)}|${V4_OPEN && x.crime.stain !== null}`);

@@ -62,6 +62,7 @@ export const REASONS: Record<RejectReason, string> = {
   trop_de_monde: 'Trop de monde',
   deja_fait: 'Reviens plus tard',
   en_vue: 'Quelqu\'un te regarde',
+  equipe_trop_pres: 'Les tiens sont trop près : éloigne-les ou renvoie-les',
   garage_plein: 'Plus de place dans ce garage',
   bien_gele: 'Ce bien est gelé par le fisc',
   bien_occupe: 'Quelqu\'un y habite',

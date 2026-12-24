@@ -7,7 +7,7 @@ import type {
 } from '../types';
 import { CITY } from './city';
 import { DISTRICT_PLAN } from './plan';
-import { isComing, ownTeam, squadList } from './spawn';
+import { isComing, isOnHisOwn, ownTeam, squadList } from './spawn';
 
 // ---------------------------------------------------------------------------
 // Zones de retour
@@ -42,18 +42,18 @@ export function currentBase(state: GameState, mission: MissionState): Base {
   return bases.find((b) => sameRect(b.homeZone, mission.exitZone)) ?? bases[0];
 }
 
-/** Mètres entre l'équipe debout et ce rectangle. */
-export function teamGap(mission: MissionState, r: CellRect): number {
+/** Mètres entre l'équipe debout et ce rectangle. `skip` : ceux qui ne comptent pas. */
+export function teamGap(mission: MissionState, r: CellRect, skip = isComing): number {
   let gap = Infinity;
-  for (const u of ownTeam(mission)) if (!isComing(u)) gap = Math.min(gap, rectDistance(u.pos, r));
+  for (const u of ownTeam(mission)) if (!skip(u)) gap = Math.min(gap, rectDistance(u.pos, r));
   return gap;
 }
 
-/** `exitZone` suit l'équipe : la zone ouverte la plus proche. Relais perdu : la suivante, sans punition. */
+/** `exitZone` suit l'équipe, sans ceux venus par téléphone : la zone ouverte la plus proche. Relais perdu : la suivante, sans punition. */
 export function stepExit(ctx: SimContext, mission: MissionState): void {
   let best: Base | null = null, gap = Infinity;
   for (const base of openBases(ctx.state)) {
-    const d = teamGap(mission, base.homeZone);
+    const d = teamGap(mission, base.homeZone, isOnHisOwn);
     // Deux zones se touchent (un bien à côté de la planque) : on garde celle d'où il est parti.
     if (d < gap || (d === gap && sameRect(base.homeZone, mission.exitZone))) { best = base; gap = d; }
   }

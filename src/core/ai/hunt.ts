@@ -3,16 +3,14 @@
  * `PHONE_OPEN` est faux.
  *
  * Ce que la police sait, et rien d'autre :
- * - téléphone suivi (`crime.traceZone`) : le réseau lui donne la zone de `nav.search`, celle que la carte montre ;
- * - sinon, ses propres regards. `nav` recentre aussi la zone quand le joueur voit un agent qui, lui, ne l'a pas vu, ou quand la recherche
- *   monte : ce centre-là, elle ne peut pas le connaître. Elle part alors du dernier endroit où un agent l'a vu, avec la taille que la
- *   zone aurait depuis. Sans aucun regard, elle cherche comme avant.
+ * la zone de `nav.search`, celle que la carte montre. Elle vient des regards des agents, et du réseau quand le téléphone est suivi
+ * (`crime.traceZone`). Éteint, la zone reste où elle était et s'élargit : la patrouille aussi. Sans aucun regard, elle cherche comme avant.
  *
- * Notes : `mission.memo.vu_x`, `vu_z`, `vu_a` = où et quand un agent a vu l'équipe pour la dernière fois ; `ratisse` d'un agent = son point.
+ * Notes : `mission.memo.vu_a` = quand un agent a vu l'équipe pour la dernière fois ; `ratisse` d'un agent = son point.
  */
-import { AI, NAV } from '../../data';
+import { AI } from '../../data';
 import { traceZone } from '../crime/phone';
-import { PHONE_OPEN, cellCenter, clamp, distance, inRect, toCell } from '../query';
+import { PHONE_OPEN, cellCenter, distance, inRect, toCell } from '../query';
 import type { Vec2 } from '../types';
 import { findPath, isWalkable } from '../world';
 import { type AiUnit, type Brain, getPoint, goTo, hold, inFire, inTown, num, setPoint } from './common';
@@ -28,8 +26,6 @@ export interface Hunt {
 }
 
 // Réglages de structure, sans clé dans `src/data`.
-/** Écart entre le centre de `nav` et le dernier regard, au-delà duquel ce centre ne vient pas d'un agent. */
-const SAME_SPOT = 6;
 /** Points tirés au plus, et combien en comparer. */
 const TRIES = 10, PICKS = 3;
 /** Téléphone suivi : un point plus loin que ça se rejoint en courant. Sinon, elle ratisse au pas. */
@@ -42,12 +38,12 @@ export function stepHunt(b: Brain): void {
   if (!PHONE_OPEN || !inTown(b)) return;
   const { memo } = b.mission;
   if (b.ctx.state.police.level === 0) {
-    if (memo.vu_a !== undefined) for (const key of ['vu_x', 'vu_z', 'vu_a']) delete memo[key];
+    delete memo.vu_a;
     return;
   }
   for (const u of b.units) {
     const seen = u.faction === 'police' && u.enemy !== 'convoyeur' ? u.ai.lastSeen : null;
-    if (seen && seen.at > known(memo.vu_a)) Object.assign(memo, { vu_x: seen.pos.x, vu_z: seen.pos.z, vu_a: seen.at });
+    if (seen && seen.at > known(memo.vu_a)) memo.vu_a = seen.at;
   }
 }
 
@@ -55,12 +51,9 @@ export function stepHunt(b: Brain): void {
 export function huntOf(b: Brain, u: AiUnit): Hunt | null {
   const { state } = b.ctx, zone = state.nav.search;
   if (!PHONE_OPEN || !zone || !inTown(b) || state.police.level === 0) return null;
-  const { memo } = b.mission, seenAt = known(memo.vu_a);
+  const seenAt = known(b.mission.memo.vu_a);
   if (seenAt === -Infinity || feudGoal(b, u)) return null;
-  const traced = traceZone(state).radius < 1, last = { x: known(memo.vu_x), z: known(memo.vu_z) };
-  if (traced || distance(last, zone.center) <= SAME_SPOT) return { center: zone.center, radius: zone.radius, traced, seenAt };
-  const S = NAV.search;
-  return { center: last, radius: clamp(S.radius + S.growPerSecond * (b.now - seenAt), 0, S.maxRadius), traced, seenAt };
+  return { center: zone.center, radius: zone.radius, traced: traceZone(state).radius < 1, seenAt };
 }
 
 /** Un point de la zone, plus souvent près du centre, et loin de ce que fouillent les autres. `fits` dit où ce point tombe vraiment. */

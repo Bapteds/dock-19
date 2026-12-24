@@ -19,6 +19,8 @@ interface Field {
   busy: Int32Array;
   /** Cases déjà lues dans cette version de la grille : `version * 2 + pleine`. */
   cell: Int32Array; version: number; key: string;
+  /** Place déjà calculée autour d'un point, dans cette version : `version * 4 + place`. */
+  space: Int32Array;
 }
 let field: Field | null = null;
 let stamp = 0;
@@ -31,7 +33,7 @@ function fieldOf(ctx: SimContext): Field {
     const f: Field = field = {
       map, w, d, cost: new Float32Array(n), fx: new Int8Array(n), fz: new Int8Array(n), g: new Float32Array(n),
       from: new Int32Array(n), open: new Int32Array(n), closed: new Int32Array(n), busy: new Int32Array(n),
-      cell: new Int32Array(map.width * map.depth), version: 0, key: '',
+      cell: new Int32Array(map.width * map.depth), space: new Int32Array(n), version: 0, key: '',
     };
     stamp = 0;
     for (let z = 0; z < d; z++) {
@@ -74,8 +76,13 @@ function full(ctx: SimContext, f: Field, x: number, z: number): boolean {
   if (f.cell[i] < base) f.cell[i] = base + (solid(ctx, x, z) ? 1 : 0);
   return f.cell[i] > base;
 }
-/** Place autour d'un point entier : 0 bouché, 1 pour une voiture, 2 pour un camion. */
+/** Place autour d'un point entier : 0 bouché, 1 pour une voiture, 2 pour un camion. Une recherche la relit une dizaine de fois par point. */
 function room(ctx: SimContext, f: Field, x: number, z: number): number {
+  const k = z * f.w + x, base = f.version * 4;
+  if (f.space[k] < base) f.space[k] = base + measure(ctx, f, x, z);
+  return f.space[k] - base;
+}
+function measure(ctx: SimContext, f: Field, x: number, z: number): number {
   if (full(ctx, f, x, z) || full(ctx, f, x - 1, z) || full(ctx, f, x, z - 1) || full(ctx, f, x - 1, z - 1)) return 0;
   for (let i = -2; i < 2; i++) if (full(ctx, f, x + i, z - 2) || full(ctx, f, x + i, z + 1) || full(ctx, f, x - 2, z + i) || full(ctx, f, x + 1, z + i)) return 1;
   return 2;

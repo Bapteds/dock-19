@@ -28,11 +28,11 @@ const word = (c: Contract, text: string): string => fill(text, { nom: c.target.n
 function autoWay(state: GameState, c: Contract): ApproachId {
   return wayOf(c) ?? (c.known.includes('routine') && !guardUnits(state, c).length ? 'discrete' : 'frontale');
 }
-/** Quelqu'un des siens a l'œil sur le joueur, ou le joueur n'est pas venu seul. */
-function isSeen(state: GameState, map: MapDef, c: Contract, me: Unit, withTarget: boolean): boolean {
+/** Le joueur n'est pas venu seul, ou quelqu'un de la cible a l'œil sur lui. null : personne. */
+function witnessed(state: GameState, map: MapDef, c: Contract, me: Unit, withTarget: boolean): RejectReason | null {
+  if (town(state)!.units.some((u) => u.faction === 'equipe' && u !== me && isActive(u) && distance(u.pos, me.pos) <= act.aloneRange)) return 'equipe_trop_pres';
   const t = targetUnit(state, c), eyes = withTarget && t && isActive(t) ? [...guardUnits(state, c), t] : guardUnits(state, c);
-  return eyes.some((u) => distance(u.pos, me.pos) <= act.watchRange && lineOfSight(state, map, u.pos, me.pos))
-    || town(state)!.units.some((u) => u.faction === 'equipe' && u !== me && isActive(u) && distance(u.pos, me.pos) <= act.aloneRange);
+  return eyes.some((u) => distance(u.pos, me.pos) <= act.watchRange && lineOfSight(state, map, u.pos, me.pos)) ? 'en_vue' : null;
 }
 
 export function stepOf(state: GameState, c: Contract): Step | null {
@@ -61,13 +61,13 @@ export function stepOf(state: GameState, c: Contract): Step | null {
   if (isTheft(c) && (way === 'discrete' || memo.mort === true)) {
     if (!c.known.includes('routine')) return null;
     return make('agir', placeOf(c, 'travail'), labels.cache, act.range, act.cacheTime,
-      () => (memo.hostile === true ? 'pas_au_calme' : isSeen(state, map, c, me!, true) ? 'en_vue' : null));
+      () => (memo.hostile === true ? 'pas_au_calme' : witnessed(state, map, c, me!, true)));
   }
   if (!alive || memo.mort === true) return null;
   return make('agir', t.pos, labels.act[goal], act.range, act.time * (way === 'indirecte' ? act.leverTimeMult : 1), () => {
     // Déjà menacé par le joueur, il n'écoute plus : le laisser se calmer.
     if (goal === 'ramener' && t.ai?.role !== 'cible') return 'pas_encore_disponible';
-    if (way === 'discrete') return !c.known.includes('routine') ? 'conditions_non_remplies' : isSeen(state, map, c, me!, false) ? 'en_vue' : null;
+    if (way === 'discrete') return !c.known.includes('routine') ? 'conditions_non_remplies' : witnessed(state, map, c, me!, false);
     return guardUnits(state, c).some((g) => distance(g.pos, t.pos) <= act.guardRange) ? 'pas_au_calme' : null;
   });
 }

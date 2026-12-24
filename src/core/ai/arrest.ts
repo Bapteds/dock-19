@@ -97,7 +97,7 @@ function trackOf(b: Brain, u: AiUnit): { pos: Vec2; at: number } | null {
   let best: { pos: Vec2; at: number } | null = null;
   for (const o of b.units) {
     const s = o.faction === 'police' ? o.ai.lastSeen : null;
-    if (!s || s.unitId !== b.boss!.id || (o !== u && o.ai.mode !== 'combat' && !isArresting(o))) continue;
+    if (!s || s.unitId !== b.boss?.id || (o !== u && o.ai.mode !== 'combat' && !isArresting(o))) continue;
     if (b.now - s.at <= AI.police.loseTrackAfter && (!best || s.at > best.at)) best = s;
   }
   return best;
@@ -290,7 +290,8 @@ function contactSpot(b: Brain, u: AiUnit, at: Vec2): Vec2 {
 
 /** Une réflexion de l'agent, à pied. */
 export function thinkArrest(b: Brain, u: AiUnit): void {
-  const boss = b.boss!;
+  const { boss } = b;
+  if (!boss) { release(u); hold(b, u); return; }
   const track = trackOf(b, u);
   if (b.ctx.state.player.status.kind !== 'libre') {
     hold(b, u);

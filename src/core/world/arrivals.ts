@@ -2,14 +2,16 @@
  * Téléphone. Mettre dans la ville quelqu'un qui vient, et l'en retirer. Propriétaire : dev-monde. `phone/trips.ts` le conduit.
  *
  * Un homme part de la même base que « Appeler un homme » et suit les mêmes règles. En route, `unit.memo.venue` est vrai : `ai/squad.ts`
- * ne le dirige pas, il ne compte ni pour la zone de retour, ni pour le droit de rentrer. Rien ne se passe si `PHONE_OPEN` est faux.
+ * ne le dirige pas, il ne compte ni pour la zone de retour, ni pour le droit de rentrer. Arrivé, `unit.memo.appele` reste vrai : il suit
+ * le joueur, mais rentrer ne l'attend toujours pas, et l'ordre « repli » le fait rentrer pour de bon (`ai/squad.ts`). Rien ne se passe si
+ * `PHONE_OPEN` est faux.
  */
 import { ACTIONS } from '../../data';
 import { PHONE_OPEN, inRect, isActive, vehicleById } from '../query';
 import { storeVehicle, takeVehicle } from '../traffic';
-import type { EntityId, GameState, MissionState, RejectReason, SimContext, Unit, Vec2 } from '../types';
+import { PLAYER_ID, type EntityId, type GameState, type MissionState, type RejectReason, type SimContext, type Unit, type Vec2 } from '../types';
 import { checkSortieCommand } from './sortie';
-import { isComing, spawnTeam } from './spawn';
+import { isOnHisOwn, spawnTeam } from './spawn';
 import { foldScenes } from './scenes';
 import { findMeeting } from './spots';
 import { currentBase, openBases, teamGap, type Base } from './turf';
@@ -59,15 +61,16 @@ export function endArrival(ctx: SimContext, unitIds: readonly EntityId[], how: '
     if (units.some((u) => !zones.some((z) => inRect(u.pos, z)))) return false;
     for (const u of units) goHome(ctx, u);
   }
-  for (const u of units) delete u.memo.venue;
+  for (const u of units) { delete u.memo.venue; u.memo.appele = true; }
   return true;
 }
-/** La sortie finit : ceux qui étaient encore en route rentrent aussi, sans perdre leur voiture. Pour `sortie.endSortie`. */
+/** La sortie finit : ceux qu'il a appelés rentrent aussi, où qu'ils soient, sans perdre leur voiture. Pour `sortie.endSortie`. */
 export function recallArrivals(ctx: SimContext, mission: MissionState): void {
   if (!PHONE_OPEN) return;
   foldScenes(ctx);
+  const chief = mission.units.find((u) => u.manId === PLAYER_ID);
   for (const u of mission.units) {
-    if (!isComing(u) || !isActive(u)) continue;
+    if (!isOnHisOwn(u) || !isActive(u) || u.vehicleId !== null && u.vehicleId === chief?.vehicleId) continue;
     // Un visiteur s'en va dans sa propre voiture : elle n'entre pas au garage du joueur.
     if (u.manId === null) vanish(ctx, u); else goHome(ctx, u);
     delete u.memo.venue;

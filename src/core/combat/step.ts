@@ -51,7 +51,8 @@ function stepVision(ctx: SimContext, m: MissionState): void {
     if (u.life === 'parti' || (u.life !== 'actif' && u.visible) || !thinks(ctx, u)) continue;
     u.visible = false;
     for (const o of m.units) {
-      if (o.faction === 'equipe' && o.life === 'actif' && distance(o.pos, u.pos) <= COMBAT.vision.range
+      // Le personnage à terre voit encore : ceux qui l'ont mis là ne s'effacent pas devant lui.
+      if (o.faction === 'equipe' && (o.life === 'actif' || (o.manId === PLAYER_ID && o.life === 'a_terre')) && distance(o.pos, u.pos) <= COMBAT.vision.range
         && lineOfSight(ctx.state, ctx.map, o.pos, u.pos)) {
         u.visible = true;
         break;

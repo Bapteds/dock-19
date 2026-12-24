@@ -663,8 +663,8 @@ export type V3RejectReason =
   | 'trop_de_missions' | 'trop_de_monde'
   /** Maison vidée récemment ; receleur qui a assez acheté aujourd'hui. */
   | 'deja_fait'
-  /** Quelqu'un regarde. */
-  | 'en_vue'
+  /** Quelqu'un regarde ; ce sont ses propres hommes qui sont trop près. */
+  | 'en_vue' | 'equipe_trop_pres'
   | 'garage_plein' | 'bien_gele' | 'bien_occupe';
 
 // ---------------------------------------------------------------------------

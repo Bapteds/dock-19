@@ -209,7 +209,7 @@ function Fallen() {
     <div class="perso-terre" role="alert">
       <h2>{fallOf(store.api.getState()!)?.what ?? 'Tu es à terre'}</h2>
       {helped && u.downTimeLeft !== null && <b class="chiffre">{clock(u.downTimeLeft)}</b>}
-      <p>{helped ? <>Un de tes hommes te relève dès que c'est calme. <kbd>{keyLabel('pause')}</kbd> pour en envoyer un</> : 'Personne pour te relever : tu te réveilleras à l\'hôpital'}</p>
+      <p>{helped ? <>Un de tes hommes te relève dès que c'est calme. <kbd>{keyLabel('pause')}</kbd> pour en envoyer un</> : 'Personne pour te relever : ce sera l\'hôpital, ou la prison si la police est là'}</p>
     </div>
   );
 }

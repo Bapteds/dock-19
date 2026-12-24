@@ -73,7 +73,8 @@ export function stepAi(ctx: SimContext): void {
   }
 
   stepHunt(b);
-  if (boss) stepArrest(b, (u, delay) => alarm(b, u, delay));
+  // Même sans lui, mort ou parti : ceux qui venaient le prendre le lâchent.
+  stepArrest(b, (u, delay) => alarm(b, u, delay));
 
   // Les plus en retard d'abord : personne n'est oublié quand le budget du pas est atteint.
   const ready = b.units.filter((u) => u.ai.nextThinkTick <= time.tick)

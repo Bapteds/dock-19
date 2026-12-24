@@ -2,6 +2,7 @@
  * Souris et clavier. La souris n'est écoutée que sur le canvas : un clic sur un panneau n'arrive jamais ici.
  * Personnage en ville et jeu lancé : tout passe par `direct.ts`. Sinon, les ordres : ce fichier.
  */
+import { BAG_TITLE } from './bag';
 import type { Frame, PickResult } from '../app/api';
 import { PHONE_OPEN, V4_OPEN, toCell } from '../core/query';
 import { openAffairs } from './affairs';
@@ -205,6 +206,8 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
     if (!inGame()) return;
     // En premier : Échap range le téléphone avant toute autre fenêtre, et ses flèches ne font pas marcher le personnage.
     if (PHONE_OPEN && phase() !== 'bilan' && phoneKey(e)) { e.preventDefault(); return; }
+    // La touche qui ouvre le sac le referme aussi, comme pour le téléphone et la carte.
+    if (store.local.modals.at(-1)?.title === BAG_TITLE && actionFor(e) === 'sac' && !e.repeat) { store.closeModal(); return; }
     if (store.local.modals.length || phase() === 'bilan') return;
     const focus = document.activeElement;
     if (focus instanceof HTMLInputElement) return;

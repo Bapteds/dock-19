@@ -57,9 +57,13 @@ export function handlePhone(e: GameEvent, state: GameState): void {
       if (e.what === 'perdue') store.announce(contact.gone === 'mort' ? `${nom} est mort en route` : `${nom} est à terre`, contact.gone === 'mort' ? '' : 'Il venait. Sa position est dans tes messages', 'gang', 3);
       return;
     }
+    case 'phone_deal_changed':
+      if (e.what === 'piege') store.toast('C\'était un piège : personne ne vend rien ici', 'mauvais');
+      return;
     case 'phone_victim':
       if (e.what === 'pris') store.toast('Téléphone pris. Ses proches peuvent appeler : tu réponds, ou tu le jettes dans Réglages', 'info');
       else if (e.what === 'doute') store.toast('Son proche n\'y croit plus : il prévient la police', 'mauvais');
+      else if (e.what === 'perdu') store.toast('Le corps a été trouvé : le téléphone de la victime ne sert plus à rien, tu t\'en débarrasses', 'info');
       return;
     case 'phone_bought':
       store.toast(e.model === 'jetable' ? 'Téléphone jetable acheté' : 'Nouveau téléphone, nouveau numéro', 'bon');

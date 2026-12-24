@@ -15,6 +15,8 @@ import { findPath, freeSpot, lineOfSight } from './geometry';
 export const isGuest = (u: Unit): boolean => u.faction === 'equipe' && u.manId === null;
 /** Téléphone. Homme du clan encore en route vers le joueur : voir `arrivals.ts`. */
 export const isComing = (u: Unit): boolean => u.memo.venue !== undefined;
+/** Venu par téléphone (`memo.appele`), il se débrouille : rentrer ne l'attend pas. Sauf s'il porte quelqu'un, ou si on le porte. */
+export const isOnHisOwn = (u: Unit): boolean => isComing(u) || (u.memo.appele === true && u.carrying === null && u.carriedBy === null);
 /** Équipe de la sortie encore debout. */
 export const ownTeam = (mission: MissionState): Unit[] => mission.units.filter((u) => u.faction === 'equipe' && isActive(u) && !isGuest(u));
 

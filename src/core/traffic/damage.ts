@@ -118,6 +118,10 @@ function dodges(ctx: SimContext, id: EntityId, v: Vehicle): boolean {
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296 < R.civilianDodgeChance;
 }
 
+/** Téléphone. Un ami, un livreur ou un homme en chemin traverse la ville en courant : la circulation ne le tue pas par hasard. Le joueur et les gangs, si. */
+const isExpected = (u: Unit, driver: Unit | null): boolean =>
+  (u.memo.visite !== undefined || u.memo.venue !== undefined) && driver?.faction !== 'equipe' && driver?.faction !== 'gang';
+
 /** Au pas, devant le capot : on s'écarte, sans mal. */
 export function nudge(ctx: SimContext, v: Vehicle): void {
   const { w, l } = shapeOf(v.model), step = NUDGE * ctx.dt;
@@ -151,9 +155,9 @@ export function runOver(ctx: SimContext, v: Vehicle): void {
   for (const u of [...m.units]) {
     if (!isActive(u) || u.vehicleId !== null || Math.abs(u.pos.x - v.pos.x) > l || Math.abs(u.pos.z - v.pos.z) > l || !inFront(u.pos)) continue;
     const side = Math.sign(toLocal(v, u.pos).side) || 1;
-    const friend = (driver?.faction === u.faction && u.faction !== 'gang') || gaveUp(ctx, u);
+    const friend = (driver?.faction === u.faction && u.faction !== 'gang') || gaveUp(ctx, u) || isExpected(u, driver);
     const fresh = u.memo.roueDe !== v.id || ctx.state.time.now - Number(u.memo.roueA) > 2;
-    // Les siens s'écartent toujours, et on épargne le personnage qui se rend.
+    // Les siens s'écartent toujours, et on épargne le personnage qui se rend, comme ceux que le joueur attend.
     if (friend || (u.faction === 'civil' && fresh && dodges(ctx, u.id, v))) {
       shove(ctx, u, Math.cos(v.heading) * side * 0.5, -Math.sin(v.heading) * side * 0.5);
       continue;

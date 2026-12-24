@@ -45,8 +45,14 @@ export function throwVictim({ state: { phone } }: SimContext, id: EntityId): voi
   phone.incidents = phone.incidents.filter((i) => !waiting.includes(i.id));
   for (const m of Object.values(phone.messages).flat()) if (m.incidentId !== null && waiting.includes(m.incidentId)) m.replies = [];
 }
-/** Affaire découverte ou finie : ce téléphone ne sert plus à rien. */
-export function stepVictims({ state }: SimContext): void {
+/** Affaire découverte ou finie : ce téléphone ne sert plus à rien, et cela se dit. */
+export function stepVictims(ctx: SimContext): void {
+  const { state } = ctx;
   if (!state.phone.victims.length || state.time.tick % 100) return;
-  state.phone.victims = state.phone.victims.filter((v) => { const file = state.crime.cases.find((c) => c.id === v.caseId); return file && file.discovery.stage !== 'trouve' && file.status !== 'classe' && file.status !== 'juge'; });
+  for (const { id, caseId } of [...state.phone.victims]) {
+    const file = state.crime.cases.find((c) => c.id === caseId);
+    if ((file && file.discovery.stage !== 'trouve' && file.status !== 'classe' && file.status !== 'juge') || checkThrowVictim(state, id) === 'ligne_occupee') continue;
+    throwVictim(ctx, id);
+    ctx.emit({ type: 'phone_victim', victimPhoneId: id, what: 'perdu' });
+  }
 }

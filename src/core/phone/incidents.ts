@@ -4,7 +4,7 @@
  * Refuser et ignorer ont toujours une suite : une relation, une rue, un indice, ou la scène qui continue sans lui.
  * Textes : `evenement/<genre>/<appel|manque|réponse|refuse|ignore|reussite|echec>`, étiquettes `choix/ev/<genre>/<réponse>`.
  */
-import { PHONE, VEHICLES } from '../../data';
+import { CONTRACTS, CRIME, PHONE, VEHICLES } from '../../data';
 import { checkRemoteCommand, forecast } from '../combat';
 import { addClue, checkCrimeCommand } from '../crime';
 import { checkContractCommand } from '../contracts';
@@ -74,6 +74,8 @@ const wary = (state: GameState): { file: CaseFile; clueId: number; personId: str
   }
   return null;
 };
+/** Ce que coûte chaque réponse à une vengeance : dit avant de choisir. */
+const ASKED = CONTRACTS.vengeance.answers;
 const caseAction = (state: GameState, i: Incident, action: 'payer' | 'intimider'): SystemCommand =>
   ({ type: 'case_action', caseId: Number(i.memo.caseId), clueId: Number(i.memo.clueId), action, gang: null });
 const threat = (state: GameState) => state.contracts.vengeances.find((v) => v.stage === 'avertissement' && typeof v.memo.reglee !== 'string') ?? null;
@@ -224,13 +226,13 @@ const KINDS: Record<IncidentId, Kind> = {
   },
   menace_anonyme: {
     answers: [...VENGEANCE_ANSWERS, 'non'],
-    find: (state) => { const v = threat(state); return v && { ref: { type: 'inconnu', key: `menace_${v.id}` }, memo: { vengeanceId: v.id }, params: { nom: v.name } }; },
+    find: (state) => { const v = threat(state); return v && { ref: { type: 'inconnu', key: `menace_${v.id}` }, memo: { vengeanceId: v.id }, params: { nom: v.name, prix: ASKED.payer.cost, garde: ASKED.proteger.cost, depart: ASKED.eloigner.cost } }; },
     command: (_state, i, answer) => ({ type: 'answer_vengeance', vengeanceId: Number(i.memo.vengeanceId), answer: answer as (typeof VENGEANCE_ANSWERS)[number] }),
     accept: () => 'reussite',
   },
   temoin_hesitant: {
     answers: ['payer', 'intimider', 'non'],
-    find: (state) => { const w = wary(state); return w && { ref: { type: 'habitant', personId: w.personId }, memo: { caseId: w.file.id, clueId: w.clueId }, params: { rue: streetName(w.file.streetId) } }; },
+    find: (state) => { const w = wary(state); return w && { ref: { type: 'habitant', personId: w.personId }, memo: { caseId: w.file.id, clueId: w.clueId }, params: { rue: streetName(w.file.streetId), prix: CRIME.actions.payer.cost } }; },
     command: (state, i, answer) => caseAction(state, i, answer as 'payer' | 'intimider'),
     accept: () => 'reussite',
     // Il parle. S'il sait vraiment qui c'était, `crime` relie son témoignage au joueur.

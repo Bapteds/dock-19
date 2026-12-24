@@ -139,7 +139,7 @@ function Found() {
   const room = bagRoom(s), now = proposal(s)?.id;
   return (
     <ul class="trouvailles" aria-label="Dans le meuble">
-      <header><span>Sac <kbd>{keyLabel('sac')}</kbd></span><span>{room} sur {placesText(bagSize(s))}</span></header>
+      <header><span>Sac <kbd>{keyLabel('sac')}</kbd></span><span>{room > 0 ? `${placesText(room)} libre${room > 1 ? 's' : ''}` : 'plein'}</span></header>
       {ranked(s, box.goods).map((g) => {
         const { name, size } = GOODS[g.kind];
         return <li key={g.id} class={`${now === `prendre:${g.id}` ? 'vise' : ''} ${size > room ? 'trop' : ''}`}><b>{name}</b><span>{placesText(size)}</span><b class="chiffre">{money(g.value)}</b></li>;

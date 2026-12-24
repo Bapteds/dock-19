@@ -339,3 +339,18 @@ Règle : si personne ne t'a vu commettre un crime, la police ne sait pas que c'e
 - **Visiteurs du téléphone** : amis, livreurs et acheteurs ne témoignent jamais contre le joueur.
 - **Menacer un habitant** : 1 à 2 s de surprise avant qu'il réagisse. Visé, il se fige ou non selon son caractère. E propose alors les demandes avant la fouille.
 - **Garage** : deux voitures dans la planque, deux dans l'allée, la cinquième n'est pas dessinée. Les biens « garage » n'ont pas d'intérieur : leurs voitures sont autour. Une voiture rangée ne se traverse pas.
+
+## Téléphone, vague 4
+- **Ouvert** : `PHONE_OPEN` à vrai. `/?tel` est accepté et ne change rien.
+- **Un homme appelé ne bloque plus rien** : on rentre sans lui, on le renvoie au téléphone ou par l'ordre « repli ». S'il gêne un contrat discret, la raison le dit (`equipe_trop_pres`).
+- **Patrouilles** : après un recentrage, elles fouillent la zone affichée à l'écran.
+- **Circulation** : un piéton de l'équipe ou un visiteur placé devant une voiture n'est plus renversé sans raison. La mort d'un visiteur sur 54 n'a jamais été reproduite, environ 500 trajets : la cause reste inconnue.
+- **Fourgon de la villa 19** : non corrigé. Interdire tout chevauchement ferme 18 cases et bouche une porte.
+- **Pointes de calcul** : mettre une scène d'appel en place coûte 0,3 à 0,6 ms, rien à borner. Les vraies pointes venaient du trajet d'une voiture qu'on conduit à travers la ville (`traffic/plan.ts`) : la place autour d'un point y était recalculée une dizaine de fois. Gardée en mémoire, même résultat : 39 ms au pire avant, 20 après.
+- **Touche E et voitures** : si une voiture vient de prendre la touche depuis moins d'un tiers de seconde, E fait encore l'action lue juste avant. Devant une maison à observer, voler la voiture garée passe en T.
+- **Rencontrer un ami, conclure un rendez-vous** passent devant le comptoir et la porte d'à côté.
+- **Prix dits avant de choisir** dans les réponses aux événements : témoin, menace, proches.
+- **Vente** : sans receleur connu, la planque et l'appareil photo disent d'aller en voir un. Le vendeur se tenait à 3,4 m pour une portée de 3 m : portée à 4,5 m.
+- **Piège** : il s'annonce maintenant à l'écran. Celui de la police donne 32 de recherche au lieu du minimum : avant, elle retombait à zéro avant l'arrivée de la patrouille.
+- **À terre**, le joueur voit encore autour de lui : les policiers ne disparaissent plus de l'écran.
+- La liste complète des défauts connus est dans `docs/BUGS.md`.

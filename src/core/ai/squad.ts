@@ -18,7 +18,7 @@ import {
   type Vec2, type Vehicle,
 } from '../types';
 import { bodyDistance, pullOut } from '../traffic';
-import { coverAgainst, findCover, isGuest, isWalkable, lineOfSight } from '../world';
+import { coverAgainst, endArrival, findCover, isGuest, isWalkable, lineOfSight } from '../world';
 import { surrendered } from './arrest';
 
 // Réglages de structure, sans clé dans `src/data`.
@@ -359,8 +359,11 @@ function fallBack(t: Team, u: Unit): void {
   // Dans une voiture qui roule, il rentre avec elle.
   if (car && Math.abs(car.speed) > TRAFFIC.drive.exitMaxSpeed) return;
   if (inRect(u.pos, zone)) {
-    if (car) { if (!inRect(t.boss.pos, zone)) ask(ctx, u, { type: 'descendre' }); }
-    else if (!fightNear(t, u, u.pos) && u.order?.type === 'couvrir') ask(ctx, u, { type: 'attendre' });
+    if (car) { if (!inRect(t.boss.pos, zone)) ask(ctx, u, { type: 'descendre' }); return; }
+    if (fightNear(t, u, u.pos)) return;
+    // Téléphone : on n'a plus besoin de lui. Il rentre pour de bon, au lieu d'attendre devant la porte.
+    if (u.memo.appele === true && u.carrying === null && endArrival(ctx, [u.id], 'rentre')) return;
+    if (u.order?.type === 'couvrir') ask(ctx, u, { type: 'attendre' });
     return;
   }
   if (u.order?.type === 'fuir') {

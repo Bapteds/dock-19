@@ -38,7 +38,7 @@
   },
   "deals": {
     "max": 3, "delay": {"rendezvous": [40, 80], "livraison": [60, 120], "atelier": [45, 90]},
-    "wait": 180, "range": 3, "trapChance": 0.08, "relationLost": 6,
+    "wait": 180, "range": 4.5, "trapChance": 0.08, "relationLost": 6,
     "trapOnline": 2, "trapRare": 3, "trapMax": 0.6, "trapTapped": 0.25, "trapPolice": 0.35, "trapPoliceOnline": 0.5, "trapRange": 14, "leadTime": 40, "lateMax": 45
   },
   "care": {"cost": 250, "timeMult": 0.5},
@@ -59,7 +59,7 @@
     "sight": 45, "apart": 14, "vanishAfter": 2, "walkMax": 130, "orphan": 10, "visitMax": 600, "helpTime": 240, "helpLost": 80,
     "meet": [25, 95], "police": 35, "gangGap": 14, "scene": [48, 115], "stageRange": 115, "notice": 14, "chase": 40, "lost": 65, "lostTime": 20,
     "thugs": 2, "thugsMore": 3, "hideRange": 14, "hurt": 0.3, "meetRange": 3.5, "aloneRange": 25, "copsRange": 7,
-    "trapTime": 90, "trapPatrol": 6, "trapFrom": [24, 60], "radioLag": 20, "radioKeep": 180, "radioMax": 5
+    "trapTime": 90, "trapPatrol": 6, "trapHeat": 32, "trapFrom": [24, 60], "radioLag": 20, "radioKeep": 180, "radioMax": 5
   },
   "photo": {"maison": 12, "personne": 14, "voiture": 10, "scene": 12, "cible": 30},
   "npc": {

@@ -94,10 +94,10 @@ export function openV4(open = true): void {
   V4_OPEN = open;
 }
 /**
- * Téléphone. Faux tant qu'il n'est pas fini : aucune étape, commande refusée (`verrouille`), touche sans effet, rien à l'écran, aucun
- * tirage. `/?tel` l'ouvre dans le navigateur (`src/main.ts`), `openPhone()` dans les outils.
+ * Téléphone. Ouvert depuis la fin de sa vague 4 : `/?tel` ne change plus rien. À faux (`openPhone(false)`, pour les outils) : aucune étape,
+ * commande refusée (`verrouille`), touche sans effet, rien à l'écran, aucun tirage.
  */
-export let PHONE_OPEN = false;
+export let PHONE_OPEN = true;
 export function openPhone(open = true): void {
   PHONE_OPEN = open;
 }

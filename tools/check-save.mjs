@@ -249,6 +249,7 @@ await part('téléphone', async () => {
   { const s = createNewGame(73), sim = createSim(s); run(sim, 20); send(sim, { type: 'phone_out', out: true }); fillPhone(s, 'Un voisin a entendu du bruit.'); const b = await trip('en ligne à la planque', s); if (b) same('en ligne à la planque', s, b, 1200); }
   openPhone(false);
   { const [s, sim] = outing(72), no = send(sim, { type: 'phone_out', out: true }); ok(no.join() === 'phone_out verrouille' && !s.phone.out, 'fermé : refusé, sans effet', no.join()); }
+  openPhone();
   openV4(false);
 });
 await part('ville selon l\'heure', async () => {

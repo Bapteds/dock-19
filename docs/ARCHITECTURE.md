@@ -167,7 +167,7 @@ acte -> crime.stepCrime ouvre un CaseFile (cache) -> étapes de découverte -> s
 ## Téléphone
 Règles : `docs/GDD-TELEPHONE.md`. Travail par agent : `docs/TELEPHONE-CONSIGNES.md`, « Vagues ». Types : `src/core/types-phone.ts`, importés depuis `types.ts`. Commandes et événements commencent par `phone_`.
 
-`PHONE_OPEN` (`query.ts`) vaut `false` tant que le téléphone n'est pas fini. `/?tel` l'ouvre dans le navigateur (`src/main.ts`), `openPhone()` dans les outils. Fermé : aucune étape, commandes refusées (`verrouille`), touche P sans effet, rien à l'écran. Tout effet ajouté dans un ancien fichier reste derrière lui, et ne tire rien dans `ctx.rng`.
+`PHONE_OPEN` (`query.ts`) vaut `true` depuis la vague 4. `/?tel` reste accepté, sans effet. `openPhone(false)` le ferme dans les outils : aucune étape, commandes refusées (`verrouille`), touche P sans effet, rien à l'écran. Une partie d'avant reçoit un téléphone et ses contacts au chargement (`save/migrations.ts`).
 
 ### Flux
 ```
@@ -178,6 +178,9 @@ stepPhone, après stepEconomy : lit tous les événements du pas -> state.phone,
 - **Aucun droit en plus.** Un `CallChoice` d'effet `commande` porte la commande d'un autre système. `sim` la contrôle avec `checkCommand`, puis la joue comme si son écran l'avait envoyée. Une commande réservée à la planque reste donc refusée en ville.
 - **Rendez-vous.** Quand un système exige d'être sur place, un `Deal` porte ses termes. `deals.dealCommand` dit quelle commande il vaut, `checkDeal` et `settleDeal` la passent au système avec le comptoir venu à lui : `applyFinanceCommand(ctx, commande, comptoir)`, `applyPropertyCommand(ctx, commande, true)`. Seule la condition « être devant » tombe. Prix, verrou, horaires, plafond du jour et bourse sont ceux du système, recontrôlés à l'instant de l'échange ; `Deal.quote` n'est qu'une annonce.
 - **Venues.** `world.startArrival` met l'homme dans la ville depuis la même base que `call_men`, à pied ou dans une voiture du garage. Tant que `unit.memo.venue` est posé, `ai/squad.ts` ne le dirige pas et il ne compte ni pour la zone de retour, ni pour le droit de rentrer : `phone/trips.ts` le conduit avec `combat.giveOrder`. `world.endArrival` rend la main à `ai`, ou le fait rentrer. Sa place sur la carte est la sienne (`phone.tripPos`). Fin de sortie : `recallArrivals` les ramène, voiture comprise.
+- **Après la venue.** `unit.memo.appele` reste sur l'homme : il suit le joueur, mais rentrer ne l'attend pas (`spawn.isOnHisOwn`). On le renvoie au téléphone (« Rentre te planquer ») ou par l'ordre « repli ».
+- **Téléphone d'une victime.** Son affaire découverte ou classée, il est jeté et `phone_victim` `perdu` le dit, dès que la ligne est libre.
+- **Piège.** `scenes.springTrap` : un gang entre et charge, ou la police reçoit `trapHeat` de recherche. L'interface dit « C'était un piège » sur `phone_deal_changed` `piege`.
 - **Contacts.** `Contact.id` = `contactIdOf(ref)`, un texte stable. Nom, lieu et état se lisent chez leur propriétaire. `phone.relationOf` : loyauté pour un homme, opinion pour un habitant, relation du commanditaire pour un client, `Contact.relation` pour les autres. Un homme mort ou parti garde sa fiche et sa conversation (`gone`).
 - **Textes.** L'état garde un `TextRef` (clé, variante tirée une fois, paramètres). `phone.phoneText` rend la phrase de `src/data/phone-texts.json`.
 - **En main.** `player.intentOf(state)` retire course, visée et attaque, `playerSpeed(state, …)` ralentit : la simulation et l'affichage prévu lisent les mêmes. `stepOut` le range sur un coup, une arrestation, une chute, un ordre qui demande ses mains.

@@ -39,7 +39,7 @@ const DEFAULTS = {
   hurt: 0.3,
   meetRange: 3.5, aloneRange: 25, copsRange: 7,
   /** Piège : durée de la charge, délai de la patrouille, distances d'arrivée. */
-  trapTime: 90, trapPatrol: 6, trapFrom: [24, 60],
+  trapTime: 90, trapPatrol: 6, trapHeat: 32, trapFrom: [24, 60],
   /** Radio : retard, durée d'une ligne, nombre de lignes. */
   radioLag: 20, radioKeep: 180, radioMax: 5,
 };

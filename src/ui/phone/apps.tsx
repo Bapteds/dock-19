@@ -151,12 +151,12 @@ export function Camera({ s }: { s: GameState }) {
     </>
   );
 }
-/** Une photo, et à qui l'envoyer : les receleurs d'abord s'il s'agit d'un objet. */
+/** Une photo, et à qui l'envoyer : aux receleurs seulement s'il s'agit d'un objet, les autres n'en donnent pas de prix. */
 export function PhotoPage({ s, photoId }: { s: GameState; photoId: number }) {
   const p: Photo | undefined = s.phone.photos.find((x) => x.id === photoId);
   if (!p) return <p class="tel-vide">Cette photo n'existe plus.</p>;
-  const sells = p.subject.type === 'objet', people = reachable(s, (c) => c.kind !== 'inconnu' && c.kind !== 'rival' && c.kind !== 'hopital' && c.kind !== 'boutique' && c.kind !== 'concessionnaire')
-    .sort((a, b) => (sells ? Number(b.kind === 'receleur') - Number(a.kind === 'receleur') : 0) || Number(b.favorite) - Number(a.favorite) || Number(b.kind === 'ami') - Number(a.kind === 'ami')).slice(0, 12);
+  const sells = p.subject.type === 'objet', people = reachable(s, (c) => (sells ? c.kind === 'receleur' : c.kind !== 'inconnu' && c.kind !== 'rival' && c.kind !== 'hopital' && c.kind !== 'boutique' && c.kind !== 'concessionnaire'))
+    .sort((a, b) => Number(b.favorite) - Number(a.favorite) || Number(b.kind === 'ami') - Number(a.kind === 'ami')).slice(0, 12);
   return (
     <>
       <Head title="Photo"><Key class="tel-rond calme" label="Effacer la photo" onClick={() => { send({ type: 'phone_erase', what: { type: 'photo', photoId } }); back(s); }}><Bin /></Key></Head>
@@ -165,6 +165,7 @@ export function PhotoPage({ s, photoId }: { s: GameState; photoId: number }) {
         <p class="tel-note">{p.streetId ? `${STREETS[p.streetId].name}, ` : ''}{day(p.at)}</p>
         {p.compromising && <p class="tel-note preuve">Une preuve si on t'arrête. L'effacer suffit.</p>}
         <h3>{sells ? 'Demander un prix à' : 'Envoyer à'}</h3>
+        {sells && !people.length && <p class="tel-note">Aucun receleur dans tes contacts. Passe en voir un : tu auras son numéro.</p>}
         <ul class="tel-liste">{people.map((c, i) => <li key={c.id}><Key class="tel-ligne" premier={i === 0} onClick={() => { send({ type: 'phone_send_photo', contactId: c.id, photoId }); open({ id: 'fil', contactId: c.id }); }}><Face state={s} contact={c} /><span><b>{nameOf(s, c)}</b><small>{roleOf(c)}</small></span></Key></li>)}</ul>
       </div>
     </>

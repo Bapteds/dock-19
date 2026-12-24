@@ -33,13 +33,27 @@ export const spotted = (m: MissionState, word = 'Repéré'): string => word + (h
 let offer: { state: GameState; tick: number; rev: number; list: Offer[]; value: Offer | null } | null = null;
 /** Choisie avec la touche « action suivante ». Oubliée dès qu'elle n'est plus proposée. */
 let picked: string | null = null;
+/** Ce que la touche disait juste avant, et depuis quand elle dit autre chose. */
+let before: { id: string | null; at: number } = { id: null, at: 0 };
+/** Millisecondes pour lire un choix qui vient de changer. Un appui plus rapide visait le précédent. */
+const REACTION = 350;
 function look(state: GameState): NonNullable<typeof offer> | null {
   const unit = hero(state);
   if (!unit || !isActive(unit) || unit.vehicleId !== null) { picked = null; return (offer = null); }
   if (offer?.state === state && offer.tick === state.time.tick && offer.rev === store.rev) return offer;
   const list = offers(state, unit), chosen = list.find((i) => i.id === picked);
   if (!chosen) picked = null;
-  return (offer = { state, tick: state.time.tick, rev: store.rev, list, value: chosen ?? mainOffer(list, offer?.value?.id ?? null) });
+  const last = offer?.value?.id ?? null, value = chosen ?? mainOffer(list, last);
+  if (value?.id !== last) before = { id: chosen ? null : last, at: performance.now() };
+  return (offer = { state, tick: state.time.tick, rev: store.rev, list, value });
+}
+/** Ce que le joueur a voulu : ce qu'il lisait, si une voiture vient de passer sous son doigt. Tout autre choix prend la touche aussitôt. */
+function meant(state: GameState): Offer | null {
+  const found = look(state);
+  if (!found) return null;
+  const c = found.value?.command, car = c?.type === 'order' && c.order.type === 'monter';
+  const read = car && performance.now() - before.at < REACTION ? found.list.find((o) => o.id === before.id && o.reason === null) : null;
+  return read ?? found.value;
 }
 /** Ce que fera la touche « Agir » : exactement ce qui est affiché. null : rien, ou seulement ce qui se choisit d'abord. */
 export const proposal = (state: GameState): Offer | null => look(state)?.value ?? null;
@@ -181,7 +195,7 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
     const { active } = state.homes;
     if (active?.lock) { attempt(state, { type: 'lock_try' }); return; }
     if (active?.task?.unitId === unit.id) { attempt(state, { type: 'stop_task' }); return; }
-    const found = proposal(state);
+    const found = meant(state);
     if (!found) return;
     if (found.reason) { refuse(found.note ?? REASONS[found.reason]); return; }
     store.sound('clic');

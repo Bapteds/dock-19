@@ -10,6 +10,8 @@
 [data-telephone] .coin { right: calc(var(--bord) + var(--telephone) + .75rem); }
 /* `--poche` : la hauteur du bouton et de ce qui s'affiche au-dessus, mesurée par `Pocket`. */
 [data-poche] .coin { bottom: calc(var(--bord) + var(--poche, 4rem) + .6rem); }
+/* Plus de téléphone : le bouton d'achat, à la même place, n'est pas mesuré. */
+:root:not([data-poche]) #ui:has(.poche) .coin { bottom: calc(var(--bord) + 4.6rem); }
 /* En pause, téléphone sorti : la barre d'ordres se centre entre la mini-carte et lui, sur deux rangs s'il le faut ; les alertes passent au-dessus. */
 [data-telephone] .ordres { --place: calc(100vw - var(--mini) - var(--telephone) - 2 * var(--bord)); left: calc(var(--bord) + var(--mini) + var(--place) / 2); max-width: calc(var(--place) - 1.2rem); }
 [data-telephone] .ordres-barre { flex-wrap: wrap; justify-content: center; }

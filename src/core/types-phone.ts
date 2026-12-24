@@ -590,4 +590,5 @@ export type PhoneEvent =
   | { type: 'phone_lost'; model: PhoneModel; cause: 'jete' | 'saisi'; compromising: number }
   | { type: 'phone_bought'; model: PhoneModel; price: number }
   | { type: 'phone_unlocked'; app: AppId }
-  | { type: 'phone_victim'; victimPhoneId: EntityId; what: 'pris' | 'sonne' | 'repondu' | 'doute' };
+  /** `perdu` : la police a trouvé le corps, ou l'affaire est finie. Il ne sert plus à rien, le joueur s'en débarrasse. */
+  | { type: 'phone_victim'; victimPhoneId: EntityId; what: 'pris' | 'sonne' | 'repondu' | 'doute' | 'perdu' };

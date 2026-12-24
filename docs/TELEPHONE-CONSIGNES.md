@@ -109,3 +109,10 @@ Fini quand : un téléphone allumé resserre la zone pendant une forte recherche
 
 #### equilibrage
 Fichiers : valeurs de `src/data/phone.json`, jamais les clés. Vérifier par des parties simulées : rythme des événements et des messages, usure avant écoute, jetable rentable mais pas toujours, livraison jamais meilleure en tout que le comptoir.
+
+### Vague 3 : règles de la vague
+- Baptiste peut jouer pendant la vague avec la version construite de `dist/` : personne ne lance `npm run build` ni `npm run check`, et personne n'écrit dans `dist/`. Ne pas toucher au port 5173.
+- `src/data/phone.json` et `phone-texts.json` : `dev-telephone` seul ajoute ou renomme des clés. Un autre agent qui a besoin d'une clé la lit avec un repli dans son code et la demande dans son rapport. `equilibrage` change des valeurs, jamais des clés, et seulement après les autres.
+- Depuis la vague 2, un crime que personne n'a vu ne désigne plus le joueur (`docs/DECISIONS.md`, « Police : coupable inconnu »). Le téléphone respecte cette règle : photo, écoute, traçage ou téléphone saisi ne nomment le joueur que s'ils le relient vraiment au crime.
+- Absents du jeu, donc absents du téléphone : prêts, virements, faux papiers, conquêtes, famille du joueur, billard.
+- Tout se teste avec `/?tel` ; `PHONE_OPEN` reste à false. Aucun commit.

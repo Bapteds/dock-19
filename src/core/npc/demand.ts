@@ -12,7 +12,7 @@ import {
 } from '../types';
 import { getMap, homeById, interiorOf, lineOfSight } from '../world';
 import { createMind, getPoint, go, hold, num, openScene, setPoint, temperOf, type Scene } from './common';
-import { alarm, decide, react, threatTo } from './react';
+import { alarm, decide, isAimedAt, isStartled, react, threatTo } from './react';
 import { addGrudge, noteSight } from './witness';
 
 // Réglages techniques.
@@ -51,11 +51,14 @@ function safeOf(state: GameState, mind: Mind | null): Furniture | null {
 const isShopkeeper = (mind: Mind, u: Unit): boolean => u.enemy === 'epicier' || u.enemy === 'commercant'
   || homeById(getMap(), mind.residentId?.split(':')[0] ?? null)?.kind === 'commerce';
 
+/** Tenu en joue, il écoute d'un peu plus loin. */
+const voice = (state: GameState, player: Unit, u: Unit): number => (isAimedAt(state, player, u) ? NPC.surprise.aimRange : NPC.demand.range);
+
 export function checkNpcCommand(state: GameState, { target, what }: NpcCommand): RejectReason | null {
   const { mission, crowd, npc, time } = state;
   const player = playerOf(state);
   if (!mission || !player || player.vehicleId !== null) return 'personnage_indisponible';
-  const reaches = (p: Vec2) => distance(p, player.pos) <= NPC.demand.range && lineOfSight(state, getMap(), player.pos, p);
+  const reaches = (p: Vec2, range = NPC.demand.range) => distance(p, player.pos) <= range && lineOfSight(state, getMap(), player.pos, p);
   if ('walkerId' in target) {
     const walker = crowd.walkers.find((w) => w.id === target.walkerId);
     if (!walker) return 'introuvable';
@@ -67,7 +70,7 @@ export function checkNpcCommand(state: GameState, { target, what }: NpcCommand):
   if (!u || u.faction !== 'civil' || !isActive(u)) return 'introuvable';
   // Celui qui joue un événement de rue a déjà son rôle.
   if (u.vehicleId !== null || state.city.events.some((e) => e.unitIds.includes(u.id))) return 'inutile';
-  if (!reaches(u.pos)) return 'hors_de_portee';
+  if (!reaches(u.pos, voice(state, player, u))) return 'hors_de_portee';
   const mind = npc.minds[u.id] ?? null;
   if (mind?.reaction === 'se_battre') return 'pas_au_calme';
   if (mind?.demand?.what === what) return 'inutile';
@@ -92,9 +95,9 @@ export function applyNpcCommand(ctx: SimContext, command: NpcCommand): RejectRea
   mind.memo.insisteA = s.now + INSIST;
   mind.memo.tenuA = s.now;
   setPoint(mind.memo, 'coffre', null);
-  const { level } = threatTo(s, u), armed = level === 2;
+  const { level } = threatTo(s, u), armed = level === 2, startled = isStartled(mind);
   if (mind.mode !== 'alerte') alarm(s, mind, u, armed ? 'arme' : 'vue');
-  else if (mind.reaction !== 'obeir' && mind.reaction !== 'faire_semblant') react(s, mind, u, decide(s, mind, u, level), armed ? 'arme' : null);
+  else if (mind.reaction !== 'obeir' && mind.reaction !== 'faire_semblant') react(s, mind, u, decide(s, mind, u, level, [], startled), armed ? 'arme' : null);
   if (mind.reaction !== 'obeir' && mind.reaction !== 'faire_semblant') mind.demand = null;
   mind.memo.niveau = Math.max(level, 1);
   if (mind.residentId !== null) addGrudge(ctx, mind.residentId, 'menace', mind.memo.vuVisage === true);
@@ -107,7 +110,7 @@ export function stepDemand(s: Scene, mind: Mind, u: Unit): void {
   if (!demand) return;
   const { ctx, now } = s, fake = mind.reaction === 'faire_semblant';
   if (ctx.state.time.tick % 4 === u.id % 4) {
-    const held = s.team.some((o) => distance(o.pos, u.pos) <= NPC.demand.range * HELD && lineOfSight(ctx.state, ctx.map, o.pos, u.pos));
+    const held = s.team.some((o) => distance(o.pos, u.pos) <= Math.max(NPC.demand.range * HELD, NPC.surprise.aimRange) && lineOfSight(ctx.state, ctx.map, o.pos, u.pos));
     if (held) memo.tenuA = now;
   }
   const idle = now - num(memo, 'tenuA');
@@ -163,12 +166,13 @@ export function npcInteractions(state: GameState): Interaction[] {
   const walker = aim && !aim.target ? state.crowd.walkers.find((w) => w.id === aim.walkerId) : undefined;
   let unit: Unit | null = aim?.target?.faction === 'civil' ? aim.target : null;
   if (!unit && !walker) {
-    let near = NPC.demand.range;
+    // Le curseur n'a pas à être juste sur lui : l'arme pointée vers lui suffit, et passe avant un voisin plus proche.
+    let near = Infinity;
     for (const u of mission!.units) {
       const mind = npc.minds[u.id];
       if (!mind || mind.asleep || !isActive(u)) continue;
-      const gap = distance(u.pos, player.pos);
-      if (gap <= near && lineOfSight(state, map, player.pos, u.pos)) { near = gap; unit = u; }
+      const aimed = isAimedAt(state, player, u), far = distance(u.pos, player.pos), gap = far + (aimed ? 0 : NPC.surprise.aimRange);
+      if (far <= voice(state, player, u) && gap < near && lineOfSight(state, map, player.pos, u.pos)) { near = gap; unit = u; }
     }
   }
   const pos = unit?.pos ?? walker?.pos;

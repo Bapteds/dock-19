@@ -4,17 +4,23 @@
  * Un choix ou une réponse rapide peut porter la commande d'un autre système (`PhoneEffect` « commande »). `linkedCommand` la rend, et
  * `sim` la contrôle puis la joue comme si son écran l'avait envoyée : le téléphone ne donne aucun droit.
  *
- * Vague 2 : appareil, appels, messages, venues. Le reste répond `pas_encore_disponible` ; remplacer cas par cas, sans toucher à `sim.ts`.
+ * Une photo de maison et une réponse à un événement en portent parfois une aussi.
  */
 import { PHONE } from '../../data';
 import type { CallChoice, GameState, PhoneCommand, PhoneSettings, RejectReason, SimContext, SystemCommand } from '../types';
 import { answerCall, applyChoice, hangUp, placeCall } from './calls';
 import { contactById } from './contacts';
-import { checkLine, checkOut, setOut, setPower } from './device';
+import { applySettle, checkRequest, checkSettle, makeDeal } from './deals';
+import { buyDevice, checkBuy, checkLine, checkOut, checkUnlock, checkUse, losePhone, setOut, setPower, unlockApp } from './device';
+import { incidentCommand } from './incidents';
+import { askNumber, checkAsk } from './meet';
 import { sendReply } from './messages';
+import { checkPhoto, checkSendPhoto, photoCommand, sendPhoto, takePhoto } from './photos';
+import { checkEffect } from './talk';
 import { hint } from './people';
 import { deviceOf } from './read';
-import { cancelTrip, checkTrip } from './trips';
+import { cancelTrip } from './trips';
+import { answerVictim, checkTake, checkThrowVictim, takeVictim, throwVictim } from './victim';
 
 /** Le choix ou la réponse rapide que désigne cette commande. */
 export function choiceOf({ phone }: GameState, c: PhoneCommand): CallChoice | null {
@@ -24,8 +30,9 @@ export function choiceOf({ phone }: GameState, c: PhoneCommand): CallChoice | nu
 }
 /** La commande d'un autre système que ce choix déclenche, ou null. Pure. Pour `sim`. */
 export function linkedCommand(state: GameState, c: PhoneCommand): SystemCommand | null {
+  if (c.type === 'phone_photo') return photoCommand(state, c.subject);
   const effect = choiceOf(state, c)?.effect;
-  return effect?.type === 'commande' ? effect.command : null;
+  return effect?.type === 'commande' ? effect.command : effect?.type === 'evenement' ? incidentCommand(state, effect.incidentId, effect.answer) : null;
 }
 
 export function checkPhoneCommand(state: GameState, c: PhoneCommand): RejectReason | null {
@@ -42,7 +49,7 @@ export function checkPhoneCommand(state: GameState, c: PhoneCommand): RejectReas
       const contact = contactById(state, c.contactId);
       if (!contact || contact.gone === 'parti') return 'introuvable';
       if (!contact.hasNumber) return 'numero_inconnu';
-      if (contact.kind !== 'homme') return 'pas_encore_disponible';
+      if (deviceOf(state)?.callsLeft === 0) return 'plus_d_appels';
       return checkLine(state) ?? (phone.call ? 'ligne_occupee' : phone.out ? null : checkOut(state, true));
     }
     case 'phone_answer':
@@ -59,15 +66,25 @@ export function checkPhoneCommand(state: GameState, c: PhoneCommand): RejectReas
       return thread?.length && (what.type === 'conversation' || thread.some((m) => m.id === what.messageId)) ? null : 'introuvable';
     }
     case 'phone_cancel_trip': return phone.trips.some((t) => t.id === c.tripId && t.purpose !== 'rentrer') ? null : 'introuvable';
-    default: return 'pas_encore_disponible';
+    case 'phone_use': return checkUse(state, c.model);
+    case 'phone_buy': return checkBuy(state, c.model);
+    case 'phone_throw': return (c.model === 'jetable' ? phone.burner : phone.main) ? null : 'telephone_absent';
+    case 'phone_unlock': return checkUnlock(state, c.app);
+    case 'phone_ask_number': return checkAsk(state, c.ref);
+    case 'phone_deal': return checkLine(state) ?? checkRequest(state, c.contactId, c.request);
+    case 'phone_settle': return checkSettle(state, c.dealId, c.answer);
+    case 'phone_photo': return checkPhoto(state, c.subject);
+    case 'phone_send_photo': return checkSendPhoto(state, c.contactId, c.photoId);
+    case 'phone_take_victim': return checkTake(state, c.bodyId);
+    // Seulement quand il sonne : un seul décalage par appel.
+    case 'phone_answer_victim': return phone.victims.some((v) => v.id === c.victimPhoneId && v.nextRingAt <= state.time.now) ? null : 'introuvable';
+    case 'phone_throw_victim': return checkThrowVictim(state, c.victimPhoneId);
   }
 }
 /** Une commande d'un autre système est contrôlée par `sim` ; une venue, ici. */
 function checkChoice(state: GameState, contactId: string | undefined, choice: CallChoice | null): RejectReason | null {
   if (!choice || contactId === undefined) return 'introuvable';
-  const { effect } = choice;
-  if (effect.type === 'venue') return checkTrip(state, contactId, effect.request);
-  return effect.type === 'rien' || effect.type === 'suite' || effect.type === 'commande' ? null : 'pas_encore_disponible';
+  return checkEffect(state, contactId, choice.effect);
 }
 function checkSettings(settings: Partial<PhoneSettings>): RejectReason | null {
   for (const id of ['ringtone', 'wallpaper', 'shell'] as const) {
@@ -125,7 +142,36 @@ export function applyPhoneCommand(ctx: SimContext, c: PhoneCommand): RejectReaso
     case 'phone_cancel_trip':
       cancelTrip(ctx, c.tripId);
       return null;
-    default:
-      return 'pas_encore_disponible';
+    case 'phone_use':
+      phone.inUse = c.model;
+      return null;
+    case 'phone_buy': return buyDevice(ctx, c.model);
+    case 'phone_throw':
+      hangUp(ctx);
+      losePhone(ctx, c.model, 'jete');
+      return null;
+    case 'phone_unlock': return unlockApp(ctx, c.app);
+    case 'phone_ask_number':
+      askNumber(ctx, c.ref);
+      return null;
+    case 'phone_deal':
+      makeDeal(ctx, c.contactId, c.request);
+      return null;
+    case 'phone_settle': return applySettle(ctx, c.dealId, c.answer);
+    case 'phone_photo':
+      takePhoto(ctx, c.subject);
+      return null;
+    case 'phone_send_photo':
+      sendPhoto(ctx, c.contactId, c.photoId);
+      return null;
+    case 'phone_take_victim':
+      takeVictim(ctx, c.bodyId);
+      return null;
+    case 'phone_answer_victim':
+      answerVictim(ctx, c.victimPhoneId, c.answer);
+      return null;
+    case 'phone_throw_victim':
+      throwVictim(ctx, c.victimPhoneId);
+      return null;
   }
 }

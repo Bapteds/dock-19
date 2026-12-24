@@ -140,8 +140,10 @@ export function hiddenSpot(ctx: SimContext, mission: MissionState, points: reado
  */
 export function roomFor(ctx: SimContext, mission: MissionState, wanted: number, push = true): number {
   if (mission.sortie?.civic) return 0;
-  const others = mission.units.filter((u) => u.faction !== 'equipe' && isActive(u));
-  const team = mission.units.filter((u) => u.faction === 'equipe' && isActive(u)).length;
+  // Téléphone. Un ami venu aider n'a pas sa place dans l'équipe : la sienne se compte en plus.
+  const inTeam = (u: Unit) => u.faction === 'equipe' && (u.memo.visite === undefined || u.manId !== null);
+  const others = mission.units.filter((u) => !inTeam(u) && isActive(u));
+  const team = mission.units.filter((u) => inTeam(u) && isActive(u)).length;
   const room = MISSIONS.sortie.maxUnits - Math.max(MISSIONS.squadMax, team) - others.length;
   if (room >= wanted || !push) return Math.min(room, wanted);
   const idle = (u: Unit) => ((u.enemy === 'passant' && u.ai?.reportIn === null) || (u.faction === 'gang' && u.ai?.mode === 'fuite') ? 1

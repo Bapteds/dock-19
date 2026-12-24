@@ -7,6 +7,7 @@ import type { Frame } from '../app/api';
 import { rectCenter, unitById, vehicleById } from '../core/query';
 import type { EntityId, Faction, GameEvent, GameState, MapDef, MapObject, MissionState, Unit, Vec2, Vehicle, Walker } from '../core/types';
 import { lightAt } from '../core/traffic';
+import { parkedCars } from '../core/world';
 import { ASSETS, TRAFFIC, VEHICLES } from '../data';
 import type { Library } from './assets';
 import { shown } from './characters';
@@ -66,12 +67,12 @@ export class Live {
     for (const [id, until] of this.doors) if (until < now) this.doors.delete(id);
     const hovered = frame.view.hoveredVehicle ?? null;
     for (const v of state.traffic.vehicles) this.drive(frame, v, hovered === v.id, dt, marks, fx);
-    // Voitures gardées, à côté de la planque.
-    state.garage.filter((g) => g.place === 'planque').forEach((g, i) => {
-      const slot = this.map.hideout.garageSlots[i];
-      if (!slot || vehicleById(state, g.id)) return;
-      this.vehicles.push({ id: g.id, model: g.model, x: slot.pos.x, z: slot.pos.z, heading: slot.heading, speed: 0, lights: false, tint: tintHex(g.model, g.tint) });
-    });
+    // Voitures rangées, à la planque et dans ses autres garages.
+    for (const { car: g, at: { pos, heading } } of parkedCars(state, this.map)) {
+      const { hp } = VEHICLES[g.model], [, h, d] = ASSETS[g.model].size, part = g.hp / hp, hood = d / 2 - (h > 2 ? 0.4 : 0.9);
+      this.vehicles.push({ id: g.id, model: g.model, x: pos.x, z: pos.z, heading, speed: 0, lights: false, tint: tintHex(g.model, g.tint), wear: 1 - part });
+      if (dt > 0 && part < TRAFFIC.damage.smokeAt) fx.smoke(pos.x + Math.sin(heading) * hood, h > 2 ? 1.5 : 1, pos.z + Math.cos(heading) * hood, 1 - part / TRAFFIC.damage.smokeAt, dt * 0.35);
+    }
     if (isParkedId(hovered) && !state.traffic.takenObjects.includes(hovered)) {
       const o = this.parked.find((p) => p.id === hovered);
       if (o) {
@@ -128,7 +129,7 @@ export class Live {
       // En plein soleil, on roule feux éteints. Avant la V4, `uSun` vaut 0.
       braking: v.braking, lights: !idle && !wreck && U.uSun.value < 0.3, siren: v.siren || (v.model === 'depanneuse' && !idle), burnt: wreck, rim, ink,
       door: v.mode === 'abandonne' || this.doors.has(v.id) ? 1 : 0, rear: rear || this.caring(state, v.id) ? 1 : 0,
-      tint: tintHex(v.model, v.tint),
+      tint: tintHex(v.model, v.tint), wear: 1 - v.hp / spec.hp,
     });
     const s = Math.sin(p.heading), c = Math.cos(p.heading), hood = d / 2 - (h > 2 ? 0.4 : 0.9), top = h > 2 ? 1.5 : 1;
     const x = p.x + s * hood, z = p.z + c * hood, part = v.hp / spec.hp;

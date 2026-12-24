@@ -5,23 +5,23 @@
  * `view.ts` : conversion monde vers carte. `route.ts` : graphes et itinéraires. `detour.ts` : voitures arrêtées
  * en travers. `known.ts` : ce que le joueur connaît.
  */
-import { NAV } from '../../data';
+import { AI, NAV } from '../../data';
 import { traceZone } from '../crime/phone';
 import { payFrom, priceReason } from '../economy/finance';
 import { PHONE_OPEN, clamp, distance, isActive, manById, newId, noCost, rectDistance, unitById, vehicleById } from '../query';
 import {
   MARKER_ICONS, PLAYER_ID,
-  type Cost, type EntranceDef, type GameState, type MapDef, type NavCommand, type NavState, type NavTarget, type RejectReason, type Route, type RouteMode,
+  type Cost, type EntranceDef, type GameState, type MapDef, type MissionState, type NavCommand, type NavState, type NavTarget, type RejectReason, type Route, type RouteMode,
   type SimContext, type Vec2, type WayDef,
 } from '../types';
-import { getMap, patrolOut, seenByPolice } from '../world';
+import { getMap, patrolOut } from '../world';
 import { goAround, isCut } from './detour';
 import { buildingAt, discover, isFullyKnown, lookAround, personIdOf, quarryAt, revealDistrict } from './known';
 import { alongRoute, findRoute } from './route';
 
 export { fromMap, headingOnMap, pinToEdge, toMap } from './view';
 export { alongRoute, findRoute, graphOf } from './route';
-export { buildingAt, districtOf, isDistrictKnown, homeOf, isFullyKnown, isPlaceKnown, knownPeople, personIdOf, quarryAt, sightOf } from './known';
+export { buildingAt, districtOf, isDistrictKnown, homeOf, isFullyKnown, isPlaceKnown, knownPeople, personIdOf, quarryAt, revealDistrict, sightOf } from './known';
 
 export function newNav(): NavState {
   return { target: null, route: null, markers: [], allKnown: false, districts: [], places: [], rooms: {}, search: null, memo: {} };
@@ -158,7 +158,7 @@ function cutNow(state: GameState, map: MapDef, route: Route): boolean {
 const RETRACE = 1;
 const MOVED = 3;
 
-/** Un pas, en dernier : itinéraire, arrivée, découverte, pièces vues, zone de recherche. Aucun tirage. */
+/** Un pas, en dernier : itinéraire, arrivée, découverte, pièces vues, zone de recherche. Aucun tirage, sauf pour un téléphone suivi. */
 export function stepNav(ctx: SimContext): void {
   const { state, map } = ctx, { nav: own, time } = state;
   const me = traveller(state, map);
@@ -192,21 +192,62 @@ export function stepNav(ctx: SimContext): void {
 }
 
 /**
- * Là où la police le cherche : autour du dernier endroit où elle l'a vu, de plus en plus large. Rien que le joueur ne sache :
- * c'est lui qu'elle a vu. Tant qu'elle ne l'a jamais vu, l'endroit où il était quand l'alerte est montée. La zone tient tant
+ * Là où la police le cherche : autour du dernier endroit où un agent a vu l'un d'eux (`ai.lastSeen`), de plus en plus large. Voir un agent
+ * qui, lui, n'a rien vu ne la déplace pas. Tant qu'aucun ne l'a vu, l'endroit où il était quand l'alerte est montée. La zone tient tant
  * qu'une patrouille est en route ou le cherche : l'écran et les sirènes le disent déjà.
+ *
+ * Téléphone suivi (`crime.traceZone`) : `trace.first` secondes après l'avoir perdu de vue, puis toutes les `trace.every`, elle se recentre sur un
+ * point flou près de lui, jamais sur lui. Éteint ou jeté, elle reste là et s'élargit. Notes : `memo.telA` = prochain recentrage, `telVu` = le dernier.
  */
 const NO_TRACE = { radius: 1, growth: 1 } as const;
 function search(ctx: SimContext, me: { pos: Vec2; inCity: boolean }): void {
-  const { state } = ctx, { nav: own, police, time, mission } = state;
-  if (!me.inCity || !mission || !police.level) { own.search = null; return; }
+  const { state } = ctx, { nav: own, police, time, mission } = state, { memo } = own, S = NAV.search;
+  if (!me.inCity || !mission || !police.level) { dropSearch(own); return; }
   // Téléphone : allumé, il se trace. Sans lui, 1 et 1.
-  const trace = PHONE_OPEN ? traceZone(state) : NO_TRACE;
-  const raised = ctx.events.some((e) => e.type === 'police_level_changed' && e.to > e.from);
-  if (raised || seenByPolice(ctx, mission)) {
-    own.search = { center: { ...me.pos }, radius: NAV.search.radius * trace.radius, until: time.now + NAV.search.duration };
+  const trace = PHONE_OPEN ? traceZone(state) : NO_TRACE, traced = trace.radius < 1;
+  const zoneAt = (center: Vec2, at: number) => ({ center: { ...center }, radius: S.radius * trace.radius, until: at + S.duration });
+  const seen = lastSight(state, mission);
+  if (seen) {
+    own.search = zoneAt(seen.pos, seen.at);
+    delete memo.telA;
+    delete memo.telVu;
   } else if (own.search) {
-    if (time.now >= own.search.until && !patrolOut(mission)) own.search = null;
-    else own.search.radius = clamp(own.search.radius + NAV.search.growPerSecond * trace.growth * ctx.dt, 0, NAV.search.maxRadius);
+    const kept = traced || patrolOut(mission) || time.now < Math.max(own.search.until, Number(memo.telVu ?? -Infinity) + S.duration);
+    if (kept) own.search.radius = clamp(own.search.radius + S.growPerSecond * trace.growth * ctx.dt, 0, S.maxRadius);
+    else dropSearch(own);
   }
+  if (!own.search && ctx.events.some((e) => e.type === 'police_level_changed' && e.to > e.from)) own.search = zoneAt(me.pos, time.now);
+  if (!traced) { delete memo.telA; return; }
+  // Rallumé, ou juste perdu de vue : le réseau met un moment à le situer.
+  memo.telA ??= time.now + S.trace.first;
+  if (time.now < Number(memo.telA)) return;
+  own.search ??= zoneAt(me.pos, time.now);
+  own.search.center = blurred(ctx, me.pos, own.search.radius);
+  memo.telA = time.now + S.trace.every;
+  memo.telVu = time.now;
+}
+function dropSearch(own: NavState): void {
+  own.search = null;
+  delete own.memo.telA;
+  delete own.memo.telVu;
+}
+/** Un point de la carte autour de lui, décalé d'une part du rayon : il est dans la zone, jamais au centre. */
+function blurred({ rng, map }: SimContext, p: Vec2, radius: number): Vec2 {
+  const [near, far] = NAV.search.trace.blur, away = radius * rng.range(near!, far!), turn = rng.range(0, 2 * Math.PI);
+  return { x: clamp(p.x + Math.sin(turn) * away, 0, map.width), z: clamp(p.z + Math.cos(turn) * away, 0, map.depth) };
+}
+/** Ce qu'un agent voit de l'équipe en ce moment, à un regard près. Le plus frais ; à égalité, le joueur. */
+function lastSight(state: GameState, mission: MissionState): { pos: Vec2; at: number } | null {
+  const { now } = state.time;
+  let best: { pos: Vec2; at: number } | null = null, mine = false;
+  for (const u of mission.units) {
+    const s = u.faction === 'police' && u.enemy !== 'convoyeur' && isActive(u) ? u.ai?.lastSeen : null;
+    // Une heure à venir : on lui a dit où aller (`crime`), il n'a encore rien vu.
+    if (!s || s.at > now || now - s.at > 2 * AI.thinkInterval || (best && s.at < best.at)) continue;
+    const target = unitById(state, s.unitId), player = target?.manId === PLAYER_ID;
+    if (target?.faction !== 'equipe' || (best && s.at === best.at && (mine || !player))) continue;
+    best = s;
+    mine = player;
+  }
+  return best;
 }

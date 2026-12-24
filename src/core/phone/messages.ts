@@ -1,20 +1,23 @@
 /**
- * Conversations et photos. Photos : vague 3.
- * `PHONE.messages.max` par contact et `PHONE.photosMax` en tout : les plus anciens partent d'abord.
+ * Conversations. `PHONE.messages.max` par contact : les plus anciens partent d'abord. Photos : `photos.ts`.
  *
  * Un message naturel part d'un sujet : quelque chose qui vient d'arriver, un homme pour le dire, des réponses qui ont un effet.
  * Avec un enjeu, il part tout de suite. Sans enjeu, un toutes les `calmEvery` au plus. Jamais pendant un combat.
  */
 import { PHONE } from '../../data';
+import { tapReason } from '../crime';
+import { lifeMessage } from '../npc';
 import { newId, rectCenter, streetAt } from '../query';
 import { STREET_IDS } from '../types';
 import type {
-  CallChoice, GameState, Man, Message, Photo, PhotoSubject, SimContext, StreetId, TextRef, TripRequest,
+  CallChoice, ContactKind, GameState, Man, Message, SimContext, StreetId, TextRef, TripRequest,
 } from '../types';
 import { play, streetOffer } from './calls';
 import { contactById, noAnswerOf } from './contacts';
-import { bossOf, countOf, hint, inDanger, inPlay, manOf, speak, streetName, whereIs } from './people';
+import { wearLine } from './device';
+import { bossOf, countOf, hint, inDanger, inPlay, manOf, speak, streetName, talk, whereIs } from './people';
 import { isPhoneLive, networkOf } from './read';
+import { react } from './talk';
 import { checkTrip } from './trips';
 
 const M = PHONE.messages;
@@ -66,9 +69,27 @@ export function sendReply(ctx: SimContext, contactId: string, message: Message, 
   message.read = true;
   hint(state, 'repondre');
   addMessage(ctx, contactId, 'moi', { text: choice.label });
-  if (!contact || !man) return;
-  const { text } = play(ctx, contact, man, choice);
-  phone.memo[`suite:${contactId}`] = JSON.stringify({ at: state.time.now + ctx.rng.range(M.answerIn[0], M.answerIn[1]), text });
+  if (!contact) return;
+  if (SHADY.has(contact.kind) && choice.effect.type !== 'rien' && choice.effect.type !== 'suite') wearLine(ctx, 'message', contactId);
+  const { text } = man && choice.effect.type !== 'evenement' ? play(ctx, contact, man, choice) : react(ctx, contact, choice);
+  later(ctx, contactId, { text });
+}
+/** Seules ces conversations usent la ligne : on y parle d'affaires. */
+const SHADY: ReadonlySet<ContactKind> = new Set<ContactKind>(['homme', 'receleur', 'informateur', 'mecanicien', 'rival', 'client']);
+/** Il répond un instant plus tard. */
+export function later(ctx: SimContext, contactId: string, draft: Draft): void {
+  const { state } = ctx;
+  state.phone.memo[`suite:${contactId}`] = JSON.stringify({ at: state.time.now + ctx.rng.range(M.answerIn[0], M.answerIn[1]), draft });
+}
+/** Sa ligne est écoutée : un proche s'en doute et le dit. Faux : personne pour le prévenir. */
+export function warnLine(ctx: SimContext): boolean {
+  const { state } = ctx, near = state.phone.contacts.filter((c) => c.hasNumber && !c.gone && ['homme', 'ami', 'avocat', 'informateur'].includes(c.kind) && noAnswerOf(state, c.id) === null);
+  if (!near.length || !isPhoneLive(state)) return false;
+  const contact = near.find((c) => c.kind === 'avocat') ?? near[0];
+  // Il dit aussi pourquoi, quand la police a une raison.
+  const why = tapReason(state);
+  addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, why ? `ligne/raison/${why}` : 'message/ligne') });
+  return true;
 }
 
 /** Un pas : réponses rapides trop tard, suites, messages naturels. */
@@ -82,10 +103,11 @@ export function stepMessages(ctx: SimContext): void {
   }
   for (const key in phone.memo) {
     if (!key.startsWith('suite:')) continue;
-    const { at, text } = JSON.parse(String(phone.memo[key])) as { at: number; text: TextRef };
+    // `text` seul : une partie de la vague 2 rechargée entre la question et la réponse.
+    const { at, draft, text } = JSON.parse(String(phone.memo[key])) as { at: number; draft?: Draft; text?: TextRef };
     if (at > now) continue;
     delete phone.memo[key];
-    addMessage(ctx, key.slice('suite:'.length), 'lui', { text }, true);
+    if (draft || text) addMessage(ctx, key.slice('suite:'.length), 'lui', draft ?? { text: text! }, true);
   }
   if (inPlay(state) && isPhoneLive(state) && networkOf(state) > 0 && !inDanger(state) && !phone.call) live(ctx);
 }
@@ -207,8 +229,7 @@ function live(ctx: SimContext): void {
     const id = `homme:${m.id}`;
     return contactById(state, id) && noAnswerOf(state, id) === null && !phone.messages[id]?.some((x) => x.replies.length) && phone.memo[`suite:${id}`] === undefined;
   });
-  if (!free.length) return;
-  for (const t of topics(ctx, free)) {
+  if (free.length) for (const t of topics(ctx, free)) {
     const seen = `dit:${t.key}`;
     if (now < Number(phone.memo[seen] ?? -Infinity) + t.every) continue;
     phone.memo[seen] = now;
@@ -220,12 +241,19 @@ function live(ctx: SimContext): void {
     }, !t.stake);
     return;
   }
+  if (now >= phone.nextLifeAt) chat(ctx);
 }
-
-/** Ce qu'il peut photographier devant lui, du plus près au plus loin. Pure. */
-export function photoSubjects(_state: GameState): PhotoSubject[] {
-  return [];
-}
-export function takePhoto(_ctx: SimContext, _subject: PhotoSubject): Photo | null {
-  return null;
+/** Sans rien de spécial à dire, la vie des gens : `npc` choisit le sujet, vrai lui aussi. */
+function chat(ctx: SimContext): void {
+  const { state } = ctx, { phone } = state;
+  const list = phone.contacts.filter((c) => c.hasNumber && !c.gone && noAnswerOf(state, c.id) === null && !phone.messages[c.id]?.some((m) => m.replies.length));
+  // Quelques essais : beaucoup n'ont rien à dire. Aucun : on repassera.
+  for (let n = 0; n < Math.min(4, list.length); n++) {
+    const contact = ctx.rng.pick(list), text = lifeMessage(state, contact.ref, ctx.rng.next());
+    if (!text) continue;
+    phone.nextLifeAt = state.time.now + M.calmEvery;
+    addMessage(ctx, contact.id, 'lui', { text }, true);
+    return;
+  }
+  phone.nextLifeAt = state.time.now + M.calmEvery / 10;
 }

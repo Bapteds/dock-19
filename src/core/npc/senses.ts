@@ -114,11 +114,11 @@ export function watch(s: Scene, mind: Mind, u: Unit): Glimpse | null {
   return best;
 }
 
-/** Ce qu'il reste d'un bruit à son oreille, 0 à 1. Le sommeil et les murs l'étouffent. */
-export function loudness(s: Scene, mind: Mind, u: Unit, from: Vec2, radius: number): number {
+/** Ce qu'il reste d'un bruit à son oreille, 0 à 1. Le sommeil (`asleepMult`) et les murs l'étouffent. */
+export function loudness(s: Scene, mind: Mind, u: Unit, from: Vec2, radius: number, asleepMult = NPC.hearing.asleepMult): number {
   const gap = distance(u.pos, from);
   if (gap >= radius) return 0;
-  const { asleepMult, throughWall } = NPC.hearing;
+  const { throughWall } = NPC.hearing;
   const reach = radius * (mind.asleep ? asleepMult : 1) * (sees(s, u.pos, from) ? 1 : throughWall);
   return gap >= reach ? 0 : 1 - gap / reach;
 }

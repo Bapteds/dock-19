@@ -4,13 +4,17 @@ import { caseOfBody } from '../crime';
 import { isOpen, lastAct, outing, personIdOf, sceneOf } from '../crime/common';
 import { heardAt, witnessed } from '../crime/discover';
 import { travelTime } from '../crime/emergency';
-import { noteSights, sawIt } from '../crime/sight';
-import { V4_OPEN, clamp, distance, inRect, isActive, streetAt, unitById } from '../query';
-import type { CaseFile, EventOf, GameEvent, MissionState, PoliceState, SimContext, Vec2 } from '../types';
+import { noteSights, sawIt, seesNow } from '../crime/sight';
+import extra from '../../data/police.json';
+import { V4_OPEN, clamp, distance, headingTo, inRect, isActive, streetAt, unitById } from '../query';
+import type { CaseFile, EventOf, GameEvent, MissionState, PoliceState, SimContext, Unit, Vec2 } from '../types';
 import { aboard, countPatrol, isOurs, isPatrol, noteRaids, sendCars, stepRoadblocks } from './patrol';
 import { addProp, spawnGroup, squadList } from './spawn';
 
 type HeatCause = EventOf<'heat_changed'>['cause'];
+
+/** Tirs vus en ville : `streetShot` par coup jusqu'à `streetShotMax`, puis la patrouille part dans `shotDelay` secondes. Clés que `PoliceData` ne décrit pas encore. */
+const STREET = extra.heat;
 
 /** Les missions lancées du menu gardent la police de la V1. */
 const MENU_MAX_LEVEL = 2;
@@ -132,7 +136,7 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
     told.add(file);
     return heat;
   };
-  let shots = 0, deaths = 0, witnesses = 0, thefts = 0, crashes = 0, robbery = 0;
+  let shots = 0, open = 0, deaths = 0, witnesses = 0, thefts = 0, crashes = 0, robbery = 0;
   // V4. En ville, la recherche ne monte que pour ce que quelqu'un a vu. Les missions du menu gardent la règle de la V1.
   const sights = noteSights(ctx, events), saw = (e: GameEvent): boolean => sights === null || sights.has(e);
   if (mission && !inside) {
@@ -141,6 +145,10 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
         if (e.faction !== 'equipe' || !saw(e)) continue;
         const onCivilian = e.impacts.some((i) => unitById(state, i.unitId)?.faction === 'civil');
         shots += POLICE.heat.shot * e.noise * (onCivilian ? POLICE.heat.civilianShotMult : 1);
+        if (sights === null) continue;
+        // Une prise de rue ou un braquage gardent leur propre rythme ; en balade, tirer devant des gens amène la police.
+        if (mission.kind === 'sortie') open += STREET.streetShot * Math.min(1, e.noise);
+        if (alertAgents(ctx, mission, e)) open = STREET.streetShotMax;
       } else if (e.type === 'unit_down' || e.type === 'unit_died') {
         const heat = victimHeat(ctx, mission, e);
         if (saw(e)) deaths += heat;
@@ -169,7 +177,12 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
       }
     }
   }
-  if (shots) addHeat(ctx, shots, 'tir');
+  if (shots) {
+    const calm = police.level === 0;
+    addHeat(ctx, Math.max(shots, Math.min(open, STREET.streetShotMax - police.heat)), 'tir');
+    // `stepPolice` garde l'heure la plus proche.
+    if (open && calm && police.level > 0 && typeof mission!.memo.police_a !== 'number') mission!.memo.police_a = mission!.elapsed + STREET.shotDelay;
+  }
   if (deaths) addHeat(ctx, deaths, 'mort');
   if (witnesses) addHeat(ctx, witnesses, 'temoin');
   if (thefts) addHeat(ctx, thefts, 'vol');
@@ -217,6 +230,30 @@ function manhunt(ctx: SimContext): void {
     ctx.state.police.unseenFor = Math.min(0, ctx.state.police.unseenFor);
   }
 }
+
+/**
+ * V4. Des agents l'ont vu tirer, même venus pour autre chose : ils se tournent vers lui, somment, puis tirent s'il garde son arme (`ai`).
+ * Ceux d'une descente sont occupés avec un gang. Faux si aucun agent ne l'a vu.
+ */
+function alertAgents(ctx: SimContext, mission: MissionState, e: EventOf<'shot'>): boolean {
+  const { state } = ctx;
+  let any = false;
+  for (const u of mission.units) {
+    if (!isAgent(u) || mission.memo[`descente_${u.id}`] || !isActive(u) || !u.ai || !seesNow(state, u.id)) continue;
+    any = true;
+    // Encore assis, il descendra d'abord.
+    if (u.vehicleId !== null || u.ai.mode === 'combat' || u.ai.mode === 'fuite' || u.ai.memo.arrete === true) continue;
+    // Un agent de scène n'était l'ennemi de personne : il redevient un policier.
+    u.faction = 'police';
+    u.ai.role = 'police';
+    u.ai.memo.scene = null;
+    u.heading = headingTo(u.pos, e.from);
+    u.ai.awareness = 100;
+    u.ai.nextThinkTick = Math.min(u.ai.nextThinkTick, state.time.tick);
+  }
+  return any;
+}
+const isAgent = (u: Unit): boolean => u.enemy === 'agent' || u.enemy === 'agent_pompe' || u.enemy === 'intervention' || u.enemy === 'intervention_bouclier';
 
 function once(mission: MissionState, key: string): boolean {
   if (mission.memo[key]) return false;

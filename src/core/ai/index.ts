@@ -13,6 +13,7 @@ import {
 import { spareBoss, stepAside, thinkAboard } from './drive';
 import { readFeuds, stepFeuds } from './feud';
 import { thinkFlee } from './flee';
+import { stepHunt } from './hunt';
 import { stepMorale, stepTown, thinkGang } from './gang';
 import { alarm, listen, look, pending, receiveAlert } from './perception';
 import { followers, stepSquad } from './squad';
@@ -71,6 +72,7 @@ export function stepAi(ctx: SimContext): void {
     if ((time.tick + u.id) % LOOK_TICKS === 0) look(b, u);
   }
 
+  stepHunt(b);
   if (boss) stepArrest(b, (u, delay) => alarm(b, u, delay));
 
   // Les plus en retard d'abord : personne n'est oublié quand le budget du pas est atteint.

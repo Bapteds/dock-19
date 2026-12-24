@@ -5,7 +5,8 @@ import { engage } from '../combat/attack';
 import { computeHit, newDetail } from '../combat/hit';
 import { turnTo } from '../combat/move';
 import { angleDelta, cellCenter, distance, headingTo, isActive } from '../query';
-import type { Mind, NoticeCause, Reaction, Unit, Vec2 } from '../types';
+import { intentOf } from '../player/move';
+import { PLAYER_ID, type GameState, type Mind, type NoticeCause, type Reaction, type Unit, type Vec2 } from '../types';
 import { findCover, homeById, interiorOf, isWalkable } from '../world';
 import { getPoint, go, hold, isHome, isInside, nearestTeam, num, sees, setMode, setPoint, type Saying, type Scene } from './common';
 import { isThreatening } from './senses';
@@ -14,8 +15,6 @@ import { addGrudge, testify } from './witness';
 // Réglages techniques. Les poids, les durées et les portées sont dans `npc.json`.
 /** Sans arme sous les yeux, peu de gens obéissent à un inconnu. */
 const UNTHREATENED = 0.3;
-/** Tenu en joue, fuir est deux fois moins tentant. */
-const UNDER_AIM = 0.5;
 /** Un habitant qui s'est armé après un premier vol est plus prêt à s'en servir. */
 const ARMED_FIGHT = 30;
 /** Sous cette part de vie, il arrête de se battre. */
@@ -27,10 +26,20 @@ const WATCH_CONE = Math.PI / 3, UNWATCHED = 1;
 /** Il court au moins aussi loin de ce qu'il fuit. */
 const FLEE_GAP = 20;
 const FLEE_RETRY = 2, FLEE_TRIES = 3;
+/** Surpris, il guette le moindre geste : pas entre deux regards. */
+const STARTLED_TICKS = 2;
 /** Rayon d'un cri, en mètres : les autres habitants se réveillent. */
 const CRY = 9;
 
 export interface Threat { unit: Unit | null; gap: number; /** 0 : personne. 1 : tout près. 2 : arme pointée sur lui. */ level: 0 | 1 | 2 }
+
+/** Garde levée vers lui, arme ou poings. Le personnage peut viser en marchant : son bouton compte, pas sa pose. */
+function facesUp(state: GameState, o: Unit, u: Unit): boolean {
+  const raised = isThreatening(o) || (o.manId === PLAYER_ID && o.vehicleId === null && intentOf(state).aiming);
+  return raised && (o.targetId === u.id || Math.abs(angleDelta(o.heading, headingTo(o.pos, u.pos))) <= AIM_CONE);
+}
+/** Tenu en joue par `o`. */
+export const isAimedAt = (state: GameState, o: Unit, u: Unit): boolean => o.weapon.id !== 'poings' && facesUp(state, o, u);
 
 export function threatTo(s: Scene, u: Unit): Threat {
   const out: Threat = { unit: null, gap: Infinity, level: 0 };
@@ -38,9 +47,7 @@ export function threatTo(s: Scene, u: Unit): Threat {
   for (const o of s.team) {
     const gap = distance(o.pos, u.pos);
     if (gap > range * AIM_REACH || o.vehicleId !== null || !sees(s, u.pos, o.pos)) continue;
-    const aimed = isThreatening(o) && o.weapon.id !== 'poings'
-      && (o.targetId === u.id || Math.abs(angleDelta(o.heading, headingTo(o.pos, u.pos))) <= AIM_CONE);
-    const level = aimed ? 2 : gap <= range * 1.2 ? 1 : 0;
+    const level = isAimedAt(s.ctx.state, o, u) ? 2 : gap <= range * 1.2 ? 1 : 0;
     if (level > out.level || (level === out.level && level > 0 && gap < out.gap)) Object.assign(out, { unit: o, gap, level });
   }
   return out;
@@ -48,13 +55,14 @@ export function threatTo(s: Scene, u: Unit): Threat {
 
 const obeys = (r: Reaction | null) => r === 'obeir' || r === 'faire_semblant';
 
-/** Tire une réaction : les poids du caractère, corrigés par ce qui se passe. */
-export function decide(s: Scene, mind: Mind, u: Unit, level: Threat['level'], without: readonly Reaction[] = []): Reaction {
-  const w = { ...NPC.reactions[mind.temper] };
-  const obey = level === 2 ? NPC.demand.weaponMult : level === 1 || mind.demand ? 1 : UNTHREATENED;
-  w.obeir *= obey;
-  w.faire_semblant *= obey;
-  if (level === 2) { w.appeler = 0; w.se_cacher = 0; w.fuir *= UNDER_AIM; }
+/** Tire une réaction : les poids du caractère, corrigés par ce qui se passe. `pressed` : menacé sans arme, encore surpris. */
+export function decide(s: Scene, mind: Mind, u: Unit, level: Threat['level'], without: readonly Reaction[] = [], pressed = false): Reaction {
+  const { arme, proche } = NPC.threatened;
+  const w: Record<Reaction, number> = { ...(level === 2 ? arme : pressed ? proche : NPC.reactions)[mind.temper] };
+  if (level === 0 && !pressed && !mind.demand) {
+    w.obeir *= UNTHREATENED;
+    w.faire_semblant *= UNTHREATENED;
+  }
   if (mind.memo.appele === true || mind.memo.tait === true) w.appeler = 0;
   if (mind.memo.arme === true) w.se_battre += ARMED_FIGHT;
   if (u.hp < u.stats.maxHp * GIVE_UP_HP) w.se_battre = 0;
@@ -62,16 +70,49 @@ export function decide(s: Scene, mind: Mind, u: Unit, level: Threat['level'], wi
   return Object.values(w).some((v) => v > 0) ? s.ctx.rng.weighted(w) : 'obeir';
 }
 
-/** Il a compris. La cause est toujours dite : c'est elle qui explique au joueur pourquoi il est repéré. */
-export function alarm(s: Scene, mind: Mind, u: Unit, cause: NoticeCause): void {
+/**
+ * Il a compris. La cause est toujours dite : c'est elle qui explique au joueur pourquoi il est repéré.
+ * `startled` : il tombe nez à nez avec quelqu'un. S'il n'est pas déjà tenu en joue, il reste figé un instant : voir `startle`.
+ */
+export function alarm(s: Scene, mind: Mind, u: Unit, cause: NoticeCause, startled = false): void {
   if (mind.mode === 'alerte') return;
   mind.suspicion = 100;
-  const { level } = threatTo(s, u);
-  react(s, mind, u, decide(s, mind, u, level), cause);
+  const { level, gap } = threatTo(s, u), { memo } = mind;
+  if (startled && level < 2 && s.team.some((o) => o.vehicleId === null && distance(o.pos, u.pos) <= NPC.vision.range && sees(s, u.pos, o.pos))) {
+    setMode(s, mind, u, 'alerte', null, cause);
+    // Debout, sans panique : il n'a encore rien décidé.
+    if (u.ai) u.ai.mode = 'mefiant';
+    memo.surpriseA = s.now + NPC.surprise.time[mind.temper];
+    memo.surpriseGap = Math.min(gap, NPC.vision.range);
+    mind.nextThinkTick = s.ctx.state.time.tick + STARTLED_TICKS;
+    hold(s, u);
+    return;
+  }
+  settle(s, mind, u, level, cause);
+}
+/** Encore sous le coup de la surprise. */
+export const isStartled = (mind: Mind): boolean => mind.mode === 'alerte' && mind.reaction === null;
+
+/** Il choisit. S'il ne cède pas et ne se cache pas, il crie : la maison se réveille. */
+function settle(s: Scene, mind: Mind, u: Unit, level: Threat['level'], cause: NoticeCause | null, pressed = false): void {
+  const resists = isStartled(mind);
+  react(s, mind, u, decide(s, mind, u, level, [], pressed), cause);
   mind.memo.niveau = level;
-  if (level < 2 && mind.residentId !== null && !obeys(mind.reaction) && mind.reaction !== 'se_cacher') {
+  if ((level < 2 || resists) && mind.residentId !== null && !obeys(mind.reaction) && mind.reaction !== 'se_cacher') {
     s.ctx.emit({ type: 'noise_made', pos: { ...u.pos }, radius: CRY, unitId: u.id, cause: 'cri' });
   }
+}
+
+/** La surprise : le joueur a ce temps pour le viser, lever les poings ou venir tout près. Sinon, il fait ce qu'il aurait fait. */
+function startle(s: Scene, mind: Mind, u: Unit, threat: Threat): void {
+  const { memo } = mind, { close, step, touch } = NPC.surprise, { unit, gap, level } = threat;
+  const pressed = unit !== null && ((gap <= close && gap <= num(memo, 'surpriseGap') - step) || gap <= touch
+    || (gap <= NPC.demand.range && facesUp(s.ctx.state, unit, u)));
+  if (level === 2 || pressed) {
+    settle(s, mind, u, level, level === 2 ? 'arme' : null, true);
+    if (mind.residentId !== null) addGrudge(s.ctx, mind.residentId, 'menace', memo.vuVisage === true);
+  } else if (s.now >= num(memo, 'surpriseA')) settle(s, mind, u, level, null);
+  else mind.nextThinkTick = s.ctx.state.time.tick + STARTLED_TICKS;
 }
 
 export function react(s: Scene, mind: Mind, u: Unit, reaction: Reaction, cause: NoticeCause | null = null, saying: Saying | null = null): void {
@@ -144,6 +185,7 @@ export function act(s: Scene, mind: Mind, u: Unit): void {
     setPoint(memo, 'danger', threat.unit.pos);
     mind.look = { ...threat.unit.pos };
   }
+  if (isStartled(mind)) { startle(s, mind, u, threat); return; }
   // Une arme se lève sur lui : il lâche le téléphone et choisit de nouveau.
   if (threat.level > num(memo, 'niveau') && !obeys(mind.reaction) && mind.reaction !== 'se_battre') {
     memo.niveau = threat.level;

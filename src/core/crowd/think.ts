@@ -24,6 +24,8 @@ const BORED = 25;
 const SALUTE_RANGE = 6, SALUTE_TIME = 2, SALUTE_AGAIN = 90;
 const LOOK_TIME: [number, number] = [3, 8];
 const PHONE_TIME = 4;
+/** Une sonnerie : un coup d'œil, puis il n'y fait plus attention. En secondes. */
+const GLANCE_TIME = 1.5, GLANCE_AGAIN = 30;
 
 export function groupOf(c: Crowd, w: Walker): Walker[] {
   return w.groupId === null ? [w] : c.crowd.walkers.filter((o) => o.groupId === w.groupId);
@@ -242,6 +244,35 @@ function calm(c: Crowd, w: Walker): void {
   pickGoal(c, w);
 }
 
+/**
+ * Téléphone. Une sonnerie tout près : il s'arrête, tourne la tête, puis reprend son chemin. Ni peur, ni témoin, ni tirage. Seulement
+ * s'il est calme et debout sans rien faire d'autre que marcher ou attendre, et jamais au milieu de la route.
+ */
+export function glance(c: Crowd, w: Walker, at: Vec2): void {
+  if (!isCalm(w) || w.memo.appel !== undefined || (w.action !== 'marche' && w.action !== 'attend') || c.now < num(w, 'sonneA')) return;
+  if (num(w, 'm') === RESEAU && c.net.edges[num(w, 'e')].crossing) return;
+  if (typeof w.memo.cap === 'number') w.memo.capAvant = w.memo.cap;
+  w.memo.sonne = c.now + GLANCE_TIME;
+  w.memo.sonneA = c.now + GLANCE_AGAIN;
+  w.memo.cap = headingTo(w.pos, at);
+  w.action = 'regarde';
+}
+/** Vrai tant qu'il regarde. Ensuite, tout redevient comme avant ; s'il a pris peur entre-temps, la peur décide. */
+function glancing(c: Crowd, w: Walker): boolean {
+  if (w.memo.sonne === undefined) return false;
+  const looks = w.action === 'regarde';
+  if (looks && isCalm(w) && c.now < num(w, 'sonne')) return true;
+  if (looks) {
+    const mode = num(w, 'm');
+    w.action = mode === NOEUD || mode === PLACE ? 'attend' : 'marche';
+    if (typeof w.memo.capAvant === 'number') w.memo.cap = w.memo.capAvant; else delete w.memo.cap;
+    w.memo.vu = c.now;
+  }
+  delete w.memo.sonne;
+  delete w.memo.capAvant;
+  return false;
+}
+
 // ---------------------------------------------------------------------------
 // Une décision
 // ---------------------------------------------------------------------------
@@ -258,6 +289,7 @@ export function think(c: Crowd, w: Walker, threats: readonly Unit[], salute: boo
   // Appel fini : il se terre de nouveau, ou reprend sa route.
   if (w.action === 'telephone' && w.memo.peur === true) w.action = 'cache';
   else if (w.action === 'telephone' && num(w, 'm') !== PLACE) w.action = num(w, 'm') === NOEUD ? 'attend' : 'marche';
+  if (glancing(c, w)) return false;
   if (react(c, w, threats)) return false;
   if (w.action === 'salue') {
     if (c.now < w.until) return false;

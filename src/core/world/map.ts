@@ -291,8 +291,8 @@ export const BANLIEUE: Suburb = {
       { pos: { x: 8, z: 8.2 }, heading: 0 }, { pos: { x: 8, z: 13.6 }, heading: 0.2 },
       { pos: { x: 11.5, z: 13.5 }, heading: -0.4 }, { pos: { x: 3.5, z: 13.2 }, heading: 0.2 },
     ],
-    // À droite de la planque, entre elle et le premier pavillon.
-    garageSlots: [{ pos: { x: 17.5, z: 3 }, heading: 0 }, { pos: { x: 17.5, z: 8.2 }, heading: 0 }],
+    // Les deux du cadre jaune, sous le toit, puis l'allée à droite de la planque, avant le premier pavillon.
+    garageSlots: [[6.85, 4.65], [9.15, 4.65], [17.5, 3], [17.5, 8.2]].map(([x, z]) => ({ pos: { x, z }, heading: 0 })),
     vehicleSpawn: { pos: { x: 7, z: 20 }, heading: Math.PI / 2 },
   },
 };

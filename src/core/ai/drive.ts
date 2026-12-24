@@ -3,11 +3,12 @@
  * `conduire`, `descendre` et `monter`. Notes : `voiture` = la sienne, une fois descendu. Et pour tous : s'écarter d'une voiture.
  */
 import { AI, ASSETS, POLICE, TRAFFIC, VEHICLES } from '../../data';
-import { angleDelta, cellCenter, distance, headingTo, isActive, toCell, vehicleById } from '../query';
+import { angleDelta, cellCenter, clamp, distance, headingTo, isActive, toCell, vehicleById } from '../query';
 import type { Unit, Vec2, Vehicle } from '../types';
 import { isWalkable } from '../world';
 import { surrendered } from './arrest';
 import { thinkScene } from './scene';
+import { huntOf, huntSpot } from './hunt';
 import { type AiUnit, type Brain, act, bark, clearSighting, find, getPoint, inTown, knownThreats, num, setPoint, type Sighting } from './common';
 
 const { pursuit } = POLICE;
@@ -165,6 +166,13 @@ function cruise(b: Brain, u: AiUnit, car: Vehicle): void {
     setPoint(u, 'piste', trail);
     memo.pisteA = b.now;
   }
+  // Téléphone suivi : la zone bouge, elle y va tout de suite. Un bruit plus frais que le dernier regard passe avant.
+  const hunt = huntOf(b, u);
+  if (hunt?.traced && !(num(u, 'bruitA') > hunt.seenAt && memo.vue !== true)) {
+    const tour = memo.vue === true ? getPoint(u, 'tour') : null;
+    if (!tour || distance(tour, hunt.center) > hunt.radius) { setPoint(u, 'tour', huntSpot(b, u, hunt, (p) => nearestRoad(b, p))); memo.tourA = null; }
+    memo.vue = true;
+  }
   const to = memo.vue === true ? getPoint(u, 'tour') ?? trail : trail;
   if (distance(car.pos, to) > pursuit.dismountDistance && trip(b, u, car) !== 'fini') {
     // Un point hors d'atteinte n'occupe pas la patrouille toute la nuit.
@@ -177,8 +185,29 @@ function cruise(b: Brain, u: AiUnit, car: Vehicle): void {
   memo.vue = true;
   memo.tourA = null;
   setPoint(u, 'cap', null);
+  const spot = hunt && huntSpot(b, u, hunt, (p) => nearestRoad(b, p));
+  if (spot) {
+    setPoint(u, 'ratisse', spot);
+    setPoint(u, 'tour', spot);
+    return;
+  }
   const near = map.streetIds.flatMap((id) => map.streets[id].patrol).filter((p) => distance(p, trail) <= CRUISE_RADIUS && distance(p, car.pos) > CAR_REACH / 2);
   setPoint(u, 'tour', near.length ? rng.pick(near) : trail);
+}
+
+/** Le point de chaussée le plus proche. */
+function nearestRoad(b: Brain, p: Vec2): Vec2 | null {
+  let best: Vec2 | null = null, gap = Infinity;
+  for (const lane of b.ctx.map.roads.lanes) {
+    if (lane.junction !== null) continue;
+    for (let i = 1; i < lane.points.length; i++) {
+      const a = lane.points[i - 1], c = lane.points[i], dx = c.x - a.x, dz = c.z - a.z;
+      const k = clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
+      const q = { x: a.x + dx * k, z: a.z + dz * k }, d = distance(p, q);
+      if (d < gap) { gap = d; best = q; }
+    }
+  }
+  return best;
 }
 
 /** À pied, l'équipe file en voiture, ou la fouille n'a rien donné : on remonte. Vrai s'il y va. */

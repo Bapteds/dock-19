@@ -240,9 +240,12 @@ export function stepMood(ctx: SimContext, newDay: boolean): void {
 function injuryMult(level: number): number {
   return HIDEOUT.rooms.infirmerie.injuryTimeMultByLevel[level];
 }
+/** Convalescence entière, infirmerie comprise, en secondes. */
+export function fullRecovery(state: GameState, severity: Injury['severity']): number {
+  return (severity === 'grave' ? MEN.injury.graveDuration : MEN.injury.legereDuration) * injuryMult(state.rooms.infirmerie.level);
+}
 export function injure(state: GameState, man: Man, severity: Injury['severity'], part: BodyPart): void {
-  const base = severity === 'grave' ? MEN.injury.graveDuration : MEN.injury.legereDuration;
-  const healsAt = state.time.now + base * injuryMult(state.rooms.infirmerie.level);
+  const healsAt = state.time.now + fullRecovery(state, severity);
   man.injury = { severity, part, healsAt: Math.max(healsAt, man.injury?.healsAt ?? 0) };
 }
 /** Une infirmerie améliorée raccourcit aussi les convalescences en cours. */

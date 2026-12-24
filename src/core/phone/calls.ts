@@ -1,6 +1,7 @@
 /**
  * Appels. Un seul à la fois, `state.phone.call`. La simulation avance pendant qu'on parle.
- * Vague 2 : les hommes. Phrases et choix : `src/data/phone-texts.json`.
+ * Ici le déroulé, et ce que disent les hommes. Les autres contacts : `talk.ts`. Ce qu'annonce un appel : `incidents.ts`.
+ * Phrases et choix : `src/data/phone-texts.json`.
  */
 import { PHONE } from '../../data';
 import { checkSquadCommand } from '../ai';
@@ -9,15 +10,16 @@ import { changeLoyalty } from '../economy/men';
 import { isActive, newId, streetAt } from '../query';
 import { STREET_IDS } from '../types';
 import type {
-  CallChoice, CallLogEntry, ChoiceOffer, Contact, GameState, Man, NoAnswerReason, PhoneCall, PhoneEffect, RemoteKind, SimContext, StreetId,
+  CallChoice, CallLogEntry, ChoiceOffer, Contact, ContactKind, GameState, Man, NoAnswerReason, PhoneCall, PhoneEffect, RemoteKind, SimContext, StreetId,
   SystemCommand, TextRef, TripRequest,
 } from '../types';
 import { getMap } from '../world';
 import { contactById, noAnswerOf } from './contacts';
-import { checkLine, setOut } from './device';
-import { say } from './messages';
-import { bossOf, hint, inDanger, inPlay, manOf, note, spanOf, speak, streetName, unitOf, whereIs } from './people';
-import { isPhoneLive, networkOf } from './read';
+import { checkLine, setOut, wearLine } from './device';
+import { callEnded, incidentChoices, incidentParams } from './incidents';
+import { bossOf, hint, inDanger, inPlay, manOf, note, spanOf, speak, streetName, talk, unitOf, whereIs } from './people';
+import { deviceOf, isPhoneLive, networkOf } from './read';
+import { othersOffers, react } from './talk';
 import { checkTrip, isComingTrip, startTrip, tripOf } from './trips';
 
 const C = PHONE.calls;
@@ -59,7 +61,8 @@ export function streetOffer(state: GameState, man: Man, calm = false): ChoiceOff
 /** Ce que ce contact propose maintenant, chaque choix avec son refus éventuel, dans l'ordre d'intérêt. Pure. */
 export function offersOf(state: GameState, contactId: string): ChoiceOffer[] {
   const contact = contactById(state, contactId), man = manOf(state, contact);
-  if (!contact || !man) return [];
+  if (!contact) return [];
+  if (!man) return othersOffers(state, contact);
   const going = (id: string, request: TripRequest) => trip(state, contactId, id, request);
   const news = offer('nouvelles', { type: 'suite', key: 'nouvelles' }, null);
   const street = streetOffer(state, man), streets = street ? [street] : [];
@@ -113,11 +116,14 @@ export function placeCall(ctx: SimContext, contactId: string): PhoneCall | null 
   contact.lastAt = ctx.state.time.now;
   ctx.state.phone.callbacks = ctx.state.phone.callbacks.filter((c) => c.contactId !== contactId);
   hint(ctx.state, 'appeler');
+  const device = deviceOf(ctx.state);
+  if (device && device.callsLeft !== null) device.callsLeft = Math.max(0, device.callsLeft - 1);
   return open(ctx, contactId, 'sortant', ctx.rng.range(C.waitAnswer[0], C.waitAnswer[1]), null);
 }
 /** Il peut être dérangé : allumé, joignable, au calme, et pas déjà en ligne. */
 function canRing(state: GameState): boolean {
-  return inPlay(state) && !state.phone.call && isPhoneLive(state) && networkOf(state) > 0 && !inDanger(state);
+  // Sur le jetable, personne n'a ce numéro.
+  return inPlay(state) && !state.phone.call && state.phone.inUse === 'normal' && isPhoneLive(state) && networkOf(state) > 0 && !inDanger(state);
 }
 /** Quelqu'un appelle. null : déjà en ligne, éteint, hors réseau, ou combat (`PHONE.calls.dangerQuiet`). `incidentId` : ce qu'il annonce. */
 export function receiveCall(ctx: SimContext, contactId: string, incidentId: number | null = null): PhoneCall | null {
@@ -133,7 +139,7 @@ export function answerCall(ctx: SimContext, accept: boolean): void {
   if (call?.stage !== 'sonne' || call.direction !== 'entrant') return;
   if (!accept) return finish(ctx, call, 'refuse');
   setOut(ctx, true, 'joueur');
-  pickUp(ctx, call, 'appel/homme/rappel');
+  pickUp(ctx, call, true);
 }
 export function hangUp(ctx: SimContext, reason: NoAnswerReason | null = null): void {
   const { call } = ctx.state.phone;
@@ -147,6 +153,7 @@ function finish(ctx: SimContext, call: PhoneCall, outcome: CallLogEntry['outcome
   phone.log.push({ contactId: call.contactId, at: call.startedAt, direction: call.direction, outcome, seen: outcome !== 'manque' });
   phone.log.splice(0, phone.log.length - C.logMax);
   ctx.emit({ type: 'phone_call_ended', callId: call.id, contactId: call.contactId, outcome, reason });
+  if (call.incidentId !== null && outcome !== 'sans_reponse') callEnded(ctx, call.incidentId, outcome);
 }
 
 function tell(ctx: SimContext, call: PhoneCall, text: TextRef, choices: CallChoice[], time: number): void {
@@ -155,14 +162,22 @@ function tell(ctx: SimContext, call: PhoneCall, text: TextRef, choices: CallChoi
   call.until = ctx.state.time.now + time;
   ctx.emit({ type: 'phone_line', callId: call.id, contactId: call.contactId, text });
 }
-function pickUp(ctx: SimContext, call: PhoneCall, key?: string): void {
-  const { state } = ctx, man = manOf(state, contactById(state, call.contactId));
-  if (!man) return finish(ctx, call, 'fini');
+/** Ceux avec qui on ne parle que d'affaires louches : la ligne s'use. */
+const SHADY: ReadonlySet<ContactKind> = new Set<ContactKind>(['homme', 'receleur', 'informateur', 'mecanicien', 'rival', 'client']);
+function pickUp(ctx: SimContext, call: PhoneCall, back = false): void {
+  const { state } = ctx, contact = contactById(state, call.contactId), man = manOf(state, contact);
+  if (!contact) return finish(ctx, call, 'fini');
   call.stage = 'parle';
   ctx.emit({ type: 'phone_call_started', callId: call.id, contactId: call.contactId, direction: call.direction });
+  if (SHADY.has(contact.kind)) wearLine(ctx, 'appel', contact.id);
+  const news = state.phone.incidents.find((i) => i.id === call.incidentId);
+  if (news) return tell(ctx, call, talk(ctx, contact, `evenement/${news.kind}/appel`, incidentParams(ctx, news)), incidentChoices(state, news), C.talk);
+  if (!man) {
+    const run = tripOf(state, contact.id);
+    return tell(ctx, call, talk(ctx, contact, back ? 'appel/rappel' : run?.stage === 'route' ? 'appel/en_route' : 'appel/decroche'), choicesOf(state, contact.id), C.talk);
+  }
   const at = whereIs(state, man.id);
-  key ??= at === 'en_route' ? 'appel/homme/en_route' : at === 'avec_moi' ? 'appel/homme/a_cote'
-    : inDanger(state) ? 'appel/homme/danger' : 'appel/homme/decroche';
+  const key = back ? 'appel/homme/rappel' : at === 'en_route' ? 'appel/homme/en_route' : at === 'avec_moi' ? 'appel/homme/a_cote' : inDanger(state) ? 'appel/homme/danger' : 'appel/homme/decroche';
   tell(ctx, call, speak(ctx, man, key), choicesOf(state, call.contactId), C.talk);
 }
 
@@ -187,7 +202,7 @@ function answered(ctx: SimContext, call: PhoneCall): void {
   if (!why) return pickUp(ctx, call);
   call.stage = 'sans_reponse';
   call.noAnswer = why;
-  call.line = say(ctx, `appel/absent/${why}`);
+  call.line = talk(ctx, contact, `appel/absent/${why}`);
   call.until = now + C.unansweredTime;
   if (why === 'mort') return;
   if (why === 'fache' && contact.awayUntil <= now) {
@@ -247,9 +262,9 @@ export function play(ctx: SimContext, contact: Contact, man: Man, { id, effect }
 /** Un choix de l'appel, après contrôle ; `sim` joue ensuite sa commande s'il en a une. */
 export function applyChoice(ctx: SimContext, contactId: string, choice: CallChoice): void {
   const { state } = ctx, { call } = state.phone, contact = contactById(state, contactId), man = manOf(state, contact);
-  if (!call || !contact || !man) return;
+  if (!call || !contact) return;
   hint(state, 'choisir');
-  const { text, more } = play(ctx, contact, man, choice);
+  const { text, more } = man && choice.effect.type !== 'evenement' ? play(ctx, contact, man, choice) : react(ctx, contact, choice);
   tell(ctx, call, text, more ? choicesOf(state, contactId, choice.id) : [], more ? C.talk : C.goodbye);
 }
 function whereabouts(ctx: SimContext, contact: Contact, man: Man): TextRef {

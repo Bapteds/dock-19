@@ -3,10 +3,10 @@
  * Un crime = un dossier. Contrat : docs/ARCHITECTURE.md, « Crimes et enquêtes (V4) ». Appelé seulement si `V4_OPEN`.
  *
  * `open.ts` : quel acte ouvre quel dossier. `discover.ts` : qui le découvre, quand, pourquoi. `emergency.ts` : secours. `traces.ts` : traces et
- * vêtements. `inquiry.ts` : indices, inspecteur, mandat. `aftermath.ts` : suites. `actors.ts` : les gens qui jouent une étape à l'écran.
+ * vêtements. `phone.ts` : ce que le téléphone trahit. `inquiry.ts` : indices, inspecteur, mandat. `aftermath.ts` : suites. `actors.ts` : les gens qui jouent une étape à l'écran.
  */
 import { CRIME } from '../../data';
-import { V4_OPEN } from '../query';
+import { PHONE_OPEN, V4_OPEN } from '../query';
 import type {
   CaseFile, CaseSummary, Clue, CrimeCommand, CrimeReport, CrimeState, EmergencyKind, EntityId, FactKind, GameState, Interaction, Person,
   RejectReason, SimContext, Trace, Vec2,
@@ -19,14 +19,19 @@ import { EVERY, applyGesture, chanceOf, checkGesture, gestureOffers, signs, step
 import * as emergency from './emergency';
 import { applyAction, chargeFor, chargeableIds, checkAction, redHanded, repair, settleNames, stepInquiry, watchSales } from './inquiry';
 import { open, readEvents, stepFires } from './open';
+import { stepPhoneTrail } from './phone';
 import { bareFace, forgetSights } from './sight';
 import { addTraceAt, canWash, clean, isStained, readShots, stepStain, stepTraces } from './traces';
 
+/** Dossier de ce corps. Tant qu'il existe, `npc/bodies.ts` ne le fait plus trouver tout seul et `world/police.ts` ne compte pas `body_found`. */
+export { caseOfBody } from './common';
+/** Réponse à la mesure de l'affaire : la police a-t-elle posé un ruban, écarte-t-elle les curieux. Pour `render`, `crowd` et `ai`. */
+export { clearsCrowd, isTaped } from './emergency';
 /** Le joueur est-il au dossier, et pourquoi. Pour l'interface. */
 export { isNamed, whyNamed } from './common';
 export { GIVEN_AWAY } from './inquiry';
 /** Téléphone, pour `phone` et `nav` : écoute, traçage, saisie, téléphone d'une victime. */
-export { overhear, photoValue, relativeWarns, seizePhone, stallDiscovery, tapRisk, traceZone, victimPhoneOf } from './phone';
+export { overhear, photoValue, relativeWarns, seizePhone, stallDiscovery, tapReason, tapRisk, traceZone, victimPhoneOf, type TapReason } from './phone';
 
 export function newCrime(): CrimeState {
   return { cases: [], archive: [], traces: [], calls: [], inspectors: [], stain: null, weapons: {}, memo: {} };
@@ -36,16 +41,6 @@ export function newCrime(): CrimeState {
 
 export function caseById(state: GameState, id: EntityId | null): CaseFile | null {
   return id === null ? null : (state.crime.cases.find((c) => c.id === id) ?? null);
-}
-/** Dossier de ce corps. Tant qu'il existe, `npc/bodies.ts` ne le fait plus trouver tout seul et `world/police.ts` ne compte pas `body_found`. */
-export function caseOfBody(state: GameState, bodyId: EntityId): CaseFile | null {
-  const { cases } = state.crime;
-  if (!cases.length) return null;
-  const own = cases.find((c) => c.bodyId === bodyId || c.memo[`corps_${bodyId}`] === true);
-  if (own) return own;
-  // Le corps vient d'être posé, un pas après la mort : on le reconnaît à son unité.
-  const unitId = state.npc.bodies.find((b) => b.id === bodyId)?.unitId ?? null;
-  return unitId === null ? null : (cases.find((c) => c.memo[`unite_${unitId}`] === true) ?? null);
 }
 /** Dossiers à montrer au joueur. */
 export function knownCases(state: GameState): CaseFile[] {
@@ -92,17 +87,19 @@ export function openCase(ctx: SimContext, report: CrimeReport): EntityId | null 
 }
 export function addClue(ctx: SimContext, caseId: EntityId, clue: Pick<Clue, 'kind' | 'ref' | 'label'> & { strength?: number }): void {
   const file = V4_OPEN ? caseById(ctx.state, caseId) : null;
-  if (!file) return;
+  // Déjà puni sur le moment : le téléphone ne rouvre pas cette affaire.
+  if (!file || (clue.kind === 'telephone' && file.memo.puni === true)) return;
   const link = hearsay(ctx.state, file, clue);
   // Il accuse sans avoir rien vu : la police l'écoute, sans nom à écrire.
-  const label = link === null && clue.label.includes("t'avoir reconnu") ? clue.label.replace("dit t'avoir reconnu", "accuse quelqu'un sans l'avoir vu") : clue.label;
+  const label = link === null && clue.label.includes("t'avoir reconnu") ? clue.label.replace("dit t'avoir reconnu", "accuse quelqu'un sans l'avoir vu") : link === null && clue.kind === 'telephone' && file.byPlayer ? "Une photo montre quelqu'un sur les lieux, le visage caché." : clue.label;
   putClue(ctx, file, { ...clue, label, link });
 }
-/** Ce que raconte quelqu'un ne nomme le joueur que s'il sait que c'est lui, et si l'acte se voyait. Une caméra ou un téléphone parlent seuls. */
+/** Ce que raconte quelqu'un ne nomme le joueur que s'il sait que c'est lui, et si l'acte se voyait. Une caméra ou une photo parlent seules. */
 function hearsay(state: GameState, file: CaseFile, clue: Pick<Clue, 'kind' | 'ref' | 'label'>): string | null {
   if (!file.byPlayer) return null;
   if (clue.kind === 'camera') return bareFace(file) ? 'une caméra t\'a filmé' : null;
-  if (clue.kind === 'telephone') return 'ton téléphone t\'a trahi';
+  // Une photo prise par un autre : comme une caméra, elle ne nomme qu'un visage découvert.
+  if (clue.kind === 'telephone') return bareFace(file) ? 'une photo te montre sur les lieux' : null;
   if (clue.kind === 'objet_revendu') return 'un objet volé a été revendu par toi';
   if (clue.kind !== 'temoin' || clue.ref === null || !(file.memo.expose === true || file.memo.vu === true)) return null;
   const known = personOf(state, clue.ref), list = known ? (state.people.list[clue.ref.split('~')[0]]?.memories ?? []) : [];
@@ -160,6 +157,7 @@ export function stepCrime(ctx: SimContext): void {
   for (const file of crime.cases) if (file.memo.regle !== 1) repair(ctx, file);
   readEvents(ctx);
   redHanded(ctx);
+  if (PHONE_OPEN) stepPhoneTrail(ctx);
   readShots(ctx);
   stepStain(ctx);
   stepTraces(ctx);

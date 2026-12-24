@@ -1,5 +1,5 @@
 /** Ce que le reste de l'interface demande au téléphone. Propriétaire : dev-telephone. Appelé seulement si `PHONE_OPEN`. */
-import { contactById, firstName, isPhoneOut, nameOf } from '../../core/phone';
+import { contactById, isPhoneOut, shortNameOf } from '../../core/phone';
 import type { EntityId, GameEvent, GameState } from '../../core/types';
 import { actionFor } from '../keyboard';
 import { store } from '../store';
@@ -53,10 +53,17 @@ export function handlePhone(e: GameEvent, state: GameState): void {
     case 'phone_trip': {
       const contact = contactById(state, e.contactId);
       if (!contact) return;
-      const nom = firstName(nameOf(state, contact));
+      const nom = shortNameOf(state, contact);
       if (e.what === 'perdue') store.announce(contact.gone === 'mort' ? `${nom} est mort en route` : `${nom} est à terre`, contact.gone === 'mort' ? '' : 'Il venait. Sa position est dans tes messages', 'gang', 3);
       return;
     }
+    case 'phone_victim':
+      if (e.what === 'pris') store.toast('Téléphone pris. Ses proches peuvent appeler : tu réponds, ou tu le jettes dans Réglages', 'info');
+      else if (e.what === 'doute') store.toast('Son proche n\'y croit plus : il prévient la police', 'mauvais');
+      return;
+    case 'phone_bought':
+      store.toast(e.model === 'jetable' ? 'Téléphone jetable acheté' : 'Nouveau téléphone, nouveau numéro', 'bon');
+      return;
     case 'phone_power_changed':
       if (e.cause === 'batterie' && !e.on) store.toast('Batterie vide : ton téléphone s\'est éteint', 'mauvais');
       return;
@@ -67,7 +74,8 @@ export function handlePhone(e: GameEvent, state: GameState): void {
 export function tripNote(state: GameState, unitId: number): string {
   const trip = state.phone.trips.find((t) => t.unitIds.includes(unitId));
   if (!trip) return '';
-  if (trip.stage === 'sur_place') return 't\'attend';
+  // À côté du joueur, il n'attend plus rien.
+  if (trip.stage === 'sur_place') return trip.purpose === 'chercher' || trip.dealId !== null ? 't\'attend' : '';
   const left = Math.max(5, Math.ceil((trip.arrivesAt - state.time.now) / 5) * 5);
   return trip.purpose === 'rentrer' ? 'rentre' : left < 60 ? `${left} s` : `${Math.round(left / 60)} min`;
 }

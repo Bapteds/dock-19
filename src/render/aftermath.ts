@@ -4,7 +4,7 @@
  * Les modèles sont demandés à la première affaire. Rien n'est montré qui ne se voie de la rue.
  */
 import { BatchedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type BufferGeometry } from 'three';
-import { signsOf } from '../core/crime';
+import { isTaped, signsOf } from '../core/crime';
 import { distance, rectCenter } from '../core/query';
 import type { AssetId, CellRect, EmergencyCall, EntityId, GameState, MapDef, Trace, Vec2 } from '../core/types';
 import { PLAYER_ID } from '../core/types';
@@ -262,7 +262,7 @@ export class Aftermath {
   }
   /** Rubans à montrer, un par affaire. Une voiture ou le personnage sur le tracé y ouvre un passage, que son corps referme. */
   private tapesOf(state: GameState, calls: readonly EmergencyCall[]): { line: TapeLine; posts: boolean[]; pieces: boolean[] }[] {
-    const police = calls.filter((c, i) => c.kind === 'police' && calls.findIndex((o) => o.kind === 'police' && (o.caseId ?? o.id) === (c.caseId ?? c.id)) === i);
+    const police = calls.filter((c, i) => isTaped(state, c) && calls.findIndex((o) => o.kind === 'police' && (o.caseId ?? o.id) === (c.caseId ?? c.id)) === i);
     if (!police.length) return [];
     const own = state.mission?.units.find((u) => u.manId === PLAYER_ID && u.vehicleId === null);
     return police.map((c) => {

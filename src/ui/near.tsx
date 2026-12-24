@@ -1,16 +1,19 @@
 /** À côté du personnage : l'action possible, le meuble ouvert, la serrure. Suit sa place à l'écran, image par image. */
 import { useEffect, useRef } from 'preact/hooks';
-import { bagRoom, bagSize } from '../core/player';
-import { isActive } from '../core/query';
-import { interiorOf, needleAt } from '../core/world';
+import { isStartled } from '../core/npc/react';
+import { bagRoom, bagSize, isDirect } from '../core/player';
+import { intentOf } from '../core/player/move';
+import { isPhoneOut } from '../core/phone';
+import { angleDelta, distance, headingTo, isActive } from '../core/query';
+import { interiorOf, lineOfSight, needleAt } from '../core/world';
 import type { GameState, LockTest, Unit } from '../core/types';
-import { GOODS } from '../data';
+import { GOODS, NPC } from '../data';
 import { doing } from './combat';
 import { mustLeave } from './blame';
 import { hero, others, proposal } from './direct';
 import { placesText } from './bag';
 import { keyLabel } from './keyboard';
-import { LOOT_NAMES, WAY_NAMES, canSurrender, openFurniture, ranked } from './offers';
+import { LOOT_NAMES, WAY_NAMES, canSurrender, openFurniture, ranked, type Offer } from './offers';
 import { slow } from './hero';
 import { store, useMission } from './store';
 import { REASONS, money } from './text';
@@ -29,13 +32,45 @@ export function NearHero() {
       if (!p) return;
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), gap = 2.7 * rem;
       const x = p.x + gap + el.offsetWidth > innerWidth - rem ? p.x - gap - el.offsetWidth : p.x + gap;
-      const y = Math.min(innerHeight - el.offsetHeight - rem, Math.max(rem, p.y - rem * 0.6));
+      // L'invite à menacer se pose au-dessus : ce qu'il lisait déjà ne bouge pas.
+      const top = el.querySelector<HTMLElement>('.menace'), up = top ? top.offsetHeight + 0.3 * rem : 0;
+      const y = Math.min(innerHeight - el.offsetHeight - rem, Math.max(rem, p.y - rem * 0.6 - up));
       el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
     };
     follow();
     return () => cancelAnimationFrame(raf);
   }, []);
-  return <div class="pres" ref={ref} data-hud><Lock /><Found /><Act /></div>;
+  return <div class="pres" ref={ref} data-hud><Threaten /><Lock /><Found /><Act /></div>;
+}
+
+/** Une arme levée se sent jusqu'à deux fois la portée de la voix, à 15 degrés près : comme dans `npc/react.ts`. */
+const AIM_REACH = 2, AIM_CONE = Math.PI / 12;
+/** Argent obtenu tant de fois sous la menace : il connaît le geste. */
+const LEARNED = 3;
+/** Un habitant vient de le découvrir et n'a encore rien décidé. `ailleurs` : l'arme est levée, mais pas vers lui. */
+function startled(s: GameState): 'lever' | 'ailleurs' | null {
+  const u = hero(s);
+  if (!u || !isActive(u) || !isDirect(s, u) || isPhoneOut(s) || s.player.memo.rendu === true) return null;
+  const reach = NPC.demand.range * (u.weapon.id === 'poings' ? 1 : AIM_REACH);
+  let near: Unit | null = null, gap = reach;
+  for (const o of s.mission!.units) {
+    const mind = s.npc.minds[o.id], d = distance(o.pos, u.pos);
+    if (!mind || !isStartled(mind) || !isActive(o) || !o.visible || d > gap || !lineOfSight(s, store.api.map, u.pos, o.pos)) continue;
+    near = o;
+    gap = d;
+  }
+  if (!near) return null;
+  const { aiming, aim } = intentOf(s);
+  if (!aiming) return 'lever';
+  // Le curseur compte, pas le corps : il met un instant à se tourner.
+  return Math.abs(angleDelta(aim ? headingTo(u.pos, aim) : u.heading, headingTo(u.pos, near.pos))) > AIM_CONE ? 'ailleurs' : null;
+}
+/** Une ou deux secondes pour le tenir en joue : une seule ligne, au-dessus du reste. */
+function Threaten() {
+  useMission((_, s) => startled(s) ?? '');
+  const s = store.api.getState()!, now = startled(s);
+  if (!now) return null;
+  return <p class={`invite menace ${s.stats.passants_braques >= LEARNED ? 'su' : ''}`}><kbd>{now === 'lever' ? 'Clic droit' : 'Souris'}</kbd><b>{now === 'lever' ? 'le menacer' : 'vers lui'}</b></p>;
 }
 
 const progress = (u: Unit): number | null => (u.actionTotal > 0 && u.actionLeft > 0 ? Math.round((1 - u.actionLeft / u.actionTotal) * 20) / 20 : null);
@@ -49,19 +84,25 @@ function task(s: GameState, u: Unit): string | null {
   return t.index < 0 ? 'Couper l\'alarme' : loot ? LOOT_NAMES[loot] : 'Fouiller';
 }
 const SHOWN = 2;
+const isDemand = (o: Offer | null): boolean => o?.command?.type === 'demand' && o.reason === null;
+/** Exigence sur quelqu'un déjà en train d'en satisfaire une autre. */
+function obeys(s: GameState, o: Offer | null): boolean {
+  const c = o?.command;
+  return c?.type === 'demand' && o!.reason !== null && 'unitId' in c.target && (s.npc.minds[c.target.unitId]?.demand ?? null) !== null;
+}
 function Act() {
   useMission((_, s) => {
     const u = hero(s);
     if (!u) return '';
     const p = proposal(s), t = task(s, u);
-    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), u.order?.type, doing(u), progress(u) !== null, t, s.homes.active?.lock !== null, canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true].join('|');
+    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), u.order?.type, doing(u), progress(u) !== null, t, s.homes.active?.lock !== null, canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true, startled(s) !== null, obeys(s, p)].join('|');
   });
   const s = store.api.getState()!, u = hero(s);
   if (!u || !isActive(u) || s.homes.active?.lock) return null;
   if (s.player.memo.rendu === true) return <p class="invite"><b>Mains levées</b><small>bouge pour te raviser</small></p>;
   const agir = <kbd>{keyLabel('agir')}</kbd>;
   const now = task(s, u);
-  if (now) return <p class="invite">{agir}<b>{now}</b><small>arrêter</small></p>;
+  if (now) return <p class={`invite ${startled(s) ? 'calme' : ''}`}>{agir}<b>{now}</b><small>arrêter</small></p>;
   if (u.order && progress(u) !== null) return <p class="invite"><b>{doing(u)}</b></p>;
   const give = canSurrender(s) && <p class="invite autre"><kbd>{keyLabel('rendre')}</kbd><span>Te rendre</span></p>;
   // Prend la place des autres choix : rien de plus à l'écran. Pendant la prise il doit tenir : on le prévient sans le renvoyer.
@@ -70,12 +111,17 @@ function Act() {
   const p = proposal(s);
   // Le contenu d'un meuble a déjà sa liste.
   // Deux meubles pareils : une seule fois le mot.
-  const more = [...new Set(others(s).filter((o) => !(p?.id.startsWith('prendre:') && o.id.startsWith('prendre:'))).map((o) => (o.note ? `${o.label} (${o.note.toLowerCase()})` : o.label)))].filter((l) => l !== p?.label);
+  const more = [...new Set(others(s).filter((o) => !(p?.id.startsWith('prendre:') && o.id.startsWith('prendre:')) && !(o.command?.type === 'demand' && o.reason !== null)).map((o) => (o.note ? `${o.label} (${o.note.toLowerCase()})` : o.label)))].filter((l) => l !== p?.label);
+  // Le temps de la surprise, un seul geste compte : les autres choix attendent.
+  const wait = startled(s) !== null;
+  // Il tient quelqu'un : ce qu'il peut encore exiger se lit aussi bien que la touche Agir.
+  const held = isDemand(p) && others(s)[0] !== undefined && isDemand(others(s)[0]!);
+  const words = more.slice(0, SHOWN);
   return (
     <>
       {leave}
-      {p && <p class={`invite ${p.reason ? 'refus' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{p.reason && <small>{p.note ?? REASONS[p.reason]}</small>}</p>}
-      {!leave && more.length > 0 && <p class="invite autre"><kbd>{keyLabel('autre')}</kbd><span>{more.slice(0, SHOWN).join(', ')}{more.length > SHOWN && '…'}</span></p>}
+      {obeys(s, p) ? <p class="invite refus obeit"><b>Il s'exécute</b><small>reste près de lui</small></p> : p && <p class={`invite ${p.reason ? 'refus' : ''} ${wait ? 'calme' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{p.reason && <small>{p.note ?? REASONS[p.reason]}</small>}</p>}
+      {!leave && !wait && words.length > 0 && <p class={`invite autre ${held ? 'tenu' : ''}`}><kbd>{keyLabel('autre')}</kbd><span>{held ? <><b>{words[0]}</b>{words[1] && `, ${words[1].charAt(0).toLowerCase()}${words[1].slice(1)}`}</> : words.join(', ')}{more.length > SHOWN && '…'}</span></p>}
       {give}
     </>
   );

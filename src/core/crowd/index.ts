@@ -7,11 +7,12 @@
  * `people.ts` : arriver, partir, devenir une `Unit`. `locals.ts` (V4) : les habitants parmi les passants. `reputation.ts` : ce que le quartier pense du clan.
  */
 import { CROWD } from '../../data';
+import { isTaped } from '../crime';
 import { V4_OPEN } from '../query';
 import { distance, isActive } from '../query';
 import type { CrowdState, MissionState, SimContext, Vec2, Walker } from '../types';
 import { APPROCHE, PLACE, num, teamGap, teamOf, townMission, type Crowd } from './common';
-import { armedUnits, dodgeCars, hearEvents, report, stepFear } from './fear';
+import { armedUnits, dodgeCars, hearEvents, hearRing, report, stepFear } from './fear';
 import { stepMoves, watchProgress } from './move';
 import { netOf, warm } from './net';
 import { LOCAL_TICKS } from './locals';
@@ -46,9 +47,9 @@ function open(ctx: SimContext, mission: MissionState): Crowd {
     ctx, mission, crowd, net: netOf(ctx.map), now: ctx.state.time.now, team: teamOf(mission),
     bodies: mission.units.filter((u) => isActive(u) && u.vehicleId === null),
     seated: new Uint8Array(spots), booked: new Uint8Array(spots),
-    cluttered: mission.props.length > 0 || mission.containers.length > 0
+    cluttered: ctx.state.garage.length > 0 || mission.props.length > 0 || mission.containers.length > 0
       || traffic.vehicles.some((v) => v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave'),
-    taped: V4_OPEN ? ctx.state.crime.calls.filter((e) => e.kind === 'police' && e.status === 'sur_place').map((e) => e.pos) : [],
+    taped: V4_OPEN ? ctx.state.crime.calls.filter((e) => isTaped(ctx.state, e)).map((e) => e.pos) : [],
   };
   for (const w of crowd.walkers) {
     if (w.spot < 0) continue;
@@ -94,6 +95,7 @@ export function stepCrowd(ctx: SimContext): void {
     driverFled(c, e.pos, state.traffic.vehicles.find((v) => v.id === e.vehicleId)?.heading ?? 0);
   }
   hearEvents(c);
+  hearRing(c);
   dodgeCars(c);
   const { threats, carriers } = armedUnits(c);
   if (time.tick % CROWD.farThinkEvery === 0) stepFear(c, CROWD.farThinkEvery * ctx.dt, threats, carriers);

@@ -24,7 +24,7 @@ export { garageRoom, vehiclePrices } from './garage';
 /** Téléphone. Mêmes règles qu'au comptoir, `at` : celui qui est venu au rendez-vous. Pour `phone/deals.ts` seulement. */
 export { applyFinanceCommand, checkFinanceCommand } from './finance';
 /** Téléphone. Relevé de la semaine, marché noir, soin d'un homme par le médecin. */
-export { careFor, checkCare, marketOffers, weekStatement } from './phone';
+export { carePrice, careFor, checkCare, marketOffers, weekStatement } from './phone';
 export { addItem, createItem, dismantleYield, loseItem, rerollCost, rollLoot } from './items';
 export { createRecruit, enemyStats, isManAvailable, manStats, maxMen, xpForNextLevel } from './men';
 export { settleMission } from './mission';
@@ -91,5 +91,5 @@ export function reserveMult(state: GameState): number {
 
 /** Retire un prix, argent sale d'abord : pots-de-vin, accords, vendeurs de rue. Faux sans rien changer si c'est trop cher. */
 export function spend(ctx: SimContext, cost: Cost): boolean {
-  return payFrom(ctx, cost, 'libre', 'achat');
+  return payFrom(ctx, cost, 'libre', 'achat', 'autre');
 }

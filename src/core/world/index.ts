@@ -39,8 +39,11 @@ export { applyShakedown, checkShakedown, fairDues } from './racket';
 
 /** Téléphone, pour `phone` seulement. Venues : dans la ville et hors d'elle. Scènes des appels, radio de police. */
 export { checkArrival, endArrival, meetingSpot, startArrival, startVisitor, type Arrival } from './arrivals';
-export { closeIncident, incidentResult, openIncident, policeCalls } from './phone';
+/** `hasScene` : cet événement se joue dans la rue. `openTrap` : le piège d'un rendez-vous (`Deal.trap`) se referme. */
+export { closeIncident, hasScene, incidentResult, openIncident, openTrap, policeCalls } from './phone';
 
+/** Voitures rangées et leur place, planque et biens : ce que le rendu dessine est ce qui bouche la grille. */
+export { parkedCars, type ParkedCar } from './garages';
 /** V4. Commissariat, tribunal, prison. `doorState` : la porte d'une maison vue de dehors. */
 export { civicLayout, doorState, enterCivic, leaveCivic } from './civics';
 /**

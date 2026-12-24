@@ -1,12 +1,20 @@
 /**
  * L'appareil : sorti ou rangé, en main ou perdu. Écrit `state.phone`, sauf le répertoire (`contacts.ts`).
- * Vague 2 : sortir, ranger, allumer, batterie. Jetable, usure et écoute : vague 3.
+ * Le numéro s'use aux affaires louches ; usé, la police finit par l'écouter (`crime.tapRisk`). Jeter l'appareil, c'est repartir à zéro.
  */
 import { CLOCK, PHONE } from '../../data';
-import { PHONE_OPEN, isActive } from '../query';
+import { overhear, seizePhone, tapRisk } from '../crime';
+import { payFrom, priceReason } from '../economy';
+import { isServiceOpen } from '../player/services';
+import { PHONE_OPEN, distance, isActive, noCost } from '../query';
 import { createRng, seedRng } from '../rng';
-import { TICK_DT, type EventOf, type GameState, type PhoneDevice, type PhoneModel, type PhoneState, type RejectReason, type SimContext } from '../types';
-import { announceMissed } from './messages';
+import { TICK_DT, type AppId, type Cost, type EventOf, type GameState, type PhoneDevice, type LineSign, type PhoneModel, type PhoneState, type RejectReason, type ServiceDef, type SimContext } from '../types';
+import { getMap } from '../world';
+import { hangUp } from './calls';
+import { cancelStreetDeals } from './deals';
+import { announceMissed, warnLine } from './messages';
+import { leaveIncidents } from './incidents';
+import { bossOf } from './people';
 import { deviceOf, handsBusy, isPhoneOut, networkOf } from './read';
 
 /** Numéro inventé. Même graine, même numéro : aucun tirage dans la partie. `rank` : combien d'appareils avant lui. */
@@ -48,6 +56,8 @@ export function setOut(ctx: SimContext, out: boolean, cause: EventOf<'phone_move
   const { phone } = ctx.state;
   if (phone.out === out) return;
   phone.out = out;
+  // Le jetable ne reste pas en main : rangé, c'est le sien qui sonne dans la poche.
+  if (!out && phone.main && phone.inUse === 'jetable') phone.inUse = 'normal';
   // Rangé pendant qu'il sonnait : cet appel se tait, pour le joueur comme pour les habitants. Il finira manqué.
   const { call } = phone;
   if (!out && call?.stage === 'sonne' && call.direction === 'entrant') phone.memo.tu = call.id;
@@ -73,10 +83,109 @@ export function checkLine(state: GameState): RejectReason | null {
 }
 
 /**
- * Jeté ou saisi : numéro, conversations et photos partent avec lui, le répertoire reste. `saisi` : `crime.seizePhone` d'abord, puis
- * `phone_lost`. Appelé par `player/arrest.ts` à chaque arrestation, seulement si `PHONE_OPEN`. À écrire : dev-telephone, vague 3.
+ * Jeté ou saisi : numéro, conversations et photos partent avec lui, le répertoire reste. Saisi, ce qui n'a pas été effacé devient un
+ * indice. Appelé par `player/arrest.ts` à chaque arrestation, seulement si `PHONE_OPEN`.
  */
-export function losePhone(_ctx: SimContext, _model: PhoneModel, _cause: 'jete' | 'saisi'): void {}
+export function losePhone(ctx: SimContext, model: PhoneModel, cause: 'jete' | 'saisi'): void {
+  const { phone } = ctx.state;
+  if (!(model === 'jetable' ? phone.burner : phone.main)) return;
+  if (phone.call?.model === model) hangUp(ctx);
+  let compromising = 0;
+  if (model === 'jetable') phone.burner = null;
+  else {
+    // Conversations et photos sont sur le sien. Le jetable n'enregistre rien.
+    if (cause === 'saisi') {
+      const messages = Object.values(phone.messages).flat().filter((m) => m.compromising);
+      compromising = seizePhone(ctx, messages, phone.photos.filter((p) => p.compromising));
+    }
+    phone.main = null;
+    phone.messages = {};
+    phone.photos = [];
+    phone.log = [];
+    for (const key in phone.memo) if (key.startsWith('suite:')) delete phone.memo[key];
+  }
+  if (phone.inUse === model) phone.inUse = model === 'normal' ? 'jetable' : 'normal';
+  if (!deviceOf(ctx.state)) { phone.inUse = 'normal'; setOut(ctx, false, cause === 'jete' ? 'joueur' : 'arret'); }
+  ctx.emit({ type: 'phone_lost', model, cause, compromising });
+}
+
+// --- Acheter, changer d'appareil -------------------------------------------------------------------
+
+export const priceOf = (what: PhoneModel | 'radio'): Cost => ({ ...noCost(), money: PHONE.price[what] });
+/** La boutique devant laquelle il se tient, ouverte ou non. Pure. */
+export function shopHere(state: GameState): ServiceDef | null {
+  const boss = bossOf(state);
+  return (boss && getMap().services.find((s) => s.kind === 'boutique' && distance(s.pos, boss.pos) <= PHONE.shopRange)) ?? null;
+}
+/** À la planque, ou devant une boutique ouverte. */
+export function checkBuy(state: GameState, model: PhoneModel): RejectReason | null {
+  if (model === 'jetable' ? phoneHas(state, 'jetable') : phoneHas(state, 'normal')) return 'inutile';
+  if (state.phase !== 'planque') {
+    const shop = shopHere(state);
+    if (!shop) return 'hors_de_portee';
+    if (!isServiceOpen(state, shop)) return 'pas_encore_disponible';
+  }
+  return priceReason(state, priceOf(model), 'libre');
+}
+const phoneHas = ({ phone }: GameState, model: PhoneModel): boolean => (model === 'jetable' ? phone.burner : phone.main) !== null;
+export function buyDevice(ctx: SimContext, model: PhoneModel): RejectReason | null {
+  const { state } = ctx, { phone } = state;
+  if (!payFrom(ctx, priceOf(model), 'libre', 'achat')) return 'trop_cher';
+  const rank = Number(phone.memo.numeros ?? 1), had = deviceOf(state) !== null;
+  phone.memo.numeros = rank + 1;
+  const device = newDevice(state.seed, model, rank, state.time.now);
+  if (model === 'jetable') phone.burner = device; else phone.main = device;
+  if (!had) { phone.inUse = model; phone.on = true; phone.battery = 100; }
+  ctx.emit({ type: 'phone_bought', model, price: PHONE.price[model] });
+  return null;
+}
+export function checkUse(state: GameState, model: PhoneModel): RejectReason | null {
+  if (!phoneHas(state, model)) return 'telephone_absent';
+  return state.phone.call ? 'ligne_occupee' : state.phone.inUse === model ? 'inutile' : null;
+}
+export function checkUnlock(state: GameState, app: AppId): RejectReason | null {
+  if (app !== 'radio') return 'introuvable';
+  return state.phone.unlocked.includes(app) ? 'inutile' : checkLine(state) ?? priceReason(state, priceOf('radio'), 'libre');
+}
+export function unlockApp(ctx: SimContext, app: AppId): RejectReason | null {
+  if (!payFrom(ctx, priceOf('radio'), 'libre', 'achat')) return 'trop_cher';
+  ctx.state.phone.unlocked.push(app);
+  ctx.emit({ type: 'phone_unlocked', app });
+  return null;
+}
+
+// --- Usure et écoute -------------------------------------------------------------------------------
+
+const L = PHONE.line;
+/** Une affaire louche vient de se dire. Ligne écoutée : la police l'entend. */
+export function wearLine(ctx: SimContext, what: 'appel' | 'message' | 'marche', contactId: string): void {
+  const device = deviceOf(ctx.state);
+  if (!device) return;
+  device.wear = Math.min(100, device.wear + L.wear[({ appel: 'call', message: 'message', marche: 'deal' } as const)[what]]);
+  if (device.watch === 'ecoute') overhear(ctx, what, contactId);
+}
+/** Un signe de plus, montré une fois : l'interface et un contact le disent. */
+function sign(ctx: SimContext, device: PhoneDevice, what: LineSign): void {
+  if (device.signs.includes(what)) return;
+  device.signs.push(what);
+  ctx.emit({ type: 'phone_line_watched', model: device.model, watch: device.watch, sign: what });
+}
+/** Une fois par `checkEvery` : usé, il attire l'oreille ; tranquille, on l'oublie. */
+function stepLine(ctx: SimContext, device: PhoneDevice): void {
+  const { state } = ctx, { now } = state.time, risk = device.wear >= L.doubtAt ? tapRisk(state) : 0;
+  if (device.watch === 'libre' && risk > 0 && ctx.rng.chance(risk)) {
+    device.watch = 'douteux';
+    device.watchedSince = now;
+    sign(ctx, device, 'gresillement');
+  } else if (device.watch === 'douteux') {
+    if (device.wear < L.doubtAt * L.calmShare) { device.watch = 'libre'; device.watchedSince = null; device.signs = []; ctx.emit({ type: 'phone_line_watched', model: device.model, watch: 'libre', sign: null }); }
+    else if (device.wear >= L.tapAt && risk > 0 && ctx.rng.chance(risk)) {
+      device.watch = 'ecoute';
+      device.watchedSince = now;
+      sign(ctx, device, 'voiture_garee');
+    }
+  } else if (device.watch === 'ecoute' && !device.signs.includes('avertissement') && now - (device.watchedSince ?? now) >= L.warnAfter && warnLine(ctx)) sign(ctx, device, 'avertissement');
+}
 
 /** Allumer ou éteindre. Éteint, rien n'arrive ; au rallumage, ce qui attendait se signale. */
 export function setPower(ctx: SimContext, on: boolean, cause: EventOf<'phone_power_changed'>['cause']): void {
@@ -88,10 +197,13 @@ export function setPower(ctx: SimContext, on: boolean, cause: EventOf<'phone_pow
   if (on) announceMissed(ctx);
 }
 const DEVICE_STEPS = 20;
-/** Un pas : batterie, et charge à la planque ou en voiture. Usure et écoute (`crime.tapRisk`) : vague 3. */
+/** Un pas : usure et écoute, batterie, et charge à la planque ou en voiture. */
 export function stepDevice(ctx: SimContext): void {
   const { state } = ctx, { phone } = state, { battery: B } = PHONE;
-  if (state.time.tick % DEVICE_STEPS !== 0 || !deviceOf(state)) return;
+  if (state.time.tick % DEVICE_STEPS !== 0) return;
+  for (const device of [phone.main, phone.burner]) if (device) device.wear = Math.max(0, device.wear - (L.wear.decayPerMinute * DEVICE_STEPS * TICK_DT) / 60);
+  if (!deviceOf(state)) return;
+  if (state.time.tick % (L.checkEvery / TICK_DT) === 0) stepLine(ctx, deviceOf(state)!);
   if (!phone.settings.battery) { phone.battery = 100; delete phone.memo.faible; return; }
   const seconds = DEVICE_STEPS * TICK_DT, boss = state.mission?.units.find((u) => u.manId === state.player.man.id);
   const charging = state.phase === 'planque' || (boss?.vehicleId ?? null) !== null;
@@ -115,4 +227,6 @@ export function settlePhone(ctx: SimContext): void {
   // Sans son : la scène de fin a déjà les siens.
   ctx.state.phone.call = null;
   ctx.state.phone.trips = [];
+  cancelStreetDeals(ctx);
+  leaveIncidents(ctx);
 }

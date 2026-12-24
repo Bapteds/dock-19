@@ -258,11 +258,22 @@ export function route(g: G, s: GameState, view: MapView, from: Vec2, u: number):
   if (r.mode === 'pied') { stroke([...start, ...ahead], true); return; }
   stroke(wheels ? ahead.slice(wheels - 1) : [...start, ...ahead], true);
 }
+/** Part de l'écart que la zone rattrape par seconde quand elle se recentre : elle glisse, sans sauter. */
+const ZONE_EASE = 4;
+/** Ce que les deux cartes montrent de la zone. Pas dessinée depuis `at` + une demi-seconde, ou autre partie : elle se pose tout de suite. */
+let drawn: { state: GameState; at: number; x: number; z: number; r: number } | null = null;
+function zoneNow(s: GameState, z: NonNullable<GameState['nav']['search']>): { center: Vec2; radius: number } {
+  const at = performance.now(), { x, z: depth } = z.center;
+  if (!drawn || drawn.state !== s || at - drawn.at > 500) drawn = { state: s, at, x, z: depth, r: z.radius };
+  const k = 1 - Math.exp(-ZONE_EASE * (at - drawn.at) / 1000);
+  Object.assign(drawn, { at, x: drawn.x + (x - drawn.x) * k, z: drawn.z + (depth - drawn.z) * k, r: drawn.r + (z.radius - drawn.r) * k });
+  return { center: { x: drawn.x, z: drawn.z }, radius: drawn.r };
+}
 /** Où la police le cherche. */
 export function searchZone(g: G, s: GameState, view: MapView, u: number): void {
   const z = s.nav.search;
   if (!z || !store.api.settings.map.filters.police) return;
-  const p = toMap(view, z.center), r = z.radius * view.scale;
+  const { center, radius } = zoneNow(s, z), p = toMap(view, center), r = radius * view.scale;
   g.beginPath();
   g.arc(p.x, p.y, r, 0, Math.PI * 2);
   g.fillStyle = 'rgb(105 176 255 / .13)';

@@ -42,6 +42,8 @@ export interface TrafficVehicle {
   ink?: number;
   /** Brûlée : carrosserie noire, tout est éteint. */
   burnt?: boolean;
+  /** Dégâts, de 0 (neuve) à 1 : la carrosserie se couvre de traces noires. */
+  wear?: number;
   /** Déjà dessinée par le décor (voiture garée) : seulement son liseré. */
   outlineOnly?: boolean;
   /** Couleur de la carrosserie, `#rrggbb`. Absente : couleur du modèle. */
@@ -172,7 +174,7 @@ export class Traffic {
       shader.uniforms.uCars = { value: this.texture };
       shader.vertexShader = shader.vertexShader
         .replace('#include <common>', `#include <common>
-          attribute vec4 aWheel; attribute float aPart; attribute vec3 aSmooth; uniform highp sampler2D uCars; varying float vGlow, vBurnt; varying vec4 vPaint, vInk;
+          attribute vec4 aWheel; attribute float aPart; attribute vec3 aSmooth; uniform highp sampler2D uCars; varying float vGlow, vBurnt; varying vec3 vRest; varying vec4 vPaint, vInk;
           vec3 roll(vec3 v, float kind, float spin, float steer) {
             // 1 et 2 : roues avant et arrière. 3 : portière, 4 : porte arrière. 5 et 6 : pattes, en opposition.
             if (kind > 2.5 && kind < 4.5) { float c = cos(steer), s = sin(steer); return vec3(v.x * c + v.z * s, v.y, v.z * c - v.x * s); }
@@ -182,7 +184,7 @@ export class Traffic {
             return v; }`)
         .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
           int car = int(getIndirectIndex(gl_DrawID)); vec4 k1 = texelFetch(uCars, ivec2(0, car), 0), k2 = texelFetch(uCars, ivec2(1, car), 0), k3 = texelFetch(uCars, ivec2(2, car), 0);
-          vInk = vec4(texelFetch(uCars, ivec2(3, car), 0).rgb, k3.z); vBurnt = k3.w;
+          vInk = vec4(texelFetch(uCars, ivec2(3, car), 0).rgb, k3.z); vBurnt = k3.w; vRest = position;
           float turn = aWheel.w < 2.5 ? k1.y : aWheel.w < 3.5 ? k3.x : k3.y;
           vec3 puffed = aSmooth;
           if (aWheel.w > .5) { objectNormal = roll(objectNormal, aWheel.w, k1.x, turn); puffed = roll(puffed, aWheel.w, k1.x, turn); }
@@ -196,7 +198,7 @@ export class Traffic {
           transformed += puffed * k3.z;`)
         .replace('#include <project_vertex>', '#include <project_vertex>\ngl_Position.z += k3.z > 0. ? .0018 : 0.;');
       shader.fragmentShader = shader.fragmentShader
-        .replace('#include <common>', '#include <common>\nvarying float vGlow, vBurnt; varying vec4 vPaint, vInk;')
+        .replace('#include <common>', '#include <common>\nvarying float vGlow, vBurnt; varying vec3 vRest; varying vec4 vPaint, vInk;')
         .replace('#include <color_fragment>', `#include <color_fragment>
           // Carrosserie : faces avant. Liseré : faces arrière du même modèle, gonflé.
           if (gl_FrontFacing == (vInk.a > 0.)) discard;
@@ -204,7 +206,10 @@ export class Traffic {
           if (vInk.a > 0. && uCut < .5) discard;
           float cutEdge = 0.;
           ${HOLE_GLSL}
-          diffuseColor.rgb = mix(mix(diffuseColor.rgb, vPaint.rgb, vPaint.a), vec3(.011, .010, .010), vBurnt * .93);`)
+          diffuseColor.rgb = mix(mix(diffuseColor.rgb, vPaint.rgb, vPaint.a), vec3(.011, .010, .010), step(.75, vBurnt) * .93);
+          // Abîmée : vBurnt va de 0 à 0,5. Des traces noires, de plus en plus larges.
+          float scar = texture2D(uNoise, vec2(vRest.x + vRest.y * .8, vRest.z + vRest.y * .5) * .21).b, wear = step(vBurnt, .75) * vBurnt * 2.;
+          diffuseColor.rgb = mix(diffuseColor.rgb, vec3(.020, .017, .015), smoothstep(.08, .2, wear) * .75 * smoothstep(.68 - .24 * wear, .74 - .24 * wear, scar));`)
         .replace('outgoingLight = fogged(', 'if (vGlow >= 0. && vBurnt < .5) outgoingLight = diffuseColor.rgb * vGlow;\noutgoingLight *= 1. - .8 * cutEdge;\nif (vInk.a > 0.) outgoingLight = vInk.rgb;\noutgoingLight = fogged(');
     };
     mat.customProgramCacheKey = () => 'clan-traffic';
@@ -321,7 +326,7 @@ export class Traffic {
         mesh.setVisibleAt(n, true);
         this.data.set([
           s.spin, s.steer, s.brake, flash || (on ? 1 : 0), s.tint?.r ?? 0, s.tint?.g ?? 0, s.tint?.b ?? 0, s.tint ? 1 : 0,
-          -DOOR * s.door, -REAR * s.rear, ink, car.burnt ? 1 : 0, rim?.[0] ?? 0, rim?.[1] ?? 0, rim?.[2] ?? 0, 0,
+          -DOOR * s.door, -REAR * s.rear, ink, car.burnt ? 1 : Math.min(1, Math.max(0, car.wear ?? 0)) * 0.5, rim?.[0] ?? 0, rim?.[1] ?? 0, rim?.[2] ?? 0, 0,
         ], n * TEXELS * 4);
         n++;
       }

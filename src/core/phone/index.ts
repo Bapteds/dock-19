@@ -4,34 +4,45 @@
  *
  * Il n'invente aucune règle : il appelle les systèmes existants, avec leurs contrôles et leurs prix.
  * `read` : lectures sans dépendance, pour les modules bas (`player`, `npc`, `nav`). `contacts` : répertoire. `device` : l'appareil.
- * `trips` : venues. `deals` : rendez-vous. `calls`, `messages`, `incidents` : ce qui se dit. `screen` : ce que l'écran montre.
+ * `bonds` : relations. `meet` : rencontres et touche E. `trips`, `guests` : venues. `deals` : rendez-vous. `calls`, `talk`, `messages`,
+ * `photos` : ce qui se dit. `friends`, `pacts`, `incidents`, `victim` : ce qui se joue. `screen` : ce que l'écran montre.
  */
-import type { Interaction, GameState, SimContext } from '../types';
+import type { SimContext } from '../types';
+import { forget, syncOthers } from './bonds';
 import { stepCalls } from './calls';
 import { syncMen } from './contacts';
 import { stepDeals } from './deals';
 import { stepDevice, stepOut } from './device';
+import { stepFriends } from './friends';
 import { stepIncidents } from './incidents';
 import { stepMessages } from './messages';
+import { stepPacts } from './pacts';
 import { stepTrips } from './trips';
+import { stepVictims } from './victim';
 
 export { isHushed, offersOf } from './calls';
 export { applyPhoneCommand, checkPhoneCommand, linkedCommand } from './commands';
-export { addContact, contactById, contactIdOf, isServiceUnlocked, nameOf, noAnswerOf, relationOf, seedContacts, serviceOf } from './contacts';
-export { checkRequest, quoteOf } from './deals';
-export { checkLine, losePhone, newPhone, settlePhone } from './device';
-export { photoSubjects } from './messages';
+export { addContact, contactById, contactIdOf, isServiceUnlocked, nameOf, noAnswerOf, relationOf, shortNameOf, seedContacts, serviceOf } from './contacts';
+export { checkRequest, checkSettle, placeNow, quoteOf } from './deals';
+export { checkBuy, checkLine, checkUnlock, checkUse, losePhone, newPhone, settlePhone } from './device';
+export { phoneInteractions } from './meet';
+export { checkPhoto, photoSubjects } from './photos';
+export { freePlace } from './talk';
+export { possibleIncidents } from './incidents';
 export { GUIDE, firstName, inDanger, spanOf, streetName, whereIs, type Whereabouts } from './people';
 export { deviceOf, handsBusy, isPhoneLive, isPhoneOut, networkOf, pactWith, phoneGlow, phonePace } from './read';
 export { agendaOf, appsOf, noticesOf, phoneText, unreadOf } from './screen';
 export { checkTrip, tripOf, tripPos } from './trips';
 
 /** Le répertoire se relit une fois par seconde : un homme recruté ou perdu y est aussitôt. */
-const SYNC_STEPS = 20;
+const SYNC_STEPS = 20, OTHERS_STEPS = 100, FORGET_STEPS = 1200;
 
 /** Un pas, après `economy` : il lit tous les événements du pas. Appelé seulement si `PHONE_OPEN`. */
 export function stepPhone(ctx: SimContext): void {
-  if (ctx.state.time.tick % SYNC_STEPS === 0) syncMen(ctx.state);
+  const { tick } = ctx.state.time;
+  if (tick % SYNC_STEPS === 0) syncMen(ctx.state);
+  if (tick % OTHERS_STEPS === 0) syncOthers(ctx);
+  if (tick % FORGET_STEPS === 0) forget(ctx);
   stepOut(ctx);
   stepDevice(ctx);
   stepCalls(ctx);
@@ -39,9 +50,7 @@ export function stepPhone(ctx: SimContext): void {
   stepDeals(ctx);
   stepMessages(ctx);
   stepIncidents(ctx);
-}
-
-/** Touche E : demander un numéro, conclure un rendez-vous, prendre le téléphone d'un corps. Appelé si `PHONE_OPEN`. Pure. */
-export function phoneInteractions(_state: GameState): Interaction[] {
-  return [];
+  stepFriends(ctx);
+  stepPacts(ctx);
+  stepVictims(ctx);
 }

@@ -414,20 +414,21 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     for (let i = 0; i < Math.min(beds, 8); i++) {
       out.push({ asset: 'lit', x: d.cx + 0.6 + (i % 2) * (d.w - 1.2), z: d.cz + 1.1 + Math.floor(i / 2) * 2.5, rotY: 0 });
     }
+    // Atelier : tout contre le mur du fond, le cadre jaune est aux voitures (`hideout.garageSlots`).
     const a = rooms.atelier, al = level('atelier');
-    if (al >= 1) out.push({ asset: 'etabli', x: a.cx + 1.1, z: a.cz + 0.5, rotY: 0 });
-    if (al >= 2) out.push({ asset: 'caisse_butin', x: a.cx + a.w - 0.6, z: a.cz + 2.2, rotY: -0.4 });
-    if (al >= 3) out.push({ asset: 'armoire_outils', x: a.cx + 2.7, z: a.cz + 0.4, rotY: 0 });
-    if (al >= 4) out.push({ asset: 'etabli', x: a.cx + 0.5, z: a.cz + 3, rotY: Math.PI / 2 });
-    if (al >= 5) out.push({ asset: 'armoire_outils', x: a.cx + 3.6, z: a.cz + 0.4, rotY: 0 });
+    if (al >= 1) out.push({ asset: 'etabli', x: a.cx + 0.1, z: a.cz + 0.5, rotY: 0 });
+    if (al >= 2) out.push({ asset: 'caisse_butin', x: a.cx + a.w + 0.75, z: a.cz + 1.5, rotY: -0.15 });
+    if (al >= 3) out.push({ asset: 'armoire_outils', x: a.cx + 1.65, z: a.cz + 0.4, rotY: 0 });
+    if (al >= 4) out.push({ asset: 'etabli', x: a.cx + 4.15, z: a.cz + 0.5, rotY: 0 });
+    if (al >= 5) out.push({ asset: 'armoire_outils', x: a.cx + 2.65, z: a.cz + 0.4, rotY: 0 });
     // Armurerie et bureau : contre les cloisons, l'allée de la porte reste libre.
     const w = rooms.armurerie, wl = level('armurerie');
-    if (wl >= 1) out.push({ asset: 'ratelier_armes', x: w.cx + 0.27, z: w.cz + 1, rotY: Math.PI / 2 });
-    if (wl >= 3) out.push({ asset: 'caisse_munitions', x: w.cx + 0.36, z: w.cz + 2.5, rotY: Math.PI / 2 });
-    if (wl >= 5) out.push({ asset: 'caisse_munitions', x: w.cx + 0.36, z: w.cz + 2.5, y: 0.8, rotY: Math.PI / 2 + 0.2 });
+    if (wl >= 1) out.push({ asset: 'ratelier_armes', x: w.cx + 0.27, z: w.cz + 1.3, rotY: Math.PI / 2 });
+    if (wl >= 3) out.push({ asset: 'caisse_munitions', x: w.cx + 0.36, z: w.cz + 2.8, rotY: Math.PI / 2 });
+    if (wl >= 5) out.push({ asset: 'caisse_munitions', x: w.cx + 0.36, z: w.cz + 2.8, y: 0.8, rotY: Math.PI / 2 + 0.2 });
     const o = rooms.bureau, ol = level('bureau');
     if (ol >= 1) out.push({ asset: 'bureau_chef', x: o.cx + o.w - 0.5, z: o.cz + 1.5, rotY: -Math.PI / 2 });
-    if (ol >= 3) out.push({ asset: 'classeur', x: o.cx + o.w - 0.35, z: o.cz + 0.1, rotY: -Math.PI / 2 });
+    if (ol >= 3) out.push({ asset: 'classeur', x: o.cx + o.w - 0.35, z: o.cz + 2.95, rotY: -Math.PI / 2 });
     const f = rooms.infirmerie, fl = level('infirmerie');
     if (fl >= 1) out.push({ asset: 'lit_medical', x: f.cx + f.w - 0.6, z: f.cz + 1.2, rotY: 0 });
     if (fl >= 2) out.push({ asset: 'lit_medical', x: f.cx + f.w - 0.6, z: f.cz + 4, rotY: 0 });
@@ -449,20 +450,20 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     const has = (asset: string) => placed.some((p) => p.asset === asset);
     const bench = placed.find((p) => p.asset === 'etabli');
     const spots = [
-      ...(bench ? [{ id: 'etabli', x: bench.x, z: bench.z + 0.78, heading: Math.PI, clip: 'Interact' }] : []),
-      ...(has('ratelier_armes') ? [{ id: 'ratelier', x: w.cx + 1.05, z: w.cz + 0.9, heading: -Math.PI / 2, clip: 'arme' }] : []),
+      ...(bench ? [{ id: 'etabli', x: bench.x - 0.7, z: bench.z + 0.78, heading: Math.PI, clip: 'Interact' }] : []),
+      ...(has('ratelier_armes') ? [{ id: 'ratelier', x: w.cx + 1.05, z: w.cz + 1.35, heading: -Math.PI / 2, clip: 'arme' }] : []),
       ...(has('bureau_chef') ? [{ id: 'bureau', x: o.cx + 0.6, z: o.cz + 1.5, heading: Math.PI / 2, clip: 'talk' }] : []),
       { id: 'lits', x: d.cx + d.w / 2, z: d.cz + 4.2, heading: 0.5, clip: 'Idle_Neutral' },
       { id: 'porte', x: a.cx + 0.8, z: a.cz + 8.6, heading: 0.5, clip: 'arme' },
-      { id: 'garage', x: a.cx + a.w - 0.6, z: a.cz + 5, heading: -0.7, clip: 'Idle' },
+      { id: 'garage', x: a.cx + a.w + 0.75, z: a.cz + 5, heading: -1.3, clip: 'Idle' },
       { id: 'soins', x: f.cx + 1.3, z: f.cz + 7.4, heading: 0.2, clip: 'Idle_Neutral' },
       { id: 'rideau', x: a.cx + a.w - 0.1, z: a.cz + 9, heading: -0.4, clip: 'arme' },
-      { id: 'cloison', x: a.cx + 0.4, z: a.cz + 5.7, heading: 1.2, clip: 'Idle' },
+      { id: 'cloison', x: a.cx - 0.6, z: a.cz + 5, heading: 1.2, clip: 'Idle' },
       { id: 'visite', x: f.cx + 1.6, z: f.cz + 3.4, heading: 1.3, clip: 'Idle' },
-      { id: 'fond', x: a.cx + a.w - 0.4, z: a.cz + 2.9, heading: -0.4, clip: 'Idle_Neutral' },
+      { id: 'fond', x: a.cx + a.w + 0.75, z: a.cz + 2.9, heading: -1.1, clip: 'Idle_Neutral' },
       { id: 'dortoir', x: d.cx + d.w / 2, z: d.cz + 9.4, heading: 0.9, clip: 'Idle' },
       { id: 'coin', x: f.cx + 2.7, z: f.cz + 9.3, heading: -0.6, clip: 'arme' },
-      { id: 'milieu', x: a.cx + 2, z: a.cz + 7.2, heading: 0.1, clip: 'Idle_Neutral' },
+      { id: 'milieu', x: d.cx + d.w / 2, z: d.cz + 6.8, heading: 1.1, clip: 'Idle_Neutral' },
     ];
     return spots.filter((s) => ['etabli', 'ratelier', 'bureau'].includes(s.id) || placed.every((p) => {
       const [w, , depth] = ASSETS[p.asset].size;
@@ -1248,7 +1249,12 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     if (known) return known;
     const { pos, heading } = p.sign, ax = Math.cos(heading), az = -Math.sin(heading), door = (p.door.x - pos.x) * ax + (p.door.z - pos.z) * az;
     const at = (s: number): Vec2 => ({ x: pos.x + ax * s, z: pos.z + az * s });
-    const blocked = (q: Vec2, r: number) => map.objects.some(({ rect: o }) => q.x > o.cx - r && q.x < o.cx + o.w + r && q.z > o.cz - r && q.z < o.cz + o.d + r);
+    // Mobilier de la rue, et places de ses voitures s'il devient un garage.
+    const solid = [...map.objects.map((o) => o.rect), ...p.garageSlots.map(({ pos: at, heading: h }): CellRect => {
+      const w = Math.abs(Math.sin(h)) > 0.7 ? 5 : 2, d = 7 - w;
+      return { cx: at.x - w / 2, cz: at.z - d / 2, w, d };
+    })];
+    const blocked = (q: Vec2, r: number) => solid.some((o) => q.x > o.cx - r && q.x < o.cx + o.w + r && q.z > o.cz - r && q.z < o.cz + o.d + r);
     let best = { prop: at(0), lantern: at(door < 0 ? -LANTERN_GAP : LANTERN_GAP) }, cost = Infinity;
     // Un arbre ou une benne entre eux et la caméra les cacherait.
     const flat = Math.hypot(iso.dir.x, iso.dir.z) || 1;

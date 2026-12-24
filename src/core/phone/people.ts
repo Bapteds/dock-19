@@ -1,5 +1,6 @@
 /** Un homme au bout du fil : où il est, comment il parle, ce qu'on retient de lui. Lectures pures, sauf `speak` et `note`. */
 import { PHONE, PHONE_TEXTS, STREETS } from '../../data';
+import { personOf } from '../npc';
 import { PLAYER_ID, type Contact, type EntityId, type GameState, type Man, type SimContext, type StreetId, type TextRef, type Unit } from '../types';
 import { isAway, manById } from '../query';
 import { say } from './messages';
@@ -51,6 +52,25 @@ export function speak(ctx: SimContext, man: Man, key: string, params: TextRef['p
   const own = `${key}/${toneOf(man)}`;
   return say(ctx, PHONE_TEXTS.lines[own] ? own : key, params);
 }
+/** La voix au bout du fil : un ami a la sienne, un comptoir ou un métier celle de son genre. */
+const voiceOf = ({ ref, kind }: Contact): string => (ref.type === 'ami' ? ref.friendId : kind);
+/** Pour les accords : « elle ne décroche pas ». */
+export function isShe(state: GameState, { ref }: Contact): boolean {
+  const model = ref.type === 'ami' ? PHONE_TEXTS.friends[ref.friendId].model : ref.type === 'habitant' ? personOf(state, ref.personId)?.model : ref.type === 'homme' ? null : undefined;
+  return model?.startsWith('passante') ?? (ref.type === 'client' && (ref.clientId === 'avocate' || ref.clientId === 'veuve'));
+}
+/** La première clé écrite, de la plus personnelle à celle de tout le monde. */
+export function keyFor(state: GameState, contact: Contact, key: string): string {
+  const cold = contact.ref.type !== 'habitant' && contact.relation < (contact.ref.type === 'ami' ? PHONE.relation.angryUnder : PHONE.relation.coldUnder) ? [`${key}/${voiceOf(contact)}/froid`, `${key}/froid`] : [];
+  const tries = [...cold, `${key}/${voiceOf(contact)}`, `${key}/${contact.kind}`, ...(isShe(state, contact) ? [`${key}/elle`] : [])];
+  return tries.find((k) => PHONE_TEXTS.lines[k]) ?? key;
+}
+/** Une réplique de ce contact, quel qu'il soit. */
+export function talk(ctx: SimContext, contact: Contact, key: string, params: TextRef['params'] = {}): TextRef {
+  const man = manOf(ctx.state, contact);
+  return man ? speak(ctx, man, key, params) : say(ctx, keyFor(ctx.state, contact, key), params);
+}
+export const hasLine = (key: string): boolean => PHONE_TEXTS.lines[key] !== undefined;
 /** Une ligne de l'historique de sa fiche. */
 export function note({ state }: SimContext, contact: Contact | null, key: string, params: TextRef['params'] = {}): void {
   if (!contact) return;

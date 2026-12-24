@@ -418,3 +418,164 @@ Les réglages des vagues 4 et 5 ne déplacent pas ces repères.
 | `crime.json` | `clues.strength` : témoin, arme, corps | 30, 30, 20 | 35, 35, 30 |
 | | `actions` : intimider, payer, jeter_arme, `strength` | -30 | -35 |
 | `ai.json` | `police.mandateDelay` | absent | 8 s pour se rendre ou ranger son arme avant le premier tir (valeur et mesure de `dev-ia`) |
+
+# Téléphone, préparation (24 décembre)
+Remplacé par « Téléphone, mesures » ci-dessous là où les deux se contredisent. Écrit pendant que les fonctions de la vague 3 se faisaient, sans changer de valeur. « Mesuré » : joué par des robots sur une copie du code de la vague 2 (appels des hommes, messages, venues). « Calculé » : tiré des nombres de `phone.json`, sans jouer. Le reste est une cible. Un jour de jeu dure 24 min réelles ; toutes les durées ci-dessous sont en temps réel.
+
+## Cibles
+| Sujet | Cible | Pourquoi |
+|---|---|---|
+| Événements | 1 à 2 par demi-heure, 3 au plus. Aucune demi-heure vide dans 95 % des cas | `docs/GDD-TELEPHONE.md`, partie 6 |
+| Premier événement | 10 à 12 min | Après le premier cambriolage (8 à 10 min), avant la première offre de contrat (vers 27 min) |
+| Chevauchement | Jamais deux événements à la fois. Aucune annonce pendant une vengeance annoncée, une attaque de rue ou une recherche de niveau 2 | Deux urgences à la fois ne se jouent pas |
+| Message sans enjeu | 300 s au moins entre deux ; les réponses à un message du joueur ne comptent pas | Partie 3 |
+| Écoute, joueur bavard | Premiers signes à 20-35 min, écoute à 40-60 min | Visible en une ou deux sessions |
+| Écoute, joueur prudent | Jamais s'il passe ses affaires au jetable ; pas avant 4 h sinon | La prudence doit payer |
+| Jetable | 15 à 30 s de gains. Plus cher que son numéro pour un simple appel, moins cher pour un marché | Rentable, mais pas toujours |
+| Livraison | Même prix qu'au comptoir, toujours plus lente que d'y aller, mais moins de 10 s de l'attention du joueur | Jamais meilleure en tout |
+| Gain d'un événement | 150 $ par minute au plus, 350 $ au plus, et moins de 10 % des gains d'une session | Cambriolage 195 à 268 $ par minute, contrats 217 à 245 $ pour qui rentre déposer |
+| Relation d'un ami suivi | 40 en 1 h environ, 65 en 2 à 3 h, 85 en 3 à 5 h | Un palier par session ou deux |
+| Ami oublié | Moins de 5 points par heure jouée | « Lentement », partie 2 |
+| Batterie | 24 min rangé, jamais vide pour qui passe à la planque ou en voiture toutes les 20 min | Simple ambiance |
+| Téléphone ouvert mais ignoré | Mêmes gains que la V4 | Il ne doit rien imposer |
+
+## Déjà mesuré
+Parties de 30 min, 5 par case sauf mention.
+
+| Mesure | Résultat |
+|---|---|
+| Écart entre deux messages sans enjeu | 300 s au moins sur 96 écarts, 324 s en médiane. **Tenu** |
+| Messages sans enjeu par demi-heure | 3 à 6 en médiane selon le joueur |
+| Cambriolage au début, téléphone fermé puis ignoré (15 parties chacun) | 168 et 161 $ par minute, marge 9 et 11 : aucun écart visible |
+| Même chose, prudent puis bavard (5 parties chacun) | 182 et 191 $, marge 10 et 14 : trop peu de parties pour conclure |
+| Téléphone en main | 1 min 15 pour le prudent, 3 min pour le bavard |
+| Venue d'un homme | 23 s annoncées, 24 s en vrai, 7 s d'écart en médiane, 35 s de retard au pire (78 venues) |
+| Sonnerie qui trahit pendant un cambriolage | 0 fois sur 5 parties du bavard, avec 0 à 2 appels reçus chacune : trop peu, à refaire avec les événements |
+| Batterie la plus basse | 0 à 79 % selon la partie. Vide pendant 7 min dans 2 parties sur 30, chez le flâneur prudent |
+| À pied jusqu'au comptoir le plus proche (60 points de la ville) | receleur 10 s, boutique 16 s, concessionnaire 18 s, avocat 26 s en médiane ; 22 à 42 s pour le dixième le plus loin |
+| Depuis la planque | Brocanteur 17 s, Galeriste 39 s, Marin 52 s |
+
+- **La ville est petite** : aucun comptoir n'est à plus d'une minute de course. Une livraison de 90 à 180 s coûte quatre à huit trajets. Elle n'aurait presque jamais d'intérêt.
+- **La relation part de 50** : le palier 40 est ouvert dès la rencontre, et 65 arrive en 48 min (calculé).
+- **L'oubli prend 12 points par heure**, contre 19 gagnés par un joueur attentif (calculé). Suivre deux amis ferait perdre les quatre autres.
+
+## Valeurs de départ recommandées
+Une clé absente de ce tableau garde sa valeur. Seules les valeurs changent, sauf les deux clés à créer.
+
+| Clé de `phone.json` | Actuel | Conseillé | Effet attendu, calculé |
+|---|---|---|---|
+| `price.jetable` | 40 | 60 | 6 $ par geste. Sur son numéro, un appel louche use 3,8 $ de téléphone neuf, un marché 15 $ |
+| `price.normal`, `price.radio` | 150 ; 1 200 | inchangé | 46 s et 5 min de gains |
+| `battery.chargePerMinute` | 20 | 40 | Pleine en 2 min 30. Essayé, 5 parties : le cambrioleur tombe à 30 % au lieu de 19 % au pire, rien ne change pour le flâneur |
+| `relation.forgetPerMinute` | 0,2 | 0,06 | 3,6 points par heure ; de 65 à 40 en 7 h |
+| `friends.startRelation` | **à créer** | 25 | 40 / 65 / 85 en 0,8 / 2,1 / 3,2 h (attentif), 1,9 / 5 / 7,5 h (occasionnel) |
+| `deals.delay.rendezvous` | 60 à 120 | 40 à 80 | On finit ce qu'on fait, puis on y va |
+| `deals.delay.livraison` | 90 à 180 | 60 à 120 | Reste plus longue que tout trajet à pied jusqu'au comptoir |
+| `incidents.first` | 420 | 600 | Premier à 10 min |
+| `incidents.interval` | 900 à 1 500 | 780 à 1 260 | 1,7 par demi-heure, 23 min d'écart au pire dans 99 % des cas |
+| `incidents.answerTime` | 45 | 90 | Repérer, ouvrir et fouiller une maison prend 82 s au robot (médiane, 40 parties) : à 45 s, on le punirait d'être occupé |
+| `incidents.money` | **à créer** | 150 à 350 | Voir ci-dessous |
+
+- **Gardées exprès** : `line.wear` (2, 1, 8), `decayPerMinute` 0,3, `doubtAt` 50, `tapAt` 80. Le bavard voit les premiers signes à 28 min et l'écoute à 45 min, le joueur moyen à 68 et 109 min, le prudent sans jetable à 4 h 10 et 6 h 40 (calculé, 20 appels et 8 marchés par heure pour le bavard).
+- **`crime.tapRisk`** : viser 0,15 à 0,35 par contrôle au-dessus de 80, soit 2 à 4 min avant l'écoute en médiane.
+- **`care`** : 250 $ pour 5 min gagnées sur une blessure grave. Mauvaise affaire sur une blessure légère (90 s), et c'est voulu.
+- **`helpTime`** 180 s : assez, le plus long trajet à pied prend 53 s en courant (120 trajets).
+- **Argent des événements** : 150 à 350 $ quand on gagne quelque chose (tuyau, faux numéro, voiture). Payer pour s'en sortir coûte 200 à 400 $. Aider un homme ou un ami ne rapporte pas d'argent, mais de la relation.
+
+## À prévoir dans le code
+1. **L'attente entre deux événements se compte depuis l'annonce**, pas depuis la fin. Sinon 3 min de scène s'ajoutent et des demi-heures restent vides.
+2. **Six genres possibles au moins à tout moment**, même en début de partie, car un genre ne revient pas avant 90 min. Si aucun n'est possible, réessayer vite (`incidents.retry`).
+3. **Achat d'un téléphone avec l'argent sale aussi.** L'argent propre n'arrive que vers 28 min : à 150 $, un téléphone saisi au début serait perdu pour longtemps.
+
+## Comment ce sera mesuré
+Quatre joueurs simulés, posés sur les robots de la V4 (cambriolage, contrats) et sur un flâneur sans crime :
+
+| Joueur | Comportement |
+|---|---|
+| Fermé | Téléphone coupé dans le code : le témoin |
+| Ignore tout | Ouvert, jamais touché |
+| Prudent | Silencieux, éteint dès le niveau 2 de recherche, un appel toutes les 8 min, affaires au jetable, accepte 7 événements sur 10 |
+| Bavard | Sonnerie, un appel toutes les 2 min, répond à tout, une affaire toutes les 5 min sur son numéro |
+
+- Parties de 30 min pour le rythme et les gains, de 90 et 180 min pour l'usure et la relation. 20 parties par case, mêmes graines avant et après, jamais celles qui servent à régler.
+- Le gain d'un événement se compte sur la fortune, entre l'accord et la fin, puis en comparant les sessions avec et sans événements.
+- Les robots ne téléphonent ni en combat, ni dans une maison, ni recherchés. Ils se rendent aux rendez-vous et aux événements acceptés.
+- **Limite** : événements, marchés, jetable, usure et amis n'existent pas encore dans la copie mesurée. La lecture des événements a été essayée sur de faux événements ; les marchés et les faveurs d'amis n'ont pas pu l'être.
+
+# Téléphone, mesures (24 décembre)
+Joué par des robots sur une copie figée du code de la vague 3. Marge entre parenthèses. Un joueur « prudent » passe ses affaires au jetable, un « bavard » fait tout sur son numéro.
+
+## Fuite après un seul incident
+Téléphone ouvert, vraies balles, 74 à 80 parties par case, graines neuves, valeurs finales. **S'en sort** : la recherche retombe à zéro sans arrestation ni hôpital. Le reste finit arrêté ou à terre.
+
+| Joueur | Un tir vu, à pied | Un tir vu, en voiture | Meurtre devant témoins, à pied | Meurtre, en voiture |
+|---|---|---|---|---|
+| Début, fuit aussitôt, téléphone éteint | 86 % (4) | 91 % (3) | 81 % (5) | 82 % (4) |
+| Début, hésite 10 à 16 s | 85 % (4) | 98 % (2) | 72 % (5) | 85 % (4) |
+| Début, reste sur place | 5 % (2) | 21 % (5) | 0 % | 1 % (1) |
+| Milieu, fuit aussitôt, téléphone éteint | 82 % (4) | 89 % (4) | 84 % (4) | 82 % (4) |
+| Temps pour semer, en médiane | 75 s | 38 s | 95 s | 48 s |
+
+- **Cible atteinte** : au moins deux fois sur trois pour qui réagit vite, presque jamais pour qui reste. Premier agent à 25 m vers 20 s.
+- **Le défaut trouvé** : avec `streetShot` à 12, un seul tir vu montait à 12 sur 20. La police ne venait que si un passant appelait, vers 42 s, et rester sur place marchait 70 à 92 fois sur 100. À 21, la patrouille part dès le premier tir.
+- **Meurtre par balle** : 47 à 49 de recherche en moyenne, niveau 2 dans 21 à 35 % des fuites seulement. Au niveau 1, on s'en sort environ 9 fois sur 10 ; au niveau 2 ou 3, un peu moins d'une fois sur deux. `streetShotMax` 20 et `shotDelay` 20 ont été essayés : aucun écart sûr (84 % sans changement, 84 % avec le premier, 89 % avec les deux, 226 fuites par essai, téléphone fermé). Gardés à 25 et 15.
+- **Téléphone allumé ou éteint** : même résultat sur un seul incident (80 % et 78 à 80 % au début), car il n'est suivi qu'à partir du niveau 2. `search.trace.first` reste à 20 s.
+- Limite : le robot voit venir les agents dès qu'ils sont en vue et ne panique pas. Un humain fera sans doute un peu moins bien.
+
+## Cambriolage, réponse allégée
+Argent sale par minute, parties de 30 min, téléphone fermé.
+
+| Moment | Avant | Après | Parties par case |
+|---|---|---|---|
+| Partie neuve | 92 | 85 | 68 |
+| Début | 157 (6) | 163 (6) | 68 |
+| Milieu | 205 | 206 | 28 |
+
+- **Pas plus rentable** : aucun écart au-delà de la marge. Arrestations au début : 26 avant, 24 après, sur 68 parties. `streetShot` à 21 n'y change rien (166 sur 40 parties).
+
+## Téléphone
+| Sujet | Cible | Mesuré | Tenu |
+|---|---|---|---|
+| Événements par demi-heure | 1 à 2 | 1,7, écart de 17 min en médiane, 20 min pour 9 sur 10, 28 au pire | oui |
+| Premier événement | 10 à 12 min | 10 min | oui |
+| Demi-heures vides | moins de 5 % | 0 à 2 % téléphone en état de marche. Jusqu'à 25 % chez un cambrioleur dont le téléphone est saisi ou déchargé | en partie |
+| Deux événements à la fois | jamais | 0 | oui |
+| Pendant une vengeance, une attaque ou une recherche de niveau 2 | jamais | 3 annonces sur 473, toutes chez le cambrioleur bavard | presque |
+| Messages sans enjeu | 300 s au moins | tenu sur plus de 1 300 écarts, 6 par demi-heure | oui |
+| Bavard qui vole, premiers signes | 20 à 35 min | 29 min en médiane (22 à 64) | oui |
+| Bavard qui vole, écoute | 40 à 60 min | 54 min en médiane, 5 parties sur 8 en 90 min | oui |
+| Prudent au jetable | jamais écouté | usure 10 au plus sur 80 | oui |
+| Prix du jetable | 15 à 30 s de gains | 22 s | oui |
+| Livraison | plus lente que le comptoir, moins de 10 s d'attention | 97 à 100 s d'attente, 0 à 4 s d'attention en médiane | oui |
+| Rendez-vous | on finit, puis on y va | 39 à 50 s d'attente, 16 à 28 s sur place et en chemin | oui |
+| Argent d'un événement | 150 $ par minute au plus | 67 à 77 $ par minute, 166 à 202 $ par réussite, 5 à 7 $ par minute de session | oui |
+| Batterie | jamais vide pour qui rentre toutes les 20 min | 47 % au pire en rentrant toutes les 13 min. Vide vers 22 min pour qui ne rentre pas | oui |
+
+- **Gains avec le téléphone** : contrats 156 (13) bavard, 117 (13) prudent, 128 (14) fermé. Cambriolage 127 (24) bavard, 172 (20) prudent, 151 (14) ignoré, 168 (20) fermé, 8 parties chacun : le téléphone n'enrichit pas.
+
+## Amis
+Parties de 3 h. Le premier ami rencontré, temps en heures depuis la rencontre. Les six ne se rencontrent pas toujours : 4 à 5 en 3 h, un toutes les 35 à 40 min.
+
+| | 40 | 65 | 85 |
+|---|---|---|---|
+| Cible | 1 | 2 à 3 | 3 à 5 |
+| Avant, joueur qui ne vit que pour eux | 0,3 | 1,1 | 1,9 |
+| Après, le même | 0,4 | 1,8 | 1 partie sur 8 en 3 h |
+| Après, prudent | 0,7 | plus de 3, relation de 55 au bout de 3 h | plus de 3 |
+
+- Un verre ou un service toutes les 15 min au lieu de 10, 6 points au lieu de 8. Essayé aussi 5 points et 20 min : 65 presque jamais atteint en 3 h.
+- **40 arrive un peu tôt** : voulu, le premier service se découvre dans la première session.
+- **Avantages** (calculé) : au plus 250 $ de soins ou 400 $ d'adresses par quart d'heure et par ami. Rien ne se vend, sauf la montre offerte une fois à 85.
+
+## Valeurs changées
+| Fichier | Clé | Avant | Après |
+|---|---|---|---|
+| `police.json` | `heat.streetShot` | 12 | 21 |
+| `phone.json` | `relation.helped` | 8 | 6 |
+| | `friends.favorEvery` | 600 | 900 |
+
+`relation.helped` sert aussi aux événements réussis et aux réponses des amis, et rompre un accord avec un rival coûte 12 points au lieu de 16.
+
+## Vu en passant
+- **Plantage rare** dans `ai/arrest.ts`, `thinkArrest` : `b.boss` vaut null et `trackOf` lit son identifiant. Une fois sur 64 parties de contrats.
+- Un homme appelé par téléphone reste où il est. Loin du joueur, il bloque le retour à la planque (`equipe_hors_zone`), et près de lui il bloque un contrat discret (`en_vue`) sans que la raison soit claire.

@@ -24,8 +24,8 @@ export { isWatched, lightAt } from './senses';
 /** `noteSight`, `testify` : pour les passants légers de `crowd`. */
 export { noteSight, recognition, testify } from './witness';
 
-/** Téléphone, pour `phone` : ce qu'un habitant répond, donne et raconte. */
-export { givesNumber, lifeMessage, personAnswer, personMood, rumorLines } from './phone';
+/** Téléphone, pour `phone` : ce qu'un habitant répond, donne et raconte. `personGone` : pour `Contact.gone`. */
+export { givesNumber, lifeMessage, personAnswer, personGone, personMood, rumorLines } from './phone';
 
 /** V4. 400 habitants : `people/`. Tout ce que les autres modules lisent ou demandent est là. */
 export {

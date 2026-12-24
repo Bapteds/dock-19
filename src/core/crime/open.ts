@@ -10,17 +10,15 @@ import {
   type CaseFile, type CaseSummary, type CrimeReport, type EntityId, type EventOf, type GameEvent, type GameState, type SimContext, type Unit, type Vec2,
 } from '../types';
 import { doorState, homeById } from '../world';
-import { num, addStep, inSight, inline, isOpen, lastAct, outing, person, personIdOf, putClue, range, sceneOf, victimName } from './common';
+import { GRAVITY, HEARD, num, addStep, inSight, inline, isOpen, lastAct, outing, person, personIdOf, putClue, range, sceneOf, victimName } from './common';
 import { bodiesOf, callEmergency } from './emergency';
 import { found, heardAt, heardPlace, planBurglary, planHome, planStreet, witnessed } from './discover';
-import { sawIt, showsFace, watchers } from './sight';
+import { hearers, sawIt, showsFace, watchers } from './sight';
 import { addTraceAt } from './traces';
 
 const K = CRIME.cases;
 /** Actions de la ville qui sont un braquage. Un racket ou une prise de rue n'en est pas un. */
 const ROBBERIES: ReadonlySet<string> = new Set(['braquage', 'bijouterie', 'fourgon', 'entrepot']);
-/** Du plus grave au moins grave : une affaire prend le nom du pire. */
-const GRAVITY = ['meurtre', 'enlevement', 'braquage', 'agression', 'incendie', 'cambriolage', 'vol_voiture'];
 
 const PLACES: Record<CaseFile['kind'], string> = {
   meurtre: 'Un meurtre', agression: 'Quelqu’un a été blessé', cambriolage: 'Un cambriolage', braquage: 'Un braquage', vol_voiture: 'Une voiture volée',
@@ -125,6 +123,7 @@ export function readEvents(ctx: SimContext): void {
     if (e.type === 'team_done') remoteBurglary(ctx, e);
     if (mission || e.type === 'home_left') read(ctx, e);
   }
+  if (mission?.kind === 'sortie') hearShots(ctx, events);
   // Une fois les dossiers du pas ouverts : la jauge vient de punir l'un d'eux, ou un crime tout récent.
   for (const e of events) if (e.type === 'heat_changed' && e.delta > 0) for (const o of events) payFor(ctx, e.cause, o);
 }
@@ -322,6 +321,27 @@ function linkBodies(state: GameState): void {
   }
 }
 
+/** Des tirs sans que la recherche monte : quelqu'un du coin qui les a entendus appelle peu après. La police va voir le lieu, sans chercher personne. */
+function hearShots(ctx: SimContext, events: readonly GameEvent[]): void {
+  const { state, rng } = ctx, { memo } = state.crime, { now } = state.time;
+  if (typeof memo.entenduA === 'number' && now >= memo.entenduA) {
+    const pos = { x: num(memo, 'entenduX'), z: num(memo, 'entenduZ') }, who = typeof memo.entenduPar === 'string' ? memo.entenduPar : null;
+    for (const key of ['entenduA', 'entenduX', 'entenduZ', 'entenduPar']) delete memo[key];
+    // Vu entre-temps : la patrouille est déjà en route.
+    if (state.police.level === 0) told(ctx, pos, who, null, false);
+  }
+  const shot = events.find((e): e is EventOf<'shot'> => e.type === 'shot' && e.faction === 'equipe');
+  if (!shot || typeof memo.entenduA === 'number' || now < num(memo, 'entenduFin') || state.police.level > 0) return;
+  const by = hearers(ctx, shot.from, shot.noise);
+  if (!by.length) return;
+  memo.entenduFin = now + HEARD.cooldown;
+  if (!rng.chance(1 - (1 - HEARD.chance) ** by.length)) return;
+  const who = rng.pick(by), u = unitById(state, who);
+  Object.assign(memo, {
+    entenduA: now + range(ctx, HEARD.delay), entenduX: shot.from.x, entenduZ: shot.from.z,
+    entenduPar: (u ? personIdOf(state, u) : state.crowd.walkers.find((w) => w.id === who)?.personId) ?? null,
+  });
+}
 /** Un témoin a fini d'appeler : l'affaire la plus proche et la plus fraîche est signalée. Du bruit sans affaire : on va voir le lieu. */
 function told(ctx: SimContext, pos: Vec2, who: string | null, u: Unit | null, saw: boolean): void {
   // Il a fui avant d'appeler : il parle de l'endroit d'où venaient les tirs, pas de là où il est.

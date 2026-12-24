@@ -2,7 +2,7 @@
 import { ACTIONS, AI, ENEMIES, LOOT, MISSIONS, PLAYER, POLICE, STREETS } from '../../data';
 import { giveOrder } from '../combat';
 import { createItem, isManAvailable, rollLoot } from '../economy';
-import { distance, frontOf, inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
+import { PHONE_OPEN, distance, frontOf, inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
 import {
   PLAYER_ID,
   type ActionKind, type Cell, type ContainerKind, type EnemyId, type EventOf, type GameEvent, type GameState, type LootContainer, type LootDrop,
@@ -11,6 +11,7 @@ import {
 } from '../types';
 import { findPath } from './geometry';
 import { CITY } from './city';
+import { clearSlots } from './garages';
 import { addHeat, raiseAlarm, stepPolice } from './police';
 import { searchBox, stepAction, isNewAction } from './actions';
 import { crateStreet } from './population';
@@ -21,6 +22,10 @@ import { isTargeted } from './remote';
 import { breakDeal, isTrading } from './shops';
 import { isSiteGuard } from './sites';
 import { isComing, isGuest, isHidden, otherEntries, ownTeam, spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
+import { stepRadio } from './phone';
+import { stepScenes } from './scenes';
+import { isAtPeace } from './spots';
+import { stepVisitors } from './visitors';
 import { attackDelayMult, noteCapture, noteLoss, streetSquad } from './turf';
 
 type StartCommand = Extract<WorldCommand, { type: 'start_mission' }>;
@@ -77,6 +82,12 @@ export function stepStreets(ctx: SimContext): void {
     // V3. Des hommes partis la défendre : l'assaut attend l'issue de leur mission.
     if ((mission && (!mission.sortie || mission.sortie.civic || mission.sortie.actionStartedAt !== null)) || isTargeted(state, { type: 'rue', streetId: id }, 'defendre')) {
       attack.at += ctx.dt;
+      continue;
+    }
+    // Téléphone. Trêve ou partage : le décompte attend la fin de l'accord. Un assaut déjà annoncé est remis, avec une nouvelle alerte.
+    if (isAtPeace(state, state.streets[id].gang, id)) {
+      if (attack.warned) scheduleAttack(ctx, id, MISSIONS.defense.warning * 2);
+      else attack.at += ctx.dt;
       continue;
     }
     if (!attack.warned && state.time.now >= attack.at - MISSIONS.defense.warning) {
@@ -254,7 +265,7 @@ export function isFighting(u: Unit): boolean {
 }
 /** En ville, seulement les hommes de la rue de l'action. */
 function isOpponent(mission: MissionState, u: Unit): boolean {
-  return u.faction === 'gang' && (!mission.sortie || (u.ai?.streetId === mission.streetId && !isSiteGuard(mission, u.id)));
+  return u.faction === 'gang' && (!mission.sortie || (u.ai?.streetId === mission.streetId && !isSiteGuard(mission, u.id) && u.memo.visite === undefined));
 }
 function gangFighting(mission: MissionState): number {
   let n = 0;
@@ -480,6 +491,8 @@ function stepReinforcements(ctx: SimContext, mission: MissionState): void {
     memo.vague_finie = true;
     r.nextAt = Math.min(r.nextAt, mission.elapsed + MISSIONS.reinforcementDelay);
   }
+  // Téléphone. Un accord signé pendant la défense : plus de vague. Une rue que le joueur attaque se défend toujours.
+  if (mission.kind === 'defense' && r.left > 0 && isAtPeace(ctx.state, ctx.state.streets[mission.streetId].gang, mission.streetId)) Object.assign(r, { left: 0, nextAt: null });
   if (r.nextAt === null || r.left <= 0 || mission.elapsed < r.nextAt) return;
   const home = rectCenter(street.captureZone);
   const defense = mission.kind === 'defense';
@@ -768,10 +781,16 @@ export function stepMission(ctx: SimContext, events: readonly GameEvent[]): void
   mission.elapsed += ctx.dt;
   // V4. Au tribunal ou en prison : ni patrouille, ni population, ni fin de sortie.
   if (mission.sortie?.civic) return;
+  clearSlots(ctx, mission);
   noteEvents(ctx, mission, events);
   readEvents(ctx, mission, events);
   if (mission.stage === 'approche'
     && mission.units.some((u) => u.faction === 'gang' && isActive(u) && u.ai?.mode === 'combat')) goLoud(ctx, mission);
+  if (PHONE_OPEN && mission.sortie?.player) {
+    stepScenes(ctx, mission);
+    stepVisitors(ctx, mission);
+    stepRadio(ctx, mission);
+  }
   stepDepartures(ctx, mission);
   stepAlarm(ctx, mission);
   stepReinforcements(ctx, mission);

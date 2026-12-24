@@ -10,6 +10,7 @@
  * Une menace passe avant : en `combat`, `police.ts` reprend la main. Véhicule parti ou détruit : la scène est finie.
  */
 import { CRIME, POLICE } from '../../data';
+import { clearsCrowd } from '../crime/emergency';
 import { isStained } from '../crime/traces';
 import { promote, walkersNear } from '../crowd';
 import { angleDelta, cellCenter, distance, headingTo, isActive, toCell, vehicleById } from '../query';
@@ -152,9 +153,9 @@ export function stepScenes(b: Brain): void {
     }
     if (status !== 'sur_place') continue;
     const agents = crew.map((id) => find(b, id)).filter((u): u is AiUnit => u !== null && u.ai !== null && isOfficer(u) && isActive(u)
-      && u.vehicleId === null && u.ai.mode !== 'combat' && u.ai.mode !== 'fuite' && !isArresting(u as AiUnit) && getPoint(u as AiUnit, 'dedans') === null && distance(u.pos, place) <= RADIUS + 5);
+      && u.faction !== 'police' && u.vehicleId === null && u.ai.mode !== 'combat' && u.ai.mode !== 'fuite' && !isArresting(u as AiUnit) && getPoint(u as AiUnit, 'dedans') === null && distance(u.pos, place) <= RADIUS + 5);
     const call = state.crime.calls.find((c) => c.vehicleId === car.id), caseId = call?.caseId ?? null;
-    if (agents.length && !spotChief(b, agents, caseId, searched(b, place) !== null, noiseOf(state, call))) talk(b, agents, place);
+    if (agents.length && !spotChief(b, agents, caseId, searched(b, place) !== null, noiseOf(state, call))) talk(b, agents, place, !call || clearsCrowd(state, call));
   }
   // Venus sans voiture, faute de place dans la rue : ils ouvrent l'œil comme les autres.
   for (const call of state.crime.calls) {
@@ -201,12 +202,12 @@ function spotChief(b: Brain, agents: AiUnit[], caseId: EntityId | null, mandate:
   for (const u of agents) { u.faction = 'police'; u.ai.role = 'police'; u.ai.mode = 'combat'; remember(b, u, me); }
   return true;
 }
-function talk(b: Brain, agents: AiUnit[], place: Vec2): void {
+function talk(b: Brain, agents: AiUnit[], place: Vec2, clear: boolean): void {
   const { ctx, now } = b, lead = agents[0], calm = (w: Walker) => w.memo.peur !== true && w.action !== 'mains_levees';
   const near = [...walkersNear(ctx, place, RADIUS + REACH)].filter(calm).sort((p, q) => distance(p.pos, place) - distance(q.pos, place));
   const nearest = (p: Vec2) => agents.reduce((a, o) => (distance(o.pos, p) < distance(a.pos, p) ? o : a));
-  // Un curieux trop près : on lui demande de reculer.
-  if (now >= num(lead, 'ecarterA')) {
+  // Un curieux trop près : on lui demande de reculer. Pas pour un petit cambriolage.
+  if (clear && now >= num(lead, 'ecarterA')) {
     const nosy = near.find((w) => distance(w.pos, place) < RADIUS + 1 || ((w.action === 'regarde' || w.action === 'filme') && distance(w.pos, place) < RADIUS + 3));
     const guest = nosy && promote(ctx, nosy.id, 'role');
     if (guest?.ai) {

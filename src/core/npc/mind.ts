@@ -7,7 +7,8 @@ import {
   THINK_TICKS, createMind, getPoint, go, hold, isHome, isInside, nearestTeam, num, sees, setMode, setPoint, temperOf, type Scene,
 } from './common';
 import { stepDemand } from './demand';
-import { act, alarm, answered, cutCall, decide, endCall, face, react, startCall, strike } from './react';
+import { TALK } from './phone';
+import { act, alarm, answered, cutCall, decide, endCall, face, isStartled, react, startCall, strike } from './react';
 import { loudness, watch } from './senses';
 import { addGrudge, grudgeOf, noteSight } from './witness';
 
@@ -69,6 +70,8 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
       case 'shot':
         each((mind, u) => {
           if (ours(e.shooterId) && distance(e.from, u.pos) <= NPC.vision.range) answered(s, mind);
+          // Un coup de feu le sort de sa stupeur.
+          if (isStartled(mind)) mind.memo.surpriseA = s.now;
           if (mind.mode === 'alerte' || e.shooterId === u.id || loudness(s, mind, u, e.from, AI.hearingRange * e.noise) <= 0) return;
           mind.look = { ...e.from };
           alarm(s, mind, u, 'bruit');
@@ -77,11 +80,13 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
       case 'noise_made': {
         // Entre habitants, seul un cri inquiète.
         const cry = e.cause === 'cri';
+        // Une sonnerie est faite pour réveiller, et ce n'est pas la sienne.
+        const ring = e.cause === 'telephone';
         if (!cry && e.unitId !== null && !ours(e.unitId)) break;
         each((mind, u) => {
           if (mind.residentId === null || mind.unitId === e.unitId || mind.mode === 'alerte') return;
-          const heard = loudness(s, mind, u, e.pos, e.radius);
-          if (heard > 0) raise(s, mind, NPC.hearing.suspicion * heard * (cry ? CRY_MULT : 1), 'bruit', e.pos, NPC.suspicion.alerteAt - 1);
+          const heard = loudness(s, mind, u, e.pos, e.radius, ring ? TALK.ringAsleep : undefined);
+          if (heard > 0) raise(s, mind, NPC.hearing.suspicion * heard * (cry ? CRY_MULT : ring ? TALK.ringMult : 1), 'bruit', e.pos, NPC.suspicion.alerteAt - 1);
         });
         break;
       }
@@ -198,7 +203,7 @@ function think(s: Scene, mind: Mind, u: Unit, full: boolean): void {
     mind.suspicion = Math.max(mind.mode === 'mefiant' ? Math.min(mind.suspicion, mefiantAt) : 0, mind.suspicion - decayPerSecond * dt);
   }
   const cause = (memo.motif as NoticeCause | undefined) ?? 'bruit';
-  if (mind.suspicion >= alerteAt) alarm(s, mind, u, cause);
+  if (mind.suspicion >= alerteAt) alarm(s, mind, u, cause, true);
   else if (mind.mode === 'calme' && mind.suspicion >= mefiantAt) {
     delete memo.surPlaceA;
     setMode(s, mind, u, 'mefiant', null, cause);

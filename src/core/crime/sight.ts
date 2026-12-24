@@ -1,36 +1,41 @@
 /**
  * Qui a vraiment vu l'équipe agir. Personne ne l'a vue : ni recherche, ni nom au dossier. Un bruit entendu amène la police sur
- * le lieu, jamais sur quelqu'un. Même portée que les yeux de `ai` : distance, météo et murs, rien d'autre.
+ * le lieu, jamais sur quelqu'un. Même portée que les yeux de `ai` : distance, météo et murs, rien d'autre. Un coup de feu fait tourner
+ * les têtes de plus loin (`cases.shotSight`).
  */
 import { AI, CRIME } from '../../data';
 import { weatherMult } from '../city';
 import { V4_OPEN, distance, isActive, unitById, vehicleById } from '../query';
 import type { CaseFile, EntityId, GameEvent, GameState, Memo, SimContext, Unit, Vec2 } from '../types';
 import { lineOfSight } from '../world';
-import { num, outing } from './common';
+import { HEARD, SHOT_SIGHT, num, outing } from './common';
 
 /** Visé d'aussi près, il est la cible, pas un témoin. */
 const TARGETED = 1.5;
 const key = (id: EntityId) => `temoin_${id}`;
 
-/** Passants, habitants et policiers qui voient ce point. Les gangs ne parlent pas à la police. */
-export function watchers({ state, map }: SimContext, pos: Vec2, isTarget: (id: EntityId, at: Vec2) => boolean): EntityId[] {
-  const range = AI.sightRange * weatherMult(state, 'sightMult');
+/**
+ * Passants, habitants et policiers qui voient ce point. Les gangs ne parlent pas à la police, et ceux que le téléphone a fait venir
+ * (`memo.visite` : ami, livreur, acheteur) non plus.
+ */
+export function watchers({ state, map }: SimContext, pos: Vec2, isTarget: (id: EntityId, at: Vec2) => boolean, reach: number = AI.sightRange): EntityId[] {
+  const range = reach * weatherMult(state, 'sightMult');
   const sees = (at: Vec2) => distance(at, pos) <= range && lineOfSight(state, map, at, pos);
   const walkers = state.crowd.walkers.filter((w) => w.action !== 'cache' && !isTarget(w.id, w.pos) && sees(w.pos));
   const units = (state.mission?.units ?? []).filter((u) => (u.faction === 'police' || (u.faction === 'civil' && !isTarget(u.id, u.pos)))
-    && isActive(u) && state.npc.minds[u.id]?.asleep !== true && sees(u.pos));
+    && u.memo.visite === undefined && isActive(u) && state.npc.minds[u.id]?.asleep !== true && sees(u.pos));
   return [...walkers, ...units].map((o) => o.id);
 }
 
 /** L'équipe agit : d'où, et contre qui. null : ce n'est pas elle, ou cela ne se voit pas. */
-function actOf(state: GameState, e: GameEvent): { at: Vec2; isTarget: (id: EntityId, at: Vec2) => boolean } | null {
+function actOf(state: GameState, e: GameEvent): { at: Vec2; isTarget: (id: EntityId, at: Vec2) => boolean; reach?: number } | null {
   const ours = (id: EntityId | null): Unit | null => { const u = unitById(state, id); return u?.faction === 'equipe' ? u : null; };
   switch (e.type) {
     case 'shot': {
       if (e.faction !== 'equipe') return null;
       const hit = new Set(e.impacts.map((i) => i.unitId));
-      return { at: e.from, isTarget: (id, at) => id === e.targetId || hit.has(id) || distance(at, e.aim) <= TARGETED };
+      // Une arme discrète ne fait lever la tête à personne.
+      return { at: e.from, isTarget: (id, at) => id === e.targetId || hit.has(id) || distance(at, e.aim) <= TARGETED, reach: Math.max(AI.sightRange, SHOT_SIGHT * Math.min(1, e.noise)) };
     }
     case 'melee': { const by = ours(e.attackerId); return by && { at: by.pos, isTarget: (id) => id === e.targetId }; }
     // `unit_died` n'est pas un acte : mort sur le coup, `unit_down` vient de passer ; plus tard, le coupable est peut-être déjà loin.
@@ -52,12 +57,22 @@ export function noteSights(ctx: SimContext, events: readonly GameEvent[]): Reado
   for (const e of events) {
     // Il change de corps, pas de mémoire.
     if (e.type === 'walker_promoted' && memo[key(e.walkerId)] !== undefined) memo[key(e.unitId)] = memo[key(e.walkerId)];
-    const act = actOf(state, e), by = act ? watchers(ctx, act.at, act.isTarget) : [];
+    const act = actOf(state, e), by = act ? watchers(ctx, act.at, act.isTarget, act.reach) : [];
     if (!by.length) continue;
     seen.add(e);
     for (const id of by) memo[key(id)] = now;
   }
   return seen;
+}
+/** Il vient de voir l'équipe agir, à ce pas (`noteSights`). */
+export const seesNow = ({ crime, time }: GameState, id: EntityId): boolean => crime.memo[key(id)] === Math.round(time.now);
+
+/** Quelqu'un, dehors ou chez lui, est à portée d'oreille d'un coup de feu. */
+export function hearers({ state }: SimContext, pos: Vec2, noise: number): EntityId[] {
+  const reach = HEARD.range * Math.min(1, noise), near = (o: { pos: Vec2 }) => distance(o.pos, pos) <= reach;
+  const units = (state.mission?.units ?? []).filter((u) => u.faction === 'civil' && u.ai?.role !== 'secours' && u.memo.visite === undefined
+    && isActive(u) && state.npc.minds[u.id]?.asleep !== true && near(u));
+  return [...state.crowd.walkers.filter(near), ...units].map((o) => o.id);
 }
 export function forgetSights({ crime, time, mission }: GameState): void {
   for (const k in crime.memo) if (k.startsWith('temoin_') && (!mission || time.now - num(crime.memo, k) > 2 * CRIME.cases.witnessTime)) delete crime.memo[k];

@@ -7,10 +7,13 @@
 import { ACTIONS } from '../../data';
 import { PHONE_OPEN, inRect, isActive, vehicleById } from '../query';
 import { storeVehicle, takeVehicle } from '../traffic';
-import type { CharacterModelId, EntityId, GameState, MissionState, RejectReason, SimContext, Unit, Vec2, VehicleId } from '../types';
+import type { EntityId, GameState, MissionState, RejectReason, SimContext, Unit, Vec2 } from '../types';
 import { checkSortieCommand } from './sortie';
 import { isComing, spawnTeam } from './spawn';
+import { foldScenes } from './scenes';
+import { findMeeting } from './spots';
 import { currentBase, openBases, teamGap, type Base } from './turf';
+import { bringVisitor, roleOf, sendAway, stayWith, vanish, type Visitor } from './visitors';
 
 export interface Arrival { unitIds: EntityId[]; carId: EntityId | null }
 
@@ -41,9 +44,16 @@ export function startArrival(ctx: SimContext, manIds: EntityId[], vehicleId: Ent
 /**
  * Fin de la venue. `reste` : ils suivent le joueur, comme les hommes partis avec lui. `rentre` : ils quittent la ville, voiture rangée ;
  * faux tant qu'ils ne sont pas tous dans la zone d'une base ouverte. Un homme à terre ou mort garde le sort que `economy` lui donne.
+ * Visiteur : `reste`, il aide un moment puis repart seul ; `rentre`, toujours vrai, où qu'il soit : `visitors.ts` le raccompagne.
  */
 export function endArrival(ctx: SimContext, unitIds: readonly EntityId[], how: 'reste' | 'rentre'): boolean {
-  const { state } = ctx, units = (state.mission?.units ?? []).filter((u) => unitIds.includes(u.id) && isActive(u));
+  const { state } = ctx, all = (state.mission?.units ?? []).filter((u) => unitIds.includes(u.id) && isActive(u));
+  const visitors = all.filter((u) => roleOf(u) !== undefined), units = all.filter((u) => !visitors.includes(u));
+  for (const u of visitors) {
+    if (how === 'reste' && roleOf(u) === 'vient') stayWith(ctx, u);
+    else sendAway(ctx, u);
+    delete u.memo.venue;
+  }
   if (how === 'rentre') {
     const zones = openBases(state).map((b) => b.homeZone);
     if (units.some((u) => !zones.some((z) => inRect(u.pos, z)))) return false;
@@ -55,7 +65,13 @@ export function endArrival(ctx: SimContext, unitIds: readonly EntityId[], how: '
 /** La sortie finit : ceux qui étaient encore en route rentrent aussi, sans perdre leur voiture. Pour `sortie.endSortie`. */
 export function recallArrivals(ctx: SimContext, mission: MissionState): void {
   if (!PHONE_OPEN) return;
-  for (const u of mission.units) if (isComing(u) && isActive(u)) { goHome(ctx, u); delete u.memo.venue; }
+  foldScenes(ctx);
+  for (const u of mission.units) {
+    if (!isComing(u) || !isActive(u)) continue;
+    // Un visiteur s'en va dans sa propre voiture : elle n'entre pas au garage du joueur.
+    if (u.manId === null) vanish(ctx, u); else goHome(ctx, u);
+    delete u.memo.venue;
+  }
 }
 function goHome(ctx: SimContext, u: Unit): void {
   const car = vehicleById(ctx.state, u.vehicleId);
@@ -66,15 +82,15 @@ function goHome(ctx: SimContext, u: Unit): void {
 }
 
 /**
- * Vague 3 (dev-monde). Un ami, un livreur ou un receleur vient de `from`, à pied ou dans sa voiture (`traffic.callVehicle`). Ce n'est pas
- * un homme du clan : `faction` « equipe » avec `manId` null (`isGuest`), il aide sans compter dans l'équipe. null : pas de place.
+ * Un ami, un livreur ou un acheteur entre dans la ville hors de vue, à pied ou dans sa voiture (`traffic.callVehicle`). `phone/trips.ts` le
+ * conduit : à pied par `aller` ; sa voiture, elle, vient seule se garer près de `to` (`traffic.callStatus`), ne pas lui donner `conduire`.
+ * `faction` « civil » en chemin, « equipe » avec `manId` null (`isGuest`) s'il reste aider. Venue oubliée ou trop longue : il repart.
+ * null : pas de place, ou aucune entrée hors de vue ; à retenter.
  */
-export function startVisitor(
-  _ctx: SimContext, _who: { name: string; model: CharacterModelId; car: VehicleId | null; from: Vec2 | null },
-): Arrival | null {
-  return null;
+export function startVisitor(ctx: SimContext, who: Visitor): Arrival | null {
+  return bringVisitor(ctx, who);
 }
-/** Vague 3. Où se retrouver : sur un trottoir accessible, hors du regard de la police, à une ou deux rues de `near`. Pure. */
-export function meetingSpot(_state: GameState, _near: Vec2): Vec2 | null {
-  return null;
+/** Où se retrouver : sur un trottoir accessible, loin de la police, à une ou deux rues de `near`, jamais chez un gang en guerre avec le joueur. Pure. */
+export function meetingSpot(state: GameState, near: Vec2): Vec2 | null {
+  return findMeeting(state, near);
 }

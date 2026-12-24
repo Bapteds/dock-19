@@ -331,3 +331,11 @@ Règle : si personne ne t'a vu commettre un crime, la police ne sait pas que c'e
 - **Actions** : sans nom au dossier, corrompre l'inspecteur est refusé. Faire accuser un rival peut le faire condamner ; raté, le nom du joueur entre au dossier, et l'interface le dit avant.
 - **Anciennes parties** : un dossier où rien ne menait au joueur perd son nom au chargement. Un mandat déjà signé reste.
 - **Missions du menu et missions à distance** : elles gardent leur recherche d'avant.
+
+## Retours de Baptiste pendant la vague 3 du téléphone
+- **Tirer dans la rue** : un coup de feu se remarque à 45 m (22 m pour le reste) et fait venir une patrouille à lui seul. Un agent qui voit tirer crie, puis tire vers 3 s si l'arme reste en main. Cela remplace la portée unique de 22 m de « Police : coupable inconnu ».
+- **Réponse selon la gravité** (`response` dans `crime.json`) : cambriolage ou vol, une voiture et deux agents pendant 45 s, sans ruban, inspecteur, technique ni scellés ; braquage et agression, un inspecteur en plus ; incendie, un ruban ; meurtre et enlèvement, tout le dispositif.
+- **Entendu, pas vu** : arrêté seulement s'il reste sur place arme en main. C'est la règle, pas un défaut.
+- **Visiteurs du téléphone** : amis, livreurs et acheteurs ne témoignent jamais contre le joueur.
+- **Menacer un habitant** : 1 à 2 s de surprise avant qu'il réagisse. Visé, il se fige ou non selon son caractère. E propose alors les demandes avant la fouille.
+- **Garage** : deux voitures dans la planque, deux dans l'allée, la cinquième n'est pas dessinée. Les biens « garage » n'ont pas d'intérieur : leurs voitures sont autour. Une voiture rangée ne se traverse pas.

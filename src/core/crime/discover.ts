@@ -19,7 +19,7 @@ import {
 import { doorState, getMap, homeById } from '../world';
 import { actorOf, sendAway, spawnActor, walkTo } from './actors';
 import {
-  FIND, addStep, agree, de, inSight, inline, isAround, isDead, isNear, lastAct, linkBetween, nameOf, num, outing, person, personIdOf, putClue, range, sceneOf,
+  FIND, RESPONSE, addStep, agree, de, inSight, inline, isAround, isDead, isNear, isOpen, lastAct, linkBetween, nameOf, num, outing, person, personIdOf, putClue, range, sceneOf,
 } from './common';
 import { bodiesOf, callEmergency, callExperts, travelTime } from './emergency';
 import { bareFace } from './sight';
@@ -239,7 +239,7 @@ export function found(ctx: SimContext, file: CaseFile, by: string | null, text: 
   callEmergency(ctx, 'police', at, file.id, by);
   callExperts(ctx, file);
   tell(ctx, {
-    kind: dead ? 'meurtre' : file.kind === 'agression' ? 'violence' : 'vol', personIds: file.kind === 'cambriolage' && inside ? [...new Set([...peopleIn(state, file.buildingId!).map((p) => p.id), ...(by ? [by] : [])])] : by === null ? [] : [by], pos: at, weight: dead ? 0.9 : 0.5,
+    kind: dead ? 'meurtre' : file.kind === 'agression' ? 'violence' : 'vol', personIds: file.kind === 'cambriolage' && inside ? [...new Set([...peopleIn(state, file.buildingId!).map((p) => p.id), ...(by ? [by] : [])])] : by === null ? [] : [by], pos: at, weight: RESPONSE[file.kind].talk,
     aboutPlayer: file.byPlayer && memo.vu === true && bareFace(file), subjectId: victim?.personId ?? null, caseId: file.id,
   });
   if (file.kind === 'vol_voiture') return;
@@ -310,10 +310,10 @@ export function heardAt(ctx: SimContext, pos: Vec2, by: string | null): void {
   if (crime.calls.length > before) crime.memo[`bruit_${crime.calls[crime.calls.length - 1].id}`] = true;
 }
 
-/** Le corps n'est nulle part : on cherche quelqu'un, pas un coupable. */
-function vanish(ctx: SimContext, file: CaseFile): void {
+/** Le corps n'est nulle part : on cherche quelqu'un, pas un coupable. `by` : celui qui donne l'alerte, sinon un proche au hasard. */
+function vanish(ctx: SimContext, file: CaseFile, by: Person | null = null): void {
   const { state, map } = ctx, { victim, memo } = file, at = sceneOf(map, file);
-  const who = pickVisitor(ctx, file, ['famille', 'collegue', 'voisin']);
+  const who = by ?? pickVisitor(ctx, file, ['famille', 'collegue', 'voisin']);
   memo.disparu = true;
   setStage(ctx, file, 'signalement', who?.id ?? null);
   report(ctx, file, who?.id ?? null);
@@ -324,6 +324,39 @@ function vanish(ctx: SimContext, file: CaseFile): void {
   publishNews(ctx, { kind: 'disparition', caseId: file.id, streetId: file.streetId, name: victim?.name ?? null, source: 'journal', body: `${victim?.name ?? 'Un habitant'} n'a plus donné signe de vie. Ses proches lancent un appel.` });
   // Caché dans une voiture, il peut encore être trouvé.
   file.discovery.nextAt = typeof memo.tCoffre === 'number' ? memo.tCoffre : null;
+}
+
+// --- Téléphone de la victime (`phone.ts`) --------------------------------------------------------
+
+const DUE = ['tSignes', 'tCollegue', 'tProche', 'tVoisins', 'tFin'];
+/** Un proche est rassuré : tout ce qui reste à venir attend `seconds` de plus, et s'il était déjà en route, `callerId` fait demi-tour. Faux : trop tard. */
+export function putOff(ctx: SimContext, file: CaseFile, seconds: number, callerId: string | null): boolean {
+  const { memo, discovery } = file, { now } = ctx.state.time;
+  if (!isOpen(file) || discovery.stage === 'trouve' || memo.policeA !== undefined || typeof memo.temoinId === 'number') return false;
+  if (memo.mode === 'absent') {
+    if (memo.disparu === true || num(memo, 'tAbsent') <= now) return false;
+    memo.tAbsent = num(memo, 'tAbsent') + seconds;
+    absentNext(file);
+  } else {
+    const due = DUE.filter((key) => num(memo, key) > now);
+    if (!chain(file) || !due.length) return false;
+    for (const key of due) memo[key] = num(memo, key) + seconds;
+    if (typeof memo.visiteA === 'number' && callerId !== null && discovery.byId === callerId) endVisit(ctx, file);
+    schedule(ctx, file);
+  }
+  addStep(ctx, file, 'message', callerId, `${nameOf(ctx.state, callerId, 'Un proche')} appelle, quelqu'un répond : du temps gagné.`, true);
+  return true;
+}
+/** Un proche a compris que ce n'était pas la victime au bout du fil : il prévient la police. Faux : plus rien à découvrir par lui. */
+export function raiseAlarm(ctx: SimContext, file: CaseFile, who: Person): boolean {
+  const { memo, discovery } = file;
+  if (!isOpen(file) || discovery.stage === 'trouve' || memo.policeA !== undefined) return false;
+  if (memo.mode === 'absent' && memo.disparu !== true) { vanish(ctx, file, who); return true; }
+  if (!chain(file) || file.buildingId === null) return false;
+  endVisit(ctx, file);
+  setStage(ctx, file, 'signalement', who.id);
+  sendPolice(ctx, file, who, `quelqu'un d'autre répond au téléphone ${de(file.victim?.name ?? 'la victime')}.`);
+  return true;
 }
 
 // --- Où est le corps --------------------------------------------------------------------------

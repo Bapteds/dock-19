@@ -5,6 +5,7 @@
  */
 import { rectDistance } from '../query';
 import type { Cell, MapDef, NavGraph, Vec2, WayId } from '../types';
+import { slotCells } from './garages';
 import { walkableLine, type Floor } from './geometry';
 
 /** Plus long tronçon droit, en mètres. */
@@ -92,6 +93,7 @@ function build(map: MapDef): Foot {
     if (!asset.endsWith('_passage')) continue;
     for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) strict.cells[z * w + x] = loose.cells[z * w + x];
   }
+  slotCells(map, (x, z) => { strict.cells[z * w + x] = 1; });
 
   // Un plus court chemin ne tourne qu'aux coins des obstacles : ce sont les nœuds, au centre de la case libre du coin.
   const nodes: Vec2[] = map.entrances.map((e) => ({ ...e.pos }));

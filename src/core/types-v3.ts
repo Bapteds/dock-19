@@ -509,6 +509,8 @@ export interface PropertyDef {
   /** Devant la porte : y être, c'est être rentré, si le bien sert de planque. Comprend de quoi arrêter une voiture. */
   homeZone: CellRect;
   vehicleSpawn: Pose;
+  /** Où dorment ses voitures quand il sert de garage, autant que `cars` dans `estate.json`. Vide pour un studio ou un appartement. */
+  garageSlots: Pose[];
 }
 /** Les trois derniers (V4) ne se présentent qu'une fois `V4_OPEN` vrai. */
 export const TENANT_KINDS = ['tranquille', 'exigeant', 'curieux', 'fauche', 'bavard', 'debrouillard'] as const;

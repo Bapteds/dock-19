@@ -11,6 +11,7 @@ import {
 import { buildCivics } from './civicplan';
 import { buildEstate } from './estate';
 import { DECOR, FACADES, INTERIORS, PARKED } from './decor';
+import { garageSlotsOf } from './garages';
 import { BANLIEUE, V1_STREETS } from './map';
 import { CITY_SIZE, DISTRICT_PLAN, LANDMARKS, SHOP_PLAN, SITE_PLAN, STREET_PLAN, WATER, type NewStreetId } from './plan';
 import { buildRoads, layLamps, layLights, layRoads } from './roads';
@@ -228,3 +229,4 @@ export const CITY: MapDef = {
 Object.assign(CITY, buildEstate(CITY));
 CITY.civics = buildCivics(CITY);
 CITY.entrances = buildEntrances(CITY);
+for (const p of CITY.properties) p.garageSlots = garageSlotsOf(CITY, p);

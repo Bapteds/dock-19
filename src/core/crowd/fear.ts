@@ -1,12 +1,13 @@
 /** Foyers de panique : naissance, propagation par une grille de 4 m, retombée. */
-import { CROWD, WEAPONS } from '../../data';
+import { CROWD, NPC, WEAPONS } from '../../data';
 import { stainMult } from '../crime';
 import { V4_OPEN } from '../query';
 import { testify } from '../npc/witness';
 import { PLAYER_ID, type EntityId, type GameEvent, type Unit, type Vec2, type Walker } from '../types';
+import { lineOfSight } from '../world';
 import { gap, num, type Crowd } from './common';
 import { reputationMult } from './reputation';
-import { setDanger, witness } from './think';
+import { glance, setDanger, witness } from './think';
 
 /** Peur donnée par chaque chose, au plus près. Le tir donne toujours le maximum. */
 const LEVEL = { melee: 0.6, down: 0.75, died: 0.8, blast: 1, fire: 0.7, runOver: 0.85, crash: 0.45 };
@@ -58,6 +59,19 @@ export function hearEvents(c: Crowd): void {
       // Chaque nouveau coup de feu en ajoute un peu.
       w.fear = Math.min(1, Math.max(w.fear + 0.05 * shock.level, felt));
       if (w.fear >= CROWD.fear.watchAt) witness(c, w, shock.culpritId, chance);
+    }
+  }
+}
+/**
+ * Le téléphone du personnage a sonné au pas précédent : les plus proches tournent la tête. Un mur étouffe, comme pour un habitant. En silencieux, la
+ * rue couvre le vibreur. */
+export function hearRing(c: Crowd): void {
+  const { state, map, lastEvents } = c.ctx;
+  for (const e of lastEvents) {
+    if (e.type !== 'noise_made' || e.cause !== 'telephone' || state.phone.settings.silent) continue;
+    for (const w of c.crowd.walkers) {
+      const d = gap(w.pos, e.pos);
+      if (d < e.radius && (d < e.radius * NPC.hearing.throughWall || lineOfSight(state, map, w.pos, e.pos))) glance(c, w, e.pos);
     }
   }
 }

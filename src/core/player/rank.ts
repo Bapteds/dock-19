@@ -3,7 +3,7 @@
  * `rankOffers` avec les offres qu'elle ajoute. Pour une offre qui ouvre un écran (`command: null`), donner dans `like` une
  * commande du même genre : `collect_racket` pour encaisser, `buy_property` et son `propertyId` pour la fiche d'un bien.
  *
- * Ordre : corps porté, argent à encaisser, objets du meuble ouvert, secours en combat, personne tenue en joue,
+ * Ordre : corps porté, argent à encaisser, personne tenue en joue ou surprise chez elle, objets du meuble ouvert, secours en combat,
  * ce qui est là (du plus proche au plus lointain), observer, arrêter. Tout ce qui est possible passe avant tout ce qui est refusé.
  * « Rentrer » mène ce qui est là, sauf devant ce qui fait avancer une action en cours ou un contrat.
  * Retiré : cambrioler ou observer un bien à soi ; observer pendant une entrée ou une fouille ; observer sans être à la porte ni tourné vers la maison ; voler une voiture
@@ -16,7 +16,7 @@ import type { Command, ContainerKind, GameState, MapDef, MissionKind, RejectReas
 import { getMap, homeFacts, lineOfSight } from '../world';
 import { playerUnit } from './move';
 
-export const TIER = { corps: 0, argent: 1, butin: 2, secours: 3, vise: 4, ici: 5, observer: 6, arreter: 7, refus: 10 } as const;
+export const TIER = { corps: 0, argent: 1, vise: 2, butin: 3, secours: 4, ici: 5, observer: 6, arreter: 7, refus: 10 } as const;
 
 export interface Rankable {
   id: string;
@@ -123,6 +123,22 @@ function doorGap(state: GameState, map: MapDef, unit: Unit, c: Command, gap: num
   return late && here[0] && state.unlocks.includes('immobilier') ? Math.max(gap, distance(unit.pos, here[0].door) + 2 * NEXT) : gap;
 }
 
+/** Surpris chez lui par le joueur, il n'a encore rien décidé : c'est l'instant de le menacer. Dehors, rien ne change : on ne rackette pas un passant par erreur. */
+function isCaught(state: GameState, map: MapDef, unit: Unit, unitId: number): boolean {
+  const mind = state.npc.minds[unitId];
+  return mind?.mode === 'alerte' && mind.reaction === null && isIndoors(state, map, unit);
+}
+/** Dans la maison qu'il a ouverte. */
+function isIndoors(state: GameState, map: MapDef, unit: Unit): boolean {
+  const { active } = state.homes, home = active?.enteredBy ? map.homes.find((h) => h.id === active.homeId) : undefined;
+  return !!home && inRect(unit.pos, home.interior);
+}
+/** Dedans, il vise quelqu'un qui s'exécute ou vient de répondre : un appui de plus ne doit ni fouiller, ni sauter par la fenêtre, ni le renvoyer. */
+function isHolding(state: GameState, map: MapDef, unit: Unit, offers: readonly Rankable[]): boolean {
+  return state.player.intent.aiming && isIndoors(state, map, unit) && offers.some(({ command: c, reason }) =>
+    c?.type === 'demand' && (reason === 'pas_encore_disponible' || ('unitId' in c.target && !!state.npc.minds[c.target.unitId]?.demand)));
+}
+
 function place(state: GameState, map: MapDef, unit: Unit, c: Command | null, at: Vec2, fight: boolean): { tier: number; gap: number } {
   const gap = distance(unit.pos, at), { ici } = TIER;
   if (!c) return { tier: ici, gap };
@@ -134,8 +150,11 @@ function place(state: GameState, map: MapDef, unit: Unit, c: Command | null, at:
     case 'drop_body': return { tier: ici, gap: REACH };
     case 'collect': case 'collect_racket': return { tier: TIER.argent, gap };
     case 'take_good': return { tier: TIER.butin, gap: 0 };
-    // Sans le viser, ce qui est à portée de main passe avant.
-    case 'demand': return state.player.intent.aiming ? { tier: TIER.vise, gap } : { tier: ici, gap: REACH + gap };
+    // Ni visé ni surpris : ce qui est à portée de main passe avant.
+    case 'demand':
+      if (!state.player.intent.aiming && !('unitId' in c.target && isCaught(state, map, unit, c.target.unitId))) return { tier: ici, gap: REACH + gap };
+      // Le renvoyer se redemande sans fin : après les objets du meuble ouvert, pour ne pas le chasser en se servant.
+      return c.what === 'partir' ? { tier: TIER.butin, gap: REACH + gap } : { tier: TIER.vise, gap };
     // À pied devant chez lui, rentrer passe d'abord : une voiture garée là ne doit pas lui voler la touche.
     case 'extract': return { tier: ici, gap: unit.vehicleId === null ? -1 : gap };
     case 'scout_home': return c.homeId === null ? { tier: ici, gap: WATCHING } : { tier: TIER.observer, gap };
@@ -175,6 +194,7 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
   const unit = playerUnit(state), map = getMap();
   if (!unit || !offers.length) return [];
   const fight = underThreat(state), home = offers.find((o) => o.command?.type === 'extract'), waits = !!home && home.reason !== null;
+  const holding = isHolding(state, map, unit, offers);
   let looked: string | null | undefined;
   const seenHome = () => (looked === undefined ? (looked = homeLookedAt(map, unit)) : looked);
   const found: (T & Ranked)[] = [];
@@ -197,11 +217,17 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
     // Il attend ses hommes devant chez lui, ou il se bat : voler une voiture reste possible, jamais par erreur.
     // Contrat : tant qu'on le regarde, l'offre reste sous la touche et dit pourquoi elle attend. Trahir ne se fait jamais par erreur.
     const shown = o.reason === null || (c?.type === 'close_contract' && o.reason === 'en_vue');
-    found.push({ ...o, tier: tier + (shown ? 0 : TIER.refus), gap, aside: (theft && (fight || waits)) || c?.type === 'betray_contract' });
+    // Tenu en joue : la touche reste aux demandes, même refusées à cet instant. Le reste s'atteint par T.
+    const kept = holding && !(c?.type === 'demand' && c.what !== 'partir');
+    found.push({ ...o, tier: tier + (shown ? 0 : TIER.refus), gap, aside: (theft && (fight || waits)) || kept || c?.type === 'betray_contract' });
   }
   // Deux modules peuvent proposer la même commande : la mieux placée reste.
   const seen = new Set<string>();
-  return found.sort((a, b) => a.tier - b.tier || a.gap - b.gap).filter((o) => {
+  found.sort((a, b) => a.tier - b.tier || a.gap - b.gap);
+  // Tenu en joue, la demande affichée mène la liste, même refusée : T va droit à la fouille, sans passer par les autres refus.
+  const first = holding ? found.findIndex((o) => !o.aside) : 0;
+  if (first > 0) found.unshift(...found.splice(first, 1));
+  return found.filter((o) => {
     const key = o.command ? JSON.stringify(o.command) : o.id;
     return !seen.has(key) && seen.add(key);
   });

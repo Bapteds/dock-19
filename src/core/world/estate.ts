@@ -131,6 +131,8 @@ export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 
       id: `bien_${String(i + 1).padStart(2, '0')}`, kind, buildingId, streetId: streetAt(map, door), name, door,
       sign: { pos: front(b, 0.6, 2.5), heading: headingTo({ x: 0, z: 0 }, FRONT[b.rot]) },
       homeZone: { cx: x0, cz: z0, w: x1 - x0, d: z1 - z0 }, vehicleSpawn: { pos: spawn, heading },
+      // Remplies par `city.ts`, une fois toutes les portes connues.
+      garageSlots: [],
     };
   });
 

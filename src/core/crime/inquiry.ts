@@ -154,7 +154,7 @@ function searchHim(ctx: SimContext): void {
     }
   }
 }
-function take(ctx: SimContext, file: CaseFile, clue: Clue): void {
+export function take(ctx: SimContext, file: CaseFile, clue: Clue): void {
   clue.collected = clue.known = true;
   clue.strength = Math.min(100, Math.round(clue.strength * weigh(ctx.state, file)));
   file.memo.indiceA = ctx.state.time.now;

@@ -12,7 +12,7 @@ import { createRng, seedRng } from '../rng';
 import {
   BUSINESS_IDS, FENCE_IDS, PLAYER_ID,
   type BusinessId, type Cost, type EventOf, type FenceId, type FenceState, type FinanceCommand, type FinanceState,
-  type GameState, type Good, type GoodFamily, type Purse, type RejectReason, type ServiceDef, type ServiceKind, type SimContext, type SupplyId,
+  type GameState, type Good, type GoodFamily, type LedgerLine, type Purse, type RejectReason, type ServiceDef, type ServiceKind, type SimContext, type SupplyId,
 } from '../types';
 import { CITY } from '../world/city';
 import { addHeat } from '../world/police';
@@ -111,11 +111,12 @@ function dirtyPart(state: GameState, cost: Cost, purse: Purse): number {
 export function canPay(state: GameState, cost: Cost, purse: Purse): boolean {
   return canAfford(state, { ...cost, money: cost.money - dirtyPart(state, cost, purse) });
 }
-export function payFrom(ctx: SimContext, cost: Cost, purse: Purse, cause: EventOf<'resources_changed'>['cause']): boolean {
+/** `line` : pour le relevé du téléphone, quand `cause` ne suffit pas. */
+export function payFrom(ctx: SimContext, cost: Cost, purse: Purse, cause: EventOf<'resources_changed'>['cause'], line?: LedgerLine): boolean {
   if (!canPay(ctx.state, cost, purse)) return false;
   const dirty = dirtyPart(ctx.state, cost, purse);
   if (dirty) addDirty(ctx, -dirty, cause === 'salaires' ? 'salaires' : 'achat');
-  return pay(ctx, { ...cost, money: cost.money - dirty }, cause);
+  return pay(ctx, { ...cost, money: cost.money - dirty }, cause, line);
 }
 /** Raison à afficher, ou null si ça passe. `argent_propre` : il a la somme, mais elle est sale. */
 export function priceReason(state: GameState, cost: Cost, purse: Purse): RejectReason | null {
@@ -432,7 +433,7 @@ export function applyFinanceCommand(ctx: SimContext, command: FinanceCommand, at
       return null;
     }
     case 'hire_lawyer':
-      if (!payFrom(ctx, money(lawyerPrice(state)), 'propre', 'achat')) return 'trop_cher';
+      if (!payFrom(ctx, money(lawyerPrice(state)), 'propre', 'achat', 'justice')) return 'trop_cher';
       finance.lawyerUntil = state.time.now + FINANCE.lawyer.duration;
       tellSuspicion(ctx);
       return null;

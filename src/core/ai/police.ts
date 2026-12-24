@@ -8,6 +8,7 @@ import {
 import { thinkAboard, remount } from './drive';
 import { feudGoal } from './feud';
 import { fight, search } from './fight';
+import { huntOf, sweep } from './hunt';
 import { keepTrack, spreadAlert } from './perception';
 import { thinkScene } from './scene';
 import { raid } from './styles';
@@ -120,6 +121,14 @@ function patrol(b: Brain, u: AiUnit): void {
     memo.pisteA = num(u, 'bruitA');
     memo.guetA = null;
     setPoint(u, 'fouille', null);
+  }
+  // Téléphone. Perdu de vue : la zone de recherche. Suivi, tous et tout de suite ; sinon un agent sur deux, une fois fouillés les abords
+  // de la dernière piste, et l'autre garde la rue.
+  const hunt = huntOf(b, u);
+  if (hunt && (hunt.traced ? num(u, 'bruitA') <= hunt.seenAt || b.now - num(u, 'bruitA') >= AI.police.loseTrackAfter
+    : u.id % 2 === 0 && b.now - num(u, 'pisteA') >= AI.police.loseTrackAfter * 2)) {
+    sweep(b, u, hunt);
+    return;
   }
   let trail = getPoint(u, 'piste');
   if (!trail) {

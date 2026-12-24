@@ -1,5 +1,5 @@
 {
-  "cases": {"max": 15, "archive": 40, "stepsMax": 24, "mergeRange": 25, "mergeTime": 90, "witnessTime": 60, "witnessRange": 40, "sightRange": 35, "gangMult": 0.35, "minor": ["vol_voiture"]},
+  "cases": {"max": 15, "archive": 40, "stepsMax": 24, "mergeRange": 25, "mergeTime": 90, "witnessTime": 60, "witnessRange": 40, "sightRange": 35, "shotSight": 45, "gangMult": 0.35, "minor": ["vol_voiture", "cambriolage"]},
   "discovery": {
     "after": {"signes": [50, 70], "collegue": [165, 195], "proche": [180, 360], "voisins": [360, 540], "signalement": [520, 540]},
     "aloneMult": 1.35,
@@ -70,6 +70,17 @@
     "fire": {"range": 35, "calm": 12, "standoff": [28, 60], "aimSlack": 1.2},
     "attackReputation": -40
   },
+  "response": {
+    "bruit": {"crew": 2, "stay": 60, "siren": true, "tape": false, "clear": false, "inspecteur": false, "technique": false, "talk": 0},
+    "vol_voiture": {"crew": 1, "stay": 35, "siren": false, "tape": false, "clear": false, "inspecteur": false, "technique": false, "talk": 0.3},
+    "cambriolage": {"crew": 2, "stay": 45, "siren": false, "tape": false, "clear": false, "inspecteur": false, "technique": false, "talk": 0.3},
+    "agression": {"crew": 2, "stay": 80, "siren": true, "tape": false, "clear": true, "inspecteur": true, "technique": false, "talk": 0.5},
+    "braquage": {"crew": 2, "stay": 80, "siren": true, "tape": false, "clear": true, "inspecteur": true, "technique": false, "talk": 0.5},
+    "incendie": {"crew": 2, "stay": 90, "siren": true, "tape": true, "clear": true, "inspecteur": true, "technique": false, "talk": 0.5},
+    "enlevement": {"crew": 2, "stay": 120, "siren": true, "tape": true, "clear": true, "inspecteur": true, "technique": true, "talk": 0.5},
+    "meurtre": {"crew": 2, "stay": 120, "siren": true, "tape": true, "clear": true, "inspecteur": true, "technique": true, "talk": 0.9}
+  },
+  "heardShots": {"range": 45, "chance": 0.6, "delay": [6, 14], "cooldown": 60},
   "aftermath": {"sealed": [300, 600], "flowers": [300, 600], "funeral": [300, 480], "funeralTime": 120, "emptied": [420, 600], "closed": [300, 600], "priceMult": 0.8, "mourners": 4, "attendRange": 14, "attendReputation": 4},
   "clues": {
     "strength": {"temoin": 35, "camera": 25, "arme": 35, "voiture": 25, "objet_revendu": 15, "corps": 30, "trace": 10, "vetement": 20, "telephone": 20},
@@ -103,6 +114,20 @@
     "grudgeWeight": 0.5,
     "inspectors": 4,
     "names": ["Morel", "Sauvage", "Delcourt", "Hébert", "Quint", "Barthe", "Lenoir", "Fauvel"]
+  },
+  "phone": {
+    "tap": {"nomme": 0.35, "connu": 0.3, "enquete": 0.25, "numero": 0.2},
+    "tapMax": 0.35,
+    "wornFrom": 0.75,
+    "heard": {"appel": 0.35, "message": 0.5, "marche": 0.7},
+    "fresh": 1200,
+    "zoneSpeed": 6,
+    "around": 600,
+    "sameTime": 180,
+    "itemsMax": 3,
+    "strength": {"photo": 30, "message": 20, "ligne": 20, "vague": 8, "proche": 10},
+    "stallGap": 30,
+    "stallMax": 600
   },
   "actions": {
     "intimider": {"name": "Intimider le témoin", "cost": 0, "success": 0.6, "strength": -35, "backfire": 25},

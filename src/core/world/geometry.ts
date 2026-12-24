@@ -6,6 +6,7 @@ import { ASSETS, COMBAT } from '../../data';
 import { isActive } from '../query';
 import type { ActiveHome, Cell, CellKind, CellRect, CoverLevel, GameState, MapDef, MissionState, Vec2 } from '../types';
 import { civicDef, civicLayout } from './civicplan';
+import { cellsUnder, parkedCars, type ParkedCar } from './garages';
 import { layoutOf } from './home/interior';
 import { buildWalkGraph, type WalkGraph } from './roads';
 
@@ -43,6 +44,8 @@ interface Grid {
   /** `traffic.gridVersion` et voitures prises sur la carte. */
   vehicles: number;
   taken: number;
+  /** Voitures rangées et leur place : le même tableau tant que rien ne change. */
+  parked: readonly ParkedCar[];
   /** Intérieur ouvert et sa version : voir `homes.active`. */
   home: ActiveHome | null;
   homeRevision: number;
@@ -81,11 +84,11 @@ function gridOf(state: GameState, map: MapDef): Grid {
   const props = mission ? mission.props.length : 0;
   const containers = mission ? mission.containers.length : 0;
   const removals = mission ? Number(mission.memo.grille ?? 0) : 0;
-  const vehicles = traffic.gridVersion, taken = traffic.takenObjects.length;
+  const vehicles = traffic.gridVersion, taken = traffic.takenObjects.length, parked = parkedCars(state, map);
   const home = state.homes.active, homeRevision = home ? home.revision : 0;
   const g = cached;
   if (g && g.map === map && g.mission === mission && (!mission || sameRect(g.area, mission.area))) {
-    if (g.props === props && g.removals === removals && g.vehicles === vehicles && g.taken === taken
+    if (g.props === props && g.removals === removals && g.vehicles === vehicles && g.taken === taken && g.parked === parked
       && g.home === home && g.homeRevision === homeRevision) {
       if (g.containers === containers) return g;
       // Un corps se traverse : la plupart des ajouts ne changent rien.
@@ -101,6 +104,7 @@ function gridOf(state: GameState, map: MapDef): Grid {
     g.removals = removals;
     g.vehicles = vehicles;
     g.taken = taken;
+    g.parked = parked;
     g.home = home;
     g.homeRevision = homeRevision;
     updateGrid(g, overrides(state, g));
@@ -124,7 +128,7 @@ function gridOf(state: GameState, map: MapDef): Grid {
   }
   const area: CellRect = mission ? { ...mission.area } : { cx: 0, cz: 0, w, d };
   const grid: Grid = {
-    map, mission, area, props, containers, removals, vehicles, taken, home, homeRevision, w, d,
+    map, mission, area, props, containers, removals, vehicles, taken, parked, home, homeRevision, w, d,
     base: baseCells, cells: baseCells.slice(), over: new Map(), zone: new Int32Array(size), labels: 0,
   };
   grid.over = overrides(state, grid);
@@ -194,6 +198,7 @@ function overrides(state: GameState, g: Grid): Map<number, number> {
       }
     }
   }
+  for (const p of g.parked) cellsUnder(p, (x, z) => put(x, z, ASSETS[p.car.model].cover === 'haute' ? CODE.haute : CODE.basse));
   if (mission) {
     for (const p of mission.props) {
       for (let z = p.rect.cz; z < p.rect.cz + p.rect.d; z++) {

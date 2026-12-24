@@ -25,8 +25,8 @@ import {
 } from './common';
 
 // Réglages de structure, sans clé dans `src/data`.
-/** Secondes sans tirer ni frapper avant d'être traité en homme désarmé. */
-const PEACE = 3;
+/** Secondes sans tirer ni frapper avant d'être traité en homme désarmé. Moins que la sommation (2 s) : ranger son arme au cri suffit. */
+const PEACE = 1.5;
 /** Deux agents viennent au contact, les autres restent à cette distance. */
 const HANDS = 2, STAND_OFF = 5;
 /** Un compagnon armé aussi près de lui est une menace. */

@@ -112,13 +112,15 @@ export function setMode(
   s: Scene, mind: Mind, u: Unit, mode: MindMode, reaction: Reaction | null, cause: NoticeCause | null, saying: Saying | null = null,
 ): void {
   if (mind.mode === mode && mind.reaction === reaction) return;
+  // La surprise passée, il a déjà dit ce qui l'inquiétait.
+  const said = mind.mode === 'alerte' && mode === 'alerte' && mind.reaction === null && cause === null;
   mind.mode = mode;
   mind.reaction = reaction;
   mind.cause = mode === 'calme' ? null : cause ?? mind.cause ?? 'vue';
   if (mode !== 'calme') mind.asleep = false;
   mind.memo.depuis = s.now;
   if (u.ai) u.ai.mode = mode === 'calme' ? 'calme' : mode === 'mefiant' ? 'mefiant' : reaction === 'se_battre' ? 'combat' : 'panique';
-  s.ctx.emit({ type: 'mind_changed', unitId: u.id, pos: { ...u.pos }, mode, reaction, cause: saying ?? mind.cause });
+  s.ctx.emit({ type: 'mind_changed', unitId: u.id, pos: { ...u.pos }, mode, reaction, cause: saying ?? (said ? null : mind.cause) });
 }
 
 /** Vrai si l'ordre est accepté. */

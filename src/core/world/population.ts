@@ -89,11 +89,11 @@ function dismissFar(ctx: SimContext, mission: MissionState): void {
 // Guetteurs
 // ---------------------------------------------------------------------------
 
-/** Hommes du gang qui tient la rue, sans les gardes d'un entrepôt ou d'une boutique. */
+/** Hommes du gang qui tient la rue, sans les gardes d'un entrepôt ou d'une boutique, ni les hommes d'une scène du téléphone. */
 function gangOf(ctx: SimContext, mission: MissionState, streetId: StreetId): Unit[] {
   const { gang } = ctx.state.streets[streetId];
   return mission.units.filter((u) => u.faction === 'gang' && u.gang === gang && u.ai?.streetId === streetId && isFighting(u)
-    && !isSiteGuard(mission, u.id));
+    && !isSiteGuard(mission, u.id) && u.memo.visite === undefined);
 }
 
 /** Complète les guetteurs de la rue. Faux s'il en manque encore : poste en vue, ou ville pleine. */

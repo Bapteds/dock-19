@@ -545,7 +545,9 @@ export type PhoneCommand =
 
   /** Touche E sur un corps, puis répondre au proche. */
   | { type: 'phone_take_victim'; bodyId: EntityId }
-  | { type: 'phone_answer_victim'; victimPhoneId: EntityId; answer: 'mentir' | 'message' | 'ignorer' };
+  | { type: 'phone_answer_victim'; victimPhoneId: EntityId; answer: 'mentir' | 'message' | 'ignorer' }
+  /** S'en débarrasser : plus d'appel, plus de preuve sur soi. */
+  | { type: 'phone_throw_victim'; victimPhoneId: EntityId };
 
 /** En plus des refus communs. */
 export type PhoneRejectReason =

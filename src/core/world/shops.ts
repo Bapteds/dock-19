@@ -10,6 +10,7 @@ import { CITY } from './city';
 import { isFighting, setObjective } from './missions';
 import { startAction } from './sortie';
 import { hiddenSpot, ownTeam, roomFor, spawnEnemy } from './spawn';
+import { isAtPeace } from './spots';
 import { gangSquad } from './turf';
 
 type RacketCommand = Extract<WorldCommand, { type: 'racket' }>;
@@ -137,6 +138,8 @@ export function stepShops(ctx: SimContext): void {
       if (!isTrading(state, shop.buildingId)) { s.nextCallAt += ctx.dt; continue; }
       // Un seul appel à la fois : on ne peut pas être partout.
       if (calling || state.time.now < s.nextCallAt) continue;
+      // Téléphone. Un accord avec le gang de la rue : personne ne vient menacer la boutique tant qu'il tient.
+      if (isAtPeace(state, state.streets[shop.streetId].gang, shop.streetId)) { s.nextCallAt = state.time.now + ctx.dt; continue; }
       s.callUntil = state.time.now + ACTIONS.racket.callDuration;
       calling = true;
       ctx.emit({ type: 'shop_called', shopId: shop.id, until: s.callUntil });
@@ -203,6 +206,7 @@ export function stepThugs(ctx: SimContext, mission: MissionState): void {
     delete mission.memo.voyous;
     return;
   }
+  if (isAtPeace(ctx.state, ctx.state.streets[shop.streetId].gang, shop.streetId)) { delete mission.memo.voyous; return; }
   const men = sendGang(ctx, mission, shop, ACTIONS.racket.thugsWhenRefused, 'assaut');
   if (!men.length) return;
   delete mission.memo.voyous;

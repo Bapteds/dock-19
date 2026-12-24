@@ -13,7 +13,8 @@ import type { GameState, Order, RejectReason, SimContext, Trip, TripDelay, TripR
 import { checkArrival, endArrival, startArrival } from '../world';
 import { openBases } from '../world/turf';
 import { contactById } from './contacts';
-import { bossOf, inPlay, manOf, note, speak, unitOf, whereIs } from './people';
+import { cancelGuest, checkGuest, startGuest, stepGuest } from './guests';
+import { bossOf, inPlay, manOf, note, speak, talk, unitOf, whereIs } from './people';
 import { addMessage } from './messages';
 
 const T = PHONE.trips;
@@ -21,6 +22,8 @@ const T = PHONE.trips;
 const THINK_STEPS = 20;
 
 export const tripOf = (state: GameState, contactId: string): Trip | null => state.phone.trips.find((t) => t.contactId === contactId) ?? null;
+/** Trop de monde en route ? Un ami devant chez lui, pas encore rencontré, n'est pas une venue. */
+export const isCrowded = ({ phone }: GameState): boolean => phone.trips.filter((t) => t.memo.croise !== true).length >= T.max;
 /** Il vient vers le joueur, il ne s'en va pas. */
 export const isComingTrip = (t: Trip): boolean => t.purpose !== 'rentrer';
 
@@ -29,12 +32,11 @@ export function checkTrip(state: GameState, contactId: string, request: TripRequ
   const contact = contactById(state, contactId);
   if (!contact || contact.gone) return 'introuvable';
   if (!contact.hasNumber) return 'numero_inconnu';
-  // Amis et livreurs : vague 3, avec `world.startVisitor`.
-  if (contact.ref.type !== 'homme') return 'pas_encore_disponible';
+  if (contact.ref.type !== 'homme') return checkGuest(state, contact, request);
   const { manId } = contact.ref, { purpose } = request, trip = tripOf(state, contactId);
   // Déjà en chemin : on ne change que ce qu'il va faire.
   if (trip) return trip.purpose === purpose || purpose === 'chercher' ? 'deja_en_route' : null;
-  if (state.phone.trips.length >= T.max) return 'trop_de_monde';
+  if (isCrowded(state)) return 'trop_de_monde';
   if (whereIs(state, manId) === 'avec_moi') {
     const unit = unitOf(state, manId)!;
     return purpose !== 'rentrer' ? 'inutile' : unit.carrying !== null || unit.carriedBy !== null ? 'homme_indisponible' : null;
@@ -48,15 +50,16 @@ export function tripPos(state: GameState, trip: Trip): Vec2 | null {
   return vehicleById(state, unit?.vehicleId ?? null)?.pos ?? unit?.pos ?? vehicleById(state, trip.carId)?.pos ?? null;
 }
 
-const tell = (ctx: SimContext, t: Trip, what: 'part' | 'retard' | 'arrive' | 'finie' | 'annulee' | 'perdue'): void =>
+export const tellTrip = (ctx: SimContext, t: Trip, what: 'part' | 'retard' | 'arrive' | 'finie' | 'annulee' | 'perdue'): void =>
   ctx.emit({ type: 'phone_trip', tripId: t.id, contactId: t.contactId, what, arrivesAt: t.arrivesAt });
-const drop = ({ state }: SimContext, t: Trip): void => { state.phone.trips = state.phone.trips.filter((x) => x !== t); };
+export const dropTrip = ({ state }: SimContext, t: Trip): void => { state.phone.trips = state.phone.trips.filter((x) => x !== t); };
 const contactOf = (ctx: SimContext, t: Trip) => contactById(ctx.state, t.contactId);
 
 /** Il part, après `checkTrip` : dans la rue tout de suite, le temps de se préparer devant la porte. */
 export function startTrip(ctx: SimContext, contactId: string, request: TripRequest): Trip | null {
   const { state } = ctx, contact = contactById(state, contactId);
-  if (contact?.ref.type !== 'homme' || checkTrip(state, contactId, request)) return null;
+  if (!contact || checkTrip(state, contactId, request)) return null;
+  if (contact.ref.type !== 'homme') return startGuest(ctx, contact, request.purpose, request.mode);
   const { purpose } = request, { manId } = contact.ref, { now } = state.time, old = tripOf(state, contactId);
   if (old) {
     redirect(ctx, old, purpose);
@@ -81,7 +84,7 @@ export function startTrip(ctx: SimContext, contactId: string, request: TripReque
   trip.to = goalOf(state, trip) ?? trip.to;
   trip.arrivesAt = now + wait + travelTime(ctx, trip, unit);
   state.phone.trips.push(trip);
-  tell(ctx, trip, 'part');
+  tellTrip(ctx, trip, 'part');
   return trip;
 }
 /** En chemin, on change d'avis : il rentre, il revient, ou il se dépêche. */
@@ -101,19 +104,20 @@ function redirect(ctx: SimContext, t: Trip, purpose: Trip['purpose']): void {
 export function cancelTrip(ctx: SimContext, tripId: number): void {
   const { state } = ctx, t = state.phone.trips.find((x) => x.id === tripId), boss = bossOf(state), at = t && tripPos(state, t);
   if (!t) return;
+  if (t.manId === null) return cancelGuest(ctx, t);
   if (at && boss && distance(at, boss.pos) <= T.nearRange) {
     settle(ctx, t);
-    tell(ctx, t, 'annulee');
+    tellTrip(ctx, t, 'annulee');
     return;
   }
   if (isComingTrip(t)) redirect(ctx, t, 'rentrer');
-  tell(ctx, t, 'annulee');
+  tellTrip(ctx, t, 'annulee');
 }
 /** La venue finit, il suit le joueur. */
 function settle(ctx: SimContext, t: Trip): void {
   joinSquad(ctx, t.unitIds);
   endArrival(ctx, t.unitIds, 'reste');
-  drop(ctx, t);
+  dropTrip(ctx, t);
 }
 
 /** Vers où. null : le joueur n'est plus dans la rue. */
@@ -128,7 +132,7 @@ function goalOf(state: GameState, t: Trip): Vec2 | null {
   return boss && { ...boss.pos };
 }
 /** Secondes qui restent, d'après le chemin et son allure. */
-function travelTime(ctx: SimContext, t: Trip, u: Unit): number {
+export function travelTime(ctx: SimContext, t: Trip, u: Unit): number {
   const car = vehicleById(ctx.state, u.vehicleId), from = car?.pos ?? u.pos;
   if (car) {
     const route = findRoute(ctx.map, from, t.to, 'voiture', car.heading);
@@ -146,7 +150,7 @@ export function stepTrips(ctx: SimContext): void {
   const { state } = ctx, { trips } = state.phone;
   if (!trips.length) return;
   if (!inPlay(state) || !state.mission) { state.phone.trips = []; return; }
-  for (const t of [...trips]) stepTrip(ctx, t);
+  for (const t of [...trips]) { if (t.manId === null) stepGuest(ctx, t); else stepTrip(ctx, t); }
 }
 
 function stepTrip(ctx: SimContext, t: Trip): void {
@@ -176,29 +180,29 @@ function stepTrip(ctx: SimContext, t: Trip): void {
   if (now - t.startedAt > T.giveUpAfter) return giveUp(ctx, t, unit);
   t.to = goalOf(state, t) ?? t.to;
   steer(ctx, t, unit);
-  if (state.phone.trips.includes(t)) forecast(ctx, t, unit, at);
+  if (state.phone.trips.includes(t)) forecastTrip(ctx, t, unit, at);
 }
 
 /** Rentré : hors de la ville, voiture rangée. */
 function home(ctx: SimContext, t: Trip, unit: Unit): boolean {
   if (!openBases(ctx.state).some((b) => inRect(unit.pos, b.homeZone)) || !endArrival(ctx, t.unitIds, 'rentre')) return false;
-  drop(ctx, t);
+  dropTrip(ctx, t);
   note(ctx, contactOf(ctx, t), 'rentre');
-  tell(ctx, t, 'finie');
+  tellTrip(ctx, t, 'finie');
   return true;
 }
 function arrive(ctx: SimContext, t: Trip, unit: Unit): void {
   const { state } = ctx, waited = t.stage === 'sur_place';
   settle(ctx, t);
   t.arrivesAt = state.time.now;
-  if (!waited) note(ctx, contactOf(ctx, t), t.purpose === 'chercher' ? 'cherche' : 'venu');
-  tell(ctx, t, waited ? 'finie' : 'arrive');
+  if (!waited) note(ctx, contactOf(ctx, t), t.purpose === 'chercher' ? 'cherche' : t.purpose === 'amener_voiture' ? 'amenee' : 'venu');
+  tellTrip(ctx, t, waited ? 'finie' : 'arrive');
   if (t.purpose !== 'couvrir') return;
   // « Couvre-moi » : il va droit sur ceux qui se battent autour.
   const foe = foeNear(state, unit, T.coverRange);
   if (foe) applySquadCommand(ctx, { type: 'squad_order', order: 'attaquer', at: { ...foe.pos }, targetId: foe.id });
 }
-function foeNear(state: GameState, unit: Unit, range: number): Unit | null {
+export function foeNear(state: GameState, unit: Unit, range: number): Unit | null {
   let best: Unit | null = null, gap = range;
   for (const u of state.mission!.units) {
     if (!isActive(u) || !u.visible || !areHostile(unit, u) || (u.faction === 'police' && state.police.level === 0)) continue;
@@ -211,13 +215,13 @@ function foeNear(state: GameState, unit: Unit, range: number): Unit | null {
 /** À terre, mort, ou plus dans la ville. Celui qui peut encore parler dit où il est ; sinon un autre l'annonce. */
 function lose(ctx: SimContext, t: Trip, unit: Unit | null): void {
   const { state } = ctx, contact = contactOf(ctx, t), man = manOf(state, contact);
-  drop(ctx, t);
-  if (unit?.life === 'parti') return tell(ctx, t, 'finie');
+  dropTrip(ctx, t);
+  if (unit?.life === 'parti') return tellTrip(ctx, t, 'finie');
   for (const id of t.unitIds) { const u = unitById(state, id); if (u) delete u.memo.venue; }
   const down = unit?.life === 'a_terre';
   if (contact && !down) contact.gone = 'mort';
   note(ctx, contact, down ? 'tombe' : 'mort');
-  tell(ctx, t, 'perdue');
+  tellTrip(ctx, t, 'perdue');
   if (!man || !contact) return;
   if (down) {
     addMessage(ctx, t.contactId, 'lui', {
@@ -235,16 +239,16 @@ function lose(ctx: SimContext, t: Trip, unit: Unit | null): void {
 }
 /** Trop long : il rentre. Même le retour est impossible : il rejoint les autres. */
 function giveUp(ctx: SimContext, t: Trip, unit: Unit): void {
-  if (!isComingTrip(t)) { settle(ctx, t); tell(ctx, t, 'finie'); return; }
+  if (!isComingTrip(t)) { settle(ctx, t); tellTrip(ctx, t, 'finie'); return; }
   const man = manOf(ctx.state, contactOf(ctx, t));
   redirect(ctx, t, 'rentrer');
-  tell(ctx, t, 'annulee');
+  tellTrip(ctx, t, 'annulee');
   if (man) addMessage(ctx, t.contactId, 'lui', { text: speak(ctx, man, unit.vehicleId === null ? 'message/homme/perdu' : 'message/homme/bloque') });
 }
 
 // --- Conduire ----------------------------------------------------------------------------------
 
-function steer(ctx: SimContext, t: Trip, unit: Unit): void {
+export function steer(ctx: SimContext, t: Trip, unit: Unit): void {
   const { state } = ctx, { now } = state.time, { memo } = t, car = vehicleById(state, unit.vehicleId);
   if (car) return drive(ctx, t, unit, car);
   // On lui tire dessus : il répond un moment, puis il repart. Celui qui rentre ne s'arrête pas.
@@ -292,21 +296,21 @@ function park(ctx: SimContext, t: Trip, unit: Unit, car: Vehicle): void {
   t.stage = 'sur_place';
   t.arrivesAt = t.memo.surPlaceA = now;
   note(ctx, contact, 'cherche');
-  tell(ctx, t, 'arrive');
-  if (man && t.memo.dit !== true) {
+  tellTrip(ctx, t, 'arrive');
+  if (contact && t.memo.dit !== true) {
     t.memo.dit = true;
-    addMessage(ctx, t.contactId, 'lui', { text: speak(ctx, man, 'message/homme/devant') });
+    addMessage(ctx, t.contactId, 'lui', { text: man ? speak(ctx, man, 'message/homme/devant') : talk(ctx, contact, 'message/devant') });
   }
 }
 /** Au volant, moteur tournant. Le joueur s'éloigne : il suit. Il ne monte pas : il descend et le rejoint. */
 function waitAtCurb(ctx: SimContext, t: Trip, unit: Unit, boss: Unit): void {
   if (unit.vehicleId === null || distance(unit.pos, boss.pos) > T.walkRange) { t.stage = 'route'; t.memo.ordreA = 0; t.to = { ...boss.pos }; return; }
-  if (ctx.state.time.now - Number(t.memo.surPlaceA) > T.curbTime && boss.vehicleId === null) { settle(ctx, t); tell(ctx, t, 'finie'); }
+  if (ctx.state.time.now - Number(t.memo.surPlaceA) > T.curbTime && boss.vehicleId === null) { settle(ctx, t); tellTrip(ctx, t, 'finie'); }
 }
 
 // --- Prévision ---------------------------------------------------------------------------------
 
-function forecast(ctx: SimContext, t: Trip, unit: Unit, at: Vec2): void {
+export function forecastTrip(ctx: SimContext, t: Trip, unit: Unit, at: Vec2): void {
   const { state } = ctx, { now } = state.time, { memo } = t;
   // Avancé d'au moins un mètre depuis la dernière fois : il ne perd pas de temps.
   if (Math.hypot(at.x - Number(memo.x), at.z - Number(memo.z)) > 1) {
@@ -325,7 +329,7 @@ function forecast(ctx: SimContext, t: Trip, unit: Unit, at: Vec2): void {
   t.delay = stopped;
   t.delayCause = cause;
   memo.retardA = now;
-  if (first) tell(ctx, t, 'retard');
+  if (first) tellTrip(ctx, t, 'retard');
 }
 function causeOf(state: GameState, unit: Unit, at: Vec2): TripDelay {
   if (state.time.now < Number(unit.memo.dangerUntil ?? 0)) return 'attaque';

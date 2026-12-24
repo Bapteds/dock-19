@@ -1,21 +1,65 @@
 /**
- * Téléphone, côté rue. Propriétaire : dev-monde (vague 3). Appelé par `phone`, seulement si `PHONE_OPEN`.
- * Venues : `arrivals.ts`. Ici, les scènes des appels, l'accord avec un rival et la radio de police.
- * Travail à faire : docs/TELEPHONE-CONSIGNES.md, « dev-monde ».
+ * Téléphone, côté rue. Propriétaire : dev-monde. Appelé par `phone`, seulement si `PHONE_OPEN`.
+ * Venues : `arrivals.ts` et `visitors.ts`. Lieux : `spots.ts`. Scènes des appels et pièges : `scenes.ts`. Ici, les entrées de `phone` et la radio.
  */
-import type { GameState, Incident, PoliceCall, SimContext } from '../types';
+import { distance, isActive, streetAt } from '../query';
+import type { GameState, Incident, MissionState, PoliceCall, SimContext, StreetId } from '../types';
+import { isPatrol } from './patrol';
+import { closeScene, openScene, sceneResult } from './scenes';
+import { RULES } from './visitors';
 
-/** Met en place la scène : agresseurs autour d'un homme, chef rival seul, piège. Remplit `pos`, `streetId`, `unitIds`. Faux : pas de place. */
-export function openIncident(_ctx: SimContext, _incident: Incident): boolean {
-  return false;
+export { hasScene, openTrap } from './scenes';
+
+/**
+ * Met en place la scène : remplit `pos`, `streetId`, `unitIds`, et ses notes. Les gens arrivent quand le joueur est en ville et assez près.
+ * Vrai aussi, sans rien créer, pour un événement sans scène (`hasScene`). Faux : pas de lieu ou pas de place, à retenter plus tard.
+ */
+export function openIncident(ctx: SimContext, incident: Incident): boolean {
+  return openScene(ctx, incident);
 }
-/** Où en est la scène, une fois par pas. Pure : le résultat se lit sur les unités et leur place. */
-export function incidentResult(_state: GameState, _incident: Incident): 'en_cours' | 'reussite' | 'echec' {
-  return 'en_cours';
+/** Où en est la scène, une fois par pas. Pure : `stepScenes` la joue et note le résultat. Sans scène : toujours `en_cours`. */
+export function incidentResult(_state: GameState, incident: Incident): 'en_cours' | 'reussite' | 'echec' {
+  return sceneResult(incident);
 }
-/** Fini ou ignoré : ses unités repartent hors de vue. */
-export function closeIncident(_ctx: SimContext, _incident: Incident): void {}
-/** Radio de police : patrouilles et appels en cours, avec retard. Pure, 5 au plus. */
-export function policeCalls(_state: GameState): PoliceCall[] {
-  return [];
+/** Fini ou ignoré : ses unités repartent hors de vue. À appeler avant de retirer l'événement de la liste. */
+export function closeIncident(ctx: SimContext, incident: Incident): void {
+  closeScene(ctx, incident);
+}
+
+// ---------------------------------------------------------------------------
+// Radio de police
+// ---------------------------------------------------------------------------
+
+/** Pas entre deux écoutes. Deux agents de la même voiture ne font qu'une ligne. */
+const LISTEN = 20, TOGETHER = 12;
+
+/** Lignes de `mission.memo.radio`, de la plus ancienne à la plus récente. */
+function linesOf(mission: MissionState | null): PoliceCall[] {
+  const text = mission?.memo.radio;
+  if (typeof text !== 'string' || !text) return [];
+  return text.split(';').map((line) => {
+    const [key, kind, at, streetId] = line.split(',');
+    return { key, kind: kind as PoliceCall['kind'], at: Number(at), streetId: streetId as StreetId };
+  });
+}
+/** Note les patrouilles qui changent de rue et les appels qui partent. `policeCalls` ne les dit qu'avec retard. */
+export function stepRadio(ctx: SimContext, mission: MissionState): void {
+  const { state, map } = ctx, { now, tick } = state.time;
+  if (tick % LISTEN) return;
+  const old = linesOf(mission), lines = old.filter((l) => now - l.at <= RULES.radioKeep), at = Math.round(now * 10) / 10;
+  const say = (id: string, kind: PoliceCall['kind'], streetId: StreetId) => {
+    if (lines.some((l) => l.key.startsWith(`${id}/`) && (kind === 'appel' || lines.findLast((x) => x.key.startsWith(`${id}/`))!.streetId === streetId))) return;
+    lines.push({ key: `${id}/${Math.round(now)}`, kind, at, streetId });
+  };
+  for (const c of state.crime.calls) if (c.kind === 'police' && c.status !== 'repart') say(`appel${c.id}`, 'appel', streetAt(map, c.pos));
+  const { police_a: due, appel_x: x, appel_z: z } = mission.memo;
+  if (typeof due === 'number' && typeof x === 'number' && typeof z === 'number') { const s = streetAt(map, { x, z }); say(`alerte${s}`, 'appel', s); }
+  const out = mission.units.filter((u) => isPatrol(mission, u) && isActive(u) && u.ai?.role !== 'secours');
+  for (const u of out) if (!out.some((o) => o.id < u.id && distance(o.pos, u.pos) < TOGETHER)) say(`patrouille${u.id}`, 'patrouille', streetAt(map, u.pos));
+  if (lines.length !== old.length) mission.memo.radio = lines.slice(-4 * RULES.radioMax).map((l) => `${l.key},${l.kind},${l.at},${l.streetId}`).join(';');
+}
+/** Ce que dit la radio : patrouilles et appels vrais, une rue et jamais une position, avec `radioLag` secondes de retard. Le plus récent d'abord, 5 au plus. Pure. */
+export function policeCalls(state: GameState): PoliceCall[] {
+  const { now } = state.time;
+  return linesOf(state.mission).filter((l) => now - l.at >= RULES.radioLag && now - l.at <= RULES.radioKeep).reverse().slice(0, RULES.radioMax);
 }

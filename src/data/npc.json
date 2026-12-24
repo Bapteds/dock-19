@@ -56,10 +56,32 @@
   "demand": {
     "range": 5,
     "time": 3,
-    "weaponMult": 1.5,
     "cash": [90, 290],
     "shopCash": [370, 700],
     "cooldown": 600
+  },
+  "surprise": {
+    "time": {"peureux": 2, "cooperatif": 1.7, "courageux": 1.3, "bagarreur": 1, "malin": 1.5},
+    "close": 2.5,
+    "step": 0.5,
+    "touch": 1.2,
+    "aimRange": 8
+  },
+  "threatened": {
+    "arme": {
+      "peureux": {"se_cacher": 0, "fuir": 6, "appeler": 0, "obeir": 94, "se_battre": 0, "faire_semblant": 0},
+      "cooperatif": {"se_cacher": 0, "fuir": 4, "appeler": 0, "obeir": 96, "se_battre": 0, "faire_semblant": 0},
+      "courageux": {"se_cacher": 0, "fuir": 14, "appeler": 0, "obeir": 44, "se_battre": 30, "faire_semblant": 12},
+      "bagarreur": {"se_cacher": 0, "fuir": 10, "appeler": 0, "obeir": 20, "se_battre": 63, "faire_semblant": 7},
+      "malin": {"se_cacher": 0, "fuir": 7, "appeler": 0, "obeir": 35, "se_battre": 0, "faire_semblant": 58}
+    },
+    "proche": {
+      "peureux": {"se_cacher": 6, "fuir": 12, "appeler": 0, "obeir": 82, "se_battre": 0, "faire_semblant": 0},
+      "cooperatif": {"se_cacher": 0, "fuir": 14, "appeler": 6, "obeir": 80, "se_battre": 0, "faire_semblant": 0},
+      "courageux": {"se_cacher": 0, "fuir": 18, "appeler": 16, "obeir": 20, "se_battre": 38, "faire_semblant": 8},
+      "bagarreur": {"se_cacher": 0, "fuir": 8, "appeler": 4, "obeir": 8, "se_battre": 76, "faire_semblant": 4},
+      "malin": {"se_cacher": 0, "fuir": 20, "appeler": 10, "obeir": 25, "se_battre": 0, "faire_semblant": 45}
+    }
   },
   "witness": {"faceRange": 9, "outfitRange": 16, "fadePerMinute": 0.04, "maskedMult": 0.25, "outfitMult": 0.4, "recognizeAt": 0.45},
   "grudges": {"max": 40, "forgetDays": 12, "armedChance": 0.5},

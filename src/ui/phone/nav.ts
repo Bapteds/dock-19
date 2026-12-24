@@ -1,18 +1,17 @@
 /** Où on en est sur l'écran, et ce qui y est visé : à la souris, aux flèches, à la molette. Rien ici ne touche à la partie. */
 import { isPhoneOut } from '../../core/phone';
-import type { GameState } from '../../core/types';
+import type { AppId, GameState } from '../../core/types';
 import { store } from '../store';
 
 export type Page =
-  | { id: 'accueil' } | { id: 'contacts' } | { id: 'messages' } | { id: 'appels' } | { id: 'reglages' }
-  | { id: 'fiche'; contactId: string } | { id: 'fil'; contactId: string };
+  | { id: 'accueil' } | { id: AppId } | { id: 'fiche'; contactId: string } | { id: 'fil'; contactId: string } | { id: 'cliche'; photoId: number };
 const HOME: Page = { id: 'accueil' };
 
 let pages: Page[] = [HOME];
 /** Change à chaque page : elle entre dans la clé du composant. */
 let turn = 0;
 export const page = (): Page => pages[pages.length - 1];
-export const pageKey = (): string => { const p = page(); return `${turn}:${p.id}${'contactId' in p ? p.contactId : ''}`; };
+export const pageKey = (): string => { const p = page(); return `${turn}:${p.id}${'contactId' in p ? p.contactId : 'photoId' in p ? p.photoId : ''}`; };
 const turned = (): void => { turn++; store.notify(); };
 
 export function open(next: Page): void {

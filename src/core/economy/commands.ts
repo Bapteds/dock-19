@@ -173,7 +173,7 @@ export function applyEconomyCommand(ctx: SimContext, command: EconomyCommand): R
     case 'build_business': {
       const { businessId, streetId } = command;
       const cost = businessUpgradeCost(state, businessId);
-      if (!cost || !payFrom(ctx, cost, 'propre', 'achat')) return 'trop_cher';
+      if (!cost || !payFrom(ctx, cost, 'propre', 'achat', 'business')) return 'trop_cher';
       state.businesses[businessId] = { level: 1, streetId, stored: noCost() };
       state.stats.business_construits++;
       ctx.emit({ type: 'business_built', businessId, streetId });
@@ -181,7 +181,7 @@ export function applyEconomyCommand(ctx: SimContext, command: EconomyCommand): R
     }
     case 'upgrade_business': {
       const cost = businessUpgradeCost(state, command.businessId);
-      if (!cost || !payFrom(ctx, cost, 'propre', 'achat')) return 'trop_cher';
+      if (!cost || !payFrom(ctx, cost, 'propre', 'achat', 'business')) return 'trop_cher';
       const level = ++state.businesses[command.businessId].level;
       ctx.emit({ type: 'business_upgraded', businessId: command.businessId, level });
       break;

@@ -13,6 +13,13 @@ import { homeById } from '../world';
 export const FIND = extra.discovery;
 export const LATE = extra.aftermath;
 export const SEARCH = extra.inquiry.search;
+export const LINE = extra.phone;
+export const SHOT_SIGHT = extra.cases.shotSight;
+export const HEARD = extra.heardShots;
+/** Ce que chaque genre d'affaire fait venir. `bruit` : on a seulement entendu quelque chose. */
+export const RESPONSE = extra.response;
+/** Du plus grave au moins grave. */
+export const GRAVITY: readonly CaseFile['kind'][] = ['meurtre', 'enlevement', 'braquage', 'agression', 'incendie', 'cambriolage', 'vol_voiture'];
 export const REACH = PLAYER.interactDistance;
 
 export const num = (memo: Memo, key: string, fallback = 0): number => {
@@ -90,6 +97,16 @@ export function personIdOf(state: GameState, u: Unit | null): string | null {
 
 // --- Dossier -----------------------------------------------------------------------
 
+/** Dossier de ce corps, ou null. */
+export function caseOfBody(state: GameState, bodyId: EntityId): CaseFile | null {
+  const { cases } = state.crime;
+  if (!cases.length) return null;
+  const own = cases.find((c) => c.bodyId === bodyId || c.memo[`corps_${bodyId}`] === true);
+  if (own) return own;
+  // Le corps vient d'être posé, un pas après la mort : on le reconnaît à son unité.
+  const unitId = state.npc.bodies.find((b) => b.id === bodyId)?.unitId ?? null;
+  return unitId === null ? null : (cases.find((c) => c.memo[`unite_${unitId}`] === true) ?? null);
+}
 export const isOpen = (c: CaseFile): boolean => c.status !== 'juge' && c.status !== 'classe';
 /** Une étape de plus dans la chaîne. Le joueur la voit s'il suit le dossier, ou s'il est sur place. */
 export function addStep(ctx: SimContext, file: CaseFile, what: CaseStep['what'], personId: string | null, text: string, known?: boolean): void {

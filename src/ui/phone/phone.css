@@ -73,13 +73,13 @@
 #ui .tel-page > h3:first-child { margin-top: .1rem; }
 .tel-liste li { display: flex; align-items: center; gap: .3rem; }
 #ui .tel-ligne { flex: 1; min-width: 0; display: flex; align-items: center; gap: .65rem; padding: .4rem; } .tel-ligne .tel-photo { width: 2.6rem; height: 2.6rem; }
-.tel-ligne > span:last-child { flex: 1; min-width: 0; line-height: 1.25; } .tel-ligne b { display: flex; align-items: center; gap: .3rem; font-weight: 600; } .tel-ligne small { display: block; color: var(--doux); } .tel-ligne b small { margin-left: auto; font-weight: 400; }
+.tel-ligne > span:not(.tel-photo) { flex: 1; min-width: 0; line-height: 1.25; } .tel-ligne b { display: flex; align-items: center; gap: .3rem; font-weight: 600; } .tel-ligne small { display: block; color: var(--doux); } .tel-ligne b small { margin-left: auto; font-weight: 400; }
 #ui .tel-ligne small { font-size: .95rem; } .tel-ligne.manque span > small { color: var(--danger); } .tel-coupe { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .tel-ligne.neuf .tel-coupe { color: var(--texte); } .tel-ligne.neuf b::before { content: ''; width: .5rem; height: .5rem; border-radius: 50%; background: var(--accent); }
 .tel-favori { width: .9rem; height: .9rem; color: var(--accent); }
 #ui .tel-rond { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; flex: none; border-radius: 50%; color: var(--equipe); } #ui .tel-rond.calme { color: var(--clair); } .tel-rond .icone { width: 1.25rem; height: 1.25rem; }
 #ui .tel-etoile { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; color: var(--doux); } #ui .tel-etoile.oui { color: var(--accent); } .tel-etoile.oui path { fill: currentColor; }
 #ui .tel-efface { padding: .35rem .6rem; color: var(--danger); font-weight: 600; }
-.tel-vide { padding: 1.2rem 1.1rem; color: var(--clair); }
+.tel-vide { padding: 1.2rem 1.1rem; color: var(--clair); } #ui .tel-page .tel-vide { padding: .25rem .35rem; line-height: 1.3; color: var(--doux); }
 .tel-fiche { display: grid; justify-items: center; align-content: start; text-align: center; } .tel-fiche > .tel-photo { width: 5.6rem; height: 5.6rem; } .tel-fiche > .tel-photo .icone { width: 2.4rem; height: 2.4rem; }
 .tel-nom { font: 600 1.6rem/1.2 var(--etroit); margin-top: .4rem; }
 .tel-gestes { display: flex; gap: .5rem; margin: .8rem 0 .3rem; } #ui .tel-gestes button { display: grid; justify-items: center; gap: .2rem; min-width: 6rem; padding: .55rem .5rem; background: var(--papier); } .tel-gestes .icone { width: 1.4rem; height: 1.4rem; color: var(--accent); }
@@ -127,3 +127,34 @@
 #ui .poche-avis.appel button { padding: .4rem .75rem; border-radius: 1.5rem; font-weight: 600; color: #fff; background: #a5342e; } #ui .poche-avis.appel .oui { background: #2c9f5a; }
 .poche.a-cote { right: calc(25rem + var(--bord)); }
 @media (prefers-reduced-motion: reduce) { .coin { transition: none; } .tel, .poche-bouton.sonne, .tel-appel.sonne .tel-photo { animation: none; } }
+
+/* --- Applications --- */
+#ui .tel-suite { display: flex; align-items: center; justify-content: center; gap: .35rem; width: 100%; padding: .25rem; margin-top: .2rem; color: var(--clair); font-size: .95rem; } .tel-suite i { width: .42rem; height: .42rem; border-radius: 50%; background: rgb(240 226 192 / .3); } .tel-suite i.oui { background: var(--accent); } .tel-suite span { margin-left: .3rem; }
+.tel-photo.rond b { font: 600 1.35rem/1 var(--etroit); } .tel-photo.rond.ami { background: #3d3a2b; } .tel-photo.rond.rival { color: var(--danger); }
+.tel-objet, .tel-marche { padding: .45rem .35rem; border-top: 1px solid var(--trait); line-height: 1.25; } .tel-liste > :is(.tel-objet, .tel-marche):first-child { border-top: 0; }
+.tel-objet > .icone { width: 1.3rem; height: 1.3rem; flex: none; margin-right: .3rem; color: var(--accent); }
+#ui .tel :is(.tel-objet, .tel-marche) b { font-weight: 600; } #ui .tel :is(.tel-objet, .tel-marche) small { display: block; font-size: .95rem; color: var(--doux); } #ui .tel :is(.tel-objet, .tel-marche) b small { display: inline; } .tel .grandit { flex: 1; min-width: 0; }
+#ui .tel-liste .tel-marche { flex-wrap: wrap; gap: .3rem .45rem; } .tel-marche > p { width: 100%; color: var(--clair); }
+.tel-duo { display: flex; align-items: center; gap: .4rem; } .tel-duo.large { width: 100%; flex-wrap: wrap; } .tel-duo.large > * { flex: 1; } .tel-duo.large > span > button { width: 100%; }
+#ui .tel-acte { padding: .38rem .7rem; background: var(--papier-2); color: var(--accent); font-weight: 600; white-space: nowrap; } #ui .tel-acte.danger { background: #a5342e; color: #fff; }
+#ui .tel-refus { color: var(--doux); font-size: .95rem; } #ui .tel .tel-marche > .tel-refus { width: 100%; }
+.tel-ligne.terne { opacity: .72; } .tel-ligne > .icone { width: 1.2rem; height: 1.2rem; color: var(--equipe); }
+.tel-coche { width: 1.35rem; height: 1.35rem; flex: none; border-radius: .35rem; box-shadow: inset 0 0 0 1.5px rgb(240 226 192 / .4); } .tel-coche.oui { background: var(--accent); box-shadow: inset 0 0 0 .3rem #101116, inset 0 0 0 1.5px var(--accent), 0 0 0 1.5px var(--accent); }
+#ui .tel-efface.neutre { color: var(--accent); }
+#ui .tel-solde { padding: .2rem .35rem .4rem; } .tel-solde small { display: block; color: var(--doux); } .tel-solde b { font-size: 2.5rem; line-height: 1.1; }
+#ui .tel-banque h3 { display: flex; justify-content: space-between; color: var(--texte); } .tel-banque li { display: flex; justify-content: space-between; gap: 1rem; padding: .22rem .35rem; color: var(--clair); } .tel-banque li b { font-weight: 500; }
+#ui .tel-secret { display: flex; align-items: center; gap: .5rem; width: 100%; margin-top: 1rem; padding: .55rem .6rem; background: var(--papier); color: var(--clair); } .tel-secret .icone { width: 1.15rem; height: 1.15rem; color: var(--accent); }
+.tel-galerie { display: grid; grid-template-columns: repeat(4, 1fr); gap: .35rem; } #ui .tel-galerie button { padding: .15rem; } #ui .tel-galerie button.preuve .tel-cliche { box-shadow: 0 0 0 2px var(--danger); }
+.tel-cliche { display: grid; place-items: center; width: 100%; aspect-ratio: 1; border-radius: .5rem; color: #f0e2c0; background: linear-gradient(#34405a, #191d28 62%, #0f1116 62%); } .tel-cliche .icone { width: 1.7rem; height: 1.7rem; }
+.tel-cliche.de-maison { background: linear-gradient(#3b3350, #1c1a29 58%, #101016 58%); } .tel-cliche.de-objet { background: radial-gradient(circle at 50% 45%, #6b5a33, #211c12); } .tel-cliche.de-voiture { background: linear-gradient(#25414a, #142228 60%, #0c1114 60%); } .tel-cliche:is(.de-scene, .de-joueur) { background: linear-gradient(#4a2020, #160c0d); }
+.tel-cliche.grand { aspect-ratio: 4 / 3; align-content: center; gap: .5rem; } .tel-cliche.grand .icone { width: 3.6rem; height: 3.6rem; } .tel-cliche em { font-style: normal; font-weight: 600; } .tel-bulle .tel-cliche { width: 9rem; aspect-ratio: 4 / 3; margin: .15rem 0 .35rem; } .tel-legende { color: var(--clair); }
+#ui .tel-note { padding: .25rem .35rem; line-height: 1.3; } #ui .tel-note.preuve { color: #ee8f80; } .tel-note.dessous { flex: none; padding: .3rem 1.1rem !important; } .tel-bulle.preuve { box-shadow: inset 3px 0 0 var(--danger); }
+.tel-onglets { display: flex; gap: .3rem; flex: none; padding: 0 .8rem .5rem; } #ui .tel-onglets button { flex: 1; padding: .35rem; text-align: center; color: var(--clair); } #ui .tel-onglets button[aria-pressed='true'] { background: var(--papier-2); color: var(--accent); font-weight: 600; }
+.tel-actus li { padding: .5rem .35rem; border-top: 1px solid var(--trait); line-height: 1.32; } .tel-actus li b { font-weight: 600; } .tel-actus li p { color: var(--clair); } .tel-actus li small { color: var(--doux); }
+.tel-plan { flex: 1; min-height: 0; width: 100%; touch-action: none; cursor: grab; } .tel-plan:active { cursor: grabbing; } .tel-pied { flex: none; min-height: 2.9rem; padding: .35rem .8rem; text-align: center; } #ui .tel-pied button { padding: .35rem .9rem; color: var(--accent); }
+.tel-reste { color: var(--accent); padding-right: .3rem; } .tel-sur { padding: .5rem; } .tel-sur p { margin-bottom: .45rem !important; } .tel .teinte { flex: none; }
+.tel-reponses + .tel-reponses { border: 0; }
+.tel-duo.large button { text-align: center; }
+#ui .tel-rond.signe { font-size: 1.35rem; line-height: 1; }
+#ui .poche-avis.neuf:disabled { opacity: .7; cursor: default; }
+#ui .tel .tel-liste { align-self: stretch; justify-self: stretch; width: 100%; text-align: left; }

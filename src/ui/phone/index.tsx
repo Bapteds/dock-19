@@ -4,18 +4,22 @@
  */
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef } from 'preact/hooks';
-import { contactById, deviceOf, firstName, inDanger, isHushed, isPhoneLive, isPhoneOut, nameOf, networkOf, noticesOf, phoneText, unreadOf } from '../../core/phone';
+import { contactById, deviceOf, inDanger, isHushed, isPhoneLive, isPhoneOut, nameOf, shortNameOf, networkOf, noticesOf, phoneText, unreadOf } from '../../core/phone';
 import { clockOf, temperatureOf } from '../../core/city';
 import { V4_OPEN } from '../../core/query';
 import type { GameState } from '../../core/types';
 import { PHONE } from '../../data';
 import { Icon } from '../icons';
 import { keyLabel } from '../keyboard';
+import { whyNot } from '../parts';
 import { store, useGame, useLocal } from '../store';
+import { money } from '../text';
 import { freshNow, togglePhone } from './act';
 import { Bars, Bell, Cell } from './glyphs';
+import { Adverts, Agenda, Bank, Burner, Camera, Garage, Jobs, Market, News, PhotoPage, Radio, Team } from './apps';
 import { aimAt, back, goHome, openThread, page, pageKey, stow, wheel } from './nav';
 import { CallScreen, Card, Contacts, Home, Key, Log, Messages, Settings, Thread, line } from './pages';
+import { PlanPage } from './plan';
 import './phone.css';
 
 /** Une marque posée sur `<html>` tant que c'est affiché : les autres coins de l'écran font de la place. */
@@ -31,11 +35,26 @@ export function Phone() {
   if (isPhoneOut(s)) return <Shell />;
   // Mission du menu, tribunal, prison, hôpital : il n'a pas son téléphone.
   const mine = s.phase === 'planque' || (s.mission?.sortie?.player === true && !s.mission.sortie.civic);
-  return mine && deviceOf(s) && s.player.status.kind === 'libre' ? <Pocket /> : null;
+  if (!mine || s.player.status.kind !== 'libre') return null;
+  return deviceOf(s) ? <Pocket /> : <NoPhone />;
 }
+
+/** Jeté ou saisi, rien en poche : où en reprendre un. À la planque, c'est ici ; dehors, au comptoir avec la touche d'action. */
+function NoPhone() {
+  const s = useGame((x) => `${x.phase}${whyNot(x, NEW)}${x.resources.money}`), { panel, prep } = useLocal((l) => `${l.panel}${l.prep !== null}`), why = whyNot(s, NEW);
+  return (
+    <aside class={`poche ${s.phase === 'planque' && (panel || prep) ? 'a-cote' : ''}`} aria-label="Pas de téléphone">
+      {s.phase === 'planque' ? <button type="button" class="poche-avis neuf" disabled={why !== null} onClick={() => { store.dispatch(NEW); store.sound('valide'); }}><Icon id="telephone" /><p><b>Acheter un téléphone</b><small>{why ?? `${money(PHONE.price.normal)}, numéro neuf`}</small></p></button>
+        : <p class="poche-ligne">Plus de téléphone. Rachètes-en un à la planque ou en boutique.</p>}
+    </aside>
+  );
+}
+const NEW = { type: 'phone_buy', model: 'normal' } as const;
 
 // --- Sorti --------------------------------------------------------------------------------------
 
+/** Pages qui suivent un autre système : relues deux fois par seconde, le temps qu'on les regarde. */
+const STEADY = new Set<string>(['accueil', 'contacts', 'messages', 'appels', 'reglages', 'fil']);
 /** Tout ce que les pages montrent. Le détail des phrases ne change jamais : le nombre de messages suffit. */
 function shownKey(s: GameState): string {
   const { phone } = s, { call, settings } = phone;
@@ -44,7 +63,8 @@ function shownKey(s: GameState): string {
   for (const id in phone.messages) for (const m of phone.messages[id]) talks += 1 + (m.read ? 1000 : 0) + m.replies.length * 1e6;
   const trips = phone.trips.map((t) => `${t.stage}${t.purpose}${Math.ceil((t.arrivesAt - s.time.now) / 5)}${t.delay > 0}${t.delayCause}`).join();
   const sky = V4_OPEN ? `${s.city.weather.current}${Math.round(temperatureOf(s))}` : '';
-  return [pageKey(), Math.floor(clockOf(s.time.now).hour * 6), sky, Math.round(phone.battery), phone.on, networkOf(s), JSON.stringify(settings), call && `${call.id}${call.stage}${call.line?.key}${call.line?.variant}${call.choices.length}`,
+  const { id } = page(), live = call ? 0 : STEADY.has(id) ? phone.deals.map((d) => `${d.stage}${Math.ceil((d.at - s.time.now) / 5)}`).join() + phone.incidents.map((i) => i.stage).join() + deviceOf(s)?.signs.length : Math.floor(s.time.now * 2);
+  return [live, phone.inUse, phone.main?.number, phone.burner?.callsLeft, phone.photos.length, phone.victims.map((v) => `${v.id}${v.doubt}`).join(), pageKey(), Math.floor(clockOf(s.time.now).hour * 6), sky, Math.round(phone.battery), phone.on, networkOf(s), JSON.stringify(settings), call && `${call.id}${call.stage}${call.line?.key}${call.line?.variant}${call.choices.length}`,
     talks, phone.log.length, unreadOf(s), phone.hints.length, phone.contacts.map((c) => `${c.favorite}${c.gone}${c.mood}${c.history.length}`).join(), men, trips, s.remote.missions.length, freshNow()?.messageId, Number(phone.memo.rappelA ?? 0) > s.time.now].join('|');
 }
 
@@ -54,7 +74,7 @@ function Shell() {
   const live = isPhoneLive(s) && networkOf(s) > 0, low = phone.settings.battery && phone.battery < PHONE.battery.low;
   return (
     <>
-    {page().id !== 'accueil' && <div class="tel-dessus">{noticesOf(s).filter((n) => n.kind === 'venue').map((n) => <p key={n.key} class="poche-ligne">{line(n.text)}</p>)}</div>}
+    {page().id !== 'accueil' && <div class="tel-dessus">{noticesOf(s).filter((n) => n.kind === 'venue' || n.kind === 'evenement').map((n) => <p key={n.key} class="poche-ligne">{line(n.text)}</p>)}</div>}
     <aside class={`tel coque-${phone.settings.shell}`} aria-label="Téléphone" onWheel={wheel}>
       <div class={`tel-ecran fond-${phone.settings.wallpaper} ${phone.on ? '' : 'eteint'}`} onPointerMove={aimAt}>
         {phone.on && (
@@ -65,7 +85,7 @@ function Shell() {
             <span class="chiffre">{Math.ceil(phone.battery)} %</span><Cell value={phone.battery} low={low} />
           </div>
         )}
-        {!phone.on ? <Off s={s} /> : !live && !phone.call ? <p class="tel-vide">Pas de réseau ici.</p> : phone.call ? <CallScreen s={s} /> : <Page s={s} />}
+        {!phone.on ? <Off s={s} /> : !live && !phone.call ? <p class="tel-vide">Pas de réseau ici.</p> : phone.call ? <CallScreen s={s} /> : phone.inUse === 'jetable' ? <Burner s={s} /> : <Page s={s} />}
         {phone.on && !phone.call && <Banner s={s} />}
       </div>
       <div class="tel-menton">
@@ -87,6 +107,18 @@ function Page({ s }: { s: GameState }) {
     case 'fil': return <Thread s={s} contactId={p.contactId} key={p.contactId} />;
     case 'appels': return <Log s={s} />;
     case 'reglages': return <Settings s={s} />;
+    case 'equipe': return <Team s={s} />;
+    case 'banque': return <Bank s={s} />;
+    case 'photo': return <Camera s={s} />;
+    case 'cliche': return <PhotoPage s={s} photoId={p.photoId} />;
+    case 'marche': return <Market s={s} />;
+    case 'annonces': return <Adverts s={s} />;
+    case 'garage': return <Garage s={s} />;
+    case 'carte': return <PlanPage s={s} />;
+    case 'actus': return <News s={s} />;
+    case 'radio': return <Radio s={s} />;
+    case 'contrats': return <Jobs s={s} />;
+    case 'agenda': return <Agenda s={s} />;
   }
 }
 function Off({ s }: { s: GameState }) {
@@ -102,7 +134,7 @@ function Off({ s }: { s: GameState }) {
 function Banner({ s }: { s: GameState }) {
   const now = freshNow(), contact = now && contactById(s, now.contactId), message = now && s.phone.messages[now.contactId]?.find((m) => m.id === now.messageId);
   if (!contact || !message || message.read || page().id === 'accueil') return null;
-  return <div class="tel-bandeau"><Key class="tel-carte" onClick={() => openThread(contact.id)}><Icon id="bulle" /><span><b>{firstName(nameOf(s, contact))}</b><em>{line(message.text)}</em></span></Key></div>;
+  return <div class="tel-bandeau"><Key class="tel-carte" onClick={() => openThread(contact.id)}><Icon id="bulle" /><span><b>{shortNameOf(s, contact)}</b><em>{line(message.text)}</em></span></Key></div>;
 }
 
 // --- Rangé --------------------------------------------------------------------------------------
@@ -120,7 +152,7 @@ const guiding = (s: GameState): boolean => !s.phone.hints.includes('sortir') && 
 function Pocket() {
   const s = useGame((x) => {
     const { phone } = x;
-    return `${phone.on}${isHushed(x)}${unread(x)}${phone.call?.stage}${phone.call?.id}${freshNow()?.messageId}${guiding(x)}${Number(phone.memo.rappelA ?? 0) > x.time.now}${phone.trips.map((t) => `${t.stage}${t.purpose}${t.delayCause}${Math.ceil((t.arrivesAt - x.time.now) / 5)}`).join()}`;
+    return `${phone.on}${isHushed(x)}${unread(x)}${phone.call?.stage}${phone.call?.id}${freshNow()?.messageId}${guiding(x)}${Number(phone.memo.rappelA ?? 0) > x.time.now}${phone.trips.map((t) => `${t.stage}${t.purpose}${t.delayCause}${Math.ceil((t.arrivesAt - x.time.now) / 5)}`).join()}${phone.deals.map((d) => `${d.stage}${Math.ceil((d.at - x.time.now) / 5)}`).join()}${phone.incidents.map((i) => `${i.stage}${Math.ceil((i.until - x.time.now) / 5)}`).join()}${deviceOf(x)?.signs.length}`;
   });
   const { panel, prep } = useLocal((l) => `${l.panel}${l.prep !== null}`);
   useMark('poche');
@@ -156,12 +188,12 @@ function Beside({ s, ringing }: { s: GameState; ringing: boolean }): ComponentCh
     );
   }
   const now = freshNow(), contact = now && contactById(s, now.contactId), message = now && phone.messages[now.contactId]?.find((m) => m.id === now.messageId);
-  const others = noticesOf(s).filter((x) => x.kind === 'venue' || x.key === 'silencieux');
+  const others = noticesOf(s).filter((x) => x.kind === 'venue' || x.kind === 'evenement' || x.kind === 'ligne' || x.kind === 'marche' || x.key === 'silencieux');
   return (
     <>
       {others.map((x) => <p key={x.key} class="poche-ligne">{phoneText(x.text)}</p>)}
       {contact && message && !message.read ? (
-        <button type="button" class="poche-avis" onClick={togglePhone}><p><b>{firstName(nameOf(s, contact))}</b><small>{phoneText(message.text)}</small></p></button>
+        <button type="button" class="poche-avis" onClick={togglePhone}><p><b>{shortNameOf(s, contact)}</b><small>{phoneText(message.text)}</small></p></button>
       ) : guiding(s) && <p class="poche-ligne guide-tel"><kbd>{keyLabel('telephone')}</kbd> Sors ton téléphone pour appeler tes hommes</p>}
     </>
   );

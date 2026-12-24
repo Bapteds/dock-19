@@ -7,10 +7,11 @@ import { bagRoom, interactionsOf, rankOffers, type Ranked } from '../core/player
 import { checkCommand } from '../core/sim';
 import { interiorOf } from '../core/world';
 import { type Command, type EntityId, type EntryWay, type FurnitureLoot, type GameState, type Good, type Interaction, type RejectReason, type ServiceDef, type Unit, type Vec2 } from '../core/types';
-import { GOODS, PLAYER, SHOPS } from '../data';
+import { AI, GOODS, PLAYER, SHOPS } from '../data';
 import { MORE } from '../core/contracts/common';
 import { openAffairs } from './affairs';
 import { openVengeance } from './contracts';
+import { hero } from './direct';
 import { keyLabel } from './keyboard';
 import { openProperty } from './estate';
 import { openPrison } from './prison';
@@ -141,7 +142,17 @@ export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
   return rankOffers(state, out);
 }
 
-/** Policier assez près pour se rendre, quand on est recherché. */
-export const canSurrender = (state: GameState): boolean => state.police.level > 0 && checkCommand(state, { type: 'surrender' }) === null;
+/**
+ * Un policier sous ses yeux vient pour lui. Un mandat ne fait pas monter la recherche : c'est ce que l'agent sait et fait qui compte.
+ * `arrete` : il vient le prendre. `lastSeen` : il sait où il est, et reste vrai pendant une sommation.
+ */
+function comesForHim(state: GameState): boolean {
+  const me = hero(state), { now } = state.time;
+  return !!me && !!state.mission?.units.some((u) => u.faction === 'police' && u.enemy !== 'convoyeur' && isActive(u) && u.visible && u.ai !== null
+    && (u.ai.memo.arrete === true || u.targetId === me.id || (u.ai.lastSeen?.unitId === me.id && now - u.ai.lastSeen.at <= AI.police.loseTrackAfter)));
+}
+/** Policier assez près pour se rendre, quand on est recherché ou qu'on vient l'arrêter. */
+export const canSurrender = (state: GameState): boolean =>
+  checkCommand(state, { type: 'surrender' }) === null && (state.police.level > 0 || comesForHim(state));
 /** Corps dans le coffre de la voiture conduite. */
 export const bodyAboard = (state: GameState, vehicleId: EntityId | null): boolean => vehicleById(state, vehicleId) !== null && state.npc.bodies.some((b) => b.vehicleId === vehicleId);

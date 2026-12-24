@@ -4,7 +4,7 @@
  */
 import { CRIME, GANGS } from '../../data';
 import { canPay, hardness, legacyBonus, payFrom } from '../economy';
-import { whereIs } from '../npc';
+import { removeBody, whereIs } from '../npc';
 import { playerUnit } from '../player/move';
 import { tenantAllies } from '../property';
 import { distance, isActive, itemById, newId, noCost, ownerOf, unitById } from '../query';
@@ -16,8 +16,8 @@ import {
 import { roomFor, spawnEnemy } from '../world';
 import { hiddenSpot, rankEntries } from '../world/spawn';
 import { sendAway } from './actors';
-import { addStep, buildingPos, isOpen, makeKnown, num, outing, putClue, range, refresh, sceneOf, streetName } from './common';
-import { callEmergency } from './emergency';
+import { SEARCH, addStep, buildingPos, isOpen, makeKnown, num, outing, putClue, range, refresh, sceneOf, streetName } from './common';
+import { callEmergency, carsBusy, travelTime } from './emergency';
 import { isStained } from './traces';
 
 const Q = CRIME.inquiry;
@@ -162,24 +162,66 @@ function warrant(ctx: SimContext, file: CaseFile): void {
 function stepWarrant(ctx: SimContext, file: CaseFile): void {
   const { state, map } = ctx, { now } = state.time, w = file.warrant, { memo } = file;
   if (!w) return;
+  const def = map.properties.find((p) => p.id === w.propertyId) ?? null;
   if (!w.done) {
     if (now < w.at) return;
+    // Seuls des agents venus en voiture entrent dans un bien : la fouille attend un peu que les autres secours repartent.
+    if (def && carsBusy(ctx, def.door) && num(memo, 'reports') < SEARCH.delays) {
+      memo.reports = num(memo, 'reports') + 1;
+      w.at = file.nextAt = now + SEARCH.delay;
+      return;
+    }
     w.done = true;
-    const def = map.properties.find((p) => p.id === w.propertyId) ?? null;
+    // `ai/scene.ts` lit `done` : les agents envoyés à cette adresse entrent. Ce qu'ils trouvent se décide quand ils ressortent.
     if (def) callEmergency(ctx, 'police', def.door, null, null);
+    memo.fouilleA = def ? now + travelTime(ctx, 'police', def.door) + SEARCH.stay : now;
+    file.nextAt = memo.fouilleA;
+    if (def) addStep(ctx, file, 'perquisition', null, `La police part fouiller : ${def.name}.`);
+    return;
+  }
+  if (memo.arretA === undefined) {
+    if (!searchDone(ctx, file, def?.door ?? null)) return;
     // Ce qu'il reste à trouver : l'arme, des vêtements tachés, un corps, des objets volés.
-    const weapon = file.clues.find((c) => c.kind === 'arme' && c.ref !== null && state.items[Number(c.ref)] !== undefined);
-    const hidden = def !== null && state.npc.bodies.some((b) => b.id === file.bodyId && distance(b.pos, buildingPos(map, def.buildingId)) < 20);
-    const goods = file.kind === 'cambriolage' && state.finance.goods.length > 0;
-    const seen = Boolean(weapon) || isStained(state) || hidden || goods;
-    if (seen && weapon && !weapon.collected) { weapon.collected = true; refresh(ctx, file, weapon.id); }
-    addStep(ctx, file, 'perquisition', null, `${def ? `Perquisition : ${def.name}.` : 'Perquisition à la planque.'} ${seen ? 'La police repart avec des preuves.' : 'Rien de probant.'}`);
+    const taken: string[] = [];
+    const take = (clue: Clue | null | undefined, what: string) => {
+      if (clue === undefined) return;
+      taken.push(what);
+      if (!clue) return;
+      clue.known = true;
+      // Déjà relevé : rien de neuf à annoncer.
+      if (!clue.collected) { clue.collected = true; refresh(ctx, file, clue.id); }
+    };
+    take(file.clues.find((c) => c.kind === 'arme' && c.ref !== null && state.items[Number(c.ref)] !== undefined), "l'arme du crime");
+    if (isStained(state)) take(file.clues.find((c) => c.kind === 'vetement') ?? null, 'des vêtements tachés');
+    if (def !== null && state.npc.bodies.some((b) => b.id === file.bodyId && distance(b.pos, buildingPos(map, def.buildingId)) < 20)) {
+      take(putClue(ctx, file, { kind: 'corps', ref: 'perquisition', label: 'Le corps était caché chez toi.' }), 'le corps');
+      // Saisi pour de bon : plus rien à découvrir, et rien qui reste sur place.
+      if (state.player.bodyId !== file.bodyId) {
+        removeBody(ctx, file.bodyId!);
+        memo.emporte = true;
+        Object.assign(file.discovery, { stage: 'trouve', nextAt: null, missing: false });
+      }
+    }
+    if (file.kind === 'cambriolage' && state.finance.goods.length > 0) {
+      take(putClue(ctx, file, { kind: 'objet_revendu', ref: 'perquisition', label: 'Des objets volés retrouvés chez toi.' }), 'des objets volés');
+      state.finance.goods = [];
+    }
+    const seen = taken.length > 0;
+    addStep(ctx, file, 'perquisition', null, `${def ? `Perquisition : ${def.name}.` : 'Perquisition à la planque.'} ${seen ? `La police repart avec ${taken.join(', ')}.` : 'Rien de probant.'}`);
     ctx.emit({ type: 'property_searched', caseId: file.id, propertyId: w.propertyId, found: seen });
     memo.arretA = now + range(ctx, Q.arrest.after);
     file.nextAt = memo.arretA;
     return;
   }
   stepArrest(ctx, file);
+}
+/** Fouille finie : sous les yeux du joueur, le premier agent est ressorti (`memo.fouille`, posé par `ai/scene.ts`). Ailleurs, l'heure suffit. */
+function searchDone({ state }: SimContext, file: CaseFile, door: Vec2 | null): boolean {
+  const { now } = state.time, until = num(file.memo, 'fouilleA');
+  const call = door && state.crime.calls.find((c) => c.kind === 'police' && distance(c.pos, door) < 1);
+  const crew = call ? call.unitIds.flatMap((id) => unitById(state, id) ?? []) : [];
+  if (!call || !crew.length || call.vehicleId === null || now >= until + SEARCH.late) return now >= until;
+  return call.status === 'repart' || crew.some((u) => u.ai?.memo.fouille === true);
 }
 /**
  * Des agents viennent le prendre, sans que la jauge bouge : `ai` les conduit, l'arrestation est celle de la V3, puis `justice` ouvre le

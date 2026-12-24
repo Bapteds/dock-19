@@ -24,7 +24,7 @@ export interface Toast { id: number; text: string; tone: 'info' | 'bon' | 'mauva
 /** 3 : vie d'un homme, fin d'une action, police. 2 : tournant du combat. 1 : le reste. */
 export type Rank = 1 | 2 | 3;
 export interface Announce { id: number; title: string; detail: string; tone: 'neutre' | 'gang' | 'police' | 'equipe' | 'accent'; rank: Rank; born: number }
-export type GuideId = 'perso' | 'volant' | 'ville' | 'maison' | 'dedans' | 'vendre';
+export type GuideId = 'perso' | 'volant' | 'ville' | 'maison' | 'dedans' | 'vendre' | 'prison';
 export interface ModalSpec {
   title: string;
   /** Titre affiché, s'il change pendant que la fenêtre est ouverte. */

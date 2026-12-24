@@ -91,6 +91,10 @@ function waitForCalm(ctx: SimContext, call: EmergencyCall, file: CaseFile | null
   return !car || gap >= near;
 }
 
+/** Sous les yeux du joueur, une voiture de plus ne pourrait pas venir : trop de secours roulent déjà. */
+export const carsBusy = ({ state }: SimContext, pos: Vec2): boolean =>
+  isNear(state, pos, E.liveRange) && state.crime.calls.filter((c) => c.vehicleId !== null).length >= E.maxVehicles;
+
 /** Près du joueur, le véhicule vient vraiment, avec son équipage. Sinon, rien ne change : l'heure suffit. */
 function drive(ctx: SimContext, call: EmergencyCall): void {
   const { state } = ctx, mission = outing(state), n = E.crew[call.kind];

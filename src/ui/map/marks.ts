@@ -9,6 +9,8 @@ export interface Look {
   icon?: IconId; text?: string; size?: number; hollow?: boolean;
   /** Le tour seul : ce qui est dessiné dessous reste lisible. */
   ring?: boolean;
+  /** Icône sombre sur fond plein : la planque, et elle seule. */
+  solid?: boolean;
 }
 type G = CanvasRenderingContext2D;
 export const FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
@@ -24,7 +26,7 @@ export function plant(at: { x: number; y: number }, others: Iterable<{ x: number
 }
 /** `turn` : angle de l'avant sur la carte, 0 = vers le haut, pour une voiture ou un barrage. `ratio` : temps restant, en arc. */
 export function mark(g: G, b: Look, x: number, y: number, u: number, turn = 0, ratio?: number): void {
-  const key = `${b.shape}${b.color}${b.icon ?? ''}${b.text ?? ''}${b.size ?? 1}${b.hollow ? 'h' : ''}${b.ring ? 'r' : ''}|${u.toFixed(2)}|${dpr()}`;
+  const key = `${b.shape}${b.color}${b.icon ?? ''}${b.text ?? ''}${b.size ?? 1}${b.hollow ? 'h' : ''}${b.ring ? 'r' : ''}${b.solid ? 's' : ''}|${u.toFixed(2)}|${dpr()}`;
   const half = HALF * u * Math.max(1, b.size ?? 1) * (b.shape === 'drapeau' ? 1.3 : 1);
   let s = sprites.get(key);
   if (!s) {
@@ -95,14 +97,14 @@ function paint(g: G, b: Look, u: number): boolean {
       break;
     case 'icone': {
       const side = 15 * u * (b.size ?? 1);
-      g.fillStyle = C.noir;
-      g.strokeStyle = b.color;
+      g.fillStyle = b.solid ? b.color : C.noir;
+      g.strokeStyle = b.solid ? C.noir : b.color;
       g.lineWidth = u;
       g.beginPath();
       g.roundRect(-side / 2, -side / 2, side, side, 2.5 * u);
       g.fill();
       g.stroke();
-      stamp(b.icon!, b.color, side * 0.78);
+      stamp(b.icon!, b.solid ? C.noir : b.color, side * 0.78);
       break;
     }
     case 'alerte': disc(8.6 * u); g.fillStyle = C.noir; g.fill(); break;
@@ -118,24 +120,53 @@ function paint(g: G, b: Look, u: number): boolean {
   return ready;
 }
 
-/** La flèche du joueur : or, contour clair, ombre nette. `turn` : angle sur la carte. */
+/** Ce qu'il a devant lui : un court cône doré, à dessiner sous les repères. Peint une fois, puis tourné. */
+let beam: { key: string; image: HTMLCanvasElement } | null = null;
+export function gaze(g: G, x: number, y: number, u: number, turn: number): void {
+  const far = 42 * u, half = 0.42, wide = far * Math.sin(half), key = `${u.toFixed(2)}|${dpr()}`;
+  if (beam?.key !== key) {
+    const image = document.createElement('canvas'), d = dpr();
+    image.width = Math.ceil(wide * 2 * d);
+    image.height = Math.ceil(far * d);
+    const c = image.getContext('2d')!;
+    c.scale(d, d);
+    c.translate(wide, far);
+    const light = c.createRadialGradient(0, 0, 8 * u, 0, 0, far);
+    light.addColorStop(0, 'rgb(255 214 120 / .55)');
+    light.addColorStop(0.65, 'rgb(255 214 120 / .27)');
+    light.addColorStop(1, 'rgb(255 214 120 / 0)');
+    c.beginPath();
+    c.moveTo(0, -6 * u);
+    c.arc(0, 0, far, -Math.PI / 2 - half, -Math.PI / 2 + half);
+    c.closePath();
+    c.fillStyle = light;
+    c.fill();
+    beam = { key, image };
+  }
+  g.save();
+  g.translate(x, y);
+  g.rotate(turn);
+  g.drawImage(beam.image, -wide, -far, wide * 2, far);
+  g.restore();
+}
+/** La flèche du joueur : or, contour clair, ombre nette. Une longue pointe, une queue courte et plate. `turn` : angle sur la carte. */
 export function arrow(g: G, x: number, y: number, u: number, turn: number): void {
   g.save();
   g.translate(x, y);
   g.rotate(turn);
   g.scale(u, u);
   g.beginPath();
-  g.moveTo(0, -12.5);
-  g.lineTo(9, 9.5);
+  g.moveTo(0, -14.5);
+  g.lineTo(6.8, 6.8);
   g.lineTo(0, 5);
-  g.lineTo(-9, 9.5);
+  g.lineTo(-6.8, 6.8);
   g.closePath();
   g.lineJoin = 'round';
   g.strokeStyle = 'rgb(6 7 10 / .8)';
-  g.lineWidth = 7;
+  g.lineWidth = 6.4;
   g.stroke();
   g.strokeStyle = C.contour;
-  g.lineWidth = 3.6;
+  g.lineWidth = 3.2;
   g.stroke();
   g.fillStyle = C.toi;
   g.fill();

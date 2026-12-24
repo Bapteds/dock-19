@@ -340,3 +340,81 @@ Au plus 20 % de la fortune. Joué dans Chrome : 95 $ affichés, 95 $ payés, pou
 | `streets.json` | `rue_acacias.crowded` | absent | dès 3 personnes : 2 frappes, 1 mitrailleur, 2 fois au plus |
 | `justice.json` | `lawyerMaxShare` | absent | 0,2 |
 | `contracts.json` | `offers.after` | absent | 90 à 140 |
+
+# V4, vague 5 (24 décembre)
+Mêmes joueurs simulés. « Avant » et « Après » ont le même code et les mêmes graines, jamais utilisées pour régler. Ces mesures remplacent celles d'avant sur les mêmes sujets.
+
+## Contrats et cambriolage
+Argent sale par minute, pertes déduites, 20 parties par case, marge entre parenthèses.
+
+| Joueur simulé | Contrats avant | Contrats après | Cambriolage après | Écart après |
+|---|---|---|---|---|
+| Début, garde tout sur lui | 91 (15) | **137 (19)** | 195 (7) | **30 % dessous**, 53 % avant |
+| Début, rentre dès 1 000 $ | 181 (6) | 217 (6) | 195 (4) | 11 % dessus |
+| Milieu, garde tout sur lui | 207 (12) | 241 (5) | 209 (28) | 15 % dessus |
+| Milieu, rentre dès 1 000 $ | 224 (4) | 245 (4) | 268 (17) | 9 % dessous |
+
+- **Cause trouvée** : ce ne sont pas les gardes de la cible, mais les patrouilles des rues ennemies. Le 2e contrat envoyait rue des Docks, et 8 parties sur 20 s'y arrêtaient à l'hôpital. Le 4e se rendait au casino.
+- Trois contrats écrits passent en Banlieue, trois commanditaires attendent au bord de leur quartier, et les primes montent de 7 à 8 %. Hôpital au début : 2 fois en 40 min avant, 1,1 après.
+- **Non atteint** : 30 % au lieu de 25 % pour qui garde tout sur lui. Monter encore les primes ferait passer les contrats devant pour tous les autres.
+- Le robot attend l'offre suivante sur place, parfois sur le lieu de son enlèvement : une partie de ses chutes vient de là.
+
+## Acacias, 100 prises par case
+| Équipe | Avant, bon / moyen / débutant | Après |
+|---|---|---|
+| Chef et deux hommes | 89 / 77 / 69 % | 90 / 80 / 67 % |
+| Chef et trois hommes (équipe de départ au complet) | 89 / 79 / 68 % | 94 / 85 / 70 % |
+
+- Partie neuve, équipe et armes de départ. Marge d'environ 4 points : seul le gain à trois hommes est probable.
+- Le bon joueur dépasse 85 %, le débutant est au bas de la cible. Deux frappes au lieu de trois donnent 73 à 76 % au débutant, mais 95 à 98 % au bon joueur : écarté.
+
+## Mandat
+Un meurtre dans la rue, corps laissé, 40 essais par cas, suivis 45 min. La partie 3 du document demande : dossier complet, mandat, perquisition, arrestation. Avant, un témoin, l'arme et le corps faisaient 80 % : le dossier ne pouvait presque jamais être complet. Ils font maintenant 100 %.
+
+| Crime | Avant | Après |
+|---|---|---|
+| Propre : personne autour, arme jetée | 1 sur 34 | 1 sur 34 |
+| Personne autour, arme gardée | 0 sur 34 | 3 sur 34 |
+| Négligé : devant des passants, arme gardée | 7 sur 40 (17 %) | **21 sur 40 (52 %)** |
+| dont quelqu'un a vu et parlé | 7 sur 19 | **19 sur 19** |
+| dont personne n'a parlé | 0 sur 21 | 2 sur 21 |
+
+- 6 essais sur 40 sans passants n'ont donné aucun dossier : ils ne comptent pas.
+- Mandat vers 8 min en médiane : le joueur a le temps d'agir. Arme jetée malgré les témoins : 5 mandats sur 24 (graines de réglage).
+- Intimider, payer et jeter l'arme retirent 35 au lieu de 30, pour effacer toujours l'indice entier.
+- Un cambriolage seul n'y mène pas : 0 mandat sur 24 débuts de partie de 40 min.
+
+## Vengeances et journal, par heure simulée
+Aucune valeur changée. 12 h pour le cambrioleur, 36 h pour les contrats, 24 h pour chaque joueur violent.
+
+| Joueur simulé | Vengeances annoncées | Nouvelles | Dont fausses |
+|---|---|---|---|
+| Cambrioleur | 0,1 | 10 | 1,7 |
+| Contrats, 3 à 4 morts par heure | 0,5 à 0,6 | 14 à 25 | 2,5 à 5 |
+| Violent, 3 habitants tués par heure | 2 | 14 | 2 à 4 |
+| Très violent, 10 par heure | 4,7 à 4,9 | 27 | 5 à 6 |
+
+- **Ni harcèlement ni ennui** : la menace suit la violence du joueur. Deux menaces à la fois : moins d'une minute par heure. Contrats seuls, elles sont rares, surtout pour un humain, plus lent (estimé).
+- Une chance de 0,5 au lieu de 0,35 a été essayée : une alerte toutes les 8 à 10 min pour le très violent. Écartée.
+- S'expliquer règle presque tout : 0,5 attaque par heure au lieu de 4,6 pour le très violent.
+- **Journal** : une nouvelle sur cinq ou six est fausse, comme prévu (`wrongChance` 0,2).
+
+## Repères humains, estimés
+| Repère | Visé | Robot, mesuré (24 parties) | Humain, estimé |
+|---|---|---|---|
+| Premier contrat | 30 min | offre à 14 min | 29 à 31 min |
+| Dossier qui pèse 30 ou plus | 1 h | 12 min, 18 parties sur 24 en 40 min | 40 à 50 min, **non atteint** |
+
+Les réglages des vagues 4 et 5 ne déplacent pas ces repères.
+
+## Valeurs changées
+| Fichier | Clé | Avant | Après |
+|---|---|---|---|
+| `contracts.json` | `goals.*.money` | 650 à 1 300 | 700 à 1 400 |
+| | `templates.*.money` | 650, 800, 850, 1 050, 1 300 | 700, 860, 915, 1 130, 1 400 |
+| | `le_contremaitre`, `la_bague`, `le_croupier` : `streetId` | `rue_docks`, `rue_casino`, `place_marche` | `rue_acacias`, `rue_moulin`, `rue_gare` |
+| | `contacts` : avocate, promoteur, inconnu | `facade_2`, `casino_3`, `hangar_5` | `facade_3`, `facade_13`, `cantine` |
+| `streets.json` | `rue_acacias.crowded.squad` | 2 frappes, 1 mitrailleur | 3 frappes |
+| `crime.json` | `clues.strength` : témoin, arme, corps | 30, 30, 20 | 35, 35, 30 |
+| | `actions` : intimider, payer, jeter_arme, `strength` | -30 | -35 |
+| `ai.json` | `police.mandateDelay` | absent | 8 s pour se rendre ou ranger son arme avant le premier tir (valeur et mesure de `dev-ia`) |

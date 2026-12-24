@@ -19,7 +19,7 @@ import {
 import { doorState, getMap, homeById } from '../world';
 import { actorOf, sendAway, spawnActor, walkTo } from './actors';
 import {
-  FIND, addStep, inSight, isAround, isNear, lastAct, linkBetween, nameOf, num, outing, person, personIdOf, putClue, range, sceneOf,
+  FIND, addStep, agree, de, inSight, inline, isAround, isDead, isNear, lastAct, linkBetween, nameOf, num, outing, person, personIdOf, putClue, range, sceneOf,
 } from './common';
 import { bodiesOf, callEmergency, callExperts, travelTime } from './emergency';
 import { addTraceAt } from './traces';
@@ -182,7 +182,7 @@ function visit(ctx: SimContext, file: CaseFile): void {
   const where = visitorState(ctx, file);
   if (where === 'marche' && now < num(memo, 'visiteA') + FIND.visitGrace) { discovery.nextAt = now + 1; return; }
   if (!who || where === 'empeche') {
-    if (who) addStep(ctx, file, 'indice', who.id, `${who.name} n'est pas allé au bout de sa visite.`);
+    if (who) addStep(ctx, file, 'indice', who.id, `${who.name} n'est pas ${agree(who, 'allé', 'allée')} au bout de sa visite.`);
     endVisit(ctx, file);
     schedule(ctx, file);
     return;
@@ -194,7 +194,7 @@ function visit(ctx: SimContext, file: CaseFile): void {
   endVisit(ctx, file);
   if (enters) {
     act('appelle');
-    found(ctx, file, who.id, `${who.name}, ${link}, ${key ? 'ouvre avec sa clé' : 'entre'}, trouve ${file.victim?.name ?? 'la victime'} et appelle la police : plus aucune nouvelle depuis des heures.`);
+    found(ctx, file, who.id, `${who.name}, ${link}, ${key ? 'ouvre avec sa clé' : 'entre'}, trouve ${inline(file.victim?.name ?? 'la victime')} et appelle la police : plus aucune nouvelle depuis des heures.`);
     return;
   }
   act(discovery.stage === 'proche' ? 'interroge' : 'regarde');
@@ -242,7 +242,7 @@ export function found(ctx: SimContext, file: CaseFile, by: string | null, text: 
     aboutPlayer: file.byPlayer && memo.vu === true, subjectId: victim?.personId ?? null, caseId: file.id,
   });
   if (file.kind === 'vol_voiture') return;
-  const street = map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'la ville';
+  const way = map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'en ville', street = way[0].toLowerCase() + way.slice(1);
   if (dead) {
     const gone = now + range(ctx, CRIME.aftermath.emptied);
     // Un remplaçant arrive quand le logement s'est vidé.
@@ -258,7 +258,7 @@ export function found(ctx: SimContext, file: CaseFile, by: string | null, text: 
   }
   publishNews(ctx, {
     kind: memo.guerre === true ? 'gang' : 'crime', caseId: file.id, streetId: file.streetId, name: victim?.name ?? null, source: ctx.rng.chance(0.5) ? 'journal' : 'radio',
-    body: dead ? `${victim && memo.guerre !== true ? victim.name : 'Un homme'} est mort, ${street}. La police a été prévenue par ${by === null ? 'un passant' : 'une connaissance ou un voisin'}.`
+    body: dead ? `${victim && memo.guerre !== true ? isDead(state, victim) : "Quelqu'un est mort"}, ${street}. La police a été prévenue par ${by === null ? 'un passant' : 'une connaissance ou un voisin'}.`
       : file.kind === 'cambriolage' ? `Un cambriolage a été découvert, ${street}.` : `La police enquête, ${street}.`,
   });
 }
@@ -281,7 +281,7 @@ function vanish(ctx: SimContext, file: CaseFile): void {
   memo.disparu = true;
   setStage(ctx, file, 'signalement', who?.id ?? null);
   report(ctx, file, who?.id ?? null);
-  addStep(ctx, file, 'disparition', who?.id ?? null, `${who?.name ?? 'Son employeur'} signale la disparition de ${victim?.name ?? 'la victime'} : personne ne l'a revu.`);
+  addStep(ctx, file, 'disparition', who?.id ?? null, `${who?.name ?? 'Son employeur'} signale la disparition ${de(victim?.name ?? 'la victime')} : plus aucune nouvelle.`);
   callEmergency(ctx, 'police', at, file.id, who?.id ?? null);
   file.memo.enqueteA = state.time.now + travelTime(ctx, 'inspecteur', at);
   tell(ctx, { kind: 'disparition', personIds: who ? [who.id] : [], pos: at, weight: 0.6, aboutPlayer: false, subjectId: victim?.personId ?? null, caseId: file.id });
@@ -451,7 +451,7 @@ function stepChain(ctx: SimContext, file: CaseFile): void {
     const by = discovery.byId;
     addTraceAt(ctx, 'porte', sceneOf(map, file), 0, file.buildingId, file.id);
     memo.porteForcee = true;
-    found(ctx, file, by, `La police force la porte et trouve ${file.victim?.name ?? 'la victime'}. L'appel venait du quartier : ${nameOf(state, by, 'anonyme')}.`);
+    found(ctx, file, by, `La police force la porte et trouve ${inline(file.victim?.name ?? 'la victime')}. L'appel venait du quartier : ${nameOf(state, by, 'anonyme')}.`);
     return;
   }
   if (typeof memo.visiteA === 'number') { visit(ctx, file); return; }

@@ -189,7 +189,9 @@ export function goalOf(s: GameState, from: Vec2): { name: string; pos: Vec2; lef
     // Une porte de lieu public ou une prison porte le nom du lieu, pas celui de l'immeuble ou du quai.
     const civic = V4_OPEN && store.api.map.civics.find((c) => distance(pos, c.doorOutside) < 1.6);
     const x: Subject = target.type === 'batiment' ? { kind: 'batiment', id: target.buildingId, door: target.entranceId ?? target.buildingId } : target.type === 'homme' ? { kind: 'homme', manId: target.manId } : target.type === 'repere' ? { kind: 'repere', id: target.markerId } : { kind: 'point', pos: target.pos };
-    goalMemo = { key, name: civic ? civic.name : describe(s, x, pos).title };
+    // « Y aller » depuis un contrat pose un point : il porte le nom de celui qu'on va voir, pas celui de la rue ou du carrefour.
+    const mark = V4_OPEN && target.type === 'point' ? contractMarks(s).find((m) => m.what !== 'menace' && distance(m.pos, pos) < 1) : undefined, deal = mark && contractById(s, mark.contractId);
+    goalMemo = { key, name: deal ? (mark.what === 'rendu' ? CONTRACTS.clients[deal.clientId].name : deal.target.name) : civic ? civic.name : describe(s, x, pos).title };
   }
   return { name: goalMemo.name, pos, left: s.nav.route ? remaining(s, from)! : distance(from, pos), buildingId: target.type === 'batiment' ? target.buildingId : null };
 }

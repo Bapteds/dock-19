@@ -34,12 +34,22 @@ interface Slot { x: number; y: number; w: number; h: number; goal: number }
 interface Floating extends Slot { el: HTMLElement; unitId: number | null; pos: Vec2; until: number; born: number; bark: 0 | 1 | 2 }
 
 /** Une flèche possible, de la plus importante à la moins importante. */
-interface Mark { key: string; pos: Vec2; height: number; tone: string; label: string; icon: IconId; text: string; width: number; place?: Place; far?: number }
+interface Mark { key: string; pos: Vec2; height: number; tone: string; label: string; icon: IconId; text: string; width: number; place?: Place; far?: number;
+  /** Le but conseillé et la destination : le nom se lit avant la distance. */
+  named?: boolean }
 interface Arrow { el: HTMLButtonElement; body: HTMLElement; tip: HTMLElement; html: string; x: number; y: number; pos: Vec2; seen: number; fresh: boolean; place?: Place }
 interface Box { l: number; t: number; r: number; b: number }
 interface Arrival { key: string; pos: Vec2; faction: 'gang' | 'police'; until: number }
 
 const MAX_ARROWS = 4;
+/** Noms écrits au bord de l'écran en même temps. */
+const MAX_NAMES = 2;
+/** Au-delà, en rem, un nom est coupé : l'étiquette ne doit pas barrer l'écran. */
+const LONG_NAME = 13;
+/** Demi-longueur de la pointe et demi-épaisseur de son milieu, en rem : à tout angle, elle touche l'étiquette. */
+const TIP = 0.48, TIP_SIDE = 0.14;
+/** Un repère personnel porte le nom que le joueur a tapé. */
+const safe = (text: string): string => text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** Phrases criées en combat : deux à la fois, dont une seule sans importance. */
 const MAX_BARKS = 2;
 /** Millisecondes entre deux phrases identiques : sans importance, puis importantes. */
@@ -119,7 +129,7 @@ export function createOverlay(root: HTMLElement) {
   const offX = (p: Vec2) => (p.x - lens.tx) * lens.xx + (p.z - lens.tz) * lens.zx;
   const offY = (p: Vec2, height: number) => (p.x - lens.tx) * lens.xy + (p.z - lens.tz) * lens.zy + height * lens.h;
 
-  /** `html` ne contient que des nombres, des icônes et des textes fixes. `w` et `h` en rem. */
+  /** `html` ne contient que des nombres, des icônes, des textes fixes ou passés par `safe`. `w` et `h` en rem. */
   function tag(key: string, cls: string, pos: Vec2, height: number, w: number, h: number, html: () => string, refresh: boolean, place?: Place): Tag {
     let t = tags.get(key);
     if (!t) {
@@ -277,7 +287,7 @@ export function createOverlay(root: HTMLElement) {
   function measure(): void {
     rem = parseFloat(getComputedStyle(document.documentElement).fontSize) || 16;
     panels = [{ l: innerWidth / 2 - 12 * rem, r: innerWidth / 2 + 12 * rem, t: 0, b: 5 * rem }];
-    for (const el of root.querySelectorAll('.hud-equipe, .hud-mission > *, .mini, .coin > *, .nouvelles, .ordres-barre, .sur-place, .haut, .perso-etat, .perso .guide, .perso-terre')) {
+    for (const el of root.querySelectorAll('.hud-equipe, .hud-mission > *, .mini, .coin > *, .nouvelles, .ordres-barre, .sur-place, .haut, .perso-etat, .perso-notes, .perso .guide, .perso-terre')) {
       const r = el.getBoundingClientRect();
       if (r.width && r.height) panels.push({ l: r.left, t: r.top, r: r.right, b: r.bottom });
     }
@@ -297,6 +307,18 @@ export function createOverlay(root: HTMLElement) {
     }
     return from < to ? from : 1;
   }
+  /** Largeur d'un nom dans la police des étiquettes de bord, en rem. */
+  const widths = new Map<string, number>();
+  let pen: CanvasRenderingContext2D | null = null;
+  function wide(text: string): number {
+    let w = widths.get(text);
+    if (w === undefined) {
+      pen ??= document.createElement('canvas').getContext('2d')!;
+      pen.font = '600 100px "Barlow Condensed", "Arial Narrow", sans-serif';
+      widths.set(text, w = pen.measureText(text).width / 100);
+    }
+    return w;
+  }
   /** Distance arrondie, qui n'hésite pas entre deux nombres. */
   function distance(m: Mark, squad: Unit[]): number {
     const self = m.key.startsWith('h') ? Number(m.key.slice(1)) : null;
@@ -312,7 +334,7 @@ export function createOverlay(root: HTMLElement) {
     const cx = innerWidth / 2, cy = innerHeight / 2;
     const taken: Box[] = [];
     const ease = 1 - Math.exp(-realDt * 12);
-    let count = 0;
+    let count = 0, names = 0;
     for (const m of marks) {
       if (count >= MAX_ARROWS) break;
       const dx = offX(m.pos), dy = offY(m.pos, m.height);
@@ -324,7 +346,11 @@ export function createOverlay(root: HTMLElement) {
         && !panels.some((p) => x > p.l - inset && x < p.r + inset && y > p.t - inset && y < p.b + inset);
       if (seen) continue;
       count++;
-      const w = m.width * rem, hgt = 1.3 * rem;
+      const named = m.named === true && names < MAX_NAMES;
+      if (named) names++;
+      // L'icône, la virgule et la distance prennent toujours la même place : l'étiquette ne tremble pas en marchant.
+      const size = named ? Math.min(LONG_NAME, wide(m.label)) + (m.far !== undefined && m.far >= 1000 ? 4.9 : 4.4) : m.width;
+      const w = size * rem, hgt = 1.3 * rem;
       const hw = w / 2 + 1 * rem, hh = hgt / 2 + 1 * rem;
       let t = Math.min(1, (cx - hw) / Math.max(1e-6, Math.abs(dx)), (cy - hh) / Math.max(1e-6, Math.abs(dy)));
       const around = (b: Box): Box => ({ l: b.l - cx - hw, r: b.r - cx + hw, t: b.t - cy - hh, b: b.b - cy + hh });
@@ -353,13 +379,15 @@ export function createOverlay(root: HTMLElement) {
       a.place = m.place;
       if (refresh || a.fresh) {
         const far = m.far ?? distance(m, squad);
-        const next = `${svg(m.icon)}${m.text}${far ? `<b>${m.far === undefined ? `${far} m` : metersText(far)}</b>` : ''}`;
+        const next = `${svg(m.icon)}${named ? `<span>${safe(m.label)}${far ? ',' : ''}</span>` : m.text}${far ? `<b>${m.far === undefined ? `${far} m` : metersText(far)}</b>` : ''}`;
         if (next !== a.html) {
           a.body.innerHTML = a.html = next;
           a.el.setAttribute('aria-label', `${m.label}${far ? `, à ${far} mètres` : ''}. Y amener la vue`);
         }
-        const cls = `repere ${m.tone}`;
-        if (a.el.className !== cls) { a.el.className = cls; a.el.style.width = `${m.width}rem`; }
+        const cls = `repere ${m.tone}${m.place?.kind === 'planque' ? ' planque' : ''}`;
+        if (a.el.className !== cls) a.el.className = cls;
+        const across = `${size.toFixed(2)}rem`;
+        if (a.el.style.width !== across) a.el.style.width = across;
       }
       a.fresh = false;
       a.x += (gx - a.x) * ease;
@@ -368,7 +396,8 @@ export function createOverlay(root: HTMLElement) {
       const ax = a.x, ay = a.y;
       if (panels.some((p) => ax > p.l - hw && ax < p.r + hw && ay > p.t - hh && ay < p.b + hh)) { a.x = gx; a.y = gy; }
       a.el.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y)}px) translate(-50%, -50%)`;
-      const reach = Math.min((w / 2 + 0.35 * rem) / Math.max(1e-6, Math.abs(dx)), (hgt / 2 + 0.35 * rem) / Math.max(1e-6, Math.abs(dy)));
+      const len = Math.max(1, Math.hypot(dx, dy)), ux = Math.abs(dx) / len, uy = Math.abs(dy) / len;
+      const reach = Math.min((w / 2 + (TIP * ux + TIP_SIDE * uy) * rem) / Math.max(1e-6, Math.abs(dx)), (hgt / 2 + (TIP * uy + TIP_SIDE * ux) * rem) / Math.max(1e-6, Math.abs(dy)));
       a.tip.style.transform = `translate(${(dx * reach).toFixed(1)}px, ${(dy * reach).toFixed(1)}px) rotate(${Math.atan2(dy, dx).toFixed(3)}rad)`;
     }
     for (const [key, a] of arrows) {
@@ -385,7 +414,7 @@ export function createOverlay(root: HTMLElement) {
   function objective(m: MissionState, squad: Unit[]): Mark | null {
     const { heist } = store.api.map;
     const standing = squad.filter(isActive);
-    const goal = { tone: 'but', text: '', width: 4 };
+    const goal = { tone: 'but', text: '', width: 4, named: true };
     if (m.kind === 'braquage') {
       const robbed = m.sortie && m.objectives.some((o) => o.id === 'ouvrir_caisse' && o.done);
       if (robbed) {
@@ -415,10 +444,11 @@ export function createOverlay(root: HTMLElement) {
     const places = nearby(s).all;
     // Où mène l'itinéraire, avec les mètres de marche ou de route.
     const me = hero(s), aim = goalOf(s, (me ?? squad.find(isActive))?.pos ?? { x: 0, z: 0 });
-    if (aim) out.push({ key: 'nav', pos: aim.pos, height: 1.2, tone: 'cap', label: aim.name, icon: 'jalons', text: '', width: 5, far: Math.max(1, Math.round(aim.left)) });
+    if (aim) out.push({ key: 'nav', pos: aim.pos, height: 1.2, tone: 'cap', label: aim.name, icon: 'jalons', text: '', width: 5, far: Math.max(1, Math.round(aim.left)), named: true });
     if (m.kind !== 'defense') out.push(...places.filter((p) => isThreat(s, p)).map(mark));
     const next = firstSteps(s, m);
-    if (next) out.push({ ...mark(next), tone: 'but' });
+    // Déjà choisi comme destination : une seule étiquette, celle de l'itinéraire.
+    if (next && !(next.kind === 'epicerie' && aim?.buildingId === store.api.map.heist.buildingId)) out.push({ ...mark(next), tone: 'but', named: true });
     const man = (u: Unit, n: number, down: boolean): Mark => ({
       key: `h${u.id}`, pos: at(u, alpha), height: 0.9, tone: down ? 'equipe terre' : 'equipe', icon: down ? 'soigner' : 'sang', width: down ? 6.2 : 4.6,
       label: `${u.name} ${down ? 'à terre' : 'touché'}`,
@@ -559,8 +589,8 @@ export function createOverlay(root: HTMLElement) {
           const on = (!frame.view.selectedUnitIds.length && u === me) || frame.view.selectedUnitIds.includes(u.id);
           if (u.life === 'a_terre') {
             const timed = !u.stabilized && u.downTimeLeft !== null;
-            const t = tag(`u${u.id}`, `tag-homme terre ${tags.get(`u${u.id}`)?.side ? 'cote' : ''} ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1, (timed ? 2.8 : 4.8) + wide, 1.2,
-              () => (timed ? `<b>${n}</b> ${clock(u.downTimeLeft!)}` : `<b>${n}</b> stabilisé`), refresh);
+            const t = tag(`u${u.id}`, `tag-homme terre ${tags.get(`u${u.id}`)?.side ? 'cote' : ''} ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1, (timed ? 4 : 6) + wide, 1.2,
+              () => `${svg('soigner')}<b>${n}</b> ${timed ? clock(u.downTimeLeft!) : 'stabilisé'}`, refresh);
             aside(t, u, squad);
           } else {
             // Pleine vie : le numéro suffit. Étroites, les étiquettes d'une équipe groupée s'empilent moins.
@@ -578,7 +608,7 @@ export function createOverlay(root: HTMLElement) {
         if (v.role === 'fourgon_blinde' && v.mode !== 'epave' && !(goal?.key === 'etape' && mission.kind === 'fourgon')
           && squad.some((u) => isActive(u) && Math.hypot(u.pos.x - v.pos.x, u.pos.z - v.pos.z) < NOTICE)) {
           if (toldVan !== v.id && mission.kind === 'sortie') { toldVan = v.id; store.toast('Fourgon blindé en vue : barre-lui la route, à deux ou en voiture', 'bon'); }
-          tag(`v${v.id}`, 'tag-lieu coup', v.pos, ASSETS[v.model].size[1] + 0.4, 7, 1, () => 'Fourgon blindé', refresh);
+          tag(`v${v.id}`, 'tag-lieu coup', v.pos, ASSETS[v.model].size[1] + 0.4, 8.6, 1.1, () => `${svg('coffre')}Fourgon blindé`, refresh);
           continue;
         }
         if (v.mode === 'epave' || !isOurs(mission, v)) continue;
@@ -602,14 +632,14 @@ export function createOverlay(root: HTMLElement) {
         tag(`c${c.id}`, `tag-butin ${near ? 'pres' : ''}`, pos, LOOT[c.kind].height, busy ? 1.8 : size, size + (busy ? 0.3 : 0),
           () => svg(LOOT[c.kind].icon) + (busy ? `<span><i style="transform:scaleX(${c.progress.toFixed(2)})"></i></span>` : ''), refresh);
       }
-      const place = (key: string, cls: string, pos: Vec2, height: number, text: string) =>
-        tag(key, `tag-lieu ${cls}`, pos, height, text.length * 0.53, 1, () => text, refresh);
+      const place = (key: string, cls: string, pos: Vec2, height: number, text: string, icon: IconId) =>
+        tag(key, `tag-lieu ${cls}`, pos, height, text.length * 0.53 + 1.3, 1.1, () => svg(icon) + safe(text), refresh);
       const taken = turf(frame.state, mission, me, direct, squad, refresh);
       // La caisse a déjà son icône de butin ; en ville, la zone à prendre a sa consigne.
-      if (goal && goal.key !== 'caisse' && goal.key !== 'sortie' && !(goal.key === 'zone' && mission.sortie)) place(goal.key, 'but', goal.pos, goal.height, goal.label);
+      if (goal && goal.key !== 'caisse' && goal.key !== 'sortie' && !(goal.key === 'zone' && mission.sortie)) place(goal.key, 'but', goal.pos, goal.height, goal.label, goal.icon);
       const home = squad.some((u) => isActive(u) && inRect(u.pos, mission.exitZone));
       if (!mission.sortie && !home && (mission.stage === 'fuite' || mission.kind === 'braquage')) {
-        place('sortie', mission.stage === 'fuite' ? 'presse' : '', rectCenter(mission.exitZone), 0.2, 'Sortie');
+        place('sortie', mission.stage === 'fuite' ? 'presse' : '', rectCenter(mission.exitZone), 0.2, 'Sortie', 'fuir');
       }
       // Pendant une action, un clic droit vise le sol : une étiquette posée sur la caisse ne doit pas renvoyer l'équipe dehors.
       layer.classList.toggle('vise', frame.view.pendingOrder !== null || frame.view.selectionBox !== null || (mission.sortie?.actionStartedAt ?? null) !== null);
@@ -640,8 +670,8 @@ export function createOverlay(root: HTMLElement) {
       const marks = wanted(frame.state, mission, squad, goal, frame.alpha);
       const course = marks.find((x) => x.key === 'nav');
       // Elle a une flèche quand elle est hors champ, son nom quand on la voit.
-      if (course && !arrows.has('nav')) place('nav', 'cap', course.pos, 3.4, course.label);
-      for (const a of arrivals) place(a.key, a.faction, a.pos, 1, a.faction === 'police' ? 'Police' : 'Renforts');
+      if (course && !arrows.has('nav')) place('nav', 'cap', course.pos, 3.4, course.label, course.icon);
+      for (const a of arrivals) place(a.key, a.faction, a.pos, 1, a.faction === 'police' ? 'Police' : 'Renforts', a.faction === 'police' ? 'gyrophare' : 'hommes');
       for (const [key, t] of tags) {
         if (t.seen !== pass) { t.el.remove(); tags.delete(key); }
       }

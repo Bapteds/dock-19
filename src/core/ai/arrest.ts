@@ -7,6 +7,12 @@
  *
  * Notes d'un policier : `arrete` = il vient le prendre, `tientA` = au contact depuis, `prise` = déjà annoncé,
  * `trahiA` = attaqué pendant l'arrestation. Il est alors `mefiant`, jamais `combat` : `combat` ne le laisse donc pas tirer.
+ *
+ * V4, sommation sur mandat. Des agents venus pour un mandat trouvent le personnage armé, mais il n'a attaqué personne : ils le
+ * tiennent en joue et lui laissent `MANDATE_DELAY` secondes. Rendu ou l'arme rangée, il est pris. Le délai passé, ou au premier
+ * coup de sa part ou de ses hommes, ils se battent. Notes : `mandat` = venu pour un mandat, `joueFin` = fin de la sommation,
+ * la même pour toute l'équipe et une seule fois, `defi` = on les a attaqués, `renfort` = patrouille ordinaire qui s'y joint : elle
+ * ne tire pas non plus pendant le délai, puis reprend sa règle.
  */
 import { AI, COMBAT, NPC, PLAYER, TRAFFIC, WEAPONS } from '../../data';
 import { clockOf } from '../city';
@@ -27,6 +33,10 @@ const HANDS = 2, STAND_OFF = 5;
 const ESCORT = 12;
 /** Pas reconnu, il est quand même dévisagé : part minimale de l'attention d'un policier. */
 const STRANGER = 0.25;
+/** Ils le tiennent en joue d'aussi près, et le suivent s'il recule de plus que ce jeu. */
+const GUNPOINT = 6, GUNPOINT_SLACK = 2;
+/** Secondes pour se rendre ou ranger son arme. Repli tant que `police.mandateDelay` manque dans `ai.json`. */
+const MANDATE_DELAY = (AI.police as { loseTrackAfter: number; mandateDelay?: number }).mandateDelay ?? 8;
 
 export function surrendered(state: GameState): boolean {
   return state.player.memo.rendu === true;
@@ -43,8 +53,11 @@ const shotAt = (u: Unit): number => (typeof u.memo.shotAt === 'number' && u.memo
 export function yielding(state: GameState, boss: Unit): boolean {
   if (boss.life === 'a_terre' || surrendered(state)) return true;
   if (boss.weapon.id !== 'poings' || state.time.now - shotAt(boss) < PEACE) return false;
+  return !charging(state, boss);
+}
+function charging(state: GameState, boss: Unit): boolean {
   const car = vehicleById(state, boss.vehicleId);
-  return !car || Math.abs(car.speed) < TRAFFIC.runOver.minSpeed;
+  return !!car && Math.abs(car.speed) >= TRAFFIC.runOver.minSpeed;
 }
 
 /** Seul, il passe mieux inaperçu ; la tenue et le masque comptent aussi. 1 hors d'une sortie du personnage. */
@@ -68,9 +81,9 @@ export function wantedMult(b: Brain, u: AiUnit): number {
 export const isArresting = (u: AiUnit): boolean => u.ai.memo.arrete === true;
 const isAgent = (u: AiUnit): boolean => u.faction === 'police' && u.enemy !== 'convoyeur' && u.ai.role !== 'convoyeur' && u.ai.mode !== 'fuite';
 
-/** Un de ses hommes, armé, debout près de lui et sous les yeux de l'agent. S'il s'est rendu, ses hommes ne comptent plus. */
+/** Un de ses hommes, armé, debout près de lui et sous les yeux de l'agent. S'il s'est rendu, ses hommes ne comptent plus ; après une sommation, seulement s'ils attaquent. */
 function guardOf(b: Brain, u: AiUnit): Unit | null {
-  if (!b.boss || surrendered(b.ctx.state)) return null;
+  if (!b.boss || surrendered(b.ctx.state) || (typeof u.ai.memo.joueFin === 'number' && u.ai.memo.defi !== true)) return null;
   let best: Unit | null = null;
   for (const o of b.friends) {
     if (o.weapon.id === 'poings' || distance(o.pos, b.boss.pos) > ESCORT || distance(o.pos, u.pos) > AI.sightRange || !sees(b, u, o.pos)) continue;
@@ -99,8 +112,12 @@ export function arrest(b: Brain, u: AiUnit): boolean {
     return false;
   }
   if (isArresting(u)) return true;
-  const { memo } = u.ai;
   bark(b, u, 'police');
+  seize(b, u);
+  return true;
+}
+function seize(b: Brain, u: AiUnit): void {
+  const { memo } = u.ai;
   memo.arrete = true;
   memo.alerteA = memo.repere = memo.tientA = memo.trajet = null;
   memo.prise = false;
@@ -110,12 +127,13 @@ export function arrest(b: Brain, u: AiUnit): boolean {
   setTask(u, null);
   for (const key of ['suite', 'fouille', 'but']) setPoint(u, key, null);
   if (u.order?.type !== 'descendre') hold(b, u);
-  return true;
 }
 function release(u: AiUnit): void {
   const { memo } = u.ai;
   memo.arrete = memo.prise = false;
   memo.tientA = memo.trajet = null;
+  // La sommation n'était pas la sienne : il n'en garde rien.
+  if (memo.renfort === true) memo.renfort = memo.mandat = memo.joueFin = memo.defi = null;
 }
 /** Un coup reçu pendant l'arrestation : fini de parler. */
 export function betrayed(b: Brain, u: AiUnit, by: Unit): void {
@@ -131,15 +149,92 @@ function gapTo(b: Brain, p: Vec2): number {
   return car ? bodyDistance(car, p) : distance(p, b.boss!.pos);
 }
 
+// --- Sommation sur mandat ------------------------------------------------------------------
+
+/** L'agent vient le prendre pour un mandat, sans que la recherche compte : `scene.ts`, pendant une perquisition. */
+export function serveWarrant(b: Brain, u: AiUnit, boss: Unit): void {
+  u.faction = 'police';
+  u.ai.role = 'police';
+  u.ai.mode = 'mefiant';
+  u.ai.awareness = 100;
+  u.ai.nextThinkTick = b.ctx.state.time.tick;
+  Object.assign(u.ai.memo, { arrete: true, mandat: true, prise: false, tientA: null, trajet: null });
+  remember(b, u, boss);
+}
+/** Il vient de tirer ou de frapper, ou l'un des siens s'en est pris à un policier. */
+function defied(b: Brain): boolean {
+  if (b.now - shotAt(b.boss!) < AI.police.loseTrackAfter) return true;
+  const side = (id: number | null) => find(b, id)?.faction;
+  return b.ctx.lastEvents.some((e) => {
+    if (e.type === 'shot') return e.faction === 'equipe' && side(e.targetId) === 'police';
+    if (e.type === 'unit_hit') return side(e.unitId) === 'police' && side(e.attackerId) === 'equipe';
+    return e.type === 'thrown' && side(e.unitId) === 'equipe';
+  });
+}
+/** Lance la sommation dès qu'un agent le voit armé, et y met fin au premier coup. */
+function stepSummons(b: Brain, police: AiUnit[]): void {
+  // `crime` ne pose que `arrete` : `prise` n'existe pas encore, alors que `arrest` l'écrit toujours.
+  for (const u of police) if (isArresting(u) && u.ai.memo.prise === undefined) Object.assign(u.ai.memo, { mandat: true, prise: false });
+  const squad = police.filter((u) => u.ai.memo.mandat === true);
+  if (!squad.length || !b.boss) return;
+  if (defied(b)) {
+    for (const u of squad) {
+      u.ai.memo.joueFin = Math.min(num(u, 'joueFin', b.now), b.now);
+      u.ai.memo.defi = true;
+    }
+    return;
+  }
+  if (!b.yields && charging(b.ctx.state, b.boss)) return;
+  const { pos } = b.boss, here = squad.filter(isArresting);
+  // Qui rejoint un collègue déjà au combat n'accorde pas un nouveau délai.
+  let end = Math.min(...squad.map((u) => (isArresting(u) || u.ai.mode === 'combat' ? num(u, 'joueFin', Infinity) : Infinity)));
+  if (end === Infinity) {
+    if (b.yields) return;
+    const lead = here.find((u) => distance(u.pos, pos) <= AI.sightRange && sees(b, u, pos));
+    if (!lead) return;
+    end = b.now + MANDATE_DELAY;
+    bark(b, lead, 'police');
+  }
+  if (!b.yields) for (const u of here) if (typeof u.ai.memo.joueFin !== 'number') u.ai.memo.joueFin = end;
+  if (b.now >= end || b.boss.life !== 'actif') return;
+  // Tout policier qui allait se battre contre l'équipe se joint à la sommation. Aux prises avec un gang, il continue : `restrain` l'écarte du personnage.
+  for (const u of police) {
+    if (isArresting(u) || (u.ai.mode !== 'combat' && typeof u.ai.memo.alerteA !== 'number')) continue;
+    const foes = knownThreats(b, u).map((s) => find(b, s.unitId)!);
+    if (!foes.some((o) => o.faction === 'equipe') || foes.some((o) => o.faction !== 'equipe' && sees(b, u, o.pos))) continue;
+    seize(b, u);
+    Object.assign(u.ai.memo, { mandat: true, renfort: true, joueFin: end, defi: null });
+  }
+}
+/** Une sommation court et il est encore armé : personne ne tire sur lui, ni sur ses hommes. */
+function summoning(b: Brain): boolean {
+  return !b.yields && b.units.some((u) => typeof u.ai.memo.joueFin === 'number' && patient(b, u));
+}
+/** Il lui laisse encore le temps. Avant de l'avoir vu, le délai n'a pas commencé. */
+function patient(b: Brain, u: AiUnit): boolean {
+  const { boss } = b;
+  return isArresting(u) && u.ai.memo.mandat === true && boss !== null && boss.life === 'actif' && boss.weapon.id !== 'poings'
+    && !charging(b.ctx.state, boss) && b.now < num(u, 'joueFin', Infinity);
+}
+/** En joue : l'ordre `tirer` le tourne vers lui, arme levée, et `restrain` retient le coup. */
+function atGunpoint(b: Brain, u: AiUnit): void {
+  const boss = b.boss!, gap = gapTo(b, u.pos), aiming = u.order?.type === 'tirer';
+  if (gap > GUNPOINT + (aiming ? GUNPOINT_SLACK : 0)) act(b, u, { type: 'aller', to: { ...boss.pos }, run: gap > GUNPOINT * 2 });
+  else if (WEAPONS[u.weapon.id].melee || !act(b, u, { type: 'tirer', targetId: boss.id })) hold(b, u);
+}
+
 /** À chaque pas, avant les décisions. `alert` : remet au combat celui dont le prisonnier ressort une arme. */
 export function stepArrest(b: Brain, alert: (u: AiUnit, delay: number) => void): void {
   const { boss } = b;
   const police = b.units.filter(isAgent);
+  stepSummons(b, police);
   if (!boss || !b.yields) {
     for (const u of police) {
-      if (!isArresting(u)) continue;
+      if (!isArresting(u) || patient(b, u)) continue;
+      // Déjà sur lui quand il attaque : la riposte part sans temps de réaction.
+      const ready = u.ai.memo.defi === true;
       release(u);
-      if (boss && trackOf(b, u)) alert(u, reaction(u));
+      if (boss && trackOf(b, u)) alert(u, ready ? 0 : reaction(u));
     }
     return;
   }
@@ -147,6 +242,8 @@ export function stepArrest(b: Brain, alert: (u: AiUnit, delay: number) => void):
   for (const u of police) {
     if (isArresting(u)) {
       if (guardOf(b, u)) { release(u); arrest(b, u); alert(u, reaction(u)); }
+      // Il vient d'obéir : on baisse l'arme et on va le prendre.
+      else if (u.order?.type === 'tirer') { hold(b, u); u.ai.nextThinkTick = b.ctx.state.time.tick; }
       continue;
     }
     if (u.ai.mode !== 'combat' && typeof u.ai.memo.alerteA !== 'number') continue;
@@ -210,6 +307,10 @@ export function thinkArrest(b: Brain, u: AiUnit): void {
     u.ai.memo.pisteA = b.now;
     return;
   }
+  if (visible && !b.yields) {
+    atGunpoint(b, u);
+    return;
+  }
   const gap = gapTo(b, u.pos);
   if (visible && gap <= PLAYER.arrest.reach) {
     hold(b, u);
@@ -256,10 +357,13 @@ function letGo(b: Brain, u: AiUnit): void {
  */
 export function restrain(b: Brain): void {
   const { boss } = b;
-  if (!boss || !b.yields) return;
+  // Pendant la sommation, l'arme reste levée et le coup ne part pas.
+  if (boss && !b.yields) for (const u of b.units) if (u.order?.type === 'tirer' && patient(b, u)) u.cooldown = Math.max(u.cooldown, b.ctx.dt * 2);
+  const summoned = boss !== null && summoning(b);
+  if (!boss || (!b.yields && !summoned)) return;
   for (const u of b.units) if (standsDown(b, u)) letGo(b, u);
   for (const u of b.units) {
-    if (u.faction !== 'police') continue;
+    if (u.faction !== 'police' || (summoned && patient(b, u))) continue;
     const o = u.order;
     const aimed = (o?.type === 'tirer' && o.targetId === boss.id)
       || ((o?.type === 'supprimer' || o?.type === 'lancer') && distance(o.at, boss.pos) <= COMBAT.suppress.radius * 2);
@@ -270,7 +374,7 @@ export function restrain(b: Brain): void {
     const spared = surrendered(b.ctx.state) && b.now - num(u, 'trahiA', -Infinity) >= AI.police.loseTrackAfter;
     for (const t of spared ? [] : knownThreats(b, u)) {
       const p = t.unitId === boss.id ? null : find(b, t.unitId);
-      if (p && isActive(p) && sees(b, u, p.pos) && (!prey || distance(p.pos, u.pos) < distance(prey.pos, u.pos))) prey = p;
+      if (p && isActive(p) && !(summoned && p.faction === 'equipe') && sees(b, u, p.pos) && (!prey || distance(p.pos, u.pos) < distance(prey.pos, u.pos))) prey = p;
     }
     if (prey && o?.type !== 'conduire' && act(b, u, { type: 'tirer', targetId: prey.id })) continue;
     if (aimed) hold(b, u);

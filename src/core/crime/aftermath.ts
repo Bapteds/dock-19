@@ -6,7 +6,7 @@ import { linksOf } from '../npc';
 import { districtAt, inRect, rectCenter, rectDistance } from '../query';
 import type { CaseFile, SimContext, Vec2 } from '../types';
 import { actorOf, sendAway, spawnActor, walkTo } from './actors';
-import { LATE, inSight, isAround, isNear, num, outing, person } from './common';
+import { LATE, de, inSight, isAround, isNear, num, outing, person } from './common';
 import { archive } from './open';
 import { victimsOf } from './discover';
 
@@ -38,7 +38,7 @@ function funeral(ctx: SimContext, file: CaseFile): void {
   if (typeof memo.obsequesA !== 'number') {
     memo.obsequesA = now + A.funeralTime;
     ctx.emit({ type: 'funeral_started', caseId: file.id, pos: at, until: memo.obsequesA });
-    publishNews(ctx, { kind: 'deces', caseId: file.id, streetId: 'place_marche', name: file.victim?.name ?? null, source: 'journal', body: `Les proches de ${file.victim?.name ?? 'la victime'} se retrouvent place du Marché.` });
+    publishNews(ctx, { kind: 'deces', caseId: file.id, streetId: 'place_marche', name: file.victim?.name ?? null, source: 'journal', body: `Les proches ${de(file.victim?.name ?? 'la victime')} se retrouvent place du Marché.` });
     if (mission && isNear(state, at, CRIME.emergency.liveRange)) {
       const own = victimsOf(file).flatMap((id) => linksOf(state, id)).map((l) => l.personId).filter((id, i, all) => all.indexOf(id) === i && isAround(state, id));
       own.slice(0, LATE.mourners).forEach((id, i) => {

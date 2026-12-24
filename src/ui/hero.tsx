@@ -156,11 +156,11 @@ function Notes() {
   if (!u.bleeding && !hurt.length && burning === null && !used && !masked && !stained && bodyId === null && loot.materials < 1 && !loot.items.length) return null;
   return (
     <p class="perso-notes" data-hud>
-      {burning !== null && <b class="moins">Elle brûle, descends <span class="chiffre">{clock(burning)}</span></b>}
-      {u.bleeding > 0 && <span class="saigne"><Icon id="sang" /> Tu saignes <kbd>{keyLabel('soin')}</kbd></span>}
+      {burning !== null && <b><Icon id="alerte" class="moins" /> Elle brûle, descends <span class="chiffre">{clock(burning)}</span></b>}
+      {u.bleeding > 0 && <span class="saigne"><Icon id="sang" class="moins" /> Tu saignes <kbd>{keyLabel('soin')}</kbd></span>}
       {hurt.map((p) => <span key={p} title={`${BODY[p].name} : ${BODY[p].effect}`}><Icon id={p} /> {BODY[p].effect}</span>)}
       {bodyId !== null && <span>Tu portes un corps</span>}
-      {stained && <span class="moins" title="On te remarque. Change-toi, ou lave-toi à la planque"><Icon id="sang" /> Taché</span>}
+      {stained && <span title="On te remarque. Change-toi, ou lave-toi à la planque"><Icon id="sang" class="moins" /> Taché</span>}
       {masked && <span class="doux">Cagoule</span>}
       {used > 0 && <span class="doux"><Icon id="stock" /> <b class="chiffre">{used}/{bagSize(s)}</b></span>}
       {loot.materials >= 1 && <span class="doux"><Icon id="materiaux" /> <b class="chiffre">{Math.floor(loot.materials)}</b></span>}

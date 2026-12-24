@@ -20,5 +20,5 @@
   "civilian": { "panicRadius": 18, "reportDelay": [12, 22], "count": [2, 4] },
   "arrivalReady": 6,
   "warning": { "leaveTime": 5, "beatTime": 6, "patience": 3, "memory": 30 },
-  "police": { "loseTrackAfter": 10 }
+  "police": { "loseTrackAfter": 10, "mandateDelay": 8 }
 }

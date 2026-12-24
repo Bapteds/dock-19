@@ -250,3 +250,33 @@
 - Un corps tombe toujours du côté libre, pas à travers un mur.
 - Fiche d'un contrat : les rues des habitudes sont celles de la carte. Avant, elle nommait la rue du gang la plus proche, parfois fausse.
 - Vengeance annoncée pendant qu'on est à la planque : l'attaque attend la prochaine sortie, et la fenêtre le dit.
+
+## V4, vague 5
+- **Sommation sur mandat** : des agents venus avec un mandat trouvent le joueur armé. Ils le tiennent en joue et lui laissent 8 secondes. S'il se rend (K) ou range son arme, il est arrêté sans un tir. S'il tire, ils répondent.
+- **Rester sur le lieu de son crime** : les agents arrêtent aussi le joueur s'il porte des vêtements tachés, ou s'il est encore chez sa victime. Avant, seule une arme en main comptait : on pouvait rester dans la pièce sans que personne ne réagisse. Propre et sans arme dans la rue, il n'est pas inquiété.
+- **Perquisition** : ce que la police saisit disparaît vraiment. Le corps caché quitte les lieux, les objets volés quittent le stock.
+- **Repère d'un contrat** : la destination porte le nom de la cible ou du commanditaire, plus celui du carrefour voisin.
+- **Contrats** : trois contrats écrits passent en Banlieue et trois commanditaires attendent au bord de leur quartier, car les patrouilles ennemies arrêtaient trop souvent le joueur du début en chemin.
+- **Dossiers** : un témoin, l'arme et le corps suffisent maintenant pour un mandat. Avant, le dossier n'arrivait presque jamais au bout.
+
+## V4, ce qui a été simplifié ou laissé (pour le bilan)
+
+### Cibles non atteintes
+- Contrats du début : ils rapportent 30 % de moins que le cambriolage pour un joueur qui garde son argent sur lui (25 % voulus). S'il rentre le déposer dès 1 000 $, ils rapportent 11 % de plus.
+- Première affaire suivie par la police : vers 40 à 50 minutes, au lieu d'une heure.
+- Prestige : possible en 22 à 29 heures, au lieu de 40. Il faut déjà les 20 biens de la carte ; aller plus loin demande une condition de plus ou une ville plus grande.
+
+### Simplifié
+- Commissariat et tribunal sont des scènes courtes à choix, sans déplacement libre. La prison se joue librement.
+- Commissariat, tribunal et prison n'ont pas de nouveau bâtiment dehors, seulement leur intérieur. La prison est sur le bassin du port.
+- Les 400 habitants sont calculés, pas tous présents en même temps : 120 personnes au plus dans la rue, 30 détaillées. Quand il n'y a plus de place pour une voiture de police, les agents arrivent à pied.
+- Les intérieurs n'ont qu'un étage.
+- Durées après un crime : en minutes de jeu réelles. « Quelques jours » de scellés ou de deuil font 5 à 10 minutes.
+
+### Laissé
+- L'arme relevée comme indice pendant une perquisition reste utilisable par le joueur. Seul le dossier avance.
+- Deux crimes au même endroit et au même moment : les agents déjà sur place pour le premier ne traitent pas le second. L'enquête du second démarre plus tard, sans leur visite.
+- La nuit, la cible d'un contrat peut être chez elle, dans une autre rue que le repère. Il faut attendre une dizaine de secondes au repère pour connaître ses heures.
+- Le trajet à pied ignore les voitures garées.
+- Un véhicule de secours peut rester coincé contre un mur (1 cas sur 20 bouchons construits exprès). Il part quand on ne le voit plus.
+- L'épicerie reste conseillée comme premier coup tant qu'elle n'a pas été faite, même tard dans la partie.

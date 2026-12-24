@@ -56,7 +56,7 @@ export class Lookout {
       vertexShader: `${COMMON_GLSL} attribute vec3 aSmooth; varying vec3 vW;
       void main() { vW = position + aSmooth * uPx * 2.2; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); gl_Position.z += .012; }`,
       fragmentShader: `${COMMON_GLSL} uniform float uShow; varying vec3 vW;
-      void main() { if (maskAt(vW.xz + uShift * vW.y).r > .5) discard; gl_FragColor = vec4(vec3(1.15, .74, .2), uShow); }`,
+      void main() { if (opened(vW) > .5) discard; gl_FragColor = vec4(vec3(1.15, .74, .2), uShow); }`,
     });
     this.mesh = new Mesh(new BufferGeometry(), material);
     this.mesh.renderOrder = 6.2;

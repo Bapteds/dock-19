@@ -508,8 +508,8 @@ function prepare(ctx: SimContext, m: MissionState, v: Vehicle): void {
   if (drive(ctx, v, lane)) leaveTown(ctx, v);
 }
 function callBack(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, waited: number): void {
-  // Il se bat : on l'attend encore un peu.
-  const busy = u.ai?.mode === 'combat';
+  // Il se bat, va se battre ou arrête quelqu'un : on l'attend encore un peu.
+  const arresting = u.ai?.memo.arrete === true, busy = arresting || u.ai?.mode === 'combat' || typeof u.ai?.memo.alerteA === 'number';
   if (waited > BOARD_WAIT && !busy && (distance(u.pos, v.pos) < shapeOf(v.model).l || unseen(ctx, m, u.pos))) {
     u.order = null;
     if (seat(v, u)) return;
@@ -517,6 +517,12 @@ function callBack(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, waited:
   const mem = vm(v), drop = () => { mem.equipage = mem.equipage!.split(',').filter((id) => Number(id) !== u.id).join(','); };
   // Renvoyé à pied par celui qui l'a créé, ou en fuite : il ne remontera pas.
   if (u.order?.type === 'fuir') {
+    drop();
+    if (!mem.equipage && v.seats.every((id) => id === null)) abandon(ctx, v);
+    return;
+  }
+  if (waited > BOARD_LAST && arresting) {
+    // On ne l'attend plus : il finit son arrestation et rentrera à pied. Sans personne, la voiture reste là, enlevée hors de vue.
     drop();
     if (!mem.equipage && v.seats.every((id) => id === null)) abandon(ctx, v);
     return;

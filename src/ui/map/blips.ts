@@ -138,10 +138,11 @@ export function blips(s: GameState): Blip[] {
     if (callUntil !== null) add(null, { key: `appel${shop.id}`, pos: shop.door, shape: 'alerte', color: C.gang, level: 0, mini: true, rank: 8, pin: true, label: `${SHOPS[shop.id].name} : il appelle`, subject: house(shop.buildingId) });
     else if (known(shop.buildingId)) add('commerces', { key: shop.id, pos: shop.door, shape: 'icone', icon: 'argent', color: paying ? C.equipe : C.gris, size: 0.9, level: 1, mini: paying, rank: 3, label: `${SHOPS[shop.id].name}${paying ? ', il paie' : ''}`, subject: house(shop.buildingId) });
   }
-  const coup = (id: string, pos: Vec2, name: string, wait: number) =>
-    add('cibles', { key: `coup${id}`, pos, shape: 'losange', color: C.texte, hollow: wait > 0, level: 1, mini: true, rank: 6, label: `${name}${wait > 0 ? `, dans ${clock(wait)}` : ''}`, subject: house(id) });
+  const coup = (id: string, pos: Vec2, name: string, wait: number, level: Level = 1) =>
+    add('cibles', { key: `coup${id}`, pos, shape: 'losange', color: C.texte, hollow: wait > 0, level, mini: true, rank: 6, label: `${name}${wait > 0 ? `, dans ${clock(wait)}` : ''}`, subject: house(id) });
   for (const site of map.sites) if (s.unlocks.includes(site.id) && known(site.buildingId)) coup(site.buildingId, rectCenter(site.interior), siteName(site.id), s.sites[site.id].availableAt - now);
-  coup(map.heist.buildingId, rectCenter(map.heist.interior), 'Épicerie de nuit', s.heist.availableAt - now);
+  // Le premier coup conseillé se voit de loin, tant qu'il n'est pas fait.
+  coup(map.heist.buildingId, rectCenter(map.heist.interior), 'Épicerie de nuit', s.heist.availableAt - now, s.heist.done ? 1 : 0);
   if (open) for (const h of map.homes) {
     const { scouted } = s.homes.list[h.id]!;
     if (!known(h.id)) continue;
@@ -158,9 +159,9 @@ export function blips(s: GameState): Blip[] {
   }
   if (open) for (const p of map.properties) {
     const own = s.estate.list[p.id]!.tenure !== 'aucune';
-    if (own || known(p.buildingId)) add('biens', { key: p.id, pos: p.door, shape: 'rond', color: own ? C.equipe : C.gris, hollow: !own, size: own ? 0.9 : 0.6, level: own ? 0 : 2, mini: own, rank: own ? 5 : 1, label: `${p.name}${own ? ', à toi' : ', à vendre'}`, subject: house(p.buildingId, p.buildingId) });
+    if (own || known(p.buildingId)) add('biens', { key: p.id, pos: p.door, shape: 'icone', icon: 'planque', color: own ? C.equipe : C.gris, size: own ? 0.9 : 0.75, level: own ? 0 : 2, mini: own, rank: own ? 5 : 1, label: `${p.name}${own ? ', à toi' : ', à vendre'}`, subject: house(p.buildingId, p.buildingId) });
   }
-  add(null, { key: 'planque', pos: rectCenter(map.buildings.find((b) => b.id === map.hideout.buildingId)!.rect), shape: 'icone', icon: 'planque', color: C.equipe, size: 1.25, level: 0, mini: true, rank: 10, pin: true, label: 'Planque', subject: house(map.hideout.buildingId) });
+  add(null, { key: 'planque', pos: rectCenter(map.buildings.find((b) => b.id === map.hideout.buildingId)!.rect), shape: 'icone', icon: 'planque', solid: true, color: C.equipe, size: 1.25, level: 0, mini: true, rank: 10, pin: true, label: 'Planque', subject: house(map.hideout.buildingId) });
 
   if (V4_OPEN) {
     for (const c of map.civics) {

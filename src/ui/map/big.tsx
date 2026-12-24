@@ -1,10 +1,10 @@
 /** Grande carte (Tab ou M) : elle s'ouvre sur lui, se déplace, cherche, filtre, et envoie quelqu'un. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Frame } from '../../app/api';
-import { fromMap, headingOnMap, isDistrictKnown, isFullyKnown, toMap } from '../../core/nav';
+import { fromMap, headingOnMap, isDistrictKnown, isFullyKnown, pinToEdge, toMap } from '../../core/nav';
 import { clamp, distance, inRect } from '../../core/query';
 import { MAP_FILTER_IDS, MARKER_ICONS, type DistrictId, type GameState, type MapFilterId, type MapView, type MarkerIcon, type Vec2 } from '../../core/types';
-import { DISTRICTS, NAV } from '../../data';
+import { DISTRICTS, GANGS, NAV } from '../../data';
 import { hero } from '../direct';
 import { Icon, type IconId } from '../icons';
 import { toggleMap } from '../input';
@@ -17,10 +17,11 @@ import { managementKey, store, useGame, useLocal } from '../store';
 import { money, v3Open } from '../text';
 import { SCALE_NAMES } from '../scale';
 import { followers, goThere, goToSubject, sendMen, sendThere } from './act';
-import { C, LEVELS, levelOf } from './base';
-import { MARKER_LOOK, targetOf, type Blip, type Subject } from './blips';
-import { Field, brush, crests, districtNames, ground, outline, remaining, route, searchZone, tally, wayNames, type Point } from './draw';
+import { C, GANG_COLORS, LEVELS, levelOf } from './base';
+import { CRESTS, MARKER_LOOK, targetOf, type Blip, type Subject } from './blips';
+import { Field, brush, crests, districtNames, gangsKnown, ground, outline, overlap, remaining, route, searchZone, slide, tally, wayNames, type Box, type Point } from './draw';
 import { describe, find, goalOf, underPoint, type Facts, type Found } from './facts';
+import { drawHouses, houseNames } from './houses';
 import { cost, onFrame, placeOf, refresh, shownBlips, whereIAm } from './loop';
 import { arrow, label, mark, plant, widthOf } from './marks';
 import { meters } from './mini';
@@ -37,6 +38,13 @@ const PAN = 900;
 const cam = { center: { x: 0, z: 0 } as Vec2, scale: AREA, to: null as { center: Vec2; scale: number } | null, pulse: -1e9, fresh: false };
 let view: MapView | null = null;
 let hits: (Point & { blip: Blip })[] = [];
+/** Repères hors du cadre, accrochés au bord. Un clic y mène la vue. */
+interface Pin extends Point { blip: Blip; pos: Vec2; text: string; textX: number; textY: number; box: Box }
+let pins: Pin[] = [];
+/** Au bord, au plus. La planque et la destination passent d'abord. */
+const PINS = 6;
+/** L'aide et les boutons posés sur la carte : ni repère ni nom dessous. */
+let covers: Box[] = [];
 let hovered: Subject | null = null;
 const held = new Set<string>();
 
@@ -131,9 +139,10 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   const yaw = settings.map.northUp ? 0 : renderer.cameraYaw(), me = whereIAm(s, alpha);
   if (cam.fresh && w && h) { cam.fresh = false; cam.center = framed(me.pos, { center: me.pos, scale: cam.scale, yaw, width: w, height: h }); }
   view = { center: cam.center, scale: cam.scale, yaw, width: w, height: h };
-  const level = levelOf(view.scale), u = 1.12, g = brush(canvas, w, h), field = new Field();
+  const level = levelOf(view.scale), u = 1.12, g = brush(canvas, w, h), field = new Field(covers);
   g.imageSmoothingQuality = 'high';
   ground(g, s, view, level);
+  if (level) drawHouses(g, s, view, level);
   const inside = me.there ? insideOf(s, me.pos) : null;
   if (inside) outline(g, view, inside.rect, C.toi, 2);
   if (hovered?.kind === 'batiment') outline(g, view, hovered.id, C.contour, 2);
@@ -141,15 +150,21 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   searchZone(g, s, view, u);
   if (level < 2) crests(g, s, view, 20, field);
   const at = toMap(view, me.pos);
-  if (me.there) field.take(at.x, at.y, 20);
+  if (me.there) field.take(at.x, at.y, 25);
   const floor = inside && `${inside.name}, rez-de-chaussée`;
   if (floor && !field.text(at.x, at.y + 28, widthOf(g, floor, 14), 14)) field.take(at.x, at.y + 28, 14);
 
   // D'abord les places des repères, puis les noms autour.
-  const shown: (Point & { blip: Blip })[] = [];
+  const shown: (Point & { blip: Blip })[] = [], away: { b: Blip; p: Point; pos: Vec2 }[] = [];
   for (const b of [...shownBlips(s)].sort((a, c) => c.rank - a.rank)) {
     if (b.level > level && !(b.level === level + 1 && b.rank >= 4 && view.scale > CITY * 1.25)) continue;
-    const p = toMap(view, placeOf(b, alpha));
+    const pos = placeOf(b, alpha), p = toMap(view, pos);
+    if (b.pin && (p.x < EDGE || p.y < EDGE || p.x > w - EDGE || p.y > h - EDGE || covers.some((o) => overlap(o, { x: p.x - 9, y: p.y - 9, w: 18, h: 18 })))) { away.push({ b, p, pos }); continue; }
+    // La planque passe à côté de la flèche, jamais dessous.
+    if (b.key === 'planque' && me.there) {
+      const dx = p.x - at.x, dy = p.y - at.y, d = Math.hypot(dx, dy);
+      if (d < BESIDE) { p.x = at.x + (d > 1 ? dx / d : 0) * BESIDE; p.y = at.y + (d > 1 ? dy / d : -1) * BESIDE; }
+    }
     if (p.x < -20 || p.y < -20 || p.x > w + 20 || p.y > h + 20) continue;
     // Le drapeau ne chasse pas l'icône du lieu où il mène : il se plante au-dessus.
     if (b.rank < 7 && shown.some((o) => o.blip.key !== 'but' && Math.hypot(o.x - p.x, o.y - p.y) < 17 * u)) continue;
@@ -158,14 +173,30 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   }
   // La destination dit toujours son nom, au plus près, et le garde avant les noms des rues.
   const but = shown.find((o) => o.blip.key === 'but'), name = but && goalOf(s, me.pos)?.name, host = but && shown.find((o) => o !== but && Math.hypot(o.x - but.x, o.y - but.y) < 15 * u);
-  let title: Point | null = null;
-  if (but && name) {
-    const foot = host ?? but, wide = widthOf(g, name, 14.5), tall = host ? 32 : 24;
-    Object.assign(but, plant(but, host ? [host] : [], u));
-    const spots: Point[] = [{ x: foot.x, y: foot.y + 20 }, { x: foot.x + wide / 2 + 22, y: foot.y }, { x: foot.x - wide / 2 - 16, y: foot.y }, { x: foot.x, y: foot.y - tall - 10 }];
+  const titles: (Point & { text: string; size: number; color: string })[] = [], told = new Set<Blip>();
+  /** Un nom qui doit se lire : dessous, à côté ou dessus, là où il y a de la place. */
+  const entitle = (foot: Point, text: string, size: number, color: string, rise: number) => {
+    const wide = widthOf(g, text, size), side = wide / 2 + 20;
+    const spots: Point[] = [{ x: foot.x, y: foot.y + 20 }, { x: foot.x + side, y: foot.y }, { x: foot.x - side, y: foot.y }, { x: foot.x, y: foot.y - rise }, { x: foot.x + side, y: foot.y + 20 }, { x: foot.x - side, y: foot.y + 20 }, { x: foot.x, y: foot.y + 38 }];
     const inFrame = (p: Point) => p.x > wide / 2 + 4 && p.x < w - wide / 2 - 4 && p.y > 10 && p.y < h - 10;
-    title = spots.find((p) => inFrame(p) && field.text(p.x, p.y, wide, 14.5)) ?? spots.find(inFrame) ?? spots[0]!;
+    titles.push({ ...(spots.find((p) => inFrame(p) && field.text(p.x, p.y, wide, size)) ?? spots.find(inFrame) ?? spots[0]!), text, size, color });
+  };
+  if (but && name) {
+    Object.assign(but, plant(but, host ? [host] : [], u));
+    entitle(host ?? but, name, 14.5, C.contour, host ? 42 : 34);
+    told.add(but.blip);
+    if (host) told.add(host.blip);
     field.take(but.x + 5 * u, but.y - 8 * u, 8 * u);
+  }
+  pins = pinned(g, s, away, me.pos, u);
+  // Un lieu au ras du cadre laisse la place au repère du bord. Un homme, lui, se montre toujours.
+  for (let i = shown.length - 1; i >= 0; i--) if (!shown[i]!.blip.body && shown[i]!.blip.rank < 7 && pins.some((p) => overlap(p.box, { x: shown[i]!.x - 9, y: shown[i]!.y - 9, w: 18, h: 18 }))) shown.splice(i, 1);
+  for (const p of pins) { field.take(p.x, p.y, 11 * u); if (p.text) field.text(p.textX, p.textY, widthOf(g, p.text, 13), 13); }
+  // La planque dit son nom à tous les zooms ; l'épicerie, tant qu'elle n'a pas été braquée.
+  for (const o of shown) {
+    if (told.has(o.blip) || !(o.blip.key === 'planque' || (s.heist.done === 0 && o.blip.key === `coup${map.heist.buildingId}`))) continue;
+    entitle(o, o.blip.label.split(',')[0]!, 13.5, o.blip.color === C.equipe ? '#bff3d1' : C.texte, 21);
+    told.add(o.blip);
   }
   if (level === 0) {
     districtNames(g, s, view, 17, field, true);
@@ -183,30 +214,30 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   }
   hits = shown;
   // Les noms des lieux : tous dans la rue, les plus utiles dans le quartier.
+  const named = new Set<string>(), written: (Point & { text: string })[] = titles.slice();
+  const naming = ({ subject: x }: Blip) => { const id = x?.kind === 'batiment' ? x.id : x?.kind === 'civique' ? map.civics.find((c) => c.id === x.id)?.buildingId : null; if (id) named.add(id); };
+  told.forEach(naming);
+  if (inside?.buildingId) named.add(inside.buildingId);
   for (const o of [...shown].reverse()) {
     const { blip: b } = o, min = level === 2 ? 1 : level === 1 ? 4 : 9;
     const text = b.label.split(',')[0]!;
-    if (b.rank < min || o === but || o === host || text === inside?.name) continue;
-    const width = widthOf(g, text, 13), y = o.y + (o.y > h - 34 ? -19 : 19) * (b.size && b.size > 1.1 ? 1.12 : 1);
-    if (!field.text(o.x, y, width, 13)) continue;
+    if (b.rank < min || told.has(b) || text === inside?.name) continue;
+    // Un lieu et le coup qu'on y fait portent le même nom : une fois suffit.
+    if (written.some((x) => x.text === text && Math.hypot(x.x - o.x, x.y - o.y) < 130)) { naming(b); continue; }
+    const width = widthOf(g, text, 13), x = clamp(o.x, width / 2 + 4, w - width / 2 - 4), y = o.y + (o.y > h - 34 ? -19 : 19) * (b.size && b.size > 1.1 ? 1.12 : 1);
+    if (!field.text(x, y, width, 13)) continue;
     // Le nom d'un policier perdu de vue s'efface avec lui.
     g.globalAlpha = b.alpha ?? 1;
-    label(g, text, o.x, y, 13, b.color === C.equipe ? '#bff3d1' : C.texte);
+    label(g, text, x, y, 13, b.color === C.equipe ? '#bff3d1' : C.texte);
     g.globalAlpha = 1;
+    written.push({ x, y, text });
+    naming(b);
   }
-  if (title && name) label(g, name, title.x, title.y, 14.5, C.contour, 'center', 700);
-  // Entrées : un trait clair devant chaque porte, au plus près.
-  if (level === 2) {
-    g.fillStyle = C.contour;
-    for (const e of map.entrances) {
-      const p = toMap(view, e.pos);
-      if (p.x < 0 || p.y < 0 || p.x > w || p.y > h || !field.free(p.x, p.y, 3)) continue;
-      g.globalAlpha = e.kind === 'principale' ? 0.75 : 0.35;
-      g.beginPath();
-      g.arc(p.x, p.y, e.kind === 'principale' ? 2.6 : 1.9, 0, Math.PI * 2);
-      g.fill();
-    }
-    g.globalAlpha = 1;
+  if (level === 2) houseNames(g, s, view, 13, field, named);
+  for (const x of titles) label(g, x.text, x.x, x.y, x.size, x.color, 'center', 700);
+  for (const p of pins) {
+    mark(g, p.blip, p.x, p.y, u, p.blip.body && p.blip.shape === 'auto' ? headingOnMap(view, p.blip.body.heading) : 0, p.blip.ratio);
+    if (p.text) label(g, p.text, p.textX, p.textY, 13, p.blip.color === C.equipe ? '#bff3d1' : C.texte, 'center', 700);
   }
   const age = now - cam.pulse;
   if (age < PULSE) {
@@ -226,6 +257,31 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
     arrow(g, at.x, at.y, 1.35, headingOnMap(view, me.heading));
     if (floor) label(g, floor, at.x, at.y + 28, 14, C.contour);
   }
+}
+
+/** À cette distance du bord, en pixels, un repère s'y accroche. */
+const EDGE = 20;
+/** Entre la flèche et la planque, en pixels. */
+const BESIDE = 36;
+/** La place des repères hors du cadre : sur le bord, du côté où ils sont, avec leur nom et leur distance. */
+function pinned(g: CanvasRenderingContext2D, s: GameState, away: { b: Blip; p: Point; pos: Vec2 }[], from: Vec2, u: number): Pin[] {
+  const out: Pin[] = [], v = view!;
+  const goal = away.some((x) => x.b.key === 'but') ? goalOf(s, from) : null, home = away.find((x) => x.b.key === 'planque');
+  for (const { b, p, pos } of away) {
+    if (out.length >= PINS) break;
+    // Il va à la planque : un seul repère pour les deux.
+    if (b.key === 'but' && home && distance(home.pos, pos) < 14) continue;
+    const far = meters(b.key === 'but' && goal ? goal.left : distance(from, pos)), name = b.key === 'but' ? goal?.name ?? '' : b.text ? '' : b.label.split(',')[0]!;
+    const long = `${name} ${far}`, text = name && widthOf(g, long, 13) < 190 ? long : far, half = Math.max(12 * u, widthOf(g, text, 13) / 2 + 4);
+    const lay = (q: Point) => {
+      const low = q.y > v.height - 46, textX = clamp(q.x, half + 4, v.width - half - 4), left = Math.min(q.x - 12 * u, textX - half), right = Math.max(q.x + 12 * u, textX + half);
+      return { textX, textY: q.y + (low ? -21 : 21), box: { x: left, y: q.y - (low ? 31 : 13), w: right - left, h: 44 } };
+    };
+    const edge = pinToEdge(v, p, EDGE + 2);
+    const at = slide(v, edge, (q) => { const { box } = lay(q); return covers.every((o) => !overlap(o, box)) && out.every((o) => !overlap(o.box, box)); }, 90);
+    if (at) out.push({ x: at.x, y: at.y, blip: b, pos, text, ...lay(at) });
+  }
+  return out;
 }
 
 // --- Écran -------------------------------------------------------------------------------------
@@ -279,9 +335,12 @@ function View({ card, setCard, team, children }: { card: { current: Card | null 
   useEffect(() => {
     dropTip = () => setTip(null);
     const c = canvas.current!, wrap = box.current!;
-    let w = wrap.clientWidth, h = wrap.clientHeight, first = true;
-    const watch = new ResizeObserver(() => { w = wrap.clientWidth; h = wrap.clientHeight; });
-    watch.observe(wrap);
+    let w = 0, h = 0, first = true;
+    const over = [...wrap.querySelectorAll<HTMLElement>('.grande-carte-aide, .carte-outils')];
+    const measure = () => { w = wrap.clientWidth; h = wrap.clientHeight; covers = over.map((o) => ({ x: o.offsetLeft - 4, y: o.offsetTop - 4, w: o.offsetWidth + 8, h: o.offsetHeight + 8 })); };
+    measure();
+    const watch = new ResizeObserver(measure);
+    [wrap, ...over].forEach((o) => watch.observe(o));
     const draw = (frame: Frame) => {
       paint(c, w, h, frame, card.current);
       const el = wrap.querySelector<HTMLElement>('.fiche-carte');
@@ -300,9 +359,12 @@ function View({ card, setCard, team, children }: { card: { current: Card | null 
     c.addEventListener('wheel', wheel, { passive: false });
     return () => { stop(); watch.disconnect(); c.removeEventListener('wheel', wheel); view = null; dropTip = null; held.clear(); };
   }, []);
+  const pinAt = (e: MouseEvent): Pin | undefined => pins.findLast(({ box: o }) => e.offsetX >= o.x && e.offsetY >= o.y && e.offsetX <= o.x + o.w && e.offsetY <= o.y + o.h);
   const hit = (e: MouseEvent): Card | null => {
     const s = store.api.getState();
     if (!view || !s) return null;
+    const pin = pinAt(e);
+    if (pin) return { subject: pin.blip.subject ?? { kind: 'point', pos: pin.pos }, at: pin.pos };
     // `hits` va du moins important au plus important.
     const near = hits.filter((o) => Math.hypot(o.x - e.offsetX, o.y - e.offsetY) < 14 && o.blip.subject).at(-1);
     if (near) return { subject: near.blip.subject!, at: near.blip.pos };
@@ -341,6 +403,7 @@ function View({ card, setCard, team, children }: { card: { current: Card | null 
           }
           const s = store.api.getState(), c = hit(e);
           hovered = c?.subject ?? null;
+          e.currentTarget.style.cursor = pinAt(e) ? 'pointer' : '';
           setTip(s && c && c.subject.kind !== 'point' ? { facts: describe(s, c.subject, c.at), x: e.offsetX, y: e.offsetY } : null);
         }}
         onPointerUp={(e) => {
@@ -348,6 +411,9 @@ function View({ card, setCard, team, children }: { card: { current: Card | null 
           grab.current = null;
           if (!g || g.moved || e.button !== 0 || !s || !view) return;
           store.sound('clic');
+          // Au bord : la vue glisse jusqu'à lui, sans rien ouvrir.
+          const pin = pinAt(e);
+          if (pin) { setCard(null); lookAt(pin.pos, cam.scale); return; }
           if (team && pickTarget(s, fromMap(view, e.offsetX, e.offsetY))) { refresh(); return; }
           setCard(hit(e));
         }}
@@ -449,8 +515,9 @@ function MarkerForm({ id, pos, icon: first, note: text, done }: { id: number | n
 
 // --- La colonne ---------------------------------------------------------------------------------
 
-const FILTERS: Record<MapFilterId, { name: string; icon: IconId; color: string }> = {
-  equipe: { name: 'Équipe', icon: 'hommes', color: C.equipe }, biens: { name: 'Biens', icon: 'planque', color: C.equipe }, cibles: { name: 'Cibles', icon: 'coffre', color: C.texte },
+/** Les mêmes signes que sur la carte. `icon` absent : un rond pour les hommes, un losange pour les coups. */
+const FILTERS: Record<MapFilterId, { name: string; icon?: IconId; color: string }> = {
+  equipe: { name: 'Équipe', color: C.equipe }, biens: { name: 'Biens', icon: 'planque', color: C.equipe }, cibles: { name: 'Cibles', color: C.texte },
   commerces: { name: 'Commerces', icon: 'argent', color: C.gris }, receleurs: { name: 'Receleurs', icon: 'main', color: C.texte }, garages: { name: 'Garages', icon: 'volant', color: C.texte },
   contrats: { name: 'Contrats', icon: 'tirer', color: C.texte }, police: { name: 'Police', icon: 'gyrophare', color: C.police },
 };
@@ -476,10 +543,11 @@ function Town({ show }: { show: (c: Card) => void }) {
       <div class="carte-filtres" role="group" aria-label="Ce que la carte montre">
         {(v3Open(map) ? MAP_FILTER_IDS : V2_FILTERS).map((id) => (
           <button type="button" key={id} aria-pressed={filters[id]} title={`${filters[id] ? 'Cacher' : 'Montrer'} : ${FILTERS[id].name.toLowerCase()}`} onClick={() => { store.sound('clic'); setMap({ filters: { ...filters, [id]: !filters[id] } }); }}>
-            <span style={{ color: FILTERS[id].color }}><Icon id={FILTERS[id].icon} /></span>{FILTERS[id].name}
+            <Sign id={id} />{FILTERS[id].name}
           </button>
         ))}
       </div>
+      <Legend s={s} />
       {s.nav.markers.length > 0 && (
         <ul class="carte-reperes" aria-label="Tes repères">
           {s.nav.markers.map((k) => <li key={k.id}><button type="button" onClick={() => { store.sound('clic'); go(k.pos, { kind: 'repere', id: k.id }); }}><Icon id={MARKER_LOOK[k.icon].icon} /><span class="grandit">{k.note || MARKER_LOOK[k.icon].name}</span><small class="doux chiffre">{meters(distance(from, k.pos))}</small></button></li>)}
@@ -489,6 +557,21 @@ function Town({ show }: { show: (c: Card) => void }) {
       <News />
       <Display />
     </>
+  );
+}
+function Sign({ id }: { id: MapFilterId }) {
+  const { icon, color } = FILTERS[id];
+  return <i class={`signe ${icon ? 'encadre' : id === 'equipe' ? 'rond-plein' : 'losange'}`} style={{ color }}>{icon && <Icon id={icon} />}</i>;
+}
+/** À qui sont les rues : les gangs qu'il a déjà rencontrés, lui, et une rue disputée. */
+function Legend({ s }: { s: GameState }) {
+  return (
+    <ul class="carte-legende" aria-label="À qui sont les rues">
+      {gangsKnown(s).map(({ id, held }) => (
+        <li key={id}><i style={{ '--bande': GANG_COLORS[id] }}><b style={{ color: GANG_COLORS[id] }}><Icon id={CRESTS[GANGS[id].crest]!} /></b></i><span class="grandit">{GANGS[id].name}</span><small class="doux">{held ? `${held} rue${held > 1 ? 's' : ''}` : 'Plus rien'}</small></li>
+      ))}
+      <li><i style={{ '--bande': C.equipe }} /><span class="grandit">À toi</span><i class="disputee" /><span>Disputée</span></li>
+    </ul>
   );
 }
 function District({ s, id, look }: { s: GameState; id: DistrictId; look: () => void }) {

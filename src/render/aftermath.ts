@@ -5,20 +5,23 @@
  */
 import { BatchedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type BufferGeometry } from 'three';
 import { signsOf } from '../core/crime';
-import { rectCenter } from '../core/query';
+import { distance, rectCenter } from '../core/query';
 import type { AssetId, CellRect, EmergencyCall, EntityId, GameState, MapDef, Trace, Vec2 } from '../core/types';
-import { CRIME } from '../data';
+import { PLAYER_ID } from '../core/types';
+import { ASSETS, CRIME } from '../data';
 import type { Library } from './assets';
 import { Merger } from './city';
 import type { Fx } from './fx';
 import { SHAPE, type Marks, type Rgb } from './marks';
 import { patchMaterial, REFLECT_LAYER, U } from './shared';
+import type { Skyline } from './skyline';
+import { crosses, tapeAround, within, type Block, type TapeLine } from './tape';
 
 /** Au-delà du bord de l'image, rien n'est posé. La vue avance de `STEP` mètres avant qu'on ne refasse le tri. */
 const REACH = 52, STEP = 12;
 const MAX_ITEMS = 320;
-/** Ruban : longueur du modèle, et d'un tronçon entre deux piquets. */
-const TAPE = 2, SPAN = 2.6;
+/** Ruban : longueur du modèle. Le personnage écarte le piquet qu'il touche. */
+const TAPE = 2, ELBOW = 0.6;
 /** Un corps à cette distance des secours est couvert ; il passe sur le brancard dans les dernières secondes. */
 const COVER_REACH = 7, LOADED = 14;
 const PROPS = [
@@ -47,15 +50,18 @@ export class Aftermath {
   private key = '';
   private material: MeshLambertMaterial;
   private candles: Vec2[] = [];
+  /** Tracé de chaque ruban, fait une fois à l'arrivée de la police. */
+  private tapes = new Map<string, TapeLine>();
 
   /** `added` : le maillage n'entre dans la scène qu'à la première affaire. */
-  constructor(private map: MapDef, private lib: Library, private added: (mesh: BatchedMesh) => void) {
+  constructor(private map: MapDef, private lib: Library, private skyline: Skyline, private added: (mesh: BatchedMesh) => void) {
     this.material = patchMaterial(new MeshLambertMaterial({ map: lib.palette }), 'prop');
   }
 
   clear(): void {
     this.covered.clear();
     this.candles = [];
+    this.tapes.clear();
     this.key = '';
     this.empty(0);
   }
@@ -115,7 +121,9 @@ export class Aftermath {
     this.covered.clear();
     for (const b of lying) for (const id of b.ids) this.covered.add(id);
 
+    const tapes = this.tapesOf(state, calls);
     const key = [
+      tapes.map((t) => `${t.posts.map(Number).join('')}${t.pieces.map(Number).join('')}`).join(),
       Math.round(focus.x / STEP), Math.round(focus.z / STEP), traces.map((t) => t.id).join(), calls.map((c) => `${c.id}${c.leavesAt - now < LOADED ? 'x' : ''}`).join(),
       cases.map((c) => `${c.id}${c.aftermath.sealedUntil > now}${c.aftermath.flowersUntil > now}${c.discovery.missing}`).join(), mail.map((s) => s.buildingId).join(),
       lying.map((b) => `${b.ids[0]}:${b.pos.x.toFixed(1)}:${b.pos.z.toFixed(1)}${b.call.leavesAt - now < LOADED ? 'x' : ''}`).join(),
@@ -125,8 +133,8 @@ export class Aftermath {
     this.empty(0);
     this.candles = [];
     // Les scènes gardées d'abord : si la place manque, ce sont les douilles qui sautent.
-    const taped = new Set<string>();
-    for (const c of calls) this.scene(c, traces, taped, lying, now);
+    for (const t of tapes) this.tape(t);
+    for (const c of calls) this.scene(c, traces, lying, now);
     for (const { aftermath: a, buildingId, pos, discovery } of cases) this.door(buildingId, pos, a.sealedUntil > now, a.flowersUntil > now, discovery.missing);
     for (const s of mail) this.mailbox(s.buildingId);
     for (const t of traces) this.debris(t);
@@ -224,9 +232,8 @@ export class Aftermath {
 
   // --- Scène gardée ----------------------------------------------------------------------
 
-  private scene(c: EmergencyCall, traces: readonly Trace[], taped: Set<string>, lying: ReturnType<Aftermath['lying']>, now: number): void {
+  private scene(c: EmergencyCall, traces: readonly Trace[], lying: ReturnType<Aftermath['lying']>, now: number): void {
     const { x, z } = c.pos, turn = roll(c.id, 1) * 6.28;
-    if (c.kind === 'police' && !taped.has(`${c.caseId ?? c.id}`)) { taped.add(`${c.caseId ?? c.id}`); this.tape(c.pos, CRIME.emergency.tapeRadius); }
     if (c.kind === 'ambulance') {
       const body = lying.find((b) => b.call === c), at = body?.pos ?? c.pos, loaded = c.leavesAt - now < LOADED;
       // Brancard à côté de lui ; à la fin, le corps est dessus.
@@ -253,30 +260,36 @@ export class Aftermath {
     }
     return { x: p.x + 0.6, z: p.z + 0.6, turn };
   }
-  /** Ruban en cercle, coupé par les façades : un piquet à chaque bout, des tronçons étirés entre eux. */
-  private tape({ x, z }: Vec2, r: number): void {
-    const steps = 72, free = Array.from({ length: steps }, (_, i) => {
-      const a = (i / steps) * 2 * Math.PI, k = this.kindAt(x + Math.sin(a) * r, z + Math.cos(a) * r);
-      return k === 'libre' || k === 'basse';
-    });
-    const at = (i: number) => { const a = (i / steps) * 2 * Math.PI; return { x: x + Math.sin(a) * r, z: z + Math.cos(a) * r }; };
-    const first = free.findIndex((ok, i) => ok && !free[(i + steps - 1) % steps]), whole = first < 0 && free[0];
-    if (first < 0 && !whole) return;
-    const per = Math.max(1, Math.round(SPAN / ((2 * Math.PI * r) / steps)));
-    for (let i = Math.max(0, first), end = i + steps; i < end; i++) {
-      if (!free[i % steps]) continue;
-      let to = i;
-      while (to + 1 < end + (whole ? 1 : 0) && free[(to + 1) % steps]) to++;
-      const n = Math.max(1, Math.round((to - i) / per));
-      for (let k = 0; k <= n; k++) {
-        const a = at(i + ((to - i) * k) / n);
-        if (!(whole && k === n)) this.put('piquet_ruban', place(a.x, 0.03, a.z, 0));
-        if (k === n) break;
-        const b = at(i + ((to - i) * (k + 1)) / n), dx = b.x - a.x, dz = b.z - a.z;
-        this.put('ruban_police', place((a.x + b.x) / 2, 0.03, (a.z + b.z) / 2, Math.atan2(-dz, dx), Math.hypot(dx, dz) / TAPE));
+  /** Rubans à montrer, un par affaire. Une voiture ou le personnage sur le tracé y ouvre un passage, que son corps referme. */
+  private tapesOf(state: GameState, calls: readonly EmergencyCall[]): { line: TapeLine; posts: boolean[]; pieces: boolean[] }[] {
+    const police = calls.filter((c, i) => c.kind === 'police' && calls.findIndex((o) => o.kind === 'police' && (o.caseId ?? o.id) === (c.caseId ?? c.id)) === i);
+    if (!police.length) return [];
+    const own = state.mission?.units.find((u) => u.manId === PLAYER_ID && u.vehicleId === null);
+    return police.map((c) => {
+      const reach = CRIME.emergency.tapeRadius * 2, id = `${c.caseId ?? c.id}:${c.pos.x.toFixed(1)}:${c.pos.z.toFixed(1)}`;
+      const cars = state.traffic.vehicles.filter((v) => distance(v.pos, c.pos) < reach + 4);
+      const block = (v: (typeof cars)[number]): Block => { const [w, , d] = ASSETS[v.model].size; return { x: v.pos.x, z: v.pos.z, w, d, turn: v.heading, car: true }; };
+      let line = this.tapes.get(id);
+      if (!line) {
+        const fixed = this.map.objects.filter((o) => distance(rectCenter(o.rect), c.pos) < reach && !state.traffic.takenObjects.includes(o.id))
+          .map((o): Block => ({ ...rectCenter(o.rect), w: o.rect.w, d: o.rect.d, turn: 0, car: ASSETS[o.asset].category === 'vehicule' }));
+        line = tapeAround(c.pos, CRIME.emergency.tapeRadius, this.skyline, [...fixed, ...cars.filter((v) => Math.abs(v.speed) < 0.3).map(block)], this.map);
+        if (this.tapes.size > 24) this.tapes.clear();
+        this.tapes.set(id, line);
       }
-      i = to;
-    }
+      const now = cars.map(block);
+      return {
+        line, posts: line.posts.map((p) => !(own && distance(own.pos, p) < ELBOW) && !now.some((b) => within(b, p.x, p.z, 0.15))),
+        pieces: line.pieces.map(({ a, b }) => !now.some((v) => crosses(v, a, b))),
+      };
+    });
+  }
+  private tape({ line, posts, pieces }: { line: TapeLine; posts: boolean[]; pieces: boolean[] }): void {
+    line.posts.forEach((p, i) => { if (posts[i]) this.put('piquet_ruban', place(p.x, 0.03, p.z, 0)); });
+    line.pieces.forEach(({ a, b }, i) => {
+      const dx = b.x - a.x, dz = b.z - a.z;
+      if (pieces[i]) this.put('ruban_police', place((a.x + b.x) / 2, 0.03, (a.z + b.z) / 2, Math.atan2(-dz, dx), Math.hypot(dx, dz) / TAPE));
+    });
   }
 
   // --- Après ---------------------------------------------------------------------------------

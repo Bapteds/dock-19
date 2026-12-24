@@ -10,6 +10,8 @@ import { ride } from './cars';
 import { hero, isDirectView, others, proposal } from './direct';
 import { keyLabel, keyNames, moveLabel } from './keyboard';
 import { currentDistrict } from './map';
+import { firstJob } from './places';
+import { inPrison } from './prison';
 import { store, useGame, useLocal, type GuideId } from './store';
 import { v3Open } from './text';
 
@@ -52,14 +54,19 @@ function busy(s: GameState): boolean {
 }
 /** À appeler souvent : ne fait rien si le conseil a déjà été lu. */
 export function watchGuides(s: GameState): void {
+  // La séance finie, son conseil est lu : il ne revient pas à la suivante.
+  if (store.local.guide === 'prison' && !inPrison(s)) finishGuide();
   if (s.phase !== 'mission' || !s.mission?.sortie || busy(s)) { closeGuide(); return; }
   const me = hero(s);
   if (me && !isActive(me)) { closeGuide(); return; }
+  const jail = inPrison(s);
+  // Les mains vides, entre des murs : les conseils de la rue attendent la sortie.
+  if (jail && store.local.guide !== 'prison') closeGuide();
   const driving = me ? me.vehicleId !== null : !!ride()?.driver;
   // Au volant, les touches de la marche n'aident plus, et l'inverse.
   if (me && store.local.guide === (driving ? 'perso' : 'volant')) finishGuide();
   if (store.local.guide) return;
-  const wanted: (GuideId | false)[] = [me !== null && !driving && 'perso', driving && 'volant', ...(me && v3Open(store.api.map) ? theft(s, me) : []), currentDistrict(s) !== 'banlieue' && 'ville'];
+  const wanted: (GuideId | false)[] = jail ? ['prison'] : [me !== null && !driving && 'perso', driving && 'volant', ...(me && v3Open(store.api.map) ? theft(s, me) : []), currentDistrict(s) !== 'banlieue' && 'ville'];
   const id = wanted.find((x): x is GuideId => x !== false && !known(s).includes(x));
   if (!id) return;
   store.set({ guide: id });
@@ -100,15 +107,16 @@ export function GuideCard() {
   const me = hero() !== null;
   // Ses touches ne servent pas en pause.
   if (!guide || (me && guide !== 'ville' && !isDirectView(store.api.getState()!))) return null;
-  const k = keyNames;
+  const k = keyNames, first = firstJob(store.api.getState()!);
   const lines: Record<GuideId, ComponentChildren[]> = {
-    perso: [<><kbd>{moveLabel()}</kbd> bouger, <K of="courir" /> courir</>, <><kbd>Clic</kbd> tirer, <kbd>Clic droit</kbd> viser</>, <><K of="agir" /> agir, <K of="pause" /> pause</>],
+    perso: [first && 'Premier coup : l\'épicerie', <><kbd>{moveLabel()}</kbd> bouger, <K of="courir" /> courir</>, <><kbd>Clic</kbd> tirer, <kbd>Clic droit</kbd> viser</>, <><K of="agir" /> agir, <K of="pause" /> pause</>],
     volant: me ? [<><kbd>{moveLabel()}</kbd> conduire, <K of="courir" /> freiner</>, 'Rentre avec : elle reste au garage']
       : [<><kbd>Clic droit</kbd> la voiture y va seule</>, <><kbd>{k.KeyW} {k.KeyA} {k.KeyS} {k.KeyD}</kbd> conduire, <kbd>Maj</kbd> freiner, <kbd>P</kbd> descendre</>],
     ville: ['Ici, un autre gang tient les rues', <><K of="carte" /> la carte de la ville</>],
     maison: ['Cette maison se cambriole', <HomeLine />, 'La nuit, ou quand il n\'y a personne'],
     dedans: [<>Devant un meuble, <K of="agir" /> fouiller</>, <><K of="accroupi" /> te baisser, sans bruit</>, <><K of="sac" /> ton sac : prends ce qui vaut le plus</>],
+    prison: ['Gagne des alliés, ou travaille à l\'atelier', 'Prépare ton évasion dans les cellules'],
     vendre: ['Un receleur rachète ça contre de l\'argent sale', <><K of="carte" /> pour le trouver</>],
   };
-  return <aside class="guide" key={guide} data-hud><ul>{lines[guide].map((x, i) => <li key={i}>{x}</li>)}</ul></aside>;
+  return <aside class="guide" key={guide} data-hud><ul>{lines[guide].filter(Boolean).map((x, i) => <li key={i}>{x}</li>)}</ul></aside>;
 }

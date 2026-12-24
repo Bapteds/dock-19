@@ -1,17 +1,18 @@
 /** Outils communs des dossiers : mémoire, lieux, habitants, étapes et indices. Rien ici ne tire au sort. */
-import { CRIME, PLAYER } from '../../data';
+import { CRIME, ENEMIES, PLAYER } from '../../data';
 import extra from '../../data/crime.json';
 import { linksOf, personOf, personOfUnit, whereIs } from '../npc';
 import { playerUnit } from '../player/move';
 import { distance, newId, rectCenter } from '../query';
 import type {
-  CaseFile, CaseStep, Clue, EntityId, GameState, LinkKind, MapDef, Memo, MissionState, Person, SimContext, Unit, Vec2,
+  CaseFile, CaseStep, Clue, EnemyId, EntityId, GameState, LinkKind, MapDef, Memo, MissionState, Person, SimContext, Unit, Vec2,
 } from '../types';
 import { homeById } from '../world';
 
 /** Clés ajoutées à `crime.json` que `CrimeData` ne décrit pas encore. */
 export const FIND = extra.discovery;
 export const LATE = extra.aftermath;
+export const SEARCH = extra.inquiry.search;
 export const REACH = PLAYER.interactDistance;
 
 export const num = (memo: Memo, key: string, fallback = 0): number => {
@@ -47,6 +48,28 @@ export function streetName(map: MapDef, file: CaseFile): string {
 
 export const person = (state: GameState, id: string | null): Person | null => (id === null ? null : personOf(state, id));
 export const nameOf = (state: GameState, id: string | null, fallback: string): string => person(state, id)?.name ?? fallback;
+const isWoman = (model: string): boolean => model.startsWith('passante');
+/** Accord avec cet habitant : son modèle dit si c'est une femme, comme pour son prénom. */
+export const agree = (who: Person, man: string, woman: string): string => (isWoman(who.model) ? woman : man);
+/** Sans fiche d'habitant : ce que les gens disent de lui. Celui qui a un vrai nom, comme la cible d'un contrat, le garde. */
+const UNNAMED: Partial<Record<EnemyId, readonly [string, string]>> = {
+  passant: ['Un passant', 'Une passante'], habitant: ['Un habitant', 'Une habitante'], commercant: ['Un commerçant', 'Une commerçante'],
+};
+export function victimName(u: Unit, known: boolean): string {
+  if (known || !u.enemy || u.name !== ENEMIES[u.enemy].name) return u.name;
+  const own = UNNAMED[u.enemy];
+  if (own) return own[isWoman(u.model) ? 1 : 0];
+  return u.faction === 'police' ? 'Un policier' : `Un ${u.name[0].toLowerCase()}${u.name.slice(1)}`;
+}
+/** « Une passante » devient « une passante » au milieu d'une phrase. Un nom propre ne bouge pas. */
+export const inline = (name: string): string => (/^Une? /.test(name) ? `u${name.slice(1)}` : name);
+/** « de Paul », « d'Alice », « d'une passante ». */
+export const de = (name: string): string => (/^(hél|[aeiouàâéèêëîïôöùûü])/i.test(name) ? `d'${inline(name)}` : `de ${name}`);
+/** « Jeanne Conti est morte ». Sexe inconnu : une tournure qui va à tous. */
+export function isDead(state: GameState, victim: { name: string; personId: string | null }): string {
+  const who = person(state, victim.personId), { name } = victim;
+  return `${name} ${who ? agree(who, 'est mort', 'est morte') : name.startsWith('Une ') ? 'est morte' : name.startsWith('Un ') ? 'est mort' : 'a perdu la vie'}`;
+}
 
 /** Encore là, et libre de ses mouvements : ni mort, ni disparu, ni remplacé, ni à l'hôpital. `linksOf` garde les morts. */
 export function isAround(state: GameState, id: string): boolean {

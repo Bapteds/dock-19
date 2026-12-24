@@ -16,6 +16,8 @@ import { ACTION_RESULT, ACT_DONE, CASE_STATUS, OUTCOME, ROLES, STRIKES, VERDICTS
 
 /** Mètres où il voit, de ses yeux, ce qui se passe dans la rue. */
 const SEEN = 30;
+/** Mètres entre l'adresse où va la police et la porte du bien : au-delà, c'est une autre affaire. */
+const DOORSTEP = 1;
 const RESCUE = { ambulance: 'L\'ambulance arrive', police: 'Une patrouille arrive', inspecteur: 'Un inspecteur arrive', technique: 'La police relève les traces', pompiers: 'Les pompiers arrivent', depanneuse: 'La dépanneuse arrive' } as const;
 const PHASES: Partial<Record<DayPhase, string>> = { aube: 'Le jour se lève', nuit: 'La nuit tombe' };
 
@@ -35,6 +37,12 @@ function mayTell(key: string): boolean {
   told.set(key, lastTold = now);
   return true;
 }
+
+/** Ils viennent pour un mandat : la porte est celle du bien à fouiller, et la fouille n'est pas finie. */
+const isSearch = (state: GameState, pos: Vec2): boolean => state.crime.cases.some(({ warrant: w, memo }) => {
+  const def = w?.done && memo.arretA === undefined ? store.api.map.properties.find((p) => p.id === w.propertyId) : undefined;
+  return def !== undefined && distance(def.door, pos) < DOORSTEP;
+});
 
 export function handleV4(e: GameEvent, state: GameState, overlay: Overlay): void {
   const me = hero(state);
@@ -59,7 +67,7 @@ export function handleV4(e: GameEvent, state: GameState, overlay: Overlay): void
     case 'case_closed': if (wasKnown(e.summary.id) && !['relaxe', 'amende', 'peine'].includes(e.summary.outcome)) store.toast(`${caseTitle(e.summary)} : ${OUTCOME[e.summary.outcome].toLowerCase()}`, 'bon'); break;
     case 'stain_changed': store.toast(e.stained ? 'Tes vêtements sont tachés : change-toi ou lave-toi' : 'Plus une tache sur toi', e.stained ? 'mauvais' : 'bon'); break;
     case 'emergency_called': case 'emergency_left': break;
-    case 'emergency_arrived': if (near(e.pos)) store.toast(RESCUE[e.kind], e.kind === 'police' || e.kind === 'inspecteur' ? 'mauvais' : 'info'); break;
+    case 'emergency_arrived': if (near(e.pos)) store.toast(e.kind === 'police' && isSearch(state, e.pos) ? 'La police vient fouiller chez toi' : RESCUE[e.kind], e.kind === 'police' || e.kind === 'inspecteur' ? 'mauvais' : 'info'); break;
     case 'emergency_attacked': store.announce('Les secours sont attaqués', 'Toute la police te cherche', 'police', 3); break;
     case 'funeral_started': if (titleOf(e.caseId) || near(e.pos)) store.toast('On enterre un mort aujourd\'hui'); break;
     // --- Procès et prison ---

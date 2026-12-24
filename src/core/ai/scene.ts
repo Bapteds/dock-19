@@ -10,12 +10,14 @@
  * Une menace passe avant : en `combat`, `police.ts` reprend la main. Véhicule parti ou détruit : la scène est finie.
  */
 import { CRIME, POLICE } from '../../data';
+import { isStained } from '../crime/traces';
 import { promote, walkersNear } from '../crowd';
 import { angleDelta, cellCenter, distance, headingTo, isActive, toCell, vehicleById } from '../query';
 import { callPlace, callStatus } from '../traffic';
 import { PLAYER_ID, type EntityId, type GameState, type Unit, type Vec2, type Vehicle, type Walker } from '../types';
 import { isWalkable, lineOfSight } from '../world';
 import { callPatrol } from '../world/police';
+import { isArresting, serveWarrant } from './arrest';
 import { type AiUnit, type Brain, act, bark, find, getPoint, goTo, hold, num, remember, setPoint } from './common';
 
 // Réglages de structure, sans clé dans `src/data`.
@@ -150,27 +152,44 @@ export function stepScenes(b: Brain): void {
     }
     if (status !== 'sur_place') continue;
     const agents = crew.map((id) => find(b, id)).filter((u): u is AiUnit => u !== null && u.ai !== null && isOfficer(u) && isActive(u)
-      && u.vehicleId === null && u.ai.mode !== 'combat' && u.ai.mode !== 'fuite' && getPoint(u as AiUnit, 'dedans') === null && distance(u.pos, place) <= RADIUS + 5);
-    if (agents.length && !spotChief(b, agents, car.id)) talk(b, agents, place);
+      && u.vehicleId === null && u.ai.mode !== 'combat' && u.ai.mode !== 'fuite' && !isArresting(u as AiUnit) && getPoint(u as AiUnit, 'dedans') === null && distance(u.pos, place) <= RADIUS + 5);
+    const caseId = state.crime.calls.find((c) => c.vehicleId === car.id)?.caseId ?? null;
+    if (agents.length && !spotChief(b, agents, caseId, searched(b, place) !== null)) talk(b, agents, place);
+  }
+  // Venus sans voiture, faute de place dans la rue : ils ouvrent l'œil comme les autres.
+  for (const call of state.crime.calls) {
+    if (call.kind !== 'police' || call.vehicleId !== null || call.status !== 'sur_place') continue;
+    const agents = call.unitIds.map((id) => find(b, id)).filter((u): u is AiUnit => u !== null && u.ai !== null && isOfficer(u) && isActive(u) && u.vehicleId === null && u.ai.role === 'secours');
+    if (agents.length) spotChief(b, agents, call.caseId, false);
   }
 }
-/** Regards d'une demi-seconde. Recherché, il est pris vite et de loin. Seulement armé, il est sommé de près, puis il a le temps de ranger son arme. */
+/** Regards d'une demi-seconde. Recherché, il est pris vite et de loin. Seulement suspect, il est sommé de près, puis il a le temps de ranger son arme ou de partir. */
 const DOUBT = 3, LOOK = 14, WARN = 2, PATIENCE = 10, CLOSE = 9;
-const ownScene = (state: GameState, carId: EntityId): boolean => {
-  const call = state.crime.calls.find((c) => c.vehicleId === carId);
-  return state.crime.cases.some((c) => c.id === call?.caseId && c.byPlayer);
-};
-/** Le personnage revient armé sur le lieu de son propre crime, ou il est recherché : les agents de la scène le prennent en chasse et préviennent les autres. */
-function spotChief(b: Brain, agents: AiUnit[], carId: EntityId): boolean {
+const ownCase = (state: Pick<GameState, 'crime'>, caseId: EntityId | null) => state.crime.cases.find((c) => c.id === caseId && c.byPlayer) ?? null;
+/** Encore chez sa victime : les agents fouillent la maison, une cloison ne le cache pas. */
+function stillInside({ homes: { active: at }, crime }: GameState, caseId: EntityId | null): boolean {
+  const file = ownCase({ crime }, caseId);
+  return at !== null && at.enteredBy !== null && file !== null && at.homeId === file.buildingId;
+}
+/** Sur le lieu de son propre crime, ce qui le trahit : une arme en main, des vêtements tachés, ou être encore chez la victime. */
+const suspicious = (state: GameState, me: Unit, caseId: EntityId | null): boolean =>
+  ownCase(state, caseId) !== null && (me.weapon.id !== 'poings' || isStained(state) || stillInside(state, caseId));
+/** Le personnage se trahit sur le lieu de son propre crime (`suspicious`), ou il est recherché : les agents de la scène le prennent en chasse et préviennent les autres. `mandate` : ils fouillent chez lui, armé ou recherché ils viennent l'arrêter, après une sommation (`arrest.ts`). */
+function spotChief(b: Brain, agents: AiUnit[], caseId: EntityId | null, mandate: boolean): boolean {
   const { ctx } = b, { state } = ctx, me = state.mission?.units.find((u) => u.manId === PLAYER_ID), lead = agents[0], { memo } = lead.ai;
   const wanted = state.police.level > 0, look = wanted ? LOOK : CLOSE;
-  const wary = me && isActive(me) && me.vehicleId === null && (wanted || (me.weapon.id !== 'poings' && ownScene(state, carId)))
-    && agents.some((a) => distance(a.pos, me.pos) <= look && lineOfSight(state, ctx.map, a.pos, me.pos));
+  const wary = me && isActive(me) && me.vehicleId === null && (wanted || (mandate && me.weapon.id !== 'poings') || suspicious(state, me, caseId))
+    && agents.some((a) => distance(a.pos, me.pos) <= look && (stillInside(state, caseId) || lineOfSight(state, ctx.map, a.pos, me.pos)));
   if (!wary || !state.mission) { memo.doute = 0; return false; }
   memo.doute = num(lead, 'doute') + 1;
-  if (!wanted && memo.doute === WARN) bark(b, lead, 'police');
-  if (memo.doute < (wanted ? DOUBT : PATIENCE)) return false;
+  if (!wanted && !mandate && memo.doute === WARN) bark(b, lead, 'police');
+  if (memo.doute < (wanted || mandate ? DOUBT : PATIENCE)) return false;
   memo.doute = 0;
+  if (mandate) {
+    if (wanted) callPatrol(ctx, state.mission, me.pos, POLICE.levels[0].arrivalDelay, POLICE.heat.witness);
+    for (const u of agents) serveWarrant(b, u, me);
+    return true;
+  }
   if (wanted) bark(b, lead, 'police');
   callPatrol(ctx, state.mission, me.pos, POLICE.levels[0].arrivalDelay, POLICE.heat.witness);
   for (const u of agents) { u.faction = 'police'; u.ai.role = 'police'; u.ai.mode = 'combat'; remember(b, u, me); }

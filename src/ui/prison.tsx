@@ -26,10 +26,10 @@ export function PrisonLine() {
   if (!p || !inPrison(s)) return null;
   return (
     <p class="prison-ligne" data-hud>
-      <Icon id="barreaux" /><b class="chiffre">{clock(p.until - s.time.now)}</b>
-      <span title="Respect">Respect <b class="chiffre">{Math.round(p.respect)}</b></span>
+      <span>Peine <b class="chiffre">{clock(p.until - s.time.now)}</b></span>
+      <span>Respect <b class="chiffre">{Math.round(p.respect)}</b></span>
       {p.escape > 0 && <span title="Préparation de l'évasion">Plan <b class="chiffre">{Math.round(p.escape)} %</b></span>}
-      <kbd>{keyLabel('affaires')}</kbd>
+      <span><kbd>{keyLabel('affaires')}</kbd> Détenus et évasion</span>
     </p>
   );
 }
@@ -54,7 +54,7 @@ function Prison() {
       </div>
       {playing && <>
         <div class="puces actes-prison">{(['travailler', 'telephoner', 'preparer_evasion', 's_evader'] as const).map((a) => <Act key={a} s={s} act={a} inmate={null} />)}</div>
-        <p class="pied-note">{p.escape < P.escapeAt ? `L'évasion se tente à partir de ${P.escapeAt} %.` : `Ta chance : ${pct(escapeChance(p))}. Repris : ${clock(P.escape.addedTime)} de plus.`} {p.phoneAt > s.time.now && <>Prochain appel dans <b class="chiffre">{clock(p.phoneAt - s.time.now)}</b>.</>}</p>
+        <p class="pied-note">{p.escape < P.escapeAt ? `L'évasion se tente à partir de ${P.escapeAt} %.` : `Ta chance : ${pct(escapeChance(p))}. Repris : ${clock(P.escape.addedTime)} de plus.`}{p.respect < P.recruitRespect && ` Recruter demande ${P.recruitRespect} de respect.`} {p.phoneAt > s.time.now && <>Prochain appel dans <b class="chiffre">{clock(p.phoneAt - s.time.now)}</b>.</>}</p>
       </>}
       <h3>Détenus</h3>
       {p.inmates.length ? <ul class="liste-sobre detenus">{[...p.inmates].sort((a, b) => b.relation - a.relation).map((i) => <Cellmate key={i.id} s={s} i={i} playing={playing} />)}</ul> : <p class="doux">Tu ne connais encore personne ici.</p>}

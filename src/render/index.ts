@@ -75,8 +75,14 @@ const DOOR_FREE = 1.1;
 const LANTERN_GAP = 1.4;
 /** Humeur d'un quartier sous laquelle les volets se ferment, et part fermée quand elle est au plus bas. */
 const SHUT_FROM = -0.35, SHUT_MOST = 0.85;
-/** Murs effacés autour de lui, et autour du curseur quand il vise. */
-const HERO_OPEN = 6, AIM_OPEN = 3;
+/** Ouverture dans le bâtiment qui le cache, lui, puis sa voiture ; dans celui qui cache quelqu'un d'autre ou un objet utile. En mètres. */
+const HERO_OPEN = 2.3, CAR_OPEN = 3.8, OTHER_OPEN = 3.2, THING_OPEN = 2;
+/** Durée pour ouvrir puis refermer, et temps d'attente avant de refermer, en secondes. */
+const BREACH_IN = 0.22, BREACH_OUT = 0.35, BREACH_HOLD = 0.25;
+/** Du milieu de sa voiture au point de l'avant ou de l'arrière qui doit rester visible, en mètres. */
+const CAR_REACH = 1.6;
+/** Un objet utile n'ouvre un mur que s'il est à cette distance du personnage. */
+const THING_REACH = 5;
 
 /** Ce que le rendu sait faire en plus du contrat commun. Listes relues à chaque image : les mêmes tableaux peuvent servir. */
 export interface CityRenderer extends Renderer {
@@ -659,11 +665,44 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     maskTexture.needsUpdate = true;
   }
 
+  /** Caché : le torse ou la tête derrière un bâtiment, vu de la caméra. */
+  const hidden = (p: Vec2, ...heights: number[]): boolean => heights.some((y) => city!.skyline.hides(p.x, p.z, y, U.uShift.value));
+  /** Encore caché il y a un instant : au ras d'un toit, l'ouverture ne bat pas. */
+  const concealed = new Map<EntityId, number>();
+  function covers(id: EntityId, p: Vec2, ...heights: number[]): boolean {
+    if (distance(p, iso.target) > iso.view * Math.max(1, iso.aspect)) return false;
+    if (hidden(p, ...heights)) { concealed.set(id, U.uTime.value); return true; }
+    const since = U.uTime.value - (concealed.get(id) ?? -9);
+    if (since >= 0 && since < BREACH_HOLD) return true;
+    concealed.delete(id);
+    return false;
+  }
+
+  /** Ouverture qui suit le personnage ou sa voiture, seulement tant qu'un bâtiment les cache. */
+  let breach = 0;
+  function updateBreach(frame: Frame | null, dt: number): void {
+    const hole = U.uBreach.value, own = frame && hero.pose;
+    let on = false, radius = HERO_OPEN;
+    if (own && !insideOf(frame)) {
+      const car = own.unit.vehicleId === null ? null : vehicleById(frame.state, own.unit.vehicleId);
+      const p = car ? shown(car, frame.alpha) : own;
+      if (car) radius = CAR_OPEN;
+      hole.x = p.x; hole.y = p.z;
+      // Sous un toit déjà ouvert, tout le bâtiment est effacé.
+      const nose = car ? { x: Math.sin(p.heading) * CAR_REACH, z: Math.cos(p.heading) * CAR_REACH } : null;
+      const ends = nose ? [{ x: p.x + nose.x, z: p.z + nose.z }, { x: p.x - nose.x, z: p.z - nose.z }] : [];
+      on = !roofs.some((r) => inRect(p, r.rect)) && (ends.some((q) => hidden(q, 0.8)) || covers(own.unit.id, p, ...(car ? [0.8, 1.4] : [1, 1.65])));
+    }
+    breach = Math.min(1, Math.max(0, breach + (on ? dt / BREACH_IN : -dt / BREACH_OUT)));
+    hole.z = radius * breach * breach * (3 - 2 * breach);
+  }
+
   function updateMask(frame: Frame | null, dt: number): void {
     openHome();
     const own = frame && hero.pose?.unit.vehicleId === null ? hero.pose : null, hole = U.uHero.value;
     if (own) { hole.x = own.x; hole.y = own.z; }
     hole.z += ((own ? 1 : 0) - hole.z) * (1 - Math.exp(-dt * 9));
+    updateBreach(frame, dt);
     const clean = (b: Box, a: Float32Array) => { for (let j = b[1]; j <= b[3]; j++) a.fill(0, j * map.width + b[0], j * map.width + b[2] + 1); };
     clean(maskBox, maskGoal);
     maskGoalBox = [...NOWHERE];
@@ -676,7 +715,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         // En ville, seules l'équipe et la souris ouvrent un toit.
         if (mission.kind === 'braquage' && !mission.sortie) open.add(shopRoof);
         for (const notes of [deaths, lastBlast]) for (const id of notes.keys()) if (!unitById(frame.state, id)) notes.delete(id);
-        const own = conducted(frame);
+        const own = conducted(frame), me = hero.pose;
         for (const u of mission.units) {
           if (!u.visible || u.life === 'parti') continue;
           const p = placeOf(u, frame.alpha);
@@ -687,16 +726,23 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
             if (!close && animClock - deaths.get(u.id)! > DEATH_OPEN) continue;
             if (!mission.sortie) enter(p);
           } else deaths.delete(u.id);
-          reveal(p.x, p.z, own?.unit === u ? HERO_OPEN : u.faction === 'equipe' ? 5.5 : 3.2);
+          // Le personnage a son ouverture à lui, sans retard : `updateBreach`.
+          // Un habitant ordinaire ne fait fondre aucun mur : seulement celui qui a compris, ou qui se bat.
+          const plain = u.faction === 'civil' && u.life === 'actif' && !!mission.sortie && (mindOf(frame, u)?.mode ?? 'calme') === 'calme';
+          if (me?.unit !== u && !plain && !(me && u.vehicleId !== null && u.vehicleId === me.unit.vehicleId) && covers(u.id, p, ...(u.life === 'actif' ? [1, 1.65] : [0.3]))) reveal(p.x, p.z, u.vehicleId !== null ? CAR_OPEN : u.faction === 'equipe' ? HERO_OPEN : OTHER_OPEN);
           if (u.faction !== 'equipe' || (mission.sortie && u.life === 'mort')) continue;
           enter(p);
         }
-        // Autour de lui seulement : promener le curseur ne fait pas fondre les murs, sauf arme levée.
-        if (own) {
-          const at = own.ready ? frame.state.player.intent.aim : null;
-          if (at) reveal(at.x, at.z, AIM_OPEN);
-        } else if (!iso.touring) reveal(iso.target.x, iso.target.z, 6.5);
-        const h = own ? null : frame.view.hoveredCell;
+        // Ce qu'il peut prendre ou utiliser, à deux pas de lui.
+        if (me && !insideOf(frame)) {
+          const show = (p: Vec2) => { if (distance(p, me) < THING_REACH && !roofs.some((r) => inRect(p, r.rect)) && hidden(p, 0.5)) reveal(p.x, p.z, THING_OPEN); };
+          for (const c of mission.containers) if (!c.opened && c.kind !== 'corps') show(cellCenter(c.cell));
+          for (const b of frame.state.npc.bodies) if (b.homeId === null && b.vehicleId === null && b.id !== frame.state.player.bodyId) show(b.pos);
+        }
+        // En ville, rien ne s'ouvre sans quelqu'un derrière. Ailleurs, le milieu de l'image reste dégagé.
+        if (!mission.sortie && !own && !iso.touring) reveal(iso.target.x, iso.target.z, 6.5);
+        // Un ordre qui attend son clic : la case visée se voit derrière un mur.
+        const h = own || (mission.sortie && frame.view.pendingOrder === null) ? null : frame.view.hoveredCell;
         if (h) {
           reveal(h.cx + 0.5, h.cz + 0.5, 3.4);
           enter(cellCenter(h));
@@ -1286,7 +1332,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       live = new Live(map, lib, city.signals);
       home = new Home(map, lib, city);
       lookout = new Lookout(map, lib);
-      aftermath = new Aftermath(map, lib, (mesh) => scene.add(mesh));
+      aftermath = new Aftermath(map, lib, city.skyline, (mesh) => scene.add(mesh));
       scene.add(lookout.mesh, city.group, home.group, weather.group, people.group, crowd.group, traffic.group);
       iso.focus(MENU_SPOT, true);
       iso.setView(40);
@@ -1321,6 +1367,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         thrown = [];
         lastBlast.clear();
         deaths.clear();
+        concealed.clear();
         hero.clear();
         hurt.clear();
         lookout?.clear();

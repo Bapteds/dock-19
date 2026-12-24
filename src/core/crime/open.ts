@@ -10,7 +10,7 @@ import {
   type CaseFile, type CaseSummary, type CrimeReport, type EntityId, type EventOf, type GameEvent, type GameState, type SimContext, type Unit, type Vec2,
 } from '../types';
 import { doorState, homeById } from '../world';
-import { num, addStep, inSight, isOpen, lastAct, outing, person, personIdOf, putClue, range, sceneOf } from './common';
+import { num, addStep, inSight, inline, isOpen, lastAct, outing, person, personIdOf, putClue, range, sceneOf, victimName } from './common';
 import { bodiesOf, callEmergency } from './emergency';
 import { found, planBurglary, planHome, planStreet, witnessed } from './discover';
 import { addTraceAt } from './traces';
@@ -22,7 +22,7 @@ const ROBBERIES: ReadonlySet<string> = new Set(['braquage', 'bijouterie', 'fourg
 const GRAVITY = ['meurtre', 'enlevement', 'braquage', 'agression', 'incendie', 'cambriolage', 'vol_voiture'];
 
 const PLACES: Record<CaseFile['kind'], string> = {
-  meurtre: 'Un homme est mort', agression: 'Quelqu’un a été blessé', cambriolage: 'Un cambriolage', braquage: 'Un braquage', vol_voiture: 'Une voiture volée',
+  meurtre: 'Un meurtre', agression: 'Quelqu’un a été blessé', cambriolage: 'Un cambriolage', braquage: 'Un braquage', vol_voiture: 'Une voiture volée',
   incendie: 'Un incendie', enlevement: 'Un enlèvement',
 };
 
@@ -99,7 +99,7 @@ export function open(ctx: SimContext, r: CrimeReport, war = false): CaseFile {
   if (r.buildingId !== null && (crime.memo[`entree_${r.buildingId}`] === 'force' || file.discovery.door === 'forcee')) { file.memo.forcee = true; file.discovery.door = 'forcee'; }
   crime.cases.push(file);
   const place = map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'la rue';
-  addStep(ctx, file, 'crime', r.victim?.personId ?? null, `${PLACES[r.kind]}${r.victim && !war ? ` : ${r.victim.name}` : ''}. ${place}.`, inSight(state, r.pos));
+  addStep(ctx, file, 'crime', r.victim?.personId ?? null, `${PLACES[r.kind]}${r.victim && !war ? ` : ${inline(r.victim.name)}` : ''}. ${place}.`, inSight(state, r.pos));
   ctx.emit({ type: 'case_opened', caseId: file.id, kind: file.kind, pos: { ...file.pos } });
   if (r.kind === 'cambriolage') planBurglary(ctx, file);
   else if (r.buildingId !== null && r.kind === 'meurtre') planHome(ctx, file);
@@ -241,14 +241,14 @@ function fallen(ctx: SimContext, e: EventOf<'unit_died'> | EventOf<'unit_down'>)
   const key = `unite_${u.id}`, home = homeAt(ctx, u.pos);
   // Blessé tout à l'heure, mort maintenant : même affaire, même si la minute est passée.
   const before = state.crime.cases.find((c) => c.memo[key] === true);
-  const r = report(dead ? 'meurtre' : 'agression', u.pos, home, { name: u.name, personId }, ours, manOf(state, e.killerId));
+  const r = report(dead ? 'meurtre' : 'agression', u.pos, home, { name: victimName(u, personId !== null), personId }, ours, manOf(state, e.killerId));
   let file: CaseFile;
   if (before && dead) {
     file = before;
     if (file.memo.patient === u.id) delete file.memo.patient;
     if (file.kind !== 'meurtre') {
       file.kind = 'meurtre';
-      addStep(ctx, file, 'crime', personId, `${u.name} n'a pas survécu.`);
+      addStep(ctx, file, 'crime', personId, `${victimName(u, personId !== null)} n'a pas survécu.`);
       if (file.discovery.stage !== 'trouve') { if (home !== null) planHome(ctx, file); }
       else if (personId) setFate(ctx, personId, 'mort', state.time.now + range(ctx, CRIME.aftermath.emptied), file.id);
     }

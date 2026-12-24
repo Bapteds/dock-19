@@ -16,6 +16,7 @@ import { chunkKey, ChunkMesh, type Piece } from './chunks';
 import type { Zones } from './district';
 import { MARGIN, patchMaterial, REFLECT_LAYER, seeded, U } from './shared';
 import { prisonLamps, prisonOf } from './prison';
+import { Skyline, type Standing } from './skyline';
 import { basins, flat, water, without } from './water';
 
 export interface Placed {
@@ -462,6 +463,10 @@ export class City {
   private yards: string[] = [];
   private taken = '';
   readonly signals: Signal[] = [];
+  /** Ce que les bâtiments cachent à la caméra. */
+  skyline!: Skyline;
+  /** Commerce affiché dans chaque local. */
+  private built = new Map<string, AssetId>();
   private fixedHalos: Halo[] = [];
   private lotHalos: Halo[] = [];
   private light!: LightMap;
@@ -562,6 +567,7 @@ export class City {
   }
 
   private buildLots(built: Map<string, AssetId>, held: readonly string[]): void {
+    this.built = built;
     const emitters = new Map<string, Emitter>();
     for (const { building: b, piece } of this.lots) {
       const c = rectCenter(b.rect);
@@ -675,6 +681,13 @@ export class City {
     // La prison n'existe pas avant la V4 : le bassin reste vide.
     const prison = V4_OPEN ? map.civics.find((c) => c.id === 'prison') : undefined, jail = prison && prisonOf(prison, this.homeRank.get('prison')!, new Merger(lib));
     if (prison) for (const l of prisonLamps(prison)) spots.push(l);
+    const standing = map.buildings.map((b): Standing => ({ rect: b.rect, rot: b.rot, open: b.enterable, asset: () => (b.businessLot && this.built.get(b.businessLot)) || b.asset }));
+    for (const b of this.ext.buildings) {
+      const rot = (Math.round((b.rotY * 2) / Math.PI) & 3) as QuarterTurn, [a, c] = ASSETS[b.asset].cells, [w, d] = rot % 2 ? [c, a] : [a, c];
+      standing.push({ rect: { cx: b.x - w / 2, cz: b.z - d / 2, w, d }, rot, open: false, asset: () => b.asset });
+    }
+    this.skyline = new Skyline(map, lib, standing, prison && jail ? { rect: prison.rect, parts: [jail.palette] } : null);
+    U.uSolid.value = this.skyline.solid;
     const fixed = (part: 'palette' | 'neon'): Piece[] => [
       ...lots.map((b): Piece => ({ geometry: null, shadow: true, reserve: this.lotReserve(b, part === 'neon') })),
       ...cars.map((m): Piece => ({ geometry: Merger.geometry(m[part]), shadow: true })),
@@ -782,5 +795,6 @@ export class City {
     this.wetBase.map?.dispose();
     for (const m of [this.solid, this.neon, this.cover, this.wetTiles, this.wetBase, this.depth]) m.dispose();
     U.uLight.value.dispose();
+    this.skyline.dispose();
   }
 }

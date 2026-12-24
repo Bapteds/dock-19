@@ -13,9 +13,9 @@ import { store, useGame, useLocal } from '../store';
 import { goToSubject, sendThere } from './act';
 import { C } from './base';
 import { targetOf, type Blip } from './blips';
-import { brush, crests, Field, ground, remaining, route, searchZone, wayNames, type Point } from './draw';
+import { brush, crests, Field, ground, remaining, route, searchZone, slide, wayNames, type Point } from './draw';
 import { cost, onFrame, placeOf, shownBlips, whereIAm } from './loop';
-import { arrow, label, mark, plant, widthOf } from './marks';
+import { arrow, gaze, label, mark, plant, widthOf } from './marks';
 import { drawExits, drawPlan, insideOf, planSpan, roomAt } from './plan';
 
 /** Quartier de l'équipe, ou de la planque. */
@@ -47,15 +47,17 @@ function paint(canvas: HTMLCanvasElement, size: number, frame: Frame, live: Live
   const view: MapView = { center: me.pos, scale: size / live.span, yaw: settings.map.northUp ? 0 : renderer.cameraYaw(), width: size, height: size };
   live.view = view;
   live.hits = [];
-  const g = brush(canvas, size, size);
+  const g = brush(canvas, size, size), front = headingOnMap(view, me.heading);
   g.imageSmoothingQuality = 'medium';
   if (inside) {
     drawPlan(g, s, view, inside, me.pos, u);
+    gaze(g, size / 2, size / 2, u, front);
     blipsOn(g, view, u, arrange(g, s, view, u, alpha, true), live);
     drawExits(g, view, inside, me.pos, u);
   } else {
     ground(g, s, view, view.scale > 1.9 ? 1 : 0);
     searchZone(g, s, view, u);
+    if (me.there) gaze(g, size / 2, size / 2, u, front);
     const field = new Field(), plan = arrange(g, s, view, u, alpha, false);
     field.take(size / 2, size / 2, 17 * u);
     for (const p of plan.pins) { field.take(p.x, p.y, 10 * u); field.take(p.x, p.textY, 8 * u); }
@@ -67,7 +69,7 @@ function paint(canvas: HTMLCanvasElement, size: number, frame: Frame, live: Live
     route(g, s, view, me.pos, u);
     blipsOn(g, view, u, plan, live);
   }
-  if (me.there) arrow(g, size / 2, size / 2, u, headingOnMap(view, me.heading));
+  if (me.there) arrow(g, size / 2, size / 2, u, front);
 }
 
 interface Pin extends Hit { text: string; textX: number; textY: number }
@@ -96,7 +98,7 @@ function arrange(g: CanvasRenderingContext2D, s: GameState, view: MapView, u: nu
   const taken: Point[] = [n], pins: Pin[] = [];
   const least = 31 * u;
   for (const { b, p, far } of away.slice(0, PINS)) {
-    const at = slide(view, pinToEdge(view, p, edge + 3 * u), taken, least);
+    const at = slide(view, pinToEdge(view, p, edge + 3 * u), (q) => taken.every((o) => Math.hypot(o.x - q.x, o.y - q.y) >= least), 14);
     if (!at) continue;
     taken.push(at);
     // La destination a déjà ses mètres de trajet dessous : un second nombre, à vol d'oiseau, dirait le contraire.
@@ -116,25 +118,6 @@ function blipsOn(g: CanvasRenderingContext2D, view: MapView, u: number, { near, 
     one(g, view, p.blip, p.x, p.y, u, live);
     if (p.text) label(g, p.text, p.textX, p.textY, 10.5 * u, C.texte);
   }
-}
-/** Le long du bord, la place libre la plus proche. null s'il n'y en a pas assez près. */
-function slide(view: MapView, p: Point, taken: Point[], least: number): Point | null {
-  const cx = view.width / 2, cy = view.height / 2, inset = Math.min(cx - Math.abs(p.x - cx), cy - Math.abs(p.y - cy));
-  const free = (q: Point) => taken.every((o) => Math.hypot(o.x - q.x, o.y - q.y) >= least);
-  for (let step = 0; step < 14; step++) {
-    for (const way of step ? [1, -1] : [1]) {
-      const q = walk(p, way * step * 6, inset, view.width - inset);
-      if (free(q)) return q;
-    }
-  }
-  return null;
-}
-/** Avance de `d` pixels sur le carré `lo`..`hi`, dans le sens des aiguilles. */
-function walk(p: Point, d: number, lo: number, hi: number): Point {
-  const side = hi - lo, eps = 0.5;
-  let t = Math.abs(p.y - lo) < eps ? p.x - lo : Math.abs(p.x - hi) < eps ? side + p.y - lo : Math.abs(p.y - hi) < eps ? 2 * side + hi - p.x : 3 * side + hi - p.y;
-  t = (((t + d) % (4 * side)) + 4 * side) % (4 * side);
-  return t < side ? { x: lo + t, y: lo } : t < 2 * side ? { x: hi, y: lo + t - side } : t < 3 * side ? { x: hi - (t - 2 * side), y: hi } : { x: lo, y: hi - (t - 3 * side) };
 }
 function one(g: CanvasRenderingContext2D, view: MapView, b: Blip, x: number, y: number, u: number, live: Live): void {
   g.globalAlpha = b.alpha ?? 1;

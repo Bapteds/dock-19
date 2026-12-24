@@ -1,7 +1,7 @@
 /** Dessin partagé par les deux cartes. Toute position passe par `toMap` : le repère du monde lui-même en est tiré. */
 import { alongRoute, districtOf, isDistrictKnown, isPlaceKnown, toMap } from '../../core/nav';
 import { V4_OPEN, rectCenter } from '../../core/query';
-import type { CellRect, DistrictId, GameState, MapDef, MapView, Vec2, WayDef } from '../../core/types';
+import type { CellRect, DistrictId, GameState, GangId, MapDef, MapView, Vec2, WayDef } from '../../core/types';
 import { DISTRICTS, GANGS } from '../../data';
 import { glyph } from '../glyphs';
 import { store } from '../store';
@@ -11,6 +11,8 @@ import { dpr, label, widthOf } from './marks';
 
 type G = CanvasRenderingContext2D;
 export interface Point { x: number; y: number }
+export interface Box extends Point { w: number; h: number }
+export const overlap = (a: Box, b: Box): boolean => a.x < b.x + b.w && b.x < a.x + a.w && a.y < b.y + b.h && b.y < a.y + a.h;
 
 /** Ajuste le canvas et rend son pinceau, en pixels d'écran. `w`, `h` : taille gardée, jamais relue à chaque image. */
 export function brush(canvas: HTMLCanvasElement, w: number, h: number): G {
@@ -21,7 +23,7 @@ export function brush(canvas: HTMLCanvasElement, w: number, h: number): G {
   return g;
 }
 /** Dessine en mètres, dans le repère du monde, puis revient aux pixels. */
-function inWorld(g: G, view: MapView, paint: () => void): void {
+export function inWorld(g: G, view: MapView, paint: () => void): void {
   const o = toMap(view, { x: 0, z: 0 }), x = toMap(view, { x: 1, z: 0 }), z = toMap(view, { x: 0, z: 1 });
   g.save();
   g.transform(x.x - o.x, x.y - o.y, z.x - o.x, z.y - o.y, o.x, o.y);
@@ -31,7 +33,7 @@ function inWorld(g: G, view: MapView, paint: () => void): void {
 
 export const districtKnown = (id: DistrictId): boolean => { const s = store.api.getState(); return s === null || isDistrictKnown(s, id); };
 /** Vrai si le rectangle peut toucher le cadre. */
-function visible(view: MapView, r: { x: number; z: number; w: number; d: number }): boolean {
+export function visible(view: MapView, r: { x: number; z: number; w: number; d: number }): boolean {
   const c = toMap(view, { x: r.x + r.w / 2, z: r.z + r.d / 2 }), far = (Math.hypot(r.w, r.d) / 2) * view.scale;
   return c.x > -far && c.y > -far && c.x < view.width + far && c.y < view.height + far;
 }
@@ -107,7 +109,11 @@ export function crests(g: G, s: GameState, view: MapView, size: number, field: F
 /** Place déjà prise à l'écran : des disques, assez justes pour un texte penché. */
 export class Field {
   private spots: { x: number; y: number; r: number }[] = [];
-  free(x: number, y: number, r: number): boolean { return this.spots.every((o) => Math.hypot(o.x - x, o.y - y) >= o.r + r); }
+  /** `boxes` : ce que l'écran pose par-dessus la carte. Rien ne s'écrit dessous. */
+  constructor(private boxes: readonly Box[] = []) {}
+  free(x: number, y: number, r: number): boolean {
+    return this.spots.every((o) => Math.hypot(o.x - x, o.y - y) >= o.r + r) && this.boxes.every((o) => Math.hypot(Math.max(o.x - x, 0, x - o.x - o.w), Math.max(o.y - y, 0, y - o.y - o.h)) >= r);
+  }
   take(x: number, y: number, r: number): void { this.spots.push({ x, y, r }); }
   /** Un texte de `width`, penché de `turn`. Le prend s'il est libre. */
   text(x: number, y: number, width: number, size: number, turn = 0): boolean {
@@ -169,19 +175,54 @@ export function districtNames(g: G, s: GameState, view: MapView, size: number, f
   for (const d of store.api.map.districts) {
     const known = isDistrictKnown(s, d.id);
     if (!all && known) continue;
-    const text = DISTRICTS[d.id].name, note = known ? tally(s, d.id) : 'Quartier inconnu';
-    const width = Math.max(widthOf(g, text, size * 1.35), widthOf(g, note, size * 0.8));
+    // Qui le tient, et ce qu'il en a déjà pris.
+    const text = DISTRICTS[d.id].name, gangs = known ? [...new Set(d.streetIds.filter((x) => s.streets[x].owner !== 'joueur').map((x) => s.streets[x].gang))] : [];
+    const held = d.streetIds.some((x) => s.streets[x].owner === 'joueur');
+    const note = !known ? 'Quartier inconnu' : gangs.length ? gangs.map((x) => GANGS[x].name).join(' et ') : tally(s, d.id), more = gangs.length && held ? tally(s, d.id) : '';
+    const width = Math.max(widthOf(g, text, size * 1.35), widthOf(g, note, size * 0.8), widthOf(g, more, size * 0.75));
     // Au milieu, sinon à côté : un emblème ne fait pas disparaître le nom du quartier.
-    const p = SPOTS.map(([x, z]) => toMap(view, { x: d.rect.cx + d.rect.w * x, z: d.rect.cz + d.rect.d * z })).find((q) => field.text(q.x, q.y, width, size * 2.4));
+    const p = SPOTS.map(([x, z]) => toMap(view, { x: d.rect.cx + d.rect.w * x, z: d.rect.cz + d.rect.d * z })).find((q) => field.text(q.x, q.y, width, size * (more ? 3.1 : 2.4)));
     if (!p) continue;
     label(g, text, p.x, p.y - size * 0.35, size * 1.35, known ? C.texte : C.doux, 'center', 700);
-    label(g, note, p.x, p.y + size * 0.72, size * 0.8, C.doux);
+    label(g, note, p.x, p.y + size * 0.72, size * 0.8, gangs.length === 1 ? GANG_COLORS[gangs[0]!] : C.doux);
+    if (more) label(g, more, p.x, p.y + size * 1.6, size * 0.75, C.doux);
   }
 }
 export const tally = (s: GameState, id: DistrictId): string => {
   const { streetIds } = store.api.map.districts.find((d) => d.id === id)!, held = streetIds.filter((x) => s.streets[x].owner === 'joueur').length;
   return s.districts[id].controlled ? 'Contrôlé' : `${held} rue${held > 1 ? 's' : ''} sur ${streetIds.length} à toi`;
 };
+
+/** Les gangs dont il connaît au moins une rue, et le nombre de rues qu'il leur connaît. */
+export function gangsKnown(s: GameState): { id: GangId; held: number }[] {
+  const { map } = store.api, out = new Map<GangId, number>();
+  for (const id of map.streetIds) {
+    const { gang, owner } = s.streets[id];
+    if (isDistrictKnown(s, map.streets[id].districtId)) out.set(gang, (out.get(gang) ?? 0) + (owner === 'joueur' ? 0 : 1));
+  }
+  return [...out].map(([id, held]) => ({ id, held }));
+}
+
+// --- Bord du cadre ------------------------------------------------------------------------------
+
+/** Le long du bord, la place libre la plus proche. null s'il n'y en a pas à moins de `steps` pas. */
+export function slide(view: MapView, p: Point, free: (q: Point) => boolean, steps: number): Point | null {
+  const { width: w, height: h } = view, inset = Math.min(p.x, p.y, w - p.x, h - p.y);
+  for (let step = 0; step < steps; step++) {
+    for (const way of step ? [1, -1] : [1]) {
+      const q = walk(p, way * step * 6, inset, w - inset, h - inset);
+      if (free(q)) return q;
+    }
+  }
+  return null;
+}
+/** Avance de `d` pixels sur le rectangle qui va de `lo` à `right` et `low`, dans le sens des aiguilles. */
+function walk(p: Point, d: number, lo: number, right: number, low: number): Point {
+  const a = right - lo, b = low - lo, turn = 2 * (a + b), eps = 0.5;
+  let t = Math.abs(p.y - lo) < eps ? p.x - lo : Math.abs(p.x - right) < eps ? a + p.y - lo : Math.abs(p.y - low) < eps ? a + b + right - p.x : 2 * a + b + low - p.y;
+  t = (((t + d) % turn) + turn) % turn;
+  return t < a ? { x: lo + t, y: lo } : t < a + b ? { x: right, y: lo + t - a } : t < 2 * a + b ? { x: right - (t - a - b), y: low } : { x: lo, y: low - (t - 2 * a - b) };
+}
 
 // --- Trajet et recherche ------------------------------------------------------------------------
 

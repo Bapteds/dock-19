@@ -23,24 +23,32 @@ interface Key { at: number; sun: Rgb; power: number; up: Rgb; down: Rgb; fog: Rg
 const linear = (hex: string): Rgb => { const c = new Color(hex); return [c.r, c.g, c.b]; };
 const key = (at: number, sun: string, power: number, up: Rgb, down: Rgb, fog: string): Key => ({ at, sun: linear(sun), power, up, down, fog: linear(fog) });
 const NIGHT_UP: Rgb = [0.160, 0.205, 0.320], NIGHT_DOWN: Rgb = [0.075, 0.085, 0.118];
+/** Fond gris-bleu d'un bâtiment sans intérieur, vu par une ouverture. */
+const SLATE_NIGHT = new Color('#141d2b'), SLATE_DAY = new Color('#36434f');
 const MOON = '#8fb2ff', MOON_POWER = 0.95, MOON_AT = new Vector3(-34, 62, 26);
 const KEYS: readonly Key[] = [
   key(5.6, '#ff9a80', 0, NIGHT_UP, NIGHT_DOWN, '#0d1524'),
-  // Aube : rose pâle, ombres bleues.
-  key(6.7, '#ff9a80', 0.2, [0.30, 0.30, 0.45], [0.14, 0.13, 0.19], '#5a5878'),
-  key(7.4, '#ffa98a', 3.2, [0.37, 0.41, 0.60], [0.19, 0.18, 0.25], '#9a8fae'),
+  // Aube : fraîche et pâle. Ciel bleu à peine rosé, puis un soleil doré très clair, ombres bleues.
+  key(6.4, '#ffb4a2', 0.25, [0.32, 0.35, 0.50], [0.16, 0.16, 0.22], '#7d80a4'),
+  key(6.8, '#ffbb9c', 2.4, [0.37, 0.40, 0.56], [0.19, 0.19, 0.26], '#a29fc0'),
+  key(7.5, '#ffc582', 5.2, [0.39, 0.46, 0.63], [0.21, 0.22, 0.28], '#b0b2ce'),
   key(8.6, '#ffcfa4', 4.2, [0.42, 0.50, 0.68], [0.23, 0.23, 0.27], '#a3afc2'),
   key(10.5, '#ffeccd', 5.0, [0.45, 0.53, 0.68], [0.28, 0.27, 0.26], '#a4bbcd'),
   key(13, '#fff3dc', 5.5, [0.47, 0.56, 0.71], [0.31, 0.29, 0.27], '#a6c1d4'),
   key(16, '#ffe9c4', 5.0, [0.45, 0.52, 0.66], [0.28, 0.26, 0.25], '#acb9c2'),
-  // Crépuscule : orange profond, ombres violettes.
-  key(17.6, '#ffc078', 4.4, [0.39, 0.41, 0.56], [0.23, 0.20, 0.22], '#b0937f'),
-  key(18.6, '#ff8440', 4.0, [0.36, 0.31, 0.47], [0.19, 0.14, 0.18], '#a5604f'),
-  key(19.2, '#ff5f38', 1.0, [0.27, 0.23, 0.41], [0.14, 0.10, 0.16], '#6e4159'),
+  // Crépuscule : orange franc sur tout ce que le soleil touche, violet dans les ombres seulement, puis partout après le coucher.
+  key(17.4, '#ffc684', 5.4, [0.44, 0.43, 0.54], [0.27, 0.23, 0.23], '#c9a184'),
+  key(18.3, '#ff9a4a', 9.8, [0.50, 0.39, 0.46], [0.27, 0.19, 0.20], '#d08a5c'),
+  key(18.9, '#ff8038', 8.4, [0.44, 0.32, 0.44], [0.25, 0.16, 0.20], '#b86a55'),
+  key(19.3, '#ff6c38', 4.2, [0.38, 0.28, 0.45], [0.20, 0.13, 0.20], '#7d4a68'),
+  // Le relais de la lune, sans saut : `MOON_BACK`.
+  key(19.8, '#ff6c38', 0.45, [0.27, 0.24, 0.38], [0.13, 0.11, 0.16], '#3f2f48'),
   key(20.3, '#ff5f38', 0, NIGHT_UP, NIGHT_DOWN, '#0d1524'),
 ];
 /** Le soleil ne descend jamais plus bas : les ombres resteraient sans fin. */
 const LOWEST = 0.33, HIGHEST = 1.08;
+/** Il se couche au sud-ouest : à l'ouest pile, il n'éclairerait que des façades dos à la vue. Part gardée de son cap de la simulation. */
+const SETTING = 0.6;
 /** Entre ces deux heures, la lune laisse la place au soleil, puis revient. */
 const MOON_GONE = [5.7, 6.4] as const, MOON_BACK = [19.5, 20.4] as const;
 /** Lumière de la simulation à midi sous une pluie ordinaire : avant la V4, l'image y est en plein jour. */
@@ -113,7 +121,7 @@ export class Sky {
     const dawn = state && V4_OPEN ? this.dawnMist(clockOf(state.time.now).hour) : 0;
     // La nappe de jour est claire : à force égale, elle effacerait la rue.
     const thin = state && V4_OPEN ? U.uDay.value : 0;
-    const goals = { mist: Math.max(mix(from.mist, to.mist, s), dawn * 0.8), haze: Math.max(mix(from.haze, to.haze, s), dawn * 0.05) };
+    const goals = { mist: Math.max(mix(from.mist, to.mist, s), dawn * 0.6), haze: Math.max(mix(from.haze, to.haze, s), dawn * 0.05) };
     U.uRain.value += ((state ? rainDrawn(rainOf(state)) : 1) - U.uRain.value) * k;
     U.uMist.value += (goals.mist * (1 - 0.45 * thin) - U.uMist.value) * k;
     U.uHaze.value += (goals.haze * (1 - 0.4 * thin) - U.uHaze.value) * k;
@@ -169,7 +177,7 @@ export class Sky {
       light.intensity = sun;
       const lift = LOWEST + (HIGHEST - LOWEST) * (hour >= 7 && hour < 19 ? sky.sun.height : 0), flat = Math.cos(lift);
       // Avant 7 h et après 19 h, `sun` décrit déjà la lune : le soleil reste au bord du ciel.
-      const heading = hour < 7 ? Math.PI / 2 : hour >= 19 ? -Math.PI / 2 : sky.sun.heading;
+      const heading = hour < 7 ? Math.PI / 2 : hour >= 19 ? (-Math.PI / 2) * SETTING : sky.sun.heading * (hour > 13 ? SETTING : 1);
       this.from.set(Math.sin(heading) * flat, Math.sin(lift), Math.cos(heading) * flat).multiplyScalar(90);
     } else {
       light.color.set(MOON);
@@ -210,6 +218,7 @@ export class Sky {
     U.uSkyUp.value.setRGB(up[0], up[1], up[2]);
     U.uSkyDown.value.setRGB(down[0], down[1], down[2]);
     U.uMirrorSky.value.copy(this.mirror);
+    U.uSlate.value.lerpColors(SLATE_NIGHT, SLATE_DAY, U.uDay.value);
   }
 
   /** Fond de l'image, puis celui du reflet. */

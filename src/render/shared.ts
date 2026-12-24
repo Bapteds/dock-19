@@ -38,8 +38,14 @@ export const U = {
   uShift: { value: new Vector2() },
   /** 1 dans la vue, 0 dans le reflet. */
   uCut: { value: 1 },
-  /** Personnage du joueur : x, z, présence, rayon du trou percé dans ce qui le cache. */
+  /** Personnage du joueur : x, z, présence, rayon du trou percé dans ce qui le cache (arbre, voiture, meuble). */
   uHero: { value: new Vector4(0, 0, 0, 0.9) },
+  /** Ouverture dans les bâtiments qui le cachent, lui ou sa voiture : x, z, rayon. 0 : rien n'est ouvert. */
+  uBreach: { value: new Vector3() },
+  /** 1 là où un bâtiment sans intérieur est plein, dans le cadre de `uLightRect`. */
+  uSolid: { value: EMPTY as Texture },
+  /** Fond uni de ce plein, vu par une ouverture. */
+  uSlate: { value: new Color() },
   uFog: { value: new Color('#0d1524') },
   uDayFog: { value: new Color('#3c4857') },
   uFogPort: { value: new Color('#10232a') },
@@ -90,10 +96,10 @@ export const U = {
 
 export const COMMON_GLSL = /* glsl */ `
 uniform float uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
-uniform sampler2D uLight, uReveal, uNoise;
+uniform sampler2D uLight, uReveal, uNoise, uSolid;
 uniform vec4 uLightRect, uMapRect, uClinic, uHero, uDry, uInside, uGlow, uLit[4];
 uniform vec2 uShift, uHome;
-uniform vec3 uFog, uFogPort, uFogCentre, uDayFog, uSkyUp, uSkyDown, uMirrorSky, uShut;
+uniform vec3 uFog, uFogPort, uFogCentre, uDayFog, uSkyUp, uSkyDown, uMirrorSky, uShut, uBreach, uSlate;
 vec4 lightAt(vec2 p) {
   vec4 l = texture2D(uLight, (p - uLightRect.xy) * uLightRect.zw);
   // Sous un toit, les lampes restent allumées en plein jour.
@@ -106,6 +112,17 @@ vec4 maskAt(vec2 p) {
   if (q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1.) return vec4(0.);
   return texture2D(uReveal, q);
 }
+/** Le rayon de la vue passe-t-il, plus loin que \`p\`, par le corps debout en \`at\` ? Distance à ce corps, 99 s'il est devant \`p\`. */
+float gapTo(vec3 p, vec2 at) {
+  // \`t\` : hauteur où le rayon en est le plus près.
+  vec2 g = p.xz + uShift * p.y - at;
+  float t = dot(g, uShift) / dot(uShift, uShift);
+  return t < p.y - .2 ? length(g - uShift * clamp(t, .1, 1.6)) : 99.;
+}
+/** Part effacée d'une source de lumière accrochée à un mur ouvert. */
+float opened(vec3 p) { return max(smoothstep(.2, .5, maskAt(p.xz + uShift * p.y).r), step(gapTo(p, uBreach.xy), uBreach.z)); }
+/** Bâtiment sans intérieur, vu de dessus par une ouverture. */
+bool solidAt(vec2 p) { return texture2D(uSolid, (p - uLightRect.xy) * uLightRect.zw).r > .5; }
 /** Quartier : part du Port et du Centre-ville. Hors de la carte, celui du bord. */
 vec2 zoneAt(vec2 p) { return texture2D(uReveal, clamp((p - uMapRect.xy) * uMapRect.zw, .003, .997)).ba; }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
@@ -143,23 +160,19 @@ vec3 cityLight(vec3 p, vec3 n) {
 }
 `;
 
-/** Trou autour du personnage du joueur, dans ce qui passe devant lui : murs, voitures. */
-export const HOLE_GLSL = /* glsl */ `
-if (uCut > .5 && uHero.z > .01 && vW.y > .3) {
-  // Le rayon de la vue passe-t-il, plus loin, par le corps du personnage ? \`t\` : hauteur où il en est le plus près.
-  vec2 g = vW.xz + uShift * vW.y - uHero.xy;
-  float t = dot(g, uShift) / dot(uShift, uShift), hole = uHero.w * uHero.z;
-  float d = length(g - uShift * clamp(t, .1, 1.6));
-  if (t < vW.y - .2) {
-    float cover = clamp((d - hole) / max(fwidth(d), 1e-4) + .5, 0., 1.);
-    if (cover <= 0.) discard;
-    diffuseColor.a = min(diffuseColor.a, cover);
-    cutEdge = max(cutEdge, smoothstep(hole + .22, hole, d));
-  }
+/** Trou de rayon `radius` autour de `at`, dans ce qui passe devant. */
+const holeAt = (at: string, radius: string, when = ''): string => `
+if (uCut > .5 && ${radius} > .01 && vW.y > .3${when}) {
+  float d = gapTo(vW, ${at}), cover = clamp((d - ${radius}) / clamp(fwidth(d), 1e-4, .2) + .5, 0., 1.);
+  if (cover <= 0.) discard;
+  diffuseColor.a = min(diffuseColor.a, cover);
+  cutEdge = max(cutEdge, smoothstep(${radius} + .22, ${radius}, d));
 }
 `;
+/** Trou autour du personnage du joueur, dans les voitures et les meubles. */
+export const HOLE_GLSL = holeAt('uHero.xy', '(uHero.w * uHero.z)');
 
-/** Découpe : le fragment cache-t-il un point du sol à montrer ? */
+/** Découpe : le fragment cache-t-il quelqu'un ? Un bâtiment (`vObj` > 0,5) ne s'ouvre au personnage que s'il le cache vraiment. */
 const CUT_GLSL = /* glsl */ `
 float cutEdge = 0.;
 if (abs(vObj - uHome.x) < .5 && vW.y > uHome.y) discard;
@@ -171,7 +184,8 @@ if (uCut > .5 && vObj > -.5 && vW.y > (vObj > .5 ? 1. : 2.6)) {
   diffuseColor.a = cover;
   cutEdge = smoothstep(.16, .46, reveal);
 }
-${HOLE_GLSL}`;
+${holeAt('uBreach.xy', 'uBreach.z', ' && vObj > .5')}
+${holeAt('uHero.xy', '(uHero.w * uHero.z)', ' && vObj < .5')}`;
 
 /**
  * `home` : meubles. `shell` : murs et sols d'un intérieur, `aObj` dit la matière.
@@ -260,7 +274,9 @@ const LIT: Record<PatchKind, string> = {
   outgoingLight += diffuseColor.rgb * cityLight(vW, wn);
   outgoingLight *= mix(.6, 1., smoothstep(0., 1.4, vW.y + step(.5, wn.y)));
   outgoingLight += wn.y > .4 ? vec3(.010, .014, .022) * texture2D(uNoise, vW.xz * .12).b * 1.6 * (1. - clinic(vW)) : vec3(0.);
-  outgoingLight *= 1. - .94 * cutEdge;`,
+  // Dedans, un bâtiment fermé n'a rien à montrer : un fond uni, pas un vide.
+  if (!gl_FrontFacing && solidAt(vW.xz)) outgoingLight = uSlate;
+  outgoingLight = mix(outgoingLight, uSlate * .3, .94 * cutEdge);`,
   prop: PROP_LIT,
   home: `${PROP_LIT}
   outgoingLight *= 1. - .8 * cutEdge;`,
@@ -339,7 +355,8 @@ const LIT: Record<PatchKind, string> = {
   // Le mur du quai ne reflète pas comme le sol.
   wet *= mix(.12, 1., step(.5, inverseTransformDirection(normal, viewMatrix).y));
   outgoingLight += refl * wet * film;
-  outgoingLight += lm.rgb * (rip.x + rip.y) * .10 * puddle + lm.rgb * pow(grain, 6.) * .14 * film;`,
+  outgoingLight += lm.rgb * (rip.x + rip.y) * .10 * puddle + lm.rgb * pow(grain, 6.) * .14 * film;
+  if (uCut > .5 && (maskAt(vW.xz).r > .3 || gapTo(vW + vec3(0., 9., 0.) - vec3(uShift.x, 0., uShift.y) * 9., uBreach.xy) < uBreach.z + .3) && solidAt(vW.xz)) outgoingLight = uSlate;`,
 };
 
 export function patchMaterial<M extends Material>(mat: M, kind: PatchKind, extra: Record<string, IUniform> = {}): M {

@@ -68,7 +68,7 @@
   },
   "aftermath": {"sealed": [300, 600], "flowers": [300, 600], "funeral": [300, 480], "funeralTime": 120, "emptied": [420, 600], "closed": [300, 600], "priceMult": 0.8, "mourners": 4, "attendRange": 14, "attendReputation": 4},
   "clues": {
-    "strength": {"temoin": 30, "camera": 25, "arme": 30, "voiture": 25, "objet_revendu": 15, "corps": 20, "trace": 10, "vetement": 20},
+    "strength": {"temoin": 35, "camera": 25, "arme": 35, "voiture": 25, "objet_revendu": 15, "corps": 30, "trace": 10, "vetement": 20},
     "life": {"temoin": 1800, "camera": 600, "arme": null, "voiture": 2400, "objet_revendu": 1800, "corps": null, "trace": 480, "vetement": null}
   },
   "inquiry": {
@@ -81,6 +81,7 @@
     "caughtRange": 14,
     "warrantAt": 100,
     "searchDelay": [90, 180],
+    "search": {"stay": 30, "late": 60, "delay": 15, "delays": 12},
     "coldAfter": 1500,
     "knownAfter": 60,
     "boughtFor": 900,
@@ -100,9 +101,9 @@
     "names": ["Morel", "Sauvage", "Delcourt", "Hébert", "Quint", "Barthe", "Lenoir", "Fauvel"]
   },
   "actions": {
-    "intimider": {"name": "Intimider le témoin", "cost": 0, "success": 0.6, "strength": -30, "backfire": 25},
-    "payer": {"name": "Payer le témoin", "cost": 400, "success": 0.75, "strength": -30, "backfire": 12},
-    "jeter_arme": {"name": "Se débarrasser de l'arme", "cost": 0, "success": 0.9, "strength": -30, "backfire": 8},
+    "intimider": {"name": "Intimider le témoin", "cost": 0, "success": 0.6, "strength": -35, "backfire": 25},
+    "payer": {"name": "Payer le témoin", "cost": 400, "success": 0.75, "strength": -35, "backfire": 12},
+    "jeter_arme": {"name": "Se débarrasser de l'arme", "cost": 0, "success": 0.9, "strength": -35, "backfire": 8},
     "repeindre": {"name": "Repeindre la voiture", "cost": 180, "success": 0.85, "strength": -25, "backfire": 8},
     "accuser": {"name": "Faire accuser un rival", "cost": 600, "success": 0.5, "strength": -40, "backfire": 25},
     "corrompre": {"name": "Corrompre l'inspecteur", "cost": 1200, "success": 1, "strength": -50, "backfire": 35}

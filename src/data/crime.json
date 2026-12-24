@@ -7,9 +7,9 @@
     "gestureDelay": {"eteindre": 25, "fermer": 0, "courrier": 60, "message": 90},
     "gestureClue": {"eteindre": 0.05, "fermer": 0.05, "courrier": 0.1, "message": 0.2},
     "enter": {
-      "link": {"famille": 0.6, "collegue": 0.35, "voisin": 0.2},
+      "link": {"famille": 0.6, "collegue": 0.8, "voisin": 0.2},
       "temper": {"peureux": 0.5, "cooperatif": 1, "courageux": 1.4, "bagarreur": 1.2, "malin": 0.9},
-      "door": {"fermee": 0.35, "cle": 1, "ouverte": 1.5, "forcee": 1.7},
+      "door": {"fermee": 0.5, "cle": 1, "ouverte": 1.5, "forcee": 1.7},
       "gestureMult": {"eteindre": 0.85, "fermer": 0.7, "courrier": 0.95, "message": 0.5},
       "max": 0.95
     },
@@ -63,6 +63,7 @@
     "calm": 45,
     "returns": 2,
     "attackHeat": 78,
+    "fire": {"range": 35, "calm": 12, "standoff": [28, 60], "aimSlack": 1.2},
     "attackReputation": -40
   },
   "aftermath": {"sealed": [300, 600], "flowers": [300, 600], "funeral": [300, 480], "funeralTime": 120, "emptied": [420, 600], "closed": [300, 600], "priceMult": 0.8, "mourners": 4, "attendRange": 14, "attendReputation": 4},
@@ -77,6 +78,7 @@
       "corruptible": {"name": "Corruptible", "weight": 30, "speed": 0.85, "bribe": 0.75, "grudge": 0.6},
       "methodique": {"name": "Méthodique", "weight": 35, "speed": 1, "bribe": 0.2, "grudge": 1}
     },
+    "caughtRange": 14,
     "warrantAt": 100,
     "searchDelay": [90, 180],
     "coldAfter": 1500,

@@ -152,6 +152,8 @@ acte -> crime.stepCrime ouvre un CaseFile (cache) -> étapes de découverte -> s
 - Un crime, une punition : `heatPaid` devient vrai au premier `heat_changed` causé par ce crime. Ensuite, ni `world/police.ts` ni `crime` n'ajoutent de recherche pour lui. Un corps avec dossier est trouvé par `crime`, plus par `npc/bodies.ts`.
 - Loin du joueur, dossier et secours sont des heures. Près de lui, un habitant, un véhicule et des unités `ai.role === 'secours'` jouent l'étape.
 - Véhicules de service (`traffic/calls.ts`) : l'épave portée est à la hauteur `memo.hauteur`, `memo.remorque` désigne son camion ; elle n'est plus un obstacle. Un véhicule qui doit repartir et reste bloqué plus de 40 s disparaît, avec son équipe, dès que le joueur ne les voit plus.
+- Pris sur place : `inquiry.redHanded` lit `player_caught`, relève tous les indices du crime voisin et le rend jugeable. Il passe avant `justice.startCustody`.
+- Agent d'une scène : tant que `ai.role` vaut `secours`, l'attaquer est une attaque de secours. `ai/scene.ts` (`spotChief`) le fait passer à `police` quand il interpelle.
 - Ruban de police : les passants font demi-tour devant une scène de crime (`crowd/common.ts`, `underTape`).
 
 ### Lieux publics
@@ -272,6 +274,8 @@ Exceptions par appel de fonction : `world` paie avec `economy.spend`, tire le bu
 | `crime.crimePriceMult` | property |
 | `crime.chargeable`, `chargeOf`, `closeCases` | justice |
 | `justice.facesTrial` | player, `arrest.ts` ; ui |
+| `justice.startCustody` | `sim.ts`, à la fin d'une sortie arrêtée |
+| `contracts.habitOf` | ui |
 | `world.enterCivic`, `leaveCivic`, `civicLayout` | justice ; le plan : render, ui aussi |
 | `world.doorState` | crime |
 | `traffic.callVehicle`, `dismissVehicle` | crime, contracts |

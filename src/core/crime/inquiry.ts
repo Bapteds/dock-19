@@ -81,6 +81,33 @@ const startAt = (f: CaseFile): number => num(f.memo, 'enqueteA', f.discovery.sta
 /** À l'hôpital, il parle quand même. */
 const canTalk = (state: GameState, id: string): boolean => whereIs(state, id, state.time.now) !== null;
 
+/** Le nom du joueur entre au dossier, une fois. */
+function nameHim(ctx: SimContext, file: CaseFile): void {
+  if (file.suspects.some((s) => s.isPlayer)) return;
+  file.suspects.push({ name: ctx.state.player.man.name, gang: null, isPlayer: true, weight: 0 });
+  addStep(ctx, file, 'suspect', null, 'Ton nom apparaît dans le dossier.');
+}
+/** Arrêté sur le lieu de son crime : l'inspecteur n'a plus à chercher, tout ce qui traîne là est relevé aussitôt et l'affaire est jugée. */
+export function redHanded(ctx: SimContext): void {
+  const caught = ctx.events.find((e) => e.type === 'player_caught');
+  if (!caught) return;
+  const { state } = ctx;
+  for (const file of state.crime.cases) {
+    if (!file.byPlayer || (file.status !== 'signale' && file.status !== 'enquete') || distance(sceneOf(ctx.map, file), caught.pos) > Q.caughtRange) continue;
+    startInquiry(ctx, file);
+    putClue(ctx, file, { kind: 'temoin', ref: 'police', label: "Des agents t'ont pris sur place.", known: true });
+    nameHim(ctx, file);
+    makeKnown(ctx, file);
+    for (const clue of file.clues) {
+      if (clue.collected) continue;
+      clue.collected = clue.known = true;
+      clue.strength = Math.min(100, Math.round(clue.strength * weigh(state, file)));
+    }
+    file.memo.indiceA = state.time.now;
+    refresh(ctx, file, null);
+  }
+}
+
 function advance(ctx: SimContext, file: CaseFile): void {
   const { state, rng } = ctx, { now } = state.time, who = inspectorOf(state, file);
   if (who && who.boughtUntil > now) return;
@@ -98,10 +125,7 @@ function advance(ctx: SimContext, file: CaseFile): void {
   file.memo.indiceA = now;
   addStep(ctx, file, 'indice', clue.kind === 'temoin' && clue.ref?.includes(':') ? clue.ref : null, `Indice relevé : ${clue.label}`);
   if (!file.byPlayer) { blame(ctx, file); return; }
-  if (!file.suspects.some((s) => s.isPlayer)) {
-    file.suspects.push({ name: state.player.man.name, gang: null, isPlayer: true, weight: 0 });
-    addStep(ctx, file, 'suspect', null, 'Ton nom apparaît dans le dossier.');
-  }
+  nameHim(ctx, file);
   if (who) who.grudge = Math.min(100, who.grudge + Q.grudgeStep * Q.tempers[who.temper].grudge);
   refresh(ctx, file, clue.id);
   if (file.progress >= Q.warrantAt) warrant(ctx, file);

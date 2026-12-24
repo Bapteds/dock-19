@@ -428,6 +428,12 @@ function stepGarrison(ctx: SimContext, mission: MissionState): void {
     const i = Math.max(squad.indexOf(enemy), native ? -1 : 0);
     if (i >= 0) squad.splice(i, 1);
   }
+  // Venu en nombre, on lui oppose plus de monde. Seul ou à deux, rien ne change.
+  const { crowded } = STREETS[streetId];
+  if (crowded) {
+    const extra = Math.min(crowded.max, teamOrFallen(mission).length - crowded.from + 1);
+    for (let i = 0; i < extra; i++) squad.push(...streetSquad(ctx, streetId, crowded.squad));
+  }
   const centre = rectCenter(street.captureZone);
   const west = rectCenter(street.playerSpawn);
   const entries = rankEntries(ctx, mission, [...street.enemySpawns, ...street.reinforcementSpawns], centre);

@@ -143,6 +143,7 @@ dialog.fenetre.large { width: min(48rem, 94vw); }
 #ui dialog:is(:focus, :focus-visible) { outline: none; }
 .chiffre > .icone { margin-inline: .12em; }
 dialog::backdrop { background: rgb(6 6 8 / .55); }
+dialog.fenetre.a-cote { margin-right: clamp(1rem, 5vw, 6rem); } dialog.a-cote::backdrop { background: rgb(6 6 8 / .18); }
 .fenetre > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: .8rem; }
 .fenetre > header .rond { margin-right: -.45rem; }
 .actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: .5rem; margin-top: 1.2rem; }

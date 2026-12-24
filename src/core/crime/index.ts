@@ -16,7 +16,7 @@ import { stepAftermath } from './aftermath';
 import { isOpen, outing, putClue } from './common';
 import { EVERY, applyGesture, chanceOf, checkGesture, gestureOffers, signs, stepDiscovery, type Sign } from './discover';
 import * as emergency from './emergency';
-import { applyAction, chargeFor, chargeableIds, checkAction, stepInquiry, watchSales } from './inquiry';
+import { applyAction, chargeFor, chargeableIds, checkAction, redHanded, stepInquiry, watchSales } from './inquiry';
 import { open, readEvents, stepFires } from './open';
 import { addTraceAt, canWash, clean, isStained, readShots, stepStain, stepTraces } from './traces';
 
@@ -134,6 +134,7 @@ const OUTING_NOTES = /^(touche|epave|entree|vol)_/;
 export function stepCrime(ctx: SimContext): void {
   const { state } = ctx, { crime, time } = state;
   readEvents(ctx);
+  redHanded(ctx);
   readShots(ctx);
   stepStain(ctx);
   stepTraces(ctx);

@@ -10,7 +10,9 @@ import { applyPrison, checkPrison, prisonInteractions, stepPrison } from './pris
 import { applyTrial, checkTrial, tellVerdict } from './trial';
 
 /** Pour l'interface. `choiceOdds` : effet et risque réels d'une réponse, indices et avocat compris. */
-export { choiceOdds, facesTrial, trialLawyerCost, trialStep } from './trial';
+export { choiceOdds, facesTrial, inspectorOf, trialLawyerCost, trialStep } from './trial';
+/** Pour `sim` : la garde à vue, dès la fin de la sortie. */
+export { startCustody } from './trial';
 /** `serveTimeLeft` : pour `sim`, l'accéléré de `serve_time`. `alliesOf`, `escapeChance` : pour l'interface. */
 export { alliesOf, clearFugitive, escapeChance, owedTime, serveTimeLeft } from './prison';
 

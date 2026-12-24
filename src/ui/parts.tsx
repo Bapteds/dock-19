@@ -203,11 +203,11 @@ function ModalBox({ spec }: { spec: ModalSpec }) {
   const free = spec.dismissable !== false;
   return (
     <dialog
-      ref={ref} tabIndex={-1} class={`fenetre ${spec.wide ? 'large' : ''}`} aria-label={spec.title}
+      ref={ref} tabIndex={-1} class={`fenetre ${spec.wide ? 'large' : ''} ${spec.aside ? 'a-cote' : ''}`} aria-label={spec.title}
       onCancel={(e) => { e.preventDefault(); if (free) store.closeModal(); }} onClose={stayOpen}
     >
       <header>
-        <h2>{spec.title}</h2>
+        <h2>{spec.heading?.() ?? spec.title}</h2>
         {free && <button type="button" class="rond" aria-label="Fermer" onClick={() => store.closeModal()}><Icon id="fermer" /></button>}
       </header>
       {spec.body()}

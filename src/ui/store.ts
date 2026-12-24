@@ -27,6 +27,10 @@ export interface Announce { id: number; title: string; detail: string; tone: 'ne
 export type GuideId = 'perso' | 'volant' | 'ville' | 'maison' | 'dedans' | 'vendre';
 export interface ModalSpec {
   title: string;
+  /** Titre affiché, s'il change pendant que la fenêtre est ouverte. */
+  heading?: () => ComponentChildren;
+  /** Rangée à droite, sans assombrir : la scène derrière reste visible. */
+  aside?: boolean;
   body: () => ComponentChildren;
   /** Faux : il faut choisir un bouton. */
   dismissable?: boolean;

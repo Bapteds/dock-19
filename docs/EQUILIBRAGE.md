@@ -229,7 +229,7 @@ Argent sale par minute, pertes déduites. 24 parties par case, 20 pour les contr
 | Contrats seuls, toujours par la faiblesse (16 parties) | 108 au milieu (14 parties, autres graines) | 92 / 146 |
 
 - **Écart entre les trois premières activités** : début 31 % puis 30 %, milieu 29 % puis 7 %, fin 26 % puis 18 %. Le début reste un peu au-dessus de 25 %, à cause de l'équipe de 4.
-- **Contrats, hors de la règle** : seuls, ils rapportent 40 % de moins, car on attend les deux tiers du temps. Pendant le travail, ils rapportent environ 450 $ par minute. Combinés à des cambriolages pendant l'attente : environ 314 $ par minute (calculé), 26 % de plus que le cambriolage seul. Monter les primes casserait cet équilibre.
+- **Contrats, hors de la règle** (réglé en vague 4, voir plus bas) : seuls, ils rapportent 40 % de moins, car on attend les deux tiers du temps. Pendant le travail, ils rapportent environ 450 $ par minute. Combinés à des cambriolages pendant l'attente : environ 314 $ par minute (calculé), 26 % de plus que le cambriolage seul. Monter les primes casserait cet équilibre.
 - Contrats de front, seul contre les gardes, anciennes valeurs : 9 passages à l'hôpital en 40 min. L'approche frontale demande des hommes.
 - **Revenus passifs** (calculés, argent propre) : les 5 business donnent 66 $ par minute au niveau 1, 156 au niveau 10. Les 20 biens loués donnent 858 $ par minute. Ils ne se comparent pas à une activité jouée, mais les deux villas pèsent lourd.
 - **Squat** : aucun revenu, c'est une planque et un lit pour 660 $. Hors de la règle.
@@ -292,7 +292,51 @@ Réponses au hasard, relaxe / amende / prison en %. 300 procès par genre de cri
 | `prestige.json` | `require.properties` | 10 | 20 |
 
 ## Demandes qui passent par du code
-1. **Avocat** (`src/core/justice/trial.ts`, `trialLawyerCost`) : au plus 20 % de la fortune, sinon le prix fixe.
-2. **Secours** (`src/core/crime/emergency.ts`) : l'ambulance attend la fin de la fusillade, et une balle perdue ne compte pas comme une attaque.
-3. **Prestige** (`src/core/economy/legacy.ts`) : une condition de plus pour tenir 40 h, par exemple une fortune ou un nombre de contrats.
-4. **Acacias** (`src/core/world/sortie.ts`) : la garnison grandit avec l'équipe, déjà demandé en V3.
+1. **Prestige** (`src/core/economy/legacy.ts`) : une condition de plus pour tenir 40 h, par exemple une fortune ou un nombre de contrats.
+
+Les trois autres demandes (avocat, secours, Acacias) sont faites, voir ci-dessous.
+
+# V4, vague 4 (24 décembre)
+Mêmes joueurs simulés, code final, graines jamais utilisées pour régler. Ces mesures remplacent celles de la passe précédente sur les mêmes sujets.
+
+## Collègue inquiet, 500 victimes sans geste puis 500 avec quatre gestes
+| Mesure | Avant | Sans geste | Quatre gestes |
+|---|---|---|---|
+| Un collègue vient voir | 71 % | 70 % | 70 % |
+| Il entre, quand il vient | 10 % | **28,7 %** | 8,0 % |
+| Trouvé : plus tôt / médiane / plus tard | 181 / 389 / 540 s | 180 / 307 / 540 s | 356 / 694 / 715 s |
+| Qui trouve : proche, voisins, police à la porte, collègue | 39 / 35 / 19 / 8 % | 35 / 30 / 15 / 20 % | 12 / 56 / 27 / 6 % |
+
+## Acacias, 60 prises par case
+| Équipe | Avant, bon / moyen / débutant | Après | Police au niveau 3 |
+|---|---|---|---|
+| Seul | 68 / 28 / 5 % | 65 / 30 / 2 % (garnison inchangée) | 0 % |
+| Chef et un homme | non mesuré | 92 / 88 / 32 % | 0 % |
+| Chef et deux hommes | 98 / 95 / 93 % | **85 / 73 / 63 %** | 0 à 2 % |
+| Chef et trois hommes | 100 / 98 / 85 % | **83 / 77 / 70 %** | 0 %, contre 7 à 15 % |
+
+## Contrats et cambriolage
+Argent sale par minute, pertes déduites, 20 parties par case, début / milieu.
+
+| Joueur simulé | Cambriolage | Contrats | Écart |
+|---|---|---|---|
+| Ne rentre jamais déposer son argent | 184 / 249 | 94 / 213 | 49 % / 14 % |
+| Rentre dès 1 000 $ en poche | 201 / 289 | **184 / 224** | **9 % / 23 %** |
+
+- L'ancien écart de 40 % venait en partie du robot, qui quittait le bureau de la cible en plein vol. Corrigé.
+- Au début, ce que les contrats font perdre vient de l'hôpital, 1,5 fois en 40 min, avec tout l'argent en poche. Un joueur qui passe à sa planque ne perd presque rien.
+- La première offre arrive toujours après 7 min. Les suivantes, 90 à 140 s après un contrat réussi.
+
+## Avocat
+Au plus 20 % de la fortune. Joué dans Chrome : 95 $ affichés, 95 $ payés, pour 478 $ de fortune.
+
+## Valeurs changées
+| Fichier | Clé | Avant | Après |
+|---|---|---|---|
+| `crime.json` | `discovery.enter.link.collegue` | 0,35 | 0,8 |
+| | `discovery.enter.door.fermee` | 0,35 | 0,5 |
+| | `emergency.fire` | absent | portée 35, calme 12 s, attente entre 28 et 60 m |
+| | `inquiry.caughtRange` | absent | 14 |
+| `streets.json` | `rue_acacias.crowded` | absent | dès 3 personnes : 2 frappes, 1 mitrailleur, 2 fois au plus |
+| `justice.json` | `lawyerMaxShare` | absent | 0,2 |
+| `contracts.json` | `offers.after` | absent | 90 à 140 |

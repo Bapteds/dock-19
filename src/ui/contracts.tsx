@@ -1,6 +1,7 @@
 /** Contrats, commanditaires et vengeances : qui demande quoi, ce qu'on sait de la cible, ce que ça paie. */
 import { clockOf } from '../core/city/clock';
-import { chanceOf, contractById, contractInteractions, contractMarks, payOf } from '../core/contracts';
+import { chanceOf, contractById, contractInteractions, contractMarks, habitOf, payOf } from '../core/contracts';
+import { wayAt } from '../core/nav';
 import { V4_OPEN } from '../core/query';
 import { APPROACH_IDS, CLIENT_IDS, TARGET_FACTS, VENGEANCE_ANSWERS, type ClientId, type Contract, type EntityId, type GameState, type TargetFact, type Vec2, type Vengeance } from '../core/types';
 import { CONTRACTS, GANGS, STREETS } from '../data';
@@ -85,6 +86,12 @@ export function Relation({ value, label }: { value: number; label: string }) {
   );
 }
 
+const PLACES = { travail: 'Travail', repaire: 'Habitudes', domicile: 'Chez lui' } as const;
+/** Ce qu'il fait à cette heure, et le moment où ses gardes le laissent. */
+function habit(c: Contract, slot: Contract['target']['routine'][number]): string {
+  const h = habitOf(c, slot);
+  return h ? `${PLACES[h.place]}${h.alone && c.target.guards ? ', seul' : ''} · ` : '';
+}
 const HOW: Record<TargetFact, string> = { routine: 'Observe-le pour savoir où il va', gardes: 'Approche pour compter ses hommes', faiblesse: 'Observe-le encore, il en a une' };
 export function ContractSheet({ s, c }: { s: GameState; c: Contract }) {
   const { target } = c, hour = clockOf(s.time.now).hour;
@@ -93,7 +100,7 @@ export function ContractSheet({ s, c }: { s: GameState; c: Contract }) {
   const mine = c.status === 'accepte', name = CONTRACTS.clients[c.clientId].name, place = placeFor(s, c), ready = place.what === 'rendu';
   const now = c.known.includes('routine') ? target.routine.find((r) => (r.from <= r.to ? hour >= r.from && hour < r.to : hour >= r.from || hour < r.to)) : undefined;
   const fact = (f: TargetFact) => (f === 'gardes' ? (target.guards ? `${target.guards} garde${target.guards > 1 ? 's' : ''} avec lui` : 'Aucun garde') : f === 'faiblesse' ? CONTRACTS.weaknesses[target.weakness]
-    : <>{target.routine.map((r) => <span key={r.from} class={r === now ? 'maintenant' : ''}><span class="chiffre">{hourOf(r.from)} à {hourOf(r.to % 24)}</span> {placeName(r.buildingId)}</span>)}</>);
+    : <>{target.routine.map((r) => <span key={r.from} class={r === now ? 'maintenant' : ''}><span class="chiffre">{hourOf(r.from)} à {hourOf(r.to % 24)}</span> {habit(c, r)}{wayAt(store.api.map, r.pos).name}</span>)}</>);
   return (
     <>
       <p class="citation">{c.brief}<small>{name}</small></p>
@@ -138,11 +145,6 @@ export function ContractSheet({ s, c }: { s: GameState; c: Contract }) {
 }
 const effect = (mult: number): string => `${mult > 1 ? '+' : '−'}${pct(Math.abs(mult - 1))}`;
 const less = (value: number): string => `−${Math.abs(value)}`;
-const placeName = (id: string): string => {
-  const { map } = store.api, b = map.buildings.find((x) => x.id === id), at = b && { x: b.rect.cx + b.rect.w / 2, z: b.rect.cz + b.rect.d / 2 };
-  const near = at && map.streetIds.map((x) => ({ x, z: map.streets[x].captureZone })).map(({ x, z }) => ({ x, d: Math.hypot(z.cx + z.w / 2 - at.x, z.cz + z.d / 2 - at.z) })).sort((a, z) => a.d - z.d)[0];
-  return near ? STREETS[near.x].name : 'En ville';
-};
 
 /** Deux trahisons, avec ce qu'elles coûtent. */
 function openBetray(id: EntityId): void {
@@ -201,7 +203,7 @@ function Answers({ id }: { id: EntityId }) {
   return (
     <>
       <p><b>{v.name}</b>, {LINKS[v.link]} du mort. {v.warning && `${WARNINGS[v.warning]}.`}</p>
-      <p class="pied-note">Sans réponse dans <b class="chiffre moins">{clock(v.nextAt - s.time.now)}</b> : {CONTRACTS.vengeance.kinds[v.kind].name.toLowerCase()}.</p>
+      <p class="pied-note">{v.nextAt > s.time.now ? <>Sans réponse dans <b class="chiffre moins">{clock(v.nextAt - s.time.now)}</b></> : <>Sans réponse <b class="moins">avant ta prochaine sortie</b></>} : {CONTRACTS.vengeance.kinds[v.kind].name.toLowerCase()}.</p>
       <div class="pile-fiche reponses">
         {VENGEANCE_ANSWERS.map((a) => {
           const data = CONTRACTS.vengeance.answers[a], command = { type: 'answer_vengeance', vengeanceId: id, answer: a } as const;

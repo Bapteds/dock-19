@@ -58,6 +58,8 @@ export function end(ctx: SimContext, c: Contract, status: 'reussi' | 'echoue' | 
   ctx.emit({ type: 'contract_changed', contractId: c.id, status });
   if (status === 'reussi') {
     client.done++;
+    // Le travail bien fait se sait : s'il n'a plus rien devant lui, le coup de fil suivant arrive plus tôt.
+    if (!state.contracts.list.some((o) => o.status === 'propose')) state.contracts.nextOfferAt = Math.min(state.contracts.nextOfferAt, now + ctx.rng.range(...MORE.offers.after));
     reward(ctx, money, c.reward.influence);
     changeRelation(ctx, c.clientId, relation.success);
   } else if (status === 'echoue') {

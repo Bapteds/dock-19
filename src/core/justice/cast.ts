@@ -3,7 +3,7 @@
  * `Unit.ai.memo` : `detenu`, son numéro dans `prison.inmates` ; `poste`, index du `spot` où il va ; `bougeA`, prochain départ.
  */
 import { distance, isActive } from '../query';
-import type { AiRole, CivicId, CivicLayout, EnemyId, GameState, SimContext, Unit, Vec2 } from '../types';
+import type { AiRole, CharacterModelId, CivicId, CivicLayout, EnemyId, GameState, SimContext, Unit, Vec2 } from '../types';
 import { civicLayout, isWalkable, spawnEnemy } from '../world';
 
 export type Spot = CivicLayout['spots'][number];
@@ -26,14 +26,32 @@ export function placeCast(ctx: SimContext, civicId: CivicId, enemy: EnemyId, rol
   }
   u.heading = u.prevHeading = heading;
   u.ai!.memo.poste = index;
+  // La vue se calcule à chaque pas : le temps arrêté, le juge resterait invisible.
+  u.visible = true;
   return u;
 }
 
+/** Trois juges, deux avocats : pas cinq fois la même personne. */
+const COURT: Partial<Record<Spot['use'], CharacterModelId[]>> = { juge: ['passante_3', 'passant_2', 'passante_chic'], avocat: ['avocat_1', 'homme_main_2'] };
 /** Juge, avocat, gardes. Le temps est arrêté : ils ne bougent pas. */
 export function castTrial(ctx: SimContext): void {
+  const seen: Partial<Record<Spot['use'], number>> = {};
   for (const { index, spot } of spotsOf('tribunal', 'juge', 'avocat', 'garde')) {
-    placeCast(ctx, 'tribunal', spot.use === 'garde' ? 'gardien' : 'avocat', 'gardien', index);
+    const u = placeCast(ctx, 'tribunal', spot.use === 'garde' ? 'gardien' : 'avocat', 'gardien', index), i = seen[spot.use] ??= 0;
+    seen[spot.use] = i + 1;
+    const model = COURT[spot.use]?.[i];
+    if (u && model) u.model = model;
   }
+}
+
+/** L'inspecteur de l'affaire en face de lui, deux gardes plus loin. Le temps est arrêté là aussi. */
+export function castCustody(ctx: SimContext, inspector: string | null): void {
+  spotsOf('commissariat', 'garde').forEach(({ index }, i) => {
+    const u = placeCast(ctx, 'commissariat', i === 0 ? 'inspecteur' : 'gardien', 'gardien', index);
+    if (!u) return;
+    u.faction = 'civil';
+    if (i === 0 && inspector) u.name = inspector;
+  });
 }
 
 /** Avant de quitter le lieu : personne ne le suit dehors. */

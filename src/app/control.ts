@@ -4,7 +4,8 @@ import type { ViewState } from './api';
 
 /** Seule règle qui choisit entre contrôle direct et ordres. Relue à chaque image par `game.ts`. */
 export function controlOf(state: GameState): ViewState['control'] {
-  return state.phase === 'mission' && state.mission?.sortie?.player === true && !state.time.paused ? 'direct' : 'ordres';
+  // Arrêté, il ne donne plus d'ordres : la partie rechargée en pause reste sur sa garde à vue.
+  return state.phase === 'mission' && state.mission?.sortie?.player === true && (!state.time.paused || state.player.status.kind === 'arrete') ? 'direct' : 'ordres';
 }
 
 /** Direction au sol pour des touches lues à l'écran : `right` et `up` valent -1, 0 ou 1. Longueur 0 ou 1. */

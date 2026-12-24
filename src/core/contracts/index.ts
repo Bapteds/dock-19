@@ -19,6 +19,7 @@ import { applyWork, checkWork, conclude, stepWork, workInteractions, workMarks }
 
 /** Pour l'interface : ce que le contrat paierait à cet instant, et la chance qu'une réponse suffise. */
 export { payOf } from './board';
+export { habitOf } from './common';
 export { chanceOf } from './vengeance';
 
 export function newContracts(): ContractsState {

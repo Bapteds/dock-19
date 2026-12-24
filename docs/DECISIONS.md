@@ -230,11 +230,23 @@
 
 ## V4, vague 3 : ouverture
 - L'épicerie est une épicerie de nuit, ouverte de 9 h à 3 h. Une partie commence à 21 h : le premier braquage conseillé se fait tout de suite.
-- Un véhicule de secours bloqué sous les yeux du joueur reste bloqué : il ne disparaît que hors de sa vue.
+- Un véhicule de secours bloqué sous les yeux du joueur ne disparaît que hors de sa vue. Depuis la vague 4 il manœuvre pour se dégager.
 - L'enterrement se tient au bord de la place du Marché. Le milieu est gardé par le gang, qui tirait sur un visiteur venu armé.
 - Rendre un contrat passe en touche E quand on le peut. Trahir le commanditaire ne se fait que par T, pour éviter l'accident.
 - Contrat « discret » : les hommes du joueur comptent comme des témoins. L'interface dit de venir seul (G les laisse sur place).
 - L'alerte de vengeance tient sur une ligne, pour que l'interface reste sous 7 % de l'écran.
-- L'intérieur du commissariat est dessiné mais aucune règle n'y mène : une arrestation passe par le tribunal ou l'écran de la V3. Laissé ainsi.
 - Une fenêtre qui attend une réponse (procès, arrestation) se rouvre si Chrome la ferme : au deuxième Échap, il passait outre le refus et la partie restait bloquée.
-- Écran de 1280 px de large : l'interface en ville occupe 7,3 % (1280 × 800) à 8,1 % (1280 × 720) à cause de la taille fixe de la mini-carte. La limite de 7 % est tenue à 1440 × 900. Laissé : la mini-carte se réduit dans les réglages.
+
+## V4, vague 4
+- **Garde à vue** : une arrestation avec un dossier passe par le commissariat. L'inspecteur pose les dossiers, et c'est là qu'on choisit son avocat : le choix était déjà demandé, donc aucun clic de plus. Le tribunal suit. Une arrestation sans dossier garde l'écran de la V3.
+- **Pris sur place** : se faire arrêter à moins de 14 m d'un crime qu'on a commis fait relever tous ses indices aussitôt et le fait juger avec le reste. Avant, on pouvait être arrêté sur le corps et relâché sans un mot sur le meurtre.
+- **Agents d'une scène** : ils laissent passer un homme qui n'a rien à voir avec l'affaire. Revenu armé sur le lieu de son propre crime, à moins de 9 m et en vue, il est sommé puis interpellé après cinq secondes. Recherché, il l'est tout de suite, jusqu'à 14 m. Un joueur simulé qui garde son arme à la main à côté d'eux perd un quart du gain des contrats ; s'il la range, rien.
+- **Secours et tirs** : l'ambulance attend 12 s de calme à l'écart. Une balle perdue sur un secouriste ne compte pas, un tir visé compte comme une attaque.
+- **Véhicules de secours** : ils reculent et contournent. Sur 20 bouchons construits exprès, 5 restaient coincés, il en reste 1, contre un mur. Laissé : il finit par partir hors de vue.
+- **Contrats** : un contrat réussi fait venir l'offre suivante après 90 à 140 s, si rien d'autre n'est proposé. Un contrat raté garde l'attente longue.
+- **Acacias** : la garnison ne grossit que si l'on vient à plusieurs (`crowded` dans `streets.json`). Seul, rien ne change.
+- **Mini-carte** : sa taille suit aussi la hauteur de l'écran.
+- **Nuit** : la boutique et le receleur de la Banlieue restent ouverts jour et nuit. Le concessionnaire ferme et le dit.
+- Un corps tombe toujours du côté libre, pas à travers un mur.
+- Fiche d'un contrat : les rues des habitudes sont celles de la carte. Avant, elle nommait la rue du gang la plus proche, parfois fausse.
+- Vengeance annoncée pendant qu'on est à la planque : l'attaque attend la prochaine sortie, et la fenêtre le dit.

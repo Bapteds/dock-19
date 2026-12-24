@@ -1,7 +1,7 @@
 /** Le procès : un avocat, trois questions une à la fois, un verdict. La simulation attend chaque réponse. */
 import { fortuneOf } from '../core/economy';
 import { caseById, chargeOf, chargeable } from '../core/crime';
-import { choiceOdds, trialLawyerCost } from '../core/justice';
+import { choiceOdds, inspectorOf, trialLawyerCost } from '../core/justice';
 import { LAWYER_IDS, TRIAL_CHOICES, TRIAL_STEPS, type GameState, type LawyerId, type Trial, type TrialChoice } from '../core/types';
 import { CIVICS, JUSTICE } from '../data';
 import { cash } from './estate';
@@ -16,9 +16,13 @@ let judged = false;
 export const wasJudged = (): boolean => { const was = judged; judged = false; return was; };
 export function openTrial(): void {
   judged = true;
-  store.openModal({ title: 'Le procès', dismissable: false, body: () => <Court /> });
+  store.openModal({ title: 'Le procès', heading: () => <Heading />, aside: true, dismissable: false, body: () => <Court /> });
 }
 
+function Heading() {
+  const s = useGame((x) => `${x.justice.trial === null}`);
+  return <>{s.justice.trial ? 'Le procès' : 'Garde à vue'}</>;
+}
 function Court() {
   const s = useGame((x) => `${store.rev}|${x.player.status.kind}|${x.justice.trial?.choices.length}|${x.justice.trial?.charge}|${x.justice.trial?.verdict}|${Math.floor(x.resources.money)}`);
   const { trial } = s.justice;
@@ -51,7 +55,7 @@ function Lawyers({ s }: { s: GameState }) {
   const cases = ids.flatMap((id) => caseById(s, id) ?? []);
   return (
     <>
-      <p>La police t'a pris, et tu as {ids.length > 1 ? `${ids.length} dossiers` : 'un dossier'} contre toi. Tout est jugé ensemble, une bonne fois.</p>
+      <p>{inspectorOf(s) ?? "L'inspecteur"} pose {ids.length > 1 ? `tes ${ids.length} dossiers` : 'ton dossier'} sur la table. Tout sera jugé ensemble, une bonne fois.</p>
       {cases.length > 0 && <p class="pied-note">{cases.map(caseTitle).join(' · ')}</p>}
       <Charge value={charge} />
       <h3 class="question">Qui te défend ?</h3>

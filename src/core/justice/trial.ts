@@ -19,7 +19,7 @@ import {
   type TrialChoice, type TrialStep, type Verdict,
 } from '../types';
 import { endOuting, enterCivic, leaveCivic } from '../world';
-import { castTrial, clearCast } from './cast';
+import { castCustody, castTrial, clearCast } from './cast';
 
 export type TrialCommand = Extract<JusticeCommand, { type: 'open_trial' | 'trial_choice' | 'close_trial' }>;
 
@@ -27,14 +27,29 @@ export type TrialCommand = Extract<JusticeCommand, { type: 'open_trial' | 'trial
 export function facesTrial(state: GameState): boolean {
   return V4_OPEN && state.player.status.kind === 'arrete' && (state.justice.trial !== null || chargeable(state).length > 0);
 }
+/** Arrêté avec un dossier, il passe par le commissariat : c'est là qu'il choisit son avocat. Sans décor, il choisit quand même. Pour `sim`. */
+export function startCustody(ctx: SimContext): void {
+  const { state } = ctx;
+  if (!facesTrial(state) || state.justice.trial || state.mission || !enterCivic(ctx, 'commissariat')) return;
+  castCustody(ctx, inspectorOf(state));
+}
+/** Celui qui suit la plus lourde des affaires jugées. Pure, pour l'interface aussi. */
+export function inspectorOf(state: GameState): string | null {
+  const ids = chargeable(state), file = state.crime.cases.filter((c) => ids.includes(c.id) && c.inspectorId !== null).sort((a, b) => b.progress - a.progress)[0];
+  return state.crime.inspectors.find((i) => i.id === file?.inspectorId)?.name ?? null;
+}
 /** La question posée maintenant, null hors d'un procès ou une fois le verdict rendu. Pure, pour l'interface. */
 export function trialStep(state: GameState): TrialStep | null {
   const { trial } = state.justice;
   return trial && !trial.verdict ? TRIAL_STEPS[trial.choices.length] ?? null : null;
 }
-/** Prix de l'avocat dans cette ville, en argent propre, calculé comme `economy.lawyerPrice`. Celui qui est affiché est celui qui est payé. */
+/**
+ * Prix de l'avocat dans cette ville, en argent propre, calculé comme `economy.lawyerPrice`, et jamais plus de `lawyerMaxShare` de la
+ * fortune. Celui qui est affiché est celui qui est payé.
+ */
 export function trialLawyerCost(state: GameState, lawyer: LawyerId): number {
-  return hardPrice(state, { ...noCost(), money: Math.round(JUSTICE.lawyers[lawyer].cost * (1 + legacyBonus(state, 'prix_avocat'))) }).money;
+  const price = hardPrice(state, { ...noCost(), money: Math.round(JUSTICE.lawyers[lawyer].cost * (1 + legacyBonus(state, 'prix_avocat'))) }).money;
+  return Math.min(price, Math.max(0, Math.floor(DATA.lawyerMaxShare * fortuneOf(state))));
 }
 const priceOf = (state: GameState, lawyer: LawyerId): Cost => ({ ...noCost(), money: trialLawyerCost(state, lawyer) });
 
@@ -77,12 +92,13 @@ export function applyTrial(ctx: SimContext, command: TrialCommand): void {
   switch (command.type) {
     case 'open_trial': {
       const caseIds = [...chargeable(state)], { charge } = JUSTICE.lawyers[command.lawyer];
+      // Avant la saisie, qui change la fortune : c'est le prix que le joueur a sous les yeux.
+      const cost = priceOf(state, command.lawyer);
       // Pris en pleine rue, sa sortie se règle d'abord : saisie comprise. Sans décor, le procès se tient quand même.
       if (enterCivic(ctx, 'tribunal')) castTrial(ctx);
       else if (state.mission) endOuting(ctx);
       const { maxShare } = JUSTICE.fine, seized = Number(state.player.memo.perdu ?? 0);
       justice.memo.plafond = Math.max(0, Math.floor(maxShare * (fortuneOf(state) + seized)) - seized);
-      const cost = priceOf(state, command.lawyer);
       if (cost.money > 0) payFrom(ctx, cost, 'propre', 'justice');
       const fled = justice.fugitiveUntil > 0 ? JUSTICE.prison.escape.charge : 0;
       justice.trial = {

@@ -2,6 +2,7 @@
 import { BONUSES, COMBAT, PLAYER } from '../../data';
 import { areHostile, clamp, distance, isChiefDown } from '../query';
 import { PLAYER_ID, type BodyPart, type EntityId, type Faction, type MissionState, type SimContext, type Unit } from '../types';
+import { isWalkable } from '../world';
 import { clearAct, findUnit, isComrade, mem } from './state';
 
 export function addStress(ctx: SimContext, u: Unit, amount: number): void {
@@ -68,6 +69,16 @@ export function damageUnit(
   if (u.hp <= 0) downUnit(ctx, m, u, damage);
 }
 
+/** Un corps tombe en arrière : il s'étend derrière lui, sur cette longueur. */
+const BODY = [0.5, 1, 1.5, 1.8], TURNS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2, -2, 2.4, -2.4, 2.8, -2.8];
+/** Contre un mur, il tombe du côté libre : sinon ses jambes ou sa tête dépassent dehors. */
+function fallClear({ state, map }: SimContext, u: Unit): void {
+  if (u.vehicleId !== null) return;
+  const free = (h: number) => BODY.every((d) => isWalkable(state, map, { cx: Math.floor(u.pos.x - Math.sin(h) * d), cz: Math.floor(u.pos.z - Math.cos(h) * d) }));
+  const turn = TURNS.find((t) => free(u.heading + t));
+  if (turn) u.heading += turn;
+}
+
 export function downUnit(ctx: SimContext, m: MissionState, u: Unit, lastDamage: number): void {
   const memo = mem(u);
   if (!memo.increvableUsed && u.stats.uniques.includes('increvable')) {
@@ -77,6 +88,7 @@ export function downUnit(ctx: SimContext, m: MissionState, u: Unit, lastDamage: 
     return;
   }
   if (u.carrying !== null) dropCarried(ctx, m, u);
+  fallClear(ctx, u);
   u.life = 'a_terre';
   u.action = 'a_terre';
   u.hp = 0;

@@ -5,7 +5,7 @@
     "max": 3,
     "life": 900,
     "activeMax": 2,
-    "first": 420
+    "first": 420, "after": [90, 140]
   },
   "clients": {
     "armateur": {"name": "L'Armateur", "districtId": "port", "relation": 0},

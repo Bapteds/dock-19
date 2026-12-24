@@ -127,6 +127,17 @@ export function dismissVehicle(ctx: SimContext, vehicleId: EntityId): void {
   if (driving) leaveTown(ctx, v);
 }
 
+/** Le fait attendre à l'écart, puis repartir. Ses heures limites reculent d'autant : `dt` secondes depuis le dernier appel. */
+export function holdVehicle(state: GameState, vehicleId: EntityId | null, hold: boolean, dt: number): void {
+  const v = state.traffic.vehicles.find((o) => o.id === vehicleId);
+  if (!v || !isCalled(v)) return;
+  const mem = vm(v);
+  if (!hold || mem.appel !== 'route') { delete mem.patiente; return; }
+  mem.patiente = true;
+  if (mem.limite !== undefined) mem.limite += dt;
+  if (mem.butoir !== undefined) mem.butoir += dt;
+}
+
 /** Où en est ce véhicule. null : retiré, volé, détruit, ou plus personne pour le conduire. */
 export function callStatus(state: GameState, vehicleId: EntityId | null): CallStage | null {
   const v = vehicleId === null ? null : state.traffic.vehicles.find((o) => o.id === vehicleId);
@@ -244,6 +255,12 @@ export function retrace(ctx: SimContext, v: Vehicle): void {
   const stops = target ? tailStops(ctx, v, target) : stopsNear(ctx, v.model, to, v);
   const trip = tripTo(ctx, v.model, v.lane!.id, v.lane!.at, stops, mem.accord, target);
   if (trip) follow(v, trip);
+}
+/** Depuis cette voie, il peut encore atteindre son but, ou une sortie s'il s'en va. */
+export function leadsOn(ctx: SimContext, v: Vehicle, lane: Lane, at: number): boolean {
+  const mem = vm(v), target = tailed(ctx, v);
+  const stops = mem.appel === 'repart' ? exitsFor(ctx, ctx.state.mission!, v.model) : target ? tailStops(ctx, v, target) : stopsNear(ctx, v.model, { x: mem.versX!, z: mem.versZ! }, v);
+  return tripTo(ctx, v.model, lane.id, at, stops, undefined, target) !== null;
 }
 /** La rue prévue reste bouchée : il passe par une autre, si elle mène encore où il va. `free` : la sortie est libre. */
 export function detour(ctx: SimContext, v: Vehicle, free: (turn: number, exit: number) => boolean): void {
@@ -407,7 +424,7 @@ export function stepCalls(ctx: SimContext, m: MissionState): void {
     if (mem.equipage && !manned(ctx, m, v)) continue;
     if (mem.appel === 'repart' && ctx.state.time.now - mem.departA! > LEAVE_LAST && unseenCrew(ctx, m, v)) { vanish(ctx, m, v); continue; }
     if (onRails(v)) {
-      v.siren = mem.sirene === true && (mem.appel === 'route' || (mem.attente ?? 0) > LOUD_STUCK || distance(v.pos, { x: mem.partX ?? v.pos.x, z: mem.partZ ?? v.pos.z }) < LOUD_START);
+      v.siren = mem.sirene === true && (mem.appel === 'route' || (mem.attente ?? 0) > LOUD_STUCK || mem.degagements !== undefined || distance(v.pos, { x: mem.partX ?? v.pos.x, z: mem.partZ ?? v.pos.z }) < LOUD_START);
       if (mem.appel === 'repart' && watchDistance(m, v.pos) > VANISH && unseen(ctx, m, v.pos)) { vanish(ctx, m, v); continue; }
       if (mem.appel === 'route' && mem.suit === undefined && ctx.state.time.now > mem.limite!) {
         mem.limite = ctx.state.time.now + 5;
@@ -415,7 +432,7 @@ export function stepCalls(ctx: SimContext, m: MissionState): void {
       }
       if (mem.appel === 'route' && mem.suit === undefined && mem.butoir !== undefined && ctx.state.time.now > mem.butoir
         && (ctx.map.roads.lanes[v.lane!.id].junction === null || ctx.state.time.now > mem.butoir + CROSS_FOR)) arrive(ctx, v);
-    } else if (mem.appel === 'repart') prepare(ctx, m, v);
+    } else if (mem.appel === 'repart' && mem.manoeuvre === undefined) prepare(ctx, m, v);
     if (mem.suit !== undefined) stepTail(ctx, m, v);
   }
 }
@@ -460,6 +477,13 @@ export function arrive(ctx: SimContext, v: Vehicle): void {
   mem.appel = 'sur_place';
   mem.arriveA = ctx.state.time.now;
   mem.attente = 0;
+  park(ctx, v, 'gare');
+}
+
+/** Manœuvre finie ou empêchée, de travers sur la chaussée. En route, il s'arrête là ; en partance, `prepare` le remet sur sa voie. */
+export function halt(ctx: SimContext, v: Vehicle): void {
+  if (vm(v).appel !== 'repart') { arrive(ctx, v); return; }
+  delete vm(v).rejoint;
   park(ctx, v, 'gare');
 }
 
@@ -679,7 +703,7 @@ export function clearWay(ctx: SimContext, on: readonly Vehicle[][]): Urgent[] {
     const here = lanes[v.lane!.id];
     if (here.stopAt !== null && v.route.length && here.length - v.lane!.at < 28) list.push({ v, junction: here.stopAt, lane: here.id, turn: v.route[0] });
     // Pas la place entre les files : ceux de devant roulent au lieu de se ranger, et lui ouvrent la route.
-    const own = vm(v), full = (own.attente ?? 0) > JAMMED;
+    const own = vm(v), full = (own.attente ?? 0) > JAMMED || own.degagements !== undefined;
     if (full) own.ouvreA = now + LEAD_FOR;
     const lead = now < (own.ouvreA ?? 0);
     // Celui qui tient le prochain croisement et n'avance pas le bloque pour tout le monde.

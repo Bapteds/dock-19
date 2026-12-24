@@ -102,6 +102,8 @@ export interface VehicleMemo {
   franchit?: number; contourne?: number;
   /** Jusqu'à cet instant : ceux de devant roulent au lieu de se ranger. */
   ouvreA?: number;
+  /** Il attend à l'écart qu'on lui dise d'avancer : ce n'est pas un bouchon. */
+  patiente?: boolean;
   /** Fois où un bouchon hors de vue a été sauté. */
   sauts?: number;
   /** Filature : unité suivie, prochaine vérification, allure permise. */
@@ -110,6 +112,8 @@ export interface VehicleMemo {
   demiA?: number;
   /** Prochain essai de demi-tour d'un véhicule appelé coincé. */
   demiTour?: number;
+  /** Bloqué sous les yeux du joueur : manœuvres déjà essayées. Remis à zéro dès qu'il a repris de la vitesse. */
+  degagements?: number;
   /** Dépanneuse : épave emportée, déjà chargée, longueur qui dépasse du plateau. Sur l'épave : le camion, et sa hauteur en mètres. */
   tire?: EntityId; charge?: boolean; traine?: number; remorque?: EntityId; hauteur?: number;
   /** Circulation : se range, ou dégage le croisement, devant une sirène jusqu'à cet instant. */

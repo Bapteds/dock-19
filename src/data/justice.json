@@ -4,6 +4,7 @@
     "habitue": {"name": "Avocate du quartier", "cost": 250, "charge": -15, "unlock": null},
     "tenor": {"name": "Ténor du barreau", "cost": 2500, "charge": -35, "unlock": "tenor"}
   },
+  "lawyerMaxShare": 0.2,
   "choices": {
     "nier": {"name": "Tout nier", "charge": -8, "risk": 0.3},
     "accuser_rival": {"name": "Accuser un rival", "charge": -18, "risk": 0.45},

@@ -183,6 +183,8 @@ export interface StreetData {
   /** Ville ouverte : guetteurs présents en permanence. Sous-ensemble de `gang` ; le reste sort au début d'une prise. */
   watch: SquadData;
   gang: SquadData; reinforcement: SquadData; reinforcementWaves: number; containers: number;
+  /** Ville ouverte : la garnison grossit de `squad` pour chaque personne à partir de la `from`e, personnage compris, `max` fois au plus. */
+  crowded?: { from: number; squad: SquadData; max: number };
 }
 export interface MissionsData {
   squadMax: number; reinforcementDelay: number;

@@ -2,8 +2,11 @@
 #ui {
   /* 220 px à 1440 × 900, sans suivre la taille du texte : elle a son propre réglage. */
   --unite-carte: clamp(12.5px, min(.9vw, 1.45vh), 18px);
-  --mini: calc(var(--unite-carte) * 17);
+  /* Sur un petit écran, elle garde sa part : un quart de la hauteur. */
+  --mini: min(calc(var(--unite-carte) * 17), 24.5vh);
 }
+/* Portable de 1280 px : assez petite pour que tout tienne sous 7 % de l'écran, même pendant la prise d'une rue. */
+@media (max-width: 1360px) { #ui { --mini: min(calc(var(--unite-carte) * 17), 20.7vh); } }
 #ui:has(.mini-petite) { --mini: calc(var(--unite-carte) * 13.1); }
 #ui:has(.mini-grande) { --mini: calc(var(--unite-carte) * 20.8); }
 .mini { position: absolute; left: var(--bord); bottom: var(--bord); width: var(--mini); text-shadow: var(--ombre); pointer-events: auto; }

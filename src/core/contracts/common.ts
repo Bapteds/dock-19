@@ -19,7 +19,8 @@ type Range = readonly [number, number];
 export type PlaceId = 'travail' | 'repaire' | 'domicile';
 /** Clés de `contracts.json` absentes de `ContractsData`. */
 interface More {
-  offers: { first: number };
+  /** Délai avant l'offre suivante : la toute première, puis après un contrat réussi. */
+  offers: { first: number; after: Range };
   relation: { driftPerMinute: number; betrayalSilence: number; allyMoney: number };
   observe: { range: number; placeRange: number; placeMult: number; facts: Record<TargetFact, number> };
   act: Record<'range' | 'leverRange' | 'cacheTime' | 'time' | 'leverTimeMult' | 'watchRange' | 'aloneRange' | 'guardRange' | 'deliverRange' | 'downTime' | 'reportGrace', number>;
@@ -86,6 +87,8 @@ export function slotAt(target: ContractTarget, hour: number): Slot {
 }
 export const slotNow = (state: GameState, c: Contract): Slot => slotAt(c.target, clockOf(state.time.now).hour);
 const planOf = (c: Contract, slot: Slot) => MORE.routines[c.target.kind].find((s) => s.from === slot.from);
+/** Ce qu'il fait à cette heure, et s'il y est sans ses gardes. Pour l'interface. */
+export const habitOf = (c: Contract, slot: Slot): { place: PlaceId; alone: boolean } | null => planOf(c, slot) ?? null;
 /** À cette heure, personne ne l'accompagne. */
 export const isAlone = (c: Contract, slot: Slot): boolean => planOf(c, slot)?.alone === true;
 export function placeOf(c: Contract, place: PlaceId): Vec2 {

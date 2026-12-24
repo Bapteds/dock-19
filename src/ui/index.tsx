@@ -50,13 +50,13 @@ function Game() {
   );
 }
 function Paused() {
-  const s = useGame((x) => `${x.time.paused}${x.phase}${store.autoPaused}`);
-  if (!s.time.paused || s.phase === 'bilan' || store.autoPaused) return null;
+  const s = useGame((x) => `${x.time.paused}${x.phase}${store.autoPaused}${x.player.status.kind}`);
+  if (!s.time.paused || s.phase === 'bilan' || store.autoPaused || s.player.status.kind === 'arrete') return null;
   return <div class="cadre-pause" aria-hidden="true" />;
 }
 function PausePlate() {
-  const s = useGame((x) => `${x.time.paused}${x.phase}${store.autoPaused}`);
-  if (!s.time.paused || s.phase === 'bilan' || store.autoPaused) return null;
+  const s = useGame((x) => `${x.time.paused}${x.phase}${store.autoPaused}${x.player.status.kind}`);
+  if (!s.time.paused || s.phase === 'bilan' || store.autoPaused || s.player.status.kind === 'arrete') return null;
   return (
     <button type="button" class="pause" onClick={togglePause}>
       <b>Pause</b>

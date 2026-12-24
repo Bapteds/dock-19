@@ -23,7 +23,7 @@ export function hero(state: GameState | null = store.api.getState()): Unit | nul
 }
 /** L'écran du contrôle direct : il reste sous un menu ou la carte, qui n'arrêtent le jeu que le temps de les lire. */
 export const isDirectView = (s: GameState): boolean =>
-  s.phase === 'mission' && s.mission?.sortie?.player === true && (!s.time.paused || store.autoPaused);
+  s.phase === 'mission' && s.mission?.sortie?.player === true && (!s.time.paused || store.autoPaused || s.player.status.kind === 'arrete');
 
 /** « Repérés », ou « Repéré » quand il est seul. */
 export const spotted = (m: MissionState, word = 'Repéré'): string => word + (hero() && m.units.filter((u) => u.faction === 'equipe').length < 2 ? '' : 's');

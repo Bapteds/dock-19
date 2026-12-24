@@ -33,7 +33,7 @@ function Body({ s }: { s: GameState }) {
         {TABS.map((t) => <button type="button" key={t.id} aria-pressed={affair === t.id} onClick={() => { store.sound('clic'); store.set({ affair: t.id }); }}>{t.name}{counts[t.id] > 0 && <small class="chiffre"> {counts[t.id]}</small>}</button>)}
       </nav>
       {threats(s).map((v) => (
-        <button type="button" class="ligne-clic menace-ligne" key={v.id} onClick={() => openVengeance(v.id)}><Icon id="alerte" /><span class="grandit"><b>{v.name} veut se venger</b><small>Répondre avant <span class="chiffre">{clock(v.nextAt - s.time.now)}</span></small></span></button>
+        <button type="button" class="ligne-clic menace-ligne" key={v.id} onClick={() => openVengeance(v.id)}><Icon id="alerte" /><span class="grandit"><b>{v.name} veut se venger</b><small>Répondre avant {v.nextAt > s.time.now ? <span class="chiffre">{clock(v.nextAt - s.time.now)}</span> : 'de sortir'}</small></span></button>
       ))}
       {affair === 'contrats' ? <Contracts s={s} /> : affair === 'dossiers' ? <Cases s={s} /> : <Journal s={s} />}
     </>

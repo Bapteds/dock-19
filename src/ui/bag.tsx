@@ -50,7 +50,7 @@ function BagBody() {
         })}
       </div>
       <p class="pied-note" style={{ margin: '.4rem 0 .7rem' }}>{PLAYER.supplies[outfit].description}</p>
-      {V4_OPEN && s.crime.stain && <div class="acte tache"><span class="grandit"><b class="moins">Tes vêtements sont tachés</b><small>On te remarque plus vite, et c'est une preuve. Change de tenue, ou lave-toi.</small></span>
+      {V4_OPEN && s.crime.stain && <div class="acte tache"><span class="grandit"><b class="moins">Tes vêtements sont tachés</b><small>On te remarque plus vite, et celui qui les voit peut te dénoncer. Change de tenue, ou lave-toi.</small></span>
         <Button command={{ type: 'wash_clothes' }} why={whyNot(s, { type: 'wash_clothes' }, { say: { hors_de_portee: 'À la planque ou chez toi', mauvaise_phase: 'À la planque ou chez toi' } })}>Se laver</Button></div>}
       <Button pressed={masked} command={{ type: 'wear', outfit, masked: !masked }} why={hasSupply(s, 'masque') ? whyNot(s, { type: 'wear', outfit, masked: !masked }) : 'Il te faut une cagoule : en boutique'}>
         <Icon id="hommes" /> {masked ? 'Ôter la cagoule' : 'Mettre la cagoule'}

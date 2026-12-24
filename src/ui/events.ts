@@ -3,7 +3,7 @@ import type { BarkId, GameEvent, GameState, HomeFact, LootDrop } from '../core/t
 import { isChiefDown, manById, unitById } from '../core/query';
 import { homeFacts } from '../core/world';
 import { PLAYER_ID } from '../core/types';
-import { alertCause, isAttacked, isWarning, noteFall } from './blame';
+import { alertCause, isAttacked, isOvert, isWarning, noteFall, townAlert } from './blame';
 import { hero, spotted } from './direct';
 import { firstJob } from './places';
 import { propertyName } from './estate';
@@ -142,9 +142,8 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       case 'mission_stage':
         // L'annonce de l'action dit déjà l'essentiel, et une défense s'ouvre sur l'alerte : pas de « Repérés ».
-        // V4. Un mort sans témoin : personne n'est au courant, donc pas d'alerte.
-        if (e.stage === 'action' && events.some((x) => x.type === 'case_opened' && state.crime.cases.some((c) => c.id === x.caseId && c.status === 'cache'))) store.announce('Personne n\'a rien vu', 'On finira par le trouver', 'equipe');
-        else if (e.stage === 'action' && state.mission?.kind !== 'defense' && !events.some((x) => x.type === 'action_started')) store.announce(alertCause(events, state) ?? spotted(state.mission!), 'L\'alerte est donnée', 'gang');
+        // Le reste de la ville passe par `townAlert`, plus bas : là, un geste ne suffit pas à donner l'alerte.
+        if (e.stage === 'action' && isOvert(state) && state.mission?.kind !== 'defense' && !events.some((x) => x.type === 'action_started')) store.announce(alertCause(events, state) ?? spotted(state.mission!), 'L\'alerte est donnée', 'gang');
         if (e.stage === 'fuite' && !state.mission?.sortie) store.announce('On sort !', 'Ramène tout le monde à la sortie', 'accent');
         break;
       case 'objective_updated':
@@ -271,7 +270,11 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         store.announce('L\'alarme est partie', `Police dans ${Math.round(e.duration)} secondes : prends ce que tu peux`, 'police', 3);
         break;
       case 'vehicle_boarded':
-        if (mine(e.unitId) && e.stolen && e.seat === 0) store.toast(e.seen ? 'Voiture volée, un témoin a tout vu' : 'Voiture volée, personne n\'a rien vu', e.seen ? 'mauvais' : 'bon');
+        if (mine(e.unitId) && e.stolen && e.seat === 0) {
+          // Chassé de sa voiture, le conducteur a vu. Sans témoin connu, on ne promet rien.
+          const driver = events.some((x) => x.type === 'driver_fled' && x.vehicleId === e.vehicleId);
+          store.toast(driver ? 'Voiture volée, son conducteur a tout vu' : e.seen ? 'Voiture volée, un témoin a tout vu' : 'Voiture volée', driver || e.seen ? 'mauvais' : 'info');
+        }
         break;
       case 'vehicle_stored': store.toast(`${VEHICLES[e.model].name} : rangée au garage`, 'bon'); break;
       case 'vehicle_burning':
@@ -375,5 +378,8 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
     if (V4_OPEN) handleV4(e, state, overlay);
     if (PHONE_OPEN) handlePhone(e, state);
   }
+  // Au tribunal ou en prison, la rue n'existe pas.
+  const alert = state.phase === 'mission' && state.mission?.sortie && !civicOf(state) ? townAlert(events, state) : null;
+  if (alert) store.announce(alert.title, alert.detail, 'gang');
   if (clean.length) store.toast(`Blanchi cette nuit : +${money(clean.reduce((a, b) => a + b, 0))} d'argent propre`, 'propre');
 }

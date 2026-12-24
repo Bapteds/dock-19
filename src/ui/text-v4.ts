@@ -14,7 +14,7 @@ export const CRIMES: Record<CrimeKind, string> = {
   meurtre: 'Meurtre', agression: 'Agression', cambriolage: 'Cambriolage', braquage: 'Braquage', vol_voiture: 'Vol de voiture', incendie: 'Incendie', enlevement: 'Enlèvement',
 };
 export const CASE_STATUS: Record<CaseFile['status'], string> = {
-  cache: 'Personne ne sait', signale: 'La police est prévenue', enquete: 'Enquête ouverte', mandat: 'Mandat signé', juge: 'Jugé', classe: 'Classé',
+  cache: 'Pas encore signalé', signale: 'La police est prévenue', enquete: 'Enquête ouverte', mandat: 'Mandat signé', juge: 'Jugé', classe: 'Classé',
 };
 export const OUTCOME: Record<CaseSummary['outcome'], string> = {
   classe: 'Classé sans suite', relaxe: 'Relaxe', amende: 'Amende', peine: 'Prison', oublie: 'Oublié', autre_coupable: 'Un autre a payé',

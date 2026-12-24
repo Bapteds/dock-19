@@ -9,7 +9,8 @@ import { ride } from './cars';
 import { awayLine, manLine } from './hideout';
 import { Icon, Portrait } from './icons';
 import { businessAt, shopAt } from './income';
-import { hero, isDirectView, spotted } from './direct';
+import { isAlerted } from './blame';
+import { hero, isDirectView } from './direct';
 import { togglePause } from './input';
 import { keyLabel, keyNames } from './keyboard';
 import { openPauseMenu } from './menu';
@@ -51,15 +52,16 @@ export function HudButtons() {
   );
 }
 export function Stroll() {
-  const m = useMission((x, s) => [x.streetId, currentDistrict(s), s.heist.done === 0, s.streets[x.streetId].owner, x.stage, Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
-  const alert = m.stage === 'action';
+  const m = useMission((x, s) => [x.streetId, currentDistrict(s), s.heist.done === 0, s.streets[x.streetId].owner, x.stage, isAlerted(s), Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
+  // Sans alerte connue, on ne dit pas « pas repéré » : le joueur n'en sait rien.
+  const alert = isAlerted(store.api.getState()!);
   return (
     <div class="bloc">
       <header class="mission-tete">
         <Plaque tone={store.api.getState()!.streets[m.streetId].owner === 'joueur' ? 'equipe' : 'gang'} small>{STREETS[m.streetId].name}</Plaque>
         <HudButtons />
       </header>
-      <p class={`etape seule ${m.stage}`}>{DISTRICTS[currentDistrict(store.api.getState()!)].name}. {alert ? 'En alerte' : `Pas ${spotted(m, 'repéré')}`}</p>
+      <p class={`etape seule ${alert ? 'action' : 'approche'}`}>{DISTRICTS[currentDistrict(store.api.getState()!)].name}{alert && '. En alerte'}</p>
       {!alert && firstJob(store.api.getState()!) && <p class="premiers-pas">Clic droit : marcher. Molette : voir plus loin. La flèche mène à l'épicerie, ton premier coup.</p>}
       <Bag m={m} />
     </div>

@@ -1,6 +1,7 @@
 /** Gestion entre deux missions : ressources, conseils, ville, planque, jalons. */
 import type { ComponentChildren } from 'preact';
 import { businessIncome, businessUpgradeCost, garageRoom, isManAvailable, launderSources, manStats, maxMen, roomUpgradeCost, shopIncome, vehiclePrices } from '../core/economy';
+import { isNamed } from '../core/crime';
 import { V4_OPEN, content, itemById, openRelays, rectCenter } from '../core/query';
 import { checkCommand } from '../core/sim';
 import {
@@ -212,8 +213,8 @@ function tips(s: GameState): Tip[] {
   if (s.unlocks.includes('blanchiment') && s.finance.dirty >= 100 && !Object.keys(s.finance.launder).length && launderSources(s).length) out.unshift({ id: 'blanchir', text: 'Blanchir ton argent', detail: `${money(s.finance.dirty)} d'argent sale dort ici`, go: show('argent') });
   if (s.finance.stage !== 'calme') out.unshift({ id: 'fisc', text: 'Le fisc s\'intéresse à toi', detail: 'Baisse les sommes, ou prends un avocat', go: show('argent') });
   if (V4_OPEN) {
-    if (s.crime.stain) out.unshift({ id: 'laver', text: 'Laver tes vêtements', detail: 'Ils sont tachés : on te remarque, et c\'est une preuve', go: () => { store.sound('valide'); store.dispatch({ type: 'wash_clothes' }); } });
-    const offer = s.contracts.list.find((c) => c.status === 'propose'), hunted = openCases(s).find((c) => c.progress >= 50);
+    if (s.crime.stain) out.unshift({ id: 'laver', text: 'Laver tes vêtements', detail: 'Ils sont tachés : celui qui les remarque peut te dénoncer', go: () => { store.sound('valide'); store.dispatch({ type: 'wash_clothes' }); } });
+    const offer = s.contracts.list.find((c) => c.status === 'propose'), hunted = openCases(s).find((c) => c.progress >= 50 && isNamed(c));
     if (offer) out.unshift({ id: 'contrat', text: 'Répondre à un contrat', detail: offer.title, go: () => openAffairs('contrats', { contractId: offer.id }) });
     if (hunted) out.unshift({ id: 'dossier', text: 'Étouffer une enquête', detail: `${caseTitle(hunted)}, ${Math.round(hunted.progress)} %`, go: () => openAffairs('dossiers', { caseId: hunted.id }) });
   }

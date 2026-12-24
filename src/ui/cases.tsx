@@ -71,7 +71,7 @@ export function CaseSheet({ s, c }: { s: GameState; c: CaseFile }) {
         {inspector && <div><dt>Inspecteur</dt><dd>{inspector.name}, {CRIME.inquiry.tempers[inspector.temper].name.toLowerCase()}</dd></div>}
       </dl>
       {why ? <p class="pied-note"><span class="moins">Ton nom est apparu : {why}.</span></p>
-        : !over && <p class="pied-note">Rien ne mène à toi pour l'instant.</p>}
+        : !over && <p class="pied-note">Ton nom n'est pas au dossier.</p>}
       {!over && <div>
         <p class="ligne"><span class="doux">Avancement de l'enquête</span><b class={`chiffre ${hot(c) ? 'moins' : ''}`}>{Math.round(c.progress)} %</b></p>
         <Bar value={c.progress} max={100} tone={hot(c) ? 'danger' : 'bleu'} label="Avancement de l'enquête" />

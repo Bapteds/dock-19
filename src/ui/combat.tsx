@@ -224,13 +224,13 @@ export function Heat() {
   const advice = () => {
     if (s.phase !== 'mission' && heat > 0) return s.unlocks.includes('pot_de_vin') ? 'Attends, ou paie un pot-de-vin, pour la faire baisser' : 'Elle baisse avec le temps : attends un peu';
     if (heat > 0 && coming === null && unseenFor > POLICE.decay.unseenDelay) return 'Hors de vue : elle baisse';
-    return next ? `Niveau ${next.level} à ${next.threshold}. Tirs, morts et témoins la font monter` : 'Sème la police pour la faire baisser';
+    return next ? `Niveau ${next.level} à ${next.threshold}. ${s.mission && !s.mission.sortie ? 'Tirs, morts et témoins' : 'Les crimes vus et les alarmes'} la font monter` : 'Sème la police pour la faire baisser';
   };
   return (
     <div class={`bloc recherche n${level}`}>
       <div class="recherche-tete">
         <Icon id="gyrophare" />
-        <span>{level ? `Recherché, niveau ${level} sur ${levels.length}` : 'Police calme'}</span>
+        <span>{level ? `Recherché, niveau ${level} sur ${levels.length}` : 'Pas recherché'}</span>
         <b class="chiffre">{Math.floor(heat)}</b>
       </div>
       <div class="jauge" role="meter" aria-label="Jauge de recherche" aria-valuenow={Math.floor(heat)} aria-valuemin={0} aria-valuemax={100}>

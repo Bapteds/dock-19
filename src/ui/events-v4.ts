@@ -1,5 +1,5 @@
 /** Ce que le joueur apprend des événements de la V4. Seulement ce que lui ou ses hommes peuvent savoir. Appelé si `V4_OPEN`. */
-import { caseById } from '../core/crime';
+import { caseById, isNamed } from '../core/crime';
 import { contractById } from '../core/contracts';
 import { distance } from '../core/query';
 import type { DayPhase, GameEvent, GameState, Vec2 } from '../core/types';
@@ -48,6 +48,8 @@ export function handleV4(e: GameEvent, state: GameState, overlay: Overlay): void
   const me = hero(state);
   const near = (pos: Vec2 | null) => pos !== null && me !== null && distance(me.pos, pos) < SEEN;
   const titleOf = (id: number) => { const c = caseById(state, id); return c?.known ? caseTitle(c) : null; };
+  /** Une affaire connue de la police n'est pas une affaire à son nom. */
+  const suspect = (id: number) => { const c = caseById(state, id); return c && isNamed(c) ? 'tu es suspect' : 'suspect inconnu'; };
   const contract = (id: number) => contractById(state, id)?.title ?? 'Contrat';
   switch (e.type) {
     case 'day_phase': { const text = PHASES[e.phase]; if (text && state.phase === 'mission') store.toast(text); break; }
@@ -58,9 +60,9 @@ export function handleV4(e: GameEvent, state: GameState, overlay: Overlay): void
       break;
     }
     // --- Affaires ---
-    case 'case_known': { const t = titleOf(e.caseId); if (t) store.announce('La police a un dossier', `${t}. ${CASE_STATUS[caseById(state, e.caseId)!.status]}`, 'police', 2); break; }
+    case 'case_known': { const t = titleOf(e.caseId); if (t) store.announce('La police a un dossier', `${t}. ${CASE_STATUS[caseById(state, e.caseId)!.status]}, ${suspect(e.caseId)}`, 'police', 2); break; }
     case 'case_reported': { const t = titleOf(e.caseId); if (t) store.toast(`${t} : la police est prévenue`, 'mauvais'); break; }
-    case 'case_progress': { const t = e.progress >= 50 ? titleOf(e.caseId) : null; if (t && e.clueId !== null) store.toast(`${t} : l'enquête avance, ${Math.round(e.progress)} %`, 'mauvais'); break; }
+    case 'case_progress': { const t = e.progress >= 50 ? titleOf(e.caseId) : null; if (t && e.clueId !== null) store.toast(`${t} : l'enquête avance, ${Math.round(e.progress)} %, ${suspect(e.caseId)}`, isNamed(caseById(state, e.caseId)!) ? 'mauvais' : 'info'); break; }
     case 'case_action_done': store.sound(e.success ? 'valide' : 'refus'); store.toast(ACTION_RESULT[e.action][e.success ? 0 : 1], e.success ? 'bon' : 'mauvais'); break;
     case 'warrant_issued': store.announce('Un mandat contre toi', `Perquisition${e.propertyId ? ` : ${propertyName(e.propertyId)}` : ''}, dans ${clock(e.at - state.time.now)}`, 'police', 3); break;
     case 'property_searched': store.announce('Perquisition', `${e.propertyId ? `${propertyName(e.propertyId)} : ` : ''}${e.found ? 'ils ont trouvé quelque chose' : 'ils repartent les mains vides'}`, 'police', 3); break;

@@ -8,18 +8,23 @@
 import { CRIME } from '../../data';
 import { V4_OPEN } from '../query';
 import type {
-  CaseFile, CaseSummary, Clue, CrimeCommand, CrimeReport, CrimeState, EmergencyKind, EntityId, GameState, Interaction, Person,
+  CaseFile, CaseSummary, Clue, CrimeCommand, CrimeReport, CrimeState, EmergencyKind, EntityId, FactKind, GameState, Interaction, Person,
   RejectReason, SimContext, Trace, Vec2,
 } from '../types';
+import { personOf } from '../npc';
 import { getMap } from '../world';
 import { stepAftermath } from './aftermath';
-import { isOpen, outing, putClue } from './common';
+import { isOpen, lastAct, outing, putClue } from './common';
 import { EVERY, applyGesture, chanceOf, checkGesture, gestureOffers, signs, stepDiscovery, type Sign } from './discover';
 import * as emergency from './emergency';
-import { applyAction, chargeFor, chargeableIds, checkAction, redHanded, stepInquiry, watchSales } from './inquiry';
+import { applyAction, chargeFor, chargeableIds, checkAction, redHanded, repair, settleNames, stepInquiry, watchSales } from './inquiry';
 import { open, readEvents, stepFires } from './open';
+import { bareFace, forgetSights } from './sight';
 import { addTraceAt, canWash, clean, isStained, readShots, stepStain, stepTraces } from './traces';
 
+/** Le joueur est-il au dossier, et pourquoi. Pour l'interface. */
+export { isNamed, whyNamed } from './common';
+export { GIVEN_AWAY } from './inquiry';
 /** Téléphone, pour `phone` et `nav` : écoute, traçage, saisie, téléphone d'une victime. */
 export { overhear, photoValue, relativeWarns, seizePhone, stallDiscovery, tapRisk, traceZone, victimPhoneOf } from './phone';
 
@@ -87,8 +92,24 @@ export function openCase(ctx: SimContext, report: CrimeReport): EntityId | null 
 }
 export function addClue(ctx: SimContext, caseId: EntityId, clue: Pick<Clue, 'kind' | 'ref' | 'label'> & { strength?: number }): void {
   const file = V4_OPEN ? caseById(ctx.state, caseId) : null;
-  if (file) putClue(ctx, file, clue);
+  if (!file) return;
+  const link = hearsay(ctx.state, file, clue);
+  // Il accuse sans avoir rien vu : la police l'écoute, sans nom à écrire.
+  const label = link === null && clue.label.includes("t'avoir reconnu") ? clue.label.replace("dit t'avoir reconnu", "accuse quelqu'un sans l'avoir vu") : clue.label;
+  putClue(ctx, file, { ...clue, label, link });
 }
+/** Ce que raconte quelqu'un ne nomme le joueur que s'il sait que c'est lui, et si l'acte se voyait. Une caméra ou un téléphone parlent seuls. */
+function hearsay(state: GameState, file: CaseFile, clue: Pick<Clue, 'kind' | 'ref' | 'label'>): string | null {
+  if (!file.byPlayer) return null;
+  if (clue.kind === 'camera') return bareFace(file) ? 'une caméra t\'a filmé' : null;
+  if (clue.kind === 'telephone') return 'ton téléphone t\'a trahi';
+  if (clue.kind === 'objet_revendu') return 'un objet volé a été revendu par toi';
+  if (clue.kind !== 'temoin' || clue.ref === null || !(file.memo.expose === true || file.memo.vu === true)) return null;
+  const known = personOf(state, clue.ref), list = known ? (state.people.list[clue.ref.split('~')[0]]?.memories ?? []) : [];
+  const sure = list.some((m) => m.aboutPlayer && ACTS.has(m.kind) && (m.caseId === file.id || Math.abs(m.at - lastAct(file)) <= CRIME.cases.mergeTime));
+  return sure ? `${known!.name} raconte que c'est toi` : null;
+}
+const ACTS: ReadonlySet<FactKind> = new Set<FactKind>(['meurtre', 'violence', 'vol']);
 export function addTrace(ctx: SimContext, trace: Pick<Trace, 'kind' | 'pos' | 'heading' | 'buildingId' | 'caseId'>): void {
   if (V4_OPEN) addTraceAt(ctx, trace.kind, trace.pos, trace.heading, trace.buildingId, trace.caseId);
 }
@@ -131,11 +152,12 @@ export function applyCrimeCommand(ctx: SimContext, command: CrimeCommand): Rejec
 }
 
 /** Notes qui n'ont de sens que pendant une sortie. */
-const OUTING_NOTES = /^(touche|epave|entree|vol)_/;
+const OUTING_NOTES = /^(touche|epave|entree|vol|tache)_/;
 
 /** Un pas, après `world` : lit `ctx.events` (morts, vols, tirs, corps), fait avancer dossiers, traces et secours. */
 export function stepCrime(ctx: SimContext): void {
   const { state } = ctx, { crime, time } = state;
+  for (const file of crime.cases) if (file.memo.regle !== 1) repair(ctx, file);
   readEvents(ctx);
   redHanded(ctx);
   readShots(ctx);
@@ -153,7 +175,9 @@ export function stepCrime(ctx: SimContext): void {
     emergency.stepRemains(ctx, file);
     if (stepAftermath(ctx, file) && emergency.forgetBodies(ctx, file)) crime.cases = crime.cases.filter((c) => c !== file);
   }
+  settleNames(ctx);
   if (time.tick % (EVERY * 10)) return;
+  forgetSights(state);
   watchSales(ctx);
   if (!state.mission) for (const key in crime.memo) if (OUTING_NOTES.test(key)) delete crime.memo[key];
   for (const key in crime.memo) if (key.startsWith('prix_') && Number(crime.memo[key]) <= time.now) delete crime.memo[key];

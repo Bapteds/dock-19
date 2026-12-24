@@ -26,6 +26,7 @@
     "callDelay": [4, 12],
     "moveClue": 0.25,
     "seenClue": 1,
+    "sceneTell": 0.25,
     "liveLead": 30,
     "retry": 10,
     "gestureReach": 2.5,
@@ -42,7 +43,10 @@
     "sameSpot": 1.5,
     "tellWeight": 0.25,
     "clueChance": 0.5,
-    "clueMax": 2
+    "clueMax": 2,
+    "stainRange": 6,
+    "stainPolice": 12,
+    "stainTell": 0.15
   },
   "emergency": {
     "speed": 11, "minDelay": 25, "from": {"ambulance": "avenue_ouest", "police": "avenue_centrale", "pompiers": "avenue_est", "depanneuse": "avenue_est"},

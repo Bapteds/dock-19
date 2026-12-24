@@ -10,8 +10,10 @@ import { distance, districtAt, isActive, newId, unitById, vehicleById } from '..
 import { bodyDistance, callStatus, callVehicle, dismissVehicle, holdVehicle } from '../traffic';
 import type { CaseFile, EmergencyCall, EmergencyKind, EnemyId, EntityId, SimContext, Unit, VehicleId, Vec2 } from '../types';
 import { roomFor } from '../world';
+import { askAround } from './discover';
 import { actorOf, dropUnits, sendAway, spawnActor, walkTo } from './actors';
-import { addStep, inSight, isNear, lastAct, makeKnown, num, outing, putClue, range, sceneOf } from './common';
+import { bareFace, showsFace } from './sight';
+import { addStep, inSight, inline, isNear, lastAct, makeKnown, num, outing, putClue, range, sceneOf } from './common';
 
 const E = CRIME.emergency;
 /** Pas entre deux regards sur les secours. */
@@ -47,7 +49,12 @@ export function travelTime(ctx: SimContext, kind: EmergencyKind, pos: Vec2): num
 export function callEmergency(ctx: SimContext, kind: EmergencyKind, pos: Vec2, caseId: EntityId | null, calledBy: string | null): void {
   const { crime, time } = ctx.state;
   // Déjà en route ou sur place : on n'en envoie pas un second.
-  if (crime.calls.some((c) => c.kind === kind && c.status !== 'repart' && (caseId !== null && c.caseId === caseId || distance(c.pos, pos) < E.stopRange))) return;
+  const same = crime.calls.find((c) => c.kind === kind && c.status !== 'repart' && (caseId !== null && c.caseId === caseId || distance(c.pos, pos) < E.stopRange));
+  if (same) {
+    // Venus pour du bruit, ils découvrent une affaire : la patrouille devient la sienne.
+    if (caseId !== null && same.caseId === null && crime.memo[`bruit_${same.id}`] === true) { same.caseId = caseId; delete crime.memo[`bruit_${same.id}`]; }
+    return;
+  }
   if (crime.calls.length >= E.maxCalls) return;
   const arrivesAt = time.now + travelTime(ctx, kind, pos);
   const call: EmergencyCall = {
@@ -150,6 +157,7 @@ export function stepEmergency(ctx: SimContext): void {
       crime.calls = crime.calls.filter((c) => c !== call);
       delete crime.memo[`attaque_${call.id}`];
       delete crime.memo[`attend_${call.id}`];
+      delete crime.memo[`bruit_${call.id}`];
       ctx.emit({ type: 'emergency_left', callId: call.id, kind: call.kind, pos: { ...call.pos } });
     }
   }
@@ -165,6 +173,7 @@ function arrive(ctx: SimContext, call: EmergencyCall, file: CaseFile | null): vo
   // Il voit les secours arriver : il sait qu'il y a une affaire, et peut remonter la chaîne.
   if (inSight(ctx.state, call.pos)) makeKnown(ctx, file);
   const { memo } = file;
+  if (call.kind === 'police') askAround(ctx, file);
   callExperts(ctx, file);
   // L'inspecteur est là : l'enquête peut commencer.
   if (call.kind === 'inspecteur') memo.enqueteA = now;
@@ -233,7 +242,7 @@ function evacuate(ctx: SimContext, file: CaseFile): void {
       if (personId) setFate(ctx, personId, 'hopital', now + range(ctx, E.hospital), file.id);
       addStep(ctx, file, 'ambulance', personId, `${name} part à l'hôpital et va s'en sortir.`);
       // Remis, il raconte ce qu'il a vu.
-      if (file.byPlayer) putClue(ctx, file, { kind: 'temoin', ref: personId, label: `${name} peut parler à l'hôpital.` });
+      if (file.byPlayer) putClue(ctx, file, { kind: 'temoin', ref: personId, label: `${name} peut parler à l'hôpital.`, link: bareFace(file) ? `${inline(name)} t'a reconnu` : null });
     } else {
       file.kind = 'meurtre';
       if (personId) setFate(ctx, personId, 'mort', now + range(ctx, PEOPLE.replace.after), file.id);
@@ -316,7 +325,7 @@ function readAttacks(ctx: SimContext): void {
     ctx.emit({ type: 'emergency_attacked', callId: call.id, kind: call.kind, pos: { ...call.pos } });
     addReputation(ctx, districtAt(ctx.map, call.pos), E.attackReputation, 'secours');
     const file = state.crime.cases.find((c) => c.id === call.caseId);
-    if (file) putClue(ctx, file, { kind: 'temoin', ref: `secours_${call.id}`, label: 'Les secours ont été attaqués devant tout le monde.' });
+    if (file) putClue(ctx, file, { kind: 'temoin', ref: `secours_${call.id}`, label: 'Les secours ont été attaqués devant tout le monde.', link: showsFace(state, by.manId === null ? [] : [by.manId]) ? 'les secours que tu as attaqués t\'ont vu' : null });
     // Les agents de la scène redeviennent de vrais policiers : `ai` les conduit. Les autres s'enfuient.
     for (const id of call.unitIds) {
       const u = unitById(state, id);

@@ -1,8 +1,11 @@
 /** Jauge de recherche et arrivées de la police. */
 import { AI, CRIME, JUSTICE, MISSIONS, NPC, POLICE } from '../../data';
 import { caseOfBody } from '../crime';
-import { isOpen, lastAct, sceneOf } from '../crime/common';
-import { V4_OPEN, clamp, distance, isActive, streetAt, unitById } from '../query';
+import { isOpen, lastAct, outing, personIdOf, sceneOf } from '../crime/common';
+import { heardAt, witnessed } from '../crime/discover';
+import { travelTime } from '../crime/emergency';
+import { noteSights, sawIt } from '../crime/sight';
+import { V4_OPEN, clamp, distance, inRect, isActive, streetAt, unitById } from '../query';
 import type { CaseFile, EventOf, GameEvent, MissionState, PoliceState, SimContext, Vec2 } from '../types';
 import { aboard, countPatrol, isOurs, isPatrol, noteRaids, sendCars, stepRoadblocks } from './patrol';
 import { addProp, spawnGroup, squadList } from './spawn';
@@ -54,6 +57,14 @@ export function callPatrol(
   ctx: SimContext, mission: MissionState, at: Vec2, delay: number, heat: number, cause: HeatCause = 'temoin',
 ): number {
   const { police, time } = ctx.state, { memo } = mission;
+  const blind = blindCaller(ctx, at, cause);
+  if (blind !== null) {
+    // Il n'a rien vu : `crime` envoie une voiture voir le lieu, et personne n'est recherché.
+    const u = unitById(ctx.state, blind), who = personIdOf(ctx.state, u), file = caseToldAt(ctx, at);
+    if (file) witnessed(ctx, file, who, who && u ? u.name : null, false);
+    else heardAt(ctx, at, who);
+    return time.now + travelTime(ctx, 'police', at);
+  }
   addHeat(ctx, Math.max(heat, POLICE.levels[0].threshold - police.heat), cause);
   const planned = typeof memo.police_a === 'number' ? memo.police_a : Infinity;
   const arrival = Math.min(planned, mission.elapsed + delay);
@@ -66,6 +77,21 @@ export function callPatrol(
   memo.appel_z = at.z;
   return time.now + arrival - mission.elapsed;
 }
+
+/**
+ * V4. L'habitant dont l'appel vient d'aboutir à cette adresse, s'il n'a vu personne : il a seulement entendu. null : un appel d'une autre
+ * sorte (alarme, agent, gérant), ou quelqu'un l'a vu. Resté enfermé (`closeHome`), il est encore au téléphone.
+ */
+function blindCaller(ctx: SimContext, at: Vec2, cause: HeatCause): number | null {
+  const { state, map, events } = ctx;
+  if (!V4_OPEN || !outing(state)) return null;
+  const home = cause === 'cambriolage' && state.homes.active === null ? map.homes.find((h) => distance(h.doorOutside, at) < 0.5) : undefined;
+  const callers = events.flatMap((e) => (e.type === 'call_stopped' && e.done && distance(e.pos, at) <= CALL_REACH ? [e.unitId] : []));
+  if (home) for (const u of state.mission!.units) if (u.faction !== 'equipe' && isActive(u) && inRect(u.pos, home.interior) && state.npc.minds[u.id]?.call) callers.push(u.id);
+  return callers.length && !callers.some((id) => sawIt(state, id)) ? callers[0] : null;
+}
+/** Un appel donné sur le pas d'une porte est celui de cette maison. */
+const CALL_REACH = 6;
 
 /** Victime de l'équipe, comptée une seule fois : à terre, ou morte sur le coup. */
 function victimHeat(ctx: SimContext, mission: MissionState, e: EventOf<'unit_down'> | EventOf<'unit_died'>): number {
@@ -107,25 +133,32 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
     return heat;
   };
   let shots = 0, deaths = 0, witnesses = 0, thefts = 0, crashes = 0, robbery = 0;
+  // V4. En ville, la recherche ne monte que pour ce que quelqu'un a vu. Les missions du menu gardent la règle de la V1.
+  const sights = noteSights(ctx, events), saw = (e: GameEvent): boolean => sights === null || sights.has(e);
   if (mission && !inside) {
     for (const e of events) {
       if (e.type === 'shot') {
-        if (e.faction !== 'equipe') continue;
+        if (e.faction !== 'equipe' || !saw(e)) continue;
         const onCivilian = e.impacts.some((i) => unitById(state, i.unitId)?.faction === 'civil');
         shots += POLICE.heat.shot * e.noise * (onCivilian ? POLICE.heat.civilianShotMult : 1);
       } else if (e.type === 'unit_down' || e.type === 'unit_died') {
-        deaths += victimHeat(ctx, mission, e);
+        const heat = victimHeat(ctx, mission, e);
+        if (saw(e)) deaths += heat;
       } else if (e.type === 'witness_reported') {
-        witnesses += seen(e.pos, POLICE.heat.witness);
+        if (sights === null || sawIt(state, e.unitId)) witnesses += seen(e.pos, POLICE.heat.witness);
       } else if (e.type === 'crowd_reported') {
-        witnesses += seen(e.pos, POLICE.heat.crowdReport);
+        if (sights === null || sawIt(state, e.walkerId)) witnesses += seen(e.pos, POLICE.heat.crowdReport);
       } else if (e.type === 'vehicle_boarded') {
         // Une seule fois par voiture, même si toute l'équipe y monte.
-        if (e.stolen && isOurs(ctx, e.unitId) && once(mission, `vol_${e.vehicleId}`)) thefts += e.seen ? POLICE.heat.carTheftSeen : POLICE.heat.carTheft;
+        if (!e.stolen || !isOurs(ctx, e.unitId) || !once(mission, `vol_${e.vehicleId}`)) continue;
+        // Sans témoin dans la rue, seul le conducteur chassé de sa voiture l'a vu.
+        const driver = events.some((o) => o.type === 'driver_fled' && o.vehicleId === e.vehicleId);
+        thefts += e.seen ? POLICE.heat.carTheftSeen : sights === null || driver ? POLICE.heat.carTheft : 0;
       } else if (e.type === 'unit_run_over') {
-        if (isOurs(ctx, e.driverId) && !isOurs(ctx, e.unitId)) crashes += POLICE.heat.runOver;
+        if (isOurs(ctx, e.driverId) && !isOurs(ctx, e.unitId) && saw(e)) crashes += POLICE.heat.runOver;
       } else if (e.type === 'vehicle_hit') {
-        if (isOurs(ctx, e.attackerId)) mission.memo[`touche_${e.vehicleId}`] = true;
+        // `true` : on l'a vu faire.
+        if (isOurs(ctx, e.attackerId)) mission.memo[`touche_${e.vehicleId}`] = mission.memo[`touche_${e.vehicleId}`] === true || saw(e);
       } else if (e.type === 'vehicle_exploded') {
         if (mission.memo[`touche_${e.vehicleId}`]) crashes += POLICE.heat.explosion;
         delete mission.memo[`touche_${e.vehicleId}`];
@@ -165,7 +198,8 @@ function bodyHeat(ctx: SimContext, e: EventOf<'body_found'>): void {
   // Tué par la police, le gang ou un civil : ce n'est pas lui qu'on cherche.
   if (e.byOther) return;
   // V4. Un dossier est ouvert : c'est l'enquête qui le punira, pas la recherche. Jamais deux fois pour le même crime.
-  if (V4_OPEN && caseOfBody(ctx.state, e.bodyId)) return;
+  // Sans dossier, personne ne sait qui c'est : `crime` envoie les secours, la recherche ne bouge pas.
+  if (V4_OPEN && (outing(ctx.state) || caseOfBody(ctx.state, e.bodyId))) return;
   const { mission, police } = ctx.state, { heat, heatPlayer, heatHoldMinutes } = NPC.bodies;
   addHeat(ctx, e.byPlayer ? heatPlayer : heat, 'corps');
   police.unseenFor = Math.min(police.unseenFor, -heatHoldMinutes * 60);

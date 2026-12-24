@@ -3,7 +3,7 @@
  * tourne mal : tout ce qui arrive au même endroit dans la même minute reste une seule affaire.
  */
 import { CRIME, VEHICLES } from '../../data';
-import { setFate } from '../npc';
+import { householdOf, setFate } from '../npc';
 import { distance, isActive, itemById, manById, newId, plateOf, rectCenter, streetAt, unitById, vehicleById } from '../query';
 import {
   PLAYER_ID,
@@ -12,7 +12,8 @@ import {
 import { doorState, homeById } from '../world';
 import { num, addStep, inSight, inline, isOpen, lastAct, outing, person, personIdOf, putClue, range, sceneOf, victimName } from './common';
 import { bodiesOf, callEmergency } from './emergency';
-import { found, planBurglary, planHome, planStreet, witnessed } from './discover';
+import { found, heardAt, heardPlace, planBurglary, planHome, planStreet, witnessed } from './discover';
+import { sawIt, showsFace, watchers } from './sight';
 import { addTraceAt } from './traces';
 
 const K = CRIME.cases;
@@ -80,6 +81,7 @@ export function open(ctx: SimContext, r: CrimeReport, war = false): CaseFile {
     if (r.bodyId !== null) { if (old.bodyId === null) old.bodyId = r.bodyId; else old.memo[`corps_${r.bodyId}`] = true; }
     for (const id of r.manIds) if (!old.manIds.includes(id)) old.manIds.push(id);
     old.heatPaid ||= r.heatPaid;
+    if (r.byPlayer && showsFace(state, r.manIds)) old.memo.visage = true;
     old.memo.dernier = now;
     old.memo.morts = num(old.memo, 'morts') + (r.kind === 'meurtre' ? 1 : 0);
     if (r.seen) witnessed(ctx, old, null, null, r.byPlayer);
@@ -92,8 +94,10 @@ export function open(ctx: SimContext, r: CrimeReport, war = false): CaseFile {
     discovery: { stage: 'silence', nextAt: null, byId: null, gestures: [], door: r.buildingId !== null && homeById(map, r.buildingId) ? doorState(state, r.buildingId) : 'ouverte', enterChance: 0, missing: false },
     steps: [], clues: [], inspectorId: null, progress: 0, nextAt: null, suspects: [], known: false, warrant: null,
     aftermath: { sealedUntil: 0, flowersUntil: 0, funeralAt: 0, emptiedAt: 0, closedUntil: 0 },
-    memo: { dernier: now, morts: r.kind === 'meurtre' ? 1 : 0 },
+    // `regle` : né avec la règle du coupable inconnu. Sans elle, le dossier vient d'une ancienne partie (`inquiry.repair`).
+    memo: { dernier: now, morts: r.kind === 'meurtre' ? 1 : 0, regle: 1 },
   };
+  if (r.byPlayer && showsFace(state, r.manIds)) file.memo.visage = true;
   if (war) file.memo.guerre = true;
   if (r.victim?.personId) file.memo[`victime_${r.victim.personId}`] = true;
   if (r.buildingId !== null && (crime.memo[`entree_${r.buildingId}`] === 'force' || file.discovery.door === 'forcee')) { file.memo.forcee = true; file.discovery.door = 'forcee'; }
@@ -165,12 +169,19 @@ function read(ctx: SimContext, e: GameEvent): void {
     case 'crowd_reported': {
       const u = e.type === 'witness_reported' ? unitById(state, e.unitId) : null;
       const who = u ? personIdOf(state, u) : e.type === 'crowd_reported' ? state.crowd.walkers.find((w) => w.id === e.walkerId)?.personId ?? null : null;
-      told(ctx, e.pos, who, u);
+      told(ctx, e.pos, who, u, sawIt(state, e.type === 'witness_reported' ? e.unitId : e.walkerId));
       return;
     }
     case 'call_stopped':
-      if (e.done) told(ctx, e.pos, personIdOf(state, unitById(state, e.unitId)), unitById(state, e.unitId));
+      if (e.done) told(ctx, e.pos, personIdOf(state, unitById(state, e.unitId)), unitById(state, e.unitId), sawIt(state, e.unitId));
       return;
+    case 'body_found': {
+      // Un corps dont aucun dossier ne parle : les secours viennent, personne n'est recherché.
+      if (state.crime.cases.some((c) => c.bodyId === e.bodyId || c.memo[`corps_${e.bodyId}`] === true)) return;
+      callEmergency(ctx, 'ambulance', e.pos, null, null);
+      callEmergency(ctx, 'police', e.pos, null, null);
+      return;
+    }
     case 'home_entered': {
       const home = homeById(map, e.homeId);
       crime.memo[`entree_${e.homeId}`] = e.way;
@@ -185,7 +196,7 @@ function read(ctx: SimContext, e: GameEvent): void {
       return;
     }
     case 'home_left':
-      if (e.taken > 0) burglary(ctx, e.homeId, playerSide(state));
+      if (e.taken > 0) faces(ctx, burglary(ctx, e.homeId, playerSide(state)), e.homeId);
       delete crime.memo[`entree_${e.homeId}`];
       return;
     case 'vehicle_boarded': {
@@ -195,6 +206,7 @@ function read(ctx: SimContext, e: GameEvent): void {
       // Vol jamais vu : pas de quoi ouvrir une affaire. La plaque reste dans les fichiers de `world`.
       if (!e.seen) return;
       const file = open(ctx, report('vol_voiture', e.pos, null, null, true, manOf(state, e.unitId)));
+      // Volée, sa plaque ne mène à personne : il faut le prendre au volant.
       putClue(ctx, file, { kind: 'voiture', ref: plateOf(car.id), label: `${VEHICLES[car.model].name} volée, plaque ${plateOf(car.id)}.`, known: true });
       witnessed(ctx, file, null, null, true);
       return;
@@ -257,6 +269,11 @@ function fallen(ctx: SimContext, e: EventOf<'unit_died'> | EventOf<'unit_down'>)
     file = open(ctx, r, war);
     file.memo[key] = true;
     if (!dead && file.memo.patient === undefined) file.memo.patient = u.id;
+    // Une rumeur ne le nommera que si quelqu'un était vraiment là, dans la rue ou dans la pièce. Un voisin deviné derrière sa fenêtre ne suffit pas.
+    const killer = ours ? unitById(state, e.killerId) : null;
+    const by = killer ? watchers(ctx, killer.pos, (id) => id === u.id) : [];
+    // Les agents leur parleront en arrivant (`discover.askAround`).
+    if (by.length) Object.assign(file.memo, { expose: true, ontVu: by.slice(0, ASKED).join(',') });
   }
   if (!dead) return;
   // Personne ne le sait encore, mais il ne sort plus dans la rue.
@@ -265,8 +282,10 @@ function fallen(ctx: SimContext, e: EventOf<'unit_died'> | EventOf<'unit_down'>)
   if (ctx.rng.chance(CRIME.traces.clueChance)) putClue(ctx, file, { kind: 'trace', ref: null, label: 'Des traces sur place.' });
   if (ours) weaponUsed(ctx, file, unitById(state, e.killerId));
 }
+/** Témoins retenus par affaire. */
+const ASKED = 6;
 
-/** L'arme du coup. Déjà servie ailleurs, elle relie les deux affaires. */
+/** L'arme du coup. Déjà servie ailleurs, elle relie les deux affaires. La police n'en connaît que le type tant qu'elle ne l'a pas trouvée sur lui. */
 function weaponUsed(ctx: SimContext, file: CaseFile, killer: Unit | null): void {
   const { state } = ctx, { crime, player } = state;
   if (!killer || killer.weapon.id === 'poings') return;
@@ -281,7 +300,7 @@ function weaponUsed(ctx: SimContext, file: CaseFile, killer: Unit | null): void 
   if (used.length > 10) used.shift();
   putClue(ctx, file, {
     kind: 'arme', ref: key, known: true, strength: CRIME.clues.strength.arme + (link ? CRIME.inquiry.linkedBonus : 0),
-    label: link ? "L'arme a déjà servi dans une autre affaire." : "L'arme du crime.",
+    label: link ? "L'arme a déjà servi dans une autre affaire." : "L'arme du crime. Son type est connu, pas son propriétaire.",
   });
   if (!link) return;
   for (const c of crime.cases) {
@@ -303,11 +322,21 @@ function linkBodies(state: GameState): void {
   }
 }
 
-/** Un témoin a fini d'appeler : l'affaire la plus proche et la plus fraîche est signalée. */
-function told(ctx: SimContext, pos: Vec2, who: string | null, u: Unit | null): void {
-  const { state } = ctx, near = caseNear(ctx, pos);
-  if (!near) return;
-  witnessed(ctx, near, who, person(state, who)?.name ?? (u && who ? u.name : null), true);
+/** Un témoin a fini d'appeler : l'affaire la plus proche et la plus fraîche est signalée. Du bruit sans affaire : on va voir le lieu. */
+function told(ctx: SimContext, pos: Vec2, who: string | null, u: Unit | null, saw: boolean): void {
+  // Il a fui avant d'appeler : il parle de l'endroit d'où venaient les tirs, pas de là où il est.
+  const { state } = ctx, near = caseNear(ctx, saw ? pos : heardPlace(state, pos));
+  if (near) witnessed(ctx, near, who, person(state, who)?.name ?? (u && who ? u.name : null), saw);
+  else if (!saw) heardAt(ctx, pos, who);
+}
+/** Chez lui, un habitant a vu son visage : il le dira quand la police viendra. Notes de `npc`, lues avant qu'il ne les efface. */
+function faces(ctx: SimContext, file: CaseFile, homeId: string): void {
+  const { state } = ctx;
+  for (const r of householdOf(state, homeId)) {
+    if (state.npc.memo[`visage_${r.id}`] !== true || state.npc.memo[`mort_${r.id}`] === true) continue;
+    const name = person(state, r.id)?.name ?? r.name;
+    putClue(ctx, file, { kind: 'temoin', ref: r.id, label: `${name} a vu ton visage chez lui.`, link: `${name} t'a vu dans la maison` });
+  }
 }
 
 function burglary(ctx: SimContext, homeId: string, manIds: EntityId[]): CaseFile {

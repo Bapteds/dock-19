@@ -315,3 +315,19 @@
 - **Appel déjà rangé** : il reste muet après un rechargement.
 - **Pic de 16 ms en simulation** : il vient des conducteurs effrayés par un tir (code V4), pas du chemin. Chemin à pied 2,4 ms au pire, route 3,8 ms. Rien n'a été borné.
 - **Non vu** : la cause « circulation » d'un retard. Une voiture bloquée s'affiche « bloqué ».
+
+## Police : coupable inconnu
+
+Règle : si personne ne t'a vu commettre un crime, la police ne sait pas que c'est toi.
+
+- **Voir** : un passant, un habitant ou un policier, à 22 m au plus (moins par mauvais temps), sans mur entre lui et celui qui agit. La victime, celui qu'on vise et les gangs ne comptent pas. Une victime qui survit, si.
+- **Recherche** : en ville, tirs, morts, accidents, explosions et vols de voiture ne la font monter que si quelqu'un les a vus. Alarmes, gérants braqués et secours attaqués : inchangés. Un conducteur chassé de sa voiture l'a vu.
+- **Entendu, pas vu** : la police va voir le lieu, sans recherche. Elle ne s'en prend au joueur que s'il se trahit sur place : arme en main, vêtements tachés, encore dans la maison.
+- **Dossier** : tout indice le fait avancer, seul un indice relevé qui mène au joueur le nomme. Le jeu en garde la raison (`memo.lien_<indice>`, `memo.nomme`). Sans nom : ni mandat, ni procès, et l'affaire finit classée, coupable inconnu.
+- **Ce qui le nomme** : témoin qui a vu son visage, arrestation sur place, arme du crime trouvée sur lui ou chez lui, arme déjà reliée à lui, voiture recherchée où on l'arrête, objet volé revendu, vêtements tachés remarqués, geste vu devant la porte, action ratée sur un dossier.
+- **Cagoule** : le crime est vu, la recherche monte, le dossier reste sans nom.
+- **Vêtements tachés** : un agent les remarque à 12 m, un passant à 6 m une fois sur sept environ. Avant cela, la police n'en sait rien.
+- **Témoins** : en arrivant, la police interroge ceux qui ont vu. Un sur quatre parle, un policier toujours. Un voisin qu'on ne voit pas, derrière sa fenêtre, peut lancer une rumeur : elle fait avancer le dossier sans donner de nom si personne d'autre n'était là.
+- **Actions** : sans nom au dossier, corrompre l'inspecteur est refusé. Faire accuser un rival peut le faire condamner ; raté, le nom du joueur entre au dossier, et l'interface le dit avant.
+- **Anciennes parties** : un dossier où rien ne menait au joueur perd son nom au chargement. Un mandat déjà signé reste.
+- **Missions du menu et missions à distance** : elles gardent leur recherche d'avant.

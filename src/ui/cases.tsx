@@ -1,5 +1,5 @@
 /** Dossiers de police : ce que le joueur sait de chaque affaire, et ce qu'il peut encore y changer. Jamais qui l'a vraiment fait. */
-import { caseById, knownCases } from '../core/crime';
+import { GIVEN_AWAY, caseById, isNamed, knownCases, whyNamed } from '../core/crime';
 import type { CaseActionId, CaseFile, Clue, Command, EntityId, GameState } from '../core/types';
 import { CRIME, GANGS } from '../data';
 import { cash, propertyName } from './estate';
@@ -20,7 +20,8 @@ export const wasKnown = (id: EntityId): boolean => seen.ids.has(id);
 
 const RANK: Record<CaseFile['status'], number> = { mandat: 0, enquete: 1, signale: 2, cache: 3, juge: 4, classe: 5 };
 export const openCases = (s: GameState): CaseFile[] => knownCases(s).filter((c) => c.status !== 'juge' && c.status !== 'classe').sort((a, b) => RANK[a.status] - RANK[b.status] || b.progress - a.progress);
-const hot = (c: CaseFile): boolean => c.status === 'mandat' || c.progress >= 70;
+/** Inquiétant pour lui : un dossier avancé où personne ne sait qui c'est ne l'est pas. */
+const hot = (c: CaseFile): boolean => c.status === 'mandat' || (isNamed(c) && c.progress >= 70);
 
 export function Cases({ s }: { s: GameState }) {
   const list = openCases(s), past = s.crime.archive.filter((c) => wasKnown(c.id)).slice(-8).reverse();
@@ -45,7 +46,7 @@ function Line({ s, c }: { s: GameState; c: CaseFile }) {
   return (
     <li>
       <button type="button" class="ligne-clic affaire-ligne" onClick={() => { store.sound('ouvre'); store.set({ caseId: c.id }); }}>
-        <span class="grandit"><b>{caseTitle(c)}</b><small>{c.warrant && !c.warrant.done ? <span class="moins">Perquisition dans {clock(c.warrant.at - s.time.now)}</span> : CASE_STATUS[c.status]}</small>
+        <span class="grandit"><b>{caseTitle(c)}</b><small>{c.warrant && !c.warrant.done ? <span class="moins">Perquisition dans {clock(c.warrant.at - s.time.now)}</span> : <>{CASE_STATUS[c.status]}, {isNamed(c) ? <span class="moins">tu es suspect</span> : 'suspect inconnu'}</>}</small>
           <Bar value={c.progress} max={100} tone={hot(c) ? 'danger' : 'bleu'} label="Avancement de l'enquête" /></span>
         <b class={`chiffre ${hot(c) ? 'moins' : ''}`}>{Math.round(c.progress)} %</b>
       </button>
@@ -58,37 +59,41 @@ export function CaseSheet({ s, c }: { s: GameState; c: CaseFile }) {
   const steps = c.steps.filter((x) => x.known), clues = c.clues.filter((x) => x.known), hidden = c.clues.some((x) => x.collected && !x.known);
   const caller = [...steps].reverse().find((x) => x.personId && (x.what === 'trouve' || x.what === 'signalement' || x.what === 'police'));
   const called = caller ? nameOf(s, caller.personId) : null;
+  const why = whyNamed(c), rivals = c.suspects.filter((x) => !x.isPlayer);
   const over = c.status === 'juge' || c.status === 'classe', paid = inspector !== null && inspector.boughtUntil > now;
   return (
     <>
       <dl class="valeurs">
         <div><dt>État</dt><dd class={hot(c) ? 'moins' : ''}>{CASE_STATUS[c.status]}</dd></div>
+        <div><dt>Suspect</dt><dd class={why ? 'moins' : ''}>{why ? 'toi' : 'inconnu'}</dd></div>
         {c.victim && <div><dt>Victime</dt><dd>{c.victim.name}</dd></div>}
         {called && <div><dt>A prévenu la police</dt><dd>{called}</dd></div>}
         {inspector && <div><dt>Inspecteur</dt><dd>{inspector.name}, {CRIME.inquiry.tempers[inspector.temper].name.toLowerCase()}</dd></div>}
       </dl>
+      {why ? <p class="pied-note"><span class="moins">Ton nom est apparu : {why}.</span></p>
+        : !over && <p class="pied-note">Rien ne mène à toi pour l'instant.</p>}
       {!over && <div>
         <p class="ligne"><span class="doux">Avancement de l'enquête</span><b class={`chiffre ${hot(c) ? 'moins' : ''}`}>{Math.round(c.progress)} %</b></p>
         <Bar value={c.progress} max={100} tone={hot(c) ? 'danger' : 'bleu'} label="Avancement de l'enquête" />
         <p class="pied-note">{c.warrant && !c.warrant.done ? <span class="moins">Perquisition : {c.warrant.propertyId ? propertyName(c.warrant.propertyId) : 'on te cherche'}, dans <b class="chiffre">{clock(c.warrant.at - now)}</b>. Vide les lieux.</span>
           : paid ? <>L'inspecteur ferme les yeux encore <b class="chiffre">{clock(inspector.boughtUntil - now)}</b>.</>
-          : c.status === 'cache' ? 'Tant que personne ne parle, rien n\'avance.' : 'À 100 %, le juge signe un mandat contre toi.'}</p>
+          : c.status === 'cache' ? 'Tant que personne ne parle, rien n\'avance.' : why ? 'À 100 %, le juge signe un mandat contre toi.' : 'Sans ton nom, aucun mandat contre toi.'}</p>
       </div>}
 
       <h3>Indices</h3>
       {clues.length ? <ul class="indices">{clues.map((x) => <ClueRow key={x.id} s={s} c={c} clue={x} over={over} />)}</ul> : <p class="doux">Tu n'en connais aucun.</p>}
       {hidden && <p class="pied-note">La police a autre chose, tu ne sais pas quoi.</p>}
 
-      {c.suspects.length > 0 && <>
+      {rivals.length > 0 && <>
         <h3>Suspects</h3>
-        <ul class="liste-sobre">{[...c.suspects].sort((a, b) => b.weight - a.weight).map((x) => (
-          <li key={x.name + x.gang}><span class={`grandit ${x.isPlayer ? 'moins' : ''}`}>{x.isPlayer ? 'Toi' : x.name}{x.gang && GANGS[x.gang].name !== x.name && <small>{GANGS[x.gang].name}</small>}</span><Share value={x.weight} of={c.suspects} /></li>
+        <ul class="liste-sobre">{!why && <li><span class="grandit">Inconnu</span></li>}{[...c.suspects].sort((a, b) => b.weight - a.weight).map((x) => (
+          <li key={x.name + x.gang}><span class={`grandit ${x.isPlayer ? 'moins' : ''}`}>{x.isPlayer ? 'Toi' : x.name}{x.gang && GANGS[x.gang].name !== x.name && <small>{GANGS[x.gang].name}</small>}</span>{why && <Share value={x.weight} of={c.suspects} />}</li>
         ))}</ul>
       </>}
       {!over && c.status !== 'cache' && <>
         <h3>Détourner l'enquête</h3>
         <Act s={s} c={c} action="accuser" />
-        {inspector && <Act s={s} c={c} action="corrompre" />}
+        {inspector && why && <Act s={s} c={c} action="corrompre" />}
       </>}
 
       {steps.length > 0 && <>
@@ -123,7 +128,7 @@ function Act({ s, c, action, clueId = null }: { s: GameState; c: CaseFile; actio
   const label = data.cost > 0 ? <Price value={data.cost} /> : 'Tenter';
   return (
     <div class={`acte ${rivals.length ? 'large' : ''}`}>
-      <span class="grandit"><b>{data.name}</b><small>{pct(chance)} de chance, {clueId === null ? 'enquête' : 'indice'} −{Math.abs(data.strength)}.{chance < 1 && <> Raté : enquête <span class="moins">+{data.backfire}</span></>}</small></span>
+      <span class="grandit"><b>{data.name}</b><small>{pct(chance)} de chance, {clueId === null ? 'enquête' : 'indice'} −{Math.abs(data.strength)}.{chance < 1 && <> Raté : enquête <span class="moins">+{data.backfire}</span>{!isNamed(c) && GIVEN_AWAY[action] && ', et ton nom entre au dossier'}</>}</small></span>
       {action === 'accuser' ? <div class="puces">{[...new Set(rivals)].map((g) => <Button key={g} command={command(g)} why={why(command(g))} label={`${data.name} : ${GANGS[g].name}, ${data.cost} $`}>{GANGS[g].name.replace(/^L(es|a) /, '').replace(/^./, (x) => x.toUpperCase())} {label}</Button>)}</div>
         : <Button command={command(null)} why={why(command(null))} label={`${data.name}, ${data.cost} $`}>{label}</Button>}
     </div>

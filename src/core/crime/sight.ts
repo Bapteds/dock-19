@@ -1,0 +1,78 @@
+/**
+ * Qui a vraiment vu l'équipe agir. Personne ne l'a vue : ni recherche, ni nom au dossier. Un bruit entendu amène la police sur
+ * le lieu, jamais sur quelqu'un. Même portée que les yeux de `ai` : distance, météo et murs, rien d'autre.
+ */
+import { AI, CRIME } from '../../data';
+import { weatherMult } from '../city';
+import { V4_OPEN, distance, isActive, unitById, vehicleById } from '../query';
+import type { CaseFile, EntityId, GameEvent, GameState, Memo, SimContext, Unit, Vec2 } from '../types';
+import { lineOfSight } from '../world';
+import { num, outing } from './common';
+
+/** Visé d'aussi près, il est la cible, pas un témoin. */
+const TARGETED = 1.5;
+const key = (id: EntityId) => `temoin_${id}`;
+
+/** Passants, habitants et policiers qui voient ce point. Les gangs ne parlent pas à la police. */
+export function watchers({ state, map }: SimContext, pos: Vec2, isTarget: (id: EntityId, at: Vec2) => boolean): EntityId[] {
+  const range = AI.sightRange * weatherMult(state, 'sightMult');
+  const sees = (at: Vec2) => distance(at, pos) <= range && lineOfSight(state, map, at, pos);
+  const walkers = state.crowd.walkers.filter((w) => w.action !== 'cache' && !isTarget(w.id, w.pos) && sees(w.pos));
+  const units = (state.mission?.units ?? []).filter((u) => (u.faction === 'police' || (u.faction === 'civil' && !isTarget(u.id, u.pos)))
+    && isActive(u) && state.npc.minds[u.id]?.asleep !== true && sees(u.pos));
+  return [...walkers, ...units].map((o) => o.id);
+}
+
+/** L'équipe agit : d'où, et contre qui. null : ce n'est pas elle, ou cela ne se voit pas. */
+function actOf(state: GameState, e: GameEvent): { at: Vec2; isTarget: (id: EntityId, at: Vec2) => boolean } | null {
+  const ours = (id: EntityId | null): Unit | null => { const u = unitById(state, id); return u?.faction === 'equipe' ? u : null; };
+  switch (e.type) {
+    case 'shot': {
+      if (e.faction !== 'equipe') return null;
+      const hit = new Set(e.impacts.map((i) => i.unitId));
+      return { at: e.from, isTarget: (id, at) => id === e.targetId || hit.has(id) || distance(at, e.aim) <= TARGETED };
+    }
+    case 'melee': { const by = ours(e.attackerId); return by && { at: by.pos, isTarget: (id) => id === e.targetId }; }
+    // `unit_died` n'est pas un acte : mort sur le coup, `unit_down` vient de passer ; plus tard, le coupable est peut-être déjà loin.
+    case 'unit_down': {
+      if (e.killerFaction !== 'equipe' || e.faction === 'equipe') return null;
+      return { at: ours(e.killerId)?.pos ?? e.pos, isTarget: (id) => id === e.unitId };
+    }
+    case 'unit_run_over': { const by = ours(e.driverId); return by && !ours(e.unitId) ? { at: vehicleById(state, e.vehicleId)?.pos ?? by.pos, isTarget: (id) => id === e.unitId } : null; }
+    case 'vehicle_hit': { const by = ours(e.attackerId); return by && { at: by.pos, isTarget: () => false }; }
+    default: return null;
+  }
+}
+
+/** Les actes de ce pas que quelqu'un a vus, et qui les a vus. null : la règle ne s'applique pas (V4 fermée, mission du menu). */
+export function noteSights(ctx: SimContext, events: readonly GameEvent[]): ReadonlySet<GameEvent> | null {
+  const { state } = ctx, { memo } = state.crime, now = Math.round(state.time.now);
+  if (!V4_OPEN || !outing(state)) return null;
+  const seen = new Set<GameEvent>();
+  for (const e of events) {
+    // Il change de corps, pas de mémoire.
+    if (e.type === 'walker_promoted' && memo[key(e.walkerId)] !== undefined) memo[key(e.unitId)] = memo[key(e.walkerId)];
+    const act = actOf(state, e), by = act ? watchers(ctx, act.at, act.isTarget) : [];
+    if (!by.length) continue;
+    seen.add(e);
+    for (const id of by) memo[key(id)] = now;
+  }
+  return seen;
+}
+export function forgetSights({ crime, time, mission }: GameState): void {
+  for (const k in crime.memo) if (k.startsWith('temoin_') && (!mission || time.now - num(crime.memo, k) > 2 * CRIME.cases.witnessTime)) delete crime.memo[k];
+}
+
+const looked = (memo: Memo | undefined): boolean => memo !== undefined && (memo.vuVisage === true || memo.vuTenue !== undefined || memo.vuAuto !== undefined);
+/** Celui qui appelle a-t-il vu l'équipe, ou seulement entendu ? */
+export function sawIt(state: GameState, id: EntityId): boolean {
+  if (typeof state.crime.memo[key(id)] === 'number' || looked(state.npc.minds[id]?.memo)) return true;
+  if (looked(state.crowd.walkers.find((w) => w.id === id)?.memo)) return true;
+  const last = unitById(state, id)?.ai?.lastSeen;
+  return !!last && unitById(state, last.unitId)?.faction === 'equipe';
+}
+
+/** Visage découvert : ses hommes n'ont pas de cagoule, lui peut en porter une. */
+export const showsFace = (state: GameState, manIds: readonly EntityId[]): boolean => !state.player.masked || manIds.some((id) => id !== state.player.man.id);
+/** Le coupable agissait à visage découvert (`memo.visage`, noté à l'acte) : un témoin peut le reconnaître. */
+export const bareFace = (file: CaseFile): boolean => file.memo.visage === true;

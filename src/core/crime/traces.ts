@@ -1,15 +1,16 @@
 /** Traces au sol et aux murs, vêtements tachés. La pluie efface celles de dehors, quelqu'un finit par réparer le reste. */
 import { CRIME, WEAPONS } from '../../data';
 import { washRate } from '../city';
-import { peopleNear, tell } from '../npc';
+import { peopleNear, personOf, tell } from '../npc';
 import { playerUnit } from '../player/move';
 import { distance, inRect, isActive, newId, unitById } from '../query';
 import { PLAYER_ID, type EntityId, type GameState, type SimContext, type Trace, type TraceKind, type Vec2 } from '../types';
-import { inSight, lastAct, outing, putClue, range } from './common';
+import { lineOfSight } from '../world';
+import { addStep, inSight, inline, lastAct, linkClue, outing, personIdOf, putClue, range } from './common';
 
 const T = CRIME.traces;
 /** Pas entre deux passages : usure, puis regards des passants. */
-const FADE = 20, NOTICE = 60;
+const FADE = 20, NOTICE = 60, LOOK = 20;
 /** Réparées par quelqu'un ; les autres ne font que s'effacer. */
 const FIXED: ReadonlySet<TraceKind> = new Set<TraceKind>(['vitre', 'porte', 'impact', 'epave']);
 
@@ -87,17 +88,45 @@ export function stepStain(ctx: SimContext): void {
   const { state } = ctx, { crime, player } = state, { stain: s } = crime;
   if (!s) return;
   if (s.outfit !== player.outfit) { clean(ctx); return; }
-  if (s.caseId !== null) return;
+  if (s.caseId !== null) { if (state.time.tick % LOOK === 0) noticeStain(ctx, s.caseId); return; }
   const file = crime.cases.find((c) => c.byPlayer && Math.abs(lastAct(c) - s.at) < CRIME.cases.mergeTime && (c.kind === 'meurtre' || c.kind === 'agression'));
   if (!file) return;
   s.caseId = file.id;
   putClue(ctx, file, { kind: 'vetement', ref: s.outfit, label: 'Des vêtements tachés.', known: true });
+}
+/**
+ * La police n'en sait rien tant que personne n'a rien remarqué. De près et à visage découvert : un agent le voit à coup sûr, un passant en
+ * parle parfois, une seule chance par personne. `memo.tacheVue` : l'indice peut alors être relevé.
+ */
+function noticeStain(ctx: SimContext, caseId: EntityId): void {
+  const { state, map, rng } = ctx, { crime, player } = state, me = outing(state) && playerUnit(state);
+  const file = crime.cases.find((c) => c.id === caseId), clue = file?.clues.find((c) => c.kind === 'vetement');
+  if (!file || !clue || !me || me.vehicleId !== null || player.masked || file.memo.tacheVue === true) return;
+  const sees = (at: Vec2, range: number) => distance(at, me.pos) <= range && lineOfSight(state, map, at, me.pos);
+  const noticed = (who: string | null, name: string) => {
+    file.memo.tacheVue = true;
+    linkClue(file, clue, `${inline(name)} a remarqué tes vêtements tachés`);
+    addStep(ctx, file, 'indice', who, `${name} a remarqué tes vêtements tachés.`, true);
+  };
+  for (const u of state.mission?.units ?? []) {
+    if (!isActive(u) || u.faction === 'equipe' || u.faction === 'gang') continue;
+    if (u.enemy === 'agent' || u.enemy === 'inspecteur') { if (sees(u.pos, T.stainPolice)) { noticed(null, 'Un agent'); return; } continue; }
+    if (u.ai?.role !== 'secours' && u.id !== file.memo.patient && tells(u.id, u.pos)) { const id = personIdOf(state, u); noticed(id, id ? u.name : 'Un passant'); return; }
+  }
+  for (const w of state.crowd.walkers) if (tells(w.id, w.pos)) { const id = w.personId ?? null; noticed(id, (id && personOf(state, id)?.name) || 'Un passant'); return; }
+  function tells(id: EntityId, at: Vec2): boolean {
+    const key = `tache_${id}`;
+    if (crime.memo[key] === true || !sees(at, T.stainRange)) return false;
+    crime.memo[key] = true;
+    return rng.chance(T.stainTell);
+  }
 }
 /** Lavés ou changés : l'indice disparaît, sauf s'il a déjà été relevé. */
 export function clean(ctx: SimContext): void {
   const { crime } = ctx.state, file = crime.cases.find((c) => c.id === crime.stain?.caseId);
   if (file) file.clues = file.clues.filter((c) => c.kind !== 'vetement' || c.collected);
   crime.stain = null;
+  for (const key in crime.memo) if (key.startsWith('tache_')) delete crime.memo[key];
   ctx.emit({ type: 'stain_changed', stained: false });
 }
 /** À la planque, ou devant un de ses biens. */

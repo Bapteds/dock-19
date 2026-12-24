@@ -22,6 +22,7 @@ import {
   FIND, addStep, agree, de, inSight, inline, isAround, isDead, isNear, lastAct, linkBetween, nameOf, num, outing, person, personIdOf, putClue, range, sceneOf,
 } from './common';
 import { bodiesOf, callEmergency, callExperts, travelTime } from './emergency';
+import { bareFace } from './sight';
 import { addTraceAt } from './traces';
 
 const D = CRIME.discovery;
@@ -239,7 +240,7 @@ export function found(ctx: SimContext, file: CaseFile, by: string | null, text: 
   callExperts(ctx, file);
   tell(ctx, {
     kind: dead ? 'meurtre' : file.kind === 'agression' ? 'violence' : 'vol', personIds: file.kind === 'cambriolage' && inside ? [...new Set([...peopleIn(state, file.buildingId!).map((p) => p.id), ...(by ? [by] : [])])] : by === null ? [] : [by], pos: at, weight: dead ? 0.9 : 0.5,
-    aboutPlayer: file.byPlayer && memo.vu === true, subjectId: victim?.personId ?? null, caseId: file.id,
+    aboutPlayer: file.byPlayer && memo.vu === true && bareFace(file), subjectId: victim?.personId ?? null, caseId: file.id,
   });
   if (file.kind === 'vol_voiture') return;
   const way = map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'en ville', street = way[0].toLowerCase() + way.slice(1);
@@ -264,14 +265,49 @@ export function found(ctx: SimContext, file: CaseFile, by: string | null, text: 
 }
 export const victimsOf = (file: CaseFile): string[] => Object.keys(file.memo).filter((k) => k.startsWith('victime_')).map((k) => k.slice(8));
 
-/** Quelqu'un l'a vu ou entendu : signalé tout de suite. */
+/** Quelqu'un l'a vu, ou seulement entendu : signalé tout de suite. Un témoin ne donne un nom que s'il a vu un visage. */
 export function witnessed(ctx: SimContext, file: CaseFile, by: string | null, name: string | null, saw: boolean): void {
+  const who = name ?? 'Un passant';
   if (file.byPlayer && saw) {
     file.memo.vu = true;
-    putClue(ctx, file, { kind: 'temoin', ref: by ?? name, label: `${name ?? 'Un passant'} dit avoir tout vu.` });
+    const face = bareFace(file);
+    putClue(ctx, file, { kind: 'temoin', ref: by ?? name, label: face ? `${who} dit avoir tout vu.` : `${who} a tout vu, sauf le visage.`, link: face ? `${inline(who)} t'a vu` : null });
   }
   if (file.discovery.stage === 'trouve') return;
-  found(ctx, file, by, `${name ?? 'Un passant'} a vu ou entendu ce qui se passait et a appelé la police aussitôt.`);
+  found(ctx, file, by, saw ? `${who} a vu ce qui se passait et a appelé la police aussitôt.`
+    : `${who} a entendu ${heardShots(ctx.state, sceneOf(ctx.map, file)) ? 'des coups de feu' : 'du bruit'} et a appelé la police : personne n'a vu qui c'était.`);
+}
+/** La police arrive et demande qui a vu : un agent le dit toujours, un passant une fois sur `sceneTell`. Personne n'a vu : personne ne parle. */
+export function askAround(ctx: SimContext, file: CaseFile): void {
+  const { state } = ctx, { memo } = file, ids = typeof memo.ontVu === 'string' ? memo.ontVu.split(',').map(Number) : [];
+  delete memo.ontVu;
+  if (!ids.length || memo.vu === true) return;
+  const talks = ids.flatMap((id) => {
+    const u = unitById(state, id), who = u ? personIdOf(state, u) : state.crowd.walkers.find((w) => w.id === id)?.personId ?? null;
+    if (u ? u.life === 'mort' || u.life === 'a_terre' : who !== null && !isAround(state, who)) return [];
+    return [{ who, police: u?.faction === 'police' }];
+  }).sort((a, b) => Number(b.police) - Number(a.police))[0];
+  if (!talks || (!talks.police && !ctx.rng.chance(FIND.sceneTell))) return;
+  const name = talks.police ? 'Un agent' : nameOf(state, talks.who, 'Un passant');
+  addStep(ctx, file, 'indice', talks.who, talks.police ? "Un agent a tout vu." : `Les agents interrogent les gens du coin. ${name} a tout vu.`);
+  witnessed(ctx, file, talks.who, name, true);
+}
+/** On a tiré ici, il y a un instant. */
+export function heardShots({ crime: { memo }, time }: GameState, near: Vec2): boolean {
+  // Deux fois la portée d'un témoin : celui qui a entendu a pu courir avant d'appeler.
+  return time.now - num(memo, 'tirA', -Infinity) <= CRIME.cases.witnessTime && distance({ x: num(memo, 'tirX'), z: num(memo, 'tirZ') }, near) <= 2 * CRIME.cases.witnessRange;
+}
+/** D'où venait le bruit, pour celui qui appelle de `pos`. */
+export function heardPlace(state: GameState, pos: Vec2): Vec2 {
+  const { memo } = state.crime;
+  return heardShots(state, pos) ? { x: num(memo, 'tirX'), z: num(memo, 'tirZ') } : pos;
+}
+/** Un appel pour du bruit, sans aucune affaire connue là-bas : une patrouille va voir le lieu, et ne cherche personne. */
+export function heardAt(ctx: SimContext, pos: Vec2, by: string | null): void {
+  const { state } = ctx, { crime } = state;
+  const before = crime.calls.length;
+  callEmergency(ctx, 'police', heardPlace(state, pos), null, by);
+  if (crime.calls.length > before) crime.memo[`bruit_${crime.calls[crime.calls.length - 1].id}`] = true;
 }
 
 /** Le corps n'est nulle part : on cherche quelqu'un, pas un coupable. */
@@ -536,7 +572,8 @@ export function applyGesture(ctx: SimContext, caseId: EntityId, gesture: Gesture
   if (rng.chance(D.gestureClue[gesture])) putClue(ctx, file, { kind: 'trace', ref: gesture, label: gesture === 'message' ? 'Un message envoyé après la mort.' : 'Une trace de passage dans la maison.' });
   const team = state.mission?.units.filter((u) => u.faction === 'equipe').map((u) => u.id) ?? [];
   if (!INDOORS.has(gesture) && isWatched(state, unit.pos, team)) {
-    putClue(ctx, file, { kind: 'temoin', ref: null, label: `Quelqu'un a été vu devant la porte, ${map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'dans la rue'}.` });
+    putClue(ctx, file, { kind: 'temoin', ref: null, label: `Quelqu'un a été vu devant la porte, ${map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'dans la rue'}.`,
+      link: state.player.masked ? null : "on t'a vu devant la porte" });
   }
 }
 export function gestureOffers(state: GameState): Interaction[] {

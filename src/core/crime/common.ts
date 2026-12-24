@@ -111,10 +111,17 @@ export function makeKnown(ctx: SimContext, file: CaseFile): void {
 /** Dernier acte de ce crime : une fusillade reste une seule affaire tant qu'elle dure. */
 export const lastAct = (c: CaseFile): number => num(c.memo, 'dernier', c.at);
 
-export function putClue(ctx: SimContext, file: CaseFile, clue: Pick<Clue, 'kind' | 'ref' | 'label'> & { strength?: number; known?: boolean }): Clue | null {
+/**
+ * `link` : ce qui relie cet indice au joueur, en quelques mots. Sans lui, l'indice fait avancer l'affaire sans jamais le nommer.
+ * Le mot est gardé dans `memo.lien_<indice>`.
+ */
+export function putClue(
+  ctx: SimContext, file: CaseFile, clue: Pick<Clue, 'kind' | 'ref' | 'label'> & { strength?: number; known?: boolean; link?: string | null },
+): Clue | null {
   const { state } = ctx, { now } = state.time;
   if (!isOpen(file)) return null;
   const old = file.clues.find((c) => c.kind === clue.kind && c.ref === clue.ref);
+  if (old && clue.link) linkClue(file, old, clue.link);
   // Le même indice deux fois n'en fait qu'un. Une trace de plus ne pèse plus rien au-delà de quelques-unes.
   if (old || (clue.kind === 'trace' && file.clues.filter((c) => c.kind === 'trace').length >= CRIME.traces.clueMax)) return old ?? null;
   const life = CRIME.clues.life[clue.kind], share = file.memo.guerre === true ? CRIME.cases.gangMult : 1;
@@ -123,8 +130,27 @@ export function putClue(ctx: SimContext, file: CaseFile, clue: Pick<Clue, 'kind'
     until: life === null ? null : now + life, collected: false, known: clue.known ?? false, ref: clue.ref, label: clue.label, action: null,
   };
   file.clues.push(made);
+  if (clue.link) linkClue(file, made, clue.link);
   return made;
 }
+
+// --- Le nom du joueur --------------------------------------------------------------
+
+export const isNamed = (file: CaseFile): boolean => file.suspects.some((s) => s.isPlayer);
+/** Ce qui relie cet indice au joueur, ou null. La première raison reste. */
+export const linkOf = (file: CaseFile, clue: Pick<Clue, 'id'>): string | null => { const why = file.memo[`lien_${clue.id}`]; return typeof why === 'string' ? why : null; };
+export function linkClue(file: CaseFile, clue: Pick<Clue, 'id'>, why: string): void {
+  if (file.byPlayer) file.memo[`lien_${clue.id}`] ??= why;
+}
+/** Le nom du joueur entre au dossier, une fois, avec sa raison. */
+export function nameHim(ctx: SimContext, file: CaseFile, why: string): void {
+  if (isNamed(file) || !isOpen(file)) return;
+  file.suspects.push({ name: ctx.state.player.man.name, gang: null, isPlayer: true, weight: file.progress });
+  file.memo.nomme = why;
+  addStep(ctx, file, 'suspect', null, `Ton nom est apparu : ${why}.`);
+}
+/** Pourquoi son nom est au dossier. null : il n'y est pas. */
+export const whyNamed = (file: CaseFile): string | null => (!isNamed(file) ? null : typeof file.memo.nomme === 'string' ? file.memo.nomme : 'un indice menait à toi');
 /** Force des indices relevés, plus ce que les actions du joueur ont ajouté ou retiré. */
 export function refresh(ctx: SimContext, file: CaseFile, clueId: EntityId | null): void {
   const sum = file.clues.reduce((n, c) => n + (c.collected ? c.strength : 0), num(file.memo, 'ecart'));

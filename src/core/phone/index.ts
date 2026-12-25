@@ -21,7 +21,7 @@ import { stepTrips } from './trips';
 import { stepVictims } from './victim';
 
 export { isHushed, offersOf } from './calls';
-export { applyPhoneCommand, checkPhoneCommand, linkedCommand } from './commands';
+export { applyPhoneCommand, checkPhoneCommand, isOfferGone, linkedCommand } from './commands';
 export { addContact, contactById, contactIdOf, isServiceUnlocked, nameOf, noAnswerOf, relationOf, shortNameOf, seedContacts, serviceOf } from './contacts';
 export { checkRequest, checkSettle, placeNow, quoteOf } from './deals';
 export { checkBuy, checkLine, checkUnlock, checkUse, losePhone, newPhone, settlePhone } from './device';
@@ -29,6 +29,7 @@ export { phoneInteractions } from './meet';
 export { checkPhoto, photoSubjects } from './photos';
 export { freePlace } from './talk';
 export { possibleIncidents } from './incidents';
+export { pressesRival } from './pacts';
 export { GUIDE, firstName, inDanger, spanOf, streetName, whereIs, type Whereabouts } from './people';
 export { deviceOf, handsBusy, isPhoneLive, isPhoneOut, networkOf, pactWith, phoneGlow, phonePace } from './read';
 export { agendaOf, appsOf, noticesOf, phoneText, unreadOf } from './screen';

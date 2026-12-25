@@ -2,15 +2,16 @@
  * Vie de la ville pendant une sortie : guetteurs, caisses, épicerie, passants, nettoyage.
  * Rien n'apparaît ni ne disparaît sous les yeux de l'équipe.
  */
-import { AI, COMBAT, LOOT, MISSIONS, POLICE, STREETS, TRAFFIC } from '../../data';
+import { AI, COMBAT, ENEMIES, LOOT, MISSIONS, POLICE, STREETS, TRAFFIC } from '../../data';
 import { cellCenter, distance, isActive, rectCenter, rectDistance, unitById } from '../query';
 import {
   type Cell, type DynamicProp, type EntityId, type LootContainer, type MissionState, type SimContext, type StreetFront, type StreetId, type Unit,
 } from '../types';
-import { addContainer, isFighting } from './missions';
+import { addContainer } from './missions';
 import { isPatrol } from './patrol';
 import { isTrading } from './shops';
-import { isSiteGuard, stockSites } from './sites';
+import { type Held, heldBack, holdBack, isLocal, noteGone } from './reserve';
+import { stockSites } from './sites';
 import { hiddenSpot, isHidden, roomFor, spawnEnemy, squadList } from './spawn';
 import { streetSquad } from './turf';
 
@@ -66,7 +67,6 @@ export const EVENT_GRACE = 15;
 
 /** Loin derrière l'équipe, guetteurs au calme et passants s'effacent. Ils reviennent, hors de vue, quand elle revient. */
 function dismissFar(ctx: SimContext, mission: MissionState): void {
-  const sortie = mission.sortie!;
   const gone = new Set<EntityId>();
   const cast = new Set(ctx.state.city.events.flatMap((e) => e.unitIds));
   for (const id of ctx.map.streetIds) {
@@ -78,9 +78,8 @@ function dismissFar(ctx: SimContext, mission: MissionState): void {
       && (waited || !cast.has(u.id)) && (u.faction === 'gang' || u.enemy === 'passant') && isHidden(ctx, mission, u.pos)
       && mission.units.every((t) => t.faction !== 'equipe' || !isActive(t) || distance(t.pos, u.pos) > TRAFFIC.simpleBeyond));
     for (const u of local) gone.add(u.id);
-    const front = sortie.fronts[id];
-    // Rue au complet : elle se regarnit dès le retour. Des guetteurs tombés gardent leur délai.
-    if (front.refillAt === null && local.some((u) => u.faction === 'gang')) front.refillAt = mission.elapsed;
+    // Ceux qui rentrent sont vivants : `recall` les ramène avec l'équipe. Des guetteurs tombés gardent leur délai.
+    noteGone(ctx.state, mission, local);
   }
   removeUnits(mission, gone);
 }
@@ -89,38 +88,58 @@ function dismissFar(ctx: SimContext, mission: MissionState): void {
 // Guetteurs
 // ---------------------------------------------------------------------------
 
-/** Hommes du gang qui tient la rue, sans les gardes d'un entrepôt ou d'une boutique, ni les hommes d'une scène du téléphone. */
-function gangOf(ctx: SimContext, mission: MissionState, streetId: StreetId): Unit[] {
-  const { gang } = ctx.state.streets[streetId];
-  return mission.units.filter((u) => u.faction === 'gang' && u.gang === gang && u.ai?.streetId === streetId && isFighting(u)
-    && !isSiteGuard(mission, u.id) && u.memo.visite === undefined);
-}
+const gangOf = (ctx: SimContext, mission: MissionState, streetId: StreetId): Unit[] =>
+  mission.units.filter((u) => isLocal(ctx.state, mission, u, streetId));
 
-/** Complète les guetteurs de la rue. Faux s'il en manque encore : poste en vue, ou ville pleine. */
-function postWatch(ctx: SimContext, mission: MissionState, streetId: StreetId): boolean {
-  const street = ctx.map.streets[streetId];
-  const present = gangOf(ctx, mission, streetId);
-  if (present.length >= squadList(STREETS[streetId].watch).length) return true;
-  const squad = streetSquad(ctx, streetId, STREETS[streetId].watch);
-  let missing = squad.length - present.length;
-  for (const u of present) {
-    const i = squad.findIndex((enemy) => enemy === u.enemy);
-    if (i >= 0) squad.splice(i, 1);
-  }
+/** Envoie ces hommes aux postes libres et cachés. Rend ceux qui n'ont pas pu entrer. */
+function takePosts(ctx: SimContext, mission: MissionState, streetId: StreetId, present: readonly Unit[], men: readonly Held[]): Held[] {
+  const street = ctx.map.streets[streetId], left = [...men];
   const west = rectCenter(street.playerSpawn);
-  for (let i = 0; i < street.enemySpawns.length && missing > 0; i++) {
+  for (let i = 0; i < street.enemySpawns.length && left.length; i++) {
     const post = street.enemySpawns[i];
     if (present.some((u) => distance(u.ai!.home, post) <= COMBAT.interact.range)) continue;
     const spot = hiddenSpot(ctx, mission, [post]);
     if (!spot) continue;
-    if (roomFor(ctx, mission, 1, false) < 1) return false;
-    spawnEnemy(ctx, mission, squad.shift()!, i % 2 ? 'patrouille' : 'garde', spot, null, west, streetId);
-    missing--;
+    if (roomFor(ctx, mission, 1, false) < 1) break;
+    const { enemy, hp } = left.shift()!;
+    const u = spawnEnemy(ctx, mission, enemy, i % 2 ? 'patrouille' : 'garde', spot, null, west, streetId);
+    if (hp !== null) u.hp = Math.min(u.hp, hp);
   }
-  return missing <= 0;
+  return left;
+}
+/**
+ * L'équipe est revenue : ceux qui étaient rentrés reprennent leur poste. S'ils sont plus nombreux que les guetteurs, ou si c'est
+ * le chef, ils ressortent avec la prochaine prise (`stepGarrison`). Faux : il en reste à faire entrer.
+ */
+function recall(ctx: SimContext, mission: MissionState, streetId: StreetId): boolean {
+  const held = heldBack(mission, streetId);
+  if (!held.length) return true;
+  const present = gangOf(ctx, mission, streetId);
+  const isChief = (h: Held) => ENEMIES[h.enemy].boss;
+  const men = held.filter((h) => !isChief(h)), out = men.splice(0, Math.max(0, squadList(STREETS[streetId].watch).length - present.length));
+  const left = takePosts(ctx, mission, streetId, present, out);
+  if (left.length < out.length) mission.sortie!.fronts[streetId].gangMorale = AI.gangMoraleStart;
+  // Garnison pas encore sortie : le reste est déjà compté avec elle.
+  const inside = mission.sortie!.fronts[streetId].deployed ? [...men, ...held.filter(isChief)] : [];
+  holdBack(mission, streetId, [...left, ...inside]);
+  return !left.length;
+}
+
+/** Complète les guetteurs de la rue. Faux s'il en manque encore : poste en vue, ou ville pleine. */
+function postWatch(ctx: SimContext, mission: MissionState, streetId: StreetId): boolean {
+  const present = gangOf(ctx, mission, streetId);
+  if (present.length >= squadList(STREETS[streetId].watch).length) return true;
+  const squad = streetSquad(ctx, streetId, STREETS[streetId].watch);
+  const missing = squad.length - present.length;
+  for (const u of present) {
+    const i = squad.findIndex((enemy) => enemy === u.enemy);
+    if (i >= 0) squad.splice(i, 1);
+  }
+  return !takePosts(ctx, mission, streetId, present, squad.slice(0, missing).map((enemy) => ({ enemy, hp: null }))).length;
 }
 
 function stepWatch(ctx: SimContext, mission: MissionState, streetId: StreetId): void {
+  if (!recall(ctx, mission, streetId)) return;
   const front: StreetFront = mission.sortie!.fronts[streetId];
   if (front.refillAt === null) {
     if (gangOf(ctx, mission, streetId).length < squadList(STREETS[streetId].watch).length) {

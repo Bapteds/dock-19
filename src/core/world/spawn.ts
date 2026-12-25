@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { civicSpot } from './civicplan';
 import { findPath, freeSpot, lineOfSight } from './geometry';
+import { noteGone } from './reserve';
 
 /** V3. Homme d'une mission à distance jouée en temps réel (`manId` null) : il aide, mais il n'est pas de la sortie du joueur. */
 export const isGuest = (u: Unit): boolean => u.faction === 'equipe' && u.manId === null;
@@ -152,7 +153,10 @@ export function roomFor(ctx: SimContext, mission: MissionState, wanted: number, 
     : u.faction === 'gang' && u.ai?.mode === 'calme' && u.ai.streetId !== mission.streetId ? 2 : 0);
   const leaving = others.filter((u) => idle(u) && isHidden(ctx, mission, u.pos))
     .sort((a, b) => idle(a) - idle(b)).slice(0, wanted - room);
-  if (leaving.length) mission.units = mission.units.filter((u) => !leaving.includes(u));
+  if (leaving.length) {
+    noteGone(ctx.state, mission, leaving);
+    mission.units = mission.units.filter((u) => !leaving.includes(u));
+  }
   return Math.min(room + leaving.length, wanted);
 }
 

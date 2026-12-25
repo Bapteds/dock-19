@@ -33,7 +33,7 @@ export function addMessage(ctx: SimContext, contactId: string, from: Message['fr
   if (!contact) return null;
   const { text, attachment = null, replies = [], compromising = false, incidentId = null } = draft;
   const message: Message = {
-    id: newId(state), at: now, from, text, attachment, replies: replies.slice(0, 4),
+    id: newId(state), at: now, from, text, attachment, replies: replies.slice(0, 5),
     repliesUntil: draft.repliesUntil ?? (replies.length ? now + M.replyTime : null), read: from === 'moi', compromising, incidentId,
   };
   const thread = (phone.messages[contactId] ??= []);

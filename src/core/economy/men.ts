@@ -1,7 +1,7 @@
 /** Hommes : génération, statistiques, expérience, loyauté, blessures, paies, départs. */
 import { CROWD, ENEMIES, HIDEOUT, MEN, PLAYER, TRAITS, WEAPONS } from '../../data';
 import { extraBeds, lodgingLoyalty } from '../property';
-import { clamp, isAway, itemById, manById, newId, noCost } from '../query';
+import { civicOf, clamp, isAway, itemById, manById, newId, noCost } from '../query';
 import {
   PLAYER_ID, SKILL_IDS, STAT_MOD_IDS, TRAIT_IDS,
   type BodyPart, type EnemyId, type EntityId, type EventOf, type GameState, type Injury, type Item, type Man,
@@ -42,6 +42,8 @@ function sumMods(traits: readonly TraitId[], items: readonly Item[]): Record<Sta
   return total;
 }
 function equippedItems(state: GameState, man: Man): Item[] {
+  // Au tribunal et en prison, le personnage n'a rien sur lui.
+  if (man.id === PLAYER_ID && civicOf(state)) return [];
   return Object.values(man.equipment)
     .map((id) => itemById(state, id))
     .filter((item): item is Item => item !== null);
@@ -73,6 +75,7 @@ export function manStats(state: GameState, manId: EntityId): UnitStats {
     items = recruit.gear;
   }
   const levels = Object.fromEntries(SKILL_IDS.map((id) => [id, man.skills[id].level])) as Record<SkillId, number>;
+  if (man.id === PLAYER_ID) levels.effraction += legacyBonus(state, 'effraction');
   return buildStats(
     levels, MEN.baseHp, MEN.baseSpeed, sumMods(man.traits, items),
     [...new Set(items.flatMap((item) => (item.unique ? [item.unique] : [])))],

@@ -232,6 +232,8 @@ dialog.fenetre.a-cote { margin-right: clamp(1rem, 5vw, 6rem); } dialog.a-cote::b
 
 /* L'action possible, à côté de lui. Déplacée à chaque image par `near.tsx`. */
 .pres { position: absolute; left: 0; top: 0; display: grid; justify-items: start; gap: .3rem; width: max-content; max-width: 19rem; will-change: transform; z-index: 1; }
+.pres[data-cote=gauche] { justify-items: end; }
+.etiquettes > .efface { opacity: 0; transition: opacity .12s; }
 .invite { padding: .12rem .5rem .12rem .15rem !important; margin-left: -.15rem !important; background: var(--voile); border-radius: 3px; display: flex; align-items: center; gap: .4rem; line-height: 1.15; animation: apparait .12s ease-out; } .invite b { font-weight: 600; } .invite small { color: var(--doux); }
 #ui .invite > kbd:first-child { font-size: 1rem; background: rgb(12 12 14 / .82); box-shadow: inset 0 0 0 1px var(--accent); color: var(--accent); }
 #ui .invite.refus > kbd:first-child { box-shadow: inset 0 0 0 1px var(--trait); color: var(--doux); } .invite.refus b { color: var(--clair); font-weight: 400; } #ui .invite.refus small { color: var(--texte); }

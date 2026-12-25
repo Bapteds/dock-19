@@ -7,11 +7,10 @@ import { ACTIONS, ASSETS, BUSINESS, CITY, MISSIONS, POLICE, SHOPS, STREETS } fro
 import { homeStop, moveTo, riding } from './cars';
 import type { IconId } from './icons';
 import { activeTeam, selected, selectAll, team } from './orders';
-import { currentDistrict } from './map';
 import { store } from './store';
-import { clock, money } from './text';
+import { clock, money, theStreet, v3Open } from './text';
 import { closedNote } from './text-v4';
-import { BUSINESS_IDS, type BusinessId, type ShopId, type SiteId, type StreetEvent, type StreetEventId, type StreetId } from '../core/types';
+import { BUSINESS_IDS, type BusinessId, type ShopId, type SiteId, type StreetEvent, type StreetEventId, type StatId, type StreetId } from '../core/types';
 
 /** Secondes de jeu où un lieu quitté reste affiché : à la limite, ses boutons ne clignotent pas. */
 const HOLD = 1.2;
@@ -84,15 +83,40 @@ export function nearby(state: GameState): Nearby {
   return value;
 }
 
-/** L'épicerie, premier coup conseillé, peut se braquer maintenant. */
-export const firstJob = (s: GameState): boolean =>
-  s.heist.done === 0 && currentDistrict(s) === 'banlieue' && s.heist.availableAt <= s.time.now && !closedNote(s, store.api.map.heist.buildingId);
-/** Débuts : le prochain lieu utile garde une flèche, jusqu'au premier braquage puis jusqu'à la première rue. */
+// --- Le conseil du moment --------------------------------------------------------------
+
+export type Advice = 'epicerie' | 'maison' | 'vente' | 'rue';
+/** Un seul de ces coups réussi, et l'épicerie n'est plus « le premier ». */
+const JOBS: readonly StatId[] = [
+  'braquages_reussis', 'cambriolages', 'passants_braques', 'rackets', 'rues_prises', 'voitures_volees', 'livraisons',
+  'fourgons_braques', 'entrepots_pilles', 'bijouteries_braquees', 'contrats_remplis',
+];
+export const isBeginner = (s: GameState): boolean => s.heist.done === 0 && JOBS.every((id) => !s.stats[id]);
+/** Quoi faire ensuite, d'après ce qu'il a déjà réussi. Le seul conseil du jeu : la planque et la rue disent celui-ci. */
+export function advice(s: GameState): Advice | null {
+  if (isBeginner(s) && s.heist.availableAt <= s.time.now && !closedNote(s, store.api.map.heist.buildingId)) return 'epicerie';
+  if (v3Open(store.api.map)) {
+    if (!s.stats.cambriolages) return 'maison';
+    if (s.finance.goods.length || s.player.bag.length) return 'vente';
+  }
+  return !s.stats.rues_prises && canTake(s, 'rue_acacias') ? 'rue' : null;
+}
+/** Le même conseil, en une phrase, pour la rue. Se tait une fois la première rue prise, ou entré chez quelqu'un : il a choisi son coup. */
+export function adviceLine(s: GameState): string | null {
+  const now = s.stats.rues_prises || s.homes.active?.enteredBy ? null : advice(s);
+  switch (now) {
+    case 'epicerie': return 'Premier coup : l\'épicerie, suis la flèche';
+    case 'maison': return 'Cambriole une maison, quand elle est vide';
+    case 'vente': return 'Vends ce que tu as volé à un receleur';
+    case 'rue': return `Prends ${theStreet(STREETS.rue_acacias.name)}, suis la flèche`;
+    default: return null;
+  }
+}
+/** Débuts : le lieu du conseil garde une flèche. */
 export function firstSteps(s: GameState, m: MissionState): Place | null {
   if (!strolling(m) || m.stage !== 'approche' || s.stats.rues_prises > 0) return null;
-  const { all, main } = nearby(s);
-  const heist = s.heist.done === 0;
-  if (heist ? s.heist.availableAt > s.time.now || closedNote(s, store.api.map.heist.buildingId) : m.loot.money >= 1 || !canTake(s, 'rue_acacias')) return null;
+  const { all, main } = nearby(s), now = advice(s), heist = now === 'epicerie';
+  if (s.homes.active?.enteredBy || !(heist || (now === 'rue' && m.loot.money < 1))) return null;
   const place = all.find((p) => (heist ? p.kind === 'epicerie' : p.kind === 'rue' && p.streetId === 'rue_acacias'));
   return place && (!main || keyOf(main) !== keyOf(place)) ? place : null;
 }

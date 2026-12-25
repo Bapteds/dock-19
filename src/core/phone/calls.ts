@@ -91,9 +91,14 @@ export function offersOf(state: GameState, contactId: string): ChoiceOffer[] {
     default: return [news, offer('pret', { type: 'rien' }, null)];
   }
 }
-/** Deux à quatre choix possibles tout de suite. */
+/** Deux à quatre choix possibles tout de suite. Un ami en a souvent plus : « Autre chose » montre la suite, puis revient au début. */
 function choicesOf(state: GameState, contactId: string, without = ''): CallChoice[] {
-  const list = offersOf(state, contactId).filter((o) => o.reason === null && o.id !== without).slice(0, MAX_CHOICES);
+  const all = offersOf(state, contactId).filter((o) => o.reason === null && o.id !== without);
+  let list = all.slice(0, MAX_CHOICES);
+  if (all.length > MAX_CHOICES && contactById(state, contactId)?.kind === 'ami') {
+    const last = without === 'autre' ? state.phone.call?.choices.filter((c) => c.id !== 'autre').at(-1)?.id : undefined, from = all.findIndex((o) => o.id === last) + 1;
+    list = [...all.slice(from < all.length ? from : 0).slice(0, MAX_CHOICES - 1), offer('autre', { type: 'suite', key: 'autre' }, null)];
+  }
   if (list.length < 2) list.push(offer('merci', { type: 'rien' }, null));
   return list.map(({ id, label, effect }) => ({ id, label, effect }));
 }

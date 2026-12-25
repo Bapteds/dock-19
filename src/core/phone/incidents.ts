@@ -66,10 +66,11 @@ const manRef = (m: Man): ContactRef => ({ type: 'homme', manId: m.id });
 /** Une affaire du joueur où quelqu'un l'a vraiment vu : sans cela, personne ne peut avoir sa photo. */
 const seenCase = (state: GameState): CaseFile | null => state.crime.cases.find((c) => c.byPlayer && (c.memo.expose === true || c.clues.some((k) => k.kind === 'temoin' && k.label.endsWith('avoir tout vu.'))) && ['cache', 'signale', 'enquete'].includes(c.status)
   && c.memo.photoTel !== true) ?? null;
+/** Avant qu'il ait parlé, et tant qu'il reste de quoi répondre : l'inspecteur ne passe pas dans la minute qui vient. */
 const wary = (state: GameState): { file: CaseFile; clueId: number; personId: string } | null => {
   for (const file of state.crime.cases) {
-    if (!file.byPlayer || !file.known || !['signale', 'enquete'].includes(file.status)) continue;
-    const clue = file.clues.find((k) => k.kind === 'temoin' && k.known && k.action === null && k.ref !== null && personOf(state, k.ref) !== null && !personGone(state, k.ref));
+    if (!file.byPlayer || !file.known || !['signale', 'enquete'].includes(file.status) || (file.nextAt !== null && file.nextAt - state.time.now < I.answerTime)) continue;
+    const clue = file.clues.find((k) => k.kind === 'temoin' && k.known && !k.collected && k.action === null && k.ref !== null && personOf(state, k.ref) !== null && !personGone(state, k.ref));
     if (clue) return { file, clueId: clue.id, personId: clue.ref! };
   }
   return null;
@@ -78,6 +79,12 @@ const wary = (state: GameState): { file: CaseFile; clueId: number; personId: str
 const ASKED = CONTRACTS.vengeance.answers;
 const caseAction = (state: GameState, i: Incident, action: 'payer' | 'intimider'): SystemCommand =>
   ({ type: 'case_action', caseId: Number(i.memo.caseId), clueId: Number(i.memo.clueId), action, gang: null });
+/** Ce témoin n'attend plus de réponse : il a parlé (`echec`), ou le joueur s'en est occupé depuis le dossier. null : il hésite encore. */
+const settled = (state: GameState, i: Incident): 'echec' | 'reussite' | null => {
+  if (i.kind !== 'temoin_hesitant') return null;
+  const clue = state.crime.cases.find((c) => c.id === i.memo.caseId)?.clues.find((k) => k.id === i.memo.clueId);
+  return !clue || clue.action !== null ? 'reussite' : clue.collected ? 'echec' : null;
+};
 const threat = (state: GameState) => state.contracts.vengeances.find((v) => v.stage === 'avertissement' && typeof v.memo.reglee !== 'string') ?? null;
 const teamFor = (state: GameState, streetId: StreetId, manIds: number[]): Extract<SystemCommand, { type: 'send_team' }> =>
   ({ type: 'send_team', plan: { kind: 'attaquer', target: { type: 'rue', streetId }, manIds, stance: 'prudent' } });
@@ -117,6 +124,8 @@ const KINDS: Record<IncidentId, Kind> = {
       // Personne n'est venu : il se remet, loin du téléphone.
       if (i.memo.raison === 'mort' && unitById(ctx.state, Number(i.memo.victime))?.life === 'mort') { c.gone = 'mort'; return; }
       c.awayUntil = ctx.state.time.now + PHONE.friends.hurtAway / 2;
+      // Laissé seul, il en veut au joueur ; venu trop tard, il se remet de ses coups.
+      if (what === 'echec') c.memo.blesse = c.awayUntil;
       note(ctx, c, 'dette');
     },
   },
@@ -305,7 +314,7 @@ function write(ctx: SimContext, i: Incident, what: 'appel' | 'manque'): void {
 /** Réponses possibles tout de suite. Un refus trop cher ou impossible ne se montre pas ; dire non, toujours. Pure. */
 export function incidentChoices(state: GameState, i: Incident): CallChoice[] {
   const ok = KINDS[i.kind].answers.filter((a) => a === 'non' || checkIncident(state, i.id, a) === null);
-  return [...ok.filter((a) => a !== 'non').slice(0, 3), 'non'].map((a) => ({
+  return [...ok.filter((a) => a !== 'non').slice(0, 4), 'non'].map((a) => ({
     id: a, label: { key: `choix/ev/${i.kind}/${a}`, variant: 0, params: paramsOf(i) }, effect: { type: 'evenement', incidentId: i.id, answer: a },
   }));
 }
@@ -314,7 +323,7 @@ export function checkIncident(state: GameState, incidentId: number, answer: stri
   if (!i || i.stage !== 'annonce' || !K!.answers.includes(answer)) return 'introuvable';
   if (answer === 'non') return null;
   const command = K!.command?.(state, i, answer);
-  if (command?.type === 'case_action') return checkCrimeCommand(state, command);
+  if (command?.type === 'case_action') return settled(state, i) ? 'trop_tard' : checkCrimeCommand(state, command);
   if (command?.type === 'answer_vengeance') return checkContractCommand(state, command);
   if (command?.type === 'send_team') return checkRemoteCommand(state, command);
   return K!.check?.(state, i, answer) ?? null;
@@ -382,6 +391,8 @@ function conclude(ctx: SimContext, i: Incident, what: End, say = true): void {
 export function stepIncidents(ctx: SimContext): void {
   const { state } = ctx, { phone } = state, { now, tick } = state.time;
   for (const i of [...phone.incidents]) {
+    const over = i.stage === 'annonce' && phone.call?.incidentId !== i.id ? settled(state, i) : null;
+    if (over) { conclude(ctx, i, over, over === 'echec'); continue; }
     if (i.stage === 'annonce') { if (now >= i.until && phone.call?.incidentId !== i.id) conclude(ctx, i, 'ignore'); continue; }
     const scene = hasScene(i.kind) ? incidentResult(state, i) : 'en_cours', done = scene !== 'en_cours' ? scene : KINDS[i.kind].result?.(ctx, i) ?? null;
     if (done) conclude(ctx, i, done);
@@ -389,6 +400,8 @@ export function stepIncidents(ctx: SimContext): void {
   }
   if (tick % 20 || !inPlay(state) || phone.call || phone.incidents.length || inDanger(state) || !isPhoneLive(state) || networkOf(state) === 0) return;
   if (phone.victims.some((v) => v.nextRingAt <= now) && startIncident(ctx, 'proche_victime')) return;
+  // Un témoin qui hésite parlera d'ici quelques minutes : il n'attend pas le tour des autres.
+  if (now - (phone.incidentsSeen.temoin_hesitant ?? -Infinity) >= I.repeatAfter && startIncident(ctx, 'temoin_hesitant')) return;
   if (now < phone.nextIncidentAt) return;
   const boss = bossOf(state), list = possibleIncidents(state).filter((k) => k !== 'proche_victime');
   phone.nextIncidentAt = now + I.retry;

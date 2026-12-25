@@ -15,6 +15,7 @@ import { cancelStreetDeals } from './deals';
 import { announceMissed, warnLine } from './messages';
 import { leaveIncidents } from './incidents';
 import { bossOf } from './people';
+import { seizeVictims } from './victim';
 import { deviceOf, handsBusy, isPhoneOut, networkOf } from './read';
 
 /** Numéro inventé. Même graine, même numéro : aucun tirage dans la partie. `rank` : combien d'appareils avant lui. */
@@ -88,6 +89,7 @@ export function checkLine(state: GameState): RejectReason | null {
  */
 export function losePhone(ctx: SimContext, model: PhoneModel, cause: 'jete' | 'saisi'): void {
   const { phone } = ctx.state;
+  if (cause === 'saisi') seizeVictims(ctx);
   if (!(model === 'jetable' ? phone.burner : phone.main)) return;
   if (phone.call?.model === model) hangUp(ctx);
   let compromising = 0;

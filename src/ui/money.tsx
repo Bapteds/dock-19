@@ -1,6 +1,6 @@
 /** L'argent : le sale, le propre, comment l'un devient l'autre, et ce que le fisc en pense. Jamais un total des deux. */
 import { useState } from 'preact/hooks';
-import { launderSources, type LaunderSource } from '../core/economy';
+import { isOverLimit, launderSources, type LaunderSource } from '../core/economy';
 import type { GameState } from '../core/types';
 import { BUSINESS, FINANCE } from '../data';
 import { propertyName } from './estate';
@@ -58,7 +58,7 @@ function Laundry({ s }: { s: GameState }) {
   if (!sources.length) return <p class="doux">Il te faut un business dans une rue à toi, ou un bien loué.</p>;
   return (
     <>
-      <p class="pied-note">Chaque nuit à minuit, {pct(FINANCE.launder.commission)} de la somme est perdu en route. Au-dessus de la limite sûre, le soupçon monte.</p>
+      <p class="pied-note">Chaque nuit à minuit, {pct(FINANCE.launder.commission)} de la somme est perdu en route. Au-dessus de la limite sûre, le soupçon monte, et il ne baisse plus tant qu'un réglage dépasse.</p>
       {sources.map((x) => <Source key={x.id} s={s} x={x} />)}
       {day > 0 && <p class="ligne"><span class="doux">Cette nuit</span><span class="argents"><span class="sale">−{money(Math.min(day, s.finance.dirty))}</span><span class="propre">+{money(Math.min(day, s.finance.dirty) * (1 - FINANCE.launder.commission))}</span></span></p>}
     </>
@@ -73,17 +73,17 @@ function Source({ s, x }: { s: GameState; x: LaunderSource }) {
   return (
     <div class="reglette">
       <span>{sourceName(x.id)}</span><b class={`chiffre ${over ? 'trop' : 'sale'}`}>{money(value)} par jour</b>
-      <input class={`somme ${over ? 'trop' : ''}`} type="range" min={0} max={top} step={STEP} value={value} disabled={x.frozen} aria-label={`Argent blanchi, ${sourceName(x.id)}`}
+      <input class={`somme ${over ? 'trop' : ''}`} type="range" min={0} max={top} step={STEP} value={value} disabled={x.frozen && x.daily <= x.capacity} aria-label={`Argent blanchi, ${sourceName(x.id)}`}
         style={{ '--part': `${(value / top) * 100}%` }} onInput={(e) => setDraft(Number(e.currentTarget.value))}
         onChange={() => { if (value !== x.daily) { store.sound('clic'); store.dispatch({ type: 'set_laundering', sourceId: x.id, daily: value }); } setDraft(null); }} />
-      <small class={over || x.frozen ? 'trop' : ''}>{x.frozen ? 'Gelé par le fisc' : why ?? (over ? `Soupçon +${Math.round((value - x.capacity) * FINANCE.suspicion.perExcess)} par jour. Limite sûre : ${money(x.capacity)}` : `Limite sûre : ${money(x.capacity)}`)}</small>
+      <small class={over || x.frozen ? 'trop' : ''}>{x.frozen ? `Gelé par le fisc${x.daily > x.capacity ? `. Redescends à ${money(x.capacity)} ou moins` : ''}` : why ?? (over ? `Soupçon +${Math.round((value - x.capacity) * FINANCE.suspicion.perExcess)} par jour. Limite sûre : ${money(x.capacity)}` : `Limite sûre : ${money(x.capacity)}`)}</small>
     </div>
   );
 }
-/** Le soupçon et ses trois étapes, avec ce qui se passe à chacune. */
+/** Le soupçon et ses trois étapes, avec ce qui se passe à chacune. La saisie n'a pas de seuil : elle vise celui qui dépasse encore à la fin d'un gel. */
 function Tax({ s }: { s: GameState }) {
-  const { suspicion, stage, until, targetId, lawyerUntil } = s.finance, d = FINANCE.suspicion, now = s.time.now;
-  const steps = [[d.controleAt, 'Contrôle'], [d.gelAt, 'Gel'], [d.saisieAt, 'Saisie']] as const;
+  const { suspicion, stage, until, targetId, lawyerUntil } = s.finance, d = FINANCE.suspicion, now = s.time.now, over = isOverLimit(s);
+  const steps = [[d.controleAt, 'Contrôle'], [d.gelAt, 'Gel']] as const;
   const left = until > now ? <> dans <b class="chiffre">{clock(until - now)}</b></> : null, name = targetId ? sourceName(targetId) : 'Un bien';
   return (
     <>
@@ -92,9 +92,9 @@ function Tax({ s }: { s: GameState }) {
         <i style={{ width: `${suspicion}%` }} />{steps.map(([at, label]) => <span key={label} class={suspicion >= at ? 'passe' : ''} style={{ left: `${at}%` }}><small>{label}</small></span>)}
       </div>
       <p class={stage === 'calme' ? 'doux' : 'moins'}>{stage === 'calme' ? `${STAGES.calme}.`
-        : stage === 'controle' ? (left ? <>Contrôle : amende de {pct(d.fine)} de l'argent propre{left}, sauf si le soupçon retombe sous {d.controleAt}.</> : <>Contrôle : redescends sous {d.controleAt} pour qu'il s'arrête.</>)
-        : stage === 'gel' ? <>{name} : gelé, ne rapporte plus. Redescends sous {d.gelAt}{suspicion >= d.saisieAt && left ? <>, ou c'est la saisie{left}</> : ''}.</>
-        : <>{name} : saisi{left}, sauf si le soupçon retombe ou si un avocat te défend.</>}</p>
+        : stage === 'controle' ? (left ? <>Contrôle : amende de {pct(d.fine)} de l'argent propre{left}, sauf si le soupçon retombe sous {d.controleAt} ou si un avocat te défend.</> : <>Contrôle : redescends sous {d.controleAt} pour qu'il s'arrête.</>)
+        : stage === 'gel' ? <>{name} : gelé, ne rapporte plus. Redescends sous {d.gelAt}{over && left && lawyerUntil <= now ? <>, ou la saisie est annoncée{left}</> : ''}.</>
+        : <>{name} : saisi{left}, sauf si tu repasses sous toutes tes limites sûres, ou si un avocat te défend.</>}{over && suspicion > 0 && <b> Un réglage dépasse sa limite : le soupçon ne baisse pas.</b>}</p>
       <p class="pied-note">{lawyerUntil > now ? <>Ton avocat travaille encore <b class="chiffre">{clock(lawyerUntil - now)}</b>.</> : s.unlocks.includes('avocat') ? 'Un avocat le fait retomber bien plus vite : son bureau est sur la carte.' : `Un avocat le fera retomber plus vite. ${unlockHint('avocat')}.`}</p>
     </>
   );

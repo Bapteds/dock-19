@@ -108,6 +108,11 @@ function checkCar(state: GameState, c: Extract<PropertyCommand, { type: 'repaint
   return car.tint === c.tint ? 'inutile' : far ?? short(state, repaintPrice(state), 'libre');
 }
 
+/** Réputation perdue à le mettre dehors, 0 s'il doit un loyer entier : personne ne plaint un mauvais payeur. Pure. Pour l'interface aussi. */
+export function evictionPenalty(state: GameState, propertyId: string): number {
+  const t = state.estate.list[propertyId]?.tenant, prices = propertyPrices(state, propertyId);
+  return V4_OPEN && t && prices && t.owed < prices.rent * TENANCY.badPayer ? TENANCY.evictReputation : 0;
+}
 export function applyPropertyCommand(ctx: SimContext, c: PropertyCommand, met = false): RejectReason | null {
   const { state } = ctx;
   const reason = checkPropertyCommand(state, c, met);
@@ -175,7 +180,7 @@ export function applyPropertyCommand(ctx: SimContext, c: PropertyCommand, met = 
     }
     case 'evict_tenant':
       // Mettre dehors un bon payeur se sait. Un mauvais payeur, personne ne le reproche.
-      if (V4_OPEN && s.tenant!.owed < prices.rent * TENANCY.badPayer) {
+      if (evictionPenalty(state, propertyId)) {
         spread(ctx, propertyDef(propertyId)!, 'menace', TENANCY.factWeight.expulsion, TENANCY.evictReputation);
       }
       letOut(state, s);

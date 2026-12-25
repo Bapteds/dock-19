@@ -50,7 +50,7 @@
     "warningTime": [120, 240],
     "kinds": {"denonciation": {"name": "Dénonciation", "weight": 35}, "embuscade": {"name": "Embuscade", "weight": 25}, "tueur": {"name": "Tueur engagé", "weight": 15}, "alliance": {"name": "Alliance avec un rival", "weight": 25}},
     "answers": {"payer": {"name": "Payer", "cost": 800, "success": 0.8}, "expliquer": {"name": "S'expliquer", "cost": 0, "success": 0.3}, "proteger": {"name": "Protéger sa famille", "cost": 400, "success": 0.7}, "eloigner": {"name": "L'aider à partir", "cost": 600, "success": 0.75}},
-    "failBonus": 0.2,
+    "failBonus": 0.1, "maxChance": 0.9,
     "retry": 60,
     "attackTime": 90,
     "attackRange": [18, 40],
@@ -73,7 +73,7 @@
   },
   "act": {"range": 3, "leverRange": 10, "cacheTime": 6, "time": 4, "leverTimeMult": 0.5, "watchRange": 15, "aloneRange": 20, "guardRange": 25, "deliverRange": 5, "downTime": 12, "reportGrace": 600},
   "scene": {"spawnRange": 58, "despawnRange": 85, "guardRing": 2.5, "noticeRange": 12, "aimRange": 10, "hearRange": 28, "chaseRange": 24, "calmRange": 45, "followGap": 3, "followLost": 35, "keepEnded": 40},
-  "betrayal": {"cible": 0.6, "voler": 1.1, "enlever_preuve": 1.1, "ramener": 0.7},
+  "betrayal": {"cible": 0.6, "voler": 2.6, "enlever_preuve": 1.2, "ramener": 1.2},
   "routines": {
     "affairiste": [{"from": 8, "to": 12, "place": "travail", "alone": false}, {"from": 12, "to": 14, "place": "repaire", "alone": true}, {"from": 14, "to": 19, "place": "travail", "alone": false}, {"from": 19, "to": 22, "place": "repaire", "alone": false}, {"from": 22, "to": 8, "place": "domicile", "alone": true}],
     "chef_de_gang": [{"from": 10, "to": 14, "place": "travail", "alone": false}, {"from": 14, "to": 17, "place": "repaire", "alone": true}, {"from": 17, "to": 20, "place": "travail", "alone": false}, {"from": 20, "to": 24, "place": "repaire", "alone": false}, {"from": 0, "to": 10, "place": "domicile", "alone": true}],

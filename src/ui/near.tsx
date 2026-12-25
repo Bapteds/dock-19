@@ -10,6 +10,7 @@ import type { GameState, LockTest, Unit } from '../core/types';
 import { GOODS, NPC } from '../data';
 import { doing } from './combat';
 import { mustLeave } from './blame';
+import { areaOf, common, faced, placeOf, type Area } from './faced';
 import { hero, others, proposal } from './direct';
 import { placesText } from './bag';
 import { keyLabel } from './keyboard';
@@ -18,24 +19,50 @@ import { slow } from './hero';
 import { store, useMission } from './store';
 import { REASONS, money } from './text';
 
-/** Pose l'élément à droite du personnage, ou à gauche près du bord. */
+type Side = 'droite' | 'gauche' | 'dessous' | 'dessus';
+/** Millisecondes de place libre avant de revenir à sa place habituelle. */
+const SETTLE = 700;
+const SIDES: readonly Side[] = ['droite', 'gauche', 'dessous', 'dessus'];
+
+/** Pose l'élément à droite du personnage. Ailleurs autour de lui s'il y couvrirait un habitant ou sortirait de l'écran. */
 export function NearHero() {
   const ref = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    let raf = 0;
+    let raf = 0, side: Side = 'droite', freeAt = 0;
     const follow = () => {
       raf = requestAnimationFrame(follow);
-      const el = ref.current, u = hero();
-      if (!el?.firstChild || !u) return;
-      const alpha = store.frame?.alpha ?? 1;
-      const p = store.api.renderer.project({ x: u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha, z: u.prevPos.z + (u.pos.z - u.prevPos.z) * alpha }, 1.1);
+      const el = ref.current, s = store.api.getState(), u = hero(s);
+      if (!el?.firstChild || !s || !u) return;
+      const alpha = store.frame?.alpha ?? 1, { renderer } = store.api, at = placeOf(u, alpha);
+      const p = renderer.project(at, 1.1);
       if (!p) return;
       const rem = parseFloat(getComputedStyle(document.documentElement).fontSize), gap = 2.7 * rem;
-      const x = p.x + gap + el.offsetWidth > innerWidth - rem ? p.x - gap - el.offsetWidth : p.x + gap;
+      const w = el.offsetWidth, h = el.offsetHeight, wide = innerWidth - rem;
       // L'invite à menacer se pose au-dessus : ce qu'il lisait déjà ne bouge pas.
       const top = el.querySelector<HTMLElement>('.menace'), up = top ? top.offsetHeight + 0.3 * rem : 0;
-      const y = Math.min(innerHeight - el.offsetHeight - rem, Math.max(rem, p.y - rem * 0.6 - up));
-      el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
+      const spot = (to: Side): Area => {
+        const level = to === 'dessous' ? renderer.project(at, 0).y + 1.2 * rem : to === 'dessus' ? renderer.project(at, 2.3).y - 0.6 * rem - h : p.y - rem * 0.6 - up;
+        const l = to === 'droite' ? p.x + gap : to === 'gauche' ? p.x - gap - w : Math.min(wide - w, Math.max(rem, p.x - w / 2));
+        const t = Math.min(innerHeight - h - rem, Math.max(rem, level));
+        return { l, t, r: l + w, b: t + h };
+      };
+      const people = faced(s).map((o) => areaOf(s, o, alpha));
+      const cost = (to: Side): number => {
+        const a = spot(to);
+        return people.reduce((sum, b) => sum + common(a, b), 0) + (a.l < rem || a.r > wide ? 1e6 : 0);
+      };
+      // Il garde sa place tant qu'elle ne gêne pas : jamais d'aller-retour d'une image à l'autre.
+      const now = performance.now();
+      if (cost(side) > 0) {
+        side = SIDES.reduce((best, to) => (cost(to) < cost(best) ? to : best), side);
+        freeAt = now;
+      } else if (side !== 'droite') {
+        if (cost('droite') > 0) freeAt = now;
+        else if (now - freeAt > SETTLE) side = 'droite';
+      }
+      if (el.dataset.cote !== side) el.dataset.cote = side;
+      const { l, t } = spot(side);
+      el.style.transform = `translate(${Math.round(l)}px, ${Math.round(t)}px)`;
     };
     follow();
     return () => cancelAnimationFrame(raf);

@@ -14,6 +14,8 @@ export const FIND = extra.discovery;
 export const LATE = extra.aftermath;
 export const SEARCH = extra.inquiry.search;
 export const LINE = extra.phone;
+/** Vol de voiture et cambriolage (`cases.minor`) : part des indices, plafond, ce qu'ajoute chaque affaire liée, lenteur, durée en secondes. */
+export const SMALL = extra.inquiry.minor;
 export const SHOT_SIGHT = extra.cases.shotSight;
 export const HEARD = extra.heardShots;
 /** Ce que chaque genre d'affaire fait venir. `bruit` : on a seulement entendu quelque chose. */
@@ -122,7 +124,8 @@ export function makeKnown(ctx: SimContext, file: CaseFile): void {
   if (file.known) return;
   file.known = true;
   for (const s of file.steps) s.known = true;
-  for (const c of file.clues) if (c.collected) c.known = true;
+  // Un témoin qui n'a pas encore parlé se sait aussi : c'est le moment d'aller le voir.
+  for (const c of file.clues) if (c.collected || c.kind === 'temoin') c.known = true;
   ctx.emit({ type: 'case_known', caseId: file.id });
 }
 /** Dernier acte de ce crime : une fusillade reste une seule affaire tant qu'elle dure. */
@@ -136,7 +139,8 @@ export function putClue(
   ctx: SimContext, file: CaseFile, clue: Pick<Clue, 'kind' | 'ref' | 'label'> & { strength?: number; known?: boolean; link?: string | null },
 ): Clue | null {
   const { state } = ctx, { now } = state.time;
-  if (!isOpen(file)) return null;
+  // Un témoin acheté ou intimidé ne revient pas sur sa parole.
+  if (!isOpen(file) || (clue.kind === 'temoin' && clue.ref !== null && file.memo[`muet_${clue.ref}`] === true)) return null;
   const old = file.clues.find((c) => c.kind === clue.kind && c.ref === clue.ref);
   if (old && clue.link) linkClue(file, old, clue.link);
   // Le même indice deux fois n'en fait qu'un. Une trace de plus ne pèse plus rien au-delà de quelques-unes.
@@ -144,7 +148,7 @@ export function putClue(
   const life = CRIME.clues.life[clue.kind], share = file.memo.guerre === true ? CRIME.cases.gangMult : 1;
   const made: Clue = {
     id: newId(state), kind: clue.kind, at: now, strength: Math.round((clue.strength ?? CRIME.clues.strength[clue.kind]) * share),
-    until: life === null ? null : now + life, collected: false, known: clue.known ?? false, ref: clue.ref, label: clue.label, action: null,
+    until: life === null ? null : now + life, collected: false, known: clue.known ?? (clue.kind === 'temoin' && file.known), ref: clue.ref, label: clue.label, action: null,
   };
   file.clues.push(made);
   if (clue.link) linkClue(file, made, clue.link);
@@ -168,10 +172,26 @@ export function nameHim(ctx: SimContext, file: CaseFile, why: string): void {
 }
 /** Pourquoi son nom est au dossier. null : il n'y est pas. */
 export const whyNamed = (file: CaseFile): string | null => (!isNamed(file) ? null : typeof file.memo.nomme === 'string' ? file.memo.nomme : 'un indice menait à toi');
+/** Petite affaire : vol de voiture ou cambriolage. */
+export const isMinor = (file: CaseFile): boolean => CRIME.cases.minor.includes(file.kind);
+/** Combien d'autres dossiers ouverts portent le nom du joueur. */
+export const linkedCases = ({ crime }: GameState, file: CaseFile): number => crime.cases.filter((c) => c !== file && c.byPlayer && isOpen(c) && isNamed(c)).length;
+/** Petite affaire : ses indices pèsent moins et elle plafonne loin du mandat. Chaque autre dossier au nom du joueur relève les deux. */
+export function shareOf(state: GameState, file: CaseFile): number {
+  return isMinor(file) ? Math.min(1, SMALL.share + SMALL.step * linkedCases(state, file)) : 1;
+}
+function weighed(state: GameState, file: CaseFile, sum: number): number {
+  return Math.min(100, sum * shareOf(state, file), isMinor(file) ? SMALL.max + 100 * SMALL.step * linkedCases(state, file) : 100);
+}
+const collected = (file: CaseFile): number => file.clues.reduce((n, c) => n + (c.collected ? c.strength : 0), num(file.memo, 'ecart'));
+/** Ce que `delta` change vraiment à l'avancement, si `clue` compte (relevé ou non). Pour l'interface. */
+export function realEffect(state: GameState, file: CaseFile, clue: Clue | null, delta: number): number {
+  const sum = collected(file) + (clue && !clue.collected ? clue.strength : 0);
+  return Math.round(weighed(state, file, sum + (clue && delta < 0 ? Math.max(delta, -clue.strength) : delta)) - weighed(state, file, sum));
+}
 /** Force des indices relevés, plus ce que les actions du joueur ont ajouté ou retiré. */
 export function refresh(ctx: SimContext, file: CaseFile, clueId: EntityId | null): void {
-  const sum = file.clues.reduce((n, c) => n + (c.collected ? c.strength : 0), num(file.memo, 'ecart'));
-  const progress = Math.round(Math.min(100, Math.max(0, sum)));
+  const progress = Math.round(Math.max(0, weighed(ctx.state, file, collected(file))));
   const me = file.suspects.find((s) => s.isPlayer);
   if (me) me.weight = progress;
   if (progress === file.progress && clueId === null) return;

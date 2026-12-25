@@ -13,6 +13,7 @@ import { contactById, noAnswerOf, serviceOf } from './contacts';
 import { checkRequest } from './deals';
 import { checkLine, wearLine } from './device';
 import { addMessage, later, type Draft } from './messages';
+import { pressRival, pressesRival } from './pacts';
 import { bossOf, note, talk } from './people';
 
 const P = PHONE.photo;
@@ -51,6 +52,11 @@ export function takePhoto(ctx: SimContext, subject: PhotoSubject): Photo {
     compromising: subject.type === 'joueur' || state.crime.cases.some((c) => c.byPlayer && c.id === proves),
   };
   state.phone.photos.push(photo);
+  // C'est bien lui : autant que de l'avoir suivi un moment. `contracts` en tire aussitôt ses heures et ses gardes.
+  if (subject.type === 'cible') {
+    const contract = state.contracts.list.find((c) => c.id === subject.contractId);
+    if (contract) contract.memo.vu = Math.max(Number(contract.memo.vu ?? 0), P.cibleVue);
+  }
   ctx.emit({ type: 'phone_photo_taken', photoId: photo.id, subject: subject.type, pos: { ...pos } });
   return photo;
 }
@@ -65,7 +71,9 @@ export function sendPhoto(ctx: SimContext, contactId: string, photoId: number): 
   const { state } = ctx, contact = contactById(state, contactId)!, photo = state.phone.photos.find((p) => p.id === photoId)!;
   addMessage(ctx, contactId, 'moi', { text: talk(ctx, contact, `photo/envoi/${photo.subject.type}`, wordsOf(photo.subject)), attachment: { type: 'photo', photoId, subject: photo.subject }, compromising: photo.compromising });
   if (photo.compromising || photo.subject.type === 'objet') wearLine(ctx, 'message', contactId);
-  if (noAnswerOf(state, contactId) === null) later(ctx, contactId, answerTo(ctx, contact, photo));
+  // Même fâché, il regarde ce qu'on a contre lui.
+  if (pressesRival(state, contact, photo)) later(ctx, contactId, { text: pressRival(ctx, contact, photo) });
+  else if (noAnswerOf(state, contactId) === null) later(ctx, contactId, answerTo(ctx, contact, photo));
 }
 const wordsOf = (s: PhotoSubject): Record<string, string> => (s.type === 'objet' ? { objet: GOODS[s.good].name.toLowerCase() } : s.type === 'voiture' ? { voiture: VEHICLES[s.model].name } : {});
 function answerTo(ctx: SimContext, contact: Contact, { subject }: Photo): Draft {

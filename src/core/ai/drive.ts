@@ -6,7 +6,7 @@ import { AI, ASSETS, POLICE, TRAFFIC, VEHICLES } from '../../data';
 import { angleDelta, cellCenter, clamp, distance, headingTo, isActive, toCell, vehicleById } from '../query';
 import type { Unit, Vec2, Vehicle } from '../types';
 import { isWalkable } from '../world';
-import { surrendered } from './arrest';
+import { shotAt, surrendered } from './arrest';
 import { thinkScene } from './scene';
 import { huntOf, huntSpot } from './hunt';
 import { type AiUnit, type Brain, act, bark, clearSighting, find, getPoint, inTown, knownThreats, num, setPoint, type Sighting } from './common';
@@ -256,12 +256,14 @@ function clearBlast(b: Brain, v: Vehicle): void {
 }
 
 /**
- * À chaque pas : une voiture de police ne renverse pas le personnage qui se laisse prendre. `traffic` ne freine pas pour un
- * ennemi : dès que la distance d'arrêt atteint cet homme, le conducteur descend, donc il freine à fond. On finit à pied.
+ * À chaque pas : une voiture de police ne renverse pas le personnage qui se laisse prendre, ni celui qui reste là sans attaquer, même
+ * armé. `traffic` ne freine pas pour un homme recherché : dès que la distance d'arrêt l'atteint, le conducteur descend, donc il freine
+ * à fond. On finit à pied. S'il vient de tirer ou de frapper, ou s'il se jette devant au dernier moment, tant pis pour lui.
  */
 export function spareBoss(b: Brain): void {
   const { boss, ctx } = b;
-  if (!boss || !b.yields || boss.vehicleId !== null || !isActive(boss)) return;
+  if (!boss || boss.vehicleId !== null || !isActive(boss)) return;
+  if (!b.yields && b.now - shotAt(boss) < AI.police.loseTrackAfter) return;
   // Personne ne le cherche : la voiture suit sa route, comme avec n'importe quel passant.
   if (ctx.state.police.level === 0 && !surrendered(ctx.state)) return;
   for (const v of ctx.state.traffic.vehicles) {

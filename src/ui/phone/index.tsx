@@ -7,7 +7,7 @@ import { useLayoutEffect, useRef } from 'preact/hooks';
 import { contactById, deviceOf, inDanger, isHushed, isPhoneLive, isPhoneOut, nameOf, shortNameOf, networkOf, noticesOf, phoneText, unreadOf } from '../../core/phone';
 import { clockOf, temperatureOf } from '../../core/city';
 import { V4_OPEN } from '../../core/query';
-import type { GameState } from '../../core/types';
+import type { Contact, GameState, Message } from '../../core/types';
 import { PHONE } from '../../data';
 import { Icon } from '../icons';
 import { keyLabel } from '../keyboard';
@@ -18,7 +18,7 @@ import { freshNow, togglePhone } from './act';
 import { Bars, Bell, Cell } from './glyphs';
 import { Adverts, Agenda, Bank, Burner, Camera, Garage, Jobs, Market, News, PhotoPage, Radio, Team } from './apps';
 import { aimAt, back, goHome, openThread, page, pageKey, stow, wheel } from './nav';
-import { CallScreen, Card, Contacts, Home, Key, Log, Messages, Settings, Thread, line } from './pages';
+import { CallScreen, Card, Contacts, Face, Home, Key, Log, Messages, Settings, Thread, line, useRing } from './pages';
 import { PlanPage } from './plan';
 import './phone.css';
 
@@ -68,25 +68,43 @@ function shownKey(s: GameState): string {
     talks, phone.log.length, unreadOf(s), phone.hints.length, phone.contacts.map((c) => `${c.favorite}${c.gone}${c.mood}${c.history.length}`).join(), men, trips, s.remote.missions.length, freshNow()?.messageId, Number(phone.memo.rappelA ?? 0) > s.time.now].join('|');
 }
 
+/** Rangé : une copie inerte de l'écran redescend dans la poche, puis disparaît. Rien ne tourne ensuite. */
+function useStow(): { current: HTMLElement | null } {
+  const shell = useRef<HTMLElement>(null);
+  useLayoutEffect(() => () => {
+    const el = shell.current, parent = el?.parentElement;
+    if (!el || !parent) return;
+    const ghost = el.cloneNode(true) as HTMLElement, at = el.querySelector('.tel-page')?.scrollTop ?? 0;
+    ghost.classList.add('range');
+    ghost.inert = true;
+    ghost.setAttribute('aria-hidden', 'true');
+    parent.append(ghost);
+    ghost.querySelector('.tel-page')?.scrollTo(0, at);
+    setTimeout(() => ghost.remove(), STOW);
+  }, []);
+  return shell;
+}
+/** Comme `tel-range` dans `phone.css`. */
+const STOW = 170;
+
 function Shell() {
-  const s = useGame(shownKey), { phone } = s;
+  const s = useGame((x) => `${shownKey(x)}${x.phone.call !== null && x.time.paused}`), { phone } = s, shell = useStow(), news = phone.call || page().id === 'accueil' ? null : arrived(s);
   useMark('telephone');
   const live = isPhoneLive(s) && networkOf(s) > 0, low = phone.settings.battery && phone.battery < PHONE.battery.low;
   return (
     <>
     {page().id !== 'accueil' && <div class="tel-dessus">{noticesOf(s).filter((n) => n.kind === 'venue' || n.kind === 'evenement').map((n) => <p key={n.key} class="poche-ligne">{line(n.text)}</p>)}</div>}
-    <aside class={`tel coque-${phone.settings.shell}`} aria-label="Téléphone" onWheel={wheel}>
+    <aside ref={shell} class={`tel coque-${phone.settings.shell}`} aria-label="Téléphone" onWheel={wheel}>
       <div class={`tel-ecran fond-${phone.settings.wallpaper} ${phone.on ? '' : 'eteint'}`} onPointerMove={aimAt}>
-        {phone.on && (
+        {phone.on && (news ? <Banner s={s} {...news} /> : (
           <div class="tel-barre">
             <Bars level={networkOf(s)} />
             <span class="grandit" />
             {phone.settings.silent && <Bell off />}
             <span class="chiffre">{Math.ceil(phone.battery)} %</span><Cell value={phone.battery} low={low} />
           </div>
-        )}
+        ))}
         {!phone.on ? <Off s={s} /> : !live && !phone.call ? <p class="tel-vide">Pas de réseau ici.</p> : phone.call ? <CallScreen s={s} /> : phone.inUse === 'jetable' ? <Burner s={s} /> : <Page s={s} />}
-        {phone.on && !phone.call && <Banner s={s} />}
       </div>
       <div class="tel-menton">
         <button type="button" title="Retour (Échap)" aria-label="Retour" onClick={() => back(s)}><Icon id="retour" /></button>
@@ -130,11 +148,14 @@ function Off({ s }: { s: GameState }) {
     </div>
   );
 }
-/** Un message arrive pendant qu'on regarde autre chose. */
-function Banner({ s }: { s: GameState }) {
+/** Le message qui vient d'arriver, tant qu'il n'est pas lu. */
+function arrived(s: GameState): { contact: Contact; message: Message } | null {
   const now = freshNow(), contact = now && contactById(s, now.contactId), message = now && s.phone.messages[now.contactId]?.find((m) => m.id === now.messageId);
-  if (!contact || !message || message.read || page().id === 'accueil') return null;
-  return <div class="tel-bandeau"><Key class="tel-carte" onClick={() => openThread(contact.id)}><Icon id="bulle" /><span><b>{shortNameOf(s, contact)}</b><em>{line(message.text)}</em></span></Key></div>;
+  return contact && message && !message.read ? { contact, message } : null;
+}
+/** Un message arrive pendant qu'on regarde autre chose : il passe dans la barre du haut, à la place du réseau. La page ne bouge pas et reste lisible. */
+function Banner({ s, contact, message }: { s: GameState; contact: Contact; message: Message }) {
+  return <div class="tel-barre neuf"><Key key={message.id} label={`Message de ${shortNameOf(s, contact)}`} onClick={() => openThread(contact.id)}><Icon id="bulle" /><b>{shortNameOf(s, contact)}</b><em>{line(message.text)}</em></Key></div>;
 }
 
 // --- Rangé --------------------------------------------------------------------------------------
@@ -152,7 +173,7 @@ const guiding = (s: GameState): boolean => !s.phone.hints.includes('sortir') && 
 function Pocket() {
   const s = useGame((x) => {
     const { phone } = x;
-    return `${phone.on}${isHushed(x)}${unread(x)}${phone.call?.stage}${phone.call?.id}${freshNow()?.messageId}${guiding(x)}${Number(phone.memo.rappelA ?? 0) > x.time.now}${phone.trips.map((t) => `${t.stage}${t.purpose}${t.delayCause}${Math.ceil((t.arrivesAt - x.time.now) / 5)}`).join()}${phone.deals.map((d) => `${d.stage}${Math.ceil((d.at - x.time.now) / 5)}`).join()}${phone.incidents.map((i) => `${i.stage}${Math.ceil((i.until - x.time.now) / 5)}`).join()}${deviceOf(x)?.signs.length}`;
+    return `${phone.on}${isHushed(x)}${unread(x)}${phone.call?.stage}${phone.call?.id}${phone.call !== null && x.time.paused}${freshNow()?.messageId}${guiding(x)}${Number(phone.memo.rappelA ?? 0) > x.time.now}${phone.trips.map((t) => `${t.stage}${t.purpose}${t.delayCause}${Math.ceil((t.arrivesAt - x.time.now) / 5)}`).join()}${phone.deals.map((d) => `${d.stage}${Math.ceil((d.at - x.time.now) / 5)}`).join()}${phone.incidents.map((i) => `${i.stage}${Math.ceil((i.until - x.time.now) / 5)}`).join()}${deviceOf(x)?.signs.length}`;
   });
   const { panel, prep } = useLocal((l) => `${l.panel}${l.prep !== null}`);
   useMark('poche');
@@ -175,25 +196,29 @@ function Pocket() {
     </aside>
   );
 }
+/** Rangé, ça sonne : qui, combien de temps encore, et les deux réponses. */
+function Ringing({ s }: { s: GameState }) {
+  const who = contactById(s, s.phone.call!.contactId), answer = (accept: boolean) => store.dispatch({ type: 'phone_answer', accept });
+  return (
+    <div class="poche-avis appel" role="alert" style={useRing(s)}>
+      {who && <Face state={s} contact={who} />}
+      <p><b>{who ? nameOf(s, who) : 'Numéro inconnu'}</b><small>T'appelle</small></p>
+      <button type="button" class="oui" title="Décrocher" aria-label="Décrocher" onClick={() => answer(true)}><Icon id="telephone" /></button>
+      <button type="button" class="non" title="Refuser" aria-label="Refuser" onClick={() => answer(false)}><Icon id="telephone" /></button>
+      <i class="poche-reste" />
+    </div>
+  );
+}
 /** À côté du bouton : l'appel, sinon le dernier message, sinon qui arrive. Une seule chose à la fois, sauf ceux qui viennent. */
 function Beside({ s, ringing }: { s: GameState; ringing: boolean }): ComponentChildren {
-  const { phone } = s;
-  if (ringing) {
-    const who = contactById(s, phone.call!.contactId);
-    return (
-      <div class="poche-avis appel" role="alert"><p><b>{who ? nameOf(s, who) : 'Numéro inconnu'}</b><small>T'appelle</small></p>
-        <button type="button" class="oui" onClick={() => store.dispatch({ type: 'phone_answer', accept: true })}>Décrocher</button>
-        <button type="button" class="non" onClick={() => store.dispatch({ type: 'phone_answer', accept: false })}>Refuser</button>
-      </div>
-    );
-  }
-  const now = freshNow(), contact = now && contactById(s, now.contactId), message = now && phone.messages[now.contactId]?.find((m) => m.id === now.messageId);
+  if (ringing) return <Ringing key={s.phone.call!.id} s={s} />;
+  const news = arrived(s);
   const others = noticesOf(s).filter((x) => x.kind === 'venue' || x.kind === 'evenement' || x.kind === 'ligne' || x.kind === 'marche' || x.key === 'silencieux');
   return (
     <>
       {others.map((x) => <p key={x.key} class="poche-ligne">{phoneText(x.text)}</p>)}
-      {contact && message && !message.read ? (
-        <button type="button" class="poche-avis" onClick={togglePhone}><p><b>{shortNameOf(s, contact)}</b><small>{phoneText(message.text)}</small></p></button>
+      {news ? (
+        <button type="button" class="poche-avis" onClick={togglePhone}><p><b>{shortNameOf(s, news.contact)}</b><small>{phoneText(news.message.text)}</small></p></button>
       ) : guiding(s) && <p class="poche-ligne guide-tel"><kbd>{keyLabel('telephone')}</kbd> Sors ton téléphone pour appeler tes hommes</p>}
     </>
   );

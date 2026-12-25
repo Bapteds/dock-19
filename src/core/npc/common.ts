@@ -10,6 +10,8 @@ import {
 import { homeById, lineOfSight } from '../world';
 import { TEMPERS } from './residents';
 
+/** Le soupçon tient un moment après la dernière chose vue ou entendue. */
+export const HOLD_SUSPICION = 2;
 /** Pas entre deux pensées. */
 export const THINK_TICKS = Math.max(1, Math.round(NPC.thinkInterval / TICK_DT));
 

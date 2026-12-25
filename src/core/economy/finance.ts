@@ -201,6 +201,10 @@ function tellSuspicion(ctx: SimContext, targetId = ctx.state.finance.targetId): 
   const { suspicion, stage } = ctx.state.finance;
   ctx.emit({ type: 'suspicion_changed', suspicion, stage, targetId });
 }
+/** Un réglage au-dessus de sa limite sûre, même sur une source gelée : tant qu'il y en a un, le soupçon ne baisse pas. Pour l'interface aussi. */
+export function isOverLimit(state: GameState): boolean {
+  return launderSources(state).some((s) => s.capacity > 0 && s.daily > s.capacity);
+}
 function addSuspicion(ctx: SimContext, amount: number): void {
   const { finance } = ctx.state;
   finance.suspicion = clamp(finance.suspicion + amount, 0, 100);
@@ -222,10 +226,10 @@ function stepSuspicion(ctx: SimContext): void {
   const { state } = ctx, { finance } = state, { now } = state.time;
   if (finance.suspicion <= 0 && finance.stage === 'calme') return;
   const {
-    decayPerDay, lawyerPerDay, controleAt, gelAt, saisieAt, controleDuration, gelDuration, fine,
+    decayPerDay, lawyerPerDay, controleAt, gelAt, controleDuration, gelDuration, fine,
   } = FINANCE.suspicion;
-  const defended = finance.lawyerUntil > now;
-  finance.suspicion = Math.max(0, finance.suspicion - (decayPerDay + (defended ? lawyerPerDay : 0)) * ctx.dt / CLOCK.dayLength);
+  const defended = finance.lawyerUntil > now, over = isOverLimit(state);
+  finance.suspicion = Math.max(0, finance.suspicion - ((over ? 0 : decayPerDay) + (defended ? lawyerPerDay : 0)) * ctx.dt / CLOCK.dayLength);
   const { suspicion } = finance, due = finance.until > 0 && now >= finance.until;
   switch (finance.stage) {
     case 'calme':
@@ -234,20 +238,21 @@ function stepSuspicion(ctx: SimContext): void {
     case 'controle':
       if (suspicion < controleAt) setStage(ctx, 'calme', 0, null);
       else if (due) {
-        // Une seule amende par contrôle, évitée si le soupçon est retombé à temps.
-        payFrom(ctx, money(Math.floor(state.resources.money * fine)), 'propre', 'amende');
+        // Une seule amende par contrôle, évitée si le soupçon est retombé à temps ou si un avocat le défend.
+        if (!defended) payFrom(ctx, money(Math.floor(state.resources.money * fine)), 'propre', 'amende');
         finance.until = 0;
       } else if (finance.until === 0 && suspicion >= gelAt) setStage(ctx, 'gel', gelDuration, pickTarget(state));
       return;
     case 'gel':
       if (suspicion < gelAt) setStage(ctx, 'controle', 0, null);
-      else if (due && suspicion >= saisieAt) setStage(ctx, 'saisie', controleDuration, finance.targetId ?? pickTarget(state));
+      // Le gel n'a rien changé : il dépasse encore.
+      else if (due && !defended && over) setStage(ctx, 'saisie', controleDuration, finance.targetId ?? pickTarget(state));
       else if (due) setStage(ctx, 'gel', gelDuration, finance.targetId ?? pickTarget(state));
       return;
     case 'saisie':
       if (suspicion < gelAt) setStage(ctx, 'controle', 0, null);
-      // Dernier recours : un avocat en poste à l'échéance fait revenir au gel.
-      else if (due && defended) setStage(ctx, 'gel', gelDuration, finance.targetId);
+      // Deux issues : revenir sous ses limites, ou un avocat. Le bien reste gelé, il n'est pas perdu.
+      else if (defended || !over) setStage(ctx, 'gel', gelDuration, finance.targetId);
       else if (due) seize(ctx);
   }
 }
@@ -354,8 +359,11 @@ export function stepFinance(ctx: SimContext): boolean {
   const { state } = ctx, { finance } = state;
   refreshFences(state);
   for (const e of [...ctx.events]) {
-    // Un locataire curieux a parlé.
-    if (e.type === 'tenant_event' && e.what === 'remarque') addSuspicion(ctx, ESTATE.tenant.noticeSuspicion);
+    // Un locataire curieux a parlé. Seul, il ne suffit pas à ouvrir un contrôle : il faut aussi dépasser.
+    if (e.type === 'tenant_event' && e.what === 'remarque') {
+      const { noticeSuspicion } = ESTATE.tenant, room = FINANCE.suspicion.controleAt - 1 - finance.suspicion;
+      addSuspicion(ctx, isOverLimit(state) ? noticeSuspicion : clamp(room, 0, noticeSuspicion));
+    }
   }
   const { day } = clockOf(state.time.now), newDay = day !== finance.day;
   if (newDay) {
@@ -391,7 +399,8 @@ export function checkFinanceCommand(state: GameState, command: FinanceCommand, a
     case 'set_laundering':
       if (!unlocks.includes('blanchiment')) return 'verrouille';
       if (!Number.isFinite(command.daily) || command.daily < 0) return 'inutile';
-      if (isFrozen(state, command.sourceId)) return 'bien_gele';
+      // Gelé, on peut encore revenir sous la limite : c'est ce que le fisc attend.
+      if (isFrozen(state, command.sourceId) && command.daily > launderLimit(state, command.sourceId)) return 'bien_gele';
       // Arrêter reste possible même si la source ne tourne plus.
       return launderLimit(state, command.sourceId) > 0 || (command.daily < 1 && finance.launder[command.sourceId]) ? null : 'introuvable';
     case 'hire_lawyer': {

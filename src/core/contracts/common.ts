@@ -1,6 +1,5 @@
 /** Outils communs des contrats : réglages, mémoire, routine de la cible, scène en ville, argent et relation. */
 import { CONTRACTS } from '../../data';
-import data from '../../data/contracts.json';
 import { clockOf } from '../city';
 import { giveOrder } from '../combat';
 import { addDirty, influenceGain } from '../economy';
@@ -8,61 +7,15 @@ import { gain } from '../economy/resources';
 import { clamp, distance, isActive, noCost, unitById, toCell } from '../query';
 import {
   PLAYER_ID,
-  type ApproachId, type AssetId, type CharacterModelId, type ClientId, type Contract, type ContractGoal, type ContractTarget, type EnemyId,
-  type EntityId, type GameState, type GangId, type GoodId, type LinkKind, type MapDef, type Memo, type MissionState, type SimContext,
-  type TargetFact, type TargetKind, type TemperId, type Unit, type Vec2, type VehicleId, type VengeanceAnswer, type VengeanceKind,
-  type WeaknessId,
+  type ApproachId, type ClientId, type Contract, type ContractTarget, type EntityId, type GameState, type MapDef, type Memo, type MissionState, type SimContext, type Unit, type Vec2,
 } from '../types';
 import { isWalkable, lineOfSight } from '../world';
-
-type Range = readonly [number, number];
-export type PlaceId = 'travail' | 'repaire' | 'domicile';
-/** Clés de `contracts.json` absentes de `ContractsData`. */
-interface More {
-  /** Délai avant l'offre suivante : la toute première, puis après un contrat réussi. */
-  offers: { first: number; after: Range };
-  relation: { driftPerMinute: number; betrayalSilence: number; allyMoney: number };
-  observe: { range: number; placeRange: number; placeMult: number; facts: Record<TargetFact, number> };
-  act: Record<'range' | 'leverRange' | 'cacheTime' | 'time' | 'leverTimeMult' | 'watchRange' | 'aloneRange' | 'guardRange' | 'deliverRange' | 'downTime' | 'reportGrace', number>;
-  scene: Record<'spawnRange' | 'despawnRange' | 'guardRing' | 'noticeRange' | 'aimRange' | 'hearRange' | 'chaseRange' | 'calmRange' | 'followGap' | 'followLost' | 'keepEnded', number>;
-  /** Part de la prime touchée en trahissant. */
-  betrayal: { cible: number; voler: number; enlever_preuve: number; ramener: number };
-  routines: Record<TargetKind, { from: number; to: number; place: PlaceId; alone: boolean }[]>;
-  /** Son travail est à cette distance de ses deux autres lieux : assez loin pour ne pas le voir de là-bas. */
-  placeRange: Range;
-  homes: AssetId[];
-  /** Bâtiment où chaque commanditaire attend. */
-  contacts: Record<ClientId, string>;
-  /** Distance du lieu où l'on amène quelqu'un à pied. */
-  handover: Range;
-  levers: Record<WeaknessId, { place: PlaceId | 'cible'; cost: number; label: string }>;
-  items: Record<string, GoodId>;
-  itemPool: GoodId[];
-  labels: {
-    act: Record<ContractGoal, string>; deliver: Record<ContractGoal, string>;
-    cache: string; warn: string; around: string; lever: string; report: string; taken: string;
-  };
-  generator: {
-    guards: Record<string, number>; spread: number; kinds: Record<ContractGoal, TargetKind[]>;
-    firstNames: Record<'h' | 'f', string[]>; lastNames: string[];
-    models: { h: CharacterModelId[]; f: CharacterModelId[]; gang: Record<GangId, CharacterModelId[]> };
-    titles: Record<ContractGoal, string[]>; kindBriefs: Record<TargetKind, string>; goalBriefs: Record<ContractGoal, string>;
-  };
-  vengeance: {
-    failBonus: number; retry: number; attackTime: number; attackRange: Range; lookTime: number; clueStrength: number; reputation: number;
-    linkWeights: Record<LinkKind, number>; boldMult: Record<TemperId, number>; outcomes: string[];
-    /** Un commanditaire trahi envoie parfois du monde. Prévenu, comme toujours. */
-    client: { chance: number; kinds: VengeanceKind[]; answers: VengeanceAnswer[] };
-    squads: Partial<Record<VengeanceKind, EnemyId[]>>; rivals: Record<GangId, EnemyId[]>; car: VehicleId; clue: string; news: string;
-  };
-  history: number;
-}
-export const MORE = data as unknown as More;
+import { MORE, type PlaceId } from './config';
 
 /** Pas entre deux regards : une demi-seconde. */
 export const PERIOD = 10;
 
-// --- Mémoire. Contrat : vu, commence, agitA, fait, suit, mort, aTerre, parJoueur, levier, grille, hostile, rend, trahit, tombes, absentA, finiA.
+// --- Mémoire. Contrat : vu, commence, agitA, fait, suit, mort, aTerre, parJoueur, levier, grille, hostile, rend, trahit, tombes, absentA, finiA, dossier.
 
 export function num(memo: Memo, key: string, fallback = 0): number {
   const v = memo[key];

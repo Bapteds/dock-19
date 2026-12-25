@@ -19,6 +19,7 @@ import {
   checkAction, checkSortieStart, endAction, endSortie, inActionRange, noteEvents, startAction, startSortie, stepSortie,
 } from './sortie';
 import { isTargeted } from './remote';
+import { holdBack } from './reserve';
 import { breakDeal, isTrading } from './shops';
 import { isSiteGuard } from './sites';
 import { isGuest, isHidden, isOnHisOwn, otherEntries, ownTeam, spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
@@ -52,6 +53,7 @@ export function captureStreet(ctx: SimContext, streetId: StreetId): void {
   const street = ctx.state.streets[streetId];
   street.owner = 'joueur';
   street.heldSince = ctx.state.time.now;
+  if (ctx.state.mission) holdBack(ctx.state.mission, streetId, []);
   ctx.emit({ type: 'street_captured', streetId });
   noteCapture(ctx, streetId);
   scheduleAttack(ctx, streetId, MISSIONS.defense.firstDelay);

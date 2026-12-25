@@ -1,7 +1,7 @@
 /** Ce qu'on sait d'une maison sans y entrer : repérage, alarme, serrure, butin attendu. Pur, sauf `scout`. */
 import { CITY as TOWN, CLOCK, GOODS, HOMES, type Range } from '../../../data';
 import { clockOf } from '../../city';
-import { householdOf, isOpen, presentAt } from '../../npc';
+import { emptyHours, householdOf, isOpen, presentAt } from '../../npc';
 import { V4_OPEN, clamp } from '../../query';
 import {
   HOME_FACTS, HOME_LEVELS,
@@ -56,6 +56,8 @@ export interface HomeFacts {
   residents: Resident[] | null;
   /** Ceux qui sont là en ce moment. */
   present: string[] | null;
+  /** Quand elle est vide d'habitude, en heures. Appris avec les horaires. 'jamais' : il y a presque toujours quelqu'un. */
+  empty: { from: number; to: number } | 'jamais' | null;
   alarm: boolean | null;
   /** Valeur estimée, argent et objets ensemble. `safe` : il y a un coffre. */
   loot: { value: Range; safe: boolean } | null;
@@ -69,6 +71,7 @@ export function homeFacts(state: GameState, homeId: string): HomeFacts | null {
     scouted, restUntil, protection, owned: isOwned(state, homeId), openShop: isOpenShop(state, home),
     residents: known(0) ? householdOf(state, homeId) : null,
     present: known(1) ? presentAt(state, homeId).map((r) => r.id) : null,
+    empty: known(1) ? emptyHours(householdOf(state, homeId)) ?? 'jamais' : null,
     alarm: known(2) ? hasAlarm(state, home) : null,
     loot: known(3) ? expectedLoot(home) : null,
   };

@@ -11,7 +11,7 @@ import { emptied, stepEstate } from './tenants';
 export {
   extraBeds, garagePlaces, hideoutsOf, isFrozen, launderCapacity, lodgingLoyalty, propertyPrices, repaintPrice, workshopMult,
 } from './places';
-export { applyPropertyCommand, checkPropertyCommand, seizeProperty } from './commands';
+export { applyPropertyCommand, checkPropertyCommand, evictionPenalty, seizeProperty } from './commands';
 export { propertyInteractions } from './interactions';
 /** V4. Squat par étapes, bail, services, agence. */
 export { agencyCommission, applyTenancyCommand, checkTenancyCommand, tenantAllies } from './tenancy';

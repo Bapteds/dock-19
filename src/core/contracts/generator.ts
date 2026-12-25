@@ -7,7 +7,8 @@ import {
   type ClientId, type Contract, type ContractTemplate, type EntityId, type GameState, type MapDef, type Rng, type SimContext, type StreetId,
   type TargetKind, type Vec2,
 } from '../types';
-import { MORE, beside, fill, type PlaceId } from './common';
+import { beside, fill } from './common';
+import { MORE, type PlaceId } from './config';
 
 type Door = MapDef['entrances'][number];
 

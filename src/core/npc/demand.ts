@@ -41,12 +41,12 @@ function playerOf(state: GameState): Unit | null {
   return state.mission?.sortie?.player && !state.mission.outcome
     ? (state.mission.units.find((u) => u.manId === PLAYER_ID && isActive(u)) ?? null) : null;
 }
-/** Coffre encore fermé de la maison où vit cet habitant. */
+/** Premier coffre encore fermé de la maison où vit cet habitant. Il n'en ouvre qu'un à la fois : `coffre_<meuble>` les retient. */
 function safeOf(state: GameState, mind: Mind | null): Furniture | null {
   const { active } = state.homes;
   if (!active?.enteredBy || !mind?.residentId?.startsWith(`${active.homeId}:`)) return null;
-  const safe = interiorOf(getMap(), active.homeId)?.furniture.find((f) => f.loot === 'coffre') ?? null;
-  return safe && !active.searches.some((x) => x.index === safe.index && x.opened) ? safe : null;
+  return interiorOf(getMap(), active.homeId)?.furniture.find((f) => f.loot === 'coffre' && active.memo[`coffre_${f.index}`] !== true
+    && !active.searches.some((x) => x.index === f.index && x.opened)) ?? null;
 }
 const isShopkeeper = (mind: Mind, u: Unit): boolean => u.enemy === 'epicier' || u.enemy === 'commercant'
   || homeById(getMap(), mind.residentId?.split(':')[0] ?? null)?.kind === 'commerce';

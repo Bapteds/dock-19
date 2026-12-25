@@ -57,6 +57,8 @@ export function hurt(ctx: SimContext, unit: Unit, damage: number, attackerId: En
   if (mission) damageUnit(ctx, mission, unit, damage, part, attackerId, COMBAT.stress.hitTaken, side);
 }
 
+/** Pour `traffic` : ce qu'il faut pour le mettre à terre d'un choc. */
+export { fellingDamage } from './health';
 /** Un pas : ordres, déplacements, tirs, mêlée, feu, soin, stress, saignement, mises à terre, visibilité. */
 export { stepCombat } from './step';
 /**

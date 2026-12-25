@@ -17,6 +17,13 @@ export function Cell({ value, low }: { value: number; low: boolean }) {
     </svg>
   );
 }
+/** Numéro inconnu : un chapeau, des épaules, pas de visage. */
+export const Stranger = () => (
+  <svg class="icone" viewBox="0 0 24 24" aria-hidden="true">
+    <path fill="currentColor" d="M4.500 9c1.600-.4 2.900-.7 3.700-.8l.9-4.300c.9-1.100 1.900-.3 2.900-.3s2-.8 2.900.3l.9 4.300c.8.1 2.100.4 3.700.8-3.100 1.700-11.900 1.700-15 0zM3 21c.4-3.700 3.300-5.400 6.100-5.900L12 18l2.900-2.900c2.800.5 5.700 2.200 6.100 5.900z" />
+    <path fill="currentColor" opacity=".45" d="M8.400 10.900c2.300.5 4.900.5 7.200 0 0 2.500-1.500 4.400-3.600 4.400s-3.600-1.900-3.600-4.400z" />
+  </svg>
+);
 export function Bell({ off }: { off: boolean }) {
   return (
     <svg class="icone" viewBox="0 0 24 24" aria-hidden="true">

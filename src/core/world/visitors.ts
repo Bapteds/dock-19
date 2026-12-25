@@ -47,7 +47,7 @@ export const RULES: typeof DEFAULTS = { ...DEFAULTS, ...(PHONE as { rue?: Partia
 /** Pas entre deux décisions, chacun à son tour. */
 export const PERIOD = 10;
 /** À pied, il marche ; après ce temps, il se presse. Pour laisser sa voiture partir avant de renoncer à elle. */
-const HURRY = 60, BY_CAR = 45;
+const HURRY = 60, BY_CAR = 45, DRIVE_HOME = 120;
 
 export const roleOf = (u: Unit): unknown => u.memo.visite;
 export const chiefOf = (m: MissionState): Unit | null => m.units.find((u) => u.manId === PLAYER_ID) ?? null;
@@ -167,7 +167,25 @@ function stepLeaving(ctx: SimContext, m: MissionState, u: Unit): void {
   const { state, map } = ctx, waited = state.time.now - Number(u.memo.visiteA), car = callStatus(state, Number(u.memo.voiture ?? -1));
   // `traffic` le rappelle à bord et retire la voiture avec lui.
   if (car === 'repart' && (u.vehicleId !== null ? waited < BY_CAR || !isStill(state, u) : waited < BY_CAR && u.order?.type !== 'fuir')) return;
-  if (u.vehicleId !== null) { giveOrder(ctx, u.id, { type: 'descendre' }); return; }
+  if (u.vehicleId !== null) {
+    // Il a promené le joueur : il rentre chez lui au volant, et disparaît une fois loin des yeux.
+    if (car === null && u.vehicleId === u.memo.voiture && waited < DRIVE_HOME) {
+      const me = chiefOf(m)?.pos ?? u.pos;
+      if (isUnseen(ctx, m, u.pos, u.id, RULES.sight)) {
+        const own = vehicleById(state, u.vehicleId);
+        // À l'arrêt et vide, `traffic` l'enlève.
+        if (own) { Object.assign(own, { mode: 'gare', speed: 0, input: { throttle: 0, steer: 0, brake: false } }); state.traffic.gridVersion++; }
+        vanish(ctx, u);
+        return;
+      }
+      if (u.order?.type === 'conduire') return;
+      const ends = map.roads.lanes.filter((l) => !l.next.length && l.junction === null).map((l) => l.points[l.points.length - 1]);
+      const to = ends.sort((a, b) => distance(b, me) - distance(a, me))[0];
+      if (to && !giveOrder(ctx, u.id, { type: 'conduire', to: { x: to.x, z: to.z } })) return;
+    }
+    giveOrder(ctx, u.id, { type: 'descendre' });
+    return;
+  }
   // Pas à l'instant où il tourne le coin : le joueur ferait deux pas et verrait une rue vide.
   if (!isUnseen(ctx, m, u.pos, u.id)) delete u.memo.cacheA;
   else if (state.time.now - Number(u.memo.cacheA ??= state.time.now) >= RULES.vanishAfter) { vanish(ctx, u); return; }
@@ -184,12 +202,12 @@ function stepLeaving(ctx: SimContext, m: MissionState, u: Unit): void {
   }
 }
 
-/** Ami à ses côtés : il suit, et s'en prend à ceux qui se battent tout près. */
-function stepHelper(ctx: SimContext, m: MissionState, u: Unit): void {
+/** Ami à ses côtés : il suit. `fights` : c'est convenu, il s'en prend à ceux qui se battent tout près. Sinon il ne fait que se défendre. */
+function stepHelper(ctx: SimContext, m: MissionState, u: Unit, fights: boolean): void {
   const { now } = ctx.state.time, me = chiefOf(m), gap = me ? distance(me.pos, u.pos) : Infinity;
   if (!me || me.life === 'mort' || gap > RULES.helpLost || now - Number(u.memo.visiteA) > RULES.helpTime) { sendAway(ctx, u); return; }
   if (u.vehicleId !== null) { giveOrder(ctx, u.id, { type: 'descendre' }); return; }
-  const foe = m.units.filter((o) => o.faction === 'gang' && isActive(o) && o.ai?.mode === 'combat' && o.visible && distance(o.pos, u.pos) <= AI.sightRange)
+  const foe = fights && m.units.filter((o) => o.faction === 'gang' && isActive(o) && o.ai?.mode === 'combat' && o.visible && distance(o.pos, u.pos) <= AI.sightRange)
     .sort((a, b) => distance(a.pos, u.pos) - distance(b.pos, u.pos))[0];
   if (foe && !giveOrder(ctx, u.id, { type: 'tirer', targetId: foe.id })) return;
   if (gap > 5) giveOrder(ctx, u.id, { type: 'aller', to: { ...me.pos }, run: gap > 9 });
@@ -210,6 +228,7 @@ export function stepVisitors(ctx: SimContext, m: MissionState): void {
     if (u.memo.visite === 'vient') {
       if ((!trip && since > RULES.orphan) || since > RULES.visitMax) sendAway(ctx, u);
       else if (trip?.stage === 'sur_place' && trip.dealId === null && trip.memo.fixe !== true) stayWith(ctx, u);
-    } else if (u.memo.visite === 'reste' && !trip) stepHelper(ctx, m, u);
+    // Venu l'aider, il le suit tant que dure sa venue : `phone/guests.ts` attend qu'il reparte pour la finir. Au volant ou venu prêter sa voiture, non.
+    } else if (u.memo.visite === 'reste' && (!trip || trip.purpose === 'rejoindre' || trip.purpose === 'couvrir')) stepHelper(ctx, m, u, trip?.purpose !== 'rejoindre');
   }
 }

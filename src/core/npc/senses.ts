@@ -7,6 +7,7 @@ import { PHONE_OPEN, V4_OPEN, angleDelta, clamp, distance, headingTo, inRect, is
 import { PLAYER_ID, type EntityId, type GameState, type MapDef, type Mind, type Unit, type Vec2 } from '../types';
 import { getMap, homeById, lineOfSight } from '../world';
 import { isHome, num, sees, type Scene } from './common';
+import { isOpen } from './people';
 import { glowNotice } from './phone';
 
 /** Portée d'un lampadaire, en mètres, et lumière à son pied. Les néons et le ciel éclairent un peu partout. */
@@ -85,11 +86,30 @@ function notice(s: Scene, o: Unit): number {
     * (PLAYER.solo.noticeMult + PLAYER.solo.perFollower * (s.team.length - 1))
     // V4 : une tenue tachée inquiète, un beau parleur rassure.
     * (V4_OPEN ? stainMult(state) * Math.max(0, 1 + legacyBonus(state, 'suspicion_temoin')) : 1)
+    // Un grand sac dans le dos ne passe pas inaperçu.
+    * (player.supplies.includes('grand_sac') ? NPC.vision.bigBag : 1)
     // Téléphone : l'écran éclaire son visage.
     * (PHONE_OPEN ? glowNotice(state) : 1);
 }
 
-export interface Glimpse { unit: Unit; gap: number; menace: boolean; /** Soupçon par seconde. */ gain: number }
+/** Ce que tient le personnage quand il entre dans une boutique. Ses hommes ne rangent jamais la leur : elle ne compte que levée. */
+const carries = (o: Unit): boolean => o.manId === PLAYER_ID && o.weapon.id !== 'poings';
+
+/** Boutique ouverte, entrée par la porte : l'équipe est chez un commerçant qui attend des clients. Entré avant la fermeture, on le reste. */
+export function isShopping(s: Scene, mind: Mind): boolean {
+  if (s.def?.kind !== 'commerce' || s.home?.enteredBy !== 'cle' || mind.memo.vole === true) return false;
+  return mind.memo.client === true || isOpen(s.ctx.state, s.def.id);
+}
+/** Client : visage découvert, mains vides, et qui ne touche à rien. */
+function isWelcome(s: Scene, mind: Mind, o: Unit): boolean {
+  if (!isShopping(s, mind)) return false;
+  mind.memo.client = true;
+  // Pris la main dans un meuble : ce n'est plus jamais un client.
+  if (s.home!.task?.kind === 'fouille' && s.home!.task.unitId === o.id) { mind.memo.vole = true; return false; }
+  return !isThreatening(o) && !carries(o) && !(o.manId === PLAYER_ID && s.ctx.state.player.masked);
+}
+
+export interface Glimpse { unit: Unit; gap: number; menace: boolean; /** Arme levée, ou seulement en main chez un commerçant : la raison qu'il donne. */ armed: boolean; /** Soupçon par seconde. */ gain: number }
 
 /** L'homme de l'équipe qu'il remarque le plus, ou null. Le cône, la lumière et les murs comptent ; tout près, on se sent observé. */
 export function watch(s: Scene, mind: Mind, u: Unit): Glimpse | null {
@@ -104,22 +124,24 @@ export function watch(s: Scene, mind: Mind, u: Unit): Glimpse | null {
     if (!close && Math.abs(angleDelta(u.heading, headingTo(u.pos, o.pos))) > HALF_CONE) continue;
     const range = sightTo(state, map, o.pos, o.crouched, home);
     if ((!close && gap > range) || !sees(s, u.pos, o.pos)) continue;
-    const menace = isThreatening(o);
+    const menace = isThreatening(o), armed = menace || (home && carries(o) && isShopping(s, mind));
     // Dans la rue, seul un geste menaçant inquiète. Chez soi, une simple présence suffit.
-    const intruder = home && s.def !== null && inRect(o.pos, s.def.interior);
+    const intruder = home && s.def !== null && inRect(o.pos, s.def.interior) && !isWelcome(s, mind, o);
     const gain = !menace && !intruder ? 0
       : perSecond * notice(s, o) * (1 - (1 - FAR_SHARE) * Math.min(1, gap / Math.max(range, near))) * (menace ? MENACE : 1);
-    if (!best || gain > best.gain || (gain === best.gain && gap < best.gap)) best = { unit: o, gap, menace, gain };
+    if (!best || gain > best.gain || (gain === best.gain && gap < best.gap)) best = { unit: o, gap, menace, armed, gain };
   }
   return best;
 }
 
 /** Ce qu'il reste d'un bruit à son oreille, 0 à 1. Le sommeil (`asleepMult`) et les murs l'étouffent. */
-export function loudness(s: Scene, mind: Mind, u: Unit, from: Vec2, radius: number, asleepMult = NPC.hearing.asleepMult): number {
-  const gap = distance(u.pos, from);
+export const loudness = (s: Scene, mind: Mind, u: Unit, from: Vec2, radius: number, asleepMult?: number): number => heardAt(s, u.pos, mind.asleep, from, radius, asleepMult);
+/** Le même, pour quelqu'un qui n'a pas encore d'unité. */
+export function heardAt(s: Scene, at: Vec2, asleep: boolean, from: Vec2, radius: number, asleepMult = NPC.hearing.asleepMult): number {
+  const gap = distance(at, from);
   if (gap >= radius) return 0;
   const { throughWall } = NPC.hearing;
-  const reach = radius * (mind.asleep ? asleepMult : 1) * (sees(s, u.pos, from) ? 1 : throughWall);
+  const reach = radius * (asleep ? asleepMult : 1) * (sees(s, at, from) ? 1 : throughWall);
   return gap >= reach ? 0 : 1 - gap / reach;
 }
 

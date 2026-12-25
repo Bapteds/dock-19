@@ -8,13 +8,14 @@ import { cellCenter, inRect, isActive, rectCenter, rectDistance, unitById } from
 import type { CellRect, ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { aboard, isOurs } from './cars';
 import { hero, isDirectView } from './direct';
+import { areaOf, common, faced, isHeldUp, type Area } from './faced';
 import { svg } from './glyphs';
 import type { IconId } from './icons';
 import { NOTICE, goalOf, meters as metersText } from './map';
 import { store } from './store';
 import { canTake, firstSteps, keyOf, isThreat, nearby, nextStop, placeLabel, sendTo, strolling } from './places';
 import { ASSETS, MISSIONS } from '../data';
-import { HOME_NAMES, clock, money } from './text';
+import { HOME_NAMES, clock, emptyText, money } from './text';
 
 interface Tag {
   /** Lieu de la ville : un clic y amène la vue, un clic droit y envoie l'équipe. */
@@ -23,7 +24,7 @@ interface Tag {
   /** Point visé à l'écran, et taille en rem. */
   x: number; y: number; w: number; h: number;
   /** Hauteur gagnée pour ne pas couvrir les voisines : voulue, puis affichée (amortie). */
-  goal: number; lift: number; drawn: number; idle: number; rank: number; fresh: boolean;
+  goal: number; lift: number; drawn: number; idle: number; rank: number; fresh: boolean; hidden: boolean;
   /** Homme à terre au milieu des autres : étiquette posée à sa gauche (-1) ou à sa droite (1). */
   side: -1 | 0 | 1;
   /** Consigne à lire : elle passe au-dessus du personnage et de l'action proposée, au lieu de les couvrir. */
@@ -38,7 +39,7 @@ interface Mark { key: string; pos: Vec2; height: number; tone: string; label: st
   /** Le but conseillé et la destination : le nom se lit avant la distance. */
   named?: boolean }
 interface Arrow { el: HTMLButtonElement; body: HTMLElement; tip: HTMLElement; html: string; x: number; y: number; pos: Vec2; seen: number; fresh: boolean; place?: Place }
-interface Box { l: number; t: number; r: number; b: number }
+type Box = Area;
 interface Arrival { key: string; pos: Vec2; faction: 'gang' | 'police'; until: number }
 
 const MAX_ARROWS = 4;
@@ -105,6 +106,8 @@ export function createOverlay(root: HTMLElement) {
   let panels: Box[] = [];
   /** L'action proposée à côté du personnage. */
   let beside: Box | null = null;
+  /** Les habitants menacés, à l'écran : aucune étiquette ne reste sur eux. */
+  let held: Box[] = [];
   let pass = 0;
   let lastText = 0;
   let rem = 16;
@@ -138,7 +141,7 @@ export function createOverlay(root: HTMLElement) {
       const body = document.createElement('div');
       el.append(line, body);
       layer.append(el);
-      t = { el, body, line, html: '', cls: '', seen: 0, x: 0, y: 0, w, h, goal: 0, lift: 0, drawn: 0, idle: 0, rank: -1, fresh: true, side: 0 };
+      t = { el, body, line, html: '', cls: '', seen: 0, x: 0, y: 0, w, h, goal: 0, lift: 0, drawn: 0, idle: 0, rank: -1, fresh: true, hidden: false, side: 0 };
       tags.set(key, t);
       if (place) {
         const made = t;
@@ -155,7 +158,7 @@ export function createOverlay(root: HTMLElement) {
     if (refresh) {
       const next = html();
       if (next !== t.html) t.body.innerHTML = t.html = next;
-      if (t.cls !== cls) t.el.className = t.cls = cls;
+      if (t.cls !== cls) { t.el.className = t.cls = cls; t.hidden = false; }
       t.w = w;
       t.h = h;
     }
@@ -187,6 +190,7 @@ export function createOverlay(root: HTMLElement) {
       const f = homeFacts(s, home.id)!, some = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
       const facts = [
         f.present ? (f.present.length ? `${some(f.present.length, 'personne')} dedans` : 'Personne dedans') : f.residents && some(f.residents.length, 'habitant'),
+        emptyText(f.empty),
         f.alarm === null ? null : f.alarm ? 'alarme' : 'pas d\'alarme',
         f.loot && `${money(f.loot.value[0])} à ${money(f.loot.value[1])}${f.loot.safe ? ', coffre' : ''}`,
       ].filter(Boolean);
@@ -235,6 +239,7 @@ export function createOverlay(root: HTMLElement) {
     }
     return streetId;
   }
+  const slotOf = (b: Box): Slot => ({ x: (b.l + b.r) / 2, y: b.b, w: (b.r - b.l) / rem, h: (b.b - b.t) / rem, goal: 0 });
   /** Première hauteur libre à partir de `from`, au-dessus des étiquettes déjà placées. */
   function climb(t: Slot, placed: readonly Slot[], count: number, from: number): number {
     let y = t.y - from;
@@ -253,7 +258,7 @@ export function createOverlay(root: HTMLElement) {
   }
   /** Empile les étiquettes qui se couvriraient : la plus basse reste en place, les autres montent. */
   function spread(realDt: number, me: Unit | null): void {
-    const solid: Slot[] = beside ? [{ x: (beside.l + beside.r) / 2, y: beside.b, w: (beside.r - beside.l) / rem, h: (beside.b - beside.t) / rem, goal: 0 }] : [];
+    const solid: Slot[] = beside ? [slotOf(beside)] : [];
     if (me) solid.push({ x: lens.ox + offX(me.pos), y: lens.oy + offY(me.pos, -0.2), w: (Math.abs(lens.h) / rem) * 1.1, h: (Math.abs(lens.h) / rem) * 2.3, goal: 0 });
     order = order.filter((t) => t.seen === pass);
     // Tri par insertion : deux voisines n'échangent leur place qu'avec un écart net.
@@ -275,6 +280,9 @@ export function createOverlay(root: HTMLElement) {
       t.lift = t.fresh ? t.goal : t.lift + (t.goal - t.lift) * ease;
       t.fresh = false;
       t.el.style.transform = `translate(${t.x.toFixed(1)}px, ${(t.y - t.lift).toFixed(1)}px) translate(-50%, -100%)`;
+      const half = (t.w / 2) * rem, foot = t.y - t.lift, area = { l: t.x - half, r: t.x + half, t: foot - t.h * rem, b: foot };
+      const hidden = held.some((b) => common(area, b) > 0);
+      if (hidden !== t.hidden) t.el.classList.toggle('efface', t.hidden = hidden);
       const drawn = t.lift > 3 ? Math.round(t.lift) : 0;
       if (drawn !== t.drawn) t.line.style.transform = `scaleY(${t.drawn = drawn})`;
       if (t.rank !== i) t.el.style.zIndex = String(200 - (t.rank = i));
@@ -493,7 +501,8 @@ export function createOverlay(root: HTMLElement) {
     if (!floating.length) return;
     const metre = Math.abs(lens.h) / rem;
     // Place réelle des étiquettes, y compris pendant qu'elles glissent.
-    const placed: Slot[] = order.map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h, goal: t.lift }));
+    const placed: Slot[] = order.filter((t) => !t.hidden).map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h, goal: t.lift }));
+    if (beside) placed.push(slotOf(beside));
     for (const u of m.units) {
       if (!u.visible || u.life === 'parti' || u.life === 'mort') continue;
       const p = at(u, alpha), down = u.life === 'a_terre';
@@ -675,6 +684,7 @@ export function createOverlay(root: HTMLElement) {
       for (const [key, t] of tags) {
         if (t.seen !== pass) { t.el.remove(); tags.delete(key); }
       }
+      held = direct ? faced(frame.state).filter((u) => isHeldUp(frame.state, u)).map((u) => areaOf(frame.state, u, frame.alpha)) : [];
       spread(frame.realDt, direct ? me : null);
       // Au clavier, une distance se compte depuis lui.
       point(marks, direct && me && isActive(me) ? [me] : squad, refresh, frame.realDt);

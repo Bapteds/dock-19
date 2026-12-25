@@ -1,11 +1,11 @@
 /** Les applications : chacune montre les données d'un système et envoie ses commandes. Aucune règle, aucun calcul de prix ici. */
 import type { ComponentChildren } from 'preact';
-import { useState } from 'preact/hooks';
+import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { clockOf } from '../../core/city';
 import { forecast } from '../../core/combat';
 import { dirtyOf, fencePrice, marketOffers, sellableGoods, weekStatement } from '../../core/economy';
 import { rumorLines } from '../../core/npc';
-import { agendaOf, checkRequest, contactById, deviceOf, firstName, nameOf, shortNameOf, noAnswerOf, noticesOf, photoSubjects, quoteOf, tripOf, whereIs } from '../../core/phone';
+import { agendaOf, checkRequest, contactById, deviceOf, firstName, isOfferGone, nameOf, shortNameOf, noAnswerOf, noticesOf, photoSubjects, pressesRival, quoteOf, tripOf, whereIs } from '../../core/phone';
 import { garagePlaces, propertyPrices } from '../../core/property';
 import { distance, manById } from '../../core/query';
 import { STREET_IDS } from '../../core/types';
@@ -93,22 +93,38 @@ export function Team({ s }: { s: GameState }) {
 // --- Banque ------------------------------------------------------------------------------------
 
 export function Bank({ s }: { s: GameState }) {
-  const week = weekStatement(s), [note, setNote] = useState(false);
+  const week = weekStatement(s), [note, setNote] = useState(false), [one, pick] = useState<number | null>(null);
   if (!week) return null;
-  const total = (side: 'in' | 'out') => { const sums: Record<string, number> = {}; for (const d of week.days) for (const [k, v] of Object.entries(d[side])) sums[k] = (sums[k] ?? 0) + (v ?? 0); return Object.entries(sums).filter(([, v]) => Math.round(v) > 0).sort((a, b) => b[1] - a[1]); };
+  // Les sept derniers jours, même ceux d'avant le premier mouvement. Un jour touché : son détail seul, encore une fois pour la semaine.
+  const last = week.days[week.days.length - 1].day, sumOf = (side: Partial<Record<string, number>>): number => Object.values(side).reduce<number>((n, v) => n + (v ?? 0), 0);
+  const days = Array.from({ length: 7 }, (_, i) => { const day = last - 6 + i, d = week.days.find((x) => x.day === day); return { day, in: d?.in ?? {}, out: d?.out ?? {}, plus: d ? sumOf(d.in) : 0, minus: d ? sumOf(d.out) : 0 }; });
+  const top = Math.max(1, ...days.flatMap((d) => [d.plus, d.minus])), quiet = week.income < 0.5 && week.expense < 0.5, chosen = days.find((d) => d.day === one), seen = chosen ? [chosen] : days;
+  const when = chosen ? (chosen.day === last ? "d'aujourd'hui" : `du jour ${chosen.day + 1}`) : 'de la semaine', income7 = chosen ? chosen.plus : week.income, costs7 = chosen ? chosen.minus : week.expense;
+  const total = (side: 'in' | 'out') => { const sums: Record<string, number> = {}; for (const d of seen) for (const [k, v] of Object.entries(d[side])) sums[k] = (sums[k] ?? 0) + (v ?? 0); return Object.entries(sums).filter(([, v]) => Math.round(v) > 0).sort((a, b) => b[1] - a[1]); };
   const list = (side: 'in' | 'out', word: 'entree' | 'sortie') => total(side).map(([k, v]) => <li key={k}><span>{line({ key: `banque/${word}/${k}`, variant: 0, params: {} })}</span><b class={`chiffre ${side === 'in' ? 'plus' : 'moins'}`}>{side === 'in' ? '+' : '−'}{money(Math.round(v))}</b></li>);
+  // Ce qui passera par la banque, rien d'autre : un racket se paie en argent sale.
+  const soon = agendaOf(s).filter((x) => x.kind === 'loyer' || x.kind === 'paie').slice(0, 2);
   const income = list('in', 'entree'), costs = list('out', 'sortie');
   return (
     <>
       <Head title="Banque" />
       <div class="tel-page tel-banque">
         <p class="tel-solde"><small>Argent propre</small><b class="chiffre">{money(week.balance)}</b></p>
-        <h3>Entrées de la semaine <b class="chiffre">{money(Math.round(week.income))}</b></h3>
-        {income.length ? <ul>{income}</ul> : <p class="tel-note">Aucune.</p>}
-        <h3>Dépenses de la semaine <b class="chiffre">{money(Math.round(week.expense))}</b></h3>
-        {costs.length ? <ul>{costs}</ul> : <p class="tel-note">Aucune.</p>}
-        <Key class="tel-secret" premier pressed={note} onClick={() => setNote(!note)}><Icon id="cadenas" /><span>{note ? <>Pas en banque : <b class="chiffre">{money(dirtyOf(s))}</b></> : 'Note secrète'}</span></Key>
+        <div class={`tel-semaine ${chosen ? 'un' : ''}`} role="group" aria-label="Entrées et dépenses, jour par jour">{days.map((d) => {
+          const bars = <><span><i class="entre" style={{ height: `${(100 * d.plus) / top}%` }} /></span><span><i class="sort" style={{ height: `${(100 * d.minus) / top}%` }} /></span><small class="chiffre">{d.day < 0 ? '·' : d.day === last ? 'Auj.' : d.day + 1}</small></>;
+          // Avant son arrivée en ville : rien à ouvrir.
+          return d.day < 0 ? <div key={d.day} class="avant" aria-hidden="true">{bars}</div>
+            : <Key key={d.day} class={d.day === one ? 'oui' : ''} pressed={d.day === one} label={`${d.day === last ? "Aujourd'hui" : `Jour ${d.day + 1}`} : +${money(Math.round(d.plus))}, −${money(Math.round(d.minus))}`} onClick={() => pick(d.day === one ? null : d.day)}>{bars}</Key>;
+        })}</div>
+        {quiet ? <p class="tel-note centre">Rien n'a bougé cette semaine.</p> : <>
+          <h3><i class="entre" />Entrées {when} <b class="chiffre">{money(Math.round(income7))}</b></h3>
+          {income.length > 0 && <ul>{income}</ul>}
+          <h3><i class="sort" />Dépenses {when} <b class="chiffre">{money(Math.round(costs7))}</b></h3>
+          {costs.length > 0 && <ul>{costs}</ul>}
+        </>}
+        {soon.length > 0 && <><h3>À venir</h3><ul>{soon.map((x) => <li key={x.key}><span>{line(x.text)}</span><small>{day(x.at)}</small></li>)}</ul></>}
       </div>
+      <div class="tel-coffre"><Key class="tel-secret" premier pressed={note} onClick={() => setNote(!note)}><Icon id="cadenas" /><span>{note ? <>Pas en banque : <b class="chiffre">{money(dirtyOf(s))}</b></> : 'Note secrète'}</span></Key></div>
     </>
   );
 }
@@ -140,7 +156,7 @@ export function Camera({ s }: { s: GameState }) {
         {subjects.length === 0 && <p class="tel-note">Rien à prendre ici. Une maison, une voiture, une cible, un objet volé : approche-toi.</p>}
         {full && <p class="tel-note">{REASONS.galerie_pleine}. Efface une photo.</p>}
         <ul class="tel-liste">{subjects.map((x, i) => (
-          <Item key={JSON.stringify(x)} icon={<Icon id={SUBJECT_ICONS[x.type]} />} title={subjectName(s, x)} note={x.type === 'maison' ? 'Commence son repérage' : x.type === 'objet' ? 'Dans tes affaires' : undefined}>
+          <Item key={JSON.stringify(x)} icon={<Icon id={SUBJECT_ICONS[x.type]} />} title={subjectName(s, x)} note={x.type === 'maison' ? 'Commence son repérage' : x.type === 'cible' ? 'Confirme la cible : ses heures, ses gardes' : x.type === 'objet' ? 'Dans tes affaires' : undefined}>
             {!full && <Key class="tel-acte" premier={i === 0} onClick={() => { store.sound('valide'); send({ type: 'phone_photo', subject: x }); }}>Prendre</Key>}
           </Item>
         ))}</ul>
@@ -155,8 +171,9 @@ export function Camera({ s }: { s: GameState }) {
 export function PhotoPage({ s, photoId }: { s: GameState; photoId: number }) {
   const p: Photo | undefined = s.phone.photos.find((x) => x.id === photoId);
   if (!p) return <p class="tel-vide">Cette photo n'existe plus.</p>;
-  const sells = p.subject.type === 'objet', people = reachable(s, (c) => (sells ? c.kind === 'receleur' : c.kind !== 'inconnu' && c.kind !== 'rival' && c.kind !== 'hopital' && c.kind !== 'boutique' && c.kind !== 'concessionnaire'))
-    .sort((a, b) => Number(b.favorite) - Number(a.favorite) || Number(b.kind === 'ami') - Number(a.kind === 'ami')).slice(0, 12);
+  const sells = p.subject.type === 'objet', rival = s.phone.contacts.find((c) => !c.gone && pressesRival(s, c, p)), held = p.subject.type === 'scene' && p.subject.caseId !== null && p.streetId !== null && s.streets[p.streetId].owner === 'gang';
+  const people = reachable(s, (c) => (sells ? c.kind === 'receleur' : c.kind !== 'inconnu' && (c.kind !== 'rival' || c === rival) && c.kind !== 'hopital' && c.kind !== 'boutique' && c.kind !== 'concessionnaire'))
+    .sort((a, b) => Number(b === rival) - Number(a === rival) || Number(b.favorite) - Number(a.favorite) || Number(b.kind === 'ami') - Number(a.kind === 'ami')).slice(0, 12);
   return (
     <>
       <Head title="Photo"><Key class="tel-rond calme" label="Effacer la photo" onClick={() => { send({ type: 'phone_erase', what: { type: 'photo', photoId } }); back(s); }}><Bin /></Key></Head>
@@ -164,6 +181,7 @@ export function PhotoPage({ s, photoId }: { s: GameState; photoId: number }) {
         <Snapshot s={s} subject={p.subject} big />
         <p class="tel-note">{p.streetId ? `${STREETS[p.streetId].name}, ` : ''}{day(p.at)}</p>
         {p.compromising && <p class="tel-note preuve">Une preuve si on t'arrête. L'effacer suffit.</p>}
+        {held && <p class="tel-note">{rival?.hasNumber ? `Prise chez ses hommes : ${nameOf(s, rival)} t'accordera une trêve contre elle.` : 'Prise dans la rue d\'un gang : son chef céderait une trêve contre elle. Il te faut son numéro.'}</p>}
         <h3>{sells ? 'Demander un prix à' : 'Envoyer à'}</h3>
         {sells && !people.length && <p class="tel-note">Aucun receleur dans tes contacts. Passe en voir un : tu auras son numéro.</p>}
         <ul class="tel-liste">{people.map((c, i) => <li key={c.id}><Key class="tel-ligne" premier={i === 0} onClick={() => { send({ type: 'phone_send_photo', contactId: c.id, photoId }); open({ id: 'fil', contactId: c.id }); }}><Face state={s} contact={c} /><span><b>{nameOf(s, c)}</b><small>{roleOf(c)}</small></span></Key></li>)}</ul>
@@ -257,7 +275,7 @@ export function Adverts({ s }: { s: GameState }) {
               {refusal(s, dealer.id, request) && <small class="tel-refus">{free ? refusal(s, dealer.id, request) : 'Il te faut un garage'}</small>}</li>); })}</ul></>)}
         {tab === 'biens' && <><p class="tel-note">On signe devant la porte.</p><ul class="tel-liste">{homes.map((p) => <Item key={p.id} title={p.name} note={<>{STREETS[p.streetId].name}, <span class="chiffre">{money(propertyPrices(s, p.id)?.buy ?? 0)}</span></>}><Go to={point(p.door)} /></Item>)}</ul></>}
         {tab === 'vendre' && <>
-          <p class="tel-note">En ligne, tout le monde regarde. Un objet rare attire les acheteurs, et la police.</p>
+          <p class="tel-note">En ligne, on paie {Math.round(PHONE.deals.onlineBonus * 100)} % de plus, mais tout le monde regarde. Un objet rare attire la police.</p>
           {sellableGoods(s).length === 0 && <p class="tel-vide">Tu n'as rien à vendre.</p>}
           <ul class="tel-liste">{sellableGoods(s).map((g) => {
             const best = fences.map((c) => { const id = c.ref.type === 'service' ? store.api.map.services.find((x) => x.id === (c.ref as { serviceId: string }).serviceId)?.fenceId : null; return { c, id, price: id ? fencePrice(s, id, g) : 0 }; }).filter((x) => x.price > 0).sort((a, b) => b.price - a.price);
@@ -336,13 +354,18 @@ export function Radio({ s }: { s: GameState }) {
   );
 }
 export function Jobs({ s }: { s: GameState }) {
-  const live = s.contracts.list.filter((c) => c.status === 'propose' || c.status === 'accepte').sort((a, b) => Number(b.status === 'accepte') - Number(a.status === 'accepte') || a.until - b.until);
+  const live = s.contracts.list.filter((c) => (c.status === 'propose' && !isOfferGone(s, c.id)) || c.status === 'accepte').sort((a, b) => Number(b.status === 'accepte') - Number(a.status === 'accepte') || a.until - b.until);
+  const kept = s.contracts.list.some((c) => c.status === 'propose' && isOfferGone(s, c.id)), read = useRef<number[]>([]);
+  read.current = live.filter((c) => c.status === 'propose').map((c) => c.id);
+  // Lue, puis refermée : elle s'efface d'ici. Affaires la garde.
+  useLayoutEffect(() => () => { const now = store.api.getState(); for (const id of read.current) if (now?.contracts.list.some((c) => c.id === id && c.status === 'propose')) send({ type: 'phone_read', contactId: `offre:${id}` }); }, []);
   return (
     <>
       <Head title="Contrats" />
       <div class="tel-page">
-        {live.length > 0 && <p class="tel-note">Messagerie fermée : une offre refusée ou passée s'efface.</p>}
-        {live.length === 0 && <p class="tel-vide">Personne ne te demande rien. Quand on parlera de toi, ça viendra.</p>}
+        {read.current.length > 0 && <p class="tel-note">Une offre s'efface d'ici une fois lue. Elle reste dans Affaires.</p>}
+        {kept && <p class="tel-note">Tes offres déjà lues t'attendent dans Affaires.</p>}
+        {live.length === 0 && !kept && <p class="tel-vide">Personne ne te demande rien. Quand on parlera de toi, ça viendra.</p>}
         <ul class="tel-liste">{live.map((c) => {
           const yes = { type: 'accept_contract', contractId: c.id } as const, no = { type: 'refuse_contract', contractId: c.id } as const, why = whyNot(s, yes), zone = store.api.map.streets[c.streetId].captureZone;
           return (

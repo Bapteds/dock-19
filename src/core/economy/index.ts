@@ -19,7 +19,7 @@ export { applyEconomyCommand, checkEconomyCommand } from './commands';
 /** V3. Argent sale et propre : `payFrom` pour tout nouvel achat, `addDirty` pour tout gain d'un coup. */
 export { addDirty, canPay, depositHaul, dirtyOf, newFinance, payFrom, priceReason } from './finance';
 /** V3. Pour l'interface : receleurs, sources de blanchiment, gel. `serviceHere` : le service devant lequel il se tient. */
-export { fencePrice, isFrozen, launderLimit, launderSources, sellableGoods, serviceHere, type LaunderSource } from './finance';
+export { fencePrice, isFrozen, isOverLimit, launderLimit, launderSources, sellableGoods, serviceHere, type LaunderSource } from './finance';
 export { garageRoom, vehiclePrices } from './garage';
 /** Téléphone. Mêmes règles qu'au comptoir, `at` : celui qui est venu au rendez-vous. Pour `phone/deals.ts` seulement. */
 export { applyFinanceCommand, checkFinanceCommand } from './finance';

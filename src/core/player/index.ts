@@ -2,7 +2,7 @@
  * Personnage du joueur : contrôle direct, armes, sac, tenue, défaite. Propriétaire : dev-joueur.
  * Seul module à écrire dans `state.player`. Travail à faire : docs/V3-CONSIGNES.md, « dev-joueur ».
  */
-import { COMBAT, PLAYER } from '../../data';
+import { COMBAT, PLAYER, WEAPONS } from '../../data';
 import { weatherMult } from '../city';
 import { directAim, type DirectAim } from '../combat/direct';
 import { interruptAct } from '../combat/state';
@@ -12,7 +12,7 @@ import { hideoutsOf } from '../property';
 import { angleDelta, civicOf, headingTo, itemById } from '../query';
 import {
   PLAYER_ID, SKILL_IDS,
-  type GameState, type Man, type PlayerCommand, type PlayerState, type RejectReason, type SimContext, type Unit, type WeaponSlot,
+  type GameState, type HeldWeaponId, type Man, type PlayerCommand, type PlayerState, type RejectReason, type SimContext, type Unit, type WeaponSlot,
 } from '../types';
 import { applyWorldCommand, checkOuting, checkWorldCommand, endOuting, getMap, isWalkable, startOuting } from '../world';
 import { announce, applyArrest, checkArrest, drivesOff, isArrested, readCaught, seize } from './arrest';
@@ -209,13 +209,18 @@ export function settlePlayer(ctx: SimContext): void {
   ctx.emit({ type: 'player_back', ...depositHaul(ctx) });
 }
 
-/** L'arme en main est perdue pour de bon : il se réveille avec la suivante. */
+/** L'arme en main est perdue pour de bon : il se réveille avec la suivante. Sa protection et son accessoire suivent la même règle. */
 function loseHeld(ctx: SimContext): void {
   const { player } = ctx.state, held = player.weapons[player.slot];
   player.weapons[player.slot] = null;
   player.slot = Math.max(0, player.weapons.findIndex((id) => id !== null)) as WeaponSlot;
   player.man.equipment.arme = player.weapons[player.slot];
   if (held !== null) loseItem(ctx, held);
+  for (const slot of ['protection', 'accessoire'] as const) {
+    const worn = player.man.equipment[slot];
+    player.man.equipment[slot] = null;
+    if (worn !== null) loseItem(ctx, worn);
+  }
 }
 
 export function checkPlayerCommand(state: GameState, command: PlayerCommand): RejectReason | null {
@@ -242,6 +247,9 @@ export function checkPlayerCommand(state: GameState, command: PlayerCommand): Re
         if (item.slot !== 'arme') return 'objet_incompatible';
         if (state.men.some((m) => m.equipment.arme === id)) return 'objet_equipe';
       }
+      // Même règle que pour un homme : un bouclier prend une main.
+      const base = itemById(state, command.weapons[player.slot])?.base as HeldWeaponId | undefined;
+      if (base && itemById(state, player.man.equipment.accessoire)?.base === 'bouclier' && WEAPONS[base].twoHanded) return 'objet_incompatible';
       return null;
     }
     case 'player_weapon':

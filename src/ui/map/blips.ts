@@ -11,7 +11,7 @@ import { hero } from '../direct';
 import type { IconId } from '../icons';
 import { activeTeam, team } from '../orders';
 import { tripNote } from '../phone/act';
-import { actionSpot, businessIn, siteName } from '../places';
+import { actionSpot, advice, businessIn, siteName } from '../places';
 import { draftTarget, draftTargets, targetPos } from '../remote';
 import { store } from '../store';
 import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, targetName, v3Open } from '../text';
@@ -146,8 +146,8 @@ export function blips(s: GameState): Blip[] {
   const coup = (id: string, pos: Vec2, name: string, wait: number, level: Level = 1) =>
     add('cibles', { key: `coup${id}`, pos, shape: 'losange', color: C.texte, hollow: wait > 0, level, mini: true, rank: 6, label: `${name}${wait > 0 ? `, dans ${clock(wait)}` : ''}`, subject: house(id) });
   for (const site of map.sites) if (s.unlocks.includes(site.id) && known(site.buildingId)) coup(site.buildingId, rectCenter(site.interior), siteName(site.id), s.sites[site.id].availableAt - now);
-  // Le premier coup conseillé se voit de loin, tant qu'il n'est pas fait.
-  coup(map.heist.buildingId, rectCenter(map.heist.interior), 'Épicerie de nuit', s.heist.availableAt - now, s.heist.done ? 1 : 0);
+  // Le premier coup conseillé se voit de loin, tant qu'elle est ouverte et que rien n'est fait.
+  coup(map.heist.buildingId, rectCenter(map.heist.interior), 'Épicerie de nuit', s.heist.availableAt - now, advice(s) === 'epicerie' ? 0 : 1);
   if (open) for (const h of map.homes) {
     const { scouted } = s.homes.list[h.id]!;
     if (!known(h.id)) continue;

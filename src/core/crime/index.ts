@@ -14,10 +14,10 @@ import type {
 import { personOf } from '../npc';
 import { getMap } from '../world';
 import { stepAftermath } from './aftermath';
-import { isOpen, lastAct, outing, putClue } from './common';
+import { isNamed, isOpen, lastAct, outing, putClue } from './common';
 import { EVERY, applyGesture, chanceOf, checkGesture, gestureOffers, signs, stepDiscovery, type Sign } from './discover';
 import * as emergency from './emergency';
-import { applyAction, chargeFor, chargeableIds, checkAction, redHanded, repair, settleNames, stepInquiry, watchSales } from './inquiry';
+import { applyAction, chargeFor, chargeableIds, checkAction, pettyFiles, redHanded, repair, settleNames, stepInquiry, watchSales } from './inquiry';
 import { open, readEvents, stepFires } from './open';
 import { stepPhoneTrail } from './phone';
 import { bareFace, forgetSights } from './sight';
@@ -29,7 +29,7 @@ export { caseOfBody } from './common';
 export { clearsCrowd, isTaped } from './emergency';
 /** Le joueur est-il au dossier, et pourquoi. Pour l'interface. */
 export { isNamed, whyNamed } from './common';
-export { GIVEN_AWAY } from './inquiry';
+export { GIVEN_AWAY, bribeOdds, clueWeight, effectOf, pettyFiles } from './inquiry';
 /** Téléphone, pour `phone` et `nav` : écoute, traçage, saisie, téléphone d'une victime. */
 export { overhear, photoValue, relativeWarns, seizePhone, stallDiscovery, tapReason, tapRisk, traceZone, victimPhoneOf, type TapReason } from './phone';
 
@@ -130,6 +130,19 @@ const VERDICTS: Record<CaseSummary['outcome'], string> = {
   oublie: "L'affaire est oubliée.", autre_coupable: 'Un autre a été condamné.',
 };
 
+/** Arrêté sans procès : la peine ou l'avocat de l'arrestation valent aussi pour ses petits dossiers, qui se ferment avec. */
+function settlePetty(ctx: SimContext): void {
+  const { memo } = ctx.state.crime;
+  for (const e of ctx.events) {
+    if (e.type !== 'player_status') continue;
+    if (e.status === 'arrete') { memo.petits = pettyFiles(ctx.state).join(','); continue; }
+    if (typeof memo.petits !== 'string') continue;
+    // Un procès a eu lieu : il a déjà fermé ce qu'il jugeait.
+    if (memo.petits) closeCases(ctx, memo.petits.split(',').map(Number), e.status === 'prison' ? 'peine' : 'amende');
+    delete memo.petits;
+  }
+}
+
 // --- Commandes et pas ----------------------------------------------------------------
 
 export function checkCrimeCommand(state: GameState, command: CrimeCommand): RejectReason | null {
@@ -157,6 +170,7 @@ export function stepCrime(ctx: SimContext): void {
   for (const file of crime.cases) if (file.memo.regle !== 1) repair(ctx, file);
   readEvents(ctx);
   redHanded(ctx);
+  settlePetty(ctx);
   if (PHONE_OPEN) stepPhoneTrail(ctx);
   readShots(ctx);
   stepStain(ctx);

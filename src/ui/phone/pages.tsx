@@ -1,6 +1,6 @@
 /** Les pages du téléphone. Chacune lit l'état et envoie des commandes ; aucune règle ici. */
 import type { ComponentChildren } from 'preact';
-import { useLayoutEffect, useRef, useState } from 'preact/hooks';
+import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { clockOf, temperatureOf } from '../../core/city';
 import { appsOf, contactById, nameOf, shortNameOf, checkRequest, deviceOf, noAnswerOf, noticesOf, phoneText, quoteOf, relationOf, serviceOf, tripOf, unreadOf, whereIs } from '../../core/phone';
 import { personOf } from '../../core/npc';
@@ -14,7 +14,7 @@ import { REASONS, money } from '../text';
 import { hourOf } from '../text-v4';
 import { SERVICE_ICONS } from '../map/blips';
 import { Act, Deals, Snapshot, subjectName } from './apps';
-import { Bell, Bin, Sliders } from './glyphs';
+import { Bell, Bin, Sliders, Stranger } from './glyphs';
 import { back, open } from './nav';
 
 const send = store.dispatch.bind(store);
@@ -28,13 +28,14 @@ export function Key(p: { onClick: () => void; class?: string; label?: string; pr
   );
 }
 const TRADE_ICONS = { medecin: 'soigner', mecanicien: 'pieces', informateur: 'bulle' } as const;
-const KIND_ICONS: Partial<Record<Contact['kind'], IconId>> = { rival: 'poings', inconnu: 'alerte', client: 'dossier', commercant: 'argent' };
+const KIND_ICONS: Partial<Record<Contact['kind'], IconId>> = { rival: 'poings', client: 'dossier', commercant: 'argent' };
 export const roleOf = (c: Contact): string => line({ key: c.ref.type === 'ami' ? `role/ami/${c.ref.friendId}` : `role/${c.kind}`, variant: 0, params: {} });
 export function Face({ state, contact }: { state: GameState; contact: Contact }) {
   const { ref } = contact;
   if (ref.type === 'homme') return <span class={`tel-photo ${contact.gone ?? ''}`}><Portrait id={ref.manId} scar={manById(state, ref.manId)?.traits.includes('balafre') ?? false} /></span>;
   const kind = serviceOf(contact)?.kind, trade = ref.type === 'metier' ? TRADE_ICONS[ref.tradeId] : null;
   if (kind || trade) return <span class={`tel-photo rond ${contact.gone ?? ''}`}><Icon id={kind ? SERVICE_ICONS[kind] : trade!} /></span>;
+  if (contact.kind === 'inconnu') return <span class="tel-photo rond inconnu"><Stranger /></span>;
   const icon = KIND_ICONS[contact.kind];
   return <span class={`tel-photo rond ${contact.kind} ${contact.gone ?? ''}`}>{icon ? <Icon id={icon} /> : <b aria-hidden="true">{nameOf(state, contact).charAt(0)}</b>}</span>;
 }
@@ -61,6 +62,8 @@ const NOTICE_ICONS: Record<PhoneNotice['kind'], IconId> = {
 };
 const MAX_NOTICES = 3;
 
+/** Sous l'icône, une ligne. Le nom entier reste sur l'application ouverte et dans l'infobulle. */
+const SHORT: Partial<Record<AppId, string>> = { radio: 'Radio' };
 /** Huit applications par page. Gardé le temps de la partie. */
 const PER_PAGE = 8;
 let sheet = 0;
@@ -70,10 +73,13 @@ export function Home({ s }: { s: GameState }) {
   const faces = s.phone.contacts.filter((c) => c.gone === null && c.hasNumber && (c.favorite || c.kind === 'homme')).sort(byInterest).slice(0, 4);
   const notices = noticesOf(s).slice(0, MAX_NOTICES), missed = s.phone.log.filter((e) => !e.seen).length, unread = unreadOf(s) - missed;
   const badge: Partial<Record<AppId, number>> = { messages: unread, appels: missed };
+  // Une carte tient en entier ou ne se montre pas : la suivante passe à droite, hors de l'écran, et les flèches l'ignorent.
+  const list = useRef<HTMLUListElement>(null);
+  useLayoutEffect(() => { const ul = list.current!; for (const li of ul.children as Iterable<HTMLElement> & HTMLCollection) li.toggleAttribute('data-hors', li.offsetLeft - ul.offsetLeft >= ul.clientWidth); });
   return (
     <div class="tel-accueil">
       <div class="tel-heure"><b class="chiffre">{hourOf(clockOf(s.time.now).hour)}</b><span>Jour {day + 1}{sky && `, ${CITY.weather.types[sky].name.toLowerCase()}, ${Math.round(temperatureOf(s))}°`}</span></div>
-      <ul class="tel-avis">{notices.map((n) => <li key={n.key}><Notice s={s} n={n} /></li>)}</ul>
+      <ul class="tel-avis" ref={list}>{notices.map((n) => <li key={n.key}><Notice s={s} n={n} /></li>)}</ul>
       <div class="tel-bas">
         {faces.length > 0 && <>
           <Hint state={s} id="appeler">Touche un visage : il est appelé tout de suite.</Hint>
@@ -82,7 +88,7 @@ export function Home({ s }: { s: GameState }) {
         </>}
         <nav class="tel-applis">
           {shown.map((id) => APP_ICONS[id] && (
-            <Key key={id} onClick={() => open({ id } as Parameters<typeof open>[0])}><i>{APP_ICONS[id]!()}{(badge[id] ?? 0) > 0 && <b class="tel-puce chiffre">{badge[id]}</b>}</i><span>{PHONE_TEXTS.apps[id]}</span></Key>
+            <Key key={id} label={PHONE_TEXTS.apps[id]} onClick={() => open({ id } as Parameters<typeof open>[0])}><i>{APP_ICONS[id]!()}{(badge[id] ?? 0) > 0 && <b class="tel-puce chiffre">{badge[id]}</b>}</i><span>{SHORT[id] ?? PHONE_TEXTS.apps[id]}</span></Key>
           ))}
         </nav>
         {pages > 1 && <Key class="tel-suite" label={sheet ? 'Applications principales' : 'Autres applications'} onClick={() => { sheet = (sheet + 1) % pages; turn(sheet); }}>{Array.from({ length: pages }, (_, i) => <i key={i} class={i === sheet ? 'oui' : ''} />)}<span>{sheet ? 'Retour' : 'Plus'}</span></Key>}
@@ -200,6 +206,13 @@ export function goTo(target: NavTarget): void {
 
 // --- Appels ------------------------------------------------------------------------------------
 
+/** Le temps qu'il reste avant que ça raccroche, en secondes et en pause avec le jeu. Lu une fois par appel : ensuite, le CSS avance seul. */
+export function useRing(s: GameState): Record<string, string> {
+  const call = s.phone.call!, { now, paused } = s.time;
+  const start = useMemo(() => ({ '--sonne': `${call.until - call.startedAt}s`, '--passe': `${call.startedAt - now}s` }), [call.id]);
+  return { ...start, '--etat': paused ? 'paused' : 'running' };
+}
+const Ring = ({ s }: { s: GameState }) => <svg class="tel-anneau" style={useRing(s)} viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="48" /><circle class="reste" cx="50" cy="50" r="48" pathLength="1" /></svg>;
 export function CallScreen({ s }: { s: GameState }) {
   const call = s.phone.call!, c = contactById(s, call.contactId);
   if (!c) return null;
@@ -207,9 +220,10 @@ export function CallScreen({ s }: { s: GameState }) {
   return (
     <div class={`tel-appel ${call.stage}`}>
       <div class="tel-qui">
-        <Face state={s} contact={c} />
+        <span class="tel-face"><Face state={s} contact={c} />{incoming && <Ring key={call.id} s={s} />}</span>
         <b class="tel-nom">{nameOf(s, c)}</b>
         <p class="doux">{incoming ? 'T\'appelle' : call.stage === 'sonne' ? 'Ça sonne' : talk ? 'En ligne' : 'Pas de réponse'}</p>
+        {incoming && <p class="doux">{c.kind === 'inconnu' ? 'Pas dans tes contacts' : c.kind === 'homme' ? 'Homme du clan' : roleOf(c)}</p>}
       </div>
       {call.line && <p class={`tel-replique ${talk ? '' : 'absent'}`} role="status">{line(call.line)}</p>}
       <div class="tel-choix">

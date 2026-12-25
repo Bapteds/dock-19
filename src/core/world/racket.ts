@@ -2,12 +2,12 @@
  * Racket suivi (V3) : la somme demandée à chaque passage, la richesse du commerçant, ses recours. Et le commerçant lui-même,
  * devant sa porte, qu'on peut braquer. Propriétaire : dev-monde.
  */
-import { ACTIONS, CLOCK, POLICE } from '../../data';
+import { ACTIONS, CLOCK, POLICE, REMOTE } from '../../data';
 import { addDirty } from '../economy';
 import { playerUnit } from '../player/move';
 import { distance, isActive, unitById } from '../query';
-import type { EventOf, GameState, MissionState, RejectReason, ShakedownCommand, ShopId, SimContext } from '../types';
-import { callPatrol } from './police';
+import type { EventOf, GameState, MissionState, RejectReason, RemotePlan, ShakedownCommand, ShopId, SimContext } from '../types';
+import { addHeat, callPatrol } from './police';
 import { removeUnits } from './population';
 import { breakDeal, isTrading, shopById } from './shops';
 import { isHidden, roomFor, spawnEnemy } from './spawn';
@@ -21,6 +21,24 @@ const SHOW_UP = 45;
 export function fairDues(): number {
   const [min, max] = collecte.amount;
   return Math.round(min + (max - min) * collecte.fairShare);
+}
+
+/**
+ * Ce qu'une équipe envoyée demande. Prudente : la somme juste, jamais de quoi le ruiner. Agressive : plus, tout ce qu'il a s'il le
+ * faut, avec les mêmes risques que le joueur (`payDues`). La rue n'y change rien. Pure.
+ */
+export function teamDues(state: GameState, shopId: ShopId, stance: RemotePlan['stance']): [number, number] {
+  const { wealth } = state.shops[shopId], { money } = REMOTE.kinds.racketter;
+  if (stance === 'prudent') {
+    const paid = Math.max(0, Math.min(fairDues(), Math.ceil((wealth - collecte.ruinAt) / collecte.wealthPerDollar) - 1));
+    return [paid, paid];
+  }
+  const has = Math.floor(wealth / collecte.wealthPerDollar), mult = REMOTE.stances[stance].money;
+  return [Math.min(has, Math.round(money[0] * mult)), Math.min(has, Math.round(money[1] * mult))];
+}
+/** Risque qu'il cherche de l'aide quand on demande plus que la somme juste. Pure, pour l'interface. */
+export function greedRisk(): number {
+  return collecte.policeChance + (1 - collecte.policeChance) * collecte.rivalChance;
 }
 
 export function checkShakedown(state: GameState, c: ShakedownCommand): RejectReason | null {
@@ -38,20 +56,19 @@ export function checkShakedown(state: GameState, c: ShakedownCommand): RejectRea
 
 /** Il paie ce qu'il peut. Demander plus que la somme juste le pousse à chercher de l'aide. */
 export function applyShakedown(ctx: SimContext, c: ShakedownCommand): RejectReason | null {
-  const { state, rng } = ctx, reason = checkShakedown(state, c);
+  const { state } = ctx, reason = checkShakedown(state, c);
   if (reason) return reason;
   const asked = Math.floor(c.amount), paid = Math.min(asked, Math.floor(state.shops[c.shopId].wealth / collecte.wealthPerDollar));
   addDirty(ctx, paid, 'coup');
-  const ruined = payDues(ctx, c.shopId, paid);
-  if (ruined || asked <= fairDues()) return null;
-  if (rng.chance(collecte.policeChance)) breakOff(ctx, c.shopId, 'police');
-  else if (rng.chance(collecte.rivalChance)) breakOff(ctx, c.shopId, 'rival');
+  payDues(ctx, c.shopId, paid, asked);
   return null;
 }
 
-/** L'argent est déjà versé. Vrai si le commerce fait faillite. Aussi pour une équipe à distance : payer vaut accord. */
-export function payDues(ctx: SimContext, shopId: ShopId, amount: number): boolean {
+/** L'argent est déjà versé. Aussi pour une équipe à distance : payer vaut accord. Au-dessus de la somme juste, il cherche de l'aide. */
+export function payDues(ctx: SimContext, shopId: ShopId, amount: number, asked = amount): void {
   const { state, rng } = ctx, s = state.shops[shopId];
+  // Le joueur est passé avant l'équipe : rien de pris, rien de changé.
+  if (amount <= 0) return;
   s.wealth = Math.max(0, s.wealth - amount * collecte.wealthPerDollar);
   s.nextDueAt = state.time.now + WEEK;
   if (s.status !== 'protege') {
@@ -59,18 +76,21 @@ export function payDues(ctx: SimContext, shopId: ShopId, amount: number): boolea
     ctx.emit({ type: 'shop_deal', shopId, deal: 'menace', accepted: true });
   }
   ctx.emit({ type: 'racket_paid', shopId, amount, wealth: s.wealth });
-  if (s.wealth > collecte.ruinAt) return false;
-  breakOff(ctx, shopId, 'ruine');
-  return true;
+  if (s.wealth <= collecte.ruinAt) breakOff(ctx, shopId, 'ruine');
+  else if (asked <= fairDues()) return;
+  else if (rng.chance(collecte.policeChance)) breakOff(ctx, shopId, 'police');
+  else if (rng.chance(collecte.rivalChance)) breakOff(ctx, shopId, 'rival');
 }
 
 function breakOff(ctx: SimContext, shopId: ShopId, cause: EventOf<'racket_broken'>['cause']): void {
-  const { state } = ctx, { mission } = state;
+  const { state } = ctx, { mission } = state, { door } = shopById(shopId)!, unit = playerUnit(state);
   refuse(ctx, shopId, WEEK);
   ctx.emit({ type: 'racket_broken', shopId, cause });
-  if (!mission?.sortie) return;
-  if (cause === 'police') callPatrol(ctx, mission, shopById(shopId)!.door, POLICE.levels[0].arrivalDelay, POLICE.heat.witness);
-  else if (cause === 'rival') mission.memo.voyous = shopId;
+  // Une équipe loin de lui : la plainte compte, mais personne n'arrive sur place.
+  const near = !!mission?.sortie && !!unit && distance(unit.pos, door) <= SHOW_UP;
+  if (cause === 'police' && near) callPatrol(ctx, mission, door, POLICE.levels[0].arrivalDelay, POLICE.heat.witness);
+  else if (cause === 'police') addHeat(ctx, POLICE.heat.witness, 'temoin');
+  else if (cause === 'rival' && near) mission.memo.voyous = shopId;
 }
 /** Plus d'accord, et il ne veut plus rien entendre pendant ce temps. */
 function refuse(ctx: SimContext, shopId: ShopId, delay: number): void {

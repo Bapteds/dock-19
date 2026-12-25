@@ -85,13 +85,13 @@ function witnesses(ctx: SimContext, pos: Vec2, except: EntityId | null): { ids: 
   return { ids: [...new Set(ids)].filter((id) => seatOf(state, id)), others };
 }
 
-/** Un acte de l'équipe : ceux qui l'ont vu en parleront. Personne ne l'a vu : personne n'en parle. */
-function seen(ctx: SimContext, kind: FactKind, pos: Vec2, victim: string | null, mult = 1, victimId: EntityId | null = null): void {
+/** Un acte de l'équipe : ceux qui l'ont vu en parleront. Personne ne l'a vu : personne n'en parle. `known` : on a vu qui. */
+function seen(ctx: SimContext, kind: FactKind, pos: Vec2, victim: string | null, mult = 1, victimId: EntityId | null = null, known = true): void {
   const { ids, others } = witnesses(ctx, pos, victimId);
   if (!ids.length && !others) return;
   // Le visage couvert, on raconte l'acte sans pouvoir dire qui.
   tell(ctx, {
-    kind, personIds: ids, pos, weight: (WEIGHT[kind] ?? 0.5) * mult, aboutPlayer: !ctx.state.player.masked, subjectId: victim, caseId: null,
+    kind, personIds: ids, pos, weight: (WEIGHT[kind] ?? 0.5) * mult, aboutPlayer: known && !ctx.state.player.masked, subjectId: victim, caseId: null,
   });
 }
 
@@ -123,7 +123,8 @@ export function readScene(ctx: SimContext): void {
         }
         break;
       case 'body_found':
-        seen(ctx, 'corps', e.pos, null, e.byPlayer ? 1 : 0.8);
+        // Voir un corps ne dit pas qui l'a fait : ceux qui ont vu le meurtre l'ont déjà raconté.
+        seen(ctx, 'corps', e.pos, null, e.byPlayer ? 1 : 0.8, null, false);
         break;
       case 'shot':
         if (ours(e.shooterId) && often('tirA', SEE.noiseEvery)) tell(ctx, { kind: 'bruit', personIds: [], pos: e.from, weight: DATA.weights.bruit, aboutPlayer: false, subjectId: null, caseId: null });

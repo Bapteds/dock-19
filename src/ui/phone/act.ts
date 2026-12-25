@@ -63,6 +63,7 @@ export function handlePhone(e: GameEvent, state: GameState): void {
     case 'phone_victim':
       if (e.what === 'pris') store.toast('Téléphone pris. Ses proches peuvent appeler : tu réponds, ou tu le jettes dans Réglages', 'info');
       else if (e.what === 'doute') store.toast('Son proche n\'y croit plus : il prévient la police', 'mauvais');
+      else if (e.what === 'perdu' && state.player.status.kind !== 'libre') store.toast('La police a trouvé sur toi le téléphone de la victime : c\'est une preuve', 'mauvais');
       else if (e.what === 'perdu') store.toast('Le corps a été trouvé : le téléphone de la victime ne sert plus à rien, tu t\'en débarrasses', 'info');
       return;
     case 'phone_bought':

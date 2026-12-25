@@ -8,7 +8,7 @@ import { checkCommand } from '../core/sim';
 import { interiorOf } from '../core/world';
 import { type Command, type EntityId, type EntryWay, type FurnitureLoot, type GameState, type Good, type Interaction, type RejectReason, type ServiceDef, type Unit, type Vec2 } from '../core/types';
 import { AI, GOODS, PLAYER, SHOPS } from '../data';
-import { MORE } from '../core/contracts/common';
+import { MORE } from '../core/contracts/config';
 import { openAffairs } from './affairs';
 import { openVengeance } from './contracts';
 import { hero } from './direct';

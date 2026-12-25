@@ -69,6 +69,11 @@ export function damageUnit(
   if (u.hp <= 0) downUnit(ctx, m, u, damage);
 }
 
+/** Dégâts qui le mettent à terre à coup sûr, avantage du personnage compris. */
+export function fellingDamage(u: Unit): number {
+  return u.manId === PLAYER_ID ? (u.hp + 1) / PLAYER.hands.damageTaken : u.hp;
+}
+
 /** Un corps tombe en arrière : il s'étend derrière lui, sur cette longueur. */
 const BODY = [0.5, 1, 1.5, 1.8], TURNS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.6, -1.6, 2, -2, 2.4, -2.4, 2.8, -2.8];
 /** Contre un mur, il tombe du côté libre : sinon ses jambes ou sa tête dépassent dehors. */

@@ -49,7 +49,7 @@ export const stow = (): void => { const s = store.api.getState(); if (s && isPho
 // --- Ce qui est visé ---------------------------------------------------------------------------
 
 const screen = (): HTMLElement | null => document.querySelector('.tel-ecran');
-const targets = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('[data-cible]')].filter((e) => e.offsetParent !== null);
+const targets = (root: HTMLElement): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('[data-cible]')].filter((e) => e.offsetParent !== null && !e.closest('[data-hors]'));
 const aimed = (root: HTMLElement): HTMLElement | null => root.querySelector<HTMLElement>('[data-vise]');
 
 function aim(el: HTMLElement | null, scroll: boolean): void {

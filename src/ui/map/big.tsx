@@ -11,7 +11,8 @@ import { toggleMap } from '../input';
 import { keyName } from '../keyboard';
 import { News, news } from '../news';
 import { Button, whyNot } from '../parts';
-import { Team, inTrouble, pickTarget, prepareTeam } from '../remote';
+import { advice } from '../places';
+import { Team, canWatch, inTrouble, pickTarget, prepareTeam } from '../remote';
 import { Reputation } from '../reputation';
 import { managementKey, store, useGame, useLocal } from '../store';
 import { money, v3Open } from '../text';
@@ -200,7 +201,7 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   }
   // La planque dit son nom à tous les zooms ; l'épicerie, tant qu'elle n'a pas été braquée.
   for (const o of shown) {
-    if (told.has(o.blip) || !(o.blip.key === 'planque' || (s.heist.done === 0 && o.blip.key === `coup${map.heist.buildingId}`))) continue;
+    if (told.has(o.blip) || !(o.blip.key === 'planque' || (advice(s) === 'epicerie' && o.blip.key === `coup${map.heist.buildingId}`))) continue;
     entitle(o, o.blip.label.split(',')[0]!, 13.5, o.blip.color === C.equipe ? '#bff3d1' : C.texte, 21);
     told.add(o.blip);
   }
@@ -495,6 +496,7 @@ function CardBox({ card, close, show }: { card: Card; close: () => void; show: (
               : <Button kind="plein" onClick={() => { if (goThere(target)) close(); }}>{x.kind === 'homme' ? 'Le rejoindre' : target.type === 'homme' && x.kind !== 'equipe' ? 'Le suivre' : 'Y aller'}</Button>}
           {!solo && men.length > 0 && x.kind !== 'homme' && <Button onClick={() => { sendMen(at); close(); }}>Y envoyer mes hommes</Button>}
           {f.team && s.unlocks.includes('missions_equipe') && <Button onClick={() => { prepareTeam(s, f.team!); show(null); refresh(); }}>Envoyer une équipe</Button>}
+          {f.team && canWatch(s, f.team) && <Button onClick={() => { prepareTeam(s, f.team!, 'surveiller'); show(null); refresh(); }}>Faire surveiller</Button>}
           {!hero(s) && <Button onClick={() => { store.api.renderer.focusOn(at); toggleMap(); }}>Y amener la vue</Button>}
           {!own && x.kind !== 'homme' && x.kind !== 'equipe' && <Button why={full ? `${NAV.markersMax} repères au plus : retires-en un` : null} onClick={() => setPlacing(true)}>Poser un repère</Button>}
         </div>

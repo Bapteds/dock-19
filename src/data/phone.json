@@ -30,7 +30,7 @@
     "favors": {"bar": 0, "service": 40, "voiture": 40, "combat": 65, "cadeau": 85, "mission": 85},
     "favorEvery": 900, "stepEvery": 1200,
     "steps": [30, 50, 65], "sleep": [4, 8], "cars": {"chauffeur": "taxi", "infirmier": "voiture_c", "photographe": "voiture_c", "docker": "voiture_b"},
-    "stay": 240, "lendStay": 90, "loseRange": 70, "hurtAway": 1440, "xp": 60, "barTime": 600, "truce": 480
+    "stay": 240, "lendStay": 90, "loseRange": 70, "hurtAway": 1440, "xp": 60, "barTime": 600, "truce": 480, "weapon": "pistolet", "hireTime": 600, "hireRange": 150
   },
   "trips": {
     "max": 3, "arriveRange": 5, "prepare": [3, 8], "driveSpeed": 9, "walkSpeed": 3.2, "lateAfter": 8, "alarmAfter": 2, "giveUpAfter": 300,
@@ -39,7 +39,7 @@
   "deals": {
     "max": 3, "delay": {"rendezvous": [40, 80], "livraison": [60, 120], "atelier": [45, 90]},
     "wait": 180, "range": 4.5, "trapChance": 0.08, "relationLost": 6,
-    "trapOnline": 2, "trapRare": 3, "trapMax": 0.6, "trapTapped": 0.25, "trapPolice": 0.35, "trapPoliceOnline": 0.5, "trapRange": 14, "leadTime": 40, "lateMax": 45
+    "onlineBonus": 0.15, "trapOnline": 2, "trapRare": 3, "trapMax": 0.6, "trapTapped": 0.25, "trapPolice": 0.35, "trapPoliceOnline": 0.5, "trapRange": 14, "leadTime": 40, "lateMax": 45
   },
   "care": {"cost": 250, "timeMult": 0.5},
   "incidents": {"first": 600, "interval": [780, 1260], "repeatAfter": 5400, "answerTime": 90, "helpTime": 180, "retry": 30, "money": [150, 350], "lookTime": 900, "reach": 8, "sceneDistance": [60, 140]},
@@ -50,18 +50,18 @@
   "trace": {"growthMult": 0.5, "radiusMult": 0.55, "minLevel": 2},
   "glow": {"noticeMult": 1.25, "darkUnder": 0.35},
   "noise": {"ring": 7, "vibrate": 1.5, "every": 2.5},
-  "victim": {"ringEvery": [60, 150], "lieGain": 180, "messageGain": 90, "doubt": {"mentir": 25, "message": 15, "ignorer": 35}},
+  "victim": {"ringEvery": [60, 150], "lieGain": 180, "messageGain": 90, "doubt": {"mentir": 25, "message": 15, "ignorer": 35}, "seized": 30},
   "ledgerDays": 7,
   "shopRange": 5,
   "guests": {"receleur": "passant_2", "boutique": "passant_1", "medecin": "passant_3", "car": "voiture_c"},
-  "pacts": {"treve": 600, "partage": 600, "treveAt": 45, "partageAt": 60, "every": 900},
+  "pacts": {"treve": 600, "partage": 600, "treveAt": 45, "partageAt": 60, "every": 900, "menace": 300},
   "rue": {
     "sight": 45, "apart": 14, "vanishAfter": 2, "walkMax": 130, "orphan": 10, "visitMax": 600, "helpTime": 240, "helpLost": 80,
     "meet": [25, 95], "police": 35, "gangGap": 14, "scene": [48, 115], "stageRange": 115, "notice": 14, "chase": 40, "lost": 65, "lostTime": 20,
     "thugs": 2, "thugsMore": 3, "hideRange": 14, "hurt": 0.3, "meetRange": 3.5, "aloneRange": 25, "copsRange": 7,
     "trapTime": 90, "trapPatrol": 6, "trapHeat": 32, "trapFrom": [24, 60], "radioLag": 20, "radioKeep": 180, "radioMax": 5
   },
-  "photo": {"maison": 12, "personne": 14, "voiture": 10, "scene": 12, "cible": 30},
+  "photo": {"maison": 12, "personne": 14, "voiture": 10, "scene": 12, "cible": 30, "cibleVue": 12},
   "npc": {
     "workAnswer": {"bureau": 0.3, "boutique": 0.45, "nuit": 0.2, "retraite": 1, "sans": 1},
     "forgiven": 15, "freshFor": 900, "marks": 0.3,

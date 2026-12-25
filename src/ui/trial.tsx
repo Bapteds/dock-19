@@ -107,8 +107,8 @@ function Judgment({ s, t }: { s: GameState; t: Trial }) {
       <p class={`verdict ${t.verdict}`} role="status">{VERDICTS[t.verdict!]}</p>
       <Charge value={t.charge} />
       <ul class="faits">
-        {t.verdict === 'relaxe' && <li><Icon id="valide" /><span class="grandit">Tu sors libre, sans rien devoir</span></li>}
-        {t.verdict === 'amende' && <li><Icon id="argent" /><span class="grandit">Amende<small class="doux"> {pct(JUSTICE.fine.maxShare)} de ta fortune au plus, elle est à {money(fortuneOf(s))}</small></span><em>−{money(t.fine)}</em></li>}
+        {t.verdict === 'relaxe' && <li><Icon id="valide" /><span class="grandit">Tu sors libre{t.fine > 0 && <small class="doux"> frais de l'arrestation</small>}</span>{t.fine > 0 && <em>−{money(t.fine)}</em>}</li>}
+        {t.verdict === 'amende' && <li><Icon id="argent" /><span class="grandit">Amende<small class="doux"> {t.fine > 0 ? <>{pct(JUSTICE.fine.maxShare)} de ta fortune au plus, elle est à {money(fortuneOf(s))}</> : 'l\'argent saisi sur toi suffit'}</small></span>{t.fine > 0 && <em>−{money(t.fine)}</em>}</li>}
         {t.verdict === 'peine' && <li><Icon id="barreaux" /><span class="grandit">{CIVICS.prison.name}<small class="doux"> tu pourras la jouer, ou la laisser passer</small></span><em class="chiffre">{clock(left)}</em></li>}
         <li><Icon id="dossier" /><span class="grandit">{t.caseIds.length > 1 ? `${t.caseIds.length} dossiers sont fermés` : 'Ton dossier est fermé'}<small class="doux"> on ne te jugera pas deux fois pour ça</small></span></li>
       </ul>

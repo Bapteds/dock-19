@@ -9,7 +9,7 @@
 import { COMBAT, JUSTICE, PLAYER } from '../../data';
 import { giveOrder } from '../combat';
 import { interruptAct } from '../combat/state';
-import { addDirty, canPay, fortuneOf, payFrom } from '../economy';
+import { addDirty, canPay, payFrom } from '../economy';
 import { clearFugitive, facesTrial, owedTime } from '../justice';
 import { losePhone } from '../phone/device';
 import { PHONE_OPEN, distance, isActive, noCost, unitById, vehicleById } from '../query';
@@ -123,11 +123,11 @@ export const isArrested = ({ memo }: PlayerState): boolean => typeof memo.prise 
 
 /**
  * Fin de sortie d'un joueur arrêté : l'argent sale et les objets volés qu'il a sur lui sont saisis, son arme lui reste.
- * V4 : avant un procès, la saisie compte dans la part maximale de la fortune ; le reste rentre à la planque.
+ * V4 : avec ou sans procès, tout l'argent sale porté y passe. Un procès n'ajoute une amende que sous la part maximale (`justice`).
  */
 export function seize(ctx: SimContext): void {
   const { state } = ctx, { player } = state;
-  const lost = facesTrial(state) ? Math.min(player.cash, Math.floor(JUSTICE.fine.maxShare * fortuneOf(state))) : player.cash;
+  const lost = player.cash;
   addDirty(ctx, -lost, 'saisie');
   takeGoods(ctx, player.bag.map((g) => g.id));
   if (PHONE_OPEN) losePhone(ctx, state.phone.inUse, 'saisi');

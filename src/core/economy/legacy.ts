@@ -12,7 +12,7 @@ import { createRng } from '../rng';
 import {
   DISTRICT_IDS, MILESTONE_IDS, PLAYER_ID, ROOM_IDS, WEAPON_IDS,
   type Cost, type EntityId, type EventOf, type GameState, type Item, type LegacyCommand, type LegacyEffect, type LegacyState, type Man,
-  type RejectReason, type SimContext, type UnitStats, type WeaponId,
+  type RejectReason, type SimContext, type UnitStats, type UnlockId, type WeaponId,
 } from '../types';
 import { getMap } from '../world';
 import { createItem } from './items';
@@ -25,9 +25,13 @@ export function newLegacy(): LegacyState {
 
 // --- Lectures ------------------------------------------------------------------
 
-/** Valeur de cet effet, 0 sans l'amélioration. Même unité que `prestige.json` : à appliquer par `x × (1 + bonus)` pour une part. */
+/**
+ * Valeur de cet effet, 0 sans l'amélioration. Même unité que `prestige.json` : à appliquer par `x × (1 + bonus)` pour une part.
+ * Le contact au commissariat, gagné par un jalon, vaut l'amélioration du même effet le temps de cette ville : les deux s'ajoutent.
+ */
 export function legacyBonus(state: GameState, effect: LegacyEffect): number {
-  return state.legacy.upgrades.reduce((sum, id) => sum + (PRESTIGE.upgrades[id].effect === effect ? PRESTIGE.upgrades[id].value : 0), 0);
+  const { contact } = prestige, met = contact.effect === effect && state.unlocks.includes(contact.unlock as UnlockId) ? contact.value : 0;
+  return state.legacy.upgrades.reduce((sum, id) => sum + (PRESTIGE.upgrades[id].effect === effect ? PRESTIGE.upgrades[id].value : 0), met);
 }
 /** Dureté de la ville, 0 pour la première. Ennemis, enquêtes et prix se multiplient par `1 + hardness`. */
 export function hardness(state: GameState): number {

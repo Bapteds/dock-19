@@ -1,6 +1,6 @@
 /**
  * Un mort a des proches. Colère, puis toujours un avertissement, puis l'attaque, jamais avant `vengeance.warningTime`.
- * Chaque avertissement peut se régler en parlant ou en payant : à force d'essayer, l'une des réponses finit toujours par passer.
+ * Chaque avertissement peut se régler en parlant ou en payant : insister aide un peu, mais rien n'est jamais acquis (`maxChance`).
  */
 import { COMBAT, CONTRACTS } from '../../data';
 import { addReputation } from '../crowd';
@@ -17,7 +17,8 @@ import {
   type RejectReason, type SimContext, type Unit, type Vec2, type Vengeance,
 } from '../types';
 import { roomFor, spawnEnemy } from '../world';
-import { MORE, PERIOD, chief, dismiss, hiddenNear, isHidden, num, post, town } from './common';
+import { MORE } from './config';
+import { PERIOD, chief, dismiss, hiddenNear, isHidden, num, post, town } from './common';
 import { fight } from './fight';
 
 const { vengeance: V } = CONTRACTS, X = MORE.vengeance, SIGHT = COMBAT.vision.range;
@@ -70,6 +71,12 @@ export function mourn(ctx: SimContext, c: Contract, pos: Vec2): void {
 export function resent(ctx: SimContext, c: Contract): void {
   const { chance, kinds, answers } = X.client;
   if (ctx.rng.chance(chance)) start(ctx, CONTRACTS.clients[c.clientId].name, 'collegue', null, null, null, kinds, answers);
+}
+
+/** Un commanditaire trahi : personne n'est mort, et il n'écoute que `client.answers`. Reconnu à son nom, parties en cours comprises. Pour l'interface. */
+export function answersOf(v: Vengeance): { client: boolean; answers: readonly Vengeance['answers'][number][] } {
+  const client = v.personId === null && Object.values(CONTRACTS.clients).some((c) => c.name === v.name);
+  return { client, answers: client ? X.client.answers : VENGEANCE_ANSWERS };
 }
 
 /** `person_fate` et `case_closed`, émis dans ce pas par `npc` et `crime`. */
@@ -223,7 +230,7 @@ function strike(ctx: SimContext, mission: MissionState | null, v: Vengeance): vo
 // ---------------------------------------------------------------------------
 
 type Answer = Extract<ContractCommand, { type: 'answer_vengeance' }>;
-export const chanceOf = (v: Vengeance, answer: Answer['answer']): number => Math.min(1, V.answers[answer].success + X.failBonus * num(v.memo, 'essais'));
+export const chanceOf = (v: Vengeance, answer: Answer['answer']): number => Math.min(X.maxChance, V.answers[answer].success + X.failBonus * num(v.memo, 'essais'));
 
 export function checkAnswer(state: GameState, { vengeanceId, answer }: Answer): RejectReason | null {
   const v = state.contracts.vengeances.find((o) => o.id === vengeanceId);

@@ -3,6 +3,7 @@
   "keep": {"men": 2, "items": 1},
   "points": {"base": 5, "perMillion": 4, "perPrestige": 2},
   "hardness": {"perPrestige": 0.2, "max": 1, "enemies": {"hp": 0.5, "skills": 0.5}},
+  "contact": {"unlock": "contact_police", "effect": "info_enquete", "value": 0.5},
   "upgrades": {
     "capital": {"name": "Un peu d'avance", "description": "Commencer avec 1 500 $ propres.", "cost": 1, "effect": "argent_depart", "value": 1500},
     "relations": {"name": "Des relations", "description": "Les quartiers te connaissent en bien.", "cost": 1, "effect": "reputation_depart", "value": 15},
@@ -10,7 +11,7 @@
     "planque_prete": {"name": "La planque est prête", "description": "Chaque pièce de la planque commence un niveau plus haut.", "cost": 2, "effect": "pieces_depart", "value": 1},
     "armes_cachees": {"name": "Une caisse enterrée", "description": "Une arme rare attend à la planque.", "cost": 2, "effect": "arme_depart", "value": 1},
     "langue_deliee": {"name": "Beau parleur", "description": "Les témoins se méfient 15 % moins vite.", "cost": 2, "effect": "suspicion_temoin", "value": -0.15},
-    "doigts_de_fee": {"name": "Doigts de fée", "description": "2 niveaux d'effraction au départ.", "cost": 2, "effect": "effraction", "value": 2},
+    "doigts_de_fee": {"name": "Doigts de fée", "description": "Tu as 2 niveaux d'effraction de plus.", "cost": 2, "effect": "effraction", "value": 2},
     "reseau_receleurs": {"name": "Le réseau", "description": "Les receleurs paient 8 % de plus.", "cost": 3, "effect": "prix_receleur", "value": 0.08},
     "comptable": {"name": "Un comptable discret", "description": "15 % de blanchiment en plus.", "cost": 3, "effect": "blanchiment", "value": 0.15},
     "notaire": {"name": "Un notaire arrangeant", "description": "Les biens coûtent 8 % de moins.", "cost": 3, "effect": "prix_biens", "value": -0.08},

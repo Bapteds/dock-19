@@ -53,7 +53,6 @@ export class HomeSounds {
   private seen: { alarm: ActiveHome['alarm']; radio: boolean } | null = null;
   private enteredFor = 0;
   private inZone = false;
-  private safeGiven = false;
   private effortIn = 0;
   private handsIn = 0;
   private beepIn = 0;
@@ -77,7 +76,7 @@ export class HomeSounds {
     this.layout = map && this.home ? interiorOf(map, this.home.id) : null;
     this.seen = null;
     this.enteredFor = this.effortIn = this.handsIn = this.beepIn = 0;
-    this.inZone = this.safeGiven = false;
+    this.inZone = false;
     const shelf = this.layout?.furniture.find((f) => f.asset.startsWith('meuble_tv')) ?? this.layout?.furniture.find((f) => f.cover === 'basse');
     if (this.home) this.radioAt = rectCenter(shelf?.rect ?? this.home.interior);
   }
@@ -134,7 +133,7 @@ export class HomeSounds {
     // Un index hors du plan : la main est dans le boîtier de l'alarme.
     const wires = task?.kind === 'fouille' && task.index < 0;
     const loot = task?.kind === 'fouille' ? (this.layout?.furniture[task.index]?.loot ?? 'rangement') : null;
-    const drilling = unit != null && loot === 'coffre' && !this.safeGiven && active.memo.coffre !== true && state.player.supplies.includes('perceuse');
+    const drilling = unit != null && loot === 'coffre' && active.memo.coffre !== true && state.player.supplies.includes('perceuse');
     if (drilling) {
       const place = this.space.place(unit.pos, 14);
       // Le foret force, puis le métal cède.
@@ -240,7 +239,6 @@ export class HomeSounds {
         return true;
       }
       case 'demand_met':
-        if (e.what === 'coffre') this.safeGiven = true;
         if (e.money > 0) this.at('billets', e.pos, { delay: 0.15 });
         return true;
       case 'call_started':

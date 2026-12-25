@@ -2,12 +2,13 @@
  * Enquête : un inspecteur, une avancée de temps en temps, des indices relevés, des suspects, puis mandat, perquisition, arrestation.
  * L'enquête ne touche jamais à la jauge de recherche. Elle avance pareil quand le joueur est loin ou à la planque.
  */
-import { CRIME, GANGS } from '../../data';
-import { canPay, hardness, legacyBonus, payFrom } from '../economy';
+import { CRIME, ESTATE, GANGS } from '../../data';
+import { canPay, hardness, legacyBonus, loseItem, payFrom } from '../economy';
 import { removeBody, whereIs } from '../npc';
+import { takeGoods } from '../player/bag';
 import { playerUnit } from '../player/move';
-import { tenantAllies } from '../property';
-import { distance, isActive, itemById, newId, noCost, ownerOf, plateOf, unitById, vehicleById } from '../query';
+import { hideoutsOf, tenantAllies } from '../property';
+import { distance, isActive, isAway, itemById, newId, noCost, ownerOf, plateOf, unitById, vehicleById } from '../query';
 import {
   GANG_IDS, INSPECTOR_TEMPERS, PLAYER_ID,
   type CaseActionId, type CaseFile, type Clue, type ClueKind, type Cost, type CrimeCommand, type EntityId, type GameState, type Inspector, type RejectReason,
@@ -17,7 +18,7 @@ import { roomFor, spawnEnemy } from '../world';
 import { hiddenSpot, rankEntries } from '../world/spawn';
 import { sendAway } from './actors';
 import {
-  SEARCH, addStep, buildingPos, isNamed, isOpen, linkClue, linkOf, makeKnown, nameHim, num, outing, putClue, range, refresh, sceneOf, streetName,
+  SEARCH, SMALL, addStep, buildingPos, isMinor, isNamed, isOpen, linkClue, linkOf, linkedCases, makeKnown, nameHim, num, outing, putClue, range, realEffect, refresh, sceneOf, shareOf, streetName,
 } from './common';
 import { callEmergency, carsBusy, travelTime } from './emergency';
 import { isStained } from './traces';
@@ -56,7 +57,7 @@ export function startInquiry(ctx: SimContext, file: CaseFile): void {
 }
 const pace = (ctx: SimContext, file: CaseFile): number => {
   const who = inspectorOf(ctx.state, file);
-  return range(ctx, Q.interval) / (who ? Q.tempers[who.temper].speed : 1);
+  return range(ctx, Q.interval) * (isMinor(file) ? SMALL.pace : 1) / (who ? Q.tempers[who.temper].speed : 1);
 };
 
 /** Ce que chaque indice relevé pèse vraiment : ville plus dure, inspecteur qui connaît déjà le joueur, disparition plus lente. */
@@ -76,12 +77,14 @@ export function stepInquiry(ctx: SimContext, file: CaseFile): void {
   file.clues = file.clues.filter((c) => c.collected || ((c.until === null || now < c.until) && !(c.kind === 'temoin' && c.ref?.includes(':') && !canTalk(state, c.ref))));
   if (file.status === 'signale' && now >= startAt(file)) startInquiry(ctx, file);
   if (file.status === 'mandat') { stepWarrant(ctx, file); return; }
+  // Un petit délit seul n'occupe pas la police longtemps.
+  if (file.status === 'enquete' && isMinor(file) && now - num(file.memo, 'signaleA', file.at) >= SMALL.life && file.progress < Q.warrantAt && !linkedCases(state, file)) { close(ctx, file); return; }
   if (file.status !== 'enquete' || file.nextAt === null || now < file.nextAt) return;
   file.nextAt = now + pace(ctx, file);
   advance(ctx, file);
 }
 /** L'inspecteur arrive avec les secours. Sans eux (petite affaire, scène attaquée), l'enquête commence quand même. */
-const startAt = (f: CaseFile): number => num(f.memo, 'enqueteA', f.discovery.stage === 'trouve' ? num(f.memo, 'signaleA') + CRIME.emergency.stay.police * (CRIME.cases.minor.includes(f.kind) ? 1 : 2) : Infinity);
+const startAt = (f: CaseFile): number => num(f.memo, 'enqueteA', f.discovery.stage === 'trouve' ? num(f.memo, 'signaleA') + CRIME.emergency.stay.police * (isMinor(f) ? 1 : 2) : Infinity);
 /** À l'hôpital, il parle quand même. */
 const canTalk = (state: GameState, id: string): boolean => whereIs(state, id, state.time.now) !== null;
 
@@ -118,6 +121,16 @@ export function settleNames(ctx: SimContext): void {
 function seizeArms({ state: { crime } }: SimContext, itemIds: readonly (EntityId | null)[], why: string): void {
   for (const id of itemIds) if (id !== null && crime.weapons[String(id)]) crime.memo[armKey(String(id))] = why;
 }
+/** Preuve d'une affaire ouverte : la police garde l'arme, plus personne ne s'en sert. */
+function keepArms(ctx: SimContext, itemIds: readonly (EntityId | null)[]): void {
+  const { state } = ctx, { player } = state;
+  for (const id of new Set(itemIds)) {
+    if (id === null || !state.items[id] || !state.crime.cases.some((c) => c.byPlayer && isOpen(c) && c.clues.some((k) => k.kind === 'arme' && k.ref === String(id)))) continue;
+    player.weapons = player.weapons.map((w) => (w === id ? null : w)) as typeof player.weapons;
+    for (const man of [player.man, ...state.men]) if (man.equipment.arme === id) man.equipment.arme = null;
+    loseItem(ctx, id);
+  }
+}
 /** Dossier d'une ancienne partie, où chaque indice nommait le joueur : on ne garde son nom que si un indice relevé mène vraiment à lui. */
 export function repair(ctx: SimContext, file: CaseFile): void {
   const { memo } = file;
@@ -153,6 +166,7 @@ function searchHim(ctx: SimContext): void {
       if (file.status === 'enquete' && !c.collected) take(ctx, file, c);
     }
   }
+  keepArms(ctx, arms);
 }
 export function take(ctx: SimContext, file: CaseFile, clue: Clue): void {
   clue.collected = clue.known = true;
@@ -188,11 +202,13 @@ const isOut = (file: CaseFile, c: Clue): boolean => c.kind !== 'vetement' || fil
 function advance(ctx: SimContext, file: CaseFile): void {
   const { state, rng } = ctx, { now } = state.time, who = inspectorOf(state, file);
   if (who && who.boughtUntil > now) return;
+  // D'autres affaires à son nom ont pu s'ouvrir ou se fermer depuis.
+  if (isMinor(file)) refresh(ctx, file, null);
   // Son nom est venu après coup, sur une affaire déjà solide.
   if (isNamed(file) && file.progress >= Q.warrantAt) { warrant(ctx, file); return; }
   const waiting = file.clues.filter((c) => !c.collected && isOut(file, c));
   if (!waiting.length) {
-    if (now - num(file.memo, 'indiceA', file.at) >= Q.coldAfter * (CRIME.cases.minor.includes(file.kind) ? Q.minorCold : 1)) close(ctx, file);
+    if (now - num(file.memo, 'indiceA', file.at) >= Q.coldAfter * (isMinor(file) ? Q.minorCold : 1)) close(ctx, file);
     // Un rival bien accusé finit par payer, tant que rien ne mène au joueur.
     else if (!file.byPlayer || (file.memo.rival === true && !isNamed(file))) blame(ctx, file);
     return;
@@ -263,7 +279,8 @@ function stepWarrant(ctx: SimContext, file: CaseFile): void {
   }
   if (memo.arretA === undefined) {
     if (!searchDone(ctx, file, def?.door ?? null)) return;
-    // Ce qu'il reste à trouver : l'arme, des vêtements tachés, un corps, des objets volés.
+    // Ce qu'il reste à trouver ici : l'arme, des vêtements tachés, un corps, des objets volés. Ce qui est rangé ailleurs n'est pas trouvé.
+    const base = def === null || hideoutsOf(state).includes(def.id), here = isAt(state, def, base), arms = armsAt(state, base, here);
     const taken: string[] = [];
     const seize = (clue: Clue | null | undefined, what: string) => {
       if (clue === undefined) return;
@@ -273,8 +290,8 @@ function stepWarrant(ctx: SimContext, file: CaseFile): void {
       // Déjà relevé : rien de neuf à annoncer.
       if (!clue.collected) { clue.collected = true; refresh(ctx, file, clue.id); }
     };
-    seize(file.clues.find((c) => c.kind === 'arme' && c.ref !== null && state.items[Number(c.ref)] !== undefined), "l'arme du crime");
-    if (isStained(state)) seize(file.clues.find((c) => c.kind === 'vetement') ?? null, 'des vêtements tachés');
+    seize(file.clues.find((c) => c.kind === 'arme' && c.ref !== null && arms.includes(Number(c.ref))), "l'arme du crime");
+    if (here && isStained(state)) seize(file.clues.find((c) => c.kind === 'vetement') ?? null, 'des vêtements tachés');
     if (def !== null && state.npc.bodies.some((b) => b.id === file.bodyId && distance(b.pos, buildingPos(map, def.buildingId)) < 20)) {
       seize(putClue(ctx, file, { kind: 'corps', ref: 'perquisition', label: 'Le corps était caché chez toi.' }), 'le corps');
       // Saisi pour de bon : plus rien à découvrir, et rien qui reste sur place.
@@ -284,13 +301,16 @@ function stepWarrant(ctx: SimContext, file: CaseFile): void {
         Object.assign(file.discovery, { stage: 'trouve', nextAt: null, missing: false });
       }
     }
-    if (file.kind === 'cambriolage' && state.finance.goods.length > 0) {
+    const loot = file.kind === 'cambriolage' ? [...(base ? state.finance.goods : []), ...(here ? state.player.bag : [])] : [];
+    if (loot.length > 0) {
       seize(putClue(ctx, file, { kind: 'objet_revendu', ref: 'perquisition', label: 'Des objets volés retrouvés chez toi.' }), 'des objets volés');
-      state.finance.goods = [];
+      if (base) state.finance.goods = [];
+      if (here) takeGoods(ctx, state.player.bag.map((g) => g.id));
     }
     // Ce qu'ils trouvent parle aussi pour ses autres affaires.
-    seizeArms(ctx, Object.keys(state.items).map(Number), "l'arme du crime était chez toi");
+    seizeArms(ctx, arms, "l'arme du crime était chez toi");
     settleNames(ctx);
+    keepArms(ctx, arms);
     const seen = taken.length > 0;
     addStep(ctx, file, 'perquisition', null, `${def ? `Perquisition : ${def.name}.` : 'Perquisition à la planque.'} ${seen ? `La police repart avec ${taken.join(', ')}.` : 'Rien de probant.'}`);
     ctx.emit({ type: 'property_searched', caseId: file.id, propertyId: w.propertyId, found: seen });
@@ -299,6 +319,20 @@ function stepWarrant(ctx: SimContext, file: CaseFile): void {
     return;
   }
   stepArrest(ctx, file);
+}
+/** Le joueur est-il dans le lieu fouillé ? Hors de toute sortie, il est à la planque. */
+function isAt(state: GameState, def: { door: Vec2 } | null, base: boolean): boolean {
+  const u = playerUnit(state);
+  if (!state.mission || !u) return base && state.player.status.kind === 'libre';
+  return def !== null && distance(u.pos, def.door) <= SEARCH.range;
+}
+/** Armes qui se trouvent là : la réserve et les hommes restés à la base, plus ce que le joueur a sur lui s'il y est. */
+function armsAt(state: GameState, base: boolean, here: boolean): EntityId[] {
+  return Object.keys(state.items).map(Number).filter((id) => {
+    const owner = ownerOf(state, id);
+    if (owner === state.player.man) return here;
+    return base && (!owner || (!isAway(state, owner.id) && !state.mission?.units.some((u) => u.manId === owner.id)));
+  });
 }
 /** Fouille finie : sous les yeux du joueur, le premier agent est ressorti (`memo.fouille`, posé par `ai/scene.ts`). Ailleurs, l'heure suffit. */
 function searchDone({ state }: SimContext, file: CaseFile, door: Vec2 | null): boolean {
@@ -341,7 +375,13 @@ function stepArrest(ctx: SimContext, file: CaseFile): void {
 // --- Pour `justice` -------------------------------------------------------------------------
 
 export function chargeableIds(state: GameState): EntityId[] {
-  return state.crime.cases.filter((c) => c.status === 'mandat' || (c.status === 'enquete' && c.progress >= Q.chargeFrom && c.suspects.some((s) => s.isPlayer))).map((c) => c.id);
+  const own = state.crime.cases.filter((c) => c.status === 'mandat' || (c.status === 'enquete' && c.progress >= Q.chargeFrom && isNamed(c))), ids = own.map((c) => c.id);
+  // Trop peu pour un juge : l'arrestation simple suffit, et ferme ces dossiers (`pettyFiles`).
+  return own.some((c) => c.status === 'mandat' || Q.grave.includes(c.kind)) || chargeFor(state, ids) >= Q.simpleUnder ? ids : [];
+}
+/** Petits dossiers à son nom qu'une arrestation sans procès règle en même temps. Aucun si un procès l'attend. */
+export function pettyFiles(state: GameState): EntityId[] {
+  return chargeableIds(state).length ? [] : state.crime.cases.filter((c) => c.byPlayer && c.status === 'enquete' && isNamed(c) && !Q.grave.includes(c.kind)).map((c) => c.id);
 }
 /** L'affaire la plus lourde, plus une petite part des autres. */
 export function chargeFor(state: GameState, ids: readonly EntityId[]): number {
@@ -359,6 +399,20 @@ const costOf = (action: CaseActionId): Cost => ({ ...noCost(), money: CRIME.acti
 export const GIVEN_AWAY: Partial<Record<CaseActionId, string>> = {
   intimider: 'le témoin a répété tes menaces', payer: "le témoin a parlé de ton argent", jeter_arme: "on t'a vu avec l'arme", accuser: "ta fausse piste menait à toi",
 };
+/** Chance qu'un inspecteur prenne l'enveloppe. 0 : inutile de lui en parler. */
+export const bribeOdds = (who: Inspector | null): number => (who ? CRIME.actions.corrompre.success * Q.tempers[who.temper].bribe : 0);
+/** Ce que l'action change vraiment à l'avancement : réussie, puis ratée. Pour l'interface. */
+export function effectOf(state: GameState, file: CaseFile, action: CaseActionId, clue: Clue | null): { win: number; lose: number } {
+  const { strength, backfire } = CRIME.actions[action];
+  return { win: realEffect(state, file, clue, strength), lose: realEffect(state, file, null, backfire) };
+}
+/** Poids vrai d'un indice dans ce dossier. Pour l'interface. */
+export const clueWeight = (state: GameState, file: CaseFile, clue: Clue): number => Math.round(clue.strength * shareOf(state, file));
+/** La voiture de cet indice, dehors ou au garage. */
+function carOf({ traffic, garage }: GameState, ref: string | null) {
+  const mine = (v: { id: EntityId }) => ref !== null && (ref === plateOf(v.id) || ref === String(v.id));
+  return traffic.vehicles.find((v) => mine(v) && v.mode !== 'epave') ?? garage.find(mine) ?? null;
+}
 export function checkAction(state: GameState, c: CaseAction): RejectReason | null {
   const file = state.crime.cases.find((o) => o.id === c.caseId);
   if (!file || !file.known) return 'introuvable';
@@ -374,6 +428,7 @@ export function checkAction(state: GameState, c: CaseAction): RejectReason | nul
       // Rangée d'abord : on ne jette pas une arme qu'un homme porte.
       if (item && ownerOf(state, item.id)) return 'objet_equipe';
     }
+    if (c.action === 'repeindre' && !carOf(state, clue.ref)) return 'introuvable';
   } else if (c.action === 'accuser') {
     if (c.gang === null || !GANG_IDS.includes(c.gang)) return 'introuvable';
     if (file.memo.accuse === true) return 'deja_fait';
@@ -383,6 +438,7 @@ export function checkAction(state: GameState, c: CaseAction): RejectReason | nul
     const who = inspectorOf(state, file);
     if (!who) return 'pas_encore_disponible';
     if (file.memo.corrompu === true || who.boughtUntil > state.time.now) return 'deja_fait';
+    if (bribeOdds(who) <= 0) return 'conditions_non_remplies';
   }
   return canPay(state, costOf(c.action), 'libre') ? null : 'trop_cher';
 }
@@ -393,14 +449,20 @@ export function applyAction(ctx: SimContext, c: CaseAction): RejectReason | null
   const cost = costOf(c.action);
   if (cost.money > 0 && !payFrom(ctx, cost, 'libre', 'justice')) return 'trop_cher';
   const clue: Clue | null = file.clues.find((o) => o.id === c.clueId) ?? null, who = inspectorOf(state, file);
-  const success = rng.chance(data.success * (c.action === 'corrompre' && who ? Q.tempers[who.temper].bribe : 1));
+  const success = rng.chance(c.action === 'corrompre' ? bribeOdds(who) : data.success);
   if (AIMS[c.action] !== null && clue) {
     clue.action = c.action;
     if (success) {
       clue.strength = Math.max(0, clue.strength + data.strength);
+      if (clue.kind === 'temoin' && clue.ref !== null) memo[`muet_${clue.ref}`] = true;
       if (clue.strength <= 0) file.clues = file.clues.filter((o) => o !== clue);
-      // `economy` seul retire un objet : l'arme ne sert plus de preuve, même encore en réserve.
-      if (c.action === 'jeter_arme' && clue.ref !== null) { delete state.crime.weapons[clue.ref]; delete state.crime.memo[armKey(clue.ref)]; }
+      if (c.action === 'repeindre') {
+        const car = carOf(state, clue.ref)!;
+        Object.assign(car, { tint: (car.tint + rng.int(1, ESTATE.cars.tints - 1)) % ESTATE.cars.tints, disguised: true });
+        if ('wanted' in car) car.wanted = false;
+      }
+      // Partie pour de bon : ni dans la réserve, ni au dossier.
+      if (c.action === 'jeter_arme' && clue.ref !== null) { loseItem(ctx, Number(clue.ref)); delete state.crime.weapons[clue.ref]; delete state.crime.memo[armKey(clue.ref)]; }
     }
   } else if (c.action === 'accuser' && c.gang !== null) {
     memo.accuse = true;

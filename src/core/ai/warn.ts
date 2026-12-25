@@ -1,16 +1,18 @@
 /**
  * Sommation du gang, en ville. Un homme seul, les mains vides, qui n'a frappé personne : le garde lui dit de partir, puis
  * ceux qui ont de quoi frapper le chassent, et on ne tire que s'il s'entête. Une arme sortie, un coup ou des hommes armés
- * avec lui, et il n'y a pas de sommation.
+ * avec lui, et il n'y a pas de sommation. Exception : au tout premier braquage de l'épicerie, un débutant y a droit même armé ou
+ * accompagné, tant que personne de son côté n'a tiré ni frappé.
  *
  * Notes d'un garde : `dehorsFin` = fin de sa patience, `dehorsMax` = heure où s'éloigner ne la prolonge plus. Il est alors
  * `mefiant`, jamais `combat` : il ne tire pas. `perception.ts` donne l'alerte une fois la patience passée.
  */
-import { AI, WEAPONS } from '../../data';
+import { AI, MISSIONS, WEAPONS } from '../../data';
 import { cellCenter, distance, inRect, toCell } from '../query';
 import type { MissionKind, Unit } from '../types';
 import { isWalkable } from '../world';
 import { type AiUnit, type Brain, act, alliesOf, attacked, bark, face, hold, inTown, num, setPoint } from './common';
+import { shotAt } from './arrest';
 import { isFeudEnemy } from './feud';
 
 // Réglages de structure, sans clé dans `src/data`.
@@ -23,11 +25,23 @@ const MILD: ReadonlySet<MissionKind> = new Set(['sortie', 'racket', 'prise'] as 
 
 const { leaveTime, beatTime, patience, memory } = AI.warning;
 
+/** Le premier braquage de l'épicerie, dans la rue de cet homme : pendant, puis le temps d'en ressortir par devant. */
+function firstHeist(b: Brain, u: AiUnit): boolean {
+  const { heist } = b.ctx.state, { mission } = b;
+  if (u.ai.streetId !== b.ctx.map.heist.streetId) return false;
+  if (mission.kind === 'braquage') return heist.done === 0 && heist.availableAt === 0;
+  // `availableAt` vaut la fin du braquage plus son délai.
+  return heist.done <= 1 && b.now < heist.availableAt - MISSIONS.braquage.cooldown + memory
+    && mission.sortie?.actions.filter((a) => a.kind === 'braquage').length === 1;
+}
 /** Cet homme du gang lui laisse-t-il une chance ? */
 export function spares(b: Brain, u: AiUnit, o: Unit): boolean {
   const { boss, mission } = b;
-  if (o !== boss || !b.yields || boss.life !== 'actif' || u.faction !== 'gang' || !inTown(b)) return false;
+  if (!boss || boss.life !== 'actif' || u.faction !== 'gang' || !inTown(b)) return false;
+  const first = firstHeist(b, u) && o.faction === 'equipe' && [boss, ...b.friends].every((f) => b.now - shotAt(f) >= memory);
+  if (!first && (o !== boss || !b.yields)) return false;
   if (u.ai.mode === 'combat' || u.ai.memo.hostile === true || attacked(b, u) || isFeudEnemy(b, u, o)) return false;
+  if (first) return !alliesOf(b, u).some((a) => a.ai.mode === 'combat' && a.ai.lastSeen !== null);
   if (!MILD.has(mission.kind) && mission.streetId === u.ai.streetId) return false;
   if (b.ctx.map.sites.some((site) => inRect(o.pos, site.interior))) return false;
   if (b.friends.some((f) => f.weapon.id !== 'poings' && distance(f.pos, o.pos) <= ESCORT)) return false;

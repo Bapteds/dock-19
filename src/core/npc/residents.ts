@@ -16,6 +16,8 @@ const WOMEN = ['Nora', 'Alice', 'Irina', 'Clara', 'Salma', 'Judith', 'Elena', 'M
 const SHIFT = 0.75;
 /** Une nuit sur huit, il ne dort pas. */
 const SLEEPLESS = 0.12;
+/** Au-delà, son absence n'a rien d'une habitude. En dessous de deux heures, elle ne sert à personne. */
+const RARE = 0.5, WORTH = 2;
 /** Qui travaille la nuit dort une heure après son retour, aussi longtemps que les autres. */
 const AFTER_WORK = 1;
 
@@ -104,6 +106,25 @@ export function isAtHome(r: Resident, now: number): boolean {
 /** Chez eux à cet instant, selon leur travail et les exceptions du jour. Pure. */
 export function residentsAtHome(homeId: string, now: number): Resident[] {
   return residentsOf(homeId).filter((r) => isAtHome(r, now));
+}
+
+/**
+ * Heures où ces gens sont d'habitude tous partis (une boutique : fermée), en heures rondes, jamais plus que le vrai. null : il y a
+ * presque toujours quelqu'un. `to` peut passer minuit. Pure, et sans les exceptions du jour.
+ */
+export function emptyHours(residents: readonly Resident[]): { from: number; to: number } | null {
+  const out = Array.from({ length: 24 }, (_, hour) => residents.every((r) => {
+    const { away, exception } = NPC.jobs[r.job], shift = shiftOf(r), from = wrap(away[0] + shift), to = wrap(away[1] + shift);
+    const gone = isShop(r) ? !within(hour, from, to) && !within(hour + 0.99, from, to) : within(hour, from, to) && within(hour + 0.99, from, to);
+    return gone && (isShop(r) || exception < RARE);
+  }));
+  let best = { from: 0, to: 0 };
+  for (let from = 0; from < 24; from++) {
+    let length = 0;
+    while (length < 24 && out[(from + length) % 24]) length++;
+    if (length > best.to - best.from) best = { from, to: from + length };
+  }
+  return best.to - best.from >= WORTH ? { from: best.from, to: best.to % 24 } : null;
 }
 
 /** Dort-il à cette heure ? Pure. */

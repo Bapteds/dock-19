@@ -9,6 +9,7 @@ import { addContainer, goLoud, setObjective } from './missions';
 import { addHeat } from './police';
 import { isOccupied, removeContainers, removeUnits } from './population';
 import { startAction } from './sortie';
+import { guardIds, isSiteGuard } from './reserve';
 import { isHidden, ownTeam, roomFor, spawnEnemy, squadList } from './spawn';
 import { nativeGang, teamGap } from './turf';
 
@@ -20,14 +21,7 @@ const stockOf = (id: SiteId): number => (id === 'entrepot_port' ? ACTIONS.entrep
 const goalOf = (kind: SiteAction): number => (kind === 'entrepot' ? ACTIONS.entrepot.cratesToWin : ACTIONS.bijouterie.showcasesToWin);
 const team = (m: MissionState): Unit[] => ownTeam(m);
 
-/** Gardes d'un lieu : ni guetteurs, ni adversaires d'une prise de la rue. Ids dans `memo.gardes_<lieu>`. */
-function guardIds(m: MissionState, id: SiteId): EntityId[] {
-  const text = m.memo[`gardes_${id}`];
-  return typeof text === 'string' && text ? text.split(',').map(Number) : [];
-}
-export function isSiteGuard(m: MissionState, unitId: EntityId): boolean {
-  return CITY.sites.some((s) => guardIds(m, s.id).includes(unitId));
-}
+export { isSiteGuard };
 
 // ---------------------------------------------------------------------------
 // Garnir

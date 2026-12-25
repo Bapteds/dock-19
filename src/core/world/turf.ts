@@ -7,6 +7,7 @@ import type {
 } from '../types';
 import { CITY } from './city';
 import { DISTRICT_PLAN } from './plan';
+import { holdBack } from './reserve';
 import { isComing, isOnHisOwn, ownTeam, squadList } from './spawn';
 
 // ---------------------------------------------------------------------------
@@ -135,6 +136,7 @@ export function stepClashes(ctx: SimContext): void {
     const front = state.mission?.sortie?.fronts[e.streetId];
     if (!front || !state.mission) continue;
     front.deployed = false;
+    holdBack(state.mission, e.streetId, []);
     front.refillAt = state.mission.elapsed;
   }
 }

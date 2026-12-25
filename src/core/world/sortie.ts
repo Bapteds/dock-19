@@ -2,7 +2,7 @@
  * Ville ouverte : sortie libre depuis la planque, actions sur place, retour. Règles : docs/GDD.md, « Ville ouverte ».
  * Les habitants, les caisses et le nettoyage sont dans `population.ts`.
  */
-import { ACTIONS, AI, MISSIONS, STREETS } from '../../data';
+import { ACTIONS, AI, ENEMIES, MISSIONS, STREETS } from '../../data';
 import { giveOrder } from '../combat';
 import { isManAvailable } from '../economy';
 import { distance, inRect, isActive, isChiefDown, newId, rectCenter, rectDistance, streetAt, unitById } from '../query';
@@ -22,6 +22,7 @@ import { leaveHome } from './home/active';
 import { isPatrol } from './patrol';
 import { populate, stepPopulation } from './population';
 import { isTargeted } from './remote';
+import { crowdExtra, heldBack, holdBack } from './reserve';
 import { isAtShop } from './shops';
 import { hiddenSpot, isGuest, ownTeam, rankEntries, roomFor, spawnEnemy, spawnTeam, squadList, teamOrFallen } from './spawn';
 import { type Base, currentBase, nativeGang, openBases, stepExit, streetSquad, teamGap } from './turf';
@@ -415,7 +416,10 @@ function stepGarrison(ctx: SimContext, mission: MissionState): void {
   const { streetId } = mission;
   const sortie = mission.sortie!;
   const front = sortie.fronts[streetId];
-  if (mission.kind !== 'prise' || front.deployed) return;
+  if (mission.kind !== 'prise') return;
+  // Déjà sortie : seuls reviennent ceux qui étaient rentrés pendant que l'équipe était loin.
+  const again = front.deployed, held = heldBack(mission, streetId);
+  if (again && !held.length) return;
   // V3. Les hommes d'une attaque à distance se battent déjà contre cette garnison.
   if (isTargeted(ctx.state, { type: 'rue', streetId }, 'attaquer', true)) {
     front.deployed = true;
@@ -424,17 +428,17 @@ function stepGarrison(ctx: SimContext, mission: MissionState): void {
   if (mission.elapsed < (sortie.actionStartedAt ?? 0) + MISSIONS.sortie.garrisonDelay) return;
   const street = ctx.map.streets[streetId];
   const native = ctx.state.streets[streetId].gang === nativeGang(streetId);
-  const squad = streetSquad(ctx, streetId, STREETS[streetId].gang);
-  for (const enemy of squadList(STREETS[streetId].watch)) {
-    // Rue passée à un autre gang : ses hommes ne sont pas ceux de la liste, seul le nombre compte.
-    const i = Math.max(squad.indexOf(enemy), native ? -1 : 0);
-    if (i >= 0) squad.splice(i, 1);
-  }
-  // Venu en nombre, on lui oppose plus de monde. Seul ou à deux, rien ne change.
-  const { crowded } = STREETS[streetId];
-  if (crowded) {
-    const extra = Math.min(crowded.max, teamOrFallen(mission).length - crowded.from + 1);
-    for (let i = 0; i < extra; i++) squad.push(...streetSquad(ctx, streetId, crowded.squad));
+  const squad = again ? held.map((h) => h.enemy) : streetSquad(ctx, streetId, STREETS[streetId].gang);
+  let extra = 0;
+  if (!again) {
+    for (const enemy of squadList(STREETS[streetId].watch)) {
+      // Rue passée à un autre gang : ses hommes ne sont pas ceux de la liste, seul le nombre compte.
+      const i = Math.max(squad.indexOf(enemy), native ? -1 : 0);
+      if (i >= 0) squad.splice(i, 1);
+    }
+    const before = squad.length;
+    for (let i = crowdExtra(mission, streetId); i > 0; i--) squad.push(...streetSquad(ctx, streetId, STREETS[streetId].crowded!.squad));
+    extra = squad.length - before;
   }
   const centre = rectCenter(street.captureZone);
   const west = rectCenter(street.playerSpawn);
@@ -451,13 +455,18 @@ function stepGarrison(ctx: SimContext, mission: MissionState): void {
     const role = spot ? 'garde' : 'assaut';
     spot ??= hiddenSpot(ctx, mission, entries);
     if (!spot) break;
-    spawnEnemy(ctx, mission, enemy, role, spot, role === 'garde' ? null : centre, role === 'garde' ? west : centre, streetId);
+    const u = spawnEnemy(ctx, mission, enemy, role, spot, role === 'garde' ? null : centre, role === 'garde' ? west : centre, streetId);
+    if (again) u.hp = Math.min(u.hp, held[count].hp ?? u.hp);
     first ??= spot;
     count++;
   }
   // Personne n'a pu entrer sans être vu : on réessaie au pas suivant.
   if (squad.length && !first) return;
   front.deployed = true;
+  // Un guetteur pas encore revenu à son poste sort avec les autres. Le chef, lui, vient de sortir.
+  holdBack(mission, streetId, again ? held.slice(count) : held.filter((h) => !ENEMIES[h.enemy].boss));
+  // Lu par l'interface : combien sont venus parce que l'équipe est nombreuse.
+  if (extra > 0) Object.assign(mission.memo, { nombre: Math.min(extra, count), nombre_a: mission.elapsed });
   if (first) ctx.emit({ type: 'reinforcements_arrived', faction: 'gang', count, pos: { ...first } });
 }
 

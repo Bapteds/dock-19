@@ -9,8 +9,8 @@ import {
   type BusinessId, type Command, type DistrictId, type GameState, type SiteId, type StoredVehicle, type Man, type MissionKind, type RoomId, type StreetId,
 } from '../core/types';
 import { garagePlaces } from '../core/property';
-import { bribeCost, isTargeted } from '../core/world';
-import { ACTIONS, BUSINESS, DISTRICTS, GANGS, HIDEOUT, MILESTONES, MISSIONS, PLAYER, SHOPS, STREETS, TRAFFIC, VEHICLES, type SquadData } from '../data';
+import { bribeCost, isTargeted, streetFoes } from '../core/world';
+import { ACTIONS, BUSINESS, DISTRICTS, GANGS, HIDEOUT, MILESTONES, MISSIONS, PLAYER, SHOPS, STREETS, TRAFFIC, VEHICLES } from '../data';
 import { Affairs, affairAlerts, openAffairs } from './affairs';
 import { openCases } from './cases';
 import { Heat } from './combat';
@@ -27,14 +27,14 @@ import { openPauseMenu } from './menu';
 import { Money, moneyAlert } from './money';
 import { Amounts, Bar, Button, Plaque, Purses, RESOURCES, confirmModal, whyNot } from './parts';
 import { Loadout, Men, Stock } from './people';
-import { canTake, nearby, siteName } from './places';
+import { advice, canTake, isBeginner, nearby, siteName } from './places';
 import { inTrouble } from './remote';
 import { Prestige } from './prestige';
 import { jailed, openPrison } from './prison';
 import { DayLine } from './weather';
 import { caseTitle, closedNote } from './text-v4';
 import { managementKey, panels, store, useGame, useLocal, type PanelId } from './store';
-import { ACTION_GAINS, DIFFICULTY_MAX, MISSION_NAMES, REMOTE_NAMES, clock, dec, difficultyName, int, missionTitle, money, pct, squadSize, squadText, theStreet, unlockHint, unlockName, v3Open, wallet } from './text';
+import { ACTION_GAINS, DIFFICULTY_MAX, MISSION_NAMES, REMOTE_NAMES, clock, dec, difficultyName, foesText, int, missionTitle, money, pct, squadSize, squadText, theStreet, unlockHint, unlockName, v3Open, wallet } from './text';
 
 const TABS: Record<PanelId, { name: string; icon: IconId }> = {
   ville: { name: 'Ville', icon: 'ville' }, planque: { name: 'Planque', icon: 'planque' }, hommes: { name: 'Hommes', icon: 'hommes' },
@@ -178,7 +178,7 @@ export const openPrep = (kind: MissionKind, streetId: StreetId): void => {
   });
 };
 function tips(s: GameState): Tip[] {
-  const out: Tip[] = [];
+  const out: Tip[] = [], next = advice(s);
   const show = (panel: PanelId) => () => { store.sound('ouvre'); store.set({ panel, prep: null }); };
   const ready = s.men.filter((m) => isManAvailable(s, m.id)).map((m) => m.id);
   for (const id of shown().milestones) {
@@ -199,17 +199,20 @@ function tips(s: GameState): Tip[] {
     out.push({ id: 'repos', text: hurt ? 'Attendre un rétablissement' : 'Attendre tes hommes', detail: hurt ? 'Toute l\'équipe est blessée' : 'Aucun n\'est libre pour l\'instant', go: show('hommes') });
   }
   else {
+    // Un seul coup conseillé à la fois : ceux-ci attendent que les premiers pas soient faits.
     const heist = { type: 'start_mission', kind: 'braquage', streetId: heistStreet(), manIds: ready } as const;
-    if (!checkCommand(s, heist)) out.push({ id: 'braquage', text: 'Braquer l\'épicerie de nuit', detail: 'De l\'argent vite gagné', go: () => openPrep('braquage', heistStreet()) });
+    if (next === null && !checkCommand(s, heist)) out.push({ id: 'braquage', text: 'Braquer l\'épicerie de nuit', detail: 'De l\'argent vite gagné', go: () => openPrep('braquage', heistStreet()) });
     const street = streetIds().find((x) => !checkCommand(s, { type: 'start_mission', kind: 'prise', streetId: x, manIds: ready }));
-    if (street) out.push({ id: 'rue', text: `Prendre ${theStreet(STREETS[street].name)}`, detail: `${money(streetHeld(s, street).money)} par minute`, go: () => openPrep('prise', street) });
+    if (next === null && street) out.push({ id: 'rue', text: `Prendre ${theStreet(STREETS[street].name)}`, detail: `${money(streetHeld(s, street).money)} par minute`, go: () => openPrep('prise', street) });
   }
+  if (next === 'epicerie') out.unshift({ id: 'braquage', text: 'Braquer l\'épicerie', detail: 'Ton premier coup : une flèche t\'y mène', go: () => openStroll() });
+  if (next === 'rue') out.unshift({ id: 'rue', text: `Prendre ${theStreet(STREETS.rue_acacias.name)}`, detail: `${money(streetHeld(s, 'rue_acacias').money)} par minute, une flèche t'y mène`, go: () => openStroll() });
   const waiting = Object.entries(s.estate.list).find(([, p]) => p.tenant?.complaintUntil || (p.candidate && !p.tenant && p.use === 'location'));
   if (waiting) out.unshift({ id: 'bien', text: waiting[1].tenant ? 'Répondre à ton locataire' : 'Louer ton bien', detail: propertyName(waiting[0]), go: () => { show('biens')(); store.set({ propertyId: waiting[0] }); } });
   // Les premiers pas de la V3 : voler, vendre, blanchir.
   if (v3Open(store.api.map)) {
-    if (!s.stats.cambriolages) out.unshift({ id: 'vol', text: 'Cambrioler une maison', detail: 'Observe-la d\'abord, entre quand elle est vide', go: () => openStroll() });
-    else if (s.finance.goods.length || s.player.bag.length) {
+    if (next === 'maison') out.unshift({ id: 'vol', text: 'Cambrioler une maison', detail: 'Observe-la d\'abord, entre quand elle est vide', go: () => openStroll() });
+    else if (next === 'vente') {
       const { map } = store.api, count = s.finance.goods.length + s.player.bag.length;
       const known = map.services.some((x) => { const at = x.kind === 'receleur' ? buildingAt(map, x.pos, 3) : null; return at !== null && isPlaceKnown(s, at); });
       out.unshift({ id: 'vente', text: 'Vendre ce que tu as volé', detail: `${count} objet${count > 1 ? 's' : ''}. ${known ? 'Les receleurs sont sur la carte' : 'Trouve un receleur : explore, ou paie pour les lieux cachés'}`, go: toggleMap });
@@ -225,6 +228,9 @@ function tips(s: GameState): Tip[] {
   }
   const room = shown().rooms.find((r) => !checkCommand(s, { type: 'upgrade_room', roomId: r }));
   if (room) out.push({ id: 'piece', text: s.rooms[room].level ? `Améliorer : ${HIDEOUT.rooms[room].name.toLowerCase()}` : `Construire : ${HIDEOUT.rooms[room].name.toLowerCase()}`, detail: HIDEOUT.rooms[room].description, go: show('planque') });
+  // Tant qu'il n'a rien réussi, le premier coup passe devant les offres et la gestion.
+  const first = isBeginner(s) ? out.findIndex((t) => t.id === 'braquage' || t.id === 'vol') : -1;
+  if (first > 0) out.unshift(...out.splice(first, 1));
   const urgent = streetIds().some((x) => s.streets[x].attack?.warned);
   return out.slice(0, urgent ? 2 : 3);
 }
@@ -298,13 +304,16 @@ function City() {
 }
 function District({ s, id }: { s: GameState; id: DistrictId }) {
   const { reputation, controlled, bossBeaten } = s.districts[id];
-  const rival = GANGS[s.streets[store.api.map.districts.find((d) => d.id === id)!.streetIds[0]!].gang];
+  // Une guerre a pu donner une rue à un autre gang : on nomme tous ceux qui en tiennent une.
+  const { streetIds: own, bossStreet } = store.api.map.districts.find((d) => d.id === id)!;
+  const gangs = [...new Set(own.filter((x) => s.streets[x].owner === 'gang').map((x) => s.streets[x].gang))];
+  const rival = (gangs.length ? gangs : [s.streets[own[0]!].gang]).map((g) => GANGS[g].name).join(' et ');
   const data = DISTRICTS[id];
   return (
     <article class="quartier">
       <Reputation value={reputation} />
       <p class="doux">{controlled ? <><b class="mieux">Quartier contrôlé.</b> Revenus +{pct(data.controlledIncomeMult - 1)}, attaques plus rares.</>
-        : <>En face : {rival.name}{bossBeaten ? ', sans chef' : ''}. Tiens toutes les rues pour contrôler le quartier : revenus +{pct(data.controlledIncomeMult - 1)}.</>}</p>
+        : <>En face : {rival}{bossBeaten ? ', sans chef' : ''}. {bossBeaten ? 'Reprends une de ses rues' : `Prends ${theStreet(STREETS[bossStreet].name)}, celle du chef,`} pour contrôler le quartier : revenus +{pct(data.controlledIncomeMult - 1)}.</>}</p>
     </article>
   );
 }
@@ -329,7 +338,7 @@ function Rackets({ s, id }: { s: GameState; id: DistrictId }) {
   const open = s.unlocks.includes('racket');
   return (
     <article class="carte rang">
-      <header><h3>Commerçants</h3>{!open && <small class="doux">{unlockHint('racket')}</small>}</header>
+      <header><h3>Commerçants</h3><small class="doux">{open ? 'Menacé ou protégé, il peut appeler à l\'aide : ignoré, il ne paie plus' : unlockHint('racket')}</small></header>
       <ul class="rackets">
         {shops.map((x) => {
           const { status, deal, until, callUntil } = s.shops[x.id];
@@ -426,8 +435,6 @@ function Business({ s, id, stopped }: { s: GameState; id: BusinessId; stopped: b
 
 // --- Préparation d'une mission ------------------------------------------------------------
 
-const scaled = (squad: SquadData, mult: number): SquadData =>
-  Object.fromEntries(Object.entries(squad).map(([k, n]) => [k, Math.max(1, Math.round((n ?? 0) * mult))]));
 function Prep() {
   const s = useGame(managementKey);
   const { squad, prep } = useLocal((l) => `${l.squad.join()}|${l.prep?.kind}${l.prep?.streetId}${l.prep?.vehicleId}${l.prep?.player}${l.prep?.propertyId}`);
@@ -436,7 +443,9 @@ function Prep() {
   const stroll = kind === 'sortie', me = stroll && prep.player === true;
   const most = me ? PLAYER.followersMax : MISSIONS.squadMax;
   const street = STREETS[streetId];
-  const enemies = kind === 'braquage' ? MISSIONS.braquage.gang : kind === 'prise' ? street.gang : stroll ? {} : scaled(street.reinforcement, MISSIONS.defense.waveSizeMult);
+  // Ce qui viendra vraiment : le gang qui tient la rue aujourd'hui, sans un chef déjà battu.
+  const foes = kind === 'prise' ? streetFoes(s, streetId, 'prise') : kind === 'defense' ? streetFoes(s, streetId, 'vague') : null;
+  const heistGuard = kind === 'braquage' && s.streets[streetId].owner === 'gang' ? MISSIONS.braquage.gang : {};
   const chosen = squad.filter((id) => s.men.some((m) => m.id === id));
   const home = store.api.map.hideout.streetId;
   const relays = stroll ? openRelays(s, store.api.map) : [];
@@ -459,7 +468,7 @@ function Prep() {
   }[kind];
   const attack = s.streets[streetId].attack;
   const difficulty = kind === 'braquage' ? 1 : street.difficulty;
-  const crowd = squadSize(enemies);
+  const crowd = foes?.count ?? squadSize(heistGuard);
   return (
     <>
       <PanelHead title={me ? 'Sortir en ville' : MISSION_NAMES[kind]} back={() => store.set({ prep: null })} />
@@ -501,14 +510,15 @@ function Prep() {
           </div>
         )}
         <dl class="valeurs">
-          {!stroll && <div><dt>En face</dt><dd>{squadText(enemies)}{kind === 'defense' && ' par vague'}</dd></div>}
-          {kind === 'prise' && street.reinforcementWaves > 0 && <div><dt>Renforts possibles</dt><dd>{squadText(street.reinforcement)}{street.reinforcementWaves > 1 && `, ${street.reinforcementWaves} fois`}</dd></div>}
+          {!stroll && <div><dt>En face</dt><dd>{foes ? foesText(foes) : squadText(heistGuard) || 'L\'épicier seul'}{kind === 'defense' && ' par vague'}</dd></div>}
+          {kind === 'prise' && street.reinforcementWaves > 0 && <div><dt>Renforts possibles</dt><dd>{foesText(streetFoes(s, streetId, 'renfort'))}{street.reinforcementWaves > 1 && `, ${street.reinforcementWaves} fois`}</dd></div>}
           {kind === 'prise' && <div><dt>À gagner</dt><dd><Amounts value={{ ...streetHeld(s, streetId), influence: 0 }} digits={1} /> par minute, {street.captureInfluence} influence, {street.containers} caisses</dd></div>}
           {kind === 'braquage' && <div><dt>À gagner</dt><dd>Caisse, coffre, {MISSIONS.braquage.influence} influence</dd></div>}
           {kind === 'defense' && <div><dt>Enjeu</dt><dd>La rue et son business, {MISSIONS.defense.influence} influence</dd></div>}
           {s.police.level > 0 && <div><dt>Police</dt><dd class="moins">Déjà à tes trousses, niveau {s.police.level}</dd></div>}
           {kind === 'defense' && attack && <div><dt>Assaut dans</dt><dd class="chiffre moins">{clock(attack.at - s.time.now)}</dd></div>}
         </dl>
+        {kind === 'prise' && <p class="moins">Plus dur qu'en ville : ici, tout le gang t'attend dès le départ. En y allant toi-même, tu ne trouves d'abord que des guetteurs.</p>}
         <h3>{me ? 'Qui vient avec toi' : 'Équipe'} <span class="chiffre">{chosen.length}/{Math.min(most, s.men.length)}</span></h3>
         <div class="equipe-choix">
           {s.men.map((m) => {

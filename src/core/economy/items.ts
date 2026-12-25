@@ -4,7 +4,7 @@ import { itemById, newId } from '../query';
 import {
   BONUS_IDS, PROTECTION_IDS, RARITY_IDS, UNIQUE_IDS, WEAPON_IDS,
   type AccessoryId, type BonusId, type EntityId, type GameState, type Item, type ItemBaseId, type ItemBonus,
-  type LootDrop, type ProtectionId, type RarityId, type SimContext, type SlotId, type StatMods, type UniqueId,
+  type LootDrop, type ProtectionId, type RarityId, type SimContext, type SlotId, type StatMods, type StreetId, type UniqueId,
   type WeaponId,
 } from '../types';
 
@@ -69,14 +69,15 @@ export function createItem(ctx: SimContext, base: ItemBaseId, rarity: RarityId |
 }
 
 /** Butin du quartier où se trouve l'équipe : chacun a ses armes. */
-function weightsHere({ state }: SimContext): Record<ItemBaseId, number> {
-  const extra = state.mission ? DISTRICTS[STREETS[state.mission.streetId].district].lootWeights : {};
+function weightsAt(streetId: StreetId | null): Record<ItemBaseId, number> {
+  const extra = streetId ? DISTRICTS[STREETS[streetId].district].lootWeights : {};
   const weights = { ...LOOT.itemWeights };
   for (const [base, weight] of Object.entries(extra)) weights[base as ItemBaseId] += weight;
   return weights;
 }
 
-export function rollLoot(ctx: SimContext, source: LootSourceId): LootDrop {
+/** `streetId` : où l'on ramasse. Sans précision, la rue du joueur. */
+export function rollLoot(ctx: SimContext, source: LootSourceId, streetId: StreetId | null = ctx.state.mission?.streetId ?? null): LootDrop {
   const { rng, state } = ctx;
   const data = LOOT.sources[source];
   const drop: LootDrop = {
@@ -89,7 +90,7 @@ export function rollLoot(ctx: SimContext, source: LootSourceId): LootDrop {
   let count = rng.chance(data.itemChance) ? data.itemCount : 0;
   if (guaranteed) count = Math.max(count, 1);
   for (let i = 0; i < count; i++) {
-    const base = rng.weighted(weightsHere(ctx));
+    const base = rng.weighted(weightsAt(streetId));
     drop.items.push(createItem(ctx, base, guaranteed && i === 0 ? 'legendaire' : null));
   }
   if (drop.items.some((item) => item.rarity === 'legendaire')) state.lootPity = 0;

@@ -2,7 +2,7 @@
   "fullRange": 40,
   "simpleRange": 100,
   "thinkInterval": 0.4,
-  "vision": {"range": 16, "angleDeg": 110, "near": 2, "nightMult": 0.55, "indoorLit": 1, "crouchMult": 0.6, "perSecond": 90},
+  "vision": {"range": 16, "angleDeg": 110, "near": 2, "nightMult": 0.55, "indoorLit": 1, "crouchMult": 0.6, "perSecond": 90, "bigBag": 1.15},
   "hearing": {"asleepMult": 0.45, "suspicion": 35, "throughWall": 0.6},
   "suspicion": {"mefiantAt": 30, "alerteAt": 75, "decayPerSecond": 4, "checkTime": 6},
   "reactions": {

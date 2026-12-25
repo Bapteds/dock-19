@@ -77,7 +77,7 @@
 - Le butin suit l'équipe, il ne se charge pas à la main dans le coffre. Le coffre d'une voiture volée contient parfois une surprise.
 - Les relais s'ouvrent seuls et gratuitement avec la rue. Ni construction, ni amélioration.
 - Quartier contrôlé : chef battu et au moins une rue tenue. Une ancienne partie qui tient la rue de la Gare contrôle déjà la Banlieue.
-- Les deux premières rues hors Banlieue (Quai des Brumes, Boulevard Lumière) sont ouvertes dès le départ : leur difficulté suffit à les garder pour plus tard, et les 8 jalons de la V1 ne changent pas.
+- Les deux premières rues hors Banlieue (Quai des Brumes, Boulevard Lumière) sont ouvertes dès le départ : leur difficulté suffit à les garder pour plus tard, et les 8 jalons de la V1 ne changent pas. (Remplacé depuis : le Quai s'ouvre avec « Tenir bon », le Boulevard avec la première rue du Port.)
 - Les nouvelles actions se lancent seulement en ville, jamais du menu.
 - 7 commerces à racketter, épicerie comprise, un ou deux par rue du Port et du Centre.
 - Les nouvelles armes ne sortent pas dans le butin de la Banlieue : l'équilibre de la V1 est gardé. Chaque quartier a les siennes.
@@ -102,7 +102,7 @@
 - Le Quai s'ouvre avec « Tenir bon », le Boulevard avec la première rue du Port ; les parties existantes les gardent.
 - Six minutes au moins entre deux contre-attaques. Police 3 : 2 tireurs et 2 boucliers.
 - Casino allégé (6 hommes et un seul renfort), Parrain à 220 PV, fumée à 75 % de sa vie.
-- Le Moulin garde deux guetteurs : un troisième s'entend depuis les Acacias et durcit la première rue.
+- Le Moulin garde deux guetteurs : un troisième s'entend depuis les Acacias et durcit la première rue. (Remplacé depuis : un seul guetteur, et une garnison plus forte.)
 - La durée de tenue d'une rue reste à 20 s partout : les prises sont courtes mais coûtent déjà du sang.
 - Un conseil à l'écran attend le calme : il ne s'ouvre ni pendant une action ni pendant une alerte.
 - Bijouterie renforcée (2 tireurs, 5 vitrines à fouiller) ; la police y arrive toujours 60 s après l'entrée : partir vite avec plusieurs fouilleurs est une bonne tactique, pas un défaut.
@@ -203,7 +203,7 @@
 - La jauge de recherche punit ce qui est vu ou entendu sur le moment. L'enquête travaille plus tard, sur des indices. Un crime = un seul dossier.
 - Un crime qui a déjà fait monter la jauge (`heatPaid`) ne la fait plus jamais monter. Un corps qui a un dossier et qu'on trouve plus tard n'ajoute rien à la jauge : il appelle les secours et ouvre l'enquête. L'enquête ne fait jamais monter la jauge.
 - Arrêté sans dossier : choix de la V3, avocat ou peine. Arrêté avec un dossier : procès à la place, jamais les deux. Le jugement ferme ensemble tous les dossiers jugés, qui ne reviennent jamais.
-- Aucune condamnation ne prend plus de 20 % de la fortune totale (`economy.fortuneOf` : argent propre, sale, sur lui, et prix payé des biens).
+- Aucune amende ne porte la perte au-delà de 20 % de la fortune totale ; l'argent sale porté, lui, est toujours saisi en entier (voir « Téléphone, vague 4 ») (`economy.fortuneOf` : argent propre, sale, sur lui, et prix payé des biens).
 
 ### Prestige
 - **Gardé :** 2 hommes avec leur niveau, 1 objet, les points de réputation, les améliorations achetées, le nombre de villes quittées.
@@ -354,3 +354,16 @@ Règle : si personne ne t'a vu commettre un crime, la police ne sait pas que c'e
 - **Piège** : il s'annonce maintenant à l'écran. Celui de la police donne 32 de recherche au lieu du minimum : avant, elle retombait à zéro avant l'arrivée de la patrouille.
 - **À terre**, le joueur voit encore autour de lui : les policiers ne disparaissent plus de l'écran.
 - La liste complète des défauts connus est dans `docs/BUGS.md`.
+- **Arrestation avec procès** (remplace la limite à la saisie) : l'argent sale porté est perdu en entier, comme sans procès. La règle des 20 % ne borne plus que l'amende : la saisie y compte, et si elle suffit, l'amende est nulle.
+
+## Avant la passe de réparation (25 décembre 2026)
+Baptiste a listé 18 sujets « à ne pas réparer » (partie D de sa liste). Sept avaient déjà changé juste avant. Sa décision : **on les garde**.
+- Le bouclier se trouve, rarement, dans le butin du Port et du Centre.
+- Le repérage dit quand une maison est souvent vide.
+- Photographier la cible d'un contrat donne ses heures et ses gardes.
+- Menacer un rival le fait reculer 5 minutes si le clan tient plus de rues que lui.
+- La vente en ligne paie 15 % de plus.
+- Marco garde le volant 10 minutes.
+- La saisie d'argent arrive à qui dépasse longtemps la limite de blanchiment.
+
+À remettre comme Baptiste l'a écrit pendant les réparations : le grand sac n'a aucun effet, on retire la phrase (C3) ; une escorte accepte les rues de gang avec leur difficulté, seules les rues verrouillées sont exclues (B16).

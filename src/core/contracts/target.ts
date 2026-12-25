@@ -7,8 +7,9 @@ import { distance, isActive, isChiefDown, rectCenter, streetAt, unitById } from 
 import { TARGET_FACTS, type Contract, type MissionState, type SimContext, type Unit, type Vec2 } from '../types';
 import { lineOfSight, roomFor, spawnEnemy } from '../world';
 import { end } from './board';
+import { MORE } from './config';
 import {
-  MORE, PERIOD, chief, dismiss, guardUnits, guardsWanted, hiddenNear, isHidden, num, placeOf, post, slotNow, stay, targetUnit, wayOf,
+  PERIOD, chief, dismiss, guardUnits, guardsWanted, hiddenNear, isHidden, num, placeOf, post, slotNow, stay, targetUnit, wayOf,
 } from './common';
 import { fight } from './fight';
 import { mourn } from './vengeance';

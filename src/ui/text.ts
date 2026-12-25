@@ -1,7 +1,8 @@
 /** Textes et formats français. */
 import { dirtyOf } from '../core/economy';
 import { content } from '../core/query';
-import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GEAR, HIDEOUT, MILESTONES, NAV, REMOTE, SHOPS, STREETS, WEAPONS, type SquadData } from '../data';
+import type { Foes, HomeFacts } from '../core/world';
+import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GANGS, GEAR, HIDEOUT, MILESTONES, NAV, REMOTE, SHOPS, STREETS, WEAPONS, type SquadData } from '../data';
 import {
   MILESTONE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId, type ProtectionId,
   type FenceId, type GoodFamily, type HomeLevel, type MapDef, type MissionKind, type MissionOutcome, type MissionStage, type NoticeCause, type RejectReason,
@@ -96,7 +97,7 @@ const UNLOCK_NAMES: Partial<Record<UnlockId, string>> = {
   recrutement: 'Recrutement', prise_rue: 'Prise de rue', pot_de_vin: 'Pots-de-vin', relance_bonus: 'Relance des bonus',
   missions_equipe: 'Missions d\'équipe', blanchiment: 'Blanchiment', avocat: 'Avocat', immobilier: 'Immobilier',
   concessionnaire: 'Concessionnaire', galeriste: 'La Galeriste', villas: 'Villas',
-  contact_police: 'Contact au commissariat', agence: 'Agence immobilière', tenor: 'Ténor du barreau',
+  contact_police: 'Contact au commissariat (dossiers connus deux fois plus tôt)', agence: 'Agence immobilière', tenor: 'Ténor du barreau',
 };
 export function unlockName(id: UnlockId): string {
   if (id in STREETS) return STREETS[id as keyof typeof STREETS].name;
@@ -203,6 +204,9 @@ export function squadText(squad: SquadData): string {
     .join(', ');
 }
 export const squadSize = (squad: SquadData): number => Object.values(squad).reduce((a, b) => a + (b ?? 0), 0);
+/** Le détail si on le connaît, sinon le nombre et le gang : la rue vient de changer de mains. */
+export const foesText = ({ squad, count, gang }: Foes): string => (squad ? squadText(squad) || 'personne'
+  : `${count} homme${count > 1 ? 's' : ''} ${GANGS[gang].name.replace(/^Les /, 'des ').replace(/^La /, 'de la ')}`);
 
 // --- Objets ------------------------------------------------------------------
 
@@ -273,4 +277,10 @@ export function itemStats(item: Item): StatLine[] {
     line(id, MOD_NAMES[id], v, signed(v, FLAT.has(id) ? int(Math.round(Math.abs(v))) : pct(Math.abs(v))), LESS_IS_BETTER.has(id));
   }
   return lines;
+}
+/** « souvent vide de 9 h à 18 h ». `empty` : `homeFacts().empty`. */
+export function emptyText(empty: HomeFacts['empty']): string {
+  if (!empty) return '';
+  if (empty === 'jamais') return 'rarement vide';
+  return empty.from === empty.to ? 'toujours vide' : `souvent vide de ${empty.from} h à ${empty.to} h`;
 }

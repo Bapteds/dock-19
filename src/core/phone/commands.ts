@@ -22,6 +22,11 @@ import { deviceOf } from './read';
 import { cancelTrip } from './trips';
 import { answerVictim, checkTake, checkThrowVictim, takeVictim, throwVictim } from './victim';
 
+/** Messagerie des contrats : `phone_read` d'une offre, `offre:<id>` au lieu d'un contact, l'efface du téléphone. Elle reste dans Affaires. */
+const OFFER = 'offre:';
+const offerRead = (state: GameState, id: string): number | null => (id.startsWith(OFFER) ? state.contracts.list.find((c) => `${OFFER}${c.id}` === id && c.status === 'propose')?.id ?? null : null);
+export const isOfferGone = ({ phone }: GameState, contractId: number): boolean => phone.memo[`${OFFER}${contractId}`] === true;
+
 /** Le choix ou la réponse rapide que désigne cette commande. */
 export function choiceOf({ phone }: GameState, c: PhoneCommand): CallChoice | null {
   if (c.type === 'phone_choice') return phone.call?.stage === 'parle' ? phone.call.choices.find((o) => o.id === c.choiceId) ?? null : null;
@@ -58,7 +63,7 @@ export function checkPhoneCommand(state: GameState, c: PhoneCommand): RejectReas
     case 'phone_hang_up': return phone.call ? null : 'introuvable';
     case 'phone_choice': return checkChoice(state, phone.call?.contactId, choiceOf(state, c));
     case 'phone_reply': return checkLine(state) ?? checkChoice(state, c.contactId, choiceOf(state, c));
-    case 'phone_read': return contactById(state, c.contactId) ? null : 'introuvable';
+    case 'phone_read': return offerRead(state, c.contactId) !== null || contactById(state, c.contactId) ? null : 'introuvable';
     case 'phone_erase': {
       const { what } = c;
       if (what.type === 'photo') return phone.photos.some((p) => p.id === what.photoId) ? null : 'introuvable';
@@ -128,10 +133,17 @@ export function applyPhoneCommand(ctx: SimContext, c: PhoneCommand): RejectReaso
     case 'phone_reply':
       sendReply(ctx, c.contactId, phone.messages[c.contactId].find((m) => m.id === c.messageId)!, choiceOf(state, c)!);
       return null;
-    case 'phone_read':
+    case 'phone_read': {
+      const offer = offerRead(state, c.contactId);
+      if (offer !== null) {
+        for (const key in phone.memo) if (key.startsWith(OFFER) && !state.contracts.list.some((x) => key === `${OFFER}${x.id}`)) delete phone.memo[key];
+        phone.memo[`${OFFER}${offer}`] = true;
+        return null;
+      }
       for (const m of phone.messages[c.contactId] ?? []) m.read = true;
       for (const e of phone.log) if (e.contactId === c.contactId) e.seen = true;
       return null;
+    }
     case 'phone_erase': {
       const { what } = c;
       if (what.type === 'photo') phone.photos = phone.photos.filter((p) => p.id !== what.photoId);

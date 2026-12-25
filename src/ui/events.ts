@@ -1,11 +1,12 @@
 /** Ce que le joueur doit apprendre des événements de la partie : annonces, messages, répliques. */
 import type { BarkId, GameEvent, GameState, HomeFact, LootDrop } from '../core/types';
 import { isChiefDown, manById, unitById } from '../core/query';
+import { watchedFoes } from '../core/combat/remote';
 import { homeFacts } from '../core/world';
 import { PLAYER_ID } from '../core/types';
 import { alertCause, isAttacked, isOvert, isWarning, noteFall, townAlert } from './blame';
 import { hero, spotted } from './direct';
-import { firstJob } from './places';
+import { adviceLine, countdown } from './places';
 import { propertyName } from './estate';
 import { cameFrom, openHospital, openSentence } from './hospital';
 import { BUSINESS, CITY, DISTRICTS, FINANCE, GANGS, GOODS, LOOT, MEN, MILESTONES, MISSIONS, NPC, SHOPS, STREETS, VEHICLES } from '../data';
@@ -13,7 +14,7 @@ import type { Overlay } from './overlay';
 import { guardClicks } from './input';
 import { store } from './store';
 import { selectAll, selected } from './orders';
-import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, int, itemData, missionTitle, money, pct, targetName, unlockName } from './text';
+import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, emptyText, foesText, int, itemData, missionTitle, money, pct, targetName, unlockName } from './text';
 import { discovered, placeWorth, refresh, rewarm } from './map';
 import { PHONE_OPEN, V4_OPEN, civicOf } from '../core/query';
 import { handleV4 } from './events-v4';
@@ -32,6 +33,11 @@ const POLICE_TEXT: Record<number, string> = {
 };
 /** Secondes de jeu pendant lesquelles une deuxième arrivée du même camp ne s'annonce pas. */
 const ARRIVAL_GAP = 8;
+/** Des hommes de plus parce que l'équipe est nombreuse : `world` le note à l'instant où ils sortent. */
+function crowdNote({ mission }: GameState, faction: string): string {
+  const { nombre, nombre_a: at } = mission?.memo ?? {};
+  return faction === 'gang' && mission && typeof nombre === 'number' && mission.elapsed - Number(at) < 1 ? `, dont ${nombre} parce que vous êtes nombreux` : '';
+}
 let lastArrival = { faction: '', at: 0 };
 /** Sans l'argent, qui a sa propre couleur. */
 function lootText(loot: LootDrop): string {
@@ -44,7 +50,7 @@ function lootText(loot: LootDrop): string {
 const phrase = (cause: BarkId, unitId: number): string => NPC.barks[cause][unitId % NPC.barks[cause].length]!;
 const FACTS: Record<HomeFact, (s: GameState, homeId: string) => string> = {
   habitants: (s, id) => { const n = homeFacts(s, id)?.residents?.length ?? 0; return `Observée : ${n} habitant${n > 1 ? 's' : ''}`; },
-  horaires: (s, id) => { const n = homeFacts(s, id)?.present?.length ?? 0; return n ? `Observée : ${n} personne${n > 1 ? 's' : ''} dedans en ce moment` : 'Observée : personne dedans en ce moment'; },
+  horaires: (s, id) => { const f = homeFacts(s, id), n = f?.present?.length ?? 0; return `Observée : ${n ? `${n} personne${n > 1 ? 's' : ''} dedans` : 'personne dedans en ce moment'}, ${emptyText(f?.empty ?? 'jamais')}`; },
   alarme: (s, id) => (homeFacts(s, id)?.alarm ? 'Observée : il y a une alarme' : 'Observée : pas d\'alarme'),
   butin: (s, id) => { const l = homeFacts(s, id)?.loot; return l ? `Observée : ${money(l.value[0])} à ${money(l.value[1])}${l.safe ? ', et un coffre' : ''}` : 'Observée'; },
 };
@@ -87,7 +93,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         guardClicks();
         if (!hero(state)) selectAll();
         // Au tribunal ou en prison, il ne va pas où il veut.
-        if (!civicOf(state)) store.announce(missionTitle(e.kind, e.streetId), e.kind === 'sortie' ? (firstJob(state) ? 'La flèche mène à l\'épicerie, ton premier coup' : 'Va où tu veux') : MISSION_NAMES[e.kind], 'equipe', 2);
+        if (!civicOf(state)) store.announce(missionTitle(e.kind, e.streetId), e.kind === 'sortie' ? adviceLine(state) ?? 'Va où tu veux' : MISSION_NAMES[e.kind], 'equipe', 2);
         break;
       case 'action_started':
         store.announce(MISSION_NAMES[e.kind], ACTION_GAINS[e.kind] ?? missionTitle(e.kind, e.streetId), e.kind === 'defense' ? 'gang' : 'equipe', 2);
@@ -159,9 +165,9 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         // La montée de niveau vient de le dire : la flèche suffit.
         if (e.faction === 'police' && (state.mission?.sortie || events.some((x) => x.type === 'police_level_changed'))) break;
         // Garnison et renforts entrent parfois à deux secondes d'écart : une annonce, chaque entrée garde sa flèche.
-        if (e.faction === lastArrival.faction && state.time.now >= lastArrival.at && state.time.now - lastArrival.at < ARRIVAL_GAP) break;
+        if (e.faction === lastArrival.faction && state.time.now >= lastArrival.at && state.time.now - lastArrival.at < ARRIVAL_GAP && !crowdNote(state, e.faction)) break;
         lastArrival = { faction: e.faction, at: state.time.now };
-        store.announce(e.faction === 'police' ? 'La police est là' : 'Renforts ennemis', `${e.count} homme${e.count > 1 ? 's' : ''}`, e.faction, 1);
+        store.announce(e.faction === 'police' ? 'La police est là' : 'Renforts ennemis', `${e.count} homme${e.count > 1 ? 's' : ''}${crowdNote(state, e.faction)}`, e.faction, 1);
         break;
       case 'gang_broken':
         store.announce('Le gang craque', 'Les survivants s\'enfuient', 'equipe');
@@ -246,6 +252,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'street_event_started': store.toast(`${CITY.events.types[e.kind].name}, ${STREETS[e.streetId].name}`); break;
       case 'street_event_ended':
         if (e.success) store.toast(`${CITY.events.types[e.kind].name} : c'est réglé`, 'bon');
+        else if (state.city.events.find((x) => x.id === e.eventId)?.memo.perdue === true) store.toast(`${CITY.events.types[e.kind].name} : la police a perdu, c'est raté`, 'mauvais');
         break;
       case 'clash_started': store.toast(`Guerre : ${GANGS[e.attacker].name} contre ${GANGS[e.defender].name.toLowerCase()}, ${STREETS[e.streetId].name}`); break;
       case 'clash_ended': store.toast(`${STREETS[e.streetId].name} : ${GANGS[e.winner].name.toLowerCase()} l'emportent`.replace(/la famille l'emportent/, 'la Famille l\'emporte')); break;
@@ -266,9 +273,12 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'district_controlled': store.announce(`${DISTRICTS[e.districtId].name} est à nous`, 'Quartier contrôlé : plus d\'argent, moins d\'attaques', 'equipe', 3); break;
       case 'district_lost': store.toast(`${DISTRICTS[e.districtId].name} n'est plus sous contrôle`, 'mauvais'); break;
       case 'relay_opened': store.toast(`Relais ouvert, ${STREETS[e.streetId].name} : tu peux y rentrer et en repartir`, 'bon'); break;
-      case 'alarm_started':
-        store.announce('L\'alarme est partie', `Police dans ${Math.round(e.duration)} secondes : prends ce que tu peux`, 'police', 3);
+      case 'alarm_started': {
+        // Le même compte que celui de l'écran : la sonnerie, puis la route. Rien à compter si la police est déjà après lui.
+        const alarm = state.mission && countdown(state.mission);
+        store.announce('L\'alarme est partie', alarm ? `Police dans ${Math.round(alarm.left)} secondes : prends ce que tu peux` : 'Prends ce que tu peux et file', 'police', 3);
         break;
+      }
       case 'vehicle_boarded':
         if (mine(e.unitId) && e.stolen && e.seat === 0) {
           // Chassé de sa voiture, le conducteur a vu. Sans témoin connu, on ne promet rien.
@@ -297,6 +307,11 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'home_left': if (e.taken >= 1) store.toast(`Tu ressors avec ${money(e.taken)} de butin`, 'sale'); break;
       // --- Gens ---
       case 'mind_changed':
+        // Pas encore d'unité : quelqu'un que le bruit de l'entrée vient de réveiller, derrière la porte.
+        if (e.unitId < PLAYER_ID && e.cause) {
+          overlay.say(phrase(e.cause, -e.unitId), null, e.pos, 'mauvais');
+          store.toast('On t\'a entendu : quelqu\'un bouge à l\'intérieur', 'mauvais');
+        }
         if (e.mode !== 'calme' && e.cause && unitById(state, e.unitId)?.visible) overlay.bark(phrase(e.cause, e.unitId), e.unitId, e.pos, e.mode === 'alerte');
         break;
       case 'call_started': {
@@ -320,10 +335,13 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'team_sent': store.toast(`${REMOTE_NAMES[e.kind]} : ils sont partis`); break;
       case 'team_alert': store.sound('refus'); break;
       case 'team_live': if (e.live) store.announce('Tu as rejoint tes hommes', '', 'equipe', 2); break;
-      case 'team_done':
+      case 'team_done': {
+        const seen = e.kind === 'surveiller' && e.outcome === 'reussite' ? state.remote.history.filter((h) => h.kind === 'surveiller').at(-1)?.target : null;
+        if (seen?.type === 'rue') { const foes = watchedFoes(state, seen.streetId); store.toast(`${STREETS[seen.streetId].name} : ${foes ? `en face, ${foesText(foes)}` : 'personne du gang'}`, 'bon'); break; }
         store.toast(`${REMOTE_NAMES[e.kind]} : ${e.outcome === 'reussite' ? `c'est réussi${e.money >= 1 ? `, +${money(e.money)} d'argent sale` : ''}` : e.outcome === 'echec' ? 'c\'est raté' : 'ils sont rentrés'}${e.lost.length ? `. Perdu : ${e.lost.join(', ')}` : ''}`,
           e.outcome === 'echec' || e.lost.length ? 'mauvais' : e.outcome === 'reussite' ? (e.money >= 1 ? 'sale' : 'bon') : 'info', 'sale');
         break;
+      }
       // --- Argent ---
       case 'dirty_changed':
         // À l'hôpital, ce sont ses poches qu'on a vidées : l'écran du réveil le dit déjà.
@@ -335,7 +353,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'suspicion_changed':
         if (e.stage !== stage && stage !== null && RANKS[e.stage] > RANKS[stage]) {
           const name = e.targetId && (e.targetId in BUSINESS.types ? BUSINESS.types[e.targetId as keyof typeof BUSINESS.types].name : propertyName(e.targetId));
-          store.announce(TAX[e.stage], e.stage === 'controle' ? `Amende de ${pct(FINANCE.suspicion.fine)} si le soupçon ne retombe pas` : name || '', 'accent', 3);
+          store.announce(TAX[e.stage], e.stage === 'controle' ? `Amende de ${pct(FINANCE.suspicion.fine)} si le soupçon ne retombe pas` : `${name || 'Un bien'} : repasse sous tes limites sûres, ou prends un avocat`, 'accent', 3);
         }
         stage = e.stage;
         break;

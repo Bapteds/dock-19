@@ -1,17 +1,19 @@
 /**
  * L'intérieur en cours : entrée, serrure, fouille, alarme, fermeture. Seul fichier à écrire dans `homes.active`.
  *
- * `active.memo` : `alarme_a` (l'alarme sonne à cet instant), `coffre` (l'habitant a ouvert le coffre), `bruit_a` (prochain
+ * `active.memo` : `alarme_a` (l'alarme sonne à cet instant), `coffre` (l'habitant a ouvert ce coffre : le dernier donné ou
+ * fouillé), `coffre_<meuble>` (coffre ouvert par l'habitant), `bruit_a` (prochain
  * bruit de la tâche), `ferme_a` (la maison se referme sur les intrus), `entree` (façon de la tâche d'entrée),
- * `par_fenetre` (le personnage est sorti par la fenêtre), `saut_<id>` (début du passage d'un homme par la fenêtre).
+ * `claque` (la serrure vient de claquer sous la main de cette unité), `par_fenetre` (le personnage est sorti par la fenêtre), `saut_<id>` (début du passage d'un homme par la fenêtre).
  * `src/audio` et `src/render` lisent `alarme_a`, `coffre` et `entree` : ne pas les renommer.
  * Tâche `entree` quand `enteredBy` est déjà posé : il ressort par la fenêtre.
  * Tâche `fouille` d'index `ALARM_BOX` : boîtier de l'alarme, à côté de la porte.
  */
 import { GOODS, HOMES, NPC } from '../../../data';
 import { addDirty } from '../../economy';
+import { gainXp } from '../../economy/men';
 import { populateHome } from '../../npc';
-import { cellCenter, distance, inRect, isActive, newId, rectCenter, rectDistance, unitById } from '../../query';
+import { cellCenter, distance, inRect, isActive, manById, newId, rectCenter, rectDistance, unitById } from '../../query';
 import { hasSupply } from '../../player/bag';
 import { playerUnit } from '../../player/move';
 import type {
@@ -28,8 +30,9 @@ import { layoutOf } from './interior';
 export const ALARM_BOX = -1;
 
 // Réglages techniques.
-/** Secondes entre deux bruits d'une même tâche. */
-const NOISE_EVERY = 2.5;
+/** Secondes entre deux bruits d'une même tâche, et entre deux coups sur une porte ou une fenêtre : le rythme qu'on entend. */
+const NOISE_EVERY = 2.5, KNOCK_EVERY = 1.2;
+const rhythm = (kind: 'entree' | 'fouille'): number => (kind === 'entree' ? KNOCK_EVERY : NOISE_EVERY);
 /** Tant que quelqu'un de l'équipe est à moins de ça d'une ouverture, la maison reste ouverte. */
 const DOORSTEP = 3;
 /** Un policier ou un homme du gang encore dedans a ce délai pour ressortir. */
@@ -97,7 +100,7 @@ function setTask(
   ctx: SimContext, active: ActiveHome, kind: 'entree' | 'fouille', index: number, unit: Unit, duration: number, progress: number,
 ): void {
   active.task = { kind, index, unitId: unit.id, progress, duration };
-  active.memo.bruit_a = ctx.state.time.now + NOISE_EVERY;
+  active.memo.bruit_a = ctx.state.time.now + rhythm(kind);
 }
 
 /** Un appui dans l'épreuve. La zone change de place à chaque réussite. */
@@ -109,12 +112,14 @@ export function tryLock(ctx: SimContext, active: ActiveHome, home: HomeDef, unit
   ctx.emit({ type: 'lock_result', hit, hits: lock.hits, needed: lock.needed, open });
   if (open) {
     active.lock = null;
+    learn(ctx, unit, HOMES.xp.lock);
     openHome(ctx, active, home, 'crochetage', unit);
   } else if (hit) lock.center = newCenter(ctx, lock.width);
   else if (lock.misses > lock.maxMisses) {
-    // Raté : la serrure claque. On peut recommencer, mais on a pu l'entendre.
+    // Raté : la serrure claque, aussi fort qu'une porte qu'on force. On peut recommencer, mais on a pu l'entendre.
+    // Le bruit part au pas suivant : ce qu'émet une commande n'arrive jamais aux oreilles des habitants.
     active.lock = null;
-    makeNoise(ctx, home.doorOutside, HOMES.entry.fenetre.noise, unit.id, 'outil');
+    active.memo.claque = unit.id;
   } else makeNoise(ctx, home.doorOutside, HOMES.entry.crochetage.noise, unit.id, 'outil');
 }
 
@@ -173,13 +178,21 @@ function stepWindowFollowers(ctx: SimContext, mission: MissionState, active: Act
 // Fouille
 // ---------------------------------------------------------------------------
 
-/** Perceuse, sauf si l'habitant a ouvert le coffre lui-même. */
-const drills = (active: ActiveHome, f: Furniture): boolean => f.loot === 'coffre' && active.memo.coffre !== true;
+/** Perceuse, sauf si l'habitant a ouvert ce coffre-là lui-même. */
+export const needsDrill = (active: ActiveHome, f: Furniture): boolean => f.loot === 'coffre' && active.memo[`coffre_${f.index}`] !== true;
+
+/** L'effraction s'apprend en la pratiquant. */
+function learn(ctx: SimContext, unit: Unit | null, xp: number): void {
+  const man = unit && manById(ctx.state, unit.manId);
+  if (man) gainXp(ctx, man, 'effraction', xp);
+}
 
 export function startSearch(ctx: SimContext, active: ActiveHome, f: Furniture, unit: Unit): void {
   let search = active.searches.find((s) => s.index === f.index);
   if (!search) active.searches.push((search = { index: f.index, progress: 0, opened: false, goods: [] }));
-  const base = drills(active, f) ? HOMES.search.drillTime : HOMES.lootTables[f.loot!].time;
+  // Le rendu et le son lisent `coffre` pour montrer la perceuse.
+  if (f.loot === 'coffre') active.memo.coffre = !needsDrill(active, f);
+  const base = needsDrill(active, f) ? HOMES.search.drillTime : HOMES.lootTables[f.loot!].time;
   setTask(ctx, active, 'fouille', f.index, unit, timeOf(unit, base, f.loot === 'coffre' ? 'effraction' : 'debrouille'), search.progress);
 }
 export function startCut(ctx: SimContext, active: ActiveHome, unit: Unit): void {
@@ -231,9 +244,9 @@ function stepTask(ctx: SimContext, active: ActiveHome, home: HomeDef, reach: num
   if (furniture) active.searches.find((s) => s.index === task.index)!.progress = task.progress;
   if (task.progress < 1 - 1e-9) {
     if (state.time.now < Number(memo.bruit_a)) return;
-    memo.bruit_a = state.time.now + NOISE_EVERY;
+    memo.bruit_a = state.time.now + rhythm(task.kind);
     if (task.kind === 'entree') makeNoise(ctx, at, HOMES.entry[way].noise, unit.id, way === 'fenetre' ? 'fenetre' : 'porte');
-    else if (furniture && drills(active, furniture)) makeNoise(ctx, at, HOMES.search.drillNoise, unit.id, 'outil', active.radio);
+    else if (furniture && needsDrill(active, furniture)) makeNoise(ctx, at, HOMES.search.drillNoise, unit.id, 'outil', active.radio);
     else makeNoise(ctx, at, HOMES.search.noise, unit.id, 'fouille', active.radio);
     return;
   }
@@ -243,7 +256,10 @@ function stepTask(ctx: SimContext, active: ActiveHome, home: HomeDef, reach: num
     noteEntry(ctx, home.id, 'fenetre');
     climbOut(ctx, home, unit);
   } else if (task.kind === 'entree') openHome(ctx, active, home, way, unit);
-  else if (furniture) openFurniture(ctx, active, home, furniture);
+  else if (furniture) {
+    openFurniture(ctx, active, home, furniture);
+    learn(ctx, unit, HOMES.xp.furniture);
+  }
   else if (active.alarm === 'armee') {
     active.alarm = 'coupee';
     delete memo.alarme_a;
@@ -284,7 +300,11 @@ function readCalls(ctx: SimContext, mission: MissionState, events: readonly Game
   const { active } = ctx.state.homes, home = active && homeDef(active.homeId);
   for (const e of events) {
     if (e.type === 'demand_met') {
-      if (active && home && e.what === 'coffre' && inRect(e.pos, shell(home))) active.memo.coffre = true;
+      if (!active || !home || e.what !== 'coffre' || !inRect(e.pos, shell(home))) continue;
+      // Il est devant celui qu'il vient d'ouvrir : les autres restent fermés.
+      const gap = (f: Furniture) => rectDistance(e.pos, f.rect);
+      const [safe] = layoutOf(home).furniture.filter((f) => needsDrill(active, f)).sort((a, b) => gap(a) - gap(b));
+      if (safe) active.memo[`coffre_${safe.index}`] = active.memo.coffre = true;
     } else if (e.type === 'call_stopped' && e.done) {
       if (mission.memo[`appel_${e.unitId}`] === true) continue;
       mission.memo[`appel_${e.unitId}`] = true;
@@ -324,7 +344,12 @@ function closeHome(ctx: SimContext, mission: MissionState | null, active: Active
     u.life = 'parti';
     ctx.emit({ type: 'unit_left', unitId: u.id, faction: u.faction, pos: { ...u.pos } });
   }
-  if (active.searches.some((s) => s.opened)) markRobbed(ctx, home.id);
+  if (active.searches.some((s) => s.opened)) {
+    markRobbed(ctx, home.id);
+    // Il faut en ressortir debout pour en tirer une leçon.
+    const boss = mission && playerUnit(state);
+    if (boss && isActive(boss)) learn(ctx, boss, HOMES.xp.home);
+  }
   // Pour les statistiques : ni alarme, ni appel. `active` n'existe plus quand `economy` lit l'événement.
   if (mission) mission.memo.vol_discret = active.alarm !== 'sonne' && active.policeAt === null;
   ctx.emit({ type: 'home_left', homeId: home.id, taken: active.taken });
@@ -343,6 +368,10 @@ export function stepActive(ctx: SimContext, mission: MissionState, reach: number
   const { active } = homes, home = active && homeDef(active.homeId);
   if (!active) return;
   if (!home) { homes.active = null; return; }
+  if (typeof active.memo.claque === 'number') {
+    makeNoise(ctx, home.doorOutside, HOMES.entry.force.noise, active.memo.claque, 'outil');
+    delete active.memo.claque;
+  }
   stepTask(ctx, active, home, reach);
   const unit = playerUnit(ctx.state);
   if (active.lock && (!unit || !isActive(unit) || distance(unit.pos, home.doorOutside) > reach)) active.lock = null;

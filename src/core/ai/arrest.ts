@@ -47,7 +47,8 @@ export function bossOfTeam(m: MissionState): Unit | null {
   const u = m.units.find((o) => o.manId === PLAYER_ID);
   return u && (u.life === 'actif' || u.life === 'a_terre') ? u : null;
 }
-const shotAt = (u: Unit): number => (typeof u.memo.shotAt === 'number' && u.memo.shotAt >= 0 ? u.memo.shotAt : -Infinity);
+/** Son dernier tir ou son dernier coup. */
+export const shotAt = (u: Unit): number => (typeof u.memo.shotAt === 'number' && u.memo.shotAt >= 0 ? u.memo.shotAt : -Infinity);
 
 /** À terre, rendu, ou les mains vides et tranquille. Une voiture lancée est une arme. */
 export function yielding(state: GameState, boss: Unit): boolean {

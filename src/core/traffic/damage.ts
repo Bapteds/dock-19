@@ -1,6 +1,6 @@
 /** Chocs, balles, feu, explosion, personnes renversées. */
 import { TRAFFIC } from '../../data';
-import { giveOrder, hurt, shove } from '../combat';
+import { fellingDamage, giveOrder, hurt, shove } from '../combat';
 import { promote, walkersNear } from '../crowd';
 import { cellCenter, clamp, distance, isActive, toCell } from '../query';
 import type { EntityId, Faction, SimContext, Unit, Vec2, Vehicle } from '../types';
@@ -169,7 +169,7 @@ export function runOver(ctx: SimContext, v: Vehicle): void {
     ctx.emit({ type: 'unit_run_over', unitId: u.id, vehicleId: v.id, driverId: driver?.id ?? null, pos: { ...u.pos }, speed });
     if (driver?.faction === 'equipe' && !isBought(v)) { v.wanted = true; v.disguised = false; }
     const damage = speed * R.damagePerSpeed;
-    hurt(ctx, u, speed >= R.downSpeed ? Math.max(damage, u.hp) : damage, driver?.id ?? null, 'jambe', wheelSide(ctx, v));
+    hurt(ctx, u, speed >= R.downSpeed ? Math.max(damage, fellingDamage(u)) : damage, driver?.id ?? null, 'jambe', wheelSide(ctx, v));
     v.speed *= 0.92;
   }
 }

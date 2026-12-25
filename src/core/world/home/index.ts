@@ -13,7 +13,7 @@ import type {
 import { CITY } from '../city';
 import { isTargeted } from '../remote';
 import {
-  alarmBox, canReach, canReachWindow, homeDef, inView, isInside, leaveHome, noteTaken, shell, startCut, startEntry, startSearch, startWindowExit,
+  alarmBox, canReach, canReachWindow, homeDef, inView, isInside, leaveHome, needsDrill, noteTaken, shell, startCut, startEntry, startSearch, startWindowExit,
   stepActive, stepScouting, tryLock, windowSill,
 } from './active';
 import { stepDoors } from './doors';
@@ -149,7 +149,7 @@ export function checkHomeCommand(state: GameState, c: HomeCommand): RejectReason
         return bagRoom(state) < GOODS[good.kind].size ? 'sac_plein' : null;
       }
       if (search?.opened || busy(active)) return 'deja_fait';
-      return f.loot === 'coffre' && active!.memo.coffre !== true && !hasSupply(state, 'perceuse') ? 'outil_manquant' : null;
+      return needsDrill(active!, f) && !hasSupply(state, 'perceuse') ? 'outil_manquant' : null;
     }
   }
 }
@@ -188,6 +188,10 @@ const FURNITURE: Record<FurnitureLoot, string> = {
   cuisine: 'Fouiller les placards', vitrine: 'Vider la vitrine', caisse: 'Vider la caisse', coffre: 'Ouvrir le coffre',
 };
 
+/** Boutique ouverte : ce qui ferait de lui autre chose qu'un client se dit avant de pousser la porte. */
+const welcome = (state: GameState, unit: Unit): string =>
+  (unit.weapon.id !== 'poings' ? 'Entrer arme en main' : state.player.masked ? 'Entrer cagoulé' : 'Entrer');
+
 export function homeInteractions(state: GameState): Interaction[] {
   const unit = playerUnit(state), { active, scoutingId, list } = state.homes;
   if (!state.mission?.sortie?.player || state.mission.sortie.civic || state.mission.outcome || !unit || !isActive(unit)) return [];
@@ -225,7 +229,7 @@ export function homeInteractions(state: GameState): Interaction[] {
     if (unit.vehicleId === null && !isOwned(state, home.id)) {
       if (distance(unit.pos, home.doorOutside) <= REACH) {
         if (isOpenShop(state, home) || state.player.keys.includes(home.id)) {
-          add(`maison:${home.id}:cle`, isOpenShop(state, home) ? 'Entrer' : 'Ouvrir avec la clé', home.doorOutside, { type: 'enter_home', homeId: home.id, way: 'cle' });
+          add(`maison:${home.id}:cle`, isOpenShop(state, home) ? welcome(state, unit) : 'Ouvrir avec la clé', home.doorOutside, { type: 'enter_home', homeId: home.id, way: 'cle' });
         } else {
           add(`maison:${home.id}:crochetage`, 'Crocheter la serrure', home.doorOutside, { type: 'enter_home', homeId: home.id, way: 'crochetage' });
           add(`maison:${home.id}:force`, 'Forcer la porte', home.doorOutside, { type: 'enter_home', homeId: home.id, way: 'force' });

@@ -375,10 +375,11 @@ Un meurtre dans la rue, corps laissé, 40 essais par cas, suivis 45 min. La part
 |---|---|---|
 | Propre : personne autour, arme jetée | 1 sur 34 | 1 sur 34 |
 | Personne autour, arme gardée | 0 sur 34 | 3 sur 34 |
-| Négligé : devant des passants, arme gardée | 7 sur 40 (17 %) | **21 sur 40 (52 %)** |
+| Négligé : devant des passants, arme gardée | 7 sur 40 (17 %) | **26 sur 36 (72 %)** |
 | dont quelqu'un a vu et parlé | 7 sur 19 | **19 sur 19** |
 | dont personne n'a parlé | 0 sur 21 | 2 sur 21 |
 
+- Ligne « Négligé » remesurée le 25 décembre 2026, après les corrections des enquêtes : 72 %, contre 52 % (21 sur 40) à la première mesure. Les deux lignes « dont » datent de cette première mesure.
 - 6 essais sur 40 sans passants n'ont donné aucun dossier : ils ne comptent pas.
 - Mandat vers 8 min en médiane : le joueur a le temps d'agir. Arme jetée malgré les témoins : 5 mandats sur 24 (graines de réglage).
 - Intimider, payer et jeter l'arme retirent 35 au lieu de 30, pour effacer toujours l'indice entier.

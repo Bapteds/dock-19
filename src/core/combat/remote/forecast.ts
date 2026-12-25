@@ -7,8 +7,9 @@ import {
   type EntityId, type Forecast, type GameState, type HeldWeaponId, type RejectReason, type RemoteKind, type RemotePlan,
   type RemoteTarget, type StreetId, type UnitStats, type Vec2,
 } from '../../types';
-import { getMap, remotePlace } from '../../world';
+import { getMap, remotePlace, streetFoes, type Foes } from '../../world';
 import { isOwned } from '../../world/home/facts';
+import { teamDues } from '../../world/racket';
 import { openBases } from '../../world/turf';
 import { BURST_PAUSE } from '../attack';
 
@@ -51,9 +52,14 @@ function checkTarget(state: GameState, { kind, target }: RemotePlan): RejectReas
       // Un assaut annoncé se défend toujours.
       if (attack?.warned) return null;
     }
+    // Une escorte passe par une rue du clan : ailleurs, le convoi n'arriverait pas.
+    if (kind === 'escorter' && owner !== 'joueur') return state.unlocks.includes(target.streetId) ? 'rue_non_tenue' : 'verrouille';
     return recent && kind !== 'surveiller' ? 'deja_fait' : null;
   }
-  if (kind === 'surveiller') return null;
+  if (kind === 'surveiller' && target.type === 'maison') {
+    if (isOwned(state, target.homeId)) return 'bien_occupe';
+    return state.homes.list[target.homeId]?.scouted >= 1 ? 'deja_connu' : null;
+  }
   if (recent) return 'deja_fait';
   if (isSpent(state, target)) return 'deja_fait';
   if (target.type === 'commerce') return null;
@@ -69,6 +75,8 @@ export function isSpent(state: GameState, target: RemoteTarget): boolean {
 
 export function checkPlan(state: GameState, plan: RemotePlan): RejectReason | null {
   const { manIds, kind, stance } = plan;
+  // Même verrou partout : la carte, le téléphone et ceux qui appellent.
+  if (!state.unlocks.includes('missions_equipe')) return 'verrouille';
   if (!REMOTE_KINDS.includes(kind) || !REMOTE.stances[stance]) return 'introuvable';
   const reason = checkTarget(state, plan);
   if (reason) return reason;
@@ -77,6 +85,13 @@ export function checkPlan(state: GameState, plan: RemotePlan): RejectReason | nu
   if (manIds.some((id) => !state.men.some((m) => m.id === id))) return 'introuvable';
   if (manIds.some((id) => !isManAvailable(state, id) || state.mission?.units.some((u) => u.manId === id))) return 'homme_indisponible';
   return state.remote.missions.filter((m) => m.memo.fini !== true).length >= REMOTE.max ? 'trop_de_missions' : null;
+}
+
+/** Ceux d'en face, en ce moment, si une équipe a surveillé cette rue depuis moins d'un jour. Sinon null : on ne sait pas. */
+export function watchedFoes(state: GameState, streetId: StreetId): Foes | null {
+  const since = state.time.now - CLOCK.dayLength;
+  const seen = state.remote.history.some((h) => h.kind === 'surveiller' && h.outcome === 'reussite' && h.endedAt > since && h.target.type === 'rue' && h.target.streetId === streetId);
+  return seen && state.streets[streetId].owner === 'gang' ? streetFoes(state, streetId, 'ici') : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -120,7 +135,7 @@ export function gradeOf(state: GameState, target: RemoteTarget, streetId: Street
     return { power: level * (1 + REMOTE.difficultyPower * (state.homes.list[target.homeId]?.protection ?? 0)), money: level };
   }
   const grade = 1 + REMOTE.difficultyPower * (STREETS[streetId].difficulty - 1);
-  return { power: grade, money: target.type === 'commerce' ? (grade * state.shops[target.shopId].wealth) / 100 : grade };
+  return { power: grade, money: grade };
 }
 
 export function forecastOf(state: GameState, plan: RemotePlan): Forecast {
@@ -134,10 +149,12 @@ export function forecastOf(state: GameState, plan: RemotePlan): Forecast {
   const exposure = (2 * against) / (force + against);
   const cap = plan.manIds.length > 1 ? REMOTE.maxChance : 1 - chance;
   const injury = Math.min(cap, kind.injury * stance.injury * exposure);
+  const money = plan.target.type === 'commerce' ? teamDues(state, plan.target.shopId, plan.stance)
+    : [Math.round(kind.money[0] * stance.money * grade.money), Math.round(kind.money[1] * stance.money * grade.money)] as [number, number];
   return {
     chance,
     duration: 2 * travelTime(baseFor(state, site.pos), site.pos) + actionTime(plan),
-    money: [Math.round(kind.money[0] * stance.money * grade.money), Math.round(kind.money[1] * stance.money * grade.money)],
+    money,
     influence: kind.influence,
     injury, death: Math.min(injury, kind.death * stance.death * exposure),
     heat: kind.heat * stance.heat,

@@ -43,7 +43,7 @@
       "skill": "corps_a_corps",
       "duration": 120,
       "power": 3.5,
-      "money": [200, 350],
+      "money": [180, 250],
       "influence": 2,
       "heat": 5,
       "injury": 0.06,

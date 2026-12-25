@@ -12,7 +12,7 @@ import { itemData } from './text';
 export type PendingId = NonNullable<ViewState['pendingOrder']>;
 
 const mission = (): MissionState | null => store.api.getState()?.mission ?? null;
-/** Dans l'ordre des touches 1 à 6. Garde les absents pour que les numéros ne bougent pas. */
+/** Dans l'ordre des touches 1 à 9. Garde les absents pour que les numéros ne bougent pas. */
 export const team = (m: MissionState | null = mission()): Unit[] => m?.units.filter((u) => u.faction === 'equipe') ?? [];
 export const activeTeam = (): Unit[] => team().filter(isActive);
 /** Avec le personnage en ville, personne de choisi veut dire lui. */

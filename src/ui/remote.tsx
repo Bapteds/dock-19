@@ -5,9 +5,11 @@
 import { useEffect, useState } from 'preact/hooks';
 import { isManAvailable } from '../core/economy';
 import { forecast } from '../core/combat';
+import { watchedFoes } from '../core/combat/remote';
 import { distance, inRect, rectCenter } from '../core/query';
 import { checkCommand } from '../core/sim';
-import { homeFacts } from '../core/world';
+import { fairDues, homeFacts } from '../core/world';
+import { greedRisk } from '../core/world/racket';
 import { REMOTE_KINDS, type EntityId, type GameState, type RejectReason, type RemoteKind, type RemoteMission, type RemotePlan, type RemoteTarget, type Vec2 } from '../core/types';
 import { REMOTE, STREETS } from '../data';
 import { moveTo } from './cars';
@@ -17,10 +19,10 @@ import { Icon, type IconId } from './icons';
 import { toggleMap } from './input';
 import { Bar, Button, Ring, whyNot } from './parts';
 import { managementKey, store, useGame } from './store';
-import { REMOTE_NAMES, clock, money, pct, targetName, unlockHint } from './text';
+import { REMOTE_NAMES, clock, foesText, money, pct, targetName, unlockHint } from './text';
 
 export const REMOTE_ICONS: Record<RemoteKind, IconId> = { attaquer: 'tirer', defendre: 'couvrir', racketter: 'argent', cambrioler: 'coffre', escorter: 'volant', surveiller: 'recentrer' };
-const HOME_KINDS: ReadonlySet<RemoteKind> = new Set(['cambrioler']);
+const HOME_KINDS: ReadonlySet<RemoteKind> = new Set(['cambrioler', 'surveiller']);
 const PHASES: Record<RemoteMission['phase'], string> = { trajet: 'En route', action: 'Sur place', retour: 'Ils rentrent', rappel: 'Rappelés, ils rentrent' };
 /** Maisons montrées au plus : les mieux connues d'abord. */
 const MOST = 8;
@@ -54,12 +56,15 @@ export function pickTarget(s: GameState, p: Vec2): boolean {
 }
 
 /** Depuis la carte : une équipe pour cette cible, prête à composer dans l'onglet « L'équipe ». */
-export function prepareTeam(s: GameState, target: RemoteTarget): void {
-  const fits = REMOTE_KINDS.filter((k) => {
-    const u = REMOTE.kinds[k].unlock;
-    return (u === null || s.unlocks.includes(u)) && targets(s, k, target).some((x) => x.reason === null && key(x.target) === key(target));
-  });
-  const kind = fits[0] ?? draft.kind;
+const fitsFor = (s: GameState, target: RemoteTarget): RemoteKind[] => REMOTE_KINDS.filter((k) => {
+  const u = REMOTE.kinds[k].unlock;
+  return (u === null || s.unlocks.includes(u)) && targets(s, k, target).some((x) => x.reason === null && key(x.target) === key(target));
+});
+/** Une rue du gang ou une maison pas encore bien connue : des hommes peuvent aller voir. */
+export const canWatch = (s: GameState, target: RemoteTarget): boolean => s.unlocks.includes('missions_equipe') && target.type !== 'commerce'
+  && !(target.type === 'rue' && s.streets[target.streetId].owner === 'joueur') && targets(s, 'surveiller', target).some((x) => x.reason === null && key(x.target) === key(target));
+export function prepareTeam(s: GameState, target: RemoteTarget, want?: RemoteKind): void {
+  const fits = fitsFor(s, target), kind = want && fits.includes(want) ? want : fits[0] ?? draft.kind;
   if (!fits.length) store.toast('Tes hommes n\'ont rien à faire là pour l\'instant');
   draft = { ...draft, kind, target: fits.length ? target : null };
   store.set({ mapTab: 'equipe' });
@@ -114,17 +119,18 @@ function targets(s: GameState, kind: RemoteKind, first: RemoteTarget | null = dr
   const { map } = store.api;
   const man = s.men.find((m) => isManAvailable(s, m.id))?.id;
   const all: RemoteTarget[] = kind === 'racketter' ? map.shops.map((x) => ({ type: 'commerce', shopId: x.id }))
-    : HOME_KINDS.has(kind) ? map.homes.map((x) => ({ type: 'maison', homeId: x.id })) : map.streetIds.map((streetId) => ({ type: 'rue', streetId }));
+    : [...(kind === 'cambrioler' ? [] : map.streetIds.map((streetId): RemoteTarget => ({ type: 'rue', streetId }))), ...(HOME_KINDS.has(kind) ? map.homes.map((x): RemoteTarget => ({ type: 'maison', homeId: x.id })) : [])];
+  let homes = 0;
   const known = (t: RemoteTarget) => (t.type === 'maison' ? s.homes.list[t.homeId]?.scouted ?? 0 : 0);
   return all.map((target) => {
     const reason = checkCommand(s, { type: 'send_team', plan: { kind, target, manIds: man === undefined ? [] : [man], stance: 'prudent' } });
     // Le manque d'hommes ou d'équipes se dit au bouton, pas sur chaque cible.
     return { target, reason: reason === 'homme_indisponible' || reason === 'equipe_invalide' || reason === 'trop_de_missions' ? null : reason };
-  }).filter((x) => x.reason !== 'rue_deja_tenue' && x.reason !== 'rue_non_tenue' && x.reason !== 'bien_occupe')
-    .sort((a, b) => Number(first !== null && key(b.target) === key(first)) - Number(first !== null && key(a.target) === key(first)) || Number(a.reason !== null) - Number(b.reason !== null) || known(b.target) - known(a.target)).slice(0, HOME_KINDS.has(kind) ? MOST : undefined);
+  }).filter((x) => x.reason !== 'rue_deja_tenue' && (x.reason !== 'rue_non_tenue' || kind === 'escorter') && x.reason !== 'bien_occupe' && x.reason !== 'deja_connu')
+    .sort((a, b) => Number(first !== null && key(b.target) === key(first)) - Number(first !== null && key(a.target) === key(first)) || Number(a.reason !== null) - Number(b.reason !== null) || known(b.target) - known(a.target)).filter((x) => x.target.type !== 'maison' || ++homes <= MOST);
 }
 function targetNote(s: GameState, t: RemoteTarget): string {
-  if (t.type === 'rue') return `Difficulté ${STREETS[t.streetId].difficulty}`;
+  if (t.type === 'rue') { const foes = watchedFoes(s, t.streetId); return foes ? `En face : ${foesText(foes)}` : `Difficulté ${STREETS[t.streetId].difficulty}`; }
   if (t.type === 'commerce') return s.shops[t.shopId].status === 'protege' ? 'Il paie déjà' : 'Ne paie pas encore';
   const f = homeFacts(s, t.homeId);
   return !f || f.scouted <= 0 ? 'Jamais observée' : f.loot ? `${money(f.loot.value[0])} à ${money(f.loot.value[1])}${f.alarm ? ', alarme' : ''}` : f.alarm ? 'Il y a une alarme' : 'Observée en partie';
@@ -144,7 +150,7 @@ function Plan({ s }: { s: GameState }) {
   return (
     <>
       <h3>Envoyer une équipe <span class="chiffre doux">{running(s).length}/{REMOTE.max}</span></h3>
-      <div class="puces" role="group" aria-label="Mission">{kinds.map((k) => <Button key={k} pressed={k === draft.kind} onClick={() => set({ kind: k, target: null })}>{REMOTE_NAMES[k]}</Button>)}</div>
+      <div class="puces" role="group" aria-label="Mission">{kinds.map((k) => <Button key={k} pressed={k === draft.kind} onClick={() => set({ kind: k, target: draft.target && fitsFor(s, draft.target).includes(k) ? draft.target : null })}>{REMOTE_NAMES[k]}</Button>)}</div>
       <ul class="cibles">
         {list.map(({ target: t, reason }) => (
           <li key={key(t)}>
@@ -156,7 +162,10 @@ function Plan({ s }: { s: GameState }) {
         ))}
         {!list.length && <li class="doux">Aucune cible pour l'instant.</li>}
       </ul>
-      {HOME_KINDS.has(draft.kind) && <p class="pied-note">Observe une maison en ville : elle passe en tête, avec ce qu'elle cache.</p>}
+      {draft.kind === 'cambrioler' && <p class="pied-note">Observe une maison en ville, ou fais-la surveiller : elle passe en tête, avec ce qu'elle cache.</p>}
+      {draft.kind === 'surveiller' && <p class="pied-note">Une rue : combien ils sont, pendant un jour. Une maison : ses habitants, son alarme et ce qu'elle cache.</p>}
+      {draft.kind === 'escorter' && <p class="pied-note">Seulement vers une rue à toi.</p>}
+      {draft.kind === 'racketter' && <p class="pied-note">{draft.stance === 'prudent' ? `Ils demandent la somme juste, ${money(fairDues())} au plus : il continue de payer.` : `Ils demandent trop : ${pct(greedRisk())} de risque qu'il cherche de l'aide et ne paie plus.`}</p>}
       <div class="hommes-choix" role="group" aria-label="Hommes">
         {s.men.map((m) => {
           const busy = !isManAvailable(s, m.id) || s.mission?.units.some((u) => u.manId === m.id), on = manIds.includes(m.id);
@@ -175,7 +184,7 @@ function Plan({ s }: { s: GameState }) {
       {f && (
         <div class="prevision" aria-live="polite">
           <b class={`chiffre ${f.chance >= 0.6 ? 'mieux' : f.chance < 0.35 ? 'moins' : ''}`}>{pct(f.chance)}</b>
-          <span><small>Gain</small> <b class="chiffre sale">{f.money[1] >= 1 ? `${money(f.money[0])} à ${money(f.money[1])}` : 'aucun'}</b></span>
+          <span><small>Gain</small> <b class="chiffre sale">{f.money[1] < 1 ? 'aucun' : f.money[0] === f.money[1] ? money(f.money[0]) : `${money(f.money[0])} à ${money(f.money[1])}`}</b></span>
           <span><small>Durée</small> <b class="chiffre">{clock(f.duration)}</b></span>
           <span><small>Blessé grave</small> <b class="chiffre">{pct(f.injury)}</b></span>
           <span><small>Mort</small> <b class={`chiffre ${f.death >= 0.05 ? 'moins' : ''}`}>{pct(f.death)}</b></span>

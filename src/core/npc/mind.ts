@@ -4,19 +4,17 @@ import { cellCenter, distance, isActive, rectCenter } from '../query';
 import { type GameEvent, type Mind, type NoticeCause, type Unit, type Vec2 } from '../types';
 import { interiorOf } from '../world';
 import {
-  THINK_TICKS, createMind, getPoint, go, hold, isHome, isInside, nearestTeam, num, sees, setMode, setPoint, temperOf, type Scene,
+  HOLD_SUSPICION, THINK_TICKS, createMind, getPoint, go, hold, isHome, isInside, nearestTeam, num, sees, setMode, setPoint, temperOf, type Scene,
 } from './common';
 import { stepDemand } from './demand';
 import { TALK } from './phone';
 import { act, alarm, answered, cutCall, decide, endCall, face, isStartled, react, startCall, strike } from './react';
-import { loudness, watch } from './senses';
+import { isShopping, loudness, watch } from './senses';
 import { addGrudge, grudgeOf, noteSight } from './witness';
 
 // Réglages techniques.
 /** Loin de l'équipe, on réfléchit quatre fois moins. */
 const FAR_MULT = 4;
-/** Le soupçon tient un moment après la dernière chose vue ou entendue. */
-const HOLD_SUSPICION = 2;
 /** Il s'arrête et tend l'oreille avant d'aller voir ; au bout du compte, il renonce. */
 const LISTEN = 1, CHECK_MAX = 20;
 /** Sur place, il tourne la tête d'un quart de tour à la fois. */
@@ -85,6 +83,8 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
         if (!cry && e.unitId !== null && !ours(e.unitId)) break;
         each((mind, u) => {
           if (mind.residentId === null || mind.unitId === e.unitId || mind.mode === 'alerte') return;
+          // Des clients marchent, poussent la porte et ont un téléphone.
+          if ((e.cause === 'pas' || e.cause === 'porte' || e.cause === 'telephone') && isShopping(s, mind)) return;
           const heard = loudness(s, mind, u, e.pos, e.radius, ring ? TALK.ringAsleep : undefined);
           if (heard > 0) raise(s, mind, NPC.hearing.suspicion * heard * (cry ? CRY_MULT : ring ? TALK.ringMult : 1), 'bruit', e.pos, NPC.suspicion.alerteAt - 1);
         });
@@ -217,7 +217,9 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
   const { ctx, npc } = s, { memo } = mind;
   const { mefiantAt, alerteAt } = NPC.suspicion;
   const seen = watch(s, mind, u);
-  if (seen && (seen.gain > 0 || mind.mode !== 'calme')) {
+  // Un client qu'il a déjà vu voler chez lui n'est pas un client.
+  const back = seen !== null && mind.residentId !== null && isShopping(s, mind) && grudgeOf(ctx.state, mind.residentId)?.sawFace === true;
+  if (seen && (seen.gain > 0 || mind.mode !== 'calme' || back)) {
     noteSight(ctx.state, ctx.map, memo, u.pos);
     if (memo.vuVisage === true && mind.residentId !== null) {
       npc.memo[`visage_${mind.residentId}`] = true;
@@ -229,7 +231,7 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
     // Il l'a fait sortir : tant que l'autre reste dehors sans menacer, l'affaire est close.
     if (memo.averti === true && !seen.menace && !isInside(s, seen.unit.pos)) return;
     // Pris de court : la surprise fait d'abord un méfiant, puis un alerté.
-    raise(s, mind, seen.gain * dt, seen.menace ? 'arme' : 'vue', seen.unit.pos);
+    raise(s, mind, seen.gain * dt, seen.armed ? 'arme' : 'vue', seen.unit.pos);
   }
   if (mind.mode === 'alerte' || !s.home || !s.def || !isHome(s, mind, u)) return;
   if (mind.asleep) {

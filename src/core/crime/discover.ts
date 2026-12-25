@@ -19,7 +19,7 @@ import {
 import { doorState, getMap, homeById } from '../world';
 import { actorOf, sendAway, spawnActor, walkTo } from './actors';
 import {
-  FIND, RESPONSE, addStep, agree, de, inSight, inline, isAround, isDead, isNear, isOpen, lastAct, linkBetween, nameOf, num, outing, person, personIdOf, putClue, range, sceneOf,
+  FIND, RESPONSE, addStep, agree, de, inSight, inline, isAround, isDead, isMinor, isNear, isOpen, lastAct, linkBetween, makeKnown, nameOf, num, outing, person, personIdOf, putClue, range, sceneOf,
 } from './common';
 import { bodiesOf, callEmergency, callExperts, travelTime } from './emergency';
 import { bareFace } from './sight';
@@ -270,12 +270,17 @@ export function witnessed(ctx: SimContext, file: CaseFile, by: string | null, na
   const who = name ?? 'Un passant';
   if (file.byPlayer && saw) {
     file.memo.vu = true;
-    const face = bareFace(file);
-    putClue(ctx, file, { kind: 'temoin', ref: by ?? name, label: face ? `${who} dit avoir tout vu.` : `${who} a tout vu, sauf le visage.`, link: face ? `${inline(who)} t'a vu` : null });
+    const face = bareFace(file), label = face ? `${who} dit avoir tout vu.` : `${who} a tout vu, sauf le visage.`;
+    // Petit délit : le passant qui appelle est celui qu'on avait déjà compté, pas un second témoin.
+    const same = isMinor(file) && by !== null ? file.clues.find((c) => c.kind === 'temoin' && c.ref === null) : undefined;
+    if (same) Object.assign(same, { ref: by, label });
+    putClue(ctx, file, { kind: 'temoin', ref: by ?? name, label, link: face ? `${inline(who)} t'a vu` : null });
   }
   if (file.discovery.stage === 'trouve') return;
   found(ctx, file, by, saw ? `${who} a vu ce qui se passait et a appelé la police aussitôt.`
     : `${who} a entendu ${heardShots(ctx.state, sceneOf(ctx.map, file)) ? 'des coups de feu' : 'du bruit'} et a appelé la police : personne n'a vu qui c'était.`);
+  // Il est encore là quand on appelle : il sait déjà qu'on l'a vu.
+  if (file.byPlayer && saw && inSight(ctx.state, sceneOf(ctx.map, file))) makeKnown(ctx, file);
 }
 /** La police arrive et demande qui a vu : un agent le dit toujours, un passant une fois sur `sceneTell`. Personne n'a vu : personne ne parle. */
 export function askAround(ctx: SimContext, file: CaseFile): void {

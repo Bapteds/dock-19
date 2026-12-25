@@ -34,7 +34,7 @@
     "property": {"studio": 200, "appartement": 300, "maison": 450, "local": 700, "entrepot": 900, "villa": 1500},
     "propertyPerLevel": 0.3
   },
-  "suspicion": {"perExcess": 0.03, "decayPerDay": 12, "lawyerPerDay": 45, "controleAt": 35, "gelAt": 65, "saisieAt": 90, "controleDuration": 360, "gelDuration": 720, "fine": 0.1},
+  "suspicion": {"perExcess": 0.03, "decayPerDay": 12, "lawyerPerDay": 45, "controleAt": 35, "gelAt": 65, "controleDuration": 900, "gelDuration": 720, "fine": 0.1},
   "lawyer": {"cost": 1200, "duration": 1440},
   "theft": {"stashRisk": 0.03, "raidShare": 0.25}
 }

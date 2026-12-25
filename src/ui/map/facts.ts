@@ -1,5 +1,6 @@
 /** Ce qu'on sait d'un point de la carte : nom, à qui, état, ce qu'on peut y faire. Et la recherche par nom. */
 import { clockOf } from '../../core/city/clock';
+import { watchedFoes } from '../../core/combat/remote';
 import { contractById, contractMarks } from '../../core/contracts';
 import { caseById, knownCases } from '../../core/crime';
 import { buildingAt, districtOf, homeOf, isDistrictKnown, isPlaceKnown, knownPeople, personIdOf, sightOf, targetPos as destination, wayAt } from '../../core/nav';
@@ -12,7 +13,7 @@ import { BUSINESS, CONTRACTS, DISTRICTS, GANGS, SHOPS, STREETS } from '../../dat
 import type { IconId } from '../icons';
 import { businessIn, siteName } from '../places';
 import { store } from '../store';
-import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, money, pct, targetName, v3Open } from '../text';
+import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, emptyText, foesText, money, pct, targetName, v3Open } from '../text';
 import { CASE_STATUS, CRIMES, TARGETS, WARNINGS } from '../text-v4';
 import { remaining } from './draw';
 import { CASE_ICONS, MARKER_LOOK, SERVICE_ICONS, buildingOfService, openCase, targetOf, type Subject } from './blips';
@@ -84,6 +85,7 @@ function building(s: GameState, id: string, main = false): Facts {
     if (!home.owned) {
       lines.push(home.scouted > 0 ? `Observée à ${pct(home.scouted)}` : 'Jamais observée');
       if (home.present) lines.push(home.present.length ? `${home.present.length} dedans en ce moment` : 'Personne dedans en ce moment');
+      if (home.empty) lines.push(emptyText(home.empty).replace(/^./, (c) => c.toUpperCase()));
       if (home.alarm !== null) lines.push(home.alarm ? 'Alarme' : 'Pas d\'alarme');
       if (home.loot) lines.push(`Butin : ${money(home.loot.value[0])} à ${money(home.loot.value[1])}${home.loot.safe ? ', coffre' : ''}`);
       if (home.restUntil > now) lines.push(`Déjà vidée, encore ${clock(home.restUntil - now)}`); else actions.push('Observer', 'Cambrioler');
@@ -126,11 +128,11 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
       const w = map.ways.find((o) => o.id === x.id)!, id = w.streetId, area = districtOf(map, at);
       if (!isDistrictKnown(s, area)) return { ...none, title: w.name, owner: 'Quartier inconnu', actions: ['Y aller pour le découvrir'] };
       if (!id) return { ...none, title: w.name, owner: `${DISTRICTS[area].name}, à personne` };
-      const street = s.streets[id], mine = street.owner === 'joueur', warned = street.attack?.warned;
+      const street = s.streets[id], mine = street.owner === 'joueur', warned = street.attack?.warned, foes = watchedFoes(s, id);
       return {
         title: w.name, owner: mine ? 'À toi' : `Tenue par ${GANGS[street.gang].name.replace(/^L/, 'l')}`,
-        lines: [mine ? warned ? `Attaquée dans ${clock(street.attack!.at - s.time.now)}` : 'Calme' : `Difficulté ${STREETS[id].difficulty}`, ...(s.city.clash?.streetId === id ? ['Guerre de gangs en ce moment'] : [])],
-        actions: mine ? ['Défendre, surveiller'] : ['Prendre la rue'], team: { type: 'rue', streetId: id },
+        lines: [mine ? warned ? `Attaquée dans ${clock(street.attack!.at - s.time.now)}` : 'Calme' : `Difficulté ${STREETS[id].difficulty}`, ...(foes ? [`En face : ${foesText(foes)}`] : []), ...(s.city.clash?.streetId === id ? ['Guerre de gangs en ce moment'] : [])],
+        actions: mine ? ['Défendre, surveiller'] : ['Prendre la rue', 'Surveiller'], team: { type: 'rue', streetId: id },
       };
     }
     case 'homme': {

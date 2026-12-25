@@ -17,8 +17,8 @@ import { checkRequest, makeDeal, quoteOf } from './deals';
 import { answerStory, askFavor, checkFavor, favorKey } from './friends';
 import { carOf } from './guests';
 import { answerIncident, checkIncident } from './incidents';
-import { askPact, checkPact } from './pacts';
-import { firstName, note, spanOf, streetName, talk } from './people';
+import { askPact, checkPact, checkThreat, threaten } from './pacts';
+import { firstName, inDanger, note, spanOf, streetName, talk } from './people';
 import { say } from './messages';
 import { startTrip, checkTrip, isComingTrip, tripOf } from './trips';
 
@@ -67,7 +67,7 @@ export function othersOffers(state: GameState, contact: Contact): ChoiceOffer[] 
         offer('treve', { type: 'pacte', kind: 'treve', streetId: null }, checkPact(state, contact, 'treve')),
         // Rien à partager : il n'en parle pas.
         ...(streetId ? [offer('partage', { type: 'pacte', kind: 'partage', streetId }, checkPact(state, contact, 'partage'), { rue: streetName(streetId) })] : []),
-        ask('menace_rival'),
+        { ...ask('menace_rival'), reason: checkThreat(state, contact) },
       ];
     }
     default: return [];
@@ -83,10 +83,13 @@ function friendOffers(state: GameState, contact: Contact): ChoiceOffer[] {
   const run = tripOf(state, contact.id), venue = (id: string, purpose: 'rejoindre' | 'chercher' | 'couvrir' | 'rentrer', mode: 'pied' | 'voiture' = 'pied') =>
     offer(id, { type: 'venue', request: { purpose, mode, vehicleId: null } }, checkTrip(state, contact.id, { purpose, mode, vehicleId: null }));
   if (run) return isComingTrip(run) ? [...(run.stage === 'route' ? [ask('ou')] : []), venue('laisse', 'rentrer'), ask('nouvelles')] : [ask('nouvelles')];
-  const car = carOf(contact) !== null, out = state.phase === 'mission';
+  const car = carOf(contact) !== null, out = state.phase === 'mission', cover = venue('couvre', 'couvrir', car ? 'voiture' : 'pied'), hot = inDanger(state), service = favor(state, contact, 'service');
+  // Le chauffeur : son service vaut mieux que « viens me chercher », qui ne revient que s'il doit attendre.
+  const lift = car && !(service.id === 'service_chauffeur' && service.reason === null) ? [venue('viens', 'chercher', 'voiture')] : [];
   return [
-    ...(out ? [...(car ? [venue('viens', 'chercher', 'voiture'), venue('rejoins', 'rejoindre', 'voiture')] : [venue('rejoins', 'rejoindre')]), venue('couvre', 'couvrir', car ? 'voiture' : 'pied')] : []),
-    favor(state, contact, 'service'), favor(state, contact, 'mission'), favor(state, contact, 'cadeau'), favor(state, contact, 'bar'), ...(car && out ? [favor(state, contact, 'voiture')] : []), ask('nouvelles'),
+    ...(out && hot ? [cover] : []), favor(state, contact, 'cadeau'), ...(service.id === 'service_chauffeur' ? [service] : []),
+    ...(out ? [...lift, venue('rejoins', 'rejoindre', car ? 'voiture' : 'pied'), ...(hot ? [] : [cover])] : []),
+    ...(service.id === 'service_chauffeur' ? [] : [service]), favor(state, contact, 'mission'), favor(state, contact, 'bar'), ...(car && out ? [favor(state, contact, 'voiture')] : []), ask('nouvelles'),
   ];
 }
 function serviceOffers(state: GameState, contact: Contact): ChoiceOffer[] {
@@ -201,6 +204,7 @@ function tellHim(ctx: SimContext, contact: Contact, key: string): TextRef {
       const place = ref.type === 'locataire' ? state.estate.list[ref.propertyId] : null;
       return !place?.tenant ? line('rien') : place.tenant.owed > 0 ? line('loyer_retard') : line('loyer', { temps: spanOf(place.nextRentAt - now) });
     }
+    case 'menace_rival': return threaten(ctx, contact);
     case 'travail': return line(state.contracts.list.some((c) => ref.type === 'client' && c.clientId === ref.clientId && c.status === 'propose') ? 'travail_oui' : 'travail_non');
     case 'contrat': { const c = state.contracts.list.find((x) => ref.type === 'client' && x.clientId === ref.clientId && x.status === 'accepte'); return c ? line('contrat', { cible: c.target.name, rue: streetName(c.streetId), temps: spanOf(c.until - now) }) : line('rien'); }
     case 'medecin': return line('medecin', { somme: carePrice(state) });

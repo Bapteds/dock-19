@@ -3,7 +3,7 @@
  * Loin du joueur : un calcul court par seconde (`plan.ts`). Sur place : de vraies `Unit` dans `state.mission` (`live.ts`).
  * `forecast.ts` : refus et prévision. Règles du passage de l'un à l'autre : docs/V3-CONSIGNES.md, « dev-combat ».
  */
-import { REMOTE } from '../../../data';
+import { CLOCK, REMOTE } from '../../../data';
 import { addDirty, addItem, rollLoot } from '../../economy';
 import { clamp, manById, newId } from '../../query';
 import {
@@ -15,9 +15,10 @@ import { actionTime, baseFor, checkPlan, forecastOf, isSpent, startHealth, trave
 import { closeLive, stepLive, tryLive } from './live';
 import { begin, momentOf, moneyOf, planOf, rngOf } from './plan';
 
+export { watchedFoes } from './forecast';
 export { teamFates, type TeamFate } from './plan';
 
-/** Missions finies gardées pour l'écran d'équipe (contrat de `RemoteState`). */
+/** Missions finies toujours gardées pour l'écran d'équipe. Les réussites de la semaine restent en plus : `forecast.ts` y lit l'attente. */
 const HISTORY = 10;
 /** Un calcul par seconde de jeu. */
 const PERIOD = Math.round(1 / TICK_DT);
@@ -106,7 +107,7 @@ function finishAction(ctx: SimContext, r: RemoteMission, won: boolean): void {
     // Le joueur est passé avant eux : il ne reste rien à prendre.
     r.loot.money = r.kind !== 'surveiller' && isSpent(ctx.state, r.target) ? 0 : moneyOf(r);
     // Une rue prise laisse sa réserve : seulement les objets, l'argent est celui annoncé.
-    if (r.kind === 'attaquer') r.loot.items = rollLoot({ ...ctx, rng: rngOf(r, 'butin') }, 'caisse').items;
+    if (r.kind === 'attaquer') r.loot.items = rollLoot({ ...ctx, rng: rngOf(r, 'butin') }, 'caisse', remotePlace(r.target)!.streetId).items;
   }
   headBack(ctx, r, 'retour');
 }
@@ -125,7 +126,9 @@ function finish(ctx: SimContext, r: RemoteMission): void {
   // Jouée sous les yeux du joueur, la scène a déjà fait son bruit. Rappelés avant d'agir, ils n'en ont fait aucun.
   if (r.memo.vu !== true && r.memo.t0 !== undefined) addHeat(ctx, r.forecast.heat * r.progress, 'mission');
   r.memo.fini = true;
-  state.remote.history = [...state.remote.history, { kind: r.kind, target: { ...r.target }, outcome, money, endedAt: state.time.now, lost }].slice(-HISTORY);
+  const past = [...state.remote.history, { kind: r.kind, target: { ...r.target }, outcome, money, endedAt: state.time.now, lost }];
+  const rest = state.time.now - CLOCK.weekDays * CLOCK.dayLength;
+  state.remote.history = past.filter((h, i) => i >= past.length - HISTORY || (h.outcome === 'reussite' && h.endedAt > rest));
   ctx.emit({ type: 'team_done', missionId: r.id, kind: r.kind, outcome, money, lost });
 }
 

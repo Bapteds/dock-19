@@ -1,5 +1,5 @@
 /** Dossiers de police : ce que le joueur sait de chaque affaire, et ce qu'il peut encore y changer. Jamais qui l'a vraiment fait. */
-import { GIVEN_AWAY, caseById, isNamed, knownCases, whyNamed } from '../core/crime';
+import { GIVEN_AWAY, bribeOdds, caseById, clueWeight, effectOf, isNamed, knownCases, whyNamed } from '../core/crime';
 import type { CaseActionId, CaseFile, Clue, Command, EntityId, GameState } from '../core/types';
 import { CRIME, GANGS } from '../data';
 import { cash, propertyName } from './estate';
@@ -111,24 +111,31 @@ function ClueRow({ s, c, clue, over }: { s: GameState; c: CaseFile; clue: Clue; 
   const { name, icon, actions } = CLUES[clue.kind], left = clue.until === null ? null : clue.until - s.time.now;
   return (
     <li>
-      <p class="indice"><Icon id={icon} /><span class="grandit">{clue.label || name}<small>{clue.action ? DONE[clue.action] : clue.collected ? 'Relevé par la police' : left !== null && left > 0 ? <>Pas encore relevé, s'efface dans <b class="chiffre">{clock(left)}</b></> : 'Pas encore relevé'}</small></span>
-        <b class={`chiffre ${clue.collected ? '' : 'doux'}`} title="Poids dans le dossier">{clue.collected ? '+' : ''}{Math.round(clue.strength)}</b></p>
+      <p class="indice"><Icon id={icon} /><span class="grandit">{clue.label || name}<small>{clue.action ? DONE[clue.action] : clue.collected ? (clue.kind === 'temoin' ? 'A parlé à la police' : 'Relevé par la police') : clue.kind === 'temoin' && !over ? <Speaks s={s} c={c} /> : left !== null && left > 0 ? <>Pas encore relevé, s'efface dans <b class="chiffre">{clock(left)}</b></> : 'Pas encore relevé'}</small></span>
+        <b class={`chiffre ${clue.collected ? '' : 'doux'}`} title="Poids dans le dossier">{clue.collected ? '+' : ''}{clueWeight(s, c, clue)}</b></p>
       {!over && !clue.action && actions.map((a) => <Act key={a} s={s} c={c} action={a} clueId={clue.id} />)}
     </li>
   );
+}
+/** Ce que l'action fait en plus, dit avant. */
+const ALSO: Partial<Record<CaseActionId, string>> = { jeter_arme: ' Tu perds l\'arme pour de bon.', repeindre: ' Elle change de couleur et n\'est plus recherchée.' };
+/** Témoin pas encore entendu : le temps qu'il reste pour aller le voir. */
+function Speaks({ s, c }: { s: GameState; c: CaseFile }) {
+  const left = c.status === 'enquete' && c.nextAt !== null ? c.nextAt - s.time.now : 0;
+  return <span class="moins">{left > 0 ? <>N'a pas encore parlé : au plus tôt dans <b class="chiffre">{clock(left)}</b></> : 'N\'a pas encore parlé'}</span>;
 }
 /** Une action : ce qu'elle coûte, sa chance, et ce qui arrive si elle rate. `accuser` demande qui. */
 function Act({ s, c, action, clueId = null }: { s: GameState; c: CaseFile; action: CaseActionId; clueId?: EntityId | null }) {
   const data = CRIME.actions[action];
   const command = (gang: CaseFile['suspects'][number]['gang']): Command => ({ type: 'case_action', caseId: c.id, clueId, action, gang });
   const rivals = action === 'accuser' ? store.api.map.districts.map((d) => s.streets[d.streetIds[0]!].gang) : [];
-  const why = (x: Command) => whyNot(s, x, { cost: cash(data.cost), say: { inutile: 'Déjà fait', deja_fait: 'Déjà fait', introuvable: 'Il n\'est plus joignable', pas_encore_disponible: 'Pas d\'inspecteur', objet_equipe: 'Range-la d\'abord', trop_tard: 'Trop tard' } });
-  const inspector = action === 'corrompre' ? s.crime.inspectors.find((i) => i.id === c.inspectorId) : null;
-  const chance = data.success * (inspector ? CRIME.inquiry.tempers[inspector.temper].bribe : 1);
+  const why = (x: Command) => whyNot(s, x, { cost: cash(data.cost), say: { inutile: 'Déjà fait', deja_fait: 'Déjà fait', introuvable: action === 'repeindre' ? 'Tu n\'as plus cette voiture' : 'Il n\'est plus joignable', conditions_non_remplies: 'Il n\'accepte jamais d\'argent', pas_encore_disponible: 'Pas d\'inspecteur', objet_equipe: 'Range-la d\'abord', trop_tard: 'Trop tard' } });
+  const chance = action === 'corrompre' ? bribeOdds(s.crime.inspectors.find((i) => i.id === c.inspectorId) ?? null) : data.success;
+  const { win, lose } = effectOf(s, c, action, c.clues.find((x) => x.id === clueId) ?? null);
   const label = data.cost > 0 ? <Price value={data.cost} /> : 'Tenter';
   return (
     <div class={`acte ${rivals.length ? 'large' : ''}`}>
-      <span class="grandit"><b>{data.name}</b><small>{pct(chance)} de chance, {clueId === null ? 'enquête' : 'indice'} −{Math.abs(data.strength)}.{chance < 1 && <> Raté : enquête <span class="moins">+{data.backfire}</span>{!isNamed(c) && GIVEN_AWAY[action] && ', et ton nom entre au dossier'}</>}</small></span>
+      <span class="grandit"><b>{data.name}</b><small>{chance > 0 ? <>{pct(chance)} de chance, {clueId === null ? 'enquête' : 'indice'} −{Math.abs(win)}.{ALSO[action]}{chance < 1 && <> Raté : enquête <span class="moins">+{lose}</span>{!isNamed(c) && GIVEN_AWAY[action] && ', et ton nom entre au dossier'}</>}</> : 'Cet inspecteur ne se paie pas'}</small></span>
       {action === 'accuser' ? <div class="puces">{[...new Set(rivals)].map((g) => <Button key={g} command={command(g)} why={why(command(g))} label={`${data.name} : ${GANGS[g].name}, ${data.cost} $`}>{GANGS[g].name.replace(/^L(es|a) /, '').replace(/^./, (x) => x.toUpperCase())} {label}</Button>)}</div>
         : <Button command={command(null)} why={why(command(null))} label={`${data.name}, ${data.cost} $`}>{label}</Button>}
     </div>

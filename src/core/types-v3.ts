@@ -188,7 +188,7 @@ export interface RemoteMission extends RemotePlan {
 }
 export interface RemoteState {
   missions: RemoteMission[];
-  /** Dernières missions finies, pour l'écran d'équipe. 10 au plus. */
+  /** Dernières missions finies, pour l'écran d'équipe : les 10 dernières, plus les réussites assez récentes pour compter encore (`forecast.ts`). */
   history: { kind: RemoteKind; target: RemoteTarget; outcome: 'reussite' | 'echec' | 'rappel'; money: number; endedAt: number; lost: string[] }[];
 }
 

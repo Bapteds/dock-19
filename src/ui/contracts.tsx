@@ -1,16 +1,16 @@
 /** Contrats, commanditaires et vengeances : qui demande quoi, ce qu'on sait de la cible, ce que ça paie. */
 import { clockOf } from '../core/city/clock';
-import { chanceOf, contractById, contractInteractions, contractMarks, habitOf, payOf } from '../core/contracts';
+import { answersOf, betrayPay, betrayalSilence, chanceOf, contractById, contractInteractions, contractMarks, habitOf, payOf } from '../core/contracts';
 import { wayAt } from '../core/nav';
 import { V4_OPEN } from '../core/query';
-import { APPROACH_IDS, CLIENT_IDS, TARGET_FACTS, VENGEANCE_ANSWERS, type ClientId, type Contract, type EntityId, type GameState, type TargetFact, type Vec2, type Vengeance } from '../core/types';
+import { APPROACH_IDS, CLIENT_IDS, TARGET_FACTS, type ClientId, type Contract, type EntityId, type GameState, type TargetFact, type Vec2, type Vengeance } from '../core/types';
 import { CONTRACTS, GANGS, STREETS } from '../data';
 import { cash } from './estate';
 import { hero } from './direct';
 import { Icon } from './icons';
 import { Amounts, Bar, Button, Price, whyNot } from './parts';
 import { store, useGame, useLocal } from './store';
-import { clock, dec, pct } from './text';
+import { clock, dec, money, pct } from './text';
 import { APPROACH_NOTES, FACT_NAMES, GOALS, LINKS, TARGETS, WARNINGS, hourOf } from './text-v4';
 
 const live = (s: GameState, status: Contract['status']): Contract[] => s.contracts.list.filter((c) => c.status === status).sort((a, b) => a.until - b.until);
@@ -160,10 +160,11 @@ function Betray({ id }: { id: EntityId }) {
   };
   return (
     <>
-      <p class="doux">On ne revient pas dessus. {client} ne l'oubliera pas : relation {less(CONTRACTS.relation.betrayal)}, plus aucun contrat, et peut-être des hommes à ta porte.</p>
+      <p class="doux">On ne revient pas dessus. {client} ne l'oubliera pas : relation {less(CONTRACTS.relation.betrayal)}, aucun contrat pendant {Math.round(betrayalSilence / 60)} minutes, et peut-être des hommes à ta porte.</p>
+      <p class="doux">Tenir parole paie {money(payOf(s, c))}.</p>
       <div class="pile-fiche">
-        {choice('cible', `Prévenir ${c.target.name}`, 'Il s\'en souviendra, en bien')}
-        {choice('commanditaire', 'Tout garder pour toi', `Ce que ${client} voulait reste chez toi`)}
+        {choice('cible', `Prévenir ${c.target.name}`, `Il te donne ${money(betrayPay(s, c, 'cible'))} pour rester en vie et tranquille`)}
+        {betrayPay(s, c, 'commanditaire') > 0 && choice('commanditaire', 'Tout garder pour toi', c.goal === 'voler' ? `L'objet vaut ${money(betrayPay(s, c, 'commanditaire'))}. Un receleur en donne la moitié, plus ou moins` : `Quelqu'un d'autre t'en donne ${money(betrayPay(s, c, 'commanditaire'))}`)}
       </div>
       <div class="actions"><Button autoFocus onClick={() => store.closeModal()}>Tenir parole</Button></div>
     </>
@@ -200,12 +201,13 @@ function Answers({ id }: { id: EntityId }) {
   // La fenêtre arrête le temps : l'accord est pris, il s'applique dès qu'elle se ferme.
   if (v?.memo.reglee !== undefined) return <><p><b>{v.name}</b> accepte. C'est réglé.</p><div class="actions"><Button kind="plein" onClick={() => store.closeModal()}>Fermer</Button></div></>;
   if (!v || v.stage !== 'avertissement') return <><p class="doux">C'est réglé, ou c'est trop tard.</p><div class="actions"><Button kind="plein" onClick={() => store.closeModal()}>Fermer</Button></div></>;
+  const { client, answers } = answersOf(v);
   return (
     <>
-      <p><b>{v.name}</b>, {LINKS[v.link]} du mort. {v.warning && `${WARNINGS[v.warning]}.`}</p>
+      <p><b>{v.name}</b>, {client ? 'que tu as trahi' : `${LINKS[v.link]} du mort`}. {v.warning && `${WARNINGS[v.warning]}.`}</p>
       <p class="pied-note">{v.nextAt > s.time.now ? <>Sans réponse dans <b class="chiffre moins">{clock(v.nextAt - s.time.now)}</b></> : <>Sans réponse <b class="moins">avant ta prochaine sortie</b></>} : {CONTRACTS.vengeance.kinds[v.kind].name.toLowerCase()}.</p>
       <div class="pile-fiche reponses">
-        {VENGEANCE_ANSWERS.map((a) => {
+        {answers.map((a) => {
           const data = CONTRACTS.vengeance.answers[a], command = { type: 'answer_vengeance', vengeanceId: id, answer: a } as const;
           return (
             <div class="acte" key={a}>

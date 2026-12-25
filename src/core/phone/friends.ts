@@ -54,6 +54,7 @@ export function checkFavor(state: GameState, contactId: string, favor: FavorId):
   const { friendId } = contact.ref, friend = friendOf(state, friendId);
   if (!friend) return 'introuvable';
   if (contact.relation < F.favors[favor]) return 'relation_insuffisante';
+  if (favor === 'mission' && friend.memo.mission !== undefined) return 'deja_fait';
   if (favor === 'cadeau' && friend.memo.cadeau === true) return 'deja_fait';
   if (favor === 'bar' && friend.memo.bar !== undefined) return 'rendezvous_en_cours';
   if (favor !== 'voiture' && favor !== 'combat' && state.time.now < friend.favorAt) return 'pas_encore_disponible';
@@ -103,7 +104,8 @@ export function askFavor(ctx: SimContext, contactId: string, favor: FavorId): Te
       friend.memo.cadeau = true;
       note(ctx, contact, 'cadeau');
       break;
-    case 'mission': startIncident(ctx, 'dette_ami', contactId); break;
+    // Il raccroche, puis il rappelle : on est encore en ligne avec lui.
+    case 'mission': friend.memo.mission = now + PHONE.calls.waitAnswer[1]; break;
   }
   return talk(ctx, contact, `reponse/${favorKey(contact, favor)}`, params);
 }
@@ -112,7 +114,7 @@ function serve(ctx: SimContext, contact: Contact, id: FriendId, params: Record<s
   switch (id) {
     // Au comptoir, on entend tout : les adresses d'un quartier.
     case 'serveuse': { const d = DISTRICT_IDS.find((x) => !isFullyKnown(state, x))!; revealDistrict(ctx, d); params.quartier = { banlieue: 'la banlieue', port: 'le port', centre: 'le centre' }[d]; break; }
-    case 'chauffeur': { const trip = startGuest(ctx, contact, 'chercher', 'voiture'); if (!trip) return false; params.temps = spanOf(trip.arrivesAt - state.time.now); break; }
+    case 'chauffeur': { const trip = startGuest(ctx, contact, 'chercher', 'voiture'); if (!trip) return false; trip.memo.chauffeur = true; params.temps = spanOf(trip.arrivesAt - state.time.now); break; }
     // Les mêmes soins que le médecin, sans la note : il ne se fait pas payer.
     case 'infirmier': { const who = patient(state)!, price = carePrice(state); addDirty(ctx, price, 'achat'); if (careFor(ctx, who)) { addDirty(ctx, -price, 'achat'); return false; } params.nom = manById(state, who)?.name.split(' ')[0] ?? ''; break; }
     case 'boxeuse': gainXp(ctx, state.player.man, 'corps_a_corps', F.xp); break;
@@ -155,9 +157,19 @@ export function stepFriends(ctx: SimContext): void {
   const boss = state.phase === 'mission' ? bossOf(state) : null, calm = isPhoneLive(state) && !inDanger(state) && !phone.call;
   for (const friend of phone.friends) {
     if (friend.memo.bar !== undefined) stepBar(ctx, friend, boss?.pos ?? null);
+    if (friend.memo.mission !== undefined) stepMission(ctx, friend, calm);
     if (calm && tick % 100 === 0) stepStory(ctx, friend);
   }
   if (boss && tick % 40 === 0 && now >= Number(phone.memo.croiseA ?? F.meetFirst) && !inDanger(state) && !isMeeting(state)) FRIEND_IDS.some((id) => !friendOf(state, id) && cross(ctx, id, boss.pos));
+}
+/** Il rappelle dès qu'on est tranquille. Impossible trop longtemps : l'attente est rendue. */
+function stepMission(ctx: SimContext, friend: FriendState, calm: boolean): void {
+  const { state } = ctx, { now, tick } = state.time, at = Number(friend.memo.mission);
+  if (now < at) return;
+  const started = calm && tick % 100 === 0 && !state.phone.incidents.length && startIncident(ctx, 'dette_ami', `ami:${friend.id}`);
+  if (!started && now < at + PHONE.incidents.lookTime) return;
+  delete friend.memo.mission;
+  if (!started) friend.favorAt = 0;
 }
 /** Un verre promis : on y va, ou il a attendu pour rien. */
 function stepBar(ctx: SimContext, friend: FriendState, pos: Vec2 | null): void {

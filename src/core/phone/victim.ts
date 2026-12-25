@@ -1,6 +1,6 @@
 /** Le téléphone d'une victime : on le prend sur le corps, un proche appelle. Répondre fait gagner du temps, ou éveille un doute. */
 import { PHONE } from '../../data';
-import { relativeWarns, stallDiscovery, victimPhoneOf } from '../crime';
+import { addClue, relativeWarns, stallDiscovery, victimPhoneOf } from '../crime';
 import { distance, newId } from '../query';
 import type { Body, EntityId, GameState, RejectReason, SimContext } from '../types';
 import { bossOf } from './people';
@@ -45,10 +45,29 @@ export function throwVictim({ state: { phone } }: SimContext, id: EntityId): voi
   phone.incidents = phone.incidents.filter((i) => !waiting.includes(i.id));
   for (const m of Object.values(phone.messages).flat()) if (m.incidentId !== null && waiting.includes(m.incidentId)) m.replies = [];
 }
+/** Pris sur le joueur : chacun relie son propriétaire à celui qui l'avait en poche. */
+export function seizeVictims(ctx: SimContext): void {
+  const { state } = ctx;
+  for (const { id, caseId, personId } of [...state.phone.victims]) {
+    const file = state.crime.cases.find((c) => c.id === caseId), ref = `victime_saisie:${personId}`;
+    if (file) {
+      addClue(ctx, file.id, { kind: 'telephone', ref, label: SEIZED, strength: V.seized });
+      const clue = file.clues.find((k) => k.kind === 'telephone' && k.ref === ref);
+      // Aucun visage à reconnaître ici : l'objet était dans sa poche.
+      if (clue) { clue.label = SEIZED; if (file.byPlayer) file.memo[`lien_${clue.id}`] = 'le téléphone de la victime était dans ta poche'; }
+    }
+    throwVictim(ctx, id);
+    ctx.emit({ type: 'phone_victim', victimPhoneId: id, what: 'perdu' });
+  }
+}
+const SEIZED = 'Le téléphone de la victime, trouvé sur toi.';
 /** Affaire découverte ou finie : ce téléphone ne sert plus à rien, et cela se dit. */
 export function stepVictims(ctx: SimContext): void {
   const { state } = ctx;
-  if (!state.phone.victims.length || state.time.tick % 100) return;
+  if (!state.phone.victims.length) return;
+  // Dès la prise : cela se juge avec le reste.
+  if (ctx.events.some((e) => e.type === 'player_caught')) return seizeVictims(ctx);
+  if (state.time.tick % 100) return;
   for (const { id, caseId } of [...state.phone.victims]) {
     const file = state.crime.cases.find((c) => c.id === caseId);
     if ((file && file.discovery.stage !== 'trouve' && file.status !== 'classe' && file.status !== 'juge') || checkThrowVictim(state, id) === 'ligne_occupee') continue;

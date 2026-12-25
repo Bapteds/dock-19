@@ -231,7 +231,9 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
       case 'recharger': attempt(state, { type: 'player_reload' }, { inutile: 'Rien à recharger' }); break;
       case 'accessoire': {
         const at = aim();
-        if (!unit.accessory || unit.accessoryUses <= 0) refuse('Tu n\'as pas d\'accessoire');
+        if (unit.accessory === 'bouclier') refuse('Ton bouclier te couvre déjà de face');
+        else if (!unit.accessory) refuse('Tu n\'as pas d\'accessoire');
+        else if (unit.accessoryUses <= 0) refuse('Tu n\'en as plus');
         else if (unit.accessory === 'trousse_soins') heal(state, unit);
         else if (at) attempt(state, { type: 'player_accessory', at });
         break;

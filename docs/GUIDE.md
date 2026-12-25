@@ -1,11 +1,13 @@
 # Clan : comment marche chaque système
 
+> **Document remplacé** par l'encyclopédie du jeu (`docs/encyclopedie/`), plus complète et vérifiée dans le code. Celui-ci contient des erreurs de chiffres et n'est plus mis à jour. Les défauts à jour sont dans `docs/BUGS.md`.
+
 Le complément du rapport. Ici, chaque système est expliqué étape par étape, avec les vrais chiffres du code au 24 décembre 2026.
 
 **À savoir avant de lire**
 - Toutes les durées sont en temps réel. **Un jour de jeu dure 24 minutes.**
 - Les niveaux de base changent avec les compétences, l'équipement et la situation.
-- L'assemblage final est en cours : un chiffre peut encore bouger.
+- Quelques corrections sont en cours (vol de voiture, épicerie) : ces chiffres peuvent encore bouger.
 
 ## Sommaire
 1. Tirer et toucher

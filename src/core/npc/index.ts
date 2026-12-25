@@ -2,13 +2,14 @@
  * Habitants, victimes, témoins et corps. Propriétaire : dev-pnj. Seul module à écrire dans `state.npc`.
  * Conduit les unités dont `ai.role` vaut `habitant`, par `combat.giveOrder`. N'agit que pendant une sortie du personnage.
  *
- * `residents.ts` : qui habite où, et quand. `senses.ts` : voir et entendre. `mind.ts` : calme, méfiant, alerté.
+ * `behind.ts` : ce qu'on entend derrière une porte encore fermée. `residents.ts` : qui habite où, et quand. `senses.ts` : voir et entendre. `mind.ts` : calme, méfiant, alerté.
  * `react.ts` : réactions et appel. `demand.ts` : exiger. `witness.ts` : signalements et souvenirs. `bodies.ts` : les corps.
  */
-import { NPC, WEAPONS } from '../../data';
+import { ENEMIES, NPC, WEAPONS } from '../../data';
 import { cellCenter, distance, inRect, isActive } from '../query';
 import type { HeldWeaponId, MissionState, NpcState, Resident, SimContext, TemperId, Unit, Vec2 } from '../types';
-import { homeById, interiorOf, lineOfSight, roomFor, spawnEnemy } from '../world';
+import { homeById, lineOfSight, roomFor, spawnEnemy } from '../world';
+import { doubtOf, listenBehindDoor, placesIn, roused, settled } from './behind';
 import { BODY_TICKS, addBody, stepBodies } from './bodies';
 import { createMind, openScene, outing, setMode, type Scene } from './common';
 import { hear, shock, stepMinds } from './mind';
@@ -19,7 +20,7 @@ import { addGrudge, fade, grudgeOf, noteSight, testify } from './witness';
 /** V4. `finderOf` : qui voit ce corps. `removeBody` : emporté par les secours, pour `crime`. */
 export { finderOf, placeBody, removeBody } from './bodies';
 export { applyNpcCommand, checkNpcCommand, npcInteractions } from './demand';
-export { isAsleep, residentsAtHome, residentsOf } from './residents';
+export { emptyHours, isAsleep, residentsAtHome, residentsOf } from './residents';
 export { isWatched, lightAt } from './senses';
 /** `noteSight`, `testify` : pour les passants légers de `crowd`. */
 export { noteSight, recognition, testify } from './witness';
@@ -50,6 +51,7 @@ export function stepNpc(ctx: SimContext): void {
   if (!mission) {
     // Hors de la ville, il ne reste que le temps qui passe. Sans personnage, tout est vide : rien ne change.
     for (const id in npc.minds) delete npc.minds[id];
+    settled(npc);
     // La maison se referme aussi quand la sortie s'arrête : le vol compte quand même.
     for (const e of ctx.lastEvents) if (e.type === 'home_left') robbed(ctx, e.homeId, e.taken);
     if (time.tick % SLOW === 0) fade(ctx, SLOW * ctx.dt);
@@ -58,6 +60,7 @@ export function stepNpc(ctx: SimContext): void {
   }
   const s = openScene(ctx, mission);
   readEvents(s);
+  listenBehindDoor(s, ctx.lastEvents);
   hear(s, ctx.lastEvents);
   stepMinds(s);
   if (npc.bodies.length && time.tick % BODY_TICKS === 0) stepBodies(ctx, mission, (finder, body) => shock(s, finder, body.pos));
@@ -117,29 +120,34 @@ function readEvents(s: Scene): void {
 
 /** `world` vient d'ouvrir une maison : place ses habitants présents, avec leur `Mind`. */
 export function populateHome(ctx: SimContext, homeId: string): void {
-  const { state, map } = ctx, { npc, time } = state;
-  const mission = outing(ctx), home = homeById(map, homeId), plan = home && interiorOf(map, homeId);
-  if (!mission || !home || !plan) return;
+  const { state, map } = ctx, { npc } = state;
+  const mission = outing(ctx), home = homeById(map, homeId);
+  if (!mission || !home) return;
   const s = openScene(ctx, mission);
-  const present = presentAt(state, homeId).filter((r) => npc.memo[away(r.id)] !== true && !isPlaced(s, r));
+  const present = presentAt(state, homeId).filter((r) => npc.memo[away(r.id)] !== true && !isPlaced(s, r)).map((r) => r.id);
   npc.memo.maison = homeId;
-  npc.memo.presents = present.map((r) => r.id).join(',');
-  const taken: Vec2[] = [];
-  for (const r of present) {
-    if (roomFor(ctx, mission, 1) < 1) return;
-    const asleep = isAsleep(r, time.now);
-    const free = plan.spots.filter((p) => !taken.includes(p.pos));
-    // Deux dormeurs partagent un lit double : à défaut, la place la plus proche.
-    const spot = free.find((p) => (p.use === 'lit') === asleep) ?? plan.spots.find((p) => (p.use === 'lit') === asleep) ?? free[0] ?? plan.spots[0];
-    taken.push(spot.pos);
-    const look = { x: spot.pos.x + Math.sin(spot.heading), z: spot.pos.z + Math.cos(spot.heading) };
-    const u = place(s, mission, r, spot.pos, look, asleep);
+  npc.memo.presents = present.join(',');
+  for (const p of placesIn(ctx, homeId)) {
+    if (!present.includes(p.resident.id)) continue;
+    if (roomFor(ctx, mission, 1) < 1) break;
+    const up = roused(ctx, home, p, ENEMIES.habitant.speed);
+    const u = place(s, mission, p.resident, up?.pos ?? p.pos, up?.look ?? p.look, p.asleep && !up);
     // Coupé du reste de la ville par un obstacle : mieux vaut absent que dans la rue.
     if (!inRect(u.pos, home.interior)) {
       mission.units = mission.units.filter((o) => o !== u);
       delete npc.minds[u.id];
+      continue;
+    }
+    const mind = npc.minds[u.id];
+    if (mind) mind.suspicion = up?.doubt ?? doubtOf(npc, p.resident.id, s.now);
+    if (mind && up) {
+      // Réveillé par le bruit de l'entrée : il venait voir.
+      Object.assign(mind.memo, { percuA: s.now, motif: 'bruit' });
+      mind.look = { ...up.look };
+      setMode(s, mind, u, 'mefiant', null, 'bruit');
     }
   }
+  settled(npc);
 }
 const isPlaced = (s: Scene, r: Resident): boolean => Object.values(s.npc.minds).some((m) => m.residentId === r.id);
 

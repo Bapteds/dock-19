@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { launderLimit } from '../core/economy';
 import { V4_OPEN } from '../core/query';
-import { extraBeds, garagePlaces, hideoutsOf, isFrozen, propertyPrices, repaintPrice, tenantAllies } from '../core/property';
+import { evictionPenalty, extraBeds, garagePlaces, hideoutsOf, isFrozen, propertyPrices, repaintPrice, tenantAllies } from '../core/property';
 import { PROPERTY_KINDS, type Cost, type GameState, type PropertyCommand, type PropertyDef, type PropertyState, type PropertyUse, type StoredVehicle, type Tenant } from '../core/types';
 import { CAR_TINTS, ESTATE, STREETS, VEHICLES } from '../data';
 import { PanelHead } from './hideout';
@@ -53,7 +53,7 @@ export function Estate() {
           {V4_OPEN && mine.length > 0 && <Agency s={s} />}
         </> : <p class="doux">{open ? 'Rien à toi pour l\'instant. Un bien loué rapporte chaque jour et blanchit de l\'argent.' : `Ici, tu achèteras de quoi louer, loger et blanchir. ${unlockHint('immobilier')}.`}</p>}
         <h3>À vendre</h3>
-        <p class="pied-note">On achète sur place, en argent propre. Clique pour voir où.</p>
+        <p class="pied-note">On achète d'ici ou devant la porte, en argent propre. Clique pour voir où.</p>
         <ul class="liste-sobre">{rest.map((p) => <Line key={p.id} s={s} def={p} />)}</ul>
       </div>
     </>
@@ -151,7 +151,7 @@ function Property({ s, def }: { s: GameState; def: PropertyDef }) {
 function Person({ t }: { t: Tenant }) {
   const kind = ESTATE.tenants[t.kind];
   const notes = { tranquille: 'Paie un peu moins, ne pose pas de questions', exigeant: 'Paie plus, se plaint souvent', curieux: 'Remarque ce qui se passe',
-    fauche: 'Paie bien, quand il paie', bavard: 'Parle à tout le monde, et entend tout', debrouillard: 'Paie peu, rend service' } as const;
+    fauche: 'Paie bien, quand il paie', bavard: 'Parle à tout le monde, et entend tout', debrouillard: 'Paie peu, parfois en matériaux' } as const;
   return <span class="grandit"><b>{t.name}</b> <small>{kind.name}. {notes[t.kind]}</small></span>;
 }
 function Tenancy({ s, id, p, rent, complaint }: { s: GameState; id: string; p: PropertyState; rent: number; complaint: number }) {
@@ -166,7 +166,7 @@ function Tenancy({ s, id, p, rent, complaint }: { s: GameState; id: string; p: P
       </div>
     );
   }
-  const t = p.tenant, left = t.complaintUntil === null ? null : t.complaintUntil - s.time.now;
+  const t = p.tenant, penalty = evictionPenalty(s, id), left = t.complaintUntil === null ? null : t.complaintUntil - s.time.now;
   return (
     <div class="tenant">
       <Person t={t} />
@@ -180,7 +180,7 @@ function Tenancy({ s, id, p, rent, complaint }: { s: GameState; id: string; p: P
         <Act s={s} kind="plein" command={{ type: 'answer_tenant', propertyId: id }} cost={complaint} clean>Payer les travaux <Price value={complaint} clean /></Act>
       </>}
       {V4_OPEN && <Services s={s} id={id} t={t} />}
-      <Act s={s} command={{ type: 'evict_tenant', propertyId: id }} confirm={{ title: `Faire partir ${t.name} ?`, text: 'Le loyer et le blanchiment s\'arrêtent jusqu\'au prochain locataire.', yes: 'Le faire partir' }}>Le faire partir</Act>
+      <Act s={s} command={{ type: 'evict_tenant', propertyId: id }} confirm={{ title: `Faire partir ${t.name} ?`, text: `Le loyer et le blanchiment s'arrêtent jusqu'au prochain locataire.${penalty ? ` Il est en règle : ta réputation dans le quartier baisse de ${-penalty}.` : ''}`, yes: 'Le faire partir' }}>Le faire partir</Act>
     </div>
   );
 }

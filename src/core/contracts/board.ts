@@ -1,9 +1,9 @@
 /** Le tableau : propositions, délais, fin d'un contrat, et ce que le commanditaire en pense. */
 import { CONTRACTS } from '../../data';
 import { publishNews } from '../city';
-import { openCase } from '../crime';
 import { CLIENT_IDS, type ClientId, type Contract, type GameState, type SimContext } from '../types';
-import { MORE, changeRelation, dismiss, fill, num, record, reward, wayOf } from './common';
+import { MORE } from './config';
+import { changeRelation, dismiss, fill, num, record, reward, wayOf } from './common';
 import { buildContract, invent } from './generator';
 import { resent } from './vengeance';
 
@@ -74,20 +74,12 @@ export function end(ctx: SimContext, c: Contract, status: 'reussi' | 'echoue' | 
   }
 }
 
-/** Ce qui était demandé est livré. Un mort a déjà son dossier : `crime` l'a vu tomber. */
+/** Ce qui était demandé est livré. Le dossier, lui, s'est ouvert sur place, au moment des faits (`work.report`). */
 export function deliver(ctx: SimContext, c: Contract): void {
   // Lu par les jalons au moment de `reussi` : la façon dont cela s'est vraiment passé, et la somme vraiment payée.
   c.approach = wayOf(c) ?? 'frontale';
   c.dirty = payOf(ctx.state, c);
-  const pos = c.dropoff ?? { x: 0, z: 0 };
-  const { goal, target } = c, loud = wayOf(c) === 'frontale', way = c.memo.mort === true ? null
-    : goal === 'ramener' ? 'enlevement' as const : loud && (goal === 'voler' || goal === 'enlever_preuve') ? 'cambriolage' as const : null;
-  if (way) {
-    openCase(ctx, {
-      kind: way, pos: { ...pos }, buildingId: null, victim: { name: target.name, personId: null }, bodyId: null, byPlayer: true, manIds: [],
-      seen: loud, heatPaid: false,
-    });
-  }
+  const { goal, target } = c;
   if (goal === 'ramener' || goal === 'faire_partir') {
     publishNews(ctx, { kind: 'disparition', caseId: null, streetId: c.streetId, name: target.name, body: fill(MORE.labels.taken, { nom: target.name }), source: 'journal' });
   }

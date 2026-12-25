@@ -1,8 +1,9 @@
 /** Réputation de chaque quartier, de -100 (terreur) à +100 (respect). */
 import { CROWD, ENEMIES, NPC } from '../../data';
-import { clamp, districtAt, unitById } from '../query';
+import { caseOfBody, isNamed } from '../crime';
+import { V4_OPEN, clamp, districtAt, unitById } from '../query';
 import { householdOf } from '../npc/people';
-import type { DistrictId, EntityId, GameEvent, ReputationCause, SimContext, StreetEventId } from '../types';
+import type { DistrictId, EntityId, GameEvent, GameState, ReputationCause, SimContext, StreetEventId } from '../types';
 
 /** Événements où l'équipe rend service à quelqu'un du quartier. */
 const HELPING: readonly StreetEventId[] = ['recrue', 'agression'];
@@ -32,6 +33,11 @@ export function stepReputationTime(ctx: SimContext, dt: number): void {
   }
 }
 
+const isBlamed = (state: GameState, bodyId: EntityId): boolean => {
+  const file = caseOfBody(state, bodyId);
+  return file !== null && isNamed(file);
+};
+
 /** Ce que l'équipe vient de faire. `combat` et `traffic` passent avant la foule ; `world` et `city`, au pas d'avant. */
 export function readDeeds(ctx: SimContext): void {
   const { state, map } = ctx;
@@ -57,7 +63,8 @@ export function readDeeds(ctx: SimContext): void {
         if (e.stolen && e.seen && isTeam(e.unitId)) addReputation(ctx, districtAt(map, e.pos), reputation.carStolenSeen, 'vol');
         break;
       case 'body_found':
-        if (e.byPlayer) addReputation(ctx, districtAt(map, e.pos), NPC.bodies.reputation, 'corps');
+        // Personne ne sait que c'est lui : le quartier ne lui reproche rien tant que l'enquête ne l'a pas nommé.
+        if (e.byPlayer && (!V4_OPEN || isBlamed(state, e.bodyId))) addReputation(ctx, districtAt(map, e.pos), NPC.bodies.reputation, 'corps');
         break;
       default:
     }

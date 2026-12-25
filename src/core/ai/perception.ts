@@ -7,7 +7,7 @@ import {
   LOOK_TICKS, type AiUnit, type Brain, alliesOf, attacked, bark, contested, find, hold, inTown, knownThreats, num, reaction, remember, sees,
   setPoint, setTask, tooFar,
 } from './common';
-import { arrest, betrayed, isArresting, noticeMult, standsDown, surrendered, wantedMult } from './arrest';
+import { arrest, betrayed, isArresting, noticeMult, shotAt, standsDown, surrendered, wantedMult } from './arrest';
 import { busyElsewhere, isFeudEnemy, provokeCamp } from './feud';
 import { spares, warn } from './warn';
 
@@ -102,10 +102,21 @@ function tolerates(b: Brain, u: AiUnit, o: Unit): boolean {
   if (b.ctx.map.sites.some((site) => inRect(o.pos, site.interior))) return false;
   return !inRect(o.pos, b.ctx.map.streets[u.ai.streetId].captureZone);
 }
+/**
+ * Téléphone. Un appelé en voiture qui ne fait que traverser : rien ne le distingue d'un passant. Arrêté depuis `STOPPED` secondes, descendu,
+ * ou s'il vient de tirer, il redevient une cible comme une autre. `phone/trips.ts` note dans `arretA` quand sa voiture a avancé.
+ */
+const STOPPED = 6;
+function passesBy(b: Brain, o: Unit): boolean {
+  if (o.memo.venue === undefined || o.vehicleId === null || b.now - shotAt(o) < AI.police.loseTrackAfter) return false;
+  const trip = b.ctx.state.phone.trips.find((t) => t.unitIds.includes(o.id));
+  return trip !== undefined && b.now - Number(trip.memo.arretA) < STOPPED;
+}
 /** Ville : ce que cette unité ne regarde même pas. */
 function ignores(b: Brain, u: AiUnit, o: Unit, d: number): boolean {
   if (!inTown(b)) return false;
   if (isFeudEnemy(b, u, o)) return false;
+  if (u.faction === 'gang' && passesBy(b, o)) return true;
   if (standsDown(b, u)) return true;
   if (o.faction === 'equipe') {
     if (busyElsewhere(b, u, d)) return true;

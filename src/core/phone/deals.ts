@@ -8,7 +8,7 @@
  */
 import { GOODS, PHONE } from '../../data';
 import {
-  applyEconomyCommand, applyFinanceCommand, careFor, carePrice, checkCare, checkEconomyCommand, checkFinanceCommand, fencePrice, lawyerPrice, supplyPrice,
+  addDirty, applyEconomyCommand, applyFinanceCommand, careFor, carePrice, checkCare, checkEconomyCommand, checkFinanceCommand, fencePrice, lawyerPrice, supplyPrice,
   vehiclePrices,
 } from '../economy';
 import { applyPropertyCommand, checkPropertyCommand, repaintPrice } from '../property';
@@ -23,6 +23,9 @@ import { addMessage } from './messages';
 import { bossOf, note, spanOf, streetName, talk } from './people';
 import { deviceOf } from './read';
 import { checkTrip, startTrip } from './trips';
+
+/** Ce qu'une annonce en ligne rapporte en plus. */
+const ONLINE = PHONE.deals.onlineBonus;
 
 /** La commande que vaut ce marché, null si l'offre a disparu ou si aucune commande n'est en jeu (`amener`, `soin`). Pure. */
 export function dealCommand(state: GameState, terms: DealTerms): SystemCommand | null {
@@ -57,7 +60,10 @@ const placeOf = (deal: Pick<Deal, 'serviceId'>): ServiceDef | null => getMap().s
 /** Prix affiché avant l'accord. Négatif : le joueur reçoit. Pure. */
 export function quoteOf(state: GameState, terms: DealTerms): number {
   switch (terms.type) {
-    case 'vente': return -[...state.player.bag, ...state.finance.goods].reduce((sum, g) => sum + (terms.goodIds.includes(g.id) ? fencePrice(state, terms.fenceId, g) : 0), 0);
+    case 'vente': {
+      const sum = [...state.player.bag, ...state.finance.goods].reduce((n, g) => n + (terms.goodIds.includes(g.id) ? fencePrice(state, terms.fenceId, g) : 0), 0);
+      return -(sum + (terms.online ? Math.round(sum * ONLINE) : 0));
+    }
     case 'outil': return supplyPrice(state, terms.supplyId);
     case 'avocat': return lawyerPrice(state);
     case 'voiture': return terms.price;
@@ -113,7 +119,15 @@ export function settleDeal(ctx: SimContext, deal: Deal): RejectReason | null {
   if (terms.type === 'soin') return careFor(ctx, terms.manId);
   const command = dealCommand(state, terms)!;
   switch (command.type) {
-    case 'sell_goods':
+    case 'sell_goods': {
+      const fence = state.finance.fences[command.fenceId], before = fence.bought, why = applyFinanceCommand(ctx, command, placeOf(deal));
+      if (why || terms.type !== 'vente' || !terms.online) return why;
+      // L'acheteur en ligne paie mieux. Cela compte dans ce que le receleur dépense par jour : le plafond ne bouge pas.
+      const more = Math.round((fence.bought - before) * ONLINE);
+      fence.bought += more;
+      addDirty(ctx, more, 'vente');
+      return null;
+    }
     case 'buy_supply':
     case 'hire_lawyer': return applyFinanceCommand(ctx, command, placeOf(deal));
     case 'buy_car':

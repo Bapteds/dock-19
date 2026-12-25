@@ -3,6 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { businessUpgradeCost, shopIncome } from '../core/economy';
 import { content, inRect, isActive } from '../core/query';
 import { checkCommand } from '../core/sim';
+import { streetFoes } from '../core/world';
 import { type ContainerKind, type GameState, type MissionState, type Place, type ShopId, type SiteId, type StreetEventId, type StreetId } from '../core/types';
 import { ACTIONS, BUSINESS, CITY, DISTRICTS, MISSIONS, SHOPS, STREETS, TRAFFIC, VEHICLES } from '../data';
 import { ride } from './cars';
@@ -17,10 +18,10 @@ import { openPauseMenu } from './menu';
 import { ORDERS, recenter, selected, send, team } from './orders';
 import { Amounts, Bar, Button, Plaque, confirmModal, whyNot } from './parts';
 import { currentDistrict } from './map';
-import { EVENT_ICONS, businessIn, canTake, crew, eventOf, firstJob, keyOf, leash, leftBehind, nearby, siteName, strolling } from './places';
+import { EVENT_ICONS, adviceLine, businessIn, canTake, crew, eventOf, isBeginner, keyOf, leash, leftBehind, nearby, siteName, strolling } from './places';
 import { store, useMission } from './store';
 import { closedNote } from './text-v4';
-import { ACTION_GAINS, MISSION_NAMES, clock, dec, int, itemData, pct, squadText, unlockHint } from './text';
+import { ACTION_GAINS, MISSION_NAMES, clock, dec, int, foesText, itemData, pct, squadText, unlockHint } from './text';
 
 // --- Bandeau --------------------------------------------------------------------------
 
@@ -52,9 +53,9 @@ export function HudButtons() {
   );
 }
 export function Stroll() {
-  const m = useMission((x, s) => [x.streetId, currentDistrict(s), s.heist.done === 0, s.streets[x.streetId].owner, x.stage, isAlerted(s), Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
+  const m = useMission((x, s) => [x.streetId, currentDistrict(s), adviceLine(s), s.streets[x.streetId].owner, x.stage, isAlerted(s), Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
   // Sans alerte connue, on ne dit pas « pas repéré » : le joueur n'en sait rien.
-  const alert = isAlerted(store.api.getState()!);
+  const alert = isAlerted(store.api.getState()!), tip = adviceLine(store.api.getState()!);
   return (
     <div class="bloc">
       <header class="mission-tete">
@@ -62,7 +63,7 @@ export function Stroll() {
         <HudButtons />
       </header>
       <p class={`etape seule ${alert ? 'action' : 'approche'}`}>{DISTRICTS[currentDistrict(store.api.getState()!)].name}{alert && '. En alerte'}</p>
-      {!alert && firstJob(store.api.getState()!) && <p class="premiers-pas">Clic droit : marcher. Molette : voir plus loin. La flèche mène à l'épicerie, ton premier coup.</p>}
+      {!alert && tip && <p class="premiers-pas">{isBeginner(store.api.getState()!) && 'Clic droit : marcher. Molette : voir plus loin. '}{tip}.</p>}
       <Bag m={m} />
     </div>
   );
@@ -213,7 +214,7 @@ function Turf({ s, id }: { s: GameState; id: StreetId }) {
   const { captureZone } = store.api.map.streets[id];
   const to = { x: captureZone.cx + captureZone.w / 2, z: captureZone.cz + captureZone.d / 2 };
   return (
-    <Spot name={street.name} tone="gang" note={<>Entre dans la zone pour prendre la rue<br />En face : {squadText(street.gang)}</>}>
+    <Spot name={street.name} tone="gang" note={<>Entre dans la zone pour prendre la rue<br />En face : {foesText(streetFoes(s, id, 'ici'))}</>}>
       <Button kind="plein" icon="jalons" shortcut="Entrée" onClick={() => send(crew(), { type: 'aller', to, run: false })}>Prendre la rue</Button>
     </Spot>
   );
@@ -246,7 +247,7 @@ function Racket({ s, m, id }: { s: GameState; m: MissionState; id: ShopId }) {
   if (m.kind === 'racket' && m.sortie?.shopId === id) return <Spot name={name} note="Il réfléchit. Reste devant lui." />;
   if (status === 'protege') {
     if (callUntil !== null) return <Spot name={name} tone="gang" note={<>Il appelle à l'aide : chasse les hommes devant chez lui <b class="chiffre compte-court">{clock(callUntil - s.time.now)}</b></>} />;
-    return <Spot name={name} tone="equipe" note={`Il paie ${dec(shopIncome(s, id))} $ par minute${deal === 'protection' ? ', et compte sur toi' : ''}`} />;
+    return <Spot name={name} tone="equipe" note={`Il paie ${dec(shopIncome(s, id))} $ par minute${deal === 'protection' ? ', et compte sur toi' : ''}. S'il appelle à l'aide, viens : sinon il arrête de payer`} />;
   }
   if (status === 'refuse' && until > s.time.now) return <Spot name={name} note={<>Il a dit non. Réessaie dans <b class="chiffre">{clock(until - s.time.now)}</b></>} />;
   const shut = closedNote(s, store.api.map.shops.find((x) => x.id === id)!.buildingId);
@@ -258,7 +259,7 @@ function Racket({ s, m, id }: { s: GameState; m: MissionState; id: ShopId }) {
   const first = id !== 'epicerie';
   const cost = { money: 0, materials: 0, influence: ACTIONS.racket.protectionInfluence, parts: 0 };
   return (
-    <Spot name={name} note={<>Menace : {dec(shopAt(s, id, 'menace'))} $ par minute, réputation en baisse<br />Protection : {dec(shopAt(s, id, 'protection'))} $ par minute, il t'appellera à l'aide</>}>
+    <Spot name={name} note={<>Menace : {dec(shopAt(s, id, 'menace'))} $ par minute, réputation en baisse<br />Protection : {dec(shopAt(s, id, 'protection'))} $ par minute, réputation en hausse<br />Dans les deux cas, il t'appellera à l'aide</>}>
       <Button kind={first ? 'plein' : 'simple'} icon="batte" shortcut={first ? 'Entrée' : undefined} command={threat} why={whyNot(s, threat)}>Menacer <small>{pct(chance)}</small></Button>
       <Button icon="couvrir" command={shield} why={whyNot(s, shield, { cost, say: { verrouille: 'Le quartier ne te fait pas assez confiance' } })}>Protéger <Amounts value={cost} have={s.resources} /></Button>
     </Spot>

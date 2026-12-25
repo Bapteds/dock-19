@@ -1,13 +1,15 @@
 # Clan : le rapport complet
 
-Première version, écrite le 24 décembre 2026 pendant l'assemblage final du téléphone.
+> **Document remplacé** par l'encyclopédie du jeu (`docs/encyclopedie/`), plus complète et vérifiée dans le code. Celui-ci contient des erreurs de chiffres et n'est plus mis à jour. Les défauts à jour sont dans `docs/BUGS.md`.
+
+Deuxième version, 24 décembre 2026, mise à jour après l'assemblage du téléphone.
 
 **Comment lire les états**
-- **Corrigé** : le code est changé et l'agent l'a essayé. L'ensemble doit encore passer le contrôle final.
+- **Corrigé** : le code est changé, essayé, et le contrôle automatique du jeu passe.
 - **En partie** : c'est mieux, mais il reste quelque chose.
 - **Ouvert** : le défaut est toujours là.
 
-La version que tu as sur le port 5173 est plus ancienne. Elle n'a ni tes quatre corrections, ni les nouvelles applications du téléphone.
+Recharge http://localhost:5173 : tu as tes quatre corrections et le téléphone complet. Il s'ouvre avec P, sans rien ajouter à l'adresse.
 
 ## Sommaire
 1. Le jeu en bref
@@ -55,7 +57,7 @@ Tu pars d'un garage avec 3 hommes et tu prends la ville, rue par rue. Tu diriges
 ### « Le mec prend la fuite, je ne peux pas le menacer » : corrigé
 - **Cause :** il courait 0,1 seconde après t'avoir vu.
 - **Maintenant :** il reste surpris 1 à 2 secondes. « Clic droit : le menacer » s'affiche. Si tu le vises, il lève souvent les mains, selon son caractère. **E** sert alors à exiger l'argent, et ne lance plus la fouille par erreur.
-- **Il reste :** les bagarreurs résistent souvent (31 % seulement lèvent les mains). C'est voulu. La version à poings nus n'a pas encore été vue à l'écran.
+- **Il reste :** les bagarreurs résistent souvent (31 % seulement lèvent les mains). C'est voulu.
 
 ### « Pour un petit cambriolage, le balisage est trop intense » : corrigé
 - **Cause :** presque tous les crimes recevaient la réponse prévue pour un meurtre.
@@ -451,44 +453,68 @@ Un événement au téléphone attend en général que tu sortes d'une situation 
 
 # 6. Les bugs et défauts connus
 
-## En cours de correction pendant l'assemblage
-| Défaut | État |
-|---|---|
-| Plantage rare pendant une arrestation (vu 1 fois sur 64 parties simulées) | Correction faite, contrôle final à venir |
-| Un homme appelé au téléphone t'empêchait de rentrer ou de réussir un contrat discret | Correction faite, contrôle final à venir |
-| Téléphone éteint, les patrouilles cherchaient ailleurs que dans la zone affichée | Correction faite, contrôle final à venir |
-| Le téléphone d'une victime disparaissait sans te prévenir | Correction faite, contrôle final à venir |
-| Un visiteur pouvait être renversé sans raison | En partie : la circulation l'évite mieux, mais la mort observée n'a jamais été reproduite |
+Liste vérifiée après l'assemblage. **Aucun bug connu n'empêche de jouer.** La liste détaillée, avec la façon dont chaque défaut a été trouvé, est dans `docs/BUGS.md`.
 
-## Gênants
-| Défaut | État |
+## Gênants, encore ouverts
+| Ce que tu vois | État |
 |---|---|
-| La patrouille passe parfois sans te voir après des tirs (10 à 15 %) | Ouvert |
-| Des voitures restent parfois bloquées derrière une épave | Ouvert |
-| Deux crimes au même endroit et au même moment : les agents ne traitent que le premier | Ouvert |
-| La nuit, la cible d'un contrat peut être ailleurs que sur le repère. Il faut attendre 10 secondes au repère pour connaître ses heures | Ouvert |
-| Une arme saisie comme preuve reste utilisable par toi | Ouvert |
-| L'itinéraire à pied ignore les voitures garées dans la rue | Ouvert |
+| Une voiture de police peut te renverser si tu restes immobile sur la route | Correction en cours |
+| Un ami appelé en voiture peut se faire abattre en traversant la rue d'un gang | Correction en cours |
+| L'épicerie, conseillée au début, peut te mettre à terre en dix secondes | Correction en cours |
+| Un seul vol de voiture vu fait monter l'enquête à 88 % en 6 minutes | Correction en cours |
+| Au début, la planque et la rue ne conseillent pas la même chose | Correction en cours |
+| Des étiquettes cachent l'habitant que tu menaces | Correction en cours |
+| Une voiture mal garée devant la planque crée un bouchon, et les conducteurs s'en vont à pied | Ouvert |
+| Après des tirs, la patrouille passe parfois en voiture sans te voir (10 à 15 %) | Ouvert |
 
-## Mineurs
-| Défaut | État |
-|---|---|
-| La cinquième voiture n'apparaît pas à la planque | Ouvert |
-| On entre de 17 cm dans un fourgon garé devant la villa | Ouvert, le corriger boucherait une porte |
-| Six biens ont une place de voiture qui déborde sur le trottoir | Ouvert |
-| Un véhicule de secours peut rester coincé contre un mur (1 bouchon sur 20) | Ouvert, il part hors de ta vue |
-| Le jeu conseille l'épicerie comme premier coup, même tard dans la partie | Ouvert |
-| Quand des hommes se croisent, leurs étiquettes se croisent aussi | Ouvert |
-| L'affichage dépasse un peu sa limite avec des messages (7,9 % de l'écran au lieu de 7) | Ouvert |
-| Un commerçant reste immobile pendant qu'on le menace | Ouvert |
+## Mineurs, encore ouverts
+
+**Téléphone**
+- Un message qui arrive couvre le titre de l'application ouverte (à l'étude dans les retouches).
+- Un appel sonne 12 secondes : on peut le manquer en pleine action.
+- « Il vient dans 5 secondes » reste bloqué pendant un embouteillage.
+- Une trêve ne protège que du gang qui l'a signée, sans que ce soit expliqué.
+- Le jeu propose trop souvent de demander leur numéro aux passants connus.
+- Le témoin que tu paies dit « Je vais y réfléchir », même s'il a accepté.
+- Téléphone saisi ou déchargé, tu peux passer une demi-heure sans événement.
+
+**Police et crimes**
+- Deux tirs en l'air suffisent pour le niveau 2 de recherche.
+- Une arme saisie comme preuve reste utilisable.
+- Deux crimes au même endroit : les agents ne traitent que le premier.
+- Un véhicule de secours peut rester coincé contre un mur, puis part hors de ta vue.
+- Un voisin crie parfois « Police ! » sans raison visible.
+
+**Maisons et ville**
+- « Fourgon blindé en vue » peut s'afficher quand tu es dans une maison.
+- Un commerçant reste immobile pendant que tu le menaces.
+- La cinquième voiture du garage ne s'affiche pas.
+- Devant la villa, on entre de 17 cm dans un fourgon garé.
+- L'itinéraire à pied passe à travers les voitures garées dans la rue.
+- Des voitures restent parfois bloquées derrière une épave.
+- Un visiteur est mort en chemin une fois, sans explication trouvée.
+
+**Combats et argent**
+- Un même combat peut être plus ou moins dur d'une fois à l'autre.
+- Un seul objet cher peut vider le budget du jour d'un receleur.
+- La nuit, la cible d'un contrat peut être chez elle, ailleurs que sur le repère.
 
 ## Équilibrage à surveiller
-- **Rue des Acacias :** facile à trois ou quatre, 94 % de réussite pour un bon joueur avec toute l'équipe de départ.
-- **Contrats du début :** 30 % moins rentables que les cambriolages si tu gardes tout ton argent sur toi.
+- **Rue des Acacias :** trop facile à deux ou trois.
+- **Contrats du début :** 30 % moins rentables que les cambriolages si tu gardes ton argent sur toi.
 - **Première affaire sérieuse :** vers 40 à 50 minutes, au lieu d'une heure.
-- **Prestige :** possible en 22 à 29 heures, au lieu de 40.
-- **Téléphone saisi ou déchargé :** jusqu'à une demi-heure sur quatre sans événement.
-- **Meurtre par balle devant témoins :** la recherche monte environ deux fois plus haut qu'avant.
+- **Quitter la ville :** possible en 22 à 29 heures, au lieu de 40.
+
+## Corrigés pendant l'assemblage
+- Le plantage rare pendant une arrestation.
+- Un homme appelé au téléphone qui t'empêchait de rentrer ou de finir un contrat.
+- Téléphone éteint, la police cherchait hors de la zone dessinée.
+- Le téléphone d'une victime disparaissait sans te prévenir.
+- **E** volait la voiture d'à côté, ou menaçait le commerçant au lieu de parler à ton ami.
+- Le vendeur d'un rendez-vous s'arrêtait trop loin pour conclure.
+- Un rendez-vous piégé n'était jamais annoncé.
+- À terre, tu ne voyais plus les policiers.
+- Le prix n'était pas indiqué avant de payer un témoin.
 
 ---
 
@@ -507,14 +533,14 @@ Un événement au téléphone attend en général que tu sortes d'une situation 
 
 # 8. Ce que personne n'a vraiment vérifié
 
-- **Aucun humain n'a joué une longue partie.** Le rythme et la difficulté viennent de robots et d'estimations.
+- **Aucun humain n'a joué une longue partie.** Le rythme et la difficulté viennent surtout de robots.
 - **Les sons** n'ont jamais été écoutés. Ils sont créés par le code.
-- **Beaucoup d'essais du téléphone** ont été faits dans des parties préparées, pas en jouant normalement.
-- **Fluidité :** l'objectif est de 60 images par seconde. Elle doit être remesurée avec le téléphone et les nouvelles voitures.
-- **Le passage à une nouvelle ville** a surtout été testé en simulation.
+- **13 des 15 événements du téléphone** n'ont pas été joués du début à la fin à l'écran. En simulation, tous se terminent.
+- **Quitter la ville** a surtout été testé en simulation.
+- **Un autre ordinateur ou un autre navigateur** que Chrome sur ton MacBook.
 - **La mise en ligne** n'a jamais été faite.
 
-L'assemblage en cours doit couvrir une partie de cette liste : une partie neuve de 15 minutes sans préparation, tes quatre signalements rejoués et la mesure de fluidité.
+**Ce qui a été vérifié à la fin :** une partie neuve d'environ 12 minutes, tes quatre signalements, le téléphone d'un bout à l'autre et les anciennes sauvegardes. Le jeu tient 60 images par seconde et se charge en 11,5 Mo.
 
 ---
 

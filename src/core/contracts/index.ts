@@ -12,15 +12,17 @@ import {
   type Interaction, type RejectReason, type SimContext, type Vec2,
 } from '../types';
 import { stepBoard } from './board';
-import { MORE, PERIOD, num, stepDismissed, town } from './common';
+import { MORE } from './config';
+import { PERIOD, num, stepDismissed, town } from './common';
 import { finishJob, leaveScene, provoke, stepTarget, targetDead } from './target';
 import { applyAnswer, checkAnswer, hearDeaths, stepVengeances, threatMarks } from './vengeance';
 import { applyWork, checkWork, conclude, stepWork, workInteractions, workMarks } from './work';
 
 /** Pour l'interface : ce que le contrat paierait à cet instant, et la chance qu'une réponse suffise. */
 export { payOf } from './board';
+export { betrayPay, betrayalSilence } from './work';
 export { habitOf } from './common';
-export { chanceOf } from './vengeance';
+export { answersOf, chanceOf } from './vengeance';
 
 export function newContracts(): ContractsState {
   const clients = Object.fromEntries(CLIENT_IDS.map((id): [ClientId, ClientState] => [

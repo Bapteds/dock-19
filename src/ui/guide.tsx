@@ -10,7 +10,7 @@ import { ride } from './cars';
 import { hero, isDirectView, others, proposal } from './direct';
 import { keyLabel, keyNames, moveLabel } from './keyboard';
 import { currentDistrict } from './map';
-import { firstJob } from './places';
+import { adviceLine } from './places';
 import { inPrison } from './prison';
 import { store, useGame, useLocal, type GuideId } from './store';
 import { v3Open } from './text';
@@ -104,14 +104,15 @@ function HomeLine() {
 }
 export function GuideCard() {
   const { guide } = useLocal((l) => l.guide);
+  const first = adviceLine(useGame((g) => adviceLine(g) ?? ''));
   const me = hero() !== null;
   // Ses touches ne servent pas en pause.
   if (!guide || (me && guide !== 'ville' && !isDirectView(store.api.getState()!))) return null;
-  const k = keyNames, first = firstJob(store.api.getState()!);
+  const k = keyNames;
   const lines: Record<GuideId, ComponentChildren[]> = {
-    perso: [first && 'Premier coup : l\'épicerie', <><kbd>{moveLabel()}</kbd> bouger, <K of="courir" /> courir</>, <><kbd>Clic</kbd> tirer, <kbd>Clic droit</kbd> viser</>, <><K of="agir" /> agir, <K of="pause" /> pause</>],
+    perso: [first, <><kbd>{moveLabel()}</kbd> bouger, <K of="courir" /> courir</>, <><kbd>Clic</kbd> tirer, <kbd>Clic droit</kbd> viser</>, <><K of="agir" /> agir, <K of="pause" /> pause</>],
     volant: me ? [<><kbd>{moveLabel()}</kbd> conduire, <K of="courir" /> freiner</>, 'Rentre avec : elle reste au garage']
-      : [<><kbd>Clic droit</kbd> la voiture y va seule</>, <><kbd>{k.KeyW} {k.KeyA} {k.KeyS} {k.KeyD}</kbd> conduire, <kbd>Maj</kbd> freiner, <kbd>P</kbd> descendre</>],
+      : [<><kbd>Clic droit</kbd> la voiture y va seule</>, <><kbd>{k.KeyW} {k.KeyA} {k.KeyS} {k.KeyD}</kbd> conduire, <kbd>Maj</kbd> freiner, <kbd>{k.KeyY}</kbd> descendre</>],
     ville: ['Ici, un autre gang tient les rues', <><K of="carte" /> la carte de la ville</>],
     maison: ['Cette maison se cambriole', <HomeLine />, 'La nuit, ou quand il n\'y a personne'],
     dedans: [<>Devant un meuble, <K of="agir" /> fouiller</>, <><K of="accroupi" /> te baisser, sans bruit</>, <><K of="sac" /> ton sac : prends ce qui vaut le plus</>],

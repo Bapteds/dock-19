@@ -1,7 +1,7 @@
 /** Interface de mission. */
 import { useEffect, useRef } from 'preact/hooks';
 import { cellCenter, frontOf, inRect, isActive, unitById, vehicleById } from '../core/query';
-import type { GameState, HitEstimate, MissionState, Unit } from '../core/types';
+import { PLAYER_ID, type GameState, type HitEstimate, type MissionState, type Unit } from '../core/types';
 import { estimateHit } from '../core/combat';
 import { checkCommand } from '../core/sim';
 import { coverAt, objectiveText } from '../core/world';
@@ -309,6 +309,9 @@ const INTENTS: Record<string, string> = {
 const CONTAINERS = { caisse_enregistreuse: 'Caisse enregistreuse', coffre_fort: 'Coffre-fort', caisse: 'Caisse', corps: 'Corps',
   vitrine_bijoux: 'Vitrine', caisse_contrebande: 'Contrebande', caisse_fonds: 'Transport de fonds' } as const;
 
+/** Un ordre s'exécute à l'arrêt et sans les bonus du contrôle direct : la chance montrée pour le personnage est celle de l'ordre. */
+const asOrdered = (u: Unit): Unit =>
+  (u.manId === PLAYER_ID && u.order === null ? { ...u, order: { type: 'attendre' }, action: 'repos', memo: { ...u.memo, moving: false } } : u);
 /** Tout ce qui fait monter ou baisser la chance, avec les nombres du combat. */
 function reasons(shooter: Unit, target: Unit, e: HitEstimate): { text: string; good: boolean }[] {
   const w = WEAPONS[shooter.weapon.id];
@@ -331,7 +334,6 @@ function reasons(shooter: Unit, target: Unit, e: HitEstimate): { text: string; g
   if (shooter.stress > 25) add(false, `Stress du tireur ${Math.round(shooter.stress)}`);
   if (shooter.wounds.bras > 0) add(false, 'Bras blessé');
   if (shooter.action === 'marche' || shooter.action === 'course') add(false, 'Tireur en mouvement');
-  if (target.action === 'marche' || target.action === 'course') add(false, 'Cible en mouvement');
   if (target.crouched) add(false, 'Cible accroupie');
   return out;
 }
@@ -380,7 +382,7 @@ function Tooltip() {
     if (u && u.visible) {
       const hostile = u.faction === 'gang' || u.faction === 'police';
       const shots = hostile && isActive(u)
-        ? units.map((s) => ({ s, e: estimateHit(state, map, s, u) })).sort((a, b) => b.e.chance - a.e.chance) : [];
+        ? units.map(asOrdered).map((s) => ({ s, e: estimateHit(state, map, s, u) })).sort((a, b) => b.e.chance - a.e.chance) : [];
       const best = shots[0];
       return (
         <div class={`cible ${u.faction}`}>

@@ -3,6 +3,7 @@
  * faiblesse, agir sur la cible, puis rendre compte. `stepOf` dit ce que c'est maintenant : l'interface et la commande lisent la même chose.
  */
 import { CONTRACTS, GOODS } from '../../data';
+import { openCase } from '../crime';
 import { applyNpcCommand } from '../npc';
 import { payFrom, priceReason } from '../economy';
 import { addGood, bagRoom } from '../player/bag';
@@ -11,9 +12,10 @@ import type {
   ApproachId, Contract, ContractCommand, GameState, GoodId, Interaction, MapDef, RejectReason, SimContext, Unit, Vec2,
 } from '../types';
 import { getMap, lineOfSight } from '../world';
-import { deliver, drop, end } from './board';
+import { deliver, drop, end, payOf } from './board';
+import { MORE } from './config';
 import {
-  MORE, chief, dismiss, fill, guardUnits, num, placeOf, slotNow, targetUnit, town, wayOf,
+  chief, dismiss, fill, guardUnits, num, placeOf, slotNow, targetUnit, town, wayOf,
 } from './common';
 import { finishJob, letGo } from './target';
 
@@ -171,13 +173,17 @@ function threaten(ctx: SimContext, c: Contract): void {
   applyNpcCommand(ctx, { type: 'demand', target: { unitId: t.id }, what: 'silence' });
 }
 
+/** Ce que rapporte une trahison maintenant : de l'argent, ou la valeur de l'objet gardé pour un vol. 0 : rien à garder. Pure. Pour l'interface aussi. */
+export function betrayPay(state: GameState, c: Contract, who: 'cible' | 'commanditaire'): number {
+  const { betrayal } = MORE;
+  return Math.round(who === 'cible' ? c.dirty * betrayal.cible : payOf(state, c) * (betrayal[c.goal as 'voler' | 'enlever_preuve' | 'ramener'] ?? 0));
+}
+/** Secondes pendant lesquelles un commanditaire trahi ne propose plus rien. */
+export const betrayalSilence = MORE.relation.betrayalSilence;
 function betray(ctx: SimContext, c: Contract, who: 'cible' | 'commanditaire'): void {
-  const { state } = ctx, { betrayal } = MORE, goal = c.goal as 'voler' | 'enlever_preuve' | 'ramener';
-  if (who === 'cible') { end(ctx, c, 'trahi', c.dirty * betrayal.cible); return; }
-  if (goal === 'voler') {
-    addGood(ctx, { id: newId(state), kind: c.memo.objet as GoodId, value: Math.round(c.dirty * betrayal.voler), takenAt: state.time.now });
-    end(ctx, c, 'trahi', 0);
-  } else end(ctx, c, 'trahi', c.dirty * betrayal[goal]);
+  const { state } = ctx, value = betrayPay(state, c, who), kept = who === 'commanditaire' && c.goal === 'voler';
+  if (kept) addGood(ctx, { id: newId(state), kind: c.memo.objet as GoodId, value, takenAt: state.time.now });
+  end(ctx, c, 'trahi', kept ? 0 : value);
 }
 
 /** À chaque pas : il faut rester près de lui jusqu'au bout. S'éloigner, c'est recommencer. */
@@ -191,7 +197,19 @@ export function stepWork(ctx: SimContext, c: Contract): void {
   c.progress = Math.min(1, c.progress + ctx.dt / step.time);
   if (c.progress >= 1) complete(ctx, c);
 }
+/** Emmener quelqu'un, ou prendre de force : l'affaire s'ouvre là où c'est arrivé, une seule fois. Un mort a déjà la sienne. */
+function report(ctx: SimContext, c: Contract): void {
+  const loud = wayOf(c) === 'frontale', me = chief(ctx.state);
+  const kind = c.goal === 'ramener' ? 'enlevement' as const : loud && isTheft(c) ? 'cambriolage' as const : null;
+  if (!kind || !me || c.memo.mort === true || c.memo.dossier === true) return;
+  c.memo.dossier = true;
+  openCase(ctx, {
+    kind, pos: { ...me.pos }, buildingId: null, victim: { name: c.target.name, personId: null }, bodyId: null, byPlayer: true, manIds: [],
+    seen: loud, heatPaid: false,
+  });
+}
 function complete(ctx: SimContext, c: Contract): void {
+  report(ctx, c);
   if (c.goal === 'ramener') {
     delete c.memo.agitA;
     c.memo.suit = c.memo.commence = true;

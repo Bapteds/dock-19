@@ -231,7 +231,7 @@ function OrdersHelp() {
       <Rows rows={[
         [[keyLabel('pause')], 'Pause active : les ordres passent quand même'],
         [['Clic, cadre'], 'Sélectionner ; Majuscule pour ajouter'],
-        [['1 à 6, 0'], 'Un homme, toute l\'équipe ; deux fois pour le voir'],
+        [['1 à 9, 0'], 'Un homme, toute l\'équipe ; deux fois pour le voir'],
         [[keyLabel('carte')], 'La carte de la ville'],
         [['Clic droit'], 'Aller, monter en voiture, tirer, fouiller ou soigner selon la cible. En ville, sur un lieu : y envoyer l\'équipe'],
         [['Entrée'], 'En ville : première action du lieu où tu es'],

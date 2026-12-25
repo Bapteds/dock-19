@@ -254,9 +254,10 @@ function pathOf(v: Vehicle): Path | null {
   return path;
 }
 
-/** Un civil évite tout le monde. Les autres évitent les civils, les leurs, et le personnage qui se rend. */
+/** Un civil évite tout le monde, un homme appelé au téléphone (`venue`) aussi, et la police aussi l'équipe tant que personne n'est recherché. Les autres évitent les civils, les leurs, et le personnage qui se rend. */
 const spares = (ctx: SimContext, driver: Unit, u: Unit): boolean =>
-  u.faction === 'civil' || u.faction === driver.faction || (driver.faction === 'civil' && u.faction === 'equipe') || gaveUp(ctx, u);
+  u.faction === 'civil' || u.faction === driver.faction || gaveUp(ctx, u) || driver.memo.venue !== undefined
+  || (u.faction === 'equipe' && (driver.faction === 'civil' || (driver.faction === 'police' && ctx.state.police.level === 0)));
 /** Quelqu'un que cette voiture préfère éviter. Un ennemi, non. */
 function people(ctx: SimContext, v: Vehicle, driver: Unit, reach: number): Disc[] {
   const list: Disc[] = [];

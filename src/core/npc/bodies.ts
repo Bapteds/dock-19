@@ -134,8 +134,8 @@ export function stepBodies(ctx: SimContext, mission: MissionState | null, onFoun
         if (led) continue;
         const finder = finderOf(ctx, mission, body);
         if (finder !== null) {
-          // Victime d'un autre : personne n'appelle contre le personnage.
-          if (!body.byOther) onFound(finder, body);
+          // Victime d'un autre, ou de personne : le témoin n'appelle pas contre le personnage, et ne le décrit pas.
+          if (body.byPlayer) onFound(finder, body);
           found(ctx, body);
         }
         continue;

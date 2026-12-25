@@ -163,3 +163,89 @@ Liste mise à jour le 25 décembre 2026, après la correction d'une quarantaine 
 - Treize des quinze événements du téléphone n'ont pas été joués du début à la fin dans Chrome lors de cette dernière passe. En simulation, tous finissent.
 - Une partie de plus de trois jours de jeu, jouée à la main.
 - Le jeu sur une machine plus lente que ce MacBook, ou dans un autre navigateur que Chrome.
+
+## Passe de réparation : état de la liste de Baptiste
+Tri du 25 décembre 2026, sur le commit `6176e59`. Rien n'est noté « réparé » sans vérification. La colonne « État final » se remplit au fil des vagues.
+
+### A. Défauts graves (vague 2)
+| N° | Au tri | Constat | État final |
+|---|---|---|---|
+| A1 | En partie | L'ami suit, repart et libère sa place, mais ne se bat pas après « Rejoins-moi » | À faire |
+| A2 | En partie | Il rappelle et un événement démarre, mais le choix reste proposé quand aucun événement n'est possible | À faire |
+| A3 | En partie | Même verrou partout, mais le téléphone cache les rues verrouillées sans raison et la carte laisse les surveiller | À faire |
+| A4 | En partie | Les éveillés entendent. Un dormeur jamais (0 sur 27). Un appui raté sur la serrure n'est entendu par personne | À faire |
+| A5 | En partie | Expérience donnée, mais répétable sur la même porte et absente du bilan de sortie | À faire |
+| A6 | En partie | Client aussi dans l'arrière-boutique ; arme sortie ou fouille : réaction après 1,3 à 2 s | À faire |
+| A7 | En partie | Mort causée par un autre : corrigé. Victime du joueur morte plus tard : nommé sans avoir été vu ; -12 de réputation même cagoulé | À faire |
+| A8 | Déjà corrigé | Un seul coffre ouvert, vérifié dans les 3 bâtiments à deux coffres | Déjà réparé avant la passe |
+| A9 | En partie | Petit dossier réglé. Un procès reste plus avantageux pour un joueur pauvre ou qui n'a que de l'argent sale | À faire |
+| A10 | En partie | Réserve trouvée dans toute planque achetée ; planque de départ jamais fouillée si on a un bien ; arme saisie dans la rue à 15 m | À faire |
+| A11 | En partie | L'arme disparaît, mais il manque la confirmation, et un raté (10 %) la laisse utilisable | À faire |
+| A12 | Déjà corrigé | Bouton grisé avec la raison, rien n'est pris | Déjà réparé avant la passe |
+| A13 | Présent | 51 voitures immobiles plus de 30 s et 10 abandons sans danger, sur 15 parties de 3 minutes | À faire |
+| A14 | Présent | 24 voitures sur 848 immobiles trop longtemps ; une ambulance en travers 79 s | À faire |
+| A15 | Déjà corrigé | 6 essais sur 6 : survivants et chef reviennent, blessures gardées, même après sauvegarde | Déjà réparé avant la passe |
+| A16 | En partie | Plus de faillite en prudent, mais gains des quartiers modestes baissés, horloger ramené à 180 $, risque de faillite non affiché en agressif | À faire |
+
+### B. Défauts plus légers (vague 3)
+| N° | Au tri | Constat | État final |
+|---|---|---|---|
+| B1 | En partie | Réglé pour les amis ; un choix reste caché chez l'informateur, peut-être chez un homme ou le médecin | À faire |
+| B2 | En partie | Blessé : juste. Après une dette : encore « fâché » | À faire |
+| B3 | Présent | 22 tirages ratés sur 60 notés « Tu as aidé » | À faire |
+| B4 | Présent | La réplique est choisie avant le tirage | À faire |
+| B5 | Déjà corrigé | Tous saisis à l'arrestation, un indice chacun | Déjà réparé avant la passe |
+| B6 | Présent | Rien ne compare avec la galerie | À faire |
+| B7 | Présent | 19 passants nommés sur 35 affichent le choix | À faire |
+| B8 | En partie | « Dans la circulation » s'affiche, mais l'estimation reste figée 9 à 22 s avant | À faire |
+| B9 | Présent | La clé impose la couleur suivante | À faire |
+| B10 | Déjà corrigé | Lecture du code | Déjà réparé avant la passe |
+| B11 | Présent | 0 témoin entendu et 0 inspecteur sur 60 pour le second crime | À faire |
+| B12 | Déjà corrigé | Lecture du code | Déjà réparé avant la passe |
+| B13 | En partie | Repeinte si l'action réussit. Ratée (15 %), 180 $ perdus sans pouvoir réessayer | À faire |
+| B14 | Déjà corrigé | Écran et vagues réelles font le même calcul | Déjà réparé avant la passe |
+| B15 | En partie | Gang actuel affiché ; difficulté d'origine, et renforts absents de l'alerte et du panneau en ville | À faire |
+| B16 | Présent | Les rues de gang ouvertes sont refusées : à remettre | À faire |
+| B17 | Déjà corrigé | Attente tenue après 12 autres missions | Déjà réparé avant la passe |
+| B18 | Déjà corrigé | Le butin suit la rue attaquée | Déjà réparé avant la passe |
+| B19 | Déjà corrigé | Bouton « Faire surveiller », mission jouée | Déjà réparé avant la passe |
+| B20 | Présent | Seul « Exiger » le fait réagir | À faire |
+| B21 | Présent | L'entrée ne lit pas l'état de la porte | À faire |
+| B22 | En partie | 3 meubles inaccessibles avec E, 9 autres depuis la moitié des places | À faire |
+| B23 | Présent | Le texte ne regarde pas s'il était déjà là | À faire |
+| B24 | Présent | Plus large : après une alarme, la serrure n'est jamais changée (15 minutes testées) | À faire |
+| B25 | Présent | Le filtre se fait par emplacement, pas par objet | À faire |
+| B26 | Présent | 8 logements sur 175 ont un doublon | À faire |
+| B27 | En partie | Aucune voiture traversée ; le tracé mord encore le bord dans 51 trajets sur 352, de 26 cm au pire | À faire |
+| B28 | Présent | 17 cm reproduits. Les piétons ne sont pas repoussés par les voitures garées | À faire |
+| B29 | Présent | Seule la distance au fourgon est regardée | À faire |
+| B30 | Impossible à confirmer | La simulation seule reste sous 11 ms : à mesurer dans le navigateur avant de toucher | À faire |
+| B31 | En partie | 0 renversé sur 108 s'il est immobile ou se rend. 10 sur 36 s'il a tiré dans les 10 s : règle écrite, à trancher par Baptiste | À faire |
+| B32 | En partie | Vol : 27 au plus, un seul témoin. Double compte encore possible pour un crime grave | À faire |
+| B33 | En partie | Bon si on est seul. Avec deux hommes, ils tirent d'eux-mêmes et annulent l'avertissement, qui dit seulement « Là-bas ! » | À faire |
+| B34 | En partie | Rue libre : jamais touché. Arrêté dans un bouchon chez un gang, il redevient une cible après 6 s | À faire |
+| B35 | En partie | Étiquettes bonnes. Plusieurs conseils affichés en même temps | À faire |
+
+### C. Textes (vague 3)
+| N° | Au tri | Constat | État final |
+|---|---|---|---|
+| C1 | En partie | 60 s annoncées, les 26 s d'alarme non dites | À faire |
+| C2 | En partie | Manquent le bouclier, la compétence de tir et la voiture | À faire |
+| C3 | Présent | Phrase affichée, et un effet ajouté par erreur (15 %) à retirer | À faire |
+| C4 | Présent |  | À faire |
+| C5 | Déjà corrigé |  | Déjà réparé avant la passe |
+| C6 | Déjà corrigé |  | Déjà réparé avant la passe |
+| C7 | Présent | La règle est bien l'arrêt du temps en voiture ; rien ne le dit | À faire |
+| C8 | En partie | Témoin et arme justes. Accuser et corrompre annoncent plus que la baisse immédiate | À faire |
+| C9 | Déjà corrigé |  | Déjà réparé avant la passe |
+| C10 | Déjà corrigé |  | Déjà réparé avant la passe |
+| C11 | Déjà corrigé |  | Déjà réparé avant la passe |
+| C12 | Présent |  | À faire |
+| C13 | Présent |  | À faire |
+| C14 | Présent | Rien ne parle des autres gangs | À faire |
+| C15 | Déjà corrigé |  | Déjà réparé avant la passe |
+| C16 | En partie | Le chef est cité, mais rien ne dit avant 19 s qu'il doit tomber | À faire |
+| C17 | En partie | Le total est juste, la raison n'est dite qu'à leur arrivée | À faire |
+| C18 | En partie | Dit pour la prise, pas pour le braquage du menu | À faire |
+| C19 | Présent | Le texte pousse à attendre pour rien | À faire |
+| C20 | Présent | L'écran n'écoute pas les pertes de réputation | À faire |

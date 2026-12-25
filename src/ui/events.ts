@@ -115,6 +115,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         break;
       case 'player_back':
         store.toast(e.cash >= 1 ? `De retour : ${money(e.cash)} d'argent sale à l'abri` : 'De retour à la planque', e.cash >= 1 ? 'sale' : 'info');
+        if (e.burglary >= 1) store.toast(`Tu progresses en effraction : +${Math.round(e.burglary)}${e.level === null ? '' : `, niveau ${e.level}`}`, 'bon');
         break;
       case 'player_status':
         if (e.status === 'hopital') openHospital(e.lost);

@@ -9,7 +9,7 @@ import {
 } from '../../types';
 import { getMap, remotePlace, streetFoes, type Foes } from '../../world';
 import { isOwned } from '../../world/home/facts';
-import { teamDues } from '../../world/racket';
+import { ruinRisk, safeDues } from '../../world/racket';
 import { openBases } from '../../world/turf';
 import { BURST_PAUSE } from '../attack';
 
@@ -54,6 +54,8 @@ function checkTarget(state: GameState, { kind, target }: RemotePlan): RejectReas
     }
     // Une escorte passe par une rue du clan : ailleurs, le convoi n'arriverait pas.
     if (kind === 'escorter' && owner !== 'joueur') return state.unlocks.includes(target.streetId) ? 'rue_non_tenue' : 'verrouille';
+    // Une rue encore fermée au joueur l'est aussi à ses équipes, même pour regarder.
+    if (kind === 'surveiller' && owner !== 'joueur' && !state.unlocks.includes(target.streetId)) return 'verrouille';
     return recent && kind !== 'surveiller' ? 'deja_fait' : null;
   }
   if (kind === 'surveiller' && target.type === 'maison') {
@@ -85,6 +87,22 @@ export function checkPlan(state: GameState, plan: RemotePlan): RejectReason | nu
   if (manIds.some((id) => !state.men.some((m) => m.id === id))) return 'introuvable';
   if (manIds.some((id) => !isManAvailable(state, id) || state.mission?.units.some((u) => u.manId === id))) return 'homme_indisponible';
   return state.remote.missions.filter((m) => m.memo.fini !== true).length >= REMOTE.max ? 'trop_de_missions' : null;
+}
+
+/** Sans objet pour cette mission : pas même à montrer. */
+const OFF_LIST: ReadonlySet<RejectReason> = new Set(['rue_deja_tenue', 'rue_non_tenue', 'bien_occupe', 'deja_connu']);
+/** Cibles à montrer pour cette mission, avec leur refus éventuel. Seule liste, pour la carte et le téléphone. Pure. */
+export function teamTargets(state: GameState, kind: RemoteKind): { target: RemoteTarget; reason: RejectReason | null }[] {
+  const map = getMap(), types = TARGETS[kind];
+  const all: RemoteTarget[] = [
+    ...(types.includes('rue') ? map.streetIds.map((streetId): RemoteTarget => ({ type: 'rue', streetId })) : []),
+    ...(types.includes('commerce') ? map.shops.map((x): RemoteTarget => ({ type: 'commerce', shopId: x.id })) : []),
+    ...(types.includes('maison') ? map.homes.map((x): RemoteTarget => ({ type: 'maison', homeId: x.id })) : []),
+  ];
+  const shut = !state.unlocks.includes('missions_equipe');
+  return all.map((target) => ({ target, reason: checkTarget(state, { kind, target, manIds: [], stance: 'prudent' }) }))
+    .filter((x) => x.reason === null || !OFF_LIST.has(x.reason) || (kind === 'escorter' && x.reason === 'rue_non_tenue'))
+    .map((x) => (shut ? { ...x, reason: 'verrouille' } : x));
 }
 
 /** Ceux d'en face, en ce moment, si une équipe a surveillé cette rue depuis moins d'un jour. Sinon null : on ne sait pas. */
@@ -149,8 +167,9 @@ export function forecastOf(state: GameState, plan: RemotePlan): Forecast {
   const exposure = (2 * against) / (force + against);
   const cap = plan.manIds.length > 1 ? REMOTE.maxChance : 1 - chance;
   const injury = Math.min(cap, kind.injury * stance.injury * exposure);
-  const money = plan.target.type === 'commerce' ? teamDues(state, plan.target.shopId, plan.stance)
-    : [Math.round(kind.money[0] * stance.money * grade.money), Math.round(kind.money[1] * stance.money * grade.money)] as [number, number];
+  // Prudente, l'équipe s'arrête avant de ruiner le commerçant.
+  const most = plan.target.type === 'commerce' && plan.stance === 'prudent' ? safeDues(state, plan.target.shopId) : Infinity;
+  const money: [number, number] = [Math.min(most, Math.round(kind.money[0] * stance.money * grade.money)), Math.min(most, Math.round(kind.money[1] * stance.money * grade.money))];
   return {
     chance,
     duration: 2 * travelTime(baseFor(state, site.pos), site.pos) + actionTime(plan),
@@ -159,6 +178,12 @@ export function forecastOf(state: GameState, plan: RemotePlan): Forecast {
     injury, death: Math.min(injury, kind.death * stance.death * exposure),
     heat: kind.heat * stance.heat,
   };
+}
+/** Racket : risque que le commerçant fasse faillite si l'équipe réussit. Même somme et même règle qu'au retour. null : autre mission. */
+export function ruinRiskOf(state: GameState, plan: RemotePlan): number | null {
+  if (plan.target.type !== 'commerce') return null;
+  const { money, duration } = forecastOf(state, plan);
+  return ruinRisk(state, plan.target.shopId, money, duration);
 }
 export const travelTime = (from: Vec2, to: Vec2): number => distance(from, to) / REMOTE.speed;
 export const actionTime = (plan: Pick<RemotePlan, 'kind' | 'stance'>): number => REMOTE.kinds[plan.kind].duration * REMOTE.stances[plan.stance].duration;

@@ -206,7 +206,12 @@ export function settlePlayer(ctx: SimContext): void {
     ctx.emit({ type: 'player_status', status: 'hopital', until, lost });
     return;
   }
-  ctx.emit({ type: 'player_back', ...depositHaul(ctx) });
+  // Il rentre sans bilan : ce qu'il a appris en cambriolant se dit à son retour.
+  const line = ctx.state.report?.men.find((l) => l.manId === PLAYER_ID);
+  ctx.emit({
+    type: 'player_back', ...depositHaul(ctx), burglary: line?.xp.effraction ?? 0,
+    level: line?.levelUps.includes('effraction') ? ctx.state.player.man.skills.effraction.level : null,
+  });
 }
 
 /** L'arme en main est perdue pour de bon : il se réveille avec la suivante. Sa protection et son accessoire suivent la même règle. */

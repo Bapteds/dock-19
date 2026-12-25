@@ -674,7 +674,8 @@ export type V3RejectReason =
 export type V3Event =
   // --- player ---
   | { type: 'player_out'; streetId: StreetId; followerIds: EntityId[] }
-  | { type: 'player_back'; cash: number; goods: number }
+  /** `burglary` : expérience d'effraction gagnée pendant la sortie. `level` : nouveau niveau atteint, sinon null. */
+  | { type: 'player_back'; cash: number; goods: number; burglary: number; level: number | null }
   | { type: 'weapon_drawn'; unitId: EntityId; slot: WeaponSlot; pos: Vec2 }
   | { type: 'outfit_changed'; outfit: OutfitId; masked: boolean }
   /** Fin de la défaite : hôpital ou arrestation. `lost` : argent sale perdu. */

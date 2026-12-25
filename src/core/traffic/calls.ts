@@ -15,7 +15,7 @@ import { crewOf, makeVehicle, park, seat, takeWheel } from './boarding';
 import {
   addDiscs, groundAt, isCalled, isParked, shapeOf, touch, unitIn, vm, type CallStage, type Disc, type Pose3,
 } from './common';
-import { gone, headingAt, joinLane, onRails, pointAt, project, roomAt } from './flow';
+import { gone, headingAt, joinLane, onRails, pointAt, project, regain, roomAt } from './flow';
 
 export interface VehicleCall {
   model: VehicleId;
@@ -399,6 +399,10 @@ function stepTail(ctx: SimContext, m: MissionState, v: Vehicle): void {
     if (gap > TAIL.far) turnIfShorter(ctx, v, target);
   } else if (mem.appel === 'sur_place' && (gap < TAIL.near || gap > TAIL.far)) {
     const lane = laneBeside(ctx, v);
+    if (!lane && now >= (mem.prochainPlan ?? 0)) {
+      mem.prochainPlan = now + TRAFFIC.unblock.unparkEvery;
+      if (straighten(ctx, v)) { mem.appel = 'route'; return; }
+    }
     const trip = lane && tripTo(ctx, v.model, lane.id, project(lane, v.pos).at + shapeOf(v.model).l / 2, tailStops(ctx, v, target), undefined, target);
     if (trip && clearBehind(ctx, v, lane) && drive(ctx, v, lane)) { mem.appel = 'route'; follow(v, trip); }
   }
@@ -502,10 +506,25 @@ function prepare(ctx: SimContext, m: MissionState, v: Vehicle): void {
   mem.pretA ??= now;
   if (!lane) {
     if (unseen(ctx, m, v.pos)) vanish(ctx, m, v);
+    else if (now >= (mem.prochainPlan ?? 0)) {
+      mem.prochainPlan = now + TRAFFIC.unblock.unparkEvery;
+      straighten(ctx, v);
+    }
     return;
   }
   if (!clearBehind(ctx, v, lane) && now - mem.pretA < MERGE_WAIT) return;
   if (drive(ctx, v, lane)) leaveTown(ctx, v);
+}
+/** Resté de travers, aucune voie dans son sens : il manœuvre pour en rejoindre une, puis `flow` l'y remet. */
+function straighten(ctx: SimContext, v: Vehicle): boolean {
+  const { traffic } = ctx.state, { mode } = v;
+  // Garé, il est dans la grille : il se gênerait lui-même.
+  v.mode = 'circule';
+  traffic.gridVersion++;
+  if (regain(ctx, v)) { v.goal = null; vm(v).partX = v.pos.x; vm(v).partZ = v.pos.z; return true; }
+  v.mode = mode;
+  traffic.gridVersion++;
+  return false;
 }
 function callBack(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, waited: number): void {
   // Il se bat, va se battre ou arrête quelqu'un : on l'attend encore un peu.

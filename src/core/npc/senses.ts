@@ -1,11 +1,11 @@
 /** Ce que l'on voit et entend : lumière, cône de vision, bruit. */
-import { AI, NPC, PLAYER } from '../../data';
+import { AI, HOMES, NPC, PLAYER } from '../../data';
 import { clockOf, daylightOf, weatherMult } from '../city';
 import { stainMult } from '../crime';
 import { legacyBonus } from '../economy';
 import { PHONE_OPEN, V4_OPEN, angleDelta, clamp, distance, headingTo, inRect, isActive } from '../query';
 import { PLAYER_ID, type EntityId, type GameState, type MapDef, type Mind, type Unit, type Vec2 } from '../types';
-import { getMap, homeById, lineOfSight } from '../world';
+import { getMap, homeById, interiorOf, lineOfSight } from '../world';
 import { isHome, num, sees, type Scene } from './common';
 import { isOpen } from './people';
 import { glowNotice } from './phone';
@@ -92,24 +92,34 @@ function notice(s: Scene, o: Unit): number {
     * (PHONE_OPEN ? glowNotice(state) : 1);
 }
 
-/** Ce que tient le personnage quand il entre dans une boutique. Ses hommes ne rangent jamais la leur : elle ne compte que levée. */
-const carries = (o: Unit): boolean => o.manId === PLAYER_ID && o.weapon.id !== 'poings';
+/** Une arme en main dans une boutique, la sienne ou celle d'un de ses hommes. */
+const carries = (o: Unit): boolean => o.weapon.id !== 'poings';
+/** Un objet pris se voit encore pendant ces secondes. */
+const JUST_TAKEN = 1;
 
 /** Boutique ouverte, entrée par la porte : l'équipe est chez un commerçant qui attend des clients. Entré avant la fermeture, on le reste. */
 export function isShopping(s: Scene, mind: Mind): boolean {
   if (s.def?.kind !== 'commerce' || s.home?.enteredBy !== 'cle' || mind.memo.vole === true) return false;
   return mind.memo.client === true || isOpen(s.ctx.state, s.def.id);
 }
-/** Client : visage découvert, mains vides, et qui ne touche à rien. */
+/** La pièce où l'on entre. L'arrière-boutique n'est pas pour les clients. */
+function isPublic(s: Scene, p: Vec2): boolean {
+  const room = interiorOf(s.ctx.map, s.def!.id)?.rooms.find((r) => inRect(p, r.rect));
+  return !room || room.module === HOMES.plans.commerce.door || room.module === HOMES.plans.commerce.bigDoor;
+}
+/** La main dans un meuble, ou un objet pris à l'instant. */
+const isStealing = (s: Scene, o: Unit): boolean => (s.home!.task?.kind === 'fouille' && s.home!.task.unitId === o.id)
+  || (o.manId === PLAYER_ID && s.now - num(s.home!.memo, 'pris_a', -Infinity) <= JUST_TAKEN);
+/** Client : dans la partie publique, visage découvert, mains vides, et qui ne touche à rien. */
 function isWelcome(s: Scene, mind: Mind, o: Unit): boolean {
   if (!isShopping(s, mind)) return false;
   mind.memo.client = true;
   // Pris la main dans un meuble : ce n'est plus jamais un client.
-  if (s.home!.task?.kind === 'fouille' && s.home!.task.unitId === o.id) { mind.memo.vole = true; return false; }
-  return !isThreatening(o) && !carries(o) && !(o.manId === PLAYER_ID && s.ctx.state.player.masked);
+  if (isStealing(s, o)) { mind.memo.vole = true; return false; }
+  return isPublic(s, o.pos) && !isThreatening(o) && !carries(o) && !(o.manId === PLAYER_ID && s.ctx.state.player.masked);
 }
 
-export interface Glimpse { unit: Unit; gap: number; menace: boolean; /** Arme levée, ou seulement en main chez un commerçant : la raison qu'il donne. */ armed: boolean; /** Soupçon par seconde. */ gain: number }
+export interface Glimpse { unit: Unit; gap: number; menace: boolean; /** Arme levée, ou seulement en main chez un commerçant : la raison qu'il donne. */ armed: boolean; /** Un client qui sort une arme, menace, fouille ou vole : plus aucun doute. */ flagrant: boolean; /** Soupçon par seconde. */ gain: number }
 
 /** L'homme de l'équipe qu'il remarque le plus, ou null. Le cône, la lumière et les murs comptent ; tout près, on se sent observé. */
 export function watch(s: Scene, mind: Mind, u: Unit): Glimpse | null {
@@ -124,12 +134,13 @@ export function watch(s: Scene, mind: Mind, u: Unit): Glimpse | null {
     if (!close && Math.abs(angleDelta(u.heading, headingTo(u.pos, o.pos))) > HALF_CONE) continue;
     const range = sightTo(state, map, o.pos, o.crouched, home);
     if ((!close && gap > range) || !sees(s, u.pos, o.pos)) continue;
-    const menace = isThreatening(o), armed = menace || (home && carries(o) && isShopping(s, mind));
+    const menace = isThreatening(o), shopping = home && isShopping(s, mind), armed = menace || (shopping && carries(o));
     // Dans la rue, seul un geste menaçant inquiète. Chez soi, une simple présence suffit.
     const intruder = home && s.def !== null && inRect(o.pos, s.def.interior) && !isWelcome(s, mind, o);
+    const flagrant = shopping && (menace || (intruder && (armed || mind.memo.vole === true)));
     const gain = !menace && !intruder ? 0
       : perSecond * notice(s, o) * (1 - (1 - FAR_SHARE) * Math.min(1, gap / Math.max(range, near))) * (menace ? MENACE : 1);
-    if (!best || gain > best.gain || (gain === best.gain && gap < best.gap)) best = { unit: o, gap, menace, armed, gain };
+    if (!best || (flagrant && !best.flagrant) || (flagrant === best.flagrant && (gain > best.gain || (gain === best.gain && gap < best.gap)))) best = { unit: o, gap, menace, armed, flagrant, gain };
   }
   return best;
 }

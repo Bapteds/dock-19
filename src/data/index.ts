@@ -431,6 +431,8 @@ export interface HomesData {
   levels: Record<HomeLevel, { name: string; valueMult: number; moneyMult: number; lock: number; alarm: number; residents: Range }>;
   scout: typeof homes.scout;
   entry: Record<EntryWay, { time: number; noise: number; skill: SkillId | null; tool: ToolId | null }>;
+  /** Secondes entre deux coups sur une porte ou une fenêtre : le rythme qu'on entend. */
+  knockEvery: number;
   crowbarTimeMult: number;
   lock: typeof homes.lock;
   alarm: typeof homes.alarm;

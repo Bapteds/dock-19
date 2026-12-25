@@ -107,12 +107,12 @@ function Judgment({ s, t }: { s: GameState; t: Trial }) {
       <p class={`verdict ${t.verdict}`} role="status">{VERDICTS[t.verdict!]}</p>
       <Charge value={t.charge} />
       <ul class="faits">
-        {t.verdict === 'relaxe' && <li><Icon id="valide" /><span class="grandit">Tu sors libre{t.fine > 0 && <small class="doux"> frais de l'arrestation</small>}</span>{t.fine > 0 && <em>−{money(t.fine)}</em>}</li>}
-        {t.verdict === 'amende' && <li><Icon id="argent" /><span class="grandit">Amende<small class="doux"> {t.fine > 0 ? <>{pct(JUSTICE.fine.maxShare)} de ta fortune au plus, elle est à {money(fortuneOf(s))}</> : 'l\'argent saisi sur toi suffit'}</small></span>{t.fine > 0 && <em>−{money(t.fine)}</em>}</li>}
-        {t.verdict === 'peine' && <li><Icon id="barreaux" /><span class="grandit">{CIVICS.prison.name}<small class="doux"> tu pourras la jouer, ou la laisser passer</small></span><em class="chiffre">{clock(left)}</em></li>}
+        {t.verdict === 'relaxe' && <li><Icon id="valide" /><span class="grandit">Rien n'est retenu contre toi<small class="doux"> il reste ton arrestation : avocat ou courte peine</small></span></li>}
+        {t.verdict === 'amende' && <li><Icon id="argent" /><span class="grandit">Amende<small class="doux"> {t.fine > JUSTICE.fine.maxShare * fortuneOf(s) ? 'au moins le prix d\'une arrestation simple' : t.fine > 0 ? <>{pct(JUSTICE.fine.maxShare)} de ta fortune au plus, elle est à {money(fortuneOf(s))}</> : 'l\'argent saisi sur toi suffit'}</small></span>{t.fine > 0 && <em>−{money(t.fine)}</em>}</li>}
+        {t.verdict === 'peine' && <li><Icon id="barreaux" /><span class="grandit">{CIVICS.prison.name}<small class="doux">{t.charge < amendeUnder && ' pas assez d\'argent propre pour l\'amende,'} tu pourras la jouer, ou la laisser passer</small></span><em class="chiffre">{clock(left)}</em></li>}
         <li><Icon id="dossier" /><span class="grandit">{t.caseIds.length > 1 ? `${t.caseIds.length} dossiers sont fermés` : 'Ton dossier est fermé'}<small class="doux"> on ne te jugera pas deux fois pour ça</small></span></li>
       </ul>
-      <div class="actions"><Button kind="plein" autoFocus command={command} why={whyNot(s, command)} onClick={() => store.closeModal(true)}>{t.verdict === 'peine' ? 'Partir en prison' : t.verdict === 'amende' ? 'Payer et sortir' : 'Sortir libre'}</Button></div>
+      <div class="actions"><Button kind="plein" autoFocus command={command} why={whyNot(s, command)} onClick={() => { if (t.verdict === 'relaxe') judged = false; store.closeModal(true); }}>{t.verdict === 'peine' ? 'Partir en prison' : t.verdict === 'amende' ? 'Payer et sortir' : 'Régler l\'arrestation'}</Button></div>
     </>
   );
 }

@@ -11,11 +11,12 @@ import {
   type Forecast, type GameState, type RejectReason, type RemoteCommand, type RemoteMission, type RemotePlan, type RemoteState, type SimContext,
 } from '../../types';
 import { addHeat, remotePlace } from '../../world';
+import { safeDues } from '../../world/racket';
 import { actionTime, baseFor, checkPlan, forecastOf, isSpent, startHealth, travelTime } from './forecast';
 import { closeLive, stepLive, tryLive } from './live';
 import { begin, momentOf, moneyOf, planOf, rngOf } from './plan';
 
-export { watchedFoes } from './forecast';
+export { ruinRiskOf, teamTargets, watchedFoes } from './forecast';
 export { teamFates, type TeamFate } from './plan';
 
 /** Missions finies toujours gardées pour l'écran d'équipe. Les réussites de la semaine restent en plus : `forecast.ts` y lit l'attente. */
@@ -119,7 +120,9 @@ function finish(ctx: SimContext, r: RemoteMission): void {
   // Parti déjà blessé : on ne compte que ce qui lui est arrivé là-bas.
   r.health = r.health.map((h, i) => h / Number(r.memo[`depart_${i}`]));
   const lost = r.manIds.flatMap((id, i) => (r.memo[`mort_${i}`] === true ? [manById(state, id)?.name ?? ''] : [])).filter(Boolean);
-  const { money, items } = r.loot;
+  const { items } = r.loot;
+  // Un braquage a pu vider la caisse pendant le trajet : prudents, ils n'en prennent pas plus que ce qu'il peut perdre.
+  const money = r.target.type === 'commerce' && r.stance === 'prudent' ? Math.min(r.loot.money, safeDues(state, r.target.shopId)) : r.loot.money;
   // À la planque, même si le joueur est en ville. La part des hommes : `economy/teams.ts`.
   if (money) addDirty(ctx, money, 'coup', true);
   for (const item of items) addItem(ctx, item);

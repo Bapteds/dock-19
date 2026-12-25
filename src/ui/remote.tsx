@@ -5,11 +5,9 @@
 import { useEffect, useState } from 'preact/hooks';
 import { isManAvailable } from '../core/economy';
 import { forecast } from '../core/combat';
-import { watchedFoes } from '../core/combat/remote';
+import { ruinRiskOf, teamTargets, watchedFoes } from '../core/combat/remote';
 import { distance, inRect, rectCenter } from '../core/query';
-import { checkCommand } from '../core/sim';
-import { fairDues, homeFacts } from '../core/world';
-import { greedRisk } from '../core/world/racket';
+import { homeFacts } from '../core/world';
 import { REMOTE_KINDS, type EntityId, type GameState, type RejectReason, type RemoteKind, type RemoteMission, type RemotePlan, type RemoteTarget, type Vec2 } from '../core/types';
 import { REMOTE, STREETS } from '../data';
 import { moveTo } from './cars';
@@ -22,7 +20,6 @@ import { managementKey, store, useGame } from './store';
 import { REMOTE_NAMES, clock, foesText, money, pct, targetName, unlockHint } from './text';
 
 export const REMOTE_ICONS: Record<RemoteKind, IconId> = { attaquer: 'tirer', defendre: 'couvrir', racketter: 'argent', cambrioler: 'coffre', escorter: 'volant', surveiller: 'recentrer' };
-const HOME_KINDS: ReadonlySet<RemoteKind> = new Set(['cambrioler', 'surveiller']);
 const PHASES: Record<RemoteMission['phase'], string> = { trajet: 'En route', action: 'Sur place', retour: 'Ils rentrent', rappel: 'Rappelés, ils rentrent' };
 /** Maisons montrées au plus : les mieux connues d'abord. */
 const MOST = 8;
@@ -60,6 +57,15 @@ const fitsFor = (s: GameState, target: RemoteTarget): RemoteKind[] => REMOTE_KIN
   const u = REMOTE.kinds[k].unlock;
   return (u === null || s.unlocks.includes(u)) && targets(s, k, target).some((x) => x.reason === null && key(x.target) === key(target));
 });
+/** Pourquoi cette équipe ne peut pas partir, avec les mêmes mots sur la carte et au téléphone. */
+export const teamWhy = (s: GameState, plan: RemotePlan): string | null =>
+  whyNot(s, { type: 'send_team', plan }, { unlock: plan.target.type === 'rue' ? plan.target.streetId : undefined, say: { deja_fait: 'Déjà prise pour cible' } });
+/** Aucune mission possible sur cette cible : la raison, sinon null. */
+export function whyNoTeam(s: GameState, target: RemoteTarget): string | null {
+  if (fitsFor(s, target).length) return null;
+  const kind = REMOTE_KINDS.find((k) => targets(s, k, target).some((x) => key(x.target) === key(target)));
+  return (kind && teamWhy(s, { kind, target, manIds: [s.men[0]?.id ?? 0], stance: 'prudent' })) ?? 'Tes hommes n\'ont rien à faire là pour l\'instant';
+}
 /** Une rue du gang ou une maison pas encore bien connue : des hommes peuvent aller voir. */
 export const canWatch = (s: GameState, target: RemoteTarget): boolean => s.unlocks.includes('missions_equipe') && target.type !== 'commerce'
   && !(target.type === 'rue' && s.streets[target.streetId].owner === 'joueur') && targets(s, 'surveiller', target).some((x) => x.reason === null && key(x.target) === key(target));
@@ -116,17 +122,10 @@ function Away({ s, m }: { s: GameState; m: RemoteMission }) {
 
 /** `first` : cible déjà choisie, sur la carte par exemple. Elle passe en tête, même si la liste est coupée. */
 function targets(s: GameState, kind: RemoteKind, first: RemoteTarget | null = draft.target): { target: RemoteTarget; reason: RejectReason | null }[] {
-  const { map } = store.api;
-  const man = s.men.find((m) => isManAvailable(s, m.id))?.id;
-  const all: RemoteTarget[] = kind === 'racketter' ? map.shops.map((x) => ({ type: 'commerce', shopId: x.id }))
-    : [...(kind === 'cambrioler' ? [] : map.streetIds.map((streetId): RemoteTarget => ({ type: 'rue', streetId }))), ...(HOME_KINDS.has(kind) ? map.homes.map((x): RemoteTarget => ({ type: 'maison', homeId: x.id })) : [])];
   let homes = 0;
   const known = (t: RemoteTarget) => (t.type === 'maison' ? s.homes.list[t.homeId]?.scouted ?? 0 : 0);
-  return all.map((target) => {
-    const reason = checkCommand(s, { type: 'send_team', plan: { kind, target, manIds: man === undefined ? [] : [man], stance: 'prudent' } });
-    // Le manque d'hommes ou d'équipes se dit au bouton, pas sur chaque cible.
-    return { target, reason: reason === 'homme_indisponible' || reason === 'equipe_invalide' || reason === 'trop_de_missions' ? null : reason };
-  }).filter((x) => x.reason !== 'rue_deja_tenue' && (x.reason !== 'rue_non_tenue' || kind === 'escorter') && x.reason !== 'bien_occupe' && x.reason !== 'deja_connu')
+  // Le manque d'hommes ou d'équipes se dit au bouton, pas sur chaque cible.
+  return teamTargets(s, kind)
     .sort((a, b) => Number(first !== null && key(b.target) === key(first)) - Number(first !== null && key(a.target) === key(first)) || Number(a.reason !== null) - Number(b.reason !== null) || known(b.target) - known(a.target)).filter((x) => x.target.type !== 'maison' || ++homes <= MOST);
 }
 function targetNote(s: GameState, t: RemoteTarget): string {
@@ -146,7 +145,7 @@ function Plan({ s }: { s: GameState }) {
   const manIds = draft.manIds.filter((id) => isManAvailable(s, id) && !s.mission?.units.some((u) => u.manId === id));
   const plan: RemotePlan | null = target && { kind: draft.kind, target, manIds, stance: draft.stance };
   const command = plan && ({ type: 'send_team', plan } as const);
-  const f = plan && manIds.length ? forecast(s, plan) : null;
+  const f = plan && manIds.length ? forecast(s, plan) : null, ruin = plan && ruinRiskOf(s, plan);
   return (
     <>
       <h3>Envoyer une équipe <span class="chiffre doux">{running(s).length}/{REMOTE.max}</span></h3>
@@ -156,7 +155,7 @@ function Plan({ s }: { s: GameState }) {
           <li key={key(t)}>
             <button type="button" class="ligne-clic" aria-pressed={target !== null && key(t) === key(target)} aria-disabled={reason ? 'true' : undefined}
               onClick={() => { if (reason) { store.sound('refus'); return; } set({ target: t }); const at = targetPos(t); if (at) store.api.renderer.focusOn(at); }}>
-              <span class="grandit">{targetName(store.api.map, t)}</span><small class="doux">{reason ? whyNot(s, { type: 'send_team', plan: { kind: draft.kind, target: t, manIds: manIds.length ? manIds : [s.men[0]?.id ?? 0], stance: draft.stance } }, { say: { deja_fait: 'Déjà prise pour cible' } }) : targetNote(s, t)}</small>
+              <span class="grandit">{targetName(store.api.map, t)}</span><small class="doux">{reason ? teamWhy(s, { kind: draft.kind, target: t, manIds: manIds.length ? manIds : [s.men[0]?.id ?? 0], stance: draft.stance }) : targetNote(s, t)}</small>
             </button>
           </li>
         ))}
@@ -165,7 +164,7 @@ function Plan({ s }: { s: GameState }) {
       {draft.kind === 'cambrioler' && <p class="pied-note">Observe une maison en ville, ou fais-la surveiller : elle passe en tête, avec ce qu'elle cache.</p>}
       {draft.kind === 'surveiller' && <p class="pied-note">Une rue : combien ils sont, pendant un jour. Une maison : ses habitants, son alarme et ce qu'elle cache.</p>}
       {draft.kind === 'escorter' && <p class="pied-note">Seulement vers une rue à toi.</p>}
-      {draft.kind === 'racketter' && <p class="pied-note">{draft.stance === 'prudent' ? `Ils demandent la somme juste, ${money(fairDues())} au plus : il continue de payer.` : `Ils demandent trop : ${pct(greedRisk())} de risque qu'il cherche de l'aide et ne paie plus.`}</p>}
+      {draft.kind === 'racketter' && <p class="pied-note">{draft.stance === 'prudent' ? 'Ils prennent le plus possible sans le ruiner : il continue de payer.' : ruin === null ? 'Ils peuvent le ruiner : choisis un commerce pour voir le risque.' : `S'ils réussissent, ${pct(ruin)} de risque de faillite. Ruiné, il ne paie plus.`}</p>}
       <div class="hommes-choix" role="group" aria-label="Hommes">
         {s.men.map((m) => {
           const busy = !isManAvailable(s, m.id) || s.mission?.units.some((u) => u.manId === m.id), on = manIds.includes(m.id);

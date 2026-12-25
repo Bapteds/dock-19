@@ -1,8 +1,9 @@
 /** Réputation de chaque quartier, de -100 (terreur) à +100 (respect). */
-import { CROWD, ENEMIES, NPC } from '../../data';
+import { AI, CROWD, ENEMIES, NPC } from '../../data';
 import { caseOfBody, isNamed } from '../crime';
-import { V4_OPEN, clamp, districtAt, unitById } from '../query';
+import { V4_OPEN, clamp, distance, districtAt, isActive, unitById } from '../query';
 import { householdOf } from '../npc/people';
+import { lineOfSight } from '../world';
 import type { DistrictId, EntityId, GameEvent, GameState, ReputationCause, SimContext, StreetEventId } from '../types';
 
 /** Événements où l'équipe rend service à quelqu'un du quartier. */
@@ -38,6 +39,10 @@ const isBlamed = (state: GameState, bodyId: EntityId): boolean => {
   return file !== null && isNamed(file);
 };
 
+/** Quelqu'un d'autre que la victime vient de voir l'équipe agir : note de `crime/sight.ts`, à la seconde près. */
+const wasSeen = ({ crime, time }: GameState, victimId: EntityId): boolean => Object.entries(crime.memo)
+  .some(([key, at]) => key.startsWith('temoin_') && key !== `temoin_${victimId}` && time.now - Number(at) <= 1);
+
 /** Ce que l'équipe vient de faire. `combat` et `traffic` passent avant la foule ; `world` et `city`, au pas d'avant. */
 export function readDeeds(ctx: SimContext): void {
   const { state, map } = ctx;
@@ -46,13 +51,26 @@ export function readDeeds(ctx: SimContext): void {
   const isTeam = (id: EntityId | null) => unitById(state, id)?.faction === 'equipe';
   /** Une victime compte une fois blessée, une fois morte. */
   const once = (key: string) => { if (memo[key] === true) return false; memo[key] = true; return true; };
+  // V4, en ville : le quartier ne lui reproche que ce qu'on l'a vu faire. `crime` note qui a vu, au même pas mais après nous.
+  const strict = V4_OPEN && state.mission?.sortie?.player === true;
+  if (strict) for (const e of ctx.lastEvents) {
+    if (e.type === 'unit_hit' && e.faction === 'civil' && isTeam(e.attackerId) && !state.player.masked) {
+      const seen = wasSeen(state, e.unitId), victim = unitById(state, e.unitId), by = unitById(state, e.attackerId);
+      if (seen) memo[`vu_${e.unitId}`] = true;
+      // Encore debout, la victime peut dire elle-même qui l'a frappée.
+      const tells = seen || (victim !== null && by !== null && isActive(victim) && distance(victim.pos, by.pos) <= AI.sightRange && lineOfSight(state, map, victim.pos, by.pos));
+      if (tells && once(`blesse_${e.unitId}`)) addReputation(ctx, districtAt(map, e.pos), reputation.civilianHurt, 'civil_blesse');
+    } else if (e.type === 'unit_died' && e.faction === 'civil' && e.killerFaction === 'equipe' && memo[`vu_${e.unitId}`] === true && once(`mort_${e.unitId}`)) {
+      addReputation(ctx, districtAt(map, e.pos), reputation.civilianKilled, 'civil_blesse');
+    }
+  }
   for (const e of ctx.events) {
     switch (e.type) {
       case 'unit_hit':
-        if (e.faction === 'civil' && isTeam(e.attackerId) && once(`blesse_${e.unitId}`)) addReputation(ctx, districtAt(map, e.pos), reputation.civilianHurt, 'civil_blesse');
+        if (!strict && e.faction === 'civil' && isTeam(e.attackerId) && once(`blesse_${e.unitId}`)) addReputation(ctx, districtAt(map, e.pos), reputation.civilianHurt, 'civil_blesse');
         break;
       case 'unit_died':
-        if (e.faction === 'civil' && e.killerFaction === 'equipe' && once(`mort_${e.unitId}`)) addReputation(ctx, districtAt(map, e.pos), reputation.civilianKilled, 'civil_blesse');
+        if (!strict && e.faction === 'civil' && e.killerFaction === 'equipe' && once(`mort_${e.unitId}`)) addReputation(ctx, districtAt(map, e.pos), reputation.civilianKilled, 'civil_blesse');
         break;
       case 'unit_down': {
         const enemy = unitById(state, e.unitId)?.enemy;
@@ -60,7 +78,7 @@ export function readDeeds(ctx: SimContext): void {
         break;
       }
       case 'vehicle_boarded':
-        if (e.stolen && e.seen && isTeam(e.unitId)) addReputation(ctx, districtAt(map, e.pos), reputation.carStolenSeen, 'vol');
+        if (e.stolen && e.seen && isTeam(e.unitId) && !(strict && state.player.masked)) addReputation(ctx, districtAt(map, e.pos), reputation.carStolenSeen, 'vol');
         break;
       case 'body_found':
         // Personne ne sait que c'est lui : le quartier ne lui reproche rien tant que l'enquête ne l'a pas nommé.

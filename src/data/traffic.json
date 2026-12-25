@@ -8,6 +8,7 @@
   "follow": {"gap": 2.5, "headway": 1.1, "stopLine": 1.2},
   "lights": {"green": 14, "orange": 2.5, "allRed": 1.5},
   "crosswalk": {"lookAhead": 12, "stopBefore": 1.5, "pedestrianRange": 1.5},
+  "unblock": {"lightNext": 0.5, "jamTurn": 15, "regainEvery": 3, "regainReach": 8, "unparkEvery": 3},
   "horn": {"after": 2.5, "every": 6},
   "panic": {"radius": 26, "turnBackChance": 0.45, "abandonChance": 0.2, "speedMult": 1.4, "duration": 18},
   "board": {"range": 1.8, "time": 0.6, "lockSkillPerLevel": 0.06, "carjackTime": 1.2},

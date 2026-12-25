@@ -132,7 +132,7 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
       return {
         title: w.name, owner: mine ? 'À toi' : `Tenue par ${GANGS[street.gang].name.replace(/^L/, 'l')}`,
         lines: [mine ? warned ? `Attaquée dans ${clock(street.attack!.at - s.time.now)}` : 'Calme' : `Difficulté ${STREETS[id].difficulty}`, ...(foes ? [`En face : ${foesText(foes)}`] : []), ...(s.city.clash?.streetId === id ? ['Guerre de gangs en ce moment'] : [])],
-        actions: mine ? ['Défendre, surveiller'] : ['Prendre la rue', 'Surveiller'], team: { type: 'rue', streetId: id },
+        actions: mine ? ['Défendre, surveiller'] : s.unlocks.includes(id) ? ['Prendre la rue', 'Surveiller'] : [], team: { type: 'rue', streetId: id },
       };
     }
     case 'homme': {

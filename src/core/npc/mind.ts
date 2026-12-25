@@ -231,7 +231,7 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
     // Il l'a fait sortir : tant que l'autre reste dehors sans menacer, l'affaire est close.
     if (memo.averti === true && !seen.menace && !isInside(s, seen.unit.pos)) return;
     // Pris de court : la surprise fait d'abord un méfiant, puis un alerté.
-    raise(s, mind, seen.gain * dt, seen.armed ? 'arme' : 'vue', seen.unit.pos);
+    raise(s, mind, seen.flagrant ? 100 : seen.gain * dt, seen.armed ? 'arme' : 'vue', seen.unit.pos);
   }
   if (mind.mode === 'alerte' || !s.home || !s.def || !isHome(s, mind, u)) return;
   if (mind.asleep) {

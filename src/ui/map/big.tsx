@@ -12,7 +12,7 @@ import { keyName } from '../keyboard';
 import { News, news } from '../news';
 import { Button, whyNot } from '../parts';
 import { advice } from '../places';
-import { Team, canWatch, inTrouble, pickTarget, prepareTeam } from '../remote';
+import { Team, canWatch, inTrouble, pickTarget, prepareTeam, whyNoTeam } from '../remote';
 import { Reputation } from '../reputation';
 import { managementKey, store, useGame, useLocal } from '../store';
 import { money, v3Open } from '../text';
@@ -495,7 +495,7 @@ function CardBox({ card, close, show }: { card: Card; close: () => void; show: (
             : current ? <Button onClick={() => goThere(null)}>Arrêter le guidage{left !== null && `, ${meters(left)}`}</Button>
               : <Button kind="plein" onClick={() => { if (goThere(target)) close(); }}>{x.kind === 'homme' ? 'Le rejoindre' : target.type === 'homme' && x.kind !== 'equipe' ? 'Le suivre' : 'Y aller'}</Button>}
           {!solo && men.length > 0 && x.kind !== 'homme' && <Button onClick={() => { sendMen(at); close(); }}>Y envoyer mes hommes</Button>}
-          {f.team && s.unlocks.includes('missions_equipe') && <Button onClick={() => { prepareTeam(s, f.team!); show(null); refresh(); }}>Envoyer une équipe</Button>}
+          {f.team && s.unlocks.includes('missions_equipe') && <Button why={whyNoTeam(s, f.team)} onClick={() => { prepareTeam(s, f.team!); show(null); refresh(); }}>Envoyer une équipe</Button>}
           {f.team && canWatch(s, f.team) && <Button onClick={() => { prepareTeam(s, f.team!, 'surveiller'); show(null); refresh(); }}>Faire surveiller</Button>}
           {!hero(s) && <Button onClick={() => { store.api.renderer.focusOn(at); toggleMap(); }}>Y amener la vue</Button>}
           {!own && x.kind !== 'homme' && x.kind !== 'equipe' && <Button why={full ? `${NAV.markersMax} repères au plus : retires-en un` : null} onClick={() => setPlacing(true)}>Poser un repère</Button>}

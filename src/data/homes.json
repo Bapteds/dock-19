@@ -612,6 +612,7 @@
     "fenetre": {"time": 7, "noise": 9, "skill": "discretion", "tool": null},
     "cle": {"time": 1, "noise": 1, "skill": null, "tool": null}
   },
+  "knockEvery": 1.2,
   "crowbarTimeMult": 0.5,
   "lock": {"speed": 0.55, "speedPerLock": 0.12, "width": 0.3, "widthPerSkill": 0.012, "widthPerLock": -0.035, "needed": 2, "maxMisses": 3},
   "alarm": {"delay": 12, "policeDelay": 45, "policeDelayPerLevel": -5, "cutTime": 6, "callDelay": 50},

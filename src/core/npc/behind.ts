@@ -60,9 +60,11 @@ export function listenBehindDoor(s: Scene, events: readonly GameEvent[]): void {
     placesIn(ctx, home.id).forEach((p, i) => {
       const id = p.resident.id, up = npc.memo[`leve_${id}`] !== undefined;
       const heard = heardAt(s, p.pos, p.asleep && !up, e.pos, e.radius);
-      if (heard <= 0) return;
+      // Un dormeur : une chance de se réveiller à chaque bruit qu'il entendrait éveillé, plus grande de près.
+      const loud = p.asleep && !up ? heardAt(s, p.pos, false, e.pos, e.radius) : 0, wakes = loud > 0 && ctx.rng.chance(NPC.hearing.wakeChance * loud);
+      if (heard <= 0 && !wakes) return;
       npc.memo.guet = home.id;
-      const doubt = Math.min(NPC.suspicion.alerteAt - 1, doubtOf(npc, id, now) + NPC.hearing.suspicion * heard);
+      const doubt = Math.min(NPC.suspicion.alerteAt - 1, Math.max(wakes ? NPC.suspicion.mefiantAt : 0, doubtOf(npc, id, now) + NPC.hearing.suspicion * heard));
       npc.memo[`eveil_${id}`] = doubt;
       if (up || doubt < NPC.suspicion.mefiantAt) return;
       npc.memo[`leve_${id}`] = now;

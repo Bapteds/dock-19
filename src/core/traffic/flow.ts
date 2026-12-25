@@ -53,10 +53,17 @@ const TURN_NODES = 700, TURN_RETRY = 6;
  * devant l'obstacle, et derrière lui quand il recule pour se donner de la place.
  */
 const FREE = { after: 9, retry: 4, nodes: 1600, ahead: [7, 26], back: [5, 13] };
+/** Conducteur sans danger : une seule recherche par essai, courte, pour ne pas alourdir le pas. `turn` : demi-tour, une fois les trois manœuvres ratées. */
+const LIGHT = { nodes: 1200, turn: 2400 };
 /** V4. Vitesse à laquelle un blocage est oublié. */
 const ROLLING = 3;
 /** V4. Un civil coincé dans la file, devant une sirène, fait demi-tour après cette attente. */
 const FILE_TURN = 10;
+/**
+ * Se dégager sans danger. `lightNext` : délai avant la manœuvre suivante. `jamTurn` : attente dans une file derrière un obstacle avant le demi-tour.
+ * `regainEvery`, `regainReach` : arrêté de travers, délai entre deux essais pour rejoindre une voie, et distance où on la cherche, en mètres.
+ */
+const U = T.unblock;
 
 // --- Réseau, calculé une fois ---------------------------------------------------------------
 
@@ -598,8 +605,9 @@ function blocked(f: Flow, v: Vehicle, m: MissionState, cause: Cause, length: num
     if (wait > PUSH_AFTER) mem.pousse = now + PUSH_FOR;
     return;
   }
-  // V4. Devant une sirène qui n'avance plus, la file se défait : chacun fait demi-tour quand il le peut.
-  if (cause === 'file' && mem.presse !== undefined && now < mem.presse && wait > FILE_TURN && now >= (mem.prochainPlan ?? 0)) {
+  // V4. Devant une sirène qui n'avance plus, ou derrière une épave, la file se défait : chacun fait demi-tour quand il le peut.
+  const pressed = mem.presse !== undefined && now < mem.presse;
+  if (cause === 'file' && wait > (pressed ? FILE_TURN : U.jamTurn) && now >= (mem.prochainPlan ?? 0) && (pressed || jammed(f, v))) {
     mem.prochainPlan = now + TURN_RETRY;
     turnBack(f, v);
     return;
@@ -608,9 +616,14 @@ function blocked(f: Flow, v: Vehicle, m: MissionState, cause: Cause, length: num
   if (v.mode === 'fuite' && wait > PASS_AFTER) { mem.abandon = true; return; }
   if (wait > PASS_AFTER && mem.depasse === undefined && pass(f, v, length)) return;
   if (wait > TURN_AFTER && now >= (mem.prochainPlan ?? 0)) {
-    mem.prochainPlan = now + TURN_RETRY;
-    turnBack(f, v);
+    const step = (mem.degagements ?? 0) % 3;
+    mem.prochainPlan = now + (step < 2 ? U.lightNext : TURN_RETRY / 2);
+    if (f.lanes[v.lane!.id].junction === null) free(f, v, step);
   }
+}
+/** Quelqu'un devant lui, sur sa voie, est arrêté par un obstacle : la file n'avancera pas. */
+function jammed(f: Flow, v: Vehicle): boolean {
+  return f.on[v.lane!.id].some((o) => o !== v && nose(o) > nose(v) && o.speed < 0.5 && vm(o).cause === 'obstacle');
 }
 export function outOfSight(ctx: SimContext, m: MissionState, p: Vec2): boolean {
   const d = teamDistance(m, p);
@@ -624,16 +637,17 @@ function pass(f: Flow, v: Vehicle, length: number): boolean {
   const other = f.lanes[here.opposite], a = pointAt(here, here.length / 2), b = pointAt(other, other.length / 2);
   const side = Math.hypot(a.x - b.x, a.z - b.z);
   const at = v.lane!.at;
-  // Fin de l'obstacle : premier endroit où la voiture entière tient à nouveau sur sa voie.
+  // Fin de l'obstacle : premier endroit où la voiture entière tient à nouveau sur sa voie. Si la voie sort de la carte, il peut sortir en doublant.
+  const leaves = here.next.length === 0;
   let end = -1, clear = 0;
   for (let s = 0; s < 30; s += 1) {
-    if (at + s > here.length) return false;
+    if (at + s > here.length) { if (!leaves) return false; end = here.length; break; }
     const p = pointAt(here, at + s);
     const hit = [...f.things, ...f.people].some((o) => o.id !== v.id && Math.hypot(o.x - p.x, o.z - p.z) < o.r + shapeOf(v.model).w / 2 + 0.1);
     clear = hit ? 0 : clear + 1;
     if (s > 3 && clear >= length + 2) { end = at + s; break; }
   }
-  if (end < 0 || end > here.length - 1) return false;
+  if (end < 0 || (!leaves && end > here.length - 1)) return false;
   // Personne en face, ni sur le point d'arriver, et un seul qui double à la fois.
   const to = other.length - at + length;
   if (f.on[other.id].some((o) => rear(o) < to) || f.net.ends[other.id].some((id) => f.inside[id].length)) return false;
@@ -658,20 +672,24 @@ function turnBack(f: Flow, v: Vehicle, nodes = TURN_NODES): boolean {
   if (here.opposite === null || (shapeOf(v.model).l > 6 && nodes === TURN_NODES)) return false;
   const other = f.lanes[here.opposite], { l } = shapeOf(v.model);
   const mid = project(other, v.pos).at;
-  if (f.on[other.id].some((o) => o.lane && o.lane.at > mid - 16 && rear(o) < mid + 14)) return false;
+  // À l'arrêt, il ne vient pas sur nous : la manœuvre passe à côté de lui, sinon deux files se bloqueraient l'une l'autre.
+  if (f.on[other.id].some((o) => o.lane && o.speed > 0.5 && o.lane.at > mid - 16 && rear(o) < mid + 14)) return false;
   // Dans l'autre sens, un véhicule appelé doit encore pouvoir aller où on l'attend.
   if (isCalled(v) && !leadsOn(f.ctx, v, other, mid)) return false;
   const targets: Target[] = [];
   for (let at = mid - 3; at < mid + 12; at += 1.5) {
     if (at > l / 2 && at < other.length - l / 2 - 1) targets.push({ ...pointAt(other, at), h: headingAt(other, at) });
   }
-  return steerTo(f, v, targets, other.id, nodes);
+  if (steerTo(f, v, targets, other.id, nodes)) return true;
+  // Tout juste sorti du croisement, l'obstacle au ras du nez : il reste la place du bout de la voie d'en face, le nez à la ligne.
+  const last = other.length - l / 2 - 0.1;
+  return last > mid - 3 && last < mid + 3 && steerTo(f, v, [{ ...pointAt(other, last), h: headingAt(other, last) }], other.id, nodes);
 }
 /**
  * V4. Bloqué sous les yeux du joueur, il manœuvre pour de vrai. Dans l'ordre, à chaque essai : passer à côté, au mètre près ;
- * faire demi-tour ; reculer pour se donner la place du prochain essai.
+ * faire demi-tour ; reculer pour se donner la place du prochain essai. `only` : une seule de ces manœuvres, la recherche courte.
  */
-function free(f: Flow, v: Vehicle): boolean {
+function free(f: Flow, v: Vehicle, only?: number): boolean {
   const mem = vm(v), here = f.lanes[v.lane!.id], { l } = shapeOf(v.model), centre = v.lane!.at - l / 2, tries = mem.degagements ?? 0;
   mem.degagements = tries + 1;
   const along = (from: number, to: number): Target[] => {
@@ -683,7 +701,10 @@ function free(f: Flow, v: Vehicle): boolean {
     }
     return out;
   };
-  if (steerTo(f, v, along(FREE.ahead[0], FREE.ahead[1]), here.id, FREE.nodes)) return true;
+  if (only === 1) return turnBack(f, v, tries < 3 ? LIGHT.nodes : LIGHT.turn);
+  if (only === 2) return steerTo(f, v, along(-FREE.back[0], -FREE.back[1]), here.id, TURN_NODES);
+  if (steerTo(f, v, along(FREE.ahead[0], FREE.ahead[1]), here.id, only === 0 ? LIGHT.nodes : FREE.nodes)) return true;
+  if (only === 0) return false;
   if (turnBack(f, v, FREE.nodes)) return true;
   return tries % 2 === 0 && steerTo(f, v, along(-FREE.back[0], -FREE.back[1]), here.id, TURN_NODES);
 }
@@ -707,7 +728,32 @@ function offRails(f: Flow, v: Vehicle): void {
   if (state === 'suit') return;
   if (state === 'fini' && mem.rejoint !== undefined && joinLane(f.ctx, v, f.lanes[mem.rejoint])) return;
   if (isCalled(v)) { halt(ctx, v); return; }
-  flee(ctx, m, v);
+  if (mem.peur !== undefined && mem.peur >= ctx.state.time.now) { flee(ctx, m, v); return; }
+  // Rien ne lui fait peur : il reste au volant et cherche à rejoindre une voie.
+  v.mode = 'circule';
+  v.speed = 0;
+  delete mem.peur; delete mem.abandon;
+  mem.attente = (mem.attente ?? 0) + ctx.dt;
+  if (mem.attente > GONE_AFTER && v.role === 'ambiant' && !hasCrew(v) && outOfSight(ctx, m, v.pos)) { gone(ctx, m, v); return; }
+  if (ctx.state.time.now < (mem.prochainPlan ?? 0)) return;
+  mem.prochainPlan = ctx.state.time.now + U.regainEvery;
+  regain(ctx, v);
+}
+/** De travers, hors de sa voie : manœuvre jusqu'à la voie prévue, sinon la plus proche. Vrai s'il s'y met. */
+export function regain(ctx: SimContext, v: Vehicle): boolean {
+  const { lanes } = ctx.map.roads, { l } = shapeOf(v.model), { heavy } = VEHICLES[v.model], first = vm(v).rejoint;
+  const people: Disc[] = [], add = (p: Vec2, id: EntityId) => { if (distance(p, v.pos) < 12) people.push({ x: p.x, z: p.z, r: 0.35, vx: 0, vz: 0, soft: true, id }); };
+  for (const u of ctx.state.mission?.units ?? []) if (u.vehicleId === null && (u.life === 'actif' || u.life === 'a_terre')) add(u.pos, u.id);
+  for (const w of ctx.state.crowd.walkers) add(w.pos, w.id);
+  const f = { ctx, people } as unknown as Flow;
+  const near = lanes.filter((o) => o.junction === null && (isCalled(v) || !heavy || o.heavy)).map((o) => ({ o, q: project(o, v.pos) }))
+    .filter(({ q }) => q.gap < U.regainReach).sort((a, b) => Number(b.o.id === first) - Number(a.o.id === first) || a.q.gap - b.q.gap);
+  // Une voie par essai, chacune son tour.
+  const open = near.slice(0, 2).filter(({ o, q }) => !isCalled(v) || leadsOn(ctx, v, o, q.at));
+  if (!open.length) return false;
+  const { o, q } = open[Math.floor(ctx.state.time.now / U.regainEvery) % open.length], targets: Target[] = [];
+  for (let at = q.at - 6; at < q.at + 14; at += 1.5) if (at > l / 2 && at < o.length - l / 2 - 1) targets.push({ ...pointAt(o, at), h: headingAt(o, at) });
+  return steerTo(f, v, targets, o.id, LIGHT.nodes);
 }
 /** Pose le véhicule sur la voie là où il est, écart compris. */
 export function joinLane(ctx: SimContext, v: Vehicle, lane: Lane): boolean {

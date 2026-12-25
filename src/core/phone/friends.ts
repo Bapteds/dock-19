@@ -16,7 +16,7 @@ import { getMap } from '../world';
 import { changeRelation } from './bonds';
 import { addContact, contactById } from './contacts';
 import { checkGuest, startGuest } from './guests';
-import { startIncident } from './incidents';
+import { canStart, startIncident } from './incidents';
 import { addMessage } from './messages';
 import { bossOf, inDanger, note, spanOf, talk } from './people';
 import { isPhoneLive } from './read';
@@ -63,7 +63,8 @@ export function checkFavor(state: GameState, contactId: string, favor: FavorId):
     case 'voiture': return checkGuest(state, contact, { purpose: 'amener_voiture', mode: 'voiture', vehicleId: null });
     case 'combat': return checkGuest(state, contact, { purpose: 'couvrir', mode: 'pied', vehicleId: null });
     case 'cadeau': return state.phase !== 'mission' ? 'mauvaise_phase' : bagRoom(state) < GOODS[GIFT].size ? 'sac_plein' : null;
-    case 'mission': return state.phone.incidents.length ? 'pas_encore_disponible' : null;
+    // Il rappelle sur le numéro du joueur : sur un jetable, personne ne peut.
+    case 'mission': return !state.phone.main || state.phone.incidents.length || !canStart(state, 'dette_ami', contactId) ? 'pas_encore_disponible' : null;
     default: return null;
   }
 }
@@ -83,7 +84,8 @@ export function askFavor(ctx: SimContext, contactId: string, favor: FavorId): Te
   const { state } = ctx, contact = contactById(state, contactId)!, { now } = state.time;
   if (checkFavor(state, contactId, favor) || contact.ref.type !== 'ami') return talk(ctx, contact, 'reponse/impossible');
   const friend = friendOf(state, contact.ref.friendId)!, params: TextRef['params'] = {};
-  if (favor !== 'bar' && favor !== 'voiture' && favor !== 'combat') friend.favorAt = now + F.favorEvery;
+  // Pour `mission`, l'attente part de son rappel : tant qu'il n'a pas rappelé, elle ne coûte rien.
+  if (favor === 'service' || favor === 'cadeau') friend.favorAt = now + F.favorEvery;
   switch (favor) {
     case 'bar': {
       friend.memo.bar = now + F.barTime;
@@ -92,7 +94,7 @@ export function askFavor(ctx: SimContext, contactId: string, favor: FavorId): Te
       params.temps = spanOf(F.barTime);
       break;
     }
-    case 'service': if (!serve(ctx, contact, friend.id, params)) return talk(ctx, contact, 'reponse/impossible'); break;
+    case 'service': if (!serve(ctx, contact, friend.id, params)) { friend.favorAt = 0; return talk(ctx, contact, 'reponse/impossible'); } break;
     case 'voiture': case 'combat': {
       const trip = startTrip(ctx, contactId, { purpose: favor === 'voiture' ? 'amener_voiture' : 'couvrir', mode: favor === 'voiture' ? 'voiture' : 'pied', vehicleId: null });
       if (!trip) return talk(ctx, contact, 'reponse/impossible');
@@ -162,14 +164,14 @@ export function stepFriends(ctx: SimContext): void {
   }
   if (boss && tick % 40 === 0 && now >= Number(phone.memo.croiseA ?? F.meetFirst) && !inDanger(state) && !isMeeting(state)) FRIEND_IDS.some((id) => !friendOf(state, id) && cross(ctx, id, boss.pos));
 }
-/** Il rappelle dès qu'on est tranquille. Impossible trop longtemps : l'attente est rendue. */
+/** Il rappelle dès qu'on est tranquille. Impossible trop longtemps : on pourra lui redemander. */
 function stepMission(ctx: SimContext, friend: FriendState, calm: boolean): void {
   const { state } = ctx, { now, tick } = state.time, at = Number(friend.memo.mission);
   if (now < at) return;
   const started = calm && tick % 100 === 0 && !state.phone.incidents.length && startIncident(ctx, 'dette_ami', `ami:${friend.id}`);
   if (!started && now < at + PHONE.incidents.lookTime) return;
   delete friend.memo.mission;
-  if (!started) friend.favorAt = 0;
+  if (started) friend.favorAt = now + F.favorEvery;
 }
 /** Un verre promis : on y va, ou il a attendu pour rien. */
 function stepBar(ctx: SimContext, friend: FriendState, pos: Vec2 | null): void {

@@ -202,12 +202,13 @@ function stepLeaving(ctx: SimContext, m: MissionState, u: Unit): void {
   }
 }
 
-/** Ami à ses côtés : il suit. `fights` : c'est convenu, il s'en prend à ceux qui se battent tout près. Sinon il ne fait que se défendre. */
-function stepHelper(ctx: SimContext, m: MissionState, u: Unit, fights: boolean): void {
+/** Ami à ses côtés : il suit, et s'en prend aux hommes de gang qui se battent tout près. À personne d'autre : il ne tire jamais de lui-même. */
+function stepHelper(ctx: SimContext, m: MissionState, u: Unit): void {
   const { now } = ctx.state.time, me = chiefOf(m), gap = me ? distance(me.pos, u.pos) : Infinity;
   if (!me || me.life === 'mort' || gap > RULES.helpLost || now - Number(u.memo.visiteA) > RULES.helpTime) { sendAway(ctx, u); return; }
   if (u.vehicleId !== null) { giveOrder(ctx, u.id, { type: 'descendre' }); return; }
-  const foe = fights && m.units.filter((o) => o.faction === 'gang' && isActive(o) && o.ai?.mode === 'combat' && o.visible && distance(o.pos, u.pos) <= AI.sightRange)
+  u.fireMode = 'retenu';
+  const foe = m.units.filter((o) => o.faction === 'gang' && isActive(o) && o.ai?.mode === 'combat' && o.visible && distance(o.pos, u.pos) <= AI.sightRange)
     .sort((a, b) => distance(a.pos, u.pos) - distance(b.pos, u.pos))[0];
   if (foe && !giveOrder(ctx, u.id, { type: 'tirer', targetId: foe.id })) return;
   if (gap > 5) giveOrder(ctx, u.id, { type: 'aller', to: { ...me.pos }, run: gap > 9 });
@@ -229,6 +230,6 @@ export function stepVisitors(ctx: SimContext, m: MissionState): void {
       if ((!trip && since > RULES.orphan) || since > RULES.visitMax) sendAway(ctx, u);
       else if (trip?.stage === 'sur_place' && trip.dealId === null && trip.memo.fixe !== true) stayWith(ctx, u);
     // Venu l'aider, il le suit tant que dure sa venue : `phone/guests.ts` attend qu'il reparte pour la finir. Au volant ou venu prêter sa voiture, non.
-    } else if (u.memo.visite === 'reste' && (!trip || trip.purpose === 'rejoindre' || trip.purpose === 'couvrir')) stepHelper(ctx, m, u, trip?.purpose !== 'rejoindre');
+    } else if (u.memo.visite === 'reste' && (!trip || trip.purpose === 'rejoindre' || trip.purpose === 'couvrir')) stepHelper(ctx, m, u);
   }
 }

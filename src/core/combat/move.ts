@@ -280,6 +280,8 @@ export function aroundVehicles(ctx: SimContext, m: MissionState): void {
       if (u.life !== 'actif' || u.vehicleId !== null) continue;
       const dx = u.pos.x - v.pos.x, dz = u.pos.z - v.pos.z;
       if (Math.abs(dx) > l || Math.abs(dz) > l || bodyDistance(v, u.pos) >= gap) continue;
+      // Une voiture arrêtée sur son prochain point de passage : il le saute, sinon ils s'attendent l'un l'autre.
+      while (u.path.length > 1 && Math.abs(v.speed) < 0.5 && bodyDistance(v, u.path[0]) < gap) u.path.shift();
       const along = dx * s + dz * c, side = dx * c - dz * s;
       const outSide = w / 2 + gap - Math.abs(side), outEnd = l / 2 + gap - Math.abs(along);
       const step = u.stats.speed * COMBAT.move.runMult * ctx.dt;

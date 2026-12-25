@@ -4,7 +4,7 @@
  * `active.memo` : `alarme_a` (l'alarme sonne à cet instant), `coffre` (l'habitant a ouvert ce coffre : le dernier donné ou
  * fouillé), `coffre_<meuble>` (coffre ouvert par l'habitant), `bruit_a` (prochain
  * bruit de la tâche), `ferme_a` (la maison se referme sur les intrus), `entree` (façon de la tâche d'entrée),
- * `claque` (la serrure vient de claquer sous la main de cette unité), `par_fenetre` (le personnage est sorti par la fenêtre), `saut_<id>` (début du passage d'un homme par la fenêtre).
+ * `claque` (la serrure vient de claquer sous la main de cette unité), `rate` (appui raté par cette unité), `pris_a` (dernier objet pris), `par_fenetre` (le personnage est sorti par la fenêtre), `saut_<id>` (début du passage d'un homme par la fenêtre).
  * `src/audio` et `src/render` lisent `alarme_a`, `coffre` et `entree` : ne pas les renommer.
  * Tâche `entree` quand `enteredBy` est déjà posé : il ressort par la fenêtre.
  * Tâche `fouille` d'index `ALARM_BOX` : boîtier de l'alarme, à côté de la porte.
@@ -13,7 +13,7 @@ import { GOODS, HOMES, NPC } from '../../../data';
 import { addDirty } from '../../economy';
 import { gainXp } from '../../economy/men';
 import { populateHome } from '../../npc';
-import { cellCenter, distance, inRect, isActive, manById, newId, rectCenter, rectDistance, unitById } from '../../query';
+import { cellCenter, clamp, distance, inRect, isActive, manById, newId, rectCenter, rectDistance, unitById } from '../../query';
 import { hasSupply } from '../../player/bag';
 import { playerUnit } from '../../player/move';
 import type {
@@ -24,15 +24,15 @@ import { freeSpot, lineOfSight } from '../geometry';
 import { goLoud } from '../missions';
 import { callHeat, callPatrol } from '../police';
 import { hasAlarm, isOpenShop, lockLevel, makeNoise, markRobbed, policeDelay, scout } from './facts';
-import { noteEntry } from './doors';
+import { doorState, noteEntry } from './doors';
 import { layoutOf } from './interior';
 
 export const ALARM_BOX = -1;
 
 // Réglages techniques.
-/** Secondes entre deux bruits d'une même tâche, et entre deux coups sur une porte ou une fenêtre : le rythme qu'on entend. */
-const NOISE_EVERY = 2.5, KNOCK_EVERY = 1.2;
-const rhythm = (kind: 'entree' | 'fouille'): number => (kind === 'entree' ? KNOCK_EVERY : NOISE_EVERY);
+/** Secondes entre deux bruits d'une même tâche, hors porte ou fenêtre (`HOMES.knockEvery`). */
+const NOISE_EVERY = 2.5;
+const rhythm = (kind: 'entree' | 'fouille'): number => (kind === 'entree' ? HOMES.knockEvery : NOISE_EVERY);
 /** Tant que quelqu'un de l'équipe est à moins de ça d'une ouverture, la maison reste ouverte. */
 const DOORSTEP = 3;
 /** Un policier ou un homme du gang encore dedans a ce délai pour ressortir. */
@@ -112,7 +112,8 @@ export function tryLock(ctx: SimContext, active: ActiveHome, home: HomeDef, unit
   ctx.emit({ type: 'lock_result', hit, hits: lock.hits, needed: lock.needed, open });
   if (open) {
     active.lock = null;
-    learn(ctx, unit, HOMES.xp.lock);
+    // Déjà ouverte par lui et pas encore réparée : rien de nouveau à apprendre.
+    if (doorState(ctx.state, home.id) === 'fermee') learn(ctx, unit, HOMES.xp.lock);
     openHome(ctx, active, home, 'crochetage', unit);
   } else if (hit) lock.center = newCenter(ctx, lock.width);
   else if (lock.misses > lock.maxMisses) {
@@ -120,7 +121,7 @@ export function tryLock(ctx: SimContext, active: ActiveHome, home: HomeDef, unit
     // Le bruit part au pas suivant : ce qu'émet une commande n'arrive jamais aux oreilles des habitants.
     active.lock = null;
     active.memo.claque = unit.id;
-  } else makeNoise(ctx, home.doorOutside, HOMES.entry.crochetage.noise, unit.id, 'outil');
+  } else active.memo.rate = unit.id;
 }
 
 function openHome(ctx: SimContext, active: ActiveHome, home: HomeDef, way: EntryWay, unit: Unit): void {
@@ -181,10 +182,14 @@ function stepWindowFollowers(ctx: SimContext, mission: MissionState, active: Act
 /** Perceuse, sauf si l'habitant a ouvert ce coffre-là lui-même. */
 export const needsDrill = (active: ActiveHome, f: Furniture): boolean => f.loot === 'coffre' && active.memo[`coffre_${f.index}`] !== true;
 
-/** L'effraction s'apprend en la pratiquant. */
-function learn(ctx: SimContext, unit: Unit | null, xp: number): void {
+/** L'effraction s'apprend en la pratiquant. Noté au bilan de la sortie, comme les autres compétences. */
+function learn(ctx: SimContext, unit: Unit | null, amount: number): void {
   const man = unit && manById(ctx.state, unit.manId);
-  if (man) gainXp(ctx, man, 'effraction', xp);
+  if (!man) return;
+  const { xp, levels } = gainXp(ctx, man, 'effraction', amount), line = ctx.state.report?.men.find((l) => l.manId === man.id);
+  if (!line) return;
+  line.xp.effraction += xp;
+  for (let i = 0; i < levels; i++) line.levelUps.push('effraction');
 }
 
 export function startSearch(ctx: SimContext, active: ActiveHome, f: Furniture, unit: Unit): void {
@@ -218,7 +223,7 @@ function openFurniture(ctx: SimContext, active: ActiveHome, home: HomeDef, f: Fu
 }
 
 export function noteTaken(ctx: SimContext, active: ActiveHome, good: Good, pos: Vec2): void {
-  good.takenAt = ctx.state.time.now;
+  good.takenAt = active.memo.pris_a = ctx.state.time.now;
   active.taken += good.value;
   for (const s of active.searches) s.goods = s.goods.filter((g) => g.id !== good.id);
   ctx.emit({ type: 'good_taken', good: { ...good }, pos });
@@ -371,6 +376,13 @@ export function stepActive(ctx: SimContext, mission: MissionState, reach: number
   if (typeof active.memo.claque === 'number') {
     makeNoise(ctx, home.doorOutside, HOMES.entry.force.noise, active.memo.claque, 'outil');
     delete active.memo.claque;
+  }
+  if (typeof active.memo.rate === 'number') {
+    // Le battant résonne côté pièce : celui qui est juste derrière la porte l'entend sans mur entre eux.
+    const { interior: r, door } = home;
+    const inside = cellCenter({ cx: clamp(door.cx, r.cx, r.cx + r.w - 1), cz: clamp(door.cz, r.cz, r.cz + r.d - 1) });
+    makeNoise(ctx, inside, HOMES.entry.crochetage.noise, active.memo.rate, 'outil');
+    delete active.memo.rate;
   }
   stepTask(ctx, active, home, reach);
   const unit = playerUnit(ctx.state);

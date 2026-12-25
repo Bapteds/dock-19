@@ -7,7 +7,7 @@
 import { JUSTICE } from '../../data';
 import DATA from '../../data/justice.json';
 import { chargeOf, chargeable, closeCases } from '../crime';
-import { dirtyOf, fortuneOf, legacyBonus, payFrom, priceReason } from '../economy';
+import { canPay, dirtyOf, fortuneOf, legacyBonus, payFrom, priceReason } from '../economy';
 import { hardPrice } from '../economy/legacy';
 import { endArrest, sentenceOf } from '../player/arrest';
 import { rearm } from '../player/weapons';
@@ -99,8 +99,6 @@ export function applyTrial(ctx: SimContext, command: TrialCommand): void {
       else if (state.mission) endOuting(ctx);
       const { maxShare } = JUSTICE.fine, seized = Number(state.player.memo.perdu ?? 0);
       justice.memo.plafond = Math.max(0, Math.floor(maxShare * (fortuneOf(state) + seized)) - seized);
-      // Relaxé, il doit encore ce qu'aurait coûté une arrestation sans dossier, moins ce qu'il paie ici.
-      justice.memo.frais = Math.max(0, sentenceOf(state).lawyer - cost.money);
       if (cost.money > 0) payFrom(ctx, cost, 'propre', 'justice');
       const fled = justice.fugitiveUntil > 0 ? JUSTICE.prison.escape.charge : 0;
       justice.trial = {
@@ -129,34 +127,51 @@ function judge(state: GameState): void {
   const { justice, time, resources } = state, trial = justice.trial!, { charge } = trial;
   const { relaxeUnder, amendeUnder } = JUSTICE.verdict;
   trial.verdict = charge < relaxeUnder ? 'relaxe' : charge < amendeUnder ? 'amende' : 'peine';
-  if (trial.verdict !== 'peine') {
+  // Jamais mieux traité que sans dossier : l'arrestation simple est un minimum. Relaxé, il la règle ensuite (`close`).
+  const simple = sentenceOf(state), canPayLawyer = canPay(state, { ...noCost(), money: simple.lawyer }, 'propre');
+  if (trial.verdict === 'amende' && canPayLawyer) {
     const { perCharge, maxShare } = JUSTICE.fine;
-    // Jamais plus que la part prévue, ni plus que ce qu'il peut payer sans vendre un bien.
-    trial.fine = Math.floor(Math.max(0, Math.min(
-      trial.verdict === 'amende' ? perCharge * charge : Number(justice.memo.frais ?? 0), Number(justice.memo.plafond ?? 0), maxShare * fortuneOf(state), Math.floor(resources.money) + Math.floor(dirtyOf(state)),
+    // Au-delà de ce minimum, jamais plus que la part prévue, ni plus que ce qu'il peut payer sans vendre un bien.
+    trial.fine = Math.floor(Math.max(simple.lawyer, Math.min(
+      perCharge * charge, Number(justice.memo.plafond ?? 0), maxShare * fortuneOf(state), Math.floor(resources.money) + Math.floor(dirtyOf(state)),
     )));
-  } else {
+  } else if (trial.verdict === 'amende') {
+    // Il n'a pas de quoi : la courte peine d'une arrestation simple.
+    trial.verdict = 'peine';
+    trial.until = time.now + simple.duration;
+  } else if (trial.verdict === 'peine') {
     const { base, perCharge, max } = JUSTICE.sentence;
-    trial.until = time.now + Math.round(Math.min(max, base + perCharge * charge));
+    trial.until = time.now + Math.max(simple.duration, Math.round(Math.min(max, base + perCharge * charge)));
   }
 }
 
 function close(ctx: SimContext): void {
-  const { state } = ctx, { justice, time } = state, trial = justice.trial!, verdict = trial.verdict!, free = verdict !== 'peine';
+  const { state } = ctx, { justice, time } = state, trial = justice.trial!, verdict = trial.verdict!, free = verdict === 'amende';
   const kinds = state.crime.cases.filter((c) => trial.caseIds.includes(c.id)).map((c) => c.kind);
   justice.record = [...justice.record, { at: time.now, verdict, kinds }].slice(-DATA.recordMax);
-  Object.assign(justice.memo, { juges: trial.caseIds.join(','), issue: verdict, amende: trial.fine, jusqua: trial.until });
+  Object.assign(justice.memo, { juges: trial.caseIds.join(','), issue: verdict, amende: verdict === 'amende' ? trial.fine : 0, jusqua: trial.until });
   for (let i = 1; i <= TRIAL_STEPS.length; i++) delete justice.memo[`retournee_${i}`];
   delete justice.memo.plafond;
   delete justice.memo.frais;
   justice.trial = null;
-  if (trial.fine > 0) payFrom(ctx, { ...noCost(), money: trial.fine }, 'libre', 'justice');
-  endArrest(ctx, free ? null : trial.until);
+  if (verdict === 'relaxe') {
+    // L'affaire est effacée tout de suite, il reste au poste : avocat ou courte peine, comme sans dossier (`choose_sentence`).
+    closeCases(ctx, trial.caseIds, verdict);
+  } else {
+    if (verdict === 'amende') payFine(ctx, trial.fine);
+    endArrest(ctx, free ? null : trial.until);
+  }
   if (civicOf(state) !== 'tribunal') return;
   clearCast(state);
   leaveCivic(ctx, free);
   const unit = free ? playerUnit(state) : null;
   if (unit) rearm(ctx, unit);
+}
+
+/** La part d'une arrestation simple en argent propre, comme l'avocat ; le reste comme il peut. */
+function payFine(ctx: SimContext, fine: number): void {
+  const clean = Math.min(fine, sentenceOf(ctx.state).lawyer), paid = payFrom(ctx, { ...noCost(), money: clean }, 'propre', 'justice') ? clean : 0;
+  if (fine > paid) payFrom(ctx, { ...noCost(), money: fine - paid }, 'libre', 'justice');
 }
 
 /** Premier pas après le verdict : les dossiers se ferment, tout le monde l'apprend. */

@@ -3,7 +3,7 @@ import { CRIME, ENEMIES, PLAYER } from '../../data';
 import extra from '../../data/crime.json';
 import { linksOf, personOf, personOfUnit, whereIs } from '../npc';
 import { playerUnit } from '../player/move';
-import { distance, newId, rectCenter } from '../query';
+import { distance, newId } from '../query';
 import type {
   CaseFile, CaseStep, Clue, EnemyId, EntityId, GameState, LinkKind, MapDef, Memo, MissionState, Person, SimContext, Unit, Vec2,
 } from '../types';
@@ -197,9 +197,4 @@ export function refresh(ctx: SimContext, file: CaseFile, clueId: EntityId | null
   if (progress === file.progress && clueId === null) return;
   file.progress = progress;
   ctx.emit({ type: 'case_progress', caseId: file.id, progress, clueId });
-}
-/** Centre d'un bâtiment, pour les biens. */
-export function buildingPos(map: MapDef, buildingId: string): Vec2 {
-  const b = map.buildings.find((o) => o.id === buildingId);
-  return b ? rectCenter(b.rect) : { x: 0, z: 0 };
 }

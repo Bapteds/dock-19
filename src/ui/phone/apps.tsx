@@ -3,18 +3,19 @@ import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { clockOf } from '../../core/city';
 import { forecast } from '../../core/combat';
+import { teamTargets } from '../../core/combat/remote';
 import { dirtyOf, fencePrice, marketOffers, sellableGoods, weekStatement } from '../../core/economy';
 import { rumorLines } from '../../core/npc';
 import { agendaOf, checkRequest, contactById, deviceOf, firstName, isOfferGone, nameOf, shortNameOf, noAnswerOf, noticesOf, photoSubjects, pressesRival, quoteOf, tripOf, whereIs } from '../../core/phone';
 import { garagePlaces, propertyPrices } from '../../core/property';
 import { distance, manById } from '../../core/query';
-import { STREET_IDS } from '../../core/types';
 import type { Contact, Deal, DealRequest, GameState, NavTarget, Photo, PhotoSubject, RemotePlan, StoredVehicle, StreetId, Vec2 } from '../../core/types';
 import { policeCalls } from '../../core/world';
 import { CONTRACTS, GOODS, NEWS, PHONE, PLAYER, STREETS, VEHICLES } from '../../data';
 import { Swatch } from '../estate';
 import { Icon, type IconId } from '../icons';
 import { whyNot } from '../parts';
+import { teamWhy } from '../remote';
 import { store } from '../store';
 import { HOME_NAMES, REASONS, REMOTE_NAMES, clock, money, pct, targetName } from '../text';
 import { hourOf } from '../text-v4';
@@ -43,15 +44,17 @@ const reachable = (s: GameState, ok: (c: Contact) => boolean): Contact[] => s.ph
 const PLACES: Partial<Record<ReturnType<typeof whereIs>, string>> = { base: 'Libre', soin: 'Blessé, au repos', mission: 'En mission', avec_moi: 'Avec toi', en_route: 'En chemin', a_terre: 'À terre', rentre: 'Rentré' };
 const planFor = (s: GameState, streetId: StreetId, manIds: number[]): RemotePlan =>
   ({ kind: s.streets[streetId].owner === 'gang' ? 'attaquer' : s.streets[streetId].attack?.warned ? 'defendre' : 'surveiller', target: { type: 'rue', streetId }, manIds, stance: 'prudent' });
-/** Une rue encore fermée au joueur n'est pas un choix. */
-const checkRemote = (s: GameState, streetId: StreetId): boolean => s.unlocks.includes(streetId) || s.streets[streetId].owner === 'joueur';
 export function Team({ s }: { s: GameState }) {
   const [picked, pick] = useState<number[]>([]), [where, setWhere] = useState(false);
   const chosen = picked.filter((id) => whereIs(s, id) === 'base');
   const toggle = (id: number) => pick(chosen.includes(id) ? chosen.filter((x) => x !== id) : [...chosen, id]);
   if (where && chosen.length) {
-    const rows = STREET_IDS.map((streetId) => { const plan = planFor(s, streetId, chosen), command = { type: 'send_team', plan } as const; return { streetId, plan, command, why: whyNot(s, command), chance: forecast(s, plan)?.chance ?? 0 }; })
-      .filter((r) => checkRemote(s, r.streetId)).sort((a, b) => Number(a.why !== null) - Number(b.why !== null) || b.chance - a.chance);
+    // Chaque rue avec ce qu'on peut y faire : la liste et les refus de la carte.
+    const rows = (['attaquer', 'defendre', 'surveiller'] as const).flatMap((kind) => teamTargets(s, kind).flatMap(({ target }) => {
+      if (target.type !== 'rue') return [];
+      const { streetId } = target, plan = planFor(s, streetId, chosen);
+      return plan.kind === kind ? [{ streetId, plan, command: { type: 'send_team', plan } as const, why: teamWhy(s, plan), chance: forecast(s, plan)?.chance ?? 0 }] : [];
+    })).sort((a, b) => Number(a.why !== null) - Number(b.why !== null) || b.chance - a.chance);
     return (
       <>
         <Head title="Quelle rue ?"><Key class="tel-efface neutre" onClick={() => setWhere(false)}>Changer d'hommes</Key></Head>

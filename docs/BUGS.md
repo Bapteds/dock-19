@@ -170,22 +170,22 @@ Tri du 25 décembre 2026, sur le commit `6176e59`. Rien n'est noté « réparé 
 ### A. Défauts graves (vague 2)
 | N° | Au tri | Constat | État final |
 |---|---|---|---|
-| A1 | En partie | L'ami suit, repart et libère sa place, mais ne se bat pas après « Rejoins-moi » | À faire |
-| A2 | En partie | Il rappelle et un événement démarre, mais le choix reste proposé quand aucun événement n'est possible | À faire |
-| A3 | En partie | Même verrou partout, mais le téléphone cache les rues verrouillées sans raison et la carte laisse les surveiller | À faire |
-| A4 | En partie | Les éveillés entendent. Un dormeur jamais (0 sur 27). Un appui raté sur la serrure n'est entendu par personne | À faire |
-| A5 | En partie | Expérience donnée, mais répétable sur la même porte et absente du bilan de sortie | À faire |
-| A6 | En partie | Client aussi dans l'arrière-boutique ; arme sortie ou fouille : réaction après 1,3 à 2 s | À faire |
-| A7 | En partie | Mort causée par un autre : corrigé. Victime du joueur morte plus tard : nommé sans avoir été vu ; -12 de réputation même cagoulé | À faire |
-| A8 | Déjà corrigé | Un seul coffre ouvert, vérifié dans les 3 bâtiments à deux coffres | Déjà réparé avant la passe |
-| A9 | En partie | Petit dossier réglé. Un procès reste plus avantageux pour un joueur pauvre ou qui n'a que de l'argent sale | À faire |
-| A10 | En partie | Réserve trouvée dans toute planque achetée ; planque de départ jamais fouillée si on a un bien ; arme saisie dans la rue à 15 m | À faire |
-| A11 | En partie | L'arme disparaît, mais il manque la confirmation, et un raté (10 %) la laisse utilisable | À faire |
-| A12 | Déjà corrigé | Bouton grisé avec la raison, rien n'est pris | Déjà réparé avant la passe |
-| A13 | Présent | 51 voitures immobiles plus de 30 s et 10 abandons sans danger, sur 15 parties de 3 minutes | À faire |
-| A14 | Présent | 24 voitures sur 848 immobiles trop longtemps ; une ambulance en travers 79 s | À faire |
-| A15 | Déjà corrigé | 6 essais sur 6 : survivants et chef reviennent, blessures gardées, même après sauvegarde | Déjà réparé avant la passe |
-| A16 | En partie | Plus de faillite en prudent, mais gains des quartiers modestes baissés, horloger ramené à 180 $, risque de faillite non affiché en agressif | À faire |
+| A1 | En partie | L'ami suit, repart et libère sa place, mais ne se bat pas après « Rejoins-moi » | Réparé, vu en jeu : l'ami arrive mains nues, tire sur le gang, suit, puis repart au bout de 4 minutes |
+| A2 | En partie | Il rappelle et un événement démarre, mais le choix reste proposé quand aucun événement n'est possible | Réparé, vu en jeu : il rappelle moins de 15 secondes après avoir raccroché |
+| A3 | En partie | Même verrou partout, mais le téléphone cache les rues verrouillées sans raison et la carte laisse les surveiller | Réparé, vu en jeu : mêmes rues et mêmes raisons au téléphone et sur la carte |
+| A4 | En partie | Les éveillés entendent. Un dormeur jamais (0 sur 27). Un appui raté sur la serrure n'est entendu par personne | Réparé, vu en jeu : porte forcée vers 1 h, 2 maisons sur 7 se sont réveillées |
+| A5 | En partie | Expérience donnée, mais répétable sur la même porte et absente du bilan de sortie | Réparé, vu en jeu. Une sortie seul n'a pas de bilan : le gain s'affiche maintenant en rentrant, « Tu progresses en effraction » |
+| A6 | En partie | Client aussi dans l'arrière-boutique ; arme sortie ou fouille : réaction après 1,3 à 2 s | Réparé, vu en jeu : client tant qu'il a les mains vides, et l'appel à la police part en une seconde dès que l'arme est sortie dans la boutique |
+| A7 | En partie | Mort causée par un autre : corrigé. Victime du joueur morte plus tard : nommé sans avoir été vu ; -12 de réputation même cagoulé | Réparé, vu en jeu : passant frappé devant un témoin, réputation inchangée avec la cagoule, -6 sans |
+| A8 | Déjà corrigé | Un seul coffre ouvert, vérifié dans les 3 bâtiments à deux coffres | Déjà réparé avant la passe, vu en jeu : un coffre ouvert, l'autre reste à demander |
+| A9 | En partie | Petit dossier réglé. Un procès reste plus avantageux pour un joueur pauvre ou qui n'a que de l'argent sale | Réparé, vu en jeu : après la relaxe, l'écran demande avocat ou courte peine |
+| A10 | En partie | Réserve trouvée dans toute planque achetée ; planque de départ jamais fouillée si on a un bien ; arme saisie dans la rue à 15 m | Réparé, vu en jeu : arme et sac gardés dans la rue. Reste : la réserve et les objets volés attendent le choix de Baptiste |
+| A11 | En partie | L'arme disparaît, mais il manque la confirmation, et un raté (10 %) la laisse utilisable | Réparé, vu en jeu : confirmation, puis l'arme n'est plus au stock |
+| A12 | Déjà corrigé | Bouton grisé avec la raison, rien n'est pris | Déjà réparé avant la passe, vu en jeu : bouton grisé, « Il n'accepte jamais d'argent » |
+| A13 | Présent | 51 voitures immobiles plus de 30 s et 10 abandons sans danger, sur 15 parties de 3 minutes | Réparé, vu en jeu : 7 à 10 secondes d'attente, puis elles doublent ou font demi-tour |
+| A14 | Présent | 24 voitures sur 848 immobiles trop longtemps ; une ambulance en travers 79 s | Réparé, vu en jeu : la rue ne reste plus bouchée, et la dépanneuse emporte l'épave quand elle peut l'approcher. Reste : dans une rue étroite, un camion de secours en travers ne repart que hors de vue, et une épave cernée par des voitures abandonnées peut rester sur place |
+| A15 | Déjà corrigé | 6 essais sur 6 : survivants et chef reviennent, blessures gardées, même après sauvegarde | Déjà réparé avant la passe, vu en jeu : le chef blessé revient avec la même vie |
+| A16 | En partie | Plus de faillite en prudent, mais gains des quartiers modestes baissés, horloger ramené à 180 $, risque de faillite non affiché en agressif | Réparé, vu en jeu : risque de faillite affiché en agressif (100 % pour l'horloger), aucun en prudent |
 
 ### B. Défauts plus légers (vague 3)
 | N° | Au tri | Constat | État final |

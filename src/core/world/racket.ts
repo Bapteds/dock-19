@@ -2,11 +2,11 @@
  * Racket suivi (V3) : la somme demandée à chaque passage, la richesse du commerçant, ses recours. Et le commerçant lui-même,
  * devant sa porte, qu'on peut braquer. Propriétaire : dev-monde.
  */
-import { ACTIONS, CLOCK, POLICE, REMOTE } from '../../data';
+import { ACTIONS, CLOCK, POLICE } from '../../data';
 import { addDirty } from '../economy';
 import { playerUnit } from '../player/move';
 import { distance, isActive, unitById } from '../query';
-import type { EventOf, GameState, MissionState, RejectReason, RemotePlan, ShakedownCommand, ShopId, SimContext } from '../types';
+import type { EventOf, GameState, MissionState, RejectReason, ShakedownCommand, ShopId, SimContext } from '../types';
 import { addHeat, callPatrol } from './police';
 import { removeUnits } from './population';
 import { breakDeal, isTrading, shopById } from './shops';
@@ -23,22 +23,21 @@ export function fairDues(): number {
   return Math.round(min + (max - min) * collecte.fairShare);
 }
 
-/**
- * Ce qu'une équipe envoyée demande. Prudente : la somme juste, jamais de quoi le ruiner. Agressive : plus, tout ce qu'il a s'il le
- * faut, avec les mêmes risques que le joueur (`payDues`). La rue n'y change rien. Pure.
- */
-export function teamDues(state: GameState, shopId: ShopId, stance: RemotePlan['stance']): [number, number] {
-  const { wealth } = state.shops[shopId], { money } = REMOTE.kinds.racketter;
-  if (stance === 'prudent') {
-    const paid = Math.max(0, Math.min(fairDues(), Math.ceil((wealth - collecte.ruinAt) / collecte.wealthPerDollar) - 1));
-    return [paid, paid];
-  }
-  const has = Math.floor(wealth / collecte.wealthPerDollar), mult = REMOTE.stances[stance].money;
-  return [Math.min(has, Math.round(money[0] * mult)), Math.min(has, Math.round(money[1] * mult))];
+/** Lui prendre cette somme le met en faillite. Seule règle, pour le passage lui-même comme pour ce qu'on en annonce. Pure. */
+export const ruins = (wealth: number, amount: number): boolean => Math.max(0, wealth - amount * collecte.wealthPerDollar) <= collecte.ruinAt;
+/** Le plus qu'on puisse lui prendre sans le ruiner : ce que prend une équipe prudente, au plus. Pure. */
+export function safeDues(state: GameState, shopId: ShopId): number {
+  const { wealth } = state.shops[shopId];
+  let most = Math.max(0, Math.floor((wealth - collecte.ruinAt) / collecte.wealthPerDollar));
+  while (most > 0 && ruins(wealth, most)) most--;
+  return most;
 }
-/** Risque qu'il cherche de l'aide quand on demande plus que la somme juste. Pure, pour l'interface. */
-export function greedRisk(): number {
-  return collecte.policeChance + (1 - collecte.policeChance) * collecte.rivalChance;
+/** Risque de faillite si l'équipe réussit, toutes les sommes annoncées étant aussi probables. `delay` : d'ici là, ses affaires reprennent. Pure. */
+export function ruinRisk(state: GameState, shopId: ShopId, [least, most]: readonly [number, number], delay: number): number {
+  const wealth = Math.min(100, state.shops[shopId].wealth + (collecte.wealthPerDay * delay) / CLOCK.dayLength);
+  let bad = 0;
+  for (let amount = least; amount <= most; amount++) if (amount > 0 && ruins(wealth, amount)) bad++;
+  return bad / (most - least + 1);
 }
 
 export function checkShakedown(state: GameState, c: ShakedownCommand): RejectReason | null {
@@ -64,11 +63,12 @@ export function applyShakedown(ctx: SimContext, c: ShakedownCommand): RejectReas
   return null;
 }
 
-/** L'argent est déjà versé. Aussi pour une équipe à distance : payer vaut accord. Au-dessus de la somme juste, il cherche de l'aide. */
-export function payDues(ctx: SimContext, shopId: ShopId, amount: number, asked = amount): void {
+/** L'argent est déjà versé. Aussi pour une équipe à distance : payer vaut accord. `asked` : ce que le joueur a exigé ; au-dessus de la somme juste, il cherche de l'aide. */
+export function payDues(ctx: SimContext, shopId: ShopId, amount: number, asked = 0): void {
   const { state, rng } = ctx, s = state.shops[shopId];
   // Le joueur est passé avant l'équipe : rien de pris, rien de changé.
   if (amount <= 0) return;
+  const ruined = ruins(s.wealth, amount);
   s.wealth = Math.max(0, s.wealth - amount * collecte.wealthPerDollar);
   s.nextDueAt = state.time.now + WEEK;
   if (s.status !== 'protege') {
@@ -76,7 +76,7 @@ export function payDues(ctx: SimContext, shopId: ShopId, amount: number, asked =
     ctx.emit({ type: 'shop_deal', shopId, deal: 'menace', accepted: true });
   }
   ctx.emit({ type: 'racket_paid', shopId, amount, wealth: s.wealth });
-  if (s.wealth <= collecte.ruinAt) breakOff(ctx, shopId, 'ruine');
+  if (ruined) breakOff(ctx, shopId, 'ruine');
   else if (asked <= fairDues()) return;
   else if (rng.chance(collecte.policeChance)) breakOff(ctx, shopId, 'police');
   else if (rng.chance(collecte.rivalChance)) breakOff(ctx, shopId, 'rival');

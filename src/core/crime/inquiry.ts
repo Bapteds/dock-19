@@ -8,17 +8,17 @@ import { removeBody, whereIs } from '../npc';
 import { takeGoods } from '../player/bag';
 import { playerUnit } from '../player/move';
 import { hideoutsOf, tenantAllies } from '../property';
-import { distance, isActive, isAway, itemById, newId, noCost, ownerOf, plateOf, unitById, vehicleById } from '../query';
+import { distance, inRect, isActive, isAway, itemById, newId, noCost, ownerOf, plateOf, unitById, vehicleById } from '../query';
 import {
   GANG_IDS, INSPECTOR_TEMPERS, PLAYER_ID,
-  type CaseActionId, type CaseFile, type Clue, type ClueKind, type Cost, type CrimeCommand, type EntityId, type GameState, type Inspector, type RejectReason,
+  type Body, type CaseActionId, type CaseFile, type Clue, type ClueKind, type Cost, type CrimeCommand, type EntityId, type GameState, type Inspector, type MapDef, type PropertyDef, type RejectReason,
   type SimContext, type Vec2,
 } from '../types';
 import { roomFor, spawnEnemy } from '../world';
 import { hiddenSpot, rankEntries } from '../world/spawn';
 import { sendAway } from './actors';
 import {
-  SEARCH, SMALL, addStep, buildingPos, isMinor, isNamed, isOpen, linkClue, linkOf, linkedCases, makeKnown, nameHim, num, outing, putClue, range, realEffect, refresh, sceneOf, shareOf, streetName,
+  SEARCH, SMALL, addStep, isMinor, isNamed, isOpen, linkClue, linkOf, linkedCases, makeKnown, nameHim, num, outing, putClue, range, realEffect, refresh, sceneOf, shareOf, streetName,
 } from './common';
 import { callEmergency, carsBusy, travelTime } from './emergency';
 import { isStained } from './traces';
@@ -280,7 +280,7 @@ function stepWarrant(ctx: SimContext, file: CaseFile): void {
   if (memo.arretA === undefined) {
     if (!searchDone(ctx, file, def?.door ?? null)) return;
     // Ce qu'il reste à trouver ici : l'arme, des vêtements tachés, un corps, des objets volés. Ce qui est rangé ailleurs n'est pas trouvé.
-    const base = def === null || hideoutsOf(state).includes(def.id), here = isAt(state, def, base), arms = armsAt(state, base, here);
+    const base = def === null || hideoutsOf(state).includes(def.id), here = isAt(state, map, def, base), arms = armsAt(state, base, here);
     const taken: string[] = [];
     const seize = (clue: Clue | null | undefined, what: string) => {
       if (clue === undefined) return;
@@ -292,7 +292,7 @@ function stepWarrant(ctx: SimContext, file: CaseFile): void {
     };
     seize(file.clues.find((c) => c.kind === 'arme' && c.ref !== null && arms.includes(Number(c.ref))), "l'arme du crime");
     if (here && isStained(state)) seize(file.clues.find((c) => c.kind === 'vetement') ?? null, 'des vêtements tachés');
-    if (def !== null && state.npc.bodies.some((b) => b.id === file.bodyId && distance(b.pos, buildingPos(map, def.buildingId)) < 20)) {
+    if (def !== null && state.npc.bodies.some((b) => b.id === file.bodyId && isStored(state, map, def, b))) {
       seize(putClue(ctx, file, { kind: 'corps', ref: 'perquisition', label: 'Le corps était caché chez toi.' }), 'le corps');
       // Saisi pour de bon : plus rien à découvrir, et rien qui reste sur place.
       if (state.player.bodyId !== file.bodyId) {
@@ -321,11 +321,16 @@ function stepWarrant(ctx: SimContext, file: CaseFile): void {
   stepArrest(ctx, file);
 }
 /** Le joueur est-il dans le lieu fouillé ? Hors de toute sortie, il est à la planque. */
-function isAt(state: GameState, def: { door: Vec2 } | null, base: boolean): boolean {
+function isAt(state: GameState, map: MapDef, def: PropertyDef | null, base: boolean): boolean {
   const u = playerUnit(state);
   if (!state.mission || !u) return base && state.player.status.kind === 'libre';
-  return def !== null && distance(u.pos, def.door) <= SEARCH.range;
+  return def !== null && isWithin(map, def, u.pos);
 }
+/** Entre les murs de ce bien. La rue devant la porte n'en fait pas partie. */
+const isWithin = (map: MapDef, def: PropertyDef, pos: Vec2): boolean => map.buildings.some((b) => b.id === def.buildingId && inRect(pos, b.rect));
+/** Ce corps est dans le bien : entre ses murs, ou dans le coffre d'une voiture rangée à son garage. */
+const isStored = (state: GameState, map: MapDef, def: PropertyDef, b: Body): boolean => (b.vehicleId === null
+  ? isWithin(map, def, b.pos) : state.garage.some((v) => v.id === b.vehicleId && v.place === def.id));
 /** Armes qui se trouvent là : la réserve et les hommes restés à la base, plus ce que le joueur a sur lui s'il y est. */
 function armsAt(state: GameState, base: boolean, here: boolean): EntityId[] {
   return Object.keys(state.items).map(Number).filter((id) => {
@@ -461,9 +466,10 @@ export function applyAction(ctx: SimContext, c: CaseAction): RejectReason | null
         Object.assign(car, { tint: (car.tint + rng.int(1, ESTATE.cars.tints - 1)) % ESTATE.cars.tints, disguised: true });
         if ('wanted' in car) car.wanted = false;
       }
-      // Partie pour de bon : ni dans la réserve, ni au dossier.
-      if (c.action === 'jeter_arme' && clue.ref !== null) { loseItem(ctx, Number(clue.ref)); delete state.crime.weapons[clue.ref]; delete state.crime.memo[armKey(clue.ref)]; }
+      if (c.action === 'jeter_arme' && clue.ref !== null) delete state.crime.memo[armKey(clue.ref)];
     }
+    // Partie pour de bon, même si on l'a vu faire : elle n'est plus dans la réserve.
+    if (c.action === 'jeter_arme' && clue.ref !== null) { loseItem(ctx, Number(clue.ref)); delete state.crime.weapons[clue.ref]; }
   } else if (c.action === 'accuser' && c.gang !== null) {
     memo.accuse = true;
     if (success) {

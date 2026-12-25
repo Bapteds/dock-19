@@ -190,7 +190,9 @@ const FURNITURE: Record<FurnitureLoot, string> = {
 
 /** Boutique ouverte : ce qui ferait de lui autre chose qu'un client se dit avant de pousser la porte. */
 const welcome = (state: GameState, unit: Unit): string =>
-  (unit.weapon.id !== 'poings' ? 'Entrer arme en main' : state.player.masked ? 'Entrer cagoulé' : 'Entrer');
+  (unit.weapon.id !== 'poings' ? 'Entrer arme en main' : state.player.masked ? 'Entrer cagoulé'
+    : (state.mission?.sortie?.squad?.id ?? 'suivre') === 'suivre' && state.mission!.units.some((u) => u !== unit && u.faction === 'equipe' && isActive(u) && u.vehicleId === null && u.weapon.id !== 'poings')
+      ? 'Entrer avec des hommes armés' : 'Entrer');
 
 export function homeInteractions(state: GameState): Interaction[] {
   const unit = playerUnit(state), { active, scoutingId, list } = state.homes;

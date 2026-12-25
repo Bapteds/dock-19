@@ -64,7 +64,7 @@ function hold(unit: Unit | null, id: HeldWeaponId): void {
 /** Il s'en va : `world` le raccompagne hors de vue, à pied ou dans sa voiture. La venue est finie. */
 export function sendOff(ctx: SimContext, t: Trip | null): void {
   if (!t || !ctx.state.phone.trips.includes(t)) return;
-  if (t.purpose === 'couvrir') hold(unitById(ctx.state, t.unitIds[0]), 'poings');
+  if (t.purpose === 'couvrir' || t.purpose === 'rejoindre') hold(unitById(ctx.state, t.unitIds[0]), 'poings');
   // Le joueur est monté : elle n'est plus là où `traffic` l'avait garée. Elle n'est plus appelée, son conducteur la ramène lui-même.
   const car = t.memo.aBord === true ? vehicleById(ctx.state, t.carId) : null;
   if (car) delete car.memo.appel;
@@ -123,11 +123,14 @@ function stay(ctx: SimContext, t: Trip, unit: Unit, boss: Unit): void {
   const { state } = ctx, { now } = state.time, contact = contactById(state, t.contactId), since = now - Number(t.memo.surPlaceA);
   if (t.dealId !== null) return;
   if (unit.memo.visite === 'part') {
-    if (t.purpose === 'couvrir') hold(unit, 'poings');
+    if (t.purpose === 'couvrir' || t.purpose === 'rejoindre') hold(unit, 'poings');
     if (contact) addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, 'message/au_revoir') }, true);
     dropTrip(ctx, t);
     return tellTrip(ctx, t, 'finie');
   }
+  // « Rejoins-moi » : il ne sort son arme que pour se battre, sans inquiéter la rue le reste du temps.
+  const armed = unit.order?.type === 'tirer';
+  if (t.purpose === 'rejoindre' && armed !== (unit.weapon.id !== 'poings')) hold(unit, armed ? F.weapon as HeldWeaponId : 'poings');
   if (unit.vehicleId !== null) {
     if (boss.vehicleId === unit.vehicleId) return chauffeur(ctx, t, unit, unit.vehicleId);
     // Chauffeur d'un soir : il attend en bas et le reprend autant de fois qu'il veut.

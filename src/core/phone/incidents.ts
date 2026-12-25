@@ -19,7 +19,7 @@ import {
 import { closeIncident, getMap, hasScene, incidentResult, openIncident } from '../world';
 import { changeRelation, learnNumber } from './bonds';
 import { receiveCall } from './calls';
-import { addContact, contactById, noAnswerOf, relationOf } from './contacts';
+import { addContact, contactById, contactIdOf, noAnswerOf, relationOf } from './contacts';
 import { makeDeal } from './deals';
 import { befriend, isMeeting } from './friends';
 import { addMessage } from './messages';
@@ -284,6 +284,13 @@ const tellIt = (ctx: SimContext, i: Incident, what: 'annonce' | 'accepte' | End)
 /** Où ça se passe, à joindre au message : un clic y mène. */
 const placeOf = (i: Incident): Message['attachment'] => (i.pos ? { type: 'lieu', target: { type: 'point', pos: { ...i.pos } }, streetId: i.streetId } : null);
 
+/** `startIncident` trouverait-il qui et où ? L'événement d'essai est jeté. Pas pour `homme_encercle`, dont la scène s'installe dès l'annonce. Pure. */
+export function canStart(state: GameState, kind: Exclude<IncidentId, 'homme_encercle'>, about: string): boolean {
+  const plan = KINDS[kind].find(state, about);
+  return plan !== null && openIncident({ state } as SimContext, {
+    id: 0, kind, contactId: contactIdOf(plan.ref), stage: 'annonce', startedAt: 0, until: 0, pos: plan.pos ?? null, streetId: plan.streetId ?? null, unitIds: [], memo: { ...plan.memo },
+  });
+}
 /** Il arrive quelque chose. Faux : ce n'est pas possible maintenant, rien n'a changé. */
 export function startIncident(ctx: SimContext, kind: IncidentId, about: string | null = null): boolean {
   const { state } = ctx, { phone } = state, { now } = state.time, K = KINDS[kind], plan = K.find(state, about);

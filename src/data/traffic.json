@@ -13,6 +13,16 @@
   "panic": {"radius": 26, "turnBackChance": 0.45, "abandonChance": 0.2, "speedMult": 1.4, "duration": 18},
   "board": {"range": 1.8, "time": 0.6, "lockSkillPerLevel": 0.06, "carjackTime": 1.2},
   "drive": {"clickSpeedMult": 0.85, "sidewalkMult": 0.6, "coastDrag": 0.6, "arriveRadius": 3, "cornerSpeed": 7, "exitMaxSpeed": 2},
+  "driving": {
+    "default": "nerveux",
+    "coast": 0.12, "coastMin": 0.15, "steerReturn": 12, "rearGrip": 1.25, "scrub": 0.9, "handbrakeFrom": 4,
+    "offroadGrip": 0.8, "offroadSlow": 3.5, "subSteps": 2, "bodyScale": 0.9,
+    "styles": {
+      "souple": {"bite": 0.35, "turn": 2.2, "yaw": 0.09, "grip": 1.08, "handDrag": 3.5, "handGrip": 0.6, "handTurn": 1.35, "alignFrom": 0.45, "align": 5, "regrip": 0.18, "push": 0.35},
+      "nerveux": {"bite": 0.45, "turn": 3, "yaw": 0.06, "grip": 1.05, "handDrag": 2.5, "handGrip": 0.4, "handTurn": 1.7, "alignFrom": 0.65, "align": 3.5, "regrip": 0.28, "push": 0.5},
+      "arcade": {"bite": 0.45, "turn": 3.5, "yaw": 0.05, "grip": 1.03, "handDrag": 1.5, "handGrip": 0.3, "handTurn": 2, "alignFrom": 0.75, "align": 2.5, "regrip": 0.4, "push": 0.8}
+    }
+  },
   "damage": {"smokeAt": 0.4, "bulletMult": 0.25, "crashMinSpeed": 5, "crashPerSpeed": 7, "burnTime": 7, "explosionRadius": 5, "explosionDamage": 110, "occupantCrashMult": 0.25, "barrierPerSpeed": 2, "barrierSlow": 0.65},
   "runOver": {"minSpeed": 3.5, "damagePerSpeed": 9, "downSpeed": 8, "civilianDodgeChance": 0.7},
   "driveBy": {"accuracy": -0.18, "movingPerSpeed": -0.012, "twoHandedAccuracy": -0.08, "driverShoots": false},

@@ -47,6 +47,20 @@ export const DEFAULT_MAP: MapSettings = {
   filters: Object.fromEntries(MAP_FILTER_IDS.map((id) => [id, true])) as MapSettings['filters'],
 };
 
+/**
+ * Au volant. Affichage et touches seulement : la simulation reçoit toujours gaz, volant et frein. Le réglage Souple, Nerveux ou Arcade
+ * n'est pas ici : il change la simulation, donc il vit dans la partie (`set_drive_style`, `driveStyleOf`).
+ */
+export interface DriveSettings {
+  /** volant : gauche et droite tournent la voiture. direction : les touches montrent un côté de l'écran, elle s'y dirige. */
+  steering: 'volant' | 'direction';
+  /** fixe : la caméra ne tourne jamais seule. suit : elle garde l'avant de la voiture vers le haut de l'écran. */
+  camera: 'fixe' | 'suit';
+}
+export const DEFAULT_DRIVE: DriveSettings = { steering: 'volant', camera: 'fixe' };
+/** Réglages de conduite, valeurs de départ comprises : `drive` manque dans les réglages enregistrés avant la grande ville. */
+export const driveSettings = (settings: Settings): DriveSettings => ({ ...DEFAULT_DRIVE, ...settings.drive });
+
 export interface Settings {
   /** 0 à 1. */
   masterVolume: number;
@@ -60,6 +74,8 @@ export interface Settings {
   keys: KeyMap;
   /** V4. À changer en entier : `updateSettings({ map: { ...settings.map, hidden: true } })`. */
   map: MapSettings;
+  /** Grande ville. À lire par `driveSettings(settings)`, à changer en entier : `updateSettings({ drive: { ...driveSettings(settings), camera: 'suit' } })`. */
+  drive?: DriveSettings;
 }
 
 /** Ce que l'écran sous la souris désigne. */

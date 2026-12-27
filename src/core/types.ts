@@ -16,7 +16,7 @@ import type {
 } from './types-v3';
 import type {
   CivicDef, CivicId, ContractCommand, ContractsState, CrimeCommand, CrimeState, EntranceDef, JusticeCommand, JusticeState,
-  LegacyState, NavCommand, NavState, NewsItem, PeopleState, TenancyCommand, V4Command, V4Event, V4RejectReason, WayDef,
+  LegacyState, NavCommand, NavState, NewsItem, PeopleState, TenancyCommand, V4Command, V4Event, V4RejectReason, WayDef, WayId,
 } from './types-v4';
 import type { PhoneCommand, PhoneEvent, PhoneRejectReason, PhoneState } from './types-phone';
 
@@ -313,6 +313,12 @@ export interface BuildingPlacement extends MapObject {
   businessLot: StreetId | null;
   /** Vrai si on entre dedans (planque, épicerie) : le rendu cache le nœud `toit`. */
   enterable: boolean;
+  /** Son adresse, écrite dans `src/data/ville/batiments.json` : jamais déduite de la rue la plus proche. Vaut pour tout ce qu'il abrite. */
+  streetId: StreetId;
+  districtId: DistrictId;
+  wayId: WayId;
+  /** Bâtiment des 400 premiers habitants : leurs listes ne lisent que ceux-là. Un nouveau vaut toujours false. */
+  origin: boolean;
 }
 
 export interface StreetDef {
@@ -496,6 +502,8 @@ export interface MapDef {
   civics: CivicDef[];
 }
 export interface WalkSpot extends Pose {
+  /** Stable : `porte:<bâtiment>`, `fumeur:<bâtiment>`, `<objet>`, `<objet>:<n>` ou `groupe:<n>`. L'index dans la liste, lui, change avec la carte. */
+  id: string;
   kind: 'porte' | 'arret' | 'banc' | 'terrasse' | 'groupe' | 'fumeur';
   streetId: StreetId;
   seat: boolean;
@@ -750,6 +758,10 @@ export interface MilestoneState { status: 'en_cours' | 'atteint' | 'recu' }
 // Circulation. Vide pendant une mission lancée du menu. Propriétaire : `src/core/traffic`.
 // ---------------------------------------------------------------------------
 
+/** Réglage de conduite du joueur : stable, vif, ou tout en glissades. Valeurs dans `TRAFFIC.driving.styles`. */
+export const DRIVE_STYLES = ['souple', 'nerveux', 'arcade'] as const;
+export type DriveStyle = (typeof DRIVE_STYLES)[number];
+
 export interface TrafficState {
   /** Véhicules qui roulent ou qui ont roulé. Les voitures garées de la carte n'y sont pas : voir `takenObjects`. */
   vehicles: Vehicle[];
@@ -760,6 +772,11 @@ export interface TrafficState {
   takenObjects: string[];
   /** Augmenté dès qu'un véhicule arrêté apparaît, disparaît ou repart : la grille de `world` se met à jour. */
   gridVersion: number;
+  /**
+   * Choisi par la commande `set_drive_style`, suit le joueur dans une ville neuve. Absent (anciennes parties, jamais choisi) :
+   * `TRAFFIC.driving.default`. À lire par `driveStyleOf(state)` (`core/traffic`). Ne vaut que pour le joueur au volant.
+   */
+  driveStyle?: DriveStyle;
   memo: Memo;
 }
 
@@ -787,6 +804,16 @@ export interface Vehicle {
   speed: number;
   /** Roues avant, -1 à 1, même sens que `heading` : positif = vers la gauche du conducteur. */
   steer: number;
+  /**
+   * Conduite de la grande ville, écrits par `stepCar` (vague 1), 0 en attendant. 0 au départ et à chaque passage entre conduite
+   * libre et voies. Absents des anciennes sauvegardes : lire `v.slip ?? 0`.
+   * `slip` : glissement de l'essieu arrière, m/s, positif = vers la gauche du conducteur.
+   * `spin` : rotation, rad/s, même sens que `heading`.
+   * `hold` : adhérence arrière PERDUE, de 0 (le pneu tient) à 1 (plus rien). C'est 1 - `hold` du prototype (`tools/drive-bench/proto.mjs`).
+   */
+  slip?: number;
+  spin?: number;
+  hold?: number;
   /** Freine : feux arrière. */
   braking: boolean;
   /** Points de carrosserie. Sous `TRAFFIC.damage.smokeAt` (part du total) il fume, à 0 il brûle puis explose. */
@@ -1359,6 +1386,8 @@ export type Command =
   // traffic
   /** À envoyer quand les touches changent, pas à chaque image. Le conducteur doit être un homme de l'équipe. */
   | { type: 'drive'; vehicleId: EntityId; input: DriveInput }
+  /** Réglage de conduite, à tout moment sauf au bilan. Refus `inutile` si c'est déjà le sien. */
+  | { type: 'set_drive_style'; style: DriveStyle }
   // city
   /** Sortie, un homme sur place : payer le vendeur ou l'indic. */
   | { type: 'answer_event'; eventId: EntityId }
@@ -1391,7 +1420,7 @@ export type CombatCommand = Extract<Command, { type: 'order' | 'set_fire_mode' }
 export type WorldCommand = Extract<Command, {
   type: 'start_mission' | 'extract' | 'pay_bribe' | 'call_men' | 'send_home' | 'defend_now' | 'racket' | 'start_delivery';
 }>;
-export type TrafficCommand = Extract<Command, { type: 'drive' }>;
+export type TrafficCommand = Extract<Command, { type: 'drive' | 'set_drive_style' }>;
 export type CityCommand = Extract<Command, { type: 'answer_event' }>;
 /** Celles d'`economy`, V2, `FinanceCommand` et `LegacyCommand`. */
 export type EconomyCommand = Exclude<Command,

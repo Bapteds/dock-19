@@ -13,17 +13,18 @@ const MIN_FIRST = 3;
 
 /**
  * Portes déplacées sous celle du modèle après que les plans ont servi. Le plan reste tiré avec l'ancienne (`cx`) : mêmes pièces,
- * mêmes numéros de meubles, qui sont dans les sauvegardes. `aside` : le meuble qui était derrière la nouvelle, et sa place.
+ * mêmes numéros de meubles, qui sont dans les sauvegardes. `aside` : le meuble qui était derrière la nouvelle, et sa place. Comptés
+ * depuis le coin de l'intérieur.
  */
-const MOVED: Record<string, { cx: number; aside: { index: number; cz: number } }> = { tour_b_1: { cx: 213, aside: { index: 20, cz: 10 } } };
+const MOVED: Record<string, { cx: number; aside: { index: number; cz: number } }> = { tour_b_1: { cx: 6, aside: { index: 20, cz: 9 } } };
 
 const cached = new Map<string, InteriorLayout>();
 export function layoutOf(home: HomeDef): InteriorLayout {
   let layout = cached.get(home.id);
   if (!layout) {
-    const moved = MOVED[home.id];
-    layout = build(moved ? { ...home, door: { ...home.door, cx: moved.cx } } : home);
-    if (moved) layout.furniture[moved.aside.index].rect.cz = moved.aside.cz;
+    const moved = MOVED[home.id], { cx, cz } = home.interior;
+    layout = build(moved ? { ...home, door: { ...home.door, cx: cx + moved.cx } } : home);
+    if (moved) layout.furniture[moved.aside.index].rect.cz = cz + moved.aside.cz;
     cached.set(home.id, layout);
   }
   return layout;
@@ -127,7 +128,8 @@ function build(home: HomeDef): InteriorLayout {
   const furniture: Furniture[] = [];
   const spots: InteriorLayout['spots'] = [];
   const solid = new Set<number>();
-  const key = (x: number, z: number) => z * 1000 + x;
+  // Comptée depuis le bâtiment : juste partout sur la carte, positions négatives comprises.
+  const key = (x: number, z: number) => (z - interior.cz + 1) * 1000 + x - interior.cx + 1;
   for (const w of walls) solid.add(key(w.cx, w.cz));
   const keep = new Set<number>();
   for (const c of [...entries, ...doors.flatMap(({ cell: { cx, cz }, axis }) => (

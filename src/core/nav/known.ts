@@ -53,7 +53,7 @@ export function isDistrictKnown(state: GameState, districtId: DistrictId): boole
 }
 /** Bâtiments d'un quartier où il y a quelque chose à voir. */
 const placesIn = (map: MapDef, districtId: DistrictId): string[] =>
-  map.buildings.filter((b) => withDoor(map).has(b.id) && districtOf(map, rectCenter(b.rect)) === districtId).map((b) => b.id);
+  map.buildings.filter((b) => withDoor(map).has(b.id) && b.districtId === districtId).map((b) => b.id);
 /** Lieu public posé hors de tout bâtiment : la prison. */
 const lone = (map: MapDef): CivicDef[] => (V4_OPEN ? map.civics.filter((c) => c.buildingId === null) : []);
 /** Un informateur n'a plus rien à apprendre sur ce quartier. */

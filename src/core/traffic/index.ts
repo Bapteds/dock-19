@@ -10,8 +10,9 @@ import { warmPaths } from './plan';
 import { TRAFFIC, VEHICLES } from '../../data';
 import { placeForReturn } from '../property/places';
 import { angleDelta, clamp, distance, isActive, plateOf } from '../query';
+import { DRIVE_STYLES } from '../types';
 import type {
-  EntityId, GameState, MissionState, Order, Pose, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
+  DriveStyle, EntityId, GameState, MissionState, Order, Pose, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
   Vec2, Vehicle, VehicleId,
 } from '../types';
 import { stepCalls, stepTowed } from './calls';
@@ -148,13 +149,22 @@ function wheel(state: GameState, v: Vehicle): Unit | RejectReason {
   if (driver && isActive(driver)) return driver.faction === 'equipe' ? driver : 'pas_au_volant';
   return team.find((u) => u !== null && isActive(u) && u.faction === 'equipe') ?? 'pas_au_volant';
 }
+/** Réglage de conduite du joueur. Une valeur inconnue reprend celle de départ. */
+export const driveStyleOf = (state: GameState): DriveStyle => DRIVE_STYLES.find((s) => s === state.traffic.driveStyle) ?? TRAFFIC.driving.default;
+
 export function checkTrafficCommand(state: GameState, command: TrafficCommand): RejectReason | null {
+  if (command.type === 'set_drive_style') return !DRIVE_STYLES.includes(command.style) ? 'introuvable' : command.style === driveStyleOf(state) ? 'inutile' : null;
   const v = state.traffic.vehicles.find((o) => o.id === command.vehicleId);
   if (!v) return 'introuvable';
   const u = wheel(state, v);
   return typeof u === 'string' ? u : null;
 }
 export function applyTrafficCommand(ctx: SimContext, command: TrafficCommand): RejectReason | null {
+  if (command.type === 'set_drive_style') {
+    const reason = checkTrafficCommand(ctx.state, command);
+    if (!reason) ctx.state.traffic.driveStyle = command.style;
+    return reason;
+  }
   const v = ctx.state.traffic.vehicles.find((o) => o.id === command.vehicleId);
   if (!v) return 'introuvable';
   const u = wheel(ctx.state, v);

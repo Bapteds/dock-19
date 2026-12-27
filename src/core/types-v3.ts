@@ -563,6 +563,7 @@ export type ServiceKind = 'receleur' | 'boutique' | 'concessionnaire' | 'avocat'
 export interface ServiceDef {
   id: string;
   kind: ServiceKind;
+  buildingId: string;
   /** receleur : lequel. */
   fenceId: FenceId | null;
   streetId: StreetId;

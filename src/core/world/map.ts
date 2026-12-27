@@ -1,16 +1,14 @@
 /**
  * La Banlieue, 94 × 90 cases : le coin (0, 0) de la ville, repris tel quel par `city.ts`. Propriétaire : dev-monde.
+ * Bâtiments et mobilier sont dans `src/data/ville/` ; ici, ses dalles, ses postes, l'épicerie et la planque.
  * Emprises tirées de `src/data/assets.json`, plan expliqué dans docs/ASSETS.md.
  *
  *   x : 0-40 parcelles | 40-43 trottoir | 43-51 route | 51-54 trottoir | 54-94 parcelles
  *   z : 0-12 parcelles A | 12-26 rue des Acacias | 26-38 B | 38-52 rue du Moulin | 52-64 C | 64-78 rue de la Gare | 78-90 D
  */
-import { ASSETS } from '../../data';
-import type {
-  AssetId, BuildingPlacement, Cell, CellKind, CellRect, GroundKind, HeistDef, HideoutDef, MapObject, QuarterTurn,
-  StreetDef, StreetId, Vec2,
-} from '../types';
+import type { AssetId, Cell, CellRect, GroundKind, HeistDef, HideoutDef, MapObject, QuarterTurn, StreetDef, StreetId, Vec2 } from '../types';
 import type { NewStreetId } from './plan';
+import { buildingOf, rectOf } from './town';
 
 /** Rues de la V1. */
 export type V1StreetId = Exclude<StreetId, NewStreetId>;
@@ -20,124 +18,6 @@ const W = 94;
 const D = 90;
 /** Premier z de chaque rue : trottoir 3, route 8, trottoir 3. */
 const STREET_Z: Record<V1StreetId, number> = { rue_acacias: 12, rue_moulin: 38, rue_gare: 64 };
-
-function rectOf(asset: AssetId, cx: number, cz: number, rot: QuarterTurn): CellRect {
-  const [w, d] = ASSETS[asset].cells;
-  return rot % 2 ? { cx, cz, w: d, d: w } : { cx, cz, w, d };
-}
-
-const buildings: BuildingPlacement[] = [];
-function building(
-  id: string, asset: AssetId, cx: number, cz: number, rot: QuarterTurn,
-  extra: { businessLot?: StreetId; enterable?: boolean } = {},
-): void {
-  buildings.push({
-    id, asset, rect: rectOf(asset, cx, cz, rot), rot,
-    businessLot: extra.businessLot ?? null, enterable: extra.enterable ?? false,
-  });
-}
-// Rangée A, façades vers la rue des Acacias.
-building('planque', 'planque', 0, 0, 0, { enterable: true });
-building('a_maison_1', 'maison_a', 19, 4, 0);
-building('a_maison_2', 'maison_b', 29, 4, 0);
-building('a_immeuble_1', 'immeuble_a', 54, 0, 0);
-building('lot_acacias', 'local_vide', 69, 2, 0, { businessLot: 'rue_acacias' });
-building('a_immeuble_2', 'immeuble_a', 82, 0, 0);
-// Rangée B, façades vers la rue du Moulin.
-building('b_immeuble_1', 'immeuble_b', 0, 26, 0);
-building('lot_moulin', 'local_vide', 17, 28, 0, { businessLot: 'rue_moulin' });
-building('b_maison_1', 'maison_b', 30, 30, 0);
-building('epicerie', 'epicerie', 57, 28, 0, { enterable: true });
-building('b_immeuble_2', 'immeuble_a', 82, 26, 0);
-// Rangée C, façades vers la rue de la Gare.
-building('c_maison_1', 'maison_a', 1, 56, 0);
-building('c_maison_2', 'maison_a', 12, 56, 0);
-building('c_maison_3', 'maison_b', 23, 56, 0);
-building('c_immeuble_1', 'immeuble_b', 54, 52, 0);
-building('lot_gare', 'local_vide', 70, 54, 0, { businessLot: 'rue_gare' });
-building('c_maison_4', 'maison_b', 84, 56, 0);
-// Rangée D, façades vers la rue de la Gare (demi-tour).
-building('d_immeuble_1', 'immeuble_a', 0, 78, 2);
-building('d_maison_1', 'maison_a', 15, 78, 2);
-building('d_maison_2', 'maison_b', 26, 78, 2);
-building('d_immeuble_2', 'immeuble_b', 54, 78, 2);
-building('d_maison_3', 'maison_a', 71, 78, 2);
-building('d_immeuble_3', 'immeuble_a', 82, 78, 2);
-
-const objects: MapObject[] = [];
-let count = 0;
-function object(asset: AssetId, cx: number, cz: number, rot: QuarterTurn = 0): void {
-  objects.push({ id: `${asset}_${++count}`, asset, rect: rectOf(asset, cx, cz, rot), rot });
-}
-for (const z of Object.values(STREET_Z)) {
-  for (const x of [6, 20, 34, 58, 72, 86]) {
-    object('lampadaire', x, z + 2, 0);
-    object('lampadaire', x + 6, z + 11, 2);
-  }
-  object('distributeur', 53, z);
-}
-type Placed = readonly [asset: AssetId, x: number, z: number, rot?: QuarterTurn];
-/**
- * Mobilier de chaque rue, z compté depuis son bord nord (0-2 trottoir, 3-10 route, 11-13 trottoir).
- * On roule à droite : vers -X (rot 3) sur la file nord, vers +X (rot 1) sur la file sud.
- */
-const FURNITURE: Record<V1StreetId, readonly Placed[]> = {
-  // Pavillons : beaucoup de couvertures basses, on avance de voiture en muret. Contournement par les jardins.
-  rue_acacias: [
-    ['voiture_c', 10, 3, 3], ['voiture_a', 22, 3, 3], ['taxi', 16, 9, 1], ['voiture_b', 29, 9, 1],
-    ['arbre', 14, 1], ['arbre', 26, 0], ['arbre', 36, 1], ['muret', 30, 1], ['muret', 8, 12], ['banc', 23, 12],
-    ['muret', 35, 12], ['muret', 41, 1], ['muret', 51, 12],
-    ['voiture_a', 56, 3, 3], ['voiture_c', 64, 9, 1], ['voiture_a', 67, 3, 3], ['voiture_c', 77, 9, 1], ['voiture_b', 80, 3, 3],
-    ['muret', 59, 12], ['banc', 62, 1], ['arbre', 67, 0], ['muret', 72, 12], ['muret', 74, 0], ['arbre', 81, 12],
-    ['cloture', 84, 12], ['cloture', 86, 12], ['benne', 88, 0],
-    // Bennes poussées en travers par le gang.
-    ['benne', 70, 6, 1], ['benne', 74, 6, 1],
-  ],
-  // Commerces : fourgons et abribus coupent la vue, combats courts. Contournement par la cour de l'épicerie.
-  rue_moulin: [
-    ['voiture_b', 8, 3, 3], ['voiture_b', 21, 3, 3], ['voiture_c', 14, 9, 1], ['voiture_b', 28, 9, 1],
-    ['abribus', 30, 0, 0], ['benne', 15, 12], ['distributeur', 18, 0], ['muret', 23, 12], ['muret', 35, 12],
-    ['benne', 41, 12], ['muret', 51, 1],
-    ['voiture_c', 55, 3, 3], ['voiture_b', 58, 9, 1], ['voiture_b', 67, 3, 3], ['voiture_b', 71, 9, 1], ['voiture_a', 79, 3, 3],
-    ['voiture_b', 85, 9, 1], ['abribus', 73, 12, 2], ['benne', 65, 12], ['banc', 55, 1], ['distributeur', 69, 0],
-    ['muret', 80, 1], ['muret', 80, 12], ['arbre', 84, 1],
-    ['benne', 74, 6, 1], ['benne', 78, 7, 1],
-  ],
-  // Rue large en travaux : longues lignes de tir, murets en quinconce sur la chaussée. Deux longs détours par les cours.
-  rue_gare: [
-    ['taxi', 10, 3, 3], ['voiture_b', 15, 9, 1], ['muret', 21, 4, 1], ['muret', 25, 8, 1], ['muret', 30, 5, 1], ['muret', 34, 9, 1],
-    ['benne', 15, 1], ['benne', 30, 12], ['muret', 24, 1], ['muret', 8, 12],
-    ['muret', 56, 5, 1], ['muret', 57, 9, 1], ['muret', 62, 7, 1], ['muret', 67, 4, 1], ['muret', 68, 9, 1], ['muret', 73, 6, 1],
-    ['voiture_b', 76, 3, 3], ['muret', 79, 8, 1], ['voiture_a', 82, 9, 1], ['muret', 85, 5, 1],
-    ['benne', 65, 1], ['benne', 61, 12], ['muret', 72, 12], ['benne', 74, 1], ['muret', 82, 1], ['benne', 84, 12],
-    ['muret', 76, 9, 1], ['muret', 82, 6, 1],
-  ],
-};
-for (const id of V1_STREETS) {
-  for (const [asset, x, dz, rot] of FURNITURE[id]) object(asset, x, STREET_Z[id] + dz, rot);
-}
-/** Jardins, ruelles et cours, en cases de la carte : chaque passage garde au moins une case libre. */
-const YARDS: readonly Placed[] = [
-  // Rangée A
-  ['cloture', 16, 11], ['arbre', 24, 1], ['cloture', 31, 3], ['benne', 36, 2], ['benne', 66, 9], ['muret', 74, 0],
-  // Rangée B
-  ['arbre', 16, 30], ['benne', 15, 34], ['arbre', 24, 26], ['muret', 34, 27], ['cloture', 31, 28],
-  ['benne', 55, 31], ['muret', 60, 27], ['arbre', 71, 29], ['arbre', 74, 34], ['cloture', 72, 32], ['cloture', 75, 31],
-  ['benne', 76, 28], ['voiture_c', 79, 29, 0], ['muret', 70, 35], ['muret', 77, 36],
-  // Rangée C
-  ['arbre', 5, 53], ['cloture', 14, 53], ['benne', 20, 54], ['arbre', 27, 53], ['muret', 31, 54], ['cloture', 9, 62],
-  ['muret', 20, 60], ['voiture_a', 36, 57, 0], ['arbre', 34, 62], ['muret', 75, 52], ['arbre', 88, 53], ['benne', 90, 54],
-  // Rangée D
-  ['benne', 12, 80], ['arbre', 18, 87], ['muret', 22, 88], ['benne', 30, 86], ['cloture', 23, 83], ['muret', 36, 80],
-  ['arbre', 38, 84], ['muret', 68, 80], ['benne', 72, 87], ['arbre', 77, 88], ['cloture', 79, 83],
-];
-for (const [asset, x, z, rot] of YARDS) object(asset, x, z, rot);
-// Intérieur de l'épicerie (cases 58..67 × 29..36). Caisse et coffre sont des conteneurs de mission, pas des objets.
-object('comptoir', 64, 33);
-object('frigo', 60, 29);
-object('rayon', 59, 31);
-object('rayon', 59, 33);
-object('rayon', 63, 31);
 
 const tiles: MapObject[] = [];
 function tile(asset: AssetId, cx: number, cz: number, rot: QuarterTurn): void {
@@ -169,26 +49,9 @@ for (const start of [0, 26, 52, 78]) {
   }
 }
 
-const cells = new Array<CellKind>(W * D).fill('libre');
 const ground = new Array<GroundKind>(W * D).fill('cour');
-function fill<T>(grid: T[], r: CellRect, value: T): void {
-  for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) grid[z * W + x] = value;
-}
-for (const t of tiles) fill(ground, t.rect, t.asset.startsWith('trottoir') ? 'trottoir' : 'route');
-for (const b of buildings) {
-  fill(cells, b.rect, 'mur');
-  if (b.enterable) {
-    const inside = { cx: b.rect.cx + 1, cz: b.rect.cz + 1, w: b.rect.w - 2, d: b.rect.d - 2 };
-    fill(cells, inside, 'libre');
-    fill(ground, inside, 'interieur');
-  }
-}
-const DOORS: Cell[] = [{ cx: 62, cz: 37 }, { cx: 63, cz: 37 }, { cx: 66, cz: 28 }];
-for (const c of DOORS) fill(cells, { ...c, w: 1, d: 1 }, 'libre');
-fill(cells, { cx: 6, cz: 11, w: 4, d: 1 }, 'libre'); // porte de la planque
-for (const o of objects) {
-  const cover = ASSETS[o.asset].cover;
-  if (cover !== 'aucune') fill(cells, o.rect, cover);
+for (const { asset, rect: r } of tiles) {
+  for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) ground[z * W + x] = asset.startsWith('trottoir') ? 'trottoir' : 'route';
 }
 
 type Spot = readonly [x: number, dz: number];
@@ -259,40 +122,51 @@ function street(id: V1StreetId): StreetDef {
   };
 }
 
+/** L'épicerie et la planque se comptent depuis leur bâtiment : il les emporte s'il recule. */
+const SHOP = buildingOf('epicerie').rect, BASE = buildingOf('planque').rect;
+const inShop = (x: number, z: number): Cell => ({ cx: SHOP.cx + x, cz: SHOP.cz + z });
+const inBase = (cx: number, cz: number, w: number, d: number): CellRect => ({ cx: BASE.cx + cx, cz: BASE.cz + cz, w, d });
+const DOORS: Cell[] = [inShop(5, 9), inShop(6, 9), inShop(9, 0)];
+/** Bord sud de la chaussée des Acacias : la zone de repli va jusque-là, où que soit la planque. */
+const ROAD_END = STREET_Z.rue_acacias + 11;
+
 export interface Suburb {
   width: number; depth: number;
-  cells: CellKind[]; ground: GroundKind[];
-  buildings: BuildingPlacement[]; objects: MapObject[]; tiles: MapObject[];
+  ground: GroundKind[];
+  tiles: MapObject[];
+  /** Cases de mur ouvertes : portes de l'épicerie et de la planque. */
+  openings: CellRect[];
   streets: Record<V1StreetId, StreetDef>;
   heist: HeistDef; hideout: HideoutDef;
 }
 export const BANLIEUE: Suburb = {
-  width: W, depth: D, cells, ground, buildings, objects, tiles,
+  width: W, depth: D, ground, tiles,
+  openings: [...DOORS.map((c) => ({ ...c, w: 1, d: 1 })), inBase(6, 11, 4, 1)],
   streets: { rue_acacias: street('rue_acacias'), rue_moulin: street('rue_moulin'), rue_gare: street('rue_gare') },
   heist: {
     buildingId: 'epicerie', streetId: 'rue_moulin',
-    interior: { cx: 58, cz: 29, w: 10, d: 8 }, doors: DOORS,
-    registerCell: { cx: 65, cz: 33 }, safeCell: { cx: 58, cz: 29 }, clerkPos: { x: 65.5, z: 32.5 },
+    interior: { ...inShop(1, 1), w: 10, d: 8 }, doors: DOORS,
+    registerCell: inShop(8, 5), safeCell: inShop(1, 1), clerkPos: { x: SHOP.cx + 8.5, z: SHOP.cz + 4.5 },
   },
   hideout: {
     buildingId: 'planque', streetId: 'rue_acacias',
     // Planque, trottoir et chaussée : une voiture rentre depuis les deux files. Les missions du menu ont leur `exitZone`.
-    entrance: { cx: 4, cz: 12, w: 8, d: 4 }, homeZone: { cx: 1, cz: 1, w: 14, d: 22 },
-    interior: { cx: 1, cz: 1, w: 14, d: 10 },
+    entrance: inBase(4, 12, 8, 4), homeZone: inBase(1, 1, 14, ROAD_END - BASE.cz - 1),
+    interior: inBase(1, 1, 14, 10),
     rooms: {
-      dortoir: { cx: 1, cz: 1, w: 4, d: 10 },
-      atelier: { cx: 6, cz: 1, w: 4, d: 6 },
-      infirmerie: { cx: 11, cz: 1, w: 4, d: 10 },
-      armurerie: { cx: 6, cz: 7, w: 2, d: 3 },
-      bureau: { cx: 8, cz: 7, w: 2, d: 3 },
+      dortoir: inBase(1, 1, 4, 10),
+      atelier: inBase(6, 1, 4, 6),
+      infirmerie: inBase(11, 1, 4, 10),
+      armurerie: inBase(6, 7, 2, 3),
+      bureau: inBase(8, 7, 2, 3),
     },
     idleSpots: [
       { pos: { x: 6.5, z: 9.5 }, heading: 0.6 }, { pos: { x: 9.5, z: 9.5 }, heading: -0.6 },
       { pos: { x: 8, z: 8.2 }, heading: 0 }, { pos: { x: 8, z: 13.6 }, heading: 0.2 },
       { pos: { x: 11.5, z: 13.5 }, heading: -0.4 }, { pos: { x: 3.5, z: 13.2 }, heading: 0.2 },
-    ],
+    ].map(({ pos, heading }) => ({ pos: { x: BASE.cx + pos.x, z: BASE.cz + pos.z }, heading })),
     // Les deux du cadre jaune, sous le toit, puis l'allée à droite de la planque, avant le premier pavillon.
-    garageSlots: [[6.85, 4.65], [9.15, 4.65], [17.5, 3], [17.5, 8.2]].map(([x, z]) => ({ pos: { x, z }, heading: 0 })),
+    garageSlots: [[6.85, 4.65], [9.15, 4.65], [17.5, 3], [17.5, 8.2]].map(([x, z]) => ({ pos: { x: BASE.cx + x, z: BASE.cz + z }, heading: 0 })),
     vehicleSpawn: { pos: { x: 7, z: 20 }, heading: Math.PI / 2 },
   },
 };

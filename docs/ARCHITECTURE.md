@@ -63,6 +63,21 @@ Consignes par agent et plan de la ville : `docs/V2-CONSIGNES.md`. Emprises : `sr
 - **Gangs** : `streets[].gang` pour une rue, `unit.gang` pour un homme. Deux gangs différents sont ennemis (`areHostile`). La faction reste `gang`.
 - **Quartiers** : `districts[].controlled` = chef battu et au moins une rue tenue.
 
+### Ville en données (`src/data/ville/`)
+Les identités sont dans les sauvegardes. Elles sont écrites, jamais déduites de ce qui entoure. `world/town.ts` lit les fichiers et refuse de démarrer sur un identifiant en double ou retiré.
+- `batiments.json` : place, adresse (`street`, `district`, `way`), porte et fenêtre comptées depuis le coin du bâtiment, numéros des autres portes. Reculer un bâtiment = changer `at`. Dans le code : `BuildingPlacement.streetId`, `districtId`, `wayId`. Pour l'adresse d'une maison, d'un bien, d'un commerce ou d'un service, lire son champ, pas `streetAt`, réservé à un point quelconque.
+- `objets.json` : mobilier, voitures garées, feux, éclairage. Déplacer = garder l'identifiant. Retirer = l'écrire dans `retired`. Ajouter = `<modèle>_v<next>`, puis `next` + 1. Une rue élargie ou nouvelle ne pose ni ne déplace ses mâts toute seule.
+- `promenades.json` : lieux de promenade des 400 premiers, à leur place d'origine. Ne change plus.
+- `WalkSpot.id` est stable, l'index dans `map.walkSpots` ne l'est pas : ne jamais sauvegarder l'index.
+- Habitants : la première promotion (`people.count`) ne lit que les bâtiments `origin: true` et leurs portes de départ (`seat`). La seconde (`people.second.count`, 0 aujourd'hui) habite les bâtiments nouveaux et travaille partout ; un ancien peut y gagner `oldLinks` proches. Un bâtiment d'origine ne change pas de rôle dans `people.places`.
+- Contrôle : `node tools/check-stability.mjs`, après tout changement de carte, d'habitants ou de maisons.
+
+### Conduite de la grande ville : contrats, pas encore branchés
+- `Vehicle.slip`, `spin`, `hold` : 0 par défaut, absents des anciennes sauvegardes, donc `v.slip ?? 0`. `hold` est l'adhérence arrière perdue. À remettre à 0 en passant de la conduite libre aux voies, et inversement.
+- Réglage : commande `set_drive_style` (`souple`, `nerveux`, `arcade`), gardé dans `traffic.driveStyle`, lu par `traffic.driveStyleOf(state)`. Valeurs : `TRAFFIC.driving`. Fiches : `grip`, `slide`, `offroad`, `mass`, `civil` dans `vehicles.json`.
+- Affichage : `Settings.drive` (façon de diriger, caméra), lu par `driveSettings(settings)`. Touches `camera_voiture` (L) et `diriger` (J), réservées dans `LATER`.
+- Bancs : `node tools/drive-bench/banc.mjs` (12 cibles), `node tools/check-streets.mjs` (rues ; pas encore dans `npm run check`).
+
 ### Circulation (`src/core/traffic`)
 - Une voiture garée de la carte est un `MapObject`. Dès qu'on la prend : son id va dans `traffic.takenObjects` et un `Vehicle` la remplace. Les deux ne coexistent jamais.
 - Le conducteur civil n'est pas une unité : `seats[0]` null et mode `circule` ou `fuite`. Une unité à bord a `vehicleId` rempli et figure dans `seats` : toujours les deux ensemble.
@@ -117,7 +132,7 @@ touches, souris -> ui -> player_intent (quand il change) -> sim : player.intent 
 - Meubles : dos au mur (`rot` = sens de la face), au centre, ou accrochés. Chaque pose garde le sol d'un seul tenant et un accès à chaque meuble à fouiller. `spots` : lits, sièges, postes, pour les habitants.
 - Grille : `geometry.overrides` creuse le bâtiment et pose cloisons (`mur`) et meubles (`cover`) quand `homes.active.enteredBy` n'est pas null. Chemins, vues, couverture et balles suivent sans autre code. Porte ouverte ; fenêtre ouverte dans la grille seulement si on est entré par elle. Sinon l'équipe en sort par `enter_home` `fenetre` envoyé de l'intérieur (`memo.par_fenetre`) : la grille reste fermée, ni habitant ni police n'y passent. Changer `homes.active` ou `revision` refait la grille.
 - Rendu : lit le même plan. Un seul intérieur actif, `state.homes.active`.
-- `FACADES` (`decor.ts`), les listes d'`estate.ts` et `interior.ts` donnent des identifiants et des plans déjà dans les sauvegardes : ajouter à la fin, ne pas réordonner.
+- Les listes d'`estate.ts` et `interior.ts` donnent des identifiants et des plans déjà dans les sauvegardes : ajouter à la fin, ne pas réordonner. Portes et fenêtres : « Ville en données ».
 
 ### Argent
 `resources.money` = argent propre. Argent sale = `finance.dirty` (planque) + `player.cash` (sur lui). Il ne change que par `economy.addDirty`, `payFrom` et `depositHaul`. En sortie du personnage, l'argent de `mission.loot` passe dans ses poches à chaque pas ; objets et matériaux restent dans `mission.loot` jusqu'au retour.

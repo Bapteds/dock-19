@@ -1,9 +1,9 @@
 /**
  * Plan de la ville entière, 240 × 190 cases. Propriétaire : dev-monde. Expliqué dans docs/V2-CONSIGNES.md.
  * La Banlieue occupe le coin (0, 0) avec les coordonnées de la V1 : rien n'est décalé, les sauvegardes restent justes.
- * Seules les emprises et les lieux sont ici ; le décor se pose dans la carte, à partir de ces rectangles.
+ * Ici : les rues, les quartiers et les lieux. Les bâtiments et le mobilier, avec leurs identifiants, sont dans `src/data/ville/`.
  */
-import type { AssetId, CellRect, DistrictId, EnemyId, GangId, QuarterTurn, ShopId, SiteId, StreetId } from '../types';
+import type { CellRect, DistrictId, EnemyId, GangId, ShopId, StreetId } from '../types';
 
 export const CITY_SIZE = { width: 240, depth: 190 };
 
@@ -91,77 +91,42 @@ export interface StreetPlan2 {
   /** Rue et parcelles des deux côtés : limites de l'action. */
   area: CellRect;
   capture: CellRect;
-  /** Terrain à business, 12 × 10 après rotation. */
-  lot: { rect: CellRect; rot: QuarterTurn };
-  /** `home` va jusqu'au bout de la chaussée : on rentre en voiture depuis les deux files. */
-  relay: { rect: CellRect; rot: QuarterTurn; entrance: CellRect; home: CellRect };
+  /**
+   * Devant le relais (bâtiment `relais_<rue>`), du bord du trottoir au bout de la chaussée : on rentre en voiture depuis les deux
+   * files. Le terrain à business est le bâtiment `lot_<rue>`.
+   */
+  home: CellRect;
 }
 export type NewStreetId = Exclude<StreetId, 'rue_acacias' | 'rue_moulin' | 'rue_gare'>;
 export const STREET_PLAN: Record<NewStreetId, StreetPlan2> = {
   boulevard_lumiere: {
     band: rect(112, 14, 128, 18), area: rect(112, 0, 78, 50), capture: rect(142, 17, 12, 12),
-    lot: { rect: rect(130, 32, 12, 10), rot: 2 },
-    relay: { rect: rect(162, 8, 8, 6), rot: 0, entrance: rect(163, 14, 6, 3), home: rect(161, 14, 10, 15) },
+    home: rect(161, 14, 10, 15),
   },
   rue_casino: {
     band: rect(112, 50, 128, 14), area: rect(176, 32, 64, 58), capture: rect(200, 53, 12, 8),
-    lot: { rect: rect(208, 40, 12, 10), rot: 0 },
-    relay: { rect: rect(166, 44, 8, 6), rot: 0, entrance: rect(167, 50, 6, 3), home: rect(165, 50, 10, 11) },
+    home: rect(165, 50, 10, 11),
   },
   place_marche: {
     band: rect(130, 64, 36, 26), area: rect(112, 50, 64, 58), capture: rect(142, 71, 12, 12),
-    lot: { rect: rect(166, 66, 10, 12), rot: 3 },
-    relay: { rect: rect(120, 84, 8, 6), rot: 0, entrance: rect(121, 90, 6, 3), home: rect(119, 90, 10, 15) },
+    home: rect(119, 90, 10, 15),
   },
   rue_docks: {
     band: rect(112, 126, 128, 14), area: rect(112, 108, 128, 50), capture: rect(140, 129, 12, 8),
-    lot: { rect: rect(154, 140, 12, 10), rot: 2 },
-    relay: { rect: rect(114, 120, 8, 6), rot: 0, entrance: rect(115, 126, 6, 3), home: rect(113, 126, 10, 11) },
+    home: rect(113, 126, 10, 11),
   },
   rue_conteneurs: {
     band: rect(0, 126, 94, 14), area: rect(0, 108, 94, 50), capture: rect(68, 129, 12, 8),
-    lot: { rect: rect(8, 116, 12, 10), rot: 0 },
-    relay: { rect: rect(28, 120, 8, 6), rot: 0, entrance: rect(29, 126, 6, 3), home: rect(27, 126, 10, 11) },
+    home: rect(27, 126, 10, 11),
   },
   quai_brumes: {
     band: rect(0, 158, 240, 14), area: rect(94, 140, 110, 32), capture: rect(140, 161, 12, 8),
-    lot: { rect: rect(126, 148, 12, 10), rot: 0 },
-    relay: { rect: rect(115, 152, 8, 6), rot: 0, entrance: rect(116, 158, 6, 3), home: rect(114, 158, 10, 11) },
+    home: rect(114, 158, 10, 11),
   },
 };
 
-/** Coups signature. `interior` et `doors` se déduisent de la note du modèle dans `assets.json`. */
-export const SITE_PLAN: Record<SiteId, { asset: AssetId; rect: CellRect; rot: QuarterTurn; streetId: StreetId }> = {
-  entrepot_port: { asset: 'entrepot', rect: rect(200, 140, 24, 16), rot: 2, streetId: 'rue_docks' },
-  bijouterie: { asset: 'bijouterie', rect: rect(146, 40, 14, 10), rot: 0, streetId: 'rue_casino' },
+/** Où se tenir pour parler, compté depuis le coin nord-ouest du bâtiment du même nom. L'épicerie reste celle de la V1. */
+export const SHOP_DOORS: Record<Exclude<ShopId, 'epicerie'>, { x: number; z: number }> = {
+  cantine: { x: 5, z: 9 }, bar_marins: { x: 5, z: 9 }, tailleur: { x: 5, z: -1 }, horloger: { x: 4, z: 9 }, fleuriste: { x: 9, z: 4 },
+  kiosque: { x: 1.5, z: 4 },
 };
-
-/** `door` : où se tenir pour parler. L'épicerie reste celle de la V1. */
-export const SHOP_PLAN: Record<Exclude<ShopId, 'epicerie'>, {
-  asset: AssetId; rect: CellRect; rot: QuarterTurn; streetId: StreetId; door: { x: number; z: number };
-}> = {
-  cantine: { asset: 'boutique_a', rect: rect(126, 118, 10, 8), rot: 0, streetId: 'rue_docks', door: { x: 131, z: 127 } },
-  bar_marins: { asset: 'boutique_a', rect: rect(156, 150, 10, 8), rot: 0, streetId: 'quai_brumes', door: { x: 161, z: 159 } },
-  tailleur: { asset: 'boutique_a', rect: rect(144, 32, 10, 8), rot: 2, streetId: 'boulevard_lumiere', door: { x: 149, z: 31 } },
-  horloger: { asset: 'boutique_b', rect: rect(192, 42, 8, 8), rot: 0, streetId: 'rue_casino', door: { x: 196, z: 51 } },
-  fleuriste: { asset: 'boutique_b', rect: rect(122, 66, 8, 8), rot: 1, streetId: 'place_marche', door: { x: 131, z: 70 } },
-  kiosque: { asset: 'kiosque', rect: rect(135, 84, 3, 3), rot: 0, streetId: 'place_marche', door: { x: 136.5, z: 88 } },
-};
-
-/**
- * Grands bâtiments imposés. Une tour de 32 m cache environ 34 m de sol derrière elle : elles restent au bord nord,
- * loin de la place (z 64 et plus) et de la bijouterie. Le reste des façades est libre.
- */
-export const LANDMARKS: { asset: AssetId; rect: CellRect; rot: QuarterTurn }[] = [
-  { asset: 'tour_a', rect: rect(114, 0, 14, 14), rot: 0 },
-  { asset: 'tour_b', rect: rect(206, 0, 16, 14), rot: 0 },
-  { asset: 'tour_a', rect: rect(224, 0, 14, 14), rot: 0 },
-  { asset: 'casino', rect: rect(204, 64, 26, 16), rot: 2 },
-  { asset: 'fontaine', rect: rect(144, 73, 8, 8), rot: 0 },
-  { asset: 'hangar', rect: rect(140, 112, 20, 14), rot: 0 },
-  { asset: 'hangar', rect: rect(200, 112, 20, 14), rot: 0 },
-  { asset: 'bureau_port', rect: rect(166, 150, 10, 8), rot: 0 },
-  { asset: 'grue', rect: rect(140, 152, 6, 6), rot: 0 },
-  { asset: 'grue', rect: rect(226, 152, 6, 6), rot: 0 },
-  { asset: 'bateau', rect: rect(196, 173, 26, 8), rot: 1 },
-];

@@ -1,5 +1,6 @@
 {
   "count": 400,
+  "second": {"count": 0, "oldLinks": 2},
   "sceneMax": 120,
   "sceneRange": 45,
   "perStep": 4,

@@ -27,8 +27,10 @@ export function newNav(): NavState {
   return { target: null, route: null, markers: [], allKnown: false, districts: [], places: [], rooms: {}, search: null, memo: {} };
 }
 
-/** La voie sur laquelle il est, sinon la plus proche. Pour écrire « où suis-je ». */
+/** La voie sur laquelle il est, sinon la plus proche. Pour écrire « où suis-je ». Le point d'une porte a la voie écrite de son bâtiment. */
 export function wayAt(map: MapDef, p: Vec2): WayDef {
+  const door = map.entrances.find((e) => e.pos.x === p.x && e.pos.z === p.z), known = door && map.ways.find((w) => w.id === door.wayId);
+  if (known) return known;
   return map.ways.reduce((best, w) => (rectDistance(p, w.band) < rectDistance(p, best.band) ? w : best));
 }
 /** Portes d'un bâtiment, la principale d'abord. */

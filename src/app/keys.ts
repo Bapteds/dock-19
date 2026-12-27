@@ -14,6 +14,7 @@ export const KEY_ACTION_IDS = [
   'arme_1', 'arme_2', 'arme_3', 'arme_4',
   'suivre', 'tenir', 'attaquer', 'repli',
   'camera_gauche', 'camera_droite', 'carte', 'pause', 'mini_carte', 'affaires', 'telephone',
+  'camera_voiture', 'diriger',
 ] as const;
 export type KeyAction = (typeof KEY_ACTION_IDS)[number];
 export type KeyMap = Record<KeyAction, string[]>;
@@ -25,10 +26,14 @@ export const KEY_LABELS: Record<KeyAction, string> = {
   suivre: 'Équipe : suivez-moi', tenir: 'Équipe : tenez ici', attaquer: 'Équipe : attaquez', repli: 'Équipe : repli',
   camera_gauche: 'Tourner la caméra à gauche', camera_droite: 'Tourner la caméra à droite', carte: 'Carte de la ville', pause: 'Pause',
   mini_carte: 'Montrer ou cacher la mini-carte', affaires: 'Affaires : contrats, dossiers, journal', telephone: 'Téléphone : sortir ou ranger',
+  camera_voiture: 'Au volant : changer de caméra', diriger: 'Au volant : changer de façon de diriger',
 };
 
-/** Actions prévues, pas encore dans le jeu : une phrase le dit si on appuie. Plus aucune depuis la V3. */
-export const LATER: readonly KeyAction[] = [];
+/**
+ * Actions prévues, pas encore dans le jeu : leur touche est réservée et ne fait rien (`actionOf`). À retirer d'ici le jour où l'action
+ * marche, et à ajouter alors à `GROUPS` (`ui/menu.tsx`). Vague 1 de la grande ville : bascules de `Settings.drive`.
+ */
+export const LATER: readonly KeyAction[] = ['camera_voiture', 'diriger'];
 
 /** Ctrl reste possible, mais Ctrl+W ferme l'onglet sous Windows : la touche C fait la même chose et passe en premier. */
 export const DEFAULT_KEYS: KeyMap = {
@@ -39,10 +44,11 @@ export const DEFAULT_KEYS: KeyMap = {
   suivre: ['KeyF'], tenir: ['KeyG'], attaquer: ['KeyV'], repli: ['KeyB'],
   camera_gauche: ['KeyZ'], camera_droite: ['KeyX'], carte: ['KeyM', 'Tab'], pause: ['Space'],
   mini_carte: ['KeyU'], affaires: ['KeyO'], telephone: ['KeyP'],
+  camera_voiture: ['KeyL'], diriger: ['KeyJ'],
 };
 
 export function actionOf(keys: KeyMap, code: string): KeyAction | null {
-  return KEY_ACTION_IDS.find((id) => keys[id].includes(code)) ?? null;
+  return KEY_ACTION_IDS.find((id) => !LATER.includes(id) && keys[id].includes(code)) ?? null;
 }
 
 /** Donne `code` à `action`, en première place, et le retire à celle qui l'avait. Rend une nouvelle table. */

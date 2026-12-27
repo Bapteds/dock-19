@@ -1,6 +1,6 @@
 /**
- * Voies, croisements, passages piétons, dalles, feux et trottoirs, tous tirés des bandes de `plan.ts`.
- * Propriétaire : dev-monde. Rien n'est posé à la main : changer une bande suffit.
+ * Voies, croisements, passages piétons, dalles et trottoirs, tous tirés des bandes de `plan.ts`.
+ * Propriétaire : dev-monde. Changer une bande suffit, sauf pour les mâts des feux et l'éclairage : ils sont dans `objets.json`.
  */
 import { TRAFFIC } from '../../data';
 import type { AssetId, CellRect, Crosswalk, Junction, Lane, QuarterTurn, RoadNetwork, Vec2 } from '../types';
@@ -261,43 +261,6 @@ export function layRoads(put: Put): void {
     if (n && e) put('trottoir_coin', far, cz, 3);
     if (s && e) put('trottoir_coin', far, low, 2);
     if (s && west) put('trottoir_coin', cx, low, 1);
-  }
-}
-
-/**
- * Un mât par arrivée de voie. Le bras part toujours à droite des lampes : le mât est donc à gauche du conducteur,
- * au coin du croisement le plus proche de lui. `rot` 0 ou 2 : voie est-ouest ; 1 ou 3 : voie nord-sud.
- */
-export function layLights(put: Put): void {
-  for (const c of CROSSINGS) {
-    if (!LIGHTS.some(([x, z]) => z === c.z.id && c.xs.some((r) => r.id === x))) continue;
-    const { cx, cz, w, d } = c.rect;
-    const near = SIDEWALK - 1;
-    if (c.arms.w) put('feu_tricolore', cx + near, cz + near, 0);
-    if (c.arms.s) put('feu_tricolore', cx + near, cz + d - SIDEWALK, 1);
-    if (c.arms.e) put('feu_tricolore', cx + w - SIDEWALK, cz + d - SIDEWALK, 2);
-    if (c.arms.n) put('feu_tricolore', cx + w - SIDEWALK, cz + near, 3);
-  }
-}
-
-/** Mâts d'éclairage au bord de la chaussée, en quinconce. `at` : première case essayée ; `place` décale si elle est prise. */
-export function layLamps(place: (asset: AssetId, cx: number, cz: number, rot: QuarterTurn, axis: 'x' | 'z') => void): void {
-  for (const r of ROADS) {
-    if (r.kind === 'rue_v1') continue;
-    const near = (r.axis === 'x' ? r.band.cz : r.band.cx) + SIDEWALK - 1;
-    const far = near + roadway(r) + 1;
-    for (const s of stretches(r, CROSSINGS)) {
-      for (let v = s.from + 4, i = 0; v < s.to - 2; v += i % 2 ? 9 : 7, i++) {
-        const side = i % 2 ? far : near;
-        const [cx, cz] = r.axis === 'x' ? [v, side] : [side, v];
-        if (cx < 94 && cz < 90) continue;
-        const rot = ((r.axis === 'x' ? 0 : 1) + (i % 2 ? 2 : 0)) as QuarterTurn;
-        const port = cz >= 108;
-        // Un projecteur du Port éclaire deux fois plus loin qu'un lampadaire.
-        if (port && i % 4 > 1) continue;
-        place(port ? 'projecteur' : 'lampadaire', cx, cz, rot, r.axis);
-      }
-    }
   }
 }
 

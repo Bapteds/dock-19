@@ -143,6 +143,8 @@ export function checkCommand(state: GameState, command: Command): RejectReason |
       return state.phase === 'mission' && state.mission?.sortie ? checkWorldCommand(state, command) : 'mauvaise_phase';
     case 'drive':
       return state.phase === 'mission' && state.mission?.sortie ? checkTrafficCommand(state, command) : 'mauvaise_phase';
+    case 'set_drive_style':
+      return state.phase === 'bilan' ? 'mauvaise_phase' : checkTrafficCommand(state, command);
     case 'answer_event':
       return state.phase === 'mission' && state.mission?.sortie ? checkCityCommand(state, command) : 'mauvaise_phase';
     case 'collect':
@@ -287,6 +289,7 @@ function applyCommand(ctx: SimContext, command: Command): void {
         if (!reason && command.type === 'start_mission') setPhase(ctx, 'mission');
         break;
       case 'drive':
+      case 'set_drive_style':
         reason = applyTrafficCommand(ctx, command);
         break;
       case 'answer_event':
@@ -400,6 +403,8 @@ function leaveCity(ctx: SimContext, command: Extract<Command, { type: 'leave_cit
   // Ses hommes l'ont suivi : une ville neuve, un répertoire neuf.
   fresh.phone = newPhone(fresh.seed, fresh.time.now);
   seedContacts(fresh);
+  // Sa façon de conduire le suit.
+  if (state.traffic.driveStyle) fresh.traffic.driveStyle = state.traffic.driveStyle;
   Object.assign(state, fresh);
   ctx.emit(event);
 }

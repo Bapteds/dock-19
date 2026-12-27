@@ -1,0 +1,280 @@
+{
+  "regles": [
+    "Mobilier, voitures garées et décor : [identifiant, modèle, x, z, quarts de tour (0 si absent)]. x et z : coin nord-ouest, en cases. L'ordre des rubriques et des lignes est celui de la carte.",
+    "L'identifiant est dans les sauvegardes. Déplacer un objet : changer x et z, garder son identifiant.",
+    "Retirer un objet : ôter sa ligne et écrire son identifiant dans `retired`. Son numéro ne sert plus jamais.",
+    "Ajouter un objet : <modèle>_v<next>, puis augmenter `next` de 1. Le jeu refuse de démarrer si un identifiant est en double ou retiré.",
+    "Une voiture garée tire sa couleur de son identifiant.",
+    "Un rang de chaque trottoir reste libre pour les passants : le deuxième au nord, l'avant-dernier au sud. Un objet ne va jamais devant une porte ou une fenêtre de maison.",
+    "Banlieue : on roule à droite, donc vers -X (rot 3) sur la file nord, vers +X (rot 1) sur la file sud. Acacias : beaucoup de couvertures basses. Moulin : fourgons et abribus coupent la vue. Gare : longues lignes de tir.",
+    "Port : on se bat entre les conteneurs, jamais à plus de 12 m environ ; toute ruelle fait 3 m au moins. Centre : on voit loin, les abris sont espacés.",
+    "Feux : au coin du croisement le plus proche du conducteur, à sa gauche, le bras vers sa droite. Éclairage : au bord de la chaussée, en quinconce."
+  ],
+  "next": 663,
+  "retired": [],
+  "list": {
+    "Banlieue : lampadaires et distributeurs": [
+      ["lampadaire_1","lampadaire",6,14], ["lampadaire_2","lampadaire",12,23,2], ["lampadaire_3","lampadaire",20,14], ["lampadaire_4","lampadaire",26,23,2],
+      ["lampadaire_5","lampadaire",34,14], ["lampadaire_6","lampadaire",40,23,2], ["lampadaire_7","lampadaire",58,14], ["lampadaire_8","lampadaire",64,23,2],
+      ["lampadaire_9","lampadaire",72,14], ["lampadaire_10","lampadaire",78,23,2], ["lampadaire_11","lampadaire",86,14],
+      ["lampadaire_12","lampadaire",92,23,2], ["distributeur_13","distributeur",53,12], ["lampadaire_14","lampadaire",6,40],
+      ["lampadaire_15","lampadaire",12,49,2], ["lampadaire_16","lampadaire",20,40], ["lampadaire_17","lampadaire",26,49,2],
+      ["lampadaire_18","lampadaire",34,40], ["lampadaire_19","lampadaire",40,49,2], ["lampadaire_20","lampadaire",58,40],
+      ["lampadaire_21","lampadaire",64,49,2], ["lampadaire_22","lampadaire",72,40], ["lampadaire_23","lampadaire",78,49,2],
+      ["lampadaire_24","lampadaire",86,40], ["lampadaire_25","lampadaire",92,49,2], ["distributeur_26","distributeur",53,38],
+      ["lampadaire_27","lampadaire",6,66], ["lampadaire_28","lampadaire",12,75,2], ["lampadaire_29","lampadaire",20,66],
+      ["lampadaire_30","lampadaire",26,75,2], ["lampadaire_31","lampadaire",34,66], ["lampadaire_32","lampadaire",40,75,2],
+      ["lampadaire_33","lampadaire",58,66], ["lampadaire_34","lampadaire",64,75,2], ["lampadaire_35","lampadaire",72,66],
+      ["lampadaire_36","lampadaire",78,75,2], ["lampadaire_37","lampadaire",86,66], ["lampadaire_38","lampadaire",92,75,2],
+      ["distributeur_39","distributeur",53,64]
+    ],
+    "Rue des Acacias": [
+      ["voiture_c_40","voiture_c",10,15,3], ["voiture_a_41","voiture_a",22,15,3], ["taxi_42","taxi",16,21,1], ["voiture_b_43","voiture_b",29,21,1],
+      ["arbre_44","arbre",14,13], ["arbre_45","arbre",26,12], ["arbre_46","arbre",36,13], ["muret_47","muret",30,13], ["muret_48","muret",8,24],
+      ["banc_49","banc",23,24], ["muret_50","muret",35,24], ["muret_51","muret",41,13], ["muret_52","muret",51,24], ["voiture_a_53","voiture_a",56,15,3],
+      ["voiture_c_54","voiture_c",64,21,1], ["voiture_a_55","voiture_a",67,15,3], ["voiture_c_56","voiture_c",77,21,1], ["voiture_b_57","voiture_b",80,15,3],
+      ["muret_58","muret",59,24], ["banc_59","banc",62,13], ["arbre_60","arbre",67,12], ["muret_61","muret",72,24], ["muret_62","muret",74,12],
+      ["arbre_63","arbre",81,24], ["cloture_64","cloture",84,24], ["cloture_65","cloture",86,24], ["benne_66","benne",88,12], ["benne_67","benne",70,18,1],
+      ["benne_68","benne",74,18,1]
+    ],
+    "Rue du Moulin": [
+      ["voiture_b_69","voiture_b",8,41,3], ["voiture_b_70","voiture_b",21,41,3], ["voiture_c_71","voiture_c",14,47,1], ["voiture_b_72","voiture_b",28,47,1],
+      ["abribus_73","abribus",30,38], ["benne_74","benne",15,50], ["distributeur_75","distributeur",18,38], ["muret_76","muret",23,50],
+      ["muret_77","muret",35,50], ["benne_78","benne",41,50], ["muret_79","muret",51,39], ["voiture_c_80","voiture_c",55,41,3],
+      ["voiture_b_81","voiture_b",58,47,1], ["voiture_b_82","voiture_b",67,41,3], ["voiture_b_83","voiture_b",71,47,1], ["voiture_a_84","voiture_a",79,41,3],
+      ["voiture_b_85","voiture_b",85,47,1], ["abribus_86","abribus",73,50,2], ["benne_87","benne",65,50], ["banc_88","banc",55,39],
+      ["distributeur_89","distributeur",69,38], ["muret_90","muret",80,39], ["muret_91","muret",80,50], ["arbre_92","arbre",84,39],
+      ["benne_93","benne",74,44,1], ["benne_94","benne",78,45,1]
+    ],
+    "Rue de la Gare": [
+      ["taxi_95","taxi",10,67,3], ["voiture_b_96","voiture_b",15,73,1], ["muret_97","muret",21,68,1], ["muret_98","muret",25,72,1],
+      ["muret_99","muret",30,69,1], ["muret_100","muret",34,73,1], ["benne_101","benne",15,65], ["benne_102","benne",30,76], ["muret_103","muret",24,65],
+      ["muret_104","muret",8,76], ["muret_105","muret",56,69,1], ["muret_106","muret",57,73,1], ["muret_107","muret",62,71,1], ["muret_108","muret",67,68,1],
+      ["muret_109","muret",68,73,1], ["muret_110","muret",73,70,1], ["voiture_b_111","voiture_b",76,67,3], ["muret_112","muret",79,72,1],
+      ["voiture_a_113","voiture_a",82,73,1], ["muret_114","muret",85,69,1], ["benne_115","benne",65,65], ["benne_116","benne",61,76],
+      ["muret_117","muret",72,76], ["benne_118","benne",74,65], ["muret_119","muret",82,65], ["benne_120","benne",84,76], ["muret_121","muret",76,73,1],
+      ["muret_122","muret",82,70,1]
+    ],
+    "Banlieue : jardins, ruelles et cours": [
+      ["cloture_123","cloture",16,11], ["arbre_124","arbre",24,1], ["cloture_125","cloture",31,3], ["benne_126","benne",36,2], ["benne_127","benne",66,9],
+      ["muret_128","muret",74,0], ["arbre_129","arbre",16,30], ["benne_130","benne",15,34], ["arbre_131","arbre",24,26], ["muret_132","muret",34,27],
+      ["cloture_133","cloture",31,28], ["benne_134","benne",55,31], ["muret_135","muret",60,27], ["arbre_136","arbre",71,29], ["arbre_137","arbre",74,34],
+      ["cloture_138","cloture",72,32], ["cloture_139","cloture",75,31], ["benne_140","benne",76,28], ["voiture_c_141","voiture_c",79,29],
+      ["muret_142","muret",70,35], ["muret_143","muret",77,36], ["arbre_144","arbre",5,53], ["cloture_145","cloture",14,53], ["benne_146","benne",20,54],
+      ["arbre_147","arbre",27,53], ["muret_148","muret",31,54], ["cloture_149","cloture",9,62], ["muret_150","muret",20,60],
+      ["voiture_a_151","voiture_a",36,57], ["arbre_152","arbre",34,62], ["muret_153","muret",75,52], ["arbre_154","arbre",88,53],
+      ["benne_155","benne",90,54], ["benne_156","benne",12,80], ["arbre_157","arbre",18,87], ["muret_158","muret",22,88], ["benne_159","benne",30,86],
+      ["cloture_160","cloture",23,83], ["muret_161","muret",36,80], ["arbre_162","arbre",38,84], ["muret_163","muret",68,80], ["benne_164","benne",72,87],
+      ["arbre_165","arbre",77,88], ["cloture_166","cloture",79,83]
+    ],
+    "Intérieur de l'épicerie": [
+      ["comptoir_167","comptoir",64,33], ["frigo_168","frigo",60,29], ["rayon_169","rayon",59,31], ["rayon_170","rayon",59,33], ["rayon_171","rayon",63,31]
+    ],
+    "Fontaine": [
+      ["fontaine_v171","fontaine",144,73]
+    ],
+    "Port : labyrinthes de conteneurs": [
+      ["conteneur_rouge_v172","conteneur_rouge",55,108,1], ["conteneur_vert_v173","conteneur_vert",64,108,1],
+      ["conteneur_bleu_v174","conteneur_bleu",73,108], ["conteneur_rouge_v175","conteneur_rouge",79,108,1],
+      ["conteneur_vert_v176","conteneur_vert",88,108,1], ["conteneur_vert_v177","conteneur_vert",55,111], ["conteneur_bleu_v178","conteneur_bleu",85,111],
+      ["conteneur_bleu_v179","conteneur_bleu",61,114,1], ["conteneur_rouge_v180","conteneur_rouge",70,114,1],
+      ["conteneur_vert_v181","conteneur_vert",79,114], ["conteneur_bleu_v182","conteneur_bleu",91,114], ["conteneur_bleu_v183","conteneur_bleu",64,117],
+      ["conteneur_bleu_v184","conteneur_bleu",55,120], ["conteneur_rouge_v185","conteneur_rouge",70,120], ["conteneur_vert_v186","conteneur_vert",76,120,1],
+      ["conteneur_bleu_v187","conteneur_bleu",85,120,1], ["conteneur_vert_v188","conteneur_vert",60,140,1], ["conteneur_bleu_v189","conteneur_bleu",69,140],
+      ["conteneur_rouge_v190","conteneur_rouge",78,140,1], ["conteneur_vert_v191","conteneur_vert",90,140], ["conteneur_vert_v192","conteneur_vert",54,143],
+      ["conteneur_bleu_v193","conteneur_bleu",75,143], ["conteneur_rouge_v194","conteneur_rouge",87,143], ["conteneur_rouge_v195","conteneur_rouge",60,146],
+      ["conteneur_vert_v196","conteneur_vert",66,146,1], ["conteneur_bleu_v197","conteneur_bleu",81,146,1],
+      ["conteneur_bleu_v198","conteneur_bleu",69,149,1], ["conteneur_rouge_v199","conteneur_rouge",78,149],
+      ["conteneur_rouge_v200","conteneur_rouge",54,152], ["conteneur_vert_v201","conteneur_vert",66,152], ["conteneur_bleu_v202","conteneur_bleu",84,152],
+      ["conteneur_rouge_v203","conteneur_rouge",87,152,1], ["conteneur_rouge_v204","conteneur_rouge",60,155,1],
+      ["conteneur_vert_v205","conteneur_vert",72,155,1], ["conteneur_pile_v206","conteneur_pile",0,140], ["conteneur_bleu_v207","conteneur_bleu",6,140],
+      ["conteneur_rouge_v208","conteneur_rouge",12,140,1], ["conteneur_vert_v209","conteneur_vert",24,140],
+      ["conteneur_bleu_v210","conteneur_bleu",30,140,1], ["conteneur_bleu_v211","conteneur_bleu",18,143], ["conteneur_bleu_v212","conteneur_bleu",0,146,1],
+      ["conteneur_rouge_v213","conteneur_rouge",9,146], ["conteneur_vert_v214","conteneur_vert",30,146,1], ["conteneur_vert_v215","conteneur_vert",15,149,1],
+      ["conteneur_bleu_v216","conteneur_bleu",24,149,1], ["conteneur_rouge_v217","conteneur_rouge",36,149], ["conteneur_rouge_v218","conteneur_rouge",0,152],
+      ["conteneur_vert_v219","conteneur_vert",6,152], ["conteneur_bleu_v220","conteneur_bleu",21,152], ["conteneur_bleu_v221","conteneur_bleu",12,155,1],
+      ["conteneur_rouge_v222","conteneur_rouge",27,155,1], ["conteneur_rouge_v223","conteneur_rouge",225,108,1],
+      ["conteneur_vert_v224","conteneur_vert",234,108], ["conteneur_rouge_v225","conteneur_rouge",225,114,1],
+      ["conteneur_vert_v226","conteneur_vert",237,114], ["conteneur_rouge_v227","conteneur_rouge",225,120], ["conteneur_vert_v228","conteneur_vert",231,120],
+      ["conteneur_bleu_v229","conteneur_bleu",237,120]
+    ],
+    "Port : autour du local et du relais de la rue des Conteneurs": [
+      ["conteneur_vert_v230","conteneur_vert",2,108,1], ["conteneur_rouge_v231","conteneur_rouge",12,108,1],
+      ["conteneur_bleu_v232","conteneur_bleu",24,108,1], ["conteneur_vert_v233","conteneur_vert",33,108,1], ["conteneur_bleu_v234","conteneur_bleu",0,114],
+      ["conteneur_rouge_v235","conteneur_rouge",20,117], ["conteneur_pile_v236","conteneur_pile",37,112], ["palettes_v237","palettes",14,112],
+      ["barils_v238","barils",29,114]
+    ],
+    "Port : rue des Docks, côté nord": [
+      ["conteneur_rouge_v239","conteneur_rouge",114,109,1], ["conteneur_bleu_v240","conteneur_bleu",123,109,1],
+      ["conteneur_vert_v241","conteneur_vert",132,109,1], ["palettes_v242","palettes",117,116], ["palettes_v243","palettes",130,114],
+      ["barils_v244","barils",137,121], ["conteneur_vert_v245","conteneur_vert",163,109], ["conteneur_rouge_v246","conteneur_rouge",169,108],
+      ["conteneur_bleu_v247","conteneur_bleu",163,118], ["conteneur_vert_v248","conteneur_vert",170,117,1], ["conteneur_bleu_v249","conteneur_bleu",191,109],
+      ["conteneur_rouge_v250","conteneur_rouge",194,118], ["barils_v251","barils",203,110]
+    ],
+    "Port : entre la rue des Docks et le quai": [
+      ["conteneur_vert_v252","conteneur_vert",113,140,1], ["conteneur_rouge_v253","conteneur_rouge",122,140],
+      ["conteneur_bleu_v254","conteneur_bleu",128,141,1], ["conteneur_rouge_v255","conteneur_rouge",137,140],
+      ["conteneur_vert_v256","conteneur_vert",143,140,1], ["conteneur_bleu_v257","conteneur_bleu",142,146],
+      ["conteneur_rouge_v258","conteneur_rouge",148,146], ["conteneur_vert_v259","conteneur_vert",113,146,1],
+      ["conteneur_bleu_v260","conteneur_bleu",169,141], ["palettes_v261","palettes",150,154]
+    ],
+    "Port : de part et d'autre de l'entrepôt": [
+      ["conteneur_rouge_v262","conteneur_rouge",192,141], ["conteneur_vert_v263","conteneur_vert",192,151], ["palettes_v264","palettes",197,147],
+      ["conteneur_bleu_v265","conteneur_bleu",227,140,1], ["conteneur_rouge_v266","conteneur_rouge",236,140],
+      ["conteneur_vert_v267","conteneur_vert",227,146,1], ["conteneur_bleu_v268","conteneur_bleu",236,149]
+    ],
+    "Port : dans les rues": [
+      ["conteneur_bleu_v269","conteneur_bleu",14,128,1], ["conteneur_rouge_v270","conteneur_rouge",60,128,1],
+      ["conteneur_vert_v271","conteneur_vert",82,128,1], ["palettes_v272","palettes",64,138], ["palettes_v273","palettes",72,138],
+      ["barils_v274","barils",77,139], ["palettes_v275","palettes",84,138], ["barils_v276","barils",20,139], ["palettes_v277","palettes",31,138],
+      ["barils_v278","barils",69,126], ["conteneur_bleu_v279","conteneur_bleu",71,128,1], ["conteneur_vert_v280","conteneur_vert",134,128,1],
+      ["conteneur_rouge_v281","conteneur_rouge",153,128,1], ["conteneur_bleu_v282","conteneur_bleu",222,128,1], ["palettes_v283","palettes",138,138],
+      ["barils_v284","barils",143,139], ["palettes_v285","palettes",148,138], ["palettes_v286","palettes",160,138], ["barils_v287","barils",167,139],
+      ["palettes_v288","palettes",196,138], ["conteneur_vert_v289","conteneur_vert",143,128,1], ["conteneur_rouge_v290","conteneur_rouge",20,160,1],
+      ["conteneur_bleu_v291","conteneur_bleu",74,160,1], ["conteneur_vert_v292","conteneur_vert",133,160,1],
+      ["conteneur_bleu_v293","conteneur_bleu",153,160,1], ["conteneur_rouge_v294","conteneur_rouge",208,160,1],
+      ["conteneur_rouge_v295","conteneur_rouge",143,160,1], ["palettes_v296","palettes",136,170], ["barils_v297","barils",141,171],
+      ["palettes_v298","palettes",145,170], ["palettes_v299","palettes",150,170], ["barils_v300","barils",158,171], ["palettes_v301","palettes",163,170],
+      ["palettes_v302","palettes",24,170], ["barils_v303","barils",61,171], ["palettes_v304","palettes",82,170], ["bitte_v305","bitte",4,171],
+      ["bitte_v306","bitte",16,171], ["bitte_v307","bitte",34,171], ["bitte_v308","bitte",58,171], ["bitte_v309","bitte",70,171],
+      ["bitte_v310","bitte",88,171], ["bitte_v311","bitte",98,171], ["bitte_v312","bitte",116,171], ["bitte_v313","bitte",128,171],
+      ["bitte_v314","bitte",155,171], ["bitte_v315","bitte",172,171], ["bitte_v316","bitte",196,171], ["bitte_v317","bitte",208,171],
+      ["bitte_v318","bitte",220,171], ["bitte_v319","bitte",234,171]
+    ],
+    "Boulevard Lumière": [
+      ["abribus_v320","abribus",133,14], ["banc_v321","banc",121,14], ["banc_v322","banc",148,14], ["banc_v323","banc",200,14], ["banc_v324","banc",226,14],
+      ["borne_v325","borne",142,16], ["borne_v326","borne",153,16], ["arbre_v327","arbre",126,16], ["arbre_v328","arbre",158,16],
+      ["arbre_v329","arbre",195,16], ["arbre_v330","arbre",214,16], ["arbre_v331","arbre",232,16], ["banc_v332","banc",135,31,2],
+      ["banc_v333","banc",156,31,2], ["banc_v334","banc",206,31,2], ["banc_v335","banc",222,31,2], ["abribus_v336","abribus",194,30,2],
+      ["arbre_v337","arbre",120,29], ["arbre_v338","arbre",141,29], ["borne_v339","borne",147,29], ["borne_v340","borne",152,29],
+      ["arbre_v341","arbre",162,29], ["arbre_v342","arbre",172,29], ["arbre_v343","arbre",212,29], ["arbre_v344","arbre",230,29]
+    ],
+    "Cours derrière les façades du boulevard": [
+      ["terrasse_v345","terrasse",155,34], ["terrasse_v346","terrasse",159,35], ["benne_v347","benne",114,40], ["benne_v348","benne",144,45,1],
+      ["benne_v349","benne",170,41], ["arbre_v350","arbre",162,42], ["muret_v351","muret",160,46], ["benne_v352","benne",158,0],
+      ["benne_v353","benne",171,5], ["arbre_v354","arbre",173,10], ["muret_v355","muret",160,9], ["terrasse_v356","terrasse",113,46],
+      ["arbre_v357","arbre",131,44], ["muret_v358","muret",193,40]
+    ],
+    "Rue du Casino": [
+      ["arbre_v359","arbre",118,52], ["arbre_v360","arbre",130,52], ["arbre_v361","arbre",156,52], ["arbre_v362","arbre",192,52],
+      ["arbre_v363","arbre",222,52], ["arbre_v364","arbre",236,52], ["abribus_v365","abribus",120,50], ["banc_v366","banc",224,50],
+      ["banc_v367","banc",203,50], ["borne_v368","borne",201,52], ["borne_v369","borne",208,52], ["banc_v370","banc",116,63,2],
+      ["banc_v371","banc",126,63,2], ["arbre_v372","arbre",122,61], ["arbre_v373","arbre",172,61], ["arbre_v374","arbre",193,61],
+      ["arbre_v375","arbre",232,61], ["borne_v376","borne",202,61], ["borne_v377","borne",210,61], ["borne_v378","borne",218,61],
+      ["borne_v379","borne",226,61], ["banc_v380","banc",198,63,2], ["banc_v381","banc",236,63,2], ["muret_v382","muret",203,43],
+      ["benne_v383","benne",206,46,1], ["terrasse_v384","terrasse",222,45], ["terrasse_v385","terrasse",228,46], ["terrasse_v386","terrasse",234,45]
+    ],
+    "Ruelle de service du casino": [
+      ["benne_v387","benne",200,70,1], ["benne_v388","benne",202,78], ["muret_v389","muret",199,84], ["benne_v390","benne",210,80],
+      ["benne_v391","benne",222,81], ["arbre_v392","arbre",238,76], ["muret_v393","muret",232,74], ["muret_v394","muret",233,80]
+    ],
+    "Place du Marché": [
+      ["borne_v395","borne",131,64], ["borne_v396","borne",134,64], ["borne_v397","borne",137,64], ["borne_v398","borne",140,64],
+      ["borne_v399","borne",143,64], ["borne_v400","borne",151,64], ["borne_v401","borne",154,64], ["borne_v402","borne",157,64],
+      ["borne_v403","borne",160,64], ["borne_v404","borne",163,64], ["etal_marche_v405","etal_marche",133,68], ["etal_marche_v406","etal_marche",138,68],
+      ["etal_marche_v407","etal_marche",155,68], ["etal_marche_v408","etal_marche",160,68], ["etal_marche_v409","etal_marche",133,76,1],
+      ["etal_marche_v410","etal_marche",137,79,1], ["etal_marche_v411","etal_marche",157,75,3], ["etal_marche_v412","etal_marche",161,78,3],
+      ["terrasse_v413","terrasse",144,86], ["terrasse_v414","terrasse",150,85], ["terrasse_v415","terrasse",158,84], ["terrasse_v416","terrasse",162,86],
+      ["banc_v417","banc",147,69,2], ["banc_v418","banc",143,83], ["banc_v419","banc",151,83], ["arbre_v420","arbre",132,81], ["arbre_v421","arbre",141,87],
+      ["arbre_v422","arbre",156,88], ["arbre_v423","arbre",164,72], ["benne_v424","benne",120,68,1], ["benne_v425","benne",121,80,1],
+      ["muret_v426","muret",116,88], ["benne_v427","benne",170,64], ["benne_v428","benne",174,82,1], ["muret_v429","muret",172,78]
+    ],
+    "Grande avenue": [
+      ["abribus_v430","abribus",28,90], ["abribus_v431","abribus",172,90], ["abribus_v432","abribus",62,106,2], ["abribus_v433","abribus",208,106,2],
+      ["banc_v434","banc",12,90], ["banc_v435","banc",66,90], ["banc_v436","banc",146,90], ["banc_v437","banc",198,90], ["banc_v438","banc",229,90],
+      ["arbre_v439","arbre",20,92], ["arbre_v440","arbre",36,92], ["arbre_v441","arbre",60,92], ["arbre_v442","arbre",78,92], ["arbre_v443","arbre",114,92],
+      ["arbre_v444","arbre",156,92], ["arbre_v445","arbre",204,92], ["arbre_v446","arbre",222,92]
+    ],
+    "Voitures garées : boulevard": [
+      ["voiture_a_v447","voiture_a",114,17,3], ["taxi_v448","taxi",124,17,3], ["voiture_c_v449","voiture_c",139,17,3],
+      ["voiture_a_v450","voiture_a",149,17,3], ["voiture_luxe_v451","voiture_luxe",193,17,3], ["voiture_a_v452","voiture_a",204,17,3],
+      ["voiture_b_v453","voiture_b",218,17,3], ["voiture_c_v454","voiture_c",229,17,3], ["voiture_c_v455","voiture_c",116,27,1],
+      ["voiture_b_v456","voiture_b",129,27,1], ["voiture_a_v457","voiture_a",143,27,1], ["voiture_luxe_v458","voiture_luxe",157,27,1],
+      ["taxi_v459","taxi",168,27,1], ["voiture_c_v460","voiture_c",199,27,1], ["voiture_a_v461","voiture_a",214,27,1],
+      ["voiture_a_v462","voiture_a",233,27,1]
+    ],
+    "Voitures garées : rue du Casino": [
+      ["voiture_a_v463","voiture_a",114,53,3], ["voiture_c_v464","voiture_c",126,53,3], ["voiture_a_v465","voiture_a",145,53,3],
+      ["taxi_v466","taxi",194,53,3], ["voiture_c_v467","voiture_c",204,53,3], ["voiture_luxe_v468","voiture_luxe",214,53,3],
+      ["voiture_a_v469","voiture_a",229,53,3]
+    ],
+    "Voitures garées : grande avenue": [
+      ["voiture_a_v470","voiture_a",4,93,3], ["voiture_b_v471","voiture_b",22,93,3], ["voiture_c_v472","voiture_c",56,93,3],
+      ["voiture_a_v473","voiture_a",71,93,3], ["voiture_c_v474","voiture_c",148,93,3], ["taxi_v475","taxi",167,93,3],
+      ["voiture_a_v476","voiture_a",194,93,3], ["voiture_b_v477","voiture_b",215,93,3], ["voiture_b_v478","voiture_b",12,103,1],
+      ["voiture_a_v479","voiture_a",30,103,1], ["voiture_b_v480","voiture_b",68,103,1], ["voiture_c_v481","voiture_c",86,103,1],
+      ["voiture_a_v482","voiture_a",117,103,1], ["voiture_b_v483","voiture_b",145,103,1], ["voiture_c_v484","voiture_c",168,103,1],
+      ["voiture_b_v485","voiture_b",200,103,1], ["voiture_a_v486","voiture_a",226,103,1]
+    ],
+    "Voitures garées : avenues nord-sud": [
+      ["voiture_b_v487","voiture_b",43,112], ["voiture_a_v488","voiture_a",43,147], ["voiture_c_v489","voiture_c",97,5],
+      ["voiture_a_v490","voiture_a",97,32], ["voiture_a_v491","voiture_a",97,56], ["taxi_v492","taxi",97,80], ["voiture_b_v493","voiture_b",97,114],
+      ["voiture_b_v494","voiture_b",97,144], ["voiture_a_v495","voiture_a",107,6,2], ["voiture_c_v496","voiture_c",107,38,2],
+      ["voiture_a_v497","voiture_a",107,70,2], ["voiture_b_v498","voiture_b",107,116,2], ["voiture_a_v499","voiture_a",179,6],
+      ["voiture_c_v500","voiture_c",179,38], ["voiture_a_v501","voiture_a",179,72], ["voiture_b_v502","voiture_b",179,113],
+      ["voiture_b_v503","voiture_b",179,146]
+    ],
+    "Voitures garées : Port": [
+      ["voiture_b_v504","voiture_b",4,129,3], ["voiture_a_v505","voiture_a",54,129,3], ["voiture_b_v506","voiture_b",170,129,3],
+      ["voiture_a_v507","voiture_a",193,129,3], ["voiture_b_v508","voiture_b",212,129,3], ["voiture_b_v509","voiture_b",6,161,3],
+      ["voiture_c_v510","voiture_c",60,161,3], ["voiture_b_v511","voiture_b",126,161,3], ["voiture_a_v512","voiture_a",168,161,3],
+      ["voiture_b_v513","voiture_b",192,161,3], ["voiture_b_v514","voiture_b",226,161,3]
+    ],
+    "Intérieurs de l'entrepôt et de la bijouterie": [
+      ["rayon_v515","rayon",203,144], ["rayon_v516","rayon",203,148], ["rayon_v517","rayon",203,152], ["rayon_v518","rayon",215,144],
+      ["rayon_v519","rayon",218,144], ["rayon_v520","rayon",215,149], ["palettes_v521","palettes",208,146], ["palettes_v522","palettes",211,151],
+      ["barils_v523","barils",220,147], ["palettes_v524","palettes",207,142], ["barils_v525","barils",214,153], ["comptoir_v526","comptoir",148,43],
+      ["comptoir_v527","comptoir",151,43]
+    ],
+    "Feux tricolores": [
+      ["feu_tricolore_v528","feu_tricolore",42,92], ["feu_tricolore_v529","feu_tricolore",42,105,1], ["feu_tricolore_v530","feu_tricolore",51,105,2],
+      ["feu_tricolore_v531","feu_tricolore",51,92,3], ["feu_tricolore_v532","feu_tricolore",96,92], ["feu_tricolore_v533","feu_tricolore",96,105,1],
+      ["feu_tricolore_v534","feu_tricolore",109,105,2], ["feu_tricolore_v535","feu_tricolore",109,92,3], ["feu_tricolore_v536","feu_tricolore",96,29,1],
+      ["feu_tricolore_v537","feu_tricolore",109,29,2], ["feu_tricolore_v538","feu_tricolore",109,16,3], ["feu_tricolore_v539","feu_tricolore",96,61,1],
+      ["feu_tricolore_v540","feu_tricolore",109,61,2], ["feu_tricolore_v541","feu_tricolore",109,52,3], ["feu_tricolore_v542","feu_tricolore",96,128],
+      ["feu_tricolore_v543","feu_tricolore",96,137,1], ["feu_tricolore_v544","feu_tricolore",109,137,2], ["feu_tricolore_v545","feu_tricolore",109,128,3],
+      ["feu_tricolore_v546","feu_tricolore",96,160], ["feu_tricolore_v547","feu_tricolore",109,169,2], ["feu_tricolore_v548","feu_tricolore",109,160,3],
+      ["feu_tricolore_v549","feu_tricolore",178,92], ["feu_tricolore_v550","feu_tricolore",178,105,1], ["feu_tricolore_v551","feu_tricolore",187,105,2],
+      ["feu_tricolore_v552","feu_tricolore",187,92,3], ["feu_tricolore_v553","feu_tricolore",178,16], ["feu_tricolore_v554","feu_tricolore",178,29,1],
+      ["feu_tricolore_v555","feu_tricolore",187,29,2], ["feu_tricolore_v556","feu_tricolore",187,16,3]
+    ],
+    "Éclairage": [
+      ["projecteur_v557","projecteur",42,112,1], ["projecteur_v558","projecteur",51,119,3], ["projecteur_v559","projecteur",42,144,1],
+      ["projecteur_v560","projecteur",51,151,3], ["lampadaire_v561","lampadaire",96,4,1], ["lampadaire_v562","lampadaire",109,11,3],
+      ["lampadaire_v563","lampadaire",96,36,1], ["lampadaire_v564","lampadaire",109,43,3], ["lampadaire_v565","lampadaire",96,68,1],
+      ["lampadaire_v566","lampadaire",109,75,3], ["lampadaire_v567","lampadaire",96,84,1], ["projecteur_v568","projecteur",96,112,1],
+      ["projecteur_v569","projecteur",109,119,3], ["projecteur_v570","projecteur",96,144,1], ["projecteur_v571","projecteur",109,151,3],
+      ["lampadaire_v572","lampadaire",178,4,1], ["lampadaire_v573","lampadaire",187,11,3], ["lampadaire_v574","lampadaire",178,36,1],
+      ["lampadaire_v575","lampadaire",187,43,3], ["lampadaire_v576","lampadaire",178,68,1], ["lampadaire_v577","lampadaire",187,75,3],
+      ["lampadaire_v578","lampadaire",178,84,1], ["projecteur_v579","projecteur",178,112,1], ["projecteur_v580","projecteur",187,119,3],
+      ["projecteur_v581","projecteur",178,144,1], ["projecteur_v582","projecteur",187,151,3], ["lampadaire_v583","lampadaire",4,92],
+      ["lampadaire_v584","lampadaire",11,105,2], ["lampadaire_v585","lampadaire",21,92], ["lampadaire_v586","lampadaire",27,105,2],
+      ["lampadaire_v587","lampadaire",37,92], ["lampadaire_v588","lampadaire",58,92], ["lampadaire_v589","lampadaire",65,105,2],
+      ["lampadaire_v590","lampadaire",74,92], ["lampadaire_v591","lampadaire",81,105,2], ["lampadaire_v592","lampadaire",90,92],
+      ["lampadaire_v593","lampadaire",116,92], ["lampadaire_v594","lampadaire",123,105,2], ["lampadaire_v595","lampadaire",132,92],
+      ["lampadaire_v596","lampadaire",139,105,2], ["lampadaire_v597","lampadaire",148,92], ["lampadaire_v598","lampadaire",155,105,2],
+      ["lampadaire_v599","lampadaire",164,92], ["lampadaire_v600","lampadaire",171,105,2], ["lampadaire_v601","lampadaire",194,92],
+      ["lampadaire_v602","lampadaire",201,105,2], ["lampadaire_v603","lampadaire",210,92], ["lampadaire_v604","lampadaire",217,105,2],
+      ["lampadaire_v605","lampadaire",226,92], ["lampadaire_v606","lampadaire",233,105,2], ["lampadaire_v607","lampadaire",116,16],
+      ["lampadaire_v608","lampadaire",123,29,2], ["lampadaire_v609","lampadaire",132,16], ["lampadaire_v610","lampadaire",139,29,2],
+      ["lampadaire_v611","lampadaire",148,16], ["lampadaire_v612","lampadaire",155,29,2], ["lampadaire_v613","lampadaire",164,16],
+      ["lampadaire_v614","lampadaire",171,29,2], ["lampadaire_v615","lampadaire",194,16], ["lampadaire_v616","lampadaire",201,29,2],
+      ["lampadaire_v617","lampadaire",210,16], ["lampadaire_v618","lampadaire",217,29,2], ["lampadaire_v619","lampadaire",226,16],
+      ["lampadaire_v620","lampadaire",233,29,2], ["lampadaire_v621","lampadaire",116,52], ["lampadaire_v622","lampadaire",123,61,2],
+      ["lampadaire_v623","lampadaire",132,52], ["lampadaire_v624","lampadaire",139,61,2], ["lampadaire_v625","lampadaire",148,52],
+      ["lampadaire_v626","lampadaire",155,61,2], ["lampadaire_v627","lampadaire",164,52], ["lampadaire_v628","lampadaire",171,61,2],
+      ["lampadaire_v629","lampadaire",194,52], ["lampadaire_v630","lampadaire",201,61,2], ["lampadaire_v631","lampadaire",210,52],
+      ["lampadaire_v632","lampadaire",217,61,2], ["lampadaire_v633","lampadaire",226,52], ["lampadaire_v634","lampadaire",233,61,2],
+      ["projecteur_v635","projecteur",4,128], ["projecteur_v636","projecteur",11,137,2], ["projecteur_v637","projecteur",36,128],
+      ["projecteur_v638","projecteur",58,128], ["projecteur_v639","projecteur",65,137,2], ["projecteur_v640","projecteur",90,128],
+      ["projecteur_v641","projecteur",116,128], ["projecteur_v642","projecteur",123,137,2], ["projecteur_v643","projecteur",149,128],
+      ["projecteur_v644","projecteur",155,137,2], ["projecteur_v645","projecteur",194,128], ["projecteur_v646","projecteur",201,137,2],
+      ["projecteur_v647","projecteur",228,128], ["projecteur_v648","projecteur",233,137,2], ["projecteur_v649","projecteur",4,160],
+      ["projecteur_v650","projecteur",11,169,2], ["projecteur_v651","projecteur",36,160], ["projecteur_v652","projecteur",58,160],
+      ["projecteur_v653","projecteur",65,169,2], ["projecteur_v654","projecteur",90,160], ["projecteur_v655","projecteur",116,160],
+      ["projecteur_v656","projecteur",123,169,2], ["projecteur_v657","projecteur",149,160], ["projecteur_v658","projecteur",155,169,2],
+      ["projecteur_v659","projecteur",194,160], ["projecteur_v660","projecteur",201,169,2], ["projecteur_v661","projecteur",226,160],
+      ["projecteur_v662","projecteur",233,169,2]
+    ]
+  }
+}

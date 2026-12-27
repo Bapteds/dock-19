@@ -2,7 +2,7 @@
  * Leur journée. Elle se calcule depuis l'habitant et le jour, jamais depuis l'état : un habitant éloigné ne coûte rien.
  * Suite de séjours (travail, courses, bar...) entre lesquels il rentre chez lui ou va tout droit, puis trajets et sommeil.
  */
-import { CLOCK, PEOPLE } from '../../../data';
+import { CLOCK, PEOPLE, TOWN } from '../../../data';
 import DATA from '../../../data/people.json';
 import { clockOf } from '../../city';
 import { netOf, routeTo, type Net } from '../../crowd/net';
@@ -21,7 +21,7 @@ const SHORTEST = 0.3;
 /** Dernier retour possible d'un bar. */
 const LAST_CALL = 26;
 
-/** Identifiant de bâtiment, ou `@<index>` pour un lieu de `map.walkSpots`. */
+/** Identifiant de bâtiment, ou `@<id>` pour un lieu de `map.walkSpots`. */
 type Place = string;
 /** `way` : trajet plus court que d'habitude, quand l'absence elle-même est courte. */
 interface Stay { from: number; to: number; activity: ActivityId; place: Place; way?: number }
@@ -29,13 +29,36 @@ interface Stay { from: number; to: number; activity: ActivityId; place: Place; w
 export interface Leg { from: number; to: number; activity: ActivityId; place: Place; next: Place | null }
 
 const isSpot = (p: Place) => p.startsWith('@');
-export const spotIndex = (p: Place): number => (isSpot(p) ? Number(p.slice(1)) : -1);
+/** Place d'origine d'un lieu de promenade des 400 premiers : leurs horaires en dépendent, pas de l'endroit où est le banc aujourd'hui. */
+const strollBase = (id: string): Vec2 | null => { const at = TOWN.strolls[id]; return at ? { x: at[0], z: at[1] } : null; };
+const canStroll = (kind: string): boolean => kind !== 'porte' && kind !== 'arret';
+let spots: Map<string, number> | null = null;
+/** Index dans `map.walkSpots`, -1 pour un bâtiment. Un lieu retiré est remplacé par le plus proche de sa place d'origine. */
+export function spotIndex(p: Place): number {
+  if (!isSpot(p)) return -1;
+  const { walkSpots } = getMap(), id = p.slice(1);
+  spots ??= new Map(walkSpots.map((s, i) => [s.id, i]));
+  let index = spots.get(id);
+  if (index === undefined) {
+    const { spotNode } = netOf(getMap()), at = strollBase(id) ?? { x: 0, z: 0 };
+    let gap = Infinity;
+    index = 0;
+    walkSpots.forEach((s, i) => { const d = distance(s.pos, at); if (canStroll(s.kind) && spotNode[i] >= 0 && d < gap) { gap = d; index = i; } });
+    spots.set(id, index);
+  }
+  return index;
+}
+/** Où il est vraiment. */
 export function placePos(p: Place): Vec2 {
   return isSpot(p) ? getMap().walkSpots[spotIndex(p)].pos : rosterOf().doors.get(p)!;
 }
+/** D'où se mesurent trajets et voisinages : la place d'origine, qui ne bouge plus. */
+export function basePos(p: Place): Vec2 {
+  return isSpot(p) ? strollBase(p.slice(1)) ?? placePos(p) : rosterOf().anchors.get(p)!;
+}
 /** Durée d'un trajet, en heures. Les plus longs se font en bus : ils ne prennent pas la matinée. */
 function trip(a: Place, b: Place): number {
-  return a === b ? 0 : Math.min(S.travelMax, Math.max(S.travel, (distance(placePos(a), placePos(b)) * 1.3) / S.metersPerHour));
+  return a === b ? 0 : Math.min(S.travelMax, Math.max(S.travel, (distance(basePos(a), basePos(b)) * 1.3) / S.metersPerHour));
 }
 
 // ---------------------------------------------------------------------------
@@ -47,38 +70,42 @@ interface Haunts { shop: Place | null; shops: Place[]; nearWork: Place[]; bar: P
 const haunts: (Haunts | undefined)[] = [];
 const strolls = new Map<Place, Place[]>();
 const shopsBy = new Map<Place, Place[]>();
-/** Commerces du plus proche au plus lointain. */
-function shopsNear(from: Place): Place[] {
-  let list = shopsBy.get(from);
+/** Commerces du plus proche au plus lointain. `origin` : ceux d'origine seulement, pour un habitant de la première promotion. */
+function shopsNear(from: Place, origin: boolean): Place[] {
+  const key = `${origin}:${from}`;
+  let list = shopsBy.get(key);
   if (!list) {
-    const { kinds, doors } = rosterOf(), at = placePos(from);
-    list = [...kinds].filter(([, k]) => k === 'commerce' || k === 'epicerie').map(([id]) => ({ id, d: distance(doors.get(id)!, at) })).sort((a, b) => a.d - b.d).map(({ id }) => id);
-    shopsBy.set(from, list);
+    const { kinds, anchors, first } = rosterOf(), at = basePos(from);
+    list = [...kinds].filter(([id, k]) => (k === 'commerce' || k === 'epicerie') && (!origin || first.has(id)))
+      .map(([id]) => ({ id, d: distance(anchors.get(id)!, at) })).sort((a, b) => a.d - b.d).map(({ id }) => id);
+    shopsBy.set(key, list);
   }
   return list;
 }
 /** Bancs, terrasses et places où l'on se promène, à portée de ce bâtiment. */
-function strollsFrom(from: Place): Place[] {
-  let list = strolls.get(from);
+function strollsFrom(from: Place, origin: boolean): Place[] {
+  const key = `${origin}:${from}`;
+  let list = strolls.get(key);
   if (!list) {
-    const map = getMap(), net = netOf(map), at = placePos(from);
-    list = map.walkSpots.flatMap((s, i) => (s.kind !== 'porte' && s.kind !== 'arret' && net.spotNode[i] >= 0 && distance(s.pos, at) <= S.strollRange ? [`@${i}`] : []));
-    strolls.set(from, list);
+    const map = getMap(), net = netOf(map), at = basePos(from);
+    list = origin ? Object.keys(TOWN.strolls).filter((id) => distance(strollBase(id)!, at) <= S.strollRange).map((id) => `@${id}`)
+      : map.walkSpots.flatMap((s, i) => (canStroll(s.kind) && net.spotNode[i] >= 0 && distance(s.pos, at) <= S.strollRange ? [`@${s.id}`] : []));
+    strolls.set(key, list);
   }
   return list;
 }
 function hauntsOf(seat: Seat): Haunts {
   const known = haunts[seat.index];
   if (known) return known;
-  const { kinds, seats } = rosterOf(), other = (id: string) => id !== seat.workplaceId;
-  const near = (from: Place) => shopsNear(from).slice(0, 5).filter(other).slice(0, 4);
+  const { kinds, seats, first } = rosterOf(), other = (id: string) => id !== seat.workplaceId, { origin } = seat;
+  const near = (from: Place) => shopsNear(from, origin).slice(0, 5).filter(other).slice(0, 4);
   const own = seat.hauntId && other(seat.hauntId) ? seat.hauntId : null, buys = own !== null && (kinds.get(own) === 'commerce' || kinds.get(own) === 'epicerie');
   return (haunts[seat.index] = {
     shop: buys ? own : null, shops: near(seat.buildingId), nearWork: seat.workplaceId ? near(seat.workplaceId) : [],
-    bar: buys ? null : own, bars: [...kinds].filter(([id, k]) => (k === 'bar' || k === 'nuit') && other(id)).map(([id]) => id),
-    strolls: strollsFrom(seat.buildingId),
+    bar: buys ? null : own, bars: [...kinds].filter(([id, k]) => (k === 'bar' || k === 'nuit') && other(id) && (!origin || first.has(id))).map(([id]) => id),
+    strolls: strollsFrom(seat.buildingId, origin),
     // Chez quelqu'un qu'il connaît, dans les étages seulement : une maison où l'on entre garde ses vrais occupants.
-    friends: seat.links.map((l) => seats[l.to]).filter((o) => o.dwelling.includes('/') && o.buildingId !== seat.buildingId).map((o) => o.buildingId),
+    friends: seat.links.map((l) => seats[l.to]).filter((o) => (!origin || o.origin) && o.dwelling.includes('/') && o.buildingId !== seat.buildingId).map((o) => o.buildingId),
   });
 }
 

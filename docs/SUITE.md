@@ -16,19 +16,25 @@
 - « montre des screens de temps en temps stp » : lui envoyer 2 à 4 captures à chaque vague ou étape visible (il suit à distance).
 - Ce qu'il doit essayer va dans `docs/A-ESSAYER.md`.
 
+## Retour de Baptiste sur la ville, 27 décembre 2026
+« c'est trop carré et compact je trouve fin espace faut que ça respire » : règle écrite dans `docs/GDD-GRANDE-CARTE.md`, section 0. À citer dans **chaque** consigne de rues, de quartiers et de bâtiments, vague 1 comprise. La copie du document de design n'est donc plus identique au prompt.
+
+« mais surtout des zones autour de la ville comme dans la vrai vie genre » : même section, « Des zones autour de la ville ». La carte passe d'environ 1 200 × 1 000 m à **1 700 × 1 250 m**. ETAT-FONDATIONS et ses calculs de mémoire sont faits pour l'ancienne taille : `architecte` doit prendre la nouvelle à la vague 2.
+
 ## État
 | Chantier | Vague | État |
 |---|---|---|
 | Réparations | 1 à 3 | Commitées (`fd9ee0c`, `4f57fae`, `e66fd92`) |
 | Réparations | 4, longue partie | Finie et commitée ; tag `reparations-finies` |
-| Grande ville | étape 0 | Branche `grande-carte` et tag `avant-grande-carte` posés ; mesures de départ en cours |
-| Grande ville | étape 0 bis | À faire avant la vague 1 : figer portes, fenêtres, adresses et identifiants |
+| Grande ville | étape 0 | Finie (`9129090`) : `docs/grande-carte/MESURES.md`, `tools/measure.mjs`, branche et tag posés |
+| Grande ville | étape 0 bis | Finie : identités écrites dans `src/data/ville/`, `tools/check-stability.mjs`, contrats de la conduite |
+| Grande ville | vague 1 | En cours : 7 agents (conduite, caméra, sol, son, rues, police, réglages), puis `integrateur` |
 | Une vraie vie | étape 0 | À faire après la grande ville |
 
 ## Prochaine action
-1. Recevoir les mesures de départ (`docs/grande-carte/MESURES.md`, `tools/measure.mjs`). Ne lancer aucun autre agent avant, pour ne pas fausser les chiffres.
-2. Étape 0 bis (`architecte`) : figer portes, fenêtres, adresses et identifiants (ETAT-FONDATIONS, sections 0 et 4), `tools/check-stability.mjs`, champs et commande de la nouvelle conduite dans les types. Outils à reprendre : `docs/grande-carte/outils/`.
-3. Vague 1 : conduite et rues libres (ETAT-CONDUITE section 4, ETAT-RUES, choix ci-dessous).
+1. Recevoir les 7 agents de la vague 1, puis `integrateur` : réglages croisés, contrôle des rues branché sur `npm run check`, `check-stability`, mesures avec `tools/measure.mjs --comparer`.
+2. Choisir réglage, direction et caméra avec `directeur-artistique` et les mesures ; les autres restent dans le menu.
+3. Captures pour Baptiste, `docs/A-ESSAYER.md`, commit, puis vague 2 (`architecte` seul).
 
 ## Choix faits à la place de Baptiste
 - **A10, la réserve** : elle est à la planque de départ, que la police peut fouiller même s'il a d'autres biens. La partie E de « Une vraie vie » reprendra ce sujet.

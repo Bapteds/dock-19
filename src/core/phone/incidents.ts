@@ -160,9 +160,9 @@ const KINDS: Record<IncidentId, Kind> = {
   },
   faux_numero: {
     answers: ['ecouter', 'non'],
-    find: (state) => { const h = emptyHome(state); return h && { ref: { type: 'inconnu', key: 'faux_numero' }, memo: { homeId: h.id }, params: { rue: streetName(streetAt(getMap(), h.doorOutside)), lieu: h.kind === 'commerce' ? 'la boutique' : 'la maison' } }; },
+    find: (state) => { const h = emptyHome(state); return h && { ref: { type: 'inconnu', key: 'faux_numero' }, memo: { homeId: h.id }, params: { rue: streetName(h.streetId), lieu: h.kind === 'commerce' ? 'la boutique' : 'la maison' } }; },
     accept: (ctx, i) => {
-      const home = getMap().homes.find((h) => h.id === i.memo.homeId)!, streetId = streetAt(getMap(), home.doorOutside);
+      const home = getMap().homes.find((h) => h.id === i.memo.homeId)!, { streetId } = home;
       addMessage(ctx, i.contactId, 'lui', { text: textOf(ctx, i, 'adresse'), attachment: { type: 'lieu', target: { type: 'point', pos: { ...home.doorOutside } }, streetId } }, true);
       if (!ctx.state.nav.places.includes(home.id)) ctx.state.nav.places.push(home.id);
       return 'reussite';

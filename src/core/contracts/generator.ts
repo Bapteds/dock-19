@@ -14,16 +14,11 @@ type Door = MapDef['entrances'][number];
 
 /** Portes où quelqu'un peut avoir ses habitudes : ni la planque, ni un relais, ni un local à prendre. */
 function doorsOf(map: MapDef): { door: Door; streetId: StreetId; home: boolean }[] {
-  const assets = new Map(map.buildings.map((b) => [b.id, b.asset]));
+  const buildings = new Map(map.buildings.map((b) => [b.id, b]));
   const closed = new Set([map.hideout.buildingId, ...map.relays.map((r) => r.buildingId as string)]);
   return map.entrances.filter((e) => e.kind === 'principale' && !closed.has(e.buildingId)).map((door) => ({
-    door, home: MORE.homes.includes(assets.get(door.buildingId)!),
-    streetId: map.streetIds.reduce((a, b) => (away(map, door.pos, b) < away(map, door.pos, a) ? b : a)),
+    door, home: MORE.homes.includes(buildings.get(door.buildingId)!.asset), streetId: buildings.get(door.buildingId)!.streetId,
   }));
-}
-function away(map: MapDef, p: Vec2, id: StreetId): number {
-  const { cx, cz, w, d } = map.streets[id].band;
-  return Math.hypot(Math.max(cx - p.x, 0, p.x - cx - w), Math.max(cz - p.z, 0, p.z - cz - d));
 }
 
 /** Trois lieux, tirés de l'identifiant : le travail dans sa rue, les deux autres à deux pas. */

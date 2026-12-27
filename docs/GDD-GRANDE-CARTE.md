@@ -4,6 +4,49 @@ Copie de la partie « Document de design » de `docs/PROMPT-GRANDE-CARTE.md`. Le
 
 La règle : **une grande ville donne envie de rouler, et chaque endroit donne une raison de s'arrêter.** Mieux vaut un quartier un peu plus petit qu'un quartier vide.
 
+## 0. La ville doit respirer (demande de Baptiste, 27 décembre 2026)
+
+En voyant la ville actuelle de très haut : « c'est trop carré et compact je trouve fin espace faut que ça respire ». **Cette règle passe avant le nombre de bâtiments.** Les chiffres sont des points de départ, choisis par la session principale.
+
+| Quartier | Sol couvert par des bâtiments, au plus | Ce qui ouvre l'espace |
+|---|---|---|
+| Terrasses | 20 % | Grandes pelouses, immeubles de biais, 25 m au moins entre deux barres |
+| Lilas, Cèdres | 20 % | Jardins devant et derrière, 8 m au moins entre deux maisons, 15 m aux Cèdres |
+| Corniche | 25 % | Promenade, plage, vue sur la mer jamais bouchée par une rangée continue |
+| Quartier d'affaires | 30 % | Parvis au pied des tours, 20 m au moins entre deux tours |
+| Fonderies | 30 % | Cours, voie ferrée, friches |
+| Vieille Ville | 45 % | La seule dense : ses places et ses boulevards la font respirer |
+
+- Un parc, une place, un quai ou un terrain ouvert visible au moins tous les 150 m, et des arbres le long des grandes rues.
+- Jamais plus de trois bâtiments collés, sauf en Vieille Ville. Façades en retrait variable, hauteurs et angles différents.
+- Des vides utiles : parkings, terrains de sport, jardins, marchés, berges. Pas de grand terrain sans rien.
+- Entre les quartiers : du vert, de l'eau ou un talus. Jamais deux quartiers dos à dos.
+- **Ancienne ville** : ses bâtiments gardent leur place, à quelques mètres près. On l'ouvre par des rues plus larges, des arbres, des cours dégagées, moins de conteneurs serrés au Port (sans perdre les abris des combats), des bords cassés par des parcs et des quais.
+- S'il manque de la place, on retire des bâtiments dans lesquels on n'entre pas. On ne resserre jamais.
+- **Contrôle** à la vague 3, avant de continuer : vue de très haut, part de sol bâti par quartier, plus longue rangée collée. Si l'image paraît encore carrée ou serrée, le tracé est refait.
+
+### Des zones autour de la ville, comme en vrai (demande de Baptiste, 27 décembre 2026)
+
+« mais surtout des zones autour de la ville comme dans la vrai vie genre ». La ville ne s'arrête pas net : **elle se dilue**. Du centre vers l'extérieur : centre dense, quartiers, pavillons, périphérie, campagne, puis forêt et collines.
+
+- **La carte s'étend au-delà de la Rocade** d'environ 250 m à l'ouest, au nord et à l'est, soit environ **1 700 × 1 250 m** en tout. Le tracé de la section 3 ne bouge pas : ses coordonnées gardent le même coin de départ, la couronne prend des valeurs négatives ou supérieures à 1 200. La mer reste au sud.
+- **Tout y est accessible**, à pied et en voiture. Ce n'est pas un décor peint. Peu de bâtiments (moins de 5 % du sol), donc peu coûteux à afficher.
+
+| Zone autour | Où | Ce qu'on y trouve |
+|---|---|---|
+| Entrées de ville | Le long des routes de sortie, près des échangeurs | Station-service, motel, restaurant routier, garage, grands panneaux, parking de camions |
+| Périphérie active | Ouest, entre les Lilas et les Fonderies, des deux côtés de la Rocade | Grandes surfaces et leurs parkings, dépôts, casse, jardins ouvriers |
+| Campagne | Nord-ouest et nord | Champs, ferme, silo, hangars, chemins de terre, un hameau de 5 à 8 maisons |
+| Bois et colline | Nord-est | Forêt, sentiers, belvédère avec vue sur la ville, étang, cabane, carrière |
+| Côte sauvage | Est, après la Corniche | Falaises, crique, phare, petit camping |
+| Côte ouest | Après les Fonderies | Marais, pontons, cabanes de pêcheurs |
+
+- **Les passages sont progressifs** : les maisons s'espacent, les trottoirs s'arrêtent, les lampadaires se font rares, la route perd ses voies, les arbres gagnent. Jamais une rangée d'immeubles face à un champ.
+- Chaque zone a **au moins une raison d'y aller** avec ce qui existe déjà : maison isolée à cambrioler, bien à acheter, rendez-vous, course, planque discrète, corps à cacher, vue.
+- La nuit y est vraiment sombre et calme : peu de témoins, police plus longue à venir.
+- Elles suivent les mêmes règles que le reste : morceaux de 100 m, contrôle des routes, 60 images par seconde, sauvegarde sous 3 Mo.
+- **Si la fluidité manque**, on simplifie d'abord le décor de cette couronne, mais on garde toujours au moins 150 m de campagne ou de bois autour de la ville.
+
 ## 1. Des rues où l'on roule
 
 - **Rien de fixe sur la chaussée.** Bennes, caisses, palettes, conteneurs et barrières des gangs passent sur les trottoirs, dans les cours, les ruelles et les places de parking. Cela vaut pour toutes les rues, anciennes et nouvelles.
@@ -168,7 +211,7 @@ Chacun se reconnaît à ses couleurs, sa hauteur, sa lumière, son bruit et un g
 - **Trois rues à prendre par quartier**, sauf aux Lilas et à la campagne, qui n'appartiennent à personne.
 - **Les Lilas** sont le quartier des cambriolages : pas de gang, mais des voisins qui se connaissent, se saluent, regardent par la fenêtre et appellent vite. La journée, beaucoup de maisons sont vides.
 - Chaque quartier contient au moins : une place ou un parc, un lieu où s'arrêter manger ou boire, des parkings, des ruelles et des cours, et une curiosité cachée.
-- Densité : façades presque continues en ville, plus d'air aux Cèdres et aux Fonderies, très peu de bâtiments à la campagne.
+- Densité : celle de la section 0. Façades continues seulement en Vieille Ville, très peu de bâtiments à la campagne. (Remplace « façades presque continues en ville », depuis le retour de Baptiste.)
 - **Les pièces se réutilisent.** Une boîte d'environ 60 éléments (murs, toits, vitrines, balcons, clôtures, panneaux, végétation) assemblés et colorés par quartier, plus les repères. On ne modélise pas 1 000 bâtiments un par un, mais deux bâtiments identiques ne se touchent jamais.
 - **Prévois la place** d'une fourrière dans les Fonderies, et de recoins et cours dans chaque rue pour de futures cachettes. Ils arriveront dans d'autres mises à jour : ne les développe pas.
 

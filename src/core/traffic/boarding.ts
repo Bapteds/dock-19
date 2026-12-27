@@ -360,7 +360,7 @@ export function makeVehicle(ctx: SimContext, model: VehicleId, pos: Vec2, headin
   }
   return {
     id: newId(ctx.state), model, role, mode, pos: { ...pos }, heading, prevPos: { ...pos }, prevHeading: heading,
-    speed: 0, steer: 0, braking: false, hp: data.hp, burnLeft: null, seats: new Array<number | null>(data.seats).fill(null),
+    speed: 0, steer: 0, slip: 0, spin: 0, hold: 0, braking: false, hp: data.hp, burnLeft: null, seats: new Array<number | null>(data.seats).fill(null),
     lane: null, route: [], goal: null, input: { throttle: 0, steer: 0, brake: false },
     stolen: false, wanted: false, disguised: false, hornUntil: 0, siren: false, trunk,
     tint: rng.int(0, TRAFFIC.tints - 1), memo: {},

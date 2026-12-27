@@ -20,7 +20,8 @@ interface Posts {
 }
 const rect = (cx: number, cz: number, w: number, d: number): CellRect => ({ cx, cz, w, d });
 
-const POSTS: Record<NewStreetId, Posts> = {
+/** Exporté pour les essais de `tools/check-stability.mjs`. */
+export const POSTS: Record<NewStreetId, Posts> = {
   boulevard_lumiere: {
     spawn: rect(113, 20, 4, 6), exit: rect(112, 14, 5, 18),
     enemies: [[147, 20], [155, 24], [138, 15], [160, 19], [134, 29], [151, 30], [129, 8], [159, 6], [166, 30], [143, 38]],

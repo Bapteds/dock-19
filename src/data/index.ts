@@ -9,11 +9,11 @@ import type {
   Faction, GangId, HeldWeaponId, ItemBaseId, MilestoneId, ProtectionId, RarityId, Resources, RoomId, ShopId, SkillId,
   SlotId, StatId, StatMods, StreetEventId, StreetId, TraitBehavior, TraitId, UniqueId, UnlockId, VehicleId,
   WalkerLook, WalkSpot, WeaponId, WeatherId,
-  ApproachId, CaseActionId, CivicId, CivicRoomId, ClientId, ClueKind, ContractGoal, ContractTemplate, DiscoveryStage,
+  ApproachId, CaseActionId, CivicId, CivicRoomId, ClientId, ClueKind, ContractGoal, ContractTemplate, DiscoveryStage, DriveStyle,
   DoorState, EmergencyKind, FactKind, GestureId, InspectorTemper, LawyerId, LegacyEffect, LinkKind, NewsItem, NewsKind,
   PrisonActId, SquatStage, TenantRole, TenantService, TraceKind, TrialChoice, UpgradeId, VengeanceAnswer, VengeanceKind,
   WayId, WeaknessId,
-  AppId, DealWay, FavorId, FriendId, PhoneModel, TradeId,
+  AppId, DealWay, FavorId, FriendId, PhoneModel, QuarterTurn, TradeId,
 } from '../core/types';
 import actions from './actions.json';
 import ai from './ai.json';
@@ -57,6 +57,9 @@ import streets from './streets.json';
 import traffic from './traffic.json';
 import traits from './traits.json';
 import vehicles from './vehicles.json';
+import batiments from './ville/batiments.json';
+import objets from './ville/objets.json';
+import promenades from './ville/promenades.json';
 import weapons from './weapons.json';
 
 /** Un intervalle [min, max]. */
@@ -298,8 +301,61 @@ export interface VehicleData {
   protection: number;
   /** Seulement sur les voies `heavy`. */
   heavy: boolean;
+  /*
+   * Nouvelle conduite : pas encore lus, `stepCar` (vague 1) les branche. En même temps, `maxSpeed` (m/s), `acceleration` (poussée,
+   * m/s²), `braking` (m/s²), `turnRadius` (rayon mini, m) et `reverseSpeed` prennent les valeurs de docs/grande-carte/ETAT-CONDUITE.md, section 4.
+   */
+  /** Adhérence, m/s² : la plus forte accélération de côté sur route, avant pluie et réglage. */
+  grip: number;
+  /** Glisse : multiplie l'adhérence arrière. Sous 1, l'arrière part facilement. */
+  slide: number;
+  /** Hors route : part de `maxSpeed` gardée. */
+  offroad: number;
+  /** Tonnes : qui pousse qui dans un choc. */
+  mass: number;
+  /**
+   * Les mêmes valeurs pour un civil, un secours ou une voiture de contrat qui suit les voies : celles d'avant la nouvelle conduite.
+   * À lire dans `flow.ts` et `calls.ts` à la place de celles du joueur, sinon la circulation devient brusque.
+   */
+  civil: { maxSpeed: number; acceleration: number; braking: number };
 }
-export type TrafficData = typeof traffic;
+/** Un réglage de conduite. Ne s'applique qu'au joueur ; le pilote automatique prend toujours `souple`, sans frein à main. */
+export interface DriveStyleData {
+  /** Part du braquage donnée tout de suite par une touche, puis montée par seconde. */
+  bite: number; turn: number;
+  /** Secondes pour rejoindre la rotation voulue. */
+  yaw: number;
+  /** Multiplie `VehicleData.grip`. */
+  grip: number;
+  /** Frein à main : ralentissement (m/s²), adhérence arrière gardée (0 à 1, donc `Vehicle.hold` = 1 - `handGrip`), rotation permise. */
+  handDrag: number; handGrip: number; handTurn: number;
+  /** Redressement : à partir de cet angle de glisse (radians), et sa force par seconde. */
+  alignFrom: number; align: number;
+  /** Secondes pour raccrocher, et part de la vitesse perdue de côté rendue vers l'avant. */
+  regrip: number; push: number;
+}
+export interface DrivingData {
+  default: DriveStyle;
+  /** Accélérateur lâché : part de la vitesse perdue par seconde, plus un fixe en m/s². */
+  coast: number; coastMin: number;
+  /** Retour du volant lâché, par seconde. */
+  steerReturn: number;
+  /** Adhérence de l'essieu arrière par rapport à l'avant. */
+  rearGrip: number;
+  /** Part de la poussée perdue dans un virage à la limite. */
+  scrub: number;
+  /** m/s : en dessous, le frein à main ne fait pas glisser. */
+  handbrakeFrom: number;
+  /** Hors route : adhérence gardée, et ralentissement le plus fort pour revenir sous `offroad` (m/s²). */
+  offroadGrip: number; offroadSlow: number;
+  /** Demi-pas de calcul par pas de simulation. */
+  subSteps: number;
+  /** Forme de choc au volant, en part de la carrosserie. Tirs et portières gardent la vraie taille. */
+  bodyScale: number;
+  styles: Record<DriveStyle, DriveStyleData>;
+}
+/** `driving` : nouvelle conduite, pas encore lue sauf `default`. */
+export type TrafficData = Omit<typeof traffic, 'driving'> & { driving: DrivingData };
 export type CrowdData = Omit<typeof crowd, 'stay' | 'speed' | 'report'> & {
   speed: Range;
   stay: Record<WalkSpot['kind'], Range>;
@@ -532,8 +588,42 @@ export interface NavData {
   /** Un habitant suivi se voit jusque-là. */
   personRange: number;
 }
+/** Un bâtiment de `ville/batiments.json`. Les règles d'écriture sont en tête du fichier. Cases comptées depuis `at`, le coin nord-ouest. */
+export interface TownBuilding {
+  id: string; asset: AssetId; at: [x: number, z: number]; rot: QuarterTurn;
+  /** Terrain à business de cette rue. */
+  lot?: StreetId;
+  enterable?: boolean;
+  street: StreetId; district: DistrictId; way: WayId;
+  /** Voie de sa porte de derrière ou de sa fenêtre, si elle diffère. */
+  backWay?: WayId;
+  /** Sa porte au départ, sur la carte : mesures des 400 premiers habitants. Ne change plus. */
+  seat?: [x: number, z: number];
+  door?: [x: number, z: number]; window?: [x: number, z: number];
+  /** Autres portes dans l'ordre de leurs numéros : 'fenetre', 'arriere' ou 'service:<id>'. */
+  exits?: string[];
+  smoker?: boolean; origin?: boolean;
+}
+/** Un objet de `ville/objets.json`. */
+export type TownObject = [id: string, asset: AssetId, x: number, z: number, rot?: QuarterTurn];
+export interface TownData {
+  buildings: TownBuilding[];
+  /** Bâtiments retirés : leur identifiant ne sert plus jamais. */
+  retiredBuildings: string[];
+  /** `next` : numéro du prochain objet ajouté. `retired` : identifiants retirés, jamais réutilisés. */
+  objects: { next: number; retired: string[]; list: Record<string, TownObject[]> };
+  /** Promenades des 400 premiers : identifiant de `WalkSpot` et sa place d'origine. */
+  strolls: Record<string, [x: number, z: number]>;
+}
 export interface PeopleData {
-  count: number; sceneMax: number; sceneRange: number;
+  /** Première promotion : ne change plus. */
+  count: number;
+  /**
+   * Seconde promotion, ouverte quand `count` dépasse 0 : ses habitants logent dans les bâtiments sans `origin` et travaillent
+   * partout. `oldLinks` : proches qu'un ancien peut gagner parmi eux, en plus de `links.max`.
+   */
+  second: { count: number; oldLinks: number };
+  sceneMax: number; sceneRange: number;
   /** Habitants mis à jour par pas. */
   perStep: number;
   links: typeof people.links;
@@ -687,7 +777,7 @@ export const ECONOMY = typed<EconomyData>(economy);
 export const DISTRICTS = typed<Record<DistrictId, DistrictData>>(districts);
 export const GANGS = typed<Record<GangId, GangData>>(gangs);
 export const VEHICLES = typed<Record<VehicleId, VehicleData>>(vehicles);
-export const TRAFFIC: TrafficData = traffic;
+export const TRAFFIC = typed<TrafficData>(traffic);
 export const CROWD = typed<CrowdData>(crowd);
 export const CITY = typed<CityData>(city);
 export const ACTIONS = typed<ActionsData>(actions);
@@ -704,6 +794,10 @@ export const REMOTE = typed<RemoteData>(remote);
 // V4
 export const NAV = typed<NavData>(nav);
 export const PEOPLE = typed<PeopleData>(people);
+/** La ville posée. Seuls `world/town.ts` et `npc/people` la lisent : les autres passent par `MapDef`. */
+export const TOWN: TownData = {
+  buildings: batiments.list as TownBuilding[], retiredBuildings: batiments.retired, objects: objets as unknown as TownData['objects'], strolls: promenades.origin as unknown as TownData['strolls'],
+};
 export const CRIME = typed<CrimeData>(crime);
 export const JUSTICE = typed<JusticeData>(justice);
 export const CONTRACTS = typed<ContractsData>(contracts);

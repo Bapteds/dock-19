@@ -1,8 +1,9 @@
 /** V4. Voies nommées et portes des bâtiments, en données. Propriétaire : dev-monde. Calculées une fois, avec la carte. */
 import { NAV } from '../../data';
-import { distance, headingTo, rectCenter, rectDistance } from '../query';
+import { distance, headingTo, rectCenter } from '../query';
 import type { AssetId, BuildingPlacement, EntranceDef, MapDef, StreetId, Vec2, WayDef, WayId } from '../types';
 import { CLOSED_ROADS, ROADS, STREET_PLAN } from './plan';
+import { planOf } from './town';
 
 const STREETS: ReadonlySet<string> = new Set<StreetId>([
   'rue_acacias', 'rue_moulin', 'rue_gare', 'quai_brumes', 'rue_docks', 'rue_conteneurs', 'boulevard_lumiere', 'rue_casino',
@@ -29,14 +30,14 @@ const FRONT_DOOR: Partial<Record<AssetId, number>> = { casino: 9 };
 
 /**
  * Portes de chaque bâtiment, la principale d'abord. Là où le joueur agit (maison, bien, commerce, coup, relais, service), c'est
- * exactement ce point ; sinon la porte du modèle. Les numéros suivent l'ordre d'ajout et sont sauvegardés : ajouter à la fin.
+ * exactement ce point ; sinon la porte du modèle. Les numéros sont sauvegardés : ils viennent de `exits` (`batiments.json`), et une
+ * porte bouchée laisse le sien inutilisé. Une porte absente de `exits` se numérote après.
  */
 export function buildEntrances(map: MapDef): EntranceDef[] {
   const free = (p: Vec2) => {
     const i = Math.floor(p.z) * map.width + Math.floor(p.x);
     return map.cells[i] === 'libre' && map.ground[i] !== 'interieur';
   };
-  const wayAt = (p: Vec2) => map.ways.reduce((best, w) => (rectDistance(p, w.band) < rectDistance(p, best.band) ? w : best)).id;
   /** Le point libre le plus proche, devant le mur tourné vers `f` ; null si tout est pris. */
   const clear = (f: Vec2, p: Vec2, sides = [0, 1, -1, 2, -2, 3, -3, 4, -4]): Vec2 | null => {
     for (let ahead = 0; ahead <= 3; ahead++) {
@@ -69,9 +70,11 @@ export function buildEntrances(map: MapDef): EntranceDef[] {
       return door.cz === cz ? { x: c.x, z: cz - 1 } : door.cz === cz + d - 1 ? { x: c.x, z: cz + d + 1 }
         : door.cx === cx ? { x: cx - 1, z: c.z } : { x: cx + w + 1, z: c.z };
     };
-    const add = (kind: EntranceDef['kind'], at: Vec2) => {
-      const pos = clear(f, at) ?? at, n = list.filter((e) => e.buildingId === b.id).length;
-      list.push({ id: n ? `${b.id}:${n}` : b.id, buildingId: b.id, kind, pos, heading: facing(b, pos), wayId: wayAt(pos) });
+    const { exits = [], way, backWay = way } = planOf(b.id), found: { n: number; door: EntranceDef }[] = [];
+    let extra = exits.length;
+    const add = (kind: EntranceDef['kind'], at: Vec2, name: string = kind) => {
+      const pos = clear(f, at) ?? at, known = exits.indexOf(name), n = kind === 'principale' ? 0 : known >= 0 ? known + 1 : ++extra;
+      found.push({ n, door: { id: n ? `${b.id}:${n}` : b.id, buildingId: b.id, kind, pos, heading: facing(b, pos), wayId: kind === 'principale' || kind === 'service' ? way : backWay } });
     };
     if (b.id === map.hideout.buildingId) add('principale', rectCenter(map.hideout.entrance));
     else if (relay) add('principale', rectCenter(relay.entrance));
@@ -81,17 +84,18 @@ export function buildEntrances(map: MapDef): EntranceDef[] {
     if (home) add('fenetre', home.windowOutside);
     // Portes arrière : la première de chaque autre côté.
     const doors = site?.doors ?? (b.id === map.heist.buildingId ? map.heist.doors : []);
-    const back = doors.find((c) => distance(outside(c), list.find((e) => e.id === b.id)!.pos) > 6);
+    const back = doors.find((c) => distance(outside(c), found[0].door.pos) > 6);
     if (back) add('arriere', outside(back));
-    for (const s of map.services) if (rectDistance(s.pos, b.rect) <= 1.5) add('service', s.pos);
+    for (const s of map.services) if (s.buildingId === b.id) add('service', s.pos, `service:${s.id}`);
     // Commissariat et tribunal partagent un immeuble : leur porte est à côté de celle des habitants.
-    for (const c of map.civics) if (c.buildingId === b.id) add('service', c.doorOutside);
+    for (const c of map.civics) if (c.buildingId === b.id) add('service', c.doorOutside, `service:${c.id}`);
     // Une maison cambriolable ne s'ouvre que par sa porte et sa fenêtre : ne pas y envoyer le joueur ailleurs.
     const rear = BACK_DOOR[b.asset];
     if (rear !== undefined && !home) {
       const p = facade(-1, rear), pos = clear({ x: -f.x, z: -f.z }, { x: Math.floor(p.x) + 0.5, z: Math.floor(p.z) + 0.5 }, [0, 1, -1]);
       if (pos) add('arriere', pos);
     }
+    list.push(...found.sort((a, c) => a.n - c.n).map((e) => e.door));
   }
   return list;
 }

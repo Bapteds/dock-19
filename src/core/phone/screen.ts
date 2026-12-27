@@ -3,6 +3,7 @@
  */
 import { CLOCK, PHONE, PHONE_TEXTS, SHOPS } from '../../data';
 import type { AgendaItem, AppId, GameState, PhoneNotice, TextRef } from '../types';
+import { searchPlace } from '../crime';
 import { contactById, nameOf, shortNameOf } from './contacts';
 import { getMap } from '../world';
 import { spanOf, streetName } from './people';
@@ -18,7 +19,8 @@ export function phoneText({ key, variant, params }: TextRef): string {
   if (!lines?.length) return '';
   // Espace insécable : un « ? » ne passe pas seul à la ligne.
   return lines[variant % lines.length].replace(/ (?=[?!:;»])/g, '\u00a0').replace(/\{(\w+)\}/g, (all, name: string, at: number, line: string) => {
-    if (!(name in params)) return all;
+    // Phrase d'une ancienne sauvegarde, d'avant que l'avocat dise l'adresse.
+    if (!(name in params)) return name === 'lieu' ? 'chez vous' : all;
     const word = String(params[name]);
     // « la rue du Casino » en tête de phrase.
     return at === 0 || /[.!?] $/.test(line.slice(0, at)) ? word.charAt(0).toUpperCase() + word.slice(1) : word;
@@ -76,7 +78,7 @@ export function agendaOf(state: GameState): AgendaItem[] {
     add(`marche:${d.id}`, 'rendezvous', d.stage === 'sur_place' ? 'rendezvous_la' : d.way, d.stage === 'sur_place' ? now : d.at, { nom: c ? nameOf(state, c) : '', rue: d.streetId ? streetName(d.streetId) : '' }, d.pos);
   }
   for (const c of state.contracts.list) if (c.status === 'accepte') add(`contrat:${c.id}`, 'contrat', 'contrat', c.until, { titre: c.title });
-  for (const f of state.crime.cases) if (f.known && f.warrant && !f.warrant.done && state.phone.memo[`mandat:${f.id}`] === true) add(`mandat:${f.id}`, 'proces', 'mandat', f.warrant.at, { rue: streetName(f.streetId) });
+  for (const f of state.crime.cases) if (f.known && f.warrant && !f.warrant.done && state.phone.memo[`mandat:${f.id}`] === true) add(`mandat:${f.id}`, 'proces', 'mandat', f.warrant.at, { rue: streetName(f.streetId), lieu: searchPlace(map, f) });
   if (state.men.length) add('paie', 'paie', 'paie', state.nextPaydayAt, { nombre: state.men.length });
   return out.sort((a, b) => a.at - b.at);
 }

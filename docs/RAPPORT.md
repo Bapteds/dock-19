@@ -457,23 +457,18 @@ Liste vérifiée après l'assemblage. **Aucun bug connu n'empêche de jouer.** L
 ## Gênants, encore ouverts
 | Ce que tu vois | État |
 |---|---|
-| Une voiture de police peut te renverser si tu restes immobile sur la route | Corrigé si tu es immobile ou si tu te rends. Elle peut encore te toucher si tu viens de tirer |
-| Un ami appelé en voiture peut se faire abattre en traversant la rue d'un gang | Corrigé : le gang laisse passer sa voiture, sauf arrêt de plus de 6 secondes ou tirs |
-| L'épicerie, conseillée au début, peut te mettre à terre en dix secondes | Corrigé : au premier braquage, le garde prévient avant de tirer, tant que ni toi ni tes hommes n'avez attaqué |
-| Un seul vol de voiture vu fait monter l'enquête à 88 % en 6 minutes | Corrigé : 55 % au plus |
-| Au début, la planque et la rue ne conseillent pas la même chose | Corrigé : un seul conseil à la fois |
-| Des étiquettes cachent l'habitant que tu menaces | Corrigé : elles s'effacent, aussi en pause |
-| Une voiture mal garée devant la planque crée un bouchon, et les conducteurs s'en vont à pied | Ouvert |
+| Une voiture de police peut te renverser si tu as tiré dans les 10 dernières secondes. Immobile ou mains en l'air, tu ne risques rien | Ouvert : c'est une règle, à trancher |
+| Un ami appelé à pied peut se faire tirer dessus en traversant la rue d'un gang | Ouvert. En voiture, le gang le laisse passer, même arrêté dans un bouchon, sauf s'il tire ou renverse un des leurs |
+| Au premier braquage de l'épicerie, le garde prévient avant de tirer. Si tu attaques le premier, il n'y a plus de sommation et tu peux tomber très vite | Ouvert |
+| Un écran blanc figé, vu une fois, jamais reproduit | Cause possible : une horloge qui recule. Garde ajoutée, lien non prouvé |
 | Après des tirs, la patrouille passe parfois en voiture sans te voir (10 à 15 %) | Ouvert |
 
 ## Mineurs, encore ouverts
 
 **Téléphone**
-- Un message qui arrive couvre le titre de l'application ouverte (à l'étude dans les retouches).
 - Un appel sonne 12 secondes : on peut le manquer en pleine action.
-- « Il vient dans 5 secondes » reste bloqué pendant un embouteillage.
-- Le jeu propose trop souvent de demander leur numéro aux passants connus.
-- Le témoin que tu paies dit « Je vais y réfléchir », même s'il a accepté.
+- Un rappel manqué peut sonner un à deux jours de jeu plus tard.
+- Un homme appelé arrive parfois avec un peu de vie en moins.
 - Téléphone saisi ou déchargé, tu peux passer une demi-heure sans événement.
 
 **Police et crimes**
@@ -482,12 +477,11 @@ Liste vérifiée après l'assemblage. **Aucun bug connu n'empêche de jouer.** L
 - Un voisin crie parfois « Police ! » sans raison visible.
 
 **Maisons et ville**
-- « Fourgon blindé en vue » peut s'afficher quand tu es dans une maison.
-- Un commerçant reste immobile pendant que tu le menaces.
 - La cinquième voiture du garage ne s'affiche pas.
-- Devant la villa, on entre de 17 cm dans un fourgon garé.
-- L'itinéraire à pied passe à travers les voitures garées dans la rue.
-- Des voitures restent parfois bloquées derrière une épave.
+- Un passant peut encore traverser une voiture laissée sur le trottoir.
+- Une épave cernée par des voitures abandonnées peut rester sur place, et un camion de secours en travers d'une rue étroite ne repart que hors de ta vue.
+- Sur un écran Retina en qualité haute, l'image est à la limite de la carte graphique.
+- Fermer le jeu pendant un bilan ou au poste peut faire perdre les suites du dernier instant.
 - Un visiteur est mort en chemin une fois, sans explication trouvée.
 
 **Combats et argent**
@@ -500,6 +494,17 @@ Liste vérifiée après l'assemblage. **Aucun bug connu n'empêche de jouer.** L
 - **Contrats du début :** 30 % moins rentables que les cambriolages si tu gardes ton argent sur toi.
 - **Première affaire sérieuse :** vers 40 à 50 minutes, au lieu d'une heure.
 - **Quitter la ville :** possible en 22 à 29 heures, au lieu de 40.
+
+## Corrigés pendant la passe de réparation, fin décembre 2026
+Les 71 lignes de ta liste ont un état final dans `docs/BUGS.md`. Ce que tu remarqueras le plus :
+- Une voiture mal garée devant la planque ne bloque plus la rue : les autres doublent ou font demi-tour.
+- Un ami appelé en renfort suit, se bat, puis repart.
+- La nuit, un dormeur peut entendre qu'on force sa porte.
+- Dans une boutique ouverte, sans arme, tu es un client.
+- Une équipe prudente ne ruine plus un commerçant.
+- Être arrêté avec un petit dossier n'est jamais plus avantageux que sans.
+- La police fouille ton lieu le plus proche du crime, planque de départ comprise.
+- Un robot a joué trois fois 20 jours, sans aucun plantage.
 
 ## Corrigés pendant l'assemblage
 - Le plantage rare pendant une arrestation.

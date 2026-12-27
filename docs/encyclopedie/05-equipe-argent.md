@@ -860,7 +860,7 @@ Le résultat reste toujours entre **5 et 95 %**.
 | Rue de difficulté 5, 6, 7 | 2,2 ; 2,5 ; 2,8 |
 | Maison modeste, moyenne, aisée, de luxe | 0,7 ; 1 ; 1,5 ; 2,2 |
 
-Une maison qui s'est protégée après un vol résiste 30 % de plus par niveau de protection, jusqu'à 3. Un commerce prend la difficulté de sa rue.
+Une maison qui s'est protégée après un vol résiste 30 % de plus par niveau de protection, jusqu'à 3. Un commerce prend la difficulté de sa rue. Une rue passée à un autre gang prend la difficulté d'une rue de ce gang (volume 2).
 
 ### Un exemple complet
 
@@ -936,7 +936,7 @@ Conséquences :
 | « Déjà 3 équipes dehors » | Attends un retour |
 | « Déjà prise pour cible » | Réussite il y a moins de 72 minutes, commerçant qui a déjà payé, maison déjà vidée, ou équipe déjà en route |
 | « Cet homme est blessé ou absent » | Blessure grave, mission ou sortie en cours |
-| « Tu ne tiens pas cette rue » | Escorter vers une rue de gang |
+| Rue verrouillée, avec le jalon qui l'ouvre | Toute mission vers une rue de gang encore fermée : attaquer, escorter ou surveiller. Même raison sur la carte et au téléphone |
 | Cible absente de la liste | Rue déjà à toi (attaquer), rue qui ne l'est pas (défendre), maison qui t'appartient ou déjà entièrement connue (surveiller) |
 | Maison grisée | Tu es dedans en ce moment |
 
@@ -1012,36 +1012,37 @@ Exemple : l'épicerie de nuit, dans la rue du Moulin.
 | 3 | 79 % / 92 % | 1 % / 2,7 % | 0 % / 0 % |
 | 4 | 83 % / 95 % | 0,7 % / 2,1 % | 0 % / 0 % |
 
-Durée totale : 3 min en prudent, 2 min 12 en agressif. Gain : 180 $ en prudent, 216 à 300 $ en agressif.
+Durée totale : 3 min en prudent, 2 min 12 en agressif. Gain, si ses affaires vont bien : 208 à 364 $ en prudent, 312 à 546 $ en agressif.
 
 La consigne change la somme, et ce qui suit :
 
 | | Prudent | Agressif |
 |---|---|---|
-| Somme demandée | La somme juste, 180 $ | 216 à 300 $ |
-| Il cherche de l'aide | Jamais | 32 % de risque |
-| Ses affaires, de 100 à | 64 | 40 à 57 |
-| Il est en difficulté | L'équipe demande moins, sans jamais le ruiner | L'équipe prend tout ce qu'il a |
+| Somme demandée | 208 à 364 $, ou moins s'il ne peut pas suivre | 312 à 546 $, quoi qu'il arrive |
+| Limite | Elle s'arrête juste avant la faillite | Aucune |
+| Ses affaires, de 100 à | 27 à 58 | 0 à 38 |
+| Faillite | Jamais | 31 % s'il va bien, plus s'il est déjà affaibli |
 
-La rue ne change pas la somme, seulement la difficulté. Avec 2 hommes :
+L'écran le dit avant l'envoi. En prudent : « Ils prennent le plus possible sans le ruiner : il continue de payer ». En agressif : « S'ils réussissent, 31 % de risque de faillite. Ruiné, il ne paie plus ».
 
-| Commerce | Rue | Chance, prudent | Chance, agressif |
-|---|---|---|---|
-| Épicerie de nuit | Rue du Moulin | 73 % | 86 % |
-| Cantine du Port | Rue des Docks | 63 % | 76 % |
-| Bar des Marins | Quai des Brumes | 66 % | 79 % |
-| Tailleur | Boulevard Lumière | 63 % | 76 % |
-| Horloger | Rue du Casino | 57 % | 70 % |
-| Fleuriste | Place du Marché | 60 % | 73 % |
-| Kiosque à journaux | Place du Marché | 60 % | 73 % |
+Plus la rue est difficile, plus la somme est haute. En prudent, elle ne dépasse jamais 474 $, le plus qu'un commerçant en pleine forme puisse donner sans faire faillite. Avec 2 hommes, et des affaires à 100 :
+
+| Commerce, rue | Chance P / A | Somme, prudent | Somme, agressif | Faillite en agressif |
+|---|---|---|---|---|
+| Épicerie de nuit, rue du Moulin | 73 % / 86 % | 208 à 364 $ | 312 à 546 $ | 31 % |
+| Bar des Marins, quai des Brumes | 66 % / 79 % | 304 à 474 $ | 456 à 798 $ | 94 % |
+| Cantine du Port, rue des Docks | 63 % / 76 % | 352 à 474 $ | 528 à 924 $ | 100 % |
+| Tailleur, boulevard Lumière | 63 % / 76 % | 352 à 474 $ | 528 à 924 $ | 100 % |
+| Fleuriste et kiosque, place du Marché | 60 % / 73 % | 400 à 474 $ | 600 à 1 050 $ | 100 % |
+| Horloger, rue du Casino | 57 % / 70 % | 448 à 474 $ | 672 à 1 176 $ | 100 % |
 
 - 2 minutes sur place, 5 de recherche, 2 d'influence, aucun risque de mort.
 - L'équipe peut y aller **même quand la boutique est fermée**.
-- **S'il cherche de l'aide,** l'accord est perdu pendant 72 minutes. 20 % : il appelle la police, ta recherche monte de 5. 12 % : il passe sous la protection d'un rival. Personne n'arrive sur place si tu es loin.
-- Plusieurs passages agressifs de suite finissent par le ruiner. En prudent, tu peux revenir tous les trois jours sans fin.
+- **Une équipe ne le pousse jamais à chercher de l'aide.** Ni police, ni rival : ce risque n'existe que si tu exiges trop toi-même (chapitre 23). La seule chose qui rompt l'accord ici, c'est la faillite, pour 72 minutes.
+- En agressif, loin de la rue du Moulin, un seul passage le ruine presque toujours : c'est un coup unique. En prudent, tu peux revenir tous les trois jours sans fin.
 - Le vrai gain n'est pas la somme : c'est **l'accord**, qui paie ensuite chaque minute.
 
-**Vérifié en jouant 50 missions de chaque sorte chez l'horloger, à 3 hommes :** en prudent, 31 réussites, 180 $ à chaque fois, aucun accord perdu. En agressif, 43 réussites, 259 $ en moyenne, 14 accords perdus.
+**Vérifié par simulation chez l'horloger, en prudent, à 3 hommes :** 120 essais avec des affaires à 100, 120 à 40 et 120 à 12, aucune faillite. La première visite rapporte 459 $ en moyenne. Ensuite, ses affaires n'ont pas le temps de tout regagner : environ 232 $ par visite tous les trois jours. En agressif, 60 réussites, 60 faillites.
 
 ### Cambrioler
 
@@ -1074,7 +1075,7 @@ Selon le niveau de la maison :
 
 ### Escorter
 
-**Résultat :** de l'argent et 3 d'influence. **Conditions :** le jalon « Protection rapprochée » (un accord avec un commerçant), et une rue à toi comme arrivée.
+**Résultat :** de l'argent et 3 d'influence. **Conditions :** le jalon « Protection rapprochée » (un accord avec un commerçant), et une rue ouverte comme arrivée, à toi ou à un gang.
 
 Exemple : vers la rue du Moulin.
 
@@ -1089,7 +1090,7 @@ Durée totale : 4 min 59 en prudent, 3 min 35 en agressif. Gain : 198 à 354 $ e
 
 - 3 min 30 sur place, 5 de recherche.
 - Bon usage des hommes doués en débrouille.
-- **Seulement vers une rue à toi.** Vers une rue de gang ou encore verrouillée, l'envoi est refusé et la raison s'affiche.
+- **Vers une rue à toi ou une rue de gang ouverte.** La difficulté est celle de la rue. Seule une rue encore verrouillée est refusée, avec le jalon qui l'ouvre. Vu en jeu.
 - Plus la rue est difficile, mieux c'est payé : 426 à 762 $ rue du Casino, avec 44 % de chance pour deux hommes prudents.
 
 ### Surveiller
@@ -1551,7 +1552,7 @@ Il prend tes objets un par un jusqu'à dépasser son budget. **Le dernier objet 
 | Pied-de-biche | 80 $ | Force une porte deux fois plus vite |
 | Perceuse | 600 $ | Ouvre un coffre sans son propriétaire. Bruyante |
 | Sac de sport | 60 $ | 8 places au lieu de 3 |
-| Grand sac | 400 $ | 10 places, mais plus voyant |
+| Grand sac | 400 $ | 10 places |
 
 ### À la boutique
 
@@ -1780,8 +1781,8 @@ Il suit les déblocages et les chiffres de ce volume.
 
 ### Ce qui surprend
 
-- **Réglette « Sur toi en sortant » :** elle fait croire qu'il faut emporter de l'argent. Les achats en ville prennent aussi dans la cachette.
-- Une rue de gang encore verrouillée peut être surveillée, mais pas attaquée.
+- **Réglette « Sur toi en sortant » :** pas besoin d'emporter de l'argent pour acheter. L'écran le dit maintenant : « En ville, tes achats prennent aussi dans la cachette ». Vu en jeu.
+- Une rue de gang encore verrouillée ne se vise plus du tout : ni attaque, ni escorte, ni surveillance. La carte et le téléphone montrent la même liste et la même raison. Vu en jeu.
 - Depuis la page Équipe du téléphone, on ne peut qu'attaquer, défendre ou surveiller une rue, et toujours avec prudence. Les autres missions passent par la carte.
 - Des hommes envoyés surveiller une rue à toi n'apprennent rien.
 

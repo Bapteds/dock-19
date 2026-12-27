@@ -572,7 +572,7 @@ Le dernier chantier demande du courant. Un bouton branche le squat sur le voisin
 ### Le risque d'expulsion
 La jauge monte jusqu'à 100, puis tu es expulsé et tout est perdu. Elle ne redescend jamais. Elle avance :
 - chaque jour, selon l'étape ;
-- de 3 points à chaque **départ** depuis le squat. Y rentrer ne coûte rien. L'écran parle de chaque passage et le guide de chaque visite : en réalité, seule la sortie compte ;
+- de 3 points à chaque **départ** depuis le squat. Y rentrer ne coûte rien. L'écran le dit : « Il monte chaque jour, et à chaque sortie qui part d'ici » ;
 - de 5 points par jour si des occupants sont restés.
 
 Exemple : un squat confortable monte de 17,6 points par jour. Il tient environ 5 jours et demi, soit un peu plus de 2 heures réelles, sans aucune sortie. Avec trois départs par jour, 26,6 points : à peine 90 minutes.
@@ -675,7 +675,7 @@ Une voiture volée ramenée à la planque se range s'il reste une place. Sinon e
 | Peindre, 8 couleurs | 180 $ | 108 $ | Sale ou propre |
 | Réparer, par point perdu | 0,60 $ | 0,36 $ | Sale ou propre |
 
-Les couleurs : couleur d'origine, gris, bleu nuit, bordeaux, noir, vert sombre, sable et prune. Une voiture volée repeinte n'est plus recherchée. Dans une ville plus dure, ces prix montent.
+Les couleurs : couleur d'origine, gris, bleu nuit, bordeaux, noir, vert sombre, sable et prune. Une voiture volée repeinte n'est plus recherchée. Au téléphone, le mécanicien et l'onglet Garage te demandent aussi la couleur (volume 7). Dans une ville plus dure, ces prix montent.
 
 Exemple : une berline à moitié détruite a perdu 130 points. La réparer coûte 78 $, ou 47 $ avec un atelier.
 
@@ -1443,9 +1443,7 @@ Avec 8 points au premier départ, 10 au deuxième et 12 au troisième, tu peux a
 | La planque ne montre que 4 voitures | La cinquième existe quand même |
 
 ### Textes trompeurs à l'écran
-| Ce que dit l'écran | Ce que fait le jeu |
-|---|---|
-| Risque du squat à chaque passage | Seulement au départ |
+Le texte du squat parlait de « chaque passage » alors que seul le départ compte. Il est corrigé. Vu en jeu.
 
 L'Appartement du Moulin est rue de la Gare. C'est un nom trompeur, sans effet.
 

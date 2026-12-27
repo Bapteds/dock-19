@@ -64,8 +64,8 @@ export function handleV4(e: GameEvent, state: GameState, overlay: Overlay): void
     case 'case_reported': { const t = titleOf(e.caseId); if (t) store.toast(`${t} : la police est prévenue`, 'mauvais'); break; }
     case 'case_progress': { const t = e.progress >= 50 ? titleOf(e.caseId) : null; if (t && e.clueId !== null) store.toast(`${t} : l'enquête avance, ${Math.round(e.progress)} %, ${suspect(e.caseId)}`, isNamed(caseById(state, e.caseId)!) ? 'mauvais' : 'info'); break; }
     case 'case_action_done': store.sound(e.success ? 'valide' : 'refus'); store.toast(ACTION_RESULT[e.action][e.success ? 0 : 1], e.success ? 'bon' : 'mauvais'); break;
-    case 'warrant_issued': store.announce('Un mandat contre toi', `Perquisition${e.propertyId ? ` : ${propertyName(e.propertyId)}` : ''}, dans ${clock(e.at - state.time.now)}`, 'police', 3); break;
-    case 'property_searched': store.announce('Perquisition', `${e.propertyId ? `${propertyName(e.propertyId)} : ` : ''}${e.found ? 'ils ont trouvé quelque chose' : 'ils repartent les mains vides'}`, 'police', 3); break;
+    case 'warrant_issued': store.announce('Un mandat contre toi', `Perquisition : ${propertyName(e.propertyId ?? 'planque')}, dans ${clock(e.at - state.time.now)}`, 'police', 3); break;
+    case 'property_searched': store.announce('Perquisition', `${propertyName(e.propertyId ?? 'planque')} : ${e.found ? 'ils ont trouvé quelque chose' : 'ils repartent les mains vides'}`, 'police', 3); break;
     case 'case_closed': if (wasKnown(e.summary.id) && !['relaxe', 'amende', 'peine'].includes(e.summary.outcome)) store.toast(`${caseTitle(e.summary)} : ${OUTCOME[e.summary.outcome].toLowerCase()}`, 'bon'); break;
     case 'stain_changed': store.toast(e.stained ? 'Tes vêtements sont tachés : change-toi ou lave-toi' : 'Plus une tache sur toi', e.stained ? 'mauvais' : 'bon'); break;
     case 'emergency_called': case 'emergency_left': break;

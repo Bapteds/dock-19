@@ -75,9 +75,9 @@ export function CaseSheet({ s, c }: { s: GameState; c: CaseFile }) {
       {!over && <div>
         <p class="ligne"><span class="doux">Avancement de l'enquête</span><b class={`chiffre ${hot(c) ? 'moins' : ''}`}>{Math.round(c.progress)} %</b></p>
         <Bar value={c.progress} max={100} tone={hot(c) ? 'danger' : 'bleu'} label="Avancement de l'enquête" />
-        <p class="pied-note">{c.warrant && !c.warrant.done ? <span class="moins">Perquisition : {c.warrant.propertyId ? propertyName(c.warrant.propertyId) : 'on te cherche'}, dans <b class="chiffre">{clock(c.warrant.at - now)}</b>. Vide les lieux.</span>
+        <p class="pied-note">{c.warrant && !c.warrant.done ? <span class="moins">Perquisition : {propertyName(c.warrant.propertyId ?? 'planque')}, dans <b class="chiffre">{clock(c.warrant.at - now)}</b>. Vide les lieux.</span>
           : paid ? <>L'inspecteur ferme les yeux encore <b class="chiffre">{clock(inspector.boughtUntil - now)}</b>.</>
-          : c.status === 'cache' ? 'Tant que personne ne parle, rien n\'avance.' : why ? 'À 100 %, le juge signe un mandat contre toi.' : 'Sans ton nom, aucun mandat contre toi.'}</p>
+          : c.status === 'cache' ? 'Tant que personne ne parle, rien n\'avance.' : why ? 'À 100 %, le juge signe un mandat contre toi : la police fouille ton lieu le plus proche du crime.' : 'Sans ton nom, aucun mandat contre toi.'}</p>
       </div>}
 
       <h3>Indices</h3>

@@ -347,6 +347,8 @@ Un conducteur regarde 12 m devant lui. Il s'arrête 1,5 m avant un passage occup
 | 8 s à un carrefour | Il change de route si sa sortie est bouchée |
 | 15 s | Il pousse au pas pendant 6 s, ou disparaît si tu ne le vois pas |
 
+**Derrière un obstacle qui bloque la file.** Toute la file se défait. Après 15 secondes sans avancer, chacun essaie de reculer et de faire demi-tour, une tentative toutes les demi-secondes. Une voiture restée de travers cherche à rejoindre une voie toutes les 3 secondes. **Sans danger, un conducteur ne quitte jamais sa voiture.**
+
 Il ne klaxonne que pour une personne ou un obstacle, et seulement à moins de 55 m de ton équipe. Il ne klaxonne pas dans une file au feu.
 
 ### Quand il a peur
@@ -358,12 +360,12 @@ Un tir ou une explosion à moins de 26 m, un choc ou une balle dans sa voiture :
 | 45 % | Il fait demi-tour, s'il roule à moins de 32 km/h |
 | Le reste | Il accélère de 40 % et ignore les feux |
 
-Un fuyard bloqué plus de 3 secondes abandonne aussi sa voiture. Une voiture abandonnée disparaît après 40 secondes hors de vue.
+Un fuyard bloqué plus de 3 secondes abandonne aussi sa voiture. Il faut qu'il ait vraiment eu peur : un simple bouchon ne suffit plus. Une voiture abandonnée disparaît après 40 secondes hors de vue.
 
 ### Les secours et la police
 - Ils entrent par le bord de la ville, avec la sirène, et roulent 35 % plus vite. Aux feux rouges, ils ralentissent à 16 km/h, puis passent.
 - Les voitures à moins de 42 m se rangent.
-- S'ils sont bloqués 9 secondes, ils manœuvrent. En retard et hors de ta vue, ils sont avancés plus près. Après 64 à 82 secondes, ils se garent où ils sont et finissent à pied.
+- S'ils sont bloqués 9 secondes, ils manœuvrent. Arrêtés en travers, ils se remettent droit avant de repartir, dépanneuse comprise. En retard et hors de ta vue, ils sont avancés plus près. Après 64 à 82 secondes, ils se garent où ils sont et finissent à pied.
 - La dépanneuse treuille les épaves.
 - Une voiture qui te file garde 12 à 36 m de distance, 23 en moyenne.
 - Une patrouille sans raison d'être là disparaît après 8 secondes, si personne n'est recherché et que tu ne la vois pas.
@@ -373,11 +375,11 @@ Les délais d'arrivée et les équipages sont dans le volume 4.
 ### Conseils
 - Un seul tir près d'un feu vide une rue : une voiture sur cinq reste sur place, ouverte.
 - La nuit, moins de voitures, donc moins de témoins au volant, mais aussi moins de choix.
-- Ne laisse pas de voiture devant la planque : elle crée un bouchon, et les conducteurs finissent par abandonner les leurs.
+- Une voiture laissée devant la planque ralentit la rue sans la bloquer : les autres doublent ou font demi-tour. Vu en jeu pendant 100 secondes : 9 voitures passées, 8 secondes d'attente au pire, aucun conducteur parti à pied.
 
 ### Limites
-- Des voitures restent parfois coincées derrière une épave.
-- Un véhicule de secours peut rester bloqué contre un mur.
+- Une épave cernée par des voitures abandonnées peut rester sur place : la dépanneuse ne l'atteint pas.
+- Un véhicule de secours peut rester bloqué contre un mur, ou en travers d'une rue étroite. Il ne repart que hors de ta vue.
 - Une petite saccade peut arriver lors d'un très long trajet.
 
 ---
@@ -1220,7 +1222,7 @@ Une flèche montre le lieu pour l'épicerie et la rue. Sur la carte, l'épicerie
 ### Comment ça marche
 La partie est gardée dans ton navigateur, sur ton ordinateur. Il y a une seule partie, enregistrée toute seule :
 - au début de la partie et toutes les 10 secondes ;
-- à la fin d'une sortie et au départ vers une autre ville ;
+- juste après la fin d'une sortie, et au départ vers une autre ville ;
 - quand tu caches ou fermes la page, et au retour au menu ;
 - quand tu choisis « Enregistrer ».
 
@@ -1290,26 +1292,39 @@ L'équipe a mesuré 60 images par seconde et 11,5 Mo au premier chargement. Le b
 
 | Défaut | Gêne |
 |---|---|
-| Une voiture laissée devant la planque crée un bouchon, et les conducteurs abandonnent la leur | Forte |
-| Des voitures restent coincées derrière une épave | Faible |
-| Un véhicule de secours peut rester contre un mur | Faible |
+| Une épave cernée par des voitures abandonnées reste sur place | Faible |
+| Un véhicule de secours peut rester contre un mur, ou en travers d'une rue étroite | Faible |
 | La cinquième voiture d'un garage n'est pas dessinée | Faible, voulu |
-| Devant la villa, on entre de 17 cm dans un fourgon garé | Faible |
-| L'itinéraire à pied traverse les voitures garées | Faible |
-| Un blessé couché dans une voiture garde son compte à rebours à 1:00 | Faible |
-| « Fourgon blindé en vue » s'affiche dans une maison | Faible |
 | Petite saccade lors d'un très long trajet en voiture | Faible |
+| Sur un écran Retina en haute qualité, l'image est à la limite de la carte graphique | Faible : baisse la qualité si elle saccade |
+| Fermer le jeu pendant un bilan ou au poste peut faire perdre les suites du dernier instant | Rare |
+
+### Corrigé pendant la passe de réparation, fin décembre 2026
+| Ancien défaut | Maintenant | Comment on le sait |
+|---|---|---|
+| Une voiture devant la planque faisait un bouchon, et les conducteurs partaient à pied | Ils doublent ou font demi-tour | Vu en jeu |
+| Une épave bouchait la rue | La file se défait, la dépanneuse l'emporte quand elle peut l'approcher | Vu en jeu |
+| Le compte à rebours d'un blessé en voiture restait à 1:00 sans explication | « arrêté en voiture » | Vu en jeu |
+| « Fourgon blindé en vue » dans une maison | Plus rien à l'intérieur | Vu en jeu |
+| On entrait de 17 cm dans un fourgon garé devant la villa | On reste au bord. Un passant peut encore mordre une voiture laissée sur le trottoir | Simulation |
+| L'itinéraire à pied mordait les voitures garées | Il passe par leurs coins | Simulation |
+| Une personne sautait plus loin quand une voiture se garait contre elle | Décalée au plus près | Simulation |
+| Les suites d'une sortie pouvaient se perdre à la sauvegarde | Elle s'écrit un instant après la fin de la sortie | Simulation |
+
+**Deux défauts dont la cause n'est pas prouvée :**
+- **Une saccade en marchant.** Certaines matières se préparaient au moment où tu les voyais pour la première fois. Elles sont prêtes d'avance maintenant. Rien ne prouve que c'était la seule cause.
+- **Un écran blanc figé.** Il n'a jamais été reproduit. Une horloge qui recule pouvait bloquer le jeu : c'est maintenant impossible. Rien ne prouve que c'était cela.
 
 ### Corrigé le 25 décembre 2026
 - Vu en jeu : la voiture de police qui renversait un joueur immobile, les conseils du début, les étiquettes pendant une menace, la notification du téléphone qui couvrait le titre, l'apparence du téléphone (volume 7).
-- Vérifié par simulation : l'enquête trop rapide pour un seul vol de voiture, la sommation au premier braquage de l'épicerie, le visiteur en voiture que les gangs laissent passer. À l'arrêt depuis 6 secondes, ou s'il tire, il redevient une cible. À pied, il en est toujours une.
+- Vérifié par simulation : l'enquête trop rapide pour un seul vol de voiture, la sommation au premier braquage de l'épicerie, le visiteur en voiture que les gangs laissent passer. Même arrêté dans un bouchon, il n'est plus une cible, sauf s'il se gare, tire ou renverse un homme du gang. À pied, il en est toujours une.
 - Relu dans le jeu : la touche Y pour descendre, au volant avec tes hommes seuls.
 
 ### Jamais vérifié
 - Les sons, écoutés par une personne.
 - Une machine plus lente que celle de l'équipe.
 - Un autre navigateur que Chrome.
-- Une longue partie jouée par une personne, du début à la fin.
+- Une longue partie jouée par une personne, du début à la fin. Un robot de test, lui, a joué trois fois 20 jours de jeu, sans aucun plantage.
 
 ### Écarts avec la conception
 - La conception du jour, des sept temps et du journal est suivie dans l'ensemble. Je n'ai pas trouvé d'écart net sur ces points.

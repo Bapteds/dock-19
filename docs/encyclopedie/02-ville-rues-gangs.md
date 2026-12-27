@@ -457,8 +457,8 @@ Exemple : la rue des Docks passée aux petites frappes garde 9 hommes, mais ce s
 
 ### 4.12 Limites et défauts connus
 
-- L'annonce « En face » ne compte pas les renforts appelés au téléphone.
-- Aux Acacias, le renfort de nombre est maintenant annoncé à sa sortie : « Renforts ennemis. 6 hommes, dont 3 parce que vous êtes nombreux ».
+- En arrivant, l'écran annonce tout : « En face : 13 hommes, dont 6 parce que vous êtes nombreux », puis « Puis 2 en renfort s'ils appellent ». Ces nombres sont des exemples. Vu en jeu.
+- Aux Acacias, le renfort de nombre est aussi annoncé à sa sortie : « Renforts ennemis. 6 hommes, dont 3 parce que vous êtes nombreux ».
 - Corrigé le 25 décembre : partir loin puis revenir vidait la rue de sa garnison, chef compris. Vérifié par simulation dans les trois rues de chef.
 - Une balle perdue près d'une ambulance pouvait faire monter la recherche au maximum. En grande partie corrigé (volume 4).
 
@@ -558,7 +558,7 @@ Le message dit : « Rue des Acacias est tombée aux mains du gang ». Le busines
 ### 5.8 Limites et défauts connus
 
 - Corrigé le 25 décembre, vu en jeu : l'écran de préparation d'une défense annonçait trop peu d'ennemis. Il donne maintenant la vraie vague, par exemple 3 hommes aux Acacias et 8 à la Gare.
-- Une trêve ne protège que du gang qui l'a signée, et le jeu ne l'explique pas.
+- Une trêve ne protège que du gang qui l'a signée. Le téléphone le dit maintenant partout : « avec son gang seulement ». Vu en jeu.
 - Rien ne te défend tout seul : un homme laissé dans la rue ne suffit que s'il est encore en ville, debout et à portée.
 
 ---
@@ -651,7 +651,7 @@ En ville, tant que personne ne se bat dans sa rue, un guetteur te suit des yeux 
 - il s'est déjà battu contre toi et n'est pas redevenu calme ;
 - il est en train d'agresser quelqu'un et tu t'approches à moins de 9 mètres.
 
-Un ami appelé au téléphone qui ne fait que **traverser la rue en voiture** n'est plus regardé du tout. S'il s'arrête plus de 6 secondes, descend ou tire, il redevient une cible. Un ami qui vient à pied, lui, peut toujours s'y faire tirer dessus.
+Un ami appelé au téléphone qui ne fait que **traverser la rue en voiture** n'est plus regardé du tout, même arrêté dans un bouchon. S'il se gare plus de 6 secondes, descend, tire ou renverse un des leurs, il redevient une cible. Un ami qui vient à pied, lui, peut toujours s'y faire tirer dessus.
 
 ### 6.6 La sommation : « Dégage d'ici ! »
 
@@ -1017,6 +1017,7 @@ Les mesures du projet montrent que les prises du menu sont **beaucoup plus dures
 ### 10.7 Limites et défauts connus
 
 - L'écran de préparation d'une prise prévient maintenant : « Plus dur qu'en ville : ici, tout le gang t'attend dès le départ ». Les chances de réussite n'ont pas changé.
+- Celui du tout premier braquage de l'épicerie prévient aussi : « Plus dur qu'en ville : ici, le garde tire sans prévenir ». Vu en jeu.
 - Une rue de chef prise par le menu sans toucher au chef compte quand même comme un chef battu, et le quartier passe sous contrôle. Il faut toutefois le chasser de la zone.
 - L'écran de prise annonce les renforts « possibles », pas les pertes probables. Sa difficulté affichée est la même qu'en ville.
 
@@ -1120,7 +1121,7 @@ Après le coup, réussi ou non, l'épicier se méfie **2 minutes** : « L'épici
 
 ### 12.6 Défauts connus
 
-- Un joueur a été mis à terre en une dizaine de secondes lors de son tout premier coup, par le guetteur armé. **Corrigé le 25 décembre, vérifié par simulation.** Au tout premier braquage, le guetteur te crie de partir avant de tirer, même si tu es armé (chapitre 6). Tu as 5 secondes de plus avant un coup, 11 avant une balle. Dès le deuxième braquage, il tire normalement. **Attention :** si toi ou l'un des tiens tirez ou frappez les premiers, il n'y a plus de sommation.
+- Un joueur a été mis à terre en une dizaine de secondes lors de son tout premier coup, par le guetteur armé. **Corrigé le 25 décembre, vérifié par simulation.** Au tout premier braquage, le guetteur te crie de partir avant de tirer, même si tu es armé (chapitre 6). Tu as 5 secondes de plus avant un coup, 11 avant une balle. Dès le deuxième braquage, il tire normalement. Pendant ce temps, tes hommes se retiennent d'eux-mêmes et l'écran dit « Éloigne-toi, ou il frappe ». Vu en jeu avec deux hommes. **Attention :** si toi ou l'un des tiens, sur ton ordre, tirez ou frappez les premiers, il n'y a plus de sommation.
 - « Braquage » en ville et braquage du menu partagent le même délai de 2 minutes.
 
 ---
@@ -1137,7 +1138,7 @@ C'est le coup le mieux payé à la minute : trois caisses de 700 à 1 100 $, soi
 - Le premier peut passer 5 minutes après le début de ta première sortie, puis un toutes les **15 minutes**.
 - Il reste au plus **7 minutes** en ville.
 - Il entre par un bord de la carte, hors de ta vue, sur une voie de camions. Il n'y a jamais deux fourgons.
-- Il n'est pas annoncé. Tu le vois sur la carte seulement après être passé à moins de **60 mètres** de lui. Ensuite sa dernière position connue reste marquée.
+- Il n'est pas annoncé. Tu le vois sur la carte seulement après être passé à moins de **60 mètres** de lui. Ensuite sa dernière position connue reste marquée. Dans une maison, tu ne le repères pas : ni message, ni étiquette, ni repère.
 
 ### 13.3 Étape par étape
 
@@ -1461,7 +1462,7 @@ Si tu prends la rue pendant la guerre, la guerre s'arrête.
 
 ### 19.5 Ce qui change après
 
-La rue passe au vainqueur : emblème, couleur, type d'hommes (chapitre 4). Le nombre d'hommes, la difficulté affichée, l'argent et les récompenses restent les mêmes. Les guetteurs du vainqueur s'installent aussitôt. La garnison est de nouveau au complet.
+La rue passe au vainqueur : emblème, couleur, type d'hommes (chapitre 4). Le nombre d'hommes, l'argent et les récompenses restent les mêmes. **La difficulté affichée change** : c'est celle d'une rue du nouveau gang qui aligne à peu près autant d'hommes, hors rue de son chef. Exemple : la rue du Moulin prise par la Famille passe de 2 à 5. Le calcul des équipes à distance s'en sert aussi. Les guetteurs du vainqueur s'installent aussitôt. La garnison est de nouveau au complet.
 
 ### 19.6 Ce que tu vois
 
@@ -1469,12 +1470,12 @@ Un son grave et un message : « Guerre : Les Dockers contre la Famille, Boulevar
 
 ### 19.7 Conseil
 
-Guette une rue du Centre ou du Port passée aux petites frappes : c'est le moment de la prendre. Elle rapporte autant, avec des hommes bien plus faibles qui craquent à 69.
+Guette une rue du Centre ou du Port passée aux petites frappes : c'est le moment de la prendre. Elle rapporte autant, avec des hommes bien plus faibles qui craquent à 69. Sa difficulté affichée baisse avec eux.
 
 ### 19.8 Limites connues
 
 - Quand une rue a changé de gang, l'écran de préparation et le panneau donnent le bon nombre et le bon gang, mais pas le détail : ses hommes sont tirés au sort quand ils sortent.
-- La difficulté affichée de la rue ne change pas.
+- La difficulté affichée suit le nouveau gang depuis la passe de réparation. Vu en jeu, sur la carte et à la planque.
 
 ---
 
@@ -1697,7 +1698,7 @@ Il suit les voies dans leur sens. Un demi-tour compte comme 25 mètres. Si la po
 
 ### 23.5 Il se corrige
 
-Il se retrace au plus une fois par seconde, si tu t'écartes de plus de 9 mètres, si ta cible bouge de 3 mètres, si tu montes ou descends de voiture, ou si un obstacle coupe la route. À pied, il contourne voitures arrêtées, épaves et barrages, avec 24 mètres de détour au plus. S'il n'existe aucun autre chemin, il garde le trait.
+Il se retrace au plus une fois par seconde, si tu t'écartes de plus de 9 mètres, si ta cible bouge de 3 mètres, si tu montes ou descends de voiture, ou si un obstacle coupe la route. À pied, il contourne voitures arrêtées, épaves et barrages, avec 24 mètres de détour au plus, et passe par les coins de la carrosserie. S'il n'existe aucun autre chemin, il garde le trait.
 
 ### 23.6 Suivre quelqu'un
 
@@ -1713,7 +1714,7 @@ Personne n'est dehors : le trajet part de la planque. Il t'attend quand tu sors.
 
 - Il choisit le chemin le plus court, **pas le plus sûr**. Il traverse volontiers la zone d'un guetteur. Regarde les couleurs avant de le suivre.
 - Il ne sait pas où est la police.
-- Le contournement des voitures garées a été corrigé. Je l'ai lu dans le code, non vérifié à l'écran.
+- Le trait mordait encore le bord d'une voiture dans un trajet sur sept, de 26 centimètres au pire. Il ne le fait plus. Vérifié par simulation.
 
 ---
 
@@ -1771,8 +1772,7 @@ Rappel : la rue ou le lieu ne s'ouvre qu'au moment où tu **touches la récompen
 
 | Défaut | Effet |
 |---|---|
-| Chef debout | La prise se bloque à 19 s. La raison est dite par le jeu, mais la barre pleine trompe |
-| Rue qui a changé de gang | Le nombre et le gang affichés sont justes, la difficulté reste celle d'origine |
+| Chef debout | La prise se bloque à 19 s. La barre le dit : « [Nom du chef] tient encore la rue : mets-le à terre » |
 | Chef des petites frappes en fuite | La rue peut tomber sans qu'il soit battu, et tu perds son butin |
 
 **Corrigés le 25 décembre 2026**, vérifiés par simulation ou par lecture. Les écrans de préparation d'une prise et d'une défense ont aussi été vus en jeu :
@@ -1787,6 +1787,17 @@ Rappel : la rue ou le lieu ne s'ouvre qu'au moment où tu **touches la récompen
 | Renfort de nombre des Acacias caché | Annoncé, et compté dans « En face » |
 | « Tiens toutes les rues » pour contrôler un quartier | La rue du chef est nommée |
 | Prises du menu plus dures sans le dire | Un avertissement à la préparation |
+
+**Corrigés à la fin de décembre, pendant la passe de réparation** :
+
+| Ancien défaut | Maintenant | Comment on le sait |
+|---|---|---|
+| Difficulté d'origine sur une rue changée de gang | Celle du nouveau gang | Vu en jeu |
+| Renforts possibles absents de « En face » | Annoncés à la suite | Vu en jeu |
+| L'alarme de la bijouterie n'était pas dite | « Au premier bris, l'alarme sonne 26 secondes », puis l'heure de la police, vers 60 secondes | Vu en jeu |
+| Tes hommes tiraient et annulaient la sommation de l'épicerie | Ils se retiennent | Vu en jeu avec deux hommes |
+| « Fourgon blindé en vue » s'affichait dans une maison | Ni message, ni étiquette, ni repère à l'intérieur | Vu en jeu |
+| Escorte refusée vers une rue de gang ouverte | Acceptée, avec sa difficulté (volume 5) | Vu en jeu |
 
 ### 25.2 Autres corrections du 25 décembre
 

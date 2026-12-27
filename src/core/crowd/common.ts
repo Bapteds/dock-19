@@ -1,7 +1,7 @@
 /** Outils communs de la foule : équipe, notes d'un passant, contexte d'un pas. */
 import { CRIME, CROWD } from '../../data';
 import { isActive } from '../query';
-import type { CrowdState, EntityId, MissionState, SimContext, Unit, Vec2, Walker, WalkSpot } from '../types';
+import type { CrowdState, EntityId, MissionState, SimContext, Unit, Vec2, Vehicle, Walker, WalkSpot } from '../types';
 import type { Net } from './net';
 
 /**
@@ -32,6 +32,8 @@ export interface Crowd {
   booked: Uint8Array;
   /** Quelque chose a été ajouté au décor : barrages, voitures arrêtées. */
   cluttered: boolean;
+  /** Voitures garées, abandonnées ou rangées : la grille les arrondit, on se tient à leur carrosserie. */
+  cars: readonly Pick<Vehicle, 'model' | 'pos' | 'heading'>[];
   /** V4. Milieu des scènes de crime tenues par la police : personne ne passe le ruban. */
   taped: readonly Vec2[];
 }

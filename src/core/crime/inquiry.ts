@@ -7,8 +7,8 @@ import { canPay, hardness, legacyBonus, loseItem, payFrom } from '../economy';
 import { removeBody, whereIs } from '../npc';
 import { takeGoods } from '../player/bag';
 import { playerUnit } from '../player/move';
-import { hideoutsOf, tenantAllies } from '../property';
-import { distance, inRect, isActive, isAway, itemById, newId, noCost, ownerOf, plateOf, unitById, vehicleById } from '../query';
+import { tenantAllies } from '../property';
+import { distance, inRect, isActive, isAway, itemById, newId, noCost, ownerOf, plateOf, rectCenter, unitById, vehicleById } from '../query';
 import {
   GANG_IDS, INSPECTOR_TEMPERS, PLAYER_ID,
   type Body, type CaseActionId, type CaseFile, type Clue, type ClueKind, type Cost, type CrimeCommand, type EntityId, type GameState, type Inspector, type MapDef, type PropertyDef, type RejectReason,
@@ -243,12 +243,14 @@ export function close(ctx: SimContext, file: CaseFile, outcome: 'classe' | 'autr
 
 // --- Mandat, perquisition, arrestation ----------------------------------------------------
 
-/** Le bien au plus fort lien : celui du crime, puis le plus proche. null : aucun bien, donc aucune perquisition chez lui. */
-function targetOf(ctx: SimContext, file: CaseFile): string | null {
-  const own = ctx.map.properties.filter((p) => (ctx.state.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune');
-  const gap = (p: (typeof own)[number]) => (p.buildingId === file.buildingId ? -1 : distance(p.door, file.pos));
-  return own.sort((a, b) => gap(a) - gap(b))[0]?.id ?? null;
+/** Le lieu au plus fort lien : celui du crime, puis le plus proche, planque de départ comprise. null : cette planque. */
+function targetOf({ state, map }: SimContext, file: CaseFile): string | null {
+  const own = map.properties.filter((p) => (state.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune')
+    .map((p) => ({ id: p.id, gap: p.buildingId === file.buildingId ? -1 : distance(p.door, file.pos) })).sort((a, b) => a.gap - b.gap)[0];
+  return own && own.gap < distance(rectCenter(map.hideout.entrance), file.pos) ? own.id : null;
 }
+/** Où ils vont fouiller, pour les phrases du téléphone. */
+export const searchPlace = (map: MapDef, { warrant: w }: CaseFile): string => map.properties.find((p) => p.id === w?.propertyId)?.name ?? 'la planque';
 function warrant(ctx: SimContext, file: CaseFile): void {
   const at = ctx.state.time.now + range(ctx, Q.searchDelay), propertyId = targetOf(ctx, file);
   file.status = 'mandat';
@@ -280,7 +282,8 @@ function stepWarrant(ctx: SimContext, file: CaseFile): void {
   if (memo.arretA === undefined) {
     if (!searchDone(ctx, file, def?.door ?? null)) return;
     // Ce qu'il reste à trouver ici : l'arme, des vêtements tachés, un corps, des objets volés. Ce qui est rangé ailleurs n'est pas trouvé.
-    const base = def === null || hideoutsOf(state).includes(def.id), here = isAt(state, map, def, base), arms = armsAt(state, base, here);
+    // La réserve est à la planque de départ, nulle part ailleurs.
+    const base = def === null, here = isAt(state, map, def), arms = armsAt(state, base, here);
     const taken: string[] = [];
     const seize = (clue: Clue | null | undefined, what: string) => {
       if (clue === undefined) return;
@@ -321,10 +324,10 @@ function stepWarrant(ctx: SimContext, file: CaseFile): void {
   stepArrest(ctx, file);
 }
 /** Le joueur est-il dans le lieu fouillé ? Hors de toute sortie, il est à la planque. */
-function isAt(state: GameState, map: MapDef, def: PropertyDef | null, base: boolean): boolean {
+function isAt(state: GameState, map: MapDef, def: PropertyDef | null): boolean {
   const u = playerUnit(state);
-  if (!state.mission || !u) return base && state.player.status.kind === 'libre';
-  return def !== null && isWithin(map, def, u.pos);
+  if (!state.mission || !u) return def === null && state.player.status.kind === 'libre';
+  return def ? isWithin(map, def, u.pos) : inRect(u.pos, map.hideout.interior);
 }
 /** Entre les murs de ce bien. La rue devant la porte n'en fait pas partie. */
 const isWithin = (map: MapDef, def: PropertyDef, pos: Vec2): boolean => map.buildings.some((b) => b.id === def.buildingId && inRect(pos, b.rect));

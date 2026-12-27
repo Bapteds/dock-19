@@ -173,6 +173,8 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
   let last = performance.now();
   // `performance.now()` peut s'arrêter pendant la veille : l'absence se mesure à l'horloge.
   let lastWall = Date.now();
+  /** Fin de sortie ou départ de ville à écrire dès que le pas suivant est passé. */
+  let due: { sim: Sim; tick: number } | null = null;
   const loop = (now: number) => {
     // Jamais négative : une horloge qui recule rendait `alpha` négatif, et la place du personnage invalide.
     const realDt = now > last ? Math.min((now - last) / 1000, 0.25) : 0;
@@ -186,8 +188,16 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
       const events = sim.update(realDt);
       view.control = controlOf(sim.state);
       frame = { state: sim.state, map, alpha: sim.alpha, realDt, events, view, settings };
-      // Changer de ville efface l'ancienne : écrit tout de suite, comme une fin de sortie.
-      if (events.some((e) => e.type === 'mission_ended' || e.type === 'city_left')) void autosave.flush();
+      // Changer de ville efface l'ancienne : écrit aussitôt, comme une fin de sortie. Mais un pas plus tard : la rancune d'un témoin ou la
+      // réputation se règlent au pas d'après, et une sauvegarde ne garde pas les événements. Arrêté là (bilan, poste), on écrit aussi tout de suite.
+      const { state } = sim;
+      if (events.some((e) => e.type === 'mission_ended' || e.type === 'city_left')) {
+        due = { sim, tick: state.time.tick };
+        if (state.time.paused || state.phase === 'bilan' || state.player.status.kind === 'arrete') void autosave.flush();
+      } else if (due && (due.sim !== sim || state.time.tick !== due.tick)) {
+        if (due.sim === sim) void autosave.flush();
+        due = null;
+      }
     }
     faulty = false;
     guard('rendu', () => {

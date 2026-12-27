@@ -6,7 +6,7 @@
  */
 import { CONTRACTS, CRIME, PHONE, VEHICLES } from '../../data';
 import { applyRemoteCommand, checkRemoteCommand, forecast } from '../combat';
-import { addClue, applyCrimeCommand, checkCrimeCommand } from '../crime';
+import { addClue, applyCrimeCommand, checkCrimeCommand, searchPlace } from '../crime';
 import { applyContractCommand, checkContractCommand } from '../contracts';
 import { fencePrice, payFrom, priceReason, sellableGoods } from '../economy';
 import { personGone, personOf, presentAt } from '../npc';
@@ -241,7 +241,7 @@ const KINDS: Record<IncidentId, Kind> = {
     answers: ['prevenir', 'non'],
     find: (state) => {
       const c = known(state, (x) => x.kind === 'avocat'), file = c && state.crime.cases.find((f) => f.warrant && !f.warrant.done && f.warrant.at > state.time.now && f.memo.avocatTel !== true);
-      return file ? { ref: c!.ref, memo: { caseId: file.id }, params: { temps: spanOf(file.warrant!.at - state.time.now), rue: streetName(file.streetId) } } : null;
+      return file ? { ref: c!.ref, memo: { caseId: file.id }, params: { temps: spanOf(file.warrant!.at - state.time.now), rue: streetName(file.streetId), lieu: searchPlace(getMap(), file) } } : null;
     },
     // Il connaît maintenant l'affaire et l'heure : elles entrent dans l'agenda.
     accept: (ctx, i) => { const f = ctx.state.crime.cases.find((c) => c.id === i.memo.caseId); if (f) { f.known = true; ctx.state.phone.memo[`mandat:${f.id}`] = true; } return 'reussite'; },

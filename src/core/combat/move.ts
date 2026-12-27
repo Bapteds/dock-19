@@ -204,6 +204,7 @@ export function followPath(ctx: SimContext, u: Unit, gait: Gait, face: boolean):
   if (!face) turnTo(u, headingTo(u.pos, u.path[0]), ctx.dt);
   const startX = u.pos.x;
   const startZ = u.pos.z;
+  const aim = u.path[0], gap = distance(u.pos, aim);
   while (left > 0 && u.path.length) {
     const p = u.path[0];
     const dx = p.x - u.pos.x;
@@ -219,12 +220,16 @@ export function followPath(ctx: SimContext, u: Unit, gait: Gait, face: boolean):
       left = 0;
     }
   }
-  const moved = Math.hypot(u.pos.x - startX, u.pos.z - startZ);
+  const moved = Math.hypot(u.pos.x - startX, u.pos.z - startZ), least = speedOf(u, gait) * ctx.dt * 0.25;
   memo.moving = moved > 0;
-  if (u.path.length && moved < speedOf(u, gait) * ctx.dt * 0.25) {
+  // Il court, mais une voiture le repousse d'autant après chaque pas : tant qu'il ne se rapproche plus du même point, il est bloqué aussi.
+  const held = memo.nearX === aim.x && memo.nearZ === aim.z && gap > memo.near! - least;
+  if (!held) { memo.nearX = aim.x; memo.nearZ = aim.z; memo.near = gap; }
+  if (u.path.length && (moved < least || held)) {
     // Un barrage est apparu, ou un mur accroche : nouveau chemin.
     if (++memo.stuck >= STUCK_STEPS) {
       memo.stuck = 0;
+      delete memo.nearX;
       const path = findPath(ctx.state, ctx.map, u.pos, u.path[u.path.length - 1]);
       if (path) u.path = path;
       else failOrder(ctx, u, 'introuvable');

@@ -367,3 +367,11 @@ Baptiste a listé 18 sujets « à ne pas réparer » (partie D de sa liste). Sep
 - La saisie d'argent arrive à qui dépasse longtemps la limite de blanchiment.
 
 À remettre comme Baptiste l'a écrit pendant les réparations : le grand sac n'a aucun effet, on retire la phrase (C3) ; une escorte accepte les rues de gang avec leur difficulté, seules les rues verrouillées sont exclues (B16).
+
+## Travail sans validation (27 décembre 2026)
+
+Baptiste a demandé d'aller jusqu'au bout des réparations, de la grande ville et d'« Une vraie vie » sans attendre ses essais ni son accord. Les choix faits à sa place sont dans `docs/SUITE.md`. Aucun déploiement sans sa demande.
+
+- **Réserve (A10)** : elle est à la planque de départ. La police fouille le lieu du joueur le plus proche du crime.
+- **Voiture de police (B31)** : elle peut encore renverser le joueur qui vient de tirer.
+- **Grande ville** : aucun message supprimé, aucun bâtiment rétréci, aucun habitant actuel ne perd un proche, un travail ou une adresse.

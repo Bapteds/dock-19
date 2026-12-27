@@ -38,6 +38,8 @@ export interface UnitMemo {
   seenAt: number;
   repathAt: number;
   stuck: number;
+  /** Prochain point de son chemin, et au plus près où il en est arrivé. Absent : il n'a pas encore marché. */
+  nearX?: number; nearZ?: number; near?: number;
   /** Fin du tir de suppression ; 0 = pas commencé. */
   suppressEnd: number;
   /** Destination demandée, avant répartition. */

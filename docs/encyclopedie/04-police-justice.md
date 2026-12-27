@@ -924,12 +924,14 @@ Rater avec un témoin qui n'avait rien dit met ton nom au dossier : c'est le pri
 | Faire accuser un rival | 600 $ | 50 % | −40 | +25 et ton nom |
 | Corrompre l'inspecteur | 1 200 $ | 20 ou 75 %, refusé par un acharné | −50, et 15 min de paix | +35 |
 
+Quand l'enquête est encore basse, une baisse ne peut pas la faire passer sous zéro. Pour accuser un rival ou corrompre, le reste est retenu sur les prochains indices, et la fiche le dit : « −11 tout de suite, le reste (−7) sur les prochains indices ».
+
 Ces chiffres valent pour une affaire sérieuse. **La fiche affiche l'effet vrai sur ce dossier-là** : sur un petit délit seul, payer le témoin enlève 16 points et non 35, et un échec en ajoute 5 au lieu de 12.
 
 ### Ce qu'il faut savoir sur chacune
 - **Intimider ou payer ?** Payer rate une fois sur quatre au lieu de deux sur cinq, et coûte deux fois moins de points en cas d'échec. Pour un meurtre, 400 $ est un bon prix.
-- **Se débarrasser de l'arme.** Range-la d'abord : tu ne peux pas la tenir en main. C'est l'action la plus sûre du jeu. **Réussie, tu perds l'arme pour de bon** : la fiche le dit avant. Si l'arme avait déjà servi ailleurs, il reste 12 points.
-- **Repeindre la voiture.** Réussie, l'action retire l'indice, change la couleur de la voiture, et la police ne la recherche plus. Il faut l'avoir encore : abandonnée puis disparue, ou détruite, elle ne se repeint plus.
+- **Se débarrasser de l'arme.** Range-la d'abord : tu ne peux pas la tenir en main. C'est l'action la plus sûre du jeu. **Tu perds l'arme pour de bon, même si on te voit la jeter** : une fenêtre « Jeter l'arme ? » te le demande avant. Si l'arme avait déjà servi ailleurs, il reste 12 points.
+- **Repeindre la voiture.** Payée, la peinture est faite : la voiture change de couleur et la police ne la recherche plus, même si l'action rate. Réussie, elle retire aussi l'indice. Il faut l'avoir encore : abandonnée puis disparue, ou détruite, elle ne se repeint plus.
 - **Faire accuser un rival.** Une fois par dossier. Sans ton nom au dossier, la réussite peut faire condamner le rival à ta place. Une chance sur deux seulement.
 - **Corrompre l'inspecteur.** Une fois par dossier, et seulement si ton nom y est déjà. Son caractère est écrit dans la fiche. Un acharné refuse toujours, et le bouton est bloqué.
 
@@ -950,8 +952,8 @@ Chances de réussir les deux : 67 %. Prix : 400 $.
 |---|---|---|
 | Intimider | Le témoin ne dira plus rien | Le témoin a tout répété à la police |
 | Payer | Le témoin a pris l'argent | Le témoin a refusé l'argent |
-| Arme | L'arme a disparu | On t'a vu avec l'arme |
-| Repeindre | La voiture ne se reconnaît plus | La peinture n'a trompé personne |
+| Arme | L'arme a disparu | On t'a vu avec l'arme. Elle disparaît quand même |
+| Repeindre | La voiture ne se reconnaît plus | La peinture n'a trompé personne. L'indice reste, la voiture n'est plus recherchée |
 | Accuser | La police regarde ailleurs | Ta fausse piste s'est retournée contre toi |
 | Corrompre | L'inspecteur a pris l'enveloppe | L'inspecteur a refusé l'enveloppe |
 
@@ -966,23 +968,27 @@ Chances de réussir les deux : 67 %. Prix : 400 $.
 
 | Étape | Quand | Ce qui se passe |
 |---|---|---|
-| Mandat signé | 100 % et ton nom | Une annonce te prévient. Les actions restent possibles |
-| Perquisition | 1 min 30 à 3 min après | Des agents fouillent un de tes biens, 18 à 26 s |
+| Mandat signé | 100 % et ton nom | Une annonce te prévient et dit l'adresse. Les actions restent possibles |
+| Perquisition | 1 min 30 à 3 min après | La police fouille ton lieu le plus proche du crime. Dans un bien, 18 à 26 s |
 | Recherche de ta personne | 1 à 2 min après la fouille | Deux agents viennent te prendre en ville |
 | Nouvel essai | Toutes les 3 à 5 min | Une seule équipe à la fois, même avec trois mandats |
 
 La fouille peut être repoussée de 15 secondes, 12 fois au plus, si trop de véhicules de secours sont sur place.
 
-**Quel bien ?** Celui du crime s'il est à toi, sinon le plus proche du crime. Si tu n'as aucun bien, c'est la planque, sans agents visibles.
+**Quel lieu ?** Celui du crime s'il est à toi. Sinon le plus proche du crime, **planque de départ comprise**. Avoir un bien ne protège donc plus la planque : tout dépend de l'endroit du crime. À la planque, la fouille est immédiate et tu ne vois pas d'agents. Dans un bien, ils viennent en voiture.
+
+**Où le lire ?** La fiche du dossier donne l'adresse et le temps : « Perquisition : La planque, dans 1:52. Vide les lieux ». Avant le mandat, elle prévient déjà : « À 100 %, le juge signe un mandat contre toi : la police fouille ton lieu le plus proche du crime ». L'avocat et l'agenda du téléphone donnent la même adresse.
+
+**Exemple vu en jeu.** Tu possèdes le Hangar de l'Est. Crime près de la planque : elle est fouillée, et le pistolet du crime rangé dans la réserve est saisi. Crime près du hangar : c'est lui qu'on fouille.
 
 ### Ce que la police trouve
 La police ne trouve que **ce qui est dans le lieu fouillé** :
-- L'arme du crime, si elle est là. La réserve et les hommes au repos sont à la planque, ou dans un bien qui te sert de planque. Ce que tu portes n'est trouvé que si tu y es (à moins de 20 m de la porte).
-- Tes vêtements, si tu es encore taché et que tu y es.
-- Le corps, s'il est à moins de 20 m du bien fouillé. Il ajoute l'indice « corps » s'il manquait.
-- Pour un cambriolage : les objets volés de la réserve si c'est la planque, et ceux de ton sac si tu es là. Ils sont confisqués.
+- L'arme du crime, si elle est là. **La réserve et les hommes au repos sont à la planque de départ**, jamais dans un bien, même aménagé en planque. Ce que tu portes n'est trouvé que si tu es à l'intérieur du lieu fouillé. Dans la rue, devant la porte, tu gardes tout.
+- Tes vêtements, si tu es encore taché et que tu es à l'intérieur.
+- Le corps, s'il est entre les murs du bien, ou dans le coffre d'une voiture rangée là. Il ajoute l'indice « corps » s'il manquait.
+- Pour un cambriolage : les objets volés de la réserve si c'est la planque, et ceux de ton sac si tu es à l'intérieur. Ils sont confisqués.
 
-Fouiller un appartement que tu loues à quelqu'un ne donne donc rien.
+Fouiller un de tes biens ne donne donc rien, sauf si tu y es ou si le corps y est.
 
 Une arme trouvée est reliée à toi **dans toutes tes affaires**, pas seulement dans celle-ci. Preuve d'une affaire ouverte, **elle est gardée par la police** : tu ne l'as plus.
 
@@ -990,7 +996,7 @@ Une arme trouvée est reliée à toi **dans toutes tes affaires**, pas seulement
 Elle n'a lieu qu'en ville, à pied ou en voiture, quand tu n'es ni en mission ni chez quelqu'un. Les deux agents connaissent ta position au départ. Ta jauge de recherche ne bouge pas. Si tu es armé, tu as 8 secondes pour ranger l'arme ou te rendre.
 
 ### Conseils
-- Entre le mandat et la fouille, tu as au moins 1 min 30. Débarrasse-toi de l'arme et change de tenue.
+- Entre le mandat et la fouille, tu as au moins 1 min 30. Débarrasse-toi de l'arme et change de tenue. Si l'adresse est la planque, emporte l'arme sur toi et sors : elle ne sera pas trouvée.
 - Tu peux encore faire baisser le dossier. Mais **un mandat signé ne s'annule pas** : cela sert seulement à alléger le procès.
 - Rester à la planque repousse l'arrestation, sans fin. Le dossier, lui, ne disparaît pas.
 
@@ -1105,13 +1111,18 @@ Le risque final est (base + 8 % par genre) × l'avocat, 90 % au plus. Il est aff
 
 | Accusation finale | Verdict | Conséquence |
 |---|---|---|
-| Moins de 25 | Relaxe | Libre, avec les frais de l'arrestation |
-| 25 à 64 | Amende | 25 $ par point. Saisie et amende ensemble : 20 % de ta fortune au plus |
-| 65 et plus | Prison | 5 min + 6 s par point |
+| Moins de 25 | Relaxe | L'affaire est effacée. Il reste ton arrestation : avocat ou courte peine |
+| 25 à 64 | Amende | 25 $ par point. Saisie et amende ensemble : 20 % de ta fortune au plus. Jamais moins que l'avocat d'une arrestation simple |
+| 65 et plus | Prison | 5 min + 6 s par point. Jamais moins que la peine d'une arrestation simple |
 
-**Si la saisie dépasse déjà 20 % de ta fortune**, l'amende est nulle : l'écran dit « l'argent saisi sur toi suffit ». Exemple : 5 000 $ sales sur toi, 7 000 $ ailleurs. Le plafond est 2 400 $, tu as déjà perdu 5 000 $, tu ne paies rien de plus.
+**Un dossier n'est jamais une bonne affaire.** L'arrestation simple est le minimum dans tous les cas. Son avocat coûte 60 $ + 1 $ par point de jauge, en argent propre.
 
-**Les frais.** Une relaxe coûte ce qu'aurait coûté l'avocat d'une arrestation sans dossier (60 $ + 1 $ par point de jauge), moins ce que tu as payé pour ton avocat au procès. Avoir un dossier n'est donc jamais une bonne affaire.
+- **Relaxé**, tu ne sors pas aussitôt : le bouton dit « Régler l'arrestation », puis tu choisis l'avocat ou la courte peine, comme sans dossier.
+- **Condamné à une amende**, tu paies au moins le prix de cet avocat, en argent propre. Exemple : 5 000 $ sales sur toi, 7 000 $ ailleurs. Le plafond est 2 400 $, la saisie t'a déjà pris 5 000 $ : il ne reste que ce minimum, 65 $ avec une jauge à 5.
+- **Sans assez d'argent propre pour ce minimum**, l'amende devient une courte peine, celle d'une arrestation simple.
+- **En prison**, ta peine n'est jamais plus courte que celle d'une arrestation simple. Cela compte surtout pour un évadé repris.
+
+Vérifié par simulation : 1 056 arrestations, avec de petits et de gros dossiers, riche, pauvre ou évadé. Aucune n'était plus douce qu'une arrestation sans dossier.
 
 La peine d'un procès va donc de **11 min 30** (65 points) à **15 min** (100 points).
 
@@ -1158,8 +1169,8 @@ Sous 45 points, pas de procès : l'arrestation simple s'applique et ferme le dos
 | Vol de voiture à 27 % | 7 | Arrestation simple, dossier fermé |
 | Cambriolage au plafond, 55 % | 28 | Arrestation simple, dossier fermé |
 | Agression à 60 % | 36 | Arrestation simple, dossier fermé |
-| Agression à 80 % | 48 | Procès, relaxe à 20, frais |
-| Meurtre à 35 % | 35 | Procès, relaxe à 7, frais |
+| Agression à 80 % | 48 | Procès, relaxe à 20, puis arrestation simple |
+| Meurtre à 35 % | 35 | Procès, relaxe à 7, puis arrestation simple |
 | Braquage à 80 % | 56 | Procès, amende à 28 |
 
 ### Conseils
@@ -1457,10 +1468,22 @@ Une ligne avec la peine restante, le respect et le plan d'évasion en %. O ouvre
 ## 23. Limites et défauts connus
 
 1. **L'indice caméra n'existe pas en jeu.** Sa force est prévue, il pèse au procès, mais rien ne le crée.
-2. **Deux crimes au même endroit.** Les agents déjà sur place ne s'occupent pas du second.
-3. **Pas de descente sur la planque.** Elle n'est pas dans le jeu. Le mandat vise tes biens, et la fouille de la planque ne se voit pas.
-4. **Un bien protège la planque.** Dès que tu possèdes un bien, le mandat vise un bien, jamais la planque : ta réserve n'y risque rien.
+2. **La fouille de la planque ne se voit pas.** Aucun agent n'y entre à l'écran : seul le dossier et l'annonce le disent.
+3. **La réserve ne suit pas tes biens.** Elle reste à la planque de départ, même si tu en aménages une autre.
+4. **Une voiture de police peut te renverser si tu as tiré dans les 10 dernières secondes.** C'est une règle du jeu, gardée pour l'instant. Immobile ou mains en l'air, tu ne risques rien.
 5. **Pas de bâtiment dehors** pour le commissariat, le tribunal et la prison : ce sont des lieux où l'on arrive directement.
+
+**Corrigés pendant la passe de réparation, fin décembre 2026.**
+
+| Ancien défaut | Maintenant | Comment on le sait |
+|---|---|---|
+| Un bien protégeait la planque des perquisitions | Le lieu le plus proche du crime, planque comprise | Vu en jeu |
+| Une arme ou un corps dans la rue, devant le bien, étaient trouvés | Seulement à l'intérieur | Vu en jeu |
+| Un procès pouvait coûter moins qu'une arrestation simple | Jamais | Vu en jeu et simulation |
+| Une arme jetée sous les yeux d'un témoin restait à toi | Elle disparaît, après confirmation | Confirmation vue en jeu, raté en simulation |
+| 180 $ perdus si la peinture ratait | La voiture est quand même repeinte | Vu en jeu |
+| Deux crimes au même endroit : le second était oublié | « Les agents déjà sur place prennent aussi cette affaire » | Simulation |
+| Un même témoin pouvait compter deux fois | Une seule fois, gérant et épicier compris | Simulation |
 
 **Corrigés le 25 décembre 2026.** Vus en jeu : la voiture de police qui renversait un joueur immobile, le témoin visible trop tard, le procès qui protégeait l'argent sale en poche. Vérifiés par simulation : les vols de voiture qui montaient trop haut dans les enquêtes, le passant compté deux fois comme témoin d'un vol, la perquisition qui voyait partout, l'arme jetée ou saisie qui restait en réserve, la voiture qui n'était pas repeinte, les chiffres trop hauts des petits délits, l'acharné qu'on pouvait payer pour rien, le petit dossier qui rendait l'arrestation gratuite.
 

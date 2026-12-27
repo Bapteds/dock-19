@@ -171,7 +171,7 @@ Les 30 derniers, avec le résultat : Appel, Refusé, Manqué, Sans réponse, re�
 ### Équipe
 - **Dehors** : tes équipes en mission à distance, le temps restant, et **Rappeler** pendant l'aller ou l'action.
 - **Tes hommes** : où ils sont et leur loyauté. Touche un ou plusieurs hommes libres, puis **Envoyer sur une rue**.
-- **Quelle rue ?** : les rues ouvertes, la plus favorable d'abord, avec les chances. L'ordre dépend de la rue : attaquer si un gang la tient, défendre si un assaut sur ta rue est annoncé, surveiller sinon. Toujours en prudent. **Changer d'hommes** revient en arrière.
+- **Quelle rue ?** : les rues ouvertes, la plus favorable d'abord, avec les chances. Les rues verrouillées sont montrées aussi, avec le jalon qui les ouvre, comme sur la carte. L'ordre dépend de la rue : attaquer si un gang la tient, défendre si un assaut sur ta rue est annoncé, surveiller sinon. Toujours en prudent. **Changer d'hommes** revient en arrière.
 
 Pour choisir une autre prudence, passe par la planque (volume 5).
 
@@ -185,7 +185,7 @@ Pour choisir une autre prudence, passe par la planque (volume 5).
 Rien ne se vire ni ne s'emprunte d'ici.
 
 ### Photo
-**Devant toi** liste ce que tu peux prendre, avec le bouton **Prendre** : six sujets au plus, du plus proche au plus loin, puis six objets volés au plus.
+**Devant toi** liste ce que tu peux prendre, avec le bouton **Prendre** : six sujets au plus, du plus proche au plus loin, puis six objets volés au plus. Ce qui est déjà dans ta galerie n'est plus proposé, sauf si tu effaces la photo.
 
 | Sujet | Distance | À quoi ça sert |
 |---|---|---|
@@ -229,7 +229,7 @@ Aucune arme et aucun papier ne s'achètent ici. Les règles des rendez-vous sont
 | Maquiller | 150 $ |
 | Repeindre | 180 $ |
 
-Exemple : une berline a 260 points. À moitié détruite, il lui en manque 130, soit 78 $. Repeindre ici passe à la couleur suivante parmi huit : tu ne la choisis pas.
+Exemple : une berline a 260 points. À moitié détruite, il lui en manque 130, soit 78 $. Repeindre te demande la couleur : sept choix, toutes sauf celle que la voiture a déjà.
 
 À la planque, « Me l'amener » est remplacé par « Tu es à côté : prends-la en sortant ».
 
@@ -248,7 +248,7 @@ La même carte que partout ailleurs, à quatre échelles : 70, 130, 240 et 420 m
 Les offres et les contrats en cours, avec le temps restant et la somme. **Accepter**, **Refuser**, puis **Y aller** ou **Aller rendre compte**. Une offre refusée ou passée disparaît. Une offre lue s'efface d'ici dès que tu quittes la page : elle t'attend dans **Affaires**, touche O, jusqu'à sa date limite. Le détail des contrats est au volume 6.
 
 ### Agenda
-Ce qui tombe dans les deux prochains jours de jeu (48 minutes) : loyers, enveloppes des commerces, rendez-vous, fins de contrat, paie des hommes, et la perquisition si ton avocat t'a prévenu. Un bouton t'y conduit quand il y a un lieu.
+Ce qui tombe dans les deux prochains jours de jeu (48 minutes) : loyers, enveloppes des commerces, rendez-vous, fins de contrat, paie des hommes, et la perquisition, avec son adresse, si ton avocat t'a prévenu. Un bouton t'y conduit quand il y a un lieu.
 
 ### Radio de police
 Les patrouilles et les appels des 3 dernières minutes, 5 lignes au plus. Tout est vrai, avec 20 secondes de retard, et jamais plus précis qu'une rue. Elle ne capte qu'en ville. Tu la gardes quand tu changes de téléphone.
@@ -293,6 +293,8 @@ Il tient 60 contacts. Plein, il oublie le plus ancien de ceux qui sont morts, pa
 | Un habitant | Dans la rue, ou chez lui s'il est calme | 2,5 m |
 
 Il faut être à pied. Les trois métiers se demandent à toute heure : la personne n'est pas visible, c'est le lieu qui compte.
+
+**Un habitant ne le donne que s'il a quelque chose à t'apprendre** : une rumeur que tu ne lis pas encore dans Actus. Sinon la touche n'apparaît pas. Elle passe aussi après tout le reste : une caisse, un comptoir, une porte ou une voiture à portée prennent E, et le numéro reste sous T.
 
 **Un habitant refuse, et la touche n'apparaît pas**, si tu portes la cagoule, si ton arme est levée, si tu es taché, si tu es recherché au niveau 2 ou plus, s'il fuit, dort ou a peur, s'il t'en veut, ou si le quartier entier t'est hostile. Sinon, il compte : son opinion de toi, de −100 à 100, plus jusqu'à 30 points selon l'humeur du quartier. Il faut atteindre :
 
@@ -380,9 +382,10 @@ Il n'y a qu'un appel à la fois. Tu vois 2 à 4 choix, seulement ceux qui sont p
 | Il dort, ou c'est fermé | Habitant endormi, ami de 4 h à 8 h, comptoir fermé |
 | Il est occupé | Habitant au travail, qui fuit, se cache ou se méfie ; mort que personne n'a trouvé |
 | En mission | Homme envoyé à distance |
-| Blessé | Homme gravement blessé ou à terre, habitant à l'hôpital |
+| Blessé | Homme gravement blessé ou à terre, habitant à l'hôpital, ami qui se remet de ses coups |
+| Il se cache | Ami que tu as laissé face à ses créanciers : « Il se cache. Ses créanciers sont passés. » |
 | En prison | Habitant |
-| Fâché | Voir plus haut ; aussi un ami qui se remet d'une blessure |
+| Fâché | Voir plus haut |
 | Ce numéro ne répondra plus | Mort connu, ou parti |
 
 Au travail, un habitant a des moments creux, tirés une fois par heure de jeu : il décroche dans 30 % des heures au bureau, 45 % en boutique, 20 % la nuit. Un commerçant sous protection et un locataire répondent à toute heure.
@@ -441,7 +444,7 @@ Ces messages sont utiles : « L'enveloppe est sous le comptoir », « Quand pass
 
 ## 8. Ce qu'on peut demander à chacun
 
-Un choix impossible n'est pas affiché. Quatre choix au plus : les premiers de chaque liste cachent les suivants. Seul un ami a plusieurs pages, avec « Autre chose » (chapitre 13).
+Un choix impossible n'est pas affiché. Quatre choix au plus à la fois. Dès qu'il y en a davantage, « Autre chose » montre les suivants, puis revient au début. C'est vrai pour tout le monde.
 
 ### Un homme du clan
 **Tu es en ville, il est à la planque :**
@@ -455,7 +458,7 @@ Un choix impossible n'est pas affiché. Quatre choix au plus : les premiers de c
 
 En danger, « Couvre-moi, vite » passe en tête et « Ça va, toi ? » disparaît.
 
-La rue est choisie pour toi : d'abord une rue à toi dont l'assaut est annoncé, puis une rue à attaquer où ses chances sont d'au moins 30 % (la tienne d'abord), sinon une rue à surveiller. Le pourcentage affiché est exactement celui qui sera tiré. Avec les quatre premiers choix possibles, « Ça va, toi ? » n'apparaît pas : appelle depuis la planque pour l'avoir.
+La rue est choisie pour toi : d'abord une rue à toi dont l'assaut est annoncé, puis une rue à attaquer où ses chances sont d'au moins 30 % (la tienne d'abord), sinon une rue à surveiller. Le pourcentage affiché est exactement celui qui sera tiré. Avec plus de quatre choix, « Ça va, toi ? » est derrière « Autre chose ».
 
 **Tu es à la planque :** une rue, « Ça va, toi ? », « Tiens-toi prêt » (une réplique seulement).
 
@@ -500,7 +503,7 @@ Deux voitures du moment avec leur prix, « je la prends » : elle arrive dans to
 **En ville**, il rend toute la vie. Le blessé doit être debout, à pied, à moins de 15 m de toi, hors combat. Il ne relève jamais quelqu'un qui est à terre. **À la planque**, il divise par deux la convalescence qui reste, une seule fois par blessure, et seulement s'il en reste plus de la moitié. Pour toi à la planque, il est inutile. Exemple : un homme en convalescence pour 20 minutes, soigné tout de suite, revient dans 10.
 
 ### Le mécanicien
-« Répare » ta voiture la plus abîmée, « Maquille » ou « Repeins » une volée jamais maquillée, « Mes voitures, ça va ? ». Prix au chapitre 3. Il travaille au garage, en 45 à 90 secondes, sans que tu y sois. Maquiller ou repeindre fait que la police ne reconnaît plus la voiture.
+« Répare » ta voiture la plus abîmée, « Maquille » ou « Repeins » une volée jamais maquillée, « Mes voitures, ça va ? ». Pour repeindre, il demande « De quelle couleur ? ». Prix au chapitre 3. Il travaille au garage, en 45 à 90 secondes, sans que tu y sois. Maquiller ou repeindre fait que la police ne reconnaît plus la voiture.
 
 ### L'informateur
 | Choix | Prix |
@@ -555,7 +558,7 @@ Il sort devant la planque, ou devant le relais ou le bien à toi près duquel to
 - **En voiture**, il conduit par les vraies rues. Le jeu estime son arrivée à 9 mètres par seconde. Exemple : 180 mètres de route, environ 20 secondes.
 - Il te suit si tu bouges : son but est toujours l'endroit où tu es.
 
-Tu lis le temps restant, arrondi à 5 secondes et jamais sous 5, dans les avis et à côté de lui sur la carte.
+Tu lis le temps restant, arrondi à 5 secondes et jamais sous 5, dans les avis et à côté de lui sur la carte. Il suit son allure des 8 dernières secondes : dès qu'il ralentit, le temps annoncé monte. En simulation, il ne reste jamais figé plus de 4 secondes.
 
 ### Étape 3 : les retards
 Arrêté 8 secondes, il est en retard et tu sais pourquoi. Sous le feu, tu le sais après 2 secondes.
@@ -614,7 +617,7 @@ Ils entrent en ville là où ni toi ni tes hommes ne regardez, à 130 m à pied 
 | Un receleur, un livreur, le médecin | 3 minutes |
 
 **L'ami à tes côtés.** Il te suit à 5 m et court si tu prends de l'avance. Il ne monte pas en voiture avec toi.
-- « Rejoins-moi » : il t'accompagne sans attaquer personne.
+- « Rejoins-moi » : il arrive mains nues et t'accompagne. Il ne sort son pistolet que pour tirer sur un gang qui se bat près de vous, puis le range. Vu en jeu.
 - « Couvre-moi, vite » : il vient avec un pistolet et tire sur les hommes de gang qui se battent près de lui. Il le range en partant.
 - Son temps fini, il te dit au revoir et s'en va. Pour le renvoyer plus tôt, rappelle-le et choisis « Laisse tomber, rentre ».
 
@@ -629,7 +632,7 @@ Tant qu'il est là, il prend une des trois places de venue.
 ### S'il lui arrive malheur
 À terre, un ami t'écrit et ne répond plus pendant 24 minutes. Mort, c'est définitif : son histoire et ses services sont perdus.
 
-**Attention aux rues des gangs.** Un visiteur choisit le chemin le plus court et peut traverser une rue ennemie. En voiture, le gang ne le regarde plus tant qu'il ne fait que passer. À pied, ou arrêté plus de 6 secondes, il peut se faire tirer dessus (volume 2). Appelle donc tes amis loin des rues tenues par un gang.
+**Attention aux rues des gangs.** Un visiteur choisit le chemin le plus court et peut traverser une rue ennemie. En voiture, le gang ne le regarde plus tant qu'il est en route, même arrêté dans un bouchon. À pied, garé depuis plus de 6 secondes, ou s'il renverse un homme du gang, il peut se faire tirer dessus (volume 2). Appelle donc tes amis loin des rues tenues par un gang.
 
 ---
 
@@ -713,7 +716,7 @@ Il faut son numéro (chapitre 14, événement 4), puis l'appeler.
 | Trêve | 45 | 10 minutes | Toutes les rues, avec ce gang |
 | Partage d'une rue | 60 | 10 minutes | Cette rue seulement |
 
-Un nouveau rival est à 50, et 56 après une rencontre réussie : la trêve est donc ouverte tout de suite, le partage au bout d'une seconde rencontre, à 62. Le partage n'est proposé que si tu tiens une rue qui était à lui. Il faut 15 minutes entre deux accords avec le même gang. Une trêve en cours empêche d'en demander un autre.
+Un nouveau rival est à 50, et 56 après une rencontre réussie : la trêve est donc ouverte tout de suite, le partage au bout d'une seconde rencontre, à 62. Le partage n'est proposé que si tu tiens une rue qui était à lui. L'écran le rappelle partout : « avec son gang seulement ». Il faut 15 minutes entre deux accords avec le même gang. Une trêve en cours empêche d'en demander un autre.
 
 ### Le menacer
 « Reste loin de mes rues » lui coûte 6 points de relation envers toi, à chaque fois. Le résultat dépend des rues :
@@ -784,7 +787,7 @@ Service, surprise, souci et verre bu partagent une attente : 15 minutes avant le
 
 **La surprise.** Une montre, environ 145 $. Elle se vend comme un objet volé (volume 5).
 
-**Le souci.** Il te rappelle quelques secondes plus tard, dès que tu es au calme : c'est l'événement « Un ami endetté » (chapitre 14), +6 si tu l'aides. S'il n'a pas pu te joindre en 15 minutes, l'attente est effacée et tu peux redemander.
+**Le souci.** Il te rappelle quelques secondes plus tard, dès que tu es au calme : c'est l'événement « Un ami endetté » (chapitre 14), +6 si tu l'aides. L'attente de 15 minutes ne part qu'à ce rappel : tant qu'il n'a pas pu te joindre, elle ne te coûte rien. Le choix n'est pas proposé s'il n'a aucun souci possible en ce moment, ni sur un téléphone jetable, où il ne pourrait pas te rappeler.
 
 **« Autre chose ».** Quand il y a plus de quatre demandes possibles, elles viennent par trois. « Autre chose » montre les suivantes, puis revient au début. La surprise passe en premier. En danger, « Couvre-moi, vite » passe devant tout.
 
@@ -1052,7 +1055,7 @@ La première rencontre avec un gang n'est jamais un piège. C'est la seule faço
 
 **Choix** : « Envoie les gars », avec les chances, ou « On ne bouge pas ».
 
-**Oui** : ils partent aussitôt, en prudent. Le +6 est donné au départ, même si l'attaque échoue ensuite. **Non** : −3.
+**Oui** : ils partent aussitôt, en prudent. Le +6 vient seulement si la rue est prise. Repoussés ou rappelés, ils ne font ni gagner ni perdre de relation. L'historique le dit : « Équipe repoussée » ou « Équipe rappelée avant la fin ». **Non** : −3.
 
 ### 11. Une voiture convoitée
 **Déclenchement** : une voiture garée à plus de 60 m, et un mécanicien, un receleur ou un homme pour le dire.
@@ -1064,7 +1067,7 @@ La première rencontre avec un gang n'est jamais un piège. C'est la seule faço
 ### 12. L'avocat et la perquisition
 **Déclenchement** : un mandat est signé contre une de tes affaires, et tu as le numéro de l'avocat. Pas besoin de l'avoir engagé.
 
-**Choix** : « Merci, je me prépare » ou « Je n'ai rien à cacher ».
+**Choix** : « Merci, je me prépare » ou « Je n'ai rien à cacher ». Il dit l'adresse : « Perquisition dans deux minutes : la planque ».
 
 **Merci** : l'affaire et l'heure entrent dans ton agenda, +6. **Refus ou silence** : la perquisition a lieu quand même, sans que tu en saches l'heure. Que faire avant sa venue : volume 4.
 
@@ -1079,7 +1082,7 @@ La première rencontre avec un gang n'est jamais un piège. C'est la seule faço
 | Quittez la ville | 600 $ | 75 % |
 | Venez, je vous attends | 0 $ | Aucune : il viendra |
 
-Chaque échec ajoute 20 % aux chances de la réponse suivante. Toutes les réponses que tu peux payer s'affichent, plus le non.
+Sa réponse suit le résultat : il accepte, ou il te dit qu'il viendra quand même. L'historique note « A renoncé à se venger » ou « N'a rien voulu entendre ». Chaque échec ajoute 20 % aux chances de la réponse suivante. Toutes les réponses que tu peux payer s'affichent, plus le non.
 
 **Conseil** : « Je protège les vôtres » coûte deux fois moins que payer pour 10 % de chances en moins.
 
@@ -1092,7 +1095,7 @@ Chaque échec ajoute 20 % aux chances de la réponse suivante. Toutes les répon
 | Tu n'as rien vu. Compris ? | 0 $ | 60 % |
 | Fais ce que tu crois juste | 0 $ | Il témoigne |
 
-Ce sont les mêmes actions que dans le dossier (volume 4), avec les mêmes suites en cas d'échec. **Refus ou silence** : il parlera, et son témoignage pèsera au dossier.
+Ce sont les mêmes actions que dans le dossier (volume 4), avec les mêmes suites en cas d'échec. Il te répond selon le résultat, et l'historique note « Il ne dira rien à la police » ou « A tout dit à la police ». **Refus ou silence** : il parlera, et son témoignage pèsera au dossier.
 
 **Le temps que tu as** : au moins 1 min 30 quand il appelle, le plus souvent 2 à 5 minutes. S'il se tait avant d'avoir parlé, il ne donne pas ton nom. Appel manqué : il t'écrit, et tu peux répondre 4 minutes, sauf s'il parle avant. Il te dit alors que c'est trop tard. Tu peux aussi régler ça depuis le dossier.
 
@@ -1221,24 +1224,27 @@ Sont compromettants : les messages de rendez-vous d'un receleur, ses offres de p
 
 ## 16. Limites, défauts et écarts
 
-### Défauts trouvés en lisant le jeu pour ce volume
-| Ce qui se passe | Effet pour le joueur |
-|---|---|
-| Un témoin, une menace ou un tuyau compte comme aidé même si le tirage rate | L'historique dit le contraire de ce qui s'est passé |
-| La clé du garage repeint sans demander la couleur | On ne choisit pas |
-
 ### Défauts déjà connus
-- Un visiteur à pied traverse les rues des gangs et peut s'y faire tuer, sans avertissement. En voiture, c'est corrigé.
+- Un visiteur à pied traverse les rues des gangs et peut s'y faire tuer, sans avertissement. En voiture, le gang le laisse passer, même arrêté dans un bouchon. Mais s'il renverse un homme du gang, on lui tire dessus : en simulation, 1 venue sur 6 finit mal quand la rue est bouchée.
 - Un homme appelé arrive parfois avec un peu de vie en moins : 5 trajets sur 46 en simulation. Cause non trouvée.
-- « Dans 5 secondes » reste figé pendant un embouteillage.
 - Douze secondes de sonnerie se manquent facilement.
-- Une trêve ne protège que d'un gang, et rien ne l'explique au joueur.
-- La touche « Demander son numéro » apparaît pour presque chaque passant connu.
-- « Prendre » reste proposé pour un objet déjà photographié.
-- Le témoin répond « Je vais y réfléchir » pendant que le jeu annonce qu'il a pris l'argent.
-- Un retard « dans la circulation » n'a jamais été vu : l'écran dit « bloqué ».
+- Quelqu'un qui n'a pas pu te répondre rappelle dès qu'il est libre et que tu es tranquille. S'il te manque, ce rappel peut sonner un à deux jours de jeu plus tard, soit 24 à 48 minutes. C'est un réglage, pas une panne.
 - Un téléphone saisi ou déchargé donne de longues demi-heures sans événement.
 - La plupart des événements ont été joués jusqu'au bout sans image, pas tous à l'écran.
+
+### Corrigés pendant la passe de réparation, fin décembre 2026
+| Ancien défaut | Maintenant | Comment on le sait |
+|---|---|---|
+| Un ami appelé avec « Rejoins-moi » ne se battait pas | Il tire sur le gang, te suit, puis repart | Vu en jeu |
+| « Tu as un souci ? » pouvait ne rien donner | Il rappelle, et un événement démarre | Vu en jeu |
+| Un choix caché chez l'informateur | « Autre chose » pour tous | Vu en jeu |
+| La couleur était imposée au garage | Tu la choisis | Vu en jeu |
+| Un numéro à demander à presque chaque passant | Seulement s'il a du nouveau | Vu en jeu |
+| Une trêve semblait protéger de tous les gangs | « avec son gang seulement » | Vu en jeu |
+| L'historique disait « aidé » même après un échec | Il suit le résultat, la réplique aussi | Simulation |
+| « Prendre » proposait un objet déjà photographié | Plus proposé, sauf si tu as effacé la photo | Simulation |
+| « 5 secondes » restait figé dans un bouchon | Le temps monte dès qu'il ralentit | Simulation |
+| Un ami endetté était dit « fâché » | « Ses créanciers sont passés » | Simulation |
 
 Le message qui cachait le titre d'une application est corrigé : il passe maintenant dans la barre du haut. Le verrou des équipes est le même qu'ailleurs : avant le jalon, la page dit lequel il te faut. Les deux ont été vus en jeu.
 

@@ -4,7 +4,7 @@
  * commande du même genre : `collect_racket` pour encaisser, `buy_property` et son `propertyId` pour la fiche d'un bien.
  *
  * Ordre : corps porté, argent à encaisser, personne tenue en joue ou surprise chez elle, objets du meuble ouvert, secours en combat,
- * ce qui est là (du plus proche au plus lointain), observer, arrêter. Tout ce qui est possible passe avant tout ce qui est refusé.
+ * ce qui est là (du plus proche au plus lointain), observer, demander un numéro, menacer quelqu'un sans le viser, arrêter. Tout ce qui est possible passe avant tout ce qui est refusé.
  * « Rentrer » mène ce qui est là, sauf devant ce qui fait avancer une action en cours ou un contrat.
  * Retiré : cambrioler ou observer un bien à soi ; observer pendant une entrée ou une fouille ; observer sans être à la porte ni tourné vers la maison ; voler une voiture
  * qu'on ne fait que longer ; tout ce qui ne sert pas au combat quand un ennemi est proche ; ce qui est refusé parce qu'il n'y a rien à faire.
@@ -43,6 +43,8 @@ const WATCHING = REACH + 1;
 const NEXT = 0.15;
 /** Devant « Rentrer », qui vaut -1. Le dixième des mètres garde l'ordre entre deux actions utiles. */
 const AHEAD = -2;
+/** Après tout ce qu'on fait du lieu, à n'importe quelle distance : demander un numéro, puis menacer quelqu'un sans le viser. */
+const LAST = 100;
 /** Pas du regard, en mètres. */
 const GLANCE = 0.4;
 /** Mètres dont une autre action doit être plus proche pour prendre la place de celle affichée. */
@@ -153,9 +155,9 @@ function place(state: GameState, map: MapDef, unit: Unit, c: Command | null, at:
     case 'drop_body': return { tier: ici, gap: REACH };
     case 'collect': case 'collect_racket': return { tier: TIER.argent, gap };
     case 'take_good': return { tier: TIER.butin, gap: 0 };
-    // Ni visé ni surpris : ce qui est à portée de main passe avant.
+    // Ni visé ni surpris : ce qui est à portée de main passe avant, son numéro aussi.
     case 'demand':
-      if (!state.player.intent.aiming && !('unitId' in c.target && isCaught(state, map, unit, c.target.unitId))) return { tier: ici, gap: REACH + gap };
+      if (!state.player.intent.aiming && !('unitId' in c.target && isCaught(state, map, unit, c.target.unitId))) return { tier: TIER.observer, gap: 2 * LAST + gap };
       // Le renvoyer se redemande sans fin : après les objets du meuble ouvert, pour ne pas le chasser en se servant.
       return c.what === 'partir' ? { tier: TIER.butin, gap: REACH + gap } : { tier: TIER.vise, gap };
     // À pied devant chez lui, rentrer passe d'abord : une voiture garée là ne doit pas lui voler la touche.
@@ -166,8 +168,8 @@ function place(state: GameState, map: MapDef, unit: Unit, c: Command | null, at:
     case 'close_contract':
     // Il est venu pour ça : conclure passe devant le comptoir et la porte d'à côté.
     case 'phone_settle': return { tier: ici, gap: AHEAD + gap / 10 };
-    // Un ami ne reste qu'un moment, et souvent devant un commerce : lui parler passe devant le comptoir.
-    case 'phone_ask_number': return { tier: ici, gap: c.ref.type === 'ami' ? AHEAD + gap / 10 : gap };
+    // Caisse, comptoir, porte ou voiture d'abord, même plus loin et même pour un ami : le numéro reste sous T.
+    case 'phone_ask_number': return { tier: TIER.observer, gap: LAST + gap };
     case 'order': {
       // Un blessé dans les bras : le ramener chez lui passe avant de le poser.
       if (c.order.type === 'deposer' || c.order.type === 'descendre') return { tier: ici, gap: 0 };
@@ -247,6 +249,6 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
 export function mainOffer<T extends Rankable & Ranked>(ranked: readonly T[], shownId: string | null = null): T | null {
   const best = ranked.find((o) => !o.aside) ?? null;
   const shown = best && ranked.find((o) => o.id === shownId && !o.aside);
-  return shown && shown.tier === best.tier && shown.tier === TIER.ici && best.gap >= 0
+  return shown && shown.tier === best.tier && (shown.tier === TIER.ici || shown.tier === TIER.observer) && best.gap >= 0
     && shown.gap < best.gap + STICKY && distance(shown.pos, best.pos) > STICKY ? shown : best;
 }

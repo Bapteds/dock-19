@@ -29,7 +29,7 @@ export { caseOfBody } from './common';
 export { clearsCrowd, isTaped } from './emergency';
 /** Le joueur est-il au dossier, et pourquoi. Pour l'interface. */
 export { isNamed, whyNamed } from './common';
-export { GIVEN_AWAY, bribeOdds, clueWeight, effectOf, pettyFiles } from './inquiry';
+export { GIVEN_AWAY, bribeOdds, clueWeight, effectOf, pettyFiles, searchPlace } from './inquiry';
 /** Téléphone, pour `phone` et `nav` : écoute, traçage, saisie, téléphone d'une victime. */
 export { overhear, photoValue, relativeWarns, seizePhone, stallDiscovery, tapReason, tapRisk, traceZone, victimPhoneOf, type TapReason } from './phone';
 

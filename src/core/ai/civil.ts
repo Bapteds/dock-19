@@ -20,6 +20,13 @@ export function stepCivilians(b: Brain): void {
   const civilians = b.units.filter((u) => u.faction === 'civil');
   if (!civilians.length && !b.mission.units.some((u) => u.faction === 'civil')) return;
   for (const e of b.ctx.lastEvents) {
+    if (e.type === 'shop_deal') {
+      // Il cède sous la menace, même sans arme pointée sur lui.
+      const id = Number(b.mission.memo[e.shopId === 'epicerie' ? 'epicier' : `commercant_${e.shopId}`] ?? -1), u = civilians.find((o) => o.id === id);
+      const by = u && e.deal === 'menace' && e.accepted && b.active.find((o) => o.faction === 'equipe' && o.vehicleId === null && distance(o.pos, u.pos) <= AI.civilian.panicRadius);
+      if (by) panic(b, u, by.pos);
+      continue;
+    }
     let source: Vec2;
     let reach = AI.civilian.panicRadius;
     let culpritId: number | null;

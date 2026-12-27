@@ -5,7 +5,7 @@ import { walkersNear } from '../crowd';
 import { cellCenter, distance, isActive, newId, parkedTint, rectCenter, toCell } from '../query';
 import {
   PLAYER_ID, VEHICLE_IDS,
-  type EntityId, type LootDrop, type MapDef, type MapObject, type MissionState, type RejectReason, type SimContext, type Unit, type Vec2,
+  type Cell, type EntityId, type LootDrop, type MapDef, type MapObject, type MissionState, type RejectReason, type SimContext, type Unit, type Vec2,
   type Vehicle, type VehicleId,
 } from '../types';
 import { isWalkable, lineOfSight } from '../world';
@@ -222,27 +222,29 @@ export function takeWheel(ctx: SimContext, v: Vehicle, u: Unit): boolean {
 
 // --- Descendre --------------------------------------------------------------------------
 
-/** Case libre à côté : sa portière d'abord, puis tout autour, sans passer un mur. */
-export function spotNear(ctx: SimContext, m: MissionState, v: Vehicle, index: number): Vec2 | null {
+/** Case libre à côté : sa portière d'abord, puis tout autour, sans passer un mur. `who` : quelqu'un de dehors, au plus près de lui et non d'une portière. */
+export function spotNear(ctx: SimContext, m: MissionState, v: Vehicle, index: number, who: Unit | null = null): Vec2 | null {
   const list = doors(v);
-  const own = list[Math.min(index, list.length - 1)];
+  const own = who ? who.pos : list[Math.min(index, list.length - 1)];
   const { l, w } = shapeOf(v.model);
   const free = (p: Vec2) => isWalkable(ctx.state, ctx.map, toCell(p))
-    && !m.units.some((o) => o.vehicleId === null && (o.life === 'actif' || o.life === 'a_terre') && distance(o.pos, p) < COMBAT.move.separation)
+    && !m.units.some((o) => o !== who && o.vehicleId === null && (o.life === 'actif' || o.life === 'a_terre') && distance(o.pos, p) < COMBAT.move.separation)
     && !ctx.state.traffic.vehicles.some((o) => o !== v && Math.abs(o.pos.x - p.x) < 8 && Math.abs(o.pos.z - p.z) < 8 && bodyDistance(o, p) < 0.3);
   if (free(own)) return own;
+  // Dehors, les cases sous la voiture qui vient de se garer ne sont pas un mur.
+  const passes = (cell: Cell) => isWalkable(ctx.state, ctx.map, cell) || (who !== null && bodyDistance(v, cellCenter(cell)) === 0);
   const c = toCell(v.pos), reach = Math.ceil(l / 2) + 3;
   let best: Vec2 | null = null, bestD = Infinity;
   for (let z = c.cz - reach; z <= c.cz + reach; z++) {
     for (let x = c.cx - reach; x <= c.cx + reach; x++) {
       const p = cellCenter({ cx: x, cz: z });
       const gap = bodyDistance(v, p), d = distance(p, own) + gap;
-      if (gap < 0.35 || d >= bestD || !free(p)) continue;
+      if (gap < (who ? 0.01 : 0.35) || d >= bestD || !free(p)) continue;
       // En ligne droite depuis la carrosserie, tout doit être libre.
       const q = toLocal(v, p);
       const edge = fromLocal(v, Math.max(-l / 2, Math.min(l / 2, q.along)), Math.max(-w / 2, Math.min(w / 2, q.side)));
       let open = true;
-      for (let s = 0.3; s < gap && open; s += 0.3) open = isWalkable(ctx.state, ctx.map, toCell({ x: edge.x + ((p.x - edge.x) * s) / gap, z: edge.z + ((p.z - edge.z) * s) / gap }));
+      for (let s = 0.3; s < gap && open; s += 0.3) open = passes(toCell({ x: edge.x + ((p.x - edge.x) * s) / gap, z: edge.z + ((p.z - edge.z) * s) / gap }));
       if (open) { best = p; bestD = d; }
     }
   }
@@ -341,7 +343,7 @@ export function freeUnder(ctx: SimContext, v: Vehicle): void {
   for (const u of m.units) {
     if (u.vehicleId !== null || u.carriedBy !== null || (u.life !== 'actif' && u.life !== 'a_terre')) continue;
     if (distance(u.pos, v.pos) > shapeOf(v.model).l || bodyDistance(v, u.pos) > 1 || isWalkable(ctx.state, ctx.map, toCell(u.pos))) continue;
-    const p = spotNear(ctx, m, v, toLocal(v, u.pos).side > 0 ? 0 : 1);
+    const p = spotNear(ctx, m, v, 0, u);
     if (p) { u.pos.x = p.x; u.pos.z = p.z; }
   }
 }

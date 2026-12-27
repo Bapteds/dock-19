@@ -10,7 +10,9 @@ import { CROWD } from '../../data';
 import { isTaped } from '../crime';
 import { V4_OPEN } from '../query';
 import { distance, isActive } from '../query';
+import { isParked } from '../traffic';
 import type { CrowdState, MissionState, SimContext, Vec2, Walker } from '../types';
+import { parkedCars } from '../world';
 import { APPROCHE, PLACE, num, teamGap, teamOf, townMission, type Crowd } from './common';
 import { armedUnits, dodgeCars, hearEvents, hearRing, report, stepFear } from './fear';
 import { stepMoves, watchProgress } from './move';
@@ -43,12 +45,15 @@ function clear(crowd: CrowdState): void {
 function open(ctx: SimContext, mission: MissionState): Crowd {
   const { crowd, traffic } = ctx.state;
   const spots = ctx.map.walkSpots.length;
+  // Tirée ou portée par la dépanneuse : c'est le camion qui compte.
+  const cars = [...traffic.vehicles.filter((v) => isParked(v) && v.memo.remorque === undefined),
+    ...parkedCars(ctx.state, ctx.map).map(({ car, at }) => ({ model: car.model, pos: at.pos, heading: at.heading }))];
   const c: Crowd = {
     ctx, mission, crowd, net: netOf(ctx.map), now: ctx.state.time.now, team: teamOf(mission),
     bodies: mission.units.filter((u) => isActive(u) && u.vehicleId === null),
     seated: new Uint8Array(spots), booked: new Uint8Array(spots),
-    cluttered: ctx.state.garage.length > 0 || mission.props.length > 0 || mission.containers.length > 0
-      || traffic.vehicles.some((v) => v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave'),
+    cluttered: cars.length > 0 || mission.props.length > 0 || mission.containers.length > 0,
+    cars,
     taped: V4_OPEN ? ctx.state.crime.calls.filter((e) => isTaped(ctx.state, e)).map((e) => e.pos) : [],
   };
   for (const w of crowd.walkers) {

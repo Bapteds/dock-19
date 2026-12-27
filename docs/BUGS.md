@@ -1,6 +1,6 @@
 # Défauts connus
 
-Liste mise à jour le 27 décembre 2026, à la fin de la passe de réparation (détail en bas de page). Elle couvre tout le jeu, de la V1 au téléphone.
+Liste mise à jour le 27 décembre 2026, après la passe de réparation et la longue partie (détail en bas de page). Elle couvre tout le jeu, de la V1 au téléphone.
 
 - **Gravité** : bloquant (on ne peut plus jouer normalement), gênant (on le remarque et cela énerve), mineur (petit détail).
 - **Comment on le sait** : vu en jeu (dans Chrome, touches et souris), simulation (le jeu tourne sans écran, beaucoup de fois), lecture du code, ou repris (écrit dans un document d'une vague passée, pas revérifié).
@@ -17,7 +17,8 @@ Liste mise à jour le 27 décembre 2026, à la fin de la passe de réparation (d
 | Ce que voit le joueur | Quand | Gravité | Comment on le sait |
 |---|---|---|---|
 | Un ami qui vient **à pied** par la rue d'un gang peut s'y faire tirer dessus, sans avertissement. En voiture, le gang le laisse passer, même arrêté dans un bouchon. Mais s'il renverse un homme du gang, on lui tire dessus : 1 mort sur 6 venues en rue bloquée | Appel loin de la planque | Gênant | Simulation |
-| Un homme appelé arrive parfois avec un peu de vie en moins | 5 trajets sur 46 | Mineur | Simulation, cause non trouvée |
+| Un homme appelé arrive parfois avec un peu de vie en moins | 5 trajets sur 46, revu pendant la longue partie | Mineur | Simulation, cause non trouvée |
+| Quelqu'un qu'on n'a pas pu joindre rappelle parfois un à deux jours de jeu plus tard (24 à 48 minutes) | Longue partie | Mineur | Simulation. C'est un réglage, pas changé |
 | On peut manquer un appel important : il sonne 12 secondes, puis il faut lire le message ou rappeler | Appel pendant une action | Mineur | Vu en jeu |
 | On peut vendre à la main au receleur un objet resté à la planque | Vente | Mineur | Vu en jeu |
 | Une patrouille envoyée par un piège s'éloigne d'abord, et arrive après 20 à 25 secondes | Rendez-vous piégé par la police | Mineur | Vu en jeu |
@@ -27,7 +28,6 @@ Liste mise à jour le 27 décembre 2026, à la fin de la passe de réparation (d
 | Ce que voit le joueur | Quand | Gravité | Comment on le sait |
 |---|---|---|---|
 | Sans rien faire, arme en main, il a 5 à 10 secondes entre « Te rendre » et les tirs | Arrivée d'une patrouille | Mineur | Vu en jeu |
-| Dès que le joueur possède un bien, la planque n'est plus jamais perquisitionnée : sa réserve n'y risque rien | Mandat contre lui | Gênant | Lecture du code |
 | Une voiture de police peut renverser le joueur s'il a tiré dans les 10 dernières secondes. Règle écrite, à trancher par Baptiste | Poursuite | Gênant | Simulation : 10 fois sur 36 |
 | Aucune caméra ne donne d'indice à la police, alors que la conception en prévoit | Enquête | Mineur | Lecture du code |
 | Un véhicule de secours peut rester coincé contre un mur, puis disparaît quand on ne le voit plus | 1 bouchon sur 20 faits exprès | Mineur | Simulation, repris |
@@ -38,17 +38,18 @@ Liste mise à jour le 27 décembre 2026, à la fin de la passe de réparation (d
 | Ce que voit le joueur | Quand | Gravité | Comment on le sait |
 |---|---|---|---|
 | Un habitant qui dort derrière un mur n'entend pas le téléphone. Dans la même pièce, il se réveille aussitôt | Appel pendant un vol | Mineur | Vu en jeu, voulu |
-| Un commerçant reste immobile pendant la menace du racket, tant qu'on ne le vise pas | Racket | Mineur | Vu en jeu quand on le vise : il se baisse |
-| Dans l'épicerie, selon la place, E propose « Demander son numéro » avant « Vider la caisse », qui passe sous T | Premier braquage | Mineur | Vu en jeu |
 
 ## Ouverts : ville et voitures
 | Ce que voit le joueur | Quand | Gravité | Comment on le sait |
 |---|---|---|---|
-| Les passants de la foule peuvent encore mordre le bord d'une voiture garée | Partout | Mineur | Lecture du code, non mesuré |
+| Un passant de la foule peut encore traverser une voiture laissée sur le trottoir ou arrêtée dans la rue. Jamais une voiture garée du décor | Partout, rare | Mineur | Simulation : 0,1 à 0,2 % du temps de marche |
 | La cinquième voiture d'un garage n'est pas dessinée | Plus de quatre voitures | Mineur | Repris, voulu |
 | Un visiteur est mort en chemin une fois sur 54, sans explication. Jamais revu en 500 trajets | Rare | Mineur | Simulation. Une cause possible est corrigée, pas certain que ce soit elle |
 | Une épave cernée par des voitures abandonnées peut rester sur place, et dans une rue étroite un camion de secours en travers ne repart que hors de vue | Accident | Mineur | Simulation |
 | Une petite saccade peut arriver quand on fait traverser la ville à une voiture | Trajet long | Mineur | Simulation : 20 ms au pire, 39 avant correction |
+| Sur un écran Retina en qualité haute, l'image est à la limite de la carte graphique : elle peut saccader | Partout | Mineur | Mesuré dans Chrome |
+| L'écran blanc figé vu par Baptiste n'a jamais été reproduit | Rare | Gênant | Cause possible : une horloge qui recule. Garde ajoutée, lien non prouvé |
+| Fermer le jeu pendant un bilan ou au poste peut perdre les suites du dernier instant | Rare | Mineur | Lecture du code |
 
 ## Ouverts : combats et argent
 | Ce que voit le joueur | Quand | Gravité | Comment on le sait |
@@ -151,11 +152,26 @@ Liste mise à jour le 27 décembre 2026, à la fin de la passe de réparation (d
 - Les corrections du 25 décembre marquées « Simulation ».
 - La raison « ton propre homme est trop près » pendant un contrat discret : vue seulement en simulation.
 - Treize des quinze événements du téléphone n'ont pas été joués du début à la fin dans Chrome lors de cette dernière passe. En simulation, tous finissent.
-- Une partie de plus de trois jours de jeu, jouée à la main.
+- Une partie de plus de trois jours de jeu, jouée à la main. Un robot a joué 3 fois 20 jours, sans écran.
 - Le jeu sur une machine plus lente que ce MacBook, ou dans un autre navigateur que Chrome.
 
+## Longue partie : 3 fois 20 jours de jeu
+Un robot a joué trois parties de 20 jours, sans écran : sorties, vols, combats, police, procès, biens, téléphone, sauvegardes. **Aucun plantage.**
+
+| Bug trouvé | État |
+|---|---|
+| Un personnage courait sur place derrière une voiture, sans la contourner | Réparé, vu en jeu : il descend d'une voiture, passe de l'autre côté et arrive en 5 secondes, à l'ordre comme au clavier |
+| Une personne faisait un saut de plusieurs mètres quand une voiture se garait contre elle | Réparé, simulation. Aucun saut vu en jeu en quittant une voiture |
+| Les suites d'une sortie (rancune d'un témoin, réputation) pouvaient se perdre si la sauvegarde tombait au même instant | Réparé, simulation : la partie s'écrit un pas après la fin de la sortie |
+
+Notés, pas changés :
+- Un rappel manqué sonne un à deux jours plus tard. C'est un réglage.
+- Fermer le jeu pendant un bilan ou au poste peut perdre les suites du dernier pas.
+- Un homme appelé perd parfois un peu de vie en route.
+- Le robot n'a jamais réussi le fourgon blindé. On ne sait pas si le coup est trop dur ou si le robot le joue mal.
+
 ## Passe de réparation : état de la liste de Baptiste
-Tri du 25 décembre 2026, sur le commit `6176e59`. Rien n'est noté « réparé » sans vérification. La colonne « État final » se remplit au fil des vagues.
+Tri du 25 décembre 2026, sur le commit `6176e59`. Rien n'est noté « réparé » sans vérification. La colonne « État final » est complète depuis le 27 décembre 2026.
 
 ### A. Défauts graves (vague 2)
 | N° | Au tri | Constat | État final |
@@ -169,7 +185,7 @@ Tri du 25 décembre 2026, sur le commit `6176e59`. Rien n'est noté « réparé 
 | A7 | En partie | Mort causée par un autre : corrigé. Victime du joueur morte plus tard : nommé sans avoir été vu ; -12 de réputation même cagoulé | Réparé, vu en jeu : passant frappé devant un témoin, réputation inchangée avec la cagoule, -6 sans |
 | A8 | Déjà corrigé | Un seul coffre ouvert, vérifié dans les 3 bâtiments à deux coffres | Déjà réparé avant la passe, vu en jeu : un coffre ouvert, l'autre reste à demander |
 | A9 | En partie | Petit dossier réglé. Un procès reste plus avantageux pour un joueur pauvre ou qui n'a que de l'argent sale | Réparé, vu en jeu : après la relaxe, l'écran demande avocat ou courte peine |
-| A10 | En partie | Réserve trouvée dans toute planque achetée ; planque de départ jamais fouillée si on a un bien ; arme saisie dans la rue à 15 m | Réparé, vu en jeu : arme et sac gardés dans la rue. Reste : la réserve et les objets volés attendent le choix de Baptiste |
+| A10 | En partie | Réserve trouvée dans toute planque achetée ; planque de départ jamais fouillée si on a un bien ; arme saisie dans la rue à 15 m | Réparé, vu en jeu. La police fouille le lieu du joueur le plus proche du crime, planque comprise. Avec un bien au loin et un crime près de la planque : « Perquisition : La planque », l'arme rangée dans la réserve est saisie. Crime près du bien : « Perquisition : Hangar de l'Est ». Choix fait sans attendre Baptiste : la réserve reste à la planque de départ |
 | A11 | En partie | L'arme disparaît, mais il manque la confirmation, et un raté (10 %) la laisse utilisable | Réparé, vu en jeu : confirmation, puis l'arme n'est plus au stock |
 | A12 | Déjà corrigé | Bouton grisé avec la raison, rien n'est pris | Déjà réparé avant la passe, vu en jeu : bouton grisé, « Il n'accepte jamais d'argent » |
 | A13 | Présent | 51 voitures immobiles plus de 30 s et 10 abandons sans danger, sur 15 parties de 3 minutes | Réparé, vu en jeu : 7 à 10 secondes d'attente, puis elles doublent ou font demi-tour |
@@ -199,7 +215,7 @@ Tri du 25 décembre 2026, sur le commit `6176e59`. Rien n'est noté « réparé 
 | B17 | Déjà corrigé | Attente tenue après 12 autres missions | Déjà réparé avant la passe |
 | B18 | Déjà corrigé | Le butin suit la rue attaquée | Déjà réparé avant la passe |
 | B19 | Déjà corrigé | Bouton « Faire surveiller », mission jouée | Déjà réparé avant la passe |
-| B20 | Présent | Seul « Exiger » le fait réagir | Réparé, vu en jeu : visé, le commerçant se baisse et le passant lève les mains. Reste : la menace du racket, sans viser, ne le fait pas réagir |
+| B20 | Présent | Seul « Exiger » le fait réagir | Réparé, vu en jeu : visé, le commerçant se baisse et le passant lève les mains. Quand il cède à la menace du racket, mains nues, il panique et se baisse aussi |
 | B21 | Présent | L'entrée ne lit pas l'état de la porte | Réparé, vu en jeu : « Entrer, la porte est ouverte », sans refaire la serrure |
 | B22 | En partie | 3 meubles inaccessibles avec E, 9 autres depuis la moitié des places | Réparé, vu en jeu dans une maison : ses 4 meubles se fouillent avec E, la fenêtre passe sous T. Les autres maisons : simulation seulement |
 | B23 | Présent | Le texte ne regarde pas s'il était déjà là | Réparé, simulation seulement |
@@ -207,9 +223,9 @@ Tri du 25 décembre 2026, sur le commit `6176e59`. Rien n'est noté « réparé 
 | B25 | Présent | Le filtre se fait par emplacement, pas par objet | Réparé, vu en jeu : fiche d'un cocktail Molotov légendaire à 4 bonus, sans effet inutile |
 | B26 | Présent | 8 logements sur 175 ont un doublon | Réparé, simulation seulement |
 | B27 | En partie | Aucune voiture traversée ; le tracé mord encore le bord dans 51 trajets sur 352, de 26 cm au pire | Réparé, simulation seulement |
-| B28 | Présent | 17 cm reproduits. Les piétons ne sont pas repoussés par les voitures garées | Réparé, simulation seulement. Reste : les passants de la foule suivent un autre code, non mesuré |
+| B28 | Présent | 17 cm reproduits. Les piétons ne sont pas repoussés par les voitures garées | Réparé, simulation seulement, passants compris : aucun dans une voiture garée du décor sur 1 029 minutes de marche. Reste : ils peuvent encore traverser une voiture laissée sur le trottoir ou arrêtée dans la rue, 0,1 à 0,2 % du temps |
 | B29 | Présent | Seule la distance au fourgon est regardée | Réparé, vu en jeu : dans une maison, ni message, ni étiquette, ni repère sur la mini-carte |
-| B30 | Impossible à confirmer | La simulation seule reste sous 11 ms : à mesurer dans le navigateur avant de toucher | À compléter : travail en cours dans l'affichage |
+| B30 | Impossible à confirmer | La simulation seule reste sous 11 ms : à mesurer dans le navigateur avant de toucher | Réparé en partie. Cause trouvée : une matière se préparait en route, au premier néon posé ou au premier crime, et l'image se figeait. Elle est prête d'avance maintenant. Reste : rien ne prouve que c'était la saccade de Baptiste, et un écran Retina en qualité haute est à la limite de la carte graphique |
 | B31 | En partie | 0 renversé sur 108 s'il est immobile ou se rend. 10 sur 36 s'il a tiré dans les 10 s : règle écrite, à trancher par Baptiste | Reste : pas modifié. Une voiture de police peut renverser le joueur s'il a tiré dans les 10 dernières secondes. Baptiste décidera |
 | B32 | En partie | Vol : 27 au plus, un seul témoin. Double compte encore possible pour un crime grave | Réparé, simulation seulement |
 | B33 | En partie | Bon si on est seul. Avec deux hommes, ils tirent d'eux-mêmes et annulent l'avertissement, qui dit seulement « Là-bas ! » | Réparé, vu en jeu avec deux hommes : ils ne tirent pas, le garde dit « Éloigne-toi, ou il frappe » et laisse 12 secondes |

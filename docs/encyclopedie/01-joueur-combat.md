@@ -125,7 +125,7 @@ Une compétence monte quand tu t'en sers. Tes hommes suivent exactement les mêm
 - En ville, arroser le vide n'apprend rien : il faut une cible.
 - Fouiller un corps n'apprend rien.
 - La discrétion ne monte en ville que près d'un gang ou de la police, avant l'alerte.
-- L'effraction s'apprend en cambriolant (volume 3).
+- L'effraction s'apprend en cambriolant : serrure, meuble, maison quittée debout (volume 3). Une sortie seul n'a pas de bilan : le gain s'affiche en rentrant, « Tu progresses en effraction : +66 ».
 
 **Le prix d'un niveau.** Il faut 50 points pour quitter le niveau 1, puis 18 % de plus à chaque fois.
 
@@ -255,7 +255,7 @@ Chaque ordre est expliqué au chapitre 22.
 - **L'ordre de priorité** est : accroupi, puis visée, puis course, puis marche. Si tu tiens Maj et le clic droit, tu vises et tu ne cours pas.
 - Le personnage atteint sa vitesse presque aussitôt, en moins de deux dixièmes de seconde.
 - **Il regarde toujours vers le curseur.** Tu peux donc reculer en tirant sans perdre de vitesse.
-- Il glisse le long des murs et des voitures, et contourne seul les poteaux et les coins.
+- Il glisse le long des murs et des voitures, et contourne seul les poteaux et les coins. Un ordre donné de l'autre côté d'une voiture lui fait chercher un chemin autour.
 
 ### Ce qui te ralentit
 
@@ -838,6 +838,8 @@ Les usages reviennent à chaque sortie.
 | Épique | 3,5 % | 3 | Non | ×8 |
 | Légendaire | 0,5 % | 3 | Oui | ×20 |
 
+Un objet légendaire sur lequel aucun effet unique ne servirait n'en reçoit pas : il a **4 bonus** à la place. C'est le cas d'un Molotov, d'un fumigène ou d'un bouclier. Les anciens objets sont corrigés quand tu charges ta partie.
+
 La rareté ne change pas l'arme elle-même : un pistolet légendaire fait 38 de dégâts, plus ses bonus.
 
 ### Les bonus des armes
@@ -879,8 +881,8 @@ Le bonus Soins d'un Molotov marche aussi : son porteur soigne plus vite à mains
 | Increvable | Protection | Une fois par sortie, au lieu de tomber, l'homme reste à 1 point de vie, sans saigner |
 | Miracle | Accessoire | Un homme relevé avec sa trousse repart avec 60 % de sa vie au lieu de 30 % |
 
-- La fiche de Fantôme dit « Attire quatre fois moins la police ». En fait, c'est le bruit qui baisse, pour tous ceux qui écoutent. Un témoin qui te voit te voit toujours.
-- Miracle ne sert que sur une trousse. Sur un Molotov ou un fumigène, il est perdu.
+- La fiche de Fantôme dit « Le bruit du tir porte quatre fois moins loin ». C'est vrai pour tous ceux qui écoutent. Un témoin qui te voit te voit toujours.
+- Miracle ne tombe que sur une trousse de soins, le seul objet où il sert.
 - Terreur ne change pas le stress d'une balle qui touche (18), seulement celui des balles qui frôlent et des coups.
 
 **Exemple Perforant.** Ton tir du chapitre 6 sur une cible derrière un muret : 81,6 × (1 − 0,11) = 72,6 % au lieu de 63,6 %.
@@ -1352,7 +1354,7 @@ Tu peux te changer partout, même en pleine rue déserte. La tenue compte aussi 
 | Sac de sport | 8 |
 | Grand sac | 10 |
 
-Le plus grand que tu possèdes sert tout seul. Le grand sac est plus voyant : les habitants te remarquent 15 % plus vite (volume 3).
+Le plus grand que tu possèdes sert tout seul. Aucun sac ne te rend plus voyant.
 
 | Places | Objets |
 |---|---|
@@ -1401,7 +1403,7 @@ Sans personne debout : « Personne ne te suit ».
 - Ils courent s'ils sont à plus de 5,5 m, si tu cours ou si tu tires.
 - Ils s'accroupissent et se relèvent avec toi.
 - Ils montent en voiture avec toi s'ils sont à moins de 25 m. S'ils sont laissés à plus de 35 m, ils prennent une autre de tes voitures à moins de 30 m d'eux et te suivent à 9 m.
-- Bloqués par une voiture, ils la contournent au bout d'une seconde et demie.
+- Bloqués par une voiture, ils la contournent au bout d'une seconde et demie. Si le chemin prévu passe par elle, ils en cherchent un autre au lieu de courir sur place.
 
 ### Se battre à tes côtés
 
@@ -1730,10 +1732,15 @@ Une mission à distance a ses propres risques (volume 5).
 | Défaut | Effet pour toi |
 |---|---|
 | Le bouclier est peut-être trop fort | De face, un tir à 53 % tombe à 4 % |
-| L'infobulle ne cite ni le bouclier ni la compétence de tir | Raisons incomplètes |
-| Fantôme promet « quatre fois moins la police » et divise en fait le bruit par quatre | Description trompeuse |
-| Un effet Miracle peut tomber sur un Molotov ou un fumigène, où il ne sert à rien | Légendaire gâché |
-| Le décompte d'un blessé en voiture reste figé à 1:00 | Voulu : le temps s'arrête, mais rien ne l'explique |
+| L'infobulle ne cite pas la précision de l'arme | Une raison manque |
+
+### Corrigé pendant la passe de réparation, fin décembre 2026
+- L'infobulle cite ta compétence de tir, la voiture et le bouclier de face, avec le conseil « passe sur le côté ». Vu en jeu.
+- La fiche de Fantôme dit ce qu'il fait. Vu en jeu.
+- Plus d'effet unique sur un objet où il ne sert à rien : 4 bonus à la place. Vu en jeu sur un Molotov.
+- Le décompte d'un blessé en voiture dit « arrêté en voiture » : il s'arrête tant qu'il y est. Vu en jeu.
+- Un personnage placé contre une voiture pouvait courir sur place sans la contourner. Vu en jeu après correction : il fait le tour en 5 secondes.
+- Quand une voiture se garait contre quelqu'un, il pouvait sauter plusieurs mètres plus loin. Il est décalé au plus près. Vérifié par simulation.
 
 ### Corrigé le 25 décembre 2026
 - La voiture de police ne renverse plus le joueur immobile (chapitre 23). Vu en jeu.

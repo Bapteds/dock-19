@@ -118,8 +118,9 @@ function arriveSome(c: Crowd, free: (p: Vec2, door: boolean) => boolean, start: 
     if (!crew.length) {
       // Quelques essais au hasard : la moitié du réseau est trop loin.
       for (let k = 0; k < 40 && !crew.length; k++) {
-        const i = rng.int(0, net.samples.length - 1);
-        if (!free(net.samples[i].pos, false)) continue;
+        const i = rng.int(0, net.samples.length - 1), at = net.samples[i].pos;
+        // Jamais dans une voiture garée là, ni dans un barrage.
+        if (!free(at, false) || !isWalkable(c.ctx.state, map, { cx: Math.floor(at.x), cz: Math.floor(at.z) })) continue;
         for (let j = 0; j < wanted; j++) crew.push(onSample(c, i, 0.1 + j * 0.75));
       }
     }

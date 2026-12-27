@@ -168,7 +168,7 @@ Les gens sortent des portes, marchent avec un but, s'assoient, discutent ou rent
 
 ### Limites et défauts connus
 
-- Deux membres d'une même famille peuvent porter le même prénom. C'est le cas d'Oscar Rossi (adresse 13) et d'Enzo Moreau (adresse 27).
+- Deux membres d'un même foyer ne portent plus le même prénom : le second en a reçu un autre, dans les anciennes parties aussi. Vérifié par simulation sur tous les foyers.
 - Les 65 habitants des maisons ont une journée plus simple que les autres : une seule absence par jour.
 - Aucun logement ni boutique à cambrioler au Port.
 
@@ -223,7 +223,6 @@ Dehors, la météo change la portée : averse 15 % de moins, brume 30 %, orage 2
 | Cagoule | 60 % de plus |
 | Tenue tachée | 60 % de plus |
 | Arme levée | 60 % de plus |
-| Grand sac | 15 % de plus |
 | Écran du téléphone dans le noir | 25 % de plus |
 | Amélioration « Beau parleur » | 15 % de moins |
 
@@ -247,6 +246,7 @@ Dehors, la météo change la portée : averse 15 % de moins, brume 30 %, orage 2
 - Tes pas s'entendent deux fois par seconde. Une fouille ou une perceuse, toutes les 2,5 secondes.
 - **Un bruit seul s'arrête à 74.** Il rend méfiant, jamais alerté. Il doit te voir ensuite.
 - **Deux exceptions :** un coup de feu et l'alarme de sa maison l'alertent d'un coup.
+- **À travers la porte, tant que tu n'es pas entré, la règle du dormeur change.** À chaque bruit qu'il entendrait éveillé, il a une chance de se réveiller : 25 % tout près, moins avec la distance (chapitre 11).
 - La pluie, la nuit et la radio étouffent les bruits de la maison (chapitre 13). La nuit et la radio ne couvrent pas tes pas. Seule la météo le fait : averse 25 % de moins, orage 45 % de moins, temps sec 5 à 10 % de plus.
 
 ### Tous les cas : ce qui le met en éveil
@@ -255,7 +255,8 @@ Dehors, la météo change la portée : averse 15 % de moins, brume 30 %, orage 2
 |---|---|---|
 | Il t'a entendu | Un bruit à portée | Jusqu'à +35 |
 | Il t'a vu | Tu es chez lui et dans son champ de vision | Voir plus haut |
-| Il a vu ton arme | Arme levée, tir ou coup. Dans une boutique ouverte, l'avoir en main suffit | Même calcul, 60 % plus vite |
+| Il a vu ton arme | Arme levée, tir ou coup | Même calcul, 60 % plus vite |
+| Un client se démasque | Dans une boutique ouverte : arme en main, menace, fouille ou objet pris | Alerté aussitôt |
 | Il a trouvé la porte ouverte | Porte forcée ou fenêtre, vue à moins de 8 m | +45 |
 | Il a vu la lumière | Un autre habitant inquiet est debout à moins de 8 m | Le dormeur se réveille méfiant |
 | Il t'a reconnu | Ancienne victime qui a vu ton visage | Alerté aussitôt |
@@ -451,7 +452,7 @@ Le téléphone se voit à travers les murs à moins de 20 m. En renonçant, il d
 ### Limites et défauts connus
 
 - RAPPORT dit que le peureux « se cache ou s'enfuit ». C'est vrai sans menace. Face à une arme, il obéit dans 94 % des cas.
-- Un commerçant de rue peut rester immobile pendant que tu le menaces.
+- Le commerçant de rue réagit maintenant : visé, ou quand il cède à la menace du racket, il panique et se baisse. Un passant visé lève les mains. Vu en jeu.
 - Rien à l'écran ne nomme le caractère, même après un repérage complet.
 
 ## 4. La menace, du premier regard à la sortie
@@ -534,7 +535,7 @@ Une menace laisse toujours une rancune à un habitant, même si tout s'est bien 
 
 - La demande vise un coffre à la fois. S'il y en a deux, celui que l'habitant a ouvert s'ouvre sans perceuse, l'autre reste fermé. Refais la demande pour le suivant.
 - Les étiquettes ne cachent plus l'habitant menacé : elles changent de côté, ou s'effacent. Vu en jeu.
-- Un coffre resté bloqué à 60 % ne t'est pas expliqué par le jeu.
+- Quand un malin fait semblant et bloque le coffre à 60 %, le jeu le dit : « Il fait semblant : il n'ouvrira pas ». Il ajoute que ta perceuse l'ouvrira, ou qu'il t'en faut une, chez un receleur. Vu en jeu.
 
 ## 5. L'appel, le témoignage et la rancune
 
@@ -766,7 +767,7 @@ Tu tues un passant dans la rue de la Gare, sans cagoule. Deux habitants te voien
 
 **Comment le calcul se fait au premier tour.** -60 (meurtre) × 0,80 (souvenir transmis) × 0,5 (ouï-dire) × 0,82 (vérité) = -19,7. Pour la police : 35 (un témoin) × 0,5 × 0,82 = 14 points.
 
-**La même scène avec la cagoule.** Les deux témoins racontent un meurtre sans coupable. Aucun avis ne baisse et la rumeur ne change pas ta réputation. La perte de 18 points de réputation, elle, reste. Le jeu l'applique dès qu'un civil tombe de ta main, vu ou non.
+**La même scène avec la cagoule.** Les deux témoins racontent un meurtre sans coupable. Aucun avis ne baisse et la rumeur ne change pas ta réputation. Tu ne perds aucun point non plus : le quartier ne te reproche que ce qu'on t'a vu faire, à visage découvert.
 
 **Avec une bonne action.** Tu aides un inconnu : 6 voisins au plus, dans un rayon de 45 m, le retiennent. La rumeur est de type respect. Elle fait gagner jusqu'à 1,5 point de réputation par quartier et ne va jamais à la police.
 
@@ -952,12 +953,14 @@ Elle monte avec les services rendus et les rues tenues. Elle baisse avec la viol
 | Cambriolage où ton visage a été vu | -2 |
 | Commerçant protégé ignoré | -4 |
 | Racket par la menace | -5 |
-| Civil blessé | -6 |
-| Civil tué | -12 |
+| Civil blessé, si on t'a vu ou s'il peut dire que c'est toi | -6 |
+| Civil tué, si on t'a vu le frapper | -12 |
 | Corps découvert, si l'enquête t'a déjà nommé | -12 |
 | Secours attaqués | -40 |
 
-**Un meurtre coûte souvent plus que 12.** Blessé (-6), puis tué (-12), plus la rumeur (-2,5) : -20,5. Si le corps est découvert alors que l'enquête t'a déjà nommé, ajoute -12. GUIDE ne donne que -12.
+**Ni vu, ni nommé, ni puni.** En ville, avec la cagoule ou sans aucun témoin, blesser ou tuer un civil ne retire rien. Mesuré : -18 à découvert devant témoins, 0 avec la cagoule, 0 sans témoin. Les secours attaqués, eux, comptent toujours.
+
+**Un meurtre vu coûte souvent plus que 12.** Blessé (-6), puis tué (-12), plus la rumeur (-2,5) : -20,5. Si le corps est découvert alors que l'enquête t'a déjà nommé, ajoute -12. GUIDE ne donne que -12.
 
 Sans rue tenue dans le quartier, la note revient vers zéro de 0,1 par minute. Il faut 2 heures pour effacer 12 points. **Exemple :** avec deux rues tenues, tu gagnes 0,5 par minute, soit 40 points en 80 minutes.
 
@@ -990,7 +993,7 @@ Entre ces points, l'effet suit la note. À +50, les prix baissent de 7,5 %.
 
 ### Ce que voit et entend le joueur
 
-La note, son nom et une barre s'affichent dans la fiche du quartier, sur la grande carte et à la planque. Aucun message n'annonce un changement : tu dois aller regarder.
+La note, son nom et une barre s'affichent dans la fiche du quartier, sur la grande carte et à la planque. Les pertes de 6 points ou plus s'annoncent aussi à l'écran : « Civil blessé : réputation −6 », « Civil tué », « Secours attaqués ». Les gains et les petites pertes, non.
 
 ### Liens avec les autres volumes
 
@@ -1003,8 +1006,8 @@ La note, son nom et une barre s'affichent dans la fiche du quartier, sur la gran
 
 ### Limites et défauts connus
 
-- Les changements ne s'annoncent pas à l'écran : tu peux perdre 30 points sans le remarquer.
-- La cagoule n'empêche pas la perte de réputation d'un civil blessé ou tué, même sans aucun témoin.
+- Les pertes de moins de 6 points et tous les gains restent silencieux.
+- « Corps découvert » ne s'affiche presque jamais : un corps trouvé par l'enquête ne retire en général rien.
 
 ## 10. Repérer une maison
 
@@ -1092,7 +1095,7 @@ La nuit réduit ces bruits de 20 %, la pluie et l'averse de 25 %, l'orage de 45 
 | Pied-de-biche | 80 $ | Receleur | Porte forcée deux fois plus vite |
 | Crochets | 120 $ | Receleur | Permet de crocheter. Tu en as au départ |
 | Sac de sport | 60 $ | Receleur | 8 places |
-| Grand sac | 400 $ | Receleur | 10 places, mais on te remarque 15 % plus vite |
+| Grand sac | 400 $ | Receleur | 10 places |
 | Perceuse | 600 $ | Receleur | Ouvre un coffre sans l'habitant |
 
 À la boutique : cagoule 40 $, tenue sombre 150 $, costume 450 $.
@@ -1102,7 +1105,7 @@ La nuit réduit ces bruits de 20 %, la pluie et l'averse de 25 %, l'orage de 45 
 1. Une aiguille va et vient sur une barre. Une zone verte est posée dessus.
 2. Appuie sur **E** quand l'aiguille est dans la zone. Un petit cran s'entend quand elle y entre.
 3. Il faut **2 réussites**. La zone change de place après la première.
-4. Tu as droit à **3 erreurs**, presque muettes. La quatrième fait claquer la serrure, aussi fort qu'une porte qu'on force : 16 m.
+4. Tu as droit à **3 erreurs**. Chacune fait un petit bruit de l'autre côté : quelqu'un d'assis juste derrière la porte peut l'entendre. La quatrième fait claquer la serrure, aussi fort qu'une porte qu'on force : 16 m.
 5. Tu peux recommencer aussitôt, à zéro.
 
 | Serrure | Où | Zone verte au départ (effraction 2) | Temps dans la zone à chaque passage |
@@ -1124,27 +1127,32 @@ Une porte forcée et une fenêtre font un coup toutes les 1,2 seconde. Une serru
 3. Une seconde plus tard, il marche vers la porte. Quand elle cède, il est déjà debout et méfiant.
 4. Sans nouveau bruit, son doute retombe et il est oublié après 25 secondes.
 
+**Et ceux qui dorment ?** À chaque coup, chacun a une chance de se réveiller : 25 % s'il est tout près du bruit, moins avec la distance. Réveillé, il se lève méfiant.
+
 Un bruit seul ne le fait jamais appeler : il doit te voir.
 
 | Mesuré en simulation | À 1 h | À 21 h 45 | De jour, s'il y a quelqu'un |
 |---|---|---|---|
-| Porte forcée, quelqu'un se lève avant l'ouverture | Jamais | 56 à 58 fois sur 100 | 42 à 67 fois sur 100 |
-| Serrures claquées avant que quelqu'un se lève | Aucun effet | 2 à 4 le plus souvent | 1 ou 2 si on est près de la porte |
+| Porte forcée, quelqu'un se lève avant l'ouverture | 14 à 16 fois sur 100, de 0 à 45 selon la maison | 56 à 58 fois sur 100 | 42 à 67 fois sur 100 |
+| Serrures claquées avant que quelqu'un se lève | Une dizaine : 10 fois sur 100 à chacune | 2 à 4 le plus souvent | 1 ou 2 si on est près de la porte |
 
 **Exemple.** Il est 21 h 45 et l'habitante lit à 3 m de la porte. Tu forces : elle se lève au deuxième coup. Un pied-de-biche ouvre en 2,1 secondes : un seul coup avant que la porte cède.
+
+**La nuit reste le bon moment.** À 1 h, dans une maison occupée, un cambriolage mené par le robot de test réussit environ 8 fois sur 10.
 
 ### Une boutique ouverte : client ou voleur
 
 | Ce que tu fais | Le commerçant |
 |---|---|
-| Visage découvert, mains vides | Il te laisse entrer et circuler |
-| Arme en main, même baissée | Il s'inquiète, puis s'alarme en 1 à 2 secondes de vue |
-| Cagoule | Pareil |
-| Fouiller un meuble devant lui | Tu n'es plus un client, même si tu arrêtes |
+| Visage découvert, mains vides, côté magasin | Il te laisse entrer et circuler |
+| Aller dans l'arrière-boutique | Il s'inquiète tout de suite |
+| Arme en main, même baissée, la tienne ou celle d'un de tes hommes | Alerté en moins d'une demi-seconde s'il la voit |
+| Cagoule | Il s'inquiète, puis s'alarme en 1 à 2 secondes de vue |
+| Fouiller un meuble ou prendre un objet devant lui | Alerté en moins d'une demi-seconde |
 | Le menacer | Voir le chapitre 4 |
 | Il t'a déjà vu voler chez lui | Il te reconnaît aussitôt |
 
-Ton pistolet est en main au départ. Passe sur un emplacement vide, avec les touches 1 à 4, avant d'entrer. L'action te prévient : « Entrer arme en main » ou « Entrer cagoulé ». L'arme de tes hommes ne compte que s'ils la lèvent.
+Ton pistolet est en main au départ. Passe sur un emplacement vide, avec les touches 1 à 4, avant d'entrer. L'action te prévient : « Entrer arme en main », « Entrer cagoulé » ou « Entrer avec des hommes armés ».
 
 ### Ce que tu apprends
 
@@ -1155,6 +1163,8 @@ Ton pistolet est en main au départ. Passe sur un emplacement vide, avec les tou
 | Maison quittée debout, après avoir ouvert au moins un meuble | 40 |
 
 Une maison modeste de quatre meubles, crochetée, donne 84 points. Du niveau 2 au niveau 3, il en faut 59.
+
+Une serrure que tu as déjà ouverte, et que personne n'a réparée, n'apprend plus rien. Au retour, le jeu dit ce que tu as gagné : « Tu progresses en effraction : +84 ».
 
 ### Tous les cas : pourquoi c'est refusé
 
@@ -1186,7 +1196,7 @@ L'avancée se dessine au sol et le bruit en cercle. « La serrure cède » ou «
 ### Limites et défauts connus
 
 - Les voisins n'entendent pas une porte qu'on force : seuls les gens de la maison réagissent.
-- Une porte déjà forcée ne donne pas un passage libre. Si tu ressors sans rien ouvrir, il faut la forcer de nouveau.
+- Une porte déjà forcée ou crochetée, et pas encore réparée, se pousse : « Entrer, la porte est ouverte ». Ni épreuve, ni outil. Vu en jeu.
 
 ## 12. L'alarme
 
@@ -1397,7 +1407,7 @@ Vente, blanchiment et œuvres rares : volume 5. Objets volés comme indices : vo
 ### Limites et défauts connus
 
 - **Le niveau de la maison ne change pas la valeur des objets.** Une montre de luxe vaut autant qu'une montre modeste. Une maison riche rapporte plus seulement si elle a plus de meubles. La « belle maison » de l'adresse 19 rapporte ainsi plus que tous les logements de luxe.
-- 8 meubles collés à une fenêtre se fouillent avec T au lieu de E.
+- Tous les meubles se fouillent avec E. Près d'une fenêtre, « Sortir par la fenêtre » passe sous T. Vu en jeu dans une maison, vérifié par simulation dans les autres.
 - GUIDE donne « un coffre 14 secondes ». Sans l'habitant, c'est 20 secondes.
 
 ## 14. Les habitants pendant le vol, la sortie et l'après
@@ -1430,9 +1440,9 @@ Il ne rentre jamais si ton équipe voit la porte à moins de 16 m.
 | Quelqu'un était présent, même endormi | 20 à 60 secondes après ton départ |
 | Maison vide | 20 à 60 secondes après le premier retour |
 | Personne ne rentre | Au plus tard après 24 minutes, par un voisin qui remarque la porte |
-| L'alarme a sonné | Tout de suite |
+| L'alarme a sonné | Tout de suite : la serrure change dès que ton équipe est partie |
 
-À la découverte, l'habitant crie, appelle la police et une voiture vient voir. Un dossier de cambriolage s'ouvre (volume 4).
+Un habitant resté chez lui « découvre le vol ». Celui qui était sorti « rentre ». À la découverte, l'habitant crie, appelle la police et une voiture vient voir. Un dossier de cambriolage s'ouvre (volume 4).
 
 ### Tous les chiffres : le repos et la protection
 
@@ -1470,8 +1480,7 @@ Dossier, scène et témoins : volume 4. Équipe envoyée seule : volume 5.
 ### Limites et défauts connus
 
 - **GUIDE se trompe un peu :** la maison ne « revient » pas mieux protégée au bout de 3 jours. La serrure change dès la découverte du vol.
-- Un habitant qui dormait pendant le vol est annoncé comme s'il « rentre » chez lui.
-- Si l'alarme sonne avant l'ouverture du premier meuble, le changement de serrure peut attendre le prochain retour d'un habitant. Lu dans le code, non rejoué.
+- Après une alarme, la serrure n'était jamais changée et ta clé servait encore. C'est réparé. Vu en jeu.
 
 ## 15. Un cambriolage complet, minute par minute
 
@@ -1532,7 +1541,7 @@ Les 40 bâtiments où tu peux entrer sont toujours les mêmes, dans toutes les p
 | 10. Ordinaire, Rue du Moulin | Carla Kowalski, malin, bureau ; Karl Kowalski, malin, retraité | Non | Cuisine (placards) ; Salon (électronique, rangement) ; Salle de bain (placards) ; Grande chambre (vêtements) | 820 $, 19 s |
 | 11. Ordinaire, Rue de la Gare | Bruno Doyle, peureux, commerce ; Oscar Doyle, peureux, commerce | Non | Cuisine (placards) ; Salon (électronique, rangement) ; Salle de bain (placards) ; Grande chambre (rien) | 710 $, 14 s |
 | 12. Ordinaire, Rue de la Gare (à vendre) | Enzo Vasseur, coopératif, retraité ; Elena Vasseur, courageux, commerce | Non | Cuisine (placards) ; Salon (électronique, rangement) ; Grande chambre (vêtements) ; Salle de bain (placards) | 820 $, 19 s |
-| 13. Ordinaire, Rue de la Gare (à vendre) | Oscar Rossi, peureux, bureau ; Clara Rossi, malin, nuit ; Oscar Rossi, peureux, nuit | Oui | Salon (électronique, rangement) ; Salle de bain (placards) ; Cuisine (placards) | 710 $, 14 s |
+| 13. Ordinaire, Rue de la Gare (à vendre) | Oscar Rossi, peureux, bureau ; Clara Rossi, malin, nuit ; Bruno Rossi, peureux, nuit | Oui | Salon (électronique, rangement) ; Salle de bain (placards) ; Cuisine (placards) | 710 $, 14 s |
 | 14. Ordinaire, Rue des Acacias | Sami Costa, coopératif, commerce | Oui | Buanderie (rangement) ; Chambre (vêtements, rangement) ; Cuisine (placards) ; Salle de bain (placards) ; Entrée (vêtements, rangement) ; Grande chambre (vêtements, rangement) ; Bureau (bureau, coffre) | 1 860 $, 62 s |
 | 15. Ordinaire, Rue du Moulin | Carla Amara, coopératif, bureau | Non | Salle de bain (placards) ; Bureau (2 bureaux) ; Chambre (vêtements, rangement) ; Buanderie (rangement) ; Buanderie (rangement) ; Grande chambre (vêtements, rangement, coffre) ; Entrée (vêtements, rangement) ; Cuisine (placards) | 2 290 $, 71 s |
 | 16. Ordinaire, Rue du Moulin | Karl Marchetti, coopératif, bureau | Non | Salle de bain (placards) ; Cuisine (placards) ; Bureau (bureau) ; Entrée (vêtements) ; Grande chambre (vêtements, rangement) | 850 $, 25 s |
@@ -1556,7 +1565,7 @@ Les 40 bâtiments où tu peux entrer sont toujours les mêmes, dans toutes les p
 | 24. Modeste, Boulevard Lumière | Enzo Kowalski, peureux ; Salma Kowalski, malin | Non | Boutique (caisse) ; Bureau (bureau) ; Réserve (2 rangements, électronique) | 1 060 $, 22 s |
 | 25. Modeste, Place du Marché | Clara Kowalski, coopératif | Non | Bureau (bureau) ; Boutique (caisse) ; Réserve (rangement, électronique, coffre) | 1 190 $, 38 s |
 | 26. Modeste, Rue du Casino | Paul Marchetti, bagarreur | Non | Réserve (rangement, électronique) ; Boutique (caisse) ; Bureau (bureau) | 870 $, 18 s |
-| 27. Ordinaire, Boulevard Lumière | Greta Moreau, peureux ; Enzo Moreau, malin ; Enzo Moreau, bagarreur | Non | Boutique (caisse) ; Bureau (2 bureaux) ; Cuisine (placards) ; Réserve (2 rangements, électronique) | 1 400 $, 30 s |
+| 27. Ordinaire, Boulevard Lumière | Greta Moreau, peureux ; Enzo Moreau, malin ; Marc Moreau, bagarreur | Non | Boutique (caisse) ; Bureau (2 bureaux) ; Cuisine (placards) ; Réserve (2 rangements, électronique) | 1 400 $, 30 s |
 | 28. Ordinaire, Rue du Casino | Carla Santoro, peureux ; Salma Santoro, malin | Non | Réserve (2 rangements, électronique) ; Bureau (2 bureaux, coffre) ; Boutique (caisse) | 1 630 $, 47 s |
 | 29. Ordinaire, Rue du Casino | Yanis Lambert, peureux | Non | Bureau (2 bureaux) ; Boutique (caisse) ; Réserve (2 rangements, électronique) | 1 300 $, 27 s |
 | 30. Ordinaire, Boulevard Lumière | Salma Haddad, bagarreur ; Hugo Haddad, peureux ; Judith Haddad, courageux | Oui | Boutique (caisse) ; Bureau (2 bureaux) ; Réserve (2 rangements, électronique) | 1 300 $, 27 s |
@@ -1589,8 +1598,16 @@ Les 40 bâtiments où tu peux entrer sont toujours les mêmes, dans toutes les p
 | Un client dans une boutique ouverte était vu comme un intrus | Bien reçu, sauf arme, cagoule, fouille ou menace | 11 |
 | Un corps qui n'était pas de toi était mis à ton nom chez les témoins | Jamais | 6 |
 | Un coffre ouvert par l'habitant ouvrait aussi les autres | Seulement celui-là | 4 |
+| Un dormeur n'entendait jamais qu'on force sa porte | Une chance de se réveiller à chaque bruit | 11 |
+| La même serrure donnait de l'expérience sans fin | Une seule fois, jusqu'à la réparation | 11 |
+| Client partout, même dans l'arrière-boutique | Seulement côté magasin | 11 |
+| Une porte déjà ouverte redemandait l'épreuve | Tu la pousses | 11 |
+| 8 meubles près d'une fenêtre passaient sous T | E les fouille | 13 |
+| Serrure jamais changée après une alarme | Changée dès ton départ | 14 |
+| Réputation perdue même cagoulé ou sans témoin | Seulement si on t'a vu | 9 |
+| Deux prénoms identiques dans un foyer | Prénoms différents | 1 |
 
-Le grand sac « plus voyant » l'est vraiment : 15 % (chapitre 2). Ces points ont été vérifiés par simulation. La boutique, le bruit à la porte et les horaires l'ont aussi été dans le jeu, au clavier. Le son de la perceuse, absent sur un second coffre, est revenu : il n'a pas été écouté.
+Le grand sac « plus voyant » n'a plus aucun effet sur les habitants : la phrase et le calcul ont été retirés. Ces points ont été vérifiés par simulation. La boutique, le bruit à la porte et les horaires l'ont aussi été dans le jeu, au clavier. Le son de la perceuse, absent sur un second coffre, est revenu : il n'a pas été écouté.
 
 ### Ce que GUIDE et RAPPORT disent mal
 

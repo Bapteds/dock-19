@@ -1,5 +1,5 @@
 /** Déplacement : suivre une arête, tourner au nœud, attendre le feu, s'installer, contourner. */
-import { CROWD } from '../../data';
+import { ASSETS, CROWD } from '../../data';
 import { angleDelta, headingTo } from '../query';
 import { lightAt } from '../traffic';
 import type { Vec2, Walker } from '../types';
@@ -212,6 +212,31 @@ function turnTo(w: Walker, heading: number, dt: number): void {
   w.heading = angleDelta(0, w.heading + (Math.abs(d) <= max ? d : Math.sign(d) * max));
 }
 
+/** Marge le long d'une carrosserie, et distance où l'on commence à en tenir compte, en mètres. */
+const CAR_GAP = 0.25, CAR_NEAR = 6;
+/** Aller à `to` depuis `from` fait entrer dans une voiture garée. Celui qui s'y trouve déjà passe : il en sort. */
+function intoCar(cars: Crowd['cars'], from: Vec2, to: Vec2): boolean {
+  return cars.some((v) => {
+    const s = Math.sin(v.heading), k = Math.cos(v.heading), [w, , l] = ASSETS[v.model].size;
+    const out = (p: Vec2) => {
+      const dx = p.x - v.pos.x, dz = p.z - v.pos.z;
+      return Math.max(Math.abs(dx * s + dz * k) - l / 2, Math.abs(dx * k - dz * s) - w / 2);
+    };
+    const d = out(to);
+    if (d >= CAR_GAP) return false;
+    const before = out(from);
+    return before > 0 && d < before - 1e-6;
+  });
+}
+/** Bloqué trop longtemps par le décor : il fait demi-tour et prend un autre chemin. */
+function blocked(c: Crowd, w: Walker): void {
+  w.memo.bloque = num(w, 'bloque') + c.ctx.dt;
+  if (num(w, 'bloque') <= GIVE_UP) return;
+  w.memo.bloque = 0;
+  w.memo.barre = num(w, 'e');
+  turnBack(w, c.net.edges);
+}
+
 /** Où passer, de côté, pour éviter quelqu'un. null : rien devant. */
 function sidestep(c: Crowd, w: Walker, along: number, side: number, dir: Vec2, length: number): number | null {
   for (const u of c.bodies) {
@@ -292,6 +317,7 @@ export function stepMoves(c: Crowd): void {
       turnBack(w, net.edges);
       continue;
     }
+    const cars = c.cars.filter((v) => Math.abs(v.pos.x - w.pos.x) < CAR_NEAR && Math.abs(v.pos.z - w.pos.z) < CAR_NEAR);
     let wanted = 0;
     if (near) {
       // Gêné trop longtemps, quelqu'un campe au coin : il se faufile.
@@ -299,35 +325,30 @@ export function stepMoves(c: Crowd): void {
       wanted = lane ?? 0;
       w.memo.gene = lane === null ? 0 : num(w, 'gene') + dt;
       if (num(w, 'gene') > GIVE_UP) w.memo.force = c.now + GIVE_UP;
-      if (c.cluttered) {
-        const at = Math.min(length, along + LOOK);
-        const clear = (s: number) => {
-          const x = fx + dir.x * at - dir.z * s, z = fz + dir.z * at + dir.x * s;
-          return isPath(net, x, z) && isWalkable(state, map, { cx: Math.floor(x), cz: Math.floor(z) });
-        };
-        if (!clear(wanted)) {
-          const line = { x: fx + dir.x * at, z: fz + dir.z * at };
-          const free = [0.9, -0.9, 1.7, -1.7].find((k) => clear(k)
-            && isClear(net, line, { x: line.x - dir.z * k, z: line.z + dir.x * k }));
-          if (free === undefined) {
-            w.memo.bloque = num(w, 'bloque') + dt;
-            if (num(w, 'bloque') > GIVE_UP) {
-              w.memo.bloque = 0;
-              w.memo.barre = num(w, 'e');
-              turnBack(w, net.edges);
-            }
-            continue;
-          }
-          wanted = free;
-          if (Math.abs(side - free) > 0.4) speed = 0.3;
-        } else if (num(w, 'bloque')) w.memo.bloque = 0;
+    }
+    if (cars.length || near && c.cluttered) {
+      const at = Math.min(length, along + LOOK);
+      const free = (x: number, z: number) => isWalkable(state, map, { cx: Math.floor(x), cz: Math.floor(z) });
+      // Une voiture ou un barrage vient d'être posé sur lui : il en sort.
+      const caught = !free(w.pos.x, w.pos.z);
+      const clear = (s: number) => {
+        const x = fx + dir.x * at - dir.z * s, z = fz + dir.z * at + dir.x * s;
+        return isPath(net, x, z) && (caught || free(x, z)) && !intoCar(cars, w.pos, { x, z });
+      };
+      if (!clear(wanted)) {
+        const line = { x: fx + dir.x * at, z: fz + dir.z * at };
+        const lane = [0.9, -0.9, 1.7, -1.7].find((k) => clear(k)
+          && isClear(net, line, { x: line.x - dir.z * k, z: line.z + dir.x * k }));
+        if (lane === undefined) { blocked(c, w); continue; }
+        wanted = lane;
+        if (Math.abs(side - lane) > 0.4) speed = 0.3;
       }
     }
     if (side !== wanted) {
       const max = SIDE_SPEED * dt;
       const next = Math.abs(wanted - side) <= max ? wanted : side + Math.sign(wanted - side) * max;
       const x = w.pos.x - dir.z * (next - side), z = w.pos.z + dir.x * (next - side);
-      if (Math.abs(next) < Math.abs(side) || isPath(net, x, z)) side = next;
+      if ((Math.abs(next) < Math.abs(side) || isPath(net, x, z)) && !intoCar(cars, w.pos, { x, z })) side = next;
     }
     let step = Math.min(length, along + speed * dt);
     let x = fx + dir.x * step - dir.z * side, z = fz + dir.z * step + dir.x * side;
@@ -340,6 +361,8 @@ export function stepMoves(c: Crowd): void {
       z = fz + dir.z * step + dir.x * side;
       if (!isPath(net, x, z) && c.now >= num(w, 'force') && isPath(net, w.pos.x, w.pos.z)) continue;
     }
+    if (intoCar(cars, w.pos, { x, z })) { blocked(c, w); continue; }
+    if (num(w, 'bloque')) w.memo.bloque = 0;
     w.speed = Math.hypot(x - w.pos.x, z - w.pos.z) / dt;
     w.pos.x = x;
     w.pos.z = z;

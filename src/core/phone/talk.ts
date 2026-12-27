@@ -4,7 +4,7 @@
  */
 import { ESTATE, NAV, PHONE, VEHICLES } from '../../data';
 import { checkContractCommand } from '../contracts';
-import { knownCases } from '../crime';
+import { knownCases, searchPlace } from '../crime';
 import { carePrice, fencePrice, sellableGoods } from '../economy';
 import { checkNavCommand, isFullyKnown } from '../nav';
 import { rumorLines } from '../npc';
@@ -21,6 +21,7 @@ import { askPact, checkPact, checkThreat, threaten } from './pacts';
 import { firstName, inDanger, note, spanOf, streetName, talk } from './people';
 import { say } from './messages';
 import { startTrip, checkTrip, isComingTrip, tripOf } from './trips';
+import { getMap } from '../world';
 
 type Params = TextRef['params'];
 export function offer(id: string, effect: PhoneEffect, reason: ChoiceOffer['reason'], params: Params = {}, label = id): ChoiceOffer {
@@ -222,7 +223,7 @@ function tellHim(ctx: SimContext, contact: Contact, key: string): TextRef {
     case 'affaire': {
       const file = [...knownCases(state)].sort((a, b) => b.progress - a.progress)[0];
       if (!file) return line('affaire_rien');
-      const named = file.suspects.some((s) => s.isPlayer), params = { rue: streetName(file.streetId), part: Math.round(file.progress) };
+      const named = file.suspects.some((s) => s.isPlayer), params = { rue: streetName(file.streetId), part: Math.round(file.progress), lieu: searchPlace(getMap(), file) };
       return line(file.warrant && !file.warrant.done ? 'affaire_mandat' : named ? 'affaire_nom' : 'affaire', params);
     }
     case 'conseil': return line(state.finance.suspicion > 50 ? 'conseil_fisc' : state.police.level > 0 ? 'conseil_police' : 'conseil');

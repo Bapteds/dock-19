@@ -1,5 +1,6 @@
 {
   "maxVehicles": 36,
+  "outside": 0.45,
   "menuVehicles": 0,
   "spawnMin": 45,
   "spawnMax": 105,

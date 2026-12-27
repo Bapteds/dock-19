@@ -182,6 +182,7 @@ export function checkCommand(state: GameState, command: Command): RejectReason |
       return state.phase === 'planque' || outing(state) ? checkRemoteCommand(state, command) : 'mauvaise_phase';
     case 'scout_home':
     case 'enter_home':
+    case 'take_floor':
     case 'lock_try':
     case 'search_furniture':
     case 'take_good':
@@ -322,6 +323,7 @@ function applyCommand(ctx: SimContext, command: Command): void {
         break;
       case 'scout_home':
       case 'enter_home':
+      case 'take_floor':
       case 'lock_try':
       case 'search_furniture':
       case 'take_good':

@@ -131,8 +131,8 @@ export function opinionOf(state: GameState, personId: string): number {
   const seat = V4_OPEN ? seatOf(state, personId) : null;
   return seat ? state.people.list[seat.key]?.opinion ?? 0 : 0;
 }
-/** Humeur d'un quartier envers le joueur, de -1 (volets fermés, rues vides) à 1 (on offre un verre). Pour `crowd`, le rendu et le son. */
-export function moodOf(state: GameState, districtId: DistrictId): number {
+/** Humeur d'un quartier envers le joueur, 0 hors quartier (null), de -1 (volets fermés, rues vides) à 1 (on offre un verre). Pour `crowd`, le rendu et le son. */
+export function moodOf(state: GameState, districtId: DistrictId | null): number {
   return V4_OPEN ? readMood(state, districtId) : 0;
 }
 /** Ce commerce, bar ou bureau est ouvert à cette heure et a quelqu'un pour le tenir. Vrai pour tout autre bâtiment. */

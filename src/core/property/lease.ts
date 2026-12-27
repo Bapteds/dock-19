@@ -16,7 +16,7 @@ import { isFrozen, propertyPrices } from './places';
 
 export const TENANCY = estate.tenancy;
 export const cash = (money: number): Cost => ({ ...noCost(), money });
-export const districtOfProperty = (ctx: SimContext, def: PropertyDef): DistrictId => ctx.map.streets[def.streetId].districtId;
+export const districtOfProperty = (ctx: SimContext, def: PropertyDef): DistrictId | null => ctx.map.buildings.find((b) => b.id === def.buildingId)?.districtId ?? null;
 
 /** Le voisinage l'apprend. Un locataire n'est pas un des habitants suivis : on parle du lieu, pas de lui. */
 export function spread(ctx: SimContext, def: PropertyDef, kind: FactKind, weight: number, reputation: number): void {

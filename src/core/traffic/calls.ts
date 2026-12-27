@@ -6,11 +6,11 @@
  * `route` -> `sur_place` (garé, moteur coupé) -> `repart` -> retiré hors de vue. Tout est dans `Vehicle.memo` : une partie
  * rechargée au milieu continue. Volé, brûlé ou sans équipage, il n'est plus un appel : `callStatus` rend null.
  */
-import { TRAFFIC } from '../../data';
+import { TRAFFIC, VEHICLES } from '../../data';
 import { giveOrder } from '../combat';
-import { angleDelta, civicOf, distance, isActive } from '../query';
+import { angleDelta, civicOf, distance, isActive, wayGap } from '../query';
 import { PLAYER_ID, type EntityId, type GameState, type Lane, type MissionState, type SimContext, type Unit, type Vec2, type Vehicle, type VehicleId, type WayId } from '../types';
-import { lineOfSight } from '../world';
+import { lineOfSight, lanesAround, nearestLane, startsNear } from '../world';
 import { crewOf, makeVehicle, park, seat, takeWheel } from './boarding';
 import {
   addDiscs, groundAt, isCalled, isParked, plainTurn, shapeOf, touch, turnFor, unitIn, vm, type CallStage, type Disc, type Pose3,
@@ -155,21 +155,23 @@ interface Start { lane: Lane; at: number; asked: boolean }
 interface Stop { lane: number; at: number; pull: number; cost: number }
 interface Trip { lanes: number[]; stop: Stop; cost: number }
 
-/** Débuts de voie au bord de la carte, hors de vue et libres. */
+/** À quelle distance de l'équipe naît un véhicule appelé, au plus, et combien de départs on compare. */
+const FROM = 210, STARTS = 8;
+/** Portes de la ville, ou rues des environs, hors de vue et libres. La voie demandée d'abord. */
 function entriesFor(ctx: SimContext, m: MissionState, call: VehicleCall): Start[] {
-  const { map } = ctx, { l } = shapeOf(call.model), way = map.ways.find((w) => w.id === call.from);
-  const list: Start[] = [];
-  for (const lane of map.roads.lanes) {
-    if (!lane.entry || !admits(ctx, lane, call.model)) continue;
-    const { x, z } = lane.points[0], b = way?.band;
+  const { map } = ctx, { l } = shapeOf(call.model), way = map.ways.find((w) => w.id === call.from), list: (Start & { gap: number })[] = [];
+  const near = startsNear(map, call.to, 45, FROM, VEHICLES[call.model].heavy), some = near.length ? near : startsNear(map, call.to, 45, 5000, VEHICLES[call.model].heavy);
+  for (const { lane, gate } of some) {
+    if (!admits(ctx, lane, call.model)) continue;
     for (let at = l + 0.1; at < lane.length - 4; at += 5) {
       const p = pointAt(lane, at - l / 2);
       if (watchDistance(m, p) < 45 || !unseen(ctx, m, p) || !roomAt(ctx, m, call.model, p, 1.5)) continue;
-      list.push({ lane, at, asked: !b || (x >= b.cx && x <= b.cx + b.w && z >= b.cz && z <= b.cz + b.d) });
+      // Depuis une rue des environs, assez loin pour qu'on l'entende venir.
+      list.push({ lane, at, asked: !way || wayGap(way, lane.points[0]) < 1, gap: Math.abs(distance(p, call.to) - (gate ? 45 : 130)) });
       break;
     }
   }
-  return list;
+  return list.sort((a, b) => Number(b.asked) - Number(a.asked) || a.gap - b.gap).slice(0, STARTS);
 }
 
 /** Il passe si sa largeur laisse la place de se croiser. Dans un croisement, c'est la voie d'après qui compte. */
@@ -180,29 +182,50 @@ function admits(ctx: SimContext, lane: Lane, model: VehicleId): boolean {
 }
 
 /** Temps pour atteindre le début de chaque voie. `avoid` : personne à approcher, filature. */
-function spread(ctx: SimContext, model: VehicleId, from: number, at: number, first: number | undefined, avoid: Vec2 | null): { cost: number[]; prev: number[] } {
+function spread(ctx: SimContext, model: VehicleId, from: number, at: number, first: number | undefined, avoid: Vec2 | null, goals: ReadonlySet<number>): { cost: number[]; prev: number[] } {
   const { lanes } = ctx.map.roads, n = lanes.length;
   const cost = new Array<number>(n).fill(Infinity), prev = new Array<number>(n).fill(-1), done = new Array<boolean>(n).fill(false);
   // Une voie encombrée par une voiture arrêtée se double, mais coûte du temps.
   const jam = new Map<number, number>();
   for (const v of ctx.state.traffic.vehicles) {
     if (onRails(v)) continue;
-    for (const lane of lanes) if (lane.junction === null && project(lane, v.pos).gap < 1.4) jam.set(lane.id, (jam.get(lane.id) ?? 0) + 7);
+    for (const lane of lanesAround(ctx.map, v.pos, 1.4)) if (lane.junction === null && project(lane, v.pos).gap < 1.4) jam.set(lane.id, (jam.get(lane.id) ?? 0) + 7);
   }
+  const shy = new Set(avoid ? lanesAround(ctx.map, avoid, TAIL.near).map((l) => l.id) : []);
   const weigh = (l: Lane) => l.length / l.speed + (l.junction !== null ? 1.5 : 0) + (jam.get(l.id) ?? 0)
-    + (avoid && l.junction === null && project(l, avoid).gap < TAIL.near - 2 ? 12 : 0);
+    + (avoid && shy.has(l.id) && l.junction === null && project(l, avoid).gap < TAIL.near - 2 ? 12 : 0);
   const start = lanes[from], left = (start.length - at) / start.speed;
-  for (const id of start.next) if (first === undefined || id === plainTurn(first)) { cost[id] = left; prev[id] = from; }
-  for (;;) {
-    let cur = -1;
-    for (let i = 0; i < n; i++) if (!done[i] && cost[i] < Infinity && (cur < 0 || cost[i] < cost[cur])) cur = i;
-    if (cur < 0) break;
+  // Tas : la ville entière a des milliers de voies. On s'arrête quand tous les buts sont atteints.
+  let missing = goals.size;
+  const heap: number[] = [], less = (a: number, b: number) => cost[a] < cost[b];
+  const push = (id: number) => { let i = heap.push(id) - 1; while (i > 0) { const up = (i - 1) >> 1; if (!less(heap[i], heap[up])) break; [heap[i], heap[up]] = [heap[up], heap[i]]; i = up; } };
+  const pop = (): number => {
+    const top = heap[0], last = heap.pop()!;
+    if (heap.length) {
+      heap[0] = last;
+      for (let i = 0; ;) {
+        let low = 2 * i + 1;
+        if (low >= heap.length) break;
+        if (low + 1 < heap.length && less(heap[low + 1], heap[low])) low++;
+        if (!less(heap[low], heap[i])) break;
+        [heap[i], heap[low]] = [heap[low], heap[i]];
+        i = low;
+      }
+    }
+    return top;
+  };
+  for (const id of start.next) if (first === undefined || id === plainTurn(first)) { cost[id] = left; prev[id] = from; push(id); }
+  while (heap.length) {
+    const cur = pop();
+    if (done[cur]) continue;
     done[cur] = true;
+    if (goals.has(cur) && !--missing) break;
     const c = cost[cur] + weigh(lanes[cur]);
     for (const id of lanes[cur].next) {
-      if (c >= cost[id] || !admits(ctx, lanes[id], model)) continue;
+      if (done[id] || c >= cost[id] || !admits(ctx, lanes[id], model)) continue;
       cost[id] = c;
       prev[id] = cur;
+      push(id);
     }
   }
   return { cost, prev };
@@ -210,7 +233,7 @@ function spread(ctx: SimContext, model: VehicleId, from: number, at: number, fir
 
 /** Le meilleur de ces arrêts depuis là, trajet compris. */
 function tripTo(ctx: SimContext, model: VehicleId, from: number, at: number, stops: readonly Stop[], first?: number, avoid: Vec2 | null = null): Trip | null {
-  const { lanes } = ctx.map.roads, { cost, prev } = spread(ctx, model, from, at, first, avoid);
+  const { lanes } = ctx.map.roads, { cost, prev } = spread(ctx, model, from, at, first, avoid, new Set(stops.map((s) => s.lane)));
   let best: Stop | null = null, bestCost = Infinity;
   for (const s of stops) {
     // Devant lui sur la même voie, avec la place de freiner.
@@ -333,8 +356,10 @@ function stopAt(ctx: SimContext, model: VehicleId, lane: Lane, at: number, self:
 }
 
 /** Un arrêt par voie proche, le plus près possible de `to`. */
+/** Plus loin que la voie la plus proche, celles où chercher une place où s'arrêter, en mètres. */
+const STOP_REACH = 90;
 function stopsNear(ctx: SimContext, model: VehicleId, to: Vec2, self: Vehicle | null): Stop[] {
-  const { l } = shapeOf(model), near = ctx.map.roads.lanes.filter((lane) => lane.junction === null && admits(ctx, lane, model))
+  const { l } = shapeOf(model), near = lanesAround(ctx.map, to, (nearestLane(ctx.map, to)?.gap ?? 0) + STOP_REACH).filter((lane) => lane.junction === null && admits(ctx, lane, model))
     .map((lane) => ({ lane, q: project(lane, to) })).sort((a, b) => a.q.gap - b.q.gap);
   const list: Stop[] = [];
   for (const { lane, q } of near) {
@@ -366,7 +391,7 @@ function tailed(ctx: SimContext, v: Vehicle): Vec2 | null {
 /** Places d'où on le voit sans être collé à lui. */
 function tailStops(ctx: SimContext, v: Vehicle, target: Vec2): Stop[] {
   const { state, map } = ctx, { l } = shapeOf(v.model), list: Stop[] = [];
-  for (const lane of map.roads.lanes) {
+  for (const lane of lanesAround(map, target, TAIL.max)) {
     if (lane.junction !== null || !admits(ctx, lane, v.model) || project(lane, target).gap > TAIL.max) continue;
     for (let at = l + 1; at < lane.length - 1; at += 5) {
       const p = poseAt(lane, at, 0, l) as Vec2, gap = distance(p, target);
@@ -557,10 +582,10 @@ function callBack(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, waited:
 
 /** Voie le long de laquelle il est garé. */
 function laneBeside(ctx: SimContext, v: Vehicle): Lane | null {
-  const { lanes } = ctx.map.roads, { l } = shapeOf(v.model);
+  const { l } = shapeOf(v.model);
   const nose = { x: v.pos.x + (Math.sin(v.heading) * l) / 2, z: v.pos.z + (Math.cos(v.heading) * l) / 2 };
   let best: Lane | null = null, bestGap = 6;
-  for (const lane of lanes) {
+  for (const lane of lanesAround(ctx.map, nose, bestGap)) {
     if (lane.junction !== null) continue;
     const q = project(lane, nose);
     if (q.gap >= bestGap || Math.abs(angleDelta(v.heading, headingAt(lane, q.at))) > 1) continue;

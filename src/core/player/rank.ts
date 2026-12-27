@@ -10,8 +10,8 @@
  * qu'on ne fait que longer ; tout ce qui ne sert pas au combat quand un ennemi est proche ; ce qui est refusé parce qu'il n'y a rien à faire.
  */
 import { PLAYER } from '../../data';
-import { areHostile, distance, inRect, isActive, rectDistance, vehicleById } from '../query';
-import { bodyDistance } from '../traffic';
+import { areHostile, distance, inRect, isActive, rectDistance, vehicleById, untilt } from '../query';
+import { reachGap } from '../traffic';
 import type { Command, ContainerKind, GameState, MapDef, MissionKind, RejectReason, Unit, Vec2 } from '../types';
 import { getMap, homeFacts, lineOfSight } from '../world';
 import { playerUnit } from './move';
@@ -79,10 +79,10 @@ function carOf(state: GameState, map: MapDef, c: Command): { theft: boolean; gap
   const ref = c.order.vehicle;
   if (typeof ref === 'string') {
     const parked = map.objects.find((o) => o.id === ref);
-    return parked ? { theft: true, gap: (p) => rectDistance(p, parked.rect) } : null;
+    return parked ? { theft: true, gap: (p) => rectDistance(untilt(parked, p), parked.rect) } : null;
   }
   const car = vehicleById(state, ref);
-  return car && { theft: car.role !== 'equipe' && car.role !== 'livraison', gap: (p) => bodyDistance(car, p) };
+  return car && { theft: car.role !== 'equipe' && car.role !== 'livraison', gap: (p) => reachGap(car, p) };
 }
 /** Il passe à côté sans s'arrêter ni aller vers elle. */
 function walksPast(state: GameState, unit: Unit, gap: (p: Vec2) => number): boolean {
@@ -195,7 +195,7 @@ function advances({ mission }: GameState, c: Command | null): boolean {
 }
 function carGap(state: GameState, unit: Unit, id: number): number | null {
   const car = vehicleById(state, id);
-  return car && bodyDistance(car, unit.pos);
+  return car && reachGap(car, unit.pos);
 }
 
 /** Filtre, classe et retire les doublons. La première qui n'est pas `aside` est celle de la touche E : voir `mainOffer`. */

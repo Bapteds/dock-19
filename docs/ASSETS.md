@@ -66,6 +66,113 @@ Aucun bâtiment, donc rien pour `blender-ville`. Commissariat, tribunal et priso
 - Sobre : ni sang visible sur les modèles, ni croix ou insigne réel, ni texte lisible.
 - **Poids** : 1,5 Mo au plus pour la V4, dont 15 Ko par meuble, 80 Ko par véhicule, 250 Ko par personnage. Meubles et personnages de prison se chargent à l'entrée du lieu, pas au départ.
 
+## À faire pour la grande ville
+Prévu, **pas encore dans `assets.json`** : l'ajouter au moment de modéliser, avec ces dimensions. D'ici là, un bloc gris ou le modèle actuel le plus proche. Dimensions en mètres : largeur × hauteur × profondeur, façade vers +Z.
+
+- Largeur et profondeur entières. Un immeuble où l'on entre fait 12 m de côté au moins : sa nappe d'étage prend son emprise exacte (`docs/grande-carte/ETAT-FONDATIONS.md`, 6.7). **Une fois joué, il ne change plus d'emprise.**
+- Un modèle peut être tourné à n'importe quel angle : finir les quatre faces, pas de détail qui suppose un voisin collé.
+- Un bâtiment a une version simple `<id>_loin`, 150 triangles au plus. Les repères aussi, 300 au plus.
+- Chaussées, trottoirs, tabliers et parapets sont dessinés par le jeu à partir des données : pas de modèle de route.
+- Poids : 5 Mo au plus pour l'ensemble, chargés par quartier. Le premier chargement reste sous 20 Mo (11,6 aujourd'hui).
+
+**Immeubles et maisons (agent `blender-ville`)**
+
+| Identifiant | Dimensions | Triangles | Notes |
+|---|---|---:|---|
+| immeuble_terrasse_a, _b | 24 × 27 × 12 | 3 000 | barre des Terrasses, 9 étages, balcons ; hall au milieu d'un long côté ; étages : 4 portes |
+| immeuble_terrasse_c | 16 × 36 × 16 | 3 000 | tour des Terrasses, 12 étages |
+| immeuble_ancien_a, _b, _c | 12 × 15 × 12 | 3 000 | Vieille Ville, 4 étages, arcade au rez-de-chaussée, toit à pans |
+| immeuble_ancien_angle | 12 × 15 × 12 | 3 000 | le même, coin coupé, pour les places rondes |
+| immeuble_corniche_a, _b | 16 × 18 × 14 | 3 000 | hôtel et logements du bord de mer, terrasses arrondies |
+| tour_affaires_a, _b, _c | 20 × 45 × 20 | 3 000 | verre, socle ouvert de 5 m |
+| pavillon_a à pavillon_d | 10 × 6 × 9 | 3 000 | Lilas, 4 toits différents, garage attenant sur _b et _d |
+| villa_cedres_a, _b, _c | 18 × 8 × 14 | 3 000 | Cèdres, terrasse et piscine à part |
+| maison_vigneron, ferme | 14 × 7 × 10 | 3 000 | campagne |
+| usine_a, usine_b | 30 × 12 × 20 | 3 000 | Fonderies, toit en dents de scie |
+| entrepot_fret | 36 × 9 × 18 | 3 000 | Fonderies, quais de chargement sur +Z |
+| grande_surface_a, _b | 36 × 8 × 24 | 3 000 | zone commerciale |
+| galerie_terrasses | 60 × 9 × 40 | 6 000 | centre commercial, toit séparé (`toit`), allée centrale vide |
+| restaurant_volant | 12 × 5 × 10 | 3 000 | guichet sur +X |
+| salon_auto | 24 × 7 × 18 | 3 000 | vitrine sur +Z, intérieur vide, toit séparé |
+| station_service | 18 × 6 × 14 | 3 000 | auvent et boutique |
+| station_lavage | 12 × 5 × 8 | 1 500 | tunnel ouvert de 4,5 m |
+| motel | 30 × 6 × 9 | 3 000 | campagne, portes sur +Z |
+| mairie, cinema, gare_fret, caserne, stade_tribune | 24 × 12 × 16 | 3 000 | façades seules |
+
+**Grands repères (agent `blender-ville`)**
+
+| Identifiant | Dimensions | Triangles | Notes |
+|---|---|---:|---|
+| chateau_eau | 12 × 34 × 12 | 6 000 | Terrasses, peint |
+| kiosque | 8 × 6 × 8 | 2 000 | Lilas |
+| cheminees_fonderie | 16 × 48 × 8 | 4 000 | deux cheminées, `fumee_1`, `fumee_2` |
+| grande_roue | 30 × 34 × 8 | 6 000 | Corniche, `roue` séparée |
+| manoir | 28 × 14 × 18 | 6 000 | Cèdres |
+| tour_sommet | 24 × 80 × 24 | 6 000 | Affaires, la plus haute |
+| cathedrale | 30 × 42 × 52 | 6 000 | Vieille Ville |
+| silo | 10 × 26 × 10 | 2 500 | campagne |
+
+**Routes et ponts (agent `blender-ville`)**
+
+| Identifiant | Dimensions | Triangles | Notes |
+|---|---|---:|---|
+| pont_pile | 2 × 5 × 2 | 300 | pile sous un tablier, dessus à 4,6 m |
+| pont_riviere_garde | 4 × 1,1 × 0,3 | 150 | garde-corps répété |
+| glissiere | 4 × 0,8 × 0,3 | 120 | répétée, courbe par segments |
+| mur_antibruit | 4 × 3 × 0,3 | 120 |  |
+| portique_autoroute | 16 × 7,5 × 1 | 700 | `panneau_1`, `panneau_2` : texte posé par le jeu |
+| panneau_sortie, panneau_rue | 2 × 3 × 0,2 et 1 × 2,6 × 0,1 | 150 | texte posé par le jeu |
+| peage | 24 × 7 × 6 | 2 500 | 3 barrières fermées |
+| tunnel_entree | 18 × 9 × 6 | 1 500 | bouche noire |
+| candelabre_autoroute | 0,4 × 12 × 4 | 250 | `lampe` |
+| cone, barriere_travaux | 0,4 × 0,7 × 0,4 et 2 × 1 × 0,5 | 80 |  |
+
+**Bord de mer et ports (agent `blender-ville`)**
+
+| Identifiant | Dimensions | Triangles | Notes |
+|---|---|---:|---|
+| quai_pierre, digue, ponton | 4 × 2 × 4, 4 × 3 × 4, 4 × 1 × 2 | 200 | répétés ; champ `base` négatif |
+| cargo | 60 × 18 × 12 | 4 000 | `base` négatif |
+| grue_portique | 20 × 28 × 12 | 3 000 |  |
+| voilier, yacht | 10 × 14 × 3,5 et 18 × 7 × 5 | 1 500 | `base` négatif |
+| parasol, transat, cabine_plage | 2,4 × 2,4 × 2,4 | 200 |  |
+| rocher_a, _b, _c | 3 × 1,5 × 2 | 150 |  |
+
+**Décor répété (agent `blender-objets`)**
+
+| Identifiant | Dimensions | Triangles | Notes |
+|---|---|---:|---|
+| haie_basse, haie_haute | 2 × 1 × 0,6 et 2 × 2 × 0,8 | 120 | se touchent bout à bout |
+| cloture_bois, grillage, muret_pierre, portail | 2 × 1,2 × 0,1 ; 2 × 2 × 0,1 ; 2 × 0,9 × 0,4 ; 4 × 2 × 0,2 | 150 |  |
+| sapin, pin_parasol, cypres, peuplier, buisson | 3 × 7 × 3 | 400 |  |
+| palmier | 4 × 8 × 4 | 400 | Corniche |
+| champ_ble, champ_labour, vigne | 10 × 0,8 × 10 | 400 | se répète dans les deux sens |
+| botte_paille, tracteur | 1,5 × 1,5 × 1,5 et 4 × 3 × 2 | 150 et 2 000 |  |
+| piscine, barbecue, arroseur, niche, trampoline | 8 × 0,2 × 4 pour la piscine, 1,2 m ailleurs | 300 | jardins |
+| table_terrasse, etal_marche, store | 2 × 2,4 × 2 | 300 | Vieille Ville |
+| terrain_basket | 16 × 4 × 28 | 1 200 | Terrasses, sol compris |
+| wagon, wagon_citerne, rail | 12 × 4 × 3 ; 12 × 4 × 3 ; 4 × 0,2 × 2 | 900, 900, 80 | Fonderies |
+| epave_a, epave_b | 4,4 × 1,2 × 2 | 600 | casse |
+| conteneur_pile | 6 × 7,8 × 2,4 | 300 | 3 conteneurs empilés |
+| borne_essence, borne_peage | 1 × 2 × 0,6 | 200 |  |
+
+**Véhicules (agent `blender-objets`)**
+
+| Identifiant | Dimensions | Triangles | Notes |
+|---|---|---:|---|
+| voiture_grande_berline, voiture_cabriolet, voiture_grand_4x4, voiture_course | 2 × 1,5 × 5 au plus | 2 000 | Salon ; mêmes nœuds que `voiture_sport` |
+| camion_semi | 2,5 × 4 × 14 | 2 000 | Fonderies et autoroute. **Plus long que le bus** : `check-streets` ne le contrôle pas, le garder sur les grandes routes |
+
+**Hall et palier (agent `blender-interieurs`)**
+
+| Identifiant | Dimensions | Triangles | Notes |
+|---|---|---:|---|
+| boites_lettres_hall | 2 × 1,4 × 0,3 | 300 | dos vers -Z |
+| cabine_ascenseur | 2 × 2,4 × 2 | 400 | remplace la boîte dessinée par le code ; `porte_1`, `porte_2` |
+| escalier_immeuble | 2 × 2,4 × 2 | 400 | monte vers le mur ; remplace la boîte |
+| comptoir_gardien | 2 × 1,1 × 1 | 400 |  |
+| porte_palier | 1 × 2,1 × 0,1 | 150 | fermée |
+
 ## Animations
 Clips du pack : table de correspondance dans `assets-src/personnages/LISEZMOI.md`. Les noms d'origine sont gardés dans `animations_m` et `animations_f`. Les clips à créer s'appellent exactement `crouch` (boucle), `reload` (une fois), `carry` (marche en portant un homme, boucle), sur les os d'origine.
 

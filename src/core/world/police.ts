@@ -324,7 +324,9 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
   // V3. Un appel : ils vont là d'où il vient.
   const called = typeof memo.appel_x === 'number' ? { x: memo.appel_x, z: Number(memo.appel_z) } : null;
   const crime = called ?? (lead ? { ...lead.pos } : { x: Number(memo.lieu_x), z: Number(memo.lieu_z) });
-  const street = ctx.map.streets[called || (lead && mission.sortie) ? streetAt(ctx.map, crime) : mission.streetId];
+  const id = called || (lead && mission.sortie) ? streetAt(ctx.map, crime) : mission.streetId, posts = id === null ? null : ctx.map.streets[id];
+  // Hors d'une rue à prendre : ni place ni barrage écrits, on vient par les rues, puis de n'importe où hors de vue.
+  const street = { policeSpawns: posts?.policeSpawns ?? ctx.map.walkSpots.filter((s) => distance(s.pos, crime) > 25 && distance(s.pos, crime) < 90).map((s) => s.pos), policeCarSlots: posts?.policeCarSlots ?? [], roadblockSlots: posts?.roadblockSlots ?? [] };
   let driven = 0;
   if (mission.sortie) {
     driven = sendCars(ctx, mission, squad, level, crime);

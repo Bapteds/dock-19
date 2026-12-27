@@ -20,7 +20,10 @@ import { doorState, stepDoors } from './doors';
 import { isOpenShop, isOwned } from './facts';
 import { layoutOf } from './interior';
 
+import { checkFloor, stepSheet, takeFloor } from './tower';
+
 export { homeFacts, type HomeFacts } from './facts';
+export { floorInteractions } from './tower';
 
 const REACH = PLAYER.interactDistance;
 
@@ -48,6 +51,7 @@ export function needleAt(test: LockTest, now: number): number {
 export function stepHomes(ctx: SimContext): void {
   const { homes, mission } = ctx.state;
   stepDoors(ctx);
+  stepSheet(ctx);
   if (!mission?.sortie?.player || mission.sortie.civic || mission.outcome) {
     if (homes.active || homes.scoutingId !== null) leaveHome(ctx);
     return;
@@ -111,6 +115,7 @@ function radioSpot(home: HomeDef): Furniture | null {
 export function checkHomeCommand(state: GameState, c: HomeCommand): RejectReason | null {
   const { active, list, scoutingId } = state.homes, unit = playerUnit(state);
   if (!state.mission?.sortie?.player || state.mission.sortie.civic || state.mission.outcome || !unit || !isActive(unit)) return 'personnage_indisponible';
+  if (c.type === 'take_floor') return checkFloor(state, unit, c);
   switch (c.type) {
     case 'scout_home': {
       if (c.homeId === null) return scoutingId === null ? 'inutile' : null;
@@ -158,6 +163,7 @@ export function applyHomeCommand(ctx: SimContext, c: HomeCommand): RejectReason 
   const { state } = ctx, reason = checkHomeCommand(state, c);
   if (reason) return reason;
   const { homes } = state, unit = playerUnit(state)!, active = homes.active;
+  if (c.type === 'take_floor') { takeFloor(ctx, unit, c); return null; }
   const home = homeDef(c.type === 'enter_home' ? c.homeId : active?.homeId ?? null);
   switch (c.type) {
     case 'scout_home': homes.scoutingId = c.homeId; break;

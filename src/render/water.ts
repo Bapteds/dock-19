@@ -7,12 +7,15 @@ export const WATER_Y = -1.2;
 /** Au-delà de MARGIN, la nappe continue en brume unie jusqu'à cette distance de la carte : plus que ce que voit la caméra. */
 const FAR = 140;
 
+/** La carte, plus `by` mètres tout autour. */
+export const around = (map: MapDef, by: number): CellRect => ({ cx: map.x0 - by, cz: map.z0 - by, w: map.width + by * 2, d: map.depth + by * 2 });
+
 /** Bassins prolongés hors de la carte quand ils en touchent le bord. */
 export function basins(map: MapDef): CellRect[] {
+  const all = around(map, MARGIN), x1 = map.x0 + map.width, z1 = map.z0 + map.depth;
   return map.water.map(({ cx, cz, w, d }) => {
-    const x0 = cx <= 0 ? -MARGIN : cx, z0 = cz <= 0 ? -MARGIN : cz;
-    const x1 = cx + w >= map.width ? map.width + MARGIN : cx + w, z1 = cz + d >= map.depth ? map.depth + MARGIN : cz + d;
-    return { cx: x0, cz: z0, w: x1 - x0, d: z1 - z0 };
+    const a = cx <= map.x0 ? all.cx : cx, b = cz <= map.z0 ? all.cz : cz;
+    return { cx: a, cz: b, w: (cx + w >= x1 ? all.cx + all.w : cx + w) - a, d: (cz + d >= z1 ? all.cz + all.d : cz + d) - b };
   });
 }
 /** Ce qui reste de `whole` une fois les trous retirés. */
@@ -53,9 +56,8 @@ export function flat(rects: CellRect[], y: number, whole: CellRect): BufferGeome
 export function water(map: MapDef, mirror: Record<string, IUniform>): Mesh | null {
   const rects = basins(map);
   if (!rects.length) return null;
-  const around = (m: number): CellRect => ({ cx: -m, cz: -m, w: map.width + m * 2, d: map.depth + m * 2 });
   // Le large passe 2 m sous le bord du sol, plus haut : pas de fente entre les deux.
-  const offshore = without(around(FAR), [around(MARGIN - 2)]);
+  const offshore = without(around(map, FAR), [around(map, MARGIN - 2)]);
   const material = new ShaderMaterial({
     uniforms: { ...U, ...mirror, uDeep: { value: new Color('#0e2a30') } },
     vertexShader: 'varying vec3 vW; void main() { vW = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',

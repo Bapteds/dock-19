@@ -128,7 +128,7 @@ export function stepFear(c: Crowd, dt: number, threats: readonly Unit[], carrier
       }
       if (source && source.level * CARRY > w.fear) {
         w.fear = Math.min(source.level * CARRY, w.fear + fear.spreadPerSecond * dt);
-        setDanger(w, source);
+        setDanger(w, { x: source.x, z: source.z });
         continue;
       }
     }

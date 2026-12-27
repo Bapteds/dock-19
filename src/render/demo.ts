@@ -9,7 +9,7 @@
 import { DEFAULT_KEYS } from '../app/keys';
 import { DEFAULT_MAP, type Frame, type Settings, type ViewState } from '../app/api';
 import { clockOf } from '../core/city';
-import { openV4 } from '../core/query';
+import { cellAt, groundAt, openV4 } from '../core/query';
 import { createNewGame, createSim } from '../core/sim';
 import { lightAt } from '../core/traffic';
 import {
@@ -84,8 +84,8 @@ function stepVehicle(v: Vehicle, all: Vehicle[], now: number, dt: number): void 
   }
   const left = lane.length - v.lane.at;
   if (lane.stopAt !== null) {
-    const j = junctions[lane.stopAt], axis = Math.abs(s) > 0.7 ? 'x' : 'z';
-    if (j.control === 'feux' && lightAt(j, axis, now) !== 'vert' && left < 24) room = Math.min(room, left - 3);
+    const j = junctions[lane.stopAt];
+    if (j.control === 'feux' && lightAt(j, lane.phase, now) !== 'vert' && left < 24) room = Math.min(room, left - 3);
   }
   const goal = Math.max(0, Math.min(lane.speed, room * 0.9)), before = v.speed;
   v.speed = Math.max(0, v.speed + Math.max(-9 * dt, Math.min(3.5 * dt, goal - v.speed)));
@@ -115,13 +115,13 @@ const STILL: Record<string, WalkerAction[]> = {
 };
 /** Trottoirs : suites de cases libres le long des rues, parcourues en aller-retour. */
 function walkways(): { x: number; z: number; dx: number; dz: number; length: number }[] {
-  const out: { x: number; z: number; dx: number; dz: number; length: number }[] = [], W = map.width, D = map.depth;
-  const free = (x: number, z: number) => map.cells[z * W + x] === 'libre' && ['trottoir', 'place', 'quai'].includes(map.ground[z * W + x]);
+  const out: { x: number; z: number; dx: number; dz: number; length: number }[] = [], { cx: X, cz: Z, w: W, d: D } = map.origin;
+  const free = (x: number, z: number) => cellAt(map, x + X, z + Z) === 'libre' && ['trottoir', 'place', 'quai'].includes(groundAt(map, x + X, z + Z));
   for (const [n, m, at] of [[D, W, (a: number, b: number) => [b, a]], [W, D, (a: number, b: number) => [a, b]]] as const) {
     for (let a = 0; a < n; a++) for (let b = 0; b < m; b++) {
       let e = b;
       while (e < m && free(at(a, e)[0], at(a, e)[1])) e++;
-      if (e - b > 12) { const [x, z] = at(a, b), [x1, z1] = at(a, b + 1); out.push({ x: x + 0.5, z: z + 0.5, dx: x1 - x, dz: z1 - z, length: e - b - 1 }); }
+      if (e - b > 12) { const [x, z] = at(a, b), [x1, z1] = at(a, b + 1); out.push({ x: x + X + 0.5, z: z + Z + 0.5, dx: x1 - x, dz: z1 - z, length: e - b - 1 }); }
       b = Math.max(b, e);
     }
   }

@@ -5,8 +5,8 @@
  */
 import { BatchedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type BufferGeometry } from 'three';
 import { isTaped, signsOf } from '../core/crime';
-import { distance, rectCenter } from '../core/query';
-import type { AssetId, CellRect, EmergencyCall, EntityId, GameState, MapDef, Trace, Vec2 } from '../core/types';
+import { cellAt, distance, inMap, rectCenter } from '../core/query';
+import type { CellKind, AssetId, CellRect, EmergencyCall, EntityId, GameState, MapDef, Trace, Vec2 } from '../core/types';
 import { PLAYER_ID } from '../core/types';
 import { ASSETS, CRIME } from '../data';
 import type { Library } from './assets';
@@ -168,9 +168,9 @@ export class Aftermath {
     return out;
   }
 
-  private kindAt(x: number, z: number): MapDef['cells'][number] | null {
+  private kindAt(x: number, z: number): CellKind | null {
     const cx = Math.floor(x), cz = Math.floor(z);
-    return cx < 0 || cz < 0 || cx >= this.map.width || cz >= this.map.depth ? null : this.map.cells[cz * this.map.width + cx];
+    return inMap(this.map, cx, cz) ? cellAt(this.map, cx, cz) : null;
   }
   /** Façade la plus proche d'un point, avec le cap de celui qui la regarde de dos : ce qui y est accroché tourne le dos au mur. */
   private wallNear(p: Vec2, reach: number): Wall | null {

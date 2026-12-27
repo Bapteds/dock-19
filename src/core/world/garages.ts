@@ -3,10 +3,9 @@
  * Une seule règle pour l'image et pour la grille : le rendu dessine ce que rend `parkedCars`, `geometry.ts` en fait un obstacle.
  */
 import { ASSETS, ESTATE } from '../../data';
-import { rectCenter } from '../query';
+import { cellAt, cellIndex, groundAt, rectCenter } from '../query';
 import type { CellRect, EntityId, GameState, MapDef, MissionState, Pose, PropertyDef, SimContext, StoredVehicle, Vec2 } from '../types';
 import { freeSpot } from './geometry';
-import { buildWalkGraph } from './roads';
 
 /** Lieu d'une voiture rangée à la planque. Même nom que `HIDEOUT_PLACE` (`property`), qui importe `world`. */
 const HIDEOUT = 'planque';
@@ -33,18 +32,18 @@ const boxOf = (x: number, z: number, w: number, d: number): Box => ({ x0: x - w 
 const rectBox = (r: CellRect): Box => ({ x0: r.cx, z0: r.cz, x1: r.cx + r.w, z1: r.cz + r.d });
 const touch = (a: Box, b: Box, gap: number) => a.x0 < b.x1 + gap && b.x0 < a.x1 + gap && a.z0 < b.z1 + gap && b.z0 < a.z1 + gap;
 /** Lignes que suivent les passants, coupées tous les demi-mètres. */
-let walks: Vec2[] | null = null;
-function walkLines(): Vec2[] {
-  if (walks) return walks;
-  walks = [];
-  const { nodes, links } = buildWalkGraph();
+let walks: { map: MapDef; points: Vec2[] } | null = null;
+function walkLines(map: MapDef): Vec2[] {
+  if (walks?.map === map) return walks.points;
+  const points: Vec2[] = [], { nodes, links } = map.walk;
   links.forEach((list, from) => {
     for (const { to } of list) if (to > from) {
       const a = nodes[from], b = nodes[to], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) * 2));
-      for (let i = 0; i <= n; i++) walks!.push({ x: a.x + ((b.x - a.x) * i) / n, z: a.z + ((b.z - a.z) * i) / n });
+      for (let i = 0; i <= n; i++) points.push({ x: a.x + ((b.x - a.x) * i) / n, z: a.z + ((b.z - a.z) * i) / n });
     }
   });
-  return walks;
+  walks = { map, points };
+  return points;
 }
 const near = (p: Vec2, b: Box) => Math.hypot(Math.max(b.x0 - p.x, 0, p.x - b.x1), Math.max(b.z0 - p.z, 0, p.z - b.z1));
 
@@ -60,9 +59,8 @@ export function garageSlotsOf(map: MapDef, def: PropertyDef): Pose[] {
   const objects = map.objects.map((o) => rectBox(o.rect));
   const open = (b: Box): boolean => {
     for (let z = Math.floor(b.z0 + 0.01); z < b.z1 - 0.01; z++) for (let x = Math.floor(b.x0 + 0.01); x < b.x1 - 0.01; x++) {
-      if (x < 0 || z < 0 || x >= map.width || z >= map.depth) return false;
-      const i = z * map.width + x, g = map.ground[i];
-      if (map.cells[i] !== 'libre' || (g !== 'cour' && g !== 'quai' && g !== 'trottoir')) return false;
+      const g = groundAt(map, x, z);
+      if (cellAt(map, x, z) !== 'libre' || (g !== 'cour' && g !== 'quai' && g !== 'trottoir')) return false;
     }
     return !objects.some((o) => touch(b, o, 0));
   };
@@ -70,9 +68,9 @@ export function garageSlotsOf(map: MapDef, def: PropertyDef): Pose[] {
   // Sa propre fenêtre ne sert plus une fois le bien acheté.
   for (const e of map.entrances) if (e.kind !== 'fenetre' || e.buildingId !== def.buildingId) (e.kind === 'principale' || e.kind === 'service' ? doors : back).push(e.pos);
   const paved = (b: Box) => [[b.x0, b.z0], [b.x1, b.z0], [b.x0, b.z1], [b.x1, b.z1]]
-    .filter(([x, z]) => map.ground[Math.floor(z) * map.width + Math.floor(x)] === 'trottoir').length;
+    .filter(([x, z]) => groundAt(map, x, z) === 'trottoir').length;
   const things = [def.sign.pos, ...map.walkSpots.map((s) => s.pos)];
-  const lines = walkLines().filter((p) => near(p, rectBox(r)) < LENGTH + PAST);
+  const lines = walkLines(map).filter((p) => near(p, rectBox(r)) < LENGTH + PAST);
   const ahead = FRONT[rot], porch = boxOf(def.door.x, def.door.z, ahead.x ? 1.4 : 2 * PORCH, ahead.x ? 2 * PORCH : 1.4);
   // Bâtiments pris pour des blocs pleins : assez pour savoir de quel côté on verra la voiture.
   const tall = map.buildings.map((b) => ({ ...rectBox(b.rect), top: ASSETS[b.asset].size[1] * ROOF }));
@@ -194,9 +192,9 @@ export function clearSlots({ state, map }: SimContext, mission: MissionState): v
     const close = mission.units.filter((u) => u.vehicleId === null && Math.abs(u.pos.x - p.at.pos.x) < LENGTH && Math.abs(u.pos.z - p.at.pos.z) < LENGTH);
     if (!close.length) continue;
     const under = new Set<number>();
-    cellsUnder(p, (x, z) => under.add(z * map.width + x));
+    cellsUnder(p, (x, z) => under.add(cellIndex(map, x, z)));
     for (const u of close) {
-      if (!under.has(Math.floor(u.pos.z) * map.width + Math.floor(u.pos.x))) continue;
+      if (!under.has(cellIndex(map, Math.floor(u.pos.x), Math.floor(u.pos.z)))) continue;
       const door = map.properties.find((d) => d.id === p.car.place)?.door ?? rectCenter(map.hideout.entrance);
       u.pos = freeSpot(state, map, u.pos, door);
     }

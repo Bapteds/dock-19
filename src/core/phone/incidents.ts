@@ -10,7 +10,7 @@ import { addClue, applyCrimeCommand, checkCrimeCommand, searchPlace } from '../c
 import { applyContractCommand, checkContractCommand } from '../contracts';
 import { fencePrice, payFrom, priceReason, sellableGoods } from '../economy';
 import { personGone, personOf, presentAt } from '../npc';
-import { distance, isActive, manById, newId, noCost, rectCenter, streetAt, unitById } from '../query';
+import { distance, isActive, manById, newId, noCost, rectCenter, streetAt, unitById, inSentence, placeAt } from '../query';
 import {
   FRIEND_IDS, GANG_IDS, INCIDENT_IDS, STREET_IDS, VEHICLE_IDS, VENGEANCE_ANSWERS,
   type CallChoice, type CaseFile, type Contact, type ContactRef, type Cost, type GameState, type Incident, type IncidentId, type Man, type Memo, type Message,
@@ -147,7 +147,7 @@ const KINDS: Record<IncidentId, Kind> = {
   },
   photo_joueur: {
     answers: ['payer', 'jarrive', 'non'], time: I.lookTime,
-    find: (state) => { const c = seenCase(state); return c && { ref: { type: 'inconnu', key: `photo_${c.id}` }, memo: { caseId: c.id }, priced: true, params: { rue: streetName(c.streetId) } }; },
+    find: (state) => { const c = seenCase(state); return c && { ref: { type: 'inconnu', key: `photo_${c.id}` }, memo: { caseId: c.id }, priced: true, params: { rue: streetName(c) } }; },
     check: (state, i, answer) => (answer === 'payer' ? canPay(state, Number(i.memo.somme)) : null),
     accept: (ctx, i, answer) => (answer !== 'payer' ? null : pay(ctx, Number(i.memo.somme)) ? 'reussite' : 'echec'),
     end: (ctx, i, what) => {
@@ -160,7 +160,7 @@ const KINDS: Record<IncidentId, Kind> = {
   },
   faux_numero: {
     answers: ['ecouter', 'non'],
-    find: (state) => { const h = emptyHome(state); return h && { ref: { type: 'inconnu', key: 'faux_numero' }, memo: { homeId: h.id }, params: { rue: streetName(h.streetId), lieu: h.kind === 'commerce' ? 'la boutique' : 'la maison' } }; },
+    find: (state) => { const h = emptyHome(state); return h && { ref: { type: 'inconnu', key: 'faux_numero' }, memo: { homeId: h.id }, params: { rue: streetName({ streetId: h.streetId, pos: h.doorOutside }), lieu: h.kind === 'commerce' ? 'la boutique' : 'la maison' } }; },
     accept: (ctx, i) => {
       const home = getMap().homes.find((h) => h.id === i.memo.homeId)!, { streetId } = home;
       addMessage(ctx, i.contactId, 'lui', { text: textOf(ctx, i, 'adresse'), attachment: { type: 'lieu', target: { type: 'point', pos: { ...home.doorOutside } }, streetId } }, true);
@@ -228,7 +228,7 @@ const KINDS: Record<IncidentId, Kind> = {
     answers: ['jy_vais', 'non'], time: I.lookTime,
     find: (state) => {
       const v = prize(state), c = v && (known(state, (x) => x.kind === 'mecanicien' || x.kind === 'receleur')?.ref ?? (someone(state, () => true) && manRef(someone(state, () => true)!)));
-      return v && c ? { ref: c, memo: { voiture: v.id }, pos: v.pos, params: { voiture: VEHICLES[v.model].name, rue: streetName(streetAt(getMap(), v.pos)) } } : null;
+      return v && c ? { ref: c, memo: { voiture: v.id }, pos: v.pos, params: { voiture: VEHICLES[v.model].name, rue: inSentence(placeAt(getMap(), v.pos)) } } : null;
     },
     accept: (ctx, i) => { aim(ctx, { type: 'point', pos: { ...i.pos! } }); return null; },
     result: (ctx, i) => {
@@ -241,7 +241,7 @@ const KINDS: Record<IncidentId, Kind> = {
     answers: ['prevenir', 'non'],
     find: (state) => {
       const c = known(state, (x) => x.kind === 'avocat'), file = c && state.crime.cases.find((f) => f.warrant && !f.warrant.done && f.warrant.at > state.time.now && f.memo.avocatTel !== true);
-      return file ? { ref: c!.ref, memo: { caseId: file.id }, params: { temps: spanOf(file.warrant!.at - state.time.now), rue: streetName(file.streetId), lieu: searchPlace(getMap(), file) } } : null;
+      return file ? { ref: c!.ref, memo: { caseId: file.id }, params: { temps: spanOf(file.warrant!.at - state.time.now), rue: streetName(file), lieu: searchPlace(getMap(), file) } } : null;
     },
     // Il connaît maintenant l'affaire et l'heure : elles entrent dans l'agenda.
     accept: (ctx, i) => { const f = ctx.state.crime.cases.find((c) => c.id === i.memo.caseId); if (f) { f.known = true; ctx.state.phone.memo[`mandat:${f.id}`] = true; } return 'reussite'; },
@@ -258,7 +258,7 @@ const KINDS: Record<IncidentId, Kind> = {
   },
   temoin_hesitant: {
     answers: ['payer', 'intimider', 'non'],
-    find: (state) => { const w = wary(state); return w && { ref: { type: 'habitant', personId: w.personId }, memo: { caseId: w.file.id, clueId: w.clueId }, params: { rue: streetName(w.file.streetId), prix: CRIME.actions.payer.cost } }; },
+    find: (state) => { const w = wary(state); return w && { ref: { type: 'habitant', personId: w.personId }, memo: { caseId: w.file.id, clueId: w.clueId }, params: { rue: streetName(w.file), prix: CRIME.actions.payer.cost } }; },
     command: (state, i, answer) => caseAction(state, i, answer as 'payer' | 'intimider'),
     accept: (ctx, i, answer) => {
       if (applyCrimeCommand(ctx, caseAction(ctx.state, i, answer as 'payer' | 'intimider'))) return 'echec';
@@ -299,7 +299,7 @@ const byId = (state: GameState, id: number | null): Incident | null => state.pho
 const paramsOf = (i: Incident): Params => Object.fromEntries(Object.entries(i.memo).filter(([k]) => k.startsWith('p_')).map(([k, v]) => [k.slice(2), v as string | number]));
 /** Rue, délai, somme : ce que ses phrases peuvent dire. */
 export const incidentParams = (_ctx: SimContext, i: Incident): Params =>
-  ({ ...(i.streetId && { rue: streetName(i.streetId) }), temps: spanOf(KINDS[i.kind].time ?? I.helpTime), ...paramsOf(i) });
+  ({ ...((i.streetId || i.pos) && { rue: streetName(i) }), temps: spanOf(KINDS[i.kind].time ?? I.helpTime), ...paramsOf(i) });
 const textOf = (ctx: SimContext, i: Incident, what: string): TextRef => talk(ctx, contactById(ctx.state, i.contactId)!, `evenement/${i.kind}/${what}`, incidentParams(ctx, i));
 const tellIt = (ctx: SimContext, i: Incident, what: 'annonce' | 'accepte' | End): void => ctx.emit({ type: 'phone_incident', incidentId: i.id, kind: i.kind, what });
 /** Où ça se passe, à joindre au message : un clic y mène. */

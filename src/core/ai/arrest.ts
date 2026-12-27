@@ -17,7 +17,7 @@
 import { AI, COMBAT, NPC, PLAYER, TRAFFIC, WEAPONS } from '../../data';
 import { clockOf } from '../city';
 import { distance, isActive, toCell, cellCenter, vehicleById } from '../query';
-import { bodyDistance } from '../traffic';
+import { reachGap } from '../traffic';
 import { PLAYER_ID, type GameState, type MissionState, type Unit, type Vec2 } from '../types';
 import { isWalkable } from '../world';
 import {
@@ -147,7 +147,7 @@ export function betrayed(b: Brain, u: AiUnit, by: Unit): void {
 /** Écart avec lui, ou avec sa voiture. */
 function gapTo(b: Brain, p: Vec2): number {
   const car = vehicleById(b.ctx.state, b.boss!.vehicleId);
-  return car ? bodyDistance(car, p) : distance(p, b.boss!.pos);
+  return car ? reachGap(car, p) : distance(p, b.boss!.pos);
 }
 
 // --- Sommation sur mandat ------------------------------------------------------------------

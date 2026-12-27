@@ -6,6 +6,8 @@
 import { ASSETS, COMBAT, MEN, PLAYER } from '../../data';
 import { isPhoneOut, phonePace } from '../phone/read';
 import { angleDelta, headingTo } from '../query';
+import type { Footing } from '../world/geometry';
+import { ontoMap, ontoPlan } from '../world/sheet';
 import { PLAYER_ID, type GameState, type PlayerIntent, type PlayerState, type Unit, type Vec2 } from '../types';
 
 /** Ce que `movePlayer` fait avancer. Dans la simulation : `unit.pos`, `player.velocity`, `unit.heading`. */
@@ -69,6 +71,20 @@ export function playerSpeed(state: GameState, unit: Unit, intent: PlayerIntent):
   if (unit.wounds.jambe > 0) v *= wounds.legSpeedMult;
   if (state.player.bodyId !== null || unit.carrying !== null) v *= wounds.carrySpeedMult;
   return v * phonePace(state);
+}
+
+/** Le même, là où il est : dans un étage, il avance et glisse le long de murs qui ont l'angle de l'immeuble. */
+export function movePlayerOn({ blocked, tower }: Footing, body: PlayerBody, intent: PlayerIntent, speed: number, dt: number, cars: readonly CarBody[]): void {
+  if (!tower) { movePlayer(body, intent, speed, blocked, dt, cars); return; }
+  const { angle } = tower, s = Math.sin(angle), c = Math.cos(angle), { pos, velocity } = body;
+  const inward = (v: Vec2): Vec2 => ({ x: v.x * c - v.z * s, z: v.x * s + v.z * c });
+  const own: PlayerBody = { pos: ontoPlan(tower, pos), velocity: inward(velocity), heading: body.heading - angle };
+  movePlayer(own, { ...intent, move: inward(intent.move), aim: intent.aim && ontoPlan(tower, intent.aim) }, speed, blocked, dt);
+  const p = ontoMap(tower, own.pos);
+  pos.x = p.x; pos.z = p.z;
+  velocity.x = own.velocity.x * c + own.velocity.z * s; velocity.z = -own.velocity.x * s + own.velocity.z * c;
+  // Même tour qu'avant : l'affichage passe d'un cap à l'autre sans détour.
+  body.heading += angleDelta(body.heading, own.heading + angle);
 }
 
 /** Avance `body` de `dt` secondes, au plus un pas de simulation. Ne lit rien d'autre que ses arguments. */

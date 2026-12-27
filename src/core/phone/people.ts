@@ -1,9 +1,10 @@
 /** Un homme au bout du fil : où il est, comment il parle, ce qu'on retient de lui. Lectures pures, sauf `speak` et `note`. */
-import { PHONE, PHONE_TEXTS, STREETS } from '../../data';
+import { PHONE, PHONE_TEXTS, STREETS, DISTRICTS } from '../../data';
 import { personOf } from '../npc';
-import { PLAYER_ID, type Contact, type EntityId, type GameState, type Man, type SimContext, type StreetId, type TextRef, type Unit } from '../types';
-import { isAway, manById } from '../query';
+import { PLAYER_ID, type Contact, type EntityId, type GameState, type Man, type SimContext, type StreetId, type TextRef, type Unit, type DistrictId } from '../types';
+import { isAway, manById, inSentence, placeOf, type Where } from '../query';
 import { say } from './messages';
+import { getMap } from '../world';
 
 /** `avec_moi` : dans la rue avec le joueur. `rentre` : déjà sorti cette fois, il ne ressort pas. */
 export type Whereabouts = 'base' | 'soin' | 'mission' | 'avec_moi' | 'en_route' | 'a_terre' | 'mort' | 'rentre';
@@ -79,11 +80,12 @@ export function note({ state }: SimContext, contact: Contact | null, key: string
   contact.history.splice(0, contact.history.length - PHONE.contacts.historyMax);
 }
 
-/** « la rue du Casino », « le quai des Brumes ». */
-export function streetName(id: StreetId): string {
-  const { name } = STREETS[id], low = name.charAt(0).toLowerCase() + name.slice(1);
-  return `${/^(quai|boulevard)/.test(low) ? 'le' : 'la'} ${low}`;
+/** « la rue du Casino », « le quai des Brumes ». Un lieu sans rue à prendre : la voie la plus proche. */
+export function streetName(at: StreetId | Where): string {
+  return inSentence(typeof at === 'string' ? STREETS[at].name : placeOf(getMap(), at));
 }
+/** « le port », « le centre ». */
+export const quarterName = (id: DistrictId): string => (id === 'centre' ? 'le centre' : inSentence(DISTRICTS[id].name).toLowerCase());
 /** « 40 secondes », « 2 minutes ». */
 export function spanOf(seconds: number): string {
   const s = Math.max(5, Math.ceil(seconds / 5) * 5);

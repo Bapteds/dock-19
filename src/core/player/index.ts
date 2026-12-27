@@ -14,10 +14,10 @@ import {
   PLAYER_ID, SKILL_IDS,
   type GameState, type HeldWeaponId, type Man, type PlayerCommand, type PlayerState, type RejectReason, type SimContext, type Unit, type WeaponSlot,
 } from '../types';
-import { applyWorldCommand, checkOuting, checkWorldCommand, endOuting, getMap, isWalkable, startOuting } from '../world';
+import { applyWorldCommand, checkOuting, checkWorldCommand, endOuting, getMap, isWalkable, startOuting, footing } from '../world';
 import { announce, applyArrest, checkArrest, drivesOff, isArrested, readCaught, seize } from './arrest';
 import { applyBody, checkBody, dropBody, stepBody } from './body';
-import { carsAround, hasSurrendered, idleIntent, intentOf, isDirect, isHeld, movePlayer, playerSpeed, playerUnit } from './move';
+import { carsAround, hasSurrendered, idleIntent, intentOf, isDirect, isHeld, movePlayerOn, playerSpeed, playerUnit } from './move';
 import { announceOutfit, applyOutfit, checkOutfit } from './outfit';
 import { applyHand, checkHand } from './weapons';
 
@@ -106,10 +106,7 @@ export function stepPlayer(ctx: SimContext): void {
   const intent = intentOf(state);
   if (isDirect(state, unit)) {
     const body = { pos: unit.pos, velocity: player.velocity, heading: unit.heading };
-    const cell = { cx: 0, cz: 0 };
-    movePlayer(body, intent, playerSpeed(state, unit, intent),
-      (cx, cz) => { cell.cx = cx; cell.cz = cz; return !isWalkable(state, map, cell); }, ctx.dt,
-      carsAround(state, unit.pos));
+    movePlayerOn(footing(state, map, unit.pos), body, intent, playerSpeed(state, unit, intent), ctx.dt, carsAround(state, unit.pos));
     unit.heading = body.heading;
     unit.crouched = intent.crouch;
     if (!isHeld(player)) {

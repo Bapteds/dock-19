@@ -1,0 +1,45 @@
+{
+  "id": "exemple",
+  "name": "Le Quartier d'exemple",
+  "streets": [
+    {"id": "exemple_avenue", "name": "Avenue de l'Exemple", "kind": "principale", "points": [[-560, -440], [-430, -420, 40], [-360, -390]], "walk": [2.5, 2.5]},
+    {"id": "exemple_avenue_est", "name": "Avenue de l'Exemple", "kind": "principale", "points": [[-360, -390], [-290, -360, 40], [-250, -300]], "walk": [2.5, 2.5]},
+    {"id": "exemple_impasse", "name": "Rue des Corbeaux", "kind": "petite", "points": [[-360, -390], [-374, -340, 30], [-350, -260], [-350, -220]], "laneWidth": 4.5, "walk": [2, 2]}
+  ],
+  "junctions": [
+    {"id": "exemple_t", "center": [-360, -390], "control": "priorite", "arms": [{"street": "exemple_avenue", "end": "fin"}, {"street": "exemple_avenue_est", "end": "debut"}, {"street": "exemple_impasse", "end": "debut", "yields": true}]}
+  ],
+  "district": {
+    "contour": [[-450, -450], [-280, -420], [-240, -330], [-290, -210], [-400, -210], [-440, -300]],
+    "look": "banlieue", "gang": "corbeaux", "boss": "chef", "bossStreet": "exemple_corbeaux",
+    "walkers": 30, "traffic": 0.5, "looks": {"passant_1": 20, "passant_2": 10, "passant_3": 25, "passant_docker": 3, "passante_1": 20, "passante_2": 12, "passante_3": 10, "passante_chic": 0},
+    "controlledIncomeMult": 1.15, "controlledAttackMult": 1.6, "lootWeights": {}
+  },
+  "gangs": {
+    "corbeaux": {"name": "Les Corbeaux", "crest": "crochet", "color": "#8a6fc4", "rivals": ["frappe", "frappe", "cogneur"], "groupRadius": 0, "preferredRangeMult": 1, "ai": {}}
+  },
+  "fronts": {
+    "exemple_corbeaux": {
+      "street": "exemple_impasse", "name": "Rue des Corbeaux", "difficulty": 2, "incomePerMinute": 5, "influencePerMinute": 0.3, "captureInfluence": 15,
+      "watch": {"frappe": 2}, "gang": {"frappe": 3, "cogneur": 1, "chef": 1}, "reinforcement": {"frappe": 2}, "reinforcementWaves": 1, "containers": 2,
+      "area": {"cx": -400, "cz": -340, "w": 80, "d": 110}, "spawn": {"cx": -358, "cz": -236, "w": 8, "d": 6}, "exit": {"cx": -360, "cz": -232, "w": 14, "d": 8}, "capture": {"cx": -372, "cz": -322, "w": 16, "d": 18},
+      "enemies": [[-376, -318], [-355, -312], [-374, -306], [-352, -300], [-378, -326], [-358, -328]], "reinforcements": [[-385, -345], [-345, -340]], "police": [[-352, -238], [-348, -238]],
+      "cars": [{"rect": {"cx": -354, "cz": -246, "w": 2, "d": 5}, "rot": 0}], "blocks": [{"rect": {"cx": -355, "cz": -252, "w": 3, "d": 1}, "rot": 0}],
+      "civilians": [[-344, -262], [-357, -264]], "patrol": [[-376, -330], [-356, -300], [-342, -270]], "containers": [[-382, -316], [-349, -306]]
+    }
+  },
+  "buildings": [
+    {"id": "exemple_bar", "asset": "boutique_a", "at": [-382.5, -302.5], "angle": 74, "street": "exemple_impasse", "smoker": true},
+    {"id": "exemple_maison_1", "asset": "maison_a", "at": [-343, -318], "angle": 254, "street": "exemple_impasse"},
+    {"id": "exemple_maison_2", "asset": "maison_b", "at": [-334, -290], "angle": 260, "street": "exemple_impasse"},
+    {"id": "exemple_citerne", "asset": "hangar", "at": [-400, -330], "angle": 90, "street": "exemple_impasse", "blind": true}
+  ],
+  "objects": [
+    {"id": "exemple_benne", "asset": "benne", "at": [-379, -320], "angle": 75},
+    {"id": "exemple_muret", "asset": "muret", "at": [-350, -326], "angle": 20},
+    {"id": "exemple_garee", "asset": "voiture_a", "at": [-345, -240], "angle": 30}
+  ],
+  "shops": {
+    "exemple_buvette": {"name": "Buvette des Corbeaux", "incomePerMinute": 2, "building": "exemple_bar", "front": "exemple_corbeaux"}
+  }
+}

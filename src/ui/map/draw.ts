@@ -1,11 +1,12 @@
 /** Dessin partagé par les deux cartes. Toute position passe par `toMap` : le repère du monde lui-même en est tiré. */
 import { alongRoute, districtOf, isDistrictKnown, isPlaceKnown, toMap } from '../../core/nav';
 import { V4_OPEN, rectCenter } from '../../core/query';
-import type { CellRect, DistrictId, GameState, GangId, MapDef, MapView, Vec2, WayDef } from '../../core/types';
+import { lineOf, nearest, pointOn } from '../../core/world';
+import type { CellRect, DistrictId, GameState, GangId, MapDef, MapObject, MapView, Vec2, WayDef } from '../../core/types';
 import { DISTRICTS, GANGS } from '../../data';
 import { glyph } from '../glyphs';
 import { store } from '../store';
-import { C, GANG_COLORS, chunk, isMain, type Level } from './base';
+import { C, GANG_COLORS, chunksIn, isMain, type Level } from './base';
 import { CRESTS } from './blips';
 import { dpr, label, widthOf } from './marks';
 
@@ -42,10 +43,7 @@ export function ground(g: G, s: GameState, view: MapView, level: Level): void {
   g.fillStyle = C.vide;
   g.fillRect(0, 0, view.width, view.height);
   inWorld(g, view, () => {
-    for (const d of map.districts) {
-      const c = chunk(map, d.id, level, isDistrictKnown(s, d.id));
-      if (visible(view, c)) g.drawImage(c.image, c.x, c.z, c.w, c.d);
-    }
+    for (const c of chunksIn(map, level, view.scale, (id) => isDistrictKnown(s, id), (r) => visible(view, r))) g.drawImage(c.image, c.x, c.z, c.w, c.d);
     // La prison est posée sur le bassin : le fond, tiré des bâtiments, ne la connaît pas.
     if (V4_OPEN) for (const c of map.civics) {
       if (c.buildingId !== null || !visible(view, { x: c.rect.cx, z: c.rect.cz, w: c.rect.w, d: c.rect.d }) || !isPlaceKnown(s, c.id)) continue;
@@ -125,7 +123,7 @@ export class Field {
   }
 }
 
-interface Anchor { way: WayDef; pos: Vec2; room: number }
+interface Anchor { way: WayDef; pos: Vec2; room: number; /** Un mètre plus loin sur la voie. */ next: Vec2 }
 const anchors = new WeakMap<MapDef, Anchor[]>();
 /** Où écrire le nom de chaque voie : au milieu de ses tronçons, jamais sur un croisement. Le plus long d'abord. */
 function anchorsOf(map: MapDef): Anchor[] {
@@ -133,15 +131,26 @@ function anchorsOf(map: MapDef): Anchor[] {
   if (list) return list;
   list = [];
   for (const way of map.ways) {
+    // Rue en ligne : une fois par bout de 90 m, là où elle est assez droite pour son nom.
+    if (way.lines) {
+      for (const { points } of way.lines) {
+        const line = lineOf(points), n = Math.max(1, Math.round(line.length / 90));
+        for (let i = 0; i < n; i++) { const s = (line.length * (i + 0.5)) / n; list.push({ way, pos: pointOn(line, s), next: pointOn(line, Math.min(line.length, s + 1)), room: Math.min(70, line.length / n - 8) }); }
+      }
+      continue;
+    }
     const { cx, cz, w, d } = way.band, along = way.axis === 'x', from = along ? cx : cz, to = from + (along ? w : d), mid = along ? cz + d / 2 : cx + w / 2;
-    const cuts = map.ways.filter((o) => o !== way && o.axis !== way.axis && o.band.cx < cx + w && o.band.cx + o.band.w > cx && o.band.cz < cz + d && o.band.cz + o.band.d > cz)
+    const cuts = map.ways.filter((o) => o !== way && !o.lines && o.axis !== way.axis && o.band.cx < cx + w && o.band.cx + o.band.w > cx && o.band.cz < cz + d && o.band.cz + o.band.d > cz)
       .map((o) => (along ? [o.band.cx, o.band.cx + o.band.w] : [o.band.cz, o.band.cz + o.band.d]) as [number, number]).sort((a, b) => a[0] - b[0]);
     let at = from;
     for (const [a, b] of [...cuts, [to, to] as [number, number]]) {
-      if (a - at > 6) list.push({ way, pos: along ? { x: (at + a) / 2, z: mid } : { x: mid, z: (at + a) / 2 }, room: a - at });
+      if (a - at > 6) { const m = (at + a) / 2; list.push({ way, pos: along ? { x: m, z: mid } : { x: mid, z: m }, next: along ? { x: m + 1, z: mid } : { x: mid, z: m + 1 }, room: a - at }); }
       at = Math.max(at, b);
     }
   }
+  // Un nom de rue ne s'écrit pas sur le pont qui passe au-dessus d'elle.
+  const under = map.laid.streets.filter((s) => s.pont).map((s) => ({ name: s.name, line: lineOf(s.path), reach: s.curb[1] - s.curb[0] }));
+  for (const a of list) for (const { name, line, reach } of under) if (a.way.name !== name && nearest(line, a.pos).gap < reach) a.room = 0;
   list.sort((a, b) => Number(isMain(b.way)) - Number(isMain(a.way)) || b.room - a.room);
   anchors.set(map, list);
   return list;
@@ -150,14 +159,14 @@ function anchorsOf(map: MapDef): Anchor[] {
 export function wayNames(g: G, s: GameState, view: MapView, size: number, field: Field, apart: number, only?: (w: WayDef) => boolean, alpha = 1): void {
   const { map } = store.api, done = new Map<string, Point[]>();
   g.globalAlpha = alpha;
-  for (const { way, pos, room } of anchorsOf(map)) {
+  for (const { way, pos, room, next } of anchorsOf(map)) {
     if (only && !only(way)) continue;
     if (!isMain(way) && !isDistrictKnown(s, districtOf(map, pos))) continue;
     const p = toMap(view, pos), width = widthOf(g, way.name, size);
     if (width > room * view.scale * 1.12 || p.x < -width / 3 || p.y < -width / 3 || p.x > view.width + width / 3 || p.y > view.height + width / 3) continue;
     const others = done.get(way.id) ?? [];
     if (others.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < apart)) continue;
-    const e = toMap(view, way.axis === 'x' ? { x: pos.x + 1, z: pos.z } : { x: pos.x, z: pos.z + 1 });
+    const e = toMap(view, next);
     let turn = Math.atan2(e.y - p.y, e.x - p.x);
     if (turn > Math.PI / 2 + 0.01) turn -= Math.PI; else if (turn < -Math.PI / 2 + 0.01) turn += Math.PI;
     if (!field.text(p.x, p.y, width, size, turn)) continue;
@@ -190,6 +199,7 @@ export function districtNames(g: G, s: GameState, view: MapView, size: number, f
 }
 export const tally = (s: GameState, id: DistrictId): string => {
   const { streetIds } = store.api.map.districts.find((d) => d.id === id)!, held = streetIds.filter((x) => s.streets[x].owner === 'joueur').length;
+  if (!streetIds.length) return 'Sans gang';
   return s.districts[id].controlled ? 'Contrôlé' : `${held} rue${held > 1 ? 's' : ''} sur ${streetIds.length} à toi`;
 };
 
@@ -287,13 +297,23 @@ export function searchZone(g: G, s: GameState, view: MapView, u: number): void {
 
 // --- Aide -------------------------------------------------------------------------------------
 
+/** Dessine dans le repère d'un bâtiment, droit ou en biais. À appeler dans `inWorld`. */
+export function aslant(g: G, o: Pick<MapObject, 'rect' | 'angle'>, draw: () => void): void {
+  if (!o.angle) return draw();
+  const c = rectCenter(o.rect);
+  g.save();
+  g.translate(c.x, c.z); g.rotate(-o.angle); g.translate(-c.x, -c.z);
+  draw();
+  g.restore();
+}
 /** Un bâtiment entouré : sous la souris, ou celui où il se trouve. */
 export function outline(g: G, view: MapView, at: string | CellRect, color: string, width: number): void {
-  const rect = typeof at === 'string' ? store.api.map.buildings.find((x) => x.id === at)?.rect : at;
-  if (!rect) return;
+  const b = typeof at === 'string' ? store.api.map.buildings.find((x) => x.id === at) : { rect: at };
+  if (!b) return;
+  const { rect } = b;
   inWorld(g, view, () => {
     g.strokeStyle = color;
     g.lineWidth = width / view.scale;
-    g.strokeRect(rect.cx, rect.cz, rect.w, rect.d);
+    aslant(g, b, () => g.strokeRect(rect.cx, rect.cz, rect.w, rect.d));
   });
 }

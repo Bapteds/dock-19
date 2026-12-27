@@ -4,13 +4,13 @@ import {
   OrthographicCamera, PCFShadowMap, PlaneGeometry, RGBAFormat, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { driveSettings, type Frame, type Renderer } from '../app/api';
-import { PHONE_OPEN, V4_OPEN, areHostile, cellCenter, civicOf, districtAt, distance, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById } from '../core/query';
+import { PHONE_OPEN, V4_OPEN, areHostile, cellAt, cellCenter, cellIndex, civicOf, districtAt, distance, inMap, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById, isUpstairs } from '../core/query';
 import type { AssetId, Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Mind, PropertyDef, PropertyUse, Unit, Vec2, WeaponId } from '../core/types';
 import { moodOf } from '../core/npc';
 import { isPhoneOut } from '../core/phone/read';
 import { getMap, interiorOf } from '../core/world';
 import { ASSETS, ENEMIES, GEAR, HIDEOUT, MISSIONS, PLAYER, WEAPONS } from '../data';
-import { PLAYER_ID, TICK_DT } from '../core/types';
+import { GROUND_KINDS, PLAYER_ID, TICK_DT } from '../core/types';
 import { Aftermath } from './aftermath';
 import { Aim, onBody } from './aim';
 import { loadLibrary, type Library } from './assets';
@@ -37,6 +37,8 @@ import { makeNoise, patchMaterial, REFLECT_LAYER, U } from './shared';
 import { Sky } from './sky';
 import { Traffic, type TrafficVehicle } from './traffic';
 import { Weather } from './weather';
+import { heightOf } from '../core/world/deck';
+import { Bridges } from './bridge';
 
 export interface RenderStats { calls: number; triangles: number; ms: number; scale: number; lights: number; geometries: number; textures: number }
 
@@ -136,14 +138,16 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     uMirrorUp: { value: new Vector2() }, uMirrorRight: { value: new Vector2() }, uMirrorOn: { value: 1 },
   };
 
-  // Masque des zones à révéler, une valeur par case.
-  const maskData = new Uint8Array(map.width * map.depth * 4);
-  const mask = new Float32Array(map.width * map.depth);
-  const maskGoal = new Float32Array(map.width * map.depth);
-  const maskTemp = new Float32Array(map.width * map.depth);
+  // Masque des zones à révéler, une valeur par case, dans un cadre qui suit la caméra. Les cases y sont comptées depuis son coin.
+  const VIEW = 320, RECENTER = 48;
+  const cadre = { x: 0, z: 0 };
+  const maskData = new Uint8Array(VIEW * VIEW * 4);
+  let mask = new Float32Array(VIEW * VIEW);
+  const maskGoal = new Float32Array(VIEW * VIEW);
+  let maskTemp = new Float32Array(VIEW * VIEW);
   /** Seule la partie du masque qui bouge est recalculée : cases x0, z0, x1, z1 (comprises), vide si x1 < x0. */
   type Box = [number, number, number, number];
-  const NOWHERE: Box = [map.width, map.depth, -1, -1];
+  const NOWHERE: Box = [VIEW, VIEW, -1, -1];
   let maskGoalBox: Box = [...NOWHERE];
   let maskBox: Box = [...NOWHERE];
   const widen = (b: Box, x0: number, z0: number, x1: number, z1: number) => {
@@ -152,22 +156,42 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   /** Instant de chaque mort, à l'horloge de l'animation : la pause ne le fait pas avancer. */
   const deaths = new Map<EntityId, number>();
   let animClock = 0;
-  const maskTexture = new DataTexture(maskData, map.width, map.depth, RGBAFormat);
+  const maskTexture = new DataTexture(maskData, VIEW, VIEW, RGBAFormat);
   maskTexture.magFilter = maskTexture.minFilter = LinearFilter;
   const zones = zonesOf(map);
-  map.ground.forEach((g, i) => {
-    maskData[i * 4 + 1] = g === 'interieur' ? 255 : 0;
-    maskData[i * 4 + 2] = zones.port[i] * 255;
-    maskData[i * 4 + 3] = zones.centre[i] * 255;
-  });
-  maskTexture.needsUpdate = true;
+  const INTERIEUR = GROUND_KINDS.indexOf('interieur');
+  /** Recentre le cadre quand la caméra s'en éloigne : ce qui était ouvert le reste. */
+  function centerMask(at: Vec2, force = false): void {
+    if (!force && Math.abs(at.x - cadre.x - VIEW / 2) < RECENTER && Math.abs(at.z - cadre.z - VIEW / 2) < RECENTER) return;
+    const x0 = Math.round(at.x) - VIEW / 2, z0 = Math.round(at.z) - VIEW / 2, dx = x0 - cadre.x, dz = z0 - cadre.z;
+    maskTemp.fill(0);
+    if (!force) for (let j = Math.max(0, maskBox[1] - dz); j <= Math.min(VIEW - 1, maskBox[3] - dz); j++) for (let i = Math.max(0, maskBox[0] - dx); i <= Math.min(VIEW - 1, maskBox[2] - dx); i++) maskTemp[j * VIEW + i] = mask[(j + dz) * VIEW + i + dx];
+    [mask, maskTemp] = [maskTemp, mask];
+    if (maskBox[2] >= maskBox[0]) {
+      maskBox = [Math.max(0, maskBox[0] - dx), Math.max(0, maskBox[1] - dz), Math.min(VIEW - 1, maskBox[2] - dx), Math.min(VIEW - 1, maskBox[3] - dz)];
+      if (maskBox[2] < maskBox[0] || maskBox[3] < maskBox[1]) maskBox = [...NOWHERE];
+    }
+    maskGoal.fill(0);
+    cadre.x = x0; cadre.z = z0;
+    for (let j = 0; j < VIEW; j++) for (let i = 0; i < VIEW; i++) {
+      const x = x0 + i, z = z0 + j, o = (j * VIEW + i) * 4;
+      maskData[o] = mask[o / 4] * 255;
+      maskData[o + 1] = inMap(map, x, z) && map.ground[cellIndex(map, x, z)] === INTERIEUR ? 255 : 0;
+      // Les quartiers changent lentement : une lecture toutes les quatre cases.
+      if ((i & 3) === 0 && (j & 3) === 0) { const q = zones.at(x + 2, z + 2); maskData[o + 2] = q.port * 255; maskData[o + 3] = q.centre * 255; }
+      else { const from = ((j & ~3) * VIEW + (i & ~3)) * 4; maskData[o + 2] = maskData[from + 2]; maskData[o + 3] = maskData[from + 3]; }
+    }
+    U.uMapRect.value.set(x0, z0, 1 / VIEW, 1 / VIEW);
+    dry.was = dryIn();
+    maskTexture.needsUpdate = true;
+  }
   U.uReveal.value = maskTexture;
   const clinic = map.hideout.rooms.infirmerie;
   U.uClinic.value.set(clinic.cx + 0.06, clinic.cz - 0.7, clinic.cx + clinic.w + 0.7, clinic.cz + clinic.d + 0.7);
-  U.uMapRect.value.set(0, 0, 1 / map.width, 1 / map.depth);
 
   let lib: Library | null = null;
   let city: City | null = null;
+  let bridges: Bridges | null = null;
   let weather: Weather | null = null;
   let people: Characters | null = null;
   let crowd: Crowd | null = null;
@@ -245,7 +269,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   // --- Habitants --------------------------------------------------------------------------
 
   /** Dans une maison ou un lieu public. */
-  const insideOf = ({ state }: Frame): boolean => !!state.homes.active?.enteredBy || civicOf(state) !== null;
+  const insideOf = ({ state }: Frame): boolean => !!state.homes.active?.enteredBy || !!state.homes.sheet || civicOf(state) !== null;
+  /** À un autre étage que le personnage : on ne le voit pas. */
+  const elsewhere = (u: Unit): boolean => isUpstairs(u.pos) && u.pos.level !== hero.pose?.unit.pos.level;
   /** Unité du corps qu'il porte. */
   const carriedUnit = ({ state }: Frame): EntityId | null => state.npc.bodies.find((b) => b.id === state.player.bodyId)?.unitId ?? null;
   const mindOf = (frame: Frame, u: Unit): Mind | null => frame.state.npc.minds[u.id] ?? null;
@@ -322,7 +348,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     const car = vehicleById(frame.state, ridden);
     if (car) {
       const p = shown(car, frame.alpha), ahead = Math.min(8, Math.max(-5, car.speed * LEAD * 0.8));
-      return { x: p.x + Math.sin(p.heading) * ahead, z: p.z + Math.cos(p.heading) * ahead };
+      // En haut d'un pont, on la voit plus loin que sa place au sol.
+      const high = heightOf(map, { ...p, level: car.pos.level }), shift = U.uShift.value;
+      return { x: p.x + Math.sin(p.heading) * ahead + shift.x * high, z: p.z + Math.cos(p.heading) * ahead + shift.y * high };
     }
     const one = watchId === null ? null : unitById(frame.state, watchId);
     if (one && here(one)) return placeOf(one, frame.alpha);
@@ -596,19 +624,21 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   // --- Murs découpés ----------------------------------------------------------------
 
   function reveal(x: number, z: number, radius: number): void {
-    const x0 = Math.max(0, Math.floor(x - radius)), x1 = Math.min(map.width - 1, Math.ceil(x + radius));
-    const z0 = Math.max(0, Math.floor(z - radius)), z1 = Math.min(map.depth - 1, Math.ceil(z + radius));
+    x -= cadre.x; z -= cadre.z;
+    const x0 = Math.max(0, Math.floor(x - radius)), x1 = Math.min(VIEW - 1, Math.ceil(x + radius));
+    const z0 = Math.max(0, Math.floor(z - radius)), z1 = Math.min(VIEW - 1, Math.ceil(z + radius));
+    if (x1 < x0 || z1 < z0) return;
     widen(maskGoalBox, x0, z0, x1, z1);
     for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
       const d = Math.hypot(i + 0.5 - x, j + 0.5 - z);
-      const o = j * map.width + i;
+      const o = j * VIEW + i;
       // Union douce : deux ouvertures voisines se rejoignent sans à-coup.
       maskGoal[o] = 1 - (1 - maskGoal[o]) * (1 - Math.min(1, Math.max(0, (radius - d) / 2 + 0.5)));
     }
   }
   /** Maximum puis minimum glissants sur 5 cases : comble les petits trous, sans seuil donc sans vibration. */
   function closeGaps([x0, z0, x1, z1]: Box): void {
-    const W = map.width;
+    const W = VIEW;
     const slide = (from: Float32Array, to: Float32Array, step: number, max: boolean) => {
       const [a, b, first, end, jump] = step === 1 ? [x0, x1, z0, z1, W] : [z0, z1, x0, x1, 1];
       for (let l = first; l <= end; l++) for (let i = a; i <= b; i++) {
@@ -634,7 +664,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   }
 
   /** Bâtiment dont le toit s'ouvre : `t` va de 0 (fermé) à 1 (ouvert), `hold` retarde la fermeture. */
-  interface Roof { id: string; rect: CellRect; door: Vec2; reach: number; t: number; hold: number }
+  interface Roof { id: string; rect: CellRect; /** De biais : ce point est-il dessous ? */ holds?: (x: number, z: number) => boolean; door: Vec2; reach: number; t: number; hold: number }
   function roofOf(id: string, door: Vec2, rect = map.buildings.find((b) => b.id === id)!.rect): Roof {
     const reach = Math.max(...[rect.cx, rect.cx + rect.w].flatMap((x) => [rect.cz, rect.cz + rect.d].map((z) => distance({ x, z }, door))));
     return { id, rect, door, reach, t: 0, hold: 0 };
@@ -652,38 +682,51 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     if (fade) fade.value = 1 - s;
     if (s <= 0) return;
     const { rect: r, door } = roof;
-    widen(maskGoalBox, r.cx, r.cz, r.cx + r.w - 1, r.cz + r.d - 1);
-    for (let j = r.cz; j < r.cz + r.d; j++) for (let i = r.cx; i < r.cx + r.w; i++) {
-      const far = Math.hypot(i + 0.5 - door.x, j + 0.5 - door.z) / roof.reach;
+    const x0 = Math.max(0, r.cx - cadre.x), z0 = Math.max(0, r.cz - cadre.z), x1 = Math.min(VIEW, r.cx + r.w - cadre.x) - 1, z1 = Math.min(VIEW, r.cz + r.d - cadre.z) - 1;
+    if (x1 < x0 || z1 < z0) return;
+    widen(maskGoalBox, x0, z0, x1, z1);
+    for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
+      if (roof.holds && !roof.holds(i + 0.5 + cadre.x, j + 0.5 + cadre.z)) continue;
+      const far = Math.hypot(i + 0.5 + cadre.x - door.x, j + 0.5 + cadre.z - door.z) / roof.reach;
       const v = Math.min(1, Math.max(0, (s * (1 + ROOF_SOFT) - far) / ROOF_SOFT));
-      const o = j * map.width + i;
+      const o = j * VIEW + i;
       if (v > maskGoal[o]) maskGoal[o] = v;
     }
   }
 
   /** Maison ouverte : elle s'efface comme un toit, et la pluie s'arrête à ses murs. */
   let indoor: Roof | null = null;
-  const dry: { rect: CellRect; was: Uint8Array } = { rect: { cx: 0, cz: 0, w: 0, d: 0 }, was: new Uint8Array(0) };
+  const dry: { rect: CellRect; holds?: (x: number, z: number) => boolean; sky: readonly CellRect[]; was: Uint8Array } = { rect: { cx: 0, cz: 0, w: 0, d: 0 }, sky: [], was: new Uint8Array(0) };
+  const eachDry = (put: (o: number, x: number, z: number, n: number) => void) => {
+    const { rect } = dry;
+    let n = 0;
+    for (let z = rect.cz; z < rect.cz + rect.d; z++) for (let x = rect.cx; x < rect.cx + rect.w; x++, n++) {
+      const i = x - cadre.x, j = z - cadre.z;
+      if (dry.holds && !dry.holds(x + 0.5, z + 0.5)) continue;
+      if (i >= 0 && j >= 0 && i < VIEW && j < VIEW) put((j * VIEW + i) * 4 + 1, x, z, n);
+    }
+  };
+  /** Pose l'intérieur ouvert dans le masque. Rend ce qui y était. */
+  function dryIn(): Uint8Array {
+    const was = new Uint8Array(dry.rect.w * dry.rect.d);
+    eachDry((o, x, z, n) => { was[n] = maskData[o]; if (!dry.sky.some((r) => inRect({ x: x + 0.5, z: z + 0.5 }, r))) maskData[o] = 255; });
+    return was;
+  }
   function openHome(): void {
     const s = home?.shown ?? null;
     if (s?.id === indoor?.id) return;
-    const { rect } = dry;
-    let n = 0;
-    for (let j = rect.cz; j < rect.cz + rect.d; j++) for (let i = rect.cx; i < rect.cx + rect.w; i++) maskData[(j * map.width + i) * 4 + 1] = dry.was[n++];
+    eachDry((o, _x, _z, n) => { maskData[o] = dry.was[n]; });
     if (indoor && !s) moveRoof(indoor, false, 99);
-    indoor = s && roofOf(s.id, cellCenter(s.door), s.rect);
+    indoor = s && { ...roofOf(s.id, s.door ?? rectCenter(s.rect), s.rect), holds: s.holds };
     dry.rect = s ? s.rect : { cx: 0, cz: 0, w: 0, d: 0 };
-    dry.was = new Uint8Array(dry.rect.w * dry.rect.d);
+    dry.sky = s?.sky ?? [];
+    dry.holds = s?.holds;
+    U.uBare.value = s?.holds ? 1 : 0;
     // Une cour laisse entrer la pluie : là, seul le masque dit ce qui est couvert.
-    const closed = !!s && !s.sky.length;
+    const closed = !!s && !s.sky.length && !s.holds;
     U.uDry.value.set(dry.rect.cx, dry.rect.cz, dry.rect.cx + (s ? dry.rect.w : -1), dry.rect.cz + (s ? dry.rect.d : -1));
     U.uInside.value.set(dry.rect.cx, dry.rect.cz, dry.rect.cx + (closed ? dry.rect.w : -1), dry.rect.cz + (closed ? dry.rect.d : -1));
-    n = 0;
-    for (let j = dry.rect.cz; j < dry.rect.cz + dry.rect.d; j++) for (let i = dry.rect.cx; i < dry.rect.cx + dry.rect.w; i++) {
-      const o = (j * map.width + i) * 4 + 1;
-      dry.was[n++] = maskData[o];
-      if (!s?.sky.some((r) => inRect({ x: i + 0.5, z: j + 0.5 }, r))) maskData[o] = 255;
-    }
+    dry.was = dryIn();
     maskTexture.needsUpdate = true;
   }
 
@@ -729,10 +772,14 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     U.uRide.value.set(driver?.x ?? 0, driver?.z ?? 0, driver ? VEIL : 0);
     const w = (iso.view / 2) * iso.aspect, h = iso.view / 2 / iso.dir.y, s = Math.sin(iso.angle), c = Math.cos(iso.angle), { target } = iso;
     lowering.knock(frame?.state.traffic.knocked?.map((k) => k.id) ?? []);
+    // Dans un étage : ce qui passe devant s'abaisse aussi. Lui-même est déjà effacé.
+    const floor = home?.shown;
+    lowering.uncover(floor?.holds && frame && insideOf(frame) ? { id: floor.id, rect: floor.rect, holds: floor.holds } : null, iso.angle, iso.dir.y / Math.hypot(iso.dir.x, iso.dir.z));
     lowering.update(driver, spots, iso.angle, (x, z) => ({ x: ((x - target.x) * c - (z - target.z) * s) / w, z: ((x - target.x) * s + (z - target.z) * c) / h }), dt);
   }
 
   function updateMask(frame: Frame | null, dt: number): void {
+    centerMask(iso.target);
     openHome();
     spots = [];
     const show = (x: number, z: number, radius: number) => { if (iso.driving) spots.push({ x, z }); else reveal(x, z, radius); };
@@ -740,7 +787,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     if (own) { hole.x = own.x; hole.y = own.z; }
     hole.z += ((own ? 1 : 0) - hole.z) * (1 - Math.exp(-dt * 9));
     updateBreach(frame, dt);
-    const clean = (b: Box, a: Float32Array) => { for (let j = b[1]; j <= b[3]; j++) a.fill(0, j * map.width + b[0], j * map.width + b[2] + 1); };
+    const clean = (b: Box, a: Float32Array) => { for (let j = b[1]; j <= b[3]; j++) a.fill(0, j * VIEW + b[0], j * VIEW + b[2] + 1); };
     clean(maskBox, maskGoal);
     maskGoalBox = [...NOWHERE];
     const open = new Set<Roof>();
@@ -792,7 +839,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     if (maskGoalBox[2] >= maskGoalBox[0]) {
       // Marge du comblement et du flou.
       const [x0, z0, x1, z1] = maskGoalBox;
-      widen(maskBox, Math.max(0, x0 - 5), Math.max(0, z0 - 5), Math.min(map.width - 1, x1 + 5), Math.min(map.depth - 1, z1 + 5));
+      widen(maskBox, Math.max(0, x0 - 5), Math.max(0, z0 - 5), Math.min(VIEW - 1, x1 + 5), Math.min(VIEW - 1, z1 + 5));
     }
     if (maskBox[2] < maskBox[0]) return;
     closeGaps(maskBox);
@@ -800,7 +847,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     const alive: Box = [...NOWHERE];
     const [x0, z0, x1, z1] = maskBox;
     for (let j = z0; j <= z1; j++) for (let i = x0; i <= x1; i++) {
-      const o = j * map.width + i;
+      const o = j * VIEW + i;
       mask[o] += (maskGoal[o] - mask[o]) * k;
       // Refermée : la case sort de la zone suivie.
       if (mask[o] < 0.002 && maskGoal[o] === 0) mask[o] = 0;
@@ -815,12 +862,12 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   // --- Marqueurs ----------------------------------------------------------------------
 
   function kindAt(frame: Frame, x: number, z: number): CellKind {
-    if (x < 0 || z < 0 || x >= map.width || z >= map.depth) return 'libre';
+    if (!inMap(map, x, z)) return 'libre';
     const p = { x: x + 0.5, z: z + 0.5 };
     const mission = frame.state.mission;
     for (const prop of mission?.props ?? []) if (inRect(p, prop.rect)) return prop.kind;
     for (const c of mission?.containers ?? []) if (c.kind !== 'corps' && c.cell.cx === x && c.cell.cz === z) return 'basse';
-    return map.cells[z * map.width + x];
+    return cellAt(map, x, z);
   }
 
   function coverMarks(frame: Frame, cell: Cell): void {
@@ -888,7 +935,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     }
     const armed = mission.units.some((u) => chosen(frame, u)), carried = carriedUnit(frame);
     for (const u of mission.units) {
-      if (!u.visible || u.life === 'parti' || u.carriedBy !== null || u.vehicleId !== null) continue;
+      if (!u.visible || u.life === 'parti' || u.carriedBy !== null || u.vehicleId !== null || elsewhere(u)) continue;
       if (u.id === carried) continue;
       const p = restOf(frame, u), mine = hero.pose?.unit === u;
       if (p.lying) continue;
@@ -1204,7 +1251,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       const caller = manOnLine(frame);
       for (const u of mission.units) {
         // Couvert par les secours : `aftermath` le montre.
-        if (u.life === 'parti' || aftermath?.covered.has(u.id)) continue;
+        if (u.life === 'parti' || aftermath?.covered.has(u.id) || elsewhere(u)) continue;
         const inside = u.vehicleId !== null, at = inside ? live?.window(frame.state, u, frame.alpha) : null;
         // À bord, vitres fermées : seul le liseré de la voiture dit qui est dedans.
         if (inside && !at) continue;
@@ -1388,8 +1435,10 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       const simplifier = Crowd.ready();
       lib = await loadLibrary(onProgress);
       await simplifier;
+      centerMask(MENU_SPOT, true);
       city = new City(map, lib, zones, ground);
       city.update(null);
+      city.stream(MENU_SPOT, 90, 0);
       weather = new Weather(map);
       weather.setHalos(city.halos);
       cityVersion = city.version;
@@ -1402,7 +1451,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       home = new Home(map, lib, city);
       lookout = new Lookout(map, lib);
       aftermath = new Aftermath(map, lib, city.skyline, (mesh) => scene.add(mesh));
-      scene.add(lookout.mesh, city.group, home.group, weather.group, people.group, crowd.group, traffic.group);
+      bridges = new Bridges(map, lib);
+      scene.add(bridges.group, lookout.mesh, city.group, home.group, weather.group, people.group, crowd.group, traffic.group);
       iso.focus(MENU_SPOT, true);
       iso.setView(40);
       iso.update(1);
@@ -1485,7 +1535,10 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (pointer) pointer.age++;
       U.uPx.value = iso.view / Math.max(1, post.target.height);
       city.update(frame?.state ?? null);
+      // Ce que voit la caméra, ombres et débords compris ; le reste se prépare pendant ce que laisse l'image.
+      city.stream(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2 + 12, scale < 1 ? 2 : 3);
       if (city.version !== cityVersion) { cityVersion = city.version; weather.setHalos(city.halos); }
+      bridges?.update(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2, hero.pose ? { x: hero.pose.x, z: hero.pose.z, level: hero.pose.unit.pos.level } : null, realDt);
       updateDynamic(frame, realDt);
       updateMask(frame, realDt);
       updateLowering(frame, paused ? 0 : realDt);
@@ -1563,7 +1616,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     pick(clientX, clientY) {
       const n = toNdc(clientX, clientY);
       const g = iso.ground(n.x, n.z);
-      const inside = g.x >= 0 && g.z >= 0 && g.x < map.width && g.z < map.depth;
+      const inside = inMap(map, g.x, g.z);
       let unitId: EntityId | null = null, containerId: EntityId | null = null;
       const mission = last?.state.mission;
       if (mission && last) {
@@ -1596,7 +1649,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       }
       // Un homme devant une voiture passe avant elle.
       const vehicle = mission?.sortie && last && live && unitId === null ? live.pick(last.state, g, iso.dir, last.alpha) : null;
-      return { unitId, containerId, vehicle, ground: inside ? g : null };
+      return { unitId, containerId, vehicle, ground: inside ? (hero.pose && isUpstairs(hero.pose.unit.pos) ? { ...g, level: hero.pose.unit.pos.level } : g) : null };
     },
     pickBox(x, y, w, h) {
       const mission = last?.state.mission;

@@ -1,9 +1,18 @@
 /** Fuite vers un bord de la carte, avec une autre sortie si la première est bouchée. */
 import { AI } from '../../data';
-import { cellCenter, distance } from '../query';
+import { cellAt, cellCenter, distance, groundAt } from '../query';
 import type { Cell, CellRect, MapDef, Vec2 } from '../types';
 import { findPath, isWalkable } from '../world';
 import { type AiUnit, type Brain, act, bark, getPoint, isStuck, num, setPoint, setTask, unstick } from './common';
+
+/** Marge entre le bord de la fenêtre et les points de fuite : au-delà, plus aucun chemin n'est cherché. */
+const MARGIN = 32;
+/** Où finit la fuite : le bord de la vieille ville quand la fenêtre la contient, sinon presque celui de la fenêtre. */
+function limits(map: MapDef, area: CellRect): CellRect {
+  const o = map.origin, whole = o.cx >= area.cx && o.cz >= area.cz && o.cx + o.w <= area.cx + area.w && o.cz + o.d <= area.cz + area.d;
+  if (whole) return o;
+  return area.w > 4 * MARGIN && area.d > 4 * MARGIN ? { cx: area.cx + MARGIN, cz: area.cz + MARGIN, w: area.w - 2 * MARGIN, d: area.d - 2 * MARGIN } : area;
+}
 
 /** Bords de l'aire, une case sur deux : ils ne dépendent que de la carte, donc calculés une fois. */
 let edges: { map: MapDef; area: CellRect; cells: { cell: Cell; yard: boolean }[] } | null = null;
@@ -12,8 +21,8 @@ function edgesOf(map: MapDef, area: CellRect): { cell: Cell; yard: boolean }[] {
   if (edges && edges.map === map && edges.area.cx === cx && edges.area.cz === cz && edges.area.w === w && edges.area.d === d) return edges.cells;
   const cells: { cell: Cell; yard: boolean }[] = [];
   const add = (x: number, z: number) => {
-    if (x >= 0 && z >= 0 && x < map.width && z < map.depth && map.cells[z * map.width + x] === 'libre') {
-      cells.push({ cell: { cx: x, cz: z }, yard: map.ground[z * map.width + x] === 'cour' });
+    if (cellAt(map, x, z) === 'libre') {
+      cells.push({ cell: { cx: x, cz: z }, yard: !['route', 'trottoir', 'place', 'quai'].includes(groundAt(map, x, z)) });
     }
   };
   for (let x = cx; x < cx + w; x += 2) {
@@ -33,7 +42,7 @@ function exits(b: Brain): Vec2[] {
   const { state, map } = b.ctx;
   const street: Vec2[] = [];
   const yards: Vec2[] = [];
-  for (const { cell, yard } of edgesOf(map, b.mission.area)) {
+  for (const { cell, yard } of edgesOf(map, limits(map, b.mission.area))) {
     if (isWalkable(state, map, cell)) (yard ? yards : street).push(cellCenter(cell));
   }
   return street.length ? street : yards;

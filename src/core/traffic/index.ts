@@ -23,13 +23,15 @@ import { driverOf, driveStyleOf, hasCrew, isBought, isCalled, isParked, isPushed
 import { honk, runOver, smash, stepBurning } from './damage';
 import { clearDrive, readOrder, stepDriven } from './drive';
 import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
+import { lanesAround } from '../world';
+import { settleLevel } from '../world/deck';
 
 export { lightAt } from './lights';
 export { damageVehicle } from './damage';
 export { byWheel, emptyVehicle, execBoard, pullOut } from './boarding';
 /** Piste d'essai, développement seulement (`?piste`). */
 export { enterTrack, layTrack, TRACK_SHAPES, TRACK_SPOTS, type TrackSpot } from './piste';
-export { bodyDistance, driveStyleOf, isParked, type DriveInputAide } from './common';
+export { bodyDistance, reachGap, driveStyleOf, isParked, type DriveInputAide } from './common';
 /** V4. Secours et voitures d'un contrat. */
 export { callPlace, callStatus, callVehicle, dismissVehicle, holdVehicle, type VehicleCall } from './calls';
 
@@ -76,6 +78,7 @@ export function stepTraffic(ctx: SimContext): void {
     stepBurning(ctx, v);
     if (v.mode === 'conduit') drive(ctx, m, v);
     if (isPushed(v)) slide(ctx, v);
+    if (ctx.map.deck.size) settleLevel(ctx.map, v.pos);
     if (!isParked(v) || isPushed(v)) { runOver(ctx, v); if (hasCrew(v)) smash(ctx, v); }
     if (hasCrew(v)) crew(ctx, m, v);
   }
@@ -224,7 +227,7 @@ export function spawnVehicle(ctx: SimContext, spec: VehicleSpec): Vehicle | null
   if (spec.mode === 'circule' || spec.mode === 'fuite') {
     const { l } = shapeOf(spec.model);
     let gap = 6;
-    for (const lane of map.roads.lanes) {
+    for (const lane of lanesAround(map, pos, gap)) {
       if (lane.junction !== null || (VEHICLES[spec.model].heavy && !lane.heavy)) continue;
       const q = project(lane, pos);
       if (q.gap >= gap || Math.abs(angleDelta(headingAt(lane, q.at), heading)) > 1) continue;

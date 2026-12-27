@@ -9,7 +9,7 @@ import { CLOCK, DISTRICTS, PHONE, PHONE_TEXTS, STREETS } from '../../data';
 import DATA from '../../data/people.json';
 import { clockOf } from '../city';
 import { isNamed } from '../crime';
-import { V4_OPEN, manById } from '../query';
+import { V4_OPEN, manById, inSentence, placeOf, type Where } from '../query';
 import {
   STREET_IDS, type ContactRef, type DistrictId, type FactKind, type GameState, type Memory, type PersonState, type Rumor, type ShopId, type StreetId, type TextRef,
 } from '../types';
@@ -22,12 +22,9 @@ type Params = TextRef['params'];
 const isWritten = (key: string): boolean => (PHONE_TEXTS.lines[key]?.length ?? 0) > 0;
 
 /** « la rue du Casino », « le quai des Brumes ». */
-function streetName(id: StreetId): string {
-  const { name } = STREETS[id];
-  return `${/^(quai|boulevard)/i.test(name) ? 'le' : 'la'} ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
-}
+const streetName = (at: StreetId | Where): string => inSentence(typeof at === 'string' ? STREETS[at].name : placeOf(getMap(), at));
 /** « le port », « le centre-ville ». */
-const quarterName = (id: DistrictId): string => DISTRICTS[id].name.toLowerCase();
+const quarterName = (id: DistrictId | null): string => (id === null ? 'la campagne' : inSentence(DISTRICTS[id].name).toLowerCase());
 /** Nom d'un habitant dont on parle, même déjà remplacé. */
 function nameOf(personId: string | null): string | null {
   if (personId === null) return null;
@@ -86,7 +83,7 @@ function rumorText(state: GameState, r: Rumor, told: Pick<Rumor, 'kind' | 'at' |
   if (!key) return null;
   const params: Params = { source, quartier: quarterName(r.districtId) };
   // De bouche en bouche, le lieu puis le nom se perdent.
-  if (!vague) { params.rue = streetName(r.streetId); if (nom) params.nom = nom; }
+  if (!vague) { params.rue = streetName(r); if (nom) params.nom = nom; }
   return !vague || wanted === 'vague' || !/\{(rue|nom)\}/.test(PHONE_TEXTS.lines[key].join()) ? { key, variant: r.id, params } : null;
 }
 
@@ -174,7 +171,7 @@ function personTopics(state: GameState, personId: string): Topic[] {
   for (const m of rec?.memories ?? []) {
     if (now - m.at > TALK.repeatAfter / 2 || m.weight <= DATA.weights.suspect / 2) continue;
     const rumor = people.rumors.find((r) => isSame(m, r)), nom = nameOf(m.personId), mine = m.personId === personId;
-    const him = pointsAtHim(state, m, rumor?.streetId ?? null), place: Params = rumor ? { rue: streetName(rumor.streetId) } : {};
+    const him = pointsAtHim(state, m, rumor?.streetId ?? null), place: Params = rumor ? { rue: streetName(rumor) } : {};
     if (m.kind === 'deuil') t.add(nom !== null, 'deuil', REAL * 2, { nom: nom ?? '' });
     else if (mourning) continue;
     else if (m.kind === 'aide' || m.kind === 'cadeau') t.add(m.aboutPlayer, 'merci', REAL);
@@ -201,7 +198,7 @@ function personTopics(state: GameState, personId: string): Topic[] {
   t.add(person.job === 'sans' || person.job === 'retraite', 'loyer', SMALL);
   t.add(isWet(state), 'pluie', SMALL);
   t.add(isBright(state) && within(hour, 7, 19), 'beau_temps', SMALL);
-  t.add(state.districts[seat.districtId].reputation >= DATA.mood.offerAt * 100, 'quartier_calme', SMALL * 2, { quartier: quarterName(seat.districtId) });
+  t.add(seat.districtId !== null && state.districts[seat.districtId].reputation >= DATA.mood.offerAt * 100, 'quartier_calme', SMALL * 2, { quartier: quarterName(seat.districtId) });
   return t.list;
 }
 

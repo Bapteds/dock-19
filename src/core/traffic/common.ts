@@ -2,9 +2,11 @@
 import { ASSETS, TRAFFIC, VEHICLES, type VehicleData } from '../../data';
 import { placeBody } from '../npc';
 import {
-  DRIVE_STYLES, PLAYER_ID, type DriveInput, type DriveStyle, type EntityId, type GameState, type MapDef, type MissionState, type SimContext, type Unit, type Vec2, type Vehicle, type VehicleId,
+  DRIVE_STYLES, PLAYER_ID, type DriveInput, type DriveStyle, type EntityId, type GameState, type MapDef, type MapObject, type MissionState, type SimContext, type Unit, type Vec2, type Vehicle, type VehicleId,
 } from '../types';
 import { isWalkable, WIDE_TURNS } from '../world';
+import { cellIndex, groundAt } from '../query';
+import { apart, levelAt, RAILING } from '../world/deck';
 
 /** Une forme = des cercles alignés d'un pare-chocs à l'autre. */
 export interface Shape { w: number; l: number; r: number; offsets: number[]; /** Du centre au point qui suit les roues arrière. */ pivot: number }
@@ -214,7 +216,11 @@ export function teamDistance(m: MissionState, p: Vec2): number {
 
 // --- Poses ------------------------------------------------------------------------
 
-export interface Pose3 { x: number; z: number; h: number }
+export interface Pose3 { x: number; z: number; h: number; /** Comme `Vec2.level` : `touch` le tient à jour. */ level?: number }
+/** Là où est ce véhicule. */
+export const poseOf = (v: Vehicle): Pose3 => ({ x: v.pos.x, z: v.pos.z, h: v.heading, level: v.pos.level });
+/** La chaussée, d'un pont comprise. */
+export const onRoadway = (map: MapDef, p: Vec2): boolean => (p.level ? true : groundAt(map, p.x, p.z) === 'route');
 /** Avance de `ds` mètres sur un arc de courbure `k`, les roues arrière dans l'axe. */
 export function movePose(p: Pose3, ds: number, k: number, pivot: number): void {
   const x = p.x - Math.sin(p.h) * pivot, z = p.z - Math.cos(p.h) * pivot;
@@ -244,10 +250,13 @@ export function bodyDistance(v: Vehicle, p: Vec2): number {
   return Math.hypot(Math.max(0, Math.abs(q.along) - l / 2), Math.max(0, Math.abs(q.side) - w / 2));
 }
 
+/** `bodyDistance`, pour monter à bord ou toucher la voiture. Arrêtée sur un pont, on l'atteint du sol à côté : la rampe est large. */
+export const reachGap = (v: Vehicle, p: Vec2): number => (v.pos.level && !p.level ? Math.max(0, bodyDistance(v, p) - 9) : bodyDistance(v, p));
+
 // --- Obstacles --------------------------------------------------------------------
 
 /** Cercle à éviter. `vx`, `vz` : sa vitesse. `soft` : quelqu'un, qu'on évite sans s'y arrêter à jamais. */
-export interface Disc { x: number; z: number; r: number; vx: number; vz: number; soft: boolean; id: EntityId }
+export interface Disc { x: number; z: number; r: number; vx: number; vz: number; soft: boolean; id: EntityId; /** Comme `Vec2.level`. */ level?: number }
 
 /** Vitesse au sol, glissade comprise. */
 export function velocityOf(v: Vehicle): Vec2 {
@@ -257,20 +266,32 @@ export function velocityOf(v: Vehicle): Vec2 {
 export function addDiscs(list: Disc[], v: Vehicle, margin = 0): void {
   const s = shapeOf(v.model), sin = Math.sin(v.heading), cos = Math.cos(v.heading), { x, z } = velocityOf(v);
   for (const o of s.offsets) {
-    list.push({ x: v.pos.x + sin * o, z: v.pos.z + cos * o, r: s.r + margin, vx: x, vz: z, soft: false, id: v.id });
+    list.push({ x: v.pos.x + sin * o, z: v.pos.z + cos * o, r: s.r + margin, vx: x, vz: z, soft: false, id: v.id, ...(v.pos.level ? { level: v.pos.level } : {}) });
   }
 }
 /** Autres véhicules hors de la grille à moins de `reach`. Ceux à l'arrêt et vides sont déjà des cases pleines. */
 export function discsAround(ctx: SimContext, v: Vehicle, reach: number): Disc[] {
   const list: Disc[] = [];
   for (const o of ctx.state.traffic.vehicles) {
-    if (o === v || (isParked(o) && !isPushed(o))) continue;
+    // Sur un pont, une voiture arrêtée n'est pas dans la grille du sol.
+    if (o === v || (isParked(o) && !isPushed(o) && !o.pos.level) || apart(o.pos, v.pos)) continue;
     const far = reach + shapeOf(o.model).l / 2;
     if (Math.abs(o.pos.x - v.pos.x) > far || Math.abs(o.pos.z - v.pos.z) > far) continue;
     addDiscs(list, o);
   }
   return list;
 }
+
+type Full = (ctx: SimContext, cx: number, cz: number) => boolean;
+/** Les cases pleines vues d'un pont : ses barrières, et le sol une fois sorti de la rampe. */
+function aloft(ground: Full): Full {
+  return (ctx, cx, cz) => {
+    const h = ctx.map.deck.get(cellIndex(ctx.map, cx, cz));
+    return h === undefined ? ground(ctx, cx, cz) : h === RAILING;
+  };
+}
+/** `solid`, pour qui roule à ce niveau. */
+export const solidFrom = (level: number | undefined): Full => (level ? aloft(solid) : solid);
 
 const probe = { cx: 0, cz: 0 };
 export function solid(ctx: SimContext, cx: number, cz: number): boolean {
@@ -287,7 +308,8 @@ const contact: Contact = { depth: 0, nx: 0, nz: 0, at: 0, id: null, disc: null }
 
 /** Contact le plus profond avec la grille et les cercles, ou `depth` 0. L'objet rendu est réutilisé. `full` : cases pleines. */
 export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly Disc[], full: (ctx: SimContext, cx: number, cz: number) => boolean = solid): Contact {
-  const best = contact, { r } = shape;
+  const best = contact, { r } = shape, { map } = ctx, level = map.deck.size ? (p.level = levelAt(map, p, p.level ?? 0)) : 0;
+  if (level) full = aloft(full);
   best.depth = 0;
   best.id = null;
   best.disc = null;
@@ -295,9 +317,29 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
   for (const o of shape.offsets) {
     const x = p.x + sin * o, z = p.z + cos * o;
     const x1 = Math.floor(x + r), z1 = Math.floor(z + r), mx = Math.floor(x), mz = Math.floor(z);
+    let last: MapObject | null = null;
     for (let cz = Math.floor(z - r); cz <= z1; cz++) {
       for (let cx = Math.floor(x - r); cx <= x1; cx++) {
         let dx: number, dz: number, depth: number;
+        const wall = !level && map.slants.size ? map.slants.get(cellIndex(map, cx, cz)) : undefined;
+        if (wall) {
+          // Un mur en biais : la distance à son vrai rectangle, dans son repère. Un objet déjà renversé n'est plus là.
+          if (wall === last) continue;
+          const { rect: b, angle = 0 } = wall, mid = b.cx + b.w / 2, side = b.cz + b.d / 2;
+          if (!full(ctx, Math.floor(mid), Math.floor(side))) continue;
+          last = wall;
+          const c = Math.cos(angle), s = Math.sin(angle), u = (x - mid) * c - (z - side) * s, v = (x - mid) * s + (z - side) * c;
+          let du = u - Math.max(-b.w / 2, Math.min(b.w / 2, u)), dv = v - Math.max(-b.d / 2, Math.min(b.d / 2, v));
+          const d = Math.hypot(du, dv);
+          if (d > 1e-6) { depth = r - d; du /= d; dv /= d; } else {
+            const gu = b.w / 2 - Math.abs(u), gv = b.d / 2 - Math.abs(v);
+            depth = r + Math.min(gu, gv);
+            du = gu < gv ? Math.sign(u) || 1 : 0; dv = du ? 0 : Math.sign(v) || 1;
+          }
+          if (depth <= best.depth) continue;
+          best.depth = depth; best.nx = du * c + dv * s; best.nz = dv * c - du * s; best.at = o; best.id = null; best.disc = null;
+          continue;
+        }
         if (cx === mx && cz === mz) {
           if (!full(ctx, cx, cz)) continue;
           // Le milieu est dans la case : on sort par le bord le plus proche.
@@ -318,6 +360,7 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
       }
     }
     for (const c of discs) {
+      if (Math.abs(level - (c.level ?? 0)) === 2) continue;
       const dx = x - c.x, dz = z - c.z, reach = r + c.r;
       if (dx >= reach || dx <= -reach || dz >= reach || dz <= -reach) continue;
       const d = Math.hypot(dx, dz), depth = reach - d;
@@ -333,7 +376,4 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
 export const SKIN = 0.03;
 export const fits = (ctx: SimContext, p: Pose3, shape: Shape, discs: readonly Disc[] = []): boolean => touch(ctx, p, shape, discs).depth <= SKIN;
 
-export function groundAt(map: MapDef, x: number, z: number): MapDef['ground'][number] {
-  const cx = Math.floor(x), cz = Math.floor(z);
-  return cx < 0 || cz < 0 || cx >= map.width || cz >= map.depth ? 'eau' : map.ground[cz * map.width + cx];
-}
+export { groundAt } from '../query';

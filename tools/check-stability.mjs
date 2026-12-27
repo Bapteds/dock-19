@@ -37,6 +37,7 @@ const ESSAIS = {
       T.plan.ROADS.unshift({ id: 'essai_rue', axis: 'x', band: { cx: 0, cz: 52, w: 40, d: 14 }, kind: 'rue', heavy: false, lanes: [{ at: 6.5, dir: -1 }, { at: 9.5, dir: 1 }] });
       T.nav.ways.essai_rue = "Rue de l'Essai";
       T.streetIds.unshift('essai_rue');
+      T.origin.streets.unshift('essai_rue');
       T.plan.STREET_PLAN.essai_rue = { ...structuredClone(T.plan.STREET_PLAN.rue_casino), band };
       T.posts.essai_rue = T.posts.rue_casino;
       T.plan.DISTRICT_PLAN.port.streets.push('essai_rue');
@@ -101,9 +102,9 @@ async function survey(essai) {
   const L = (p) => vite.ssrLoadModule(p);
   const T = {};
   if (essai) {
-    const [buildings, objects, people, nav, assets, plan, streets, types] = await Promise.all(['data/ville/batiments.json', 'data/ville/objets.json',
-      'data/people.json', 'data/nav.json', 'data/assets.json', 'core/world/plan.ts', 'core/world/streets.ts', 'core/types.ts'].map((p) => L(`/src/${p}`)));
-    Object.assign(T, { buildings: buildings.default, objects: objects.default, people: people.default, nav: nav.default, assets: assets.default, plan, posts: streets.POSTS, streetIds: types.STREET_IDS });
+    const [buildings, objects, people, nav, assets, plan, streets, lists] = await Promise.all(['data/ville/batiments.json', 'data/ville/objets.json',
+      'data/people.json', 'data/nav.json', 'data/assets.json', 'core/world/plan.ts', 'core/world/streets.ts', 'core/lists.ts'].map((p) => L(`/src/${p}`)));
+    Object.assign(T, { buildings: buildings.default, objects: objects.default, people: people.default, nav: nav.default, assets: assets.default, plan, posts: streets.POSTS, streetIds: lists.STREET_IDS, origin: lists.ORIGIN });
     ESSAIS[essai].change(T);
   }
   await L('/src/core/sim.ts');
@@ -148,7 +149,7 @@ async function survey(essai) {
       meubles: l.furniture.map((f) => `${f.index} ${f.asset} ${box(f.rect, o)} ${f.rot} ${f.cover}`), cachettes: l.furniture.filter((f) => f.loot).map((f) => `${f.index} ${f.asset} ${f.loot}`),
       gens: l.spots.map((s) => `${s.use} ${xz(s.pos, o)} ${n2(s.heading)}`),
     };
-    for (const [what, p] of [['porte', h.doorOutside], ['fenêtre', h.windowOutside]]) if (map.cells[Math.floor(p.z) * map.width + Math.floor(p.x)] !== 'libre') bloque.push(`${what} de ${h.id}`);
+    for (const [what, p] of [['porte', h.doorOutside], ['fenêtre', h.windowOutside]]) if (q.cellAt(map, p.x, p.z) !== 'libre') bloque.push(`${what} de ${h.id}`);
   }
   for (const b of map.properties) {
     const o = rectOf.get(b.buildingId);
@@ -158,7 +159,7 @@ async function survey(essai) {
   for (const b of map.buildings) {
     const door = map.entrances.find((e) => e.buildingId === b.id), at = door?.pos ?? q.rectCenter(b.rect);
     const rue = b.streetId ?? q.streetAt(map, at);
-    batiments[b.id] = { modele: b.asset, sens: b.rot, taille: `${b.rect.w}x${b.rect.d}`, rue, quartier: b.districtId ?? map.streets[rue].districtId, voie: door ? nav.wayAt(map, at).id : null, terrain: b.businessLot };
+    batiments[b.id] = { modele: b.asset, sens: b.rot, taille: `${b.rect.w}x${b.rect.d}`, rue, quartier: b.districtId ?? map.streets[rue]?.districtId ?? null, voie: door ? nav.wayAt(map, at).id : null, terrain: b.businessLot };
     places[b.id] = `${b.rect.cx},${b.rect.cz}`;
   }
   for (const e of map.entrances) { entrees[e.id] = { batiment: e.buildingId, genre: e.kind, voie: e.wayId }; places[`porte ${e.id}`] = xz(e.pos); }

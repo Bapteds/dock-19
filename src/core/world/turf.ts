@@ -1,7 +1,7 @@
 /** Territoire : zones de retour (planque et relais), quartiers et chefs, gangs qui changent de rue. */
 import { DISTRICTS, ENEMIES, STREETS, type SquadData } from '../../data';
 import { hideoutsOf } from '../property';
-import { openRelays, rectDistance } from '../query';
+import { openRelays, rectDistance, nearestStreet } from '../query';
 import type {
   CellRect, DistrictId, EnemyId, GameState, GangId, MissionState, Pose, SimContext, StreetId,
 } from '../types';
@@ -15,7 +15,7 @@ import { isComing, isOnHisOwn, ownTeam, squadList } from './spawn';
 // ---------------------------------------------------------------------------
 
 /** `propertyId` : bien du joueur qui sert de planque (V3). Il compte comme un relais : on y part, on y rentre. */
-export interface Base { propertyId: string | null; streetId: StreetId; relay: boolean; entrance: CellRect; homeZone: CellRect; vehicleSpawn: Pose }
+export interface Base { propertyId: string | null; /** Sa rue à prendre, ou la plus proche. */ streetId: StreetId; relay: boolean; entrance: CellRect; homeZone: CellRect; vehicleSpawn: Pose }
 
 /** La planque, les relais des rues tenues, puis les biens qui servent de planque. Même rue : la première de la liste. */
 export function openBases(state: GameState): Base[] {
@@ -30,7 +30,7 @@ export function openBases(state: GameState): Base[] {
       if (!p) return [];
       // Le trottoir devant la porte, sans sortir de la zone de retour.
       const entrance = { cx: Math.max(p.homeZone.cx, Math.floor(p.door.x) - 1), cz: Math.max(p.homeZone.cz, Math.floor(p.door.z) - 1), w: 3, d: 3 };
-      return [{ propertyId: id, streetId: p.streetId, relay: true, entrance, homeZone: p.homeZone, vehicleSpawn: p.vehicleSpawn }];
+      return [{ propertyId: id, streetId: p.streetId ?? nearestStreet(CITY, p.door), relay: true, entrance, homeZone: p.homeZone, vehicleSpawn: p.vehicleSpawn }];
     }),
   ];
 }
@@ -99,7 +99,7 @@ export function noteLoss(ctx: SimContext, streetId: StreetId): void {
 // ---------------------------------------------------------------------------
 
 /** Gang du quartier, quel que soit celui qui tient la rue aujourd'hui. */
-export const nativeGang = (streetId: StreetId): GangId => DISTRICT_PLAN[districtOf(streetId)].gang;
+export const nativeGang = (streetId: StreetId): GangId => DISTRICT_PLAN[districtOf(streetId)].gang!;
 
 /** Un homme simple de ce gang, tiré dans sa première rue. */
 function simpleMan(ctx: SimContext, gang: GangId): EnemyId {

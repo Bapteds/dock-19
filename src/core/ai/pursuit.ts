@@ -5,6 +5,7 @@
 import { POLICE } from '../../data';
 import { angleDelta, clamp, distance, vehicleById } from '../query';
 import type { GameState, Lane, MapDef, Unit, Vec2, Vehicle } from '../types';
+import { lanesAround } from '../world';
 
 const { pursuit } = POLICE;
 /** Voie d'une voiture : écart de côté et de cap acceptés, en mètres et en radians. */
@@ -25,7 +26,7 @@ export function blockRange(pace: number): { min: number; max: number; keep: numb
 interface OnLane { lane: Lane; at: number }
 function laneOf(map: MapDef, v: Vehicle): OnLane | null {
   let best: OnLane | null = null, gap = LANE_SIDE;
-  for (const lane of map.roads.lanes) {
+  for (const lane of lanesAround(map, v.pos, LANE_SIDE)) {
     let done = 0;
     for (let i = 1; i < lane.points.length; i++) {
       const a = lane.points[i - 1], c = lane.points[i], len = distance(a, c) || 1, ux = (c.x - a.x) / len, uz = (c.z - a.z) / len;

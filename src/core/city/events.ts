@@ -21,7 +21,7 @@ import {
   STREET_EVENT_IDS, WEAPON_IDS,
   type CityCommand, type Cost, type EnemyId, type EntityId, type GameState, type LootContainer, type MissionState,
   type RejectReason, type SimContext, type StreetEvent, type StreetEventId, type StreetId, type Unit, type Vec2, type WeaponId,
-} from '../types';
+ type GangId } from '../types';
 import {
   MIN_CAMP, ON_SITE, RETRY, campState, dismiss, gangSquad, isFightTime, isHidden, isStanding, locals, readIds, room, spaceOut, spawnCamp, teamDistance, townMission,
   writeIds,
@@ -182,7 +182,7 @@ const RULES: Record<StreetEventId, Rule> = {
     setup(ctx, mission, event) {
       const { streets } = ctx.state;
       const local = streets[event.streetId].gang;
-      const rivals = ctx.map.districts.map((d) => d.gang).filter((gang) => gang !== local);
+      const rivals = ctx.map.districts.map((d) => d.gang).filter((gang): gang is GangId => gang !== null && gang !== local);
       if (!rivals.length) return false;
       const rival = ctx.rng.pick(rivals);
       const side = Math.min(CITY.clash.unitsPerSide, Math.floor(room(ctx, mission, 2 * CITY.clash.unitsPerSide) / 2));
@@ -294,7 +294,7 @@ function start(ctx: SimContext, mission: MissionState): void {
   const places = new Map<StreetEventId, Site[]>();
   for (const kind of STREET_EVENT_IDS) {
     // Un règlement de comptes demande deux gangs sur la carte.
-    if (kind === 'reglement' && new Set(map.districts.map((d) => d.gang)).size < 2) continue;
+    if (kind === 'reglement' && new Set(map.districts.flatMap((d) => d.gang ?? [])).size < 2) continue;
     const sites = free.flatMap((id) => RULES[kind].sites(ctx, id)).filter((s) => {
       const d = teamDistance(mission, s.pos);
       return d >= spawnMin && d <= spawnMax && isHidden(ctx, mission, s.pos);

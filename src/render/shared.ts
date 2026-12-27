@@ -6,9 +6,12 @@ import {
   Color, DataTexture, LinearFilter, RepeatWrapping, RGBAFormat, UnsignedByteType, Vector2, Vector3, Vector4,
   type IUniform, type Material, type Texture,
 } from 'three';
+import { SPAN } from './sectors';
 
 /** Débord du décor autour de la carte jouable, en mètres. */
 export const MARGIN = 48;
+/** Points par mètre du plein des bâtiments (`skyline.ts`). */
+export const SOLID_RES = 4;
 /** Calque vu par la passe de reflet, en plus du calque 0. */
 export const REFLECT_LAYER = 1;
 
@@ -34,11 +37,14 @@ EMPTY.needsUpdate = true;
 export const U = {
   uTime: { value: 0 },
   uLight: { value: EMPTY as Texture },
-  /** x0, z0, 1/largeur, 1/profondeur */
+  /** Coin de la carte, puis 1/côté des textures qui se répètent (`sectors.ts`) : lumière, plein, matière du sol. */
   uLightRect: { value: new Vector4(0, 0, 1, 1) },
   /** r : zone à révéler, g : intérieur (pas de pluie), b : part du Port, a : part du Centre-ville. */
   uReveal: { value: EMPTY as Texture },
+  /** Cadre de `uReveal`, qui suit la caméra : x0, z0, 1/largeur, 1/profondeur. */
   uMapRect: { value: new Vector4(0, 0, 1, 1) },
+  /** Bords de la carte : x0, z0, x1, z1. */
+  uWorld: { value: new Vector4(0, 0, 1, 1) },
   /** Décalage au sol, par mètre de hauteur, du point caché derrière un fragment. */
   uShift: { value: new Vector2() },
   /** 1 dans la vue, 0 dans le reflet. */
@@ -101,6 +107,8 @@ export const U = {
   uDry: { value: new Vector4(0, 0, -1, -1) },
   /** Bâtiment ouvert : son numéro (`aObj`), hauteur où il est tranché. Rien au-dessus n'est dessiné. */
   uHome: { value: new Vector2(-9, 99) },
+  /** 1 dans un étage de biais : sa dalle couvre tout, le fond des murs coupés ne doit pas dépasser autour. */
+  uBare: { value: 0 },
   /** Au volant, écrits par `lower.ts` : numéro du bâtiment (rg) et de l'objet (ba) de chaque point du sol, hauteur où chacun est coupé. */
   uLowMap: { value: EMPTY as Texture },
   uLow: { value: EMPTY as Texture },
@@ -112,9 +120,9 @@ export const U = {
 
 /** Hauteur où est coupé le volume au-dessus de ce point : bâtiment, ou objet. 99 : entier. */
 export const LOW_GLSL = /* glsl */ `
+uniform highp sampler2D uLowMap, uLow; uniform float uLowOn; uniform vec4 uLightRect;
 float lowAt(vec2 p, bool built) {
-  ivec2 at = ivec2(floor((p + ${MARGIN}.) * ${LOW_RES}.)), size = textureSize(uLowMap, 0);
-  if (at.x < 0 || at.y < 0 || at.x >= size.x || at.y >= size.y) return 99.;
+  ivec2 at = ivec2(mod(floor((p - uLightRect.xy) * ${LOW_RES}.), ${LOW_RES * SPAN}.));
   vec4 id = texelFetch(uLowMap, at, 0) * 255.;
   int i = int((built ? id.r + id.g * 256. : id.b + id.a * 256.) + .5);
   return i == 0 ? 99. : texelFetch(uLow, ivec2(i, 0), 0).r;
@@ -122,15 +130,14 @@ float lowAt(vec2 p, bool built) {
 `;
 
 export const COMMON_GLSL = /* glsl */ `
-uniform highp sampler2D uLowMap, uLow; uniform float uLowOn;
 ${LOW_GLSL}
-uniform float uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
+uniform float uBare, uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
 uniform sampler2D uLight, uReveal, uNoise, uSolid;
-uniform vec4 uLightRect, uMapRect, uClinic, uHero, uDry, uInside, uGlow, uLit[4];
+uniform vec4 uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4];
 uniform vec2 uShift, uHome;
 uniform vec3 uRide, uFog, uFogPort, uFogCentre, uDayFog, uSkyUp, uSkyDown, uMirrorSky, uShut, uBreach, uSlate;
 vec4 lightAt(vec2 p) {
-  vec4 l = texture2D(uLight, (p - uLightRect.xy) * uLightRect.zw);
+  vec4 l = texture2D(uLight, (clamp(p, uWorld.xy + .2, uWorld.zw - .2) - uLightRect.xy) * uLightRect.zw);
   // Sous un toit, les lampes restent allumées en plein jour.
   float inside = step(uInside.x, p.x) * step(uInside.y, p.y) * step(p.x, uInside.z) * step(p.y, uInside.w);
   if (uLamps < .85) inside = max(inside, smoothstep(.5, .9, texture2D(uReveal, clamp((p - uMapRect.xy) * uMapRect.zw, 0., 1.)).g));
@@ -153,16 +160,18 @@ float veil(vec3 p) { return uRide.z > 0. && p.y > 1.9 ? .74 * smoothstep(uRide.z
 /** Part effacée d'une source de lumière accrochée à un mur ouvert. */
 float opened(vec3 p) { return max(max(smoothstep(.2, .5, maskAt(p.xz + uShift * p.y).r), step(gapTo(p, uBreach.xy), uBreach.z)), uLowOn > .5 ? step(lowAt(p.xz, true), p.y) : 0.) * (1. - veil(p)) + veil(p); }
 /** Bâtiment sans intérieur, vu de dessus par une ouverture. */
-bool solidAt(vec2 p) { return texture2D(uSolid, (p - uLightRect.xy) * uLightRect.zw).r > .5; }
-/** Quartier : part du Port et du Centre-ville. Hors de la carte, celui du bord. */
+bool solidAt(vec2 p) {
+  ivec2 at = ivec2(mod(floor((p - uLightRect.xy) * ${SOLID_RES}.), ${SOLID_RES * SPAN}.));
+  return texelFetch(uSolid, ivec2(at.x >> 2, at.y), 0)[at.x & 3] > .5;
+}
+/** Quartier : part du Port et du Centre-ville. Hors du cadre, celui du bord. */
 vec2 zoneAt(vec2 p) { return texture2D(uReveal, clamp((p - uMapRect.xy) * uMapRect.zw, .003, .997)).ba; }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
 float hash12(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 /** 1 sur le carrelage de l'infirmerie : propre et mat, sans taches ni reflets. */
 float clinic(vec3 p) { return p.y < .2 && p.x > uClinic.x && p.z > uClinic.y && p.x < uClinic.z && p.z < uClinic.w ? 1. : 0.; }
 float outside(vec2 p) {
-  vec2 size = 1. / uMapRect.zw;
-  vec2 d = max(uMapRect.xy - p, p - uMapRect.xy - size);
+  vec2 d = max(uWorld.xy - p, p - uWorld.zw);
   return length(max(d, 0.));
 }
 /** Le jour, un seul lointain pour toute la carte. */
@@ -240,6 +249,8 @@ ${holeAt('uHero.xy', '(uHero.w * uHero.z)', ' && vObj < .5')}`;
 export type PatchKind = 'city' | 'neon' | 'char' | 'ground' | 'prop' | 'propNeon' | 'home' | 'shell';
 
 const HEAD: Partial<Record<PatchKind, string>> = {
+  /** Place dans le repère du plan : le carrelage suit les murs, même de biais. Donnée par `home.ts`. */
+  shell: 'varying vec2 vPlan;',
   /** Voir `skin.ts`. `vFx` : coup reçu, présence, contour. */
   char: 'varying vec3 vRim, vFx, vTint; uniform vec4 uPhone; uniform vec3 uPhoneTo;',
   ground: `
@@ -288,11 +299,11 @@ const ALBEDO: Partial<Record<PatchKind, string>> = {
   }
   diffuseColor.rgb *= mix(1.4, mix(mix(.78, .38, puddle), 1., paint), film);`,
   shell: `
-  { float kind = floor(vObj + .5), g = texture2D(uNoise, vW.xz * .31).g, thin = max(.012, uPx * .7);
-    vec2 p = vW.xz;
+  { float kind = floor(vObj + .5), g = texture2D(uNoise, vPlan * .31).g, thin = max(.012, uPx * .7);
+    vec2 p = vPlan;
     if (kind < .5) {
       // Soubassement plus sombre, filet clair au-dessus.
-      float along = vW.x + vW.z;
+      float along = vPlan.x + vPlan.y;
       diffuseColor.rgb *= mix(.66, 1., smoothstep(.84, .86, vW.y)) * (.94 + .12 * texture2D(uNoise, vec2(along * .2, vW.y * .3)).r);
       diffuseColor.rgb *= 1. - .35 * smoothstep(.12, .02, vW.y);
     } else if (kind < 1.5) {
@@ -412,7 +423,7 @@ const LIT: Record<PatchKind, string> = {
   wet *= mix(.12, 1., step(.5, inverseTransformDirection(normal, viewMatrix).y));
   outgoingLight += refl * wet * film;
   outgoingLight += lm.rgb * (rip.x + rip.y) * .10 * puddle + lm.rgb * pow(grain, 6.) * .14 * film;
-  if (uCut > .5 && (maskAt(vW.xz).r > .3 || gapTo(vW + vec3(0., 9., 0.) - vec3(uShift.x, 0., uShift.y) * 9., uBreach.xy) < uBreach.z + .3) && solidAt(vW.xz)) outgoingLight = uSlate;`,
+  if (uBare < .5 && uCut > .5 && (maskAt(vW.xz).r > .3 || gapTo(vW + vec3(0., 9., 0.) - vec3(uShift.x, 0., uShift.y) * 9., uBreach.xy) < uBreach.z + .3) && solidAt(vW.xz)) outgoingLight = uSlate;`,
 };
 
 export function patchMaterial<M extends Material>(mat: M, kind: PatchKind, extra: Record<string, IUniform> = {}): M {

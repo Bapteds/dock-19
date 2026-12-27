@@ -2,14 +2,14 @@
 import { COMBAT, LOOT, TRAFFIC, VEHICLES } from '../../data';
 import { followUp } from '../combat';
 import { walkersNear } from '../crowd';
-import { cellCenter, distance, isActive, newId, parkedTint, rectCenter, toCell } from '../query';
+import { cellCenter, distance, isActive, newId, parkedTint, rectCenter, toCell, turnOf } from '../query';
 import {
   PLAYER_ID, VEHICLE_IDS,
   type Cell, type EntityId, type LootDrop, type MapDef, type MapObject, type MissionState, type RejectReason, type SimContext, type Unit, type Vec2,
   type Vehicle, type VehicleId,
 } from '../types';
 import { isWalkable, lineOfSight } from '../world';
-import { bodyDistance, driverOf, fromLocal, hasCrew, isBought, isParked, isPushed, outOfOrder, shapeOf, toLocal, unitIn, vm } from './common';
+import { bodyDistance, driverOf, fromLocal, hasCrew, isBought, isParked, isPushed, outOfOrder, shapeOf, toLocal, unitIn, vm, reachGap } from './common';
 import { clearDrive } from './drive';
 
 const B = TRAFFIC.board;
@@ -30,7 +30,7 @@ export function resolve(ctx: { state: SimContext['state']; map: MapDef }, ref: E
 
 /** La voiture garée de la carte devient un véhicule, à la même place. */
 export function wake(ctx: SimContext, o: MapObject): Vehicle {
-  const car = makeVehicle(ctx, o.asset as VehicleId, rectCenter(o.rect), (o.rot * Math.PI) / 2, 'ambiant', 'gare');
+  const car = makeVehicle(ctx, o.asset as VehicleId, rectCenter(o.rect), turnOf(o), 'ambiant', 'gare');
   vm(car).objet = o.id;
   car.tint = parkedTint(o.id, TRAFFIC.tints);
   ctx.state.traffic.vehicles.push(car);
@@ -102,7 +102,7 @@ export function execBoard(ctx: SimContext, m: MissionState, u: Unit, ref: Entity
   if (vehicle && outOfOrder(vehicle)) return { fail: 'vehicule_hors_service' };
   if (!vehicle && !object) return { fail: 'introuvable' };
   if (vehicle && heldBy(m, vehicle, u)) return { fail: 'vehicule_plein' };
-  const body = vehicle ?? { pos: rectCenter(object!.rect), heading: (object!.rot * Math.PI) / 2, model: object!.asset as VehicleId };
+  const body = vehicle ?? { pos: rectCenter(object!.rect), heading: turnOf(object!), model: object!.asset as VehicleId };
   const near = nearBody(body, u.pos);
   if (near > B.range || (vehicle && Math.abs(vehicle.speed) > TRAFFIC.drive.exitMaxSpeed)) {
     if (vehicle && Math.abs(vehicle.speed) > TRAFFIC.runOver.minSpeed && near > COMBAT.vision.range) return { fail: 'hors_de_portee' };
@@ -137,7 +137,7 @@ export function execBoard(ctx: SimContext, m: MissionState, u: Unit, ref: Entity
 /** Ordre de préférence au volant : le personnage du joueur, puis le plus débrouillard. */
 export const byWheel = (a: Unit, b: Unit): number =>
   Number(b.manId === PLAYER_ID) - Number(a.manId === PLAYER_ID) || b.stats.skills.debrouille - a.stats.skills.debrouille;
-const nearBody = (b: { pos: Vec2; heading: number; model: VehicleId }, p: Vec2) => bodyDistance(b as Vehicle, p);
+const nearBody = (b: { pos: Vec2; heading: number; model: VehicleId }, p: Vec2) => reachGap(b as Vehicle, p);
 const driverSeatFree = (v: Vehicle | null) => !v || v.seats[0] === null;
 
 /** Quelqu'un a vu le vol : passant ou témoin tout près, policier plus loin. */
@@ -216,6 +216,7 @@ export function seat(v: Vehicle, u: Unit, from = 0): boolean {
 export function sit(v: Vehicle, u: Unit, i: number): void {
   u.pos.x = v.pos.x;
   u.pos.z = v.pos.z;
+  if (v.pos.level) u.pos.level = v.pos.level; else delete u.pos.level;
   u.heading = v.heading;
   if (u.life === 'actif') u.action = i === 0 ? 'conduit' : 'passager';
 }
@@ -243,7 +244,8 @@ export function spotNear(ctx: SimContext, m: MissionState, v: Vehicle, index: nu
   if (free(own)) return own;
   // Dehors, les cases sous la voiture qui vient de se garer ne sont pas un mur.
   const passes = (cell: Cell) => isWalkable(ctx.state, ctx.map, cell) || (who !== null && bodyDistance(v, cellCenter(cell)) === 0);
-  const c = toCell(v.pos), reach = Math.ceil(l / 2) + 3;
+  // D'un pont, on descend au sol par le côté : la rampe, pleine, peut être large.
+  const c = toCell(v.pos), up = !!v.pos.level, reach = Math.ceil(l / 2) + (up ? 10 : 3);
   let best: Vec2 | null = null, bestD = Infinity;
   for (let z = c.cz - reach; z <= c.cz + reach; z++) {
     for (let x = c.cx - reach; x <= c.cx + reach; x++) {
@@ -254,6 +256,7 @@ export function spotNear(ctx: SimContext, m: MissionState, v: Vehicle, index: nu
       const q = toLocal(v, p);
       const edge = fromLocal(v, Math.max(-l / 2, Math.min(l / 2, q.along)), Math.max(-w / 2, Math.min(w / 2, q.side)));
       let open = true;
+      if (up) { best = p; bestD = d; continue; }
       for (let s = 0.3; s < gap && open; s += 0.3) open = passes(toCell({ x: edge.x + ((p.x - edge.x) * s) / gap, z: edge.z + ((p.z - edge.z) * s) / gap }));
       if (open) { best = p; bestD = d; }
     }
@@ -270,6 +273,7 @@ export function leave(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit): bo
   u.vehicleId = null;
   u.pos.x = p.x;
   u.pos.z = p.z;
+  delete u.pos.level;
   u.targetId = null;
   if (u.life === 'actif') u.action = 'repos';
   ctx.emit({ type: 'vehicle_left', vehicleId: v.id, unitId: u.id, pos: { ...p } });

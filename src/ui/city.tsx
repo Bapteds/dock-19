@@ -1,9 +1,9 @@
 /** Balade en ville : bandeau, risques de l'action en cours, boutons du lieu où se trouve l'équipe. */
 import type { ComponentChildren } from 'preact';
 import { businessUpgradeCost, shopIncome } from '../core/economy';
-import { content, inRect, isActive } from '../core/query';
+import { content, inRect, isActive, placeAt, streetAt } from '../core/query';
 import { checkCommand } from '../core/sim';
-import { backupCount, crowdMen, streetFoes } from '../core/world';
+import { backupCount, crowdMen, floorName, floorOf, streetFoes } from '../core/world';
 import { type ContainerKind, type GameState, type MissionState, type Place, type ShopId, type SiteId, type StreetEventId, type StreetId } from '../core/types';
 import { ACTIONS, BUSINESS, CITY, DISTRICTS, MISSIONS, SHOPS, STREETS, TRAFFIC, VEHICLES } from '../data';
 import { ride } from './cars';
@@ -53,17 +53,24 @@ export function HudButtons() {
     </>
   );
 }
+/** Où est l'équipe : sa rue à prendre s'il y en a une, et le nom à écrire. */
+function here(s: GameState): { street: StreetId | null; name: string } {
+  const { map } = store.api, lead = hero() ?? s.mission?.units.find((u) => u.faction === 'equipe' && isActive(u)), street = lead ? streetAt(map, lead.pos) : s.mission!.streetId;
+  const floor = lead ? floorOf(lead.pos) : null;
+  if (floor !== null) return { street, name: floorName(floor) };
+  return { street, name: street !== null ? STREETS[street].name : placeAt(map, lead!.pos) };
+}
 export function Stroll() {
-  const m = useMission((x, s) => [x.streetId, currentDistrict(s), orderTip(s), s.streets[x.streetId].owner, x.stage, isAlerted(s), Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
+  const m = useMission((x, s) => [here(s).name, currentDistrict(s), orderTip(s), s.streets[x.streetId].owner, x.stage, isAlerted(s), Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
   // Sans alerte connue, on ne dit pas « pas repéré » : le joueur n'en sait rien.
-  const alert = isAlerted(store.api.getState()!), tip = orderTip(store.api.getState()!);
+  const alert = isAlerted(store.api.getState()!), tip = orderTip(store.api.getState()!), zone = currentDistrict(store.api.getState()!), { name, street } = here(store.api.getState()!);
   return (
     <div class="bloc">
       <header class="mission-tete">
-        <Plaque tone={store.api.getState()!.streets[m.streetId].owner === 'joueur' ? 'equipe' : 'gang'} small>{STREETS[m.streetId].name}</Plaque>
+        <Plaque tone={street !== null && store.api.getState()!.streets[street].owner === 'joueur' ? 'equipe' : 'gang'} small>{name}</Plaque>
         <HudButtons />
       </header>
-      <p class={`etape seule ${alert ? 'action' : 'approche'}`}>{DISTRICTS[currentDistrict(store.api.getState()!)].name}{alert && '. En alerte'}</p>
+      <p class={`etape seule ${alert ? 'action' : 'approche'}`}>{zone === null ? 'Hors de la ville' : DISTRICTS[zone].name}{alert && '. En alerte'}</p>
       {tip && <p class="premiers-pas">{!hero() && isBeginner(store.api.getState()!) && 'Clic droit : marcher. Molette : voir plus loin. '}{tip}.</p>}
       <Bag m={m} />
     </div>

@@ -2,18 +2,28 @@
  * Décor découpé en blocs. Tous les blocs d'une matière partagent un seul maillage, dessiné en un appel par passe :
  * la liste des triangles ne contient que les blocs vus par la caméra de la passe (image, ombre ou reflet).
  * Elle n'est réécrite que lorsqu'un bloc entre ou sort. Le test est large : un bloc entre avant d'être visible.
+ *
+ * Les blocs arrivent et partent avec leur morceau de 100 m (`sectors.ts`) : la place d'un bloc parti sert au suivant.
  */
 import {
   Box3, BufferAttribute, BufferGeometry, DynamicDrawUsage, Frustum, Matrix4, Mesh, type Camera, type Material,
 } from 'three';
 
-/** Côté d'un bloc, en mètres. */
-export const CHUNK = 32;
-export const chunkKey = (x: number, z: number): string => `${Math.floor(x / CHUNK)},${Math.floor(z / CHUNK)}`;
+/** Côté d'un bloc, en mètres : trois par morceau. */
+export const CHUNK = 100 / 3;
+/** Coin de la carte, au mètre près dans un bloc : les blocs tombent juste dans les morceaux. */
+let shiftX = 0, shiftZ = 0;
+export function alignChunks(map: { x0: number; z0: number }): void { shiftX = map.x0; shiftZ = map.z0; }
+export const chunkKey = (x: number, z: number): string => `${Math.floor((x - shiftX) / CHUNK)},${Math.floor((z - shiftZ) / CHUNK)}`;
+/** Milieu du bloc `key`. */
+export function chunkCenter(key: string): { x: number; z: number } {
+  const [i, j] = key.split(',').map(Number);
+  return { x: (i + 0.5) * CHUNK + shiftX, z: (j + 0.5) * CHUNK + shiftZ };
+}
 
 export interface Piece {
   geometry: BufferGeometry | null;
-  /** Faux : jamais dans l'ombre portée (immeubles hors de la carte). */
+  /** Faux : jamais dans l'ombre portée. */
   shadow: boolean;
   /** Place gardée pour un contenu qui changera : sommets et indices. */
   reserve?: { vertices: number; indices: number };
@@ -23,59 +33,132 @@ interface Slot { box: Box3; shadow: boolean; vertex: number; index: number; coun
 /** Liste de triangles d'une passe. Deux tampons en alternance : jamais d'écriture dans celui que la carte graphique lit encore. */
 interface Pass { index: BufferAttribute; spare: BufferAttribute; count: number; key: string }
 
+/** Places libres d'un grand tableau : la première assez grande. Deux trous voisins n'en font qu'un. */
+class Room {
+  private free: [at: number, size: number][] = [];
+  constructor(public size: number) { this.free = [[0, size]]; }
+  take(n: number): number {
+    if (!n) return 0;
+    const i = this.free.findIndex((f) => f[1] >= n);
+    if (i < 0) return -1;
+    const f = this.free[i], at = f[0];
+    if (f[1] === n) this.free.splice(i, 1); else { f[0] += n; f[1] -= n; }
+    return at;
+  }
+  give(at: number, n: number): void {
+    if (!n) return;
+    let i = this.free.findIndex((f) => f[0] > at);
+    if (i < 0) i = this.free.length;
+    this.free.splice(i, 0, [at, n]);
+    for (const k of [i, i - 1]) {
+      const a = this.free[k], b = this.free[k + 1];
+      if (a && b && a[0] + a[1] === b[0]) { a[1] += b[1]; this.free.splice(k + 1, 1); }
+    }
+  }
+  grow(size: number): void { this.give(this.size, size - this.size); this.size = size; }
+}
+
 const matrix = new Matrix4();
 const frustum = new Frustum();
+/** Nombre de valeurs de chaque attribut d'un bloc de décor. */
+export const PLAIN = { position: 3, normal: 3, uv: 2, aObj: 1 } as const;
 
 export class ChunkMesh extends Mesh<BufferGeometry, Material> {
-  private slots: Slot[] = [];
+  private slots = new Map<number, Slot>();
   private all: Uint32Array;
+  private vertices: Room;
+  private indices: Room;
   private passes = new Map<string, Pass>();
   private version = 0;
+  /** Les sommets peuvent descendre jusqu'au sol dans le shader. */
+  sinks = false;
+  private next = 1;
 
-  static build(pieces: Piece[], material: Material): ChunkMesh | null {
-    const model = pieces.find((p) => p.geometry)?.geometry;
-    return model ? new ChunkMesh(pieces, material, model) : null;
-  }
-
-  private constructor(pieces: Piece[], material: Material, model: BufferGeometry) {
+  /** `room` : place de départ. Il vaut mieux la prévoir large : s'agrandir renvoie tout à la carte graphique. */
+  constructor(material: Material, room: { vertices: number; indices: number }, private sizes: Readonly<Record<string, number>> = PLAIN) {
     super(new BufferGeometry(), material);
-    let vertices = 0, indices = 0;
-    for (const p of pieces) {
-      const v = Math.max(p.reserve?.vertices ?? 0, p.geometry?.attributes.position.count ?? 0);
-      const n = Math.max(p.reserve?.indices ?? 0, p.geometry?.index?.count ?? 0);
-      this.slots.push({ box: new Box3(), shadow: p.shadow, vertex: vertices, index: indices, count: 0, vertices: v, indices: n });
-      vertices += v; indices += n;
-    }
-    for (const [name, a] of Object.entries(model.attributes)) {
-      this.geometry.setAttribute(name, new BufferAttribute(new Float32Array(vertices * a.itemSize), a.itemSize));
-    }
-    this.all = new Uint32Array(indices);
+    this.vertices = new Room(room.vertices);
+    this.indices = new Room(room.indices);
+    for (const [name, n] of Object.entries(sizes)) this.geometry.setAttribute(name, new BufferAttribute(new Float32Array(room.vertices * n), n));
+    this.all = new Uint32Array(room.indices);
     // Le tri est fait ici, passe par passe.
     this.frustumCulled = false;
     this.matrixAutoUpdate = false;
-    pieces.forEach((p, i) => this.replace(i, p.geometry));
     this.geometry.index = this.pass('image').index;
+    this.geometry.setDrawRange(0, 0);
     this.onBeforeRender = (_gl, _scene, camera) => this.select(camera.layers.isEnabled(0) ? 'image' : 'reflet', camera);
     this.onBeforeShadow = (_gl, _scene, _camera, shadowCamera) => this.select('ombre', shadowCamera);
   }
 
-  /** Change le contenu d'une pièce, dans la place réservée à la construction. */
-  replace(piece: number, geometry: BufferGeometry | null): void {
-    const s = this.slots[piece];
+  /** Pose un bloc. Rend le numéro à donner à `replace` et `drop`. */
+  put(p: Piece): number {
+    const id = this.next++, vertices = Math.max(p.reserve?.vertices ?? 0, p.geometry?.attributes.position.count ?? 0), indices = Math.max(p.reserve?.indices ?? 0, p.geometry?.index?.count ?? 0);
+    let vertex = this.vertices.take(vertices), index = this.indices.take(indices);
+    if (vertex < 0) { this.growVertices(vertices); vertex = this.vertices.take(vertices); }
+    if (index < 0) { this.growIndices(indices); index = this.indices.take(indices); }
+    this.slots.set(id, { box: new Box3(), shadow: p.shadow, vertex, index, count: 0, vertices, indices });
+    this.replace(id, p.geometry);
+    return id;
+  }
+  drop(id: number): void {
+    const s = this.slots.get(id);
+    if (!s) return;
+    this.slots.delete(id);
+    this.vertices.give(s.vertex, s.vertices);
+    this.indices.give(s.index, s.indices);
+    this.version++;
+  }
+  /** Change le contenu d'un bloc, dans la place réservée à la pose. */
+  replace(id: number, geometry: BufferGeometry | null): void {
+    const s = this.slots.get(id);
+    if (!s) return;
     this.version++;
     s.count = 0;
     if (!geometry) return;
     const index = geometry.index!;
     if (index.count > s.indices || geometry.attributes.position.count > s.vertices) throw new Error('Bloc de décor plus gros que sa place réservée.');
     for (const [name, a] of Object.entries(this.geometry.attributes) as [string, BufferAttribute][]) {
-      a.array.set(geometry.attributes[name].array, s.vertex * a.itemSize);
-      a.addUpdateRange(s.vertex * a.itemSize, geometry.attributes[name].array.length);
+      const from = geometry.attributes[name];
+      a.array.set(from.array, s.vertex * a.itemSize);
+      a.addUpdateRange(s.vertex * a.itemSize, from.array.length);
       a.needsUpdate = true;
     }
     for (let i = 0; i < index.count; i++) this.all[s.index + i] = s.vertex + index.getX(i);
     s.count = index.count;
     s.box.setFromBufferAttribute(geometry.attributes.position as BufferAttribute);
+    if (this.sinks) s.box.min.y = Math.min(0, s.box.min.y);
     geometry.dispose();
+  }
+  /** Sommets et indices pris, et place réservée : pour les mesures. */
+  usage(): { vertices: number; of: number; blocks: number } {
+    let vertices = 0;
+    for (const s of this.slots.values()) vertices += s.vertices;
+    return { vertices, of: this.vertices.size, blocks: this.slots.size };
+  }
+
+  private growVertices(more: number): void {
+    const size = Math.ceil((this.vertices.size + more) * 1.5), old = this.geometry, g = new BufferGeometry();
+    for (const [name, n] of Object.entries(this.sizes)) {
+      const array = new Float32Array(size * n);
+      array.set((old.attributes[name] as BufferAttribute).array);
+      g.setAttribute(name, new BufferAttribute(array, n));
+    }
+    g.index = old.index;
+    g.setDrawRange(old.drawRange.start, old.drawRange.count);
+    old.index = null;
+    old.dispose();
+    this.geometry = g;
+    this.vertices.grow(size);
+  }
+  private growIndices(more: number): void {
+    const size = Math.ceil((this.indices.size + more) * 1.5), all = new Uint32Array(size);
+    all.set(this.all);
+    this.all = all;
+    this.indices.grow(size);
+    // Les listes de chaque passe suivent, à la prochaine image.
+    this.passes.clear();
+    this.geometry.index = this.pass('image').index;
+    this.version++;
   }
 
   private pass(name: string): Pass {
@@ -88,10 +171,15 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
     return p;
   }
 
+  /** Seuls ces blocs sont dessinés. Null : tous. */
+  show(only: ReadonlySet<number> | null): void { this.only = only; this.version++; }
+  private only: ReadonlySet<number> | null = null;
+
   private select(name: string, camera: Camera): void {
     const p = this.pass(name);
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
-    const seen = this.slots.filter((s) => s.count > 0 && (s.shadow || name !== 'ombre') && frustum.intersectsBox(s.box));
+    const seen: Slot[] = [];
+    for (const [id, s] of this.slots) if (s.count > 0 && (!this.only || this.only.has(id)) && (s.shadow || name !== 'ombre') && frustum.intersectsBox(s.box)) seen.push(s);
     const key = `${this.version}:${seen.map((s) => s.index).join()}`;
     if (key !== p.key) {
       p.key = key;

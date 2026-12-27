@@ -3,7 +3,7 @@
  * Rien n'est bloqué par une unité disparue : elle revient, hors de vue, là où sa routine la place.
  */
 import { AI, COMBAT, CONTRACTS } from '../../data';
-import { distance, isActive, isChiefDown, rectCenter, streetAt, unitById } from '../query';
+import { distance, isActive, isChiefDown, rectCenter, streetAt, unitById, nearestStreet } from '../query';
 import { TARGET_FACTS, type Contract, type MissionState, type SimContext, type Unit, type Vec2 } from '../types';
 import { lineOfSight, roomFor, spawnEnemy } from '../world';
 import { end } from './board';
@@ -103,7 +103,7 @@ export function stepTarget(ctx: SimContext, mission: MissionState, c: Contract):
 function arrive(ctx: SimContext, mission: MissionState, c: Contract, at: Vec2): Unit | null {
   const spot = hiddenNear(ctx, mission, at, SIGHT);
   if (!spot || roomFor(ctx, mission, 1) < 1) return null;
-  const streetId = streetAt(ctx.map, at);
+  const streetId = nearestStreet(ctx.map, at);
   const u = spawnEnemy(ctx, mission, 'cible', 'cible', spot, at, rectCenter(ctx.map.streets[streetId].captureZone), streetId);
   u.name = c.target.name;
   u.model = c.target.model;
@@ -156,7 +156,7 @@ function stepGuards(ctx: SimContext, mission: MissionState, c: Contract, t: Unit
     for (let i = guards.length; i < wanted; i++) {
       const spot = hiddenNear(ctx, mission, ring(i), SIGHT);
       if (!spot || roomFor(ctx, mission, 1) < 1) break;
-      const g = spawnEnemy(ctx, mission, 'garde_prive', 'cible', spot, ring(i), me.pos, streetAt(map, at));
+      const g = spawnEnemy(ctx, mission, 'garde_prive', 'cible', spot, ring(i), me.pos, nearestStreet(map, at));
       c.unitIds.push(g.id);
       guards.push(g);
     }

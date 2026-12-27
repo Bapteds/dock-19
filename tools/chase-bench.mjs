@@ -221,7 +221,7 @@ function pilot(g, choose, pace = 1) {
       for (const k of [-0.33, 0, 0.33]) things.push({ x: o.pos.x + Math.sin(o.heading) * ol * k, z: o.pos.z + Math.cos(o.heading) * ol * k, r: ow / 2 + 0.2, vx: Math.sin(o.heading) * o.speed, vz: Math.cos(o.heading) * o.speed });
     }
     for (const p of st.mission.props) things.push({ x: p.rect.cx + p.rect.w / 2, z: p.rect.cz + p.rect.d / 2, r: Math.max(p.rect.w, p.rect.d) / 2, vx: 0, vz: 0 });
-    const wall = (x, z) => { const i = Math.floor(z) * map.width + Math.floor(x); return map.cells[i] !== 'libre'; };
+    const wall = (x, z) => { const i = (Math.floor(z) - map.z0) * map.width + Math.floor(x) - map.x0; return map.cells[i] !== 0; };
     const free = (off) => {
       for (let i = 1; i < pts.length; i++) {
         const q = pts[i], x = q.x + Math.cos(q.h) * off, z = q.z - Math.sin(q.h) * off, t = (i * 1.5) / Math.max(4, v);

@@ -8,7 +8,7 @@
 import { AI, NAV } from '../../data';
 import { traceZone } from '../crime/phone';
 import { payFrom, priceReason } from '../economy/finance';
-import { PHONE_OPEN, clamp, distance, isActive, manById, newId, noCost, rectDistance, unitById, vehicleById } from '../query';
+import { clamp, distance, inMap, intoMap, isActive, manById, newId, noCost, PHONE_OPEN, rectDistance, unitById, vehicleById, wayGap } from '../query';
 import {
   MARKER_ICONS, PLAYER_ID,
   type Cost, type EntranceDef, type GameState, type MapDef, type MissionState, type NavCommand, type NavState, type NavTarget, type RejectReason, type Route, type RouteMode,
@@ -31,7 +31,7 @@ export function newNav(): NavState {
 export function wayAt(map: MapDef, p: Vec2): WayDef {
   const door = map.entrances.find((e) => e.pos.x === p.x && e.pos.z === p.z), known = door && map.ways.find((w) => w.id === door.wayId);
   if (known) return known;
-  return map.ways.reduce((best, w) => (rectDistance(p, w.band) < rectDistance(p, best.band) ? w : best));
+  return map.ways.reduce((best, w) => (wayGap(w, p) < wayGap(best, p) ? w : best));
 }
 /** Portes d'un bâtiment, la principale d'abord. */
 export function entrancesOf(map: MapDef, buildingId: string): EntranceDef[] {
@@ -72,17 +72,17 @@ export function traveller(state: GameState, map: MapDef): { pos: Vec2; mode: Rou
 }
 
 const intelCost = (): Cost => ({ ...noCost(), money: NAV.intelCost });
-const inMap = (map: MapDef, p: Vec2) => Number.isFinite(p.x) && Number.isFinite(p.z) && p.x >= 0 && p.z >= 0 && p.x <= map.width && p.z <= map.depth;
+const onMap = (map: MapDef, p: Vec2) => Number.isFinite(p.x) && Number.isFinite(p.z) && inMap(map, p.x, p.z);
 
 export function checkNavCommand(state: GameState, command: NavCommand): RejectReason | null {
   const map = getMap();
   switch (command.type) {
     case 'set_target': {
       const at = command.target && targetPos(state, map, command.target);
-      return command.target && (!at || !inMap(map, at)) ? 'introuvable' : null;
+      return command.target && (!at || !onMap(map, at)) ? 'introuvable' : null;
     }
     case 'set_marker':
-      if (!inMap(map, command.pos) || !MARKER_ICONS.includes(command.icon)) return 'introuvable';
+      if (!onMap(map, command.pos) || !MARKER_ICONS.includes(command.icon)) return 'introuvable';
       if (command.id !== null) return state.nav.markers.some((m) => m.id === command.id) ? null : 'introuvable';
       return state.nav.markers.length >= NAV.markersMax ? 'reperes_pleins' : null;
     case 'remove_marker': return state.nav.markers.some((m) => m.id === command.id) ? null : 'introuvable';
@@ -236,7 +236,7 @@ function dropSearch(own: NavState): void {
 /** Un point de la carte autour de lui, décalé d'une part du rayon : il est dans la zone, jamais au centre. */
 function blurred({ rng, map }: SimContext, p: Vec2, radius: number): Vec2 {
   const [near, far] = NAV.search.trace.blur, away = radius * rng.range(near!, far!), turn = rng.range(0, 2 * Math.PI);
-  return { x: clamp(p.x + Math.sin(turn) * away, 0, map.width), z: clamp(p.z + Math.cos(turn) * away, 0, map.depth) };
+  return intoMap(map, { x: p.x + Math.sin(turn) * away, z: p.z + Math.cos(turn) * away });
 }
 /** Ce qu'un agent voit de l'équipe en ce moment, à un regard près. Le plus frais ; à égalité, le joueur. */
 function lastSight(state: GameState, mission: MissionState): { pos: Vec2; at: number } | null {

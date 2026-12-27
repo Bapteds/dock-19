@@ -145,6 +145,40 @@ Niveau 1, mesuré juste avant le dernier réglage : 84 / 81 et 85 / 90 en voitur
 | Place du Marché | 70 | 72 |
 | Casino | 46 | 45 |
 
+## Après la vague 2 : fondations de la grande ville
+
+`node tools/measure.mjs --comparer=docs/grande-carte/MESURES.md`, une passe, machine calme, plus une scène de voiture de la vieille ville au pont. Chargement : 2,46 s, 11,65 Mo.
+
+| Mesure | Planque | Rue de Banlieue, 13 h, sec | Centre, 23 h, pluie | Combat avec police, 22 h | Trajet en voiture, ouest-est | Vieille ville vers le pont |
+|---|---:|---:|---:|---:|---:|---:|
+| Images par seconde | 60 | 60 | 60 | 60 | 60 | 60 |
+| Image médiane (ms) | 16,7 | 16,7 | 16,7 | 16,7 | 16,7 | 16,7 |
+| Image, 99e centile (ms) | 16,7 | 16,7 | 16,7 | 16,7 | 16,7 | 16,7 |
+| Pire image (ms) | 16,7 | 16,7 | 16,7 | 16,7 | 33,3 | 33,3 |
+| Images au-dessus de 33 ms | 0 | 0 | 0 | 0 | 1 | 2 |
+| Calcul par image, moyenne (ms) | 2,23 | 2,48 | 3,02 | 3,06 | 3,03 | 2,64 |
+| Calcul par image, 99e (ms) | 6,43 | 4,26 | 4,93 | 5,13 | 7,81 | 7,11 |
+| Appels de dessin, médiane | 39 | 41 | 69 | 51 | 49 | 32 |
+| Appels de dessin, maximum | 39 | 45 | 86 | 53 | 89 | 43 |
+| Triangles, médiane | 196 198 | 211 657 | 430 392 | 441 927 | 429 844 | 81 552 |
+| Triangles, maximum | 196 198 | 243 206 | 563 772 | 463 952 | 988 438 | 311 661 |
+| Pas de simulation, moyenne (ms) | 0,26 | 0,78 | 1,01 | 0,89 | 1,22 | 0,95 |
+| Pas, 99e centile (ms) | 0,47 | 1,22 | 1,74 | 1,75 | 2,63 | 2,61 |
+| Pas, pire (ms) | 0,9 | 2,3 | 9,9 | 4,5 | 10,1 | 22,4 |
+| Mémoire JavaScript (Mo) | 38,2 | 44,3 | 47,2 | 48,9 | 49,7 | 44,4 |
+| Textures et cibles (Mo, calculé) | 233,7 | 233,7 | 233,7 | 233,7 | 233,7 | 233,7 |
+| Géométrie (Mo) | 157,2 | 141,3 | 161,1 | 142,6 | 192,6 | 169,3 |
+| Sauvegarde (Ko) | 19,7 | 55 | 73,3 | 98,5 | 101,8 | 56 |
+| Unités | 0 | 15 | 21 | 26 | 28 | 4 |
+| Véhicules | 0 | 16 | 21 | 12 | 24 | 16 |
+| Passants | 0 | 44 | 71 | 30 | 47 | 12 |
+| Mètres parcourus | – | – | – | – | 614 | 1136 |
+| Échelle d'image la plus basse | 1 | 1 | 1 | 1 | 1 | 1 |
+
+- **Mieux** : pire image de 208, 133 et 100 ms à 16,7 ms (rue, centre, combat) ; mémoire JavaScript de 110-122 à 38-50 Mo ; textures de 262 à 234 Mo.
+- **Moins bien** : mémoire de géométrie de 89-93 à 141-193 Mo (les morceaux de ville sont fusionnés par secteur) ; pas de simulation moyen, +13 à 15 % dans la rue et au centre ; un pas isolé à 22 ms sur le trajet vers le pont.
+- **À surveiller** : ce pas isolé, quand les quartiers seront pleins. Le quartier d'essai est encore peu bâti.
+
 ## Résultat brut du départ
 Lu par `--comparer`. Ne pas modifier.
 ```json

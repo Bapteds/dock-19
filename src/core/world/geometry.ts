@@ -1,17 +1,24 @@
 /**
  * Grille effective, chemins, vues et couvertures. Appelé très souvent : la grille est gardée en cache et les
  * tableaux de travail sont réutilisés. Le cache se déduit toujours de l'état : il ne change aucun résultat.
+ *
+ * La grille ne couvre que la fenêtre (`mission.area`, voir `window.ts`), pas la carte entière. Dans ce fichier, un index et les
+ * coordonnées de case `x`, `z` d'une fonction interne partent du coin de la fenêtre (`g.x0`, `g.z0`) ; les `Vec2` et les `Cell`
+ * reçus et rendus sont toujours ceux de la carte. Hors de la fenêtre, seule la carte nue répond.
  */
 import { ASSETS, COMBAT } from '../../data';
-import { isActive } from '../query';
-import type { ActiveHome, Cell, CellKind, CellRect, CoverLevel, GameState, MapDef, MissionState, Vec2 } from '../types';
+import { cellIndex, inMap, INSIDE, isActive, isUpstairs, cellsOf, tilt, untilt, cellCenter, toCell } from '../query';
+import { CELL_KINDS } from '../types';
+import type { ActiveHome, Cell, CellKind, CellRect, CoverLevel, GameState, MapDef, MissionState, SheetLayout, TowerDef, Unit, Vec2 } from '../types';
 import { civicDef, civicLayout } from './civicplan';
 import { cellsUnder, parkedCars, type ParkedCar } from './garages';
 import { layoutOf } from './home/interior';
-import { buildWalkGraph, type WalkGraph } from './roads';
+import { homeWindow } from './window';
+import { apart } from './deck';
+import { sheetCells, sheetOf, towerById, ontoMap, ontoPlan } from './sheet';
 
 /** Dès `WALK_STOP` on ne marche plus, dès `COVER` on est à couvert, dès `SIGHT_STOP` on ne voit plus. */
-const CODE: Record<CellKind, number> = { libre: 0, eau: 1, basse: 2, haute: 3, mur: 4 };
+const CODE = Object.fromEntries(CELL_KINDS.map((kind, i) => [kind, i])) as Record<CellKind, number>;
 const WALK_STOP = 1, COVER = 2, SIGHT_STOP = 3;
 /** Demi-largeur d'un homme, pour lisser les chemins sans frotter les murs. */
 const BODY_RADIUS = 0.3;
@@ -35,8 +42,8 @@ const MAX_COVERS = 24, MAX_THREATS = 3;
 interface Grid {
   map: MapDef;
   mission: MissionState | null;
-  /** Aire de jeu au moment du calcul. */
-  area: CellRect;
+  /** `mission.area` au moment du calcul. */
+  wanted: CellRect;
   props: number;
   containers: number;
   /** `memo.grille` : retraits en ville. Un retrait suivi d'un ajout ne change pas les longueurs. */
@@ -49,24 +56,24 @@ interface Grid {
   /** Intérieur ouvert et sa version : voir `homes.active`. */
   home: ActiveHome | null;
   homeRevision: number;
+  /** Coin et taille de la fenêtre. */
+  x0: number;
+  z0: number;
   w: number;
   d: number;
   base: Uint8Array;
   cells: Uint8Array;
   /** Cases changées par rapport à la carte : index -> code. */
   over: Map<number, number>;
-  /** Numéro de zone connexe dans l'aire de jeu, 0 = obstacle ou hors de l'aire. Seule l'égalité a un sens. */
+  /** Numéro de zone connexe dans la fenêtre, 0 = obstacle. Seule l'égalité a un sens. */
   zone: Int32Array;
   labels: number;
 }
 /** Ce qu'il faut pour suivre une ligne droite : 0 = case libre. */
-export type Floor = Pick<Grid, 'w' | 'd' | 'cells'>;
+export type Floor = Pick<Grid, 'x0' | 'z0' | 'w' | 'd' | 'cells'>;
 let cached: Grid | null = null;
-/** Carte nue, calculée une fois. */
-let baseMap: MapDef | null = null;
-let baseCells = new Uint8Array(0);
 
-// Tableaux de travail, à la taille de la carte.
+// Tableaux de travail, à la taille de la fenêtre.
 let queue = new Int32Array(0);
 let gScore = new Float64Array(0);
 let parent = new Int32Array(0);
@@ -79,6 +86,50 @@ let heapSize = 0;
 
 const sameRect = (a: CellRect, b: CellRect) => a.cx === b.cx && a.cz === b.cz && a.w === b.w && a.d === b.d;
 
+/** Étage d'immeuble : une petite grille à part, dans le repère de son plan. Les fonctions publiques y ramènent les points, et rendent de vraies places. */
+let sheetGrid: { tower: TowerDef; plan: SheetLayout; revision: number; grid: Grid } | null = null;
+function gridUpstairs(state: GameState, map: MapDef): Grid | null {
+  const open = sheetOf(state, map);
+  if (!open) return null;
+  const { plan, sheet, tower } = open;
+  if (sheetGrid?.plan === plan && sheetGrid.revision === sheet.revision && sheetGrid.grid.map === map) return sheetGrid.grid;
+  const { cx: x0, cz: z0, w, d } = plan.rect, cells = sheetCells(plan);
+  const grid: Grid = {
+    map, mission: state.mission, wanted: plan.rect, props: 0, containers: 0, removals: 0, vehicles: 0, taken: 0, parked: [], home: null, homeRevision: 0, x0, z0, w, d,
+    base: cells, cells, over: new Map(), zone: new Int32Array(w * d), labels: 0,
+  };
+  // Les tableaux de travail sont à la taille de la fenêtre, bien plus grande.
+  gridOf(state, map);
+  labelZones(grid);
+  sheetGrid = { tower, plan, revision: sheet.revision, grid };
+  return grid;
+}
+interface Upstairs { g: Grid; tower: TowerDef; level: number }
+/** L'étage de quelqu'un en `p`, ou null dans la rue. */
+function upstairsOf(state: GameState, map: MapDef, p: { level?: number }): Upstairs | null {
+  const g = (p.level ?? 0) >= INSIDE ? gridUpstairs(state, map) : null;
+  return g && { g, tower: sheetGrid!.tower, level: p.level! };
+}
+const into = (up: Upstairs, p: Vec2): Vec2 => ontoPlan(up.tower, p);
+const back = (up: Upstairs, p: Vec2): Vec2 => ({ ...ontoMap(up.tower, p), level: up.level });
+/** La case du plan sous cette case, et le contraire. */
+function planCell(up: Upstairs, c: Cell): Cell { const p = into(up, cellCenter(c)); return { cx: Math.floor(p.x), cz: Math.floor(p.z) }; }
+export function sheetCell(up: Upstairs, c: Cell): Cell { return toCell(back(up, cellCenter(c))); }
+
+/** Pour qui avance pas à pas : la grille où il est, et comment y ramener sa place, ses élans et son regard. Dans la rue, rien ne change. */
+export interface Footing { blocked: (cx: number, cz: number) => boolean; tower: TowerDef | null }
+export function footing(state: GameState, map: MapDef, p: Vec2): Footing {
+  const up = upstairsOf(state, map, p), cell: Cell = { cx: 0, cz: 0 };
+  if (up) return { blocked: (cx, cz) => codeIn(up.g, cx, cz) !== 0, tower: up.tower };
+  return { blocked: (cx, cz) => { cell.cx = cx; cell.cz = cz; return !isWalkable(state, map, cell); }, tower: null };
+}
+/** Cette case, remise au pas de la grille de son étage, et ses quatre voisines. Dans la rue : elle-même. */
+export function gridCell(state: GameState, map: MapDef, c: Cell): Cell { const up = upstairsOf(state, map, c); return up ? sheetCell(up, planCell(up, c)) : c; }
+export function neighbours(state: GameState, map: MapDef, c: Cell): Cell[] {
+  const a = upstairsOf(state, map, c)?.tower.angle ?? 0, s = Math.sin(a), k = Math.cos(a);
+  return [[1, 0], [-1, 0], [0, 1], [0, -1]].map(([x, z]) => (a ? { ...c, cx: c.cx + x * k + z * s, cz: c.cz - x * s + z * k } : { ...c, cx: c.cx + x, cz: c.cz + z }));
+}
+
 function gridOf(state: GameState, map: MapDef): Grid {
   const { mission, traffic } = state;
   const props = mission ? mission.props.length : 0;
@@ -87,7 +138,7 @@ function gridOf(state: GameState, map: MapDef): Grid {
   const vehicles = traffic.gridVersion, taken = traffic.takenObjects.length, parked = parkedCars(state, map);
   const home = state.homes.active, homeRevision = home ? home.revision : 0;
   const g = cached;
-  if (g && g.map === map && g.mission === mission && (!mission || sameRect(g.area, mission.area))) {
+  if (g && g.map === map && g.mission === mission && (!mission || sameRect(g.wanted, mission.area))) {
     if (g.props === props && g.removals === removals && g.vehicles === vehicles && g.taken === taken && g.parked === parked
       && g.home === home && g.homeRevision === homeRevision) {
       if (g.containers === containers) return g;
@@ -110,9 +161,11 @@ function gridOf(state: GameState, map: MapDef): Grid {
     updateGrid(g, overrides(state, g));
     return g;
   }
-  const { width: w, depth: d } = map;
+  const wanted: CellRect = mission ? { ...mission.area } : homeWindow(map);
+  const x0 = Math.max(map.x0, wanted.cx), z0 = Math.max(map.z0, wanted.cz);
+  const w = Math.max(1, Math.min(map.x0 + map.width, wanted.cx + wanted.w) - x0), d = Math.max(1, Math.min(map.z0 + map.depth, wanted.cz + wanted.d) - z0);
   const size = w * d;
-  if (queue.length !== size) {
+  if (queue.length < size) {
     queue = new Int32Array(size);
     gScore = new Float64Array(size);
     parent = new Int32Array(size);
@@ -122,14 +175,14 @@ function gridOf(state: GameState, map: MapDef): Grid {
     heapF = new Float64Array(size * 8);
     stamp = 0;
   }
-  if (baseMap !== map) {
-    baseMap = map;
-    baseCells = Uint8Array.from(map.cells, (kind) => CODE[kind]);
+  const base = new Uint8Array(size);
+  for (let z = 0; z < d; z++) {
+    const row = cellIndex(map, x0, z0 + z);
+    base.set(map.cells.subarray(row, row + w), z * w);
   }
-  const area: CellRect = mission ? { ...mission.area } : { cx: 0, cz: 0, w, d };
   const grid: Grid = {
-    map, mission, area, props, containers, removals, vehicles, taken, parked, home, homeRevision, w, d,
-    base: baseCells, cells: baseCells.slice(), over: new Map(), zone: new Int32Array(size), labels: 0,
+    map, mission, wanted, props, containers, removals, vehicles, taken, parked, home, homeRevision, x0, z0, w, d,
+    base, cells: base.slice(), over: new Map(), zone: new Int32Array(size), labels: 0,
   };
   grid.over = overrides(state, grid);
   for (const [i, code] of grid.over) grid.cells[i] = code;
@@ -141,18 +194,24 @@ function gridOf(state: GameState, map: MapDef): Grid {
 /** Tout ce que l'état ajoute à la carte ou lui retire. */
 function overrides(state: GameState, g: Grid): Map<number, number> {
   const { mission, traffic } = state;
-  const { w, d, base } = g;
+  const { x0, z0, w, d, base } = g;
   const over = new Map<number, number>();
-  const put = (x: number, z: number, code: number) => {
+  /** Cases de la carte. Hors de la fenêtre : rien. */
+  const put = (cx: number, cz: number, code: number) => {
+    const x = cx - x0, z = cz - z0;
     if (x < 0 || z < 0 || x >= w || z >= d) return;
     const i = z * w + x;
     over.set(i, Math.max(over.get(i) ?? base[i], code));
+  };
+  const set = (cx: number, cz: number, code: number) => {
+    const x = cx - x0, z = cz - z0;
+    if (x >= 0 && z >= 0 && x < w && z < d) over.set(z * w + x, code);
   };
   if (traffic.takenObjects.length) {
     const gone = new Set(traffic.takenObjects);
     for (const o of g.map.objects) {
       if (!gone.has(o.id)) continue;
-      for (let z = o.rect.cz; z < o.rect.cz + o.rect.d; z++) for (let x = o.rect.cx; x < o.rect.cx + o.rect.w; x++) over.set(z * w + x, 0);
+      cellsOf(o, (x, z) => set(x, z, CODE.libre));
     }
   }
   const home = state.homes.active;
@@ -160,7 +219,6 @@ function overrides(state: GameState, g: Grid): Map<number, number> {
   if (home && def) {
     // Intérieur ouvert, à sa vraie place : le bloc plein du bâtiment se creuse, cloisons et meubles s'y posent.
     const { interior: r } = def, { walls, furniture } = layoutOf(def);
-    const set = (x: number, z: number, code: number) => over.set(z * w + x, code);
     for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) set(x, z, CODE.libre);
     for (const c of walls) set(c.cx, c.cz, CODE.mur);
     for (const f of furniture) {
@@ -176,15 +234,17 @@ function overrides(state: GameState, g: Grid): Map<number, number> {
     // V4. Lieu public joué : même principe. Le tour est un mur, porte comprise : on n'en sort que par `leaveCivic`. Hors de la
     // scène, rien ici ne tourne : la prison reste de l'eau.
     const { rect: s, interior: r } = civicDef(civicId), { walls, furniture } = civicLayout(civicId);
-    const fill = (b: CellRect, code: number) => { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) over.set(z * w + x, code); };
+    const fill = (b: CellRect, code: number) => { for (let z = b.cz; z < b.cz + b.d; z++) for (let x = b.cx; x < b.cx + b.w; x++) set(x, z, code); };
     fill(s, CODE.mur);
     fill(r, CODE.libre);
-    for (const c of walls) over.set(c.cz * w + c.cx, CODE.mur);
+    for (const c of walls) set(c.cx, c.cz, CODE.mur);
     for (const f of furniture) if (f.cover !== 'aucune') fill(f.rect, CODE[f.cover]);
   }
   // Une voiture qui roule n'est pas dans la grille : c'est elle qui évite.
   for (const v of traffic.vehicles) {
     if (v.mode !== 'gare' && v.mode !== 'abandonne' && v.mode !== 'epave') continue;
+    // Arrêtée sur un pont : on passe dessous.
+    if (v.pos.level) continue;
     // V4. Tirée ou portée par la dépanneuse : c'est le camion qui compte.
     if (v.memo.remorque !== undefined) continue;
     const { size, cover } = ASSETS[v.model];
@@ -219,8 +279,7 @@ function updateGrid(g: Grid, over: Map<number, number>): void {
     if (before === code) return;
     cells[i] = code;
     const x = i % w, z = (i - x) / w;
-    const { cx, cz, w: aw, d: ad } = g.area;
-    if (relabel || (before === 0) === (code === 0) || x < cx || z < cz || x >= cx + aw || z >= cz + ad) return;
+    if (relabel || (before === 0) === (code === 0)) return;
     if (code) {
       zone[i] = 0;
       relabel = splits(g, x, z);
@@ -260,58 +319,60 @@ function splits(g: Grid, x: number, z: number): boolean {
 }
 
 function labelZones(g: Grid): void {
-  const { cells, zone, area, w, d } = g;
+  const { cells, zone, w, d } = g, size = w * d;
   zone.fill(0);
-  const x0 = Math.max(0, area.cx), z0 = Math.max(0, area.cz);
-  const x1 = Math.min(w, area.cx + area.w), z1 = Math.min(d, area.cz + area.d);
   let label = 0;
-  for (let sz = z0; sz < z1; sz++) {
-    for (let sx = x0; sx < x1; sx++) {
-      const start = sz * w + sx;
-      if (cells[start] || zone[start]) continue;
-      label++;
-      let head = 0, tail = 0;
-      queue[tail++] = start;
-      zone[start] = label;
-      while (head < tail) {
-        const i = queue[head++];
-        const x = i % w, z = (i - x) / w;
-        for (let k = 0; k < 4; k++) {
-          const nx = x + DX[k], nz = z + DZ[k];
-          if (nx < x0 || nz < z0 || nx >= x1 || nz >= z1) continue;
-          const n = nz * w + nx;
-          if (cells[n] || zone[n]) continue;
-          zone[n] = label;
-          queue[tail++] = n;
-        }
-      }
+  for (let start = 0; start < size; start++) {
+    if (cells[start] || zone[start]) continue;
+    label++;
+    let head = 0, tail = 0;
+    queue[tail++] = start;
+    zone[start] = label;
+    while (head < tail) {
+      const i = queue[head++], x = i % w;
+      if (x + 1 < w && !cells[i + 1] && !zone[i + 1]) { zone[i + 1] = label; queue[tail++] = i + 1; }
+      if (x > 0 && !cells[i - 1] && !zone[i - 1]) { zone[i - 1] = label; queue[tail++] = i - 1; }
+      if (i + w < size && !cells[i + w] && !zone[i + w]) { zone[i + w] = label; queue[tail++] = i + w; }
+      if (i >= w && !cells[i - w] && !zone[i - w]) { zone[i - w] = label; queue[tail++] = i - w; }
     }
   }
   g.labels = label;
 }
 
+/** Code d'une case de la carte : la grille du moment dans la fenêtre, la carte nue ailleurs, un mur dehors. */
+function codeAt(state: GameState, map: MapDef, cell: Cell): number {
+  const { cx, cz } = cell, up = upstairsOf(state, map, cell);
+  if (up) { const c = planCell(up, cell); return codeIn(up.g, c.cx, c.cz); }
+  const g = gridOf(state, map), x = cx - g.x0, z = cz - g.z0;
+  if (x >= 0 && z >= 0 && x < g.w && z < g.d) return g.cells[z * g.w + x];
+  return inMap(map, cx, cz) ? map.cells[cellIndex(map, cx, cz)] : CODE.mur;
+}
 export function isWalkable(state: GameState, map: MapDef, cell: Cell): boolean {
-  const { cx, cz } = cell;
-  return cx >= 0 && cz >= 0 && cx < map.width && cz < map.depth && gridOf(state, map).cells[cz * map.width + cx] === 0;
+  return codeAt(state, map, cell) === 0;
 }
 
 /** V3. Arrête une balle : mur ou couverture haute, intérieur ouvert compris. */
 export function stopsShot(state: GameState, map: MapDef, cell: Cell): boolean {
-  const { cx, cz } = cell;
-  return cx < 0 || cz < 0 || cx >= map.width || cz >= map.depth || gridOf(state, map).cells[cz * map.width + cx] >= CODE.haute;
+  return codeAt(state, map, cell) >= CODE.haute;
 }
 
-function unitOnCell(state: GameState, cx: number, cz: number): boolean {
+/** Sa case, dans la grille de la rue ou celle de l'étage. Faux s'il n'est pas du même côté. */
+function standsOn(u: Unit, cx: number, cz: number, up: Upstairs | null): boolean {
+  if ((up ? up.level : 0) !== (isUpstairs(u.pos) ? u.pos.level : 0)) return false;
+  const p = up ? into(up, u.pos) : u.pos;
+  return Math.floor(p.x) === cx && Math.floor(p.z) === cz;
+}
+function unitOnCell(state: GameState, cx: number, cz: number, up: Upstairs | null): boolean {
   if (!state.mission) return false;
   for (const u of state.mission.units) {
-    if ((u.life === 'actif' || u.life === 'a_terre') && Math.floor(u.pos.x) === cx && Math.floor(u.pos.z) === cz) return true;
+    if ((u.life === 'actif' || u.life === 'a_terre') && standsOn(u, cx, cz, up)) return true;
   }
   return false;
 }
 
 /** Index de la case libre la plus proche du point, dans la zone `zone` (0 = n'importe laquelle), ou -1. */
-function nearestFree(g: Grid, p: Vec2, zone: number, unoccupiedIn: GameState | null, accept?: (spot: Vec2) => boolean): number {
-  const cx = Math.floor(p.x), cz = Math.floor(p.z);
+function nearestFree(g: Grid, p: Vec2, zone: number, unoccupiedIn: GameState | null, accept?: (spot: Vec2) => boolean, up: Upstairs | null = null): number {
+  const px = p.x - g.x0, pz = p.z - g.z0, cx = Math.floor(px), cz = Math.floor(pz);
   let best = -1, bestD = Infinity;
   for (let r = 0; r <= FREE_REACH; r++) {
     // Toute case de l'anneau r est au moins à r - 1 du point.
@@ -323,9 +384,9 @@ function nearestFree(g: Grid, p: Vec2, zone: number, unoccupiedIn: GameState | n
         if (x < 0 || x >= g.w) continue;
         const i = z * g.w + x;
         if (g.zone[i] === 0 || (zone && g.zone[i] !== zone)) continue;
-        const dist = (x + 0.5 - p.x) ** 2 + (z + 0.5 - p.z) ** 2;
-        if (dist >= bestD || (unoccupiedIn && unitOnCell(unoccupiedIn, x, z))) continue;
-        if (accept && !accept({ x: x + 0.5, z: z + 0.5 })) continue;
+        const dist = (x + 0.5 - px) ** 2 + (z + 0.5 - pz) ** 2;
+        if (dist >= bestD || (unoccupiedIn && unitOnCell(unoccupiedIn, x + g.x0, z + g.z0, up))) continue;
+        if (accept && !accept({ x: x + g.x0 + 0.5, z: z + g.z0 + 0.5 })) continue;
         best = i;
         bestD = dist;
       }
@@ -334,18 +395,29 @@ function nearestFree(g: Grid, p: Vec2, zone: number, unoccupiedIn: GameState | n
   return best;
 }
 
+/** Centre, sur la carte, de la case `i` de la fenêtre. */
+const center = (g: Floor, i: number): Vec2 => ({ x: (i % g.w) + g.x0 + 0.5, z: Math.floor(i / g.w) + g.z0 + 0.5 });
+
 /**
  * Centre de la case libre, inoccupée et accessible depuis `reachableFrom` la plus proche de `wanted`. `accept` : condition
  * de plus sur la place, oubliée si aucune ne la remplit.
  */
 export function freeSpot(state: GameState, map: MapDef, wanted: Vec2, reachableFrom: Vec2, accept?: (spot: Vec2) => boolean): Vec2 {
+  const up = upstairsOf(state, map, reachableFrom);
+  if (up) {
+    const { g } = up, far = nearestFree(g, into(up, reachableFrom), 0, null), zone = far < 0 ? 0 : g.zone[far], fine = accept && ((p: Vec2) => accept(back(up, p)));
+    let i = nearestFree(g, into(up, wanted), zone, state, fine, up);
+    if (i < 0 && fine) i = nearestFree(g, into(up, wanted), zone, state, undefined, up);
+    if (i < 0) i = far;
+    return i < 0 ? { ...wanted, level: up.level } : back(up, center(g, i));
+  }
   const g = gridOf(state, map);
   const origin = nearestFree(g, reachableFrom, 0, null);
   const zone = origin < 0 ? 0 : g.zone[origin];
   let i = nearestFree(g, wanted, zone, state, accept);
   if (i < 0 && accept) i = nearestFree(g, wanted, zone, state);
   if (i < 0) i = origin;
-  return i < 0 ? { ...wanted } : { x: (i % g.w) + 0.5, z: Math.floor(i / g.w) + 0.5 };
+  return i < 0 ? { ...wanted } : center(g, i);
 }
 
 // --- Chemins ------------------------------------------------------------------
@@ -426,7 +498,9 @@ function aStar(g: Grid, start: number, goal: number, limit = Infinity): boolean 
  * si les deux cases voisines bloquent (`strict` : si une seule bloque).
  */
 function trace(g: Floor, ax: number, az: number, bx: number, bz: number, min: number, ends: boolean, strict: boolean): number {
-  const { w, d, cells } = g;
+  const { x0, z0, w, d, cells } = g;
+  ax -= x0; bx -= x0;
+  az -= z0; bz -= z0;
   let x = Math.floor(ax), z = Math.floor(az);
   const ex = Math.floor(bx), ez = Math.floor(bz);
   if (x < 0 || z < 0 || x >= w || z >= d || ex < 0 || ez < 0 || ex >= w || ez >= d) return 0;
@@ -468,118 +542,137 @@ export function walkableLine(g: Floor, ax: number, az: number, bx: number, bz: n
 }
 
 export function findPath(state: GameState, map: MapDef, from: Vec2, to: Vec2): Vec2[] | null {
-  const g = gridOf(state, map);
-  const { w } = g;
+  // Vers quelqu'un qui est dans un immeuble : jusqu'à sa porte.
+  if (isUpstairs(to) && !isUpstairs(from)) to = towerById(map, state.homes.sheet?.towerId)?.door ?? to;
+  const up = upstairsOf(state, map, from);
+  if (up) return pathOn(up.g, state, map, into(up, from), into(up, to), false)?.map((p) => back(up, p)) ?? null;
+  return pathOn(gridOf(state, map), state, map, from, to, !!state.mission?.sortie);
+}
+/** Le même, une fois sur sa grille. */
+function pathOn(g: Grid, state: GameState, map: MapDef, from: Vec2, to: Vec2, inCity: boolean): Vec2[] | null {
   const start = nearestFree(g, from, 0, null);
   if (start < 0) return null;
+  const at = center(g, start), inside = Math.floor(from.x) === Math.floor(at.x) && Math.floor(from.z) === Math.floor(at.z);
   const goal = nearestFree(g, to, g.zone[start], null);
-  if (goal < 0) return null;
-  const exact = Math.floor(to.x) === goal % w && Math.floor(to.z) === Math.floor(goal / w);
-  const endX = exact ? to.x : (goal % w) + 0.5, endZ = exact ? to.z : Math.floor(goal / w) + 0.5;
-  const inside = Math.floor(from.x) === start % w && Math.floor(from.z) === Math.floor(start / w);
-  if (inside && Math.hypot(endX - from.x, endZ - from.z) <= COMBAT.move.arriveRadius) return [];
-  if (inside && (start === goal || walkableLine(g, from.x, from.z, endX, endZ))) return [{ x: endX, z: endZ }];
+  // Le but est hors de la fenêtre : le trajet suit les trottoirs jusqu'à lui, et se précise en approchant.
+  if (goal < 0 && !(inCity && beyond(g, map, to))) return null;
+  const last = goal < 0 ? null : center(g, goal);
+  const exact = !last || (Math.floor(to.x) === Math.floor(last.x) && Math.floor(to.z) === Math.floor(last.z));
+  const end = exact ? { x: to.x, z: to.z } : last!;
+  if (inside && Math.hypot(end.x - from.x, end.z - from.z) <= COMBAT.move.arriveRadius) return [];
+  if (inside && (start === goal || walkableLine(g, from.x, from.z, end.x, end.z))) return [end];
   // Du départ (à la fin du tableau) à l'arrivée. On garde un point quand la ligne droite ne passe plus.
-  let cells: ArrayLike<number> = queue;
-  let count = 0;
-  const inCity = !!state.mission?.sortie;
-  const far = inCity && Math.hypot(endX - from.x, endZ - from.z) > LONG_PATH;
+  const far = inCity && (goal < 0 || Math.hypot(end.x - from.x, end.z - from.z) > LONG_PATH);
   const found = !far && aStar(g, start, goal, inCity ? MAX_VISITS : Infinity);
-  const detour = found ? null : longPath(g, start, goal);
-  if (detour) {
-    cells = detour;
-    count = detour.length;
-  } else {
+  let points = found ? null : longPath(g, map, start, goal, end);
+  if (!points) {
+    if (goal < 0) return null;
     // Aucun coin de rue ne convient : la recherche va au bout.
     if (!found && !aStar(g, start, goal)) return null;
-    for (let i = goal; i >= 0; i = parent[i]) queue[count++] = i;
+    points = [];
+    for (let i = goal; i >= 0; i = parent[i]) points.push(center(g, i));
   }
+  points[0] = end;
   const path: Vec2[] = [];
-  let ax = from.x, az = from.z;
-  let k = count - 1;
-  if (!inside) {
-    ax = (start % w) + 0.5;
-    az = Math.floor(start / w) + 0.5;
-    path.push({ x: ax, z: az });
-  }
-  while (k > 0) {
+  let a = from;
+  if (!inside) path.push((a = at));
+  for (let k = points.length - 1; k > 0;) {
     let next = k - 1;
-    while (next > 0) {
-      const c = cells[next - 1];
-      const px = next === 1 ? endX : (c % w) + 0.5, pz = next === 1 ? endZ : Math.floor(c / w) + 0.5;
-      if (!walkableLine(g, ax, az, px, pz)) break;
-      next--;
-    }
-    const c = cells[next];
-    ax = next === 0 ? endX : (c % w) + 0.5;
-    az = next === 0 ? endZ : Math.floor(c / w) + 0.5;
-    path.push({ x: ax, z: az });
+    while (next > 0 && walkableLine(g, a.x, a.z, points[next - 1].x, points[next - 1].z)) next--;
+    path.push((a = points[next]));
     k = next;
   }
-  if (!path.length) path.push({ x: endX, z: endZ });
+  if (!path.length) path.push(end);
   return path;
 }
 
-let walkGraph: WalkGraph | null = null;
+/** Ce point de la carte est hors de la fenêtre. */
+function beyond(g: Grid, map: MapDef, p: Vec2): boolean {
+  return inMap(map, p.x, p.z) && (p.x < g.x0 || p.z < g.z0 || p.x >= g.x0 + g.w || p.z >= g.z0 + g.d);
+}
+
+/** File d'attente des coins de rue : le moins cher d'abord, puis le plus petit numéro. */
+function cheapest(open: number[], cost: readonly number[]): number {
+  let at = 0;
+  for (let i = 1; i < open.length; i++) {
+    const gap = cost[open[i]] - cost[open[at]];
+    if (gap < 0 || (gap === 0 && open[i] < open[at])) at = i;
+  }
+  const node = open[at];
+  open[at] = open[open.length - 1];
+  open.pop();
+  return node;
+}
 
 /**
- * Long trajet en ville : de coin de rue en coin de rue par les trottoirs, puis un A* court par tronçon. Rend les cases
- * de l'arrivée au départ, ou null si aucun coin de rue ne convient.
+ * Long trajet en ville : de coin de rue en coin de rue par les trottoirs, puis un A* court par tronçon. Rend les points
+ * de l'arrivée au départ, ou null si aucun coin de rue ne convient. Hors de la fenêtre, les coins de rue suffisent.
  */
-function longPath(g: Grid, start: number, goal: number): number[] | null {
-  const { nodes, links } = (walkGraph ??= buildWalkGraph());
-  const { w, zone } = g;
-  const label = zone[start];
-  const sx = (start % w) + 0.5, sz = Math.floor(start / w) + 0.5;
-  const gx = (goal % w) + 0.5, gz = Math.floor(goal / w) + 0.5;
+function longPath(g: Grid, map: MapDef, start: number, goal: number, end: Vec2): Vec2[] | null {
+  const { nodes, links } = map.walk;
+  const label = g.zone[start], s = center(g, start), t = goal < 0 ? end : center(g, goal);
   // Un détour est probable avant de rejoindre la rue : ces deux bouts comptent un peu plus que leur longueur.
-  const near = (n: Vec2, x: number, z: number) => {
-    const far = Math.hypot(n.x - x, n.z - z);
+  const near = (n: Vec2, p: Vec2) => {
+    const far = Math.hypot(n.x - p.x, n.z - p.z);
     return far <= NODE_REACH ? far * 1.1 : Infinity;
   };
-  const cost = nodes.map((n) => near(n, sx, sz));
-  const from = nodes.map(() => -1);
-  const done = nodes.map(() => false);
+  const cost = nodes.map((n) => near(n, s)), from = nodes.map(() => -1), done = nodes.map(() => false);
+  const open: number[] = [];
+  cost.forEach((c, i) => { if (c < Infinity) open.push(i); });
   let last = -1, total = Infinity;
-  for (;;) {
-    let cur = -1;
-    for (let i = 0; i < nodes.length; i++) if (!done[i] && cost[i] < (cur < 0 ? Infinity : cost[cur])) cur = i;
-    if (cur < 0 || cost[cur] >= total) break;
+  while (open.length) {
+    const cur = cheapest(open, cost);
+    if (done[cur]) continue;
+    if (cost[cur] >= total) break;
     done[cur] = true;
-    const finish = cost[cur] + near(nodes[cur], gx, gz);
+    const finish = cost[cur] + near(nodes[cur], t);
     if (finish < total) { total = finish; last = cur; }
     for (const { to, cost: step } of links[cur]) {
       if (cost[cur] + step >= cost[to]) continue;
+      if (cost[to] === Infinity || !open.includes(to)) open.push(to);
       cost[to] = cost[cur] + step;
       from[to] = cur;
     }
   }
   if (last < 0) return null;
-  const stops = [goal];
+  /** `cell` : -1 hors de la fenêtre. */
+  const stops: { cell: number; p: Vec2 }[] = [{ cell: goal, p: t }];
   for (let i = last; i >= 0; i = from[i]) {
+    if (beyond(g, map, nodes[i])) { stops.push({ cell: -1, p: nodes[i] }); continue; }
     const cell = nearestFree(g, nodes[i], label, null);
-    if (cell >= 0) stops.push(cell);
+    if (cell >= 0) stops.push({ cell, p: center(g, cell) });
   }
-  stops.push(start);
-  const cells = [goal];
+  stops.push({ cell: start, p: s });
+  const points = [t];
   // De l'arrivée vers le départ : `parent` se remonte dans ce sens.
   for (let i = 1; i < stops.length; i++) {
     const a = stops[i], b = stops[i - 1];
-    if (a === b) continue;
-    if (!walkableLine(g, (a % w) + 0.5, Math.floor(a / w) + 0.5, (b % w) + 0.5, Math.floor(b / w) + 0.5)) {
-      if (!aStar(g, a, b)) return null;
-      for (let c = parent[b]; c >= 0 && c !== a; c = parent[c]) cells.push(c);
+    if (a.cell === b.cell && a.cell >= 0) continue;
+    if (a.cell >= 0 && b.cell >= 0 && !walkableLine(g, a.p.x, a.p.z, b.p.x, b.p.z)) {
+      if (!aStar(g, a.cell, b.cell)) return null;
+      for (let c = parent[b.cell]; c >= 0 && c !== a.cell; c = parent[c]) points.push(center(g, c));
     }
-    cells.push(a);
+    points.push(a.p);
   }
-  return cells;
+  return points;
 }
 
 // --- Vues -----------------------------------------------------------------------
 
+/** Code d'une case de la carte, lue dans la fenêtre. Dehors : un mur. */
+function codeIn(g: Grid, cx: number, cz: number): number {
+  const x = cx - g.x0, z = cz - g.z0;
+  return x < 0 || z < 0 || x >= g.w || z >= g.d ? CODE.mur : g.cells[z * g.w + x];
+}
+/** Pour les abris : ce qui est hors de la fenêtre ne protège pas. */
+function shelterIn(g: Grid, cx: number, cz: number): number {
+  const x = cx - g.x0, z = cz - g.z0;
+  return x < 0 || z < 0 || x >= g.w || z >= g.d ? 0 : g.cells[z * g.w + x];
+}
+
 /** La case bloquante touche-t-elle la case du point ? */
 function touches(g: Grid, blocker: number, p: Vec2): boolean {
-  const bx = blocker % g.w, bz = Math.floor(blocker / g.w);
+  const bx = (blocker % g.w) + g.x0, bz = Math.floor(blocker / g.w) + g.z0;
   return Math.abs(bx - Math.floor(p.x)) <= 1 && Math.abs(bz - Math.floor(p.z)) <= 1;
 }
 
@@ -594,9 +687,26 @@ function inSmoke(mission: MissionState, a: Vec2, b: Vec2): boolean {
   });
 }
 
+/** La grille sans les ponts : ce que voit quelqu'un qui est dessus. Les cases sont celles du sol, relues à chaque changement. */
+let aloftGrid: { of: Uint8Array; stamp: string; grid: Grid } | null = null;
+function sightAloft(g: Grid, map: MapDef): Grid {
+  const stamp = `${g.props}/${g.removals}/${g.vehicles}/${g.taken}`;
+  if (aloftGrid?.of === g.cells && aloftGrid.stamp === stamp) return aloftGrid.grid;
+  const cells = g.cells.slice();
+  for (const i of map.deck.keys()) {
+    const x = (i % map.width) + map.x0 - g.x0, z = Math.floor(i / map.width) + map.z0 - g.z0;
+    if (x >= 0 && z >= 0 && x < g.w && z < g.d) cells[z * g.w + x] = 0;
+  }
+  aloftGrid = { of: g.cells, stamp, grid: { ...g, cells } };
+  return aloftGrid.grid;
+}
+
 export function lineOfSight(state: GameState, map: MapDef, a: Vec2, b: Vec2): boolean {
-  const g = gridOf(state, map);
+  // Du pont au sol, on ne se voit pas. D'une rampe, ses propres murs ne cachent rien.
+  if (apart(a, b)) return false;
   if (state.mission && state.mission.smokes.length && inSmoke(state.mission, a, b)) return false;
+  const up = upstairsOf(state, map, a), ground = up ? up.g : gridOf(state, map), g = !up && (a.level || b.level) ? sightAloft(ground, map) : ground;
+  if (up) { a = into(up, a); b = into(up, b); }
   // Ordre fixe des deux bouts : la vue est réciproque.
   if (a.x > b.x || (a.x === b.x && a.z > b.z)) { const t = a; a = b; b = t; }
   const first = trace(g, a.x, a.z, b.x, b.z, SIGHT_STOP, false, false);
@@ -608,14 +718,14 @@ export function lineOfSight(state: GameState, map: MapDef, a: Vec2, b: Vec2): bo
     let ax = a.x, az = a.z;
     if (i < 4) {
       const cx = Math.floor(a.x) + DX[i], cz = Math.floor(a.z) + DZ[i];
-      if (cx < 0 || cz < 0 || cx >= g.w || cz >= g.d || g.cells[cz * g.w + cx]) continue;
+      if (codeIn(g, cx, cz)) continue;
       ax = cx + 0.5; az = cz + 0.5;
     }
     for (let j = leanB ? 0 : 4; j < 5; j++) {
       let bx = b.x, bz = b.z;
       if (j < 4) {
         const cx = Math.floor(b.x) + DX[j], cz = Math.floor(b.z) + DZ[j];
-        if (cx < 0 || cz < 0 || cx >= g.w || cz >= g.d || g.cells[cz * g.w + cx]) continue;
+        if (codeIn(g, cx, cz)) continue;
         bx = cx + 0.5; bz = cz + 0.5;
       }
       if (trace(g, ax, az, bx, bz, SIGHT_STOP, false, false) < 0) return true;
@@ -638,34 +748,42 @@ function coverCode(g: Grid, cx: number, cz: number, tx: number, tz: number, from
   for (let k = 0; k < 4; k++) {
     if ((dx * DX[k] + dz * DZ[k]) / len < FLANK_COS) continue;
     const x = cx + DX[k], z = cz + DZ[k];
-    if (x < 0 || z < 0 || x >= g.w || z >= g.d) continue;
     // Un tireur sur la case d'à côté n'a plus rien entre lui et sa cible.
     if (x === Math.floor(from.x) && z === Math.floor(from.z)) continue;
-    const code = g.cells[z * g.w + x];
-    if (code > best) best = code;
+    const code = shelterIn(g, x, z);
+    if (code > best && !aslant(g, x, z, tx, tz, dx / len, dz / len)) best = code;
   }
   return best;
 }
+/** Contre un mur en biais, seul compte l'angle du tireur avec le vrai mur, pas avec ses cases en escalier. */
+function aslant(g: Grid, cx: number, cz: number, tx: number, tz: number, dx: number, dz: number): boolean {
+  const o = g.map.slants.size && inMap(g.map, cx, cz) ? g.map.slants.get(cellIndex(g.map, cx, cz)) : undefined;
+  if (!o) return false;
+  const { rect: r } = o, p = untilt(o, { x: tx, z: tz }), q = tilt(o, { x: Math.max(r.cx, Math.min(r.cx + r.w, p.x)), z: Math.max(r.cz, Math.min(r.cz + r.d, p.z)) });
+  const nx = q.x - tx, nz = q.z - tz, n = Math.hypot(nx, nz);
+  return n > EPS && (nx * dx + nz * dz) / n < FLANK_COS;
+}
 
 export function coverAgainst(state: GameState, map: MapDef, target: Vec2, from: Vec2): CoverLevel {
-  return LEVELS[coverCode(gridOf(state, map), Math.floor(target.x), Math.floor(target.z), target.x, target.z, from)];
+  const up = upstairsOf(state, map, target);
+  if (up) { target = into(up, target); from = into(up, from); }
+  return LEVELS[coverCode(up ? up.g : gridOf(state, map), Math.floor(target.x), Math.floor(target.z), target.x, target.z, from)];
 }
 
 function bestAround(g: Grid, cx: number, cz: number): number {
   let best = 0;
   for (let k = 0; k < 4; k++) {
     const x = cx + DX[k], z = cz + DZ[k];
-    if (x < 0 || z < 0 || x >= g.w || z >= g.d) continue;
-    const code = g.cells[z * g.w + x];
+    const code = shelterIn(g, x, z);
     if (code > best) best = code;
   }
   return best;
 }
 
 export function coverAt(state: GameState, map: MapDef, cell: Cell): CoverLevel {
-  const { cx, cz } = cell;
-  const g = gridOf(state, map);
-  if (cx < 0 || cz < 0 || cx >= g.w || cz >= g.d || g.cells[cz * g.w + cx]) return 'aucune';
+  const up = upstairsOf(state, map, cell), { cx, cz } = up ? planCell(up, cell) : cell;
+  const g = up ? up.g : gridOf(state, map);
+  if (codeIn(g, cx, cz)) return 'aucune';
   return LEVELS[bestAround(g, cx, cz)];
 }
 
@@ -676,7 +794,8 @@ const PROTECTION: Record<CoverLevel, number> = { aucune: 0, basse: COMBAT.cover.
  * compte comme une couverture basse : on y est à l'abri, mais on n'y riposte pas.
  */
 export function findCover(state: GameState, map: MapDef, around: Vec2, threats: Vec2[], radius: number): Cell[] {
-  const g = gridOf(state, map);
+  const up = upstairsOf(state, map, around), g = up ? up.g : gridOf(state, map);
+  if (up) { around = into(up, around); threats = threats.map((t) => into(up, t)); }
   const { w, d } = g;
   const start = nearestFree(g, around, 0, null);
   if (start < 0) return [];
@@ -698,10 +817,10 @@ export function findCover(state: GameState, map: MapDef, around: Vec2, threats: 
   gScore[start] = 0;
   while (head < tail) {
     const i = queue[head++];
-    const x = i % w, z = (i - x) / w;
+    const lx = i % w, lz = (i - lx) / w, x = lx + g.x0, z = lz + g.z0;
     if (gScore[i] < maxSteps) {
       for (let k = 0; k < 4; k++) {
-        const nx = x + DX[k], nz = z + DZ[k];
+        const nx = lx + DX[k], nz = lz + DZ[k];
         if (nx < 0 || nz < 0 || nx >= w || nz >= d) continue;
         const n = nz * w + nx;
         if (g.zone[n] !== label || opened[n] === stamp) continue;
@@ -724,8 +843,9 @@ export function findCover(state: GameState, map: MapDef, around: Vec2, threats: 
       if (!value) { open = true; value = PROTECTION.basse; }
       if (value < worst) worst = value;
     }
-    if ((x !== homeX || z !== homeZ) && activeOnCell(state, x, z)) continue;
-    if (fires.some((f) => Math.hypot(f.pos.x - spot.x, f.pos.z - spot.z) <= f.radius)) continue;
+    if ((x !== homeX || z !== homeZ) && activeOnCell(state, x, z, up)) continue;
+    const real = up && fires.length ? back(up, spot) : spot;
+    if (fires.some((f) => Math.hypot(f.pos.x - real.x, f.pos.z - real.z) <= f.radius)) continue;
     // Au bord du rayon, une couverture haute ne vaut plus qu'une basse toute proche.
     const score = worst - (dist / Math.max(radius, 1)) * (PROTECTION.haute - PROTECTION.basse);
     found.push({ cell: { cx: x, cz: z }, score, open });
@@ -736,17 +856,17 @@ export function findCover(state: GameState, map: MapDef, around: Vec2, threats: 
     if (inCity && cells.length >= MAX_COVERS) break;
     if (open) {
       const p = { x: cell.cx + 0.5, z: cell.cz + 0.5 };
-      if (threats.some((t) => !PROTECTION[LEVELS[coverCode(g, cell.cx, cell.cz, p.x, p.z, t)]] && lineOfSight(state, map, p, t))) continue;
+      if (threats.some((t) => !PROTECTION[LEVELS[coverCode(g, cell.cx, cell.cz, p.x, p.z, t)]] && (up ? lineOfSight(state, map, back(up, p), back(up, t)) : lineOfSight(state, map, p, t)))) continue;
     }
-    cells.push(cell);
+    cells.push(up ? sheetCell(up, cell) : cell);
   }
   return cells;
 }
 
-function activeOnCell(state: GameState, cx: number, cz: number): boolean {
+function activeOnCell(state: GameState, cx: number, cz: number, up: Upstairs | null): boolean {
   if (!state.mission) return false;
   for (const u of state.mission.units) {
-    if (isActive(u) && Math.floor(u.pos.x) === cx && Math.floor(u.pos.z) === cz) return true;
+    if (isActive(u) && standsOn(u, cx, cz, up)) return true;
   }
   return false;
 }

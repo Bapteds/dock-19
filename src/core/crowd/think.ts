@@ -8,7 +8,7 @@ import {
 } from './common';
 import { headFor, isBack, react as greet, shelter } from './locals';
 import { aheadNode, leaveNode, setGoal, takeEdge, turnBack, waitAt } from './move';
-import { routeTo } from './net';
+import { nearIn, routeTo } from './net';
 
 /** Envie d'aller à chaque genre de lieu, seul puis à plusieurs. Réglage d'ambiance. */
 const TASTE: Record<WalkSpot['kind'], [number, number]> = {
@@ -52,9 +52,10 @@ export function pickGoal(c: Crowd, w: Walker): void {
     const { left, edge } = routeTo(net, node);
     return left[from] >= TRIP[0] && left[from] <= TRIP[1] * 1.6 && (barred < 0 || edge[from] !== barred);
   };
-  if (!rng.chance(STROLL)) {
+  const spots = nearIn(net, 'spots', w.pos, TRIP[1]);
+  if (spots.length && !rng.chance(STROLL)) {
     for (let k = 0; k < TRIES; k++) {
-      const i = rng.int(0, map.walkSpots.length - 1);
+      const i = rng.pick(spots);
       const spot = map.walkSpots[i], node = net.spotNode[i];
       if (node < 0 || i === w.spot || node === from) continue;
       const far = gap(spot.pos, w.pos);
@@ -64,8 +65,9 @@ export function pickGoal(c: Crowd, w: Walker): void {
       return;
     }
   }
-  for (let k = 0; k < TRIES * 2; k++) {
-    const node = rng.int(0, net.nodes.length - 1);
+  const nodes = nearIn(net, 'nodes', w.pos, TRIP[1]);
+  for (let k = 0; k < TRIES * 2 && nodes.length; k++) {
+    const node = rng.pick(nodes);
     const far = gap(net.nodes[node], w.pos);
     if (net.out[node].length < 2 || far < TRIP[0] || far > TRIP[1] || !fits(node)) continue;
     send(c, party, node, -1);

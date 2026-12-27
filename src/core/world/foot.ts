@@ -3,8 +3,8 @@
  * Tiré de la carte seule (cases, sols, dalles), donc jamais faux ni sauvegardé. Ne sert qu'à l'itinéraire affiché : les
  * unités marchent toujours avec `findPath`.
  */
-import { rectDistance } from '../query';
-import type { Cell, MapDef, NavGraph, Vec2, WayId } from '../types';
+import { cellIndex, inRect, onPlacement, rectCenter, tilt, wayGap } from '../query';
+import { CELL_KINDS, GROUND_KINDS, type Cell, type MapDef, type NavGraph, type Vec2, type WayId } from '../types';
 import { slotCells } from './garages';
 import { walkableLine, type Floor } from './geometry';
 
@@ -52,7 +52,7 @@ export function walkLinks(map: MapDef): NavGraph {
 export function walkAccess(map: MapDef, p: Vec2, to?: Vec2): { nodes: { to: number; cost: number }[]; direct: boolean } {
   const { graph, strict, loose, doors } = footOf(map);
   const all = graph.nodes.map((n, i) => ({ to: i, cost: Math.hypot(n.x - p.x, n.z - p.z) }));
-  const house = map.buildings.find((b) => rectDistance(p, b.rect) === 0);
+  const house = map.buildings.find((b) => onPlacement(b, p));
   if (house) {
     const own = map.entrances.filter((e) => e.buildingId === house.id && e.kind !== 'fenetre').map((e) => all[doors.get(e.id)!]);
     if (own.length) return { nodes: own, direct: false };
@@ -69,7 +69,7 @@ export function walkAccess(map: MapDef, p: Vec2, to?: Vec2): { nodes: { to: numb
 }
 
 const clear = (floor: Floor, a: Vec2, b: Vec2) => walkableLine(floor, a.x, a.z, b.x, b.z);
-const isFree = (f: Floor, x: number, z: number) => x >= 0 && z >= 0 && x < f.w && z < f.d && f.cells[z * f.w + x] === 0;
+const isFree = (f: Floor, x: number, z: number) => x >= f.x0 && z >= f.z0 && x < f.x0 + f.w && z < f.z0 + f.d && f.cells[(z - f.z0) * f.w + x - f.x0] === 0;
 /** Le point s'il a la place d'un homme, sinon le centre de sa case ; null hors du réseau. */
 function foothold(f: Floor, p: Vec2): Vec2 | null {
   const { cx, cz }: Cell = { cx: Math.floor(p.x), cz: Math.floor(p.z) };
@@ -85,23 +85,36 @@ function footOf(map: MapDef): Foot {
 }
 
 function build(map: MapDef): Foot {
-  const { width: w, depth: d } = map;
-  const loose: Floor = { w, d, cells: Uint8Array.from(map.cells, (kind, i) => (kind === 'libre' && map.ground[i] !== 'interieur' ? 0 : 1)) };
-  const strict: Floor = { w, d, cells: loose.cells.map((code, i) => (map.ground[i] === 'route' ? 1 : code)) };
-  // Passages piétons : leurs dalles, y compris devant les rues barrées, que `roads.crosswalks` ignore.
-  for (const { asset, rect: r } of map.tiles) {
-    if (!asset.endsWith('_passage')) continue;
-    for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) strict.cells[z * w + x] = loose.cells[z * w + x];
+  const { x0, z0, width: w, depth: d } = map, free = CELL_KINDS.indexOf('libre'), indoors = GROUND_KINDS.indexOf('interieur'), road = GROUND_KINDS.indexOf('route');
+  const loose: Floor = { x0, z0, w, d, cells: new Uint8Array(w * d) }, strict: Floor = { x0, z0, w, d, cells: new Uint8Array(w * d) };
+  for (let i = 0; i < w * d; i++) {
+    const code = map.cells[i] === free && map.ground[i] !== indoors ? 0 : 1;
+    loose.cells[i] = code;
+    strict.cells[i] = map.ground[i] === road ? 1 : code;
   }
-  slotCells(map, (x, z) => { strict.cells[z * w + x] = 1; });
+  // Passages piétons : leurs dalles, y compris devant les rues barrées, que `roads.crosswalks` ignore.
+  for (const { asset, rect: r, angle } of map.tiles) {
+    if (!asset.endsWith('_passage')) continue;
+    if (angle) {
+      const c = rectCenter(r), far = Math.hypot(r.w, r.d) / 2 + 1;
+      for (let z = Math.floor(c.z - far); z <= c.z + far; z++) for (let x = Math.floor(c.x - far); x <= c.x + far; x++) {
+        if (onPlacement({ rect: r, angle }, { x: x + 0.5, z: z + 0.5 }, 0.5)) strict.cells[cellIndex(map, x, z)] = loose.cells[cellIndex(map, x, z)];
+      }
+      continue;
+    }
+    for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) strict.cells[cellIndex(map, x, z)] = loose.cells[cellIndex(map, x, z)];
+  }
+  slotCells(map, (x, z) => { strict.cells[cellIndex(map, x, z)] = 1; });
 
   // Un plus court chemin ne tourne qu'aux coins des obstacles : ce sont les nœuds, au centre de la case libre du coin.
   const nodes: Vec2[] = map.entrances.map((e) => ({ ...e.pos }));
   const doors = new Map(map.entrances.map((e, i) => [e.id, i]));
   /** Côtés de l'obstacle autour de chaque nœud : (dx, dz) vers la case pleine. */
   const corners: (readonly [number, number])[][] = nodes.map(() => []);
-  for (let z = 0; z < d; z++) {
-    for (let x = 0; x < w; x++) {
+  // Seulement dans la vieille ville : une courbe en cases a un coin à chaque marche. Ailleurs, les lignes des trottoirs suffisent.
+  const { origin: o } = map;
+  for (let z = o.cz; z < o.cz + o.d; z++) {
+    for (let x = o.cx; x < o.cx + o.w; x++) {
       if (!isFree(strict, x, z)) continue;
       const solid = DIAGONALS.filter(([dx, dz]) => isFree(strict, x + dx, z) && isFree(strict, x, z + dz) && !isFree(strict, x + dx, z + dz));
       if (!solid.length) continue;
@@ -114,11 +127,14 @@ function build(map: MapDef): Foot {
   const turns = (i: number, ux: number, uz: number) => i < map.entrances.length || corners[i].some(([cx, cz]) => ux * cx * uz * cz <= SLACK);
   const wayOf = (a: Vec2, b: Vec2): WayId | null => {
     const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-    return map.ways.find((way) => rectDistance(mid, way.band) === 0)?.id ?? null;
+    return map.ways.find((way) => wayGap(way, mid) === 0)?.id ?? null;
   };
   const links: NavGraph['links'] = nodes.map(() => []);
+  const old = nodes.map((p) => inRect(p, o));
   for (let i = 0; i < nodes.length; i++) {
+    if (!old[i]) continue;
     for (let j = i + 1; j < nodes.length; j++) {
+      if (!old[j]) continue;
       const dx = nodes[j].x - nodes[i].x, dz = nodes[j].z - nodes[i].z, cost = Math.hypot(dx, dz);
       if (cost > REACH || !turns(i, dx / cost, dz / cost) || !turns(j, dx / cost, dz / cost) || !clear(strict, from[i], from[j])) continue;
       const wayId = wayOf(nodes[i], nodes[j]);
@@ -126,5 +142,54 @@ function build(map: MapDef): Foot {
       links[j].push({ to: i, cost, wayId });
     }
   }
+  joinLines(map, nodes, links, strict, from, wayOf);
   return { graph: { nodes, links }, strict, loose, doors };
+}
+
+/** Autour d'une porte ou d'un coin de bâtiment, les lignes de trottoir les plus proches : combien, et jusqu'où, en mètres. */
+const TIES = 6, TIE_REACH = 40;
+/** Hors de la vieille ville : lignes des trottoirs et passages (`map.walk`), coins des bâtiments, et leurs liens avec les portes et la vieille ville. */
+function joinLines(map: MapDef, nodes: Vec2[], links: NavGraph['links'], strict: Floor, from: Vec2[], wayOf: (a: Vec2, b: Vec2) => WayId | null): void {
+  const { origin: o, walk } = map, first = nodes.length, rank = new Int32Array(walk.nodes.length).fill(-1);
+  const link = (a: number, b: number, wayId: WayId | null) => {
+    if (links[a].some((l) => l.to === b)) return;
+    const cost = Math.hypot(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z);
+    links[a].push({ to: b, cost, wayId });
+    links[b].push({ to: a, cost, wayId });
+  };
+  const add = (p: Vec2): number => { links.push([]); from.push(foothold(strict, p) ?? p); return nodes.push({ x: p.x, z: p.z }) - 1; };
+  walk.nodes.forEach((p, i) => { if (!inRect(p, o)) rank[i] = add(p); });
+  walk.links.forEach((list, a) => { for (const { to } of list) if (to > a && rank[a] >= 0 && rank[to] >= 0) link(rank[a], rank[to], wayOf(walk.nodes[a], walk.nodes[to])); });
+  // Rangés par carrés : on ne compare que ce qui est proche.
+  const cells = new Map<string, number[]>(), key = (x: number, z: number) => `${Math.floor(x / TIE_REACH)},${Math.floor(z / TIE_REACH)}`;
+  const put = (i: number) => { const k = key(nodes[i].x, nodes[i].z), l = cells.get(k); if (l) l.push(i); else cells.set(k, [i]); };
+  for (let i = first; i < nodes.length; i++) put(i);
+  const tie = (i: number) => {
+    const p = nodes[i], near: { to: number; gap: number }[] = [];
+    for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) for (const to of cells.get(key(p.x + dx * TIE_REACH, p.z + dz * TIE_REACH)) ?? []) {
+      const gap = Math.hypot(nodes[to].x - p.x, nodes[to].z - p.z);
+      if (to !== i && gap <= TIE_REACH) near.push({ to, gap });
+    }
+    let left = TIES;
+    for (const { to } of near.sort((a, b) => a.gap - b.gap)) {
+      if (!left) break;
+      if (clear(strict, from[i], from[to])) { link(i, to, null); left--; }
+    }
+  };
+  // Coins des bâtiments, un pas dehors : on en fait le tour jusqu'à la porte de derrière.
+  const corners: number[] = [];
+  for (const b of map.buildings) {
+    const { cx, cz, w, d } = b.rect;
+    if (inRect(rectCenter(b.rect), o)) continue;
+    for (const [x, z] of [[cx - 1, cz - 1], [cx + w + 1, cz - 1], [cx - 1, cz + d + 1], [cx + w + 1, cz + d + 1]]) {
+      const p = tilt(b, { x, z });
+      if (foothold(strict, p)) corners.push(add(p));
+    }
+  }
+  for (const i of corners) put(i);
+  for (const i of corners) tie(i);
+  map.entrances.forEach((e, i) => { if (!inRect(e.pos, o)) tie(i); });
+  // À la limite : tout ce qui est à moins de 40 m du bord, des deux côtés.
+  const edge = (p: Vec2) => Math.min(Math.abs(p.x - o.cx), Math.abs(p.x - o.cx - o.w), Math.abs(p.z - o.cz), Math.abs(p.z - o.cz - o.d)) < TIE_REACH;
+  for (let i = 0; i < first; i++) if (inRect(nodes[i], o) && edge(nodes[i])) tie(i);
 }

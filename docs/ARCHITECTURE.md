@@ -72,7 +72,18 @@ Les identités sont dans les sauvegardes. Elles sont écrites, jamais déduites 
 - Habitants : la première promotion (`people.count`) ne lit que les bâtiments `origin: true` et leurs portes de départ (`seat`). La seconde (`people.second.count`, 0 aujourd'hui) habite les bâtiments nouveaux et travaille partout ; un ancien peut y gagner `oldLinks` proches. Un bâtiment d'origine ne change pas de rôle dans `people.places`.
 - Contrôle : `node tools/check-stability.mjs`, après tout changement de carte, d'habitants ou de maisons.
 
-### Conduite de la grande ville : contrats, pas encore branchés
+### Grande ville : fondations (vague 2)
+Mode d'emploi complet, avec exemples : `docs/grande-carte/ETAT-FONDATIONS.md`, section 6.
+- **Repère** : la carte commence en (`map.x0` ; `map.z0`), négatifs. Une case se lit par `cellAt`, `groundAt`, `cellIndex`, `inMap` (`query.ts`), jamais par un calcul à la main.
+- **Fenêtre** : ce qui bouge dans la grille ne vit que dans 384 m autour du joueur (`world/window.ts`). Hors d'elle, on suit le réseau de rues ou on reste en données.
+- **Listes ouvertes** : `DistrictId`, `StreetId`, `GangId`, `ShopId`, `SiteId`, `FenceId` sont des textes. Listes et contrôle au démarrage : `core/lists.ts`. `streetAt` et `districtAt` peuvent rendre null.
+- **Rues** : écrites dans `src/data/quartiers/`, posées par `world/lines/`. Voies, trottoirs, sol, cartes et rendu lisent la même donnée, `map.laid`.
+- **Biais** : `MapObject.angle` s'ajoute à `rot`. `rect` est l'emprise avant le biais ; ses cases : `cellsOf`. `map.slants` donne le vrai mur aux voitures.
+- **Niveaux** : `Vec2.level`, absent au sol, 1 et 2 sur un pont, 10 et plus dans un immeuble. Toute comparaison entre deux êtres passe d'abord par `apart` (`world/deck.ts`). Une position se recopie entière, `level` compris.
+- **Étages** : `map.towers`, `world/sheet.ts`, commande `take_floor`, état `homes.sheet`, présent seulement quand le personnage est dedans. L'étage tourne avec l'immeuble : positions en repère de la carte, plan en repère de l'immeuble (`ontoMap`, `ontoPlan`), cases non entières (`toCell`, `cellCenter`).
+- **Affichage** : morceaux de 100 m (`render/sectors.ts`), ponts à part (`render/bridge.ts`).
+
+### Conduite de la grande ville : contrats
 - `Vehicle.slip`, `spin`, `hold` : 0 par défaut, absents des anciennes sauvegardes, donc `v.slip ?? 0`. `hold` est l'adhérence arrière perdue. À remettre à 0 en passant de la conduite libre aux voies, et inversement.
 - Réglage : commande `set_drive_style` (`souple`, `nerveux`, `arcade`), gardé dans `traffic.driveStyle`, lu par `traffic.driveStyleOf(state)`. Valeurs : `TRAFFIC.driving`. Fiches : `grip`, `slide`, `offroad`, `mass`, `civil` dans `vehicles.json`.
 - Affichage : `Settings.drive` (façon de diriger, caméra), lu par `driveSettings(settings)`. Touches `camera_voiture` (L) et `diriger` (J), réservées dans `LATER`.
@@ -381,6 +392,8 @@ Les événements sont groupés par émetteur dans `types.ts` (`// --- combat ---
 Version 4 : `player`, `remote`, `homes`, `npc`, `finance`, `estate` ajoutés ; l'argent de la V2 reste dans `resources.money`, donc propre ; une balade V2 en cours se finit avec ses hommes seuls.
 Version 5 : `nav`, `people`, `crime`, `justice`, `contracts`, `legacy`, `city.news`, `weather.wet`, `sortie.civic` et les champs des biens et locataires ajoutés. Une partie V3 garde toute la carte connue (`nav.allKnown`).
 Version 6 : `phone`. Une partie d'avant reçoit un téléphone neuf ; ses hommes, et les services débloqués dont elle connaît l'adresse, sont déjà au répertoire.
+Version 7 : quartiers, rues et gangs en listes ouvertes, positions possibles en négatif, écriture abrégée (`src/save/compact.ts`). La partie reste dans `localStorage`, pour une écriture finie quand la page se ferme ; ses copies vont dans IndexedDB (`src/save/vault.ts`, base `clan`), et elle aussi si `localStorage` est plein. Au chargement, la plus récente gagne. La partie d'avant la conversion est gardée : `clan.avant-v7.<emplacement>.<date>`.
+`homes.sheet` et `homes.added` sont facultatifs : pas de nouvelle version.
 Un champ ajouté à un bloc existant ne change pas la version : valeur par défaut dans `complete` (`src/save/migrations.ts`), à demander à `dev-sauvegarde`.
 Moins de 3 Mo avec 400 habitants : ne jamais sauvegarder ce qui vient d'une graine ou de l'heure (fiche, liens, journée, plan, itinéraire). Pire cas prévu : 400 habitants changés avec 8 souvenirs, environ 530 Ko. Téléphone plein (60 contacts, 50 messages chacun) : 1,6 Mo de plus, soit 2,3 Mo en tout.
 Contrôle : `node tools/check-save.mjs`, sur les vraies parties de `tools/saves/`.

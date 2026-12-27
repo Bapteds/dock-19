@@ -1,9 +1,8 @@
 /** Forme des rues, telle que la carte la donne (`ROAD_SHAPES`, `ROAD_CORNERS`, voies) : aucune largeur n'est écrite ici. */
-import { rectCenter } from '../core/query';
-import type { MapDef, Vec2 } from '../core/types';
+import { cellAt, groundAt, rectCenter, turnOf } from '../core/query';
+import type { LaidStreet, MapDef, Vec2 } from '../core/types';
 import { ASSETS } from '../data';
 import { ROAD_CORNERS, ROAD_SHAPES } from '../core/world';
-import { MARGIN } from './shared';
 import { TRACK_SHAPES } from '../core/traffic/piste';
 import type { StreetPlan, StreetShape } from './streets';
 
@@ -17,10 +16,7 @@ export function streetPlan(map: MapDef): StreetPlan {
     const off = (v: number) => (alongX ? v - mid : mid - v);
     const pair = (a: number, b: number): [number, number] => [Math.min(off(a), off(b)), Math.max(off(a), off(b))];
     const at = (v: number): Vec2 => (alongX ? { x: v, z: base } : { x: base, z: v });
-    const start = alongX ? cx : cz, end = start + (alongX ? w : d), size = alongX ? map.width : map.depth;
-    // Une rue qui touche le bord continue dehors ; `s` compte depuis ce premier point.
-    const first = start <= 0 ? -MARGIN : start, last = end >= size ? size + MARGIN : end;
-    const reach = (a: number, b: number): [number, number] => [(a <= 0 ? first : a) - first, (b >= size ? last : b) - first];
+    const start = alongX ? cx : cz, end = start + (alongX ? w : d), reach = (a: number, b: number): [number, number] => [Math.max(a, start) - start, Math.min(b, end) - start];
     const spans = new Map<string, [number, number]>();
     for (const l of map.roads.lanes) {
       const p = l.points[0], q = l.points[l.points.length - 1], a = alongX ? p.x : p.z, b = alongX ? q.x : q.z, side = alongX ? p.z : p.x;
@@ -31,19 +27,36 @@ export function streetPlan(map: MapDef): StreetPlan {
     const walk: [number, number] = alongX ? [r.walk[0], r.walk[1]] : [r.walk[1], r.walk[0]];
     const quay = map.water.some((b) => alongX && Math.abs(b.cz - cz - d) < 0.1 && b.cx < cx + w && b.cx + b.w > cx);
     return {
-      id: r.id, path: [at(first), at(last)], curb: pair(...r.roadway), walk, bare: [false, quay], spans: [...spans.values()],
+      id: r.id, path: [at(start), at(end)], curb: pair(...r.roadway), walk, bare: [false, quay], spans: [...spans.values()],
       lanes: r.lanes.map((l) => ({ at: off(l.at), width: l.width, dir: l.dir })), parking: [],
       median: r.median ? { edges: pair(r.median.from, r.median.to), parts: r.median.parts.map(([a, b]) => reach(a, b)) } : null,
       turn: r.turn ? pair(...r.turn) : null,
     };
   });
+  for (const l of map.laid.streets) if (l.kind !== 'chemin') streets.push(...laidShapes(l));
   if (import.meta.env.DEV) streets.push(...trackStreets());
+  /** Croisements où une rue cède à l'autre : la principale n'a pas de ligne d'arrêt. */
+  const ruled = new Set(map.roads.lanes.filter((l) => l.yields).map((l) => l.stopAt!));
   return {
-    asphalt: (p) => map.ground[Math.floor(p.z) * map.width + Math.floor(p.x)] === 'route',
+    asphalt: (p) => groundAt(map, p.x, p.z) === 'route',
     bays: baysOf(map), works: worksOf(map), crossings: crossingsOf(map), streets, lanes: map.roads.lanes, crosswalks: map.roads.crosswalks,
+    knots: map.laid.junctions, calm: new Set(map.roads.lanes.filter((l) => l.stopAt !== null && !l.yields && ruled.has(l.stopAt)).map((l) => l.id)),
     lights: new Set(map.roads.junctions.filter((j) => j.control === 'feux').map((j) => j.id)),
     radius: (apex) => ROAD_CORNERS.find((c) => Math.hypot(c.at.x - apex.x, c.at.z - apex.z) < 0.5)?.r ?? TIGHT,
   };
+}
+
+/** Rue en ligne : mêmes décalages que `StreetShape`, rien à convertir. */
+function laidShapes(l: LaidStreet): StreetShape[] {
+  const [a, b] = l.mouth, solid = l.median && l.median.kind !== 'peint';
+  const shape: StreetShape = {
+    id: l.id, path: l.path, curb: l.curb, walk: l.walk, bare: [false, false], lanes: l.lanes, parking: l.parking, spans: [l.stops], through: l.through[0] < a || l.through[1] > b ? l.through : undefined, laid: l.mouth,
+    median: l.median && solid ? { edges: l.median.edges, parts: l.median.kind === 'glissiere' ? [l.through] : [[a + 1.5, b - 1.5]], rail: l.median.kind === 'glissiere' } : null, turn: l.median && !solid ? l.median.edges : null,
+  };
+  if (!l.pont) return [shape];
+  // Un pont est dessiné par `bridge.ts` : au sol, il ne reste que ses deux bouts.
+  const [up, , , down] = l.pont, [from, to] = l.stops;
+  return [{ ...shape, id: `${l.id}:debut`, laid: [a, up], spans: [[from, up]], median: null }, { ...shape, id: `${l.id}:fin`, laid: [down, b], spans: [[down, to]], median: null }];
 }
 
 /** Rues de la piste d'essai : aucune tant qu'elle n'est pas posée. */
@@ -54,13 +67,10 @@ const trackStreets = (): StreetShape[] => TRACK_SHAPES.map((t) => {
 
 /** Une place par voiture posée hors de la chaussée, et son accès : le trottoir le plus proche, sans mur entre les deux. */
 function baysOf(map: MapDef): StreetPlan['bays'] {
-  const ground = (p: Vec2) => {
-    const i = Math.floor(p.z) * map.width + Math.floor(p.x);
-    return p.x < 0 || p.z < 0 || p.x >= map.width || p.z >= map.depth || map.cells[i] === 'mur' ? null : map.ground[i];
-  };
+  const ground = (p: Vec2) => (cellAt(map, p.x, p.z) === 'mur' ? null : groundAt(map, p.x, p.z));
   return map.objects.flatMap((o) => {
     if (ASSETS[o.asset].category !== 'vehicule') return [];
-    const at = rectCenter(o.rect), kind = ground(at), d = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }][o.rot];
+    const at = rectCenter(o.rect), kind = ground(at), turn = turnOf(o), d = { x: Math.sin(turn), z: Math.cos(turn) };
     if (kind !== 'cour' && kind !== 'quai') return [];
     const long = o.rot % 2 ? o.rect.w : o.rect.d, wide = (o.rot % 2 ? o.rect.d : o.rect.w) + 0.5;
     let best: { far: number; to: Vec2; wide: number } | null = null;
@@ -78,7 +88,7 @@ function baysOf(map: MapDef): StreetPlan['bays'] {
 
 /** Un chantier : au moins quatre murets alignés, proches, sur le même trottoir. */
 function worksOf(map: MapDef): StreetPlan['works'] {
-  const walls = map.objects.filter((o) => o.asset === 'muret' && map.ground[o.rect.cz * map.width + o.rect.cx] === 'trottoir'), out: StreetPlan['works'] = [];
+  const walls = map.objects.filter((o) => o.asset === 'muret' && groundAt(map, o.rect.cx, o.rect.cz) === 'trottoir'), out: StreetPlan['works'] = [];
   for (const alongX of [true, false]) {
     const rows = new Map<number, [number, number][]>();
     for (const { rect: r } of walls) {
@@ -104,5 +114,5 @@ function worksOf(map: MapDef): StreetPlan['works'] {
 const GREAT = 16;
 
 function crossingsOf(map: MapDef): StreetPlan['crossings'] {
-  return map.roads.junctions.map(({ id, rect }) => ({ junction: id, rect, medal: map.roads.lanes.filter((l) => l.junction === id).length > GREAT }));
+  return map.roads.junctions.map(({ id, rect }) => ({ junction: id, rect, medal: map.roads.lanes.filter((l) => l.junction === id).length > GREAT, plain: map.roads.lanes.some((l) => l.junction === id && l.fast) }));
 }

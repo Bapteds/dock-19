@@ -1,7 +1,8 @@
 /** Tirs, balles perdues, mêlée, recharge, lancer, feu. */
+import { apart } from '../world/deck';
 import { ASSETS, BONUSES, COMBAT, GEAR, TRAFFIC, VEHICLES, WEAPONS, type WeaponData } from '../../data';
 import { promote, walkersNear } from '../crowd';
-import { angleDelta, areHostile, cellCenter, headingTo, newId, vehicleById } from '../query';
+import { angleDelta, areHostile, cellAt, cellCenter, headingTo, newId, vehicleById, isUpstairs, toCell } from '../query';
 import { damageVehicle } from '../traffic';
 import { stopsShot } from '../world';
 import type { AccessoryId, BodyPart, MissionState, ShotImpact, SimContext, Unit, Vec2, Vehicle, WeaponId } from '../types';
@@ -202,12 +203,12 @@ function strike(ctx: SimContext, u: Unit, w: WeaponData, t: Unit, to: Vec2, vict
   return { to, surface: 'corps', unitId: t.id, part, damage };
 }
 
-function blocksShot({ state, map }: SimContext, m: MissionState, x: number, z: number): boolean {
+function blocksShot({ state, map }: SimContext, m: MissionState, from: Vec2, x: number, z: number): boolean {
+  if (isUpstairs(from)) return stopsShot(state, map, toCell({ x, z, level: from.level }));
   const cx = Math.floor(x);
   const cz = Math.floor(z);
   if (state.homes.active?.enteredBy) return stopsShot(state, map, { cx, cz });
-  if (cx < 0 || cz < 0 || cx >= map.width || cz >= map.depth) return true;
-  const kind = map.cells[cz * map.width + cx];
+  const kind = cellAt(map, cx, cz);
   if (kind === 'haute' || kind === 'mur') return true;
   for (const p of m.props) {
     const r = p.rect;
@@ -231,12 +232,12 @@ function stray(
   let end = range;
   let wall = false;
   for (let d = RAY_START; d < range; d += RAY_STEP) {
-    if (blocksShot(ctx, m, u.pos.x + sx * d, u.pos.z + sz * d)) { end = d; wall = true; break; }
+    if (blocksShot(ctx, m, u.pos, u.pos.x + sx * d, u.pos.z + sz * d)) { end = d; wall = true; break; }
   }
   let struck: Unit | null = null;
   const body = COMBAT.move.separation / 2;
   for (const o of m.units) {
-    if (o === t || o.life !== 'actif' || o.crouched || o.faction === u.faction || o.vehicleId !== null) continue;
+    if (o === t || o.life !== 'actif' || o.crouched || o.faction === u.faction || o.vehicleId !== null || apart(o.pos, u.pos)) continue;
     const dx = o.pos.x - u.pos.x;
     const dz = o.pos.z - u.pos.z;
     const along = dx * sx + dz * sz;

@@ -4,7 +4,7 @@
  */
 import { ASSETS, TRAFFIC, VEHICLES } from '../../data';
 import { weatherMult } from '../city';
-import { clamp, rectCenter } from '../query';
+import { cellAt, cellIndex, clamp, rectCenter, cellsOf, turnOf, untilt } from '../query';
 import type { MapDef, MapObject, SimContext, Vec2, Vehicle, VehicleId } from '../types';
 import { freeUnder, isVehicleId, still, wake } from './boarding';
 import { slideCar, type CarBody, type CarHit, type CarWorld, type Mover } from './car';
@@ -12,6 +12,7 @@ import {
   bodyDistance, driverOf, driveShape, groundAt, isParked, isPushed, PUSHED, shapeOf, solid, specOf, touch, velocityOf, vm,
 } from './common';
 import { crash } from './damage';
+import { apart } from '../world/deck';
 
 const K = TRAFFIC.car, LIGHT: Readonly<Record<string, number>> = K.light;
 /** Choc audible, en m/s, et délai entre deux. */
@@ -36,10 +37,10 @@ function yardOf(map: MapDef): Yard {
   for (const o of map.objects) {
     const car = isVehicleId(o.asset);
     if (!car && !(o.asset in LIGHT)) continue;
-    const { cx, cz, w, d } = o.rect, at = rectCenter(o.rect);
-    for (let z = cz; z < cz + d; z++) for (let x = cx; x < cx + w; x++) y.owner.set(z * map.width + x, o);
+    const at = rectCenter(o.rect);
+    cellsOf(o, (x, z) => y.owner.set(cellIndex(map, x, z), o));
     if (!car) continue;
-    const s = shapeOf(o.asset as VehicleId), h = (o.rot * Math.PI) / 2, { mass } = VEHICLES[o.asset as VehicleId];
+    const s = shapeOf(o.asset as VehicleId), h = turnOf(o), { mass } = VEHICLES[o.asset as VehicleId];
     y.parked.push({ object: o, at, reach: s.l / 2, discs: s.offsets.map((k) => ({ x: at.x + Math.sin(h) * k, z: at.z + Math.cos(h) * k, r: s.r, vx: 0, vz: 0, soft: false, id: 0, mass, ref: o })) });
   }
   return (yard = y);
@@ -51,14 +52,14 @@ export function worldAround(ctx: SimContext, v: Vehicle, heavier = 0): CarWorld 
   const movers: Mover[] = [], still: Vehicle[] = [];
   for (const o of traffic.vehicles) {
     const towed = vm(o).remorque;
-    if (o === v || (towed !== undefined && towed !== PUSHED)) continue;
+    if (o === v || (towed !== undefined && towed !== PUSHED) || apart(o.pos, v.pos)) continue;
     const s = shapeOf(o.model), far = reach + s.l / 2;
     if (Math.abs(o.pos.x - v.pos.x) > far || Math.abs(o.pos.z - v.pos.z) > far) continue;
     if (isParked(o)) still.push(o);
     const { mass } = specOf(o);
     if (mass < heavier) continue;
     const sin = Math.sin(o.heading), cos = Math.cos(o.heading), { x, z } = velocityOf(o);
-    for (const k of s.offsets) movers.push({ x: o.pos.x + sin * k, z: o.pos.z + cos * k, r: s.r, vx: x, vz: z, soft: false, id: o.id, mass, ref: o });
+    for (const k of s.offsets) movers.push({ x: o.pos.x + sin * k, z: o.pos.z + cos * k, r: s.r, vx: x, vz: z, soft: false, id: o.id, mass, ref: o, level: o.pos.level });
   }
   for (const p of y.parked) {
     const far = reach + p.reach;
@@ -68,14 +69,14 @@ export function worldAround(ctx: SimContext, v: Vehicle, heavier = 0): CarWorld 
   // Une case pleine à cause d'une voiture arrêtée ou d'un objet léger n'est pas un mur.
   const wall = (c: SimContext, cx: number, cz: number): boolean => {
     if (!solid(c, cx, cz)) return false;
-    const i = cz * map.width + cx, o = y.owner.get(i);
+    const o = y.owner.get(cellIndex(map, cx, cz));
     if (o && !traffic.takenObjects.includes(o.id)) return false;
-    return !((o || map.cells[i] === 'libre') && still.some((s) => bodyDistance(s, { x: cx + 0.5, z: cz + 0.5 }) === 0));
+    return !((o || cellAt(map, cx, cz) === 'libre') && still.some((s) => bodyDistance(s, { x: cx + 0.5, z: cz + 0.5 }) === 0));
   };
   return {
     wet: weatherMult(state, 'gripMult'), movers,
-    onRoad: (x, z) => groundAt(map, x, z) === 'route',
-    touch: (p) => touch(ctx, p, shape, movers, wall),
+    onRoad: (x, z) => !!v.pos.level || groundAt(map, x, z) === 'route',
+    touch: (p) => { p.level = v.pos.level; return touch(ctx, p, shape, movers, wall); },
   };
 }
 
@@ -162,10 +163,10 @@ export function knock(ctx: SimContext, v: Vehicle): void {
   for (const k of shape.offsets) {
     const x = v.pos.x + sin * k, z = v.pos.z + cos * k, x1 = Math.floor(x + shape.r), z1 = Math.floor(z + shape.r);
     for (let cz = Math.floor(z - shape.r); cz <= z1; cz++) for (let cx = Math.floor(x - shape.r); cx <= x1; cx++) {
-      const o = owner.get(cz * map.width + cx);
+      const o = owner.get(cellIndex(map, cx, cz));
       if (!o || o === last || !(o.asset in LIGHT)) continue;
-      const [w, , l] = ASSETS[o.asset].size, at = rectCenter(o.rect), turned = o.rot % 2 === 1, hw = (turned ? l : w) / 2, hl = (turned ? w : l) / 2;
-      if (Math.hypot(Math.max(0, Math.abs(x - at.x) - hw), Math.max(0, Math.abs(z - at.z) - hl)) >= shape.r || traffic.takenObjects.includes(o.id)) continue;
+      const [w, , l] = ASSETS[o.asset].size, at = rectCenter(o.rect), turned = o.rot % 2 === 1, hw = (turned ? l : w) / 2, hl = (turned ? w : l) / 2, p = untilt(o, { x, z });
+      if (Math.hypot(Math.max(0, Math.abs(p.x - at.x) - hw), Math.max(0, Math.abs(p.z - at.z) - hl)) >= shape.r || traffic.takenObjects.includes(o.id)) continue;
       last = o;
       const mass = LIGHT[o.asset], side = (at.x - v.pos.x) * vel.z - (at.z - v.pos.z) * vel.x;
       const line = { id: o.id, at, dir: Math.atan2(vel.x, vel.z) + clamp(side / pace, -1, 1) * 0.5, speed: pace, time: state.time.now };

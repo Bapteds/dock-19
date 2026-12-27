@@ -3,7 +3,7 @@
  * barrage, voiture rangée à un garage. Le graphe n'en sait rien, et n'est jamais refait : seul le morceau bouché passe par `findPath`, le chemin des unités.
  */
 import { ASSETS, NAV } from '../../data';
-import { distance, inRect } from '../query';
+import { distance, inRect, onPlacement } from '../query';
 import type { GameState, MapDef, Route, Vec2 } from '../types';
 import { findPath, isWalkable, parkedCars } from '../world';
 
@@ -79,7 +79,7 @@ function skirt(state: GameState, map: MapDef, points: readonly Vec2[], first: nu
 function holes(state: GameState, map: MapDef, points: readonly Vec2[], first: number): { runs: [number, number][]; at: number[] } {
   const shut = (x: number, z: number) => !isWalkable(state, map, { cx: Math.floor(x), cz: Math.floor(z) })
     // Départ ou arrivée dans un bâtiment : ce n'est pas une voiture.
-    && !map.buildings.some((b) => inRect({ x, z }, b.rect));
+    && !map.buildings.some((b) => onPlacement(b, { x, z }));
   const runs: [number, number][] = [], at = [0];
   for (let i = first + 1; i < points.length; i++) {
     const a = points[i - 1]!, b = points[i]!, len = distance(a, b), from = at[at.length - 1]!;

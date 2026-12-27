@@ -174,7 +174,7 @@ export function makeDeal(ctx: SimContext, contactId: string, request: DealReques
   tellDeal(ctx, deal, 'convenu');
   if (way !== 'atelier') {
     addMessage(ctx, contactId, 'lui', {
-      text: talk(ctx, contact, `marche/convenu/${deal.trap ? 'louche' : way}`, { rue: deal.streetId ? streetName(deal.streetId) : '', temps: spanOf(at - now) }),
+      text: talk(ctx, contact, `marche/convenu/${deal.trap ? 'louche' : way}`, { rue: deal.streetId || deal.pos ? streetName(deal) : '', temps: spanOf(at - now) }),
       attachment: way === 'rendezvous' ? { type: 'lieu', target: { type: 'point', pos: { ...pos! } }, streetId: deal.streetId } : null, compromising: service?.kind === 'receleur',
     }, true);
   }
@@ -189,7 +189,7 @@ function end(ctx: SimContext, deal: Deal, what: 'conclu' | 'manque' | 'annule' |
 }
 function tellHim(ctx: SimContext, deal: Deal, key: string): void {
   const contact = contactById(ctx.state, deal.contactId);
-  if (contact) addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, key, { rue: deal.streetId ? streetName(deal.streetId) : '' }) }, true);
+  if (contact) addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, key, { rue: deal.streetId || deal.pos ? streetName(deal) : '' }) }, true);
 }
 
 /** Conclure se fait face à lui, ou à la planque. Annuler se fait de n'importe où. Pure. */
@@ -258,7 +258,7 @@ function stepDeal(ctx: SimContext, deal: Deal): void {
       deal.way = 'rendezvous';
       deal.pos = spotOf(state, boss.pos, placeOf(deal));
       deal.streetId = streetAt(getMap(), deal.pos);
-      const text = talk(ctx, contact, 'marche/pas_livre', { rue: streetName(deal.streetId) });
+      const text = talk(ctx, contact, 'marche/pas_livre', { rue: streetName(deal) });
       addMessage(ctx, contact.id, 'lui', { text, attachment: { type: 'lieu', target: { type: 'point', pos: { ...deal.pos } }, streetId: deal.streetId } }, true);
     } else if (deal.pos === null && state.phase !== 'planque') { if (now >= deal.until) missed(ctx, deal); return; }
     present(ctx, deal);

@@ -1,0 +1,16 @@
+{
+  "kinds": {
+    "petite": {"lanes": [1, 1], "laneWidth": 4, "median": 0, "walk": [2, 2], "verge": [0, 0], "speed": 9, "heavy": true, "lamps": 26},
+    "principale": {"lanes": [1, 1], "laneWidth": 5, "median": 0, "walk": [3, 3], "verge": [0, 0], "speed": 10.5, "heavy": true, "lamps": 24},
+    "avenue": {"lanes": [2, 2], "laneWidth": 4, "median": 2, "medianKind": "plante", "walk": [3, 3], "verge": [0, 0], "speed": 12.5, "heavy": true, "lamps": 24},
+    "autoroute": {"lanes": [2, 2], "laneWidth": 4, "median": 2.4, "medianKind": "glissiere", "walk": [0, 0], "verge": [2.5, 2.5], "speed": 21, "heavy": true, "lamps": 44},
+    "bretelle": {"lanes": [1, 0], "laneWidth": 5, "median": 0, "walk": [0, 0], "verge": [2, 2], "speed": 11, "heavy": true, "lamps": 0},
+    "chemin": {"lanes": [1, 1], "laneWidth": 2.6, "median": 0, "walk": [0, 0], "verge": [1, 1], "speed": 5, "heavy": false, "lamps": 0}
+  },
+  "parking": 2.3,
+  "corner": {"radius": 8, "least": 3, "most": 12},
+  "roundabout": {"corner": 9, "join": 9},
+  "motorway": 1.4,
+  "turnSpeed": 5.5, "ringSpeed": 6.5, "rampSpeed": 9,
+  "piece": 90
+}

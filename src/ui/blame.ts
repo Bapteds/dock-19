@@ -1,5 +1,5 @@
 /** Qui a fait quoi au personnage : qui l'a mis à terre et où, qui a donné l'alerte. */
-import { distance, isActive, streetAt } from '../core/query';
+import { distance, isActive, streetAt, placeAt } from '../core/query';
 import type { EnemyId, EntityId, GameEvent, GameState, MissionKind, Unit, Vec2 } from '../core/types';
 import { lineOfSight } from '../core/world';
 import { COMBAT, ENEMIES, STREETS, TRAFFIC } from '../data';
@@ -37,7 +37,7 @@ export function noteFall(events: readonly GameEvent[], at: number, s: GameState)
   let what = by ? (by.id === e.unitId ? 'Tu t\'es mis à terre tout seul' : `${who(by)} t'a mis à terre`) : hit ? 'Le choc t\'a mis à terre' : 'Tu as perdu trop de sang';
   if (car?.type === 'unit_run_over' && car.unitId === e.unitId) what = `${by?.faction === 'police' ? 'Une voiture de police' : 'Une voiture'} t'a renversé`;
   else if (hit && prior.some((x) => x.type === 'vehicle_exploded' && distance(x.pos, e.pos) <= TRAFFIC.damage.explosionRadius)) what = 'L\'explosion d\'une voiture t\'a mis à terre';
-  const { name } = STREETS[streetAt(store.api.map, e.pos)];
+  const name = placeAt(store.api.map, e.pos);
   fall = { state: s, what, street: name.charAt(0).toLowerCase() + name.slice(1) };
 }
 

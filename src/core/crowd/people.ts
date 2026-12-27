@@ -2,12 +2,12 @@
 import { AI, CROWD, DISTRICTS } from '../../data';
 import { linkUnit, moodOf, personOf, personOfUnit } from '../npc/people';
 import { crowdDensity, weatherMult } from '../city';
-import { V4_OPEN, districtAt, headingTo, isActive, newId, streetAt } from '../query';
+import { V4_OPEN, districtAt, headingTo, isActive, newId, streetAt, nearestStreet } from '../query';
 import { WALKER_LOOKS, type EntityId, type PromoteReason, type SimContext, type Unit, type Vec2, type Walker, type WalkerLook } from '../types';
 import { isWalkable, lineOfSight, roomFor, spawnEnemy } from '../world';
 import { HORS, NOEUD, PLACE, RESEAU, capacity, gap, num, teamGap, townMission, type Crowd } from './common';
 import { meetLocals } from './locals';
-import { netOf, isClear, type Net } from './net';
+import { netOf, isClear, type Net, nearIn } from './net';
 import { reputationMult } from './reputation';
 import { pickGoal, pose, setDanger } from './think';
 
@@ -25,6 +25,8 @@ export function targetCount(c: Crowd): number {
   if (!lead) return 0;
   const id = districtAt(map, lead.pos);
   // V4 : une peur récente vide la rue, même là où le clan est respecté.
+  // Hors quartier : la campagne, personne ou presque.
+  if (id === null) return Math.round(CROWD.outside.walkers * weatherMult(state, 'walkersMult') * crowdDensity(state));
   const reputation = V4_OPEN ? moodOf(state, id) * 100 : state.districts[id].reputation;
   const terror = reputation < 0 ? reputationMult(reputation, CROWD.effects.walkersMultAtMin, 1) : 1;
   const weather: number = weatherMult(state, 'walkersMult');
@@ -33,7 +35,7 @@ export function targetCount(c: Crowd): number {
 
 function create(c: Crowd, pos: Vec2): Walker {
   const { rng, state, map } = c.ctx;
-  const looks = DISTRICTS[districtAt(map, pos)].looks;
+  const id = districtAt(map, pos), { looks } = id === null ? CROWD.outside : DISTRICTS[id];
   const pace = rng.range(...CROWD.speed);
   const w: Walker = {
     id: newId(state), look: rng.weighted(looks), pos: { ...pos }, heading: rng.range(-Math.PI, Math.PI),
@@ -116,9 +118,10 @@ function arriveSome(c: Crowd, free: (p: Vec2, door: boolean) => boolean, start: 
       if (list.length) crew.push(onSpot(c, rng.pick(list), true));
     }
     if (!crew.length) {
-      // Quelques essais au hasard : la moitié du réseau est trop loin.
-      for (let k = 0; k < 40 && !crew.length; k++) {
-        const i = rng.int(0, net.samples.length - 1), at = net.samples[i].pos;
+      // Quelques essais au hasard : la moitié de ces points sont trop près, ou en vue.
+      const near = nearIn(net, 'samples', c.team[0].pos, CROWD.spawnMax);
+      for (let k = 0; k < 40 && near.length && !crew.length; k++) {
+        const i = rng.pick(near), at = net.samples[i].pos;
         // Jamais dans une voiture garée là, ni dans un barrage.
         if (!free(at, false) || !isWalkable(c.ctx.state, map, { cx: Math.floor(at.x), cz: Math.floor(at.z) })) continue;
         for (let j = 0; j < wanted; j++) crew.push(onSample(c, i, 0.1 + j * 0.75));
@@ -200,9 +203,10 @@ export function dropFar(c: Crowd): void {
 export function joinNet(ctx: SimContext, net: Net, w: Walker): void {
   const { state, map } = ctx;
   let best = 0, gapBest = Infinity;
-  net.samples.forEach((s, i) => {
+  for (const i of nearIn(net, 'samples', w.pos, 40)) {
+    const s = net.samples[i];
     let d = gap(s.pos, w.pos);
-    if (d > gapBest || d > 40) return;
+    if (d > gapBest || d > 40) continue;
     // Mieux vaut un peu plus loin que de traverser une voiture.
     const n = Math.ceil(d / 0.5);
     for (let k = 2; k <= n; k++) {
@@ -210,7 +214,7 @@ export function joinNet(ctx: SimContext, net: Net, w: Walker): void {
       if (!isWalkable(state, map, { cx: Math.floor(x), cz: Math.floor(z) })) { d += 25; break; }
     }
     if (d < gapBest) { best = i; gapBest = d; }
-  });
+  }
   Object.assign(w.memo, { m: HORS, g: best, fx: w.pos.x, fz: w.pos.z });
   w.to = { ...net.samples[best].pos };
 }
@@ -248,7 +252,7 @@ export function promote(ctx: SimContext, walkerId: EntityId, reason: PromoteReas
   const standing = promotedIds(ctx).filter((id) => mission.units.some((u) => u.id === id && isActive(u))).length;
   if (standing >= CROWD.promote.max || roomFor(ctx, mission, 1) < 1) return null;
   const danger = { x: num(w, 'dx'), z: num(w, 'dz') };
-  const u = spawnEnemy(ctx, mission, 'passant', 'civil', w.pos, null, danger, streetAt(map, w.pos));
+  const u = spawnEnemy(ctx, mission, 'passant', 'civil', w.pos, null, danger, nearestStreet(map, w.pos));
   u.model = w.look;
   if (isWalkable(state, map, { cx: Math.floor(w.pos.x), cz: Math.floor(w.pos.z) })) u.pos = { ...w.pos };
   u.heading = u.prevHeading = w.heading;

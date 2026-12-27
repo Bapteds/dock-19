@@ -377,3 +377,121 @@ Les étapes 1 à 3 ne changent rien à l'écran : c'est voulu, et cela se vérif
 - Durée des recherches de chemin dans une vraie grande ville : l'essai répète la même ville, et seuls les trajets est-ouest ont abouti. Les points d'essai au sud étaient inaccessibles, sans doute à cause du bassin en bas de chaque copie.
 - Nombre de voies et de nœuds de la future ville : ordre de grandeur.
 - Limite exacte de `localStorage` : variable selon le navigateur.
+
+## 6. Fait à la vague 2
+
+Le mode d'emploi de la vague 3. Ce qui est écrit ici remplace la section 5 là où elles diffèrent. Le quartier d'essai (`src/data/quartiers/essai.json`) contient un exemple vrai de chaque chose ; un quartier complet avec gang, rue à prendre et commerce est dans `docs/grande-carte/exemple-quartier.json` (il n'est pas dans le jeu, seulement dans le contrôle).
+
+### 6.1 Tailles
+
+| | |
+|---|---|
+| Carte (`MAP`, `core/world/plan.ts`) | x de -730 à 970, z de -1 030 à 220 : 1 700 × 1 250 m. La vieille ville garde (0 ; 0) à (240 ; 190) |
+| Mer | tout ce qui est au sud de z = 173. La côte du plan reste à dessiner |
+| Cases et sol | 2 125 000 cases, 2 octets chacune : **4,25 Mo**, jamais modifiés |
+| Fenêtre de simulation | 384 × 384 m autour du joueur (`world/window.ts`). Chemins au détail, vues, voitures garées : seulement dedans |
+| Morceaux d'affichage | 17 × 13 de 100 m. 5 × 5 au plus en mémoire : prêts à 118 m de la caméra, préparés à 172, retirés à 200 |
+| Convertir le plan du document | x = est du plan - 480, z = sud du plan - 780 (le plan mesure depuis le coin de l'ancienne taille, le bord a reculé de 250 m) |
+
+### 6.2 Un quartier
+
+Un fichier `src/data/quartiers/<id>.json` (`QuarterData`, `core/types.ts`), ajouté **à la fin** de la liste de `quartiers/index.ts`. Tout identifiant commence par celui du quartier et ne change plus : il est dans les sauvegardes. Le jeu refuse de démarrer sur un doublon ou une référence absente, et dit laquelle.
+
+```json
+{
+  "id": "lilas", "name": "Les Lilas",
+  "streets": [], "junctions": [], "buildings": [], "objects": [],
+  "district": {
+    "contour": [[-335, -340], [-215, -370], [-95, -388], [-48, -315]],
+    "look": "banlieue", "gang": null, "walkers": 30, "traffic": 0.7,
+    "looks": {"passant_1": 20, "passante_1": 20}, "controlledIncomeMult": 1, "controlledAttackMult": 1, "lootWeights": {}
+  }
+}
+```
+
+- `district` absent : des routes entre quartiers (`reseau.json`), on y est « hors de la ville ».
+- `streetAt(map, p)` rend une rue **à prendre**, ou null. La plupart des lieux n'en ont pas : pour écrire où l'on est, `placeAt` ou `placeOf`.
+- Rue à prendre : `fronts`, avec `after` pour le jalon qui l'ouvre. Les guetteurs ne se postent que si le joueur arrive de plus de 55 m : `spawn` et `exit` doivent donc être loin de `capture`.
+- Gangs, commerces : `gangs`, `shops`, voir l'exemple. Pas encore écrits par quartier : maisons à cambrioler, biens, receleurs, services et lieux publics (`world/estate.ts` ne connaît que la vieille ville).
+
+### 6.3 Une rue
+
+```json
+{"id": "lilas_courbe", "name": "Rue Courbe", "kind": "petite", "points": [[36, -74], [66, -66, 28], [80, -104, 34], [112, -100]], "laneWidth": 5, "walk": [2, 2]}
+```
+
+- `points` : le milieu de la chaussée, les deux bouts compris. Entre deux, un point est **le coin à arrondir** ; son troisième nombre est le rayon (le plus grand possible s'il manque). La rue ne passe donc pas par le coin.
+- Genres : `petite`, `principale`, `avenue`, `autoroute`, `bretelle`, `chemin`. Tout ce qui n'est pas écrit vient de `src/data/rues.json` : `lanes` (`[aller, retour]` ; `[1, 0]` = sens unique ; `[3, 3]` pour la Rocade), `laneWidth`, `median` et `medianKind` (`plante`, `peint`, `glissiere`), `parking`, `walk`, `verge`, `speed`, `heavy`, `lamps`.
+- Gauche et droite se comptent dans le sens des points.
+- **Rase campagne** : `"walk": [0, 0], "verge": [2.5, 2.5], "lamps": 0`. Un `chemin` est en terre, sans voie de circulation : on y roule librement, personne n'y passe tout seul.
+- **Relier à la vieille ville** : `"raccord": {"debut": "avenue_ouest:nord"}`, les largeurs doivent être les mêmes. Entre deux rues en ligne : `"<rue>:fin"`. Un bout sans raccord ni croisement est une sortie de la carte : des voitures y entrent.
+- **Pas d'épingle** : le bus doit tourner. 28 m de rayon passent dans l'essai, 120 m au moins sur une autoroute.
+- Une rue s'arrête à chaque croisement. Une avenue avec trois croisements est donc quatre `streets` de même `name`.
+
+### 6.4 Un croisement
+
+Écrit, jamais deviné. Deux rues qui se coupent sans croisement ni pont sont une erreur.
+
+```json
+{"id": "lilas_t", "center": [36, -74], "control": "priorite", "arms": [
+  {"street": "lilas_ouest", "end": "fin"}, {"street": "lilas_ouest_haut", "end": "debut"}, {"street": "lilas_courbe", "end": "debut", "yields": true}]}
+```
+
+- Tous les bouts sont **au centre**. N'importe quel angle ; essayé jusqu'à 60 degrés entre deux bras. Plus serré, `check-streets` tranche : écarter le dernier point ou faire un rond-point.
+- `priorite` : `yields` sur ceux qui cèdent. `feux` : `phase` 0, 1 ou 2, la même pour deux bras qui passent ensemble. `noWalk` : sans passage piéton.
+- **Rond-point** : `"control": "rond_point", "ring": [17, 8]` (bord de la chaussée, bord de l'îlot). L'îlot se décore avec un objet posé au centre. Jamais de feux ni de `yields` : l'anneau est toujours prioritaire.
+- Deux croisements : garder une trentaine de mètres entre eux (jugé à l'œil, non mesuré), sinon les files se rejoignent.
+
+### 6.5 Un bâtiment de biais, un objet
+
+```json
+{"id": "lilas_maison_12", "asset": "maison_b", "at": [72.5, -62.5], "angle": 212, "street": "lilas_courbe"}
+```
+
+- `at` : son centre. `angle` : vers où regarde sa façade, 0 = sud, 90 = est, 180 = nord, 270 = ouest. `street` : la rue de son adresse. `blind` : sans porte. `smoker` : quelqu'un fume devant.
+- Ne pas les placer à la main : `node tools/place.mjs rue=lilas_courbe cote=droite modele=maison_a,maison_b recul=4 ecart=3` écrit le JSON, façade vers la rue, là où rien ne gêne.
+- **Dans le code** : `rect` est l'emprise **avant** le biais et peut ne pas être entière. Ne jamais la parcourir case par case : `cellsOf(map, o)`. Devant sa porte : `frontPoint(o, mètres)`. Sa rotation : `turnOf(o)`.
+- Une voiture se cogne au vrai mur (`map.slants`), un piéton aux cases.
+
+### 6.6 Un pont, un échangeur
+
+```json
+{"id": "essai_pont", "name": "Pont du Nord", "kind": "principale", "points": [[142, -246], [142, -454]], "walk": [0, 0], "verge": [0, 0], "lamps": 0, "pont": [22, 90, 118, 186]}
+```
+
+- `pont` : mètres depuis le début où la rampe monte, où le tablier commence, où il finit, où la rampe touche le sol. Tablier à 5,2 m : **65 m de rampe au moins**. Le pied de rampe reste hors du croisement.
+- Ce qui passe dessous croise le tablier **entre le deuxième et le troisième nombre**. La rue du dessous s'écrit normalement.
+- La rivière se traverse au sol, sans `pont` : rien ne passe dessous.
+- **Échangeur en losange** : l'exemple complet est dans `essai.json` (`essai_ech_*`, `essai_auto_*`, quatre `bretelle`). La bretelle qui arrive porte `yields`. L'autoroute se coupe en `streets` à chaque échangeur, mais sa glissière et ses lignes continuent.
+- Personne ne marche sur un pont, une autoroute ou une bretelle, sauf le joueur et ceux qui le suivent.
+- **Dans le code** : `Vec2.level` vaut 1 sur la rampe, 2 sur le tablier, rien au sol. Pour savoir si deux êtres peuvent se voir ou se toucher : `apart(a, b)` (`world/deck.ts`), avant toute distance. Hauteur à dessiner : `heightOf(map, p)`.
+- Reste à faire en vague 3 : voies d'insertion, dépassement de la circulation, panneaux, péages ou tunnels aux bouts. Sur l'autoroute d'essai, dont les bouts sont des sorties, un ordre vers l'autre sens fait rouler à contresens ; une Rocade fermée n'aura pas ce cas, à vérifier.
+
+### 6.7 Une nappe d'étage
+
+```json
+{"id": "essai_tour_2", "asset": "immeuble_b", "at": [146.5, -82], "angle": 157, "street": "essai_est_rond", "tower": {"floors": 4, "flats": 2, "open": "a", "level": "moyen"}}
+```
+
+- `floors` : étages au-dessus du hall. `flats` : portes par palier, 1 à 4. `open` : celles qui s'ouvrent ; les autres sont pleines et répondent « Personne ne répond ». `level` : `modeste`, `moyen`, `aise`, `luxe`. L'immeuble a 12 m de côté au moins.
+- Un logement s'appelle `<immeuble>/<étage>/<porte>`, par exemple `essai_tour_2/3/a`. Son plan vient de ce nom : ne pas renommer, ne pas changer `flats` ni le modèle une fois joué.
+- Un seul étage existe à la fois (`homes.sheet`). Ceux qui y sont portent `pos.level = INSIDE + étage` ; `apart` les sépare de la rue. `isWalkable`, `findPath`, `lineOfSight`, `findCover` et `freeSpot` choisissent la bonne grille **si le `level` de la position suit** : recopier une position avec `{ ...pos }`, jamais `{ x, z }`.
+- **L'étage a l'angle de son immeuble**, dans la simulation comme à l'écran. Personnages, tirs, clics et caméra restent en vraies positions de la carte. Le plan (`interior`, `flats`, `rect`, `shut`) est dans le repère droit de l'immeuble : passer par `ontoMap(tower, p)` et `ontoPlan(tower, p)`. `stairs.at`, `lift.at`, `exit.at` et `door` sont déjà sur la carte.
+- **À l'étage, une `Cell` n'est pas entière** : c'est la case dont `cellCenter(cell)` est le centre. Toujours passer par `toCell` et `cellCenter`, jamais `Math.floor` ni un indice de tableau. Pour marcher case par case : `footing`, `gridCell`, `neighbours` (`src/core/world`).
+- La porte du hall est au milieu du côté de la porte de la rue. `check-quarter` le vérifie, et que chacun reste dans les murs. Deux immeubles d'essai : `essai_tour_2` (157 degrés, 4 étages) et `essai_immeuble_5` (194 degrés, 3 étages).
+- Commande : `{ type: 'take_floor', towerId, floor, by }`, `floor: null` pour la rue. L'équipe à moins de 9 m suit.
+- Plan : `sheetLayout(tower, floor)` (`world/sheet.ts`). `homes.added` recevra les objets posés par le joueur : la grille les compte déjà, le dessin pas encore.
+- **Pas encore là** (vague 5) : cambrioler ou habiter un appartement, habitants et gardien, boîtes aux lettres, liste d'étages, échelle de secours, poursuivants qui montent. Un ennemi s'arrête à la porte de la rue.
+
+### 6.8 Contrôles
+
+| Commande | Durée | Ce qu'elle dit |
+|---|---|---|
+| `node tools/check-streets.mjs --strict` | 7 s | le bus passe partout, virages, bretelles et ponts compris ; chaque adresse est accessible ; la case qui gêne est nommée |
+| `node tools/check-quarter.mjs [quartier.json]` | 2 s | le quartier se joue : portes, gang, rue prise, sauvegarde, étages montés et redescendus |
+| `node tools/check-stability.mjs` | | aucune identité de la vieille ville n'a bougé |
+| `node tools/check-save.mjs` | | les vraies parties se rechargent |
+| `node tools/shots.mjs --sortie=dossier "nom=place x=110 z=-95 vue=60 h=13"` | 15 s | des captures n'importe où ; `carte=1`, `telephone=1`, `temps=pluie` |
+| `node tools/measure.mjs --comparer=docs/grande-carte/MESURES.md` | 4 à 8 min | fluidité, seul sur la machine |
+
+Avant de finir un quartier : `check-streets --strict`, `check-quarter`, puis des captures regardées.

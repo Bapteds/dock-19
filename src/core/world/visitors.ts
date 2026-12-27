@@ -9,7 +9,7 @@
 import { AI, PHONE } from '../../data';
 import { createAiState } from '../ai';
 import { giveOrder } from '../combat';
-import { PHONE_OPEN, distance, isActive, rectDistance, streetAt, toCell, vehicleById } from '../query';
+import { PHONE_OPEN, distance, isActive, rectDistance, streetAt, toCell, vehicleById, wayGap, nearestStreet } from '../query';
 import { callStatus, callVehicle, dismissVehicle } from '../traffic';
 import {
   PLAYER_ID, type CharacterModelId, type EnemyId, type EntityId, type GameState, type GangId, type MapDef, type MissionState, type SimContext, type Unit,
@@ -88,7 +88,7 @@ export function entryFor(ctx: SimContext, m: MissionState, from: Vec2, to: Vec2,
 /** Une personne de plus, là où personne ne regarde. null : ville pleine, ou la case libre la plus proche est en vue. */
 export function addPerson(ctx: SimContext, m: MissionState, enemy: EnemyId, at: Vec2, lookAt: Vec2, gang?: GangId): Unit | null {
   if (roomFor(ctx, m, 1) < 1) return null;
-  const u = spawnEnemy(ctx, m, enemy, 'cible', at, null, lookAt, streetAt(ctx.map, at), gang);
+  const u = spawnEnemy(ctx, m, enemy, 'cible', at, null, lookAt, nearestStreet(ctx.map, at), gang);
   if (!isUnseen(ctx, m, u.pos)) { removeUnits(m, new Set([u.id])); return null; }
   // Au calme, la ville retire ceux d'une rue lointaine : ceux-ci ont quelque chose à faire.
   u.ai!.mode = 'mefiant';
@@ -108,7 +108,7 @@ export interface Visitor {
 /** Avenue ou rue par où arrive une voiture venue de là. */
 function wayFrom(map: MapDef, p: Vec2): WayId | null {
   return map.ways.reduce<{ id: WayId; gap: number } | null>((best, w) => {
-    const gap = rectDistance(p, w.band);
+    const gap = wayGap(w, p);
     return best && best.gap <= gap ? best : { id: w.id, gap };
   }, null)?.id ?? null;
 }
@@ -151,7 +151,7 @@ export function sendAway(ctx: SimContext, u: Unit): void {
 function back(ctx: SimContext, u: Unit): void {
   if (u.faction !== 'equipe' || u.manId !== null) return;
   u.faction = 'civil';
-  u.ai = createAiState(ctx, 'cible', u.pos, streetAt(ctx.map, u.pos));
+  u.ai = createAiState(ctx, 'cible', u.pos, nearestStreet(ctx.map, u.pos));
 }
 /** Il quitte la ville, là, tout de suite. */
 export function vanish(ctx: SimContext, u: Unit): void {

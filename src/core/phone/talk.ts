@@ -9,7 +9,7 @@ import { carePrice, fencePrice, sellableGoods } from '../economy';
 import { checkNavCommand, isFullyKnown } from '../nav';
 import { rumorLines } from '../npc';
 import { checkTenancyCommand } from '../property';
-import { manById, streetAt } from '../query';
+import { manById, streetAt, inSentence, placeAt } from '../query';
 import { DISTRICT_IDS, PLAYER_ID } from '../types';
 import type { CallChoice, ChoiceOffer, Contact, DealRequest, DealWay, FavorId, GameState, PhoneEffect, SimContext, StreetId, SystemCommand, TextRef } from '../types';
 import { contactById, relationOf, serviceOf } from './contacts';
@@ -18,7 +18,7 @@ import { answerStory, askFavor, checkFavor, favorKey } from './friends';
 import { carOf } from './guests';
 import { answerIncident, checkIncident } from './incidents';
 import { askPact, checkPact, checkThreat, threaten } from './pacts';
-import { firstName, inDanger, note, spanOf, streetName, talk } from './people';
+import { firstName, inDanger, note, spanOf, streetName, talk, quarterName } from './people';
 import { say } from './messages';
 import { startTrip, checkTrip, isComingTrip, tripOf } from './trips';
 import { getMap } from '../world';
@@ -152,9 +152,8 @@ export function paintOffers(state: GameState, contact: Contact): ChoiceOffer[] {
 }
 function informer(state: GameState): ChoiceOffer[] {
   const unknown = DISTRICT_IDS.filter((id) => !isFullyKnown(state, id));
-  return [...unknown.map((districtId, i) => { const what = { type: 'buy_intel', districtId } as const; return offer(`lieux_${i}`, { type: 'commande', command: what }, checkNavCommand(state, what), { quartier: DISTRICT_NAMES[districtId], somme: NAV.intelCost }, 'lieux'); }), ask('patrouilles'), ask('rues'), ask('rumeur')];
+  return [...unknown.map((districtId, i) => { const what = { type: 'buy_intel', districtId } as const; return offer(`lieux_${i}`, { type: 'commande', command: what }, checkNavCommand(state, what), { quartier: quarterName(districtId), somme: NAV.intelCost }, 'lieux'); }), ask('patrouilles'), ask('rues'), ask('rumeur')];
 }
-const DISTRICT_NAMES = { banlieue: 'la banlieue', port: 'le port', centre: 'le centre' } as const;
 
 /** Un choix d'un contact qui n'est pas du clan, ou un choix que tous peuvent faire. */
 export function react(ctx: SimContext, contact: Contact, { id, label, effect }: CallChoice): { text: TextRef; more: boolean } {
@@ -223,7 +222,7 @@ function tellHim(ctx: SimContext, contact: Contact, key: string): TextRef {
     case 'affaire': {
       const file = [...knownCases(state)].sort((a, b) => b.progress - a.progress)[0];
       if (!file) return line('affaire_rien');
-      const named = file.suspects.some((s) => s.isPlayer), params = { rue: streetName(file.streetId), part: Math.round(file.progress), lieu: searchPlace(getMap(), file) };
+      const named = file.suspects.some((s) => s.isPlayer), params = { rue: streetName(file), part: Math.round(file.progress), lieu: searchPlace(getMap(), file) };
       return line(file.warrant && !file.warrant.done ? 'affaire_mandat' : named ? 'affaire_nom' : 'affaire', params);
     }
     case 'conseil': return line(state.finance.suspicion > 50 ? 'conseil_fisc' : state.police.level > 0 ? 'conseil_police' : 'conseil');
@@ -231,7 +230,7 @@ function tellHim(ctx: SimContext, contact: Contact, key: string): TextRef {
     case 'voitures': return line(state.garage.length ? 'voitures' : 'voitures_non', { nombre: state.garage.length });
     case 'patrouilles': {
       const cops = state.mission?.units.find((u) => u.faction === 'police' && u.life === 'actif');
-      return cops ? line('patrouille', { rue: streetName(nearStreet(ctx, cops.pos)) }) : line(state.police.level > 0 ? 'patrouille_cherche' : 'patrouille_non');
+      return cops ? line('patrouille', { rue: inSentence(placeAt(ctx.map, cops.pos)) }) : line(state.police.level > 0 ? 'patrouille_cherche' : 'patrouille_non');
     }
     case 'rues': {
       const hot = Object.entries(state.streets).find(([, s]) => s.owner === 'joueur' && s.attack);
@@ -240,4 +239,3 @@ function tellHim(ctx: SimContext, contact: Contact, key: string): TextRef {
     default: return line(key);
   }
 }
-const nearStreet = (ctx: SimContext, pos: { x: number; z: number }): StreetId => streetAt(ctx.map, pos);

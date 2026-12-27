@@ -131,7 +131,7 @@ function goal(state: GameState, p: Place, units: Unit[]): Vec2 {
   if (p.kind !== 'rue' || isThreat(state, p)) return p.pos;
   const zone = zoneOf(p.streetId);
   const west = units[0]!.pos.x < rectCenter(zone).x;
-  return { x: west ? zone.cx - THRESHOLD : Math.min(store.api.map.width - 1, zone.cx + zone.w + THRESHOLD), z: p.pos.z };
+  return { x: west ? zone.cx - THRESHOLD : Math.min(store.api.map.x0 + store.api.map.width - 1, zone.cx + zone.w + THRESHOLD), z: p.pos.z };
 }
 /** Sans sélection, toute l'équipe part. */
 export function crew(): Unit[] {

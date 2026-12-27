@@ -139,7 +139,7 @@ function pass(ctx: SimContext, rumor: Rumor): void {
         const to = seats[l.to], w = bond[l.kind];
         if (open.has(to) || isGone(people.list[to.key]) || people.list[to.key]?.fate === 'prison' || knows(to)) continue;
         const asleep = [from, to].some((s) => legAt(s, personAt(s, people.list[s.key]?.generation ?? 0), state.time.now).leg.activity === 'dort');
-        const far = to.districtId === rumor.districtId || reached.includes(to.districtId) ? 1 : RUMOR.newDistrictMult;
+        const far = to.districtId === rumor.districtId || (to.districtId !== null && reached.includes(to.districtId)) ? 1 : RUMOR.newDistrictMult;
         const known = choices.get(to.key), total = w * far * (asleep ? RUMOR.asleepMult : 1);
         if (!known || known.w < total) choices.set(to.key, { from, to, w: total });
       }
@@ -164,7 +164,7 @@ function pass(ctx: SimContext, rumor: Rumor): void {
 
   // Là où elle arrive pour la première fois, elle change ce que le quartier pense.
   const districts: DistrictId[] = [];
-  for (const id of [rumor.districtId, ...told.map((s) => s.districtId)]) if (!reached.includes(id) && !districts.includes(id)) districts.push(id);
+  for (const id of [rumor.districtId, ...told.map((s) => s.districtId)]) if (id !== null && !reached.includes(id) && !districts.includes(id)) districts.push(id);
   for (const id of districts) {
     ctx.emit({ type: 'rumor_spread', rumorId: rumor.id, kind: rumor.kind, districtId: id, effect: rumor.effect, aboutPlayer: rumor.aboutPlayer, caseId: rumor.caseId });
     if (rumor.aboutPlayer) addReputation(ctx, id, (rumor.effect === 'respect' ? 1 : -1) * RUMOR.reputation * weight * rumor.truth, 'rumeur');
@@ -178,7 +178,7 @@ function pass(ctx: SimContext, rumor: Rumor): void {
 function inform(ctx: SimContext, rumor: Rumor, teller: Seat): void {
   const { state } = ctx, { memo } = state.people;
   if (memo[clueKey(rumor)] === true) return;
-  const file = caseById(state, rumor.caseId) ?? state.crime.cases.find((c) => c.streetId === rumor.streetId && Math.abs(c.at - rumor.at) <= RUMOR.mergeTime);
+  const file = caseById(state, rumor.caseId) ?? state.crime.cases.find((c) => c.streetId !== null && c.streetId === rumor.streetId && Math.abs(c.at - rumor.at) <= RUMOR.mergeTime);
   if (!file || file.status === 'juge' || file.status === 'classe') return;
   memo[clueKey(rumor)] = true;
   const id = currentId(state, teller), { name } = personAt(teller, state.people.list[teller.key]?.generation ?? 0);
@@ -198,7 +198,8 @@ export function fadeMemories(rec: PersonState, seconds: number): void {
 
 const moods = new WeakMap<object, { at: number; values: Partial<Record<DistrictId, number>> }>();
 /** Réputation, et ce dont on se souvient encore. Recalculée une fois par seconde au plus, quel que soit le nombre d'appels. */
-export function moodOf(state: GameState, districtId: DistrictId): number {
+export function moodOf(state: GameState, districtId: DistrictId | null): number {
+  if (districtId === null) return 0;
   const { people } = state, at = Math.floor(state.time.now);
   let known = moods.get(people);
   if (!known || known.at !== at) moods.set(people, (known = { at, values: {} }));

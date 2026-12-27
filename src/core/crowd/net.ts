@@ -3,14 +3,14 @@
  * Calculé une fois par carte. Suivre une arête ne demande donc ni chemin ni ligne de vue ; seuls les obstacles ajoutés
  * en cours de partie (barrages, voitures abandonnées) restent à tester.
  */
-import type { CellRect, Junction, MapDef, Vec2 } from '../types';
-import { buildWalkGraph } from '../world/roads';
+import { cellAt, cellIndex, groundAt, inMap, onPlacement } from '../query';
+import { CELL_KINDS, GROUND_KINDS, type CellRect, type Crosswalk, type Junction, type MapDef, type Vec2 } from '../types';
 
 export interface Crossing {
   /** null : passage sans feu. */
   junction: Junction | null;
-  /** Axe des voitures que l'on coupe. */
-  axis: 'x' | 'z';
+  /** Tour de feu des voitures que l'on coupe. */
+  phase: number;
   lanes: { lane: number; at: number }[];
 }
 export interface Edge { a: number; b: number; pts: Vec2[]; length: number; crossing: Crossing | null }
@@ -31,9 +31,16 @@ export interface Net {
   /** L'inverse : lieu de ce nœud, ou -1. */
   nodeSpot: Int32Array;
   samples: Sample[];
+  /** Rangs de `samples`, `nodes` et `map.walkSpots`, par carré de `BLOCK` mètres. */
+  blocks: Record<'samples' | 'nodes' | 'spots', Map<number, number[]>>;
   routes: Map<number, Route>;
 }
 
+/** Trajets gardés en mémoire, et ceux qu'on prépare d'avance. */
+const MAX_ROUTES = 420;
+export const WARM_ROUTES = 300;
+/** Nœuds d'un réseau qui mérite des passants. */
+const LARGE = 14;
 /** Réglages du tracé, en mètres. */
 const BODY = 0.22, PLACE_STEP = 5, MAX_STEP = 14, SNAP = 3, SPOT_REACH = 26, SAMPLE_STEP = 3, CROSSING_COST = 8;
 
@@ -44,8 +51,24 @@ export function netOf(map: MapDef): Net {
 }
 
 export function isPath(net: Net, x: number, z: number): boolean {
-  const cx = Math.floor(x), cz = Math.floor(z);
-  return cx >= 0 && cz >= 0 && cx < net.map.width && cz < net.map.depth && net.ok[cz * net.map.width + cx] === 1;
+  return inMap(net.map, x, z) && net.ok[cellIndex(net.map, Math.floor(x), Math.floor(z))] === 1;
+}
+/** Côté d'un carré, en mètres. */
+const BLOCK = 32;
+const blockKey = (net: Pick<Net, 'map'>, x: number, z: number) => Math.floor((z - net.map.z0) / BLOCK) * 1000 + Math.floor((x - net.map.x0) / BLOCK);
+/** Rangs de ce qui est à moins de `reach` mètres environ : le hasard ne cherche que là, pas dans toute la ville. */
+export function nearIn(net: Net, what: keyof Net['blocks'], p: Vec2, reach: number): number[] {
+  const out: number[] = [], blocks = net.blocks[what], { x0, z0 } = net.map;
+  for (let j = Math.floor((p.z - reach - z0) / BLOCK); j <= (p.z + reach - z0) / BLOCK; j++) {
+    for (let i = Math.floor((p.x - reach - x0) / BLOCK); i <= (p.x + reach - x0) / BLOCK; i++) out.push(...blocks.get(j * 1000 + i) ?? []);
+  }
+  return out;
+}
+function block(net: Net, what: keyof Net['blocks'], points: readonly Vec2[]): void {
+  points.forEach((p, i) => {
+    const key = blockKey(net, p.x, p.z), list = net.blocks[what].get(key);
+    if (list) list.push(i); else net.blocks[what].set(key, [i]);
+  });
 }
 /** Un corps passe tout droit de `a` à `b`. */
 export function isClear(net: Net, a: Vec2, b: Vec2): boolean {
@@ -83,12 +106,15 @@ export function routeTo(net: Net, target: number): Route {
     }
   }
   const route = { edge, left };
+  // Le plus ancien laisse sa place : dans une grande ville, on ne garde pas tous les trajets.
+  if (net.routes.size >= MAX_ROUTES) net.routes.delete(net.routes.keys().next().value!);
   net.routes.set(target, route);
   return route;
 }
 
 /** Prépare un trajet de plus. À appeler en planque : la première minute dehors n'a alors rien à calculer. */
 export function warm(net: Net): void {
+  if (net.routes.size >= WARM_ROUTES) return;
   for (const node of net.spotNode) {
     if (node < 0 || net.routes.has(node)) continue;
     routeTo(net, node);
@@ -146,32 +172,40 @@ const inside = (r: CellRect, x: number, z: number) => x > r.cx && z > r.cz && x 
 const lengthOf = (pts: readonly Vec2[]) => pts.reduce((sum, p, i) => (i ? sum + Math.hypot(p.x - pts[i - 1].x, p.z - pts[i - 1].z) : 0), 0);
 
 function build(map: MapDef): Net {
-  const { width: w, depth: d } = map;
   // Passages : ceux des voies, puis ceux des rues fermées aux voitures, connus par leur seule dalle.
-  const crossings: { rect: CellRect; crossing: Crossing; used: boolean }[] = [];
-  const addCrossing = (rect: CellRect, lanes: Crossing['lanes']) => {
-    if (crossings.some((c) => c.rect.cx === rect.cx && c.rect.cz === rect.cz)) return;
-    const junction = map.roads.junctions.find((j) => inside(j.rect, rect.cx + rect.w / 2, rect.cz + rect.d / 2)) ?? null;
+  /** `turned` : passage de biais. Il est déjà dans les lignes des trottoirs (`WalkGraph.links[].passage`), rien à chercher. */
+  const crossings: { rect: CellRect; crossing: Crossing; used: boolean; turned: Crosswalk | null; axis: 'x' | 'z' }[] = [];
+  const known = new Set<string>();
+  const addCrossing = (rect: CellRect, lanes: Crossing['lanes'], from: Crosswalk | null) => {
+    const key = `${rect.cx},${rect.cz}`;
+    if (known.has(key)) return;
+    known.add(key);
+    const junction = map.roads.junctions.find((j) => inside(j.rect, rect.cx + rect.w / 2, rect.cz + rect.d / 2)) ?? null, axis = rect.w > rect.d ? 'z' as const : 'x' as const;
     crossings.push({
-      rect, used: false,
-      crossing: { junction: junction?.control === 'feux' && lanes.length ? junction : null, axis: rect.w > rect.d ? 'z' : 'x', lanes },
+      rect, used: from?.angle !== undefined, turned: from?.angle === undefined ? null : from, axis,
+      crossing: { junction: junction?.control === 'feux' && lanes.length ? junction : null, phase: from?.phase ?? (axis === 'z' ? 1 : 0), lanes },
     });
   };
-  for (const c of map.roads.crosswalks) addCrossing(c.rect, c.lanes);
-  for (const t of map.tiles) if (t.asset === 'route_passage' || t.asset === 'avenue_passage') addCrossing(t.rect, []);
+  for (const c of map.roads.crosswalks) addCrossing(c.rect, c.lanes, c);
+  for (const t of map.tiles) if (t.asset === 'route_passage' || t.asset === 'avenue_passage') addCrossing(t.rect, [], null);
 
-  const ok = new Uint8Array(w * d);
-  for (let i = 0; i < ok.length; i++) {
-    const ground = map.ground[i];
-    ok[i] = map.cells[i] === 'libre' && ground !== 'route' && ground !== 'interieur' && ground !== 'eau' ? 1 : 0;
-  }
-  for (const { rect: r } of crossings) {
-    for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) if (map.cells[z * w + x] === 'libre') ok[z * w + x] = 1;
+  const ok = new Uint8Array(map.width * map.depth);
+  const free = CELL_KINDS.indexOf('libre'), walkable = Uint8Array.from(GROUND_KINDS, (g) => (g !== 'route' && g !== 'interieur' && g !== 'eau' ? 1 : 0));
+  for (let i = 0; i < ok.length; i++) ok[i] = map.cells[i] === free ? walkable[map.ground[i]] : 0;
+  for (const { rect: r, turned } of crossings) {
+    if (turned) {
+      const reach = Math.hypot(r.w, r.d) / 2 + 1, x = r.cx + r.w / 2, z = r.cz + r.d / 2, body = { rect: r, rot: 0 as const, angle: turned.angle };
+      for (let j = Math.floor(z - reach); j <= z + reach; j++) for (let i = Math.floor(x - reach); i <= x + reach; i++) {
+        if (inMap(map, i, j) && onPlacement(body, { x: i + 0.5, z: j + 0.5 }, 0.5) && cellAt(map, i, j) === 'libre') ok[cellIndex(map, i, j)] = 1;
+      }
+      continue;
+    }
+    for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) if (cellAt(map, x, z) === 'libre') ok[cellIndex(map, x, z)] = 1;
   }
 
   const net: Net = {
     map, ok, nodes: [], out: [], edges: [], spotNode: new Int32Array(map.walkSpots.length).fill(-1),
-    nodeSpot: new Int32Array(0), samples: [], routes: new Map(),
+    nodeSpot: new Int32Array(0), samples: [], routes: new Map(), blocks: { samples: new Map(), nodes: new Map(), spots: new Map() },
   };
   const byKey = new Map<string, number>();
   const node = (p: Vec2): number => {
@@ -196,16 +230,20 @@ function build(map: MapDef): Net {
   };
 
   // Trottoirs : chaque tronçon reçoit les points où l'on tourne vers un lieu, puis il est découpé.
-  const graph = buildWalkGraph();
-  const walks: { a: Vec2; b: Vec2; stops: number[] }[] = [];
+  const graph = map.walk;
+  const walks: { a: Vec2; b: Vec2; stops: number[]; passage: Crossing | null }[] = [];
+  const turned = new Map(crossings.filter((c) => c.turned).map((c) => [c.turned!, c.crossing]));
   graph.links.forEach((links, from) => {
-    for (const { to } of links) if (to > from) walks.push({ a: graph.nodes[from], b: graph.nodes[to], stops: [] });
+    for (const { to, passage } of links) if (to > from) {
+      walks.push({ a: graph.nodes[from], b: graph.nodes[to], stops: [], passage: passage === undefined ? null : turned.get(map.roads.crosswalks[passage]) ?? null });
+    }
   });
   /** Point du trottoir le plus proche, noté comme arrêt. */
   const join = (p: Vec2, reach: number): Vec2 | null => {
     let best: { walk: (typeof walks)[number]; t: number; at: Vec2 } | null = null;
     let gap = reach;
     for (const walk of walks) {
+      if (walk.passage) continue;
       const dx = walk.b.x - walk.a.x, dz = walk.b.z - walk.a.z, len2 = dx * dx + dz * dz;
       const t = Math.min(1, Math.max(0, ((p.x - walk.a.x) * dx + (p.z - walk.a.z) * dz) / len2));
       const at = { x: walk.a.x + dx * t, z: walk.a.z + dz * t };
@@ -223,9 +261,10 @@ function build(map: MapDef): Net {
   // La place : une trame de points dégagés.
   const square: number[] = [];
   const grid = new Map<string, number>();
-  for (let z = 2; z < d; z += PLACE_STEP) {
-    for (let x = 2; x < w; x += PLACE_STEP) {
-      if (map.ground[z * w + x] !== 'place') continue;
+  const first = (from: number) => from + ((((2 - from) % PLACE_STEP) + PLACE_STEP) % PLACE_STEP);
+  for (let z = first(map.z0); z < map.z0 + map.depth; z += PLACE_STEP) {
+    for (let x = first(map.x0); x < map.x0 + map.width; x += PLACE_STEP) {
+      if (groundAt(map, x, z) !== 'place') continue;
       const p = { x: x + 0.5, z: z + 0.5 };
       if (!isClear(net, { x: x - 0.4, z: z + 0.5 }, { x: x + 1.4, z: z + 0.5 })) continue;
       const id = node(p);
@@ -249,7 +288,7 @@ function build(map: MapDef): Net {
     const id = node(access);
     if (net.nodes[id].x !== access.x || net.nodes[id].z !== access.z) return; // deux lieux au même endroit
     net.spotNode[i] = id;
-    if (map.ground[Math.floor(access.z) * w + Math.floor(access.x)] === 'place') {
+    if (groundAt(map, access.x, access.z) === 'place') {
       const near = [...square].sort((a, b) => gapOf(net.nodes[a], access) - gapOf(net.nodes[b], access)).slice(0, 3);
       if (near.filter((n) => link(n, id, null)).length) return;
     }
@@ -261,14 +300,16 @@ function build(map: MapDef): Net {
     const length = Math.hypot(walk.b.x - walk.a.x, walk.b.z - walk.a.z);
     const dir = { x: (walk.b.x - walk.a.x) / length, z: (walk.b.z - walk.a.z) / length };
     const cuts: { from: number; to: number; crossing: Crossing }[] = [];
+    if (walk.passage) cuts.push({ from: 0, to: length, crossing: walk.passage });
     for (const c of crossings) {
+      if (c.turned) continue;
       const r = c.rect;
       const mid = { x: r.cx + r.w / 2, z: r.cz + r.d / 2 };
       const t = (mid.x - walk.a.x) * dir.x + (mid.z - walk.a.z) * dir.z;
       const off = Math.abs((mid.x - walk.a.x) * dir.z - (mid.z - walk.a.z) * dir.x);
       const half = (Math.abs(dir.x) > 0.5 ? r.w : r.d) / 2;
       // Coupé dans sa longueur, d'un trottoir à l'autre.
-      if (off > 1 || (c.crossing.axis === 'z') !== Math.abs(dir.x) > 0.5 || t < 0 || t > length) continue;
+      if (off > 1 || (c.axis === 'z') !== Math.abs(dir.x) > 0.5 || t < 0 || t > length) continue;
       cuts.push({ from: t - half - 0.5, to: t + half + 0.5, crossing: c.crossing });
       c.used = true;
     }
@@ -278,7 +319,7 @@ function build(map: MapDef): Net {
   for (const c of crossings) {
     if (c.used) continue;
     const r = c.rect, mid = { x: r.cx + r.w / 2, z: r.cz + r.d / 2 };
-    const ends = c.crossing.axis === 'x'
+    const ends = c.axis === 'x'
       ? [{ x: mid.x, z: r.cz - 0.5 }, { x: mid.x, z: r.cz + r.d + 0.5 }] : [{ x: r.cx - 0.5, z: mid.z }, { x: r.cx + r.w + 0.5, z: mid.z }];
     if (!ends.every((p) => isPath(net, p.x, p.z))) continue;
     const [a, b] = ends.map(node);
@@ -319,7 +360,7 @@ function build(map: MapDef): Net {
     if (p && typeof to === 'number') link(nearestNode(net, p, node), to, crossing);
   }
 
-  keepLargest(net);
+  keepLarge(net);
   net.nodeSpot = new Int32Array(net.nodes.length).fill(-1);
   net.spotNode.forEach((id, i) => { if (id >= 0) net.nodeSpot[id] = i; });
   net.edges.forEach((e, edge) => {
@@ -333,6 +374,9 @@ function build(map: MapDef): Net {
       }
     }
   });
+  block(net, 'samples', net.samples.map((s) => s.pos));
+  block(net, 'nodes', net.nodes);
+  block(net, 'spots', map.walkSpots.map((s) => s.pos));
   return net;
 }
 
@@ -373,13 +417,13 @@ function accessOf(net: Net, pos: Vec2, heading: number, seat: boolean): Vec2 | n
 /** Ligne brisée libre de `a` à `b`, ou null si le détour est trop long. Recherche dans une petite fenêtre. */
 function trace(net: Net, a: Vec2, b: Vec2, crossing: boolean): Vec2[] | null {
   if (isClear(net, a, b) && (crossing || !touchesRoad(net, a, b))) return [{ ...a }, { ...b }];
-  const { width, depth } = net.map;
+  const { map } = net;
   const margin = 5;
-  const x0 = Math.max(0, Math.floor(Math.min(a.x, b.x)) - margin), z0 = Math.max(0, Math.floor(Math.min(a.z, b.z)) - margin);
-  const x1 = Math.min(width - 1, Math.floor(Math.max(a.x, b.x)) + margin), z1 = Math.min(depth - 1, Math.floor(Math.max(a.z, b.z)) + margin);
+  const x0 = Math.max(map.x0, Math.floor(Math.min(a.x, b.x)) - margin), z0 = Math.max(map.z0, Math.floor(Math.min(a.z, b.z)) - margin);
+  const x1 = Math.min(map.x0 + map.width - 1, Math.floor(Math.max(a.x, b.x)) + margin), z1 = Math.min(map.z0 + map.depth - 1, Math.floor(Math.max(a.z, b.z)) + margin);
   const w = x1 - x0 + 1, size = w * (z1 - z0 + 1);
   const cell = (p: Vec2) => (Math.floor(p.z) - z0) * w + Math.floor(p.x) - x0;
-  const free = (x: number, z: number) => x >= x0 && z >= z0 && x <= x1 && z <= z1 && net.ok[z * width + x] === 1;
+  const free = (x: number, z: number) => x >= x0 && z >= z0 && x <= x1 && z <= z1 && net.ok[cellIndex(map, x, z)] === 1;
   const cost = new Float64Array(size).fill(Infinity), parent = new Int32Array(size).fill(-1);
   const start = cell(a), goal = cell(b);
   const heap = new Heap();
@@ -392,7 +436,7 @@ function trace(net: Net, a: Vec2, b: Vec2, crossing: boolean): Vec2[] | null {
     for (let k = 0; k < 8; k++) {
       const dx = [1, -1, 0, 0, 1, 1, -1, -1][k], dz = [0, 0, 1, -1, 1, -1, 1, -1][k];
       if (!free(x + dx, z + dz) || (dx && dz && (!free(x + dx, z) || !free(x, z + dz)))) continue;
-      const road = !crossing && net.map.ground[(z + dz) * width + x + dx] === 'route';
+      const road = !crossing && groundAt(map, x + dx, z + dz) === 'route';
       const next = cost[i] + (dx && dz ? Math.SQRT2 : 1) * (road ? 6 : 1);
       const j = (z + dz - z0) * w + x + dx - x0;
       if (next >= cost[j] - 1e-9) continue;
@@ -420,15 +464,18 @@ function touchesRoad(net: Net, a: Vec2, b: Vec2): boolean {
   const steps = Math.max(1, Math.ceil(gapOf(a, b) / 0.4));
   for (let k = 0; k <= steps; k++) {
     const x = Math.floor(a.x + ((b.x - a.x) * k) / steps), z = Math.floor(a.z + ((b.z - a.z) * k) / steps);
-    if (net.map.ground[z * net.map.width + x] === 'route') return true;
+    if (groundAt(net.map, x, z) === 'route') return true;
   }
   return false;
 }
 
 /** On ne garde que ce qui communique : aucun passant enfermé dans une cour. */
-function keepLargest(net: Net): void {
-  const group = new Int32Array(net.nodes.length).fill(-1);
-  let best = -1, most = 0;
+/**
+ * Un bout de trottoir relié à rien ne sert pas. Mais deux quartiers séparés par une route sans trottoir sont deux réseaux : chacun garde
+ * ses passants, qui n'en sortent pas à pied.
+ */
+function keepLarge(net: Net): void {
+  const group = new Int32Array(net.nodes.length).fill(-1), large = new Set<number>();
   for (let i = 0, n = 0; i < net.nodes.length; i++) {
     if (group[i] >= 0) continue;
     const queue = [i];
@@ -439,9 +486,9 @@ function keepLargest(net: Net): void {
         if (group[other] < 0) { group[other] = n; queue.push(other); }
       }
     }
-    if (queue.length > most) { most = queue.length; best = n; }
+    if (queue.length >= LARGE) large.add(n);
     n++;
   }
-  net.nodes.forEach((_, i) => { if (group[i] !== best) net.out[i] = []; });
-  net.spotNode.forEach((id, i) => { if (id >= 0 && group[id] !== best) net.spotNode[i] = -1; });
+  net.nodes.forEach((_, i) => { if (!large.has(group[i])) net.out[i] = []; });
+  net.spotNode.forEach((id, i) => { if (id >= 0 && !large.has(group[id])) net.spotNode[i] = -1; });
 }

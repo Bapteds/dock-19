@@ -16,7 +16,7 @@ import { applyActionCommand, checkActionCommand } from './actions';
 import { applySortieCommand, checkSortieCommand } from './sortie';
 
 // Requêtes de géométrie. Toutes tiennent compte de `mission.props` et `mission.containers`.
-export { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight, stopsShot } from './geometry';
+export { coverAgainst, coverAt, findCover, findPath, footing, gridCell, isWalkable, neighbours, lineOfSight, stopsShot } from './geometry';
 /**
  * Pour les autres modules de `src/core`. `addHeat` : seule façon de changer la jauge. `spawnEnemy` : crée une unité hors
  * équipe et l'ajoute à la mission. `roomFor` : places libres sous le plafond de 30 unités debout.
@@ -29,11 +29,11 @@ export { backupCount, crowdMen, streetDifficulty, streetFoes, type Foes } from '
 export { isGuest, roomFor, spawnEnemy } from './spawn';
 export { endOuting, objectiveText } from './missions';
 /** Ville ouverte. `placesOf` : lieux où agir, pour l'interface. `checkOnSite` : un business se gère-t-il d'ici ? Pour `sim`. */
-export { checkOnSite, placesOf } from './sortie';
+export { checkOnSite, newFronts, placesOf } from './sortie';
 /** V3. Sortie du personnage, pour `player`. */
 export { checkOuting, startOuting } from './sortie';
 /** V3. Cambriolages et intérieurs. `interiorOf` et `needleAt` : aussi pour le rendu, `npc` et l'interface. */
-export { applyHomeCommand, checkHomeCommand, homeById, homeFacts, homeInteractions, interiorOf, needleAt, newHomes, type HomeFacts } from './home';
+export { applyHomeCommand, checkHomeCommand, floorInteractions, homeById, homeFacts, homeInteractions, interiorOf, needleAt, newHomes, type HomeFacts } from './home';
 /** V3. Missions à distance, pour `combat/remote` et l'interface : lieu, nom, places de départ en temps réel. */
 export { isTargeted, remotePlace, remoteSpots, type RemotePlace } from './remote';
 /** V3. Racket suivi. `fairDues` : la somme juste, pour l'interface aussi. */
@@ -58,6 +58,11 @@ export { walkAccess, walkLinks } from './foot';
  * Forme des rues, pour le rendu : largeurs, voies, terre-plein, voie du milieu, et chaque coin de trottoir avec son rayon. Voir
  * docs/grande-carte/RUES-V1.md. Tirée de `plan.ts`, la même pour toute la partie.
  */
+/** Bord d'un croisement en ligne, reculé de `a` mètres au départ et `b` à l'arrivée : le trottoir de son coin. */
+export { behind } from './lines/knots';
+/** Voies proches d'un point : ne jamais parcourir `map.roads.lanes` en entier pendant le jeu. */
+export { lanesAround, nearestLane, onLane, startsNear, stepsOn, type OnLane } from './lines/near';
+export { beside, lineOf, nearest, pointOn, type Line } from './lines/curve';
 export { ROAD_CORNERS, ROAD_SHAPES, WIDE_TURNS, type Corner as RoadCorner, type RoadShape } from './roads';
 
 /** Ancienne sauvegarde sur une nouvelle carte : appelé par `createSim`. */
@@ -67,14 +72,21 @@ export function getMap(): MapDef {
   return CITY;
 }
 
+/** Rues, coups, commerces et quartiers au premier jour. Une partie d'avant y prend ceux que la ville a gagnés depuis. */
+export function newPlaces(): Pick<GameState, 'streets' | 'sites' | 'shops' | 'districts'> {
+  const each = <T>(ids: readonly string[], value: (id: string) => T): Record<string, T> => Object.fromEntries(ids.map((id) => [id, value(id)]));
+  return {
+    streets: each(STREET_IDS, (id) => ({ owner: 'gang' as const, gang: DISTRICT_PLAN[STREETS[id].district].gang!, heldSince: null, attack: null, cratesReadyAt: 0 })),
+    sites: each(SITE_IDS, () => ({ availableAt: 0, done: 0 })),
+    shops: each(SHOP_IDS, () => ({ status: 'libre' as const, deal: null, until: 0, callUntil: null, nextCallAt: 0, wealth: 100, nextDueAt: 0 })),
+    districts: each(DISTRICT_IDS, () => ({ reputation: 0, controlled: false, bossBeaten: false })),
+  };
+}
 /** Remplit les champs de `world` dans un état neuf (jauge, rues, braquage). */
 export function initWorld(ctx: SimContext): void {
   const { state } = ctx;
-  for (const id of STREET_IDS) state.streets[id] = { owner: 'gang', gang: DISTRICT_PLAN[STREETS[id].district].gang, heldSince: null, attack: null, cratesReadyAt: 0 };
+  Object.assign(state, newPlaces());
   state.heist = { availableAt: 0, done: 0 };
-  for (const id of SITE_IDS) state.sites[id] = { availableAt: 0, done: 0 };
-  for (const id of SHOP_IDS) state.shops[id] = { status: 'libre', deal: null, until: 0, callUntil: null, nextCallAt: 0, wealth: 100, nextDueAt: 0 };
-  for (const id of DISTRICT_IDS) state.districts[id] = { reputation: 0, controlled: false, bossBeaten: false };
   state.jobs = { armoredAt: 0, deliveryAt: 0 };
   state.police = { heat: 0, level: 0, unseenFor: 0, bribesPaid: 0 };
 }
@@ -151,3 +163,4 @@ export function checkWorldCommand(state: GameState, command: WorldCommand): Reje
 export function bribeCost(state: GameState): number {
   return Math.round(POLICE.bribe.costBase + POLICE.bribe.costPerHeat * state.police.heat);
 }
+export { floorName, floorOf, ontoMap, ontoPlan, sheetLayout, sheetOf, towerById } from './sheet';

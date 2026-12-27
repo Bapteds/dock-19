@@ -389,3 +389,15 @@ Baptiste a demandé d'aller jusqu'au bout des réparations, de la grande ville e
 - **Sol mouillé de jour** : plus aucun reflet de bâtiment ni de voiture. Les reflets restent la nuit.
 - **Toits** : beiges quand ils sont abaissés, bleu nuit sinon. Les deux teintes se côtoient ; à unifier avec les nouveaux modèles de toits (vague 4).
 - **Restes** : attentes de plus de 40 s aux croisements un peu plus fréquentes qu'avant (105 contre 89).
+
+### Grande ville, vague 2 : fondations
+- **Étages tournés avec l'immeuble** : une première version les gardait droits, pour ne pas tourner les personnages ni la souris. Refusé : porte du mauvais côté, étage qui débordait. Maintenant les gens gardent leur vraie place sur la carte ; seuls la petite grille de l'étage et son dessin sont dans le repère de l'immeuble (`ontoMap`, `ontoPlan`).
+- **Autour de l'étage visité** : ce qui le cache s'abaisse, comme devant une voiture. Un logement fermé montre son plafond et une porte fermée avec un paillasson.
+- **Appartements** : un seul ouvert par palier dans l'immeuble d'essai. On s'y promène, on ne le cambriole pas encore : c'est la vague 5.
+- **L'équipe monte ensemble** : les hommes à moins de 9 m, sans ordre en cours, changent d'étage avec le joueur, sans temps de trajet.
+- **Personne à pied sur les ponts** : ni trottoir ni passant. Le joueur peut y aller.
+- **Chemins de terre** : aucune circulation. On y roule librement.
+- **Autoroute d'essai** : 2 × 2 voies, sans voie d'insertion ni dépassement. La Rocade en 2 × 3 s'écrit avec `lanes: [3, 3]`.
+- **Panneaux de la Rocade, tunnels, péages, côte** : laissés à la vague 3.
+- **Sauvegarde** : la partie reste là où elle était (`localStorage`), car l'écriture y est finie quand la page se ferme. Ses copies de sécurité vont dans IndexedDB, et la partie elle-même si la place manque. La partie d'avant la mise à jour est gardée telle quelle à côté.
+- **Quartier d'essai** : il reste dans le jeu jusqu'à la vague 3, qui le remplace par les vrais quartiers. Ses identifiants commencent par `essai_`.

@@ -15,11 +15,12 @@ import { plateOf } from '../core/query';
 import { createRng, seedRng } from '../core/rng';
 import { newTraffic } from '../core/traffic';
 import {
-  BUSINESS_IDS, DISTRICT_IDS, MILESTONE_IDS, ROOM_IDS, SAVE_VERSION, SHOP_IDS, SITE_IDS, STAT_IDS, STREET_IDS,
+  BUSINESS_IDS, MILESTONE_IDS, ORIGIN, ROOM_IDS, SAVE_VERSION, SHOP_IDS, SITE_IDS, STAT_IDS,
   type GameState, type GangId, type Item,
 } from '../core/types';
-import { getMap, homeById, newHomes } from '../core/world';
-import { AI, DISTRICTS, STREETS } from '../data';
+import { getMap, homeById, newFronts, newHomes, newPlaces } from '../core/world';
+import { AI, MILESTONES, OPEN_STREETS, STREETS } from '../data';
+import { fromCompact, toCompact } from './compact';
 import type { SaveFile } from './index';
 
 /**
@@ -45,8 +46,8 @@ const MIGRATIONS: Record<number, (state: any) => any> = {
     const none = () => ({ money: 0, materials: 0, influence: 0, parts: 0 });
     fill(state.rooms, ROOM_IDS, () => ({ level: 0 }));
     fill(state.businesses, BUSINESS_IDS, () => ({ level: 0, streetId: null, stored: none() }));
-    fill(state.streets, STREET_IDS, () => ({ owner: 'gang', heldSince: null, attack: null, cratesReadyAt: 0 }));
-    for (const id of STREET_IDS) state.streets[id].gang ??= GANG_OF[STREETS[id].district];
+    fill(state.streets, ORIGIN.streets, () => ({ owner: 'gang', heldSince: null, attack: null, cratesReadyAt: 0 }));
+    for (const id of ORIGIN.streets) state.streets[id].gang ??= GANG_OF[STREETS[id].district];
     fill(state.milestones, MILESTONE_IDS, () => ({ status: 'en_cours' }));
     fill(state.stats, STAT_IDS, () => 0);
     for (const id of ['quai_brumes', 'boulevard_lumiere', 'racket']) if (!state.unlocks.includes(id)) state.unlocks.push(id);
@@ -58,7 +59,7 @@ const MIGRATIONS: Record<number, (state: any) => any> = {
     // Le chef de la Banlieue vit rue de la Gare : la tenir, c'est l'avoir battu.
     const king = state.streets.rue_gare.owner === 'joueur';
     state.districts ??= {};
-    fill(state.districts, DISTRICT_IDS, (id) => ({ reputation: 0, controlled: king && id === 'banlieue', bossBeaten: king && id === 'banlieue' }));
+    fill(state.districts, ORIGIN.districts, (id) => ({ reputation: 0, controlled: king && id === 'banlieue', bossBeaten: king && id === 'banlieue' }));
     state.garage ??= [];
     state.traffic ??= newTraffic();
     state.crowd ??= newCrowd();
@@ -71,7 +72,7 @@ const MIGRATIONS: Record<number, (state: any) => any> = {
         unit.gang ??= unit.faction === 'gang' ? 'frappes' : null;
       }
       if (mission.sortie) {
-        fill(mission.sortie.fronts, STREET_IDS, () => (
+        fill(mission.sortie.fronts, ORIGIN.streets, () => (
           { gangMorale: AI.gangMoraleStart, reinforcements: { left: 0, nextAt: null }, deployed: false, refillAt: null }));
         mission.sortie.shopId ??= null;
         mission.sortie.vehicleId ??= null;
@@ -147,8 +148,21 @@ const MIGRATIONS: Record<number, (state: any) => any> = {
     }
     return state;
   },
+  // v7, la grande ville. La vieille ville garde ses coordonnées : rien à déplacer. « Tout est connu » ne valait que pour elle : écrit lieu par
+  // lieu, il ne dévoile pas les nouveaux quartiers.
+  6: (state) => {
+    const { nav } = state, map = getMap(), old = new Set(map.buildings.filter((b) => b.origin).map((b) => b.id));
+    if (nav?.allKnown) {
+      nav.allKnown = false;
+      nav.districts = [...new Set([...nav.districts, ...ORIGIN.districts])];
+      nav.places = [...new Set([...nav.places, ...map.entrances.map((e) => e.buildingId).filter((id) => old.has(id)), ...map.civics.filter((c) => c.buildingId === null).map((c) => c.id)])];
+    }
+    // Droit acquis : la ville entière tenue avant qu'elle grandisse vaut toujours pour le prestige.
+    if (state.legacy?.memo && ORIGIN.districts.every((id) => state.districts?.[id]?.controlled)) state.legacy.memo.villeTenue = true;
+    return state;
+  },
 };
-const GANG_OF: Record<keyof typeof DISTRICTS, GangId> = { banlieue: 'frappes', port: 'dockers', centre: 'famille' };
+const GANG_OF: Record<string, GangId> = { banlieue: 'frappes', port: 'dockers', centre: 'famille' };
 
 /** Partout où un objet peut attendre : stock, recrues, butin, corps, bilan. Le tirage dépend de l'objet : recharger redonne le même. */
 function fixItems(value: unknown, seed: number): void {
@@ -171,6 +185,18 @@ function complete(state: GameState): void {
   const fill = <T>(target: Record<string, T>, blank: Record<string, T>) => {
     for (const id of Object.keys(blank)) target[id] ??= blank[id];
   };
+  // Rues, quartiers, commerces, receleurs : ce que la carte a de plus depuis la dernière fois, et rien de ce qu'elle n'a plus.
+  const places = newPlaces();
+  for (const key of ['streets', 'districts', 'shops', 'sites'] as const) for (const id of Object.keys(state[key])) if (!(id in places[key])) delete state[key][id];
+  const opened = [...OPEN_STREETS, ...MILESTONE_IDS.flatMap((id) => (state.milestones[id]?.status === 'recu' ? MILESTONES[id].unlocks.filter((u) => u in places.streets) : []))];
+  for (const id of opened) if (!state.unlocks.includes(id)) state.unlocks.push(id);
+  state.nav.districts = state.nav.districts.filter((id) => id in places.districts);
+  fill(state.streets, places.streets);
+  fill(state.districts, places.districts);
+  fill(state.shops, places.shops);
+  fill(state.sites, places.sites);
+  if (state.mission?.sortie) fill(state.mission.sortie.fronts, newFronts());
+  fill(state.finance.fences, newFinance().fences);
   fill(state.homes.list, newHomes(map).list);
   fill(state.estate.list, newEstate(map).list);
   for (const id of MILESTONE_IDS) state.milestones[id] ??= { status: 'en_cours' };
@@ -217,6 +243,9 @@ export function toSaved(state: GameState): GameState {
   };
 }
 
+/** Une partie prête à être rangée : version, date et état en abrégé. */
+export const encode = (state: GameState): string => JSON.stringify({ version: SAVE_VERSION, savedAt: Date.now(), state: toCompact(toSaved(state)) });
+
 /** Sauvegarde écrite par une version plus récente du jeu : intacte, mais pas lisible ici. */
 export class NewerVersionError extends Error {}
 
@@ -228,7 +257,7 @@ export function decode(raw: string): { file: SaveFile; migratedFrom: number | nu
   if (from > SAVE_VERSION) {
     throw new NewerVersionError('Sauvegarde créée par une version plus récente du jeu : rechargez la page');
   }
-  let state = file.state;
+  let state = fromCompact(file.state);
   for (let v = from; v < SAVE_VERSION; v++) {
     const migrate = MIGRATIONS[v];
     if (!migrate) throw new Error(`Migration absente depuis la version ${v}`);

@@ -6,15 +6,17 @@
  * quelle hauteur ce volume est coupé (`uLow`). Le couloir dégagé suit les voies de la carte, quelle que soit leur direction.
  */
 import {
-  BufferAttribute, BufferGeometry, DataTexture, DoubleSide, DynamicDrawUsage, FloatType, Group, Mesh, MeshDepthMaterial, MeshLambertMaterial, NearestFilter, RedFormat, RGBAFormat, UnsignedByteType, type Material,
+  BufferAttribute, BufferGeometry, DataTexture, DoubleSide, FloatType, Group, MeshLambertMaterial, NearestFilter, RedFormat, RGBAFormat, UnsignedByteType, type Material, type Mesh, type MeshDepthMaterial,
 } from 'three';
-import type { AssetId, MapDef, QuarterTurn, Vec2 } from '../core/types';
-import { rectCenter } from '../core/query';
+import type { AssetId, CellRect, MapDef, Vec2 } from '../core/types';
+import { groundAt, rectCenter, turnOf } from '../core/query';
 import { ASSETS } from '../data';
 import type { Library, Part } from './assets';
+import { ChunkMesh } from './chunks';
 import type { City } from './city';
 import { roofOf, type Roof } from './roof';
-import { LOW_GLSL, LOW_RES, MARGIN, patchMaterial, REFLECT_LAYER, U } from './shared';
+import { sendRows, Torus, torusTexture, type Sector } from './sectors';
+import { LOW_GLSL, LOW_RES, patchMaterial, REFLECT_LAYER, U } from './shared';
 import { planAt } from './skyline';
 
 /** Hauteur gardée : un rez-de-chaussée. */
@@ -45,12 +47,13 @@ const FRESH = 90;
 const DESCENT = 0.6;
 /** Demi-épaisseur du filet clair au bord d'une coupe, en mètres. */
 const EDGE = 0.1;
-const OPEN = 99, NAME = 1024;
+const OPEN = 99, NAME = 4096;
 /** Hauts et fins : ils ne cachent rien, et leur lampe doit rester au bout de leur mât. */
 const THIN = new Set<AssetId>(['lampadaire', 'projecteur', 'feu_tricolore']);
 
 interface Shape { x: number; z: number; w: number; d: number; top: Float32Array; high: number }
-interface Volume { x: number; z: number; rot: QuarterTurn; shape: Shape; keep: number; from: number; tree: boolean; until: number; t: number; near: number; s: number; asset: AssetId }
+/** `cos`, `sin` : son orientation. `home` : son morceau de carte, -1 s'il ne part pas avec lui. */
+interface Volume { x: number; z: number; cos: number; sin: number; home: number; cap: number; shape: Shape; keep: number; from: number; tree: boolean; until: number; t: number; near: number; s: number; asset: AssetId }
 
 /** Hauteur du modèle vu de dessus, dans son repère, débords compris. */
 function shapeOf(parts: readonly Part[]): Shape {
@@ -78,32 +81,34 @@ function shapeOf(parts: readonly Part[]): Shape {
 const NONE: readonly number[] = [];
 /** Numéro écrit dans `uLow` pour un arbre : 1000, plus la part effacée. Lu dans CUT_GLSL. */
 const LEAVES = 1000;
-const COS = [1, 0, -1, 0], SIN = [0, 1, 0, -1];
+const FLAT: Shape = { x: 0, z: 0, w: 0, d: 0, top: new Float32Array(1), high: 0 };
+const nothing = (): Volume => ({ x: 0, z: 0, cos: 1, sin: 0, home: -1, cap: 0, shape: FLAT, keep: OPEN, from: 0, tree: false, until: 0, t: 0, near: 0, s: 0, asset: 'arbre' });
+
+const laneKey = (i: number, j: number): number => (j + 2048) * 4096 + i + 2048;
 
 export interface Driver { x: number; z: number; heading: number; vx: number; vz: number; spin: number }
 
 export class Lowering {
   readonly group = new Group();
-  private volumes: Volume[] = [];
+  /** Le premier ne sert pas : 0 veut dire « rien ». Une place rendue ressert. */
+  private volumes: Volume[] = [nothing()];
+  private spare: number[] = [];
   private shapes = new Map<AssetId, Shape>();
   private roofs = new Map<AssetId, Roof>();
   /** Volume de chaque point du sol : bâtiments, puis objets. 0 : aucun. */
   private built: Uint16Array;
   private things: Uint16Array;
-  private readonly w: number;
-  private readonly d: number;
+  private readonly torus: Torus;
   private map4: Uint8Array;
   private index: DataTexture;
   private heights = new Float32Array(NAME).fill(OPEN);
   private cuts = new DataTexture(this.heights, NAME, 1, RedFormat, FloatType);
-  /** Les toits qui descendent, en un seul maillage. Seuls ceux des bâtiments abaissés sont dans la liste des triangles. */
-  private caps: Mesh<BufferGeometry> | null = null;
+  /** Les toits qui descendent, en un seul maillage. Seuls ceux des bâtiments abaissés sont dessinés. */
+  private caps: ChunkMesh;
   private capMaterial: MeshLambertMaterial;
-  private ranges = new Map<number, [from: number, to: number]>();
   private listed = '';
-  private key = '';
   /** Ce qui cache chaque case de route, par angle de caméra. Rempli au fur et à mesure. */
-  private hiders = new Map<number, readonly number[]>();
+  private hiders = new Map<number, Map<number, readonly number[]>>();
   private high = 0;
   /** Feuillages : rayon, bas et haut. */
   private trees: { i: number; r: number; low: number; high: number }[] = [];
@@ -118,12 +123,14 @@ export class Lowering {
   private gone = new Map<string, number>();
 
   constructor(private map: MapDef, private lib: Library, private city: City, private slope: number) {
-    this.w = (map.width + MARGIN * 2) * LOW_RES; this.d = (map.depth + MARGIN * 2) * LOW_RES;
-    this.built = new Uint16Array(this.w * this.d);
-    this.things = new Uint16Array(this.w * this.d);
-    this.map4 = new Uint8Array(this.w * this.d * 4);
-    this.index = new DataTexture(this.map4, this.w, this.d, RGBAFormat, UnsignedByteType);
-    for (const t of [this.index, this.cuts]) { t.magFilter = t.minFilter = NearestFilter; t.generateMipmaps = false; }
+    this.torus = new Torus(map, LOW_RES);
+    const n = this.torus.size;
+    this.built = new Uint16Array(n * n);
+    this.things = new Uint16Array(n * n);
+    this.map4 = new Uint8Array(n * n * 4);
+    this.index = torusTexture(this.map4, n, RGBAFormat, UnsignedByteType, false);
+    this.cuts.magFilter = this.cuts.minFilter = NearestFilter;
+    this.cuts.needsUpdate = true;
     U.uLowMap.value.dispose(); U.uLow.value.dispose();
     U.uLowMap.value = this.index;
     U.uLow.value = this.cuts;
@@ -150,10 +157,15 @@ export class Lowering {
         .replace('#include <opaque_fragment>', 'if (vGlow > .5 && vGlow < 1.5) outgoingLight = diffuseColor.rgb * mix(.25, .55, uGlow.y);\nelse outgoingLight += diffuseColor.rgb * vec3(.32, .20, .09) * vSunk * (1. - uDay);\n#include <opaque_fragment>');
     };
     this.capMaterial.customProgramCacheKey = () => 'clan-city-caps';
-    this.collect();
-    this.tie();
+    this.caps = new ChunkMesh(this.capMaterial, { vertices: 120_000, indices: 120_000 }, { position: 3, normal: 3, uv: 2, aLow: 4, aGlow: 1, aObj: 1 });
+    this.caps.sinks = this.caps.receiveShadow = true;
+    this.caps.visible = false;
+    this.caps.layers.enable(REFLECT_LAYER);
+    this.group.add(this.caps);
     this.readLanes();
     this.shade();
+    for (const s of city.shown()) this.load(s);
+    city.watch(this);
   }
 
   // --- Volumes ------------------------------------------------------------------------------
@@ -168,136 +180,172 @@ export class Lowering {
     if (!r) this.roofs.set(id, (r = roofOf(this.lib.model(id).parts)));
     return r;
   }
-  private collect(): void {
-    this.volumes = [{ x: 0, z: 0, rot: 0, shape: { x: 0, z: 0, w: 0, d: 0, top: new Float32Array(1), high: 0 }, keep: OPEN, from: 0, tree: false, until: 0, t: 0, near: 0, s: 0, asset: 'arbre' }];
-    this.trees = [];
-    this.built.fill(0); this.things.fill(0);
-    const add = (asset: AssetId, x: number, z: number, rot: QuarterTurn, keep: number): number => {
-      const shape = this.shape(asset);
-      if (shape.high < SILL + WORTH || this.volumes.length >= NAME - 1) return 0;
-      // Il part de son plus haut toit, et le plus bas descend aussi : sinon ce dernier resterait en l'air, avec toute sa pente.
-      const levels = this.roof(asset).levels, last = levels[levels.length - 1] ?? 0;
-      const from = levels.length && shape.high - last < 8 ? last : shape.high;
-      this.volumes.push({ x, z, rot, shape, keep: Math.min(keep, ...levels.map((l) => l - DESCENT)), from, tree: false, until: 0, t: 0, near: 0, s: 0, asset });
-      this.high = Math.max(this.high, shape.high);
-      return this.volumes.length - 1;
-    };
-    for (const b of this.city.skyline.list) {
-      const asset = b.asset(), i = add(asset, b.rect.cx + b.rect.w / 2, b.rect.cz + b.rect.d / 2, b.rot, GROUND_FLOOR);
+  private take(v: Volume): number {
+    const i = this.spare.pop() ?? this.volumes.length;
+    if (i >= NAME) return 0;
+    this.volumes[i] = v;
+    this.heights[i] = OPEN;
+    return i;
+  }
+  private add(asset: AssetId, x: number, z: number, turn: number, home: number): number {
+    const shape = this.shape(asset);
+    if (shape.high < SILL + WORTH) return 0;
+    // Il part de son plus haut toit, et le plus bas descend aussi : sinon ce dernier resterait en l'air, avec toute sa pente.
+    const levels = this.roof(asset).levels, last = levels[levels.length - 1] ?? 0, from = levels.length && shape.high - last < 8 ? last : shape.high;
+    this.high = Math.max(this.high, shape.high);
+    return this.take({ ...nothing(), x, z, cos: Math.cos(turn), sin: Math.sin(turn), home, shape, keep: Math.min(GROUND_FLOOR, ...levels.map((l) => l - DESCENT)), from, asset });
+  }
+
+  /** Un morceau arrive : ses volumes prennent leur place au sol, et ceux des voisins qui débordent chez lui aussi. */
+  load(s: Sector): void {
+    const { torus, city } = this, [i0, j0, i1, j1] = torus.box(s), own: number[] = [];
+    for (let j = j0; j <= j1; j++) { const a = torus.index(i0, j), b = torus.index(i1, j) + 1; this.built.fill(0, a, b); this.things.fill(0, a, b); }
+    for (const b of city.standing(s.key)) {
+      const c = rectCenter(b.rect), i = this.add(b.asset(), c.x, c.z, b.turn, s.key);
       if (!i) continue;
+      own.push(i);
       // Son terrain est à lui ; ses débords (flèche d'une grue, auvent) prennent ce qui est libre autour.
-      this.fill(b.rect.cx, b.rect.cz, b.rect.w, b.rect.d, (o) => { this.built[o] = i; });
-    }
-    for (let i = 1; i < this.volumes.length; i++) this.stamp(i, this.built, 1);
-    for (const o of this.map.objects) {
-      if (THIN.has(o.asset) || o.asset.startsWith('arbre') || this.shape(o.asset).high < GROUND_FLOOR + WORTH) continue;
-      const c = rectCenter(o.rect), i = add(o.asset, c.x, c.z, o.rot, GROUND_FLOOR);
-      if (i) this.stamp(i, this.things, 0);
-    }
-    // Chaque point sous une cime va à l'arbre le plus proche.
-    const nearest = new Map<number, number>();
-    for (const p of this.city.trees) {
-      if (this.volumes.length >= NAME - 1) break;
-      const [w, high, d] = ASSETS[p.asset].size, i = this.volumes.length;
-      this.volumes.push({ x: p.x, z: p.z, rot: 0, shape: this.shape(p.asset), keep: OPEN, from: 0, tree: true, until: 0, t: 0, near: 0, s: 0, asset: p.asset });
-      this.trees.push({ i, r: Math.max(w, d) / 2, low: high * 0.36, high });
-      this.fill(p.x - CANOPY, p.z - CANOPY, CANOPY * 2, CANOPY * 2, (o) => {
-        const far = Math.hypot(((o % this.w) + 0.5) / LOW_RES - MARGIN - p.x, (Math.floor(o / this.w) + 0.5) / LOW_RES - MARGIN - p.z);
-        if (far < CANOPY && far < (nearest.get(o) ?? Infinity)) { nearest.set(o, far); this.things[o] = i; }
+      const v = this.volumes[i], cos = Math.cos(b.angle ?? 0), sin = Math.sin(b.angle ?? 0), reach = Math.hypot(b.rect.w, b.rect.d) / 2;
+      this.fill(v.x, v.z, b.angle ? reach : b.rect.w / 2, b.angle ? reach : b.rect.d / 2, (o, x, z) => {
+        const dx = x - v.x, dz = z - v.z;
+        if (Math.abs(dx * cos - dz * sin) < b.rect.w / 2 && Math.abs(dx * sin + dz * cos) < b.rect.d / 2) this.built[o] = i;
       });
     }
+    for (const i of own) { this.stamp(i, this.built, 1); this.volumes[i].cap = this.capOf(i); }
+    for (const o of city.objects(s.key)) {
+      if (THIN.has(o.asset) || o.asset.startsWith('arbre') || this.shape(o.asset).high < GROUND_FLOOR + WORTH) continue;
+      const c = rectCenter(o.rect), i = this.add(o.asset, c.x, c.z, turnOf(o), s.key);
+      if (i) this.stamp(i, this.things, 0);
+    }
+    for (const p of city.trees(s.key)) {
+      const [w, high, d] = ASSETS[p.asset].size, i = this.take({ ...nothing(), x: p.x, z: p.z, home: s.key, shape: this.shape(p.asset), tree: true, asset: p.asset });
+      if (!i) break;
+      this.trees.push({ i, r: Math.max(w, d) / 2, low: high * 0.36, high });
+      this.canopy(i);
+    }
+    const near = (v: Volume, by: number) => v.x > s.rect.cx - by && v.z > s.rect.cz - by && v.x < s.rect.cx + s.rect.w + by && v.z < s.rect.cz + s.rect.d + by;
+    this.volumes.forEach((v, i) => {
+      if (!i || v.home < 0 || v.home === s.key || !near(v, 26)) return;
+      if (v.tree) this.canopy(i); else this.stamp(i, v.cap ? this.built : this.things, v.cap ? 1 : 0);
+    });
+    for (const i of this.gone.values()) if (near(this.volumes[i], 26)) this.stamp(i, this.things, 1);
+    this.forget(s);
+    this.send(s);
   }
-  private fill(x: number, z: number, w: number, d: number, put: (o: number) => void): void {
-    const x0 = Math.max(0, Math.floor((x + MARGIN) * LOW_RES + 0.01)), x1 = Math.min(this.w, Math.ceil((x + w + MARGIN) * LOW_RES - 0.01));
-    const z0 = Math.max(0, Math.floor((z + MARGIN) * LOW_RES + 0.01)), z1 = Math.min(this.d, Math.ceil((z + d + MARGIN) * LOW_RES - 0.01));
-    for (let j = z0; j < z1; j++) for (let i = x0; i < x1; i++) put(j * this.w + i);
+  unload(s: Sector): void {
+    const gone = new Set<number>();
+    this.volumes.forEach((v, i) => { if (i && v.home === s.key) gone.add(i); });
+    if (!gone.size) return;
+    for (const i of gone) {
+      const v = this.volumes[i], reach = v.tree ? CANOPY : this.reach(v), list = v.cap ? this.built : this.things;
+      this.fill(v.x, v.z, reach, reach, (o) => { if (list[o] === i) list[o] = 0; });
+      if (v.cap) this.caps.drop(v.cap);
+      this.volumes[i] = nothing();
+      this.heights[i] = OPEN;
+      this.moving.delete(i);
+      this.spare.push(i);
+    }
+    this.trees = this.trees.filter((t) => !gone.has(t.i));
+    this.cuts.needsUpdate = true;
+    this.listed = '-';
+    this.forget(s);
+    this.send(s);
   }
-  /** Marque les points sous le modèle, plus `more` autour. Deux arbres qui se touchent : le plus proche. */
+  /** Ce qui cachait la route par ici est à relire. */
+  private forget(s: Sector): void {
+    const { cols } = this.city.sectors;
+    for (let dz = -1; dz <= 1; dz++) for (let dx = -1; dx <= 1; dx++) this.hiders.delete((s.iz + dz) * cols + s.ix + dx);
+  }
+  /** Points du sol à moins de `w` et `d` mètres de (x ; z), sur les morceaux affichés seulement. */
+  private fill(x: number, z: number, w: number, d: number, put: (o: number, x: number, z: number) => void): void {
+    const { torus, city: { sectors } } = this;
+    let known = -2, shown = false;
+    for (let j = torus.row(z - d + 0.01); j <= torus.row(z + d - 0.01); j++) for (let i = torus.col(x - w + 0.01); i <= torus.col(x + w - 0.01); i++) {
+      const a = torus.x(i), b = torus.z(j), key = sectors.at(a, b);
+      if (key !== known) { known = key; shown = key >= 0 && this.city.has(key); }
+      if (shown) put(torus.index(i, j), a, b);
+    }
+  }
+  private reach({ shape: s }: Volume): number { return Math.hypot(Math.max(-s.x, s.x + s.w / LOW_RES), Math.max(-s.z, s.z + s.d / LOW_RES)) + 1; }
+  /** Marque les points sous le modèle, plus `more` autour. Deux objets qui se touchent : le plus proche. */
   private stamp(i: number, into: Uint16Array, more: number): void {
-    const v = this.volumes[i], { shape: s } = v, reach = Math.hypot(Math.max(-s.x, s.x + s.w / LOW_RES), Math.max(-s.z, s.z + s.d / LOW_RES)) + 1;
-    this.fill(v.x - reach, v.z - reach, reach * 2, reach * 2, (o) => {
-      const x = ((o % this.w) + 0.5) / LOW_RES - MARGIN, z = (Math.floor(o / this.w) + 0.5) / LOW_RES - MARGIN, was = into[o];
+    const v = this.volumes[i], reach = this.reach(v);
+    this.fill(v.x, v.z, reach, reach, (o, x, z) => {
+      const was = into[o];
       if (was === i || (was && (into === this.built || Math.hypot(x - this.volumes[was].x, z - this.volumes[was].z) < Math.hypot(x - v.x, z - v.z)))) return;
       for (let b = -more; b <= more; b++) for (let a = -more; a <= more; a++) if (this.top(i, x + a / LOW_RES, z + b / LOW_RES) > 0) { into[o] = i; return; }
     });
   }
+  /** Chaque point sous une cime va à l'arbre le plus proche. */
+  private canopy(i: number): void {
+    const v = this.volumes[i];
+    this.fill(v.x, v.z, CANOPY, CANOPY, (o, x, z) => {
+      const far = Math.hypot(x - v.x, z - v.z), was = this.volumes[this.things[o]];
+      if (far < CANOPY && !(was.tree && was !== v && Math.hypot(x - was.x, z - was.z) <= far)) this.things[o] = i;
+    });
+  }
   /** Hauteur de ce volume au-dessus d'un point, 0 à côté. */
   private top(i: number, x: number, z: number): number {
-    const v = this.volumes[i], { shape: s } = v, dx = x - v.x, dz = z - v.z, c = COS[v.rot], n = SIN[v.rot];
-    const u = Math.floor((dx * c - dz * n - s.x) * LOW_RES), w = Math.floor((dx * n + dz * c - s.z) * LOW_RES);
+    const { x: vx, z: vz, cos, sin, shape: s } = this.volumes[i], dx = x - vx, dz = z - vz;
+    const u = Math.floor((dx * cos - dz * sin - s.x) * LOW_RES + 0.001), w = Math.floor((dx * sin + dz * cos - s.z) * LOW_RES + 0.001);
     return u < 0 || w < 0 || u >= s.w || w >= s.d ? 0 : s.top[w * s.w + u];
   }
   private at(list: Uint16Array, x: number, z: number): number {
-    const i = Math.floor((x + MARGIN) * LOW_RES), j = Math.floor((z + MARGIN) * LOW_RES);
-    return i < 0 || j < 0 || i >= this.w || j >= this.d ? 0 : list[j * this.w + i];
+    const key = this.city.sectors.at(x, z);
+    return key < 0 || !this.city.has(key) ? 0 : list[this.torus.index(this.torus.col(x), this.torus.row(z))];
   }
-  private send(): void {
-    for (let o = 0; o < this.built.length; o++) { const b = this.built[o], t = this.things[o], k = o * 4; this.map4[k] = b & 255; this.map4[k + 1] = b >> 8; this.map4[k + 2] = t & 255; this.map4[k + 3] = t >> 8; }
-    this.index.needsUpdate = true;
+  /** Le morceau et une bande chez ses voisins, où ses volumes débordent. */
+  private send(s: Sector): void {
+    const { torus } = this, [i0, j0, i1, j1] = torus.box(s), by = 26 * LOW_RES, n = torus.size;
+    for (let j = j0 - by; j <= j1 + by; j++) for (let i = i0 - by; i <= i1 + by; i++) {
+      const o = torus.index(i, j), b = this.built[o], t = this.things[o], k = o * 4;
+      this.map4[k] = b & 255; this.map4[k + 1] = b >> 8; this.map4[k + 2] = t & 255; this.map4[k + 3] = t >> 8;
+    }
+    // Trois bandes en largeur : chacune d'un seul tenant dans la texture.
+    for (const [a, b] of [[i0 - by, i0 - 1], [i0, i1], [i1 + 1, i1 + by]]) for (const [c, d] of [[j0 - by, j1 + by]]) if ((((a % n) + n) % n) <= (((b % n) + n) % n)) sendRows(this.index, torus, [a, c, b, d], 4);
   }
 
-  /** Toits des bâtiments, à leur vraie place. Dessous, un fond de la même teinte ferme ce qu'aucun toit ne couvre. */
-  private tie(): void {
-    this.key = this.city.skyline.list.map((b) => b.asset()).join();
-    this.send();
-    const pos: number[] = [], nor: number[] = [], uv: number[] = [], low: number[] = [], glow: number[] = [];
-    this.ranges.clear();
-    this.volumes.forEach((v, id) => {
-      if (!id || v.tree || v.keep === OPEN) return;
-      const roof = this.roof(v.asset), c = COS[v.rot], n = SIN[v.rot], start = pos.length / 3;
-      const put = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, t: number, level: number, below: number, over: number, lit: number) => {
-        pos.push(v.x + x * c + z * n, y, v.z - x * n + z * c); nor.push(nx * c + nz * n, ny, -nx * n + nz * c); uv.push(u, t); low.push(id, level, below, over); glow.push(lit);
-      };
-      for (let i = 0; i < roof.level.length; i++) {
-        const o = i * 3;
-        put(roof.pos[o], roof.pos[o + 1], roof.pos[o + 2], roof.nor[o], roof.nor[o + 1], roof.nor[o + 2], roof.uv[i * 2], roof.uv[i * 2 + 1], roof.level[i], roof.level[i], roof.over[i], roof.glow[i]);
+  /** Toit d'un bâtiment, à sa vraie place. Dessous, un fond de la même teinte ferme ce qu'aucun toit ne couvre. */
+  private capOf(id: number): number {
+    const v = this.volumes[id], roof = this.roof(v.asset), pos: number[] = [], nor: number[] = [], uv: number[] = [], low: number[] = [], glow: number[] = [];
+    const put = (x: number, y: number, z: number, nx: number, ny: number, nz: number, u: number, t: number, level: number, below: number, over: number, lit: number) => {
+      pos.push(v.x + x * v.cos + z * v.sin, y, v.z - x * v.sin + z * v.cos); nor.push(nx * v.cos + nz * v.sin, ny, -nx * v.sin + nz * v.cos); uv.push(u, t); low.push(id, level, below, over); glow.push(lit);
+    };
+    for (let i = 0; i < roof.level.length; i++) {
+      const o = i * 3;
+      put(roof.pos[o], roof.pos[o + 1], roof.pos[o + 2], roof.nor[o], roof.nor[o + 1], roof.nor[o + 2], roof.uv[i * 2], roof.uv[i * 2 + 1], roof.level[i], roof.level[i], roof.over[i], roof.glow[i]);
+    }
+    for (const [y, below] of [[v.keep, v.keep + 0.4], [SILL, (v.keep + SILL) / 2]]) {
+      const { xs, zs, full, w, d } = planAt(this.lib, v.asset, y), on = (i: number, j: number) => i < w && j < d && full[j * w + i] > 0, used = new Uint8Array(w * d);
+      for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) {
+        if (!on(i, j) || used[j * w + i]) continue;
+        let a = i, b = j;
+        while (on(a + 1, j) && !used[j * w + a + 1]) a++;
+        const row = (k: number) => { for (let q = i; q <= a; q++) if (!on(q, k) || used[k * w + q]) return false; return true; };
+        while (row(b + 1)) b++;
+        for (let k = j; k <= b; k++) used.fill(1, k * w + i, k * w + a + 1);
+        for (const [x, z] of [[xs[i], zs[j]], [xs[i], zs[b + 1]], [xs[a + 1], zs[b + 1]], [xs[i], zs[j]], [xs[a + 1], zs[b + 1]], [xs[a + 1], zs[j]]]) put(x, v.from - 0.06, z, 0, 1, 0, roof.tint[0], roof.tint[1], v.from, below, 0, 0);
       }
-      for (const [y, below] of [[v.keep, v.keep + 0.4], [SILL, (v.keep + SILL) / 2]]) {
-        const { xs, zs, full, w, d } = planAt(this.lib, v.asset, y), on = (i: number, j: number) => i < w && j < d && full[j * w + i] > 0, used = new Uint8Array(w * d);
-        for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) {
-          if (!on(i, j) || used[j * w + i]) continue;
-          let a = i, b = j;
-          while (on(a + 1, j) && !used[j * w + a + 1]) a++;
-          const row = (k: number) => { for (let q = i; q <= a; q++) if (!on(q, k) || used[k * w + q]) return false; return true; };
-          while (row(b + 1)) b++;
-          for (let k = j; k <= b; k++) used.fill(1, k * w + i, k * w + a + 1);
-          for (const [x, z] of [[xs[i], zs[j]], [xs[i], zs[b + 1]], [xs[a + 1], zs[b + 1]], [xs[i], zs[j]], [xs[a + 1], zs[b + 1]], [xs[a + 1], zs[j]]]) put(x, v.from - 0.06, z, 0, 1, 0, roof.tint[0], roof.tint[1], v.from, below, 0, 0);
-        }
-      }
-      // Bord : un filet sur le tracé exact des murs coupés, une face dessus et une devant.
-      for (const [ax, az, bx, bz, ox, oz] of planAt(this.lib, v.asset, v.keep).edges) {
-        const long = Math.hypot(bx - ax, bz - az), ux = ((bx - ax) / long) * EDGE, uz = ((bz - az) / long) * EDGE, y = v.from;
-        const p = (end: number, out: number, up: number): [number, number, number] => [(end ? bx + ux : ax - ux) + ox * out, y + up, (end ? bz + uz : az - uz) + oz * out];
-        const face = (q: [number, number, number][], nx: number, ny: number, nz: number) => { for (const k of [0, 1, 2, 0, 2, 3]) put(...q[k], nx, ny, nz, roof.tint[0], roof.tint[1], v.from, v.from, 0, 2); };
-        face([p(0, -EDGE, 0.05), p(0, EDGE, 0.05), p(1, EDGE, 0.05), p(1, -EDGE, 0.05)], 0, 1, 0);
-        face([p(0, EDGE, -0.2), p(0, EDGE, 0.05), p(1, EDGE, 0.05), p(1, EDGE, -0.2)], ox, 0, oz);
-      }
-      this.ranges.set(id, [start, pos.length / 3]);
-    });
-    if (this.caps) { this.group.remove(this.caps); this.caps.geometry.dispose(); }
+    }
+    // Bord : un filet sur le tracé exact des murs coupés, une face dessus et une devant.
+    for (const [ax, az, bx, bz, ox, oz] of planAt(this.lib, v.asset, v.keep).edges) {
+      const long = Math.hypot(bx - ax, bz - az), ux = ((bx - ax) / long) * EDGE, uz = ((bz - az) / long) * EDGE, y = v.from;
+      const p = (end: number, out: number, up: number): [number, number, number] => [(end ? bx + ux : ax - ux) + ox * out, y + up, (end ? bz + uz : az - uz) + oz * out];
+      const face = (q: [number, number, number][], nx: number, ny: number, nz: number) => { for (const k of [0, 1, 2, 0, 2, 3]) put(...q[k], nx, ny, nz, roof.tint[0], roof.tint[1], v.from, v.from, 0, 2); };
+      face([p(0, -EDGE, 0.05), p(0, EDGE, 0.05), p(1, EDGE, 0.05), p(1, -EDGE, 0.05)], 0, 1, 0);
+      face([p(0, EDGE, -0.2), p(0, EDGE, 0.05), p(1, EDGE, 0.05), p(1, EDGE, -0.2)], ox, 0, oz);
+    }
     const g = new BufferGeometry(), count = pos.length / 3;
     for (const [name, list, size] of [['position', pos, 3], ['normal', nor, 3], ['uv', uv, 2], ['aLow', low, 4], ['aGlow', glow, 1]] as const) g.setAttribute(name, new BufferAttribute(new Float32Array(list), size));
     g.setAttribute('aObj', new BufferAttribute(new Float32Array(count).fill(-1), 1));
-    g.setIndex(new BufferAttribute(new Uint32Array(count), 1).setUsage(DynamicDrawUsage));
-    g.setDrawRange(0, 0);
-    this.listed = '';
-    this.caps = new Mesh(g, this.capMaterial);
-    this.caps.receiveShadow = true;
-    this.caps.frustumCulled = false;
-    this.caps.visible = false;
-    this.caps.layers.enable(REFLECT_LAYER);
-    this.group.add(this.caps);
+    g.setIndex(new BufferAttribute(Uint32Array.from({ length: count }, (_, i) => i), 1));
+    return this.caps.put({ geometry: count ? g : null, shadow: false });
   }
   private list(): void {
-    const key = [...this.moving].join(), index = this.caps?.geometry.index;
-    if (!index || key === this.listed) return;
+    const key = [...this.moving].join();
+    if (key === this.listed) return;
     this.listed = key;
-    let n = 0;
-    for (const id of this.moving) { const r = this.ranges.get(id); if (r) for (let k = r[0]; k < r[1]; k++) index.setX(n++, k); }
-    index.clearUpdateRanges();
-    index.addUpdateRange(0, n);
-    index.needsUpdate = true;
-    this.caps!.geometry.setDrawRange(0, n);
+    this.caps.show(new Set([...this.moving].map((i) => this.volumes[i].cap).filter(Boolean)));
   }
 
   /** L'ombre d'un objet renversé part avec lui ; celle d'un bâtiment abaissé reste. */
@@ -310,9 +358,9 @@ export class Lowering {
       const patch = depth.onBeforeCompile;
       depth.onBeforeCompile = (shader, gl) => {
         patch.call(depth, shader, gl);
-        Object.assign(shader.uniforms, { uLowMap: U.uLowMap, uLow: U.uLow, uLowOn: U.uLowOn });
+        Object.assign(shader.uniforms, { uLowMap: U.uLowMap, uLow: U.uLow, uLowOn: U.uLowOn, uLightRect: U.uLightRect });
         shader.vertexShader = shader.vertexShader.replace('#include <common>', '#include <common>\nvarying vec2 vLow;').replace('#include <project_vertex>', '#include <project_vertex>\nvLow = (modelMatrix * vec4(transformed, 1.)).xz;');
-        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vLow; uniform highp sampler2D uLowMap, uLow; uniform float uLowOn;\n${LOW_GLSL}`)
+        shader.fragmentShader = shader.fragmentShader.replace('#include <common>', `#include <common>\nvarying vec2 vLow;\n${LOW_GLSL}`)
           .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (uLowOn > 1.5 && lowAt(vLow, false) < -.5) discard;');
       };
       const was = depth.customProgramCacheKey();
@@ -325,18 +373,23 @@ export class Lowering {
   /** Ôte du décor exactement ces objets, ombre comprise. */
   knock(ids: readonly string[]): void {
     if (ids.length === this.gone.size && ids.every((id) => this.gone.has(id))) return;
-    for (const [id, i] of this.gone) if (!ids.includes(id)) { this.gone.delete(id); this.heights[i] = OPEN; }
+    for (const [id, i] of this.gone) if (!ids.includes(id)) {
+      const v = this.volumes[i], reach = this.reach(v);
+      this.fill(v.x, v.z, reach, reach, (o) => { if (this.things[o] === i) this.things[o] = 0; });
+      this.gone.delete(id); this.heights[i] = OPEN; this.volumes[i] = nothing(); this.spare.push(i);
+    }
     for (const id of ids) {
       const o = this.gone.has(id) ? null : this.map.objects.find((q) => q.id === id);
-      if (!o || this.volumes.length >= NAME - 1) continue;
-      const c = rectCenter(o.rect), i = this.volumes.length;
-      this.volumes.push({ x: c.x, z: c.z, rot: o.rot, shape: this.shape(o.asset), keep: OPEN, from: 0, tree: false, until: 0, t: 0, near: 0, s: 0, asset: o.asset });
+      if (!o) continue;
+      const c = rectCenter(o.rect), turn = turnOf(o), i = this.take({ ...nothing(), x: c.x, z: c.z, cos: Math.cos(turn), sin: Math.sin(turn), shape: this.shape(o.asset), asset: o.asset });
+      if (!i) continue;
       this.stamp(i, this.things, 1);
       this.heights[i] = -1;
       this.gone.set(id, i);
+      const key = this.city.sectors.near(c.x, c.z);
+      if (this.city.has(key)) this.send(this.city.sectors.sector(key));
     }
     this.cuts.needsUpdate = true;
-    this.send();
   }
 
   // --- Voies ----------------------------------------------------------------------------------
@@ -351,7 +404,7 @@ export class Lowering {
         if (n < 1e-6) continue;
         for (let k = 0; k < n; k += 3) {
           const s = { lane: l.id, at: done + k, x: a.x + ((b.x - a.x) * k) / n, z: a.z + ((b.z - a.z) * k) / n, ux: (b.x - a.x) / n, uz: (b.z - a.z) / n };
-          const key = Math.floor(s.z / 16) * 4096 + Math.floor(s.x / 16), list = this.lanes.get(key);
+          const key = laneKey(Math.floor(s.x / 16), Math.floor(s.z / 16)), list = this.lanes.get(key);
           if (list) list.push(s); else this.lanes.set(key, [s]);
         }
         done += n;
@@ -362,7 +415,7 @@ export class Lowering {
   private laneAt(x: number, z: number, ux: number, uz: number): { lane: number; at: number; way: 1 | -1 } | null {
     let best: { lane: number; at: number; way: 1 | -1 } | null = null, cost = 22;
     const cx = Math.floor(x / 16), cz = Math.floor(z / 16);
-    for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) for (const s of this.lanes.get(j * 4096 + i) ?? []) {
+    for (let j = cz - 1; j <= cz + 1; j++) for (let i = cx - 1; i <= cx + 1; i++) for (const s of this.lanes.get(laneKey(i, j)) ?? []) {
       const dot = s.ux * ux + s.uz * uz, c = Math.hypot(s.x - x, s.z - z) + (1 - Math.abs(dot)) * 14 + (dot < 0 ? 2 : 0);
       if (c < cost) { cost = c; best = { lane: s.lane, at: s.at, way: dot < 0 ? -1 : 1 }; }
     }
@@ -371,7 +424,10 @@ export class Lowering {
 
   /** Volumes entre cette case et la caméra. */
   private hiding(cx: number, cz: number, turn: number): readonly number[] {
-    const key = ((cz + 64) * 4096 + cx + 64) * TURNS + turn, known = this.hiders.get(key);
+    const sector = this.city.sectors.at((cx + 0.5) * TILE, (cz + 0.5) * TILE), key = ((cz + 2048) * 4096 + cx + 2048) * TURNS + turn;
+    let kept = this.hiders.get(sector);
+    if (!kept) this.hiders.set(sector, (kept = new Map()));
+    const known = kept.get(key);
     if (known) return known;
     if (this.fresh-- <= 0) return NONE;
     const yaw = Math.PI / 4 + (turn * 2 * Math.PI) / TURNS, sx = Math.sin(yaw), sz = Math.cos(yaw), out: number[] = [], far = this.high / this.slope;
@@ -384,20 +440,42 @@ export class Lowering {
         if (top > t * this.slope + 0.15 && top > this.volumes[i].keep + WORTH) out.push(i);
       }
     }
-    this.hiders.set(key, out);
+    kept.set(key, out);
     return out;
   }
 
   // --- Couloir ----------------------------------------------------------------------------------
 
+  private floor = '';
+  private inFront: number[] = [];
+  /** Étage visité : tout ce qui est plus haut que lui entre son sol et la caméra s'abaisse, tant qu'on y est. `slope` : pente de la vue. */
+  uncover(at: { id: string; rect: CellRect; holds: (x: number, z: number) => boolean } | null, yaw: number, slope: number): void {
+    const key = at ? `${at.id}:${yaw.toFixed(2)}:${slope.toFixed(2)}:${this.city.version}` : '';
+    if (key !== this.floor) {
+      this.floor = key;
+      this.inFront = [];
+      if (at) {
+        const { rect: r } = at, vx = Math.sin(yaw), vz = Math.cos(yaw), far = this.high / slope, found = new Set<number>();
+        for (let z = r.cz + 0.5; z < r.cz + r.d; z++) for (let x = r.cx + 0.5; x < r.cx + r.w; x++) {
+          if (!at.holds(x, z)) continue;
+          for (let t = 0; t < far; t += 0.5) for (const list of [this.built, this.things]) {
+            const i = this.at(list, x + vx * t, z + vz * t);
+            if (i && !found.has(i) && this.volumes[i].keep !== OPEN && !at.holds(this.volumes[i].x, this.volumes[i].z) && this.top(i, x + vx * t, z + vz * t) > t * slope + 0.15) found.add(i);
+          }
+        }
+        this.inFront = [...found];
+      }
+    }
+    for (const i of this.inFront) { const v = this.volumes[i]; v.until = v.near = this.clock + HOLD / 4; this.moving.add(i); }
+  }
+
   /** `spots` : autres places à ne pas perdre de vue. `see` : place d'un point du sol à l'écran, de -1 à 1. */
   update(driver: Driver | null, spots: readonly Vec2[], yaw: number, see: (x: number, z: number) => Vec2, dt: number): void {
-    if (this.city.skyline.list.map((b) => b.asset()).join() !== this.key) this.rebuild();
     this.clock += dt;
     if (driver && this.clock >= this.next) { this.next = this.clock + EVERY; this.sweep(driver, spots, yaw, see); }
     let changed = false;
     for (const i of this.moving) {
-      const v = this.volumes[i], near = !!driver && v.near > this.clock, down = near || (!!driver && v.until > this.clock);
+      const v = this.volumes[i], held = !!driver || this.inFront.includes(i), near = held && v.near > this.clock, down = near || (held && v.until > this.clock);
       const t = Math.min(1, Math.max(0, v.t + (down ? dt : -dt) / MOVE)), s = Math.min(1, Math.max(0, v.s + (near ? dt : -dt) / MOVE));
       if (t !== v.t || s !== v.s) {
         v.t = t; v.s = s;
@@ -411,23 +489,13 @@ export class Lowering {
     // 2 : un objet manque aussi dans l'ombre.
     U.uLowOn.value = this.gone.size ? 2 : this.moving.size ? 1 : 0;
     this.list();
-    if (this.caps) this.caps.visible = this.moving.size > 0;
+    this.caps.visible = this.moving.size > 0;
   }
-  private rebuild(): void {
-    const ids = [...this.gone.keys()];
-    this.gone.clear(); this.moving.clear(); this.hiders.clear();
-    this.heights.fill(OPEN);
-    this.collect();
-    this.tie();
-    this.knock(ids);
-    this.cuts.needsUpdate = true;
-  }
-
   private sweep(p: Driver, spots: readonly Vec2[], yaw: number, see: (x: number, z: number) => Vec2): void {
     const { map } = this, turn = ((Math.round(((yaw - Math.PI / 4) / (2 * Math.PI)) * TURNS) % TURNS) + TURNS) % TURNS, until = this.clock + HOLD;
     this.fresh = FRESH;
     const clear = (x: number, z: number) => { for (const i of this.hiding(Math.floor(x / TILE), Math.floor(z / TILE), turn)) { this.volumes[i].until = until; this.moving.add(i); } };
-    const road = (x: number, z: number) => { const cx = Math.floor(x), cz = Math.floor(z); return cx < 0 || cz < 0 || cx >= map.width || cz >= map.depth || map.ground[cz * map.width + cx] === 'route'; };
+    const road = (x: number, z: number) => { const g = groundAt(map, x, z); return g === 'route' || g === 'terre'; };
     const inView = (x: number, z: number) => { const s = see(x, z); return Math.abs(s.x) < EARLY && Math.abs(s.z) < EARLY; };
     /** Une tranche de rue. Faux : hors de l'image. */
     const slice = (x: number, z: number, ux: number, uz: number): boolean => {
@@ -503,7 +571,7 @@ export class Lowering {
 
   dispose(): void {
     U.uLowOn.value = 0;
-    this.caps?.geometry.dispose();
+    this.caps.dispose();
     this.capMaterial.dispose();
     this.index.dispose();
     this.cuts.dispose();

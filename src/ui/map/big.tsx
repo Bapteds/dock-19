@@ -2,7 +2,7 @@
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Frame } from '../../app/api';
 import { fromMap, headingOnMap, isDistrictKnown, isFullyKnown, pinToEdge, toMap } from '../../core/nav';
-import { clamp, distance, inRect } from '../../core/query';
+import { clamp, distance, inMap, inRect, intoMap } from '../../core/query';
 import { MAP_FILTER_IDS, MARKER_ICONS, type DistrictId, type GameState, type MapFilterId, type MapView, type MarkerIcon, type Vec2 } from '../../core/types';
 import { DISTRICTS, GANGS, NAV } from '../../data';
 import { hero } from '../direct';
@@ -66,7 +66,7 @@ function framed(p: Vec2, v: MapView): Vec2 {
   /** Part de la vue où il y a quelque chose à voir. L'eau compte peu. */
   const full = (c: Vec2) => spots.reduce((n, o) => {
     const x = c.x + o.x, z = c.z + o.z;
-    return x < 0 || z < 0 || x > map.width || z > map.depth ? n : n + (map.water.some((r) => inRect({ x, z }, r)) ? 0.4 : 1);
+    return !inMap(map, x, z) ? n : n + (map.water.some((r) => inRect({ x, z }, r)) ? 0.4 : 1);
   }, 0) / spots.length;
   let best = p, top = -Infinity;
   for (let i = -4; i <= 4; i++) for (let j = -4; j <= 4; j++) {
@@ -103,7 +103,8 @@ export function mapKey(e: KeyboardEvent): boolean {
   return true;
 }
 export const mapKeyUp = (code: string): void => { held.delete(code); };
-const lowest = (): number => (view ? Math.min(CITY, Math.min(view.width, view.height) / 330) : CITY);
+/** Le plus loin : la ville entière dans le cadre, quel que soit le sens de la vue. */
+const lowest = (): number => (view ? Math.min(CITY, Math.min(view.width, view.height) / 330, Math.max(view.width, view.height) / Math.hypot(store.api.map.width, store.api.map.depth)) : CITY);
 function zoomBy(k: number, x?: number, y?: number): void {
   if (!view) return;
   const from = cam.to ?? cam, scale = clamp(from.scale * k, lowest(), MAX_SCALE);
@@ -113,9 +114,9 @@ function zoomBy(k: number, x?: number, y?: number): void {
   const center = { x: from.center.x + p.x - q.x, z: from.center.z + p.z - q.z };
   // En s'éloignant, la ville revient dans le cadre : tout au bout, on la voit en entier.
   const { map } = store.api, pull = k < 1 ? clamp((AREA - scale) / (AREA - lowest()), 0, 1) ** 2 : 0;
-  cam.to = { scale, center: inTown({ x: center.x + (map.width / 2 - center.x) * pull, z: center.z + (map.depth / 2 - center.z) * pull }) };
+  cam.to = { scale, center: inTown({ x: center.x + (map.x0 + map.width / 2 - center.x) * pull, z: center.z + (map.z0 + map.depth / 2 - center.z) * pull }) };
 }
-const inTown = (p: Vec2): Vec2 => ({ x: clamp(p.x, 0, store.api.map.width), z: clamp(p.z, 0, store.api.map.depth) });
+const inTown = (p: Vec2): Vec2 => intoMap(store.api.map, p);
 function drag(dx: number, dy: number): void {
   if (!view) return;
   const a = fromMap(view, 0, 0), b = fromMap(view, dx, dy);

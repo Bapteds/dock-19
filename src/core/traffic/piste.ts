@@ -6,13 +6,13 @@
  * format `StreetShape` de `render/streets.ts`, à ajouter à celles de la ville.
  */
 import { ASSETS, VEHICLES } from '../../data';
-import type { AssetId, CellRect, GroundKind, Lane, MapDef, QuarterTurn, SimContext, Vec2, Vehicle, VehicleId } from '../types';
+import { CELL_KINDS, GROUND_KINDS, type AssetId, type CellKind, type CellRect, type GroundKind, type Lane, type MapDef, type QuarterTurn, type SimContext, type Vec2, type Vehicle, type VehicleId } from '../types';
 import { distance, isActive } from '../query';
 import { vm } from './common';
 import { spawnVehicle } from './index';
 
 /** Taille ajoutée à la carte, demi-largeur d'une rue, décalage d'une voie, demi-carrefour, en mètres. */
-const WIDTH = 132, DEPTH = 176, HALF = 5, SIDE = 2.5, NODE = 6;
+const WIDTH = 132, DEPTH = 172, HALF = 5, SIDE = 2.5, NODE = 6;
 /** Coins de la boucle, rue du milieu, rue transversale et retour de l'épingle, depuis le coin nord-ouest de la piste. */
 const L = 16, R = 114, T = 28, B = 160, MID = 62, CROSS = 86, BACK = 106;
 /** Rayon des coins de la boucle, sur l'axe. */
@@ -99,43 +99,45 @@ function turn(a: Lane, b: Lane): Vec2[] {
 /** Ajoute la piste à l'est de `map`, sur place : tout ce qui lit la carte la voit. À appeler avant la première partie. Une seconde fois : rien. */
 export function layTrack(map: MapDef): void {
   if (origin) return;
-  const from = map.width, width = from + WIDTH, depth = Math.max(map.depth, DEPTH), o = at(from, 0), put = (p: Vec2) => at(p.x + o.x, p.z + o.z);
-  const cells = new Array<MapDef['cells'][number]>(width * depth).fill('libre'), ground = new Array<GroundKind>(width * depth).fill('cour');
-  for (let z = 0; z < map.depth; z++) for (let x = 0; x < from; x++) {
-    cells[z * width + x] = map.cells[z * from + x];
-    ground[z * width + x] = map.ground[z * from + x];
+  const from = map.x0 + map.width, width = map.width + WIDTH, { x0, z0, depth } = map, o = at(from, 0), put = (p: Vec2) => at(p.x + o.x, p.z + o.z);
+  const soil = (kind: GroundKind) => GROUND_KINDS.indexOf(kind), index = (x: number, z: number) => (z - z0) * width + x - x0;
+  const cells = new Uint8Array(width * depth), ground = new Uint8Array(width * depth).fill(soil('cour'));
+  for (let z = 0; z < depth; z++) {
+    cells.set(map.cells.subarray(z * map.width, (z + 1) * map.width), z * width);
+    ground.set(map.ground.subarray(z * map.width, (z + 1) * map.width), z * width);
   }
-  const fill = <C>(grid: C[], r: CellRect, value: C) => { for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) grid[z * width + x] = value; };
+  const fill = (r: CellRect, kind: CellKind) => { for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) cells[index(x, z)] = CELL_KINDS.indexOf(kind); };
   // Un mur ferme le côté de la ville : on ne va d'une carte à l'autre qu'au chargement.
-  fill(cells, { cx: from + 2, cz: 0, w: 1, d: depth }, 'mur');
+  fill({ cx: from + 2, cz: z0, w: 1, d: depth }, 'mur');
 
   // Chaussées et trottoirs : chaque case regarde à quelle distance passe l'axe le plus proche.
-  for (let z = 0; z < depth; z++) for (let x = from + 3; x < width; x++) {
+  for (let z = o.z; z < o.z + DEPTH; z++) for (let x = from + 3; x < from + WIDTH; x++) {
     const p = at(x + 0.5 - o.x, z + 0.5 - o.z);
     let gap = Infinity;
     for (const { path } of ROADS) for (let i = 1; i < path.length; i++) {
       const a = path[i - 1], b = path[i], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz)));
       gap = Math.min(gap, Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t));
     }
-    if (gap < HALF) ground[z * width + x] = 'route';
-    else if (gap < HALF + 2) ground[z * width + x] = 'trottoir';
+    if (gap < HALF) ground[index(x, z)] = soil('route');
+    else if (gap < HALF + 2) ground[index(x, z)] = soil('trottoir');
   }
 
   const objects = [...map.objects];
   THINGS.forEach(([asset, x, z, rot], i) => {
     const [w, d] = ASSETS[asset].cells, rect = { cx: x + o.x, cz: z + o.z, w: rot % 2 ? d : w, d: rot % 2 ? w : d }, { cover } = ASSETS[asset];
     objects.push({ id: `piste_${asset}_${i}`, asset, rect, rot });
-    if (cover !== 'aucune') fill(cells, rect, cover);
+    if (cover !== 'aucune') fill(rect, cover);
   });
 
   // Voies : deux par rue, puis toutes les façons de traverser chaque carrefour.
   const lanes = [...map.roads.lanes], junctions = [...map.roads.junctions], firstNode = junctions.length;
   const add = (points: Vec2[], junction: number | null, stopAt: number | null): Lane => {
-    const lane: Lane = { id: lanes.length, points, length: lengthOf(points), speed: junction === null ? PACE : SLOW, heavy: true, next: [], opposite: null, junction, stopAt, entry: false };
+    const [a, b] = points.slice(-2);
+    const lane: Lane = { phase: Math.abs(b.x - a.x) > Math.abs(b.z - a.z) ? 0 : 1, id: lanes.length, points, length: lengthOf(points), speed: junction === null ? PACE : SLOW, heavy: true, next: [], opposite: null, junction, stopAt, entry: false };
     lanes.push(lane);
     return lane;
   };
-  NODES.forEach((n, i) => junctions.push({ id: firstNode + i, rect: { cx: n.x + o.x - NODE, cz: n.z + o.z - NODE, w: NODE * 2, d: NODE * 2 }, control: i === 3 ? 'feux' : 'priorite', offset: 0 }));
+  NODES.forEach((n, i) => junctions.push({ id: firstNode + i, rect: { cx: n.x + o.x - NODE, cz: n.z + o.z - NODE, w: NODE * 2, d: NODE * 2 }, control: i === 3 ? 'feux' : 'priorite', phases: 2, offset: 0 }));
   const roads: { from: number; to: number; lane: Lane }[] = [];
   for (const r of ROADS) {
     const path = r.path.map(put), back = [...path].reverse();

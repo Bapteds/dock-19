@@ -5,7 +5,7 @@
 import { AI, ASSETS, POLICE, TRAFFIC, VEHICLES } from '../../data';
 import { angleDelta, cellCenter, clamp, distance, headingTo, isActive, toCell, vehicleById } from '../query';
 import type { Unit, Vec2, Vehicle } from '../types';
-import { isWalkable } from '../world';
+import { isWalkable, nearestLane } from '../world';
 import { shotAt, surrendered } from './arrest';
 import { thinkScene } from './scene';
 import { huntOf, huntSpot } from './hunt';
@@ -204,17 +204,7 @@ function cruise(b: Brain, u: AiUnit, car: Vehicle): void {
 
 /** Le point de chaussée le plus proche. */
 function nearestRoad(b: Brain, p: Vec2): Vec2 | null {
-  let best: Vec2 | null = null, gap = Infinity;
-  for (const lane of b.ctx.map.roads.lanes) {
-    if (lane.junction !== null) continue;
-    for (let i = 1; i < lane.points.length; i++) {
-      const a = lane.points[i - 1], c = lane.points[i], dx = c.x - a.x, dz = c.z - a.z;
-      const k = clamp(((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1), 0, 1);
-      const q = { x: a.x + dx * k, z: a.z + dz * k }, d = distance(p, q);
-      if (d < gap) { gap = d; best = q; }
-    }
-  }
-  return best;
+  return nearestLane(b.ctx.map, p)?.pos ?? null;
 }
 
 /** À pied, l'équipe file en voiture, ou la fouille n'a rien donné : on remonte. Vrai s'il y va. */

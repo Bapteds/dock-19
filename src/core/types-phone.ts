@@ -495,7 +495,7 @@ export interface WeekStatement {
 /** Un outil ou une tenue du marché noir, au prix de son comptoir. */
 export interface MarketOffer { supplyId: SupplyId; serviceId: string; price: number; delay: number; reason: RejectReason | null }
 /** Radio de police : ce qu'elle dit d'une patrouille ou d'un appel, avec retard. */
-export interface PoliceCall { key: string; kind: 'patrouille' | 'appel'; at: number; streetId: StreetId }
+export interface PoliceCall { key: string; kind: 'patrouille' | 'appel'; at: number; streetId: StreetId | null; /** Nom de l'endroit. */ place: string }
 
 // ---------------------------------------------------------------------------
 // Commandes. Toutes commencent par `phone_`.

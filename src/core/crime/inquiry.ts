@@ -49,7 +49,7 @@ export function startInquiry(ctx: SimContext, file: CaseFile): void {
   if (file.status !== 'signale' && file.status !== 'cache') return;
   file.status = 'enquete';
   assign(ctx, file);
-  const who = inspectorOf(state, file), gang = map.streets[file.streetId] && state.streets[file.streetId].gang;
+  const who = inspectorOf(state, file), gang = file.streetId !== null && map.streets[file.streetId] ? state.streets[file.streetId].gang : null;
   file.memo.indiceA = now;
   file.nextAt = now + pace(ctx, file);
   if (gang) file.suspects.push({ name: GANGS[gang].name, gang, isPlayer: false, weight: Q.gangWeight[file.byPlayer ? 0 : 1] });

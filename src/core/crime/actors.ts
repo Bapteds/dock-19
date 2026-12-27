@@ -4,7 +4,7 @@
  */
 import { giveOrder } from '../combat';
 import { linkUnit } from '../npc';
-import { distance, headingTo, isActive, streetAt, unitById } from '../query';
+import { distance, headingTo, isActive, streetAt, unitById, nearestStreet } from '../query';
 import type { EnemyId, EntityId, MissionState, Person, SimContext, Unit, Vec2 } from '../types';
 import { roomFor, spawnEnemy } from '../world';
 import { hiddenSpot, otherEntries } from '../world/spawn';
@@ -17,7 +17,7 @@ export function spawnActor(ctx: SimContext, mission: MissionState, enemy: EnemyI
   if (roomFor(ctx, mission, 1) < 1) return null;
   const spot = hiddenSpot(ctx, mission, [from, ...otherEntries(ctx, from).slice(0, 24)]);
   if (!spot) return null;
-  const u = spawnEnemy(ctx, mission, enemy, 'secours', spot, null, lookAt, streetAt(ctx.map, spot));
+  const u = spawnEnemy(ctx, mission, enemy, 'secours', spot, null, lookAt, nearestStreet(ctx.map, spot));
   // Un agent de scène n'est l'ennemi de personne tant qu'on ne l'attaque pas : les hommes du joueur ne lui tirent pas dessus.
   if (u.faction === 'police') { u.faction = 'civil'; u.dropItem = null; }
   if (who) {

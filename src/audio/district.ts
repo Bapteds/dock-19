@@ -1,7 +1,7 @@
 /** Couleur sonore de chaque quartier : nappes qui se fondent d'un quartier à l'autre, et bruits lointains. */
 import type { Frame } from '../app/api';
 import { V4_OPEN, districtAt, rectCenter } from '../core/query';
-import { DISTRICT_IDS, type DistrictId, type MapDef, type Vec2 } from '../core/types';
+import type { DistrictLook, MapDef, Vec2 } from '../core/types';
 import { rand } from './dsp';
 import { LoopVoice, type Engine } from './engine';
 import { MOMENTS, type Fauna, type Hours } from './hours';
@@ -18,7 +18,8 @@ const CLUB_RANGE = 75;
  * sous la pluie.
  */
 interface Far { sound: SoundId; weight: number; day: number; gain: number; cutoff: number; hours?: Partial<Hours>; needs?: keyof Fauna }
-const FAR: Record<DistrictId, { every: [number, number]; sounds: Far[] }> = {
+const LOOKS: readonly DistrictLook[] = ['banlieue', 'port', 'centre'];
+const FAR: Record<DistrictLook, { every: [number, number]; sounds: Far[] }> = {
   banlieue: { every: [14, 34], sounds: [
     { sound: 'aboiement', weight: 5, day: 2, gain: 0.45, cutoff: 1500 }, { sound: 'volet', weight: 3, day: 2, gain: 0.7, cutoff: 3000, hours: { aube: 5, soir: 6 } },
     { sound: 'train', weight: 2, day: 2, gain: 0.8, cutoff: 1800 },
@@ -41,15 +42,16 @@ const FAR: Record<DistrictId, { every: [number, number]; sounds: Far[] }> = {
 };
 
 export class Districts {
-  readonly weights: Record<DistrictId, number> = { banlieue: 0, port: 0, centre: 0 };
-  private readonly loops: Record<DistrictId, LoopVoice>;
+  /** Part de chaque ambiance ; `campagne` : hors quartier, sans nappe de ville. */
+  readonly weights: Record<DistrictLook | 'campagne', number> = { banlieue: 0, port: 0, centre: 0, campagne: 0 };
+  private readonly loops: Record<DistrictLook, LoopVoice>;
   private readonly water: LoopVoice;
   private readonly club: LoopVoice;
   private clubs: Vec2[] | null = null;
   private farIn = rand(6, 14);
 
   constructor(private readonly engine: Engine, private readonly space: Space) {
-    const bed = (id: DistrictId) => new LoopVoice(engine, id, engine.ambience, 0.3);
+    const bed = (id: DistrictLook) => new LoopVoice(engine, id, engine.ambience, 0.3);
     this.loops = { banlieue: bed('banlieue'), port: bed('port'), centre: bed('centre') };
     this.water = new LoopVoice(engine, 'eau', engine.ambience, 0.3);
     this.club = new LoopVoice(engine, 'club', engine.ambience, 0.3);
@@ -57,11 +59,13 @@ export class Districts {
 
   /** `fog` de 0 à 1 : la corne de brume revient plus souvent. `light` de 0 à 1 : jour. `quiet` : ni combat ni pause, les lointains ont leur place. */
   update(dt: number, frame: Frame | null, listener: Vec2, indoor: boolean, fog: number, light: number, quiet: boolean, hours: Hours, fauna: Fauna): void {
-    const here = frame ? districtAt(frame.map, listener) : null;
+    // Un quartier neuf emprunte les sons de son ambiance (`DistrictDef.look`).
+    const zone = frame ? districtAt(frame.map, listener) : null, here = zone === null ? null : frame!.map.districts.find((d) => d.id === zone)!.look;
     const k = 1 - Math.exp(-dt / BLEND);
     const cutoff = indoor ? 700 : 20000;
     const level = { banlieue: 0.13, port: 0.19, centre: 0.17 };
-    for (const id of DISTRICT_IDS) {
+    this.weights.campagne += ((frame && !here ? 1 : 0) - this.weights.campagne) * k;
+    for (const id of LOOKS) {
       this.weights[id] += ((id === here ? 1 : 0) - this.weights[id]) * k;
       if (this.weights[id] < 0.002) this.weights[id] = 0;
       this.loops[id].set(level[id] * this.weights[id] * (indoor ? 0.6 : 1), 0, cutoff);

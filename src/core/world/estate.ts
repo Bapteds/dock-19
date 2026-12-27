@@ -7,7 +7,7 @@ import type {
   BuildingPlacement, CellRect, FenceId, HomeDef, HomeLevel, MapDef, PropertyDef, PropertyKind, ServiceDef, ServiceKind,
   Vec2,
 } from '../types';
-import { headingTo } from '../query';
+import { headingTo, frontPoint } from '../query';
 import { buildingOf, openingOf } from './town';
 
 /** 40 bâtiments. Logements du quartier modeste au plus riche, puis boutiques du Centre. */
@@ -60,8 +60,7 @@ const FRONT = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }]
 
 /** Point à `ahead` mètres de la façade, décalé de `aside` le long d'elle. Même règle que `frontPoint` (`city.ts`). */
 function front(b: BuildingPlacement, ahead: number, aside = 0): Vec2 {
-  const f = FRONT[b.rot], { cx, cz, w, d } = b.rect;
-  return { x: cx + w / 2 + f.x * (w / 2 + ahead) + f.z * aside, z: cz + d / 2 + f.z * (d / 2 + ahead) - f.x * aside };
+  return frontPoint(b, ahead, aside);
 }
 
 export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 'services'> {
@@ -94,7 +93,7 @@ export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 
     }
     // Zone de retour : de la porte jusqu'à la voiture, trois cases de marge.
     const x0 = Math.max(0, Math.floor(Math.min(door.x, spawn.x)) - 3), z0 = Math.max(0, Math.floor(Math.min(door.z, spawn.z)) - 3);
-    const x1 = Math.min(map.width, Math.floor(Math.max(door.x, spawn.x)) + 4), z1 = Math.min(map.depth, Math.floor(Math.max(door.z, spawn.z)) + 4);
+    const x1 = Math.min(map.x0 + map.width, Math.floor(Math.max(door.x, spawn.x)) + 4), z1 = Math.min(map.z0 + map.depth, Math.floor(Math.max(door.z, spawn.z)) + 4);
     return {
       id, kind, buildingId, streetId: b.streetId, name, door,
       sign: { pos: front(b, 0.6, 2.5), heading: headingTo({ x: 0, z: 0 }, FRONT[b.rot]) },

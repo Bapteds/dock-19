@@ -5,7 +5,7 @@
 import { ACTIONS, AI, ENEMIES, MISSIONS, STREETS } from '../../data';
 import { giveOrder } from '../combat';
 import { isManAvailable } from '../economy';
-import { distance, inRect, isActive, isChiefDown, newId, rectCenter, rectDistance, streetAt, unitById } from '../query';
+import { distance, inRect, isActive, isChiefDown, newId, rectCenter, rectDistance, streetAt, unitById, frontPoint } from '../query';
 import { byWheel, storeVehicle, takeVehicle } from '../traffic';
 import {
   PLAYER_ID, STREET_IDS,
@@ -14,12 +14,13 @@ import {
 } from '../types';
 import { recallArrivals } from './arrivals';
 import { actionOver, isNewAction, settleAction, stepTriggers } from './actions';
-import { CITY, frontPoint } from './city';
+import { CITY } from './city';
 import {
   OBJECTIVES, captureStreet, goLoud, loseStreet, scheduleAttack, setStage, sweepLoot,
 } from './missions';
 import { leaveHome } from './home/active';
 import { isPatrol } from './patrol';
+import { homeWindow, windowFor } from './window';
 import { populate, stepPopulation } from './population';
 import { isTargeted } from './remote';
 import { crowdExtra, heldBack, holdBack } from './reserve';
@@ -69,16 +70,18 @@ export function startOuting(ctx: SimContext, streetId: StreetId, followerIds: nu
   startSortie(ctx, [PLAYER_ID, ...followerIds], streetId, vehicleId, true, propertyId);
 }
 
+/** Un front par rue à prendre, au début d'une sortie. */
+export const newFronts = (): Record<StreetId, StreetFront> => Object.fromEntries(STREET_IDS.map((id) => [id, newFront()]));
 /** Sortie vide, partout la même : de la planque, ou d'un lieu public (`civics.ts`). `door` : point de départ. */
 export function newSortie({ state, map }: SimContext, streetId: StreetId, door: Vec2, exitZone: CellRect, player: boolean): MissionState {
   return {
     id: newId(state), kind: 'sortie', streetId, stage: 'approche', elapsed: 0,
     sortie: {
       actionStartedAt: null, actions: [], notable: false, policeMet: false,
-      fronts: Object.fromEntries(STREET_IDS.map((id) => [id, newFront()])) as Record<StreetId, StreetFront>,
+      fronts: newFronts(),
       shopId: null, vehicleId: null, dropoff: null, player, squad: null, civic: null,
     },
-    area: { cx: 0, cz: 0, w: map.width, d: map.depth }, exitZone, captureZone: null,
+    area: homeWindow(map), exitZone, captureZone: null,
     units: [], containers: [], props: [], fires: [], smokes: [], objectives: [],
     reinforcements: { left: 0, nextAt: null }, gangMorale: AI.gangMoraleStart,
     loot: { money: 0, materials: 0, items: [] },
@@ -495,16 +498,21 @@ function stepRescue(ctx: SimContext, mission: MissionState): void {
   }
 }
 
+/** La fenêtre suit le personnage, ou le premier homme dehors. Une vieille sauvegarde y passe aussi : son aire était la ville entière. */
+function followPlayer(ctx: SimContext, mission: MissionState): void {
+  if (mission.sortie!.civic) return;
+  const lead = mission.units.find((u) => u.manId === PLAYER_ID) ?? standingTeam(mission)[0];
+  if (lead) mission.area = windowFor(ctx.map, lead.pos, mission.area);
+}
+
 /** Un pas de sortie, avant les objectifs de l'action en cours. */
 export function stepSortie(ctx: SimContext, mission: MissionState, events: readonly GameEvent[]): void {
-  // Sortie commencée sur la carte de la V1 : la ville s'est agrandie depuis.
-  const { width: w, depth: d } = ctx.map;
-  if (mission.area.w !== w || mission.area.d !== d) mission.area = { cx: 0, cz: 0, w, d };
+  followPlayer(ctx, mission);
   stepExit(ctx, mission);
   stepRescue(ctx, mission);
   if (mission.kind === 'sortie') {
     const team = standingTeam(mission);
-    if (team.length) mission.streetId = streetAt(ctx.map, team[0].pos);
+    if (team.length) mission.streetId = streetAt(ctx.map, team[0].pos) ?? mission.streetId;
     enterZone(ctx, mission);
   }
   stepTriggers(ctx, mission, events);

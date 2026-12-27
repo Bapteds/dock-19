@@ -16,14 +16,14 @@ import { justiceInteractions } from '../justice';
 import { npcInteractions } from '../npc';
 import { phoneInteractions } from '../phone';
 import { propertyInteractions } from '../property';
-import { PHONE_OPEN, V4_OPEN, cellCenter, civicOf, distance, inRect, isActive, rectCenter, rectDistance } from '../query';
-import { bodyDistance, checkVehicleOrder } from '../traffic';
+import { PHONE_OPEN, V4_OPEN, cellCenter, civicOf, distance, inRect, isActive, rectCenter, rectDistance, isUpstairs } from '../query';
+import { reachGap, checkVehicleOrder } from '../traffic';
 import {
   BUSINESS_IDS, VEHICLE_IDS,
   type Command, type ContainerKind, type GameState, type Interaction, type MapDef, type MapObject, type MissionState, type Order, type Place,
   type RejectReason, type ShopId, type SimContext, type Unit, type Vec2, type VehicleId,
 } from '../types';
-import { checkHomeCommand, checkOnSite, checkWorldCommand, getMap, homeInteractions, placesOf } from '../world';
+import { checkHomeCommand, checkOnSite, checkWorldCommand, getMap, homeInteractions, placesOf, floorInteractions } from '../world';
 import { bodyInTrunk, canReachBody, checkTrunk } from './body';
 import { isHeld, playerUnit } from './move';
 import { homeLookedAt, rankOffers, type Ranked } from './rank';
@@ -48,6 +48,12 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
   const order: AddOrder = (id, label, pos, what, reason) =>
     add(id, label, pos, { type: 'order', unitIds: [unit.id], order: what }, reason);
 
+  // Dans un étage d'immeuble : la rue n'existe plus.
+  if (isUpstairs(unit.pos)) {
+    if (state.player.bodyId === null) people(mission, unit, order);
+    return rankOffers(state, [...found, ...floorInteractions(state, unit)]);
+  }
+
   // Un corps dans les bras : le cacher, le poser ou rentrer, rien d'autre.
   const burdened = unit.vehicleId === null && state.player.bodyId !== null;
   if (unit.vehicleId !== null) order('descendre', 'Descendre', unit.pos, { type: 'descendre' }, null);
@@ -60,7 +66,7 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
       if (!box.opened && distance(unit.pos, pos) <= REACH) order(`caisse:${box.id}`, BOXES[box.kind], pos, { type: 'ramasser', containerId: box.id }, null);
     }
     bodies(state, map, unit, add);
-    found.push(...homeInteractions(state).filter((i) => i.command.type !== 'scout_home' || i.command.homeId === null), ...npcInteractions(state), ...propertyInteractions(state));
+    found.push(...floorInteractions(state, unit), ...homeInteractions(state).filter((i) => i.command.type !== 'scout_home' || i.command.homeId === null), ...npcInteractions(state), ...propertyInteractions(state));
     if (V4_OPEN) found.push(...crimeInteractions(state), ...justiceInteractions(state), ...contractInteractions(state));
     if (PHONE_OPEN) found.push(...phoneInteractions(state));
     watchable(state, map, unit, add);
@@ -91,7 +97,7 @@ type Add = (id: string, label: string, pos: Vec2, command: Command, reason: Reje
 
 function burden(state: GameState, unit: Unit, add: Add): void {
   for (const car of state.traffic.vehicles) {
-    if (bodyDistance(car, unit.pos) > REACH || car.role !== 'equipe') continue;
+    if (reachGap(car, unit.pos) > REACH || car.role !== 'equipe') continue;
     add(`coffre:${car.id}`, 'Mettre le corps dans le coffre', car.pos, { type: 'trunk_body', vehicleId: car.id }, checkTrunk(state, unit, car));
   }
   add('poser_corps', 'Poser le corps', unit.pos, { type: 'drop_body' }, null);
@@ -103,7 +109,7 @@ function bodies(state: GameState, map: MapDef, unit: Unit, add: Add): void {
     if (canReachBody(state, map, unit, b)) add(`corps:${b.id}`, `Porter le corps ${of(b.name)}`, b.pos, { type: 'carry_body', bodyId: b.id }, null);
   }
   for (const car of state.traffic.vehicles) {
-    if (bodyDistance(car, unit.pos) <= REACH && bodyInTrunk(state, car.id) && !checkTrunk(state, unit, car)) {
+    if (reachGap(car, unit.pos) <= REACH && bodyInTrunk(state, car.id) && !checkTrunk(state, unit, car)) {
       add(`coffre:${car.id}`, 'Sortir le corps du coffre', car.pos, { type: 'trunk_body', vehicleId: car.id }, null);
     }
   }
@@ -144,7 +150,7 @@ function cars(state: GameState, map: MapDef, unit: Unit, order: AddOrder): void 
   for (const v of vehicles) {
     // Celle qui passe n'est pas proposée : elle clignoterait à l'écran.
     if (Math.abs(v.speed) > TRAFFIC.drive.exitMaxSpeed) continue;
-    if (bodyDistance(v, unit.pos) > REACH) continue;
+    if (reachGap(v, unit.pos) > REACH) continue;
     const ours = v.role === 'equipe' || v.role === 'livraison';
     offer(v.id, `${ours ? 'Monter' : 'Voler'} : ${VEHICLES[v.model].name}`, v.pos);
   }

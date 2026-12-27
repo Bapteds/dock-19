@@ -99,8 +99,8 @@ try {
     };
     // Bâtiment entre la caméra et un point du sol : marche vers la caméra (43° au-dessus du sol).
     const map = clan.api.map, high = new Float32Array(map.width * map.depth);
-    for (const b of map.buildings) for (let z = b.rect.cz; z < b.rect.cz + b.rect.d; z++) for (let x = b.rect.cx; x < b.rect.cx + b.rect.w; x++) high[z * map.width + x] = A.ASSETS[b.asset].size[1];
-    P.hidden = (x, z) => { const y = clan.renderer.cameraYaw(), sx = Math.sin(y), cz = Math.cos(y); for (let d = 0.5; d < 45; d += 0.5) { const cx = Math.floor(x + sx * d), c = Math.floor(z + cz * d); if (cx < 0 || c < 0 || cx >= map.width || c >= map.depth) return false; if (high[c * map.width + cx] > d * Math.tan(43 * Math.PI / 180) + 0.3) return true; } return false; };
+    for (const b of map.buildings) for (let z = b.rect.cz; z < b.rect.cz + b.rect.d; z++) for (let x = b.rect.cx; x < b.rect.cx + b.rect.w; x++) high[(z - map.z0) * map.width + x - map.x0] = A.ASSETS[b.asset].size[1];
+    P.hidden = (x, z) => { const y = clan.renderer.cameraYaw(), sx = Math.sin(y), cz = Math.cos(y); for (let d = 0.5; d < 45; d += 0.5) { const cx = Math.floor(x + sx * d) - map.x0, c = Math.floor(z + cz * d) - map.z0; if (cx < 0 || c < 0 || cx >= map.width || c >= map.depth) return false; if (high[c * map.width + cx] > d * Math.tan(43 * Math.PI / 180) + 0.3) return true; } return false; };
     const frame = (now) => {
       const v = P.on ? P.car() : null;
       if (v) {

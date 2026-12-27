@@ -2,7 +2,7 @@
 import { NPC } from '../../data';
 import { caseOfBody } from '../crime';
 import { walkersNear } from '../crowd';
-import { V4_OPEN, angleDelta, distance, headingTo, inRect, isActive, newId, streetAt } from '../query';
+import { V4_OPEN, angleDelta, distance, headingTo, inRect, isActive, newId, streetAt, nearestStreet } from '../query';
 import type { Body, EntityId, Faction, GameState, MissionState, SimContext, Unit, Vec2 } from '../types';
 import { lineOfSight, spawnEnemy } from '../world';
 import { num, type Scene } from './common';
@@ -92,7 +92,7 @@ function lay(unit: Unit, body: Body): void {
 }
 /** Redonne une forme à un corps dont l'unité n'existe plus : sorti d'un coffre, ou retrouvé après être parti loin. */
 function stage(ctx: SimContext, mission: MissionState, body: Body): void {
-  const u = spawnEnemy(ctx, mission, 'habitant', 'habitant', body.pos, null, body.pos, streetAt(ctx.map, body.pos));
+  const u = spawnEnemy(ctx, mission, 'habitant', 'habitant', body.pos, null, body.pos, nearestStreet(ctx.map, body.pos));
   Object.assign(u, { name: body.name, model: body.model, life: 'mort', action: 'mort', hp: 0, prevPos: { ...body.pos } });
   lay(u, body);
   body.unitId = u.id;

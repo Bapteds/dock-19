@@ -6,18 +6,19 @@ import {
   CONTRACT_GOALS, WEAKNESS_IDS,
   type ClientId, type Contract, type ContractTemplate, type EntityId, type GameState, type MapDef, type Rng, type SimContext, type StreetId,
   type TargetKind, type Vec2,
-} from '../types';
+ type DistrictId } from '../types';
 import { beside, fill } from './common';
 import { MORE, type PlaceId } from './config';
 
 type Door = MapDef['entrances'][number];
 
 /** Portes où quelqu'un peut avoir ses habitudes : ni la planque, ni un relais, ni un local à prendre. */
-function doorsOf(map: MapDef): { door: Door; streetId: StreetId; home: boolean }[] {
+function doorsOf(map: MapDef): { door: Door; streetId: StreetId | null; districtId: DistrictId | null; home: boolean }[] {
   const buildings = new Map(map.buildings.map((b) => [b.id, b]));
   const closed = new Set([map.hideout.buildingId, ...map.relays.map((r) => r.buildingId as string)]);
   return map.entrances.filter((e) => e.kind === 'principale' && !closed.has(e.buildingId)).map((door) => ({
     door, home: MORE.homes.includes(buildings.get(door.buildingId)!.asset), streetId: buildings.get(door.buildingId)!.streetId,
+    districtId: buildings.get(door.buildingId)!.districtId,
   }));
 }
 
@@ -27,7 +28,7 @@ function placesFor(state: GameState, map: MapDef, streetId: StreetId, rng: Rng):
   const { districtId } = map.streets[streetId];
   const work = rng.pick(all.filter((e) => e.streetId === streetId));
   const [min, max] = MORE.placeRange;
-  const near = all.filter((e) => distance(e.door.pos, work.door.pos) >= min && map.streets[e.streetId].districtId === districtId)
+  const near = all.filter((e) => distance(e.door.pos, work.door.pos) >= min && e.districtId === districtId)
     .sort((a, b) => distance(a.door.pos, work.door.pos) - distance(b.door.pos, work.door.pos));
   const close = near.filter((e) => distance(e.door.pos, work.door.pos) <= max);
   const pool = close.length >= 2 ? close : near.slice(0, 3);
@@ -88,7 +89,7 @@ export function invent(ctx: SimContext, clients: readonly ClientId[]): ContractT
   const words = { nom: targetName, rue: ofStreet(streetId) };
   return {
     id: 'genere', clientId: rng.pick(clients), goal, targetKind, targetName, streetId, gang, guards, weakness, influence, time, relation: -100,
-    model: rng.pick(gang ? G.models.gang[gang] : G.models[sex]),
+    model: rng.pick((gang && G.models.gang[gang]) || G.models[sex]),
     title: fill(rng.pick(G.titles[goal]), words), brief: fill(`${G.kindBriefs[targetKind]} ${G.goalBriefs[goal]}`, words),
     money: Math.round((base * rng.range(1 - G.spread, 1 + G.spread)) / 10) * 10,
   };

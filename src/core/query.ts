@@ -1,10 +1,12 @@
 /** Petites fonctions partagées par tous les modules : lecture de l'état, géométrie, identifiants. */
 import {
-  BUSINESS_IDS, MILESTONE_IDS, PLAYER_ID, ROOM_IDS,
-  type BusinessId, type Cell, type CellRect, type CivicId, type Cost, type DistrictId, type EntityId, type Front, type GameState,
-  type Item, type Man, type MapDef, type MilestoneId, type MissionState, type RelayDef, type RoomId, type StreetId,
-  type Unit, type Vec2, type Vehicle,
+  BUSINESS_IDS, CELL_KINDS, GROUND_KINDS, MILESTONE_IDS, PLAYER_ID, ROOM_IDS,
+  type BusinessId, type Cell, type CellKind, type CellRect, type CivicId, type Cost, type DistrictId, type EntityId, type Front, type GameState, type GroundKind,
+  type Item, type Man, type MapDef, type MapObject, type MilestoneId, type MissionState, type RelayDef, type RoomId, type StreetId,
+  type Unit, type Vec2, type Vehicle, type WayDef,
 } from './types';
+import { DISTRICTS, STREETS } from '../data';
+import { ORIGIN } from './lists';
 
 /** Seule façon de créer un identifiant d'entité. */
 export function newId(state: GameState): EntityId {
@@ -56,18 +58,134 @@ export function areHostile(a: Unit, b: Unit): boolean {
 export function frontOf(mission: MissionState, streetId: StreetId): Front {
   return mission.sortie ? mission.sortie.fronts[streetId] : mission;
 }
-/** Rue la plus proche d'un point, 0 m si on est dessus. À égalité, la première de la carte. */
-export function streetAt(map: MapDef, p: Vec2): StreetId {
-  let best = map.streetIds[0], gap = Infinity;
-  for (const id of map.streetIds) {
+/** Orientation d'un objet ou d'un bâtiment, en radians, dans le sens de `heading` : quart de tour et biais. */
+export const turnOf = (o: Pick<MapObject, 'rot' | 'angle'>): number => (o.rot * Math.PI) / 2 + (o.angle ?? 0);
+/** Point ramené dans le repère de `o.rect`, comme s'il n'avait pas de biais. */
+export function untilt(o: Pick<MapObject, 'rect' | 'angle'>, p: Vec2): Vec2 {
+  if (!o.angle) return p;
+  const x = o.rect.cx + o.rect.w / 2, z = o.rect.cz + o.rect.d / 2, c = Math.cos(o.angle), s = Math.sin(o.angle), dx = p.x - x, dz = p.z - z;
+  return { x: x + dx * c - dz * s, z: z + dx * s + dz * c };
+}
+/** Le contraire : un point de `o.rect` à sa vraie place sur la carte. */
+export function tilt(o: Pick<MapObject, 'rect' | 'angle'>, p: Vec2): Vec2 {
+  return o.angle ? untilt({ rect: o.rect, angle: -o.angle }, p) : p;
+}
+/** Le point est-il dans l'emprise, à `by` mètres près ? */
+export const onPlacement = (o: Pick<MapObject, 'rect' | 'angle'>, p: Vec2, by = 0): boolean => {
+  const q = untilt(o, p), r = o.rect;
+  return q.x >= r.cx - by && q.z >= r.cz - by && q.x < r.cx + r.w + by && q.z < r.cz + r.d + by;
+};
+/** Rectangle aligné qui contient l'emprise en biais. */
+export function boundsOf(o: Pick<MapObject, 'rect' | 'angle'>): { x0: number; z0: number; x1: number; z1: number } {
+  const { cx, cz, w, d } = o.rect;
+  if (!o.angle) return { x0: cx, z0: cz, x1: cx + w, z1: cz + d };
+  const c = Math.abs(Math.cos(o.angle)), s = Math.abs(Math.sin(o.angle)), a = (w * c + d * s) / 2, b = (w * s + d * c) / 2, x = cx + w / 2, z = cz + d / 2;
+  return { x0: x - a, z0: z - b, x1: x + a, z1: z + b };
+}
+/** Visite les cases que l'emprise remplit : toutes si elle est droite, celles dont le milieu est dedans si elle est en biais. */
+export function cellsOf(o: Pick<MapObject, 'rect' | 'angle'>, visit: (cx: number, cz: number) => void): void {
+  const { cx, cz, w, d } = o.rect;
+  if (!o.angle) {
+    for (let z = cz; z < cz + d; z++) for (let x = cx; x < cx + w; x++) visit(x, z);
+    return;
+  }
+  const b = boundsOf(o);
+  for (let z = Math.floor(b.z0); z < b.z1; z++) for (let x = Math.floor(b.x0); x < b.x1; x++) if (onPlacement(o, { x: x + 0.5, z: z + 0.5 })) visit(x, z);
+}
+const FACES: readonly Vec2[] = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }];
+/** Vers où regarde la façade, en vecteur d'un mètre. */
+export const facing = (o: Pick<MapObject, 'rot' | 'angle'>): Vec2 => (o.angle ? { x: Math.sin(turnOf(o)), z: Math.cos(turnOf(o)) } : FACES[o.rot]);
+/** Point à `ahead` mètres du milieu de la façade, décalé de `aside` le long d'elle. */
+export function frontPoint(o: Pick<MapObject, 'rect' | 'rot' | 'angle'>, ahead: number, aside = 0): Vec2 {
+  const f = FACES[o.rot], { cx, cz, w, d } = o.rect;
+  return tilt(o, { x: cx + w / 2 + f.x * (w / 2 + ahead) + f.z * aside, z: cz + d / 2 + f.z * (d / 2 + ahead) - f.x * aside });
+}
+/** Distance d'un point à une ligne brisée. */
+export function lineGap(points: readonly Vec2[], p: Vec2): number {
+  let best = Infinity;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1], b = points[i], dx = b.x - a.x, dz = b.z - a.z, n = dx * dx + dz * dz;
+    const t = n ? Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / n)) : 0;
+    best = Math.min(best, (p.x - a.x - dx * t) ** 2 + (p.z - a.z - dz * t) ** 2);
+  }
+  return Math.sqrt(best);
+}
+/** Mètres jusqu'à une voie, trottoirs compris : 0 si on est dessus. */
+export function wayGap(way: WayDef, p: Vec2): number {
+  return way.lines ? Math.max(0, Math.min(...way.lines.map((l) => lineGap(l.points, p) - l.half))) : rectDistance(p, way.band);
+}
+const nearestBand = (map: MapDef, p: Vec2, ids: readonly StreetId[]): StreetId => {
+  let best = ids[0], gap = Infinity;
+  for (const id of ids) {
     const d = rectDistance(p, map.streets[id].band);
     if (d < gap) { best = id; gap = d; }
   }
   return best;
+};
+const insideRect = (r: CellRect, p: Vec2) => p.x >= r.cx && p.z >= r.cz && p.x < r.cx + r.w && p.z < r.cz + r.d;
+/** Dans un contour fermé. */
+export function inContour(points: readonly Vec2[], p: Vec2): boolean {
+  let inside = false;
+  for (let i = 0, j = points.length - 1; i < points.length; j = i++) {
+    const a = points[i], b = points[j];
+    if (a.z > p.z !== b.z > p.z && p.x < ((b.x - a.x) * (p.z - a.z)) / (b.z - a.z) + a.x) inside = !inside;
+  }
+  return inside;
 }
-/** Quartier d'un point : celui de la rue la plus proche. */
-export function districtAt(map: MapDef, p: Vec2): DistrictId {
-  return map.streets[streetAt(map, p)].districtId;
+/** Toujours une rue, même à l'autre bout de la ville : pour rattacher un homme à des postes. Pour savoir où l'on est : `streetAt`. */
+export const nearestStreet = (map: MapDef, p: Vec2): StreetId => streetAt(map, p) ?? nearestBand(map, p, map.streetIds);
+/** Plus loin que cela de sa chaussée, on n'est plus dans une rue à prendre d'un quartier neuf. */
+const STREET_REACH = 35;
+/**
+ * Rue à prendre où l'on est, ou RIEN : la plupart des rues de la grande ville n'en sont pas. Dans la vieille ville, comme toujours, la plus
+ * proche. Ailleurs, celle dont la chaussée est à moins de 35 m, dans le même quartier. Pour un nom à écrire : `placeAt`.
+ */
+export function streetAt(map: MapDef, p: Vec2): StreetId | null {
+  if (insideRect(map.origin, p)) return nearestBand(map, p, ORIGIN.streets);
+  const id = districtAt(map, p), quarter = id === null ? undefined : map.districts.find((d) => d.id === id);
+  let best: StreetId | null = null, gap = STREET_REACH;
+  for (const s of quarter?.streetIds ?? []) {
+    const way = map.ways.find((w) => w.streetId === s), d = way ? wayGap(way, p) : rectDistance(p, map.streets[s].band);
+    if (d < gap) { best = s; gap = d; }
+  }
+  return best;
+}
+/** Quartier d'un point, ou RIEN : hors quartier, sur l'autoroute, à la campagne. */
+export function districtAt(map: MapDef, p: Vec2): DistrictId | null {
+  if (insideRect(map.origin, p)) return map.streets[nearestBand(map, p, ORIGIN.streets)].districtId;
+  return map.districts.find((d) => d.contour && inContour(d.contour, p))?.id ?? null;
+}
+/** Voie nommée la plus proche, à moins de `reach` mètres. */
+export function wayAt(map: MapDef, p: Vec2, reach = 60): WayDef | null {
+  let best: WayDef | null = null, gap = reach;
+  for (const w of map.ways) {
+    const b = w.band;
+    if (p.x < b.cx - gap || p.z < b.cz - gap || p.x > b.cx + b.w + gap || p.z > b.cz + b.d + gap) continue;
+    const d = wayGap(w, p);
+    if (d < gap) { best = w; gap = d; }
+  }
+  return best;
+}
+/** Le nom de l'endroit, à écrire dans un texte : sa rue, sinon son quartier, sinon la campagne. Jamais vide. */
+export function placeAt(map: MapDef, p: Vec2): string {
+  const street = streetAt(map, p);
+  if (street) return STREETS[street].name;
+  const id = districtAt(map, p);
+  return wayAt(map, p)?.name ?? (id ? DISTRICTS[id].name : 'La campagne');
+}
+/** Un lieu gardé dans la partie : sa rue à prendre, sinon sa position, sinon son quartier. */
+export interface Where { streetId: StreetId | null; pos?: Vec2 | null; door?: Vec2; districtId?: DistrictId | null }
+/** Son nom, tel qu'écrit sur la carte. */
+export function placeOf(map: MapDef, w: Where): string {
+  if (w.streetId !== null) return STREETS[w.streetId].name;
+  const pos = w.pos ?? w.door;
+  return pos ? placeAt(map, pos) : w.districtId ? DISTRICTS[w.districtId].name : 'La campagne';
+}
+/** Le même dans une phrase : « la rue du Casino », « le quai des Brumes », « l'avenue Centrale », « la campagne ». */
+export function inSentence(name: string): string {
+  const low = name.charAt(0).toLowerCase() + name.slice(1);
+  if (/^(les?|la) |^l'/.test(low)) return low;
+  return /^[aeiouéèê]/.test(low) ? `l'${low}` : `${/^(quai|boulevard|chemin|rond-point|pont|quartier|port|centre|parc|tunnel)/.test(low) ? 'le' : 'la'} ${low}`;
 }
 /** Relais utilisables : ceux des rues tenues. La planque, elle, l'est toujours. */
 export function openRelays(state: GameState, map: MapDef): RelayDef[] {
@@ -109,14 +227,49 @@ const FULL = { businesses: BUSINESS_IDS, rooms: ROOM_IDS, milestones: MILESTONE_
 const V3 = { ...FULL, milestones: MILESTONE_IDS.slice(0, 35) };
 const V1 = { businesses: BUSINESS_IDS.slice(0, 2), rooms: ROOM_IDS.slice(0, 3), milestones: MILESTONE_IDS.slice(0, 8) };
 
+// --- Cases de la carte. Seul endroit où l'on calcule un index : l'origine de la carte n'est pas (0 ; 0). -----------------
+
+type Frame = Pick<MapDef, 'x0' | 'z0' | 'width' | 'depth'>;
+/** Le point, ou la case de ce coin, est dans la carte. */
+export function inMap(map: Frame, x: number, z: number): boolean {
+  return x >= map.x0 && z >= map.z0 && x < map.x0 + map.width && z < map.z0 + map.depth;
+}
+/** Rang d'une case dans `map.cells` et `map.ground`. Ne vérifie rien : `inMap` d'abord si la case peut être dehors. */
+export function cellIndex(map: Frame, cx: number, cz: number): number {
+  return (cz - map.z0) * map.width + cx - map.x0;
+}
+/** Case sous un point. Hors de la carte : un mur. */
+export function cellAt(map: MapDef, x: number, z: number): CellKind {
+  return inMap(map, x, z) ? CELL_KINDS[map.cells[cellIndex(map, Math.floor(x), Math.floor(z))]] : 'mur';
+}
+/** Sol sous un point. Hors de la carte : de l'eau. */
+export function groundAt(map: MapDef, x: number, z: number): GroundKind {
+  return inMap(map, x, z) ? GROUND_KINDS[map.ground[cellIndex(map, Math.floor(x), Math.floor(z))]] : 'eau';
+}
+/** Ramène un point dans la carte, à `margin` mètres du bord au moins. */
+export function intoMap(map: Frame, p: Vec2, margin = 0): Vec2 {
+  return { x: clamp(p.x, map.x0 + margin, map.x0 + map.width - margin), z: clamp(p.z, map.z0 + margin, map.z0 + map.depth - margin) };
+}
+/** La carte entière. */
+export function mapRect(map: Frame): CellRect {
+  return { cx: map.x0, cz: map.z0, w: map.width, d: map.depth };
+}
+
 export function distance(a: Vec2, b: Vec2): number {
   return Math.hypot(a.x - b.x, a.z - b.z);
 }
+/** `Vec2.level` dans un immeuble : 10 dans le hall, 11 au premier étage. Voir `world/sheet.ts`. */
+export const INSIDE = 10;
+/** Dans un étage d'immeuble : la rue n'existe plus pour lui. */
+export const isUpstairs = (p: Vec2): boolean => (p.level ?? 0) >= INSIDE;
 export function toCell(p: Vec2): Cell {
-  return { cx: Math.floor(p.x), cz: Math.floor(p.z) };
+  // Dans un étage, la case est centrée sur le point : la grille y est tournée, voir `Cell`.
+  return isUpstairs(p) ? { cx: p.x - 0.5, cz: p.z - 0.5, level: p.level } : { cx: Math.floor(p.x), cz: Math.floor(p.z) };
 }
 export function cellCenter(c: Cell): Vec2 {
-  return { x: c.cx + 0.5, z: c.cz + 0.5 };
+  const p: Vec2 = { x: c.cx + 0.5, z: c.cz + 0.5 };
+  if (c.level !== undefined) p.level = c.level;
+  return p;
 }
 export function rectCenter(r: CellRect): Vec2 {
   return { x: r.cx + r.w / 2, z: r.cz + r.d / 2 };

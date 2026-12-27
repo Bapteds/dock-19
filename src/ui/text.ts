@@ -1,9 +1,9 @@
 /** Textes et formats français. */
 import { dirtyOf } from '../core/economy';
-import { content } from '../core/query';
+import { content, placeOf } from '../core/query';
 import type { Foes, HomeFacts } from '../core/world';
 import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GANGS, GEAR, HIDEOUT, MILESTONES, NAV, REMOTE, SHOPS, STREETS, WEAPONS, type SquadData } from '../data';
-import {
+import { type DistrictId,
   MILESTONE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId, type ProtectionId,
   type FenceId, type GoodFamily, type HomeLevel, type MapDef, type MissionKind, type MissionOutcome, type MissionStage, type NoticeCause, type RejectReason,
   type RemoteKind, type RemoteTarget, type Resources, type ServiceKind,
@@ -141,11 +141,13 @@ export const HOME_NAMES: Record<HomeLevel, string> = { modeste: 'Maison modeste'
 export const REMOTE_NAMES: Record<RemoteKind, string> = {
   attaquer: 'Attaque', defendre: 'Défense', racketter: 'Racket', cambrioler: 'Cambriolage', escorter: 'Escorte', surveiller: 'Surveillance',
 };
+/** Nom d'un quartier, null : hors quartier. */
+export const zoneName = (id: DistrictId | null): string => (id === null ? 'Hors de la ville' : DISTRICTS[id].name);
 export function targetName(map: MapDef, t: RemoteTarget): string {
   if (t.type === 'rue') return STREETS[t.streetId].name;
   if (t.type === 'commerce') return SHOPS[t.shopId].name;
   const home = map.homes.find((h) => h.id === t.homeId);
-  return home ? `${home.kind === 'commerce' ? 'Boutique' : HOME_NAMES[home.level]}, ${STREETS[home.streetId].name}` : 'Une maison';
+  return home ? `${home.kind === 'commerce' ? 'Boutique' : HOME_NAMES[home.level]}, ${placeOf(map, { streetId: home.streetId, pos: home.doorOutside })}` : 'Une maison';
 }
 
 export const MISSION_NAMES: Record<MissionKind, string> = {

@@ -5,7 +5,7 @@ import { contractById, contractMarks } from '../../core/contracts';
 import { caseById, knownCases } from '../../core/crime';
 import { buildingAt, districtOf, homeOf, isDistrictKnown, isPlaceKnown, knownPeople, personIdOf, sightOf, targetPos as destination, wayAt } from '../../core/nav';
 import { personOf } from '../../core/npc';
-import { V4_OPEN } from '../../core/query';
+import { inMap, V4_OPEN, wayGap } from '../../core/query';
 import { distance, manById, rectCenter, rectDistance } from '../../core/query';
 import type { CivicId, EntityId, GameState, RemoteTarget, Vec2, WayDef } from '../../core/types';
 import { homeFacts, streetDifficulty } from '../../core/world';
@@ -13,7 +13,7 @@ import { BUSINESS, CONTRACTS, DISTRICTS, GANGS, SHOPS, STREETS } from '../../dat
 import type { IconId } from '../icons';
 import { businessIn, siteName } from '../places';
 import { store } from '../store';
-import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, emptyText, foesText, money, pct, targetName, v3Open } from '../text';
+import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, emptyText, foesText, money, pct, targetName, v3Open, zoneName } from '../text';
 import { CASE_STATUS, CRIMES, TARGETS, WARNINGS } from '../text-v4';
 import { remaining } from './draw';
 import { CASE_ICONS, MARKER_LOOK, SERVICE_ICONS, buildingOfService, openCase, targetOf, type Subject } from './blips';
@@ -127,7 +127,7 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
     case 'voie': {
       const w = map.ways.find((o) => o.id === x.id)!, id = w.streetId, area = districtOf(map, at);
       if (!isDistrictKnown(s, area)) return { ...none, title: w.name, owner: 'Quartier inconnu', actions: ['Y aller pour le découvrir'] };
-      if (!id) return { ...none, title: w.name, owner: `${DISTRICTS[area].name}, à personne` };
+      if (!id) return { ...none, title: w.name, owner: area === null ? 'À personne' : `${zoneName(area)}, à personne` };
       const street = s.streets[id], mine = street.owner === 'joueur', warned = street.attack?.warned, foes = watchedFoes(s, id);
       return {
         title: w.name, owner: mine ? 'À toi' : `Tenue par ${GANGS[street.gang].name.replace(/^L/, 'l')}`,
@@ -160,18 +160,18 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
       return { ...none, title: p?.name ?? 'Quelqu\'un', owner: 'Une connaissance', lines: [seen ? 'Sous tes yeux' : home ? `Habite ${wayAt(map, map.entrances.find((e) => e.buildingId === home)?.pos ?? at).name}` : 'Tu ne sais pas où'] };
     }
     case 'civique': { const c = map.civics.find((o) => o.id === x.id)!; return { ...none, title: c.name, owner: wayAt(map, c.doorOutside).name, lines: [CIVIC_LINES[c.id]] }; }
-    case 'point': return { ...none, title: wayAt(map, x.pos)?.name ?? 'Point sur la carte', owner: DISTRICTS[districtOf(map, x.pos)].name };
+    case 'point': return { ...none, title: wayAt(map, x.pos)?.name ?? 'Point sur la carte', owner: zoneName(districtOf(map, x.pos)) };
   }
 }
 /** Ce qu'il y a sous un point, sans repère : un bâtiment connu, une voie, ou le sol. */
 export function underPoint(s: GameState, p: Vec2): Subject {
   const { map } = store.api;
-  if (p.x < 0 || p.z < 0 || p.x > map.width || p.z > map.depth) return { kind: 'point', pos: p };
+  if (!inMap(map, p.x, p.z)) return { kind: 'point', pos: p };
   const lone = V4_OPEN && map.civics.find((c) => c.buildingId === null && isPlaceKnown(s, c.id) && rectDistance(p, c.rect) === 0);
   if (lone) return { kind: 'civique', id: lone.id };
   const id = buildingAt(map, p);
   if (id && isDistrictKnown(s, districtOf(map, p)) && isPlaceKnown(s, id) && map.entrances.some((e) => e.buildingId === id)) return { kind: 'batiment', id };
-  const way = id ? null : map.ways.filter((w) => rectDistance(p, w.band) === 0).sort((a, b) => Number(a.streetId === null) - Number(b.streetId === null))[0];
+  const way = id ? null : map.ways.filter((w) => wayGap(w, p) === 0).sort((a, b) => Number(a.streetId === null) - Number(b.streetId === null))[0];
   return way ? { kind: 'voie', id: way.id } : { kind: 'point', pos: p };
 }
 
@@ -219,9 +219,9 @@ export function find(s: GameState, text: string, from: Vec2): Found[] {
   if (!words.length) return [];
   const all: Found[] = [];
   for (const w of map.ways) {
-    const pos = rectCenter(w.band), area = districtOf(map, pos);
+    const pos = w.lines ? w.lines[0].points[w.lines[0].points.length >> 1] : rectCenter(w.band), area = districtOf(map, pos);
     if (w.streetId && !isDistrictKnown(s, area)) continue;
-    all.push({ key: w.id, name: w.name, note: DISTRICTS[area].name, icon: 'aller', pos, subject: { kind: 'voie', id: w.id } });
+    all.push({ key: w.id, name: w.name, note: zoneName(area), icon: 'aller', pos, subject: { kind: 'voie', id: w.id } });
   }
   const services = new Map((v3Open(map) ? map.services : []).map((x) => [buildingOfService(map, x.id), x.kind]));
   for (const id of new Set(map.entrances.map((e) => e.buildingId))) {

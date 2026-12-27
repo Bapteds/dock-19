@@ -16,7 +16,7 @@ const NOTES = ['clash_att', 'clash_def', 'clash_att_tombe', 'clash_def_tombe', '
 function activeGangs(ctx: SimContext): GangId[] {
   const { state: { streets }, map } = ctx;
   return map.districts.map((d) => d.gang)
-    .filter((gang) => map.streetIds.some((id) => streets[id].owner === 'gang' && streets[id].gang === gang));
+    .filter((gang): gang is GangId => gang !== null && map.streetIds.some((id) => streets[id].owner === 'gang' && streets[id].gang === gang));
 }
 
 function start(ctx: SimContext): void {

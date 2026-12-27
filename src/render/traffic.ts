@@ -23,6 +23,10 @@ export interface TrafficVehicle {
   x: number; z: number;
   /** Posée sur le plateau d'une dépanneuse : hauteur en mètres. */
   y?: number;
+  /** Pente sous les roues, en mètres par mètre vers l'avant : sur la rampe d'un pont. */
+  slope?: number;
+  /** Pente du faisceau des phares : il reste au-dessus d'une rampe qui se redresse. */
+  beam?: number;
   /** Même angle que la simulation : 0 = +Z. */
   heading: number;
   /** m/s, négatif en marche arrière. */
@@ -151,9 +155,9 @@ export class Traffic {
     this.body = this.bodyMaterial();
     this.poolMaterial = new ShaderMaterial({
       uniforms: U, transparent: true, depthWrite: false, blending: AdditiveBlending, side: DoubleSide,
-      vertexShader: `${COMMON_GLSL} attribute vec4 iAt; attribute vec3 iShape; attribute vec3 iCol; varying vec2 vQ; varying vec3 vC, vW; varying float vK;
+      vertexShader: `${COMMON_GLSL} attribute vec4 iAt; attribute vec4 iShape; attribute vec3 iCol; varying vec2 vQ; varying vec3 vC, vW; varying float vK;
       void main() { vQ = position.xy * 2.; vC = iCol; vK = iShape.z; float c = cos(iAt.z), s = sin(iAt.z);
-        vW = vec3(iAt.x, .068, iAt.y) + vec3(c, 0., -s) * position.x * iShape.x + vec3(s, 0., c) * position.y * iShape.y;
+        vW = vec3(iAt.x, .068 + iAt.w + iShape.w * position.y * iShape.y, iAt.y) + vec3(c, 0., -s) * position.x * iShape.x + vec3(s, 0., c) * position.y * iShape.y;
         gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }`,
       // 0 : faisceaux des phares, 1 : lueur ronde. Le grain du bitume mouillé accroche la lumière.
       fragmentShader: `${COMMON_GLSL} varying vec2 vQ; varying vec3 vC, vW; varying float vK;
@@ -166,7 +170,7 @@ export class Traffic {
         a *= (1. - .9 * uDay) * (.45 + .75 * n.g) * mix(1., .6, wet) * (1. - smoothstep(2., 40., outside(vW.xz)));
         gl_FragColor = vec4(vC * a, 1.); }`,
     });
-    this.pools = new InstanceBuffer(new PlaneGeometry(1, 1), this.poolMaterial, MAX_VEHICLES * 4, { iAt: 4, iShape: 3, iCol: 3 });
+    this.pools = new InstanceBuffer(new PlaneGeometry(1, 1), this.poolMaterial, MAX_VEHICLES * 4, { iAt: 4, iShape: 4, iCol: 3 });
     this.pools.mesh.renderOrder = 2.5;
     this.group.add(this.pools.mesh);
     this.build((Object.keys(ASSETS) as AssetId[]).filter((id) => ASSETS[id].category === 'vehicule' || id === 'chien'));
@@ -299,7 +303,7 @@ export class Traffic {
     this.mark++;
     this.pools.begin();
     const e = camera.matrixWorldInverse.elements;
-    const m = new Matrix4(), v = new Vector3();
+    const m = new Matrix4(), v = new Vector3(), TILT = new Matrix4();
     let n = 0, cars = 0;
     for (const car of list) {
       const shape = this.shapes.get(car.model) ?? this.shapes.get('voiture_a');
@@ -334,7 +338,10 @@ export class Traffic {
         const pulse = (t: number) => t < 0.12 || (t > 0.2 && t < 0.34);
         flash = pulse(cycle) ? 2 : pulse((cycle + 0.5) % 1) ? 3 : 0;
       }
-      m.makeRotationY(car.heading).setPosition(car.x, car.y ?? 0, car.z);
+      m.makeRotationY(car.heading);
+      if (car.slope) m.multiply(TILT.makeRotationX(-Math.atan(car.slope)));
+      m.setPosition(car.x, car.y ?? 0, car.z);
+      const lift = car.y ?? 0, slope = car.slope ?? 0;
       const rim = car.rim;
       for (const ink of rim ? [0, U.uPx.value * (car.ink ?? 1.1)] : [0]) {
         if ((ink === 0 && car.outlineOnly) || n >= MAX_SLOTS) continue;
@@ -356,7 +363,7 @@ export class Traffic {
       const toward = (fxz * e[2] + fzz * e[10]) * 1.36;
       if (on) {
         const reach = 11, mid = shape.length / 2 - 0.3 + reach / 2;
-        this.pools.push(car.x + fxz * mid, car.z + fzz * mid, car.heading, 0, 6.4, reach, 0, WHITE[0] * 0.3, WHITE[1] * 0.3, WHITE[2] * 0.3);
+        this.pools.push(car.x + fxz * mid, car.z + fzz * mid, car.heading, lift + (car.beam ?? 0) * mid, 6.4, reach, 0, car.beam ?? 0, WHITE[0] * 0.3, WHITE[1] * 0.3, WHITE[2] * 0.3);
         for (const h of shape.heads) {
           v.copy(h).applyMatrix4(m);
           const a = (0.12 + 0.88 * Math.max(0, toward)) * (1 - 0.75 * U.uDay.value);
@@ -368,7 +375,7 @@ export class Traffic {
       const red = car.burnt ? 0 : (on ? 0.25 : 0) + s.brake * (car.lights === false ? (car.braking ? 0.6 : 0) : 0.75);
       if (red > 0.02) {
         const back = shape.length / 2 + 0.5;
-        this.pools.push(car.x - fxz * back, car.z - fzz * back, car.heading, 0, 4.2, 3.4, 1, RED[0] * 0.24 * red, RED[1] * 0.24 * red, RED[2] * 0.24 * red);
+        this.pools.push(car.x - fxz * back, car.z - fzz * back, car.heading, lift - slope * back, 4.2, 3.4, 1, slope, RED[0] * 0.24 * red, RED[1] * 0.24 * red, RED[2] * 0.24 * red);
         for (const t of shape.tails) {
           v.copy(t).applyMatrix4(m);
           fx.glow(v.x, v.y, v.z, 0.5 + red * 0.35, [RED[0], RED[1], RED[2]], red * (0.1 + 0.9 * Math.max(0, -toward)));
@@ -382,7 +389,7 @@ export class Traffic {
         fx.glow(v.x, v.y, v.z, 1.4, [c[0] * 5, c[1] * 5, c[2] * 5], 1);
         fx.glow(v.x, v.y + 0.2, v.z, 9, c, 0.22);
         fx.light({ x: v.x, y: v.y + 0.9, z: v.z, c, power: 9, range: 14 });
-        this.pools.push(v.x, v.z, 0, 0, 13, 13, 1, c[0] * 0.4, c[1] * 0.4, c[2] * 0.4);
+        this.pools.push(v.x, v.z, 0, lift, 13, 13, 1, 0, c[0] * 0.4, c[1] * 0.4, c[2] * 0.4);
       }
     }
     for (let i = n; i < this.shown; i++) mesh.setVisibleAt(i, false);

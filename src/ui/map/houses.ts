@@ -1,12 +1,12 @@
 /** Au plus près, ce que sont les bâtiments connus : une teinte par genre, leurs portes, leur nom. Un lieu inconnu reste gris et muet. */
 import { fromMap, isDistrictKnown, isPlaceKnown, districtOf, toMap } from '../../core/nav';
-import { V4_OPEN, inRect, rectCenter } from '../../core/query';
+import { V4_OPEN, inRect, rectCenter, onPlacement, untilt } from '../../core/query';
 import type { BuildingPlacement, CellRect, GameState, MapDef, MapView } from '../../core/types';
 import { store } from '../store';
 import { HOME_NAMES, v3Open } from '../text';
 import { C, type Level } from './base';
 import { buildingOfService } from './blips';
-import { inWorld, visible, type Field } from './draw';
+import { inWorld, visible, type Field, aslant } from './draw';
 import { describe } from './facts';
 import { label, widthOf } from './marks';
 
@@ -34,7 +34,7 @@ function doorsOf(map: MapDef, id: string): Door[] {
     for (const e of map.entrances) {
       const b = map.buildings.find((x) => x.id === e.buildingId);
       if (!b) continue;
-      const { cx, cz, w, d } = b.rect, main = e.kind === 'principale', wide = main ? 1.4 : 0.8, deep = main ? 0.45 : 0.25, { x, z } = e.pos;
+      const { cx, cz, w, d } = b.rect, main = e.kind === 'principale', wide = main ? 1.4 : 0.8, deep = main ? 0.45 : 0.25, { x, z } = untilt(b, e.pos);
       // Le mur dont il est le plus loin, vers l'extérieur.
       const out = [cz - z, z - cz - d, cx - x, x - cx - w], side = out.indexOf(Math.max(...out));
       const along = (at: number, from: number, size: number) => Math.min(from + size - wide, Math.max(from, at - wide / 2));
@@ -71,16 +71,19 @@ function houses(s: GameState): House[] {
 export function drawHouses(g: G, s: GameState, view: MapView, level: Level): void {
   const seen = houses(s).filter((x) => visible(view, { x: x.b.rect.cx, z: x.b.rect.cz, w: x.b.rect.w, d: x.b.rect.d })), inset = level === 2 ? 0.4 : 0.5;
   inWorld(g, view, () => {
-    for (const { b: { rect: r }, kind } of seen) {
+    for (const { b, kind } of seen) aslant(g, b, () => {
+      const r = b.rect;
       g.fillStyle = TINTS[kind];
       g.fillRect(r.cx + inset, r.cz + inset, r.w - 2 * inset, r.d - 2 * inset);
-    }
+    });
     if (level < 2) return;
     g.fillStyle = C.contour;
-    for (const { doors } of seen) for (const { rect: r, main } of doors) {
-      g.globalAlpha = main ? 0.85 : 0.4;
-      g.fillRect(r.cx, r.cz, r.w, r.d);
-    }
+    for (const { b, doors } of seen) aslant(g, b, () => {
+      for (const { rect: r, main } of doors) {
+        g.globalAlpha = main ? 0.85 : 0.4;
+        g.fillRect(r.cx, r.cz, r.w, r.d);
+      }
+    });
     g.globalAlpha = 1;
   });
 }
@@ -114,7 +117,7 @@ export function houseNames(g: G, s: GameState, view: MapView, size: number, fiel
     const name = nameOf(s, b), genre = genreOf(b)?.[1] ?? '';
     for (const lines of [[name], split(name), [genre]]) {
       const wide = Math.max(...lines.map((x) => widthOf(g, x, size))), step = size * 1.08, tall = step * lines.length;
-      if (!wide || c.x < wide / 2 + 4 || c.x > view.width - wide / 2 - 4 || ![-1, 1].every((x) => [-1, 1].every((y) => inRect(fromMap(view, c.x + (x * wide) / 2, c.y + (y * tall) / 2), b.rect)))) continue;
+      if (!wide || c.x < wide / 2 + 4 || c.x > view.width - wide / 2 - 4 || ![-1, 1].every((x) => [-1, 1].every((y) => onPlacement(b, fromMap(view, c.x + (x * wide) / 2, c.y + (y * tall) / 2))))) continue;
       if (!field.text(c.x, c.y, wide, tall)) continue;
       lines.forEach((x, i) => label(g, x, c.x, c.y + (i - (lines.length - 1) / 2) * step, size, kind === 'toi' ? '#bff3d1' : '#d8d2c3'));
       break;

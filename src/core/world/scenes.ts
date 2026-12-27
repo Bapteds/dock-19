@@ -8,14 +8,14 @@
  * (unité), `gang`, `seulA`. Lues, facultatives : une référence `homme:12`, `ami:docker`, `commerce:epicerie`, `rival:dockers` ou `habitant:...`
  * dans `contactId` ou n'importe quelle note ; `nom` et `modele` de la personne ; `piege` (`gang` ou `police`) pour un tête-à-tête.
  */
-import { ENEMIES, PHONE_TEXTS, POLICE } from '../../data';
+import { ENEMIES, PHONE_TEXTS, POLICE, GANGS } from '../../data';
 import contracts from '../../data/contracts.json';
 import { giveOrder } from '../combat';
 import { fight } from '../contracts/fight';
 import { linkUnit, personOf } from '../npc';
 import { cellCenter, distance, headingTo, isActive, rectCenter, streetAt, unitById } from '../query';
 import { spawnVehicle } from '../traffic';
-import { GANG_IDS, PLAYER_ID, type CharacterModelId, type Deal, type EnemyId, type GameState, type GangId, type Incident, type IncidentId, type MissionState, type ShopId, type SimContext, type Unit, type Vec2, type VehicleId } from '../types';
+import { GANG_IDS, PLAYER_ID, type CharacterModelId, type Deal, type EnemyId, type GameState, type GangId, type Incident, type IncidentId, type MissionState, type ShopId, type SimContext, type Unit, type Vec2, type VehicleId, type StreetId } from '../types';
 import { checkArrival } from './arrivals';
 import { CITY } from './city';
 import { findCover, lineOfSight } from './geometry';
@@ -25,6 +25,7 @@ import { shopById } from './shops';
 import { freeRing, isAtPeace, spotsNear } from './spots';
 import { roomFor, spawnTeam } from './spawn';
 import { PERIOD, RULES, addPerson, chiefOf, entryFor, isUnseen, sendAway, teamGapTo, townOf } from './visitors';
+import { lanesAround, stepsOn } from './lines/near';
 
 /** Événements qui se jouent dans la rue. Les autres sont une information, ou une scène qu'un autre système joue déjà. */
 const SCENES: ReadonlySet<IncidentId> = new Set<IncidentId>([
@@ -62,7 +63,7 @@ function placeOf(state: GameState, i: Incident): Vec2 | null {
   if (i.pos) return { ...i.pos };
   if (i.kind === 'commercant_police') return shopById(refOf(i, 'commerce') as ShopId | null)?.door ?? null;
   const me = townOf(state) && chiefOf(state.mission!), near = me ? me.pos : rectCenter(CITY.hideout.entrance);
-  const calm = (id: Parameters<typeof isAtPeace>[2]) => !isBrawl(i.kind) || !isAtPeace(state, state.streets[id].gang, id);
+  const calm = (id: StreetId | null) => !isBrawl(i.kind) || (id !== null && !isAtPeace(state, state.streets[id].gang, id));
   const { door } = i.kind === 'dette_ami' ? someone(state, i) : { door: null };
   if (door && distance(door, near) >= RULES.scene[0] && calm(streetAt(CITY, door))) return { ...door };
   // Au calme : ni la zone qu'un gang garde, ni la police.
@@ -82,7 +83,7 @@ export function openScene(ctx: SimContext, i: Incident): boolean {
   const streetId = streetAt(CITY, pos), before = { pos: i.pos, streetId: i.streetId };
   Object.assign(i, { pos, streetId });
   i.memo.scene = 'prevue';
-  if (isBrawl(i.kind)) i.memo.gang = state.streets[streetId].gang;
+  if (isBrawl(i.kind)) i.memo.gang = state.streets[streetId!].gang;
   if (i.kind === 'homme_encercle' && !stage(ctx, m!, i)) {
     // Il est vraiment dehors, ou l'appel n'a pas de sens.
     Object.assign(i, before);
@@ -151,7 +152,7 @@ function stageFrom(ctx: SimContext, m: MissionState, i: Incident, from: Vec2): b
     units.push(man);
     i.memo.victime = man.id;
   } else if (i.kind !== 'commercant_police') {
-    const [u] = units, boss = i.kind === 'rival_seul' ? ENEMIES[Object.values(DISTRICT_PLAN).find((d) => d.gang === rivalOf(i))!.boss] : null;
+    const [u] = units, boss = i.kind === 'rival_seul' ? ENEMIES[Object.values(DISTRICT_PLAN).find((d) => d.gang === rivalOf(i))!.boss!] : null;
     const name = boss?.name ?? who.name, model = boss?.models[0] ?? who.model;
     if (name) u.name = name;
     if (model) u.model = model;
@@ -168,21 +169,19 @@ function stageFrom(ctx: SimContext, m: MissionState, i: Incident, from: Vec2): b
   return true;
 }
 /** Les hommes d'une embuscade de ce gang : ni chef, ni tireur d'élite. */
-const crewOf = (gang: GangId, count: number): EnemyId[] => Array.from({ length: count }, (_, n) => VENGEANCE.rivals[gang][n % VENGEANCE.rivals[gang].length]);
+const crewOf = (gang: GangId, count: number): EnemyId[] => {
+  const men = GANGS[gang].rivals ?? VENGEANCE.rivals[gang];
+  return Array.from({ length: count }, (_, n) => men[n % men.length]);
+};
 /** La force des hommes qu'un gang envoie déjà : une embuscade, ou un raid de boutique quand le joueur est accompagné. */
 function crewSize(m: MissionState): number {
   return m.units.filter((u) => u.faction === 'equipe' && isActive(u) && u.manId !== PLAYER_ID && u.memo.venue === undefined).length >= 2 ? RULES.thugsMore : RULES.thugs;
 }
 /** Sa voiture est arrêtée au bord de la rue, lui au volant : il en descend quand on arrive. Pas de place : il attend à pied. */
 function breakDown(ctx: SimContext, m: MissionState, u: Unit, pos: Vec2): boolean {
-  const spots = ctx.map.roads.lanes.filter((l) => l.junction === null).flatMap(({ points }) => points.slice(1).flatMap((b, n) => {
-    const a = points[n], length = distance(a, b), h = headingTo(a, b);
-    // Contre le trottoir de droite, le plus près possible de lui.
-    return Array.from({ length: Math.max(0, Math.floor(length / 4) - 2) }, (_, k) => {
-      const at = (k + 1.5) * 4;
-      return { heading: h, pos: { x: a.x + Math.sin(h) * at - Math.cos(h) * 1.2, z: a.z + Math.cos(h) * at + Math.sin(h) * 1.2 } };
-    });
-  })).filter((s) => distance(s.pos, pos) < 22 && isUnseen(ctx, m, s.pos)).sort((a, b) => distance(a.pos, pos) - distance(b.pos, pos));
+  // Contre le trottoir de droite, le plus près possible de lui.
+  const spots = lanesAround(ctx.map, pos, 24).filter((l) => l.junction === null && l.speed < 15).flatMap((l) => stepsOn(l, 4).map(({ x, z, heading: h }) => (
+    { heading: h, pos: { x: x - Math.cos(h) * 1.2, z: z + Math.sin(h) * 1.2 } }))).filter((s) => distance(s.pos, pos) < 22 && isUnseen(ctx, m, s.pos)).sort((a, b) => distance(a.pos, pos) - distance(b.pos, pos));
   for (const s of spots.slice(0, 6)) {
     const car = spawnVehicle(ctx, { model: BROKEN, ...s, role: 'contrat', mode: 'gare', crew: [u] });
     if (car) { u.memo.enPanne = car.id; return true; }
@@ -327,7 +326,7 @@ function springTrap(ctx: SimContext, m: MissionState, kind: 'police' | 'gang', a
   const { state } = ctx, me = chiefOf(m);
   if (!me || !isActive(me)) return false;
   if (kind === 'police') { callPatrol(ctx, m, me.pos, RULES.trapPatrol, RULES.trapHeat); return true; }
-  const streetId = streetAt(ctx.map, at), local = state.streets[streetId].gang;
+  const streetId = streetAt(ctx.map, at), local = streetId === null ? null : state.streets[streetId].gang;
   // Un gang avec qui un accord tient n'envoie personne.
   const gang = [from, local, ...GANG_IDS].find((g) => g !== null && !isAtPeace(state, g, streetId)) ?? null;
   if (gang === null) return false;

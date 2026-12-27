@@ -5,9 +5,11 @@ import {
 } from 'three';
 import type { MapDef } from '../core/types';
 import type { Halo } from './city';
-import { COMMON_GLSL, MARGIN, REFLECT_LAYER, seeded, U } from './shared';
+import { COMMON_GLSL, REFLECT_LAYER, seeded, U } from './shared';
 
 const HEIGHT = 15;
+/** Côté de la nappe de brume, centrée sur la caméra : plus que ce qu'elle voit. */
+const MIST = 420;
 
 function instanced(base: BufferGeometry, count: number, name: string, size: number, fill: (i: number, out: Float32Array) => void): InstancedBufferGeometry {
   const g = new InstancedBufferGeometry();
@@ -24,6 +26,7 @@ export class Weather {
   readonly group = new Group();
   private rainGeometry: InstancedBufferGeometry;
   private splashGeometry: InstancedBufferGeometry;
+  private mist: Mesh;
   private haloMesh: Mesh | null = null;
   private coneMesh: Mesh | null = null;
   private uCenter = { value: new Vector3() };
@@ -95,7 +98,7 @@ export class Weather {
       void main() { float d = length(vQ); float a = smoothstep(.45, .1, abs(d - .62)) + smoothstep(.35, 0., d) * (1. - vT); gl_FragColor = vec4(vC * a * .75, 1.); }`,
     }));
 
-    const mistPlane = new PlaneGeometry(map.width + MARGIN * 2, map.depth + MARGIN * 2).rotateX(-Math.PI / 2);
+    const mistPlane = new PlaneGeometry(MIST, MIST).rotateX(-Math.PI / 2);
     const mist = new Mesh(mistPlane, new ShaderMaterial({
       uniforms: local, transparent: true, depthWrite: false,
       vertexShader: 'varying vec3 vW; void main() { vW = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',
@@ -114,7 +117,8 @@ export class Weather {
         gl_FragColor = vec4(fogged(c, vW), min(m * .34, .8) * (1. - maskAt(p).g));
       }`,
     }));
-    mist.position.set(map.width / 2, 1.15, map.depth / 2);
+    mist.position.y = 1.15;
+    this.mist = mist;
     mist.renderOrder = 4;
     rain.renderOrder = 8;
     splash.renderOrder = 3;
@@ -165,6 +169,7 @@ export class Weather {
   /** `mirror` : la caméra du reflet voit les halos par en dessous. */
   update(center: { x: number; z: number }, view: number, aspect: number, right: Vector3, up: Vector3, dir: Vector3, high: boolean): void {
     this.uCenter.value.set(center.x, 0, center.z);
+    this.mist.position.x = center.x; this.mist.position.z = center.z;
     this.uSize.value = view * Math.max(1.5, aspect) * 1.25;
     this.uRight.value.copy(right);
     this.uUp.value.copy(up);

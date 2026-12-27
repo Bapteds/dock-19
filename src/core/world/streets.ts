@@ -1,5 +1,6 @@
 /** Les six rues neuves : postes, entrées, patrouilles, caisses. Propriétaire : dev-monde. Emprises dans `plan.ts`. */
-import type { CellRect, QuarterTurn, StreetDef, Vec2 } from '../types';
+import { QUARTERS } from '../../data';
+import type { CellRect, QuarterTurn, StreetDef, StreetId, Vec2 } from '../types';
 import { DISTRICT_PLAN, STREET_PLAN, type NewStreetId } from './plan';
 
 type Spot = readonly [x: number, z: number];
@@ -97,6 +98,17 @@ export function newStreet(id: NewStreetId): StreetDef {
   return {
     id, districtId: DISTRICT_PLAN.port.streets.includes(id) ? 'port' : 'centre',
     band: { ...band }, area: { ...area }, captureZone: { ...capture }, playerSpawn: p.spawn, exitZone: p.exit,
+    enemySpawns: p.enemies.map(at), reinforcementSpawns: p.reinforcements.map(at), policeSpawns: p.police.map(at),
+    policeCarSlots: [...p.cars], roadblockSlots: [...p.blocks], civilianSpawns: p.civilians.map(at), patrol: p.patrol.map(at),
+    containerSpots: p.containers.map(([cx, cz]) => ({ cx, cz })),
+  };
+}
+
+/** Une rue à prendre d'un quartier neuf : ses postes sont dans `src/data/quartiers/<id>.json`, `fronts`. */
+export function frontStreet(id: StreetId): StreetDef {
+  const quarter = QUARTERS.find((q) => q.fronts?.[id]), p = quarter!.fronts![id], at = ([x, z]: Spot): Vec2 => ({ x, z });
+  return {
+    id, districtId: quarter!.id, band: { ...p.capture }, area: p.area, captureZone: p.capture, playerSpawn: p.spawn, exitZone: p.exit,
     enemySpawns: p.enemies.map(at), reinforcementSpawns: p.reinforcements.map(at), policeSpawns: p.police.map(at),
     policeCarSlots: [...p.cars], roadblockSlots: [...p.blocks], civilianSpawns: p.civilians.map(at), patrol: p.patrol.map(at),
     containerSpots: p.containers.map(([cx, cz]) => ({ cx, cz })),

@@ -1,7 +1,7 @@
 /** Jalons et statistiques lues dans l'état. */
 import { MILESTONES, STREETS } from '../../data';
 import { V4_OPEN, content } from '../query';
-import { DISTRICT_IDS, STREET_IDS, type MilestoneId, type SimContext, type StreetId } from '../types';
+import { ORIGIN, STREET_IDS, type MilestoneId, type SimContext, type StreetId } from '../types';
 import { legacyBonus } from './legacy';
 import { gain } from './resources';
 import { bossesBeaten } from './town';
@@ -15,8 +15,9 @@ export function stepMilestones(ctx: SimContext): void {
   stats.rues_port = STREET_IDS.filter((id) => STREETS[id].district === 'port' && held(id)).length;
   stats.rues_centre = STREET_IDS.filter((id) => STREETS[id].district === 'centre' && held(id)).length;
   // Une rue prise par une équipe envoyée compte aussi : sans ça, la suivante ne s'ouvrirait jamais.
-  stats.rues_prises = Math.max(stats.rues_prises, stats.rues_tenues + stats.rues_port + stats.rues_centre);
-  stats.quartiers_controles = DISTRICT_IDS.filter((id) => state.districts[id].controlled).length;
+  stats.rues_prises = Math.max(stats.rues_prises, STREET_IDS.filter(held).length);
+  // « La ville est à nous » et le prestige : les trois quartiers d'origine, quoi qu'on ajoute autour.
+  stats.quartiers_controles = ORIGIN.districts.filter((id) => state.districts[id].controlled).length;
   stats.chefs_battus = Math.max(stats.chefs_battus, bossesBeaten(ctx));
   stats.hommes_max = Math.max(stats.hommes_max, state.men.length);
   stats.police_niveau_max = Math.max(stats.police_niveau_max, state.police.level);

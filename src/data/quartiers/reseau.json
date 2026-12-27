@@ -1,0 +1,18 @@
+{
+  "id": "reseau",
+  "name": "Routes entre les quartiers",
+  "streets": [
+    {"id": "sortie_acacias", "name": "Rue des Acacias", "kind": "petite", "points": [[0, 19], [-60, 10], [-180, -66]], "laneWidth": 5, "walk": [0, 0], "lamps": 0, "verge": [2, 2], "heavy": false, "raccord": {"debut": "rue_acacias:ouest"}},
+    {"id": "sortie_moulin", "name": "Rue du Moulin", "kind": "petite", "points": [[0, 45], [-70, 42], [-190, -2]], "laneWidth": 5, "walk": [0, 0], "lamps": 0, "verge": [2, 2], "heavy": false, "raccord": {"debut": "rue_moulin:ouest"}},
+    {"id": "sortie_gare", "name": "Rue de la Gare", "kind": "petite", "points": [[0, 71], [-70, 71], [-200, 54]], "laneWidth": 5, "walk": [0, 0], "lamps": 0, "verge": [2, 2], "heavy": false, "raccord": {"debut": "rue_gare:ouest"}},
+    {"id": "sortie_grande_ouest", "name": "Grande Avenue", "kind": "avenue", "points": [[0, 101], [-90, 101], [-210, 110]], "walk": [0, 0], "lamps": 0, "verge": [2, 2], "raccord": {"debut": "grande_avenue:ouest"}},
+    {"id": "sortie_conteneurs", "name": "Rue des Conteneurs", "kind": "petite", "points": [[0, 133], [-200, 138]], "laneWidth": 5, "walk": [0, 0], "lamps": 0, "verge": [2, 2], "raccord": {"debut": "rue_conteneurs:ouest"}},
+    {"id": "sortie_quai_ouest", "name": "Quai des Brumes", "kind": "petite", "points": [[0, 165], [-200, 165]], "laneWidth": 5, "walk": [0, 0], "lamps": 0, "verge": [2, 1.5], "raccord": {"debut": "quai_brumes:ouest"}},
+    {"id": "sortie_boulevard", "name": "Boulevard des Lumières", "kind": "principale", "points": [[240, 23], [310, 18], [430, -40]], "median": 4, "medianKind": "peint", "walk": [0, 0], "lamps": 0, "verge": [2, 2], "raccord": {"debut": "boulevard_lumiere:est"}},
+    {"id": "sortie_casino", "name": "Rue du Casino", "kind": "petite", "points": [[240, 57], [310, 57], [440, 36]], "laneWidth": 5, "walk": [0, 0], "lamps": 0, "verge": [2, 2], "raccord": {"debut": "rue_casino:est"}},
+    {"id": "sortie_grande_est", "name": "Grande Avenue", "kind": "avenue", "points": [[240, 101], [330, 101], [450, 96]], "walk": [0, 0], "lamps": 0, "verge": [2, 2], "raccord": {"debut": "grande_avenue:est"}},
+    {"id": "sortie_docks", "name": "Rue des Docks", "kind": "petite", "points": [[240, 133], [440, 138]], "laneWidth": 5, "walk": [0, 0], "lamps": 0, "verge": [2, 2], "raccord": {"debut": "rue_docks:est"}},
+    {"id": "sortie_quai_est", "name": "Quai des Brumes", "kind": "petite", "points": [[240, 165], [440, 165]], "laneWidth": 5, "walk": [0, 0], "lamps": 0, "verge": [2, 1.5], "raccord": {"debut": "quai_brumes:est"}}
+  ],
+  "junctions": []
+}

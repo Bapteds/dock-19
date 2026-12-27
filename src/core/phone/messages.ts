@@ -7,7 +7,7 @@
 import { PHONE } from '../../data';
 import { tapReason } from '../crime';
 import { lifeMessage } from '../npc';
-import { newId, rectCenter, streetAt } from '../query';
+import { newId, rectCenter, streetAt, inSentence, placeAt } from '../query';
 import { STREET_IDS } from '../types';
 import type {
   CallChoice, ContactKind, GameState, Man, Message, SimContext, StreetId, TextRef, TripRequest,
@@ -207,7 +207,7 @@ function* topics(ctx: SimContext, free: Man[]): Generator<Topic> {
     const from = ctx.rng.pick(idle), alone = !state.men.some((m) => ['avec_moi', 'en_route'].includes(whereIs(state, m.id)));
     const join = come(state, idOf(from), 'rejoins', { purpose: 'rejoindre', mode: 'pied', vehicleId: null });
     const car = state.garage[0] ? come(state, idOf(from), 'viens', { purpose: 'chercher', mode: 'voiture', vehicleId: state.garage[0].id }) : null;
-    if (state.police.level >= 2) yield { key: 'police', every: M.topicEvery, stake: false, from, params: { rue: streetName(streetAt(map, boss.pos)) }, replies: [car ?? join, answer('je_gere')] };
+    if (state.police.level >= 2) yield { key: 'police', every: M.topicEvery, stake: false, from, params: { rue: inSentence(placeAt(map, boss.pos)) }, replies: [car ?? join, answer('je_gere')] };
     if (alone && now - Number(memo.dehorsA ?? now) >= M.aloneAfter) {
       yield { key: idle.length > 1 ? 'seul' : 'seul_un', every: M.topicEvery, stake: false, from, params: { nombre: countOf(idle.length) }, replies: [join, street(state, from), answer('restez')] };
     }

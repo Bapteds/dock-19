@@ -2,7 +2,7 @@
 import { PLAYER, TRAFFIC } from '../../data';
 import { placeBody } from '../npc';
 import { distance, isActive, vehicleById } from '../query';
-import { bodyDistance } from '../traffic';
+import { reachGap } from '../traffic';
 import type { Body, EntityId, GameState, MapDef, PlayerCommand, RejectReason, SimContext, Unit, Vehicle } from '../types';
 import { getMap, lineOfSight } from '../world';
 import { playerUnit } from './move';
@@ -28,7 +28,7 @@ export function checkTrunk(state: GameState, unit: Unit, car: Vehicle | null): R
   if (!car) return 'introuvable';
   if (car.role !== 'equipe') return 'verrouille';
   if (car.mode === 'epave' || car.burnLeft !== null || car.hp <= 0) return 'vehicule_hors_service';
-  if (bodyDistance(car, unit.pos) > REACH || Math.abs(car.speed) > TRAFFIC.drive.exitMaxSpeed) return 'hors_de_portee';
+  if (reachGap(car, unit.pos) > REACH || Math.abs(car.speed) > TRAFFIC.drive.exitMaxSpeed) return 'hors_de_portee';
   const inside = bodyInTrunk(state, car.id);
   if (state.player.bodyId !== null) return inside ? 'vehicule_plein' : null;
   return inside && freeHands(state, unit) ? null : 'inutile';

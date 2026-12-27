@@ -1,12 +1,13 @@
 /** Livraison : une camionnette à conduire d'une zone de retour à une autre, ou chez un commerçant. */
 import { ACTIONS, MISSIONS, TRAFFIC, VEHICLES } from '../../data';
-import { distance, inRect, isActive, rectCenter, streetAt, vehicleById } from '../query';
+import { distance, inRect, isActive, rectCenter, streetAt, vehicleById, nearestStreet } from '../query';
 import { spawnVehicle } from '../traffic';
 import type { CellRect, GameState, MissionOutcome, MissionState, RejectReason, SimContext, Vec2, Vehicle } from '../types';
 import { CITY } from './city';
 import { setObjective } from './missions';
 import { startAction } from './sortie';
 import { currentBase, openBases, teamGap } from './turf';
+import { nearestLane } from './lines/near';
 
 export function checkDelivery(state: GameState): RejectReason | null {
   const { mission } = state;
@@ -19,19 +20,7 @@ export function checkDelivery(state: GameState): RejectReason | null {
 
 /** Point de chaussée le plus proche : une voiture ne monte pas jusqu'à la porte. */
 function roadside(p: Vec2): Vec2 {
-  let best = p, gap = Infinity;
-  for (const lane of CITY.roads.lanes) {
-    if (lane.junction !== null) continue;
-    for (let i = 1; i < lane.points.length; i++) {
-      const a = lane.points[i - 1], b = lane.points[i];
-      const len2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2;
-      const t = Math.max(0, Math.min(1, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / len2));
-      const q = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
-      const d = distance(p, q);
-      if (d < gap) { best = q; gap = d; }
-    }
-  }
-  return best;
+  return nearestLane(CITY, p)?.pos ?? p;
 }
 
 function pickDropoff(ctx: SimContext, from: Vec2): CellRect {
@@ -63,7 +52,7 @@ export function startDelivery(ctx: SimContext): RejectReason | null {
   }
   if (!van) return 'pas_encore_disponible';
   const dropoff = pickDropoff(ctx, van.pos);
-  startAction(ctx, mission, 'livraison', streetAt(ctx.map, rectCenter(dropoff)), rectCenter(dropoff));
+  startAction(ctx, mission, 'livraison', nearestStreet(ctx.map, rectCenter(dropoff)), rectCenter(dropoff));
   Object.assign(mission.sortie!, { vehicleId: van.id, dropoff });
   return null;
 }

@@ -4,7 +4,7 @@
  */
 import type { Frame } from '../app/api';
 import { directAim, steadiness, type DirectAim } from '../core/combat/direct';
-import { areHostile, clamp, distance } from '../core/query';
+import { areHostile, clamp, distance, toCell } from '../core/query';
 import type { MapDef, Unit, Vec2, Vehicle } from '../core/types';
 import { stopsShot } from '../core/world';
 import { ASSETS, COMBAT, WEAPONS, type WeaponData } from '../data';
@@ -87,12 +87,11 @@ export class Aim {
     frame: Frame, map: MapDef, hero: HeroPose, range: number, shot: DirectAim, target: Vec2 | null,
     from: Vec2, cursor: Vec2, gap: number, dx: number, dz: number, yaw: number, marks: Marks, over: Marks,
   ): void {
-    const { state } = frame, cell = { cx: 0, cz: 0 };
+    const { state } = frame, { level } = hero.unit.pos;
     // Mur ou couverture haute, puis carrosserie.
     let stop = Infinity;
     for (let d = RAY_START; d < Math.min(gap, range); d += RAY_STEP) {
-      cell.cx = Math.floor(from.x + dx * d); cell.cz = Math.floor(from.z + dz * d);
-      if (stopsShot(state, map, cell)) { stop = d; break; }
+      if (stopsShot(state, map, toCell({ x: from.x + dx * d, z: from.z + dz * d, level }))) { stop = d; break; }
     }
     for (const v of state.traffic.vehicles) {
       if (Math.abs(v.pos.x - from.x) > range + 6 || Math.abs(v.pos.z - from.z) > range + 6 || v.id === (shot.target?.vehicleId ?? -1)) continue;

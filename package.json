@@ -7,7 +7,7 @@
     "dev": "vite",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tsconfig.core.json && node tools/check-core.mjs",
     "build": "vite build",
-    "check": "npm run typecheck && node tools/check-streets.mjs --strict && node tools/check-stability.mjs && npm run build && node scripts/smoke.mjs",
+    "check": "npm run typecheck && node tools/check-streets.mjs --strict && node tools/check-stability.mjs && node tools/check-quarter.mjs && npm run build && node scripts/smoke.mjs",
     "asset": "node tools/asset.mjs",
     "assets": "node tools/assets.mjs"
   },

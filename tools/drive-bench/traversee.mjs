@@ -38,7 +38,7 @@ function watch(state, map, car, run) {
     const { w, l } = shapeOf(v.model);
     // Au-delà de l'écart permis (1,1 m), c'est le joueur qui vient de la pousser là : compté à part.
     // Seulement ce qui dépasse à cause de l'écart : le même coin, voiture au milieu de sa voie, serait sur la chaussée.
-    const road = (x, z) => map.ground[Math.floor(z) * map.width + Math.floor(x)] === 'route';
+    const road = (x, z) => map.ground[(Math.floor(z) - map.z0) * map.width + Math.floor(x) - map.x0] === 0;
     if ([-0.5, 0, 0.5].some((k) => { const x = v.pos.x + sin(v.heading) * l * k - cos(v.heading) * w / 2, z = v.pos.z + cos(v.heading) * l * k + sin(v.heading) * w / 2, e = v.memo.ecart ?? 0; return !road(x, z) && road(x - cos(v.heading) * e, z + sin(v.heading) * e); })) { if ((v.memo.ecart ?? 0) < -1.15) flow.pousse++; else flow.hors++; }
     const mine = discs(v);
     if (state.traffic.vehicles.some((o) => o !== v && o !== car && hypot(o.pos.x - v.pos.x, o.pos.z - v.pos.z) < 12 && discs(o).some((a) => mine.some((b) => hypot(a.x - b.x, a.z - b.z) < a.r + b.r - 0.05)))) flow.touche++;

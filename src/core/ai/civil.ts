@@ -120,6 +120,8 @@ function panic(b: Brain, u: AiUnit, source: Vec2): void {
   hold(b, u);
 }
 
+/** Plus loin, on n'y va pas à pied, en mètres : la vieille ville tient dedans. */
+const NEXT_STREET = 260;
 /**
  * Promenade en ville : la prochaine étape est devant lui, dans sa rue ou parfois dans la voisine.
  * Il ne fait demi-tour que s'il n'a plus rien devant, et ne revient pas d'où il vient.
@@ -133,7 +135,8 @@ function stroll(b: Brain, u: AiUnit): Vec2 | null {
   // Une seule étape voisine parmi celles de sa rue : il change de rue de temps en temps.
   const next = rng.pick([at - 1, at + 1].filter((i) => i >= 0 && i < streetIds.length).map((i) => streetIds[i]));
   const near = [...streets[next].civilianSpawns].sort((p, q) => distance(p, u.pos) - distance(q, u.pos))[0];
-  if (near) options.push({ to: near, streetId: next });
+  // D'une liste à l'autre, deux rues voisines dans la grande ville peuvent être à un kilomètre.
+  if (near && distance(near, u.pos) < NEXT_STREET) options.push({ to: near, streetId: next });
   const fresh = options.filter((o) => distance(o.to, u.pos) > 3 && (!from || distance(o.to, from) > 3));
   const ahead = from ? fresh.filter((o) => Math.abs(angleDelta(headingTo(from, u.pos), headingTo(u.pos, o.to))) < Math.PI / 2) : fresh;
   const pool = ahead.length ? ahead : fresh;

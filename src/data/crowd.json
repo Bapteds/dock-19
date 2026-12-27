@@ -1,5 +1,6 @@
 {
   "maxWalkers": 120,
+  "outside": {"walkers": 6, "looks": {"passant_1": 20, "passant_2": 10, "passant_3": 25, "passant_docker": 5, "passante_1": 20, "passante_2": 12, "passante_3": 10, "passante_chic": 0}},
   "spawnMin": 32,
   "spawnMax": 58,
   "despawnDistance": 68,

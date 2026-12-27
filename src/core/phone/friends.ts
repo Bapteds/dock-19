@@ -18,7 +18,7 @@ import { addContact, contactById } from './contacts';
 import { checkGuest, startGuest } from './guests';
 import { canStart, startIncident } from './incidents';
 import { addMessage } from './messages';
-import { bossOf, inDanger, note, spanOf, talk } from './people';
+import { bossOf, inDanger, note, spanOf, talk, quarterName } from './people';
 import { isPhoneLive } from './read';
 import { startTrip, tripOf } from './trips';
 
@@ -115,7 +115,7 @@ function serve(ctx: SimContext, contact: Contact, id: FriendId, params: Record<s
   const { state } = ctx, boss = bossOf(state);
   switch (id) {
     // Au comptoir, on entend tout : les adresses d'un quartier.
-    case 'serveuse': { const d = DISTRICT_IDS.find((x) => !isFullyKnown(state, x))!; revealDistrict(ctx, d); params.quartier = { banlieue: 'la banlieue', port: 'le port', centre: 'le centre' }[d]; break; }
+    case 'serveuse': { const d = DISTRICT_IDS.find((x) => !isFullyKnown(state, x))!; revealDistrict(ctx, d); params.quartier = quarterName(d); break; }
     case 'chauffeur': { const trip = startGuest(ctx, contact, 'chercher', 'voiture'); if (!trip) return false; trip.memo.chauffeur = true; params.temps = spanOf(trip.arrivesAt - state.time.now); break; }
     // Les mêmes soins que le médecin, sans la note : il ne se fait pas payer.
     case 'infirmier': { const who = patient(state)!, price = carePrice(state); addDirty(ctx, price, 'achat'); if (careFor(ctx, who)) { addDirty(ctx, -price, 'achat'); return false; } params.nom = manById(state, who)?.name.split(' ')[0] ?? ''; break; }

@@ -6,7 +6,7 @@
  * (`anchors`) : agrandir la ville ne la change pas. La seconde, `people.second`, habite les bâtiments nouveaux et travaille
  * partout ; un ancien peut y gagner des proches, rien d'autre. Contrôle : `node tools/check-stability.mjs`.
  */
-import { CLOCK, DISTRICTS, PEOPLE, TOWN } from '../../../data';
+import { CLOCK, DISTRICTS, PEOPLE, TOWN, CROWD } from '../../../data';
 import DATA from '../../../data/people.json';
 import { distance, rectCenter } from '../../query';
 import type {
@@ -32,8 +32,8 @@ export interface Seat {
   first: Resident | null;
   /** Il tient une boutique cambriolable : il y est aux heures de `residents.ts`, et loge ailleurs. */
   keeper: boolean;
-  districtId: DistrictId;
-  streetId: StreetId;
+  districtId: DistrictId | null;
+  streetId: StreetId | null;
   /** De la première promotion : ses habitudes ne lisent que les lieux d'origine et ses proches de la même promotion. */
   origin: boolean;
   links: { to: number; kind: LinkKind }[];
@@ -95,7 +95,7 @@ function build(): Roster {
     const flats: { id: string; buildingId: string }[] = [];
     for (let n = 1; n <= Math.max(dwellings.immeuble, dwellings.tour); n++) for (const b of blocks) if (n <= levels(b)) flats.push({ id: `${b.id}/${n}`, buildingId: b.id });
     /** Commerçant sans immeuble neuf où loger : un étage de plus dans un ancien, au-dessus des autres. */
-    const attic = (districtId: DistrictId) => {
+    const attic = (districtId: DistrictId | null) => {
       const old = map.buildings.filter((b) => /^(immeuble|tour)/.test(b.asset)), b = old.find((o) => o.districtId === districtId) ?? old[0];
       let n = levels(b) + 1;
       while (seats.some((s) => s.dwelling === `${b.id}/${n}`)) n++;
@@ -192,7 +192,7 @@ export function personAt(seat: Seat, generation: number): Person {
 /** Premiers tirages d'une personne : allure, puis prénom. Le caractère suit, sur le même `rng`. */
 function draw(seat: Seat, generation: number): { rng: Rng; model: CharacterModelId; given: string; list: readonly string[] } {
   const rng = rngOf(`personne:${idOf(seat.key, generation)}`), { men, women } = DATA.names;
-  const model = rng.weighted(DISTRICTS[seat.districtId].looks) as CharacterModelId, list = model.startsWith('passante') ? women : men;
+  const model = rng.weighted((seat.districtId === null ? CROWD.outside : DISTRICTS[seat.districtId]).looks) as CharacterModelId, list = model.startsWith('passante') ? women : men;
   return { rng, model, given: rng.pick(list), list };
 }
 function create(seat: Seat, id: string, generation: number): Person {

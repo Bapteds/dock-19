@@ -1,5 +1,5 @@
 /** Propriétaire : dev-economie. Signatures fixées par docs/ARCHITECTURE.md. */
-import { ECONOMY, HIDEOUT, MEN } from '../../data';
+import { ECONOMY, HIDEOUT, MEN, OPEN_STREETS } from '../../data';
 import { PHONE_OPEN } from '../query';
 import { ROOM_IDS, type Cost, type GameState, type SimContext } from '../types';
 import { payFrom, stepFinance } from './finance';
@@ -38,7 +38,7 @@ export { canLeave, carryOver, fortuneOf, hardness, influenceGain, leavePoints, l
 export function initEconomy(ctx: SimContext): void {
   const { state } = ctx;
   state.resources = { ...ECONOMY.start.resources };
-  state.unlocks = [...ECONOMY.start.unlocks];
+  state.unlocks = [...ECONOMY.start.unlocks, ...OPEN_STREETS];
   for (const id of ROOM_IDS) state.rooms[id].level = HIDEOUT.startLevels[id];
   state.nextPaydayAt = state.time.now + MEN.paydayInterval;
   createStartingMen(ctx);

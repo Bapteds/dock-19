@@ -1,6 +1,6 @@
 /** Fourgon blindé : il traverse la ville, l'équipe l'arrête, le vide et s'éloigne. */
 import { ACTIONS, MISSIONS, TRAFFIC } from '../../data';
-import { distance, isActive, rectCenter, streetAt, unitById, vehicleById } from '../query';
+import { distance, isActive, rectCenter, streetAt, unitById, vehicleById, nearestStreet } from '../query';
 import { emptyVehicle, spawnVehicle } from '../traffic';
 import type { GameEvent, LootContainer, MissionOutcome, MissionState, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { freeSpot } from './geometry';
@@ -8,6 +8,7 @@ import { addContainer, setObjective } from './missions';
 import { removeUnits } from './population';
 import { startAction } from './sortie';
 import { crewSpot, isHidden, roomFor, spawnEnemy, squadList } from './spawn';
+import { startsNear } from './lines/near';
 
 /** Réglages de tracé, sans effet sur l'équilibrage : nouvel essai (s), demi-largeur de voie (m), arrêt (m/s). */
 const RETRY = 15;
@@ -28,7 +29,8 @@ export function truckOf(ctx: SimContext, mission: MissionState): Vehicle | null 
   return ctx.state.traffic.vehicles.find((v) => v.role === 'fourgon_blinde' && v.mode !== 'epave' && v.id !== mission.memo.fourgon_fini) ?? null;
 }
 
-/** Il entre par le bord de la carte, sur une voie de camion, hors de vue. */
+const FROM = 260;
+/** Il entre par le bord de la carte, ou vient d'une rue des environs, sur une voie de camion, hors de vue. */
 function sendTruck(ctx: SimContext, mission: MissionState): void {
   const { state, map, rng } = ctx;
   const { jobs, time } = state;
@@ -37,10 +39,9 @@ function sendTruck(ctx: SimContext, mission: MissionState): void {
   jobs.armoredAt = time.now + RETRY;
   const squad = squadList(ACTIONS.fourgon.guards);
   if (roomFor(ctx, mission, squad.length, false) < squad.length) return;
-  for (const lane of rng.shuffle(map.roads.lanes.filter((l) => l.entry && l.heavy))) {
-    const [a, b] = lane.points;
-    const heading = Math.atan2(b.x - a.x, b.z - a.z);
-    const pos = { x: a.x + Math.sin(heading) * BEHIND, z: a.z + Math.cos(heading) * BEHIND };
+  const me = mission.units.find((u) => u.faction === 'equipe')?.pos ?? map.hideout.vehicleSpawn.pos;
+  for (const { lane, heading, pos } of rng.shuffle(startsNear(map, me, TRAFFIC.spawnMin, FROM, true))) {
+    const b = lane.points[lane.points.length - 1];
     if (nearest(mission, pos) < TRAFFIC.spawnMin || !isHidden(ctx, mission, pos)) continue;
     const crew = squad.map((enemy) => spawnEnemy(ctx, mission, enemy, 'convoyeur', crewSpot(pos, heading), null, b));
     const truck = spawnVehicle(ctx, { model: 'fourgon_blinde', pos, heading, role: 'fourgon_blinde', mode: 'circule', crew });
@@ -65,7 +66,7 @@ function isBlocked(ctx: SimContext, mission: MissionState, truck: Vehicle): bool
 }
 
 function begin(ctx: SimContext, mission: MissionState, truck: Vehicle): void {
-  startAction(ctx, mission, 'fourgon', streetAt(ctx.map, truck.pos), truck.pos);
+  startAction(ctx, mission, 'fourgon', nearestStreet(ctx.map, truck.pos), truck.pos);
   mission.sortie!.vehicleId = truck.id;
 }
 

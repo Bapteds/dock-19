@@ -60,5 +60,5 @@ export function stepTown(ctx: SimContext): void {
 }
 /** Chefs battus pour de bon : un par quartier, lu dans l'état. */
 export function bossesBeaten(ctx: SimContext): number {
-  return ctx.map.districts.filter((d) => ENEMIES[d.boss].boss && ctx.state.districts[d.id].bossBeaten).length;
+  return ctx.map.districts.filter((d) => d.boss !== null && ENEMIES[d.boss].boss && ctx.state.districts[d.id].bossBeaten).length;
 }

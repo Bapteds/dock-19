@@ -1,11 +1,12 @@
 /** Police en ville : qui compte comme patrouille, arrivées en voiture, barrages sur la chaussée. */
 import { POLICE, TRAFFIC, VEHICLES } from '../../data';
 import { blockRange } from '../ai/pursuit';
-import { distance, inRect, isActive, rectCenter, unitById } from '../query';
+import { cellAt, distance, inRect, isActive, rectCenter, unitById } from '../query';
 import { spawnVehicle } from '../traffic';
 import type { CellRect, EnemyId, Lane, MissionState, QuarterTurn, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { removeProps, removeUnits } from './population';
 import { addProp, crewSpot, isHidden, roomFor, spawnEnemy } from './spawn';
+import { lanesAround, stepsOn, startsNear } from './lines/near';
 
 /** Réglages de tracé : nouvel essai après un refus de la circulation (s), hommes par voiture, pas de recherche d'un barrage et écart entre deux (m). */
 const RETRY = 15;
@@ -48,6 +49,7 @@ export function aboard(ctx: SimContext, mission: MissionState): { all: boolean; 
 // Arrivées en voiture
 // ---------------------------------------------------------------------------
 
+const CARS_FROM = 180;
 /** Rend le nombre d'hommes arrivés, 0 si la circulation ne répond pas : ils viendront à pied. */
 export function sendCars(ctx: SimContext, mission: MissionState, squad: EnemyId[], level: number, crime: Vec2): number {
   const { memo } = mission;
@@ -58,12 +60,8 @@ export function sendCars(ctx: SimContext, mission: MissionState, squad: EnemyId[
   const load = model === 'fourgon_intervention' ? VEHICLES[model].seats : PER_CAR;
   const from = team(mission).map((u) => u.pos);
   const gap = (p: Vec2) => Math.min(...from.map((q) => distance(p, q)));
-  const start = (l: Lane) => {
-    const [a, b] = l.points;
-    const heading = Math.atan2(b.x - a.x, b.z - a.z);
-    return { heading, pos: { x: a.x + 4 * Math.sin(heading), z: a.z + 4 * Math.cos(heading) } };
-  };
-  const lanes = ctx.map.roads.lanes.filter((l) => l.entry && (l.heavy || !VEHICLES[model].heavy)).map(start)
+  // Au-delà de cette distance, elle arriverait quand tout est fini.
+  const lanes = startsNear(ctx.map, from[0], TRAFFIC.spawnMin, CARS_FROM, VEHICLES[model].heavy)
     .filter((s) => gap(s.pos) >= TRAFFIC.spawnMin && isHidden(ctx, mission, s.pos)).sort((a, b) => gap(a.pos) - gap(b.pos));
   let sent = 0;
   for (let cars = data.patrolCars - rolling; cars > 0 && sent < squad.length && lanes.length; cars--) {
@@ -104,20 +102,15 @@ export function stepRoadblocks(ctx: SimContext, mission: MissionState): void {
   if (missing <= 0) return;
   const [sin, cos] = [Math.sin(car.heading), Math.cos(car.heading)];
   const spots: { slot: { rect: CellRect; rot: QuarterTurn }; gap: number }[] = [];
-  for (const lane of ctx.map.roads.lanes) {
+  for (const lane of lanesAround(ctx.map, car.pos, range.max)) {
     if (lane.junction !== null) continue;
-    for (let i = 1; i < lane.points.length; i++) {
-      const a = lane.points[i - 1], b = lane.points[i];
-      const len = distance(a, b);
-      for (let at = BLOCK_STEP; at < len - BLOCK_STEP; at += BLOCK_STEP) {
-        const p = { x: a.x + ((b.x - a.x) * at) / len, z: a.z + ((b.z - a.z) * at) / len };
-        const gap = distance(car.pos, p);
-        if (gap < range.min || gap > range.max) continue;
-        if (((p.x - car.pos.x) * sin + (p.z - car.pos.z) * cos) / gap < 0.95) continue;
-        const alongX = Math.abs(b.x - a.x) > Math.abs(b.z - a.z);
-        const [w, d] = alongX ? [1, 3] : [3, 1];
-        spots.push({ slot: { rect: { cx: Math.round(p.x - w / 2), cz: Math.round(p.z - d / 2), w, d }, rot: alongX ? 1 : 0 }, gap });
-      }
+    for (const p of stepsOn(lane, BLOCK_STEP)) {
+      const gap = distance(car.pos, p);
+      if (gap < range.min || gap > range.max) continue;
+      if (((p.x - car.pos.x) * sin + (p.z - car.pos.z) * cos) / gap < 0.95) continue;
+      const alongX = Math.abs(Math.sin(p.heading)) > Math.abs(Math.cos(p.heading));
+      const [w, d] = alongX ? [1, 3] : [3, 1];
+      spots.push({ slot: { rect: { cx: Math.round(p.x - w / 2), cz: Math.round(p.z - d / 2), w, d }, rot: alongX ? 1 : 0 }, gap });
     }
   }
   spots.sort((x, y) => x.gap - y.gap);
@@ -133,7 +126,7 @@ export function stepRoadblocks(ctx: SimContext, mission: MissionState): void {
 /** Chaussée libre, sans véhicule à moins de quelques mètres. */
 function isClear(ctx: SimContext, r: CellRect): boolean {
   const { map, state } = ctx;
-  for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) if (map.cells[z * map.width + x] !== 'libre') return false;
+  for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) if (cellAt(map, x, z) !== 'libre') return false;
   const wide = { cx: r.cx - 4, cz: r.cz - 4, w: r.w + 8, d: r.d + 8 };
   return !state.traffic.vehicles.some((v) => inRect(v.pos, wide));
 }

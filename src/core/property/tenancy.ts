@@ -139,7 +139,7 @@ function askFavor(ctx: SimContext, def: PropertyDef, role: TenantRole): void {
   switch (role) {
     case 'informateur': {
       // Un quartier mal connu, le sien d'abord. Sinon, il fait courir une bonne histoire.
-      const own = districtOfProperty(ctx, def), unknown = [own, ...DISTRICT_IDS].find((id) => !isFullyKnown(state, id));
+      const own = districtOfProperty(ctx, def), unknown = [own, ...DISTRICT_IDS].find((id): id is string => id !== null && !isFullyKnown(state, id));
       if (unknown) return revealDistrict(ctx, unknown);
       break;
     }

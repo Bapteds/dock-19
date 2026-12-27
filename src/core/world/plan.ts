@@ -3,8 +3,12 @@
  * La Banlieue occupe le coin (0, 0) avec les coordonnées de la V1 : rien n'est décalé, les sauvegardes restent justes.
  * Ici : les rues, les quartiers et les lieux. Les bâtiments et le mobilier, avec leurs identifiants, sont dans `src/data/ville/`.
  */
-import type { CellRect, DistrictId, EnemyId, GangId, ShopId, StreetId } from '../types';
+import { QUARTERS } from '../../data';
+import type { CellRect, DistrictId, DistrictLook, Vec2, EnemyId, GangId, ShopId, StreetId } from '../types';
 
+/** La carte entière, en mètres. Le plan de la grande ville (`docs/GDD-GRANDE-CARTE.md`, partie 3) a son coin à 480 m à l'ouest et 780 m au nord. */
+export const MAP: CellRect = { cx: -730, cz: -1030, w: 1700, d: 1250 };
+/** La vieille ville, au coin (0 ; 0). Ses coordonnées ne bougent pas. */
 export const CITY_SIZE = { width: 240, depth: 190 };
 
 const rect = (cx: number, cz: number, w: number, d: number): CellRect => ({ cx, cz, w, d });
@@ -91,15 +95,23 @@ export const MID_CROSSINGS: { road: string; cx: number }[] = [
   { road: 'grande_avenue', cx: 136 }, { road: 'grande_avenue', cx: 159 },
 ];
 
-export const WATER: CellRect[] = [rect(0, 173, 240, 17)];
+export const WATER: CellRect[] = [rect(MAP.cx, 173, MAP.w, MAP.cz + MAP.d - 173)];
 
 export const DISTRICT_PLAN: Record<DistrictId, {
-  rects: CellRect[]; streets: StreetId[]; gang: GangId; boss: EnemyId; bossStreet: StreetId;
+  rects: CellRect[]; streets: StreetId[]; gang: GangId | null; boss: EnemyId | null; bossStreet: StreetId | null; contour?: Vec2[]; look?: DistrictLook;
 }> = {
   banlieue: { rects: [rect(0, 0, 94, 90)], streets: ['rue_acacias', 'rue_moulin', 'rue_gare'], gang: 'frappes', boss: 'chef', bossStreet: 'rue_gare' },
   centre: { rects: [rect(94, 0, 146, 108)], streets: ['boulevard_lumiere', 'rue_casino', 'place_marche'], gang: 'famille', boss: 'capo', bossStreet: 'rue_casino' },
   port: { rects: [rect(0, 108, 240, 82)], streets: ['quai_brumes', 'rue_docks', 'rue_conteneurs'], gang: 'dockers', boss: 'contremaitre', bossStreet: 'rue_conteneurs' },
 };
+for (const { id, district: d, fronts } of QUARTERS) {
+  if (!d) continue;
+  const xs = d.contour.map(([x]) => x), zs = d.contour.map(([, z]) => z), cx = Math.floor(Math.min(...xs)), cz = Math.floor(Math.min(...zs));
+  DISTRICT_PLAN[id] = {
+    rects: [rect(cx, cz, Math.ceil(Math.max(...xs)) - cx, Math.ceil(Math.max(...zs)) - cz)], contour: d.contour.map(([x, z]) => ({ x, z })), look: d.look,
+    streets: Object.keys(fronts ?? {}), gang: d.gang, boss: d.boss ?? null, bossStreet: d.bossStreet ?? null,
+  };
+}
 
 /** Une rue neuve. Celles de la Banlieue restent décrites dans `map.ts`. */
 export interface StreetPlan2 {
@@ -113,7 +125,7 @@ export interface StreetPlan2 {
    */
   home: CellRect;
 }
-export type NewStreetId = Exclude<StreetId, 'rue_acacias' | 'rue_moulin' | 'rue_gare'>;
+export type NewStreetId = 'boulevard_lumiere' | 'rue_casino' | 'place_marche' | 'rue_docks' | 'rue_conteneurs' | 'quai_brumes';
 export const STREET_PLAN: Record<NewStreetId, StreetPlan2> = {
   boulevard_lumiere: {
     band: rect(112, 14, 128, 18), area: rect(112, 0, 78, 50), capture: rect(142, 14, 12, 18),

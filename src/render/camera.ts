@@ -79,7 +79,9 @@ export class IsoCamera {
   private time = 0;
   private basis = new Matrix4();
 
-  constructor(private bounds: { width: number; depth: number }) {}
+  constructor(private bounds: { x0: number; z0: number; width: number; depth: number }) {}
+  /** La vue ne quitte pas la carte. */
+  private onMap(axis: 'x' | 'z', v: number): number { const { x0, z0, width, depth } = this.bounds; return axis === 'x' ? clamp(v, x0, x0 + width) : clamp(v, z0, z0 + depth); }
 
   resize(width: number, height: number): void {
     this.width = Math.max(1, width);
@@ -125,8 +127,8 @@ export class IsoCamera {
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
     const v = (dy * m) / this.dir.y;
     this.release();
-    this.goal.x = clamp(this.goal.x + dx * m * c + v * s, 0, this.bounds.width);
-    this.goal.z = clamp(this.goal.z - dx * m * s + v * c, 0, this.bounds.depth);
+    this.goal.x = this.onMap('x', this.goal.x + dx * m * c + v * s);
+    this.goal.z = this.onMap('z', this.goal.z - dx * m * s + v * c);
   }
   /** La vue s'arrête où elle est, sans élan. */
   private release(): void {
@@ -139,8 +141,8 @@ export class IsoCamera {
   }
   focus(pos: Vec2, instant = false): void {
     this.release();
-    this.goal.x = clamp(pos.x, 0, this.bounds.width);
-    this.goal.z = clamp(pos.z, 0, this.bounds.depth);
+    this.goal.x = this.onMap('x', pos.x);
+    this.goal.z = this.onMap('z', pos.z);
     if (instant) Object.assign(this.target, this.goal);
   }
   drift(dx: number, dz: number): void { this.focus({ x: this.goal.x + dx, z: this.goal.z + dz }); }
@@ -173,7 +175,7 @@ export class IsoCamera {
       t.late[axis] = (t.late[axis] + lag) * keep - lag;
       t.lead[axis] += (lead[axis] - t.lead[axis]) * k;
       t[axis] = pos[axis];
-      this.target[axis] = clamp(pos[axis] + t.late[axis] + t.lead[axis] + t.from[axis] * left, 0, axis === 'x' ? this.bounds.width : this.bounds.depth);
+      this.target[axis] = this.onMap(axis, pos[axis] + t.late[axis] + t.lead[axis] + t.from[axis] * left);
     }
     Object.assign(this.goal, this.target);
   }
@@ -256,7 +258,7 @@ export class IsoCamera {
       const change = d.lead[axis] - goal[axis], temp = (d.pace[axis] + w * change) * dt;
       d.pace[axis] = (d.pace[axis] - w * temp) * decay;
       d.lead[axis] = goal[axis] + (change + temp) * decay;
-      this.target[axis] = clamp(pos[axis] + d.lead[axis], 0, axis === 'x' ? this.bounds.width : this.bounds.depth);
+      this.target[axis] = this.onMap(axis, pos[axis] + d.lead[axis]);
     }
     Object.assign(this.goal, this.target);
 
@@ -298,8 +300,8 @@ export class IsoCamera {
     const slack = this.view * FOLLOW_SLACK;
     const dx = pos.x - this.target.x, dz = pos.z - this.target.z, d = Math.hypot(dx, dz);
     const k = d > slack ? (d - slack) / d : 0;
-    this.spring('x', clamp(this.target.x + dx * k, 0, this.bounds.width), dt);
-    this.spring('z', clamp(this.target.z + dz * k, 0, this.bounds.depth), dt);
+    this.spring('x', this.onMap('x', this.target.x + dx * k), dt);
+    this.spring('z', this.onMap('z', this.target.z + dz * k), dt);
     Object.assign(this.goal, this.target);
   }
   /** Ressort amorti sans dépassement. */

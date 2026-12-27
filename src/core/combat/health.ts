@@ -1,6 +1,6 @@
 /** Dégâts, stress, saignement, mise à terre, mort, portage. */
 import { BONUSES, COMBAT, PLAYER } from '../../data';
-import { areHostile, clamp, distance, isChiefDown } from '../query';
+import { areHostile, clamp, distance, isChiefDown, toCell } from '../query';
 import { PLAYER_ID, type BodyPart, type EntityId, type Faction, type MissionState, type SimContext, type Unit } from '../types';
 import { isWalkable } from '../world';
 import { clearAct, findUnit, isComrade, mem } from './state';
@@ -79,7 +79,7 @@ const BODY = [0.5, 1, 1.5, 1.8], TURNS = [0, 0.4, -0.4, 0.8, -0.8, 1.2, -1.2, 1.
 /** Contre un mur, il tombe du côté libre : sinon ses jambes ou sa tête dépassent dehors. */
 function fallClear({ state, map }: SimContext, u: Unit): void {
   if (u.vehicleId !== null) return;
-  const free = (h: number) => BODY.every((d) => isWalkable(state, map, { cx: Math.floor(u.pos.x - Math.sin(h) * d), cz: Math.floor(u.pos.z - Math.cos(h) * d) }));
+  const free = (h: number) => BODY.every((d) => isWalkable(state, map, toCell({ ...u.pos, x: u.pos.x - Math.sin(h) * d, z: u.pos.z - Math.cos(h) * d })));
   const turn = TURNS.find((t) => free(u.heading + t));
   if (turn) u.heading += turn;
 }

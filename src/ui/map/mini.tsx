@@ -17,9 +17,11 @@ import { brush, crests, Field, ground, remaining, route, searchZone, slide, wayN
 import { cost, onFrame, placeOf, shownBlips, whereIAm } from './loop';
 import { arrow, gaze, label, mark, plant, widthOf } from './marks';
 import { drawExits, drawPlan, insideOf, planSpan, roomAt } from './plan';
+import { zoneName } from '../text';
+import { floorName, floorOf } from '../../core/world';
 
-/** Quartier de l'équipe, ou de la planque. */
-export function currentDistrict(s: GameState): DistrictId {
+/** Quartier de l'équipe, ou de la planque. null : hors quartier. */
+export function currentDistrict(s: GameState): DistrictId | null {
   const { map } = store.api;
   const lead = s.mission && (hero(s) ?? selected()[0] ?? activeTeam()[0]);
   return lead ? districtAt(map, lead.pos) : map.streets[s.mission?.streetId ?? map.hideout.streetId].districtId;
@@ -142,8 +144,9 @@ function one(g: CanvasRenderingContext2D, view: MapView, b: Blip, x: number, y: 
 export function whereText(s: GameState, p: Vec2): { title: string; detail: string } {
   const { map } = store.api, inside = hero(s) && insideOf(s, p);
   if (inside) return { title: inside.name, detail: roomAt(inside, p) ?? 'Rez-de-chaussée' };
-  const id = districtOf(map, p);
-  return { title: wayAt(map, p)?.name ?? DISTRICTS[id].name, detail: DISTRICTS[id].name };
+  const id = districtOf(map, p), floor = floorOf(hero(s)?.pos ?? p);
+  if (floor !== null) return { title: 'Immeuble', detail: floorName(floor) };
+  return { title: wayAt(map, p)?.name ?? zoneName(id), detail: zoneName(id) };
 }
 export function MiniMap() {
   const read = (s: GameState) => {
@@ -210,7 +213,7 @@ function MiniCanvas() {
 
 /** Au centre de l'écran, un instant, quand il change de quartier. */
 const BANNER = 2400;
-let banner: { id: number; name: string; note: string; until: number } | null = null, lastSeen: { state: GameState; district: DistrictId } | null = null, serial = 0;
+let banner: { id: number; name: string; note: string; until: number } | null = null, lastSeen: { state: GameState; district: DistrictId | null } | null = null, serial = 0;
 /** Appelé à chaque image : le quartier doit être quitté pour de bon, pas frôlé. */
 export function watchDistrict(s: GameState): void {
   const u = hero(s);
@@ -218,6 +221,9 @@ export function watchDistrict(s: GameState): void {
   const { map } = store.api, id = districtOf(map, u.pos);
   if (!lastSeen || lastSeen.state !== s) { lastSeen = { state: s, district: id }; return; }
   if (id === lastSeen.district) return;
+  // Il sort de la ville : pas d'annonce. Il y revient par le même quartier : non plus.
+  if (id === null) return;
+  if (lastSeen.district === null) { lastSeen.district = id; return; }
   // La limite passe au milieu d'une rue : on attend qu'il soit vraiment de l'autre côté.
   const old = map.districts.find((d) => d.id === lastSeen!.district)!.rect;
   if (Math.hypot(Math.max(old.cx - u.pos.x, 0, u.pos.x - old.cx - old.w), Math.max(old.cz - u.pos.z, 0, u.pos.z - old.cz - old.d)) < 4) return;

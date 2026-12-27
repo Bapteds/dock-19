@@ -52,7 +52,7 @@ export function noticesOf(state: GameState): PhoneNotice[] {
   const device = deviceOf(state);
   if (device?.signs.length) out.push(notice('ligne', 'ligne', `ligne_${device.signs.at(-1)}`, device.watchedSince ?? 0, null));
   for (const i of phone.incidents) if (i.stage === 'accepte' && i.memo.seul !== true && i.memo.dealId === undefined && i.memo.equipeId === undefined) out.push(notice(`evenement:${i.id}`, 'evenement', 'evenement', i.startedAt, i.contactId, { nom: nameFor(i.contactId), temps: spanOf(i.until - time.now) }));
-  for (const d of phone.deals) out.push(notice(`marche:${d.id}`, 'marche', d.stage === 'sur_place' ? (!d.pos ? 'marche_porte' : d.streetId ? 'marche_la' : 'marche_ici') : `marche_${d.way}`, d.madeAt, d.contactId, { nom: nameFor(d.contactId), temps: spanOf(d.at - time.now), rue: d.streetId ? streetName(d.streetId) : '' }));
+  for (const d of phone.deals) out.push(notice(`marche:${d.id}`, 'marche', d.stage === 'sur_place' ? (d.pos ? 'marche_la' : 'marche_porte') : `marche_${d.way}`, d.madeAt, d.contactId, { nom: nameFor(d.contactId), temps: spanOf(d.at - time.now), rue: d.streetId || d.pos ? streetName(d) : '' }));
   out.sort((a, b) => b.at - a.at);
   // Un inconnu croisé dans la rue n'est pas une venue ; un rendez-vous a déjà sa carte.
   const trips = phone.trips.filter((t) => t.dealId === null && contactById(state, t.contactId)?.hasNumber).map((t) => {
@@ -75,10 +75,10 @@ export function agendaOf(state: GameState): AgendaItem[] {
   for (const shop of map.shops) { const s = state.shops[shop.id]; if (s.status === 'protege' && s.nextDueAt > 0) add(`racket:${shop.id}`, 'racket', s.nextDueAt <= now ? 'racket_pret' : 'racket', s.nextDueAt, { lieu: SHOPS[shop.id].name }, shop.door); }
   for (const d of state.phone.deals) {
     const c = contactById(state, d.contactId);
-    add(`marche:${d.id}`, 'rendezvous', d.stage === 'sur_place' ? 'rendezvous_la' : d.way, d.stage === 'sur_place' ? now : d.at, { nom: c ? nameOf(state, c) : '', rue: d.streetId ? streetName(d.streetId) : '' }, d.pos);
+    add(`marche:${d.id}`, 'rendezvous', d.stage === 'sur_place' ? 'rendezvous_la' : d.way, d.stage === 'sur_place' ? now : d.at, { nom: c ? nameOf(state, c) : '', rue: d.streetId || d.pos ? streetName(d) : '' }, d.pos);
   }
   for (const c of state.contracts.list) if (c.status === 'accepte') add(`contrat:${c.id}`, 'contrat', 'contrat', c.until, { titre: c.title });
-  for (const f of state.crime.cases) if (f.known && f.warrant && !f.warrant.done && state.phone.memo[`mandat:${f.id}`] === true) add(`mandat:${f.id}`, 'proces', 'mandat', f.warrant.at, { rue: streetName(f.streetId), lieu: searchPlace(map, f) });
+  for (const f of state.crime.cases) if (f.known && f.warrant && !f.warrant.done && state.phone.memo[`mandat:${f.id}`] === true) add(`mandat:${f.id}`, 'proces', 'mandat', f.warrant.at, { rue: streetName(f), lieu: searchPlace(map, f) });
   if (state.men.length) add('paie', 'paie', 'paie', state.nextPaydayAt, { nombre: state.men.length });
   return out.sort((a, b) => a.at - b.at);
 }

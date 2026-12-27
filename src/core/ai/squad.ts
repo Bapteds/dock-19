@@ -17,7 +17,7 @@ import {
   type EntityId, type GameState, type MissionState, type Order, type RejectReason, type SimContext, type SquadCommand, type SquadOrder, type Unit,
   type Vec2, type Vehicle,
 } from '../types';
-import { bodyDistance, pullOut } from '../traffic';
+import { bodyDistance, pullOut, reachGap } from '../traffic';
 import { coverAgainst, endArrival, findCover, isGuest, isWalkable, lineOfSight } from '../world';
 import { surrendered } from './arrest';
 
@@ -168,7 +168,7 @@ function rescue(t: Team, who: Unit): boolean {
     }
     if (!medic) return false;
     if (medic.vehicleId !== null) return send(medic, { type: 'descendre' });
-    if (bodyDistance(car, medic.pos) > TRAFFIC.board.range) {
+    if (reachGap(car, medic.pos) > TRAFFIC.board.range) {
       const door = doorOf(t, car, medic.pos);
       return door !== null && send(medic, { type: 'aller', to: door, run: true });
     }

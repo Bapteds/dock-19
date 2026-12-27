@@ -18,6 +18,7 @@ const { createNewGame } = await vite.ssrLoadModule('/src/core/sim.ts');
 let { stepDriven } = await vite.ssrLoadModule('/src/core/traffic/drive.ts');
 const { makeVehicle } = await vite.ssrLoadModule('/src/core/traffic/boarding.ts');
 const { getMap } = await vite.ssrLoadModule('/src/core/world/index.ts');
+const { CELL_KINDS, GROUND_KINDS } = await vite.ssrLoadModule('/src/core/types.ts');
 const { VEHICLES, ASSETS } = await vite.ssrLoadModule('/src/data/index.ts');
 
 // --proto souple|nerveux|arcade : le modèle proposé (proto.mjs) à la place de celui du jeu.
@@ -30,9 +31,9 @@ const N = 700, DT = 0.05, KMH = 3.6, DEG = 180 / Math.PI;
 const base = getMap();
 /** Piste : tout en route. `wall` et `ground` : fonctions (x, z) -> vrai / type de sol. */
 function track(wall = () => false, ground = () => 'route') {
-  const cells = new Array(N * N), g = new Array(N * N);
-  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const w = wall(x, z); cells[z * N + x] = w ? 'mur' : 'libre'; g[z * N + x] = ground(x, z); }
-  return { ...base, id: 'banc', width: N, depth: N, cells, ground: g, buildings: [], objects: [], tiles: [], parking: [] };
+  const cells = new Uint8Array(N * N), g = new Uint8Array(N * N);
+  for (let z = 0; z < N; z++) for (let x = 0; x < N; x++) { const w = wall(x, z); cells[z * N + x] = w ? CELL_KINDS.indexOf('mur') : 0; g[z * N + x] = GROUND_KINDS.indexOf(ground(x, z)); }
+  return { ...base, id: 'banc', x0: 0, z0: 0, origin: { cx: 0, cz: 0, w: N, d: N }, width: N, depth: N, cells, ground: g, buildings: [], objects: [], tiles: [], parking: [] };
 }
 const OPEN = track();
 const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));

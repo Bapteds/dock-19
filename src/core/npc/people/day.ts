@@ -5,7 +5,7 @@
 import { CLOCK, PEOPLE, TOWN } from '../../../data';
 import DATA from '../../../data/people.json';
 import { clockOf } from '../../city';
-import { netOf, routeTo, type Net } from '../../crowd/net';
+import { netOf, routeTo, type Net, WARM_ROUTES } from '../../crowd/net';
 import { distance } from '../../query';
 import type { ActivityId, GameState, PeopleState, Person, ScheduleSlot, Vec2 } from '../../types';
 import { getMap } from '../../world';
@@ -292,7 +292,7 @@ export function nodeOf(net: Net, place: Place): number {
 /** Prépare les chemins vers une porte de plus : un par pas, pour ne jamais tout calculer d'un coup. */
 export function warmDoor(turn: number): void {
   const net = netOf(getMap()), list = getMap().buildings;
-  routeTo(net, nodeOf(net, list[turn % list.length].id));
+  if (net.routes.size < WARM_ROUTES) routeTo(net, nodeOf(net, list[turn % list.length].id));
 }
 
 /** Sur une arête du réseau : entre ses points `i - dir` et `i`, en allant vers `i`. */

@@ -2,13 +2,14 @@
 import { clockOf } from '../core/city/clock';
 import { isOpen, personOf } from '../core/npc/people';
 import { isServiceOpen } from '../core/player';
-import { V4_OPEN } from '../core/query';
+import { V4_OPEN, placeOf } from '../core/query';
 import type {
   ApproachId, CaseActionId, CaseFile, CaseSummary, ClueKind, ContractGoal, CrimeKind, GameState, LinkKind, PrisonActId, ServiceDef, SquatStage, TargetFact, TargetKind,
-  TenantRole, TrialStep, Vengeance, VengeanceKind, Verdict,
+  TenantRole, TrialStep, Vec2, Vengeance, VengeanceKind, Verdict,
 } from '../core/types';
 import { CLOCK, STREETS } from '../data';
 import type { IconId } from './icons';
+import { getMap } from '../core/world';
 
 export const CRIMES: Record<CrimeKind, string> = {
   meurtre: 'Meurtre', agression: 'Agression', cambriolage: 'Cambriolage', braquage: 'Braquage', vol_voiture: 'Vol de voiture', incendie: 'Incendie', enlevement: 'Enlèvement',
@@ -74,7 +75,7 @@ export const ROLES: Record<TenantRole, readonly [name: string, note: string]> = 
   temoin: ['Témoin pour toi', 'Il se porte garant de toi devant la justice'],
 };
 
-export const caseTitle = (c: { kind: CrimeKind; streetId: CaseFile['streetId'] }): string => `${CRIMES[c.kind]}, ${STREETS[c.streetId].name}`;
+export const caseTitle = (c: { kind: CrimeKind; streetId: CaseFile['streetId']; pos?: Vec2 }): string => `${CRIMES[c.kind]}, ${placeOf(getMap(), c)}`;
 /** « Jour 3, 14:20 ». */
 export function when(at: number): string {
   const { day, hour } = clockOf(at);

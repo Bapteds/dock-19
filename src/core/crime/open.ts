@@ -55,6 +55,7 @@ export function archive(ctx: SimContext, file: CaseFile, outcome: CaseSummary['o
   file.memo.resume = true;
   const summary: CaseSummary = {
     id: file.id, kind: file.kind, at: file.at, endedAt: time.now, streetId: file.streetId, victim: file.victim?.name ?? null, outcome, byPlayer: file.byPlayer,
+    ...(file.streetId === null ? { pos: { ...file.pos } } : {}),
   };
   crime.archive.push(summary);
   if (crime.archive.length > K.archive) crime.archive.splice(0, crime.archive.length - K.archive);

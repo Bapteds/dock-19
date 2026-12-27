@@ -15,22 +15,25 @@ import type {
 // Carte et navigation. Propriétaire : `src/core/nav`. Ouvert dès la vague 2, sans `V4_OPEN`.
 // ---------------------------------------------------------------------------
 
-/** Toutes les voies de la ville, dans l'ordre de `ROADS` (`world/plan.ts`), la place en dernier. Noms : `nav.json`. */
+/** Les voies de la vieille ville, dans l'ordre de `ROADS` (`world/plan.ts`), la place en dernier. Noms : `nav.json`. */
 export const WAY_IDS = [
   'avenue_ouest', 'avenue_centrale', 'avenue_est',
   'rue_acacias', 'rue_moulin', 'rue_gare', 'grande_avenue', 'boulevard_lumiere', 'rue_casino', 'rue_conteneurs', 'rue_docks',
   'quai_brumes', 'place_marche',
 ] as const;
-export type WayId = (typeof WAY_IDS)[number];
+/** Celles des autres quartiers portent le nom de leur première rue en ligne : la liste entière est `map.ways`. */
+export type WayId = string;
 /** Carte : statique. `streetId` : la rue à prendre qui porte ce nom, null pour une avenue ou une transversale. */
 export interface WayDef {
   id: WayId;
   name: string;
-  kind: 'avenue' | 'rue' | 'quai' | 'place';
-  /** Chaussée et trottoirs. */
+  kind: 'avenue' | 'rue' | 'quai' | 'place' | 'autoroute' | 'chemin';
+  /** Chaussée et trottoirs. Avec `lines` : seulement le cadre. « Être sur cette voie » se lit toujours par `query.wayGap`. */
   band: CellRect;
-  /** Sens de la voie, pour écrire son nom. */
+  /** Sens de la voie, pour écrire son nom. Avec `lines` : le nom suit la ligne. */
   axis: 'x' | 'z';
+  /** Rues en ligne : milieu de chaque morceau, et demi-largeur trottoirs compris. */
+  lines?: { street: string; points: Vec2[]; half: number }[];
   streetId: StreetId | null;
   /** Aucune voiture n'y roule. */
   closed: boolean;
@@ -228,9 +231,9 @@ export interface Rumor {
   id: EntityId;
   kind: FactKind;
   at: number;
-  /** Où il est né. */
-  districtId: DistrictId;
-  streetId: StreetId;
+  /** Où il est né. null : hors d'un quartier, hors d'une rue à prendre. */
+  districtId: DistrictId | null;
+  streetId: StreetId | null;
   aboutPlayer: boolean;
   personId: string | null;
   caseId: EntityId | null;
@@ -346,7 +349,7 @@ export interface CaseFile {
   status: 'cache' | 'signale' | 'enquete' | 'mandat' | 'juge' | 'classe';
   at: number;
   pos: Vec2;
-  streetId: StreetId;
+  streetId: StreetId | null;
   buildingId: string | null;
   victim: { name: string; personId: string | null } | null;
   /** Corps dans `npc.bodies`, null s'il n'y en a pas ou plus. */
@@ -393,7 +396,9 @@ export interface CaseSummary {
   kind: CrimeKind;
   at: number;
   endedAt: number;
-  streetId: StreetId;
+  streetId: StreetId | null;
+  /** Écrit quand `streetId` est null : de quoi nommer l'endroit. */
+  pos?: Vec2;
   victim: string | null;
   outcome: 'classe' | 'relaxe' | 'amende' | 'peine' | 'oublie' | 'autre_coupable';
   byPlayer: boolean;

@@ -8,6 +8,7 @@ import { isWalkable, removeProps } from '../world';
 import { emptyVehicle, freeUnder } from './boarding';
 import { BARRIER, driverOf, gaveUp, hasCrew, isBought, isParked, shapeOf, spillTrunk, toLocal, unitIn, velocityOf, vm } from './common';
 import { startle } from './flow';
+import { apart } from '../world/deck';
 
 const D = TRAFFIC.damage, R = TRAFFIC.runOver, K = TRAFFIC.car;
 /** Un choc aussi fort pour toutes les voitures, quelle que soit leur vitesse maximale. */
@@ -95,20 +96,20 @@ export function explode(ctx: SimContext, v: Vehicle): void {
   ctx.emit({ type: 'vehicle_exploded', vehicleId: v.id, pos: { ...v.pos }, radius: D.explosionRadius });
   const near = (p: Vec2) => Math.max(0, 1 - distance(p, v.pos) / (D.explosionRadius * 2));
   for (const u of aboard) if (isActive(u)) hurt(ctx, u, D.explosionDamage, by, 'torse');
-  for (const w of [...walkersNear(ctx, v.pos, D.explosionRadius)]) promote(ctx, w.id, 'touche');
+  if (!v.pos.level) for (const w of [...walkersNear(ctx, v.pos, D.explosionRadius)]) promote(ctx, w.id, 'touche');
   for (const u of mission ? [...mission.units] : []) {
-    if (!isActive(u) || aboard.includes(u) || u.vehicleId !== null || distance(u.pos, v.pos) > D.explosionRadius) continue;
+    if (!isActive(u) || aboard.includes(u) || u.vehicleId !== null || apart(u.pos, v.pos) || distance(u.pos, v.pos) > D.explosionRadius) continue;
     hurt(ctx, u, D.explosionDamage * near(u.pos), by, 'torse');
   }
   for (const o of [...state.traffic.vehicles]) {
-    if (o !== v && o.mode !== 'epave' && distance(o.pos, v.pos) <= D.explosionRadius) damageVehicle(ctx, o, D.explosionDamage * near(o.pos), by);
+    if (o !== v && o.mode !== 'epave' && !apart(o.pos, v.pos) && distance(o.pos, v.pos) <= D.explosionRadius) damageVehicle(ctx, o, D.explosionDamage * near(o.pos), by);
   }
 }
 
 /** Barrière de police sur le passage : elle vole, la voiture perd de l'élan et prend un coup. */
 export function smash(ctx: SimContext, v: Vehicle): void {
   const m = ctx.state.mission;
-  if (!m || !m.props.length) return;
+  if (!m || !m.props.length || v.pos.level) return;
   const { r, offsets } = shapeOf(v.model), sin = Math.sin(v.heading), cos = Math.cos(v.heading);
   const hit = m.props.filter((p) => p.asset === BARRIER && offsets.some((o) => {
     const x = v.pos.x + sin * o, z = v.pos.z + cos * o;
@@ -154,7 +155,8 @@ export function runOver(ctx: SimContext, v: Vehicle): void {
   const m = ctx.state.mission;
   // En glissade, c'est le flanc qui arrive.
   const vel = velocityOf(v), speed = Math.hypot(vel.x, vel.z);
-  if (!m || speed < R.minSpeed) return;
+  // Personne ne marche sur un pont.
+  if (!m || speed < R.minSpeed || v.pos.level) return;
   const { w, l } = shapeOf(v.model), dir = v.speed < 0 ? -1 : 1, driver = driverOf(ctx, v), quick = Math.max(1, speed / FAST);
   const inFront = (p: Vec2) => {
     const q = toLocal(v, p);

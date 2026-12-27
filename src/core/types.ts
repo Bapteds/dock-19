@@ -10,7 +10,7 @@
  */
 
 import type {
-  EstateState, FinanceState, HomeDef, HomesState, NpcState, PlayerState, PropertyDef, RemoteState, ServiceDef, SquadOrder,
+  EstateState, FinanceState, HomeDef, HomeLevel, HomesState, NpcState, PlayerState, PropertyDef, RemoteState, ServiceDef, SquadOrder, TowerDef,
   HomeCommand, NpcCommand, PlayerCommand, PropertyCommand, RemoteCommand, ShakedownCommand, SquadCommand,
   V3Command, V3Event, V3RejectReason,
 } from './types-v3';
@@ -32,7 +32,7 @@ export const TICK_RATE = 20;
 /** Durée d'un pas de simulation, en secondes. */
 export const TICK_DT = 1 / TICK_RATE;
 /** À augmenter à chaque changement de forme de `GameState` ; `src/save` écrit la migration. */
-export const SAVE_VERSION = 6;
+export const SAVE_VERSION = 7;
 
 // ---------------------------------------------------------------------------
 // Identifiants de contenu. Les clés de `src/data/*.json` sont exactement celles-ci.
@@ -116,31 +116,27 @@ export const UNIQUE_IDS = [
 ] as const;
 export type UniqueId = (typeof UNIQUE_IDS)[number];
 
-export const DISTRICT_IDS = ['banlieue', 'port', 'centre'] as const;
-export type DistrictId = (typeof DISTRICT_IDS)[number];
+/**
+ * Listes ouvertes : elles viennent des données (`src/data/*.json`, puis chaque `src/data/quartiers/<id>.json`), par `core/lists.ts`, qui les
+ * vérifie au démarrage. Le compilateur ne voit donc plus une faute de frappe : le démarrage s'arrête en la nommant.
+ */
+export { DISTRICT_IDS, FENCE_IDS, GANG_IDS, ORIGIN, SHOP_IDS, SITE_IDS, STREET_IDS } from './lists';
+export type DistrictId = string;
 
 /** Un gang par quartier au départ ; la guerre des gangs peut faire changer une rue de mains. */
-export const GANG_IDS = ['frappes', 'dockers', 'famille'] as const;
-export type GangId = (typeof GANG_IDS)[number];
+export type GangId = string;
 
 /**
- * Toutes les rues de la partie. Pour parcourir celles de la carte : `map.streetIds`.
+ * Une rue à prendre. Une rue ordinaire n'en est pas une : elle n'est qu'une voie nommée (`WayDef`). Pour parcourir celles de la carte : `map.streetIds`.
  * Quartier d'une rue : `map.streets[id].districtId`, ou `STREETS[id].district` sans la carte.
  */
-export const STREET_IDS = [
-  'rue_acacias', 'rue_moulin', 'rue_gare',
-  'quai_brumes', 'rue_docks', 'rue_conteneurs',
-  'boulevard_lumiere', 'rue_casino', 'place_marche',
-] as const;
-export type StreetId = (typeof STREET_IDS)[number];
+export type StreetId = string;
 
 /** Lieux des coups signature, en plus de l'épicerie (`map.heist`). */
-export const SITE_IDS = ['entrepot_port', 'bijouterie'] as const;
-export type SiteId = (typeof SITE_IDS)[number];
+export type SiteId = string;
 
 /** Commerçants que l'on peut racketter. */
-export const SHOP_IDS = ['epicerie', 'cantine', 'bar_marins', 'tailleur', 'horloger', 'fleuriste', 'kiosque'] as const;
-export type ShopId = (typeof SHOP_IDS)[number];
+export type ShopId = string;
 
 /** Chaque identifiant est aussi celui du modèle qui remplace `local_vide`. */
 export const BUSINESS_IDS = ['garage', 'bar', 'preteur', 'entrepot_business', 'salle_jeux'] as const;
@@ -179,7 +175,8 @@ export const UNLOCK_IDS = [
   // V4
   'contact_police', 'agence', 'tenor',
 ] as const;
-export type UnlockId = (typeof UNLOCK_IDS)[number];
+/** Une rue à prendre, une boutique, un receleur : ouverte quand son identifiant est là. Donc ouvert, comme leurs listes. */
+export type UnlockId = string;
 
 /** Compteurs cumulés, base des conditions de jalons et des statistiques affichées. */
 export const STAT_IDS = [
@@ -274,10 +271,21 @@ export type AssetId = keyof typeof import('../data/assets.json');
 export type EntityId = number;
 
 /** Position au sol en mètres (x vers l'est, z vers le sud). La hauteur est décidée par le rendu. */
-export interface Vec2 { x: number; z: number }
+export interface Vec2 {
+  x: number; z: number;
+  /**
+   * Absent au sol. Sur un pont : 1 sur la rampe, 2 sur le tablier, là où l'on passe aussi dessous (`core/world/deck.ts`).
+   * Dans un immeuble : 10 dans le hall, 11 au premier étage (`core/world/sheet.ts`). `apart` compare deux places.
+   */
+  level?: number;
+}
 
 /** Case entière. Son centre est à (cx + 0.5, cz + 0.5). */
-export interface Cell { cx: number; cz: number }
+/**
+ * `level` : seulement dans un étage d'immeuble, comme `Vec2.level`. L'étage suit l'angle de l'immeuble : là, `cx` et `cz` ne sont pas entiers,
+ * la case est celle dont le milieu est à `cellCenter(cell)`. Partout, passer par `toCell` et `cellCenter`, sans arrondir soi-même.
+ */
+export interface Cell { cx: number; cz: number; level?: number }
 
 /** Rectangle de cases, bornes hautes exclues : cx..cx+w-1, cz..cz+d-1. */
 export interface CellRect { cx: number; cz: number; w: number; d: number }
@@ -297,15 +305,23 @@ export type CoverLevel = 'aucune' | 'basse' | 'haute';
  * eau : obstacle, sans couverture, on voit et tire par-dessus.
  */
 export type CellKind = 'libre' | 'basse' | 'haute' | 'mur' | 'eau';
-export type GroundKind = 'route' | 'trottoir' | 'cour' | 'interieur' | 'place' | 'quai' | 'eau';
+export type GroundKind = 'route' | 'trottoir' | 'cour' | 'interieur' | 'place' | 'quai' | 'eau' | 'herbe' | 'terre' | 'sable';
+/** Codes des tableaux de la carte : `CELL_KINDS[map.cells[i]]`, `GROUND_KINDS[map.ground[i]]`. Un nouveau genre s'ajoute à la fin. */
+export const CELL_KINDS = ['libre', 'eau', 'basse', 'haute', 'mur'] as const satisfies readonly CellKind[];
+export const GROUND_KINDS = ['route', 'trottoir', 'cour', 'interieur', 'place', 'quai', 'eau', 'herbe', 'terre', 'sable'] as const satisfies readonly GroundKind[];
 
 export interface MapObject {
   /** Identifiant stable, par exemple 'epicerie' ou 'voiture_3'. */
   id: string;
   asset: AssetId;
-  /** Emprise après rotation. Le modèle est posé au centre de ce rectangle. */
+  /** Emprise après `rot`, avant `angle`. Le modèle est posé au centre de ce rectangle. */
   rect: CellRect;
   rot: QuarterTurn;
+  /**
+   * Biais ajouté à `rot`, en radians, autour du centre de `rect` : positif comme `heading`, de +Z vers +X. Absent : aligné sur les
+   * cases. L'orientation complète se lit par `query.turnOf`, l'intérieur de l'emprise par `query.onPlacement`.
+   */
+  angle?: number;
 }
 
 export interface BuildingPlacement extends MapObject {
@@ -314,8 +330,9 @@ export interface BuildingPlacement extends MapObject {
   /** Vrai si on entre dedans (planque, épicerie) : le rendu cache le nœud `toit`. */
   enterable: boolean;
   /** Son adresse, écrite dans `src/data/ville/batiments.json` : jamais déduite de la rue la plus proche. Vaut pour tout ce qu'il abrite. */
-  streetId: StreetId;
-  districtId: DistrictId;
+  /** null : hors d'une rue à prendre. Son adresse est alors `wayId`. */
+  streetId: StreetId | null;
+  districtId: DistrictId | null;
   wayId: WayId;
   /** Bâtiment des 400 premiers habitants : leurs listes ne lisent que ceux-là. Un nouveau vaut toujours false. */
   origin: boolean;
@@ -373,14 +390,23 @@ export interface HideoutDef {
   vehicleSpawn: Pose;
 }
 
+export type DistrictLook = 'banlieue' | 'port' | 'centre';
 /** Quartier : la rue la plus dure (`bossStreet`) abrite son chef. */
 export interface DistrictDef {
   id: DistrictId;
+  /** Le premier de `rects` : pour cadrer une vue. */
   rect: CellRect;
+  /** Tout son terrain, routes de bordure comprises. */
+  rects: CellRect[];
+  /** Ambiance du rendu : lampes, sols, teinte du ciel. */
+  look: DistrictLook;
+  /** Contour d'un quartier neuf. Absent : la vieille ville, où l'on est dans le quartier de la rue la plus proche. */
+  contour?: Vec2[];
   streetIds: StreetId[];
-  gang: GangId;
-  boss: EnemyId;
-  bossStreet: StreetId;
+  /** null : à personne. Pas de rue à prendre, pas de chef. */
+  gang: GangId | null;
+  boss: EnemyId | null;
+  bossStreet: StreetId | null;
 }
 
 /** Petit local du clan. Ouvert tant que la rue est tenue (`query.openBases`). */
@@ -442,35 +468,222 @@ export interface Lane {
   junction: number | null;
   /** Croisement où elle s'arrête : au bout, on attend le feu ou la priorité. */
   stopAt: number | null;
-  /** Commence au bord de la carte : une voiture peut y apparaître. */
+  /** Commence au bord de la carte : une voiture peut y apparaître. Voir aussi `RoadNetwork.gates`. */
   entry: boolean;
+  /** Tour de feu de la voie qui arrive à un croisement à feux : 0, 1 ou 2. Pour les autres voies : 0. */
+  phase: number;
+  /** Elle cède le passage à celles qui n'ont pas ce signe : route secondaire, bretelle, entrée de rond-point. */
+  yields?: boolean;
+  /** Voie voisine de même sens, écrite par le tracé en lignes ; absente : cherchée d'après les bouts. */
+  beside?: number | null;
+  /** Rue en ligne dont elle est tirée, `LaidStreet.id`. Absent dans la vieille ville et dans un croisement. */
+  street?: string;
+  /** Étage de circulation : 1 sur un pont et ses rampes. Absent : au sol. */
+  level?: 1;
+  /** Autoroute : chacun y roule à `ROAD_KINDS.motorway` fois son allure de ville. */
+  fast?: true;
 }
 export interface Junction {
   /** Index dans `RoadNetwork.junctions`. */
   id: number;
   rect: CellRect;
-  /** feux : `traffic.lightAt(junction, axis, now)`. priorite : à la première arrivée, puis à la droite. */
-  control: 'feux' | 'priorite';
+  /**
+   * feux : `traffic.lightAt(junction, lane.phase, now)`. priorite, rond_point, insertion : celles qui ont `yields` cèdent, puis à la
+   * première arrivée. `insertion` : la voie principale ne s'arrête jamais.
+   */
+  control: 'feux' | 'priorite' | 'rond_point' | 'insertion';
+  /** Nombre de tours de feu d'un cycle : 2 d'habitude, 3 pour une fourche. */
+  phases: number;
   /** Décalage du cycle, en secondes, pour que tous les feux ne changent pas ensemble. */
   offset: number;
 }
 /** Passage piéton : les voitures s'arrêtent avant `at` si quelqu'un est dans `rect` ou va s'y engager. */
 export interface Crosswalk {
+  /** Emprise avant `angle`, même centre. Dedans : `query.onPlacement`. */
   rect: CellRect;
+  /** Biais autour du centre, comme `MapObject.angle`. */
+  angle?: number;
+  /** Tour de feu des voitures que l'on coupe. */
+  phase?: number;
   /** `at` : distance depuis le début de la voie. */
   lanes: { lane: number; at: number }[];
 }
-export interface RoadNetwork { lanes: Lane[]; junctions: Junction[]; crosswalks: Crosswalk[] }
+/** Lignes que suivent les piétons : le bord des trottoirs et le milieu des passages. `cost` : longueur en mètres. */
+/** `passage` : ce lien traverse la chaussée, par ce rang de `RoadNetwork.crosswalks`. */
+export interface WalkGraph { nodes: Vec2[]; links: { to: number; cost: number; passage?: number }[][] }
+/**
+ * Où un véhicule appelé peut entrer en ville, et en sortir : un bord de carte, un tunnel, la cour d'un commissariat. `at` : distance
+ * depuis le début de la voie.
+ */
+export interface GateDef { id: string; kind: 'bord' | 'commissariat' | 'hopital' | 'caserne' | 'garage'; lane: number; at: number }
+export interface RoadNetwork { lanes: Lane[]; junctions: Junction[]; crosswalks: Crosswalk[]; gates: GateDef[] }
+
+// --- Rues en ligne : la grande ville. Écrites dans `src/data/quartiers/*.json`, voir docs/grande-carte/ETAT-FONDATIONS.md --------
+
+export type StreetKind = 'petite' | 'principale' | 'avenue' | 'autoroute' | 'bretelle' | 'chemin';
+/** Point du milieu de la chaussée : x, z, puis rayon de la courbe en mètres. Sans rayon : le plus grand qui tient. */
+export type StreetPoint = [x: number, z: number] | [x: number, z: number, radius: number];
+/** Une rue telle qu'on l'écrit. Ce qui manque vient de `src/data/rues.json`, selon `kind`. Gauche et droite : dans le sens des points. */
+export interface StreetLine {
+  id: string;
+  name: string;
+  kind: StreetKind;
+  points: StreetPoint[];
+  /** Voies dans le sens des points, puis en sens inverse. */
+  lanes?: [forward: number, back: number];
+  laneWidth?: number;
+  /** Largeur entre les deux sens, et ce qu'il y a dessus : `plante` ne se traverse pas, `peint` sert à tourner, `glissiere` est un rail. */
+  median?: number;
+  medianKind?: 'plante' | 'peint' | 'glissiere';
+  parking?: 'aucun' | 'gauche' | 'droite' | 'deux';
+  /** Largeur des trottoirs. 0 : aucun. */
+  walk?: [left: number, right: number];
+  /** Accotement après la chaussée ou le trottoir : terre et herbe rase, on y marche, on peut s'y garer. */
+  verge?: [left: number, right: number];
+  /** Vitesse normale, en m/s. */
+  speed?: number;
+  heavy?: boolean;
+  /**
+   * Bouts reliés sans croisement, voie à voie : `<rue>:debut` ou `<rue>:fin` d'une rue en ligne, `<rue>:nord|sud|est|ouest` d'une rue de
+   * la vieille ville. Un bout sans raccord ni croisement sort de la carte : les voitures y entrent.
+   */
+  raccord?: { debut?: string; fin?: string };
+  /** Un lampadaire tous les tant de mètres, en quinconce. 0 : aucun. */
+  lamps?: number;
+  /** Pont : distances depuis le début où la rampe monte, où le tablier commence, où il finit, où la rampe touche le sol. */
+  pont?: [up: number, deck: number, end: number, down: number];
+}
+export interface JunctionArm {
+  /** Id de la rue. Son bout doit être au centre du croisement, ou tout près. */
+  street: string;
+  end: 'debut' | 'fin';
+  /** Tour de feu. */
+  phase?: 0 | 1 | 2;
+  /** Cède le passage aux autres. */
+  yields?: boolean;
+  /** Sans passage piéton de ce côté. */
+  noWalk?: boolean;
+}
+/** Un croisement, écrit et jamais deviné. Deux rues qui se coupent sans lui passent l'une sur l'autre, ou sont une erreur. */
+export interface JunctionDef {
+  id: string;
+  center: [x: number, z: number];
+  control: Junction['control'];
+  arms: JunctionArm[];
+  /** Rayon des coins de trottoir. Absent : selon l'angle. */
+  radius?: number;
+  /** Rond-point : rayon du bord de la chaussée, et de l'îlot. */
+  ring?: [outer: number, island: number];
+}
+/** Une rue posée : même forme pour le rendu, les cartes et les contrôles. Décalages en mètres, positifs à droite de `path`. */
+export interface LaidStreet {
+  id: string;
+  name: string;
+  kind: StreetKind;
+  /** Milieu de la chaussée, d'un bout à l'autre, une corde de 2 m au plus dans les courbes. */
+  path: Vec2[];
+  length: number;
+  curb: [left: number, right: number];
+  walk: [left: number, right: number];
+  verge: [left: number, right: number];
+  lanes: { at: number; width: number; dir: 1 | -1 }[];
+  parking: [from: number, to: number][];
+  median: { edges: [number, number]; kind: 'plante' | 'peint' | 'glissiere' } | null;
+  /** De la bouche d'un croisement à l'autre : là où la chaussée est à elle seule. */
+  mouth: [from: number, to: number];
+  /** D'une ligne d'arrêt à l'autre : là où l'on peint. */
+  stops: [from: number, to: number];
+  /** Là où sa glissière et ses lignes continuent : comme `mouth`, mais une autoroute les garde à travers ses échangeurs. */
+  through: [from: number, to: number];
+  pont: [number, number, number, number] | null;
+}
+/** Un croisement posé. */
+export interface LaidJunction {
+  id: string;
+  /** Rang dans `RoadNetwork.junctions`. */
+  junction: number;
+  center: Vec2;
+  /** Tour de la chaussée. */
+  outline: Vec2[];
+  /** Bord de chaussée entre deux rues voisines, dans l'ordre du tour, et largeur du trottoir à ses deux bouts. */
+  corners: { kerb: Vec2[]; walk: [number, number] }[];
+  /** Rayon de l'îlot d'un rond-point, 0 sinon. */
+  island: number;
+  /** Direction de chaque rue, vers l'extérieur. */
+  arms: Vec2[];
+}
+
+// --- Un quartier de la grande ville, tel qu'on l'écrit : `src/data/quartiers/<id>.json` -----------------------------
+// Mode d'emploi et exemples : docs/grande-carte/ETAT-FONDATIONS.md, « Fait à la vague 2 ». Positions en mètres sur la carte, angles en
+// degrés : 0 vers le sud (+Z), 90 vers l'est (+X), 180 vers le nord. Tout identifiant est écrit en entier et commence par celui du quartier.
+
+/** Un bâtiment. `at` = son centre. Un angle multiple de 90 le cale sur les cases ; sinon il est oblique, et n'ouvre que sur une nappe d'étage. */
+export interface QuarterBuilding {
+  id: string;
+  asset: AssetId;
+  at: [x: number, z: number];
+  /** Vers où regarde sa façade. */
+  angle: number;
+  /** Rue de son adresse (`StreetLine.id`). */
+  street: string;
+  /** Quelqu'un fume devant sa porte. */
+  smoker?: boolean;
+  /** Pas de porte : hangar fermé, mur, citerne. */
+  blind?: boolean;
+  /** On y entre et on y monte : étages au-dessus du hall, portes par palier (1 à 4), logements ouverts (`a` à `d`), confort. */
+  tower?: { floors: number; flats: number; open?: string; level?: HomeLevel };
+}
+/** Un objet posé. `at` = son centre. */
+export interface QuarterObject { id: string; asset: AssetId; at: [x: number, z: number]; angle?: number }
+/** Une rue à prendre. Rectangles et cases sur la carte. S'y ajoutent les champs de `StreetData` (`data/index.ts`), sauf `district`. */
+export interface QuarterFront {
+  /** Rue qui la porte (`StreetLine.id`). */
+  street: string;
+  /** Jalon qui l'ouvre. Absent : ouverte d'emblée. */
+  after?: MilestoneId;
+  area: CellRect; spawn: CellRect; exit: CellRect; capture: CellRect;
+  enemies: [number, number][]; reinforcements: [number, number][]; police: [number, number][];
+  cars: { rect: CellRect; rot: QuarterTurn }[]; blocks: { rect: CellRect; rot: QuarterTurn }[];
+  civilians: [number, number][]; patrol: [number, number][]; containers: [number, number][];
+  [data: string]: any;
+}
+export interface QuarterData {
+  id: string;
+  name: string;
+  streets: StreetLine[];
+  junctions: JunctionDef[];
+  /** Absent : des routes entre deux quartiers, on y est « hors quartier ». S'y ajoutent les champs de `DistrictData` (`data/index.ts`), sauf `name`. */
+  district?: { contour: [x: number, z: number][]; look: DistrictLook; gang: GangId | null; boss?: EnemyId; bossStreet?: StreetId; [data: string]: any };
+  buildings?: QuarterBuilding[];
+  objects?: QuarterObject[];
+  fronts?: Record<StreetId, QuarterFront>;
+  /** Gangs nouveaux : `GangData` (`data/index.ts`), `color` et `rivals` obligatoires. */
+  gangs?: Record<GangId, never>;
+  /** Commerces à racketter, chacun dans une rue à prendre ; `building` : le bâtiment qui l'abrite. */
+  shops?: Record<ShopId, { name: string; incomePerMinute: number; building: string; front: StreetId }>;
+}
 
 export interface MapDef {
   /** `banlieue` : carte de la V1, seule. `ville` : les trois quartiers. */
   id: 'banlieue' | 'ville';
+  /** Coin nord-ouest, en mètres : négatif, la vieille ville garde (0 ; 0) comme coin. */
+  x0: number;
+  z0: number;
   width: number;
   depth: number;
-  /** Tableaux de taille width × depth, index = cz * width + cx. Bâtiments et mobilier inclus. */
-  cells: CellKind[];
-  ground: GroundKind[];
+  /** La vieille ville. */
+  origin: CellRect;
+  /**
+   * Un octet par case, bâtiments et mobilier inclus. À lire par `cellAt` et `groundAt` (`query.ts`), jamais par un calcul à la main :
+   * l'index est celui de `cellIndex`. Ne change plus une fois la carte construite.
+   */
+  cells: Uint8Array;
+  ground: Uint8Array;
   buildings: BuildingPlacement[];
+  /** Case -> le bâtiment ou l'objet plein, en biais, qui la touche. Une voiture se cogne à son vrai mur, pas à ses cases. */
+  slants: ReadonlyMap<number, MapObject>;
+  /** Cases des ponts -> hauteur de la chaussée en mètres, -1 pour une barrière. Rien ailleurs. `core/world/deck.ts`. */
+  deck: ReadonlyMap<number, number>;
   /** Mobilier urbain, véhicules garés, aménagement intérieur. Jamais les conteneurs à fouiller. */
   objects: MapObject[];
   /** Dalles de route et de trottoir. */
@@ -485,6 +698,10 @@ export interface MapDef {
   sites: SiteDef[];
   shops: ShopDef[];
   roads: RoadNetwork;
+  /** Rues et croisements en ligne, hors de la vieille ville. */
+  laid: { streets: LaidStreet[]; junctions: LaidJunction[] };
+  /** Trottoirs et passages, comme lignes. */
+  walk: WalkGraph;
   /** Bassins : le rendu y dessine l'eau à y = -1,2. Cases `eau`. */
   water: CellRect[];
   /**
@@ -494,6 +711,8 @@ export interface MapDef {
   walkSpots: WalkSpot[];
   /** V3. Maisons cambriolables, biens à vendre, services. */
   homes: HomeDef[];
+  /** Immeubles à étages : voir `world/sheet.ts`. */
+  towers: TowerDef[];
   properties: PropertyDef[];
   services: ServiceDef[];
   /** V4. Voies nommées, portes de chaque bâtiment, commissariat, tribunal et prison. */
@@ -505,7 +724,7 @@ export interface WalkSpot extends Pose {
   /** Stable : `porte:<bâtiment>`, `fumeur:<bâtiment>`, `<objet>`, `<objet>:<n>` ou `groupe:<n>`. L'index dans la liste, lui, change avec la carte. */
   id: string;
   kind: 'porte' | 'arret' | 'banc' | 'terrasse' | 'groupe' | 'fumeur';
-  streetId: StreetId;
+  streetId: StreetId | null;
   seat: boolean;
 }
 
@@ -1082,7 +1301,7 @@ export interface SortieState {
 export interface MissionState extends Front {
   id: EntityId;
   kind: MissionKind;
-  /** Rue de la mission ou de l'action. En balade, rue où se trouve l'équipe. */
+  /** Rue de la mission ou de l'action. En balade, rue à prendre où se trouve l'équipe, ou la dernière où elle était : `query.streetAt` dit si elle y est encore. */
   streetId: StreetId;
   stage: MissionStage;
   /** Depuis le départ de la planque ; ne repart pas à zéro à chaque action. */
@@ -1303,7 +1522,7 @@ export type AiRole = 'garde' | 'patrouille' | 'assaut' | 'police' | 'civil' | 'c
 
 export interface AiState {
   role: AiRole;
-  /** Sa rue : postes, rondes, front. À utiliser au lieu de `mission.streetId`, qui suit l'équipe en ville. */
+  /** Sa rue : postes, rondes, front ; hors d'une rue à prendre, la plus proche (`query.nearestStreet`), qui peut être loin. À utiliser au lieu de `mission.streetId`, qui suit l'équipe en ville. */
   streetId: StreetId;
   mode: 'calme' | 'mefiant' | 'combat' | 'fuite' | 'panique';
   /** 0 à 100 : à 100, l'unité a repéré l'équipe. */

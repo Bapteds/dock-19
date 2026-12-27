@@ -6,7 +6,7 @@
  * point où deux bords se couperaient à angle droit : le coin arrondi commence `r` mètres après elle, sur chaque rue.
  */
 import { TRAFFIC } from '../../data';
-import type { CellRect, Crosswalk, GroundKind, Junction, Lane, RoadNetwork, Vec2 } from '../types';
+import type { CellRect, Crosswalk, GroundKind, Junction, Lane, RoadNetwork, Vec2, WalkGraph } from '../types';
 import {
   CITY_SIZE, CLOSED_ROADS, CORNER_RADIUS, LANE_SPEED, LIGHTS, MID_CROSSINGS, ROADS, SHORTEST_LANE, SIDEWALK, WALK_LINE, roadwayOf, type RoadPlan,
 } from './plan';
@@ -231,7 +231,7 @@ export function buildRoads(): RoadNetwork {
   real.forEach((c, id) => {
     const above = real.findIndex((o) => o.z === c.z && c.z0 - o.z1 > 0 && isShort(c.z0 - o.z1));
     junctions.push({
-      id, rect: zoneOf(c),
+      id, rect: zoneOf(c), phases: 2,
       control: LIGHTS.some(([x, z]) => z === c.z.id && c.xs.some((r) => r.id === x)) ? 'feux' : 'priorite',
       // Deux feux très proches passent au vert ensemble : personne n'attend entre les deux.
       offset: above >= 0 ? junctions[above].offset : (id * 11) % cycle,
@@ -264,7 +264,7 @@ export function buildRoads(): RoadNetwork {
         const lane = add({
           points: dir > 0 ? [point(s.from), point(s.to)] : [point(s.to), point(s.from)],
           speed: LANE_SPEED[r.kind], heavy: r.heavy, opposite: null, junction: null,
-          stopAt: target ? real.indexOf(target) : null, entry: !origin,
+          stopAt: target ? real.indexOf(target) : null, entry: !origin, phase: target && r.axis === 'z' ? 1 : 0,
         });
         seats.set(lane, { road: r, dir, ...files[i] });
         if (target) arriving[real.indexOf(target)].push(lane);
@@ -296,7 +296,7 @@ export function buildRoads(): RoadNetwork {
         const turn = add({
           points: straight ? jog(a, b) : arc(a, b, f.road.axis === 'x', corner ? Math.min(WIDE, corner.r + PAST_KERB) : WIDE),
           speed: straight ? Math.min(from.speed, to.speed) : LANE_SPEED.virage, heavy: from.heavy && to.heavy,
-          opposite: null, junction: j, stopAt: null, entry: false,
+          opposite: null, junction: j, stopAt: null, entry: false, phase: 0,
         });
         if (!straight && right) rights.push({ turn, fromX: f.road.axis === 'x' });
         turn.next.push(to.id);
@@ -307,7 +307,7 @@ export function buildRoads(): RoadNetwork {
 
   for (const { turn, fromX } of rights) {
     const { points, speed, heavy, junction } = turn;
-    const own = add({ points: wideTurn(points[0], points[points.length - 1], fromX), speed, heavy, opposite: null, junction, stopAt: null, entry: false });
+    const own = add({ points: wideTurn(points[0], points[points.length - 1], fromX), speed, heavy, opposite: null, junction, stopAt: null, entry: false, phase: 0 });
     own.next.push(...turn.next);
     wide.set(turn.id, own.id);
   }
@@ -318,9 +318,9 @@ export function buildRoads(): RoadNetwork {
       const at = reaches(lane, rect);
       return at === null ? [] : [{ lane: lane.id, at }];
     });
-    if (crossed.length) crosswalks.push({ rect: { ...rect }, lanes: crossed });
+    if (crossed.length) crosswalks.push({ rect: { ...rect }, phase: rect.w > rect.d ? 1 : 0, lanes: crossed });
   }
-  return { lanes, junctions, crosswalks };
+  return { lanes, junctions, crosswalks, gates: lanes.filter((l) => l.entry).map((l) => ({ id: `bord:${l.id}`, kind: 'bord' as const, lane: l.id, at: 0 })) };
 }
 /** Côté d'où part une rue est-ouest qui finit là. */
 const armOf = (c: Crossing, r: RoadPlan): Side | undefined => c.arms.find((a) => a.road === r)?.side;
@@ -415,8 +415,6 @@ export function layRoads(put: (r: CellRect, kind: GroundKind) => void, at: (cx: 
 // ---------------------------------------------------------------------------
 // Trottoirs, pour les longs trajets à pied
 // ---------------------------------------------------------------------------
-
-export interface WalkGraph { nodes: Vec2[]; links: { to: number; cost: number }[][] }
 
 /**
  * La case du bord de chaque trottoir, à `WALK_LINE` de la chaussée : des points à chaque passage piéton, autour de chaque coin et à chaque

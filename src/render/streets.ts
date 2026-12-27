@@ -3,8 +3,11 @@
  * Une rue est un milieu (`path`) et des décalages : rien ne suppose qu'elle suive x ou z, ni que deux rues se croisent à angle droit.
  */
 import { BufferAttribute, BufferGeometry } from 'three';
-import type { CellRect, Crosswalk, Lane, Vec2 } from '../core/types';
+import { behind } from '../core/world';
+import { onPlacement } from '../core/query';
+import type { CellRect, Crosswalk, LaidJunction, Lane, Vec2 } from '../core/types';
 import { chunkKey, type Piece } from './chunks';
+import { SECTOR } from './sectors';
 import { seeded } from './shared';
 
 /** Décalages en mètres depuis `path`, positifs à droite de celui qui le suit. */
@@ -23,9 +26,13 @@ export interface StreetShape {
   /** Tronçons entre deux lignes d'arrêt, en mètres depuis le début de `path` : là où l'on peint. */
   spans: [number, number][];
   /** Terre-plein, et ses morceaux, déjà coupés aux croisements et aux passages. */
-  median: { edges: [number, number]; parts: [number, number][] } | null;
+  median: { edges: [number, number]; parts: [number, number][]; /** Séparateur en béton d'une autoroute, à la place de la bande plantée. */ rail?: boolean } | null;
   /** Voie du milieu, pour tourner. */
   turn: [number, number] | null;
+  /** Autoroute : ses lignes traversent les échangeurs. */
+  through?: [number, number];
+  /** Rue en ligne : part de `path` où sa chaussée est à elle seule. Ses croisements sont dans `StreetPlan.knots`, rien à deviner. */
+  laid?: [from: number, to: number];
 }
 /** Rencontre de deux rues : rayon du coin de trottoir, tiré de la carte. */
 export type CornerRadius = (apex: Vec2, u: Vec2, v: Vec2) => number;
@@ -36,12 +43,16 @@ export interface StreetPlan {
   /** Croisements à feux : ligne d'arrêt pleine. Les autres ont une ligne de priorité. */
   lights: ReadonlySet<number>;
   radius: CornerRadius;
+  /** Croisements des rues en ligne : leur tour, leurs coins et leur îlot sont déjà calculés. */
+  knots: readonly LaidJunction[];
+  /** Voies prioritaires : aucune ligne à leur bout. */
+  calm: ReadonlySet<number>;
   /** Places de parking hors chaussée. `d` : sens de la voiture ; `lead` : accès jusqu'au trottoir. `paved` : déjà sur du béton. */
   bays: { at: Vec2; d: Vec2; long: number; wide: number; paved: boolean; lead: { to: Vec2; wide: number } | null }[];
   /** Trottoirs ouverts par un chantier : bande rebouchée en enrobé, cernée de jaune. */
   works: { from: Vec2; to: Vec2; wide: number }[];
   /** Croisements. `medal` : un rond de pavés à plat au milieu, réservé aux plus grands. */
-  crossings: { junction: number; rect: CellRect; medal: boolean }[];
+  crossings: { junction: number; rect: CellRect; medal: boolean; /** Échangeur d'autoroute : aucune ligne de guidage. */ plain?: boolean }[];
   /** Chaussée, et rien d'autre. */
   asphalt: (p: Vec2) => boolean;
 }
@@ -75,21 +86,29 @@ class Path {
     for (let i = 1; i < points.length; i++) this.at.push(this.at[i - 1] + Math.hypot(points[i].x - points[i - 1].x, points[i].z - points[i - 1].z));
     this.length = this.at[this.at.length - 1];
   }
+  private piece(s: number): number {
+    let a = 1, b = this.points.length - 1;
+    while (a < b) { const m = (a + b) >> 1; if (s > this.at[m]) a = m + 1; else b = m; }
+    return a;
+  }
+  /** Part utile d'une longue rue pour le morceau dessiné : `cuts` saute le reste. */
+  near: Span = [-Infinity, Infinity];
   dir(s: number): Vec2 {
-    let i = 1;
-    while (i < this.points.length - 1 && s > this.at[i]) i++;
+    const i = this.piece(s);
     return unit(sub(this.points[i], this.points[i - 1]));
   }
   /** Point à la distance `s`, décalé de `off` vers la droite. */
   point(s: number, off = 0): Vec2 {
-    let i = 1;
-    while (i < this.points.length - 1 && s > this.at[i]) i++;
-    const d = unit(sub(this.points[i], this.points[i - 1]));
+    const i = this.piece(s), d = unit(sub(this.points[i], this.points[i - 1]));
     return add(add(this.points[i - 1], d, s - this.at[i - 1]), right(d), off);
   }
   /** Distances où couper un morceau : ses bouts, ses coudes, et un point tous les `STEP`. */
   cuts(from: number, to: number): number[] {
-    const list = [from, ...this.at.filter((a) => a > from + 0.01 && a < to - 0.01), to];
+    let list = [from, ...this.at.filter((a) => a > from + 0.01 && a < to - 0.01), to];
+    // Les coupes restent les mêmes d'un morceau à l'autre : on n'enlève que des bouts entiers.
+    const first = list.findLastIndex((a) => a <= this.near[0]), last = list.findIndex((a) => a >= this.near[1]);
+    list = list.slice(Math.max(0, first), last < 0 ? undefined : last + 1);
+    if (list.length < 2) return [];
     return list.flatMap((a, i) => {
       if (!i) return [a];
       const p = list[i - 1], n = Math.max(1, Math.ceil((a - p) / STEP));
@@ -111,7 +130,12 @@ class Path {
 /** Accumule des surfaces à plat, réparties par blocs. */
 export class Pen {
   private buckets = new Map<string, Bucket>();
+  private readonly lost: Bucket = { pos: [], uv: [], obj: [], index: [] };
+  /** `only` : ce qui a son milieu ailleurs n'est pas gardé, le morceau voisin le dessine. */
+  constructor(private only: CellRect | null = null) {}
   private bucket(p: Vec2): Bucket {
+    const { only: r, lost } = this;
+    if (r && (p.x < r.cx || p.z < r.cz || p.x >= r.cx + r.w || p.z >= r.cz + r.d)) { lost.pos.length = lost.uv.length = lost.obj.length = lost.index.length = 0; return lost; }
     const key = chunkKey(p.x, p.z);
     let b = this.buckets.get(key);
     if (!b) this.buckets.set(key, (b = { pos: [], uv: [], obj: [], index: [] }));
@@ -208,12 +232,19 @@ const PAVED = 3;
 /** Rayon du rond de pavés des grands croisements. */
 const MEDAL = 3.1;
 
+const rectMid = (r: CellRect): Vec2 => ({ x: r.cx + r.w / 2, z: r.cz + r.d / 2 });
 const inside = (p: Vec2, r: CellRect, by: number): boolean => p.x > r.cx - by && p.x < r.cx + r.w + by && p.z > r.cz - by && p.z < r.cz + r.d + by;
 
 const circle = (at: Vec2, r: number): Vec2[] => Array.from({ length: 33 }, (_, i) => ({ x: at.x + Math.cos((i * Math.PI) / 16) * r, z: at.z + Math.sin((i * Math.PI) / 16) * r }));
 
 /** Longueur de rue prise par un passage piéton, null s'il n'est pas sur sa chaussée. */
-function spanOf({ path, shape }: Street, r: CellRect): Span | null {
+function spanOf({ path, shape }: Street, { rect: r, angle }: Pick<Crosswalk, 'rect' | 'angle'>): Span | null {
+  if (angle !== undefined) {
+    if (!shape.laid) return null;
+    const at = path.locate({ x: r.cx + r.w / 2, z: r.cz + r.d / 2 }), d = path.dir(at.s);
+    return at.gap > 1 + Math.abs(shape.curb[0] + shape.curb[1]) / 2 || Math.abs(d.x * Math.sin(angle) + d.z * Math.cos(angle)) < 0.99 ? null : [at.s - r.d / 2, at.s + r.d / 2];
+  }
+  if (shape.laid) return null;
   const mid = path.locate({ x: r.cx + r.w / 2, z: r.cz + r.d / 2 }), d = path.dir(mid.s), n = right(d);
   const along = (Math.abs(d.x) * r.w + Math.abs(d.z) * r.d) / 2, wide = (Math.abs(n.x) * r.w + Math.abs(n.z) * r.d) / 2;
   if (mid.s < -1 || mid.s > path.length + 1 || mid.off < shape.curb[0] || mid.off > shape.curb[1] || wide < 2 || wide * 2 < (shape.curb[1] - shape.curb[0]) * 0.6) return null;
@@ -226,14 +257,66 @@ function cap(path: Path, s: number, a: number, b: number, ahead: 1 | -1): Vec2[]
   return Array.from({ length: 7 }, (_, i) => { const t = Math.PI * (i / 6); return path.point(s + ahead * Math.sin(t) * half, mid - Math.cos(t) * half); });
 }
 
-export function drawStreets(plan: StreetPlan): Piece[] {
-  const pen = new Pen(), rand = seeded(31);
-  const streets: Street[] = plan.streets.map((shape) => ({ shape, path: new Path(shape.path), meets: [] }));
-  meetings(streets);
+/** Autour d'un morceau, ce qu'il faut connaître pour le dessiner : un carrefour entier et ses coins. */
+const REACH = 60;
+interface Known { streets: Street[]; lanes: Lane[]; crosswalks: Crosswalk[]; crossings: StreetPlan['crossings'] }
+/** Rues, voies et passages rangés une fois pour toutes par morceaux : `drawStreets` ne lit que ses voisins. */
+export class StreetIndex {
+  private cells = new Map<string, { streets: Set<number>; lanes: Set<number>; walks: Set<number>; crossings: Set<number> }>();
+  constructor(readonly plan: StreetPlan) {
+    const put = (kind: 'streets' | 'lanes' | 'walks' | 'crossings', i: number, points: readonly Vec2[], by: number) => {
+      for (let k = 0; k < points.length; k++) {
+        const a = points[Math.max(0, k - 1)], b = points[k];
+        for (let x = Math.floor((Math.min(a.x, b.x) - by) / SECTOR); x <= Math.floor((Math.max(a.x, b.x) + by) / SECTOR); x++) for (let z = Math.floor((Math.min(a.z, b.z) - by) / SECTOR); z <= Math.floor((Math.max(a.z, b.z) + by) / SECTOR); z++) {
+          const key = `${x},${z}`;
+          let c = this.cells.get(key);
+          if (!c) this.cells.set(key, (c = { streets: new Set(), lanes: new Set(), walks: new Set(), crossings: new Set() }));
+          c[kind].add(i);
+        }
+      }
+    };
+    plan.streets.forEach((s, i) => put('streets', i, s.path, 0));
+    plan.lanes.forEach((l, i) => put('lanes', i, l.points, 0));
+    plan.crosswalks.forEach(({ rect: r }, i) => put('walks', i, [{ x: r.cx + r.w / 2, z: r.cz + r.d / 2 }], 0));
+    plan.crossings.forEach(({ rect: r }, i) => put('crossings', i, [{ x: r.cx + r.w / 2, z: r.cz + r.d / 2 }], 0));
+  }
+  near(r: CellRect): Known {
+    const got = { streets: new Set<number>(), lanes: new Set<number>(), walks: new Set<number>(), crossings: new Set<number>() }, { plan } = this;
+    for (let x = Math.floor((r.cx - REACH) / SECTOR); x <= Math.floor((r.cx + r.w + REACH) / SECTOR); x++) for (let z = Math.floor((r.cz - REACH) / SECTOR); z <= Math.floor((r.cz + r.d + REACH) / SECTOR); z++) {
+      const c = this.cells.get(`${x},${z}`);
+      if (c) for (const k of ['streets', 'lanes', 'walks', 'crossings'] as const) for (const i of c[k]) got[k].add(i);
+    }
+    const list = <T>(from: readonly T[], ids: Set<number>) => [...ids].sort((a, b) => a - b).map((i) => from[i]);
+    return {
+      streets: list(plan.streets, got.streets).map((shape) => ({ shape, path: new Path(shape.path), meets: [] })), lanes: list(plan.lanes, got.lanes),
+      crosswalks: list(plan.crosswalks, got.walks), crossings: list(plan.crossings, got.crossings),
+    };
+  }
+}
+
+/** Dessine ce morceau de la ville, rue par rue : une pause après chacune, à reprendre quand on a le temps. */
+export function* drawStreets(index: StreetIndex, only: CellRect): Generator<void, Piece[]> {
+  const { plan } = index, pen = new Pen(only), { streets, lanes: ways, crosswalks, crossings } = index.near(only);
+  let rand = seeded(31);
+  const seedOf = (id: string) => [...id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 31);
+  const beside = (p: Vec2, by: number) => p.x > only.cx - by && p.z > only.cz - by && p.x < only.cx + only.w + by && p.z < only.cz + only.d + by;
+  meetings(streets.filter((s) => !s.shape.laid));
+  for (const { path, shape } of streets) {
+    if (!shape.laid) continue;
+    let lo = Infinity, hi = -Infinity;
+    path.points.forEach((p, i) => {
+      if (!i) return;
+      const q = path.points[i - 1];
+      if (Math.max(p.x, q.x) < only.cx - 24 || Math.min(p.x, q.x) > only.cx + only.w + 24 || Math.max(p.z, q.z) < only.cz - 24 || Math.min(p.z, q.z) > only.cz + only.d + 24) return;
+      lo = Math.min(lo, path.at[i - 1]); hi = Math.max(hi, path.at[i]);
+    });
+    path.near = [lo, hi];
+  }
+  if (streets.length) yield;
 
   const line = (p: Path, s: Span, off: number, wide: number, y: number, ink: Ink, slab = 0) => {
     const cuts = p.cuts(...s);
-    pen.ribbon(cuts.map((v) => p.point(v, off - wide / 2)), cuts.map((v) => p.point(v, off + wide / 2)), y, ink, slab);
+    if (cuts.length > 1) pen.ribbon(cuts.map((v) => p.point(v, off - wide / 2)), cuts.map((v) => p.point(v, off + wide / 2)), y, ink, slab);
   };
   /** Trace de pneu, effilée aux deux bouts. */
   const fade = (p: Path, [from, to]: Span, off: number, wide: number) => {
@@ -251,13 +334,16 @@ export function drawStreets(plan: StreetPlan): Piece[] {
 
   for (const street of streets) {
     const { shape, path } = street, [left, side] = shape.curb;
+    if (path.near[0] > path.near[1]) continue;
+    // Le hasard ne dépend que de la rue : deux morceaux voisins dessinent la même.
+    rand = seeded(seedOf(shape.id));
     // --- Chaussée, d'un bout à l'autre, croisements compris -------------------------------------
     const near = (end: number) => street.meets.filter((m) => Math.abs(m.s - end) < 0.1 + Math.max(Math.abs(outer(m.q.shape, 0)), Math.abs(outer(m.q.shape, 1))));
     // Une rue qui finit contre une autre va jusqu'à son milieu, jamais au-delà.
-    const tail = near(0)[0], head = near(path.length)[0], from = tail ? tail.s : 0, to = head ? head.s : path.length;
+    const tail = near(0)[0], head = near(path.length)[0], from = shape.laid ? shape.laid[0] : tail ? tail.s : 0, to = shape.laid ? shape.laid[1] : head ? head.s : path.length;
     line(path, [from, to], (left + side) / 2, side - left, Y.road, 'bitume');
 
-    const walks = plan.crosswalks.map((c) => spanOf(street, c.rect)).filter((c): c is Span => !!c).map(([a, b]): Span => [a - 0.9, b + 0.9]);
+    const walks = crosswalks.map((c) => spanOf(street, c)).filter((c): c is Span => !!c).map(([a, b]): Span => [a - 0.9, b + 0.9]);
     for (const s of shape.spans.flatMap(([a, b]) => minus(a, b, walks.filter((w) => w[1] > a + 1 && w[0] < b - 1)))) {
       if (s[1] - s[0] < 2) continue;
       // Traces de roues, une par passage de pneu.
@@ -273,7 +359,7 @@ export function drawStreets(plan: StreetPlan): Piece[] {
       for (const [edge, k] of [[left, 1], [side, -1]] as const) {
         if (!shape.parking.some(([a, b]) => Math.abs(a - edge) < 0.3 || Math.abs(b - edge) < 0.3)) line(path, s, edge + k * (GUTTER + 0.16), 0.1, Y.paint, 'beton');
       }
-      drawLines(shape, path, s);
+      drawLines(shape, path, shape.through ?? s);
       // Reprises de bitume et plaques d'égout : jamais au même endroit d'une rue à l'autre.
       for (let at = s[0] + 5 + rand() * 14; at < s[1] - 4; at += 13 + rand() * 26) {
         const off = left + 1 + rand() * (side - left - 2), d = path.dir(at);
@@ -282,7 +368,7 @@ export function drawStreets(plan: StreetPlan): Piece[] {
         else pen.bar(path.point(at, off), d, 1.4 + rand() * 3.4, 0.8 + rand() * 1.1, Y.stain + 0.002, rand() < 0.6 ? 'gris_nuit' : 'gris_fonce');
       }
     }
-    for (const part of shape.median?.parts ?? []) median(path, part, shape.median!.edges);
+    for (const part of shape.median?.parts ?? []) (shape.median!.rail ? barrier : median)(path, part, shape.median!.edges);
 
     // --- Trottoirs, caniveaux et bordures, ouverts là où une rue part de ce côté ------------------
     for (const k of [0, 1] as const) {
@@ -295,9 +381,30 @@ export function drawStreets(plan: StreetPlan): Piece[] {
       }
       for (const s of minus(Math.max(0, from), Math.min(path.length, to), holes)) {
         line(path, s, edge - (sign * GUTTER) / 2, GUTTER, Y.gutter, 'gris_fonce');
-        if (wide && !shape.bare[k]) walkway(path.cuts(...s).map((v) => path.point(v, edge)), path.cuts(...s).map((v) => path.point(v, edge + sign * CURB)), path.cuts(...s).map((v) => path.point(v, edge + sign * wide)));
+        if (wide && !shape.bare[k] && path.cuts(...s).length > 1) walkway(path.cuts(...s).map((v) => path.point(v, edge)), path.cuts(...s).map((v) => path.point(v, edge + sign * CURB)), path.cuts(...s).map((v) => path.point(v, edge + sign * wide)));
       }
     }
+    yield;
+  }
+
+  // --- Croisements en ligne ---------------------------------------------------------------------
+  for (const k of plan.knots) {
+    if (!beside(k.center, 60)) continue;
+    k.outline.forEach((p, i) => pen.fan([k.center, p, k.outline[(i + 1) % k.outline.length]], Y.road, 'bitume'));
+    for (const { kerb, walk: [a, b] } of k.corners) {
+      pen.ribbon(kerb, behind(kerb, -GUTTER, -GUTTER), Y.gutter, 'gris_fonce');
+      if (a && b) walkway(kerb, behind(kerb, CURB, CURB), behind(kerb, a, b));
+    }
+    if (k.island) {
+      const at = (r: number) => circle(k.center, r), r = k.island;
+      pen.ribbon(at(r + GUTTER), at(r), Y.gutter, 'gris_fonce');
+      pen.ribbon(at(r), at(r - 0.04), Y.road, 'bordure', 0, Y.curb);
+      pen.ribbon(at(r - 0.04), at(r - 0.28), Y.curb, 'bordure');
+      // Couronne de pavés que les longs véhicules peuvent mordre, puis la pelouse.
+      pen.ribbon(at(r - 0.28), at(r - 1.7), Y.curb - 0.02, 'gris', PAVED);
+      pen.fan(at(r - 1.7).slice(0, -1), Y.plant, 'vert_fonce', 2);
+    }
+    yield;
   }
 
   // --- Coins ------------------------------------------------------------------------------------
@@ -321,9 +428,11 @@ export function drawStreets(plan: StreetPlan): Piece[] {
     }
   }
 
-  for (const c of plan.crossings) heart(c);
+  yield;
+  for (const c of crossings) if (!c.plain && beside({ x: c.rect.cx + c.rect.w / 2, z: c.rect.cz + c.rect.d / 2 }, 40)) { heart(c); yield; }
 
   for (const { at, d, long, wide, paved, lead } of plan.bays) {
+    if (!beside(at, 14)) continue;
     if (!paved) pen.bar(at, d, long + 0.3, wide + 0.3, Y.road, 'bitume');
     if (lead && !paved) { const v = sub(lead.to, at); pen.bar(add(at, v, 0.5), unit(v), Math.hypot(v.x, v.z), lead.wide, Y.road, 'bitume'); }
     for (const k of [-1, 1]) pen.bar(add(at, right(d), (k * wide) / 2), d, long, 0.1, Y.paint, paved ? 'jaune' : 'marquage');
@@ -331,21 +440,24 @@ export function drawStreets(plan: StreetPlan): Piece[] {
   }
 
   for (const { from, to, wide } of plan.works) {
+    if (!beside(from, 80)) continue;
     const v = sub(to, from), long = Math.hypot(v.x, v.z), d = unit(v), at = add(from, v, 0.5);
     pen.bar(at, d, long, wide, Y.walk + 0.003, 'jaune');
     pen.bar(at, d, long - 0.24, wide - 0.24, Y.walk + 0.006, 'gris_nuit');
     for (let s = 1.6; s < long - 1; s += 3.4) pen.bar(add(from, d, s), d, 1.7, wide - 0.5, Y.walk + 0.009, 'gris_fonce');
   }
 
-  for (const c of plan.crosswalks) zebra(c);
-  for (const lane of plan.lanes) if (lane.junction === null && lane.stopAt !== null) stop(lane);
+  for (const c of crosswalks) if (beside(rectMid(c.rect), 14)) zebra(c);
+  yield;
+  for (const lane of ways) if (beside(lane.points[lane.points.length - 1], 12)) if (lane.junction === null && lane.stopAt !== null && !plan.calm.has(lane.id)) stop(lane);
   return pen.pieces();
 
   /** Milieu d'un croisement : de la chaussée, avec ses traces, ses reprises et ses lignes de guidage. Rien ne dépasse du sol. */
   function heart({ junction, rect, medal }: StreetPlan['crossings'][number]): void {
-    const paths = plan.lanes.filter((l) => l.junction === junction && l.length > 4).map((l) => new Path(l.points));
+    rand = seeded(junction * 131 + 7);
+    const paths = ways.filter((l) => l.junction === junction && l.length > 4).map((l) => new Path(l.points));
     const turn = (p: Path) => cross(p.dir(0), p.dir(p.length));
-    const clear = (p: Vec2, by: number) => plan.asphalt(p) && !plan.crosswalks.some(({ rect: r }) => inside(p, r, by));
+    const clear = (p: Vec2, by: number) => plan.asphalt(p) && !crosswalks.some((c) => onPlacement(c, p, by));
     const mid = { x: rect.cx + rect.w / 2, z: rect.cz + rect.d / 2 };
     const hubs = streets.flatMap((s, i) => s.meets.filter((m) => streets.indexOf(m.q) > i).map((m) => ({ a: s, b: m.q, m, at: s.path.point(m.s) }))).filter(({ at }) => inside(at, rect, 0));
     const gap = (p: Vec2) => Math.hypot(p.x - mid.x, p.z - mid.z), center = medal ? hubs.map((h) => h.at).sort((p, q) => gap(p) - gap(q))[0] : null;
@@ -365,6 +477,7 @@ export function drawStreets(plan: StreetPlan): Piece[] {
     const axes = [...new Set(hubs.flatMap((h) => [h.a, h.b]))].map((s) => s.path.dir(Math.max(0, Math.min(s.path.length, s.path.locate(mid).s)))), area = rect.w * rect.d;
     const fits = (at: Vec2, d: Vec2, long: number, wide: number) => [-1, 0, 1].every((i) => [-1, 1].every((j) => clear(add(add(at, d, (i * long) / 2), right(d), (j * wide) / 2), 0.4)));
     const spot = () => ({ x: rect.cx + rand() * rect.w, z: rect.cz + rand() * rect.d }), laid: { at: Vec2; r: number }[] = [];
+    for (const k of plan.knots) if (k.junction === junction) axes.push(...k.arms);
     if (!axes.length) return;
     for (let n = Math.round(area / 120), tries = 0; n > 0 && tries < 90; tries++) {
       const at = spot(), d = axes[Math.floor(rand() * axes.length)], trench = rand() < 0.35, long = trench ? 5 + rand() * 5 : 2 + rand() * 3, wide = trench ? 0.7 : 1.3 + rand() * 1.5, r = long / 2;
@@ -484,9 +597,22 @@ export function drawStreets(plan: StreetPlan): Piece[] {
     pen.fan(cap(path, from, a + 0.24, b - 0.24, -1), Y.plant, 'vert_fonce', 2);
   }
 
+  /** Séparateur en béton : large au pied, étroit en haut. */
+  function barrier(path: Path, s: Span, [a, b]: [number, number]): void {
+    const cuts = path.cuts(...s), mid = (a + b) / 2, at = (off: number) => cuts.map((v) => path.point(v, mid + off));
+    if (cuts.length < 2) return;
+    pen.ribbon(cuts.map((v) => path.point(v, a)), cuts.map((v) => path.point(v, b)), Y.stain, 'gris_fonce');
+    for (const k of [-1, 1]) {
+      pen.ribbon(at(k * 0.38), at(k * 0.2), 0.01, 'beton', 0, 0.35);
+      pen.ribbon(at(k * 0.2), at(k * 0.12), 0.35, 'beton', 0, 0.85);
+    }
+    pen.ribbon(at(-0.12), at(0.12), 0.85, 'beton_clair');
+  }
+
   /** Bandes parallèles à la marche des voitures, dalles claires au bord des deux trottoirs. */
-  function zebra({ rect: r, lanes }: Crosswalk): void {
-    const host = streets.map((s) => ({ s, span: spanOf(s, r) })).filter((h) => h.span).sort((p, q) => fit(q.s, r) - fit(p.s, r))[0];
+  function zebra(c: Crosswalk): void {
+    const { rect: r, lanes } = c;
+    const host = streets.map((s) => ({ s, span: spanOf(s, c) })).filter((h) => h.span).sort((p, q) => fit(q.s, r) - fit(p.s, r))[0];
     if (!host || !lanes.length) return;
     const { path, shape } = host.s, [from, to] = host.span!, mid = (from + to) / 2, d = path.dir(mid), long = to - from - 0.5;
     const a = shape.curb[0] + 0.45, b = shape.curb[1] - 0.45, n = Math.round((b - a + 0.55) / 1.1), gap = (b - a - n * 0.52) / Math.max(1, n - 1);
@@ -518,8 +644,8 @@ export function drawStreets(plan: StreetPlan): Piece[] {
     if (!home) return;
     // Un passage posé avant le bout de la voie repousse la ligne.
     let back = 0;
-    for (const { rect: r } of plan.crosswalks) {
-      const span = spanOf(home.s, r);
+    for (const c of crosswalks) {
+      const span = spanOf(home.s, c);
       if (!span) continue;
       const ahead = dot(home.s.path.dir(home.at.s), d) > 0, near = ahead ? home.at.s - span[0] : span[1] - home.at.s;
       if (near > 0 && near < 8 && lane.length < 14) back = Math.max(back, near);

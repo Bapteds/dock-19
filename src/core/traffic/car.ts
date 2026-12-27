@@ -59,9 +59,12 @@ export const gripAt = (spec: VehicleData, style: DriveStyleData, wet: number, ro
 /** Rotation permise à cette allure, en rad/s. */
 export const turnLimit = (spec: VehicleData, grip: number, speed: number): number => Math.min(speed / spec.turnRadius, grip / Math.max(1, speed));
 
-/** Un pas de voiture, en `subSteps` parties. Change `b` et rend les chocs. `keep` : part du raccrochage gardée quand on tient la glissade. */
+const STRIDE = 0.7;
+const partsOf = (b: CarBody, dt: number): number => Math.max(S.subSteps, Math.ceil((Math.hypot(b.speed, b.slip) * dt) / STRIDE));
+/** Un pas de voiture, en `subSteps` parties au moins. Change `b` et rend les chocs. `keep` : part du raccrochage gardée quand on tient la glissade. */
 export function stepCar(b: CarBody, input: CarInput, spec: VehicleData, style: DriveStyleData, keep: number, shape: Shape, world: CarWorld, dt: number): CarHit[] {
-  const hits: CarHit[] = [], n = S.subSteps, sub = dt / n, { gas, brake, hand } = input;
+  // Vite, des petits pas : jamais plus de `STRIDE` mètres entre deux contrôles, sinon une barrière se traverse.
+  const hits: CarHit[] = [], n = partsOf(b, dt), sub = dt / n, { gas, brake, hand } = input;
   const road = world.onRoad(b.x, b.z), top = spec.maxSpeed * input.top * (road ? 1 : spec.offroad), grip = gripAt(spec, style, world.wet, road);
   steerWheels(b, input, style, dt);
   for (let i = 0; i < n; i++) {
@@ -122,7 +125,7 @@ function steerWheels(b: CarBody, { steer, keys }: CarInput, style: DriveStyleDat
 
 /** Corps sans conducteur, poussé : il glisse et tourne sur lui-même jusqu'à l'arrêt. */
 export function slideCar(b: CarBody, drag: number, mass: number, shape: Shape, world: CarWorld, dt: number): CarHit[] {
-  const hits: CarHit[] = [], n = S.subSteps, sub = dt / n, sin = Math.sin(b.h), cos = Math.cos(b.h);
+  const hits: CarHit[] = [], n = partsOf(b, dt), sub = dt / n, sin = Math.sin(b.h), cos = Math.cos(b.h);
   const v = { x: sin * b.speed + cos * b.slip, z: cos * b.speed - sin * b.slip };
   for (let i = 0; i < n; i++) {
     const pace = Math.hypot(v.x, v.z), left = pace > 0 ? Math.max(0, 1 - (drag * sub) / pace) : 0;

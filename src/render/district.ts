@@ -1,42 +1,36 @@
-/** Part de chaque quartier en tout point de la carte. Le passage de l'un à l'autre prend la largeur d'une avenue. */
-import { districtAt } from '../core/query';
+/**
+ * Ambiance de chaque quartier en tout point de la carte : part du Port et du Centre-ville, la Banlieue est ce qui reste. Le passage de l'un à
+ * l'autre prend la largeur d'une avenue. Un quartier choisit son ambiance par `DistrictDef.look`.
+ */
+import { inContour, inRect } from '../core/query';
 import type { MapDef } from '../core/types';
 
-/** Demi-largeur du passage, en mètres. */
-const HALF = 9;
+/** Une valeur tous les tant de mètres, lue entre les points. */
+const STEP = 4;
 
-export interface Zones {
-  /** Entre 0 et 1, une valeur par case. La Banlieue est ce qui reste. */
-  port: Float32Array;
-  centre: Float32Array;
-  at(x: number, z: number): { port: number; centre: number };
-}
+export interface Zones { at(x: number, z: number): { port: number; centre: number } }
 
 export function zonesOf(map: MapDef): Zones {
-  const { width: W, depth: D } = map;
-  const port = new Float32Array(W * D), centre = new Float32Array(W * D);
-  if (map.streetIds.some((id) => map.streets[id].districtId !== 'banlieue')) {
-    for (let z = 0; z < D; z++) for (let x = 0; x < W; x++) {
-      const id = districtAt(map, { x: x + 0.5, z: z + 0.5 });
-      if (id === 'port') port[z * W + x] = 1; else if (id === 'centre') centre[z * W + x] = 1;
+  const W = Math.ceil(map.width / STEP) + 1, D = Math.ceil(map.depth / STEP) + 1, port = new Float32Array(W * D), centre = new Float32Array(W * D);
+  const rects = map.districts.flatMap((d) => d.rects.map((rect) => ({ rect, look: d.look, contour: d.contour })));
+  for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
+    const p = { x: map.x0 + i * STEP, z: map.z0 + j * STEP }, look = rects.find((r) => inRect(p, r.rect) && (!r.contour || inContour(r.contour, p)))?.look;
+    if (look === 'port') port[j * W + i] = 1; else if (look === 'centre') centre[j * W + i] = 1;
+  }
+  // Deux moyennes de suite sur les points voisins : une pente douce aux deux bouts.
+  const temp = new Float32Array(W * D);
+  for (const field of [port, centre]) for (const step of [1, W, 1, W]) {
+    for (let o = 0; o < field.length; o++) {
+      const i = step === 1 ? o % W : Math.floor(o / W), n = step === 1 ? W : D, a = i ? field[o - step] : field[o], b = i < n - 1 ? field[o + step] : field[o];
+      temp[o] = field[o] * 0.5 + (a + b) * 0.25;
     }
-    const temp = new Float32Array(W * D);
-    // Deux moyennes glissantes à la suite : une pente douce aux deux bouts.
-    for (const field of [port, centre]) for (const r of [HALF >> 1, HALF >> 1]) for (const [step, line, n, lines] of [[1, W, W, D], [W, 1, D, W]]) {
-      for (let l = 0; l < lines; l++) {
-        const at = (i: number) => field[l * line + Math.min(n - 1, Math.max(0, i)) * step];
-        let sum = 0;
-        for (let i = -r; i <= r; i++) sum += at(i);
-        for (let i = 0; i < n; i++) { temp[l * line + i * step] = sum / (2 * r + 1); sum += at(i + r + 1) - at(i - r); }
-      }
-      field.set(temp);
-    }
+    field.set(temp);
   }
   return {
-    port, centre,
     at(x, z) {
-      const o = Math.min(D - 1, Math.max(0, Math.floor(z))) * W + Math.min(W - 1, Math.max(0, Math.floor(x)));
-      return { port: port[o], centre: centre[o] };
+      const u = Math.max(0, Math.min(W - 1.001, (x - map.x0) / STEP)), v = Math.max(0, Math.min(D - 1.001, (z - map.z0) / STEP)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, o = j * W + i;
+      const read = (f: Float32Array) => (f[o] * (1 - a) + f[o + 1] * a) * (1 - b) + (f[o + W] * (1 - a) + f[o + W + 1] * a) * b;
+      return { port: read(port), centre: read(centre) };
     },
   };
 }

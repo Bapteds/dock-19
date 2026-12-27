@@ -31,8 +31,8 @@ export const cost = { mini: 0, open: 0 };
 let warm = false, warmFor: GameState | null = null;
 export function frameMaps(frame: Frame): void {
   if (warmFor !== frame.state) { warmFor = frame.state; warm = false; quiet = 0; }
-  // Le fond de la grande carte se prépare au calme, un morceau toutes les demi-secondes.
-  if (!warm && (quiet += frame.realDt) > 0.5) { quiet = 0; warm = warmUp(store.api.map, districtKnown); }
+  // Le fond de la grande carte se prépare au calme, quelques morceaux quatre fois par seconde.
+  if (!warm && (quiet += frame.realDt) > 0.25) { quiet = 0; warm = warmUp(store.api.map, whereIAm(frame.state, frame.alpha).pos, districtKnown); }
   for (const paint of painters) paint(frame);
 }
 /** Un quartier vient d'être découvert : son fond change. */

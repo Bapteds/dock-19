@@ -22,8 +22,8 @@ export const planCost = { last: 0 };
 
 /** La vue ne sort pas de la ville : au bord, le vide ne prend pas la moitié de l'écran. Ville plus petite que la vue : centrée. */
 function inCity(p: Vec2, w: number, h: number, scale: number): Vec2 {
-  const map = getMap(), hold = (v: number, half: number, size: number) => (half * 2 >= size ? size / 2 : clamp(v, half, size - half));
-  return { x: hold(p.x, w / scale / 2, map.width), z: hold(p.z, h / scale / 2, map.depth) };
+  const map = getMap(), hold = (v: number, half: number, from: number, size: number) => (half * 2 >= size ? from + size / 2 : clamp(v, from + half, from + size - half));
+  return { x: hold(p.x, w / scale / 2, map.x0, map.width), z: hold(p.z, h / scale / 2, map.z0, map.depth) };
 }
 
 export function PlanPage({ s }: { s: GameState }) {

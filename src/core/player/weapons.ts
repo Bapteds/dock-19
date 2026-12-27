@@ -6,7 +6,7 @@ import { isThrowable, startReload } from '../combat/attack';
 import { clearAct, mem, setAct } from '../combat/state';
 import { manStats, reserveMult } from '../economy';
 import { isPhoneOut } from '../phone/read';
-import { distance, itemById } from '../query';
+import { distance, itemById, toCell } from '../query';
 import {
   PLAYER_ID,
   type GameState, type HeldWeaponId, type MapDef, type PlayerCommand, type RejectReason, type SimContext, type Unit, type Vec2,
@@ -117,8 +117,8 @@ function landing(state: GameState, map: MapDef, from: Vec2, to: Vec2, range: num
   let d = 0;
   while (d < far) {
     const next = Math.min(far, d + step);
-    if (stopsShot(state, map, { cx: Math.floor(from.x + ux * next), cz: Math.floor(from.z + uz * next) })) break;
+    if (stopsShot(state, map, toCell({ ...from, x: from.x + ux * next, z: from.z + uz * next }))) break;
     d = next;
   }
-  return { x: from.x + ux * d, z: from.z + uz * d };
+  return { ...from, x: from.x + ux * d, z: from.z + uz * d };
 }

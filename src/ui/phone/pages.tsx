@@ -4,7 +4,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { clockOf, temperatureOf } from '../../core/city';
 import { appsOf, contactById, nameOf, shortNameOf, checkRequest, deviceOf, keyFor, noAnswerOf, noticesOf, pactWith, phoneText, quoteOf, relationOf, serviceOf, spanOf, tripOf, unreadOf, whereIs } from '../../core/phone';
 import { personOf } from '../../core/npc';
-import { V4_OPEN, manById, streetAt, unitById } from '../../core/query';
+import { V4_OPEN, manById, streetAt, unitById, placeOf as nameOfPlace, placeAt } from '../../core/query';
 import type { AppId, CallLogEntry, Contact, DealRequest, GameState, Message, NavTarget, PhoneNotice, PhoneSettings, TextRef } from '../../core/types';
 import { CITY, PHONE, PHONE_TEXTS, STREETS } from '../../data';
 import { Icon, Portrait, type IconId } from '../icons';
@@ -114,11 +114,11 @@ function placeOf(s: GameState, c: Contact): string {
   if (c.gone) return c.gone === 'mort' ? 'Mort' : c.kind === 'homme' ? 'Parti du clan' : c.kind === 'locataire' ? 'A quitté le logement' : 'A quitté la ville';
   const trip = tripOf(s, c.id), notice = trip && noticesOf(s).find((n) => n.key === `venue:${trip.id}`);
   if (notice) return line(notice.text);
-  if (c.ref.type !== 'homme') { const service = serviceOf(c); return service ? STREETS[service.streetId].name : ''; }
+  if (c.ref.type !== 'homme') { const service = serviceOf(c); return service ? nameOfPlace(store.api.map, service) : ''; }
   const at = whereIs(s, c.ref.manId);
   if (at !== 'a_terre' && at !== 'avec_moi') return PLACES[at];
   const { manId } = c.ref, unit = s.mission?.units.find((u) => u.manId === manId);
-  return unit ? `${PLACES[at]}, ${STREETS[streetAt(store.api.map, unit.pos)].name}` : PLACES[at];
+  return unit ? `${PLACES[at]}, ${placeAt(store.api.map, unit.pos)}` : PLACES[at];
 }
 const GROUPS: [string, Contact['kind'][]][] = [
   ['Tes hommes', ['homme']], ['Amis', ['ami']], ['Affaires', ['receleur', 'boutique', 'concessionnaire', 'avocat', 'medecin', 'mecanicien', 'informateur', 'client', 'hopital']],

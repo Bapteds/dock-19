@@ -128,7 +128,7 @@ await part('anciennes sauvegardes', async () => {
     if (old.version < 6) phoned(f, s);
     const sim = createSim(s);
     if (old.version === 4) {
-      ok(s.nav.allKnown && s.nav.districts.length === sim.map.districts.length, `${f} toute la carte reste connue`);
+      ok(!s.nav.allKnown && ['banlieue', 'port', 'centre'].every((d) => s.nav.districts.includes(d)) && sim.map.buildings.every((b) => !b.origin || !sim.map.entrances.some((e) => e.buildingId === b.id) || isPlaceKnown(s, b.id)), `${f} toute la vieille ville reste connue`);
       ok(Object.values(s.estate.list).every((p) => (p.squat !== null) === (p.tenure === 'squat') && p.rentShare === 1), `${f} biens complétés`);
       ok(s.mission?.sortie ? s.mission.sortie.civic === null : true, `${f} sortie ordinaire`);
     }

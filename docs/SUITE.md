@@ -29,12 +29,27 @@
 | Grande ville | étape 0 | Finie (`9129090`) : `docs/grande-carte/MESURES.md`, `tools/measure.mjs`, branche et tag posés |
 | Grande ville | étape 0 bis | Finie : identités écrites dans `src/data/ville/`, `tools/check-stability.mjs`, contrats de la conduite |
 | Grande ville | vague 1 | Finie : rues élargies, conduite, caméra, sons ; jugée et corrigée |
-| Grande ville | vague 2 | En cours, `architecte` seul |
+| Grande ville | vague 2 | Finie : fondations, quartier d'essai, pont, étages, sauvegarde version 7 |
+| Grande ville | vague 3 | En cours : la ville vide (dev-monde, dev-rendu, dev-carte, dev-combat, dev-sauvegarde), puis `integrateur` |
 | Une vraie vie | étape 0 | À faire après la grande ville |
 
+Vague 2, étape par étape. Mode d'emploi pour la suite : `docs/grande-carte/ETAT-FONDATIONS.md`, section 6.
+- Étape 1, origine : carte de 1 700 × 1 250 m, vieille ville aux mêmes coordonnées, 4,25 Mo de cases.
+- Étape 2, fenêtre : 384 m autour du joueur, réseau de rues, entrées et sorties écrites.
+- Étape 3, listes ouvertes et sauvegarde version 7 : les vraies parties version 6 se rechargent, copie gardée.
+- Étape 4, rues en courbe : quartier d'essai au nord avec rond-point, fourche, croisement à 60 degrés, 42 bâtiments de biais, chemin de terre.
+- Étape 5, affichage par morceaux de 100 m : ville, lumière, sol, grande carte, mini-carte, carte du téléphone.
+- Étape 6, ponts : un échangeur en losange au-dessus d'une autoroute, sans repli.
+- Étape 7, étages : deux immeubles d'essai où l'on entre (4 et 3 étages), escalier, ascenseur, appartements ouverts. L'étage a l'angle de l'immeuble. Captures : `docs/art/grande-carte/vague2/`.
+
 ## Prochaine action
-1. Vague 2 : `architecte` seul, étapes 1 à 7 de `docs/grande-carte/ETAT-FONDATIONS.md` (5.8), carte de 1 700 × 1 250 m.
-2. Vague 3 : la ville vide, puis contrôle vue de très haut et image à Baptiste.
+1. Vague 3 : recevoir les agents, regarder la vue de très haut. Si elle est encore carrée ou serrée, refaire le tracé avant `integrateur`.
+2. Image à Baptiste, `npm run check`, commit.
+
+## À reprendre plus tard
+- **Police (vague 7, `equilibrage`)** : avec les nouvelles routes et 50 km/h au lieu de 33, la berline suivie sème la police 63 % du temps au niveau 3 (21 % avant) et 25 % au niveau 2 (10 % avant). Le niveau 2 reste plus dur que le 3, à remettre dans l'ordre. À régler quand la ville sera finie. Banc : `tools/chase-bench.mjs fuite --depart suivi`.
+- **Étages (vague 5)** : clic de déplacement à la souris à l'étage, pas encore essayé.
+- **Objets renversés** : à revoir en jeu depuis l'affichage par morceaux.
 
 ## Choix faits à la place de Baptiste
 - **A10, la réserve** : elle est à la planque de départ, que la police peut fouiller même s'il a d'autres biens. La partie E de « Une vraie vie » reprendra ce sujet.

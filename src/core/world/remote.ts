@@ -3,7 +3,7 @@
  * `combat/remote` décide des envois et de l'issue. Argent, influence, hommes et recherche ne se règlent pas ici.
  */
 import { MISSIONS, SHOPS, STREETS } from '../../data';
-import { rectCenter } from '../query';
+import { rectCenter, placeOf, nearestStreet } from '../query';
 import type { EventOf, GameState, HomeLevel, RemoteKind, RemoteTarget, SimContext, StreetId, Vec2 } from '../types';
 import { CITY } from './city';
 import { homeDef } from './home/active';
@@ -27,7 +27,7 @@ export function isTargeted(state: GameState, target: RemoteTarget, kind: RemoteK
     && (m.phase === 'trajet' || m.phase === 'action' || (m.phase === 'retour' && m.outcome === 'reussite')));
 }
 
-export interface RemotePlace { target: RemoteTarget; name: string; pos: Vec2; streetId: StreetId; level: HomeLevel | null }
+export interface RemotePlace { target: RemoteTarget; name: string; pos: Vec2; /** Sa rue à prendre, ou la plus proche. */ streetId: StreetId; level: HomeLevel | null }
 
 /** Où aller, et comment ça s'appelle. Pure. */
 export function remotePlace(target: RemoteTarget): RemotePlace | null {
@@ -41,8 +41,8 @@ export function remotePlace(target: RemoteTarget): RemotePlace | null {
   }
   const home = homeDef(target.homeId);
   return home && {
-    target, name: `${home.kind === 'commerce' ? 'Boutique' : 'Maison'}, ${STREETS[home.streetId].name}`, pos: { ...home.doorOutside },
-    streetId: home.streetId, level: home.level,
+    target, name: `${home.kind === 'commerce' ? 'Boutique' : 'Maison'}, ${placeOf(CITY, { streetId: home.streetId, pos: home.doorOutside })}`, pos: { ...home.doorOutside },
+    streetId: home.streetId ?? nearestStreet(CITY, home.doorOutside), level: home.level,
   };
 }
 

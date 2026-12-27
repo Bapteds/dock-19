@@ -8,7 +8,7 @@ import { dirtyOf, fencePrice, marketOffers, sellableGoods, weekStatement } from 
 import { rumorLines } from '../../core/npc';
 import { agendaOf, checkRequest, contactById, deviceOf, firstName, isOfferGone, nameOf, shortNameOf, noAnswerOf, noticesOf, photoSubjects, pressesRival, quoteOf, tripOf, whereIs } from '../../core/phone';
 import { garagePlaces, propertyPrices } from '../../core/property';
-import { distance, manById } from '../../core/query';
+import { distance, manById, placeOf } from '../../core/query';
 import type { Contact, Deal, DealRequest, GameState, NavTarget, Photo, PhotoSubject, RemotePlan, StoredVehicle, StreetId, Vec2 } from '../../core/types';
 import { policeCalls } from '../../core/world';
 import { CONTRACTS, ESTATE, GOODS, NEWS, PHONE, PLAYER, STREETS, VEHICLES } from '../../data';
@@ -137,7 +137,7 @@ export function Bank({ s }: { s: GameState }) {
 const SUBJECT_ICONS: Record<PhotoSubject['type'], IconId> = { maison: 'planque', cible: 'tirer', personne: 'chapeau', voiture: 'volant', objet: 'valise', scene: 'sang', joueur: 'camera' };
 export function subjectName(s: GameState, x: PhotoSubject): string {
   switch (x.type) {
-    case 'maison': { const h = store.api.map.homes.find((o) => o.id === x.homeId); return h ? `${h.kind === 'commerce' ? 'Boutique' : HOME_NAMES[h.level]}, ${STREETS[h.streetId].name}` : 'Une maison'; }
+    case 'maison': { const h = store.api.map.homes.find((o) => o.id === x.homeId); return h ? `${h.kind === 'commerce' ? 'Boutique' : HOME_NAMES[h.level]}, ${placeOf(store.api.map, { streetId: h.streetId, pos: h.doorOutside })}` : 'Une maison'; }
     case 'cible': return s.contracts.list.find((c) => c.id === x.contractId)?.target.name ?? 'Une cible';
     case 'personne': return 'Quelqu\'un';
     case 'voiture': return VEHICLES[x.model].name;
@@ -182,7 +182,7 @@ export function PhotoPage({ s, photoId }: { s: GameState; photoId: number }) {
       <Head title="Photo"><Key class="tel-rond calme" label="Effacer la photo" onClick={() => { send({ type: 'phone_erase', what: { type: 'photo', photoId } }); back(s); }}><Bin /></Key></Head>
       <div class="tel-page">
         <Snapshot s={s} subject={p.subject} big />
-        <p class="tel-note">{p.streetId ? `${STREETS[p.streetId].name}, ` : ''}{day(p.at)}</p>
+        <p class="tel-note">{`${placeOf(store.api.map, p)}, `}{day(p.at)}</p>
         {p.compromising && <p class="tel-note preuve">Une preuve si on t'arrête. L'effacer suffit.</p>}
         {held && <p class="tel-note">{rival?.hasNumber ? `Prise chez ses hommes : ${nameOf(s, rival)} t'accordera une trêve contre elle, avec son gang seulement.` : 'Prise dans la rue d\'un gang : son chef céderait une trêve contre elle, avec son gang seulement. Il te faut son numéro.'}</p>}
         <h3>{sells ? 'Demander un prix à' : 'Envoyer à'}</h3>
@@ -219,7 +219,7 @@ export function Deals({ s, contactId }: { s: GameState; contactId?: string }) {
       return (
         <li key={d.id} class="tel-marche">
           <span class="grandit"><b>{dealName(s, d)}</b><small>{c && nameOf(s, c)}{price > 0 && <>, {d.quote < 0 ? 'tu reçois' : 'tu paies'} <span class="chiffre">{money(price)}</span></>}</small>
-            <small>{here ? (d.pos ? `T'attend${d.streetId ? `, ${STREETS[d.streetId].name}` : ''}` : 'À la porte') : `${d.streetId ? `${STREETS[d.streetId].name}, ` : ''}dans ${clock(d.at - s.time.now)}`}</small></span>
+            <small>{here ? (d.pos ? `T'attend, ${placeOf(store.api.map, d)}` : 'À la porte') : `${d.streetId || d.pos ? `${placeOf(store.api.map, d)}, ` : ''}dans ${clock(d.at - s.time.now)}`}</small></span>
           <span class="tel-duo">
             {here && whyNot(s, settle) === null && <Key class="tel-acte" premier onClick={() => send(settle)}>Conclure</Key>}
             {d.pos && <Go to={point(d.pos)} />}
@@ -276,7 +276,7 @@ export function Adverts({ s }: { s: GameState }) {
             <li key={`${o.model}${o.tint}${o.price}`} class="tel-marche"><Swatch tint={o.tint} /><span class="grandit"><b>{VEHICLES[o.model].name}</b><small>Neuve, argent propre</small></span>
               <span class="tel-duo"><b class="chiffre">{money(o.price)}</b>{refusal(s, dealer.id, request) === null && <Act why={null} onClick={() => deal(dealer.id, request)}>Acheter</Act>}</span>
               {refusal(s, dealer.id, request) && <small class="tel-refus">{free ? refusal(s, dealer.id, request) : 'Il te faut un garage'}</small>}</li>); })}</ul></>)}
-        {tab === 'biens' && <><p class="tel-note">On signe devant la porte.</p><ul class="tel-liste">{homes.map((p) => <Item key={p.id} title={p.name} note={<>{STREETS[p.streetId].name}, <span class="chiffre">{money(propertyPrices(s, p.id)?.buy ?? 0)}</span></>}><Go to={point(p.door)} /></Item>)}</ul></>}
+        {tab === 'biens' && <><p class="tel-note">On signe devant la porte.</p><ul class="tel-liste">{homes.map((p) => <Item key={p.id} title={p.name} note={<>{placeOf(store.api.map, p)}, <span class="chiffre">{money(propertyPrices(s, p.id)?.buy ?? 0)}</span></>}><Go to={point(p.door)} /></Item>)}</ul></>}
         {tab === 'vendre' && <>
           <p class="tel-note">En ligne, on paie {Math.round(PHONE.deals.onlineBonus * 100)} % de plus, mais tout le monde regarde. Un objet rare attire la police.</p>
           {sellableGoods(s).length === 0 && <p class="tel-vide">Tu n'as rien à vendre.</p>}
@@ -353,7 +353,7 @@ export function Radio({ s }: { s: GameState }) {
       <Head title="Radio de police" />
       <div class="tel-page">
         {calls.length === 0 && <p class="tel-note">{s.phase === 'mission' ? 'Silence sur les ondes.' : 'Hors de portée. Elle capte quand tu es en ville.'}</p>}
-        <ul class="tel-liste">{calls.map((c) => <Item key={c.key} icon={<Icon id={c.kind === 'appel' ? 'alerte' : 'gyrophare'} />} title={STREETS[c.streetId].name} note={`${c.kind === 'appel' ? 'Un appel' : 'Une patrouille'}, il y a ${clock(s.time.now - c.at)}`} />)}</ul>
+        <ul class="tel-liste">{calls.map((c) => <Item key={c.key} icon={<Icon id={c.kind === 'appel' ? 'alerte' : 'gyrophare'} />} title={c.place} note={`${c.kind === 'appel' ? 'Un appel' : 'Une patrouille'}, il y a ${clock(s.time.now - c.at)}`} />)}</ul>
       </div>
     </>
   );

@@ -145,8 +145,9 @@ function patrol(b: Brain, u: AiUnit): void {
     return;
   }
   // En ville, elle fouille la rue de la dernière piste, trottoirs compris : elle ne devine pas où l'équipe s'est cachée.
-  const street = b.ctx.map.streets[inTown(b) ? streetAt(b.ctx.map, trail) : b.mission.streetId];
-  const points = inTown(b) ? [...street.patrol, ...street.civilianSpawns] : street.patrol;
+  const id = inTown(b) ? streetAt(b.ctx.map, trail) : b.mission.streetId, street = id === null ? null : b.ctx.map.streets[id];
+  // Hors d'une rue à prendre : les lieux de passage des environs.
+  const points = !street ? b.ctx.map.walkSpots.filter((s) => distance(s.pos, trail) < 45).map((s) => s.pos) : inTown(b) ? [...street.patrol, ...street.civilianSpawns] : street.patrol;
   if (!points.length || b.now < num(u, 'guetA')) return;
   const step = num(u, 'ronde', u.id) % points.length;
   if (!goTo(b, u, points[step], false)) return;

@@ -9,8 +9,9 @@ import type { DistrictId, EntityId, GameEvent, GameState, ReputationCause, SimCo
 /** Événements où l'équipe rend service à quelqu'un du quartier. */
 const HELPING: readonly StreetEventId[] = ['recrue', 'agression'];
 
-/** Borne le résultat à [-100, 100] et émet `reputation_changed` à chaque point entier. */
-export function addReputation(ctx: SimContext, districtId: DistrictId, delta: number, cause: ReputationCause): void {
+/** Sans effet hors quartier (null). Borne le résultat à [-100, 100] et émet `reputation_changed` à chaque point entier. */
+export function addReputation(ctx: SimContext, districtId: DistrictId | null, delta: number, cause: ReputationCause): void {
+  if (districtId === null) return;
   const district = ctx.state.districts[districtId];
   const before = Math.round(district.reputation);
   district.reputation = clamp(district.reputation + delta, -100, 100);
@@ -109,7 +110,7 @@ function readTown(ctx: SimContext, e: GameEvent): void {
       // Un cambriolage dont quelqu'un a vu l'auteur se raconte comme un vol de voiture en pleine rue.
       const home = map.homes.find((h) => h.id === e.homeId);
       const seen = householdOf(ctx.state, e.homeId).some((r) => ctx.state.npc.grudges.some((g) => g.residentId === r.id && g.sawFace && g.at === ctx.state.time.now));
-      if (home && e.taken > 0 && seen) addReputation(ctx, map.streets[home.streetId].districtId, reputation.burglarySeen, 'cambriolage');
+      if (home && e.taken > 0 && seen) addReputation(ctx, map.buildings.find((b) => b.id === home.id)?.districtId ?? null, reputation.burglarySeen, 'cambriolage');
       break;
     }
     case 'street_event_ended':

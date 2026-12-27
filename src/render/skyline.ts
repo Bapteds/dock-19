@@ -2,14 +2,16 @@
  * Relief des bâtiments, tiré de leurs modèles : hauteur au-dessus de chaque point et plan au sol.
  * Dit si un mur cache quelqu'un à la caméra, et où un bâtiment sans intérieur est plein.
  */
-import { DataTexture, NearestFilter, RedFormat, UnsignedByteType } from 'three';
-import type { AssetId, CellRect, MapDef, QuarterTurn } from '../core/types';
+import { RGBAFormat, UnsignedByteType, type DataTexture } from 'three';
+import { boundsOf, cellIndex, inMap, onPlacement } from '../core/query';
+import type { AssetId, CellRect, MapDef } from '../core/types';
 import { ASSETS } from '../data';
 import type { Library } from './assets';
-import { MARGIN } from './shared';
+import { SOLID_RES } from './shared';
+import { Torus, torusTexture, type Sector } from './sectors';
 
-/** Points par mètre. */
-const RES = 4;
+/** Points par mètre : aussi ceux de `solidAt` dans le shader. */
+const RES = SOLID_RES;
 /** Coupe des murs pour le plan, et hauteur sous laquelle ce qui est enclos est une cour. */
 const SECTION = 1.2, ROOFED = 2;
 /** Pas du regard vers la caméra, en mètres de hauteur : assez fin pour l'acrotère d'un toit. */
@@ -104,40 +106,53 @@ export function planAt(lib: Library, id: AssetId, y: number): Plan {
   return plan;
 }
 
-/** Bâtiment posé : `asset` se relit, un local change de commerce. */
-export interface Standing { rect: CellRect; rot: QuarterTurn; asset: () => AssetId; /** On y entre : pas de plein à montrer. */ open: boolean }
+/** Bâtiment posé : `asset` se relit, un local change de commerce. `turn` : orientation complète, en radians. */
+export interface Standing { rect: CellRect; angle?: number; turn: number; asset: () => AssetId; /** On y entre : pas de plein à montrer. */ open: boolean }
 
 export class Skyline {
-  /** 1 là où un bâtiment sans intérieur est plein. Même cadre que la carte de lumière. */
+  /** 1 là où un bâtiment sans intérieur est plein. Même cadre que la carte de lumière ; quatre points de suite par texel. */
   readonly solid: DataTexture;
+  private readonly torus: Torus;
+  private readonly full: Uint8Array;
   private reliefs = new Map<AssetId, Relief>();
+  /** Bâtiment au-dessus de chaque case, -1 : aucun. */
   private rank: Int16Array;
-  private readonly w: number;
-  private readonly d: number;
   private high = 0;
   /** Bâtiment d'un seul tenant, déjà en place : la prison. */
   private fixed: { rect: CellRect; relief: Relief } | null = null;
 
-  constructor(map: MapDef, private lib: Library, readonly list: readonly Standing[], own: { rect: CellRect; parts: { pos: number[]; index: number[] }[] } | null) {
-    this.w = map.width + MARGIN * 2; this.d = map.depth + MARGIN * 2;
-    this.rank = new Int16Array(this.w * this.d).fill(-1);
-    const W = this.w * RES, solid = new Uint8Array(W * this.d * RES);
+  constructor(private map: MapDef, private lib: Library, readonly list: readonly Standing[], own: { rect: CellRect; parts: { pos: number[]; index: number[] }[] } | null) {
+    this.rank = new Int16Array(map.width * map.depth).fill(-1);
     list.forEach((b, i) => {
-      const { cx, cz, w, d } = b.rect, x0 = Math.max(0, Math.floor(cx) + MARGIN), x1 = Math.min(this.w, Math.ceil(cx + w) + MARGIN);
-      const z0 = Math.max(0, Math.floor(cz) + MARGIN), z1 = Math.min(this.d, Math.ceil(cz + d) + MARGIN);
-      for (let z = z0; z < z1; z++) this.rank.fill(i, z * this.w + x0, z * this.w + x1);
+      const { x0, z0, x1, z1 } = boundsOf(b);
+      for (let z = Math.max(map.z0, Math.floor(z0)); z < Math.min(map.z0 + map.depth, Math.ceil(z1)); z++) for (let x = Math.max(map.x0, Math.floor(x0)); x < Math.min(map.x0 + map.width, Math.ceil(x1)); x++) {
+        if (!b.angle || onPlacement(b, { x: x + 0.5, z: z + 0.5 }, 0.7)) this.rank[cellIndex(map, x, z)] = i;
+      }
       this.high = Math.max(this.high, this.relief(b.asset()).high);
-      if (b.open) return;
-      for (let z = z0 * RES; z < z1 * RES; z++) for (let x = x0 * RES; x < x1 * RES; x++) if (this.read(b, (x + 0.5) / RES - MARGIN, (z + 0.5) / RES - MARGIN, 'full')) solid[z * W + x] = 255;
     });
     if (own) {
       const { cx, cz, w, d } = own.rect;
       this.fixed = { rect: own.rect, relief: reliefOf(w, d, own.parts.map((p) => ({ ...p, dx: -cx, dy: 0, dz: -cz }))) };
       this.high = Math.max(this.high, this.fixed.relief.high);
     }
-    this.solid = new DataTexture(solid, W, this.d * RES, RedFormat, UnsignedByteType);
-    this.solid.magFilter = this.solid.minFilter = NearestFilter;
-    this.solid.unpackAlignment = 1;
+    this.torus = new Torus(map, RES);
+    const n = this.torus.size;
+    this.full = new Uint8Array(n * n);
+    this.solid = torusTexture(this.full, n / 4, RGBAFormat, UnsignedByteType, false, n);
+  }
+
+  /** Écrit le plein des bâtiments sous ce morceau. `list` : ceux du morceau et de ses voisins. */
+  load(s: Sector, list: readonly Standing[]): void {
+    const { torus, full } = this, box = torus.box(s), [i0, j0, i1, j1] = box;
+    for (let j = j0; j <= j1; j++) full.fill(0, torus.index(i0, j), torus.index(i1, j) + 1);
+    for (const b of list) {
+      if (b.open) continue;
+      const { x0, z0, x1, z1 } = boundsOf(b);
+      for (let j = Math.max(j0, torus.row(z0)); j <= Math.min(j1, torus.row(z1)); j++) for (let i = Math.max(i0, torus.col(x0)); i <= Math.min(i1, torus.col(x1)); i++) {
+        if (this.read(b, torus.x(i), torus.z(j), 'full')) full[torus.index(i, j)] = 255;
+      }
+    }
+    if (this.solid.userData.sent) for (let j = j0; j <= j1; j++) this.solid.addUpdateRange(torus.index(i0, j), i1 - i0 + 1);
     this.solid.needsUpdate = true;
   }
 
@@ -151,15 +166,15 @@ export class Skyline {
     return r;
   }
   private read(b: Standing, x: number, z: number, what: 'top' | 'full'): number {
-    const r = this.relief(b.asset()), dx = x - b.rect.cx - b.rect.w / 2, dz = z - b.rect.cz - b.rect.d / 2;
-    const cos = [1, 0, -1, 0][b.rot], sin = [0, 1, 0, -1][b.rot];
-    const u = Math.floor((dx * cos - dz * sin) * RES + r.w / 2), v = Math.floor((dx * sin + dz * cos) * RES + r.d / 2);
+    const r = this.relief(b.asset()), dx = x - b.rect.cx - b.rect.w / 2, dz = z - b.rect.cz - b.rect.d / 2, cos = Math.cos(b.turn), sin = Math.sin(b.turn);
+    // Un millième : un quart de tour exact ne tombe jamais entre deux points.
+    const u = Math.floor((dx * cos - dz * sin) * RES + r.w / 2 + 0.001), v = Math.floor((dx * sin + dz * cos) * RES + r.d / 2 + 0.001);
     return u < 0 || v < 0 || u >= r.w || v >= r.d ? 0 : r[what][v * r.w + u];
   }
 
   private find(x: number, z: number): Standing | null {
-    const cx = Math.floor(x) + MARGIN, cz = Math.floor(z) + MARGIN;
-    const i = cx < 0 || cz < 0 || cx >= this.w || cz >= this.d ? -1 : this.rank[cz * this.w + cx];
+    if (!inMap(this.map, x, z)) return null;
+    const i = this.rank[cellIndex(this.map, Math.floor(x), Math.floor(z))];
     return i < 0 ? null : this.list[i];
   }
 

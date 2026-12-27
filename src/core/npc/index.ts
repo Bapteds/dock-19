@@ -6,7 +6,7 @@
  * `react.ts` : réactions et appel. `demand.ts` : exiger. `witness.ts` : signalements et souvenirs. `bodies.ts` : les corps.
  */
 import { ENEMIES, NPC, WEAPONS } from '../../data';
-import { cellCenter, distance, inRect, isActive } from '../query';
+import { cellCenter, distance, inRect, isActive, nearestStreet } from '../query';
 import type { HeldWeaponId, MissionState, NpcState, Resident, SimContext, TemperId, Unit, Vec2 } from '../types';
 import { doorState, homeById, lineOfSight, roomFor, spawnEnemy } from '../world';
 import { doubtOf, listenBehindDoor, placesIn, roused, settled } from './behind';
@@ -153,7 +153,7 @@ const isPlaced = (s: Scene, r: Resident): boolean => Object.values(s.npc.minds).
 
 function place(s: Scene, mission: MissionState, r: Resident, pos: Vec2, look: Vec2, asleep: boolean): Unit {
   const { ctx } = s, home = homeById(ctx.map, r.homeId)!;
-  const u = spawnEnemy(ctx, mission, 'habitant', 'habitant', pos, null, look, home.streetId);
+  const u = spawnEnemy(ctx, mission, 'habitant', 'habitant', pos, null, look, home.streetId ?? nearestStreet(ctx.map, pos));
   u.name = r.name;
   u.model = r.model;
   const mind = createMind(s, u, r.temper, r.id, asleep);

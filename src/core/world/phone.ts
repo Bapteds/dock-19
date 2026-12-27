@@ -2,11 +2,12 @@
  * Téléphone, côté rue. Propriétaire : dev-monde. Appelé par `phone`, seulement si `PHONE_OPEN`.
  * Venues : `arrivals.ts` et `visitors.ts`. Lieux : `spots.ts`. Scènes des appels et pièges : `scenes.ts`. Ici, les entrées de `phone` et la radio.
  */
-import { distance, isActive, streetAt } from '../query';
-import type { GameState, Incident, MissionState, PoliceCall, SimContext, StreetId } from '../types';
+import { distance, isActive, streetAt, placeAt } from '../query';
+import type { GameState, Incident, MissionState, PoliceCall, SimContext, StreetId, Vec2 } from '../types';
 import { isPatrol } from './patrol';
 import { closeScene, openScene, sceneResult } from './scenes';
 import { RULES } from './visitors';
+import { STREETS } from '../../data';
 
 export { hasScene, openTrap } from './scenes';
 
@@ -39,7 +40,9 @@ function linesOf(mission: MissionState | null): PoliceCall[] {
   if (typeof text !== 'string' || !text) return [];
   return text.split(';').map((line) => {
     const [key, kind, at, streetId] = line.split(',');
-    return { key, kind: kind as PoliceCall['kind'], at: Number(at), streetId: streetId as StreetId };
+    // « ~Nom » : hors d'une rue à prendre.
+    const id = streetId.startsWith('~') ? null : streetId;
+    return { key, kind: kind as PoliceCall['kind'], at: Number(at), streetId: id, place: id === null ? streetId.slice(1) : STREETS[id].name };
   });
 }
 /** Note les patrouilles qui changent de rue et les appels qui partent. `policeCalls` ne les dit qu'avec retard. */
@@ -47,16 +50,17 @@ export function stepRadio(ctx: SimContext, mission: MissionState): void {
   const { state, map } = ctx, { now, tick } = state.time;
   if (tick % LISTEN) return;
   const old = linesOf(mission), lines = old.filter((l) => now - l.at <= RULES.radioKeep), at = Math.round(now * 10) / 10;
-  const say = (id: string, kind: PoliceCall['kind'], streetId: StreetId) => {
-    if (lines.some((l) => l.key.startsWith(`${id}/`) && (kind === 'appel' || lines.findLast((x) => x.key.startsWith(`${id}/`))!.streetId === streetId))) return;
-    lines.push({ key: `${id}/${Math.round(now)}`, kind, at, streetId });
+  const say = (id: string, kind: PoliceCall['kind'], pos: Vec2) => {
+    const streetId = streetAt(map, pos), place = placeAt(map, pos);
+    if (lines.some((l) => l.key.startsWith(`${id}/`) && (kind === 'appel' || lines.findLast((x) => x.key.startsWith(`${id}/`))!.place === place))) return;
+    lines.push({ key: `${id}/${Math.round(now)}`, kind, at, streetId, place });
   };
-  for (const c of state.crime.calls) if (c.kind === 'police' && c.status !== 'repart') say(`appel${c.id}`, 'appel', streetAt(map, c.pos));
+  for (const c of state.crime.calls) if (c.kind === 'police' && c.status !== 'repart') say(`appel${c.id}`, 'appel', c.pos);
   const { police_a: due, appel_x: x, appel_z: z } = mission.memo;
-  if (typeof due === 'number' && typeof x === 'number' && typeof z === 'number') { const s = streetAt(map, { x, z }); say(`alerte${s}`, 'appel', s); }
+  if (typeof due === 'number' && typeof x === 'number' && typeof z === 'number') say(`alerte${placeAt(map, { x, z })}`, 'appel', { x, z });
   const out = mission.units.filter((u) => isPatrol(mission, u) && isActive(u) && u.ai?.role !== 'secours');
-  for (const u of out) if (!out.some((o) => o.id < u.id && distance(o.pos, u.pos) < TOGETHER)) say(`patrouille${u.id}`, 'patrouille', streetAt(map, u.pos));
-  if (lines.length !== old.length) mission.memo.radio = lines.slice(-4 * RULES.radioMax).map((l) => `${l.key},${l.kind},${l.at},${l.streetId}`).join(';');
+  for (const u of out) if (!out.some((o) => o.id < u.id && distance(o.pos, u.pos) < TOGETHER)) say(`patrouille${u.id}`, 'patrouille', u.pos);
+  if (lines.length !== old.length) mission.memo.radio = lines.slice(-4 * RULES.radioMax).map((l) => `${l.key},${l.kind},${l.at},${l.streetId ?? `~${l.place}`}`).join(';');
 }
 /** Ce que dit la radio : patrouilles et appels vrais, une rue et jamais une position, avec `radioLag` secondes de retard. Le plus récent d'abord, 5 au plus. Pure. */
 export function policeCalls(state: GameState): PoliceCall[] {

@@ -7,7 +7,7 @@ import { PHONE } from '../../data';
 import { checkSquadCommand } from '../ai';
 import { checkRemoteCommand, forecast } from '../combat';
 import { changeLoyalty } from '../economy/men';
-import { isActive, newId, streetAt } from '../query';
+import { isActive, newId, streetAt, inSentence, placeAt } from '../query';
 import { STREET_IDS } from '../types';
 import type {
   CallChoice, CallLogEntry, ChoiceOffer, Contact, ContactKind, GameState, Man, NoAnswerReason, PhoneCall, PhoneEffect, RemoteKind, SimContext, StreetId,
@@ -48,7 +48,7 @@ function order(state: GameState, man: Man, id: string, kind: RemoteKind, streetI
 export function streetOffer(state: GameState, man: Man, calm = false): ChoiceOffer | null {
   const boss = bossOf(state), map = getMap(), here = boss ? streetAt(map, boss.pos) : map.hideout.streetId;
   const threatened = STREET_IDS.find((id) => state.streets[id].owner === 'joueur' && state.streets[id].attack?.warned);
-  const near = [here, ...STREET_IDS.filter((id) => id !== here && state.unlocks.includes(id))];
+  const near = [...(here ? [here] : []), ...STREET_IDS.filter((id) => id !== here && state.unlocks.includes(id))];
   const tries = [
     ...(threatened ? [order(state, man, 'defend', 'defendre', threatened)] : []),
     ...(calm ? [] : near.filter((id) => state.streets[id].owner !== 'joueur').map((id) => order(state, man, 'attaque', 'attaquer', id))),
@@ -276,7 +276,7 @@ export function applyChoice(ctx: SimContext, contactId: string, choice: CallChoi
 function whereabouts(ctx: SimContext, contact: Contact, man: Man): TextRef {
   const run = tripOf(ctx.state, contact.id), unit = unitOf(ctx.state, man.id);
   if (!run || !unit) return speak(ctx, man, 'reponse/nouvelles');
-  const rue = streetName(streetAt(ctx.map, unit.pos)), temps = spanOf(run.arrivesAt - ctx.state.time.now);
+  const rue = inSentence(placeAt(ctx.map, unit.pos)), temps = spanOf(run.arrivesAt - ctx.state.time.now);
   return speak(ctx, man, run.delay > 0 ? `reponse/retard/${run.delayCause ?? 'bloque'}` : 'reponse/ou', { rue, temps });
 }
 /** Comment il va, vraiment : blessure, loyauté, puis le reste. Une fois de temps en temps, ça le touche. */

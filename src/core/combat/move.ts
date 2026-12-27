@@ -1,9 +1,9 @@
 /** Cases libres, répartition, suivi de chemin, évitement. */
 import { ASSETS, COMBAT } from '../../data';
 import { bodyDistance, isParked } from '../traffic';
-import { angleDelta, areHostile, cellCenter, distance, headingTo, inRect, isActive, toCell } from '../query';
+import { angleDelta, areHostile, cellCenter, cellIndex, distance, headingTo, inRect, isActive, isUpstairs, toCell } from '../query';
 import { PLAYER_ID, type Cell, type EntityId, type MissionState, type SimContext, type Unit, type Vec2, type Vehicle } from '../types';
-import { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight, parkedCars } from '../world';
+import { coverAgainst, coverAt, findCover, findPath, footing, gridCell, isWalkable, lineOfSight, neighbours, ontoMap, ontoPlan, parkedCars } from '../world';
 import { failOrder, mem } from './state';
 
 // Réglages techniques, sans effet sur l'équilibrage.
@@ -17,6 +17,7 @@ export type Gait = 'arret' | 'marche' | 'course' | 'accroupi';
 /** Case où l'unité est, ou va s'arrêter. */
 function isReservedBy(u: Unit, c: Cell): boolean {
   const p = u.path.length ? u.path[u.path.length - 1] : u.pos;
+  if (isUpstairs(u.pos) || c.level !== undefined) return u.pos.level === c.level && Math.max(Math.abs(p.x - c.cx - 0.5), Math.abs(p.z - c.cz - 0.5)) < 0.5;
   return Math.floor(p.x) === c.cx && Math.floor(p.z) === c.cz;
 }
 function isFree(ctx: SimContext, m: MissionState, self: Unit, c: Cell, ignore: readonly EntityId[]): boolean {
@@ -30,7 +31,7 @@ function isFree(ctx: SimContext, m: MissionState, self: Unit, c: Cell, ignore: r
 /** Parcours en largeur sur les cases libres : ne traverse jamais un mur. */
 function flood(ctx: SimContext, m: MissionState, from: Vec2, visit: (c: Cell) => boolean): void {
   const open = (c: Cell) => isWalkable(ctx.state, ctx.map, c) && inRect(cellCenter(c), m.area);
-  let start: Cell | null = toCell(from);
+  let start: Cell | null = gridCell(ctx.state, ctx.map, toCell(from));
   if (!open(start)) {
     const o = start;
     start = null;
@@ -39,7 +40,7 @@ function flood(ctx: SimContext, m: MissionState, from: Vec2, visit: (c: Cell) =>
       for (let dz = -r; dz <= r; dz++) {
         for (let dx = -r; dx <= r; dx++) {
           if (Math.max(Math.abs(dx), Math.abs(dz)) !== r) continue;
-          const c = { cx: o.cx + dx, cz: o.cz + dz };
+          const c = gridCell(ctx.state, ctx.map, { ...o, cx: o.cx + dx, cz: o.cz + dz });
           const d = distance(cellCenter(c), from);
           if (d < best && open(c)) { best = d; start = c; }
         }
@@ -47,14 +48,15 @@ function flood(ctx: SimContext, m: MissionState, from: Vec2, visit: (c: Cell) =>
     }
     if (!start) return;
   }
-  const seen = new Set<number>([start.cz * ctx.map.width + start.cx]);
+  // Au quart de mètre dans un étage, où deux cases voisines ne tombent pas sur des entiers.
+  const keyOf = (c: Cell) => (c.level === undefined ? cellIndex(ctx.map, c.cx, c.cz) : cellIndex(ctx.map, Math.round((c.cx - start!.cx) * 4), Math.round((c.cz - start!.cz) * 4)));
+  const seen = new Set<number>([keyOf(start)]);
   const queue: Cell[] = [start];
   for (let i = 0; i < queue.length && i < SEARCH_CELLS; i++) {
     const c = queue[i];
     if (visit(c)) return;
-    for (let k = 0; k < 4; k++) {
-      const n = { cx: c.cx + (k === 0 ? 1 : k === 1 ? -1 : 0), cz: c.cz + (k === 2 ? 1 : k === 3 ? -1 : 0) };
-      const key = n.cz * ctx.map.width + n.cx;
+    for (const n of neighbours(ctx.state, ctx.map, c)) {
+      const key = keyOf(n);
       if (!seen.has(key) && open(n)) { seen.add(key); queue.push(n); }
     }
   }
@@ -68,7 +70,9 @@ export function pickCell(
   ctx: SimContext, m: MissionState, u: Unit, to: Vec2, cover: boolean, ignore: readonly EntityId[],
   accept: ((c: Cell) => boolean) | null = null,
 ): Vec2 | null {
-  const wanted = toCell(to);
+  // Un clic ne dit pas l'étage : c'est le sien.
+  if (isUpstairs(u.pos)) to = { x: to.x, z: to.z, level: u.pos.level };
+  const wanted = gridCell(ctx.state, ctx.map, toCell(to));
   let threat: Unit | null = null;
   if (cover) {
     for (const e of m.units) {
@@ -82,7 +86,7 @@ export function pickCell(
   flood(ctx, m, to, (c) => {
     if ((accept && !accept(c)) || !isFree(ctx, m, u, c, ignore)) return false;
     any ??= c;
-    if (!cover || (c.cx === wanted.cx && c.cz === wanted.cz)) { best = c; return true; }
+    if (!cover || (Math.abs(c.cx - wanted.cx) < 0.01 && Math.abs(c.cz - wanted.cz) < 0.01)) { best = c; return true; }
     if (coverAt(ctx.state, ctx.map, c) === 'aucune') return false;
     covered ??= c;
     if (threat && coverAgainst(ctx.state, ctx.map, cellCenter(c), threat.pos) === 'aucune') return false;
@@ -173,20 +177,16 @@ function speedOf(u: Unit, gait: Gait): number {
   return v;
 }
 
-const probe: Cell = { cx: 0, cz: 0 };
-/** Avance si la case est libre, sinon glisse le long de l'obstacle. */
+/** Avance si la case est libre, sinon glisse le long de l'obstacle. Dans un étage, les murs ont l'angle de l'immeuble. */
 function tryMove(ctx: SimContext, u: Unit, dx: number, dz: number): boolean {
-  const cx = Math.floor(u.pos.x);
-  const cz = Math.floor(u.pos.z);
-  const ok = (x: number, z: number) => {
-    probe.cx = Math.floor(x);
-    probe.cz = Math.floor(z);
-    return (probe.cx === cx && probe.cz === cz) || isWalkable(ctx.state, ctx.map, probe);
-  };
-  const { x, z } = u.pos;
-  if (ok(x + dx, z + dz)) { u.pos.x = x + dx; u.pos.z = z + dz; return true; }
-  if (dx !== 0 && ok(x + dx, z)) { u.pos.x = x + dx; return true; }
-  if (dz !== 0 && ok(x, z + dz)) { u.pos.z = z + dz; return true; }
+  const { blocked, tower } = footing(ctx.state, ctx.map, u.pos), from = tower ? ontoPlan(tower, u.pos) : u.pos;
+  if (tower) { const s = Math.sin(tower.angle), c = Math.cos(tower.angle), x = dx * c - dz * s; dz = dx * s + dz * c; dx = x; }
+  const cx = Math.floor(from.x), cz = Math.floor(from.z), { x, z } = from;
+  const ok = (px: number, pz: number) => { const qx = Math.floor(px), qz = Math.floor(pz); return (qx === cx && qz === cz) || !blocked(qx, qz); };
+  const go = (px: number, pz: number) => { const p = tower ? ontoMap(tower, { x: px, z: pz }) : { x: px, z: pz }; u.pos.x = p.x; u.pos.z = p.z; return true; };
+  if (ok(x + dx, z + dz)) return go(x + dx, z + dz);
+  if (dx !== 0 && ok(x + dx, z)) return go(x + dx, z);
+  if (dz !== 0 && ok(x, z + dz)) return go(x, z + dz);
   return false;
 }
 
@@ -280,9 +280,9 @@ export function separate(ctx: SimContext, m: MissionState): void {
  */
 export function aroundVehicles(ctx: SimContext, m: MissionState): void {
   const gap = COMBAT.move.separation / 2;
-  const { vehicles } = ctx.state.traffic, moving = vehicles.filter((v) => !isParked(v));
+  const { vehicles } = ctx.state.traffic, moving = vehicles.filter((v) => !isParked(v) && !v.pos.level);
   // Tirée ou portée par la dépanneuse : c'est le camion qui compte.
-  for (const v of [...vehicles.filter((o) => isParked(o) && o.memo.remorque === undefined), ...parkedCars(ctx.state, ctx.map).map(({ car, at }) => ({ model: car.model, pos: at.pos, heading: at.heading }))]) outOfParked(ctx, m, v, gap);
+  for (const v of [...vehicles.filter((o) => isParked(o) && !o.pos.level && o.memo.remorque === undefined), ...parkedCars(ctx.state, ctx.map).map(({ car, at }) => ({ model: car.model, pos: at.pos, heading: at.heading }))]) outOfParked(ctx, m, v, gap);
   for (const v of moving) {
     const s = Math.sin(v.heading), c = Math.cos(v.heading);
     const [w, , l] = ASSETS[v.model].size;

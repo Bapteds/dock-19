@@ -14,6 +14,7 @@ import type {
   PrisonActId, SquatStage, TenantRole, TenantService, TraceKind, TrialChoice, UpgradeId, VengeanceAnswer, VengeanceKind,
   WayId, WeaknessId,
   AppId, DealWay, FavorId, FriendId, PhoneModel, QuarterTurn, TradeId,
+  QuarterData, StreetKind,
 } from '../core/types';
 import actions from './actions.json';
 import ai from './ai.json';
@@ -57,6 +58,8 @@ import streets from './streets.json';
 import traffic from './traffic.json';
 import traits from './traits.json';
 import vehicles from './vehicles.json';
+import { QUARTERS } from './quartiers';
+import rues from './rues.json';
 import batiments from './ville/batiments.json';
 import objets from './ville/objets.json';
 import promenades from './ville/promenades.json';
@@ -279,6 +282,10 @@ export interface GangData {
   name: string;
   /** Emblème sur la carte. */
   crest: 'batte' | 'crochet' | 'chapeau';
+  /** Sa couleur sur la carte, '#rrggbb'. Les trois premiers ont la leur dans `ui/map/base.ts`. */
+  color?: string;
+  /** Ses hommes dans une vengeance, un guet-apens. Absent : ceux de `contracts.vengeance.rivals`. */
+  rivals?: EnemyId[];
   /** Reste à moins de cette distance du groupe. 0 = chacun pour soi. */
   groupRadius: number;
   /** Multiplie la distance de combat recherchée. */
@@ -768,20 +775,28 @@ export const COMBAT: CombatData = combat;
 export const ENEMIES = typed<Record<EnemyId, EnemyData>>(enemies);
 export const AI = typed<AiData>(ai);
 export const POLICE = typed<PoliceData>(police);
-export const STREETS = typed<Record<StreetId, StreetData>>(streets);
+const merged = <T>(old: unknown, more: (q: QuarterData) => object | undefined): Record<string, T> => Object.assign({}, old, ...QUARTERS.map((q) => more(q) ?? {}));
+export const STREETS = merged<StreetData>(streets, (q) => q.fronts && Object.fromEntries(Object.entries(q.fronts).map(([id, f]) => [id, { ...f, district: q.id }])));
 export const MISSIONS = typed<MissionsData>(missions);
 export const BUSINESS = typed<BusinessData>(business);
 export const HIDEOUT = typed<HideoutData>(hideout);
 export const MILESTONES = typed<Record<MilestoneId, MilestoneData>>(milestones);
+/** Rues à prendre des quartiers neufs : ouvertes par le jalon qu'elles nomment, sinon d'emblée. */
+export const OPEN_STREETS: readonly StreetId[] = QUARTERS.flatMap((q) => Object.entries(q.fronts ?? {})).flatMap(([id, { after }]) => {
+  if (!after) return [id];
+  if (!MILESTONES[after]) throw new Error(`Quartier mal écrit : ${id}, jalon inconnu ${after}`);
+  MILESTONES[after] = { ...MILESTONES[after], unlocks: [...MILESTONES[after].unlocks, id] };
+  return [];
+});
 export const ECONOMY = typed<EconomyData>(economy);
-export const DISTRICTS = typed<Record<DistrictId, DistrictData>>(districts);
-export const GANGS = typed<Record<GangId, GangData>>(gangs);
+export const DISTRICTS = merged<DistrictData>(districts, (q) => q.district && { [q.id]: { ...q.district, name: q.name } });
+export const GANGS = merged<GangData>(gangs, (q) => q.gangs);
 export const VEHICLES = typed<Record<VehicleId, VehicleData>>(vehicles);
 export const TRAFFIC = typed<TrafficData>(traffic);
 export const CROWD = typed<CrowdData>(crowd);
 export const CITY = typed<CityData>(city);
 export const ACTIONS = typed<ActionsData>(actions);
-export const SHOPS = typed<Record<ShopId, { name: string; incomePerMinute: number }>>(shops);
+export const SHOPS = merged<{ name: string; incomePerMinute: number }>(shops, (q) => q.shops);
 // V3
 export const CLOCK: ClockData = clock;
 export const PLAYER = typed<PlayerData>(player);
@@ -798,6 +813,26 @@ export const PEOPLE = typed<PeopleData>(people);
 export const TOWN: TownData = {
   buildings: batiments.list as TownBuilding[], retiredBuildings: batiments.retired, objects: objets as unknown as TownData['objects'], strolls: promenades.origin as unknown as TownData['strolls'],
 };
+/** Ce qu'une sorte de rue a par défaut. Longueurs en mètres, vitesses en m/s. */
+export interface RoadKindsData {
+  kinds: Record<StreetKind, {
+    lanes: [number, number]; laneWidth: number; median: number; medianKind?: 'plante' | 'peint' | 'glissiere'; walk: [number, number]; verge: [number, number];
+    speed: number; heavy: boolean; lamps: number;
+  }>;
+  /** Largeur d'une file de places le long du trottoir. */
+  parking: number;
+  /** Rayon d'un coin à angle droit, et bornes : un angle plus serré a un coin plus petit. */
+  corner: { radius: number; least: number; most: number };
+  /** Rond-point : rayon des coins d'entrée, et de la courbe qui rejoint l'anneau. */
+  roundabout: { corner: number; join: number };
+  /** Sur l'autoroute, la vitesse maximale de chaque véhicule est multipliée par ça. */
+  motorway: number;
+  turnSpeed: number; ringSpeed: number; rampSpeed: number;
+  /** Longueur visée d'un morceau de voie. */
+  piece: number;
+}
+export const ROAD_KINDS = rues as unknown as RoadKindsData;
+export { QUARTERS };
 export const CRIME = typed<CrimeData>(crime);
 export const JUSTICE = typed<JusticeData>(justice);
 export const CONTRACTS = typed<ContractsData>(contracts);

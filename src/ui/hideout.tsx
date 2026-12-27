@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { businessIncome, businessUpgradeCost, garageRoom, isManAvailable, launderSources, manStats, maxMen, roomUpgradeCost, shopIncome, vehiclePrices } from '../core/economy';
 import { isNamed } from '../core/crime';
 import { buildingAt, isPlaceKnown } from '../core/nav';
-import { V4_OPEN, content, itemById, openRelays, rectCenter } from '../core/query';
+import { V4_OPEN, content, itemById, openRelays, rectCenter, nearestStreet } from '../core/query';
 import { checkCommand } from '../core/sim';
 import {
   type BusinessId, type Command, type DistrictId, type GameState, type SiteId, type StoredVehicle, type Man, type MissionKind, type RoomId, type StreetId,
@@ -307,13 +307,14 @@ function District({ s, id }: { s: GameState; id: DistrictId }) {
   // Une guerre a pu donner une rue à un autre gang : on nomme tous ceux qui en tiennent une.
   const { streetIds: own, bossStreet } = store.api.map.districts.find((d) => d.id === id)!;
   const gangs = [...new Set(own.filter((x) => s.streets[x].owner === 'gang').map((x) => s.streets[x].gang))];
+  if (!own.length) return <article class="quartier"><Reputation value={reputation} /><p class="doux">Aucun gang ne tient ce quartier.</p></article>;
   const rival = (gangs.length ? gangs : [s.streets[own[0]!].gang]).map((g) => GANGS[g].name).join(' et ');
   const data = DISTRICTS[id];
   return (
     <article class="quartier">
       <Reputation value={reputation} />
       <p class="doux">{controlled ? <><b class="mieux">Quartier contrôlé.</b> Revenus +{pct(data.controlledIncomeMult - 1)}, attaques plus rares.</>
-        : <>En face : {rival}{bossBeaten ? ', sans chef' : ''}. {bossBeaten ? 'Reprends une de ses rues' : `Prends ${theStreet(STREETS[bossStreet].name)}, celle du chef,`} pour contrôler le quartier : revenus +{pct(data.controlledIncomeMult - 1)}.</>}</p>
+        : <>En face : {rival}{bossBeaten ? ', sans chef' : ''}. {bossBeaten ? 'Reprends une de ses rues' : `Prends ${theStreet(STREETS[bossStreet ?? own[0]!].name)}, celle du chef,`} pour contrôler le quartier : revenus +{pct(data.controlledIncomeMult - 1)}.</>}</p>
     </article>
   );
 }
@@ -493,7 +494,7 @@ function Prep() {
             <h3>Départ</h3>
             {[{ id: home, name: 'Planque', at: store.api.map.hideout.entrance, propertyId: undefined as string | undefined },
               ...relays.map((r) => ({ id: r.streetId, name: `Relais, ${STREETS[r.streetId].name}`, at: r.entrance, propertyId: undefined })),
-              ...bases.map((p) => ({ id: p.streetId, name: p.name, at: p.homeZone, propertyId: p.id })),
+              ...bases.map((p) => ({ id: p.streetId ?? nearestStreet(store.api.map, p.door), name: p.name, at: p.homeZone, propertyId: p.id })),
             ].map((x) => (
               <Button key={x.propertyId ?? x.id} pressed={base ? x.propertyId === base.id : !x.propertyId && streetId === x.id} onClick={() => {
                 store.api.renderer.focusOn(rectCenter(x.at));

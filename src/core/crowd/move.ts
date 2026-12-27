@@ -132,11 +132,11 @@ export function waitAt(c: Crowd, w: Walker, node: number): void {
 }
 
 /** Rouge pour les voitures, assez longtemps pour finir de traverser. */
-function mayCross(c: Crowd, w: Walker, e: Edge, { junction, axis, lanes }: Crossing): boolean {
+function mayCross(c: Crowd, w: Walker, e: Edge, { junction, phase, lanes }: Crossing): boolean {
   if (wildCar(c, w.pos, c.net.nodes[e.a === num(w, 'n') ? e.b : e.a])) return false;
   if (junction) {
     const need = e.length / num(w, 'v') + LIGHT_MARGIN;
-    return lightAt(junction, axis, c.now) === 'rouge' && lightAt(junction, axis, c.now + need) === 'rouge';
+    return lightAt(junction, phase, c.now) === 'rouge' && lightAt(junction, phase, c.now + need) === 'rouge';
   }
   if (!lanes.length || c.now - num(w, 'feu') > CAR_PATIENCE && typeof w.memo.feu === 'number') return true;
   return !c.ctx.state.traffic.vehicles.some((v) => v.lane && v.speed > CAR_SLOW

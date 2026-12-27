@@ -3,7 +3,7 @@ import { CRIME, ENEMIES, PLAYER } from '../../data';
 import extra from '../../data/crime.json';
 import { linksOf, personOf, personOfUnit, whereIs } from '../npc';
 import { playerUnit } from '../player/move';
-import { distance, newId } from '../query';
+import { distance, newId, wayAt } from '../query';
 import type {
   CaseFile, CaseStep, Clue, EnemyId, EntityId, GameState, LinkKind, MapDef, Memo, MissionState, Person, SimContext, Unit, Vec2,
 } from '../types';
@@ -50,7 +50,7 @@ export function sceneOf(map: MapDef, file: Pick<CaseFile, 'buildingId' | 'pos'>)
   return homeById(map, file.buildingId)?.doorOutside ?? map.entrances.find((e) => e.buildingId === file.buildingId)?.pos ?? file.pos;
 }
 export function streetName(map: MapDef, file: CaseFile): string {
-  return map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'la rue';
+  return map.ways.find((w) => w.streetId !== null && w.streetId === file.streetId)?.name ?? wayAt(map, file.pos)?.name ?? 'la rue';
 }
 
 // --- Habitants ---------------------------------------------------------------------

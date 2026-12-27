@@ -4,13 +4,14 @@ import { contractMarks } from '../contracts';
 import { knownCases } from '../crime';
 import { legacyBonus } from '../economy/legacy';
 import { personOf, personOfUnit } from '../npc';
-import { V4_OPEN, civicOf, distance, inRect, isActive, openRelays, rectCenter, rectDistance } from '../query';
+import { V4_OPEN, civicOf, distance, districtAt, inRect, isActive, openRelays, rectCenter, rectDistance } from '../query';
 import type { CivicDef, DistrictId, EntityId, GameState, MapDef, Memory, Person, SimContext, Vec2 } from '../types';
 import { civicLayout, getMap, interiorOf } from '../world';
 
-/** Quartier d'un point, d'après les limites de la carte. */
-export function districtOf(map: MapDef, p: Vec2): DistrictId {
-  return map.districts.reduce((a, b) => (rectDistance(p, b.rect) < rectDistance(p, a.rect) ? b : a)).id;
+/** Quartier d'un point, d'après les limites de la carte. null : hors quartier. */
+export function districtOf(map: MapDef, p: Vec2): DistrictId | null {
+  if (!inRect(p, map.origin)) return districtAt(map, p);
+  return map.districts.filter((d) => !d.contour).reduce((a, b) => (rectDistance(p, b.rect) < rectDistance(p, a.rect) ? b : a)).id;
 }
 
 const doors = new WeakMap<MapDef, ReadonlySet<string>>();
@@ -45,8 +46,9 @@ export function isPlaceKnown(state: GameState, buildingId: string): boolean {
   return state.remote.missions.some(({ target: t }) => (t.type === 'maison' ? t.homeId === buildingId
     : t.type === 'commerce' && map.shops.some((s) => s.id === t.shopId && s.buildingId === buildingId)));
 }
-/** Quartier inconnu : seulement ses grandes rues. */
-export function isDistrictKnown(state: GameState, districtId: DistrictId): boolean {
+/** Quartier inconnu : seulement ses grandes rues. Hors quartier (null), rien n'est à découvrir. */
+export function isDistrictKnown(state: GameState, districtId: DistrictId | null): boolean {
+  if (districtId === null) return true;
   const { nav, streets } = state, map = getMap();
   return knowsAll(state) || nav.districts.includes(districtId) || map.streets[map.hideout.streetId].districtId === districtId
     || map.districts.some((d) => d.id === districtId && d.streetIds.some((id) => streets[id].owner === 'joueur'));
@@ -75,7 +77,7 @@ export function discover(ctx: SimContext): void {
   if (!crew.length) return;
   for (const u of crew) {
     const id = districtOf(map, u.pos);
-    if (nav.districts.includes(id)) continue;
+    if (id === null || nav.districts.includes(id)) continue;
     const fresh = !isDistrictKnown(state, id);
     nav.districts.push(id);
     if (fresh) ctx.emit({ type: 'district_found', districtId: id, byIntel: false });

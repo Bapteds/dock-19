@@ -67,7 +67,7 @@ function probe() {
   M.gpu = () => ({ textures: [...size.values()].reduce((a, m) => a + Object.values(m).reduce((x, y) => x + y, 0), 0) / 2 ** 20, tampons: [...bufs.values()].reduce((a, x) => a + x, 0) / 2 ** 20 });
 }
 
-/** Une fois la partie créée : les gestes des scènes. */
+/** Une fois la partie créée : les gestes des scènes. Aussi pour `tools/shots.mjs`. */
 function helpers() {
   const { api, renderer } = clan, sim = clan.sim(), M = window.mesure, update = sim.update;
   const O = (window.O = { immortels: false, chaleur: null, meteo: null, touches: '' });
@@ -99,10 +99,10 @@ function helpers() {
   O.conduit = (a, b, model = 'voiture_sport') => {
     const s = sim.state, u = O.moi(), hyp = Math.hypot, lanes = api.map.roads.lanes.filter((l) => l.junction === null && l.length > 12);
     const near = (p) => lanes.map((l) => ({ l, d: Math.min(...l.points.map((q) => hyp(q.x - p.x, q.z - p.z))) })).sort((x, y) => x.d - y.d);
-    const middle = (l) => { const p = l.points[0], q = l.points.at(-1); return { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, h: Math.atan2(q.x - p.x, q.z - p.z) }; };
+    const middle = (l) => { const i = Math.ceil((l.points.length - 1) / 2), p = l.points[i - 1], q = l.points[i]; return { x: (p.x + q.x) / 2, z: (p.z + q.z) / 2, h: Math.atan2(q.x - p.x, q.z - p.z) }; };
     let v = null, from = null;
     for (const { l } of near(a).slice(0, 8)) {
-      from = middle(l); s.traffic.vehicles = s.traffic.vehicles.filter((o) => hyp(o.pos.x - from.x, o.pos.z - from.z) > 12); s.traffic.gridVersion++; u.vehicleId = null;
+      from = middle(l); s.traffic.vehicles = s.traffic.vehicles.filter((o) => hyp(o.pos.x - from.x, o.pos.z - from.z) > 12 && !o.seats.includes(u.id)); s.traffic.gridVersion++; u.vehicleId = null;
       v = clan.spawnVehicle(clan.createContext(s, 0.05), { model, pos: { x: from.x, z: from.z }, heading: from.h, role: 'equipe', mode: 'conduit', crew: [u] }); if (v) break;
     }
     if (!v) throw new Error('pas de place pour la voiture');
@@ -208,7 +208,7 @@ async function shots(browser, url, errors) {
     const o = await open(browser, url, errors), { page } = o; await enter(o, hour, weather, wet);
     for (const [place, id, view] of [['banlieue', 'rue_acacias', 45], ['port', 'quai_brumes', 45], ['centre', 'boulevard_lumiere', 45], ['ville', null, 260]]) {
       await page.evaluate(([id, view]) => {
-        const { map } = clan.api; if (id) { const z = map.streets[id].captureZone; O.place(z.cx + z.w / 2, z.cz + z.d / 2); } else O.place(map.width / 2, map.depth / 2);
+        const { map } = clan.api; if (id) { const z = map.streets[id].captureZone; O.place(z.cx + z.w / 2, z.cz + z.d / 2); } else O.place(map.origin.cx + map.origin.w / 2, map.origin.cz + map.origin.d / 2);
         O.vue = view; O.avance(id ? 12 : 4);
       }, [id, view]);
       await page.evaluate((n) => { for (let i = 0; i < 80; i++) clan.renderer.zoomCamera(1); }, 0); // au plus près, puis on recule du même nombre de crans

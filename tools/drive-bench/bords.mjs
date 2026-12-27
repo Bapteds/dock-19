@@ -5,11 +5,11 @@ import { join } from 'node:path';
 const root = join(import.meta.dirname, '../..'), { createServer } = await import(join(root, 'node_modules/vite/dist/node/index.js'));
 const vite = await createServer({ root, configFile: false, cacheDir: join(tmpdir(), 'clan-banc'), server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, appType: 'custom', logLevel: 'error' });
 const { getMap, isWalkable } = await vite.ssrLoadModule('/src/core/world/index.ts'), { ASSETS } = await vite.ssrLoadModule('/src/data/index.ts'), { createNewGame } = await vite.ssrLoadModule('/src/core/sim.ts');
-const map = getMap(), s = createNewGame(1), at = (x, z) => map.ground[z * map.width + x];
+const map = getMap(), s = createNewGame(1), at = (x, z) => (map.ground[(z - map.z0) * map.width + x - map.x0] === 0 ? 'route' : 'autre');
 const by = {};
 for (const o of map.objects) {
   const { cx, cz, w, d } = o.rect; let solid = false, onRoad = false, near = false;
-  for (let z = cz; z < cz + d; z++) for (let x = cx; x < cx + w; x++) { if (map.cells[z * map.width + x] !== 'libre') solid = true; if (at(x, z) === 'route') onRoad = true; }
+  for (let z = cz; z < cz + d; z++) for (let x = cx; x < cx + w; x++) { if (map.cells[(z - map.z0) * map.width + x - map.x0] !== 0) solid = true; if (at(x, z) === 'route') onRoad = true; }
   for (let z = cz - 1; z <= cz + d; z++) for (let x = cx - 1; x <= cx + w; x++) if (at(x, z) === 'route') near = true;
   if (!solid || !(near || onRoad)) continue;
   const a = ASSETS[o.asset], e = (by[o.asset] ??= { n: 0, chaussee: 0, cases: `${w}x${d}`, dessin: `${a.size[0]}x${a.size[2]}`, trop: 0 });

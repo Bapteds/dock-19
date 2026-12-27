@@ -204,7 +204,7 @@ export interface HomeDef {
   id: string;
   kind: 'logement' | 'commerce';
   level: HomeLevel;
-  streetId: StreetId;
+  streetId: StreetId | null;
   /** Emprise moins un rang de murs : l'intérieur se joue à sa vraie place dans la grille. */
   interior: CellRect;
   /** Case du mur percée par la porte, et point d'où on l'ouvre. */
@@ -212,6 +212,61 @@ export interface HomeDef {
   doorOutside: Vec2;
   window: Cell;
   windowOutside: Vec2;
+}
+
+// --- Immeubles à étages. Voir `world/sheet.ts` ---
+
+/** Carte : statique. `id` = `BuildingPlacement.id`. */
+export interface TowerDef {
+  id: string;
+  /** Étages au-dessus du hall. */
+  floors: number;
+  /** Portes par palier, 1 à 4, et celles qui s'ouvrent (`abcd`). Les autres restent fermées. */
+  flats: number;
+  open: string;
+  level: HomeLevel;
+  /** Emprise de la nappe, murs compris, dans le repère du plan : droit, en cases entières. `ontoMap` et `ontoPlan` (`world/sheet.ts`) passent de l'un à l'autre. */
+  rect: CellRect;
+  /** Vrai milieu et vrai biais de l'immeuble, en radians : la nappe tourne avec lui. */
+  center: Vec2;
+  angle: number;
+  /** Côté de la porte de la rue : 0 = +Z, 1 = +X, 2 = -Z, 3 = -X. */
+  side: QuarterTurn;
+  /** Devant la porte, dans la rue. */
+  door: Vec2;
+}
+/** Objet posé par le joueur dans un logement. Rien ne les pose encore : la nappe et le rendu savent les lire. */
+export interface AddedObject { id: EntityId; asset: AssetId; rect: CellRect; rot: QuarterTurn; cover: CoverLevel }
+/** L'étage ouvert, le seul. Tous ceux qui y sont portent `pos.level = INSIDE + floor`. */
+export interface FloorSheet {
+  towerId: string;
+  /** 0 = le hall. */
+  floor: number;
+  /** Augmenté dès que ses cases changent : porte ouverte, objet posé. */
+  revision: number;
+}
+/**
+ * Plan d'un étage : pur, jamais sauvegardé. Les logements y gardent aussi leur propre plan, `layoutOf(flat.home)`.
+ * Cases et rectangles dans le repère du plan ; `lift.at`, `stairs.at`, `exit.at` et `doorOutside` sont de vraies places sur la carte.
+ */
+export interface SheetLayout {
+  towerId: string;
+  floor: number;
+  rect: CellRect;
+  interior: CellRect;
+  rooms: InteriorLayout['rooms'];
+  walls: Cell[];
+  doors: InteriorLayout['doors'];
+  furniture: Furniture[];
+  /** Cabine et escalier : leur emprise pleine, et où l'on se tient devant. */
+  lift: { rect: CellRect; at: Vec2 };
+  stairs: { rect: CellRect; at: Vec2 };
+  /** Porte de la rue, au rez-de-chaussée seulement. */
+  exit: { cell: Cell; at: Vec2 } | null;
+  /** `id` = `<immeuble>/<étage>/<porte>`. `home` : une maison comme les autres pour `layoutOf`. */
+  flats: { id: string; home: HomeDef; open: boolean }[];
+  /** Logements qui restent fermés : pleins, sans plan ni meubles. `out` : de la porte vers le palier. */
+  shut: { rect: CellRect; door: Cell; out: Vec2 }[];
 }
 
 export const MODULE_IDS = [
@@ -320,6 +375,10 @@ export interface HomesState {
   active: ActiveHome | null;
   /** Maison observée en ce moment, null sinon. */
   scoutingId: string | null;
+  /** Étage d'immeuble ouvert. Absent dehors, et dans les parties d'avant. */
+  sheet?: FloorSheet;
+  /** Objets posés par le joueur, par logement. Absent tant qu'il n'y en a pas. */
+  added?: Record<string, AddedObject[]>;
 }
 
 // --- Objets volés ----------------------------------------------------------------
@@ -399,7 +458,7 @@ export type DemandId = (typeof DEMAND_IDS)[number];
 export interface Description {
   id: EntityId;
   at: number;
-  streetId: StreetId;
+  streetId: StreetId | null;
   /** Il a vu le visage : ne compte plus si le joueur était masqué. */
   face: boolean;
   outfit: OutfitId | null;
@@ -447,8 +506,7 @@ export interface NpcState {
 /** libre : l'argent sale d'abord, le propre complète. propre : le propre seulement. */
 export type Purse = 'libre' | 'propre';
 
-export const FENCE_IDS = ['brocanteur', 'marin', 'galeriste'] as const;
-export type FenceId = (typeof FENCE_IDS)[number];
+export type FenceId = string;
 export interface FenceState {
   /** Ce qu'il cherche en ce moment : il paie mieux cette famille. */
   taste: GoodFamily;
@@ -501,7 +559,7 @@ export interface PropertyDef {
   id: string;
   kind: PropertyKind;
   buildingId: string;
-  streetId: StreetId;
+  streetId: StreetId | null;
   name: string;
   door: Vec2;
   /** Panneau « à vendre ». */
@@ -566,7 +624,7 @@ export interface ServiceDef {
   buildingId: string;
   /** receleur : lequel. */
   fenceId: FenceId | null;
-  streetId: StreetId;
+  streetId: StreetId | null;
   pos: Vec2;
   heading: number;
 }
@@ -609,6 +667,8 @@ export type HomeCommand =
   /** Observer : il faut rester en vue de la maison. null = arrêter. */
   | { type: 'scout_home'; homeId: string | null }
   | { type: 'enter_home'; homeId: string; way: EntryWay }
+  /** Entrer dans un immeuble, changer d'étage, ou sortir (`floor` null). Il faut être devant la porte, l'ascenseur ou l'escalier. */
+  | { type: 'take_floor'; towerId: string; floor: number | null; by: 'porte' | 'ascenseur' | 'escalier' }
   /** Crochetage : appui du joueur. L'instant du pas décide. */
   | { type: 'lock_try' }
   | { type: 'search_furniture'; index: number }

@@ -2,14 +2,14 @@
  * Un mort a des proches. Colère, puis toujours un avertissement, puis l'attaque, jamais avant `vengeance.warningTime`.
  * Chaque avertissement peut se régler en parlant ou en payant : insister aide un peu, mais rien n'est jamais acquis (`maxChance`).
  */
-import { COMBAT, CONTRACTS } from '../../data';
+import { COMBAT, CONTRACTS, GANGS } from '../../data';
 import { addReputation } from '../crowd';
 import { publishNews } from '../city';
 import { addClue, caseById } from '../crime';
 import { payFrom, priceReason } from '../economy';
 import { linkUnit, linksOf, personOf, setFate, tell, whereIs } from '../npc';
 import { createRng, seedRng } from '../rng';
-import { distance, districtAt, isActive, isChiefDown, newId, noCost, streetAt, unitById } from '../query';
+import { distance, districtAt, isActive, isChiefDown, newId, noCost, streetAt, unitById, nearestStreet } from '../query';
 import { callVehicle, dismissVehicle } from '../traffic';
 import {
   GANG_IDS, VENGEANCE_ANSWERS, VENGEANCE_KINDS,
@@ -155,7 +155,7 @@ function warn(ctx: SimContext, mission: MissionState | null, v: Vengeance): void
   if (me && mission && (wanted === 'regard' || (wanted === 'voiture' && v.warning === 'message'))) {
     const spot = roomFor(ctx, mission, 1) >= 1 ? hiddenNear(ctx, mission, me.pos, SIGHT, X.attackRange[0] / 2) : null;
     if (spot) {
-      const u = spawnEnemy(ctx, mission, 'habitant', 'cible', spot, null, me.pos, streetAt(ctx.map, spot));
+      const u = spawnEnemy(ctx, mission, 'habitant', 'cible', spot, null, me.pos, nearestStreet(ctx.map, spot));
       const person = v.personId ? personOf(state, v.personId) : null;
       u.name = v.name;
       if (person) {
@@ -194,7 +194,7 @@ function squadOf(ctx: SimContext, v: Vengeance): { squad: EnemyId[]; gang: GangI
   if (v.kind !== 'alliance') return { squad: X.squads[v.kind] ?? [], gang: null };
   const { streets } = ctx.state, held = ctx.map.streetIds.filter((id) => streets[id].owner === 'gang').map((id) => streets[id].gang);
   const gang = ctx.rng.pick(held.length ? held : GANG_IDS);
-  return { squad: X.rivals[gang], gang };
+  return { squad: GANGS[gang].rivals ?? X.rivals[gang], gang };
 }
 function strike(ctx: SimContext, mission: MissionState | null, v: Vengeance): void {
   const { state, map } = ctx, me = chief(state);
@@ -215,7 +215,7 @@ function strike(ctx: SimContext, mission: MissionState | null, v: Vengeance): vo
   if (!spot || distance(spot, me.pos) > max || !isHidden(ctx, mission, spot, SIGHT)) return;
   dismiss(ctx, v.unitIds);
   const streetId = streetAt(map, spot);
-  v.unitIds = squad.map((enemy) => spawnEnemy(ctx, mission, enemy, 'cible', spot, null, me.pos, streetId, gang ?? undefined).id);
+  v.unitIds = squad.map((enemy) => spawnEnemy(ctx, mission, enemy, 'cible', spot, null, me.pos, nearestStreet(map, spot), gang ?? undefined).id);
   v.stage = 'attaque';
   v.nextAt = state.time.now + X.attackTime;
   if (v.kind === 'alliance') {

@@ -20,6 +20,7 @@ import { tintHex } from './paint';
 import { U } from './shared';
 import { Skids } from './skids';
 import type { TrafficVehicle } from './traffic';
+import { heightOf } from '../core/world/deck';
 
 const ANIM: Record<Walker['action'], CrowdAnim> = {
   marche: 'marche', attend: 'attente', assis: 'assis', discute: 'discute', fume: 'fume', salue: 'salue', regarde: 'attente',
@@ -117,6 +118,7 @@ export class Live {
     const { state, alpha } = frame, p = shown(v, alpha), [w, h, d] = ASSETS[v.model].size;
     const spec = VEHICLES[v.model], camp = campOf(state, v), wreck = v.mode === 'epave', idle = v.mode === 'gare' || v.mode === 'abandonne';
     const ours = camp === 'equipe' || (camp === null && v.role === 'equipe'), rivals = camp === 'gang';
+    const lift = heightOf(this.map, { ...p, level: v.pos.level });
     let rim: Rgb | undefined, ink = 1.1;
     if (!wreck) {
       if (camp && ours) { rim = CAR; ink = hovered ? 1.8 : 1.1; }
@@ -124,7 +126,7 @@ export class Live {
       // Au survol, une voiture que l'on peut prendre.
       else if (hovered) { rim = WHITE; ink = 1.7; }
       // Au sol, un filet : une rivale occupée, ou la sienne laissée vide, pour la retrouver. Rien autour de celle qu'il conduit.
-      if (rivals || (ours && !camp)) marks.add(SHAPE.box, p.x, 0.074, p.z, w + 0.5, d + 0.5, p.heading, ours ? TEAM : RIVAL, ours ? 0.4 : 0.6, 0);
+      if (rivals || (ours && !camp)) marks.add(SHAPE.box, p.x, 0.074 + lift, p.z, w + 0.5, d + 0.5, p.heading, ours ? TEAM : RIVAL, ours ? 0.4 : 0.6, 0);
     }
     const rear = v.role === 'fourgon_blinde' && state.mission?.containers.some((c) => c.kind === 'caisse_fonds' && Math.hypot(c.cell.cx + 0.5 - p.x, c.cell.cz + 0.5 - p.z) < d / 2 + 3);
     const ride = motionOf(v, alpha), mine = !wreck && !!state.mission?.units.some((u) => u.manId === PLAYER_ID && u.vehicleId === v.id), dark = 1 - U.uDay.value;
@@ -132,7 +134,7 @@ export class Live {
     if (mine) { rim = [CAR[0] * (1 + dark), CAR[1] * (1 + 0.7 * dark), CAR[2] * (1 + 1.2 * dark)]; ink = 1.6 + 1.2 * dark; }
     this.vehicles.push({
       push: ride.push, side: ride.side, lit: mine ? 0.75 * dark : 0,
-      id: v.id, model: v.model, x: p.x, z: p.z, y: Number(v.memo.hauteur ?? 0), heading: p.heading, speed: v.speed,
+      id: v.id, model: v.model, x: p.x, z: p.z, y: lift + Number(v.memo.hauteur ?? 0), slope: lift ? slopeAt(this.map, v, p) : 0, beam: lift ? beamAt(this.map, v, p, lift) : 0, heading: p.heading, speed: v.speed,
       // `steer` va de -1 à 1 : l'angle maximal se déduit du rayon de braquage.
       steer: v.steer * Math.min(0.62, Math.atan((d * 0.6) / spec.turnRadius)),
       // En plein soleil, on roule feux éteints. Avant la V4, `uSun` vaut 0.
@@ -141,12 +143,12 @@ export class Live {
       tint: tintHex(v.model, v.tint), wear: 1 - v.hp / spec.hp,
     });
     const s = Math.sin(p.heading), c = Math.cos(p.heading), hood = d / 2 - (h > 2 ? 0.4 : 0.9), top = h > 2 ? 1.5 : 1;
-    if (dt > 0 && !wreck && !idle) this.slide(v, p, ride, w, d, dt, fx);
+    if (dt > 0 && !wreck && !idle && !lift) this.slide(v, p, ride, w, d, dt, fx);
     const x = p.x + s * hood, z = p.z + c * hood, part = v.hp / spec.hp;
     if (v.burnLeft !== null && !wreck) {
-      fx.fire(x, z, 0.75 + 0.5 * (1 - Math.min(1, v.burnLeft / TRAFFIC.damage.burnTime)), 1, dt, top - 0.35);
-      if (dt > 0) fx.smoke(x, top + 0.8, z, 1, dt);
-    } else if (dt > 0 && (wreck || part < TRAFFIC.damage.smokeAt)) fx.smoke(x, top, z, wreck ? 0.45 : 1 - part / TRAFFIC.damage.smokeAt, wreck ? dt * 0.35 : dt);
+      fx.fire(x, z, 0.75 + 0.5 * (1 - Math.min(1, v.burnLeft / TRAFFIC.damage.burnTime)), 1, dt, lift + top - 0.35);
+      if (dt > 0) fx.smoke(x, lift + top + 0.8, z, 1, dt);
+    } else if (dt > 0 && (wreck || part < TRAFFIC.damage.smokeAt)) fx.smoke(x, lift + top, z, wreck ? 0.45 : 1 - part / TRAFFIC.damage.smokeAt, wreck ? dt * 0.35 : dt);
   }
 
   /** Traces et fumée sous les roues qui glissent. */
@@ -166,7 +168,7 @@ export class Live {
   lights(now: number, dir: Vector3, camera: OrthographicCamera, fx: Fx): void {
     const e = camera.matrixWorldInverse.elements, { junctions } = this.map.roads;
     for (const s of this.signals) {
-      const color = lightAt(junctions[s.junction], s.axis, now), at = s.lamps[color];
+      const color = lightAt(junctions[s.junction], s.phase, now), at = s.lamps[color];
       const cx = e[0] * at.x + e[4] * at.y + e[8] * at.z + e[12], cy = e[1] * at.x + e[5] * at.y + e[9] * at.z + e[13];
       if (cx < camera.left - 3 || cx > camera.right + 3 || cy < camera.bottom - 3 || cy > camera.top + 3) continue;
       const facing = Math.max(0, s.nx * dir.x + s.nz * dir.z), rgb = LAMPS[color];
@@ -203,7 +205,7 @@ export class Live {
       // Le plus haut sur le rayon est le plus près de la caméra.
       if (from <= to && to > high) { high = to; best = id; }
     };
-    for (const v of state.traffic.vehicles) { const p = shown(v, alpha); test(v.id, v.model, p.x, p.z, p.heading); }
+    for (const v of state.traffic.vehicles) { const p = shown(v, alpha), h = heightOf(this.map, { ...p, level: v.pos.level }); test(v.id, v.model, p.x + U.uShift.value.x * h, p.z + U.uShift.value.y * h, p.heading); }
     for (const o of this.parked) {
       if (state.traffic.takenObjects.includes(o.id)) continue;
       const c = rectCenter(o.rect);
@@ -217,4 +219,17 @@ export class Live {
 export function isInvader(state: GameState, mission: MissionState, unit: Unit): boolean {
   if (unit.faction !== 'gang' || !unit.gang) return false;
   return unit.gang !== state.streets[unit.ai?.streetId ?? mission.streetId].gang;
+}
+
+/** Pente des phares : celle de la route sur leur portée, jamais moins que celle des roues. */
+function beamAt(map: MapDef, v: Vehicle, p: { x: number; z: number; heading: number }, lift: number): number {
+  const s = Math.sin(p.heading), c = Math.cos(p.heading), level = v.pos.level ?? 1;
+  let up = lift ? slopeAt(map, v, p) : 0;
+  for (const d of [6, 10, 14]) up = Math.max(up, (heightOf(map, { x: p.x + s * d, z: p.z + c * d, level }) - lift) / d);
+  return up;
+}
+/** Pente sous une voiture qui est sur un pont, d'un essieu à l'autre. */
+function slopeAt(map: MapDef, v: Vehicle, p: { x: number; z: number; heading: number }): number {
+  const base = ASSETS[v.model].size[2] * 0.3, s = Math.sin(p.heading) * base, c = Math.cos(p.heading) * base, { level } = v.pos;
+  return (heightOf(map, { x: p.x + s, z: p.z + c, level }) - heightOf(map, { x: p.x - s, z: p.z - c, level })) / (2 * base);
 }

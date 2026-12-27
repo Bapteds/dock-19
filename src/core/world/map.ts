@@ -7,11 +7,10 @@
  *   z : 0-12 parcelles A | 12-26 rue des Acacias | 26-38 B | 38-52 rue du Moulin | 52-64 C | 64-78 rue de la Gare | 78-90 D
  */
 import type { Cell, CellRect, HeistDef, HideoutDef, StreetDef, StreetId, Vec2 } from '../types';
-import type { NewStreetId } from './plan';
 import { buildingOf } from './town';
 
 /** Rues de la V1. */
-export type V1StreetId = Exclude<StreetId, NewStreetId>;
+export type V1StreetId = 'rue_acacias' | 'rue_moulin' | 'rue_gare';
 export const V1_STREETS: readonly V1StreetId[] = ['rue_acacias', 'rue_moulin', 'rue_gare'];
 
 const W = 94;

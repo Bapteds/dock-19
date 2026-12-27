@@ -1,7 +1,7 @@
 /** Biens immobiliers, locataires et voitures : panneau de la planque, et fiche devant la porte. */
 import type { ComponentChildren } from 'preact';
 import { launderLimit } from '../core/economy';
-import { V4_OPEN } from '../core/query';
+import { V4_OPEN, placeOf } from '../core/query';
 import { evictionPenalty, extraBeds, garagePlaces, hideoutsOf, isFrozen, propertyPrices, repaintPrice, tenantAllies } from '../core/property';
 import { PROPERTY_KINDS, type Cost, type GameState, type PropertyCommand, type PropertyDef, type PropertyState, type PropertyUse, type StoredVehicle, type Tenant } from '../core/types';
 import { CAR_TINTS, ESTATE, STREETS, VEHICLES } from '../data';
@@ -65,7 +65,7 @@ function Line({ s, def }: { s: GameState; def: PropertyDef }) {
   return (
     <li>
       <button type="button" class="ligne-clic" onClick={() => { store.sound('ouvre'); store.api.renderer.focusOn(def.door); store.set({ propertyId: def.id }); }}>
-        <span class="grandit"><b>{def.name}</b><small>{free ? STREETS[def.streetId].name : <Status s={s} def={def} p={p} />}</small></span>
+        <span class="grandit"><b>{def.name}</b><small>{free ? placeOf(store.api.map, def) : <Status s={s} def={def} p={p} />}</small></span>
         {closed && <Icon id="cadenas" />}
         {free ? <b class="chiffre">{money(prices.buy)}</b> : p.tenant && <b class="chiffre propre">+{money(prices.rent)}<small> par jour</small></b>}
       </button>
@@ -108,7 +108,7 @@ function Property({ s, def }: { s: GameState; def: PropertyDef }) {
     const buy = { type: 'buy_property', propertyId: id } as const, take = { type: 'squat_property', propertyId: id } as const;
     return (
       <>
-        <p class="doux">{kind.name}, {STREETS[def.streetId].name}.</p>
+        <p class="doux">{kind.name}, {placeOf(store.api.map, def)}.</p>
         {squat && <>
           <p class="ligne"><span class="doux">Risque d'expulsion</span><b class="chiffre">{Math.round(p.eviction)} %</b></p>
           <Bar value={p.eviction} max={100} tone="danger" label="Risque d'expulsion" />

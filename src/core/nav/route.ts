@@ -1,8 +1,8 @@
 /** Graphes et itinéraires. Propriétaire : dev-carte. Purs : mêmes entrées, même chemin. Résultats gardés hors de l'état. */
 import { NAV } from '../../data';
-import { angleDelta, distance, headingTo, inRect, rectDistance } from '../query';
+import { angleDelta, cellAt, distance, headingTo, inRect, rectDistance, onPlacement } from '../query';
 import type { Lane, MapDef, NavGraph, Route, RouteMode, Vec2, WayId } from '../types';
-import { walkAccess, walkLinks } from '../world';
+import { lanesAround, lineOf, nearestLane, pointOn, walkAccess, walkLinks } from '../world';
 
 const { uTurn, walkWeight, laneSlack, curb } = NAV.drive;
 const { every, extra, extraClosed, links: LINKS } = NAV.crossing;
@@ -21,8 +21,9 @@ export function graphOf(map: MapDef, mode: RouteMode): NavGraph {
   let graph = roads.get(map);
   if (!graph) {
     const { lanes } = map.roads;
-    const wayOf = ({ points: [a], junction }: Lane): WayId | null =>
-      junction === null ? map.ways.find((w) => rectDistance(a!, w.band) === 0)?.id ?? null : null;
+    const laid = new Map(map.ways.flatMap((w) => w.lines?.map((l) => [l.street, w.id] as const) ?? []));
+    const wayOf = ({ points: [a], junction, street }: Lane): WayId | null =>
+      junction === null ? (street ? laid.get(street) : map.ways.find((w) => !w.lines && rectDistance(a!, w.band) === 0)?.id) ?? null : null;
     graph = {
       nodes: lanes.map((l) => ({ ...l.points[0]! })),
       links: lanes.map((l) => l.next.map((to) => ({ to, cost: l.length, wayId: wayOf(l) }))),
@@ -37,23 +38,35 @@ function footGraph(map: MapDef): NavGraph {
   if (graph) return graph;
   const base = walkLinks(map);
   graph = { nodes: [...base.nodes], links: base.links.map((l) => [...l]) };
-  const free = (p: Vec2) => map.cells[Math.floor(p.z) * map.width + Math.floor(p.x)] === 'libre';
+  const free = (p: Vec2) => cellAt(map, p.x, p.z) === 'libre';
   const join = (a: number, b: number, cost: number, wayId: WayId) => {
     graph!.links[a]!.push({ to: b, cost, wayId });
     graph!.links[b]!.push({ to: a, cost, wayId });
   };
   for (const way of map.ways) {
-    if (way.kind !== 'rue') continue;
+    if (way.kind !== 'rue' || way.lines) continue;
     const { cx, cz, w, d } = way.band, [from, size, side, wide] = way.axis === 'x' ? [cx, w, cz, d] : [cz, d, cx, w];
     for (let v = from + every / 2; v < from + size; v += every) {
       const at = (across: number): Vec2 => (way.axis === 'x' ? { x: Math.floor(v) + 0.5, z: across } : { x: across, z: Math.floor(v) + 0.5 });
       const pair = [at(side + SIDEWALK), at(side + wide - SIDEWALK)];
       // Ni sur un croisement, ni à travers une voiture garée.
-      if (map.ways.some((o) => o !== way && pair.some((p) => inRect(p, o.band)))) continue;
+      if (map.ways.some((o) => o !== way && !o.lines && pair.some((p) => inRect(p, o.band)))) continue;
       const clear = Array.from({ length: Math.floor(wide - 2 * SIDEWALK) + 1 }, (_, i) => at(side + SIDEWALK + i)).every(free);
       if (!clear) continue;
       const ids = pair.map((p) => { graph!.links.push([]); return graph!.nodes.push(p) - 1; });
       join(ids[0]!, ids[1]!, distance(pair[0]!, pair[1]!) + (way.closed ? extraClosed : extra), way.id);
+      pair.forEach((p, i) => { for (const n of walkAccess(map, p).nodes.slice(0, LINKS)) join(ids[i]!, n.to, n.cost, way.id); });
+    }
+  }
+  // Rues en ligne à deux voies : même traversée, d'un trottoir à l'autre.
+  for (const s of map.laid.streets) {
+    if (s.lanes.length > 2 || s.kind === 'bretelle' || s.kind === 'chemin' || s.pont) continue;
+    const line = lineOf(s.path), way = map.ways.find((w) => w.lines?.some((l) => l.street === s.id))!;
+    for (let v = s.stops[0] + every / 2; v < s.stops[1]; v += every) {
+      const pair = [pointOn(line, v, s.curb[0] - 1), pointOn(line, v, s.curb[1] + 1)];
+      if (!Array.from({ length: 13 }, (_, i) => pointOn(line, v, s.curb[0] - 1 + ((s.curb[1] - s.curb[0] + 2) * i) / 12)).every(free)) continue;
+      const ids = pair.map((p) => { graph!.links.push([]); return graph!.nodes.push(p) - 1; });
+      join(ids[0]!, ids[1]!, distance(pair[0]!, pair[1]!) + extra, way.id);
       pair.forEach((p, i) => { for (const n of walkAccess(map, p).nodes.slice(0, LINKS)) join(ids[i]!, n.to, n.cost, way.id); });
     }
   }
@@ -131,7 +144,7 @@ function clean(points: readonly Vec2[]): Vec2[] {
   if (out.length < 2) out.push({ ...points[points.length - 1]! });
   return out;
 }
-const housed = (map: MapDef, p: Vec2): boolean => map.buildings.some((b) => inRect(p, b.rect));
+const housed = (map: MapDef, p: Vec2): boolean => map.buildings.some((b) => onPlacement(b, p));
 
 function walk(map: MapDef, from: Vec2, to: Vec2): Route | null {
   const start = walkAccess(map, from, to);
@@ -174,13 +187,15 @@ function piece(lane: Lane, from: number, to: number): Vec2[] {
 
 function drive(map: MapDef, from: Vec2, to: Vec2, heading?: number): Route | null {
   const { lanes } = map.roads, graph = graphOf(map, 'voiture');
-  const near = lanes.map((lane) => ({ lane, ...onLane(lane, from) }));
+  const around = (p: Vec2) => lanesAround(map, p, (nearestLane(map, p)?.gap ?? 0) + laneSlack);
+  const near = around(from).map((lane) => ({ lane, ...onLane(lane, from) }));
+  if (!near.length) return null;
   const reach = Math.min(...near.map((n) => n.gap)) + laneSlack;
   const enter = new Map(near.filter((n) => n.gap <= reach).map((n) => [n.lane.id, n]));
   const back = (h: number) => (heading !== undefined && Math.abs(angleDelta(heading, h)) > Math.PI * 0.6 ? uTurn : 0);
 
   // On s'arrête au bord, jamais au milieu d'un croisement.
-  const stops = lanes.filter((l) => l.junction === null).map((lane) => ({ lane, ...onLane(lane, to) }));
+  const stops = around(to).filter((l) => l.junction === null).map((lane) => ({ lane, ...onLane(lane, to) }));
   const close = Math.min(...stops.map((n) => n.gap)) + laneSlack;
   const exit = new Map(stops.filter((n) => n.gap <= close).map((n) => [n.lane.id, n]));
 

@@ -1,5 +1,6 @@
 /** Ce que la route fait entendre : glissade, tôle contre un mur, vent, marche arrière. Trois voix en tout. */
 import { worldAround } from '../core/traffic/bump';
+import { groundAt } from '../core/query';
 import type { GameState, MapDef, SimContext, Vec2, Vehicle } from '../core/types';
 import { clamp, finite, specOf, type EngineVoice } from './car-engine';
 import { LoopVoice, type Engine, type Placement } from './engine';
@@ -14,7 +15,7 @@ const WIND = { from: 80 / 3.6, full: 140 / 3.6 };
 const NUDGE = 0.07;
 /** `cour` : seul sol meuble de la carte d'aujourd'hui. Les autres noms sont prêts pour la grande carte. */
 const SOFT: ReadonlySet<string> = new Set(['cour', 'herbe', 'terre', 'sable', 'gravier', 'champ']);
-const onSoftGround = (map: MapDef | null, p: Vec2): boolean => map !== null && SOFT.has(map.ground[Math.floor(p.z) * map.width + Math.floor(p.x)] ?? '');
+const onSoftGround = (map: MapDef | null, p: Vec2): boolean => map !== null && SOFT.has(groundAt(map, p.x, p.z));
 const ease = (n: number): number => { const t = clamp(n, 0, 1); return t * t * (3 - 2 * t); };
 
 export interface Heard { v: Vehicle; voice: EngineVoice }

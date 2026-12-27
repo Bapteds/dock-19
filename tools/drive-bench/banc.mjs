@@ -1,5 +1,5 @@
 // Banc d'essai de la conduite, sans image. Ne modifie rien dans le projet.
-//   node tools/drive-bench/banc.mjs [--src /chemin/du/projet] [--model voiture_a,camion] [--weather pluie,averse] [--json sortie.json]
+//   node tools/drive-bench/banc.mjs [--style souple|nerveux|arcade] [--src /chemin/du/projet] [--model voiture_a,camion] [--weather pluie,averse] [--json sortie.json]
 // Appelle le vrai `stepDriven` de src/core/traffic/drive.ts, à 20 Hz, sur une piste vide de 700 x 700 m.
 // Seule attache au modèle : `v.input` (throttle, steer, brake), `v.speed`, `v.pos`, `v.heading`. Si le nouveau modèle
 // ajoute une vitesse latérale (`v.slip`, en m/s), elle est lue pour l'angle de glisse ; sinon il se déduit du déplacement.
@@ -40,11 +40,14 @@ const wrap = (a) => Math.atan2(Math.sin(a), Math.cos(a));
 function car(model, { map = OPEN, x = 350, z = 20, h = 0, speed = 0, weather = 'pluie' } = {}) {
   const state = createNewGame(1);
   state.phase = 'mission';
+  if (opt('style')) state.traffic.driveStyle = opt('style');
   Object.assign(state.city.weather, { current: weather, next: weather, changesAt: 1e9 });
   const events = [];
   const ctx = { state, dt: DT, events, lastEvents: [], map, rng: { next: () => 0.5, int: (a) => a, range: (a) => a, chance: () => false, pick: (l) => l[0], weighted: (w) => Object.keys(w)[0] }, emit: (e) => events.push(e) };
   const v = makeVehicle(ctx, model, { x, z }, h, 'equipe', 'conduit');
   v.speed = speed;
+  v.memo.clavier = true; // Lancée par des touches : relâchées, elle continue sur son élan.
+  if (opt('proto')) v.hold = 1; // Le prototype compte l'adhérence gardée, pas perdue.
   state.traffic.vehicles.push(v);
   const driver = { id: 1, manId: 0, faction: 'equipe', life: 'actif', order: null, memo: {}, vehicleId: v.id, pos: v.pos };
   const c = {

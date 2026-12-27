@@ -1,5 +1,7 @@
 /** Recettes de tous les sons ponctuels. Une entrée = un son, tiré en plusieurs variantes. La ville : `city-sounds.ts`. La V3 : `life-sounds.ts`, `feel-sounds.ts`. La V4 : `town-sounds.ts`. Le téléphone : `phone-sounds.ts`. */
 import type { RarityId, WeaponId } from '../core/types';
+import { CAR_LOOPS } from './car-loops';
+import { CAR_SOUNDS } from './car-sounds';
 import { CITY_LOOPS } from './city-loops';
 import { CITY_SOUNDS } from './city-sounds';
 import { FEEL_SOUNDS } from './feel-sounds';
@@ -369,6 +371,7 @@ export const SOUNDS = {
     for (let i = 0; i < 14; i++) bell(s, 0.85 + i * 0.13, [81, 86, 90, 93, 98][(i * 3) % 5]!, 0.2 * (1 - i / 18), 0.35);
   }, 0.5),
   ...CITY_SOUNDS,
+  ...CAR_SOUNDS,
   ...LIFE_SOUNDS,
   ...FEEL_SOUNDS,
   ...TOWN_SOUNDS,
@@ -452,6 +455,7 @@ export const LOOPS = {
   sirene_a: { rate: 22050, channels: 1, draw: () => siren(435, 580) },
   sirene_b: { rate: 22050, channels: 1, draw: () => siren(425, 566) },
   ...CITY_LOOPS,
+  ...CAR_LOOPS,
   ...LIFE_LOOPS,
   ...TOWN_LOOPS,
   ...PHONE_LOOPS,

@@ -22,7 +22,7 @@ import { currentDistrict } from './map';
 import { EVENT_ICONS, alarmDrive, businessIn, canTake, crew, eventOf, isBeginner, keyOf, leash, leftBehind, nearby, siteName, strolling } from './places';
 import { store, useMission } from './store';
 import { closedNote } from './text-v4';
-import { ACTION_GAINS, MISSION_NAMES, clock, dec, int, foesText, itemData, pct, squadText, unlockHint } from './text';
+import { ACTION_GAINS, MISSION_NAMES, clock, dec, int, foesText, itemData, kmh, pct, squadText, unlockHint } from './text';
 
 // --- Bandeau --------------------------------------------------------------------------
 
@@ -318,7 +318,7 @@ export function Dashboard({ bare = false }: { bare?: boolean }) {
     const r = ride();
     if (!r) return '';
     const { vehicle: v } = r;
-    return [v.id, Math.ceil(v.hp), v.burnLeft === null ? '' : Math.ceil(v.burnLeft), v.seats.join(), r.driver?.id, v.wanted, v.disguised, v.stolen, Math.round(Math.abs(v.speed) * 3.6), v.goal !== null, store.rev].join('|');
+    return [v.id, Math.ceil(v.hp), v.burnLeft === null ? '' : Math.ceil(v.burnLeft), v.seats.join(), r.driver?.id, v.wanted, v.disguised, v.stolen, kmh(v), v.goal !== null, store.rev].join('|');
   });
   const r = ride();
   if (!r) return null;
@@ -339,7 +339,7 @@ export function Dashboard({ bare = false }: { bare?: boolean }) {
           return <li key={i} class={u ? 'pris' : ''} title={u ? `${u.name}${i ? '' : ', au volant'}` : i ? 'Place libre' : 'Volant libre'}>{i === 0 && <Icon id="volant" />}{u && team(m).indexOf(u) + 1}</li>;
         })}
       </ol>}
-      <b class="chiffre vitesse">{Math.round(Math.abs(v.speed) * 3.6)}<small>km/h</small></b>
+      <b class="chiffre vitesse">{kmh(v)}<small>km/h</small></b>
       {v.burnLeft !== null && <Button kind="plein" icon="descendre" shortcut={bare ? keyLabel('agir') : ORDERS.find((o) => o.id === 'monter')!.key} onClick={() => send(men, { type: 'descendre' })}>Descendre</Button>}
     </div>
   );

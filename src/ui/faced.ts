@@ -1,6 +1,7 @@
 /** Les gens que le joueur doit voir en face de lui : habitant surpris, tenu en joue ou endormi. Rien ne s'écrit sur eux. */
 import { distance } from '../core/query';
-import type { GameState, Unit, Vec2 } from '../core/types';
+import type { GameState, Unit, Vec2, Vehicle } from '../core/types';
+import { ASSETS } from '../data';
 import { hero } from './direct';
 import { store } from './store';
 
@@ -41,6 +42,17 @@ export function areaOf(s: GameState, u: Unit, alpha: number): Area {
     l: Math.min(area.l, head.x - HALF * metre), r: Math.max(area.r, head.x + HALF * metre),
     t: Math.min(area.t, head.y - metre), b: Math.max(area.b, head.y + 0.2 * metre),
   };
+}
+/** Place d'une voiture à l'écran, du sol au toit. */
+export function carArea(v: Vehicle, alpha: number): Area {
+  const { renderer } = store.api, [w, h, l] = ASSETS[v.model].size, sin = Math.sin(v.heading), cos = Math.cos(v.heading);
+  const x = v.prevPos.x + (v.pos.x - v.prevPos.x) * alpha, z = v.prevPos.z + (v.pos.z - v.prevPos.z) * alpha;
+  const area = { l: Infinity, t: Infinity, r: -Infinity, b: -Infinity };
+  for (const a of [-l / 2, l / 2]) for (const b of [-w / 2, w / 2]) for (const y of [0, h]) {
+    const p = renderer.project({ x: x + sin * a + cos * b, z: z + cos * a - sin * b }, y);
+    area.l = Math.min(area.l, p.x); area.r = Math.max(area.r, p.x); area.t = Math.min(area.t, p.y); area.b = Math.max(area.b, p.y);
+  }
+  return area;
 }
 /** Pixels carrés communs. */
 export const common = (a: Area, b: Area): number =>

@@ -98,6 +98,53 @@ Partie neuve jouée environ 2 minutes 30 dans Chrome par un script qui tient de 
 
 **Ajouté par script, pas gagné en jouant** : 9 000 $ d'argent propre et le déblocage `immobilier`, juste avant l'achat ; pendant toute la partie, la vie de l'équipe remise au maximum, ses munitions rechargées et la recherche de police tenue à zéro.
 
+## Après la vague 1 : nouvelle conduite et rues libres
+27 décembre 2026, 15 h 40, rien de commité (base `4be2bff`), même script, 2 passes, mêmes conditions. Charge du Mac au début : 3,7, contre 2,04 au départ. Aucune erreur, échelle d'image restée à 1.
+
+| Mesure | Planque | Rue de Banlieue | Centre | Combat avec police | Trajet en voiture |
+|---|---:|---:|---:|---:|---:|
+| Images par seconde | 60 | 60 | 60 | 60 | 60 |
+| Pire image (ms), avant puis après | 16,7 / 16,7 | 208 / **16,7** | 133 / **16,7** | 100 / **16,7** | 16,7 / 16,7 |
+| Calcul par image, 99e (ms), avant puis après | 3,4 / 3,3 | 9,5 / 4,2 | 10,5 / 5,2 | 10,9 / 4,7 | 5,5 / 5,3 |
+| Appels de dessin, maximum | 39 | 46 | 80 | 52 | 74,5 |
+| Triangles, maximum | 225 989 | 369 370 | 559 566 | 488 244 | 765 227 |
+| Pas de simulation, moyenne (ms), avant puis après | 0,3 / 0,3 | 0,68 / 0,77 | 0,89 / 1,04 | 0,91 / 0,91 | 1,33 / 1,33 |
+| Pas, pire (ms), avant puis après | 1,75 / 0,95 | 6 / 2 | 2,05 / **8,5** | 6,85 / 2,6 | 14,05 / 13,35 |
+
+- La saccade au premier geste ne se produit plus : aucune image au-dessus de 33 ms dans les cinq scènes.
+- Chargement : 2,56 s et 11,61 Mo (2,43 s et 11,51 Mo au départ). Textures : 215,8 Mo au lieu de 261,8.
+- Moins bien : le pas moyen monte de 13 % dans la rue et de 17 % au Centre. Au Centre, le pire pas varie beaucoup d'une passe à l'autre (5,2 et 11,8 ms).
+
+### Conduite, `node tools/drive-bench/traversee.mjs --style …`, 50 trajets, berline
+| Style | Chocs contre un mur par 500 m | Contre une voiture | Vitesse moyenne | Arrivés |
+|---|---:|---:|---:|---:|
+| Souple | 0,47 | 1,19 | 34 km/h | 50 |
+| Nerveux | **0,22** | 1,12 | 33 km/h | 50 |
+| Arcade | 0,56 | 1,47 | 30 km/h | 48 |
+
+### Semer la police, `node tools/chase-bench.mjs fuite`
+Part de fuites réussies, avant puis après, en %. En voiture : 240 essais par case. À pied : 200 essais avant, 111 après. Marge de 3 à 5 points.
+
+| Départ | Voiture, niveau 2 | Voiture, niveau 3 | À pied, niveau 2 | À pied, niveau 3 |
+|---|---:|---:|---:|---:|
+| Police déjà derrière | 13 / 22 | 43 / 39 | 23 / 19 | 58 / 59 |
+| Départ tôt | 62 / 66 | 65 / 56 | 68 / 71 | 74 / 69 |
+
+Niveau 1, mesuré juste avant le dernier réglage : 84 / 81 et 85 / 90 en voiture, 95 / 100 et 98 / 98 à pied (60 essais). Passants renversés au volant (`passants`) : 0,37 par km avant, 0,22 après.
+
+### Prendre une rue, `node docs/grande-carte/outils/prises.mjs`, 400 essais, marge de 5 points
+| Rue | Avant | Après |
+|---|---:|---:|
+| Acacias | 40 | 40 |
+| Moulin | 88 | 85 (77 avant de rapprocher un banc) |
+| Gare | 39 | 35 |
+| Quai des Brumes | 82 | 84 |
+| Docks | 67 | 60 |
+| Conteneurs | 54 | 57 |
+| Boulevard Lumière | 37 | 35 (28 avant de rapprocher deux bancs) |
+| Place du Marché | 70 | 72 |
+| Casino | 46 | 45 |
+
 ## Résultat brut du départ
 Lu par `--comparer`. Ne pas modifier.
 ```json

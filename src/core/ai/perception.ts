@@ -7,8 +7,10 @@ import {
   LOOK_TICKS, type AiUnit, type Brain, alliesOf, attacked, bark, contested, find, hold, inTown, knownThreats, num, reaction, remember, sees,
   setPoint, setTask, tooFar,
 } from './common';
-import { arrest, betrayed, isArresting, noticeMult, shotAt, standsDown, surrendered, wantedMult } from './arrest';
+import { arrest, betrayed, isArresting, noticeMult, standsDown, surrendered, wantedMult } from './arrest';
 import { busyElsewhere, isFeudEnemy, provokeCamp } from './feud';
+import { drivesThrough, guestPasses } from './passing';
+import { paceOf, sightOf } from './pursuit';
 import { spares, warn } from './warn';
 
 /** À partir de ce niveau, la police tire sans sommation. */
@@ -85,13 +87,14 @@ function endSummons(b: Brain): void {
 
 /**
  * Ville : tant que personne ne se bat dans sa rue, un guetteur tient à l'œil qui passe, sans tirer.
- * Entrer dans la zone à prendre, voler l'épicerie de sa rue ou l'attaquer rompt la trêve.
+ * Entrer à pied dans la zone à prendre, voler l'épicerie de sa rue ou l'attaquer rompt la trêve.
  */
 function tolerates(b: Brain, u: AiUnit, o: Unit): boolean {
   if (!inTown(b) || u.faction !== 'gang' || u.ai.mode === 'combat') return false;
   if (isFeudEnemy(b, u, o)) return false;
   // Sorti du quartier : l'affaire est close, sauf s'il tire de là-bas.
   if (tooFar(b, u, o.pos) && !attacked(b, u)) return true;
+  if (drivesThrough(b, u, o)) return true;
   if (u.ai.memo.hostile === true) return false;
   if (alliesOf(b, u).some((a) => a.ai.mode === 'combat')) return false;
   if (o.faction !== 'equipe') return true;
@@ -102,23 +105,12 @@ function tolerates(b: Brain, u: AiUnit, o: Unit): boolean {
   if (b.ctx.map.sites.some((site) => inRect(o.pos, site.interior))) return false;
   return !inRect(o.pos, b.ctx.map.streets[u.ai.streetId].captureZone);
 }
-/**
- * Téléphone. Un appelé en voiture qui ne fait que traverser : rien ne le distingue d'un passant, même arrêté dans un bouchon. Descendu, s'il
- * vient de tirer, ou garé depuis `STOPPED` secondes, il redevient une cible comme une autre. `phone/trips.ts` note dans `arretA` quand sa voiture a avancé.
- */
-const STOPPED = 6;
-function passesBy(b: Brain, o: Unit): boolean {
-  if (o.memo.venue === undefined || o.vehicleId === null || b.now - shotAt(o) < AI.police.loseTrackAfter) return false;
-  const trip = b.ctx.state.phone.trips.find((t) => t.unitIds.includes(o.id));
-  if (!trip) return false;
-  const driver = vehicleById(b.ctx.state, o.vehicleId)?.seats[0];
-  return (trip.stage === 'route' && driver != null && trip.unitIds.includes(driver)) || b.now - Number(trip.memo.arretA) < STOPPED;
-}
 /** Ville : ce que cette unité ne regarde même pas. */
 function ignores(b: Brain, u: AiUnit, o: Unit, d: number): boolean {
   if (!inTown(b)) return false;
   if (isFeudEnemy(b, u, o)) return false;
-  if (u.faction === 'gang' && passesBy(b, o)) return true;
+  // Celui qui se bat contre un autre ne se retourne pas sur une voiture qui passe.
+  if (u.faction === 'gang' && (guestPasses(b, o) || (u.ai.mode === 'combat' && drivesThrough(b, u, o)))) return true;
   if (standsDown(b, u)) return true;
   if (o.faction === 'equipe') {
     if (busyElsewhere(b, u, d)) return true;
@@ -162,10 +154,9 @@ export function look(b: Brain, u: AiUnit): void {
   const alert = ai.mode === 'combat' || isArresting(u);
   // La police d'une sortie du personnage ne s'en prend qu'à qui elle recherche.
   const wanted = u.faction === 'police' ? wantedMult(b, u) : 1;
-  // En voiture, on regarde partout et plus loin.
+  // En voiture, on regarde partout et plus loin, d'autant plus que la cible va vite.
   const riding = u.vehicleId !== null;
-  const sight = (riding ? POLICE.pursuit.sightRange : alert ? COMBAT.vision.range : AI.sightRange) * b.sight;
-  const far = Math.max(sight, COMBAT.vision.range * b.sight);
+  const usual = alert ? COMBAT.vision.range : AI.sightRange;
   const halfAngle = (AI.sightAngleDeg * Math.PI) / 360;
   const dt = LOOK_TICKS * TICK_DT;
   let best: Unit | null = null;
@@ -175,6 +166,7 @@ export function look(b: Brain, u: AiUnit): void {
   for (const o of b.active) {
     if (!areHostile(u, o) || o.ai?.role === 'secours') continue;
     const d = distance(u.pos, o.pos);
+    const sight = (riding ? sightOf(paceOf(b.ctx.state, o)) : usual) * b.sight, far = Math.max(sight, COMBAT.vision.range * b.sight);
     if (d > far) continue;
     // Un homme qui court se remarque de loin.
     const running = o.action === 'course';

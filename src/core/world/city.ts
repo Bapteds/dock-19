@@ -1,7 +1,7 @@
 /**
  * La ville entière, 240 × 190 cases : la Banlieue de la V1 au coin (0, 0), puis le Centre-ville et le Port.
  * Propriétaire : dev-monde. Bâtiments et mobilier : `src/data/ville/`, lus par `town.ts` ; quartiers et rues : `plan.ts` ;
- * voies et dalles : `roads.ts` ; postes : `streets.ts`.
+ * voies, coins et trottoirs : `roads.ts` ; postes : `streets.ts`.
  */
 import { ASSETS } from '../../data';
 import {
@@ -13,8 +13,8 @@ import { buildCivics } from './civicplan';
 import { buildEstate } from './estate';
 import { garageSlotsOf } from './garages';
 import { BANLIEUE, V1_STREETS } from './map';
-import { CITY_SIZE, DISTRICT_PLAN, SHOP_DOORS, STREET_PLAN, WATER, type NewStreetId } from './plan';
-import { buildRoads, layRoads } from './roads';
+import { CITY_SIZE, DISTRICT_PLAN, ROADS, SHOP_DOORS, STREET_PLAN, WATER, type NewStreetId } from './plan';
+import { buildRoads, layRoads, WALKS } from './roads';
 import { newStreet } from './streets';
 import { BUILDINGS, OBJECTS, buildingOf, planOf, rectOf } from './town';
 import { buildEntrances, buildWays } from './ways';
@@ -24,7 +24,7 @@ const NEW_STREETS = Object.keys(STREET_PLAN) as NewStreetId[];
 
 const cells = new Array<CellKind>(W * D).fill('libre');
 const ground = new Array<GroundKind>(W * D).fill('cour');
-const tiles: MapObject[] = [...BANLIEUE.tiles];
+const tiles: MapObject[] = [];
 
 function fill<T>(grid: T[], r: CellRect, value: T): void {
   for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) grid[z * W + x] = value;
@@ -32,10 +32,7 @@ function fill<T>(grid: T[], r: CellRect, value: T): void {
 
 // --- Sols -------------------------------------------------------------------------
 
-for (let z = 0; z < BANLIEUE.depth; z++) {
-  for (let x = 0; x < BANLIEUE.width; x++) ground[z * W + x] = BANLIEUE.ground[z * BANLIEUE.width + x];
-}
-fill(ground, { cx: 0, cz: 108, w: W, d: 64 }, 'quai');
+fill(ground, { cx: 0, cz: 112, w: W, d: 61 }, 'quai');
 fill(ground, STREET_PLAN.place_marche.band, 'place');
 for (const r of WATER) {
   fill(ground, r, 'eau');
@@ -44,16 +41,19 @@ for (const r of WATER) {
 function tile(asset: AssetId, cx: number, cz: number, rot: QuarterTurn): void {
   const rect = rectOf(asset, cx, cz, rot);
   tiles.push({ id: `dalle_${tiles.length}`, asset, rect, rot });
-  fill(ground, rect, asset === 'dalle_place' ? 'place' : asset === 'dalle_quai' || asset === 'quai' ? 'quai'
-    : asset.startsWith('trottoir') ? 'trottoir' : 'route');
+  fill(ground, rect, asset === 'dalle_place' ? 'place' : 'quai');
 }
-layRoads(tile);
 /** Pavage par carrés de 4 m, calé sur le bord sud ou est du rectangle ; le reste montre le sol nu. */
 function pave(asset: AssetId, r: CellRect): void {
   for (let z = r.cz + r.d - 4; z >= r.cz; z -= 4) for (let x = r.cx; x + 4 <= r.cx + r.w; x += 4) tile(asset, x, z, 0);
 }
 pave('dalle_place', STREET_PLAN.place_marche.band);
-for (const cz of [108, 140]) for (const [cx, w] of [[0, 40], [54, 40], [112, 64], [190, 50]]) pave('dalle_quai', { cx, cz, w, d: 18 });
+for (const [cz, d] of [[112, 14], [140, 18]]) for (const [cx, w] of [[0, 40], [54, 40], [112, 64], [190, 50]]) pave('dalle_quai', { cx, cz, w, d });
+layRoads((r, kind) => fill(ground, r, kind), (cx, cz) => ground[cz * W + cx]);
+// Bord de l'eau, d'une traite. Chaussées et trottoirs n'ont pas de dalles : le rendu les trace d'après `ROAD_SHAPES`.
+for (let x = 0; x < W; x += 4) tile('quai', x, 170, 0);
+// Passages piétons : la carte de l'interface les lit ici, à leur vraie taille.
+for (const rect of WALKS) tiles.push({ id: `dalle_${tiles.length}`, asset: 'route_passage', rect: { ...rect }, rot: rect.w > rect.d ? 1 : 0 });
 
 // --- Bâtiments ----------------------------------------------------------------------
 
@@ -155,7 +155,7 @@ function buildWalkSpots(): WalkSpot[] {
   // Leur numéro est leur rang : en ajouter à la fin.
   [
     [142, 79, 1.5], [154, 72, -1.5], [140, 84, 0], [156, 81, 2.4], [126, 30, 0], [170, 15, 1.2], [118, 62, 3], [207, 62, 3.1], [220, 51, 0],
-    [95, 60, 1.5], [111, 40, -1.5], [22, 138, 3], [165, 138, 3], [122, 169, 0], [212, 169, 0], [36, 169, 0.4], [234, 91, 0],
+    [95, 60, 1.5], [111, 40, -1.5], [22, 138, 3], [165, 138, 3], [122, 170, 0], [212, 170, 0], [36, 170, 0.4], [234, 91, 0],
   ].forEach(([x, z, h], n) => add(`groupe:${n}`, 'groupe', { x: x + 0.5, z: z + 0.5 }, h));
   return spots;
 }
@@ -163,7 +163,8 @@ function buildWalkSpots(): WalkSpot[] {
 const relays: RelayDef[] = NEW_STREETS.map((id) => {
   const { rect: r } = buildingOf(`relais_${id}`), { home } = STREET_PLAN[id], from = Math.min(home.cz, r.cz + r.d);
   // Au bord de la chaussée, nez vers l'ouest : c'est la file du côté du relais.
-  const vehicleSpawn: Pose = { pos: { x: home.cx + home.w / 2, z: home.cz + 4 }, heading: -Math.PI / 2 };
+  const lane = ROADS.find((road) => road.axis === 'x' && road.band.cz === home.cz && road.band.cx <= home.cx && road.band.cx + road.band.w > home.cx)!.lanes[0];
+  const vehicleSpawn: Pose = { pos: { x: home.cx + home.w / 2, z: home.cz + lane.at }, heading: -Math.PI / 2 };
   return {
     streetId: id, buildingId: `relais_${id}`, entrance: { cx: r.cx + 1, cz: r.cz + r.d, w: 6, d: 3 },
     // De la porte au bout de la chaussée, même si le relais recule.

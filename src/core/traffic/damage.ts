@@ -6,10 +6,14 @@ import { cellCenter, clamp, distance, isActive, toCell } from '../query';
 import type { EntityId, Faction, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { isWalkable, removeProps } from '../world';
 import { emptyVehicle, freeUnder } from './boarding';
-import { BARRIER, driverOf, gaveUp, isBought, isParked, shapeOf, specOf, spillTrunk, toLocal, unitIn, vm } from './common';
+import { BARRIER, driverOf, gaveUp, hasCrew, isBought, isParked, shapeOf, spillTrunk, toLocal, unitIn, velocityOf, vm } from './common';
 import { startle } from './flow';
 
-const D = TRAFFIC.damage, R = TRAFFIC.runOver;
+const D = TRAFFIC.damage, R = TRAFFIC.runOver, K = TRAFFIC.car;
+/** Un choc aussi fort pour toutes les voitures, quelle que soit leur vitesse maximale. */
+const forceOf = (speed: number): number => clamp(speed / K.crashFull, 0, 1);
+/** Au-delà de cette allure, en m/s, on s'écarte plus vite : la voiture arrive plus tôt. */
+const FAST = 15;
 /** Allure de celui qui s'écarte d'une voiture au pas, en m/s. */
 const NUDGE = 3;
 
@@ -25,16 +29,22 @@ export function damageVehicle(ctx: SimContext, v: Vehicle, amount: number, attac
   if (attackerId !== null) { v.memo.tireur = attackerId; startle(ctx, v); }
 }
 
-/** Choc à `speed` m/s contre un décor (`otherId` null) ou un véhicule. */
-export function crash(ctx: SimContext, v: Vehicle, speed: number, otherId: EntityId | null): void {
-  ctx.emit({ type: 'vehicle_crashed', vehicleId: v.id, pos: { ...v.pos }, force: clamp(speed / specOf(v).maxSpeed, 0, 1) });
-  const other = otherId === null ? null : ctx.state.traffic.vehicles.find((o) => o.id === otherId) ?? null;
+export function honk(ctx: SimContext, v: Vehicle): void {
+  v.hornUntil = ctx.state.time.now + TRAFFIC.horn.time;
+  ctx.emit({ type: 'horn', vehicleId: v.id, pos: { ...v.pos } });
+}
+
+/** Choc à `speed` m/s contre un décor (`other` null) ou un véhicule. `lost`, `given` : vitesse que chacun perd ou reçoit. La plus légère souffre le plus. */
+export function crash(ctx: SimContext, v: Vehicle, speed: number, lost: number, other: Vehicle | null, given: number): void {
+  ctx.emit({ type: 'vehicle_crashed', vehicleId: v.id, pos: { ...v.pos }, force: forceOf(speed) });
   const driver = driverOf(ctx, v);
-  if (other) startle(ctx, other);
-  const damage = (speed - D.crashMinSpeed) * D.crashPerSpeed;
-  if (damage <= 0) return;
-  for (const [car, by] of [[v, null], [other, driver?.id ?? null]] as const) {
-    if (!car) continue;
+  if (other && speed >= K.scareFrom) startle(ctx, other);
+  else if (other?.lane && !hasCrew(other)) {
+    honk(ctx, other);
+  }
+  for (const [car, by, share] of [[v, null, other ? lost * K.crashShare : speed], [other, driver?.id ?? null, given * K.crashShare]] as const) {
+    const damage = (Math.min(speed, share) - D.crashMinSpeed) * D.crashPerSpeed;
+    if (!car || damage <= 0) continue;
     damageVehicle(ctx, car, damage, by);
     for (const id of car.seats) {
       const u = unitIn(ctx.state.mission, id);
@@ -72,7 +82,7 @@ export function explode(ctx: SimContext, v: Vehicle): void {
   v.mode = 'epave';
   v.burnLeft = null;
   v.hp = 0;
-  v.speed = 0;
+  v.speed = v.slip = v.spin = v.hold = 0;
   v.lane = null;
   v.route = [];
   v.goal = null;
@@ -106,7 +116,7 @@ export function smash(ctx: SimContext, v: Vehicle): void {
   }));
   if (!hit.length) return;
   removeProps(m, (p) => hit.includes(p));
-  ctx.emit({ type: 'vehicle_crashed', vehicleId: v.id, pos: { ...v.pos }, force: clamp(Math.abs(v.speed) / specOf(v).maxSpeed, 0, 1) });
+  ctx.emit({ type: 'vehicle_crashed', vehicleId: v.id, pos: { ...v.pos }, force: forceOf(Math.abs(v.speed)) });
   damageVehicle(ctx, v, Math.abs(v.speed) * D.barrierPerSpeed, null);
   v.speed *= D.barrierSlow;
 }
@@ -142,12 +152,13 @@ function wheelSide(ctx: SimContext, v: Vehicle): Faction | null {
 /** Devant les roues d'une voiture qui roule : renversé, ou il saute de côté. */
 export function runOver(ctx: SimContext, v: Vehicle): void {
   const m = ctx.state.mission;
-  const speed = Math.abs(v.speed);
+  // En glissade, c'est le flanc qui arrive.
+  const vel = velocityOf(v), speed = Math.hypot(vel.x, vel.z);
   if (!m || speed < R.minSpeed) return;
-  const { w, l } = shapeOf(v.model), dir = Math.sign(v.speed), driver = driverOf(ctx, v);
+  const { w, l } = shapeOf(v.model), dir = v.speed < 0 ? -1 : 1, driver = driverOf(ctx, v), quick = Math.max(1, speed / FAST);
   const inFront = (p: Vec2) => {
     const q = toLocal(v, p);
-    return q.along * dir > 0 && Math.abs(q.along) < l / 2 + 0.4 && Math.abs(q.side) < w / 2 + 0.25;
+    return (p.x - v.pos.x) * vel.x + (p.z - v.pos.z) * vel.z > 0 && Math.abs(q.along) < l / 2 + 0.4 && Math.abs(q.side) < w / 2 + 0.25;
   };
   for (const walker of [...walkersNear(ctx, v.pos, l / 2 + 1)]) {
     if (inFront(walker.pos) && !dodges(ctx, walker.id, v)) promote(ctx, walker.id, 'touche');
@@ -159,7 +170,7 @@ export function runOver(ctx: SimContext, v: Vehicle): void {
     const fresh = u.memo.roueDe !== v.id || ctx.state.time.now - Number(u.memo.roueA) > 2;
     // Les siens s'écartent toujours, et on épargne le personnage qui se rend, comme ceux que le joueur attend.
     if (friend || (u.faction === 'civil' && fresh && dodges(ctx, u.id, v))) {
-      shove(ctx, u, Math.cos(v.heading) * side * 0.5, -Math.sin(v.heading) * side * 0.5);
+      shove(ctx, u, Math.cos(v.heading) * side * 0.5 * quick, -Math.sin(v.heading) * side * 0.5 * quick);
       continue;
     }
     u.memo.roueDe = v.id;

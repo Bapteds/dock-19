@@ -44,8 +44,10 @@ class Ringer {
     if (this.id === null) { bus.level.jump(level); bus.cutoff.jump(cutoff); } else { bus.level.to(level, 0.15); bus.cutoff.to(cutoff, 0.1); }
     if (id === this.id) return;
     this.stop();
+    const buffer = this.engine.loopBuffer(id);
+    if (!buffer) return;
     const source = ctx.createBufferSource(), gain = ctx.createGain();
-    source.buffer = this.engine.loopBuffer(id);
+    source.buffer = buffer;
     source.loop = !once;
     source.connect(gain).connect(bus.input);
     source.onended = () => { gain.disconnect(); if (this.now?.source === source) { this.now = null; this.id = null; } };

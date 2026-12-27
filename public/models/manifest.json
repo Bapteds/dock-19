@@ -197,6 +197,40 @@
       ],
       "animations": []
     },
+    "arbre_avenue": {
+      "file": "ville/arbre_avenue.glb",
+      "category": "accessoire",
+      "tris": 208,
+      "bytes": 9992,
+      "min": [
+        -1.297,
+        0,
+        -1.184
+      ],
+      "max": [
+        1.246,
+        6.845,
+        1.262
+      ],
+      "animations": []
+    },
+    "arbre_jardin": {
+      "file": "ville/arbre_jardin.glb",
+      "category": "accessoire",
+      "tris": 140,
+      "bytes": 7872,
+      "min": [
+        -1.585,
+        -0.022,
+        -1.556
+      ],
+      "max": [
+        1.39,
+        4.093,
+        1.403
+      ],
+      "animations": []
+    },
     "arme_batte": {
       "file": "objets/arme_batte.glb",
       "category": "arme",
@@ -1333,6 +1367,23 @@
         1.45,
         1.15,
         0.4
+      ],
+      "animations": []
+    },
+    "cone": {
+      "file": "objets/cone.glb",
+      "category": "accessoire",
+      "tris": 182,
+      "bytes": 6352,
+      "min": [
+        -0.2,
+        0,
+        -0.2
+      ],
+      "max": [
+        0.2,
+        0.7,
+        0.2
       ],
       "animations": []
     },
@@ -2509,6 +2560,23 @@
       ],
       "animations": []
     },
+    "massif": {
+      "file": "ville/massif.glb",
+      "category": "accessoire",
+      "tris": 168,
+      "bytes": 8228,
+      "min": [
+        -0.907,
+        0,
+        -0.447
+      ],
+      "max": [
+        0.902,
+        0.536,
+        0.403
+      ],
+      "animations": []
+    },
     "meuble_tv_a": {
       "file": "interieurs/meuble_tv_a.glb",
       "category": "accessoire",
@@ -2625,6 +2693,23 @@
         0.888,
         1.07,
         0.906
+      ],
+      "animations": []
+    },
+    "panneau": {
+      "file": "objets/panneau.glb",
+      "category": "accessoire",
+      "tris": 176,
+      "bytes": 5448,
+      "min": [
+        -0.3,
+        0,
+        -0.15
+      ],
+      "max": [
+        0.3,
+        1.8,
+        0.15
       ],
       "animations": []
     },
@@ -2931,6 +3016,23 @@
         1.4,
         2.2,
         0.9
+      ],
+      "animations": []
+    },
+    "poubelle": {
+      "file": "objets/poubelle.glb",
+      "category": "accessoire",
+      "tris": 346,
+      "bytes": 9636,
+      "min": [
+        -0.274,
+        0,
+        -0.274
+      ],
+      "max": [
+        0.274,
+        1,
+        0.274
       ],
       "animations": []
     },

@@ -3,14 +3,15 @@
  * Une touche tenue vient toujours d'un appui réel : perte de la fenêtre, Cmd ou Alt vident tout, un menu ou la pause la
  * mettent au repos. Les touches des ordres (`input.ts`) ne passent jamais par ici.
  */
-import type { Frame, ViewState } from '../app/api';
-import { intentChanged, moveOf } from '../app/control';
-import { LATER, type KeyAction } from '../app/keys';
-import { isActive } from '../core/query';
+import { driveSettings, type Frame, type ViewState } from '../app/api';
+import { NO_DRIVE, driveChanged, driveOf, intentChanged, moveOf, withLane } from '../app/control';
+import type { KeyAction } from '../app/keys';
+import { isActive, vehicleById } from '../core/query';
 import { idleIntent, isDirect, mainOffer, playerAim, playerUnit } from '../core/player';
 import { checkCommand } from '../core/sim';
 import type { Command, DriveInput, EntityId, GameState, MissionState, PlayerIntent, RejectReason, SquadOrderId, Unit, Vec2, WeaponSlot } from '../core/types';
 import { goHome } from './city';
+import { changeDriving } from './driving';
 import { actionFor } from './keyboard';
 import { offers, type Offer } from './offers';
 import { openBag } from './bag';
@@ -87,7 +88,6 @@ function attempt(state: GameState, command: Command, say: Say = {}): boolean {
   return reason === null;
 }
 
-const IDLE: DriveInput = { throttle: 0, steer: 0, brake: false };
 const LEFT = 'Mouse0', RIGHT = 'Mouse2';
 /** Millisecondes laissées à un ordre pour commencer, avant de rendre les touches tenues. */
 const ORDER_DELAY = 300;
@@ -101,6 +101,8 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
   const since = new Map<string, number>(), late = new Set<string>();
   let sent: PlayerIntent | null = null;
   let wheel: { id: EntityId; input: DriveInput } | null = null;
+  /** Façon « Direction » : elle recule. */
+  let backing = false;
   let missionId = -1, vehicleId: EntityId | null = null;
   let control: ViewState['control'] = 'ordres';
   let order: { seen: boolean; at: number } | null = null;
@@ -133,14 +135,24 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
   /** Le joueur conduit, quelle que soit sa place à bord. */
   function steer(state: GameState, unit: Unit): void {
     const id = unit.vehicleId;
-    if (wheel && wheel.id !== id) { turn(state, wheel.id, IDLE); wheel = null; }
-    if (id === null) return;
-    turn(state, id, !live() || !isActive(unit) ? IDLE
-      : { throttle: axis('haut', 'bas'), steer: axis('gauche', 'droite'), brake: held('courir') });
+    if (wheel && wheel.id !== id) { turn(state, wheel.id, NO_DRIVE); wheel = null; }
+    const car = vehicleById(state, id);
+    if (id === null || !car || !live() || !isActive(unit)) {
+      backing = false;
+      if (id !== null) turn(state, id, NO_DRIVE);
+      return;
+    }
+    const keys = { right: axis('droite', 'gauche'), up: axis('haut', 'bas'), brake: held('courir') };
+    const next = driveOf(keys, driveSettings(settings).steering, car, renderer.cameraYaw(), backing);
+    backing = next.backing;
+    turn(state, id, next.input);
+    // Tenue, elle klaxonne encore dès que le coup d'avant est fini.
+    const horn = { type: 'horn', vehicleId: id } as const;
+    if (held('klaxon') && !checkCommand(state, horn)) api.dispatch(horn);
   }
-  function turn(state: GameState, id: EntityId, input: DriveInput): void {
-    const old = wheel?.input ?? IDLE;
-    if (old.throttle === input.throttle && old.steer === input.steer && old.brake === input.brake) return;
+  function turn(state: GameState, id: EntityId, wanted: DriveInput): void {
+    const input = withLane(wanted, settings);
+    if (!driveChanged(wheel?.input ?? NO_DRIVE, input)) return;
     const command = { type: 'drive', vehicleId: id, input: { ...input } } as const;
     if (checkCommand(state, command)) return;
     api.dispatch(command);
@@ -214,7 +226,10 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
   function run(action: KeyAction, state: GameState, unit: Unit): void {
     if (action === 'camera_gauche') { renderer.rotateCamera(-1); return; }
     if (action === 'camera_droite') { renderer.rotateCamera(1); return; }
-    if (LATER.includes(action)) { store.toast(REASONS.pas_encore_disponible); return; }
+    if (action === 'camera_voiture' || action === 'diriger' || action === 'reglage_voiture') {
+      if (unit.vehicleId !== null) changeDriving(action);
+      return;
+    }
     if (!isActive(unit)) return;
     switch (action) {
       case 'agir': act(state, unit); break;
@@ -275,7 +290,7 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
     },
     /** Rend l'action, pour celles que les deux modes partagent. */
     keydown(e: KeyboardEvent): KeyAction | null {
-      const action = actionFor(e);
+      const action = actionFor(e, hero()?.vehicleId != null);
       if (action || e.code.startsWith('Arrow') || e.code === 'Tab' || e.code === 'Space') e.preventDefault();
       const state = api.getState(), unit = hero(state);
       if (action && !e.repeat && state && unit) run(action, state, unit);

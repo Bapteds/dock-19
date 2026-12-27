@@ -16,7 +16,8 @@ const CELL = 4, MERGE = 5, MAX_SCARES = 12;
 const CARRY = 0.8;
 /** Une arme portée sans menacer attire l'œil, pas plus. */
 const GLANCE = 0.06;
-const FAST_CAR = 6, CAR_REACH = 9, CAR_WIDTH = 2.2;
+/** Voiture lancée : on détale quand elle arrive dans `CAR_TIME` secondes, ou à moins de `CAR_REACH` mètres. */
+const FAST_CAR = 6, CAR_TIME = 0.9, CAR_REACH = 9, CAR_WIDTH = 2.2;
 
 interface Shock { pos: Vec2; radius: number; level: number; culpritId: EntityId | null }
 
@@ -156,10 +157,11 @@ export function dodgeCars(c: Crowd): void {
   for (const v of c.ctx.state.traffic.vehicles) {
     if ((v.mode !== 'conduit' && v.mode !== 'fuite') || Math.abs(v.speed) < FAST_CAR || v.lane) continue;
     const sin = Math.sin(v.heading) * Math.sign(v.speed), cos = Math.cos(v.heading) * Math.sign(v.speed);
+    const reach = Math.max(CAR_REACH, Math.abs(v.speed) * CAR_TIME);
     for (const w of c.crowd.walkers) {
       const dx = w.pos.x - v.pos.x, dz = w.pos.z - v.pos.z;
       const ahead = dx * sin + dz * cos;
-      if (ahead < 0 || ahead > CAR_REACH || Math.abs(dx * cos - dz * sin) > CAR_WIDTH) continue;
+      if (ahead < 0 || ahead > reach || Math.abs(dx * cos - dz * sin) > CAR_WIDTH) continue;
       if (w.fear < CROWD.fear.fleeAt) w.fear = CROWD.fear.fleeAt + 0.05;
       setDanger(w, v.pos);
     }

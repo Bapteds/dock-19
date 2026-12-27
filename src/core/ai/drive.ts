@@ -9,6 +9,7 @@ import { isWalkable } from '../world';
 import { shotAt, surrendered } from './arrest';
 import { thinkScene } from './scene';
 import { huntOf, huntSpot } from './hunt';
+import { loseOf, roadAhead } from './pursuit';
 import { type AiUnit, type Brain, act, bark, clearSighting, find, getPoint, inTown, knownThreats, num, setPoint, type Sighting } from './common';
 
 const { pursuit } = POLICE;
@@ -17,8 +18,11 @@ const { pursuit } = POLICE;
 const NEW_COURSE = 3;
 /** Le conducteur attend son équipage au plus ce temps. */
 const CREW_WAIT = 8;
-/** Une voiture qui marque un arrêt repart souvent : on n'en descend qu'après ce temps. */
-const HALT = 2;
+/**
+ * Une voiture qui marque un arrêt repart souvent : on n'en descend qu'après `HALT` secondes. Il faut qu'elle soit vraiment arrêtée, sous
+ * `STANDS` m/s, car son élan la fait rouler longtemps ; si elle se traîne, on descend quand même après `CREEPS` secondes.
+ */
+const HALT = 2, STANDS = 0.6, CREEPS = 6;
 /** L'unité d'intervention descend plus tôt : il lui faut la place de former sa ligne. */
 const RAID_EARLY = 1.6;
 const heavy = (u: AiUnit) => u.enemy === 'intervention' || u.enemy === 'intervention_bouclier';
@@ -77,7 +81,9 @@ export function thinkAboard(b: Brain, u: AiUnit): void {
   }
   const seen = quarry(b, u);
   const away = seen ? distance(car.pos, seen.pos) : 0;
-  if (seen && b.now - seen.at > (away > pursuit.loseDistance ? AI.thinkInterval : AI.police.loseTrackAfter)) {
+  const prey = seen && find(b, seen.unitId);
+  const preyCar = carOf(b, prey);
+  if (seen && b.now - seen.at > (away > loseOf(Math.abs(preyCar?.speed ?? 0)) ? AI.thinkInterval : AI.police.loseTrackAfter)) {
     // Semée.
     setPoint(u, 'piste', seen.pos);
     u.ai.memo.pisteA = b.now;
@@ -86,12 +92,10 @@ export function thinkAboard(b: Brain, u: AiUnit): void {
     if (u.ai.mode === 'combat') u.ai.mode = 'mefiant';
     return;
   }
-  const prey = seen && find(b, seen.unitId);
-  const preyCar = carOf(b, prey);
   // Arrêtée, ou seulement ralentie ?
   if (!preyCar || moving(preyCar)) u.ai.memo.arretA = null;
   else if (typeof u.ai.memo.arretA !== 'number') u.ai.memo.arretA = b.now;
-  const halted = !preyCar || (!moving(preyCar) && b.now - num(u, 'arretA') >= HALT);
+  const halted = !preyCar || (!moving(preyCar) && b.now - num(u, 'arretA') >= (Math.abs(preyCar.speed) < STANDS ? HALT : CREEPS));
   // La voiture ne peut pas aller plus près : on finit à pied.
   const reach = trip(b, u, car) === 'fini' ? pursuit.loseDistance : pursuit.dismountDistance * (heavy(u) ? RAID_EARLY : 1);
   if (seen && halted && away <= reach) {
@@ -132,7 +136,10 @@ function chase(b: Brain, u: AiUnit, car: Vehicle, seen: Sighting, prey: Vehicle 
     memo.percuteA = b.now + AI.patrolPause[0];
     memo.percute = b.ctx.rng.chance(pursuit.ramChance);
   }
-  // Percuter : couper la route devant elle. Sinon rester dans son sillage.
+  // On vise la route devant elle : la voiture de police garde son allure et prend les mêmes virages. `traffic` l'empêche de lui rentrer dedans.
+  const ahead = close && memo.percute === true ? null : roadAhead(b.ctx.map, prey);
+  if (ahead) { steer(b, u, ahead); return; }
+  // Percuter : couper la route devant elle. Hors des voies, rester dans son sillage.
   const lead = close && memo.percute === true ? prey.speed : -Math.min(prey.speed, pursuit.dismountDistance / 2);
   steer(b, u, { x: prey.pos.x + Math.sin(prey.heading) * lead, z: prey.pos.z + Math.cos(prey.heading) * lead });
 }

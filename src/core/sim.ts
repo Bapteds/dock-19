@@ -31,7 +31,7 @@ import {
 import { applyTrafficCommand, checkTrafficCommand, newTraffic, stepTraffic } from './traffic';
 import {
   applyHomeCommand, applyShakedown, applyWorldCommand, checkHomeCommand, checkOnSite, checkShakedown, checkWorldCommand, getMap,
-  initWorld, newHomes, stepWorld,
+  initWorld, newHomes, settlePlaces, stepWorld,
 } from './world';
 
 /** Au-delà, le temps est perdu plutôt que rattrapé (onglet en arrière-plan). */
@@ -142,6 +142,7 @@ export function checkCommand(state: GameState, command: Command): RejectReason |
     case 'start_delivery':
       return state.phase === 'mission' && state.mission?.sortie ? checkWorldCommand(state, command) : 'mauvaise_phase';
     case 'drive':
+    case 'horn':
       return state.phase === 'mission' && state.mission?.sortie ? checkTrafficCommand(state, command) : 'mauvaise_phase';
     case 'set_drive_style':
       return state.phase === 'bilan' ? 'mauvaise_phase' : checkTrafficCommand(state, command);
@@ -289,6 +290,7 @@ function applyCommand(ctx: SimContext, command: Command): void {
         if (!reason && command.type === 'start_mission') setPhase(ctx, 'mission');
         break;
       case 'drive':
+      case 'horn':
       case 'set_drive_style':
         reason = applyTrafficCommand(ctx, command);
         break;
@@ -470,6 +472,7 @@ export function createSim(state: GameState): Sim {
   let accumulator = 0;
   let lastEvents: GameEvent[] = [];
   retrace(state, map);
+  settlePlaces(createContext(state, 0));
 
   return {
     state,

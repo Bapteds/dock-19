@@ -6,6 +6,7 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Frame, GameApi, UiSound } from '../app/api';
+import type { DriveAction } from './driving';
 import { V4_OPEN } from '../core/query';
 import { v3Open } from './text';
 import type { Command, DistrictId, EntityId, GameState, MilestoneId, MissionKind, MissionState, StreetId } from '../core/types';
@@ -60,6 +61,8 @@ export interface LocalState {
   /** Bien ouvert dans le panneau. */
   propertyId: string | null;
   guide: GuideId | null;
+  /** Choix de conduite qui vient de changer, au volant. */
+  driveNote: { action: DriveAction; id: string } | null;
   /** V4. Partie du panneau Affaires, dossier ou contrat ouvert, et partie du panneau Jalons. */
   affair: AffairTab;
   caseId: EntityId | null;
@@ -77,7 +80,7 @@ export interface LocalState {
 const initialLocal = (): LocalState => ({
   screen: 'chargement', loading: 0, panel: null, prep: null, squad: [], manId: null, itemId: null,
   modals: [], toasts: [], announce: null, saveError: null, won: [], reroll: null,
-  mapOpen: false, mapTab: 'ville', propertyId: null, guide: null, district: 'banlieue', rooms: 'pieces',
+  mapOpen: false, mapTab: 'ville', propertyId: null, guide: null, driveNote: null, district: 'banlieue', rooms: 'pieces',
   affair: 'contrats', caseId: null, contractId: null, goals: 'jalons',
 });
 
@@ -85,7 +88,7 @@ const initialLocal = (): LocalState => ({
 const NOISE = new Set([
   'shot', 'dry_fire', 'melee', 'thrown', 'unit_hit', 'unit_suppressed', 'heat_changed', 'bark', 'order_given',
   'reload_started', 'reload_finished', 'fire_started', 'fire_ended', 'enemy_spotted',
-  'horn', 'skid', 'vehicle_hit', 'vehicle_crashed', 'noise_made', 'weapon_drawn', 'mind_changed', 'crowd_scared', 'walker_promoted', 'smoke_started', 'smoke_ended', 'driver_fled',
+  'horn', 'skid', 'vehicle_hit', 'vehicle_crashed', 'object_knocked', 'noise_made', 'weapon_drawn', 'mind_changed', 'crowd_scared', 'walker_promoted', 'smoke_started', 'smoke_ended', 'driver_fled',
   'trace_added', 'trace_removed', 'person_acts', 'rumor_spread', 'case_opened', 'case_step',
 ]);
 

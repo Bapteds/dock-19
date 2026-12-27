@@ -11,8 +11,13 @@ import { isClear, isPath, routeTo, type Crossing, type Edge } from './net';
 const TURN_RATE = 7, SIDE_SPEED = 1.3, LOOK = 0.75, BODY_GAP = 0.75, ELBOW = 0.65;
 /** Bloqué : demi-tour. */
 const GIVE_UP = 3;
-/** Feu : marge avant qu'il change. Sans feu : une voiture qui arrive, puis on se lance. */
-const LIGHT_MARGIN = 1, CAR_LOOK = 14, CAR_SLOW = 1.5, CAR_PATIENCE = 8;
+/** Feu : marge avant qu'il change. Sans feu : une voiture qui arrive dans `CAR_TIME` secondes ou à moins de `CAR_LOOK` mètres, puis on se lance. */
+const LIGHT_MARGIN = 1, CAR_TIME = 1.6, CAR_LOOK = 10, CAR_SLOW = 1.5, CAR_PATIENCE = 8;
+/**
+ * Voiture lancée hors des voies (le joueur, la police) : elle ne s'arrêtera pas forcément, même au rouge. On ne se lance pas devant elle si elle
+ * peut être là dans `WILD_TIME` secondes, à moins de `WILD_SIDE` mètres du passage.
+ */
+const WILD_SPEED = 5, WILD_TIME = 3, WILD_SIDE = 2.5;
 
 const endOf = (e: Edge, dir: number) => (dir > 0 ? e.pts.length - 1 : 0);
 const nodeAt = (e: Edge, dir: number) => (dir > 0 ? e.b : e.a);
@@ -128,13 +133,27 @@ export function waitAt(c: Crowd, w: Walker, node: number): void {
 
 /** Rouge pour les voitures, assez longtemps pour finir de traverser. */
 function mayCross(c: Crowd, w: Walker, e: Edge, { junction, axis, lanes }: Crossing): boolean {
+  if (wildCar(c, w.pos, c.net.nodes[e.a === num(w, 'n') ? e.b : e.a])) return false;
   if (junction) {
     const need = e.length / num(w, 'v') + LIGHT_MARGIN;
     return lightAt(junction, axis, c.now) === 'rouge' && lightAt(junction, axis, c.now + need) === 'rouge';
   }
   if (!lanes.length || c.now - num(w, 'feu') > CAR_PATIENCE && typeof w.memo.feu === 'number') return true;
   return !c.ctx.state.traffic.vehicles.some((v) => v.lane && v.speed > CAR_SLOW
-    && lanes.some((l) => l.lane === v.lane!.id && l.at - v.lane!.at < CAR_LOOK && l.at > v.lane!.at - 1));
+    && lanes.some((l) => l.lane === v.lane!.id && l.at - v.lane!.at < Math.max(CAR_LOOK, v.speed * CAR_TIME) && l.at > v.lane!.at - 1));
+}
+
+/** Une voiture lancée hors des voies va couper le passage `from`-`to`. */
+function wildCar(c: Crowd, from: Vec2, to: Vec2): boolean {
+  return c.ctx.state.traffic.vehicles.some((v) => {
+    const speed = Math.abs(v.speed);
+    if (v.lane || speed < WILD_SPEED || (v.mode !== 'conduit' && v.mode !== 'fuite')) return false;
+    const sin = Math.sin(v.heading) * Math.sign(v.speed), cos = Math.cos(v.heading) * Math.sign(v.speed);
+    const at = (p: Vec2) => { const dx = p.x - v.pos.x, dz = p.z - v.pos.z; return { ahead: dx * sin + dz * cos, side: dx * cos - dz * sin }; };
+    const a = at(from), b = at(to);
+    if (Math.max(a.ahead, b.ahead) < 0 || Math.min(a.ahead, b.ahead) > speed * WILD_TIME) return false;
+    return Math.min(a.side, b.side) < WILD_SIDE && Math.max(a.side, b.side) > -WILD_SIDE;
+  });
 }
 
 /** Arrivé au but : prend sa place, ou repart ailleurs si elle est prise. */

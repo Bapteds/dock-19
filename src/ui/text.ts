@@ -18,6 +18,8 @@ export const signed = (v: number, text = dec(Math.abs(v))): string => (v < 0 ? `
 export const pct = (v: number): string => `${Math.round(v * 100)}\u00a0%`;
 export const money = (v: number): string => `${int(v)}\u00a0$`;
 
+/** Vitesse au compteur : la glissade compte. */
+export const kmh = (v: { speed: number; slip?: number }): number => Math.round(Math.hypot(v.speed, v.slip ?? 0) * 3.6);
 export const many = (n: number, word: string): string => `${int(n)} ${word}${n >= 2 ? 's' : ''}`;
 export const of = (name: string): string => (/^[aeiouyéèêh]/i.test(name) ? `d'${name}` : `de ${name}`);
 

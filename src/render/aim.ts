@@ -9,7 +9,7 @@ import type { MapDef, Unit, Vec2, Vehicle } from '../core/types';
 import { stopsShot } from '../core/world';
 import { ASSETS, COMBAT, WEAPONS, type WeaponData } from '../data';
 import type { HeroPose } from './avatar';
-import { shown } from './characters';
+import { shown } from './motion';
 import { SHAPE, type Marks, type Rgb } from './marks';
 import { U } from './shared';
 

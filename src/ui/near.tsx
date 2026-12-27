@@ -6,13 +6,13 @@ import { bagRoom, bagSize, isDirect } from '../core/player';
 import { hasSupply } from '../core/player/bag';
 import { intentOf } from '../core/player/move';
 import { isPhoneOut } from '../core/phone';
-import { angleDelta, distance, headingTo, isActive } from '../core/query';
+import { angleDelta, distance, headingTo, isActive, vehicleById } from '../core/query';
 import { interiorOf, lineOfSight, needleAt } from '../core/world';
 import type { GameState, LockTest, Unit } from '../core/types';
 import { GOODS, NPC } from '../data';
 import { doing } from './combat';
 import { mustLeave } from './blame';
-import { areaOf, common, faced, placeOf, type Area } from './faced';
+import { areaOf, carArea, common, faced, placeOf, type Area } from './faced';
 import { hero, others, proposal } from './direct';
 import { placesText } from './bag';
 import { keyLabel } from './keyboard';
@@ -42,9 +42,11 @@ export function NearHero() {
       const w = el.offsetWidth, h = el.offsetHeight, wide = innerWidth - rem;
       // L'invite à menacer se pose au-dessus : ce qu'il lisait déjà ne bouge pas.
       const top = el.querySelector<HTMLElement>('.menace'), up = top ? top.offsetHeight + 0.3 * rem : 0;
+      // En voiture, il se pose au bord de la carrosserie, jamais dessus.
+      const ride = vehicleById(s, u.vehicleId), car = ride && carArea(ride, alpha), edge = 0.7 * rem;
       const spot = (to: Side): Area => {
-        const level = to === 'dessous' ? renderer.project(at, 0).y + 1.2 * rem : to === 'dessus' ? renderer.project(at, 2.3).y - 0.6 * rem - h : p.y - rem * 0.6 - up;
-        const l = to === 'droite' ? p.x + gap : to === 'gauche' ? p.x - gap - w : Math.min(wide - w, Math.max(rem, p.x - w / 2));
+        const level = car && to === 'dessous' ? car.b + edge : car && to === 'dessus' ? car.t - edge - h : to === 'dessous' ? renderer.project(at, 0).y + 1.2 * rem : to === 'dessus' ? renderer.project(at, 2.3).y - 0.6 * rem - h : p.y - rem * 0.6 - up;
+        const l = to === 'droite' ? (car ? car.r + edge : p.x + gap) : to === 'gauche' ? (car ? car.l - edge : p.x - gap) - w : Math.min(wide - w, Math.max(rem, p.x - w / 2));
         const t = Math.min(innerHeight - h - rem, Math.max(rem, level));
         return { l, t, r: l + w, b: t + h };
       };

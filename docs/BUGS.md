@@ -1,6 +1,6 @@
 # Défauts connus
 
-Liste mise à jour le 27 décembre 2026, après la passe de réparation et la longue partie (détail en bas de page). Elle couvre tout le jeu, de la V1 au téléphone.
+Liste mise à jour le 27 décembre 2026, après l'assemblage de la nouvelle conduite et des rues libres. Elle couvre tout le jeu, de la V1 au téléphone.
 
 - **Gravité** : bloquant (on ne peut plus jouer normalement), gênant (on le remarque et cela énerve), mineur (petit détail).
 - **Comment on le sait** : vu en jeu (dans Chrome, touches et souris), simulation (le jeu tourne sans écran, beaucoup de fois), lecture du code, ou repris (écrit dans un document d'une vague passée, pas revérifié).
@@ -48,6 +48,13 @@ Liste mise à jour le 27 décembre 2026, après la passe de réparation et la lo
 | Une épave cernée par des voitures abandonnées peut rester sur place, et dans une rue étroite un camion de secours en travers ne repart que hors de vue | Accident | Mineur | Simulation |
 | Une petite saccade peut arriver quand on fait traverser la ville à une voiture | Trajet long | Mineur | Simulation : 20 ms au pire, 39 avant correction |
 | Sur un écran Retina en qualité haute, l'image est à la limite de la carte graphique : elle peut saccader | Partout | Mineur | Mesuré dans Chrome |
+| Au volant, les arbres devant la route n'ont plus que leur tronc, mais leur ombre reste entière : une avenue plantée paraît nue | Grande Avenue surtout | Mineur | Vu en jeu, voulu (`src/render/lower.ts`). À trancher par `directeur-artistique` |
+| Trop de ronds pavés identiques aux croisements, trois sur le seul grand croisement de l'avenue Centrale | Partout | Mineur | Vu en jeu. `dev-rendu` doit en garder 4 ou 5 |
+| La circulation attend encore longtemps aux croisements : 36 arrêts de plus de 80 s et 4 de plus de 2 minutes par essai, contre 47 et 23 avec les anciennes rues ; mais 105 de plus de 40 s, contre 89 | Rues chargées | Mineur | Simulation |
+| Les longs véhicules prennent rarement un virage large : ils vont presque toujours tout droit | Circulation | Mineur | Simulation : 2 à 3 virages en 24 heures de véhicule |
+| Après un choc à 100 km/h, la sportive est restée coincée 40 s entre un immeuble et une voiture | Avenue de l'Ouest | Mineur | Vu une fois en jeu, conduite par un robot. Jamais revu en 16 passages au même endroit |
+| Sur la grande carte, les coins arrondis des rues sont en escalier de 1 m | Carte de près | Mineur | Vu en jeu |
+| Une deuxième voiture ne suit qu'au bout de 15 secondes environ : tes hommes courent d'abord derrière toi | Départ à deux voitures | Mineur | Vu en jeu, règle d'avant |
 | L'écran blanc figé vu par Baptiste n'a jamais été reproduit | Rare | Gênant | Cause possible : une horloge qui recule. Garde ajoutée, lien non prouvé |
 | Fermer le jeu pendant un bilan ou au poste peut perdre les suites du dernier instant | Rare | Mineur | Lecture du code |
 
@@ -61,6 +68,15 @@ Liste mise à jour le 27 décembre 2026, après la passe de réparation et la lo
 | Recommencer dans une nouvelle ville est possible en 22 à 29 heures au lieu de 40 | Fin de partie | Mineur | Simulation, repris |
 | La cible d'un contrat peut être chez elle, la nuit, dans une autre rue que le repère | Contrat de nuit | Mineur | Repris |
 | Un seul objet cher épuise l'argent du jour du receleur | Vente | Mineur | Repris |
+
+## Corrigés le 27 décembre 2026 : nouvelle conduite et rues libres
+Vu en jeu, sauf mention contraire.
+- Murets sur la chaussée de la rue de la Gare : il n'y en a plus. Les 12 rues se traversent.
+- Conteneurs et abribus découpés en noir au volant, derrière un arbre abaissé : la coupe d'un arbre ne touche plus que l'arbre. Vu de jour, de nuit et à pied.
+- Places perdues des garages `bien_16` (2) et `bien_19` (3) : rendues. Simulation.
+- Voitures garées déplacées de 2 m à chaque chargement : elles ne bougent plus. Simulation.
+- Croisement bloqué par une voiture déjà passée : la suivante peut partir. Simulation.
+- Voiture arrêtée sur la Grande Avenue : la circulation la double par l'autre file. Simulation.
 
 ## Corrigés le 25 décembre 2026
 « Vu en jeu » veut dire revu dans Chrome après la correction. Certaines situations ont été préparées pour aller plus vite.

@@ -8,13 +8,27 @@
  * notes -> musique -> étouffoir -> volume musique -----------------+
  */
 import { PHONE_OPEN } from '../core/query';
-import { Sketch, midi, rand } from './dsp';
+import { midi, rand } from './dsp';
 import type { SoundDef } from './kit';
 import { PHONE_LOOPS, PHONE_SOUNDS } from './phone-sounds';
 import {
   LOOPS, LOOP_IDS, NOTES, NOTE_IDS, SOUNDS, SOUND_IDS, hallImpulse, roomImpulse, streetImpulse,
   type LoopId, type NoteId, type SoundId,
 } from './sounds';
+import { Bank, type Job } from './synth';
+
+/** Tout ce qu'il faut calculer, le plus urgent d'abord. Téléphone fermé : ses sons ne sont même pas calculés. */
+export function soundJobs(): Job[] {
+  const useful = (id: string) => PHONE_OPEN || !(id in PHONE_SOUNDS || id in PHONE_LOOPS);
+  const sounds = SOUND_IDS.filter(useful).sort((a, b) => Number(b === 'clic') - Number(a === 'clic') || SOUNDS[b].priority - SOUNDS[a].priority);
+  const loops = LOOP_IDS.filter(useful).map((id): Job => ({ kind: 'boucle', id }));
+  return [
+    { kind: 'son', id: 'clic', variant: 0 }, ...loops.slice(0, 3), ...NOTE_IDS.map((id): Job => ({ kind: 'note', id })),
+    ...sounds.flatMap((id) => Array.from({ length: SOUNDS[id].variants }, (_, variant): Job => ({ kind: 'son', id, variant }))).slice(1), ...loops.slice(3),
+  ];
+}
+/** Un son demandé avant d'être prêt attend au plus ce temps, en secondes. Plus tard, il ne voudrait plus rien dire. */
+const PATIENCE = 0.35;
 
 const WORLD_VOICES = 28;
 const UI_VOICES = 8;
@@ -31,6 +45,8 @@ export class Glide {
     param.value = value;
   }
   to(value: number, tau = 0.08): void {
+    // Une valeur non finie ferait lever une erreur au navigateur : on garde la précédente.
+    if (!Number.isFinite(value)) return;
     if (Math.abs(value - this.target) <= Math.abs(this.target) * 0.01 + 1e-5) return;
     this.target = value;
     const t = this.ctx.currentTime;
@@ -39,6 +55,7 @@ export class Glide {
   }
   /** Sans glissement : seulement quand rien ne sonne. */
   jump(value: number): void {
+    if (!Number.isFinite(value)) return;
     this.target = value;
     const t = this.ctx.currentTime;
     this.param.cancelScheduledValues(t);
@@ -109,14 +126,28 @@ export class LoopVoice {
   echo(level: number): void {
     this.send?.to(level, this.tau);
   }
-  /** Autre matière, une fois la voix éteinte. Place aussi les réglages d'un coup : rien ne glisse depuis l'ancien objet. */
+  /** Autre matière au même endroit, sans attendre la fin de l'ancienne : la coupure se perd dans le bruit. */
+  change(id: LoopId): void {
+    if (id === this.id) return;
+    this.id = id;
+    this.drop();
+  }
+  private drop(): void {
+    this.source?.stop();
+    this.source?.disconnect();
+    this.source = null;
+  }
+  /** Autre objet, une fois la voix éteinte ou presque. Place aussi les réglages d'un coup : rien ne glisse depuis l'ancien. */
   use(id: LoopId, pan: number, cutoff: number): void {
     this.id = id;
+    this.drop();
+    this.glides.gain.jump(0);
     this.glides.pan.jump(pan);
     this.glides.cutoff.jump(Math.min(cutoff, 20000));
   }
 
   set(level: number, pan = 0, cutoff = 20000, rate = 1): void {
+    if (!Number.isFinite(level + pan + cutoff + rate)) level = pan = 0, cutoff = 1000, rate = 1;
     const now = this.engine.ctx.currentTime;
     const audible = level > 0.0008;
     if (audible) this.silentSince = now;
@@ -129,9 +160,7 @@ export class LoopVoice {
       this.source.connect(this.filter);
       this.source.start(now, rand(0, buffer.duration));
     } else if (!audible && this.source && now - this.silentSince > Math.max(0.8, this.tau * 8)) {
-      this.source.stop();
-      this.source.disconnect();
-      this.source = null;
+      this.drop();
     }
     this.glides.gain.to(audible ? level : 0, this.tau);
     this.glides.pan.to(pan, this.tau);
@@ -168,12 +197,18 @@ export class Engine {
   private readonly notes = new Map<NoteId, AudioBuffer>();
   private readonly lastStart = new Map<SoundId, number>();
   private readonly lastVariant = new Map<SoundId, number>();
-  private readonly pending: (() => void)[];
+  private waiting: { id: SoundId; options: PlayOptions; until: number }[] = [];
   private place: Setting = 'rue';
   private duckUntil = 0;
   private duckDepth = 0;
 
-  constructor(readonly ctx: BaseAudioContext) {
+  constructor(readonly ctx: BaseAudioContext, private readonly bank = new Bank(soundJobs())) {
+    bank.onReady = (job) => {
+      if (job.kind !== 'son' || !this.waiting.length) return;
+      const due = this.waiting.filter((w) => w.id === job.id);
+      this.waiting = this.waiting.filter((w) => w.id !== job.id);
+      for (const w of due) if (ctx.currentTime <= w.until) this.play(w.id, w.options);
+    };
     const gain = (value = 1) => {
       const node = ctx.createGain();
       node.gain.value = value;
@@ -267,27 +302,11 @@ export class Engine {
     for (let i = 0; i < WORLD_VOICES; i++) voice(this.worldVoices, this.world, this.send, true);
     for (let i = 0; i < UI_VOICES; i++) voice(this.uiVoices, uiBus, null, false);
     for (let i = 0; i < MUSIC_VOICES; i++) voice(this.musicVoices, musicBus, echoIn, true);
-
-    // Calculés peu à peu, les plus urgents d'abord ; un son demandé avant son tour est calculé sur-le-champ.
-    // Téléphone fermé : ses sons ne sont même pas calculés.
-    const useful = (id: string) => PHONE_OPEN || !(id in PHONE_SOUNDS || id in PHONE_LOOPS);
-    const order = SOUND_IDS.filter(useful).sort((a, b) => SOUNDS[b].priority - SOUNDS[a].priority);
-    this.pending = [
-      () => this.soundBuffers('clic'),
-      ...LOOP_IDS.slice(0, 3).map((id) => () => this.loopBuffer(id)),
-      ...NOTE_IDS.map((id) => () => this.noteBuffer(id)),
-      ...order.map((id) => () => this.soundBuffers(id)),
-      ...LOOP_IDS.slice(3).filter(useful).map((id) => () => this.loopBuffer(id)),
-    ];
   }
 
-  /** À chaque image : prépare quelques sons, sans dépasser le temps donné (au moins un). */
+  /** À chaque image. Sans effet tant que les sons se calculent hors de la page. */
   prepare(budgetMs: number): void {
-    const end = performance.now() + budgetMs;
-    while (this.pending.length) {
-      this.pending.shift()!();
-      if (performance.now() >= end) return;
-    }
+    this.bank.step(budgetMs);
   }
 
   private toBuffer(rate: number, channels: readonly Float32Array<ArrayBuffer>[]): AudioBuffer {
@@ -295,46 +314,27 @@ export class Engine {
     channels.forEach((data, i) => buffer.copyToChannel(data, i));
     return buffer;
   }
+  /** Versions déjà prêtes, peut-être aucune. */
   private soundBuffers(id: SoundId): AudioBuffer[] {
-    let list = this.sounds.get(id);
-    if (!list) {
-      const def: SoundDef = SOUNDS[id];
-      list = Array.from({ length: def.variants }, () => {
-        const sketch = new Sketch(def.seconds, def.rate);
-        def.draw(sketch);
-        return this.toBuffer(def.rate, [sketch.finish(0.9).data]);
-      });
+    const list = this.sounds.get(id) ?? [];
+    if (list.length < SOUNDS[id].variants) {
+      for (const channels of this.bank.take(`son:${id}`)) list.push(this.toBuffer(SOUNDS[id].rate, channels));
       this.sounds.set(id, list);
     }
     return list;
   }
-  loopBuffer(id: LoopId): AudioBuffer {
-    let buffer = this.loops.get(id);
-    if (!buffer) {
-      const def = LOOPS[id];
-      const first = def.draw();
-      const channels = [first];
-      // Le second canal est la même matière lue une demi-boucle plus loin : large, sans second calcul.
-      if (def.channels === 2) {
-        const half = first.length >> 1;
-        const other = new Float32Array(first.length);
-        other.set(first.subarray(half));
-        other.set(first.subarray(0, half), first.length - half);
-        channels.push(other);
-      }
-      buffer = this.toBuffer(def.rate, channels);
-      this.loops.set(id, buffer);
-    }
-    return buffer;
+  /** null : pas encore calculée, à redemander. */
+  loopBuffer(id: LoopId): AudioBuffer | null {
+    return this.single(this.loops, id, `boucle:${id}`, LOOPS[id].rate);
   }
-  private noteBuffer(id: NoteId): AudioBuffer {
-    let buffer = this.notes.get(id);
+  private noteBuffer(id: NoteId): AudioBuffer | null {
+    return this.single(this.notes, id, `note:${id}`, NOTES[id].rate);
+  }
+  private single<K>(known: Map<K, AudioBuffer>, id: K, name: string, rate: number): AudioBuffer | null {
+    let buffer = known.get(id) ?? null;
     if (!buffer) {
-      const def = NOTES[id];
-      const sketch = new Sketch(def.seconds, def.rate);
-      def.draw(sketch);
-      buffer = this.toBuffer(def.rate, [sketch.finish(0.9).data]);
-      this.notes.set(id, buffer);
+      const [channels] = this.bank.take(name);
+      if (channels) known.set(id, buffer = this.toBuffer(rate, channels));
     }
     return buffer;
   }
@@ -382,7 +382,8 @@ export class Engine {
     const def: SoundDef = SOUNDS[id];
     const place = options.at ?? HERE;
     const level = def.gain * place.gain * (options.gain ?? 1);
-    if (level < 0.004) return;
+    // Position ou niveau non fini : pas de son, jamais d'erreur.
+    if (!(level >= 0.004) || !Number.isFinite(level + place.pan + place.cutoff + place.wet + (options.pitch ?? 1) + (options.cutoff ?? 0) + (options.delay ?? 0))) return;
     let time = this.ctx.currentTime + (options.delay ?? 0);
     const free = (this.lastStart.get(id) ?? -Infinity) + def.gap;
     if (time < free) {
@@ -391,6 +392,10 @@ export class Engine {
       time = free;
     }
     const buffers = this.soundBuffers(id);
+    if (!buffers.length) {
+      if (this.waiting.length < 12) this.waiting.push({ id, options, until: this.ctx.currentTime + PATIENCE });
+      return;
+    }
     let variant = Math.floor(Math.random() * buffers.length);
     if (buffers.length > 1 && variant === this.lastVariant.get(id)) variant = (variant + 1) % buffers.length;
     const isUi = def.wet === 0;
@@ -407,7 +412,8 @@ export class Engine {
 
   note(id: NoteId, pitch: number, time: number, level: number, pan = 0, cutoff = 6000, echo = 0): void {
     const rate = midi(pitch) / midi(NOTES[id].root);
-    this.start(this.musicVoices, this.noteBuffer(id), time, 1, level, pan, cutoff, echo, rate);
+    const buffer = this.noteBuffer(id);
+    if (buffer) this.start(this.musicVoices, buffer, time, 1, level, pan, cutoff, echo, rate);
   }
 
   /** Son vital de l'interface : le fond s'efface pour le laisser passer. */

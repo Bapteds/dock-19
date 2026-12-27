@@ -777,7 +777,24 @@ export interface TrafficState {
    * `TRAFFIC.driving.default`. À lire par `driveStyleOf(state)` (`core/traffic`). Ne vaut que pour le joueur au volant.
    */
   driveStyle?: DriveStyle;
+  /**
+   * Objets légers renversés par une voiture pendant cette sortie, du plus ancien au plus récent. Vidé au départ de la suivante. Leur `id`
+   * est aussi dans `takenObjects` : plus d'obstacle. Absent des anciennes sauvegardes : lire `traffic.knocked ?? []`.
+   */
+  knocked?: KnockedObject[];
   memo: Memo;
+}
+export interface KnockedObject {
+  /** `MapObject.id`. */
+  id: string;
+  /** Où il était posé. */
+  at: Vec2;
+  /** Direction du vol, en radians, comme `heading`. */
+  dir: number;
+  /** Vitesse de départ, m/s. */
+  speed: number;
+  /** `time.now` du choc. */
+  time: number;
 }
 
 /**
@@ -1386,6 +1403,8 @@ export type Command =
   // traffic
   /** À envoyer quand les touches changent, pas à chaque image. Le conducteur doit être un homme de l'équipe. */
   | { type: 'drive'; vehicleId: EntityId; input: DriveInput }
+  /** Klaxon de la voiture qu'il conduit. Pose `hornUntil` et émet l'événement `horn`. Refus `inutile` si le coup d'avant est trop récent. */
+  | { type: 'horn'; vehicleId: EntityId }
   /** Réglage de conduite, à tout moment sauf au bilan. Refus `inutile` si c'est déjà le sien. */
   | { type: 'set_drive_style'; style: DriveStyle }
   // city
@@ -1420,7 +1439,7 @@ export type CombatCommand = Extract<Command, { type: 'order' | 'set_fire_mode' }
 export type WorldCommand = Extract<Command, {
   type: 'start_mission' | 'extract' | 'pay_bribe' | 'call_men' | 'send_home' | 'defend_now' | 'racket' | 'start_delivery';
 }>;
-export type TrafficCommand = Extract<Command, { type: 'drive' | 'set_drive_style' }>;
+export type TrafficCommand = Extract<Command, { type: 'drive' | 'horn' | 'set_drive_style' }>;
 export type CityCommand = Extract<Command, { type: 'answer_event' }>;
 /** Celles d'`economy`, V2, `FinanceCommand` et `LegacyCommand`. */
 export type EconomyCommand = Exclude<Command,
@@ -1529,6 +1548,8 @@ export type GameEvent =
   | { type: 'vehicle_hit'; vehicleId: EntityId; attackerId: EntityId | null; pos: Vec2; damage: number; hpLeft: number }
   /** Choc avec un décor ou un autre véhicule. `force` : 0 à 1. */
   | { type: 'vehicle_crashed'; vehicleId: EntityId; pos: Vec2; force: number }
+  /** Un objet léger du décor vole. Mêmes valeurs que dans `traffic.knocked`. */
+  | { type: 'object_knocked'; objectId: string; modelId: AssetId; at: Vec2; dir: number; speed: number }
   | { type: 'vehicle_burning'; vehicleId: EntityId; pos: Vec2; duration: number }
   | { type: 'vehicle_exploded'; vehicleId: EntityId; pos: Vec2; radius: number }
   /** Quelqu'un est renversé. Les blessures suivent par `unit_hit`. */

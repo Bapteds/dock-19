@@ -8,7 +8,7 @@ import { cellCenter, inRect, isActive, rectCenter, rectDistance, unitById } from
 import type { CellRect, ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { aboard, isOurs } from './cars';
 import { hero, isDirectView } from './direct';
-import { areaOf, common, faced, isHeldUp, type Area } from './faced';
+import { areaOf, carArea, common, faced, isHeldUp, type Area } from './faced';
 import { svg } from './glyphs';
 import type { IconId } from './icons';
 import { NOTICE, goalOf, meters as metersText } from './map';
@@ -27,6 +27,8 @@ interface Tag {
   goal: number; lift: number; drawn: number; idle: number; rank: number; fresh: boolean; hidden: boolean;
   /** Homme à terre au milieu des autres : étiquette posée à sa gauche (-1) ou à sa droite (1). */
   side: -1 | 0 | 1;
+  /** Effacée pour laisser voir la voiture du joueur, et secondes passées loin d'elle depuis. */
+  under: boolean; away: number;
   /** Consigne à lire : elle passe au-dessus du personnage et de l'action proposée, au lieu de les couvrir. */
   clear?: boolean;
 }
@@ -64,6 +66,11 @@ const ARRIVAL_TIME = 7;
 const HIT_TIME = 4;
 /** Secondes sans gêne avant qu'une étiquette levée redescende. */
 const SETTLE = 0.5;
+/**
+ * Au volant, rien ne se pose sur la voiture. Mètres où une étiquette s'efface : le nom d'une rue, compté du centre de la voiture, et les
+ * autres, de sa carrosserie. Lancée, `CAR_AHEAD` secondes de route en plus : le temps de s'effacer. Pour revenir, elle attend `CAR_MORE` mètres de plus et `CAR_WAIT` secondes : elle ne clignote pas.
+ */
+const CAR_STREET = 6, CAR_GAP = 1, CAR_AHEAD = 0.2, CAR_MORE = 1.5, CAR_WAIT = 0.3;
 const NEAR = 8;
 /** Mètres entre un homme à terre et un homme debout où leurs étiquettes se gênent. */
 const CROWDED = 3;
@@ -141,7 +148,7 @@ export function createOverlay(root: HTMLElement) {
       const body = document.createElement('div');
       el.append(line, body);
       layer.append(el);
-      t = { el, body, line, html: '', cls: '', seen: 0, x: 0, y: 0, w, h, goal: 0, lift: 0, drawn: 0, idle: 0, rank: -1, fresh: true, hidden: false, side: 0 };
+      t = { el, body, line, html: '', cls: '', seen: 0, x: 0, y: 0, w, h, goal: 0, lift: 0, drawn: 0, idle: 0, rank: -1, fresh: true, hidden: false, side: 0, under: false, away: 0 };
       tags.set(key, t);
       if (place) {
         const made = t;
@@ -158,7 +165,7 @@ export function createOverlay(root: HTMLElement) {
     if (refresh) {
       const next = html();
       if (next !== t.html) t.body.innerHTML = t.html = next;
-      if (t.cls !== cls) { t.el.className = t.cls = cls; t.hidden = false; }
+      if (t.cls !== cls) { t.el.className = t.cls = cls; t.hidden = false; t.el.classList.toggle('sous', t.under); }
       t.w = w;
       t.h = h;
     }
@@ -258,10 +265,33 @@ export function createOverlay(root: HTMLElement) {
     }
     return t.y - y;
   }
+  /** La voiture où il est, à l'écran : carrosserie, centre, et pixels par mètre. Null à pied et sous les ordres. */
+  let car: { box: Box; x: number; y: number; metre: number; speed: number } | null = null;
+  function carOf(s: GameState, me: Unit | null, alpha: number): typeof car {
+    const v = me && s.traffic.vehicles.find((o) => o.id === me.vehicleId);
+    if (!v) return null;
+    const box = carArea(v, alpha);
+    return { box, x: (box.l + box.r) / 2, y: (box.t + box.b) / 2, metre: Math.hypot(lens.xx, lens.zx) || 1, speed: Math.hypot(v.speed, v.slip ?? 0) };
+  }
+  /** Ce qui se lit sans se poser ailleurs : un homme, un ennemi, une consigne. Le reste s'efface près de la voiture. */
+  const stays = (t: Tag): boolean => t.clear === true || t.cls.startsWith('tag-homme') || t.cls.startsWith('tag-ennemi');
+  function makeWay(t: Tag, area: Box, realDt: number): void {
+    let near = false;
+    if (car && !stays(t)) {
+      const street = t.place?.kind === 'rue', b = street ? { l: car.x, r: car.x, t: car.y, b: car.y } : car.box;
+      const gap = Math.hypot(Math.max(0, area.l - b.r, b.l - area.r), Math.max(0, area.t - b.b, b.t - area.b)) / car.metre;
+      const ahead = car.speed * CAR_AHEAD;
+      near = gap < (street ? Math.max(CAR_STREET, 3.5 + ahead) : CAR_GAP + ahead) + (t.under ? CAR_MORE : 0);
+    }
+    t.away = near ? 0 : t.away + realDt;
+    const under = near || (t.under && car !== null && t.away < CAR_WAIT);
+    if (under !== t.under) t.el.classList.toggle('sous', t.under = under);
+  }
   /** Empile les étiquettes qui se couvriraient : la plus basse reste en place, les autres montent. */
   function spread(realDt: number, me: Unit | null): void {
     const solid: Slot[] = beside ? [slotOf(beside)] : [];
     if (me) solid.push({ x: lens.ox + offX(me.pos), y: lens.oy + offY(me.pos, -0.2), w: (Math.abs(lens.h) / rem) * 1.1, h: (Math.abs(lens.h) / rem) * 2.3, goal: 0 });
+    if (car) solid.push(slotOf(car.box));
     order = order.filter((t) => t.seen === pass);
     // Tri par insertion : deux voisines n'échangent leur place qu'avec un écart net.
     for (let i = 1; i < order.length; i++) {
@@ -275,7 +305,8 @@ export function createOverlay(root: HTMLElement) {
     for (let i = 0; i < order.length; i++) {
       const t = order[i]!;
       // Elle garde sa hauteur tant que la place est libre, et ne redescend qu'après un moment sans gêne.
-      const around = t.clear ? [...solid, ...order.slice(0, i)] : order, count = t.clear ? around.length : i;
+      const over = t.clear || (car !== null && t.cls.startsWith('tag-homme'));
+      const around = over ? [...solid, ...order.slice(0, i)] : order, count = over ? around.length : i;
       const low = climb(t, around, count, 0);
       if (low < t.goal - 1) t.idle += realDt; else t.idle = 0;
       if (t.idle > SETTLE || t.fresh) { t.goal = low; t.idle = 0; } else t.goal = climb(t, around, count, t.goal);
@@ -284,6 +315,7 @@ export function createOverlay(root: HTMLElement) {
       t.el.style.transform = `translate(${t.x.toFixed(1)}px, ${(t.y - t.lift).toFixed(1)}px) translate(-50%, -100%)`;
       const half = (t.w / 2) * rem, foot = t.y - t.lift, area = { l: t.x - half, r: t.x + half, t: foot - t.h * rem, b: foot };
       const hidden = held.some((b) => common(area, b) > 0);
+      makeWay(t, area, realDt);
       if (hidden !== t.hidden) t.el.classList.toggle('efface', t.hidden = hidden);
       const drawn = t.lift > 3 ? Math.round(t.lift) : 0;
       if (drawn !== t.drawn) t.line.style.transform = `scaleY(${t.drawn = drawn})`;
@@ -503,8 +535,9 @@ export function createOverlay(root: HTMLElement) {
     if (!floating.length) return;
     const metre = Math.abs(lens.h) / rem;
     // Place réelle des étiquettes, y compris pendant qu'elles glissent.
-    const placed: Slot[] = order.filter((t) => !t.hidden).map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h, goal: t.lift }));
+    const placed: Slot[] = order.filter((t) => !t.hidden && !t.under).map((t) => ({ x: t.x, y: t.y, w: t.w, h: t.h, goal: t.lift }));
     if (beside) placed.push(slotOf(beside));
+    if (car) placed.push(slotOf(car.box));
     for (const u of m.units) {
       if (!u.visible || u.life === 'parti' || u.life === 'mort') continue;
       const p = at(u, alpha), down = u.life === 'a_terre';
@@ -622,7 +655,8 @@ export function createOverlay(root: HTMLElement) {
           tag(`v${v.id}`, 'tag-lieu coup', v.pos, ASSETS[v.model].size[1] + 0.4, 8.6, 1.1, () => `${svg('coffre')}Fourgon blindé`, refresh);
           continue;
         }
-        if (v.mode === 'epave' || !isOurs(mission, v)) continue;
+        // Au volant, la sienne n'a pas de numéro : tout est à côté de son visage.
+        if (v.mode === 'epave' || !isOurs(mission, v) || (direct && me?.vehicleId === v.id)) continue;
         const crew = aboard(mission, v);
         const known = v.wanted && !v.disguised;
         const pos = { x: v.prevPos.x + (v.pos.x - v.prevPos.x) * frame.alpha, z: v.prevPos.z + (v.pos.z - v.prevPos.z) * frame.alpha };
@@ -687,6 +721,7 @@ export function createOverlay(root: HTMLElement) {
         if (t.seen !== pass) { t.el.remove(); tags.delete(key); }
       }
       held = faced(frame.state).filter((u) => isHeldUp(frame.state, u)).map((u) => areaOf(frame.state, u, frame.alpha));
+      car = direct ? carOf(frame.state, me, frame.alpha) : null;
       spread(frame.realDt, direct ? me : null);
       // Au clavier, une distance se compte depuis lui.
       point(marks, direct && me && isActive(me) ? [me] : squad, refresh, frame.realDt);

@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { useEffect, useLayoutEffect, useRef, useState } from 'preact/hooks';
 import { UI_SCALES, type Settings } from '../app/api';
-import { KEY_LABELS, readKeys, rebind, type KeyAction } from '../app/keys';
+import { KEY_ACTION_IDS, KEY_LABELS, readKeys, rebind, type KeyAction } from '../app/keys';
 import { shopIncome } from '../core/economy';
 import { PHONE_OPEN, V4_OPEN } from '../core/query';
 import { SHOP_IDS, type OfflineReport } from '../core/types';
@@ -11,6 +11,7 @@ import { SaveError, type SaveInfo } from '../save';
 import { Icon } from './icons';
 import { Amounts, Button, Purses, confirmModal } from './parts';
 import { hero } from './direct';
+import { DriveOptions } from './driving';
 import { MapOptions } from './map';
 import { actionFor, keyLabel, keyLabels, keyName, keyNames, learnKey, moveLabel } from './keyboard';
 import { ORDERS } from './orders';
@@ -170,6 +171,7 @@ function SettingsBody() {
         {UI_SCALES.map((x) => <Button key={x} pressed={settings.uiScale === x} onClick={() => { applyScale(x); set({ uiScale: x }); }}>{SCALE_NAMES[x]}</Button>)}
       </div>
       <MapOptions />
+      <DriveOptions />
       <div class="choix"><span>Qualité d'image</span>
         <Button pressed={settings.quality === 'basse'} onClick={() => set({ quality: 'basse' })}>Basse</Button>
         <Button pressed={settings.quality === 'haute'} onClick={() => set({ quality: 'haute' })}>Haute</Button>
@@ -196,8 +198,10 @@ function HeroHelp() {
     <div class="aide">
       <Rows rows={[
         [[moveLabel()], 'Bouger, ou conduire en voiture'],
-        [[k('courir')], 'Courir ; en voiture, freiner'],
+        [[k('courir')], 'Courir ; en voiture, frein à main'],
         [[k('accroupi')], 'Se baisser, sans bruit'],
+        [[k('klaxon')], 'En voiture : klaxonner'],
+        [(['diriger', 'camera_voiture', 'reglage_voiture'] as const).map(k), 'En voiture : façon de diriger, caméra, réglage'],
         [['Souris'], 'Regarder et viser'],
         [['Clic'], 'Tirer ou frapper'],
         [['Clic droit'], 'Tenir l\'arme levée : tu marches moins vite'],
@@ -237,7 +241,7 @@ function OrdersHelp() {
         [['Entrée'], 'En ville : première action du lieu où tu es'],
         [['Maj + clic droit'], 'Y aller en courant'],
         [[`${k.KeyW} ${k.KeyA} ${k.KeyS} ${k.KeyD}, flèches`], 'Déplacer la caméra'],
-        [['Les mêmes, au volant'], 'Conduire, avec tes hommes seuls ; Majuscule pour freiner. Au clic droit, la voiture y va seule'],
+        [['Les mêmes, au volant'], 'Conduire, avec tes hommes seuls ; Majuscule : frein à main. Au clic droit, la voiture y va seule'],
         [[`${k.KeyQ} et ${k.KeyE}, molette`], 'Tourner, zoomer'],
         [[k.KeyL!], 'Recentrer la vue sur l\'équipe et la suivre'],
         [['Échap'], 'Annuler, fermer, menu'],
@@ -274,6 +278,7 @@ export function openHelp(): void {
 const GROUPS: { name: string; ids: KeyAction[] }[] = [
   { name: 'Bouger', ids: ['haut', 'bas', 'gauche', 'droite', 'courir', 'accroupi'] },
   { name: 'Agir', ids: ['agir', 'autre', 'recharger', 'accessoire', 'soin', 'arme_1', 'arme_2', 'arme_3', 'arme_4'] },
+  { name: 'Au volant', ids: ['diriger', 'camera_voiture', 'reglage_voiture', 'klaxon'] },
   { name: 'Toi', ids: ['sac', 'masque', 'rendre'] },
   { name: 'Tes hommes', ids: ['suivre', 'tenir', 'attaquer', 'repli'] },
   { name: 'Vue et jeu', ids: ['camera_gauche', 'camera_droite', 'carte', 'mini_carte', 'affaires', 'telephone', 'pause'] },
@@ -300,11 +305,11 @@ function KeysBody() {
       if (e.code === 'Escape') { setWaiting(null); setNote(''); return; }
       if (!e.code || FORBIDDEN.test(e.code)) { store.sound('refus'); setNote('Cette touche est réservée. Essaie une autre.'); return; }
       if ((waiting === 'pause' || waiting === 'carte' || waiting === 'mini_carte' || waiting === 'affaires' || waiting === 'telephone') && inOrders(e.code)) { store.sound('refus'); setNote(`${keyName(e.code)} sert déjà aux ordres. Essaie une autre.`); return; }
-      const before = actionFor(e);
-      const next = rebind(store.api.settings.keys, waiting, e.code);
+      const old = store.api.settings.keys, next = rebind(old, waiting, e.code);
+      const before = KEY_ACTION_IDS.find((id) => id !== waiting && next[id].length < old[id].length);
       store.api.updateSettings({ keys: next });
       store.sound('valide');
-      setNote(before && before !== waiting ? `${keyName(e.code)} servait à : ${KEY_LABELS[before].toLowerCase()}.${next[before].length ? '' : ' Donne-lui une autre touche.'}` : '');
+      setNote(before ? `${keyName(e.code)} servait à : ${KEY_LABELS[before].toLowerCase()}.${next[before].length ? '' : ' Donne-lui une autre touche.'}` : '');
       setWaiting(null);
       store.relabel();
     };

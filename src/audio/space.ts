@@ -77,6 +77,13 @@ export class Space {
     const side = (pos.x - this.x) * this.rightX + (pos.z - this.z) * this.rightZ;
     return Math.max(-0.8, Math.min(0.8, (side / this.halfWidth) * 0.7));
   }
+  /** La voiture où l'on se trouve : la caméra recule et regarde loin devant avec la vitesse, sans que le moteur s'éloigne. */
+  aboard(pos: Vec2): Placement {
+    const at = this.place(pos, 14, false);
+    // Caméra partie voir ailleurs : la voiture redevient un point de la rue.
+    const near = Math.max(0, Math.min(1, (75 - this.distance(pos)) / 20));
+    return { gain: at.gain + (Math.max(at.gain, 0.85) - at.gain) * near, pan: at.pan * (1 - 0.6 * near), cutoff: at.cutoff + (Math.max(at.cutoff, 12000) - at.cutoff) * near, wet: at.wet };
+  }
   /** Comme `place`, gauche et droite plus marquées : pour un son qui doit dire d'où l'on vient. */
   whereabouts(pos: Vec2, reach: number): Placement {
     const at = this.place(pos, reach);

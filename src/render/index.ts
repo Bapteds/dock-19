@@ -3,20 +3,20 @@ import {
   BatchedMesh, DataTexture, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
   OrthographicCamera, PCFShadowMap, PlaneGeometry, RGBAFormat, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
-import type { Frame, Renderer } from '../app/api';
+import { driveSettings, type Frame, type Renderer } from '../app/api';
 import { PHONE_OPEN, V4_OPEN, areHostile, cellCenter, civicOf, districtAt, distance, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById } from '../core/query';
 import type { AssetId, Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Mind, PropertyDef, PropertyUse, Unit, Vec2, WeaponId } from '../core/types';
 import { moodOf } from '../core/npc';
 import { isPhoneOut } from '../core/phone/read';
 import { getMap, interiorOf } from '../core/world';
 import { ASSETS, ENEMIES, GEAR, HIDEOUT, MISSIONS, PLAYER, WEAPONS } from '../data';
-import { PLAYER_ID } from '../core/types';
+import { PLAYER_ID, TICK_DT } from '../core/types';
 import { Aftermath } from './aftermath';
 import { Aim, onBody } from './aim';
 import { loadLibrary, type Library } from './assets';
 import { Hero, type HeroPose } from './avatar';
 import { CITY_ZOOM_MAX, IsoCamera } from './camera';
-import { Characters, clipFor, shown, type ActorInput } from './characters';
+import { Characters, clipFor, type ActorInput } from './characters';
 import { City, Merger, type Placed } from './city';
 import { Crowd, type CrowdPerson } from './crowd';
 import { zonesOf } from './district';
@@ -25,8 +25,11 @@ import { Guide } from './guide';
 import { Home } from './home';
 import { Hurt } from './hurt';
 import { isInvader, Live } from './live';
+import { Knocked } from './knocked';
 import { Lookout } from './lookout';
+import { Lowering, type Driver } from './lower';
 import { CIVIL, FOE, GOLD, HERO, Marks, POLICE, RIVAL, SHAPE, TEAM, type Rgb } from './marks';
+import { follow, motionOf, shown } from './motion';
 import { dashOf, HeldPhone } from './phone';
 import { Post } from './post';
 import { Minds } from './minds';
@@ -81,8 +84,12 @@ const SHUT_FROM = -0.35, SHUT_MOST = 0.85;
 const HERO_OPEN = 2.3, CAR_OPEN = 3.8, OTHER_OPEN = 3.2, THING_OPEN = 2;
 /** Durée pour ouvrir puis refermer, et temps d'attente avant de refermer, en secondes. */
 const BREACH_IN = 0.22, BREACH_OUT = 0.35, BREACH_HOLD = 0.25;
-/** Du milieu de sa voiture au point de l'avant ou de l'arrière qui doit rester visible, en mètres. */
-const CAR_REACH = 1.6;
+/** Force d'un choc sous laquelle l'image ne bouge pas : frotter un mur ne la secoue pas. */
+const SCRAPE = 0.12;
+/** Rayon où lampadaires et feux s'effacent devant sa voiture, en mètres. */
+const VEIL = 4;
+/** Part d'ombre ôtée au volant. */
+const SHADE = 0.4;
 /** Un objet utile n'ouvre un mur que s'il est à cette distance du personnage. */
 const THING_REACH = 5;
 
@@ -166,6 +173,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let crowd: Crowd | null = null;
   let traffic: Traffic | null = null;
   let live: Live | null = null;
+  let lowering: Lowering | null = null;
+  let knocked: Knocked | null = null;
   let home: Home | null = null;
   let aftermath: Aftermath | null = null;
   let crowdList: readonly CrowdPerson[] = [];
@@ -356,6 +365,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (key !== String(watchId)) watchId = null;
     }
     const frozen = frame.state.time.paused || frame.state.phase !== 'mission';
+    iso.ride(!!hero.pose && hero.pose.unit.vehicleId !== null && frame.state.phase === 'mission');
     // Le personnage tient la vue ; au volant ou en passager, c'est sa voiture. En pause active, elle redevient libre.
     const own = view.control === 'direct' && !frozen ? hero.pose : null;
     if (own && own.unit.vehicleId === null) {
@@ -380,6 +390,14 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     if (watch !== 'suivi' || frozen || view.selectionBox) { iso.hold(); return; }
     const p = watchPoint(frame);
     const car = vehicleById(frame.state, riding);
+    if (own && car) {
+      const at = shown(car, frame.alpha), v = motionOf(car, frame.alpha), { steering, camera } = driveSettings(frame.settings);
+      // Façon « Direction » : tant qu'une touche montre un côté de l'écran, tourner la vue changerait ce côté, et la voiture tournerait en rond.
+      const asked = steering === 'direction' && (car.input.throttle !== 0 || car.input.steer !== 0);
+      const back = v.vx * Math.sin(at.heading) + v.vz * Math.cos(at.heading) < 0;
+      iso.drive(at, { x: v.vx, z: v.vz }, realDt, { on: camera === 'suit', still: asked || back, heading: at.heading });
+      return;
+    }
     if (p) iso.follow(p, realDt, car ? Math.min(SPEED_VIEW_MAX, Math.abs(car.speed) * SPEED_VIEW) : 0); else iso.hold();
   }
   /** Le joueur agit pendant la présentation : retour direct sur l'équipe. */
@@ -682,27 +700,42 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     return false;
   }
 
-  /** Ouverture qui suit le personnage ou sa voiture, seulement tant qu'un bâtiment les cache. */
+  /** Ouverture qui suit le personnage à pied, seulement tant qu'un bâtiment le cache. En voiture : `lower.ts`. */
   let breach = 0;
   function updateBreach(frame: Frame | null, dt: number): void {
     const hole = U.uBreach.value, own = frame && hero.pose;
-    let on = false, radius = HERO_OPEN;
-    if (own && !insideOf(frame)) {
-      const car = own.unit.vehicleId === null ? null : vehicleById(frame.state, own.unit.vehicleId);
-      const p = car ? shown(car, frame.alpha) : own;
-      if (car) radius = CAR_OPEN;
-      hole.x = p.x; hole.y = p.z;
+    let on = false;
+    if (own && own.unit.vehicleId === null && !insideOf(frame)) {
+      hole.x = own.x; hole.y = own.z;
       // Sous un toit déjà ouvert, tout le bâtiment est effacé.
-      const nose = car ? { x: Math.sin(p.heading) * CAR_REACH, z: Math.cos(p.heading) * CAR_REACH } : null;
-      const ends = nose ? [{ x: p.x + nose.x, z: p.z + nose.z }, { x: p.x - nose.x, z: p.z - nose.z }] : [];
-      on = !roofs.some((r) => inRect(p, r.rect)) && (ends.some((q) => hidden(q, 0.8)) || covers(own.unit.id, p, ...(car ? [0.8, 1.4] : [1, 1.65])));
+      on = !roofs.some((r) => inRect(own, r.rect)) && covers(own.unit.id, own, 1, 1.65);
     }
     breach = Math.min(1, Math.max(0, breach + (on ? dt / BREACH_IN : -dt / BREACH_OUT)));
-    hole.z = radius * breach * breach * (3 - 2 * breach);
+    hole.z = HERO_OPEN * breach * breach * (3 - 2 * breach);
+  }
+
+  /** Au volant : gens et voitures qui auraient ouvert un trou. Le bâtiment qui les cache s'abaisse comme les autres. */
+  let spots: Vec2[] = [];
+  function updateLowering(frame: Frame | null, dt: number): void {
+    if (!lowering) return;
+    const car = frame && hero.pose ? vehicleById(frame.state, hero.pose.unit.vehicleId) : null;
+    let driver: Driver | null = null;
+    if (car && iso.driving) {
+      const p = shown(car, frame!.alpha), v = motionOf(car, frame!.alpha);
+      driver = { x: p.x, z: p.z, heading: p.heading, vx: v.vx, vz: v.vz, spin: v.spin };
+    }
+    // Au volant, l'ombre d'un immeuble laisse lire la chaussée.
+    sky.light.shadow.intensity = 1 - SHADE * iso.dive;
+    U.uRide.value.set(driver?.x ?? 0, driver?.z ?? 0, driver ? VEIL : 0);
+    const w = (iso.view / 2) * iso.aspect, h = iso.view / 2 / iso.dir.y, s = Math.sin(iso.angle), c = Math.cos(iso.angle), { target } = iso;
+    lowering.knock(frame?.state.traffic.knocked?.map((k) => k.id) ?? []);
+    lowering.update(driver, spots, iso.angle, (x, z) => ({ x: ((x - target.x) * c - (z - target.z) * s) / w, z: ((x - target.x) * s + (z - target.z) * c) / h }), dt);
   }
 
   function updateMask(frame: Frame | null, dt: number): void {
     openHome();
+    spots = [];
+    const show = (x: number, z: number, radius: number) => { if (iso.driving) spots.push({ x, z }); else reveal(x, z, radius); };
     const own = frame && hero.pose?.unit.vehicleId === null ? hero.pose : null, hole = U.uHero.value;
     if (own) { hole.x = own.x; hole.y = own.z; }
     hole.z += ((own ? 1 : 0) - hole.z) * (1 - Math.exp(-dt * 9));
@@ -733,15 +766,15 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
           // Le personnage a son ouverture à lui, sans retard : `updateBreach`.
           // Un habitant ordinaire ne fait fondre aucun mur : seulement celui qui a compris, ou qui se bat.
           const plain = u.faction === 'civil' && u.life === 'actif' && !!mission.sortie && (mindOf(frame, u)?.mode ?? 'calme') === 'calme';
-          if (me?.unit !== u && !plain && !(me && u.vehicleId !== null && u.vehicleId === me.unit.vehicleId) && covers(u.id, p, ...(u.life === 'actif' ? [1, 1.65] : [0.3]))) reveal(p.x, p.z, u.vehicleId !== null ? CAR_OPEN : u.faction === 'equipe' ? HERO_OPEN : OTHER_OPEN);
+          if (me?.unit !== u && !plain && !(me && u.vehicleId !== null && u.vehicleId === me.unit.vehicleId) && covers(u.id, p, ...(u.life === 'actif' ? [1, 1.65] : [0.3]))) show(p.x, p.z, u.vehicleId !== null ? CAR_OPEN : u.faction === 'equipe' ? HERO_OPEN : OTHER_OPEN);
           if (u.faction !== 'equipe' || (mission.sortie && u.life === 'mort')) continue;
           enter(p);
         }
         // Ce qu'il peut prendre ou utiliser, à deux pas de lui.
         if (me && !insideOf(frame)) {
-          const show = (p: Vec2) => { if (distance(p, me) < THING_REACH && !roofs.some((r) => inRect(p, r.rect)) && hidden(p, 0.5)) reveal(p.x, p.z, THING_OPEN); };
-          for (const c of mission.containers) if (!c.opened && c.kind !== 'corps') show(cellCenter(c.cell));
-          for (const b of frame.state.npc.bodies) if (b.homeId === null && b.vehicleId === null && b.id !== frame.state.player.bodyId) show(b.pos);
+          const useful = (p: Vec2) => { if (distance(p, me) < THING_REACH && !roofs.some((r) => inRect(p, r.rect)) && hidden(p, 0.5)) show(p.x, p.z, THING_OPEN); };
+          for (const c of mission.containers) if (!c.opened && c.kind !== 'corps') useful(cellCenter(c.cell));
+          for (const b of frame.state.npc.bodies) if (b.homeId === null && b.vehicleId === null && b.id !== frame.state.player.bodyId) useful(b.pos);
         }
         // En ville, rien ne s'ouvre sans quelqu'un derrière. Ailleurs, le milieu de l'image reste dégagé.
         if (!mission.sortie && !own && !iso.touring) reveal(iso.target.x, iso.target.z, 6.5);
@@ -1040,7 +1073,11 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         fx.sparks(event.pos.x, 0.6, event.pos.z, 0, 0, 6 + 14 * event.force);
         if (event.force > 0.25) fx.glass(event.pos.x, 1, event.pos.z, 8 + 20 * event.force);
         fx.spray(event.pos.x, event.pos.z, 4);
-        shake(0.15 + 0.45 * event.force, event.pos);
+        if (event.force > SCRAPE) shake(0.08 + 0.5 * event.force, event.pos);
+        break;
+      case 'object_knocked':
+        fx.dust(event.at.x, 0.4, event.at.z, 4);
+        fx.sparks(event.at.x, 0.5, event.at.z, -Math.sin(event.dir), -Math.cos(event.dir), 4);
         break;
       case 'vehicle_hit':
         if (event.damage > 14) fx.glass(event.pos.x, 1.05, event.pos.z, 6);
@@ -1360,6 +1397,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       crowd = new Crowd(lib);
       traffic = new Traffic(lib);
       live = new Live(map, lib, city.signals);
+      lowering = new Lowering(map, lib, city, IsoCamera.driveSlope);
+      scene.add(lowering.group, live.skids.mesh);
       home = new Home(map, lib, city);
       lookout = new Lookout(map, lib);
       aftermath = new Aftermath(map, lib, city.skyline, (mesh) => scene.add(mesh));
@@ -1378,8 +1417,12 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       const rare = [batch, new Mesh(shape, propMaterial), new Mesh(shape, propNeon)];
       for (const m of rare) { m.frustumCulled = false; m.castShadow = m.receiveShadow = m.material === propMaterial; }
       batch.perObjectFrustumCulled = false;
-      scene.add(...rare);
+      knocked = new Knocked(map, lib, propMaterial);
+      scene.add(...rare, knocked.ready());
+      const late = [...lowering.group.children, live.skids.mesh, knocked.mesh!], was = late.map((m) => m.visible);
+      for (const m of late) m.visible = true;
       gl.render(scene, iso.camera);
+      late.forEach((m, i) => { m.visible = was[i]; });
       scene.remove(...rare);
       batch.dispose();
       shape.dispose();
@@ -1429,6 +1472,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       hitStop = Math.max(0, hitStop - realDt);
       const dt = paused ? 0 : hitStop > 0 ? realDt * 0.08 : realDt;
 
+      follow(frame?.state ?? null);
       sky.update(frame?.state ?? null, realDt);
       hero.update(frame, map, realDt, dt);
       home?.update(frame, iso.dir, realDt);
@@ -1444,6 +1488,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (city.version !== cityVersion) { cityVersion = city.version; weather.setHalos(city.halos); }
       updateDynamic(frame, realDt);
       updateMask(frame, realDt);
+      updateLowering(frame, paused ? 0 : realDt);
+      if (frame) knocked?.update(frame.state.traffic.knocked ?? [], frame.state.time.now - (1 - frame.alpha) * TICK_DT, (x, z, force) => fx.dust(x, 0.1, z, 2 + Math.round(force)));
 
       marks.begin();
       if (V4_OPEN && frame) {
@@ -1467,6 +1513,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         walkers = crowdList.length ? [...live.people, ...crowdList] : live.people;
         cars = trafficList.length ? [...live.vehicles, ...trafficList] : live.vehicles;
       }
+      live?.skids.update(dt);
       live?.lights(frame?.state.time.now ?? U.uTime.value, iso.dir, iso.camera, fx);
       crowd?.update(walkers, dt, iso.camera, iso.view, marks);
       traffic?.update(cars, dt, iso.camera, fx);
@@ -1490,8 +1537,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
       gl.info.reset();
       weather.update(iso.target, iso.view, iso.aspect, iso.right, iso.up, iso.dir, high);
-      // Sol sec et pas d'eau en vue : rien à refléter, la passe est économisée.
-      const mirror = high && (U.uWet.value > 0.01 || waterNear());
+      // Sol sec ou plein jour, et pas d'eau en vue : rien à refléter, la passe est économisée.
+      const mirror = high && ((U.uWet.value > 0.01 && U.uDay.value < 0.98) || waterNear());
       ground.uMirrorOn.value = mirror ? 1 : 0;
       if (mirror) drawMirror();
       sky.clear(gl, false);
@@ -1569,9 +1616,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     },
     rotateCamera(direction) { cutTour(); iso.rotate(direction); },
     zoomCamera(delta) { cutTour(); iso.zoom(delta); },
-    panCamera(dx, dy) { if (last && conducted(last)) return; watch = 'libre'; iso.pan(dx, dy); },
+    panCamera(dx, dy) { if (last && (conducted(last) || (iso.driving && last.view.control === 'direct'))) return; watch = 'libre'; iso.pan(dx, dy); },
     focusOn(pos) {
-      if (last && conducted(last)) return;
+      if (last && (conducted(last) || (iso.driving && last.view.control === 'direct'))) return;
       // Un homme : la vue l'accompagne. Un lieu : elle y reste jusqu'au prochain `focusOn` sur un homme.
       const man = last?.state.mission?.units
         .filter((u) => u.faction === 'equipe' && u.life !== 'mort' && u.life !== 'parti' && distance(u.pos, pos) < FOCUS_REACH)
@@ -1600,6 +1647,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       home?.dispose();
       aftermath?.dispose();
       lookout?.dispose();
+      lowering?.dispose();
+      knocked?.dispose();
+      live?.skids.dispose();
       minds.dispose();
       fx.dispose();
       marks.dispose();

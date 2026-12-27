@@ -9,10 +9,20 @@ export const CITY_SIZE = { width: 240, depth: 190 };
 
 const rect = (cx: number, cz: number, w: number, d: number): CellRect => ({ cx, cz, w, d });
 
+/** Largeur d'un trottoir, en cases. Le mobilier va contre la façade ; les piétons marchent dans la case du bord, `WALK_LINE` après la chaussée. */
+export const SIDEWALK = 2;
+export const WALK_LINE = 0.5;
+/** Coin de trottoir voulu. Près d'un bâtiment sans retrait, `roads.ts` prend le plus grand rayon qui lui laisse 1 m de trottoir. */
+export const CORNER_RADIUS = 8;
+/** Voie d'un croisement au suivant, au moins : entre deux rues proches, les coins se serrent pour la garder. */
+export const SHORTEST_LANE = 6;
+
 /**
- * Bandes de circulation, trottoirs de 3 cases compris. `lanes` : milieu de chaque voie, compté depuis le bord nord
- * ou ouest de la bande ; `dir` : 1 = vers +X ou +Z, -1 = l'inverse (on roule à droite).
- * avenue : 18 = 3 + 2 (stationnement) + 4 + 4 + 2 + 3. rue : 14 = 3 + 8 + 3.
+ * Bandes de circulation, trottoirs compris. Tout se compte depuis le bord nord ou ouest de la bande. `lanes` : milieu et largeur de chaque
+ * voie ; `dir` : 1 = vers +X ou +Z, -1 = l'inverse (on roule à droite). Aucun stationnement sur la chaussée.
+ *   petite rue   14 = 2 + 5 + 5 + 2            Quai : 15, le bord de l'eau fait 3
+ *   Centrale et Boulevard  18 = 2 + 5 + 4 (voie du milieu, pour tourner) + 5 + 2
+ *   Grande Avenue  22 = 2 + 4 + 4 + 2 (terre-plein planté) + 4 + 4 + 2
  */
 export interface RoadPlan {
   id: string;
@@ -21,52 +31,58 @@ export interface RoadPlan {
   kind: 'avenue' | 'rue' | 'rue_v1';
   /** Camions, bus et fourgons larges admis. */
   heavy: boolean;
-  lanes: { at: number; dir: 1 | -1 }[];
+  lanes: { at: number; dir: 1 | -1; width?: number }[];
+  /** Trottoirs : côté nord ou ouest, puis côté sud ou est. Absent : `SIDEWALK` des deux côtés. */
+  walk?: [number, number];
+  /** Terre-plein : on ne le traverse pas. */
+  median?: [from: number, to: number];
+  /** Voie du milieu, sans voie de circulation : on y attend pour tourner à gauche, on y double. */
+  turn?: [from: number, to: number];
 }
-const AVENUE_X = [{ at: 7, dir: -1 }, { at: 11, dir: 1 }] as const;
-const AVENUE_Z = [{ at: 7, dir: 1 }, { at: 11, dir: -1 }] as const;
-/** Rue neuve : stationnement sur 2 cases le long du trottoir nord ou ouest, puis deux voies de 3. */
-const STREET_X = [{ at: 6.5, dir: -1 }, { at: 9.5, dir: 1 }] as const;
-const STREET_Z = [{ at: 6.5, dir: 1 }, { at: 9.5, dir: -1 }] as const;
-/** Banlieue : stationnement des deux côtés, deux voies de 2 au milieu. */
-const V1_X = [{ at: 6, dir: -1 }, { at: 8, dir: 1 }] as const;
-
+const WAYS = {
+  /** Deux voies de 5 m. */
+  rue: { x: [{ at: 4.5, dir: -1, width: 5 }, { at: 9.5, dir: 1, width: 5 }], z: [{ at: 4.5, dir: 1, width: 5 }, { at: 9.5, dir: -1, width: 5 }] },
+  milieu: { x: [{ at: 4.5, dir: -1, width: 5 }, { at: 13.5, dir: 1, width: 5 }], z: [{ at: 4.5, dir: 1, width: 5 }, { at: 13.5, dir: -1, width: 5 }] },
+  double: {
+    x: [{ at: 4, dir: -1, width: 4 }, { at: 8, dir: -1, width: 4 }, { at: 14, dir: 1, width: 4 }, { at: 18, dir: 1, width: 4 }],
+    z: [{ at: 4, dir: 1, width: 4 }, { at: 8, dir: 1, width: 4 }, { at: 14, dir: -1, width: 4 }, { at: 18, dir: -1, width: 4 }],
+  },
+} as const;
 const road = (
-  id: string, axis: RoadPlan['axis'], band: CellRect, kind: RoadPlan['kind'], heavy: boolean,
-  lanes: readonly { at: number; dir: 1 | -1 }[],
-): RoadPlan => ({ id, axis, band, kind, heavy, lanes: lanes.map((l) => ({ ...l })) });
+  id: string, axis: RoadPlan['axis'], band: CellRect, kind: RoadPlan['kind'], heavy: boolean, form: keyof typeof WAYS = 'rue',
+  more: Partial<RoadPlan> = {},
+): RoadPlan => ({ id, axis, band, kind, heavy, lanes: WAYS[form][axis].map((l) => ({ ...l })), ...more });
 
 export const ROADS: RoadPlan[] = [
   // Nord-sud
-  road('avenue_ouest', 'z', rect(40, 0, 14, 172), 'rue', true, STREET_Z),
-  road('avenue_centrale', 'z', rect(94, 0, 18, 172), 'avenue', true, AVENUE_Z),
-  road('avenue_est', 'z', rect(176, 0, 14, 172), 'rue', true, STREET_Z),
+  road('avenue_ouest', 'z', rect(40, 0, 14, 172), 'rue', true),
+  road('avenue_centrale', 'z', rect(94, 0, 18, 172), 'avenue', true, 'milieu', { turn: [7, 11] }),
+  road('avenue_est', 'z', rect(176, 0, 14, 172), 'rue', true),
   // Est-ouest
-  road('rue_acacias', 'x', rect(0, 12, 94, 14), 'rue_v1', false, V1_X),
-  road('rue_moulin', 'x', rect(0, 38, 94, 14), 'rue_v1', false, V1_X),
-  road('rue_gare', 'x', rect(0, 64, 94, 14), 'rue_v1', false, V1_X),
-  road('grande_avenue', 'x', rect(0, 90, 240, 18), 'avenue', true, AVENUE_X),
-  road('boulevard_lumiere', 'x', rect(112, 14, 128, 18), 'avenue', true, AVENUE_X),
-  road('rue_casino', 'x', rect(112, 50, 128, 14), 'rue', false, STREET_X),
-  road('rue_conteneurs', 'x', rect(0, 126, 94, 14), 'rue', true, STREET_X),
-  road('rue_docks', 'x', rect(112, 126, 128, 14), 'rue', true, STREET_X),
-  road('quai_brumes', 'x', rect(0, 158, 240, 14), 'rue', true, STREET_X),
+  road('rue_acacias', 'x', rect(0, 12, 94, 14), 'rue_v1', false),
+  road('rue_moulin', 'x', rect(0, 38, 94, 14), 'rue_v1', false),
+  road('rue_gare', 'x', rect(0, 64, 94, 14), 'rue_v1', false),
+  road('grande_avenue', 'x', rect(0, 90, 240, 22), 'avenue', true, 'double', { median: [10, 12] }),
+  road('boulevard_lumiere', 'x', rect(112, 14, 128, 18), 'avenue', true, 'milieu', { turn: [7, 11] }),
+  road('rue_casino', 'x', rect(112, 50, 128, 14), 'rue', false),
+  road('rue_conteneurs', 'x', rect(0, 126, 94, 14), 'rue', true),
+  road('rue_docks', 'x', rect(112, 126, 128, 14), 'rue', true),
+  // Bord de l'eau : 3 m de quai au lieu d'un trottoir.
+  road('quai_brumes', 'x', rect(0, 158, 240, 15), 'rue', true, 'rue', { walk: [2, 3] }),
 ];
-/**
- * À l'est de l'avenue ouest, les rues de la Banlieue sont barrées par des bennes, comme en V1 : aucune voie n'y passe.
- * Les voies de ces rues s'arrêtent à ce x. Une voiture volée se faufile par les trottoirs.
- */
-export const BANLIEUE_LANES_END = 40;
+/** Chaussée d'une rue, d'un bord à l'autre, comptée depuis le bord de sa bande. */
+export function roadwayOf(r: RoadPlan): [from: number, to: number] {
+  const [a, b] = r.walk ?? [SIDEWALK, SIDEWALK];
+  return [a, (r.axis === 'x' ? r.band.d : r.band.w) - b];
+}
 /** Croisements à feux : grande avenue et boulevard avec les trois nord-sud, plus les deux rues du Port avec la centrale. */
 export const LIGHTS: [string, string][] = [
   ['grande_avenue', 'avenue_ouest'], ['grande_avenue', 'avenue_centrale'], ['grande_avenue', 'avenue_est'],
   ['boulevard_lumiere', 'avenue_centrale'], ['boulevard_lumiere', 'avenue_est'], ['rue_casino', 'avenue_centrale'],
   ['quai_brumes', 'avenue_centrale'], ['rue_docks', 'avenue_centrale'],
 ];
-/**
- * Rue en travaux : ses murets de la V1 sont posés sur la chaussée. Aucune voie n'y passe, on y entre à pied ou au volant.
- */
-export const CLOSED_ROADS = ['rue_gare'];
+/** Rues barrées aux voitures : aucune voie n'y passe. Plus aucune depuis que le chantier de la Gare est sur le côté. */
+export const CLOSED_ROADS: string[] = [];
 /** Vitesse des voies, en m/s. Réglage de tracé, à déplacer dans `traffic.json` si on veut l'équilibrer. */
 export const LANE_SPEED = { avenue: 12, rue: 9.5, rue_v1: 7.5, virage: 5.5 };
 /** Passages piétons hors croisement, de part et d'autre de la Place du Marché : premier x, 3 cases de large. */
@@ -75,7 +91,7 @@ export const MID_CROSSINGS: { road: string; cx: number }[] = [
   { road: 'grande_avenue', cx: 136 }, { road: 'grande_avenue', cx: 159 },
 ];
 
-export const WATER: CellRect[] = [rect(0, 172, 240, 18)];
+export const WATER: CellRect[] = [rect(0, 173, 240, 17)];
 
 export const DISTRICT_PLAN: Record<DistrictId, {
   rects: CellRect[]; streets: StreetId[]; gang: GangId; boss: EnemyId; bossStreet: StreetId;
@@ -100,28 +116,28 @@ export interface StreetPlan2 {
 export type NewStreetId = Exclude<StreetId, 'rue_acacias' | 'rue_moulin' | 'rue_gare'>;
 export const STREET_PLAN: Record<NewStreetId, StreetPlan2> = {
   boulevard_lumiere: {
-    band: rect(112, 14, 128, 18), area: rect(112, 0, 78, 50), capture: rect(142, 17, 12, 12),
-    home: rect(161, 14, 10, 15),
+    band: rect(112, 14, 128, 18), area: rect(112, 0, 78, 50), capture: rect(142, 14, 12, 18),
+    home: rect(161, 14, 10, 16),
   },
   rue_casino: {
-    band: rect(112, 50, 128, 14), area: rect(176, 32, 64, 58), capture: rect(200, 53, 12, 8),
-    home: rect(165, 50, 10, 11),
+    band: rect(112, 50, 128, 14), area: rect(176, 32, 64, 58), capture: rect(206, 50, 12, 14),
+    home: rect(165, 50, 10, 12),
   },
   place_marche: {
-    band: rect(130, 64, 36, 26), area: rect(112, 50, 64, 58), capture: rect(142, 71, 12, 12),
-    home: rect(119, 90, 10, 15),
+    band: rect(130, 64, 36, 26), area: rect(112, 50, 64, 62), capture: rect(142, 71, 12, 12),
+    home: rect(119, 90, 10, 20),
   },
   rue_docks: {
-    band: rect(112, 126, 128, 14), area: rect(112, 108, 128, 50), capture: rect(140, 129, 12, 8),
-    home: rect(113, 126, 10, 11),
+    band: rect(112, 126, 128, 14), area: rect(112, 108, 128, 50), capture: rect(160, 114, 14, 16),
+    home: rect(113, 126, 10, 12),
   },
   rue_conteneurs: {
-    band: rect(0, 126, 94, 14), area: rect(0, 108, 94, 50), capture: rect(68, 129, 12, 8),
-    home: rect(27, 126, 10, 11),
+    band: rect(0, 126, 94, 14), area: rect(0, 108, 94, 50), capture: rect(76, 125, 12, 15),
+    home: rect(27, 126, 10, 12),
   },
   quai_brumes: {
-    band: rect(0, 158, 240, 14), area: rect(94, 140, 110, 32), capture: rect(140, 161, 12, 8),
-    home: rect(114, 158, 10, 11),
+    band: rect(0, 158, 240, 15), area: rect(94, 140, 110, 33), capture: rect(142, 151, 14, 15),
+    home: rect(114, 158, 10, 12),
   },
 };
 

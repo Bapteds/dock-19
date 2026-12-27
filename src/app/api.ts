@@ -56,6 +56,8 @@ export interface DriveSettings {
   steering: 'volant' | 'direction';
   /** fixe : la caméra ne tourne jamais seule. suit : elle garde l'avant de la voiture vers le haut de l'écran. */
   camera: 'fixe' | 'suit';
+  /** Aide pour rester dans sa voie quand on ne touche pas la direction. Absente : `TRAFFIC.car.laneHelp.on`. */
+  aide?: boolean;
 }
 export const DEFAULT_DRIVE: DriveSettings = { steering: 'volant', camera: 'fixe' };
 /** Réglages de conduite, valeurs de départ comprises : `drive` manque dans les réglages enregistrés avant la grande ville. */

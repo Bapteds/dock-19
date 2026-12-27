@@ -6,18 +6,20 @@ import { DISTRICTS, TRAFFIC, VEHICLES } from '../../data';
 import { trafficDensity, weatherMult } from '../city';
 import { angleDelta, clamp, distance, districtAt, rectCenter } from '../query';
 import type { CellRect, EntityId, Lane, MapDef, MissionState, SimContext, Vec2, Vehicle, VehicleId } from '../types';
-import { lineOfSight } from '../world';
+import { hurried, makeWay } from '../ai/yield';
+import { lineOfSight, WIDE_TURNS } from '../world';
 import { emptyVehicle, makeVehicle, park, spotNear } from './boarding';
 import { arrive, clearWay, detour, halt, keepRoute, leadsOn, stuck, swerve, watchDistance, type Urgent } from './calls';
-import { nudge } from './damage';
+import { slide } from './bump';
+import { honk, nudge } from './damage';
 import {
-  addDiscs, discsAround, hasCrew, isCalled, isParked, shapeOf, spillTrunk, specOf, teamDistance, toLocal, unitIn, vm, type Cause, type Disc,
+  addDiscs, discsAround, groundAt, hasCrew, isCalled, isLong, isParked, isPushed, shapeOf, solid, spillTrunk, specOf, teamDistance, toLocal, turnFor, unitIn, vm, type Cause, type Disc,
 } from './common';
 import { startManoeuvre, stepManoeuvre, stopDistance } from './drive';
 import { lightAt } from './lights';
 import { manoeuvre, type Target } from './plan';
 
-const T = TRAFFIC;
+const T = TRAFFIC, K = TRAFFIC.car;
 // Réglages techniques, sans effet sur l'équilibrage.
 const FAR_STEPS = 4;
 /** Deux voies d'un croisement se gênent si elles passent à moins de cette distance. */
@@ -34,6 +36,8 @@ const SIDE_SPEED = 1.6;
 const CREEP = 2;
 /** Ni place pour contourner ni pour faire demi-tour : attente avant d'avancer au pas, et durée, en secondes. */
 const PUSH_AFTER = 15, PUSH_FOR = 6;
+/** Écarts essayés pour laisser passer le joueur, et longueur de rue à vérifier, en mètres. */
+const ROOMS = [1.1, 0.8, 0.5, 0.3], ROOM_AHEAD = 18;
 /** Place gardée devant un obstacle fixe, pour pouvoir le contourner. */
 const SWERVE = 3.6;
 /** V4. Sirène : allure en plus, vitesse pour passer un feu rouge, vitesse de celui qui se range. */
@@ -46,6 +50,8 @@ const CALLED = { walk: 2, walkCalm: 5, cross: 6, around: 1.5, push: 6 };
 const TOWED_AFTER = 40;
 /** Patrouille à l'arrêt sans raison, en secondes. */
 const POLICE_IDLE = 8;
+/** Deux voies de même sens se touchent si leurs bouts sont à moins de cette distance ; place libre derrière et devant pour passer de l'une à l'autre. */
+const BESIDE = 5, SLIP_BACK = 10, SLIP_AHEAD = 12;
 /** Demi-tours : nombre de poses essayées, délai entre deux essais. */
 const TURN_NODES = 700, TURN_RETRY = 6;
 /**
@@ -71,12 +77,18 @@ interface Net {
   map: MapDef;
   /** Voies de croisement qui coupent celle-ci. */
   clash: number[][];
+  /** `voie * nombre de voies + autre` -> distance sur l'autre voie après laquelle elle ne gêne plus celle-ci. */
+  past: Map<number, number>;
   walks: { rect: CellRect; at: number }[][];
   axis: ('x' | 'z')[];
   /** Un camion long n'aime que les voies droites. */
   bend: number[];
   /** Mène directement hors de la carte. */
   exit: boolean[];
+  /** Voies qui partent du bout de celle-ci, virages larges des longs véhicules compris. */
+  turns: number[][];
+  /** Voie voisine de même sens, sur une avenue à quatre voies : on y passe pour doubler. */
+  beside: (number | null)[];
   ends: number[][];
   weight: number;
 }
@@ -85,8 +97,14 @@ function netOf(map: MapDef): Net {
   if (net && net.map === map) return net;
   const { lanes, crosswalks } = map.roads;
   const samples = lanes.map((l) => (l.junction === null ? [] : Array.from({ length: Math.ceil(l.length * 2) + 1 }, (_, i) => pointAt(l, Math.min(l.length, i / 2)))));
+  const past = new Map<number, number>();
+  for (const a of lanes) if (a.junction !== null) for (const b of lanes) {
+    if (b.junction !== a.junction || b === a) continue;
+    const end = samples[b.id].findLastIndex((q) => samples[a.id].some((p) => Math.abs(p.x - q.x) < CLASH && Math.abs(p.z - q.z) < CLASH && distance(p, q) < CLASH));
+    if (end >= 0) past.set(a.id * lanes.length + b.id, end / 2);
+  }
   const n: Net = {
-    map,
+    map, past,
     clash: lanes.map((a) => (a.junction === null ? [] : lanes.filter((b) => b.junction === a.junction && b !== a
       && !sameStart(a, b) && samples[a.id].some((p) => samples[b.id].some((q) => Math.abs(p.x - q.x) < CLASH && Math.abs(p.z - q.z) < CLASH && distance(p, q) < CLASH))).map((b) => b.id))),
     walks: lanes.map(() => []),
@@ -96,6 +114,9 @@ function netOf(map: MapDef): Net {
     }),
     bend: lanes.map((l) => Math.abs(angleDelta(headingAt(l, 0), headingAt(l, l.length)))),
     exit: lanes.map((l) => l.next.length === 0),
+    turns: lanes.map((l) => l.next.flatMap((id) => (WIDE_TURNS.has(id) ? [id, WIDE_TURNS.get(id)!] : [id]))),
+    beside: lanes.map((l) => (l.junction !== null ? null : lanes.find((o) => o !== l && o.junction === null && Math.abs(o.length - l.length) < 0.5
+      && distance(o.points[0], l.points[0]) < BESIDE && distance(o.points[o.points.length - 1], l.points[l.points.length - 1]) < BESIDE)?.id ?? null)),
     ends: lanes.map((l) => lanes.filter((o) => o.next.includes(l.id)).map((o) => o.id)),
     weight: lanes.reduce((s, l) => s + (l.junction === null ? l.length : 0), 0),
   };
@@ -106,26 +127,45 @@ function netOf(map: MapDef): Net {
 }
 const sameStart = (a: Lane, b: Lane) => Math.hypot(a.points[0].x - b.points[0].x, a.points[0].z - b.points[0].z) < 0.1;
 
-export function pointAt(l: Lane, at: number): Vec2 {
+/** Pentes d'une voie courbe à chacun de ses points, en mètres par mètre : elle passe par ses points sans angle. null : tout droit. */
+const slopes = new WeakMap<Lane, Vec2[] | null>();
+function slopesOf(l: Lane): Vec2[] | null {
+  let list = slopes.get(l);
+  if (list !== undefined) return list;
+  const { points: p } = l, n = p.length;
+  list = null;
+  if (n > 2) {
+    const chord = (i: number): Vec2 => { const d = distance(p[i], p[i + 1]) || 1; return { x: (p[i + 1].x - p[i].x) / d, z: (p[i + 1].z - p[i].z) / d }; };
+    const inner = p.map((_, i) => { const a = chord(Math.max(0, Math.min(n - 2, i - 1))), b = chord(Math.min(n - 2, i)); return { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }; });
+    // Aux bouts, la pente prolonge le virage : elle rejoint l'axe de la rue.
+    const c0 = chord(0), c1 = chord(n - 2);
+    inner[0] = { x: 1.5 * c0.x - 0.5 * inner[1].x, z: 1.5 * c0.z - 0.5 * inner[1].z };
+    inner[n - 1] = { x: 1.5 * c1.x - 0.5 * inner[n - 2].x, z: 1.5 * c1.z - 0.5 * inner[n - 2].z };
+    list = inner;
+  }
+  slopes.set(l, list);
+  return list;
+}
+/** Morceau de la voie où tombe `at`, longueur de ce morceau, et part déjà faite, 0 à 1 (plus au-delà du bout). */
+function pieceAt(l: Lane, at: number): { i: number; len: number; t: number } {
   let left = at;
-  for (let i = 1; i < l.points.length; i++) {
+  for (let i = 1; ; i++) {
     const a = l.points[i - 1], b = l.points[i], len = Math.hypot(b.x - a.x, b.z - a.z);
-    if (left <= len || i === l.points.length - 1) {
-      const t = left / len;
-      return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
-    }
+    if (left <= len || i === l.points.length - 1) return { i, len, t: left / len };
     left -= len;
   }
-  return { ...l.points[0] };
+}
+export function pointAt(l: Lane, at: number): Vec2 {
+  const { i, len, t } = pieceAt(l, at), a = l.points[i - 1], b = l.points[i], s = slopesOf(l);
+  if (!s || t > 1) return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+  const t2 = t * t, t3 = t2 * t, h1 = 2 * t3 - 3 * t2 + 1, h2 = (t3 - 2 * t2 + t) * len, h3 = 3 * t2 - 2 * t3, h4 = (t3 - t2) * len, m = s[i - 1], n = s[i];
+  return { x: h1 * a.x + h2 * m.x + h3 * b.x + h4 * n.x, z: h1 * a.z + h2 * m.z + h3 * b.z + h4 * n.z };
 }
 export function headingAt(l: Lane, at: number): number {
-  let left = at;
-  for (let i = 1; i < l.points.length; i++) {
-    const a = l.points[i - 1], b = l.points[i], len = Math.hypot(b.x - a.x, b.z - a.z);
-    if (left <= len || i === l.points.length - 1) return Math.atan2(b.x - a.x, b.z - a.z);
-    left -= len;
-  }
-  return 0;
+  const { i, len, t } = pieceAt(l, at), a = l.points[i - 1], b = l.points[i], s = slopesOf(l);
+  if (!s || t > 1) return Math.atan2(b.x - a.x, b.z - a.z);
+  const d1 = (6 * t * t - 6 * t) / len, d2 = 3 * t * t - 4 * t + 1, d4 = 3 * t * t - 2 * t, m = s[i - 1], n = s[i];
+  return Math.atan2(d1 * (a.x - b.x) + d2 * m.x + d4 * n.x, d1 * (a.z - b.z) + d2 * m.z + d4 * n.z);
 }
 /** Distance depuis le début du point de la voie le plus proche. */
 export function project(l: Lane, p: Vec2): { at: number; side: number; gap: number } {
@@ -158,6 +198,8 @@ interface Flow {
   grip: number;
   /** V4. Croisements dont une sirène approche. */
   urgent: Urgent[];
+  /** La voiture du joueur, si elle roule ou klaxonne. */
+  boss: Vehicle | null;
 }
 const pool: { on: Vehicle[][]; inside: Vehicle[][]; waiting: Vehicle[][] } = { on: [], inside: [], waiting: [] };
 function lists(which: keyof typeof pool, n: number): Vehicle[][] {
@@ -172,16 +214,16 @@ export function stepFlow(ctx: SimContext, m: MissionState): void {
   const { state, map } = ctx, { vehicles } = state.traffic, { lanes, junctions } = map.roads;
   const f: Flow = {
     ctx, m, net: netOf(map), lanes, on: lists('on', lanes.length), inside: lists('inside', lanes.length),
-    waiting: lists('waiting', junctions.length), things: [], people: [], walks: new Map(), taken: new Set(), grip: weatherMult(state, 'gripMult'), urgent: [],
+    waiting: lists('waiting', junctions.length), things: [], people: [], walks: new Map(), taken: new Set(), grip: weatherMult(state, 'gripMult'), urgent: [], boss: hurried(state),
   };
   for (const v of vehicles) {
     // De travers, ses coins dépassent des cercles.
-    if (vm(v).remorque !== undefined) continue;
+    if (vm(v).remorque !== undefined && !isPushed(v)) continue;
     if (!onRails(v)) { addDiscs(f.things, v, Math.abs(Math.sin(2 * v.heading)) * 0.3); continue; }
     const mem = vm(v);
     if (Math.abs(mem.ecart ?? 0) > 0.8) addDiscs(f.things, v);
     // Serré à droite devant une sirène, ou en quittant le bord, il ne gêne pas la voie d'en face.
-    const aside = (mem.range !== undefined || mem.appel !== undefined) && (mem.ecart ?? 0) < 0.8;
+    const aside = (mem.range !== undefined || mem.appel !== undefined || mem.serre !== undefined) && (mem.ecart ?? 0) < 0.8;
     if (!aside && (mem.depasse !== undefined || Math.abs(mem.ecart ?? 0) > 0.8)) f.taken.add(lanes[v.lane!.id].opposite ?? -1);
     insert(f.on[v.lane!.id], v);
     if (lanes[v.lane!.id].junction !== null) f.inside[v.lane!.id].push(v);
@@ -241,7 +283,7 @@ function ride(f: Flow, v: Vehicle): void {
     if (v.mode === 'fuite') v.mode = 'circule';
   }
   // Vitesse
-  const spec = specOf(v), want = mem.vise ?? 0;
+  const spec = specOf(v).civil, want = mem.vise ?? 0;
   const down = want < v.speed;
   const rate = (down ? spec.braking * f.grip : spec.acceleration * (v.mode === 'fuite' || v.siren ? 1 : EASY_GAS)) * dt;
   v.speed = Math.max(0, v.speed + clamp(want - v.speed, -rate, rate));
@@ -299,7 +341,7 @@ function advance(f: Flow, v: Vehicle, ds: number): void {
 /** Toujours deux voies d'avance. */
 function route(f: Flow, v: Vehicle): void {
   if (isCalled(v)) { keepRoute(f.ctx, v); return; }
-  const heavy = VEHICLES[v.model].heavy, long = shapeOf(v.model).l > 7;
+  const heavy = VEHICLES[v.model].heavy, long = isLong(v.model);
   while (v.route.length < 2) {
     const last = f.lanes[v.route[v.route.length - 1] ?? v.lane!.id];
     let next = last.next.filter((id) => !heavy || f.lanes[id].heavy);
@@ -313,7 +355,7 @@ function route(f: Flow, v: Vehicle): void {
         if (stays.length && f.ctx.rng.chance(0.85)) next = stays;
       }
     }
-    v.route.push(f.ctx.rng.pick(next));
+    v.route.push(turnFor(v.model, f.ctx.rng.pick(next)));
   }
 }
 
@@ -323,7 +365,7 @@ const rear = (v: Vehicle) => nose(v) - shapeOf(v.model).l - (vm(v).traine ?? 0);
 
 /** Décide de la vitesse voulue. */
 function think(f: Flow, v: Vehicle, dt: number): void {
-  const { ctx, m, lanes } = f, mem = vm(v), spec = specOf(v), now = ctx.state.time.now;
+  const { ctx, m, lanes } = f, mem = vm(v), spec = specOf(v).civil, now = ctx.state.time.now;
   route(f, v);
   const lane = v.lane!, here = lanes[lane.id], { l } = shapeOf(v.model);
   const called = isCalled(v), siren = called && v.siren, scared = v.mode === 'fuite';
@@ -365,7 +407,7 @@ function think(f: Flow, v: Vehicle, dt: number): void {
   if (called && mem.appel === 'route' && lane.id === mem.voie && mem.halte! > lane.at - 1.5) hold(Math.max(0, mem.halte! - lane.at), 0, null);
 
   // Celui qui vient de partir vers une autre rue a encore l'arrière ici.
-  for (const id of here.next) {
+  for (const id of f.net.turns[here.id]) {
     if (id !== v.route[0]) for (const o of f.on[id]) if (rear(o) < 4) leader(o, here.length - lane.at + rear(o));
   }
 
@@ -427,6 +469,17 @@ function think(f: Flow, v: Vehicle, dt: number): void {
       want = Math.min(want, Math.abs((mem.ecart ?? 0) - mem.ecartVoulu) > 0.1 ? YIELD_SPEED : 0);
       if (want < 0.15) mem.attente = 0;
     } else { delete mem.range; delete mem.cote; mem.ecartVoulu = 0; }
+  }
+  // Le joueur arrive vite derrière, ou klaxonne : on se serre à droite et on ralentit, sans mordre le trottoir.
+  const free = !called && !scared && mem.range === undefined && mem.depasse === undefined;
+  const way = f.boss && free && here.junction === null ? makeWay(ctx.state, v, f.boss) : null;
+  if (way) {
+    mem.serre = Math.max(way.side, -roomRight(f, v, here, lane.at));
+    mem.ecartVoulu = mem.serre;
+    want = Math.min(want, top * way.pace);
+  } else if (mem.serre !== undefined) {
+    delete mem.serre;
+    if (free) mem.ecartVoulu = 0;
   }
   // Quelqu'un reste planté devant : il se contourne comme le reste, puis on le pousse au pas.
   if (called && (mem.attente ?? 0) > CALLED.around) mem.contourne = now + CALLED.cross;
@@ -490,12 +543,18 @@ function mayGo(f: Flow, v: Vehicle, here: Lane, now: number): boolean {
   });
 }
 function canEnter(f: Flow, v: Vehicle, turn: number): boolean {
-  for (const id of f.net.clash[turn]) if (f.inside[id].some((o) => o !== v)) return false;
+  // Celui qui a déjà passé l'endroit où les deux voies se coupent ne gêne plus.
+  for (const id of f.net.clash[turn]) if (f.inside[id].some((o) => o !== v && tailOn(f, o, id) < f.net.past.get(turn * f.lanes.length + id)!)) return false;
   // Du même départ : celui d'avant doit avoir dégagé, même s'il tourne ailleurs.
-  for (const id of f.lanes[v.lane!.id].next) {
+  for (const id of f.net.turns[v.lane!.id]) {
     if (id !== turn && f.on[id].some((o) => rear(o) < 6)) return false;
   }
   return exitFree(f, v, turn);
+}
+/** Où en est l'arrière de `o` sur la voie de croisement `id` : avant elle s'il attend encore son tour, au-delà de son bout s'il en sort. */
+function tailOn(f: Flow, o: Vehicle, id: number): number {
+  if (!o.lane) return Infinity;
+  return o.lane.id === id ? rear(o) : vm(o).depuis === id ? f.lanes[id].length + rear(o) : -Infinity;
 }
 /** Assez de place après le croisement pour ne pas s'y arrêter. */
 function exitFree(f: Flow, v: Vehicle, turn: number): boolean {
@@ -533,6 +592,21 @@ function crossing(f: Flow, r: CellRect): boolean {
   return busy;
 }
 
+/** De combien `v` peut se serrer à droite, en mètres : entière sur la chaussée, sans rien ni personne devant elle, jusqu'à `ROOM_AHEAD` mètres. */
+function roomRight(f: Flow, v: Vehicle, lane: Lane, at: number): number {
+  const { w, l } = shapeOf(v.model), { ctx } = f, end = Math.min(lane.length, at + ROOM_AHEAD);
+  const around = (o: Disc) => o.id !== v.id && Math.abs(o.x - v.pos.x) < ROOM_AHEAD + l && Math.abs(o.z - v.pos.z) < ROOM_AHEAD + l;
+  const near = [...f.things.filter(around), ...f.people.filter(around)];
+  return ROOMS.find((pull) => {
+    for (let d = Math.max(0, at - l); d <= end; d += 1.5) {
+      const p = pointAt(lane, d), h = headingAt(lane, d), rx = -Math.cos(h), rz = Math.sin(h), out = pull + w / 2 + 0.1;
+      const x = p.x + rx * out, z = p.z + rz * out;
+      if (groundAt(ctx.map, x, z) !== 'route' || solid(ctx, Math.floor(x), Math.floor(z))) return false;
+      if (near.some((o) => Math.hypot(o.x - p.x - rx * pull, o.z - p.z - rz * pull) < o.r + w / 2 + (o.soft ? 0.8 : 0.15))) return false;
+    }
+    return true;
+  }) ?? 0;
+}
 /** Quelqu'un tout près devant la carrosserie, dans l'axe où elle est vraiment. */
 function brushes(f: Flow, v: Vehicle, reach: number): boolean {
   const { w, l } = shapeOf(v.model);
@@ -581,10 +655,10 @@ function blocked(f: Flow, v: Vehicle, m: MissionState, cause: Cause, length: num
   const { ctx } = f, mem = vm(v), now = ctx.state.time.now, wait = mem.attente ?? 0;
   if ((cause === 'pieton' || cause === 'obstacle') && wait > T.horn.after && now >= (mem.klaxon ?? 0) && teamDistance(m, v.pos) <= T.simpleBeyond) {
     mem.klaxon = now + T.horn.every;
-    v.hornUntil = now + 0.6;
-    ctx.emit({ type: 'horn', vehicleId: v.id, pos: { ...v.pos } });
+    honk(ctx, v);
   }
   if (isCalled(v)) {
+    if (cause !== null && wait > CALLED.around && slip(f, v, length)) return;
     if (wait > FREE.after && now >= (mem.demiTour ?? 0) && f.lanes[v.lane!.id].junction === null) {
       mem.demiTour = now + FREE.retry;
       if (free(f, v)) return;
@@ -633,7 +707,7 @@ export function outOfSight(ctx: SimContext, m: MissionState, p: Vec2): boolean {
 /** Double par la voie d'en face si elle est libre assez longtemps. */
 function pass(f: Flow, v: Vehicle, length: number): boolean {
   const mem = vm(v), here = f.lanes[v.lane!.id];
-  if (here.opposite === null) return false;
+  if (here.opposite === null) return slip(f, v, length);
   const other = f.lanes[here.opposite], a = pointAt(here, here.length / 2), b = pointAt(other, other.length / 2);
   const side = Math.hypot(a.x - b.x, a.z - b.z);
   const at = v.lane!.at;
@@ -663,6 +737,32 @@ function pass(f: Flow, v: Vehicle, length: number): boolean {
   mem.ecartVoulu = side;
   mem.depasse = end - 1;
   mem.attente = 0;
+  return true;
+}
+
+/** Avenue à quatre voies : il passe sur la voie voisine et y reste, si elle est libre autour de lui. */
+function slip(f: Flow, v: Vehicle, length: number): boolean {
+  const mem = vm(v), here = f.lanes[v.lane!.id], beside = f.net.beside[here.id];
+  if (beside === null || mem.accord !== undefined) return false;
+  const to = f.lanes[beside], { w } = shapeOf(v.model), q = project(to, pointAt(here, v.lane!.at));
+  // Trop près du croisement : il attend.
+  if (q.at > to.length - length - 2) return false;
+  if (isCalled(v) && !leadsOn(f.ctx, v, to, q.at)) return false;
+  if (f.on[to.id].some((o) => o.lane && nose(o) > q.at - length - Math.max(SLIP_BACK, o.speed * 2) && rear(o) < q.at + SLIP_AHEAD)) return false;
+  for (let d = Math.max(0, q.at - length); d < Math.min(to.length, q.at + SLIP_AHEAD); d += 1) {
+    const p = pointAt(to, d);
+    if ([...f.things, ...f.people].some((o) => o.id !== v.id && Math.hypot(o.x - p.x, o.z - p.z) < o.r + w / 2 + (o.soft ? 0.6 : 0.1))) return false;
+  }
+  f.on[here.id].splice(f.on[here.id].indexOf(v), 1);
+  v.lane = { id: to.id, at: q.at };
+  v.route = [];
+  delete mem.ligne; delete mem.depuis;
+  // Il y est déjà, décalé d'une voie : `advance` le rabat au milieu de la nouvelle.
+  mem.ecart = (mem.ecart ?? 0) + q.side;
+  mem.ecartVoulu = 0;
+  mem.attente = 0;
+  insert(f.on[to.id], v);
+  route(f, v);
   return true;
 }
 
@@ -724,6 +824,7 @@ function steerTo(f: Flow, v: Vehicle, targets: readonly Target[], lane: number, 
 /** En pleine manœuvre, puis retour sur la voie. */
 function offRails(f: Flow, v: Vehicle): void {
   const { ctx, m } = f, mem = vm(v);
+  if (mem.heurt !== undefined && bumped(f, v)) return;
   const state = mem.manoeuvre ? stepManoeuvre(ctx, v, f.people.filter((p) => Math.abs(p.x - v.pos.x) < 8 && Math.abs(p.z - v.pos.z) < 8)) : 'bloque';
   if (state === 'suit') return;
   if (state === 'fini' && mem.rejoint !== undefined && joinLane(f.ctx, v, f.lanes[mem.rejoint])) return;
@@ -738,6 +839,25 @@ function offRails(f: Flow, v: Vehicle): void {
   if (ctx.state.time.now < (mem.prochainPlan ?? 0)) return;
   mem.prochainPlan = ctx.state.time.now + U.regainEvery;
   regain(ctx, v);
+}
+/** Poussé hors de sa voie : il glisse, reprend ses esprits, puis se remet dedans, ou manœuvre s'il est de travers. Vrai tant que rien d'autre n'est à faire. */
+function bumped(f: Flow, v: Vehicle): boolean {
+  const { ctx, m } = f, mem = vm(v), { now } = ctx.state.time;
+  if (v.speed || v.slip || v.spin || now - mem.heurt! < 0.1) { slide(ctx, v); return true; }
+  v.braking = true;
+  if (now - mem.heurt! < K.regainAfter) return true;
+  delete mem.heurt;
+  if (mem.abandon) { flee(ctx, m, v); return true; }
+  const lane = mem.rejoint === undefined ? undefined : f.lanes[mem.rejoint], { l } = shapeOf(v.model);
+  if (lane) {
+    // Presque dans l'axe, le nez encore le long de sa voie : il repart d'où il est et s'y rabat en roulant.
+    const q = project(lane, { x: v.pos.x + (Math.sin(v.heading) * l) / 2, z: v.pos.z + (Math.cos(v.heading) * l) / 2 });
+    if (q.gap < 2.5 && q.gap - Math.abs(q.side) < 0.2 && Math.abs(angleDelta(v.heading, headingAt(lane, q.at))) < 0.6 && joinLane(ctx, v, lane)) return true;
+  }
+  if (regain(ctx, v)) return true;
+  // Un véhicule appelé s'arrête là ; les autres essaient encore, voir la suite de `offRails`.
+  mem.prochainPlan = now + U.regainEvery;
+  return !isCalled(v);
 }
 /** De travers, hors de sa voie : manœuvre jusqu'à la voie prévue, sinon la plus proche. Vrai s'il s'y met. */
 export function regain(ctx: SimContext, v: Vehicle): boolean {
@@ -761,6 +881,7 @@ export function joinLane(ctx: SimContext, v: Vehicle, lane: Lane): boolean {
   const nose = { x: v.pos.x + (Math.sin(v.heading) * l) / 2, z: v.pos.z + (Math.cos(v.heading) * l) / 2 };
   const q = project(lane, nose);
   if (q.gap > 6 || Math.abs(angleDelta(v.heading, headingAt(lane, q.at))) > 1) return false;
+  v.slip = v.spin = v.hold = 0;
   v.lane = { id: lane.id, at: Math.min(q.at, lane.length - 0.01) };
   v.route = [];
   const mem = vm(v);
@@ -789,7 +910,7 @@ export function startle(ctx: SimContext, v: Vehicle): void {
     const { lanes, junctions } = ctx.map.roads;
     const f: Flow = {
       ctx, m: ctx.state.mission!, net: netOf(ctx.map), lanes, on: lanes.map(() => []), inside: [], waiting: junctions.map(() => []),
-      things: [], people: [], walks: new Map(), taken: new Set(), grip: 1, urgent: [],
+      things: [], people: [], walks: new Map(), taken: new Set(), grip: 1, urgent: [], boss: null,
     };
     for (const o of ctx.state.traffic.vehicles) if (onRails(o)) f.on[o.lane!.id].push(o);
     if (turnBack(f, v)) ctx.emit({ type: 'skid', vehicleId: v.id, pos: { ...v.pos }, force: 0.7 });

@@ -3,6 +3,7 @@
  * vente. Un seul conseil à l'écran à la fois. Ils s'effacent seuls et rien ne s'arrête. La suite (blanchir, acheter) se lit dans « À faire », à la planque.
  */
 import type { ComponentChildren } from 'preact';
+import { driveSettings } from '../app/api';
 import type { KeyAction } from '../app/keys';
 import { isPhoneOut } from '../core/phone';
 import { distance, isActive } from '../core/query';
@@ -18,6 +19,9 @@ import { store, useGame, useLocal, type GuideId } from './store';
 import { v3Open } from './text';
 
 const KEY = 'clan.guides';
+/** Les touches du volant se relisent aux premiers trajets, une fois par trajet. */
+const TRIPS = 3;
+let trip = false;
 /** Millisecondes avant qu'il s'efface tout seul. */
 const STAY = 16000;
 let seen: { seed: number; ids: GuideId[] } | null = null;
@@ -67,13 +71,15 @@ export function watchGuides(s: GameState): void {
   // Les mains vides, entre des murs : les conseils de la rue attendent la sortie.
   if (jail && store.local.guide !== 'prison') closeGuide();
   const driving = me ? me.vehicleId !== null : !!ride()?.driver;
+  if (!driving) trip = false;
   // Au volant, les touches de la marche n'aident plus, et l'inverse.
   if (me && store.local.guide === (driving ? 'perso' : 'volant')) finishGuide();
   // L'annonce de la sortie dit déjà quoi faire : le reste attend qu'elle soit lue.
   if (store.local.guide || store.local.announce) return;
-  const wanted: (GuideId | false)[] = jail ? ['prison'] : [me !== null && !driving && 'perso', driving && 'volant', ...(me && v3Open(store.api.map) ? theft(s, me) : []), currentDistrict(s) !== 'banlieue' && 'ville'];
-  const id = wanted.find((x): x is GuideId => x !== false && !known(s).includes(x));
+  const wanted: (GuideId | false)[] = jail ? ['prison'] : [me !== null && !driving && 'perso', driving && !trip && known(s).filter((x) => x === 'volant').length < TRIPS && 'volant', ...(me && v3Open(store.api.map) ? theft(s, me) : []), currentDistrict(s) !== 'banlieue' && 'ville'];
+  const id = wanted.find((x): x is GuideId => x !== false && (x === 'volant' || !known(s).includes(x)));
   if (!id) return;
+  if (id === 'volant') trip = true;
   store.set({ guide: id });
   clearTimeout(timer);
   timer = window.setTimeout(finishGuide, STAY);
@@ -121,13 +127,19 @@ export function orderTip(s: GameState): string | null {
 export const advised = (s: GameState): boolean => shownGuide(s) !== null || (s.phase === 'mission' && !isDirectView(s) && orderTip(s) !== null);
 export function GuideCard() {
   const { guide } = useLocal((l) => l.guide), me = hero() !== null;
-  useGame(isDirectView);
+  useGame((s) => `${isDirectView(s)}${driveSettings(store.api.settings).steering}`);
   if (!guide || !shownGuide(store.api.getState()!)) return null;
   const k = keyNames;
   const lines: Record<GuideId, ComponentChildren[]> = {
     perso: [<><kbd>{moveLabel()}</kbd> bouger, <K of="courir" /> courir</>, <><kbd>Clic</kbd> tirer, <kbd>Clic droit</kbd> viser</>, <><K of="agir" /> agir, <K of="pause" /> pause</>],
-    volant: me ? [<><kbd>{moveLabel()}</kbd> conduire, <K of="courir" /> freiner</>, 'Rentre avec : elle reste au garage']
-      : [<><kbd>Clic droit</kbd> la voiture y va seule</>, <><kbd>{k.KeyW} {k.KeyA} {k.KeyS} {k.KeyD}</kbd> conduire, <kbd>Maj</kbd> freiner, <kbd>{k.KeyY}</kbd> descendre</>],
+    volant: me ? [
+      driveSettings(store.api.settings).steering === 'volant'
+        ? <><K of="haut" /> accélérer, <K of="bas" /> freiner, <kbd>{keyLabel('gauche')} {keyLabel('droite')}</kbd> tourner</>
+        : <><kbd>{moveLabel()}</kbd> pousser vers un côté de l'écran</>,
+      <><K of="courir" /> frein à main, <K of="klaxon" /> klaxon</>,
+      <><K of="diriger" /> diriger, <K of="camera_voiture" /> caméra, <K of="reglage_voiture" /> réglage</>,
+    ]
+      : [<><kbd>Clic droit</kbd> la voiture y va seule</>, <><kbd>{k.KeyW} {k.KeyA} {k.KeyS} {k.KeyD}</kbd> conduire, <kbd>Maj</kbd> frein à main, <kbd>{k.KeyY}</kbd> descendre</>],
     ville: ['Ici, un autre gang tient les rues', <><K of="carte" /> la carte de la ville</>],
     maison: ['Cette maison se cambriole', <HomeLine />, 'La nuit, ou quand il n\'y a personne'],
     dedans: [<>Devant un meuble, <K of="agir" /> fouiller</>, <><K of="accroupi" /> te baisser, sans bruit</>, <><K of="sac" /> ton sac : prends ce qui vaut le plus</>],

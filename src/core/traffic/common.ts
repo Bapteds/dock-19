@@ -1,8 +1,10 @@
 /** Formes, mémoire et collisions des véhicules. Tout le reste du dossier s'appuie dessus. Propriétaire : dev-combat. */
-import { ASSETS, VEHICLES, type VehicleData } from '../../data';
+import { ASSETS, TRAFFIC, VEHICLES, type VehicleData } from '../../data';
 import { placeBody } from '../npc';
-import { PLAYER_ID, type EntityId, type MapDef, type MissionState, type SimContext, type Unit, type Vec2, type Vehicle, type VehicleId } from '../types';
-import { isWalkable } from '../world';
+import {
+  DRIVE_STYLES, PLAYER_ID, type DriveInput, type DriveStyle, type EntityId, type GameState, type MapDef, type MissionState, type SimContext, type Unit, type Vec2, type Vehicle, type VehicleId,
+} from '../types';
+import { isWalkable, WIDE_TURNS } from '../world';
 
 /** Une forme = des cercles alignés d'un pare-chocs à l'autre. */
 export interface Shape { w: number; l: number; r: number; offsets: number[]; /** Du centre au point qui suit les roues arrière. */ pivot: number }
@@ -18,7 +20,33 @@ export function shapeOf(model: VehicleId): Shape {
   }
   return s;
 }
+/** Un véhicule de plus de 7 m prend ses virages à droite plus large : sa voie à la place de celle des voitures. */
+const LONG = 7;
+export const isLong = (model: VehicleId): boolean => shapeOf(model).l > LONG;
+export const turnFor = (model: VehicleId, lane: number): number => (isLong(model) ? WIDE_TURNS.get(lane) ?? lane : lane);
+let plain: Map<number, number> | null = null;
+/** L'inverse : la voie des voitures, celle qui figure dans `next`. */
+export const plainTurn = (lane: number): number => (plain ??= new Map([...WIDE_TURNS].map(([a, b]) => [b, a]))).get(lane) ?? lane;
+
+const slim = new Map<VehicleId, Shape>();
+/** Forme de choc au volant, un peu plus petite que la voiture dessinée : si je crois passer, je passe. Tirs et portières gardent la vraie. */
+export function driveShape(model: VehicleId): Shape {
+  let s = slim.get(model);
+  if (!s) {
+    const full = shapeOf(model), k = TRAFFIC.driving.bodyScale;
+    slim.set(model, (s = { ...full, r: full.r * k, offsets: full.offsets.map((o) => o * k) }));
+  }
+  return s;
+}
 export const specOf = (v: Vehicle): VehicleData => VEHICLES[v.model];
+
+/** Réglage de conduite du joueur. Une valeur inconnue reprend celle de départ. */
+export const driveStyleOf = (state: GameState): DriveStyle => DRIVE_STYLES.find((s) => s === state.traffic.driveStyle) ?? TRAFFIC.driving.default;
+/**
+ * `drive` avec l'aide à rester dans sa voie. `aide: false` la coupe ; absent, elle suit `TRAFFIC.car.laneHelp.on`. Elle n'agit que si
+ * `steer` vaut 0, et jamais en façon « Direction ». Se passe dans `input` de la commande `drive`, sans autre commande.
+ */
+export type DriveInputAide = DriveInput & { aide?: boolean };
 
 /** Forme de `Vehicle.memo` : JSON plat. Tout est facultatif, une vieille sauvegarde n'a rien. */
 export interface VehicleMemo {
@@ -84,6 +112,20 @@ export interface VehicleMemo {
   cale?: number; caleX?: number; caleZ?: number; bloque?: number;
   /** Clavier : se dégage au pas. Sens dans lequel elle pivote, choisi pour cette marche (avant 1, arrière -1). */
   glisse?: boolean; caleSens?: number; caleDir?: number;
+  /** Conduite au clavier : touches relâchées, elle continue sur son élan. */
+  clavier?: boolean;
+  /** Dernier choc reçu. Présent : poussée, elle glisse sans conducteur, ou attend de reprendre sa voie. */
+  heurt?: number;
+  /** Contact appuyé : ce qu'elle touche, vitesse déjà donnée, dernier instant. Au-delà d'un seuil, l'autre bouge. */
+  appui?: string; appuiV?: number; appuiA?: number;
+  /** Écart pris pour laisser passer le joueur, en mètres, négatif = à droite. */
+  serre?: number;
+  /** Voiture de la piste d'essai. */
+  essai?: boolean;
+  /** Le volant vise un cap au lieu de suivre des touches : pas d'aide à la voie. */
+  cap?: boolean;
+  /** Voie suivie par l'aide au volant. */
+  aideVoie?: number;
   /** Prochain bruit de choc ou de dérapage permis. */
   choc?: number; crisse?: number;
   // V4. Véhicule appelé, voir `calls.ts`
@@ -114,7 +156,7 @@ export interface VehicleMemo {
   demiTour?: number;
   /** Bloqué sous les yeux du joueur : manœuvres déjà essayées. Remis à zéro dès qu'il a repris de la vitesse. */
   degagements?: number;
-  /** Dépanneuse : épave emportée, déjà chargée, longueur qui dépasse du plateau. Sur l'épave : le camion, et sa hauteur en mètres. */
+  /** Dépanneuse : épave emportée, déjà chargée, longueur qui dépasse du plateau. Sur l'épave : le camion, et sa hauteur en mètres. `remorque` vaut `PUSHED` sur une voiture arrêtée qu'on pousse : hors de la grille, elle aussi. */
   tire?: EntityId; charge?: boolean; traine?: number; remorque?: EntityId; hauteur?: number;
   /** Circulation : se range, ou dégage le croisement, devant une sirène jusqu'à cet instant. */
   range?: number; presse?: number;
@@ -128,6 +170,10 @@ export const vm = (v: Vehicle): VehicleMemo => v.memo as unknown as VehicleMemo;
 export const isCalled = (v: Vehicle): boolean => (v.role === 'secours' || v.role === 'contrat') && v.mode !== 'epave' && vm(v).appel !== undefined;
 
 export const isParked = (v: Vehicle): boolean => v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave';
+/** Valeur de `memo.remorque` d'une voiture arrêtée qui glisse après un choc : `world` ne la compte plus dans la grille. */
+export const PUSHED = -1;
+/** Garée, vide ou brûlée, et en train de glisser. */
+export const isPushed = (v: Vehicle): boolean => vm(v).remorque === PUSHED;
 export const outOfOrder = (v: Vehicle): boolean => v.mode === 'epave' || v.burnLeft !== null || v.hp <= 0;
 
 /** Achetée neuve : en règle, jamais recherchée, et toujours rendue à son garage. Posé par `takeVehicle`. */
@@ -203,17 +249,22 @@ export function bodyDistance(v: Vehicle, p: Vec2): number {
 /** Cercle à éviter. `vx`, `vz` : sa vitesse. `soft` : quelqu'un, qu'on évite sans s'y arrêter à jamais. */
 export interface Disc { x: number; z: number; r: number; vx: number; vz: number; soft: boolean; id: EntityId }
 
+/** Vitesse au sol, glissade comprise. */
+export function velocityOf(v: Vehicle): Vec2 {
+  const sin = Math.sin(v.heading), cos = Math.cos(v.heading), slip = v.slip ?? 0;
+  return { x: sin * v.speed + cos * slip, z: cos * v.speed - sin * slip };
+}
 export function addDiscs(list: Disc[], v: Vehicle, margin = 0): void {
-  const s = shapeOf(v.model), sin = Math.sin(v.heading), cos = Math.cos(v.heading);
+  const s = shapeOf(v.model), sin = Math.sin(v.heading), cos = Math.cos(v.heading), { x, z } = velocityOf(v);
   for (const o of s.offsets) {
-    list.push({ x: v.pos.x + sin * o, z: v.pos.z + cos * o, r: s.r + margin, vx: sin * v.speed, vz: cos * v.speed, soft: false, id: v.id });
+    list.push({ x: v.pos.x + sin * o, z: v.pos.z + cos * o, r: s.r + margin, vx: x, vz: z, soft: false, id: v.id });
   }
 }
 /** Autres véhicules hors de la grille à moins de `reach`. Ceux à l'arrêt et vides sont déjà des cases pleines. */
 export function discsAround(ctx: SimContext, v: Vehicle, reach: number): Disc[] {
   const list: Disc[] = [];
   for (const o of ctx.state.traffic.vehicles) {
-    if (o === v || isParked(o)) continue;
+    if (o === v || (isParked(o) && !isPushed(o))) continue;
     const far = reach + shapeOf(o.model).l / 2;
     if (Math.abs(o.pos.x - v.pos.x) > far || Math.abs(o.pos.z - v.pos.z) > far) continue;
     addDiscs(list, o);
@@ -231,14 +282,15 @@ export function solid(ctx: SimContext, cx: number, cz: number): boolean {
 export const BARRIER = 'barrage_police';
 const inBarrier = (r: { cx: number; cz: number; w: number; d: number }, x: number, z: number) => x >= r.cx && x < r.cx + r.w && z >= r.cz && z < r.cz + r.d;
 
-export interface Contact { depth: number; nx: number; nz: number; /** Cercle touché, compté depuis le centre. */ at: number; id: EntityId | null }
-const contact: Contact = { depth: 0, nx: 0, nz: 0, at: 0, id: null };
+export interface Contact { depth: number; nx: number; nz: number; /** Cercle touché, compté depuis le centre. */ at: number; id: EntityId | null; disc: Disc | null }
+const contact: Contact = { depth: 0, nx: 0, nz: 0, at: 0, id: null, disc: null };
 
-/** Contact le plus profond avec la grille et les cercles, ou `depth` 0. L'objet rendu est réutilisé. */
-export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly Disc[]): Contact {
+/** Contact le plus profond avec la grille et les cercles, ou `depth` 0. L'objet rendu est réutilisé. `full` : cases pleines. */
+export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly Disc[], full: (ctx: SimContext, cx: number, cz: number) => boolean = solid): Contact {
   const best = contact, { r } = shape;
   best.depth = 0;
   best.id = null;
+  best.disc = null;
   const sin = Math.sin(p.h), cos = Math.cos(p.h);
   for (const o of shape.offsets) {
     const x = p.x + sin * o, z = p.z + cos * o;
@@ -247,7 +299,7 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
       for (let cx = Math.floor(x - r); cx <= x1; cx++) {
         let dx: number, dz: number, depth: number;
         if (cx === mx && cz === mz) {
-          if (!solid(ctx, cx, cz)) continue;
+          if (!full(ctx, cx, cz)) continue;
           // Le milieu est dans la case : on sort par le bord le plus proche.
           const w = x - cx, n = z - cz, side = Math.min(w, 1 - w, n, 1 - n);
           dx = side === w ? -1 : side === 1 - w ? 1 : 0;
@@ -258,11 +310,11 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
           dz = z - Math.max(cz, Math.min(cz + 1, z));
           const d = Math.hypot(dx, dz);
           depth = r - d;
-          if (depth <= best.depth || !solid(ctx, cx, cz)) continue;
+          if (depth <= best.depth || !full(ctx, cx, cz)) continue;
           if (d > 1e-6) { dx /= d; dz /= d; } else { dx = x > cx + 0.5 ? 1 : -1; dz = 0; }
         }
         if (depth <= best.depth) continue;
-        best.depth = depth; best.nx = dx; best.nz = dz; best.at = o; best.id = null;
+        best.depth = depth; best.nx = dx; best.nz = dz; best.at = o; best.id = null; best.disc = null;
       }
     }
     for (const c of discs) {
@@ -270,7 +322,7 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
       if (dx >= reach || dx <= -reach || dz >= reach || dz <= -reach) continue;
       const d = Math.hypot(dx, dz), depth = reach - d;
       if (depth <= best.depth) continue;
-      best.depth = depth; best.at = o; best.id = c.id;
+      best.depth = depth; best.at = o; best.id = c.id; best.disc = c;
       best.nx = d > 1e-6 ? dx / d : 1;
       best.nz = d > 1e-6 ? dz / d : 0;
     }

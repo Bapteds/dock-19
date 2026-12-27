@@ -85,13 +85,13 @@ export function garageSlotsOf(map: MapDef, def: PropertyDef): Pose[] {
   });
 
   const found: { pose: Pose; box: Box; cost: number; side: number }[] = [];
-  FRONT.forEach((f, side) => {
+  const search = (wall: number) => FRONT.forEach((f, side) => {
     const span = f.x ? r.d : r.w, deep = f.x ? r.w : r.d;
     for (const along of [true, false]) {
       // Le long du mur, ou nez vers le dehors.
       const wide = along ? LENGTH : WIDTH, out = along ? WIDTH : LENGTH, end = span / 2 - wide / 2 + PAST;
       for (let k = -end; k <= end + 1e-6; k += 0.5) {
-        const reach = deep / 2 + WALL + out / 2, x = mid.x + f.x * reach + (f.x ? 0 : k), z = mid.z + f.z * reach + (f.x ? k : 0);
+        const reach = deep / 2 + wall + out / 2, x = mid.x + f.x * reach + (f.x ? 0 : k), z = mid.z + f.z * reach + (f.x ? k : 0);
         const box = f.x ? boxOf(x, z, out, wide) : boxOf(x, z, wide, out);
         const lane = boxOf(x + f.x * (out + PATH) / 2, z + f.z * (out + PATH) / 2, f.x ? PATH : wide, f.x ? wide : PATH);
         if (!open(box) || touch(box, porch, 0) || doors.some((p) => near(p, box) < DOOR) || things.some((p) => near(p, box) < THING)) continue;
@@ -108,17 +108,23 @@ export function garageSlotsOf(map: MapDef, def: PropertyDef): Pose[] {
     }
   });
   const chosen: typeof found = [];
-  while (chosen.length < total) {
-    let best: (typeof found)[number] | null = null, least = Infinity;
-    for (const c of found) {
-      if (chosen.some((o) => touch(o.box, c.box, GAP))) continue;
-      // Rangées ensemble : même mur, même sens.
-      const cost = c.cost + (chosen.length && !chosen.some((o) => o.side === c.side) ? 1 : 0);
-      if (cost < least) { least = cost; best = c; }
+  const choose = () => {
+    while (chosen.length < total) {
+      let best: (typeof found)[number] | null = null, least = Infinity;
+      for (const c of found) {
+        if (chosen.some((o) => touch(o.box, c.box, GAP))) continue;
+        // Rangées ensemble : même mur, même sens.
+        const cost = c.cost + (chosen.length && !chosen.some((o) => o.side === c.side) ? 1 : 0);
+        if (cost < least) { least = cost; best = c; }
+      }
+      if (!best) break;
+      chosen.push(best);
     }
-    if (!best) break;
-    chosen.push(best);
-  }
+  };
+  search(WALL);
+  choose();
+  // Il en manque : un passage de 2 m suffit, collé au mur. Personne ne perd une place parce qu'un trottoir a rétréci.
+  if (chosen.length < total) { search(0); choose(); }
   return chosen.map((c) => c.pose);
 }
 

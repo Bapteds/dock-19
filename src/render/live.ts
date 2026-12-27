@@ -6,23 +6,27 @@ import type { OrthographicCamera, Vector3 } from 'three';
 import type { Frame } from '../app/api';
 import { rectCenter, unitById, vehicleById } from '../core/query';
 import type { EntityId, Faction, GameEvent, GameState, MapDef, MapObject, MissionState, Unit, Vec2, Vehicle, Walker } from '../core/types';
+import { PLAYER_ID } from '../core/types';
 import { lightAt } from '../core/traffic';
 import { parkedCars } from '../core/world';
 import { ASSETS, TRAFFIC, VEHICLES } from '../data';
 import type { Library } from './assets';
-import { shown } from './characters';
+import { motionOf, shown } from './motion';
 import type { Signal } from './city';
 import type { CrowdAnim, CrowdPerson } from './crowd';
 import type { Fx } from './fx';
 import { RIVAL, SHAPE, TEAM, type Marks, type Rgb } from './marks';
 import { tintHex } from './paint';
 import { U } from './shared';
+import { Skids } from './skids';
 import type { TrafficVehicle } from './traffic';
 
 const ANIM: Record<Walker['action'], CrowdAnim> = {
   marche: 'marche', attend: 'attente', assis: 'assis', discute: 'discute', fume: 'fume', salue: 'salue', regarde: 'attente',
   filme: 'filme', mains_levees: 'mains_levees', telephone: 'telephone', fuit: 'panique', cache: 'accroupi',
 };
+/** Glissade : m/s de côté où la gomme commence à marquer, puis marque à fond ; freinage qui marque aussi, en m/s². */
+const SLIDE_FROM = 1, SLIDE_FULL = 4.5, LOCKED = 9.5;
 /** Portière ouverte quand quelqu'un monte ou descend, en secondes. */
 const DOOR_TIME = 0.9;
 const WHITE: Rgb = [0.95, 0.97, 1];
@@ -42,6 +46,7 @@ export const isParkedId = (id: EntityId | string | null | undefined): id is stri
 export class Live {
   readonly people: CrowdPerson[] = [];
   readonly vehicles: TrafficVehicle[] = [];
+  readonly skids = new Skids();
   private persons = new Map<EntityId, CrowdPerson>();
   private doors = new Map<EntityId, number>();
   private parked: MapObject[];
@@ -50,7 +55,7 @@ export class Live {
     this.parked = map.objects.filter((o) => ASSETS[o.asset].category === 'vehicule');
   }
 
-  clear(): void { this.doors.clear(); this.persons.clear(); }
+  clear(): void { this.skids.clear(); this.doors.clear(); this.persons.clear(); }
   /** Ambulance au travail : arrière ouvert. */
   private caring(state: GameState, id: EntityId): boolean { return state.crime.calls.some((c) => c.kind === 'ambulance' && c.vehicleId === id && c.status === 'sur_place'); }
 
@@ -122,21 +127,39 @@ export class Live {
       if (rivals || (ours && !camp)) marks.add(SHAPE.box, p.x, 0.074, p.z, w + 0.5, d + 0.5, p.heading, ours ? TEAM : RIVAL, ours ? 0.4 : 0.6, 0);
     }
     const rear = v.role === 'fourgon_blinde' && state.mission?.containers.some((c) => c.kind === 'caisse_fonds' && Math.hypot(c.cell.cx + 0.5 - p.x, c.cell.cz + 0.5 - p.z) < d / 2 + 3);
+    const ride = motionOf(v, alpha), mine = !wreck && !!state.mission?.units.some((u) => u.manId === PLAYER_ID && u.vehicleId === v.id), dark = 1 - U.uDay.value;
+    // La sienne se repère d'un coup d'œil, la nuit surtout : contour plus épais et plus clair, carrosserie un peu éclairée.
+    if (mine) { rim = [CAR[0] * (1 + dark), CAR[1] * (1 + 0.7 * dark), CAR[2] * (1 + 1.2 * dark)]; ink = 1.6 + 1.2 * dark; }
     this.vehicles.push({
+      push: ride.push, side: ride.side, lit: mine ? 0.75 * dark : 0,
       id: v.id, model: v.model, x: p.x, z: p.z, y: Number(v.memo.hauteur ?? 0), heading: p.heading, speed: v.speed,
       // `steer` va de -1 à 1 : l'angle maximal se déduit du rayon de braquage.
       steer: v.steer * Math.min(0.62, Math.atan((d * 0.6) / spec.turnRadius)),
       // En plein soleil, on roule feux éteints. Avant la V4, `uSun` vaut 0.
-      braking: v.braking, lights: !idle && !wreck && U.uSun.value < 0.3, siren: v.siren || (v.model === 'depanneuse' && !idle), burnt: wreck, rim, ink,
+      braking: v.braking && !idle && !wreck, lights: !idle && !wreck && U.uSun.value < 0.3, siren: v.siren || (v.model === 'depanneuse' && !idle), burnt: wreck, rim, ink,
       door: v.mode === 'abandonne' || this.doors.has(v.id) ? 1 : 0, rear: rear || this.caring(state, v.id) ? 1 : 0,
       tint: tintHex(v.model, v.tint), wear: 1 - v.hp / spec.hp,
     });
     const s = Math.sin(p.heading), c = Math.cos(p.heading), hood = d / 2 - (h > 2 ? 0.4 : 0.9), top = h > 2 ? 1.5 : 1;
+    if (dt > 0 && !wreck && !idle) this.slide(v, p, ride, w, d, dt, fx);
     const x = p.x + s * hood, z = p.z + c * hood, part = v.hp / spec.hp;
     if (v.burnLeft !== null && !wreck) {
       fx.fire(x, z, 0.75 + 0.5 * (1 - Math.min(1, v.burnLeft / TRAFFIC.damage.burnTime)), 1, dt, top - 0.35);
       if (dt > 0) fx.smoke(x, top + 0.8, z, 1, dt);
     } else if (dt > 0 && (wreck || part < TRAFFIC.damage.smokeAt)) fx.smoke(x, top, z, wreck ? 0.45 : 1 - part / TRAFFIC.damage.smokeAt, wreck ? dt * 0.35 : dt);
+  }
+
+  /** Traces et fumée sous les roues qui glissent. */
+  private slide(v: Vehicle, p: { x: number; z: number; heading: number }, ride: ReturnType<typeof motionOf>, w: number, d: number, dt: number, fx: Fx): void {
+    const speed = Math.hypot(ride.vx, ride.vz), lost = v.hold ?? 0, slip = Math.abs(v.slip ?? 0);
+    const rear = speed < 2 ? 0 : Math.min(1, Math.max(0, (slip - SLIDE_FROM) / (SLIDE_FULL - SLIDE_FROM), lost * Math.min(1, speed / 7) * 0.8));
+    const front = speed > 5 && v.braking && ride.push < -LOCKED ? 0.3 : 0;
+    const s = Math.sin(p.heading), c = Math.cos(p.heading), wide = Math.min(0.3, w * 0.14), drift = { x: ride.vx, z: ride.vz };
+    for (const [end, power] of [[-1, Math.max(rear, front)], [1, front]] as const) for (const side of [-1, 1]) {
+      const a = side * w * 0.41, b = end * d * 0.3, x = p.x + a * c + b * s, z = p.z - a * s + b * c;
+      this.skids.wheel(`${v.id}${end}${side}`, x, z, wide, power <= 0.02 ? 0 : 0.4 + 0.5 * power);
+      if (power > 0.12) fx.tyre(x, z, power, U.uWet.value, drift, dt);
+    }
   }
 
   /** Un point brillant par mât, plus fort quand il nous fait face. */

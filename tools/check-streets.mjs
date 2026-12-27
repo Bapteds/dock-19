@@ -6,8 +6,10 @@
  *   node tools/check-streets.mjs [--projet <dossier>] [--json <fichier>] [--vehicules bus,camion] [--sans-garees] [--rapide] [--strict]
  *
  * --sans-garees : retire les voitures garées de la carte (il ne reste que ce qui est fixe).
- * --rapide      : sans les recherches de trajectoire (parties C et D), 2 s au lieu de quelques minutes.
- * --strict      : code de sortie 1 s'il reste un blocage (parties A, B, C) ou un objet fixe sur la chaussée. Pas encore dans `npm run check` : il échouerait tant que les rues ne sont pas dégagées.
+ * --rapide      : sans les recherches de trajectoire (parties C et D), quelques secondes au lieu de quelques minutes.
+ * --strict      : pour `npm run check`, moins de 10 s. Comme `--rapide`, n'écrit que ce qui ne va pas, et code de sortie 1 si un véhicule,
+ *                 bus compris, touche quelque chose dans une voie, un virage ou un croisement, s'il manque une voie, si quoi que ce
+ *                 soit est posé sur la chaussée, ou si une adresse est coupée de la rue (la place du Marché est piétonne).
  *
  * Ce qu'il lit : `map.roads.lanes` (des suites de points, donc n'importe quel angle), `map.ways`, `map.cells`, `map.ground`,
  * `map.objects`, `map.buildings`, `ASSETS`, `VEHICLES`. Si l'un change de forme avec la grande carte, tout est dans ADAPTATEUR.
@@ -35,7 +37,7 @@ async function charge() {
   const entree = 'virtual:rues';
   const src = (p) => JSON.stringify(join(PROJET, 'src', p));
   const code = `
-    export { getMap } from ${src('core/world/index.ts')};
+    export * as MONDE from ${src('core/world/index.ts')};
     export { ROADS } from ${src('core/world/plan.ts')};
     export { ASSETS, VEHICLES } from ${src('data/index.ts')};
     export { shapeOf, movePose } from ${src('core/traffic/common.ts')};`;
@@ -51,8 +53,10 @@ async function charge() {
   rmSync(file, { force: true });
   return mod;
 }
-const { getMap, ROADS, ASSETS, VEHICLES, shapeOf, movePose } = await charge();
-const map = getMap(), W = map.width, D = map.depth;
+const { MONDE, ROADS, ASSETS, VEHICLES, shapeOf, movePose } = await charge();
+/** Formes des rues et virages des longs véhicules : absents d'une carte d'avant la grande ville. */
+const { ROAD_SHAPES = [], WIDE_TURNS = new Map() } = MONDE, STRICT = has('strict');
+const map = MONDE.getMap(), W = map.width, D = map.depth;
 
 // ------------------------------------------------------------------ ADAPTATEUR
 const SANS_GAREES = has('sans-garees');
@@ -159,10 +163,13 @@ const f2 = (n) => (Math.round(n * 100) / 100).toString();
 /** Un trajet = des points à suivre, et ce qui l'entoure. `face` : voies d'en face, qu'on ne doit pas mordre. */
 function trajetsExistants() {
   const list = [];
+  const larges = new Set(WIDE_TURNS.values());
   for (const l of voies) {
+    if (larges.has(l.id)) continue;
     if (l.junction === null) { list.push({ genre: 'voie', id: `voie ${l.id}`, rue: nomVoie(l), points: l.points, lourd: l.heavy, face: l.opposite === null ? [] : [voies[l.opposite].points], garde: [0, Infinity], voie: l }); continue; }
     for (const from of voies.filter((o) => o.next.includes(l.id))) for (const to of l.next.map((n) => voies[n])) {
-      list.push(tourne({ from: from.points, turn: l.points, to: to.points, lourd: l.heavy, id: `virage ${l.id}`, rue: `${nomVoie(from)} > ${nomVoie(to)}`,
+      const large = WIDE_TURNS.has(l.id) ? tourne({ from: from.points, turn: voies[WIDE_TURNS.get(l.id)].points, to: to.points }).points : null;
+      list.push(tourne({ large, from: from.points, turn: l.points, to: to.points, lourd: l.heavy, id: `virage ${l.id}`, rue: `${nomVoie(from)} > ${nomVoie(to)}`,
         face: [from.opposite, to.opposite].filter((n) => n !== null).map((n) => voies[n].points), voie: l }));
     }
   }
@@ -197,7 +204,7 @@ function trajetsAbsents() {
   };
   const manquantes = [];
   for (const r of ROADS) for (const lane of r.lanes) {
-    const { p, from, to, h } = ligne(r, lane), face = r.lanes.find((o) => o !== lane);
+    const { p, from, to, h } = ligne(r, lane), face = r.lanes.find((o) => o.dir !== lane.dir);
     let debut = null;
     for (let v = from; v <= to; v++) {
       const manque = v < to && !proche(p(v + 0.5), h);
@@ -230,7 +237,7 @@ function trajetsAbsents() {
       const avant = versZ ? [{ x: e.x - a.dir * L, z: e.z }, e] : [{ x: e.x, z: e.z - b.dir * L }, e], apres = versZ ? [o, { x: o.x, z: o.z + b.dir * L }] : [o, { x: o.x + a.dir * L, z: o.z }];
       // La rue doit exister de ce côté.
       if (!dans(versZ ? X : Z, avant[0]) || !dans(versZ ? Z : X, apres[1])) continue;
-      const fx = X.lanes.find((l) => l !== a), fz = Z.lanes.find((l) => l !== b), ax = X.band.cz + fx.at, bz = Z.band.cx + fz.at;
+      const fx = X.lanes.find((l) => l.dir !== a.dir), fz = Z.lanes.find((l) => l.dir !== b.dir), ax = X.band.cz + fx.at, bz = Z.band.cx + fz.at;
       const faceX = versZ ? [{ x: avant[0].x, z: ax }, { x: e.x, z: ax }] : [{ x: o.x, z: ax }, { x: apres[1].x, z: ax }];
       const faceZ = versZ ? [{ x: bz, z: o.z }, { x: bz, z: apres[1].z }] : [{ x: bz, z: avant[0].z }, { x: bz, z: e.z }];
       list.push(tourne({ from: avant, turn: arcs, to: apres, lourd: X.heavy && Z.heavy, id: `virage absent ${versZ ? X.id : Z.id} > ${versZ ? Z.id : X.id}`, rue: `${versZ ? X.id : Z.id} > ${versZ ? Z.id : X.id}`, face: [faceX, faceZ] }));
@@ -246,7 +253,8 @@ function passe(t, g) {
     const a = p[i], len = Math.hypot(b.x - a.x, b.z - a.z);
     return { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2, h: Math.atan2(b.x - a.x, b.z - a.z), w: 1.9, l: len };
   }));
-  suit(t.points, g, (v, at) => {
+  // Plus de 7 m : il se déporte avant de tourner à droite.
+  suit(t.large && g.l > 7 ? t.large : t.points, g, (v, at) => {
     touche(v, dur, (cx, cz, e) => {
       const o = qui[case_(cx, cz)] ?? { id: `case ${cx},${cz}`, asset: map.cells[case_(cx, cz)], genre: 'case' };
       const old = chocs.get(o.id);
@@ -370,11 +378,13 @@ function partieE() {
       const croise = map.ways.some((o) => o !== way && o.kind !== 'place' && at(0).x >= o.band.cx && at(0).x < o.band.cx + o.band.w && at(0).z >= o.band.cz && at(0).z < o.band.cz + o.band.d);
       if (croise) continue;
       // Bords de la chaussée, puis des trottoirs, puis premier mur de chaque côté.
+      const tp = ROAD_SHAPES.find((r) => r.id === way.id)?.median, demi = tp ? (tp.to - tp.from) / 2 : 0;
       const cote = (sens) => {
         let route = 0, trot = 0, mur = null, sorti = false;
         for (let s = q / 2; s < 60; s += q) {
           const v = lit_(s * sens);
           if (!v) { mur ??= Infinity; break; }
+          if (s < demi) { route += q; continue; }
           if (!sorti && v.sol === 'route') route += q; else { sorti = true; if (v.sol === 'trottoir' && trot + route + q / 2 >= s - 1e-6) trot += q; }
           if (v.mur && v.o?.genre === 'batiment' && s > route + trot - 0.5) { mur = s - q / 2; break; }
         }
@@ -402,7 +412,7 @@ function partieF() {
     const { cx, cz, w, d } = o.rect;
     let route = 0;
     for (let z = cz; z < cz + d; z++) for (let x = cx; x < cx + w; x++) if (map.ground[z * W + x] === 'route') route++;
-    if (!route || ASSETS[o.asset].cover === 'aucune') continue;
+    if (!route || (!STRICT && ASSETS[o.asset].cover === 'aucune')) continue;
     const way = map.ways.filter((r) => cx < r.band.cx + r.band.w && cx + w > r.band.cx && cz < r.band.cz + r.band.d && cz + d > r.band.cz)
       .sort((a, b) => Number(!!b.streetId) - Number(!!a.streetId))[0];
     // Travers restant de chaque côté, sur sa longueur, tous obstacles compris, puis sans les voitures garées.
@@ -432,14 +442,25 @@ function partieF() {
 }
 
 // ------------------------------------------------------------------ G : adresses
+/** Mètres à pied de la chaussée à chaque case, par les cases libres. La rue est le départ : ce qui n'est pas atteint en est coupé. */
+function aPied() {
+  const loin = new Float64Array(W * D).fill(Infinity), file = [];
+  for (let i = 0; i < W * D; i++) if (map.ground[i] === 'route' && !plein[i]) { loin[i] = 0; file.push(i); }
+  for (let n = 0; n < file.length; n++) {
+    const i = file[n], x = i % W;
+    for (const j of [i - W, i + W, x ? i - 1 : -1, x < W - 1 ? i + 1 : -1]) if (j >= 0 && j < W * D && !plein[j] && loin[j] === Infinity) { loin[j] = loin[i] + 1; file.push(j); }
+  }
+  return loin;
+}
 function partieG() {
+  const loin = aPied();
   return map.entrances.filter((e) => e.kind === 'principale').map((e) => {
     let gap = Infinity;
     for (const l of voies) if (l.junction === null) for (let i = 1; i < l.points.length; i++) {
       const a = l.points[i - 1], b = l.points[i], len2 = (b.x - a.x) ** 2 + (b.z - a.z) ** 2, t = Math.max(0, Math.min(1, ((e.pos.x - a.x) * (b.x - a.x) + (e.pos.z - a.z) * (b.z - a.z)) / len2));
       gap = Math.min(gap, Math.hypot(a.x + (b.x - a.x) * t - e.pos.x, a.z + (b.z - a.z) * t - e.pos.z));
     }
-    return { id: e.id, rue: e.wayId, voie: gap };
+    return { id: e.id, rue: e.wayId, voie: gap, pied: loin[case_(Math.floor(e.pos.x), Math.floor(e.pos.z))] ?? Infinity };
   });
 }
 
@@ -481,6 +502,19 @@ const T0 = Date.now(), dit = console.log;
 const rang = (rows) => { const w = rows[0].map((_, i) => Math.max(...rows.map((r) => String(r[i]).length))); for (const r of rows) dit('  ' + r.map((c, i) => String(c).padEnd(w[i])).join('  ')); };
 const titre = (t) => dit(`\n=== ${t}`);
 const existants = partieAB(trajetsExistants()), absents = partieAB(trajetsAbsents());
+
+/** Le contrôle de `npm run check` : une ligne si tout va, sinon ce qui bloque. */
+if (STRICT) {
+  const mal = [], A = [...existants, ...absents];
+  for (const t of A) for (const r of t.resultats) for (const c of r.chocs) mal.push(`${r.g.m} ${t.genre === 'voie' ? 'sur' : `(${t.genre})`} ${t.rue} : touche ${c.id} de ${f2(c.e)} m vers ${Math.round(c.x)},${Math.round(c.z)}`);
+  for (const t of absents) mal.push(`voie ou virage absent : ${t.id}`);
+  for (const o of partieF()) mal.push(`${o.id} sur la chaussée, ${o.rue}, ${o.rect.cx},${o.rect.cz}`);
+  const pietonnes = new Set(map.ways.filter((w) => w.kind === 'place').map((w) => w.id)), adresses = partieG();
+  for (const a of adresses) if (a.pied > (pietonnes.has(a.rue) ? 60 : 25)) mal.push(`${a.id} : ${a.pied === Infinity ? 'aucun chemin' : `${a.pied} m à pied`} jusqu'à la chaussée`);
+  for (const l of [...new Set(mal)].slice(0, 40)) dit(`  ${l}`);
+  dit(`${mal.length ? 'RUES BLOQUÉES' : 'RUES LIBRES'} : ${A.length} trajets x ${GABARITS.length} véhicules, ${adresses.length} adresses, ${mal.length} défauts, ${((Date.now() - T0) / 1000).toFixed(1)} s`);
+  process.exit(mal.length ? 1 : 0);
+}
 
 function resumeVoies(nom, trajets) {
   titre(nom);
@@ -548,4 +582,3 @@ if (arg('json')) {
   const net = (l) => l.map((t) => ({ id: t.id, rue: t.rue, genre: t.genre, lourd: t.lourd, rayon: t.rayon, points: t.points, resultats: t.resultats.map((r) => ({ m: r.g.m, chocs: r.chocs, trottoir: r.trottoir, enFace: r.enFace, serre: r.serre })) }));
   writeFileSync(resolve(arg('json')), JSON.stringify({ A: net(existants), B: net(absents), C, D: Dd, E, F, G, H }));
 }
-if (has('strict') && (pbA.length || pbB.length || fixes.length || C?.some((r) => !(r.chaussee1.ok && r['chaussee-1'].ok)))) process.exitCode = 1;

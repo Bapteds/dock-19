@@ -47,7 +47,10 @@ function loadSettings(): Settings {
 
 export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement): Promise<void> {
   const map = getMap();
-  const store = createSaveStore();
+  let sim: Sim | null = null;
+  // Piste d'essai, développement seulement : avant tout ce qui lit la carte, et sans jamais toucher à la vraie partie.
+  const track = import.meta.env.DEV && new URLSearchParams(location.search).has('piste') ? (await import('./piste')).openTrack(map, () => sim) : null;
+  const store = track?.store ?? createSaveStore();
   const renderer = createRenderer(canvas);
   connectCamera(renderer.project);
   const audio = createAudio();
@@ -55,7 +58,6 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
   const view: ViewState = {
     control: 'ordres', selectedUnitIds: [], hoveredUnitId: null, hoveredCell: null, pendingOrder: null, selectionBox: null,
   };
-  let sim: Sim | null = null;
   const resetView = () => {
     Object.assign(view, {
       control: 'ordres', selectedUnitIds: [], hoveredUnitId: null, hoveredCell: null, pendingOrder: null, selectionBox: null,
@@ -85,6 +87,7 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
       const state = createNewGame(Math.floor(Math.random() * 2 ** 31));
       warmPeople(state);
       sim = createSim(state);
+      track?.started();
     },
     async continueGame() {
       const loaded = await store.load(AUTOSAVE_SLOT);

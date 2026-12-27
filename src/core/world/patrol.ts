@@ -1,16 +1,17 @@
 /** Police en ville : qui compte comme patrouille, arrivées en voiture, barrages sur la chaussée. */
 import { POLICE, TRAFFIC, VEHICLES } from '../../data';
+import { blockRange } from '../ai/pursuit';
 import { distance, inRect, isActive, rectCenter, unitById } from '../query';
 import { spawnVehicle } from '../traffic';
 import type { CellRect, EnemyId, Lane, MissionState, QuarterTurn, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { removeProps, removeUnits } from './population';
 import { addProp, crewSpot, isHidden, roomFor, spawnEnemy } from './spawn';
 
-/** Réglages de tracé : nouvel essai après un refus de la circulation (s), hommes par voiture, distances des barrages (m). */
+/** Réglages de tracé : nouvel essai après un refus de la circulation (s), hommes par voiture, pas de recherche d'un barrage et écart entre deux (m). */
 const RETRY = 15;
 const PER_CAR = 2;
-const BLOCK_MIN = 40, BLOCK_MAX = 60, BLOCK_KEEP = 65;
-const BLOCK_STEP = 6;
+/** `BLOCK_APART` : plus que d'une file à l'autre, donc jamais deux barrières de front. Il reste toujours une file libre. */
+const BLOCK_STEP = 6, BLOCK_APART = 7;
 
 /** Ni un convoyeur, ni un policier venu pour un gang : ceux-là ne cherchent pas l'équipe. */
 export function isPatrol(mission: MissionState, u: Unit): boolean {
@@ -86,16 +87,18 @@ export function sendCars(ctx: SimContext, mission: MissionState, squad: EnemyId[
 // Barrages
 // ---------------------------------------------------------------------------
 
-/** Équipe au volant et recherchée : des barrières en travers des voies, loin devant. */
+/** Équipe au volant et recherchée : des barrières en travers des voies, loin devant, d'autant plus loin qu'elle roule vite. */
 export function stepRoadblocks(ctx: SimContext, mission: MissionState): void {
   const { state } = ctx;
   const isBlock = (asset: string) => asset === 'barrage_police';
   const wanted = POLICE.levels.find((l) => l.level === state.police.level)?.roadblocks ?? 0;
+  const riding = teamCar(ctx, mission), range = blockRange(Math.abs(riding?.speed ?? 0));
   if (mission.props.some((p) => isBlock(p.asset))) {
-    const far = (p: Vec2) => team(mission).every((u) => distance(u.pos, p) > BLOCK_KEEP) && isHidden(ctx, mission, p);
+    // Plus recherchée : ils plient bagage dès qu'on ne les voit plus, où que soit l'équipe.
+    const far = (p: Vec2) => (!wanted || team(mission).every((u) => distance(u.pos, p) > range.keep)) && isHidden(ctx, mission, p);
     removeProps(mission, (p) => isBlock(p.asset) && far(rectCenter(p.rect)));
   }
-  const car = wanted ? teamCar(ctx, mission) : null;
+  const car = wanted ? riding : null;
   if (!car || Math.abs(car.speed) < TRAFFIC.drive.exitMaxSpeed) return;
   let missing = wanted - mission.props.filter((p) => isBlock(p.asset)).length;
   if (missing <= 0) return;
@@ -109,7 +112,7 @@ export function stepRoadblocks(ctx: SimContext, mission: MissionState): void {
       for (let at = BLOCK_STEP; at < len - BLOCK_STEP; at += BLOCK_STEP) {
         const p = { x: a.x + ((b.x - a.x) * at) / len, z: a.z + ((b.z - a.z) * at) / len };
         const gap = distance(car.pos, p);
-        if (gap < BLOCK_MIN || gap > BLOCK_MAX) continue;
+        if (gap < range.min || gap > range.max) continue;
         if (((p.x - car.pos.x) * sin + (p.z - car.pos.z) * cos) / gap < 0.95) continue;
         const alongX = Math.abs(b.x - a.x) > Math.abs(b.z - a.z);
         const [w, d] = alongX ? [1, 3] : [3, 1];
@@ -121,8 +124,8 @@ export function stepRoadblocks(ctx: SimContext, mission: MissionState): void {
   for (const { slot } of spots) {
     if (missing <= 0) return;
     if (!isClear(ctx, slot.rect)) continue;
-    // Une barrière par voie, au même endroit de la rue : l'autre file, puis plus loin.
-    if (mission.props.some((p) => isBlock(p.asset) && distance(rectCenter(p.rect), rectCenter(slot.rect)) < 2.5)) continue;
+    // En quinconce : l'autre file un peu plus loin, on passe en zigzag.
+    if (mission.props.some((p) => isBlock(p.asset) && distance(rectCenter(p.rect), rectCenter(slot.rect)) < BLOCK_APART)) continue;
     if (addProp(ctx, mission, 'barrage_police', slot)) missing--;
   }
 }

@@ -54,6 +54,15 @@ export { civicLayout, doorState, enterCivic, leaveCivic } from './civics';
  */
 export { walkAccess, walkLinks } from './foot';
 
+/**
+ * Forme des rues, pour le rendu : largeurs, voies, terre-plein, voie du milieu, et chaque coin de trottoir avec son rayon. Voir
+ * docs/grande-carte/RUES-V1.md. Tirée de `plan.ts`, la même pour toute la partie.
+ */
+export { ROAD_CORNERS, ROAD_SHAPES, WIDE_TURNS, type Corner as RoadCorner, type RoadShape } from './roads';
+
+/** Ancienne sauvegarde sur une nouvelle carte : appelé par `createSim`. */
+export { settlePlaces } from './settle';
+
 export function getMap(): MapDef {
   return CITY;
 }

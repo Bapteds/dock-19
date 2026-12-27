@@ -11,6 +11,7 @@ import { GOODS, POLICE, TRAFFIC, VEHICLES, WEAPONS } from '../data';
 import { Mission, policeIn } from './combat';
 import { fallOf } from './blame';
 import { hero } from './direct';
+import { DriveNote } from './driving';
 import { GuideCard } from './guide';
 import { Icon } from './icons';
 import { keyLabel } from './keyboard';
@@ -22,7 +23,7 @@ import { Bar, Purses, Ring } from './parts';
 import { strolling } from './places';
 import { store, useGame, useMission } from './store';
 import { PrisonLine, inPrison } from './prison';
-import { BODY, clock, itemData } from './text';
+import { BODY, clock, itemData, kmh } from './text';
 import { hourOf } from './text-v4';
 import { Day, Sky } from './weather';
 
@@ -33,7 +34,7 @@ export function HeroHud() {
       <section class="hud-mission leger" aria-label="Heure et police"><Watch /><PrisonLine /><Situation /></section>
       <section class="coin leger" aria-label="En ville"><News few /></section>
       <MiniMap />
-      <section class="perso" aria-label="Ton personnage"><GuideCard /><Notes /><Slots /><Sheet /></section>
+      <section class="perso" aria-label="Ton personnage"><GuideCard /><DriveNote /><Notes /><Slots /><Sheet /></section>
       <NearHero />
       <div class="perso-centre"><Fallen /></div>
     </>
@@ -82,7 +83,7 @@ function Sheet() {
     if (!u) return '';
     const v = vehicleById(s, u.vehicleId);
     return [Math.ceil(u.hp), u.life, u.weapon.id, u.weapon.ammo, u.weapon.reserve, reloading(u), u.accessory, u.accessoryUses, Math.floor(s.player.cash), Math.floor(s.resources.money), s.player.outfit,
-      v && [v.id, Math.ceil(v.hp), v.burnLeft === null ? '' : Math.ceil(v.burnLeft), v.wanted, v.disguised, Math.round(Math.abs(v.speed) * 3.6)].join()].join('|');
+      v && [v.id, Math.ceil(v.hp), v.burnLeft === null ? '' : Math.ceil(v.burnLeft), v.wanted, v.disguised, kmh(v)].join()].join('|');
   });
   const s = store.api.getState()!, u = hero(s);
   if (!u) return null;
@@ -119,7 +120,7 @@ function Wheel({ s, u }: { s: GameState; u: Unit }) {
   const low = v.hp <= data.hp * TRAFFIC.damage.smokeAt;
   return (
     <span class="perso-ligne">
-      <Icon id="volant" /><b class="chiffre">{Math.round(Math.abs(v.speed) * 3.6)}</b><small class="doux">km/h</small>
+      <Icon id="volant" /><b class="chiffre vitesse-voiture">{kmh(v)}</b><small class="doux">km/h</small>
       {known && <span class="arrivee" title={`${data.name} : la police la reconnaît`}><Icon id="gyrophare" /><span class="sr">Reconnue par la police</span></span>}
       <Bar value={v.hp} max={data.hp} tone={low ? 'danger' : ''} label="Carrosserie" />
     </span>

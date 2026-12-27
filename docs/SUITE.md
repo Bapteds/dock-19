@@ -28,13 +28,13 @@
 | Réparations | 4, longue partie | Finie et commitée ; tag `reparations-finies` |
 | Grande ville | étape 0 | Finie (`9129090`) : `docs/grande-carte/MESURES.md`, `tools/measure.mjs`, branche et tag posés |
 | Grande ville | étape 0 bis | Finie : identités écrites dans `src/data/ville/`, `tools/check-stability.mjs`, contrats de la conduite |
-| Grande ville | vague 1 | En cours : 7 agents (conduite, caméra, sol, son, rues, police, réglages), puis `integrateur` |
+| Grande ville | vague 1 | Finie : rues élargies, conduite, caméra, sons ; jugée et corrigée |
+| Grande ville | vague 2 | En cours, `architecte` seul |
 | Une vraie vie | étape 0 | À faire après la grande ville |
 
 ## Prochaine action
-1. Recevoir les 7 agents de la vague 1, puis `integrateur` : réglages croisés, contrôle des rues branché sur `npm run check`, `check-stability`, mesures avec `tools/measure.mjs --comparer`.
-2. Choisir réglage, direction et caméra avec `directeur-artistique` et les mesures ; les autres restent dans le menu.
-3. Captures pour Baptiste, `docs/A-ESSAYER.md`, commit, puis vague 2 (`architecte` seul).
+1. Vague 2 : `architecte` seul, étapes 1 à 7 de `docs/grande-carte/ETAT-FONDATIONS.md` (5.8), carte de 1 700 × 1 250 m.
+2. Vague 3 : la ville vide, puis contrôle vue de très haut et image à Baptiste.
 
 ## Choix faits à la place de Baptiste
 - **A10, la réserve** : elle est à la planque de départ, que la police peut fouiller même s'il a d'autres biens. La partie E de « Une vraie vie » reprendra ce sujet.
@@ -51,3 +51,8 @@
 - **Zones à prendre** : étendues aux trottoirs et aux cours, où vont les abris. Même nombre d'abris à 6 m (tableau, section 4) et taux de réussite à moins de 10 points d'écart. Mesurer ces taux avant de toucher aux rues.
 - **Voitures garées** : rangées dans des bandes, des cours et des parkings hors chaussée. En garder au moins 70 sur 91 à voler.
 - **Objets du décor** : jamais retirés ni insérés au milieu d'une liste, seulement déplacés, car leurs numéros sont sauvegardés.
+- **Carrefours** : plateaux pavés arrondis, plats, traversables. Le grand carrefour de l'avenue Centrale (32 × 42 m) reste vide : lui donner un vrai îlot planté avec des voies autour à la vague 2 ou 3, quand les rues courbes existeront.
+- **Ronds pavés des carrefours** : Baptiste demande si la route ressemblera vraiment aux photos « avec tous les rond points ». Trop répétitifs : après l'assemblage de la vague 1, n'en garder que 4 ou 5 (places et grands carrefours), les autres redeviennent du bitume simple avec un marquage normal. Dans les nouveaux quartiers : carrefours variés, vrais ronds-points avec îlot planté en petit nombre.
+  Fait : il en reste 4 (Grande Avenue × Ouest, × Centrale, × Tours, et Avenue Centrale / Moulin / Casino / Gare). À la grande ville : vrai îlot planté ou bitume simple.
+- **Conduite, réglages de départ** : Nerveux, Volant, caméra Fixe. Les autres choix restent dans le menu ; recomparer « Qui suit » sur les rues courbes.
+- **Conseils du directeur artistique, à citer aux vagues 3 et suivantes** : une rue sur trois bordée d'un seul côté, l'autre ouvert sur parc, eau ou parking ; pas deux carrefours identiques de suite ; peu de toits plats sombres (tuiles, zinc clair, terrasses plantées) ; sortie de ville en 150 m : trottoir, puis bas-côté d'herbe, lampadaires espacés, arbres en bosquets.

@@ -13,7 +13,7 @@ import { PLAYER_ID, type EntityId, type GameState, type Lane, type MissionState,
 import { lineOfSight } from '../world';
 import { crewOf, makeVehicle, park, seat, takeWheel } from './boarding';
 import {
-  addDiscs, groundAt, isCalled, isParked, shapeOf, touch, unitIn, vm, type CallStage, type Disc, type Pose3,
+  addDiscs, groundAt, isCalled, isParked, plainTurn, shapeOf, touch, turnFor, unitIn, vm, type CallStage, type Disc, type Pose3,
 } from './common';
 import { gone, headingAt, joinLane, onRails, pointAt, project, regain, roomAt } from './flow';
 
@@ -192,7 +192,7 @@ function spread(ctx: SimContext, model: VehicleId, from: number, at: number, fir
   const weigh = (l: Lane) => l.length / l.speed + (l.junction !== null ? 1.5 : 0) + (jam.get(l.id) ?? 0)
     + (avoid && l.junction === null && project(l, avoid).gap < TAIL.near - 2 ? 12 : 0);
   const start = lanes[from], left = (start.length - at) / start.speed;
-  for (const id of start.next) if (first === undefined || id === first) { cost[id] = left; prev[id] = from; }
+  for (const id of start.next) if (first === undefined || id === plainTurn(first)) { cost[id] = left; prev[id] = from; }
   for (;;) {
     let cur = -1;
     for (let i = 0; i < n; i++) if (!done[i] && cost[i] < Infinity && (cur < 0 || cost[i] < cost[cur])) cur = i;
@@ -230,7 +230,7 @@ function tripTo(ctx: SimContext, model: VehicleId, from: number, at: number, sto
 }
 function follow(v: Vehicle, trip: Trip): void {
   const mem = vm(v);
-  v.route = [...trip.lanes];
+  v.route = trip.lanes.map((id) => turnFor(v.model, id));
   mem.voie = trip.stop.lane;
   mem.halte = trip.stop.at;
   mem.cote = -trip.stop.pull;
@@ -244,7 +244,7 @@ export function keepRoute(ctx: SimContext, v: Vehicle): void {
   while (v.route.length < 2) {
     const last = lanes[v.route[v.route.length - 1] ?? lane.id];
     if (!last.next.length) return;
-    v.route.push(last.next.find((id) => admits(ctx, lanes[lanes[id].next[0] ?? id], v.model)) ?? last.next[0]);
+    v.route.push(turnFor(v.model, last.next.find((id) => admits(ctx, lanes[lanes[id].next[0] ?? id], v.model)) ?? last.next[0]));
   }
 }
 /** Trace de nouveau vers le même lieu, ou vers la sortie s'il s'en va. */
@@ -269,13 +269,13 @@ export function detour(ctx: SimContext, v: Vehicle, free: (turn: number, exit: n
   let best: { turn: number; exit: number; trip: Trip } | null = null;
   for (const turn of lanes[v.lane!.id].next) {
     const exit = lanes[turn].next[0];
-    if (turn === v.route[0] || exit === undefined || !admits(ctx, lanes[exit], v.model) || !free(turn, exit)) continue;
+    if (turnFor(v.model, turn) === v.route[0] || exit === undefined || !admits(ctx, lanes[exit], v.model) || !free(turn, exit)) continue;
     const trip = tripTo(ctx, v.model, exit, 0, stops, undefined, target);
     if (trip && (!best || trip.cost < best.trip.cost)) best = { turn, exit, trip };
   }
   if (!best) return;
   follow(v, best.trip);
-  v.route = [best.turn, best.exit, ...best.trip.lanes];
+  v.route = [turnFor(v.model, best.turn), best.exit, ...best.trip.lanes.map((id) => turnFor(v.model, id))];
 }
 /** Vers la sortie de la ville la plus rapide, loin des yeux de l'équipe. */
 function leaveTown(ctx: SimContext, v: Vehicle): void {

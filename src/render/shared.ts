@@ -12,6 +12,11 @@ export const MARGIN = 48;
 /** Calque vu par la passe de reflet, en plus du calque 0. */
 export const REFLECT_LAYER = 1;
 
+/** Points par mètre du plan des volumes que l'on abaisse en voiture (`lower.ts`). */
+export const LOW_RES = 2;
+/** `aObj` des arbres : un objet (moins de 0,5), à part des autres pour la coupe de `lower.ts`, qui range leur hauteur 1 000 plus haut. */
+export const TREE = 0.2;
+
 /** Aléatoire d'affichage, indépendant de la simulation. */
 export function seeded(seed: number): () => number {
   let s = seed >>> 0;
@@ -96,14 +101,34 @@ export const U = {
   uDry: { value: new Vector4(0, 0, -1, -1) },
   /** Bâtiment ouvert : son numéro (`aObj`), hauteur où il est tranché. Rien au-dessus n'est dessiné. */
   uHome: { value: new Vector2(-9, 99) },
+  /** Au volant, écrits par `lower.ts` : numéro du bâtiment (rg) et de l'objet (ba) de chaque point du sol, hauteur où chacun est coupé. */
+  uLowMap: { value: EMPTY as Texture },
+  uLow: { value: EMPTY as Texture },
+  /** 0 : tout est entier, 1 : des volumes sont abaissés, 2 : des objets renversés manquent aussi. */
+  uLowOn: { value: 0 },
+  /** Au volant : place de la voiture, et rayon où un mât qui passe devant devient presque transparent. 0 : aucun. */
+  uRide: { value: new Vector3(0, 0, 0) },
 } satisfies Record<string, IUniform>;
 
+/** Hauteur où est coupé le volume au-dessus de ce point : bâtiment, ou objet. 99 : entier. */
+export const LOW_GLSL = /* glsl */ `
+float lowAt(vec2 p, bool built) {
+  ivec2 at = ivec2(floor((p + ${MARGIN}.) * ${LOW_RES}.)), size = textureSize(uLowMap, 0);
+  if (at.x < 0 || at.y < 0 || at.x >= size.x || at.y >= size.y) return 99.;
+  vec4 id = texelFetch(uLowMap, at, 0) * 255.;
+  int i = int((built ? id.r + id.g * 256. : id.b + id.a * 256.) + .5);
+  return i == 0 ? 99. : texelFetch(uLow, ivec2(i, 0), 0).r;
+}
+`;
+
 export const COMMON_GLSL = /* glsl */ `
+uniform highp sampler2D uLowMap, uLow; uniform float uLowOn;
+${LOW_GLSL}
 uniform float uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
 uniform sampler2D uLight, uReveal, uNoise, uSolid;
 uniform vec4 uLightRect, uMapRect, uClinic, uHero, uDry, uInside, uGlow, uLit[4];
 uniform vec2 uShift, uHome;
-uniform vec3 uFog, uFogPort, uFogCentre, uDayFog, uSkyUp, uSkyDown, uMirrorSky, uShut, uBreach, uSlate;
+uniform vec3 uRide, uFog, uFogPort, uFogCentre, uDayFog, uSkyUp, uSkyDown, uMirrorSky, uShut, uBreach, uSlate;
 vec4 lightAt(vec2 p) {
   vec4 l = texture2D(uLight, (p - uLightRect.xy) * uLightRect.zw);
   // Sous un toit, les lampes restent allumées en plein jour.
@@ -123,8 +148,10 @@ float gapTo(vec3 p, vec2 at) {
   float t = dot(g, uShift) / dot(uShift, uShift);
   return t < p.y - .2 ? length(g - uShift * clamp(t, .1, 1.6)) : 99.;
 }
+/** Au volant, part effacée de ce qui passe devant la voiture : plus haut qu'elle et au même endroit de l'écran, c'est devant. */
+float veil(vec3 p) { return uRide.z > 0. && p.y > 1.9 ? .74 * smoothstep(uRide.z, uRide.z * .7, length(p.xz + uShift * (p.y - .8) - uRide.xy)) : 0.; }
 /** Part effacée d'une source de lumière accrochée à un mur ouvert. */
-float opened(vec3 p) { return max(smoothstep(.2, .5, maskAt(p.xz + uShift * p.y).r), step(gapTo(p, uBreach.xy), uBreach.z)); }
+float opened(vec3 p) { return max(max(smoothstep(.2, .5, maskAt(p.xz + uShift * p.y).r), step(gapTo(p, uBreach.xy), uBreach.z)), uLowOn > .5 ? step(lowAt(p.xz, true), p.y) : 0.) * (1. - veil(p)) + veil(p); }
 /** Bâtiment sans intérieur, vu de dessus par une ouverture. */
 bool solidAt(vec2 p) { return texture2D(uSolid, (p - uLightRect.xy) * uLightRect.zw).r > .5; }
 /** Quartier : part du Port et du Centre-ville. Hors de la carte, celui du bord. */
@@ -180,14 +207,29 @@ export const HOLE_GLSL = holeAt('uHero.xy', '(uHero.w * uHero.z)');
 const CUT_GLSL = /* glsl */ `
 float cutEdge = 0.;
 if (abs(vObj - uHome.x) < .5 && vW.y > uHome.y) discard;
+if (uLowOn > .5) {
+  // Un mur mitoyen est pile entre deux terrains : on lit un peu en dedans.
+  vec3 ln = normalize(cross(dFdx(vW), dFdy(vW)) + 1e-9) * (gl_FrontFacing ? 1. : -1.);
+  float low = lowAt(vW.xz - ln.xz * (vObj > .5 ? .07 : 0.), vObj > .5);
+  // Une cime couvre aussi ce qui est posé dessous (conteneur, abribus) : ce qu'on y lit ne vaut que pour l'arbre, voir TREE.
+  if (vObj > .1 && vObj < .5) {
+    // Son feuillage devient une trame ; le tronc reste. Une seule couche de feuilles : ni fond noir, ni grain qui s'ajoute.
+    float thin = low > 500. ? low - 1000. : 0., leaf = step(diffuseColor.r * 1.05, diffuseColor.g) * step(1.2, vW.y);
+    if (thin * leaf > .01) { if (!gl_FrontFacing) discard; diffuseColor.a = min(diffuseColor.a, 1. - .65 * thin); }
+    low = 99.;
+  } else if (low > 500.) low = 99.;
+  if (vW.y > low && (vObj > -.5 || low < 0.)) discard;
+}
 if (uCut > .5 && vObj > -.5 && vW.y > (vObj > .5 ? 1. : 2.6)) {
   float reveal = maskAt(vW.xz + uShift * vW.y).r;
   // Bord net au pixel près : la couverture alpha du multi-échantillonnage le lisse, sans grain.
   float cover = clamp((.5 - reveal) / max(fwidth(reveal), 1e-4) + .5, 0., 1.);
   if (cover <= 0.) discard;
-  diffuseColor.a = cover;
+  diffuseColor.a = min(diffuseColor.a, cover);
   cutEdge = smoothstep(.16, .46, reveal);
 }
+// Mâts, feux et leurs lampes : la couverture du multi-échantillonnage les rend transparents, sans grain ni tri.
+if (vObj < .1 && uRide.z > 0.) diffuseColor.a = min(diffuseColor.a, 1. - veil(vW));
 ${holeAt('uBreach.xy', 'uBreach.z', ' && vObj > .5')}
 ${holeAt('uHero.xy', '(uHero.w * uHero.z)', ' && vObj < .5')}`;
 
@@ -202,6 +244,8 @@ const HEAD: Partial<Record<PatchKind, string>> = {
   char: 'varying vec3 vRim, vFx, vTint; uniform vec4 uPhone; uniform vec3 uPhoneTo;',
   ground: `
 uniform sampler2D uMirror; uniform mat4 uMirrorMat; uniform vec2 uMirrorUp, uMirrorRight; uniform float uMirrorOn;
+/** 1 sur la peinture de la chaussée : elle reste lisible, même sous l'eau. */
+float paint = 0.;
 vec2 ripples(vec2 p) {
   vec2 g = vec2(0.);
   for (int i = 0; i < 2; i++) {
@@ -242,7 +286,7 @@ const ALBEDO: Partial<Record<PatchKind, string>> = {
     float joint = smoothstep(.5 - max(.022, uPx * 1.1), .5, max(slab.x, slab.y));
     diffuseColor.rgb *= (1. - .42 * joint) * (.86 + .28 * hash12(floor(vW.xz)));
   }
-  diffuseColor.rgb *= mix(1.4, mix(.78, .38, puddle), film);`,
+  diffuseColor.rgb *= mix(1.4, mix(mix(.78, .38, puddle), 1., paint), film);`,
   shell: `
   { float kind = floor(vObj + .5), g = texture2D(uNoise, vW.xz * .31).g, thin = max(.012, uPx * .7);
     vec2 p = vW.xz;
@@ -345,7 +389,8 @@ const LIT: Record<PatchKind, string> = {
   vec2 rip = puddle * uRain * ripples(vW.xz);
   vec3 refl = vec3(0.);
   if (film < .01) refl = vec3(0.);
-  else if (uMirrorOn > .5) {
+  // De jour, le sol mouillé fonce et ne rend qu'un peu de ciel : aucune façade ne s'y voit.
+  else if (uMirrorOn > .5 && uDay < .98) {
     vec2 uv = (uMirrorMat * vec4(vW, 1.)).xy;
     float spread = mix(1.9, .10, puddle);
     vec2 wob = (n2.ra - .5) * mix(.55, .05, puddle) + rip * .22;
@@ -357,11 +402,12 @@ const LIT: Record<PatchKind, string> = {
       vec2 o = uMirrorUp * ((k - .28) * spread * 2. + wob.y) + uMirrorRight * (wob.x + (fract(jitter * 7. + float(i) * .618) - .5) * spread * .16);
       refl += min(texture2D(uMirror, uv + o).rgb, vec3(2.2)) * w; sum += w;
     }
-    refl /= sum;
+    refl = mix(refl / sum, uMirrorSky, smoothstep(.2, .9, uDay));
   } else {
     refl = lm.rgb * .30 + mix(fogOf(zoneAt(vW.xz)), uMirrorSky, uDay);
   }
   float wet = mix(.30 + .25 * smoothstep(.35, .75, grain), .82, puddle) * mix(1., .72, vObj);
+  wet *= mix(1., mix(.34, .14, puddle), uDay) * mix(1., .4, paint);
   // Le mur du quai ne reflète pas comme le sol.
   wet *= mix(.12, 1., step(.5, inverseTransformDirection(normal, viewMatrix).y));
   outgoingLight += refl * wet * film;

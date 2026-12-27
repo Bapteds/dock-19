@@ -14,6 +14,7 @@ import { CivicSounds } from './civic';
 import { rand } from './dsp';
 import { CrowdSounds } from './crowd';
 import { Engine, type PlayOptions } from './engine';
+import type { Bank } from './synth';
 import { HomeSounds } from './home';
 import { LifeSounds } from './life';
 import { Music } from './music';
@@ -66,8 +67,8 @@ export class Director {
   private heatOfBattle = 0;
   private bestLoot: { rarity: RarityId; delay: number } | null = null;
 
-  constructor(private readonly ctx: BaseAudioContext) {
-    this.engine = new Engine(ctx);
+  constructor(private readonly ctx: BaseAudioContext, bank?: Bank) {
+    this.engine = new Engine(ctx, bank);
     this.ambience = new Ambience(this.engine, this.space);
     this.music = new Music(this.engine);
     this.steps = new Steps(this.engine, this.space);
@@ -135,7 +136,7 @@ export class Director {
     if (!paused) this.heatOfBattle *= Math.exp(-dt / 7);
     const live = state?.phase === 'mission' && !paused ? state : null;
     const outside = this.civic.place ? null : live;
-    this.vehicles.update(dt, outside);
+    this.vehicles.update(dt, outside, frame?.map ?? null);
     this.sirens.update(dt, outside, frame?.map ?? null);
     this.aftermath.update(paused ? 0 : gameDt, outside, frame?.map ?? null, ear);
     this.crowd.update(dt, outside, this.heatOfBattle);

@@ -15,6 +15,7 @@ import { readFeuds, stepFeuds } from './feud';
 import { thinkFlee } from './flee';
 import { stepHunt } from './hunt';
 import { stepMorale, stepTown, thinkGang } from './gang';
+import { stepRides } from './passing';
 import { alarm, listen, look, pending, receiveAlert } from './perception';
 import { followers, stepSquad } from './squad';
 import { thinkPolice } from './police';
@@ -61,6 +62,7 @@ export function stepAi(ctx: SimContext): void {
   };
   if (boss && b.units.some((u) => u.faction === 'police')) b.known = recognition(ctx.state);
 
+  stepRides(b);
   listen(b);
   stepMorale(b);
   stepTown(b);

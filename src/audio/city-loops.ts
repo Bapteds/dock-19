@@ -4,7 +4,7 @@ import type { LoopDef } from './kit';
 
 type Pulse = (s: Sketch, at: number, index: number) => void;
 /** Suite d'explosions régulières : `perSecond` à vitesse de lecture 1. Le nombre est un multiple du cycle des cylindres. */
-function motor(perSecond: number, count: number, uneven: number, pulse: Pulse): Float32Array<ArrayBuffer> {
+export function motor(perSecond: number, count: number, uneven: number, pulse: Pulse): Float32Array<ArrayBuffer> {
   const seconds = count / perSecond;
   const s = new Sketch(seconds + 0.15, 22050);
   for (let i = 0; i < count; i++) pulse(s, i / perSecond + rand(0, uneven), i);

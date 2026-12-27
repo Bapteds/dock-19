@@ -4,7 +4,10 @@ import type { Vec2 } from '../core/types';
 import { clamp } from '../core/query';
 import { U } from './shared';
 
-const ELEVATION = (43 * Math.PI) / 180;
+/** Hauteur de la vue au-dessus de l'horizon : à pied, puis en voiture. */
+const ELEVATION = (43 * Math.PI) / 180, DRIVE_ELEVATION = (67 * Math.PI) / 180;
+/** Passage de l'une à l'autre, en secondes. */
+const TILT_TIME = 1.1;
 const DISTANCE = 130;
 const ZOOM_MIN = 11;
 const ZOOM_MAX = 62;
@@ -24,6 +27,23 @@ const TRACK_TIME = 0.09;
 const LEAD_TIME = 0.24;
 /** Vue réglée sur la situation : elle s'élargit vite, se resserre sans hâte. Temps de réponse, en secondes. */
 const WIDEN_TIME = 0.45, NARROW_TIME = 1.3;
+
+/**
+ * Au volant. La voiture reste à cette part du chemin entre le milieu et le bord de l'image, du côté opposé à sa course ; elle y est
+ * tout à fait au-delà de `LEAD_PACE` m/s environ. L'avance est un ressort sans rebond : `LEAD_RIDE`, en secondes.
+ */
+const LEAD_SHARE = 0.58, LEAD_PACE = 5, LEAD_RIDE = 0.45;
+/** Hauteur visible à l'arrêt et au plus. Entre les deux : ce qu'il faut pour voir `SIGHT` secondes de route, plus `SIGHT_MORE` mètres. */
+const DRIVE_VIEW = 30, DRIVE_VIEW_MAX = 112, SIGHT = 2.05, SIGHT_MORE = 4;
+/** Elle recule d'avance, sur la vitesse atteinte dans `AHEAD` secondes à cette accélération ; vite, puis revient sans hâte. En secondes. */
+const AHEAD = 0.75, BACK_TIME = 0.32, CLOSE_TIME = 1.9;
+/** Caméra qui suit : temps de réponse, retard, et vitesse maximale en rad/s. Elle s'éveille entre ces deux vitesses, en m/s. */
+const TURN_TIME = 0.6, TURN_LAG = 0.2, TURN_MAX = Math.PI / 2, TURN_FROM = 15 / 3.6, TURN_FULL = 24 / 3.6;
+/** Au départ, elle passe derrière la voiture sans attendre qu'elle roule : temps de réponse, vitesse maximale en rad/s, écart où elle y est. */
+const PLACE_TIME = 0.28, PLACE_MAX = 4.2, PLACED = 0.06;
+/** Tournée à la main, elle reste ainsi avant de reprendre sa place. */
+const TURN_HOLD = 2.5;
+const wrap = (a: number) => Math.atan2(Math.sin(a), Math.cos(a));
 const ease = (t: number) => { const k = clamp(t, 0, 1); return k * k * k * (k * (k * 6 - 15) + 10); };
 
 export class IsoCamera {
@@ -67,10 +87,13 @@ export class IsoCamera {
   }
   get aspect(): number { return this.width / this.height; }
 
-  rotate(direction: 1 | -1): void { this.quarter -= direction; }
+  rotate(direction: 1 | -1): void {
+    if (this.free !== null) { this.free -= (direction * Math.PI) / 2; this.freeHold = TURN_HOLD; } else this.quarter -= direction;
+  }
   zoom(delta: number): void {
     // Accepte des crans (±1) comme des deltas de molette bruts (±100).
     const steps = Math.abs(delta) > 10 ? delta / 100 : delta;
+    if (this.riding) { this.wheelView = clamp((this.wheelView ?? this.driveView) * Math.exp(-clamp(steps, -4, 4) * 0.14), ZOOM_MIN, DRIVE_VIEW_MAX); return; }
     if (this.led) {
       // Première molette de la sortie : elle part de ce qui est affiché, puis la situation ne touche plus à la vue.
       this.goalView += this.speedView;
@@ -100,16 +123,16 @@ export class IsoCamera {
   pan(dx: number, dy: number): void {
     const m = this.view / this.height;
     const s = Math.sin(this.yaw), c = Math.cos(this.yaw);
-    const v = (dy * m) / Math.sin(ELEVATION);
+    const v = (dy * m) / this.dir.y;
     this.release();
     this.goal.x = clamp(this.goal.x + dx * m * c + v * s, 0, this.bounds.width);
     this.goal.z = clamp(this.goal.z - dx * m * s + v * c, 0, this.bounds.depth);
   }
   /** La vue s'arrête où elle est, sans élan. */
   private release(): void {
-    if (this.following || this.tour || this.tracked) Object.assign(this.goal, this.target);
+    if (this.following || this.tour || this.tracked || this.driven) Object.assign(this.goal, this.target);
     this.following = false;
-    this.tracked = null;
+    this.tracked = this.driven = null;
     this.tour = null;
     this.widerGoal = 0;
     this.velocity.x = this.velocity.z = 0;
@@ -139,6 +162,7 @@ export class IsoCamera {
     if (!t || Math.hypot(pos.x - t.x, pos.z - t.z) > 3) {
       const from = { x: this.target.x - pos.x, z: this.target.z - pos.z };
       this.following = false;
+      this.driven = null;
       this.widerGoal = 0;
       t = this.tracked = { x: pos.x, z: pos.z, lead: { x: 0, z: 0 }, late: { x: 0, z: 0 }, from, join: 0, time: clamp(0.45 + Math.hypot(from.x, from.z) * 0.04, 0.45, 1.1) };
     }
@@ -161,11 +185,115 @@ export class IsoCamera {
     if (l > 0.4) { this.punch.x *= 0.4 / l; this.punch.z *= 0.4 / l; }
   }
 
+  // --- Au volant ---------------------------------------------------------------------------
+
+  /** Dans une voiture : la vue plonge, et la molette ne vaut que pour ce trajet. */
+  private riding = false;
+  private tilt = 0;
+  /** Hauteur de vue réglée par la vitesse, et celle de la molette, qui passe avant. */
+  private driveView = DRIVE_VIEW;
+  private wheelView: number | null = null;
+  /** Temps pendant lequel le changement de hauteur reste lent, après être monté ou descendu. */
+  private settle = 0;
+  /** Avance de la vue sur la voiture, son élan, vitesse lissée, celle de l'image d'avant et accélération. */
+  private driven: { lead: Vec2; pace: Vec2; speed: number; last: number; push: number } | null = null;
+  /** Angle libre de la caméra qui suit, sa vitesse, et le temps avant qu'elle reprenne la main. Null : quarts de tour. */
+  private free: number | null = null;
+  private spin = 0;
+  private freeHold = 0;
+  private placed = false;
+  private waiting = false;
+  private home = 8;
+
+  get driving(): boolean { return this.riding; }
+  /** Part de la vue de conduite, de 0 à 1. */
+  get dive(): number { return ease(this.tilt); }
+  /** Pente de la plongée en voiture : ce que l'on abaisse ne dépend pas du passage en cours. */
+  static readonly driveSlope = Math.tan(DRIVE_ELEVATION);
+
+  ride(on: boolean): void {
+    if (on === this.riding) return;
+    this.riding = on;
+    this.settle = 1.5;
+    this.wheelView = null;
+    if (on) { this.driveView = Math.max(this.view, DRIVE_VIEW); return; }
+    // À pied : la vue repart de sa hauteur et se resserre d'elle-même, sauf si la molette avait choisi avant de monter.
+    if (!this.manual) this.goalView = clamp(this.view, ZOOM_MIN, this.zoomMax);
+    this.speedView = this.widerGoal = 0;
+    this.turnAlone(false);
+  }
+  /** `false` : retour au quart de tour le plus proche. */
+  private turnAlone(on: boolean): void {
+    if (on === (this.free !== null)) return;
+    if (on) { this.free = this.yaw; this.spin = this.freeHold = 0; this.placed = this.waiting = false; return; }
+    this.quarter = Math.round((this.yaw - Math.PI / 4) / (Math.PI / 2));
+    this.free = null;
+    this.home = 2.6;
+  }
+
+  /**
+   * Accompagne la voiture. `pos` et `vel` viennent de l'image, déjà sans marches : la voiture ne quitte jamais sa place à l'écran d'un
+   * coup, seule l'avance est lissée. Tout suit la vitesse au sol, jamais le nez. `turn` : la caméra tourne derrière elle.
+   */
+  drive(pos: Vec2, vel: Vec2, dt: number, turn: { on: boolean; still: boolean; heading: number }): void {
+    if (this.tour || dt <= 0) return;
+    let d = this.driven;
+    if (!d) {
+      const lead = { x: this.target.x - pos.x, z: this.target.z - pos.z };
+      this.following = false;
+      this.tracked = null;
+      this.widerGoal = 0;
+      d = this.driven = { lead, pace: { x: 0, z: 0 }, speed: Math.hypot(vel.x, vel.z), last: Math.hypot(vel.x, vel.z), push: 0 };
+    }
+    const speed = Math.hypot(vel.x, vel.z), ux = speed > 0.01 ? vel.x / speed : 0, uz = speed > 0.01 ? vel.z / speed : 0;
+    // Direction à l'écran, et distance au sol du milieu au bord de l'ovale inscrit dans l'image, pour 1 m de hauteur de vue.
+    const s = Math.sin(this.yaw), c = Math.cos(this.yaw), slope = Math.sin(DRIVE_ELEVATION);
+    const sx = ux * c - uz * s, sy = -(ux * s + uz * c) * slope, wide = this.aspect / 2;
+    const oval = speed > 0.01 ? 1 / Math.hypot(sx / wide, sy / 0.5) : 0.6;
+    const near = 1 - Math.exp(-((speed / LEAD_PACE) ** 1.5)), length = LEAD_SHARE * oval * this.view * near;
+    const goal = { x: ux * length, z: uz * length }, w = 2 / LEAD_RIDE, x = w * dt, decay = 1 / (1 + x + 0.48 * x * x + 0.235 * x * x * x);
+    for (const axis of ['x', 'z'] as const) {
+      const change = d.lead[axis] - goal[axis], temp = (d.pace[axis] + w * change) * dt;
+      d.pace[axis] = (d.pace[axis] - w * temp) * decay;
+      d.lead[axis] = goal[axis] + (change + temp) * decay;
+      this.target[axis] = clamp(pos[axis] + d.lead[axis], 0, axis === 'x' ? this.bounds.width : this.bounds.depth);
+    }
+    Object.assign(this.goal, this.target);
+
+    // Le point où elle sera dans `SIGHT` secondes doit tenir dans l'image, là où est vraiment la vue, retard compris.
+    d.push += (clamp((speed - d.last) / dt, 0, 15) - d.push) * (1 - Math.exp(-dt / 0.12));
+    d.last = speed;
+    d.speed += (speed - d.speed) * (1 - Math.exp(-dt / (speed > d.speed ? 0.05 : CLOSE_TIME)));
+    const reach = SIGHT * (d.speed + d.push * AHEAD) + SIGHT_MORE * Math.min(1, speed / 4), qx = pos.x + ux * reach - this.target.x, qz = pos.z + uz * reach - this.target.z;
+    const need = speed > 1 ? Math.max(Math.abs(qx * c - qz * s) / wide, Math.abs(qx * s + qz * c) * slope * 2) : 0, view = Math.min(DRIVE_VIEW_MAX, Math.pow(DRIVE_VIEW ** 6 + need ** 6, 1 / 6));
+    this.driveView += (view - this.driveView) * (1 - Math.exp(-dt / (view > this.driveView ? BACK_TIME : CLOSE_TIME)));
+
+    this.turnAlone(turn.on);
+    if (this.free === null) return;
+    this.freeHold = Math.max(0, this.freeHold - dt);
+    if (this.freeHold > 0) { this.spin = 0; return; }
+    // Un arrêt la rend de nouveau libre de se replacer, dès que la voiture repart en avant.
+    if (this.placed && speed < 0.3) this.waiting = true;
+    if (this.waiting && speed > 0.8 && !turn.still) this.placed = this.waiting = false;
+    if (!this.placed) {
+      const off = wrap((speed > TURN_FROM ? Math.atan2(vel.x, vel.z) : turn.heading) + Math.PI - this.free);
+      this.placed = Math.abs(off) < PLACED;
+      const rate = turn.still ? 0 : clamp(off / PLACE_TIME, -PLACE_MAX, PLACE_MAX);
+      this.spin += (rate - this.spin) * (1 - Math.exp(-dt / 0.1));
+      this.free += this.spin * dt;
+      return;
+    }
+    const awake = turn.still ? 0 : clamp((speed - TURN_FROM) / (TURN_FULL - TURN_FROM), 0, 1);
+    const off = wrap(Math.atan2(vel.x, vel.z) + Math.PI - this.free), rate = clamp(off / TURN_TIME, -TURN_MAX, TURN_MAX) * awake;
+    this.spin += (rate - this.spin) * (1 - Math.exp(-dt / TURN_LAG));
+    this.free += this.spin * dt;
+  }
+
   /** Amène la vue vers `pos` sans à-coup, même si `pos` saute d'un homme à l'autre. */
   follow(pos: Vec2, dt: number, wider = 0): void {
     if (this.tour || dt <= 0) return;
     this.widerGoal = this.manual ? 0 : wider;
-    if (!this.following) { this.velocity.x = this.velocity.z = 0; this.following = true; this.tracked = null; }
+    if (!this.following) { this.velocity.x = this.velocity.z = 0; this.following = true; this.tracked = this.driven = null; }
     // Petits pas et tirs sur place ne font pas bouger l'image.
     const slack = this.view * FOLLOW_SLACK;
     const dx = pos.x - this.target.x, dz = pos.z - this.target.z, d = Math.hypot(dx, dz);
@@ -185,7 +313,7 @@ export class IsoCamera {
     this.target[axis] = aim + (change + temp) * decay;
   }
   /** Fige la vue sur place, par exemple en pause. */
-  hold(): void { this.widerGoal = 0; if (this.following || this.tracked) this.release(); }
+  hold(): void { this.widerGoal = 0; if (this.driven) this.driven.pace.x = this.driven.pace.z = 0; if (this.following || this.tracked) this.release(); }
   shake(amount: number): void { this.trauma = Math.min(1, this.trauma + amount); }
 
   update(dt: number): void {
@@ -205,13 +333,18 @@ export class IsoCamera {
       this.target.z += (this.goal.z - this.target.z) * k;
     }
     this.speedView += (this.widerGoal - this.speedView) * (1 - Math.exp(-dt * 1.6));
-    this.view += (this.goalView + wide + this.speedView - this.view) * (1 - Math.exp(-dt * 9));
+    this.settle = Math.max(0, this.settle - dt);
+    const height = this.riding ? this.wheelView ?? this.driveView : this.goalView;
+    this.view += (height + wide + this.speedView - this.view) * (1 - Math.exp(-dt * (9 + (this.driven ? 9 * Math.min(1, this.driven.speed / 6) : 0) - 6.5 * Math.min(1, this.settle) * (this.driven ? Math.max(0, 1 - this.driven.speed / 6) : 1))));
+    this.home += (8 - this.home) * (1 - Math.exp(-dt * 0.8));
     const goalYaw = Math.PI / 4 + (this.quarter * Math.PI) / 2;
-    this.yaw += (goalYaw - this.yaw) * (1 - Math.exp(-dt * 8));
+    if (this.free === null) this.yaw += (goalYaw - this.yaw) * (1 - Math.exp(-dt * this.home));
+    else this.yaw += (this.free - this.yaw) * (this.freeHold > 0 ? 1 - Math.exp(-dt * 8) : 1 - Math.exp(-dt * 20));
     this.trauma = Math.max(0, this.trauma - dt * 2.6);
 
-    const ce = Math.cos(ELEVATION);
-    this.dir.set(Math.sin(this.yaw) * ce, Math.sin(ELEVATION), Math.cos(this.yaw) * ce);
+    this.tilt = clamp(this.tilt + (this.riding ? dt : -dt) / TILT_TIME, 0, 1);
+    const lift = ELEVATION + (DRIVE_ELEVATION - ELEVATION) * ease(this.tilt), ce = Math.cos(lift);
+    this.dir.set(Math.sin(this.yaw) * ce, Math.sin(lift), Math.cos(this.yaw) * ce);
     const cam = this.camera;
     const halfH = this.view / 2, halfW = halfH * this.aspect;
     cam.left = -halfW; cam.right = halfW; cam.top = halfH; cam.bottom = -halfH;
@@ -245,7 +378,9 @@ export class IsoCamera {
     this.release();
     Object.assign(this.goal, safe);
     this.view = this.goalView = 26;
-    this.speedView = punch.x = punch.z = 0;
+    this.driveView = DRIVE_VIEW;
+    this.free = null;
+    this.speedView = this.spin = punch.x = punch.z = 0;
     this.yaw = Math.PI / 4 + (this.quarter * Math.PI) / 2;
     return true;
   }

@@ -161,6 +161,9 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `abribus` | 4 × 2 | 3,8 × 2,5 × 1,6 | 400 | haute | `neon` | Dos plein côté -Z, panneau publicitaire lumineux. |
 | `banc` | 2 × 1 | 1,8 × 0,9 × 0,7 | 400 | basse | - | Banc en bois et métal. |
 | `arbre` | 1 × 1 | 2,6 × 5 × 2,6 | 400 | haute | - | Tronc dans la case, feuillage qui peut déborder au-dessus de 2 m. |
+| `arbre_avenue` | 1 × 1 | 2,8 × 7 × 2,8 | 400 | haute | - | Arbre d'alignement : tronc nu jusqu'à 2,6 m, houppier haut et étroit, grille au pied. Posé par le rendu à la place d'`arbre` le long des grandes rues. |
+| `arbre_jardin` | 1 × 1 | 3,4 × 4,2 × 3,4 | 400 | haute | - | Arbre bas et large, deux troncs. Posé par le rendu à la place d'`arbre` dans les cours et les jardins. |
+| `massif` | 2 × 1 | 2 × 0,6 × 0,8 | 400 | aucune | - | Arbustes bas, herbes et fleurs pour les terre-pleins et les jardins. N'arrête rien. |
 | `cloture` | 2 × 1 | 2 × 1,1 × 0,2 | 400 | basse | - | Clôture basse de jardin, au centre de la case en Z. |
 | `distributeur` | 1 × 1 | 0,9 × 1,9 × 0,8 | 400 | haute | `neon` | Distributeur de boissons éclairé. |
 | `muret` | 2 × 1 | 2 × 1 × 0,5 | 400 | basse | - | Muret en béton. |
@@ -218,6 +221,9 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `outil_pied_de_biche` | 0 × 0 | 0,08 × 0,08 × 0,7 | 150 | aucune | - | Origine à la poignée, bout vers +Z, comme une arme. |
 | `outil_perceuse` | 0 × 0 | 0,12 × 0,25 × 0,35 | 250 | aucune | - | Origine à la poignée, mèche vers +Z, comme une arme. |
 | `trousse_crochets` | 0 × 0 | 0,2 × 0,05 × 0,12 | 120 | aucune | - | Petite trousse roulée, tenue en main. |
+| `poubelle` | 1 × 1 | 0,55 × 1 × 0,55 | 400 | basse | - | Poubelle de trottoir en métal, à huit pans, chapeau sur montants. Vole quand une voiture la touche. |
+| `cone` | 1 × 1 | 0,4 × 0,7 × 0,4 | 400 | aucune | - | Cône de chantier orange à deux bandes claires. N'arrête rien, vole quand une voiture le touche. |
+| `panneau` | 1 × 1 | 0,6 × 1,8 × 0,3 | 400 | aucune | - | Petit panneau de rue sur pied : disque rouge et bleu, plaquette à flèche, sans texte. Face vers +Z. Vole quand une voiture le touche. |
 | `ruban_police` | 0 × 0 | 2 × 1,05 × 0,05 | 60 | aucune | - | Section de ruban de 2 m, bandes claires, sans texte lisible. Le rendu l'étire entre deux `piquet_ruban`. |
 | `piquet_ruban` | 0 × 0 | 0,3 × 1,1 × 0,3 | 80 | aucune | - | Piquet sur socle. |
 | `brancard` | 1 × 2 | 0,7 × 1 × 2 | 350 | aucune | `corps` | Brancard roulant. `corps` = vide où le rendu allonge le blessé ou pose `corps_couvert`. |

@@ -8,5 +8,5 @@
   "heat": {"shot": 0.32, "streetShot": 21, "streetShotMax": 25, "shotDelay": 15, "civilianShotMult": 2, "gangDeath": 1.5, "policeDeath": 12, "civilianDeath": 18, "witness": 5, "heistStart": 5, "carTheft": 2, "carTheftSeen": 7, "runOver": 10, "crowdReport": 15, "jewelryAlarm": 30, "armoredTruck": 25, "explosion": 8},
   "decay": {"unseenDelay": 4, "perSecondMission": 0.6, "perSecondHideout": 0.3, "levelDownMargin": 5},
   "bribe": {"costBase": 100, "costPerHeat": 5, "heatRemoved": 25},
-  "pursuit": {"speedMult": 1.05, "sightRange": 35, "loseDistance": 55, "dismountDistance": 12, "ramChance": 0.15, "unseenDecayMult": 2}
+  "pursuit": {"speedMult": 1.1, "sightRange": 28, "sightTime": 4, "sightMax": 90, "loseDistance": 50, "loseTime": 5, "leadTime": 1.2, "dismountDistance": 12, "ramChance": 0.15, "unseenDecayMult": 1.05, "footDecayMult": 1.15, "block": {"near": 40, "far": 60, "nearTime": 2.7, "farTime": 4, "keep": 5}}
 }

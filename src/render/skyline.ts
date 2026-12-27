@@ -60,6 +60,50 @@ function reliefOf(w: number, d: number, parts: Iterable<Triangles>): Relief {
   return { w: W, d: D, top, full: out.map((v, o) => (v || (top[o] < ROOFED && !wall[o]) ? 0 : 1)), high };
 }
 
+/** Plan d'un modèle coupé à la hauteur `y` : cases pleines, et place exacte de leurs bords, calée sur les murs. Pour les dalles de `lower.ts`. */
+/** `edges` : murs extérieurs coupés, x0, z0, x1, z1, puis la direction du dehors. */
+export interface Plan { w: number; d: number; full: Uint8Array; xs: number[]; zs: number[]; edges: number[][] }
+const plans = new Map<string, Plan>();
+export function planAt(lib: Library, id: AssetId, y: number): Plan {
+  const known = plans.get(`${id}:${y}`);
+  if (known) return known;
+  // Une marge : une porte de hangar ou un mur peut dépasser un peu de l'emprise.
+  const [cw, cd] = ASSETS[id].cells, w = cw + 2, d = cd + 2, W = w * RES, D = d * RES, wall = new Uint8Array(W * D), lines: [number[], number[]] = [[], []], walls: number[][] = [];
+  for (const { pos, index, pivot: { elements: e } } of lib.model(id).parts) for (let i = 0; i < index.length; i += 3) {
+    const cut: number[][] = [];
+    for (const [m, n] of [[0, 1], [1, 2], [2, 0]]) {
+      const a = index[i + m] * 3, b = index[i + n] * 3, ya = pos[a + 1] + e[13] - y, yb = pos[b + 1] + e[13] - y;
+      if (ya * yb < 0) { const k = ya / (ya - yb); cut.push([(pos[a] + (pos[b] - pos[a]) * k + e[12] + w / 2) * RES, (pos[a + 2] + (pos[b + 2] - pos[a + 2]) * k + e[14] + d / 2) * RES]); }
+    }
+    if (cut.length !== 2) continue;
+    const [[x0, z0], [x1, z1]] = cut, long = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(long * 2) + 1;
+    if (long > 0.05) walls.push([x0, z0, x1, z1]);
+    if (long > RES * 0.6) { if (Math.abs(x1 - x0) < 0.02) lines[0].push(x0); if (Math.abs(z1 - z0) < 0.02) lines[1].push(z0); }
+    for (let k = 0; k <= n; k++) {
+      const u = Math.floor(x0 + ((x1 - x0) * k) / n), v = Math.floor(z0 + ((z1 - z0) * k) / n);
+      if (u >= 0 && v >= 0 && u < W && v < D) wall[v * W + u] = 1;
+    }
+  }
+  const out = new Uint8Array(W * D), queue: number[] = [];
+  const reach = (x: number, z: number) => { const o = z * W + x; if (x >= 0 && z >= 0 && x < W && z < D && !out[o] && !wall[o]) { out[o] = 1; queue.push(o); } };
+  for (let x = 0; x < W; x++) { reach(x, 0); reach(x, D - 1); }
+  for (let z = 0; z < D; z++) { reach(0, z); reach(W - 1, z); }
+  for (let o = queue.pop(); o !== undefined; o = queue.pop()) { const x = o % W, z = (o - x) / W; reach(x + 1, z); reach(x - 1, z); reach(x, z + 1); reach(x, z - 1); }
+  const edges = (n: number, half: number, list: number[]) => Array.from({ length: n + 1 }, (_, i) => {
+    const near = list.reduce((b, v) => (Math.abs(v - i) < Math.abs(b - i) ? v : b), i + 1);
+    return (Math.abs(near - i) < 1 ? near : i) / RES - half;
+  });
+  // Dehors d'un côté, dedans de l'autre : les cloisons et les moulures n'ont pas de bord.
+  const free = (x: number, z: number) => { const u = Math.floor(x), v = Math.floor(z); return u < 0 || v < 0 || u >= W || v >= D || out[v * W + u] === 1; };
+  const outer = walls.flatMap(([x0, z0, x1, z1]) => {
+    const long = Math.hypot(x1 - x0, z1 - z0), nx = (z1 - z0) / long, nz = -(x1 - x0) / long, x = (x0 + x1) / 2, z = (z0 + z1) / 2, a = free(x + nx * 1.3, z + nz * 1.3), b = free(x - nx * 1.3, z - nz * 1.3);
+    return a === b ? [] : [[x0 / RES - w / 2, z0 / RES - d / 2, x1 / RES - w / 2, z1 / RES - d / 2, a ? nx : -nx, a ? nz : -nz]];
+  });
+  const plan = { w: W, d: D, edges: outer, full: out.map((v) => (v ? 0 : 1)), xs: edges(W, w / 2, lines[0]), zs: edges(D, d / 2, lines[1]) };
+  plans.set(`${id}:${y}`, plan);
+  return plan;
+}
+
 /** Bâtiment posé : `asset` se relit, un local change de commerce. */
 export interface Standing { rect: CellRect; rot: QuarterTurn; asset: () => AssetId; /** On y entre : pas de plein à montrer. */ open: boolean }
 
@@ -74,7 +118,7 @@ export class Skyline {
   /** Bâtiment d'un seul tenant, déjà en place : la prison. */
   private fixed: { rect: CellRect; relief: Relief } | null = null;
 
-  constructor(map: MapDef, private lib: Library, private list: readonly Standing[], own: { rect: CellRect; parts: { pos: number[]; index: number[] }[] } | null) {
+  constructor(map: MapDef, private lib: Library, readonly list: readonly Standing[], own: { rect: CellRect; parts: { pos: number[]; index: number[] }[] } | null) {
     this.w = map.width + MARGIN * 2; this.d = map.depth + MARGIN * 2;
     this.rank = new Int16Array(this.w * this.d).fill(-1);
     const W = this.w * RES, solid = new Uint8Array(W * this.d * RES);

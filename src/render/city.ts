@@ -14,9 +14,12 @@ import { parkedPaint, swatchOf } from './paint';
 import type { Library } from './assets';
 import { chunkKey, ChunkMesh, type Piece } from './chunks';
 import type { Zones } from './district';
-import { MARGIN, patchMaterial, REFLECT_LAYER, seeded, U } from './shared';
+import { MARGIN, patchMaterial, REFLECT_LAYER, seeded, TREE, U } from './shared';
 import { prisonLamps, prisonOf } from './prison';
 import { Skyline, type Standing } from './skyline';
+import { cornerBeds, groundMaterial, soilMap } from './soil';
+import { streetPlan } from './layout';
+import { drawStreets, type StreetPlan } from './streets';
 import { basins, flat, water, without } from './water';
 
 export interface Placed {
@@ -133,160 +136,65 @@ type Lamp = readonly [r: number, g: number, b: number];
 const LAMP: Record<DistrictId, Lamp> = { banlieue: [1, 0.5, 0.16], port: [0.52, 0.91, 0.74], centre: [1, 0.62, 0.27] };
 const LAMP_HALO: Record<DistrictId, Lamp> = { banlieue: [1, 0.56, 0.26], port: [0.52, 0.91, 0.76], centre: [1, 0.69, 0.35] };
 
-interface Tile { asset: AssetId; rect: CellRect; rot: QuarterTurn }
-
-/** Premières cases des rues (trottoir compris) qui touchent chaque bord de la carte. */
-interface Exits { west: Road[]; east: Road[]; north: Road[]; south: Road[] }
+/** Bandes des rues, trottoirs compris, qui touchent chaque bord de la carte. */
 interface Road { at: number; width: number }
-const WALK = 3;
+interface Exits { west: Road[]; east: Road[]; north: Road[]; south: Road[] }
 
-function exitsOf(map: MapDef): Exits {
-  const scan = (length: number, cell: (i: number) => number): Road[] => {
-    const out: Road[] = [];
-    for (let i = 0; i < length; i++) {
-      if (map.ground[cell(i)] !== 'route') continue;
-      let end = i;
-      while (end < length && map.ground[cell(end)] === 'route') end++;
-      if (end - i >= 8) out.push({ at: i - WALK, width: end - i });
-      i = end;
+/** `plan` : les mêmes rues que celles dessinées au sol, déjà prolongées hors de la carte. */
+function exitsOf(map: MapDef, plan: StreetPlan): Exits {
+  const out: Exits = { west: [], east: [], north: [], south: [] };
+  for (const { path, curb, walk } of plan.streets) {
+    const a = path[0], b = path[path.length - 1], half = Math.max(walk[0] - curb[0], walk[1] + curb[1]);
+    for (const p of [a, b]) {
+      if (p.x < 0) out.west.push({ at: p.z - half, width: half * 2 });
+      else if (p.x > map.width) out.east.push({ at: p.z - half, width: half * 2 });
+      else if (p.z < 0) out.north.push({ at: p.x - half, width: half * 2 });
+      else if (p.z > map.depth) out.south.push({ at: p.x - half, width: half * 2 });
     }
-    return out;
-  };
-  const W = map.width, D = map.depth;
-  return {
-    west: scan(D, (i) => i * W), east: scan(D, (i) => i * W + W - 1),
-    north: scan(W, (i) => i), south: scan(W, (i) => (D - 1) * W + i),
-  };
+  }
+  return out;
 }
 
-/** Rues prolongées et immeubles autour de la carte : la ville continue. */
-function outskirts(map: MapDef, zones: Zones, lib: Library): { tiles: Tile[]; buildings: Placed[]; exits: Exits } {
-  const tiles: Tile[] = [];
-  const buildings: Placed[] = [];
-  const exits = exitsOf(map);
-  /** Chaussée de 8 : la Banlieue garde la sienne, les quartiers neufs ont une file de stationnement. */
-  const lane = (x: number, z: number): AssetId => {
-    const part = zones.at(Math.min(map.width - 1, Math.max(0, x)), Math.min(map.depth - 1, Math.max(0, z)));
-    return part.port + part.centre > 0.5 && lib.model('rue_droite').loaded ? 'rue_droite' : 'route_droite';
-  };
-  const steps = (length: number, before: boolean) => {
-    const out: number[] = [];
-    if (before) for (let i = -MARGIN; i < 0; i += 4) out.push(i);
-    else for (let i = length; i < length + MARGIN - 2; i += 4) out.push(i);
-    return out;
-  };
-  for (const [roads, before] of [[exits.west, true], [exits.east, false]] as const) {
-    for (const r of roads) for (const x of steps(map.width, before)) {
-      tiles.push({ asset: 'trottoir', rect: { cx: x, cz: r.at, w: 4, d: 3 }, rot: 0 });
-      if (r.width === 12) tiles.push({ asset: 'avenue_droite', rect: { cx: x, cz: r.at + WALK, w: 4, d: 12 }, rot: 0 });
-      else for (let k = 0; k + 8 <= r.width; k += 8) tiles.push({ asset: lane(x, r.at + 7), rect: { cx: x, cz: r.at + WALK + k, w: 4, d: 8 }, rot: 0 });
-      // Le trottoir sud du quai est le bord de l'eau, dehors comme sur la carte.
-      const edge = r.at + WALK + r.width;
-      if (map.water.some((b) => b.cz === edge + WALK)) tiles.push({ asset: 'quai', rect: { cx: x, cz: edge, w: 4, d: 3 }, rot: 0 });
-      else tiles.push({ asset: 'trottoir', rect: { cx: x, cz: edge, w: 4, d: 3 }, rot: 2 });
-    }
-  }
-  for (const [roads, before] of [[exits.north, true], [exits.south, false]] as const) {
-    for (const r of roads) for (const z of steps(map.depth, before)) {
-      tiles.push({ asset: 'trottoir', rect: { cx: r.at, cz: z, w: 3, d: 4 }, rot: 1 });
-      if (r.width === 12) tiles.push({ asset: 'avenue_droite', rect: { cx: r.at + WALK, cz: z, w: 12, d: 4 }, rot: 1 });
-      else for (let k = 0; k + 8 <= r.width; k += 8) tiles.push({ asset: lane(r.at + 7, z), rect: { cx: r.at + WALK + k, cz: z, w: 8, d: 4 }, rot: 1 });
-      tiles.push({ asset: 'trottoir', rect: { cx: r.at + WALK + r.width, cz: z, w: 3, d: 4 }, rot: 3 });
-    }
-  }
-  const rand = seeded(4242);
-  const kinds: AssetId[] = ['immeuble_a', 'immeuble_b', 'immeuble_a', 'maison_b', 'immeuble_b', 'maison_a'];
+/** Autour de la carte : des immeubles espacés, des arbres entre eux. La ville continue, sans faire un mur. */
+function outskirts(map: MapDef, plan: StreetPlan, zones: Zones, lib: Library): { buildings: Placed[]; trees: Placed[]; exits: Exits } {
+  const buildings: Placed[] = [], trees: Placed[] = [];
+  const exits = exitsOf(map, plan), rand = seeded(4242);
+  const kinds: AssetId[] = ['immeuble_a', 'maison_b', 'immeuble_b', 'maison_a', 'maison_b', 'maison_a'];
   // Chaque quartier continue avec ses propres façades ; un modèle absent laisse la place à ceux de la Banlieue.
   const ready = (list: AssetId[]) => list.filter((id) => lib.model(id).loaded);
   const dock = ready(['hangar', 'hangar', 'immeuble_a']), smart = ready(['immeuble_c', 'immeuble_c', 'immeuble_b']);
   const lakes = basins(map);
-  const put = (x: number, z: number, turn: number) => {
-    const roll = rand(), part = zones.at(x, z);
-    const list = part.port > 0.5 && dock.length ? dock : part.centre > 0.5 && smart.length ? smart : kinds;
-    const asset = list[Math.floor(roll * list.length)];
-    const [w, d] = ASSETS[asset].cells, reach = Math.max(w, d) / 2;
-    // Rien au large : la vue sur l'eau reste ouverte.
-    if (lakes.some((l) => x + reach > l.cx && x - reach < l.cx + l.w && z + reach > l.cz && z - reach < l.cz + l.d)) return;
+  const wet = (x: number, z: number, reach: number) => lakes.some((l) => x + reach > l.cx && x - reach < l.cx + l.w && z + reach > l.cz && z - reach < l.cz + l.d);
+  const clear = (roads: Road[], from: number, to: number) => roads.every((r) => to <= r.at || from >= r.at + r.width);
+  /** `side` : rues qui passent là ; `at` : place le long de ce bord. */
+  const put = (x: number, z: number, turn: number, side: Road[], at: number) => {
+    const roll = rand(), part = zones.at(x, z), list = part.port > 0.5 && dock.length ? dock : part.centre > 0.5 && smart.length ? smart : kinds;
+    const asset = list[Math.floor(roll * list.length)], [w, d] = ASSETS[asset].cells, reach = Math.max(w, d) / 2;
+    if (wet(x, z, reach)) return;
+    // Un emplacement sur trois reste ouvert.
+    if (rand() < 0.36 || !clear(side, at - reach - 1, at + reach + 1)) {
+      for (let i = 0; i < 4; i++) {
+        const tx = x + (rand() - 0.5) * 13, tz = z + (rand() - 0.5) * 11, along = side === exits.west || side === exits.east ? tz : tx;
+        if (part.port < 0.5 && clear(side, along - 1.6, along + 1.6)) trees.push({ asset: rand() < 0.5 ? 'arbre' : 'arbre_jardin', x: tx, z: tz, rotY: rand() * 6.28 });
+      }
+      return;
+    }
     buildings.push({ asset, x, z, rotY: (turn * Math.PI) / 2, obj: 1 });
   };
-  const clear = (roads: Road[], from: number, to: number) => roads.every((r) => to <= r.at || from >= r.at + r.width + WALK * 2);
-  // Rangées de 12 m entre les rues, vues depuis l'ouest puis l'est.
-  const starts = new Set([0]);
-  for (const r of [...exits.west, ...exits.east]) starts.add(r.at + r.width + WALK * 2);
-  const bands = [...starts].sort((a, b) => a - b);
-  for (let i = 0; i < bands.length; i++) {
-    const next = bands[i + 1] ?? map.depth;
-    if (next - bands[i] >= 40) bands.splice(i + 1, 0, bands[i] + 14);
-  }
-  bands.forEach((z, i) => {
-    for (const x of [-9, -25, map.width + 9, map.width + 25]) {
-      if (clear(x < 0 ? exits.west : exits.east, z, z + 12)) put(x, z + 6, i === bands.length - 1 ? 2 : 0);
+  for (const [x0, side] of [[-10, exits.west], [-27, exits.west], [map.width + 10, exits.east], [map.width + 27, exits.east]] as const) {
+    const starts = [0, ...side.map((r) => r.at + r.width)].sort((a, b) => a - b);
+    for (const from of starts) {
+      const next = Math.min(map.depth, ...side.map((r) => r.at).filter((v) => v > from + 1));
+      const n = Math.floor((next - from) / 15);
+      for (let i = 0; i < n; i++) { const z = from + ((next - from) * (i + 0.5)) / n; put(x0 + (rand() - 0.5) * 5, z, x0 < 0 ? 1 : 3, side, z); }
     }
-  });
-  for (let x = 7; x < map.width - 4; x += 16) {
-    if (clear(exits.north, x - 7, x + 11)) { put(x, -10, 0); put(x + 4, -26, 0); }
-    if (clear(exits.south, x - 7, x + 11)) put(x, map.depth + 10, 2);
   }
-  for (const r of exits.north) { put(r.at - 8, -10, 0); put(r.at + r.width + 14, -10, 0); }
-  for (const r of exits.south) { put(r.at - 8, map.depth + 10, 2); put(r.at + r.width + 14, map.depth + 10, 2); }
-  return { tiles, buildings, exits };
-}
-
-/** Sol peint : remplace les dalles tant qu'elles manquent, et couvre les cours. */
-function paintGround(map: MapDef, tiles: Tile[], lib: Library): CanvasTexture {
-  // La toile reste sous 4096 points de côté.
-  const S = Math.min(10, Math.floor(4096 / Math.max(extW(map), extD(map))));
-  const canvas = document.createElement('canvas');
-  canvas.width = extW(map) * S;
-  canvas.height = extD(map) * S;
-  const c = canvas.getContext('2d')!;
-  c.setTransform(S, 0, 0, S, MARGIN * S, MARGIN * S);
-  c.fillStyle = '#33383a';
-  c.fillRect(-MARGIN, -MARGIN, extW(map), extD(map));
-  const rand = seeded(9);
-  // Cours : terre, herbe pauvre et gravier.
-  for (let i = 0; i < (extW(map) * extD(map)) / 23.6; i++) {
-    c.fillStyle = ['#2c3a30', '#3a3d3c', '#2f3335', '#34402f', '#41423f'][Math.floor(rand() * 5)];
-    c.globalAlpha = 0.16 + rand() * 0.2;
-    c.beginPath();
-    c.ellipse(rand() * extW(map) - MARGIN, rand() * extD(map) - MARGIN, 0.6 + rand() * 3.2, 0.5 + rand() * 2, rand() * 3, 0, 7);
-    c.fill();
+  for (let x = 9; x < map.width; x += 18) {
+    put(x, -11 - rand() * 4, 0, exits.north, x);
+    put(x + 6, -29, 0, exits.north, x + 6);
+    put(x, map.depth + 11 + rand() * 4, 2, exits.south, x);
   }
-  c.globalAlpha = 1;
-  for (const t of tiles) {
-    const { cx, cz, w, d } = t.rect;
-    if (lib.model(t.asset).loaded) continue;
-    c.save();
-    c.translate(cx + w / 2, cz + d / 2);
-    c.rotate((-t.rot * Math.PI) / 2);
-    const [lw, ld] = t.rot % 2 ? [d, w] : [w, d];
-    if (t.asset === 'quai' || t.asset.startsWith('dalle')) {
-      c.fillStyle = t.asset === 'dalle_place' ? '#7d725f' : '#5d6065';
-      c.fillRect(-lw / 2, -ld / 2, lw, ld);
-      c.strokeStyle = '#4b4e53'; c.lineWidth = 0.08;
-      c.strokeRect(-lw / 2, -ld / 2, lw, ld);
-    } else if (t.asset.startsWith('trottoir')) {
-      c.fillStyle = '#565b64';
-      c.fillRect(-lw / 2, -ld / 2, lw, ld);
-      c.fillStyle = '#868a90';
-      c.fillRect(-lw / 2, ld / 2 - 0.22, lw, 0.22);
-      if (t.asset === 'trottoir_coin') c.fillRect(lw / 2 - 0.22, -ld / 2, 0.22, ld);
-    } else {
-      c.fillStyle = '#2d3139';
-      c.fillRect(-lw / 2, -ld / 2, lw, ld);
-      c.fillStyle = '#b9bab2';
-      if (t.asset === 'route_droite') c.fillRect(-lw / 2 + 0.8, -0.07, lw - 1.6, 0.14);
-      if (t.asset === 'rue_droite') c.fillRect(-lw / 2 + 0.8, 0.93, lw - 1.6, 0.14);
-      if (t.asset === 'avenue_droite') c.fillRect(-lw / 2, -0.2, lw, 0.12);
-      if (t.asset === 'route_passage') for (let k = -3.25; k < 3.5; k += 1.1) c.fillRect(-lw / 2 + 0.3, k, lw - 0.6, 0.5);
-    }
-    c.restore();
-  }
-  const tex = new CanvasTexture(canvas);
-  tex.colorSpace = SRGBColorSpace;
-  tex.minFilter = LinearMipmapLinearFilter;
-  tex.anisotropy = 8;
-  return tex;
+  return { buildings, trees, exits };
 }
 
 type Box = [x0: number, z0: number, x1: number, z1: number];
@@ -439,7 +347,7 @@ class LightMap {
   }
 }
 
-/** Voiture garée de la carte : elle quitte le décor quand quelqu'un la prend. */
+/** Voiture garée ou mobilier de la carte : il quitte le décor quand quelqu'un le prend ou le renverse. */
 interface Parked { object: MapObject; placed: Placed; key: string; spots: LightSpot[]; halos: Halo[] }
 /** Lampe d'un feu tricolore, tournée vers les voitures qui arrivent. */
 export interface Signal { lamps: Record<'rouge' | 'orange' | 'vert', Vector3>; junction: number; axis: 'x' | 'z'; nx: number; nz: number }
@@ -458,11 +366,13 @@ export class City {
   private lamps: ChunkMesh | null = null;
   /** Locaux à business, seule partie du décor qui change : leur place dans `walls` et `lamps`. */
   private lots: { building: MapDef['buildings'][number]; piece: number }[] = [];
-  /** Voitures garées et leurs blocs, à la suite des locaux dans `walls` et `lamps`. */
+  /** Voitures garées, mobilier et leurs blocs, à la suite des locaux dans `walls` et `lamps`. */
   readonly parked: Parked[] = [];
   private yards: string[] = [];
   private taken = '';
   readonly signals: Signal[] = [];
+  /** Arbres de la carte, tels que dessinés : ils deviennent transparents devant la voiture (`lower.ts`). */
+  readonly trees: Placed[] = [];
   /** Ce que les bâtiments cachent à la caméra. */
   skyline!: Skyline;
   /** Commerce affiché dans chaque local. */
@@ -475,6 +385,7 @@ export class City {
   private cover: MeshLambertMaterial;
   private wetTiles: MeshLambertMaterial;
   private wetBase: MeshLambertMaterial;
+  private readonly soil: DataTexture;
   private readonly ext: ReturnType<typeof outskirts>;
   /** Toits qui s'ouvrent. */
   private cap: Mesh | null = null;
@@ -483,7 +394,8 @@ export class City {
   private depth = new MeshDepthMaterial();
 
   constructor(private map: MapDef, private lib: Library, private zones: Zones, ground: Record<string, IUniform>) {
-    this.ext = outskirts(map, zones, lib);
+    const plan = streetPlan(map);
+    this.ext = outskirts(map, plan, zones, lib);
     map.homes.forEach((h, i) => this.homeRank.set(h.id, 2 + i));
     // Lieux publics : l'immeuble qui les abrite, ou la prison, dessinée ici.
     map.civics.forEach((c, i) => { const rank = this.homeRank.get(c.buildingId ?? '') ?? 2 + map.homes.length + i; this.homeRank.set(c.id, rank); if (c.buildingId) this.homeRank.set(c.buildingId, rank); });
@@ -499,9 +411,9 @@ export class City {
     this.solid = patchMaterial(new MeshLambertMaterial({ map: lib.palette, side: DoubleSide, shadowSide: DoubleSide }), 'city');
     this.neon = patchMaterial(new MeshBasicMaterial({ map: lib.palette, side: DoubleSide }), 'neon');
     this.cover = patchMaterial(new MeshLambertMaterial({ map: lib.palette, side: DoubleSide }), 'city');
-    this.wetTiles = patchMaterial(new MeshLambertMaterial({ map: lib.palette }), 'ground', ground);
-    const tiles: Tile[] = [...map.tiles, ...this.ext.tiles];
-    this.wetBase = patchMaterial(new MeshLambertMaterial({ map: paintGround(map, tiles, lib) }), 'ground', ground);
+    this.wetTiles = groundMaterial(lib.palette, ground, null, map);
+    this.soil = soilMap(map, zones);
+    this.wetBase = groundMaterial(null, ground, this.soil, map);
 
     const whole = { cx: -MARGIN, cz: -MARGIN, w: extW(map), d: extD(map) };
     const base = new Mesh(flat(without(whole, basins(map)), -0.025, whole), this.wetBase);
@@ -510,17 +422,22 @@ export class City {
     const sea = water(map, ground);
     if (sea) this.group.add(sea);
 
+    // Rues tracées d'après la carte ; les pavés de la place et le bord du quai restent des modèles.
     const blocks = new Blocks(lib);
-    for (const t of tiles) {
-      const c = rectCenter(t.rect);
-      blocks.add({ asset: t.asset, x: c.x, z: c.z, rotY: (t.rot * Math.PI) / 2, obj: t.asset.startsWith('trottoir') ? 1 : 0 });
+    for (const t of map.tiles) {
+      if (t.asset !== 'dalle_place' && t.asset !== 'quai') continue;
+      const c = rectCenter(t.rect), rotY = (t.rot * Math.PI) / 2;
+      blocks.add({ asset: t.asset, x: c.x, z: c.z, rotY });
+      // Le bord du quai continue hors de la carte.
+      if (t.asset === 'quai' && t.rect.cx <= 0) for (let x = c.x - 4; x > -MARGIN; x -= 4) blocks.add({ asset: t.asset, x, z: c.z, rotY });
+      if (t.asset === 'quai' && t.rect.cx + t.rect.w >= map.width) for (let x = c.x + 4; x < map.width + MARGIN; x += 4) blocks.add({ asset: t.asset, x, z: c.z, rotY });
     }
-    const slabs = ChunkMesh.build(blocks.pieces('palette', true), this.wetTiles);
+    const slabs = ChunkMesh.build([...drawStreets(plan), ...blocks.pieces('palette', false)], this.wetTiles);
     if (slabs) {
       slabs.receiveShadow = true;
       this.group.add(slabs);
     }
-    this.buildFixed();
+    this.buildFixed(plan);
   }
 
   update(state: GameState | null): void {
@@ -545,7 +462,7 @@ export class City {
   openHome(id: string | null): void { U.uHome.value.set((id !== null && this.homeRank.get(id)) || -9, 99); }
   lightRoom(room: { rect: CellRect; tone: Tone } | null): void { this.light.setRoom(room); }
 
-  /** Retire du décor les voitures prises, remet celles d'une nouvelle sortie. */
+  /** Retire du décor ce qui est pris ou renversé, remet ce qui l'était d'une nouvelle sortie. */
   private take(gone: ReadonlySet<string>): void {
     const before = new Set(this.taken.split(','));
     this.taken = [...gone].join();
@@ -605,7 +522,7 @@ export class City {
     return { vertices, indices };
   }
 
-  private buildFixed(): void {
+  private buildFixed(plan: StreetPlan): void {
     const { map, lib } = this;
     const emitters = new Map<string, Emitter>();
     const main = new Blocks(lib, emitters);
@@ -613,7 +530,7 @@ export class City {
     const spots: LightSpot[] = [];
     const halos = this.fixedHalos;
 
-    const attach = (p: Placed) => {
+    const attach = (p: Placed, spots: LightSpot[], halos: Halo[]) => {
       const model = lib.model(p.asset);
       const node = model.nodes.get('lumiere');
       if (!node) return;
@@ -650,22 +567,24 @@ export class City {
     for (const o of map.objects) {
       const c = rectCenter(o.rect);
       const p: Placed = { asset: o.asset, x: c.x, z: c.z, rotY: (o.rot * Math.PI) / 2, glow: this.glowOf(o.asset, c.x, c.z) };
-      if (ASSETS[o.asset].category === 'vehicule') { this.park(o, p); continue; }
       // -1 : jamais effacé par la découpe des murs, le feu doit rester lisible.
-      if (o.asset === 'feu_tricolore') { p.obj = -1; this.signal(p, o.rot); }
-      main.add(p);
-      attach(p);
+      if (o.asset === 'feu_tricolore') { p.obj = -1; this.signal(p, o.rot); main.add(p); attach(p, spots, halos); continue; }
+      if (o.asset === 'arbre') Object.assign(p, this.treeOf(o, c.x, c.z, plan));
+      if (o.asset.startsWith('arbre')) { p.obj = TREE; this.trees.push(p); }
+      // Voitures et mobilier : ce qu'on vole ou renverse quitte le décor, avec sa lumière.
+      attach(p, ...this.park(o, p));
     }
+    for (const p of [...this.ext.trees, ...this.plants(plan)]) main.add(p);
     // Lampadaires des rues prolongées.
     const { west, east } = this.ext.exits;
     const post = (x: number, z: number, rotY: number) => {
       if (this.map.water.some((w) => z >= w.cz)) return;
       const p: Placed = { asset: 'lampadaire', x, z, rotY, glow: this.glowOf('lampadaire', x, z) };
       main.add(p);
-      attach(p);
+      attach(p, spots, halos);
     };
-    for (const r of west) for (const x of [-34, -20, -8]) post(x + 0.5, r.at + 2.5, 0);
-    for (const r of east) for (const x of [map.width + 8, map.width + 22]) post(x + 0.5, r.at + 2.5, 0);
+    for (const r of west) for (const x of [-34, -20, -8]) post(x + 0.5, r.at + 1, 0);
+    for (const r of east) for (const x of [map.width + 8, map.width + 22]) post(x + 0.5, r.at + 1, 0);
     this.emit(emitters, spots, halos);
 
     const far = new Blocks(lib);
@@ -726,14 +645,60 @@ export class City {
     const id = this.lampOf(x, z);
     return id === 'port' ? GLOW_PORT : id === 'centre' ? GLOW_CENTRE : undefined;
   }
-  private park(object: MapObject, at: Placed): void {
-    const placed: Placed = { ...at, paint: parkedPaint(this.lib, object) };
+  private park(object: MapObject, at: Placed): [LightSpot[], Halo[]] {
+    const placed: Placed = ASSETS[object.asset].category === 'vehicule' ? { ...at, paint: parkedPaint(this.lib, object) } : at;
     const key = chunkKey(placed.x, placed.z), emitters = new Map<string, Emitter>();
     new Merger(this.lib, emitters).add(placed);
     const p: Parked = { object, placed, key, spots: [], halos: [] };
     this.emit(emitters, p.spots, p.halos);
     this.parked.push(p);
     if (!this.yards.includes(key)) this.yards.push(key);
+    return [p.spots, p.halos];
+  }
+  /** Massifs bas : dans les terre-pleins, au pied des clôtures et des murs qui donnent sur une pelouse. On les traverse. */
+  private plants(plan: StreetPlan): Placed[] {
+    if (!this.lib.model('massif').loaded) return [];
+    const { map } = this, out: Placed[] = [], rand = seeded(88), W = map.width;
+    const taken = (x: number, z: number) => map.objects.some((o) => x > o.rect.cx - 1.3 && x < o.rect.cx + o.rect.w + 1.3 && z > o.rect.cz - 1.3 && z < o.rect.cz + o.rect.d + 1.3);
+    for (const { path: [a, b], median } of plan.streets) {
+      if (!median) continue;
+      const long = Math.hypot(b.x - a.x, b.z - a.z), d = { x: (b.x - a.x) / long, z: (b.z - a.z) / long }, off = (median.edges[0] + median.edges[1]) / 2;
+      for (const [from, to] of median.parts) for (let s = from + 2.4; s < to - 2; s += 2.6 + rand() * 1.8) {
+        const x = a.x + d.x * s - d.z * off, z = a.z + d.z * s + d.x * off;
+        if (rand() < 0.82 && !taken(x, z)) out.push({ asset: 'massif', x, y: 0.04, z, rotY: Math.atan2(-d.z, d.x) + (rand() < 0.5 ? Math.PI : 0) });
+      }
+    }
+    for (const { x, z, a } of cornerBeds(map)) out.push({ asset: 'massif', x, z, rotY: a });
+    // Le long des murs d'immeubles et de boutiques, côté cour, jamais devant une porte.
+    for (const b of map.buildings) {
+      if (/^(conteneur|grue|bateau|hangar|entrepot|planque)/.test(b.asset)) continue;
+      const { cx, cz, w, d } = b.rect;
+      for (const [x0, z0, dx, dz, n] of [[cx + 1.5, cz - 0.6, 1, 0, w], [cx + 1.5, cz + d + 0.6, 1, 0, w], [cx - 0.6, cz + 1.5, 0, 1, d], [cx + w + 0.6, cz + 1.5, 0, 1, d]]) {
+        for (let i = 0; i < n - 2; i += 2.2) {
+          const x = x0 + dx * i, z = z0 + dz * i, c = Math.floor(z) * W + Math.floor(x);
+          if (rand() > 0.42 || x < 0 || z < 0 || x >= W || z >= map.depth || map.ground[c] !== 'cour' || map.cells[c] !== 'libre' || taken(x, z)) continue;
+          if (map.entrances.some((e) => Math.hypot(e.pos.x - x, e.pos.z - z) < 2.4)) continue;
+          out.push({ asset: 'massif', x, z, rotY: dx ? 0 : Math.PI / 2 });
+        }
+      }
+    }
+    return out;
+  }
+  /** Le même arbre n'est pas partout : haut le long des avenues, bas dans les cours, tourné au hasard. */
+  private treeOf(o: MapObject, x: number, z: number, plan: StreetPlan): Partial<Placed> {
+    const hash = [...o.id].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7), kind = this.map.ground[Math.floor(z) * this.map.width + Math.floor(x)];
+    const asset: AssetId = kind === 'route' || (kind === 'trottoir' && this.map.ways.some((w) => w.kind === 'avenue' && x > w.band.cx && z > w.band.cz && x < w.band.cx + w.band.w && z < w.band.cz + w.band.d))
+      ? 'arbre_avenue' : kind === 'cour' && hash % 3 ? 'arbre_jardin' : 'arbre';
+    // La grille du pied affleure. Sur un terre-plein elle tient entre les bordures : l'arbre se rapproche du milieu, sans quitter sa case.
+    const at: Partial<Placed> = { rotY: (hash % 628) / 100, y: kind === 'trottoir' ? 0.05 : 0 };
+    for (const { path: [a, b], median } of plan.streets) {
+      if (!median) continue;
+      const long = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / long, dz = (b.z - a.z) / long, off = (z - a.z) * dx - (x - a.x) * dz, gap = (median.edges[0] + median.edges[1]) / 2 - off;
+      if (Math.abs(gap) > (median.edges[1] - median.edges[0]) / 2) continue;
+      const k = Math.sign(gap) * Math.min(0.35, Math.abs(gap));
+      Object.assign(at, { x: x - dz * k, z: z + dx * k, y: 0.05 });
+    }
+    return this.lib.model(asset).loaded ? { asset, ...at } : at;
   }
   private signal(p: Placed, rot: QuarterTurn): void {
     const { nodes } = this.lib.model(p.asset), m = new Matrix4().makeRotationY(p.rotY).setPosition(p.x, 0, p.z);
@@ -792,7 +757,7 @@ export class City {
 
   dispose(): void {
     for (const m of this.group.children as Mesh[]) { if (m instanceof ChunkMesh) m.dispose(); else m.geometry.dispose(); }
-    this.wetBase.map?.dispose();
+    this.soil.dispose();
     for (const m of [this.solid, this.neon, this.cover, this.wetTiles, this.wetBase, this.depth]) m.dispose();
     U.uLight.value.dispose();
     this.skyline.dispose();

@@ -3,7 +3,8 @@
  * Seul module à écrire dans `state.traffic`, dans `unit.vehicleId`, et dans la position d'une unité à bord.
  * Contrat complet : docs/ARCHITECTURE.md, « Circulation ».
  *
- * `flow` : civils sur les voies. `drive` : clavier et clic. `plan` : chemins. `boarding` : monter, descendre.
+ * `car` : le modèle de conduite, pur. `bump` : ce qu'on touche, pousse ou renverse. `drive` : clavier et clic. `flow` : civils sur les
+ * voies. `plan` : chemins. `boarding` : monter, descendre.
  * `calls` : V4, secours et voitures de contrat, sur les mêmes voies. `damage` : chocs, feu, explosion, personnes renversées. `common` : formes et collisions.
  */
 import { warmPaths } from './plan';
@@ -12,25 +13,28 @@ import { placeForReturn } from '../property/places';
 import { angleDelta, clamp, distance, isActive, plateOf } from '../query';
 import { DRIVE_STYLES } from '../types';
 import type {
-  DriveStyle, EntityId, GameState, MissionState, Order, Pose, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
+  EntityId, GameState, MissionState, Order, Pose, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
   Vec2, Vehicle, VehicleId,
 } from '../types';
 import { stepCalls, stepTowed } from './calls';
 import { checkBoard, makeVehicle, park, seat, sit, stepExits, takeWheel } from './boarding';
-import { driverOf, hasCrew, isBought, isCalled, isParked, outOfOrder, shapeOf, spillTrunk, unitIn, vm } from './common';
-import { runOver, smash, stepBurning } from './damage';
+import { slide } from './bump';
+import { driverOf, driveStyleOf, hasCrew, isBought, isCalled, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, type DriveInputAide } from './common';
+import { honk, runOver, smash, stepBurning } from './damage';
 import { clearDrive, readOrder, stepDriven } from './drive';
 import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
 
 export { lightAt } from './lights';
 export { damageVehicle } from './damage';
 export { byWheel, emptyVehicle, execBoard, pullOut } from './boarding';
-export { bodyDistance, isParked } from './common';
+/** Piste d'essai, développement seulement (`?piste`). */
+export { enterTrack, layTrack, TRACK_SHAPES, TRACK_SPOTS, type TrackSpot } from './piste';
+export { bodyDistance, driveStyleOf, isParked, type DriveInputAide } from './common';
 /** V4. Secours et voitures d'un contrat. */
 export { callPlace, callStatus, callVehicle, dismissVehicle, holdVehicle, type VehicleCall } from './calls';
 
 export function newTraffic(): TrafficState {
-  return { vehicles: [], takenObjects: [], gridVersion: 0, memo: {} };
+  return { vehicles: [], takenObjects: [], knocked: [], gridVersion: 0, memo: {} };
 }
 
 /** Une sortie commence avec des rues neuves. */
@@ -45,6 +49,7 @@ function refresh(ctx: SimContext): void {
   for (const v of traffic.vehicles) spillTrunk(ctx, v);
   traffic.vehicles = [];
   traffic.takenObjects = [];
+  traffic.knocked = [];
   traffic.memo = { sortie: id };
   if (id !== null) warmPaths(ctx);
 }
@@ -70,7 +75,8 @@ export function stepTraffic(ctx: SimContext): void {
   for (const v of [...traffic.vehicles]) {
     stepBurning(ctx, v);
     if (v.mode === 'conduit') drive(ctx, m, v);
-    if (!isParked(v)) { runOver(ctx, v); if (hasCrew(v)) smash(ctx, v); }
+    if (isPushed(v)) slide(ctx, v);
+    if (!isParked(v) || isPushed(v)) { runOver(ctx, v); if (hasCrew(v)) smash(ctx, v); }
     if (hasCrew(v)) crew(ctx, m, v);
   }
 }
@@ -117,8 +123,9 @@ function drive(ctx: SimContext, m: MissionState, v: Vehicle): void {
   const leaving = v.seats.some((id) => { const u = unitIn(m, id); return u !== null && isActive(u) && u.order !== null && exits(u.order); });
   if (driver && !leaving) readOrder(ctx, v, driver);
   v.siren = v.role === 'police' && driver?.faction === 'police' && (driver.ai?.mode === 'combat' || (v.goal !== null && ctx.state.police.level > 0));
-  // Quelqu'un descend : on s'arrête pour lui.
-  stepDriven(ctx, v, leaving && !steered(v) ? null : driver);
+  // Quelqu'un descend : on s'arrête pour lui. Le conducteur lui-même freine, touches tenues ou non.
+  const out = driver?.order?.type === 'descendre';
+  stepDriven(ctx, v, out || (leaving && !steered(v)) ? null : driver);
 }
 const steered = (v: Vehicle) => v.input.throttle !== 0 || v.input.steer !== 0;
 const exits = (o: Order) => o.type !== 'conduire' && o.type !== 'tirer' && o.type !== 'supprimer' && o.type !== 'attendre';
@@ -134,7 +141,7 @@ function crew(ctx: SimContext, m: MissionState, v: Vehicle): void {
   // V4. Appelé, il ne lâche personne à un feu rouge : on descend une fois garé.
   if ((v.mode === 'conduit' || v.speed === 0) && !(isCalled(v) && onRails(v))) stepExits(ctx, m, v);
   if (!hasCrew(v)) {
-    if (!isParked(v) && Math.abs(v.speed) <= TRAFFIC.drive.exitMaxSpeed) park(ctx, v, 'gare');
+    if (!isParked(v) && vm(v).heurt === undefined && Math.abs(v.speed) <= TRAFFIC.drive.exitMaxSpeed) park(ctx, v, 'gare');
     return;
   }
   v.seats.forEach((id, i) => { const u = unitIn(m, id); if (u) sit(v, u, i); });
@@ -149,15 +156,13 @@ function wheel(state: GameState, v: Vehicle): Unit | RejectReason {
   if (driver && isActive(driver)) return driver.faction === 'equipe' ? driver : 'pas_au_volant';
   return team.find((u) => u !== null && isActive(u) && u.faction === 'equipe') ?? 'pas_au_volant';
 }
-/** Réglage de conduite du joueur. Une valeur inconnue reprend celle de départ. */
-export const driveStyleOf = (state: GameState): DriveStyle => DRIVE_STYLES.find((s) => s === state.traffic.driveStyle) ?? TRAFFIC.driving.default;
-
 export function checkTrafficCommand(state: GameState, command: TrafficCommand): RejectReason | null {
   if (command.type === 'set_drive_style') return !DRIVE_STYLES.includes(command.style) ? 'introuvable' : command.style === driveStyleOf(state) ? 'inutile' : null;
   const v = state.traffic.vehicles.find((o) => o.id === command.vehicleId);
   if (!v) return 'introuvable';
   const u = wheel(state, v);
-  return typeof u === 'string' ? u : null;
+  if (typeof u === 'string') return u;
+  return command.type === 'horn' && v.hornUntil > 0 && state.time.now < v.hornUntil - TRAFFIC.horn.time + TRAFFIC.horn.again ? 'inutile' : null;
 }
 export function applyTrafficCommand(ctx: SimContext, command: TrafficCommand): RejectReason | null {
   if (command.type === 'set_drive_style') {
@@ -167,10 +172,19 @@ export function applyTrafficCommand(ctx: SimContext, command: TrafficCommand): R
   }
   const v = ctx.state.traffic.vehicles.find((o) => o.id === command.vehicleId);
   if (!v) return 'introuvable';
+  if (command.type === 'horn') {
+    const reason = checkTrafficCommand(ctx.state, command);
+    if (!reason) honk(ctx, v);
+    return reason;
+  }
   const u = wheel(ctx.state, v);
   if (typeof u === 'string') return u;
-  const { throttle, steer, brake } = command.input;
-  v.input = { throttle: clamp(throttle, -1, 1), steer: clamp(steer, -1, 1), brake };
+  const { throttle, steer, brake, aide } = command.input as DriveInputAide, idle = !v.input.throttle;
+  const input: DriveInputAide = { throttle: clamp(throttle, -1, 1), steer: clamp(steer, -1, 1), brake };
+  if (aide !== undefined) input.aide = aide;
+  v.input = input;
+  // Il allait descendre et remet les gaz : il a changé d'avis.
+  if (throttle && idle && u.order?.type === 'descendre' && !outOfOrder(v)) u.order = null;
   if (throttle || steer || brake) {
     takeWheel(ctx, v, u);
     clearDrive(v);

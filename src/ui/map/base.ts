@@ -70,25 +70,21 @@ function paint(map: MapDef, rect: CellRect, level: Level, known: boolean): Chunk
     box(r, C.eau);
     box({ ...r, d: 0.5 }, C.bord);
   }
-  if (!known) {
-    for (const way of map.ways) {
-      if (!isMain(way)) continue;
-      box(way.band, C.trottoir);
-      box(way.axis === 'x' ? { ...way.band, cz: way.band.cz + 3, d: way.band.d - 6 } : { ...way.band, cx: way.band.cx + 3, w: way.band.w - 6 }, C.route);
-    }
-    return { image, x: x0, z: z0, w, d };
-  }
+  // Quartier inconnu : ses grandes rues seulement, à leur vraie largeur.
+  const shown = known ? null : map.ways.filter(isMain).map((w) => w.band);
+  const kindAt = (x: number, z: number) => (!shown || shown.some((r) => x >= r.cx && x < r.cx + r.w && z >= r.cz && z < r.cz + r.d) ? map.ground[z * map.width + x] : null);
   // Les cases voisines de même sol en une seule bande.
   for (let z = Math.max(0, z0); z < Math.min(map.depth, z0 + d); z++) {
     for (let x = Math.max(0, x0), end = Math.min(map.width, x0 + w); x < end;) {
-      const kind = map.ground[z * map.width + x];
+      const kind = kindAt(x, z);
       let to = x + 1;
-      while (to < end && map.ground[z * map.width + to] === kind) to++;
+      while (to < end && kindAt(to, z) === kind) to++;
       const color = kind === 'route' ? C.route : kind === 'trottoir' || kind === 'place' || kind === 'quai' ? C.trottoir : null;
       if (color) { g.fillStyle = color; g.fillRect(x, z, to - x, 1.04); }
       x = to;
     }
   }
+  if (!known) return { image, x: x0, z: z0, w, d };
   if (level) {
     // Passages piétons : là où l'itinéraire traverse.
     g.fillStyle = 'rgb(241 235 221 / .34)';

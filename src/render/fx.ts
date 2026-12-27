@@ -3,6 +3,7 @@ import {
   BoxGeometry, Color, CustomBlending, Group, InstancedMesh, Matrix4, MeshLambertMaterial, OneFactor,
   OneMinusSrcAlphaFactor, PlaneGeometry, PointLight, Quaternion, ShaderMaterial, Vector3, type IUniform,
 } from 'three';
+import type { Vec2 } from '../core/types';
 import { InstanceBuffer } from './instances';
 import { SHAPE, type Marks, type Rgb } from './marks';
 import { patchMaterial, REFLECT_LAYER, U } from './shared';
@@ -137,6 +138,15 @@ export class Fx {
     for (let i = 0; i < count; i++) {
       this.spawn({ x: x + rnd(-0.8, 0.8), y: 0.15, z: z + rnd(-0.8, 0.8), vx: rnd(-1.4, 1.4), vy: rnd(0.5, 1.8), vz: rnd(-1.4, 1.4), life: rnd(0.3, 0.7), size: 0.3, grow: 1.4, r: 0.3, g: 0.34, b: 0.4, a: 0.22, add: 0, kind: 1, drag: 2 });
     }
+  }
+  /** Gomme qui brûle sous une roue qui glisse, ou eau chassée sur sol mouillé. `drift` : vitesse de la roue au sol. À chaque image. */
+  tyre(x: number, z: number, strength: number, wet: number, drift: Vec2, dt: number): void {
+    if (Math.random() > dt * (16 + 26 * strength)) return;
+    const k = 0.42 - 0.2 * wet, a = (0.2 + 0.2 * strength) * (1 - 0.45 * wet);
+    this.spawn({
+      x: x + rnd(-0.15, 0.15), y: 0.16, z: z + rnd(-0.15, 0.15), vx: drift.x * 0.22 + rnd(-0.5, 0.5), vy: rnd(0.35, 0.9 + wet), vz: drift.z * 0.22 + rnd(-0.5, 0.5),
+      life: rnd(0.5, 1.1) * (1 - 0.35 * wet), size: rnd(0.4, 0.65), grow: 1.7 * (0.6 + 0.6 * strength), r: k, g: k * 1.02, b: k * 1.07, a, add: 0, kind: 1, drag: 1.6,
+    });
   }
   /** Voiture qui explose : boule de feu, débris, colonne noire. */
   blast(x: number, z: number, radius: number): void {

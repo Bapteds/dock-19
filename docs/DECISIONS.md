@@ -375,3 +375,17 @@ Baptiste a demandé d'aller jusqu'au bout des réparations, de la grande ville e
 - **Réserve (A10)** : elle est à la planque de départ. La police fouille le lieu du joueur le plus proche du crime.
 - **Voiture de police (B31)** : elle peut encore renverser le joueur qui vient de tirer.
 - **Grande ville** : aucun message supprimé, aucun bâtiment rétréci, aucun habitant actuel ne perd un proche, un travail ou une adresse.
+
+### Grande ville, vague 1 : assemblage
+- **Semer la police** : à pied, au niveau 3, la fuite était tombée de 58 à 38 %. La recherche baisse maintenant 1,15 fois plus vite à pied (`footDecayMult`), 1,05 fois au volant (`unseenDecayMult`, 2 avant la vague). Tout revient à moins de 10 points d'avant.
+- **Abris** : trois bancs rapprochés des zones à prendre, deux au boulevard Lumière et un rue du Moulin. Aucun objet ajouté ni retiré.
+- **Arbres au volant** : la coupe d'un arbre abaissé ne touche plus ce qui est posé sous son feuillage.
+- **Piste d'essai** : `?piste` en développement seulement, partie en mémoire. La vraie sauvegarde n'est ni lue ni écrite.
+
+### Grande ville, vague 1 : choix de fin
+- **Réglages de départ** : Nerveux (0,22 choc de mur par 500 m, contre 0,47 en Souple et 0,56 en Arcade), direction Volant, caméra Fixe. Les autres restent dans le menu.
+- **Ronds pavés** : 4 au lieu d'un par carrefour, à la demande de Baptiste.
+- **Arbres au volant** : seul celui qui cache la voiture ou ses 2 prochaines secondes devient tramé. Jamais coupé.
+- **Sol mouillé de jour** : plus aucun reflet de bâtiment ni de voiture. Les reflets restent la nuit.
+- **Toits** : beiges quand ils sont abaissés, bleu nuit sinon. Les deux teintes se côtoient ; à unifier avec les nouveaux modèles de toits (vague 4).
+- **Restes** : attentes de plus de 40 s aux croisements un peu plus fréquentes qu'avant (105 contre 89).

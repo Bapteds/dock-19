@@ -9,7 +9,7 @@ import {
   type Vehicle, type VehicleId,
 } from '../types';
 import { isWalkable, lineOfSight } from '../world';
-import { bodyDistance, driverOf, fromLocal, hasCrew, isBought, isParked, outOfOrder, shapeOf, toLocal, unitIn, vm } from './common';
+import { bodyDistance, driverOf, fromLocal, hasCrew, isBought, isParked, isPushed, outOfOrder, shapeOf, toLocal, unitIn, vm } from './common';
 import { clearDrive } from './drive';
 
 const B = TRAFFIC.board;
@@ -26,6 +26,24 @@ export function resolve(ctx: { state: SimContext['state']; map: MapDef }, ref: E
   if (typeof ref === 'number') return { vehicle: vehicles.find((v) => v.id === ref) ?? null, object: null };
   const vehicle = vehicles.find((v) => vm(v).objet === ref) ?? null;
   return { vehicle, object: vehicle || takenObjects.includes(ref) ? null : parkedObject(ctx.map, ref) };
+}
+
+/** La voiture garée de la carte devient un véhicule, à la même place. */
+export function wake(ctx: SimContext, o: MapObject): Vehicle {
+  const car = makeVehicle(ctx, o.asset as VehicleId, rectCenter(o.rect), (o.rot * Math.PI) / 2, 'ambiant', 'gare');
+  vm(car).objet = o.id;
+  car.tint = parkedTint(o.id, TRAFFIC.tints);
+  ctx.state.traffic.vehicles.push(car);
+  ctx.state.traffic.takenObjects.push(o.id);
+  ctx.state.traffic.gridVersion++;
+  return car;
+}
+/** Plus aucun élan : arrêtée, montée, ou passée d'une façon de conduire à l'autre. */
+export function still(v: Vehicle): void {
+  const m = vm(v);
+  v.speed = v.slip = v.spin = v.hold = 0;
+  delete m.heurt;
+  if (isPushed(v)) delete m.remorque;
 }
 
 /** Quelqu'un d'un autre camp, debout, est à bord. */
@@ -108,15 +126,7 @@ export function execBoard(ctx: SimContext, m: MissionState, u: Unit, ref: Entity
     return 'attend';
   }
   if (left > 0) return 'attend';
-  let car = vehicle;
-  if (!car) {
-    car = makeVehicle(ctx, body.model, body.pos, body.heading, 'ambiant', 'gare');
-    vm(car).objet = object!.id;
-    car.tint = parkedTint(object!.id, TRAFFIC.tints);
-    ctx.state.traffic.vehicles.push(car);
-    ctx.state.traffic.takenObjects.push(object!.id);
-    ctx.state.traffic.gridVersion++;
-  }
+  const car = vehicle ?? wake(ctx, object!);
   u.memo.serrure = null;
   // Le joueur conduit toujours, sinon le plus débrouillard : s'il arrive, on lui laisse le volant.
   const better = car.seats[0] === null && m.units.some((o) => o !== u && isActive(o) && o.vehicleId === null && o.order?.type === 'monter'
@@ -158,7 +168,7 @@ function board(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, civilian: 
     if (team && v.role !== 'livraison') v.role = 'equipe';
     else if (u.faction === 'gang' && v.role === 'ambiant') v.role = 'gang';
     vm(v).ouvert = true;
-    v.speed = 0;
+    still(v);
     clearDrive(v);
     // Il n'est plus un obstacle fixe.
     if (isParked(v)) ctx.state.traffic.gridVersion++;
@@ -329,7 +339,8 @@ export function emptyVehicle(ctx: SimContext, v: Vehicle): void {
 export function park(ctx: SimContext, v: Vehicle, mode: 'gare' | 'abandonne'): void {
   clearDrive(v);
   v.mode = mode;
-  v.speed = v.steer = 0;
+  still(v);
+  v.steer = 0;
   v.braking = v.siren = false;
   v.lane = null;
   v.route = [];

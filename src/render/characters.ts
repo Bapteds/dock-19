@@ -8,8 +8,7 @@ import {
   Quaternion, Vector3, type AnimationAction, type BufferGeometry, type Camera, type Material, type Object3D, type SkinnedMesh,
 } from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { angleDelta } from '../core/query';
-import { TICK_DT, type AssetId, type Faction, type HeldWeaponId, type MissionState, type Unit } from '../core/types';
+import { type AssetId, type Faction, type HeldWeaponId, type MissionState, type Unit } from '../core/types';
 import { ASSETS, WEAPONS } from '../data';
 import type { Library } from './assets';
 import { Puppet, type HeroPose } from './avatar';
@@ -594,18 +593,6 @@ export function clipFor(u: Unit, moving: boolean): string {
     case 'panique': return moving ? 'Run' : 'crouch';
     default: return moving ? 'Walk' : u.crouched ? 'crouch' : u.faction === 'civil' ? 'Idle_Neutral' : calm;
   }
-}
-
-/** Position affichée d'une unité, d'un véhicule ou d'un passant, entre deux pas. */
-export function shown(u: Pick<Unit, 'pos' | 'prevPos' | 'heading' | 'prevHeading'>, alpha: number): { x: number; z: number; heading: number; speed: number } {
-  const dx = u.pos.x - u.prevPos.x, dz = u.pos.z - u.prevPos.z;
-  const step = Math.hypot(dx, dz);
-  // Une téléportation ne s'interpole pas.
-  const k = step > 2 ? 1 : alpha;
-  return {
-    x: u.prevPos.x + dx * k, z: u.prevPos.z + dz * k,
-    heading: u.prevHeading + angleDelta(u.prevHeading, u.heading) * alpha, speed: step > 2 ? 0 : step / TICK_DT,
-  };
 }
 
 export function unitInMission(mission: MissionState, id: number | null): Unit | null {

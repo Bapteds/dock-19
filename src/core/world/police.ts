@@ -200,8 +200,8 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
   if (police.heat > 0 && !coming && police.unseenFor >= POLICE.decay.unseenDelay) {
     const rate = !mission || inside ? POLICE.decay.perSecondHideout
       : mission.kind === 'sortie' ? MISSIONS.sortie.heatDecay : POLICE.decay.perSecondMission;
-    // Au volant et hors de vue, on sème la police plus vite.
-    const fled = mission?.sortie && aboard(ctx, mission).all ? POLICE.pursuit.unseenDecayMult : 1;
+    // En ville et hors de vue, on sème la police plus vite, au volant ou à pied. Deux nombres, réglés par `tools/chase-bench.mjs`.
+    const { unseenDecayMult, footDecayMult } = POLICE.pursuit, fled = !mission?.sortie ? 1 : aboard(ctx, mission).all ? unseenDecayMult : footDecayMult;
     addHeat(ctx, -rate * fled * ctx.dt, 'baisse');
   }
 }

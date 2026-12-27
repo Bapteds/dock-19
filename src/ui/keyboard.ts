@@ -32,8 +32,8 @@ const mapFollowsLetter = (): boolean => {
   const taken = actionOf(keys, codeOfM());
   return keys.carte.includes('KeyM') && (taken === null || taken === 'carte');
 };
-export function actionFor(e: KeyboardEvent): KeyAction | null {
-  return actionOf(store.api.settings.keys, e.code) ?? (e.key.toLowerCase() === 'm' && mapFollowsLetter() ? 'carte' : null);
+export function actionFor(e: KeyboardEvent, driving = false): KeyAction | null {
+  return actionOf(store.api.settings.keys, e.code, driving) ?? (e.key.toLowerCase() === 'm' && mapFollowsLetter() ? 'carte' : null);
 }
 /** Toutes les touches d'une action, la principale d'abord. */
 export function keyLabels(action: KeyAction): string[] {

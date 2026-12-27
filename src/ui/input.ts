@@ -3,7 +3,8 @@
  * Personnage en ville et jeu lancé : tout passe par `direct.ts`. Sinon, les ordres : ce fichier.
  */
 import { BAG_TITLE } from './bag';
-import type { Frame, PickResult } from '../app/api';
+import { driveSettings, type Frame, type PickResult } from '../app/api';
+import { NO_DRIVE, driveChanged, driveOf, withLane } from '../app/control';
 import { PHONE_OPEN, V4_OPEN, toCell } from '../core/query';
 import { openAffairs } from './affairs';
 import { inPrison, openPrison } from './prison';
@@ -44,7 +45,6 @@ function guarded(): boolean {
   return guard !== null;
 }
 
-const IDLE: DriveInput = { throttle: 0, steer: 0, brake: false };
 /** Vrai tant qu'un conducteur est choisi : les touches de la caméra tiennent alors le volant. */
 export let steering = false;
 
@@ -58,6 +58,7 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
   let moved = false;
   /** Dernières touches envoyées au volant, et à quelle voiture. */
   let wheel: { id: EntityId; input: DriveInput } | null = null;
+  let backing = false;
   let lastPick = 0;
   /** Planque : un homme sous la souris, un clic ouvre sa fiche. */
   let overMan = false;
@@ -84,20 +85,23 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
       if (!checkCommand(state, command)) api.dispatch(command);
     };
     if (wheel && wheel.id !== id) {
-      if (wheel.input.throttle || wheel.input.steer || wheel.input.brake) turn(wheel.id, { ...IDLE });
+      if (wheel.input.throttle || wheel.input.steer || wheel.input.brake) turn(wheel.id, { ...NO_DRIVE });
       wheel = null;
+      backing = false;
     }
     steering = id !== null;
     view.followVehicleId = id;
-    if (id === null) return;
+    if (id === null || !car) return;
     const dir = (...codes: string[]) => (codes.some((c) => held.has(c)) ? 1 : 0);
-    const input: DriveInput = {
-      throttle: dir('ArrowUp', 'KeyW') - dir('ArrowDown', 'KeyS'),
-      steer: dir('ArrowLeft', 'KeyA') - dir('ArrowRight', 'KeyD'),
+    const keys = {
+      right: dir('ArrowRight', 'KeyD') - dir('ArrowLeft', 'KeyA'), up: dir('ArrowUp', 'KeyW') - dir('ArrowDown', 'KeyS'),
       brake: held.has('ShiftLeft') || held.has('ShiftRight'),
     };
-    const old = wheel?.input ?? IDLE;
-    if (old.throttle !== input.throttle || old.steer !== input.steer || old.brake !== input.brake) turn(id, input);
+    const next = driveOf(keys, driveSettings(api.settings).steering, car.vehicle, renderer.cameraYaw(), backing);
+    const input = withLane(next.input, api.settings);
+    backing = next.backing;
+    if (!driveChanged(wheel?.input ?? NO_DRIVE, input)) return;
+    turn(id, input);
     wheel = { id, input };
   }
 

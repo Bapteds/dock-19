@@ -9,10 +9,10 @@
   "lights": {"green": 14, "orange": 2.5, "allRed": 1.5},
   "crosswalk": {"lookAhead": 12, "stopBefore": 1.5, "pedestrianRange": 1.5},
   "unblock": {"lightNext": 0.5, "jamTurn": 15, "regainEvery": 3, "regainReach": 8, "unparkEvery": 3},
-  "horn": {"after": 2.5, "every": 6},
+  "horn": {"after": 2.5, "every": 6, "time": 0.6, "again": 0.9},
   "panic": {"radius": 26, "turnBackChance": 0.45, "abandonChance": 0.2, "speedMult": 1.4, "duration": 18},
   "board": {"range": 1.8, "time": 0.6, "lockSkillPerLevel": 0.06, "carjackTime": 1.2},
-  "drive": {"clickSpeedMult": 0.85, "sidewalkMult": 0.6, "coastDrag": 0.6, "arriveRadius": 3, "cornerSpeed": 7, "exitMaxSpeed": 2},
+  "drive": {"clickSpeedMult": 0.85, "arriveRadius": 3, "cornerSpeed": 7, "exitMaxSpeed": 2},
   "driving": {
     "default": "nerveux",
     "coast": 0.12, "coastMin": 0.15, "steerReturn": 12, "rearGrip": 1.25, "scrub": 0.9, "handbrakeFrom": 4,
@@ -20,12 +20,22 @@
     "styles": {
       "souple": {"bite": 0.35, "turn": 2.2, "yaw": 0.09, "grip": 1.08, "handDrag": 3.5, "handGrip": 0.6, "handTurn": 1.35, "alignFrom": 0.45, "align": 5, "regrip": 0.18, "push": 0.35},
       "nerveux": {"bite": 0.45, "turn": 3, "yaw": 0.06, "grip": 1.05, "handDrag": 2.5, "handGrip": 0.4, "handTurn": 1.7, "alignFrom": 0.65, "align": 3.5, "regrip": 0.28, "push": 0.5},
-      "arcade": {"bite": 0.45, "turn": 3.5, "yaw": 0.05, "grip": 1.03, "handDrag": 1.5, "handGrip": 0.3, "handTurn": 2, "alignFrom": 0.75, "align": 2.5, "regrip": 0.4, "push": 0.8}
+      "arcade": {"bite": 0.45, "turn": 3.5, "yaw": 0.05, "grip": 1.03, "handDrag": 1.5, "handGrip": 0.4, "handTurn": 2, "alignFrom": 0.75, "align": 5, "regrip": 0.4, "push": 0.8}
     }
   },
-  "damage": {"smokeAt": 0.4, "bulletMult": 0.25, "crashMinSpeed": 5, "crashPerSpeed": 7, "burnTime": 7, "explosionRadius": 5, "explosionDamage": 110, "occupantCrashMult": 0.25, "barrierPerSpeed": 2, "barrierSlow": 0.65},
-  "runOver": {"minSpeed": 3.5, "damagePerSpeed": 9, "downSpeed": 8, "civilianDodgeChance": 0.7},
-  "driveBy": {"accuracy": -0.18, "movingPerSpeed": -0.012, "twoHandedAccuracy": -0.08, "driverShoots": false},
+  "car": {
+    "reverseGas": 0.8, "stopBelow": 4, "stopDrag": 1, "handStop": 0.6, "driftFrom": 0.26,
+    "drift": {"souple": 1, "nerveux": 0.5, "arcade": 0.3},
+    "bounce": 0.1, "wallRub": 0.12, "wallKeep": 0.35, "glance": 0.77, "noseAlign": 0.12,
+    "pushFrom": 0.6, "slideDrag": 6, "leanDrag": 3, "spinDrag": 3, "looseGrip": 0.6, "regainAfter": 1.2,
+    "scareFrom": 6, "crashFull": 15, "crashShare": 1.3,
+    "autoGrip": 0.65, "autoReach": 45,
+    "laneHelp": {"on": true, "from": 6, "reach": 1.6, "angle": 0.3, "force": 1.5},
+    "light": {"cloture": 0.05, "borne": 0.03, "terrasse": 0.08, "etal_marche": 0.15, "poubelle": 0.04, "cone": 0.01, "panneau": 0.03}
+  },
+  "damage": {"smokeAt": 0.4, "bulletMult": 0.25, "crashMinSpeed": 6.5, "crashPerSpeed": 5, "burnTime": 7, "explosionRadius": 5, "explosionDamage": 110, "occupantCrashMult": 0.25, "barrierPerSpeed": 2, "barrierSlow": 0.65},
+  "runOver": {"minSpeed": 3.5, "damagePerSpeed": 6.7, "downSpeed": 10.8, "civilianDodgeChance": 0.7},
+  "driveBy": {"accuracy": -0.18, "movingPerSpeed": -0.009, "twoHandedAccuracy": -0.08, "driverShoots": false},
   "garage": {"size": 2, "disguiseCost": 150, "repairCostPerHp": 0.6, "sellMult": 0.6},
   "tints": 8
 }

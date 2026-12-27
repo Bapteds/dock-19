@@ -3,6 +3,9 @@
 Jeu web solo de gestion et de combats de rue en temps réel, vue isométrique, univers mafia.
 La référence de conception est `docs/GDD.md`, complété par `docs/V2.md`, `docs/GDD-V3.md`, `docs/GDD-V4.md` puis `docs/GDD-TELEPHONE.md`, le plus récent prime. Les contrats entre modules sont dans `src/core/types.ts`.
 
+Carnet de route des chantiers en cours : `docs/SUITE.md`, à relire en premier après une coupure.
+Après la grande carte : lire `docs/PROMPT-SUITE.md` et l'exécuter en entier, sans attendre de relance.
+
 ## Commandes
 - Dev : `npm run dev` (http://localhost:5173)
 - Vérification unique : `npm run check` (tsc + build + smoke)

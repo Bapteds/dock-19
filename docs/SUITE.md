@@ -21,15 +21,14 @@
 |---|---|---|
 | Réparations | 1 à 3 | Commitées (`fd9ee0c`, `4f57fae`, `e66fd92`) |
 | Réparations | 4, longue partie | Finie et commitée ; tag `reparations-finies` |
-| Grande ville | étape 0 | Trois états des lieux prêts dans `docs/grande-carte/` ; restent les mesures de départ, la copie de sauvegarde, le tag et la branche |
+| Grande ville | étape 0 | Branche `grande-carte` et tag `avant-grande-carte` posés ; mesures de départ en cours |
 | Grande ville | étape 0 bis | À faire avant la vague 1 : figer portes, fenêtres, adresses et identifiants |
 | Une vraie vie | étape 0 | À faire après la grande ville |
 
 ## Prochaine action
-1. Recevoir le contrôle final des réparations (`integrateur`), commiter, faire le bilan, régénérer l'encyclopédie HTML et PDF.
-2. Finir l'étape 0 de la grande ville : mesures de départ, copie de sauvegarde, tag `avant-grande-carte`, branche `grande-carte`, `docs/GDD-GRANDE-CARTE.md`.
-3. Étape 0 bis, avant de toucher aux rues : figer les identités (ETAT-FONDATIONS, sections 0 et 4) et créer `tools/check-stability.mjs`. Scripts à reprendre : `docs/grande-carte/outils/`.
-4. Vague 1 : conduite et rues libres.
+1. Recevoir les mesures de départ (`docs/grande-carte/MESURES.md`, `tools/measure.mjs`). Ne lancer aucun autre agent avant, pour ne pas fausser les chiffres.
+2. Étape 0 bis (`architecte`) : figer portes, fenêtres, adresses et identifiants (ETAT-FONDATIONS, sections 0 et 4), `tools/check-stability.mjs`, champs et commande de la nouvelle conduite dans les types. Outils à reprendre : `docs/grande-carte/outils/`.
+3. Vague 1 : conduite et rues libres (ETAT-CONDUITE section 4, ETAT-RUES, choix ci-dessous).
 
 ## Choix faits à la place de Baptiste
 - **A10, la réserve** : elle est à la planque de départ, que la police peut fouiller même s'il a d'autres biens. La partie E de « Une vraie vie » reprendra ce sujet.

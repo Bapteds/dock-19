@@ -1,0 +1,105 @@
+# Mesures de la grande carte
+
+## Refaire les mesures
+```
+node tools/measure.mjs --passes=2 --comparer=docs/grande-carte/MESURES.md
+```
+Environ 7 minutes, sans rien d'autre qui tourne. La comparaison lit le résultat de départ au bas de ce fichier et ne montre que les écarts de plus de 10 %.
+Une ou plusieurs scènes : `--scenes=rue,trajet`. Scènes en plus : `--ajout=fichier.mjs` (format en tête du script). Vues de référence : `--captures=dossier`.
+Le résultat va dans `captures/mesures.json`, hors dépôt.
+
+## Conditions du départ
+- 27 décembre 2026, commit `5c45421`, Apple M2 (MacBook Air), Chrome 159.0.8154.113 sans fenêtre, vraie carte graphique (Metal). Charge du Mac au début : 2,04.
+- Page 1440 × 900, écran Retina (dpr 2). Qualité « haute » : le jeu plafonne à 1,4 point par pixel, donc image de 2015 × 1260. L'échelle automatique est restée à 1 : la définition n'a jamais été baissée pour tenir la cadence.
+- Jeu construit pour la production, dans un dossier temporaire, avec une seule ligne de plus : l'accès `window.clan` du développement. Serveur local, port 5391.
+- Page neuve et cache vide pour chaque scène, même graine de partie, 3 s de mise en route, 2 passes, moyenne des deux.
+
+| Scène | Durée | Contenu |
+|---|---:|---|
+| Planque | 25 s | partie neuve, personne ne bouge |
+| Rue de Banlieue | 40 s | 13 h, sec, rue des Acacias, il court avec 3 hommes |
+| Centre | 40 s | 23 h, pluie, sol mouillé (reflets), boulevard Lumière, il court |
+| Combat avec police | 40 s | 22 h, rue de la Gare, gang et police au niveau 3, il tire à la souris |
+| Trajet | 50 s | 18 h, voiture sportive conduite par l'ordre `conduire`, du bout de la Banlieue (6 ; 20) au bout du Port (236 ; 166), puis retour |
+
+Tenu fixe par le script pour que la charge ne varie pas : l'heure, la météo, le niveau de recherche, la place de départ. La vie de tout le monde est remise au maximum à chaque image ; un homme peut quand même tomber d'un coup.
+
+## Tableau de départ
+Premier chargement : **2,43 s** et **11,51 Mo** sur le réseau (13,52 Mo une fois décompressé), 190 fichiers. Médiane de 10 chargements, réseau local : en vrai, ajouter le temps de téléchargement.
+
+| Mesure | Planque | Rue de Banlieue, 13 h, sec | Centre, 23 h, pluie | Combat avec police, 22 h | Trajet en voiture, ouest-est |
+|---|---:|---:|---:|---:|---:|
+| Images par seconde | 60 | 59,65 | 59,75 | 59,75 | 60 |
+| Image médiane (ms) | 16,7 | 16,7 | 16,7 | 16,7 | 16,7 |
+| Image, 99e centile (ms) | 16,7 | 16,7 | 16,7 | 16,7 | 16,7 |
+| Pire image (ms) | 16,7 | 208,35 | 133,3 | 100 | 16,7 |
+| Images au-dessus de 33 ms | 0 | 4,5 | 4 | 6 | 0 |
+| Calcul par image, moyenne (ms) | 2,22 | 2,56 | 3,13 | 3,05 | 2,37 |
+| Calcul par image, 99e (ms) | 3,38 | 9,45 | 10,47 | 10,87 | 5,47 |
+| Appels de dessin, médiane | 39 | 40 | 66 | 55 | 43 |
+| Appels de dessin, maximum | 39 | 47 | 79 | 58 | 68 |
+| Triangles, médiane | 238 538 | 273 028 | 461 684 | 501 345 | 376 552 |
+| Triangles, maximum | 238 538 | 334 628 | 557 890 | 576 766 | 967 600 |
+| Pas de simulation, moyenne (ms) | 0,3 | 0,68 | 0,89 | 0,91 | 1,33 |
+| Pas, 99e centile (ms) | 0,72 | 1,67 | 1,64 | 2 | 3,33 |
+| Pas, pire (ms) | 1,75 | 6 | 2,05 | 6,85 | 14,05 |
+| Mémoire JavaScript (Mo) | 109,55 | 116,95 | 119,8 | 121,95 | 119,35 |
+| Textures et cibles (Mo, calculé) | 261,7 | 261,8 | 261,8 | 261,8 | 261,8 |
+| Géométrie (Mo) | 88,7 | 90 | 92,8 | 92,7 | 92,6 |
+| Sauvegarde (Ko) | 19,6 | 72,85 | 77,8 | 106,3 | 110,8 |
+| Unités | 0 | 14 | 21 | 27 | 28 |
+| Véhicules | 0 | 15 | 24 | 19 | 23 |
+| Passants | 0 | 44 | 71 | 30 | 53 |
+| Mètres parcourus | – | – | – | – | 574 |
+| Échelle d'image la plus basse | 1 | 1 | 1 | 1 | 1 |
+
+- « Calcul par image » : tout le JavaScript d'une image (simulation, rendu, interface, son). La place disponible est de 16,7 ms.
+- Coût d'écriture d'une sauvegarde : moins de 1 ms.
+- Entre les deux passes, tout est à moins de 10 % près, sauf les valeurs rares : images au-dessus de 33 ms (4 à 7), pire image, pire pas et 99e centiles. 
+- Une troisième mesure de la rue et de la planque, plus tard, a confirmé cadence, calcul moyen, appels de dessin et triangles. Mais dans la rue le pire pas est passé de 6 à 1,9 ms, son 99e centile de 1,67 à 1,09 ms, et la sauvegarde de 73 à 53 Ko. **Ces lignes, la pire image et les images au-dessus de 33 ms sont indicatives : ne conclure qu'après deux passes et un gros écart.**
+
+### À savoir avant de comparer
+- **Saccade au premier geste, déjà là aujourd'hui.** Dans la rue, au Centre et en combat, les images au-dessus de 33 ms tombent toutes dans les 2 premières secondes de la mesure (détail gardé pour la première passe, champ `saccades`), quand il se met à courir ou à tirer : 250 ms, dont calcul 135 ms pour la pire dans la rue. La cause n'a pas été cherchée.
+- La cadence est bloquée à 60 par l'écran. Un jeu deux fois plus lourd peut encore afficher 60 : regarder aussi « calcul par image », les appels de dessin et les triangles.
+
+## Limites
+- Chrome sans fenêtre, sur ce Mac seulement. Une longue partie chauffe un MacBook Air sans ventilateur : non mesuré.
+- Le temps de la carte graphique n'est pas mesuré à part. Il ne se voit que si la cadence baisse.
+- « Textures et cibles » est calculé à partir des tailles demandées, pas lu sur la carte. « Mémoire JavaScript » est prise après nettoyage, donc sans les pics.
+- Sauvegardes de parties neuves, donc petites. La plus lourde connue vient de la longue partie des réparations, jouée par un robot : 368 Ko.
+- Le trajet mesure le pilote automatique du jeu, pas une conduite au clavier. Si ce pilote change, comparer « mètres parcourus » d'abord.
+- La seconde passe utilise la même graine, mais la partie n'est pas identique au pas près : le temps réel entre dans le jeu.
+
+## Budgets à tenir
+| Mesure | Budget | Départ, pire scène |
+|---|---:|---:|
+| Images par seconde | 60 | 59,65 |
+| Appels de dessin, maximum | moins de 150 | 79 |
+| Premier chargement | moins de 20 Mo | 11,51 Mo |
+| Sauvegarde | moins de 3 Mo | 110,8 Ko (368 Ko en longue partie) |
+
+Repères utiles, sans être des budgets fixés : pas de simulation à 4 ms en moyenne au plus (`tools/bench.mjs`) ; aujourd'hui 1,33 ms au pire. Le navigateur garde deux copies de la sauvegarde dans un stockage d'environ 5 millions de caractères : deux copies de 3 Mo n'y tiennent pas. Le jeu retire alors la copie de secours pour écrire la partie.
+
+## Vues de référence
+`docs/art/grande-carte/avant/` : Banlieue, Port, Centre et toute la ville, à 13 h par temps sec et à 23 h sous la pluie. Refaites par `--captures`. Hauteur de vue 45 m. La vue de toute la ville n'existe pas dans le jeu (il s'arrête à 84 m) : le script lève cette limite dans sa copie construite seulement.
+
+## Sauvegarde réelle
+`tools/saves/v6-reelle-avant-grande-carte.json` (87 Ko, version 6), acceptée par `node tools/check-save.mjs` le même jour.
+
+Partie neuve jouée environ 2 minutes 30 dans Chrome par un script qui tient de vraies touches et la vraie souris (W, A, S, D, Maj, E, T, F, V, R, tir). Sauvegardée en ville, à pied.
+
+| Élément | Contenu | Obtenu comment |
+|---|---|---|
+| Une rue | rue des Acacias | prise en jouant : gang repoussé, zone tenue |
+| Une voiture | Compacte `voiture_c_v472`, volée, garée vers (20 ; 105) | volée puis conduite au clavier ; elle est en ville, pas au garage |
+| Un bien | `bien_01`, Studio des Acacias | acheté à sa porte par le vrai bouton |
+| Des hommes | 3 : Samir Benali, Enzo Santos, Karim Garnier | ceux du départ, aucun recruté |
+| Un contact | le médecin, plus receleur, boutique et hôpital | numéro demandé sur place, touche E |
+
+**Ajouté par script, pas gagné en jouant** : 9 000 $ d'argent propre et le déblocage `immobilier`, juste avant l'achat ; pendant toute la partie, la vie de l'équipe remise au maximum, ses munitions rechargées et la recherche de police tenue à zéro.
+
+## Résultat brut du départ
+Lu par `--comparer`. Ne pas modifier.
+```json
+{"conditions":{"date":"2026-12-27T10:44:48.835Z","commit":"5c45421","machine":"Apple M2","carte":"ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)","chrome":"159.0.8154.113","page":"1440 × 900","dpr":2,"qualite":"haute","chargeMac":2.04,"passes":2},"chargement":{"secondes":2.43,"mo":11.51,"moBrut":13.52,"fichiers":190},"scenes":{"planque":{"nom":"Planque","ips":60,"imageMed":16.7,"image99":16.7,"imagePire":16.7,"plus33":0,"images":1500,"calculMoy":2.22,"calcul99":3.38,"dessinMed":39,"dessinMax":39,"trianglesMed":238538,"trianglesMax":238538,"saccades":[],"pasMoy":0.3,"pas99":0.72,"pasPire":1.75,"pas":500,"memoireMo":109.55,"texturesMo":261.7,"tamponsMo":88.7,"textures":25,"sauvegardeKo":19.6,"sauvegardeMs":0.25,"definition":"2015 × 1260","echelleMin":1,"unites":0,"vehicules":0,"passants":0},"rue":{"nom":"Rue de Banlieue, 13 h, sec","ips":59.65,"imageMed":16.7,"image99":16.7,"imagePire":208.35,"plus33":4.5,"images":2385,"calculMoy":2.56,"calcul99":9.45,"dessinMed":40,"dessinMax":47,"trianglesMed":273028,"trianglesMax":334628,"saccades":["0.3 s : 250 ms, dont calcul 135 ms","0.3 s : 33 ms, dont calcul 5 ms","1.4 s : 33 ms, dont calcul 38 ms","2 s : 33 ms, dont calcul 45 ms","2.1 s : 33 ms, dont calcul 33 ms"],"pasMoy":0.68,"pas99":1.67,"pasPire":6,"pas":800,"memoireMo":116.95,"texturesMo":261.8,"tamponsMo":90,"textures":26,"sauvegardeKo":72.85,"sauvegardeMs":0.5,"definition":"2015 × 1260","echelleMin":1,"unites":14,"vehicules":15,"passants":44},"centre":{"nom":"Centre, 23 h, pluie","ips":59.75,"imageMed":16.7,"image99":16.7,"imagePire":133.3,"plus33":4,"images":2389.5,"calculMoy":3.13,"calcul99":10.47,"dessinMed":66,"dessinMax":79,"trianglesMed":461684,"trianglesMax":557890,"saccades":["0.1 s : 133 ms, dont calcul 120 ms","1.2 s : 33 ms, dont calcul 38 ms","1.8 s : 33 ms, dont calcul 46 ms","2 s : 33 ms, dont calcul 33 ms"],"pasMoy":0.89,"pas99":1.64,"pasPire":2.05,"pas":800,"memoireMo":119.8,"texturesMo":261.8,"tamponsMo":92.8,"textures":28,"sauvegardeKo":77.8,"sauvegardeMs":0.6,"definition":"2015 × 1260","echelleMin":1,"unites":21,"vehicules":24,"passants":71},"combat":{"nom":"Combat avec police, 22 h","ips":59.75,"imageMed":16.7,"image99":16.7,"imagePire":100,"plus33":6,"images":2389.5,"calculMoy":3.05,"calcul99":10.87,"dessinMed":55,"dessinMax":58,"trianglesMed":501345,"trianglesMax":576766,"saccades":["0.1 s : 100 ms, dont calcul 77 ms","0.1 s : 33 ms, dont calcul 23 ms","0.6 s : 50 ms, dont calcul 51 ms","1.2 s : 33 ms, dont calcul 31 ms","1.8 s : 33 ms, dont calcul 47 ms","1.8 s : 33 ms, dont calcul 7 ms","1.9 s : 33 ms, dont calcul 33 ms"],"pasMoy":0.91,"pas99":2,"pasPire":6.85,"pas":800,"memoireMo":121.95,"texturesMo":261.8,"tamponsMo":92.7,"textures":28,"sauvegardeKo":106.3,"sauvegardeMs":0.85,"definition":"2015 × 1260","echelleMin":1,"unites":27,"vehicules":19,"passants":30},"trajet":{"nom":"Trajet en voiture, ouest-est","ips":60,"imageMed":16.7,"image99":16.7,"imagePire":16.7,"plus33":0,"images":3000,"calculMoy":2.37,"calcul99":5.47,"dessinMed":43,"dessinMax":68,"trianglesMed":376552,"trianglesMax":967600,"saccades":[],"pasMoy":1.33,"pas99":3.33,"pasPire":14.05,"pas":1000,"memoireMo":119.35,"texturesMo":261.8,"tamponsMo":92.6,"textures":28,"sauvegardeKo":110.8,"sauvegardeMs":0.7,"definition":"2015 × 1260","echelleMin":1,"unites":28,"vehicules":23,"passants":53,"metres":574,"arrivees":1,"relances":0}},"ecarts":{"planque":{"pas99":"15 % (0,66 / 0,77)"},"rue":{"imagePire":"40 % (250 / 166,7)","plus33":"22 % (5 / 4)"},"centre":{"pasPire":"15 % (2,2 / 1,9)"},"combat":{"plus33":"33 % (7 / 5)","calcul99":"11 % (10,26 / 11,48)","pasPire":"13 % (6,4 / 7,3)"},"trajet":{"pas99":"11 % (3,15 / 3,51)","pasPire":"11 % (14,8 / 13,3)"}},"erreurs":[]}
+```

@@ -37,7 +37,7 @@ export const DONE: Record<CaseActionId, string> = {
 };
 export const ACTION_RESULT: Record<CaseActionId, readonly [good: string, bad: string]> = {
   intimider: ['Le témoin ne dira plus rien', 'Le témoin a tout répété à la police'],
-  payer: ['Le témoin a pris l\'argent', 'Le témoin a refusé l\'argent'],
+  payer: ['Le témoin a pris l\'argent', 'Le témoin a pris l\'argent, et il a parlé'],
   jeter_arme: ['L\'arme a disparu', 'On t\'a vu avec l\'arme'],
   repeindre: ['La voiture ne se reconnaît plus', 'La peinture n\'a trompé personne'],
   accuser: ['La police regarde ailleurs', 'Ta fausse piste s\'est retournée contre toi'],

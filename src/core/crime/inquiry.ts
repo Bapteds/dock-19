@@ -18,7 +18,7 @@ import { roomFor, spawnEnemy } from '../world';
 import { hiddenSpot, rankEntries } from '../world/spawn';
 import { sendAway } from './actors';
 import {
-  SEARCH, SMALL, addStep, isMinor, isNamed, isOpen, linkClue, linkOf, linkedCases, makeKnown, nameHim, num, outing, putClue, range, realEffect, refresh, sceneOf, shareOf, streetName,
+  SEARCH, SMALL, addStep, isMinor, isNamed, isOpen, linkClue, linkOf, linkedCases, makeKnown, nameHim, num, outing, putClue, range, realEffect, refresh, sceneOf, shareOf, spareEffect, streetName,
 } from './common';
 import { callEmergency, carsBusy, travelTime } from './emergency';
 import { isStained } from './traces';
@@ -406,10 +406,10 @@ export const GIVEN_AWAY: Partial<Record<CaseActionId, string>> = {
 };
 /** Chance qu'un inspecteur prenne l'enveloppe. 0 : inutile de lui en parler. */
 export const bribeOdds = (who: Inspector | null): number => (who ? CRIME.actions.corrompre.success * Q.tempers[who.temper].bribe : 0);
-/** Ce que l'action change vraiment à l'avancement : réussie, puis ratée. Pour l'interface. */
-export function effectOf(state: GameState, file: CaseFile, action: CaseActionId, clue: Clue | null): { win: number; lose: number } {
+/** Ce que l'action change vraiment à l'avancement : réussie, puis ratée. `later` : le reste d'une baisse, retenu sur les prochains indices. Pour l'interface. */
+export function effectOf(state: GameState, file: CaseFile, action: CaseActionId, clue: Clue | null): { win: number; lose: number; later: number } {
   const { strength, backfire } = CRIME.actions[action];
-  return { win: realEffect(state, file, clue, strength), lose: realEffect(state, file, null, backfire) };
+  return { win: realEffect(state, file, clue, strength), lose: realEffect(state, file, null, backfire), later: clue ? 0 : spareEffect(state, file, strength) };
 }
 /** Poids vrai d'un indice dans ce dossier. Pour l'interface. */
 export const clueWeight = (state: GameState, file: CaseFile, clue: Clue): number => Math.round(clue.strength * shareOf(state, file));
@@ -461,12 +461,13 @@ export function applyAction(ctx: SimContext, c: CaseAction): RejectReason | null
       clue.strength = Math.max(0, clue.strength + data.strength);
       if (clue.kind === 'temoin' && clue.ref !== null) memo[`muet_${clue.ref}`] = true;
       if (clue.strength <= 0) file.clues = file.clues.filter((o) => o !== clue);
-      if (c.action === 'repeindre') {
-        const car = carOf(state, clue.ref)!;
-        Object.assign(car, { tint: (car.tint + rng.int(1, ESTATE.cars.tints - 1)) % ESTATE.cars.tints, disguised: true });
-        if ('wanted' in car) car.wanted = false;
-      }
       if (c.action === 'jeter_arme' && clue.ref !== null) delete state.crime.memo[armKey(clue.ref)];
+    }
+    // Payée, la peinture est faite, même si elle ne trompe personne.
+    if (c.action === 'repeindre') {
+      const car = carOf(state, clue.ref)!;
+      Object.assign(car, { tint: (car.tint + rng.int(1, ESTATE.cars.tints - 1)) % ESTATE.cars.tints, disguised: true });
+      if ('wanted' in car) car.wanted = false;
     }
     // Partie pour de bon, même si on l'a vu faire : elle n'est plus dans la réserve.
     if (c.action === 'jeter_arme' && clue.ref !== null) { loseItem(ctx, Number(clue.ref)); delete state.crime.weapons[clue.ref]; }

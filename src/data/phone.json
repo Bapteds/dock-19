@@ -33,7 +33,7 @@
     "stay": 240, "lendStay": 90, "loseRange": 70, "hurtAway": 1440, "xp": 60, "barTime": 600, "truce": 480, "weapon": "pistolet", "hireTime": 600, "hireRange": 150
   },
   "trips": {
-    "max": 3, "arriveRange": 5, "prepare": [3, 8], "driveSpeed": 9, "walkSpeed": 3.2, "lateAfter": 8, "alarmAfter": 2, "giveUpAfter": 300,
+    "max": 3, "arriveRange": 5, "prepare": [3, 8], "driveSpeed": 9, "walkSpeed": 3.2, "lateAfter": 8, "alarmAfter": 2, "giveUpAfter": 300, "slowest": 0.5,
     "nearRange": 15, "followGap": 4, "coverRange": 30, "fightRange": 25, "fightTime": 8, "curbRange": 11, "walkRange": 40, "curbTime": 60, "driveTries": 3
   },
   "deals": {

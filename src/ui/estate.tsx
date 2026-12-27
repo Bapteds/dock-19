@@ -112,7 +112,7 @@ function Property({ s, def }: { s: GameState; def: PropertyDef }) {
         {squat && <>
           <p class="ligne"><span class="doux">Risque d'expulsion</span><b class="chiffre">{Math.round(p.eviction)} %</b></p>
           <Bar value={p.eviction} max={100} tone="danger" label="Risque d'expulsion" />
-          <p class="pied-note">Il monte chaque jour, et à chaque passage. À 100 %, tu es dehors.</p>
+          <p class="pied-note">Il monte chaque jour, et à chaque sortie qui part d'ici. À 100 %, tu es dehors.</p>
           {V4_OPEN && <Squat s={s} id={id} p={p} />}
         </>}
         <dl class="valeurs">

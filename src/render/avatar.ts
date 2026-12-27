@@ -69,6 +69,9 @@ export class Hero {
 
   clear(): void { this.pose = this.seen = this.gesture = null; this.alert = 0; }
 
+  /** Repart de zéro, prédiction comprise. */
+  renew(): void { this.clear(); this.predictor = createPredictor(); }
+
   /** Tir : l'arme sort du repos et reste levée un moment. */
   fired(clip: string | null): void {
     this.alert = ALERT;

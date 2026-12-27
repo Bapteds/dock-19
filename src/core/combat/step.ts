@@ -1,5 +1,6 @@
 /** Un pas de combat : exécute les ordres, puis l'initiative, le feu, l'évitement et la vue. */
 import { readFeuds } from '../ai/feud';
+import { isPatient } from '../ai/warn';
 import { AI, COMBAT, GEAR, TRAFFIC, WEAPONS } from '../../data';
 import { distance, headingTo, toCell, vehicleById } from '../query';
 import { PLAYER_ID, type EntityId, type MissionState, type SimContext, type Unit, type Vec2 } from '../types';
@@ -350,6 +351,7 @@ function execThrow(ctx: SimContext, m: MissionState, u: Unit, at: Vec2): Gait {
  * Initiative : tire sur place, ne poursuit jamais.
  * Équipe : pas de premier coup de feu tant que personne n'est repéré, sauf trait `tir_spontane`.
  * En balade, alerte ou pas : seulement sur qui se bat déjà. C'est au joueur de lancer les hostilités.
+ * En ville, jamais sur un garde qui laisse encore une chance de partir.
  * IA : seulement en mode combat, c'est elle qui décide de l'alerte.
  */
 /** Occupés par une bagarre qui n'est pas celle de l'équipe. Recalculé à chaque pas depuis l'état. */
@@ -372,10 +374,10 @@ function leavesAlone(m: MissionState, u: Unit, t: Unit): boolean {
   return t.faction === 'equipe' && busy.has(u.id);
 }
 
-function mayFire(m: MissionState, u: Unit, t: Unit): boolean {
+function mayFire(ctx: SimContext, m: MissionState, u: Unit, t: Unit): boolean {
   if (leavesAlone(m, u, t)) return false;
   if (u.faction !== 'equipe') return u.ai === null || u.ai.mode === 'combat';
-  if (!t.visible) return false;
+  if (!t.visible || isPatient(ctx, m, t)) return false;
   const eager = u.stats.behaviors.includes('tir_spontane');
   const fighting = t.ai?.mode === 'combat';
   if (m.kind === 'sortie') return fighting && (eager || u.fireMode === 'libre');
@@ -388,7 +390,7 @@ function freeFire(ctx: SimContext, m: MissionState, u: Unit): void {
   // Une rafale commencée finit sur la même cible.
   if (thinks(ctx, u) && memo.burst === 0) u.targetId = acquire(ctx, m, u);
   const t = findTarget(m, u);
-  if (!t || !mayFire(m, u, t)) {
+  if (!t || !mayFire(ctx, m, u, t)) {
     u.targetId = null;
     memo.burst = 0;
     calmReload(ctx, u);
@@ -410,7 +412,7 @@ function acquire(ctx: SimContext, m: MissionState, u: Unit): number | null {
   let bestDistance = Infinity;
   const range = maxRange(u);
   for (const t of m.units) {
-    if (!isTarget(u, t) || distance(u.pos, t.pos) > range || !mayFire(m, u, t)) continue;
+    if (!isTarget(u, t) || distance(u.pos, t.pos) > range || !mayFire(ctx, m, u, t)) continue;
     const h = computeHit(ctx.state, ctx.map, u, t, false, probe, bestChance);
     if (!h.lineOfSight || h.chance < bestChance || h.chance <= COMBAT.hit.min) continue;
     if (h.chance === bestChance && h.distance >= bestDistance) continue;

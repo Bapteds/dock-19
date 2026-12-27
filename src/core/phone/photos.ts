@@ -19,6 +19,10 @@ import { bossOf, note, talk } from './people';
 const P = PHONE.photo;
 const same = (a: PhotoSubject, b: PhotoSubject): boolean => JSON.stringify(a) === JSON.stringify(b);
 
+/** Déjà dans la galerie : la même photo ne servirait à rien. Sauf une maison dont le repérage peut reprendre, et ce qu'on ne sait pas reconnaître. */
+const isTaken = (state: GameState, x: PhotoSubject): boolean =>
+  !(x.type === 'personne' && x.personId === null) && !(x.type === 'scene' && x.caseId === null) && state.phone.photos.some((p) => same(p.subject, x)) && photoCommand(state, x) === null;
+
 /** Ce qu'il peut photographier devant lui, du plus près au plus loin, puis ce qu'il a volé. Pure. */
 export function photoSubjects(state: GameState): PhotoSubject[] {
   const boss = state.phase === 'mission' && state.mission?.sortie?.player && !state.mission.sortie.civic ? bossOf(state) : null, out: { gap: number; subject: PhotoSubject }[] = [];
@@ -31,8 +35,8 @@ export function photoSubjects(state: GameState): PhotoSubject[] {
     for (const u of state.mission!.units) if (u.faction === 'civil' && u.visible && isActive(u)) add(u.pos, P.personne, { type: 'personne', personId: personOfUnit(state, u.id), model: u.model });
   }
   out.sort((a, b) => a.gap - b.gap);
-  const goods = sellableGoods(state).slice(0, 6).map((g): PhotoSubject => ({ type: 'objet', goodId: g.id, good: g.kind }));
-  return [...out.map((o) => o.subject).slice(0, 6), ...goods];
+  const goods = sellableGoods(state).map((g): PhotoSubject => ({ type: 'objet', goodId: g.id, good: g.kind }));
+  return [out.map((o) => o.subject), goods].flatMap((list) => list.filter((x) => !isTaken(state, x)).slice(0, 6));
 }
 export function checkPhoto(state: GameState, subject: PhotoSubject): RejectReason | null {
   if (state.phone.photos.length >= PHONE.photosMax) return 'galerie_pleine';

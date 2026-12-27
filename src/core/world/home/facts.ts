@@ -104,11 +104,11 @@ export function scout(ctx: SimContext, homeId: string, amount: number): void {
 }
 
 /** Vidée : au repos, puis serrure changée et mieux protégée (V4 : à la découverte). Alarme et butin sont à repérer de nouveau. */
-export function markRobbed(ctx: SimContext, homeId: string): void {
+export function markRobbed(ctx: SimContext, homeId: string, known = false): void {
   const home = homeState(ctx.state, homeId);
   home.restUntil = ctx.state.time.now + HOMES.restDays * CLOCK.dayLength;
   home.robberies++;
-  noteRobbery(ctx, homeId);
+  noteRobbery(ctx, homeId, known);
 }
 /** Serrure neuve, et un cran de protection. Pour `doors.ts`. */
 export function changeLock(state: GameState, homeId: string): void {

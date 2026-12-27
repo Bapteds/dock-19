@@ -9,7 +9,7 @@
  */
 import { AI, MISSIONS, WEAPONS } from '../../data';
 import { cellCenter, distance, inRect, toCell } from '../query';
-import type { MissionKind, Unit } from '../types';
+import type { MissionKind, MissionState, SimContext, Unit } from '../types';
 import { isWalkable } from '../world';
 import { type AiUnit, type Brain, act, alliesOf, attacked, bark, face, hold, inTown, num, setPoint } from './common';
 import { shotAt } from './arrest';
@@ -25,20 +25,19 @@ const MILD: ReadonlySet<MissionKind> = new Set(['sortie', 'racket', 'prise'] as 
 
 const { leaveTime, beatTime, patience, memory } = AI.warning;
 
-/** Le premier braquage de l'épicerie, dans la rue de cet homme : pendant, puis le temps d'en ressortir par devant. */
-function firstHeist(b: Brain, u: AiUnit): boolean {
-  const { heist } = b.ctx.state, { mission } = b;
-  if (u.ai.streetId !== b.ctx.map.heist.streetId) return false;
+/** Le premier braquage de l'épicerie : pendant, puis le temps d'en ressortir par devant. */
+function firstHeist(ctx: SimContext, mission: MissionState): boolean {
+  const { heist, time } = ctx.state;
   if (mission.kind === 'braquage') return heist.done === 0 && heist.availableAt === 0;
   // `availableAt` vaut la fin du braquage plus son délai.
-  return heist.done <= 1 && b.now < heist.availableAt - MISSIONS.braquage.cooldown + memory
+  return heist.done <= 1 && time.now < heist.availableAt - MISSIONS.braquage.cooldown + memory
     && mission.sortie?.actions.filter((a) => a.kind === 'braquage').length === 1;
 }
 /** Cet homme du gang lui laisse-t-il une chance ? */
 export function spares(b: Brain, u: AiUnit, o: Unit): boolean {
   const { boss, mission } = b;
   if (!boss || boss.life !== 'actif' || u.faction !== 'gang' || !inTown(b)) return false;
-  const first = firstHeist(b, u) && o.faction === 'equipe' && [boss, ...b.friends].every((f) => b.now - shotAt(f) >= memory);
+  const first = u.ai.streetId === b.ctx.map.heist.streetId && firstHeist(b.ctx, mission) && o.faction === 'equipe' && [boss, ...b.friends].every((f) => b.now - shotAt(f) >= memory);
   if (!first && (o !== boss || !b.yields)) return false;
   if (u.ai.mode === 'combat' || u.ai.memo.hostile === true || attacked(b, u) || isFeudEnemy(b, u, o)) return false;
   if (first) return !alliesOf(b, u).some((a) => a.ai.mode === 'combat' && a.ai.lastSeen !== null);
@@ -50,6 +49,15 @@ export function spares(b: Brain, u: AiUnit, o: Unit): boolean {
 /** Il l'a prié de partir et attend. */
 export function warning(b: Brain, u: AiUnit): boolean {
   return b.now < num(u, 'dehorsFin', -Infinity) && b.boss !== null && spares(b, u, b.boss);
+}
+/**
+ * Pour `combat` : l'équipe ne tire pas d'elle-même sur cet homme. Il patiente ou, au premier braquage, n'a encore rien fait :
+ * une balle, même pour un homme d'une rue voisine, ôterait la mise en garde. Dès qu'il frappe ou se bat, on lui répond.
+ */
+export function isPatient(ctx: SimContext, mission: MissionState, u: Unit): boolean {
+  if (!mission.sortie || u.faction !== 'gang' || u.ai === null || u.ai.mode === 'combat' || u.order?.type === 'tirer') return false;
+  const { dehorsFin, hostile } = u.ai.memo;
+  return firstHeist(ctx, mission) || (hostile !== true && typeof dehorsFin === 'number' && ctx.state.time.now < dehorsFin);
 }
 /** Il lui tourne le dos et s'en va. */
 function leaving(b: Brain, u: AiUnit, o: Unit): boolean {

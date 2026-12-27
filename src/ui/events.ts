@@ -1,15 +1,15 @@
 /** Ce que le joueur doit apprendre des événements de la partie : annonces, messages, répliques. */
-import type { BarkId, GameEvent, GameState, HomeFact, LootDrop } from '../core/types';
+import type { BarkId, GameEvent, GameState, HomeFact, LootDrop, ReputationCause } from '../core/types';
 import { isChiefDown, manById, unitById } from '../core/query';
 import { watchedFoes } from '../core/combat/remote';
 import { homeFacts } from '../core/world';
-import { PLAYER_ID } from '../core/types';
+import { DISTRICT_IDS, PLAYER_ID } from '../core/types';
 import { alertCause, isAttacked, isOvert, isWarning, noteFall, townAlert } from './blame';
 import { hero, spotted } from './direct';
 import { adviceLine, countdown } from './places';
 import { propertyName } from './estate';
 import { cameFrom, openHospital, openSentence } from './hospital';
-import { BUSINESS, CITY, DISTRICTS, FINANCE, GANGS, GOODS, LOOT, MEN, MILESTONES, MISSIONS, NPC, SHOPS, STREETS, VEHICLES } from '../data';
+import { BUSINESS, CITY, CROWD, DISTRICTS, FINANCE, GANGS, GOODS, LOOT, MEN, MILESTONES, MISSIONS, NPC, SHOPS, STREETS, VEHICLES } from '../data';
 import type { Overlay } from './overlay';
 import { guardClicks } from './input';
 import { store } from './store';
@@ -44,6 +44,26 @@ function lootText(loot: LootDrop): string {
   const parts = loot.items.map((i) => itemData(i.base).name);
   if (loot.materials >= 1) parts.push(`+${int(loot.materials)} matériaux`);
   return parts.join(', ') || (loot.money >= 1 ? '' : 'Vide');
+}
+
+/** Ce qui fait perdre beaucoup de réputation d'un coup. */
+const BLAME: Partial<Record<ReputationCause, string>> = { corps: 'Corps découvert', secours: 'Secours attaqués', contrat: 'Un gang s\'allie contre toi' };
+let lastLoss = { text: '', districtId: '', sum: 0, what: '', worst: 0 };
+/** Une grosse perte de réputation : la cause, le quartier, le nombre. Tant que le message précédent du même quartier est là, le nouveau le remplace et compte tout ; la plus grosse perte garde son nom. */
+function tellLosses(events: readonly GameEvent[]): void {
+  const { noticeLoss, civilianHurt } = CROWD.reputation;
+  for (const id of DISTRICT_IDS) {
+    const losses = events.flatMap((e) => (e.type === 'reputation_changed' && e.districtId === id && e.delta <= -noticeLoss ? [e] : []));
+    if (!losses.length) continue;
+    const worst = losses.reduce((a, b) => (b.delta < a.delta ? b : a)), { toasts } = store.local;
+    const again = lastLoss.districtId === id && toasts.some((t) => t.text === lastLoss.text);
+    if (again) store.set({ toasts: toasts.filter((t) => t.text !== lastLoss.text) });
+    const sum = losses.reduce((n, e) => n + e.delta, again ? lastLoss.sum : 0);
+    const kept = again && lastLoss.worst <= worst.delta;
+    const what = kept ? lastLoss.what : worst.cause === 'civil_blesse' ? `Civil ${worst.delta < civilianHurt ? 'tué' : 'blessé'}` : BLAME[worst.cause] ?? 'Le quartier t\'en veut';
+    lastLoss = { text: `${what} : réputation −${int(-sum)}, ${DISTRICTS[id].name}`, districtId: id, sum, what, worst: kept ? lastLoss.worst : worst.delta };
+    store.toast(lastLoss.text, 'mauvais');
+  }
 }
 
 /** Une phrase par témoin, toujours la même pour lui. */
@@ -277,7 +297,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'alarm_started': {
         // Le même compte que celui de l'écran : la sonnerie, puis la route. Rien à compter si la police est déjà après lui.
         const alarm = state.mission && countdown(state.mission);
-        store.announce('L\'alarme est partie', alarm ? `Police dans ${Math.round(alarm.left)} secondes : prends ce que tu peux` : 'Prends ce que tu peux et file', 'police', 3);
+        store.announce('L\'alarme est partie', alarm ? `Elle sonne ${e.duration} secondes, la police arrive dans ${Math.round(alarm.left)} environ` : 'Prends ce que tu peux et file', 'police', 3);
         break;
       }
       case 'vehicle_boarded':
@@ -397,6 +417,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
     if (V4_OPEN) handleV4(e, state, overlay);
     if (PHONE_OPEN) handlePhone(e, state);
   }
+  tellLosses(events);
   // Au tribunal ou en prison, la rue n'existe pas.
   const alert = state.phase === 'mission' && state.mission?.sortie && !civicOf(state) ? townAlert(events, state) : null;
   if (alert) store.announce(alert.title, alert.detail, 'gang');

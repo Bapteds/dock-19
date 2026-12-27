@@ -30,7 +30,7 @@ export { checkPhoto, photoSubjects } from './photos';
 export { freePlace } from './talk';
 export { possibleIncidents } from './incidents';
 export { pressesRival } from './pacts';
-export { GUIDE, firstName, inDanger, spanOf, streetName, whereIs, type Whereabouts } from './people';
+export { GUIDE, firstName, inDanger, keyFor, spanOf, streetName, whereIs, type Whereabouts } from './people';
 export { deviceOf, handsBusy, isPhoneLive, isPhoneOut, networkOf, pactWith, phoneGlow, phonePace } from './read';
 export { agendaOf, appsOf, noticesOf, phoneText, unreadOf } from './screen';
 export { checkTrip, tripOf, tripPos } from './trips';

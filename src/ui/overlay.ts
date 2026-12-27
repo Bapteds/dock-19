@@ -3,7 +3,7 @@
  * Hors de Preact : positions mises à jour à chaque image par `transform`, contenu 10 fois par seconde.
  */
 import type { Frame } from '../app/api';
-import { homeFacts } from '../core/world';
+import { crowdMen, homeFacts } from '../core/world';
 import { cellCenter, inRect, isActive, rectCenter, rectDistance, unitById } from '../core/query';
 import type { CellRect, ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { aboard, isOurs } from './cars';
@@ -208,12 +208,14 @@ export function createOverlay(root: HTMLElement) {
     const taking = m.kind === 'prise' && m.sortie !== null && m.captureZone !== null;
     const zones = store.api.map.streets;
     const gap = (r: CellRect) => Math.min(...(direct && me ? [me] : squad).filter(isActive).map((u) => rectDistance(u.pos, r)));
-    let streetId = taking ? m.streetId : null, text = '', bar: number | null = null;
+    let streetId = taking ? m.streetId : null, text = '', more = '', bar: number | null = null;
     if (!taking && direct && me && isActive(me) && strolling(m)) {
       const near = nearby(s).all.filter((p) => p.kind === 'rue' && !isThreat(s, p) && canTake(s, p.streetId))
         .map((p) => ({ id: p.streetId, d: gap(zones[p.streetId].captureZone) })).sort((a, b) => a.d - b.d)[0];
       if (near && near.d <= ZONE_NEAR + (tags.has('zone') ? ZONE_HOLD : 0)) streetId = near.id;
       text = `Entre${me.vehicleId === null ? '' : ' à pied'} pour prendre la rue, ${MISSIONS.prise.holdTime} s à tenir`;
+      const extra = streetId ? crowdMen(s, streetId) : 0;
+      if (extra) more = `Vous êtes nombreux : ${extra} ennemis de plus`;
     }
     // Plus personne debout : « reviens » n'aurait pas de sens.
     if (!streetId || !squad.some(isActive)) return null;
@@ -221,16 +223,16 @@ export function createOverlay(root: HTMLElement) {
     if (taking) {
       const held = Number(m.memo.tenue ?? 0), inside = squad.filter((u) => isActive(u) && inRect(u.pos, zone));
       text = !inside.length ? 'Reviens dans la zone' : inside.every((u) => u.vehicleId !== null) ? 'Descends pour tenir la zone'
-        : typeof m.memo.chef === 'string' ? `${m.memo.chef} tient encore la rue` : m.memo.dispute === true ? 'Chasse le gang de la zone'
+        : typeof m.memo.chef === 'string' ? `${m.memo.chef} tient encore la rue : mets-le à terre` : m.memo.dispute === true ? 'Chasse le gang de la zone'
         : `Tiens encore ${Math.max(1, Math.ceil(MISSIONS.prise.holdTime - held))} s`;
       bar = Math.min(1, held / MISSIONS.prise.holdTime);
     }
     // Pendant la prise il est dedans : le coin du haut de l'écran le laisse voir.
     const corners = [[zone.cx, zone.cz], [zone.cx + zone.w, zone.cz], [zone.cx, zone.cz + zone.d], [zone.cx + zone.w, zone.cz + zone.d]].map(([cx, cz]) => ({ x: cx!, z: cz! }));
     const pos = taking ? corners.reduce((a, b) => (offY(b, 0) < offY(a, 0) ? b : a)) : { x, z };
-    const w = text.length * 0.5 + 0.9;
-    const t = tag('zone', 'tag-lieu zone', pos, 0.2, w, bar === null ? 1.45 : 1.85,
-      () => text + (bar === null ? '' : `<span><i style="transform:scaleX(${bar.toFixed(2)})"></i></span>`), refresh);
+    const w = Math.max(text.length, more.length) * 0.5 + 0.9;
+    const t = tag('zone', 'tag-lieu zone', pos, 0.2, w, (bar === null ? 1.45 : 1.85) + (more ? 1.3 : 0),
+      () => text + (more && `<b>${more}</b>`) + (bar === null ? '' : `<span><i style="transform:scaleX(${bar.toFixed(2)})"></i></span>`), refresh);
     t.clear = true;
     if (gap(zone) <= ZONE_NEAR + ZONE_HOLD) {
       const half = (w / 2 + 0.6) * rem;
@@ -598,8 +600,8 @@ export function createOverlay(root: HTMLElement) {
           const on = (!frame.view.selectedUnitIds.length && u === me) || frame.view.selectedUnitIds.includes(u.id);
           if (u.life === 'a_terre') {
             const timed = !u.stabilized && u.downTimeLeft !== null;
-            const t = tag(`u${u.id}`, `tag-homme terre ${tags.get(`u${u.id}`)?.side ? 'cote' : ''} ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1, (timed ? 4 : 6) + wide, 1.2,
-              () => `${svg('soigner')}<b>${n}</b> ${timed ? clock(u.downTimeLeft!) : 'stabilisé'}`, refresh);
+            const t = tag(`u${u.id}`, `tag-homme terre ${tags.get(`u${u.id}`)?.side ? 'cote' : ''} ${u.stabilized ? 'stable' : ''}`, at(u, frame.alpha), 1, (timed ? (u.vehicleId !== null ? 11 : 4) : 6) + wide, 1.2,
+              () => `${svg('soigner')}<b>${n}</b> ${timed ? clock(u.downTimeLeft!) + (u.vehicleId !== null ? ' arrêté en voiture' : '') : 'stabilisé'}`, refresh);
             aside(t, u, squad);
           } else {
             // Pleine vie : le numéro suffit. Étroites, les étiquettes d'une équipe groupée s'empilent moins.
@@ -613,8 +615,8 @@ export function createOverlay(root: HTMLElement) {
       }
       const goal = objective(mission, squad);
       for (const v of frame.state.traffic.vehicles) {
-        // Le fourgon blindé ne se montre que si l'équipe en est assez près pour le voir.
-        if (v.role === 'fourgon_blinde' && v.mode !== 'epave' && !(goal?.key === 'etape' && mission.kind === 'fourgon')
+        // Le fourgon blindé ne se montre que si l'équipe en est assez près pour le voir, donc jamais de l'intérieur d'une maison.
+        if (v.role === 'fourgon_blinde' && !frame.state.homes.active?.enteredBy && v.mode !== 'epave' && !(goal?.key === 'etape' && mission.kind === 'fourgon')
           && squad.some((u) => isActive(u) && Math.hypot(u.pos.x - v.pos.x, u.pos.z - v.pos.z) < NOTICE)) {
           if (toldVan !== v.id && mission.kind === 'sortie') { toldVan = v.id; store.toast('Fourgon blindé en vue : barre-lui la route, à deux ou en voiture', 'bon'); }
           tag(`v${v.id}`, 'tag-lieu coup', v.pos, ASSETS[v.model].size[1] + 0.4, 8.6, 1.1, () => `${svg('coffre')}Fourgon blindé`, refresh);
@@ -684,7 +686,7 @@ export function createOverlay(root: HTMLElement) {
       for (const [key, t] of tags) {
         if (t.seen !== pass) { t.el.remove(); tags.delete(key); }
       }
-      held = direct ? faced(frame.state).filter((u) => isHeldUp(frame.state, u)).map((u) => areaOf(frame.state, u, frame.alpha)) : [];
+      held = faced(frame.state).filter((u) => isHeldUp(frame.state, u)).map((u) => areaOf(frame.state, u, frame.alpha));
       spread(frame.realDt, direct ? me : null);
       // Au clavier, une distance se compte depuis lui.
       point(marks, direct && me && isActive(me) ? [me] : squad, refresh, frame.realDt);

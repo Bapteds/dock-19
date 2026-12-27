@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { businessUpgradeCost, shopIncome } from '../core/economy';
 import { content, inRect, isActive } from '../core/query';
 import { checkCommand } from '../core/sim';
-import { streetFoes } from '../core/world';
+import { backupCount, crowdMen, streetFoes } from '../core/world';
 import { type ContainerKind, type GameState, type MissionState, type Place, type ShopId, type SiteId, type StreetEventId, type StreetId } from '../core/types';
 import { ACTIONS, BUSINESS, CITY, DISTRICTS, MISSIONS, SHOPS, STREETS, TRAFFIC, VEHICLES } from '../data';
 import { ride } from './cars';
@@ -12,13 +12,14 @@ import { Icon, Portrait } from './icons';
 import { businessAt, shopAt } from './income';
 import { isAlerted } from './blame';
 import { hero, isDirectView } from './direct';
+import { orderTip } from './guide';
 import { togglePause } from './input';
 import { keyLabel, keyNames } from './keyboard';
 import { openPauseMenu } from './menu';
 import { ORDERS, recenter, selected, send, team } from './orders';
 import { Amounts, Bar, Button, Plaque, confirmModal, whyNot } from './parts';
 import { currentDistrict } from './map';
-import { EVENT_ICONS, adviceLine, businessIn, canTake, crew, eventOf, isBeginner, keyOf, leash, leftBehind, nearby, siteName, strolling } from './places';
+import { EVENT_ICONS, alarmDrive, businessIn, canTake, crew, eventOf, isBeginner, keyOf, leash, leftBehind, nearby, siteName, strolling } from './places';
 import { store, useMission } from './store';
 import { closedNote } from './text-v4';
 import { ACTION_GAINS, MISSION_NAMES, clock, dec, int, foesText, itemData, pct, squadText, unlockHint } from './text';
@@ -53,9 +54,9 @@ export function HudButtons() {
   );
 }
 export function Stroll() {
-  const m = useMission((x, s) => [x.streetId, currentDistrict(s), adviceLine(s), s.streets[x.streetId].owner, x.stage, isAlerted(s), Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
+  const m = useMission((x, s) => [x.streetId, currentDistrict(s), orderTip(s), s.streets[x.streetId].owner, x.stage, isAlerted(s), Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
   // Sans alerte connue, on ne dit pas « pas repéré » : le joueur n'en sait rien.
-  const alert = isAlerted(store.api.getState()!), tip = adviceLine(store.api.getState()!);
+  const alert = isAlerted(store.api.getState()!), tip = orderTip(store.api.getState()!);
   return (
     <div class="bloc">
       <header class="mission-tete">
@@ -63,7 +64,7 @@ export function Stroll() {
         <HudButtons />
       </header>
       <p class={`etape seule ${alert ? 'action' : 'approche'}`}>{DISTRICTS[currentDistrict(store.api.getState()!)].name}{alert && '. En alerte'}</p>
-      {!alert && tip && <p class="premiers-pas">{isBeginner(store.api.getState()!) && 'Clic droit : marcher. Molette : voir plus loin. '}{tip}.</p>}
+      {tip && <p class="premiers-pas">{!hero() && isBeginner(store.api.getState()!) && 'Clic droit : marcher. Molette : voir plus loin. '}{tip}.</p>}
       <Bag m={m} />
     </div>
   );
@@ -213,8 +214,9 @@ function Turf({ s, id }: { s: GameState; id: StreetId }) {
   if (!canTake(s, id)) return <Spot name={street.name} tone="gang" note={unlockHint(s.unlocks.includes(id) ? 'prise_rue' : id)} />;
   const { captureZone } = store.api.map.streets[id];
   const to = { x: captureZone.cx + captureZone.w / 2, z: captureZone.cz + captureZone.d / 2 };
+  const more = crowdMen(s, id), later = backupCount(s, id);
   return (
-    <Spot name={street.name} tone="gang" note={<>Entre dans la zone pour prendre la rue<br />En face : {foesText(streetFoes(s, id, 'ici'))}</>}>
+    <Spot name={street.name} tone="gang" note={<>Entre dans la zone pour prendre la rue<br />En face : {foesText(streetFoes(s, id, 'ici'))}{more > 0 && `, dont ${more} parce que vous êtes nombreux`}{later > 0 && <><br />Puis {later} en renfort s'ils appellent</>}</>}>
       <Button kind="plein" icon="jalons" shortcut="Entrée" onClick={() => send(crew(), { type: 'aller', to, run: false })}>Prendre la rue</Button>
     </Spot>
   );
@@ -274,7 +276,7 @@ function Site({ s, m, id }: { s: GameState; m: MissionState; id: SiteId }) {
   const site = store.api.map.sites.find((x) => x.id === id)!;
   const to = { x: site.interior.cx + site.interior.w / 2, z: site.interior.cz + site.interior.d / 2 };
   return (
-    <Spot name={siteName(id)} tone="gang" note={<>Dedans : {squadText(ACTIONS[kind].guards)}<br />{ACTION_GAINS[kind]}</>}>
+    <Spot name={siteName(id)} tone="gang" note={<>Dedans : {squadText(ACTIONS[kind].guards)}<br />{ACTION_GAINS[kind]}{id === 'bijouterie' && <><br />Au premier bris, l'alarme sonne {ACTIONS.bijouterie.alarmDelay} secondes<br />La police arrive vers {ACTIONS.bijouterie.alarmDelay + alarmDrive()} secondes</>}</>}>
       <Button kind="plein" icon="coffre" shortcut="Entrée" why={strolling(m) ? null : 'Une action à la fois'} onClick={() => send(crew().filter((u) => u.vehicleId === null), { type: 'aller', to, run: false })}>Entrer</Button>
     </Spot>
   );

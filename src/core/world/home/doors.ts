@@ -27,9 +27,9 @@ export function noteEntry(ctx: SimContext, homeId: string, way: EntryWay): void 
   home.porte = way === 'force' || home.porte === 'forcee' ? 'forcee' : 'ouverte';
   home.porteA = ctx.state.time.now;
 }
-/** Vidée. Avant la V4, la serrure change aussitôt ; ensuite, quand quelqu'un s'en aperçoit. */
-export function noteRobbery(ctx: SimContext, homeId: string): void {
-  if (V4_OPEN) marksOf(ctx.state, homeId)!.volA ??= ctx.state.time.now;
+/** Vidée. Avant la V4, la serrure change aussitôt ; ensuite, quand quelqu'un s'en aperçoit. `known` : l'alarme a déjà prévenu. */
+export function noteRobbery(ctx: SimContext, homeId: string, known: boolean): void {
+  if (V4_OPEN && !known) marksOf(ctx.state, homeId)!.volA ??= ctx.state.time.now;
   else renewLock(ctx, homeId);
 }
 function renewLock(ctx: SimContext, homeId: string): void {
@@ -54,6 +54,12 @@ export function stepDoors(ctx: SimContext): void {
   if (time.tick % PERIOD) return;
   for (const id in homes.list) {
     const home = marksOf(state, id)!;
+    // Signalé avant que l'équipe ne sorte : l'événement est passé quand le vol est noté.
+    if (home.volA !== undefined && state.crime.cases.some((c) => c.buildingId === id && c.byPlayer && c.status !== 'cache'
+      && (c.kind === 'cambriolage' || c.memo.vol === true) && Number(c.memo.dernier ?? c.at) >= home.volA!)) {
+      delete home.volA;
+      renewLock(ctx, id);
+    }
     // Tant qu'on y est, personne ne répare.
     if ((home.porte === undefined && home.volA === undefined) || homes.active?.homeId === id) continue;
     if (!cameBack(ctx, id, Math.max(home.porteA ?? 0, home.volA ?? 0))) continue;

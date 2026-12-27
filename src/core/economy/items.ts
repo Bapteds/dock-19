@@ -4,13 +4,15 @@ import { itemById, newId } from '../query';
 import {
   BONUS_IDS, PROTECTION_IDS, RARITY_IDS, UNIQUE_IDS, WEAPON_IDS,
   type AccessoryId, type BonusId, type EntityId, type GameState, type Item, type ItemBaseId, type ItemBonus,
-  type LootDrop, type ProtectionId, type RarityId, type SimContext, type SlotId, type StatMods, type StreetId, type UniqueId,
+  type LootDrop, type ProtectionId, type RarityId, type Rng, type SimContext, type SlotId, type StatMods, type StreetId, type UniqueId,
   type WeaponId,
 } from '../types';
 
 /** Sans effet sur une arme de mêlée : ni balles, ni bruit à étouffer. */
 const FIREARM_BONUSES: readonly BonusId[] = ['portee', 'recharge', 'chargeur', 'bruit'];
 const FIREARM_UNIQUES: readonly UniqueId[] = ['fantome'];
+/** Ne sert qu'à relever un homme avec une trousse. */
+const KIT_UNIQUES: readonly UniqueId[] = ['miracle'];
 
 export function isWeapon(base: ItemBaseId): base is WeaponId {
   return (WEAPON_IDS as readonly string[]).includes(base);
@@ -39,7 +41,19 @@ function possibleBonuses(base: ItemBaseId, taken: readonly BonusId[]): BonusId[]
     && !taken.includes(id) && !(isMelee(base) && FIREARM_BONUSES.includes(id)));
 }
 
-function rollBonus(ctx: SimContext, id: BonusId): ItemBonus {
+function possibleUniques(base: ItemBaseId): UniqueId[] {
+  return UNIQUE_IDS.filter((id) => BONUSES.uniques[id].slots.includes(slotOf(base))
+    && !(isMelee(base) && FIREARM_UNIQUES.includes(id)) && !(base !== 'trousse_soins' && KIT_UNIQUES.includes(id)));
+}
+/** Un effet unique sans usage sur cet objet, tiré avant que ce soit réglé, laisse la place à un bonus de plus. La rareté reste. */
+export function fixUnique(item: Item, rng: Rng): void {
+  if (!item.unique || possibleUniques(item.base).includes(item.unique)) return;
+  item.unique = null;
+  const pool = possibleBonuses(item.base, item.bonuses.map((bonus) => bonus.id));
+  if (pool.length) item.bonuses.push(rollBonus({ rng }, rng.pick(pool)));
+}
+
+function rollBonus(ctx: Pick<SimContext, 'rng'>, id: BonusId): ItemBonus {
   const { min, max } = BONUSES.bonuses[id];
   // Points entiers (vie, armure, cartouches) ou fractions au centième : ce qui est affiché est exact.
   const whole = Number.isInteger(min) && Number.isInteger(max);
@@ -59,11 +73,11 @@ export function createItem(ctx: SimContext, base: ItemBaseId, rarity: RarityId |
   const finalRarity = rarity ?? rollRarity(ctx);
   const data = LOOT.rarities[finalRarity];
   const slot = slotOf(base);
+  const uniques = possibleUniques(base);
+  // Légendaire, mais aucun effet unique ne lui sert : un bonus de plus à la place.
   const bonuses = rng.shuffle(possibleBonuses(base, []))
-    .slice(0, data.bonusCount)
+    .slice(0, data.bonusCount + (data.unique && !uniques.length ? 1 : 0))
     .map((id) => rollBonus(ctx, id));
-  const uniques = UNIQUE_IDS.filter((id) => BONUSES.uniques[id].slots.includes(slot)
-    && !(isMelee(base) && FIREARM_UNIQUES.includes(id)));
   const unique = data.unique && uniques.length ? rng.pick(uniques) : null;
   return { id: newId(state), base, slot, rarity: finalRarity, bonuses, unique };
 }

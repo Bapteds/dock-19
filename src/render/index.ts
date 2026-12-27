@@ -1,7 +1,7 @@
 /** Propriétaire : dev-rendu. Assemble la ville, les personnages, les effets et l'image finale. */
 import {
-  DataTexture, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
-  OrthographicCamera, PCFShadowMap, RGBAFormat, Scene, Vector2, Vector3, WebGLRenderer,
+  BatchedMesh, DataTexture, Group, LinearFilter, Matrix4, Mesh, MeshBasicMaterial, MeshLambertMaterial,
+  OrthographicCamera, PCFShadowMap, PlaneGeometry, RGBAFormat, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import type { Frame, Renderer } from '../app/api';
 import { PHONE_OPEN, V4_OPEN, areHostile, cellCenter, civicOf, districtAt, distance, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById } from '../core/query';
@@ -1369,6 +1369,20 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       iso.update(1);
       gl.setRenderTarget(post.target);
       home.warm(() => gl.compile(scene, iso.camera));
+      // Matières qui n'arrivent qu'en cours de route (premier néon posé, premier crime) : une image cachée les prépare, ombre
+      // comprise. Sinon c'est une image du jeu qui se fige.
+      propMaterial = patchMaterial(new MeshLambertMaterial({ map: lib.palette }), 'prop');
+      propNeon = patchMaterial(new MeshBasicMaterial({ map: lib.palette }), 'propNeon');
+      const shape = new PlaneGeometry(0.01, 0.01), batch = new BatchedMesh(1, 4, 6, propMaterial);
+      batch.addInstance(batch.addGeometry(shape));
+      const rare = [batch, new Mesh(shape, propMaterial), new Mesh(shape, propNeon)];
+      for (const m of rare) { m.frustumCulled = false; m.castShadow = m.receiveShadow = m.material === propMaterial; }
+      batch.perObjectFrustumCulled = false;
+      scene.add(...rare);
+      gl.render(scene, iso.camera);
+      scene.remove(...rare);
+      batch.dispose();
+      shape.dispose();
       onProgress(1);
     },
 
@@ -1569,6 +1583,13 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     setCrowd(list) { crowdList = list; },
     setTraffic(list) { trafficList = list; },
     cameraTarget: () => ({ x: iso.target.x, z: iso.target.z }),
+    recover() {
+      if (!iso.recover()) return false;
+      // Ce qui a été lissé avec une valeur invalide le resterait.
+      forget();
+      hero.renew();
+      return true;
+    },
     stats: () => stats,
     dispose() {
       city?.dispose();

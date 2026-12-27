@@ -5,9 +5,9 @@
  * Textes : `evenement/<genre>/<appel|manque|réponse|refuse|ignore|reussite|echec>`, étiquettes `choix/ev/<genre>/<réponse>`.
  */
 import { CONTRACTS, CRIME, PHONE, VEHICLES } from '../../data';
-import { checkRemoteCommand, forecast } from '../combat';
-import { addClue, checkCrimeCommand } from '../crime';
-import { checkContractCommand } from '../contracts';
+import { applyRemoteCommand, checkRemoteCommand, forecast } from '../combat';
+import { addClue, applyCrimeCommand, checkCrimeCommand } from '../crime';
+import { applyContractCommand, checkContractCommand } from '../contracts';
 import { fencePrice, payFrom, priceReason, sellableGoods } from '../economy';
 import { personGone, personOf, presentAt } from '../npc';
 import { distance, isActive, manById, newId, noCost, rectCenter, streetAt, unitById } from '../query';
@@ -41,7 +41,7 @@ interface Kind {
   /** Réponses possibles, la dernière dit toujours non. */
   answers: readonly string[];
   check?: (state: GameState, i: Incident, answer: string) => RejectReason | null;
-  /** La commande d'un autre système que cette réponse envoie. `sim` la contrôle et la joue. */
+  /** La commande d'un autre système que cette réponse envoie. `accept` la joue, pour savoir ce que le tirage a donné. */
   command?: (state: GameState, i: Incident, answer: string) => SystemCommand | null;
   /** Il a dit oui. Rend la fin si tout est réglé d'un coup, null si ça reste à jouer. */
   accept?: (ctx: SimContext, i: Incident, answer: string) => End | null;
@@ -77,13 +77,15 @@ const wary = (state: GameState): { file: CaseFile; clueId: number; personId: str
 };
 /** Ce que coûte chaque réponse à une vengeance : dit avant de choisir. */
 const ASKED = CONTRACTS.vengeance.answers;
-const caseAction = (state: GameState, i: Incident, action: 'payer' | 'intimider'): SystemCommand =>
+const caseAction = (state: GameState, i: Incident, action: 'payer' | 'intimider'): Extract<SystemCommand, { type: 'case_action' }> =>
   ({ type: 'case_action', caseId: Number(i.memo.caseId), clueId: Number(i.memo.clueId), action, gang: null });
 /** Ce témoin n'attend plus de réponse : il a parlé (`echec`), ou le joueur s'en est occupé depuis le dossier. null : il hésite encore. */
 const settled = (state: GameState, i: Incident): 'echec' | 'reussite' | null => {
+  if (i.kind === 'menace_anonyme') { const v = state.contracts.vengeances.find((x) => x.id === i.memo.vengeanceId); return !v || typeof v.memo.reglee === 'string' ? 'reussite' : null; }
   if (i.kind !== 'temoin_hesitant') return null;
-  const clue = state.crime.cases.find((c) => c.id === i.memo.caseId)?.clues.find((k) => k.id === i.memo.clueId);
-  return !clue || clue.action !== null ? 'reussite' : clue.collected ? 'echec' : null;
+  const file = state.crime.cases.find((c) => c.id === i.memo.caseId), clue = file?.clues.find((k) => k.id === i.memo.clueId);
+  // Payé ou menacé pour rien, il parle quand même : `crime` note ceux qui se taisent.
+  return !clue || (clue.action !== null && file!.memo[`muet_${clue.ref}`] === true) ? 'reussite' : clue.collected || clue.action !== null ? 'echec' : null;
 };
 const threat = (state: GameState) => state.contracts.vengeances.find((v) => v.stage === 'avertissement' && typeof v.memo.reglee !== 'string') ?? null;
 const teamFor = (state: GameState, streetId: StreetId, manIds: number[]): Extract<SystemCommand, { type: 'send_team' }> =>
@@ -124,8 +126,8 @@ const KINDS: Record<IncidentId, Kind> = {
       // Personne n'est venu : il se remet, loin du téléphone.
       if (i.memo.raison === 'mort' && unitById(ctx.state, Number(i.memo.victime))?.life === 'mort') { c.gone = 'mort'; return; }
       c.awayUntil = ctx.state.time.now + PHONE.friends.hurtAway / 2;
-      // Laissé seul, il en veut au joueur ; venu trop tard, il se remet de ses coups.
-      if (what === 'echec') c.memo.blesse = c.awayUntil;
+      // Laissé seul, il se cache de ses créanciers ; venu trop tard, il se remet de ses coups.
+      c.memo[what === 'echec' ? 'blesse' : 'dette'] = c.awayUntil;
       note(ctx, c, 'dette');
     },
   },
@@ -208,7 +210,19 @@ const KINDS: Record<IncidentId, Kind> = {
       return m && { ref: m, memo: { equipe: o!.manIds.join(',') }, streetId: o!.streetId, params: { rue: streetName(o!.streetId), chance: o!.chance } };
     },
     command: (state, i) => teamFor(state, i.streetId!, String(i.memo.equipe).split(',').map(Number)),
-    accept: () => 'reussite',
+    accept: (ctx, i) => {
+      if (applyRemoteCommand(ctx, teamFor(ctx.state, i.streetId!, String(i.memo.equipe).split(',').map(Number)))) return 'echec';
+      i.memo.equipeId = ctx.state.remote.missions.at(-1)!.id;
+      return null;
+    },
+    // Partis, on attend de savoir ce que ça donne.
+    result: (ctx, i) => {
+      const { missions, history } = ctx.state.remote;
+      if (missions.some((m) => m.id === i.memo.equipeId)) return null;
+      const past = history.findLast((h) => h.kind === 'attaquer' && h.target.type === 'rue' && h.target.streetId === i.streetId && h.endedAt >= i.startedAt);
+      i.memo.raison = past?.outcome === 'rappel' ? 'rappel' : 'equipe';
+      return past?.outcome === 'reussite' ? 'reussite' : 'echec';
+    },
   },
   voiture_convoitee: {
     answers: ['jy_vais', 'non'], time: I.lookTime,
@@ -237,13 +251,20 @@ const KINDS: Record<IncidentId, Kind> = {
     answers: [...VENGEANCE_ANSWERS, 'non'],
     find: (state) => { const v = threat(state); return v && { ref: { type: 'inconnu', key: `menace_${v.id}` }, memo: { vengeanceId: v.id }, params: { nom: v.name, prix: ASKED.payer.cost, garde: ASKED.proteger.cost, depart: ASKED.eloigner.cost } }; },
     command: (_state, i, answer) => ({ type: 'answer_vengeance', vengeanceId: Number(i.memo.vengeanceId), answer: answer as (typeof VENGEANCE_ANSWERS)[number] }),
-    accept: () => 'reussite',
+    accept: (ctx, i, answer) => {
+      const vengeanceId = Number(i.memo.vengeanceId), why = applyContractCommand(ctx, { type: 'answer_vengeance', vengeanceId, answer: answer as (typeof VENGEANCE_ANSWERS)[number] });
+      return !why && typeof ctx.state.contracts.vengeances.find((v) => v.id === vengeanceId)?.memo.reglee === 'string' ? 'reussite' : 'echec';
+    },
   },
   temoin_hesitant: {
     answers: ['payer', 'intimider', 'non'],
     find: (state) => { const w = wary(state); return w && { ref: { type: 'habitant', personId: w.personId }, memo: { caseId: w.file.id, clueId: w.clueId }, params: { rue: streetName(w.file.streetId), prix: CRIME.actions.payer.cost } }; },
     command: (state, i, answer) => caseAction(state, i, answer as 'payer' | 'intimider'),
-    accept: () => 'reussite',
+    accept: (ctx, i, answer) => {
+      if (applyCrimeCommand(ctx, caseAction(ctx.state, i, answer as 'payer' | 'intimider'))) return 'echec';
+      const done = ctx.events.findLast((e) => e.type === 'case_action_done');
+      return done?.type === 'case_action_done' && done.success ? 'reussite' : 'echec';
+    },
     // Il parle. S'il sait vraiment qui c'était, `crime` relie son témoignage au joueur.
     end: (ctx, i, what) => {
       const clue = what === 'refuse' || what === 'ignore' ? ctx.state.crime.cases.find((c) => c.id === i.memo.caseId)?.clues.find((k) => k.id === i.memo.clueId) : null;
@@ -335,24 +356,19 @@ export function checkIncident(state: GameState, incidentId: number, answer: stri
   if (command?.type === 'send_team') return checkRemoteCommand(state, command);
   return K!.check?.(state, i, answer) ?? null;
 }
-/** Pour `commands.linkedCommand` : la réponse à un événement peut être l'ordre d'un autre système. Pure. */
-export function incidentCommand(state: GameState, incidentId: number, answer: string): SystemCommand | null {
-  const i = byId(state, incidentId);
-  return i && answer !== 'non' ? KINDS[i.kind].command?.(state, i, answer) ?? null : null;
-}
 /** Le joueur a répondu. Rend la réplique qui suit, null si l'événement n'existe plus. */
 export function answerIncident(ctx: SimContext, incidentId: number, answer: string): TextRef | null {
   const i = byId(ctx.state, incidentId), { now } = ctx.state.time;
   if (!i || i.stage !== 'annonce') return null;
-  const text = textOf(ctx, i, answer === 'non' ? 'refuse' : answer);
-  if (answer === 'non') { conclude(ctx, i, 'refuse', false); return text; }
+  if (answer === 'non') { const text = textOf(ctx, i, 'refuse'); conclude(ctx, i, 'refuse', false); return text; }
   const K = KINDS[i.kind], contact = contactById(ctx.state, i.contactId);
   i.stage = 'accepte';
   i.until = now + (K.time ?? I.helpTime);
   tellIt(ctx, i, 'accepte');
   if (contact) contact.lastAt = now;
-  const done = K.accept?.(ctx, i, answer) ?? null;
-  if (done) conclude(ctx, i, done, done === 'echec');
+  // Ce qu'il répond suit ce qui s'est passé : raté et dit tout de suite, il n'a pas à l'écrire aussi.
+  const done = K.accept?.(ctx, i, answer) ?? null, told = done === 'echec' && hasLine(`evenement/${i.kind}/${answer}_echec`), text = textOf(ctx, i, told ? `${answer}_echec` : answer);
+  if (done) conclude(ctx, i, done, done === 'echec' && !told);
   else if (hasScene(i.kind) && i.pos && i.kind !== 'commercant_police') aim(ctx, { type: 'point', pos: { ...i.pos } });
   return text;
 }
@@ -385,8 +401,10 @@ function conclude(ctx: SimContext, i: Incident, what: End, say = true): void {
   if (i.memo.seul === true && what === 'reussite') return;
   tellIt(ctx, i, what);
   if (contact) {
-    changeRelation(ctx, contact, what === 'reussite' ? R.helped : what === 'echec' ? R.ignored : what === 'refuse' ? R.refused : R.ignored);
-    note(ctx, contact, `evenement_${what}`);
+    // Une équipe battue n'est la faute ni de l'un ni de l'autre.
+    changeRelation(ctx, contact, what === 'reussite' ? R.helped : what === 'echec' ? (i.memo.equipeId === undefined ? R.ignored : 0) : what === 'refuse' ? R.refused : R.ignored);
+    // Sa fiche dit ce qui s'est passé, pas seulement « Tu as aidé ».
+    note(ctx, contact, [`evenement_${why}/${i.kind}`, `evenement_${what}/${i.kind}`].find((k) => hasLine(`note/${k}`)) ?? `evenement_${what}`, incidentParams(ctx, i));
     if (contact.ref.type === 'ami' && contact.hasNumber) befriend(ctx, contact.ref.friendId);
   }
   // Un mort n'écrit pas, et le proche d'une victime n'a rien à dire au joueur.
@@ -403,7 +421,7 @@ export function stepIncidents(ctx: SimContext): void {
     if (i.stage === 'annonce') { if (now >= i.until && phone.call?.incidentId !== i.id) conclude(ctx, i, 'ignore'); continue; }
     const scene = hasScene(i.kind) ? incidentResult(state, i) : 'en_cours', done = scene !== 'en_cours' ? scene : KINDS[i.kind].result?.(ctx, i) ?? null;
     if (done) conclude(ctx, i, done);
-    else if (now >= i.until + 1 && i.memo.dealId === undefined) conclude(ctx, i, i.kind === 'commercant_police' ? 'reussite' : 'echec');
+    else if (now >= i.until + 1 && i.memo.dealId === undefined && i.memo.equipeId === undefined) conclude(ctx, i, i.kind === 'commercant_police' ? 'reussite' : 'echec');
   }
   if (tick % 20 || !inPlay(state) || phone.call || phone.incidents.length || inDanger(state) || !isPhoneLive(state) || networkOf(state) === 0) return;
   if (phone.victims.some((v) => v.nextRingAt <= now) && startIncident(ctx, 'proche_victime')) return;

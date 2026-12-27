@@ -205,6 +205,8 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
   const scouting = state.homes.scoutingId === null && offers.some((o) => o.command?.type === 'scout_home' && o.command.homeId !== null && o.reason === null);
   let looked: string | null | undefined;
   const seenHome = () => (looked === undefined ? (looked = homeLookedAt(map, unit)) : looked);
+  // Un meuble qu'il peut fouiller passe devant la sortie par la fenêtre, même plus loin d'un pas : elle reste sous T.
+  const search = Math.max(-Infinity, ...offers.map((o) => (o.command?.type === 'search_furniture' && o.reason === null ? distance(unit.pos, o.pos) : -Infinity)));
   const found: (T & Ranked)[] = [];
   for (const o of offers) {
     const c = o.command ?? o.like ?? null;
@@ -221,7 +223,7 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
     if (theft && !fight && walksPast(state, unit, car!.gap)) continue;
     const { tier, gap: far } = place(state, map, unit, c, o.pos, fight);
     // Rentrer abandonne l'action en cours : ce qui la fait avancer passe devant. Sinon, rentrer reste premier.
-    const gap = home && tier === TIER.ici && advances(state, c) ? AHEAD + far / 10 : far;
+    const gap = home && tier === TIER.ici && advances(state, c) ? AHEAD + far / 10 : c?.type === 'enter_home' && state.homes.active?.enteredBy ? Math.max(far, search + STICKY) : far;
     // Il attend ses hommes devant chez lui, il se bat, ou il regarde une maison à observer : voler une voiture reste possible, jamais par erreur.
     // Contrat : tant qu'on le regarde, l'offre reste sous la touche et dit pourquoi elle attend. Trahir ne se fait jamais par erreur.
     const shown = o.reason === null || (c?.type === 'close_contract' && (o.reason === 'en_vue' || o.reason === 'equipe_trop_pres'));

@@ -113,8 +113,8 @@ export function piercing(u: Unit): boolean {
 }
 
 /** Pure : utilisée par la simulation, par `ai` et par l'interface au survol. */
-export function estimateHit(state: GameState, map: MapDef, shooter: Unit, target: Unit): HitEstimate {
-  const { chance, distance: d, cover, flanked, inRange, lineOfSight: los } =
+export function estimateHit(state: GameState, map: MapDef, shooter: Unit, target: Unit): HitEstimate & Pick<HitDetail, 'guard'> {
+  const { chance, distance: d, cover, flanked, inRange, lineOfSight: los, guard } =
     computeHit(state, map, shooter, target, false, newDetail());
-  return { chance, distance: d, cover, flanked, inRange, lineOfSight: los };
+  return { chance, distance: d, cover, flanked, inRange, lineOfSight: los, guard };
 }

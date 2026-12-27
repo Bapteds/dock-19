@@ -174,7 +174,7 @@ function othersAnswer(state: GameState, contact: Contact): NoAnswerReason | null
   if (contact.gone) return 'mort';
   // Déjà en ville avec le joueur, ou en chemin : il décroche toujours.
   if (state.phone.trips.some((t) => t.contactId === contact.id)) return null;
-  if (contact.awayUntil > now) return contact.memo.blesse === contact.awayUntil ? 'blesse' : 'fache';
+  if (contact.awayUntil > now) return contact.memo.blesse === contact.awayUntil ? 'blesse' : contact.memo.dette === contact.awayUntil ? 'dette' : 'fache';
   if (contact.relation < PHONE.relation.angryUnder && ref.type !== 'client' && Number(contact.memo.calme ?? 0) <= now) return 'fache';
   // Un receleur achète à toute heure, comme à son comptoir.
   if (ref.type === 'service') { const service = serviceOf(contact); return service && service.kind !== 'receleur' && !isServiceOpen(state, service) ? 'dort' : null; }

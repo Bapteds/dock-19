@@ -146,7 +146,7 @@ function trace(state: GameState, map: MapDef, to: Vec2): void {
 
 /** Ce qui était arrêté en ville quand ce trajet a été vérifié : on ne regarde de nouveau que si ça change. */
 const seenGrid = new WeakMap<Route, string>();
-const gridStamp = (state: GameState): string => `${state.traffic.gridVersion}/${state.mission?.props.length ?? 0}`;
+const gridStamp = (state: GameState): string => `${state.traffic.gridVersion}/${state.garage.length}/${state.mission?.props.length ?? 0}`;
 function cutNow(state: GameState, map: MapDef, route: Route): boolean {
   const stamp = gridStamp(state);
   if (seenGrid.get(route) === stamp) return false;

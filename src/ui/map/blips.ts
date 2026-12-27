@@ -213,7 +213,7 @@ export function blips(s: GameState): Blip[] {
   for (const v of s.traffic.vehicles) {
     if (v.mode === 'epave') continue;
     if (v.role === 'fourgon_blinde') {
-      const seen = near(squad, v.pos, NOTICE);
+      const seen = !s.homes.active?.enteredBy && near(squad, v.pos, NOTICE);
       if (seen) knownVan.set(v.id, { pos: { ...v.pos }, heading: v.heading });
       const last = knownVan.get(v.id);
       if (last) add(null, { ...last, key: `v${v.id}`, shape: 'auto', color: C.texte, size: 1.2, hollow: !seen, level: 0, mini: true, rank: 7, label: 'Fourgon blindé' });

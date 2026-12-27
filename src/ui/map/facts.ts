@@ -8,7 +8,7 @@ import { personOf } from '../../core/npc';
 import { V4_OPEN } from '../../core/query';
 import { distance, manById, rectCenter, rectDistance } from '../../core/query';
 import type { CivicId, EntityId, GameState, RemoteTarget, Vec2, WayDef } from '../../core/types';
-import { homeFacts } from '../../core/world';
+import { homeFacts, streetDifficulty } from '../../core/world';
 import { BUSINESS, CONTRACTS, DISTRICTS, GANGS, SHOPS, STREETS } from '../../data';
 import type { IconId } from '../icons';
 import { businessIn, siteName } from '../places';
@@ -131,7 +131,7 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
       const street = s.streets[id], mine = street.owner === 'joueur', warned = street.attack?.warned, foes = watchedFoes(s, id);
       return {
         title: w.name, owner: mine ? 'À toi' : `Tenue par ${GANGS[street.gang].name.replace(/^L/, 'l')}`,
-        lines: [mine ? warned ? `Attaquée dans ${clock(street.attack!.at - s.time.now)}` : 'Calme' : `Difficulté ${STREETS[id].difficulty}`, ...(foes ? [`En face : ${foesText(foes)}`] : []), ...(s.city.clash?.streetId === id ? ['Guerre de gangs en ce moment'] : [])],
+        lines: [mine ? warned ? `Attaquée dans ${clock(street.attack!.at - s.time.now)}` : 'Calme' : `Difficulté ${streetDifficulty(s, id)}`, ...(foes ? [`En face : ${foesText(foes)}`] : []), ...(s.city.clash?.streetId === id ? ['Guerre de gangs en ce moment'] : [])],
         actions: mine ? ['Défendre, surveiller'] : s.unlocks.includes(id) ? ['Prendre la rue', 'Surveiller'] : [], team: { type: 'rue', streetId: id },
       };
     }

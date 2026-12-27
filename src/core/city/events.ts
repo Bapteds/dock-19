@@ -246,9 +246,9 @@ const RULES: Record<StreetEventId, Rule> = {
     },
     outcome(ctx, mission, event) {
       if (event.memo.camp !== undefined) {
-        const [police, gang] = camps(ctx, event);
-        // La police a perdu : la descente a échoué. `perdue` : lu par l'interface.
-        if (police.beaten && gang.standing) { event.memo.perdue = true; return false; }
+        const [police] = camps(ctx, event);
+        // La police a perdu, même si le gang est tombé avec elle : la descente a échoué. `perdue` : lu par l'interface.
+        if (police.beaten) { event.memo.perdue = true; return false; }
         return brawl(ctx, mission, event);
       }
       if (!campState(ctx.state, event.unitIds, event.memo, 'tombe_2').standing) return false;

@@ -1,6 +1,7 @@
 /** On rencontre quelqu'un avant d'avoir son numéro : amis devant chez eux, métiers sur leur lieu de travail, habitants dans la rue. */
 import { PHONE, PHONE_TEXTS } from '../../data';
 import { givesNumber, personOf, personOfUnit } from '../npc';
+import { hasNews } from '../npc/phone';
 import { distance, isActive, unitById } from '../query';
 import { TRADE_IDS, type ContactRef, type GameState, type Interaction, type RejectReason, type SimContext, type TradeId, type Vec2 } from '../types';
 import { getMap } from '../world';
@@ -45,7 +46,8 @@ function around(state: GameState): { ref: ContactRef; pos: Vec2; name: string }[
   ].sort((a, b) => distance(a.pos, at) - distance(b.pos, at));
   for (const { personId, pos } of near) {
     const ref: ContactRef = { type: 'habitant', personId };
-    if (!isNew(ref) || !givesNumber(state, personId)) continue;
+    // Un numéro qui n'apprendrait rien ne se demande pas : la touche E sert à autre chose.
+    if (!isNew(ref) || !givesNumber(state, personId) || !hasNews(state, personId)) continue;
     out.push({ ref, pos, name: personOf(state, personId)?.name ?? '' });
     break;
   }

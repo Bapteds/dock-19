@@ -17,6 +17,7 @@ import { hearers, sawIt, showsFace, watchers } from './sight';
 import { addTraceAt } from './traces';
 
 const K = CRIME.cases;
+const CLERK = 'Le gérant';
 /** Actions de la ville qui sont un braquage. Un racket ou une prise de rue n'en est pas un. */
 const ROBBERIES: ReadonlySet<string> = new Set(['braquage', 'bijouterie', 'fourgon', 'entrepot']);
 
@@ -65,6 +66,11 @@ export function archive(ctx: SimContext, file: CaseFile, outcome: CaseSummary['o
   ctx.emit({ type: 'case_closed', summary });
 }
 
+/** Quelqu'un a vu, on ne sait pas qui : le premier habitant qui appellera est ce témoin-là (`discover.witnessed`). */
+function seen(ctx: SimContext, file: CaseFile): void {
+  if (file.byPlayer && !file.clues.some((c) => c.kind === 'temoin' && c.ref === null)) file.memo.anonyme = true;
+  witnessed(ctx, file, null, null, file.byPlayer);
+}
 export function open(ctx: SimContext, r: CrimeReport, war = false): CaseFile {
   const { state, map } = ctx, { crime, time } = state, { now } = time;
   const old = sameCrime(state, r);
@@ -82,7 +88,7 @@ export function open(ctx: SimContext, r: CrimeReport, war = false): CaseFile {
     if (r.byPlayer && showsFace(state, r.manIds)) old.memo.visage = true;
     old.memo.dernier = now;
     old.memo.morts = num(old.memo, 'morts') + (r.kind === 'meurtre' ? 1 : 0);
-    if (r.seen) witnessed(ctx, old, null, null, r.byPlayer);
+    if (r.seen) seen(ctx, old);
     return old;
   }
   makeRoom(ctx);
@@ -106,7 +112,7 @@ export function open(ctx: SimContext, r: CrimeReport, war = false): CaseFile {
   if (r.kind === 'cambriolage') planBurglary(ctx, file);
   else if (r.buildingId !== null && r.kind === 'meurtre') planHome(ctx, file);
   else planStreet(ctx, file);
-  if (r.seen) witnessed(ctx, file, null, null, r.byPlayer);
+  if (r.seen) seen(ctx, file);
   return file;
 }
 
@@ -207,14 +213,14 @@ function read(ctx: SimContext, e: GameEvent): void {
       const file = open(ctx, report('vol_voiture', e.pos, null, null, true, manOf(state, e.unitId)));
       // Volée, sa plaque ne mène à personne : il faut le prendre au volant.
       putClue(ctx, file, { kind: 'voiture', ref: plateOf(car.id), label: `${VEHICLES[car.model].name} volée, plaque ${plateOf(car.id)}.`, known: true });
-      witnessed(ctx, file, null, null, true);
+      seen(ctx, file);
       return;
     }
     case 'action_started': {
       if (!ROBBERIES.has(e.kind)) return;
       const at = state.mission?.units.find((u) => u.manId === PLAYER_ID)?.pos ?? rectCenter(map.streets[e.streetId].captureZone);
       const file = open(ctx, report('braquage', at, null, null, true, playerSide(state)));
-      witnessed(ctx, file, null, 'Le gérant', true);
+      witnessed(ctx, file, null, CLERK, true);
       return;
     }
     case 'vehicle_hit':
@@ -346,7 +352,9 @@ function hearShots(ctx: SimContext, events: readonly GameEvent[]): void {
 function told(ctx: SimContext, pos: Vec2, who: string | null, u: Unit | null, saw: boolean): void {
   // Il a fui avant d'appeler : il parle de l'endroit d'où venaient les tirs, pas de là où il est.
   const { state } = ctx, near = caseNear(ctx, saw ? pos : heardPlace(state, pos));
-  if (near) witnessed(ctx, near, who, person(state, who)?.name ?? (u && who ? u.name : null), saw);
+  // L'épicier qu'on braque est déjà compté sous le nom du gérant.
+  if (near && u?.enemy === 'epicier' && near.clues.some((c) => c.ref === CLERK)) witnessed(ctx, near, null, CLERK, saw);
+  else if (near) witnessed(ctx, near, who, person(state, who)?.name ?? (u && who ? u.name : null), saw);
   else if (!saw) heardAt(ctx, pos, who);
 }
 /** Chez lui, un habitant a vu son visage : il le dira quand la police viendra. Notes de `npc`, lues avant qu'il ne les efface. */

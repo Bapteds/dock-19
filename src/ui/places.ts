@@ -226,6 +226,8 @@ export const siteName = (id: SiteId): string => (id === 'bijouterie' ? ACTIONS.b
 export const EVENT_ICONS: Record<StreetEventId, IconId> = {
   reglement: 'tirer', recrue: 'hommes', voiture_luxe: 'monter', vendeur: 'pistolet', indic: 'coffre', agression: 'alerte', descente: 'gyrophare',
 };
+/** Secondes de route de la police, une fois l'alarme de la bijouterie finie. */
+export const alarmDrive = (): number => POLICE.levels.find((l) => l.level === ACTIONS.bijouterie.policeLevel)?.arrivalDelay ?? 0;
 /** Le temps qui presse pendant l'action en cours. */
 export function countdown(m: MissionState): { left: number; text: string } | null {
   if (m.kind === 'livraison') {
@@ -239,8 +241,7 @@ export function countdown(m: MissionState): { left: number; text: string } | nul
   const known = (store.api.getState()?.police.level ?? 0) >= policeLevel || typeof m.memo.police_a === 'number';
   if (m.kind === 'bijouterie' && typeof alarm === 'number' && !known) {
     // La patrouille ne part qu'à la fin de l'alarme.
-    const drive = POLICE.levels.find((l) => l.level === policeLevel)?.arrivalDelay ?? 0;
-    return { left: Math.max(0, alarm - m.elapsed) + drive, text: 'avant la police' };
+    return { left: Math.max(0, alarm - m.elapsed) + alarmDrive(), text: 'avant la police' };
   }
   return null;
 }

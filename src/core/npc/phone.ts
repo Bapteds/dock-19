@@ -9,12 +9,13 @@ import DATA from '../../data/people.json';
 import { stainMult } from '../crime';
 import { phoneGlow } from '../phone/read';
 import { V4_OPEN, clamp, isActive } from '../query';
-import { PLAYER_ID, type ContactMood, type FactKind, type GameState, type NoAnswerReason, type PersonState, type TemperId, type Unit, type Walker } from '../types';
+import { PLAYER_ID, type Contact, type ContactMood, type FactKind, type GameState, type NoAnswerReason, type PersonState, type TemperId, type Unit, type Walker } from '../types';
 import { getMap } from '../world';
 import { legAt, staysIn } from './people/day';
 import { moodOf } from './people/facts';
 import { isGone, personAt, rosterOf, seatOf, split, type Seat } from './people/roster';
 import { personOfUnit } from './people/scene';
+import { rumorLines } from './phone-talk';
 import { rngOf } from './residents';
 import { isThreatening, lightAt } from './senses';
 import { grudgeOf } from './witness';
@@ -147,6 +148,13 @@ export function personMood(state: GameState, personId: string): ContactMood {
   return relation > gladOver || fresh.some((m) => m.aboutPlayer && PEOPLE.memory.opinion[m.kind] > 0) ? 'content' : 'neutre';
 }
 
+/** Il se souvient de quelque chose que le joueur ne lit pas encore dans Actus : avoir son numéro sert à l'apprendre. Pure. */
+export function hasNews(state: GameState, personId: string): boolean {
+  const seat = V4_OPEN ? seatOf(state, personId) : null, { phone } = state;
+  if (!seat || !state.people.rumors.length || !state.people.list[seat.key]?.memories.length) return false;
+  const known = new Set(rumorLines(state).map((r) => r.key)), friend = { ref: { type: 'habitant', personId }, metAt: 0, hasNumber: true, gone: null } as unknown as Contact;
+  return rumorLines({ ...state, phone: { ...phone, contacts: [...phone.contacts, friend] } }).some((r) => !known.has(r.key));
+}
 /**
  * Il accepte de donner son numéro. Face à face seulement : il est là, réveillé, tranquille, et le personnage ne fait pas peur (ni
  * cagoule, ni arme levée, ni tache, ni police à ses trousses). Un inconnu juge d'après ce que dit son quartier. Pure.

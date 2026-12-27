@@ -1,11 +1,12 @@
 /** Interface de mission. */
 import { useEffect, useRef } from 'preact/hooks';
 import { cellCenter, frontOf, inRect, isActive, unitById, vehicleById } from '../core/query';
-import { PLAYER_ID, type GameState, type HitEstimate, type MissionState, type Unit } from '../core/types';
+import { PLAYER_ID, type GameState, type MissionState, type Unit } from '../core/types';
 import { estimateHit } from '../core/combat';
+import { piercing } from '../core/combat/hit';
 import { checkCommand } from '../core/sim';
 import { coverAt, objectiveText } from '../core/world';
-import { COMBAT, ENEMIES, GEAR, MEN, POLICE, VEHICLES, WEAPONS } from '../data';
+import { BONUSES, COMBAT, ENEMIES, GEAR, MEN, POLICE, VEHICLES, WEAPONS } from '../data';
 import { aboard, carAt, isOurs, riding, whyNotBoard } from './cars';
 import { Bag, Dashboard, HudButtons, OnSite, Stroll, risk } from './city';
 import { Icon } from './icons';
@@ -92,7 +93,7 @@ function UnitCard({ id, index }: { id: number; index: number }) {
     if (!u) return null;
     const long = u.actionTotal > 0 && u.actionLeft > 0 ? Math.round((1 - u.actionLeft / u.actionTotal) * 12) : -1;
     return [Math.ceil(u.hp), Math.round(u.stress / 2), u.weapon.ammo, u.weapon.reserve, u.life, Math.ceil(u.downTimeLeft ?? -1), u.stabilized,
-      u.bleeding > 0, u.wounds.jambe, u.wounds.bras, u.wounds.torse, u.accessoryUses, doing(u), long, u.carriedBy, selKey().split(',').includes(String(id))].join('|');
+      u.bleeding > 0, u.wounds.jambe, u.wounds.bras, u.wounds.torse, u.accessoryUses, doing(u), long, u.carriedBy, u.vehicleId, selKey().split(',').includes(String(id))].join('|');
   });
   const u = m.units.find((x) => x.id === id);
   if (!u) return null;
@@ -123,7 +124,7 @@ function UnitCard({ id, index }: { id: number; index: number }) {
         {u.life === 'a_terre' && (
           <span class="decompte">
             {u.stabilized || u.downTimeLeft === null ? <>Stabilisé <small>à porter ou soigner</small></>
-              : <><b class="chiffre">{clock(u.downTimeLeft)}</b> <small>{u.carriedBy ? 'porté' : 'à terre'}</small></>}
+              : <><b class="chiffre">{clock(u.downTimeLeft)}</b> <small>{u.carriedBy ? 'porté' : u.vehicleId !== null ? 'arrêté en voiture' : 'à terre'}</small></>}
           </span>
         )}
         {gone && <span class="decompte"><small>{u.life === 'mort' ? 'Mort' : home ? 'Rentré' : 'Sorti de la zone'}</small></span>}
@@ -313,7 +314,7 @@ const CONTAINERS = { caisse_enregistreuse: 'Caisse enregistreuse', coffre_fort: 
 const asOrdered = (u: Unit): Unit =>
   (u.manId === PLAYER_ID && u.order === null ? { ...u, order: { type: 'attendre' }, action: 'repos', memo: { ...u.memo, moving: false } } : u);
 /** Tout ce qui fait monter ou baisser la chance, avec les nombres du combat. */
-function reasons(shooter: Unit, target: Unit, e: HitEstimate): { text: string; good: boolean }[] {
+function reasons(shooter: Unit, target: Unit, e: ReturnType<typeof estimateHit>): { text: string; good: boolean }[] {
   const w = WEAPONS[shooter.weapon.id];
   const out: { text: string; good: boolean }[] = [];
   const add = (good: boolean, text: string) => out.push({ text, good });
@@ -325,17 +326,44 @@ function reasons(shooter: Unit, target: Unit, e: HitEstimate): { text: string; g
   if (!e.lineOfSight) add(false, 'Pas de ligne de tir');
   if (!e.inRange) add(false, `Hors de portée : ${Math.round(e.distance)} m, maximum ${Math.round(w.rangeMax * (1 + shooter.stats.mods.portee))} m`);
   if (!e.chance) return out;
+  add(true, `${MEN.skills.tir.name} ${Math.round(shooter.stats.skills.tir)} : +${pct(COMBAT.hit.perSkill * shooter.stats.skills.tir)}`);
+  // Ce qui arrête la balle, une seule chose à la fois : la voiture, le bouclier ou l'abri. L'effet Perforant en retire une part.
+  const car = vehicleById(store.api.getState()!, target.vehicleId);
+  const stops = (part: number): string => pct(part * (piercing(shooter) ? 1 - BONUSES.uniques.perforant.value : 1));
   if (e.flanked) add(true, `Contourné +${pct(COMBAT.hit.flankedBonus)} : sa couverture ne compte plus`);
-  else if (e.cover !== 'aucune') add(false, `${COVER_NAMES[e.cover]} −${pct(COMBAT.cover[e.cover])}`);
-  else add(true, 'À découvert');
+  if (car) add(false, `Dans une voiture −${stops(VEHICLES[car.model].protection)}`);
+  else if (e.guard === 'bouclier') add(false, `Bouclier de face −${stops(COMBAT.shield.stop)} : passe sur le côté`);
+  else if (e.cover !== 'aucune') add(false, `${COVER_NAMES[e.cover]} −${stops(COMBAT.cover[e.cover])}`);
+  else if (!e.flanked) add(true, 'À découvert');
   const best = w.rangeBest * (1 + shooter.stats.mods.portee);
   if (e.inRange && e.distance > best) add(false, `Loin : ${Math.round(e.distance)} m, idéal ${Math.round(best)} m`);
   else if (e.inRange) add(true, `Bonne distance : ${Math.round(e.distance)} m`);
   if (shooter.stress > 25) add(false, `Stress du tireur ${Math.round(shooter.stress)}`);
   if (shooter.wounds.bras > 0) add(false, 'Bras blessé');
+  if (shooter.vehicleId !== null) add(false, 'Tir depuis une voiture');
   if (shooter.action === 'marche' || shooter.action === 'course') add(false, 'Tireur en mouvement');
   if (target.crouched) add(false, 'Cible accroupie');
   return out;
+}
+
+const isFoe = (u: Unit): boolean => u.faction === 'gang' || u.faction === 'police';
+/** La chance du meilleur tireur et ce qui la fait, puis celle des autres. */
+function Odds({ units, target }: { units: Unit[]; target: Unit }) {
+  const { map } = store.api, state = store.api.getState()!;
+  const shots = units.map(asOrdered).map((s) => ({ s, e: estimateHit(state, map, s, target) })).sort((a, b) => b.e.chance - a.e.chance);
+  const best = shots[0];
+  if (!best) return null;
+  return (
+    <>
+      <p class="chance">{best.e.chance > 0 ? <><b class="chiffre">{pct(best.e.chance)}</b> de toucher</> : <strong>Tir impossible</strong>}{shots.length > 1 && <small> {best.s.name.split(' ')[0]}</small>}</p>
+      <ul class="raisons">{reasons(best.s, target, best.e).map((r) => <li key={r.text} class={r.good ? 'mieux' : 'moins'}>{r.text}</li>)}</ul>
+      {shots.length > 1 && (
+        <ul class="autres">{shots.slice(1).map(({ s, e }) => (
+          <li key={s.id}><span>{s.name.split(' ')[0]}</span>{e.chance > 0 ? <b class="chiffre">{pct(e.chance)}</b> : <small>{e.inRange ? 'ne le voit pas' : 'trop loin'}</small>}</li>
+        ))}</ul>
+      )}
+    </>
+  );
 }
 
 function Tooltip() {
@@ -360,7 +388,7 @@ function Tooltip() {
     const u = unitById(s, view.hoveredUnitId);
     const shot = u && u.faction !== 'equipe' ? selected().map((y) => `${Math.round(y.pos.x * 2)},${Math.round(y.pos.z * 2)},${Math.round(y.stress / 5)}`).join() : '';
     return [view.hoveredUnitId, cell?.cx, cell?.cz, view.pendingOrder, pointer.pick.containerId, pointer.pick.vehicle, pointer.inside, selKey(), view.selectionBox !== null,
-      u && [Math.ceil(u.hp), Math.round(u.pos.x * 2), Math.round(u.pos.z * 2), u.visible, u.crouched, u.life, u.action].join(), shot].join('|');
+      u && [Math.ceil(u.hp), Math.round(u.pos.x * 2), Math.round(u.pos.z * 2), u.visible, u.crouched, u.life, u.action, u.accessory, Math.round(u.heading * 6)].join(), shot].join('|');
   });
   return <div ref={ref} class="infobulle">{content()}</div>;
 
@@ -380,25 +408,12 @@ function Tooltip() {
       : intent && intent !== 'aller' ? <p class="geste"><kbd>Clic droit</kbd> {INTENTS[intent]}</p> : null;
 
     if (u && u.visible) {
-      const hostile = u.faction === 'gang' || u.faction === 'police';
-      const shots = hostile && isActive(u)
-        ? units.map(asOrdered).map((s) => ({ s, e: estimateHit(state, map, s, u) })).sort((a, b) => b.e.chance - a.e.chance) : [];
-      const best = shots[0];
+      const hostile = isFoe(u);
       return (
         <div class={`cible ${u.faction}`}>
           <p class="cible-nom"><b>{u.name}</b><span class="chiffre">{u.life === 'actif' ? `${Math.ceil(u.hp)}/${Math.round(u.stats.maxHp)}` : 'à terre'}</span></p>
           {hostile && u.enemy && <p class="doux">{ENEMIES[u.enemy].name === u.name ? '' : `${ENEMIES[u.enemy].name}, `}{WEAPONS[u.weapon.id].name.toLowerCase()}</p>}
-          {best && (
-            <>
-              <p class="chance">{best.e.chance > 0 ? <><b class="chiffre">{pct(best.e.chance)}</b> de toucher</> : <strong>Tir impossible</strong>}{shots.length > 1 && <small> {best.s.name.split(' ')[0]}</small>}</p>
-              <ul class="raisons">{reasons(best.s, u, best.e).map((r) => <li key={r.text} class={r.good ? 'mieux' : 'moins'}>{r.text}</li>)}</ul>
-              {shots.length > 1 && (
-                <ul class="autres">{shots.slice(1).map(({ s, e }) => (
-                  <li key={s.id}><span>{s.name.split(' ')[0]}</span>{e.chance > 0 ? <b class="chiffre">{pct(e.chance)}</b> : <small>{e.inRange ? 'ne le voit pas' : 'trop loin'}</small>}</li>
-                ))}</ul>
-              )}
-            </>
-          )}
+          {hostile && isActive(u) && <Odds units={units} target={u} />}
           {action}
         </div>
       );
@@ -407,7 +422,9 @@ function Tooltip() {
       return <div class="cible"><p class="cible-nom"><b>{CONTAINERS[box.kind]}</b><span class="chiffre">{dec(box.openTime * (1 - box.progress))} s</span></p>{action}</div>;
     }
     const car = carAt(pick);
-    if (car && (!pending || pending === 'monter') && (!riding(units) || (car.vehicle && (isOurs(m, car.vehicle) || car.vehicle.role === 'fourgon_blinde')))) {
+    // Un homme à bord ne se survole pas : c'est sa voiture qui dit la chance de le toucher.
+    const inside = car?.vehicle ? m.units.find((x) => x.vehicleId === car.vehicle!.id && x.visible && isActive(x) && isFoe(x)) : undefined;
+    if (car && (!pending || pending === 'monter') && (!riding(units) || inside || (car.vehicle && (isOurs(m, car.vehicle) || car.vehicle.role === 'fourgon_blinde')))) {
       const v = car.vehicle;
       const why = whyNotBoard(m, car);
       const data = VEHICLES[car.model];
@@ -417,6 +434,7 @@ function Tooltip() {
           <p class="cible-nom"><b>{ours ? `${data.name}, à toi` : data.name}</b><span class="chiffre">{v ? `${Math.ceil(v.hp)}/${data.hp}` : `${data.seats} places`}</span></p>
           {v && <p class="doux">{aboard(m, v).length ? `À bord : ${aboard(m, v).map((x) => x.name.split(' ')[0]).join(', ')}` : `${data.seats} places`}{ours && v.wanted && !v.disguised && '. Reconnue par la police'}</p>}
           {!v && <p class="doux">Fermée à clé : {dec(data.lockTime)} s pour la serrure</p>}
+          {inside && <Odds units={units} target={inside} />}
           {v?.role === 'fourgon_blinde' ? <p class="doux">Barre-lui la route, à deux ou en voiture, puis fouille l'arrière</p> : why && !riding(units) ? <p class="moins">{why}</p> : action}
         </div>
       );

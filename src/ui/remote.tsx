@@ -7,9 +7,9 @@ import { isManAvailable } from '../core/economy';
 import { forecast } from '../core/combat';
 import { ruinRiskOf, teamTargets, watchedFoes } from '../core/combat/remote';
 import { distance, inRect, rectCenter } from '../core/query';
-import { homeFacts } from '../core/world';
+import { homeFacts, streetDifficulty } from '../core/world';
 import { REMOTE_KINDS, type EntityId, type GameState, type RejectReason, type RemoteKind, type RemoteMission, type RemotePlan, type RemoteTarget, type Vec2 } from '../core/types';
-import { REMOTE, STREETS } from '../data';
+import { REMOTE } from '../data';
 import { moveTo } from './cars';
 import { hero } from './direct';
 import { manLine, openStroll } from './hideout';
@@ -129,7 +129,7 @@ function targets(s: GameState, kind: RemoteKind, first: RemoteTarget | null = dr
     .sort((a, b) => Number(first !== null && key(b.target) === key(first)) - Number(first !== null && key(a.target) === key(first)) || Number(a.reason !== null) - Number(b.reason !== null) || known(b.target) - known(a.target)).filter((x) => x.target.type !== 'maison' || ++homes <= MOST);
 }
 function targetNote(s: GameState, t: RemoteTarget): string {
-  if (t.type === 'rue') { const foes = watchedFoes(s, t.streetId); return foes ? `En face : ${foesText(foes)}` : `Difficulté ${STREETS[t.streetId].difficulty}`; }
+  if (t.type === 'rue') { const foes = watchedFoes(s, t.streetId); return foes ? `En face : ${foesText(foes)}` : `Difficulté ${streetDifficulty(s, t.streetId)}`; }
   if (t.type === 'commerce') return s.shops[t.shopId].status === 'protege' ? 'Il paie déjà' : 'Ne paie pas encore';
   const f = homeFacts(s, t.homeId);
   return !f || f.scouted <= 0 ? 'Jamais observée' : f.loot ? `${money(f.loot.value[0])} à ${money(f.loot.value[1])}${f.alarm ? ', alarme' : ''}` : f.alarm ? 'Il y a une alarme' : 'Observée en partie';
@@ -163,7 +163,6 @@ function Plan({ s }: { s: GameState }) {
       </ul>
       {draft.kind === 'cambrioler' && <p class="pied-note">Observe une maison en ville, ou fais-la surveiller : elle passe en tête, avec ce qu'elle cache.</p>}
       {draft.kind === 'surveiller' && <p class="pied-note">Une rue : combien ils sont, pendant un jour. Une maison : ses habitants, son alarme et ce qu'elle cache.</p>}
-      {draft.kind === 'escorter' && <p class="pied-note">Seulement vers une rue à toi.</p>}
       {draft.kind === 'racketter' && <p class="pied-note">{draft.stance === 'prudent' ? 'Ils prennent le plus possible sans le ruiner : il continue de payer.' : ruin === null ? 'Ils peuvent le ruiner : choisis un commerce pour voir le risque.' : `S'ils réussissent, ${pct(ruin)} de risque de faillite. Ruiné, il ne paie plus.`}</p>}
       <div class="hommes-choix" role="group" aria-label="Hommes">
         {s.men.map((m) => {

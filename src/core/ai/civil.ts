@@ -1,5 +1,6 @@
 /** Passants et épicier : flânent, paniquent, fuient, et préviennent la police s'ils ont vu l'équipe agir. */
-import { AI } from '../../data';
+import { AI, NPC } from '../../data';
+import { isAimedAt } from '../npc/react';
 import { angleDelta, distance, headingTo, inRect } from '../query';
 import type { StreetId, Unit, Vec2 } from '../types';
 import {
@@ -48,6 +49,7 @@ export function stepCivilians(b: Brain): void {
       panic(b, u, source);
     }
   }
+  if (inTown(b) && b.ctx.state.time.tick % LOOK_TICKS === 0) for (const u of civilians) fearGun(b, u);
   const { mission } = b;
   const { heist } = b.ctx.map;
   if (mission.kind === 'braquage' && b.ctx.state.time.tick % LOOK_TICKS === 0) {
@@ -79,6 +81,17 @@ function testify(b: Brain, u: AiUnit, culprit: Unit): void {
   if (u.ai.reportIn !== null) return;
   u.ai.reportIn = b.ctx.rng.range(AI.civilian.reportDelay[0], AI.civilian.reportDelay[1]);
   u.ai.lastSeen = { unitId: culprit.id, pos: { ...culprit.pos }, at: b.now };
+}
+
+/** En ville, une arme de l'équipe pointée sur un commerçant ou un passant suffit. Les personnages d'un événement ont déjà leur rôle. */
+function fearGun(b: Brain, u: AiUnit): void {
+  if (u.enemy !== 'commercant' && u.enemy !== 'passant' && !isClerk(u)) return;
+  const { state } = b.ctx, by = b.active.find((o) => o.faction === 'equipe' && o.vehicleId === null && distance(o.pos, u.pos) <= NPC.surprise.aimRange
+    && isAimedAt(state, o, u) && sees(b, u, o.pos));
+  if (!by || state.city.events.some((e) => e.unitIds.includes(u.id))) return;
+  // Tant qu'on le vise, il reste baissé.
+  if (u.ai.mode === 'panique' && u.enemy !== 'passant') u.ai.memo.fuitA = b.now + AI.police.loseTrackAfter;
+  panic(b, u, by.pos);
 }
 
 function panic(b: Brain, u: AiUnit, source: Vec2): void {
@@ -128,8 +141,8 @@ export function thinkCivil(b: Brain, u: AiUnit): void {
   const { memo } = u.ai;
   if (isClerk(u) || isVictim(u)) {
     if (u.order?.type !== 'attendre') hold(b, u);
-    // Le danger passé, la victime se relève.
-    if (isVictim(u) && u.ai.mode === 'panique' && b.now >= num(u, 'fuitA')) u.ai.mode = 'calme';
+    // Le danger passé, la victime se relève. L'épicier aussi, hors d'un braquage.
+    if ((isVictim(u) || b.mission.kind === 'sortie') && u.ai.mode === 'panique' && b.now >= num(u, 'fuitA')) u.ai.mode = 'calme';
     return;
   }
   if (u.ai.mode === 'panique') {

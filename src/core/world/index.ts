@@ -24,8 +24,8 @@ export { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight, st
 export { addHeat, patrolOut, seenByPolice } from './police';
 export { EVENT_GRACE, removeProps } from './population';
 export { isSiteGuard } from './sites';
-/** Combien d'hommes une rue oppose vraiment, pour l'interface. */
-export { streetFoes, type Foes } from './reserve';
+/** Combien d'hommes une rue oppose vraiment, et ce qu'elle vaut, pour l'interface. */
+export { backupCount, crowdMen, streetDifficulty, streetFoes, type Foes } from './reserve';
 export { isGuest, roomFor, spawnEnemy } from './spawn';
 export { endOuting, objectiveText } from './missions';
 /** Ville ouverte. `placesOf` : lieux où agir, pour l'interface. `checkOnSite` : un business se gère-t-il d'ici ? Pour `sim`. */

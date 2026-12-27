@@ -4,7 +4,7 @@
  * Un choix ou une réponse rapide peut porter la commande d'un autre système (`PhoneEffect` « commande »). `linkedCommand` la rend, et
  * `sim` la contrôle puis la joue comme si son écran l'avait envoyée : le téléphone ne donne aucun droit.
  *
- * Une photo de maison et une réponse à un événement en portent parfois une aussi.
+ * Une photo de maison en porte parfois une aussi. Une réponse à un événement joue la sienne elle-même (`incidents.ts`) : sa réplique dépend du résultat.
  */
 import { PHONE } from '../../data';
 import type { CallChoice, GameState, PhoneCommand, PhoneSettings, RejectReason, SimContext, SystemCommand } from '../types';
@@ -12,7 +12,6 @@ import { answerCall, applyChoice, hangUp, placeCall } from './calls';
 import { contactById } from './contacts';
 import { applySettle, checkRequest, checkSettle, makeDeal } from './deals';
 import { buyDevice, checkBuy, checkLine, checkOut, checkUnlock, checkUse, losePhone, setOut, setPower, unlockApp } from './device';
-import { incidentCommand } from './incidents';
 import { askNumber, checkAsk } from './meet';
 import { sendReply } from './messages';
 import { checkPhoto, checkSendPhoto, photoCommand, sendPhoto, takePhoto } from './photos';
@@ -37,7 +36,7 @@ export function choiceOf({ phone }: GameState, c: PhoneCommand): CallChoice | nu
 export function linkedCommand(state: GameState, c: PhoneCommand): SystemCommand | null {
   if (c.type === 'phone_photo') return photoCommand(state, c.subject);
   const effect = choiceOf(state, c)?.effect;
-  return effect?.type === 'commande' ? effect.command : effect?.type === 'evenement' ? incidentCommand(state, effect.incidentId, effect.answer) : null;
+  return effect?.type === 'commande' ? effect.command : null;
 }
 
 export function checkPhoneCommand(state: GameState, c: PhoneCommand): RejectReason | null {

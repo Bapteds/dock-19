@@ -2,7 +2,7 @@
  * Ceux qui ne sont pas du clan, au téléphone : ce qu'ils proposent, et ce qu'ils répondent. Même règle que pour un homme, chaque choix a
  * un effet réel. Les hommes : `calls.ts`.
  */
-import { NAV, PHONE, VEHICLES } from '../../data';
+import { ESTATE, NAV, PHONE, VEHICLES } from '../../data';
 import { checkContractCommand } from '../contracts';
 import { knownCases } from '../crime';
 import { carePrice, fencePrice, sellableGoods } from '../economy';
@@ -104,7 +104,7 @@ function serviceOffers(state: GameState, contact: Contact): ChoiceOffer[] {
       ];
     }
     case 'boutique': return [ask('catalogue')];
-    case 'concessionnaire': return state.estate.forSale.slice(0, 2).map((o, i) => {
+    case 'concessionnaire': return state.estate.forSale.map((o, i) => {
       const terms = { type: 'voiture', model: o.model, tint: o.tint, price: o.price, place: freePlace(state) } as const;
       return market(state, contact, `auto_${i}`, { terms, way: 'atelier' }, { voiture: VEHICLES[o.model].name }, 'auto');
     }).concat(ask('annonces'));
@@ -122,7 +122,7 @@ export function freePlace(state: GameState): string {
 function doctor(state: GameState, contact: Contact): ChoiceOffer[] {
   const care = [PLAYER_ID, ...state.men.map((m) => m.id)].map((manId) => ({ manId, nom: firstName(manById(state, manId)?.name ?? '') }))
     // Seulement ceux qu'il peut soigner, et lui-même : son refus dit pourquoi.
-    .filter(({ manId }) => manId === PLAYER_ID ? state.phase === 'mission' : checkRequest(state, contact.id, { terms: { type: 'soin', manId }, way: 'livraison' }) !== 'inutile').slice(0, 3);
+    .filter(({ manId }) => manId === PLAYER_ID ? state.phase === 'mission' : checkRequest(state, contact.id, { terms: { type: 'soin', manId }, way: 'livraison' }) !== 'inutile');
   const out = state.phase === 'mission';
   return [
     ...care.map(({ manId, nom }) => market(state, contact, `soin_${manId}`, { terms: { type: 'soin', manId }, way: 'livraison' }, { nom }, manId === PLAYER_ID ? 'soin_moi' : 'soin')),
@@ -131,16 +131,26 @@ function doctor(state: GameState, contact: Contact): ChoiceOffer[] {
     ask('medecin'), ask('blesses'),
   ];
 }
+const hotCar = (state: GameState) => state.garage.find((v) => v.origin === 'volee' && !v.disguised);
 function mechanic(state: GameState, contact: Contact): ChoiceOffer[] {
-  const way: DealWay = 'atelier', worst = [...state.garage].sort((a, b) => a.hp / VEHICLES[a.model].hp - b.hp / VEHICLES[b.model].hp)[0], hot = state.garage.find((v) => v.origin === 'volee' && !v.disguised);
+  const way: DealWay = 'atelier', worst = [...state.garage].sort((a, b) => a.hp / VEHICLES[a.model].hp - b.hp / VEHICLES[b.model].hp)[0], hot = hotCar(state);
   return [
     ...(worst && worst.hp < VEHICLES[worst.model].hp ? [market(state, contact, 'reparer', { terms: { type: 'reparer', vehicleId: worst.id }, way }, { voiture: VEHICLES[worst.model].name })] : []),
-    ...(hot ? [market(state, contact, 'maquiller', { terms: { type: 'maquiller', vehicleId: hot.id }, way }, { voiture: VEHICLES[hot.model].name }), market(state, contact, 'repeindre', { terms: { type: 'repeindre', vehicleId: hot.id, tint: hot.tint ? 0 : 2 }, way }, { voiture: VEHICLES[hot.model].name })] : []),
+    ...(hot ? [market(state, contact, 'maquiller', { terms: { type: 'maquiller', vehicleId: hot.id }, way }, { voiture: VEHICLES[hot.model].name }), // Il demande d'abord la couleur : `paintOffers`.
+      { ...market(state, contact, 'repeindre', { terms: { type: 'repeindre', vehicleId: hot.id, tint: (hot.tint + 1) % ESTATE.cars.tints }, way }, { voiture: VEHICLES[hot.model].name }), effect: { type: 'suite', key: 'couleur' } as const }] : []),
     ask('voitures'),
   ];
 }
+/** « Quelle couleur ? » Toutes sauf la sienne. Pure. */
+export function paintOffers(state: GameState, contact: Contact): ChoiceOffer[] {
+  const hot = hotCar(state);
+  return [
+    ...(hot ? Array.from({ length: ESTATE.cars.tints }, (_, tint) => market(state, contact, `teinte_${tint}`, { terms: { type: 'repeindre', vehicleId: hot.id, tint }, way: 'atelier' }, {}, `teinte/${tint}`)) : []),
+    offer('merci', { type: 'rien' }, null),
+  ];
+}
 function informer(state: GameState): ChoiceOffer[] {
-  const unknown = DISTRICT_IDS.filter((id) => !isFullyKnown(state, id)).slice(0, 2);
+  const unknown = DISTRICT_IDS.filter((id) => !isFullyKnown(state, id));
   return [...unknown.map((districtId, i) => { const what = { type: 'buy_intel', districtId } as const; return offer(`lieux_${i}`, { type: 'commande', command: what }, checkNavCommand(state, what), { quartier: DISTRICT_NAMES[districtId], somme: NAV.intelCost }, 'lieux'); }), ask('patrouilles'), ask('rues'), ask('rumeur')];
 }
 const DISTRICT_NAMES = { banlieue: 'la banlieue', port: 'le port', centre: 'le centre' } as const;

@@ -1,5 +1,5 @@
 /** Missions à distance : ce qu'on a le droit d'envoyer, et ce que ça donnera. Tout est pur, sans aucun tirage. */
-import { CLOCK, COMBAT, MEN, REMOTE, STREETS, WEAPONS } from '../../../data';
+import { CLOCK, COMBAT, MEN, REMOTE, WEAPONS } from '../../../data';
 import { isManAvailable, manStats } from '../../economy';
 import { clamp, distance, itemById, manById, rectCenter } from '../../query';
 import {
@@ -7,7 +7,7 @@ import {
   type EntityId, type Forecast, type GameState, type HeldWeaponId, type RejectReason, type RemoteKind, type RemotePlan,
   type RemoteTarget, type StreetId, type UnitStats, type Vec2,
 } from '../../types';
-import { getMap, remotePlace, streetFoes, type Foes } from '../../world';
+import { getMap, remotePlace, streetDifficulty, streetFoes, type Foes } from '../../world';
 import { isOwned } from '../../world/home/facts';
 import { ruinRisk, safeDues } from '../../world/racket';
 import { openBases } from '../../world/turf';
@@ -52,10 +52,8 @@ function checkTarget(state: GameState, { kind, target }: RemotePlan): RejectReas
       // Un assaut annoncé se défend toujours.
       if (attack?.warned) return null;
     }
-    // Une escorte passe par une rue du clan : ailleurs, le convoi n'arriverait pas.
-    if (kind === 'escorter' && owner !== 'joueur') return state.unlocks.includes(target.streetId) ? 'rue_non_tenue' : 'verrouille';
-    // Une rue encore fermée au joueur l'est aussi à ses équipes, même pour regarder.
-    if (kind === 'surveiller' && owner !== 'joueur' && !state.unlocks.includes(target.streetId)) return 'verrouille';
+    // Une rue encore fermée au joueur l'est aussi à ses équipes, même pour regarder ou escorter. Celles d'un gang restent ouvertes, à leur difficulté.
+    if (owner !== 'joueur' && !state.unlocks.includes(target.streetId)) return 'verrouille';
     return recent && kind !== 'surveiller' ? 'deja_fait' : null;
   }
   if (kind === 'surveiller' && target.type === 'maison') {
@@ -101,7 +99,7 @@ export function teamTargets(state: GameState, kind: RemoteKind): { target: Remot
   ];
   const shut = !state.unlocks.includes('missions_equipe');
   return all.map((target) => ({ target, reason: checkTarget(state, { kind, target, manIds: [], stance: 'prudent' }) }))
-    .filter((x) => x.reason === null || !OFF_LIST.has(x.reason) || (kind === 'escorter' && x.reason === 'rue_non_tenue'))
+    .filter((x) => x.reason === null || !OFF_LIST.has(x.reason))
     .map((x) => (shut ? { ...x, reason: 'verrouille' } : x));
 }
 
@@ -152,7 +150,7 @@ export function gradeOf(state: GameState, target: RemoteTarget, streetId: Street
     const level = REMOTE.levelPower[getMap().homes.find((h) => h.id === target.homeId)!.level];
     return { power: level * (1 + REMOTE.difficultyPower * (state.homes.list[target.homeId]?.protection ?? 0)), money: level };
   }
-  const grade = 1 + REMOTE.difficultyPower * (STREETS[streetId].difficulty - 1);
+  const grade = 1 + REMOTE.difficultyPower * (streetDifficulty(state, streetId) - 1);
   return { power: grade, money: grade };
 }
 

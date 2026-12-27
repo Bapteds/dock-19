@@ -177,7 +177,7 @@ Il faut aussi des matériaux et de l'influence.
 5. **Sortir** avant la police si l'alarme ou un appel est parti. Une fenêtre peut servir de fuite.
 6. **Revendre** chez un receleur : le Brocanteur, le Marin ou la Galeriste (à débloquer). Leurs prix et leurs goûts changent.
 
-Les logements ont quatre niveaux, de modeste à luxe. Une maison cambriolée se repose 3 jours de jeu, puis revient mieux protégée. Il y a 13 sortes d'objets, de la montre à l'œuvre rare.
+Les logements ont quatre niveaux, de modeste à luxe. Il n'y a plus rien à voler pendant 3 jours de jeu dans une maison cambriolée, et sa serrure est renforcée dès que le vol est connu. Il y a 13 sortes d'objets, de la montre à l'œuvre rare.
 
 ## 4.8 Les autres coups
 - **Épicerie de nuit :** ouverte de 9 h à 3 h, à refaire après 2 minutes.
@@ -237,7 +237,7 @@ Les logements ont quatre niveaux, de modeste à luxe. Une maison cambriolée se 
 - **Vengeance :** un proche d'une victime peut te dénoncer, te tendre une embuscade, payer un tueur ou s'allier à un rival. Un avertissement vient toujours avant. Tu peux payer, t'expliquer, protéger ou aider à partir. Deux au maximum en même temps.
 
 ## 4.15 Enquêtes, procès et prison
-- Chaque affaire a un **dossier** avec ses indices : témoin, caméra, arme, voiture, objet revendu, corps, trace, vêtement, téléphone.
+- Chaque affaire a un **dossier** avec ses indices : témoin, arme, voiture, objet revendu, corps, trace, vêtement, téléphone.
 - **Tu peux agir :** intimider ou payer un témoin, te débarrasser de l'arme, repeindre la voiture, accuser un rival, corrompre l'inspecteur. Chaque action peut se retourner contre toi.
 - **Dossier complet et à ton nom :** mandat, perquisition, puis arrestation.
 - **Procès en 3 choix**, avec 3 avocats possibles : relaxe, amende ou prison.
@@ -304,7 +304,7 @@ Le jeu suit 400 habitants, avec un nom, un logement, un métier, des proches et 
 
 | Caractère | Face à toi |
 |---|---|
-| Peureux | Se cache ou s'enfuit |
+| Peureux | Se cache ou s'enfuit. Face à une arme pointée, il obéit presque toujours |
 | Coopératif | Obéit presque toujours |
 | Courageux | Appelle la police, se bat parfois |
 | Bagarreur | Se bat |
@@ -318,7 +318,7 @@ Le jeu suit 400 habitants, avec un nom, un logement, un métier, des proches et 
 - **La nuit et sous l'averse**, les rues se vident.
 
 ## 5.2 La foule
-- Jusqu'à 120 personnes dans la rue, dont 30 détaillées.
+- Jusqu'à 120 passants dans la rue, dont 6 détaillés à la fois.
 - Devant une arme : regarder, filmer, lever les mains, fuir ou appeler. La panique se transmet, puis retombe.
 - **Réputation par quartier**, de -100 (terreur) à +100 (respect). Le respect donne moins de témoins et de meilleurs prix. La terreur facilite le racket, mais attire plus d'appels.
 
@@ -330,7 +330,7 @@ Le jeu suit 400 habitants, avec un nom, un logement, un métier, des proches et 
 | 2 | 45 | 2 voitures, fusils à pompe, barrages |
 | 3 | 75 | Unité d'intervention, boucliers, fumigènes |
 
-- **Personne ne t'a vu, la police ne sait pas que c'est toi.** Un crime non vu ne fait monter ni la recherche ni ton dossier.
+- **Personne ne t'a vu, la police ne sait pas que c'est toi.** Un crime non vu ne fait pas monter la recherche. L'enquête peut avancer, mais sans ton nom, donc sans mandat.
 - **Entendu mais pas vu :** elle vient vérifier. Elle t'arrête si tu te trahis : arme en main, vêtements tachés, ou encore dans la maison.
 - **Avec une cagoule :** la recherche monte, mais le dossier reste sans nom.
 - **Arme rangée aussitôt :** tu es arrêté, le plus souvent sans tir. **Arme gardée :** ils tirent vers 3 secondes.
@@ -346,7 +346,7 @@ Mesuré en début de partie avec des robots, qui réagissent mieux qu'un humain.
 
 ## 5.4 La police qui enquête
 - **3 caractères d'inspecteur :** acharné (rapide, incorruptible), corruptible, méthodique.
-- **Un témoin sur quatre** parle quand on l'interroge.
+- **Une chance sur quatre** qu'un témoin parle à la police sur place, quel que soit leur nombre. Un policier qui a vu parle toujours.
 - **Ce qui met ton nom au dossier :** un témoin de ton visage, une arrestation sur place, l'arme du crime sur toi, une voiture recherchée, un objet revendu, des vêtements tachés, une action ratée.
 - **Sans nom**, l'affaire finit classée.
 - **Avec un mandat**, les agents te laissent 8 secondes pour te rendre avant de tirer.
@@ -359,7 +359,7 @@ Mesuré en début de partie avec des robots, qui réagissent mieux qu'un humain.
 | 3 min | Un collègue passe, et entre parfois |
 | 3 à 6 min | Un proche sonne, regarde, peut entrer |
 | 6 à 9 min | Les voisins se plaignent |
-| 9 min | La police force la porte |
+| 9 min si tu ne fais rien | La police force la porte |
 
 - En simulation, le corps est trouvé vers 5 minutes en général. Avec quatre gestes pour gagner du temps, vers 11 min 30.
 - Viennent ensuite l'ambulance, la police, l'inspecteur, puis les techniciens. Le corps est emporté couvert.
@@ -404,15 +404,15 @@ Quand tu tires, frappes ou renverses quelqu'un, le jeu cherche qui pouvait te vo
 C'est la zone dessinée sur la carte quand la police te perd de vue.
 1. Elle apparaît autour du dernier endroit où un policier t'a vu, avec 24 m de rayon.
 2. Elle grandit de 1,2 m par seconde, jusqu'à 90 m.
-3. Les agents à pied s'y partagent le terrain. Chacun choisit un point, plutôt près du centre et loin de ses collègues, y va, regarde, puis passe au suivant.
+3. Un agent à pied sur deux y cherche après 20 secondes environ, les autres gardent la rue. Ils y vont tous si ton téléphone est suivi. Chacun choisit un point, plutôt près du centre et loin de ses collègues, y va, regarde, puis passe au suivant.
 4. Si un policier te revoit, la zone se recentre sur toi.
 5. **Téléphone allumé, à partir du niveau 2 :** la zone est presque deux fois plus petite et grandit moins vite. Après 20 secondes, elle te suit toutes les 10 secondes, avec un décalage. Elle ne donne jamais ta position exacte.
-6. **Pour t'échapper :** éteins le téléphone, sors de la zone et casse les lignes de vue. La recherche commence à baisser après 4 secondes hors de vue.
+6. **Pour t'échapper :** éteins le téléphone, sors de la zone et casse les lignes de vue. La recherche commence à baisser après 4 secondes hors de vue, sauf si une patrouille est déjà en route.
 
 ### Étape 5 : la scène de crime
 1. La première voiture vient par les vraies rues.
-2. Les agents sécurisent le lieu et interrogent ceux qui ont vu. Un sur quatre parle, un policier toujours.
-3. Pour une affaire grave, l'inspecteur arrive environ 30 secondes après, puis l'équipe technique.
+2. Les agents sécurisent le lieu et interrogent ceux qui ont vu. Il y a une chance sur quatre que quelqu'un parle, quel que soit leur nombre. Un policier parle toujours.
+3. Pour une affaire grave, l'inspecteur est appelé 30 secondes après la police et arrive à 55 secondes au plus tôt, l'équipe technique à 75 secondes au plus tôt.
 4. Si tu reviens armé ou taché sur les lieux, tu peux être arrêté.
 
 ### Étape 6 : le dossier
@@ -423,7 +423,6 @@ Chaque indice ajoute des points. À 100, avec ton nom, le mandat est signé.
 | Témoin | 35 | 30 min |
 | Arme | 35 | Toujours |
 | Corps | 30 | Toujours |
-| Caméra | 25 | 10 min |
 | Voiture | 25 | 40 min |
 | Vêtement taché | 20 | Toujours |
 | Téléphone | 20 | Toujours |
@@ -442,7 +441,7 @@ Un habitant raconte ce qu'il sait à ses proches, toutes les 45 à 120 secondes 
 | Événement de rue | Toutes les 3 à 5 minutes |
 | Combat entre gangs | Toutes les 9 à 15 minutes |
 | Événement au téléphone | Le premier vers 10 minutes, puis toutes les 13 à 21 minutes |
-| Changement de météo | Toutes les 4 à 8 minutes |
+| Changement de météo | Toutes les 1 min 30 à 8 minutes : l'orage est le plus court, le ciel dégagé le plus long |
 | Contre-attaque sur une rue | Au moins 6 minutes entre deux, avec 2 minutes d'alerte |
 
 Un événement au téléphone attend en général que tu sortes d'une situation tendue.
@@ -458,12 +457,12 @@ Liste vérifiée après l'assemblage. **Aucun bug connu n'empêche de jouer.** L
 ## Gênants, encore ouverts
 | Ce que tu vois | État |
 |---|---|
-| Une voiture de police peut te renverser si tu restes immobile sur la route | Correction en cours |
-| Un ami appelé en voiture peut se faire abattre en traversant la rue d'un gang | Correction en cours |
-| L'épicerie, conseillée au début, peut te mettre à terre en dix secondes | Correction en cours |
-| Un seul vol de voiture vu fait monter l'enquête à 88 % en 6 minutes | Correction en cours |
-| Au début, la planque et la rue ne conseillent pas la même chose | Correction en cours |
-| Des étiquettes cachent l'habitant que tu menaces | Correction en cours |
+| Une voiture de police peut te renverser si tu restes immobile sur la route | Corrigé si tu es immobile ou si tu te rends. Elle peut encore te toucher si tu viens de tirer |
+| Un ami appelé en voiture peut se faire abattre en traversant la rue d'un gang | Corrigé : le gang laisse passer sa voiture, sauf arrêt de plus de 6 secondes ou tirs |
+| L'épicerie, conseillée au début, peut te mettre à terre en dix secondes | Corrigé : au premier braquage, le garde prévient avant de tirer, tant que ni toi ni tes hommes n'avez attaqué |
+| Un seul vol de voiture vu fait monter l'enquête à 88 % en 6 minutes | Corrigé : 55 % au plus |
+| Au début, la planque et la rue ne conseillent pas la même chose | Corrigé : un seul conseil à la fois |
+| Des étiquettes cachent l'habitant que tu menaces | Corrigé : elles s'effacent, aussi en pause |
 | Une voiture mal garée devant la planque crée un bouchon, et les conducteurs s'en vont à pied | Ouvert |
 | Après des tirs, la patrouille passe parfois en voiture sans te voir (10 à 15 %) | Ouvert |
 
@@ -473,15 +472,12 @@ Liste vérifiée après l'assemblage. **Aucun bug connu n'empêche de jouer.** L
 - Un message qui arrive couvre le titre de l'application ouverte (à l'étude dans les retouches).
 - Un appel sonne 12 secondes : on peut le manquer en pleine action.
 - « Il vient dans 5 secondes » reste bloqué pendant un embouteillage.
-- Une trêve ne protège que du gang qui l'a signée, sans que ce soit expliqué.
 - Le jeu propose trop souvent de demander leur numéro aux passants connus.
 - Le témoin que tu paies dit « Je vais y réfléchir », même s'il a accepté.
 - Téléphone saisi ou déchargé, tu peux passer une demi-heure sans événement.
 
 **Police et crimes**
 - Deux tirs en l'air suffisent pour le niveau 2 de recherche.
-- Une arme saisie comme preuve reste utilisable.
-- Deux crimes au même endroit : les agents ne traitent que le premier.
 - Un véhicule de secours peut rester coincé contre un mur, puis part hors de ta vue.
 - Un voisin crie parfois « Police ! » sans raison visible.
 

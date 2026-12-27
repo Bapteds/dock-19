@@ -161,7 +161,7 @@ export interface Pact { gangId: GangId; kind: PactKind; streetId: StreetId | nul
 // Appels
 // ---------------------------------------------------------------------------
 
-export const NO_ANSWER_REASONS = ['dort', 'travaille', 'en_mission', 'blesse', 'en_prison', 'fache', 'mort'] as const;
+export const NO_ANSWER_REASONS = ['dort', 'travaille', 'en_mission', 'blesse', 'en_prison', 'dette', 'fache', 'mort'] as const;
 export type NoAnswerReason = (typeof NO_ANSWER_REASONS)[number];
 
 /** Ce qu'on demande à un homme, un ami ou un livreur qui se déplace. */

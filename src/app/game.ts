@@ -8,6 +8,7 @@ import { getMap } from '../core/world';
 import { createRenderer } from '../render';
 import { AUTOSAVE_SLOT, SaveError, createAutosave, createSaveStore } from '../save';
 import { createUi } from '../ui';
+import type { GameState } from '../core/types';
 import { DEFAULT_MAP, UI_SCALES, type Frame, type GameApi, type MapSettings, type Settings, type UiScale, type ViewState } from './api';
 import { controlOf } from './control';
 import { DEFAULT_KEYS, readKeys } from './keys';
@@ -22,6 +23,10 @@ const readMap = (saved: Partial<MapSettings> | undefined): MapSettings => ({
   ...DEFAULT_MAP, ...saved, size: UI_SCALES.find((s) => s === saved?.size) ?? DEFAULT_MAP.size,
   filters: { ...DEFAULT_MAP.filters, ...saved?.filters },
 });
+
+/** Personne ni aucune voiture à une place invalide : la partie peut s'écrire. */
+const isSane = (state: GameState): boolean =>
+  [...(state.mission?.units ?? []), ...state.traffic.vehicles].every(({ pos }) => Number.isFinite(pos.x + pos.z));
 
 /** Trou entre deux images, en secondes : onglet caché ou ordinateur en veille. Au-delà, le jeu s'était arrêté. */
 const GAP_PAUSE = 2;
@@ -147,11 +152,30 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
   // Pour jouer et mesurer depuis la console, en développement seulement.
   if (import.meta.env.DEV) Object.assign(window, { clan: { api, renderer, store, sim: () => sim } });
 
+  /**
+   * Seule garde du jeu : une valeur invalide n'arrête ni l'image ni le son. La faute s'écrit dans la console, une fois par
+   * faute différente, et l'image suivante a lieu. La simulation reste en dehors.
+   */
+  const told = new Set<string>();
+  let faulty = false;
+  const guard = (part: string, work: () => void) => {
+    try {
+      work();
+    } catch (error) {
+      faulty = true;
+      const fault = `${part} : ${error}`;
+      if (told.has(fault)) return;
+      told.add(fault);
+      console.error(`Image fautive, le jeu continue (${part})`, error);
+    }
+  };
+
   let last = performance.now();
   // `performance.now()` peut s'arrêter pendant la veille : l'absence se mesure à l'horloge.
   let lastWall = Date.now();
   const loop = (now: number) => {
-    const realDt = Math.min((now - last) / 1000, 0.25);
+    // Jamais négative : une horloge qui recule rendait `alpha` négatif, et la place du personnage invalide.
+    const realDt = now > last ? Math.min((now - last) / 1000, 0.25) : 0;
     last = now;
     const wall = Date.now();
     const gap = (wall - lastWall) / 1000;
@@ -165,10 +189,14 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
       // Changer de ville efface l'ancienne : écrit tout de suite, comme une fin de sortie.
       if (events.some((e) => e.type === 'mission_ended' || e.type === 'city_left')) void autosave.flush();
     }
-    renderer.render(frame, realDt);
-    ui.update(frame);
-    audio.update(frame, renderer.cameraTarget(), settings);
-    autosave.tick();
+    faulty = false;
+    guard('rendu', () => {
+      renderer.render(frame, realDt);
+      if (renderer.recover()) throw new Error('caméra invalide, remise à sa dernière place');
+    });
+    guard('interface', () => ui.update(frame));
+    guard('son', () => audio.update(frame, renderer.cameraTarget(), settings));
+    if (!faulty || !sim || isSane(sim.state)) autosave.tick();
     // `scripts/smoke.mjs` attend ce repère.
     document.documentElement.dataset.ready = '1';
     requestAnimationFrame(loop);

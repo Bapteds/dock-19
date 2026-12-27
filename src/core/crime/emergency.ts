@@ -31,6 +31,11 @@ const ARRIVED: Record<EmergencyKind, string> = {
   ambulance: "L'ambulance arrive.", police: 'La police arrive.', inspecteur: "L'inspecteur arrive.",
   technique: "L'équipe technique relève les indices.", pompiers: 'Les pompiers arrivent.', depanneuse: "La dépanneuse emporte l'épave.",
 };
+/** Déjà là pour une autre affaire du même endroit. */
+const HERE: Partial<Record<EmergencyKind, string>> = {
+  ambulance: "L'ambulance est déjà sur place.", police: 'Les agents déjà sur place prennent aussi cette affaire.', inspecteur: "L'inspecteur, déjà sur place, prend aussi cette affaire.",
+  pompiers: 'Les pompiers sont déjà sur place.',
+};
 
 /** Réponse à la mesure de l'affaire : ce qu'une voiture de police vient faire là. Deux affaires au même endroit : la plus grave décide. */
 export type Response = (typeof RESPONSE)['meurtre'];
@@ -71,10 +76,16 @@ export function callEmergency(ctx: SimContext, kind: EmergencyKind, pos: Vec2, c
   // Déjà en route ou sur place : on n'en envoie pas un second.
   const same = crime.calls.find((c) => c.kind === kind && c.status !== 'repart' && (caseId !== null && c.caseId === caseId || distance(c.pos, pos) < E.stopRange));
   if (same) {
+    const file = same.caseId === caseId ? null : crime.cases.find((c) => c.id === caseId) ?? null;
     // Venus pour du bruit, ils découvrent une affaire : la patrouille devient la sienne.
     if (caseId !== null && same.caseId === null && crime.memo[`bruit_${same.id}`] === true) { same.caseId = caseId; delete crime.memo[`bruit_${same.id}`]; }
     // Déjà là pour moins grave : ils restent le temps qu'il faut.
     if (kind === 'police' && same.status === 'sur_place') same.leavesAt = Math.max(same.leavesAt, time.now + stayOf(state, same));
+    // Une affaire de plus au même endroit : ils s'en chargent aussi, tout de suite ou en arrivant.
+    if (file && file.memo[`pris_${kind}`] !== same.id) {
+      file.memo[`pris_${kind}`] = same.id;
+      if (same.status === 'sur_place') attend(ctx, same, file, true);
+    }
     return;
   }
   if (crime.calls.length >= E.maxCalls) return;
@@ -87,6 +98,9 @@ export function callEmergency(ctx: SimContext, kind: EmergencyKind, pos: Vec2, c
   ctx.emit({ type: 'emergency_called', callId: call.id, kind, pos: { ...pos }, arrivesAt });
   if (!underFire(ctx, call)) drive(ctx, call);
 }
+
+/** Toutes les affaires dont cet équipage s'occupe : la sienne, et celles du même endroit (`memo.pris_<secours>`). Pour `ai` aussi. */
+export const casesOf = ({ crime }: GameState, call: EmergencyCall): CaseFile[] => crime.cases.filter((c) => c.id === call.caseId || c.memo[`pris_${call.kind}`] === call.id);
 
 const crewOf = (state: GameState, call: EmergencyCall): number => (call.kind === 'police' ? responseTo(state, call).crew : E.crew[call.kind]);
 const stayOf = (state: GameState, call: EmergencyCall): number => (call.kind === 'police' ? responseTo(state, call).stay : E.stay[call.kind]);
@@ -167,10 +181,11 @@ export function stepEmergency(ctx: SimContext): void {
     const file = crime.cases.find((c) => c.id === call.caseId) ?? null;
     if (call.status === 'route') {
       if (waitForCalm(ctx, call, file)) continue;
-      if (stage === 'sur_place' || time.now >= call.arrivesAt + (stage === 'route' ? E.grace : 0)) arrive(ctx, call, file);
+      if (stage === 'sur_place' || time.now >= call.arrivesAt + (stage === 'route' ? E.grace : 0)) arrive(ctx, call);
     } else if (call.status === 'sur_place') {
       // La police garde la scène jusqu'au départ des autres.
-      if (call.kind === 'police' && crime.calls.some((c) => c !== call && c.caseId === call.caseId && c.caseId !== null && c.kind !== 'police' && c.status !== 'repart')) {
+      const held = call.kind === 'police' ? casesOf(state, call).map((c) => c.id) : [];
+      if (crime.calls.some((c) => c.caseId !== null && held.includes(c.caseId) && c.kind !== 'police' && c.status !== 'repart')) {
         call.leavesAt = Math.max(call.leavesAt, time.now + 5);
       }
       if (time.now >= call.leavesAt) leave(ctx, call, file);
@@ -188,13 +203,17 @@ export function stepEmergency(ctx: SimContext): void {
   }
 }
 
-function arrive(ctx: SimContext, call: EmergencyCall, file: CaseFile | null): void {
+function arrive(ctx: SimContext, call: EmergencyCall): void {
   const { now } = ctx.state.time;
   call.status = 'sur_place';
   call.leavesAt = now + stayOf(ctx.state, call);
   ctx.emit({ type: 'emergency_arrived', callId: call.id, kind: call.kind, pos: { ...call.pos } });
-  if (!file) return;
-  addStep(ctx, file, call.kind, null, call.kind === 'police' ? arrivalText(responseTo(ctx.state, call)) : ARRIVED[call.kind]);
+  for (const file of casesOf(ctx.state, call)) attend(ctx, call, file, false);
+}
+/** L'équipage est là pour cette affaire. `late` : il y était déjà pour une autre. */
+function attend(ctx: SimContext, call: EmergencyCall, file: CaseFile, late: boolean): void {
+  const { now } = ctx.state.time;
+  addStep(ctx, file, call.kind, null, (late && HERE[call.kind]) || (call.kind === 'police' ? arrivalText(responseTo(ctx.state, call)) : ARRIVED[call.kind]));
   // Il voit les secours arriver : il sait qu'il y a une affaire, et peut remonter la chaîne.
   if (inSight(ctx.state, call.pos)) makeKnown(ctx, file);
   const { memo } = file;
@@ -202,7 +221,7 @@ function arrive(ctx: SimContext, call: EmergencyCall, file: CaseFile | null): vo
   callExperts(ctx, file);
   // L'inspecteur est là : l'enquête peut commencer.
   if (call.kind === 'inspecteur') memo.enqueteA = now;
-  if (call.kind === 'ambulance' && typeof memo.patient === 'number') call.patientId = memo.patient;
+  if (call.kind === 'ambulance' && typeof memo.patient === 'number') call.patientId ??= memo.patient;
   if (call.kind === 'technique') {
     if (file.memo.corps === true || file.bodyId !== null) putClue(ctx, file, { kind: 'corps', ref: null, label: 'Le corps a été examiné.' });
     for (const c of file.clues) if (c.kind === 'trace' || c.kind === 'corps') collect(c);

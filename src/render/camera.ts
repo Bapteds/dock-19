@@ -235,6 +235,21 @@ export class IsoCamera {
     U.uShift.value.set(-this.dir.x / this.dir.y, -this.dir.z / this.dir.y);
   }
 
+  /** Dernière place valide. */
+  private safe = { x: 8, z: 9 };
+  /** Vue devenue invalide : elle revient à sa dernière place valide, sans élan. Rend vrai si c'était le cas. */
+  recover(): boolean {
+    const { target, punch, safe } = this;
+    if (Number.isFinite(target.x + target.z + this.view + this.yaw + punch.x + punch.z)) { Object.assign(safe, target); return false; }
+    Object.assign(target, safe);
+    this.release();
+    Object.assign(this.goal, safe);
+    this.view = this.goalView = 26;
+    this.speedView = punch.x = punch.z = 0;
+    this.yaw = Math.PI / 4 + (this.quarter * Math.PI) / 2;
+    return true;
+  }
+
   /** Sens et règle : `Renderer.cameraYaw`. */
   get angle(): number { return this.yaw; }
 

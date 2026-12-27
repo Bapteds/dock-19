@@ -9,6 +9,7 @@ import { clockOf, temperatureOf } from '../../core/city';
 import { V4_OPEN } from '../../core/query';
 import type { Contact, GameState, Message } from '../../core/types';
 import { PHONE } from '../../data';
+import { advised } from '../guide';
 import { Icon } from '../icons';
 import { keyLabel } from '../keyboard';
 import { whyNot } from '../parts';
@@ -168,7 +169,7 @@ function unread(s: GameState): number {
 }
 /** Le premier rappel attend que le joueur ait vu la ville. */
 const GUIDE_AFTER = 6;
-const guiding = (s: GameState): boolean => !s.phone.hints.includes('sortir') && s.phase === 'mission' && s.mission!.elapsed > GUIDE_AFTER && !inDanger(s);
+const guiding = (s: GameState): boolean => !s.phone.hints.includes('sortir') && s.phase === 'mission' && s.mission!.elapsed > GUIDE_AFTER && !inDanger(s) && !advised(s);
 
 function Pocket() {
   const s = useGame((x) => {

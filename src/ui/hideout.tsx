@@ -9,7 +9,7 @@ import {
   type BusinessId, type Command, type DistrictId, type GameState, type SiteId, type StoredVehicle, type Man, type MissionKind, type RoomId, type StreetId,
 } from '../core/types';
 import { garagePlaces } from '../core/property';
-import { bribeCost, isTargeted, streetFoes } from '../core/world';
+import { backupCount, bribeCost, isTargeted, streetDifficulty, streetFoes } from '../core/world';
 import { ACTIONS, BUSINESS, DISTRICTS, GANGS, HIDEOUT, MILESTONES, MISSIONS, PLAYER, SHOPS, STREETS, TRAFFIC, VEHICLES } from '../data';
 import { Affairs, affairAlerts, openAffairs } from './affairs';
 import { openCases } from './cases';
@@ -295,7 +295,7 @@ function City() {
           <div class="cote"><p class="doux">La caisse suffit. Le coffre donne toujours un objet.</p>
             <Button onClick={() => openPrep('braquage', heistStreet())} why={wait > 0 ? `L'épicier se méfie encore ${clock(wait)}` : closedNote(s, store.api.map.heist.buildingId)}>Préparer le braquage</Button></div>
         </article>}
-        {[...def.streetIds].sort((a, b) => STREETS[a].difficulty - STREETS[b].difficulty).map((id) => <Street key={id} s={s} id={id} />)}
+        {[...def.streetIds].sort((a, b) => streetDifficulty(s, a) - streetDifficulty(s, b)).map((id) => <Street key={id} s={s} id={id} />)}
         {store.api.map.sites.filter((x) => STREETS[x.streetId].district === def.id).map((x) => <SiteCard key={x.id} s={s} id={x.id} />)}
         <Rackets s={s} id={def.id} />
       </div>
@@ -371,7 +371,7 @@ function Street({ s, id }: { s: GameState; id: StreetId }) {
         <button type="button" class="plaque-lien" title="Voir sur la carte" onClick={() => store.api.renderer.focusOn(rectCenter(store.api.map.streets[id].captureZone))}>
           <Plaque tone={mine ? 'equipe' : 'gang'}>{data.name}</Plaque>
         </button>
-        {mine ? <span class="tenue">À nous</span> : <Difficulty value={data.difficulty} />}
+        {mine ? <span class="tenue">À nous</span> : <Difficulty value={streetDifficulty(s, id)} />}
       </header>
       <div class="cote">
         <p><span class="doux">Par minute</span> <Amounts value={streetHeld(s, id)} digits={1} /></p>
@@ -467,8 +467,12 @@ function Prep() {
     racket: [], fourgon: [], entrepot: [], bijouterie: [], livraison: [],
   }[kind];
   const attack = s.streets[streetId].attack;
-  const difficulty = kind === 'braquage' ? 1 : street.difficulty;
+  const difficulty = kind === 'braquage' ? 1 : streetDifficulty(s, streetId);
   const crowd = foes?.count ?? squadSize(heistGuard);
+  // Ceux qui viendront ensuite comptent aussi.
+  const later = kind === 'prise' ? backupCount(s, streetId) : kind === 'defense' ? crowd * (MISSIONS.defense.waves - 1) : 0;
+  // En ville, le garde ne prévient qu'au tout premier braquage.
+  const unwarned = squadSize(heistGuard) > 0 && s.heist.done === 0 && s.heist.availableAt === 0;
   return (
     <>
       <PanelHead title={me ? 'Sortir en ville' : MISSION_NAMES[kind]} back={() => store.set({ prep: null })} />
@@ -519,6 +523,7 @@ function Prep() {
           {kind === 'defense' && attack && <div><dt>Assaut dans</dt><dd class="chiffre moins">{clock(attack.at - s.time.now)}</dd></div>}
         </dl>
         {kind === 'prise' && <p class="moins">Plus dur qu'en ville : ici, tout le gang t'attend dès le départ. En y allant toi-même, tu ne trouves d'abord que des guetteurs.</p>}
+        {unwarned && <p class="moins">Plus dur qu'en ville : ici, le garde tire sans prévenir. En y allant toi-même, il te dit d'abord de partir.</p>}
         <h3>{me ? 'Qui vient avec toi' : 'Équipe'} <span class="chiffre">{chosen.length}/{Math.min(most, s.men.length)}</span></h3>
         <div class="equipe-choix">
           {s.men.map((m) => {
@@ -547,7 +552,7 @@ function Prep() {
       </div>
       <footer class="panneau-pied">
         {car && heads > VEHICLES[car.model].seats && <p class="moins">{VEHICLES[car.model].seats} places seulement : les autres suivront à pied.</p>}
-        {crowd > chosen.length * 2 && chosen.length > 0 && <p class="moins">{chosen.length} contre {crowd} : reste à couvert et contourne.</p>}
+        {crowd + later > chosen.length * 2 && chosen.length > 0 && <p class="moins">{chosen.length} contre {crowd}{later > 0 && `, puis ${later} en renfort`} : reste à couvert et contourne.</p>}
         <Button kind="plein" command={command} why={away ?? whyNot(s, command, {
           unlock: kind === 'prise' ? (s.unlocks.includes(streetId) ? 'prise_rue' : streetId) : undefined,
           say: { pas_encore_disponible: kind === 'braquage' ? s.heist.availableAt <= s.time.now && closedNote(s, store.api.map.heist.buildingId) || `L'épicier se méfie encore ${clock(s.heist.availableAt - s.time.now)}` : 'Aucun assaut annoncé' },

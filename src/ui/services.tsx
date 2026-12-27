@@ -69,7 +69,7 @@ function Fence({ s, id, shut }: { s: GameState; id: FenceId; shut: string | null
   );
 }
 /** La taille d'un sac vient des données, jamais de sa phrase. */
-const supplyNote = (id: SupplyId): string => (id === 'sac' ? `${placesText(PLAYER.bag.sac)}.` : id === 'grand_sac' ? `${placesText(PLAYER.bag.grand_sac)}, plus voyant.` : PLAYER.supplies[id].description);
+const supplyNote = (id: SupplyId): string => (id === 'sac' ? `${placesText(PLAYER.bag.sac)}.` : id === 'grand_sac' ? `${placesText(PLAYER.bag.grand_sac)}.` : PLAYER.supplies[id].description);
 function Supplies({ s, where, shut }: { s: GameState; where: 'receleur' | 'boutique'; shut: string | null }) {
   const list = SUPPLY_IDS.filter((id) => PLAYER.supplies[id].where === where);
   return (

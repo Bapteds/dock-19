@@ -7,7 +7,7 @@
  * `fate.ts` : départs, deuil, remplaçants. `scene.ts` : ceux que l'on croise, témoins et gestes.
  *
  * Clés de `people.memo` : `version` (départs et arrivées), `u_<unité>` (son habitant), `m_<habitant>` (mort pas encore découvert),
- * `r_ q_ w_ p_ x_ z_<rumeur>` (qui la porte, quartiers atteints, poids, police prévenue, lieu), `g_ coup_ tache_...` (délais).
+ * `prenoms` (noms en double déjà corrigés), `r_ q_ w_ p_ x_ z_<rumeur>` (qui la porte, quartiers atteints, poids, police prévenue, lieu), `g_ coup_ tache_...` (délais).
  */
 import { PEOPLE } from '../../../data';
 import { clockOf } from '../../city';
@@ -20,6 +20,7 @@ import { legAt, legPos, outdoors, placePos, slotsOf, staysIn, warmDoor } from '.
 import { moodOf as readMood, stepRumors } from './facts';
 import { syncHomes, visit } from './fate';
 import { currentId, generationOf, isGone, livingIds, personAt, rosterOf, seatOf, split, type Seat } from './roster';
+import { renameTwins } from './twins';
 import { bodies, forgetUnits, isWalker, readScene, stepGestures } from './scene';
 
 /** Un fait arrive aux oreilles de quelqu'un : souvenir, puis rumeur. Pour `crime`, `contracts`, `justice`, `property`. */
@@ -190,6 +191,7 @@ const SLOW = 20;
 /** Un pas, juste après `stepNpc` : `PEOPLE.perStep` habitants à la fois, et les rumeurs. */
 export function stepPeople(ctx: SimContext): void {
   const { state } = ctx, { people, time } = state, { seats } = rosterOf();
+  renameTwins(state);
   readScene(ctx);
   stepRumors(ctx);
   if (time.tick % SLOW === 7) {

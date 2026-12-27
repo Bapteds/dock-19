@@ -24,7 +24,7 @@ import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFl
 export { lightAt } from './lights';
 export { damageVehicle } from './damage';
 export { byWheel, emptyVehicle, execBoard, pullOut } from './boarding';
-export { bodyDistance } from './common';
+export { bodyDistance, isParked } from './common';
 /** V4. Secours et voitures d'un contrat. */
 export { callPlace, callStatus, callVehicle, dismissVehicle, holdVehicle, type VehicleCall } from './calls';
 

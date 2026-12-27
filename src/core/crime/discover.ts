@@ -271,10 +271,12 @@ export function witnessed(ctx: SimContext, file: CaseFile, by: string | null, na
   if (file.byPlayer && saw) {
     file.memo.vu = true;
     const face = bareFace(file), label = face ? `${who} dit avoir tout vu.` : `${who} a tout vu, sauf le visage.`;
-    // Petit délit : le passant qui appelle est celui qu'on avait déjà compté, pas un second témoin.
-    const same = isMinor(file) && by !== null ? file.clues.find((c) => c.kind === 'temoin' && c.ref === null) : undefined;
-    if (same) Object.assign(same, { ref: by, label });
-    putClue(ctx, file, { kind: 'temoin', ref: by ?? name, label, link: face ? `${inline(who)} t'a vu` : null });
+    // Petit délit, ou acte qu'on savait vu sans savoir par qui (`memo.anonyme`) : celui qui appelle est déjà compté, pas un second témoin.
+    const same = (isMinor(file) || file.memo.anonyme === true) && by !== null ? file.clues.find((c) => c.kind === 'temoin' && c.ref === null) : undefined;
+    if (same) { Object.assign(same, { ref: by, label }); delete file.memo.anonyme; }
+    // Un inconnu déjà interrogé sur place reste le même s'il appelle ensuite.
+    const ref = by ?? name ?? (file.clues.some((c) => c.kind === 'temoin' && c.ref === who) ? who : null);
+    putClue(ctx, file, { kind: 'temoin', ref, label, link: face ? `${inline(who)} t'a vu` : null });
   }
   if (file.discovery.stage === 'trouve') return;
   found(ctx, file, by, saw ? `${who} a vu ce qui se passait et a appelé la police aussitôt.`
@@ -572,7 +574,7 @@ function comeBack(ctx: SimContext, file: CaseFile): void {
     ctx.emit({ type: 'person_acts', personId: who.id, pos: { ...at }, act: 'appelle' });
     ctx.emit({ type: 'noise_made', pos: { ...at }, radius: HOMES.entry.fenetre.noise, unitId: null, cause: 'cri' });
   }
-  found(ctx, file, who?.id ?? null, `${who?.name ?? 'Un voisin'} ${who ? 'rentre, crie' : 'remarque la porte'} et appelle la police : la maison a été vidée.`);
+  found(ctx, file, who?.id ?? null, `${who?.name ?? 'Un voisin'} ${who ? `${whereIs(state, who.id, file.at)?.buildingId === id ? 'découvre le vol' : 'rentre'}, crie` : 'remarque la porte'} et appelle la police : la maison a été vidée.`);
 }
 
 // --- Gestes ---------------------------------------------------------------------------------------

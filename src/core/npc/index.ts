@@ -8,7 +8,7 @@
 import { ENEMIES, NPC, WEAPONS } from '../../data';
 import { cellCenter, distance, inRect, isActive } from '../query';
 import type { HeldWeaponId, MissionState, NpcState, Resident, SimContext, TemperId, Unit, Vec2 } from '../types';
-import { homeById, lineOfSight, roomFor, spawnEnemy } from '../world';
+import { doorState, homeById, lineOfSight, roomFor, spawnEnemy } from '../world';
 import { doubtOf, listenBehindDoor, placesIn, roused, settled } from './behind';
 import { BODY_TICKS, addBody, stepBodies } from './bodies';
 import { createMind, openScene, outing, setMode, type Scene } from './common';
@@ -186,7 +186,7 @@ function comeHome(s: Scene): void {
     mind.memo.rentre = true;
     mind.memo.seuilA = now + NPC.homecoming.linger;
     ctx.emit({ type: 'noise_made', pos: cellCenter(def.door), radius: NPC.homecoming.doorNoise, unitId: u.id, cause: 'porte' });
-    if (home.enteredBy === 'cle' || home.enteredBy === 'crochetage') return;
+    if ((home.enteredBy === 'cle' || home.enteredBy === 'crochetage') && doorState(state, def.id) !== 'forcee') return;
     mind.memo.porte = true;
     mind.suspicion = NPC.suspicion.mefiantAt;
     mind.memo.percuA = now;

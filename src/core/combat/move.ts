@@ -1,9 +1,9 @@
 /** Cases libres, répartition, suivi de chemin, évitement. */
 import { ASSETS, COMBAT } from '../../data';
-import { bodyDistance } from '../traffic';
+import { bodyDistance, isParked } from '../traffic';
 import { angleDelta, areHostile, cellCenter, distance, headingTo, inRect, isActive, toCell } from '../query';
-import { PLAYER_ID, type Cell, type EntityId, type MissionState, type SimContext, type Unit, type Vec2 } from '../types';
-import { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight } from '../world';
+import { PLAYER_ID, type Cell, type EntityId, type MissionState, type SimContext, type Unit, type Vec2, type Vehicle } from '../types';
+import { coverAgainst, coverAt, findCover, findPath, isWalkable, lineOfSight, parkedCars } from '../world';
 import { failOrder, mem } from './state';
 
 // Réglages techniques, sans effet sur l'équilibrage.
@@ -269,11 +269,16 @@ export function separate(ctx: SimContext, m: MissionState): void {
   }
 }
 
-/** Une voiture qui n'est pas garée n'est pas dans la grille : à pied, on la contourne en glissant le long. */
+/**
+ * À pied, on contourne les voitures en glissant le long. Garée ou rangée au garage, la grille l'arrête déjà, à une demi-case près :
+ * on n'est repoussé que de ce qui dépasse, sans jamais fermer un passage, et jamais plus loin que là où l'on va.
+ */
 export function aroundVehicles(ctx: SimContext, m: MissionState): void {
   const gap = COMBAT.move.separation / 2;
-  for (const v of ctx.state.traffic.vehicles) {
-    if (v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave') continue;
+  const { vehicles } = ctx.state.traffic, moving = vehicles.filter((v) => !isParked(v));
+  // Tirée ou portée par la dépanneuse : c'est le camion qui compte.
+  for (const v of [...vehicles.filter((o) => isParked(o) && o.memo.remorque === undefined), ...parkedCars(ctx.state, ctx.map).map(({ car, at }) => ({ model: car.model, pos: at.pos, heading: at.heading }))]) outOfParked(ctx, m, v, gap);
+  for (const v of moving) {
     const s = Math.sin(v.heading), c = Math.cos(v.heading);
     const [w, , l] = ASSETS[v.model].size;
     for (const u of m.units) {
@@ -302,6 +307,31 @@ export function aroundVehicles(ctx: SimContext, m: MissionState): void {
       }
       tryMove(ctx, u, c * push + s * slide, -s * push + c * slide);
     }
+  }
+}
+function outOfParked(ctx: SimContext, m: MissionState, v: Pick<Vehicle, 'model' | 'pos' | 'heading'>, gap: number): void {
+  const s = Math.sin(v.heading), c = Math.cos(v.heading), [w, , l] = ASSETS[v.model].size;
+  /** Écart à la carrosserie sur chaque axe, et distance : négative dedans. */
+  const from = (p: Vec2) => {
+    const dx = p.x - v.pos.x, dz = p.z - v.pos.z, along = dx * s + dz * c, side = dx * c - dz * s, end = Math.abs(along) - l / 2, flank = Math.abs(side) - w / 2;
+    return { along, side, end, flank, d: end > 0 && flank > 0 ? Math.hypot(end, flank) : Math.max(end, flank) };
+  };
+  /** Place le long de la ligne qu'il suit : on n'exige pas plus, sinon un passage étroit se fermerait. */
+  const narrowest = (a: Vec2, b: Vec2) => {
+    const n = Math.min(24, Math.ceil(distance(a, b) * 4)), len = distance(a, b) || 1;
+    let least = gap;
+    for (let i = 1; i <= n; i++) { const k = Math.min(1, i / 4 / len); least = Math.min(least, from({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k }).d); }
+    return Math.max(0, least);
+  };
+  for (const u of m.units) {
+    if (u.life !== 'actif' || u.vehicleId !== null || Math.abs(u.pos.x - v.pos.x) > l || Math.abs(u.pos.z - v.pos.z) > l) continue;
+    const q = from(u.pos), to = u.path.length ? from(u.path[0]) : null, wanted = to ? Math.min(to.d, narrowest(u.pos, u.path[0])) : u.manId === PLAYER_ID ? gap : 0;
+    if (q.d >= wanted) continue;
+    const most = u.stats.speed * COMBAT.move.runMult * ctx.dt, out = Math.min(wanted - q.d, most * 2);
+    // Repoussé d'un côté, il glisse de l'autre vers son but : il passe le coin au lieu d'y buter.
+    const slide = (now: number, goal: number | undefined) => (goal === undefined ? 0 : Math.sign(goal - now) * Math.min(Math.abs(goal - now), most * 0.6));
+    const flank = q.flank > q.end, push = flank ? Math.sign(q.side || 1) * out : slide(q.side, to?.side), ahead = flank ? slide(q.along, to?.along) : Math.sign(q.along || 1) * out;
+    tryMove(ctx, u, c * push + s * ahead, -s * push + c * ahead);
   }
 }
 /** Moins vite que la marche : l'écart ne bloque jamais la progression. */

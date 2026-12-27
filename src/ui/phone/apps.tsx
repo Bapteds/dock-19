@@ -11,7 +11,7 @@ import { garagePlaces, propertyPrices } from '../../core/property';
 import { distance, manById } from '../../core/query';
 import type { Contact, Deal, DealRequest, GameState, NavTarget, Photo, PhotoSubject, RemotePlan, StoredVehicle, StreetId, Vec2 } from '../../core/types';
 import { policeCalls } from '../../core/world';
-import { CONTRACTS, GOODS, NEWS, PHONE, PLAYER, STREETS, VEHICLES } from '../../data';
+import { CONTRACTS, ESTATE, GOODS, NEWS, PHONE, PLAYER, STREETS, VEHICLES } from '../../data';
 import { Swatch } from '../estate';
 import { Icon, type IconId } from '../icons';
 import { whyNot } from '../parts';
@@ -184,7 +184,7 @@ export function PhotoPage({ s, photoId }: { s: GameState; photoId: number }) {
         <Snapshot s={s} subject={p.subject} big />
         <p class="tel-note">{p.streetId ? `${STREETS[p.streetId].name}, ` : ''}{day(p.at)}</p>
         {p.compromising && <p class="tel-note preuve">Une preuve si on t'arrête. L'effacer suffit.</p>}
-        {held && <p class="tel-note">{rival?.hasNumber ? `Prise chez ses hommes : ${nameOf(s, rival)} t'accordera une trêve contre elle.` : 'Prise dans la rue d\'un gang : son chef céderait une trêve contre elle. Il te faut son numéro.'}</p>}
+        {held && <p class="tel-note">{rival?.hasNumber ? `Prise chez ses hommes : ${nameOf(s, rival)} t'accordera une trêve contre elle, avec son gang seulement.` : 'Prise dans la rue d\'un gang : son chef céderait une trêve contre elle, avec son gang seulement. Il te faut son numéro.'}</p>}
         <h3>{sells ? 'Demander un prix à' : 'Envoyer à'}</h3>
         {sells && !people.length && <p class="tel-note">Aucun receleur dans tes contacts. Passe en voir un : tu auras son numéro.</p>}
         <ul class="tel-liste">{people.map((c, i) => <li key={c.id}><Key class="tel-ligne" premier={i === 0} onClick={() => { send({ type: 'phone_send_photo', contactId: c.id, photoId }); open({ id: 'fil', contactId: c.id }); }}><Face state={s} contact={c} /><span><b>{nameOf(s, c)}</b><small>{roleOf(c)}</small></span></Key></li>)}</ul>
@@ -294,7 +294,7 @@ export function Adverts({ s }: { s: GameState }) {
 // --- Garage ------------------------------------------------------------------------------------
 
 export function Garage({ s }: { s: GameState }) {
-  const [on, setOn] = useState<number | null>(null), mechanic = reachable(s, (c) => c.kind === 'mecanicien')[0];
+  const [on, setOn] = useState<number | null>(null), [paint, setPaint] = useState<number | null>(null), mechanic = reachable(s, (c) => c.kind === 'mecanicien')[0];
   const outside = s.traffic.vehicles.filter((v) => v.role === 'equipe' && v.mode !== 'epave'), boss = s.mission?.units.find((u) => u.manId === s.player.man.id);
   const carrier = (v: StoredVehicle) => reachable(s, (c) => c.kind === 'homme' && noAnswerOf(s, c.id) === null).map((c) => ({ c, why: checkRequest(s, c.id, { terms: { type: 'amener', vehicleId: v.id }, way: 'livraison' }) })).sort((a, b) => Number(a.why !== null) - Number(b.why !== null))[0];
   return (
@@ -316,9 +316,11 @@ export function Garage({ s }: { s: GameState }) {
               </span>
               {(!man || man.why !== null) && <small class="tel-refus">{s.phase === 'planque' ? 'Tu es à côté : prends-la en sortant' : man ? REASONS[man.why!] : 'Personne pour te l\'amener'}</small>}
               {on === v.id && mechanic && <span class="tel-duo large">{([['reparer', 'Réparer'], ['maquiller', 'Maquiller'], ['repeindre', 'Repeindre']] as const).map(([type, name]) => {
-                const terms = type === 'repeindre' ? { type, vehicleId: v.id, tint: (v.tint + 1) % 8 } : { type, vehicleId: v.id }, why = checkRequest(s, mechanic.id, { terms, way: 'atelier' });
-                return <span key={type}><Act why={why && (why === 'inutile' ? `${name} : inutile` : REASONS[why])} onClick={() => deal(mechanic.id, { terms, way: 'atelier' })}>{name} <b class="chiffre">{money(quoteOf(s, terms))}</b></Act></span>;
+                const terms = type === 'repeindre' ? { type, vehicleId: v.id, tint: (v.tint + 1) % ESTATE.cars.tints } : { type, vehicleId: v.id }, why = checkRequest(s, mechanic.id, { terms, way: 'atelier' });
+                return <span key={type}><Act why={why && (why === 'inutile' ? `${name} : inutile` : REASONS[why])} onClick={() => (type === 'repeindre' ? setPaint(paint === v.id ? null : v.id) : deal(mechanic.id, { terms, way: 'atelier' }))}>{name} <b class="chiffre">{money(quoteOf(s, terms))}</b></Act></span>;
               })}</span>}
+              {on === v.id && mechanic && paint === v.id && <div class="tel-pastilles" role="group" aria-label="Couleur">{Array.from({ length: ESTATE.cars.tints }, (_, tint) => tint !== v.tint && (
+                <Key key={tint} label={line({ key: `choix/teinte/${tint}`, variant: 0, params: {} })} onClick={() => { deal(mechanic.id, { terms: { type: 'repeindre', vehicleId: v.id, tint }, way: 'atelier' }); setPaint(null); }}><Swatch tint={tint} /></Key>))}</div>}
             </li>
           );
         })}</ul>

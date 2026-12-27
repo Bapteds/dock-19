@@ -86,16 +86,12 @@ function notice(s: Scene, o: Unit): number {
     * (PLAYER.solo.noticeMult + PLAYER.solo.perFollower * (s.team.length - 1))
     // V4 : une tenue tachée inquiète, un beau parleur rassure.
     * (V4_OPEN ? stainMult(state) * Math.max(0, 1 + legacyBonus(state, 'suspicion_temoin')) : 1)
-    // Un grand sac dans le dos ne passe pas inaperçu.
-    * (player.supplies.includes('grand_sac') ? NPC.vision.bigBag : 1)
     // Téléphone : l'écran éclaire son visage.
     * (PHONE_OPEN ? glowNotice(state) : 1);
 }
 
 /** Une arme en main dans une boutique, la sienne ou celle d'un de ses hommes. */
 const carries = (o: Unit): boolean => o.weapon.id !== 'poings';
-/** Un objet pris se voit encore pendant ces secondes. */
-const JUST_TAKEN = 1;
 
 /** Boutique ouverte, entrée par la porte : l'équipe est chez un commerçant qui attend des clients. Entré avant la fermeture, on le reste. */
 export function isShopping(s: Scene, mind: Mind): boolean {
@@ -107,9 +103,9 @@ function isPublic(s: Scene, p: Vec2): boolean {
   const room = interiorOf(s.ctx.map, s.def!.id)?.rooms.find((r) => inRect(p, r.rect));
   return !room || room.module === HOMES.plans.commerce.door || room.module === HOMES.plans.commerce.bigDoor;
 }
-/** La main dans un meuble, ou un objet pris à l'instant. */
+/** La main dans un meuble, ou un objet pris à l'instant : il se voit encore `justTaken` secondes. */
 const isStealing = (s: Scene, o: Unit): boolean => (s.home!.task?.kind === 'fouille' && s.home!.task.unitId === o.id)
-  || (o.manId === PLAYER_ID && s.now - num(s.home!.memo, 'pris_a', -Infinity) <= JUST_TAKEN);
+  || (o.manId === PLAYER_ID && s.now - num(s.home!.memo, 'pris_a', -Infinity) <= NPC.vision.justTaken);
 /** Client : dans la partie publique, visage découvert, mains vides, et qui ne touche à rien. */
 function isWelcome(s: Scene, mind: Mind, o: Unit): boolean {
   if (!isShopping(s, mind)) return false;

@@ -80,6 +80,8 @@ export function startEntry(ctx: SimContext, home: HomeDef, way: EntryWay, unit: 
     policeAt: null, radio: false, memo: {},
   };
   active.lock = active.task = null;
+  // Déjà forcée ou crochetée et pas encore réparée : il n'y a qu'à la pousser.
+  if ((way === 'force' || way === 'crochetage') && doorState(ctx.state, home.id) !== 'fermee') { openHome(ctx, active, home, 'crochetage', unit); return; }
   if (way === 'crochetage') {
     const { lock } = HOMES, level = lockLevel(ctx.state, home);
     const width = Math.max(MIN_WIDTH, lock.width + lock.widthPerSkill * unit.stats.skills.effraction + lock.widthPerLock * level);
@@ -350,7 +352,7 @@ function closeHome(ctx: SimContext, mission: MissionState | null, active: Active
     ctx.emit({ type: 'unit_left', unitId: u.id, faction: u.faction, pos: { ...u.pos } });
   }
   if (active.searches.some((s) => s.opened)) {
-    markRobbed(ctx, home.id);
+    markRobbed(ctx, home.id, active.alarm === 'sonne');
     // Il faut en ressortir debout pour en tirer une leçon.
     const boss = mission && playerUnit(state);
     if (boss && isActive(boss)) learn(ctx, boss, HOMES.xp.home);

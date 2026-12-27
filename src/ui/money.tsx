@@ -48,7 +48,7 @@ function Pocket({ s }: { s: GameState }) {
       <input class="somme" type="range" min={0} max={all} step={Math.max(1, Math.min(10, all))} value={value} aria-label="Argent sale à emporter"
         style={{ '--part': `${(value / all) * 100}%` }} onInput={(e) => setWant(Number(e.currentTarget.value))}
         onChange={() => { if (delta) { store.sound('clic'); store.dispatch(command); } setWant(null); }} />
-      <small>Perdu si tu tombes ou si on t'arrête.{whyNot(s, command) && delta !== 0 ? ` ${whyNot(s, command)}.` : ''}</small>
+      <small>Perdu si tu tombes ou si on t'arrête. En ville, tes achats prennent aussi dans la cachette.{whyNot(s, command) && delta !== 0 ? ` ${whyNot(s, command)}.` : ''}</small>
     </div>
   );
 }

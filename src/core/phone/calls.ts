@@ -19,7 +19,7 @@ import { checkLine, setOut, wearLine } from './device';
 import { callEnded, incidentChoices, incidentParams } from './incidents';
 import { bossOf, hint, inDanger, inPlay, manOf, note, spanOf, speak, streetName, talk, unitOf, whereIs } from './people';
 import { deviceOf, isPhoneLive, networkOf } from './read';
-import { othersOffers, react } from './talk';
+import { othersOffers, paintOffers, react } from './talk';
 import { checkTrip, isComingTrip, startTrip, tripOf } from './trips';
 
 const C = PHONE.calls;
@@ -91,11 +91,12 @@ export function offersOf(state: GameState, contactId: string): ChoiceOffer[] {
     default: return [news, offer('pret', { type: 'rien' }, null)];
   }
 }
-/** Deux à quatre choix possibles tout de suite. Un ami en a souvent plus : « Autre chose » montre la suite, puis revient au début. */
+/** Deux à quatre choix possibles tout de suite. Plus : « Autre chose » montre la suite, puis revient au début. */
 function choicesOf(state: GameState, contactId: string, without = ''): CallChoice[] {
-  const all = offersOf(state, contactId).filter((o) => o.reason === null && o.id !== without);
+  const contact = contactById(state, contactId), colours = without === 'repeindre' || (without === 'autre' && state.phone.call?.choices.some((c) => c.id.startsWith('teinte_')));
+  const all = (contact && colours ? paintOffers(state, contact) : offersOf(state, contactId)).filter((o) => o.reason === null && o.id !== without);
   let list = all.slice(0, MAX_CHOICES);
-  if (all.length > MAX_CHOICES && contactById(state, contactId)?.kind === 'ami') {
+  if (all.length > MAX_CHOICES) {
     const last = without === 'autre' ? state.phone.call?.choices.filter((c) => c.id !== 'autre').at(-1)?.id : undefined, from = all.findIndex((o) => o.id === last) + 1;
     list = [...all.slice(from < all.length ? from : 0).slice(0, MAX_CHOICES - 1), offer('autre', { type: 'suite', key: 'autre' }, null)];
   }
@@ -244,7 +245,7 @@ export function play(ctx: SimContext, contact: Contact, man: Man, { id, effect }
   const { state } = ctx;
   contact.lastAt = state.time.now;
   switch (effect.type) {
-    case 'suite': return { text: effect.key === 'ou' ? whereabouts(ctx, contact, man) : news(ctx, contact, man), more: true };
+    case 'suite': return { text: effect.key === 'ou' ? whereabouts(ctx, contact, man) : effect.key === 'autre' ? speak(ctx, man, 'dit/autre') : news(ctx, contact, man), more: true };
     case 'venue': {
       const started = startTrip(ctx, contact.id, effect.request);
       if (!started) return { text: speak(ctx, man, 'reponse/impossible'), more: false };

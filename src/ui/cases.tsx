@@ -135,11 +135,11 @@ function Act({ s, c, action, clueId = null }: { s: GameState; c: CaseFile; actio
   const rivals = action === 'accuser' ? store.api.map.districts.map((d) => s.streets[d.streetIds[0]!].gang) : [];
   const why = (x: Command) => whyNot(s, x, { cost: cash(data.cost), say: { inutile: 'Déjà fait', deja_fait: 'Déjà fait', introuvable: action === 'repeindre' ? 'Tu n\'as plus cette voiture' : 'Il n\'est plus joignable', conditions_non_remplies: 'Il n\'accepte jamais d\'argent', pas_encore_disponible: 'Pas d\'inspecteur', objet_equipe: 'Range-la d\'abord', trop_tard: 'Trop tard' } });
   const chance = action === 'corrompre' ? bribeOdds(s.crime.inspectors.find((i) => i.id === c.inspectorId) ?? null) : data.success;
-  const { win, lose } = effectOf(s, c, action, c.clues.find((x) => x.id === clueId) ?? null);
+  const { win, lose, later } = effectOf(s, c, action, c.clues.find((x) => x.id === clueId) ?? null);
   const label = data.cost > 0 ? <Price value={data.cost} /> : 'Tenter', sure = SURE[action];
   return (
     <div class={`acte ${rivals.length ? 'large' : ''}`}>
-      <span class="grandit"><b>{data.name}</b><small>{chance > 0 ? <>{pct(chance)} de chance, {clueId === null ? 'enquête' : 'indice'} −{Math.abs(win)}.{ALSO[action]}{chance < 1 && <> Raté : enquête <span class="moins">+{lose}</span>{!isNamed(c) && GIVEN_AWAY[action] && ', et ton nom entre au dossier'}</>}</> : 'Cet inspecteur ne se paie pas'}</small></span>
+      <span class="grandit"><b>{data.name}</b><small>{chance > 0 ? <>{pct(chance)} de chance, {clueId === null ? 'enquête' : 'indice'} −{Math.abs(win)}{later < 0 && <> tout de suite, le reste (−{-later}) sur les prochains indices</>}.{ALSO[action]}{chance < 1 && <> Raté : enquête <span class="moins">+{lose}</span>{!isNamed(c) && GIVEN_AWAY[action] && ', et ton nom entre au dossier'}</>}</> : 'Cet inspecteur ne se paie pas'}</small></span>
       {action === 'accuser' ? <div class="puces">{[...new Set(rivals)].map((g) => <Button key={g} command={command(g)} why={why(command(g))} label={`${data.name} : ${GANGS[g].name}, ${data.cost} $`}>{GANGS[g].name.replace(/^L(es|a) /, '').replace(/^./, (x) => x.toUpperCase())} {label}</Button>)}</div>
         : <Button command={sure ? undefined : command(null)} why={why(command(null))} label={`${data.name}, ${data.cost} $`} onClick={sure && (() => confirmModal({ ...sure, onYes: () => store.dispatch(command(null)) }))}>{label}</Button>}
     </div>

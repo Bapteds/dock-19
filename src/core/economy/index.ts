@@ -25,7 +25,7 @@ export { garageRoom, vehiclePrices } from './garage';
 export { applyFinanceCommand, checkFinanceCommand } from './finance';
 /** Téléphone. Relevé de la semaine, marché noir, soin d'un homme par le médecin. */
 export { carePrice, careFor, checkCare, marketOffers, weekStatement } from './phone';
-export { addItem, createItem, dismantleYield, loseItem, rerollCost, rollLoot } from './items';
+export { addItem, createItem, dismantleYield, fixUnique, loseItem, rerollCost, rollLoot } from './items';
 export { createRecruit, enemyStats, isManAvailable, manStats, maxMen, xpForNextLevel } from './men';
 export { settleMission } from './mission';
 /** V4. Prix de cette ville, à afficher à la place de ceux des données. */

@@ -183,15 +183,19 @@ export function shareOf(state: GameState, file: CaseFile): number {
 function weighed(state: GameState, file: CaseFile, sum: number): number {
   return Math.min(100, sum * shareOf(state, file), isMinor(file) ? SMALL.max + 100 * SMALL.step * linkedCases(state, file) : 100);
 }
+/** Avancement affiché pour cette somme d'indices : arrondi, jamais sous zéro. */
+const progressAt = (state: GameState, file: CaseFile, sum: number): number => Math.round(Math.max(0, weighed(state, file, sum)));
 const collected = (file: CaseFile): number => file.clues.reduce((n, c) => n + (c.collected ? c.strength : 0), num(file.memo, 'ecart'));
 /** Ce que `delta` change vraiment à l'avancement, si `clue` compte (relevé ou non). Pour l'interface. */
 export function realEffect(state: GameState, file: CaseFile, clue: Clue | null, delta: number): number {
   const sum = collected(file) + (clue && !clue.collected ? clue.strength : 0);
-  return Math.round(weighed(state, file, sum + (clue && delta < 0 ? Math.max(delta, -clue.strength) : delta)) - weighed(state, file, sum));
+  return progressAt(state, file, sum + (clue && delta < 0 ? Math.max(delta, -clue.strength) : delta)) - progressAt(state, file, sum);
 }
+/** Ce que `delta` retire sous zéro : rien ne baisse plus, mais les prochains indices en seront diminués. Pour l'interface. */
+export const spareEffect = (state: GameState, file: CaseFile, delta: number): number => Math.round(Math.min(0, weighed(state, file, collected(file) + delta)));
 /** Force des indices relevés, plus ce que les actions du joueur ont ajouté ou retiré. */
 export function refresh(ctx: SimContext, file: CaseFile, clueId: EntityId | null): void {
-  const progress = Math.round(Math.max(0, weighed(ctx.state, file, collected(file))));
+  const progress = progressAt(ctx.state, file, collected(file));
   const me = file.suspects.find((s) => s.isPlayer);
   if (me) me.weight = progress;
   if (progress === file.progress && clueId === null) return;

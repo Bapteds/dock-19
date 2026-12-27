@@ -103,14 +103,16 @@ function tolerates(b: Brain, u: AiUnit, o: Unit): boolean {
   return !inRect(o.pos, b.ctx.map.streets[u.ai.streetId].captureZone);
 }
 /**
- * Téléphone. Un appelé en voiture qui ne fait que traverser : rien ne le distingue d'un passant. Arrêté depuis `STOPPED` secondes, descendu,
- * ou s'il vient de tirer, il redevient une cible comme une autre. `phone/trips.ts` note dans `arretA` quand sa voiture a avancé.
+ * Téléphone. Un appelé en voiture qui ne fait que traverser : rien ne le distingue d'un passant, même arrêté dans un bouchon. Descendu, s'il
+ * vient de tirer, ou garé depuis `STOPPED` secondes, il redevient une cible comme une autre. `phone/trips.ts` note dans `arretA` quand sa voiture a avancé.
  */
 const STOPPED = 6;
 function passesBy(b: Brain, o: Unit): boolean {
   if (o.memo.venue === undefined || o.vehicleId === null || b.now - shotAt(o) < AI.police.loseTrackAfter) return false;
   const trip = b.ctx.state.phone.trips.find((t) => t.unitIds.includes(o.id));
-  return trip !== undefined && b.now - Number(trip.memo.arretA) < STOPPED;
+  if (!trip) return false;
+  const driver = vehicleById(b.ctx.state, o.vehicleId)?.seats[0];
+  return (trip.stage === 'route' && driver != null && trip.unitIds.includes(driver)) || b.now - Number(trip.memo.arretA) < STOPPED;
 }
 /** Ville : ce que cette unité ne regarde même pas. */
 function ignores(b: Brain, u: AiUnit, o: Unit, d: number): boolean {

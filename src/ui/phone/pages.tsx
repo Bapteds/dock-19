@@ -2,7 +2,7 @@
 import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useMemo, useRef, useState } from 'preact/hooks';
 import { clockOf, temperatureOf } from '../../core/city';
-import { appsOf, contactById, nameOf, shortNameOf, checkRequest, deviceOf, noAnswerOf, noticesOf, phoneText, quoteOf, relationOf, serviceOf, tripOf, unreadOf, whereIs } from '../../core/phone';
+import { appsOf, contactById, nameOf, shortNameOf, checkRequest, deviceOf, keyFor, noAnswerOf, noticesOf, pactWith, phoneText, quoteOf, relationOf, serviceOf, spanOf, tripOf, unreadOf, whereIs } from '../../core/phone';
 import { personOf } from '../../core/npc';
 import { V4_OPEN, manById, streetAt, unitById } from '../../core/query';
 import type { AppId, CallLogEntry, Contact, DealRequest, GameState, Message, NavTarget, PhoneNotice, PhoneSettings, TextRef } from '../../core/types';
@@ -152,10 +152,10 @@ export function Card({ s, contactId }: { s: GameState; contactId: string }) {
   const c = contactById(s, contactId);
   if (!c) return null;
   const man = c.ref.type === 'homme' ? manById(s, c.ref.manId) : null, service = serviceOf(c), relation = Math.round(relationOf(s, c));
-  const why = c.kind === 'homme' ? noAnswerOf(s, c.id) : null;
+  const why = c.kind === 'homme' || c.kind === 'ami' ? noAnswerOf(s, c.id) : null, truce = c.ref.type === 'rival' ? pactWith(s, c.ref.gangId, 'treve') : null;
   // Un homme, un ami, un habitant ont une humeur ; un comptoir, un avis sur toi.
   const callable = !c.gone && c.kind !== 'inconnu' && (c.hasNumber || c.kind === 'homme');
-  const warning = why === 'en_mission' ? 'Il ne répondra pas pendant sa mission' : why === 'blesse' ? 'Trop blessé pour répondre' : null;
+  const warning = why === 'en_mission' ? 'Il ne répondra pas pendant sa mission' : c.kind === 'ami' && (why === 'blesse' || why === 'dette') ? line({ key: keyFor(s, c, `appel/absent/${why}`), variant: 0, params: {} }) : why === 'blesse' ? 'Trop blessé pour répondre' : null;
   return (
     <>
       <header class="tel-tete"><h2 class="sr">{nameOf(s, c)}</h2>
@@ -171,6 +171,7 @@ export function Card({ s, contactId }: { s: GameState; contactId: string }) {
           {service && <Key onClick={() => goTo({ type: 'point', pos: service.pos })}><Icon id="aller" /><span>Y aller</span></Key>}
         </div>
         {warning && <p class="tel-note">{warning}</p>}
+        {truce && <p class="tel-note">Trêve encore {spanOf(truce.until - s.time.now)}, avec son gang seulement. Les autres peuvent t'attaquer.</p>}
         <dl>
           {placeOf(s, c) && <div><dt>Où</dt><dd>{placeOf(s, c)}</dd></div>}
           {callable && c.kind !== 'hopital' && <>

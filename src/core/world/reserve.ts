@@ -48,6 +48,12 @@ export function crowdExtra(mission: MissionState, id: StreetId): number {
   return crowded ? Math.max(0, Math.min(crowded.max, teamOrFallen(mission).length - crowded.from + 1)) : 0;
 }
 
+/** Hommes que ce nombre fera sortir en plus, tant que la garnison est chez elle. */
+export function crowdMen({ mission }: GameState, id: StreetId): number {
+  const { crowded } = STREETS[id];
+  return crowded && mission?.sortie && !mission.sortie.fronts[id].deployed ? crowdExtra(mission, id) * squadList(crowded.squad).length : 0;
+}
+
 /** `squad` null : la rue a changé de gang, on connaît le nombre et pas le détail. */
 export interface Foes { count: number; gang: GangId; squad: SquadData | null }
 /**
@@ -74,4 +80,19 @@ export function streetFoes(state: GameState, id: StreetId, part: 'prise' | 'vagu
   const squad: SquadData = {};
   for (const e of list) squad[e] = (squad[e] ?? 0) + 1;
   return { count: list.length, gang, squad };
+}
+
+/** Les renforts d'une prise, toutes vagues comprises. */
+export const backupCount = (state: GameState, id: StreetId): number => streetFoes(state, id, 'renfort').count * STREETS[id].reinforcementWaves;
+
+/**
+ * Difficulté à annoncer. Une rue passée à un autre gang n'a plus ses hommes : elle vaut celle, chez ce gang, qui en aligne le plus
+ * près d'autant. Pas la rue de son chef, qui ne vient pas.
+ */
+export function streetDifficulty(state: GameState, id: StreetId): number {
+  const { gang } = state.streets[id], { district, difficulty } = STREETS[id];
+  if (gang === DISTRICT_PLAN[district].gang) return difficulty;
+  const { streets, bossStreet } = Object.values(DISTRICT_PLAN).find((d) => d.gang === gang)!;
+  const { count } = streetFoes(state, id, 'prise'), gap = (x: StreetId) => Math.abs(squadList(STREETS[x].gang).length - count);
+  return STREETS[streets.filter((x) => x !== bossStreet).sort((a, b) => gap(a) - gap(b) || STREETS[a].difficulty - STREETS[b].difficulty)[0]].difficulty;
 }

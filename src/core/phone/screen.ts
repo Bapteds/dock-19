@@ -49,7 +49,7 @@ export function noticesOf(state: GameState): PhoneNotice[] {
   if (Number(phone.memo.rappelA ?? 0) > time.now && !phone.settings.silent) out.push(notice('silencieux', 'ligne', 'silencieux', time.now, null));
   const device = deviceOf(state);
   if (device?.signs.length) out.push(notice('ligne', 'ligne', `ligne_${device.signs.at(-1)}`, device.watchedSince ?? 0, null));
-  for (const i of phone.incidents) if (i.stage === 'accepte' && i.memo.seul !== true && i.memo.dealId === undefined) out.push(notice(`evenement:${i.id}`, 'evenement', 'evenement', i.startedAt, i.contactId, { nom: nameFor(i.contactId), temps: spanOf(i.until - time.now) }));
+  for (const i of phone.incidents) if (i.stage === 'accepte' && i.memo.seul !== true && i.memo.dealId === undefined && i.memo.equipeId === undefined) out.push(notice(`evenement:${i.id}`, 'evenement', 'evenement', i.startedAt, i.contactId, { nom: nameFor(i.contactId), temps: spanOf(i.until - time.now) }));
   for (const d of phone.deals) out.push(notice(`marche:${d.id}`, 'marche', d.stage === 'sur_place' ? (!d.pos ? 'marche_porte' : d.streetId ? 'marche_la' : 'marche_ici') : `marche_${d.way}`, d.madeAt, d.contactId, { nom: nameFor(d.contactId), temps: spanOf(d.at - time.now), rue: d.streetId ? streetName(d.streetId) : '' }));
   out.sort((a, b) => b.at - a.at);
   // Un inconnu croisé dans la rue n'est pas une venue ; un rendez-vous a déjà sa carte.

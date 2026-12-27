@@ -1,6 +1,6 @@
 # Défauts connus
 
-Liste mise à jour le 25 décembre 2026, après la correction d'une quarantaine de défauts trouvés en écrivant l'encyclopédie. Elle couvre tout le jeu, de la V1 au téléphone.
+Liste mise à jour le 27 décembre 2026, à la fin de la passe de réparation (détail en bas de page). Elle couvre tout le jeu, de la V1 au téléphone.
 
 - **Gravité** : bloquant (on ne peut plus jouer normalement), gênant (on le remarque et cela énerve), mineur (petit détail).
 - **Comment on le sait** : vu en jeu (dans Chrome, touches et souris), simulation (le jeu tourne sans écran, beaucoup de fois), lecture du code, ou repris (écrit dans un document d'une vague passée, pas revérifié).
@@ -16,26 +16,20 @@ Liste mise à jour le 25 décembre 2026, après la correction d'une quarantaine 
 ## Ouverts : téléphone
 | Ce que voit le joueur | Quand | Gravité | Comment on le sait |
 |---|---|---|---|
-| Un ami qui vient **à pied** par la rue d'un gang peut s'y faire tirer dessus, sans avertissement. En voiture, le gang le laisse passer, sauf s'il s'arrête plus de 6 secondes | Appel loin de la planque | Gênant | Simulation |
+| Un ami qui vient **à pied** par la rue d'un gang peut s'y faire tirer dessus, sans avertissement. En voiture, le gang le laisse passer, même arrêté dans un bouchon. Mais s'il renverse un homme du gang, on lui tire dessus : 1 mort sur 6 venues en rue bloquée | Appel loin de la planque | Gênant | Simulation |
 | Un homme appelé arrive parfois avec un peu de vie en moins | 5 trajets sur 46 | Mineur | Simulation, cause non trouvée |
-| « Il vient à toi dans 5 secondes » reste bloqué sur 5 pendant un embouteillage | Livraison, rendez-vous | Mineur | Vu en jeu |
 | On peut manquer un appel important : il sonne 12 secondes, puis il faut lire le message ou rappeler | Appel pendant une action | Mineur | Vu en jeu |
-| Le témoin répond « Je vais y réfléchir » pendant que le jeu annonce qu'il a pris l'argent | Payer un témoin | Mineur | Vu en jeu |
 | On peut vendre à la main au receleur un objet resté à la planque | Vente | Mineur | Vu en jeu |
-| « Prendre » reste proposé pour un objet déjà photographié | Photo d'un objet | Mineur | Vu en jeu |
-| Une trêve ne protège que du gang qui l'a signée. Un autre gang venu attaquer la même rue tire quand même, sans que ce soit expliqué | Trêve | Mineur | Vu en jeu |
 | Une patrouille envoyée par un piège s'éloigne d'abord, et arrive après 20 à 25 secondes | Rendez-vous piégé par la police | Mineur | Vu en jeu |
-| L'écran propose de demander le numéro de presque chaque passant connu | Dans la rue | Mineur | Vu en jeu |
 | Certains cambrioleurs ont des demi-heures sans événement : téléphone saisi ou déchargé | Longue partie | Mineur | Simulation, repris |
-| La cause « circulation » d'un retard n'a jamais été vue. L'écran dit « bloqué » | Venue en voiture | Mineur | Repris |
 
 ## Ouverts : police et crimes
 | Ce que voit le joueur | Quand | Gravité | Comment on le sait |
 |---|---|---|---|
 | Sans rien faire, arme en main, il a 5 à 10 secondes entre « Te rendre » et les tirs | Arrivée d'une patrouille | Mineur | Vu en jeu |
 | Dès que le joueur possède un bien, la planque n'est plus jamais perquisitionnée : sa réserve n'y risque rien | Mandat contre lui | Gênant | Lecture du code |
+| Une voiture de police peut renverser le joueur s'il a tiré dans les 10 dernières secondes. Règle écrite, à trancher par Baptiste | Poursuite | Gênant | Simulation : 10 fois sur 36 |
 | Aucune caméra ne donne d'indice à la police, alors que la conception en prévoit | Enquête | Mineur | Lecture du code |
-| Deux crimes au même endroit : les agents venus pour le premier ignorent le second, traité plus tard | Rare | Mineur | Repris |
 | Un véhicule de secours peut rester coincé contre un mur, puis disparaît quand on ne le voit plus | 1 bouchon sur 20 faits exprès | Mineur | Simulation, repris |
 | Pendant la prise d'une rue, une balle perdue près d'une ambulance fait parfois monter la recherche au maximum | Prise de rue | Mineur | Repris ; en grande partie corrigé en V4 |
 | Un voisin crie « Au secours » ou « Police ! » sans raison visible | Cambriolage | Mineur | Vu en jeu, cause non cherchée |
@@ -44,20 +38,16 @@ Liste mise à jour le 25 décembre 2026, après la correction d'une quarantaine 
 | Ce que voit le joueur | Quand | Gravité | Comment on le sait |
 |---|---|---|---|
 | Un habitant qui dort derrière un mur n'entend pas le téléphone. Dans la même pièce, il se réveille aussitôt | Appel pendant un vol | Mineur | Vu en jeu, voulu |
-| 8 meubles sur 292, collés à une fenêtre, se fouillent avec T au lieu de E | Cambriolage | Mineur | Repris |
-| « Fourgon blindé en vue » s'affiche alors qu'on est dans une maison | Cambriolage | Mineur | Vu en jeu |
-| Un commerçant reste immobile pendant qu'on le menace | Racket | Mineur | Repris |
+| Un commerçant reste immobile pendant la menace du racket, tant qu'on ne le vise pas | Racket | Mineur | Vu en jeu quand on le vise : il se baisse |
+| Dans l'épicerie, selon la place, E propose « Demander son numéro » avant « Vider la caisse », qui passe sous T | Premier braquage | Mineur | Vu en jeu |
 
 ## Ouverts : ville et voitures
 | Ce que voit le joueur | Quand | Gravité | Comment on le sait |
 |---|---|---|---|
-| Une voiture laissée dans la rue devant la planque crée un bouchon : les conducteurs abandonnent leur voiture | Voiture mal garée | Gênant | Vu en jeu |
-| Devant la villa 19, on entre de 17 cm dans un fourgon garé | Villa 19 | Mineur | Simulation. Corriger fermait une porte : laissé |
+| Les passants de la foule peuvent encore mordre le bord d'une voiture garée | Partout | Mineur | Lecture du code, non mesuré |
 | La cinquième voiture d'un garage n'est pas dessinée | Plus de quatre voitures | Mineur | Repris, voulu |
-| Le trajet conseillé à pied passe à travers des voitures garées | Itinéraire | Mineur | Repris |
 | Un visiteur est mort en chemin une fois sur 54, sans explication. Jamais revu en 500 trajets | Rare | Mineur | Simulation. Une cause possible est corrigée, pas certain que ce soit elle |
-| Le blessé couché dans une voiture garde son compte à rebours figé à 1:00 | Transport d'un blessé | Mineur | Vu en jeu |
-| Des voitures restent parfois bloquées derrière une épave | Balade | Mineur | Repris de la V2 |
+| Une épave cernée par des voitures abandonnées peut rester sur place, et dans une rue étroite un camion de secours en travers ne repart que hors de vue | Accident | Mineur | Simulation |
 | Une petite saccade peut arriver quand on fait traverser la ville à une voiture | Trajet long | Mineur | Simulation : 20 ms au pire, 39 avant correction |
 
 ## Ouverts : combats et argent
@@ -190,62 +180,62 @@ Tri du 25 décembre 2026, sur le commit `6176e59`. Rien n'est noté « réparé 
 ### B. Défauts plus légers (vague 3)
 | N° | Au tri | Constat | État final |
 |---|---|---|---|
-| B1 | En partie | Réglé pour les amis ; un choix reste caché chez l'informateur, peut-être chez un homme ou le médecin | À faire |
-| B2 | En partie | Blessé : juste. Après une dette : encore « fâché » | À faire |
-| B3 | Présent | 22 tirages ratés sur 60 notés « Tu as aidé » | À faire |
-| B4 | Présent | La réplique est choisie avant le tirage | À faire |
+| B1 | En partie | Réglé pour les amis ; un choix reste caché chez l'informateur, peut-être chez un homme ou le médecin | Réparé, vu en jeu : chez l'informateur, « Autre chose » montre les trois choix cachés, puis revient au début |
+| B2 | En partie | Blessé : juste. Après une dette : encore « fâché » | Réparé, simulation seulement |
+| B3 | Présent | 22 tirages ratés sur 60 notés « Tu as aidé » | Réparé, simulation seulement |
+| B4 | Présent | La réplique est choisie avant le tirage | Réparé, simulation seulement : la réplique suit le résultat du tirage |
 | B5 | Déjà corrigé | Tous saisis à l'arrestation, un indice chacun | Déjà réparé avant la passe |
-| B6 | Présent | Rien ne compare avec la galerie | À faire |
-| B7 | Présent | 19 passants nommés sur 35 affichent le choix | À faire |
-| B8 | En partie | « Dans la circulation » s'affiche, mais l'estimation reste figée 9 à 22 s avant | À faire |
-| B9 | Présent | La clé impose la couleur suivante | À faire |
+| B6 | Présent | Rien ne compare avec la galerie | Réparé, simulation seulement |
+| B7 | Présent | 19 passants nommés sur 35 affichent le choix | Réparé, vu en jeu : aucun des 18 passants approchés ne le propose sans raison, et le choix revient quand la personne sait quelque chose de neuf |
+| B8 | En partie | « Dans la circulation » s'affiche, mais l'estimation reste figée 9 à 22 s avant | Réparé, simulation seulement : le temps annoncé monte dès que la voiture ralentit, figé 4 secondes au pire |
+| B9 | Présent | La clé impose la couleur suivante | Réparé, vu en jeu : la couleur se choisit au garage du téléphone comme pendant l'appel, et la voiture la prend |
 | B10 | Déjà corrigé | Lecture du code | Déjà réparé avant la passe |
-| B11 | Présent | 0 témoin entendu et 0 inspecteur sur 60 pour le second crime | À faire |
+| B11 | Présent | 0 témoin entendu et 0 inspecteur sur 60 pour le second crime | Réparé, simulation seulement |
 | B12 | Déjà corrigé | Lecture du code | Déjà réparé avant la passe |
-| B13 | En partie | Repeinte si l'action réussit. Ratée (15 %), 180 $ perdus sans pouvoir réessayer | À faire |
+| B13 | En partie | Repeinte si l'action réussit. Ratée (15 %), 180 $ perdus sans pouvoir réessayer | Réparé, vu en jeu : action ratée, la voiture change quand même de couleur et n'est plus recherchée |
 | B14 | Déjà corrigé | Écran et vagues réelles font le même calcul | Déjà réparé avant la passe |
-| B15 | En partie | Gang actuel affiché ; difficulté d'origine, et renforts absents de l'alerte et du panneau en ville | À faire |
-| B16 | Présent | Les rues de gang ouvertes sont refusées : à remettre | À faire |
+| B15 | En partie | Gang actuel affiché ; difficulté d'origine, et renforts absents de l'alerte et du panneau en ville | Réparé, vu en jeu : la vraie difficulté est sur la carte, à la planque et dans le calcul des équipes. Les rues qui n'ont pas changé de gang gardent la leur |
+| B16 | Présent | Les rues de gang ouvertes sont refusées : à remettre | Réparé, vu en jeu : escorte envoyée depuis la carte dans la rue d'un gang |
 | B17 | Déjà corrigé | Attente tenue après 12 autres missions | Déjà réparé avant la passe |
 | B18 | Déjà corrigé | Le butin suit la rue attaquée | Déjà réparé avant la passe |
 | B19 | Déjà corrigé | Bouton « Faire surveiller », mission jouée | Déjà réparé avant la passe |
-| B20 | Présent | Seul « Exiger » le fait réagir | À faire |
-| B21 | Présent | L'entrée ne lit pas l'état de la porte | À faire |
-| B22 | En partie | 3 meubles inaccessibles avec E, 9 autres depuis la moitié des places | À faire |
-| B23 | Présent | Le texte ne regarde pas s'il était déjà là | À faire |
-| B24 | Présent | Plus large : après une alarme, la serrure n'est jamais changée (15 minutes testées) | À faire |
-| B25 | Présent | Le filtre se fait par emplacement, pas par objet | À faire |
-| B26 | Présent | 8 logements sur 175 ont un doublon | À faire |
-| B27 | En partie | Aucune voiture traversée ; le tracé mord encore le bord dans 51 trajets sur 352, de 26 cm au pire | À faire |
-| B28 | Présent | 17 cm reproduits. Les piétons ne sont pas repoussés par les voitures garées | À faire |
-| B29 | Présent | Seule la distance au fourgon est regardée | À faire |
-| B30 | Impossible à confirmer | La simulation seule reste sous 11 ms : à mesurer dans le navigateur avant de toucher | À faire |
-| B31 | En partie | 0 renversé sur 108 s'il est immobile ou se rend. 10 sur 36 s'il a tiré dans les 10 s : règle écrite, à trancher par Baptiste | À faire |
-| B32 | En partie | Vol : 27 au plus, un seul témoin. Double compte encore possible pour un crime grave | À faire |
-| B33 | En partie | Bon si on est seul. Avec deux hommes, ils tirent d'eux-mêmes et annulent l'avertissement, qui dit seulement « Là-bas ! » | À faire |
-| B34 | En partie | Rue libre : jamais touché. Arrêté dans un bouchon chez un gang, il redevient une cible après 6 s | À faire |
-| B35 | En partie | Étiquettes bonnes. Plusieurs conseils affichés en même temps | À faire |
+| B20 | Présent | Seul « Exiger » le fait réagir | Réparé, vu en jeu : visé, le commerçant se baisse et le passant lève les mains. Reste : la menace du racket, sans viser, ne le fait pas réagir |
+| B21 | Présent | L'entrée ne lit pas l'état de la porte | Réparé, vu en jeu : « Entrer, la porte est ouverte », sans refaire la serrure |
+| B22 | En partie | 3 meubles inaccessibles avec E, 9 autres depuis la moitié des places | Réparé, vu en jeu dans une maison : ses 4 meubles se fouillent avec E, la fenêtre passe sous T. Les autres maisons : simulation seulement |
+| B23 | Présent | Le texte ne regarde pas s'il était déjà là | Réparé, simulation seulement |
+| B24 | Présent | Plus large : après une alarme, la serrure n'est jamais changée (15 minutes testées) | Réparé, vu en jeu : après une alarme, la serrure change dès que l'équipe est partie, et la clé ne sert plus |
+| B25 | Présent | Le filtre se fait par emplacement, pas par objet | Réparé, vu en jeu : fiche d'un cocktail Molotov légendaire à 4 bonus, sans effet inutile |
+| B26 | Présent | 8 logements sur 175 ont un doublon | Réparé, simulation seulement |
+| B27 | En partie | Aucune voiture traversée ; le tracé mord encore le bord dans 51 trajets sur 352, de 26 cm au pire | Réparé, simulation seulement |
+| B28 | Présent | 17 cm reproduits. Les piétons ne sont pas repoussés par les voitures garées | Réparé, simulation seulement. Reste : les passants de la foule suivent un autre code, non mesuré |
+| B29 | Présent | Seule la distance au fourgon est regardée | Réparé, vu en jeu : dans une maison, ni message, ni étiquette, ni repère sur la mini-carte |
+| B30 | Impossible à confirmer | La simulation seule reste sous 11 ms : à mesurer dans le navigateur avant de toucher | À compléter : travail en cours dans l'affichage |
+| B31 | En partie | 0 renversé sur 108 s'il est immobile ou se rend. 10 sur 36 s'il a tiré dans les 10 s : règle écrite, à trancher par Baptiste | Reste : pas modifié. Une voiture de police peut renverser le joueur s'il a tiré dans les 10 dernières secondes. Baptiste décidera |
+| B32 | En partie | Vol : 27 au plus, un seul témoin. Double compte encore possible pour un crime grave | Réparé, simulation seulement |
+| B33 | En partie | Bon si on est seul. Avec deux hommes, ils tirent d'eux-mêmes et annulent l'avertissement, qui dit seulement « Là-bas ! » | Réparé, vu en jeu avec deux hommes : ils ne tirent pas, le garde dit « Éloigne-toi, ou il frappe » et laisse 12 secondes |
+| B34 | En partie | Rue libre : jamais touché. Arrêté dans un bouchon chez un gang, il redevient une cible après 6 s | Reste : arrêté dans un bouchon, il n'est plus une cible, mais un visiteur sur 6 meurt encore en rue bloquée s'il renverse un homme du gang (simulation) |
+| B35 | En partie | Étiquettes bonnes. Plusieurs conseils affichés en même temps | Réparé, vu en jeu : un seul conseil à la fois pendant les 50 premières secondes, pause comprise |
 
 ### C. Textes (vague 3)
 | N° | Au tri | Constat | État final |
 |---|---|---|---|
-| C1 | En partie | 60 s annoncées, les 26 s d'alarme non dites | À faire |
-| C2 | En partie | Manquent le bouclier, la compétence de tir et la voiture | À faire |
-| C3 | Présent | Phrase affichée, et un effet ajouté par erreur (15 %) à retirer | À faire |
-| C4 | Présent |  | À faire |
+| C1 | En partie | 60 s annoncées, les 26 s d'alarme non dites | Réparé, vu en jeu |
+| C2 | En partie | Manquent le bouclier, la compétence de tir et la voiture | Réparé, vu en jeu : bouclier, compétence de tir et voiture sont cités. Reste : la précision de l'arme ne l'est pas |
+| C3 | Présent | Phrase affichée, et un effet ajouté par erreur (15 %) à retirer | Réparé, vu en jeu |
+| C4 | Présent |  | Réparé, vu en jeu |
 | C5 | Déjà corrigé |  | Déjà réparé avant la passe |
 | C6 | Déjà corrigé |  | Déjà réparé avant la passe |
-| C7 | Présent | La règle est bien l'arrêt du temps en voiture ; rien ne le dit | À faire |
-| C8 | En partie | Témoin et arme justes. Accuser et corrompre annoncent plus que la baisse immédiate | À faire |
+| C7 | Présent | La règle est bien l'arrêt du temps en voiture ; rien ne le dit | Réparé, vu en jeu |
+| C8 | En partie | Témoin et arme justes. Accuser et corrompre annoncent plus que la baisse immédiate | Réparé, vu en jeu |
 | C9 | Déjà corrigé |  | Déjà réparé avant la passe |
 | C10 | Déjà corrigé |  | Déjà réparé avant la passe |
 | C11 | Déjà corrigé |  | Déjà réparé avant la passe |
-| C12 | Présent |  | À faire |
-| C13 | Présent |  | À faire |
-| C14 | Présent | Rien ne parle des autres gangs | À faire |
+| C12 | Présent |  | Réparé, vu en jeu |
+| C13 | Présent |  | Réparé, vu en jeu |
+| C14 | Présent | Rien ne parle des autres gangs | Réparé, vu en jeu |
 | C15 | Déjà corrigé |  | Déjà réparé avant la passe |
-| C16 | En partie | Le chef est cité, mais rien ne dit avant 19 s qu'il doit tomber | À faire |
-| C17 | En partie | Le total est juste, la raison n'est dite qu'à leur arrivée | À faire |
-| C18 | En partie | Dit pour la prise, pas pour le braquage du menu | À faire |
-| C19 | Présent | Le texte pousse à attendre pour rien | À faire |
-| C20 | Présent | L'écran n'écoute pas les pertes de réputation | À faire |
+| C16 | En partie | Le chef est cité, mais rien ne dit avant 19 s qu'il doit tomber | Réparé, vu en jeu |
+| C17 | En partie | Le total est juste, la raison n'est dite qu'à leur arrivée | Réparé, vu en jeu |
+| C18 | En partie | Dit pour la prise, pas pour le braquage du menu | Réparé, vu en jeu |
+| C19 | Présent | Le texte pousse à attendre pour rien | Réparé, vu en jeu |
+| C20 | Présent | L'écran n'écoute pas les pertes de réputation | Réparé, vu en jeu pour un civil blessé ou tué et des secours attaqués. « Corps découvert » ne s'affiche presque jamais : en V4, un corps trouvé par l'enquête ne retire pas de réputation |

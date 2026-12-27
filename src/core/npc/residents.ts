@@ -38,6 +38,19 @@ const weights = <K extends string>(table: Record<K, { weight: number }>) => Obje
 export const TEMPERS = weights(NPC.tempers);
 export const JOBS = weights(NPC.jobs);
 
+/** Nom d'avant, pour ceux qui portaient le prénom d'un autre membre du foyer. Rempli en même temps que les noms. Pour `people/twins.ts`. */
+export const formerNames = new Map<string, string>();
+/** Un prénom par personne sous un même toit : le second prend le suivant libre de la liste, sans nouveau tirage. Les autres gardent le leur. */
+export function distinct(picked: readonly { given: string; list: readonly string[] }[]): string[] {
+  const used = new Set(picked.map((p) => p.given));
+  return picked.map(({ given, list }, i) => {
+    if (!picked.slice(0, i).some((p) => p.given === given)) return given;
+    const at = list.indexOf(given), next = list.map((_, k) => list[(at + k) % list.length]).find((n) => !used.has(n)) ?? given;
+    used.add(next);
+    return next;
+  });
+}
+
 const cached = new Map<string, Resident[]>();
 
 /** Habitants d'une maison, ou commerçants d'une boutique : toujours les mêmes. Pure. */
@@ -56,12 +69,17 @@ function build(home: HomeDef): Resident[] {
   const count = rng.int(...HOMES.levels[home.level].residents);
   const family = rng.pick(LAST);
   const models = rng.shuffle(ENEMIES.habitant.models as CharacterModelId[]);
-  return Array.from({ length: count }, (_, i) => {
-    const model = models[i % models.length];
+  const drawn = Array.from({ length: count }, (_, i) => {
+    const model = models[i % models.length], list = model.startsWith('passante') ? WOMEN : MEN;
     return {
-      id: `${home.id}:${i}`, homeId: home.id, name: `${rng.pick(model.startsWith('passante') ? WOMEN : MEN)} ${family}`, model,
-      temper: rng.weighted(TEMPERS), job: home.kind === 'commerce' ? 'boutique' : rng.weighted(JOBS),
+      list, given: rng.pick(list), id: `${home.id}:${i}`, homeId: home.id, model,
+      temper: rng.weighted(TEMPERS), job: home.kind === 'commerce' ? 'boutique' as const : rng.weighted(JOBS),
     };
+  });
+  const names = distinct(drawn);
+  return drawn.map(({ list: _, given, ...r }, i) => {
+    if (names[i] !== given) formerNames.set(r.id, `${given} ${family}`);
+    return { ...r, name: `${names[i]} ${family}` };
   });
 }
 

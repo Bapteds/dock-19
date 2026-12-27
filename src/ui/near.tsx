@@ -1,7 +1,9 @@
 /** À côté du personnage : l'action possible, le meuble ouvert, la serrure. Suit sa place à l'écran, image par image. */
 import { useEffect, useRef } from 'preact/hooks';
+import { isStalling } from '../core/npc/demand';
 import { isStartled } from '../core/npc/react';
 import { bagRoom, bagSize, isDirect } from '../core/player';
+import { hasSupply } from '../core/player/bag';
 import { intentOf } from '../core/player/move';
 import { isPhoneOut } from '../core/phone';
 import { angleDelta, distance, headingTo, isActive } from '../core/query';
@@ -117,12 +119,14 @@ function obeys(s: GameState, o: Offer | null): boolean {
   const c = o?.command;
   return c?.type === 'demand' && o!.reason !== null && 'unitId' in c.target && (s.npc.minds[c.target.unitId]?.demand ?? null) !== null;
 }
+/** Le coffre ne s'ouvrira pas de sa main : le dire, et dire quoi faire. */
+const stalls = (s: GameState): boolean => !!s.mission?.units.some((o) => isActive(o) && isStalling(s.npc.minds[o.id]));
 function Act() {
   useMission((_, s) => {
     const u = hero(s);
     if (!u) return '';
     const p = proposal(s), t = task(s, u);
-    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), u.order?.type, doing(u), progress(u) !== null, t, s.homes.active?.lock !== null, canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true, startled(s) !== null, obeys(s, p)].join('|');
+    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), u.order?.type, doing(u), progress(u) !== null, t, s.homes.active?.lock !== null, canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true, startled(s) !== null, obeys(s, p), stalls(s)].join('|');
   });
   const s = store.api.getState()!, u = hero(s);
   if (!u || !isActive(u) || s.homes.active?.lock) return null;
@@ -143,11 +147,12 @@ function Act() {
   const wait = startled(s) !== null;
   // Il tient quelqu'un : ce qu'il peut encore exiger se lit aussi bien que la touche Agir.
   const held = isDemand(p) && others(s)[0] !== undefined && isDemand(others(s)[0]!);
-  const words = more.slice(0, SHOWN);
+  const words = more.slice(0, SHOWN), fake = stalls(s);
   return (
     <>
       {leave}
-      {obeys(s, p) ? <p class="invite refus obeit"><b>Il s'exécute</b><small>reste près de lui</small></p> : p && <p class={`invite ${p.reason ? 'refus' : ''} ${wait ? 'calme' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{p.reason && <small>{p.note ?? REASONS[p.reason]}</small>}</p>}
+      {fake && <p class="invite refus obeit"><b>Il fait semblant : il n'ouvrira pas</b><small>{hasSupply(s, 'perceuse') ? 'ouvre le coffre toi-même, à la perceuse' : 'il te faut une perceuse, chez un receleur'}</small></p>}
+      {fake && obeys(s, p) ? null : obeys(s, p) ? <p class="invite refus obeit"><b>Il s'exécute</b><small>reste près de lui</small></p> : p && <p class={`invite ${p.reason ? 'refus' : ''} ${wait ? 'calme' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{p.reason && <small>{p.note ?? REASONS[p.reason]}</small>}</p>}
       {!leave && !wait && words.length > 0 && <p class={`invite autre ${held ? 'tenu' : ''}`}><kbd>{keyLabel('autre')}</kbd><span>{held ? <><b>{words[0]}</b>{words[1] && `, ${words[1].charAt(0).toLowerCase()}${words[1].slice(1)}`}</> : words.join(', ')}{more.length > SHOWN && '…'}</span></p>}
       {give}
     </>

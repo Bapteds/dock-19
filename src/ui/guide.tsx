@@ -1,16 +1,18 @@
 /**
  * Conseils courts, une seule fois par partie : les touches, la voiture, la ville, puis le premier cambriolage et la première
- * vente. Ils s'effacent seuls et rien ne s'arrête. La suite (blanchir, acheter) se lit dans « À faire », à la planque.
+ * vente. Un seul conseil à l'écran à la fois. Ils s'effacent seuls et rien ne s'arrête. La suite (blanchir, acheter) se lit dans « À faire », à la planque.
  */
 import type { ComponentChildren } from 'preact';
 import type { KeyAction } from '../app/keys';
+import { isPhoneOut } from '../core/phone';
 import { distance, isActive } from '../core/query';
 import type { Command, GameState, Unit } from '../core/types';
+import { isAlerted } from './blame';
 import { ride } from './cars';
 import { hero, isDirectView, others, proposal } from './direct';
 import { keyLabel, keyNames, moveLabel } from './keyboard';
 import { currentDistrict } from './map';
-import { adviceLine } from './places';
+import { adviceLine, strolling } from './places';
 import { inPrison } from './prison';
 import { store, useGame, useLocal, type GuideId } from './store';
 import { v3Open } from './text';
@@ -59,13 +61,16 @@ export function watchGuides(s: GameState): void {
   if (s.phase !== 'mission' || !s.mission?.sortie || busy(s)) { closeGuide(); return; }
   const me = hero(s);
   if (me && !isActive(me)) { closeGuide(); return; }
+  // Le téléphone sorti a ses propres conseils.
+  if (isPhoneOut(s)) { closeGuide(); return; }
   const jail = inPrison(s);
   // Les mains vides, entre des murs : les conseils de la rue attendent la sortie.
   if (jail && store.local.guide !== 'prison') closeGuide();
   const driving = me ? me.vehicleId !== null : !!ride()?.driver;
   // Au volant, les touches de la marche n'aident plus, et l'inverse.
   if (me && store.local.guide === (driving ? 'perso' : 'volant')) finishGuide();
-  if (store.local.guide) return;
+  // L'annonce de la sortie dit déjà quoi faire : le reste attend qu'elle soit lue.
+  if (store.local.guide || store.local.announce) return;
   const wanted: (GuideId | false)[] = jail ? ['prison'] : [me !== null && !driving && 'perso', driving && 'volant', ...(me && v3Open(store.api.map) ? theft(s, me) : []), currentDistrict(s) !== 'banlieue' && 'ville'];
   const id = wanted.find((x): x is GuideId => x !== false && !known(s).includes(x));
   if (!id) return;
@@ -102,15 +107,25 @@ function HomeLine() {
     default: return enter ? <><K of="agir" /> entrer</> : <>Tourne-toi vers elle pour l'observer</>;
   }
 }
+/** Le conseil affiché. Les touches du personnage ne servent pas en pause. */
+const shownGuide = (s: GameState): GuideId | null => {
+  const { guide } = store.local;
+  return guide && (hero(s) === null || guide === 'ville' || isDirectView(s)) ? guide : null;
+};
+/** La phrase « quoi faire » de l'écran des ordres : elle laisse passer l'annonce qui la dit, et le conseil de passage. */
+export function orderTip(s: GameState): string | null {
+  const tip = isAlerted(s) || !strolling(s.mission!) ? null : adviceLine(s);
+  return tip && !shownGuide(s) && store.local.announce?.detail !== tip ? tip : null;
+}
+/** Un conseil est à l'écran : les autres attendent leur tour. */
+export const advised = (s: GameState): boolean => shownGuide(s) !== null || (s.phase === 'mission' && !isDirectView(s) && orderTip(s) !== null);
 export function GuideCard() {
-  const { guide } = useLocal((l) => l.guide);
-  const first = adviceLine(useGame((g) => adviceLine(g) ?? ''));
-  const me = hero() !== null;
-  // Ses touches ne servent pas en pause.
-  if (!guide || (me && guide !== 'ville' && !isDirectView(store.api.getState()!))) return null;
+  const { guide } = useLocal((l) => l.guide), me = hero() !== null;
+  useGame(isDirectView);
+  if (!guide || !shownGuide(store.api.getState()!)) return null;
   const k = keyNames;
   const lines: Record<GuideId, ComponentChildren[]> = {
-    perso: [first, <><kbd>{moveLabel()}</kbd> bouger, <K of="courir" /> courir</>, <><kbd>Clic</kbd> tirer, <kbd>Clic droit</kbd> viser</>, <><K of="agir" /> agir, <K of="pause" /> pause</>],
+    perso: [<><kbd>{moveLabel()}</kbd> bouger, <K of="courir" /> courir</>, <><kbd>Clic</kbd> tirer, <kbd>Clic droit</kbd> viser</>, <><K of="agir" /> agir, <K of="pause" /> pause</>],
     volant: me ? [<><kbd>{moveLabel()}</kbd> conduire, <K of="courir" /> freiner</>, 'Rentre avec : elle reste au garage']
       : [<><kbd>Clic droit</kbd> la voiture y va seule</>, <><kbd>{k.KeyW} {k.KeyA} {k.KeyS} {k.KeyD}</kbd> conduire, <kbd>Maj</kbd> freiner, <kbd>{k.KeyY}</kbd> descendre</>],
     ville: ['Ici, un autre gang tient les rues', <><K of="carte" /> la carte de la ville</>],
@@ -119,5 +134,5 @@ export function GuideCard() {
     prison: ['Gagne des alliés, ou travaille à l\'atelier', 'Prépare ton évasion dans les cellules'],
     vendre: ['Un receleur rachète ça contre de l\'argent sale', <><K of="carte" /> pour le trouver</>],
   };
-  return <aside class="guide" key={guide} data-hud><ul>{lines[guide].filter(Boolean).map((x, i) => <li key={i}>{x}</li>)}</ul></aside>;
+  return <aside class="guide" key={guide} data-hud><ul>{lines[guide].map((x, i) => <li key={i}>{x}</li>)}</ul></aside>;
 }

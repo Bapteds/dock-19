@@ -72,9 +72,9 @@ Le complément du rapport. Ici, chaque système est expliqué étape par étape,
 
 1. Un homme a 100 points de vie. Ton personnage encaisse 35 % de dégâts en moins.
 2. **La balle touche une zone :** torse (45 %), jambe (30 %) ou bras (25 %). Le torse fait plus mal.
-3. **Jambe :** vitesse réduite de 40 %. **Bras :** moins précis. **Saignement :** la vie baisse, jusqu'à 3 plaies à la fois.
+3. **Jambe :** vitesse réduite de 40 %. **Bras :** moins précis. **Saignement :** la vie baisse de 0,8 point par seconde et par plaie, 3 points par seconde au plus.
 4. **À zéro**, un homme tombe et a 60 secondes. Le stabiliser prend 5 secondes.
-5. Relevé, il repart avec 30 % de sa vie. Une trousse rend 30 points par soin.
+5. Relevé, il repart avec 30 % de sa vie si on a une trousse, 25 % sinon (60 % avec l'effet Miracle). Une trousse rend 45 points par soin, plus avec un bonus de soins.
 6. **Après la mission :** blessure légère, 3 minutes de repos. Blessure grave, 10 minutes, moins avec l'infirmerie.
 
 # 3. Le stress et le moral
@@ -82,7 +82,7 @@ Le complément du rapport. Ici, chaque système est expliqué étape par étape,
 **Le stress d'un homme** va de 0 à 100 :
 - touché, +18 ; un allié à terre, +20 ; un allié mort, +30 ; les balles qui passent près le font aussi monter ;
 - il baisse de 4 par seconde au calme, deux fois plus vite à couvert ;
-- à 90, l'homme panique et cherche un abri.
+- à 90, un homme Trouillard panique et cherche un abri. Les autres tiennent.
 
 **Le tir de suppression** touche moins, mais fait monter le stress d'en face.
 
@@ -101,7 +101,7 @@ Le complément du rapport. Ici, chaque système est expliqué étape par étape,
 Chaque personne a une jauge de méfiance de 0 à 100.
 
 1. **La vue :** un habitant voit à 16 m, dans un cône devant lui. La nuit réduit presque de moitié, être accroupi de 40 %.
-2. **Le bruit :** marcher s'entend à 3,5 m, courir à 9 m, accroupi à moins d'1 m. Un mur l'étouffe.
+2. **Le bruit :** marcher s'entend à 3,5 m, courir à 9 m. Accroupi, tes pas ne s'entendent pas. Un mur l'étouffe.
 3. **À 30, il devient méfiant** et va vérifier. **À 75, il est alerté** et réagit.
 4. Sans rien de nouveau, la jauge baisse de 4 par seconde.
 
@@ -115,7 +115,7 @@ Chaque personne a une jauge de méfiance de 0 à 100.
 # 6. Un cambriolage
 
 ### Repérer
-Reste à moins de 22 m. Il faut environ 30 secondes pour tout savoir, moins si tu es accroupi ou dans une voiture. Une photo avance le repérage d'un coup.
+Reste à moins de 22 m. Il faut environ 30 secondes pour tout savoir, moins si tu es accroupi ou dans une voiture. Une photo lance le repérage, comme la touche E, sans le faire avancer.
 
 ### Entrer
 
@@ -129,21 +129,21 @@ Reste à moins de 22 m. Il faut environ 30 secondes pour tout savoir, moins si t
 **Le crochetage :** un repère passe sur une barre, appuie quand il est dans la zone. Il faut réussir 2 fois. Tu peux te tromper 3 fois. À la quatrième erreur, la serrure claque et s'entend à 9 m. La zone est plus large si tu es bon, plus étroite chez les riches.
 
 ### L'alarme
-Elle dépend du logement : 5 % des modestes, 30 % des moyens, 70 % des aisés, 95 % du luxe. Tu as 12 secondes pour la couper, ce qui en prend 6. Sinon la police arrive en 45 secondes environ, plus vite dans les beaux quartiers (30 pour le luxe).
+Elle dépend du logement : 5 % des modestes, 30 % des moyens, 70 % des aisés, 95 % du luxe. Tu as 12 secondes pour la couper, ce qui en prend 6. Sinon la police arrive en 45 secondes dans un logement modeste, 40 dans un moyen, 35 dans un aisé, 30 dans le luxe.
 
 ### Fouiller
-- Un meuble prend de 3 à 7 secondes, un coffre 14.
+- Un meuble prend de 3 à 7 secondes. Un coffre prend 20 secondes à la perceuse, ou 14 si l'habitant l'a ouvert pour toi. L'effraction réduit ce temps.
 - **Coffre :** oblige l'habitant à l'ouvrir, ou perce-le (20 secondes, bruit à 12 m).
 - **Pour couvrir le bruit :** radio allumée (45 % de moins), pluie (25 %), nuit (20 %).
 - **Le sac :** 3 places dans les poches, 8 dans un sac de sport, 10 dans un grand sac. Un téléviseur en prend 5, une montre 1.
 
 ### Après
-La maison se repose 3 jours (72 minutes), puis revient mieux protégée, jusqu'à 3 niveaux.
+Il n'y a plus rien à y voler pendant 3 jours (72 minutes). La serrure est changée dès que le vol est connu, tout de suite si l'alarme a sonné : un cran de protection par vol, 3 au plus.
 
 # 7. L'habitant face à toi
 
 1. Il te découvre et reste surpris : peureux 2 s, coopératif 1,7 s, malin 1,5 s, courageux 1,3 s, bagarreur 1 s.
-2. Tu le vises (clic droit) à moins de 8 m.
+2. Tu le vises (clic droit) à moins de 8 m pour exiger quelque chose (5 m sans le viser). Une arme levée vers lui agit déjà à 10 m.
 3. Il se décide selon son caractère. Avec une arme pointée sur lui :
 
 | Caractère | Dans la ville | Obéit | Fait semblant | Se bat | Fuit |
@@ -158,7 +158,7 @@ La maison se repose 3 jours (72 minutes), puis revient mieux protégée, jusqu'�
 5. **E exige l'argent :** 3 secondes d'attente, 90 à 290 $ chez un particulier, 370 à 700 $ dans un commerce.
 6. **Celui qui fait semblant** garde les mains levées, mais attend une occasion pour réagir. Continue de le viser.
 7. **S'il appelle**, tu as 5 secondes pour l'arrêter. Ensuite la police met environ 50 secondes.
-8. **Il se souvient de toi** pendant 12 jours de jeu au plus. Une fois sur deux, il s'arme pour la prochaine fois.
+8. **Il se souvient de toi** pendant 12 jours de jeu au plus. Une fois sur deux, il est armé la fois suivante, et il se bat alors bien plus souvent, même s'il est peureux.
 
 # 8. Le crime, les témoins et la police
 
@@ -181,7 +181,7 @@ La version complète est dans le rapport, partie 5.9. En résumé :
 
 4. **La police arrive par niveaux :** 20, 45 puis 75. Le niveau 1 envoie 2 agents. Le 2 ajoute des fusils à pompe et des barrages. Le 3 envoie l'unité d'intervention.
 5. **Elle fouille une zone** qui grandit de 24 à 90 m autour du dernier endroit où elle t'a vu.
-6. **Pour la semer :** après 4 secondes hors de vue, la recherche commence à baisser. À la planque, un pot-de-vin retire 25 points, pour 100 $ plus 5 $ par point de recherche.
+6. **Pour la semer :** après 4 secondes hors de vue, la recherche commence à baisser, sauf si une patrouille est déjà en route. À la planque, un pot-de-vin retire 25 points, pour 100 $ plus 5 $ par point de recherche.
 
 **Quand tu es arrêté**
 - **Sans dossier :** avocat (60 $ plus 1 $ par point de recherche) ou courte peine (90 secondes et plus).
@@ -193,7 +193,7 @@ La version complète est dans le rapport, partie 5.9. En résumé :
 2. **Vers 3 minutes :** un collègue peut passer.
 3. **3 à 6 minutes :** un proche vient à la porte.
 4. **6 à 9 minutes :** les voisins se plaignent, plus tôt s'il fait chaud.
-5. **9 minutes au plus :** la police force la porte.
+5. **9 minutes si tu ne fais rien :** la police force la porte. Tes gestes et le téléphone de la victime retardent ce moment.
 
 **Entre-t-il ?** Cela dépend de son lien (collègue ou famille plus qu'un voisin), de son caractère et de la porte. Une porte forcée le fait entrer bien plus souvent qu'une porte fermée.
 
@@ -214,10 +214,10 @@ Chaque geste peut laisser un indice, 5 à 20 % du temps.
 
 # 10. Le dossier et le mandat
 
-1. Chaque crime ouvre un dossier. Deux crimes proches, à moins de 25 m et 90 secondes, n'en font qu'un.
+1. Chaque crime ouvre un dossier. Deux crimes proches, à moins de 25 m et 90 secondes, n'en font qu'un. Un vol de voiture a toujours le sien.
 2. Les indices sont relevés et donnent des points (liste dans le rapport, partie 5.9).
 3. Toutes les 2 à 4 minutes, l'inspecteur avance.
-4. **À 100 points, avec ton nom :** mandat. La perquisition vient 1 min 30 à 3 minutes plus tard, puis l'arrestation.
+4. **À 100 points, avec ton nom :** mandat. Un vol de voiture ou un cambriolage seul s'arrête à 55 points, donc sans mandat. La perquisition vient 1 min 30 à 3 minutes plus tard, puis l'arrestation.
 5. **Sans progrès pendant 25 minutes :** affaire classée. Plus vite pour un vol.
 
 | Ce que tu peux faire | Prix | Réussite | Effet sur les points | Risque si raté |
@@ -249,8 +249,8 @@ Chaque geste peut laisser un indice, 5 à 20 % du temps.
 | Accuser un rival | -18 | 45 % |
 | Défier la cour | -15 | 55 % |
 
-4. **Attention aux indices :** nier est plus risqué s'il y a un témoin, une caméra ou un corps. Un meilleur avocat réduit le risque.
-5. **Le verdict :** sous 25, relaxe. Sous 65, amende (25 $ par point, 20 % de ta fortune au plus). Au-dessus, prison, 5 à 20 minutes.
+4. **Attention aux indices :** nier est plus risqué s'il y a un témoin ou un corps. Un meilleur avocat réduit le risque.
+5. **Le verdict :** sous 25, relaxe : le dossier est effacé, mais il reste l'arrestation simple à régler, avocat ou courte peine. Sous 65, amende : 25 $ par point, 20 % de ta fortune au plus, et jamais moins que l'avocat d'une arrestation simple. Si tu ne peux pas payer cet avocat, c'est une courte peine. À partir de 65, prison, de 11 min 30 à 15 minutes.
 
 # 12. La prison
 
@@ -265,7 +265,7 @@ Il y a 8 détenus et 3 gardiens. Tu bouges librement, ou tu passes la peine en a
 | Appeler l'équipe | Toutes les 4 minutes, un peu de loyauté |
 | Préparer une évasion | +15 de préparation |
 
-- **À 40 de relation**, un détenu devient ton allié. **À 60**, tu peux le recruter : ce sont de bons hommes.
+- **À 40 de relation**, un détenu devient ton allié. **À 60**, tu peux le recruter si tu as aussi 15 de respect : ce sont de bons hommes.
 - **S'évader** est possible à 60 de préparation. Chance : 35 % de base, plus 0,6 % par point. Des alliés aident.
 - **Raté :** 4 minutes de peine en plus. **Réussi :** tu es très recherché, et fugitif pendant 15 minutes.
 - **Un détenu hostile** peut t'attaquer. Une bagarre finit à l'infirmerie ou à l'isolement.
@@ -403,9 +403,9 @@ Sous 20, il a 35 % de chances de partir à chaque paie.
 
 | Soupçon | Ce qui se passe |
 |---|---|
-| 35 | Contrôle. S'il n'est pas redescendu après 6 minutes, amende de 10 % de l'argent propre |
+| 35 | Contrôle. S'il n'est pas redescendu après 15 minutes, amende de 10 % de l'argent propre, sauf avec un avocat |
 | 65 | Un bien gelé pendant 12 minutes |
-| 90 | Le bien est saisi, avec 25 % de l'argent sale de la planque |
+| 65, après le gel | Si tu dépasses encore tes limites, sans avocat : saisie annoncée. 15 minutes plus tard, le bien est perdu, avec 25 % de l'argent sale de la planque |
 
 **Le vol :** chaque jour, 3 % de risque de perdre 25 % de l'argent sale gardé à la planque.
 
@@ -461,7 +461,7 @@ Sous 20, il a 35 % de chances de partir à chaque paie.
 | Aménagé (sert de planque) | 180 $ | 2 min |
 | Confortable | 420 $ | 3 min |
 
-- **La jauge d'expulsion** monte d'environ 22 points par jour, plus à chaque visite. À 100, c'est fini.
+- **La jauge d'expulsion** monte chaque jour de 28,6 points si le squat est vide, 24,2 nettoyé, 22 aménagé, 17,6 confortable. Chaque départ depuis le squat ajoute 3 points. À 100, c'est fini.
 - Une fois sur deux ou presque (40 %), des occupants sont déjà là : négocier (150 $) ou les chasser, ce qui baisse ta réputation.
 
 # 24. Les voitures et la circulation
@@ -501,8 +501,9 @@ Un passant sur quatre environ appelle la police, après 6 à 14 secondes.
 
 | Acte | Effet |
 |---|---|
-| Civil tué | -12 |
-| Civil blessé | -6 |
+| Civil blessé, si on t'a vu sans cagoule | -6 |
+| Civil tué, si un témoin t'a vu sans cagoule | -12, en plus des -6 de la blessure |
+| Son corps découvert, si l'enquête t'a nommé | -12 |
 | Racket par la menace | -5 |
 | Protection proposée | +3 |
 | Rue défendue | +4 |
@@ -523,21 +524,21 @@ Un passant sur quatre environ appelle la police, après 6 à 14 secondes.
 
 ### Leur avis sur toi
 
-| Souvenir | Avis |
+| Souvenir, pour un témoin direct | Avis |
 |---|---|
 | Meurtre | -60 |
-| Violence | -35 |
-| Vol | -25 |
-| Menace | -20 |
-| Racket | -12 |
-| Aide | +20 |
+| Violence | -24,5 |
+| Vol | -12,5 |
+| Menace | -11 |
+| Racket | -6 |
+| Aide | +12 |
 | Cadeau | +15 |
 
 L'avis revient doucement vers zéro. Chacun garde 8 souvenirs au plus.
 
 ### Les rumeurs
 1. Un témoin raconte à ses proches, toutes les 45 à 120 secondes.
-2. À chaque récit, la vérité s'use de 18 %. Trop déformée, la rumeur devient fausse.
+2. À chaque tour, trois personnes au plus l'apprennent et la vérité perd 18 points en moyenne. Sous 35 %, la rumeur ne parle plus de toi.
 3. Elle change ta réputation. Une fois sur quatre, elle arrive aussi à la police.
 
 ### Après une mort

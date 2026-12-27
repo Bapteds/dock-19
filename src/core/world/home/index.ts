@@ -16,7 +16,7 @@ import {
   alarmBox, canReach, canReachWindow, homeDef, inView, isInside, leaveHome, needsDrill, noteTaken, shell, startCut, startEntry, startSearch, startWindowExit,
   stepActive, stepScouting, tryLock, windowSill,
 } from './active';
-import { stepDoors } from './doors';
+import { doorState, stepDoors } from './doors';
 import { isOpenShop, isOwned } from './facts';
 import { layoutOf } from './interior';
 
@@ -77,7 +77,7 @@ function checkEntry(state: GameState, homeId: string, way: EntryWay): RejectReas
   if (isOwned(state, homeId)) return 'bien_occupe';
   if (list[homeId].restUntil > state.time.now || isTargeted(state, { type: 'maison', homeId }, 'cambrioler')) return 'deja_fait';
   if (distance(unit.pos, way === 'fenetre' ? home.windowOutside : home.doorOutside) > REACH) return 'hors_de_portee';
-  if (way === 'crochetage' && !hasSupply(state, 'crochets')) return 'outil_manquant';
+  if (way === 'crochetage' && doorState(state, homeId) === 'fermee' && !hasSupply(state, 'crochets')) return 'outil_manquant';
   if (way === 'cle' && !state.player.keys.includes(homeId) && !isOpenShop(state, home)) return 'outil_manquant';
   return null;
 }
@@ -232,6 +232,8 @@ export function homeInteractions(state: GameState): Interaction[] {
       if (distance(unit.pos, home.doorOutside) <= REACH) {
         if (isOpenShop(state, home) || state.player.keys.includes(home.id)) {
           add(`maison:${home.id}:cle`, isOpenShop(state, home) ? welcome(state, unit) : 'Ouvrir avec la clé', home.doorOutside, { type: 'enter_home', homeId: home.id, way: 'cle' });
+        } else if (doorState(state, home.id) !== 'fermee') {
+          add(`maison:${home.id}:ouverte`, 'Entrer, la porte est ouverte', home.doorOutside, { type: 'enter_home', homeId: home.id, way: 'crochetage' });
         } else {
           add(`maison:${home.id}:crochetage`, 'Crocheter la serrure', home.doorOutside, { type: 'enter_home', homeId: home.id, way: 'crochetage' });
           add(`maison:${home.id}:force`, 'Forcer la porte', home.doorOutside, { type: 'enter_home', homeId: home.id, way: 'force' });

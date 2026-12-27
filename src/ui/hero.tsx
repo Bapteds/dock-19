@@ -127,7 +127,7 @@ function Wheel({ s, u }: { s: GameState; u: Unit }) {
 }
 /** Ses hommes : un anneau chacun, un décompte s'il est à terre. */
 function Followers() {
-  const m = useMission((x, s) => team(x).filter((u) => u !== hero(s)).map((u) => `${u.id}${u.life}${Math.ceil(u.hp)}${Math.ceil(u.downTimeLeft ?? -1)}`).join());
+  const m = useMission((x, s) => team(x).filter((u) => u !== hero(s)).map((u) => `${u.id}${u.life}${Math.ceil(u.hp)}${Math.ceil(u.downTimeLeft ?? -1)}${u.vehicleId}`).join());
   const men = team(m).filter((u) => u !== hero() && u.life !== 'parti');
   if (!men.length) return null;
   return (
@@ -135,7 +135,7 @@ function Followers() {
       {men.map((u) => (
         <li key={u.id} class={u.life} title={u.name}>
           <Ring small id={u.manId ?? u.id} value={isActive(u) ? u.hp : 0} max={u.stats.maxHp} />
-          {u.life === 'a_terre' && u.downTimeLeft !== null && <b class="chiffre">{clock(u.downTimeLeft)}</b>}
+          {u.life === 'a_terre' && u.downTimeLeft !== null && <><b class="chiffre">{clock(u.downTimeLeft)}</b>{u.vehicleId !== null && <small class="doux">arrêté en voiture</small>}</>}
         </li>
       ))}
     </ul>
@@ -201,7 +201,7 @@ function Slots() {
 export const slow = (s: GameState, u: Unit): boolean => Math.abs(vehicleById(s, u.vehicleId)?.speed ?? 0) <= TRAFFIC.drive.exitMaxSpeed;
 
 function Fallen() {
-  const m = useMission((x, s) => { const u = hero(s); return `${u?.life}${Math.ceil(u?.downTimeLeft ?? -1)}${team(x).filter(isActive).length}`; });
+  const m = useMission((x, s) => { const u = hero(s); return `${u?.life}${Math.ceil(u?.downTimeLeft ?? -1)}${u?.vehicleId}${team(x).filter(isActive).length}`; });
   const u = hero();
   if (u?.life !== 'a_terre') return null;
   const helped = team(m).some(isActive);
@@ -209,6 +209,7 @@ function Fallen() {
     <div class="perso-terre" role="alert">
       <h2>{fallOf(store.api.getState()!)?.what ?? 'Tu es à terre'}</h2>
       {helped && u.downTimeLeft !== null && <b class="chiffre">{clock(u.downTimeLeft)}</b>}
+      {helped && u.downTimeLeft !== null && u.vehicleId !== null && <p>Le temps s'arrête en voiture</p>}
       <p>{helped ? <>Un de tes hommes te relève dès que c'est calme. <kbd>{keyLabel('pause')}</kbd> pour en envoyer un</> : 'Personne pour te relever : ce sera l\'hôpital, ou la prison si la police est là'}</p>
     </div>
   );

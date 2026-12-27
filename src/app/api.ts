@@ -116,6 +116,8 @@ export interface Renderer {
   cameraYaw(): number;
   /** Point du sol au centre de l'écran. */
   cameraTarget(): Vec2;
+  /** Après `render`. Caméra invalide : la remet à sa dernière place valide et rend vrai. */
+  recover(): boolean;
   dispose(): void;
 }
 

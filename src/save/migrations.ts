@@ -4,7 +4,7 @@ import { newCrowd } from '../core/crowd';
 import { newRemote } from '../core/combat';
 import { newContracts } from '../core/contracts';
 import { newCrime } from '../core/crime';
-import { newFinance, newLegacy } from '../core/economy';
+import { fixUnique, newFinance, newLegacy } from '../core/economy';
 import { newJustice } from '../core/justice';
 import { newNav } from '../core/nav';
 import { newNpc, newPeople } from '../core/npc';
@@ -12,10 +12,11 @@ import { newPhone, seedContacts } from '../core/phone';
 import { idleIntent, newPlayer } from '../core/player';
 import { newEstate } from '../core/property';
 import { plateOf } from '../core/query';
+import { createRng, seedRng } from '../core/rng';
 import { newTraffic } from '../core/traffic';
 import {
   BUSINESS_IDS, DISTRICT_IDS, MILESTONE_IDS, ROOM_IDS, SAVE_VERSION, SHOP_IDS, SITE_IDS, STAT_IDS, STREET_IDS,
-  type GameState, type GangId,
+  type GameState, type GangId, type Item,
 } from '../core/types';
 import { getMap, homeById, newHomes } from '../core/world';
 import { AI, DISTRICTS, STREETS } from '../data';
@@ -149,6 +150,17 @@ const MIGRATIONS: Record<number, (state: any) => any> = {
 };
 const GANG_OF: Record<keyof typeof DISTRICTS, GangId> = { banlieue: 'frappes', port: 'dockers', centre: 'famille' };
 
+/** Partout où un objet peut attendre : stock, recrues, butin, corps, bilan. Le tirage dépend de l'objet : recharger redonne le même. */
+function fixItems(value: unknown, seed: number): void {
+  if (!value || typeof value !== 'object') return;
+  if ('unique' in value && 'base' in value && 'bonuses' in value) {
+    const item = value as Item, state = seedRng(seed ^ Math.imul(item.id, 0x9e3779b1));
+    fixUnique(item, createRng(() => state));
+    return;
+  }
+  for (const inner of Object.values(value)) fixItems(inner, seed);
+}
+
 /**
  * Dernière étape de toute lecture. Les touches du volant sont relâchées, sinon la voiture repart seule.
  * Contenu ajouté à la carte ou aux listes sans changer la forme de l'état : une sauvegarde de la même version le reçoit
@@ -170,6 +182,7 @@ function complete(state: GameState): void {
     [state.contracts, newContracts()], [state.legacy, newLegacy()], [state.phone, newPhone(state.seed, state.time.now)],
   ];
   for (const [block, blank] of blocks) Object.assign(block, { ...blank, ...block });
+  fixItems(state, state.seed);
   for (const v of state.traffic.vehicles) v.input = { throttle: 0, steer: 0, brake: false };
 }
 

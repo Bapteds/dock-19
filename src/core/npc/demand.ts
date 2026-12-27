@@ -122,6 +122,9 @@ export function stepDemand(s: Scene, mind: Mind, u: Unit): void {
   if (demand.progress >= 1) fulfil(s, mind, u, demand.what, fake);
 }
 
+/** Il fait semblant devant le coffre, et n'ira pas plus loin : attendre ne sert à rien. */
+export const isStalling = (mind: Mind | undefined): boolean => mind?.reaction === 'faire_semblant' && mind.demand?.what === 'coffre' && mind.demand.progress >= FAKE_SAFE;
+
 /** Il marche jusqu'au coffre. Vrai une fois devant. */
 function atSafe(s: Scene, mind: Mind, u: Unit): boolean {
   const safe = safeOf(s.ctx.state, mind);

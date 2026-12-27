@@ -21,7 +21,7 @@
     "pied_de_biche": {"name": "Pied-de-biche", "description": "Force une porte deux fois plus vite.", "cost": 80, "where": "receleur", "purse": "libre"},
     "perceuse": {"name": "Perceuse", "description": "Ouvre un coffre sans son propriétaire. Bruyante.", "cost": 600, "where": "receleur", "purse": "libre"},
     "sac": {"name": "Sac de sport", "description": "8 places.", "cost": 60, "where": "receleur", "purse": "libre"},
-    "grand_sac": {"name": "Grand sac", "description": "10 places, plus voyant.", "cost": 400, "where": "receleur", "purse": "libre"},
+    "grand_sac": {"name": "Grand sac", "description": "10 places.", "cost": 400, "where": "receleur", "purse": "libre"},
     "masque": {"name": "Cagoule", "description": "Cache le visage. Attire l'œil dans la rue.", "cost": 40, "where": "boutique", "purse": "libre"},
     "tenue_ville": {"name": "Blouson", "description": "Tenue de tous les jours.", "cost": 0, "where": "boutique", "purse": "libre"},
     "tenue_sombre": {"name": "Tenue sombre", "description": "Moins visible la nuit, suspecte le jour.", "cost": 150, "where": "boutique", "purse": "libre"},

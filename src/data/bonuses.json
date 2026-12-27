@@ -15,7 +15,7 @@
   },
   "uniques": {
     "perforant": { "name": "Perforant", "description": "Ignore l'armure et la moitié de la couverture.", "slots": ["arme"], "value": 0.5 },
-    "fantome": { "name": "Fantôme", "description": "Attire quatre fois moins la police.", "slots": ["arme"], "value": 0.25 },
+    "fantome": { "name": "Fantôme", "description": "Le bruit du tir porte quatre fois moins loin.", "slots": ["arme"], "value": 0.25 },
     "terreur": { "name": "Terreur", "description": "Double le stress infligé.", "slots": ["arme"], "value": 2 },
     "increvable": { "name": "Increvable", "description": "Évite une mise à terre par mission.", "slots": ["protection"], "value": 1 },
     "miracle": { "name": "Miracle", "description": "Un homme relevé repart avec 60 % de sa vie.", "slots": ["accessoire"], "value": 0.6 }

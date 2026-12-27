@@ -319,8 +319,14 @@ export function forecastTrip(ctx: SimContext, t: Trip, unit: Unit, at: Vec2): vo
     memo.arretA = now;
     if (t.delay > 0 && now - Number(memo.retardA ?? 0) > T.lateAfter) { t.delay = 0; t.delayCause = null; }
   }
-  const stopped = now - Number(memo.arretA);
-  t.arrivesAt = now + travelTime(ctx, t, unit);
+  const stopped = now - Number(memo.arretA), walks = unit.vehicleId === null, full = walks ? unit.stats.speed * COMBAT.move.runMult : T.driveSpeed;
+  // Son allure des dernières secondes, en part de l'allure prévue : ralenti, le temps annoncé monte tout de suite.
+  const seen = memo.vuA !== undefined && memo.vuPied === walks, since = now - Number(memo.vuA ?? now);
+  const pace = seen && since > 0 ? Math.min(1, Math.hypot(at.x - Number(memo.vuX), at.z - Number(memo.vuZ)) / since / full) : 1, old = seen ? Number(memo.allure) : 1;
+  memo.allure = old + (pace - old) * Math.min(1, since / T.lateAfter);
+  Object.assign(memo, { vuA: now, vuX: at.x, vuZ: at.z, vuPied: walks });
+  // Arrêté, il le sera encore autant : même à deux pas, « 5 secondes » ne reste pas figé.
+  t.arrivesAt = now + travelTime(ctx, t, unit) / Math.max(T.slowest, memo.allure) + stopped;
   if (stopped < T.alarmAfter) return;
   // On lui tire dessus : cela se dit tout de suite. Le reste attend d'être un vrai retard.
   const cause = causeOf(state, unit, at);

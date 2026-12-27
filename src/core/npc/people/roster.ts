@@ -6,10 +6,10 @@ import { CLOCK, DISTRICTS, PEOPLE } from '../../../data';
 import DATA from '../../../data/people.json';
 import { distance, districtAt, rectCenter, streetAt } from '../../query';
 import type {
-  CharacterModelId, DistrictId, GameState, JobId, LinkKind, PeopleState, Person, PersonState, Resident, StreetId, Vec2,
+  CharacterModelId, DistrictId, GameState, JobId, LinkKind, PeopleState, Person, PersonState, Resident, Rng, StreetId, Vec2,
 } from '../../types';
 import { getMap } from '../../world';
-import { JOBS, TEMPERS, residentsOf, rngOf } from '../residents';
+import { JOBS, TEMPERS, distinct, formerNames, residentsOf, rngOf } from '../residents';
 
 export type PlaceKind = keyof typeof PEOPLE.open;
 
@@ -160,15 +160,23 @@ export function personAt(seat: Seat, generation: number): Person {
   if (!p) persons.set(id, (p = create(seat, id, generation)));
   return p;
 }
+/** Premiers tirages d'une personne : allure, puis prénom. Le caractère suit, sur le même `rng`. */
+function draw(seat: Seat, generation: number): { rng: Rng; model: CharacterModelId; given: string; list: readonly string[] } {
+  const rng = rngOf(`personne:${idOf(seat.key, generation)}`), { men, women } = DATA.names;
+  const model = rng.weighted(DISTRICTS[seat.districtId].looks) as CharacterModelId, list = model.startsWith('passante') ? women : men;
+  return { rng, model, given: rng.pick(list), list };
+}
 function create(seat: Seat, id: string, generation: number): Person {
   const { homeId, buildingId, dwelling, workplaceId, hauntId, restDay, job } = seat;
   const place = { homeId, buildingId, dwelling, workplaceId, hauntId, restDay, job };
   if (seat.first && !generation) return { ...seat.first, ...place };
-  const rng = rngOf(`personne:${id}`), { last, men, women } = DATA.names;
+  const { rng, model, given } = draw(seat, generation), { last } = DATA.names;
   // Arrivés ensemble, ils portent le même nom.
   const family = rngOf(`famille:${dwelling}:${generation}`).pick(last);
-  const model = rng.weighted(DISTRICTS[seat.districtId].looks) as CharacterModelId;
-  return { id, name: `${rng.pick(model.startsWith('passante') ? women : men)} ${family}`, model, temper: rng.weighted(TEMPERS), ...place };
+  const mates = rosterOf().tenants.get(buildingId)!.filter((s) => s.dwelling === dwelling);
+  const name = distinct(mates.map((s) => draw(s, generation)))[mates.indexOf(seat)];
+  if (name !== given) formerNames.set(id, `${given} ${family}`);
+  return { id, name: `${name} ${family}`, model, temper: rng.weighted(TEMPERS), ...place };
 }
 
 /** Absent de la ville : ni chez lui, ni dans la rue, ni en vie. */

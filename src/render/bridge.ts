@@ -4,6 +4,7 @@
  */
 import { BufferAttribute, BufferGeometry, DoubleSide, Group, Mesh, MeshLambertMaterial, Vector3 } from 'three';
 import type { LaidStreet, MapDef, Vec2 } from '../core/types';
+import { groundAt } from '../core/query';
 import { clearSpan, DECK, deckHeight, profileOf } from '../core/world/deck';
 import type { Library } from './assets';
 import { patchMaterial, U } from './shared';
@@ -27,7 +28,25 @@ function rowOf(s: LaidStreet, at: number): { p: Vec2; r: Vec2 } {
   return { p: s.path[0], r: { x: 1, z: 0 } };
 }
 
-function build(s: LaidStreet): BufferGeometry {
+/** Piles : deux colonnes sous le tablier, jamais sur une chaussée ; et une dans le terre-plein de l'autoroute franchie. */
+function piersOf(map: MapDef, s: LaidStreet, open: number, shut: number): { at: number; off: number }[] {
+  const out: { at: number; off: number }[] = [], [l, r] = s.curb, spot = (at: number, off: number): Vec2 => { const { p, r: n } = rowOf(s, at); return { x: p.x + n.x * off, z: p.z + n.z * off }; };
+  const free = (p: Vec2) => [[0, 0], [1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]].every(([x, z]) => !['route', 'trottoir', 'eau'].includes(groundAt(map, p.x + x, p.z + z)));
+  let last = -Infinity;
+  for (let at = open + 4; at < shut - 4; at += 1) {
+    if (at - last < 11) continue;
+    const row = [l + 1.3, r - 1.3].filter((off) => free(spot(at, off)));
+    if (row.length === 2) { for (const off of row) out.push({ at, off }); last = at; }
+  }
+  // Milieu des autoroutes d'en dessous.
+  for (const o of map.laid.streets) if (o !== s && !o.pont && o.median?.kind === 'glissiere') for (let at = open + 2; at < shut - 2; at += 0.5) {
+    const c = spot(at, 0), mid = (o.median.edges[0] + o.median.edges[1]) / 2;
+    if (o.path.some((b, i) => { if (!i) return false; const a = o.path[i - 1], len = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / len, dz = (b.z - a.z) / len, t = (c.x - a.x) * dx + (c.z - a.z) * dz; return t >= 0 && t <= len && Math.abs((c.z - a.z) * dx - (c.x - a.x) * dz - mid) < 0.3; })) { for (const off of [l + 1.3, r - 1.3]) out.push({ at, off }); at += 6; }
+  }
+  return out;
+}
+
+function build(map: MapDef, s: LaidStreet): BufferGeometry {
   const g: Bucket = { pos: [], nor: [], uv: [], obj: [], index: [] }, [up, , , down] = s.pont!, [open, shut] = clearSpan(s.pont!), [l, r] = s.curb;
   const quad = (a: Vector3, b: Vector3, c: Vector3, d: Vector3, ink: number, n: Vector3, obj = OBJ) => {
     const base = g.pos.length / 3;
@@ -47,10 +66,19 @@ function build(s: LaidStreet): BufferGeometry {
     const wall = (off: number, low: (y: number) => number, top: number, ink: number, out: Vector3) => quad(v(a, off, low(ya)), v(b, off, low(yb)), v(b, off, yb + top * rail(yb)), v(a, off, ya + top * rail(ya)), ink, out);
     flat(l, r, 0.02, INK.bitume, OBJ + 1);
     // Rives et milieu : les mêmes traits qu'au sol.
-    for (const off of [l + 0.42, r - 0.42]) flat(off - 0.05, off + 0.05, 0.035, INK.beton);
+    const fast = s.kind === 'autoroute', mid0 = s.median && s.median.kind !== 'peint' ? s.median.edges : null;
+    for (const [off, k] of [[l, 1], [r, -1]]) { const at = off + k * (fast ? 0.5 : 0.42), half = fast ? 0.13 : 0.05; flat(at - half, at + half, 0.035, fast ? INK.marquage : INK.beton); }
+    if (mid0) {
+      const [m0, m1] = mid0, c = (m0 + m1) / 2;
+      flat(m0, m1, 0.06, INK.trottoir);
+      for (const [off, k] of [[m0, -1], [m1, 1]]) flat(off + k * 0.24 - 0.08, off + k * 0.24 + 0.08, 0.035, INK.marquage);
+      for (const [k, out] of [[-1, back], [1, side]] as const) quad(v(a, c + k * 0.32, ya), v(b, c + k * 0.32, yb), v(b, c + k * 0.13, yb + 0.85), v(a, c + k * 0.13, ya + 0.85), INK.beton, out);
+      flat(c - 0.13, c + 0.13, 0.85, INK.beton_clair);
+    }
     const lanes = [...s.lanes].sort((p, q) => p.at - q.at);
     for (let k = 1; k < lanes.length; k++) {
       const mid = (lanes[k - 1].at + lanes[k - 1].width / 2 + lanes[k].at - lanes[k].width / 2) / 2;
+      if (mid0 && lanes[k - 1].dir !== lanes[k].dir) continue;
       if (lanes[k - 1].dir !== lanes[k].dir || i % 2) flat(mid - 0.07, mid + 0.07, 0.035, INK.marquage);
     }
     for (const [k, out, inner] of [[-1, back, side], [1, side, back]] as const) {
@@ -65,6 +93,14 @@ function build(s: LaidStreet): BufferGeometry {
   for (const [at, k] of [[open, 1], [shut, -1]] as const) {
     const { r: n } = rowOf(s, at), face = new Vector3(n.z * k, 0, -n.x * k), y = high(at);
     quad(v(at, l - THICK, -0.1), v(at, r + THICK, -0.1), v(at, r + THICK, y), v(at, l - THICK, y), INK.gris, face);
+  }
+  for (const { at, off } of piersOf(map, s, open, shut)) {
+    const { r: n } = rowOf(s, at), y = high(at) - SLAB, f = { x: n.z, z: -n.x };
+    // Fût à huit pans, chapiteau sous le tablier.
+    for (const [r0, y0, y1, ink] of [[0.55, -0.1, y - 0.5, INK.beton], [0.95, y - 0.5, y, INK.beton_clair]] as const) for (let i = 0; i < 8; i++) {
+      const c = (k: number, h: number) => { const a = ((i + k) * Math.PI) / 4 + Math.PI / 8, q = v(at, off, h); return new Vector3(q.x + (n.x * Math.cos(a) + f.x * Math.sin(a)) * r0, h, q.z + (n.z * Math.cos(a) + f.z * Math.sin(a)) * r0); }, m = ((i + 0.5) * Math.PI) / 4 + Math.PI / 8;
+      quad(c(0, y0), c(1, y0), c(1, y1), c(0, y1), ink, new Vector3(n.x * Math.cos(m) + f.x * Math.sin(m), 0, n.z * Math.cos(m) + f.z * Math.sin(m)));
+    }
   }
   const geometry = new BufferGeometry();
   geometry.setAttribute('position', new BufferAttribute(new Float32Array(g.pos), 3));
@@ -96,7 +132,7 @@ export class Bridges {
       patch.call(this.material, shader, gl);
       shader.fragmentShader = shader.fragmentShader
         .replace('void main() {', 'uniform vec3 uDeck;\nvoid main() {')
-        .replace('#include <color_fragment>', '#include <color_fragment>\nif (vObj > 9000.5) diffuseColor.rgb *= .6;')
+        .replace('#include <color_fragment>', '#include <color_fragment>\nif (vObj > 9000.5) diffuseColor.rgb *= .9 + .16 * texture2D(uNoise, vW.xz * .31).g;')
         .replace('#include <opaque_fragment>', `
           // La chaussée d'un pont est éclairée par ses lampes comme celle d'en bas.
           outgoingLight += diffuseColor.rgb * lightAt(vW.xz).rgb * .7 * max(inverseTransformDirection(normal, viewMatrix).y, 0.);
@@ -111,12 +147,15 @@ export class Bridges {
     for (const s of this.spans) {
       const on = Math.hypot(s.x - eye.x, s.z - eye.z) < s.reach + view + 30;
       if (on && !s.mesh) {
-        s.mesh = new Mesh(build(s.street), this.material);
+        s.mesh = new Mesh(build(this.map, s.street), this.material);
         s.mesh.castShadow = s.mesh.receiveShadow = true;
         s.mesh.matrixAutoUpdate = false;
         this.group.add(s.mesh);
       }
-      if (s.mesh) s.mesh.visible = on;
+      if (!s.mesh) continue;
+      s.mesh.visible = on;
+      // Loin derrière : il sera reconstruit au retour.
+      if (Math.hypot(s.x - eye.x, s.z - eye.z) > s.reach + view + 160) { this.group.remove(s.mesh); s.mesh.geometry.dispose(); s.mesh = null; }
     }
     const v = this.veil.value, { x, y } = U.uShift.value;
     // Ce qui le cache est plus haut, sur le rayon qui va de lui à la caméra.

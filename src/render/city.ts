@@ -22,7 +22,10 @@ import { Skyline, type Standing } from './skyline';
 import { cornerBeds, groundMaterial, Soils, type Bed } from './soil';
 import { streetPlan } from './layout';
 import { drawStreets, StreetIndex, type StreetPlan } from './streets';
-import { around, basins, flat, water, without } from './water';
+import { around, flat, water } from './water';
+import { Land } from './land';
+import { Motorway } from './motorway';
+import { Wild } from './wild';
 
 export type { LightSpot, Tone } from './light';
 
@@ -187,7 +190,10 @@ export class City {
   private neon: MeshBasicMaterial;
   private cover: MeshLambertMaterial;
   private wetTiles: MeshLambertMaterial;
-  private wetBase: MeshLambertMaterial;
+  private readonly bases: Mesh<BufferGeometry, MeshLambertMaterial>[] = [];
+  readonly land: Land;
+  readonly wild: Wild;
+  private readonly motorway: Motorway;
   private readonly plan: StreetPlan;
   private readonly streets: StreetIndex;
   private readonly beds: Bed[];
@@ -205,6 +211,11 @@ export class City {
     alignChunks(map);
     this.plan = streetPlan(map);
     this.streets = new StreetIndex(this.plan);
+    this.land = new Land(map);
+    this.motorway = new Motorway(map, this.land);
+    this.wild = new Wild(map, lib, this.land, this.motorway.shut, this.motorway.rise, (m) => { m.receiveShadow = false; });
+    this.group.add(this.wild.group);
+    if (this.motorway.mesh) this.group.add(this.motorway.mesh);
     this.beds = cornerBeds(map);
     map.homes.forEach((h, i) => this.homeRank.set(h.id, 2 + i));
     // Lieux publics : l'immeuble qui les abrite, ou la prison, dessinée ici.
@@ -224,7 +235,7 @@ export class City {
     this.solid = patchMaterial(new MeshLambertMaterial({ map: lib.palette, side: DoubleSide, shadowSide: DoubleSide }), 'city');
     this.neon = patchMaterial(new MeshBasicMaterial({ map: lib.palette, side: DoubleSide }), 'neon');
     this.cover = patchMaterial(new MeshLambertMaterial({ map: lib.palette, side: DoubleSide }), 'city');
-    this.wetTiles = groundMaterial(lib.palette, ground, null);
+    this.wetTiles = groundMaterial(lib.palette, ground, null, this.land);
 
     // Ce que la carte pose, rangé par morceaux.
     const list = map.buildings.map((b): Standing => ({ rect: b.rect, angle: b.angle, turn: turnOf(b), open: b.enterable, asset: () => (b.businessLot && this.built.get(b.businessLot)) || b.asset }));
@@ -234,23 +245,28 @@ export class City {
     const jail = this.prison && prisonOf(this.prison, this.homeRank.get('prison')!, new Merger(lib));
     this.skyline = new Skyline(map, lib, list, this.prison && jail ? { rect: this.prison.rect, parts: [jail.palette] } : null);
     this.light = new LightMap(map, this.sectors);
-    this.soils = new Soils(map, zones, this.beds);
+    this.soils = new Soils(map, zones, this.beds, this.land);
     U.uSolid.value = this.skyline.solid;
     U.uLight.value.dispose();
     U.uLight.value = this.light.texture;
     U.uLightRect.value.set(map.x0, map.z0, 1 / SPAN, 1 / SPAN);
     U.uWorld.value.set(map.x0, map.z0, map.x0 + map.width, map.z0 + map.depth);
 
-    this.wetBase = groundMaterial(null, ground, this.soils.texture);
-    const whole = around(map, MARGIN), base = new Mesh(flat(without(whole, basins(map)), -0.025, whole), this.wetBase);
-    base.receiveShadow = true;
-    this.group.add(base);
-    const sea = water(map, ground);
+    // Le sol nu : à sec partout, ou découpé par la rive. À part, le premier reste rapide à dessiner.
+    const whole = around(map, MARGIN), { dry, edge, wet } = this.land.tiles(whole);
+    for (const [rects, shore] of [[dry, false], [edge, true]] as const) {
+      if (!rects.length) continue;
+      const base = new Mesh(flat(rects, -0.025, whole), groundMaterial(null, ground, this.soils.texture, this.land, shore));
+      base.receiveShadow = true;
+      this.bases.push(base);
+      this.group.add(base);
+    }
+    const sea = water(map, ground, this.land, wet);
     if (sea) this.group.add(sea);
 
     // Rues tracées d'après la carte ; les pavés de la place et le bord du quai restent des modèles.
     this.slabs = new ChunkMesh(this.wetTiles, { vertices: 160_000, indices: 260_000 });
-    this.walls = new ChunkMesh(this.solid, { vertices: 900_000, indices: 1_500_000 });
+    this.walls = new ChunkMesh(this.solid, { vertices: 900_000, indices: 1_500_000 }, undefined, 360_000);
     this.lamps = new ChunkMesh(this.neon, { vertices: 60_000, indices: 90_000 });
     this.caps = new ChunkMesh(this.roofMaterial(), { vertices: 16_000, indices: 30_000 });
     this.slabs.receiveShadow = true;
@@ -287,27 +303,44 @@ export class City {
   standing(key: number): readonly Standing[] { return this.contents.get(key)?.standing ?? []; }
   objects(key: number): readonly MapObject[] { return this.contents.get(key)?.objects ?? []; }
   trees(key: number): readonly Placed[] { return this.loaded.get(key)?.trees ?? []; }
+  get signs(): Mesh | null { return this.motorway.mesh; }
   watch(w: Watcher): void { this.watchers.push(w); }
-  usage(): Record<string, unknown> { return { morceaux: this.loaded.size, murs: this.walls.usage(), sols: this.slabs.usage(), neons: this.lamps.usage() }; }
+  /** `reset` : repart de zéro après la lecture. */
+  usage(reset = false): Record<string, unknown> {
+    const out = { morceaux: this.loaded.size, poses: this.builds, tardifs: this.late, avanceMin: this.soonest, moyenneMs: this.spent / Math.max(1, this.builds), pireMs: this.worst, toits: this.caps.usage(), murs: this.walls.usage(), sols: this.slabs.usage(), neons: this.lamps.usage() };
+    if (reset) { this.builds = this.late = this.spent = this.worst = 0; this.soonest = Infinity; }
+    return out;
+  }
 
   /**
    * À chaque image. `sight` : ce que voit la caméra autour d'elle, en mètres : ces morceaux-là doivent être là, quitte à y passer
-   * l'image. Les autres se préparent pendant `budget` millisecondes.
+   * l'image. Les autres se préparent pendant `budget` millisecondes. `ahead` : avance vers où l'on roule, en mètres : la zone préparée
+   * glisse dans ce sens, sans grandir.
    */
-  stream(at: { x: number; z: number }, sight: number, budget: number): void {
-    const { sectors } = this;
-    for (const l of [...this.loaded.values()]) if (sectors.gap(l.sector, at.x, at.z) > KEEP) this.unload(l);
-    if (this.building && sectors.gap(this.building.sector, at.x, at.z) > KEEP) this.abandon();
-    const start = performance.now(), wanted = sectors.around(at.x, at.z, Math.max(AHEAD, sight)).filter((s) => !this.loaded.has(s.key));
+  stream(at: { x: number; z: number }, sight: number, budget: number, ahead: { x: number; z: number } = { x: 0, z: 0 }): void {
+    this.wild.update((s) => this.sectors.gap(s, at.x, at.z), sight);
+    const { sectors } = this, long = Math.hypot(ahead.x, ahead.z), k = long > 0 ? Math.min(1, Math.max(0, KEEP - 6 - sight) / long) : 0, mid = { x: at.x + ahead.x * k, z: at.z + ahead.z * k };
+    for (const l of [...this.loaded.values()]) if (sectors.gap(l.sector, mid.x, mid.z) > KEEP) this.unload(l);
+    if (this.building && sectors.gap(this.building.sector, mid.x, mid.z) > KEEP) this.abandon();
+    for (const [key, born] of this.born) if (sectors.gap(this.loaded.get(key)!.sector, at.x, at.z) < sight - 12) { this.born.delete(key); this.soonest = Math.min(this.soonest, (performance.now() - born) / 1000); }
+    const start = performance.now(), wanted = sectors.around(mid.x, mid.z, Math.max(AHEAD, sight)).filter((s) => !this.loaded.has(s.key));
+    if (!wanted.length) return;
     // Celui qu'on a commencé d'abord, sauf si un autre manque à l'image.
-    const missing = wanted.filter((s) => sectors.gap(s, at.x, at.z) < sight);
+    const missing = sectors.around(at.x, at.z, sight).filter((s) => !this.loaded.has(s.key));
     if (this.building && missing.length && !missing.some((s) => s.key === this.building!.sector.key)) this.abandon();
-    for (const s of missing) { this.start(s); while (!this.step()); }
+    for (const s of missing) { this.start(s); this.late++; while (!this.step()); }
+    // Le plus proche de l'image d'abord.
+    wanted.sort((a, b) => sectors.gap(a, at.x, at.z) - sectors.gap(b, at.x, at.z));
     while (performance.now() - start < budget) {
       if (!this.building) { const s = wanted.find((w) => !this.loaded.has(w.key)); if (!s) break; this.start(s); }
       this.step();
     }
   }
+  /** Morceaux posés, dont ceux qui manquaient déjà à l'image ; temps passé et plus long morceau de travail, en millisecondes. */
+  private builds = 0; private late = 0; private spent = 0; private worst = 0;
+  /** Heure où chaque morceau a été prêt, tant qu'on ne l'a pas vu, et plus courte avance constatée, en secondes. */
+  private readonly born = new Map<number, number>();
+  private soonest = Infinity;
   private start(sector: Sector): void {
     if (this.building?.sector.key === sector.key) return;
     this.abandon();
@@ -315,9 +348,13 @@ export class City {
   }
   /** Vrai quand le morceau est posé. */
   private step(): boolean {
-    const b = this.building!, { done, value } = b.steps.next();
+    const b = this.building!, start = performance.now(), { done, value } = b.steps.next(), took = performance.now() - start;
+    this.spent += took;
+    if (took > this.worst) this.worst = took;
     if (!done) return false;
+    this.builds++;
     this.building = null;
+    this.born.set(b.sector.key, performance.now());
     this.loaded.set(b.sector.key, value);
     for (const w of this.watchers) w.load(b.sector);
     this.gather();
@@ -331,6 +368,7 @@ export class City {
   }
   private unload(l: Loaded): void {
     this.loaded.delete(l.sector.key);
+    this.born.delete(l.sector.key);
     this.drop(l);
     for (const w of this.watchers) w.unload(l.sector);
     this.gather();
@@ -342,6 +380,7 @@ export class City {
     for (const id of l.caps) this.caps.drop(id);
     for (const id of l.roofs) this.closeRoof(id);
     this.light.unload(l.sector);
+    this.wild.unload(l.sector.key);
   }
 
   /** Construit un morceau, petit bout par petit bout. Interrompu, il rend ce qu'il avait pris. */
@@ -355,6 +394,12 @@ export class City {
       yield* this.soils.load(sector, near);
       yield;
       for (const p of yield* drawStreets(this.streets, sector.rect)) { out.slabs.push(this.slabs.put(p)); }
+      yield;
+      yield* this.wild.load(sector);
+      const { walls, lamps, slabs } = yield* this.motorway.pieces(sector.rect);
+      for (const p of slabs) out.slabs.push(this.slabs.put(p));
+      for (const p of walls) out.walls.push(this.walls.put(p));
+      for (const p of lamps) out.lamps.push(this.lamps.put(p));
       yield;
       if (tiles.length) {
         const blocks = new Blocks(lib);
@@ -423,10 +468,12 @@ export class City {
       }
       yield;
       // Une voiture garée éteint ses lumières en partant : elles sont comptées à part.
-      for (const p of out.parked) if (!this.taken.has(p.object.id)) spots.push(...p.spots);
+      const then = this.taken;
+      for (const p of out.parked) if (!then.has(p.object.id)) spots.push(...p.spots);
       for (const lot of out.lots) this.paintLot(lot, null);
       for (const lot of out.lots) spots.push(...lot.spots);
       yield* this.light.load(sector, spots);
+      if (then !== this.taken) for (const p of out.parked) if (then.has(p.object.id) !== this.taken.has(p.object.id)) this.light.toggle(sector.key, p.spots, this.taken.has(p.object.id) ? -1 : 1);
       if (this.taken.size) this.clearYards(out, new Set(out.parked.filter((p) => this.taken.has(p.object.id)).map((p) => p.key)));
       whole = true;
       return out;
@@ -470,9 +517,9 @@ export class City {
 
   /** Retire du décor ce qui est pris ou renversé, remet ce qui l'était d'une nouvelle sortie. */
   private take(gone: ReadonlySet<string>): void {
+    // Un morceau en cours de fabrication en tient compte en finissant : le recommencer à chaque poubelle prendrait du retard.
     const before = this.taken;
     this.taken = gone;
-    this.abandon();
     let any = false;
     for (const l of this.loaded.values()) {
       const changed = l.parked.filter((p) => gone.has(p.object.id) !== before.has(p.object.id));
@@ -704,7 +751,11 @@ export class City {
     this.abandon();
     for (const m of this.group.children as Mesh[]) { if (m instanceof ChunkMesh) m.dispose(); else m.geometry.dispose(); }
     this.soils.dispose();
-    for (const m of [this.solid, this.neon, this.cover, this.wetTiles, this.wetBase, this.depth]) m.dispose();
+    for (const m of [this.solid, this.neon, this.cover, this.wetTiles, this.depth, ...this.bases.map((b) => b.material)]) m.dispose();
+    for (const b of this.bases) b.geometry.dispose();
+    this.land.dispose();
+    this.wild.dispose();
+    this.motorway.dispose();
     U.uLight.value.dispose();
     this.skyline.dispose();
   }

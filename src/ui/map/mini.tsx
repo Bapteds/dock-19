@@ -1,7 +1,8 @@
 /** Mini-carte : où il est, dans quel sens il regarde, où est la planque. */
 import { useEffect, useRef } from 'preact/hooks';
-import { headingOnMap, districtOf, fromMap, pinToEdge, toMap, wayAt } from '../../core/nav';
-import { clamp, distance, districtAt } from '../../core/query';
+import { districtNear, headingOnMap, districtOf, exitAhead, fromMap, pinToEdge, toMap } from '../../core/nav';
+import { clamp, distance, districtAt, rectDistance, wayAt } from '../../core/query';
+import { onMotorway } from '../../core/world/deck';
 import type { DistrictId, GameState, MapView, Vec2 } from '../../core/types';
 import type { Frame } from '../../app/api';
 import { CITY, DISTRICTS, NAV } from '../../data';
@@ -13,9 +14,10 @@ import { store, useGame, useLocal } from '../store';
 import { goToSubject, sendThere } from './act';
 import { C } from './base';
 import { targetOf, type Blip } from './blips';
-import { brush, crests, Field, ground, remaining, route, searchZone, slide, wayNames, type Point } from './draw';
+import { brush, crests, Field, ground, landNames, lasting, route, searchZone, slide, tripOf, wayNames, type Point } from './draw';
+import { terrainAt } from './land';
 import { cost, onFrame, placeOf, shownBlips, whereIAm } from './loop';
-import { arrow, gaze, label, mark, plant, widthOf } from './marks';
+import { arrow, gaze, mark, plant, stamp, widthOf } from './marks';
 import { drawExits, drawPlan, insideOf, planSpan, roomAt } from './plan';
 import { zoneName } from '../text';
 import { floorName, floorOf } from '../../core/world';
@@ -29,10 +31,12 @@ export function currentDistrict(s: GameState): DistrictId | null {
 /** Mètres écrits sans trembler : à 5 près au-delà de 30. */
 export const meters = (d: number): string => `${d > 995 ? (d / 1000).toFixed(1).replace('.', ',') + ' km' : `${d > 30 ? Math.round(d / 5) * 5 : Math.round(d)} m`}`;
 
+/** Sur un pont ou une autoroute, entre deux quartiers : le plus proche, à moins de tant de mètres. */
+const BESIDE = 150;
 /** Repères accrochés au bord, au plus. */
 const PINS = 5;
 /** Mètres gagnés ou perdus par seconde, en part de l'écart, quand le zoom change. */
-const ZOOM_EASE = 2.2;
+const ZOOM_EASE = 2.2, WIDEN = 0.8;
 interface Hit extends Point { blip: Blip }
 
 /** État du dessin, gardé d'une image à l'autre. */
@@ -42,10 +46,12 @@ function paint(canvas: HTMLCanvasElement, size: number, frame: Frame, live: Live
   const { state: s, alpha } = frame, { renderer, settings } = store.api;
   const me = whereIAm(s, alpha), u = clamp(size / 220, 0.86, 1.22);
   const inside = me.there ? insideOf(s, me.pos) : null;
-  const { foot, car, carSpeed } = NAV.zoom;
-  const wide = inside ? planSpan(inside) : foot + (me.driving ? clamp(0.25 + me.speed / carSpeed, 0, 1) * (car - foot) : 0);
+  const { foot, car, carSpeed, motorway, motorwaySpeed } = NAV.zoom, fast = !inside && me.driving && onMotorway(store.api.map, me.pos);
+  // Sur autoroute, elle s'ouvre avec la vitesse : on voit la sortie venir.
+  const wide = inside ? planSpan(inside) : foot + (me.driving ? clamp(0.25 + me.speed / carSpeed, 0, 1) * (car - foot) : 0) + (fast ? clamp(me.speed / motorwaySpeed, 0, 1) * (motorway - car) : 0);
+  const ease = fast || live.span > car + 4 ? WIDEN : ZOOM_EASE;
   // Entrer ou sortir change de plan : pas de zoom à travers le mur.
-  live.span = !live.span || (live.span < foot * 0.8) !== (inside !== null) ? wide : live.span + (wide - live.span) * Math.min(1, frame.realDt * ZOOM_EASE);
+  live.span = !live.span || (live.span < foot * 0.8) !== (inside !== null) ? wide : live.span + (wide - live.span) * Math.min(1, frame.realDt * ease);
   const view: MapView = { center: me.pos, scale: size / live.span, yaw: settings.map.northUp ? 0 : renderer.cameraYaw(), width: size, height: size };
   live.view = view;
   live.hits = [];
@@ -68,8 +74,10 @@ function paint(canvas: HTMLCanvasElement, size: number, frame: Frame, live: Live
     for (const h of plan.near) if (h.blip.rank > 3) field.take(h.x, h.y, 8 * u);
     for (const n of plan.notes) field.text(n.x, n.y, widthOf(g, n.text, 10.5 * u), 10.5 * u);
     crests(g, s, view, 15 * u, field);
-    wayNames(g, s, view, 10.5 * u, field, size, undefined, 0.82);
     route(g, s, view, me.pos, u);
+    // De plus loin, seulement les grandes rues.
+    wayNames(g, s, view, 10.5 * u, field, size, live.span < (car + motorway) / 2 ? 0 : 1, 0.82);
+    landNames(g, s, view, 10 * u, field);
     blipsOn(g, view, u, plan, live);
   }
   if (me.there) arrow(g, size / 2, size / 2, u, front);
@@ -126,12 +134,12 @@ function blipsOn(g: CanvasRenderingContext2D, view: MapView, u: number, { near, 
   g.arc(n.x, n.y, 8.2 * u, 0, Math.PI * 2);
   g.fillStyle = 'rgb(11 13 18 / .82)';
   g.fill();
-  label(g, 'N', n.x, n.y + 0.5 * u, 12.5 * u, C.texte, 'center', 700);
+  stamp(g, 'N', n.x, n.y + 0.5 * u, 12.5 * u, C.texte, 700);
   for (const p of pins) {
     one(g, view, p.blip, p.x, p.y, u, live);
-    if (p.text) label(g, p.text, p.textX, p.textY, 10.5 * u, p.blip.note ? '#bff3d1' : C.texte);
+    if (p.text) stamp(g, p.text, p.textX, p.textY, 10.5 * u, p.blip.note ? '#bff3d1' : C.texte);
   }
-  for (const o of notes) label(g, o.text, o.x, o.y, 10.5 * u, '#bff3d1');
+  for (const o of notes) stamp(g, o.text, o.x, o.y, 10.5 * u, '#bff3d1');
 }
 function one(g: CanvasRenderingContext2D, view: MapView, b: Blip, x: number, y: number, u: number, live: Live): void {
   g.globalAlpha = b.alpha ?? 1;
@@ -146,24 +154,29 @@ export function whereText(s: GameState, p: Vec2): { title: string; detail: strin
   if (inside) return { title: inside.name, detail: roomAt(inside, p) ?? 'Rez-de-chaussée' };
   const id = districtOf(map, p), floor = floorOf(hero(s)?.pos ?? p);
   if (floor !== null) return { title: 'Immeuble', detail: floorName(floor) };
-  return { title: wayAt(map, p)?.name ?? zoneName(id), detail: zoneName(id) };
+  // En pleine nature, le nom du bois ou du champ ; sinon la rue la plus proche.
+  const land = terrainAt(map, p)?.name, road = wayAt(map, p, id === null ? 14 : 45)?.name, zone = id === null ? land ?? zoneName(districtNear(map, p, BESIDE)) : zoneName(id);
+  return { title: road ?? land ?? zone, detail: zone };
 }
 export function MiniMap() {
   const read = (s: GameState) => {
-    const p = whereIAm(s, 1).pos, text = whereText(s, p), left = remaining(s, p);
-    return { ...text, left: left === null ? '' : meters(left), car: s.nav.route?.mode === 'voiture' };
+    const me = whereIAm(s, 1), p = me.pos, text = whereText(s, p), trip = tripOf(s, p), own = trip?.exit && trip.exit.left < NAV.exit.tell ? trip.exit : null;
+    // Sans itinéraire, la prochaine sortie est une information ; avec, c'est la sienne, ou rien.
+    const next = own ?? (!trip && me.driving && onMotorway(store.api.map, p) ? exitAhead(store.api.map, p, me.heading) : null);
+    return { ...text, left: trip ? meters(trip.left) : '', time: trip?.car ? lasting(trip.seconds) : '', exit: next?.name ?? '', in: next ? meters(next.left) : '', kind: !own ? 'plus-tard' : own.left < NAV.exit.soon ? 'proche' : 'a-prendre' };
   };
   const s = useGame((x) => Object.values(read(x)).join('|'));
   const { settings } = store.api;
   useLocal(() => `${settings.map.hidden}${settings.map.size}`);
-  const { title, detail, left } = read(s), { hidden, size } = settings.map, { current, next, changesAt } = s.city.weather;
+  const { title, detail, left, time, exit, in: ahead, kind } = read(s), { hidden, size } = settings.map, { current, next, changesAt } = s.city.weather;
   const weather = CITY.weather.types[s.time.now >= changesAt ? next : current].name;
   return (
     <div class={`mini mini-${size} ${hidden ? 'cachee' : ''}`} data-hud>
+      {exit && <p class={`mini-sortie ${kind}`} aria-live="polite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 22V10M7 14c0-4 3-6 8-6h2M13 3l5 5-5 5" /></svg><span>Sortie <b>{exit}</b></span><b class="chiffre">{ahead}</b></p>}
       {!hidden && <MiniCanvas />}
       <p class="mini-pied" title={`${weather}. ${keyLabel('carte')} : grande carte. ${keyLabel('mini_carte')} : ${hidden ? 'montrer' : 'cacher'} la mini-carte`}>
         <span><b>{title}</b>{detail !== title && <small>{detail}</small>}</span>
-        {left && <b class="chiffre" aria-label={`Destination à ${left}`}>{left}</b>}
+        {left && <b class="chiffre" aria-label={`Destination à ${left}${time && `, environ ${time}`}`}>{left}{time && <small>{time}</small>}</b>}
       </p>
     </div>
   );
@@ -225,8 +238,8 @@ export function watchDistrict(s: GameState): void {
   if (id === null) return;
   if (lastSeen.district === null) { lastSeen.district = id; return; }
   // La limite passe au milieu d'une rue : on attend qu'il soit vraiment de l'autre côté.
-  const old = map.districts.find((d) => d.id === lastSeen!.district)!.rect;
-  if (Math.hypot(Math.max(old.cx - u.pos.x, 0, u.pos.x - old.cx - old.w), Math.max(old.cz - u.pos.z, 0, u.pos.z - old.cz - old.d)) < 4) return;
+  const old = map.districts.find((d) => d.id === lastSeen!.district)!;
+  if (!old.contour && rectDistance(u.pos, old.rect) < 4) return;
   lastSeen.district = id;
   banner = { id: ++serial, name: DISTRICTS[id].name, note: fresh === id ? 'Quartier découvert' : '', until: performance.now() + BANNER };
   fresh = null;

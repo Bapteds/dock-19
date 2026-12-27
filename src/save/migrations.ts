@@ -18,9 +18,11 @@ import {
   BUSINESS_IDS, MILESTONE_IDS, ORIGIN, ROOM_IDS, SAVE_VERSION, SHOP_IDS, SITE_IDS, STAT_IDS,
   type GameState, type GangId, type Item,
 } from '../core/types';
-import { getMap, homeById, newFronts, newHomes, newPlaces } from '../core/world';
+import { getMap, newFronts, newHomes, newPlaces } from '../core/world';
 import { AI, MILESTONES, OPEN_STREETS, STREETS } from '../data';
 import { fromCompact, toCompact } from './compact';
+import { dropGone } from './gone';
+import { applyShifts, SHIFTS } from './shifts';
 import type { SaveFile } from './index';
 
 /**
@@ -152,6 +154,8 @@ const MIGRATIONS: Record<number, (state: any) => any> = {
   // lieu, il ne dévoile pas les nouveaux quartiers.
   6: (state) => {
     const { nav } = state, map = getMap(), old = new Set(map.buildings.filter((b) => b.origin).map((b) => b.id));
+    // « La ville s'est agrandie » : dite une fois, à l'ouverture (`core/nav`, `ui/map`).
+    if (nav) nav.memo.agrandie = state.time.now;
     if (nav?.allKnown) {
       nav.allKnown = false;
       nav.districts = [...new Set([...nav.districts, ...ORIGIN.districts])];
@@ -185,12 +189,10 @@ function complete(state: GameState): void {
   const fill = <T>(target: Record<string, T>, blank: Record<string, T>) => {
     for (const id of Object.keys(blank)) target[id] ??= blank[id];
   };
-  // Rues, quartiers, commerces, receleurs : ce que la carte a de plus depuis la dernière fois, et rien de ce qu'elle n'a plus.
+  // Rues, quartiers, commerces, receleurs : ce que la carte a de plus depuis la dernière fois. Ce qu'elle n'a plus : `gone.ts`.
   const places = newPlaces();
-  for (const key of ['streets', 'districts', 'shops', 'sites'] as const) for (const id of Object.keys(state[key])) if (!(id in places[key])) delete state[key][id];
   const opened = [...OPEN_STREETS, ...MILESTONE_IDS.flatMap((id) => (state.milestones[id]?.status === 'recu' ? MILESTONES[id].unlocks.filter((u) => u in places.streets) : []))];
   for (const id of opened) if (!state.unlocks.includes(id)) state.unlocks.push(id);
-  state.nav.districts = state.nav.districts.filter((id) => id in places.districts);
   fill(state.streets, places.streets);
   fill(state.districts, places.districts);
   fill(state.shops, places.shops);
@@ -239,18 +241,25 @@ export function toSaved(state: GameState): GameState {
     // Aucune touche n'est enfoncée au retour. Celles du volant : `complete`, pour les anciennes sauvegardes aussi.
     player: { ...state.player, intent: idleIntent() },
     // V4 : `stepNav` retrace l'itinéraire vers la destination gardée.
-    nav: { ...state.nav, route: null },
+    // L'annonce de la grande ville ne se redit pas, même en quittant pendant qu'elle est à l'écran.
+    nav: { ...state.nav, route: null, memo: Object.fromEntries(Object.entries(state.nav.memo).filter(([k]) => k !== 'agrandie')) },
   };
 }
 
 /** Une partie prête à être rangée : version, date et état en abrégé. */
-export const encode = (state: GameState): string => JSON.stringify({ version: SAVE_VERSION, savedAt: Date.now(), state: toCompact(toSaved(state)) });
+export const encode = (state: GameState): string => JSON.stringify({ version: SAVE_VERSION, savedAt: Date.now(), shifts: SHIFTS, state: toCompact(toSaved(state)) });
 
 /** Sauvegarde écrite par une version plus récente du jeu : intacte, mais pas lisible ici. */
 export class NewerVersionError extends Error {}
 
+export interface Decoded {
+  file: SaveFile;
+  migratedFrom: number | null;
+  /** Ce qui désignait un morceau de ville disparu, retiré ou déplacé à la lecture. */
+  moved: number;
+}
 /** Lève une erreur si le contenu n'est pas une sauvegarde utilisable. */
-export function decode(raw: string): { file: SaveFile; migratedFrom: number | null } {
+export function decode(raw: string): Decoded {
   const file = JSON.parse(raw);
   const from = file?.version;
   if (!Number.isInteger(from) || !Number.isFinite(file.savedAt)) throw new Error('En-tête de sauvegarde invalide');
@@ -275,12 +284,16 @@ export function decode(raw: string): { file: SaveFile; migratedFrom: number | nu
     && state.contracts?.clients && Array.isArray(state.contracts.list) && state.legacy && Array.isArray(state.city.news)
     && Array.isArray(state.phone?.contacts) && state.phone.messages && Array.isArray(state.phone.trips)
     && (!state.mission?.sortie?.civic || getMap().civics.some((c) => c.id === state.mission.sortie.civic))
-    && (!state.homes.active || homeById(getMap(), state.homes.active.homeId))
     && (state.phase === 'planque' || Array.isArray(state.mission?.units));
   if (!usable) throw new Error('Contenu de sauvegarde incomplet');
+  // D'abord les champs que tout le reste suppose, puis la ville.
   complete(state);
+  // Version 7 d'avant la vraie ville (quartier d'essai) : elle n'a pas la liste des reculs, et la ville a grandi pour elle aussi.
+  if (from === SAVE_VERSION && !file.shifts) state.nav.memo.agrandie = state.time.now;
+  const moved = applyShifts(state, getMap(), file.shifts) + dropGone(state, getMap());
   return {
     file: { version: SAVE_VERSION, savedAt: file.savedAt, state },
     migratedFrom: from < SAVE_VERSION ? from : null,
+    moved,
   };
 }

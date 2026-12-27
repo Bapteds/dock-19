@@ -6,7 +6,7 @@ import { cellCenter, clamp, distance, isActive, toCell } from '../query';
 import type { EntityId, Faction, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { isWalkable, removeProps } from '../world';
 import { emptyVehicle, freeUnder } from './boarding';
-import { BARRIER, driverOf, gaveUp, hasCrew, isBought, isParked, shapeOf, spillTrunk, toLocal, unitIn, velocityOf, vm } from './common';
+import { BARRIER, driverOf, gaveUp, hasCrew, isBought, isParked, shapeOf, spillTrunk, toLocal, unitIn, velocityOf, vm, specOf } from './common';
 import { startle } from './flow';
 import { apart } from '../world/deck';
 
@@ -46,7 +46,9 @@ export function crash(ctx: SimContext, v: Vehicle, speed: number, lost: number, 
   for (const [car, by, share] of [[v, null, other ? lost * K.crashShare : speed], [other, driver?.id ?? null, given * K.crashShare]] as const) {
     const damage = (Math.min(speed, share) - D.crashMinSpeed) * D.crashPerSpeed;
     if (!car || damage <= 0) continue;
-    damageVehicle(ctx, car, damage, by);
+    // Plus vite qu'elle ne va jamais en ville : la tôle ne suit plus. Ceux qui sont dedans, eux, sont tenus par leur ceinture.
+    const excess = Math.max(0, Math.min(speed, share) - specOf(car).maxSpeed * D.crashFastFrom) * D.crashPerFast;
+    damageVehicle(ctx, car, damage + excess, by);
     for (const id of car.seats) {
       const u = unitIn(ctx.state.mission, id);
       if (u && isActive(u)) hurt(ctx, u, damage * D.occupantCrashMult, by, 'torse');

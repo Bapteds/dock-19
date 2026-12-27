@@ -29,7 +29,7 @@ export const refresh = (): void => { listAt = -1e9; };
 export const cost = { mini: 0, open: 0 };
 
 let warm = false, warmFor: GameState | null = null;
-export function frameMaps(frame: Frame): void {
+export function frameLoop(frame: Frame): void {
   if (warmFor !== frame.state) { warmFor = frame.state; warm = false; quiet = 0; }
   // Le fond de la grande carte se prépare au calme, quelques morceaux quatre fois par seconde.
   if (!warm && (quiet += frame.realDt) > 0.25) { quiet = 0; warm = warmUp(store.api.map, whereIAm(frame.state, frame.alpha).pos, districtKnown); }

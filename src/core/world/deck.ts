@@ -4,7 +4,7 @@
  * porte son niveau dans sa place (`pos.level`) et le change tout seul : il monte en prenant la rampe par son pied, jamais autrement.
  * Personne ne marche là-haut : on descend au sol, à côté du pont, et on y remonte de même (`boarding.ts`).
  */
-import type { Lane, LaidStreet, MapDef, Vec2 } from '../types';
+import type { GroundKind, Lane, LaidStreet, MapDef, Vec2 } from '../types';
 import { INSIDE } from '../query';
 
 type Level = 0 | 1 | 2;
@@ -108,8 +108,14 @@ export function buildDeck(streets: readonly LaidStreet[], index: (cx: number, cz
   const deck = new Map<number, number>();
   for (const s of streets) {
     if (!s.pont) continue;
-    const half = Math.max(-s.curb[0], s.curb[1]) + 2, xs = s.path.map((p) => p.x), zs = s.path.map((p) => p.z);
-    for (let z = Math.floor(Math.min(...zs) - half); z <= Math.max(...zs) + half; z++) for (let x = Math.floor(Math.min(...xs) - half); x <= Math.max(...xs) + half; x++) {
+    const half = Math.max(-s.curb[0], s.curb[1]) + 2, zs = s.path.map((p) => p.z), top = Math.floor(Math.min(...zs) - half), end = Math.max(...zs) + half;
+    // Rangée par rangée, seulement la bande autour de la rue : une rue en biais laisse sinon des dizaines de milliers de cases pour rien.
+    const rows = Array.from({ length: Math.floor(end) - top + 1 }, () => [Infinity, -Infinity] as [number, number]);
+    for (let k = 1; k < s.path.length; k++) {
+      const a = s.path[k - 1], b = s.path[k], x0 = Math.min(a.x, b.x) - half, x1 = Math.max(a.x, b.x) + half;
+      for (let r = Math.max(0, Math.floor(Math.min(a.z, b.z) - half) - top); r < rows.length && r + top <= Math.max(a.z, b.z) + half; r++) { rows[r][0] = Math.min(rows[r][0], x0); rows[r][1] = Math.max(rows[r][1], x1); }
+    }
+    for (let z = top; z <= end; z++) for (let x = Math.floor(rows[z - top][0]); x <= rows[z - top][1]; x++) {
       const i = index(x, z), q = i === null ? null : onStreet(s, { x: x + 0.5, z: z + 0.5 }), h = q && profileOf(s.pont, q.at);
       if (i === null || !q || h === null) continue;
       const out = Math.max(s.curb[0] - q.off, q.off - s.curb[1]);
@@ -121,17 +127,80 @@ export function buildDeck(streets: readonly LaidStreet[], index: (cx: number, cz
   }
   return deck;
 }
-/** Glissières : le milieu d'une autoroute, au sol, est un mur bas, échangeurs compris : on n'y fait pas demi-tour. */
-export function buildRails(streets: readonly LaidStreet[], wall: (cx: number, cz: number) => void): void {
+/** Point d'une rue à `at` mètres du début, décalé de `off` vers la droite, et direction. */
+function spotOn(s: LaidStreet, at: number, off: number): { p: Vec2; d: Vec2 } {
+  let left = Math.max(0, at);
+  for (let i = 1; ; i++) {
+    const a = s.path[i - 1], b = s.path[i], len = Math.hypot(b.x - a.x, b.z - a.z);
+    if (left > len && i < s.path.length - 1) { left -= len; continue; }
+    const d = { x: (b.x - a.x) / len, z: (b.z - a.z) / len };
+    return { p: { x: a.x + d.x * left - d.z * off, z: a.z + d.z * left + d.x * off }, d };
+  }
+}
+/** Ce que les glissières, les piles, les tunnels et les péages lisent et écrivent sur la carte. Une case hors carte ne fait rien. */
+export interface Works {
+  wall: (cx: number, cz: number, kind: 'basse' | 'haute') => void;
+  ground: (x: number, z: number) => GroundKind | null;
+  index: (cx: number, cz: number) => number | null;
+  deck: Map<number, number>;
+}
+const PAVED: readonly (GroundKind | null)[] = ['route', 'trottoir'], WET: readonly (GroundKind | null)[] = [...PAVED, 'eau'];
+/**
+ * Glissières. Celle du milieu est un mur bas, échangeurs et ponts compris : on n'y fait pas demi-tour. Celles des bords s'ouvrent où passe
+ * une bretelle, comme leur image (`render/motorway.ts`, mêmes nombres).
+ */
+export function buildRails(streets: readonly LaidStreet[], { wall, ground, index, deck }: Works): void {
   for (const s of streets) {
-    if (s.median?.kind !== 'glissiere' || s.pont) continue;
-    const mid = (s.median.edges[0] + s.median.edges[1]) / 2;
-    let at = 0;
-    for (let i = 1; i < s.path.length; i++) {
-      const a = s.path[i - 1], b = s.path[i], len = Math.hypot(b.x - a.x, b.z - a.z), dx = (b.x - a.x) / len, dz = (b.z - a.z) / len;
-      for (let t = 0; t < len; t += 0.4) if (at + t >= s.through[0] && at + t <= s.through[1]) wall(Math.floor(a.x + dx * t - dz * mid), Math.floor(a.z + dz * t + dx * mid));
-      at += len;
+    if (s.median?.kind === 'glissiere') {
+      const mid = (s.median.edges[0] + s.median.edges[1]) / 2;
+      for (let at = s.through[0]; at <= s.through[1]; at += 0.4) {
+        const { p } = spotOn(s, at, mid), cx = Math.floor(p.x), cz = Math.floor(p.z), h = s.pont ? profileOf(s.pont, at) ?? 0 : 0;
+        if (h <= STEP_UP) wall(cx, cz, 'basse');
+        else { const i = index(cx, cz); if (i !== null) deck.set(i, RAILING); }
+      }
     }
+    if (s.kind !== 'autoroute' || s.pont) continue;
+    const [from, to] = s.mouth, n = Math.max(1, Math.round((to - from) / 4)), step = (to - from) / n;
+    for (const k of [0, 1] as const) {
+      const off = s.curb[k] + (k ? 1 : -1) * Math.max(0.9, s.verge[k] - 0.4);
+      for (let i = 0; i < n; i++) {
+        const a = spotOn(s, from + i * step, off).p, b = spotOn(s, from + (i + 1) * step, off).p, at = (t: number) => ({ x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t });
+        if ([0, 0.5, 1].some((t) => { const q = at(t); return PAVED.includes(ground(q.x, q.z)); })) continue;
+        for (let t = 0; t < 1; t += 0.1) { const q = at(t); if (!PAVED.includes(ground(q.x, q.z))) wall(Math.floor(q.x), Math.floor(q.z), 'basse'); }
+      }
+    }
+  }
+}
+/** Piles : deux colonnes sous le tablier, jamais sur une chaussée ni dans l'eau. Mêmes places que leur image (`render/bridge.ts`). */
+export function buildPiers(streets: readonly LaidStreet[], { wall, ground }: Works): void {
+  for (const s of streets) {
+    if (!s.pont) continue;
+    const [open, shut] = clearSpan(s.pont);
+    let last = -Infinity;
+    for (let at = open + 4; at < shut - 4; at += 1) {
+      if (at - last < 11) continue;
+      const row = [s.curb[0] + 1.3, s.curb[1] - 1.3].map((off) => spotOn(s, at, off).p);
+      if (row.some((p) => [[0, 0], [1.3, 0], [-1.3, 0], [0, 1.3], [0, -1.3]].some(([x, z]) => WET.includes(ground(p.x + x, p.z + z))))) continue;
+      for (const p of row) wall(Math.floor(p.x), Math.floor(p.z), 'haute');
+      last = at;
+    }
+  }
+}
+/**
+ * Bouts de route fermés, mêmes nombres que `render/motorway.ts`. Un péage barre toute la chaussée : cabines, puis barrières. Un tunnel n'a
+ * que ses murs : la circulation en sort.
+ */
+export function buildEnds(streets: readonly LaidStreet[], ends: readonly { street: string; kind: 'tunnel' | 'peage' }[], { wall }: Works): void {
+  for (const e of ends) {
+    const s = streets.find((o) => o.id === e.street);
+    if (!s) continue;
+    const box = (off: number, ahead: number, wide: number, long: number, kind: 'basse' | 'haute') => {
+      for (let u = -wide / 2 + 0.25; u < wide / 2; u += 0.5) for (let v = -long / 2 + 0.25; v < long / 2; v += 0.5) { const { p } = spotOn(s, s.length + ahead + v, off + u); wall(Math.floor(p.x), Math.floor(p.z), kind); }
+    };
+    if (e.kind === 'tunnel') { for (const off of [s.curb[0] - 1.7, s.curb[1] + 1.7]) box(off, -4.5, 1.4, 9, 'haute'); continue; }
+    const lanes = [...s.lanes].sort((a, b) => a.at - b.at);
+    for (const l of lanes) box(l.at, -12.5, l.width, 0.5, 'basse');
+    for (const off of [s.curb[0] - 1.6, ...lanes.slice(1).map((l, i) => (lanes[i].at + lanes[i].width / 2 + l.at - l.width / 2) / 2), s.curb[1] + 1.6]) box(off, -11, 1, 9, 'haute');
   }
 }
 

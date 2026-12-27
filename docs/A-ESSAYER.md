@@ -16,3 +16,12 @@ Pour jouer : `cd /Users/baptiste/Desktop/game-solo && npx vite preview --port 51
 - **À juger à l'oreille** : moteur, pneus, klaxon, chocs, pluie sur la carrosserie. Aucun robot ne peut le dire.
 - Renverse une poubelle ou un cône. Frôle un mur : tu dois glisser le long, pas t'arrêter net.
 - Pas encore essayé en jeu : les noms de tes hommes à côté de la voiture ; un ami appelé en plein combat.
+
+## Grande ville, vague 3 : la ville entière (les blocs gris sont provisoires)
+- Continue ta partie : « La ville s'est agrandie » s'affiche une fois, avec la carte ouverte.
+- Prends une voiture, pose un repère loin (M), monte sur la Rocade : la sortie est annoncée au-dessus de la mini-carte.
+- Va au bout du Grand Môle, à pied puis en camion. C'est là que ton cargo arrivera.
+- Quitte la route dans la campagne, trouve L'Étang et son ponton.
+- Dans le menu : « Revenir à une ancienne partie ».
+- **À juger** : la ville respire-t-elle assez ? Trop vide, ou juste bien ? Les vrais bâtiments et les jardins arrivent en vague 4.
+- Connu, pas encore réglé : la police abandonne souvent sur l'autoroute.

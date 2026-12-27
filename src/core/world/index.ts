@@ -164,3 +164,5 @@ export function bribeCost(state: GameState): number {
   return Math.round(POLICE.bribe.costBase + POLICE.bribe.costPerHeat * state.police.heat);
 }
 export { floorName, floorOf, ontoMap, ontoPlan, sheetLayout, sheetOf, towerById } from './sheet';
+/** Mer, rivière, terrains nommés et bouts de route fermés, en polygones : pour le rendu et les cartes. */
+export { inTerrain, ROAD_ENDS, SHORES, TERRAINS, type RoadEnd, type Shore, type Terrain, type TerrainKind } from './shores';

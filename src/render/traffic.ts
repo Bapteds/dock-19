@@ -167,7 +167,7 @@ export class Traffic {
           a = smoothstep(0., .07, t) * pow(max(0., 1. - t), 1.6) * exp(-l * l * 3.2) * smoothstep(1., .7, abs(vQ.x)); }
         else a = pow(max(0., 1. - length(vQ)), 1.8);
         vec4 n = texture2D(uNoise, vW.xz * .37 + .3); float wet = smoothstep(.5, .62, texture2D(uNoise, vW.xz * .043).b);
-        a *= (1. - .9 * uDay) * (.45 + .75 * n.g) * mix(1., .6, wet) * (1. - smoothstep(2., 40., outside(vW.xz)));
+        a *= (1. - .9 * uDay) * (.45 + .75 * n.g) * mix(1., .6, wet) * (1. - smoothstep(105., 160., outside(vW.xz)));
         gl_FragColor = vec4(vC * a, 1.); }`,
     });
     this.pools = new InstanceBuffer(new PlaneGeometry(1, 1), this.poolMaterial, MAX_VEHICLES * 4, { iAt: 4, iShape: 4, iCol: 3 });

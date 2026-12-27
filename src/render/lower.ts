@@ -157,7 +157,7 @@ export class Lowering {
         .replace('#include <opaque_fragment>', 'if (vGlow > .5 && vGlow < 1.5) outgoingLight = diffuseColor.rgb * mix(.25, .55, uGlow.y);\nelse outgoingLight += diffuseColor.rgb * vec3(.32, .20, .09) * vSunk * (1. - uDay);\n#include <opaque_fragment>');
     };
     this.capMaterial.customProgramCacheKey = () => 'clan-city-caps';
-    this.caps = new ChunkMesh(this.capMaterial, { vertices: 120_000, indices: 120_000 }, { position: 3, normal: 3, uv: 2, aLow: 4, aGlow: 1, aObj: 1 });
+    this.caps = new ChunkMesh(this.capMaterial, { vertices: 120_000, indices: 120_000 }, { position: 3, normal: 4, uv: 2, aLow: 4, aGlow: 1, aObj: 1 });
     this.caps.sinks = this.caps.receiveShadow = true;
     this.caps.visible = false;
     this.caps.layers.enable(REFLECT_LAYER);

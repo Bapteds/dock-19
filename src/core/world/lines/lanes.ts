@@ -6,6 +6,8 @@ import { ASSETS, ROAD_KINDS as RULES, TRAFFIC } from '../../../data';
 import type { GateDef, Lane, LaidJunction, RoadNetwork, Vec2, WalkGraph } from '../../types';
 import { beside, cross, dirAt, dot, ease, fillet, gapOf, lineOf, meet, plus, pointOn, right, smooth, sub, unit } from './curve';
 import { along, behind, laidJunction, WALK, type Arm, type Knot, type Road } from './knots';
+/** Deux feux plus près que cela vont ensemble, en mètres. */
+const TOGETHER = (RULES as typeof RULES & { lightsTogether: number }).lightsTogether;
 
 /** Deux bouts de voie se touchent à moins de cette distance. */
 const TOUCH = 1.3;
@@ -24,7 +26,8 @@ interface Seat { lane: Lane; arm: Arm; file: number; files: number; off: number;
 
 export function layLanes(net: RoadNetwork, walk: WalkGraph, wide: Map<number, number>, roads: readonly Road[], knots: readonly Knot[], onRoad: (p: Vec2) => boolean): LaidJunction[] {
   const { lanes, junctions, crosswalks, gates } = net;
-  const add = (points: Vec2[], more: Partial<Lane> & Pick<Lane, 'speed' | 'heavy'>): Lane => {
+  const add = (raw: Vec2[], more: Partial<Lane> & Pick<Lane, 'speed' | 'heavy'>): Lane => {
+    const points = unhook(raw);
     const lane: Lane = { id: lanes.length, points, length: lineOf(points).length, next: [], opposite: null, junction: null, stopAt: null, entry: false, phase: 0, ...more };
     lanes.push(lane);
     return lane;
@@ -68,7 +71,6 @@ export function layLanes(net: RoadNetwork, walk: WalkGraph, wide: Map<number, nu
     }
   }
   // Raccords : bout à bout, voie à voie. Le reste sort de la carte.
-  const tipOf = (l: Lane) => l.points[l.points.length - 1];
   for (const { lane, end, tied } of loose) {
     if (!tied) { if (end === 'debut') lane.entry = true; continue; }
     const p = end === 'debut' ? lane.points[0] : tipOf(lane);
@@ -87,6 +89,13 @@ export function layLanes(net: RoadNetwork, walk: WalkGraph, wide: Map<number, nu
     const edge = [...k.outline, ...k.arms.flatMap((a) => [along(a, a.stop, a.R), along(a, a.stop, -a.L)])], xs = edge.map((p) => p.x), zs = edge.map((p) => p.z), x0 = Math.min(...xs), z0 = Math.min(...zs);
     junctions.push({ id, rect: { cx: x0, cz: z0, w: Math.max(...xs) - x0, d: Math.max(...zs) - z0 }, control: k.def.control, phases, offset: (id * 11) % (phases * cycle) });
     laid.push(laidJunction(k, id));
+    // Deux carrefours à feux collés passent au vert ensemble dans leur rue commune : la file de l'un ne bouche pas l'autre.
+    const now = junctions[id], late = (phase: number, n: number) => (phase ? n - phase : 0) * cycle;
+    if (now.control === 'feux') for (const [o, before] of knots.slice(0, id).entries()) {
+      if (junctions[o].control !== 'feux' || Math.hypot(before.center.x - k.center.x, before.center.z - k.center.z) > TOGETHER) continue;
+      const mine = k.arms.find((a) => before.arms.some((b) => b.def.street === a.def.street)), its = mine && before.arms.find((b) => b.def.street === mine.def.street);
+      if (mine && its) now.offset = (junctions[o].offset + late(its.def.phase ?? 0, junctions[o].phases) - late(mine.def.phase ?? 0, phases) + phases * cycle) % (phases * cycle);
+    }
     const into = new Map<Arm, Lane[]>(k.arms.map((a) => [a, []])), rights: { turn: Lane; a: Seat; b: Seat }[] = [];
     for (const from of k.arms) {
       const others = k.arms.filter((a) => a !== from && leaving.get(a)!.length), inward = { x: -from.out.x, z: -from.out.z };
@@ -100,7 +109,7 @@ export function layLanes(net: RoadNetwork, walk: WalkGraph, wide: Map<number, nu
         if ([from, ...others].some((o) => o.road.shape.kind === 'autoroute')) go = pairs.filter((p) => file(p.b) && (p.straight || (p.turn > 0 && p.turn < 1.6 && a.file === 0)));
         if (!go.length) go = pairs.filter((p) => file(p.b));
         for (const { b, turn, straight } of go) {
-          const path = k.ring ? ringPath(k, a, b) : turnPath(a, b, straight, turn, k);
+          const path = k.ring ? ringPath(k, a, b, onRoad) : crossing(a, b, straight, turn, k, onRoad);
           const { speed, heavy } = a.lane, slow = Math.abs(turn) < 0.35 && !k.ring ? Math.min(speed, b.lane.speed) : k.ring ? RULES.ringSpeed : Math.abs(turn) < 0.9 ? RULES.rampSpeed : RULES.turnSpeed;
           const lane = add(path, { speed: slow, heavy: heavy && b.lane.heavy, junction: id, ...(a.lane.fast && b.lane.fast ? { fast: true as const } : {}) });
           lane.next.push(b.lane.id);
@@ -164,29 +173,86 @@ function tidy(points: Vec2[]): Vec2[] {
   out[out.length - 1] = points[points.length - 1];
   return out;
 }
-function turnPath(a: Seat, b: Seat, straight: boolean, turn: number, k: Knot): Vec2[] {
-  const p = a.lane.points[a.lane.points.length - 1], q = b.lane.points[0], u = dirOut(a.lane), v = dirIn(b.lane), x = meet(p, u, q, { x: -v.x, z: -v.z });
+const tipOf = (l: Lane) => l.points[l.points.length - 1];
+function turnPath(a: Seat, b: Seat, straight: boolean, turn: number, k: Knot, p: Vec2, u: Vec2, q: Vec2, v: Vec2): Vec2[] {
+  const x = meet(p, u, q, { x: -v.x, z: -v.z });
   if (x && x.s > 1 && x.t > 1 && !(straight && Math.abs(turn) < 0.12)) {
     const rim = k.rims.find((r) => r.to === a.arm && r.from === b.arm), most = turn > 0 && rim ? Math.max(5, rim.radius + a.width / 2 + PAST_KERB) : LEFT;
     return smooth([[p.x, p.z], [x.at.x, x.at.z, straight ? 60 : most], [q.x, q.z]]).points;
   }
   return gapOf(p, q) < 0.5 ? [p, q] : ease(p, u, q, v, 0.38, Math.max(6, Math.ceil(gapOf(p, q) / 2)));
 }
+/** Combien de fois une voiture qui suit ce tracé sort de la chaussée, d'un côté ou de l'autre. */
+function spill(points: readonly Vec2[], onRoad: (p: Vec2) => boolean): number {
+  const path = lineOf(tidy([...points]));
+  let out = 0;
+  for (let s = 0.5; s < path.length; s += 0.5) { const p = pointOn(path, s), n = right(dirAt(path, s)); for (const w of [-1.1, 0, 1.1]) if (!onRoad(plus(p, n, w))) out++; }
+  return out;
+}
+/**
+ * Entrées possibles dans un croisement : au bout de la voie, ou plus près du centre en suivant d'abord la courbe de la rue. `sign` : -1 pour
+ * une voie qui arrive, 1 pour une voie qui part. `p` : où l'on quitte la courbe, `d` : direction vers l'extérieur.
+ */
+function approaches(seat: Seat, sign: 1 | -1, center: Vec2): { lead: Vec2[]; p: Vec2; d: Vec2 }[] {
+  const { arm, lane } = seat, tip = sign < 0 ? tipOf(lane) : lane.points[0], own = sign < 0 ? dirOut(lane) : dirIn(lane);
+  const list = [{ lead: [] as Vec2[], p: tip, d: { x: own.x * sign, z: own.z * sign } }], off = seat.off * sign;
+  if (gapOf(along(arm, 0), center) > 1 || gapOf(along(arm, arm.stop, off), tip) > 1) return list;
+  const lead: Vec2[] = [];
+  for (let t = arm.stop - 2; t > 1; t -= 2) {
+    const p = along(arm, t, off);
+    lead.push(p);
+    list.push({ lead: [...lead], p, d: unit(sub(along(arm, t + 0.5), along(arm, t - 0.5))) });
+  }
+  return list;
+}
+/** Sans les petits retours en arrière que laisse une courbe serrée décalée : une voie ne revient jamais sur ses pas. */
+function unhook(points: Vec2[]): Vec2[] {
+  const out = [...points];
+  for (let i = 1; i < out.length - 1; ) if (dot(sub(out[i], out[i - 1]), sub(out[i + 1], out[i])) < 0) { out.splice(i, 1); i = Math.max(1, i - 1); } else i++;
+  return out;
+}
+/** Ce que coûte un angle vif, en débordements. */
+const SHARP = 1000;
+/** Un angle vif dans un tracé : la voiture y pivoterait sur place. */
+const angular = (points: readonly Vec2[]) => points.some((p, i) => i > 0 && i < points.length - 1 && dot(unit(sub(p, points[i - 1])), unit(sub(points[i + 1], p))) < 0.86);
+/** Le virage tout simple s'il tient sur la chaussée ; sinon celui qui en sort le moins, après avoir suivi la courbe des deux rues. */
+function crossing(a: Seat, b: Seat, straight: boolean, turn: number, k: Knot, onRoad: (p: Vec2) => boolean): Vec2[] {
+  const from = approaches(a, -1, k.center), to = approaches(b, 1, k.center);
+  let best: Vec2[] | null = null, least = Infinity;
+  for (let n = 0; n < from.length + to.length - 1; n++) for (let i = Math.max(0, n - to.length + 1); i <= Math.min(n, from.length - 1); i++) {
+    const f = from[i], g = to[n - i], middle = turnPath(a, b, straight, turn, k, f.p, { x: -f.d.x, z: -f.d.z }, g.p, g.d);
+    const points = n ? tidy([tipOf(a.lane), ...f.lead, ...middle, ...[...g.lead].reverse(), b.lane.points[0]]) : middle, out = spill(points, onRoad) + (angular(points) ? SHARP : 0);
+    if (out < least && (!n || !kinked(points))) { best = points; least = out; }
+    if (!least) return best!;
+  }
+  return best!;
+}
 /** Autour d'un rond-point : à droite vers l'anneau, le tour, à droite pour en sortir. */
-function ringPath(k: Knot, a: Seat, b: Seat): Vec2[] {
-  const p = a.lane.points[a.lane.points.length - 1], q = b.lane.points[0], R = (k.ring + k.island) / 2, r = RULES.roundabout.join;
-  const side = (arm: Arm, point: Vec2, sign: 1 | -1) => {
-    const away = dot(sub(point, k.center), right(arm.out)), t = Math.sqrt(Math.max(1, (R + r) ** 2 - (Math.abs(away) + r) ** 2)), o = plus(plus(k.center, arm.out, t), right(arm.out), away + sign * r);
-    const touch = plus(k.center, unit(sub(o, k.center)), R), start = plus(o, right(arm.out), -sign * r), u = unit(sub(start, o)), v = unit(sub(touch, o)), h = Math.acos(Math.max(-1, Math.min(1, dot(u, v)))) / 2;
-    const apex = plus(o, unit(plus(u, v)), r / Math.cos(h));
-    return { arc: fillet(apex, unit(sub(start, apex)), unit(sub(touch, apex)), gapOf(apex, start)), touch };
+function ringPath(k: Knot, a: Seat, b: Seat, onRoad: (p: Vec2) => boolean): Vec2[] {
+  const R = (k.ring + k.island) / 2, r = RULES.roundabout.join;
+  const side = (seat: Seat, sign: 1 | -1) => {
+    // Le point d'après sur l'anneau : l'arc doit y entrer, ou en sortir, dans le sens de la marche.
+    const around = (p: Vec2) => { const g = Math.atan2(p.z - k.center.z, p.x - k.center.x) - sign * 0.15; return { x: k.center.x + Math.cos(g) * R, z: k.center.z + Math.sin(g) * R }; };
+    let best: { arc: Vec2[]; touch: Vec2; lead: Vec2[] } | null = null, least = Infinity;
+    for (const { p: point, d, lead } of approaches(seat, -sign as 1 | -1, k.center)) {
+      const away = dot(sub(point, k.center), right(d)), square = (R + r) ** 2 - (Math.abs(away) + r) ** 2;
+      if (best && square < 1) continue;
+      const t = Math.sqrt(Math.max(1, square)), o = plus(plus(k.center, d, t), right(d), away + -sign * r);
+      const touch = plus(k.center, unit(sub(o, k.center)), R), start = plus(o, right(d), sign * r), u = unit(sub(start, o)), v = unit(sub(touch, o)), h = Math.acos(Math.max(-1, Math.min(1, dot(u, v)))) / 2;
+      if (best && dot(sub(start, point), d) > 0.2) continue;
+      const apex = plus(o, unit(plus(u, v)), r / Math.cos(h)), arc = fillet(apex, unit(sub(start, apex)), unit(sub(touch, apex)), gapOf(apex, start)), way = tidy([...lead, point, ...arc]), out = spill(way, onRoad) + (angular([plus(way[0], d, 3), ...way]) || angular([...arc.slice(-2), around(arc[arc.length - 1])]) ? SHARP : 0);
+      if (out < least) { best = { arc, touch, lead }; least = out; }
+      if (!least) break;
+    }
+    return best!;
   };
-  const i = side(a.arm, p, -1), j = side(b.arm, q, 1), angle = (c: Vec2) => Math.atan2(c.z - k.center.z, c.x - k.center.x), full = 2 * Math.PI;
+  const p = tipOf(a.lane), q = b.lane.points[0], i = side(a, 1), j = side(b, -1), angle = (c: Vec2) => Math.atan2(c.z - k.center.z, c.x - k.center.x), full = 2 * Math.PI;
   const round = (((angle(i.touch) - angle(j.touch)) % full) + full) % full;
-  if (round > full * 0.93) return ease(p, dirOut(a.lane), q, dirIn(b.lane), 0.4, 12);
+  // La sortie est juste à droite de l'entrée : on tourne au coin, sans aller jusqu'à l'anneau.
+  if (round > full * 0.93) return crossing(a, b, false, 1, k, onRoad);
   const n = Math.max(1, Math.ceil((R * round) / 2)), first = angle(i.touch);
   const ring = Array.from({ length: n - 1 }, (_, m) => { const g = first - (round * (m + 1)) / n; return { x: k.center.x + Math.cos(g) * R, z: k.center.z + Math.sin(g) * R }; });
-  return tidy([p, ...i.arc, ...ring, ...[...j.arc].reverse(), q]);
+  return tidy([p, ...i.lead, ...i.arc, ...ring, ...[...j.arc].reverse(), ...[...j.lead].reverse(), q]);
 }
 /** Virage à droite d'un bus : il avance dans le croisement, se déporte, puis se rabat. */
 function swing(a: Vec2, u: Vec2, b: Vec2, v: Vec2, near: number, push: number): Vec2[] | null {
@@ -256,16 +322,35 @@ function layWalks({ nodes, links }: WalkGraph, roads: readonly Road[], knots: re
   for (const { arms, rims } of knots) {
     /** Côté de la rue vu depuis le croisement : 1 à sa droite. */
     const tip = (a: Arm, side: 0 | 1) => tips.get(`${a.road.shape.id}:${a.end}:${a.end ? 1 - side : side}`);
-    for (const { from, to, kerb } of rims) {
-      const a = tip(from, 1), b = tip(to, 0);
-      if (a === undefined || b === undefined) continue;
-      const all = behind(kerb, from.footR!, to.footL!), few = all.filter((p, i) => i % 2 === 0 || all.length < 6);
+    rims.forEach((first, i) => {
+      const a = tip(first.from, 1);
+      if (a === undefined) return;
+      // Personne ne marche sur une bretelle : le trottoir passe devant elle et reprend de l'autre côté.
+      const path: Vec2[] = [];
+      let last = first;
+      for (let n = 0; n < rims.length; n++) {
+        last = rims[(i + n) % rims.length];
+        const line = behind(last.kerb, last.from.footR ?? 1, last.to.footL ?? 1), half = Math.ceil(line.length / 2);
+        path.push(...line.slice(last.from.footR === null ? half : 0, last.to.footL === null ? half : undefined));
+        if (last.to.footL !== null) break;
+      }
+      const b = tip(last.to, 0);
+      if (b === undefined || a === b) return;
+      const few = path.filter((_, k) => k % 2 === 0 || path.length < 6);
       // Le passage est avant la bouche : le bord y revient d'abord.
-      chain([nodes[a], ...few.filter((p) => gapOf(p, nodes[a]) > 1.5 && gapOf(p, nodes[b]) > 1.5), nodes[b]], a, b);
-    }
+      chain([nodes[a], ...few.filter((q) => gapOf(q, nodes[a]) > 1.5 && gapOf(q, nodes[b]) > 1.5), nodes[b]], a, b);
+    });
     for (const a of arms) {
       const at = passages.get(a), l = tip(a, 0), r = tip(a, 1);
       if (at !== undefined && l !== undefined && r !== undefined) link(l, r, at);
     }
+  }
+  // L'intérieur d'une boucle de campagne n'a pas de passage peint : on y traverse au croisement, sinon personne n'en sortirait.
+  const group = new Int32Array(nodes.length).fill(-1), fill = (start: number, id: number) => { const todo = [start]; group[start] = id; while (todo.length) for (const { to } of links[todo.pop()!]) if (group[to] !== id) { group[to] = id; todo.push(to); } };
+  let ids = 0;
+  for (let i = 0; i < nodes.length; i++) if (group[i] < 0) fill(i, ids++);
+  for (const { arms } of knots) for (const a of arms) {
+    const l = tips.get(`${a.road.shape.id}:${a.end}:0`), r = tips.get(`${a.road.shape.id}:${a.end}:1`);
+    if (l !== undefined && r !== undefined && group[l] !== group[r]) { link(l, r); fill(r, group[l]); }
   }
 }

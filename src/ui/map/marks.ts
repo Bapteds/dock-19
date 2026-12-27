@@ -173,7 +173,7 @@ export function arrow(g: G, x: number, y: number, u: number, turn: number): void
   g.restore();
 }
 /** Texte à contour sombre, lisible sur tout. */
-export function label(g: G, text: string, x: number, y: number, size: number, color: string = C.texte, align: CanvasTextAlign = 'center', weight = 600): void {
+export function label(g: G, text: string, x: number, y: number, size: number, color: string = C.texte, align: CanvasTextAlign = 'center', weight: number | string = 600): void {
   g.font = `${weight} ${size}px ${FONT}`;
   g.textAlign = align;
   g.textBaseline = 'middle';
@@ -183,6 +183,27 @@ export function label(g: G, text: string, x: number, y: number, size: number, co
   g.strokeText(text, x, y);
   g.fillStyle = color;
   g.fillText(text, x, y);
+}
+/** Un nom centré, dessiné une fois puis recopié : cerner un texte à chaque image coûte cher. Pour les noms de rue et de lieu. */
+const stamps = new Map<string, HTMLCanvasElement>();
+const STAMPS = 160;
+export function stamp(g: G, text: string, x: number, y: number, size: number, color: string = C.texte, weight: number | string = 600): void {
+  const d = dpr(), key = `${text}|${size.toFixed(1)}|${color}|${weight}|${d}`;
+  let c = stamps.get(key);
+  if (!c) {
+    // La police arrive encore : ne pas garder un nom écrit avec une autre.
+    if (document.fonts.status !== 'loaded') { label(g, text, x, y, size, color, 'center', weight); return; }
+    if (stamps.size >= STAMPS) stamps.delete(stamps.keys().next().value!);
+    c = document.createElement('canvas');
+    const own = c.getContext('2d')!;
+    own.font = `${weight} ${size}px ${FONT}`;
+    c.width = Math.ceil((own.measureText(text).width + size) * d);
+    c.height = Math.ceil(size * 1.9 * d);
+    own.scale(d, d);
+    label(own, text, c.width / d / 2, c.height / d / 2, size, color, 'center', weight);
+    stamps.set(key, c);
+  }
+  g.drawImage(c, x - c.width / d / 2, y - c.height / d / 2, c.width / d, c.height / d);
 }
 /** Largeur d'un texte, mesurée une fois. */
 const widths = new Map<string, number>();

@@ -34,9 +34,16 @@ export function buildingAt(map: MapDef, p: Vec2, slack = 0): string | null {
 /** Partie venue de la V3, ou amélioration « La mémoire des rues » : rien n'est à découvrir. */
 const knowsAll = (state: GameState): boolean => state.nav.allKnown || (V4_OPEN && legacyBonus(state, 'carte_connue') > 0);
 
+/** Les lieux découverts, pour demander vite : la ville en a plus de mille. */
+const sets = new WeakMap<readonly string[], { count: number; ids: ReadonlySet<string> }>();
+function found({ nav: { places } }: GameState): ReadonlySet<string> {
+  let own = sets.get(places);
+  if (own?.count !== places.length) sets.set(places, (own = { count: places.length, ids: new Set(places) }));
+  return own.ids;
+}
 /** Ce bâtiment est connu du joueur : à afficher sur la carte. La prison, sans bâtiment, a son `CivicId` pour nom. */
 export function isPlaceKnown(state: GameState, buildingId: string): boolean {
-  if (knowsAll(state) || state.nav.places.includes(buildingId)) return true;
+  if (knowsAll(state) || found(state).has(buildingId)) return true;
   const map = getMap();
   // Toujours connus : la planque, le premier coup, ce qu'il possède, et là où il a envoyé ses hommes.
   if (buildingId === map.hideout.buildingId || buildingId === map.heist.buildingId) return true;
@@ -54,8 +61,15 @@ export function isDistrictKnown(state: GameState, districtId: DistrictId | null)
     || map.districts.some((d) => d.id === districtId && d.streetIds.some((id) => streets[id].owner === 'joueur'));
 }
 /** Bâtiments d'un quartier où il y a quelque chose à voir. */
-const placesIn = (map: MapDef, districtId: DistrictId): string[] =>
-  map.buildings.filter((b) => withDoor(map).has(b.id) && b.districtId === districtId).map((b) => b.id);
+const inside = new WeakMap<MapDef, Map<DistrictId, string[]>>();
+function placesIn(map: MapDef, districtId: DistrictId): readonly string[] {
+  let all = inside.get(map);
+  if (!all) {
+    inside.set(map, (all = new Map()));
+    for (const b of map.buildings) if (b.districtId && withDoor(map).has(b.id)) { const list = all.get(b.districtId); if (list) list.push(b.id); else all.set(b.districtId, [b.id]); }
+  }
+  return all.get(districtId) ?? [];
+}
 /** Lieu public posé hors de tout bâtiment : la prison. */
 const lone = (map: MapDef): CivicDef[] => (V4_OPEN ? map.civics.filter((c) => c.buildingId === null) : []);
 /** Un informateur n'a plus rien à apprendre sur ce quartier. */
@@ -89,7 +103,7 @@ export function discover(ctx: SimContext): void {
     ctx.emit({ type: 'place_found', buildingId: c.id, pos: { ...c.doorOutside } });
   }
   for (const b of map.buildings) {
-    if (!withDoor(map).has(b.id) || nav.places.includes(b.id) || !crew.some((u) => rectDistance(u.pos, b.rect) <= NAV.discoverRange)) continue;
+    if (!crew.some((u) => rectDistance(u.pos, b.rect) <= NAV.discoverRange) || nav.places.includes(b.id) || !withDoor(map).has(b.id)) continue;
     const fresh = !isPlaceKnown(state, b.id);
     nav.places.push(b.id);
     if (fresh) ctx.emit({ type: 'place_found', buildingId: b.id, pos: rectCenter(b.rect) });

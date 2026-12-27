@@ -179,6 +179,45 @@ Niveau 1, mesuré juste avant le dernier réglage : 84 / 81 et 85 / 90 en voitur
 - **Moins bien** : mémoire de géométrie de 89-93 à 141-193 Mo (les morceaux de ville sont fusionnés par secteur) ; pas de simulation moyen, +13 à 15 % dans la rue et au centre ; un pas isolé à 22 ms sur le trajet vers le pont.
 - **À surveiller** : ce pas isolé, quand les quartiers seront pleins. Le quartier d'essai est encore peu bâti.
 
+## Après la vague 3 : la ville vide
+27 décembre 2026, 22 h 35, rien de commité, même script, machine calme (charge 2,2, contre 2,04 au départ). Moyenne de 2 passes, sauf la dernière colonne : 1 passe.
+
+| Mesure | Planque | Rue de Banlieue | Centre, nuit, pluie | Combat avec police | Trajet ouest-est | Rocade à 143 km/h |
+|---|---:|---:|---:|---:|---:|---:|
+| Images par seconde | 60 | 60 | 60 | 60 | 59,75 | 60 |
+| Pire image (ms) | 16,7 | 16,7 | 16,7 | 16,7 | 33,3 | 16,7 |
+| Calcul par image, moyenne (ms) | 2,06 | 3,27 | 3,44 | 2,91 | 3,95 | 3,4 |
+| Calcul par image, 99e (ms) | 3,28 | 10,93 | 9,1 | 5,03 | 10,67 | 10,6 |
+| Appels de dessin, maximum | 28 | 57 | 81,5 | 56 | 88 | 47 |
+| Triangles, maximum | 134 778 | 279 976 | 417 129 | 418 358 | 874 659 | 232 197 |
+| Pas de simulation, moyenne (ms) | 0,28 | 0,89 | 1,1 | 0,99 | 1,34 | 0,83 |
+| Pas, pire (ms), après réparation | 0,8 | 4,4 | 6,9 * | 6,5 * | 13,3 | 6,6 |
+| Mémoire JavaScript (Mo) | 62,7 | 68,3 | 71,4 | 72 | 75,3 | 66,4 |
+| Géométrie (Mo) | 52,6 | 54,2 | 55,8 | 55,2 | 88,5 | 55,2 |
+| Sauvegarde (Ko) | 21,7 | 49,5 | 64,6 | 81,3 | 101,6 | 33,1 |
+
+\* mesuré avant la réparation, pas refait. « Trajet » : 24 images à 33 ms à la première passe, 1 à la seconde, 0 aux deux essais suivants, avec 3 à 5 ms de calcul seulement. Cela vient de Chrome ou du Mac, pas du jeu.
+
+### Du départ à la vague 3
+| Budget | Limite | Départ | Vague 1 | Vague 2 | Vague 3 |
+|---|---:|---:|---:|---:|---:|
+| Images par seconde, pire scène | 60 | 59,65 | 60 | 60 | 59,75 |
+| Pire image (ms) | – | 208 | 16,7 | 33,3 | 33,3 |
+| Appels de dessin, maximum | 150 | 79 | 80 | 89 | 88 |
+| Pas de simulation, moyenne la plus haute (ms) | 8 | 1,33 | 1,33 | 1,22 | 1,34 |
+| Premier chargement (Mo) | 20 | 11,51 | 11,61 | 11,65 | 11,75 |
+| Premier chargement (s, réseau local) | – | 2,43 | 2,56 | 2,46 | **4,0** |
+| Sauvegarde, la plus lourde (Ko) | 3 000 | 110,8 | – | 101,8 | 101,6 |
+
+### Conduite et longue route
+- **Sportive sur la Rocade** : 143 km/h tenus 91 % du temps, au clavier, sur 1,7 km. 0 morceau de ville en retard, le plus juste arrive 3,6 s avant d'être vu. Fabrication d'un morceau : 13,8 ms au pire (20 ms au pire pendant les essais joués ; les 28 ms d'avant n'ont pas été revus). Les voitures devant étaient retirées par le script, sinon on ne tient pas cette vitesse.
+- **20 minutes de route simulées**, 22,5 km, 14 traversées entre la Banlieue et la campagne : mémoire JavaScript 65,6 Mo au début puis 67,1 / 68,0 / 67,7 / 68,7 ; géométrie 87,8 Mo sans bouger dès la cinquième minute ; textures 246,6 Mo. Pas de fuite.
+- **Plus longs trajets** : 2 017 m à pied (péage du Vieux-Moulin vers le bois des Falaises), 2 653 m en voiture (bois du nord-est vers la plage du Couchant). Calcul : 0,9 et 0,6 ms. Pour 1 500 trajets entre deux portes : 0,6 ms en moyenne, 7 ms au pire, une fois (8,6 ms avant).
+
+### Trouvé et réparé pendant les mesures
+- **Un pas à 21-33 ms** à la première alerte de rue : le choix des places de la voiture de luxe relisait toutes les voies de la ville. 17 ms ramenés à 2,5, mêmes 162 places.
+- **Chargement** : 4,45 s puis 4,0 s. Les cases des ponts étaient cherchées dans tout le rectangle autour de la rue ; maintenant seulement le long. Même carte, à la case près. Le reste vient de la grande carte : graphe à pied, foule et circulation préparés d'avance, sol de campagne.
+
 ## Résultat brut du départ
 Lu par `--comparer`. Ne pas modifier.
 ```json

@@ -1,78 +1,23 @@
-/** Graphes et itinéraires. Propriétaire : dev-carte. Purs : mêmes entrées, même chemin. Résultats gardés hors de l'état. */
+/** Itinéraires : à pied le plus court, en voiture le plus rapide. Propriétaire : dev-carte. Purs : mêmes entrées, même chemin. */
 import { NAV } from '../../data';
-import { angleDelta, cellAt, distance, headingTo, inRect, rectDistance, onPlacement } from '../query';
-import type { Lane, MapDef, NavGraph, Route, RouteMode, Vec2, WayId } from '../types';
-import { lanesAround, lineOf, nearestLane, pointOn, walkAccess, walkLinks } from '../world';
+import { angleDelta, distance, headingTo, onPlacement } from '../query';
+import type { Lane, MapDef, NavGraph, Route, RouteMode, Vec2 } from '../types';
+import { lanesAround, nearestLane, walkAccess } from '../world';
+import { exitName } from './exits';
+import { clearWalk, footNet, paceOf, roadNet, shortest, trailNear, waitOf, type Entry } from './net';
 
-const { uTurn, walkWeight, laneSlack, curb } = NAV.drive;
-const { every, extra, extraClosed, links: LINKS } = NAV.crossing;
-/** Milieu du trottoir, depuis le bord de la bande. */
-const SIDEWALK = 1.5;
+const { uTurn, walk: WALK, laneSlack, curb } = NAV.drive;
 
-const roads = new WeakMap<MapDef, NavGraph>(), feet = new WeakMap<MapDef, NavGraph>();
-/**
- * À pied : trottoirs, passages, ruelles et cours (`world.walkLinks`), plus la traversée d'une petite rue hors des passages, qui
- * coûte `crossing.extra` mètres de plus : elle ne sert que si le détour serait absurde. Jamais sur une avenue.
- * En voiture : un nœud par voie de `map.roads`, à son début, et un lien vers chaque voie qui la suit.
- * Construit une fois par carte, environ 100 ms à pied : à appeler pendant le chargement.
- */
+/** Le graphe d'un mode. À appeler pendant le chargement : il se construit, et quelques trajets à blanc font que le premier du joueur est aussi rapide que les autres. */
 export function graphOf(map: MapDef, mode: RouteMode): NavGraph {
-  if (mode === 'pied') return footGraph(map);
-  let graph = roads.get(map);
-  if (!graph) {
-    const { lanes } = map.roads;
-    const laid = new Map(map.ways.flatMap((w) => w.lines?.map((l) => [l.street, w.id] as const) ?? []));
-    const wayOf = ({ points: [a], junction, street }: Lane): WayId | null =>
-      junction === null ? (street ? laid.get(street) : map.ways.find((w) => !w.lines && rectDistance(a!, w.band) === 0)?.id) ?? null : null;
-    graph = {
-      nodes: lanes.map((l) => ({ ...l.points[0]! })),
-      links: lanes.map((l) => l.next.map((to) => ({ to, cost: l.length, wayId: wayOf(l) }))),
-    };
-    roads.set(map, graph);
+  const { graph } = mode === 'pied' ? footNet(map) : roadNet(map), doors = map.entrances, step = Math.ceil(doors.length / 8);
+  if (!warm.has(map)) {
+    warm.add(map);
+    for (let i = 0; i < doors.length; i += step) for (const m of ['pied', 'voiture'] as const) findRoute(map, doors[i]!.pos, doors[doors.length - 1 - i]!.pos, m);
   }
   return graph;
 }
-
-function footGraph(map: MapDef): NavGraph {
-  let graph = feet.get(map);
-  if (graph) return graph;
-  const base = walkLinks(map);
-  graph = { nodes: [...base.nodes], links: base.links.map((l) => [...l]) };
-  const free = (p: Vec2) => cellAt(map, p.x, p.z) === 'libre';
-  const join = (a: number, b: number, cost: number, wayId: WayId) => {
-    graph!.links[a]!.push({ to: b, cost, wayId });
-    graph!.links[b]!.push({ to: a, cost, wayId });
-  };
-  for (const way of map.ways) {
-    if (way.kind !== 'rue' || way.lines) continue;
-    const { cx, cz, w, d } = way.band, [from, size, side, wide] = way.axis === 'x' ? [cx, w, cz, d] : [cz, d, cx, w];
-    for (let v = from + every / 2; v < from + size; v += every) {
-      const at = (across: number): Vec2 => (way.axis === 'x' ? { x: Math.floor(v) + 0.5, z: across } : { x: across, z: Math.floor(v) + 0.5 });
-      const pair = [at(side + SIDEWALK), at(side + wide - SIDEWALK)];
-      // Ni sur un croisement, ni à travers une voiture garée.
-      if (map.ways.some((o) => o !== way && !o.lines && pair.some((p) => inRect(p, o.band)))) continue;
-      const clear = Array.from({ length: Math.floor(wide - 2 * SIDEWALK) + 1 }, (_, i) => at(side + SIDEWALK + i)).every(free);
-      if (!clear) continue;
-      const ids = pair.map((p) => { graph!.links.push([]); return graph!.nodes.push(p) - 1; });
-      join(ids[0]!, ids[1]!, distance(pair[0]!, pair[1]!) + (way.closed ? extraClosed : extra), way.id);
-      pair.forEach((p, i) => { for (const n of walkAccess(map, p).nodes.slice(0, LINKS)) join(ids[i]!, n.to, n.cost, way.id); });
-    }
-  }
-  // Rues en ligne à deux voies : même traversée, d'un trottoir à l'autre.
-  for (const s of map.laid.streets) {
-    if (s.lanes.length > 2 || s.kind === 'bretelle' || s.kind === 'chemin' || s.pont) continue;
-    const line = lineOf(s.path), way = map.ways.find((w) => w.lines?.some((l) => l.street === s.id))!;
-    for (let v = s.stops[0] + every / 2; v < s.stops[1]; v += every) {
-      const pair = [pointOn(line, v, s.curb[0] - 1), pointOn(line, v, s.curb[1] + 1)];
-      if (!Array.from({ length: 13 }, (_, i) => pointOn(line, v, s.curb[0] - 1 + ((s.curb[1] - s.curb[0] + 2) * i) / 12)).every(free)) continue;
-      const ids = pair.map((p) => { graph!.links.push([]); return graph!.nodes.push(p) - 1; });
-      join(ids[0]!, ids[1]!, distance(pair[0]!, pair[1]!) + extra, way.id);
-      pair.forEach((p, i) => { for (const n of walkAccess(map, p).nodes.slice(0, LINKS)) join(ids[i]!, n.to, n.cost, way.id); });
-    }
-  }
-  feet.set(map, graph);
-  return graph;
-}
+const warm = new WeakSet<MapDef>();
 
 /**
  * null s'il n'y a pas de chemin. En voiture, la fin se fait à pied (`walkFrom`). `heading` : sens de la voiture, pour ne
@@ -80,60 +25,6 @@ function footGraph(map: MapDef): NavGraph {
  */
 export function findRoute(map: MapDef, from: Vec2, to: Vec2, mode: RouteMode, heading?: number): Route | null {
   return (mode === 'voiture' ? drive(map, from, to, heading) : null) ?? walk(map, from, to);
-}
-
-interface Entry { to: number; cost: number }
-/** Plus court chemin d'une des entrées à une des sorties. Rend les nœuds, dans l'ordre, ou null. */
-function shortest(graph: NavGraph, starts: readonly Entry[], ends: readonly Entry[]): number[] | null {
-  const size = graph.nodes.length;
-  const cost = new Float64Array(size).fill(Infinity), before = new Int32Array(size).fill(-1), done = new Uint8Array(size);
-  const leave = new Map(ends.map((e) => [e.to, e.cost]));
-  // Tas binaire de paires (coût, nœud).
-  const heap: [number, number][] = [];
-  const push = (value: number, node: number) => {
-    let i = heap.push([value, node]) - 1;
-    while (i > 0) {
-      const up = (i - 1) >> 1;
-      if (heap[up]![0] <= heap[i]![0]) break;
-      [heap[up], heap[i]] = [heap[i]!, heap[up]!];
-      i = up;
-    }
-  };
-  const pop = (): [number, number] => {
-    const top = heap[0]!, last = heap.pop()!;
-    if (heap.length) {
-      heap[0] = last;
-      for (let i = 0; ;) {
-        let low = i;
-        for (const k of [2 * i + 1, 2 * i + 2]) if (k < heap.length && heap[k]![0] < heap[low]![0]) low = k;
-        if (low === i) break;
-        [heap[low], heap[i]] = [heap[i]!, heap[low]!];
-        i = low;
-      }
-    }
-    return top;
-  };
-  for (const s of starts) if (s.cost < cost[s.to]!) { cost[s.to] = s.cost; push(s.cost, s.to); }
-  let best = Infinity, last = -1;
-  while (heap.length) {
-    const [value, node] = pop();
-    if (value >= best) break;
-    if (done[node]) continue;
-    done[node] = 1;
-    const out = leave.get(node);
-    if (out !== undefined && value + out < best) { best = value + out; last = node; }
-    for (const link of graph.links[node]!) {
-      const next = value + link.cost;
-      if (next >= cost[link.to]!) continue;
-      cost[link.to] = next;
-      before[link.to] = node;
-      push(next, link.to);
-    }
-  }
-  if (last < 0) return null;
-  const path: number[] = [];
-  for (let n = last; n >= 0; n = before[n]!) path.push(n);
-  return path.reverse();
 }
 
 const lengthOf = (points: readonly Vec2[]): number => points.reduce((sum, p, i) => (i ? sum + distance(points[i - 1]!, p) : 0), 0);
@@ -146,12 +37,18 @@ function clean(points: readonly Vec2[]): Vec2[] {
 }
 const housed = (map: MapDef, p: Vec2): boolean => map.buildings.some((b) => onPlacement(b, p));
 
+/** Un sentier à portée remplace les trottoirs que l'on ne rejoindrait qu'à travers l'eau ou un mur. */
+function reach(map: MapDef, p: Vec2, nodes: Entry[]): Entry[] {
+  const trail = trailNear(map, p);
+  return trail.length ? [...nodes.filter((n) => clearWalk(map, p, footNet(map).graph.nodes[n.to]!)), ...trail] : nodes;
+}
+
 function walk(map: MapDef, from: Vec2, to: Vec2): Route | null {
   const start = walkAccess(map, from, to);
   let points: Vec2[];
   if (start.direct) points = [from, to];
   else {
-    const graph = footGraph(map), path = shortest(graph, start.nodes, walkAccess(map, to, from).nodes);
+    const { graph, net } = footNet(map), path = shortest(net, reach(map, from, start.nodes), reach(map, to, walkAccess(map, to, from).nodes), to);
     if (!path) return null;
     // Une adresse mène à la porte : le trait ne traverse pas le mur.
     points = [from, ...path.map((i) => graph.nodes[i]!), ...(housed(map, to) ? [] : [to])];
@@ -185,14 +82,25 @@ function piece(lane: Lane, from: number, to: number): Vec2[] {
   return out;
 }
 
+/** Ce que le trajet en voiture sait de plus que son trait : le temps, mètre après mètre, et les sorties d'autoroute à prendre. */
+interface Notes { /** Longueur de la partie en voiture. */ road: number; /** Bout de chaque voie : mètres, puis secondes, depuis le départ. */ marks: [number, number][]; exits: { at: number; name: string }[] }
+const notes = new WeakMap<Route, Notes>();
+/** Un trajet refait à partir d'un autre, sur sa partie à pied seulement. */
+export function keepNotes(from: Route, to: Route): Route {
+  const own = notes.get(from);
+  if (own) notes.set(to, own);
+  return to;
+}
+
 function drive(map: MapDef, from: Vec2, to: Vec2, heading?: number): Route | null {
-  const { lanes } = map.roads, graph = graphOf(map, 'voiture');
+  const { lanes } = map.roads, { net } = roadNet(map);
   const around = (p: Vec2) => lanesAround(map, p, (nearestLane(map, p)?.gap ?? 0) + laneSlack);
   const near = around(from).map((lane) => ({ lane, ...onLane(lane, from) }));
   if (!near.length) return null;
   const reach = Math.min(...near.map((n) => n.gap)) + laneSlack;
   const enter = new Map(near.filter((n) => n.gap <= reach).map((n) => [n.lane.id, n]));
-  const back = (h: number) => (heading !== undefined && Math.abs(angleDelta(heading, h)) > Math.PI * 0.6 ? uTurn : 0);
+  /** Secondes pour rejoindre la voie, demi-tour compris. */
+  const enterCost = (n: { lane: Lane; gap: number; heading: number }) => n.gap / paceOf(n.lane) + (heading !== undefined && Math.abs(angleDelta(heading, n.heading)) > Math.PI * 0.6 ? uTurn : 0);
 
   // On s'arrête au bord, jamais au milieu d'un croisement.
   const stops = around(to).filter((l) => l.junction === null).map((lane) => ({ lane, ...onLane(lane, to) }));
@@ -204,46 +112,85 @@ function drive(map: MapDef, from: Vec2, to: Vec2, heading?: number): Route | nul
   for (const [id, a] of enter) {
     const b = exit.get(id);
     if (!b || b.at < a.at) continue;
-    const cost = a.gap + back(a.heading) + b.at - a.at + b.gap * walkWeight;
+    const cost = enterCost(a) + (b.at - a.at) / paceOf(a.lane) + b.gap / WALK;
     if (!best || cost < best.cost) best = { lanes: [id], cost };
   }
   // Le lien d'une voie coûte toute sa longueur : ce qui est déjà derrière lui est retiré à l'entrée.
-  const starts: Entry[] = [], first = new Map<number, number>();
+  const starts = new Map<number, number>(), first = new Map<number, number>();
   for (const [id, a] of enter) {
-    for (const to of lanes[id]!.next) {
-      const cost = a.gap + back(a.heading) + lanes[id]!.length - a.at, old = starts.find((s) => s.to === to);
-      if (old && old.cost <= cost) continue;
-      if (old) old.cost = cost; else starts.push({ to, cost });
-      first.set(to, id);
-    }
+    const cost = enterCost(a) + (a.lane.length - a.at) / paceOf(a.lane) + waitOf(map, a.lane);
+    for (const next of a.lane.next) if (cost < (starts.get(next) ?? Infinity)) { starts.set(next, cost); first.set(next, id); }
   }
-  const ends: Entry[] = [...exit].map(([id, b]) => ({ to: id, cost: b.at + b.gap * walkWeight }));
-  const path = starts.length && ends.length ? shortest(graph, starts, ends) : null;
+  const list = (m: Map<number, number>): Entry[] => [...m].map(([id, cost]) => ({ to: id, cost }));
+  const ends = new Map([...exit].map(([id, b]) => [id, b.at / paceOf(b.lane) + b.gap / WALK]));
+  const path = starts.size && ends.size ? shortest(net, list(starts), list(ends), to) : null;
   if (path) {
-    const cost = starts.find((s) => s.to === path[0])!.cost + path.slice(0, -1).reduce((n, id) => n + lanes[id]!.length, 0)
-      + ends.find((e) => e.to === path[path.length - 1])!.cost;
+    const cost = path.slice(0, -1).reduce((n, id) => n + lanes[id]!.length / paceOf(lanes[id]!) + waitOf(map, lanes[id]!), starts.get(path[0]!)!) + ends.get(path[path.length - 1]!)!;
     if (!best || cost < best.cost) best = { lanes: [first.get(path[0]!)!, ...path], cost };
   }
   if (!best) return null;
   const ids = best.lanes, a = enter.get(ids[0]!)!, b = exit.get(ids[ids.length - 1]!)!;
-  const road = clean([from, ...ids.flatMap((id, i) => piece(lanes[id]!, i ? 0 : a.at, i === ids.length - 1 ? b.at : lanes[id]!.length))]);
+  const own: Notes = { road: a.gap, marks: [], exits: [] }, line: Vec2[] = [from];
+  let time = a.gap / paceOf(a.lane), last: Lane | null = null;
+  ids.forEach((id, i) => {
+    const lane = lanes[id]!, start = i ? 0 : a.at, end = i === ids.length - 1 ? b.at : lane.length, name = last?.fast ? exitName(map, lane) : null;
+    if (name) own.exits.push({ at: own.road, name });
+    if (lane.junction === null) last = lane;
+    own.road += Math.max(0, end - start);
+    time += Math.max(0, end - start) / paceOf(lane) + (i === ids.length - 1 ? 0 : waitOf(map, lane));
+    own.marks.push([own.road, time]);
+    line.push(...piece(lane, start, end));
+  });
+  const road = clean(line), done = (route: Route): Route => { notes.set(route, own); return route; };
   // La destination est sur la chaussée : rien à finir à pied.
-  if (b.gap <= curb) return { mode: 'voiture', points: clean([...road, to]), length: lengthOf([...road, to]), walkFrom: null };
-  const rest = walk(map, road[road.length - 1]!, to);
-  const points = clean([...road, ...(rest?.points.slice(1) ?? [to])]);
-  return { mode: 'voiture', points, length: lengthOf(points), walkFrom: road.length - 1 };
+  if (b.gap <= curb) { const points = clean([...road, to]); return done({ mode: 'voiture', points, length: lengthOf(points), walkFrom: null }); }
+  const rest = walk(map, road[road.length - 1]!, to), points = clean([...road, ...(rest?.points.slice(1) ?? [to])]);
+  return done({ mode: 'voiture', points, length: lengthOf(points), walkFrom: road.length - 1 });
 }
 
-/** Où il en est : `index` = segment suivi, `point` = sur le trait, `gap` = écart, `left` = mètres qui restent, retour sur le trait compris. */
-export function alongRoute(route: Route, p: Vec2): { index: number; point: Vec2; gap: number; left: number } {
-  let index = 0, point = route.points[0]!, gap = Infinity, done = 0, at = 0;
-  for (let i = 1; i < route.points.length; i++) {
-    const a = route.points[i - 1]!, b = route.points[i]!, len = distance(a, b);
-    const t = len ? Math.min(1, Math.max(0, ((p.x - a.x) * (b.x - a.x) + (p.z - a.z) * (b.z - a.z)) / (len * len))) : 0;
-    const q = { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t }, d = distance(p, q);
-    // À égalité, le plus avancé : un trajet qui revient sur ses pas ne repart pas en arrière.
-    if (d <= gap + 1e-3) { index = i - 1; point = q; gap = d; at = done + len * t; }
-    done += len;
+/** Secondes qui restent, quand il en est à `at` mètres du départ (`alongRoute`). */
+export function timeLeft(route: Route, at: number): number {
+  const own = notes.get(route);
+  if (!own) return Math.max(0, route.length - at) / WALK;
+  const foot = Math.max(0, route.length - Math.max(at, own.road)) / WALK, total = own.marks[own.marks.length - 1]![1];
+  let metres = 0, secs = 0;
+  for (const [m, t] of own.marks) {
+    if (at < m) return foot + total - secs - ((t - secs) * Math.max(0, at - metres)) / (m - metres);
+    metres = m;
+    secs = t;
   }
-  return { index, point, gap, left: Math.max(0, route.length - at) + gap };
+  return foot;
+}
+/** La prochaine sortie d'autoroute à prendre, et les mètres qui en séparent. null : aucune sur le reste du trajet. */
+export function nextExit(route: Route, at: number): { name: string; left: number } | null {
+  const e = notes.get(route)?.exits.find((x) => x.at > at - 12);
+  return e ? { name: e.name, left: Math.max(0, e.at - at) } : null;
+}
+
+/** Longueurs cumulées d'un trajet, calculées une fois : on s'y repère à chaque image. */
+const runs = new WeakMap<Route, Float64Array>();
+function runOf(route: Route): Float64Array {
+  let run = runs.get(route);
+  if (run?.length !== route.points.length) {
+    run = new Float64Array(route.points.length);
+    for (let i = 1; i < run.length; i++) run[i] = run[i - 1]! + distance(route.points[i - 1]!, route.points[i]!);
+    runs.set(route, run);
+  }
+  return run;
+}
+/**
+ * Où il en est : `index` = segment suivi, `at` = mètres depuis le départ, `point` = sur le trait, `gap` = écart, `left` = mètres qui
+ * restent, retour sur le trait compris.
+ */
+export function alongRoute(route: Route, p: Vec2): { index: number; at: number; point: Vec2; gap: number; left: number } {
+  const { points } = route, run = runOf(route);
+  let index = 0, x = points[0]!.x, z = points[0]!.z, gap = Infinity, at = 0;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1]!, b = points[i]!, len = run[i]! - run[i - 1]!, dx = b.x - a.x, dz = b.z - a.z;
+    const t = len ? Math.min(1, Math.max(0, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (len * len))) : 0, qx = a.x + dx * t, qz = a.z + dz * t;
+    const d = Math.sqrt((qx - p.x) * (qx - p.x) + (qz - p.z) * (qz - p.z));
+    // À égalité, le plus avancé : un trajet qui revient sur ses pas ne repart pas en arrière.
+    if (d <= gap + 1e-3) { index = i - 1; x = qx; z = qz; gap = d; at = run[i - 1]! + len * t; }
+  }
+  return { index, at, point: { x, z }, gap, left: Math.max(0, route.length - at) + gap };
 }

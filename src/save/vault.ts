@@ -21,7 +21,8 @@ const local: Vault = {
 };
 function over(base: IDBDatabase): Vault {
   const ask = <T>(mode: IDBTransactionMode, make: (table: IDBObjectStore) => IDBRequest<T>): Promise<T> => new Promise((yes, no) => {
-    const move = base.transaction(TABLE, mode), request = make(move.objectStore(TABLE));
+    // `strict` : fini veut dire écrit sur le disque, même si la machine s'éteint juste après.
+    const move = base.transaction(TABLE, mode, { durability: mode === 'readwrite' ? 'strict' : 'default' }), request = make(move.objectStore(TABLE));
     // Une écriture n'est sûre qu'une fois la transaction finie.
     move.oncomplete = () => yes(request.result);
     move.onabort = move.onerror = () => no(move.error ?? request.error);

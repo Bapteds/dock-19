@@ -14,12 +14,12 @@
 import { CITY, CROWD, DISTRICTS, LOOT, MISSIONS, POLICE, WEAPONS } from '../../data';
 import { reputationMult } from '../crowd';
 import { addItem, canPay, createItem, createRecruit, spend } from '../economy';
-import { cellCenter, civicOf, distance, isActive, newId, noCost, rectCenter, unitById, vehicleById } from '../query';
+import { cellCenter, civicOf, distance, groundAt, inRect, isActive, newId, noCost, rectCenter, unitById, vehicleById } from '../query';
 import { spawnVehicle } from '../traffic';
 import { EVENT_GRACE } from '../world';
 import {
   STREET_EVENT_IDS, WEAPON_IDS,
-  type CityCommand, type Cost, type EnemyId, type EntityId, type GameState, type LootContainer, type MissionState,
+  type CellRect, type CityCommand, type Cost, type EnemyId, type EntityId, type GameState, type LootContainer, type MapDef, type MissionState,
   type RejectReason, type SimContext, type StreetEvent, type StreetEventId, type StreetId, type Unit, type Vec2, type WeaponId,
  type GangId } from '../types';
 import {
@@ -52,8 +52,42 @@ const shopDoors = (ctx: SimContext, streetId: StreetId): Site[] => {
   return doors.length ? doors : sidewalk(ctx, streetId);
 };
 const crossing = (ctx: SimContext, streetId: StreetId): Site[] => [{ streetId, pos: rectCenter(ctx.map.streets[streetId].captureZone) }];
-const curb = (ctx: SimContext, streetId: StreetId): Site[] => ctx.map.streets[streetId].policeCarSlots
-  .map(({ rect, rot }) => ({ streetId, pos: rectCenter(rect), heading: (rot * Math.PI) / 2 }));
+/** Le long du trottoir, dans le sens de la voie, loin des carrefours et des passages piétons. Fixe pour une carte. */
+const curbs = new Map<StreetId, Site[]>();
+const CURB = { junction: 12, crosswalk: 8, step: 6, inside: 1.15 };
+function curb({ map }: SimContext, streetId: StreetId): Site[] {
+  const known = curbs.get(streetId);
+  if (known) return known;
+  const { band, area } = map.streets[streetId], sites = curbsIn(map, streetId, band), out = sites.length ? sites : curbsIn(map, streetId, area);
+  curbs.set(streetId, out);
+  return out;
+}
+function curbsIn(map: MapDef, streetId: StreetId, within: CellRect): Site[] {
+  const { cx, cz, w, d } = within, { lanes } = map.roads, out: Site[] = [];
+  const crosswalks = map.roads.crosswalks.map((c) => rectCenter(c.rect)).filter((c) => c.x > cx - CURB.crosswalk && c.x < cx + w + CURB.crosswalk && c.z > cz - CURB.crosswalk && c.z < cz + d + CURB.crosswalk);
+  for (const lane of lanes) {
+    if (lane.junction !== null || lane.level || lane.fast) continue;
+    // Toute la ville défile ici : une voie trop loin pour toucher le rectangle s'écarte d'après son départ.
+    const from = lane.points[0], far = lane.length;
+    if (from.x < cx - far || from.x > cx + w + far || from.z < cz - far || from.z > cz + d + far) continue;
+    let run = 0;
+    for (let i = 1; i < lane.points.length; i++) {
+      const p = lane.points[i - 1], q = lane.points[i], len = distance(p, q), u = { x: (q.x - p.x) / len, z: (q.z - p.z) / len };
+      for (let t = (CURB.step - (run % CURB.step)) % CURB.step; t < len; t += CURB.step) {
+        const at = run + t, mid = { x: p.x + u.x * t, z: p.z + u.z * t }, right = (m: number): Vec2 => ({ x: mid.x - u.z * m, z: mid.z + u.x * m });
+        if (at < CURB.junction || at > lane.length - CURB.junction || !inRect(mid, within)) continue;
+        if (crosswalks.some((c) => distance(c, mid) < CURB.crosswalk)) continue;
+        let edge = 0;
+        while (edge < 8 && groundAt(map, right(edge).x, right(edge).z) === 'route') edge += 0.25;
+        // Pas de trottoir à droite : file du milieu, ou bord de carte.
+        if (edge > 4 || groundAt(map, right(edge + 0.2).x, right(edge + 0.2).z) !== 'trottoir') continue;
+        out.push({ streetId, pos: right(edge - CURB.inside), heading: Math.atan2(u.x, u.z) });
+      }
+      run += len;
+    }
+  }
+  return out;
+}
 
 /** Deux camps face à face dans la zone de la rue, le long de son grand côté. */
 function faceToFace(ctx: SimContext, streetId: StreetId): [Vec2, Vec2] {

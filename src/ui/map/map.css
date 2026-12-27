@@ -15,6 +15,12 @@
 .mini-pied > span { flex: 1; min-width: 0; }
 .mini-pied > span b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } #ui .mini-pied small { display: block; color: #cfc9ba; }
 .mini-pied .chiffre { font-size: 1.15rem; white-space: nowrap; }
+#ui .mini-pied .chiffre small { text-align: right; font-weight: 400; }
+/* La prochaine sortie, posée sur le bord haut de la mini-carte. En gris : pour information. Claire : c'est la tienne, et c'est maintenant. */
+.mini-sortie { display: flex; align-items: center; gap: .45rem; margin: 0 0 .35rem; padding: .22rem .55rem .28rem !important; border-radius: 4px; background: rgb(15 17 22 / .9); box-shadow: inset 0 0 0 1px #a1977f; line-height: 1.15; text-shadow: none; }
+.mini-sortie span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; } .mini-sortie b { font-weight: 600; } .mini-sortie .chiffre { white-space: nowrap; }
+.mini-sortie svg { width: 1rem; height: 1rem; flex: none; fill: none; stroke: currentColor; stroke-width: 2.6; stroke-linecap: round; stroke-linejoin: round; }
+.mini-sortie.plus-tard { box-shadow: inset 0 0 0 1px var(--trait); color: #cfc9ba; } .mini-sortie.proche { background: #e0d6bd; color: #14161b; }
 .mini.cachee { width: max-content; min-width: 9rem; } .mini.cachee .mini-pied { min-height: 0; }
 #ui:has(.mini.cachee) { --mini: 11rem; }
 #ui .perso { left: calc(var(--bord) + var(--mini) + 1.2rem); }
@@ -59,7 +65,10 @@
 .carte-legende i { display: grid; place-items: center; width: 2.3rem; height: 1.25rem; flex: none; border-radius: 2px; background: color-mix(in srgb, var(--bande) 42%, #4b5362); } .carte-legende i b { display: grid; place-items: center; width: 1.15rem; height: 1.15rem; border-radius: 50%; background: #0b0d12; border: 1px solid; } .carte-legende i svg { width: .8rem; height: .8rem; }
 .carte-legende .disputee { background: repeating-linear-gradient(135deg, #f1ebdd 0 2px, #4b5362 2px 7px); }
 #ui .carte-reperes button { display: flex; align-items: center; gap: .55rem; width: 100%; padding: .2rem; } #ui .carte-reperes button:hover { background: var(--fond-2); }
-.quartier-ligne { display: grid; gap: .25rem; } .quartier-ligne h3 { display: flex; justify-content: space-between; align-items: baseline; } .quartier-ligne h3 span { font: 400 .92rem 'Barlow', sans-serif; } #ui .quartier-ligne h3 button:hover { text-decoration: underline; text-underline-offset: 3px; text-decoration-thickness: 1px; } .quartier-ligne > .bouton { margin-top: .2rem; }
+.carte-quartiers { display: grid; } .carte-quartiers li { display: grid; gap: .3rem; } .carte-quartiers li.ouvert { padding: 0 0 .5rem; } .carte-quartiers li > .bouton { margin-top: .15rem; }
+#ui .carte-quartiers li > button:first-child { display: flex; align-items: baseline; gap: .6rem; width: 100%; padding: .2rem; border-radius: 3px; } #ui .carte-quartiers li > button:first-child:hover { background: var(--fond-2); } .carte-quartiers b { font-weight: 600; } .carte-quartiers li.ouvert > button b { font-family: var(--etroit); font-size: 1.1rem; }
+/* Une ancienne partie s'ouvre dans la grande ville : une fois, sur la carte. */
+.carte-annonce { position: absolute; left: 50%; top: 1.1rem; transform: translateX(-50%); padding: .5rem 1.2rem .6rem !important; text-align: center; background: rgb(15 15 18 / .92); box-shadow: 0 0 0 1px var(--trait); border-radius: 5px; pointer-events: none; } .carte-annonce b { display: block; font: 600 1.5rem/1.15 var(--etroit); } .carte-annonce span { color: #d8d2c3; }
 #ui .choix > span:first-child { white-space: nowrap; }
 .carte-reglages { margin-top: auto; } .carte-reglages summary { cursor: pointer; color: var(--doux); } .carte-reglages summary:hover { color: var(--texte); }
 .carte-reglages .choix { display: flex; flex-wrap: wrap; gap: .3rem; margin-top: .6rem; } .carte-reglages .choix > span { flex: 1 0 100%; color: var(--doux); } #ui .carte-reglages .bouton { padding: .2rem .5rem; }

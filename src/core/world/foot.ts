@@ -4,7 +4,7 @@
  * unités marchent toujours avec `findPath`.
  */
 import { cellIndex, inRect, onPlacement, rectCenter, tilt, wayGap } from '../query';
-import { CELL_KINDS, GROUND_KINDS, type Cell, type MapDef, type NavGraph, type Vec2, type WayId } from '../types';
+import { CELL_KINDS, GROUND_KINDS, type Cell, type CellRect, type MapDef, type NavGraph, type Vec2, type WayId } from '../types';
 import { slotCells } from './garages';
 import { walkableLine, type Floor } from './geometry';
 
@@ -84,6 +84,8 @@ function footOf(map: MapDef): Foot {
   return foot;
 }
 
+/** Depuis que toutes les rues sont en ligne, plus aucun coin de la ville ne se lit case par case. */
+const NOWHERE: CellRect = { cx: 0, cz: 0, w: 0, d: 0 };
 function build(map: MapDef): Foot {
   const { x0, z0, width: w, depth: d } = map, free = CELL_KINDS.indexOf('libre'), indoors = GROUND_KINDS.indexOf('interieur'), road = GROUND_KINDS.indexOf('route');
   const loose: Floor = { x0, z0, w, d, cells: new Uint8Array(w * d) }, strict: Floor = { x0, z0, w, d, cells: new Uint8Array(w * d) };
@@ -112,7 +114,7 @@ function build(map: MapDef): Foot {
   /** Côtés de l'obstacle autour de chaque nœud : (dx, dz) vers la case pleine. */
   const corners: (readonly [number, number])[][] = nodes.map(() => []);
   // Seulement dans la vieille ville : une courbe en cases a un coin à chaque marche. Ailleurs, les lignes des trottoirs suffisent.
-  const { origin: o } = map;
+  const o = NOWHERE;
   for (let z = o.cz; z < o.cz + o.d; z++) {
     for (let x = o.cx; x < o.cx + o.w; x++) {
       if (!isFree(strict, x, z)) continue;
@@ -150,7 +152,7 @@ function build(map: MapDef): Foot {
 const TIES = 6, TIE_REACH = 40;
 /** Hors de la vieille ville : lignes des trottoirs et passages (`map.walk`), coins des bâtiments, et leurs liens avec les portes et la vieille ville. */
 function joinLines(map: MapDef, nodes: Vec2[], links: NavGraph['links'], strict: Floor, from: Vec2[], wayOf: (a: Vec2, b: Vec2) => WayId | null): void {
-  const { origin: o, walk } = map, first = nodes.length, rank = new Int32Array(walk.nodes.length).fill(-1);
+  const o = NOWHERE, { walk } = map, first = nodes.length, rank = new Int32Array(walk.nodes.length).fill(-1);
   const link = (a: number, b: number, wayId: WayId | null) => {
     if (links[a].some((l) => l.to === b)) return;
     const cost = Math.hypot(nodes[a].x - nodes[b].x, nodes[a].z - nodes[b].z);

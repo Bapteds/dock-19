@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /**
- * Un quartier de la grande ville se joue-t-il ? Construit la ville avec `docs/grande-carte/exemple-quartier.json` en plus (ou le fichier
- * donné), puis : listes, « rue ou rien », commerce, une rue prise à son gang, une partie d'avant qui le reçoit, sauvegarde relue.
+ * Un quartier de la grande ville se joue-t-il ? Construit la petite ville d'essai (l'ancienne ville et un quartier au nord) (`tools/quartiers/essai.json`) avec `docs/grande-carte/exemple-quartier.json`
+ * en plus (ou le fichier donné), puis : listes, « rue ou rien », commerce, une rue prise à son gang, une partie d'avant qui le reçoit, sauvegarde relue.
  *   node tools/check-quarter.mjs [fichier.json]
  */
 import { readFileSync } from 'node:fs';
@@ -11,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
 
 const ROOT = fileURLToPath(new URL('..', import.meta.url)), quarter = JSON.parse(readFileSync(resolve(process.argv[2] ?? join(ROOT, 'docs/grande-carte/exemple-quartier.json')), 'utf8'));
+globalThis.CLAN_QUARTIERS = JSON.parse(readFileSync(join(ROOT, 'tools/quartiers/essai.json'), 'utf8'));
 const mem = new Map();
 globalThis.localStorage = new Proxy({ getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, v); }, removeItem: (k) => { mem.delete(k); } }, { ownKeys: () => [...mem.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
 const vite = await createServer({ root: ROOT, configFile: false, cacheDir: join(tmpdir(), 'clan-quartier'), appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, hmr: false, ws: false, watch: null } });

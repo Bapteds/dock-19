@@ -34,7 +34,7 @@ const ESSAIS = {
     change: (T) => {
       // La bande recouvre les portes et passe en tête de toutes les listes : « la rue la plus proche », c'est elle.
       const band = { cx: 0, cz: 24, w: 40, d: 58 };
-      T.plan.ROADS.unshift({ id: 'essai_rue', axis: 'x', band: { cx: 0, cz: 52, w: 40, d: 14 }, kind: 'rue', heavy: false, lanes: [{ at: 6.5, dir: -1 }, { at: 9.5, dir: 1 }] });
+T.ancienne.streets.unshift({ id: 'essai_rue', name: "Rue de l'Essai", kind: 'petite', points: [[-20, 52], [36, 52]] });
       T.nav.ways.essai_rue = "Rue de l'Essai";
       T.streetIds.unshift('essai_rue');
       T.origin.streets.unshift('essai_rue');
@@ -102,9 +102,9 @@ async function survey(essai) {
   const L = (p) => vite.ssrLoadModule(p);
   const T = {};
   if (essai) {
-    const [buildings, objects, people, nav, assets, plan, streets, lists] = await Promise.all(['data/ville/batiments.json', 'data/ville/objets.json',
-      'data/people.json', 'data/nav.json', 'data/assets.json', 'core/world/plan.ts', 'core/world/streets.ts', 'core/lists.ts'].map((p) => L(`/src/${p}`)));
-    Object.assign(T, { buildings: buildings.default, objects: objects.default, people: people.default, nav: nav.default, assets: assets.default, plan, posts: streets.POSTS, streetIds: lists.STREET_IDS, origin: lists.ORIGIN });
+    const [buildings, objects, people, nav, assets, plan, streets, lists, ancienne] = await Promise.all(['data/ville/batiments.json', 'data/ville/objets.json',
+      'data/people.json', 'data/nav.json', 'data/assets.json', 'core/world/plan.ts', 'core/world/streets.ts', 'core/lists.ts', 'data/quartiers/ancienne.json'].map((p) => L(`/src/${p}`)));
+    Object.assign(T, { ancienne: ancienne.default, buildings: buildings.default, objects: objects.default, people: people.default, nav: nav.default, assets: assets.default, plan, posts: streets.POSTS, streetIds: lists.STREET_IDS, origin: lists.ORIGIN });
     ESSAIS[essai].change(T);
   }
   await L('/src/core/sim.ts');

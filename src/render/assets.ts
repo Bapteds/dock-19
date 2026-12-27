@@ -146,6 +146,11 @@ function fallback(id: AssetId): Model {
       .box(door, h - 3, 0.3, 0, 3, d / 2 - 0.15, wall)
       .box(w, 0.2, d, 0, h - 0.2, 0, 'ardoise', false, 'toit')
       .box(w * 0.4, 0.5, 0.12, 0, h - 1.2, d / 2 + 0.1, id === 'planque' ? 'neon_orange' : 'neon_cyan', true);
+  } else if (id.startsWith('bloc_')) {
+    // Futur bâtiment : un volume gris à sa taille, son toit plus clair, un filet par étage pour lire sa hauteur, sa façade marquée.
+    s.box(w - 0.1, h - 0.3, d - 0.1, 0, 0, 0, 'gris').box(w, 0.3, d, 0, h - 0.3, 0, 'beton');
+    for (let y = 3; y < h - 1.5; y += 3) s.box(w, 0.12, d, 0, y, 0, 'gris_fonce');
+    s.box(Math.min(2, w * 0.3), 2.4, 0.1, 0, 0, d / 2, 'gris_nuit');
   } else if (spec.category === 'batiment') {
     const wall: ColorName = id.startsWith('immeuble') ? 'brique' : id === 'bar' ? 'gris_fonce' : id === 'garage' ? 'crepi_bleu' : 'crepi';
     s.box(w - 0.3, h - 0.4, d - 0.3, 0, 0, 0, wall).box(w, 0.4, d, 0, h - 0.4, 0, id.startsWith('maison') ? 'tuile' : 'ardoise');

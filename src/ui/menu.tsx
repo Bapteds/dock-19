@@ -7,13 +7,14 @@ import { shopIncome } from '../core/economy';
 import { PHONE_OPEN, V4_OPEN } from '../core/query';
 import { SHOP_IDS, type OfflineReport } from '../core/types';
 import { ECONOMY } from '../data';
-import { SaveError, type SaveInfo } from '../save';
+import { AUTOSAVE_SLOT, SaveError, type Backup, type SaveInfo } from '../save';
 import { Icon } from './icons';
 import { Amounts, Button, Purses, confirmModal } from './parts';
 import { hero } from './direct';
 import { DriveOptions } from './driving';
 import { MapOptions } from './map';
 import { actionFor, keyLabel, keyLabels, keyName, keyNames, learnKey, moveLabel } from './keyboard';
+import { download, oldGames, openOldGames } from './old-saves';
 import { ORDERS } from './orders';
 import { SCALE_NAMES, applyScale } from './scale';
 import { store, useLocal } from './store';
@@ -63,13 +64,17 @@ const latestSave = (): Promise<SaveInfo | null> => store.api.listSaves()
 
 export function Menu() {
   const [save, setSave] = useState<SaveInfo | null | 'attente'>('attente');
+  const [old, setOld] = useState<Backup[]>([]);
   const [busy, setBusy] = useState(false);
   const nav = useRef<HTMLElement>(null);
   useEffect(() => {
     latestSave().then(setSave);
+    seekOld();
   }, []);
   useEffect(() => { if (save !== 'attente') nav.current?.querySelector<HTMLElement>('button:not([aria-disabled])')?.focus(); }, [save]);
 
+  const { history } = store;
+  const seekOld = () => { if (history) oldGames(history).then(setOld, (error) => console.warn('Copies introuvables', error)); };
   const run = async (job: () => Promise<void>) => {
     if (busy) return;
     setBusy(true);
@@ -80,7 +85,7 @@ export function Menu() {
     setBusy(false);
   };
   const start = () => run(() => store.api.newGame());
-  const resume = () => run(async () => {
+  const reopen = async () => {
     const result = await store.api.continueGame();
     if (result.status === 'vide') setSave(null);
     if (result.status === 'illisible') unreadable(result.raw, start);
@@ -88,7 +93,20 @@ export function Menu() {
       store.toast('Dernière sauvegarde illisible : partie reprise depuis la copie précédente.', 'mauvais');
     }
     if (result.status === 'ok' && result.offline) showOffline(result.offline);
+  };
+  const resume = () => run(reopen);
+  const goBack = (b: Backup) => run(async () => {
+    try { await history!.restore(AUTOSAVE_SLOT, b.id); } catch (error) {
+      console.warn(error);
+      store.toast(error instanceof SaveError ? error.message : 'Le retour n\'a pas pu se faire. Recharge la page et réessaie.', 'mauvais');
+      return;
+    }
+    latestSave().then(setSave);
+    seekOld();
+    await reopen();
   });
+  // Relu au clic, comme pour une nouvelle partie.
+  const showOld = async () => { if (history) openOldGames(history, old, await latestSave(), goBack); };
   const fresh = async () => {
     // Relu au clic : la partie a pu naître dans un autre onglet.
     const save = await latestSave();
@@ -121,6 +139,7 @@ export function Menu() {
         <Button kind="nu" onClick={fresh}>Nouvelle partie</Button>
         <Button kind="nu" onClick={openSettings}>Réglages</Button>
         <Button kind="nu" onClick={openHelp}>Commandes</Button>
+        {old.length > 0 && <Button kind="nu" class="discret" onClick={showOld}>Revenir à une ancienne partie</Button>}
       </nav>
     </main>
   );
@@ -133,12 +152,7 @@ function unreadable(raw: string, restart: () => void): void {
       <>
         <p>Ta partie est abîmée et ne peut pas être ouverte. Tu peux en garder une copie, puis recommencer.</p>
         <div class="actions">
-          <Button onClick={() => {
-            const url = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
-            const link = Object.assign(document.createElement('a'), { href: url, download: 'clan-sauvegarde.json' });
-            link.click();
-            setTimeout(() => URL.revokeObjectURL(url), 1000);
-          }}>Télécharger la copie</Button>
+          <Button onClick={() => download(raw, 'clan-sauvegarde.json')}>Télécharger la copie</Button>
           <Button kind="plein" onClick={() => { store.closeModal(true); restart(); }}>Nouvelle partie</Button>
         </div>
       </>
@@ -380,6 +394,17 @@ export function SaveWarning() {
         store.api.saveNow().then(() => store.toast('Partie enregistrée', 'bon'), saveFailed);
       }}>Réessayer</Button>}
       <button type="button" class="rond" aria-label="Masquer" onClick={() => store.set({ saveError: null })}><Icon id="fermer" /></button>
+    </div>
+  );
+}
+/** Avertissement sans gravité immédiate : la partie est ouverte et s'enregistre. Reste jusqu'à ce qu'on le ferme, un seul à la fois. */
+export function SaveNotice() {
+  const { saveError, notices } = useLocal((l) => `${l.saveError}|${l.notices.join('|')}`);
+  if (saveError || !notices.length) return null;
+  return (
+    <div class="alerte avis" role="status">
+      <p>{notices[0]}</p>
+      <button type="button" class="rond" aria-label="Masquer" onClick={() => store.set({ notices: notices.slice(1) })}><Icon id="fermer" /></button>
     </div>
   );
 }

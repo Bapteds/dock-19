@@ -2,7 +2,7 @@
  * Carte, destination, itinéraire, lieux découverts, zone de recherche. Propriétaire : dev-carte. Seul module à écrire dans
  * `state.nav`. Ouvert dès la vague 2 : ne dépend jamais de `V4_OPEN`. Contrat : docs/ARCHITECTURE.md, « Carte et navigation (V4) ».
  *
- * `view.ts` : conversion monde vers carte. `route.ts` : graphes et itinéraires. `detour.ts` : voitures arrêtées
+ * `view.ts` : conversion monde vers carte. `net.ts` : graphes et recherche. `route.ts` : itinéraires. `exits.ts` : sorties d'autoroute. `detour.ts` : voitures arrêtées
  * en travers. `known.ts` : ce que le joueur connaît.
  */
 import { AI, NAV } from '../../data';
@@ -20,7 +20,8 @@ import { buildingAt, discover, isFullyKnown, lookAround, personIdOf, quarryAt, r
 import { alongRoute, findRoute } from './route';
 
 export { fromMap, headingOnMap, pinToEdge, toMap } from './view';
-export { alongRoute, findRoute, graphOf } from './route';
+export { districtNear, exitAhead, exitsOf, type MotorwayExit } from './exits';
+export { alongRoute, findRoute, graphOf, nextExit, timeLeft } from './route';
 export { buildingAt, districtOf, isDistrictKnown, homeOf, isFullyKnown, isPlaceKnown, knownPeople, personIdOf, quarryAt, revealDistrict, sightOf } from './known';
 
 export function newNav(): NavState {
@@ -31,7 +32,14 @@ export function newNav(): NavState {
 export function wayAt(map: MapDef, p: Vec2): WayDef {
   const door = map.entrances.find((e) => e.pos.x === p.x && e.pos.z === p.z), known = door && map.ways.find((w) => w.id === door.wayId);
   if (known) return known;
-  return map.ways.reduce((best, w) => (wayGap(w, p) < wayGap(best, p) ? w : best));
+  let best = map.ways[0]!, gap = Infinity;
+  for (const w of map.ways) {
+    // Son cadre est déjà plus loin : inutile de mesurer sa ligne.
+    if (rectDistance(p, w.band) >= gap) continue;
+    const far = wayGap(w, p);
+    if (far < gap) { best = w; gap = far; }
+  }
+  return best;
 }
 /** Portes d'un bâtiment, la principale d'abord. */
 export function entrancesOf(map: MapDef, buildingId: string): EntranceDef[] {
@@ -142,20 +150,25 @@ export function retrace(state: GameState, map: MapDef): void {
 function trace(state: GameState, map: MapDef, to: Vec2): void {
   const me = traveller(state, map), route = findRoute(map, me.pos, to, me.mode, me.heading);
   state.nav.route = route && goAround(state, map, route);
-  if (state.nav.route) seenGrid.set(state.nav.route, gridStamp(state));
+  if (state.nav.route) seenGrid.set(state.nav.route, stampOf(state, map, state.nav.route));
   Object.assign(state.nav.memo, { traceA: state.time.now, versX: to.x, versZ: to.z, mode: me.mode });
 }
 
 /** Ce qui était arrêté en ville quand ce trajet a été vérifié : on ne regarde de nouveau que si ça change. */
 const seenGrid = new WeakMap<Route, string>();
-const gridStamp = (state: GameState): string => `${state.traffic.gridVersion}/${state.garage.length}/${state.mission?.props.length ?? 0}`;
+/** Mètres parcourus avant de regarder de nouveau devant : moins que `NAV.detour.ahead`. */
+const CHECK = 60;
+const stampOf = (state: GameState, map: MapDef, route: Route): string =>
+  `${state.traffic.gridVersion}/${state.garage.length}/${state.mission?.props.length ?? 0}/${Math.floor(alongRoute(route, traveller(state, map).pos).at / CHECK)}`;
 function cutNow(state: GameState, map: MapDef, route: Route): boolean {
-  const stamp = gridStamp(state);
+  const stamp = stampOf(state, map, route);
   if (seenGrid.get(route) === stamp) return false;
   seenGrid.set(route, stamp);
-  return isCut(state, map, route);
+  return isCut(state, map, route, alongRoute(route, traveller(state, map).pos).index);
 }
 
+/** Secondes de jeu où une ancienne partie garde l'annonce `memo.agrandie`, posée par sa conversion. */
+const GROWN = 2;
 /** Secondes entre deux tracés, et mètres dont la cible bouge avant d'en refaire un. */
 const RETRACE = 1;
 const MOVED = 3;
@@ -163,6 +176,8 @@ const MOVED = 3;
 /** Un pas, en dernier : itinéraire, arrivée, découverte, pièces vues, zone de recherche. Aucun tirage, sauf pour un téléphone suivi. */
 export function stepNav(ctx: SimContext): void {
   const { state, map } = ctx, { nav: own, time } = state;
+  // « La ville s'est agrandie » : l'écran l'a dite pendant la pause du chargement, une fois suffit.
+  if (own.memo.agrandie !== undefined && time.now - Number(own.memo.agrandie) > GROWN) delete own.memo.agrandie;
   const me = traveller(state, map);
   if (me.inCity) {
     if (time.tick % 10 === 0) discover(ctx);

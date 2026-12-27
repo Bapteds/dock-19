@@ -15,7 +15,7 @@ import { crewOf, makeVehicle, park, seat, takeWheel } from './boarding';
 import {
   addDiscs, groundAt, isCalled, isParked, plainTurn, shapeOf, touch, turnFor, unitIn, vm, type CallStage, type Disc, type Pose3,
 } from './common';
-import { gone, headingAt, joinLane, onRails, pointAt, project, regain, roomAt } from './flow';
+import { gone, headingAt, joinLane, onRails, pointAt, project, regain, roomAt, isShut, keepsRight } from './flow';
 
 export interface VehicleCall {
   model: VehicleId;
@@ -162,7 +162,7 @@ function entriesFor(ctx: SimContext, m: MissionState, call: VehicleCall): Start[
   const { map } = ctx, { l } = shapeOf(call.model), way = map.ways.find((w) => w.id === call.from), list: (Start & { gap: number })[] = [];
   const near = startsNear(map, call.to, 45, FROM, VEHICLES[call.model].heavy), some = near.length ? near : startsNear(map, call.to, 45, 5000, VEHICLES[call.model].heavy);
   for (const { lane, gate } of some) {
-    if (!admits(ctx, lane, call.model)) continue;
+    if (!admits(ctx, lane, call.model) || !keepsRight(map, lane.id) || isShut(map, lane.id)) continue;
     for (let at = l + 0.1; at < lane.length - 4; at += 5) {
       const p = pointAt(lane, at - l / 2);
       if (watchDistance(m, p) < 45 || !unseen(ctx, m, p) || !roomAt(ctx, m, call.model, p, 1.5)) continue;
@@ -308,7 +308,7 @@ function leaveTown(ctx: SimContext, v: Vehicle): void {
 function exitsFor(ctx: SimContext, m: MissionState, model: VehicleId): Stop[] {
   const { lanes } = ctx.map.roads, exits: Stop[] = [];
   for (const lane of lanes) {
-    if (lane.next.length || lane.junction !== null || !admits(ctx, lane, model)) continue;
+    if (lane.next.length || lane.junction !== null || isShut(ctx.map, lane.id) || !admits(ctx, lane, model)) continue;
     exits.push({ lane: lane.id, at: 9999, pull: 0, cost: watchDistance(m, lane.points[lane.points.length - 1]) < VANISH ? 60 : 0 });
   }
   return exits;

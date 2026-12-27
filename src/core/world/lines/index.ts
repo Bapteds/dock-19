@@ -4,6 +4,7 @@ import { layLanes } from './lanes';
 import { layLines } from './lay';
 import { knotOf, roadOf, type Knot, type Road } from './knots';
 import { postsOf } from './posts';
+import { reach } from './curve';
 
 export interface Lines { roads: Map<string, Road>; knots: Knot[]; streets: LaidStreet[] }
 
@@ -28,6 +29,14 @@ export function paintLines(l: Lines, keep: CellRect, put: (cx: number, cz: numbe
 }
 export function joinLines(l: Lines, net: RoadNetwork, walk: WalkGraph, wide: Map<number, number>, onRoad: (p: Vec2) => boolean): LaidJunction[] {
   return layLanes(net, walk, wide, [...l.roads.values()], l.knots, onRoad);
+}
+/** Ce point est-il sur une rue, trottoirs et accotements compris ? Pour qu'une rivière s'arrête aux bords de ses ponts. */
+export function roadside(streets: readonly LaidStreet[]): (x: number, z: number) => boolean {
+  const boxes = streets.map((s) => {
+    const half = Math.max(-s.curb[0] + s.walk[0] + s.verge[0], s.curb[1] + s.walk[1] + s.verge[1]) + 0.5, xs = s.path.map((p) => p.x), zs = s.path.map((p) => p.z);
+    return { s, half, x0: Math.min(...xs) - half, z0: Math.min(...zs) - half, x1: Math.max(...xs) + half, z1: Math.max(...zs) + half };
+  });
+  return (x, z) => boxes.some((b) => x > b.x0 && z > b.z0 && x < b.x1 && z < b.z1 && reach(b.s.path, { x, z }) <= b.half);
 }
 /** Feux et lampadaires, à ajouter après le mobilier écrit. */
 export const linePosts = (l: Lines, free: (p: Vec2) => boolean): MapObject[] => postsOf([...l.roads.values()], l.knots, free);

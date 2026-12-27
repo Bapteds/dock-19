@@ -18,8 +18,8 @@ import {
 const PLACES: Record<CivicId, { buildingId: string | null; streetId: StreetId; rect: CellRect | null; aside: number }> = {
   commissariat: { buildingId: 'facade_1', streetId: 'boulevard_lumiere', rect: null, aside: 4 },
   tribunal: { buildingId: 'tour_a_0', streetId: 'boulevard_lumiere', rect: null, aside: 4 },
-  // Entre le bout de l'avenue de l'Ouest et celui de l'avenue Centrale. Le rang 172 est le bord du quai.
-  prison: { buildingId: null, streetId: 'quai_brumes', rect: { cx: 56, cz: 172, w: 36, d: 17 }, aside: 0 },
+  // Entre le bout de l'avenue de l'Ouest et celui de l'avenue Centrale. Le rang 176 est le bord du quai.
+  prison: { buildingId: null, streetId: 'quai_brumes', rect: { cx: 58, cz: 176, w: 36, d: 17 }, aside: 0 },
 };
 
 const defs = new Map<CivicId, CivicDef>();

@@ -401,3 +401,17 @@ Baptiste a demandé d'aller jusqu'au bout des réparations, de la grande ville e
 - **Panneaux de la Rocade, tunnels, péages, côte** : laissés à la vague 3.
 - **Sauvegarde** : la partie reste là où elle était (`localStorage`), car l'écriture y est finie quand la page se ferme. Ses copies de sécurité vont dans IndexedDB, et la partie elle-même si la place manque. La partie d'avant la mise à jour est gardée telle quelle à côté.
 - **Quartier d'essai** : il reste dans le jeu jusqu'à la vague 3, qui le remplace par les vrais quartiers. Ses identifiants commencent par `essai_`.
+
+### Grande ville, vague 3 : la ville vide
+- **Échangeurs** : 7 en losange, gardés. À l'ouest la Rocade passe en pont au-dessus d'un rond-point ; au sud-ouest elle finit au sol, au rond-point des Fonderies ; à l'est, une seule courbe sans échangeur en feuille.
+- **Écarts entre échangeurs** : 62 à 159 m, sous les 150 m souhaités. La boucle est trop courte pour 7 sorties espacées. Mesuré : aucun contresens, aucune voiture bloquée.
+- **Ancienne ville** : bâtiments reculés un par un (`reculs.json`), rues redessinées en courbes. Les rues est-ouest restent à peu près parallèles.
+- **Quartier d'essai** : sorti de la ville jouée. Les outils le lisent dans `tools/quartiers/essai.json`.
+- **Bâti volontairement léger** : 1 à 7 % du sol selon le quartier, 17 % dans la Vieille Ville. Les plafonds (20 à 45 %) laissent la place aux vrais immeubles de la vague 4.
+- **Volumes gris** (`bloc_*`) : sans porte (`blind`). Pour en remplacer un, garder son `id` et changer `asset`.
+- **Croisements en courbe** : bords et voies suivent la vraie courbe des rues (`lines/knots.ts`, `lines/lanes.ts`). Avant, une voie pouvait couper le trottoir.
+- **Péages** : fermés et solides. **Tunnels** : murs solides, chaussée libre, car la circulation en sort.
+- **Prises de rue** : à 400 essais, 8 rues sur 9 à moins de 10 points de la vague 2. Le Boulevard était plus dur, 23 % contre 34 % : un seul poste ennemi déplacé de 7 m, (163 ; 6) vers (170 ; 6), le ramène à 36 %.
+- **Rue des Acacias, à corriger** : comparée au tout début (40 %), et non à la vague d'avant, elle est tombée à 32 % puis 22 %. C'est la première rue du jeu : retour à 36-42 % demandé en début de vague 4. Désormais, toute mesure de prise se compare aux chiffres de départ : Acacias 40, Moulin 88, Gare 39, Brumes 82, Docks 67, Conteneurs 54, Lumière 37, Marché 70, Casino 46.
+- **Panneau des tunnels** : « Accès réservé » au lieu de « Fermé », car la barrière est levée et la circulation y passe. Les péages disent toujours « Fermé ».
+- **Grand Môle** : un sentier (`paths` de `src/data/nav.json`) guide les trajets à pied, qui coupaient le bassin tout droit.

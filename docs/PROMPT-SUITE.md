@@ -347,7 +347,7 @@ Douze familles suffisent : pain, pâtes et riz, conserves, œufs, viande, poisso
 ## C1. Nouvelle partie
 
 - **Trois emplacements de partie.** Ma partie actuelle garde le sien et n'est jamais effacée. « Nouvelle partie » en prend un autre. Chaque emplacement montre le nom, le jour, le logement et une image.
-- **Créer mon personnage.** Prénom, nom, surnom facultatif, visage, peau, coiffure, barbe, corpulence, tenue de voyage, et la façon dont on parle de moi : au masculin ou au féminin. Il tourne sur un quai de bus, sous un lampadaire. Un bouton « Au hasard ».
+- **Créer mon personnage.** Prénom, nom, surnom facultatif, visage, peau, coiffure, barbe, corpulence, tenue de voyage, et la façon dont on parle de moi : au masculin ou au féminin. Il tourne sur le quai du port, sous un lampadaire, un cargo derrière lui. Un bouton « Au hasard ».
 - **Un passé, au choix :**
 
 | Passé | Avantage | Objet dans le sac |
@@ -365,9 +365,13 @@ Douze familles suffisent : pain, pâtes et riz, conserves, œufs, viande, poisso
 
 ## C2. L'histoire en deux mots
 
-Mon grand frère, **Sacha**, m'a écrit : « Viens. J'ai un garage, une chambre au-dessus, et du travail pour deux. Rue des Acacias. » J'ai tout quitté. Quand j'arrive, le garage est fermé par une chaîne qui n'est pas la sienne, et personne ne veut prononcer son nom.
+Mon grand frère, **Sacha**, m'a écrit : « Viens. J'ai un garage, une chambre au-dessus, et du travail pour deux. Rue des Acacias. » J'ai fui mon pays et tout laissé derrière moi, caché à bord d'un cargo. Quand j'arrive, le garage est fermé par une chaîne qui n'est pas la sienne, et personne ne veut prononcer son nom.
 
 Sacha réparait des voitures pour tout le monde, gangs compris. Dans un carnet, il notait tout : qui, quand, combien, pour aller où. Un jour, il a compris que toutes les lignes menaient à un seul homme, **le Doyen**, qui possède la ville sans que personne le sache. Il a déchiré le carnet en morceaux, les a confiés, et il a disparu.
+
+**D'où je viens (demande de Baptiste, 27 décembre 2026 : « je viens d'un bateau donc j'apparais au port après avoir fuit mon pays »).** Le pays n'est jamais nommé, sa guerre ou son régime non plus : « là-bas », « chez nous ». On devine par petites touches : une photo pliée, une clé qui n'ouvre plus rien, une chanson. Sacha a fait le même voyage dix ans avant moi. Je n'ai pas de papiers, et cela compte un peu au début, sans nouvelle jauge : pas de travail déclaré ni de location au grand jour avant que quelqu'un m'aide (Mado connaît une personne), et la police me rend nerveux. Le sujet est traité avec respect : jamais moqué, ni expliqué par des moyens réels de passer une frontière.
+
+**Le garage, je le squatte (demande de Baptiste, 27 décembre 2026 : « Je n'ai pas de planque au début du jeux, dans le lore je vais squatter le garage »).** Je n'ai aucune planque en arrivant. Sacha ne possédait pas le garage : il le louait, sans papiers, à un propriétaire que plus personne ne voit. Depuis sa disparition, le lieu est vide et fermé. Je n'en hérite pas et personne ne me le donne : j'y entre sans droit et j'y reste. Avant l'ouverture, aucun texte, repère de carte ni bouton ne dit « planque ». Après, on dit « le garage », puis « la planque » quand la bande s'y installe.
 
 **La question qui tient le joueur :** où est Sacha ? **Celle qui arrive ensuite :** qu'est-ce que je deviens en le cherchant ?
 
@@ -389,10 +393,10 @@ Chaque chapitre a un but clair, **au moins deux façons de l'atteindre**, une pe
 
 ### Chapitre 0, l'arrivée (10 minutes)
 
-**Cinématique d'ouverture, 75 secondes.** Nuit, pluie. Un car roule sur l'autoroute, la ville s'allume au loin. Mon reflet dans la vitre. La voix de Sacha, en texte : « Tu verras, au début ça fait peur. Après, c'est chez toi. » Le car me laisse à la gare et repart. Je reste seul sous la pluie, un sac sur l'épaule. Le titre du jeu apparaît.
+**Cinématique d'ouverture, 75 secondes.** Nuit, pluie, la mer. Un cargo avance lentement. Dans la cale, entre deux conteneurs, mon visage, la lettre de Sacha pliée dans la main. Par une fente, les lumières de la ville grossissent. La voix de Sacha, en texte : « Tu verras, au début ça fait peur. Après, c'est chez toi. » Le cargo accoste au Port. Une grue, des voix, une lampe qui balaie le quai. Quelqu'un entrouvre la porte et souffle : « Maintenant. Cours pas, marche. » Je descends, seul sous la pluie, un sac sur l'épaule. Le titre du jeu apparaît.
 
 Puis je joue :
-1. Je marche jusqu'à la rue des Acacias. Le jeu m'apprend à bouger et à lire la carte. Des hommes de la rue me regardent passer.
+1. **J'apparais sur le quai du Port, au pied du cargo.** Je sors du port en évitant la lampe du gardien : courte leçon de marche discrète, sans échec possible (s'il me voit, il crie et je pars en courant). Puis je marche jusqu'à la rue des Acacias. Le jeu m'apprend à bouger et à lire la carte. Des hommes de la rue me regardent passer.
 2. Le garage. Chaîne, cadenas neuf, une affiche : « Fermé ». Ma clé n'ouvre plus. Un voisin entrouvre : « Sacha ? Connais pas. » Puis, plus bas : « Reste pas là. »
 3. Deux types me bousculent et prennent mon sac. Je peux me débattre, courir ou laisser faire. Je perds le sac dans tous les cas, mais ce que je fais change la suite : un bleu, une réputation, ou 15 $ sauvés dans la chaussette.
 4. Il me reste : mes vêtements, 25 $, la lettre, une photo, un vieux téléphone à 11 % de batterie, sans crédit. Mon objet du passé est resté dans ma poche.
@@ -432,9 +436,11 @@ Puis je joue :
 | **Ruser** | De nuit, voler la clé dans la poche du guetteur ou couper le cadenas pendant une diversion de Milo | Personne ne sait. Ils l'apprennent 3 jours plus tard |
 | **Se battre** | Chasser les trois hommes qui gardent la porte, avec ce que j'ai trouvé : batte, couteau, ou un vieux pistolet | Ils me détestent, le quartier me regarde autrement |
 
-**Cinématique, 45 secondes.** Le rideau de fer se lève. Poussière, une voiture à moitié démontée, deux tasses sur l'établi. La lumière s'allume. Ce garage devient **la planque**, à sa place actuelle.
+**Cinématique, 45 secondes.** Le rideau de fer se lève. Poussière, une voiture à moitié démontée, deux tasses sur l'établi. La lumière s'allume. Je tire le rideau derrière moi : à partir de ce soir, **je squatte le garage**. Il devient **la planque**, à sa place actuelle.
 
-- Premier soir : un matelas par terre, un réchaud, le chien. C'est minable et c'est à moi.
+- Premier soir : un matelas par terre, un réchaud, le chien, l'électricité tirée de chez le voisin d'accord. C'est minable, ce n'est même pas à moi, et c'est chez moi.
+- **Un squat à part.** Pas de jauge d'expulsion, et une descente (E5) ne me le fait jamais perdre : c'est la base du jeu, elle ne doit pas disparaître. Le côté squat se voit dans le décor (planches, bâches, rallonge) et dans ce que disent les voisins.
+- **Plus tard, si je veux :** à partir du chapitre 5, je peux retrouver le propriétaire et acheter le garage pour de bon, avec de l'argent propre. Une petite scène et un jalon, jamais obligatoire. Prix fixé par `equilibrage`.
 - Derrière l'établi, je trouve **la couverture du carnet de Sacha**, vide. Et un mot : « Si tu lis ça, je suis parti vite. Le carnet est en trois morceaux. Fais confiance à la vieille de la gare. »
 - **À partir d'ici, le jeu actuel commence** : dortoir, recrutement, missions, blanchiment, jalons. Les règles actuelles s'appliquent, filet de sécurité compris. À la place des trois hommes offerts d'autrefois : Milo, plus deux candidats bon marché que Mado m'envoie, à 100 $ chacun.
 
@@ -478,7 +484,7 @@ Puis je joue :
 | **Le brûler** avec Sacha | Personne ne saura. Les gangs me doivent la paix | Trêve longue avec deux gangs au choix |
 | **Le garder** | Je prends la place du Doyen. Sacha ne dit rien, et c'est pire | Revenus de rue +10 %, le trône du Doyen à mettre chez moi |
 
-**Dernière cinématique, 60 secondes.** Une nuit de pluie, la gare. Un car s'arrête, quelqu'un descend avec un sac. Selon ce que je suis devenu, je lui tends un carton et un sandwich, je le regarde passer, ou je remonte ma vitre.
+**Dernière cinématique, 60 secondes.** Une nuit de pluie, le port. Un cargo accoste, quelqu'un en descend avec un sac, comme moi au premier jour. Selon ce que je suis devenu, je lui tends un carton et un sandwich, je le regarde passer, ou je remonte ma vitre.
 
 - Après la fin, la partie continue normalement. Sacha travaille au garage : réparation et peinture moins chères, les mêmes effets qu'un atelier s'il n'y en a pas.
 - **Le lien avec le départ :** quitter la ville reste possible sans avoir fini l'histoire. L'histoire ne se rejoue pas dans la ville suivante.
@@ -850,7 +856,7 @@ Celle du niveau de recherche actuel, et au moins 4 agents. La fouille dure 30 se
 - **Ce qu'ils trouvent dans ce lieu**, avec les règles de la perquisition : arme du crime, vêtements tachés, corps, et objets volés rangés ici. Ce qui est ailleurs n'est pas touché. Ce qui est dans une cachette de la maison suit les chances de B6.
 - **Argent sale rangé dans ce lieu :** 15 % au plus, et 2 000 $ maximum. Jamais l'argent propre. Si je suis arrêté, cette somme compte dans la limite de 20 % déjà prévue.
 - **La porte est cassée :** 200 $ de réparation. Tant qu'elle n'est pas réparée, la prochaine descente entre sans les 5 secondes.
-- **Jamais perdus :** la planque, ses pièces, mes biens, mes meubles, mon matériel, mes autres armes, mes hommes qui ne se battent pas. Un squat, lui, est perdu après une descente.
+- **Jamais perdus :** la planque, ses pièces, mes biens, mes meubles, mon matériel, mes autres armes, mes hommes qui ne se battent pas. Un squat, lui, est perdu après une descente, sauf le garage.
 - Si je suis pris, l'arrestation et le procès suivent les règles actuelles. Si je m'échappe, la poursuite continue dehors, sur le dernier endroit connu.
 
 ### Si je ne suis pas là

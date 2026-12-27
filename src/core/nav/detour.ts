@@ -6,8 +6,9 @@ import { ASSETS, NAV } from '../../data';
 import { distance, inRect, onPlacement } from '../query';
 import type { GameState, MapDef, Route, Vec2 } from '../types';
 import { findPath, isWalkable, parkedCars } from '../world';
+import { keepNotes } from './route';
 
-const { step, body, margin, extraMax } = NAV.detour;
+const { step, body, margin, extraMax, ahead } = NAV.detour;
 
 /** Rien d'arrêté en ville : rien à regarder. */
 const clearCity = (state: GameState): boolean =>
@@ -46,8 +47,9 @@ function skirt(state: GameState, map: MapDef, points: readonly Vec2[], first: nu
   const clear = (p: Vec2, q: Vec2) => { const n = Math.ceil(distance(p, q) / 0.25); for (let k = 1; k < n; k++) if (!open({ x: p.x + ((q.x - p.x) * k) / n, z: p.z + ((q.z - p.z) * k) / n })) return false; return true; };
   const out = [...points];
   let changed = false;
-  for (let i = first + 1, tries = 0; i < out.length && tries < 200; i++) {
+  for (let i = first + 1, tries = 0, done = 0; i < out.length && tries < 200 && done < ahead; i++) {
     const a = out[i - 1]!, b = out[i]!, car = cars.find((c) => cuts(c, a, b));
+    done += distance(a, b);
     // Départ ou arrivée sous la voiture : rien à contourner.
     if (!car || within(car, a) || within(car, b)) continue;
     tries++;
@@ -69,6 +71,7 @@ function skirt(state: GameState, map: MapDef, points: readonly Vec2[], first: nu
     if (!best) continue;
     out.splice(i, 0, ...best);
     changed = true;
+    done -= distance(a, b);
     // Les morceaux neufs peuvent mordre la voiture d'à côté.
     i--;
   }
@@ -84,7 +87,7 @@ function holes(state: GameState, map: MapDef, points: readonly Vec2[], first: nu
   for (let i = first + 1; i < points.length; i++) {
     const a = points[i - 1]!, b = points[i]!, len = distance(a, b), from = at[at.length - 1]!;
     at.push(from + len);
-    if (len < 1e-6) continue;
+    if (len < 1e-6 || from > ahead) continue;
     const ux = (b.x - a.x) / len, uz = (b.z - a.z) / len, n = Math.ceil(len / step);
     for (let k = 0; k <= n; k++) {
       const v = (k / n) * len, x = a.x + ux * v, z = a.z + uz * v;
@@ -98,10 +101,10 @@ function holes(state: GameState, map: MapDef, points: readonly Vec2[], first: nu
 /** Où commence la partie à pied. */
 const footFrom = (route: Route): number => (route.mode === 'pied' ? 0 : route.walkFrom ?? route.points.length - 1);
 
-/** Quelque chose s'est arrêté sur la partie à pied. */
-export function isCut(state: GameState, map: MapDef, route: Route): boolean {
+/** Quelque chose s'est arrêté à pied dans les `detour.ahead` mètres à venir. `index` : le segment où il est ; plus loin, on verra en approchant. */
+export function isCut(state: GameState, map: MapDef, route: Route, index: number): boolean {
   if (clearCity(state)) return false;
-  const first = footFrom(route);
+  const first = Math.max(footFrom(route), index);
   return holes(state, map, route.points, first).runs.length > 0 || skirt(state, map, route.points, first) !== route.points;
 }
 /**
@@ -111,8 +114,8 @@ export function isCut(state: GameState, map: MapDef, route: Route): boolean {
 export function goAround(state: GameState, map: MapDef, given: Route): Route {
   if (clearCity(state)) return given;
   const route = byCells(state, map, given), points = skirt(state, map, route.points, footFrom(route));
-  if (points === route.points) return route;
-  return { ...route, points: points.map((p) => ({ ...p })), length: points.reduce((n, p, i) => (i ? n + distance(points[i - 1]!, p) : 0), 0) };
+  if (points === route.points) return keepNotes(given, route);
+  return keepNotes(given, { ...route, points: points.map((p) => ({ ...p })), length: points.reduce((n, p, i) => (i ? n + distance(points[i - 1]!, p) : 0), 0) });
 }
 function byCells(state: GameState, map: MapDef, route: Route): Route {
   const first = footFrom(route), { points } = route, { runs, at } = holes(state, map, points, first);

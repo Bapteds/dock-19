@@ -34,7 +34,7 @@ const WIDEN_TIME = 0.45, NARROW_TIME = 1.3;
  */
 const LEAD_SHARE = 0.58, LEAD_PACE = 5, LEAD_RIDE = 0.45;
 /** Hauteur visible à l'arrêt et au plus. Entre les deux : ce qu'il faut pour voir `SIGHT` secondes de route, plus `SIGHT_MORE` mètres. */
-const DRIVE_VIEW = 30, DRIVE_VIEW_MAX = 112, SIGHT = 2.05, SIGHT_MORE = 4;
+const DRIVE_VIEW = 30, DRIVE_VIEW_MAX = 126, SIGHT = 2.5, SIGHT_MORE = 4;
 /** Elle recule d'avance, sur la vitesse atteinte dans `AHEAD` secondes à cette accélération ; vite, puis revient sans hâte. En secondes. */
 const AHEAD = 0.75, BACK_TIME = 0.32, CLOSE_TIME = 1.9;
 /** Caméra qui suit : temps de réponse, retard, et vitesse maximale en rad/s. Elle s'éveille entre ces deux vitesses, en m/s. */
@@ -78,6 +78,8 @@ export class IsoCamera {
   private jolt = new Vector3();
   private time = 0;
   private basis = new Matrix4();
+  /** Vue aérienne imposée, nord en haut, pour photographier la carte (`CityRenderer.aerial`). Le jeu ne s'en sert pas. */
+  air: { x: number; z: number; view: number; lift: number } | null = null;
 
   constructor(private bounds: { x0: number; z0: number; width: number; depth: number }) {}
   /** La vue ne quitte pas la carte. */
@@ -345,7 +347,9 @@ export class IsoCamera {
     this.trauma = Math.max(0, this.trauma - dt * 2.6);
 
     this.tilt = clamp(this.tilt + (this.riding ? dt : -dt) / TILT_TIME, 0, 1);
-    const lift = ELEVATION + (DRIVE_ELEVATION - ELEVATION) * ease(this.tilt), ce = Math.cos(lift);
+    const { air } = this;
+    if (air) { this.target.x = air.x; this.target.z = air.z; this.view = air.view; this.yaw = this.trauma = 0; }
+    const lift = air ? air.lift : ELEVATION + (DRIVE_ELEVATION - ELEVATION) * ease(this.tilt), ce = Math.cos(lift);
     this.dir.set(Math.sin(this.yaw) * ce, Math.sin(lift), Math.cos(this.yaw) * ce);
     const cam = this.camera;
     const halfH = this.view / 2, halfW = halfH * this.aspect;

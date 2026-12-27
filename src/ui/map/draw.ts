@@ -1,14 +1,15 @@
 /** Dessin partagé par les deux cartes. Toute position passe par `toMap` : le repère du monde lui-même en est tiré. */
-import { alongRoute, districtOf, isDistrictKnown, isPlaceKnown, toMap } from '../../core/nav';
+import { alongRoute, districtOf, exitsOf, isDistrictKnown, isPlaceKnown, nextExit, timeLeft, toMap } from '../../core/nav';
 import { V4_OPEN, rectCenter } from '../../core/query';
-import { lineOf, nearest, pointOn } from '../../core/world';
+import { lineOf, nearest, pointOn, ROAD_ENDS } from '../../core/world';
+import { landOf } from './land';
 import type { CellRect, DistrictId, GameState, GangId, MapDef, MapObject, MapView, Vec2, WayDef } from '../../core/types';
 import { DISTRICTS, GANGS } from '../../data';
 import { glyph } from '../glyphs';
 import { store } from '../store';
 import { C, GANG_COLORS, chunksIn, isMain, type Level } from './base';
 import { CRESTS } from './blips';
-import { dpr, label, widthOf } from './marks';
+import { FONT, dpr, label, stamp, widthOf } from './marks';
 
 type G = CanvasRenderingContext2D;
 export interface Point { x: number; y: number }
@@ -123,19 +124,34 @@ export class Field {
   }
 }
 
-interface Anchor { way: WayDef; pos: Vec2; room: number; /** Un mètre plus loin sur la voie. */ next: Vec2 }
+/** `weight` : 3 autoroute, 2 avenue, 1 autre grande rue, 0 le reste. `room` : mètres où la voie est assez droite pour un nom. */
+interface Anchor { way: WayDef; pos: Vec2; room: number; weight: number; /** Un mètre plus loin sur la voie. */ next: Vec2 }
 const anchors = new WeakMap<MapDef, Anchor[]>();
-/** Où écrire le nom de chaque voie : au milieu de ses tronçons, jamais sur un croisement. Le plus long d'abord. */
+/** Mètres entre deux noms possibles d'une même rue, et ce dont une courbe peut s'écarter de son nom. */
+const APART = 90, APART_FAST = 200, BOW = 4;
+/** Où écrire le nom de chaque voie : au milieu de ses tronçons, jamais sur un croisement. La plus importante d'abord. */
 function anchorsOf(map: MapDef): Anchor[] {
   let list = anchors.get(map);
   if (list) return list;
   list = [];
+  const ramps = new Set(map.laid.streets.filter((s) => s.kind === 'bretelle').map((s) => s.id));
   for (const way of map.ways) {
-    // Rue en ligne : une fois par bout de 90 m, là où elle est assez droite pour son nom.
+    const weight = way.kind === 'autoroute' ? 3 : way.kind === 'avenue' ? 2 : isMain(map, way) ? 1 : 0;
+    // Rue en ligne : une fois par bout de rue, là où elle est assez droite pour son nom. Une bretelle n'en a pas.
     if (way.lines) {
-      for (const { points } of way.lines) {
-        const line = lineOf(points), n = Math.max(1, Math.round(line.length / 90));
-        for (let i = 0; i < n; i++) { const s = (line.length * (i + 0.5)) / n; list.push({ way, pos: pointOn(line, s), next: pointOn(line, Math.min(line.length, s + 1)), room: Math.min(70, line.length / n - 8) }); }
+      for (const { points, street } of way.lines) {
+        if (ramps.has(street)) continue;
+        const line = lineOf(points), n = Math.max(1, Math.round(line.length / (weight === 3 ? APART_FAST : APART)));
+        for (let i = 0; i < n; i++) {
+          const s = (line.length * (i + 0.5)) / n, pos = pointOn(line, s), most = Math.min(s, line.length - s) - 4;
+          let half = Math.min(most, 6);
+          for (; half + 4 <= most; half += 4) {
+            const a = pointOn(line, s - half - 4), b = pointOn(line, s + half + 4);
+            if (Math.hypot((a.x + b.x) / 2 - pos.x, (a.z + b.z) / 2 - pos.z) > BOW * (weight === 3 ? 2 : 1)) break;
+          }
+          const back = pointOn(line, Math.max(0, s - half)), front = pointOn(line, Math.min(line.length, s + half)), len = Math.hypot(front.x - back.x, front.z - back.z) || 1;
+          if (half > 3) list.push({ way, pos, weight, next: { x: pos.x + (front.x - back.x) / len, z: pos.z + (front.z - back.z) / len }, room: 2 * half });
+        }
       }
       continue;
     }
@@ -144,57 +160,130 @@ function anchorsOf(map: MapDef): Anchor[] {
       .map((o) => (along ? [o.band.cx, o.band.cx + o.band.w] : [o.band.cz, o.band.cz + o.band.d]) as [number, number]).sort((a, b) => a[0] - b[0]);
     let at = from;
     for (const [a, b] of [...cuts, [to, to] as [number, number]]) {
-      if (a - at > 6) { const m = (at + a) / 2; list.push({ way, pos: along ? { x: m, z: mid } : { x: mid, z: m }, next: along ? { x: m + 1, z: mid } : { x: mid, z: m + 1 }, room: a - at }); }
+      if (a - at > 6) { const m = (at + a) / 2; list.push({ way, weight, pos: along ? { x: m, z: mid } : { x: mid, z: m }, next: along ? { x: m + 1, z: mid } : { x: mid, z: m + 1 }, room: a - at }); }
       at = Math.max(at, b);
     }
   }
   // Un nom de rue ne s'écrit pas sur le pont qui passe au-dessus d'elle.
   const under = map.laid.streets.filter((s) => s.pont).map((s) => ({ name: s.name, line: lineOf(s.path), reach: s.curb[1] - s.curb[0] }));
-  for (const a of list) for (const { name, line, reach } of under) if (a.way.name !== name && nearest(line, a.pos).gap < reach) a.room = 0;
-  list.sort((a, b) => Number(isMain(b.way)) - Number(isMain(a.way)) || b.room - a.room);
+  list = list.filter((a) => under.every(({ name, line, reach }) => a.way.name === name || nearest(line, a.pos).gap >= reach));
+  list.sort((a, b) => b.weight - a.weight || b.room - a.room);
   anchors.set(map, list);
   return list;
 }
-/** Noms des voies, le long de la rue, toujours lisibles de gauche à droite. `apart` : pixels entre deux fois le même nom. */
-export function wayNames(g: G, s: GameState, view: MapView, size: number, field: Field, apart: number, only?: (w: WayDef) => boolean, alpha = 1): void {
+/**
+ * Noms des voies, le long de la rue, toujours lisibles de gauche à droite. `apart` : pixels entre deux fois le même nom.
+ * `least` : seulement les voies de ce poids ou plus (3 autoroutes, 2 avenues, 1 grandes rues, 0 toutes).
+ */
+export function wayNames(g: G, s: GameState, view: MapView, size: number, field: Field, apart: number, least = 0, alpha = 1): void {
   const { map } = store.api, done = new Map<string, Point[]>();
   g.globalAlpha = alpha;
-  for (const { way, pos, room, next } of anchorsOf(map)) {
-    if (only && !only(way)) continue;
-    if (!isMain(way) && !isDistrictKnown(s, districtOf(map, pos))) continue;
+  for (const { way, pos, room, next, weight } of anchorsOf(map)) {
+    if (weight < least) break;
     const p = toMap(view, pos), width = widthOf(g, way.name, size);
     if (width > room * view.scale * 1.12 || p.x < -width / 3 || p.y < -width / 3 || p.x > view.width + width / 3 || p.y > view.height + width / 3) continue;
-    const others = done.get(way.id) ?? [];
+    if (!weight && !isDistrictKnown(s, districtOf(map, pos))) continue;
+    // Deux morceaux d'avenue du même nom comptent pour une seule.
+    const others = done.get(way.name) ?? [];
     if (others.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < apart)) continue;
     const e = toMap(view, next);
     let turn = Math.atan2(e.y - p.y, e.x - p.x);
     if (turn > Math.PI / 2 + 0.01) turn -= Math.PI; else if (turn < -Math.PI / 2 + 0.01) turn += Math.PI;
     if (!field.text(p.x, p.y, width, size, turn)) continue;
-    done.set(way.id, [...others, p]);
+    done.set(way.name, [...others, p]);
     g.save();
     g.translate(p.x, p.y);
     g.rotate(turn);
-    label(g, way.name, 0, 0, size, way.streetId && s.streets[way.streetId].owner === 'joueur' ? '#bff3d1' : C.texte);
+    stamp(g, way.name, 0, 0, size, way.streetId && s.streets[way.streetId].owner === 'joueur' ? '#bff3d1' : C.texte, weight === 3 ? 700 : 600);
     g.restore();
   }
   g.globalAlpha = 1;
 }
-const SPOTS = [[0.5, 0.5], [0.4, 0.5], [0.6, 0.5], [0.5, 0.35], [0.5, 0.65], [0.3, 0.4], [0.7, 0.4], [0.3, 0.7], [0.7, 0.7], [0.8, 0.3], [0.2, 0.3]] as const;
-export function districtNames(g: G, s: GameState, view: MapView, size: number, field: Field, all: boolean): void {
-  for (const d of store.api.map.districts) {
+/** Où écrire le nom d'un quartier : au milieu, sinon autour. */
+const AROUND = [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, 1], [1, -1], [-1, 1], [0, -2], [0, 2]] as const;
+/** `far` : la ville entière à l'écran, le nom seul. `all` faux : seulement les quartiers inconnus. */
+export function districtNames(g: G, s: GameState, view: MapView, size: number, field: Field, all: boolean, far = false): void {
+  const { map } = store.api, { districts } = landOf(map);
+  map.districts.forEach((d, i) => {
     const known = isDistrictKnown(s, d.id);
-    if (!all && known) continue;
+    if (!all && known) return;
     // Qui le tient, et ce qu'il en a déjà pris.
     const text = DISTRICTS[d.id].name, gangs = known ? [...new Set(d.streetIds.filter((x) => s.streets[x].owner !== 'joueur').map((x) => s.streets[x].gang))] : [];
     const held = d.streetIds.some((x) => s.streets[x].owner === 'joueur');
-    const note = !known ? 'Quartier inconnu' : gangs.length ? gangs.map((x) => GANGS[x].name).join(' et ') : tally(s, d.id), more = gangs.length && held ? tally(s, d.id) : '';
-    const width = Math.max(widthOf(g, text, size * 1.35), widthOf(g, note, size * 0.8), widthOf(g, more, size * 0.75));
-    // Au milieu, sinon à côté : un emblème ne fait pas disparaître le nom du quartier.
-    const p = SPOTS.map(([x, z]) => toMap(view, { x: d.rect.cx + d.rect.w * x, z: d.rect.cz + d.rect.d * z })).find((q) => field.text(q.x, q.y, width, size * (more ? 3.1 : 2.4)));
-    if (!p) continue;
-    label(g, text, p.x, p.y - size * 0.35, size * 1.35, known ? C.texte : C.doux, 'center', 700);
-    label(g, note, p.x, p.y + size * 0.72, size * 0.8, gangs.length === 1 ? GANG_COLORS[gangs[0]!] : C.doux);
+    const note = far ? '' : !known ? 'Quartier inconnu' : gangs.length ? gangs.map((x) => GANGS[x].name).join(' et ') : tally(s, d.id), more = !far && gangs.length && held ? tally(s, d.id) : '';
+    const width = Math.max(widthOf(g, text, size * 1.35, 700), widthOf(g, note, size * 0.8), widthOf(g, more, size * 0.75)), m = toMap(view, districts[i]!.mid);
+    if (m.x < -200 || m.y < -200 || m.x > view.width + 200 || m.y > view.height + 200) return;
+    const p = AROUND.map(([x, y]) => ({ x: m.x + x * size * 2.6, y: m.y + y * size * 1.7 })).find((q) => field.text(q.x, q.y, width, size * (more ? 3.1 : far ? 1.5 : 2.4)));
+    if (!p) return;
+    label(g, text, p.x, p.y - (far ? 0 : size * 0.35), size * 1.35, known ? C.texte : C.doux, 'center', 700);
+    if (note) label(g, note, p.x, p.y + size * 0.72, size * 0.8, gangs.length === 1 ? GANG_COLORS[gangs[0]!] : C.doux);
     if (more) label(g, more, p.x, p.y + size * 1.6, size * 0.75, C.doux);
+  });
+}
+/** Mètres carrés à partir desquels un bois ou un champ garde son nom sur la ville entière. */
+const WIDE = 11000;
+/** Mer, rivière, parcs et bois : leur nom, s'il tient dedans. En dernier : une rue passe avant. */
+export function landNames(g: G, s: GameState, view: MapView, size: number, field: Field, far = false): void {
+  const { map } = store.api, { water, terrains } = landOf(map), said = new Set<string>();
+  for (const t of [...water, ...terrains]) {
+    // De loin, l'eau et les grandes étendues seulement.
+    if (!t.name || said.has(t.name) || (far && t.kind !== 'eau' && (t.x1 - t.x0) * (t.z1 - t.z0) < WIDE)) continue;
+    const wet = t.kind === 'eau', p = toMap(view, t.mid);
+    if (p.x < 0 || p.y < 8 || p.x > view.width || p.y > view.height - 8) continue;
+    const width = widthOf(g, t.name, size);
+    if ((!wet && width > (t.x1 - t.x0) * view.scale * 1.25) || p.x < width / 2 || p.x > view.width - width / 2 || !isDistrictKnown(s, districtOf(map, t.mid))) continue;
+    if (!field.text(p.x, p.y, width, size)) continue;
+    said.add(t.name);
+    stamp(g, t.name, p.x, p.y, size, wet ? '#8fbecb' : '#a9bfa6', 'italic 500');
+  }
+}
+
+/** Péages et tunnels, au bord de la carte : la route s'arrête là. Écrits vers l'intérieur. */
+export function endNames(g: G, view: MapView, size: number, field: Field): void {
+  for (const e of ROAD_ENDS) {
+    const path = store.api.map.laid.streets.find((x) => x.id === e.street)?.path, end = path?.[path.length - 1];
+    if (!end) continue;
+    const m = toMap(view, end), half = widthOf(g, e.name, size) / 2 + size * 0.6;
+    if (m.x < -20 || m.y < -20 || m.x > view.width + 20 || m.y > view.height + 20) continue;
+    const p = [1.4, -1.4, 2.6].map((k) => ({ x: Math.min(view.width - half, Math.max(half, m.x)), y: Math.min(view.height - size, Math.max(size, m.y + size * k)) })).find((q) => field.text(q.x, q.y, half * 2, size));
+    if (p) stamp(g, e.name, p.x, p.y, size, '#d6cdb6');
+  }
+}
+/** Les sorties d'autoroute, une par échangeur : les bretelles des deux sens portent le même nom. */
+const signs = new WeakMap<MapDef, { name: string; pos: Vec2 }[]>();
+const SAME = 420;
+function signsOf(map: MapDef): { name: string; pos: Vec2 }[] {
+  let list = signs.get(map);
+  if (list) return list;
+  const groups: { name: string; at: Vec2[] }[] = [];
+  for (const e of exitsOf(map)) {
+    if (e.node) continue;
+    const own = groups.find((o) => o.name === e.name && o.at.some((p) => Math.hypot(p.x - e.at.x, p.z - e.at.z) < SAME));
+    if (own) own.at.push(e.at); else groups.push({ name: e.name, at: [e.at] });
+  }
+  list = groups.map(({ name, at }) => ({ name, pos: { x: at.reduce((n, p) => n + p.x, 0) / at.length, z: at.reduce((n, p) => n + p.z, 0) / at.length } }));
+  signs.set(map, list);
+  return list;
+}
+/** Un petit panneau par sortie, de la teinte de l'autoroute. */
+export function exitSigns(g: G, view: MapView, size: number, field: Field): void {
+  for (const { name, pos } of signsOf(store.api.map)) {
+    const text = `Sortie ${name}`, width = widthOf(g, text, size) + size * 0.9, m = toMap(view, pos), h = size * 1.5;
+    if (m.x < -60 || m.y < -30 || m.x > view.width + 60 || m.y > view.height + 30) continue;
+    const p = [[0, 0], [0, -1.7], [0, 1.7], [1, -1.2], [-1, -1.2], [1, 1.2], [-1, 1.2], [0, -3], [0, 3]].map(([x, y]) => ({ x: m.x + (x! * width) / 1.7, y: m.y + y! * size })).find((q) => q.x > width / 2 && q.x < view.width - width / 2 && field.text(q.x, q.y, width, h));
+    if (!p) continue;
+    g.beginPath();
+    g.roundRect(p.x - width / 2, p.y - h / 2, width, h, 3);
+    g.fillStyle = 'rgb(15 17 22 / .92)';
+    g.fill();
+    g.strokeStyle = C.autoroute;
+    g.lineWidth = 1;
+    g.stroke();
+    g.font = `600 ${size}px ${FONT}`;
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.fillStyle = '#e0d6bd';
+    g.fillText(text, p.x, p.y + size * 0.05);
   }
 }
 export const tally = (s: GameState, id: DistrictId): string => {
@@ -240,6 +329,19 @@ function walk(p: Point, d: number, lo: number, right: number, low: number): Poin
 export function remaining(s: GameState, from: Vec2): number | null {
   const { route } = s.nav;
   return route ? alongRoute(route, from).left : null;
+}
+/** Ce qui reste : mètres, secondes, et la prochaine sortie d'autoroute à prendre. null sans trajet. */
+export function tripOf(s: GameState, from: Vec2): { left: number; seconds: number; exit: { name: string; left: number } | null; car: boolean } | null {
+  const { route: r } = s.nav;
+  if (!r) return null;
+  const { at, left } = alongRoute(r, from);
+  return { left, seconds: timeLeft(r, at), exit: nextExit(r, at), car: r.mode === 'voiture' };
+}
+/** Une durée de trajet, sans fausse précision : « 40 s », « 1 min 20 », « 6 min ». */
+export function lasting(seconds: number): string {
+  if (seconds < 57) return `${Math.max(5, Math.round(seconds / 5) * 5)} s`;
+  const t = Math.round(seconds / 10) * 10, m = Math.floor(t / 60);
+  return m >= 5 || t % 60 === 0 ? `${Math.round(t / 60)} min` : `${m} min ${t % 60}`;
 }
 /** Ce qui reste du trajet : plein en voiture, pointillé à pied. */
 export function route(g: G, s: GameState, view: MapView, from: Vec2, u: number): void {

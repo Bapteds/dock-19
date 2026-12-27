@@ -582,16 +582,23 @@ export interface NavData {
   carTargetMin: number;
   intelCost: number;
   search: typeof nav.search;
-  /** Largeur montrée par la mini-carte, en mètres, à pied et à `carSpeed` m/s ; échelles de la grande carte en px/m. */
-  zoom: { foot: number; car: number; carSpeed: number; levels: [number, number, number] };
+  /** Largeur montrée par la mini-carte, en mètres, à pied, à `carSpeed` m/s, et sur autoroute à `motorwaySpeed` ; échelles de la grande carte en px/m. */
+  zoom: { foot: number; car: number; carSpeed: number; motorway: number; motorwaySpeed: number; levels: [number, number, number] };
+  /** Prochaine sortie d'autoroute : annoncée à tant de mètres, puis en clair. */
+  exit: { tell: number; soon: number };
   /** Secondes avant qu'un policier perdu de vue s'efface. */
   policeFade: number;
-  /** Itinéraire en voiture. Mètres : prix d'un demi-tour, écart accepté entre deux voies, bord de la chaussée, être arrivé. `walkWeight` : prix d'un mètre à pied. */
-  drive: { uTurn: number; walkWeight: number; laneSlack: number; curb: number; arrive: number };
-  /** Traversées hors passage : une tous les `every` mètres, coût ajouté, le même dans une rue barrée, nœuds reliés de chaque côté. */
-  crossing: { every: number; extra: number; extraClosed: number; links: number };
+  /**
+   * Itinéraire en voiture, le plus rapide. Secondes : prix d'un demi-tour, d'un feu, d'un cédez-le-passage. `walk` : m/s à pied. `pace` : ce que
+   * le joueur roule par rapport à la circulation, en ville puis sur autoroute. Mètres : écart accepté entre deux voies, bord de la chaussée, être arrivé.
+   */
+  drive: { uTurn: number; walk: number; pace: [city: number, motorway: number]; light: number; yield: number; laneSlack: number; curb: number; arrive: number };
+  /** Sentiers à pied, point par point, là où aucun trottoir ne passe (le Grand Môle). Le premier point rejoint la rue. */
+  paths: [x: number, z: number][][];
+  /** Traversées hors passage : une tous les `every` mètres (`everyLine` hors de la vieille ville), coût ajouté, le même dans une rue barrée, nœuds reliés de chaque côté. */
+  crossing: { every: number; everyLine: number; extra: number; extraClosed: number; links: number };
   /** Contourner à pied ce qui s'est arrêté en travers, en mètres : pas de contrôle, largeur du corps, marge, détour au plus. */
-  detour: { step: number; body: number; margin: number; extraMax: number };
+  detour: { step: number; body: number; margin: number; extraMax: number; /** On ne regarde que ce début du trajet : le reste se verra en approchant. */ ahead: number };
   /** Un habitant suivi se voit jusque-là. */
   personRange: number;
 }

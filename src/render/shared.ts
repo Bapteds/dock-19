@@ -8,8 +8,11 @@ import {
 } from 'three';
 import { SPAN } from './sectors';
 
-/** Débord du décor autour de la carte jouable, en mètres. */
-export const MARGIN = 48;
+/** Débord du décor autour de la carte jouable, en mètres : plus que ce que montre la caméra posée sur le bord. */
+export const MARGIN = 170;
+/** La brume du lointain, en mètres après le bord de la carte. */
+const HAZE_FROM = 105, HAZE_TO = 160;
+export const EDGE_FADE = `smoothstep(${HAZE_FROM}., ${HAZE_TO}., `;
 /** Points par mètre du plein des bâtiments (`skyline.ts`). */
 export const SOLID_RES = 4;
 /** Calque vu par la passe de reflet, en plus du calque 0. */
@@ -177,7 +180,7 @@ float outside(vec2 p) {
 /** Le jour, un seul lointain pour toute la carte. */
 vec3 fogOf(vec2 z) { return mix(uFog * (1. - z.x - z.y) + uFogPort * z.x + uFogCentre * z.y, uDayFog, uDay); }
 vec3 fogged(vec3 c, vec3 p) {
-  float f = max(smoothstep(2., 40., outside(p.xz)) * .97, uHaze * (.55 + .45 * smoothstep(9., 0., p.y)));
+  float f = max(${EDGE_FADE}outside(p.xz)) * .97, uHaze * (.55 + .45 * smoothstep(9., 0., p.y)));
   return f > 0. ? mix(c, fogOf(zoneAt(p.xz)) * (1. + uHaze), f) : c;
 }
 vec3 ambient(vec3 n) {
@@ -332,7 +335,7 @@ const LIT: Record<PatchKind, string> = {
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
   outgoingLight += diffuseColor.rgb * cityLight(vW, wn);
   outgoingLight *= mix(.6, 1., smoothstep(0., 1.4, vW.y + step(.5, wn.y)));
-  outgoingLight += wn.y > .4 ? vec3(.010, .014, .022) * texture2D(uNoise, vW.xz * .12).b * 1.6 * (1. - clinic(vW)) : vec3(0.);
+  outgoingLight += wn.y > .4 && (vObj < .1 || vObj > .5) && abs(vObj - 9001.) > .5 ? vec3(.010, .014, .022) * texture2D(uNoise, vW.xz * .12).b * 1.6 * (1. - clinic(vW)) : vec3(0.);
   // Dedans, un bâtiment fermé n'a rien à montrer : un fond uni, pas un vide.
   if (!gl_FrontFacing && solidAt(vW.xz)) outgoingLight = uSlate;
   outgoingLight = mix(outgoingLight, uSlate * .3, .94 * cutEdge);`,

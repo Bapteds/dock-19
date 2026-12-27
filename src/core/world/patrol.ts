@@ -59,6 +59,8 @@ export function sendCars(ctx: SimContext, mission: MissionState, squad: EnemyId[
   const model = squad.some((id) => id === 'intervention') ? 'fourgon_intervention' : 'voiture_police';
   const load = model === 'fourgon_intervention' ? VEHICLES[model].seats : PER_CAR;
   const from = team(mission).map((u) => u.pos);
+  // Plus personne debout : elle n'a nulle part où aller.
+  if (!from.length) return 0;
   const gap = (p: Vec2) => Math.min(...from.map((q) => distance(p, q)));
   // Au-delà de cette distance, elle arriverait quand tout est fini.
   const lanes = startsNear(ctx.map, from[0], TRAFFIC.spawnMin, CARS_FROM, VEHICLES[model].heavy)

@@ -1,30 +1,29 @@
 /**
- * La ville entière. La vieille ville, 240 × 190 cases, garde le coin (0, 0) : la Banlieue de la V1, puis le Centre-ville et le Port.
- * Propriétaire : dev-monde. Bâtiments et mobilier : `src/data/ville/`, lus par `town.ts` ; quartiers et rues : `plan.ts` ;
- * voies, coins et trottoirs : `roads.ts` ; postes : `streets.ts`.
+ * La ville entière. Propriétaire : dev-monde. Rues, terrains et bâtiments neufs : `src/data/quartiers/`, lus par `lines/`, `shores.ts` et
+ * `quarters.ts` ; bâtiments et mobilier de l'ancienne ville : `src/data/ville/`, lus par `town.ts` ; zones à prendre : `plan.ts` ; postes : `streets.ts`.
  */
 import { ASSETS, QUARTERS } from '../../data';
 import {
   CELL_KINDS, DISTRICT_IDS, GROUND_KINDS, SITE_IDS, STREET_IDS,
-  type AssetId, type CellKind, type CellRect, type ContainerKind, type DistrictDef, type DistrictLook, type GroundKind, type MapDef, type MapObject, type Pose,
-  type QuarterTurn, type RelayDef, type ShopDef, type SiteDef, type SiteId, type StreetDef, type StreetId, type WalkSpot,
+  type CellKind, type CellRect, type ContainerKind, type DistrictDef, type DistrictLook, type GroundKind, type MapDef, type MapObject, type Pose,
+  type RelayDef, type RoadNetwork, type ShopDef, type SiteDef, type SiteId, type StreetDef, type StreetId, type WalkGraph, type WalkSpot,
 } from '../types';
 import { buildCivics } from './civicplan';
 import { buildEstate } from './estate';
 import { garageSlotsOf } from './garages';
 import { BANLIEUE, V1_STREETS } from './map';
-import { CITY_SIZE, DISTRICT_PLAN, MAP, ROADS, SHOP_DOORS, STREET_PLAN, WATER, type NewStreetId } from './plan';
-import { joinLines, linePosts, paintLines, readLines } from './lines';
-import { buildRoads, buildWalkGraph, layRoads, WALKS, WIDE_TURNS } from './roads';
+import { BASIN, DISTRICT_PLAN, MAP, OLD_TOWN, SHOP_DOORS, STREET_PLAN, type NewStreetId } from './plan';
+import { joinLines, linePosts, paintLines, readLines, roadside } from './lines';
+import { WIDE_TURNS } from './roads';
 import { frontStreet, newStreet } from './streets';
-import { BUILDINGS, OBJECTS, buildingOf, planOf, rectOf } from './town';
+import { BUILDINGS, OBJECTS, buildingOf, planOf } from './town';
 import { buildEntrances, buildWays } from './ways';
 import { boundsOf, cellsOf, frontPoint, onPlacement } from '../query';
 import { buildTowers, QUARTER_BUILDINGS, QUARTER_OBJECTS, quarterPlanOf } from './quarters';
-import { buildDeck, buildRails } from './deck';
+import { buildDeck, buildEnds, buildPiers, buildRails, type Works } from './deck';
+import { cellsInside, layTerrains, ROAD_ENDS, SHORES, waterRects } from './shores';
 
-const { width: OLD_W, depth: OLD_D } = CITY_SIZE, { cx: X0, cz: Z0, w: W, d: D } = MAP;
-const OLD: CellRect = { cx: 0, cz: 0, w: OLD_W, d: OLD_D };
+const { cx: X0, cz: Z0, w: W, d: D } = MAP;
 const NEW_STREETS = Object.keys(STREET_PLAN) as NewStreetId[];
 
 const cells = new Uint8Array(W * D), ground = new Uint8Array(W * D).fill(GROUND_KINDS.indexOf('herbe'));
@@ -39,35 +38,27 @@ const fillGround = (r: CellRect, kind: GroundKind) => fill(ground, r, GROUND_KIN
 
 // --- Sols -------------------------------------------------------------------------
 
-// Hors de la vieille ville : de l'herbe, et une bande de sable le long de la mer.
-fillGround({ cx: X0, cz: OLD_D - 25, w: W, d: 8 }, 'sable');
-fillGround(OLD, 'cour');
-fillGround({ cx: 0, cz: 112, w: OLD_W, d: 61 }, 'quai');
-fillGround(STREET_PLAN.place_marche.band, 'place');
-for (const r of WATER) {
-  fillGround(r, 'eau');
-  fillCells(r, 'eau');
-}
-function tile(asset: AssetId, cx: number, cz: number, rot: QuarterTurn): void {
-  const rect = rectOf(asset, cx, cz, rot);
-  tiles.push({ id: `dalle_${tiles.length}`, asset, rect, rot });
-  fillGround(rect, asset === 'dalle_place' ? 'place' : 'quai');
-}
-/** Pavage par carrés de 4 m, calé sur le bord sud ou est du rectangle ; le reste montre le sol nu. */
-function pave(asset: AssetId, r: CellRect): void {
-  for (let z = r.cz + r.d - 4; z >= r.cz; z -= 4) for (let x = r.cx; x + 4 <= r.cx + r.w; x += 4) tile(asset, x, z, 0);
-}
-pave('dalle_place', STREET_PLAN.place_marche.band);
-for (const [cz, d] of [[112, 14], [140, 18]]) for (const [cx, w] of [[0, 40], [54, 40], [112, 64], [190, 50]]) pave('dalle_quai', { cx, cz, w, d });
-layRoads((r, kind) => fillGround(r, kind), (cx, cz) => GROUND_KINDS[ground[at(cx, cz)]]);
-// La grande ville : rues en ligne, hors de la vieille ville seulement.
-const LINES = readLines(QUARTERS.flatMap((q) => q.streets), QUARTERS.flatMap((q) => q.junctions), new Set(ROADS.map((r) => r.id)));
 const onMap = (cx: number, cz: number) => cx >= X0 && cz >= Z0 && cx < X0 + W && cz < Z0 + D;
-paintLines(LINES, OLD, (cx, cz, kind) => { ground[at(cx, cz)] = GROUND_KINDS.indexOf(kind); }, (cx, cz) => (onMap(cx, cz) ? GROUND_KINDS[ground[at(cx, cz)]] : null));
-// Bord de l'eau, d'une traite. Chaussées et trottoirs n'ont pas de dalles : le rendu les trace d'après `ROAD_SHAPES`.
-for (let x = 0; x < OLD_W; x += 4) tile('quai', x, 170, 0);
-// Passages piétons : la carte de l'interface les lit ici, à leur vraie taille.
-for (const rect of WALKS) tiles.push({ id: `dalle_${tiles.length}`, asset: 'route_passage', rect: { ...rect }, rot: rect.w > rect.d ? 1 : 0 });
+const wet = (cx: number, cz: number) => { ground[at(cx, cz)] = GROUND_KINDS.indexOf('eau'); cells[at(cx, cz)] = CELL_KINDS.indexOf('eau'); };
+/** Cour d'un bâtiment, d'un mur à l'autre et un peu plus : son bord ondule, de sorte qu'aucun pâté de maisons ne dessine un rectangle. */
+const YARD = { house: 3.4, car: 1.6, wave: 1.5 };
+function yard(r: CellRect, reach: number): void {
+  const far = Math.ceil(reach + YARD.wave), mid = { x: r.cx + r.w / 2, z: r.cz + r.d / 2 };
+  for (let z = r.cz - far; z < r.cz + r.d + far; z++) for (let x = r.cx - far; x < r.cx + r.w + far; x++) {
+    const p = { x: x + 0.5, z: z + 0.5 }, gap = Math.hypot(Math.max(r.cx - p.x, 0, p.x - r.cx - r.w), Math.max(r.cz - p.z, 0, p.z - r.cz - r.d)), turn = Math.atan2(p.z - mid.z, p.x - mid.x);
+    if (onMap(x, z) && gap < reach + YARD.wave * Math.sin(3 * turn + r.cx) && ground[at(x, z)] === GROUND_KINDS.indexOf('herbe')) ground[at(x, z)] = GROUND_KINDS.indexOf('cour');
+  }
+}
+// De l'herbe, les cours de l'ancienne ville, les terrains des quartiers, puis la mer. La rivière vient après les rues : ses ponts sont au sol.
+for (const b of BUILDINGS) yard(b.rect, YARD.house);
+for (const o of OBJECTS) if (ASSETS[o.asset].category === 'vehicule') yard(o.rect, YARD.car);
+layTerrains((cx, cz, kind) => { if (onMap(cx, cz)) ground[at(cx, cz)] = GROUND_KINDS.indexOf(kind); });
+for (const s of SHORES) if (s.id !== 'riviere') cellsInside(s.points, (cx, cz) => { if (onMap(cx, cz)) wet(cx, cz); });
+const LINES = readLines(QUARTERS.flatMap((q) => q.streets), QUARTERS.flatMap((q) => q.junctions), new Set<string>());
+paintLines(LINES, { cx: 0, cz: 0, w: 0, d: 0 }, (cx, cz, kind) => { ground[at(cx, cz)] = GROUND_KINDS.indexOf(kind); }, (cx, cz) => (onMap(cx, cz) ? GROUND_KINDS[ground[at(cx, cz)]] : null));
+const LAID: ReadonlySet<number> = new Set(['route', 'trottoir', 'terre'].map((k) => GROUND_KINDS.indexOf(k as GroundKind)));
+const nearRoad = roadside(LINES.streets);
+for (const s of SHORES) if (s.id === 'riviere') cellsInside(s.points, (cx, cz) => { if (onMap(cx, cz) && !(LAID.has(ground[at(cx, cz)]) && nearRoad(cx + 0.5, cz + 0.5))) wet(cx, cz); });
 
 // --- Bâtiments ----------------------------------------------------------------------
 
@@ -92,7 +83,14 @@ function stand(o: MapObject, kind: CellKind): void {
 for (const b of QUARTER_BUILDINGS) stand(b, 'mur');
 // Ponts : leurs rampes sont des murs au sol, bas tant qu'on voit par-dessus. Une glissière d'autoroute se longe, elle ne se traverse pas.
 const deck = buildDeck(LINES.streets, (cx, cz) => (onMap(cx, cz) ? at(cx, cz) : null), (cx, cz, h) => { cells[at(cx, cz)] = CELL_KINDS.indexOf(h < 1.3 ? 'basse' : 'haute'); });
-buildRails(LINES.streets, (cx, cz) => { if (onMap(cx, cz)) cells[at(cx, cz)] = CELL_KINDS.indexOf('basse'); });
+const works: Works = {
+  deck, index: (cx, cz) => (onMap(cx, cz) ? at(cx, cz) : null),
+  wall: (cx, cz, kind) => { if (onMap(cx, cz)) cells[at(cx, cz)] = CELL_KINDS.indexOf(kind); },
+  ground: (x, z) => { const cx = Math.floor(x), cz = Math.floor(z); return onMap(cx, cz) ? GROUND_KINDS[ground[at(cx, cz)]] : null; },
+};
+buildRails(LINES.streets, works);
+buildPiers(LINES.streets, works);
+buildEnds(LINES.streets, ROAD_ENDS, works);
 
 /** Cases locales des portes, façade puis mur arrière : celles des modèles, voir `assets.json`. */
 const SITE_DOORS: Record<SiteId, { front: number[]; back: number[] }> = {
@@ -189,11 +187,30 @@ function buildWalkSpots(): WalkSpot[] {
   return spots;
 }
 
+const roads: RoadNetwork = { lanes: [], junctions: [], crosswalks: [], gates: [] }, walk: WalkGraph = { nodes: [], links: [] };
+const laidJunctions = joinLines(LINES, roads, walk, WIDE_TURNS as Map<number, number>, (p) => {
+  const cx = Math.floor(p.x), cz = Math.floor(p.z);
+  return onMap(cx, cz) && GROUND_KINDS[ground[at(cx, cz)]] === 'route';
+});
+for (const c of roads.crosswalks) if (c.angle !== undefined) tiles.push({ id: `dalle_${tiles.length}`, asset: 'route_passage', rect: c.rect, rot: 0, angle: c.angle });
+
+/** Point de voie le plus proche, tourné dans son sens : où attend une voiture qu'on vient chercher à une porte. */
+function laneSpot(p: { x: number; z: number }): Pose {
+  let best: Pose = { pos: { ...p }, heading: 0 }, gap = Infinity;
+  for (const lane of roads.lanes) {
+    if (lane.junction !== null) continue;
+    for (let k = 1; k < lane.points.length; k++) {
+      const a = lane.points[k - 1], b = lane.points[k], dx = b.x - a.x, dz = b.z - a.z, t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz || 1)));
+      const pos = { x: a.x + dx * t, z: a.z + dz * t }, d = Math.hypot(pos.x - p.x, pos.z - p.z);
+      if (d < gap) { gap = d; best = { pos, heading: Math.atan2(dx, dz) }; }
+    }
+  }
+  return best;
+}
 const relays: RelayDef[] = NEW_STREETS.map((id) => {
   const { rect: r } = buildingOf(`relais_${id}`), { home } = STREET_PLAN[id], from = Math.min(home.cz, r.cz + r.d);
-  // Au bord de la chaussée, nez vers l'ouest : c'est la file du côté du relais.
-  const lane = ROADS.find((road) => road.axis === 'x' && road.band.cz === home.cz && road.band.cx <= home.cx && road.band.cx + road.band.w > home.cx)!.lanes[0];
-  const vehicleSpawn: Pose = { pos: { x: home.cx + home.w / 2, z: home.cz + lane.at }, heading: -Math.PI / 2 };
+  // Devant sa porte, sur la file de son côté : le milieu de la voie la plus proche, dans son sens.
+  const vehicleSpawn: Pose = laneSpot({ x: home.cx + home.w / 2, z: from });
   return {
     streetId: id, buildingId: `relais_${id}`, entrance: { cx: r.cx + 1, cz: r.cz + r.d, w: 6, d: 3 },
     // De la porte au bout de la chaussée, même si le relais recule.
@@ -218,18 +235,11 @@ const districts: DistrictDef[] = DISTRICT_IDS.map((id) => {
   return { id, rect: { ...rects[0] }, rects: rects.map((r) => ({ ...r })), look, contour, streetIds: [...streets], gang, boss, bossStreet };
 });
 
-const roads = buildRoads(), walk = buildWalkGraph();
-const laidJunctions = joinLines(LINES, roads, walk, WIDE_TURNS as Map<number, number>, (p) => {
-  const cx = Math.floor(p.x), cz = Math.floor(p.z);
-  return onMap(cx, cz) && GROUND_KINDS[ground[at(cx, cz)]] === 'route';
-});
-for (const c of roads.crosswalks) if (c.angle !== undefined) tiles.push({ id: `dalle_${tiles.length}`, asset: 'route_passage', rect: c.rect, rot: 0, angle: c.angle });
-
 export const CITY: MapDef = {
-  id: 'ville', x0: X0, z0: Z0, width: W, depth: D, origin: OLD, cells, ground, buildings: [...BUILDINGS, ...QUARTER_BUILDINGS], slants, deck, objects: PLACED, tiles,
+  id: 'ville', x0: X0, z0: Z0, width: W, depth: D, origin: { ...OLD_TOWN }, cells, ground, buildings: [...BUILDINGS, ...QUARTER_BUILDINGS], slants, deck, objects: PLACED, tiles,
   streetIds: STREET_IDS,
   streets: Object.fromEntries(STREET_IDS.map((id) => [id, (BANLIEUE.streets as Partial<Record<StreetId, StreetDef>>)[id] ?? (id in STREET_PLAN ? newStreet(id as NewStreetId) : frontStreet(id))])) as Record<StreetId, StreetDef>,
-  heist, hideout: BANLIEUE.hideout, districts, relays, sites, shops, roads, laid: { streets: LINES.streets, junctions: laidJunctions }, walk, water: WATER.map((r) => ({ ...r })),
+  heist, hideout: BANLIEUE.hideout, districts, relays, sites, shops, roads, laid: { streets: LINES.streets, junctions: laidJunctions }, walk, water: waterRects((cx, cz) => ground[at(cx, cz)] === GROUND_KINDS.indexOf('eau'), MAP, BASIN),
   walkSpots: buildWalkSpots(),
   homes: [], properties: [], services: [], ways: buildWays(LINES.streets), entrances: [], civics: [], towers: buildTowers(QUARTER_BUILDINGS),
 };

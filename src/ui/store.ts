@@ -9,6 +9,7 @@ import type { Frame, GameApi, UiSound } from '../app/api';
 import type { DriveAction } from './driving';
 import { V4_OPEN } from '../core/query';
 import { v3Open } from './text';
+import type { SaveHistory } from '../save';
 import type { Command, DistrictId, EntityId, GameState, MilestoneId, MissionKind, MissionState, StreetId } from '../core/types';
 
 export type PanelId = 'ville' | 'planque' | 'hommes' | 'stock' | 'biens' | 'argent' | 'jalons' | 'affaires';
@@ -55,6 +56,8 @@ export interface LocalState {
   toasts: Toast[];
   announce: Announce | null;
   saveError: string | null;
+  /** Phrases de la sauvegarde à lire quand la partie s'ouvre quand même. */
+  notices: string[];
   /** Grande carte ouverte. */
   mapOpen: boolean;
   mapTab: 'ville' | 'equipe';
@@ -79,7 +82,7 @@ export interface LocalState {
 
 const initialLocal = (): LocalState => ({
   screen: 'chargement', loading: 0, panel: null, prep: null, squad: [], manId: null, itemId: null,
-  modals: [], toasts: [], announce: null, saveError: null, won: [], reroll: null,
+  modals: [], toasts: [], announce: null, saveError: null, notices: [], won: [], reroll: null,
   mapOpen: false, mapTab: 'ville', propertyId: null, guide: null, driveNote: null, district: 'banlieue', rooms: 'pieces',
   affair: 'contrats', caseId: null, contractId: null, goals: 'jalons',
 });
@@ -94,6 +97,8 @@ const NOISE = new Set([
 
 class Store {
   api!: GameApi;
+  /** Parties gardées à part. null : pas de retour en arrière (piste d'essai). */
+  history: SaveHistory | null = null;
   local = initialLocal();
   frame: Frame | null = null;
   /** Augmente à chaque événement notable de la partie. */
@@ -110,8 +115,9 @@ class Store {
   private waiting: Announce[] = [];
   private shownAt = 0;
 
-  reset(api: GameApi): void {
+  reset(api: GameApi, history: SaveHistory | null): void {
     this.api = api;
+    this.history = history;
     this.local = initialLocal();
     this.frame = null;
     this.autoPaused = false;

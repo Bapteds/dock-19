@@ -1,39 +1,140 @@
 /**
- * Une partie enregistrée sur une ancienne carte : ce qui se retrouve dans un mur, un conteneur ou une voiture garée est posé sur la
- * place libre la plus proche, et un véhicule dont la voie a changé en reprend une. Propriétaire : dev-monde.
- * Une fois par état, par `createSim`. Sans effet si tout est à sa place : l'état ne change pas d'un bit.
+ * Une partie enregistrée sur une ancienne carte : ce qui se retrouve dans un mur, dans l'eau, dans une voiture garée ou coupé du reste est posé
+ * sur la place libre et accessible la plus proche, au bon niveau, et un véhicule dont la voie a changé en reprend une. Ce qui a disparu de la
+ * ville ou a reculé avec un bâtiment est déjà réglé par `src/save`. Propriétaire : dev-sauvegarde.
+ * Une fois par état, par `createSim`. Sans effet si tout est à sa place : l'état ne change pas d'un bit. Aucun tirage.
  */
-import { cellAt, distance, inMap, isUpstairs, toCell } from '../query';
+import { VEHICLES } from '../../data';
+import { angleDelta, cellAt, cellCenter, cellIndex, distance, groundAt, inMap, isUpstairs, toCell } from '../query';
 import { bodyDistance, driveShape, isParked, plainTurn, shapeOf, SKIN, solid, touch, type Shape } from '../traffic/common';
-import { joinLane, pointAt, project } from '../traffic/flow';
-import type { GameState, SimContext, Vec2, Vehicle } from '../types';
+import { clearDrive } from '../traffic/drive';
+import { headingAt, joinLane, pointAt, project } from '../traffic/flow';
+import type { GameState, HomeDef, MapDef, SimContext, Vec2, Vehicle } from '../types';
+import { apart, levelOn, settleLevel } from './deck';
 import { freeSpot, isWalkable } from './geometry';
+import { homeById } from './home';
 import { lanesAround } from './lines/near';
+import { windowFor } from './window';
 
 const done = new WeakSet<GameState>();
-/** Mètres : recherche d'une place pour une carrosserie, son pas, écart toléré entre un pare-chocs et sa voie. */
-const REACH = 40, STEP = 0.5, OFF_LANE = 4;
+/** Mètres : recherche d'une place pour une carrosserie, son pas, écart toléré entre un pare-chocs et sa voie, et de quoi repartir. */
+const REACH = 40, STEP = 0.5, OFF_LANE = 4, CLEAR = 6;
+/** Sortir de la chaussée vaut bien ce détour. */
+const OFF_ROAD = 12;
+
+const reached = new WeakMap<MapDef, Uint8Array>();
+/** Cases où l'on va à pied depuis la porte de la planque, sur la carte nue. Une fois par carte, au premier besoin. */
+function onFoot(map: MapDef): Uint8Array {
+  const known = reached.get(map);
+  if (known) return known;
+  const { width: w, depth: d, cells } = map, seen = new Uint8Array(w * d), queue = new Int32Array(w * d), door = map.hideout.homeZone;
+  let head = 0, tail = 0;
+  const visit = (i: number) => { if (!seen[i] && !cells[i]) { seen[i] = 1; queue[tail++] = i; } };
+  for (let z = door.cz; z < door.cz + door.d; z++) for (let x = door.cx; x < door.cx + door.w; x++) visit(cellIndex(map, x, z));
+  while (head < tail) {
+    const i = queue[head++], x = i % w;
+    if (x + 1 < w) visit(i + 1);
+    if (x > 0) visit(i - 1);
+    if (i + w < w * d) visit(i + w);
+    if (i >= w) visit(i - w);
+  }
+  reached.set(map, seen);
+  return seen;
+}
+export const isReached = (map: MapDef, p: Vec2): boolean => inMap(map, p.x, p.z) && onFoot(map)[cellIndex(map, Math.floor(p.x), Math.floor(p.z))] === 1;
+/** Place à pied la plus proche de `p`, au sol, dans toute la carte et jamais dans l'eau. Hors de la chaussée s'il y en a une à peine plus loin. */
+export function nearestOpen(map: MapDef, p: Vec2, accept: (x: number, z: number) => boolean = () => true): Vec2 {
+  const seen = onFoot(map), px = Math.max(map.x0, Math.min(map.x0 + map.width - 1, Math.floor(p.x))), pz = Math.max(map.z0, Math.min(map.z0 + map.depth - 1, Math.floor(p.z)));
+  let best: Vec2 | null = null, score = Infinity;
+  for (let r = 0; r <= Math.max(map.width, map.depth) && r - 1 < score; r++) {
+    for (let z = pz - r; z <= pz + r; z++) for (let x = px - r; x <= px + r; x += z === pz - r || z === pz + r ? 1 : 2 * r || 1) {
+      if (x < map.x0 || z < map.z0 || x >= map.x0 + map.width || z >= map.z0 + map.depth || !seen[cellIndex(map, x, z)]) continue;
+      const cost = Math.hypot(x + 0.5 - p.x, z + 0.5 - p.z) + (groundAt(map, x, z) === 'route' ? OFF_ROAD : 0);
+      if (cost < score && accept(x, z)) { score = cost; best = { x: x + 0.5, z: z + 0.5 }; }
+    }
+  }
+  return best ?? { x: p.x, z: p.z };
+}
 
 /** La partie vient d'être chargée : à appeler avant le premier pas. Rend le nombre de choses déplacées. */
 export function settlePlaces(ctx: SimContext): number {
-  const { state, map } = ctx;
+  const { state, map } = ctx, { mission, homes } = state;
   if (done.has(state)) return 0;
   done.add(state);
   let moved = 0;
-  const door = map.hideout.entrance, outside = { x: door.cx + door.w / 2, z: door.cz + door.d - 0.5 };
-  const stuck = (p: Vec2) => !isWalkable(state, map, toCell(p));
-  const free = (p: Vec2): Vec2 => { moved++; return freeSpot(state, map, p, isUpstairs(p) ? p : outside); };
+  const units = mission?.units ?? [], lead = units.find((u) => u.manId === -1) ?? units.find((u) => u.faction === 'equipe'), sortie = mission?.sortie;
+  /** La grille du moment ne couvre que cette fenêtre : la recentrer si le joueur en est sorti. Au milieu, elle ne change pas. */
+  const follow = () => {
+    if (!mission || !sortie || sortie.civic || !lead) return;
+    const { cx, cz, w, d } = mission.area, { x, z } = lead.pos;
+    if (x < cx + 1 || z < cz + 1 || x > cx + w - 1 || z > cz + d - 1) mission.area = windowFor(map, lead.pos, mission.area);
+  };
+  follow();
+  for (const v of state.traffic.vehicles) {
+    if (!settleVehicle(ctx, v)) continue;
+    moved++;
+    for (const u of units) if (u.vehicleId === v.id) { u.pos = { ...v.pos }; u.prevPos = { ...v.pos }; }
+  }
 
-  for (const v of state.traffic.vehicles) if (settleVehicle(ctx, v)) moved++;
-  for (const u of state.mission?.units ?? []) {
-    if (u.vehicleId !== null || !stuck(u.pos)) continue;
+  const home = homes.active?.enteredBy ? homeById(map, homes.active.homeId) : null;
+  const inside = (p: Vec2, h: HomeDef) => { const r = h.interior; return p.x >= r.cx - 1 && p.z >= r.cz - 1 && p.x < r.cx + r.w + 1 && p.z < r.cz + r.d + 1; };
+  const stuck = (p: Vec2) => !isWalkable(state, map, toCell(p));
+  const lies = (p: Vec2, x: number, z: number) => !isUpstairs(p) && Math.floor(p.x) === x && Math.floor(p.z) === z;
+  const crowded = (x: number, z: number) => state.npc.bodies.some((b) => b.homeId === null && b.vehicleId === null && lies(b.pos, x, z)) || units.some((u) => u.vehicleId === null && (u.life === 'actif' || u.life === 'a_terre') && lies(u.pos, x, z));
+  // Une voiture qui roule n'est pas dans la grille.
+  const under = (p: Vec2) => state.traffic.vehicles.some((v) => !apart(v.pos, p) && bodyDistance(v, p) < 0.4);
+  const open = (x: number, z: number) => isWalkable(state, map, { cx: x, cz: z }) && !crowded(x, z) && !under({ x: x + 0.5, z: z + 0.5 });
+  /** Une caisse ne se pose pas devant les roues. */
+  const clear = (x: number, z: number) => open(x, z) && !state.traffic.vehicles.some((v) => bodyDistance(v, { x: x + 0.5, z: z + 0.5 }) < 4);
+  const free = (p: Vec2, accept = open): Vec2 => {
+    moved++;
+    // Dedans, on reste dedans : à l'étage, dans un lieu public, dans la maison ouverte.
+    if (isUpstairs(p) || sortie?.civic) return freeSpot(state, map, p, p);
+    if (home && inside(p, home)) return freeSpot(state, map, p, home.doorOutside);
+    return nearestOpen(map, p, accept);
+  };
+
+  for (const u of [...units].sort((a, b) => Number(b === lead) - Number(a === lead))) {
+    if (u.vehicleId !== null || u.life === 'parti') continue;
+    // Libre mais coupé du reste de la ville : lui ne s'en sortirait pas seul.
+    const cut = u.faction === 'equipe' && !isUpstairs(u.pos) && !sortie?.civic && !(home && inside(u.pos, home)) && !isReached(map, u.pos);
+    if (!stuck(u.pos) && !cut) continue;
     u.pos = free(u.pos);
     u.prevPos = { ...u.pos };
     u.path = [];
+    if (u.ai && !isUpstairs(u.pos) && inMap(map, u.ai.home.x, u.ai.home.z) && cellAt(map, u.ai.home.x, u.ai.home.z) !== 'libre' && !(home && inside(u.ai.home, home))) u.ai.home = { ...u.pos };
   }
-  for (const b of state.npc.bodies) if (b.homeId === null && b.vehicleId === null && stuck(b.pos)) b.pos = free(b.pos);
+  for (const u of units) {
+    const by = u.carriedBy === null ? null : units.find((o) => o.id === u.carriedBy);
+    if (by && distance(by.pos, u.pos) > 3) { u.pos = { ...by.pos }; u.prevPos = { ...by.pos }; }
+  }
+  follow();
+  for (const b of state.npc.bodies) {
+    if (b.homeId !== null || b.vehicleId !== null || isUpstairs(b.pos) || !stuck(b.pos)) continue;
+    const own = units.find((u) => u.id === b.unitId);
+    b.pos = own ? { ...own.pos } : free(b.pos);
+  }
+  let shifted = false;
+  for (const c of mission?.containers ?? []) {
+    const p = cellCenter(c.cell), beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, z]) => isWalkable(state, map, { ...c.cell, cx: c.cell.cx + x, cz: c.cell.cz + z }));
+    if (isUpstairs(p) || sortie?.civic || (home && inside(p, home)) || (c.kind === 'corps' ? !stuck(p) : beside)) continue;
+    const own = c.unitId === null ? null : units.find((u) => u.id === c.unitId);
+    c.cell = toCell(own ? own.pos : free(p, clear));
+    shifted = true;
+  }
+  if (shifted) mission!.memo.grille = Number(mission!.memo.grille ?? 0) + 1;
+
+  // Rendez-vous, secours, événements : leur lieu doit rester un lieu où aller. La carte nue suffit.
+  const places: { pos?: Vec2 | null; from?: Vec2; to?: Vec2; dropoff?: Vec2 | null }[] = [...state.city.events, ...state.crime.calls, ...state.phone.deals, ...state.phone.incidents, ...state.phone.trips, ...state.contracts.list, ...state.contracts.list.flatMap((c) => c.target.routine.map(({ pos }) => ({ pos })))];
+  for (const place of places) for (const key of ['pos', 'from', 'to', 'dropoff'] as const) {
+    const p = place[key];
+    if (!p || p.level || (inMap(map, p.x, p.z) && cellAt(map, p.x, p.z) === 'libre')) continue;
+    Object.assign(p, nearestOpen(map, p));
+    moved++;
+  }
   for (const w of state.crowd.walkers) {
-    if (!stuck(w.pos)) continue;
+    // Assis sur un banc ou adossé : sa place n'est pas une case libre, et c'est normal.
+    if (w.action !== 'marche' || !stuck(w.pos)) continue;
     w.pos = free(w.pos);
     w.prevPos = { ...w.pos };
     w.to = null;
@@ -42,7 +143,25 @@ export function settlePlaces(ctx: SimContext): number {
 }
 
 function settleVehicle(ctx: SimContext, v: Vehicle): boolean {
-  const { lanes } = ctx.map.roads, shape = shapeOf(v.model);
+  const { map, state } = ctx, { lanes } = map.roads, shape = shapeOf(v.model), others = state.traffic.vehicles.filter((o) => o !== v);
+  // À l'arrêt, elle remplit elle-même des cases de la grille : les siennes ne la gênent pas.
+  const was = { ...v, pos: { ...v.pos } }, parked = isParked(v);
+  const wall = (c: SimContext, cx: number, cz: number) => solid(c, cx, cz)
+    && !(parked && cellAt(map, cx, cz) === 'libre' && bodyDistance(was, { x: cx + 0.5, z: cz + 0.5 }) === 0);
+  const fits = (p: Vec2, h: number, form: Shape) => touch(ctx, { x: p.x, z: p.z, h, level: p.level }, form, [], wall).depth <= SKIN;
+  const alone = (p: Vec2) => !others.some((o) => !apart(o.pos, p) && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < (shapeOf(o.model).l + shape.l) / 2);
+  const inTown = (p: Vec2) => inMap(map, p.x - 1, p.z - 1) && inMap(map, p.x + 1, p.z + 1);
+  const put = (p: Vec2, h: number) => {
+    v.pos = { x: p.x, z: p.z, ...(p.level ? { level: p.level } : {}) };
+    v.heading = v.prevHeading = h;
+    settleLevel(map, v.pos);
+    v.prevPos = { ...v.pos };
+    v.speed = 0;
+    v.slip = v.spin = v.hold = 0;
+    clearDrive(v);
+    if (parked) state.traffic.gridVersion++;
+  };
+
   if (v.lane) {
     // Les voies sont numérotées à chaque version de la carte : la sienne n'est plus sous ses roues.
     const nose = { x: v.pos.x + (Math.sin(v.heading) * shape.l) / 2, z: v.pos.z + (Math.cos(v.heading) * shape.l) / 2 };
@@ -50,31 +169,42 @@ function settleVehicle(ctx: SimContext, v: Vehicle): boolean {
     if (lane && v.lane.at <= lane.length + 0.5 && distance(nose, pointAt(lane, v.lane.at)) < OFF_LANE && v.route.every((id, i) => lanes[i ? v.route[i - 1] : lane.id].next.includes(plainTurn(id)))) return false;
     v.lane = null;
     v.route = [];
-    const near = lanesAround(ctx.map, nose, 60).filter((l) => l.junction === null).map((l) => ({ l, gap: project(l, nose).gap })).sort((a, b) => a.gap - b.gap);
-    if (near.some(({ l }) => joinLane(ctx, v, l))) return true;
+    const heavy = VEHICLES[v.model].heavy, up = (v.pos.level ?? 0) > 0;
+    /** Appelée quelque part : l'arrêt prévu est à retracer, sa voie n'existe plus. « Déjà dépassé » le demande. */
+    const joined = (l: (typeof lanes)[number]): boolean => {
+      if (!joinLane(ctx, v, l)) return false;
+      if (v.memo.appel !== undefined) { v.memo.voie = v.lane!.id; v.memo.halte = v.lane!.at - (v.memo.appel === 'route' ? 2 : 0); }
+      return true;
+    };
+    for (const from of [nose, nearestOpen(map, nose)]) {
+      const near = lanesAround(map, from, 60).filter((l) => l.junction === null && (!heavy || l.heavy)).map((l) => { const q = project(l, from); return { l, at: q.at, cost: q.gap + 3 * Math.abs(angleDelta(v.heading, headingAt(l, q.at))) + ((l.level === 1) === up ? 0 : 20) }; }).sort((a, b) => a.cost - b.cost);
+      if (from === nose && fits(v.pos, v.heading, driveShape(v.model)) && near.some(({ l }) => (l.level === 1) === up && joined(l))) return true;
+      // Là où il est, il ne peut pas rouler : sur la voie la plus proche, dans son sens, là où personne n'est.
+      for (const { l, at } of near) for (const off of [0, 8, -8, 16, -16]) {
+        const nosed = Math.max(shape.l + 0.5, Math.min(l.length - 1, at + off)), mid = pointAt(l, nosed - shape.l / 2), h = headingAt(l, nosed - shape.l / 2);
+        if (l.length < shape.l + 2 || !inTown(mid)) continue;
+        const p = { x: mid.x, z: mid.z, level: levelOn(map, l, mid) };
+        if (!fits(p, h, driveShape(v.model)) || !alone(p)) continue;
+        put(p, h);
+        if (joined(l)) return true;
+      }
+    }
   }
-  const others = ctx.state.traffic.vehicles.filter((o) => o !== v);
-  // À l'arrêt, elle remplit elle-même des cases de la grille : les siennes ne la gênent pas.
-  const was = { ...v, pos: { ...v.pos } }, parked = isParked(v);
-  const wall = (c: SimContext, cx: number, cz: number) => solid(c, cx, cz)
-    && !(parked && cellAt(ctx.map, cx, cz) === 'libre' && bodyDistance(was, { x: cx + 0.5, z: cz + 0.5 }) === 0);
-  const fits = (x: number, z: number, h: number, form: Shape) => touch(ctx, { x, z, h }, form, [], wall).depth <= SKIN;
-  const open = (x: number, z: number, h: number) => fits(x, z, h, shape)
-    && !others.some((o) => Math.hypot(o.pos.x - x, o.pos.z - z) < (shapeOf(o.model).l + shape.l) / 2);
   // La forme du volant, plus petite : garée au ras d'un mur, elle y reste.
-  if (fits(v.pos.x, v.pos.z, v.heading, driveShape(v.model))) return false;
-  for (let r = STEP; r <= REACH; r += STEP) {
+  const crewed = v.role === 'equipe', cut = crewed && !v.pos.level && !isReached(map, v.pos) && !isReached(map, nearestOpen(map, v.pos, (x, z) => Math.hypot(x + 0.5 - v.pos.x, z + 0.5 - v.pos.z) < shape.l));
+  if (inTown(v.pos) && !cut && fits(v.pos, v.heading, driveShape(v.model))) return false;
+  const start = { x: v.pos.x, z: v.pos.z };
+  /** De quoi repartir tout droit, en avant ou en arrière : sinon elle serait posée entre deux murs. */
+  const leaves = (p: Vec2, h: number) => [1, -1].some((way) => [0.25, 0.5, 0.75, 1].every((t) => {
+    const q = { x: p.x + Math.sin(h) * way * t * CLEAR, z: p.z + Math.cos(h) * way * t * CLEAR };
+    return inTown(q) && fits(q, h, shape);
+  }));
+  for (const roomy of [true, false]) for (const from of [start, nearestOpen(map, start)]) for (let r = STEP; r <= REACH; r += STEP) {
     const turns = Math.ceil((2 * Math.PI * r) / STEP);
     for (const h of [v.heading, 0, Math.PI / 2]) for (let i = 0; i < turns; i++) {
-      const a = (2 * Math.PI * i) / turns, x = v.pos.x + Math.sin(a) * r, z = v.pos.z + Math.cos(a) * r;
-      if (!inMap(ctx.map, x - 1, z - 1) || !inMap(ctx.map, x + 1, z + 1) || !open(x, z, h)) continue;
-      v.pos = { x, z };
-      v.heading = h;
-      v.prevPos = { x, z };
-      v.prevHeading = h;
-      v.speed = 0;
-      v.goal = null;
-      if (parked) ctx.state.traffic.gridVersion++;
+      const a = (2 * Math.PI * i) / turns, p = { x: from.x + Math.sin(a) * r, z: from.z + Math.cos(a) * r };
+      if (!inTown(p) || !isReached(map, p) || !fits(p, h, shape) || !alone(p) || (roomy && !leaves(p, h))) continue;
+      put(p, h);
       return true;
     }
   }

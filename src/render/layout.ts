@@ -50,13 +50,13 @@ export function streetPlan(map: MapDef): StreetPlan {
 function laidShapes(l: LaidStreet): StreetShape[] {
   const [a, b] = l.mouth, solid = l.median && l.median.kind !== 'peint';
   const shape: StreetShape = {
-    id: l.id, path: l.path, curb: l.curb, walk: l.walk, bare: [false, false], lanes: l.lanes, parking: l.parking, spans: [l.stops], through: l.through[0] < a || l.through[1] > b ? l.through : undefined, laid: l.mouth,
+    id: l.id, path: l.path, curb: l.curb, walk: l.walk, bare: [false, false], lanes: l.lanes, parking: l.parking, spans: [l.stops], through: l.through[0] < a || l.through[1] > b ? l.through : undefined, laid: l.mouth, shoulder: l.kind === 'autoroute' ? [Math.max(0, l.verge[0] - 0.9), Math.max(0, l.verge[1] - 0.9)] : undefined,
     median: l.median && solid ? { edges: l.median.edges, parts: l.median.kind === 'glissiere' ? [l.through] : [[a + 1.5, b - 1.5]], rail: l.median.kind === 'glissiere' } : null, turn: l.median && !solid ? l.median.edges : null,
   };
   if (!l.pont) return [shape];
   // Un pont est dessiné par `bridge.ts` : au sol, il ne reste que ses deux bouts.
-  const [up, , , down] = l.pont, [from, to] = l.stops;
-  return [{ ...shape, id: `${l.id}:debut`, laid: [a, up], spans: [[from, up]], median: null }, { ...shape, id: `${l.id}:fin`, laid: [down, b], spans: [[down, to]], median: null }];
+  const [up, , , down] = l.pont, [from, to] = l.stops, rail = shape.median?.rail ? shape.median : null;
+  return [{ ...shape, id: `${l.id}:debut`, laid: [a, up], through: shape.through && [l.through[0], up], spans: [[from, up]], median: rail && { ...rail, parts: [[l.through[0], up]] } }, { ...shape, id: `${l.id}:fin`, laid: [down, b], through: shape.through && [down, l.through[1]], spans: [[down, to]], median: rail && { ...rail, parts: [[down, l.through[1]]] } }];
 }
 
 /** Rues de la piste d'essai : aucune tant qu'elle n'est pas posée. */

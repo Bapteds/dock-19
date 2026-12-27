@@ -7,14 +7,15 @@ import type { GameState, MapView, Vec2 } from '../../core/types';
 import { Icon } from '../icons';
 import { goThere, goToSubject } from '../map/act';
 import { targetOf, type Blip } from '../map/blips';
-import { brush, ground, route, searchZone } from '../map/draw';
+import { Field, brush, districtNames, exitSigns, ground, lasting, route, searchZone, tripOf, wayNames } from '../map/draw';
 import { onFrame, placeOf, shownBlips, whereIAm } from '../map/loop';
 import { arrow, label, mark } from '../map/marks';
+import { meters } from '../map';
 import { store } from '../store';
 import { Head, Key } from './pages';
 
 /** Douze images par seconde suffisent : elle ne tourne pas. */
-const EVERY = 80, SPANS = [70, 130, 240, 420];
+const EVERY = 80, SPANS = [70, 130, 240, 420, 850, 1700];
 /** Repris d'une ouverture à l'autre. */
 let level = 1;
 /** Coût du dernier dessin, en millisecondes, pour les mesures. */
@@ -44,8 +45,15 @@ export function PlanPage({ s }: { s: GameState }) {
       ground(g, state, view, view.scale > 1.9 ? 1 : 0);
       searchZone(g, state, view, 1);
       route(g, state, view, me.pos, 1);
-      const hits: typeof live.current.hits = [];
-      for (const b of [...shownBlips(state)].filter((x) => x.mini || x.pin).sort((a, b) => a.rank - b.rank)) {
+      const hits: typeof live.current.hits = [], far = SPANS[level]! > 420, field = new Field(), mine = toMap(view, me.pos);
+      field.take(mine.x, mine.y, 14);
+      const names = [...shownBlips(state)].filter((x) => (x.mini || x.pin) && (!far || x.pin));
+      for (const b of names) { const p = toMap(view, placeOf(b, alpha)); field.take(p.x, p.y, 10); }
+      // Les mêmes règles que la grande carte : de loin, les grands noms seulement.
+      if (SPANS[level]! > 240) districtNames(g, state, view, 10, field, true, true);
+      wayNames(g, state, view, 10.5, field, 260, far ? 3 : SPANS[level]! > 240 ? 2 : 0, 0.9);
+      if (SPANS[level]! > 240 && SPANS[level]! < 1700) exitSigns(g, view, 9.5, field);
+      for (const b of names.sort((a, b) => a.rank - b.rank)) {
         const p = toMap(view, placeOf(b, alpha));
         if (p.x < -9 || p.y < -9 || p.x > w + 9 || p.y > h + 9) continue;
         g.globalAlpha = b.alpha ?? 1;
@@ -54,13 +62,13 @@ export function PlanPage({ s }: { s: GameState }) {
         if (b.note) label(g, b.note, p.x, p.y + 15, 10.5, '#bff3d1');
         hits.push({ ...p, b });
       }
-      const mine = toMap(view, me.pos);
       if (me.there) arrow(g, mine.x, mine.y, 1, headingOnMap(view, me.heading));
       live.current = { view, hits };
       planCost.last = performance.now() - now;
     });
     return () => { watch.disconnect(); stop(); };
   }, []);
+  const trip = tripOf(s, whereIAm(s, 1).pos);
   return (
     <>
       <Head title="Carte">
@@ -89,7 +97,7 @@ export function PlanPage({ s }: { s: GameState }) {
           else goThere({ type: 'point', pos });
         }}
       />
-      <div class="tel-pied">{s.nav.target ? <Key onClick={() => goThere(null)}>Effacer l'itinéraire</Key> : <p class="tel-note">Touche un endroit pour y aller.</p>}</div>
+      <div class="tel-pied">{s.nav.target ? <>{trip && <p class="tel-note">{trip.exit ? `Sortie ${trip.exit.name} dans ${meters(trip.exit.left)}` : `${trip.car ? 'En voiture' : 'À pied'}, ${meters(trip.left)}, ${lasting(trip.seconds)}`}</p>}<Key onClick={() => goThere(null)}>Effacer l'itinéraire</Key></> : <p class="tel-note">Touche un endroit pour y aller.</p>}</div>
     </>
   );
 }

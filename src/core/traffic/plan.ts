@@ -6,13 +6,15 @@
 import { GROUND_KINDS, type Lane, type MapDef, type SimContext, type Vec2, type Vehicle } from '../types';
 import { angleDelta, cellIndex, distance, inMap } from '../query';
 import { homeWindow } from '../world/window';
-import { pointAt, project } from './flow';
+import { pointAt, project, sidesOf } from './flow';
 import { movePose, shapeOf, solid, specOf, touch, SKIN, type Disc, type Pose3, type Shape, poseOf, solidFrom } from './common';
 import { lanesAround, nearestLane } from '../world';
 import { apart, levelOn, nearBridge } from '../world/deck';
 
 // Coût d'un mètre selon le sol. Réglages de tracé, sans effet sur l'équilibrage.
-const COST = { lane: 1, junction: 1, wrongWay: 2.4, road: 1.5, sidewalk: 3.2, other: 4, tight: 8, squeeze: 10, vehicle: 12 };
+const COST = { lane: 1, junction: 1, wrongWay: 2.4, oneWay: 6, motorway: 40, road: 1.5, sidewalk: 3.2, other: 4, tight: 8, squeeze: 10, vehicle: 12 };
+/** Autoroute ou bretelle : jamais à contresens. */
+const expressway = (l: Lane): boolean => l.fast === true || (l.junction === null && l.street !== undefined && l.opposite === null && l.beside == null);
 const DX = [1, -1, 0, 0, 1, 1, -1, -1], DZ = [0, 0, 1, -1, 1, -1, 1, -1];
 
 interface Field {
@@ -21,6 +23,8 @@ interface Field {
   x0: number; z0: number; w: number; d: number;
   /** Coût du sol, et sens de la voie qui passe là. */
   cost: Float32Array; fx: Int8Array; fz: Int8Array;
+  /** Coût d'un mètre à contresens, là où une voie passe. */
+  wrong: Float32Array;
   g: Float32Array; from: Int32Array; open: Int32Array; closed: Int32Array;
   busy: Int32Array;
   /** Cases déjà lues dans cette version de la grille : `version * 2 + pleine`. */
@@ -37,7 +41,7 @@ function fieldOf(ctx: SimContext): Field {
   if (!field || field.map !== map || field.x0 !== area.cx || field.z0 !== area.cz || field.w !== area.w + 1 || field.d !== area.d + 1) {
     const w = area.w + 1, d = area.d + 1, n = w * d, x0 = area.cx, z0 = area.cz, old = field && field.w === w && field.d === d ? field : null;
     const f: Field = field = {
-      map, x0, z0, w, d, cost: old?.cost ?? new Float32Array(n), fx: old?.fx.fill(0) ?? new Int8Array(n), fz: old?.fz.fill(0) ?? new Int8Array(n), g: old?.g ?? new Float32Array(n),
+      map, x0, z0, w, d, cost: old?.cost ?? new Float32Array(n), fx: old?.fx.fill(0) ?? new Int8Array(n), fz: old?.fz.fill(0) ?? new Int8Array(n), wrong: old?.wrong ?? new Float32Array(n), g: old?.g ?? new Float32Array(n),
       from: old?.from ?? new Int32Array(n), open: old?.open ?? new Int32Array(n), closed: old?.closed ?? new Int32Array(n), busy: old?.busy ?? new Int32Array(n),
       cell: old?.cell.fill(0) ?? new Int32Array(area.w * area.d), space: old?.space.fill(0) ?? new Int32Array(n), version: 0, key: '',
     };
@@ -51,6 +55,7 @@ function fieldOf(ctx: SimContext): Field {
       }
     }
     for (const lane of lanesAround(map, { x: x0 + w / 2, z: z0 + d / 2 }, Math.max(w, d) / 2)) {
+      const wrong = expressway(lane) ? COST.motorway : lane.street !== undefined && lane.opposite === null ? COST.oneWay : COST.wrongWay;
       for (let i = 1; i < lane.points.length; i++) {
         const a = lane.points[i - 1], b = lane.points[i], len = Math.hypot(b.x - a.x, b.z - a.z);
         if (Math.max(a.x, b.x) < x0 || Math.max(a.z, b.z) < z0 || Math.min(a.x, b.x) > x0 + w || Math.min(a.z, b.z) > z0 + d) continue;
@@ -62,6 +67,7 @@ function fieldOf(ctx: SimContext): Field {
               const k = z * w + x;
               if (lane.junction !== null) { f.cost[k] = Math.min(f.cost[k], COST.junction); continue; }
               f.cost[k] = COST.lane;
+              f.wrong[k] = wrong;
               f.fx[k] = Math.round((b.x - a.x) / len);
               f.fz[k] = Math.round((b.z - a.z) / len);
             }
@@ -155,27 +161,39 @@ const EDGE = 12;
 const FAR_STEP = 2;
 /** Demi-tour au départ, en secondes. */
 const BACKWARDS = 8;
+/** Changer de voie sur l'autoroute, en secondes ; part de la voie roulée avant, puis après. */
+const ASIDE = { cost: 3, before: 0.3, after: 0.7, room: 30 };
+/** Autoroute à moins de tant de mètres : le trajet la suit dans son sens. */
+const BY_ROAD = 12;
+/** Point d'un trajet par les voies. `swift` : sur une autoroute ou une bretelle. */
+type TripPoint = Vec2 & { swift?: boolean };
 /**
  * Trajet par les voies vers un but hors de la fenêtre : un premier point encore dedans, puis la suite des voies jusqu'au but. null si
  * aucune voie ne relie les deux. Le détail se retrace quand la voiture y arrive.
  */
-function laneTrip(ctx: SimContext, v: Vehicle, to: Vec2): Vec2[] | null {
+function laneTrip(ctx: SimContext, v: Vehicle, to: Vec2): TripPoint[] | null {
   const { lanes } = ctx.map.roads;
   /** Voies d'où partir ou arriver, la meilleure d'abord : la plus proche, et celle d'en face au prix d'un demi-tour. */
   const around = (p: Vec2, h: number | null) => {
-    const list: { lane: Lane; at: number; cost: number }[] = [];
+    const list: { lane: Lane; at: number; cost: number }[] = [], barred: typeof list = [];
     // Un peu plus loin que la plus proche : celle d'en face est à une largeur de rue.
     for (const lane of lanesAround(ctx.map, p, (nearestLane(ctx.map, p)?.gap ?? 0) + BACKWARDS)) {
       if (lane.junction !== null) continue;
       const q = project(lane, p);
-      if (apart({ x: 0, z: 0, level: levelOn(ctx.map, lane, pointAt(lane, q.at)) }, p)) continue;
+      // Un point cliqué n'a pas d'étage : sur le pont ou dessous, c'est la voie la plus proche.
+      const above = apart({ x: 0, z: 0, level: levelOn(ctx.map, lane, pointAt(lane, q.at)) }, p);
+      if (above && (h !== null || p.level)) continue;
       const a = pointAt(lane, q.at), b = pointAt(lane, q.at + 1), wrong = h !== null && Math.sin(h) * (b.x - a.x) + Math.cos(h) * (b.z - a.z) < 0;
-      list.push({ lane, at: q.at, cost: q.gap + (wrong ? BACKWARDS : 0) });
+      // De l'autre côté de la glissière, ou à contresens sur la bretelle : on ne part pas de là.
+      (wrong && expressway(lane) ? barred : list).push({ lane, at: q.at, cost: q.gap + (wrong ? BACKWARDS : above ? 1 : 0) });
     }
-    return list.sort((a, b) => a.cost - b.cost);
+    // En travers ou à l'envers au milieu de l'autoroute : il faut bien se remettre dans le sens.
+    return (list.length ? list : barred).sort((a, b) => a.cost - b.cost);
   };
   const starts = around(v.pos, v.heading), goals = around(to, null);
   if (!starts.length || !goals.length) return null;
+  // Un but tout au début de sa voie : on doit y être déjà avant, sinon le trajet reviendrait en arrière.
+  const early = new Set(goals.filter((g) => g.at < ASIDE.room).map((g) => g.lane.id));
   const time = new Map<number, number>(), parent = new Map<number, number>(), done = new Set<number>();
   heapSize = 0;
   for (const s of starts) if (!time.has(s.lane.id)) { time.set(s.lane.id, s.cost); push(s.lane.id, s.cost); }
@@ -186,8 +204,8 @@ function laneTrip(ctx: SimContext, v: Vehicle, to: Vec2): Vec2[] | null {
     if (done.has(id)) continue;
     done.add(id);
     if (id === goals[0].lane.id && reached(goals[0])) break;
-    for (const next of lane.next) {
-      const cost = time.get(id)! + lane.length / lane.speed;
+    for (const next of [...lane.next, ...sidesOf(ctx.map, id).filter((o) => !early.has(o))]) {
+      const cost = time.get(id)! + (lane.next.includes(next) ? lane.length / lane.speed : ASIDE.cost);
       if (cost >= (time.get(next) ?? Infinity)) continue;
       time.set(next, cost); parent.set(next, id);
       push(next, cost + distance(lanes[next].points[0], to) / 40);
@@ -199,10 +217,27 @@ function laneTrip(ctx: SimContext, v: Vehicle, to: Vec2): Vec2[] | null {
   const trip = [goal.lane.id];
   while (parent.has(trip[0])) trip.unshift(parent.get(trip[0])!);
   const first = startOf(trip[0])!.at;
-  const points: Vec2[] = [], leveled = (lane: Lane, s: number): Vec2 => { const p = pointAt(lane, s), level = levelOn(ctx.map, lane, p); return level ? { ...p, level } : p; };
+  const points: TripPoint[] = [], leveled = (lane: Lane, s: number): TripPoint => {
+    const p: TripPoint = pointAt(lane, s), level = levelOn(ctx.map, lane, p);
+    if (level) p.level = level;
+    if (expressway(lane) || (lane.junction !== null && expressway(lanes[lane.next[0]]))) p.swift = true;
+    return p;
+  };
+  const aside = (i: number) => i > 0 && i < trip.length && !lanes[trip[i - 1]].next.includes(trip[i]);
   trip.forEach((id, i) => {
-    const lane = lanes[id], end = i === trip.length - 1 ? goal.at : lane.length;
-    for (let s = i ? 0 : first; s < end; s += FAR_STEP) points.push(leveled(lane, s));
+    const lane = lanes[id], last = i === trip.length - 1;
+    // Changements de voie d'affilée : répartis sur la longueur de la rue, sans jamais revenir en arrière.
+    let g0 = i, g1 = i;
+    while (aside(g0)) g0--;
+    while (aside(g1 + 1)) g1++;
+    const n = g1 - g0, b = g1 === trip.length - 1 ? goal.at : lane.length * ASIDE.after, a = Math.min(b, g0 ? Math.min(lane.length * ASIDE.before, Math.max(0, b - ASIDE.room * n)) : first);
+    const spot = n ? a + ((b - a) * (i - g0)) / n : 0, from = i > g0 ? spot : i ? 0 : first, end = i < g1 ? spot : last ? goal.at : lane.length, tail = points[points.length - 1];
+    // D'une voie à l'autre en biais, sans trou dans le trajet.
+    if (i > g0 && tail) {
+      const q = leveled(lane, from), k = Math.ceil(distance(tail, q) / FAR_STEP);
+      for (let j = 1; j < k; j++) points.push({ ...tail, x: tail.x + ((q.x - tail.x) * j) / k, z: tail.z + ((q.z - tail.z) * j) / k });
+    }
+    for (let s = from; s < end || s === from; s += FAR_STEP) points.push(leveled(lane, s));
   });
   points.push(leveled(goal.lane, goal.at));
   return points;
@@ -220,22 +255,30 @@ function beyond(f: Field, points: Vec2[]): Vec2[] | null {
  */
 export function streetPath(ctx: SimContext, v: Vehicle, to: Vec2, discs: readonly Disc[], hard: boolean, bridges = true): Vec2[] | null {
   const f = fieldOf(ctx), { x0, z0, w, d } = f;
-  if (v.pos.level || (bridges && nearBridge(ctx.map, x0, z0, w, d))) {
-    // La grille ne connaît que le sol : un trajet qui prend un pont suit les voies jusqu'à l'autre côté, puis reprend le détail.
-    const trip = laneTrip(ctx, v, to), up = trip ? trip.findIndex((p) => p.level) : -1;
-    if (trip && up >= 0) {
-      let down = trip.findIndex((p, i) => i > up && !p.level);
-      if (down < 0) down = trip.length;
-      const foot = trip[Math.max(0, up - 1)], near = v.pos.level || up < 2 ? [{ x: v.pos.x, z: v.pos.z }] : streetPath(ctx, v, foot, discs, hard, false);
-      const land = trip[down], after = trip[Math.min(trip.length - 1, down + 1)];
-      const rest = !land ? [] : streetPath(ctx, { ...v, pos: { x: land.x, z: land.z }, heading: Math.atan2(after.x - land.x, after.z - land.z) }, to, [], false);
-      if (near && rest) return [...near, ...trip.slice(up, down), ...rest];
+  const swift = (p: Vec2) => { const near = nearestLane(ctx.map, p); return near !== null && near.gap < BY_ROAD && expressway(near.lane); };
+  if (v.pos.level || (bridges && (nearBridge(ctx.map, x0, z0, w, d) || swift(v.pos) || swift(to)))) {
+    // La grille ne connaît que le sol : un trajet qui prend un pont suit les voies jusqu'à l'autre côté, puis reprend le détail. Sur
+    // l'autoroute aussi : on y passe par la sortie suivante, jamais à contresens.
+    const trip = laneTrip(ctx, v, to), special = (p: TripPoint) => p.level !== undefined || p.swift === true;
+    if (trip?.some(special)) {
+      const out: Vec2[] = special(trip[0]) ? [{ x: v.pos.x, z: v.pos.z }] : [], held = (p: Vec2) => p.x > x0 + EDGE && p.z > z0 + EDGE && p.x < x0 + w - EDGE && p.z < z0 + d - EDGE;
+      for (let i = 0, j = 0; i < trip.length; i = j) {
+        const kind = special(trip[i]);
+        while (j < trip.length && special(trip[j]) === kind) j++;
+        const a = i ? trip[i] : v.pos, b = j < trip.length ? trip[j - 1] : to, ahead = trip[Math.min(j - 1, i + 1)];
+        // Entre deux morceaux d'autoroute, ou trop loin pour la grille : les voies suffisent.
+        const part = kind || (i && j < trip.length && j - i < 6) || !held(a) ? null
+          : streetPath(ctx, i ? { ...v, pos: { x: a.x, z: a.z }, heading: Math.atan2(ahead.x - a.x, ahead.z - a.z) } : v, b, i ? [] : discs, i ? false : hard, false);
+        if (!part && !i && !kind) return null;
+        for (const p of part ?? trip.slice(i, j)) out.push(p);
+      }
+      return out;
     }
   }
   if (to.x < x0 + EDGE || to.z < z0 + EDGE || to.x > x0 + w - EDGE || to.z > z0 + d - EDGE) {
     const trip = laneTrip(ctx, v, to), far = trip && beyond(f, trip);
     if (far) {
-      const near = streetPath(ctx, v, far[0], discs, hard);
+      const near = streetPath(ctx, v, far[0], discs, hard, false);
       return near && [...near, ...far.slice(1)];
     }
   }
@@ -285,7 +328,7 @@ export function streetPath(ctx: SimContext, v: Vehicle, to: Vec2, discs: readonl
       if (space < need) continue;
       if (k > 3 && (room(ctx, f, nx, z) < need || room(ctx, f, x, nz) < need)) continue;
       let c = f.cost[n];
-      if (f.fx[n] * DX[k] + f.fz[n] * DZ[k] < 0) c = COST.wrongWay;
+      if (f.fx[n] * DX[k] + f.fz[n] * DZ[k] < 0) c = f.wrong[n];
       if (space === 1) c += big ? COST.squeeze : COST.tight;
       if (f.busy[n] === stamp) {
         if (hard) continue;

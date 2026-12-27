@@ -5,7 +5,7 @@ import { contractById, contractMarks } from '../../core/contracts';
 import { caseById, knownCases } from '../../core/crime';
 import { buildingAt, districtOf, homeOf, isDistrictKnown, isPlaceKnown, knownPeople, personIdOf, sightOf, targetPos as destination, wayAt } from '../../core/nav';
 import { personOf } from '../../core/npc';
-import { inMap, V4_OPEN, wayGap } from '../../core/query';
+import { inMap, V4_OPEN, wayAt as roadAt, wayGap } from '../../core/query';
 import { distance, manById, rectCenter, rectDistance } from '../../core/query';
 import type { CivicId, EntityId, GameState, RemoteTarget, Vec2, WayDef } from '../../core/types';
 import { homeFacts, streetDifficulty } from '../../core/world';
@@ -15,7 +15,9 @@ import { businessIn, siteName } from '../places';
 import { store } from '../store';
 import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, emptyText, foesText, money, pct, targetName, v3Open, zoneName } from '../text';
 import { CASE_STATUS, CRIMES, TARGETS, WARNINGS } from '../text-v4';
+import { isMain } from './base';
 import { remaining } from './draw';
+import { landOf, terrainAt } from './land';
 import { CASE_ICONS, MARKER_LOOK, SERVICE_ICONS, buildingOfService, openCase, targetOf, type Subject } from './blips';
 
 export interface Facts {
@@ -160,7 +162,11 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
       return { ...none, title: p?.name ?? 'Quelqu\'un', owner: 'Une connaissance', lines: [seen ? 'Sous tes yeux' : home ? `Habite ${wayAt(map, map.entrances.find((e) => e.buildingId === home)?.pos ?? at).name}` : 'Tu ne sais pas où'] };
     }
     case 'civique': { const c = map.civics.find((o) => o.id === x.id)!; return { ...none, title: c.name, owner: wayAt(map, c.doorOutside).name, lines: [CIVIC_LINES[c.id]] }; }
-    case 'point': return { ...none, title: wayAt(map, x.pos)?.name ?? 'Point sur la carte', owner: zoneName(districtOf(map, x.pos)) };
+    case 'point': {
+      // Loin de toute rue : le nom du bois, du champ ou de la plage.
+      const area = districtOf(map, x.pos), land = isDistrictKnown(s, area) ? terrainAt(map, x.pos)?.name : undefined, road = roadAt(map, x.pos, land ? 8 : 45)?.name;
+      return { ...none, title: road ?? land ?? zoneName(area), owner: road || land ? zoneName(area) : '' };
+    }
   }
 }
 /** Ce qu'il y a sous un point, sans repère : un bâtiment connu, une voie, ou le sol. */
@@ -213,6 +219,7 @@ export interface Found { key: string; name: string; note: string; icon: IconId; 
   useful?: boolean }
 const KIND_WORDS = { receleur: 'Receleur, vendre', boutique: 'Boutique, vêtements, outils', concessionnaire: 'Garage, voiture', avocat: 'Avocat', hopital: 'Hôpital, soins' } as const;
 const plain = (t: string): string => t.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
+const RAMP = /^bretelle/i;
 /** Rues, lieux connus, hommes et repères. Un quartier inconnu n'a que ses grandes rues. */
 export function find(s: GameState, text: string, from: Vec2): Found[] {
   const { map } = store.api, words = plain(text).split(' ').filter(Boolean);
@@ -220,9 +227,12 @@ export function find(s: GameState, text: string, from: Vec2): Found[] {
   const all: Found[] = [];
   for (const w of map.ways) {
     const pos = w.lines ? w.lines[0].points[w.lines[0].points.length >> 1] : rectCenter(w.band), area = districtOf(map, pos);
-    if (w.streetId && !isDistrictKnown(s, area)) continue;
+    if (RAMP.test(w.name) || (!isMain(map, w) && !isDistrictKnown(s, area))) continue;
     all.push({ key: w.id, name: w.name, note: zoneName(area), icon: 'aller', pos, subject: { kind: 'voie', id: w.id } });
   }
+  // Parcs, bois, plages : un quartier inconnu cache les siens. Et les quartiers eux-mêmes.
+  for (const t of landOf(map).terrains) if (t.name && isDistrictKnown(s, districtOf(map, t.mid))) all.push({ key: `lieu${t.id}`, name: t.name, note: zoneName(districtOf(map, t.mid)), icon: 'aller', pos: t.mid, subject: { kind: 'point', pos: t.mid } });
+  for (const d of landOf(map).districts) all.push({ key: `quartier${d.id}`, words: 'quartier', name: DISTRICTS[d.id].name, note: isDistrictKnown(s, d.id) ? 'Quartier' : 'Quartier inconnu', icon: 'ville', pos: d.mid, subject: { kind: 'point', pos: d.mid } });
   const services = new Map((v3Open(map) ? map.services : []).map((x) => [buildingOfService(map, x.id), x.kind]));
   for (const id of new Set(map.entrances.map((e) => e.buildingId))) {
     if (!isPlaceKnown(s, id)) continue;

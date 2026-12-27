@@ -1,0 +1,21 @@
+{
+  "regles": [
+    "Façades reculées à la grande ville : identifiant du bâtiment, puis son décalage en mètres entiers [x, z] depuis la place écrite dans batiments.json, qui est celle de la vague 2 et ne change plus.",
+    "Déplacement pur : ni rotation, ni changement de taille. Ses meubles (objets.json) sont écrits à leur vraie place. Tout bâtiment déplacé est ici, sinon les parties enregistrées s'y retrouvent dans un mur."
+  ],
+  "list": {
+    "planque": [-3,-31], "a_maison_1": [-3,-28], "a_maison_2": [-4,-27], "a_immeuble_1": [-2,-28], "lot_acacias": [-3,-28], "a_immeuble_2": [-3,-27],
+    "b_immeuble_1": [1,-19], "lot_moulin": [0,-16], "b_maison_1": [1,-16], "epicerie": [2,-15], "b_immeuble_2": [-7,-16], "c_maison_1": [1,-9],
+    "c_maison_2": [1,-9], "c_maison_3": [-1,-8], "c_immeuble_1": [-2,-5], "lot_gare": [-3,-5], "c_maison_4": [-4,-7], "d_immeuble_1": [0,-7],
+    "d_maison_1": [-1,-5], "d_maison_2": [-3,-3], "d_immeuble_2": [0,-3], "d_maison_3": [-1,-3], "d_immeuble_3": [-3,-3], "tour_a_0": [8,-27],
+    "facade_0": [8,-24], "facade_1": [8,-25], "relais_boulevard_lumiere": [8,-25], "facade_2": [11,-28], "tour_b_1": [11,-30], "tour_a_2": [11,-28],
+    "facade_3": [3,-26], "facade_4": [5,-24], "lot_boulevard_lumiere": [8,-23], "tailleur": [8,-23], "facade_7": [8,-24], "facade_8": [13,-26],
+    "facade_9": [14,-26], "facade_10": [15,-27], "facade_11": [12,-26], "facade_5": [14,-2], "facade_6": [11,2], "bijouterie": [11,3],
+    "relais_rue_casino": [9,-1], "horloger": [13,-4], "lot_rue_casino": [12,-3], "facade_12": [11,3], "facade_13": [10,3], "fleuriste": [11,2],
+    "facade_14": [11,2], "relais_place_marche": [11,2], "kiosque": [11,3], "lot_place_marche": [11,3], "facade_15": [11,2], "facade_16": [15,-3],
+    "facade_17": [15,-3], "casino_3": [12,-3], "facade_18": [13,-2], "facade_19": [12,-4], "facade_20": [14,-3], "facade_21": [15,-4],
+    "hangar_5": [6,4], "cantine": [6,3], "relais_rue_docks": [4,3], "lot_rue_docks": [6,4], "hangar_6": [8,1], "entrepot_port": [8,3],
+    "lot_rue_conteneurs": [0,-6], "relais_rue_conteneurs": [0,-2], "lot_quai_brumes": [0,3], "relais_quai_brumes": [-1,3], "bar_marins": [0,4], "bureau_port_7": [0,4],
+    "grue_8": [0,3], "grue_9": [8,-3], "bateau_10": [0,6]
+  }
+}

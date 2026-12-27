@@ -12,5 +12,6 @@
   "roundabout": {"corner": 9, "join": 9},
   "motorway": 1.4,
   "turnSpeed": 5.5, "ringSpeed": 6.5, "rampSpeed": 9,
+  "lightsTogether": 80,
   "piece": 90
 }

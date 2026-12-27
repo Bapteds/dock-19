@@ -29,6 +29,10 @@ export interface Piece {
   reserve?: { vertices: number; indices: number };
 }
 
+/** Place en plus quand il en manque. */
+const GROW = 1.12;
+const list = (n: number): BufferAttribute => new BufferAttribute(new Uint32Array(n), 1).setUsage(DynamicDrawUsage);
+
 interface Slot { box: Box3; shadow: boolean; vertex: number; index: number; count: number; vertices: number; indices: number }
 /** Liste de triangles d'une passe. Deux tampons en alternance : jamais d'écriture dans celui que la carte graphique lit encore. */
 interface Pass { index: BufferAttribute; spare: BufferAttribute; count: number; key: string }
@@ -61,7 +65,16 @@ class Room {
 const matrix = new Matrix4();
 const frustum = new Frustum();
 /** Nombre de valeurs de chaque attribut d'un bloc de décor. */
-export const PLAIN = { position: 3, normal: 3, uv: 2, aObj: 1 } as const;
+export const PLAIN = { position: 3, normal: 4, uv: 2, aObj: 1 } as const;
+/**
+ * Rangement serré : une normale tient en quatre octets, une couleur de palette aussi. 24 octets par sommet au lieu de 36.
+ * Valeurs de 0 à 1 (ou -1 à 1) dans le shader, comme avant.
+ */
+const PACK: Record<string, { type: typeof Int8Array | typeof Uint16Array; most: number }> = { normal: { type: Int8Array, most: 127 }, uv: { type: Uint16Array, most: 65535 } };
+function roomOf(name: string, n: number, count: number): BufferAttribute {
+  const pack = PACK[name];
+  return pack ? new BufferAttribute(new pack.type(count * n), n, true) : new BufferAttribute(new Float32Array(count * n), n);
+}
 
 export class ChunkMesh extends Mesh<BufferGeometry, Material> {
   private slots = new Map<number, Slot>();
@@ -75,11 +88,11 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
   private next = 1;
 
   /** `room` : place de départ. Il vaut mieux la prévoir large : s'agrandir renvoie tout à la carte graphique. */
-  constructor(material: Material, room: { vertices: number; indices: number }, private sizes: Readonly<Record<string, number>> = PLAIN) {
+  constructor(material: Material, room: { vertices: number; indices: number }, private sizes: Readonly<Record<string, number>> = PLAIN, /** Place de départ des listes de chaque passe. */ private seen = 36_000) {
     super(new BufferGeometry(), material);
     this.vertices = new Room(room.vertices);
     this.indices = new Room(room.indices);
-    for (const [name, n] of Object.entries(sizes)) this.geometry.setAttribute(name, new BufferAttribute(new Float32Array(room.vertices * n), n));
+    for (const [name, n] of Object.entries(sizes)) this.geometry.setAttribute(name, roomOf(name, n, room.vertices));
     this.all = new Uint32Array(room.indices);
     // Le tri est fait ici, passe par passe.
     this.frustumCulled = false;
@@ -118,9 +131,13 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
     const index = geometry.index!;
     if (index.count > s.indices || geometry.attributes.position.count > s.vertices) throw new Error('Bloc de décor plus gros que sa place réservée.');
     for (const [name, a] of Object.entries(this.geometry.attributes) as [string, BufferAttribute][]) {
-      const from = geometry.attributes[name];
-      a.array.set(from.array, s.vertex * a.itemSize);
-      a.addUpdateRange(s.vertex * a.itemSize, from.array.length);
+      const from = geometry.attributes[name], pack = PACK[name], start = s.vertex * a.itemSize;
+      if (!pack) a.array.set(from.array, start);
+      else {
+        const { itemSize: n, count, array } = from, to = a.array, m = a.itemSize;
+        for (let i = 0; i < count; i++) for (let k = 0; k < n; k++) to[start + i * m + k] = Math.round(Math.max(pack.type === Int8Array ? -1 : 0, Math.min(1, array[i * n + k])) * pack.most);
+      }
+      a.addUpdateRange(start, from.count * a.itemSize);
       a.needsUpdate = true;
     }
     for (let i = 0; i < index.count; i++) this.all[s.index + i] = s.vertex + index.getX(i);
@@ -130,18 +147,18 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
     geometry.dispose();
   }
   /** Sommets et indices pris, et place réservée : pour les mesures. */
-  usage(): { vertices: number; of: number; blocks: number } {
-    let vertices = 0;
-    for (const s of this.slots.values()) vertices += s.vertices;
-    return { vertices, of: this.vertices.size, blocks: this.slots.size };
+  usage(): Record<string, unknown> {
+    let vertices = 0, indices = 0;
+    for (const s of this.slots.values()) { vertices += s.vertices; indices += s.indices; }
+    return { sommets: vertices, sur: this.vertices.size, indices, surIndices: this.indices.size, blocs: this.slots.size, listes: Object.fromEntries([...this.passes].map(([k, p]) => [k, [p.count, p.index.array.length]])) };
   }
 
   private growVertices(more: number): void {
-    const size = Math.ceil((this.vertices.size + more) * 1.5), old = this.geometry, g = new BufferGeometry();
+    const size = Math.ceil((this.vertices.size + more) * GROW), old = this.geometry, g = new BufferGeometry();
     for (const [name, n] of Object.entries(this.sizes)) {
-      const array = new Float32Array(size * n);
-      array.set((old.attributes[name] as BufferAttribute).array);
-      g.setAttribute(name, new BufferAttribute(array, n));
+      const a = roomOf(name, n, size);
+      a.array.set((old.attributes[name] as BufferAttribute).array);
+      g.setAttribute(name, a);
     }
     g.index = old.index;
     g.setDrawRange(old.drawRange.start, old.drawRange.count);
@@ -151,21 +168,17 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
     this.vertices.grow(size);
   }
   private growIndices(more: number): void {
-    const size = Math.ceil((this.indices.size + more) * 1.5), all = new Uint32Array(size);
+    const size = Math.ceil((this.indices.size + more) * GROW), all = new Uint32Array(size);
     all.set(this.all);
     this.all = all;
     this.indices.grow(size);
-    // Les listes de chaque passe suivent, à la prochaine image.
-    this.passes.clear();
-    this.geometry.index = this.pass('image').index;
-    this.version++;
   }
 
+  /** Une liste ne garde que la place de ce qui se voit. Trop courte, elle double : l'ancienne n'est pas rendue, d'où un départ large. */
   private pass(name: string): Pass {
     let p = this.passes.get(name);
     if (!p) {
-      const list = () => new BufferAttribute(new Uint32Array(this.all.length), 1).setUsage(DynamicDrawUsage);
-      p = { index: list(), spare: list(), count: 0, key: '' };
+      p = { index: list(this.seen), spare: list(this.seen), count: 0, key: '' };
       this.passes.set(name, p);
     }
     return p;
@@ -185,6 +198,8 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
       p.key = key;
       p.count = 0;
       [p.index, p.spare] = [p.spare, p.index];
+      const need = seen.reduce((n, s) => n + s.count, 0);
+      if (need > p.index.array.length) p.index = list(Math.ceil((need * 1.6) / 3) * 3);
       const to = p.index.array as Uint32Array;
       for (const s of seen) {
         to.set(this.all.subarray(s.index, s.index + s.count), p.count);

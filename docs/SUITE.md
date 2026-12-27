@@ -30,7 +30,8 @@
 | Grande ville | étape 0 bis | Finie : identités écrites dans `src/data/ville/`, `tools/check-stability.mjs`, contrats de la conduite |
 | Grande ville | vague 1 | Finie : rues élargies, conduite, caméra, sons ; jugée et corrigée |
 | Grande ville | vague 2 | Finie : fondations, quartier d'essai, pont, étages, sauvegarde version 7 |
-| Grande ville | vague 3 | En cours : la ville vide (dev-monde, dev-rendu, dev-carte, dev-combat, dev-sauvegarde), puis `integrateur` |
+| Grande ville | vague 3 | Finie : ville entière tracée, assemblée, jouée 40 minutes, mesurée. Blocs gris à la place des bâtiments |
+| Grande ville | vague 4 | En cours : les quartiers |
 | Une vraie vie | étape 0 | À faire après la grande ville |
 
 Vague 2, étape par étape. Mode d'emploi pour la suite : `docs/grande-carte/ETAT-FONDATIONS.md`, section 6.
@@ -43,10 +44,24 @@ Vague 2, étape par étape. Mode d'emploi pour la suite : `docs/grande-carte/ETA
 - Étape 7, étages : deux immeubles d'essai où l'on entre (4 et 3 étages), escalier, ascenseur, appartements ouverts. L'étage a l'angle de l'immeuble. Captures : `docs/art/grande-carte/vague2/`.
 
 ## Prochaine action
-1. Vague 3 : recevoir les agents, regarder la vue de très haut. Si elle est encore carrée ou serrée, refaire le tracé avant `integrateur`.
-2. Image à Baptiste, `npm run check`, commit.
+1. Rue des Acacias : remonter la prise à 36-42 % (22 % aujourd'hui), par la place des abris et des postes.
+2. Vague 4 : les quartiers. D'abord fiche de style et boîte de pièces commune (blender-ville), puis un agent par quartier.
+
+## Demandes de Baptiste du 27 décembre, le soir
+- « Je n'ai pas de planque au début du jeux, dans le lore je vais squatter le garage » : écrit dans `docs/PROMPT-SUITE.md` (C2, chapitre 3, E5). À faire dans « Une vraie vie » ; le jeu actuel démarre encore avec la planque.
+- « Dommage qu'il reste le gros bloc carré en bas non ? essaye d'un peu changer ça » : l'intérieur de l'ancienne ville peut changer aussi (rues, quai, bâtiments), en gardant identités, adresses, habitants et combats. Confié à `dev-monde`, vague 3. À vérifier sur la vue de haut avant le commit.
+- « je viens d'un bateau donc j'apparais au port après avoir fuit mon pays » : écrit dans `docs/PROMPT-SUITE.md`, C1 à C3 (cargo, quai du Port, pays jamais nommé, dernière scène au port). Le quai d'arrivée est réservé dès la vague 3 de la carte.
+- Il veut entrer dans les immeubles et choisir son étage : prévu, 15 immeubles, vague 5. En faire plus si la fluidité le permet.
+
+## Pour la vague 4 (les quartiers)
+- Le chargement est passé de 2,5 à 4,0 s : à reprendre par `dev-rendu` et `dev-monde`, avant d'ajouter des modèles.
+- Mini-carte noire au sud du môle ; files à la sortie ouest de la Rocade ; bords de l'étang inégaux (muret net d'un côté, rien de l'autre). Voir `docs/BUGS.md`.
+- Part de sol bâti après les volumes gris, très loin sous le maximum : Vieille Ville 17 % (max 45), Lilas 6, Cèdres 6, Terrasses 5, Corniche 5, Affaires 6 (max 30), zone commerciale 4, Fonderies 1. La ville respire, mais paraît vide. Viser environ : Vieille Ville 30 %, Affaires et Fonderies 15 à 18 %, Terrasses, Lilas, Cèdres et Corniche 10 à 14 %. Le reste se remplit par des jardins, clôtures, allées, parkings, terrains de sport et arbres, pas par des immeubles.
+- Vieille Ville : pavés et cours à la place de l'herbe entre les maisons.
+- Deux `tools/shots.mjs` lancés en même temps se bloquent : un seul à la fois.
 
 ## À reprendre plus tard
+- **Affichage (vague 4)** : berges de la rivière en escalier de près, butte des tunnels peu lisible.
 - **Police (vague 7, `equilibrage`)** : avec les nouvelles routes et 50 km/h au lieu de 33, la berline suivie sème la police 63 % du temps au niveau 3 (21 % avant) et 25 % au niveau 2 (10 % avant). Le niveau 2 reste plus dur que le 3, à remettre dans l'ordre. À régler quand la ville sera finie. Banc : `tools/chase-bench.mjs fuite --depart suivi`.
 - **Étages (vague 5)** : clic de déplacement à la souris à l'étage, pas encore essayé.
 - **Objets renversés** : à revoir en jeu depuis l'affichage par morceaux.
@@ -71,3 +86,8 @@ Vague 2, étape par étape. Mode d'emploi pour la suite : `docs/grande-carte/ETA
   Fait : il en reste 4 (Grande Avenue × Ouest, × Centrale, × Tours, et Avenue Centrale / Moulin / Casino / Gare). À la grande ville : vrai îlot planté ou bitume simple.
 - **Conduite, réglages de départ** : Nerveux, Volant, caméra Fixe. Les autres choix restent dans le menu ; recomparer « Qui suit » sur les rues courbes.
 - **Conseils du directeur artistique, à citer aux vagues 3 et suivantes** : une rue sur trois bordée d'un seul côté, l'autre ouvert sur parc, eau ou parking ; pas deux carrefours identiques de suite ; peu de toits plats sombres (tuiles, zinc clair, terrasses plantées) ; sortie de ville en 150 m : trottoir, puis bas-côté d'herbe, lampadaires espacés, arbres en bosquets.
+
+## Idées de Baptiste pour bien plus tard (27 décembre), rien à lancer maintenant
+- Sortir le jeu sur Steam, peut-être en passant sur Unity « si c'est pas trop compliqué ». Avis donné : emballer d'abord le jeu web en application de bureau.
+- Trouver un vrai nom « qui claque ». Proposé : Dock 19, Garage 19, Sans Pavillon, Dernier Quai, Passager Zéro. Baptiste penche pour Dock 19 (« c'est pas trop trop mal »), pas encore définitif. Première recherche : aucun jeu Steam ni marque de ce nom trouvé ; proches : Docked (Steam), marque DOCK 9 (audiovisuel, États-Unis). Restent à vérifier : comptes Instagram et TikTok, INPI. Ne pas renommer le jeu avant son accord.
+- Comptes Instagram et TikTok, créés par Baptiste, pour faire la pub du jeu. Garder les belles captures et les avant/après. Rien n'est publié sans son accord.

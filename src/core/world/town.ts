@@ -4,6 +4,7 @@
  * Règles d'écriture : en tête de chaque fichier. Contrôle : `node tools/check-stability.mjs`.
  */
 import { ASSETS, TOWN, type TownBuilding } from '../../data';
+import reculs from '../../data/ville/reculs.json';
 import type { AssetId, BuildingPlacement, Cell, CellRect, MapObject, QuarterTurn, Vec2 } from '../types';
 
 export function rectOf(asset: AssetId, cx: number, cz: number, rot: QuarterTurn): CellRect {
@@ -18,12 +19,16 @@ export function planOf(id: string): TownBuilding {
   if (!plan) throw new Error(`Bâtiment absent de batiments.json : ${id}`);
   return plan;
 }
+/** Façades reculées depuis la vague 2 : `reculs.json`, lu aussi par la reprise des parties enregistrées. */
+const MOVED = new Map<string, readonly number[]>(Object.entries(reculs.list));
+for (const id of MOVED.keys()) if (!TOWN.buildings.some((b) => b.id === id) && !TOWN.retiredBuildings.includes(id)) throw new Error(`Bâtiment absent de batiments.json, mais écrit dans reculs.json : ${id}`);
 /** Un bâtiment par identifiant, un identifiant par bâtiment : même règle que pour les objets. */
 export const BUILDINGS: BuildingPlacement[] = TOWN.buildings.map((b) => {
   if (plans.has(b.id) || TOWN.retiredBuildings.includes(b.id)) throw new Error(`Bâtiment en double ou retiré dans batiments.json : ${b.id}`);
   plans.set(b.id, b);
+  const [dx, dz] = MOVED.get(b.id) ?? [0, 0];
   return {
-    id: b.id, asset: b.asset, rect: rectOf(b.asset, b.at[0], b.at[1], b.rot), rot: b.rot, businessLot: b.lot ?? null, enterable: b.enterable ?? false,
+    id: b.id, asset: b.asset, rect: rectOf(b.asset, b.at[0] + dx, b.at[1] + dz, b.rot), rot: b.rot, businessLot: b.lot ?? null, enterable: b.enterable ?? false,
     streetId: b.street, districtId: b.district, wayId: b.way, origin: b.origin ?? false,
   };
 });

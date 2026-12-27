@@ -1,14 +1,40 @@
 // node tools/check-save.mjs : vraies parties de chaque version (tools/saves), puis situations de jeu, par le vrai `SaveStore`.
 // Vérifie que rien ne se perd à la migration ni à l'aller-retour, puis la météo, le journal et le poids de la V4.
-// `--heures=10` joue aussi une longue partie avec les 400 habitants. Parties V4 : `tools/saves/make-v5.mjs`.
-// À lancer quand l'état ou `src/save` change.
+// Puis : parties faites dans le quartier d'essai disparu, places devenues impossibles, coupures à chaque écriture, navigateur plein ou sans
+// IndexedDB, retour en arrière. Rien ici ne suppose un tracé : à relancer quand la ville, l'état ou `src/save` change.
+// Chaque groupe de `GROUPS` tourne dans son propre processus, tous en même temps. Un seul : `--groupe=coupures`.
+// Le groupe `places` prend l'exemple le plus proche de chaque endroit impossible autour de `--autour=60,40`.
+// `--heures=10` joue aussi une longue partie avec les 400 habitants. Parties V4 : `tools/saves/make-v5.mjs` ; quartier d'essai : `make-v7.mjs`.
 import { readFileSync, readdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { createServer } from 'vite';
+import { spawn } from 'node:child_process';
+import { tmpdir } from 'node:os';
+
+/** Début du nom des parties de chaque groupe. */
+const GROUPS = {
+  anciennes: ['anciennes sauvegardes'], jeu: ['planque,', 'corps', 'trois', 'dans une', 'vendeur', 'contenus', 'téléphone'], ville: ['ville selon', 'météo', 'lieu public', 'journal'],
+  poids: ['poids', 'partie longue'], essai: ['quartier d\'essai'], places: ['places'], recul: ['façades'], coupures: ['coupures', 'retour en arrière', 'navigateur'],
+};
+const GROUP = process.argv.find((a) => a.startsWith('--groupe='))?.slice(9) ?? null;
+if (GROUP && !GROUPS[GROUP]) { console.log(`Groupes : ${Object.keys(GROUPS).join(', ')}`); process.exit(1); }
+if (!GROUP) {
+  const t0 = Date.now(), ends = await Promise.all(Object.keys(GROUPS).map((name) => new Promise((done) => {
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2), `--groupe=${name}`]); let text = '';
+    for (const pipe of [child.stdout, child.stderr]) pipe.on('data', (d) => { text += d; });
+    child.on('close', (code) => done({ name, code, text }));
+  })));
+  for (const { name, text } of ends) console.log(`===== ${name}\n${text.trimEnd()}`);
+  const wrong = ends.filter((e) => e.code !== 0).map((e) => e.name);
+  console.log(`${wrong.length ? `ECHECS : ${wrong.join(', ')}` : 'TOUT PASSE'}, ${((Date.now() - t0) / 1000).toFixed(0)} s`); process.exit(wrong.length ? 1 : 0);
+}
 
 const SAVES = fileURLToPath(new URL('./saves', import.meta.url));
-const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
+const vite = await createServer({ cacheDir: `${tmpdir()}/clan-save-${GROUP}`, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });
 const L = (p) => vite.ssrLoadModule(p);
+// La ville d'avant les reculs, pour y écrire des parties.
+if (GROUP === 'recul') (await L('/src/data/ville/reculs.json')).default.list = {};
+const TR = await L('/src/core/traffic/index.ts');
 const { createNewGame, createSim, createContext, checkCommand } = await L('/src/core/sim.ts');
 const { openV4, openPhone } = await L('/src/core/query.ts');
 const { TICK_DT, SAVE_VERSION, REMOTE_KINDS } = await L('/src/core/types.ts');
@@ -24,7 +50,7 @@ console.warn = () => {};
 let bad = 0;
 const ok = (c, t, more = '') => { if (!c) bad++; console.log(`${c ? 'ok   ' : 'ECHEC'} ${t}${more === '' ? '' : ' : ' + more}`); return c; };
 const note = (t) => console.log('note  ' + t);
-const part = async (t, f) => { console.log('--- ' + t); try { await f(); } catch (e) { ok(false, t, e.stack.split('\n').slice(0, 5).join('\n')); } };
+const part = async (t, f) => { if (!GROUPS[GROUP].some((g) => t.startsWith(g))) return; console.log('--- ' + t); try { await f(); } catch (e) { ok(false, t, e.stack.split('\n').slice(0, 5).join('\n')); } };
 const run = (sim, n) => { const ev = []; for (let i = 0; i < n; i++) ev.push(...sim.update(TICK_DT + 1e-9)); return ev; };
 const send = (sim, ...c) => { for (const x of c) sim.dispatch(x); return sim.update(0).filter((e) => e.type === 'command_rejected').map((e) => `${e.command.type} ${e.reason}`); };
 function unsafe(v, path = '', out = []) {
@@ -40,6 +66,8 @@ function diff(a, b, path = '', out = []) {
   else if (!Object.is(a, b) && !(a === 0 && b === 0) && !(a === undefined && b === undefined)) out.push(`${path}: ${JSON.stringify(a)} -> ${JSON.stringify(b)}`);
   return out;
 }
+/** Ce que `diff` trouve, sauf une place qui a suivi son bâtiment : décalée d'exactement ce que dit la table. */
+const REC = Object.values((await L('/src/save/shifts.ts')).SHIFTS), lost = (list) => list.filter((d) => { const m = /([xXzZ]): (-?[\d.]+) -> (-?[\d.]+)$/.exec(d); return !m || !REC.some((r) => Math.abs(m[3] - m[2] - r[/x/i.test(m[1]) ? 0 : 1]) < 1e-6); });
 /** Attendu à la relecture : `toSaved`, touches du volant relâchées. */
 const kept = (state) => { const s = toSaved(state); return { ...s, traffic: { ...s.traffic, vehicles: s.traffic.vehicles.map((v) => ({ ...v, input: { throttle: 0, steer: 0, brake: false } })) } }; };
 async function trip(name, state) {
@@ -115,13 +143,14 @@ function phoned(name, s) {
   ok(!p.out && p.on && p.battery === 100 && !!p.main && !p.call && !Object.keys(p.messages).length && !p.trips.length, `${name} téléphone neuf et rangé`, p.main?.number);
 }
 await part('anciennes sauvegardes', async () => {
-  for (const f of readdirSync(SAVES).filter((x) => x.endsWith('.json')).sort()) {
+  for (const f of readdirSync(SAVES).filter((x) => x.endsWith('.json') && !x.startsWith('v7-')).sort()) {
     const raw = readFileSync(`${SAVES}/${f}`, 'utf8'), old = JSON.parse(raw);
     openV4(old.version >= 5);
     mem.clear(); mem.set('clan.sauvegarde.auto', raw);
     const info = (await createSaveStore().list())[0], r = await createSaveStore().load('auto');
     if (!ok(r.status === 'ok', `${f} (v${old.version}) se charge`, r.error ?? '')) continue;
-    const s = r.file.state, l = diff(old.state, s).filter((d) => !d.includes(': undefined ->') && !/^\.report|\.input\./.test(d));
+    const s = r.file.state, l = lost(diff(old.state, s)).filter((d) => !d.includes(': undefined ->') && !/^\.report|\.input\./.test(d));
+    if (old.version <= 6) { ok(s.nav.memo.agrandie === s.time.now, `${f} la ville agrandie est annoncée`); await createSaveStore().save('auto', s); for (const n of [1, 2]) { const later = await createSaveStore().load('auto'); ok(later.status === 'ok' && later.file.state.nav.memo.agrandie === undefined, `${f} pas à la relecture ${n}`); } mem.clear(); mem.set('clan.sauvegarde.auto', raw); }
     ok(l.length === 0, `${f} rien de perdu`, l.slice(0, 5).join(' | '));
     const cash = old.state.resources.money; ok(info.money === cash && s.resources.money === cash && s.men.length === old.state.men.length, `${f} argent et hommes`, `${s.resources.money}, ${s.men.length}`);
     await trip(f, s);
@@ -305,18 +334,19 @@ await part('journal', async () => {
 await part('poids', async () => {
   openV4(); const [s, sim] = outing(60, 3), now = s.time.now; const { spawnEnemy } = await L('/src/core/world/index.ts'), npc = await L('/src/core/npc/index.ts'), ctx = createContext(s, 0), u = pu(s);
   // Pire cas : tout ce que les règles bornent est plein en même temps, en ville, avec 30 unités.
-  const all = npc.everyone(s), ids = Array.from({ length: 400 }, (_, i) => all[i] ?? `immeuble_a_${i % 40}/${Math.floor(i / 40)}:${i % 3}`), text = 'Un voisin a entendu du bruit, puis a vu quelqu\'un sortir par la porte de derrière en courant.', nid = () => s.nextId++;
+  const all = npc.everyone(s), ids = Array.from({ length: 900 }, (_, i) => all[i] ?? `immeuble_a_${i % 40}/${Math.floor(i / 40)}:${i % 3}`), text = 'Un voisin a entendu du bruit, puis a vu quelqu\'un sortir par la porte de derrière en courant.', nid = () => s.nextId++;
   for (const id of ids) s.people.list[id] = { memories: Array.from({ length: 8 }, (_, i) => ({ kind: 'violence', at: now + i * 13.37219, weight: 0.7318294 / (i + 1), aboutPlayer: true, personId: ids[i * 7], caseId: 1000 + i, hops: i % 4 })), opinion: -34.28172, fate: 'vivant', since: 1234.5678, until: null, generation: 2, mourningUntil: 0 };
   s.people.rumors = Array.from({ length: 40 }, () => ({ id: nid(), kind: 'meurtre', at: now, districtId: 'banlieue', streetId: 'rue_gare', aboutPlayer: true, personId: ids[3], caseId: 1001, truth: 0.7312, heard: 12, nextAt: now + 33.3331, effect: 'police' }));
-  s.crime.cases = Array.from({ length: 15 }, () => ({ id: nid(), kind: 'meurtre', status: 'enquete', at: now, pos: { ...u.pos }, streetId: 'rue_gare', buildingId: 'immeuble_a_1', victim: { name: 'Anselme Roquefeuille', personId: ids[1] }, bodyId: null, byPlayer: true, manIds: [-1, 1, 2], heatPaid: true, discovery: { stage: 'trouve', nextAt: null, byId: ids[2], gestures: ['eteindre', 'fermer', 'courrier', 'message'], door: 'forcee', enterChance: 0.3512, missing: false }, steps: Array.from({ length: 24 }, () => ({ at: now, what: 'indice', personId: ids[4], text, known: true })), clues: Array.from({ length: 12 }, () => ({ id: nid(), kind: 'temoin', at: now, strength: 30, until: now + 1800, collected: true, known: true, ref: ids[5], label: text, action: 'intimider' })), inspectorId: 1, progress: 73.123, nextAt: now, suspects: Array.from({ length: 4 }, () => ({ name: 'La Famille', gang: 'famille', isPlayer: false, weight: 33.33 })), known: true, warrant: null, aftermath: { sealedUntil: now, flowersUntil: now, funeralAt: now, emptiedAt: now, closedUntil: now }, memo: { a: text, b: 1234.5678 } }));
+  s.crime.cases = Array.from({ length: 15 }, () => ({ id: nid(), kind: 'meurtre', status: 'enquete', at: now, pos: { ...u.pos }, streetId: 'rue_gare', buildingId: 'planque', victim: { name: 'Anselme Roquefeuille', personId: ids[1] }, bodyId: null, byPlayer: true, manIds: [-1, 1, 2], heatPaid: true, discovery: { stage: 'trouve', nextAt: null, byId: ids[2], gestures: ['eteindre', 'fermer', 'courrier', 'message'], door: 'forcee', enterChance: 0.3512, missing: false }, steps: Array.from({ length: 24 }, () => ({ at: now, what: 'indice', personId: ids[4], text, known: true })), clues: Array.from({ length: 12 }, () => ({ id: nid(), kind: 'temoin', at: now, strength: 30, until: now + 1800, collected: true, known: true, ref: ids[5], label: text, action: 'intimider' })), inspectorId: 1, progress: 73.123, nextAt: now, suspects: Array.from({ length: 4 }, () => ({ name: 'La Famille', gang: 'famille', isPlayer: false, weight: 33.33 })), known: true, warrant: null, aftermath: { sealedUntil: now, flowersUntil: now, funeralAt: now, emptiedAt: now, closedUntil: now }, memo: { a: text, b: 1234.5678 } }));
   s.crime.archive = Array.from({ length: 40 }, () => ({ id: nid(), kind: 'meurtre', at: now, endedAt: now, streetId: 'rue_gare', victim: 'Anselme Roquefeuille', outcome: 'classe', byPlayer: true }));
-  s.crime.traces = Array.from({ length: 60 }, () => ({ id: nid(), kind: 'sang', pos: { ...u.pos }, heading: 1.234567, buildingId: 'immeuble_a_1', outside: true, at: now, strength: 0.123456, fixedAt: null, caseId: 1001 }));
+  s.crime.traces = Array.from({ length: 60 }, () => ({ id: nid(), kind: 'sang', pos: { ...u.pos }, heading: 1.234567, buildingId: 'planque', outside: true, at: now, strength: 0.123456, fixedAt: null, caseId: 1001 }));
   s.city.news = Array.from({ length: 20 }, () => ({ id: nid(), at: now, source: 'journal', kind: 'crime', title: 'Un corps découvert boulevard Lumière', body: text + text, caseId: 1, streetId: 'rue_gare' })); s.city.memo.presse = JSON.stringify(s.city.news);
   while (s.mission.units.length < 30) spawnEnemy(ctx, s.mission, 'soldat', 'garde', { x: u.pos.x + 6, z: u.pos.z + 3 }, null, u.pos, s.mission.streetId);
   fillPhone(s, text);
   mem.clear(); const store = createSaveStore(); await store.save('auto', s); const raw = mem.get('clan.sauvegarde.auto'), r = await store.load('auto'), d = r.status === 'ok' ? diff(kept(s), r.file.state) : ['illisible'];
   ok(raw.length < 3e6 && !d.length, 'pire cas sous 3 Mo, relu à l\'identique', `${(raw.length / 1e6).toFixed(2)} Mo, habitants ${(JSON.stringify(s.people).length / 1e6).toFixed(2)}, dossiers ${(JSON.stringify(s.crime).length / 1e6).toFixed(2)}, téléphone ${(JSON.stringify(s.phone).length / 1e6).toFixed(2)}, unités ${(JSON.stringify(s.mission).length / 1e6).toFixed(2)} ${d[0] ?? ''}`);
-  const times = []; for (let i = 0; i < 12; i++) { s.time.now += 0.05; const t = performance.now(); await store.save('auto', s); times.push(performance.now() - t); } times.sort((a, b) => a - b); ok(times[0] < 16, 'écrite en moins d\'une image', `${times[0].toFixed(1)} ms au mieux, ${times[6].toFixed(1)} en médiane (machine chargée : compter le mieux)`);
+  { const plan = getMap(), found = []; const look = (v, path) => { if (!v || typeof v !== 'object') return; for (const k in v) { if (/^(cells|ground|lanes|buildings|deck|walk|walkSpots|towers|entrances|roads|objects|terrain)$/.test(k) && v[k] && typeof v[k] === 'object') found.push(`${path}.${k}`); look(v[k], `${path}.${k}`); } }; look(JSON.parse(raw).state, ''); ok(!found.length, 'rien du plan de la ville dans le fichier', found.slice(0, 5).join(' ') || `carte ${plan.width} x ${plan.depth}`); }
+  const times = []; for (let i = 0; i < 12; i++) { s.time.now += 0.05; const t = performance.now(); await store.save('auto', s); times.push(performance.now() - t); } times.sort((a, b) => a - b); ok(times[0] < 33, 'pire cas, 900 habitants : écrit en moins de deux images', `${times[0].toFixed(1)} ms au mieux, ${times[6].toFixed(1)} en médiane (machine chargée : compter le mieux)`);
   // Navigateur plein : la partie passe avant sa copie, et rien n'est perdu si même cela ne tient pas.
   const free = globalThis.localStorage; let room = raw.length * 1.5; const used = () => [...mem.values()].reduce((a, v) => a + v.length, 0);
   globalThis.localStorage = new Proxy({ getItem: (k) => mem.get(k) ?? null, removeItem: (k) => { mem.delete(k); }, setItem: (k, v) => { if (used() - (mem.get(k)?.length ?? 0) + v.length > room) throw new DOMException('plein', 'QuotaExceededError'); mem.set(k, v); } }, { ownKeys: () => [...mem.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
@@ -336,4 +366,221 @@ await part('partie longue', async () => {
   const raw = JSON.stringify(toSaved(s)); ok(Math.max(top, raw.length) < 3e6, `${hours} heures simulées sous 3 Mo`, `${(raw.length / 1e6).toFixed(3)} Mo à la fin, ${(Math.max(top, raw.length) / 1e6).toFixed(3)} au plus, ${all.length} habitants, ${facts} faits, ${opened} crimes, en ${((performance.now() - t0) / 1000).toFixed(0)} s`);
   note(Object.entries(toSaved(s)).map(([k, v]) => [k, JSON.stringify(v)?.length ?? 0]).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([k, n]) => `${k} ${Math.round(n / 1024)} Ko`).join(', ')); await trip('partie longue', s); openV4(false);
 });
-console.log(bad ? `${bad} ECHECS` : 'TOUT PASSE'); await vite.close(); process.exit(0);
+// --- La ville a changé ------------------------------------------------------------------------------------------------
+const { nearestOpen } = await L('/src/core/world/settle.ts'), W = await L('/src/core/world/index.ts'), TC = await L('/src/core/traffic/common.ts'), DK = await L('/src/core/world/deck.ts'), Q = await L('/src/core/query.ts');
+const { fromCompact } = await L('/src/save/compact.ts');
+/** À pied depuis la planque, sur la carte nue. */
+const joined = (map, p) => { const n = nearestOpen(map, p); return Math.abs(n.x - p.x) < 0.51 && Math.abs(n.z - p.z) < 0.51 || Q.groundAt(map, p.x, p.z) === 'route' && Math.hypot(n.x - p.x, n.z - p.z) < 14; };
+/** Ce qui n'est pas à sa place : dans un mur, dans l'eau, coupé du reste, à un niveau qui n'existe pas, dans une autre voiture. */
+function flaws(s, map, after = false) {
+  const out = [], ctx = createContext(s, 0), say = (what, p, why) => out.push(`${what} en ${p.x.toFixed(1)},${p.z.toFixed(1)}${p.level ? ` niveau ${p.level}` : ''} : ${why}`), home = s.homes.active?.enteredBy ? map.homes.find((h) => h.id === s.homes.active.homeId) : null;
+  const within = (p, r) => p.x >= r.cx - 1 && p.z >= r.cz - 1 && p.x < r.cx + r.w + 1 && p.z < r.cz + r.d + 1;
+  const foot = (what, p) => {
+    if (p.level >= 10) { if (!s.homes.sheet || !isWalkable(s, map, Q.toCell(p))) say(what, p, 'étage qui n\'existe pas'); return; }
+    if (p.level) say(what, p, 'à pied sur un pont');
+    if (!isWalkable(s, map, Q.toCell(p))) say(what, p, Q.cellAt(map, p.x, p.z)); else if (!(home && within(p, home.interior)) && !joined(map, p)) say(what, p, 'hors d\'atteinte');
+  };
+  for (const u of s.mission?.units ?? []) if (u.life !== 'parti' && u.vehicleId === null) foot(`${u.faction} ${u.id}`, u.pos);
+  for (const b of s.npc.bodies) if (b.homeId === null && b.vehicleId === null) foot(`corps ${b.id}`, b.pos);
+  for (const c of s.mission?.containers ?? []) { const p = Q.cellCenter(c.cell); if (c.kind === 'corps') foot(`corps ${c.id}`, p); else if (![[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, z]) => { const n = { x: p.x + x, z: p.z + z }; return isWalkable(s, map, Q.toCell(n)) && joined(map, n); })) say(`${c.kind} ${c.id}`, p, 'personne ne peut l\'ouvrir'); }
+  const cars = s.traffic.vehicles;
+  for (const v of cars) {
+    const p = v.pos, level = DK.levelAt(map, p, p.level ?? 0); if ((p.level ?? 0) !== level) say(`${v.role} ${v.id}`, p, `le niveau est ${level}`);
+    const wall = (c, x, z) => TC.solid(c, x, z) && !(TC.isParked(v) && Q.cellAt(map, x, z) === 'libre' && TC.bodyDistance(v, { x: x + 0.5, z: z + 0.5 }) === 0);
+    const hit = TC.touch(ctx, { x: p.x, z: p.z, h: v.heading, level: p.level }, TC.driveShape(v.model), [], wall); if (hit.depth > 0.15) say(`${v.role} ${v.id}`, p, `dans un obstacle de ${hit.depth.toFixed(2)} m, ${Q.cellAt(map, p.x, p.z)}`);
+    if (!p.level && !joined(map, nearestOpen(map, p)) || !p.level && Math.hypot(nearestOpen(map, p).x - p.x, nearestOpen(map, p).z - p.z) > 16) say(`${v.role} ${v.id}`, p, 'hors d\'atteinte');
+    for (const o of cars) if (o.id > v.id && !DK.apart(o.pos, p) && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < 1.6) say(`${v.role} ${v.id}`, p, `dans la voiture ${o.id}`);
+    if (v.lane) { const lane = map.roads.lanes[v.lane.id]; if (!lane) say(`${v.role} ${v.id}`, p, 'voie disparue'); }
+    for (const id of v.seats) if (id !== null) { const u = s.mission.units.find((x) => x.id === id); if (after && u && Math.hypot(u.pos.x - p.x, u.pos.z - p.z) > 1) say(`${v.role} ${v.id}`, p, 'son conducteur est ailleurs'); }
+  }
+  return out;
+}
+/** Le joueur n'est pas coincé : à pied il marche, au volant il roule. */
+function moves(s, sim) {
+  const u = pu(s); if (!u || s.player.status.kind !== 'libre' || u.life !== 'actif') return 'pas libre';
+  let best = 0; const v = s.traffic.vehicles.find((x) => x.id === u.vehicleId), from = { ...(v ?? u).pos };
+  for (const [x, z] of v ? [[1, 0], [-1, 0], [-1, 1], [1, -1], [1, 1]] : [[1, 0], [0, 1], [-1, 0], [0, -1]]) { send(sim, v ? { type: 'drive', vehicleId: v.id, input: { throttle: x, steer: z, brake: false } } : { type: 'player_intent', intent: { move: { x, z }, aim: null, run: true, crouch: false, aiming: false, attack: false } }); for (let i = 0; i < 40; i++) { u.hp = u.stats.maxHp; run(sim, 1); best = Math.max(best, Math.hypot((v ?? u).pos.x - from.x, (v ?? u).pos.z - from.z)); } }
+  return best;
+}
+await part('quartier d\'essai disparu', async () => {
+  openV4(); openPhone(); const map = getMap(), names = readdirSync(SAVES).filter((x) => x.startsWith('v7-essai-')).sort();
+  ok(names.length >= 7 && !map.buildings.some((b) => b.id.startsWith('essai_')), 'la ville sans lui, et ses parties', names.length);
+  for (const f of names) {
+    const raw = readFileSync(`${SAVES}/${f}`, 'utf8'), old = fromCompact(JSON.parse(raw).state); mem.clear(); mem.set('clan.sauvegarde.auto', raw);
+    const store = createSaveStore(), r = await store.load('auto'); if (!ok(r.status === 'ok', `${f} se charge`, r.error)) continue; const s = r.file.state;
+    for (const k of ['resources', 'men', 'items', 'finance', 'garage', 'player', 'businesses', 'estate', 'contracts', 'stats', 'milestones', 'remote', 'legacy', 'justice']) { const d = lost(diff(old[k], s[k])).filter((x) => !x.includes(': undefined ->')); ok(!d.length, `${f} ${k} intact`, d.slice(0, 3).join(' | ')); }
+    const texts = (p) => JSON.stringify(Object.values(p.messages).map((l) => l.map((m) => [m.id, m.at, m.text, m.read]))); ok(texts(old.phone) === texts(s.phone) && JSON.stringify(old.phone.contacts) === JSON.stringify(s.phone.contacts), `${f} messages et relations intacts`, `${Object.values(s.phone.messages).flat().length} messages`);
+    ok(lost(diff(old.people.list, s.people.list)).length === 0 && s.npc.bodies.length === old.npc.bodies.length && s.crime.cases.length === old.crime.cases.length && s.crime.traces.length === old.crime.traces.length && s.nav.markers.length === old.nav.markers.length, `${f} habitants, dossiers, repères intacts`);
+    if (old.mission) ok(s.mission.units.length === old.mission.units.length && s.traffic.vehicles.length === old.traffic.vehicles.length && s.mission.containers.length === old.mission.containers.length && JSON.stringify(s.mission.loot) === JSON.stringify(old.mission.loot), `${f} gens, voitures, sacs et butin tous là`, `${s.mission.units.length}, ${s.traffic.vehicles.length}, ${s.mission.containers.length}`);
+    const left = JSON.stringify(s, (k, v) => (k === 'text' || k === 'title' || k === 'body' ? undefined : v)).match(/[^a-z]essai(_[a-z0-9_]+)?"/g); ok(!left, `${f} plus rien n'y est attaché`, left?.join(' '));
+    ok([...mem.entries()].some(([k, v]) => k.startsWith('clan.avant-ville.auto.') && v === raw), `${f} partie d'avant gardée telle quelle`);
+    ok(s.nav.memo.agrandie === s.time.now, `${f} « La ville s'est agrandie » : annoncée`);
+    const sim = createSim(s), from = old.mission && old.mission.units.find((u) => u.manId === -1), now = pu(s), bad1 = flaws(s, map);
+    ok(!bad1.length, `${f} chacun à sa place`, bad1.slice(0, 4).join(' | ') || (now ? `${from.pos.x.toFixed(0)},${from.pos.z.toFixed(0)}${from.pos.level ? ` niveau ${from.pos.level}` : ''} -> ${now.pos.x.toFixed(1)},${now.pos.z.toFixed(1)}` : ''));
+    if (f.includes('etage')) ok(!s.homes.sheet && !now.pos.level && Q.cellAt(map, now.pos.x, now.pos.z) === 'libre' && Math.hypot(now.pos.x - from.pos.x, now.pos.z - from.pos.z) < 40, 'à l\'étage : dehors, au sol, tout près', `${Math.hypot(now.pos.x - from.pos.x, now.pos.z - from.pos.z).toFixed(1)} m`);
+    await store.save('auto', s); const again = await createSaveStore().load('auto'); ok(again.status === 'ok' && !diff(kept(s), again.file.state).length, `${f} une fois convertie, plus rien ne change`); ok(again.file?.state.nav.memo.agrandie === undefined, `${f} annonce faite : elle ne revient pas`);
+    if (now) { const far = moves(s, sim); ok(typeof far === 'string' || far > 2, `${f} il n'est pas coincé`, typeof far === 'string' ? far : `${far.toFixed(1)} m`); }
+    for (let i = 0; i < 30; i++) { if (pu(s)) pu(s).hp = 100; run(sim, 20); } const bad2 = flaws(s, map, true).filter((x) => !/^secours|^ambiant|^police/.test(x)); ok(!bad2.length, `${f} encore juste après 30 s`, bad2.slice(0, 3).join(' | '));
+  }
+});
+/** Un exemple de chaque endroit impossible, près d'un point, quel que soit le tracé. */
+function badSpots(map, near) {
+  const spots = {}, take = (name, p) => { if (!spots[name] || Math.hypot(p.x - near.x, p.z - near.z) < Math.hypot(spots[name].x - near.x, spots[name].z - near.z)) spots[name] = p; };
+  for (const b of map.buildings) if (!b.enterable) take(b.angle ? 'bâtiment de biais' : 'bâtiment', { x: b.rect.cx + b.rect.w / 2, z: b.rect.cz + b.rect.d / 2 });
+  for (const o of map.objects) if (Q.cellAt(map, o.rect.cx + 0.5, o.rect.cz + 0.5) !== 'libre') take(/^(voiture|taxi|camion|bus)/.test(o.asset) ? 'voiture garée' : 'objet', { x: o.rect.cx + o.rect.w / 2, z: o.rect.cz + o.rect.d / 2 });
+  for (let z = map.z0 + 2; z < map.z0 + map.depth - 2; z += 3) for (let x = map.x0 + 2; x < map.x0 + map.width - 2; x += 3) { const p = { x: x + 0.5, z: z + 0.5 }, c = Q.cellAt(map, x, z); if (c === 'eau') { take('eau', p); if (Q.cellAt(map, x, Math.min(map.z0 + map.depth - 2, z + 30)) === 'eau' && Q.cellAt(map, x, z - 30) === 'eau') take('au large', p); } else if (c === 'libre' && !joined(map, p)) take('enclos', p); }
+  for (const [i, h] of map.deck) if (h > 0.6 && h < 3.5) { const x = i % map.width + map.x0 + 0.5, z = Math.floor(i / map.width) + map.z0 + 0.5; take('rampe', { x, z }); }
+  take('hors de la carte', { x: map.x0 - 20, z: map.z0 - 20 });
+  return spots;
+}
+await part('places devenues impossibles', async () => {
+  openV4(); openPhone(); const map = getMap(), [ax, az] = (process.argv.find((x) => x.startsWith('--autour='))?.slice(9) ?? '60,40').split(',').map(Number), spots = badSpots(map, { x: ax, z: az }); note(Object.entries(spots).map(([k, p]) => `${k} ${p.x.toFixed(0)},${p.z.toFixed(0)}`).join(' ; '));
+  /** La partie telle qu'une ancienne ville l'aurait écrite : tout ce monde au même mauvais endroit. */
+  const reload = async (name, s) => { mem.clear(); mem.set('clan.sauvegarde.auto', JSON.stringify({ version: SAVE_VERSION, savedAt: Date.now(), state: toSaved(s) })); const r = await createSaveStore().load('auto'); return ok(r.status === 'ok', name, r.error) ? r.file.state : null; };
+  for (const [name, p] of Object.entries(spots)) for (const how of ['à pied', 'au volant', 'en poursuite']) {
+    const [s, sim] = outing(80, 2), team = s.mission.units.filter((u) => u.faction === 'equipe'), ctx = createContext(s, 0), at = (i) => ({ x: p.x + (i % 3) * 0.3, z: p.z + i * 0.2 });
+    if (how === 'en poursuite') { s.police.heat = 80; s.police.level = 3; for (let i = 0; i < 40 && !s.traffic.vehicles.some((v) => v.role === 'police'); i++) { pu(s).hp = 100; run(sim, 20); if (s.player.status.kind !== 'libre') break; } if (s.player.status.kind !== 'libre' || !pu(s)) { note(`${name} : pris avant`); continue; } for (const v of s.traffic.vehicles) if (v.role === 'police') { v.pos = { ...p }; v.lane = { id: 1e6, at: 2 }; v.route = [1e6 + 1]; } for (const u of s.mission.units) if (u.faction === 'police' && u.vehicleId === null) u.pos = at(4); }
+    if (how === 'au volant') { const spot = { ...pu(s).pos }; let v = null; for (let r = 4; r < 40 && !v; r += 2) for (let a = 0; a < 6.3 && !v; a += 0.4) v = TR.spawnVehicle(ctx, { model: 'voiture_a', pos: { x: spot.x + Math.cos(a) * r, z: spot.z + Math.sin(a) * r }, heading: 0, role: 'equipe', mode: 'conduit', crew: team }); if (!v) { ok(false, 'voiture introuvable'); continue; } v.pos = { ...p }; for (const u of team) u.pos = { ...p }; }
+    else team.forEach((u, i) => { if (u.vehicleId === null) u.pos = at(i); });
+    s.npc.bodies.push({ id: s.nextId++, unitId: null, name: 'X', model: 'passant_1', pos: at(1), homeId: null, vehicleId: null, byPlayer: true, diedAt: s.time.now });
+    s.mission.containers.push({ id: s.nextId++, kind: 'caisse', cell: { cx: Math.floor(p.x), cz: Math.floor(p.z) }, unitId: null, opened: false, openTime: 2, progress: 0 });
+    const b = await reload(`${name}, ${how}`, s); if (!b) continue; const sb = createSim(b), wrong = flaws(b, map), now = pu(b).pos, best = nearestOpen(map, p), d = Math.hypot(now.x - p.x, now.z - p.z), least = Math.hypot(best.x - p.x, best.z - p.z);
+    ok(!wrong.length, `${name}, ${how} : tous bien placés`, wrong.slice(0, 4).join(' | ')); ok(d < least + (how === 'au volant' ? 45 : 14), `${name}, ${how} : au plus près`, `${d.toFixed(1)} m, au mieux ${least.toFixed(1)}`);
+    const far = moves(b, sb); ok(typeof far === 'string' || far > 2, `${name}, ${how} : pas coincé`, typeof far === 'string' ? far : `${far.toFixed(1)} m`);
+  }
+  // Une partie bien placée ne change pas d'un bit, et se recale pareil à chaque fois.
+  { const { settlePlaces } = await L('/src/core/world/settle.ts'); for (const seed of [82, 83, 84]) { const [s, sim] = outing(seed, 2); for (let i = 0; i < 20; i++) { pu(s).hp = 100; run(sim, 20); } const c = structuredClone(s), before = JSON.stringify(c); const n = settlePlaces(createContext(c, 0)); ok(n === 0 && JSON.stringify(c) === before, `partie bien placée, graine ${seed} : rien ne bouge`, diff(JSON.parse(before), c).slice(0, 4).join(' | ')); } }
+  // Un étage, un pont, qui n'existent pas là.
+  for (const level of [1, 2, 13]) { const [s] = outing(81, 1), p = { ...pu(s).pos }; for (const u of s.mission.units) if (u.faction === 'equipe') u.pos.level = level; if (level === 13) s.homes.sheet = { towerId: 'tour_disparue', floor: 3, revision: 1 };
+    const b = await reload(`niveau ${level} disparu`, s); if (!b) continue; const sb = createSim(b), wrong = flaws(b, map); ok(!wrong.length && Math.hypot(pu(b).pos.x - p.x, pu(b).pos.z - p.z) < 14, `niveau ${level} disparu : au sol, sur place`, wrong.slice(0, 3).join(' | ')); ok(moves(b, sb) > 2, `niveau ${level} disparu : pas coincé`); }
+});
+// --- Façades reculées -------------------------------------------------------------------------------------------------
+await part('façades reculées', async () => {
+  openV4(); openPhone(); const map0 = getMap();
+  // La vraie ville et sa vraie table, dans un deuxième moteur ; le premier, plus haut, a gardé les places d'avant.
+  const other = await createServer({ cacheDir: `${tmpdir()}/clan-save-recul2`, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } }), L2 = (p) => other.ssrLoadModule(p);
+  const table = (await L2('/src/save/shifts.ts')).SHIFTS; ok(Object.keys(table).length > 0 && table.a_maison_2 && table.d_maison_1, 'la table de la ville', `${Object.keys(table).length} bâtiments`);
+  const S2 = await L2('/src/core/sim.ts'), Q2 = await L2('/src/core/query.ts'), W2 = await L2('/src/core/world/index.ts'), I2 = await L2('/src/save/index.ts'), map = W2.getMap(); Q2.openV4(); Q2.openPhone();
+  const close = (a, b, d) => a && b && Math.abs(a.x + d[0] - b.x) < 1e-6 && Math.abs(a.z + d[1] - b.z) < 1e-6;
+  for (const f of ['v4-reelle-dedans.json', 'v7-essai-cambriolage.json', 'fabriquée']) {
+    let raw; if (f === 'fabriquée') {
+      // Un peu de tout, dedans, et des témoins dehors qui ne doivent pas suivre.
+      const s = createNewGame(90); s.phase = 'planque'; const h = map0.homes.find((x) => x.id === 'a_maison_2'), p = { x: h.interior.cx + 1.5, z: h.interior.cz + 1.5 }; createSim(s);
+      s.npc.bodies.push({ id: s.nextId++, unitId: null, name: 'X', model: 'passant_1', pos: { ...p }, homeId: h.id, vehicleId: null, byPlayer: true, diedAt: 0 });
+      s.crime.traces.push({ id: s.nextId++, kind: 'sang', pos: { ...p }, buildingId: h.id, at: 0, byPlayer: true, manIds: [], personId: null, memo: {} }); s.nav.markers.push({ id: s.nextId++, pos: { ...p }, icon: 'croix', note: 'dedans' }, { id: s.nextId++, pos: { ...h.doorOutside }, icon: 'croix', note: 'dehors' });
+      s.homes.added = { [h.id]: [{ id: s.nextId++, asset: 'lit', rect: { cx: h.interior.cx, cz: h.interior.cz, w: 1, d: 2 }, rot: 0, cover: 'basse' }] };
+      const old = JSON.parse(readFileSync(`${SAVES}/v5-contrat.json`, 'utf8')).state.contracts.list[0]; const c = structuredClone(old); c.target.routine[0].buildingId = h.id; c.target.routine[0].pos = { ...h.doorOutside }; s.contracts.list.push(c);
+      raw = JSON.stringify({ version: SAVE_VERSION, savedAt: 1, state: toSaved(s) });
+    } else raw = readFileSync(`${SAVES}/${f}`, 'utf8');
+    mem.clear(); mem.set('clan.sauvegarde.auto', raw); const before = fromCompact(JSON.parse(raw).state), store = I2.createSaveStore(), r = await store.load('auto'); if (!ok(r.status === 'ok', `${f} se charge`, r.error)) continue; const s = r.file.state;
+    ok([...mem.values()].filter((v) => v === raw).length >= 2, `${f} : copie d'avant gardée`);
+    if (f === 'fabriquée') { const d = table.a_maison_2; ok(close(before.npc.bodies[0].pos, s.npc.bodies[0].pos, d) && close(before.crime.traces[0].pos, s.crime.traces[0].pos, d) && close(before.nav.markers[0].pos, s.nav.markers[0].pos, d) && close(before.contracts.list[0].target.routine[0].pos, s.contracts.list[0].target.routine[0].pos, d), 'corps, trace, repère, routine : avancés avec la maison'); ok(s.homes.added.a_maison_2[0].rect.cz === before.homes.added.a_maison_2[0].rect.cz + d[1] && s.homes.added.a_maison_2[0].rect.cx === before.homes.added.a_maison_2[0].rect.cx + d[0], 'meuble posé par le joueur : avancé'); ok(close(before.nav.markers[1].pos, s.nav.markers[1].pos, [0, 0]), 'ce qui est dans la rue ne bouge pas'); }
+    else { const id = before.homes.active.homeId, d = table[id], h0 = map0.homes.find((h) => h.id === id), into = (p, g) => p.x >= g.interior.cx && p.z >= g.interior.cz && p.x < g.interior.cx + g.interior.w && p.z < g.interior.cz + g.interior.d; let n = 0, wrong = [];
+      for (const u of before.mission.units) { const now = s.mission.units.find((x) => x.id === u.id); if (!into(u.pos, h0)) continue; n++; if (!close(u.pos, now.pos, d)) wrong.push(u.id); } ok(n > 0 && !wrong.length, `${f} : les ${n} personnes dans la maison ont avancé avec elle`, wrong.join());
+      const outside = before.mission.units.filter((u) => !map0.buildings.some((b) => Q.onPlacement(b, u.pos, 2.5))); ok(outside.every((u) => close(u.pos, s.mission.units.find((x) => x.id === u.id).pos, [0, 0])), `${f} : les ${outside.length} du dehors n'ont pas bougé`);
+      const boxes = before.mission.containers.filter((c) => c.cell.cx >= h0.interior.cx && c.cell.cz >= h0.interior.cz && c.cell.cx < h0.interior.cx + h0.interior.w && c.cell.cz < h0.interior.cz + h0.interior.d); ok(boxes.every((c) => { const k = s.mission.containers.find((x) => x.id === c.id); return k.cell.cx === c.cell.cx + d[0] && k.cell.cz === c.cell.cz + d[1]; }), `${f} : ses ${boxes.length} contenants aussi`); }
+    const sim = S2.createSim(s), spot = JSON.stringify([s.mission?.units.map((u) => u.pos), s.npc.bodies, s.crime.traces, s.contracts.list.map((c) => c.target.routine)]); if (pu(s)) { const p = pu(s).pos; ok(W2.isWalkable(s, map, Q2.toCell(p)), `${f} : le joueur est debout sur une place libre`, `${p.x.toFixed(1)},${p.z.toFixed(1)}`); }
+    // Écrite, relue, réécrite : plus rien ne se décale.
+    for (let i = 0; i < 2; i++) { await store.save('auto', s); const again = await I2.createSaveStore().load('auto'); ok(again.status === 'ok' && again.migratedFrom === null && JSON.stringify([again.file.state.mission?.units.map((u) => u.pos), again.file.state.npc.bodies, again.file.state.crime.traces, again.file.state.contracts.list.map((c) => c.target.routine)]) === spot, `${f} : relecture ${i + 1}, rien ne se décale une deuxième fois`); }
+    if (pu(s)) { const at = { ...pu(s).pos }; let best = 0; for (const [x, z] of [[1, 0], [0, 1], [-1, 0], [0, -1]]) { sim.dispatch({ type: 'player_intent', intent: { move: { x, z }, aim: null, run: true, crouch: false, aiming: false, attack: false } }); for (let i = 0; i < 40; i++) { pu(s).hp = 100; sim.update(TICK_DT + 1e-9); best = Math.max(best, Math.hypot(pu(s).pos.x - at.x, pu(s).pos.z - at.z)); } } ok(best > 1 || s.player.status.kind !== 'libre', `${f} : il n'est pas coincé`, `${best.toFixed(1)} m`); }
+    // Coupé avant d'avoir écrit la partie convertie : l'ancienne se décale encore, une seule fois.
+    mem.set('clan.sauvegarde.auto', raw); const redo = await I2.createSaveStore().load('auto'); const first = redo.file.state.npc.bodies[0]?.pos ?? redo.file.state.mission?.units.find((u) => u.manId === -1)?.pos, same = before.npc.bodies[0]?.pos ?? before.mission?.units.find((u) => u.manId === -1)?.pos, d = table[before.homes.active?.homeId ?? 'a_maison_2']; ok(close(same, first, d), `${f} : l'ancienne relue après une coupure se décale une fois`);
+  }
+  // Au tribunal, dans une tour qui a reculé : toute la scène suit.
+  { const raw = readFileSync(`${SAVES}/v5-proces.json`, 'utf8'); mem.clear(); mem.set('clan.sauvegarde.auto', raw); const s = (await I2.createSaveStore().load('auto')).file.state, c = map.civics.find((x) => x.id === s.mission.sortie.civic), p = pu(s).pos, r = c.interior; S2.createSim(s); ok(p.x >= r.cx && p.z >= r.cz && p.x < r.cx + r.w && p.z < r.cz + r.d && s.mission.units.every((u) => W2.isWalkable(s, map, Q2.toCell(u.pos))) && [s.mission.area.cx - c.rect.cx, s.mission.area.cz - c.rect.cz].every((v) => v === 0), 'procès en cours : le tribunal et tous ceux qui y sont ont suivi', `${p.x},${p.z} ${JSON.stringify([s.mission.area, c.rect])}`); }
+  // La table change un jour : une maison recule plus, une autre revient, une troisième bouge pour la première fois. Partie déjà décalée par celle d'aujourd'hui.
+  { const third = await createServer({ cacheDir: `${tmpdir()}/clan-save-recul3`, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } }), L3 = (p) => third.ssrLoadModule(p), next = { ...table, a_maison_2: [table.a_maison_2[0], table.a_maison_2[1] - 1], facade_9: [0, -1] }; delete next.d_maison_1; (await L3('/src/data/ville/reculs.json')).default.list = next;
+    const s = S2.createNewGame(92); S2.createSim(s); const ids = ['a_maison_2', 'd_maison_1', 'facade_9', 'a_maison_1', 'planque'], mid = (id) => { const r = map.buildings.find((b) => b.id === id).rect; return { x: r.cx + r.w / 2, z: r.cz + r.d / 2 }; }; ids.forEach((id) => s.nav.markers.push({ id: s.nextId++, pos: mid(id), icon: 'croix', note: id })); mem.clear(); const today = I2.createSaveStore(); await today.save('auto', s);
+    const I3 = await L3('/src/save/index.ts'), map3 = (await L3('/src/core/world/index.ts')).getMap(), gap = (id) => [0, 1].map((k) => (next[id]?.[k] ?? 0) - (table[id]?.[k] ?? 0)); for (const n of [1, 2]) { const r = await I3.createSaveStore().load('auto'), got = r.file.state; ok(ids.every((id, i) => close(mid(id), got.nav.markers[i].pos, gap(id)) && Math.abs(got.nav.markers[i].pos.x - map3.buildings.find((b) => b.id === id).rect.cx - map3.buildings.find((b) => b.id === id).rect.w / 2) < 1e-6), `table changée, lecture ${n} : chacun reçoit seulement la différence`, ids.map((id) => `${id} ${gap(id)}`).join(' ; ')); await I3.createSaveStore().load('auto'); const st = I3.createSaveStore(); await st.load('auto'); await st.save('auto', got); }
+    await third.close(); }
+  // Une maison bouge encore plus tard : seule la différence s'ajoute.
+  for (const b of map.buildings) { const b0 = map0.buildings.find((x) => x.id === b.id), d = table[b.id] ?? [0, 0]; if (b0 && (b.rect.cx - b0.rect.cx !== d[0] || b.rect.cz - b0.rect.cz !== d[1])) ok(false, `${b.id} : la table dit autre chose que la carte`); }
+  { const s = createNewGame(91); createSim(s); const h = map.homes.find((x) => x.id === 'a_maison_2'), d = table.a_maison_2; const p = { x: h.interior.cx + 1.5 - d[0] / 3, z: h.interior.cz + 1.5 - d[1] / 3 }; s.nav.markers.push({ id: s.nextId++, pos: { ...p }, icon: 'croix', note: '' }); mem.clear(); mem.set('clan.sauvegarde.auto', JSON.stringify({ version: SAVE_VERSION, savedAt: 1, shifts: { ...table, a_maison_2: d.map((v) => v * 2 / 3) }, state: toSaved(s) })); const r = await I2.createSaveStore().load('auto'); ok(close(p, r.file.state.nav.markers[0].pos, d.map((v) => v / 3)), 'deuxième recul plus tard : seule la différence s\'ajoute'); }
+  await other.close();
+});
+// --- Coupures ---------------------------------------------------------------------------------------------------------
+/** Un navigateur : `localStorage` et IndexedDB, qu'on coupe net avant leur énième écriture. */
+function browser({ idb = true, room = Infinity, slow = false } = {}) {
+  const here = new Map(), there = new Map(), b = { here, there, idb, room, vaultRoom: Infinity, left: Infinity, dead: false, writes: 0 };
+  const spend = () => { if (b.dead) return false; if (b.left-- <= 0) { b.dead = true; return false; } b.writes++; return true; };
+  b.open = async (name = 'auto') => {
+    b.dead = false; b.left = Infinity;
+    for (const f of ['local', 'vault', 'index']) for (const m of vite.moduleGraph.getModulesByFile(fileURLToPath(new URL(`../src/save/${f}.ts`, import.meta.url))) ?? []) vite.moduleGraph.invalidateModule(m);
+    const used = () => [...here.values()].reduce((a, v) => a + v.length, 0);
+    globalThis.localStorage = new Proxy({ getItem: (k) => here.get(k) ?? null, setItem: (k, v) => { if (b.dead) throw new Error('coupé'); if (used() - (here.get(k)?.length ?? 0) + v.length > b.room) throw new DOMException('plein', 'QuotaExceededError'); if (!spend()) throw new Error('coupé'); here.set(k, String(v)); }, removeItem: (k) => { if (!here.has(k)) return; if (!spend()) throw new Error('coupé'); here.delete(k); } }, { ownKeys: () => [...here.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
+    const later = (f) => setTimeout(() => { if (!b.dead) f(); }, 0);
+    const table = (tx) => { const ask = (f, write) => { const q = { result: undefined }; later(() => { if (write && !spend()) return; try { q.result = f(); } catch (e) { tx.error = e; tx.onabort?.(); return; } tx.oncomplete?.(); }); return q; };
+      return { get: (k) => ask(() => there.get(k)), getAllKeys: () => ask(() => [...there.keys()]), put: (v, k) => ask(() => { if (v.length > b.vaultRoom) throw new DOMException('plein', 'QuotaExceededError'); there.set(k, v); }, true), delete: (k) => ask(() => { there.delete(k); }, true) }; };
+    globalThis.indexedDB = b.idb === 'muet' ? { open: () => ({}) } : { open: () => { const q = {}; if (!b.idb) { later(() => q.onerror?.()); return q; } later(() => { q.result = { createObjectStore() {}, close() {}, transaction: () => { const tx = {}; tx.objectStore = () => table(tx); return tx; } }; q.onsuccess?.(); }); return q; } };
+    const { createSaveStore } = await L('/src/save/index.ts'); return createSaveStore();
+  };
+  b.all = () => [...here.values(), ...there.values()];
+  return b;
+}
+const KEY = 'clan.sauvegarde.auto', soon = (p, b) => Promise.race([p.then((v) => v ?? true, () => null), (async () => { for (let i = 0; i < 1000 && !b.dead; i++) await new Promise((r) => setTimeout(r, 5)); await new Promise((r) => setTimeout(r, 20)); return null; })()]);
+await part('coupures à chaque écriture', async () => {
+  openV4(); openPhone(); const old = readFileSync(`${SAVES}/v6-reelle-avant-grande-carte.json`, 'utf8'), essai = readFileSync(`${SAVES}/v7-essai-etage.json`, 'utf8'), money = (raw) => JSON.parse(raw).state.resources.money;
+  for (const [what, raw] of [['version 6', old], ['quartier d\'essai', essai]]) for (const idb of [true, false]) {
+    let cuts = 0, wrong = [];
+    for (let k = 0; k < 40; k++) {
+      const b = browser({ idb }); b.here.set(KEY, raw); let store = await b.open(); b.left = k;
+      const r = await soon(store.load('auto'), b); let last = 0;
+      if (r?.status === 'ok') for (let i = 1; i <= 3 && !b.dead; i++) { r.file.state.resources.money = money(raw) + i; if (await soon(store.save('auto', r.file.state), b)) last = i; }
+      const cut = b.dead; store = await b.open(); const back = await store.load('auto');
+      if (back.status !== 'ok') wrong.push(`${k} : ${back.status}`); else if (back.file.state.resources.money < money(raw) + Math.max(0, last)) wrong.push(`${k} : ${back.file.state.resources.money} au lieu de ${money(raw) + last}`);
+      if (!b.all().includes(raw)) wrong.push(`${k} : partie d'avant perdue`);
+      if (!cut) break; cuts++;
+    }
+    ok(!wrong.length && cuts > 3, `${what}, ${idb ? 'avec' : 'sans'} IndexedDB : coupée avant chacune de ses ${cuts} écritures, toujours lisible, ancienne partie intacte`, wrong.slice(0, 4).join(' | '));
+  }
+  { const b = browser(); b.here.set(KEY, old); const r = await (await b.open()).load('auto'); ok(b.here.get(KEY) === old && r.status === 'ok', 'lire ne remplace rien : fermer sans jouer laisse tout comme avant');
+    const kept1 = [...b.there.keys()].find((k) => k.startsWith('clan.avant-v7.')); let st = await b.open(); const s = (await st.load('auto')).file.state; await st.save('auto', s);
+    // Une deuxième conversion, même date, autre contenu : la première copie ne bouge pas.
+    const other = JSON.parse(old); other.state.resources.money = 5; b.here.set(KEY, JSON.stringify(other)); st = await b.open(); await st.load('auto'); ok(b.there.get(kept1) === old && [...b.there.values()].includes(JSON.stringify(other)), 'deux conversions de même date : deux copies', [...b.there.keys()].join()); }
+});
+await part('coupures : navigateur tué, son stockage revient en arrière', async () => {
+  openV4(); openPhone(); const old = readFileSync(`${SAVES}/v6-reelle-avant-grande-carte.json`, 'utf8'), pause = () => new Promise((r) => setTimeout(r, 4));
+  const b = browser(); b.here.set(KEY, old); let st = await b.open(); const s = (await st.load('auto')).file.state; for (let i = 1; i <= 4; i++) { s.resources.money = 1000 + i; await pause(); await st.save('auto', s); }
+  b.here.clear(); b.here.set(KEY, old); st = await b.open(); let r = await st.load('auto'); ok(r.status === 'ok' && r.file.state.resources.money === 1003 && r.migratedFrom === null, 'une seule sauvegarde de retard, pas toute la partie', r.file?.state.resources.money);
+  r.file.state.resources.money = 2000; await pause(); await st.save('auto', r.file.state); r = await (await b.open()).load('auto'); ok(r.file?.state.resources.money === 2000 && b.all().includes(old), 'et elle continue, ancienne partie intacte');
+});
+await part('navigateur plein ou fermé', async () => {
+  openV4(); openPhone(); const old = readFileSync(`${SAVES}/v6-reelle-avant-grande-carte.json`, 'utf8');
+  { const b = browser({ idb: false }); b.here.set(KEY, old); b.room = old.length * 1.3; const st = await b.open(), r = await st.load('auto'); ok(r.status === 'ok' && /copi/.test(r.notice ?? ''), 'plein, sans IndexedDB : la partie s\'ouvre, le joueur est prévenu', r.notice);
+    r.file.state.resources.money = 123; const e = await st.save('auto', r.file.state).then(() => null, (x) => x); ok(e?.code === 'copie' && b.here.get(KEY) === old, 'rien ne remplace l\'ancienne tant qu\'elle n\'est pas copiée', e?.message);
+    b.room = Infinity; await st.save('auto', r.file.state); ok(JSON.parse(b.here.get(KEY)).state.resources.money === 123 && b.all().includes(old), 'place retrouvée : tout s\'écrit'); }
+  { const b = browser({ idb: false }); b.here.set(KEY, old); b.here.set('clan.precedente.auto', old.replace(/"savedAt":\d+/, '"savedAt":5')); b.room = old.length * 2.4; const st = await b.open(), r = await st.load('auto'); ok(!r.notice && b.all().includes(old) && b.here.size >= 2, 'peu de place : la copie d\'usage, plus vieille, laisse la sienne'); }
+  { const b = browser({ idb: false }), st = await b.open(); ok(/navigation privée/.test(await st.warning() ?? ''), 'IndexedDB refusé : phrase au démarrage', await st.warning()); const s = createNewGame(5); await st.save('auto', s); ok((await (await b.open()).load('auto')).status === 'ok', 'et la partie se relit'); }
+  { const b = browser(); ok(await (await b.open()).warning() === null, 'navigateur ordinaire : rien à dire'); }
+  { const b = browser({ idb: 'muet' }), st = await b.open(), t = performance.now(); b.here.set(KEY, old); const r = await st.load('auto'); ok(r.status === 'ok', 'IndexedDB qui ne répond jamais : la partie s\'ouvre', `${Math.round(performance.now() - t)} ms`); }
+  // Trop grosse pour ici : elle va au coffre. Un jour où il ne s'ouvre pas, on le dit, et rien ne l'écrase ensuite.
+  { const b = browser(); let st = await b.open(); const s = createNewGame(6); await st.save('auto', s); b.room = [...b.here.values()].join('').length + 100; s.resources.money = 4242; s.report = { gros: 'x'.repeat(500) }; await st.save('auto', s); st = await b.open(); let r = await st.load('auto'); ok(r.file?.state.resources.money === 4242, 'plein ici : la partie est au coffre, et se relit');
+    b.idb = false; b.room = Infinity; st = await b.open(); r = await st.load('auto'); ok(r.status === 'ok' && /plus récente/.test(r.notice ?? ''), 'coffre fermé : le joueur sait qu\'une plus récente existe', r.notice); r.file.state.resources.money = 1; await new Promise((f) => setTimeout(f, 5)); await st.save('auto', r.file.state);
+    b.idb = true; st = await b.open(); r = await st.load('auto'); await st.save('auto', r.file.state); const found = (await st.backups('auto')).filter((x) => x.why === 'coffre'); ok(found.length === 1 && found[0].money === 4242, 'coffre rouvert : l\'autre partie est gardée à part', found.map((x) => x.money).join()); }
+  { const b = browser(); b.here.set(KEY, old); b.vaultRoom = 10; const st = await b.open(), r = await st.load('auto'), e = await st.save('auto', r.file.state).then(() => null, (x) => x); ok(r.notice && e?.code === 'copie' && b.here.get(KEY) === old, 'coffre plein : ancienne partie intacte, joueur prévenu', e?.message); }
+  // Copies écrites un jour sans coffre, alors qu'il en contient déjà d'autres sous le même nom.
+  { const b = browser(); b.there.set('clan.illisible.auto.1', 'aaa'); b.here.set('clan.illisible.auto.1', 'bbb'); b.here.set(KEY, old); await (await b.open()).load('auto'); ok(b.all().includes('aaa') && b.all().includes('bbb'), 'deux contenus illisibles du même nom : les deux restent'); }
+  { globalThis.localStorage = new Proxy({}, { get: () => { throw new DOMException('non', 'SecurityError'); }, ownKeys: () => { throw new DOMException('non', 'SecurityError'); } }); for (const f of ['local', 'vault', 'index']) for (const m of vite.moduleGraph.getModulesByFile(fileURLToPath(new URL(`../src/save/${f}.ts`, import.meta.url)))) vite.moduleGraph.invalidateModule(m); delete globalThis.indexedDB; const st = (await L('/src/save/index.ts')).createSaveStore(), e = await st.save('auto', createNewGame(1)).then(() => null, (x) => x); ok((await st.load('auto')).status === 'vide' && e?.code === 'interdit', 'tout stockage interdit : le jeu démarre et le dit', e?.message); }
+});
+await part('retour en arrière', async () => {
+  openV4(); openPhone(); const old = readFileSync(`${SAVES}/v6-reelle-avant-grande-carte.json`, 'utf8'), cash = JSON.parse(old).state.resources.money;
+  for (const idb of [true, false]) {
+    const b = browser({ idb }); b.here.set(KEY, old); let st = await b.open(), s = (await st.load('auto')).file.state; s.resources.money = 99; await st.save('auto', s); await st.save('auto', s);
+    st = await b.open(); await st.load('auto'); const [copy] = await st.backups('auto'); ok(copy?.why === 'v7' && copy.version === 6 && copy.money === cash && await st.backup(copy.id) === old, `${idb ? 'avec' : 'sans'} IndexedDB : la copie est proposée`, JSON.stringify(copy));
+    await st.restore('auto', copy.id); const late = await st.save('auto', s).then(() => null, (e) => e); ok(late?.code === 'conflit', 'une partie encore ouverte ne l\'écrase pas');
+    st = await b.open(); let r = await st.load('auto'); ok(r.status === 'ok' && r.migratedFrom === 6 && r.file.state.resources.money === cash && Date.now() - r.file.savedAt < 60000, 'revenu en arrière, sans gain d\'absence', r.file?.state.resources.money); await st.save('auto', r.file.state);
+    const list = await st.backups('auto'), left = list.find((x) => x.why === 'retour'); ok(left?.money === 99 && b.all().includes(old), 'la partie quittée est gardée, la copie aussi', list.map((x) => `${x.why} ${x.money}`).join()); await st.restore('auto', left.id); r = await (await b.open()).load('auto'); ok(r.file?.state.resources.money === 99, 'et on revient du retour');
+    await st.remove('auto'); ok((await st.load('auto')).status === 'vide' && b.all().includes(old), '« Nouvelle partie » ne touche pas aux copies'); await st.restore('auto', copy.id); const g = await st.load('auto'); g.file.state.resources.money = 77; await st.save('auto', g.file.state); ok((await (await b.open()).load('auto')).file?.state.resources.money === 77, 'copie reprise après une nouvelle partie : elle s\'enregistre');
+    // Dernière sauvegarde abîmée : la partie lisible, dans sa copie d'usage, se garde avant de revenir en arrière.
+    for (const torn of ['{"version":7,"savedAt":9', null]) { const c = browser({ idb }); c.here.set(KEY, old); let q = await c.open(); const t = (await q.load('auto')).file.state; t.resources.money = 555; await q.save('auto', t); await new Promise((f) => setTimeout(f, 4)); t.resources.money = 556; await q.save('auto', t); const mark = torn ?? c.here.get(KEY).slice(0, 5000); c.here.set(KEY, mark);
+      q = await c.open(); const one = (await q.backups('auto')).find((x) => x.why === 'v7'); await q.restore('auto', one.id); q = await c.open(); const kept2 = (await q.backups('auto')).find((x) => x.why === 'retour'); ok(kept2?.money === 555 && c.all().includes(mark) && c.all().includes(old), 'dernière sauvegarde abîmée : la partie lisible est gardée, le contenu abîmé aussi', `${kept2?.money}`); await q.restore('auto', kept2.id); ok((await (await c.open()).load('auto')).file?.state.resources.money === 555, 'et on y revient'); }
+    // Rien ne s'efface si la nouvelle ne s'écrit pas, ou se relit autrement.
+    { const c = browser({ idb }); c.here.set(KEY, old); let q = await c.open(); const t = (await q.load('auto')).file.state; t.resources.money = 555; await q.save('auto', t); await q.save('auto', t); c.here.set(KEY, 'abîmé'); q = await c.open(); const one = (await q.backups('auto')).find((x) => x.why === 'v7'), real = globalThis.localStorage, before = c.all(); globalThis.localStorage = new Proxy(real, { get: (o, k) => (k === 'setItem' ? (key, v) => real.setItem(key, key === KEY && v.length > 100 ? v.slice(0, 50) : v) : o[k]) }); const e = await q.restore('auto', one.id).then(() => null, (x) => x); globalThis.localStorage = real; const all = c.all(); ok(!!e && before.every((x) => all.includes(x)), 'retour mal écrit : refusé, et rien ne manque', e?.message); ok((await (await c.open()).load('auto')).file?.state.resources.money === 555, 'la partie lisible s\'ouvre encore'); }
+    // Dix retours vers la même partie : un seul exemplaire. Une partie jouée, même d'un pas, est différente et se garde.
+    { const c = browser({ idb }); c.here.set(KEY, old); let q = await c.open(); await q.load('auto'); const [one] = await q.backups('auto'), sizes = []; for (let i = 0; i < 5; i++) { await new Promise((f) => setTimeout(f, 4)); await q.restore('auto', one.id); q = await c.open(); await q.load('auto'); sizes.push((await q.backups('auto')).length); } ok(sizes.every((n) => n === 1), 'cinq retours vers la même partie : un seul exemplaire', sizes.join());
+      for (let i = 1; i <= 2; i++) { const t = (await q.load('auto')).file.state; t.resources.money += i; await q.save('auto', t); await q.restore('auto', one.id); q = await c.open(); } const list = await q.backups('auto'); ok(list.length === 3 && new Set(list.map((x) => x.money)).size === 3, 'deux parties différentes : gardées toutes les deux', list.map((x) => Math.round(x.money)).join()); const { clockOf } = await L('/src/core/city/index.ts'); ok(list.every((x) => x.day === clockOf(JSON.parse(old).state.time.now).day), 'jour de la ville donné', list[0].day); }
+    // Coupé pendant le retour : l'une ou l'autre partie, jamais rien.
+    const wrong = []; for (let k = 0; k < 12; k++) { const c = browser({ idb }); c.here.set(KEY, old); let q = await c.open(); const t = (await q.load('auto')).file.state; t.resources.money = 99; await q.save('auto', t); q = await c.open(); const [one] = await q.backups('auto'); c.left = k; await soon(q.restore('auto', one.id), c); const done = !c.dead; const x = await (await c.open()).load('auto'); if (![99, cash].includes(x.file?.state.resources.money)) wrong.push(`${k} ${x.status}`); if (done) break; } ok(!wrong.length, 'coupé pendant le retour : une des deux parties est là', wrong.join());
+  }
+});
+console.log(bad ? `${bad} ECHECS` : 'TOUT PASSE'); await vite.close(); process.exit(bad ? 1 : 0);

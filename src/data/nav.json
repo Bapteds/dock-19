@@ -24,10 +24,12 @@
   "carTargetMin": 45,
   "intelCost": 400,
   "search": {"radius": 24, "growPerSecond": 1.2, "maxRadius": 90, "duration": 30, "trace": {"first": 20, "every": 10, "blur": [0.3, 0.8]}},
-  "zoom": {"foot": 88, "car": 165, "carSpeed": 14, "levels": [2.4, 5, 10]},
-  "drive": {"uTurn": 25, "walkWeight": 1.6, "laneSlack": 6, "curb": 3, "arrive": 7},
-  "crossing": {"every": 6, "extra": 22, "extraClosed": 3, "links": 14},
-  "detour": {"step": 0.5, "body": 0.3, "margin": 2.2, "extraMax": 24},
+  "zoom": {"foot": 88, "car": 165, "carSpeed": 14, "motorway": 300, "motorwaySpeed": 26, "levels": [2.4, 5, 10]},
+  "exit": {"tell": 700, "soon": 160},
+  "drive": {"uTurn": 5, "walk": 4, "pace": [1.25, 1.35], "light": 4, "yield": 1.5, "laneSlack": 6, "curb": 3, "arrive": 7},
+  "paths": [[[232, 175], [254, 174.5], [262, 179], [264, 188], [258, 196], [240, 206.5], [230, 206.5], [220, 206.5], [210, 206.5], [200, 206.5], [190, 206.5], [180, 206.5], [170, 206.5], [160, 206.5], [150, 206.5], [140, 206.5], [128, 206.5]]],
+  "crossing": {"every": 6, "everyLine": 20, "extra": 22, "extraClosed": 3, "links": 14},
+  "detour": {"step": 0.5, "body": 0.3, "margin": 2.2, "extraMax": 24, "ahead": 160},
   "personRange": 45,
   "policeFade": 8
 }

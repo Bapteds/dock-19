@@ -1,23 +1,16 @@
-/** Bassins du Port : une nappe noire à y = -1,2 qui étire le reflet de la ville. */
+/** Mer, rivière et bassins : une nappe noire à y = -1,2 qui étire le reflet de la ville. */
 import { BufferAttribute, BufferGeometry, Color, Mesh, ShaderMaterial, type IUniform } from 'three';
 import type { CellRect, MapDef } from '../core/types';
+import { LAND_GLSL, type Land } from './land';
 import { COMMON_GLSL, MARGIN, U } from './shared';
 
 export const WATER_Y = -1.2;
 /** Au-delà de MARGIN, la nappe continue en brume unie jusqu'à cette distance de la carte : plus que ce que voit la caméra. */
-const FAR = 140;
+const FAR = MARGIN + 60;
 
 /** La carte, plus `by` mètres tout autour. */
 export const around = (map: MapDef, by: number): CellRect => ({ cx: map.x0 - by, cz: map.z0 - by, w: map.width + by * 2, d: map.depth + by * 2 });
 
-/** Bassins prolongés hors de la carte quand ils en touchent le bord. */
-export function basins(map: MapDef): CellRect[] {
-  const all = around(map, MARGIN), x1 = map.x0 + map.width, z1 = map.z0 + map.depth;
-  return map.water.map(({ cx, cz, w, d }) => {
-    const a = cx <= map.x0 ? all.cx : cx, b = cz <= map.z0 ? all.cz : cz;
-    return { cx: a, cz: b, w: (cx + w >= x1 ? all.cx + all.w : cx + w) - a, d: (cz + d >= z1 ? all.cz + all.d : cz + d) - b };
-  });
-}
 /** Ce qui reste de `whole` une fois les trous retirés. */
 export function without(whole: CellRect, holes: CellRect[]): CellRect[] {
   let rest = [whole];
@@ -53,22 +46,60 @@ export function flat(rects: CellRect[], y: number, whole: CellRect): BufferGeome
   return g;
 }
 
-export function water(map: MapDef, mirror: Record<string, IUniform>): Mesh | null {
-  const rects = basins(map);
-  if (!rects.length) return null;
+/**
+ * La nappe s'arrête au bord dessiné par `land.ts`. Ce qu'on voit entre le sol et l'eau (talus, plage, mur de quai, falaise) est calculé
+ * dans le shader : le rayon de la vue descend sous le sol jusqu'à toucher la rive ou l'eau. Aucun maillage, un seul appel.
+ */
+export function water(map: MapDef, mirror: Record<string, IUniform>, land: Land, wet: CellRect[]): Mesh | null {
+  if (!wet.length) return null;
   // Le large passe 2 m sous le bord du sol, plus haut : pas de fente entre les deux.
   const offshore = without(around(map, FAR), [around(map, MARGIN - 2)]);
+  const c = (hex: string) => ({ value: new Color(hex) });
   const material = new ShaderMaterial({
-    uniforms: { ...U, ...mirror, uDeep: { value: new Color('#0e2a30') } },
+    uniforms: { ...U, ...mirror, ...land.uniforms, uDeep: c('#0e2a30'), uShoal: c('#2c4a48'), uSand: c('#8d7c5c'), uMud: c('#453f30'), uTurf: c('#3b4a32'), uStone: c('#5b5f66'), uRock: c('#6d675e') },
     vertexShader: 'varying vec3 vW; void main() { vW = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',
-    fragmentShader: `${COMMON_GLSL}
-    uniform sampler2D uMirror; uniform mat4 uMirrorMat; uniform vec2 uMirrorUp, uMirrorRight; uniform float uMirrorOn; uniform vec3 uDeep;
+    fragmentShader: `${COMMON_GLSL}${LAND_GLSL}
+    uniform sampler2D uMirror; uniform mat4 uMirrorMat; uniform vec2 uMirrorUp, uMirrorRight; uniform float uMirrorOn; uniform vec3 uDeep, uShoal, uSand, uMud, uTurf, uStone, uRock;
     varying vec3 vW;
     void main() {
       vec2 p = vW.xz;
-      if (outside(p) > 44.) { gl_FragColor = vec4(fogged(uDeep, vW), 1.); return; }
-      vec2 a = texture2D(uNoise, p * vec2(.11, .19) + vec2(uTime * .010, uTime * .006)).ra - .5;
-      vec2 b = texture2D(uNoise, p * vec2(.30, .52) - vec2(uTime * .021, -uTime * .013)).ar - .5;
+      if (outside(p) > ${MARGIN - 4}.) { gl_FragColor = vec4(fogged(uDeep, vW), 1.); return; }
+      // Point du sol où entre le rayon ; à la hauteur y, il est en g - uShift * y.
+      vec2 g = p + uShift * vW.y;
+      vec4 look = lookAt(g);
+      float drop = dropAt(look), wall = smoothstep(.35, .55, look.a), beach = smoothstep(.6, .85, look.b) * (1. - wall), cliff = smoothstep(.4, .2, look.b) * (1. - wall);
+      float d0 = texture2D(uShore, landUv(g)).r, sway = depthAt(g, look) - d0, depth = d0;
+      if (d0 < 24.) {
+        // Largeur du talus : un mur est droit, une plage descend sur 12 m.
+        float wide = mix(mix(mix(3.6, 12., beach), 1.6, cliff), .06, wall), hit = -1., y = 0.; vec2 q = g;
+        for (int i = 0; i <= 10; i++) {
+          y = -drop * float(i) / 10.; q = g - uShift * y;
+          depth = texture2D(uShore, landUv(q)).r + sway;
+          float jag = cliff * (texture2D(uNoise, vec2(q.x + q.y, y) * .11).r - .5) * 2.6;
+          if (y < -(drop + .5) * smoothstep(0., wide, depth + jag) - .001) { hit = float(i); break; }
+        }
+        if (hit > -.5) {
+          float n = texture2D(uNoise, q * .33).g, down = -y / drop;
+          vec3 c = mix(uTurf, uMud, smoothstep(.1, .6, down + (n - .5) * .5));
+          c = mix(c, mix(uSand, uSand * .52, smoothstep(.45, .85, down)), beach);
+          // Falaise : bancs de roche couchés, pieds mouillés.
+          float bed = texture2D(uNoise, vec2((q.x - q.y) * .02, y * .33)).r, crack = texture2D(uNoise, vec2((q.x + q.y) * .21, y * .05)).g;
+          c = mix(c, uRock * (.45 + .55 * bed + .45 * (crack - .5)) * mix(1., .5, smoothstep(.75, 1., down)), cliff);
+          // Quai : assises de pierre, bord clair, trace d'algue.
+          float course = smoothstep(.06, .02, abs(fract(y / .4) - .5) * .4 - .16);
+          c = mix(c, uStone * (.62 + .2 * n) * (1. - .2 * course) * mix(1., .55, smoothstep(.5, .8, down)) + .05 * step(down, .12), wall);
+          c *= (.8 + .4 * n) * (skyLight(vec3(0., .7, .7), vec3(q.x, y, q.y)) + lightAt(q).rgb * .8 + vec3(1., .94, .84) * uSun * .8);
+          gl_FragColor = vec4(fogged(c, vec3(q.x, 0., q.y)), 1.);
+          return;
+        }
+        p = q;
+      }
+      // Deux houles de sens différents, tordues par de grands remous : aucun carreau de texture ne se lit, de près ni de haut.
+      vec4 vast = texture2D(uNoise, p * .0057 + uTime * .0005);
+      vec2 bend = p + (vec2(vast.r, vast.a) - .5) * 34., turned = mat2(.788, .616, -.616, .788) * bend;
+      float calm = smoothstep(.05, .17, uPx);
+      vec2 a = (texture2D(uNoise, bend * vec2(.071, .127) + vec2(uTime * .008, uTime * .005)).ra + texture2D(uNoise, turned * vec2(.113, .179) - uTime * .006).ar) * .62 - .62;
+      vec2 b = (texture2D(uNoise, turned * vec2(.29, .47) - vec2(uTime * .021, -uTime * .013)).ar - .5) * (1. - .75 * calm);
       vec2 w = a * .8 + b * .55;
       vec3 l = lightAt(p).rgb, refl = vec3(0.);
       if (uMirrorOn > .5) {
@@ -81,12 +112,18 @@ export function water(map: MapDef, mirror: Record<string, IUniform>): Mesh | nul
         refl /= sum;
       } else refl = l * .3 + mix(fogOf(zoneAt(p)), uMirrorSky, uDay);
       float crest = smoothstep(0., .50, w.x + w.y), fine = smoothstep(.16, .34, b.x - a.y);
-      vec3 c = uDeep * (.55 + .30 * crest) * (1. + 3.2 * uDay * uSkyUp.g) + refl * (.34 + .16 * crest);
-      c += (l * .12 + vec3(.52, .91, .74) * .004) * fine;
-      gl_FragColor = vec4(fogged(c, vW), 1.);
+      // Haut-fond plus clair, puis le large ; grandes traînées de vent.
+      vec3 body = mix(uShoal, uDeep, smoothstep(0., mix(6., 26., beach), depth)) * mix(1.12, .62, smoothstep(8., 110., depth)) * (.9 + .2 * vast.r);
+      vec3 c = body * (.55 + .30 * crest) * (1. + 3.2 * uDay * uSkyUp.g) + refl * (.34 + .16 * crest);
+      c += (l * .12 + vec3(.52, .91, .74) * .004) * fine * smoothstep(.42, .62, vast.b);
+      // Écume : une ligne au bord, des vagues qui montent sur la plage et au pied des falaises.
+      float open = max(beach, cliff), lace = texture2D(uNoise, p * .45 + uTime * .01).g, roll = sin(depth * .75 + uTime * .7 + texture2D(uNoise, p * .02).r * 9.);
+      float foam = smoothstep(.75, .3, depth * .45 + lace) * .6 + open * (smoothstep(.6, .98, roll) * smoothstep(15., 1., depth) + .7 * smoothstep(1.6, .2, depth)) * smoothstep(.3, .6, lace);
+      c = mix(c, vec3(.5, .56, .58) * (uSkyUp * 1.6 + l * .5 + .02), clamp(foam, 0., 1.) * (1. - wall) * .8);
+      gl_FragColor = vec4(fogged(c, vec3(p.x, vW.y, p.y)), 1.);
     }`,
   });
-  const mesh = new Mesh(flat([...rects, ...offshore], WATER_Y, rects[0]), material);
+  const mesh = new Mesh(flat([...wet, ...offshore], WATER_Y, wet[0]), material);
   mesh.matrixAutoUpdate = false;
   return mesh;
 }

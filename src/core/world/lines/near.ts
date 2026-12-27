@@ -3,6 +3,7 @@
  * Propriétaire : dev-monde. Tiré de la carte seule : jamais faux, jamais sauvegardé.
  */
 import type { Lane, MapDef, Vec2 } from '../../types';
+import { ROAD_ENDS } from '../shores';
 
 const TILE = 40;
 const known = new WeakMap<Lane[], Map<number, number[]>>();
@@ -70,6 +71,9 @@ export function stepsOn(lane: Lane, step: number): { x: number; z: number; headi
   return out;
 }
 
+/** Rues qui finissent à un péage fermé : rien n'en vient, rien n'y va. Seule la route qui y mène compte, pas l'autoroute entière. */
+const TOLLS: ReadonlySet<string> = new Set(ROAD_ENDS.filter((e) => e.kind === 'peage').map((e) => e.street));
+
 /** D'où vient un véhicule appelé : `at` mètres après le début de `lane`. */
 export interface Start { lane: Lane; at: number; pos: Vec2; heading: number; /** Une vraie porte de la ville, sinon une rue des environs. */ gate: boolean }
 /**
@@ -78,11 +82,11 @@ export interface Start { lane: Lane; at: number; pos: Vec2; heading: number; /**
  */
 export function startsNear(map: MapDef, p: Vec2, min: number, max: number, heavy: boolean): Start[] {
   const out: Start[] = [], put = (lane: Lane, at: number, gate: boolean) => {
-    if (heavy && !lane.heavy) return;
+    if ((heavy && !lane.heavy) || (lane.street !== undefined && TOLLS.has(lane.street))) return;
     let left = at;
     for (let i = 1; i < lane.points.length; i++) {
       const a = lane.points[i - 1], b = lane.points[i], len = Math.hypot(b.x - a.x, b.z - a.z);
-      if (left > len && i < lane.points.length - 1) { left -= len; continue; }
+      if (!len || (left > len && i < lane.points.length - 1)) { left -= len; continue; }
       const pos = { x: a.x + ((b.x - a.x) * left) / len, z: a.z + ((b.z - a.z) * left) / len }, gap = Math.hypot(pos.x - p.x, pos.z - p.z);
       if (gap >= min && gap <= max) out.push({ lane, at, pos, heading: Math.atan2(b.x - a.x, b.z - a.z), gate });
       return;

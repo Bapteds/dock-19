@@ -5,6 +5,7 @@ import {
 } from 'three';
 import type { MapDef } from '../core/types';
 import type { Halo } from './city';
+import { overlapsRect as overlaps } from './land';
 import { COMMON_GLSL, REFLECT_LAYER, seeded, U } from './shared';
 
 const HEIGHT = 15;
@@ -103,7 +104,7 @@ export class Weather {
       uniforms: local, transparent: true, depthWrite: false,
       vertexShader: 'varying vec3 vW; void main() { vW = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',
       fragmentShader: `${COMMON_GLSL}
-      varying vec3 vW; const float uWater = ${(map.water.length ? Math.min(...map.water.map((r) => r.cz)) : 9999).toFixed(1)};
+      varying vec3 vW; const float uWater = ${Math.min(9999, ...map.water.filter((r) => overlaps(r, map.origin)).map((r) => r.cz)).toFixed(1)};
       void main() {
         vec2 p = vW.xz;
         float a = texture2D(uNoise, p * .011 + vec2(uTime * .0045, uTime * .002)).b;

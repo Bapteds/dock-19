@@ -7,7 +7,7 @@
  *
  * --sans-garees : retire les voitures garées de la carte (il ne reste que ce qui est fixe).
  * --rapide      : sans les recherches de trajectoire (parties C et D), quelques secondes au lieu de quelques minutes.
- * --strict      : pour `npm run check`, moins de 10 s. Comme `--rapide`, n'écrit que ce qui ne va pas, et code de sortie 1 si un véhicule,
+ * --strict      : pour `npm run check`, moins d'une minute sur la ville entière, partagé entre plusieurs processus. `--tout` : tous les défauts, pas seulement 40. Comme `--rapide`, n'écrit que ce qui ne va pas, et code de sortie 1 si un véhicule,
  *                 bus compris, touche quelque chose dans une voie, un virage ou un croisement, s'il manque une voie, si quoi que ce
  *                 soit est posé sur la chaussée, ou si une adresse est coupée de la rue (la place du Marché est piétonne).
  *
@@ -21,14 +21,19 @@
  *  E  largeurs, coupe par coupe.   F  objets sur la chaussée.   G  adresses.   H  abris autour des zones à prendre.
  */
 import { createRequire } from 'node:module';
-import { mkdirSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { spawn } from 'node:child_process';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { availableParallelism, tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 const arg = (name, value) => { const i = process.argv.indexOf(`--${name}`); return i < 0 ? value : process.argv[i + 1]; };
 const has = (name) => process.argv.includes(`--${name}`);
 const ICI = dirname(fileURLToPath(import.meta.url)), PROJET = resolve(arg('projet', join(ICI, '..'))), TMP = join(tmpdir(), 'clan-rues');
+
+/** Une autre ville que celle du jeu : `--quartiers=<fichier.json>`, une liste de quartiers. `--essai` : la petite ville de `tools/quartiers/essai.json`. */
+const AUTRE = has('essai') ? join(ICI, 'quartiers/essai.json') : (process.argv.find((a) => a.startsWith('--quartiers=')) ?? '').slice(12);
+if (AUTRE) globalThis.CLAN_QUARTIERS = JSON.parse(readFileSync(resolve(AUTRE), 'utf8'));
 
 // ------------------------------------------------------------------ Chargement
 async function charge() {
@@ -40,7 +45,6 @@ async function charge() {
     export * as MONDE from ${src('core/world/index.ts')};
     export { CELL_KINDS, GROUND_KINDS } from ${src('core/types.ts')};
     export * as PONT from ${src('core/world/deck.ts')};
-    export { ROADS } from ${src('core/world/plan.ts')};
     export { cellsOf } from ${src('core/query.ts')};
     export { ASSETS, QUARTERS, VEHICLES } from ${src('data/index.ts')};
     export { shapeOf, movePose } from ${src('core/traffic/common.ts')};`;
@@ -56,8 +60,10 @@ async function charge() {
   rmSync(file, { force: true });
   return mod;
 }
-const { MONDE, PONT, CELL_KINDS, GROUND_KINDS, ROADS, ASSETS, QUARTERS = [], VEHICLES, shapeOf, movePose, cellsOf } = await charge();
+const { MONDE, PONT, CELL_KINDS, GROUND_KINDS, ASSETS, QUARTERS = [], VEHICLES, shapeOf, movePose, cellsOf } = await charge();
 /** Formes des rues et virages des longs véhicules : absents d'une carte d'avant la grande ville. */
+/** Rues droites promises par le plan : plus aucune, toutes les rues sont en ligne. */
+const ROADS = [];
 const { ROAD_SHAPES = [], WIDE_TURNS = new Map() } = MONDE, STRICT = has('strict');
 /** La carte, avec des noms à la place des octets. L'index d'une case est celui de `case_`. */
 const carte = MONDE.getMap(), map = { ...carte, cells: Array.from(carte.cells, (c) => CELL_KINDS[c]), ground: Array.from(carte.ground, (g) => GROUND_KINDS[g]) };
@@ -174,11 +180,12 @@ const f2 = (n) => (Math.round(n * 100) / 100).toString();
 /** Un trajet = des points à suivre, et ce qui l'entoure. `face` : voies d'en face, qu'on ne doit pas mordre. */
 function trajetsExistants() {
   const list = [];
-  const larges = new Set(WIDE_TURNS.values());
+  const larges = new Set(WIDE_TURNS.values()), avant = new Map();
+  for (const o of voies) for (const n of o.next) { if (!avant.has(n)) avant.set(n, []); avant.get(n).push(o); }
   for (const l of voies) {
     if (larges.has(l.id)) continue;
-    if (l.junction === null) { list.push({ genre: 'voie', id: `voie ${l.id}`, rue: nomVoie(l), points: l.points, lourd: l.heavy, face: l.opposite === null ? [] : [voies[l.opposite].points], garde: [0, Infinity], voie: l }); continue; }
-    for (const from of voies.filter((o) => o.next.includes(l.id))) for (const to of l.next.map((n) => voies[n])) {
+    if (l.junction === null) { list.push({ genre: 'voie', id: `voie ${l.id}`, rue: nomVoie(l), points: ouvert(l), lourd: l.heavy, face: l.opposite === null ? [] : [voies[l.opposite].points], garde: [0, Infinity], voie: l }); continue; }
+    for (const from of avant.get(l.id) ?? []) for (const to of l.next.map((n) => voies[n])) {
       const large = WIDE_TURNS.has(l.id) ? tourne({ from: from.points, turn: voies[WIDE_TURNS.get(l.id)].points, to: to.points }).points : null;
       list.push(tourne({ large, from: from.points, turn: l.points, to: to.points, lourd: l.heavy, id: `virage ${l.id}`, rue: `${nomVoie(from)} > ${nomVoie(to)}`,
         face: [from.opposite, to.opposite].filter((n) => n !== null).map((n) => voies[n].points), voie: l }));
@@ -186,6 +193,9 @@ function trajetsExistants() {
   }
   return list;
 }
+/** Un péage est fermé : ses cabines et ses barrières tiennent les 17 derniers mètres, et personne n'y roule. */
+const PEAGES = new Set((MONDE.ROAD_ENDS ?? []).filter((e) => e.kind === 'peage').map((e) => e.street));
+const ouvert = (l) => (!PEAGES.has(l.street) || (l.next.length && !l.entry) ? l.points : bout(l.points, Math.max(4, longueur(l.points) - 25), l.entry));
 function bout(points, dist, fin) {
   const n = longueur(points), a = fin ? Math.max(0, n - dist) : 0, b = fin ? n : Math.min(n, dist), out = [lit(points, a)];
   let s = 0;
@@ -266,10 +276,11 @@ function passe(t, g) {
   }));
   // Plus de 7 m : il se déporte avant de tourner à droite.
   // Sur un pont, seules ses barrières comptent ; dessous, seules ses rampes. Même règle que le jeu : on monte par le pied.
+  const xs = t.points.map((p) => p.x), zs = t.points.map((p) => p.z), x0 = Math.min(...xs) - 45, x1 = Math.max(...xs) + 45, z0 = Math.min(...zs) - 45, z1 = Math.max(...zs) + 45, pres = BIAIS.filter((o) => o.x > x0 && o.x < x1 && o.z > z0 && o.z < z1);
   let niveau = t.voie?.level === 1 ? PONT.levelAt(carte, t.points[0], 1) : 0;
   suit(t.large && g.l > 7 ? t.large : t.points, g, (v, at) => {
     niveau = PONT.levelAt(carte, v, niveau);
-    for (const o of BIAIS) {
+    for (const o of pres) {
       if (Math.abs(o.x - v.x) + Math.abs(o.z - v.z) > 40) continue;
       const e = enfonce(v, o), old = chocs.get(o.id);
       if (e > TOLERANCE && (!old || e > old.e)) chocs.set(o.id, { ...o, e, x: v.x, z: v.z, at });
@@ -564,19 +575,34 @@ function partieP() {
 const T0 = Date.now(), dit = console.log;
 const rang = (rows) => { const w = rows[0].map((_, i) => Math.max(...rows.map((r) => String(r[i]).length))); for (const r of rows) dit('  ' + r.map((c, i) => String(c).padEnd(w[i])).join('  ')); };
 const titre = (t) => dit(`\n=== ${t}`);
-const existants = partieAB(trajetsExistants()), absents = partieAB(trajetsAbsents());
+/** `--strict` partage les trajets entre plusieurs processus : `--part=2/6` est la part d'un seul. */
+const PART = (process.argv.find((a) => a.startsWith('--part=')) ?? '').slice(7).split('/').map(Number), chocsDe = (list) => list.flatMap((t) => t.resultats.flatMap((r) => r.chocs.map((c) => `${r.g.m} ${t.genre === 'voie' ? 'sur' : `(${t.genre})`} ${t.rue} : touche ${c.id} de ${f2(c.e)} m vers ${Math.round(c.x)},${Math.round(c.z)}`)));
+if (PART.length === 2) {
+  const list = [...trajetsExistants(), ...trajetsAbsents()].filter((_, i) => i % PART[1] === PART[0]);
+  process.stdout.write(JSON.stringify(chocsDe(partieAB(list))), () => process.exit(0));
+  await new Promise(() => {});
+}
+const COEURS = STRICT ? Math.max(1, Math.min(6, availableParallelism() - 1)) : 1;
+const aides = COEURS > 1 ? Promise.all(Array.from({ length: COEURS }, (_, i) => new Promise((fin, rate) => {
+  const p = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2), `--part=${i}/${COEURS}`], { stdio: ['ignore', 'pipe', 'inherit'] });
+  let texte = '';
+  p.stdout.on('data', (d) => { texte += d; });
+  p.on('close', (code) => { if (code) rate(new Error(`part ${i} : code ${code}`)); else fin(JSON.parse(texte)); });
+}))) : null;
+const seul = (trajets) => (COEURS > 1 ? trajets : partieAB(trajets)), existants = seul(trajetsExistants()), absents = seul(trajetsAbsents());
 
 /** Le contrôle de `npm run check` : une ligne si tout va, sinon ce qui bloque. */
 if (STRICT) {
   const mal = [], A = [...existants, ...absents];
-  for (const t of A) for (const r of t.resultats) for (const c of r.chocs) mal.push(`${r.g.m} ${t.genre === 'voie' ? 'sur' : `(${t.genre})`} ${t.rue} : touche ${c.id} de ${f2(c.e)} m vers ${Math.round(c.x)},${Math.round(c.z)}`);
   for (const t of absents) mal.push(`voie ou virage absent : ${t.id}`);
   for (const o of partieF()) mal.push(`${o.id} sur la chaussée, ${o.rue}, ${o.rect.cx},${o.rect.cz}`);
   for (const l of partieQ()) mal.push(l);
   for (const l of partieP()) mal.push(l);
   const pietonnes = new Set(map.ways.filter((w) => w.kind === 'place').map((w) => w.id)), adresses = partieG();
   for (const a of adresses) if (a.pied > (pietonnes.has(a.rue) ? 60 : 25)) mal.push(`${a.id} : ${a.pied === Infinity ? 'aucun chemin' : `${a.pied} m à pied`} jusqu'à la chaussée`);
-  for (const l of [...new Set(mal)].slice(0, 40)) dit(`  ${l}`);
+  mal.unshift(...(aides ? (await aides).flat() : chocsDe(A)));
+  const montre = has('tout') ? Infinity : 40;
+  for (const l of [...new Set(mal)].slice(0, montre)) dit(`  ${l}`);
   dit(`${mal.length ? 'RUES BLOQUÉES' : 'RUES LIBRES'} : ${A.length} trajets x ${GABARITS.length} véhicules, ${adresses.length} adresses, ${mal.length} défauts, ${((Date.now() - T0) / 1000).toFixed(1)} s`);
   process.exit(mal.length ? 1 : 0);
 }

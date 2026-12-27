@@ -42,7 +42,7 @@ export function clearDrive(v: Vehicle): void {
   const m = vm(v);
   v.goal = null;
   delete m.butX; delete m.butZ; delete m.chemin; delete m.rang; delete m.manoeuvre; delete m.arc; delete m.fait;
-  delete m.tourne; delete m.evite; delete m.libre; delete m.coince; delete m.essais; delete m.bouches; delete m.verif; delete m.neuf; delete m.repere; delete m.repereZ; delete m.repereA; delete m.finA; delete m.degage; delete m.degageA;
+  delete m.tourne; delete m.evite; delete m.libre; delete m.coince; delete m.essais; delete m.bouches; delete m.verif; delete m.neuf; delete m.repere; delete m.repereZ; delete m.repereA; delete m.finA; delete m.trajet; delete m.degage; delete m.degageA;
 }
 
 /** Un pas pour une voiture hors des voies : clavier, clic, ou frein. */
@@ -392,6 +392,8 @@ function plan(ctx: SimContext, v: Vehicle, goal: Vec2, hard: boolean): boolean {
   }
   m.chemin = encode(list);
   const path = pathOf(v)!;
+  // Par la sortie suivante, le trajet est bien plus long que la distance : il a le temps de le faire.
+  if (!m.trajet) { m.trajet = true; m.finA = Math.max(m.finA ?? 0, ctx.state.time.now + 60 + path.left[0] / 6); }
   m.verif = 0;
   m.neuf = true;
   const ahead = Math.min(path.n - 1, 5);
@@ -437,6 +439,8 @@ export function startManoeuvre(v: Vehicle, arcs: string): void {
   m.manoeuvre = arcs; m.arc = 0; m.fait = 0; m.coince = 0;
 }
 
+/** Secondes pendant lesquelles un civil qui manœuvre pousse celui qui reste planté devant lui. */
+const PUSH_FOR = 4;
 /** Suit les arcs au centimètre. `fini` : la dernière pose est atteinte. `bloque` : quelque chose est arrivé depuis. */
 export function stepManoeuvre(ctx: SimContext, v: Vehicle, soft: readonly Disc[]): 'suit' | 'fini' | 'bloque' {
   const m = vm(v), { turnRadius, reverseSpeed, civil } = specOf(v), spec = v.mode === 'conduit' ? specOf(v) : civil, shape = shapeOf(v.model), { dt } = ctx;
@@ -449,7 +453,11 @@ export function stepManoeuvre(ctx: SimContext, v: Vehicle, soft: readonly Disc[]
   for (let j = i + 1; j < arcs.length && arcs[j][0] === dir; j++) ahead += ARC;
   // Un mètre et demi devant : quelqu'un, ou une voiture arrivée entre-temps ?
   // Quelqu'un qui reste planté là finit poussé, sans mal à cette allure.
-  const discs = [...discsAround(ctx, v, shape.l / 2 + 3), ...((m.coince ?? 0) < 0.9 ? soft : [])];
+  const { now: time } = ctx.state.time, civilian = v.mode !== 'conduit';
+  // Un civil le pousse pour de bon, sans s'arrêter à chaque centimètre.
+  if (civilian && (m.coince ?? 0) >= 0.9) m.pousse = time + PUSH_FOR;
+  const pushing = civilian && time < (m.pousse ?? 0);
+  const discs = [...discsAround(ctx, v, shape.l / 2 + 3), ...((m.coince ?? 0) < 0.9 && !pushing ? soft : [])];
   const here = poseOf(v);
   const now = touch(ctx, here, shape, discs).depth;
   const p = { ...here };
@@ -461,7 +469,9 @@ export function stepManoeuvre(ctx: SimContext, v: Vehicle, soft: readonly Disc[]
     if (rest >= ARC - 1e-6) { j++; rest = 0; }
     if (touch(ctx, p, shape, discs).depth > Math.max(SKIN, now) + RUB) { blocked = true; break; }
   }
-  const top = dir > 0 ? SLOW : Math.min(SLOW, reverseSpeed);
+  // Un civil qui manœuvre au milieu des gens va assez lentement pour n'en renverser aucun.
+  const calm = civilian && soft.some((o) => distance(o, v.pos) < shape.l / 2 + 3) ? TRAFFIC.runOver.minSpeed * 0.8 : SLOW;
+  const top = dir > 0 ? calm : Math.min(calm, reverseSpeed);
   const want = blocked ? 0 : dir * Math.min(top, Math.sqrt(2 * spec.braking * SOFT * ahead) + 0.3);
   const slowing = want * v.speed < 0 || Math.abs(want) < Math.abs(v.speed);
   const rate = (slowing ? spec.braking : spec.acceleration) * dt;

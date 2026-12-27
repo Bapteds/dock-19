@@ -11,6 +11,8 @@ export interface SaveFile {
   version: number;
   /** Horloge réelle, en millisecondes (Date.now()). Sert à la production hors ligne. */
   savedAt: number;
+  /** Bâtiments déjà suivis par ce fichier : voir `shifts.ts`. Absent : aucun. */
+  shifts?: Record<string, [dx: number, dz: number]>;
   state: GameState;
 }
 export interface SaveInfo {
@@ -27,7 +29,8 @@ export interface SaveInfo {
 }
 export type LoadResult =
   /** `recovered` : la dernière sauvegarde était illisible, ceci est la copie précédente. */
-  | { status: 'ok'; file: SaveFile; migratedFrom: number | null; recovered?: boolean }
+  /** `notice` : phrase à montrer telle quelle au joueur, la partie s'ouvre quand même. */
+  | { status: 'ok'; file: SaveFile; migratedFrom: number | null; recovered?: boolean; notice?: string }
   | { status: 'vide' }
   /** Le contenu brut est conservé à part ; l'interface propose de l'exporter ou de recommencer. */
   | { status: 'illisible'; raw: string; error: string };
@@ -45,7 +48,32 @@ export interface SaveStore {
   remove(slot: string): Promise<void>;
 }
 
-export function createSaveStore(): SaveStore {
+/** Une partie gardée à part. */
+export interface Backup {
+  id: string;
+  /** `v7` : avant la conversion. `ville` : avant que la ville change. `retour` : avant un retour en arrière. `coffre` : trouvée à côté d'une autre. */
+  why: string;
+  savedAt: number;
+  version: number;
+  /** Jour de la ville, compté comme `Clock.day` : 0 le premier jour. */
+  day: number;
+  money: number;
+  dirty: number;
+  men: number;
+}
+/** Retour en arrière. À n'appeler que depuis le menu, aucune partie en cours. */
+export interface SaveHistory {
+  /** Copies de cet emplacement, la plus récente d'abord. */
+  backups(slot: string): Promise<Backup[]>;
+  /** Contenu brut, pour l'exporter dans un fichier. */
+  backup(id: string): Promise<string | null>;
+  /** Remet cette copie à la place de la partie, elle-même gardée à part juste avant. Ensuite, `load`. Rejette avec `SaveError` sans rien changer. */
+  restore(slot: string, id: string): Promise<void>;
+  /** Phrase à montrer une fois au démarrage si le navigateur limite le stockage, sinon null. */
+  warning(): Promise<string | null>;
+}
+
+export function createSaveStore(): SaveStore & SaveHistory {
   return createLocalStore();
 }
 

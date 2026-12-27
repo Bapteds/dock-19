@@ -11,7 +11,7 @@ import type { CellRect, MapDef } from '../core/types';
 /** Côté d'un morceau, morceaux par côté dans les textures, et côté couvert, en mètres. */
 export const SECTOR = 100, RING = 5, SPAN = SECTOR * RING;
 /** Distance de la caméra au bord d'un morceau : il doit être là, on le prépare, on le retire. `KEEP` × 2 + `SECTOR` ne dépasse pas `SPAN`. */
-export const NEED = 118, AHEAD = 172, KEEP = 200;
+export const AHEAD = 190, KEEP = 200;
 
 export interface Sector { key: number; ix: number; iz: number; rect: CellRect }
 

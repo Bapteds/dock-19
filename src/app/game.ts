@@ -50,7 +50,8 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
   let sim: Sim | null = null;
   // Piste d'essai, développement seulement : avant tout ce qui lit la carte, et sans jamais toucher à la vraie partie.
   const track = import.meta.env.DEV && new URLSearchParams(location.search).has('piste') ? (await import('./piste')).openTrack(map, () => sim) : null;
-  const store = track?.store ?? createSaveStore();
+  const real = createSaveStore();
+  const store = track?.store ?? real;
   const renderer = createRenderer(canvas);
   connectCamera(renderer.project);
   const audio = createAudio();
@@ -98,6 +99,7 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
       // Pendant le chargement, et non au premier pas en ville.
       warmPeople(loaded.file.state);
       sim = createSim(loaded.file.state);
+      if (loaded.notice) ui.notice(loaded.notice);
       return { status: 'ok', offline: offline.seconds >= GAP_OFFLINE ? offline : null, recovered: loaded.recovered ?? false };
     },
     async saveNow() {
@@ -119,7 +121,9 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
     listSaves: () => store.list(),
   };
 
-  const ui = createUi(uiRoot, api);
+  // Ce magasin-là, jamais un second. La piste n'y a pas accès.
+  const ui = createUi(uiRoot, api, track ? null : real);
+  if (!track) void real.warning().then((message) => { if (message) ui.notice(message); });
   const autosave = createAutosave(store, () => sim?.state ?? null, (error) => {
     console.warn(error);
     ui.notify(saveMessage(error));

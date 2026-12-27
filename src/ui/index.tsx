@@ -5,6 +5,7 @@
 import { render } from 'preact';
 import type { GameApi, Ui } from '../app/api';
 import type { GameState } from '../core/types';
+import type { SaveHistory } from '../save';
 import { forgetNews } from './affairs';
 import { forgetCases, watchCases } from './cases';
 import { Combat } from './combat';
@@ -18,7 +19,7 @@ import { watchStatus } from './hospital';
 import { createInput, togglePause } from './input';
 import { keyLabel, moveLabel } from './keyboard';
 import { BigMap, DistrictBanner, frameMaps, watchDistrict } from './map';
-import { Loading, Menu, SaveWarning, showOffline } from './menu';
+import { Loading, Menu, SaveNotice, SaveWarning, showOffline } from './menu';
 import { createOverlay } from './overlay';
 import { Modals } from './parts';
 import { Phone } from './phone';
@@ -77,6 +78,7 @@ function TopStack() {
   return (
     <div class={`haut ${managing ? 'gestion' : ''}`}>
       <SaveWarning />
+      <SaveNotice />
       {screen === 'jeu' && <PausePlate />}
       {screen === 'jeu' && <TeamAlert />}
       {screen === 'jeu' && <AttackAlert />}
@@ -91,8 +93,11 @@ function TopStack() {
   );
 }
 
-export function createUi(root: HTMLElement, api: GameApi): Ui {
-  store.reset(api);
+/** `notice` : phrase de la sauvegarde qui n'empêche pas de jouer (`loaded.notice`, `store.warning()`). `notify` reste pour les échecs d'écriture. */
+export type SaveAwareUi = Ui & { notice(message: string): void };
+/** `history` : le magasin de sauvegardes du jeu lui-même, jamais un second. Sans lui, pas de retour à une ancienne partie. */
+export function createUi(root: HTMLElement, api: GameApi, history: SaveHistory | null = null): SaveAwareUi {
+  store.reset(api, history);
   applyScale(api.settings.uiScale);
   const overlay = createOverlay(root);
   const mount = document.createElement('div');
@@ -161,7 +166,8 @@ export function createUi(root: HTMLElement, api: GameApi): Ui {
       // En dernier : la ville vient d'être dessinée, l'angle de la caméra est celui de cette image.
       frameMaps(frame);
     },
-    notify(message) { store.set({ saveError: message }); },
+    notify(message) { store.set({ saveError: message, notices: store.local.notices.filter((n) => n !== message) }); },
+    notice(message) { if (!store.local.notices.includes(message)) store.set({ notices: [...store.local.notices, message] }); },
     showOffline,
     dispose() {
       input.dispose();

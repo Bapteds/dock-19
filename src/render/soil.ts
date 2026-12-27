@@ -4,9 +4,10 @@
  */
 import { Color, MeshLambertMaterial, RGBAFormat, UnsignedByteType, type DataTexture, type IUniform, type Texture } from 'three';
 import { boundsOf, cellAt, cellIndex, groundAt, inMap, onPlacement, rectCenter, untilt } from '../core/query';
-import { CELL_KINDS, GROUND_KINDS, type BuildingPlacement, type GroundKind, type MapDef, type MapObject, type Vec2 } from '../core/types';
+import { CELL_KINDS, GROUND_KINDS, type BuildingPlacement, type GroundKind, type LaidStreet, type MapDef, type MapObject, type Vec2 } from '../core/types';
 import type { Zones } from './district';
 import { ROAD_CORNERS } from '../core/world';
+import { LAND_GLSL, fill, near as nearLine, boxOf, overlaps, type Box, type Grid, type Land, type TerrainKind } from './land';
 import { sendRows, Torus, torusTexture, type Sector } from './sectors';
 import { patchMaterial, seeded } from './shared';
 
@@ -28,6 +29,17 @@ function patches(size: number, seed: number): (x: number, z: number) => number {
   };
 }
 
+/** Points calculés autour du morceau : l'adoucissement ne laisse pas de couture entre deux morceaux. */
+const RIM = 4;
+/** Matières qui se fondent l'une dans l'autre. Dalles et béton gardent leur bord net. */
+const SOFT = 2;
+
+/** Sol d'un terrain tracé au net. Les autres sont de l'herbe, de la terre ou des champs. */
+const AREA: Partial<Record<TerrainKind, Soil>> = { place: SLAB, quai: CONCRETE, parking: CONCRETE, sport: GRAVEL, plage: SAND };
+
+/** Bande de terre le long d'une rue de campagne, ou chemin. */
+interface Strip { street: LaidStreet; box: Box; reach: number }
+
 /** Ce qui est posé près d'un morceau : lui et ses huit voisins. */
 export interface Around { buildings: readonly BuildingPlacement[]; objects: readonly MapObject[] }
 
@@ -40,7 +52,12 @@ export class Soils {
   private fine = patches(3.1, 17);
   private lawn = patches(17, 23);
   private beds: Bed[];
-  constructor(private map: MapDef, private zones: Zones, beds: Bed[]) {
+  private strips: Strip[];
+  constructor(private map: MapDef, private zones: Zones, beds: Bed[], private land: Land) {
+    this.strips = map.laid.streets.filter((t) => t.kind === 'chemin' || t.verge[0] > 0 || t.verge[1] > 0).map((street) => {
+      const reach = Math.max(street.walk[0] - street.curb[0] + street.verge[0], street.curb[1] + street.walk[1] + street.verge[1]) + 2;
+      return { street, box: boxOf(street.path, reach), reach };
+    });
     this.torus = new Torus(map, RES);
     this.data = new Uint8Array(this.torus.size ** 2 * 4);
     this.texture = torusTexture(this.data, this.torus.size, RGBAFormat, UnsignedByteType, true);
@@ -48,11 +65,25 @@ export class Soils {
   }
 
   *load(sector: Sector, around: Around): Generator<void> {
-    const { map, zones, wide, fine, lawn } = this, { rect } = sector, W = rect.w * RES, D = rect.d * RES, soil = new Int8Array(W * D).fill(EARTH);
+    const { map, zones, wide, fine, lawn } = this, { rect } = sector, W = rect.w * RES, D = rect.d * RES, soil = new Int8Array(W * D).fill(EARTH), old = map.origin;
+    // Bas-côtés et chemins : tirés du tracé, pas des cases d'un mètre. `track` : part de gravier, 0 à 1. `aside` : la case est à eux.
+    const FW = W + RIM * 2, FD = D + RIM * 2, grid: Grid = { x: rect.cx + (0.5 - RIM) / RES, z: rect.cz + (0.5 - RIM) / RES, step: 1 / RES, w: FW, h: FD };
+    const track = new Float32Array(FW * FD), aside = new Uint8Array(FW * FD), here: Box = { x0: rect.cx - 3, z0: rect.cz - 3, x1: rect.cx + rect.w + 3, z1: rect.cz + rect.d + 3 };
+    for (const { street: t, box, reach } of this.strips) {
+      if (!overlaps(box, here)) continue;
+      const path = t.kind === 'chemin', road = path ? 0 : Math.max(t.walk[0] - t.curb[0], t.curb[1] + t.walk[1]), end = path ? Math.max(-t.curb[0], t.curb[1]) - 0.15 : reach - 2 - 0.5;
+      nearLine(t.path, false, grid, reach, (o, d) => {
+        aside[o] = 1;
+        // Le bord se perd dans l'herbe ; au milieu d'un chemin, l'herbe revient entre les roues.
+        const v = Math.min(1, Math.max(0, (end - d) / 0.9 + 0.5)) * (path ? 0.62 + 0.38 * Math.min(1, Math.abs(d - 0.05) / 0.6) : Math.max(0.55, 1 - Math.max(0, d - road - 1) * 0.2));
+        if (v > track[o]) track[o] = v;
+      });
+      yield;
+    }
     const cell = (x: number, z: number) => (inMap(map, x, z) ? cellIndex(map, Math.floor(x), Math.floor(z)) : -1);
     const kind = (c: number): GroundKind => (c < 0 ? 'herbe' : GROUND_KINDS[map.ground[c]]);
     // Distance aux murs, en mètres, plafonnée : trottoir de propreté au pied des immeubles.
-    const REACH = 4, near = new Uint8Array(rect.w * rect.d).fill(REACH);
+    const REACH = 4, near = new Uint8Array(rect.w * rect.d).fill(REACH), /** Dalles posées de biais : distance à leur bord, 0,5 sur le bord. */ stone = new Float32Array(W * D);
     for (const b of around.buildings) {
       if (/^(maison|villa)/.test(b.asset)) continue;
       const o = boundsOf(b), { cx, cz, w, d } = b.rect;
@@ -62,20 +93,38 @@ export class Soils {
       }
     }
     yield;
-    for (let j = 0; j < D; j++) {
-      for (let i = 0; i < W; i++) {
-        const x = rect.cx + (i + 0.5) / RES, z = rect.cz + (j + 0.5) / RES, c = cell(x, z), { port, centre } = zones.at(x, z);
-        const wall = near[(j >> 1) * rect.w + (i >> 1)], g = kind(c), n = wide(x, z), f = fine(x, z);
+    // Places, quais, parkings, terrains de jeu et plages : le tracé, au net. 0,5 sur le bord, un mètre de part et d'autre.
+    const paved: Partial<Record<Soil, Float32Array>> = {};
+    for (const t of this.land.terrains) {
+      const as = AREA[t.kind];
+      if (as === undefined || !overlaps(t.box, here)) continue;
+      const gap = new Float32Array(FW * FD).fill(1), into = new Uint8Array(FW * FD), all = (paved[as] ??= new Float32Array(FW * FD));
+      nearLine(t.edge, true, grid, 1, (o, d) => { if (d < gap[o]) gap[o] = d; });
+      fill(t.edge, grid, (o) => { into[o] = 1; });
+      for (let o = 0; o < all.length; o++) all[o] = Math.max(all[o], 0.5 + (into[o] ? gap[o] : -gap[o]) / 2);
+      yield;
+    }
+    const flat = (o: number) => Object.values(paved).some((p) => p![o] > 0);
+    /** Pourtour du morceau, seulement la nature : elle seule est adoucie. */
+    const rim = new Int8Array(FW * FD).fill(EARTH);
+    for (let j = -RIM; j < D + RIM; j++) {
+      const row = j < 0 || j >= D;
+      for (let i = -RIM; i < W + RIM; i++) {
+        const x = rect.cx + (i + 0.5) / RES, z = rect.cz + (j + 0.5) / RES, c = cell(x, z), g = kind(c), o = (j + RIM) * FW + i + RIM;
+        if (row || i < 0 || i >= W) { rim[o] = g === 'terre' && !flat(o) && !aside[o] && !this.land.field(x, z) ? EARTH : GRASS; continue; }
+        const { port, centre } = zones.at(x, z), wall = near[(j >> 1) * rect.w + (i >> 1)], n = wide(x, z), f = fine(x, z), town = x > old.cx - 4 && x < old.cx + old.w + 4 && z > old.cz - 4;
         let s: Soil;
-        if (g === 'herbe') s = n + f * 0.3 > 1.02 ? EARTH : GRASS;
-        else if (g === 'terre') s = n + f * 0.4 > 0.92 ? GRAVEL : EARTH;
+        if (g === 'herbe' || (!town && (flat(o) || g === 'sable' || g === 'place' || g === 'quai')) || (g === 'terre' && (aside[o] || this.land.field(x, z)))) s = GRASS;
+        // Sous une chaussée peinte par-dessus, l'herbe : le bord d'une rue ne montre jamais de terre en escalier.
+        else if ((g === 'route' || g === 'trottoir') && !town) s = GRASS;
+        else if (g === 'terre') s = town && n + f * 0.4 > 0.92 ? GRAVEL : EARTH;
         else if (g === 'sable') s = SAND;
         else if (g === 'quai' || port > 0.5) {
           // Béton partout, sauf des bandes de cailloux et d'herbe folle loin des façades.
           s = CONCRETE;
           if (wall > 2 && n + f * 0.25 > 0.86) s = n > 0.8 ? GRASS : GRAVEL;
         } else if (centre > 0.5) s = wall <= 2 ? SLAB : lawn(x, z) + f * 0.12 > 0.5 ? GRASS : lawn(x, z) > 0.36 ? GRAVEL : SLAB;
-        else s = wall <= 1 ? SLAB : n + f * 0.3 > 0.98 ? EARTH : GRASS;
+        else s = wall <= 1 ? SLAB : town && n + f * 0.3 > 0.98 ? EARTH : GRASS;
         soil[j * W + i] = s;
       }
       if (j % 40 === 39) yield;
@@ -83,11 +132,13 @@ export class Soils {
 
     /** Rectangle tourné : `at` au milieu, `d` son grand axe, demi-longueur et demi-largeur. */
     const slab = (at: Vec2, d: Vec2, long: number, wide: number, s: Soil, only?: (now: number) => boolean) => {
-      const a = Math.abs(d.x) * long + Math.abs(d.z) * wide, b = Math.abs(d.z) * long + Math.abs(d.x) * wide;
+      const a = Math.abs(d.x) * long + Math.abs(d.z) * wide + 1, b = Math.abs(d.z) * long + Math.abs(d.x) * wide + 1;
       for (let j = Math.max(0, Math.floor((at.z - b - rect.cz) * RES)); j <= Math.min(D - 1, Math.floor((at.z + b - rect.cz) * RES)); j++) {
         for (let i = Math.max(0, Math.floor((at.x - a - rect.cx) * RES)); i <= Math.min(W - 1, Math.floor((at.x + a - rect.cx) * RES)); i++) {
           const x = rect.cx + (i + 0.5) / RES - at.x, z = rect.cz + (j + 0.5) / RES - at.z;
-          if (Math.abs(x * d.x + z * d.z) > long || Math.abs(z * d.x - x * d.z) > wide) continue;
+          const inner = Math.min(long - Math.abs(x * d.x + z * d.z), wide - Math.abs(z * d.x - x * d.z));
+          if (s === SLAB && inner > -1) stone[j * W + i] = Math.max(stone[j * W + i], Math.min(1, 0.5 + inner / 2));
+          if (inner < 0 || s === SLAB) continue;
           if (!only || only(soil[j * W + i])) soil[j * W + i] = s;
         }
       }
@@ -128,15 +179,42 @@ export class Soils {
     // Pied des arbres.
     for (const o of around.objects) if (o.asset.startsWith('arbre')) slab(rectCenter(o.rect), { x: 1, z: 0 }, 1.5, 1.5, GRASS, (s) => s !== CONCRETE);
 
+    yield;
+    // Herbe et gravier se fondent sur un mètre et demi, puis le tracé des chemins passe dessus.
+    for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) rim[(j + RIM) * FW + i + RIM] = soil[j * W + i];
+    const parts = Array.from({ length: SOFT }, (_, k) => {
+      const p = Float32Array.from(rim, (s) => (s === k || s === SAND ? 1 : 0));
+      melt(p, FW, FD, 2);
+      return p;
+    });
+    yield;
     const { data, torus } = this, box = torus.box(sector);
     for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
-      const s = soil[j * W + i], o = torus.index(box[0] + i, box[1] + j) * 4;
-      data[o] = data[o + 1] = data[o + 2] = data[o + 3] = 0;
-      if (s === SAND) data[o] = data[o + 1] = 255; else if (s >= 0) data[o + s] = 255;
+      const s = soil[j * W + i], q = (j + RIM) * FW + i + RIM, o = torus.index(box[0] + i, box[1] + j) * 4, t = s === SLAB || s === CONCRETE ? 0 : track[q];
+      const sand = paved[SAND]?.[q] ?? 0, yard = paved[GRAVEL]?.[q] ?? 0;
+      data[o] = 255 * Math.max(sand, parts[GRASS][q] * (1 - t) * (1 - yard)); data[o + 1] = 255 * Math.max(sand, parts[GRAVEL][q], t, yard);
+      data[o + 2] = s === SLAB ? 255 : 255 * Math.max(stone[j * W + i], paved[SLAB]?.[q] ?? 0); data[o + 3] = s === CONCRETE ? 255 : 255 * (paved[CONCRETE]?.[q] ?? 0);
     }
     sendRows(this.texture, torus, box, 4);
   }
   dispose(): void { this.texture.dispose(); }
+}
+
+/** Flou de `r` points, deux passes dans chaque sens. */
+function melt(f: Float32Array, w: number, h: number, r: number): void {
+  const temp = new Float32Array(f.length), n = r * 2 + 1;
+  for (let pass = 0; pass < 2; pass++) for (const [count, length, step, next] of [[h, w, 1, w], [w, h, w, 1]]) {
+    for (let k = 0; k < count; k++) {
+      const at = k * next;
+      let sum = f[at] * r;
+      for (let i = 0; i <= r; i++) sum += f[at + i * step];
+      for (let i = 0; i < length; i++) {
+        temp[at + i * step] = sum / n;
+        sum += f[at + Math.min(length - 1, i + r + 1) * step] - f[at + Math.max(0, i - r) * step];
+      }
+    }
+    f.set(temp);
+  }
 }
 
 const rgb = (hex: string): string => { const c = new Color(hex); return `vec3(${c.r.toFixed(4)}, ${c.g.toFixed(4)}, ${c.b.toFixed(4)})`; };
@@ -144,10 +222,19 @@ const rgb = (hex: string): string => { const c = new Color(hex); return `vec3(${
 const GLSL = /* glsl */ `
 /** 1 sur ce qui boit l'eau : ni flaque ni reflet. */
 float soft = 0.;
+/** Grain de l'herbe : deux trames tournées l'une par rapport à l'autre, qui ne retombent jamais ensemble. */
+float tufts(vec2 p) { return texture2D(uNoise, p * .061).a * .5 + texture2D(uNoise, mat2(.8, .6, -.6, .8) * p * .0893).r * .5; }
+/** Gazon de ville : presque uni. Tondu en bandes dans les parcs. */
 vec3 grassAt(vec2 p) {
-  float a = texture2D(uNoise, p * .061).r, b = texture2D(uNoise, p * .9 + .4).g, c = texture2D(uNoise, p * .23).a;
-  vec3 g = mix(${rgb('#2f4236')}, ${rgb('#4a5c42')}, smoothstep(.25, .8, a * .6 + c * .4));
-  return g * (.74 + .52 * b);
+  vec4 m = biomeAt(p);
+  float b = texture2D(uNoise, mat2(.6, -.8, .8, .6) * p * .9).g;
+  vec3 g = mix(${rgb('#31482f')}, ${rgb('#47603c')}, smoothstep(.15, .85, m.b * .8 + tufts(p) * .2));
+  g = mix(g, ${rgb('#5d6440')}, .55 * smoothstep(.62, .9, m.a) * (1. - m.g));
+  float band = smoothstep(.42, .58, abs(fract(dot(p, vec2(.94, .34)) / 7.) - .5) * 2.);
+  g *= 1. + (band - .5) * .13 * m.g * smoothstep(.5, .12, uPx);
+  // Usée près des chantiers et des parkings : la terre perce.
+  g = mix(g, ${rgb('#4b4335')}, smoothstep(.36, .12, m.r + (tufts(p) - .5) * .5) * .85);
+  return g * (.86 + .28 * b);
 }
 /** Écart au joint le plus proche d'un dallage de côté \`s\`, un rang sur deux décalé. */
 float jointAt(vec2 p, float s) {
@@ -156,31 +243,81 @@ float jointAt(vec2 p, float s) {
   return smoothstep(max(.03, uPx * 1.2), 0., min(e.x, e.y));
 }`;
 
+/** Ce qui ne dépend que du grand paysage : prés, sous-bois, champs, plages. */
+const COUNTRY = /* glsl */ `
+uniform sampler2D uPlots;
+/** Prairie : hautes herbes couchées par le vent, coins secs. Lande sur la côte : bruyère, ajoncs et terre claire. */
+vec3 meadowAt(vec2 p) {
+  vec4 m = biomeAt(p);
+  float t = tufts(p), blade = texture2D(uNoise, vec2(dot(p, vec2(.8, .6)) * 1.7, dot(p, vec2(-.6, .8)) * .5)).g;
+  vec3 g = mix(${rgb('#3b4b31')}, ${rgb('#5e6641')}, smoothstep(.1, .9, m.b * .75 + t * .25));
+  g = mix(g, ${rgb('#7b7350')}, .7 * smoothstep(.55, .95, m.a + (t - .5) * .3));
+  float moor = smoothstep(.6, .9, m.r + (t - .5) * .25), heather = smoothstep(.46, .6, texture2D(uNoise, p * .0713 + .3).a * .6 + m.a * .4);
+  g = mix(g, mix(mix(${rgb('#55573a')}, ${rgb('#6f6a4a')}, t), mix(${rgb('#4f4646')}, ${rgb('#6a5a60')}, blade), heather * .85), moor);
+  g = mix(g, mix(${rgb('#4f4536')}, ${rgb('#64573f')}, t), smoothstep(.4, .14, m.r + (t - .5) * .55) * .9);
+  return g * (.74 + .5 * blade * mix(1., .8, moor));
+}
+/** Feuilles mortes, mousse et humus. */
+vec3 litterAt(vec2 p) {
+  float a = texture2D(uNoise, p * .057).r, b = texture2D(uNoise, p * 1.3).g;
+  return mix(mix(${rgb('#2a2a1e')}, ${rgb('#46402b')}, a), ${rgb('#33422a')}, smoothstep(.4, .7, biomeAt(p).b)) * (.62 + .66 * b);
+}
+/** Cinq cultures : blé, colza, labour, jeunes pousses, prairie fauchée. */
+vec3 cropAt(vec2 p, vec4 plot) {
+  float a = plot.r * 3.14159265 , kind = floor(plot.g * 255. + .5), k = mod(kind, 5.), u = dot(p, vec2(-sin(a), cos(a))), along = dot(p, vec2(cos(a), sin(a)));
+  float grain = texture2D(uNoise, p * .8).g, patchy = biomeAt(p).a, wide = k < .5 ? 1.1 : k < 1.5 ? 1.3 : k < 2.5 ? 1.7 : k < 3.5 ? 2.2 : 5.;
+  float row = abs(fract((u + (texture2D(uNoise, vec2(along * .02, u * .01)).r - .5) * .5) / wide) - .5) * 2., near = smoothstep(.55, .12, uPx / wide);
+  vec3 top = k < .5 ? ${rgb('#8f8054')} : k < 1.5 ? ${rgb('#85834a')} : k < 2.5 ? ${rgb('#5b4938')} : k < 3.5 ? ${rgb('#546b44')} : ${rgb('#66724a')};
+  vec3 low = k < .5 ? ${rgb('#77663c')} : k < 1.5 ? ${rgb('#56603a')} : k < 2.5 ? ${rgb('#362b22')} : k < 3.5 ? ${rgb('#4b3f2e')} : ${rgb('#5c6b3f')};
+  vec3 c = mix(low, top, mix(.55, smoothstep(.15, .7, row), near)) * (.74 + .3 * grain + .3 * (patchy - .5));
+  // Passages de roues du tracteur, tous les 18 m.
+  float rut = abs(abs(fract(u / 18.) - .5) * 18. - .9);
+  return mix(c, low * .8, smoothstep(.35, .2, rut) * .7);
+}`;
 const BASE = /* glsl */ `
 {
   vec2 p = vW.xz;
-  vec4 w = texture2D(uSoil, (p - uLightRect.xy) * uLightRect.zw);
+  vec4 look = lookAt(p);
+#ifdef SHORE
+  float sea = depthAt(p, look);
+  if (sea > 0.) discard;
+#else
+  float sea = -40.;
+#endif
+  vec4 w = texture2D(uSoil, (clamp(p, uWorld.xy + .3, uWorld.zw - .3) - uLightRect.xy) * uLightRect.zw);
   float ragged = texture2D(uNoise, p * .31).r - .5, grit = texture2D(uNoise, p * .77 + .2).g, e = max(.06, uPx * 1.5);
   float centre = zoneAt(p).y;
   // Terre battue par défaut.
   vec3 c = mix(${rgb('#3d3a31')}, ${rgb('#4c4a3c')}, texture2D(uNoise, p * .11).r) * (.75 + .5 * grit);
   soft = .75;
-  float k = smoothstep(.5 - e, .5 + e, w.g + ragged * .5);
-  float speck = hash12(floor(p * 9.));
-  c = mix(c, ${rgb('#716e68')} * (.66 + .34 * grit + .22 * (speck - .5) * smoothstep(.06, .02, uPx)), k); soft = mix(soft, .7, k);
-  k = smoothstep(.5 - e, .5 + e, w.r + ragged * .5);
-  c = mix(c, grassAt(p), k); soft = mix(soft, .94, k);
+  float country = smoothstep(.3, .7, look.r + ragged * .3), speck = hash12(floor(p * 9.)), k = smoothstep(.5 - e, .5 + e, w.r + ragged * .5);
+  if (k > 0.) { c = mix(c, country < .01 ? grassAt(p) : country > .99 ? meadowAt(p) : mix(grassAt(p), meadowAt(p), country), k); soft = mix(soft, .94, k); }
+  // Un champ prend toute sa parcelle ; ses bords, un mètre d'herbe folle.
+  vec2 bent = p + (vec2(texture2D(uNoise, p * .13).r, texture2D(uNoise, p * .13 + .5).a) - .5) * 2.4;
+  vec4 plot = texture2D(uPlots, landUv(bent));
+  if (plot.b > .5) { c = cropAt(p, plot); soft = .92; }
+  k = smoothstep(.42, .58, look.g + ragged * .35 + (texture2D(uNoise, p * .031).r - .5) * .4) * (1. - step(.5, plot.b));
+  if (k > 0.) { c = mix(c, litterAt(p), k); soft = mix(soft, .94, k); }
+  // Gravier en ville, terre tassée à la campagne.
+  k = smoothstep(.5 - e * 1.6, .5 + e * 1.6, w.g * (1. - step(.5, min(w.r, w.g))) + ragged * .55);
+  vec3 stones = mix(${rgb('#716e68')}, mix(${rgb('#6a5c45')}, ${rgb('#85765a')}, texture2D(uNoise, p * .09).r), country);
+  c = mix(c, stones * (.66 + .34 * grit + .22 * (speck - .5) * smoothstep(.06, .02, uPx)), k); soft = mix(soft, .7, k);
   // Sable : écrit comme herbe et gravier à la fois.
-  k = smoothstep(.72 - e, .72 + e, min(w.r, w.g) + ragged * .3);
+  k = smoothstep(.5 - e, .5 + e, min(w.r, w.g) + ragged * .3);
+  // Plage : elle monte de l'eau, large et inégale. Ailleurs, la rive est boueuse.
+  float beach = smoothstep(.6, .85, look.b) * (1. - smoothstep(.3, .6, look.a)), deep = -sea + ragged * 3. + (texture2D(uNoise, p * .023).r - .5) * 12.;
+  k = max(k, beach * smoothstep(23., 20., deep));
+  float mud = (1. - beach) * (1. - smoothstep(.3, .6, look.a)) * smoothstep(3.2, .4, -sea + ragged * 2.);
+  c = mix(c, mix(${rgb('#77736b')}, ${rgb('#4a4433')}, smoothstep(.2, .4, look.b)) * (.7 + .5 * grit), mud * .9);
   c = mix(c, mix(${rgb('#8d7c5c')}, ${rgb('#a8956f')}, texture2D(uNoise, p * .17).b) * (.78 + .34 * grit), k); soft = mix(soft, .8, k);
   // Béton : grandes dalles, reprises plus sombres.
-  k = smoothstep(.5 - e, .5 + e, w.a + ragged * .22);
+  k = smoothstep(.5 - e, .5 + e, w.a + ragged * .06);
   vec2 slab = floor(p / 4.);
   c = mix(c, mix(${rgb('#5b616c')}, ${rgb('#6e7075')}, hash12(slab)) * (.86 + .1 * step(.8, hash12(slab + 7.)) + .12 * grit) * (1. - .45 * jointAt(p + vec2(0., .01), 4.)), k); soft = mix(soft, .08, k);
   // Dallage : bord net, liseré clair.
   k = smoothstep(.5 - .02, .5 + .02, w.b);
   vec3 stone = mix(${rgb('#6a6c70')}, ${rgb('#877c6a')}, centre * .8) * (.84 + .26 * hash12(floor(p / .8))) * (1. - .4 * jointAt(p, .8));
-  stone = mix(stone, ${rgb('#8f9092')}, smoothstep(.2, .1, abs(w.b - .62)) * .55);
+  stone = mix(stone, ${rgb('#8f9092')}, smoothstep(.05, .03, abs(w.b - .56)) * .55);
   c = mix(c, stone, k); soft = mix(soft, .12, k);
   diffuseColor.rgb = c;
 }`;
@@ -193,7 +330,7 @@ if (vObj > 2.5) {
   float near = smoothstep(.12, .03, uPx), stone = hash12(floor(vec2(vW.x / .42 + mod(floor(vW.z / .42), 2.) * .5, vW.z / .42)));
   diffuseColor.rgb = mix(diffuseColor.rgb, ${rgb('#4f525a')}, .5) * mix(.86, .8 + .34 * stone, near) * (1. - .42 * near * jointAt(vW.xz, .42));
   soft = .12;
-} else if (vObj > 1.5) { diffuseColor.rgb = grassAt(vW.xz); soft = .94; }`;
+} else if (vObj > 1.5) { float country = smoothstep(.3, .7, lookAt(vW.xz).r); diffuseColor.rgb = country < .01 ? grassAt(vW.xz) : mix(grassAt(vW.xz), meadowAt(vW.xz), country); soft = .94; }`;
 
 /** Remplace un passage du shader commun. S'il a changé, le sol reste juste, seulement plus luisant. */
 function swap(source: string, from: string, to: string): string {
@@ -202,12 +339,12 @@ function swap(source: string, from: string, to: string): string {
 }
 
 /** Matière mouillée du sol. Avec `soil`, le sol nu ; sans, les rues peintes avec la palette. */
-export function groundMaterial(palette: Texture | null, mirror: Record<string, IUniform>, soil: Texture | null): MeshLambertMaterial {
+export function groundMaterial(palette: Texture | null, mirror: Record<string, IUniform>, soil: Texture | null, land: Land, shore = false): MeshLambertMaterial {
   const material = patchMaterial(new MeshLambertMaterial({ map: palette }), 'ground', mirror), patch = material.onBeforeCompile;
   material.onBeforeCompile = (shader, gl) => {
     patch.call(material, shader, gl);
     let f = shader.fragmentShader;
-    f = swap(f, 'void main() {', `${soil ? 'uniform sampler2D uSoil;' : ''}\n${GLSL}\nvoid main() {`);
+    f = swap(f, 'void main() {', `${shore ? '#define SHORE\n' : ''}${soil ? 'uniform sampler2D uSoil;' : ''}\n${LAND_GLSL}\n${GLSL}\n${COUNTRY}\nvoid main() {`);
     f = swap(f, '#include <map_fragment>', `#include <map_fragment>\n${soil ? BASE : PLANTED}`);
     f = swap(f, 'if (vObj > .5) {\n    vec2 slab', 'puddle *= 1. - soft;\n  if (vObj > .5 && vObj < 1.5) {\n    vec2 slab');
     f = swap(f, 'outgoingLight += refl * wet * film;', 'outgoingLight += refl * wet * film * (1. - soft);');
@@ -217,9 +354,9 @@ export function groundMaterial(palette: Texture | null, mirror: Record<string, I
       f = swap(f, 'mix(1., .72, vObj)', 'mix(1., .72, min(vObj, 1.))');
     }
     shader.fragmentShader = f;
-    if (soil) Object.assign(shader.uniforms, { uSoil: { value: soil } });
+    Object.assign(shader.uniforms, land.uniforms, soil ? { uSoil: { value: soil } } : {});
   };
-  material.customProgramCacheKey = () => (soil ? 'clan-sol' : 'clan-rue');
+  material.customProgramCacheKey = () => (soil ? (shore ? 'clan-rive' : 'clan-sol') : 'clan-rue');
   return material;
 }
 

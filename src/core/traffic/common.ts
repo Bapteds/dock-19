@@ -75,6 +75,10 @@ export interface VehicleMemo {
   ecart?: number; ecartVoulu?: number;
   /** Dépassement d'un obstacle : fin, en mètres sur la voie. */
   depasse?: number;
+  /** Véhicule lent qu'il double par la voie d'en face. */
+  double?: number;
+  /** Autoroute : pas de nouveau changement de voie avant cet instant. */
+  file?: number;
   peur?: number;
   /** Trop longtemps retenu par quelqu'un : il avance au pas jusqu'à cet instant, on s'écarte devant lui. */
   pousse?: number;
@@ -106,6 +110,8 @@ export interface VehicleMemo {
   verif?: number;
   /** Dernier endroit où il a vraiment avancé, à cet instant ; et heure limite de l'ordre. */
   repere?: number; repereZ?: number; repereA?: number; finA?: number;
+  /** L'heure limite tient compte du trajet tracé. */
+  trajet?: boolean;
   /** Chemin tracé ce pas-ci. */
   neuf?: boolean;
   /** Se dégage en frottant : signe = sens, valeur = braquage, jusqu'à `degageA`. */

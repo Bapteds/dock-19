@@ -1,8 +1,9 @@
 /** Grande carte (Tab ou M) : elle s'ouvre sur lui, se déplace, cherche, filtre, et envoie quelqu'un. */
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { Frame } from '../../app/api';
-import { fromMap, headingOnMap, isDistrictKnown, isFullyKnown, pinToEdge, toMap } from '../../core/nav';
+import { districtOf, fromMap, headingOnMap, isDistrictKnown, isFullyKnown, pinToEdge, toMap } from '../../core/nav';
 import { clamp, distance, inMap, inRect, intoMap } from '../../core/query';
+import { onMotorway } from '../../core/world/deck';
 import { MAP_FILTER_IDS, MARKER_ICONS, type DistrictId, type GameState, type MapFilterId, type MapView, type MarkerIcon, type Vec2 } from '../../core/types';
 import { DISTRICTS, GANGS, NAV } from '../../data';
 import { hero } from '../direct';
@@ -20,10 +21,11 @@ import { SCALE_NAMES } from '../scale';
 import { followers, goThere, goToSubject, sendMen, sendThere } from './act';
 import { C, GANG_COLORS, LEVELS, levelOf } from './base';
 import { CRESTS, MARKER_LOOK, targetOf, titleOf, type Blip, type Subject } from './blips';
-import { Field, brush, crests, districtNames, gangsKnown, ground, outline, overlap, remaining, route, searchZone, slide, tally, wayNames, type Box, type Point } from './draw';
+import { Field, brush, crests, districtNames, endNames, exitSigns, gangsKnown, ground, landNames, lasting, outline, overlap, remaining, route, searchZone, slide, tally, tripOf, wayNames, type Box, type Point } from './draw';
 import { describe, find, goalOf, underPoint, type Facts, type Found } from './facts';
 import { drawHouses, houseNames } from './houses';
-import { cost, onFrame, placeOf, refresh, shownBlips, whereIAm } from './loop';
+import { landOf } from './land';
+import { cost, frameLoop, onFrame, placeOf, refresh, shownBlips, whereIAm } from './loop';
 import { arrow, label, mark, plant, widthOf } from './marks';
 import { meters } from './mini';
 import { insideOf } from './plan';
@@ -36,7 +38,7 @@ const PULSE = 1800;
 const PAN = 900;
 
 /** La vue : gardée tant que la carte est ouverte. `to` : là où elle glisse. */
-const cam = { center: { x: 0, z: 0 } as Vec2, scale: AREA, to: null as { center: Vec2; scale: number } | null, pulse: -1e9, fresh: false };
+const cam = { center: { x: 0, z: 0 } as Vec2, scale: AREA, to: null as { center: Vec2; scale: number } | null, pulse: -1e9, fresh: false, whole: false, /** 1 : nord en haut ; 0 : comme la caméra. */ north: 0 };
 let view: MapView | null = null;
 let hits: (Point & { blip: Blip })[] = [];
 /** Repères hors du cadre, accrochés au bord. Un clic y mène la vue. */
@@ -94,6 +96,7 @@ export function mapKey(e: KeyboardEvent): boolean {
   if (e.code === 'Equal' || e.code === 'NumpadAdd') zoomBy(1.35);
   else if (e.code === 'Minus' || e.code === 'NumpadSubtract') zoomBy(1 / 1.35);
   else if (e.code === 'KeyC') { if (!e.repeat) { store.sound('clic'); recenterMap(); } }
+  else if (e.code === 'KeyV') { if (!e.repeat) { store.sound('clic'); wholeMap(); } }
   else if (e.code === 'KeyF' || e.code === 'Slash') { e.preventDefault(); focusSearch?.(); }
   else if (e.code === 'Escape' && cardOpen) openCard?.(null);
   else if (store.api.settings.keys.camera_gauche.includes(e.code)) { if (!e.repeat) store.api.renderer.rotateCamera(-1); }
@@ -103,8 +106,18 @@ export function mapKey(e: KeyboardEvent): boolean {
   return true;
 }
 export const mapKeyUp = (code: string): void => { held.delete(code); };
-/** Le plus loin : la ville entière dans le cadre, quel que soit le sens de la vue. */
-const lowest = (): number => (view ? Math.min(CITY, Math.min(view.width, view.height) / 330, Math.max(view.width, view.height) / Math.hypot(store.api.map.width, store.api.map.depth)) : CITY);
+/** Le plus loin : la ville entière dans le cadre, nord en haut. */
+const fitting = (w: number, h: number): number => Math.min(CITY, w / store.api.map.width, h / store.api.map.depth) * 0.985;
+const lowest = (): number => (view ? fitting(view.width, view.height) : CITY);
+const middle = (): Vec2 => { const { x0, z0, width, depth } = store.api.map; return { x: x0 + width / 2, z: z0 + depth / 2 }; };
+/** V ou le bouton : la ville entière, ou le retour à lui si elle y est déjà. */
+export function wholeMap(): void {
+  if (!view) return;
+  if ((cam.to ?? cam).scale < lowest() * 1.05) { recenterMap(); return; }
+  cam.to = { center: middle(), scale: lowest() };
+}
+/** En dessous, en pixels par mètre, on regarde la ville entière : seulement les grands traits et les grands noms. */
+const FAR = CITY / 2;
 function zoomBy(k: number, x?: number, y?: number): void {
   if (!view) return;
   const from = cam.to ?? cam, scale = clamp(from.scale * k, lowest(), MAX_SCALE);
@@ -113,8 +126,8 @@ function zoomBy(k: number, x?: number, y?: number): void {
   const p = fromMap(v, px, py), q = fromMap({ ...v, scale }, px, py);
   const center = { x: from.center.x + p.x - q.x, z: from.center.z + p.z - q.z };
   // En s'éloignant, la ville revient dans le cadre : tout au bout, on la voit en entier.
-  const { map } = store.api, pull = k < 1 ? clamp((AREA - scale) / (AREA - lowest()), 0, 1) ** 2 : 0;
-  cam.to = { scale, center: inTown({ x: center.x + (map.x0 + map.width / 2 - center.x) * pull, z: center.z + (map.z0 + map.depth / 2 - center.z) * pull }) };
+  const pull = k < 1 ? clamp((CITY - scale) / Math.max(1e-6, CITY - lowest()), 0, 1) ** 2 : 0;
+  cam.to = { scale, center: inTown({ x: center.x + (middle().x - center.x) * pull, z: center.z + (middle().z - center.z) * pull }) };
 }
 const inTown = (p: Vec2): Vec2 => intoMap(store.api.map, p);
 function drag(dx: number, dy: number): void {
@@ -138,7 +151,12 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
     cam.scale += (cam.to.scale - cam.scale) * k;
     if (Math.abs(cam.to.scale / cam.scale - 1) < 0.002 && distance(cam.to.center, cam.center) * cam.scale < 0.5) { Object.assign(cam, cam.to); cam.to = null; }
   }
-  const yaw = settings.map.northUp ? 0 : renderer.cameraYaw(), me = whereIAm(s, alpha);
+  const me = whereIAm(s, alpha);
+  if (cam.whole && w && h) { cam.whole = cam.fresh = false; cam.scale = fitting(w, h); cam.center = middle(); cam.north = 1; }
+  // La ville entière se lit nord en haut : elle n'est pas carrée, et rien n'y suit plus la caméra. La carte tourne en douceur d'un sens à l'autre.
+  const side = Math.atan2(Math.sin(renderer.cameraYaw()), Math.cos(renderer.cameraYaw())), up = settings.map.northUp || (cam.to ?? cam).scale < FAR ? 1 : 0;
+  cam.north = cam.fresh ? up : Math.abs(up - cam.north) < 0.002 ? up : cam.north + (up - cam.north) * (1 - Math.exp(-frame.realDt * 12));
+  const yaw = side * (1 - cam.north);
   if (cam.fresh && w && h) { cam.fresh = false; cam.center = framed(me.pos, { center: me.pos, scale: cam.scale, yaw, width: w, height: h }); }
   view = { center: cam.center, scale: cam.scale, yaw, width: w, height: h };
   const level = levelOf(view.scale), u = 1.12, g = brush(canvas, w, h), field = new Field(covers);
@@ -150,7 +168,8 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   if (hovered?.kind === 'batiment') outline(g, view, hovered.id, C.contour, 2);
   if (card?.subject.kind === 'batiment') outline(g, view, card.subject.id, C.contour, 2.5);
   searchZone(g, s, view, u);
-  if (level < 2) crests(g, s, view, 20, field);
+  const far = view.scale < FAR;
+  if (level < 2) crests(g, s, view, far ? 13 : 20, field);
   const at = toMap(view, me.pos);
   if (me.there) field.take(at.x, at.y, 25);
   const floor = inside && `${inside.name}, rez-de-chaussée`;
@@ -206,14 +225,27 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
     entitle(o, o.blip.label.split(',')[0]!, 13.5, o.blip.color === C.equipe ? '#bff3d1' : C.texte, 21);
     told.add(o.blip);
   }
-  if (level === 0) {
-    districtNames(g, s, view, 17, field, true);
-    wayNames(g, s, view, 13, field, 420, (x) => x.kind !== 'rue', 0.85);
+  route(g, s, view, me.pos, u);
+  // De loin, peu de noms : quartiers, autoroutes et sorties. Les avenues, puis les rues, arrivent en s'approchant.
+  if (far) {
+    districtNames(g, s, view, 13.5, field, true, true);
+    exitSigns(g, view, 11, field);
+    endNames(g, view, 11.5, field);
+    wayNames(g, s, view, 12, field, 420, 2);
+    landNames(g, s, view, 12, field, true);
+  } else if (level === 0) {
+    districtNames(g, s, view, 16, field, true);
+    exitSigns(g, view, 12, field);
+    endNames(g, view, 12, field);
+    wayNames(g, s, view, 13, field, 420, view.scale < CITY ? 1 : 0, 0.9);
+    landNames(g, s, view, 13, field);
   } else {
     districtNames(g, s, view, 17, field, false);
+    exitSigns(g, view, 13, field);
+    endNames(g, view, 13, field);
     wayNames(g, s, view, level === 1 ? 14 : 16, field, 380);
+    landNames(g, s, view, 14, field);
   }
-  route(g, s, view, me.pos, u);
   for (const o of shown.reverse()) {
     const { blip: b } = o;
     g.globalAlpha = b.alpha ?? 1;
@@ -294,6 +326,17 @@ function pinned(g: CanvasRenderingContext2D, s: GameState, away: { b: Blip; p: P
 
 // --- Écran -------------------------------------------------------------------------------------
 
+/** Une ancienne partie vient de s'ouvrir dans la grande ville : `nav.memo.agrandie`, posé par sa conversion. L'annonce tient tant que la carte est ouverte. */
+let grown: GameState | null = null, asked: GameState | null = null;
+/** Une image des cartes. La carte s'ouvre d'elle-même une seule fois, sur l'ensemble, dès que rien d'autre n'est devant. */
+export function frameMaps(frame: Frame): void {
+  const { state: s } = frame;
+  if (asked !== s && s.nav.memo.agrandie !== undefined && !store.local.modals.length && !store.local.mapOpen && store.local.screen !== 'menu') {
+    asked = grown = s;
+    toggleMap();
+  } else if (grown && !store.local.mapOpen) grown = null;
+  frameLoop(frame);
+}
 export function BigMap() {
   const { mapOpen } = useLocal((l) => l.mapOpen);
   return mapOpen ? <BigMapBody /> : null;
@@ -304,7 +347,8 @@ export function mapOpening(): void {
   openedAt = performance.now();
   const s = store.api.getState();
   if (!s) return;
-  Object.assign(cam, { center: { ...whereIAm(s, 1).pos }, scale: AREA, to: null, pulse: openedAt, fresh: true });
+  const me = whereIAm(s, 1);
+  Object.assign(cam, { center: { ...me.pos }, scale: onMotorway(store.api.map, me.pos) ? CITY / 1.5 : me.driving ? AREA / 1.6 : AREA, to: null, pulse: openedAt, fresh: true, whole: grown === s });
   held.clear();
   hovered = null;
   refresh();
@@ -323,6 +367,7 @@ function BigMapBody() {
     <div class="grande-carte" onPointerDown={(e) => { if (e.target === e.currentTarget) toggleMap(); }}>
       <section aria-label="Carte de la ville">
         <View card={cardRef} setCard={setCard} team={tab === 'equipe'}>
+          {grown && <p class="carte-annonce" role="status"><b>La ville s'est agrandie</b><span>Un nouveau quartier se découvre en y entrant.</span></p>}
           {card && <CardBox card={card} close={() => setCard(null)} show={setCard} />}
         </View>
         <aside>
@@ -458,6 +503,7 @@ function Tools({ team }: { team: boolean }) {
         <button type="button" aria-label="Zoomer" title="Zoomer" onClick={() => zoomBy(1.6)}>+</button>
         <button type="button" aria-label="Dézoomer" title="Dézoomer" onClick={() => zoomBy(1 / 1.6)}>−</button>
         <button type="button" aria-pressed={northUp} title={northUp ? 'Nord en haut. Clic : comme la caméra' : 'Orientée comme la caméra. Clic : nord en haut'} onClick={() => { store.sound('clic'); setMap({ northUp: !northUp }); }}><span ref={needle} class="boussole">N<i /></span></button>
+        <button type="button" title={`Toute la ville (${keyName('KeyV')})`} aria-label="Toute la ville" onClick={() => { store.sound('clic'); wholeMap(); }}><Icon id="carte" /></button>
         <button type="button" title={`Revenir à toi (${keyName('KeyC')})`} aria-label="Revenir à toi" onClick={() => { store.sound('clic'); recenterMap(); }}><Icon id="recentrer" /></button>
       </div>
     </>
@@ -538,13 +584,13 @@ function Town({ show }: { show: (c: Card) => void }) {
   const { map, settings } = store.api, { filters } = settings.map;
   useLocal(() => JSON.stringify(settings.map));
   const go = (pos: Vec2, subject: Subject) => { lookAt(pos); show({ subject, at: pos }); };
-  const from = whereIAm(s, 1).pos, goal = goalOf(s, from);
+  const from = whereIAm(s, 1).pos, goal = goalOf(s, from), trip = goal && tripOf(s, from);
   return (
     <>
       <Search s={s} go={go} />
       {goal && (
         <div class="carte-but">
-          <span class="grandit"><small>Destination</small><b>{goal.name}</b></span>
+          <span class="grandit"><b>{goal.name}</b><small>{trip ? `${trip.car ? 'En voiture' : 'À pied'}, ${lasting(trip.seconds)}` : 'Destination'}</small></span>
           <b class="chiffre">{meters(goal.left)}</b>
           <button type="button" class="rond" aria-label="Effacer la destination" onClick={() => goThere(null)}><Icon id="fermer" /></button>
         </div>
@@ -562,7 +608,7 @@ function Town({ show }: { show: (c: Card) => void }) {
           {s.nav.markers.map((k) => <li key={k.id}><button type="button" onClick={() => { store.sound('clic'); go(k.pos, { kind: 'repere', id: k.id }); }}><Icon id={MARKER_LOOK[k.icon].icon} /><span class="grandit">{k.note || MARKER_LOOK[k.icon].name}</span><small class="doux chiffre">{meters(distance(from, k.pos))}</small></button></li>)}
         </ul>
       )}
-      {map.districts.map((d) => <District key={d.id} s={s} id={d.id} look={() => { lookAt({ x: d.rect.cx + d.rect.w / 2, z: d.rect.cz + d.rect.d / 2 }, AREA); }} />)}
+      <Districts s={s} here={districtOf(map, from)} />
       <News />
       <Display />
     </>
@@ -583,15 +629,32 @@ function Legend({ s }: { s: GameState }) {
     </ul>
   );
 }
-function District({ s, id, look }: { s: GameState; id: DistrictId; look: () => void }) {
-  const known = isDistrictKnown(s, id), full = isFullyKnown(s, id), ask = { type: 'buy_intel', districtId: id } as const;
-  const { controlled, reputation } = s.districts[id];
+/** Une ligne par quartier connu. Celui où il est, ou celui qu'on touche, s'ouvre ; un seul à la fois. Les inconnus tiennent en une ligne. */
+function Districts({ s, here }: { s: GameState; here: DistrictId | null }) {
+  const { map } = store.api, [open, setOpen] = useState<DistrictId | null>(here), [more, setMore] = useState(false);
+  const known = map.districts.filter((d) => isDistrictKnown(s, d.id)), hidden = map.districts.filter((d) => !known.includes(d));
+  const row = ({ id }: { id: DistrictId }) => {
+    const seen = known.some((d) => d.id === id), ask = { type: 'buy_intel', districtId: id } as const, wide = open === id;
+    return (
+      <li key={id} class={wide ? 'ouvert' : ''}>
+        <button type="button" aria-expanded={wide} onClick={() => {
+          store.sound('clic');
+          setOpen(wide ? null : id);
+          if (wide || !view) return;
+          const q = landOf(map).districts.find((d) => d.id === id)!;
+          lookAt(q.mid, clamp(Math.min(view.width / (q.x1 - q.x0), view.height / (q.z1 - q.z0)) * 0.8, lowest(), AREA));
+        }}><b class="grandit">{DISTRICTS[id].name}</b><small class={s.districts[id].controlled ? 'mieux' : 'doux'}>{seen ? tally(s, id) : 'Inconnu'}</small></button>
+        {wide && seen && <Reputation value={s.districts[id].reputation} />}
+        {wide && !isFullyKnown(s, id) && <Button command={ask} why={whyNot(s, ask)} onClick={() => refresh()}>{seen ? 'Payer pour les lieux cachés' : 'Payer un informateur'} <b class="chiffre">{money(NAV.intelCost)}</b></Button>}
+      </li>
+    );
+  };
   return (
-    <div class="quartier-ligne">
-      <h3><button type="button" onClick={() => { store.sound('clic'); look(); }}>{DISTRICTS[id].name}</button><span class={controlled ? 'mieux' : 'doux'}>{known ? tally(s, id) : 'Inconnu'}</span></h3>
-      {known && <Reputation value={reputation} />}
-      {!full && <Button command={ask} why={whyNot(s, ask)} onClick={() => refresh()}>{known ? 'Payer pour les lieux cachés' : 'Payer un informateur'} <b class="chiffre">{money(NAV.intelCost)}</b></Button>}
-    </div>
+    <ul class="carte-quartiers" aria-label="Les quartiers">
+      {known.map(row)}
+      {hidden.length > 0 && <li><button type="button" aria-expanded={more} onClick={() => { store.sound('clic'); setMore(!more); }}><span class="grandit doux">À découvrir</span><small class="doux">{hidden.length} quartier{hidden.length > 1 ? 's' : ''} {more ? '−' : '+'}</small></button></li>}
+      {more && hidden.map(row)}
+    </ul>
   );
 }
 function Search({ s, go }: { s: GameState; go: (pos: Vec2, subject: Subject) => void }) {

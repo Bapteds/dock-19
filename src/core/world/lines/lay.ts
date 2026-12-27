@@ -39,7 +39,7 @@ export function layLines(roads: readonly Road[], knots: readonly Knot[], keep: C
         const a = line.points[i - 1], b = line.points[i], len = line.at[i] - line.at[i - 1], dx = (b.x - a.x) / len, dz = (b.z - a.z) / len;
         for (let z = Math.floor(Math.min(a.z, b.z) - 4); z <= Math.max(a.z, b.z) + 4; z++) for (let x = Math.floor(Math.min(a.x, b.x) - 4); x <= Math.max(a.x, b.x) + 4; x++) {
           const px = x + 0.5 - a.x, pz = z + 0.5 - a.z, t = px * dx + pz * dz, off = pz * dx - px * dz, s = line.at[i - 1] + t;
-          if (t >= -0.5 && t <= len + 0.5 && off > l && off < r && s > from && s < to && at(x, z) === 'route') put(x, z, 'trottoir');
+          if (t >= -0.5 && t <= len + 0.5 && off > l && off < r && s > from && s < to && !(under && s > under[0] && s < under[1]) && at(x, z) === 'route') put(x, z, 'trottoir');
         }
       }
     });

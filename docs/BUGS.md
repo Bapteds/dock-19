@@ -1,6 +1,6 @@
 # Défauts connus
 
-Liste mise à jour le 27 décembre 2026, après l'assemblage de la nouvelle conduite et des rues libres. Elle couvre tout le jeu, de la V1 au téléphone.
+Liste mise à jour le 27 décembre 2026 au soir, après l'assemblage de la grande ville vide. Elle couvre tout le jeu, de la V1 au téléphone.
 
 - **Gravité** : bloquant (on ne peut plus jouer normalement), gênant (on le remarque et cela énerve), mineur (petit détail).
 - **Comment on le sait** : vu en jeu (dans Chrome, touches et souris), simulation (le jeu tourne sans écran, beaucoup de fois), lecture du code, ou repris (écrit dans un document d'une vague passée, pas revérifié).
@@ -38,6 +38,19 @@ Liste mise à jour le 27 décembre 2026, après l'assemblage de la nouvelle cond
 | Ce que voit le joueur | Quand | Gravité | Comment on le sait |
 |---|---|---|---|
 | Un habitant qui dort derrière un mur n'entend pas le téléphone. Dans la même pièce, il se réveille aussitôt | Appel pendant un vol | Mineur | Vu en jeu, voulu |
+
+## Ouverts : grande ville
+| Ce que voit le joueur | Quand | Gravité | Comment on le sait |
+|---|---|---|---|
+| La police poursuit mal sur l'autoroute. Trois poursuites : une fois elle a suivi de près, a doublé, est partie à 480 m, puis est revenue par la sortie suivante ; une fois elle a suivi à 186 m puis s'est arrêtée sur la voie au moins 90 s ; une fois elle s'est arrêtée avant l'entrée, dès la vue perdue | Fuite par la Rocade | Gênant | Vu en jeu. À régler avec `equilibrage`, vague 7 |
+| Loin de toute route (champs de l'ouest et du nord, bois du nord-est) ou posé sur la chaussée de la Rocade, un repère n'a aucun trait à suivre à pied. En voiture, le trait existe | Campagne | Mineur | Vu en jeu et simulation |
+| Hors d'une rue, le premier et le dernier morceau du trait vont tout droit, parfois à travers une maison ou une mare | Départ dans une cour ou un pré | Mineur | Vu en jeu |
+| Une carrosserie large mord encore de 0,5 à 1,75 m sur le bord dans 8 virages, le pire vers (-364 ; 23). Le milieu des voies ne quitte plus jamais la chaussée | Circulation | Mineur | Simulation |
+| La sortie de la Rocade à l'ouest, vers (-385 ; -170), fait des files : jusqu'à 19 s d'attente | Bretelles chargées | Mineur | Vu en jeu et simulation |
+| Au sud du Grand Môle, la mini-carte est noire là où l'écran montre la mer | Bord de carte | Mineur | Vu en jeu |
+| Le temps restant affiche encore « 5 s » à 1 m du but | Fin de trajet en voiture | Mineur | Vu en jeu |
+| Sur la grande carte, la bande d'une rue à prendre est droite alors que la rue est courbe | Carte | Mineur | Vu en jeu |
+| Après « Revenir à une ancienne partie », l'annonce « La ville s'est agrandie » revient, car la partie est convertie de nouveau | Rare | Mineur | Vu en jeu, voulu |
 
 ## Ouverts : ville et voitures
 | Ce que voit le joueur | Quand | Gravité | Comment on le sait |

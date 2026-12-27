@@ -3,6 +3,7 @@
  * Une rue est un milieu (`path`) et des décalages : rien ne suppose qu'elle suive x ou z, ni que deux rues se croisent à angle droit.
  */
 import { BufferAttribute, BufferGeometry } from 'three';
+import { inContour } from '../core/query';
 import { behind } from '../core/world';
 import { onPlacement } from '../core/query';
 import type { CellRect, Crosswalk, LaidJunction, Lane, Vec2 } from '../core/types';
@@ -33,6 +34,8 @@ export interface StreetShape {
   through?: [number, number];
   /** Rue en ligne : part de `path` où sa chaussée est à elle seule. Ses croisements sont dans `StreetPlan.knots`, rien à deviner. */
   laid?: [from: number, to: number];
+  /** Autoroute : largeur des bandes d'arrêt, hors des voies. */
+  shoulder?: [left: number, right: number];
 }
 /** Rencontre de deux rues : rayon du coin de trottoir, tiré de la carte. */
 export type CornerRadius = (apex: Vec2, u: Vec2, v: Vec2) => number;
@@ -187,6 +190,13 @@ interface Meeting { s: number; q: Street; qs: number; /** La rue croisée part-e
 interface Street { shape: StreetShape; path: Path; meets: Meeting[] }
 type Span = [from: number, to: number];
 
+/** Bord d'un coin sans le petit crochet de ses bouts, là où il rejoint une rue courbe : il retournerait le trottoir sur la chaussée. */
+function unhook(kerb: readonly Vec2[]): Vec2[] {
+  const out = [...kerb], turned = (a: Vec2, b: Vec2, c: Vec2) => dot(unit(sub(b, a)), unit(sub(c, b))) < 0.3;
+  while (out.length > 3 && turned(out[0], out[1], out[2])) out.splice(1, 1);
+  while (out.length > 3 && turned(out[out.length - 3], out[out.length - 2], out[out.length - 1])) out.splice(-2, 1);
+  return out;
+}
 /** Ce qui reste de `[from, to]` une fois les coupes retirées. */
 function minus(from: number, to: number, cuts: Span[]): Span[] {
   const out: Span[] = [];
@@ -341,7 +351,9 @@ export function* drawStreets(index: StreetIndex, only: CellRect): Generator<void
     const near = (end: number) => street.meets.filter((m) => Math.abs(m.s - end) < 0.1 + Math.max(Math.abs(outer(m.q.shape, 0)), Math.abs(outer(m.q.shape, 1))));
     // Une rue qui finit contre une autre va jusqu'à son milieu, jamais au-delà.
     const tail = near(0)[0], head = near(path.length)[0], from = shape.laid ? shape.laid[0] : tail ? tail.s : 0, to = shape.laid ? shape.laid[1] : head ? head.s : path.length;
-    line(path, [from, to], (left + side) / 2, side - left, Y.road, 'bitume');
+    // Rue courbe : son bout n'est pas parallèle à celui du croisement. Les deux se recouvrent un peu, sinon le sol se voit entre eux.
+    const lap = shape.laid ? 1.6 : 0;
+    line(path, [Math.max(0, from - lap), Math.min(path.length, to + lap)], (left + side) / 2, side - left, Y.road, 'bitume');
 
     const walks = crosswalks.map((c) => spanOf(street, c)).filter((c): c is Span => !!c).map(([a, b]): Span => [a - 0.9, b + 0.9]);
     for (const s of shape.spans.flatMap(([a, b]) => minus(a, b, walks.filter((w) => w[1] > a + 1 && w[0] < b - 1)))) {
@@ -357,6 +369,7 @@ export function* drawStreets(index: StreetIndex, only: CellRect): Generator<void
       }
       // Rive : une ligne fine le long du caniveau, sauf devant les places.
       for (const [edge, k] of [[left, 1], [side, -1]] as const) {
+        if (shape.shoulder) { line(path, s, edge + k * 0.14, 0.26, Y.paint, 'marquage'); continue; }
         if (!shape.parking.some(([a, b]) => Math.abs(a - edge) < 0.3 || Math.abs(b - edge) < 0.3)) line(path, s, edge + k * (GUTTER + 0.16), 0.1, Y.paint, 'beton');
       }
       drawLines(shape, path, shape.through ?? s);
@@ -379,7 +392,9 @@ export function* drawStreets(index: StreetIndex, only: CellRect): Generator<void
         const corner = (which: 0 | 1) => cornerOf(plan, street, m, k, which);
         holes.push([m.s - corner(0).back, m.s + corner(1).back]);
       }
-      for (const s of minus(Math.max(0, from), Math.min(path.length, to), holes)) {
+      const wing = shape.shoulder?.[k] ?? 0;
+      for (const s of minus(Math.max(0, from - lap / 2), Math.min(path.length, to + lap / 2), holes)) {
+        if (wing) { line(path, s, edge + (sign * wing) / 2, wing, Y.road, 'gris_fonce'); continue; }
         line(path, s, edge - (sign * GUTTER) / 2, GUTTER, Y.gutter, 'gris_fonce');
         if (wide && !shape.bare[k] && path.cuts(...s).length > 1) walkway(path.cuts(...s).map((v) => path.point(v, edge)), path.cuts(...s).map((v) => path.point(v, edge + sign * CURB)), path.cuts(...s).map((v) => path.point(v, edge + sign * wide)));
       }
@@ -391,10 +406,12 @@ export function* drawStreets(index: StreetIndex, only: CellRect): Generator<void
   for (const k of plan.knots) {
     if (!beside(k.center, 60)) continue;
     k.outline.forEach((p, i) => pen.fan([k.center, p, k.outline[(i + 1) % k.outline.length]], Y.road, 'bitume'));
-    for (const { kerb, walk: [a, b] } of k.corners) {
+    const corners = k.corners.map(({ kerb, walk }) => ({ kerb: unhook(kerb), walk }));
+    for (const { kerb, walk: [a, b] } of corners) {
       pen.ribbon(kerb, behind(kerb, -GUTTER, -GUTTER), Y.gutter, 'gris_fonce');
       if (a && b) walkway(kerb, behind(kerb, CURB, CURB), behind(kerb, a, b));
     }
+    for (const { kerb, walk: [a, b] } of corners) if (!a && !b) gore(kerb, k.outline);
     if (k.island) {
       const at = (r: number) => circle(k.center, r), r = k.island;
       pen.ribbon(at(r + GUTTER), at(r), Y.gutter, 'gris_fonce');
@@ -597,11 +614,42 @@ export function* drawStreets(index: StreetIndex, only: CellRect): Generator<void
     pen.fan(cap(path, from, a + 0.24, b - 0.24, -1), Y.plant, 'vert_fonce', 2);
   }
 
-  /** Séparateur en béton : large au pied, étroit en haut. */
+  /** Pointe entre une chaussée et sa bretelle : zébras jusqu'à l'endroit où les deux bords se rejoignent. */
+  function gore(kerb: readonly Vec2[], road: readonly Vec2[]): void {
+    const n = kerb.length;
+    if (n < 4) return;
+    // Les deux bouts du coin filent chacun le long de sa rue.
+    const a = kerb[0], b = kerb[n - 1], u = unit(sub(a, kerb[1])), v = unit(sub(b, kerb[n - 2]));
+    if (dot(u, v) < 0.8) return;
+    const out = unit(add(u, v)), across = right(out), tip = kerb.reduce((p, q) => (dot(q, out) < dot(p, out) ? q : p)), side = (p: Vec2) => dot(sub(p, tip), across);
+    // Bords prolongés vers l'amont, à la distance `s` de la pointe.
+    const edge = (p: Vec2, d: Vec2, s: number) => side(p) + ((-s - dot(sub(p, tip), out)) / dot(d, out)) * dot(d, across), flip = side(a) < side(b) ? 1 : -1;
+    const first = (edge(b, v, 0) - edge(a, u, 0)) * flip;
+    if (first < 0.5 || first > 9) return;
+    let long = 0;
+    while (long < 34 && (edge(b, v, long) - edge(a, u, long)) * flip > 0.7) long += 0.5;
+    if (long < 5) return;
+    // Jamais dans l'herbe : la pointe reste sur la chaussée du croisement.
+    const middle = (s: number) => add(add(tip, out, -s), across, (edge(a, u, s) + edge(b, v, s)) / 2);
+    if (![2, 4, long * 0.6].every((s) => inContour(road, middle(s)))) return;
+    const at = (s: number, off: number): Vec2 => add(add(tip, out, -s), across, off), rows = Array.from({ length: Math.ceil(long) + 1 }, (_, i) => Math.min(long, i));
+    for (const [p, d, k] of [[a, u, flip], [b, v, -flip]] as const) pen.ribbon(rows.map((s) => at(s, edge(p, d, s))), rows.map((s) => at(s, edge(p, d, s) + k * 0.24)), Y.paint, 'marquage');
+    for (let s = 1.6; s < long - 1.5; s += 2.3) {
+      const l = edge(a, u, s) + flip * 0.3, r = edge(b, v, s) - flip * 0.3, mid = (l + r) / 2, lean = Math.min(1.6, Math.abs(r - l) * 0.35);
+      // Chevron pointé vers les voitures qui arrivent.
+      for (const e of [l, r]) pen.ribbon([at(s + lean, mid), at(s, e)], [at(s + lean - 0.7, mid), at(s - 0.7, e)], Y.paint, 'marquage');
+    }
+  }
+
+  /** Séparateur en béton : large au pied, étroit en haut. Un large terre-plein est planté de part et d'autre. */
   function barrier(path: Path, s: Span, [a, b]: [number, number]): void {
     const cuts = path.cuts(...s), mid = (a + b) / 2, at = (off: number) => cuts.map((v) => path.point(v, mid + off));
     if (cuts.length < 2) return;
-    pen.ribbon(cuts.map((v) => path.point(v, a)), cuts.map((v) => path.point(v, b)), Y.stain, 'gris_fonce');
+    if (b - a > 2) {
+      const row = (off: number) => cuts.map((v) => path.point(v, off));
+      for (const [edge, k] of [[a, 1], [b, -1]] as const) { pen.ribbon(row(edge), row(edge + k * 0.04), Y.road, 'bordure', 0, Y.curb); pen.ribbon(row(edge + k * 0.04), row(edge + k * 0.26), Y.curb, 'bordure'); }
+      pen.ribbon(row(a + 0.26), row(b - 0.26), Y.plant, 'vert_fonce', 2);
+    } else pen.ribbon(cuts.map((v) => path.point(v, a)), cuts.map((v) => path.point(v, b)), Y.stain, 'gris_fonce');
     for (const k of [-1, 1]) {
       pen.ribbon(at(k * 0.38), at(k * 0.2), 0.01, 'beton', 0, 0.35);
       pen.ribbon(at(k * 0.2), at(k * 0.12), 0.35, 'beton', 0, 0.85);

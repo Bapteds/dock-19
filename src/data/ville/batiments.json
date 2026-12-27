@@ -1,7 +1,7 @@
 {
   "regles": [
     "Bâtiments de la ville, dans l'ordre de la carte. Un nouveau s'ajoute à la fin, sans `origin`. Contrôle : node tools/check-stability.mjs",
-    "at : coin nord-ouest, en cases. Reculer un bâtiment, c'est changer `at`, rien d'autre. Changer sa taille change son intérieur : interdit. rot : façade vers 0 sud, 1 est, 2 nord, 3 ouest.",
+    "at : coin nord-ouest, en cases. `at` est la place de la vague 2 et ne change plus : reculer un bâtiment, c'est l'écrire dans reculs.json, rien d'autre. Changer sa taille change son intérieur : interdit. rot : façade vers 0 sud, 1 est, 2 nord, 3 ouest.",
     "street, district, way, backWay : son adresse, celle de sa porte de derrière ou de sa fenêtre. Écrites, jamais déduites de la rue la plus proche.",
     "door, window : case du mur percée, comptée depuis `at`. Obligatoires pour une maison où l'on entre ; door aussi pour un bien. La case devant doit rester libre.",
     "exits : ses autres portes, dans l'ordre de leurs numéros (<id>:1, <id>:2...), qui sont dans les sauvegardes. On en ajoute à la fin ; service:<id> pour un service ou un lieu public.",

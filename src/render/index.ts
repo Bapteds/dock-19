@@ -54,6 +54,8 @@ const FOCUS_REACH = 1.6;
 const LEAD = 0.7;
 /** L'ouverture reste sur un mort pendant ce temps, puis tant qu'il est à fouiller près de l'équipe. */
 const DEATH_OPEN = 3.5;
+/** Secondes de route préparées d'avance, en plus de ce que l'image montre. */
+const STREAM_LEAD = 2.6;
 /** Voiture suivie : recul par m/s, et recul maximal. */
 const SPEED_VIEW = 0.75, SPEED_VIEW_MAX = 12;
 const BODY_REACH = 14;
@@ -98,6 +100,10 @@ const THING_REACH = 5;
 /** Ce que le rendu sait faire en plus du contrat commun. Listes relues à chaque image : les mêmes tableaux peuvent servir. */
 export interface CityRenderer extends Renderer {
   stats(): RenderStats;
+  /** Morceaux de ville : place prise, temps de fabrication. */
+  usage(reset?: boolean): Record<string, unknown>;
+  /** Photo de la carte : vue plongeante au-dessus de ce point, nord en haut, sans pluie ni brume. `view` : 200 m au plus. Null : retour au jeu. */
+  aerial(spot: { x: number; z: number; view: number; lift: number } | null): void;
   /** Passants en plus de ceux de la partie : pour la démo. */
   setCrowd(people: readonly CrowdPerson[]): void;
   /** Véhicules en plus de ceux de la partie : pour la démo. */
@@ -434,6 +440,16 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     iso.endTour();
     const p = last?.state.mission ? watchPoint(last) : null;
     if (p) iso.focus(p);
+  }
+
+  /** Où va la vue : à cette distance devant elle, la ville se prépare déjà. Lissé, pour ne pas refaire le même morceau à chaque virage. */
+  const drift = { x: 0, z: 0, ax: 0, az: 0 };
+  function heading(dt: number): { x: number; z: number } {
+    const { target } = iso, vx = (target.x - drift.x) / Math.max(dt, 0.004), vz = (target.z - drift.z) / Math.max(dt, 0.004), jump = Math.hypot(vx, vz) > 90, k = 1 - Math.exp(-dt * 1.4);
+    drift.x = target.x; drift.z = target.z;
+    drift.ax += ((jump ? 0 : vx * STREAM_LEAD) - drift.ax) * k;
+    drift.az += ((jump ? 0 : vz * STREAM_LEAD) - drift.az) * k;
+    return { x: drift.ax, z: drift.az };
   }
 
   // --- Décor changeant -------------------------------------------------------------
@@ -1369,7 +1385,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   /** Un bassin est-il assez près pour que son reflet se voie ? */
   function waterNear(): boolean {
     const reach = iso.view * Math.max(1, iso.aspect) * 0.75 + 4;
-    return map.water.some((w) => rectDistance(iso.target, w) < reach);
+    return !!city?.land.waterNear(iso.target.x, iso.target.z, reach);
   }
   function drawMirror(): void {
     const cam = iso.camera;
@@ -1536,13 +1552,14 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       U.uPx.value = iso.view / Math.max(1, post.target.height);
       city.update(frame?.state ?? null);
       // Ce que voit la caméra, ombres et débords compris ; le reste se prépare pendant ce que laisse l'image.
-      city.stream(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2 + 12, scale < 1 ? 2 : 3);
+      city.stream(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2 + 12, scale < 1 ? 2 : 3, heading(realDt));
+      if (iso.air) U.uHaze.value = 0;
       if (city.version !== cityVersion) { cityVersion = city.version; weather.setHalos(city.halos); }
       bridges?.update(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2, hero.pose ? { x: hero.pose.x, z: hero.pose.z, level: hero.pose.unit.pos.level } : null, realDt);
       updateDynamic(frame, realDt);
       updateMask(frame, realDt);
       updateLowering(frame, paused ? 0 : realDt);
-      if (frame) knocked?.update(frame.state.traffic.knocked ?? [], frame.state.time.now - (1 - frame.alpha) * TICK_DT, (x, z, force) => fx.dust(x, 0.1, z, 2 + Math.round(force)));
+      if (frame) knocked?.update(frame.state.traffic.knocked ?? [], iso.target, frame.state.time.now - (1 - frame.alpha) * TICK_DT, (x, z, force) => fx.dust(x, 0.1, z, 2 + Math.round(force)));
 
       marks.begin();
       if (V4_OPEN && frame) {
@@ -1691,6 +1708,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       return true;
     },
     stats: () => stats,
+    usage: (reset) => city?.usage(reset) ?? {},
+    aerial(spot) { iso.air = spot; if (city?.signs) city.signs.visible = !spot; if (weather) weather.group.visible = !spot; },
     dispose() {
       city?.dispose();
       weather?.dispose();

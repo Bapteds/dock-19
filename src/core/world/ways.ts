@@ -2,7 +2,7 @@
 import { NAV, QUARTERS, type TownBuilding } from '../../data';
 import { cellAt, distance, facing, groundAt, headingTo, rectCenter, tilt, untilt } from '../query';
 import type { AssetId, BuildingPlacement, EntranceDef, LaidStreet, MapDef, StreetId, Vec2, WayDef, WayId } from '../types';
-import { CLOSED_ROADS, ROADS, STREET_PLAN } from './plan';
+import { STREET_PLAN } from './plan';
 import { quarterPlanOf } from './quarters';
 import { planOf } from './town';
 
@@ -13,10 +13,7 @@ const STREETS: ReadonlySet<string> = new Set<StreetId>([
 ]);
 
 export function buildWays(laid: readonly LaidStreet[]): WayDef[] {
-  const ways: WayDef[] = ROADS.map(({ id, kind, band, axis }) => ({
-    id: id as WayId, name: NAV.ways[id], kind: kind === 'avenue' ? 'avenue' : id === 'quai_brumes' ? 'quai' : 'rue',
-    band: { ...band }, axis, streetId: STREETS.has(id) ? id as StreetId : null, closed: CLOSED_ROADS.includes(id),
-  }));
+  const ways: WayDef[] = [];
   ways.push({
     id: 'place_marche', name: NAV.ways.place_marche, kind: 'place', band: { ...STREET_PLAN.place_marche.band }, axis: 'x',
     streetId: 'place_marche', closed: true,
@@ -34,7 +31,7 @@ export function buildWays(laid: readonly LaidStreet[]): WayDef[] {
     }
     const band = { cx: x0, cz: z0, w: x1 - x0, d: z1 - z0 }, axis = band.w > band.d ? 'x' as const : 'z' as const;
     if (known) { Object.assign(known, { band, axis }); continue; }
-    const way: WayDef = { id: s.id, name: s.name, kind: s.kind === 'avenue' || s.kind === 'autoroute' || s.kind === 'chemin' ? s.kind : 'rue', band, axis, lines: [line], streetId: FRONTS.get(s.id) ?? null, closed: s.kind === 'chemin' };
+    const way: WayDef = { id: s.id, name: s.name, kind: s.id === 'quai_brumes' ? 'quai' : s.kind === 'avenue' || s.kind === 'autoroute' || s.kind === 'chemin' ? s.kind : 'rue', band, axis, lines: [line], streetId: STREETS.has(s.id) ? s.id as StreetId : FRONTS.get(s.id) ?? null, closed: s.kind === 'chemin' };
     named.set(s.name, way);
     ways.push(way);
   }

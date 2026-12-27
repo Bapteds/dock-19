@@ -1,10 +1,6 @@
 /**
- * La Banlieue, 94 × 90 cases : le coin (0, 0) de la ville, repris tel quel par `city.ts`. Propriétaire : dev-monde.
- * Bâtiments et mobilier sont dans `src/data/ville/`, rues et trottoirs dans `roads.ts` ; ici, ses postes, l'épicerie et la planque.
- * Emprises tirées de `src/data/assets.json`, plan expliqué dans docs/ASSETS.md.
- *
- *   x : 0-40 parcelles | 40-42 trottoir | 42-52 chaussée | 52-54 trottoir | 54-94 parcelles | 94 avenue Centrale
- *   z : 0-12 parcelles A | 12-26 rue des Acacias | 26-38 B | 38-52 rue du Moulin | 52-64 C | 64-78 rue de la Gare | 78-90 D
+ * La Banlieue : ses trois rues à prendre, l'épicerie et la planque. Propriétaire : dev-monde. Bâtiments et mobilier sont dans `src/data/ville/`,
+ * le tracé des rues dans `src/data/quartiers/ancienne.json`. Une rue à prendre se déplace d'un bloc : `AT`, avec les décalages de `reculs.json`.
  */
 import type { Cell, CellRect, HeistDef, HideoutDef, StreetDef, StreetId, Vec2 } from '../types';
 import { buildingOf } from './town';
@@ -14,8 +10,10 @@ export type V1StreetId = 'rue_acacias' | 'rue_moulin' | 'rue_gare';
 export const V1_STREETS: readonly V1StreetId[] = ['rue_acacias', 'rue_moulin', 'rue_gare'];
 
 const W = 94;
-/** Premier z de chaque rue : trottoir 2, chaussée 10, trottoir 2. */
-const STREET_Z: Record<V1StreetId, number> = { rue_acacias: 12, rue_moulin: 38, rue_gare: 64 };
+/** Coin de chaque rue, devant sa zone à prendre, où elle est droite : trottoir 2, chaussée 10, trottoir 2. Ses postes se comptent de là. */
+const AT: Record<V1StreetId, { x: number; z: number }> = { rue_acacias: { x: -3, z: -14 }, rue_moulin: { x: 2, z: 24 }, rue_gare: { x: -4, z: 60 } };
+/** À l'ouest elle tourne : milieu de sa chaussée, là où l'on arrive et d'où l'on repart. */
+const WEST: Record<V1StreetId, { x: number; z: number }> = { rue_acacias: { x: 3, z: -10 }, rue_moulin: { x: 8, z: 31 }, rue_gare: { x: 4, z: 61 } };
 
 type Spot = readonly [x: number, dz: number];
 interface StreetPlan {
@@ -40,11 +38,11 @@ const PLANS: Record<V1StreetId, StreetPlan> = {
   },
   rue_moulin: {
     capture: [70, 0, 14],
-    enemies: [[61, 1], [75, 1], [73, 1], [71, 12], [79, 12], [83, 12], [78, -5], [88, 1]],
-    reinforcements: [[92, 1], [90, 12], [80, -11], [83, 16]],
+    enemies: [[61, 1], [75, 1], [73, 1], [72, 15], [80, 15], [78, 17], [71, -4], [88, 1]],
+    reinforcements: [[92, 1], [80, -16], [71, -11], [66, -15]],
     civilians: [[25, 1], [36, 12], [57, 12], [77, 1], [20, 12]],
     patrol: [[56, 1], [68, 12], [86, 12], [72, -3]],
-    containers: [[73, -9], [69, 20], [90, 13], [55, -4]],
+    containers: [[71, -9], [69, 20], [90, 13], [55, -4]],
   },
   rue_gare: {
     capture: [74, 0, 16],
@@ -52,37 +50,37 @@ const PLANS: Record<V1StreetId, StreetPlan> = {
     // La dernière vague peut prendre l'équipe à revers par le carrefour.
     reinforcements: [[92, 1], [92, 12], [52, -8], [52, 22]],
     civilians: [[22, 1], [36, 12], [57, 12], [71, 1], [27, 12]],
-    patrol: [[58, 1], [71, 12], [87, 12], [69, -3]],
-    containers: [[80, -11], [75, 22], [90, 13], [68, 15]],
+    patrol: [[58, 1], [71, 12], [87, 12], [66, 1]],
+    containers: [[80, -11], [75, 25], [90, 13], [66, 12]],
   },
 };
 
 function street(id: V1StreetId): StreetDef {
-  const z = STREET_Z[id];
+  const { x: X, z } = AT[id], west = WEST[id];
   const plan = PLANS[id];
-  const at = ([x, dz]: Spot): Vec2 => ({ x: x + 0.5, z: z + dz + 0.5 });
+  const at = ([x, dz]: Spot): Vec2 => ({ x: X + x + 0.5, z: z + dz + 0.5 });
   return {
-    id, districtId: 'banlieue', band: { cx: 0, cz: z, w: W, d: 14 },
+    id, districtId: 'banlieue', band: { cx: X, cz: z, w: W, d: 14 },
     // Une rangée de parcelles de chaque côté, pour contourner par les passages et les cours.
-    area: { cx: 0, cz: z - 12, w: W, d: 38 },
-    playerSpawn: { cx: 1, cz: z + 4, w: 4, d: 6 },
-    exitZone: { cx: 0, cz: z, w: 5, d: 14 },
-    captureZone: { cx: plan.capture[0], cz: z + plan.capture[1], w: 10, d: plan.capture[2] },
+    area: { cx: X, cz: z - 15, w: W, d: 41 },
+    playerSpawn: { cx: west.x - 2, cz: west.z - 3, w: 4, d: 6 },
+    exitZone: { cx: west.x - 3, cz: west.z - 7, w: 5, d: 14 },
+    captureZone: { cx: X + plan.capture[0], cz: z + plan.capture[1], w: 10, d: plan.capture[2] },
     enemySpawns: plan.enemies.map(at),
     reinforcementSpawns: plan.reinforcements.map(at),
     // Au bout de l'avenue nord-sud : on les voit venir avant qu'ils coupent la route de la sortie.
-    policeSpawns: ([[41, -9], [52, -9], [41, 23], [52, 23]] as const).map(at),
+    policeSpawns: ([[41, -9], [52, -9], [41, 23], [id === 'rue_moulin' ? 49 : 52, 23]] as const).map(at),
     policeCarSlots: [
-      { rect: { cx: 43, cz: z + 4, w: 5, d: 2 }, rot: 3 },
-      { rect: { cx: 47, cz: z + 8, w: 5, d: 2 }, rot: 1 },
+      { rect: { cx: X + 43, cz: z + 4, w: 5, d: 2 }, rot: 3 },
+      { rect: { cx: X + 47, cz: z + 8, w: 5, d: 2 }, rot: 1 },
     ],
     roadblockSlots: [
-      { rect: { cx: 38, cz: z + 3, w: 1, d: 3 }, rot: 3 },
-      { rect: { cx: 38, cz: z + 8, w: 1, d: 3 }, rot: 3 },
+      { rect: { cx: X + 38, cz: z + 3, w: 1, d: 3 }, rot: 3 },
+      { rect: { cx: X + 38, cz: z + 8, w: 1, d: 3 }, rot: 3 },
     ],
     civilianSpawns: plan.civilians.map(at),
     patrol: plan.patrol.map(at),
-    containerSpots: plan.containers.map(([x, dz]) => ({ cx: x, cz: z + dz })),
+    containerSpots: plan.containers.map(([x, dz]) => ({ cx: X + x, cz: z + dz })),
   };
 }
 
@@ -92,7 +90,7 @@ const inShop = (x: number, z: number): Cell => ({ cx: SHOP.cx + x, cz: SHOP.cz +
 const inBase = (cx: number, cz: number, w: number, d: number): CellRect => ({ cx: BASE.cx + cx, cz: BASE.cz + cz, w, d });
 const DOORS: Cell[] = [inShop(5, 9), inShop(6, 9), inShop(9, 0)];
 /** Bord sud de la chaussée des Acacias : la zone de repli va jusque-là, où que soit la planque. */
-const ROAD_END = STREET_Z.rue_acacias + 12;
+const ROAD_END = -4;
 
 export interface Suburb {
   /** Cases de mur ouvertes : portes de l'épicerie et de la planque. */
@@ -127,6 +125,6 @@ export const BANLIEUE: Suburb = {
     ].map(({ pos, heading }) => ({ pos: { x: BASE.cx + pos.x, z: BASE.cz + pos.z }, heading })),
     // Les deux du cadre jaune, sous le toit, puis l'allée à droite de la planque, avant le premier pavillon.
     garageSlots: [[6.85, 4.65], [9.15, 4.65], [17.5, 3], [17.5, 8.2]].map(([x, z]) => ({ pos: { x: BASE.cx + x, z: BASE.cz + z }, heading: 0 })),
-    vehicleSpawn: { pos: { x: 7, z: STREET_Z.rue_acacias + 9.5 }, heading: Math.PI / 2 },
+    vehicleSpawn: { pos: { x: 5, z: -7 }, heading: 1.45 },
   },
 };

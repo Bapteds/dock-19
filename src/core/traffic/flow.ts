@@ -892,7 +892,8 @@ function blocked(f: Flow, v: Vehicle, m: MissionState, cause: Cause, length: num
   }
   if (isCalled(v)) {
     if (cause !== null && wait > CALLED.around && slip(f, v, length)) return;
-    if (wait > FREE.after && now >= (mem.demiTour ?? 0) && f.lanes[v.lane!.id].junction === null) {
+    // Un camion du port n'est pas pressé : à la ligne, il garde son tour.
+    if (wait > FREE.after && !(mem.port && mem.cause === 'croisement') && now >= (mem.demiTour ?? 0) && f.lanes[v.lane!.id].junction === null) {
       mem.demiTour = now + FREE.retry;
       if (free(f, v)) return;
     }

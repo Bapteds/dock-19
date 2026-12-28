@@ -268,7 +268,7 @@ export function found(ctx: SimContext, file: CaseFile, by: string | null, text: 
     aboutPlayer: file.byPlayer && memo.vu === true && bareFace(file), subjectId: victim?.personId ?? null, caseId: file.id,
   });
   if (file.kind === 'vol_voiture') return;
-  const way = isUpstairs(at) ? upstairsName(map, at) : map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'en ville', street = way[0].toLowerCase() + way.slice(1);
+  const way = isUpstairs(at) ? upstairsName(map, at) : streetName(map, file), street = way[0].toLowerCase() + way.slice(1);
   if (dead) {
     const gone = now + range(ctx, CRIME.aftermath.emptied);
     // Un remplaçant arrive quand le logement s'est vidé.
@@ -691,7 +691,7 @@ export function applyGesture(ctx: SimContext, caseId: EntityId, gesture: Gesture
   if (rng.chance(D.gestureClue[gesture])) putClue(ctx, file, { kind: 'trace', ref: gesture, label: gesture === 'message' ? 'Un message envoyé après la mort.' : `Une trace de passage dans ${isFlat(file) ? "l'appartement" : 'la maison'}.` });
   const team = state.mission?.units.filter((u) => u.faction === 'equipe').map((u) => u.id) ?? [];
   if (!INDOORS.has(gesture) && isWatched(state, unit.pos, team)) {
-    putClue(ctx, file, { kind: 'temoin', ref: null, label: `Quelqu'un a été vu devant la porte, ${isFlat(file) ? `${streetName(map, file)}, ${atFloor(sceneOf(map, file))}` : map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'dans la rue'}.`,
+    putClue(ctx, file, { kind: 'temoin', ref: null, label: `Quelqu'un a été vu devant la porte, ${isFlat(file) ? `${streetName(map, file)}, ${atFloor(sceneOf(map, file))}` : streetName(map, file)}.`,
       link: state.player.masked ? null : "on t'a vu devant la porte" });
   }
 }

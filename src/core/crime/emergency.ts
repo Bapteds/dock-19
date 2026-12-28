@@ -50,8 +50,8 @@ export function responseTo({ crime }: GameState, call: Pick<EmergencyCall, 'id' 
     if (here) worst = Math.min(worst, GRAVITY.indexOf(c.kind));
   }
   if (worst < Infinity) return RESPONSE[GRAVITY[worst]];
-  // Sans dossier : du bruit, ou bien un corps inconnu ou une perquisition.
-  return crime.memo[`bruit_${call.id}`] === true ? RESPONSE.bruit : RESPONSE.meurtre;
+  // Sans dossier : du bruit, un accident (`accident.ts`), ou bien un corps inconnu ou une perquisition.
+  return crime.memo[`bruit_${call.id}`] === true || crime.memo[`constat_${call.id}`] === true ? RESPONSE.bruit : RESPONSE.meurtre;
 }
 /** La police a posé un ruban autour de cet appel. Pour `render`, et `crowd` qui ne le passe pas. À un étage, la rue reste libre. */
 export const isTaped = (state: GameState, call: EmergencyCall): boolean => call.kind === 'police' && call.status === 'sur_place' && !isUpstairs(call.pos) && responseTo(state, call).tape;
@@ -86,7 +86,7 @@ export function callEmergency(ctx: SimContext, kind: EmergencyKind, pos: Vec2, c
   if (same) {
     const file = same.caseId === caseId ? null : crime.cases.find((c) => c.id === caseId) ?? null;
     // Venus pour du bruit, ils découvrent une affaire : la patrouille devient la sienne.
-    if (caseId !== null && same.caseId === null && crime.memo[`bruit_${same.id}`] === true) { same.caseId = caseId; delete crime.memo[`bruit_${same.id}`]; }
+    if (caseId !== null && same.caseId === null && (crime.memo[`bruit_${same.id}`] === true || crime.memo[`constat_${same.id}`] === true)) { same.caseId = caseId; delete crime.memo[`bruit_${same.id}`]; delete crime.memo[`constat_${same.id}`]; }
     // Déjà là pour moins grave : ils restent le temps qu'il faut.
     if (kind === 'police' && same.status === 'sur_place') same.leavesAt = Math.max(same.leavesAt, time.now + stayOf(state, same));
     // Une affaire de plus au même endroit : ils s'en chargent aussi, tout de suite ou en arrivant.
@@ -208,6 +208,7 @@ export function stepEmergency(ctx: SimContext): void {
       delete crime.memo[`attaque_${call.id}`];
       delete crime.memo[`attend_${call.id}`];
       delete crime.memo[`bruit_${call.id}`];
+      delete crime.memo[`constat_${call.id}`];
       delete crime.memo[`descend_${call.id}`];
       ctx.emit({ type: 'emergency_left', callId: call.id, kind: call.kind, pos: { ...call.pos } });
     }
@@ -380,7 +381,7 @@ export function forgetBodies(ctx: SimContext, file: CaseFile): boolean {
   return true;
 }
 /** Le blessé monte dans l'ambulance : son unité quitte la rue avec elle. */
-function carryOff(ctx: SimContext, patient: Unit | null): void {
+export function carryOff(ctx: SimContext, patient: Unit | null): void {
   const { mission } = ctx.state;
   if (!patient || !mission) return;
   const carrier = unitById(ctx.state, patient.carriedBy);

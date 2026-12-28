@@ -10,6 +10,7 @@ import { pointAt, project, sidesOf } from './flow';
 import { shapeOf, solid, specOf, touch, SKIN, type Disc, type Pose3, type Shape, poseOf, solidFrom } from './common';
 import { lanesAround, nearestLane } from '../world';
 import { apart, levelOn, nearBridge } from '../world/deck';
+import { isGateUp } from './gate';
 
 // Coût d'un mètre selon le sol. Réglages de tracé, sans effet sur l'équilibrage.
 const COST = { lane: 1, junction: 1, wrongWay: 2.4, oneWay: 6, motorway: 40, road: 1.5, sidewalk: 3.2, other: 4, tight: 8, squeeze: 10, vehicle: 12 };
@@ -93,7 +94,7 @@ function fieldOf(ctx: SimContext, share = 1): Field {
     }
   }
   const m = state.mission;
-  const key = `${state.seed}/${m?.id}/${state.traffic.gridVersion}/${state.traffic.takenObjects.length}/${m?.props.length}/${m?.containers.length}/${m?.memo.grille}`;
+  const key = `${state.seed}/${m?.id}/${state.traffic.gridVersion}/${state.traffic.takenObjects.length}/${m?.props.length}/${m?.containers.length}/${m?.memo.grille}/${isGateUp(state)}`;
   if (field.key !== key) { field.key = key; field.version++; }
   return field;
 }

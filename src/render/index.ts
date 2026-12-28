@@ -40,6 +40,7 @@ import { Sky } from './sky';
 import { Traffic, type TrafficVehicle } from './traffic';
 import { Weather } from './weather';
 import { heightOf } from '../core/world/deck';
+import { PortArm } from './gate';
 import { Bridges } from './bridge';
 
 export interface RenderStats { calls: number; triangles: number; ms: number; scale: number; lights: number; geometries: number; textures: number }
@@ -211,6 +212,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let lib: Library | null = null;
   let city: City | null = null;
   let bridges: Bridges | null = null;
+  let portArm: PortArm | null = null;
   let weather: Weather | null = null;
   let people: Characters | null = null;
   let crowd: Crowd | null = null;
@@ -1540,6 +1542,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       // comprise. Sinon c'est une image du jeu qui se fige.
       propMaterial = patchMaterial(new MeshLambertMaterial({ map: lib.palette }), 'prop');
       propNeon = patchMaterial(new MeshBasicMaterial({ map: lib.palette }), 'propNeon');
+      portArm = new PortArm(map, lib, { solid: propMaterial, neon: (propNeon ??= patchMaterial(new MeshBasicMaterial({ map: lib.palette }), 'propNeon')) });
+      scene.add(portArm.group);
       const shape = new PlaneGeometry(0.01, 0.01), batch = new BatchedMesh(1, 4, 6, propMaterial);
       batch.addInstance(batch.addGeometry(shape));
       const rare = [batch, new Mesh(shape, propMaterial), new Mesh(shape, propNeon)];
@@ -1620,6 +1624,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (city.version !== cityVersion) { cityVersion = city.version; weather.setHalos(city.halos); }
       bridges?.update(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2, hero.pose ? { x: hero.pose.x, z: hero.pose.z, level: hero.pose.unit.pos.level } : null, realDt);
       updateDynamic(frame, realDt);
+      portArm?.update(frame?.state ?? null, map, iso.target);
       updateMask(frame, realDt);
       updateLowering(frame, paused ? 0 : realDt);
       if (frame) knocked?.update(frame.state.traffic.knocked ?? [], iso.target, frame.state.time.now - (1 - frame.alpha) * TICK_DT, (x, z, force) => fx.dust(x, 0.1, z, 2 + Math.round(force)));
@@ -1667,7 +1672,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         if (hero.pose && hero.pose.unit.vehicleId === null && hero.pose.unit.life === 'actif') hurt.blow(marks, hero.pose);
         aim.update(frame, map, conducted(frame), cursor && onBody(frame, cursor), cursor, iso.angle, realDt, marks, over);
       }
-      minds.update(frame, dt, iso.right, iso.up, hero.pose && { ...hero.pose, level: hero.pose.unit.pos.level }, (u) => restOf(frame!, u), marks, over);
+      minds.update(frame, dt, iso.right, iso.up, hero.pose && { ...hero.pose, level: hero.pose.unit.pos.level }, (u) => restOf(frame!, u), marks, over, home?.busy);
       marks.end();
       over.end();
       sky.frame(iso.target, Math.min(CITY_ZOOM_MAX, iso.view * Math.max(1, iso.aspect) * 0.62));
@@ -1796,6 +1801,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       post.dispose();
       lib?.dispose();
       for (const m of [...dynamic.children, ...[...bottles.values()].flat()] as Mesh[]) m.geometry.dispose();
+      portArm?.dispose();
       propMaterial?.dispose();
       propNeon?.dispose();
       maskTexture.dispose();

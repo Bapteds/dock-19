@@ -656,6 +656,8 @@ export class City {
         const c = rectCenter(o.rect), p: Placed = { asset: o.asset, x: c.x, y: o.y, z: c.z, rotY: turnOf(o), glow: this.glowOf(o.asset, c.x, c.z) };
         // -1 : jamais effacé par la découpe des murs, le feu doit rester lisible.
         if (o.asset === 'feu_tricolore') { p.obj = -1; main.add(p); this.attach(p, spots, out.halos); continue; }
+        // Son bras se lève : il est dessiné à part (`gate.ts`).
+        if (o.asset === 'barriere_levante') p.without = 'bras';
         if (o.asset === 'arbre') Object.assign(p, this.treeOf(o, c.x, c.z));
         if (isTree(o.asset)) { p.obj = TREE; out.trees.push(p); }
         // Voitures et mobilier : ce qu'on vole ou renverse quitte le décor, avec sa lumière.

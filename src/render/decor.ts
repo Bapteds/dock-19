@@ -27,9 +27,14 @@ export const DAYLIGHT: Rgb = [1.02, 0.97, 0.86];
 /** Veilleuse au-dessus d'un rideau, et reflet de la fontaine. */
 export const NIGHT_LAMP: Rgb = [0.42, 0.27, 0.13], POOL: Rgb = [0.10, 0.46, 0.50];
 
+/** Boîte de nuit : trois taches de couleur tournent sur la piste, une dans les platines, l'ambre au bar et au comptoir. Lent : un tour en 40 secondes. */
+export const CLUB = { dim: 0.52, colors: [[1.0, 0.16, 0.52], [0.16, 0.34, 1.05], [0.58, 0.16, 1.0]] as readonly Rgb[], decks: [0.36, 0.22, 0.95] as Rgb, amber: [1.0, 0.56, 0.20] as Rgb, turn: Math.PI / 20 };
+/** Teinte des dalles et des platines à cet instant : elle glisse d'une couleur à l'autre. */
+export const clubTint = (t: number, out: Color): Color => out.setRGB(0.72 + 0.28 * Math.sin(t * 0.5), 0.66 + 0.30 * Math.sin(t * 0.37 + 2.1), 0.84 + 0.16 * Math.sin(t * 0.43 + 4.2));
+
 /** Les autres lieux : les murs surtout, et le sol quand le genre l'appelle. */
 const KINDS: Partial<Record<VenueKind, Decor>> = {
-  supermarche: decor(undefined, null, '#5f7a69'), restaurant: decor(undefined, null, '#8c5a40'), boite: decor(undefined, null, '#5a3585'),
+  supermarche: decor(undefined, null, '#5f7a69'), restaurant: decor(undefined, null, '#8c5a40'), boite: decor('wood', '#4a3f58', '#4b2c70'),
   hopital: decor(undefined, null, '#3f8584'), banque: decor(undefined, null, '#5a3f2e'), sport: decor(undefined, null, '#a8552c'), station: decor(undefined, null, '#a87a2c'),
 };
 const BACK: readonly ModuleId[] = ['reserve', 'bureau', 'cuisine', 'salle_de_bain'];

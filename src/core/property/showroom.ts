@@ -20,7 +20,7 @@ import { witnessed } from '../traffic/boarding';
 import { applyHomeCommand, getMap, sheetOf, spawnEnemy } from '../world';
 import { addHeat, callPatrol } from '../world/police';
 import {
-  buildingOfSeller, displayPlaces, distrust, frontRow, hpOf, isAtDisplay, isAtSeller, isBanned, isSellerOpen, isWary, levelOf, offerOf, placeOf, purseOf, removeOffer, resaleOf, stepStock,
+  buildingOfSeller, displayCars, displayPlaces, distrust, frontRow, hpOf, isAtDisplay, isAtSeller, isBanned, isSellerOpen, isWary, levelOf, offerOf, placeOf, purseOf, removeOffer, resaleOf, stepStock,
 } from './dealers';
 import { cash } from './lease';
 
@@ -34,11 +34,12 @@ const YARD = 22;
 /** Le vendeur rentre au comptoir, ou s'éloigne, puis n'est plus suivi. En secondes et en mètres. */
 const WALK_IN = 20, RUN_OFF = 60, GONE = 30;
 
-/** La sortie du personnage, dans la rue, sans bagarre en cours. */
-function calmTown(state: GameState): MissionState | null {
-  const { mission } = state;
-  return mission?.sortie?.player && !mission.outcome && mission.sortie.civic === null && mission.kind === 'sortie' && mission.stage === 'approche' ? mission : null;
+/** La sortie du personnage, dans la rue. */
+function inTown({ mission }: GameState): MissionState | null {
+  return mission?.sortie?.player && !mission.outcome && mission.sortie.civic === null && mission.kind === 'sortie' ? mission : null;
 }
+/** La même, sans bagarre en cours. */
+const calmTown = (state: GameState): MissionState | null => (state.mission?.stage === 'approche' ? inTown(state) : null);
 const isBack = (test: TestDrive, car: Vehicle): boolean => distance(car.pos, test.back) <= BACK && Math.abs(car.speed) <= STILL;
 const carriesBody = (state: GameState, car: Vehicle): boolean => state.npc.bodies.some((b) => b.vehicleId === car.id);
 
@@ -56,7 +57,8 @@ export function checkShowroom(state: GameState, c: ShowroomCommand): RejectReaso
     return isBack(test, car) && (unit.vehicleId === car.id || reachGap(car, unit.pos) <= MISSIONS.sortie.interactDistance) ? null : 'hors_de_portee';
   }
   if (unit.carrying !== null || state.player.bodyId !== null) return 'personnage_indisponible';
-  if (test || !calmTown(state)) return 'pas_au_calme';
+  // Voler n'attend pas le calme : le vigile a pu appeler, il reste le temps de filer avec.
+  if (test || !(c.type === 'take_display_car' ? inTown(state) : calmTown(state))) return 'pas_au_calme';
   if (!offerOf(state, dealerId, index)) return 'introuvable';
   if (c.type === 'take_display_car') {
     // De jour, le vendeur est là : on lui demande un essai.
@@ -90,7 +92,10 @@ export function applyShowroom(ctx: SimContext, c: ShowroomCommand): RejectReason
 function waysOut(ctx: SimContext, id: DealerId, index: number): Pose[] {
   const row = frontRow(ctx.map, id, ESTATE.dealers[id].offers), at = placeOf(ctx.state, id, index), own = sheetOf(ctx.state, ctx.map) ? null : displayPlaces(ctx.state, ctx.map, id)[at];
   const near = [...row].sort((a, b) => distance(a.pos, row[at]?.pos ?? a.pos) - distance(b.pos, row[at]?.pos ?? b.pos));
-  return own ? [own, ...near.filter((p) => p !== own)] : near;
+  // Jamais sur une autre voiture exposée. Dans une salle, elles ne gênent pas la rue.
+  const taken = displayCars(ctx.state, ctx.map).filter((c) => c.at.pos.level === undefined && !(c.dealerId === id && c.index === index));
+  const free = near.filter((p) => !taken.some((c) => distance(c.at.pos, p.pos) < 2));
+  return own ? [own, ...free.filter((p) => p !== own)] : free;
 }
 /** La voiture de cette offre, dehors, le personnage au volant. Du dedans, il passe d'abord la porte : l'étage se ferme comme d'habitude. */
 function putAtWheel(ctx: SimContext, unit: Unit, offer: CarOffer, places: readonly Pose[], guest: Unit | null): Vehicle | null {

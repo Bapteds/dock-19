@@ -25,6 +25,12 @@ const OFF_ROAD = 12;
 /** Mètres de champ libre devant qui est reposé, d'un côté au moins : une encoche entre deux façades en biais est libre et reliée, mais on n'y marche pas. */
 const ROOM = 3;
 
+/** Là où devrait être le nez : à `aside` mètres de l'axe quand elle double ou se range (`memo.ecart`). */
+function besideLane(lane: Parameters<typeof pointAt>[0], at: number, aside: number): Vec2 {
+  const on = pointAt(lane, at), way = headingAt(lane, at);
+  return { x: on.x + Math.cos(way) * aside, z: on.z - Math.sin(way) * aside };
+}
+
 const reached = new WeakMap<MapDef, Uint8Array>();
 /** Cases où l'on va à pied depuis la porte de la planque, sur la carte nue. Une fois par carte, au premier besoin. */
 function onFoot(map: MapDef): Uint8Array {
@@ -183,7 +189,7 @@ function settleVehicle(ctx: SimContext, v: Vehicle): boolean {
     // Les voies sont numérotées à chaque version de la carte : la sienne n'est plus sous ses roues.
     const nose = { x: v.pos.x + (Math.sin(v.heading) * shape.l) / 2, z: v.pos.z + (Math.cos(v.heading) * shape.l) / 2 };
     const lane = lanes[v.lane.id];
-    if (lane && v.lane.at <= lane.length + 0.5 && distance(nose, pointAt(lane, v.lane.at)) < OFF_LANE && v.route.every((id, i) => lanes[i ? v.route[i - 1] : lane.id].next.includes(plainTurn(id)))) return false;
+    if (lane && v.lane.at <= lane.length + 0.5 && distance(nose, besideLane(lane, v.lane.at, Number(v.memo.ecart ?? 0))) < OFF_LANE && v.route.every((id, i) => lanes[i ? v.route[i - 1] : lane.id].next.includes(plainTurn(id)))) return false;
     v.lane = null;
     v.route = [];
     const heavy = VEHICLES[v.model].heavy, up = (v.pos.level ?? 0) > 0;

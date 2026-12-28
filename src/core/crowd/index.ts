@@ -92,7 +92,8 @@ export function stepCrowd(ctx: SimContext): void {
   if (!c.team.length) return;
   if (!alive.has(crowd)) {
     alive.add(crowd);
-    if (!crowd.walkers.length) populate(c);
+    // Relue sans ses passants, elle se repeuple. Mais une rue vide au moment d'enregistrer le reste : sinon la partie relue tirerait au sort de trop.
+    if (!crowd.walkers.length && crowd.memo.vide !== true) populate(c);
   }
 
   for (const e of ctx.events) {
@@ -129,6 +130,7 @@ export function stepCrowd(ctx: SimContext): void {
     refill(c, SLOW * ctx.dt);
     demote(c);
   }
+  if (!crowd.walkers.length) crowd.memo.vide = true; else delete crowd.memo.vide;
 }
 
 /** Rue tenue depuis longtemps, dans un quartier qui respecte le clan : on salue l'équipe. */

@@ -56,7 +56,8 @@ export function dealerRefusal(s: GameState, c: Command, reason: RejectReason): s
     case 'en_vue': return 'Le vendeur te voit : demande un essai, ou reviens la nuit';
     case 'pas_encore_disponible': return shut(s, id);
     case 'respect_insuffisant': return 'Il ne veut plus te voir ici';
-    case 'deja_fait': { const days = Math.max(1, Math.ceil(((stockOf(s, id)?.theftAt ?? 0) - s.time.now) / CLOCK.dayLength)); return `On lui a volé une voiture : reviens dans ${days} jour${days > 1 ? 's' : ''}`; }
+    case 'deja_fait': { const until = stockOf(s, id)?.theftAt ?? 0, days = Math.max(1, Math.ceil((until - s.time.now) / CLOCK.dayLength)), wait = `${days} jour${days > 1 ? 's' : ''}`, cause = grudge[id];
+      return cause?.until !== until ? `Il se méfie de toi : reviens dans ${wait}` : cause.unpaid ? `Tu n'as pas pu tout payer. Plus d'essai ${days >= CLOCK.weekDays ? 'pendant une semaine' : `avant ${wait}`}` : `On lui a volé une voiture : reviens dans ${wait}`; }
     case 'pas_au_calme': return s.estate.testDrive ? 'Rends d\'abord la voiture que tu essaies' : s.police.level > 0 ? 'La police te cherche : il refuse' : 'Pas pendant une bagarre';
     case 'emplacement_occupe': return 'La sortie est bloquée';
     case 'personnage_indisponible': return 'Libère-toi d\'abord les mains';
@@ -142,10 +143,14 @@ function isHere(s: GameState, c: CarSheet): boolean {
   if (c.wreck !== null) { const r = checkCommand(s, { type: 'sell_wreck', vehicleId: c.wreck }); return r !== 'hors_de_portee' && r !== 'introuvable'; }
   return !!stockOf(s, c.dealerId)?.forSale[c.index] && (isAtSeller(s, map, c.dealerId) || isAtDisplay(s, map, c.dealerId, c.index));
 }
-let damage = 0;
-/** À chaque image. La casse se lit pendant l'essai : une fois la voiture rendue, il est trop tard. */
+/** Payé depuis la dernière image : à la fin d'un essai, c'est la casse réellement réglée. */
+let paid = 0;
+/** Pourquoi un vendeur se méfie. La partie ne garde que la date : après un rechargement, la phrase reste neutre. */
+const grudge: Partial<Record<SellerId, { until: number; unpaid: boolean }>> = {};
+const resent = (s: GameState, id: SellerId, unpaid: boolean): void => { grudge[id] = { until: stockOf(s, id)?.theftAt ?? 0, unpaid }; };
+/** À chaque image. */
 export function watchCar(s: GameState): void {
-  if (s.estate.testDrive) damage = testDamage(s);
+  paid = 0;
   if (store.local.car && (!isHere(s, store.local.car) || !isDirectView(s))) closeCar(true);
 }
 /** Commande et refus d'un choix. */
@@ -258,12 +263,20 @@ export function TestLine() {
 
 export function handleDealers(e: GameEvent, state: GameState): void {
   switch (e.type) {
+    case 'resources_changed': if (e.cause === 'achat') paid += Math.max(0, -(e.delta.money ?? 0)); break;
+    case 'dirty_changed': if (e.cause === 'achat') paid += Math.max(0, -e.delta); break;
     case 'test_drive_changed':
       if (e.change === 'debut') store.toast('Le vendeur monte avec toi. Ramène-la à sa place');
-      else if (e.change === 'rendue') store.toast(damage > 0 && state.player.status.kind === 'libre' ? `Voiture rendue, ${money(damage)} de dégâts` : 'Voiture rendue', damage > 0 ? 'info' : 'bon');
-      else store.announce('Voiture non rendue', 'C\'est un vol : le vendeur donne la plaque', 'police', 3);
+      else if (e.change === 'rendue') {
+        // Un essai ne se propose pas à qui il se méfie : s'il se méfie maintenant, c'est qu'il n'a pas été remboursé.
+        const unpaid = (stockOf(state, e.dealerId)?.theftAt ?? 0) > state.time.now;
+        if (unpaid) resent(state, e.dealerId, true);
+        // Rendue, la voiture quitte la rue ; détruite, son épave y reste.
+        const what = unpaid || vehicleById(state, e.vehicleId) ? 'Accident' : 'Voiture rendue', cost = paid > 0 ? `, ${money(paid)} de dégâts payés` : '';
+        store.toast(`${what}${cost}${unpaid ? '. Tu n\'as pas pu tout payer. Plus d\'essai pendant une semaine.' : ''}`, unpaid ? 'mauvais' : paid > 0 ? 'info' : 'bon');
+      } else { resent(state, e.dealerId, false); store.announce('Voiture non rendue', 'C\'est un vol : le vendeur donne la plaque', 'police', 3); }
       break;
-    case 'display_car_taken': store.announce('L\'alarme sonne', 'La police est prévenue', 'police', 2); break;
+    case 'display_car_taken': resent(state, e.dealerId, false); store.announce('L\'alarme sonne', 'La police est prévenue', 'police', 2); break;
     case 'wreck_sold': store.toast(`Vendue à la casse : +${money(e.money)}`, 'bon'); break;
     default:
   }

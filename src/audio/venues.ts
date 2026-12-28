@@ -5,10 +5,11 @@
 import type { Frame } from '../app/api';
 import { rectCenter } from '../core/query';
 import type { EventOf, GameEvent, GameState, MapDef, Vec2, VenueKind } from '../core/types';
+import { portGate } from '../core/traffic';
 import { floorOf, isVenueOpen, sheetOf } from '../core/world';
-import { VENUES } from '../data';
+import { VEHICLES, VENUES } from '../data';
 import { rand } from './dsp';
-import { LoopVoice, type Engine } from './engine';
+import { LoopVoice, type Engine, type Placement } from './engine';
 import type { SoundId } from './sounds';
 import type { Space } from './space';
 
@@ -33,7 +34,9 @@ const EMPTY = 0.2, FULL = 0.75;
 /** Rideaux qui bougent ensemble : les plus proches seulement, l'un après l'autre. Les autres se fondent dans ceux-là. Secondes. */
 const SHUTTERS = { heard: 4, apart: 0.34, reach: 14, forced: 42 };
 /** Le quai au travail, autour de la capitainerie. */
-const QUAY: readonly (readonly [SoundId, number])[] = [['conteneur', 4], ['treuil', 4], ['grincement', 2], ['recul', 2]];
+const QUAY: readonly (readonly [SoundId, number])[] = [['conteneur', 4], ['treuil', 4], ['grincement', 2]];
+/** Barrière et camion qui recule : `reach` de `space.place`, puis fondu jusqu'à `range` mètres. Un bip toutes les `every` secondes. */
+const GATE = { reach: 9, range: 38 }, REVERSE = { reach: 9, range: 38, every: 0.78, speed: -0.25, mass: 3.5 };
 
 export class VenueSounds {
   /** 0 à 1 : la musique du lieu remplace celle du jeu. */
@@ -43,6 +46,9 @@ export class VenueSounds {
   private readonly water: LoopVoice;
   /** Rideaux annoncés à cette image : triés et joués ensemble. */
   private moving: { pos: Vec2; up: boolean }[] = [];
+  private readonly gateMotor: LoopVoice;
+  private gateMoved: 'monte' | 'descend' | null = null;
+  private beepIn = 0;
   private map: MapDef | null = null;
   private doors = new Map<string, Vec2 | null>();
   private soundIn = 2;
@@ -52,12 +58,15 @@ export class VenueSounds {
   constructor(private readonly engine: Engine, private readonly space: Space) {
     this.club = new LoopVoice(engine, 'lagon', engine.world, 0.2);
     this.people = new LoopVoice(engine, 'foule', engine.world, 0.5, true);
+    this.gateMotor = new LoopVoice(engine, 'barriere_moteur', engine.world, 0.05);
     this.water = new LoopVoice(engine, 'fontaine', engine.world, 0.3, true);
   }
   reset(): void {
     this.soundIn = 2;
     this.quayIn = 3;
     this.moving = [];
+    this.gateMoved = null;
+    this.beepIn = 0;
   }
 
   /** Sa porte, ou le milieu du bâtiment s'il n'en a pas. null : pas sur cette carte. */
@@ -78,6 +87,8 @@ export class VenueSounds {
     this.updateClub(live, map, here);
     this.updatePeople(gameDt, live, map, here);
     if (live && map) this.updateQuay(gameDt, live, map);
+    this.updateGate(live, map);
+    if (live) this.updateReverse(gameDt, live);
     this.playShutters();
   }
 
@@ -161,6 +172,40 @@ export class VenueSounds {
     let roll = rand(0, QUAY.reduce((sum, [, w]) => sum + w, 0));
     const [sound] = QUAY.find(([, w]) => (roll -= w) <= 0) ?? QUAY[0]!, turn = rand(0, Math.PI * 2), away = rand(12, 34);
     this.engine.play(sound, { at: this.space.place({ x: at.x + Math.cos(turn) * away, z: at.z + Math.sin(turn) * away }, 24), gain: rand(0.7, 1), priority: 0 });
+  }
+
+  /** Placé, et éteint en douceur au bord de sa portée. null : trop loin. */
+  private near(pos: Vec2, { reach, range }: { reach: number; range: number }): Placement | null {
+    const gap = this.space.distance(pos);
+    if (gap >= range) return null;
+    const at = this.space.place(pos, reach);
+    return { ...at, gain: at.gain * Math.min(1, (range - gap) / 12) };
+  }
+  /** Le bras du port : son moteur tant qu'il bouge, puis la butée. */
+  private updateGate(live: GameState | null, map: MapDef | null): void {
+    // En pause, le mouvement reprendra : on n'oublie rien.
+    if (!live || !map) return this.gateMotor.set(0);
+    const gate = portGate(live, map), was = this.gateMoved, rect = gate && (gate.moving || was) ? map.objects.find((o) => o.id === gate.objectId)?.rect : undefined;
+    this.gateMoved = gate?.moving ?? null;
+    const at = rect ? this.near(rectCenter(rect), GATE) : null;
+    if (!gate || !at) return this.gateMotor.set(0);
+    // Il monte en forçant, il descend retenu.
+    this.gateMotor.set(gate.moving ? 0.6 * at.gain : 0, at.pan, Math.min(3200, at.cutoff), gate.moving === 'descend' ? 0.86 : 1);
+    if (was && !gate.moving) this.engine.play(gate.open >= 1 ? 'barriere_haut' : 'barriere_bas', { at });
+  }
+  /** Un poids lourd recule sans le joueur au volant : le plus proche bipe, un seul à la fois. */
+  private updateReverse(gameDt: number, live: GameState): void {
+    this.beepIn -= gameDt;
+    if (this.beepIn > 0) return;
+    let best: Placement | null = null;
+    for (const v of live.traffic.vehicles) {
+      if (v.mode !== 'circule' || !(v.speed < REVERSE.speed) || VEHICLES[v.model].mass < REVERSE.mass) continue;
+      const at = this.near(v.pos, REVERSE);
+      if (at && (!best || at.gain > best.gain)) best = at;
+    }
+    if (!best) return;
+    this.beepIn = REVERSE.every;
+    this.engine.play('recul_bip', { at: best });
   }
 
   /** Vrai si l'événement est traité ici. */

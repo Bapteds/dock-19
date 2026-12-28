@@ -12,10 +12,10 @@ const opt = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith(
 const src = (p) => JSON.stringify(`${ROOT}src/core/${p}`);
 const { ville: V, file } = await charge({
   plus: `export * as JEU from ${src('sim.ts')}; export * as TYPES from ${src('types.ts')}; export * as Q from ${src('query.ts')}; export * as LIEU from ${src('world/geometry.ts')};
-    export * as NAPPE from ${src('world/sheet.ts')}; export * as REMISE from ${src('world/settle.ts')}; export * as BIENS from ${src('property/index.ts')}; export * as TOUCHE from ${src('player/index.ts')};
+    export * as GENS from ${src('npc/index.ts')}; export * as NAPPE from ${src('world/sheet.ts')}; export * as REMISE from ${src('world/settle.ts')}; export * as BIENS from ${src('property/index.ts')}; export * as TOUCHE from ${src('player/index.ts')};
     export * as ROUTE from ${src('traffic/index.ts')}; export * as HORLOGE from ${src('city/clock.ts')}; export * as STOCK from ${src('property/dealers.ts')}; export { VENUES, CLOCK, HOMES } from ${src('../data/index.ts')};`,
 });
-const { JEU, TYPES, Q, LIEU, NAPPE, REMISE, BIENS, TOUCHE, ROUTE, STOCK, HORLOGE, VENUES, CLOCK, HOMES, MONDE: W } = V, map = W.getMap();
+const { GENS, JEU, TYPES, Q, LIEU, NAPPE, REMISE, BIENS, TOUCHE, ROUTE, STOCK, HORLOGE, VENUES, CLOCK, HOMES, MONDE: W } = V, map = W.getMap();
 let fautes = 0;
 const dit = (ok, texte) => { if (!ok) fautes++; console.log(`${ok ? 'ok   ' : 'ECHEC'} ${texte}`); };
 const voulu = (id) => !opt.lieu || opt.lieu.split(',').includes(id), lieux = map.venues.filter((v) => voulu(v.id)), towers = map.towers.filter((t) => t.venue && voulu(t.id));
@@ -147,7 +147,7 @@ function chambre(tower, venue) {
   moi().stress = 80; const dedans = LIEU.freeSpot(S, map, W.fromHome(map, home, Q.rectCenter(home.interior)), but); pose(moi(), dedans); joue(1.1);
   dit(W.inHome(map, home, moi().pos) && moi().stress === 0, 'dans sa chambre, plus de stress');
   S.crime.stain = { outfit: S.player.outfit ?? 'ville', at: S.time.now, caseId: null };
-  const eau = W.counterNear(S, map, 'laver') ?? (() => { for (const r of etage.rooms.filter((o) => o.module === 'salle_de_bain')) { const p = LIEU.freeSpot(S, map, W.fromHome(map, home, Q.rectCenter(r.rect)), dedans); pose(moi(), p); const n = W.counterNear(S, map, 'laver'); if (n) return n; } return null; })();
+  const eau = W.counterNear(S, map, 'laver') ?? (() => { for (const r of etage.rooms.filter((o) => ['salle_de_bain', 'cuisine'].includes(o.module))) { const p = LIEU.freeSpot(S, map, W.fromHome(map, home, Q.rectCenter(r.rect)), dedans); pose(moi(), p); const n = W.counterNear(S, map, 'laver'); if (n) return n; } return null; })();
   dit(!!eau && sert({ venueId: id, counterId: eau.counter.id }).non === null && S.crime.stain === null, 'se lave dans sa chambre');
   // Midi passé : la chambre reste ouverte tant qu'il y est, puis se referme derrière lui.
   S.time.now = until + 1; joue(1.2);
@@ -179,6 +179,29 @@ function voitures(dealerId, entre) {
   essaie('à l\'essai : au volant, dehors', riche, (d) => ({ type: 'test_drive', dealerId, index: d.index }), () => moi().vehicleId !== null && moi().pos.level === undefined && !!S.estate.testDrive);
   neuve(); attends(v.id, true); attends(v.id, false); S.time.now += 90;
   essaie('volée la nuit : au volant, dehors, alarme', () => pose(moi(), STOCK.displayPlaces(S, map, dealerId)[0].pos), (d) => ({ type: 'take_display_car', dealerId, index: d.index }), (ev) => moi().vehicleId !== null && moi().pos.level === undefined && ev.some((e) => e.type === 'display_car_taken'));
+}
+
+/** Chaque employé à son poste se voit et se menace depuis la place du client. Une partie copiée par comptoir : la peur de l'un ne vide pas les autres. */
+function menaces(tower, venue) {
+  neuve(); attends(tower.id, true); S.time.now += 60; equipe().forEach((u) => pose(u, tower.door)); envoie({ type: 'take_floor', towerId: tower.id, floor: 0, by: 'porte' }); joue(4);
+  const depart = structuredClone(S), tenus = venue.counters.filter((c) => c.clerk), mal = []; let cedent = 0;
+  for (const c of tenus) {
+    S = structuredClone(depart); sim = JEU.createSim(S); joue(0.35 * tenus.indexOf(c)); pose(moi(), c.pos);
+    let u = null; for (let i = 0; i < 40 && !(u = GENS.clerkAt(S, c)); i++) { joue(0.5); pose(moi(), c.pos); }
+    if (!u) { mal.push(`${c.id} : personne`); continue; }
+    if (!LIEU.lineOfSight(S, map, c.pos, c.clerk.pos) || !LIEU.lineOfSight(S, map, c.clerk.pos, c.pos)) mal.push(`${c.id} : caché`);
+    Object.assign(moi().weapon, { id: 'pistolet', ammo: 8 });
+    // Refuser, fuir ou appeler est son droit : on insiste, tant qu'il est là.
+    let non = null, cede = false;
+    for (let k = 0; k < 4 && !cede; k++) {
+      const r = refus(envoie({ type: 'demand', target: { unitId: u.id }, what: 'argent' }));
+      if (!k) non = r;
+      cede = joue(4).some((e) => e.type === 'demand_met' && e.unitId === u.id && e.money > 0);
+    }
+    if (non) mal.push(`${c.id} : ${non}`);
+    if (cede) cedent++;
+  }
+  dit(!mal.length, `${tenus.length} employés vus et menacés depuis la place du client, ${cedent} donnent l'argent${mal.length ? ` : ${mal.join(', ')}` : ''}`);
 }
 
 for (const tower of towers) {
@@ -244,6 +267,8 @@ for (const tower of towers) {
   ev = [...envoie({ type: 'take_floor', towerId: id, floor: null, by: 'porte' }), ...joue(1)];
   dit(!refus(ev) && !S.homes.sheet && !S.homes.active && moi().pos.level === undefined && equipe().every((u) => u.pos.level === undefined) && S.police.level === 0 && !S.crime.cases.some((c) => c.buildingId === id || c.homeId?.startsWith(id)), 'ressorti dans la rue, aucun délit');
   dit(!S.homes.list[venue.shops[0].home.id], 'la visite ne laisse aucune trace dans la sauvegarde');
+
+  menaces(tower, venue);
 
   if (sac.hours[1] - sac.hours[0] === 24) continue;
   console.log(`${name}, la fermeture`);

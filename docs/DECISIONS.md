@@ -446,3 +446,5 @@ Baptiste a demandé d'aller jusqu'au bout des réparations, de la grande ville e
 - **Rencontrer un commanditaire** : avec un contrat en cours, cela renseigne sur la cible autant qu'une photo.
 - **Bijoux, parfums et fleurs de la Galerie** : rien à acheter pour l'instant, seulement à voler. Les cadeaux à offrir viendront avec la vie des habitants (vague 6).
 - **Voiture détruite pendant un essai** : ce n'est pas un vol. Le joueur paie, 5 000 $ au plus. S'il n'a pas assez, il donne tout et n'a plus d'essai pendant une semaine.
+- **Employé menacé d'une arme** : il décide une seule fois. Il cède environ 6 fois sur 10 selon son caractère, sinon il fuit ou appelle, sans se battre. Insister n'y change rien.
+- **Podiums du Salon** : fixes, sans plateau tournant.

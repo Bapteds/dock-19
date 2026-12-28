@@ -26,8 +26,11 @@ import { clearDrive, readOrder, stepDriven } from './drive';
 import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
 import { lanesAround } from '../world';
 import { settleLevel } from '../world/deck';
+import { rehearsePort, stepPort } from './port';
 
 export { lightAt } from './lights';
+/** V5. Barrière du port de commerce, en lecture : dessin et son. */
+export { portGate, type PortGate } from './gate';
 export { damageVehicle } from './damage';
 export { byWheel, emptyVehicle, execBoard, pullOut } from './boarding';
 /** Piste d'essai, développement seulement (`?piste`). */
@@ -82,6 +85,7 @@ function rehearse(real: SimContext): void {
     // Une fois sur deux, il part serré contre quelque chose.
     manoeuvre(ctx, car, [-3, 0, 3, 6, 9].map((d) => ({ ...pointAt(other, back + d), h: headingAt(other, back + d) })), 0.4, i % 2 ? [{ ...fromLocal(car, 0, 1.8), r: 1, vx: 0, vz: 0, soft: false, id: 0 }] : []);
   }
+  rehearsePort(ctx);
 }
 const REHEARSALS = 12;
 
@@ -95,6 +99,7 @@ export function stepTraffic(ctx: SimContext): void {
   scare(ctx);
   stepPopulation(ctx, m);
   stepCalls(ctx, m);
+  stepPort(ctx, m);
   for (const v of traffic.vehicles) {
     // Un équipage qui suivait les voies reçoit un but : le conducteur prend la main.
     if ((v.mode !== 'circule' && v.mode !== 'fuite') || driverOf(ctx, v)?.order?.type !== 'conduire') continue;

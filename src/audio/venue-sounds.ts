@@ -71,6 +71,20 @@ export const VENUE_SOUNDS = {
     }
     s.noise({ gain: 0.08, attack: 0.2, hold: 1.7, decay: 0.2, filter: 'bp', from: 900, q: 0.8 });
   }, { variants: 1, rate: 16000, priority: 1, wet: 1.2, jitter: 0, gap: 6 }),
+  /** Le bras de la barrière en bout de course. En bas, il retombe dans sa fourche et vibre. */
+  barriere_haut: def(0.4, 0.34, (s) => {
+    thud(s, 0, 150, 0.8, 0.03);
+    clack(s, 0.01, 1100, 0.4);
+  }, { variants: 1, rate: 22050, priority: 1, wet: 0.4, gap: 0.3 }),
+  barriere_bas: def(0.8, 0.38, (s) => {
+    thud(s, 0, 112, 0.9, 0.04);
+    s.modes(0, [[318, 0.5, 0.1], [540, 0.3, 0.07], [1270, 0.14, 0.03]], 0.04);
+    clack(s, 0.1, 900, 0.22);
+    clack(s, 0.19, 950, 0.1);
+  }, { variants: 1, rate: 22050, priority: 1, wet: 0.4, gap: 0.3 }),
+  /** Un seul bip de recul, posé sur le camion à chaque fois : il le suit. */
+  recul_bip: def(0.42, 0.12, (s) => { s.tone({ from: 1180, gain: 0.8, attack: 0.008, hold: 0.32, decay: 0.012 }); },
+    { variants: 1, rate: 16000, priority: 1, wet: 0.5, jitter: 0, gap: 0.3 }),
   /** Treuil de la grue : il prend la charge, tourne et bloque. */
   treuil: def(2.6, 0.24, (s) => {
     s.tone({ from: 74, to: 112, sweep: 0.5, gain: 0.5, attack: 0.2, hold: 1.5, decay: 0.12, shape: 'scie' });
@@ -118,7 +132,18 @@ function fountain(): Float32Array<ArrayBuffer> {
   return s.loop(0.8, 0.09);
 }
 
+/** Petit moteur électrique de barrière : ronron du secteur et roues dentées. */
+function gateMotor(): Float32Array<ArrayBuffer> {
+  const rate = 22050, out = new Float32Array(rate);
+  for (let i = 0; i < rate; i++) {
+    const w = (2 * Math.PI * i) / rate, teeth = 1 + 0.35 * Math.sin(23 * w);
+    out[i] = 0.13 * (0.7 * Math.sin(100 * w) + 0.5 * Math.sin(200 * w) + teeth * (0.55 * Math.sin(410 * w) + 0.28 * Math.sin(820 * w) + 0.12 * Math.sin(1640 * w)));
+  }
+  return out;
+}
+
 export const VENUE_LOOPS = {
+  barriere_moteur: { rate: 22050, channels: 1, draw: gateMotor },
   lagon: { rate: 32000, channels: 1, draw: lagoon },
   fontaine: { rate: 22050, channels: 1, draw: fountain },
 } satisfies Record<string, LoopDef>;

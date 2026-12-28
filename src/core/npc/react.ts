@@ -6,7 +6,7 @@ import { computeHit, newDetail } from '../combat/hit';
 import { turnTo } from '../combat/move';
 import { angleDelta, cellCenter, distance, headingTo, isActive, isUpstairs, toCell } from '../query';
 import { intentOf } from '../player/move';
-import { PLAYER_ID, type GameState, type Mind, type NoticeCause, type Reaction, type Unit, type Vec2 } from '../types';
+import { PLAYER_ID, type GameState, type Mind, type NoticeCause, type Reaction, type TemperId, type Unit, type Vec2 } from '../types';
 import { findCover, homeById, interiorOf, isVenueOpen, isWalkable } from '../world';
 import { guardCalls, isGuard } from './tower/guard';
 import { leaveFloor, waysOut } from './tower/floor';
@@ -33,6 +33,8 @@ const FLEE_RETRY = 2, FLEE_TRIES = 3;
 const STARTLED_TICKS = 2;
 /** Rayon d'un cri, en mètres : les autres habitants se réveillent. */
 const CRY = 9;
+/** Devant une arme, un employé cède : deux fois sur trois en moyenne. Sinon il appelle, une fois sur deux, ou il fuit. */
+const CEDES: Record<TemperId, number> = { peureux: 0.75, cooperatif: 0.7, malin: 0.65, courageux: 0.6, bagarreur: 0.55 }, CALLS = 0.5;
 /** Tenu en joue, un vigile cède vraiment sept fois sur dix ; sinon il fait semblant. */
 const YIELDS = 0.7;
 
@@ -63,6 +65,7 @@ const obeys = (r: Reaction | null) => r === 'obeir' || r === 'faire_semblant';
 /** Tire une réaction : les poids du caractère, corrigés par ce qui se passe. `pressed` : menacé sans arme, encore surpris. */
 export function decide(s: Scene, mind: Mind, u: Unit, level: Threat['level'], without: readonly Reaction[] = [], pressed = false): Reaction {
   if (isVigile(mind)) return vigileChoice(s, mind, level, without);
+  if (folkOfVenue(mind) === 'employe' && (level === 2 || seesGun(s, u))) return clerkChoice(s, mind, without);
   const { arme, proche } = NPC.threatened;
   const w: Record<Reaction, number> = { ...(level === 2 ? arme : pressed ? proche : NPC.reactions)[mind.temper] };
   if (level === 0 && !pressed && !mind.demand) {
@@ -77,6 +80,20 @@ export function decide(s: Scene, mind: Mind, u: Unit, level: Threat['level'], wi
   if (!mayCall(s, mind)) w.appeler = 0;
   for (const r of without) w[r] = 0;
   return Object.values(w).some((v) => v > 0) ? s.ctx.rng.weighted(w) : 'obeir';
+}
+
+/** Une arme sortie tout près, même sans être pointée. */
+const seesGun = (s: Scene, u: Unit): boolean => s.team.some((o) => o.vehicleId === null && o.weapon.id !== 'poings' && distance(o.pos, u.pos) <= NPC.surprise.aimRange && sees(s, u.pos, o.pos));
+/**
+ * Un employé devant une arme : il cède le plus souvent, sinon il fuit ou appelle, et il ne se bat jamais. Toujours le même homme à ce comptoir : son caractère penche, il ne
+ * décide pas. `memo.cede` : tiré une fois par face-à-face, insister n'y change rien.
+ */
+function clerkChoice(s: Scene, mind: Mind, without: readonly Reaction[]): Reaction {
+  const { memo, temper } = mind, { rng } = s.ctx, may = (r: Reaction) => !without.includes(r);
+  memo.cede ??= rng.chance(CEDES[temper]);
+  if (memo.cede === true && may('obeir')) return temper === 'malin' && may('faire_semblant') && rng.chance(0.5) ? 'faire_semblant' : 'obeir';
+  const calls = may('appeler') && memo.appele !== true && memo.tait !== true && mayCall(s, mind);
+  return calls && (!may('fuir') || rng.chance(CALLS)) ? 'appeler' : may('fuir') ? 'fuir' : may('se_cacher') ? 'se_cacher' : 'obeir';
 }
 
 /**

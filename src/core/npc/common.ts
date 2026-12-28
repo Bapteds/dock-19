@@ -137,7 +137,7 @@ export function setMode(
   mind.mode = mode;
   mind.reaction = reaction;
   mind.cause = mode === 'calme' ? null : cause ?? mind.cause ?? 'vue';
-  if (mode !== 'calme') mind.asleep = false;
+  if (mode !== 'calme') mind.asleep = false; else delete mind.memo.cede;
   mind.memo.depuis = s.now;
   if (u.ai) u.ai.mode = mode === 'calme' ? 'calme' : mode === 'mefiant' ? 'mefiant' : reaction === 'se_battre' ? 'combat' : 'panique';
   s.ctx.emit({ type: 'mind_changed', unitId: u.id, pos: { ...u.pos }, mode, reaction, cause: saying ?? (said ? null : mind.cause) });

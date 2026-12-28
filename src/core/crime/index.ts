@@ -13,6 +13,7 @@ import type {
 } from '../types';
 import { personOf } from '../npc';
 import { getMap } from '../world';
+import { stepAccidents } from './accident';
 import { stepAftermath } from './aftermath';
 import { isNamed, isOpen, lastAct, outing, putClue } from './common';
 import { EVERY, applyGesture, chanceOf, checkGesture, gestureOffers, signs, stepDiscovery, type Sign } from './discover';
@@ -178,6 +179,7 @@ export function stepCrime(ctx: SimContext): void {
   stepTraces(ctx);
   emergency.stepEmergency(ctx);
   if (time.tick % EVERY) return;
+  stepAccidents(ctx);
   stepFires(ctx);
   for (const file of [...crime.cases]) {
     if (isOpen(file)) {

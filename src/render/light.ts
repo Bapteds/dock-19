@@ -68,8 +68,10 @@ export class LightMap {
     this.room = room;
     for (const r of [old, room]) {
       if (!r) continue;
+      // Même pièce, autre lumière : une seule écriture.
+      if (r === old && r.rect === room?.rect) continue;
       const box = this.boxOf(r.rect);
-      if (r === old && r.rect !== room?.rect) this.shade(box);
+      if (r === old) this.shade(box);
       this.write(box);
     }
   }

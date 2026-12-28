@@ -164,7 +164,7 @@ export class Minds {
   }
 
   /** `place` : où l'unité est dessinée. `lying` : elle est couchée, l'icône descend. */
-  update(frame: Frame | null, dt: number, right: Vector3, up: Vector3, hero: (Vec2 & { crouch: number }) | null, place: (u: Unit) => { x: number; z: number; heading: number; lying?: unknown }, marks: Marks, over: Marks): void {
+  update(frame: Frame | null, dt: number, right: Vector3, up: Vector3, hero: (Vec2 & { crouch: number }) | null, place: (u: Unit) => { x: number; z: number; heading: number; lying?: unknown }, marks: Marks, over: Marks, /** Lieu ouvert au public : dix champs de vision calmes l'un sur l'autre blanchissent le sol, ils restent à peine visibles. */ busy = false): void {
     this.uRight.value.copy(right); this.uUp.value.copy(up);
     this.icons.begin();
     for (const e of this.extra) this.icons.push(...e);
@@ -202,7 +202,7 @@ export class Minds {
         const looking = !mind.asleep && mind.reaction !== 'obeir' && mind.reaction !== 'faire_semblant' && mind.reaction !== 'se_cacher';
         // Au corps à corps, il ne cherche plus personne : son cône couvrirait le sol où se lisent les coups.
         const brawl = mind.reaction === 'se_battre' && hero && Math.hypot(hero.x - p.x, hero.z - p.z) < BRAWL;
-        if (looking && !brawl && cones < CONES && hero && Math.hypot(hero.x - p.x, hero.z - p.z) < NEAR) this.cone(cones++, frame, { x: p.x, z: p.z, heading: u.heading, level: u.pos.level }, home, inside, out, COLOR[mind.mode], mind.mode === 'calme' ? 0.55 : 0.9);
+        if (looking && !brawl && cones < CONES && hero && Math.hypot(hero.x - p.x, hero.z - p.z) < NEAR) this.cone(cones++, frame, { x: p.x, z: p.z, heading: u.heading, level: u.pos.level }, home, inside, out, COLOR[mind.mode], mind.mode !== 'calme' ? 0.9 : busy ? 0.14 : 0.55);
       }
     }
     this.icons.end();

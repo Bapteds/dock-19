@@ -269,6 +269,7 @@ export function promote(ctx: SimContext, walkerId: EntityId, reason: PromoteReas
     if (typeof w.memo.argentA === 'number') u.ai.memo.argentA = w.memo.argentA;
   }
   state.crowd.walkers = state.crowd.walkers.filter((o) => o !== w);
+  if (!state.crowd.walkers.length) state.crowd.memo.vide = true;
   const person = w.personId ? personOf(state, w.personId) : null;
   if (person) {
     u.name = person.name;

@@ -8,6 +8,7 @@ import { isWalkable, WIDE_TURNS } from '../world';
 import { cellAt, cellIndex, cellsOf, groundAt, turnOf, inMap, onPlacement } from '../query';
 import { apart, levelAt, RAILING } from '../world/deck';
 import { displayCars, type DisplayCar } from '../property/dealers';
+import { inGate, isGateUp } from './gate';
 
 /** Une forme = des cercles alignés d'un pare-chocs à l'autre, et pour les chocs au volant, un petit cercle à chaque coin. */
 export interface Shape { w: number; l: number; r: number; offsets: number[]; corners?: { at: number; side: number }[]; /** Face à une autre voiture, un peu plus courte et sans coins : part de la longueur gardée. */ short?: number; /** Du centre au point qui suit les roues arrière. */ pivot: number }
@@ -161,6 +162,8 @@ export interface VehicleMemo {
   equipage?: string;
   /** Heures : arrivée au plus tard, arrivée, renvoi, prêt à partir. */
   limite?: number; butoir?: number; arriveA?: number; departA?: number; pretA?: number;
+  /** V5. Camion du port de commerce : où il en est, voir `port.ts`. */
+  port?: 'vient' | 'entre' | 'quai' | 'sort';
   /** D'où il est reparti. */
   partX?: number; partZ?: number;
   /** Jusqu'à cet instant : franchit un passage occupé, contourne aussi les gens. */
@@ -342,8 +345,8 @@ export function solid(ctx: SimContext, cx: number, cz: number): boolean {
   probe.cx = cx;
   probe.cz = cz;
   if (ctx.map.deck.size && rampRail(ctx.map, cellIndex(ctx.map, cx, cz))) return true;
-  // Une barrière de police ne retient pas une voiture : elle l'enfonce (`smash`).
-  return !isWalkable(ctx.state, ctx.map, probe) && !ctx.state.mission?.props.some((p) => p.asset === BARRIER && inBarrier(p.rect, cx, cz));
+  // Une barrière de police ne retient pas une voiture : elle l'enfonce (`smash`). Celle du port, levée, la laisse passer.
+  return !isWalkable(ctx.state, ctx.map, probe) && !(ctx.state.traffic.memo.barriere === 1 && inGate(ctx.map, cx, cz) && isGateUp(ctx.state)) && !ctx.state.mission?.props.some((p) => p.asset === BARRIER && inBarrier(p.rect, cx, cz));
 }
 export const BARRIER = 'barrage_police';
 const inBarrier = (r: { cx: number; cz: number; w: number; d: number }, x: number, z: number) => x >= r.cx && x < r.cx + r.w && z >= r.cz && z < r.cz + r.d;

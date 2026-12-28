@@ -18,7 +18,7 @@ import { doorState, floorOf, homeById, interiorOf, ontoMap, ontoPlan, sheetLayou
 import { isRented } from '../core/world/venue/facts';
 import { civicLayout } from '../core/world/civics';
 import { ASSETS, VENUES } from '../data';
-import { BANDS, DAYLIGHT, decorOf, NIGHT_LAMP, POOL } from './decor';
+import { BANDS, CLUB, clubTint, DAYLIGHT, decorOf, NIGHT_LAMP, POOL } from './decor';
 import type { Library } from './assets';
 import { Merger, type City, type Placed, type Tone } from './city';
 import type { Fx } from './fx';
@@ -105,13 +105,13 @@ interface Storey {
   /** Lieu : rideaux baissés, `turn` pour les mettre dans l'axe de leur mur. Absent dans un immeuble. */
   venue?: { shutters: { cell: Cell; turn: number }[]; open: boolean };
 }
-interface Space { rect: CellRect; floor: Floor; light: Rgb; /** Sans toit : la cour. */ sky: boolean; /** Derrière des barreaux. */ barred: boolean; /** Teintes propres : sol et murs. */ tone?: Color; wall?: Color; /** Sous la verrière. */ glazed?: boolean }
+interface Space { rect: CellRect; floor: Floor; light: Rgb; /** Sans toit : la cour. */ sky: boolean; /** Derrière des barreaux. */ barred: boolean; /** Teintes propres : sol et murs. */ tone?: Color; wall?: Color; /** Sous la verrière. */ glazed?: boolean; /** Salle d'une boîte de nuit. */ club?: boolean }
 interface Layout { rooms: Space[]; walls: Cell[]; doors: InteriorLayout['doors']; furniture: Furniture[]; look: Style; /** Seuils des boutiques, sous leur rideau. */ sills?: { cell: Cell; room: Space }[] }
 
 /** Lampes du hall : le lieu le plus chaud de l'immeuble. */
 const LOBBY: Rgb = [1.04, 0.70, 0.37];
 /** Ambiance d'un lieu, d'après son genre. Absent : les tubes blancs d'un magasin. */
-const VENUE_LIGHT: Partial<Record<VenueKind, Rgb>> = { restaurant: [1.0, 0.76, 0.48], hotel: [1.0, 0.80, 0.55], boite: [0.40, 0.20, 0.62], hopital: [0.84, 0.94, 0.98], sport: [0.90, 0.90, 0.88] };
+const VENUE_LIGHT: Partial<Record<VenueKind, Rgb>> = { restaurant: [1.0, 0.76, 0.48], hotel: [1.0, 0.80, 0.55], boite: [0.17, 0.09, 0.27], hopital: [0.84, 0.94, 0.98], sport: [0.90, 0.90, 0.88] };
 const TUBE: Rgb = [0.84, 0.94, 0.98], LAMP: Rgb = [1.0, 0.80, 0.55], FLOOD: Rgb = [0.62, 0.66, 0.70];
 const CIVIC_ROOMS: Record<CivicRoomId, readonly [Floor, Rgb]> = {
   accueil: ['tile', TUBE], bureaux: ['wood', WHITE], interrogatoire: ['concrete', WHITE], garde_a_vue: ['concrete', TUBE], attente: ['marble', LAMP], salle_audience: ['wood', LAMP],
@@ -268,6 +268,7 @@ interface Piece {
 }
 
 const PLAIN = new Color(0.86, 0.86, 0.88), LOOT = new Color(1.5, 1.34, 1.1), EMPTY = new Color(0.42, 0.45, 0.52), OFF = new Color(0.2, 0.21, 0.24);
+const TINT = new Color();
 const ONE = new Vector3(1, 1, 1), Y = new Vector3(0, 1, 0);
 const at = (x: number, y: number, z: number, rotY: number, size = ONE) => new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(Y, rotY), size);
 
@@ -315,7 +316,7 @@ interface Open {
   shell: Mesh; goods: Lot; screens: Lot | null; pieces: Piece[];
   radio: { x: number; z: number; body: number; neon: number } | null;
   /** Dernier instant où quelqu'un d'éveillé était dans la pièce. */
-  awake: number[]; /** Lumière de chaque pièce, 0 à 1. */ lit: number[]; litKey: string; /** Part du jour sous la verrière, 0 à 1. */ day?: number;
+  awake: number[]; /** Lumière de chaque pièce, 0 à 1. */ lit: number[]; litKey: string; /** Part du jour sous la verrière, 0 à 1. */ day?: number; /** Couleurs de la boîte : instant montré. */ beat?: number; /** Cadre de la lumière au sol, gardé : le changer oblige à recalculer la rue autour. */ frame?: CellRect;
   t: number;
 }
 
@@ -539,7 +540,7 @@ export class Home {
     const own = (module: ModuleId, rect: CellRect): Partial<Space> => {
       if (!kind) return {};
       const shop = plan.venue?.shops.find((s) => inRect(rectCenter(rect), s.home.interior))?.id ?? null, d = decorOf(kind, module, shop);
-      return { ...(d.floor && { floor: d.floor }), ...(d.light && { light: d.light }), tone: d.tone, wall: d.wall, glazed: kind === 'galerie' && !shop && module === 'entree' };
+      return { ...(d.floor && { floor: d.floor }), ...(d.light && { light: d.light }), tone: d.tone, wall: d.wall, glazed: kind === 'galerie' && !shop && module === 'entree', club: kind === 'boite' && !!d.wall };
     };
     const rooms = plan.rooms.filter((r) => !hid(r.rect)).map(({ module, rect }): Space => ({ rect, floor: module !== 'entree' ? FLOORS[module][rich ? 1 : 0] : n === 0 && rich ? 'marble' : 'tile', light: tower.venue ? (module === 'chambre' ? WARM : module === 'reserve' ? SHOP : VENUE_LIGHT[VENUES[tower.id].kind] ?? SHOP) : module === 'entree' ? (n === 0 ? LOBBY : LAMP) : COLD.has(module) ? WHITE : WARM, sky: false, barred: false, ...own(module, rect) }));
     const doors = new Set(states.map((f) => cellKey(f.home.door.cx, f.home.door.cz)));
@@ -779,10 +780,16 @@ export class Home {
   private dress(o: Open, active: ActiveHome | null, frame: Frame): void {
     // Lieu fermé : seules les veilleuses restent.
     const { flat } = o, { tower, storey } = o.site, glazed = o.plan.rooms.some((r) => r.glazed), aside = storey?.venue && !storey.venue.open ? (glazed ? 0.09 : 0.2) : 0.9;
+    // Boîte ouverte : les couleurs glissent, cinq fois par seconde, dans la carte de lumière. Aucune lampe de plus.
+    o.beat = storey?.venue?.open && o.plan.rooms.some((r) => r.club) ? Math.floor(U.uTime.value * 5) / 5 : undefined;
+    if (o.beat !== undefined && o.screens) for (const p of o.pieces) if (p.neon >= 0 && (p.f.asset === 'lieu_piste_danse' || p.f.asset === 'lieu_platines')) o.screens.mesh.setColorAt(p.neon, clubTint(U.uTime.value, TINT));
+    // Sous la verrière, la lumière suit le jour, par paliers.
+    o.day = glazed ? Math.round(U.uDay.value * 6) / 6 : 0;
     if (!active || !flat || flat.id !== active.homeId) {
       // Lieu public, hall ou palier : tout reste allumé, et rien ne s'y fouille.
-      if (o.litKey === '') return;
-      o.litKey = '';
+      const key = `|${o.day}|${o.beat}`;
+      if (o.litKey === key) return;
+      o.litKey = key;
       o.lit = o.plan.rooms.map((r) => (r.sky ? 0.75 : aside));
       this.city.lightRoom(roomOf(o));
       return;
@@ -797,9 +804,7 @@ export class Home {
       if (room >= 0) o.awake[room] = now;
     }
     o.lit = o.awake.map((t, i) => (storey?.venue || !inRect(rectCenter(o.plan.rooms[i].rect), flat.interior) ? aside : !someone ? 0 : now - t < LIT_HOLD ? 1 : LIT_REST));
-    // Sous la verrière, la lumière suit le jour, par paliers.
-    o.day = glazed ? Math.round(U.uDay.value * 6) / 6 : 0;
-    const litKey = `${o.lit.join()}|${o.day}`;
+    const litKey = `${o.lit.join()}|${o.day}|${o.beat}`;
     if (litKey !== o.litKey) {
       o.litKey = litKey;
       this.city.lightRoom(roomOf(o));
@@ -937,18 +942,27 @@ function floorShown({ building, tower, rect, door }: Site) {
 function roomOf(o: Open): { rect: CellRect; tone: Tone } {
   const tone = toneOf(o), { tower, rect } = o.site;
   if (!tower) return { rect, tone };
-  return { rect: floorShown(o.site).rect, tone: (x, z, out) => { const p = ontoPlan(tower, { x, z }); return inRect(p, rect) ? tone(p.x, p.z, out) : false; } };
+  return { rect: (o.frame ??= floorShown(o.site).rect), tone: (x, z, out) => { const p = ontoPlan(tower, { x, z }); return inRect(p, rect) ? tone(p.x, p.z, out) : false; } };
 }
 
 /** Lumière au sol : une lampe par pièce éclairée, ce qui en passe par les portes, et la rue par la fenêtre. */
-function toneOf({ plan, site, lit, day = 0 }: Open): Tone {
+function toneOf({ plan, site, lit, day = 0, beat }: Open): Tone {
   // Fermé : une veilleuse devant chaque rideau, et la fontaine.
   const night = plan.rooms.some((r) => r.glazed) && site.storey?.venue?.open === false ? [
     ...(site.storey.flats.map((h) => ({ ...cellCenter(h.door), color: NIGHT_LAMP, spread: 5 }))),
     ...plan.furniture.filter((f) => f.asset === 'fontaine').map((f) => ({ ...rectCenter(f.rect), color: POOL, spread: 26 })),
   ] : [];
-  const rooms = plan.rooms.map(({ rect, light, sky, glazed }, i) => ({
-    rect, sky, glazed, on: lit[i] > 0, power: lit[i], c: rectCenter(rect), color: light,
+  const club = beat === undefined ? [] : plan.furniture.flatMap((f): { x: number; z: number; color: Rgb; spread: number }[] => {
+    const c = rectCenter(f.rect);
+    if (f.asset === 'lieu_platines') return [{ ...c, color: CLUB.decks, spread: 3 }];
+    if (f.asset === 'imm_bar' || f.asset === 'comptoir') return [{ ...c, color: CLUB.amber, spread: 4.5 }];
+    return f.asset !== 'lieu_piste_danse' ? [] : CLUB.colors.map((color, i) => {
+      const a = beat * CLUB.turn + (i * Math.PI * 2) / 3;
+      return { x: c.x + Math.sin(a) * 1.7, z: c.z + Math.cos(a) * 1.7, color, spread: 4 };
+    });
+  });
+  const rooms = plan.rooms.map(({ rect, light, sky, glazed, club: dance }, i) => ({
+    rect, sky, glazed, dance: dance && club.length > 0, on: lit[i] > 0, power: lit[i], c: rectCenter(rect), color: light,
     reach: 0.35 / Math.max(3, Math.max(rect.w, rect.d)),
   }));
   const at = (p: Vec2) => rooms.findIndex((r) => inRect(p, r.rect));
@@ -969,13 +983,13 @@ function toneOf({ plan, site, lit, day = 0 }: Open): Tone {
       // Mur, seuil ou bord du bâtiment : entre deux.
       const door = plan.doors.some(({ cell }) => inRect(p, { cx: cell.cx, cz: cell.cz, w: 1, d: 1 })), near = spills.find((s) => Math.hypot(s.p.x - x, s.p.z - z) < 0.8);
       const k = near ? 0.55 : door ? 0.2 : 0.06, c = near?.color ?? WARM;
-      out[0] = c[0] * k; out[1] = c[1] * k; out[2] = c[2] * k; out[3] = night.length ? 0.3 : 0.85;
+      out[0] = c[0] * k; out[1] = c[1] * k; out[2] = c[2] * k; out[3] = night.length ? 0.3 : club.length ? 0.32 : 0.85;
       return;
     }
     const room = rooms[i];
     const dx = x - room.c.x, dz = z - room.c.z, k = room.on ? 1.05 * room.power / (1 + (dx * dx + dz * dz) * room.reach * 1.2) : 0;
     /** Pénombre : 1, tout le jour ; en dessous, le sol et les meubles s'assombrissent. */
-    let dusk = night.length ? 0.5 : 1;
+    let dusk = night.length ? 0.5 : room.dance ? CLUB.dim : 1;
     let red = room.color[0] * k, green = room.color[1] * k, blue = room.color[2] * k;
     if (!room.on) {
       const d2 = (x - glass.x) ** 2 + (z - glass.z) ** 2, moon = 0.05 + 0.32 * Math.exp(-d2 / 5);
@@ -994,6 +1008,10 @@ function toneOf({ plan, site, lit, day = 0 }: Open): Tone {
       dusk = 1 - day * 0.34 * (1 - pane);
       const q = day * (0.3 + 0.7 * pane);
       red = red * (1 - 0.45 * day) + DAYLIGHT[0] * q; green = green * (1 - 0.45 * day) + DAYLIGHT[1] * q; blue = blue * (1 - 0.45 * day) + DAYLIGHT[2] * q;
+    }
+    if (room.dance) for (const l of club) {
+      const q = Math.exp(-((x - l.x) ** 2 + (z - l.z) ** 2) / l.spread);
+      red += l.color[0] * q; green += l.color[1] * q; blue += l.color[2] * q; dusk = Math.min(1, dusk + q * 0.4);
     }
     for (const l of night) {
       const q = Math.exp(-((x - l.x) ** 2 + (z - l.z) ** 2) / l.spread) * (1 - day);

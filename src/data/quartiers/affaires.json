@@ -70,7 +70,7 @@
     {"id":"affaires_bloc_commerce_8","asset":"affaires_commerce_b","at":[513,-421],"angle":255,"street":"affaires_tresor_2"},
     {"id":"affaires_bloc_commerce_9","asset":"affaires_commerce_b","at":[299,-539],"angle":197,"street":"affaires_change_1"},
     {"id":"affaires_magasin_bourse","asset":"affaires_commerce_b","at":[414,-586],"angle":308,"street":"affaires_bourse_2"},
-    {"id":"affaires_bureaux_square","asset":"affaires_bureaux_a","at":[275,-377],"angle":62,"street":"affaires_boulevard_1"},
+    {"id":"affaires_bureaux_square","asset":"hopital_nord","at":[275,-377],"angle":62,"street":"affaires_boulevard_1"},
     {"id":"affaires_hotel","asset":"affaires_hotel","at":[363,-363],"angle":100,"street":"affaires_bourse_5"},
     {"id":"affaires_galerie","asset":"affaires_galerie","at":[424,-403],"angle":345,"street":"affaires_tresor_2"},
     {"id":"affaires_parking_etages","asset":"affaires_parking","at":[485,-353],"angle":200,"street":"affaires_tresor_2"},

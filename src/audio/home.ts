@@ -110,7 +110,7 @@ export class HomeSounds {
   update(gameDt: number, frame: Frame | null, live: GameState | null): void {
     const { space } = this;
     const active = live?.homes.active ?? null;
-    this.tone.set(live && (space.inside || space.flatAtEar) ? 0.09 : 0);
+    this.tone.set(live && !space.venue && (space.inside || space.flatAtEar) ? 0.09 : 0);
     this.alarm.update(gameDt, space, live !== null);
     this.updateRadio(active);
     this.updateCalls(gameDt, live);
@@ -231,8 +231,8 @@ export class HomeSounds {
         if (!pos || (!home && batch.some((o) => o.type === 'tower_door'))) return true;
         if (e.way === 'force') { engine.duck(0.4, 0.3); this.at('porte_forcee', pos, {}, 18); }
         else if (e.way === 'fenetre') this.at('fenetre_forcee', pos);
-        // Boutique d'un lieu : pas de porte, un rideau.
-        else if (isShop(e.homeId)) this.at('rideau_leve', pos, { delay: e.way === 'crochetage' ? 0.35 : 0.1 });
+        // Boutique d'un lieu : pas de porte, un rideau, seulement si une serrure vient de céder. Sinon on y entre sans un bruit.
+        else if (isShop(e.homeId)) { if (batch.some((o) => o.type === 'lock_result' && o.open)) this.at('rideau_leve', pos, { delay: e.way === 'crochetage' ? 0.35 : 0.1 }); }
         else this.at(home?.towerId ? 'porte_appartement' : 'porte_bois', pos, { delay: e.way === 'crochetage' ? 0.35 : 0.1 });
         return true;
       }

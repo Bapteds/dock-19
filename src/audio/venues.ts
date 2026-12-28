@@ -5,8 +5,7 @@
 import type { Frame } from '../app/api';
 import { cellCenter, rectCenter } from '../core/query';
 import type { EventOf, GameEvent, GameState, MapDef, Vec2, VenueKind } from '../core/types';
-import { floorOf, fromHome, sheetOf } from '../core/world';
-import { isVenueOpen } from '../core/world/venue/facts';
+import { floorOf, fromHome, isVenueOpen, sheetOf } from '../core/world';
 import { VENUES } from '../data';
 import { rand } from './dsp';
 import { LoopVoice, type Engine } from './engine';
@@ -124,7 +123,8 @@ export class VenueSounds {
     if (this.soundIn > 0 || !look.sound) return;
     this.soundIn = rand(...look.every);
     if (share <= EMPTY / 2) return;
-    this.engine.play(look.sound, { at: this.space.place(this.till(live, map), 10), gain: look.gain * rand(0.6, 1), priority: 0 });
+    const till = this.till(live, map, look.sound === 'caisse_bip');
+    if (till) this.engine.play(look.sound, { at: this.space.place(till, 10), gain: look.gain * rand(0.6, 1), priority: 0 });
   }
   /** Une autre foule : l'ancienne s'éteint d'abord. */
   private hum(id: 'foule' | 'murmure', level: number, pan: number, cutoff: number): void {
@@ -136,10 +136,12 @@ export class VenueSounds {
     }
     this.people.set(level, pan, cutoff);
   }
-  /** Une caisse, ou à défaut un comptoir, au hasard. */
-  private till(live: GameState, map: MapDef): Vec2 {
+  /** Une caisse au hasard, ou à défaut un comptoir. `busy` : seulement là où un client est servi ; personne, pas de bip. */
+  private till(live: GameState, map: MapDef, busy: boolean): Vec2 | null {
     const open = sheetOf(live, map)!, counters = open.plan.venue?.counters ?? [], tills = counters.filter((c) => c.id.startsWith('caisse'));
-    const from = tills.length ? tills : counters;
+    const served = busy ? new Set(Object.values(live.npc.minds).filter((m) => m.memo.sertA !== undefined).map((m) => m.memo.comptoir)) : null;
+    const from = (tills.length ? tills : counters).filter((c) => !served || served.has(c.id));
+    if (served && !from.length) return null;
     return from[Math.floor(Math.random() * from.length)]?.pos ?? open.tower.center;
   }
 

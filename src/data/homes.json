@@ -627,6 +627,7 @@
     "guard": {"sight": 7, "patience": 4, "refuseHours": 12},
     "pursuit": {"hallKeep": 2, "climbersMax": 4, "unawareSeconds": [6, 10]}
   },
+  "venue": {"banDays": 3},
   "restDays": 3,
   "maxProtection": 3,
   "heat": {"seen": 8, "alarm": 14},

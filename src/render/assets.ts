@@ -96,11 +96,21 @@ function partOf(mesh: Mesh, toModel: Matrix4, neon: boolean, node: string | null
 /** Rang de `fenetre_chaude`, la teinte des ampoules murales, et leur plus grande dimension en mètres. */
 const WARM = 54, BULB = 0.35;
 /**
+ * Une lettre est mince dans le sens où elle regarde : tout ce qui regarde ailleurs est sa tranche, et prend le bord gauche de sa case de palette.
+ * Aussi large que profonde, elle n'a pas de face : rien n'est marqué.
+ */
+function markEdges(p: Part, i: ReturnType<typeof islandsOf>[number]): void {
+  if (Math.max(i.w, i.d) < Math.min(i.w, i.d) * 1.4) return;
+  const face = i.w < i.d ? 0 : 2;
+  for (const v of i.vertices) if (Math.abs(p.nor[v * 3 + face]) < 0.5) p.uv[v * 2] = (Math.floor(p.uv[v * 2] * 8) + 0.15) / 8;
+}
+/**
  * Petites boîtes lumineuses au mur : une vitre est plate, une ampoule a trois dimensions. Leur couleur est lue dans un coin de sa case de
  * palette, et non au milieu : même teinte, mais le shader des néons les reconnaît.
  */
 function findBulbs(p: Part): void {
   for (const i of islandsOf(p.index, p.pos)) {
+    markEdges(p, i);
     if (Math.max(i.w, i.h, i.d) > BULB || Math.min(i.w, i.h, i.d) < 0.03) continue;
     const at = i.vertices[0] * 2;
     if (Math.floor(p.uv[at] * 8) + Math.floor(p.uv[at + 1] * 8) * 8 !== WARM) continue;

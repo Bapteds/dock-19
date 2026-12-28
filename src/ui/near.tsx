@@ -1,4 +1,5 @@
 /** À côté du personnage : l'action possible, le meuble ouvert, la serrure. Suit sa place à l'écran, image par image. */
+import { Fragment } from 'preact';
 import { useEffect, useRef } from 'preact/hooks';
 import { isStalling } from '../core/npc/demand';
 import { isStartled } from '../core/npc/react';
@@ -16,7 +17,7 @@ import { areaOf, carArea, common, faced, placeOf, type Area } from './faced';
 import { hero, others, proposal } from './direct';
 import { placesText } from './bag';
 import { keyLabel } from './keyboard';
-import { LOOT_NAMES, WAY_NAMES, canSurrender, openFurniture, ranked, type Offer } from './offers';
+import { LOOT_NAMES, WAY_NAMES, canSurrender, isCrime, openFurniture, ranked, type Offer } from './offers';
 import { slow } from './hero';
 import { store, useMission } from './store';
 import { REASONS, money } from './text';
@@ -151,7 +152,8 @@ function Act() {
   const p = proposal(s);
   // Le contenu d'un meuble a déjà sa liste.
   // Deux meubles pareils : une seule fois le mot.
-  const more = [...new Set(others(s).filter((o) => !(p?.id.startsWith('prendre:') && o.id.startsWith('prendre:')) && !(o.command?.type === 'demand' && o.reason !== null)).map((o) => (o.note ? `${o.label} (${o.note.toLowerCase()})` : o.label)))].filter((l) => l !== p?.label);
+  const more = [...new Map(others(s).filter((o) => o.label !== p?.label && !(p?.id.startsWith('prendre:') && o.id.startsWith('prendre:')) && !(o.command?.type === 'demand' && o.reason !== null))
+    .map((o): [string, boolean] => [o.note ? `${o.label} (${o.note.toLowerCase()})` : o.label, isCrime(s, o)]))];
   // Le temps de la surprise, un seul geste compte : les autres choix attendent.
   const wait = startled(s) !== null;
   // Il tient quelqu'un : ce qu'il peut encore exiger se lit aussi bien que la touche Agir.
@@ -161,8 +163,12 @@ function Act() {
     <>
       {leave}
       {fake && <p class="invite refus obeit"><b>Il fait semblant : il n'ouvrira pas</b><small>{hasSupply(s, 'perceuse') ? 'ouvre le coffre toi-même, à la perceuse' : 'il te faut une perceuse, chez un receleur'}</small></p>}
-      {fake && obeys(s, p) ? null : obeys(s, p) ? <p class="invite refus obeit"><b>Il s'exécute</b><small>reste près de lui</small></p> : p && <p class={`invite ${p.reason ? 'refus' : ''} ${wait ? 'calme' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{p.reason && <small>{p.note ?? REASONS[p.reason]}</small>}</p>}
-      {!leave && !wait && words.length > 0 && <p class={`invite autre ${held ? 'tenu' : ''}`}><kbd>{keyLabel('autre')}</kbd><span>{held ? <><b>{words[0]}</b>{words[1] && `, ${words[1].charAt(0).toLowerCase()}${words[1].slice(1)}`}</> : words.join(', ')}{more.length > SHOWN && '…'}</span></p>}
+      {fake && obeys(s, p) ? null : obeys(s, p) ? <p class="invite refus obeit"><b>Il s'exécute</b><small>reste près de lui</small></p> : p && <p class={`invite ${p.reason ? 'refus' : ''} ${wait ? 'calme' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{!p.reason && p.price && <small>{p.price}</small>}{p.reason && <small>{p.note ?? REASONS[p.reason]}</small>}</p>}
+      {!leave && !wait && words.length > 0 && <p class={`invite autre ${held ? 'tenu' : ''}`}><kbd>{keyLabel('autre')}</kbd><span>{words.map(([word, crime], i) => {
+        // Le premier est celui que la touche amène. Un délit a sa couleur : on ne le découvre pas après.
+        const said = held && i > 0 ? `${word.charAt(0).toLowerCase()}${word.slice(1)}` : word;
+        return <Fragment key={word}>{i > 0 && ', '}{held && i === 0 ? <b class={crime ? 'delit' : ''}>{said}</b> : <span class={crime ? 'delit' : ''}>{said}</span>}</Fragment>;
+      })}{more.length > SHOWN && '…'}</span></p>}
       {give}
     </>
   );

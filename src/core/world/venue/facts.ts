@@ -1,6 +1,6 @@
 /** Ce qu'on sait d'un lieu de tous les jours : sa fiche, ses heures, son état. Propriétaire : dev-monde. Pur, sauf `venueMarks`. */
-import { CLOCK, VENUES } from '../../../data';
-import { clockOf } from '../../city/clock';
+import { VENUES } from '../../../data';
+import { clockOf, days, nextHour } from '../../city/clock';
 import type { GameState, HomeDef, MapDef, VenueDef, VenueShop, VenueState } from '../../types';
 import { sheetLayout, sheetOf } from '../sheet';
 
@@ -11,8 +11,8 @@ export function venueAt(state: GameState, map: MapDef): VenueDef | null {
   return id === undefined || !VENUES[id] ? null : venueById(map, id);
 }
 
-/** Une heure de jeu, en secondes. */
-export const HOUR = CLOCK.dayLength / 24;
+/** L'instant où l'horloge aura avancé de `hours` heures. Une heure de jour est plus courte qu'une heure de nuit. */
+export const inHours = (now: number, hours: number): number => days(Math.floor(hours / 24)) + (hours % 24 ? nextHour(now, (clockOf(now).hour + hours) % 24) : now);
 const within = ([open, close]: readonly [number, number], hour: number): boolean => (open < close ? hour >= open && hour < close : hour >= open || hour < close);
 /** Ses heures seules, à cet instant. */
 export const isInHours = (id: string, now: number): boolean => !!VENUES[id] && within(VENUES[id].hours, clockOf(now).hour);
@@ -27,6 +27,9 @@ const FRESH: Readonly<VenueState> = Object.freeze({});
 export const venueState = (state: GameState, id: string): Readonly<VenueState> => state.homes.venues?.[id] ?? FRESH;
 /** À écrire : le lieu entre dans la sauvegarde à cet instant. */
 export const venueMarks = (state: GameState, id: string): VenueState => ((state.homes.venues ??= {})[id] ??= {});
+
+/** Chambre louée en ce moment : sa porte s'ouvre, et ce n'est pas un vol. */
+export const isRented = (state: GameState, homeId: string): boolean => { const room = state.homes.venues?.[homeId.split('/')[0]]?.room; return room?.homeId === homeId; };
 
 /** Le lieu d'une boutique `<lieu>/0/<nom>`, null pour une maison ou un appartement. */
 export const venueOfShop = (homeId: string): string | null => { const [id, floor, name] = homeId.split('/'); return name && floor === '0' && VENUES[id] ? id : null; };

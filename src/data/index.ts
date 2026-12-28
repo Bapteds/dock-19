@@ -503,6 +503,8 @@ export interface HomesData {
   search: typeof homes.search;
   /** Immeubles à étages. Heures de la ville pour `night`, `repairHours` et `refuseHours` ; secondes, mètres et étages pour le reste. `perNoise` : part ajoutée par bruit entendu, à 1 le voisin appelle. */
   tower: typeof homes.tower;
+  /** Lieux où l'on entre. `banDays` : jours de jeu pendant lesquels un lieu refuse de servir quelqu'un qu'il a reconnu. */
+  venue: { banDays: number };
   restDays: number; maxProtection: number;
   heat: typeof homes.heat; xp: typeof homes.xp;
 }

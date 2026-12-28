@@ -260,7 +260,7 @@ function secondThought(s: Scene, mind: Mind, u: Unit): void {
     memo.suite = true;
     const w = NPC.reactions[mind.temper];
     const next = s.ctx.rng.weighted({
-      appeler: memo.appele === true || memo.tait === true || !mayCall(s, mind) ? 0 : isGuard(mind) ? 1e6 : w.appeler, fuir: isGuard(mind) ? 0 : w.fuir, rester: w.se_cacher + w.obeir + 1,
+      appeler: memo.appele === true || memo.tait === true || !mayCall(s, mind) ? 0 : isGuard(mind) || memo.victime === true ? 1e6 : w.appeler, fuir: isGuard(mind) ? 0 : w.fuir, rester: w.se_cacher + w.obeir + 1,
     });
     if (next !== 'rester') { react(s, mind, u, next); return; }
   }

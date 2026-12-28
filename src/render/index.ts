@@ -45,6 +45,8 @@ import { Bridges } from './bridge';
 export interface RenderStats { calls: number; triangles: number; ms: number; scale: number; lights: number; geometries: number; textures: number }
 
 /** Recul de la vue quand le joueur tire, par arme, de 0 à 1. */
+/** Gestes d'un danseur, à la suite. */
+const DANCE = ['Wave', 'talk', 'hands_up', 'talk', 'Wave', 'Idle_Neutral'];
 const PRICE_TAG = ['panneau_prix_auto'] as const;
 const KICK: Record<WeaponId, number> = { pistolet: 0.25, revolver: 0.55, pm: 0.08, fusil_assaut: 0.16, fusil_pompe: 1, precision: 0.9, batte: 0, couteau: 0 };
 /** Gestes de tout le corps : pas de jambes à part. */
@@ -322,6 +324,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       case 'se_cacher': return 'crouch';
       default: return null;
     }
+    // Client d'un lieu : à table, ou sur la piste. Chacun change de geste à son heure.
+    if (mind.memo.pose === 'assis') return 'sit';
+    if (mind.memo.pose === 'danse') return DANCE[Math.floor(U.uTime.value / 2.4 + mind.unitId * 0.37) % DANCE.length];
     return mind.mode === 'mefiant' && mind.demand ? 'talk' : null;
   }
   /** Ce que le personnage a sur lui. L'outil ne se montre que pendant le geste. */

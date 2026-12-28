@@ -8,7 +8,7 @@ import { isAtDisplay, isAtSeller, venueOf } from '../core/property/dealers';
 import { distance, isActive, unitById, vehicleById } from '../core/query';
 import { checkCommand } from '../core/sim';
 import { DEALER_IDS, type Command, type DealerId, type EntityId, type GameEvent, type GameState, type RejectReason, type SellerId, type Unit, type Vehicle } from '../core/types';
-import { ESTATE, VEHICLES, VENUES } from '../data';
+import { CLOCK, ESTATE, VEHICLES, VENUES } from '../data';
 import { hero, isDirectView } from './direct';
 import { Swatch, cash, propertyName } from './estate';
 import { keyLabel } from './keyboard';
@@ -56,7 +56,7 @@ export function dealerRefusal(s: GameState, c: Command, reason: RejectReason): s
     case 'en_vue': return 'Le vendeur te voit : demande un essai, ou reviens la nuit';
     case 'pas_encore_disponible': return shut(s, id);
     case 'respect_insuffisant': return 'Il ne veut plus te voir ici';
-    case 'deja_fait': return `On vient de lui voler une voiture : il se méfie encore ${clock(Math.max(0, (stockOf(s, id)?.theftAt ?? 0) - s.time.now))}`;
+    case 'deja_fait': { const days = Math.max(1, Math.ceil(((stockOf(s, id)?.theftAt ?? 0) - s.time.now) / CLOCK.dayLength)); return `On lui a volé une voiture : reviens dans ${days} jour${days > 1 ? 's' : ''}`; }
     case 'pas_au_calme': return s.estate.testDrive ? 'Rends d\'abord la voiture que tu essaies' : s.police.level > 0 ? 'La police te cherche : il refuse' : 'Pas pendant une bagarre';
     case 'emplacement_occupe': return 'La sortie est bloquée';
     case 'personnage_indisponible': return 'Libère-toi d\'abord les mains';
@@ -111,7 +111,7 @@ export function dealerOffers(s: GameState, me: Unit): Offer[] {
   if (stand) {
     const { dealerId, index, pos } = stand, offer = stockOf(s, dealerId)!.forSale[index]!, { name } = VEHICLES[offer.model], id = `vendeur:${dealerId}:${index}`;
     const like = buy(s, dealerId, index);
-    if (isSellerOpen(s, dealerId)) out.push({ id, label: `${name}, ${money(offer.price)}`, pos, command: null, like, open: () => open({ dealerId, index, wreck: null }), reason: null });
+    if (isSellerOpen(s, dealerId)) out.push({ id, label: 'Voir la voiture', price: money(offer.price), pos, command: null, like, open: () => open({ dealerId, index, wreck: null }), reason: null });
     else if (isDealer(dealerId) && isAtDisplay(s, store.api.map, dealerId, index)) {
       const c: Command = { type: 'take_display_car', dealerId, index }, reason = checkCommand(s, c);
       out.push({ id, label: `Voler : ${name}`, pos, command: c, reason, note: reason ? say(s, c) ?? undefined : undefined });
@@ -185,9 +185,10 @@ const canBrowse = (s: GameState, c: CarSheet): boolean => c.wreck === null && (s
 export function carKey(e: KeyboardEvent): boolean {
   const { car } = store.local;
   if (!car || e.ctrlKey || e.metaKey || e.altKey) return false;
-  const go = e.code === 'Enter' || e.code === 'NumpadEnter' || actionOf(store.api.settings.keys, e.code) === 'agir', picks = picksOf(car);
+  const go = e.code === 'Enter' || e.code === 'NumpadEnter' || actionOf(store.api.settings.keys, e.code) === 'agir', picks = picksOf(car), digit = Number(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? 0);
   if (e.code === 'ArrowUp' || e.code === 'ArrowDown') { const to = e.code === 'ArrowUp' ? picks[0]! : picks.at(-1)!; if (to !== car.pick) { store.sound('survol'); aim(to); } }
   else if (e.code === 'ArrowLeft' || e.code === 'ArrowRight') browse(e.code === 'ArrowLeft' ? -1 : 1);
+  else if (digit) { if (!e.repeat && digit <= picks.length) { const to = picks[digit - 1]!; aim(to); press(to); } }
   else if (go) { if (!e.repeat) press(car.pick); }
   else if (e.code === 'Escape') closeCar();
   else return false;
@@ -222,9 +223,9 @@ export function CarCard() {
         <dt>Solidité</dt><dd><Bar value={share('hp', data.hp * wear)} label="Solidité" /></dd>
         <dt>Tenue de route</dt><dd><Bar value={share('grip', data.grip)} label="Tenue de route" /></dd>
       </dl>}
-      {picksOf(c).map((pick) => (
+      {picksOf(c).map((pick, i) => (
         <button type="button" key={pick} class={`${pick === c.pick ? 'vise' : ''} ${choice(s, c, pick).why ? 'non' : ''}`} onMouseMove={() => aim(pick)} onClick={() => press(pick)}>
-          <kbd>{pick === c.pick ? keyLabel('agir') : '↕'}</kbd>
+          <kbd>{pick === c.pick ? keyLabel('agir') : i + 1}</kbd>
           <span>{pick === 'essai' ? 'Essayer' : c.sure ? 'Confirmer' : mine ? 'Vendre' : 'Acheter'}</span>
           {pick === 'essai' ? <small>{Math.round(ESTATE.testDrive.duration / 60)} min</small> : <b class={`chiffre ${clean ? 'propre' : ''}`}>{money(price)}</b>}
         </button>

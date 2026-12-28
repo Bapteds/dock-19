@@ -7,15 +7,17 @@
  * ce qui est là (du plus proche au plus lointain), observer, demander un numéro, menacer quelqu'un sans le viser, arrêter. Tout ce qui est possible passe avant tout ce qui est refusé.
  * Dans un immeuble : la porte, la cabine ou l'escalier qu'il regarde passe devant, puis le plus proche ; le gardien et les habitants après. L'escalier continue dans le même sens.
  * Jamais d'un seul appui : menacer quelqu'un de paisible (T). Entre deux meubles : celui qu'il regarde, puis le plus proche.
+ * Dans un lieu ouvert, en client : manger ou voir la voiture d'abord, fouiller ou voler seulement sous T.
  * « Rentrer » mène ce qui est là, sauf devant ce qui fait avancer une action en cours ou un contrat.
  * Retiré : cambrioler ou observer un bien à soi ; observer pendant une entrée ou une fouille ; observer sans être à la porte ni tourné vers la maison ; voler une voiture
  * qu'on ne fait que longer ; tout ce qui ne sert pas au combat quand un ennemi est proche ; ce qui est refusé parce qu'il n'y a rien à faire.
  */
 import { PLAYER } from '../../data';
 import { angleDelta, areHostile, distance, headingTo, inRect, isActive, isUpstairs, rectDistance, vehicleById, untilt } from '../query';
+import { isSellerOpen } from '../property/dealers';
 import { reachGap } from '../traffic';
 import type { Command, ContainerKind, GameState, MapDef, MissionKind, PropertyDef, RejectReason, Unit, Vec2 } from '../types';
-import { apart, getMap, homeById, homeFacts, inHome, interiorOf, lineOfSight, toHome } from '../world';
+import { apart, getMap, homeById, homeFacts, inHome, interiorOf, isVenueOpen, lineOfSight, toHome, venueAt } from '../world';
 import { flatLookedAt, passageGap } from './floors';
 import { playerUnit } from './move';
 
@@ -173,6 +175,20 @@ function isHolding(state: GameState, map: MapDef, unit: Unit, offers: readonly R
     c?.type === 'demand' && (reason === 'pas_encore_disponible' || ('unitId' in c.target && !!state.npc.minds[c.target.unitId]?.demand)));
 }
 
+/**
+ * Il est là en client : lieu ouvert, entré par la porte, mains vides. Dehors, devant un comptoir ou un vendeur ouvert. Arme en main, après une effraction ou
+ * la nuit, il ne l'est plus. Voler reste alors possible, sous T seulement : un appui distrait n'est jamais un délit.
+ */
+function isCustomer(state: GameState, map: MapDef, unit: Unit, offers: readonly Rankable[]): boolean {
+  if (unit.weapon.id !== 'poings') return false;
+  const here = venueAt(state, map), { active } = state.homes;
+  if (here) return isVenueOpen(state, here.id) && (active?.enteredBy ?? 'cle') === 'cle';
+  return offers.some(({ command, like }) => {
+    const c = command ?? like;
+    return c?.type === 'use_venue' ? isVenueOpen(state, c.venueId) : c?.type === 'buy_car' && !!c.dealerId && isSellerOpen(state, c.dealerId);
+  });
+}
+
 /** Le bien qui est un appartement, vu de son palier. Dans la rue, sa porte est celle de l'immeuble. */
 function flatFor(map: MapDef, unit: Unit, c: Command): PropertyDef | null {
   return ('propertyId' in c && isUpstairs(unit.pos) && map.properties.find((p) => p.id === c.propertyId && p.homeId !== undefined)) || null;
@@ -255,7 +271,9 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
   const seenHome = () => (looked === undefined ? (looked = homeLookedAt(state, map, unit)) : looked);
   // Un meuble qu'il peut fouiller passe devant la sortie par la fenêtre, même plus loin d'un pas : elle reste sous T.
   const search = Math.max(-Infinity, ...offers.map((o) => (o.command?.type === 'search_furniture' && o.reason === null ? distance(unit.pos, o.pos) : -Infinity)));
-  const gazed = furnitureLookedAt(state, map, unit, offers);
+  const gazed = furnitureLookedAt(state, map, unit, offers), customer = isCustomer(state, map, unit, offers);
+  // Il est là pour fouiller : la radio attend, sauf s'il en est nettement plus près que du meuble.
+  const nearest = Math.min(Infinity, ...offers.map((o) => (o.command?.type === 'search_furniture' && o.reason === null ? distance(unit.pos, o.pos) : Infinity))), loot = customer ? Infinity : gazed?.gap ?? nearest;
   const found: (T & Ranked)[] = [];
   for (const o of offers) {
     const c = o.command ?? o.like ?? null;
@@ -270,17 +288,19 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
     }
     const car = c && carOf(state, map, c), theft = car?.theft === true;
     if (theft && !fight && walksPast(state, unit, car!.gap)) continue;
+    // En client, ce qui serait un vol passe après l'usage du lieu.
+    const crime = customer && (theft || c?.type === 'search_furniture');
     const { tier, gap: near } = place(state, map, unit, c, o.pos, fight);
     // Le meuble regardé passe devant les autres, avec assez d'écart pour prendre la touche à celui déjà affiché.
     const far = gazed && c?.type === 'search_furniture' && c.index !== gazed.index ? Math.max(near, gazed.gap + STICKY + near / LAST) : near;
     // Rentrer abandonne l'action en cours : ce qui la fait avancer passe devant. Sinon, rentrer reste premier.
-    const gap = home && tier === TIER.ici && advances(state, c) ? AHEAD + far / 10 : c?.type === 'enter_home' && state.homes.active?.enteredBy ? Math.max(far, search + 2 * STICKY) : far;
+    const gap = home && tier === TIER.ici && advances(state, c) ? AHEAD + far / 10 : c?.type === 'enter_home' && state.homes.active?.enteredBy ? Math.max(far, search + 2 * STICKY) : crime ? LAST + far : c?.type === 'toggle_radio' && loot < Infinity && loot - far < 2 * STICKY ? Math.max(far, loot + 2 * STICKY) : far;
     // Il attend ses hommes devant chez lui, il se bat, ou il regarde une maison à observer : voler une voiture reste possible, jamais par erreur.
     // Contrat : tant qu'on le regarde, l'offre reste sous la touche et dit pourquoi elle attend. Trahir ne se fait jamais par erreur.
     const shown = o.reason === null || (c?.type === 'close_contract' && (o.reason === 'en_vue' || o.reason === 'equipe_trop_pres'));
     // Tenu en joue : la touche reste aux demandes, même refusées à cet instant. Le reste s'atteint par T.
     const kept = holding && !(c?.type === 'demand' && c.what !== 'partir');
-    found.push({ ...o, tier: tier + (shown ? 0 : TIER.refus), gap, aside: (theft && (fight || waits || (scouting && turnsAway(unit, car!.gap)))) || kept || c?.type === 'betray_contract' || (shut && homeId !== null && homeId !== faced!.id) || (c?.type === 'demand' && (onLanding || isPeaceful(state, c))) });
+    found.push({ ...o, tier: tier + (shown ? 0 : TIER.refus), gap, aside: crime || (theft && (fight || waits || (scouting && turnsAway(unit, car!.gap)))) || kept || c?.type === 'betray_contract' || (shut && homeId !== null && homeId !== faced!.id) || (c?.type === 'demand' && (onLanding || isPeaceful(state, c))) });
   }
   // Deux modules peuvent proposer la même commande : la mieux placée reste.
   const seen = new Set<string>();

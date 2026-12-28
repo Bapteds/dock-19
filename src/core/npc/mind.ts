@@ -180,7 +180,7 @@ function gone(s: Scene, mind: Mind, dead: boolean): void {
     } else if (mind.mode === 'alerte' && memo.suite !== true && memo.appele !== true && memo.tait !== true && mayCall(s, mind)) {
       memo.suite = true;
       const w = NPC.reactions[mind.temper];
-      if (ctx.rng.chance(w.appeler / Math.max(1, w.appeler + w.fuir))) {
+      if (memo.victime === true || ctx.rng.chance(w.appeler / Math.max(1, w.appeler + w.fuir))) {
         startCall(s, mind, pos);
         return;
       }

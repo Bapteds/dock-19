@@ -44,3 +44,13 @@ Pour jouer : `cd /Users/baptiste/Desktop/game-solo && npx vite preview --port 51
 - Sur un palier vers 20 h : la télé derrière une porte est-elle étouffée mais reconnaissable ?
 - Au 4e, fais venir la police : la sirène approche-t-elle, puis les pas montent-ils vers toi ?
 - Descends par l'échelle : le métal sonne-t-il juste, ou trop fort ?
+
+## Vague 5, à juger toi-même
+
+- **Entendre quelqu'un monter** : au 4e d'un immeuble de la Corniche, fouille un appartement et écoute. L'ascenseur ou les pas doivent s'entendre assez tôt pour réagir, sans te dire si c'est un voisin ou un policier.
+- **Le policier à l'étage** : cache-toi, rends-toi, ou pars par l'échelle. Est-ce trop dur, trop facile ?
+- **Primo** (la zone commerciale) : mange, regarde la caisse biper, reste jusqu'à la fermeture. Puis reviens la nuit.
+- **Au comptoir** : E achète, T vole. Dis-moi si tu as volé sans le vouloir.
+- **Le moteur des quatre voitures de luxe** et leur conduite, surtout la voiture de course en ville.
+- **Le Lagon** : on doit entendre les basses depuis la rue.
+

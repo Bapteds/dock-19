@@ -38,5 +38,117 @@
       ["voiture", 1.5, 10.5, 0], ["voiture", 6.5, 10.5, 0], ["voiture", 14.5, 10.5, 0], ["voiture", 19.5, 10.5, 0],
       ["client", 4, 11, 1], ["client", 17, 10, 3], ["client", 9, 14, 3], ["client", 4, 7, 0], ["client", 18, 7, 0], ["vigile", 13, 14, 2], ["ronde", 9, 11, 2], ["ronde", 12, 14, 2], ["ronde", 17, 6, 0]
     ]
+  },
+  "corniche_table_embruns": {
+    "at": [1, 1], "size": [13, 10], "door": 6, "back": 7,
+    "rooms": [["cuisine", 0, 0, 9, 3], ["reserve", 10, 0, 3, 3], ["salle_a_manger", 0, 4, 13, 6]],
+    "doors": [["z", 2, 3], ["z", 11, 3]],
+    "furniture": [
+      ["comptoir", 5, 5, 0, "caisse"], ["rayon", 10, 0, 0, "cuisine"], ["refrigerateur", 0, 0, 0, "cuisine"],
+      ["lieu_fourneau", 2, 0, 0], ["cuisine_a", 7, 2, 2], ["lieu_table_resto", 0, 5, 0], ["lieu_table_resto", 0, 8, 0], ["lieu_table_resto", 3, 8, 0],
+      ["lieu_table_resto", 8, 8, 0], ["lieu_table_resto", 11, 8, 0], ["lieu_table_resto", 11, 5, 0], ["plante", 0, 4, 0], ["plante", 12, 4, 0]
+    ],
+    "counters": [["bar", "manger", [6, 6], [6, 4, 0]]],
+    "spots": [
+      ["assis", 2, 5, 3], ["assis", 2, 6, 3], ["assis", 2, 8, 3], ["assis", 2, 9, 1], ["assis", 5, 8, 3], ["assis", 7, 8, 1], ["assis", 10, 8, 3], ["assis", 10, 9, 1],
+      ["assis", 10, 5, 1], ["assis", 10, 6, 1], ["client", 8, 6, 3], ["client", 3, 4, 0], ["client", 9, 4, 0]
+    ]
+  },
+  "vieille_bloc_ville_19": {
+    "at": [1, 1], "size": [13, 10], "door": 6, "back": 7,
+    "rooms": [["cuisine", 0, 0, 9, 3], ["reserve", 10, 0, 3, 3], ["salle_a_manger", 0, 4, 13, 6]],
+    "doors": [["z", 2, 3], ["z", 11, 3]],
+    "furniture": [
+      ["comptoir", 5, 5, 0, "caisse"], ["rayon", 10, 0, 0, "cuisine"], ["refrigerateur", 0, 0, 0, "cuisine"],
+      ["lieu_fourneau", 2, 0, 0], ["cuisine_a", 7, 2, 2], ["lieu_table_resto", 0, 5, 0], ["lieu_table_resto", 0, 8, 0], ["lieu_table_resto", 3, 8, 0],
+      ["lieu_table_resto", 8, 8, 0], ["lieu_table_resto", 11, 8, 0], ["lieu_table_resto", 11, 5, 0], ["plante", 0, 4, 0], ["plante", 12, 4, 0]
+    ],
+    "counters": [["bar", "manger", [6, 6], [6, 4, 0]]],
+    "spots": [
+      ["assis", 2, 5, 3], ["assis", 2, 6, 3], ["assis", 2, 8, 3], ["assis", 2, 9, 1], ["assis", 5, 8, 3], ["assis", 7, 8, 1], ["assis", 10, 8, 3], ["assis", 10, 9, 1],
+      ["assis", 10, 5, 1], ["assis", 10, 6, 1], ["client", 8, 6, 3], ["client", 3, 4, 0], ["client", 9, 4, 0]
+    ]
+  },
+  "zone_bloc_commerce_8": {
+    "at": [3, 1], "size": [14, 4], "door": 6,
+    "rooms": [["boutique", 0, 0, 14, 4]], "doors": [],
+    "furniture": [["comptoir", 9, 1, 0, "caisse"], ["frigo", 0, 0, 0, "cuisine"], ["lieu_frais", 2, 0, 0], ["rayon", 5, 0, 0], ["lieu_rayon_a", 1, 2, 0], ["plante", 13, 3, 0]],
+    "counters": [["caisse", "manger", [10, 2], [10, 0, 0]]],
+    "spots": [["client", 1, 1, 2], ["client", 6, 1, 2], ["client", 12, 2, 3], ["client", 4, 1, 0]]
+  },
+  "corniche_club_lagon": {
+    "at": [1, 1], "size": [13, 9], "door": 6,
+    "rooms": [["bureau", 0, 0, 4, 3], ["salon", 0, 4, 5, 5], ["salon", 5, 0, 8, 9]],
+    "doors": [["z", 3, 3]],
+    "furniture": [
+      ["comptoir", 0, 5, 0, "caisse"], ["bureau_chef", 1, 0, 0, "bureau"], ["coffre_fort", 0, 2, 1, "coffre"],
+      ["lieu_piste_danse", 7, 2, 0], ["lieu_platines", 8, 1, 0], ["imm_bar", 11, 0, 0], ["imm_banc_hall", 0, 8, 2], ["imm_banc_hall", 9, 8, 2], ["table_avocat", 5, 1, 0], ["plante", 12, 8, 0]
+    ],
+    "counters": [["bar", "manger", [1, 6], [1, 4, 0]], ["piste", "danser", [8, 5], null], ["carre", "blanchir", [5, 2], [5, 0, 0]]],
+    "spots": [
+      ["danse", 7, 2, 1], ["danse", 9, 3, 0], ["danse", 8, 4, 2], ["danse", 10, 4, 3], ["danse", 7, 5, 1], ["danse", 9, 5, 2], ["danse", 10, 2, 0], ["danse", 8, 3, 1],
+      ["client", 3, 6, 2], ["client", 4, 6, 1], ["client", 2, 7, 2], ["client", 4, 7, 1], ["client", 11, 3, 3], ["client", 11, 5, 3], ["client", 12, 4, 3], ["client", 10, 7, 2],
+      ["vigile", 5, 8, 1], ["vigile", 7, 8, 3], ["ronde", 6, 4, 1], ["ronde", 11, 6, 3], ["ronde", 3, 7, 2]
+    ]
+  },
+  "terrasses_salle_sport": {
+    "at": [1, 1], "size": [18, 12], "door": 9,
+    "rooms": [["salle_de_bain", 0, 0, 6, 3], ["galerie", 0, 4, 7, 8], ["galerie", 7, 0, 11, 12]],
+    "doors": [["z", 3, 3]],
+    "furniture": [
+      ["lieu_accueil", 12, 8, 0, "caisse"], ["lieu_casiers", 0, 0, 0, "vetements"], ["lieu_casiers", 2, 0, 0], ["salle_eau_a", 4, 0, 0],
+      ["lieu_ring", 12, 1, 0], ["lieu_tapis_course", 0, 4, 0], ["lieu_tapis_course", 2, 4, 0], ["lieu_tapis_course", 5, 4, 0],
+      ["banc_muscu", 0, 8, 0], ["banc_muscu", 2, 8, 0], ["banc_muscu", 4, 8, 0], ["plante", 17, 11, 0], ["plante", 7, 0, 0]
+    ],
+    "counters": [["accueil", "entrainer", [13, 9], [13, 7, 0]], ["douche", "laver", [4, 1], null]],
+    "spots": [
+      ["client", 0, 6, 2], ["client", 2, 6, 2], ["client", 5, 6, 2], ["client", 1, 8, 3], ["client", 3, 8, 3], ["client", 5, 8, 3], ["client", 11, 2, 1], ["client", 11, 4, 1],
+      ["client", 14, 6, 2], ["client", 9, 3, 1]
+    ]
+  },
+  "affaires_bloc_bureaux_3": {
+    "at": [1, 1], "size": [26, 14], "door": 13,
+    "rooms": [["bureau", 0, 0, 8, 4], ["reserve", 9, 0, 8, 4], ["bureau", 18, 0, 8, 4], ["entree", 0, 5, 26, 9]],
+    "doors": [["z", 3, 4], ["z", 12, 4], ["z", 22, 4]],
+    "furniture": [
+      ["lieu_guichet", 3, 7, 0, "caisse"], ["lieu_guichet", 8, 7, 0, "caisse"], ["lieu_guichet", 13, 7, 0, "caisse"], ["lieu_guichet", 18, 7, 0, "caisse"],
+      ["bureau_chef", 5, 1, 0, "bureau"], ["bureau_chef", 19, 1, 0, "bureau"], ["classeur", 0, 0, 0, "bureau"], ["lieu_porte_coffre", 12, 0, 0],
+      ["classeur", 25, 0, 0], ["imm_grande_plante", 0, 13, 0], ["imm_grande_plante", 25, 13, 0], ["imm_banc_hall", 0, 10, 1], ["imm_banc_hall", 25, 10, 3], ["statue", 9, 11, 0], ["statue", 17, 11, 0]
+    ],
+    "counters": [
+      ["guichet", "blanchir", [4, 8], [4, 6, 0]], ["guichet_2", "blanchir", [9, 8], [9, 6, 0]], ["guichet_3", "blanchir", [14, 8], [14, 6, 0]], ["guichet_4", "blanchir", [19, 8], [19, 6, 0]]
+    ],
+    "spots": [
+      ["client", 6, 9, 2], ["client", 11, 10, 2], ["client", 16, 9, 2], ["client", 21, 10, 2], ["client", 1, 10, 1], ["client", 24, 11, 3], ["client", 6, 12, 1], ["client", 20, 12, 3], ["client", 23, 9, 2],
+      ["vigile", 11, 13, 1], ["vigile", 15, 13, 3], ["ronde", 2, 12, 0], ["ronde", 12, 10, 2], ["ronde", 23, 12, 0], ["ronde", 1, 6, 1]
+    ]
+  },
+  "affaires_bureaux_square": {
+    "at": [1, 1], "size": [36, 16], "door": 18,
+    "rooms": [["chambre", 0, 0, 17, 6], ["chambre", 18, 0, 18, 6], ["entree", 0, 7, 36, 9]],
+    "doors": [["z", 8, 6], ["z", 27, 6]],
+    "furniture": [
+      ["lieu_accueil", 16, 9, 0, "caisse"], ["classeur", 0, 0, 0, "bureau"], ["armoire_a", 35, 0, 0, "rangement"],
+      ["lieu_brancard", 2, 0, 0], ["lieu_brancard", 5, 0, 0], ["lieu_brancard", 10, 0, 0], ["lieu_brancard", 13, 0, 0], ["lieu_brancard", 20, 0, 0], ["lieu_brancard", 23, 0, 0], ["lieu_brancard", 29, 0, 0], ["lieu_brancard", 32, 0, 0],
+      ["banc_public", 3, 9, 0], ["banc_public", 7, 9, 0], ["banc_public", 3, 13, 2], ["banc_public", 7, 13, 2], ["banc_public", 25, 9, 0], ["banc_public", 29, 9, 0],
+      ["imm_grande_plante", 0, 15, 0], ["imm_grande_plante", 35, 15, 0], ["plante", 14, 7, 0], ["plante", 20, 7, 0]
+    ],
+    "counters": [["accueil", "soigner", [17, 10], [17, 8, 0]]],
+    "spots": [
+      ["client", 4, 10, 0], ["client", 8, 10, 0], ["client", 4, 12, 2], ["client", 8, 12, 2], ["client", 26, 10, 0], ["client", 30, 10, 0], ["client", 4, 1, 1], ["client", 22, 1, 1], ["client", 12, 3, 2],
+      ["vigile", 21, 14, 3], ["ronde", 11, 11, 1], ["ronde", 8, 4, 2], ["ronde", 27, 4, 2], ["ronde", 24, 12, 3]
+    ]
+  },
+  "corniche_bloc_hotel_1": {
+    "at": [1, 1], "size": [26, 12], "door": 13,
+    "rooms": [["entree", 0, 0, 26, 12]], "doors": [],
+    "furniture": [
+      ["lieu_accueil", 10, 2, 0, "caisse"], ["lieu_accueil", 14, 2, 0], ["imm_tapis_hall", 12.5, 7, 0], ["imm_grande_plante", 0, 11, 0], ["imm_grande_plante", 25, 11, 0],
+      ["fauteuil", 5, 6, 0], ["imm_table_basse", 5, 7, 1], ["fauteuil", 5, 9, 2], ["fauteuil", 20, 6, 0], ["imm_table_basse", 20, 7, 1], ["fauteuil", 20, 9, 2], ["statue", 8, 1, 0], ["statue", 18, 1, 0]
+    ],
+    "counters": [["accueil", "chambre", [11, 3], [11, 1, 0]]],
+    "spots": [
+      ["client", 6, 7, 3], ["client", 21, 8, 3], ["client", 4, 8, 1], ["client", 15, 3, 2], ["client", 9, 10, 1], ["client", 17, 6, 3], ["vigile", 15, 11, 3], ["ronde", 3, 9, 1], ["ronde", 13, 6, 2], ["ronde", 22, 10, 2]
+    ]
   }
 }

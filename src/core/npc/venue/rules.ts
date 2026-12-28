@@ -5,11 +5,12 @@
  * Clés de `npc.memo` : `ve_lieu` (le lieu ouvert), `ve_fermeA` (fermé avec le joueur dedans, depuis cet instant), `ve_su` (la police est prévenue, jusque-là),
  * `ve_trouble` (personne n'entre, jusque-là), `ve_vientA` (prochain client), `ve_absent_<employé>` (mort ou enfui, jusque-là).
  */
-import { CLOCK } from '../../../data';
-import { inRect, isActive } from '../../query';
+import { CLOCK, HOMES } from '../../../data';
+import { distance, inRect, isActive } from '../../query';
 import { PLAYER_ID, type GameState, type MapDef, type Mind, type SimContext, type Unit, type VenueDef, type Vec2 } from '../../types';
 import { ontoPlan, sheetOf, venueById, venueMarks, venueState } from '../../world';
 import { num, type Scene } from '../common';
+import { yardOf, type Place } from './yard';
 
 export type Folk = 'employe' | 'client' | 'vigile';
 export const folkOfVenue = (mind: Mind | undefined): Folk | null => (mind?.memo.lieu as Folk | undefined) ?? null;
@@ -20,15 +21,20 @@ export const isVigile = (mind: Mind | undefined): boolean => mind?.memo.lieu ===
 const TOLD = 180, TROUBLE = 90;
 /** Après la fermeture, le temps de sortir. */
 const GRACE = 20;
-/** On ne le sert plus pendant ces jours. */
-const BAN_DAYS = 3;
+/** Autour d'un comptoir du dehors, en mètres. */
+const YARD = 7;
 /** Pièces où un client n'a rien à faire. */
 const STAFF_ONLY: ReadonlySet<string> = new Set(['reserve', 'cuisine', 'bureau']);
 
-/** Le lieu où l'on se trouve : son rez-de-chaussée est l'étage ouvert. */
-export function openVenue(state: GameState, map: MapDef): { venue: VenueDef; open: NonNullable<ReturnType<typeof sheetOf>> } | null {
-  const open = sheetOf(state, map), venue = open?.tower.venue && open.sheet.floor === 0 ? venueById(map, open.tower.id) : null;
-  return open && venue ? { venue, open } : null;
+/** Le lieu où l'on se trouve : son rez-de-chaussée est l'étage ouvert. Sinon celui du dehors qui vit près de là. */
+export function openVenue(state: GameState, map: MapDef): { venue: VenueDef; open: Place } | null {
+  const open = sheetOf(state, map);
+  if (!open) {
+    const out = venueById(map, String(state.npc.memo.ve_lieu ?? ''));
+    return out && !out.indoor ? { venue: out, open: yardOf(state, map, out) } : null;
+  }
+  const venue = open.tower.venue && open.sheet.floor === 0 ? venueById(map, open.tower.id) : null;
+  return venue ? { venue, open } : null;
 }
 
 /** Resté après la fermeture, ou entré la nuit. */
@@ -40,7 +46,7 @@ export const isBanned = (state: GameState, venueId: string): boolean => (venueSt
 /** Reconnu : on ne le sert plus, et un vigile le remet dehors. */
 export function ban(ctx: SimContext, venueId: string): void {
   const known = isBanned(ctx.state, venueId);
-  venueMarks(ctx.state, venueId).bannedUntil = Math.round(ctx.state.time.now + BAN_DAYS * CLOCK.dayLength);
+  venueMarks(ctx.state, venueId).bannedUntil = Math.round(ctx.state.time.now + HOMES.venue.banDays * CLOCK.dayLength);
   if (!known) ctx.emit({ type: 'venue_changed', venueId, change: 'banni' });
 }
 
@@ -78,12 +84,16 @@ const isGuarded = (s: Scene): boolean => Object.values(s.npc.minds).some((m) => 
  * le reste ne regarde que les employés et les vigiles.
  */
 export function offence(s: Scene, mind: Mind, o: Unit, stealing: boolean): 0 | 1 | 2 {
+  // À bord, on ne voit ni ses mains ni sa cagoule.
+  if (o.vehicleId !== null) return 0;
   if (o.weapon.id !== 'poings') return 2;
   const folk = folkOfVenue(mind);
   if (folk === 'client') return 0;
   if (stealing) return 2;
   if (isAfterHours(s)) return 1;
-  return folk === 'employe' && isUnwelcome(s, o) && !isGuarded(s) ? 1 : 0;
+  // Dans la rue, seul celui qui s'approche du comptoir a affaire à lui.
+  const yard = venueById(s.ctx.map, String(s.npc.memo.ve_lieu ?? '')), here = !yard || yard.indoor || yard.outside.some((c) => distance(c.pos, o.pos) <= YARD);
+  return folk === 'employe' && here && isUnwelcome(s, o) && !isGuarded(s) ? 1 : 0;
 }
 
 /** Une fois par seconde : du désordre, et un employé ou un vigile qui a vu son visage. */

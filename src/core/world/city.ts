@@ -260,7 +260,7 @@ export const CITY: MapDef = {
   homes: [], properties: [], services: [], ways: buildWays(LINES.streets), entrances: [], civics: [], towers: buildTowers(QUARTER_BUILDINGS),
 };
 // Après les immeubles : leur ordre fait celui des habitants.
-const lieux = buildVenues(QUARTER_BUILDINGS);
+const lieux = buildVenues(QUARTER_BUILDINGS, CITY.towers);
 CITY.venues = lieux.venues;
 CITY.towers.push(...lieux.towers);
 Object.assign(CITY, buildEstate(CITY));

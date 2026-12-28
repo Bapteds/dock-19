@@ -6,17 +6,18 @@
 import { ENEMIES, HOMES } from '../../../data';
 import { clockOf } from '../../city';
 import { distance, isActive, nearestStreet } from '../../query';
-import type { CharacterModelId, GameState, Mind, Unit, VenueCounter, VenueDef, VenueLayout, Vec2 } from '../../types';
-import { isVenueOpen, roomFor, type sheetOf } from '../../world';
+import type { CharacterModelId, GameState, Mind, TemperId, Unit, VenueCounter, VenueDef, VenueLayout, Vec2 } from '../../types';
+import { isVenueOpen, roomFor } from '../../world';
 import { bring, createMind, go, hold, num, sees, type Scene } from '../common';
 import { react } from '../react';
 import { rngOf } from '../residents';
 import { leaveFloor } from '../tower/floor';
 import { noteSight } from '../witness';
 import { folkOfVenue, isAfterHours, isUnwelcome, type Folk } from './rules';
+import { isOut } from './seller';
 import { reach } from './walk';
+import type { Place as Open } from './yard';
 
-type Open = NonNullable<ReturnType<typeof sheetOf>>;
 // Réglages techniques.
 /** Une équipe toutes les tant d'heures, là où c'est toujours ouvert. */
 const SHIFT = 8;
@@ -30,13 +31,13 @@ const FIRST = ['Nadia', 'Hugo', 'Sofia', 'Karim', 'Lena', 'Pablo', 'Irina', 'Yan
 
 export interface Worker { id: string; folk: Exclude<Folk, 'client'>; rank: number; counter: VenueCounter | null }
 
-/** Ceux qui travaillent à cette heure, comptoirs d'abord. Les vigiles restent la nuit. */
+/** Ceux qui travaillent à cette heure, comptoirs d'abord. Dehors, on ne voit que ceux qui ont un comptoir. Les vigiles restent la nuit. */
 export function crewOf(state: GameState, venue: VenueDef, counters: readonly VenueCounter[], shops: VenueLayout['shops']): Worker[] {
   const { hours: [open, close] } = venue, shift = close - open >= 24 ? Math.floor(clockOf(state.time.now).hour / SHIFT) : 0;
   const posts = counters.filter((c, i) => c.clerk && counters.findIndex((o) => o.clerk && distance(o.clerk.pos, c.clerk!.pos) < 0.5) === i);
   // `<lieu>/0/<boutique>` : celle qu'il tient, comme un commerçant. Elle sert d'adresse quand il appelle.
   const shopOf = (c: VenueCounter | null): string => (c && shops.find((o) => o.id === c.id)?.home.id) ?? shops[0]?.home.id ?? `${venue.id}/0/salle`;
-  const staff = isVenueOpen(state, venue.id) ? Array.from({ length: Math.max(venue.staff, 0) }, (_, i): Worker => ({ id: `${shopOf(posts[i] ?? null)}:e${shift}${i}`, folk: 'employe', rank: i, counter: posts[i] ?? null })) : [];
+  const staff = isVenueOpen(state, venue.id) ? Array.from({ length: venue.indoor ? venue.staff : posts.length }, (_, i): Worker => ({ id: `${shopOf(posts[i] ?? null)}:e${shift}${i}`, folk: 'employe', rank: i, counter: posts[i] ?? null })) : [];
   return [...staff, ...Array.from({ length: venue.guards }, (_, i): Worker => ({ id: `${venue.id}/0/vigile:g${shift}${i}`, folk: 'vigile', rank: i, counter: null }))];
 }
 export const crewMinds = (s: Scene): [Mind, Unit][] => Object.values(s.npc.minds).flatMap((m): [Mind, Unit][] => {
@@ -59,15 +60,23 @@ function postOf(w: Worker, { plan }: Open): { pos: Vec2; heading: number } | nul
   return list[w.folk === 'vigile' ? w.rank % Math.max(1, list.length) : (w.rank * 3) % Math.max(1, list.length)] ?? (plan.exit ? { pos: plan.exit.at, heading: 0 } : null);
 }
 
+/** Toujours le même homme à ce poste. */
+export function identityOf(w: Worker, venue: VenueDef): { name: string; model: CharacterModelId; temper: TemperId } {
+  const rng = rngOf(`employe:${w.id}`), guard = w.folk === 'vigile';
+  return {
+    name: `${rng.pick(FIRST)}, ${guard ? 'vigile' : venue.name}`, model: guard ? rng.pick(['passant_1', 'passant_2', 'passant_3'] as const) : rng.pick(ENEMIES.habitant.models as CharacterModelId[]),
+    temper: guard ? 'courageux' : rng.pick(['cooperatif', 'peureux', 'cooperatif', 'malin', 'courageux'] as const),
+  };
+}
 /** Il prend son service. `inside` : déjà à son poste ; sinon il entre par la porte. */
 export function addWorker(s: Scene, venue: VenueDef, open: Open, w: Worker, inside: boolean): void {
   const post = postOf(w, open), { plan } = open;
   if (!post || roomFor(s.ctx, s.mission, 1, false) < 1) return;
   const at = inside || !plan.exit ? post.pos : plan.exit.at, ahead = { ...at, x: at.x + Math.sin(post.heading), z: at.z + Math.cos(post.heading) };
-  const u = bring(s, 'habitant', at, ahead, nearestStreet(s.ctx.map, open.tower.door)), rng = rngOf(`employe:${w.id}`);
-  u.name = `${rng.pick(FIRST)}, ${w.folk === 'vigile' ? 'vigile' : venue.name}`;
-  u.model = w.folk === 'vigile' ? rng.pick(['passant_1', 'passant_2', 'passant_3'] as const) : rng.pick(ENEMIES.habitant.models as CharacterModelId[]);
-  const { memo } = createMind(s, u, w.folk === 'vigile' ? 'courageux' : rng.pick(['cooperatif', 'peureux', 'cooperatif', 'malin', 'courageux'] as const), w.id, false);
+  const u = bring(s, 'habitant', at, ahead, nearestStreet(s.ctx.map, open.tower.door));
+  const { name, model, temper } = identityOf(w, venue);
+  Object.assign(u, { name, model });
+  const { memo } = createMind(s, u, temper, w.id, false);
   Object.assign(memo, { lieu: w.folk, rang: w.rank, ...(w.counter ? { comptoir: w.counter.id } : {}) });
 }
 
@@ -76,7 +85,7 @@ export function stepCrew(s: Scene, venue: VenueDef, open: Open, alone: boolean):
   const { state } = s.ctx, { memo } = s.npc, crew = crewOf(state, venue, open.plan.venue!.counters, open.plan.venue!.shops), here = new Map(crewMinds(s).map(([m]) => [m.residentId, m]));
   for (const key in memo) if (key.startsWith('ve_absent_') && num(memo, key) <= s.now) delete memo[key];
   const placed = new Set(Object.values(s.npc.minds).map((m) => m.residentId));
-  for (const w of crew) if (!placed.has(w.id) && memo[`ve_absent_${w.id}`] === undefined && num(memo, 've_trouble') <= s.now) { addWorker(s, venue, open, w, false); break; }
+  for (const w of crew) if (!placed.has(w.id) && !isOut(s, w.id) && memo[`ve_absent_${w.id}`] === undefined && num(memo, 've_trouble') <= s.now) { addWorker(s, venue, open, w, false); break; }
   for (const [id, m] of here) if (m.memo.part !== true && !crew.some((w) => w.id === id) && (alone || isVenueOpen(state, venue.id))) { m.memo.part = true; break; }
 }
 

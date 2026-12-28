@@ -223,7 +223,9 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
     attempt(state, found.command);
   }
   function squad(state: GameState, unit: Unit, id: SquadOrderId): void {
-    if (state.mission!.units.filter((u) => u.faction === 'equipe' && u !== unit && isActive(u)).length === 0) { refuse('Personne ne te suit'); return; }
+    // Ceux qui gardent un autre étage n'ont plus de corps ici : l'ordre les atteint quand même.
+    const upstairs = state.homes.trips?.some((o) => o.why === 'equipe' && isActive(o.unit));
+    if (!upstairs && state.mission!.units.filter((u) => u.faction === 'equipe' && u !== unit && isActive(u)).length === 0) { refuse('Personne ne te suit'); return; }
     const target = id === 'attaquer' ? playerAim(state)?.target : null;
     const at = id === 'tenir' || id === 'attaquer' ? aim() ?? { ...unit.pos } : null;
     attempt(state, { type: 'squad_order', order: id, at, targetId: target && target.faction !== 'civil' ? target.id : null });

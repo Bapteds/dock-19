@@ -12,7 +12,7 @@ import { noteRobbery } from './doors';
 import { isOwnHome } from '../../property/keys';
 import { homeById, homeState, marksOf } from './flats';
 import { layoutOf } from './interior';
-import { isVenueOpen } from '../venue/facts';
+import { isRented, isVenueOpen } from '../venue/facts';
 
 /** Marge autour de la moyenne : une estimation n'est jamais juste. */
 const DOUBT = 0.3;
@@ -46,7 +46,7 @@ export function isOpenShop(state: GameState, home: HomeDef): boolean {
 }
 /** Achetée ou squattée par le joueur. Un logement n'est qu'une part de son immeuble : le reste se cambriole. */
 export function isOwned(state: GameState, homeId: string): boolean {
-  return isOwnHome(state, homeId) || CITY.properties.some((p) => p.buildingId === homeId && p.kind !== 'studio' && p.kind !== 'appartement'
+  return isOwnHome(state, homeId) || isRented(state, homeId) || CITY.properties.some((p) => p.buildingId === homeId && p.kind !== 'studio' && p.kind !== 'appartement'
     && (state.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune');
 }
 

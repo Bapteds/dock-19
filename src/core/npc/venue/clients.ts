@@ -2,20 +2,20 @@
  * Les clients : ils entrent, vont d'une place à l'autre, font la queue, paient et repartent. Un seul code pour tous les lieux ; `habits.ts` dit qui fait quoi.
  * `memo.but` : `place`, `comptoir`, `porte` ou `ascenseur` (hôtel). `memo.pose` : `assis` ou `danse`, pour le rendu.
  */
-import { ENEMIES } from '../../../data';
+import { CROWD, ENEMIES } from '../../../data';
 import { clockOf } from '../../city';
 import { distance, isActive, nearestStreet, toCell } from '../../query';
-import type { CharacterModelId, Mind, Unit, VenueCounter, VenueDef, VenueLayout, Vec2 } from '../../types';
-import { isVenueOpen, isWalkable, roomFor, type sheetOf } from '../../world';
-import { bring, createMind, hold, num, sees, type Scene } from '../common';
+import type { CharacterModelId, MapDef, Mind, Unit, VenueCounter, VenueDef, VenueLayout, Vec2 } from '../../types';
+import { isVenueOpen, isWalkable, roomFor } from '../../world';
+import { bring, createMind, hold, nearestTeam, num, setPoint, type Scene } from '../common';
 import { TEMPERS } from '../residents';
 import { leaveFloor } from '../tower/floor';
 import { HABITS, busyness, closesIn, type SpotUse } from './habits';
 import { folkOfVenue } from './rules';
 import { clerkAt } from './staff';
 import { forgetWalk, reach } from './walk';
+import { behind, kerb, wayHome, type Place as Open } from './yard';
 
-type Open = NonNullable<ReturnType<typeof sheetOf>>;
 /** Au-delà, la police n'aurait plus de place. Un client à la fois passe la porte, à cet intervalle. */
 const CROWDED = 24, EVERY = [3, 10] as const;
 /** Dernière heure : on n'entre plus, puis on s'en va. En heures de jeu. */
@@ -46,7 +46,8 @@ export function addClient(s: Scene, venue: VenueDef, open: Open, inside: boolean
   if (!plan.exit || roomFor(s.ctx, s.mission, 1, false) < 1) return false;
   const place = inside ? freePlace(s, layout, rng.weighted(habit.uses as Record<SpotUse, number>), -1) : null;
   if (inside && place === null) return false;
-  const at = place === null ? plan.exit.at : layout.spots[place].pos;
+  const at = place !== null ? layout.spots[place].pos : open.outside ? kerb(s, open) : plan.exit.at;
+  if (!at) return false;
   const u = bring(s, 'habitant', at, layout.counters[0]?.pos ?? plan.exit.at, nearestStreet(s.ctx.map, open.tower.door));
   u.name = 'Client';
   u.model = rng.pick(ENEMIES.habitant.models as CharacterModelId[]);
@@ -58,6 +59,8 @@ export function addClient(s: Scene, venue: VenueDef, open: Open, inside: boolean
 }
 const stayAt = (layout: VenueLayout, place: number, stay: Partial<Record<SpotUse, readonly [number, number]>>): readonly [number, number] => stay[layout.spots[place].use] ?? stay.client ?? [5, 12];
 
+/** Quelqu'un sert là. Au guichet du dehors, il est à l'intérieur : on ne le voit pas. L'argent sale ne regarde pas les clients. */
+const isServed = (s: Scene, { kind }: VenueDef, open: Open, c: VenueCounter): boolean => (c.use !== 'blanchir' || kind === 'banque') && (c.clerk ? clerkAt(s.ctx.state, c) !== null : open.outside === true);
 /** Que fait-il ensuite ? */
 function next(s: Scene, venue: VenueDef, open: Open, { memo }: Mind): void {
   const { rng } = s.ctx, layout = open.plan.venue!, habit = HABITS[venue.kind], from = num(memo, 'place', -1);
@@ -65,7 +68,7 @@ function next(s: Scene, venue: VenueDef, open: Open, { memo }: Mind): void {
   for (const key of ['place', 'finA', 'pose', 'comptoir', 'fileA', 'sertA']) delete memo[key];
   const wantsCounter = memo.paie === true && memo.presse !== true && (habit.first === true || num(memo, 'reste') <= 0);
   if (wantsCounter) {
-    const staffed = layout.counters.filter((c) => c.clerk && clerkAt(s.ctx.state, c));
+    const staffed = layout.counters.filter((c) => isServed(s, venue, open, c));
     memo.paie = false;
     if (staffed.length) {
       const c = staffed.reduce((a, b) => (line(s, b.id).length < line(s, a.id).length ? b : a));
@@ -86,9 +89,9 @@ function next(s: Scene, venue: VenueDef, open: Open, { memo }: Mind): void {
 const line = (s: Scene, counterId: string): Mind[] => clientsOf(s).map(([m]) => m).filter((m) => m.memo.but === 'comptoir' && m.memo.comptoir === counterId)
   .sort((a, b) => num(a.memo, 'fileA') - num(b.memo, 'fileA') || a.unitId - b.unitId);
 /** Sa place dans la file : à l'opposé de l'employé, et elle tourne quand un meuble l'arrête, plutôt vers l'intérieur que vers la porte. null : plus de place. */
-function rankAt(s: Scene, { pos, clerk }: VenueCounter, rank: number, exit: Vec2): Vec2 | null {
+function rankAt(s: Scene, { pos }: VenueCounter, from: Vec2, rank: number, exit: Vec2): Vec2 | null {
   if (rank >= QUEUE) return null;
-  const { state, map } = s.ctx, gap = distance(clerk!.pos, pos) || 1, x = ((pos.x - clerk!.pos.x) / gap) * GAP, z = ((pos.z - clerk!.pos.z) / gap) * GAP, line = [pos];
+  const { state, map } = s.ctx, gap = distance(from, pos) || 1, x = ((pos.x - from.x) / gap) * GAP, z = ((pos.z - from.z) / gap) * GAP, line = [pos];
   const free = (p: Vec2) => isWalkable(state, map, toCell(p)) && line.every((o) => distance(o, p) > GAP * 0.9);
   while (line.length <= rank) {
     const last = line[line.length - 1], step = (dx: number, dz: number): Vec2 => ({ ...last, x: last.x + dx, z: last.z + dz });
@@ -118,28 +121,31 @@ export function stepClient(s: Scene, venue: VenueDef, open: Open, mind: Mind, u:
     case 'comptoir': {
       const c = layout.counters.find((o) => o.id === memo.comptoir), rank = c ? line(s, c.id).indexOf(mind) : -1;
       if (!c || rank < 0) { next(s, venue, open, mind); return; }
-      const at = rankAt(s, c, rank, plan.exit!.at);
+      const at = rankAt(s, c, behind(s.ctx.map, open, c), rank, plan.exit!.at);
       // Trop de monde devant : il attend où il est.
       if (!at) { hold(s, u); delete memo.versA; return; }
       const way = reach(s, mind, u, at, NEAR.comptoir);
       if (way === 'bloque') { next(s, venue, open, mind); return; }
       if (way !== 'arrive' || rank) return;
       if (memo.sertA === undefined) { memo.sertA = s.now + rng.range(...habit.serve); memo.seulA = s.now; }
-      if (clerkAt(s.ctx.state, c)) memo.seulA = s.now;
+      if (isServed(s, venue, open, c)) memo.seulA = s.now;
       else { memo.sertA = Math.max(num(memo, 'sertA'), s.now + 1); if (s.now - num(memo, 'seulA') > GIVE_UP) next(s, venue, open, mind); return; }
       if (s.now >= num(memo, 'sertA')) { memo.paye = true; next(s, venue, open, mind); }
       return;
     }
     default: {
-      const to = memo.but === 'ascenseur' ? plan.lift.at : plan.exit?.at;
-      if (!to || reach(s, mind, u, to, NEAR.porte) !== 'route') leaveFloor(s.ctx, [u]);
+      const to = memo.but === 'ascenseur' ? plan.lift.at : open.outside ? wayHome(s, open, mind) : plan.exit?.at;
+      if (to && reach(s, mind, u, to, NEAR.porte) === 'route') return;
+      // Dans la rue, il ne disparaît jamais sous les yeux du joueur : il va plus loin.
+      if (open.outside && nearestTeam(s, u.pos) < CROWD.spawnMin) { setPoint(memo, 'rue', null); forgetWalk(memo); return; }
+      leaveFloor(s.ctx, [u]);
     }
   }
 }
 /** Où il regarde, une fois arrêté. */
-export function clientLook({ plan }: Open, { memo }: Mind, u: Unit): Vec2 | null {
-  const layout = plan.venue!;
-  if (memo.but === 'comptoir') return layout.counters.find((c) => c.id === memo.comptoir)?.clerk?.pos ?? null;
+export function clientLook(map: MapDef, open: Open, { memo }: Mind, u: Unit): Vec2 | null {
+  const layout = open.plan.venue!, counter = memo.but === 'comptoir' ? layout.counters.find((c) => c.id === memo.comptoir) : undefined;
+  if (counter) return behind(map, open, counter);
   const spot = memo.but === 'place' && memo.finA !== undefined ? layout.spots[num(memo, 'place')] : null;
   return spot && { x: u.pos.x + Math.sin(spot.heading), z: u.pos.z + Math.cos(spot.heading) };
 }

@@ -15,7 +15,8 @@ import { caseById, crimeInteractions } from '../crime';
 import { justiceInteractions } from '../justice';
 import { npcInteractions } from '../npc';
 import { phoneInteractions } from '../phone';
-import { propertyInteractions } from '../property';
+import { checkPropertyCommand, displayCars, garagePlaces, isSellerOpen, propertyInteractions } from '../property';
+import { isAtDisplay, isAtSeller } from '../property/dealers';
 import { PHONE_OPEN, V4_OPEN, cellCenter, civicOf, distance, inRect, isActive, rectCenter, rectDistance, isUpstairs } from '../query';
 import { reachGap, checkVehicleOrder } from '../traffic';
 import {
@@ -23,7 +24,7 @@ import {
   type Command, type ContainerKind, type GameState, type Interaction, type MapDef, type MapObject, type MissionState, type Order, type Place,
   type RejectReason, type ShopId, type SimContext, type Unit, type Vec2, type VehicleId,
 } from '../types';
-import { apart, homeById, inHome, checkHomeCommand, checkOnSite, checkWorldCommand, getMap, homeInteractions, placesOf, floorInteractions } from '../world';
+import { apart, checkVenueCommand, counterNear, homeById, inHome, checkHomeCommand, checkOnSite, checkWorldCommand, getMap, homeInteractions, placesOf, floorInteractions } from '../world';
 import { bodyInTrunk, canReachBody, checkTrunk } from './body';
 import { isHeld, playerUnit } from './move';
 import { homeLookedAt, rankOffers, type Ranked } from './rank';
@@ -55,6 +56,7 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
       people(mission, unit, order);
       bodies(state, map, unit, add);
       found.push(...homeInteractions(state), ...npcInteractions(state), ...aroundUpstairs(state, map, unit));
+      atVenue(state, map, unit, add);
     }
     // Un appartement ne s'ouvre et ne se quitte que par sa porte.
     return rankOffers(state, [...found.filter(({ command: c }) => c.type !== 'enter_home' || c.way !== 'fenetre'), ...floorInteractions(state, unit)]);
@@ -76,6 +78,7 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
     if (V4_OPEN) found.push(...crimeInteractions(state), ...justiceInteractions(state), ...contractInteractions(state));
     if (PHONE_OPEN) found.push(...phoneInteractions(state));
     watchable(state, map, unit, add);
+    atVenue(state, map, unit, add);
     for (const service of map.services) {
       if (distance(unit.pos, service.pos) <= REACH) for (const o of serviceOffers(state, service)) add(o.id, o.label, service.pos, o.command, o.reason);
     }
@@ -86,6 +89,21 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
   if (unit.vehicleId === null && !burdened) for (const place of placesOf(state)) if (place.near) atPlace(state, map, mission, unit, place, add);
 
   return rankOffers(state, found);
+}
+
+/** Comptoir ou vendeur d'un lieu de tous les jours, là où il se trouve. L'interface a les siennes, avec leur petite fiche : elle saute celles-ci. */
+function atVenue(state: GameState, map: MapDef, unit: Unit, add: Add): void {
+  const near = counterNear(state, map, 'manger');
+  if (near) {
+    const command = { type: 'use_venue', venueId: near.venue.id, counterId: near.counter.id, item: 0 } as const;
+    add(`comptoir:${near.venue.id}:${near.counter.id}`, 'Manger', near.counter.pos, command, checkVenueCommand(state, map, command));
+  }
+  if (!state.estate.dealers) return;
+  const cars = displayCars(state, map).filter((c) => isSellerOpen(state, c.dealerId) && (isAtDisplay(state, map, c.dealerId, c.index) || isAtSeller(state, map, c.dealerId)));
+  const car = cars.sort((a, b) => distance(a.at.pos, unit.pos) - distance(b.at.pos, unit.pos))[0];
+  if (!car) return;
+  const { dealerId, index, at } = car, garages = garagePlaces(state), command = { type: 'buy_car', dealerId, index, place: (garages.find((p) => p.used < p.total) ?? garages.find((p) => p.total > 0))?.place ?? 'planque' } as const;
+  add(`vendeur:${dealerId}:${index}`, 'Voir la voiture', at.pos, command, checkPropertyCommand(state, command));
 }
 
 /** À l'étage : biens, gestes, numéros et affaires de cet étage. Ces modules mesurent à plat : ce qui se passe dessous, dans la rue, est retiré. */

@@ -379,7 +379,8 @@ const LIT: Record<PatchKind, string> = {
   tube *= mix(1., burning, bulb);
   // Lettres en relief : seule la face brille, la tranche reste sombre et sépare les traits.
   vec3 gn = normalize(cross(dFdx(vW), dFdy(vW)));
-  float edgeOn = min(vObj, 1.) * tube * step(.5, max(abs(gn.x), abs(gn.y)));
+  // La tranche est marquée à la lecture du modèle (markEdges) : l'enseigne se lit pareil quel que soit le côté où le bâtiment regarde.
+  float edgeOn = min(vObj, 1.) * tube * step(fract(vMapUv.x * 8.), .3);
   outgoingLight *= 1. - .86 * edgeOn;
   // Le jour, quelques fenêtres restent allumées. Tirées par pan de façade, pour qu'une fenêtre ne soit jamais coupée en deux.
   vec2 pane = floor(vec2(vW.x + vW.z, vW.y * 1.02) / 3.);
@@ -400,7 +401,7 @@ const LIT: Record<PatchKind, string> = {
     }
   }
   float buzz = step(.985, hash12(vec2(floor(uTime * 14.), floor(vW.x * .1) + floor(vW.z * .1) * 7.)));
-  outgoingLight *= mix(.85, 2.0, max(tube, pale)) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(mix(mix(mix(.07, .62, awake), mix(1., .42, uDay), open), uGlow.z, tube), mix(.07, 1., burning), bulb);
+  outgoingLight *= mix(.85, 2.0, max(tube, pale)) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(mix(mix(mix(.07, .62, awake), mix(1., .32, uDay), open), uGlow.z, tube), mix(.07, 1., burning), bulb);
   // Une fenêtre éteinte est du verre gris qui prend le ciel.
   outgoingLight += uSkyUp * .155 * (1. - tube) * (1. - awake) * (1. - open * window) * uGlass * (1. - cutEdge);
   // Quartier qui a peur du joueur : volets fermés, une lame claire sur deux.

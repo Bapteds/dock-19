@@ -753,7 +753,7 @@ export class Home {
       const p = tower ? ontoPlan(tower, u.pos) : u.pos, room = o.plan.rooms.findIndex((r) => inRect(p, r.rect));
       if (room >= 0) o.awake[room] = now;
     }
-    o.lit = o.awake.map((t, i) => (!inRect(rectCenter(o.plan.rooms[i].rect), flat.interior) ? aside : !someone ? 0 : now - t < LIT_HOLD ? 1 : LIT_REST));
+    o.lit = o.awake.map((t, i) => (storey?.venue || !inRect(rectCenter(o.plan.rooms[i].rect), flat.interior) ? aside : !someone ? 0 : now - t < LIT_HOLD ? 1 : LIT_REST));
     const litKey = o.lit.join();
     if (litKey !== o.litKey) {
       o.litKey = litKey;

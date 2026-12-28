@@ -569,3 +569,6 @@ dialog.bilan { width: min(46rem, 94vw); padding: 1.3rem 1.7rem; } .bilan > heade
 .petite-fiche p { color: var(--doux); font-size: .82rem; } .petite-fiche p.non { color: var(--texte); } .petite-fiche p:empty { display: none; } .petite-fiche .propre-seul { color: var(--propre); }
 .lieu-ferme { padding: .12rem .5rem !important; background: var(--voile); border-radius: 3px; font-size: .92rem; line-height: 1.2; color: var(--clair); } .lieu-ferme b { font-weight: 600; color: var(--texte); }
 .essai-auto { padding: .1rem .45rem; color: var(--clair); } #ui .essai-auto.tard b { color: var(--danger); }
+/* Un délit parmi les choix : le rouge pâle des mauvaises nouvelles, celui de « Voiture volée ». */
+#ui .invite .delit { color: #ffb0a8; }
+.petite-fiche.comptoir { width: max-content; min-width: 13.5rem; } .petite-fiche.comptoir > button { white-space: nowrap; } .petite-fiche.comptoir small { margin-left: .8rem; }

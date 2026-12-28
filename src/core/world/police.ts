@@ -125,6 +125,17 @@ export function callHeat(ctx: SimContext, at: Vec2, heat: number): number {
   return caseToldAt(ctx, at)?.heatPaid ? 0 : heat;
 }
 
+/** Appel venu d'un étage : secondes laissées à la patrouille pour y arriver, puis pour y jeter un œil. */
+const REACH_FLOOR = 75, LOOK = 12;
+/** Venue pour un étage, la patrouille ne repart pas avant d'y être montée : jusque-là, la recherche ne baisse pas. */
+function isChecking({ state }: SimContext, mission: MissionState): boolean {
+  const { memo, elapsed } = mission, { verif_etage: level, verif_fin: until } = memo;
+  if (typeof until !== 'number') return false;
+  if (elapsed >= until || !countPatrol(mission, state.homes.trips)) { delete memo.verif_etage; delete memo.verif_fin; return false; }
+  if (mission.units.some((u) => isPatrol(mission, u) && isActive(u) && u.pos.level === level)) memo.verif_fin = Math.min(until, elapsed + LOOK);
+  return true;
+}
+
 /** `events` : ce que combat et ai ont produit pendant ce pas. */
 export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
   const { state } = ctx;
@@ -201,9 +212,7 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
   // Négatif : la recherche tient encore ce temps-là, même s'il est vu puis perdu de vue. Voir `bodyHeat`.
   police.unseenFor = mission && seenByPolice(ctx, mission) && police.unseenFor >= 0 ? 0 : police.unseenFor + ctx.dt;
   // Une patrouille en route ne fait pas demi-tour : la jauge ne baisse qu'après son passage.
-  // Dans un immeuble, il lui faut encore monter jusqu'à l'étage de l'appel : le temps de l'escalier ne la calme pas.
-  const climbing = !!state.homes.trips?.some((t) => t.unit.faction === 'police' && t.to !== null && t.to > (t.from ?? 0) && t.arrivesAt > state.time.now);
-  const coming = typeof mission?.memo.police_a === 'number' || climbing;
+  const coming = typeof mission?.memo.police_a === 'number' || (mission !== null && isChecking(ctx, mission));
   if (police.heat > 0 && !coming && police.unseenFor >= POLICE.decay.unseenDelay) {
     const rate = !mission || inside ? POLICE.decay.perSecondHideout
       : mission.kind === 'sortie' ? MISSIONS.sortie.heatDecay : POLICE.decay.perSecondMission;
@@ -342,6 +351,8 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
     // En ville, une patrouille qui ne trouve pas d'entrée hors de vue attend, sans que la vague soit perdue.
     if (walking.length && !spawnGroup(ctx, mission, walking, 'police', street.policeSpawns, data.cars, crime, 'police') && !driven) return;
   }
+  // Il leur reste à entrer et à monter : voir `isChecking`.
+  if (typeof memo.appel_etage === 'number') Object.assign(memo, { verif_etage: memo.appel_etage, verif_fin: mission.elapsed + REACH_FLOOR });
   memo.police_a = null;
   delete memo.appel_x;
   delete memo.appel_z;

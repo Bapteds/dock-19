@@ -16,7 +16,7 @@ import { hear, shock, stepMinds } from './mind';
 import { householdOf, presentAt } from './people';
 import { isAsleep } from './residents';
 import { callHome, closeTower, guardDied, isGuard, isTravelling, reachDoor, stepTower } from './tower';
-import { absent, folkOfVenue } from './venue';
+import { absent, folkOfVenue, stepSeller } from './venue';
 import { addGrudge, fade, grudgeOf, noteSight, testify } from './witness';
 
 /** V4. `finderOf` : qui voit ce corps. `removeBody` : emporté par les secours, pour `crime`. */
@@ -69,6 +69,7 @@ export function stepNpc(ctx: SimContext): void {
   readEvents(s);
   listenBehindDoor(s, ctx.lastEvents);
   hear(s, ctx.lastEvents);
+  stepSeller(s, ctx.lastEvents);
   stepMinds(s);
   stepTower(s, ctx.lastEvents);
   if (npc.bodies.length && time.tick % BODY_TICKS === 0) stepBodies(ctx, mission, (finder, body) => shock(s, finder, body.pos));
@@ -97,6 +98,7 @@ function readEvents(s: Scene): void {
       case 'unit_died': {
         const u = byId.get(e.unitId), residentId = npc.minds[e.unitId]?.residentId;
         if (e.faction !== 'civil' || !u) break;
+        if (typeof u.memo.vendeur === 'string' && u.memo.vendeur) absent(ctx, u.memo.vendeur, CLOCK.dayLength);
         if (residentId && isGuard(npc.minds[e.unitId])) guardDied(ctx, residentId);
         else if (residentId && folkOfVenue(npc.minds[e.unitId])) absent(ctx, residentId, CLOCK.dayLength);
         else if (residentId) {

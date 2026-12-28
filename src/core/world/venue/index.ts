@@ -6,18 +6,22 @@ import { MISSIONS, VENUES } from '../../../data';
 import { canPay, spend } from '../../economy';
 import { clerkAt } from '../../npc';
 import { playerUnit } from '../../player/move';
-import { isActive, noCost } from '../../query';
-import type { GameState, MapDef, RejectReason, SimContext, VenueCommand, VenueCounter, VenueDef, VenueUse } from '../../types';
+import { cellCenter, isActive, noCost, rectCenter } from '../../query';
+import type { GameState, MapDef, RejectReason, SimContext, Unit, VenueCommand, VenueCounter, VenueDef, VenueUse } from '../../types';
 import { enterShop, lockUpShop } from '../home/active';
-import { homeState, inHome, reachOf } from '../home/flats';
+import { fromHome, homeState, inHome, reachOf } from '../home/flats';
+import { layoutOf } from '../home/interior';
 import { sheetOf } from '../sheet';
-import { HOUR, isCurtained, isInHours, isVenueOpen, shopsHere, venueAt, venueById, venueMarks, venueState } from './facts';
+import { gainOf, SERVICES, stepRoom, type Offer } from './services';
+import { inHours, isCurtained, isInHours, isRented, isVenueOpen, shopsHere, venueAt, venueById, venueMarks, venueState } from './facts';
 
 export { isVenueOpen, venueAt, venueById, venueMarks, venueShops, venueState } from './facts';
 
 export type UseVenue = Extract<VenueCommand, { type: 'use_venue' }>;
 /** Le portier prévient cette part d'une heure de jeu avant la fermeture. */
 const SOON = 0.5;
+/** Du milieu d'une voiture à la vitre du guichet, en plus de la portée d'un homme à pied. */
+const DOOR = 1.8;
 /** Pas entre deux regards : une seconde. */
 const PERIOD = 20;
 
@@ -25,8 +29,8 @@ const PERIOD = 20;
 export function counterNear(state: GameState, map: MapDef, use?: VenueUse): { venue: VenueDef; counter: VenueCounter } | null {
   const unit = playerUnit(state);
   if (!unit || !isActive(unit)) return null;
-  const here = venueAt(state, map), driving = unit.vehicleId !== null, inside = here && sheetOf(state, map)?.plan.venue?.counters;
-  let best = MISSIONS.sortie.interactDistance, found: { venue: VenueDef; counter: VenueCounter } | null = null;
+  const here = venueAt(state, map), driving = unit.vehicleId !== null;
+  let best = reachFor(unit), found: { venue: VenueDef; counter: VenueCounter } | null = null;
   const look = (venue: VenueDef, counters: readonly VenueCounter[]) => {
     for (const counter of counters) {
       if ((use && counter.use !== use) || (driving && !counter.fromCar)) continue;
@@ -34,40 +38,53 @@ export function counterNear(state: GameState, map: MapDef, use?: VenueUse): { ve
       if (gap <= best) { best = gap; found = { venue, counter }; }
     }
   };
-  if (here) look(here, inside ?? []); else for (const venue of map.venues ?? []) if (venue.outside.length) look(venue, venue.outside);
+  if (here) look(here, countersIn(state, map)); else for (const venue of map.venues ?? []) if (venue.outside.length) look(venue, venue.outside);
   return found;
+}
+
+/** De la main, ou de la portière. */
+const reachFor = (unit: Unit): number => MISSIONS.sortie.interactDistance + (unit.vehicleId === null ? 0 : DOOR);
+/** Comptoirs du lieu où il se trouve : ceux du plan au rez-de-chaussée, la douche dans la chambre qu'il a louée. */
+function countersIn(state: GameState, map: MapDef): readonly VenueCounter[] {
+  const open = sheetOf(state, map), plan = open?.plan;
+  if (!open || open.sheet.floor === 0) return plan?.venue?.counters ?? [];
+  const room = plan!.flats.find((f) => f.open && isRented(state, f.id))?.home, bath = room && layoutOf(room).rooms.find((r) => r.module === 'salle_de_bain');
+  return room ? [{ id: 'douche', use: 'laver', pos: fromHome(map, room, bath ? rectCenter(bath.rect) : cellCenter(room.door)), clerk: null }] : [];
 }
 
 export function checkVenueCommand(state: GameState, map: MapDef, c: UseVenue): RejectReason | null {
   const unit = playerUnit(state), venue = venueById(map, c.venueId), { mission } = state;
   if (!mission?.sortie?.player || mission.outcome || !unit || !isActive(unit) || unit.carrying !== null || state.player.bodyId !== null) return 'personnage_indisponible';
-  const counters = venue && (venue.indoor ? venueAt(state, map) === venue && sheetOf(state, map)?.plan.venue?.counters : venue.outside);
+  const counters = venue && (venue.indoor ? venueAt(state, map) === venue && countersIn(state, map) : venue.outside);
   const counter = counters ? counters.find((o) => o.id === c.counterId) : undefined;
   if (!venue || !counter) return counters === false ? 'hors_de_portee' : 'introuvable';
   // Personne derrière : ni comptoir ouvert, ni employé en fuite.
-  if (reachOf(unit.pos, counter.pos) > MISSIONS.sortie.interactDistance || (unit.vehicleId !== null && !counter.fromCar)) return 'hors_de_portee';
+  if (reachOf(unit.pos, counter.pos) > reachFor(unit) || (unit.vehicleId !== null && !counter.fromCar)) return 'hors_de_portee';
   if (!isVenueOpen(state, venue.id) || (venue.indoor && counter.clerk && !clerkAt(state, counter))) return 'pas_encore_disponible';
   const marks = venueState(state, venue.id), { now } = state.time;
   if ((marks.bannedUntil ?? 0) > now) return 'respect_insuffisant';
   if (mission.stage === 'action') return 'pas_au_calme';
-  const offer = offerOf(venue.id, counter.use, c.item);
-  if (!offer) return 'introuvable';
+  const offer = offerOf(venue.id, counter.use, c.item), service = SERVICES[counter.use];
+  if (!offer || !service) return 'introuvable';
   if ((marks.nextAt?.[counter.use] ?? 0) > now) return 'deja_fait';
+  const reason = service.check?.(state, map, venue.id);
+  if (reason) return reason;
   return canPay(state, { ...noCost(), money: offer.price }, 'libre') ? null : 'trop_cher';
 }
-/** Ce que coûte un passage, et ce qu'il calme. null : pas encore servi. */
-function offerOf(venueId: string, use: VenueUse, item = 0): { price: number; calm: number } | null {
-  return use === 'manger' ? VENUES[venueId].menu?.[item] ?? null : null;
+/** Ce que coûte un passage, et ce qu'il calme. */
+function offerOf(venueId: string, use: VenueUse, item = 0): Offer | null {
+  return use === 'manger' ? VENUES[venueId].menu?.[item] ?? null : { price: VENUES[venueId].prices?.[use] ?? 0, calm: use === 'danser' ? gainOf(venueId, use) : 0 };
 }
 
 export function applyVenueCommand(ctx: SimContext, c: UseVenue): RejectReason | null {
   const { state, map } = ctx, reason = checkVenueCommand(state, map, c);
   if (reason) return reason;
-  const unit = playerUnit(state)!, { indoor, outside } = venueById(map, c.venueId)!, counter = (indoor ? sheetOf(state, map)!.plan.venue!.counters : outside).find((o) => o.id === c.counterId)!, offer = offerOf(c.venueId, counter.use, c.item)!;
+  const unit = playerUnit(state)!, { indoor, outside } = venueById(map, c.venueId)!, counter = (indoor ? countersIn(state, map) : outside).find((o) => o.id === c.counterId)!, offer = offerOf(c.venueId, counter.use, c.item)!;
   if (offer.price && !spend(ctx, { ...noCost(), money: offer.price })) return 'trop_cher';
   unit.stress = Math.max(0, unit.stress - offer.calm);
+  SERVICES[counter.use]!.apply?.(ctx, c.venueId, unit);
   const wait = VENUES[c.venueId].waits?.[counter.use];
-  if (wait) (venueMarks(state, c.venueId).nextAt ??= {})[counter.use] = state.time.now + wait * HOUR;
+  if (wait) (venueMarks(state, c.venueId).nextAt ??= {})[counter.use] = inHours(state.time.now, wait);
   ctx.emit({ type: 'venue_used', venueId: c.venueId, counterId: counter.id, use: counter.use, pos: { ...counter.pos }, money: offer.price });
   return null;
 }
@@ -78,7 +95,7 @@ export function stepVenues(ctx: SimContext): void {
   if (here && homes.sheet!.floor === 0) stepShop(ctx);
   if (time.tick % PERIOD) return;
   for (const venue of map.venues ?? []) {
-    const { id } = venue, change = isInHours(id, time.now), before = isInHours(id, time.now - PERIOD * ctx.dt), later = time.now + SOON * HOUR;
+    const { id } = venue, change = isInHours(id, time.now), before = isInHours(id, time.now - PERIOD * ctx.dt), later = inHours(time.now, SOON);
     if (change !== before) {
       if (change && !isVenueOpen(state, id)) continue;
       ctx.emit({ type: 'venue_changed', venueId: id, change: change ? 'ouvre' : 'ferme' });
@@ -90,6 +107,7 @@ export function stepVenues(ctx: SimContext): void {
   }
   for (const id in homes.venues) {
     const marks = homes.venues[id];
+    stepRoom(ctx, id);
     if (marks.bannedUntil !== undefined && marks.bannedUntil <= time.now) delete marks.bannedUntil;
     for (const use in marks.nextAt) if (marks.nextAt[use as VenueUse]! <= time.now) delete marks.nextAt[use as VenueUse];
     if (marks.nextAt && !Object.keys(marks.nextAt).length) delete marks.nextAt;

@@ -5,7 +5,7 @@
 import { distance, isActive, rectDistance, vehicleById } from '../core/query';
 import { bagRoom, interactionsOf, rankOffers, type Ranked } from '../core/player';
 import { checkCommand } from '../core/sim';
-import { fromHome, homeById, interiorOf, toHome } from '../core/world';
+import { fromHome, homeById, homeFacts, interiorOf, toHome } from '../core/world';
 import { type Command, type EntityId, type EntryWay, type FurnitureLoot, type GameState, type Good, type Interaction, type RejectReason, type ServiceDef, type Unit, type Vec2 } from '../core/types';
 import { AI, GOODS, PLAYER, SHOPS } from '../data';
 import { MORE } from '../core/contracts/config';
@@ -31,6 +31,19 @@ export interface Offer extends Omit<Interaction, 'command'> {
   like?: Command;
   /** Pourquoi pas maintenant, quand la phrase du refus ne suffit pas. */
   note?: string;
+  /** Écrit en plus petit à côté : un prix. */
+  price?: string;
+}
+/** Un délit, dit comme tel avant de le faire : prendre, forcer, menacer. Chez lui, fouiller n'en est pas un. */
+export function isCrime(state: GameState, { command, like, label }: Offer): boolean {
+  const c = command ?? like;
+  switch (c?.type) {
+    case 'take_display_car': case 'demand': case 'racket': return true;
+    case 'enter_home': return c.way !== 'cle' && homeFacts(state, c.homeId)?.owned !== true;
+    case 'search_furniture': case 'take_good': case 'cut_alarm': return !!state.homes.active && homeFacts(state, state.homes.active.homeId)?.owned !== true;
+    case 'order': return c.order.type === 'monter' && label.startsWith('Voler');
+    default: return false;
+  }
 }
 const REACH = PLAYER.interactDistance;
 /** Un comptoir se voit d'un peu plus loin qu'une portière. */

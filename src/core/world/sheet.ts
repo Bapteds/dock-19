@@ -10,7 +10,7 @@ import type { AddedObject, Cell, CellRect, FloorSheet, Furniture, GameState, Hom
 import { cellCenter, INSIDE } from '../query';
 import { furnishHall, furnishLanding } from './home/decor';
 import { layoutOf } from './home/interior';
-import { hasPlan, venueSheet } from './venue/layout';
+import { venueSheet } from './venue/layout';
 
 /** Largeur du palier, et de la cabine ou de l'escalier à chacun de ses bouts. */
 const LANDING = 2, SHAFT = 2;
@@ -63,7 +63,6 @@ export function yardOf(tower: Pick<TowerDef, 'rect' | 'center' | 'angle' | 'side
 }
 
 function build(tower: TowerDef, floor: number): SheetLayout {
-  if (tower.venue && floor === 0 && hasPlan(tower.id)) return venueSheet(tower);
   const { rect } = tower, frame = frameOf(tower), { r, flip, W, D, cell, front } = frame, mats: { u: number; side: number }[] = [], grand = !!tower.grand && floor === tower.floors, count = grand ? 2 : tower.flats;
   const area = (u: number, v: number, w: number, d: number): CellRect => { const c = cell(u, v); return flip ? { ...c, w: d, d: w } : { ...c, w, d }; };
   const up = (p: Vec2): Vec2 => ({ ...ontoMap(tower, p), level: INSIDE + floor });
@@ -75,6 +74,7 @@ function build(tower: TowerDef, floor: number): SheetLayout {
     towerId: tower.id, floor, rect, interior: r, lift: { rect: area(0, middle, SHAFT, LANDING), at: at(SHAFT) }, stairs: { rect: area(W - SHAFT, middle, SHAFT, LANDING), at: at(W - SHAFT - 1) },
   };
   const out: SheetLayout = { ...base, exit: null, rooms: [], walls, doors: [], furniture: [], flats: [], shut: [] };
+  if (tower.venue && floor === 0) return venueSheet(tower, { lift: base.lift, stairs: base.stairs, back: wayOut });
   if (floor === 0) {
     const mid = Math.floor(W / 2), v = front ? D : -1, inner = cellCenter(cell(mid, front ? D - 1 : 0));
     out.exit = { cell: cell(mid, v), at: up(inner) };

@@ -5,6 +5,7 @@
  * modèle. door : case de la porte, sur la façade. back : case de la porte de derrière. rooms : [pièce, x, z, largeur, profondeur]. doors : [sens du
  * passage, x, z]. furniture : [modèle, x, z, quarts de tour, butin]. counters : [nom, usage, place du client, place et regard de l'employé].
  * spots : [usage, x, z, regard]. shops : [nom, x, z, largeur, profondeur, rideau] ; sans elles, tout le lieu est la boutique `salle`.
+ * Un lieu à étages (l'hôtel, `tower` du quartier) : ascenseur et escalier prennent deux cases au milieu de chaque petit côté, ne rien y mettre.
  * Les identifiants et l'ordre des meubles d'une boutique sont figés. Tout ce qui n'est ni pièce ni porte est un mur.
  */
 import { ASSETS, VENUES } from '../../../data';
@@ -47,7 +48,8 @@ export function venueTower(b: BuildingPlacement): TowerDef {
   return tower;
 }
 
-export function venueSheet(tower: TowerDef): SheetLayout {
+/** `shafts` : ascenseur, escalier et porte de la cour d'un lieu à étages. */
+export function venueSheet(tower: TowerDef, shafts?: Pick<SheetLayout, 'lift' | 'stairs' | 'back'>): SheetLayout {
   const plan = PLANS[tower.id], data = VENUES[tower.id], { rect, side } = tower, r: CellRect = { cx: rect.cx + 1, cz: rect.cz + 1, w: rect.w - 2, d: rect.d - 2 };
   const [W, D] = plan.size;
   /** Un rectangle du plan, façade en bas, tourné vers la vraie façade. */
@@ -92,7 +94,7 @@ export function venueSheet(tower: TowerDef): SheetLayout {
     counters: plan.counters.map(([id, use, [x, z], clerk]) => ({ id, use, pos: up(x, z), clerk: clerk && { pos: up(clerk[0], clerk[1]), heading: look(clerk[2]) } })),
     shops, spots: plan.spots.map(([use, x, z, turn]) => ({ use, pos: up(x, z), heading: look(turn) })),
   };
-  const out: SheetLayout = { towerId: tower.id, floor: 0, rect, interior: r, rooms, walls, doors, furniture, lift: nowhere, stairs: nowhere, exit, flats: [], shut: [], venue };
+  const out: SheetLayout = { towerId: tower.id, floor: 0, rect, interior: r, rooms, walls, doors, furniture, lift: nowhere, stairs: nowhere, exit, flats: [], shut: [], venue, ...(tower.floors > 0 && shafts) };
   if (plan.back !== undefined) out.back = { cell: cell(plan.back, -1), at: up(plan.back, 0) };
   return out;
 }

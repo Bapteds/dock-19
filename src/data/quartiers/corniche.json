@@ -79,7 +79,7 @@
     {"id":"corniche_buvette_1","asset":"corniche_buvette","at":[411.1,61.5],"angle":40,"street":"corniche_promenade_1","blind":true},
     {"id":"corniche_buvette_2","asset":"corniche_buvette","at":[482.7,-23.5],"angle":59,"street":"corniche_promenade_3","blind":true},
     {"id":"corniche_buvette_3","asset":"corniche_buvette","at":[544.3,-104.0],"angle":48,"street":"corniche_promenade_est_1","blind":true},
-    {"id":"corniche_salon_auto","asset":"affaires_commerce_a","at":[584.4,-135.2],"angle":213,"street":"corniche_promenade_est_2"}
+    {"id":"corniche_salon_auto","asset":"salon_auto","at":[584.4,-135.2],"angle":213,"street":"corniche_promenade_est_2"}
   ],
   "objects": [
     {"id":"corniche_arbre_avenue_1","asset":"corniche_palmier","at":[380.4,80.8],"angle":91},

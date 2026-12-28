@@ -20,14 +20,14 @@ import { hourOf } from './text-v4';
 export interface CounterSheet { venueId: string; counterId: string; pick: number }
 
 /** Usages servis par `use_venue`, avec ce que dit la touche. Les autres s'ajoutent ici quand la simulation les sert. */
-const SERVED: Partial<Record<VenueUse, string>> = { manger: 'Commander à manger' };
+const SERVED: Partial<Record<VenueUse, string>> = { manger: 'Manger' };
 const USES = Object.keys(SERVED) as VenueUse[];
 /** Annonces : dedans, ou devant la porte. En mètres. */
 const NEAR = 25, DOOR = 4;
 
-interface Line { item: number; name: string; price: number; effect: string }
+interface Line { item: number; name: string; price: number; calm: number }
 const linesOf = (venueId: string, use: VenueUse): Line[] =>
-  (use === 'manger' ? VENUES[venueId]?.menu ?? [] : []).map(({ name, price, calm }, item) => ({ item, name, price, effect: `stress −${calm}` }));
+  (use === 'manger' ? VENUES[venueId]?.menu ?? [] : []).map(({ name, price, calm }, item) => ({ item, name, price, calm }));
 
 // --- Heures et refus -----------------------------------------------------------------------
 
@@ -70,7 +70,8 @@ export function counterOffers(s: GameState): Offer[] {
   if (!at) return [];
   const { venue, counter } = at, like = order(at, 0), reason = checkCommand(s, like), shut = reason !== null && WHOLE.has(reason);
   if (reason && !shut && reason !== 'trop_cher') return [];
-  return [{ id: `comptoir:${venue.id}:${counter.id}`, label: SERVED[counter.use]!, pos: counter.pos, command: null, like, open: openCounter, reason: shut ? reason : null, ...(shut ? { note: refusal(s, venue.id, counter.use, 0, reason!) } : {}) }];
+  const from = Math.min(...linesOf(venue.id, counter.use).map((l) => l.price));
+  return [{ id: `comptoir:${venue.id}:${counter.id}`, label: SERVED[counter.use]!, pos: counter.pos, command: null, like, open: openCounter, price: `dès ${money(from)}`, reason: shut ? reason : null, ...(shut ? { note: refusal(s, venue.id, counter.use, 0, reason!) } : {}) }];
 }
 /** Comptoir qui sert sans descendre : la voiture est presque arrêtée devant. */
 export function windowOffer(s: GameState, me: Unit): Offer | null {
@@ -103,14 +104,14 @@ function aim(pick: number): void {
   if (counter && counter.pick !== pick) store.set({ counter: { ...counter, pick } });
 }
 /** Commandé : la ligne du mot qui suit, le temps que la simulation réponde. */
-let ordered: Line | null = null;
+let ordered: { name: string; relief: number } | null = null;
 function take(pick: number): void {
   const s = store.api.getState(), at = s && here(s), line = at && linesOf(at.venue.id, at.counter.use)[pick];
   if (!s || !at || !line) return;
   aim(pick);
   if (why(s, at, line)) { store.sound('refus'); return; }
   store.sound('valide');
-  ordered = line;
+  ordered = { name: line.name, relief: Math.round(Math.min(line.calm, hero(s)!.stress)) };
   closeCounter(true);
   store.dispatch(order(at, line.item));
 }
@@ -138,7 +139,7 @@ export function Counter() {
       <header><b>{at.venue.name}</b></header>
       {lines.map((line, i) => (
         <button type="button" key={line.item} class={`${i === pick ? 'vise' : ''} ${why(s, at, line) ? 'non' : ''}`} onMouseMove={() => aim(i)} onClick={() => take(i)}>
-          <kbd>{i === pick ? keyLabel('agir') : i + 1}</kbd><span>{line.name}</span><small>{line.effect}</small><b class="chiffre">{money(line.price)}</b>
+          <kbd>{i === pick ? keyLabel('agir') : i + 1}</kbd><span>{line.name}</span><small>stress −{line.calm}</small><b class="chiffre">{money(line.price)}</b>
         </button>
       ))}
       {no && <p>{no}</p>}
@@ -163,7 +164,7 @@ export function ShutDoor() {
 
 export function handleVenues(e: GameEvent, state: GameState): void {
   if (e.type === 'venue_used') {
-    if (e.use === 'manger' && ordered) store.toast(`${ordered.name} : ${ordered.effect}`, 'bon');
+    if (e.use === 'manger' && ordered) store.toast(ordered.relief > 0 ? `${ordered.name} : stress −${ordered.relief}` : `${ordered.name} : ça fait du bien`, 'bon');
     ordered = null;
     return;
   }

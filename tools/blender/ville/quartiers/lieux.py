@@ -187,7 +187,7 @@ def eventail(b, x, r, f, z, y=0.0, n=8, bord=.32, cadre='blanc_sale', neon=None,
     """Pignon vitré en demi-lune, face à -y : cadre, vitres, meneaux, et un tube au néon le long de l'arc."""
     arc = lambda q, k=1.0: [(x + (r - q) * math.cos(math.pi * i / 12), z + (f - q) * math.sin(math.pi * i / 12)) for i in range(13)]
     b.forme(arc(0), y, cadre)
-    b.forme(arc(bord), y - .03, 'fenetre_chaude' if on else 'verre_bleu', on and 'veille')
+    b.forme(arc(bord), y - .03, 'laiton' if on else 'verre_bleu', on and 'veille')   # laiton : une vitre dorée qui n'éblouit pas l'enseigne
     if b.simple:
         return
     if pal:   # palmiers du patio, en ombre
@@ -421,7 +421,7 @@ def entree_galerie(b):
         b.box((11.9, .75, 1.7), (0, .1, 4.15), 'petrole', sans='d')
         for z in (4.2, 5.68):
             b.quad(-5.85, z, 5.85, z + .1, -.31, 'neon_or', True)
-        b.halo('LA GALERIE', 1.0, (0, -.3, 4.5), 'neon_or', .17)
+        b.halo('LA GALERIE', 1.02, (0, -.3, 4.5), 'neon_rose', .17)
         b.eventail(0, 5.6, 3.1, 5.85, 0, n=8, neon='neon_rose')
 
 
@@ -543,7 +543,7 @@ q.batiment(
         ('au_mur', SALON, 'droite', ('bandes', 13.2, .15, 15.8, 4.75, ('bois', None), 7)),
         ('bac', -10.4, -8.3, 2.2, .7, .05), ('bac', 10.4, -8.3, 2.2, .7, .05), ('allee', -2, -9, 2, -7.6, 'pierre'),
     ],
-    loin=[('lame', 4.85, 6.05, (-11.95, -8.85, 11.95, 8.9), 3.4, 'blanc'), ('quad', -4.2, 5.2, 4.2, 5.85, -8.9, 'neon_rose', True), ('lueur', SALON, 'avant', (1.5, .2, 21.5, 4.8, 'fenetre_froide', True)), ('lueur', SALON, 'droite', (3, .3, 10, 4, 'fenetre_chaude', True)),
+    loin=[('lame', 4.85, 6.05, (-11.95, -8.85, 11.95, 8.9), 3.4, 'blanc'), ('quad', -4.2, 5.2, 4.2, 5.85, -8.9, 'neon_rose', True), ('lueur', SALON, 'avant', (1.5, .2, 21.5, 4.8, 'fenetre_froide', 'veille')), ('lueur', SALON, 'droite', (3, .3, 10, 4, 'fenetre_chaude', True)),
           *[('quad', x - 1.9, .3, x + 1.9, 1.4, -7.75, c) for x, c in ((-6.2, 'jaune'), (0, 'rouge'), (6.2, 'gris'))]])
 
 # --- La salle de sport ---------------------------------------------------------------------------------------------------

@@ -118,11 +118,12 @@ export class TowerSounds {
     const at = this.hear(by, coming), { gain, cutoff } = shaft(Math.abs(floor - this.open.sheet.floor), coming);
     this.engine.play(sound, { ...options, at: { ...at, gain: at.gain * gain, cutoff: Math.min(at.cutoff, cutoff), wet: at.wet * (this.picking ? 0.5 : 1) } });
   }
-  private follow(id: EntityId, t: Pick<FloorTrip, 'from' | 'to' | 'by' | 'arrivesAt'>, now: number, hurry: boolean): void {
+  /** `ours` : un de ses hommes, d'un pas tranquille. Tous les autres ont le même pas, policier ou habitant : l'oreille ne doit pas savoir qui vient. */
+  private follow(id: EntityId, t: Pick<FloorTrip, 'from' | 'to' | 'by' | 'arrivesAt'>, now: number, ours: boolean): void {
     const from = t.from ?? 0, to = t.to ?? 0, known = this.trips.get(id);
     if (from === to || t.arrivesAt <= now || (known?.end === t.arrivesAt && known.to === to)) return;
     const { perFloor } = HOMES.tower[t.by === 'ascenseur' ? 'lift' : t.by === 'echelle' ? 'ladder' : 'stairs'];
-    this.trips.set(id, { coming: false, by: t.by, from, to, go: Math.max(now, t.arrivesAt - perFloor * Math.abs(to - from)), end: t.arrivesAt, mine: false, every: t.by === 'echelle' ? 0.42 : hurry ? 0.29 : 0.42, stepIn: rand(0, 0.25) });
+    this.trips.set(id, { coming: false, by: t.by, from, to, go: Math.max(now, t.arrivesAt - perFloor * Math.abs(to - from)), end: t.arrivesAt, mine: false, every: t.by === 'echelle' || ours ? 0.42 : 0.29, stepIn: rand(0, 0.25) });
     if (t.by !== 'ascenseur' || !this.open) return;
     this.play('ascenseur_appel', 'ascenseur', from);
     this.play('ascenseur_portes', 'ascenseur', from, { delay: Math.max(0.35, Math.min(1.3, t.arrivesAt - now - perFloor * Math.abs(to - from) - 0.7)) });
@@ -135,7 +136,7 @@ export class TowerSounds {
       return this.motor.set(0);
     }
     const now = live.time.now, inTower = (live.homes.trips ?? []).filter((t) => t.towerId === open.tower.id);
-    for (const t of inTower) this.follow(t.unit.id, t, now, t.why === 'poursuite' || t.why === 'appel');
+    for (const t of inTower) this.follow(t.unit.id, t, now, t.why === 'equipe');
     const me = open.sheet.floor;
     let loudest: { gain: number; cutoff: number; coming: boolean; rate: number } | null = null;
     const climbers: { trip: Trip; floor: number }[] = [];
@@ -262,7 +263,7 @@ export class TowerSounds {
       case 'floor_changed': this.onFloor(e, state, map); return true;
       case 'floor_trip':
         this.told.set(e.by, now);
-        if (this.open?.tower.id === e.towerId && !e.done) this.follow(e.unitId, e, now, true);
+        if (this.open?.tower.id === e.towerId && !e.done) this.follow(e.unitId, e, now, state.homes.trips?.find((t) => t.unit.id === e.unitId)?.why === 'equipe');
         return true;
       case 'tower_door':
         if (e.change === 'reparee') return true;

@@ -334,6 +334,8 @@ async function essai(fichier) {
       const st = createNewGame(7), g = createSim(st); g.dispatch({ type: 'enter_city', streetId: map.hideout.streetId, followerIds: st.men.slice(0, 1).map((m) => m.id) }); g.update(0.05);
       const team = st.mission.units.filter((u) => u.faction === 'equipe'), me = team.find((u) => u.manId === -1), flaws = [];
       const at = (u, p) => { u.pos = { ...p }; u.prevPos = { ...p }; u.path = []; }, take = (floor, by) => { g.dispatch({ type: 'take_floor', towerId: t.id, floor, by }); g.update(0.05); };
+      // La partie commence à 21 h, porte de la rue fermée : on entre de jour.
+      st.time.now = (await L('/src/core/city/clock.ts')).nextHour(st.time.now, 11);
       team.forEach((u) => at(u, t.door)); take(0, 'porte');
       if (st.homes.sheet?.floor !== 0 || team.some((u) => u.pos.level !== q.INSIDE)) flaws.push('la porte de la rue ne mène pas au hall');
       for (let f = 0; f <= t.floors && !flaws.length; f++) {

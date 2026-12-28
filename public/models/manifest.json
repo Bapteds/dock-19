@@ -5930,7 +5930,7 @@
       "file": "ville/galerie_terrasses.glb",
       "category": "batiment",
       "tris": 5428,
-      "bytes": 114660,
+      "bytes": 114820,
       "min": [
         -26,
         0,
@@ -5947,7 +5947,7 @@
       "file": "ville/galerie_terrasses_loin.glb",
       "category": "batiment",
       "tris": 256,
-      "bytes": 8744,
+      "bytes": 8764,
       "min": [
         -25.46,
         0,

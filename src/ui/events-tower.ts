@@ -24,7 +24,8 @@ const BY: Partial<Record<FloorWay, string>> = { ascenseur: 'Par l\'ascenseur', e
 /** Au-delà, le sang se voit sur ses vêtements. */
 const STAINED = 1.05;
 /** Ce que le gardien lui reproche. */
-const complaint = (state: GameState, me: Unit): string => (state.player.masked ? 'Ôte ta cagoule' : me.weapon.id !== 'poings' ? 'Range ton arme' : stainMult(state) > STAINED ? 'Change de vêtements' : 'Il se souvient de toi');
+const complaint = (state: GameState, me: Unit): string => (state.player.masked ? 'Ôte ta cagoule' : me.weapon.id !== 'poings' ? 'Range ton arme' : stainMult(state) > STAINED ? 'Change de vêtements'
+  : state.mission?.units.some((u) => u !== me && u.faction === 'equipe' && u.life === 'actif' && u.weapon.id !== 'poings' && floorOf(u.pos) === floorOf(me.pos)) ? 'Tes hommes sont armés : laisse-les dehors' : 'Il se souvient de toi');
 /** Celui qui vient de barrer le passage, pour qu'il ne dise pas bonjour ensuite. */
 let barred: number | null = null;
 

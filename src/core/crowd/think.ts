@@ -8,7 +8,7 @@ import {
 } from './common';
 import { headFor, isBack, react as greet, shelter } from './locals';
 import { aheadNode, leaveNode, setGoal, takeEdge, turnBack, waitAt } from './move';
-import { nearIn, routeTo } from './net';
+import { nearIn, routeFrom } from './net';
 
 /** Envie d'aller à chaque genre de lieu, seul puis à plusieurs. Réglage d'ambiance. */
 const TASTE: Record<WalkSpot['kind'], [number, number]> = {
@@ -49,8 +49,8 @@ export function pickGoal(c: Crowd, w: Walker): void {
   const many = party.length > 1;
   const fits = (node: number) => {
     if (c.taped.length && underTape(c, w.pos, net.nodes[node])) return false;
-    const { left, edge } = routeTo(net, node);
-    return left[from] >= TRIP[0] && left[from] <= TRIP[1] * 1.6 && (barred < 0 || edge[from] !== barred);
+    const most = TRIP[1] * 1.6, { left, edge } = routeFrom(net, node, from, most);
+    return left[from] >= TRIP[0] && left[from] <= most && (barred < 0 || edge[from] !== barred);
   };
   const spots = nearIn(net, 'spots', w.pos, TRIP[1]);
   if (spots.length && !rng.chance(STROLL)) {

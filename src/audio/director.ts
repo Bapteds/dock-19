@@ -25,6 +25,7 @@ import { LOOT_SOUND, SHOT_SOUND, type SoundId } from './sounds';
 import { Space } from './space';
 import { Steps } from './steps';
 import { TowerSounds } from './tower';
+import { VenueSounds } from './venues';
 import { VehicleSounds } from './vehicles';
 
 /** Vitesse des balles, en m/s : l'impact arrive juste après le coup. */
@@ -51,6 +52,7 @@ export class Director {
   private readonly crowd: CrowdSounds;
   private readonly home: HomeSounds;
   private readonly tower: TowerSounds;
+  private readonly venues: VenueSounds;
   private readonly life: LifeSounds;
   private readonly pulse: Pulse;
   private readonly sirens: Sirens;
@@ -78,6 +80,7 @@ export class Director {
     this.crowd = new CrowdSounds(this.engine, this.space);
     this.home = new HomeSounds(this.engine, this.space);
     this.tower = new TowerSounds(this.engine, this.space);
+    this.venues = new VenueSounds(this.engine, this.space);
     this.life = new LifeSounds(this.engine, this.space, this.crowd);
     this.pulse = new Pulse(this.engine);
     this.sirens = new Sirens(this.engine, this.space);
@@ -125,12 +128,12 @@ export class Director {
     engine.mix(
       { master: settings.masterVolume, sfx: settings.sfxVolume, music: settings.musicVolume },
       paused ? { gain: 0.5, cutoff: 420 } : after ? { gain: 0.6, cutoff: 1800 } : { gain: 1, cutoff: 20000 },
-      paused ? { gain: 0.65, cutoff: 700 } : { gain: 0.85 * (1 - 0.75 * Math.max(this.home.radio, this.bulletin.speaking)), cutoff: 20000 },
+      paused ? { gain: 0.65, cutoff: 700 } : { gain: 0.85 * (1 - 0.75 * Math.max(this.home.radio, this.bulletin.speaking, this.venues.music)), cutoff: 20000 },
     );
 
     if (frame) {
       this.bestLoot = null;
-      for (const event of frame.events) if (!this.tower.onEvent(event, frame.state, frame.map, frame.events)) this.onEvent(event, frame.state, frame.events);
+      for (const event of frame.events) if (!this.tower.onEvent(event, frame.state, frame.map, frame.events) && !this.venues.onEvent(event, frame.state, frame.map)) this.onEvent(event, frame.state, frame.events);
       if (PHONE_OPEN) for (const event of frame.events) this.phone.onEvent(event, frame.state);
       this.playLoot();
       this.playLater(frame.state, gameTime);
@@ -148,6 +151,7 @@ export class Director {
     this.home.listening = this.tower.alert;
     this.home.update(paused ? 0 : gameDt, frame, live);
     this.tower.update(paused ? 0 : gameDt, frame, live);
+    this.venues.update(paused ? 0 : gameDt, frame, outside);
     this.bulletin.update(paused ? 0 : dt, frame, rush);
     this.civic.update(paused ? 0 : dt, frame, rush);
     if (PHONE_OPEN) this.phone.update(dt, state, this.heatOfBattle);
@@ -201,6 +205,7 @@ export class Director {
     this.ambience.stopAlarms();
     this.home.reset();
     this.tower.reset();
+    this.venues.reset();
     this.pulse.reset();
     this.holding = false;
     this.heatOfBattle = 0;
@@ -449,7 +454,7 @@ export class Director {
         for (let t = 0.15; t < e.duration - 0.2; t += rand(0.55, 0.95)) this.schedule(state, t, e.unitId, 'crochetage', rand(0.7, 1), atTheDoor);
         return;
       case 'vehicle_boarded':
-        if (e.stolen && e.seat === 0 && vehicleById(state, e.vehicleId)?.model === 'voiture_luxe') this.ambience.carAlarmStarted(e.vehicleId, e.pos);
+        if (e.stolen && e.seat === 0 && vehicleById(state, e.vehicleId)?.model.startsWith('voiture_luxe')) this.ambience.carAlarmStarted(e.vehicleId, e.pos);
         return void this.vehicles.onEvent(e, state, this.heatOfBattle);
       case 'vehicle_exploded':
         this.excite(0.35 * this.space.place(e.pos, 30).gain);

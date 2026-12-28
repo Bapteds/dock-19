@@ -36,6 +36,9 @@ const CALL_RANGE = 30;
 
 const isTeam = (state: GameState, id: EntityId | null) => unitById(state, id)?.faction === 'equipe';
 
+/** `<lieu>/0/<boutique>` : au rez-de-chaussée, il n'y a que des boutiques. */
+const isShop = (homeId: string): boolean => homeId.includes('/0/');
+
 export class HomeSounds {
   /** 0 à 1 : la radio s'entend, la musique du jeu lui laisse la place. */
   radio = 0;
@@ -228,11 +231,14 @@ export class HomeSounds {
         if (!pos || (!home && batch.some((o) => o.type === 'tower_door'))) return true;
         if (e.way === 'force') { engine.duck(0.4, 0.3); this.at('porte_forcee', pos, {}, 18); }
         else if (e.way === 'fenetre') this.at('fenetre_forcee', pos);
+        // Boutique d'un lieu : pas de porte, un rideau.
+        else if (isShop(e.homeId)) this.at('rideau_leve', pos, { delay: e.way === 'crochetage' ? 0.35 : 0.1 });
         else this.at(home?.towerId ? 'porte_appartement' : 'porte_bois', pos, { delay: e.way === 'crochetage' ? 0.35 : 0.1 });
         return true;
       }
       case 'home_left': {
         // L'intérieur est déjà fermé dans l'état : on relit la carte.
+        if (isShop(e.homeId)) return true;
         const home = this.homeOf(e.homeId);
         engine.play('porte_refermee', home ? { at: this.space.place(this.spot(home, home.door)) } : {});
         return true;

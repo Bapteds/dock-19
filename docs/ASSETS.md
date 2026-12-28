@@ -412,6 +412,7 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `campagne_motel` | 30 × 10 | 30 × 5 × 10 | 3000 | mur | - | Motel LUNA : dix chambres de plain-pied sous une galerie, réception vitrée au bout, café. |
 | `campagne_moulin` | 9 × 9 | 9 × 14 × 9 | 3000 | mur | - | Le vieux moulin : tour de pierre, calotte de bois, ailes arrêtées dont une sans toile. |
 | `campagne_silo` | 12 × 10 | 12 × 26 × 10 | 6000 | mur | - | Le silo : deux cylindres de tôle, élévateur, passerelle, feu rouge. Repère de la campagne. |
+| `casse_bureau` | 5 × 4 | 5 × 3,5 × 4 | 800 | mur | - | Bureau de la casse : vieux bungalow, toit de tôle, enseigne orange, enjoliveurs aux murs, pneus. |
 | `cedres_chalet` | 16 × 14 | 16 × 9,2 × 14 | 3000 | mur | - | Chalet contemporain, pignon de verre, balcon filant, toit de zinc débordant. |
 | `cedres_gardien` | 8 × 7 | 8 × 6,4 × 7 | 3000 | mur | - | Pavillon de gardien, pierre et ardoise, lumière toujours allumée. |
 | `cedres_maitre` | 19 × 14 | 19 × 12,6 × 14 | 3000 | mur | - | Maison de maître en pierre et ardoise, avant-corps, perron, lucarnes, jardin d’hiver. |
@@ -446,6 +447,8 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `fonderies_halle_a` | 38 × 24 | 38 × 13,5 × 24 | 2600 | mur | - | Halle de coulée en brique, cinq dents de scie vitrées vers +X, verrières rougeoyantes, grand portail. |
 | `fonderies_halle_b` | 36 × 20 | 36 × 14 × 20 | 2000 | mur | - | Laminoir : tôle sur soubassement de brique, toit rouillé, lanterneau qui rougeoie sur le faîte. |
 | `fonderies_silos` | 18 × 12 | 18 × 20 × 12 | 1500 | mur | - | Trois silos à sable, tour de l’élévateur, deux cuves et leurs tuyaux. Sans porte. |
+| `galerie_terrasses` | 52 × 32 | 52 × 9 × 32 | 6000 | mur | - | La Galerie : grand portail en demi-lune, verrière le long de l’allée, six devantures de couleur, terrasse et jardins sur le toit. |
+| `hopital_nord` | 38 × 18 | 38 × 17 × 18 | 3000 | mur | - | Hôpital du nord : longue aile blanche à panneaux bleus, tour vitrée à croix bleue, auvent rouge des urgences, héliport. |
 | `lilas_cafe` | 12 × 10 | 12 × 8 × 10 | 3000 | mur | - | Café-tabac du quartier, logement au-dessus, store et bancs. |
 | `lilas_fournil` | 12 × 10 | 12 × 7 × 10 | 3000 | mur | - | Boulangerie-épicerie de plain-pied, toit à quatre pans, réserve à l’arrière. |
 | `lilas_immeuble_a` | 16 × 13 | 16 × 12 × 13 | 3000 | mur | - | Petit immeuble de trois niveaux, balcons, toit de tuiles. |
@@ -466,6 +469,9 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `peripherie_maison_a` | 10 × 9 | 10 × 6,5 × 9 | 3000 | mur | - | Pavillon crépi, garage en sous-sol, perron, tuiles brunes. |
 | `peripherie_maison_b` | 10 × 9 | 10 × 6,5 × 9 | 3000 | mur | - | Variante de `peripherie_maison_a`. |
 | `peripherie_relais` | 15 × 12 | 15 × 5 × 12 | 3000 | mur | - | LE RELAIS : restaurant de routiers, longue baie allumée, toit en appentis. |
+| `port_guerite` | 2 × 2 | 2 × 2,8 × 2 | 400 | mur | - | Guérite du port : vitrée, rayée rouge et blanc, gyrophare orange. |
+| `salle_sport` | 20 × 14 | 20 × 7 × 14 | 3000 | mur | - | LE RING, salle de sport : toit en dents de scie vitrées, coureurs en vitrine, haltère au néon vert, fresque de gants. |
+| `salon_auto` | 24 × 18 | 24 × 7 × 18 | 3000 | mur | - | Le Salon, voitures de luxe : trois voitures en vraie profondeur derrière la vitrine, dalle blanche arrondie, enseigne rose. |
 | `terrasses_atelier` | 10 × 8 | 10 × 5 × 8 | 3000 | mur | - | Atelier de musique caché au fond d'une cour : verrière allumée, vinyle peint, enseigne rose, ampli et chaises dehors. |
 | `terrasses_barre_a` | 32 × 12 | 32 × 24,5 × 12 | 3000 | mur | - | Barre blanche, balcons orange et jaunes, grand hall éclairé au milieu. Pignons : le profil au jardin, les trois grues. |
 | `terrasses_barre_b` | 32 × 12 | 32 × 24,5 × 12 | 3000 | mur | - | Barre crème, balcons bleu pétrole, potager sur le toit. Pignons : la carpe, le carrelage géant. |
@@ -475,6 +481,7 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `terrasses_immeuble_a` | 16 × 13 | 16 × 18,4 × 13 | 3000 | mur | - | Petit immeuble bleu de quatre étages, toit de tuiles roses. |
 | `terrasses_snack` | 15 × 12 | 15 × 6,1 × 12 | 3000 | mur | - | Snack : comptoir ouvert sur la terrasse, enseigne orange, guirlande, tables. |
 | `terrasses_tour_a` | 18 × 18 | 18 × 38 × 18 | 3000 | mur | - | Tour de douze étages, balcons au milieu, tranche peinte du couchant au bleu, hall éclairé. |
+| `vendeur_auto` | 24 × 14 | 24 × 5,5 × 14 | 3000 | mur | - | Auto des Lilas, voitures d’occasion : toit en aile, grande vitrine, atelier avec une voiture sur le toit. |
 | `vieille_brasserie` | 15 × 12 | 15 × 10,4 × 12 | 3000 | mur | - | Auberge à étage, grande salle vitrée, terrasse sous un store, toit de tuiles. |
 | `vieille_cathedrale` | 24 × 40 | 24 × 40 × 40 | 6000 | mur | - | Cathédrale : deux tours à flèche, grande rose allumée la nuit, trois porches, arcs-boutants, transept et chevet. |
 | `vieille_doyen` | 19 × 12 | 19 × 11,4 × 12 | 3000 | mur | - | Hôtel particulier du Doyen : pierre claire, perron, comble de zinc, tourelle d’escalier, lierre. À poser au fond de sa cour. |
@@ -907,6 +914,7 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `imm_grande_plante` | 1 × 1 | 0,98 × 2,3 × 0,98 | 400 | aucune | - | Hall ancien à luxe, grand appartement. Grand palmier en pot clair. |
 | `imm_applique` | 0 × 0 | 0,32 × 0,5 × 0,2 | 150 | aucune | `lumiere` | Hall et palier, ancien à luxe. Applique à deux lampes, dos vers -Z. À accrocher à 1,5 m. |
 | `imm_banc_hall` | 2 × 1 | 1,8 × 0,5 × 0,52 | 250 | basse | - | Hall beau et de luxe. Banquette capitonnée, pieds de laiton. Le hall modeste garde `banc_public`. |
+| `imm_table_basse` | 2 × 1 | 1,5 × 0,45 × 0,8 | 400 | basse | - | Hall ancien, aisé et luxe. Table basse de marbre et de bois, journal, coupe de fruits, livres. Entre deux fauteuils et `imm_banc_hall`. |
 | `imm_tableau_affichage` | 0 × 0 | 1,2 × 0,95 × 0,06 | 150 | aucune | - | Hall modeste et ancien. Panneau de liège, avis sans texte lisible, dos vers -Z. À accrocher à 1,1 m. |
 | `imm_porte_modeste` | 1 × 1 | 1 × 2,2 × 0,24 | 250 | aucune | `porte` | Palier modeste. Porte peinte, éraflée, trois serrures, avec son cadre. `porte` = battant, charnière à gauche vue de +Z (le palier). Fermée telle quelle ; entrouverte : tourner `porte` de 25 degrés vers -Z. |
 | `imm_porte_ancienne` | 1 × 1 | 1 × 2,2 × 0,24 | 250 | aucune | `porte` | Palier ancien et beau. Porte en bois à moulures, bouton de laiton, avec son cadre. `porte` = battant, charnière à gauche vue de +Z (le palier). Fermée telle quelle ; entrouverte : tourner `porte` de 25 degrés vers -Z. |
@@ -938,6 +946,9 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `lieu_vitrine_bijoux` | 2 × 1 | 2 × 1,2 × 1 | 400 | basse | `neon` | Bijoux. Vitrine de laiton, velours bleu nuit, colliers, bagues, montres, éclairée. Face vers +Z. |
 | `lieu_mur_chaussures` | 3 × 1 | 3 × 2,2 × 1 | 400 | haute | - | Sport. Mur de chaussures en gradins, bac de ballons. Face vers +Z, dos vers -Z. |
 | `lieu_kiosque` | 3 × 3 | 3 × 2,6 × 3 | 400 | haute | - | Allée de la Galerie : glacier, café, fleurs. Comptoir à huit pans sous une toile rayée. |
+| `lieu_kiosque_glacier` | 3 × 3 | 3 × 2,6 × 3 | 400 | haute | - | Galerie, glacier. Bacs de glace colorés, toile rose et blanche, cornet géant. Même emprise que `lieu_kiosque`, face vers +Z. |
+| `lieu_kiosque_cafe` | 3 × 3 | 3 × 2,6 × 3 | 400 | haute | - | Galerie, café. Machine rouge, tasses pleines, viennoiseries, tasse géante au sommet. Même emprise que `lieu_kiosque`, face vers +Z. |
+| `lieu_kiosque_fleurs` | 3 × 3 | 3 × 2,6 × 3 | 400 | haute | - | Galerie, fleuriste. Seaux de fleurs sur le comptoir et au sol, toile verte et blanche, fleur géante. Même emprise que `lieu_kiosque`, face vers +Z. |
 | `lieu_rideau` | 1 × 0 | 1 × 2,4 × 0,2 | 400 | aucune | `rideau` | Rideau de fer d'une case, à répéter. `rideau` = maillage séparé, origine en haut : l'étirer vers 0 en hauteur l'enroule dans son coffre. |
 | `lieu_table_resto` | 2 × 2 | 2 × 0,9 × 2 | 400 | basse | - | Restaurant. Table ronde nappée et dressée, quatre chaises, bougie. |
 | `lieu_fourneau` | 3 × 1 | 3 × 1,8 × 1 | 400 | haute | `neon` | Restaurant, cuisine. Piano de cuisson en inox, feux allumés, casseroles pendues. Face vers +Z, dos vers -Z. |

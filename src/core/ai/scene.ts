@@ -18,7 +18,7 @@ import { promote, walkersNear } from '../crowd';
 import { angleDelta, cellCenter, distance, headingTo, isActive, isUpstairs, rectCenter, toCell, vehicleById } from '../query';
 import { callPlace, callStatus } from '../traffic';
 import { PLAYER_ID, type CaseFile, type EmergencyCall, type EntityId, type GameState, type Unit, type Vec2, type Vehicle, type Walker } from '../types';
-import { coverAgainst, doorState, findPath, floorOf, homeDef, inHome, isWalkable, lineOfSight, ontoMap, sheetOf } from '../world';
+import { coverAt, doorState, findPath, floorOf, homeDef, inHome, isWalkable, lineOfSight, ontoMap, sheetOf } from '../world';
 import { callPatrol } from '../world/police';
 import { apart } from '../world/deck';
 import { isArresting, serveWarrant } from './arrest';
@@ -210,8 +210,8 @@ function spotChief(b: Brain, agents: AiUnit[], own: readonly CaseFile[], mandate
 
 // --- Appelés à un étage ------------------------------------------------------------------
 
-/** Secondes : il regarde le palier en sortant de l'ascenseur, il s'annonce à la porte et attend, il regarde chaque pièce. De si près, il voit partout. */
-const LANDING = 2.5, ANNOUNCE = 3, ROOM = 1.5, NEXT_TO = 1.6;
+/** Secondes : il regarde le palier en sortant de l'ascenseur, il s'annonce à la porte et attend, il regarde chaque pièce. De si près, il voit partout. Du seuil, il voit une pièce. */
+const LANDING = 2.5, ANNOUNCE = 3, ROOM = 1.5, NEXT_TO = 1.6, THRESHOLD = 2.2;
 
 /** Une fois par demi-seconde. Les agents du palier regardent ; le premier est prêté le temps de fouiller le logement ouvert. */
 function stepLanding(b: Brain, call: EmergencyCall): void {
@@ -225,12 +225,12 @@ function stepLanding(b: Brain, call: EmergencyCall): void {
   Object.assign(memo, { prete: true, palier: call.id, palierE: 0, palierA: b.now + LANDING });
   hold(b, lead);
 }
-/** Vu pour de bon : à cet étage, sans mur, devant lui ou tout près. Accroupi derrière un meuble, il faut venir dessus. */
+/** Vu pour de bon : à cet étage, sans mur, devant lui ou tout près. Accroupi contre un meuble, il faut venir dessus. */
 function spots({ ctx: { state, map } }: Brain, a: Unit, me: Unit, look: number): boolean {
   const d = distance(a.pos, me.pos);
   if (apart(a.pos, me.pos) || d > look || !lineOfSight(state, map, a.pos, me.pos)) return false;
   return d <= NEXT_TO || (Math.abs(angleDelta(a.heading, headingTo(a.pos, me.pos))) <= (AI.sightAngleDeg * Math.PI) / 360
-    && !(me.crouched && coverAgainst(state, map, me.pos, a.pos) !== 'aucune'));
+    && !(me.crouched && coverAt(state, map, toCell(me.pos)) !== 'aucune'));
 }
 /** Comme `spotChief`, mais jamais à travers un mur, et même recherché il a le temps de réagir : sommé, puis tenu en joue s'il garde son arme. Vrai s'ils le tiennent à l'œil. */
 function spotUpstairs(b: Brain, call: EmergencyCall, agents: AiUnit[]): boolean {
@@ -288,9 +288,13 @@ function visit(b: Brain, u: AiUnit): void {
   const to = rooms[step - 1] ?? (step === rooms.length + 1 ? home.doorOutside : null);
   if (!to) { giveBack(u); return; }
   const path = findPath(state, map, u.pos, to);
-  if (path && !goTo(b, u, path[path.length - 1] ?? to, false)) return;
+  // Du seuil, il voit la pièce : il n'en fait pas le tour. Pour ressortir, il va jusqu'à la porte.
+  const near = step <= rooms.length && inHome(map, home, u.pos) && distance(u.pos, to) <= THRESHOLD && lineOfSight(state, map, u.pos, to);
+  if (path && !near && !goTo(b, u, path[path.length - 1] ?? to, false)) return;
+  if (near) u.heading = headingTo(u.pos, to);
   next(path ? ROOM : 0);
   hold(b, u);
+  memo.trajet = null;
 }
 
 function talk(b: Brain, agents: AiUnit[], place: Vec2, clear: boolean): void {

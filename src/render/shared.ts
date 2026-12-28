@@ -109,6 +109,8 @@ export const U = {
   /** Bâtiments où une lumière reste allumée jour et nuit : x0, z0, x1, z1. */
   uLit: { value: Array.from({ length: 4 }, () => new Vector4(0, 0, -1, -1)) },
   /** Immeuble dont on connaît les habitants : son numéro (`aObj`), hauteur du rez-de-chaussée, d'un étage, et logements connus, un bit chacun (étage x 2, + 1 côté rue). */
+  /** Part des fenêtres allumées : bureaux, logements, commerces, lieux de nuit. Voir `hours.ts`. */
+  uHours: { value: new Vector4(1, 1, 1, 1) },
   uTower: { value: new Vector4(-9, 3.5, 2.8, 0) },
   /** Direction de la rue, place de son milieu dans cette direction, et logements où l'on veille. */
   uTowerAt: { value: new Vector4(0, 1, 0, 0) },
@@ -146,7 +148,7 @@ export const COMMON_GLSL = /* glsl */ `
 ${LOW_GLSL}
 uniform float uSwap, uBare, uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
 uniform sampler2D uLight, uReveal, uNoise, uSolid;
-uniform vec4 uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4], uTower, uTowerAt;
+uniform vec4 uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4], uTower, uTowerAt, uHours;
 uniform vec2 uShift, uHome;
 uniform vec3 uRide, uFog, uFogPort, uFogCentre, uDayFog, uSkyUp, uSkyDown, uMirrorSky, uShut, uBreach, uSlate;
 vec4 lightAt(vec2 p) {
@@ -383,7 +385,9 @@ const LIT: Record<PatchKind, string> = {
   vec2 pane = floor(vec2(vW.x + vW.z, vW.y * 1.02) / 3.);
   float window = (1. - tube) * (1. - bulb), turn = hash12(pane + 5.) * .85;
   float awake = window * step(1. - uGlow.w, hash12(pane + 11.)) * step(vW.y, vObj > .6 ? 200. : 40.) * step(hue.b, hue.r * 1.02);
-  float open = smoothstep(turn, turn + .15, uGlow.y);
+  // L'usage du bâtiment est la hauteur dans la case de palette (hours.ts). Hors d'un bâtiment, tout suit la nuit.
+  float use = fract(vMapUv.y * 8.), hours = use < .35 ? uHours.x : use < .6 ? uHours.y : use < .8 ? uHours.z : uHours.w;
+  float open = vObj > .5 ? smoothstep(turn, turn + .04, hours) : smoothstep(turn, turn + .15, uGlow.y);
   // Lumière restée allumée chez quelqu'un qui ne répond plus.
   for (int i = 0; i < 4; i++) if (vW.x > uLit[i].x && vW.z > uLit[i].y && vW.x < uLit[i].z && vW.z < uLit[i].w) { open = max(open, step(.45, hash12(pane + 23.))); }
   // Immeuble où l'on monte : une fenêtre éclairée veut dire que quelqu'un y est.
@@ -396,7 +400,7 @@ const LIT: Record<PatchKind, string> = {
     }
   }
   float buzz = step(.985, hash12(vec2(floor(uTime * 14.), floor(vW.x * .1) + floor(vW.z * .1) * 7.)));
-  outgoingLight *= mix(.85, 2.0, max(tube, pale)) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(mix(mix(mix(.07, .62, awake), 1., open), uGlow.z, tube), mix(.07, 1., burning), bulb);
+  outgoingLight *= mix(.85, 2.0, max(tube, pale)) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(mix(mix(mix(.07, .62, awake), mix(1., .42, uDay), open), uGlow.z, tube), mix(.07, 1., burning), bulb);
   // Une fenêtre éteinte est du verre gris qui prend le ciel.
   outgoingLight += uSkyUp * .155 * (1. - tube) * (1. - awake) * (1. - open * window) * uGlass * (1. - cutEdge);
   // Quartier qui a peur du joueur : volets fermés, une lame claire sur deux.

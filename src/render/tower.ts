@@ -9,17 +9,20 @@ import type { Placed } from './city';
 import { U } from './shared';
 
 /** Hauteur du rez-de-chaussée et d'un étage de chaque modèle, en mètres. */
-const STOREYS: Partial<Record<AssetId, readonly [ground: number, storey: number]>> = { corniche_immeuble_a: [3.5, 2.8] };
+const STOREYS: Partial<Record<AssetId, readonly [ground: number, storey: number]>> = {
+  corniche_immeuble_a: [3.5, 2.8], affaires_tour_a: [5.2, 3.2], affaires_tour_c: [5.2, 3.23], immeuble_c: [4.1, 2.62], vieille_immeuble_a: [3.9, 2.85],
+  terrasses_tour_a: [3.9, 2.7], terrasses_barre_a: [3.3, 2.7], terrasses_immeuble_a: [3.4, 2.7],
+};
 const COMMON = [3.5, 2.8] as const;
 /** Hauteurs dessinées dans les modèles de l'échelle : on les étire à celles de l'immeuble. */
 const START = 3.9, FLIGHT = 2.8;
 /** Moitié de sa largeur, distance de son milieu au mur, et ce que le vrai mur laisse au bord de l'emprise. */
-const HALF = 2, OFF = 0.7, EDGE = 1.1;
+const STEP_BACK = 0.6, HALF = 2, OFF = 0.7, EDGE = 1.1;
 export const LADDER: readonly AssetId[] = ['imm_secours_depart', 'imm_secours_etage', 'imm_secours_haut'];
 
 /** Vers la rue, dans le repère du plan. */
 const FRONT = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }] as const;
-const towerOf = (map: MapDef, b: BuildingPlacement): TowerDef | undefined => map.towers.find((t) => t.id === b.id);
+const towerOf = (map: MapDef, b: BuildingPlacement): TowerDef | undefined => map.towers.find((t) => t.id === b.id && !t.venue);
 /** Modèles que ce bâtiment attend en plus du sien. */
 export const ladderNeeds = (map: MapDef, b: BuildingPlacement): readonly AssetId[] => (towerOf(map, b)?.yard ? LADDER : []);
 
@@ -64,8 +67,13 @@ export function ladderOf(map: MapDef, lib: Library, b: BuildingPlacement, obj: n
     const from = spot(0), to = spot(1), dir = { x: to.x - from.x, z: to.z - from.z }, half = (out.x ? t.rect.w : t.rect.d) / 2;
     const found = wallOut(lib, b, from, dir, [ground + storey * 0.5, ground + storey * 1.5], [-1.5, 0, 1.5]), wall = found > half - 3 && found < half + 1 ? found : half - EDGE / 2;
     const c = spot(wall + OFF), rotY = Math.atan2(dir.x, dir.z), y = b.y ?? 0;
+    // Haut de la tour en retrait : l'échelle recule avec le mur et repart de la terrasse.
+    const place = (i: number) => {
+      const here = wallOut(lib, b, from, dir, [ground + storey * (i - 0.5)], [-1.5, 0, 1.5]);
+      return here < wall - STEP_BACK && here > half - 4 ? spot(here + OFF) : c;
+    };
     list = [{ asset: 'imm_secours_depart', x: c.x, y, z: c.z, rotY, tall: ground / START }];
-    for (let i = 1; i <= t.floors; i++) list.push({ asset: i < t.floors ? 'imm_secours_etage' : 'imm_secours_haut', x: c.x, y: y + ground + storey * (i - 1), z: c.z, rotY, tall: i < t.floors ? storey / FLIGHT : 1 });
+    for (let i = 1; i <= t.floors; i++) list.push({ asset: i < t.floors ? 'imm_secours_etage' : 'imm_secours_haut', ...place(i), y: y + ground + storey * (i - 1), rotY, tall: i < t.floors ? storey / FLIGHT : 1 });
     known.set(t.id, list);
   }
   return list.map((p) => ({ ...p, obj }));
@@ -80,7 +88,7 @@ let looked = -9, watched = '';
 export function lightFlats(map: MapDef, state: GameState | null, focus: Vec2 | null, rank: (id: string) => number): void {
   if (!map.towers.length || !focus || Math.abs(U.uTime.value - looked) < LOOK_EVERY) return;
   looked = U.uTime.value;
-  const t = state && map.towers.reduce((a, b) => (distance(b.center, focus) < distance(a.center, focus) ? b : a));
+  const t = state && map.towers.reduce<TowerDef | null>((a, b) => (!b.venue && (!a || distance(b.center, focus) < distance(a.center, focus)) ? b : a), null);
   if (!t || distance(t.center, focus) > LOOK_AT) { if (watched) U.uTower.value.x = -9; watched = ''; return; }
   const f = FRONT[t.side], a = ontoMap(t, { x: 0, z: 0 }), e = ontoMap(t, f), dir = { x: e.x - a.x, z: e.z - a.z }, mid = rectCenter(t.rect);
   const [ground, storey] = STOREYS[map.buildings.find((b) => b.id === t.id)!.asset] ?? COMMON;

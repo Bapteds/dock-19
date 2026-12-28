@@ -3,6 +3,7 @@
  * Tout vient de `city.skyOf`. En pleine nuit, chaque valeur est exactement celle de la V3 : la nuit garde son image.
  */
 import { Color, DirectionalLight, Vector3, type WebGLRenderer } from 'three';
+import { litAt } from './hours';
 import { clockOf, daylightOf, rainOf, skyOf } from '../core/city';
 import { V4_OPEN } from '../core/query';
 import type { GameState, WeatherId } from '../core/types';
@@ -135,6 +136,7 @@ export class Sky {
     const d = day.value;
     this.lamps = { bulbs: 1 - d, signs: 1, windows: 1 - d };
     U.uGlow.value.set(1 - d, 1 - d, 1 - 0.1 * d, 0.26);
+    U.uHours.value.setScalar(1 - d);
     U.uLamps.value = 1 - 0.8 * d;
     U.uGlass.value = d;
     U.uSun.value = 0;
@@ -193,6 +195,7 @@ export class Sky {
     const { bulbs, signs, windows } = this.lamps;
     // Sous un ciel noir en plein jour, plus de fenêtres restent allumées.
     U.uGlow.value.set(bulbs, windows, mix(SIGN_OFF, 1, signs), 0.05 + 0.3 * (1 - dark));
+    litAt(hour, windows * day, U.uHours.value);
     U.uLamps.value = bulbs * (1 - 0.45 * day * mix(1, 0.4, 1 - dark));
     U.uGlass.value = day;
     U.uDay.value = day;

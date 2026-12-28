@@ -5,7 +5,7 @@ import { lightAt } from '../traffic';
 import type { Vec2, Walker } from '../types';
 import { isWalkable } from '../world';
 import { APPROCHE, HORS, NOEUD, PLACE, RESEAU, RETOUR, capacity, gap, isMoving, num, underTape, type Crowd } from './common';
-import { isClear, isPath, routeTo, type Crossing, type Edge } from './net';
+import { isClear, isPath, routeFrom, type Crossing, type Edge } from './net';
 
 /** Réglages de démarche, en mètres et secondes : ils ne changent pas l'équilibre du jeu. */
 const TURN_RATE = 7, SIDE_SPEED = 1.3, LOOK = 0.75, BODY_GAP = 0.75, ELBOW = 0.65;
@@ -90,7 +90,8 @@ export function setGoal(c: Crowd, w: Walker, node: number, spot: number): void {
   switch (num(w, 'm')) {
     case RESEAU: {
       const e = c.net.edges[num(w, 'e')], dir = num(w, 'dir');
-      const { left } = routeTo(c.net, node);
+      routeFrom(c.net, node, e.a);
+      const { left } = routeFrom(c.net, node, e.b);
       const total = e.length;
       const done = Math.min(total, gap(w.pos, c.net.nodes[dir > 0 ? e.a : e.b]));
       if (left[dir > 0 ? e.a : e.b] + done < left[nodeAt(e, dir)] + total - done) turnBack(w, c.net.edges);
@@ -110,7 +111,7 @@ export function setGoal(c: Crowd, w: Walker, node: number, spot: number): void {
 export function leaveNode(c: Crowd, w: Walker): void {
   const node = num(w, 'n'), goal = num(w, 'g');
   if (node === goal) { settle(c, w); return; }
-  const id = routeTo(c.net, goal).edge[node];
+  const id = routeFrom(c.net, goal, node).edge[node];
   if (id < 0) { w.memo.g = node; settle(c, w); return; }
   const e = c.net.edges[id];
   if (e.crossing && !mayCross(c, w, e, e.crossing)) {

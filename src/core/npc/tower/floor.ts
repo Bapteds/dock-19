@@ -11,12 +11,16 @@ import { distance, isActive, isUpstairs, nearestStreet } from '../../query';
 import type { GameEvent, Mind, Resident, SimContext, TowerDef, Unit, Vec2 } from '../../types';
 import { floorOf, holdDoor, homeById, roomFor, sheetOf } from '../../world';
 import { freeSpot } from '../../world/geometry';
+import { tripTime } from '../../world/home/trips';
 import { bring, createMind, getPoint, go, hold, num, sees, setPoint, type Scene } from '../common';
 import { bodies } from '../people/scene';
 import { face } from '../react';
 import { isAsleep, isAtHome } from '../residents';
+import { absent, closeVenue, folkOfVenue, stepVenue } from '../venue';
 import { doorForced, guardForgets, guardLook, isGuard, postGuard, stepGuard } from './guard';
 import { flatsAt, folkOf } from './names';
+import { reachDoor } from './doorstep';
+import { comeTo, departBy, dropTravellers, homeFloor, landed, onward, travellerOf, travellers, wayOf } from './trips';
 import { forgetNeighbours, hearThroughWalls, stepCalls, stepNeighbours } from './neighbours';
 
 type Open = NonNullable<ReturnType<typeof sheetOf>>;
@@ -31,7 +35,9 @@ const CROWDED = { hall: 4, palier: 2 };
 const TOURS = { day: [25, 70], night: [150, 320] } as const;
 const DAY = { from: 7, to: 22 };
 /** Il est vu un peu avant l'heure où sa journée le dit dehors, et un peu après son retour : le temps de l'ascenseur. */
-const LEAD = { hall: 4, palier: 14 }, LAG = 15;
+const LEAD = 14;
+/** Il rentre : le temps de pousser la porte de la rue, en secondes. Puis il monte. */
+const STREET_DOOR = 2;
 /** Attente à chaque étape, en secondes. */
 const PAUSE: Partial<Record<Stop, readonly [number, number]>> = { boite: [4, 9], banc: [18, 45], palier: [3, 12] };
 /** Il remonte après ce temps, en secondes. */
@@ -43,6 +49,8 @@ const LAST: ReadonlySet<Stop> = new Set<Stop>(['ascenseur', 'escalier', 'porte',
 const TRIES = 4, LONGEST = 150;
 /** Dans la rue : portes des immeubles suivies à cette distance, et d'où vient celui qui rentre. */
 const STREET = 45, COMES = 13;
+/** Un employé qui s'est enfui ne revient pas tout de suite, en secondes. */
+const SHAKEN = 180;
 
 const tours = (s: Scene): readonly [number, number] => (isDay(s) ? TOURS.day : TOURS.night);
 const pick = <T>(s: Scene, list: readonly T[]): T => s.ctx.rng.pick(list as T[]);
@@ -61,7 +69,7 @@ export function leaveFloor(ctx: SimContext, units: readonly Unit[]): void {
   for (const u of units) {
     if (u.life !== 'actif') continue;
     const mind = minds[u.id];
-    if (mind) { setPoint(mind.memo, 'ici', u.pos); if (isGuard(mind)) guardForgets(ctx, mind); }
+    if (mind) { setPoint(mind.memo, 'ici', u.pos); if (isGuard(mind)) guardForgets(ctx, mind); if (mind.residentId && folkOfVenue(mind) !== null && mind.mode === 'alerte') absent(ctx, mind.residentId, SHAKEN); }
     u.life = 'parti';
     u.path = [];
     u.order = null;
@@ -71,6 +79,8 @@ export function leaveFloor(ctx: SimContext, units: readonly Unit[]): void {
 /** Par où l'on quitte l'étage ouvert : l'escalier, l'ascenseur, la porte de la rue. */
 export function waysOut(s: Scene): Vec2[] {
   const open = sheetOf(s.ctx.state, s.ctx.map);
+  // Un lieu n'a ni escalier ni ascenseur, sauf l'hôtel : seulement ses portes.
+  if (open?.plan.venue) return [...(open.plan.exit ? [open.plan.exit.at] : []), ...(open.plan.back ? [open.plan.back.at] : []), ...(open.tower.floors ? [open.plan.stairs.at] : [])];
   return open ? [open.plan.stairs.at, open.plan.lift.at, ...(open.plan.exit ? [open.plan.exit.at] : [])] : [];
 }
 
@@ -83,10 +93,10 @@ function idle(s: Scene, open: Open, out: ReadonlyMap<string, unknown>): Resident
   return neighboursOf(s, open, out).filter((r) => isAtHome(r, s.now) && !isAsleep(r, s.now) && s.npc.memo[`im_monte_${r.id}`] === undefined);
 }
 function neighboursOf(s: Scene, { tower, sheet }: Open, out: ReadonlyMap<string, unknown>): Resident[] {
-  const { state, map } = s.ctx, busy = state.homes.active?.homeId, here = new Set(Object.values(s.npc.minds).map((m) => m.residentId));
+  const { state, map } = s.ctx, busy = state.homes.active?.enteredBy ? state.homes.active.homeId : null, here = new Set(Object.values(s.npc.minds).map((m) => m.residentId));
   return flatsAt(tower, sheet.floor || null).filter((id) => id !== busy).flatMap((id) => folkOf(state, map, tower, id)).filter((r) => !out.has(r.id) && !here.has(r.id));
 }
-const crowd = (s: Scene): number => Object.values(s.npc.minds).filter((m) => m.memo.trajet !== undefined && s.byId.has(m.unitId)).length;
+const crowd = (s: Scene): number => travellers(s.ctx.state).length + Object.values(s.npc.minds).filter((m) => m.memo.trajet !== undefined && s.byId.has(m.unitId)).length;
 
 function spotOf({ plan }: Open, stop: Stop, homeId: string): Vec2 | null {
   switch (stop) {
@@ -127,7 +137,7 @@ function populate(s: Scene, open: Open): void {
   const free = rng.shuffle(idle(s, open, bodies(s.ctx.state)));
   const wanted = floor ? Number(rng.chance(day ? 0.45 : 0.08)) : day ? rng.int(1, 3) : Number(rng.chance(0.35));
   for (const r of free.slice(0, wanted)) {
-    const route: Stop[] = floor ? ['palier', pick(s, ['logement', 'ascenseur', 'escalier'])] : pick(s, [['boite', 'ascenseur'], ['banc', 'ascenseur'], ['banc', 'boite', 'ascenseur']]);
+    const route: Stop[] = floor ? ['palier', pick(s, ['logement', wayOf(r)])] : pick(s, [['boite', wayOf(r)], ['banc', wayOf(r)], ['banc', 'boite', wayOf(r)]]);
     const at = route[0] === 'banc' ? seatOf(s, open) : spotOf(open, route[0], r.homeId);
     if (at) enter(s, open, r, at, route);
   }
@@ -140,34 +150,55 @@ function crossing(r: Resident, at: number): 'sort' | 'rentre' | null {
   return before === after ? null : after ? 'rentre' : 'sort';
 }
 
+/** Celui dont on fouille l'appartement rentre chez lui. */
+export function callHome(s: Scene, r: Resident): boolean {
+  const open = sheetOf(s.ctx.state, s.ctx.map);
+  return !!open?.sheet.floor && roomFor(s.ctx, s.mission, 1, false) >= 1 && comeTo(s, open, r, null);
+}
+const NOBODY: ReadonlyMap<string, unknown> = new Map();
 /** Une fois par seconde : ceux que l'heure fait passer, ceux qui remontent, puis une petite sortie de temps en temps. */
 function arrivals(s: Scene, open: Open): void {
   const { npc, now, ctx } = s, { plan, tower, sheet: { floor } } = open, out = bodies(ctx.state), max = floor ? CROWDED.palier : CROWDED.hall;
-  for (const r of neighboursOf(s, open, out)) {
-    const up = num(npc.memo, `im_monte_${r.id}`, Infinity);
-    if (now >= up) {
-      delete npc.memo[`im_monte_${r.id}`];
-      if (floor && isAtHome(r, now)) enter(s, open, r, plan.lift.at, ['logement']);
+  const free = () => roomFor(ctx, s.mission, 1, false) >= 1;
+  for (const r of neighboursOf(s, open, NOBODY)) {
+    const key = `im_monte_${r.id}`;
+    // Encore un passant devant la porte de la rue à l'heure où il rentre : il montera dès qu'il sera entré.
+    if (floor && crossing(r, now) === 'rentre') npc.memo[key] ??= now + STREET_DOOR;
+    if (out.has(r.id)) continue;
+    if (now >= num(npc.memo, key, Infinity)) {
+      delete npc.memo[key];
+      if (floor && isAtHome(r, now) && free()) comeTo(s, open, r, null);
       continue;
     }
     if (crowd(s) >= max) continue;
-    const leaves = crossing(r, now + (floor ? LEAD.palier : LEAD.hall)) === 'sort', returns = crossing(r, floor ? now - LAG : now) === 'rentre';
     if (floor) {
-      if (leaves) enter(s, open, r, spotOf(open, 'palier', r.homeId)!, [ctx.rng.chance(0.7) ? 'ascenseur' : 'escalier']);
-      else if (returns) enter(s, open, r, plan.lift.at, ['logement']);
-    } else if (leaves) enter(s, open, r, plan.lift.at, ['porte']);
-    else if (returns && plan.exit) {
+      if (crossing(r, now + LEAD) === 'sort') enter(s, open, r, spotOf(open, 'palier', r.homeId)!, [wayOf(r)]);
+      continue;
+    }
+    if (crossing(r, now + tripTime(homeFloor(r.homeId), 0, wayOf(r))) === 'sort') { if (free()) comeTo(s, open, r, homeFloor(r.homeId)); } else if (plan.exit && crossing(r, now) === 'rentre') {
       holdDoor(ctx, tower.id);
-      enter(s, open, r, plan.exit.at, ctx.rng.chance(0.4) ? ['boite', 'ascenseur'] : ['ascenseur']);
+      enter(s, open, r, plan.exit.at, ctx.rng.chance(0.4) ? ['boite', wayOf(r)] : [wayOf(r)]);
     }
   }
   if (now < num(npc.memo, 'im_tourA')) return;
   npc.memo.im_tourA = now + ctx.rng.range(...tours(s));
-  const free = crowd(s) >= max ? [] : idle(s, open, bodies(ctx.state));
-  if (!free.length) return;
-  const r = pick(s, free);
-  if (floor) enter(s, open, r, spotOf(open, 'palier', r.homeId)!, pick(s, [['palier', 'logement'], ['ascenseur'], ['palier', 'ascenseur'], ['escalier']]));
-  else enter(s, open, r, plan.lift.at, pick(s, [['boite', 'ascenseur'], ['boite', 'banc', 'ascenseur']]));
+  const list = crowd(s) >= max ? [] : idle(s, open, bodies(ctx.state));
+  if (!list.length) return;
+  const r = pick(s, list);
+  if (floor) enter(s, open, r, spotOf(open, 'palier', r.homeId)!, pick(s, [['palier', 'logement'], [wayOf(r)], ['palier', wayOf(r)]]));
+  else if (free()) comeTo(s, open, r, homeFloor(r.homeId));
+}
+/** La cabine s'ouvre, ou il sort de l'escalier : il reprend sa route à pied. */
+function welcome(s: Scene, open: Open): void {
+  const { ctx, npc } = s;
+  for (const u of landed(s, open)) {
+    const id = travellerOf(u)!, r = folkOf(ctx.state, ctx.map, open.tower, id.split(':')[0]).find((o) => o.id === id);
+    delete u.memo.habitant;
+    if (!r || Object.values(npc.minds).some((m) => m.residentId === id)) { s.mission.units = s.mission.units.filter((o) => o !== u); continue; }
+    // Dans le hall : il s'en va, ou il vient seulement chercher son courrier.
+    start(s, u, r, open.sheet.floor ? ['logement'] : !isAtHome(r, s.now + LEAD) ? ['porte'] : pick(s, [['boite', wayOf(r)], ['boite', 'banc', wayOf(r)]]));
+    if (!open.sheet.floor) setPoint(npc.minds[u.id].memo, 'banc', seatOf(s, open));
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -179,9 +210,18 @@ function walk(s: Scene, open: Open | null, mind: Mind, u: Unit): void {
   if (mind.mode !== 'calme') { delete memo.poseA; return; }
   const end = () => {
     if (stop === 'porte') holdDoor(ctx, open ? open.tower.id : String(memo.immeuble));
-    // Descendu chercher son courrier, et non parti pour la journée : il va remonter.
-    const back = open?.sheet.floor && stop !== 'logement' ? folkOf(ctx.state, ctx.map, open.tower, String(memo.chez)).find((r) => r.id === mind.residentId) : null;
-    if (back && isAtHome(back, now + LEAD.palier)) s.npc.memo[`im_monte_${back.id}`] = now + ctx.rng.range(...ERRAND);
+    const r = open ? folkOf(ctx.state, ctx.map, open.tower, String(memo.chez)).find((o) => o.id === mind.residentId) : null;
+    if (open && r && (stop === 'ascenseur' || stop === 'escalier')) {
+      // Descendu chercher son courrier, et non parti pour la journée : il va remonter.
+      if (open.sheet.floor && isAtHome(r, now + LEAD)) s.npc.memo[`im_monte_${r.id}`] = now + ctx.rng.range(...ERRAND);
+      if (departBy(s, open, u, r, stop)) return;
+    }
+    // Quelqu'un est chez lui.
+    if (stop === 'logement' && s.home && s.def?.id === memo.chez) {
+      for (const key of ['trajet', 'essais', 'poseA', 'entreA']) delete memo[key];
+      reachDoor(s, mind, u);
+      return;
+    }
     if (stop === 'logement') ctx.emit({ type: 'noise_made', pos: { ...u.pos }, radius: HOMES.entry.cle.noise * 4, unitId: u.id, cause: 'porte' });
     leaveFloor(ctx, [u]);
   };
@@ -214,7 +254,7 @@ function street(s: Scene): void {
   const { ctx, now, player } = s, { state, map } = ctx;
   if (!player || isUpstairs(player.pos)) return;
   for (const tower of map.towers) {
-    if (distance(tower.door, player.pos) > STREET) continue;
+    if (tower.venue || distance(tower.door, player.pos) > STREET) continue;
     for (const id of flatsAt(tower, null)) {
       for (const r of folkOf(state, map, tower, id)) {
         if (!homeById(map, id) && crossing(r, now + COMES / 2) === 'rentre') comeByStreet(s, tower, r);
@@ -251,6 +291,11 @@ export function stepTower(s: Scene, events: readonly GameEvent[]): void {
   for (const e of events) if (e.type === 'tower_door' && e.change === 'forcee') doorForced(ctx, map, e.towerId);
   const open = sheetOf(state, map), key = open ? `${open.tower.id}/${open.sheet.floor}` : null;
   if (tick % SECOND === 3) stepCalls(ctx);
+  if (stepVenue(s)) {
+    if (npc.memo.im_etage !== undefined) forgetTower(ctx);
+    if (tick % SECOND === 3) sweep(s);
+    return;
+  }
   if (!open || !key) {
     if (npc.memo.im_etage !== undefined) closeTower(ctx);
     if (tick % SECOND === 3) street(s);
@@ -267,6 +312,7 @@ export function stepTower(s: Scene, events: readonly GameEvent[]): void {
   }
   hearThroughWalls(s, open, events);
   if (tick % STEP === 0) {
+    welcome(s, open);
     if (!open.sheet.floor) stepGuard(s, open, STEP * ctx.dt);
     for (const [mind, u] of walkers(s)) walk(s, floorOf(u.pos) === null ? null : open, mind, u);
   }
@@ -275,6 +321,7 @@ export function stepTower(s: Scene, events: readonly GameEvent[]): void {
     if (u && to) face(s, u, to);
   }
   if (tick % SECOND !== 3) return;
+  onward(s, open);
   arrivals(s, open);
   stepNeighbours(s, open, SECOND * ctx.dt);
   sweep(s);
@@ -287,8 +334,13 @@ function sweep(s: Scene): void {
 }
 /** L'immeuble se ferme derrière lui. Un voisin au téléphone finit son appel. */
 export function closeTower(ctx: SimContext): void {
+  closeVenue(ctx);
+  dropTravellers(ctx);
+  if (ctx.state.npc.memo.im_etage === undefined) { if (ctx.state.time.tick % SECOND === 3) stepCalls(ctx); return; }
+  forgetTower(ctx);
+}
+function forgetTower(ctx: SimContext): void {
   const { memo } = ctx.state.npc;
-  if (memo.im_etage === undefined) { if (ctx.state.time.tick % SECOND === 3) stepCalls(ctx); return; }
   for (const key in memo) if (key === 'im_etage' || key === 'im_tourA' || key.startsWith('im_monte_')) delete memo[key];
   forgetNeighbours(ctx);
 }

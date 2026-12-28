@@ -146,6 +146,7 @@ function build(): Roster {
 
   // Appartements où l'on entre : toujours après tous les autres, qui ne voient rien changer. Horaires de `residents.ts`, comme dans les maisons.
   for (const t of map.towers) {
+    if (t.venue) continue;
     const start = seats.length;
     for (const h of flatsOf(map)) {
       if (h.towerId !== t.id) continue;

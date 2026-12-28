@@ -9,6 +9,7 @@ import { floorOf, getMap, homeById, inHome, interiorOf, lineOfSight, toHome } fr
 import { isHome, num, sees, type Scene } from './common';
 import { isOpen } from './people';
 import { glowNotice } from './phone';
+import { folkOfVenue, offence } from './venue/rules';
 
 /** Portée d'un lampadaire, en mètres, et lumière à son pied. Les néons et le ciel éclairent un peu partout. */
 const LAMP_REACH = 7, LAMP_LIGHT = 0.85, GLOW = 0.15;
@@ -106,8 +107,8 @@ function isPublic(s: Scene, p: Vec2): boolean {
   return !room || room.module === HOMES.plans.commerce.door || room.module === HOMES.plans.commerce.bigDoor;
 }
 /** La main dans un meuble, ou un objet pris à l'instant : il se voit encore `justTaken` secondes. */
-const isStealing = (s: Scene, o: Unit): boolean => (s.home!.task?.kind === 'fouille' && s.home!.task.unitId === o.id)
-  || (o.manId === PLAYER_ID && s.now - num(s.home!.memo, 'pris_a', -Infinity) <= NPC.vision.justTaken);
+const isStealing = (s: Scene, o: Unit): boolean => s.home !== null && ((s.home.task?.kind === 'fouille' && s.home.task.unitId === o.id)
+  || (o.manId === PLAYER_ID && s.now - num(s.home.memo, 'pris_a', -Infinity) <= NPC.vision.justTaken));
 /** Client : dans la partie publique, visage découvert, mains vides, et qui ne touche à rien. */
 function isWelcome(s: Scene, mind: Mind, o: Unit): boolean {
   if (!isShopping(s, mind)) return false;
@@ -117,10 +118,10 @@ function isWelcome(s: Scene, mind: Mind, o: Unit): boolean {
   return isPublic(s, o.pos) && !isThreatening(o) && !carries(o) && !(o.manId === PLAYER_ID && s.ctx.state.player.masked);
 }
 
-/** Dans un couloir d'immeuble : il s'en prend à une porte qui n'est pas la sienne, ou il est chez un voisin dont la porte a cédé. */
+/** Dans un couloir d'immeuble : il s'en prend à une porte, celle de ce témoin ou d'un autre, ou il est chez un voisin dont la porte a cédé. */
 function isPrying(s: Scene, mind: Mind, u: Unit, o: Unit): boolean {
   const { active } = s.ctx.state.homes;
-  if (!active || mind.residentId === null || !isUpstairs(u.pos) || mind.residentId.startsWith(`${active.homeId}:`)) return false;
+  if (!active || mind.residentId === null || !isUpstairs(u.pos) || (active.enteredBy !== null && mind.residentId.startsWith(`${active.homeId}:`))) return false;
   if (active.enteredBy === null) return active.task?.unitId === o.id || (active.lock !== null && o.manId === PLAYER_ID);
   return s.def?.towerId !== undefined && active.enteredBy !== 'cle' && inHome(s.ctx.map, s.def, o.pos);
 }
@@ -140,10 +141,12 @@ export function watch(s: Scene, mind: Mind, u: Unit): Glimpse | null {
     if (!close && Math.abs(angleDelta(u.heading, headingTo(u.pos, o.pos))) > HALF_CONE) continue;
     const range = sightTo(state, map, o.pos, o.crouched, home);
     if ((!close && gap > range) || !sees(s, u.pos, o.pos)) continue;
-    const menace = isThreatening(o), shopping = home && isShopping(s, mind), armed = menace || (shopping && carries(o));
+    const menace = isThreatening(o), shopping = home && isShopping(s, mind);
+    // Dans un lieu ouvert au public, chacun a ses propres raisons : `venue/rules.ts`.
+    const wrong = home || folkOfVenue(mind) === null ? 0 : offence(s, mind, o, isStealing(s, o)), armed = menace || ((shopping || wrong > 0) && carries(o));
     // Dans la rue, seul un geste menaçant inquiète. Chez soi, une simple présence suffit.
-    const intruder = home ? s.def !== null && inHome(map, s.def, o.pos) && !isWelcome(s, mind, o) : isPrying(s, mind, u, o);
-    const flagrant = shopping && (menace || (intruder && (armed || mind.memo.vole === true)));
+    const intruder = home ? s.def !== null && inHome(map, s.def, o.pos) && !isWelcome(s, mind, o) : wrong > 0 || (folkOfVenue(mind) !== 'client' && isPrying(s, mind, u, o));
+    const flagrant = wrong === 2 || (shopping && (menace || (intruder && (armed || mind.memo.vole === true))));
     const gain = !menace && !intruder ? 0
       : perSecond * notice(s, o) * (1 - (1 - FAR_SHARE) * Math.min(1, gap / Math.max(range, near))) * (menace ? MENACE : 1);
     if (!best || (flagrant && !best.flagrant) || (flagrant === best.flagrant && (gain > best.gain || (gain === best.gain && gap < best.gap)))) best = { unit: o, gap, menace, armed, flagrant, gain };

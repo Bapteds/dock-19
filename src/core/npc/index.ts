@@ -5,17 +5,18 @@
  * `behind.ts` : ce qu'on entend derrière une porte encore fermée. `residents.ts` : qui habite où, et quand. `senses.ts` : voir et entendre. `mind.ts` : calme, méfiant, alerté.
  * `react.ts` : réactions et appel. `demand.ts` : exiger. `witness.ts` : signalements et souvenirs. `bodies.ts` : les corps.
  */
-import { ENEMIES, NPC, WEAPONS } from '../../data';
-import { cellCenter, distance, isActive, nearestStreet, rectCenter } from '../query';
+import { CLOCK, ENEMIES, NPC, WEAPONS } from '../../data';
+import { distance, isActive, nearestStreet, rectCenter } from '../query';
 import type { HeldWeaponId, MissionState, NpcState, Resident, SimContext, TemperId, Unit, Vec2 } from '../types';
-import { doorState, homeById, inHome, lineOfSight, roomFor } from '../world';
+import { homeById, inHome, lineOfSight, roomFor } from '../world';
 import { doubtOf, listenBehindDoor, placesIn, roused, settled } from './behind';
 import { BODY_TICKS, addBody, stepBodies } from './bodies';
 import { bring, createMind, onMap, openScene, outing, setMode, type Scene } from './common';
 import { hear, shock, stepMinds } from './mind';
 import { householdOf, presentAt } from './people';
 import { isAsleep } from './residents';
-import { closeTower, guardDied, isGuard, stepTower } from './tower';
+import { callHome, closeTower, guardDied, isGuard, isTravelling, reachDoor, stepTower } from './tower';
+import { absent, folkOfVenue } from './venue';
 import { addGrudge, fade, grudgeOf, noteSight, testify } from './witness';
 
 /** V4. `finderOf` : qui voit ce corps. `removeBody` : emporté par les secours, pour `crime`. */
@@ -23,6 +24,8 @@ export { finderOf, placeBody, removeBody } from './bodies';
 export { applyNpcCommand, checkNpcCommand, npcInteractions } from './demand';
 /** Vague 5. `mailboxes` : les noms du hall. `leaveFloor` : l'étage se ferme, chacun retourne à sa vie en données. */
 export { leaveFloor, mailboxes } from './tower';
+/** Lieux de tous les jours. `clerkAt` : l'employé debout derrière ce comptoir, null s'il a fui ou s'il est menacé. */
+export { clerkAt } from './venue';
 export { emptyHours, isAsleep, residentsAtHome, residentsOf } from './residents';
 export { isWatched, lightAt } from './senses';
 /** `noteSight`, `testify` : pour les passants légers de `crowd`. */
@@ -95,6 +98,7 @@ function readEvents(s: Scene): void {
         const u = byId.get(e.unitId), residentId = npc.minds[e.unitId]?.residentId;
         if (e.faction !== 'civil' || !u) break;
         if (residentId && isGuard(npc.minds[e.unitId])) guardDied(ctx, residentId);
+        else if (residentId && folkOfVenue(npc.minds[e.unitId])) absent(ctx, residentId, CLOCK.dayLength);
         else if (residentId) {
           npc.memo[away(residentId)] = true;
           npc.grudges = npc.grudges.filter((g) => g.residentId !== residentId);
@@ -130,7 +134,7 @@ export function populateHome(ctx: SimContext, homeId: string): void {
   const mission = outing(ctx), home = homeById(map, homeId);
   if (!mission || !home) return;
   const s = openScene(ctx, mission);
-  const present = presentAt(state, homeId).filter((r) => npc.memo[away(r.id)] !== true && !isPlaced(s, r)).map((r) => r.id);
+  const present = presentAt(state, homeId).filter((r) => npc.memo[away(r.id)] !== true && !isPlaced(s, r) && !isTravelling(state, r.id)).map((r) => r.id);
   npc.memo.maison = homeId;
   npc.memo.presents = present.join(',');
   for (const p of placesIn(ctx, homeId)) {
@@ -179,25 +183,22 @@ function arm(u: Unit, id: HeldWeaponId, note: () => void): void {
  * La porte s'entend, puis il s'attarde sur le seuil : le joueur a le temps de finir, de se cacher ou de sortir.
  */
 function comeHome(s: Scene): void {
-  const { ctx, npc, mission, home, def, now } = s, { state, map } = ctx;
+  const { ctx, npc, mission, home, def } = s, { state, map } = ctx;
   if (!home || !def || npc.memo.maison !== def.id) return;
   const known = String(npc.memo.presents ?? '').split(',');
   for (const r of presentAt(state, def.id)) {
     if (known.includes(r.id) || npc.memo[away(r.id)] === true || isPlaced(s, r)) continue;
+    // Dans un immeuble, il arrive par l'ascenseur ou l'escalier, annoncé comme n'importe qui : voir `tower/trips.ts`.
+    if (def.towerId !== undefined) {
+      if (!isTravelling(state, r.id) && callHome(s, r)) npc.memo.presents = [...known.filter(Boolean), r.id].join(',');
+      return;
+    }
     if (s.team.some((o) => distance(o.pos, def.doorOutside) < NPC.vision.range && lineOfSight(state, map, o.pos, def.doorOutside))) return;
     if (mission.units.some((o) => isActive(o) && distance(o.pos, def.doorOutside) < 1) || roomFor(ctx, mission, 1, false) < 1) return;
     npc.memo.presents = [...known.filter(Boolean), r.id].join(',');
     const inside = onMap(s, rectCenter(def.interior));
-    const u = place(s, r, def.doorOutside, inside, false), mind = npc.minds[u.id];
-    mind.memo.rentre = true;
-    mind.memo.seuilA = now + NPC.homecoming.linger;
-    ctx.emit({ type: 'noise_made', pos: onMap(s, cellCenter(def.door)), radius: NPC.homecoming.doorNoise, unitId: u.id, cause: 'porte' });
-    if ((home.enteredBy === 'cle' || home.enteredBy === 'crochetage') && doorState(state, def.id) !== 'forcee') return;
-    mind.memo.porte = true;
-    mind.suspicion = NPC.suspicion.mefiantAt;
-    mind.memo.percuA = now;
-    mind.look = inside;
-    setMode(s, mind, u, 'mefiant', null, 'porte_ouverte');
+    const u = place(s, r, def.doorOutside, inside, false);
+    reachDoor(s, npc.minds[u.id], u);
     return;
   }
 }

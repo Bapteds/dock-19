@@ -1,8 +1,8 @@
 /** Une tête : percevoir, douter, vérifier, réagir. Étalé dans le temps, simplifié avec la distance. */
 import { AI, NPC, PLAYER } from '../../data';
-import { cellCenter, distance, isActive, rectCenter } from '../query';
+import { cellCenter, distance, isActive, isUpstairs, rectCenter } from '../query';
 import { type GameEvent, type Mind, type NoticeCause, type Unit, type Vec2 } from '../types';
-import { interiorOf } from '../world';
+import { inHome, interiorOf } from '../world';
 import {
   HOLD_SUSPICION, THINK_TICKS, createMind, getPoint, go, hold, isHome, isInside, nearestTeam, num, onMap, sees, setMode, setPoint, temperOf, type Scene,
 } from './common';
@@ -11,6 +11,7 @@ import { TALK } from './phone';
 import { act, alarm, answered, cutCall, decide, endCall, face, isStartled, react, startCall, strike } from './react';
 import { isShopping, loudness, watch } from './senses';
 import { noticeDoors, sawBrokenDoor } from './tower/neighbours';
+import { folkOfVenue, isServing, mayCall, openVenue } from './venue/rules';
 import { addGrudge, grudgeOf, noteSight } from './witness';
 
 // Réglages techniques.
@@ -82,10 +83,12 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
         // Une sonnerie est faite pour réveiller, et ce n'est pas la sienne.
         const ring = e.cause === 'telephone';
         if (!cry && e.unitId !== null && !ours(e.unitId)) break;
+        // Dans le hall et le couloir d'un immeuble, tout le monde passe : seul compte ce qu'on entend dans le logement ouvert.
+        if ((e.cause === 'pas' || e.cause === 'ascenseur') && isUpstairs(e.pos) && !(s.def && inHome(ctx.map, s.def, e.pos))) break;
         each((mind, u) => {
           if (mind.residentId === null || mind.unitId === e.unitId || mind.mode === 'alerte') return;
           // Des clients marchent, poussent la porte et ont un téléphone.
-          if ((e.cause === 'pas' || e.cause === 'porte' || e.cause === 'telephone') && isShopping(s, mind)) return;
+          if ((e.cause === 'pas' || e.cause === 'porte' || e.cause === 'telephone') && (isShopping(s, mind) || (folkOfVenue(mind) !== null && isBusy(s)))) return;
           const heard = loudness(s, mind, u, e.pos, e.radius, ring ? TALK.ringAsleep : undefined);
           if (heard > 0) raise(s, mind, NPC.hearing.suspicion * heard * (cry ? CRY_MULT : ring ? TALK.ringMult : 1), 'bruit', e.pos, NPC.suspicion.alerteAt - 1);
         });
@@ -115,6 +118,12 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
       default:
     }
   }
+}
+
+/** Dans un lieu ouvert, on entend marcher et téléphoner toute la journée. */
+function isBusy(s: Scene): boolean {
+  const here = openVenue(s.ctx.state, s.ctx.map);
+  return here !== null && isServing(s.ctx.state, here.venue);
 }
 
 /** Un corps sous ses yeux : plus de doute possible. */
@@ -168,7 +177,7 @@ function gone(s: Scene, mind: Mind, dead: boolean): void {
     if (mind.call) {
       if (s.now >= mind.call.endsAt) endCall(s, mind, pos);
       else return;
-    } else if (mind.mode === 'alerte' && memo.suite !== true && memo.appele !== true && memo.tait !== true) {
+    } else if (mind.mode === 'alerte' && memo.suite !== true && memo.appele !== true && memo.tait !== true && mayCall(s, mind)) {
       memo.suite = true;
       const w = NPC.reactions[mind.temper];
       if (ctx.rng.chance(w.appeler / Math.max(1, w.appeler + w.fuir))) {
@@ -280,6 +289,8 @@ function live(s: Scene, mind: Mind, u: Unit): void {
   if (mind.asleep) { hold(s, u); return; }
   const coming = memo.seuilA !== undefined;
   delete memo.seuilA;
+  // Client, employé, vigile : `venue/` les conduit.
+  if (folkOfVenue(mind) !== null) return;
   // Un passant, ou un habitant dont la maison s'est refermée avant qu'il entre.
   if (mind.residentId === null || (coming && !s.def)) {
     if (u.ai) u.ai.role = 'civil';

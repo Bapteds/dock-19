@@ -804,6 +804,8 @@ export interface EstateState {
   /** Les nouveaux vendeurs. Une entrée à la première visite. */
   dealers?: Partial<Record<SellerId, DealerState>>;
   testDrive?: TestDrive;
+  /** Voitures achetées, par `Vehicle.id` : prix payé, et part en argent propre, dans la même monnaie. La revente ne dépasse pas `paid` et rend la même proportion. Effacé quand la voiture part. */
+  papers?: Record<EntityId, { paid: number; clean: number }>;
 }
 
 /** Lieux de service : on y entre par la touche E. Position dans `map.services`. */

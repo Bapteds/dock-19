@@ -61,18 +61,20 @@ export function residentsOf(homeId: string): Resident[] {
     const home = homeById(getMap(), homeId);
     if (!home) return [];
     const tower = towerById(getMap(), home.towerId);
+    // Chambre d'hôtel ou boutique d'un lieu : personne n'y habite. Ses employés viennent de `venue/`.
+    if (tower?.venue) return [];
     cached.set(homeId, (list = build(home, tower ? familiesOf(tower).get(homeId) : undefined)));
   }
   return list;
 }
 
 const families = new Map<string, ReadonlyMap<string, string>>();
-/** Nom de chaque logement d'un immeuble, fermés compris, étage par étage : jamais deux fois le même tant que la liste suffit. Pure. */
+/** Nom de chaque logement d'un immeuble, fermés compris, étage par étage : jamais deux fois le même tant que la liste suffit. Vide pour un lieu. Pure. */
 export function familiesOf(tower: TowerDef): ReadonlyMap<string, string> {
   let list = families.get(tower.id);
   if (!list) {
     const out = new Map<string, string>(), used = new Set<string>();
-    for (let floor = 1; floor <= tower.floors; floor++) {
+    if (!tower.venue) for (let floor = 1; floor <= tower.floors; floor++) {
       const doors = tower.grand && floor === tower.floors ? 2 : tower.flats;
       for (const door of 'abcd'.slice(0, doors)) {
         const id = `${tower.id}/${floor}/${door}`, free = DATA.names.last.filter((n) => !used.has(n));
@@ -88,6 +90,7 @@ export function familiesOf(tower: TowerDef): ReadonlyMap<string, string> {
 const shut = new Map<string, Resident[]>();
 /** Gens d'un logement qui reste fermé : on les croise et ils entendent, mais ils ne sont pas du recensement et rien n'est gardé d'eux. Pure. */
 export function shutFolk(tower: TowerDef, homeId: string): Resident[] {
+  if (tower.venue) return [];
   let list = shut.get(homeId);
   if (!list) shut.set(homeId, (list = build({ id: homeId, level: tower.level, kind: 'logement' }, familiesOf(tower).get(homeId))));
   return list;

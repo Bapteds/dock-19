@@ -179,6 +179,7 @@ def voute(b, L, r, f, z, pas=2.2, n=8, allume=.7, arcs=3, armature='blanc_sale')
         for k in range(0, m + 1, arcs):   # arcs porteurs
             x = min(max(-L / 2 + L * k / m, -L / 2 + .12), L / 2 - .12)
             b.face([(x + .12, ay + ny * .1, az + nz * .1), (x + .12, by + ny * .1, bz + nz * .1), (x - .12, by + ny * .1, bz + nz * .1), (x - .12, ay + ny * .1, az + nz * .1)], armature)
+            b.face([(x + .05, ay + ny * .13, az + nz * .13), (x + .05, by + ny * .13, bz + nz * .13), (x - .05, by + ny * .13, bz + nz * .13), (x - .05, ay + ny * .13, az + nz * .13)], 'fenetre_chaude', 'veille')   # guirlande de l'arc
 
 
 @piece
@@ -186,7 +187,7 @@ def eventail(b, x, r, f, z, y=0.0, n=8, bord=.32, cadre='blanc_sale', neon=None,
     """Pignon vitré en demi-lune, face à -y : cadre, vitres, meneaux, et un tube au néon le long de l'arc."""
     arc = lambda q, k=1.0: [(x + (r - q) * math.cos(math.pi * i / 12), z + (f - q) * math.sin(math.pi * i / 12)) for i in range(13)]
     b.forme(arc(0), y, cadre)
-    b.forme(arc(bord), y - .03, 'fenetre_chaude' if on else 'verre_bleu', on)
+    b.forme(arc(bord), y - .03, 'fenetre_chaude' if on else 'verre_bleu', on and 'veille')
     if b.simple:
         return
     if pal:   # palmiers du patio, en ombre
@@ -298,6 +299,14 @@ def lueur(b, plan, nom, *rects):
 
 # --- Auto des Lilas ----------------------------------------------------------------------------------------------
 @piece
+def halo(b, mot, h, loc, neon='neon_rose', e=None, color='blanc', saillie=.1):
+    '''Lettres pleines cernées d'un néon : lisibles de jour comme de nuit, et de n'importe quel côté de la rue.'''
+    e = e or h * .15
+    b.texte(mot, h, loc, neon, True, e=e * 2.1, saillie=.012)
+    b.texte(mot, h, (loc[0], loc[1] - .015, loc[2]), color, e=e, saillie=saillie)
+
+
+@piece
 def fronton_auto(b, x0, x1, y0, y1, zb, zh, zar, yar):
     """Toit en aile des années 60 : bas derrière, haut devant, sur des poteaux penchés ; l'enseigne tient dans son bord."""
     b.face([(x0, y0, zh), (x1, y0, zh), (x1, yar, zar), (x0, yar, zar)], 'zinc')
@@ -323,7 +332,7 @@ def fronton_auto(b, x0, x1, y0, y1, zb, zh, zar, yar):
         return
     for z in (zb + .03, zh - .1):
         b.quad(x0 + .1, z, x1 - .1, z + .07, y0 - .03, 'neon_or', True)
-    b.texte('AUTO DES LILAS', .74, ((x0 + x1) / 2, y0 - .02, zb + .24), 'neon_rose', True, e=.13, saillie=.1)
+    b.halo('AUTO DES LILAS', .74, ((x0 + x1) / 2, y0 - .02, zb + .24), 'neon_rose', .12)
     for x in (x0 + 1.2, (x0 + x1) / 2 - 2.4, (x0 + x1) / 2 + 2.4, x1 - 1.2):   # poteaux en V
         for s in (-.45, .45):
             b.tube((x, y0 + .55, .05), (x + s, y0 + .55, zb + .02), .07, 'orange', 5)
@@ -383,7 +392,7 @@ def entree_galerie(b):
     y = ENTREE[1]
     with b.at((0, y, 0)):
         if b.simple:
-            b.quad(-4.3, .1, 4.3, 4.0, -.04, 'fenetre_chaude', True)
+            b.quad(-4.3, .1, 4.3, 4.0, -.04, 'fenetre_chaude', 'veille')
             b.quad(-5.6, 4.2, 5.6, 5.8, -.06, 'petrole')
             b.quad(-4.6, 4.65, 4.6, 5.35, -.09, 'neon_or', True)
             b.eventail(0, 5.6, 3.1, 5.8, 0)
@@ -398,7 +407,7 @@ def entree_galerie(b):
         for i in range(4):
             b.plat(-4.3, .1 + i * .75, 4.3, .4 + i * .75, .095, 'creme')
         with b.at((0, 3.0, 0)):
-            b.quad(-4.3, .05, 4.3, 4.2, 0, 'fenetre_chaude', True)
+            b.quad(-4.3, .05, 4.3, 4.2, 0, 'fenetre_chaude', 'veille')
             silhouettes(b, -4.0, -1.9, .1, 3.4, 'plantes', -.03)
             silhouettes(b, 1.9, 4.0, .1, 3.4, 'plantes', -.03)
             for i in range(5):   # portes battantes
@@ -412,7 +421,7 @@ def entree_galerie(b):
         b.box((11.9, .75, 1.7), (0, .1, 4.15), 'petrole', sans='d')
         for z in (4.2, 5.68):
             b.quad(-5.85, z, 5.85, z + .1, -.31, 'neon_or', True)
-        b.texte('LA GALERIE', 1.05, (0, -.3, 4.47), 'neon_or', True, e=.19, saillie=.14)
+        b.halo('LA GALERIE', 1.0, (0, -.3, 4.5), 'neon_or', .17)
         b.eventail(0, 5.6, 3.1, 5.85, 0, n=8, neon='neon_rose')
 
 
@@ -440,21 +449,21 @@ q.batiment(
     volumes=[
         dict(plan=OUEST, rez=5.0, etages=1, mur='creme', socle='petrole', hsocle=.35, attique=1.0, descentes=False, facades=dict(autres='.'), style=VERRE_G, toit=('terrasse', dict(creux=.7, sol='bois', couv='blanc_sale')),
              dessus=[('tables', [(-22.6, -12.2), (-19.2, -11.4), (-15.6, -12.3), (-12.2, -11.5)]), ('tables', [(-20.8, -8.4), (-13.8, -8.6)], ('petrole', 'blanc_sale')), ('massif', -24.9, -6.6, -16.0, -4.9, 0, 6), ('massif', -9.4, -13.6, -8.0, -5.2, 0, 5),
-                     ('ampoules', (-24.8, -13.6, 2.6), (-9.6, -13.6, 2.6), .7, 9), ('ampoules', (-24.8, -10, 2.6), (-9.6, -10, 2.6), .7, 9), ('tube', (-24.8, -13.6, 0), (-24.8, -13.6, 2.6), .05, 'bois'), ('tube', (-24.8, -10, 0), (-24.8, -10, 2.6), .05, 'bois'),
+                     ('ampoules', (-24.8, -13.6, 2.6), (-9.6, -13.6, 2.6), .7, 7), ('ampoules', (-24.8, -10, 2.6), (-9.6, -10, 2.6), .7, 7), ('tube', (-24.8, -13.6, 0), (-24.8, -13.6, 2.6), .05, 'bois'), ('tube', (-24.8, -10, 0), (-24.8, -10, 2.6), .05, 'bois'),
                      ('tube', (-9.6, -13.6, 0), (-9.6, -13.6, 2.6), .05, 'bois'), ('tube', (-9.6, -10, 0), (-9.6, -10, 2.6), .05, 'bois')]),
         dict(plan=EST, rez=5.0, etages=1, mur='creme', socle='petrole', hsocle=.35, attique=1.0, descentes=False, facades=dict(autres='.'), style=VERRE_G, toit=('terrasse', dict(creux=.7, sol='dalles', couv='blanc_sale')),
-             dessus=[('massif', 6.6, -13.6, 14.4, -9.8, 0, 9), ('massif', 16.6, -13.6, 24.8, -9.8, 0, 9), ('massif', 11.0, -8.2, 24.8, -5.0, 0, 11), ('lanterneau', (15.5, -11.7, 0), 1.4, 2.4, .5, 'fenetre_chaude')]),
+             dessus=[('massif', 6.6, -13.6, 14.4, -9.8, 0, 6), ('massif', 16.6, -13.6, 24.8, -9.8, 0, 6), ('massif', 11.0, -8.2, 24.8, -5.0, 0, 7), ('lanterneau', (15.5, -11.7, 0), 1.4, 2.4, .5, 'fenetre_chaude')]),
         dict(plan=NORD, rez=5.0, etages=1, mur='blanc_sale', socle='gris_fonce', attique=.9, facades=dict(arriere='C1.4 C1.4 . S . E . R1.4 . S . f f', droite='. f S .', gauche='. E f .'), style=dict(tour='zinc'), descentes=False,
              toit=('terrasse', dict(creux=.6, sol='zinc', couv='blanc_sale')), loin=dict(facades=dict(autres='.')),
              dessus=[('champ_solaire', -23.6, 6.0, 0, 5, 3), ('technique', -9.0, 11.6, 0, 5.4, 3.2, 1.3), ('clim', (-3.6, 12.6, 0), 0, 1.8, 1.4, 1.0), ('clim', (-1.2, 12.6, 0), 0, 1.8, 1.4, 1.0), ('gaine', [(-6.2, 11.0, .3), (2.8, 11.0, .3), (2.8, 6.4, .3)], .45),
-                     ('lanterneau', (-3.6, 7.2, 0), 2.6, 1.6, .45, 'fenetre_chaude'), ('lanterneau', (6.4, 7.2, 0), 2.6, 1.6, .45, None), ('lanterneau', (11.0, 7.2, 0), 2.6, 1.6, .45, 'fenetre_chaude'), ('massif', 14.6, 5.0, 24.6, 9.4, 0, 9), ('edicule', (19.6, 12.6, 0), 3.0, 2.2, 1.9, 'creme'),
+                     ('lanterneau', (-3.6, 7.2, 0), 2.6, 1.6, .45, 'fenetre_chaude'), ('lanterneau', (6.4, 7.2, 0), 2.6, 1.6, .45, None), ('lanterneau', (11.0, 7.2, 0), 2.6, 1.6, .45, 'fenetre_chaude'), ('massif', 14.6, 5.0, 24.6, 9.4, 0, 6), ('edicule', (19.6, 12.6, 0), 3.0, 2.2, 1.9, 'creme'),
                      ('flaque', 8.2, 12.2, 1.1, 0), ('flaque', -14.5, 13.2, .8, 0)]),
         dict(plan=ALLEE, rez=5.2, etages=1, mur='blanc_sale', socle=None, attique=.2, descentes=False, facades=dict(autres='.'), toit=('rien',)),
         dict(plan=(-5.6, -11.9, 5.6, -4.4), rez=5.6, etages=1, mur='blanc_sale', socle=None, attique=.2, descentes=False, facades=dict(autres='.'), toit=('rien',)),
     ],
     pieces=[
-        ('tourne', (0, -.4, 0), 0, ('voute', 50.8, 4.0, 3.2, 5.4, 2.3, 8, .72)),
-        ('tourne', (0, -8.1, 0), 90, ('voute', 13.9, 5.6, 3.1, 5.8, 2.3, 8, .72)),
+        ('tourne', (0, -.4, 0), 0, ('voute', 50.8, 4.0, 3.2, 5.4, 2.75, 8, .72)),
+        ('tourne', (0, -8.1, 0), 90, ('voute', 13.9, 5.6, 3.1, 5.8, 2.75, 8, .72)),
         ('face', [(-5.6, -15.05, 5.8), (-5.6, -11.9, 5.8), (-5.6, -11.9, 4.2), (-5.6, -15.05, 4.2)], 'petrole'), ('face', [(5.6, -15.05, 4.2), (5.6, -11.9, 4.2), (5.6, -11.9, 5.8), (5.6, -15.05, 5.8)], 'petrole'),
         ('entree_galerie',), ('bout_allee', 'droite'), ('bout_allee', 'gauche'),
         ('au_mur', OUEST, 'avant', ('boutique', .5, 6.0, 'petrole', 'couverts', 'plantes', 'neon_orange', ('orange', 'blanc_sale')), ('boutique', 7.0, 6.0, 'rose', 'cintre', 'mode', 'neon_rose'), ('boutique', 13.5, 5.9, 'jaune', 'eclair', 'rayons', 'neon_cyan')),
@@ -484,7 +493,7 @@ def p_expo(b, x0, x1, z, h, s):
         b.plat(x0 + w * i / 6 - .03, 0, x0 + w * i / 6 + .03, D, bas + .015, 'gris_clair')
     b.quad(x0, bas, x1, z + h, D - .02, 'ardoise')
     for i in range(6):   # fond de panneaux lumineux
-        b.quad(x0 + w * i / 6 + .12, bas + .5, x0 + w * (i + 1) / 6 - .12, z + h - .3, D - .06, 'fenetre_chaude' if i % 2 else 'fenetre_froide', True)
+        b.quad(x0 + w * i / 6 + .12, bas + .5, x0 + w * (i + 1) / 6 - .12, z + h - .3, D - .06, 'fenetre_chaude' if i % 2 else 'fenetre_froide', 'veille')
     n = 7
     for i in range(n + 1):   # vitrage : montants fins
         a = x0 + w * i / n
@@ -514,13 +523,16 @@ def lame(b, z0, z1, plan, r, color='blanc', mot=None, neon='neon_rose', fil='neo
     b.face([(*p, z0) for p in P[::-1]], 'blanc_sale')
     if mot:
         b.quad(-4.9, z0 + .22, 4.9, z1 - .06, plan[1] - .03, 'gris_nuit')
-        b.texte(mot, .76, (0, plan[1] - .04, z0 + .3), neon, True, e=.15, saillie=.09)
+        b.halo(mot, .7, (0, plan[1] - .035, z0 + .34), neon, .13, saillie=.07)
+        with b.at((0, plan[3], 0), 180):   # et côté mer
+            b.quad(-4.9, z0 + .22, 4.9, z1 - .06, -.02, 'gris_nuit')
+            b.halo(mot, .7, (0, -.025, z0 + .34), neon, .13, saillie=.05)
 
 
 q.batiment(
     'salon_auto', taille=(24, 7, 18), graine=5, sol='creme', note='Le Salon, voitures de luxe : trois voitures en vraie profondeur derrière la vitrine, dalle blanche arrondie, enseigne rose.',
     volumes=[dict(plan=SALON, rez=4.75, etages=1, mur='blanc_sale', socle='ardoise', hsocle=.13, attique=.1, coins={'avd': (2.6, 3), 'avg': (2.6, 3)}, descentes=False,
-                  facades=dict(avant='X', avd='.', avg='.', droite='. K2 K2 . .', gauche='. . . K2', arriere='S . R1.6 . E'), style=dict(bord=0, tour='blanc_sale', tableau='ardoise', tablette='metal_fonce', vitrine='fenetre_chaude', rayon='voiture', linteau=.9),
+                  facades=dict(avant='X', avd='.', avg='.', droite='. K2 K2 . .', gauche='. . . K2', arriere='S . R1.4 . K2 K2'), style=dict(bord=0, tour='blanc_sale', tableau='ardoise', tablette='metal_fonce', vitrine='fenetre_chaude', rayon='voiture', linteau=.9),
                   toit=('rien',), loin=dict(coins=None, facades=dict(autres='.')))],
     pieces=[
         ('lame', 4.85, 6.05, (-11.95, -8.85, 11.95, 8.9), 3.4, 'blanc', 'LE SALON'),
@@ -571,10 +583,10 @@ q.batiment(
                   facades=dict(avant='K2.4 K2.4 v1.5 K2.4', droite='.', gauche='. N2 . N2 .', arriere='S . N . N . E'), style=dict(tour='blanc_sale', rayon='sport', linteau=1.2, tablette='gris_nuit', cadre='gris_nuit'),
                   toit=('sheds', dict(f=2.1, n=4, couleurs=('zinc', 'metal'), mur='brique', allume=.75)), loin=dict(facades=dict(autres='.'), toit=('sheds', dict(f=2.1, n=4, couleurs=('zinc', 'metal'), mur='brique', allume=1))))],
     pieces=[
-        ('au_mur', SPORT, 'avant', ('box', (19.2, .3, 1.05), (9.5, -.15, 3.5), 'gris_nuit', {'sans': 'd'}), ('quad', .1, 3.52, 18.9, 3.6, -.33, 'neon_vert', True), ('texte', 'LE RING', .78, (6.2, -.31, 3.66), 'blanc', False), ('box', (3.2, .66, .16), (11.75, -.36, 3.3), 'jaune', {'sans': ''})),
+        ('au_mur', SPORT, 'avant', ('box', (19.2, .3, 1.05), (9.5, -.15, 3.5), 'gris_nuit', {'sans': 'd'}), ('quad', .1, 3.52, 18.9, 3.6, -.33, 'neon_vert', True), ('halo', 'LE RING', .68, (6.2, -.31, 3.74), 'neon_vert', .12), ('box', (3.2, .66, .16), (11.75, -.36, 3.3), 'jaune', {'sans': ''})),
         ('tourne', (4.4, -6.75, 0), 0, ('haltere', 1.2, 4.05, .62)),
         ('au_mur', SPORT, 'droite', ('gants', 12.9, .9, 4.3)), ('au_mur', SPORT, 'gauche', ('clim_mur', 6.0, 3.2), ('coffret', .8, 1.1)),
-        ('au_mur', SPORT, 'arriere', ('clim_mur', 5.0, 3.3), ('tag', 9.2, .7, 2.4, 1.2, ('jaune', 'petrole', 'orange'))),
+        ('au_mur', SPORT, 'arriere', ('quad', 7.0, 3.45, 12.4, 4.35, -.03, 'gris_nuit'), ('halo', 'LE RING', .6, (9.7, -.035, 3.6), 'neon_vert', .11), ('clim_mur', 5.0, 3.3), ('tag', 9.2, .7, 2.4, 1.2, ('jaune', 'petrole', 'orange'))),
         ('bac', -7.6, -6.75, 2.6, .4, .05), ('bac', 7.0, -6.75, 2.6, .4, .05), ('poubelle', (9.7, 5.6, .05), 90),
     ],
     loin=[('lueur', SPORT, 'avant', (.5, .3, 9.6, 3.3, 'fenetre_chaude', True), (13.0, .3, 18.4, 3.3, 'fenetre_chaude', True), (0, 3.5, 19, 4.5, 'gris_nuit'), (3.6, 3.75, 8.8, 4.3, 'blanc'), (13.5, 3.7, 16.5, 4.35, 'neon_vert', True)),
@@ -602,7 +614,7 @@ def p_chambre(b, x0, x1, z, h, s):
 def croix_lumiere(b, x, z, r=1.9, neon='neon_cyan'):
     '''Croix lumineuse : caisson blanc, croix pleine, halo. Bleue : aucun emblème réel.'''
     k = r * .36
-    b.box((2 * r + .7, .3, 2 * r + .7), (x, -.15, z - r - .35), 'gris_nuit', sans='d')
+    b.box((2 * r + .7, .3, 2 * r + .7), (x, -.15, z - r - .35), 'blanc', sans='d')
     b.quad(x - k, z - r, x + k, z + r, -.34, neon, True)
     for s in (-1, 1):
         a, c = sorted((x + s * k, x + s * r))
@@ -646,13 +658,13 @@ q.batiment(
              dessus=[('heliport', 12.6, 3.5, .5, 4.2), ('cyl', 4.3, .5, (12.6, 3.5, 0), 'beton_clair', 12, {'bouts': ''}), ('technique', -13.6, 5.2, 0, 5, 3, 1.5), ('clim', (-8.6, 5.6, 0), 0, 1.8, 1.4, 1.0), ('clim', (-6.2, 5.6, 0), 0, 1.8, 1.4, 1.0), ('champ_solaire', -16.4, .4, 0, 5, 1), ('flaque', 4.6, 6.0, .9, 0)]),
         dict(plan=TOUR, rez=4.2, etages=5, etage=2.45, z=0, mur='petrole', socle=None, attique=.2, bandeaux=None, descentes=False, facades=dict(avant=['.', '.'], autres=['.', 'L']), style=dict(CLAIR, tour='blanc'), toit=('terrasse', dict(creux=.15, sol='zinc', couv='blanc')), loin=dict(facades=dict(autres='.'))),
         dict(plan=ACCUEIL, rez=3.9, etages=1, mur='blanc_sale', socle=None, attique=.6, descentes=False, facades=dict(avant='h h D1.7 h h', gauche='h h', droite='. .', arriere='.'), style=dict(CLAIR, bord=.25, tablette='petrole'), toit=('terrasse', dict(creux=.4, sol='dalles', couv='blanc')),
-             dessus=[('massif', -11.9, -6.8, -4.6, -2.4, 0, 9, 'blanc_sale'), ('massif', -3.6, -6.8, 2.4, -4.4, 0, 5, 'blanc_sale')], loin=dict(facades=dict(autres='.'))),
+             dessus=[('massif', -11.9, -6.8, -4.6, -2.4, 0, 6, 'blanc_sale'), ('massif', -3.6, -6.8, 2.4, -4.4, 0, 5, 'blanc_sale')], loin=dict(facades=dict(autres='.'))),
     ],
     pieces=[
         ('au_mur', TOUR, 'avant', ('croix_lumiere', 3.2, 12.9, 1.95)), ('quad', -2.7, 4.7, 2.7, 9.9, -3.43, 'fenetre_froide', True), ('croix', -2.7, 4.7, 5.4, 5.2, -3.47, 'blanc', 4, 3, .1),
-        ('au_mur', ACCUEIL, 'avant', ('box', (7.6, .16, .95), (7.9, -.08, 3.72), 'petrole', {'sans': 'd'}), ('texte', 'HOPITAL', .66, (7.9, -.17, 3.87), 'neon_menthe', True)),
+        ('au_mur', ACCUEIL, 'avant', ('box', (7.6, .16, .95), (7.9, -.08, 3.72), 'petrole', {'sans': 'd'}), ('halo', 'HOPITAL', .6, (7.9, -.17, 3.9), 'neon_cyan', .1, 'blanc', .07)),
         ('urgences', 6.0, 17.6, -8.75, -1.6), ('mat', -17.4, 7.4, 13.1, 3.2),
-        ('candelabre', -14.4, -8.4, 3.4, .05), ('massif', -18.6, -8.6, -13.2, -2.4, .05, 7, 'blanc_sale'), ('bac', 4.6, -8.2, 1.6, .7, .05),
+        ('candelabre', -14.4, -8.4, 3.4, .05), ('massif', -18.6, -8.6, -13.2, -2.4, .05, 5, 'blanc_sale'), ('bac', 4.6, -8.2, 1.6, .7, .05),
     ],
     loin=[('au_mur', TOUR, 'avant', ('croix_lumiere', 3.2, 12.9, 1.95)), ('urgences', 6.0, 17.6, -8.75, -1.6), ('lueur', ACCUEIL, 'avant', (.4, .2, 15.4, 3.4, 'fenetre_chaude', True)), ('lueur', TOUR, 'avant', (.5, 4.7, 5.9, 9.9, 'fenetre_froide', True)),
           *[('lueur', SOINS, 'avant', (.6, z, 14.8, z + 1.6, 'verre_bleu'), (22, z, 36.2, z + 1.6, 'verre_bleu')) for z in (5.1, 8.05, 11.0)], ('plat', -11.9, -6.8, 2.4, -2.4, 4.52, 'gazon'), ('plat', 9.4, .5, 15.8, 6.5, 13.8, 'gris_fonce')])
@@ -674,7 +686,7 @@ def bureau_casse(b):
     if b.simple:
         b.quad(-1.3, 2.86, 1.0, 3.26, y0 - .6, 'neon_orange', True)
         return
-    b.texte('CASSE', .52, (-.15, y0 - .57, 2.8), 'neon_orange', True, e=.1, saillie=.05)
+    b.halo('CASSE', .5, (-.15, y0 - .565, 2.81), 'neon_orange', .085, saillie=.04)
     b.tube((1.3, 1.1, 2.4), (1.3, 1.1, 3.35), .1, 'metal_fonce', 5)
     b.cyl(.18, .12, (1.3, 1.1, 3.35), 'rouille', 6)
     for i in range(3):

@@ -16,8 +16,10 @@ export interface Crossing {
 export interface Edge { a: number; b: number; pts: Vec2[]; length: number; crossing: Crossing | null }
 /** Point du réseau où un passant peut apparaître : sur l'arête `edge`, entre ses points `at` et `at + 1`. */
 export interface Sample { pos: Vec2; edge: number; at: number }
-/** Vers une destination : arête à prendre depuis chaque nœud (-1 : aucune), et distance restante. */
-export interface Route { edge: Int32Array; left: Float64Array }
+/** Vers une destination : arête à prendre depuis chaque nœud (-1 : aucune), et distance restante. `todo` : ce qui reste à étendre, null si tout est su. */
+export interface Route { edge: Int32Array; left: Float64Array; todo: Heap | null }
+/** Les arêtes de `out` à la file, pour les parcourir vite : celles du nœud `n` vont de `first[n]` à `first[n + 1]`. `extra` : prix d'une traversée. */
+interface Arcs { first: Int32Array; to: Int32Array; by: Int32Array; length: Float64Array; extra: Float64Array }
 export interface Net {
   map: MapDef;
   /** 1 = case où un passant a le droit d'être. */
@@ -26,6 +28,7 @@ export interface Net {
   /** Arêtes de chaque nœud. */
   out: number[][];
   edges: Edge[];
+  arcs: Arcs;
   /** Nœud d'accès de chaque `map.walkSpots`, -1 si on ne peut pas y aller. */
   spotNode: Int32Array;
   /** L'inverse : lieu de ce nœud, ou -1. */
@@ -33,12 +36,16 @@ export interface Net {
   samples: Sample[];
   /** Rangs de `samples`, `nodes` et `map.walkSpots`, par carré de `BLOCK` mètres. */
   blocks: Record<'samples' | 'nodes' | 'spots', Map<number, number[]>>;
+  /** Trajets complets, puis ceux qui ne sont sûrs que près de leur but. Rien ici ne se sauvegarde : tout se recalcule à l'identique. */
   routes: Map<number, Route>;
+  partial: Map<number, Route>;
 }
 
 /** Trajets gardés en mémoire, et ceux qu'on prépare d'avance. */
 const MAX_ROUTES = 420;
 export const WARM_ROUTES = 300;
+/** Trajets partiels gardés : ceux des passants présents, à peu près. */
+const MAX_PARTIAL = 120;
 /** Nœuds d'un réseau qui mérite des passants. */
 const LARGE = 14;
 /** Réglages du tracé, en mètres. */
@@ -83,32 +90,63 @@ export function isClear(net: Net, a: Vec2, b: Vec2): boolean {
   return true;
 }
 
-/** Chemin le plus court de tous les nœuds vers `target`. */
+/** Trajet vide vers `target`, prêt à s'étendre. */
+function open(net: Net, target: number): Route {
+  const n = net.nodes.length, route: Route = { edge: new Int32Array(n).fill(-1), left: new Float64Array(n).fill(Infinity), todo: new Heap() };
+  route.left[target] = 0;
+  route.todo!.push(target, 0);
+  return route;
+}
+/**
+ * Étend un trajet depuis sa destination, jusqu'à être sûr du nœud `from` ou avoir dépassé `most` mètres. Repris plus tard, il suit
+ * exactement le même ordre : la réponse ne dépend ni de ce qui a déjà été demandé, ni de ce qui reste en mémoire.
+ */
+function extend(net: Net, { edge, left, todo }: Route, from: number, most: number): void {
+  if (!todo) return;
+  const { first, to, by, length, extra } = net.arcs;
+  while (todo.size) {
+    const cost = todo.topCost;
+    if (cost > most || (from >= 0 && left[from] <= cost)) return;
+    const node = todo.pop();
+    if (cost > left[node]) continue;
+    for (let k = first[node]; k < first[node + 1]; k++) {
+      const other = to[k], next = cost + length[k] + extra[k];
+      if (next >= left[other]) continue;
+      left[other] = next;
+      edge[other] = by[k];
+      todo.push(other, next);
+    }
+  }
+}
+/** Range un trajet. Le plus ancien laisse sa place : dans une grande ville, on ne les garde pas tous. */
+function keep(list: Map<number, Route>, most: number, target: number, route: Route): void {
+  if (list.size >= most) list.delete(list.keys().next().value!);
+  list.set(target, route);
+}
+
+/** Chemin le plus court de tous les nœuds vers `target`. Parcourt toute la ville : pour un seul passant, prendre `routeFrom`. */
 export function routeTo(net: Net, target: number): Route {
   const known = net.routes.get(target);
   if (known) return known;
-  const n = net.nodes.length;
-  const edge = new Int32Array(n).fill(-1), left = new Float64Array(n).fill(Infinity);
-  const heap = new Heap();
-  left[target] = 0;
-  heap.push(target, 0);
-  while (heap.size) {
-    const cost = heap.topCost, node = heap.pop();
-    if (cost > left[node]) continue;
-    for (const id of net.out[node]) {
-      const e = net.edges[id];
-      const other = e.a === node ? e.b : e.a;
-      const next = cost + e.length + (e.crossing ? CROSSING_COST : 0);
-      if (next >= left[other]) continue;
-      left[other] = next;
-      edge[other] = id;
-      heap.push(other, next);
-    }
-  }
-  const route = { edge, left };
-  // Le plus ancien laisse sa place : dans une grande ville, on ne garde pas tous les trajets.
-  if (net.routes.size >= MAX_ROUTES) net.routes.delete(net.routes.keys().next().value!);
-  net.routes.set(target, route);
+  const route = net.partial.get(target) ?? open(net, target);
+  net.partial.delete(target);
+  extend(net, route, -1, Infinity);
+  route.todo = null;
+  keep(net.routes, MAX_ROUTES, target, route);
+  return route;
+}
+/**
+ * Le même trajet, sûr seulement au nœud `from` : on ne parcourt que ce qu'il y a entre les deux. Au-delà de `most` mètres on cesse de
+ * chercher, et `left[from]` dépasse alors `most`.
+ */
+export function routeFrom(net: Net, target: number, from: number, most = Infinity): Route {
+  const known = net.routes.get(target);
+  if (known) return known;
+  let route = net.partial.get(target);
+  // Redemandé : il redevient le plus récent.
+  if (route) { net.partial.delete(target); net.partial.set(target, route); }
+  else keep(net.partial, MAX_PARTIAL, target, (route = open(net, target)));
+  extend(net, route, from, most);
   return route;
 }
 
@@ -206,7 +244,7 @@ function build(map: MapDef): Net {
 
   const net: Net = {
     map, ok, nodes: [], out: [], edges: [], spotNode: new Int32Array(map.walkSpots.length).fill(-1),
-    nodeSpot: new Int32Array(0), samples: [], routes: new Map(), blocks: { samples: new Map(), nodes: new Map(), spots: new Map() },
+    nodeSpot: new Int32Array(0), samples: [], routes: new Map(), partial: new Map(), arcs: arcsOf([], []), blocks: { samples: new Map(), nodes: new Map(), spots: new Map() },
   };
   const byKey = new Map<string, number>();
   const node = (p: Vec2): number => {
@@ -378,6 +416,7 @@ function build(map: MapDef): Net {
   }
 
   keepLarge(net);
+  net.arcs = arcsOf(net.out, net.edges);
   net.nodeSpot = new Int32Array(net.nodes.length).fill(-1);
   net.spotNode.forEach((id, i) => { if (id >= 0) net.nodeSpot[id] = i; });
   net.edges.forEach((e, edge) => {
@@ -395,6 +434,16 @@ function build(map: MapDef): Net {
   block(net, 'nodes', net.nodes);
   block(net, 'spots', map.walkSpots.map((s) => s.pos));
   return net;
+}
+
+function arcsOf(out: readonly number[][], edges: readonly Edge[]): Arcs {
+  const first = new Int32Array(out.length + 1), all = out.flat();
+  out.forEach((ids, n) => { first[n + 1] = first[n] + ids.length; });
+  const from = out.flatMap((ids, n) => ids.map(() => n));
+  return {
+    first, by: Int32Array.from(all), to: Int32Array.from(all, (id, k) => (edges[id].a === from[k] ? edges[id].b : edges[id].a)),
+    length: Float64Array.from(all, (id) => edges[id].length), extra: Float64Array.from(all, (id) => (edges[id].crossing ? CROSSING_COST : 0)),
+  };
 }
 
 const gapOf = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);

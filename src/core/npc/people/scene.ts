@@ -42,6 +42,8 @@ export function bodies(state: GameState): Map<string, Walker | Unit> {
     const id = personOfUnit(state, u.id);
     if (id) out.set(id, u);
   }
+  // Dans l'ascenseur ou l'escalier d'un immeuble.
+  for (const t of state.homes.trips ?? []) if (typeof t.unit.memo.habitant === 'string') out.set(t.unit.memo.habitant, t.unit);
   return out;
 }
 export const isWalker = (b: Walker | Unit): b is Walker => 'look' in b;

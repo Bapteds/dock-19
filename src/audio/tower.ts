@@ -79,7 +79,7 @@ export class TowerSounds {
   }
   /** null hors d'un immeuble. */
   get setting(): Setting | null {
-    return !this.open ? null : this.space.flatAtEar ? 'appartement' : this.open.sheet.floor === 0 ? 'hall' : 'palier';
+    return !this.open ? null : this.space.venue ? 'lieu' : this.space.flatAtEar ? 'appartement' : this.open.sheet.floor === 0 ? 'hall' : 'palier';
   }
 
   /** `gameDt` nul en pause. `live` null : pause, planque ou bilan. */
@@ -87,7 +87,7 @@ export class TowerSounds {
     const map = frame?.map ?? null;
     this.updateLock(live, map);
     const { open } = this, hush = this.picking ? HUSH : 1;
-    this.bed.set(!live || !open || this.space.flatAtEar ? 0 : (open.sheet.floor ? 0.2 : 0.32) * hush, 0, open?.sheet.floor ? 1500 : 3200);
+    this.bed.set(!live || !open || this.space.flatAtEar || this.space.venue ? 0 : (open.sheet.floor ? 0.2 : 0.32) * hush, 0, open?.sheet.floor ? 1500 : 3200);
     this.updateTrips(gameDt, live, hush);
     this.updateWalls(gameDt, live, map, hush);
   }
@@ -182,7 +182,7 @@ export class TowerSounds {
     this.trips.delete(TowerSounds.ME);
     switch (e.by) {
       case 'porte': case 'cour':
-        this.engine.play('porte_immeuble', { at: { gain: 0.9, pan: 0, cutoff: 20000, wet: 1 }, pitch: e.by === 'cour' ? 0.9 : 1 });
+        this.engine.play(tower?.venue && tower.id !== 'corniche_club_lagon' ? 'porte_vitree' : 'porte_immeuble', { at: { gain: 0.9, pan: 0, cutoff: 20000, wet: 1 }, pitch: e.by === 'cour' ? 0.9 : 1 });
         return;
       case 'ascenseur': {
         const ride = OWN_RIDE.base + OWN_RIDE.perFloor * floors;

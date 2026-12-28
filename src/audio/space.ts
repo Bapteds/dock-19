@@ -67,6 +67,10 @@ export class Space {
   get sheltered(): boolean {
     return this.inside || this.open !== null;
   }
+  /** Lieu ouvert à tous où il se trouve (`TowerDef.venue`), au rez-de-chaussée. Ses boutiques donnent sur l'allée : une seule grande pièce. */
+  get venue(): string | null {
+    return this.open?.tower.venue && this.open.sheet.floor === 0 ? this.open.tower.id : null;
+  }
   /** Logement où il se trouve, null sur le palier ou dehors. */
   get flatAtEar(): string | null {
     return this.flat;
@@ -82,7 +86,7 @@ export class Space {
   }
   /** Logement de l'étage ouvert où tombe ce point, null pour le palier. */
   flatAt(pos: Vec2): string | null {
-    if (!this.open) return null;
+    if (!this.open || this.venue) return null;
     const p = ontoPlan(this.open.tower, pos);
     return this.open.plan.flats.find((f) => inRect(p, f.home.interior))?.id ?? null;
   }

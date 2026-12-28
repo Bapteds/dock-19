@@ -1,7 +1,7 @@
 // Voir ses modèles DANS le jeu avant la fusion, sans toucher aux données : les fragments et les poses sont glissés dans la page.
 //   node tools/blender/planche-jeu.mjs --quartier=lilas --sortie=captures/lilas "nom=rue x=-150 z=-300 vue=60 h=13"
 //   --quartier=a,b   : les volumes gris de ces quartiers prennent les modèles qui les remplacent (même choix que `quartier.mjs --pose`)
-//   --essai=f.json   : { "quartier": "ancienne", "vide": [[x0, z0, x1, z1]], "buildings": [...], "objects": [...] } posé en plus
+//   --essai=f.json   : { "quartier": "ancienne", "vide": [[x0, z0, x1, z1]], "buildings": [...], "objects": [...], "remplace": { "id": "modèle" } } posé en plus
 //   Lieux et autres options : ceux de `tools/shots.mjs`, qui fait les captures. Attend son tour : une seule séance à la fois sur la machine.
 import { execSync, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -25,6 +25,7 @@ if (opt('essai')) {
     const key = `/src/data/quartiers/${q}.json`, d = files[key] ?? read(key.slice(1));
     d.buildings = (d.buildings ?? []).filter((b) => !inside(b.at));
     d.objects = (d.objects ?? []).filter((o) => !inside(o.at));
+    for (const b of d.buildings) if (e.remplace?.[b.id]) b.asset = e.remplace[b.id];
     if (q === e.quartier) { d.buildings.push(...(e.buildings ?? [])); d.objects.push(...(e.objects ?? [])); }
     files[key] = d;
   }

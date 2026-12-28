@@ -8,9 +8,12 @@ import { gain } from '../economy/resources';
 import { playerUnit } from '../player/move';
 import { V4_OPEN, distance, isActive, isUpstairs, newId, plateOf } from '../query';
 import type {
-  EventOf, GameState, PropertyCommand, PropertyDef, PropertyState, Purse, RejectReason, SimContext, Vec2,
+  EventOf, GameState, PropertyCommand, PropertyDef, PropertyState, Purse, RejectReason, SellerId, SimContext, Vec2, VehicleId,
 } from '../types';
 import { getMap } from '../world';
+import {
+  SELLER_IDS, cleanPart, hpOf, isAtDisplay, isAtSeller, isBanned, isSellerOpen, keepPapers, offerOf, purseOf, removeOffer,
+} from './dealers';
 import { isAtProperty, isInFlat } from './keys';
 import { TENANCY, cash, moveIn, spread } from './lease';
 import {
@@ -97,6 +100,8 @@ function locked(state: GameState, def: PropertyDef): RejectReason | null {
   const open = state.unlocks.includes('immobilier') && (def.kind !== 'villa' || state.unlocks.includes('villas'));
   return open ? null : 'verrouille';
 }
+/** Celles du Salon gardent leur peinture. */
+const OWN_PAINT: ReadonlySet<VehicleId> = new Set(ESTATE.dealers.salon.models);
 /** Il reste une place à cet endroit. */
 function room(state: GameState, place: string): RejectReason | null {
   const p = garagePlaces(state).find((o) => o.place === place);
@@ -104,7 +109,22 @@ function room(state: GameState, place: string): RejectReason | null {
   if (!p.total) return 'verrouille';
   return p.used < p.total ? null : 'garage_plein';
 }
+/** Les nouveaux vendeurs n'attendent aucun jalon : une place de garage suffit. Seulement sur place, aux heures. */
+function checkNewSeller(state: GameState, c: Extract<PropertyCommand, { type: 'buy_car' }>, id: SellerId): RejectReason | null {
+  if (!SELLER_IDS.includes(id)) return 'introuvable';
+  const offer = offerOf(state, id, c.index);
+  if (!offer) return 'introuvable';
+  if (!isAtSeller(state, getMap(), id) && !isAtDisplay(state, getMap(), id, c.index)) return 'hors_de_portee';
+  if (!isSellerOpen(state, id)) return 'pas_encore_disponible';
+  if (isBanned(state, id)) return 'respect_insuffisant';
+  // Il est en voiture avec le joueur : personne au comptoir.
+  if (state.estate.testDrive?.dealerId === id) return 'pas_au_calme';
+  // Pas de garage du tout : le même refus qu'un garage plein.
+  const full = room(state, c.place);
+  return (full === 'verrouille' ? 'garage_plein' : full) ?? short(state, offer.price, purseOf(id));
+}
 function checkBuyCar(state: GameState, c: Extract<PropertyCommand, { type: 'buy_car' }>, met: boolean): RejectReason | null {
+  if (c.dealerId) return checkNewSeller(state, c, c.dealerId);
   if (!state.unlocks.includes('concessionnaire')) return 'verrouille';
   const offer = state.estate.forSale[c.index];
   if (!offer) return 'introuvable';
@@ -116,6 +136,7 @@ function checkCar(state: GameState, c: Extract<PropertyCommand, { type: 'repaint
   const far = met ? null : away(state, propertyDef(car.place)?.door);
   if (c.type === 'move_car') return car.place === c.place ? 'inutile' : room(state, c.place) ?? far;
   if (!Number.isInteger(c.tint) || c.tint < 0 || c.tint >= ESTATE.cars.tints) return 'introuvable';
+  if (OWN_PAINT.has(car.model)) return 'inutile';
   return car.tint === c.tint ? 'inutile' : far ?? short(state, repaintPrice(state), 'libre');
 }
 
@@ -128,6 +149,16 @@ export function applyPropertyCommand(ctx: SimContext, c: PropertyCommand, met = 
   const { state } = ctx;
   const reason = checkPropertyCommand(state, c, met);
   if (reason) return reason;
+  if (c.type === 'buy_car' && c.dealerId) {
+    const { dealerId } = c, offer = offerOf(state, dealerId, c.index)!, purse = purseOf(dealerId), clean = cleanPart(state, offer.price, purse);
+    if (!payFrom(ctx, cash(offer.price), purse, 'achat')) return 'trop_cher';
+    removeOffer(state, dealerId, c.index);
+    const id = newId(state);
+    state.garage.push({ id, model: offer.model, hp: hpOf(offer), disguised: false, tint: offer.tint, origin: 'achetee', plate: plateOf(id), place: c.place });
+    keepPapers(state, id, offer.price, clean);
+    ctx.emit({ type: 'car_bought', vehicleId: id, model: offer.model, price: offer.price });
+    return null;
+  }
   if (c.type === 'buy_car') {
     const [offer] = state.estate.forSale.slice(c.index, c.index + 1);
     if (!payFrom(ctx, cash(offer.price), 'propre', 'achat')) return 'argent_propre';

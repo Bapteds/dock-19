@@ -244,8 +244,8 @@
   "casse_bureau": {
    "file": "ville/casse_bureau.glb",
    "category": "batiment",
-   "tris": 579,
-   "bytes": 13752,
+   "tris": 621,
+   "bytes": 14288,
    "min": [
     -2.53,
     0,
@@ -278,8 +278,8 @@
   "galerie_terrasses": {
    "file": "ville/galerie_terrasses.glb",
    "category": "batiment",
-   "tris": 5598,
-   "bytes": 122112,
+   "tris": 5428,
+   "bytes": 114688,
    "min": [
     -26,
     0,
@@ -287,7 +287,7 @@
    ],
    "max": [
     26,
-    8.999,
+    9.029,
     16
    ],
    "animations": []
@@ -296,7 +296,7 @@
    "file": "ville/galerie_terrasses_loin.glb",
    "category": "batiment",
    "tris": 256,
-   "bytes": 8720,
+   "bytes": 8744,
    "min": [
     -25.46,
     0,
@@ -312,8 +312,8 @@
   "hopital_nord": {
    "file": "ville/hopital_nord.glb",
    "category": "batiment",
-   "tris": 2858,
-   "bytes": 62340,
+   "tris": 2828,
+   "bytes": 59980,
    "min": [
     -19,
     0,
@@ -380,8 +380,8 @@
   "salle_sport": {
    "file": "ville/salle_sport.glb",
    "category": "batiment",
-   "tris": 1509,
-   "bytes": 32684,
+   "tris": 1751,
+   "bytes": 36164,
    "min": [
     -10,
     0,
@@ -414,8 +414,8 @@
   "salon_auto": {
    "file": "ville/salon_auto.glb",
    "category": "batiment",
-   "tris": 1561,
-   "bytes": 36288,
+   "tris": 1935,
+   "bytes": 41392,
    "min": [
     -12,
     0,
@@ -448,8 +448,8 @@
   "vendeur_auto": {
    "file": "ville/vendeur_auto.glb",
    "category": "batiment",
-   "tris": 2011,
-   "bytes": 39516,
+   "tris": 2095,
+   "bytes": 40572,
    "min": [
     -12,
     0,

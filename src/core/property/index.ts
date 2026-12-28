@@ -5,6 +5,7 @@
  */
 import type { EstateState, MapDef, PropertyState, SimContext } from '../types';
 import { V4_OPEN } from '../query';
+import { stepShowroom } from './showroom';
 import { stepTenancy } from './tenancy';
 import { emptied, stepEstate } from './tenants';
 
@@ -27,8 +28,16 @@ export function newEstate(map: MapDef): EstateState {
   };
 }
 
+/**
+ * Vague 5. Vendeurs. `displayCars` : voitures exposées, pour le rendu et la grille. `resaleOf` : ce que rapporte une voiture achetée, pour `economy`.
+ * `applyShowroom` : `test_drive`, `take_display_car`, `sell_wreck`.
+ */
+export { counterOf, displayCars, isSellerOpen, purseOf, resaleOf, stockOf, type DisplayCar } from './dealers';
+export { applyShowroom, checkShowroom, testDamage, wreckPrice, type ShowroomCommand } from './showroom';
+
 /** Un pas, en dernier : loyers, humeur des locataires, squat, offres du concessionnaire. */
 export function stepProperty(ctx: SimContext): void {
   stepEstate(ctx);
+  stepShowroom(ctx);
   if (V4_OPEN) stepTenancy(ctx);
 }

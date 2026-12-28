@@ -23,6 +23,7 @@ import { zonesOf } from './district';
 import { Beams } from './beam';
 import { Fx, PLUME } from './fx';
 import { Guide } from './guide';
+import { playFountains } from './fountain';
 import { Home } from './home';
 import { Hurt } from './hurt';
 import { isInvader, Live } from './live';
@@ -209,6 +210,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let people: Characters | null = null;
   let crowd: Crowd | null = null;
   let traffic: Traffic | null = null;
+  let fountains: Vec2[] = [];
   let live: Live | null = null;
   let lowering: Lowering | null = null;
   let knocked: Knocked | null = null;
@@ -617,6 +619,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       key = Object.values(rooms).map((r) => r.level).join('/');
       if (mission) key += `|${hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level : 0}|${mission.id}|${mission.props.map((p) => p.id).join()}|${mission.containers.map((c) => `${c.id}${c.opened ? 'o' + Math.round((openness.get(c.id) ?? 0) * 12) : ''}`).join()}|${signs.map((p) => p.id).join()}|${owned.map((p) => `${p.id}${frame.state.estate.list[p.id].use}`).join()}`;
     }
+    const tags = frame && live?.tags.length && lib.want('panneau_prix_auto') ? live.tags : [];
+    if (tags.length) key += `|${live!.tagKey}`;
     if (key === dynamicKey) return;
     dynamicKey = key;
     for (const m of [...dynamic.children] as Mesh[]) { dynamic.remove(m); m.geometry.dispose(); }
@@ -624,6 +628,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     lanterns = [];
     if (!frame) return;
     const list = furniture(frame);
+    for (const t of tags) list.push({ asset: 'panneau_prix_auto', ...t });
     for (const { sign } of signs) list.push({ asset: 'panneau_a_vendre', x: sign.pos.x, z: sign.pos.z, rotY: sign.heading });
     // Un modèle qui manque n'affiche rien : ni boîte, ni lueur.
     const ready = (id: AssetId) => id in ASSETS && lib!.model(id).loaded;
@@ -1313,9 +1318,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         const outfit = own ? PLAYER.outfits[state.player.outfit].model : u.model;
         people.set({
           id: u.id, model: lib!.characters.has(outfit) ? outfit : u.model, faction: u.faction, x: p.x, z: p.z, heading: p.heading,
-          clip: u.id === carried ? 'carried' : at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : (!down && (loaded ? 'carry' : p.seated ? 'sit' : mind && mindClip(mind, p.speed > 0.15))) || (answers ? 'phone' : clipFor(u, p.speed > 0.15)), speed: p.speed,
+          clip: u.id === carried ? 'carried' : at?.aboard !== undefined ? 'sit' : at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : (!down && (loaded ? 'carry' : p.seated ? 'sit' : mind && mindClip(mind, p.speed > 0.15))) || (answers ? 'phone' : clipFor(u, p.speed > 0.15)), speed: p.speed,
           lying: p.lying, gear: tool && reads ? { ...tool, tool: null } : tool,
-          leaning: at?.leaning, shield: u.accessory === 'bouclier' && !reads, weapon: down || p.lying || loaded || busy || reads || answers || mind?.call ? 'poings' : u.weapon.id, visible: u.visible,
+          leaning: at?.leaning, aboard: at?.aboard, shield: u.accessory === 'bouclier' && !reads && at?.aboard === undefined, weapon: at?.aboard !== undefined || down || p.lying || loaded || busy || reads || answers || mind?.call ? 'poings' : u.weapon.id, visible: u.visible,
           hero: !!own, foe: isFoe(frame, u), puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && !loaded && (reads || u.accessory !== 'bouclier') ? busy ? { ...own, upper: 'Interact', ready: false } : own : undefined,
           carriedBy: u.id === carried ? hero.pose?.unit.id ?? null : u.carriedBy, down, duration: u.action === 'recharge' ? u.actionTotal : 0,
           emphasis: chosen(frame, u) || frame.view.hoveredUnitId === u.id ? 1 : 0,
@@ -1508,6 +1513,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       crowd = new Crowd(lib);
       traffic = new Traffic(lib);
       live = new Live(map, lib, city.signals);
+      fountains = map.objects.filter((o) => o.asset === 'fontaine').map((o) => rectCenter(o.rect));
       lowering = new Lowering(map, lib, city, IsoCamera.driveSlope);
       scene.add(lowering.group, live.skids.mesh);
       home = new Home(map, lib, city);
@@ -1626,7 +1632,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       flying(dt);
       let walkers = crowdList, cars = trafficList;
       if (frame && live) {
-        live.update(frame, dt, iso.view, marks, fx);
+        live.update(frame, dt, iso.view, marks, fx, home?.turners ?? []);
         walkers = crowdList.length ? [...live.people, ...crowdList] : live.people;
         cars = trafficList.length ? [...live.vehicles, ...trafficList] : live.vehicles;
       }
@@ -1636,6 +1642,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       traffic?.update(cars, dt, iso.camera, fx);
       updateBeacons();
       over.begin();
+      playFountains(home?.fountains ?? fountains, iso.target, iso.view, fx);
       if (frame) { home?.mark(frame, marks, over, fx); cityMarks(frame); lookout?.draw(marks, over, fx, minds, iso.right, iso.dir); }
       guide.update(frame, mission?.sortie?.player && frame && !insideOf(frame) ? hero.pose : null, danger > 0, iso.dir, realDt);
       guide.draw(marks, over);

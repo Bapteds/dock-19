@@ -12,6 +12,7 @@ import { guardCalls, isGuard } from './tower/guard';
 import { leaveFloor, waysOut } from './tower/floor';
 import { getPoint, go, hold, isHome, isInside, nearestTeam, num, onMap, sees, setMode, setPoint, type Saying, type Scene } from './common';
 import { isThreatening } from './senses';
+import { folkOfVenue, isServing, isVigile, mayCall, noteCall, openVenue } from './venue/rules';
 import { addGrudge, testify } from './witness';
 
 // Réglages techniques. Les poids, les durées et les portées sont dans `npc.json`.
@@ -32,6 +33,8 @@ const FLEE_RETRY = 2, FLEE_TRIES = 3;
 const STARTLED_TICKS = 2;
 /** Rayon d'un cri, en mètres : les autres habitants se réveillent. */
 const CRY = 9;
+/** Tenu en joue, un vigile cède vraiment sept fois sur dix ; sinon il fait semblant. */
+const YIELDS = 0.7;
 
 export interface Threat { unit: Unit | null; gap: number; /** 0 : personne. 1 : tout près. 2 : arme pointée sur lui. */ level: 0 | 1 | 2 }
 
@@ -59,6 +62,7 @@ const obeys = (r: Reaction | null) => r === 'obeir' || r === 'faire_semblant';
 
 /** Tire une réaction : les poids du caractère, corrigés par ce qui se passe. `pressed` : menacé sans arme, encore surpris. */
 export function decide(s: Scene, mind: Mind, u: Unit, level: Threat['level'], without: readonly Reaction[] = [], pressed = false): Reaction {
+  if (isVigile(mind)) return vigileChoice(s, mind, level, without);
   const { arme, proche } = NPC.threatened;
   const w: Record<Reaction, number> = { ...(level === 2 ? arme : pressed ? proche : NPC.reactions)[mind.temper] };
   if (level === 0 && !pressed && !mind.demand) {
@@ -70,8 +74,19 @@ export function decide(s: Scene, mind: Mind, u: Unit, level: Threat['level'], wi
   if (u.hp < u.stats.maxHp * GIVE_UP_HP) w.se_battre = 0;
   // Le gardien d'immeuble ne se bat jamais et ne quitte pas son hall : il appelle, sauf une arme sous le nez.
   if (isGuard(mind)) { w.se_battre = 0; if (level < 2) { Object.assign(w, { obeir: 0, faire_semblant: 0, fuir: 0, se_cacher: 1, appeler: mind.memo.appele === true || mind.memo.tait === true ? 0 : 1000 }); } }
+  if (!mayCall(s, mind)) w.appeler = 0;
   for (const r of without) w[r] = 0;
   return Object.values(w).some((v) => v > 0) ? s.ctx.rng.weighted(w) : 'obeir';
+}
+
+/**
+ * Un vigile : tenu en joue, il cède comme tout le monde. Une arme en vue, il appelle et se met à l'abri. Sinon il court après l'intrus ; la nuit, seul, il appelle d'abord.
+ */
+function vigileChoice(s: Scene, mind: Mind, level: Threat['level'], without: readonly Reaction[]): Reaction {
+  if (level === 2) return s.ctx.rng.chance(YIELDS) ? 'obeir' : 'faire_semblant';
+  const here = openVenue(s.ctx.state, s.ctx.map), staffed = here !== null && isServing(s.ctx.state, here.venue), calls = mind.memo.appele !== true && mind.memo.tait !== true && mayCall(s, mind);
+  const armed = s.team.some((o) => o.weapon.id !== 'poings'), order: Reaction[] = armed ? ['appeler', 'se_cacher'] : staffed ? ['se_battre', 'appeler', 'se_cacher'] : ['appeler', 'se_battre', 'se_cacher'];
+  return order.find((r) => !without.includes(r) && (r !== 'appeler' || calls)) ?? 'obeir';
 }
 
 /**
@@ -140,7 +155,7 @@ export function react(s: Scene, mind: Mind, u: Unit, reaction: Reaction, cause: 
 // --- Appel ---------------------------------------------------------------------------
 
 export function startCall(s: Scene, mind: Mind, pos: Vec2): void {
-  if (mind.call || mind.memo.appele === true) return;
+  if (mind.call || mind.memo.appele === true || !mayCall(s, mind)) return;
   const { duration } = NPC.call;
   mind.call = { startedAt: s.now, endsAt: s.now + duration };
   s.ctx.emit({ type: 'call_started', unitId: mind.unitId, pos: { ...pos }, duration });
@@ -156,6 +171,7 @@ export function cutCall(s: Scene, mind: Mind, u: Unit): void {
 export function endCall(s: Scene, mind: Mind, pos: Vec2): void {
   mind.call = null;
   mind.memo.appele = true;
+  noteCall(s, mind);
   // Un habitant donne son adresse, même s'il téléphone de loin.
   const home = homeById(s.ctx.map, mind.residentId?.split(':')[0] ?? null), at = home?.doorOutside ?? pos;
   s.ctx.emit({ type: 'call_stopped', unitId: mind.unitId, pos: { ...at }, done: true });
@@ -211,7 +227,7 @@ export function act(s: Scene, mind: Mind, u: Unit): void {
       break;
     case 'appeler':
       // On ne téléphone pas sous le nez de quelqu'un : d'abord un coin à l'abri des regards.
-      if (memo.appele === true) react(s, mind, u, 'se_cacher');
+      if (memo.appele === true || (!mind.call && !mayCall(s, mind))) react(s, mind, u, isVigile(mind) ? decide(s, mind, u, threat.level, ['appeler']) : 'se_cacher');
       else if (mind.call || !shelter(s, mind, u) || threat.level === 0) startCall(s, mind, u.pos);
       break;
     case 'se_cacher':
@@ -242,11 +258,13 @@ function secondThought(s: Scene, mind: Mind, u: Unit): void {
     memo.suite = true;
     const w = NPC.reactions[mind.temper];
     const next = s.ctx.rng.weighted({
-      appeler: memo.appele === true || memo.tait === true ? 0 : isGuard(mind) ? 1e6 : w.appeler, fuir: isGuard(mind) ? 0 : w.fuir, rester: w.se_cacher + w.obeir + 1,
+      appeler: memo.appele === true || memo.tait === true || !mayCall(s, mind) ? 0 : isGuard(mind) ? 1e6 : w.appeler, fuir: isGuard(mind) ? 0 : w.fuir, rester: w.se_cacher + w.obeir + 1,
     });
     if (next !== 'rester') { react(s, mind, u, next); return; }
   }
   if (inside || isGuard(mind)) return;
+  // Employé ou vigile : plus rien ne le menace, il retourne à son poste. Un client s'en va.
+  if (folkOfVenue(mind) !== null) { mind.suspicion = 0; mind.look = null; setMode(s, mind, u, 'calme', null, null); return; }
   // Un passant reprend sa route ; un habitant dehors s'éloigne de chez lui.
   if (mind.residentId !== null) react(s, mind, u, 'fuir');
   else { mind.suspicion = 0; setMode(s, mind, u, 'calme', null, null); }
@@ -357,7 +375,7 @@ const keepsShop = (u: Unit): boolean => u.enemy === 'epicier' || u.enemy === 'co
 function giveUp(s: Scene, mind: Mind, u: Unit, rival: Unit): void {
   const { memo } = mind;
   if (mind.residentId !== null) addGrudge(s.ctx, mind.residentId, 'menace', memo.vuVisage === true);
-  if (isHome(s, mind, u) || keepsShop(u)) {
+  if (isHome(s, mind, u) || keepsShop(u) || isVigile(mind)) {
     react(s, mind, u, 'appeler', null, 'sommation');
     memo.sommeA = s.now + NPC.restraint.orderTime;
     // Il ne quittera pas les lieux, et la seule présence du chef ne le relance pas.

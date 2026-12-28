@@ -40,7 +40,7 @@ const refused = ({ ctx: { state }, now }: Scene, towerId: string): boolean => (s
 /** Le hall s'ouvre : il est à son poste, jour et nuit. */
 export function postGuard(s: Scene, { tower, plan }: Open): Unit | null {
   const { npc, ctx } = s, post = plan.hall?.guard ?? null;
-  if (!tower.guard || !post) return null;
+  if (!tower.guard || tower.venue || !post) return null;
   if (num(npc.memo, `im_releve_${tower.id}`) > s.now) { bar(s, tower.id, null); return null; }
   delete npc.memo[`im_releve_${tower.id}`];
   const ahead = { ...post.pos, x: post.pos.x + Math.sin(post.heading) * 3, z: post.pos.z + Math.cos(post.heading) * 3 };
@@ -145,5 +145,5 @@ export function guardLook(s: Scene, { plan }: Open, mind: Mind, u: Unit): Vec2 |
 /** La porte de la rue vient d'être forcée, de nuit. */
 export function doorForced(ctx: SimContext, map: MapDef, towerId: string): void {
   const tower: TowerDef | undefined = map.towers.find((t) => t.id === towerId);
-  if (tower?.guard) ctx.state.npc.memo[`im_alerte_${towerId}`] = ctx.state.time.now;
+  if (tower?.guard && !tower.venue) ctx.state.npc.memo[`im_alerte_${towerId}`] = ctx.state.time.now;
 }

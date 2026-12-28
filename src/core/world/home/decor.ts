@@ -49,10 +49,10 @@ export function furnishHall(tower: TowerDef, f: PlanFrame, out: SheetLayout, up:
   if (!poor) { put('imm_applique', mid - 2, row(D - 1), rear); put('imm_applique', mid + 2, row(D - 1), rear); put('imm_applique', boxes + 3, row(0), street); }
   if (!rich) put('imm_tableau_affichage', mid + 3, row(D - 1), rear);
   if (poor) return;
-  // Au milieu : deux fauteuils face à face et leur table, puis une plante ou une statue. Deux cases libres devant la cabine et l'escalier, trois dans l'axe
+  // Au milieu : deux fauteuils face à face, une banquette basse entre eux, puis une plante ou une statue. Deux cases libres devant la cabine et l'escalier, trois dans l'axe
   // de la porte, deux devant les boîtes et le comptoir.
   const first = SHAFT + 2, last = W - SHAFT - 3, half = Math.floor(D / 2), big = mid - first >= 8;
-  const lounge = (u: number) => { put('fauteuil', u, half - 2, 1); put('table_repas_a', u, half - 1, 2); put('fauteuil', u, half + 1, -1); };
+  const lounge = (u: number) => { put('fauteuil', u, half - 2, 1); put('imm_banc_hall', u, half - 1, 2); put('fauteuil', u, half + 1, -1); };
   if (mid - 2 >= first) lounge(Math.floor((first + mid - 2) / 2));
   if (big) lounge(Math.floor((mid + 2 + last) / 2));
   const tall: AssetId = tower.level === 'luxe' ? 'statue' : 'imm_grande_plante';

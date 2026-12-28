@@ -16,6 +16,7 @@ import { alignChunks, chunkKey, ChunkMesh, type Piece } from './chunks';
 import type { Zones } from './district';
 import { LightMap, type LightSpot, type Tone } from './light';
 import { AHEAD, KEEP, RING, Sectors, SPAN, type Sector } from './sectors';
+import { SPILL, USE, useOf, type Use } from './hours';
 import { isTree, MARGIN, patchMaterial, REFLECT_LAYER, seeded, SWAP, TREE, U } from './shared';
 import { prisonLamps, prisonOf } from './prison';
 import { Skyline, type Standing } from './skyline';
@@ -41,12 +42,16 @@ export interface Placed {
   without?: string; only?: string;
   /** Étirement en hauteur. */
   tall?: number;
+  /** Qui éclaire ses fenêtres, et donc à quelles heures. Absent : un logement. */
+  use?: Use;
 }
 
+/** Porte ronde de la chambre forte, grande ouverte : 70 degrés, au-delà elle entre dans son mur. */
+const VAULT = 1.22;
 interface Bucket { pos: number[]; nor: number[]; uv: number[]; obj: number[]; index: number[] }
 const bucket = (): Bucket => ({ pos: [], nor: [], uv: [], obj: [], index: [] });
 
-export interface Emitter { x: number; y: number; z: number; nx: number; nz: number; r: number; g: number; b: number; area: number; /** Ampoule de porche. */ bulb?: boolean }
+export interface Emitter { x: number; y: number; z: number; nx: number; nz: number; r: number; g: number; b: number; area: number; /** Ampoule de porche. */ bulb?: boolean; /** Part de ses vitres allumées la nuit. */ spill?: number }
 
 /** Accumule des modèles et les fond en deux géométries : palette et néon. */
 export class Merger {
@@ -63,7 +68,9 @@ export class Merger {
     for (const part of model.parts) {
       if ((p.without && part.node === p.without) || (p.only && part.node !== p.only)) continue;
       const m = world.clone().multiply(part.pivot);
-      if (p.open && part.node === 'porte') m.multiply(new Matrix4().makeRotationY(-p.open * 1.92));
+      if (p.open && part.node === 'porte') m.multiply(new Matrix4().makeRotationY(-p.open * (p.asset === 'lieu_porte_coffre' ? VAULT : 1.92)));
+      // Le rideau de fer remonte dans son coffre : l'origine de la pièce est en haut.
+      if (p.open && part.node === 'rideau') m.scale(new Vector3(1, 1 - 0.96 * p.open, 1));
       if (p.open && part.node === 'couvercle') m.multiply(new Matrix4().makeRotationX(-p.open * 1.833));
       // Une pièce qui tourne a son propre maillage (`wheel.ts`) : d'elle, on ne garde ici que la lueur au sol.
       const apart = turns(p.asset, part.node);
@@ -78,11 +85,13 @@ export class Merger {
         out.nor.push(this.v.x, this.v.y, this.v.z);
         if (part.neon && p.glow !== undefined) out.uv.push(((p.glow % 8) + 0.5) / 8, (Math.floor(p.glow / 8) + 0.5) / 8);
         else if (p.paint && !part.neon && swatchOf(part, i) === p.paint.from) out.uv.push(((p.paint.to % 8) + 0.5) / 8, (Math.floor(p.paint.to / 8) + 0.5) / 8);
+        // Hauteur dans la case de palette : même teinte, mais le shader des néons y lit l'usage du bâtiment.
+        else if (part.neon && p.use) out.uv.push(part.uv[i * 2], (Math.floor(part.uv[i * 2 + 1] * 8) + USE[p.use]) / 8);
         else out.uv.push(part.uv[i * 2], part.uv[i * 2 + 1]);
         out.obj.push(p.obj ?? 0);
       }
       for (const i of part.index) out.index.push(base + i);
-      if (part.neon && this.emitters) this.collect(out, base, part.index);
+      if (part.neon && this.emitters) this.collect(out, base, part.index, p.use && SPILL[p.use]);
       if (this.emitters) for (const b of part.bulbs ?? []) {
         const at = this.v.set(b.x, b.y, b.z).applyMatrix4(m).clone(), n = this.v.set(b.nx, 0, b.nz).transformDirection(m);
         this.emitters.set(`porche:${at.x.toFixed(1)},${at.y.toFixed(1)},${at.z.toFixed(1)}`, { x: at.x, y: at.y, z: at.z, nx: n.x, nz: n.z, r: 1, g: 0.66, b: 0.32, area: 1, bulb: true });
@@ -91,7 +100,7 @@ export class Merger {
   }
 
   /** Chaque surface lumineuse éclaire le sol : regroupée par morceaux de 2 m. */
-  private collect(out: Bucket, base: number, index: Uint32Array): void {
+  private collect(out: Bucket, base: number, index: Uint32Array, spill?: number): void {
     const a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3();
     for (let i = 0; i < index.length; i += 3) {
       const ia = base + index[i], ib = base + index[i + 1], ic = base + index[i + 2];
@@ -106,7 +115,7 @@ export class Merger {
       let e = this.emitters!.get(key);
       if (!e) {
         const k = this.lib.colors;
-        this.emitters!.set(key, (e = { x: 0, y: 0, z: 0, nx: n.x, nz: n.z, r: k[col], g: k[col + 1], b: k[col + 2], area: 0 }));
+        this.emitters!.set(key, (e = { x: 0, y: 0, z: 0, nx: n.x, nz: n.z, r: k[col], g: k[col + 1], b: k[col + 2], area: 0, spill }));
       }
       e.x += a.x * area; e.y += a.y * area; e.z += a.z * area; e.area += area;
     }
@@ -466,7 +475,7 @@ export class City {
   /** Pose un bâtiment seul. `phase` : voir `SWAP`. */
   private raise(b: BuildingPlacement, asset: AssetId, phase: number): Raised {
     const c = rectCenter(b.rect), emitters = new Map<string, Emitter>(), m = new Merger(this.lib, emitters);
-    m.add({ asset, x: c.x, y: b.y, z: c.z, rotY: turnOf(b), obj: (this.homeRank.get(b.id) ?? 1) + phase });
+    m.add({ asset, x: c.x, y: b.y, z: c.z, rotY: turnOf(b), obj: (this.homeRank.get(b.id) ?? 1) + phase, use: useOf(this.map, b) });
     if (asset === b.asset) for (const p of ladderOf(this.map, this.lib, b, (this.homeRank.get(b.id) ?? 1) + phase)) m.add(p);
     const shape: Raised['shape'] = [Merger.geometry(m.palette), Merger.geometry(m.neon)], out: Raised = { ...this.stand(shape), shape, spots: [], halos: [] };
     this.emit(emitters, out.spots, out.halos);
@@ -626,7 +635,7 @@ export class City {
           yield;
           continue;
         }
-        const c = rectCenter(b.rect), placed: Placed = { asset: b.asset, x: c.x, y: b.y, z: c.z, rotY: turnOf(b), obj: this.homeRank.get(b.id) ?? 1 };
+        const c = rectCenter(b.rect), placed: Placed = { asset: b.asset, x: c.x, y: b.y, z: c.z, rotY: turnOf(b), obj: this.homeRank.get(b.id) ?? 1, use: useOf(map, b) };
         main.add(placed);
         for (const p of ladderOf(map, lib, b, placed.obj!)) main.add(p);
         if (b.enterable) {
@@ -773,7 +782,7 @@ export class City {
     Object.assign(lot, { asset, lit });
     if (key !== null) this.light.toggle(key, lot.spots, -1);
     const c = rectCenter(b.rect), turn = turnOf(b), emitters = new Map<string, Emitter>(), merger = new Merger(this.lib, lit ? emitters : null);
-    merger.add({ asset, x: c.x, z: c.z, rotY: turn, obj: 1 });
+    merger.add({ asset, x: c.x, z: c.z, rotY: turn, obj: 1, use: 'veille' });
     this.walls.replace(lot.wall, Merger.geometry(merger.palette));
     this.lamps.replace(lot.lamp, lit ? Merger.geometry(merger.neon) : null);
     lot.spots = []; lot.halos = [];
@@ -928,7 +937,7 @@ export class City {
       if (y < 5.4) {
         spots.push({
           x: x + e.nx * 0.5, y, z: z + e.nz * 0.5, r: e.r, g: e.g, b: e.b,
-          power: Math.min(tube ? 0.62 : 0.34, size * (tube ? 0.62 : 0.24)), radius: tube ? 9 : 5.5, nx: e.nx, nz: e.nz,
+          power: Math.min(tube ? 0.62 : 0.34, size * (tube ? 0.62 : 0.24)) * (tube ? 1 : e.spill ?? 1), radius: tube ? 9 : 5.5, nx: e.nx, nz: e.nz,
         });
       }
       if (tube && size > 0.28) halos.push({ x: x + e.nx * 0.25, y, z: z + e.nz * 0.25, r: e.r, g: e.g, b: e.b, size: 0.55 + size * 0.7, cone: false });

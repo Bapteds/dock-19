@@ -12,9 +12,9 @@ P.SORTIE, choix = args[0], args[1:]
 # Le jeu regarde les intérieurs de plus haut que la rue.
 a = math.radians(50)
 P.DIR = Vector((math.cos(a) * .7071, -math.cos(a) * .7071, math.sin(a)))
-OBJETS = [['lieu_rayon_a', 'lieu_rayon_b', 'lieu_frais', 'lieu_caisse', 'lieu_kiosque', 'lieu_portant', 'lieu_mannequin', 'lieu_mur_chaussures', 'lieu_rideau'],
-          ['lieu_vitrine_bijoux', 'lieu_presentoir_tech', 'lieu_table_resto', 'lieu_fourneau', 'lieu_piste_danse', 'lieu_platines', 'lieu_tapis_course', 'lieu_casiers'],
-          ['lieu_ring', 'lieu_guichet', 'lieu_porte_coffre', 'lieu_brancard', 'lieu_accueil', 'lieu_podium_auto']]
+OBJETS = [['lieu_rayon_a', 'lieu_rayon_b', 'lieu_frais', 'lieu_caisse', 'lieu_kiosque', 'lieu_kiosque_glacier', 'lieu_kiosque_cafe', 'lieu_kiosque_fleurs', 'lieu_rideau'],
+          ['lieu_portant', 'lieu_mannequin', 'lieu_mur_chaussures', 'lieu_vitrine_bijoux', 'lieu_presentoir_tech', 'lieu_table_resto', 'lieu_fourneau', 'lieu_platines', 'lieu_tapis_course', 'lieu_casiers'],
+          ['lieu_ring', 'lieu_piste_danse', 'lieu_guichet', 'lieu_porte_coffre', 'lieu_brancard', 'lieu_accueil', 'lieu_podium_auto']]
 
 
 def bouge(nom, piece, x, y, tourne=0, deg=0.0, haut=1.0):
@@ -37,10 +37,9 @@ def ailleurs(nom, x, y, tourne=0, z=0):
 
 def salon(x, y):
     salle(x, y, 13, 9, 'blanc_sale', 'gris_nuit')
-    for i, v in enumerate(('voiture_sport', 'voiture_b')):
+    for i, v in enumerate(('voiture_sport', 'voiture_luxe_cabriolet')):
         pose('lieu_podium_auto', x + 3 + i * 5.4, y + 4.6)
         ailleurs(v, x + 3 + i * 5.4, y + 4.6, 20, .15)
-        ailleurs('vendeur_panneau_prix', x + 5.6 + i * 5.4, y + 1.6)
     pose('lieu_accueil', x + 11.4, y + 8.2)
     pose('imm_grande_plante', x + 12.3, y + 3)
 
@@ -90,8 +89,8 @@ def galerie(x, y):
     pose('lieu_vitrine_bijoux', x + 6.3, y + 8.3); pose('lieu_vitrine_bijoux', x + 8.6, y + 8.3); pose('lieu_vitrine_bijoux', x + 7.5, y + 6)
     pose('lieu_presentoir_tech', x + 11.4, y + 8.3); pose('lieu_presentoir_tech', x + 13.7, y + 8.3); pose('lieu_presentoir_tech', x + 12.5, y + 6)
     pose('lieu_mur_chaussures', x + 16.8, y + 8.4); pose('lieu_portant', x + 18.9, y + 6.4, -90); pose('lieu_casiers', x + 16.4, y + 5.9, 180)
-    pose('lieu_kiosque', x + 4.5, y + 1.8); pose('lieu_kiosque', x + 14.5, y + 1.8)
-    pose('imm_grande_plante', x + 9.5, y + 2)
+    pose('lieu_kiosque_glacier', x + 3, y + 1.8); pose('lieu_kiosque_cafe', x + 9, y + 1.8); pose('lieu_kiosque_fleurs', x + 15, y + 1.8)
+    pose('imm_grande_plante', x + 12, y + 2)
 
 
 def sport(x, y):
@@ -141,3 +140,17 @@ if 'lieux' in choix:
         f(-l / 2, -p / 2)
         w = (l + p) * .7071 + .8
         rendre(f'lieu-{nom}.jpg', w, w * .766 + 2.0, (0, 0, .9))
+if 'kiosques' in choix:
+    debut()
+    boite(-9, 9, -3, 3, -.02, 0, 'pierre')
+    for i, n in enumerate(('glacier', 'cafe', 'fleurs')):
+        pose('lieu_kiosque_' + n, -4.4 + i * 4.4, 0)
+    rendre('kiosques.jpg', 13.5, 11, (0, 0, .8))
+    debut()
+    salle(-3, -2.2, 6, 4.4, 'pierre', 'bois_fonce')
+    pose('imm_banc_hall', 0, 1.7)
+    pose('imm_table_basse', 0, .55)
+    pose('imm_table_basse', 0, -1.2, 180)
+    pose('fauteuil', -1.5, .5, 90)
+    pose('fauteuil', 1.5, .5, -90)
+    rendre('table.jpg', 7, 6, (0, 0, .4))

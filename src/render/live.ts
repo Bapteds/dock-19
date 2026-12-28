@@ -8,9 +8,11 @@ import { rectCenter, unitById, vehicleById } from '../core/query';
 import type { EntityId, Faction, GameEvent, GameState, MapDef, MapObject, MissionState, Unit, Vec2, Vehicle, Walker } from '../core/types';
 import { PLAYER_ID } from '../core/types';
 import { lightAt } from '../core/traffic';
+import { displayCars } from '../core/property';
 import { parkedCars } from '../core/world';
 import { ASSETS, TRAFFIC, VEHICLES } from '../data';
 import type { Library } from './assets';
+import { spin } from './home';
 import { motionOf, shown } from './motion';
 import type { Signal } from './city';
 import type { CrowdAnim, CrowdPerson } from './crowd';
@@ -42,6 +44,15 @@ function campOf(state: GameState, v: Vehicle): Faction | null {
   for (const id of v.seats) { const u = unitById(state, id); if (u) return u.faction; }
   return null;
 }
+/** Identifiants des voitures exposées, loin des autres ; secondes entre deux relevés ; hauteur de `lieu_podium_auto`. */
+const ON_SHOW = -3e6, STOCK_EVERY = 0.5, PODIUM = 0.15, PLATE = 0.124;
+/** Voitures sans toit : on voit qui est dedans. */
+const OPEN_TOP = new Set<Vehicle['model']>(['voiture_luxe_cabriolet']);
+/** Le clip `sit` est assis à cette hauteur au-dessus de son origine. */
+const SEAT = 0.48;
+/** Où montrer quelqu'un à bord : penché à la fenêtre, ou assis dans une voiture ouverte. */
+type Shown = { x: number; z: number; heading: number; leaning?: { side: 1 | -1; heading: number }; aboard?: number } | null;
+
 export const isParkedId = (id: EntityId | string | null | undefined): id is string => typeof id === 'string';
 
 export class Live {
@@ -51,6 +62,9 @@ export class Live {
   private persons = new Map<EntityId, CrowdPerson>();
   private doors = new Map<EntityId, number>();
   private parked: MapObject[];
+  /** Panneau de prix à côté de chaque voiture exposée : `index.ts` les pose avec le petit décor qui change. */
+  tags: { x: number; z: number; rotY: number }[] = []; tagKey = '';
+  private stock: TrafficVehicle[] = []; private stockAt = -Infinity; private stockIn = '';
 
   constructor(private map: MapDef, private lib: Library, private signals: readonly Signal[]) {
     this.parked = map.objects.filter((o) => ASSETS[o.asset].category === 'vehicule');
@@ -66,7 +80,7 @@ export class Live {
     else if (event.type === 'lock_forced') return;
   }
 
-  update(frame: Frame, dt: number, view: number, marks: Marks, fx: Fx): void {
+  update(frame: Frame, dt: number, view: number, marks: Marks, fx: Fx, turners: readonly Vec2[]): void {
     const { state, alpha } = frame, { now } = state.time;
     this.people.length = this.vehicles.length = 0;
     this.walk(state, alpha, view, fx);
@@ -78,6 +92,24 @@ export class Live {
       const { hp } = VEHICLES[g.model], [, h, d] = ASSETS[g.model].size, part = g.hp / hp, hood = d / 2 - (h > 2 ? 0.4 : 0.9);
       this.vehicles.push({ id: g.id, model: g.model, x: pos.x, z: pos.z, heading, speed: 0, lights: false, tint: tintHex(g.model, g.tint), wear: 1 - part });
       if (dt > 0 && part < TRAFFIC.damage.smokeAt) fx.smoke(pos.x + Math.sin(heading) * hood, h > 2 ? 1.5 : 1, pos.z + Math.cos(heading) * hood, 1 - part / TRAFFIC.damage.smokeAt, dt * 0.35);
+    }
+    // Voitures exposées chez les vendeurs. Dedans, elles sont sur un podium, et ne se voient que quand on y est.
+    const sheet = state.homes.sheet ? `${state.homes.sheet.towerId}/${state.homes.sheet.floor}` : '';
+    if (Math.abs(now - this.stockAt) > STOCK_EVERY || sheet !== this.stockIn) {
+      this.stockAt = now; this.stockIn = sheet;
+      const cars = displayCars(state, this.map);
+      this.tags = cars.map(({ model, at: { pos, heading } }) => {
+        const [w, , d] = ASSETS[model].size, side = w / 2 + 0.62, ahead = d / 2 - 0.5, s = Math.sin(heading), c = Math.cos(heading);
+        return { x: pos.x + side * c + ahead * s, z: pos.z - side * s + ahead * c, rotY: heading };
+      });
+      this.tagKey = this.tags.map((t) => `${t.x.toFixed(1)},${t.z.toFixed(1)}`).join();
+      this.stock = cars.map(({ model, tint, index, dealerId, at: { pos, heading } }, i): TrafficVehicle => ({
+        id: ON_SHOW - i, model, x: pos.x, z: pos.z, y: pos.level ? PODIUM : 0, heading, speed: 0, lights: false, tint: tintHex(model, tint), wear: 1 - (state.estate.dealers?.[dealerId]?.forSale[index]?.wear ?? 1),
+      }));
+    }
+    for (const car of this.stock) {
+      const plate = turners.some((t) => Math.hypot(t.x - car.x, t.z - car.z) < 1);
+      this.vehicles.push(plate ? { ...car, heading: car.heading + spin(), y: PLATE } : car);
     }
     if (isParkedId(hovered) && !state.traffic.takenObjects.includes(hovered)) {
       const o = this.parked.find((p) => p.id === hovered);
@@ -178,9 +210,17 @@ export class Live {
     }
   }
 
+  /** Dans une voiture ouverte, chacun se voit sur son siège. `aboard` : hauteur de ses pieds. */
+  private aboard(v: Vehicle, unit: Unit, alpha: number): Shown {
+    const seat = this.lib.model(v.model).nodes.get(`siege_${v.seats.indexOf(unit.id) + 1}`);
+    if (!seat || unit.life !== 'actif') return null;
+    const p = shown(v, alpha), s = Math.sin(p.heading), c = Math.cos(p.heading), [sx, sy, sz] = [seat.elements[12], seat.elements[13], seat.elements[14] ];
+    return { x: p.x + sx * c + sz * s, z: p.z - sx * s + sz * c, heading: p.heading, aboard: heightOf(this.map, { ...p, level: v.pos.level }) + Number(v.memo.hauteur ?? 0) + sy - SEAT };
+  }
   /** Passager qui tire : où et comment le montrer. Les autres sont cachés par des vitres sombres. */
-  window(state: GameState, unit: Unit, alpha: number): { x: number; z: number; heading: number; leaning: { side: 1 | -1; heading: number } } | null {
+  window(state: GameState, unit: Unit, alpha: number): Shown {
     const v = vehicleById(state, unit.vehicleId), target = unitById(state, unit.targetId);
+    if (v && OPEN_TOP.has(v.model) && (!target || unit.action === 'conduit')) return this.aboard(v, unit, alpha);
     if (!v || !target || unit.action === 'conduit' || unit.life !== 'actif') return null;
     const seat = this.lib.model(v.model).nodes.get(`siege_${v.seats.indexOf(unit.id) + 1}`);
     if (!seat) return null;

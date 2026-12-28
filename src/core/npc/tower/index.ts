@@ -13,3 +13,6 @@
 export { closeTower, leaveFloor, stepTower } from './floor';
 export { guardDied, isGuard } from './guard';
 export { mailboxes } from './names';
+export { callHome } from './floor';
+export { reachDoor } from './doorstep';
+export { isTravelling } from './trips';

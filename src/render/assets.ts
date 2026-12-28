@@ -65,14 +65,14 @@ export interface Library {
 }
 
 /** Nœuds gardés à part : roues, portières et pattes bougent (voir `traffic.ts`). */
-const moving = (name: string) => /^(toit|porte|couvercle|portiere|porte_arriere|objet|courrier)$|^(roue|pattes)/.test(name);
+const moving = (name: string) => /^(toit|porte|couvercle|portiere|porte_arriere|objet|courrier|plateau|bras|rideau)$|^(roue|pattes)/.test(name);
 
-/** V4 : meubles et gens des lieux publics, suites d'un crime. Avec les `imm_` des immeubles, voir `waits`. Absents du premier chargement, demandés quand on en a besoin. */
+/** V4 : meubles et gens des lieux publics, suites d'un crime. Avec les `imm_` des immeubles et les `lieu_` des lieux, voir `waits`. Absents du premier chargement, demandés quand on en a besoin. */
 const LAZY = new Set<string>([
   'comptoir_accueil', 'bureau_police', 'tableau_enquete', 'table_interrogatoire', 'banc_garde', 'grille_cellule', 'porte_grille', 'tribune_juge', 'barre_temoin',
   'banc_public', 'table_avocat', 'lit_superpose', 'sanitaire_cellule', 'table_refectoire', 'telephone_mural', 'vitre_parloir', 'banc_muscu', 'etabli_prison',
   'casier_prison', 'poste_controle', 'ruban_police', 'piquet_ruban', 'brancard', 'corps_couvert', 'fleurs', 'scelle_porte', 'repere_indice', 'mallette_technique',
-  'douille', 'verre_brise', 'boite_lettres', 'avis_recherche',
+  'panneau_prix_auto', 'vendeur_plateau', 'douille', 'verre_brise', 'boite_lettres', 'avis_recherche',
   'secouriste_1', 'pompier_1', 'technicien_1', 'inspecteur_1', 'avocat_1', 'gardien_1', 'detenu_1', 'detenu_2',
 ]);
 
@@ -299,7 +299,7 @@ export async function loadLibrary(onProgress: (ratio: number) => void, first: Re
     console.warn('Manifeste des modèles illisible, formes simples utilisées', error);
   }
   const known = Object.entries(manifest.assets ?? {}).filter(([id]) => specOf(id) !== undefined);
-  const waits = (id: string) => LAZY.has(id) || id.startsWith('imm_') || (specOf(id).category === 'batiment' && !first.has(id));
+  const waits = (id: string) => LAZY.has(id) || /^(imm|lieu)_/.test(id) || (specOf(id).category === 'batiment' && !first.has(id));
   const entries = known.filter(([id]) => !waits(id)), later = new Map(known.filter(([id]) => waits(id)));
   /** En route : ni redemandés, ni prêts. */
   const coming = new Set<string>();

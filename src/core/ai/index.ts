@@ -20,9 +20,10 @@ import { alarm, listen, look, pending, receiveAlert } from './perception';
 import { followers, stepSquad } from './squad';
 import { thinkPolice } from './police';
 import { isLent, spareRescuers, stepScenes, thinkScene } from './scene';
+import { climbs, stepTowers } from './tower';
 
 /** Conduits par un autre module : `npc`, puis en V4 `crime`, `justice` et `contracts`. */
-const LED_ELSEWHERE: ReadonlySet<AiRole> = new Set<AiRole>(['habitant', 'secours', 'gardien', 'detenu', 'cible']);
+const LED_ELSEWHERE: ReadonlySet<AiRole> = new Set<AiRole>(['habitant', 'secours', 'gardien', 'detenu', 'cible', 'concierge']);
 
 /** Hors de la zone proche, un homme au calme réfléchit d'autant moins souvent. Réglages de structure. */
 const QUIET_MULT = 2;
@@ -75,6 +76,7 @@ export function stepAi(ctx: SimContext): void {
   }
 
   stepHunt(b);
+  stepTowers(b);
   // Même sans lui, mort ou parti : ceux qui venaient le prendre le lâchent.
   stepArrest(b, (u, delay) => alarm(b, u, delay));
 
@@ -119,6 +121,8 @@ function think(b: Brain, u: AiUnit): void {
       return;
     }
   }
+  // Il est dans un immeuble : on y va, on le fouille, on en ressort.
+  if (climbs(b, u)) return;
   if (isArresting(u) && ai.mode !== 'fuite') {
     thinkArrest(b, u);
     return;

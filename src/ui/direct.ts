@@ -17,6 +17,7 @@ import { offers, type Offer } from './offers';
 import { openBag } from './bag';
 import { store } from './store';
 import { REASONS } from './text';
+import { lockOf } from './tower';
 
 /** Le personnage, s'il est en ville. */
 export function hero(state: GameState | null = store.api.getState()): Unit | null {
@@ -204,9 +205,9 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
       attempt(state, { type: 'order', unitIds: [unit.id], order: { type: 'descendre' } });
       return;
     }
-    const { active } = state.homes;
-    if (active?.lock) { attempt(state, { type: 'lock_try' }); return; }
-    if (active?.task?.unitId === unit.id) { attempt(state, { type: 'stop_task' }); return; }
+    const { active, hall } = state.homes;
+    if (lockOf(state)) { attempt(state, { type: 'lock_try' }); return; }
+    if (active?.task?.unitId === unit.id || hall?.unitId === unit.id) { attempt(state, { type: 'stop_task' }); return; }
     const found = meant(state);
     if (!found) return;
     if (found.reason) { refuse(found.note ?? REASONS[found.reason]); return; }

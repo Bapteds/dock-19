@@ -19,6 +19,7 @@ import { GANG_IDS, PLAYER_ID, type CharacterModelId, type Deal, type EnemyId, ty
 import { checkArrival } from './arrivals';
 import { CITY } from './city';
 import { findCover, lineOfSight } from './geometry';
+import { homeById } from './home/flats';
 import { DISTRICT_PLAN } from './plan';
 import { callPatrol } from './police';
 import { shopById } from './shops';
@@ -53,7 +54,7 @@ function someone(state: GameState, i: Incident): Someone {
   return {
     name: String(i.memo.nom ?? '') || data?.name || person?.name || null,
     model: ((i.memo.modele ?? null) as CharacterModelId | null) ?? data?.model ?? person?.model ?? null,
-    personId: person ? personId : null, door: CITY.homes.find((h) => h.id === at)?.doorOutside ?? null,
+    personId: person ? personId : null, door: homeById(CITY, at ?? null)?.doorOutside ?? null,
   };
 }
 const rivalOf = (i: Incident): GangId => GANG_IDS.find((g) => g === refOf(i, 'rival')) ?? 'frappes';

@@ -4,7 +4,7 @@
  */
 import { DISTRICTS, TRAFFIC, VEHICLES, ROAD_KINDS } from '../../data';
 import { trafficDensity, weatherMult } from '../city';
-import { angleDelta, clamp, distance, districtAt, onPlacement, rectCenter } from '../query';
+import { angleDelta, clamp, distance, districtAt, isUpstairs, onPlacement, rectCenter } from '../query';
 import type { Crosswalk, EntityId, Lane, MapDef, MissionState, SimContext, Vec2, Vehicle, VehicleId } from '../types';
 import { hurried, makeWay } from '../ai/yield';
 import { lanesAround, lineOfSight, ROAD_ENDS, WIDE_TURNS } from '../world';
@@ -109,6 +109,23 @@ interface Net {
   /** Petite route de campagne : moins de monde, plus vite, et on y double. */
   country: boolean[];
 }
+/** Premier et dernier point de chaque voie qui touche l'autre, en mètres depuis son début. Null : elles ne se touchent pas. `box` : celle de `a`. */
+function contact(a: readonly Vec2[], b: readonly Vec2[], [x0, z0, x1, z1]: readonly number[]): Cut | null {
+  let a0 = a.length, a1 = -1, b0 = -1, b1 = -1;
+  for (let j = 0; j < b.length; j++) {
+    const { x, z } = b[j];
+    if (x0 - x >= CLASH || x - x1 >= CLASH || z0 - z >= CLASH || z - z1 >= CLASH) continue;
+    for (let i = 0; i < a.length; i++) {
+      const p = a[i], dx = p.x - x, dz = p.z - z;
+      if (dx >= CLASH || dx <= -CLASH || dz >= CLASH || dz <= -CLASH || distance(p, b[j]) >= CLASH) continue;
+      if (b0 < 0) b0 = j;
+      b1 = j;
+      if (i < a0) a0 = i;
+      if (i > a1) a1 = i;
+    }
+  }
+  return b1 < 0 ? null : [a0 / 2, a1 / 2, b0 / 2, b1 / 2];
+}
 let net: Net | null = null;
 function netOf(map: MapDef): Net {
   if (net && net.map === map) return net;
@@ -118,14 +135,16 @@ function netOf(map: MapDef): Net {
   const groups = new Map<number, Lane[]>();
   for (const l of lanes) if (l.junction !== null) { const g = groups.get(l.junction); if (g) g.push(l); else groups.set(l.junction, [l]); }
   const cut = new Map<number, Cut>(), clash: number[][] = lanes.map(() => []), ends: number[][] = lanes.map(() => []), old = lanes.filter((l) => l.junction === null && l.beside === undefined);
-  const touch = (p: Vec2, q: Vec2) => Math.abs(p.x - q.x) < CLASH && Math.abs(p.z - q.z) < CLASH && distance(p, q) < CLASH;
+  // Boîte de chaque voie de croisement : deux boîtes plus écartées que `CLASH` ne se touchent nulle part.
+  const boxes = samples.map((_, id) => { const b = [Infinity, Infinity, -Infinity, -Infinity]; for (const p of samples[id]) { b[0] = Math.min(b[0], p.x); b[1] = Math.min(b[1], p.z); b[2] = Math.max(b[2], p.x); b[3] = Math.max(b[3], p.z); } return b; });
+  const apart = (a: number[], b: number[]) => a[0] - b[2] >= CLASH || b[0] - a[2] >= CLASH || a[1] - b[3] >= CLASH || b[1] - a[3] >= CLASH;
   for (const group of groups.values()) for (const a of group) for (const b of group) {
     // Un pont passe au-dessus : il ne coupe rien.
-    if (b === a || a.level !== b.level) continue;
-    const meets = (q: Vec2) => samples[a.id].some((p) => touch(p, q)), end = samples[b.id].findLastIndex(meets);
-    if (end < 0) continue;
-    const back = (p: Vec2) => samples[b.id].some((q) => touch(p, q));
-    cut.set(a.id * lanes.length + b.id, [samples[a.id].findIndex(back) / 2, samples[a.id].findLastIndex(back) / 2, samples[b.id].findIndex(meets) / 2, end / 2]);
+    if (b === a || a.level !== b.level || apart(boxes[a.id], boxes[b.id])) continue;
+    // Déjà lu dans l'autre sens : les mêmes contacts, les deux voies échangées.
+    const other = cut.get(b.id * lanes.length + a.id), c: Cut | null = other ? [other[2], other[3], other[0], other[1]] : contact(samples[a.id], samples[b.id], boxes[a.id]);
+    if (!c) continue;
+    cut.set(a.id * lanes.length + b.id, c);
     if (!sameStart(a, b)) clash[a.id].push(b.id);
   }
   for (const l of lanes) for (const id of l.next) ends[id].push(l.id);
@@ -326,7 +345,7 @@ export function stepFlow(ctx: SimContext, m: MissionState): void {
     if (onRoad(p)) put(p.x, p.z, id);
     if (dx * dx + dz * dz > RUNS * RUNS) for (const s of SOON) if (groundAt(map, p.x + dx * s, p.z + dz * s) === 'route') put(p.x + dx * s, p.z + dz * s, id);
   };
-  for (const u of m.units) if (u.vehicleId === null && (u.life === 'actif' || u.life === 'a_terre')) add(u.pos, u.id, (u.pos.x - u.prevPos.x) / ctx.dt, (u.pos.z - u.prevPos.z) / ctx.dt);
+  for (const u of m.units) if (u.vehicleId === null && !isUpstairs(u.pos) && (u.life === 'actif' || u.life === 'a_terre')) add(u.pos, u.id, (u.pos.x - u.prevPos.x) / ctx.dt, (u.pos.z - u.prevPos.z) / ctx.dt);
   for (const w of state.crowd.walkers) {
     const d = w.to && w.speed > RUNS ? distance(w.to, w.pos) || 1 : 0, k = d ? Math.min(w.speed, d / SOON[1]) / d : 0;
     add(w.pos, w.id, k ? (w.to!.x - w.pos.x) * k : 0, k ? (w.to!.z - w.pos.z) * k : 0);
@@ -1183,7 +1202,7 @@ function bumped(f: Flow, v: Vehicle): boolean {
 export function regain(ctx: SimContext, v: Vehicle): boolean {
   const { l } = shapeOf(v.model), { heavy } = VEHICLES[v.model], first = vm(v).rejoint;
   const people: Disc[] = [], add = (p: Vec2, id: EntityId) => { if (distance(p, v.pos) < 12) people.push({ x: p.x, z: p.z, r: 0.35, vx: 0, vz: 0, soft: true, id }); };
-  for (const u of ctx.state.mission?.units ?? []) if (u.vehicleId === null && (u.life === 'actif' || u.life === 'a_terre')) add(u.pos, u.id);
+  for (const u of ctx.state.mission?.units ?? []) if (u.vehicleId === null && !isUpstairs(u.pos) && (u.life === 'actif' || u.life === 'a_terre')) add(u.pos, u.id);
   for (const w of ctx.state.crowd.walkers) add(w.pos, w.id);
   const f = { ctx, people } as unknown as Flow;
   // Resté longtemps au milieu d'un croisement : il cherche plus loin, et plus de rues.
@@ -1339,5 +1358,5 @@ export function roomAt(ctx: SimContext, m: MissionState | null, model: VehicleId
   const { l } = shapeOf(model);
   for (const o of ctx.state.traffic.vehicles) if (!apart(o.pos, pos) && distance(o.pos, pos) < (l + shapeOf(o.model).l) / 2 + margin) return false;
   for (const p of m?.props ?? []) if (distance(rectCenter(p.rect), pos) < l / 2 + Math.max(p.rect.w, p.rect.d) / 2) return false;
-  return !m?.units.some((u) => u.vehicleId === null && (u.life === 'actif' || u.life === 'a_terre') && distance(u.pos, pos) < l / 2 + 0.5);
+  return !m?.units.some((u) => u.vehicleId === null && !isUpstairs(u.pos) && (u.life === 'actif' || u.life === 'a_terre') && distance(u.pos, pos) < l / 2 + 0.5);
 }

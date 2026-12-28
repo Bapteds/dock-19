@@ -138,7 +138,10 @@ function staysOf(seat: Seat, p: Person, day: number): Stay[] {
     if (friend) return single('visite', friend);
     if (shop) return single('courses', shop);
     const place = pick(h.strolls);
-    return place ? single('promenade', place) : [];
+    if (place) return single('promenade', place);
+    // Appartement loin de tout banc : il va faire ses courses plutôt que d'être absent sans être nulle part.
+    const market = seat.origin ? null : h.shop ?? pick(h.shops) ?? h.bar;
+    return market ? single('courses', market) : [];
   }
 
   // Un mot d'excuse, et la journée change : il ne va pas travailler.

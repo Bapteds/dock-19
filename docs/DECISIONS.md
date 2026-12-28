@@ -427,3 +427,14 @@ Baptiste a demandé d'aller jusqu'au bout des réparations, de la grande ville e
 - **Murs en biais** : 43 cases percées bouchées, couverture recalculée avec les deux murs d'une jointure.
 - **Recalage des sauvegardes** : toute personne, caisse ou voiture prise sous un nouveau bâtiment est reposée sur une place libre, reliée et assez large. Essai `dessous` de `check-save`.
 - **Conteneurs** : la rue se prend à 68 % contre 54 % au départ (62 % avant cette vague). Laissé à `equilibrage`, vague 7.
+
+### Grande ville, vague 5 : les bâtiments (en cours)
+- **Premier immeuble** : `corniche_bloc_immeuble_1`, puis les 14 autres après essai.
+- **Étage dessiné au sol** : un étage remplace le bâtiment à sa place, un seul à la fois.
+- **Homme en ordre « tenir »** : il garde son étage quand le joueur monte, et revient quand on le rappelle.
+- **Touche E près d'un habitant paisible** : jamais de menace par défaut, elle est sous T.
+- **Sortie de l'immeuble** : les poursuivants restés dedans mettent 6 à 10 s à comprendre, sauf s'ils voient le joueur.
+- **La Galerie** : 52 x 32 m et non 60 x 40, au nord des Terrasses. La taille prévue ne tenait nulle part sans effacer un parc.
+- **Hôpital du nord** : il remplace le modèle d'un immeuble de bureaux des Affaires, au même endroit et sous le même identifiant.
+- **Port de commerce** : au Quai au Charbon des Fonderies. La face sud du Grand Môle reste libre pour le cargo de l'histoire.
+- **Coffre de la banque** : fermé pour l'instant, c'est un gros coup de la vague 6.

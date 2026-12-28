@@ -129,7 +129,7 @@ class Siren {
     }
     const pos = { x: this.origin.x + this.dir.x * this.distance, z: this.origin.z + this.dir.z * this.distance };
     const d = space.distance(pos);
-    const wall = space.wall(pos);
+    const wall = space.skyline(pos);
     this.loop.set((quiet ? 0 : level) * wall.gain * (24 / (24 + d)), space.pan(pos), Math.min(wall.cutoff * 1.5, Math.max(600, 7000 * Math.exp(-d / 60))), rate);
   }
 }
@@ -232,8 +232,8 @@ export class Ambience {
     const fauna: Fauna = { birds: sky.birds, insects: sky.insects, tables: 1 - 0.6 * Math.min(1, sky.rain) };
 
     const playing = frame !== null && frame.state.phase === 'mission' && !frame.state.time.paused;
-    this.districts.update(dt, frame, listener, indoor || space.inside, sky.fog, light, tension < 0.5 && !walled && !rush && !(frame?.state.time.paused ?? false), hours, fauna);
-    this.beds.update(hours, fauna, this.districts.weights, indoor || space.inside);
+    this.districts.update(dt, frame, listener, indoor || space.sheltered, sky.fog, light, tension < 0.5 && !walled && !rush && !(frame?.state.time.paused ?? false), hours, fauna);
+    this.beds.update(hours, fauna, this.districts.weights, indoor || space.sheltered);
     this.siteAlarm.update(gameDt, space, playing);
     if (this.alarmCar !== null) {
       const car = frame && vehicleById(frame.state, this.alarmCar);
@@ -242,23 +242,23 @@ export class Ambience {
     this.carAlarm.update(gameDt, space, playing);
 
     this.thunderIn -= dt * sky.storm;
-    if (frame) this.storm.update(frame.state.time.now, sky.thunder, indoor || walled || space.inside, tension, rush);
+    if (frame) this.storm.update(frame.state.time.now, sky.thunder, indoor || walled || space.sheltered, tension, rush);
     if (this.thunderIn <= 0) {
       this.thunderIn = rand(110, 300);
       engine.play('tonnerre', {
         gain: rand(0.35, 0.8) * (1 - 0.4 * tension),
-        at: { gain: 1, pan: rand(-0.5, 0.5), cutoff: indoor || space.inside ? 500 : 3000, wet: 1 },
+        at: { gain: 1, pan: rand(-0.5, 0.5), cutoff: indoor || space.sheltered ? 500 : 3000, wet: 1 },
       });
     }
     // Midi : l'angélus. Aube et soir : deux coups, comme en V3.
     if (clock && V4_OPEN) {
       if (this.hour !== null && this.hour < NOON && clock.hour >= NOON && clock.hour - this.hour < 1 && !rush) {
-        engine.play('angelus', { at: { gain: 0.6, pan: 0.2, cutoff: indoor || walled || space.inside ? 600 : 2200, wet: 1.4 } });
+        engine.play('angelus', { at: { gain: 0.6, pan: 0.2, cutoff: indoor || walled || space.sheltered ? 600 : 2200, wet: 1.4 } });
       }
       this.hour = clock.hour;
     }
     if (clock && clock.night !== this.night) {
-      if (this.night !== null && playing && !rush) engine.play('cloche_ville', { at: { gain: 0.7, pan: 0.2, cutoff: space.inside ? 600 : 1800, wet: 1.4 } });
+      if (this.night !== null && playing && !rush) engine.play('cloche_ville', { at: { gain: 0.7, pan: 0.2, cutoff: space.sheltered ? 600 : 1800, wet: 1.4 } });
       this.night = clock.night;
     }
 

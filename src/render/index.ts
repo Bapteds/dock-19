@@ -4,7 +4,7 @@ import {
   OrthographicCamera, PCFShadowMap, PlaneGeometry, RGBAFormat, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { driveSettings, type Frame, type Renderer } from '../app/api';
-import { PHONE_OPEN, V4_OPEN, areHostile, cellAt, cellCenter, cellIndex, civicOf, districtAt, distance, inMap, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById, isUpstairs } from '../core/query';
+import { angleDelta, INSIDE, PHONE_OPEN, V4_OPEN, areHostile, cellAt, cellCenter, cellIndex, civicOf, districtAt, distance, inMap, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById, isUpstairs } from '../core/query';
 import type { AssetId, Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Mind, PropertyDef, PropertyUse, Unit, Vec2, WeaponId } from '../core/types';
 import { moodOf } from '../core/npc';
 import { isPhoneOut } from '../core/phone/read';
@@ -285,6 +285,14 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   const insideOf = ({ state }: Frame): boolean => !!state.homes.active?.enteredBy || !!state.homes.sheet || civicOf(state) !== null;
   /** À un autre étage que le personnage : on ne le voit pas. */
   const elsewhere = (u: Unit): boolean => isUpstairs(u.pos) && u.pos.level !== hero.pose?.unit.pos.level;
+  /** À son étage, quelqu'un lui en veut ou a donné l'alerte : le changement d'étage ne le cache pas. */
+  function threatened(frame: Frame): boolean {
+    const own = hero.pose?.unit, mission = frame.state.mission;
+    if (!own || !mission || !frame.state.homes.sheet) return false;
+    return mission.units.some((u) => u !== own && u.visible && u.life === 'actif' && u.pos.level === own.pos.level && (areHostile(own, u) || isFoe(frame, u) || mindOf(frame, u)?.mode === 'alerte'));
+  }
+  /** Dans la rue, ou à l'étage du personnage. Le reste n'est pas à l'image. */
+  const onFloor = (p: Vec2 | Cell): boolean => ((p.level ?? 0) >= INSIDE ? p.level : 0) === (hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level : 0);
   /** Unité du corps qu'il porte. */
   const carriedUnit = ({ state }: Frame): EntityId | null => state.npc.bodies.find((b) => b.id === state.player.bodyId)?.unitId ?? null;
   const mindOf = (frame: Frame, u: Unit): Mind | null => frame.state.npc.minds[u.id] ?? null;
@@ -450,14 +458,25 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   }
 
   /** Où va la vue : à cette distance devant elle, la ville se prépare déjà. Lissé, pour ne pas refaire le même morceau à chaque virage. */
-  const drift = { x: 0, z: 0, ax: 0, az: 0 };
+  const drift = { x: 0, z: 0, ax: 0, az: 0, turn: 0, facing: 0 };
   /** Rayon au sol de ce que montre la caméra, ombres et débords compris, en mètres. */
   const sight = (): number => Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2 + 12;
   function heading(dt: number): { x: number; z: number } {
-    const { target } = iso, vx = (target.x - drift.x) / Math.max(dt, 0.004), vz = (target.z - drift.z) / Math.max(dt, 0.004), jump = Math.hypot(vx, vz) > 90, k = 1 - Math.exp(-dt * 1.4);
+    const { target } = iso, vx = (target.x - drift.x) / Math.max(dt, 0.004), vz = (target.z - drift.z) / Math.max(dt, 0.004), jump = Math.hypot(vx, vz) > 90;
     drift.x = target.x; drift.z = target.z;
-    drift.ax += ((jump ? 0 : vx * STREAM_LEAD) - drift.ax) * k;
-    drift.az += ((jump ? 0 : vz * STREAM_LEAD) - drift.az) * k;
+    // En voiture, la route tourne avec le volant : on prépare ce qui vient après le virage, pas ce qui est tout droit.
+    const car = last && ridden !== null ? vehicleById(last.state, ridden) : null;
+    let gx = vx * STREAM_LEAD, gz = vz * STREAM_LEAD, k = 1 - Math.exp(-dt * 1.4);
+    // Tant que la vue rejoint une voiture lointaine, c'est le chemin de la vue qui compte.
+    if (car && Math.abs(car.speed) > 6 && Math.hypot(car.pos.x - target.x, car.pos.z - target.z) < 60) {
+      const rate = angleDelta(drift.facing, car.heading) / Math.max(dt, 0.004), t = Math.min(1, dt * 5);
+      drift.turn += (Math.max(-2.5, Math.min(2.5, rate)) - drift.turn) * t;
+      const bend = Math.max(-1.2, Math.min(1.2, drift.turn * 0.6 + car.steer * Math.sign(car.speed) * 0.4)), h = car.heading + bend, far = car.speed * STREAM_LEAD;
+      gx = Math.sin(h) * far; gz = Math.cos(h) * far; k = 1 - Math.exp(-dt * 3);
+    } else drift.turn = 0;
+    drift.facing = car?.heading ?? 0;
+    drift.ax += ((jump ? 0 : gx) - drift.ax) * k;
+    drift.az += ((jump ? 0 : gz) - drift.az) * k;
     return { x: drift.ax, z: drift.az };
   }
 
@@ -596,7 +615,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     if (frame) {
       const { rooms, mission } = frame.state;
       key = Object.values(rooms).map((r) => r.level).join('/');
-      if (mission) key += `|${mission.id}|${mission.props.map((p) => p.id).join()}|${mission.containers.map((c) => `${c.id}${c.opened ? 'o' + Math.round((openness.get(c.id) ?? 0) * 12) : ''}`).join()}|${signs.map((p) => p.id).join()}|${owned.map((p) => `${p.id}${frame.state.estate.list[p.id].use}`).join()}`;
+      if (mission) key += `|${hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level : 0}|${mission.id}|${mission.props.map((p) => p.id).join()}|${mission.containers.map((c) => `${c.id}${c.opened ? 'o' + Math.round((openness.get(c.id) ?? 0) * 12) : ''}`).join()}|${signs.map((p) => p.id).join()}|${owned.map((p) => `${p.id}${frame.state.estate.list[p.id].use}`).join()}`;
     }
     if (key === dynamicKey) return;
     dynamicKey = key;
@@ -618,7 +637,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     }
     const mission = frame.state.mission;
     if (mission) {
-      for (const c of mission.containers) { const p = containerPlace(c, mission); if (p) list.push(p); }
+      for (const c of mission.containers) if (onFloor(c.cell)) { const p = containerPlace(c, mission); if (p) list.push(p); }
       for (const p of mission.props) {
         const c = rectCenter(p.rect);
         const placed: Placed = { asset: p.asset, x: c.x, z: c.z, rotY: (p.rot * Math.PI) / 2 };
@@ -953,7 +972,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       }
     }
     for (const c of mission.containers) {
-      if (c.opened || c.progress <= 0) continue;
+      if (c.opened || c.progress <= 0 || !onFloor(c.cell)) continue;
       const body = c.kind === 'corps' ? unitById(state, c.unitId) : null;
       const p = body ? body.pos : cellCenter(c.cell);
       marks.add(SHAPE.arc, p.x, 0.08, p.z, 1.3, 1.3, 0, GOLD, 1, c.progress);
@@ -1045,6 +1064,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (settings.screenShake) iso.shake(amount / (1 + distance(at, iso.target) * 0.05));
     };
     const seen = (id: EntityId) => unitById(state, id)?.visible ?? true;
+    // Ce qui se passe à un autre étage, ou dans la rue pendant qu'il est à l'étage : ni éclat, ni tache, ni secousse.
+    const place = 'from' in event && typeof event.from === 'object' && event.from ? event.from : 'pos' in event ? event.pos : null;
+    if (place && !onFloor(place)) return;
     switch (event.type) {
       case 'shot': {
         d3.set(event.aim.x - event.from.x, 0, event.aim.z - event.from.z);
@@ -1266,7 +1288,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       // Corps sans unité : resté là depuis une autre sortie, porté, ou dans un coffre (alors invisible).
       const present = new Set(mission.units.filter((u) => u.life !== 'parti').map((u) => u.id)), carried = carriedUnit(frame);
       for (const b of state.npc.bodies) {
-        if (b.vehicleId !== null || aftermath?.covered.has(b.id) || (b.unitId !== null && present.has(b.unitId)) || (b.homeId !== null && b.homeId !== home?.shown?.id)) continue;
+        if (b.vehicleId !== null || aftermath?.covered.has(b.id) || (b.unitId !== null && present.has(b.unitId)) || (b.homeId !== null && !home?.holds(b.homeId))) continue;
         const mine = b.id === state.player.bodyId;
         people.set({
           id: b.id, model: b.model, faction: 'civil', x: b.pos.x, z: b.pos.z, heading: (b.id * 2.4) % 6.28, clip: mine ? 'carried' : 'Death', speed: 0, weapon: 'poings',
@@ -1562,7 +1584,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       follow(frame?.state ?? null);
       sky.update(frame?.state ?? null, realDt);
       hero.update(frame, map, realDt, dt);
-      home?.update(frame, iso.dir, realDt);
+      home?.update(frame, iso.dir, realDt, iso.target, hero.pose, !!frame && threatened(frame));
       if (hero.pose) hurt.update(hero.pose.unit.life === 'actif' ? hero.pose.unit.hp / hero.pose.unit.stats.maxHp : 0, dt);
       updateView(frame, realDt);
       lookout?.update(frame, realDt);
@@ -1585,7 +1607,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
       marks.begin();
       if (V4_OPEN && frame) {
-        const inside = home?.shown?.id ?? null;
+        const inside = home?.shown ? home : null;
         aftermath?.update(frame.state, iso.target, inside);
         aftermath?.draw(frame.state, marks, fx, inside, iso.target);
         shutters(frame.state);
@@ -1594,9 +1616,10 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (PHONE_OPEN) phone.update(frame, hero.pose, realDt, hero.pose && people ? people.handOf(hero.pose.unit.id) : null, frame && dashboard(frame), fx);
       if (frame) {
         for (const e of frame.events) { react(frame, e); live?.react(e, frame.state.time.now); minds.react(e, frame); }
-        for (const f of mission?.fires ?? []) if (!paused) fx.fire(f.pos.x, f.pos.z, f.radius, Math.min(1, f.timeLeft / 1.5), dt);
+        fx.setLevel(hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level! : 0);
+        for (const f of mission?.fires ?? []) if (!onFloor(f.pos)) continue; else if (!paused) fx.fire(f.pos.x, f.pos.z, f.radius, Math.min(1, f.timeLeft / 1.5), dt);
         else fx.fire(f.pos.x, f.pos.z, f.radius, 1, 0);
-        for (const s of mission?.smokes ?? []) fx.cloud(s.id, s.pos.x, s.pos.z, s.radius, Math.min(1, s.timeLeft / 2.5));
+        for (const s of mission?.smokes ?? []) if (onFloor(s.pos)) fx.cloud(s.id, s.pos.x, s.pos.z, s.radius, Math.min(1, s.timeLeft / 2.5));
       }
       stacks();
       beams.update(iso.target, sight(), fx, iso.dir);
@@ -1624,7 +1647,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         if (hero.pose && hero.pose.unit.vehicleId === null && hero.pose.unit.life === 'actif') hurt.blow(marks, hero.pose);
         aim.update(frame, map, conducted(frame), cursor && onBody(frame, cursor), cursor, iso.angle, realDt, marks, over);
       }
-      minds.update(frame, dt, iso.right, iso.up, hero.pose, (u) => restOf(frame!, u), marks, over);
+      minds.update(frame, dt, iso.right, iso.up, hero.pose && { ...hero.pose, level: hero.pose.unit.pos.level }, (u) => restOf(frame!, u), marks, over);
       marks.end();
       over.end();
       sky.frame(iso.target, Math.min(CITY_ZOOM_MAX, iso.view * Math.max(1, iso.aspect) * 0.62));
@@ -1640,7 +1663,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       fx.uRight.value.copy(iso.right); fx.uUp.value.copy(iso.up); fx.uView.value.copy(iso.dir);
       gl.setRenderTarget(post.target);
       gl.render(scene, iso.camera);
-      post.present(gl, high);
+      post.present(gl, high, home?.veil);
       stats = { calls: gl.info.render.calls, triangles: gl.info.render.triangles, ms: performance.now() - start, scale, lights: 6, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures };
     },
 
@@ -1664,14 +1687,14 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         const perMetre = canvas.getBoundingClientRect().height / iso.view;
         let best = Math.max(13, perMetre * 0.42);
         for (const u of mission.units) {
-          if (!u.visible || u.life === 'parti' || u.life === 'mort' || u.vehicleId !== null) continue;
+          if (!u.visible || u.life === 'parti' || u.life === 'mort' || u.vehicleId !== null || elsewhere(u)) continue;
           const p = placeOf(u, last.alpha);
           const d = capsuleDistance(clientX, clientY, p.x, p.z, u.life === 'a_terre' ? 0.3 : u.crouched ? 1.1 : 1.75);
           if (d < best) { best = d; unitId = u.id; }
         }
         best = Math.max(14, perMetre * 0.55);
         for (const c of mission.containers) {
-          if (c.opened) continue;
+          if (c.opened || !onFloor(c.cell)) continue;
           const p = (c.kind === 'corps' ? unitById(last.state, c.unitId)?.pos : null) ?? cellCenter(c.cell);
           const d = capsuleDistance(clientX, clientY, p.x, p.z, c.kind === 'corps' ? 0.4 : 1.3);
           if (d < best) { best = d; containerId = c.id; }

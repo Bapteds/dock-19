@@ -30,10 +30,11 @@ export interface Piece {
 }
 
 /** Place en plus quand il en manque. */
-const GROW = 1.12;
+const GROW = 1.3;
 const list = (n: number): BufferAttribute => new BufferAttribute(new Uint32Array(n), 1).setUsage(DynamicDrawUsage);
 
-interface Slot { box: Box3; shadow: boolean; vertex: number; index: number; count: number; vertices: number; indices: number }
+/** `rev` : change avec le contenu, jamais deux fois le même. */
+interface Slot { rev: number; box: Box3; shadow: boolean; vertex: number; index: number; count: number; vertices: number; indices: number }
 /** Liste de triangles d'une passe. Deux tampons en alternance : jamais d'écriture dans celui que la carte graphique lit encore. */
 interface Pass { index: BufferAttribute; spare: BufferAttribute; count: number; key: string }
 
@@ -84,7 +85,7 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
   private vertices: Room;
   private indices: Room;
   private passes = new Map<string, Pass>();
-  private version = 0;
+  private rev = 0;
   /** Les sommets peuvent descendre jusqu'au sol dans le shader. */
   sinks = false;
   private next = 1;
@@ -112,7 +113,8 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
     let vertex = this.vertices.take(vertices), index = this.indices.take(indices);
     if (vertex < 0) { this.growVertices(vertices); vertex = this.vertices.take(vertices); }
     if (index < 0) { this.growIndices(indices); index = this.indices.take(indices); }
-    this.slots.set(id, { box: new Box3(), shadow: p.shadow, vertex, index, count: 0, vertices, indices });
+    this.slots.set(id, { rev: ++this.rev, box: new Box3(), shadow: p.shadow, vertex, index, count: 0, vertices, indices });
+    this.used += vertices;
     this.replace(id, p.geometry);
     return id;
   }
@@ -122,13 +124,13 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
     this.slots.delete(id);
     this.vertices.give(s.vertex, s.vertices);
     this.indices.give(s.index, s.indices);
-    this.version++;
+    this.used -= s.vertices;
   }
   /** Change le contenu d'un bloc, dans la place réservée à la pose. */
   replace(id: number, geometry: BufferGeometry | null): void {
     const s = this.slots.get(id);
     if (!s) return;
-    this.version++;
+    s.rev = ++this.rev;
     s.count = 0;
     if (!geometry) return;
     const index = geometry.index!;
@@ -149,6 +151,9 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
     if (this.sinks) s.box.min.y = Math.min(0, s.box.min.y);
     geometry.dispose();
   }
+  private used = 0;
+  /** Part prise de la place réservée, de 0 à 1. */
+  get load(): number { return this.used / this.vertices.size; }
   /** Sommets et indices pris, et place réservée : pour les mesures. */
   usage(): Record<string, unknown> {
     let vertices = 0, indices = 0;
@@ -189,7 +194,7 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
   }
 
   /** Seuls ces blocs sont dessinés. Null : tous. */
-  show(only: ReadonlySet<number> | null): void { this.only = only; this.version++; }
+  show(only: ReadonlySet<number> | null): void { this.only = only; }
   private only: ReadonlySet<number> | null = null;
 
   private select(name: string, camera: Camera): void {
@@ -197,7 +202,8 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
     frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem);
     const seen: Slot[] = [];
     for (const [id, s] of this.slots) if (s.count > 0 && (!this.only || this.only.has(id)) && (s.shadow || name !== 'ombre') && frustum.intersectsBox(s.box)) seen.push(s);
-    const key = `${this.version}:${seen.map((s) => s.index).join()}`;
+    // Un bloc qui arrive hors de cette vue n'y change rien : la liste n'est pas renvoyée.
+    const key = seen.map((s) => s.rev).join();
     if (key !== p.key) {
       p.key = key;
       p.count = 0;

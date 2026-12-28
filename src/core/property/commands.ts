@@ -6,11 +6,12 @@ import { ESTATE, MISSIONS, VEHICLES } from '../../data';
 import { canPay, payFrom } from '../economy';
 import { gain } from '../economy/resources';
 import { playerUnit } from '../player/move';
-import { V4_OPEN, distance, isActive, newId, plateOf } from '../query';
+import { V4_OPEN, distance, isActive, isUpstairs, newId, plateOf } from '../query';
 import type {
   EventOf, GameState, PropertyCommand, PropertyDef, PropertyState, Purse, RejectReason, SimContext, Vec2,
 } from '../types';
 import { getMap } from '../world';
+import { isAtProperty, isInFlat } from './keys';
 import { TENANCY, cash, moveIn, spread } from './lease';
 import {
   HIDEOUT_PLACE, garagePlaces, isFrozen, propertyDef, propertyPrices, rehouse, repaintPrice,
@@ -23,13 +24,21 @@ export function short(state: GameState, money: number, purse: Purse): RejectReas
   if (canPay(state, cash(money), purse)) return null;
   return purse === 'propre' && canPay(state, cash(money), 'libre') ? 'argent_propre' : 'trop_cher';
 }
-/** Le personnage est à pied devant ce point. */
+/** Le personnage est à pied devant ce point, dans la rue. */
 export function isAt(state: GameState, pos: Vec2): boolean {
   const unit = playerUnit(state);
-  return unit !== null && isActive(unit) && unit.vehicleId === null && distance(unit.pos, pos) <= MISSIONS.sortie.interactDistance;
+  return unit !== null && isActive(unit) && unit.vehicleId === null && !isUpstairs(unit.pos) && distance(unit.pos, pos) <= MISSIONS.sortie.interactDistance;
 }
 export const away = (state: GameState, pos: Vec2 | undefined): RejectReason | null =>
   state.phase === 'planque' || (pos && isAt(state, pos)) ? null : 'hors_de_portee';
+/** Même chose pour un bien : devant sa porte ou, s'il est dans un immeuble, chez lui. */
+export const awayFrom = (state: GameState, def: PropertyDef): RejectReason | null =>
+  state.phase === 'planque' || isAtProperty(state, def, true) ? null : 'hors_de_portee';
+/** Il y est : le bien ne change pas de main sous ses pieds. */
+function standsIn(state: GameState, def: PropertyDef): boolean {
+  const unit = playerUnit(state);
+  return unit !== null && isInFlat(unit, def);
+}
 export const dealer = () => getMap().services.find((s) => s.kind === 'concessionnaire');
 
 /**
@@ -46,13 +55,13 @@ export function checkPropertyCommand(state: GameState, c: PropertyCommand, met =
   switch (c.type) {
     case 'buy_property':
       if (s.tenure === 'achete') return 'inutile';
-      return locked(state, def) ?? away(state, def.door) ?? short(state, prices.buy, 'propre');
+      return locked(state, def) ?? awayFrom(state, def) ?? short(state, prices.buy, 'propre');
     case 'squat_property':
       if (s.tenure !== 'aucune' || !ESTATE.kinds[def.kind].uses.includes('planque')) return 'inutile';
       if (locked(state, def)) return 'verrouille';
       if (Object.values(estate.list).filter((o) => o.tenure === 'squat').length >= ESTATE.squat.max) return 'deja_fait';
       // On l'occupe en y entrant, jamais depuis la planque.
-      return isAt(state, def.door) ? null : 'hors_de_portee';
+      return isAtProperty(state, def, true) ? null : 'hors_de_portee';
     case 'leave_squat':
       return s.tenure === 'squat' ? null : 'introuvable';
     default:
@@ -63,14 +72,16 @@ export function checkPropertyCommand(state: GameState, c: PropertyCommand, met =
   switch (c.type) {
     case 'sell_property':
       if (s.tenant) return 'bien_occupe';
-      return away(state, def.door) ?? (rehouse(state, def.id) ? null : 'garage_plein');
+      // Dedans, il en sort d'abord : l'acheteur ne le trouve pas chez lui.
+      if (standsIn(state, def)) return 'hors_de_portee';
+      return awayFrom(state, def) ?? (rehouse(state, def.id) ? null : 'garage_plein');
     case 'set_property_use':
       if (s.use === c.use || !ESTATE.kinds[def.kind].uses.includes(c.use)) return 'inutile';
       if (s.tenant) return 'bien_occupe';
-      return away(state, def.door) ?? (rehouse(state, def.id) ? null : 'garage_plein');
+      return awayFrom(state, def) ?? (rehouse(state, def.id) ? null : 'garage_plein');
     case 'renovate_property':
       if (s.level >= ESTATE.renovation.max) return 'niveau_max';
-      return away(state, def.door) ?? short(state, prices.renovate, 'propre');
+      return awayFrom(state, def) ?? short(state, prices.renovate, 'propre');
     case 'accept_tenant':
       if (s.tenant) return 'bien_occupe';
       return s.use === 'location' && s.candidate ? null : 'introuvable';

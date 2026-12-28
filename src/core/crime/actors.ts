@@ -4,7 +4,7 @@
  */
 import { giveOrder } from '../combat';
 import { linkUnit } from '../npc';
-import { distance, headingTo, isActive, streetAt, unitById, nearestStreet } from '../query';
+import { distance, headingTo, isActive, unitById, nearestStreet } from '../query';
 import type { EnemyId, EntityId, MissionState, Person, SimContext, Unit, Vec2 } from '../types';
 import { roomFor, spawnEnemy } from '../world';
 import { hiddenSpot, otherEntries } from '../world/spawn';

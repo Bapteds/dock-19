@@ -6,20 +6,23 @@
  * `react.ts` : réactions et appel. `demand.ts` : exiger. `witness.ts` : signalements et souvenirs. `bodies.ts` : les corps.
  */
 import { ENEMIES, NPC, WEAPONS } from '../../data';
-import { cellCenter, distance, inRect, isActive, nearestStreet } from '../query';
+import { cellCenter, distance, isActive, nearestStreet, rectCenter } from '../query';
 import type { HeldWeaponId, MissionState, NpcState, Resident, SimContext, TemperId, Unit, Vec2 } from '../types';
-import { doorState, homeById, lineOfSight, roomFor, spawnEnemy } from '../world';
+import { doorState, homeById, inHome, lineOfSight, roomFor } from '../world';
 import { doubtOf, listenBehindDoor, placesIn, roused, settled } from './behind';
 import { BODY_TICKS, addBody, stepBodies } from './bodies';
-import { createMind, openScene, outing, setMode, type Scene } from './common';
+import { bring, createMind, onMap, openScene, outing, setMode, type Scene } from './common';
 import { hear, shock, stepMinds } from './mind';
 import { householdOf, presentAt } from './people';
 import { isAsleep } from './residents';
+import { closeTower, guardDied, isGuard, stepTower } from './tower';
 import { addGrudge, fade, grudgeOf, noteSight, testify } from './witness';
 
 /** V4. `finderOf` : qui voit ce corps. `removeBody` : emporté par les secours, pour `crime`. */
 export { finderOf, placeBody, removeBody } from './bodies';
 export { applyNpcCommand, checkNpcCommand, npcInteractions } from './demand';
+/** Vague 5. `mailboxes` : les noms du hall. `leaveFloor` : l'étage se ferme, chacun retourne à sa vie en données. */
+export { leaveFloor, mailboxes } from './tower';
 export { emptyHours, isAsleep, residentsAtHome, residentsOf } from './residents';
 export { isWatched, lightAt } from './senses';
 /** `noteSight`, `testify` : pour les passants légers de `crowd`. */
@@ -52,6 +55,7 @@ export function stepNpc(ctx: SimContext): void {
     // Hors de la ville, il ne reste que le temps qui passe. Sans personnage, tout est vide : rien ne change.
     for (const id in npc.minds) delete npc.minds[id];
     settled(npc);
+    closeTower(ctx);
     // La maison se referme aussi quand la sortie s'arrête : le vol compte quand même.
     for (const e of ctx.lastEvents) if (e.type === 'home_left') robbed(ctx, e.homeId, e.taken);
     if (time.tick % SLOW === 0) fade(ctx, SLOW * ctx.dt);
@@ -63,6 +67,7 @@ export function stepNpc(ctx: SimContext): void {
   listenBehindDoor(s, ctx.lastEvents);
   hear(s, ctx.lastEvents);
   stepMinds(s);
+  stepTower(s, ctx.lastEvents);
   if (npc.bodies.length && time.tick % BODY_TICKS === 0) stepBodies(ctx, mission, (finder, body) => shock(s, finder, body.pos));
   if (time.tick % SLOW) return;
   fade(ctx, SLOW * ctx.dt);
@@ -89,7 +94,8 @@ function readEvents(s: Scene): void {
       case 'unit_died': {
         const u = byId.get(e.unitId), residentId = npc.minds[e.unitId]?.residentId;
         if (e.faction !== 'civil' || !u) break;
-        if (residentId) {
+        if (residentId && isGuard(npc.minds[e.unitId])) guardDied(ctx, residentId);
+        else if (residentId) {
           npc.memo[away(residentId)] = true;
           npc.grudges = npc.grudges.filter((g) => g.residentId !== residentId);
         }
@@ -131,9 +137,9 @@ export function populateHome(ctx: SimContext, homeId: string): void {
     if (!present.includes(p.resident.id)) continue;
     if (roomFor(ctx, mission, 1) < 1) break;
     const up = roused(ctx, home, p, ENEMIES.habitant.speed);
-    const u = place(s, mission, p.resident, up?.pos ?? p.pos, up?.look ?? p.look, p.asleep && !up);
+    const u = place(s, p.resident, up?.pos ?? p.pos, up?.look ?? p.look, p.asleep && !up);
     // Coupé du reste de la ville par un obstacle : mieux vaut absent que dans la rue.
-    if (!inRect(u.pos, home.interior)) {
+    if (!inHome(map, home, u.pos)) {
       mission.units = mission.units.filter((o) => o !== u);
       delete npc.minds[u.id];
       continue;
@@ -151,9 +157,9 @@ export function populateHome(ctx: SimContext, homeId: string): void {
 }
 const isPlaced = (s: Scene, r: Resident): boolean => Object.values(s.npc.minds).some((m) => m.residentId === r.id);
 
-function place(s: Scene, mission: MissionState, r: Resident, pos: Vec2, look: Vec2, asleep: boolean): Unit {
+function place(s: Scene, r: Resident, pos: Vec2, look: Vec2, asleep: boolean): Unit {
   const { ctx } = s, home = homeById(ctx.map, r.homeId)!;
-  const u = spawnEnemy(ctx, mission, 'habitant', 'habitant', pos, null, look, home.streetId ?? nearestStreet(ctx.map, pos));
+  const u = bring(s, 'habitant', pos, look, home.streetId ?? nearestStreet(ctx.map, pos));
   u.name = r.name;
   u.model = r.model;
   const mind = createMind(s, u, r.temper, r.id, asleep);
@@ -181,11 +187,11 @@ function comeHome(s: Scene): void {
     if (s.team.some((o) => distance(o.pos, def.doorOutside) < NPC.vision.range && lineOfSight(state, map, o.pos, def.doorOutside))) return;
     if (mission.units.some((o) => isActive(o) && distance(o.pos, def.doorOutside) < 1) || roomFor(ctx, mission, 1, false) < 1) return;
     npc.memo.presents = [...known.filter(Boolean), r.id].join(',');
-    const inside = { x: def.interior.cx + def.interior.w / 2, z: def.interior.cz + def.interior.d / 2 };
-    const u = place(s, mission, r, def.doorOutside, inside, false), mind = npc.minds[u.id];
+    const inside = onMap(s, rectCenter(def.interior));
+    const u = place(s, r, def.doorOutside, inside, false), mind = npc.minds[u.id];
     mind.memo.rentre = true;
     mind.memo.seuilA = now + NPC.homecoming.linger;
-    ctx.emit({ type: 'noise_made', pos: cellCenter(def.door), radius: NPC.homecoming.doorNoise, unitId: u.id, cause: 'porte' });
+    ctx.emit({ type: 'noise_made', pos: onMap(s, cellCenter(def.door)), radius: NPC.homecoming.doorNoise, unitId: u.id, cause: 'porte' });
     if ((home.enteredBy === 'cle' || home.enteredBy === 'crochetage') && doorState(state, def.id) !== 'forcee') return;
     mind.memo.porte = true;
     mind.suspicion = NPC.suspicion.mefiantAt;

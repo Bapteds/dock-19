@@ -54,8 +54,8 @@ export function applyShifts(state: GameState, map: MapDef, applied: Shifts = {})
   for (const b of state.npc.bodies) { const m = owner(b.homeId); if (m && onPlacement(m.old, b.pos, DOORSTEP)) point(b.pos, m); }
   for (const t of [...state.crime.traces, ...state.crime.cases]) { const m = owner((t as { buildingId?: string | null }).buildingId); if (m && onPlacement(m.old, t.pos, DOORSTEP)) point(t.pos, m); }
   for (const [home, objects] of Object.entries(state.homes.added ?? {})) for (const o of objects) { const m = owner(home); if (m) cell(o.rect, m); }
-  // Cambriolage : l'équipe à la porte ou à la fenêtre suit aussi, sinon le crochetage en cours s'arrête.
-  const door = owner(state.homes.active?.homeId);
+  // Cambriolage ou porte d'immeuble : l'équipe à la porte ou à la fenêtre suit aussi, sinon le crochetage en cours s'arrête. Ceux de `homes.trips` : plus bas, comme le reste.
+  const door = owner(state.homes.active?.homeId ?? state.homes.hall?.towerId);
   if (door) for (const u of state.mission?.units ?? []) if (u.vehicleId === null && u.faction === 'equipe' && onPlacement(door.old, u.pos, DOORSTEP)) { point(u.pos, door); point(u.prevPos, door); u.path = []; }
 
   const walk = (o: unknown): void => {

@@ -20,6 +20,7 @@ import { LOOT_NAMES, WAY_NAMES, canSurrender, openFurniture, ranked, type Offer 
 import { slow } from './hero';
 import { store, useMission } from './store';
 import { REASONS, money } from './text';
+import { FloorTag, Lift, Mailboxes, lockOf } from './tower';
 
 type Side = 'droite' | 'gauche' | 'dessous' | 'dessus';
 /** Millisecondes de place libre avant de revenir à sa place habituelle. */
@@ -71,7 +72,7 @@ export function NearHero() {
     follow();
     return () => cancelAnimationFrame(raf);
   }, []);
-  return <div class="pres" ref={ref} data-hud><Threaten /><Lock /><Found /><Act /></div>;
+  return <div class="pres" ref={ref} data-hud><Threaten /><Lock /><Found /><Lift /><Mailboxes /><Act /><FloorTag /></div>;
 }
 
 /** Une arme levée se sent jusqu'à deux fois la portée de la voix, à 15 degrés près : comme dans `npc/react.ts`. */
@@ -107,7 +108,8 @@ function Threaten() {
 const progress = (u: Unit): number | null => (u.actionTotal > 0 && u.actionLeft > 0 ? Math.round((1 - u.actionLeft / u.actionTotal) * 20) / 20 : null);
 /** Tâche de cambriolage tenue par lui : entrée ou fouille. Son avancée est dessinée au sol par le rendu. */
 function task(s: GameState, u: Unit): string | null {
-  const { active } = s.homes, t = active?.task;
+  const { active, hall } = s.homes, t = active?.task;
+  if (hall?.unitId === u.id && !hall.lock) return WAY_NAMES.force;
   if (!active || t?.unitId !== u.id || active.lock) return null;
   const loot = t.kind === 'fouille' ? interiorOf(store.api.map, active.homeId)?.furniture.find((f) => f.index === t.index)?.loot : null;
   // Déjà entré : la même tâche le fait ressortir, toujours par la fenêtre.
@@ -128,10 +130,10 @@ function Act() {
     const u = hero(s);
     if (!u) return '';
     const p = proposal(s), t = task(s, u);
-    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), u.order?.type, doing(u), progress(u) !== null, t, s.homes.active?.lock !== null, canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true, startled(s) !== null, obeys(s, p), stalls(s)].join('|');
+    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), u.order?.type, doing(u), progress(u) !== null, t, lockOf(s) !== null, store.local.lift !== null, canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true, startled(s) !== null, obeys(s, p), stalls(s)].join('|');
   });
   const s = store.api.getState()!, u = hero(s);
-  if (!u || !isActive(u) || s.homes.active?.lock) return null;
+  if (!u || !isActive(u) || lockOf(s) || store.local.lift) return null;
   if (s.player.memo.rendu === true) return <p class="invite"><b>Mains levées</b><small>bouge pour te raviser</small></p>;
   const agir = <kbd>{keyLabel('agir')}</kbd>;
   const now = task(s, u);
@@ -184,8 +186,8 @@ function Found() {
 
 /** Crochetage : l'aiguille va et vient, il faut appuyer dans la zone verte. */
 function Lock() {
-  const m = useMission((_, s) => { const l = s.homes.active?.lock; return l ? [l.startedAt, l.hits, l.misses, l.center, l.width].join('|') : ''; });
-  const lock = m && store.api.getState()!.homes.active?.lock;
+  const m = useMission((_, s) => { const l = lockOf(s); return l ? [l.startedAt, l.hits, l.misses, l.center, l.width].join('|') : ''; });
+  const lock = m ? lockOf(store.api.getState()!) : null;
   return lock ? <Needle lock={lock} /> : null;
 }
 function Needle({ lock }: { lock: LockTest }) {
@@ -194,7 +196,7 @@ function Needle({ lock }: { lock: LockTest }) {
     let raf = 0;
     const move = () => {
       raf = requestAnimationFrame(move);
-      const s = store.api.getState(), l = s?.homes.active?.lock;
+      const s = store.api.getState(), l = s && lockOf(s);
       // L'instant du pas décide : on montre celui-là, sans avance ni retard.
       if (s && l && ref.current) ref.current.style.left = `${(needleAt(l, s.time.now) * 100).toFixed(1)}%`;
     };

@@ -4,6 +4,7 @@ import { angleDelta, clamp, distance, headingTo, toCell, vehicleById } from '../
 import type { CoverLevel, GameState, HitEstimate, MapDef, Unit } from '../types';
 import { isDirect } from '../player/move';
 import { coverAgainst, coverAt, lineOfSight } from '../world';
+import { apart } from '../world/deck';
 import { isUnaware, mem, weaponOf } from './state';
 
 export interface HitDetail extends HitEstimate {
@@ -48,6 +49,12 @@ export function computeHit(
   out.guard = 'couverture';
   out.cover = 'aucune';
   out.flanked = false;
+  // Un étage au-dessus ou au-dessous : aucun coup ne passe un plancher.
+  if (apart(shooter.pos, target.pos)) {
+    out.inRange = false;
+    out.chance = out.open = 0;
+    return out;
+  }
 
   const hands = isDirect(state, shooter) ? PLAYER.hands : null;
   const { intent } = state.player;

@@ -11,7 +11,7 @@ import { AI, MISSIONS, WEAPONS } from '../../data';
 import { cellCenter, distance, inRect, toCell } from '../query';
 import type { MissionKind, MissionState, SimContext, Unit } from '../types';
 import { isWalkable } from '../world';
-import { type AiUnit, type Brain, act, alliesOf, attacked, bark, face, hold, inTown, num, setPoint } from './common';
+import { type AiUnit, type Brain, act, alliesOf, attacked, bark, beside, face, hold, inTown, num, setPoint } from './common';
 import { shotAt } from './arrest';
 import { isFeudEnemy } from './feud';
 
@@ -103,7 +103,7 @@ export function thinkWarning(b: Brain, u: AiUnit): void {
   }
   const closer = alliesOf(b, u).filter((o) => warning(b, o) && distance(o.pos, boss.pos) < d).length;
   if (!away && closer < HANDS && d > FACE_OFF + 1) {
-    const cell = toCell({ x: boss.pos.x + ((u.pos.x - boss.pos.x) / d) * FACE_OFF, z: boss.pos.z + ((u.pos.z - boss.pos.z) / d) * FACE_OFF });
+    const cell = toCell(beside(boss.pos, boss.pos.x + ((u.pos.x - boss.pos.x) / d) * FACE_OFF, boss.pos.z + ((u.pos.z - boss.pos.z) / d) * FACE_OFF));
     if (isWalkable(b.ctx.state, b.ctx.map, cell) && act(b, u, { type: 'aller', to: cellCenter(cell), run: false })) return;
   }
   if (d > FACE_OFF + 1) face(b, u, boss.pos);

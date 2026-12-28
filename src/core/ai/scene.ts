@@ -16,8 +16,9 @@ import { promote, walkersNear } from '../crowd';
 import { angleDelta, cellCenter, distance, headingTo, isActive, toCell, vehicleById } from '../query';
 import { callPlace, callStatus } from '../traffic';
 import { PLAYER_ID, type CaseFile, type EmergencyCall, type EntityId, type GameState, type Unit, type Vec2, type Vehicle, type Walker } from '../types';
-import { getMap, isWalkable, lineOfSight } from '../world';
+import { homeDef, isWalkable, lineOfSight } from '../world';
 import { callPatrol } from '../world/police';
+import { apart } from '../world/deck';
 import { isArresting, serveWarrant } from './arrest';
 import { type AiUnit, type Brain, act, bark, find, getPoint, goTo, hold, num, remember, setPoint } from './common';
 
@@ -170,15 +171,15 @@ const DOUBT = 3, LOOK = 14, WARN = 2, PATIENCE = 10, CLOSE = 9;
 const ownCases = (state: GameState, call: EmergencyCall | undefined): CaseFile[] => (call ? casesOf(state, call).filter((c) => c.byPlayer) : []);
 /** Encore chez sa victime : les agents fouillent la maison, une cloison ne le cache pas. */
 function stillInside({ homes: { active: at } }: GameState, own: readonly CaseFile[]): boolean {
-  return at !== null && at.enteredBy !== null && own.some((c) => c.buildingId === at.homeId);
+  return at !== null && at.enteredBy !== null && own.some((c) => (c.homeId ?? c.buildingId) === at.homeId);
 }
 /** Sur le lieu de son propre crime, ce qui le trahit : une arme en main, des vêtements tachés, ou être encore chez la victime. */
 const suspicious = (state: GameState, me: Unit, own: readonly CaseFile[], noise: Vec2 | null): boolean =>
   (own.length > 0 || noise !== null) && (me.weapon.id !== 'poings' || isStained(state) || stillInside(state, own) || insideAt(state, noise));
 /** Appelés pour du bruit, sans affaire connue (`memo.bruit_<appel>` de `crime`), ils trouvent quelqu'un dans la maison d'où il venait. */
 function insideAt({ homes: { active: at } }: GameState, noise: Vec2 | null): boolean {
-  const home = noise && at?.enteredBy ? getMap().homes.find((h) => h.id === at.homeId) : undefined;
-  return !!home && !!noise && distance(home.doorOutside, noise) <= CLOSE;
+  const home = noise && at?.enteredBy ? homeDef(at.homeId) : null;
+  return !!home && !!noise && !apart(home.doorOutside, noise) && distance(home.doorOutside, noise) <= CLOSE;
 }
 const noiseOf = ({ crime }: GameState, call: { id: EntityId; pos: Vec2 } | undefined): Vec2 | null => (call && crime.memo[`bruit_${call.id}`] === true ? call.pos : null);
 /** Le personnage se trahit sur le lieu de son propre crime (`suspicious`), ou il est recherché : les agents de la scène le prennent en chasse et préviennent les autres. `mandate` : ils fouillent chez lui, armé ou recherché ils viennent l'arrêter, après une sommation (`arrest.ts`). */
@@ -186,7 +187,7 @@ function spotChief(b: Brain, agents: AiUnit[], own: readonly CaseFile[], mandate
   const { ctx } = b, { state } = ctx, me = state.mission?.units.find((u) => u.manId === PLAYER_ID), lead = agents[0], { memo } = lead.ai;
   const wanted = state.police.level > 0, look = wanted ? LOOK : CLOSE;
   const wary = me && isActive(me) && me.vehicleId === null && (wanted || (mandate && me.weapon.id !== 'poings') || suspicious(state, me, own, noise))
-    && agents.some((a) => distance(a.pos, me.pos) <= look && (stillInside(state, own) || insideAt(state, noise) || lineOfSight(state, ctx.map, a.pos, me.pos)));
+    && agents.some((a) => distance(a.pos, me.pos) <= look && !apart(a.pos, me.pos) && (stillInside(state, own) || insideAt(state, noise) || lineOfSight(state, ctx.map, a.pos, me.pos)));
   if (!wary || !state.mission) { memo.doute = 0; return false; }
   memo.doute = num(lead, 'doute') + 1;
   if (!wanted && !mandate && memo.doute === WARN) bark(b, lead, 'police');

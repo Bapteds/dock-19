@@ -4,7 +4,7 @@ import { angleDelta, areHostile, clamp, distance, headingTo, inRect, isActive, s
 import { TICK_DT, type EntityId, type Faction, type Unit, type Vec2 } from '../types';
 import { coverAgainst } from '../world';
 import {
-  LOOK_TICKS, type AiUnit, type Brain, alliesOf, attacked, bark, contested, find, hold, inTown, knownThreats, num, reaction, remember, sees,
+  LOOK_TICKS, type AiUnit, type Brain, alliesOf, attacked, bark, beside, contested, find, hold, inTown, knownThreats, num, reaction, remember, sees,
   setPoint, setTask, tooFar,
 } from './common';
 import { arrest, betrayed, isArresting, noticeMult, standsDown, surrendered, wantedMult } from './arrest';
@@ -92,6 +92,8 @@ function endSummons(b: Brain): void {
 function tolerates(b: Brain, u: AiUnit, o: Unit): boolean {
   if (!inTown(b) || u.faction !== 'gang' || u.ai.mode === 'combat') return false;
   if (isFeudEnemy(b, u, o)) return false;
+  // Suivi jusque dans un immeuble, il n'est plus un passant.
+  if (u.ai.memo.imm !== undefined && o.faction === 'equipe') return false;
   // Sorti du quartier : l'affaire est close, sauf s'il tire de là-bas.
   if (tooFar(b, u, o.pos) && !attacked(b, u)) return true;
   if (drivesThrough(b, u, o)) return true;
@@ -266,7 +268,7 @@ function hear(b: Brain, u: AiUnit, source: Vec2, noise: number, gunshot = false)
       return;
     }
   }
-  suspect(b, u, { x: source.x + rng.range(-blur, blur), z: source.z + rng.range(-blur, blur) });
+  suspect(b, u, beside(source, source.x + rng.range(-blur, blur), source.z + rng.range(-blur, blur)));
   // La police veut voir avant de tirer.
   if (u.ai.mode === 'combat' || u.faction === 'police') return;
   u.ai.awareness = clamp(u.ai.awareness + AI.suspiciousAt * (1 - d / reach), 0, 100);

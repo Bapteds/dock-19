@@ -22,6 +22,7 @@ export const REFLECT_LAYER = 1;
 export const LOW_RES = 2;
 /** `aObj` des arbres : un objet (moins de 0,5), à part des autres pour la coupe de `lower.ts`, qui range leur hauteur 1 000 plus haut. */
 export const TREE = 0.2;
+export const isTree = (asset: string): boolean => asset.startsWith('arbre') || asset === 'corniche_palmier' || asset === 'cypres';
 
 /** Ajouté à l'`aObj` d'un bâtiment pendant ce fondu : version simple qui part, vrai modèle qui arrive. */
 export const SWAP = { out: 0.15, in: 0.3 } as const;
@@ -107,6 +108,10 @@ export const U = {
   uShut: { value: new Vector3() },
   /** Bâtiments où une lumière reste allumée jour et nuit : x0, z0, x1, z1. */
   uLit: { value: Array.from({ length: 4 }, () => new Vector4(0, 0, -1, -1)) },
+  /** Immeuble dont on connaît les habitants : son numéro (`aObj`), hauteur du rez-de-chaussée, d'un étage, et logements connus, un bit chacun (étage x 2, + 1 côté rue). */
+  uTower: { value: new Vector4(-9, 3.5, 2.8, 0) },
+  /** Direction de la rue, place de son milieu dans cette direction, et logements où l'on veille. */
+  uTowerAt: { value: new Vector4(0, 1, 0, 0) },
   /** Intérieur ouvert : ses lampes restent allumées en plein jour. */
   uInside: { value: new Vector4(0, 0, -1, -1) },
   /** Emprise de la maison ouverte, x0, z0, x1, z1 : aucune goutte devant. Vide : x1 < x0. */
@@ -141,7 +146,7 @@ export const COMMON_GLSL = /* glsl */ `
 ${LOW_GLSL}
 uniform float uSwap, uBare, uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
 uniform sampler2D uLight, uReveal, uNoise, uSolid;
-uniform vec4 uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4];
+uniform vec4 uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4], uTower, uTowerAt;
 uniform vec2 uShift, uHome;
 uniform vec3 uRide, uFog, uFogPort, uFogCentre, uDayFog, uSkyUp, uSkyDown, uMirrorSky, uShut, uBreach, uSlate;
 vec4 lightAt(vec2 p) {
@@ -244,10 +249,12 @@ if (uLowOn > .5) {
 if (uCut > .5 && vObj > -.5 && vW.y > (vObj > .5 ? 1. : 2.6)) {
   float reveal = maskAt(vW.xz + uShift * vW.y).r;
   // Bord net au pixel près : la couverture alpha du multi-échantillonnage le lisse, sans grain.
-  float cover = clamp((.5 - reveal) / max(fwidth(reveal), 1e-4) + .5, 0., 1.);
+  float cover = clamp((.5 - reveal) / max(fwidth(reveal), 1e-4) + .5, 0., 1.), tree = step(.1, vObj) * step(vObj, .5);
+  // Un arbre est tramé, jamais coupé en souche.
+  cover = max(cover, .3 * tree);
   if (cover <= 0.) discard;
   diffuseColor.a = min(diffuseColor.a, cover);
-  cutEdge = smoothstep(.16, .46, reveal);
+  cutEdge = smoothstep(.16, .46, reveal) * (1. - tree);
 }
 // Mâts, feux et leurs lampes : la couverture du multi-échantillonnage les rend transparents, sans grain ni tri.
 if (vObj < .1 && uRide.z > 0.) diffuseColor.a = min(diffuseColor.a, 1. - veil(vW));
@@ -379,6 +386,15 @@ const LIT: Record<PatchKind, string> = {
   float open = smoothstep(turn, turn + .15, uGlow.y);
   // Lumière restée allumée chez quelqu'un qui ne répond plus.
   for (int i = 0; i < 4; i++) if (vW.x > uLit[i].x && vW.z > uLit[i].y && vW.x < uLit[i].z && vW.z < uLit[i].w) { open = max(open, step(.45, hash12(pane + 23.))); }
+  // Immeuble où l'on monte : une fenêtre éclairée veut dire que quelqu'un y est.
+  if (abs(vObj - uTower.x) < .5 && vW.y > uTower.y) {
+    float bit = exp2(floor((vW.y - uTower.y) / uTower.z) * 2. + step(uTowerAt.z, dot(vW.xz, uTowerAt.xy)));
+    if (mod(floor(uTower.w / bit + .001), 2.) > .5) {
+      float here = step(.5, mod(floor(uTowerAt.w / bit + .001), 2.));
+      open = here * smoothstep(.05, .3, uGlow.y) * step(.3, hash12(pane + 31.));
+      awake *= here;
+    }
+  }
   float buzz = step(.985, hash12(vec2(floor(uTime * 14.), floor(vW.x * .1) + floor(vW.z * .1) * 7.)));
   outgoingLight *= mix(.85, 2.0, max(tube, pale)) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(mix(mix(mix(.07, .62, awake), 1., open), uGlow.z, tube), mix(.07, 1., burning), bulb);
   // Une fenêtre éteinte est du verre gris qui prend le ciel.

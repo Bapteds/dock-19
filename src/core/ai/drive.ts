@@ -3,13 +3,14 @@
  * `conduire`, `descendre` et `monter`. Notes : `voiture` = la sienne, une fois descendu. Et pour tous : s'écarter d'une voiture.
  */
 import { AI, ASSETS, POLICE, TRAFFIC, VEHICLES } from '../../data';
-import { angleDelta, cellCenter, clamp, distance, headingTo, isActive, toCell, vehicleById } from '../query';
+import { angleDelta, cellCenter, clamp, distance, headingTo, isActive, isUpstairs, toCell, vehicleById } from '../query';
 import type { Unit, Vec2, Vehicle } from '../types';
 import { isWalkable, nearestLane } from '../world';
 import { shotAt, surrendered } from './arrest';
 import { thinkScene } from './scene';
 import { huntOf, huntSpot } from './hunt';
 import { loseOf, roadAhead } from './pursuit';
+import { towerCall } from './tower';
 import { type AiUnit, type Brain, act, bark, clearSighting, find, getPoint, inTown, knownThreats, num, setPoint, type Sighting } from './common';
 
 const { pursuit } = POLICE;
@@ -111,6 +112,14 @@ export function thinkAboard(b: Brain, u: AiUnit): void {
   }
   if (!seen && u.ai.mode === 'combat') u.ai.mode = 'mefiant';
   if (waitsForCrew(b, u, car)) return;
+  // On le sait dans un immeuble : jusqu'à sa porte, puis à pied.
+  const door = towerCall(b, u);
+  if (door && (!seen || isUpstairs(seen.pos))) {
+    const gap = distance(car.pos, door);
+    if (gap <= pursuit.dismountDistance * 1.5 || (gap <= pursuit.loseDistance && trip(b, u, car) === 'fini')) getOut(b, u);
+    else steer(b, u, door);
+    return;
+  }
   if (seen) chase(b, u, car, seen, preyCar);
   else cruise(b, u, car);
 }
@@ -209,7 +218,7 @@ function nearestRoad(b: Brain, p: Vec2): Vec2 | null {
 
 /** À pied, l'équipe file en voiture, ou la fouille n'a rien donné : on remonte. Vrai s'il y va. */
 export function remount(b: Brain, u: AiUnit): boolean {
-  if (!inTown(b) || !b.ctx.state.traffic.vehicles.length) return false;
+  if (!inTown(b) || !b.ctx.state.traffic.vehicles.length || isUpstairs(u.pos)) return false;
   const { memo } = u.ai;
   const seen = quarry(b, u);
   const fled = seen !== null && moving(carOf(b, find(b, seen.unitId))) && distance(seen.pos, u.pos) > pursuit.dismountDistance;
@@ -238,7 +247,7 @@ function clearBlast(b: Brain, v: Vehicle): void {
   const radius = TRAFFIC.damage.explosionRadius;
   for (const u of b.units) {
     const d = distance(u.pos, v.pos);
-    if (u.vehicleId !== null || d > radius || b.now < num(u, 'ecarteA')) continue;
+    if (u.vehicleId !== null || isUpstairs(u.pos) || d > radius || b.now < num(u, 'ecarteA')) continue;
     const away = d > 0.1 ? Math.atan2(u.pos.x - v.pos.x, u.pos.z - v.pos.z) : u.heading;
     for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
       const run = radius + 1.5 - d * Math.cos(turn);
@@ -259,7 +268,7 @@ function clearBlast(b: Brain, v: Vehicle): void {
  */
 export function spareBoss(b: Brain): void {
   const { boss, ctx } = b;
-  if (!boss || boss.vehicleId !== null || !isActive(boss)) return;
+  if (!boss || boss.vehicleId !== null || !isActive(boss) || isUpstairs(boss.pos)) return;
   if (!b.yields && b.now - shotAt(boss) < AI.police.loseTrackAfter) return;
   // Personne ne le cherche : la voiture suit sa route, comme avec n'importe quel passant.
   if (ctx.state.police.level === 0 && !surrendered(ctx.state)) return;
@@ -287,7 +296,7 @@ export function stepAside(b: Brain): void {
     const sin = Math.sin(v.heading) * s, cos = Math.cos(v.heading) * s;
     const reach = Math.abs(v.speed) * CAR_AHEAD + SIDE_STEP;
     for (const u of b.units) {
-      if ((tick + u.id) % 2 || u.vehicleId !== null) continue;
+      if ((tick + u.id) % 2 || u.vehicleId !== null || isUpstairs(u.pos)) continue;
       const dx = u.pos.x - v.pos.x, dz = u.pos.z - v.pos.z;
       const along = dx * sin + dz * cos;
       if (along <= 0 || along > reach) continue;

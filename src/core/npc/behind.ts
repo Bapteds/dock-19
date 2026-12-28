@@ -8,7 +8,7 @@
 import { NPC } from '../../data';
 import { cellCenter, distance } from '../query';
 import type { GameEvent, HomeDef, NpcState, Resident, SimContext, Vec2 } from '../types';
-import { findPath, homeById, interiorOf } from '../world';
+import { findPath, fromHome, homeById, interiorOf } from '../world';
 import { HOLD_SUSPICION, num, type Scene } from './common';
 import { presentAt } from './people';
 import { isAsleep } from './residents';
@@ -26,15 +26,16 @@ export interface Placed { resident: Resident; asleep: boolean; pos: Vec2; look: 
 
 /** Qui est là, et où, quand la maison s'ouvre. Pure : la même réponse avant et après l'ouverture. */
 export function placesIn(ctx: SimContext, homeId: string): Placed[] {
-  const { state, map } = ctx, plan = interiorOf(map, homeId), taken: Vec2[] = [];
-  if (!plan) return [];
+  const { state, map } = ctx, plan = interiorOf(map, homeId), home = homeById(map, homeId), taken: Vec2[] = [];
+  if (!plan || !home) return [];
   return presentAt(state, homeId).filter((r) => state.npc.memo[`mort_${r.id}`] !== true).map((r) => {
     const asleep = isAsleep(r, state.time.now);
     const free = plan.spots.filter((p) => !taken.includes(p.pos));
     // Deux dormeurs partagent un lit double : à défaut, la place la plus proche.
     const spot = free.find((p) => (p.use === 'lit') === asleep) ?? plan.spots.find((p) => (p.use === 'lit') === asleep) ?? free[0] ?? plan.spots[0];
     taken.push(spot.pos);
-    return { resident: r, asleep, pos: spot.pos, look: { x: spot.pos.x + Math.sin(spot.heading), z: spot.pos.z + Math.cos(spot.heading) } };
+    // Un plan d'appartement est droit : tout se pose ensuite sur l'immeuble.
+    return { resident: r, asleep, pos: fromHome(map, home, spot.pos), look: fromHome(map, home, { x: spot.pos.x + Math.sin(spot.heading), z: spot.pos.z + Math.cos(spot.heading) }) };
   });
 }
 
@@ -69,7 +70,7 @@ export function listenBehindDoor(s: Scene, events: readonly GameEvent[]): void {
       if (up || doubt < NPC.suspicion.mefiantAt) return;
       npc.memo[`leve_${id}`] = now;
       // Sa voix à travers la porte : le joueur sait qu'on l'a entendu.
-      ctx.emit({ type: 'mind_changed', unitId: VOICE - i, pos: cellCenter(home.door), mode: 'mefiant', reaction: null, cause: 'bruit' });
+      ctx.emit({ type: 'mind_changed', unitId: VOICE - i, pos: fromHome(ctx.map, home, cellCenter(home.door)), mode: 'mefiant', reaction: null, cause: 'bruit' });
     });
     if (npc.memo.guet === home.id) npc.memo.guetA = now;
   }
@@ -80,11 +81,11 @@ export function roused(ctx: SimContext, home: HomeDef, p: Placed, speed: number)
   const { state, map } = ctx, { npc, time } = state, up = npc.memo[`leve_${p.resident.id}`];
   if (npc.memo.guet !== home.id || typeof up !== 'number') return null;
   const { interior: r } = home, hole = state.homes.active?.enteredBy === 'fenetre' ? home.window : home.door;
-  const look = cellCenter({ cx: Math.max(r.cx, Math.min(r.cx + r.w - 1, hole.cx)), cz: Math.max(r.cz, Math.min(r.cz + r.d - 1, hole.cz)) });
+  const look = fromHome(map, home, cellCenter({ cx: Math.max(r.cx, Math.min(r.cx + r.w - 1, hole.cx)), cz: Math.max(r.cz, Math.min(r.cz + r.d - 1, hole.cz)) }));
   let pos = p.pos, left = speed * Math.max(0, time.now - up - LISTEN);
   for (const next of findPath(state, map, p.pos, look) ?? []) {
     const step = distance(pos, next), k = Math.min(1, left / Math.max(step, 1e-6));
-    const to = { x: pos.x + (next.x - pos.x) * k, z: pos.z + (next.z - pos.z) * k };
+    const to = { ...pos, x: pos.x + (next.x - pos.x) * k, z: pos.z + (next.z - pos.z) * k };
     if (distance(to, look) < STOP) break;
     pos = to;
     left -= step;

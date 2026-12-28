@@ -4,7 +4,7 @@
  */
 import { POLICE, TRAFFIC, ROAD_KINDS } from '../../data';
 import { weatherMult } from '../city';
-import { angleDelta, clamp, distance, headingTo } from '../query';
+import { angleDelta, clamp, distance, headingTo, isUpstairs } from '../query';
 import type { DriveStyle, Lane, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { walkersNear } from '../crowd';
 import { bodyOf, deal, knock, setBody, slide, worldAround } from './bump';
@@ -284,7 +284,7 @@ function people(ctx: SimContext, v: Vehicle, driver: Unit, reach: number): Disc[
   const list: Disc[] = [];
   const add = (p: Vec2, id: number) => list.push({ x: p.x, z: p.z, r: 0.45, vx: 0, vz: 0, soft: true, id });
   for (const u of ctx.state.mission?.units ?? []) {
-    if (u.vehicleId !== null || (u.life !== 'actif' && u.life !== 'a_terre') || !spares(ctx, driver, u)) continue;
+    if (u.vehicleId !== null || (u.life !== 'actif' && u.life !== 'a_terre') || isUpstairs(u.pos) || !spares(ctx, driver, u)) continue;
     if (distance(u.pos, v.pos) <= reach) add(u.pos, u.id);
   }
   for (const w of walkersNear(ctx, v.pos, reach)) add(w.pos, w.id);

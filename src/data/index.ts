@@ -500,6 +500,8 @@ export interface HomesData {
   lock: typeof homes.lock;
   alarm: typeof homes.alarm;
   search: typeof homes.search;
+  /** Immeubles à étages. Heures de la ville pour `night`, `repairHours` et `refuseHours` ; secondes, mètres et étages pour le reste. `perNoise` : part ajoutée par bruit entendu, à 1 le voisin appelle. */
+  tower: typeof homes.tower;
   restDays: number; maxProtection: number;
   heat: typeof homes.heat; xp: typeof homes.xp;
 }
@@ -529,6 +531,10 @@ export interface FinanceData {
 }
 export interface EstateData {
   kinds: Record<PropertyKind, { name: string; price: number; rent: number; uses: PropertyUse[]; beds: number; cars: number }>;
+  /** Appartement d'immeuble (`flats`) : prix et loyer de son genre, multipliés selon le standing de l'immeuble. */
+  standing: Record<HomeLevel, number>;
+  /** Biens qui sont un vrai logement d'immeuble, sa porte étant aussi dans `tower.doors`. Dans les sauvegardes : on en ajoute à la fin, on n'en retire ni n'en déplace jamais. */
+  flats: { id: string; kind: PropertyKind; homeId: string; name: string }[];
   uses: typeof estate.uses;
   renovation: typeof estate.renovation;
   resaleShare: number; rentInterval: number;

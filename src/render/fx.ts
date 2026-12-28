@@ -16,7 +16,7 @@ interface Particle {
 }
 interface Beam { ax: number; ay: number; az: number; bx: number; by: number; bz: number; life: number; max: number; w: number }
 interface Casing { p: Vector3; v: Vector3; q: Quaternion; spin: number; life: number }
-interface Decal { shape: number; x: number; z: number; size: number; goal: number; rot: number; color: Rgb; a: number; seed: number }
+interface Decal { level: number; shape: number; x: number; z: number; size: number; goal: number; rot: number; color: Rgb; a: number; seed: number }
 interface Flash { x: number; y: number; z: number; c: Rgb; power: number; life: number; max: number; range: number }
 export interface LightRequest { x: number; y: number; z: number; c: Rgb; power: number; range: number }
 
@@ -35,6 +35,7 @@ export class Fx {
   private beams: Beam[] = [];
   private casings: Casing[] = [];
   private decals: Decal[] = [];
+  private level = 0;
   private flashes: Flash[] = [];
   private requests: LightRequest[] = [];
   private lights: PointLight[] = [];
@@ -266,7 +267,13 @@ export class Fx {
   }
   decal(shape: number, x: number, z: number, size: number, color: Rgb, a: number, grow = false): void {
     if (this.decals.length >= DECALS) this.decals.shift();
-    this.decals.push({ shape, x, z, size: grow ? size * 0.25 : size, goal: size, rot: rnd(0, 6.28), color, a, seed: Math.random() });
+    this.decals.push({ level: this.level, shape, x, z, size: grow ? size * 0.25 : size, goal: size, rot: rnd(0, 6.28), color, a, seed: Math.random() });
+  }
+  /** Étage montré, 0 dans la rue. Une tache reste où elle est tombée ; ce qui volait encore n'y suit pas. */
+  setLevel(level: number): void {
+    if (level === this.level) return;
+    this.level = level;
+    this.casings = []; this.particles = []; this.beams = [];
   }
   clear(): void {
     this.decals = [];
@@ -327,6 +334,7 @@ export class Fx {
     if (this.casings.length) this.brass.instanceMatrix.needsUpdate = true;
 
     for (const d of this.decals) {
+      if (d.level !== this.level) continue;
       d.size += (d.goal - d.size) * Math.min(1, dt * 0.7);
       marks.add(d.shape, d.x, 0.055, d.z, d.size, d.size, d.rot, d.color, d.a, d.seed);
     }

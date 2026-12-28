@@ -39,7 +39,8 @@ export function frameLoop(frame: Frame): void {
 export const rewarm = (): void => { warm = false; refresh(); };
 
 export interface Me { pos: Vec2; heading: number; speed: number; driving: boolean; there: boolean }
-const between = (a: Vec2, b: Vec2, k: number): Vec2 => ({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k });
+/** L'étage est celui de l'arrivée : c'est lui qui dit quel plan montrer. */
+const between = (a: Vec2, b: Vec2, k: number): Vec2 => ({ x: a.x + (b.x - a.x) * k, z: a.z + (b.z - a.z) * k, ...(b.level !== undefined && { level: b.level }) });
 const turn = (a: number, b: number, k: number): number => a + (((b - a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI) * k;
 /** Où il est, entre deux pas de simulation. `there` faux : personne à montrer, la carte se pose sur la planque ou sur la vue. */
 export function whereIAm(s: GameState, alpha: number): Me {

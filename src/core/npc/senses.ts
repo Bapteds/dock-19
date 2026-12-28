@@ -3,9 +3,9 @@ import { AI, HOMES, NPC, PLAYER } from '../../data';
 import { clockOf, daylightOf, weatherMult } from '../city';
 import { stainMult } from '../crime';
 import { legacyBonus } from '../economy';
-import { PHONE_OPEN, V4_OPEN, angleDelta, clamp, distance, headingTo, inRect, isActive } from '../query';
+import { PHONE_OPEN, V4_OPEN, angleDelta, clamp, distance, headingTo, inRect, isActive, isUpstairs } from '../query';
 import { PLAYER_ID, type EntityId, type GameState, type MapDef, type Mind, type Unit, type Vec2 } from '../types';
-import { getMap, homeById, interiorOf, lineOfSight } from '../world';
+import { floorOf, getMap, homeById, inHome, interiorOf, lineOfSight, toHome } from '../world';
 import { isHome, num, sees, type Scene } from './common';
 import { isOpen } from './people';
 import { glowNotice } from './phone';
@@ -52,8 +52,10 @@ export function lightAt(state: GameState, map: MapDef, pos: Vec2): number {
   const active = state.homes.active;
   if (active?.enteredBy) {
     const home = homeById(map, active.homeId);
-    if (home && inRect(pos, home.interior)) return isLit(state, home.id) ? NPC.vision.indoorLit : Math.max(DARK_ROOM, sky * WINDOWS);
+    if (home && inHome(map, home, pos)) return isLit(state, home.id) ? NPC.vision.indoorLit : Math.max(DARK_ROOM, sky * WINDOWS);
   }
+  // Hall et paliers : toujours éclairés.
+  if (isUpstairs(pos)) return NPC.vision.indoorLit;
   let light = Math.max(GLOW, sky);
   const cells = lampsOf(map);
   for (let dz = -1; dz <= 1; dz++) {
@@ -69,7 +71,7 @@ export function lightAt(state: GameState, map: MapDef, pos: Vec2): number {
 /** Jusqu'où l'on voit quelqu'un placé à cet endroit. */
 export function sightTo(state: GameState, map: MapDef, pos: Vec2, crouched: boolean, indoor: boolean): number {
   const { range, nightMult, crouchMult } = NPC.vision;
-  return range * (nightMult + (1 - nightMult) * lightAt(state, map, pos)) * (crouched ? crouchMult : 1) * (indoor ? 1 : weatherMult(state, 'sightMult'));
+  return range * (nightMult + (1 - nightMult) * lightAt(state, map, pos)) * (crouched ? crouchMult : 1) * (indoor || isUpstairs(pos) ? 1 : weatherMult(state, 'sightMult'));
 }
 
 /** Une arme levée, ou un coup porté à quelqu'un. Des poings en garde ne sont pas une arme. */
@@ -100,7 +102,7 @@ export function isShopping(s: Scene, mind: Mind): boolean {
 }
 /** La pièce où l'on entre. L'arrière-boutique n'est pas pour les clients. */
 function isPublic(s: Scene, p: Vec2): boolean {
-  const room = interiorOf(s.ctx.map, s.def!.id)?.rooms.find((r) => inRect(p, r.rect));
+  const at = toHome(s.ctx.map, s.def!, p), room = interiorOf(s.ctx.map, s.def!.id)?.rooms.find((r) => inRect(at, r.rect));
   return !room || room.module === HOMES.plans.commerce.door || room.module === HOMES.plans.commerce.bigDoor;
 }
 /** La main dans un meuble, ou un objet pris à l'instant : il se voit encore `justTaken` secondes. */
@@ -113,6 +115,14 @@ function isWelcome(s: Scene, mind: Mind, o: Unit): boolean {
   // Pris la main dans un meuble : ce n'est plus jamais un client.
   if (isStealing(s, o)) { mind.memo.vole = true; return false; }
   return isPublic(s, o.pos) && !isThreatening(o) && !carries(o) && !(o.manId === PLAYER_ID && s.ctx.state.player.masked);
+}
+
+/** Dans un couloir d'immeuble : il s'en prend à une porte qui n'est pas la sienne, ou il est chez un voisin dont la porte a cédé. */
+function isPrying(s: Scene, mind: Mind, u: Unit, o: Unit): boolean {
+  const { active } = s.ctx.state.homes;
+  if (!active || mind.residentId === null || !isUpstairs(u.pos) || mind.residentId.startsWith(`${active.homeId}:`)) return false;
+  if (active.enteredBy === null) return active.task?.unitId === o.id || (active.lock !== null && o.manId === PLAYER_ID);
+  return s.def?.towerId !== undefined && active.enteredBy !== 'cle' && inHome(s.ctx.map, s.def, o.pos);
 }
 
 export interface Glimpse { unit: Unit; gap: number; menace: boolean; /** Arme levée, ou seulement en main chez un commerçant : la raison qu'il donne. */ armed: boolean; /** Un client qui sort une arme, menace, fouille ou vole : plus aucun doute. */ flagrant: boolean; /** Soupçon par seconde. */ gain: number }
@@ -132,7 +142,7 @@ export function watch(s: Scene, mind: Mind, u: Unit): Glimpse | null {
     if ((!close && gap > range) || !sees(s, u.pos, o.pos)) continue;
     const menace = isThreatening(o), shopping = home && isShopping(s, mind), armed = menace || (shopping && carries(o));
     // Dans la rue, seul un geste menaçant inquiète. Chez soi, une simple présence suffit.
-    const intruder = home && s.def !== null && inRect(o.pos, s.def.interior) && !isWelcome(s, mind, o);
+    const intruder = home ? s.def !== null && inHome(map, s.def, o.pos) && !isWelcome(s, mind, o) : isPrying(s, mind, u, o);
     const flagrant = shopping && (menace || (intruder && (armed || mind.memo.vole === true)));
     const gain = !menace && !intruder ? 0
       : perSecond * notice(s, o) * (1 - (1 - FAR_SHARE) * Math.min(1, gap / Math.max(range, near))) * (menace ? MENACE : 1);
@@ -146,7 +156,8 @@ export const loudness = (s: Scene, mind: Mind, u: Unit, from: Vec2, radius: numb
 /** Le même, pour quelqu'un qui n'a pas encore d'unité. */
 export function heardAt(s: Scene, at: Vec2, asleep: boolean, from: Vec2, radius: number, asleepMult = NPC.hearing.asleepMult): number {
   const gap = distance(at, from);
-  if (gap >= radius) return 0;
+  // D'un étage à l'autre, seuls les voisins en données entendent : voir `tower/neighbours.ts`.
+  if (gap >= radius || floorOf(at) !== floorOf(from)) return 0;
   const { throughWall } = NPC.hearing;
   const reach = radius * (asleep ? asleepMult : 1) * (sees(s, at, from) ? 1 : throughWall);
   return gap >= reach ? 0 : 1 - gap / reach;

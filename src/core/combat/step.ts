@@ -7,6 +7,7 @@ import { PLAYER_ID, type EntityId, type MissionState, type SimContext, type Unit
 import { isDirect } from '../player/move';
 import { execBoard } from '../traffic';
 import { coverAt, lineOfSight } from '../world';
+import { apart } from '../world/deck';
 import { execCarry, execHeal, execSearch } from './aid';
 import { engage, isTarget, isThrowable, readyToFire, releaseThrow, shoot, startReload, stepFires, stepReload } from './attack';
 import { stepDirect } from './direct';
@@ -184,14 +185,14 @@ function stepPanic(ctx: SimContext, m: MissionState, u: Unit): boolean {
  * suit. Missions du menu et balades sans lui : inchangées.
  */
 function mayHide(m: MissionState, u: Unit): boolean {
-  const close = (o: Unit) => distance(o.pos, u.pos) <= COMBAT.stress.panicCoverRange;
+  const close = (o: Unit) => distance(o.pos, u.pos) <= COMBAT.stress.panicCoverRange && !apart(o.pos, u.pos);
   return m.units.some((o) => o.manId === PLAYER_ID && close(o)) && m.units.some((e) => isTarget(u, e) && e.ai?.mode === 'combat' && close(e));
 }
 
 function hide(ctx: SimContext, m: MissionState, u: Unit): void {
   const memo = mem(u);
   const threats: Vec2[] = [];
-  for (const e of m.units) if (isTarget(u, e) && e.visible) threats.push(e.pos);
+  for (const e of m.units) if (isTarget(u, e) && e.visible && !apart(e.pos, u.pos)) threats.push(e.pos);
   if (isSheltered(ctx, u, threats)) {
     if (memo.panicExit) u.path.length = 0;
     memo.panicExit = false;
@@ -239,6 +240,8 @@ function execute(ctx: SimContext, m: MissionState, u: Unit): Gait {
       endOrder(u);
       return 'arret';
     default:
+      // Son ordre lui a été retiré en plein geste, en prenant l'escalier par exemple : il a de nouveau les mains libres.
+      if (!o) interruptAct(u);
       freeFire(ctx, m, u);
       return 'arret';
   }
@@ -307,7 +310,7 @@ function execSuppress(ctx: SimContext, m: MissionState, u: Unit, at: Vec2): Gait
   let count = 0;
   let target: Unit | null = null;
   for (const t of m.units) {
-    if (isTarget(u, t) && distance(t.pos, at) <= R && ctx.rng.int(0, count++) === 0) target = t;
+    if (isTarget(u, t) && distance(t.pos, at) <= R && !apart(t.pos, u.pos) && ctx.rng.int(0, count++) === 0) target = t;
   }
   if (target) {
     computeHit(ctx.state, ctx.map, u, target, true, detail);

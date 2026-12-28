@@ -124,7 +124,7 @@ export class Steps {
     const at = this.space.place(pos, REACH);
     at.gain *= Math.min(1, near * 2);
     const gait = gaitOf(state, unit, speed);
-    const home = this.space.indoors(pos);
+    const home = this.space.indoors(pos), tiled = this.space.tiled(pos);
     if (!mine && (home || this.space.inside)) {
       if ((this.told.get(unit.id) ?? 0) <= this.engine.ctx.currentTime) this.muffled(unit, pos, battle);
       return;
@@ -132,7 +132,9 @@ export class Steps {
     const dry = inRect(pos, map.hideout.interior) || inRect(pos, map.heist.interior);
     const gain = !mine ? 0.9 : isPlayer(unit) ? PLAYER_GAIN[gait] : rank === 0 ? 1 : 0.65;
     // En séchant, il reste des flaques : un pas sur deux, puis sur dix.
-    const splash = this.wet >= 1 || Math.random() < (this.wet - DRY_BELOW) / (1 - DRY_BELOW) + 0.05 * Math.sign(this.wet);
+    const splash = !tiled && (this.wet >= 1 || Math.random() < (this.wet - DRY_BELOW) / (1 - DRY_BELOW) + 0.05 * Math.sign(this.wet));
+    // Hall et palier : rien n'amortit le pas, il revient des murs.
+    if (tiled) at.wet *= 4;
     this.engine.play(SOUND[home ? 'maison' : splash ? 'rue' : 'sec'][gait], {
       at,
       gain: gain * (1 - 0.6 * battle),

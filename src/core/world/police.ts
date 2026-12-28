@@ -7,8 +7,10 @@ import { travelTime } from '../crime/emergency';
 import { noteSights, sawIt, seesNow } from '../crime/sight';
 import extra from '../../data/police.json';
 import { V4_OPEN, clamp, distance, headingTo, inRect, isActive, streetAt, unitById } from '../query';
-import type { CaseFile, EventOf, GameEvent, MissionState, PoliceState, SimContext, Unit, Vec2 } from '../types';
+import type { CaseFile, EventOf, FloorTrip, GameEvent, MissionState, PoliceState, SimContext, Unit, Vec2 } from '../types';
 import { aboard, countPatrol, isOurs, isPatrol, noteRaids, sendCars, stepRoadblocks } from './patrol';
+import { flatsOf, inHome } from './home/flats';
+import { floorOf } from './sheet';
 import { addProp, spawnGroup, squadList } from './spawn';
 
 type HeatCause = EventOf<'heat_changed'>['cause'];
@@ -79,6 +81,8 @@ export function callPatrol(
   if (data) memo[key] = Math.min(Number(memo[key] ?? 0), data.maxWaves - 1);
   memo.appel_x = at.x;
   memo.appel_z = at.z;
+  // Dans un immeuble : l'étage d'où vient l'appel.
+  if (at.level === undefined) delete memo.appel_etage; else memo.appel_etage = at.level;
   return time.now + arrival - mission.elapsed;
 }
 
@@ -89,9 +93,9 @@ export function callPatrol(
 function blindCaller(ctx: SimContext, at: Vec2, cause: HeatCause): number | null {
   const { state, map, events } = ctx;
   if (!V4_OPEN || !outing(state)) return null;
-  const home = cause === 'cambriolage' && state.homes.active === null ? map.homes.find((h) => distance(h.doorOutside, at) < 0.5) : undefined;
+  const home = cause === 'cambriolage' && state.homes.active === null ? [...map.homes, ...flatsOf(map)].find((h) => distance(h.doorOutside, at) < 0.5 && floorOf(h.doorOutside) === floorOf(at)) : undefined;
   const callers = events.flatMap((e) => (e.type === 'call_stopped' && e.done && distance(e.pos, at) <= CALL_REACH ? [e.unitId] : []));
-  if (home) for (const u of state.mission!.units) if (u.faction !== 'equipe' && isActive(u) && inRect(u.pos, home.interior) && state.npc.minds[u.id]?.call) callers.push(u.id);
+  if (home) for (const u of state.mission!.units) if (u.faction !== 'equipe' && isActive(u) && inHome(map, home, u.pos) && state.npc.minds[u.id]?.call) callers.push(u.id);
   return callers.length && !callers.some((id) => sawIt(state, id)) ? callers[0] : null;
 }
 /** Un appel donné sur le pas d'une porte est celui de cette maison. */
@@ -217,7 +221,7 @@ function bodyHeat(ctx: SimContext, e: EventOf<'body_found'>): void {
   addHeat(ctx, e.byPlayer ? heatPlayer : heat, 'corps');
   police.unseenFor = Math.min(police.unseenFor, -heatHoldMinutes * 60);
   // La patrouille va d'abord voir le corps.
-  if (mission?.sortie) Object.assign(mission.memo, { appel_x: e.pos.x, appel_z: e.pos.z });
+  if (mission?.sortie) Object.assign(mission.memo, { appel_x: e.pos.x, appel_z: e.pos.z, appel_etage: e.pos.level ?? null });
 }
 
 /** V4. Secours attaqués, ou évasion : toute la ville le cherche. `crime` et `justice` passent après `world` : événements du pas d'avant. */
@@ -276,8 +280,8 @@ export function seenByPolice(ctx: SimContext, mission: MissionState): boolean {
   return false;
 }
 
-/** Une patrouille est annoncée, en route ou sur place. */
-export const patrolOut = (mission: MissionState): boolean => typeof mission.memo.police_a === 'number' || countPatrol(mission) > 0;
+/** Une patrouille est annoncée, en route ou sur place, étages compris si l'on donne `homes.trips`. */
+export const patrolOut = (mission: MissionState, trips?: readonly FloorTrip[]): boolean => typeof mission.memo.police_a === 'number' || countPatrol(mission, trips) > 0;
 
 /** Programme et fait arriver les patrouilles selon le niveau. Notes : `mission.memo.police_*`. */
 export function stepPolice(ctx: SimContext, mission: MissionState): void {
@@ -293,6 +297,7 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
     memo.police_niveau = 0;
     delete memo.appel_x;
     delete memo.appel_z;
+    delete memo.appel_etage;
     // En ville, la prochaine recherche repart à neuf.
     if (mission.sortie) for (const l of POLICE.levels) delete memo[`police_vagues_${l.level}`];
     return;
@@ -307,7 +312,7 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
     if (level > Number(memo.police_niveau ?? 0) && used === 0) {
       const at = mission.elapsed + data.arrivalDelay;
       memo.police_a = planned === null ? at : Math.min(planned, at);
-    } else if (planned === null && countPatrol(mission) < squad.length && !lost) {
+    } else if (planned === null && countPatrol(mission, ctx.state.homes.trips) < squad.length && !lost) {
       memo.police_a = mission.elapsed + (used ? data.waveInterval : data.arrivalDelay);
     }
   }
@@ -322,7 +327,7 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
   const moving = mission.kind === 'sortie' || mission.kind === 'livraison' || mission.kind === 'fourgon';
   const lead = moving ? mission.units.find((u) => u.faction === 'equipe' && isActive(u)) : null;
   // V3. Un appel : ils vont là d'où il vient.
-  const called = typeof memo.appel_x === 'number' ? { x: memo.appel_x, z: Number(memo.appel_z) } : null;
+  const called: Vec2 | null = typeof memo.appel_x === 'number' ? { x: memo.appel_x, z: Number(memo.appel_z), ...(typeof memo.appel_etage === 'number' ? { level: memo.appel_etage } : {}) } : null;
   const crime = called ?? (lead ? { ...lead.pos } : { x: Number(memo.lieu_x), z: Number(memo.lieu_z) });
   const id = called || (lead && mission.sortie) ? streetAt(ctx.map, crime) : mission.streetId, posts = id === null ? null : ctx.map.streets[id];
   // Hors d'une rue à prendre : ni place ni barrage écrits, on vient par les rues, puis de n'importe où hors de vue.
@@ -337,6 +342,7 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
   memo.police_a = null;
   delete memo.appel_x;
   delete memo.appel_z;
+  delete memo.appel_etage;
   memo[usedKey] = used + 1;
 
   /** Seulement ceux de cette rue : en ville, les voitures d'une autre rue peuvent encore être là. */

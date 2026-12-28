@@ -11,7 +11,7 @@ import { checkCityCommand } from '../city';
 import { checkCarry, checkHeal } from '../combat/aid';
 import { checkEconomyCommand } from '../economy';
 import { contractInteractions } from '../contracts';
-import { crimeInteractions } from '../crime';
+import { caseById, crimeInteractions } from '../crime';
 import { justiceInteractions } from '../justice';
 import { npcInteractions } from '../npc';
 import { phoneInteractions } from '../phone';
@@ -23,7 +23,7 @@ import {
   type Command, type ContainerKind, type GameState, type Interaction, type MapDef, type MapObject, type MissionState, type Order, type Place,
   type RejectReason, type ShopId, type SimContext, type Unit, type Vec2, type VehicleId,
 } from '../types';
-import { checkHomeCommand, checkOnSite, checkWorldCommand, getMap, homeInteractions, placesOf, floorInteractions } from '../world';
+import { apart, homeById, inHome, checkHomeCommand, checkOnSite, checkWorldCommand, getMap, homeInteractions, placesOf, floorInteractions } from '../world';
 import { bodyInTrunk, canReachBody, checkTrunk } from './body';
 import { isHeld, playerUnit } from './move';
 import { homeLookedAt, rankOffers, type Ranked } from './rank';
@@ -48,10 +48,16 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
   const order: AddOrder = (id, label, pos, what, reason) =>
     add(id, label, pos, { type: 'order', unitIds: [unit.id], order: what }, reason);
 
-  // Dans un étage d'immeuble : la rue n'existe plus.
+  // Dans un étage d'immeuble : la rue n'existe plus, le reste répond comme dans une maison.
   if (isUpstairs(unit.pos)) {
-    if (state.player.bodyId === null) people(mission, unit, order);
-    return rankOffers(state, [...found, ...floorInteractions(state, unit)]);
+    if (state.player.bodyId !== null) add('poser_corps', 'Poser le corps', unit.pos, { type: 'drop_body' }, null);
+    else {
+      people(mission, unit, order);
+      bodies(state, map, unit, add);
+      found.push(...homeInteractions(state), ...npcInteractions(state), ...aroundUpstairs(state, map, unit));
+    }
+    // Un appartement ne s'ouvre et ne se quitte que par sa porte.
+    return rankOffers(state, [...found.filter(({ command: c }) => c.type !== 'enter_home' || c.way !== 'fenetre'), ...floorInteractions(state, unit)]);
   }
 
   // Un corps dans les bras : le cacher, le poser ou rentrer, rien d'autre.
@@ -82,10 +88,25 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
   return rankOffers(state, found);
 }
 
+/** À l'étage : biens, gestes, numéros et affaires de cet étage. Ces modules mesurent à plat : ce qui se passe dessous, dans la rue, est retiré. */
+function aroundUpstairs(state: GameState, map: MapDef, unit: Unit): Interaction[] {
+  const here = (p: Vec2) => p.level === unit.pos.level;
+  const flats = propertyInteractions(state).filter(({ command: c }) => 'propertyId' in c && map.properties.some((p) => p.id === c.propertyId && p.homeId !== undefined));
+  const all = [...(V4_OPEN ? [...crimeInteractions(state), ...contractInteractions(state)] : []), ...(PHONE_OPEN ? phoneInteractions(state) : [])];
+  return [...flats, ...all.filter(({ pos, command: c }) => {
+    if (c.type === 'scene_gesture') { const file = caseById(state, c.caseId); return !!file && here(file.pos); }
+    if (c.type === 'wash_clothes') return map.properties.some((p) => {
+      const flat = p.homeId === undefined || (state.estate.list[p.id]?.tenure ?? 'aucune') === 'aucune' ? null : homeById(map, p.homeId);
+      return !!flat && inHome(map, flat, unit.pos);
+    });
+    return here(pos);
+  })];
+}
+
 /** Maisons qu'il pourrait observer : celle qu'il regarde et celles dont il est à la porte. `rank.ts` garde les bonnes. */
 function watchable(state: GameState, map: MapDef, unit: Unit, add: Add): void {
   if (state.homes.active?.enteredBy || state.homes.scoutingId !== null) return;
-  const looked = homeLookedAt(map, unit);
+  const looked = homeLookedAt(state, map, unit);
   for (const { id: homeId, doorOutside } of map.homes) {
     if (homeId !== looked && distance(unit.pos, doorOutside) > REACH * 2) continue;
     const command = { type: 'scout_home', homeId } as const;
@@ -97,9 +118,11 @@ type Add = (id: string, label: string, pos: Vec2, command: Command, reason: Reje
 
 function burden(state: GameState, unit: Unit, add: Add): void {
   for (const car of state.traffic.vehicles) {
-    if (reachGap(car, unit.pos) > REACH || car.role !== 'equipe') continue;
+    if (apart(car.pos, unit.pos) || reachGap(car, unit.pos) > REACH || car.role !== 'equipe') continue;
     add(`coffre:${car.id}`, 'Mettre le corps dans le coffre', car.pos, { type: 'trunk_body', vehicleId: car.id }, checkTrunk(state, unit, car));
   }
+  // Un immeuble se prend avec un corps dans les bras, comme on en sort.
+  for (const o of floorInteractions(state, unit)) add(o.id, o.label, o.pos, o.command, o.reason);
   add('poser_corps', 'Poser le corps', unit.pos, { type: 'drop_body' }, null);
 }
 
@@ -125,7 +148,7 @@ function people(mission: MissionState, unit: Unit, order: AddOrder): void {
   }
   for (const t of mission.units) {
     if (t === unit || t.faction !== 'equipe' || t.id === unit.carrying) continue;
-    if (distance(unit.pos, t.pos) > REACH) continue;
+    if (apart(unit.pos, t.pos) || distance(unit.pos, t.pos) > REACH) continue;
     if (!checkHeal(unit, t)) order(`soigner:${t.id}`, `Soigner ${t.name}`, t.pos, { type: 'soigner', targetId: t.id }, null);
     if (!checkCarry(unit, t)) order(`porter:${t.id}`, `Porter ${t.name}`, t.pos, { type: 'porter', targetId: t.id }, null);
   }
@@ -150,7 +173,7 @@ function cars(state: GameState, map: MapDef, unit: Unit, order: AddOrder): void 
   for (const v of vehicles) {
     // Celle qui passe n'est pas proposée : elle clignoterait à l'écran.
     if (Math.abs(v.speed) > TRAFFIC.drive.exitMaxSpeed) continue;
-    if (reachGap(v, unit.pos) > REACH) continue;
+    if (apart(v.pos, unit.pos) || reachGap(v, unit.pos) > REACH) continue;
     const ours = v.role === 'equipe' || v.role === 'livraison';
     offer(v.id, `${ours ? 'Monter' : 'Voler'} : ${VEHICLES[v.model].name}`, v.pos);
   }

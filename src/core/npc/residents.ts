@@ -1,9 +1,10 @@
 /** Qui habite où, et quand il y est. Pur : la graine vient de l'identifiant de la maison, jamais de `ctx.rng`. */
 import { ENEMIES, HOMES, NPC } from '../../data';
+import DATA from '../../data/people.json';
 import { clockOf } from '../city';
 import { createRng, seedRng } from '../rng';
-import type { CharacterModelId, HomeDef, Resident, Rng } from '../types';
-import { getMap, homeById } from '../world';
+import type { CharacterModelId, HomeDef, Resident, Rng, TowerDef } from '../types';
+import { getMap, homeById, towerById } from '../world';
 
 const LAST = [
   'Marchetti', 'Keller', 'Novak', 'Delmas', 'Ortega', 'Brandt', 'Rossi', 'Lindqvist', 'Moreau', 'Vasseur', 'Kowalski', 'Santoro',
@@ -59,15 +60,43 @@ export function residentsOf(homeId: string): Resident[] {
   if (!list) {
     const home = homeById(getMap(), homeId);
     if (!home) return [];
-    cached.set(homeId, (list = build(home)));
+    const tower = towerById(getMap(), home.towerId);
+    cached.set(homeId, (list = build(home, tower ? familiesOf(tower).get(homeId) : undefined)));
   }
   return list;
 }
 
-function build(home: HomeDef): Resident[] {
+const families = new Map<string, ReadonlyMap<string, string>>();
+/** Nom de chaque logement d'un immeuble, fermés compris, étage par étage : jamais deux fois le même tant que la liste suffit. Pure. */
+export function familiesOf(tower: TowerDef): ReadonlyMap<string, string> {
+  let list = families.get(tower.id);
+  if (!list) {
+    const out = new Map<string, string>(), used = new Set<string>();
+    for (let floor = 1; floor <= tower.floors; floor++) {
+      const doors = tower.grand && floor === tower.floors ? 2 : tower.flats;
+      for (const door of 'abcd'.slice(0, doors)) {
+        const id = `${tower.id}/${floor}/${door}`, free = DATA.names.last.filter((n) => !used.has(n));
+        const name = rngOf(`boite:${id}`).pick(free.length ? free : DATA.names.last);
+        used.add(name);
+        out.set(id, name);
+      }
+    }
+    families.set(tower.id, (list = out));
+  }
+  return list;
+}
+const shut = new Map<string, Resident[]>();
+/** Gens d'un logement qui reste fermé : on les croise et ils entendent, mais ils ne sont pas du recensement et rien n'est gardé d'eux. Pure. */
+export function shutFolk(tower: TowerDef, homeId: string): Resident[] {
+  let list = shut.get(homeId);
+  if (!list) shut.set(homeId, (list = build({ id: homeId, level: tower.level, kind: 'logement' }, familiesOf(tower).get(homeId))));
+  return list;
+}
+
+function build(home: Pick<HomeDef, 'id' | 'level' | 'kind'>, name?: string): Resident[] {
   const rng = rngOf(`habitants:${home.id}`);
   const count = rng.int(...HOMES.levels[home.level].residents);
-  const family = rng.pick(LAST);
+  const drawnName = rng.pick(LAST), family = name ?? drawnName;
   const models = rng.shuffle(ENEMIES.habitant.models as CharacterModelId[]);
   const drawn = Array.from({ length: count }, (_, i) => {
     const model = models[i % models.length], list = model.startsWith('passante') ? WOMEN : MEN;
@@ -85,7 +114,8 @@ function build(home: HomeDef): Resident[] {
 
 const within = (hour: number, from: number, to: number) => (from <= to ? hour >= from && hour < to : hour >= from || hour < to);
 const wrap = (hour: number) => ((hour % 24) + 24) % 24;
-const isShop = (r: Resident) => homeById(getMap(), r.homeId)?.kind === 'commerce';
+/** Un appartement n'est jamais une boutique. */
+const isShop = (r: Resident) => !r.homeId.includes('/') && homeById(getMap(), r.homeId)?.kind === 'commerce';
 
 const shiftOf = (r: Resident): number => rngOf(`horaire:${r.id}`).range(-SHIFT, SHIFT);
 

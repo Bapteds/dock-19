@@ -17,7 +17,7 @@ import { Icon, type IconId } from '../icons';
 import { whyNot } from '../parts';
 import { teamWhy } from '../remote';
 import { store } from '../store';
-import { HOME_NAMES, REASONS, REMOTE_NAMES, clock, money, pct, targetName } from '../text';
+import { REASONS, REMOTE_NAMES, clock, homeName, money, pct, targetName } from '../text';
 import { hourOf } from '../text-v4';
 import { Bin } from './glyphs';
 import { back, open } from './nav';
@@ -137,7 +137,7 @@ export function Bank({ s }: { s: GameState }) {
 const SUBJECT_ICONS: Record<PhotoSubject['type'], IconId> = { maison: 'planque', cible: 'tirer', personne: 'chapeau', voiture: 'volant', objet: 'valise', scene: 'sang', joueur: 'camera' };
 export function subjectName(s: GameState, x: PhotoSubject): string {
   switch (x.type) {
-    case 'maison': { const h = store.api.map.homes.find((o) => o.id === x.homeId); return h ? `${h.kind === 'commerce' ? 'Boutique' : HOME_NAMES[h.level]}, ${placeOf(store.api.map, { streetId: h.streetId, pos: h.doorOutside })}` : 'Une maison'; }
+    case 'maison': return homeName(store.api.map, x.homeId);
     case 'cible': return s.contracts.list.find((c) => c.id === x.contractId)?.target.name ?? 'Une cible';
     case 'personne': return 'Quelqu\'un';
     case 'voiture': return VEHICLES[x.model].name;

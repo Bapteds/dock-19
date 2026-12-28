@@ -24,6 +24,7 @@ import { Sirens } from './sirens';
 import { LOOT_SOUND, SHOT_SOUND, type SoundId } from './sounds';
 import { Space } from './space';
 import { Steps } from './steps';
+import { TowerSounds } from './tower';
 import { VehicleSounds } from './vehicles';
 
 /** Vitesse des balles, en m/s : l'impact arrive juste après le coup. */
@@ -49,6 +50,7 @@ export class Director {
   private readonly vehicles: VehicleSounds;
   private readonly crowd: CrowdSounds;
   private readonly home: HomeSounds;
+  private readonly tower: TowerSounds;
   private readonly life: LifeSounds;
   private readonly pulse: Pulse;
   private readonly sirens: Sirens;
@@ -75,6 +77,7 @@ export class Director {
     this.vehicles = new VehicleSounds(this.engine, this.space);
     this.crowd = new CrowdSounds(this.engine, this.space);
     this.home = new HomeSounds(this.engine, this.space);
+    this.tower = new TowerSounds(this.engine, this.space);
     this.life = new LifeSounds(this.engine, this.space, this.crowd);
     this.pulse = new Pulse(this.engine);
     this.sirens = new Sirens(this.engine, this.space);
@@ -114,8 +117,10 @@ export class Director {
     const ear = this.civic.ear ?? listener;
     this.space.update(ear);
     // Dans une maison, c'est sa place qui compte : la caméra, elle, déborde des murs.
-    this.home.locate(frame, (state && playerUnit(state)?.pos) ?? ear);
-    engine.setting(this.space.inside ? 'maison' : this.civic.setting);
+    const me = (state && playerUnit(state)?.pos) ?? null;
+    this.tower.locate(frame, me);
+    this.home.locate(frame, me ?? ear);
+    engine.setting(this.tower.setting ?? (this.space.inside ? 'maison' : this.civic.setting));
     const after = state?.phase === 'bilan';
     engine.mix(
       { master: settings.masterVolume, sfx: settings.sfxVolume, music: settings.musicVolume },
@@ -125,7 +130,7 @@ export class Director {
 
     if (frame) {
       this.bestLoot = null;
-      for (const event of frame.events) this.onEvent(event, frame.state, frame.events);
+      for (const event of frame.events) if (!this.tower.onEvent(event, frame.state, frame.map, frame.events)) this.onEvent(event, frame.state, frame.events);
       if (PHONE_OPEN) for (const event of frame.events) this.phone.onEvent(event, frame.state);
       this.playLoot();
       this.playLater(frame.state, gameTime);
@@ -141,10 +146,12 @@ export class Director {
     this.aftermath.update(paused ? 0 : gameDt, outside, frame?.map ?? null, ear);
     this.crowd.update(dt, outside, this.heatOfBattle);
     this.home.update(paused ? 0 : gameDt, frame, live);
+    this.tower.update(paused ? 0 : gameDt, frame, live);
     this.bulletin.update(paused ? 0 : dt, frame, rush);
     this.civic.update(paused ? 0 : dt, frame, rush);
     if (PHONE_OPEN) this.phone.update(dt, state, this.heatOfBattle);
-    engine.bed(1 - 0.4 * this.heatOfBattle);
+    // Une serrure s'écoute : la ville recule d'un pas.
+    engine.bed((1 - 0.4 * this.heatOfBattle) * (this.tower.picking ? 0.6 : 1));
     this.ambience.update(dt, paused ? 0 : gameDt, frame, ear, this.music.tension, {
       sirens: this.sirens.police, density: this.vehicles.density, walled: this.civic.place !== null, rush,
     });
@@ -192,6 +199,7 @@ export class Director {
     this.steps.reset();
     this.ambience.stopAlarms();
     this.home.reset();
+    this.tower.reset();
     this.pulse.reset();
     this.holding = false;
     this.heatOfBattle = 0;

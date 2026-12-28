@@ -283,6 +283,8 @@ export interface Trace {
   pos: Vec2;
   heading: number;
   buildingId: string | null;
+  /** Appartement, comme `CaseFile.homeId` : `buildingId` reste l'immeuble. */
+  homeId?: string;
   /** Dehors : la pluie l'efface (`city.washRate`). */
   outside: boolean;
   at: number;
@@ -351,6 +353,8 @@ export interface CaseFile {
   pos: Vec2;
   streetId: StreetId | null;
   buildingId: string | null;
+  /** Appartement : `buildingId` reste l'immeuble, et `pos.level` son étage. */
+  homeId?: string;
   victim: { name: string; personId: string | null } | null;
   /** Corps dans `npc.bodies`, null s'il n'y en a pas ou plus. */
   bodyId: EntityId | null;

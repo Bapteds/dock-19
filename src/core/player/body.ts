@@ -3,8 +3,8 @@ import { PLAYER, TRAFFIC } from '../../data';
 import { placeBody } from '../npc';
 import { distance, isActive, vehicleById } from '../query';
 import { reachGap } from '../traffic';
-import type { Body, EntityId, GameState, MapDef, PlayerCommand, RejectReason, SimContext, Unit, Vehicle } from '../types';
-import { getMap, lineOfSight } from '../world';
+import type { Body, EntityId, GameState, MapDef, PlayerCommand, RejectReason, SimContext, Unit, Vec2, Vehicle } from '../types';
+import { apart, getMap, lineOfSight } from '../world';
 import { playerUnit } from './move';
 
 export type BodyCommand = Extract<PlayerCommand, { type: 'carry_body' | 'drop_body' | 'trunk_body' }>;
@@ -28,7 +28,7 @@ export function checkTrunk(state: GameState, unit: Unit, car: Vehicle | null): R
   if (!car) return 'introuvable';
   if (car.role !== 'equipe') return 'verrouille';
   if (car.mode === 'epave' || car.burnLeft !== null || car.hp <= 0) return 'vehicule_hors_service';
-  if (reachGap(car, unit.pos) > REACH || Math.abs(car.speed) > TRAFFIC.drive.exitMaxSpeed) return 'hors_de_portee';
+  if (apart(car.pos, unit.pos) || reachGap(car, unit.pos) > REACH || Math.abs(car.speed) > TRAFFIC.drive.exitMaxSpeed) return 'hors_de_portee';
   const inside = bodyInTrunk(state, car.id);
   if (state.player.bodyId !== null) return inside ? 'vehicule_plein' : null;
   return inside && freeHands(state, unit) ? null : 'inutile';
@@ -69,8 +69,9 @@ export function applyBody(ctx: SimContext, command: BodyCommand): void {
   move(ctx, body.id, unit.pos, null);
 }
 
-function move(ctx: SimContext, bodyId: EntityId, at: { x: number; z: number }, vehicleId: EntityId | null): void {
-  const pos = { x: at.x, z: at.z };
+/** `at` garde son étage : un corps posé au quatrième y reste. */
+function move(ctx: SimContext, bodyId: EntityId, at: Vec2, vehicleId: EntityId | null): void {
+  const pos = { ...at };
   placeBody(ctx, bodyId, pos, vehicleId);
   ctx.emit({ type: 'body_moved', bodyId, pos: { ...pos }, vehicleId });
 }

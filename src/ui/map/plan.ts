@@ -2,13 +2,13 @@
 import { pinToEdge, toMap } from '../../core/nav';
 import { cellCenter, civicOf, distance, inRect, rectCenter, rectDistance } from '../../core/query';
 import type { Cell, CellRect, CivicRoomId, GameState, MapView, Vec2 } from '../../core/types';
-import { civicLayout, interiorOf } from '../../core/world';
+import { civicLayout, floorName, floorOf, homeById, inHome, interiorOf, ontoMap, ontoPlan, sheetOf } from '../../core/world';
 import { HOMES } from '../../data';
 import { siteName } from '../places';
 import { store } from '../store';
 import { HOME_NAMES } from '../text';
 import { C } from './base';
-import { label, mark, widthOf } from './marks';
+import { label, mark, widthOf, type Sign } from './marks';
 
 type G = CanvasRenderingContext2D;
 /** Pièces des lieux publics. Celles des maisons ont leur nom dans `homes.json`. */
@@ -17,7 +17,7 @@ const CIVIC_ROOMS: Record<CivicRoomId, string> = {
   cellules: 'Cellules', refectoire: 'Réfectoire', cour: 'Cour', parloir: 'Parloir', atelier_prison: 'Atelier', infirmerie_prison: 'Infirmerie', poste_garde: 'Poste de garde',
 };
 interface Layout {
-  /** Clé dans `nav.rooms` : la maison, ou le lieu public. */
+  /** Clé dans `nav.rooms` : la maison, le lieu public, ou l'étage, `<immeuble>/<étage>`. */
   key: string;
   rooms: { name: string; rect: CellRect }[];
   doors: { cell: Cell }[];
@@ -31,10 +31,34 @@ export interface Inside {
   /** Pièce unique, sans plan. */
   room: CellRect | null;
   layout: Layout | null;
-  exits: { pos: Vec2; window: boolean }[];
+  exits: { pos: Vec2; window: boolean; /** À la place de « Sortie 12 m ». */ name?: string }[];
+  /** Étage d'un immeuble, 0 = le hall. Le plan est droit dans son repère : `place` le pose sur la carte, tourné comme les murs, `back` fait l'inverse. */
+  floor?: number;
+  place?: (p: Vec2) => Vec2;
+  back?: (p: Vec2) => Vec2;
+  /** Ascenseur et escalier : leur cage. Échelle : devant sa fenêtre. */
+  ways?: { rect: CellRect; sign: Sign }[];
+}
+/** L'étage ouvert : palier, logements, et par où en partir. */
+function floorPlan(s: GameState): Inside | null {
+  const open = sheetOf(s, store.api.map);
+  if (!open) return null;
+  const { plan, tower, sheet: { floor } } = open, flats = plan.flats.filter((f) => f.open);
+  // Les pièces d'un logement ont leur nom ; le reste est à tout le monde.
+  const nameOf = (r: CellRect, i: number, module: keyof typeof HOMES.modules) => (flats.some((f) => inRect(rectCenter(r), f.home.interior)) ? HOMES.modules[module].name : i === 0 ? (floor ? 'Palier' : 'Hall') : 'Palier de secours');
+  const at = (cell: Cell): CellRect => ({ ...cell, w: 1, d: 1 });
+  return {
+    buildingId: tower.id, name: floorName(floor), rect: plan.rect, room: null, floor,
+    place: (p) => ontoMap(tower, p), back: (p) => ontoPlan(tower, p),
+    // Toutes les portes du palier se ressemblent : rien ne dit lesquelles s'ouvrent.
+    layout: { key: `${tower.id}/${floor}`, rooms: plan.rooms.map((r, i) => ({ name: nameOf(r.rect, i, r.module), rect: r.rect })), doors: [...plan.doors, ...plan.shut.map((x) => ({ cell: x.door }))] },
+    exits: [...(plan.exit ? [{ pos: plan.exit.at, window: false, name: 'Rue' }] : []), ...(plan.back ? [{ pos: plan.back.at, window: false, name: 'Cour' }] : [])],
+    ways: [{ rect: plan.lift.rect, sign: 'ascenseur' }, { rect: plan.stairs.rect, sign: 'escalier' }, ...(plan.ladder ? [{ rect: at(plan.ladder.cell), sign: 'echelle' as const }] : [])],
+  };
 }
 /** Le bâtiment où il se trouve, null dehors. */
 export function insideOf(s: GameState, p: Vec2): Inside | null {
+  if (floorOf(p) !== null) return floorPlan(s);
   const { map } = store.api, civic = civicOf(s), place = civic && map.civics.find((c) => c.id === civic);
   if (place) {
     const { rooms, doors } = civicLayout(place.id);
@@ -44,7 +68,7 @@ export function insideOf(s: GameState, p: Vec2): Inside | null {
     };
   }
   const id = s.homes.active?.enteredBy != null ? s.homes.active.homeId : null;
-  const home = map.homes.find((h) => (id ? h.id === id : inRect(p, h.interior)));
+  const home = id ? homeById(map, id) : map.homes.find((h) => inHome(map, h, p)) ?? null;
   if (home && inRect(p, map.buildings.find((b) => b.id === home.id)!.rect)) {
     const exits = [{ pos: cellCenter(home.door), window: false }];
     const plan = interiorOf(map, home.id), sill = cellCenter(home.window);
@@ -70,13 +94,13 @@ function doorways(cells: Cell[]): Inside['exits'] {
 export const planSpan = ({ rect }: Inside): number => Math.min(32, Math.max(13, Math.hypot(rect.w, rect.d) * 1.15));
 
 export function drawPlan(g: G, s: GameState, view: MapView, at: Inside, me: Vec2, u: number): void {
-  const { layout, rect } = at, seen = layout ? s.nav.rooms[layout.key] ?? [] : [];
+  const { layout, rect, place } = at, on = (p: Vec2) => toMap(view, place ? place(p) : p), here = at.back ? at.back(me) : me, seen = layout ? s.nav.rooms[layout.key] ?? [] : [];
   g.fillStyle = C.vide;
   g.fillRect(0, 0, view.width, view.height);
   const poly = (r: CellRect, inset = 0) => {
     g.beginPath();
     for (const [i, [x, z]] of [[r.cx + inset, r.cz + inset], [r.cx + r.w - inset, r.cz + inset], [r.cx + r.w - inset, r.cz + r.d - inset], [r.cx + inset, r.cz + r.d - inset]].entries()) {
-      const p = toMap(view, { x: x!, z: z! });
+      const p = on({ x: x!, z: z! });
       if (i) g.lineTo(p.x, p.y); else g.moveTo(p.x, p.y);
     }
     g.closePath();
@@ -90,7 +114,7 @@ export function drawPlan(g: G, s: GameState, view: MapView, at: Inside, me: Vec2
   const rooms = layout ? layout.rooms.filter((_, i) => seen.includes(i)) : at.room ? [{ name: '', rect: at.room }] : [];
   for (const r of rooms) {
     poly(r.rect);
-    g.fillStyle = inRect(me, r.rect) ? '#5d687a' : '#414a59';
+    g.fillStyle = inRect(here, r.rect) ? '#5d687a' : '#414a59';
     g.fill();
     g.strokeStyle = C.gris;
     g.lineWidth = 1.6 * u;
@@ -106,12 +130,22 @@ export function drawPlan(g: G, s: GameState, view: MapView, at: Inside, me: Vec2
     g.fillStyle = '#5d687a';
     g.fill();
   }
+  for (const w of at.ways ?? []) {
+    poly(w.rect, 0.08);
+    g.fillStyle = '#2b3240';
+    g.fill();
+    g.strokeStyle = C.contour;
+    g.lineWidth = 1.2 * u;
+    g.stroke();
+    const p = on(rectCenter(w.rect));
+    mark(g, { shape: 'icone', sign: w.sign, color: C.contour, size: 0.95 }, p.x, p.y, u);
+  }
   const outs = at.exits.map((x) => pinToEdge(view, toMap(view, x.pos), 15 * u));
   for (const r of rooms) {
     if (!r.name) continue;
-    const { name } = r, p = toMap(view, rectCenter(r.rect)), size = 10.5 * u;
-    // Le nom de la pièce où il est passerait sous la flèche : la bande du dessous le donne.
-    if (Math.hypot(p.x - view.width / 2, p.y - view.height / 2) < 20 * u || widthOf(g, name, size) > Math.max(r.rect.w, r.rect.d) * view.scale * 1.15) continue;
+    const { name } = r, p = on(rectCenter(r.rect)), size = 10.5 * u;
+    // Le nom de la pièce où il est passerait sous la flèche ou sous le trajet : la bande du dessous le donne.
+    if ((at.place && inRect(here, r.rect)) || Math.hypot(p.x - view.width / 2, p.y - view.height / 2) < 20 * u || widthOf(g, name, size) > Math.max(r.rect.w, r.rect.d) * view.scale * 1.15) continue;
     // Ni sous la sortie et ses mètres.
     if (outs.some((o) => Math.abs(o.x - p.x) < widthOf(g, name, size) / 2 + 24 * u && Math.abs(o.y - p.y) < 24 * u)) continue;
     label(g, name, p.x, p.y, size, C.texte);
@@ -123,10 +157,10 @@ export function drawExits(g: G, view: MapView, at: Inside, me: Vec2, u: number):
     const p = pinToEdge(view, toMap(view, x.pos), 15 * u), d = Math.round(distance(me, x.pos));
     mark(g, { shape: 'icone', icon: x.window ? 'retour' : 'fuir', color: C.contour, size: 1.15 }, p.x, p.y, u);
     const low = p.y > view.height - 34 * u;
-    label(g, x.window ? 'Fenêtre' : `Sortie ${d} m`, Math.min(view.width - 24 * u, Math.max(24 * u, p.x)), p.y + (low ? -15 : 15) * u, 11 * u, C.contour);
+    label(g, x.name ? `${x.name} ${d} m` : x.window ? 'Fenêtre' : `Sortie ${d} m`, Math.min(view.width - 24 * u, Math.max(24 * u, p.x)), p.y + (low ? -15 : 15) * u, 11 * u, C.contour);
   }
 }
 export const roomAt = (at: Inside, p: Vec2): string | null => {
-  const r = at.layout?.rooms.find((x) => inRect(p, x.rect));
+  const q = at.back ? at.back(p) : p, r = at.layout?.rooms.find((x) => inRect(q, x.rect));
   return r?.name ?? null;
 };

@@ -123,15 +123,18 @@ export function warm(net: Net): void {
 }
 
 class Heap {
-  private items: number[] = [];
-  private costs: number[] = [];
-  get size(): number { return this.items.length; }
+  private items = new Int32Array(1024);
+  private costs = new Float64Array(1024);
+  size = 0;
   get topCost(): number { return this.costs[0]; }
   push(item: number, cost: number): void {
+    if (this.size === this.items.length) {
+      const { items, costs } = this;
+      this.items = new Int32Array(items.length * 2); this.items.set(items);
+      this.costs = new Float64Array(costs.length * 2); this.costs.set(costs);
+    }
     const { items, costs } = this;
-    let i = items.length;
-    items.push(item);
-    costs.push(cost);
+    let i = this.size++;
     while (i > 0) {
       const up = (i - 1) >> 1;
       if (costs[up] <= cost) break;
@@ -143,11 +146,9 @@ class Heap {
     costs[i] = cost;
   }
   pop(): number {
-    const { items, costs } = this;
-    const top = items[0];
-    const item = items.pop()!, cost = costs.pop()!;
-    const n = items.length;
+    const { items, costs } = this, top = items[0], n = --this.size;
     if (!n) return top;
+    const item = items[n], cost = costs[n];
     let i = 0;
     for (;;) {
       let child = 2 * i + 1;
@@ -238,11 +239,18 @@ function build(map: MapDef): Net {
       walks.push({ a: graph.nodes[from], b: graph.nodes[to], stops: [], passage: passage === undefined ? null : turned.get(map.roads.crosswalks[passage]) ?? null });
     }
   });
+  // Boîte de chaque trottoir, à la file : des milliers de lieux la lisent.
+  const boxes = new Float64Array(walks.length * 4);
+  walks.forEach(({ a, b }, i) => boxes.set([Math.min(a.x, b.x), Math.max(a.x, b.x), Math.min(a.z, b.z), Math.max(a.z, b.z)], i * 4));
   /** Point du trottoir le plus proche, noté comme arrêt. */
   const join = (p: Vec2, reach: number): Vec2 | null => {
     let best: { walk: (typeof walks)[number]; t: number; at: Vec2 } | null = null;
     let gap = reach;
-    for (const walk of walks) {
+    for (let i = 0; i < walks.length; i++) {
+      // Trop loin même de sa boîte : inutile de chercher plus près. La marge couvre les arrondis.
+      const o = i * 4, most = gap + 1e-6;
+      if (boxes[o] - p.x > most || p.x - boxes[o + 1] > most || boxes[o + 2] - p.z > most || p.z - boxes[o + 3] > most) continue;
+      const walk = walks[i];
       if (walk.passage) continue;
       const dx = walk.b.x - walk.a.x, dz = walk.b.z - walk.a.z, len2 = dx * dx + dz * dz;
       const t = Math.min(1, Math.max(0, ((p.x - walk.a.x) * dx + (p.z - walk.a.z) * dz) / len2));
@@ -289,22 +297,31 @@ function build(map: MapDef): Net {
     if (net.nodes[id].x !== access.x || net.nodes[id].z !== access.z) return; // deux lieux au même endroit
     net.spotNode[i] = id;
     if (groundAt(map, access.x, access.z) === 'place') {
-      const near = [...square].sort((a, b) => gapOf(net.nodes[a], access) - gapOf(net.nodes[b], access)).slice(0, 3);
+      // Les trois plus proches, à égalité le premier posé.
+      const near: number[] = [], gaps: number[] = [];
+      for (const n of square) {
+        const gap = gapOf(net.nodes[n], access), at = gaps.findIndex((g) => gap < g), k = at < 0 ? gaps.length : at;
+        if (k < 3) { near.splice(k, 0, n); gaps.splice(k, 0, gap); near.length = gaps.length = Math.min(3, gaps.length); }
+      }
       if (near.filter((n) => link(n, id, null)).length) return;
     }
     const at = join(access, SPOT_REACH);
     if (at) later.push({ from: at, to: id, crossing: null, spot: i });
   });
 
-  const along = walks.map((walk) => {
+  const straight = crossings.filter((c) => !c.turned), midX = Float64Array.from(straight, (c) => c.rect.cx + c.rect.w / 2), midZ = Float64Array.from(straight, (c) => c.rect.cz + c.rect.d / 2);
+  const along = walks.map((walk, i) => {
     const length = Math.hypot(walk.b.x - walk.a.x, walk.b.z - walk.a.z);
     const dir = { x: (walk.b.x - walk.a.x) / length, z: (walk.b.z - walk.a.z) / length };
     const cuts: { from: number; to: number; crossing: Crossing }[] = [];
     if (walk.passage) cuts.push({ from: 0, to: length, crossing: walk.passage });
-    for (const c of crossings) {
-      if (c.turned) continue;
-      const r = c.rect;
-      const mid = { x: r.cx + r.w / 2, z: r.cz + r.d / 2 };
+    // À plus d'un mètre du trottoir, un passage ne le coupe pas.
+    const x0 = boxes[i * 4] - 1.1, x1 = boxes[i * 4 + 1] + 1.1, z0 = boxes[i * 4 + 2] - 1.1, z1 = boxes[i * 4 + 3] + 1.1;
+    for (let k = 0; k < straight.length; k++) {
+      const x = midX[k], z = midZ[k];
+      if (x < x0 || x > x1 || z < z0 || z > z1) continue;
+      const c = straight[k], r = c.rect;
+      const mid = { x, z };
       const t = (mid.x - walk.a.x) * dir.x + (mid.z - walk.a.z) * dir.z;
       const off = Math.abs((mid.x - walk.a.x) * dir.z - (mid.z - walk.a.z) * dir.x);
       const half = (Math.abs(dir.x) > 0.5 ? r.w : r.d) / 2;
@@ -385,10 +402,12 @@ const gapOf = (a: Vec2, b: Vec2) => Math.hypot(a.x - b.x, a.z - b.z);
 /** Le nœud posé là, ou le plus proche à moins d'un pas : deux arrêts voisins ont pu être fondus en un. */
 function nearestNode(net: Net, p: Vec2, make: (p: Vec2) => number): number {
   let best = -1, gap = 0.6;
-  net.nodes.forEach((n, i) => {
+  for (let i = 0; i < net.nodes.length; i++) {
+    const n = net.nodes[i];
+    if (Math.abs(n.x - p.x) >= gap || Math.abs(n.z - p.z) >= gap) continue;
     const g = gapOf(n, p);
     if (g < gap && net.out[i].length) { best = i; gap = g; }
-  });
+  }
   return best >= 0 ? best : make(p);
 }
 

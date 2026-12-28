@@ -5,9 +5,10 @@
  */
 import { BatchedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type BufferGeometry } from 'three';
 import { isTaped, signsOf } from '../core/crime';
-import { cellAt, distance, inMap, rectCenter } from '../core/query';
+import { cellAt, cellCenter, distance, inMap, isUpstairs, rectCenter } from '../core/query';
 import type { CellKind, AssetId, CellRect, EmergencyCall, EntityId, GameState, MapDef, Trace, Vec2 } from '../core/types';
 import { PLAYER_ID } from '../core/types';
+import { apart, homeById, ontoMap, towerById } from '../core/world';
 import { ASSETS, CRIME } from '../data';
 import type { Library } from './assets';
 import { Merger } from './city';
@@ -39,6 +40,9 @@ const place = (x: number, y: number, z: number, turn: number, sx = 1, size = 1) 
   new Matrix4().compose(new Vector3(x, y, z), new Quaternion().setFromAxisAngle(UP, turn), new Vector3(sx * size, size, size));
 
 interface Wall { x: number; z: number; turn: number }
+
+/** Ce qui est ouvert à l'image : `Home`. `level` : étage montré, comme `Vec2.level`, 0 dans une maison. */
+type Inside = { level: number; holds(id: string): boolean } | null;
 
 export class Aftermath {
   /** Corps et unités remplacés par une forme couverte. */
@@ -107,15 +111,16 @@ export class Aftermath {
   }
 
   /** `inside` : maison ouverte à l'image, seule à montrer ce qui est entre ses murs. */
-  update(state: GameState, focus: Vec2, inside: string | null): void {
+  update(state: GameState, focus: Vec2, inside: Inside): void {
+    this.inside = inside;
     const { crime, time: { now } } = state;
     if (!crime.traces.length && !crime.calls.length && !crime.cases.length) { if (this.key) this.clear(); this.light(focus, []); return; }
     const signs = signsOf(state);
     this.light(focus, signs);
     if (!this.ready()) return;
     const near = (p: Vec2) => Math.abs(p.x - focus.x) < REACH + STEP && Math.abs(p.z - focus.z) < REACH + STEP;
-    const traces = crime.traces.filter((t) => near(t.pos) && this.open(t, inside)), calls = crime.calls.filter((c) => c.status === 'sur_place' && near(c.pos));
-    const cases = crime.cases.filter((c) => near(c.pos) && (c.aftermath.sealedUntil > now || c.aftermath.flowersUntil > now || c.discovery.missing));
+    const traces = crime.traces.filter((t) => near(t.pos) && this.open(t, inside)), calls = crime.calls.filter((c) => c.status === 'sur_place' && near(c.pos) && this.level(c.pos));
+    const cases = crime.cases.filter((c) => near(c.pos) && (this.level(c.pos) || c.discovery.missing) && (c.aftermath.sealedUntil > now || c.aftermath.flowersUntil > now || c.discovery.missing));
     const mail = signs.filter((s) => s.sign === 'courrier' && near(s.pos));
     const lying = this.lying(state, calls, inside);
     this.covered.clear();
@@ -126,6 +131,7 @@ export class Aftermath {
       tapes.map((t) => `${t.posts.map(Number).join('')}${t.pieces.map(Number).join('')}`).join(),
       Math.round(focus.x / STEP), Math.round(focus.z / STEP), traces.map((t) => t.id).join(), calls.map((c) => `${c.id}${c.leavesAt - now < LOADED ? 'x' : ''}`).join(),
       cases.map((c) => `${c.id}${c.aftermath.sealedUntil > now}${c.aftermath.flowersUntil > now}${c.discovery.missing}`).join(), mail.map((s) => s.buildingId).join(),
+      inside?.level ?? '',
       lying.map((b) => `${b.ids[0]}:${b.pos.x.toFixed(1)}:${b.pos.z.toFixed(1)}${b.call.leavesAt - now < LOADED ? 'x' : ''}`).join(),
     ].join('|');
     if (key === this.key) return;
@@ -135,33 +141,36 @@ export class Aftermath {
     // Les scènes gardées d'abord : si la place manque, ce sont les douilles qui sautent.
     for (const t of tapes) this.tape(t);
     for (const c of calls) this.scene(c, traces, lying, now);
-    for (const { aftermath: a, buildingId, pos, discovery } of cases) this.door(buildingId, pos, a.sealedUntil > now, a.flowersUntil > now, discovery.missing);
+    for (const { aftermath: a, buildingId, homeId, pos, discovery } of cases) { const here = this.level(pos); this.door(homeId ?? buildingId, pos, here && a.sealedUntil > now, here && a.flowersUntil > now, discovery.missing); }
     for (const s of mail) this.mailbox(s.buildingId);
     for (const t of traces) this.debris(t);
     this.mesh!.visible = this.used > 0;
   }
 
   /** Dedans, une trace ne se voit que si la maison est ouverte. */
-  private open(t: Trace, inside: string | null): boolean { return t.outside || (inside !== null && t.buildingId === inside); }
+  private open(t: Trace, inside: Inside): boolean { return this.level(t.pos) && (isUpstairs(t.pos) || t.outside || (t.buildingId !== null && !!inside?.holds(t.buildingId))); }
+  /** Dans la rue, ou à l'étage montré. */
+  private level(p: Vec2): boolean { return !isUpstairs(p) || p.level === this.inside?.level; }
+  private inside: Inside = null;
 
   /** Morts que les secours ont couverts : le corps lui-même et son unité ne se dessinent plus. */
-  private lying(state: GameState, calls: readonly EmergencyCall[], inside: string | null): { ids: EntityId[]; pos: Vec2; turn: number; call: EmergencyCall }[] {
+  private lying(state: GameState, calls: readonly EmergencyCall[], inside: Inside): { ids: EntityId[]; pos: Vec2; turn: number; call: EmergencyCall }[] {
     if (!calls.length) return [];
     const out: { ids: EntityId[]; pos: Vec2; turn: number; call: EmergencyCall }[] = [], seen = new Set<EntityId>();
     const at = (p: Vec2, bodyId: EntityId | null) => {
       const file = bodyId === null ? null : state.crime.cases.find((c) => c.bodyId === bodyId);
-      const here = calls.filter((c) => Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < COVER_REACH || (file && c.caseId === file.id));
+      const here = calls.filter((c) => (!apart(c.pos, p) && Math.hypot(c.pos.x - p.x, c.pos.z - p.z) < COVER_REACH) || (file && c.caseId === file.id));
       return here.find((c) => c.kind === 'ambulance') ?? here[0];
     };
     for (const b of state.npc.bodies) {
-      if (b.vehicleId !== null || b.id === state.player.bodyId || (b.homeId !== null && b.homeId !== inside)) continue;
+      if (b.vehicleId !== null || b.id === state.player.bodyId || (b.homeId !== null && !inside?.holds(b.homeId))) continue;
       const call = at(b.pos, b.id);
       if (!call) continue;
       if (b.unitId !== null) seen.add(b.unitId);
       out.push({ ids: b.unitId === null ? [b.id] : [b.id, b.unitId], pos: b.pos, turn: (b.id * 2.4) % 6.28, call });
     }
     for (const u of state.mission?.units ?? []) {
-      if (u.life !== 'mort' || seen.has(u.id) || u.carriedBy !== null || u.vehicleId !== null) continue;
+      if (u.life !== 'mort' || seen.has(u.id) || u.carriedBy !== null || u.vehicleId !== null || !this.level(u.pos)) continue;
       const call = at(u.pos, null);
       if (call) out.push({ ids: [u.id], pos: u.pos, turn: u.heading, call });
     }
@@ -225,7 +234,14 @@ export class Aftermath {
   }
   /** Porte principale d'un bâtiment, sur le plan de la façade. */
   private doorOf(buildingId: string): Wall | null {
-    const home = this.map.homes.find((h) => h.id === buildingId), door = this.map.entrances.find((e) => e.buildingId === buildingId && e.kind === 'principale');
+    const home = homeById(this.map, buildingId), door = this.map.entrances.find((e) => e.buildingId === buildingId && e.kind === 'principale');
+    if (home?.floor !== undefined) {
+      // Appartement : sa porte est sur le palier, et ne se voit que de là.
+      const tower = towerById(this.map, home.towerId), c = tower && this.inside?.holds(buildingId) ? ontoMap(tower, cellCenter(home.door)) : null;
+      if (!c) return null;
+      const dx = home.doorOutside.x - c.x, dz = home.doorOutside.z - c.z, far = Math.hypot(dx, dz);
+      return { x: c.x + (dx / far) * 0.28, z: c.z + (dz / far) * 0.28, turn: Math.atan2(dx, dz) };
+    }
     const p = home ? { x: home.doorOutside.x, z: home.doorOutside.z } : door?.pos;
     return p ? this.wallNear(p, 4) : null;
   }
@@ -329,7 +345,7 @@ export class Aftermath {
       const wall = t.kind === 'vitre' ? this.wallNear(t.pos, 2.5) : null, n = t.kind === 'epave' ? 4 : 2;
       const px = wall ? wall.x + Math.sin(wall.turn) * 0.55 : x, pz = wall ? wall.z + Math.cos(wall.turn) * 0.55 : z, wide = t.kind === 'epave' ? 2.4 : 0.7;
       for (let i = 0; i < n; i++) this.put('verre_brise', place(px + (roll(t.id, i) - 0.5) * wide, 0.05, pz + (roll(t.id, i + 7) - 0.5) * wide, roll(t.id, i + 14) * 6.28));
-    } else if (t.kind === 'porte') {
+    } else if (t.kind === 'porte' && !isUpstairs(t.pos)) {
       const door = (t.buildingId !== null && this.doorOf(t.buildingId)) || this.wallNear(t.pos, 2.5);
       // Battant forcé, resté entrouvert vers la rue.
       if (door) this.put('porte_interieure', place(door.x + Math.sin(door.turn) * 0.04 - Math.cos(door.turn) * 0.47, 0.04, door.z + Math.cos(door.turn) * 0.04 + Math.sin(door.turn) * 0.47, door.turn - 0.75));
@@ -337,7 +353,7 @@ export class Aftermath {
   }
 
   /** Taches, impacts et bougies : à chaque image, sans rien retenir. */
-  draw(state: GameState, marks: Marks, fx: Fx, inside: string | null, focus: Vec2): void {
+  draw(state: GameState, marks: Marks, fx: Fx, inside: Inside, focus: Vec2): void {
     for (const c of this.candles) {
       const flicker = 0.8 + 0.2 * Math.sin(U.uTime.value * 9 + c.x);
       fx.dot(c.x, 0.19, c.z, 0.09, [3, 1.5, 0.4], flicker);
@@ -354,7 +370,7 @@ export class Aftermath {
         const w = this.wallNear(t.pos, 0.8);
         if (w) for (let i = 0; i < 3; i++) this.upright(marks, SHAPE.hole, w, (roll(t.id, i) - 0.5) * 0.7, 1.35 + (roll(t.id, i + 5) - 0.5) * 0.5, 0.26, 0.26, a, roll(t.id, i + 10));
       } else if (t.kind === 'vitre') { const w = this.wallNear(t.pos, 2.5); if (w) this.upright(marks, SHAPE.shatter, w, 0, 1.5, 1.05, 1.05, a, seed); }
-      else if (t.kind === 'porte') { const w = (t.buildingId !== null && this.doorOf(t.buildingId)) || this.wallNear(t.pos, 2.5); if (w) this.upright(marks, SHAPE.gap, w, 0, 1.02, 0.94, 2, a, 0); }
+      else if (t.kind === 'porte' && !isUpstairs(t.pos)) { const w = (t.buildingId !== null && this.doorOf(t.buildingId)) || this.wallNear(t.pos, 2.5); if (w) this.upright(marks, SHAPE.gap, w, 0, 1.02, 0.94, 2, a, 0); }
     }
   }
   /** Collé à la façade, à `along` mètres de son point, un cheveu devant. */

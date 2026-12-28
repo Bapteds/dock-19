@@ -14,13 +14,15 @@ import type { Overlay } from './overlay';
 import { guardClicks } from './input';
 import { store } from './store';
 import { selectAll, selected } from './orders';
-import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, emptyText, foesText, int, itemData, missionTitle, money, pct, targetName, unlockName } from './text';
+import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, emptyText, foesText, int, isFlat, itemData, missionTitle, money, pct, targetName, unlockName } from './text';
 import { discovered, placeWorth, refresh, rewarm } from './map';
 import { PHONE_OPEN, V4_OPEN, civicOf } from '../core/query';
 import { handleV4 } from './events-v4';
 import { handlePhone } from './phone/act';
 import { jailed, openPrison } from './prison';
 import { wasJudged } from './trial';
+import { handleTower } from './events-tower';
+import { lockOf } from './tower';
 
 const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string> = {
   repere: 'Là-bas !', recharge: 'Je recharge !', couverture: 'À couvert !', contourne: 'Je contourne !',
@@ -312,11 +314,11 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         if (state.mission?.units.some((u) => u.faction === 'equipe' && u.vehicleId === e.vehicleId)) store.announce('La voiture brûle', 'Descends avant l\'explosion', 'accent', 3);
         break;
       // --- Maisons ---
-      case 'home_scouted': store.toast(FACTS[e.fact](state, e.homeId), 'bon'); break;
+      case 'home_scouted': store.toast(isFlat(e.homeId) ? FACTS[e.fact](state, e.homeId).replace('Observée', 'Observé') : FACTS[e.fact](state, e.homeId), 'bon'); break;
       case 'lock_result':
         store.sound(e.hit ? 'valide' : 'refus');
         if (e.open) store.toast('La serrure cède', 'bon');
-        else if (!e.hit && !state.homes.active?.lock) store.toast('Serrure manquée : tu as fait du bruit', 'mauvais');
+        else if (!e.hit && !lockOf(state)) store.toast('Serrure manquée : tu as fait du bruit', 'mauvais');
         break;
       case 'furniture_opened':
         overlay.say(e.money >= 1 ? `+${money(e.money)}` : e.goods.length ? `${e.goods.length} objet${e.goods.length > 1 ? 's' : ''}` : 'Vide', null, e.pos, e.money >= 1 ? 'sale' : 'bon');
@@ -414,6 +416,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       }
       default:
     }
+    handleTower(e, events, state, overlay);
     if (V4_OPEN) handleV4(e, state, overlay);
     if (PHONE_OPEN) handlePhone(e, state);
   }

@@ -2,7 +2,8 @@
  * Découverte : le monde réagit même quand personne n'a rien vu, juste plus tard. Chaque étape a son habitant et son heure.
  *
  * `memo.mode` : `maison` (chaîne complète), `rue` (un passant), `absent` (corps introuvable), `coffre`, `vol` (retour de l'habitant),
- * `porte` (le joueur porte le corps). Heures de la chaîne, en `time.now` : `tSignes`, `tCollegue`, `tProche`, `tVoisins`, `tFin`.
+ * `porte` (le joueur porte le corps), `palier` (quelqu'un de l'immeuble passe par là, personne d'autre). Heures de la chaîne, en `time.now` : `tSignes`, `tCollegue`, `tProche`, `tVoisins`, `tFin`.
+ * `voisinA` : d'ici là, un voisin remarque la porte d'un appartement.
  * `visiteA` : le visiteur arrive ; `acteur` : son unité. `policeA` : la police arrive et force la porte. `temoinId`, `appelA` : quelqu'un
  * vient de voir le corps et téléphone.
  */
@@ -10,18 +11,20 @@ import { CRIME, HOMES, MISSIONS, PEOPLE } from '../../data';
 import { clockOf, publishNews, smellMult } from '../city';
 import { finderOf, linksOf, isWatched, householdOf, peopleNear, peopleOf, presentAt, setFate, tell, whereIs } from '../npc';
 import { playerUnit } from '../player/move';
-import { clamp, distance, inRect, isActive, rectDistance, unitById, vehicleById } from '../query';
+import { clamp, distance, inRect, isActive, isUpstairs, rectDistance, unitById, vehicleById } from '../query';
 import {
   GESTURE_IDS,
   type Body, type CaseFile, type DiscoveryStage, type EntityId, type GameState, type GestureId, type Interaction, type LinkKind, type Person,
   type RejectReason, type SimContext, type Vec2,
 } from '../types';
-import { doorState, getMap, homeById } from '../world';
-import { actorOf, sendAway, spawnActor, walkTo } from './actors';
+import { doorState, flatsOf, floorOf, getMap, homeById, inHome } from '../world';
+import { actorOf, spawnActor, walkTo } from './actors';
+import { goUp, isTucked, leaveScene, tripOf } from './climb';
 import {
-  FIND, RESPONSE, addStep, agree, de, inSight, inline, isAround, isDead, isMinor, isNear, isOpen, lastAct, linkBetween, makeKnown, nameOf, num, outing, person, personIdOf, putClue, range, sceneOf,
+  FIND, RESPONSE, addStep, agree, de, inSight, inline, isAround, isDead, isMinor, isNear, isOpen, lastAct, linkBetween, makeKnown, nameOf, num, outing, person, personIdOf, placeIn, putClue, range, sceneOf, streetName,
 } from './common';
 import { bodiesOf, callEmergency, callExperts, travelTime } from './emergency';
+import { atFloor, gap, homeAt, isIndoors, lodgingOf, passersAt, placeIdAt, setLodging, streetSide, towerAt, upstairsName, type Neighbour } from './place';
 import { bareFace } from './sight';
 import { addTraceAt } from './traces';
 
@@ -41,9 +44,19 @@ const roommates = (state: GameState, file: CaseFile): string[] => {
 };
 function peopleIn(state: GameState, buildingId: string): Person[] {
   const own = peopleOf(state, buildingId);
-  // Une boutique a ses commerçants, que `peopleOf` range à leur logement.
+  // Une boutique a ses commerçants, que `peopleOf` range à leur logement. Un appartement a les siens, pas tout l'immeuble.
   return own.length ? own : householdOf(state, buildingId).flatMap((r) => person(state, r.id) ?? []);
 }
+const isFlat = (f: CaseFile): boolean => f.homeId !== undefined;
+const HOME = new Set(['chez_soi', 'dort', 'deuil']);
+/** Chez lui à cette heure. Pour une maison, c'est y être, même en visite. */
+function isAtHome(state: GameState, file: CaseFile, id: string, now: number): boolean {
+  const at = whereIs(state, id, now);
+  if (at === null) return false;
+  return isFlat(file) ? at.buildingId === file.homeId || (at.buildingId === file.buildingId && HOME.has(at.activity)) : at.buildingId === file.buildingId;
+}
+const isNight = (now: number): boolean => { const { from, to } = HOMES.tower.night, { hour } = clockOf(now); return hour >= from || hour < to; };
+
 
 // --- Prévoir ---------------------------------------------------------------------------
 
@@ -61,16 +74,21 @@ export function planHome(ctx: SimContext, file: CaseFile): void {
     mode: 'maison', tSignes: file.at + range(ctx, after.signes) * mult, tCollegue: file.at + friend, tProche: file.at + close,
     tVoisins: file.at + neighbors, tFin: file.at + last,
   });
+  if (isFlat(file)) memo.voisinA = file.at + range(ctx, after.voisins);
   schedule(ctx, file);
 }
 export function planStreet(ctx: SimContext, file: CaseFile): void {
-  file.memo.mode = 'rue';
+  file.memo.mode = isUpstairs(file.pos) ? 'palier' : 'rue';
   file.discovery.nextAt = ctx.state.time.now + range(ctx, D.street);
 }
 export function planBurglary(ctx: SimContext, file: CaseFile): void {
   file.memo.mode = 'vol';
   file.discovery.nextAt = ctx.state.time.now + EVERY * ctx.dt;
+  if (isFlat(file)) file.memo.voisinA = file.at + range(ctx, D.after.voisins);
 }
+
+/** Le même crime vient de s'aggraver : on prévoit autrement. */
+export const replan = (ctx: SimContext, file: CaseFile): void => (isIndoors(file) ? planHome : planStreet)(ctx, file);
 
 /** Entre l'appel et la porte forcée. Sous les yeux du joueur, une vraie voiture met un peu plus longtemps. */
 function leadOf(ctx: SimContext, file: CaseFile): number {
@@ -132,6 +150,10 @@ function neighborOf(ctx: SimContext, file: CaseFile): Person | null {
   if (file.buildingId !== null) {
     const same = peopleIn(state, file.buildingId).filter((p) => p.id !== file.victim?.personId && isAround(state, p.id));
     if (same.length) return ctx.rng.pick(same);
+    if (isUpstairs(at)) {
+      const own = passersAt(state, map, at, true, lodgingOf(file)).flatMap((n) => person(state, n.id) ?? []);
+      if (own.length) return ctx.rng.pick(own);
+    }
   }
   const homes = map.homes.filter((h) => h.kind === 'logement' && h.id !== file.buildingId).sort((a, b) => distance(a.doorOutside, at) - distance(b.doorOutside, at));
   for (const h of homes.slice(0, 4)) {
@@ -146,17 +168,18 @@ function startVisit(ctx: SimContext, file: CaseFile, stage: 'collegue' | 'proche
   setStage(ctx, file, stage, who?.id ?? null);
   discovery.enterChance = 0;
   if (!who) { schedule(ctx, file); return; }
-  if (file.buildingId !== null && !discovery.gestures.includes('fermer')) discovery.door = homeById(map, file.buildingId) ? doorState(state, file.buildingId) : 'fermee';
+  const home = lodgingOf(file);
+  if (home !== null && !discovery.gestures.includes('fermer')) discovery.door = homeById(map, home) ? doorState(state, home) : 'fermee';
   if (memo.forcee === true) discovery.door = 'forcee';
   discovery.enterChance = chanceOf(state, file, who);
   memo[`venu_${who.id}`] = true;
   memo.visiteA = state.time.now + range(ctx, FIND.visit);
   const link = LINK_NAMES[linkBetween(state, file.victim?.personId ?? null, who.id) ?? 'voisin'];
-  addStep(ctx, file, stage, who.id, `${who.name}, ${link}, appelle ${file.victim?.name ?? 'la victime'}. Personne ne répond : ${person(state, file.victim?.personId ?? null)?.dwelling === who.dwelling ? 'retour à la maison' : 'il faut aller voir'}.`);
+  addStep(ctx, file, stage, who.id, `${who.name}, ${link}, appelle ${file.victim?.name ?? 'la victime'}. Personne ne répond : ${person(state, file.victim?.personId ?? null)?.dwelling === who.dwelling ? isFlat(file) ? "retour à l'appartement" : 'retour à la maison' : 'il faut aller voir'}.`);
   const mission = outing(state), at = sceneOf(map, file);
   if (mission && isNear(state, at, CRIME.emergency.liveRange)) {
-    const u = spawnActor(ctx, mission, 'habitant', at, at, who);
-    if (u) { memo.acteur = u.id; memo.acteurM = mission.id; walkTo(ctx, u, at, file.pos); }
+    const door = streetSide(map, at), u = spawnActor(ctx, mission, 'habitant', door, door, who);
+    if (u) { memo.acteur = u.id; memo.acteurM = mission.id; walkTo(ctx, u, door, file.pos); }
   }
   schedule(ctx, file);
 }
@@ -164,14 +187,16 @@ function startVisit(ctx: SimContext, file: CaseFile, stage: 'collegue' | 'proche
 function visitorState(ctx: SimContext, file: CaseFile): 'libre' | 'marche' | 'arrive' | 'empeche' {
   const { memo } = file, id = memo.acteur, mission = outing(ctx.state);
   if (typeof id !== 'number' || mission?.id !== memo.acteurM) return 'libre';
-  const u = unitById(ctx.state, id);
+  if (tripOf(ctx.state, id)) return 'marche';
+  const u = unitById(ctx.state, id), at = sceneOf(ctx.map, file);
   if (!u || u.life === 'parti') return 'libre';
   if (!actorOf(ctx, id)) return 'empeche';
-  return walkTo(ctx, u, sceneOf(ctx.map, file), file.pos) ? 'arrive' : 'marche';
+  if (isUpstairs(at) && (!goUp(ctx, u, at) || isTucked(u))) return isTucked(u) ? 'arrive' : 'marche';
+  return walkTo(ctx, u, at, file.pos) ? 'arrive' : 'marche';
 }
 function endVisit(ctx: SimContext, file: CaseFile): void {
   const { memo } = file;
-  if (typeof memo.acteur === 'number' && actorOf(ctx, memo.acteur)) sendAway(ctx, memo.acteur);
+  if (typeof memo.acteur === 'number' && (tripOf(ctx.state, memo.acteur) || actorOf(ctx, memo.acteur))) leaveScene(ctx, memo.acteur);
   delete memo.visiteA;
   delete memo.acteur;
   delete memo.acteurM;
@@ -199,7 +224,7 @@ function visit(ctx: SimContext, file: CaseFile): void {
     return;
   }
   act(discovery.stage === 'proche' ? 'interroge' : 'regarde');
-  addStep(ctx, file, 'indice', who.id, `${who.name} ${key ? 'rentre, trouve la maison bien calme' : `sonne, ${discovery.stage === 'proche' ? 'interroge les voisins, regarde par la fenêtre' : 'attend un peu'}`}, puis repart.`);
+  addStep(ctx, file, 'indice', who.id, `${who.name} ${key ? `rentre, trouve ${isFlat(file) ? "l'appartement" : 'la maison'} bien calme` : `sonne, ${discovery.stage === 'proche' ? isFlat(file) ? 'interroge les voisins de palier, écoute à la porte' : 'interroge les voisins, regarde par la fenêtre' : 'attend un peu'}`}, puis repart.`);
   tell(ctx, { kind: 'disparition', personIds: [who.id], pos: at, weight: CRIME.traces.tellWeight, aboutPlayer: false, subjectId: file.victim?.personId ?? null, caseId: file.id });
   schedule(ctx, file);
 }
@@ -233,17 +258,17 @@ export function found(ctx: SimContext, file: CaseFile, by: string | null, text: 
   setStage(ctx, file, 'trouve', by);
   report(ctx, file, by);
   addStep(ctx, file, 'trouve', by, text);
-  const inside = file.buildingId !== null, dead = file.kind === 'meurtre';
+  const inside = isIndoors(file), dead = file.kind === 'meurtre';
   if (dead || file.kind === 'agression') callEmergency(ctx, 'ambulance', at, file.id, by);
   if (file.kind === 'incendie') callEmergency(ctx, 'pompiers', at, file.id, by);
   callEmergency(ctx, 'police', at, file.id, by);
   callExperts(ctx, file);
   tell(ctx, {
-    kind: dead ? 'meurtre' : file.kind === 'agression' ? 'violence' : 'vol', personIds: file.kind === 'cambriolage' && inside ? [...new Set([...peopleIn(state, file.buildingId!).map((p) => p.id), ...(by ? [by] : [])])] : by === null ? [] : [by], pos: at, weight: RESPONSE[file.kind].talk,
+    kind: dead ? 'meurtre' : file.kind === 'agression' ? 'violence' : 'vol', personIds: file.kind === 'cambriolage' && inside ? [...new Set([...peopleIn(state, lodgingOf(file)!).map((p) => p.id), ...(by ? [by] : [])])] : by === null ? [] : [by], pos: at, weight: RESPONSE[file.kind].talk,
     aboutPlayer: file.byPlayer && memo.vu === true && bareFace(file), subjectId: victim?.personId ?? null, caseId: file.id,
   });
   if (file.kind === 'vol_voiture') return;
-  const way = map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'en ville', street = way[0].toLowerCase() + way.slice(1);
+  const way = isUpstairs(at) ? upstairsName(map, at) : map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'en ville', street = way[0].toLowerCase() + way.slice(1);
   if (dead) {
     const gone = now + range(ctx, CRIME.aftermath.emptied);
     // Un remplaçant arrive quand le logement s'est vidé.
@@ -253,7 +278,7 @@ export function found(ctx: SimContext, file: CaseFile, by: string | null, text: 
       flowersUntil: memo.guerre === true ? 0 : now + range(ctx, CRIME.aftermath.flowers),
       funeralAt: victim?.personId ? now + range(ctx, CRIME.aftermath.funeral) : 0,
       emptiedAt: inside && victim?.personId && !roommates(state, file).length ? gone : 0,
-      closedUntil: inside && homeById(map, file.buildingId)?.kind === 'commerce' ? now + range(ctx, CRIME.aftermath.closed) : 0,
+      closedUntil: inside && homeById(map, lodgingOf(file))?.kind === 'commerce' ? now + range(ctx, CRIME.aftermath.closed) : 0,
     });
     if (inside) state.crime.memo[`prix_${file.buildingId}`] = gone;
   }
@@ -302,18 +327,20 @@ export function askAround(ctx: SimContext, file: CaseFile): void {
 /** On a tiré ici, il y a un instant. */
 export function heardShots({ crime: { memo }, time }: GameState, near: Vec2): boolean {
   // Deux fois la portée d'un témoin : celui qui a entendu a pu courir avant d'appeler.
-  return time.now - num(memo, 'tirA', -Infinity) <= CRIME.cases.witnessTime && distance({ x: num(memo, 'tirX'), z: num(memo, 'tirZ') }, near) <= 2 * CRIME.cases.witnessRange;
+  return time.now - num(memo, 'tirA', -Infinity) <= CRIME.cases.witnessTime && distance(placeIn(memo, 'tir'), near) <= 2 * CRIME.cases.witnessRange;
 }
 /** D'où venait le bruit, pour celui qui appelle de `pos`. */
 export function heardPlace(state: GameState, pos: Vec2): Vec2 {
   const { memo } = state.crime;
-  return heardShots(state, pos) ? { x: num(memo, 'tirX'), z: num(memo, 'tirZ') } : pos;
+  return heardShots(state, pos) ? placeIn(memo, 'tir') : pos;
 }
-/** Un appel pour du bruit, sans aucune affaire connue là-bas : une patrouille va voir le lieu, et ne cherche personne. */
-export function heardAt(ctx: SimContext, pos: Vec2, by: string | null): void {
+/** Un appel pour du bruit, sans aucune affaire connue là-bas : une patrouille va voir le lieu, et ne cherche personne. `exact` : il sait d'où ça venait. */
+export function heardAt(ctx: SimContext, pos: Vec2, by: string | null, exact = false): void {
   const { state } = ctx, { crime } = state;
   const before = crime.calls.length;
-  callEmergency(ctx, 'police', heardPlace(state, pos), null, by);
+  // De la rue, il montre l'immeuble. De l'intérieur, il donne l'étage.
+  const at = exact ? pos : heardPlace(state, pos);
+  callEmergency(ctx, 'police', isUpstairs(pos) ? at : streetSide(ctx.map, at), null, by);
   if (crime.calls.length > before) crime.memo[`bruit_${crime.calls[crime.calls.length - 1].id}`] = true;
 }
 
@@ -371,8 +398,10 @@ export function raiseAlarm(ctx: SimContext, file: CaseFile, who: Person): boolea
 function placeOf(state: GameState, b: Body): string {
   if (state.player.bodyId === b.id) return 'porte';
   if (b.vehicleId !== null) return 'coffre';
+  const map = getMap(), flat = isUpstairs(b.pos) ? placeIdAt(map, b.pos) : null;
+  // À un étage : chez quelqu'un, dans un appartement à lui, ou sur un palier. Jamais dans la rue du dessous.
+  if (flat !== null) return map.properties.some((p) => p.homeId === flat && (state.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune') ? 'bien' : homeById(map, flat) ? `maison:${flat}` : `palier:${flat}:${b.pos.level}`;
   if (b.homeId !== null) return `maison:${b.homeId}`;
-  const map = getMap();
   if (map.properties.some((p) => state.estate.list[p.id]?.tenure !== 'aucune' && inRect(b.pos, p.homeZone)) || inRect(b.pos, map.hideout.homeZone)) return 'bien';
   return map.water.some((r) => rectDistance(b.pos, r) <= 1.2) ? 'eau' : 'rue';
 }
@@ -397,26 +426,26 @@ function follow(ctx: SimContext, file: CaseFile): void {
     return;
   }
   delete memo.tCoffre;
-  if (place === 'rue') {
+  if (place === 'rue' || place.startsWith('palier:')) {
     discovery.missing = false;
     file.pos = { ...body.pos };
-    file.memo.origine ??= file.buildingId;
-    file.buildingId = null;
+    file.memo.origine ??= lodgingOf(file);
+    setLodging(ctx.map, file, placeIdAt(ctx.map, body.pos));
     planStreet(ctx, file);
     return;
   }
   if (place.startsWith('maison:')) {
     const home = place.slice(7);
     discovery.missing = false;
-    if (home === (memo.origine ?? file.buildingId) && typeof memo.tFin === 'number') {
-      file.buildingId = home;
+    if (home === (memo.origine ?? lodgingOf(file)) && typeof memo.tFin === 'number') {
+      setLodging(ctx.map, file, home);
       memo.mode = 'maison';
       if (memo.disparu !== true) schedule(ctx, file);
       return;
     }
     // Chez quelqu'un d'autre : personne ne l'y cherche, il ne reste que l'odeur.
-    memo.origine ??= file.buildingId;
-    file.buildingId = home;
+    memo.origine ??= lodgingOf(file);
+    setLodging(ctx.map, file, home);
     file.pos = { ...body.pos };
     memo.mode = 'maison';
     discovery.stage = 'proche';
@@ -427,7 +456,7 @@ function follow(ctx: SimContext, file: CaseFile): void {
   }
   // Coffre, eau, bien du joueur.
   discovery.missing = true;
-  if (typeof memo.origine === 'string') file.buildingId = memo.origine;
+  if (typeof memo.origine === 'string') setLodging(ctx.map, file, memo.origine);
   memo.mode = 'absent';
   if (place === 'coffre') memo.tCoffre = now + range(ctx, D.trunk);
   memo.tAbsent = Math.max(now + FIND.retry, file.at + range(ctx, D.missing.after));
@@ -454,8 +483,9 @@ function look(ctx: SimContext, file: CaseFile): void {
   }
   for (const id of bodiesOf(ctx, file)) {
     const body = state.npc.bodies.find((b) => b.id === id)!;
-    if (body.vehicleId !== null || !isNear(state, body.pos, CRIME.cases.sightRange)) continue;
-    if (body.homeId !== null && !(state.homes.active?.homeId === body.homeId && state.homes.active.enteredBy !== null)) continue;
+    if (body.vehicleId !== null || !inSight(state, body.pos)) continue;
+    const home = body.homeId ?? (isUpstairs(body.pos) ? homeAt(ctx.map, body.pos) : null);
+    if (home !== null && !(state.homes.active?.homeId === home && state.homes.active.enteredBy !== null)) continue;
     const finder = finderOf(ctx, mission, body);
     if (finder === null || finder === memo.acteur) continue;
     memo.temoinId = finder;
@@ -474,6 +504,8 @@ export function stepDiscovery(ctx: SimContext, file: CaseFile): void {
   if (discovery.stage === 'trouve') return;
   if (file.bodyId !== null) follow(ctx, file);
   look(ctx, file);
+  policeFinds(ctx, file);
+  if (chain(file) && file.kind === 'meurtre' && !isFound(file)) { const who = noticer(ctx, file); if (who) tellDoor(ctx, file, who); }
   if (discovery.nextAt === null || isFound(file)) return;
   // S'il fait chaud, l'odeur va plus vite.
   if (chain(file) && discovery.stage === 'proche' && memo.visiteA === undefined && memo.policeA === undefined) {
@@ -505,6 +537,9 @@ export function stepDiscovery(ctx: SimContext, file: CaseFile): void {
     case 'vol':
       comeBack(ctx, file);
       return;
+    case 'palier':
+      passBy(ctx, file);
+      return;
     default:
       stepChain(ctx, file);
   }
@@ -512,8 +547,8 @@ export function stepDiscovery(ctx: SimContext, file: CaseFile): void {
 function openTrunk(ctx: SimContext, file: CaseFile): void {
   const { state } = ctx, body = state.npc.bodies.find((b) => b.id === file.bodyId), car = vehicleById(state, body?.vehicleId ?? null);
   file.pos = { x: num(file.memo, 'corpsX', file.pos.x), z: num(file.memo, 'corpsZ', file.pos.z) };
-  file.memo.origine ??= file.buildingId;
-  file.buildingId = null;
+  file.memo.origine ??= lodgingOf(file);
+  setLodging(ctx.map, file, null);
   if (car) putClue(ctx, file, { kind: 'voiture', ref: String(car.id), label: 'La voiture où se trouvait le corps.' });
   found(ctx, file, null, "Un passant s'est approché d'une voiture abandonnée et a appelé la police : une odeur, puis le coffre.");
 }
@@ -525,7 +560,7 @@ function stepChain(ctx: SimContext, file: CaseFile): void {
     // Une vraie voiture peut avoir un peu de retard, jamais plus que la marge prévue.
     if (call?.status === 'route' && call.vehicleId !== null && now < Math.min(memo.policeA + CRIME.emergency.grace, num(memo, 'tFin'))) { discovery.nextAt = now + 1; return; }
     const by = discovery.byId;
-    addTraceAt(ctx, 'porte', sceneOf(map, file), 0, file.buildingId, file.id);
+    addTraceAt(ctx, 'porte', sceneOf(map, file), 0, lodgingOf(file), file.id);
     memo.porteForcee = true;
     found(ctx, file, by, `La police force la porte et trouve ${inline(file.victim?.name ?? 'la victime')}. L'appel venait du quartier : ${nameOf(state, by, 'anonyme')}.`);
     return;
@@ -556,13 +591,55 @@ function stepChain(ctx: SimContext, file: CaseFile): void {
   }
 }
 
-/** Vol : rien ne se passe tant que personne n'est rentré. */
+// --- Dans un immeuble --------------------------------------------------------------------------
+
+/** Les agents venus pour un bruit, ou pour une autre affaire de ce palier, voient la porte ouverte ou le corps. Une porte fermée ne leur dit rien. */
+function policeFinds(ctx: SimContext, file: CaseFile): void {
+  const { state, map } = ctx, at = sceneOf(map, file);
+  if (!isUpstairs(at) || isFound(file) || file.memo.mode === 'absent' || file.memo.mode === 'porte') return;
+  const call = state.crime.calls.find((c) => c.kind === 'police' && c.status === 'sur_place' && gap(c.pos, at) < CRIME.emergency.stopRange);
+  if (!call || (isFlat(file) && doorState(state, file.homeId!) === 'fermee')) return;
+  const who = nameOf(state, call.calledBy, 'Un voisin');
+  found(ctx, file, call.calledBy, `${who} avait appelé la police. Les agents ${floorOf(at) ? 'montent' : 'entrent'} ${atFloor(at)} et ${isFlat(file) ? `trouvent la porte ${doorState(state, file.homeId!) === 'forcee' ? 'forcée' : 'ouverte'}` : `voient ${STREET_SIGHT[file.kind] ?? 'ce qui s\'est passé'}`}.`);
+}
+/** Sur un palier ou dans un hall : seul quelqu'un de l'immeuble qui passe à cet étage peut le trouver. La nuit, tout le monde dort. */
+function passBy(ctx: SimContext, file: CaseFile): void {
+  const { state, map } = ctx, { now } = state.time, near = passersAt(state, map, file.pos, isNight(now));
+  if (!near.length && now - file.at < FIND.burglary.max) { file.discovery.nextAt = now + FIND.retry; return; }
+  const who = near.length ? ctx.rng.pick(near) : { id: null, name: 'Un habitant de l\'immeuble' };
+  found(ctx, file, who.id, `${who.name} passait ${atFloor(file.pos)}, a vu ${STREET_SIGHT[file.kind] ?? 'ce qui se passait'} et a appelé les secours.`);
+}
+/** Un voisin voit la porte d'un appartement forcée ou restée ouverte. Il ne sait pas qui est passé par là. */
+function tellDoor(ctx: SimContext, file: CaseFile, who: Neighbour): void {
+  const door = doorState(ctx.state, file.homeId!) === 'forcee' ? 'forcée' : 'ouverte';
+  if (file.kind === 'meurtre') { found(ctx, file, who.id, `${who.name} voit la porte ${door} ${atFloor(sceneOf(ctx.map, file))}, entre, trouve ${inline(file.victim?.name ?? 'la victime')} et appelle la police.`); return; }
+  found(ctx, file, who.id, `${who.name} voit la porte ${door} ${atFloor(sceneOf(ctx.map, file))} et appelle la police : l'appartement a été vidé, personne n'a vu qui c'était.`);
+}
+/** Un voisin que `npc` conduit vient de la remarquer, à l'étage de `pos`. Pas encore d'affaire : la police vient voir. */
+export function seesDoor(ctx: SimContext, pos: Vec2, who: Neighbour): void {
+  const { state, map } = ctx, tower = towerAt(map, pos)?.id;
+  const file = state.crime.cases.find((c) => isOpen(c) && !isFound(c) && isFlat(c) && c.buildingId === tower && gap(sceneOf(map, c), pos) < Infinity && doorState(state, c.homeId!) !== 'fermee');
+  if (file) { tellDoor(ctx, file, who); return; }
+  const open = flatsOf(map).find((h) => h.towerId === tower && gap(h.doorOutside, pos) < Infinity && doorState(state, h.id) !== 'fermee');
+  heardAt(ctx, open?.doorOutside ?? pos, who.id, true);
+}
+/** Le voisin qui passe devant la porte pendant que personne n'est rentré, ou null. Réparée ou refermée, elle ne se remarque plus. */
+function noticer(ctx: SimContext, file: CaseFile): Neighbour | null {
+  const { state, map } = ctx, { now } = state.time;
+  if (!isFlat(file) || now < num(file.memo, 'voisinA', Infinity) || doorState(state, file.homeId!) === 'fermee') return null;
+  const near = passersAt(state, map, sceneOf(map, file), isNight(now), file.homeId);
+  return near.length ? ctx.rng.pick(near) : null;
+}
+
+/** Vol : rien ne se passe tant que personne n'est rentré, ou n'a vu la porte. */
 function comeBack(ctx: SimContext, file: CaseFile): void {
-  const { state, map } = ctx, { memo, discovery } = file, { now } = state.time, id = file.buildingId;
+  const { state, map } = ctx, { memo, discovery } = file, { now } = state.time, id = lodgingOf(file);
   if (typeof memo.rentreA !== 'number') {
     const inside = id !== null && state.homes.active?.homeId === id;
     const home = id === null || inside ? [] : peopleIn(state, id).filter((p) => isAround(state, p.id)
-      && (whereIs(state, p.id, now)?.buildingId === id || presentAt(state, id).some((r) => r.id === p.id)));
+      && (isAtHome(state, file, p.id, now) || presentAt(state, id).some((r) => r.id === p.id)));
+    const passer = home.length || inside ? null : noticer(ctx, file);
+    if (passer) { tellDoor(ctx, file, passer); return; }
     if (!home.length && now - file.at < FIND.burglary.max) { discovery.nextAt = now + 2; return; }
     memo.rentreA = now + range(ctx, D.burglary.after);
     discovery.byId = home[0]?.id ?? null;
@@ -574,7 +651,7 @@ function comeBack(ctx: SimContext, file: CaseFile): void {
     ctx.emit({ type: 'person_acts', personId: who.id, pos: { ...at }, act: 'appelle' });
     ctx.emit({ type: 'noise_made', pos: { ...at }, radius: HOMES.entry.fenetre.noise, unitId: null, cause: 'cri' });
   }
-  found(ctx, file, who?.id ?? null, `${who?.name ?? 'Un voisin'} ${who ? `${whereIs(state, who.id, file.at)?.buildingId === id ? 'découvre le vol' : 'rentre'}, crie` : 'remarque la porte'} et appelle la police : la maison a été vidée.`);
+  found(ctx, file, who?.id ?? null, `${who?.name ?? 'Un voisin'} ${who ? `${isAtHome(state, file, who.id, file.at) ? 'découvre le vol' : 'rentre'}, crie` : 'remarque la porte'} et appelle la police : ${isFlat(file) ? "l'appartement a été vidé" : 'la maison a été vidée'}.`);
 }
 
 // --- Gestes ---------------------------------------------------------------------------------------
@@ -587,9 +664,9 @@ const INDOORS: ReadonlySet<GestureId> = new Set<GestureId>(['eteindre', 'message
 
 const isFresh = (f: CaseFile): boolean => chain(f) && f.kind === 'meurtre' && f.discovery.stage !== 'trouve' && f.memo.policeA === undefined;
 function gestureSpot(file: CaseFile, gesture: GestureId, at: Vec2): boolean {
-  const map = getMap(), home = homeById(map, file.buildingId);
-  if (home && inRect(at, home.interior)) return true;
-  return !INDOORS.has(gesture) && distance(at, sceneOf(map, file)) <= FIND.gestureReach;
+  const map = getMap(), home = homeById(map, lodgingOf(file));
+  if (home && inHome(map, home, at)) return true;
+  return !INDOORS.has(gesture) && gap(at, sceneOf(map, file)) <= FIND.gestureReach;
 }
 export function checkGesture(state: GameState, caseId: EntityId, gesture: GestureId): RejectReason | null {
   const file = state.crime.cases.find((c) => c.id === caseId), unit = outing(state) && playerUnit(state);
@@ -609,10 +686,10 @@ export function applyGesture(ctx: SimContext, caseId: EntityId, gesture: Gesture
   if (visitor) discovery.enterChance = chanceOf(state, file, visitor);
   schedule(ctx, file);
   addStep(ctx, file, gesture, null, `${LABELS[gesture]} : du temps gagné.`, true);
-  if (rng.chance(D.gestureClue[gesture])) putClue(ctx, file, { kind: 'trace', ref: gesture, label: gesture === 'message' ? 'Un message envoyé après la mort.' : 'Une trace de passage dans la maison.' });
+  if (rng.chance(D.gestureClue[gesture])) putClue(ctx, file, { kind: 'trace', ref: gesture, label: gesture === 'message' ? 'Un message envoyé après la mort.' : `Une trace de passage dans ${isFlat(file) ? "l'appartement" : 'la maison'}.` });
   const team = state.mission?.units.filter((u) => u.faction === 'equipe').map((u) => u.id) ?? [];
   if (!INDOORS.has(gesture) && isWatched(state, unit.pos, team)) {
-    putClue(ctx, file, { kind: 'temoin', ref: null, label: `Quelqu'un a été vu devant la porte, ${map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'dans la rue'}.`,
+    putClue(ctx, file, { kind: 'temoin', ref: null, label: `Quelqu'un a été vu devant la porte, ${isFlat(file) ? `${streetName(map, file)}, ${atFloor(sceneOf(map, file))}` : map.ways.find((w) => w.streetId === file.streetId)?.name ?? 'dans la rue'}.`,
       link: state.player.masked ? null : "on t'a vu devant la porte" });
   }
 }
@@ -622,7 +699,7 @@ export function gestureOffers(state: GameState): Interaction[] {
   return state.crime.cases.filter((c) => isFresh(c)).flatMap((c) => GESTURE_IDS
     .filter((g) => !c.discovery.gestures.includes(g) && gestureSpot(c, g, unit.pos))
     .map((g): Interaction => ({
-      id: `crime:${c.id}:${g}`, label: LABELS[g], pos: INDOORS.has(g) ? { ...unit.pos } : { ...sceneOf(getMap(), c) },
+      id: `crime:${c.id}:${g}`, label: g === 'courrier' && isFlat(c) ? 'Ramasser le courrier devant la porte' : LABELS[g], pos: INDOORS.has(g) ? { ...unit.pos } : { ...sceneOf(getMap(), c) },
       command: { type: 'scene_gesture', caseId: c.id, gesture: g }, reason: checkGesture(state, c.id, g),
     })));
 }
@@ -635,7 +712,7 @@ export function signs(state: GameState): Sign[] {
   if (!crime.cases.length) return out;
   const map = getMap(), { night } = clockOf(time.now);
   for (const c of crime.cases) {
-    const { stage, gestures } = c.discovery, buildingId = c.memo.mode === 'absent' || c.memo.mode === 'maison' ? c.buildingId : null;
+    const { stage, gestures } = c.discovery, buildingId = (c.memo.mode === 'absent' || c.memo.mode === 'maison') && isIndoors(c) ? lodgingOf(c) : null;
     if (buildingId === null || stage === 'silence' || stage === 'trouve' || c.kind !== 'meurtre') continue;
     const add = (sign: Sign['sign']) => out.push({ caseId: c.id, buildingId, pos: { ...sceneOf(map, c) }, sign });
     // Une sonnerie sur deux quarts de minute : il rappelle, puis se lasse.

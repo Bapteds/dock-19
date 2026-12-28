@@ -2,9 +2,9 @@
 import { NPC } from '../../data';
 import { caseOfBody } from '../crime';
 import { walkersNear } from '../crowd';
-import { V4_OPEN, angleDelta, distance, headingTo, inRect, isActive, newId, streetAt, nearestStreet } from '../query';
-import type { Body, EntityId, Faction, GameState, MissionState, SimContext, Unit, Vec2 } from '../types';
-import { lineOfSight, spawnEnemy } from '../world';
+import { V4_OPEN, angleDelta, distance, headingTo, isActive, newId, streetAt, nearestStreet } from '../query';
+import type { Body, EntityId, Faction, GameState, MapDef, MissionState, SimContext, Unit, Vec2 } from '../types';
+import { flatsOf, floorOf, inHome, lineOfSight, spawnEnemy } from '../world';
 import { num, type Scene } from './common';
 
 // Réglages techniques : ce qui se passe loin des yeux du joueur.
@@ -15,6 +15,9 @@ const STAGE = 30;
 /** Pas entre deux regards sur les corps. */
 export const BODY_TICKS = 10;
 const HALF_CONE = (NPC.vision.angleDeg * Math.PI) / 360;
+
+/** Maison ou appartement où se trouve ce point. */
+const homeAt = (map: MapDef, p: Vec2): string | null => (floorOf(p) === null ? map.homes : flatsOf(map)).find((h) => inHome(map, h, p))?.id ?? null;
 
 const due = (id: EntityId) => `corps_${id}`;
 /** Trouvé alors qu'on le portait : il reste dans la liste jusqu'à ce qu'il soit posé. */
@@ -53,9 +56,8 @@ function found(ctx: SimContext, body: Body): void {
 export function addBody(s: Scene, u: Unit, killer: Faction | null): void {
   const { ctx, npc } = s;
   if (npc.bodies.some((b) => b.unitId === u.id)) return;
-  const home = ctx.map.homes.find((h) => inRect(u.pos, h.interior));
   const body: Body = {
-    id: newId(ctx.state), unitId: u.id, name: u.name, model: u.model, pos: { ...u.pos }, homeId: home?.id ?? null, vehicleId: null,
+    id: newId(ctx.state), unitId: u.id, name: u.name, model: u.model, pos: { ...u.pos }, homeId: homeAt(ctx.map, u.pos), vehicleId: null,
     byPlayer: killer === 'equipe', ...(killer !== null && killer !== 'equipe' ? { byOther: true as const } : {}), diedAt: s.now,
   };
   npc.bodies.push(body);
@@ -75,7 +77,7 @@ export function placeBody(ctx: SimContext, bodyId: EntityId, pos: Vec2, vehicleI
   const from = body.vehicleId;
   body.pos = { ...pos };
   body.vehicleId = vehicleId;
-  body.homeId = vehicleId === null ? (map.homes.find((h) => inRect(pos, h.interior))?.id ?? null) : null;
+  body.homeId = vehicleId === null ? homeAt(map, pos) : null;
   if (from !== vehicleId) schedule(ctx, body);
   const unit = mission?.units.find((u) => u.id === body.unitId) ?? null;
   if (vehicleId !== null) {
@@ -89,6 +91,7 @@ export function placeBody(ctx: SimContext, bodyId: EntityId, pos: Vec2, vehicleI
 function lay(unit: Unit, body: Body): void {
   unit.pos.x = body.pos.x;
   unit.pos.z = body.pos.z;
+  if (body.pos.level) unit.pos.level = body.pos.level; else delete unit.pos.level;
 }
 /** Redonne une forme à un corps dont l'unité n'existe plus : sorti d'un coffre, ou retrouvé après être parti loin. */
 function stage(ctx: SimContext, mission: MissionState, body: Body): void {
@@ -128,7 +131,7 @@ export function stepBodies(ctx: SimContext, mission: MissionState | null, onFoun
       if (car) body.pos = { ...car.pos };
     } else if (mission) {
       const open = body.homeId === null || (homes.active?.homeId === body.homeId && homes.active.enteredBy !== null);
-      const near = mission.units.some((u) => u.faction === 'equipe' && isActive(u) && distance(u.pos, body.pos) < STAGE);
+      const near = mission.units.some((u) => u.faction === 'equipe' && isActive(u) && floorOf(u.pos) === floorOf(body.pos) && distance(u.pos, body.pos) < STAGE);
       if (open && near) {
         if (!unit) stage(ctx, mission, body);
         if (led) continue;

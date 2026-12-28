@@ -1,12 +1,13 @@
 /** Outils communs de l'IA : mémoire, ordres, déplacements, couverture, connaissances du groupe. */
 import { AI, COMBAT, ENEMIES, GANGS, MEN, MISSIONS, WEAPONS, type AiData } from '../../data';
 import { giveOrder } from '../combat';
-import { angleDelta, areHostile, cellCenter, distance, headingTo, inRect, isActive, rectCenter, toCell } from '../query';
+import { angleDelta, areHostile, cellCenter, distance, headingTo, inRect, isActive, isUpstairs, rectCenter, toCell } from '../query';
 import type {
   AiState, Cell, EntityId, EventOf, GameState, GangId, MissionState, Order, RemoteTarget, SimContext, StreetId, Unit, Vec2,
 } from '../types';
 import type { Feud } from './feud';
 import { coverAgainst, findCover, findPath, isWalkable, lineOfSight } from '../world';
+import { apart } from '../world/deck';
 
 export type AiUnit = Unit & { ai: AiState };
 
@@ -77,9 +78,9 @@ export function sameSide(b: Brain, u: AiUnit, o: AiUnit): boolean {
 function fromStreet(b: Brain, u: AiUnit, p: Vec2): number {
   return distance(p, rectCenter(b.ctx.map.streets[u.ai.streetId].captureZone));
 }
-/** En ville, un homme du gang ne quitte pas les abords de sa rue. */
+/** En ville, un homme du gang ne quitte pas les abords de sa rue. Lancé dans un immeuble (`tower.ts`), il va jusqu'au bout. */
 export function tooFar(b: Brain, u: AiUnit, p: Vec2): boolean {
-  return inTown(b) && u.faction === 'gang' && fromStreet(b, u, p) > MISSIONS.sortie.actionRange;
+  return inTown(b) && u.faction === 'gang' && u.ai.memo.imm === undefined && fromStreet(b, u, p) > MISSIONS.sortie.actionRange;
 }
 /** Ville : on lui a tiré dessus il y a peu. */
 export function attacked(b: Brain, u: AiUnit): boolean {
@@ -90,7 +91,7 @@ export function face(b: Brain, u: AiUnit, p: Vec2): void {
   const h = headingTo(u.pos, p);
   if (Math.abs(angleDelta(u.heading, h)) > FACING) {
     for (const turn of [0, Math.PI / 4, -Math.PI / 4]) {
-      const to = cellCenter(toCell({ x: u.pos.x + Math.sin(h + turn), z: u.pos.z + Math.cos(h + turn) }));
+      const to = cellCenter(toCell(beside(u.pos, u.pos.x + Math.sin(h + turn), u.pos.z + Math.cos(h + turn))));
       if (distance(to, u.pos) < 0.5 || distance(to, u.ai.home) > AI.coverSearchRadius) continue;
       if (!isWalkable(b.ctx.state, b.ctx.map, toCell(to)) || taken(b, u, to)) continue;
       if (act(b, u, { type: 'aller', to, run: false })) return;
@@ -98,6 +99,9 @@ export function face(b: Brain, u: AiUnit, p: Vec2): void {
   }
   hold(b, u);
 }
+
+/** Le point (`x`, `z`) à l'étage de `ref`. Dans la rue, un point tout court. */
+export const beside = (ref: Vec2, x: number, z: number): Vec2 => (isUpstairs(ref) ? { x, z, level: ref.level } : { x, z });
 
 // --- Mémoire -----------------------------------------------------------------
 
@@ -108,11 +112,16 @@ export function num(u: AiUnit, key: string, fallback = 0): number {
 export function getPoint(u: AiUnit, key: string): Vec2 | null {
   const x = u.ai.memo[`${key}X`];
   const z = u.ai.memo[`${key}Z`];
-  return typeof x === 'number' && typeof z === 'number' ? { x, z } : null;
+  if (typeof x !== 'number' || typeof z !== 'number') return null;
+  const level = u.ai.memo[`${key}N`];
+  return typeof level === 'number' ? { x, z, level } : { x, z };
 }
 export function setPoint(u: AiUnit, key: string, p: Vec2 | null): void {
   u.ai.memo[`${key}X`] = p ? p.x : null;
   u.ai.memo[`${key}Z`] = p ? p.z : null;
+  // L'étage, dans un immeuble seulement.
+  if (p && isUpstairs(p)) u.ai.memo[`${key}N`] = p.level!;
+  else delete u.ai.memo[`${key}N`];
 }
 export type Task = 'flanc' | 'bond' | 'repli' | 'degage';
 export function setTask(u: AiUnit, task: Task | null): void {
@@ -262,7 +271,7 @@ function cellKey(c: Cell): string {
   return `${c.cx},${c.cz}`;
 }
 export function inFire(b: Brain, p: Vec2): boolean {
-  return b.mission.fires.some((f) => distance(f.pos, p) < f.radius + 0.5);
+  return b.mission.fires.some((f) => !apart(f.pos, p) && distance(f.pos, p) < f.radius + 0.5);
 }
 export function randomSpot(b: Brain, around: Vec2, radius: number, reachable: boolean): Vec2 | null {
   const { state, map, rng } = b.ctx;
@@ -270,7 +279,7 @@ export function randomSpot(b: Brain, around: Vec2, radius: number, reachable: bo
   const r = Math.max(1, Math.round(radius));
   let paths = inTown(b) ? TOWN_PATHS : Infinity;
   for (let i = 0; i < 10; i++) {
-    const cell = { cx: c.cx + rng.int(-r, r), cz: c.cz + rng.int(-r, r) };
+    const cell = { ...c, cx: c.cx + rng.int(-r, r), cz: c.cz + rng.int(-r, r) };
     const p = cellCenter(cell);
     if (!inRect(p, b.mission.area) || !isWalkable(state, map, cell) || inFire(b, p)) continue;
     if (distance(p, around) < 1.5) continue;

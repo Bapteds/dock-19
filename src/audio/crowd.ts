@@ -55,7 +55,7 @@ export class CrowdSounds {
       this.scan(state.crowd.walkers, battle);
     }
     this.murmur.set(0.2 * this.talk.level * (1 + 0.5 * Math.min(0, this.mood)), this.talk.pan, 5200);
-    this.whispers.set(0.5 * this.hush.level * (1 - 0.6 * battle), this.hush.pan, this.space.inside ? 700 : 6000);
+    this.whispers.set(0.5 * this.hush.level * (1 - 0.6 * battle), this.hush.pan, this.space.sheltered ? 700 : 6000);
     this.panic.set(0.26 * this.fear.level, this.fear.pan, 7000);
   }
 

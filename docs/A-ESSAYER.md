@@ -35,3 +35,12 @@ Pour jouer : `cd /Users/baptiste/Desktop/game-solo && npx vite preview --port 51
 - Dans une bagarre aux Lilas, mets-toi à l'abri derrière une haie ou un mur.
 - Connu : le trait qui guide à pied coupe parfois un obstacle ; un camion peut encore mordre un peu sur un mur.
 
+
+## Grande ville, vague 5 : les immeubles (en cours)
+À écouter dans l'immeuble de la Promenade de la Baie, sur la Corniche. Aucun robot ne peut juger un son :
+- La nuit, crochète la porte de la rue : le petit cran est-il le bruit le plus clair ?
+- Dans le hall : calme, avec un écho léger, sans faire « église » ?
+- Ascenseur jusqu'au 4e : le moteur, une seule cloche, puis les portes.
+- Sur un palier vers 20 h : la télé derrière une porte est-elle étouffée mais reconnaissable ?
+- Au 4e, fais venir la police : la sirène approche-t-elle, puis les pas montent-ils vers toi ?
+- Descends par l'échelle : le métal sonne-t-il juste, ou trop fort ?

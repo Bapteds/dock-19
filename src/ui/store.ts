@@ -64,6 +64,8 @@ export interface LocalState {
   /** Bien ouvert dans le panneau. */
   propertyId: string | null;
   guide: GuideId | null;
+  /** Tableau de l'ascenseur ouvert : d'où il part, et l'étage choisi. */
+  lift: { towerId: string; from: number; floor: number } | null;
   /** Choix de conduite qui vient de changer, au volant. */
   driveNote: { action: DriveAction; id: string } | null;
   /** V4. Partie du panneau Affaires, dossier ou contrat ouvert, et partie du panneau Jalons. */
@@ -83,7 +85,7 @@ export interface LocalState {
 const initialLocal = (): LocalState => ({
   screen: 'chargement', loading: 0, panel: null, prep: null, squad: [], manId: null, itemId: null,
   modals: [], toasts: [], announce: null, saveError: null, notices: [], won: [], reroll: null,
-  mapOpen: false, mapTab: 'ville', propertyId: null, guide: null, driveNote: null, district: 'banlieue', rooms: 'pieces',
+  mapOpen: false, mapTab: 'ville', propertyId: null, guide: null, lift: null, driveNote: null, district: 'banlieue', rooms: 'pieces',
   affair: 'contrats', caseId: null, contractId: null, goals: 'jalons',
 });
 

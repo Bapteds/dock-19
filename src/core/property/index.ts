@@ -13,6 +13,8 @@ export {
 } from './places';
 export { applyPropertyCommand, checkPropertyCommand, evictionPenalty, seizeProperty } from './commands';
 export { propertyInteractions } from './interactions';
+/** V5. Appartements d'immeuble : clé du logement et de l'immeuble, être chez soi. Pour `world`, `npc`, `crime`, le rendu et l'interface. */
+export { atHome, hasHomeKey, hasTowerKey, homeOfProperty, isAtProperty, isOwnHome, propertyOfHome } from './keys';
 /** V4. Squat par étapes, bail, services, agence. */
 export { agencyCommission, applyTenancyCommand, checkTenancyCommand, tenantAllies } from './tenancy';
 /** V4. Pour l'interface : prochains travaux d'un squat, et s'il sert déjà de planque. */

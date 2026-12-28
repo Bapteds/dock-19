@@ -6,7 +6,7 @@ import { MISSIONS, SHOPS, STREETS } from '../../data';
 import { rectCenter, placeOf, nearestStreet } from '../query';
 import type { EventOf, GameState, HomeLevel, RemoteKind, RemoteTarget, SimContext, StreetId, Vec2 } from '../types';
 import { CITY } from './city';
-import { homeDef } from './home/active';
+import { homeDef } from './home/facts';
 import { noteEntry } from './home/doors';
 import { markRobbed, scout } from './home/facts';
 import { layoutOf } from './home/interior';

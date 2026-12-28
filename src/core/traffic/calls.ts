@@ -8,7 +8,7 @@
  */
 import { TRAFFIC, VEHICLES } from '../../data';
 import { giveOrder } from '../combat';
-import { angleDelta, civicOf, distance, isActive, wayGap } from '../query';
+import { angleDelta, civicOf, distance, isActive, isUpstairs, wayGap } from '../query';
 import { PLAYER_ID, type EntityId, type GameState, type Lane, type MissionState, type SimContext, type Unit, type Vec2, type Vehicle, type VehicleId, type WayId } from '../types';
 import { lineOfSight, lanesAround, nearestLane, startsNear } from '../world';
 import { crewOf, makeVehicle, park, seat, takeWheel } from './boarding';
@@ -473,7 +473,7 @@ function clearAway(ctx: SimContext, m: MissionState, v: Vehicle): void {
 }
 /** Le conducteur ne peut plus : un autre prend le volant. Personne : la voiture s'arrête là et ne sert plus à l'appel. */
 function manned(ctx: SimContext, m: MissionState, v: Vehicle): boolean {
-  const mem = vm(v), men = crewOf(m, v);
+  const mem = vm(v), men = crewOf(ctx, m, v);
   if (!men.some(isActive)) { unhitch(ctx, v); abandon(ctx, v); return false; }
   if (!onRails(v)) return true;
   const driver = unitIn(m, v.seats[0]);
@@ -519,9 +519,9 @@ export function halt(ctx: SimContext, v: Vehicle): void {
 /** Il s'en va : tout le monde à bord, l'épave accrochée, puis il déboîte dès que c'est libre. */
 function prepare(ctx: SimContext, m: MissionState, v: Vehicle): void {
   const { state } = ctx, mem = vm(v), { now, tick } = state.time, waited = now - mem.departA!;
-  const late = crewOf(m, v).filter((u) => isActive(u) && u.vehicleId !== v.id);
+  const late = crewOf(ctx, m, v).filter((u) => isActive(u) && u.vehicleId !== v.id);
   if (late.length) {
-    if ((tick + v.id) % 10 === 0) for (const u of late) callBack(ctx, m, v, u, waited);
+    if ((tick + v.id) % 10 === 0) for (const u of late) if (!indoors(m, u)) callBack(ctx, m, v, u, waited);
     return;
   }
   const first = v.seats.map((id) => unitIn(m, id)).find((u) => u !== null && isActive(u));
@@ -551,6 +551,8 @@ function straighten(ctx: SimContext, v: Vehicle): boolean {
   traffic.gridVersion++;
   return false;
 }
+/** Dans un immeuble, ou entre deux étages : on l'attend, `ai` le fera redescendre. */
+const indoors = (m: MissionState, u: Unit): boolean => isUpstairs(u.pos) || !m.units.includes(u);
 function callBack(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, waited: number): void {
   // Il se bat, va se battre ou arrête quelqu'un : on l'attend encore un peu.
   const arresting = u.ai?.memo.arrete === true, busy = arresting || u.ai?.mode === 'combat' || typeof u.ai?.memo.alerteA === 'number';
@@ -613,7 +615,7 @@ function drive(ctx: SimContext, v: Vehicle, lane: Lane): boolean {
 }
 /** Ni la voiture ni ceux de son équipage restés dehors ne sont en vue. */
 function unseenCrew(ctx: SimContext, m: MissionState, v: Vehicle): boolean {
-  return unseen(ctx, m, v.pos) && crewOf(m, v).every((u) => u.vehicleId === v.id || !isActive(u) || unseen(ctx, m, u.pos));
+  return unseen(ctx, m, v.pos) && crewOf(ctx, m, v).every((u) => u.vehicleId === v.id || !isActive(u) || (!indoors(m, u) && unseen(ctx, m, u.pos)));
 }
 function vanish(ctx: SimContext, m: MissionState, v: Vehicle): void {
   const wreck = ctx.state.traffic.vehicles.find((o) => o.id === vm(v).tire);

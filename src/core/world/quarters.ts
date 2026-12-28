@@ -6,6 +6,7 @@ import { ASSETS, QUARTERS } from '../../data';
 import type { Ecrit, Pose, Reserve } from '../../data/quartiers/parcelles';
 import { frontPoint } from '../query';
 import type { AssetId, BuildingPlacement, MapObject, QuarterBuilding, QuarterTurn, TowerDef } from '../types';
+import { yardOf } from './sheet';
 
 /**
  * Centre et angle écrits, en emprise : le quart de tour le plus proche, puis le biais qui reste. Sans biais, l'emprise se
@@ -56,7 +57,16 @@ export const RESERVES: readonly (Reserve & { quarter: string })[] = QUARTERS.fla
 export const buildTowers = (buildings: readonly BuildingPlacement[]): TowerDef[] => buildings.flatMap((b) => {
   const plan = written.get(b.id)?.tower;
   if (!plan) return [];
-  const { cx, cz, w, d } = b.rect, { floors, flats, open = '', level = 'modeste' } = plan;
+  const { cx, cz, w, d } = b.rect, { floors, flats, open = '', level = 'modeste', doors, guard, grand, ladder } = plan;
   if (floors < 1 || flats < 1 || flats > 4 || Math.min(w, d) < 12) throw new Error(`Quartier mal écrit : ${b.id}, un immeuble à étages a 1 à 4 portes par palier et 12 m de côté au moins`);
-  return [{ id: b.id, floors, flats, open, level, rect: { cx: Math.round(cx), cz: Math.round(cz), w, d }, center: { x: cx + w / 2, z: cz + d / 2 }, angle: b.angle ?? 0, side: b.rot, door: frontPoint(b, 0.8) }];
+  for (const door of doors ?? []) {
+    const [floor, letter] = door.split('/'), n = Number(floor);
+    if (!(n >= 1 && n <= floors) || !letter || !'abcd'.slice(0, grand && n === floors ? 1 : flats).includes(letter)) throw new Error(`Quartier mal écrit : ${b.id}, logement inconnu ${door}`);
+  }
+  const tower: TowerDef = { id: b.id, floors, flats, open, level, rect: { cx: Math.round(cx), cz: Math.round(cz), w, d }, center: { x: cx + w / 2, z: cz + d / 2 }, angle: b.angle ?? 0, side: b.rot, door: frontPoint(b, 0.8) };
+  if (doors) tower.doors = [...doors];
+  if (guard) tower.guard = true;
+  if (grand) tower.grand = true;
+  if (ladder) tower.yard = yardOf(tower);
+  return [tower];
 });

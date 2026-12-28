@@ -6,7 +6,7 @@ import type { ComponentChildren } from 'preact';
 import { driveSettings } from '../app/api';
 import type { KeyAction } from '../app/keys';
 import { isPhoneOut } from '../core/phone';
-import { distance, isActive } from '../core/query';
+import { distance, isActive, isUpstairs } from '../core/query';
 import type { Command, GameState, Unit } from '../core/types';
 import { isAlerted } from './blame';
 import { ride } from './cars';
@@ -87,7 +87,7 @@ export function watchGuides(s: GameState): void {
 /** Le premier vol, au moment où chaque chose se présente. */
 function theft(s: GameState, me: Unit): (GuideId | false)[] {
   const { active, list } = s.homes, inside = active !== null && active.enteredBy !== null;
-  const near = !inside && me.vehicleId === null && store.api.map.homes.some((h) => distance(h.doorOutside, me.pos) < DOOR && list[h.id]!.restUntil <= s.time.now);
+  const near = !inside && me.vehicleId === null && !isUpstairs(me.pos) && store.api.map.homes.some((h) => distance(h.doorOutside, me.pos) < DOOR && list[h.id]!.restUntil <= s.time.now);
   return [near && 'maison', inside && 'dedans', !inside && s.player.bag.length > 0 && 'vendre'];
 }
 /** Mètres d'une porte où le conseil du premier cambriolage arrive. */

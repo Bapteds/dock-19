@@ -4,11 +4,13 @@ import { giveOrder } from '../combat';
 import { engage } from '../combat/attack';
 import { computeHit, newDetail } from '../combat/hit';
 import { turnTo } from '../combat/move';
-import { angleDelta, cellCenter, distance, headingTo, isActive } from '../query';
+import { angleDelta, cellCenter, distance, headingTo, isActive, isUpstairs, toCell } from '../query';
 import { intentOf } from '../player/move';
 import { PLAYER_ID, type GameState, type Mind, type NoticeCause, type Reaction, type Unit, type Vec2 } from '../types';
 import { findCover, homeById, interiorOf, isWalkable } from '../world';
-import { getPoint, go, hold, isHome, isInside, nearestTeam, num, sees, setMode, setPoint, type Saying, type Scene } from './common';
+import { guardCalls, isGuard } from './tower/guard';
+import { leaveFloor, waysOut } from './tower/floor';
+import { getPoint, go, hold, isHome, isInside, nearestTeam, num, onMap, sees, setMode, setPoint, type Saying, type Scene } from './common';
 import { isThreatening } from './senses';
 import { addGrudge, testify } from './witness';
 
@@ -66,6 +68,8 @@ export function decide(s: Scene, mind: Mind, u: Unit, level: Threat['level'], wi
   if (mind.memo.appele === true || mind.memo.tait === true) w.appeler = 0;
   if (mind.memo.arme === true) w.se_battre += ARMED_FIGHT;
   if (u.hp < u.stats.maxHp * GIVE_UP_HP) w.se_battre = 0;
+  // Le gardien d'immeuble ne se bat jamais et ne quitte pas son hall : il appelle, sauf une arme sous le nez.
+  if (isGuard(mind)) { w.se_battre = 0; if (level < 2) { Object.assign(w, { obeir: 0, faire_semblant: 0, fuir: 0, se_cacher: 1, appeler: mind.memo.appele === true || mind.memo.tait === true ? 0 : 1000 }); } }
   for (const r of without) w[r] = 0;
   return Object.values(w).some((v) => v > 0) ? s.ctx.rng.weighted(w) : 'obeir';
 }
@@ -140,6 +144,7 @@ export function startCall(s: Scene, mind: Mind, pos: Vec2): void {
   const { duration } = NPC.call;
   mind.call = { startedAt: s.now, endsAt: s.now + duration };
   s.ctx.emit({ type: 'call_started', unitId: mind.unitId, pos: { ...pos }, duration });
+  if (isGuard(mind)) guardCalls(s, mind, pos);
 }
 /** Coupé avant la fin : personne ne vient. */
 export function cutCall(s: Scene, mind: Mind, u: Unit): void {
@@ -237,11 +242,11 @@ function secondThought(s: Scene, mind: Mind, u: Unit): void {
     memo.suite = true;
     const w = NPC.reactions[mind.temper];
     const next = s.ctx.rng.weighted({
-      appeler: memo.appele === true || memo.tait === true ? 0 : w.appeler, fuir: w.fuir, rester: w.se_cacher + w.obeir + 1,
+      appeler: memo.appele === true || memo.tait === true ? 0 : isGuard(mind) ? 1e6 : w.appeler, fuir: isGuard(mind) ? 0 : w.fuir, rester: w.se_cacher + w.obeir + 1,
     });
     if (next !== 'rester') { react(s, mind, u, next); return; }
   }
-  if (inside) return;
+  if (inside || isGuard(mind)) return;
   // Un passant reprend sa route ; un habitant dehors s'éloigne de chez lui.
   if (mind.residentId !== null) react(s, mind, u, 'fuir');
   else { mind.suspicion = 0; setMode(s, mind, u, 'calme', null, null); }
@@ -266,7 +271,7 @@ function hideout(s: Scene, mind: Mind, u: Unit): Vec2 | null {
     const plan = interiorOf(map, s.def.id);
     const rooms = plan?.rooms.flatMap(({ rect: r }) => [
       { cx: r.cx, cz: r.cz }, { cx: r.cx + r.w - 1, cz: r.cz + r.d - 1 }, { cx: r.cx + r.w - 1, cz: r.cz }, { cx: r.cx, cz: r.cz + r.d - 1 },
-    ]).filter((c) => isWalkable(state, map, c)).map(cellCenter) ?? [];
+    ]).map((c) => onMap(s, cellCenter(c))).filter((p) => isWalkable(state, map, toCell(p))) ?? [];
     // Caché vaut mieux que loin ; et l'on n'y va pas en passant devant le danger.
     const score = (p: Vec2) => (danger ? Math.min(8, distance(p, danger)) + (sees(s, p, danger) ? 0 : 10) + (distance(p, danger) > distance(p, u.pos) ? 4 : 0) : 0) - distance(p, u.pos) * 0.5;
     return rooms.reduce<Vec2 | null>((best, p) => (!best || score(p) > score(best) ? p : best), null);
@@ -276,16 +281,27 @@ function hideout(s: Scene, mind: Mind, u: Unit): Vec2 | null {
 }
 
 /** Trottoirs éloignés du danger, les plus commodes d'abord. */
-function exitsFrom({ ctx: { map } }: Scene, u: Unit, danger: Vec2): Vec2[] {
+function exitsFrom(s: Scene, u: Unit, danger: Vec2): Vec2[] {
+  const { map } = s.ctx;
+  // Dans un immeuble : l'escalier, l'ascenseur ou la porte, d'abord ceux d'où l'on ne croise pas le danger.
+  if (isUpstairs(u.pos)) return waysOut(s).sort((a, b) => distance(a, u.pos) - distance(a, danger) - distance(b, u.pos) + distance(b, danger));
   const score = (p: Vec2) => distance(p, u.pos) - distance(p, danger);
   return map.streetIds.flatMap((id) => map.streets[id].civilianSpawns)
     .filter((p) => distance(p, danger) > FLEE_GAP && distance(p, u.pos) > NPC.demand.range)
     .sort((a, b) => score(a) - score(b) || distance(a, u.pos) - distance(b, u.pos)).slice(0, FLEE_TRIES);
 }
 
+/** Arrivé à un passage de l'étage, il n'est plus là : la suite se joue en données. */
+function goneUp(s: Scene, u: Unit): boolean {
+  if (!isUpstairs(u.pos) || !waysOut(s).some((p) => distance(p, u.pos) < 1.3)) return false;
+  leaveFloor(s.ctx, [u]);
+  return true;
+}
+
 /** Court vers un trottoir éloigné. `world` le retire une fois hors de vue. */
 function flee(s: Scene, mind: Mind, u: Unit): void {
   const { memo } = mind;
+  if (goneUp(s, u)) return;
   if (u.order?.type === 'fuir' || s.now < num(memo, 'essaiA')) return;
   memo.essaiA = s.now + FLEE_RETRY;
   memo.essais = num(memo, 'essais') + 1;
@@ -365,6 +381,7 @@ function leave(s: Scene, mind: Mind, u: Unit): void {
     answered(s, mind);
     return;
   }
+  if (goneUp(s, u)) return;
   const to = getPoint(memo, 'sortie');
   if (!to) {
     const exit = exitsFrom(s, u, from).find((p) => go(s, u, p, false));

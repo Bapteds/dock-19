@@ -617,6 +617,16 @@
   "lock": {"speed": 0.55, "speedPerLock": 0.12, "width": 0.3, "widthPerSkill": 0.012, "widthPerLock": -0.035, "needed": 2, "maxMisses": 3},
   "alarm": {"delay": 12, "policeDelay": 45, "policeDelayPerLevel": -5, "cutTime": 6, "callDelay": 50},
   "search": {"noise": 3.5, "skillTimeMult": 0.03, "drillNoise": 12, "drillTime": 20, "radioCover": 0.55, "nightCover": 0.8, "rainCover": 0.75},
+  "tower": {
+    "night": {"from": 20, "to": 7},
+    "door": {"lock": 1, "followSeconds": 8, "repairHours": 24},
+    "lift": {"wait": 2, "perFloor": 2.5, "noise": 6},
+    "stairs": {"wait": 0, "perFloor": 5},
+    "ladder": {"wait": 1, "perFloor": 3, "noise": 7},
+    "neighbours": {"sameFloor": 1, "below": 0.6, "perNoise": 0.3, "decayPerMinute": 0.2, "openDoorSeconds": 40},
+    "guard": {"sight": 7, "patience": 4, "refuseHours": 12},
+    "pursuit": {"hallKeep": 2, "climbersMax": 4, "unawareSeconds": [6, 10]}
+  },
   "restDays": 3,
   "maxProtection": 3,
   "heat": {"seen": 8, "alarm": 14},

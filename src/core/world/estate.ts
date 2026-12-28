@@ -7,7 +7,8 @@ import type {
   BuildingPlacement, CellRect, FenceId, HomeDef, HomeLevel, MapDef, PropertyDef, PropertyKind, ServiceDef, ServiceKind,
   Vec2,
 } from '../types';
-import { headingTo, frontPoint } from '../query';
+import { ESTATE } from '../../data';
+import { facing, frontPoint, headingTo } from '../query';
 import { buildingOf, openingOf } from './town';
 
 /** 40 bâtiments. Logements du quartier modeste au plus riche, puis boutiques du Centre. */
@@ -63,6 +64,15 @@ function front(b: BuildingPlacement, ahead: number, aside = 0): Vec2 {
   return frontPoint(b, ahead, aside);
 }
 
+/** Les 20 biens, puis les appartements d'immeuble de `estate.json`. Celui dont la porte n'est pas dans `doors` est ignoré : `check-immeuble` le dit. */
+function deeds(map: MapDef): { id: string; kind: PropertyKind; b: BuildingPlacement; name: string; door: Vec2; homeId?: string }[] {
+  const plain = PROPERTIES.map(([id, kind, buildingId, name]) => { const b = buildingOf(buildingId); return { id, kind, b, name, door: openingOf(b, 'door').outside }; });
+  return [...plain, ...ESTATE.flats.flatMap(({ id, kind, homeId, name }) => {
+    const [towerId, floor, letter] = homeId.split('/'), tower = map.towers.find((t) => t.id === towerId), b = map.buildings.find((o) => o.id === towerId);
+    return tower?.doors?.includes(`${floor}/${letter}`) && b ? [{ id, kind, b, name, door: { ...tower.door }, homeId }] : [];
+  })];
+}
+
 export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 'services'> {
   const homes: HomeDef[] = [];
   for (const [kind, levels] of Object.entries(HOMES) as [HomeDef['kind'], Record<HomeLevel, readonly string[]>][]) {
@@ -78,8 +88,7 @@ export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 
     }
   }
 
-  const properties = PROPERTIES.map(([id, kind, buildingId, name]): PropertyDef => {
-    const b = buildingOf(buildingId), door = openingOf(b, 'door').outside;
+  const properties = deeds(map).map(({ id, kind, b, name, door, homeId }): PropertyDef => {
     // Voiture : sur la voie la plus proche, nez dans son sens.
     let spawn = door, heading = 0, gap = Infinity;
     for (const lane of map.roads.lanes) {
@@ -92,11 +101,11 @@ export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 
       }
     }
     // Zone de retour : de la porte jusqu'à la voiture, trois cases de marge.
-    const x0 = Math.max(0, Math.floor(Math.min(door.x, spawn.x)) - 3), z0 = Math.max(0, Math.floor(Math.min(door.z, spawn.z)) - 3);
+    const x0 = Math.max(homeId ? map.x0 : 0, Math.floor(Math.min(door.x, spawn.x)) - 3), z0 = Math.max(homeId ? map.z0 : 0, Math.floor(Math.min(door.z, spawn.z)) - 3);
     const x1 = Math.min(map.x0 + map.width, Math.floor(Math.max(door.x, spawn.x)) + 4), z1 = Math.min(map.z0 + map.depth, Math.floor(Math.max(door.z, spawn.z)) + 4);
     return {
-      id, kind, buildingId, streetId: b.streetId, name, door,
-      sign: { pos: front(b, 0.6, 2.5), heading: headingTo({ x: 0, z: 0 }, FRONT[b.rot]) },
+      id, kind, buildingId: b.id, ...(homeId === undefined ? {} : { homeId }), streetId: b.streetId, name, door,
+      sign: { pos: front(b, 0.6, 2.5), heading: headingTo({ x: 0, z: 0 }, facing(b)) },
       homeZone: { cx: x0, cz: z0, w: x1 - x0, d: z1 - z0 }, vehicleSpawn: { pos: spawn, heading },
       // Remplies par `city.ts`, une fois toutes les portes connues.
       garageSlots: [],

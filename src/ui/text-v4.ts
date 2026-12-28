@@ -9,7 +9,8 @@ import type {
 } from '../core/types';
 import { CLOCK, STREETS } from '../data';
 import type { IconId } from './icons';
-import { getMap } from '../core/world';
+import { floorName, floorOf, getMap } from '../core/world';
+import { isFlat } from './text';
 
 export const CRIMES: Record<CrimeKind, string> = {
   meurtre: 'Meurtre', agression: 'Agression', cambriolage: 'Cambriolage', braquage: 'Braquage', vol_voiture: 'Vol de voiture', incendie: 'Incendie', enlevement: 'Enlèvement',
@@ -75,7 +76,11 @@ export const ROLES: Record<TenantRole, readonly [name: string, note: string]> = 
   temoin: ['Témoin pour toi', 'Il se porte garant de toi devant la justice'],
 };
 
-export const caseTitle = (c: { kind: CrimeKind; streetId: CaseFile['streetId']; pos?: Vec2 }): string => `${CRIMES[c.kind]}, ${placeOf(getMap(), c)}`;
+/** « Cambriolage, Promenade de la Baie, 4e étage » : l'étage, si c'était dans un immeuble. */
+export function caseTitle(c: { kind: CrimeKind; streetId: CaseFile['streetId']; pos?: Vec2; homeId?: string }): string {
+  const floor = (c.pos && floorOf(c.pos)) ?? (c.homeId && isFlat(c.homeId) ? Number(c.homeId.split('/')[1]) : null);
+  return `${CRIMES[c.kind]}, ${placeOf(getMap(), c)}${floor === null ? '' : `, ${floorName(floor)}`}`;
+}
 /** « Jour 3, 14:20 ». */
 export function when(at: number): string {
   const { day, hour } = clockOf(at);

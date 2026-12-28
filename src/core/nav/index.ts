@@ -3,24 +3,26 @@
  * `state.nav`. Ouvert dès la vague 2 : ne dépend jamais de `V4_OPEN`. Contrat : docs/ARCHITECTURE.md, « Carte et navigation (V4) ».
  *
  * `view.ts` : conversion monde vers carte. `net.ts` : graphes et recherche. `route.ts` : itinéraires. `exits.ts` : sorties d'autoroute. `detour.ts` : voitures arrêtées
- * en travers. `known.ts` : ce que le joueur connaît.
+ * en travers. `inside.ts` : immeubles à étages. `known.ts` : ce que le joueur connaît.
  */
 import { AI, NAV } from '../../data';
 import { traceZone } from '../crime/phone';
 import { payFrom, priceReason } from '../economy/finance';
-import { clamp, distance, inMap, intoMap, isActive, manById, newId, noCost, PHONE_OPEN, rectDistance, unitById, vehicleById, wayGap } from '../query';
+import { clamp, distance, inMap, intoMap, isActive, isUpstairs, manById, newId, noCost, PHONE_OPEN, rectDistance, unitById, vehicleById, wayGap } from '../query';
 import {
   MARKER_ICONS, PLAYER_ID,
   type Cost, type EntranceDef, type GameState, type MapDef, type MissionState, type NavCommand, type NavState, type NavTarget, type RejectReason, type Route, type RouteMode,
   type SimContext, type Vec2, type WayDef,
 } from '../types';
-import { getMap, patrolOut } from '../world';
+import { getMap, patrolOut, sheetOf } from '../world';
 import { goAround, isCut } from './detour';
+import { flatOf, indoorRoute, stepTo, type NavStep } from './inside';
 import { buildingAt, discover, isFullyKnown, lookAround, personIdOf, quarryAt, revealDistrict } from './known';
 import { alongRoute, findRoute } from './route';
 
 export { fromMap, headingOnMap, pinToEdge, toMap } from './view';
 export { districtNear, exitAhead, exitsOf, type MotorwayExit } from './exits';
+export { flatOf, type NavStep } from './inside';
 export { alongRoute, findRoute, graphOf, nextExit, timeLeft } from './route';
 export { buildingAt, districtOf, isDistrictKnown, homeOf, isFullyKnown, isPlaceKnown, knownPeople, personIdOf, quarryAt, revealDistrict, sightOf } from './known';
 
@@ -54,7 +56,12 @@ function atDoor(map: MapDef, p: Vec2): Vec2 {
 export function targetPos(state: GameState, map: MapDef, target: NavTarget): Vec2 | null {
   switch (target.type) {
     case 'point': return atDoor(map, target.pos);
-    case 'batiment': return entrancesOf(map, target.buildingId).find((e) => target.entranceId === null || e.id === target.entranceId)?.pos ?? null;
+    case 'batiment': {
+      // Un appartement : sa porte si l'étage est ouvert, sinon celle de l'immeuble.
+      const flat = flatOf(map, target.buildingId), { sheet } = state.homes;
+      if (flat) return sheet?.towerId === flat.tower.id && sheet.floor === flat.floor ? flat.home.doorOutside : flat.tower.door;
+      return entrancesOf(map, target.buildingId).find((e) => target.entranceId === null || e.id === target.entranceId)?.pos ?? null;
+    }
     case 'repere': {
       const marker = state.nav.markers.find((m) => m.id === target.markerId);
       return marker ? atDoor(map, marker.pos) : null;
@@ -66,9 +73,16 @@ export function targetPos(state: GameState, map: MapDef, target: NavTarget): Vec
         return at ? atDoor(map, at) : suivi === target.manId ? atDoor(map, { x: Number(suiviX), z: Number(suiviZ) }) : null;
       }
       const unit = state.mission?.units.find((u) => u.manId === target.manId);
-      return (unit && unitById(state, unit.id)?.pos) ?? state.remote.missions.find((m) => m.manIds.includes(target.manId))?.pos ?? null;
+      return (unit && unitById(state, unit.id)?.pos) ?? state.remote.missions.find((m) => m.manIds.includes(target.manId))?.pos
+        // Il change d'étage : on va à la porte de l'immeuble.
+        ?? map.towers.find((t) => state.homes.trips?.some((x) => x.unit.manId === target.manId && x.towerId === t.id))?.door ?? null;
     }
   }
+}
+/** L'étape du moment vers la destination : entrer, prendre l'ascenseur, sortir, ou y aller tout droit. null sans destination. */
+export function stepOf(state: GameState, map: MapDef): NavStep | null {
+  const { target } = state.nav, to = target && targetPos(state, map, target);
+  return to ? stepTo(state, map, traveller(state, map).pos, target!, to) : null;
 }
 /** D'où part l'itinéraire : le personnage, sinon le premier homme debout, sinon la porte de la planque. */
 export function traveller(state: GameState, map: MapDef): { pos: Vec2; mode: RouteMode; heading: number; inCity: boolean } {
@@ -129,7 +143,7 @@ function aimAt(ctx: SimContext, target: NavTarget | null): void {
   own.route = null;
   for (const key of ['suivi', 'suiviX', 'suiviZ', 'suiviNom']) delete own.memo[key];
   watch(ctx.state);
-  if (target) trace(ctx.state, ctx.map, targetPos(ctx.state, ctx.map, target)!);
+  if (target) trace(ctx.state, ctx.map, stepOf(ctx.state, ctx.map)!.pos);
   ctx.emit({ type: 'target_changed', target });
 }
 /** Celui qu'on suit : sa place, tant qu'on la connaît. Vrai s'il est perdu de vue. */
@@ -144,12 +158,12 @@ function watch(state: GameState): boolean {
 }
 /** Partie rechargée : le trajet n'est pas sauvegardé, et le jeu reprend en pause. Il doit être là quand même. */
 export function retrace(state: GameState, map: MapDef): void {
-  const { target, route } = state.nav, to = target && !route ? targetPos(state, map, target) : null;
-  if (to) trace(state, map, to);
+  const step = state.nav.route ? null : stepOf(state, map);
+  if (step) trace(state, map, step.pos);
 }
 function trace(state: GameState, map: MapDef, to: Vec2): void {
-  const me = traveller(state, map), route = findRoute(map, me.pos, to, me.mode, me.heading);
-  state.nav.route = route && goAround(state, map, route);
+  const me = traveller(state, map), indoors = isUpstairs(me.pos), route = indoors ? indoorRoute(state, map, me.pos, to) : findRoute(map, me.pos, to, me.mode, me.heading);
+  state.nav.route = route && !indoors ? goAround(state, map, route) : route;
   if (state.nav.route) seenGrid.set(state.nav.route, stampOf(state, map, state.nav.route));
   Object.assign(state.nav.memo, { traceA: state.time.now, versX: to.x, versZ: to.z, mode: me.mode });
 }
@@ -161,6 +175,8 @@ const CHECK = 60;
 const stampOf = (state: GameState, map: MapDef, route: Route): string =>
   `${state.traffic.gridVersion}/${state.garage.length}/${state.mission?.props.length ?? 0}/${Math.floor(alongRoute(route, traveller(state, map).pos).at / CHECK)}`;
 function cutNow(state: GameState, map: MapDef, route: Route): boolean {
+  // À l'étage, aucune voiture en travers.
+  if (route.points[0]!.level !== undefined && isUpstairs(route.points[0]!)) return false;
   const stamp = stampOf(state, map, route);
   if (seenGrid.get(route) === stamp) return false;
   seenGrid.set(route, stamp);
@@ -189,10 +205,11 @@ export function stepNav(ctx: SimContext): void {
   const to = targetPos(state, map, own.target);
   // L'homme est mort, le repère n'existe plus.
   if (!to) { aimAt(ctx, null); return; }
-  const inside = own.target.type === 'batiment' && state.homes.active?.enteredBy != null && state.homes.active.homeId === own.target.buildingId;
+  const step = stepTo(state, map, me.pos, own.target, to), at = step.pos, final = step.what === null;
+  const inside = own.target.type === 'batiment' && (sheetOf(state, map)?.tower.id === own.target.buildingId || (state.homes.active?.enteredBy != null && state.homes.active.homeId === own.target.buildingId));
   // Deux portes d'un même bâtiment sont à quelques pas : on n'est arrivé que devant la bonne.
   const near = me.mode === 'voiture' ? NAV.drive.arrive : own.target.type === 'batiment' ? NAV.doorRange : NAV.arriveRange;
-  if (inside || distance(me.pos, to) <= near) {
+  if (inside || (final && distance(me.pos, to) <= near)) {
     // Un homme qu'on suit reste la destination : on l'a seulement rejoint. Perdu de vue et plus là : la piste s'arrête.
     if (own.target.type === 'homme') { if (lost) aimAt(ctx, null); else own.route = null; return; }
     // En voiture, la porte est encore à quelques pas.
@@ -204,8 +221,8 @@ export function stepNav(ctx: SimContext): void {
   }
   const { traceA, versX, versZ, mode } = own.memo;
   if (time.now - Number(traceA ?? -1e9) < RETRACE) return;
-  const moved = Math.hypot(to.x - Number(versX), to.z - Number(versZ)) > MOVED;
-  if (!own.route || mode !== me.mode || moved || alongRoute(own.route, me.pos).gap > NAV.offRoute || cutNow(state, map, own.route)) trace(state, map, to);
+  const moved = Math.hypot(at.x - Number(versX), at.z - Number(versZ)) > (isUpstairs(me.pos) ? 0.5 : MOVED);
+  if (!own.route || mode !== me.mode || moved || alongRoute(own.route, me.pos).gap > NAV.offRoute || cutNow(state, map, own.route)) trace(state, map, at);
 }
 
 /**
@@ -229,7 +246,7 @@ function search(ctx: SimContext, me: { pos: Vec2; inCity: boolean }): void {
     delete memo.telA;
     delete memo.telVu;
   } else if (own.search) {
-    const kept = traced || patrolOut(mission) || time.now < Math.max(own.search.until, Number(memo.telVu ?? -Infinity) + S.duration);
+    const kept = traced || patrolOut(mission, state.homes.trips) || time.now < Math.max(own.search.until, Number(memo.telVu ?? -Infinity) + S.duration);
     if (kept) own.search.radius = clamp(own.search.radius + S.growPerSecond * trace.growth * ctx.dt, 0, S.maxRadius);
     else dropSearch(own);
   }

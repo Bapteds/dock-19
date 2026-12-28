@@ -1,12 +1,13 @@
 /** Repères : ce que l'équipe voit ou sait, et rien d'autre. La liste est refaite 10 fois par seconde, les corps bougent à chaque image. */
 import { contractById, contractMarks } from '../../core/contracts';
 import { knownCases } from '../../core/crime';
-import { buildingAt, homeOf, isPlaceKnown, knownPeople, sightOf, targetPos as destination } from '../../core/nav';
+import { buildingAt, homeOf, isPlaceKnown, flatOf, knownPeople, sightOf, stepOf, targetPos as destination } from '../../core/nav';
 import { personOf } from '../../core/npc';
 import { PHONE_OPEN, V4_OPEN, distance, isActive, rectCenter } from '../../core/query';
 import type { CaseFile, CivicId, CrimeKind, EmergencyKind, EntityId, GameState, MapDef, MapFilterId, MarkerIcon, MissionState, NavTarget, ServiceKind, Unit, Vec2, WayId } from '../../core/types';
 import { BUSINESS, CITY, NAV, SHOPS, STREETS } from '../../data';
 import { aboard, isOurs } from '../cars';
+import { floorName } from '../../core/world';
 import { hero } from '../direct';
 import type { IconId } from '../icons';
 import { activeTeam, team } from '../orders';
@@ -153,6 +154,10 @@ export function blips(s: GameState): Blip[] {
     if (!known(h.id)) continue;
     add('cibles', { key: `maison${h.id}`, pos: h.doorOutside, shape: 'losange', color: scouted > 0 ? C.texte : C.gris, hollow: true, size: scouted > 0 ? 0.75 : 0.55, level: scouted > 0 ? 1 : 2, rank: scouted > 0 ? 2 : 0, label: h.kind === 'commerce' ? 'Boutique' : HOME_NAMES[h.level], subject: house(h.id, h.id) });
   }
+  // Immeubles où l'on monte.
+  if (open) for (const t of map.towers) {
+    if (known(t.id)) add('cibles', { key: `tour${t.id}`, pos: t.center, shape: 'icone', sign: 'immeuble', color: C.texte, level: 1, rank: 3, label: `Immeuble, ${t.floors} étages`, subject: house(t.id) });
+  }
   for (const r of map.relays) {
     const mine = s.streets[r.streetId].owner === 'joueur';
     if (mine || known(r.buildingId)) add(mine ? null : 'biens', { key: r.buildingId, pos: rectCenter(map.buildings.find((b) => b.id === r.buildingId)!.rect), shape: 'icone', icon: 'planque', color: mine ? C.equipe : C.gris, size: 0.9, level: mine ? 0 : 1, mini: mine, rank: mine ? 6 : 1, label: `${mine ? 'Relais' : 'Relais fermé'}, ${STREETS[r.streetId].name}`, subject: house(r.buildingId) });
@@ -205,7 +210,8 @@ export function blips(s: GameState): Blip[] {
   for (const k of s.nav.markers) {
     add(null, { key: `r${k.id}`, pos: k.pos, shape: 'repere', icon: MARKER_LOOK[k.icon].icon, color: C.texte, level: 0, mini: true, rank: 7, label: k.note || MARKER_LOOK[k.icon].name, subject: { kind: 'repere', id: k.id } });
   }
-  const goal = s.nav.target && destination(s, map, s.nav.target);
+  // À l'étage, la petite carte montre d'abord l'ascenseur ou la sortie.
+  const step = stepOf(s, map), goal = step && !store.local.mapOpen && step.what !== null ? step.pos : s.nav.target && destination(s, map, s.nav.target);
   if (goal) add(null, { key: 'but', pos: goal, shape: 'drapeau', color: C.contour, size: 1.1, level: 0, mini: true, rank: 9, pin: true, label: '' });
   if (!m) return out;
 
@@ -246,6 +252,11 @@ export function blips(s: GameState): Blip[] {
     add('equipe', { key: `v${v.id}`, pos: v.pos, body: v, shape: 'auto', color: C.equipe, size: 1.3, text: String(crew.length), level: 0, mini: true, rank: 8, pin: true, label: crew.map((u) => u.name).join(', '), note: note(crew[0]!), subject: man(crew[0]!) });
   }
   const men = team(m).filter((u) => !done.has(u.id) && u.life !== 'mort' && u.life !== 'parti');
+  // Ceux qui changent d'étage sans lui : à la porte de l'immeuble, avec leur étage.
+  for (const t of s.homes.trips ?? []) {
+    const tower = t.why === 'equipe' && map.towers.find((o) => o.id === t.towerId);
+    if (tower) add('equipe', { key: `h${t.unit.id}`, pos: tower.door, shape: 'rond', color: C.equipe, size: 0.85, level: 0, rank: 8, label: `${t.unit.name}, ${t.to === null ? 'il sort' : floorName(t.to).toLowerCase()}`, subject: man(t.unit) });
+  }
   for (const u of men) {
     if (done.has(u.id)) continue;
     // Celui qui vient garde son point et son temps : il ne se fond pas dans un groupe.
@@ -269,7 +280,7 @@ const doorOf = (map: MapDef, x: { id: string; door?: string }): string | null =>
 export function targetOf(s: GameState, x: Subject): NavTarget | null {
   const { map } = store.api;
   switch (x.kind) {
-    case 'batiment': return map.entrances.some((e) => e.buildingId === x.id) ? { type: 'batiment', buildingId: x.id, entranceId: doorOf(map, x) } : null;
+    case 'batiment': return flatOf(map, x.id) ? { type: 'batiment', buildingId: x.id, entranceId: null } : map.entrances.some((e) => e.buildingId === x.id) ? { type: 'batiment', buildingId: x.id, entranceId: doorOf(map, x) } : null;
     case 'homme': return { type: 'homme', manId: x.manId };
     case 'repere': {
       // Posé sur un bâtiment, il mène à sa porte, que la scène montre.

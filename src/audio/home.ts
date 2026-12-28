@@ -4,13 +4,13 @@
  * sur ce qu'il voit.
  */
 import type { Frame } from '../app/api';
-import { cellCenter, inRect, rectCenter, unitById } from '../core/query';
+import { cellCenter, rectCenter, unitById } from '../core/query';
 import {
   TICK_DT,
-  type ActiveHome, type EntityId, type EventOf, type FurnitureLoot, type GameEvent, type GameState, type GoodFamily, type HomeDef,
+  type ActiveHome, type Cell, type EntityId, type EventOf, type FurnitureLoot, type GameEvent, type GameState, type GoodFamily, type HomeDef,
   type InteriorLayout, type MapDef, type Vec2,
 } from '../core/types';
-import { interiorOf, needleAt } from '../core/world';
+import { fromHome, homeById, inHome, interiorOf, needleAt } from '../core/world';
 import { GOODS, HOMES } from '../data';
 import { Alarm } from './alarm';
 import { rand } from './dsp';
@@ -72,13 +72,13 @@ export class HomeSounds {
   }
   private focus(map: MapDef | null, id: string | null): void {
     if ((this.home?.id ?? null) === id) return;
-    this.home = map?.homes.find((h) => h.id === id) ?? null;
+    this.home = map ? homeById(map, id) : null;
     this.layout = map && this.home ? interiorOf(map, this.home.id) : null;
     this.seen = null;
     this.enteredFor = this.effortIn = this.handsIn = this.beepIn = 0;
     this.inZone = false;
     const shelf = this.layout?.furniture.find((f) => f.asset.startsWith('meuble_tv')) ?? this.layout?.furniture.find((f) => f.cover === 'basse');
-    if (this.home) this.radioAt = rectCenter(shelf?.rect ?? this.home.interior);
+    if (map && this.home) this.radioAt = fromHome(map, this.home, rectCenter(shelf?.rect ?? this.home.interior));
   }
 
   /** À appeler avant tout son placé : dit à `space` où sont les murs. `ear` : le personnage, sinon la caméra. */
@@ -86,12 +86,16 @@ export class HomeSounds {
     this.map = frame?.map ?? null;
     const active = frame?.state.phase === 'mission' ? frame.state.homes.active : null;
     this.focus(this.map, active?.homeId ?? null);
-    const room = active?.enteredBy && this.home ? this.home.interior : null;
-    this.space.setRoom(room, room !== null && inRect(ear, room));
+    const home = active?.enteredBy ? this.home : null;
+    this.space.setRoom(this.map, home, home !== null && inHome(this.map!, home, ear));
   }
 
   private homeOf(id: string): HomeDef | null {
-    return this.map?.homes.find((h) => h.id === id) ?? null;
+    return this.map ? homeById(this.map, id) : null;
+  }
+  /** Porte ou fenêtre à sa vraie place : un appartement est décrit dans le repère de son étage. */
+  private spot(home: HomeDef, cell: Cell): Vec2 {
+    return fromHome(this.map!, home, cellCenter(cell));
   }
   private at(sound: SoundId, pos: Vec2, options: PlayOptions = {}, reach?: number): void {
     this.engine.play(sound, { ...options, at: this.space.place(pos, reach) });
@@ -101,7 +105,7 @@ export class HomeSounds {
   update(gameDt: number, frame: Frame | null, live: GameState | null): void {
     const { space } = this;
     const active = live?.homes.active ?? null;
-    this.tone.set(live && space.inside ? 0.09 : 0);
+    this.tone.set(live && (space.inside || space.flatAtEar) ? 0.09 : 0);
     this.alarm.update(gameDt, space, live !== null);
     this.updateRadio(active);
     this.updateCalls(gameDt, live);
@@ -123,7 +127,7 @@ export class HomeSounds {
   /** L'aiguille qui entre dans la zone fait un cran : on peut crocheter à l'oreille. */
   private updateLock({ lock, enteredBy }: ActiveHome, now: number): void {
     const inZone = lock !== null && enteredBy === null && Math.abs(needleAt(lock, now) - lock.center) <= lock.width / 2;
-    if (inZone && !this.inZone) this.at('cran_serrure', cellCenter(this.home!.door));
+    if (inZone && !this.inZone) this.at('cran_serrure', this.spot(this.home!, this.home!.door));
     this.inZone = inZone;
   }
 
@@ -146,9 +150,9 @@ export class HomeSounds {
       if (this.effortIn > 0 || active.lock) return;
       this.effortIn = rand(0.95, 1.4);
       const { door, window } = this.home!, way = active.memo.entree;
-      if (way === 'cle') { this.effortIn = task.duration + 1; return this.at('cle', cellCenter(door)); }
+      if (way === 'cle') { this.effortIn = task.duration + 1; return this.at('cle', this.spot(this.home!, door)); }
       const byWindow = way === 'fenetre';
-      this.at(byWindow ? 'force_fenetre' : 'coup_porte', cellCenter(byWindow ? window : door), { gain: 0.6 + 0.4 * task.progress });
+      this.at(byWindow ? 'force_fenetre' : 'coup_porte', this.spot(this.home!, byWindow ? window : door), { gain: 0.6 + 0.4 * task.progress });
     } else if (loot && !drilling) {
       this.handsIn -= gameDt;
       if (this.handsIn > 0) return;
@@ -158,7 +162,7 @@ export class HomeSounds {
   }
 
   private updateAlarm(gameDt: number, active: ActiveHome, now: number): void {
-    const door = cellCenter(this.home!.door);
+    const door = this.spot(this.home!, this.home!.door);
     const before = this.seen?.alarm;
     this.seen = { alarm: active.alarm, radio: active.radio };
     if (active.alarm === 'coupee') {
@@ -207,7 +211,7 @@ export class HomeSounds {
     const { engine } = this;
     switch (e.type) {
       case 'lock_result': {
-        const at = this.home ? this.space.place(cellCenter(this.home.door)) : undefined;
+        const at = this.home ? this.space.place(this.spot(this.home, this.home.door)) : undefined;
         if (!e.hit) engine.play('crochet_rate', { at });
         // Chaque réussite monte d'un ton, jusqu'à l'ouverture.
         else engine.play('goupille', { at, pitch: 1 + 0.122 * Math.max(0, e.hits - 1) });
@@ -217,25 +221,26 @@ export class HomeSounds {
       case 'home_entered': {
         const home = this.homeOf(e.homeId);
         const cell = e.way === 'fenetre' ? home?.window : home?.door;
-        const pos = cell ? cellCenter(cell) : unitById(state, e.unitId)?.pos;
-        if (!pos) return true;
+        const pos = home && cell ? this.spot(home, cell) : unitById(state, e.unitId)?.pos;
+        // La porte de l'immeuble a son propre événement.
+        if (!pos || (!home && batch.some((o) => o.type === 'tower_door'))) return true;
         if (e.way === 'force') { engine.duck(0.4, 0.3); this.at('porte_forcee', pos, {}, 18); }
         else if (e.way === 'fenetre') this.at('fenetre_forcee', pos);
-        else this.at('porte_bois', pos, { delay: e.way === 'crochetage' ? 0.35 : 0.1 });
+        else this.at(home?.towerId ? 'porte_appartement' : 'porte_bois', pos, { delay: e.way === 'crochetage' ? 0.35 : 0.1 });
         return true;
       }
       case 'home_left': {
         // L'intérieur est déjà fermé dans l'état : on relit la carte.
-        const door = this.homeOf(e.homeId)?.door;
-        engine.play('porte_refermee', door ? { at: this.space.place(cellCenter(door)) } : {});
+        const home = this.homeOf(e.homeId);
+        engine.play('porte_refermee', home ? { at: this.space.place(this.spot(home, home.door)) } : {});
         return true;
       }
       case 'furniture_opened': this.onOpened(e); return true;
       case 'good_taken': this.at(TAKE[GOODS[e.good.kind].family], e.pos); return true;
       case 'home_alarm': {
-        const door = this.homeOf(e.homeId)?.door;
+        const home = this.homeOf(e.homeId);
         engine.duck(0.5, 1.2);
-        this.ring(door ? cellCenter(door) : e.pos, e.policeAt, state.time.now);
+        this.ring(home ? this.spot(home, home.door) : e.pos, e.policeAt, state.time.now);
         return true;
       }
       case 'demand_met':
@@ -257,7 +262,7 @@ export class HomeSounds {
 
   /** Quelqu'un rentre : net malgré la pluie. Sonne à la porte même, dans le mur, donc sans être étouffé. */
   private residentDoor(pos: Vec2): void {
-    const door = this.home && cellCenter(this.home.door);
+    const door = this.home && this.spot(this.home, this.home.door);
     this.engine.duck(0.35, 1.1);
     this.engine.play('porte_habitant', { at: this.space.whereabouts(door && Math.hypot(door.x - pos.x, door.z - pos.z) < 3 ? door : pos, 16) });
   }
@@ -267,7 +272,8 @@ export class HomeSounds {
     const gain = Math.min(1, 0.35 + e.radius / 18);
     const has = (type: GameEvent['type']) => batch.some((o) => o.type === type);
     switch (e.cause) {
-      case 'porte': if (!isTeam(state, e.unitId)) { this.residentDoor(e.pos); return true; }
+      case 'porte': if (has('tower_door')) return true;
+        if (!isTeam(state, e.unitId)) { this.residentDoor(e.pos); return true; }
         if (!has('home_entered') && !has('home_left')) { this.effortIn = 1.2; this.at('coup_porte', e.pos, { gain }); } return true;
       case 'fenetre': if (!has('home_entered')) { this.effortIn = 1.2; this.at('force_fenetre', e.pos, { gain }); } return true;
       case 'outil':

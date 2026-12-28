@@ -1,13 +1,14 @@
 /** Outils communs des habitants : vue du pas en cours, mémoire, changements d'état. */
 import { NPC } from '../../data';
 import { giveOrder } from '../combat';
-import { distance, inRect, isActive } from '../query';
+import { distance, inRect, isActive, isUpstairs } from '../query';
 import {
   PLAYER_ID, TICK_DT,
-  type ActiveHome, type EntityId, type HomeDef, type Memo, type Mind, type MindMode, type MissionState, type NoticeCause, type NpcState,
-  type Reaction, type SimContext, type TemperId, type Unit, type Vec2,
+  type ActiveHome, type AiRole, type EntityId, type HomeDef, type Memo, type Mind, type MindMode, type MissionState, type NoticeCause, type NpcState,
+  type Reaction, type SimContext, type StreetId, type TemperId, type Unit, type Vec2,
 } from '../types';
-import { homeById, lineOfSight } from '../world';
+import { floorOf, fromHome, homeById, lineOfSight, spawnEnemy, toHome } from '../world';
+import { freeSpot } from '../world/geometry';
 import { TEMPERS } from './residents';
 
 /** Le soupçon tient un moment après la dernière chose vue ou entendue. */
@@ -53,10 +54,13 @@ export function num(memo: Memo, key: string, fallback = 0): number {
 }
 export function getPoint(memo: Memo, key: string): Vec2 | null {
   const x = memo[`${key}X`], z = memo[`${key}Z`];
-  return typeof x === 'number' && typeof z === 'number' ? { x, z } : null;
+  if (typeof x !== 'number' || typeof z !== 'number') return null;
+  const level = memo[`${key}L`];
+  return typeof level === 'number' ? { x, z, level: level as Vec2['level'] } : { x, z };
 }
 export function setPoint(memo: Memo, key: string, p: Vec2 | null): void {
   if (p) { memo[`${key}X`] = p.x; memo[`${key}Z`] = p.z; } else { delete memo[`${key}X`]; delete memo[`${key}Z`]; }
+  if (p?.level) memo[`${key}L`] = p.level; else delete memo[`${key}L`];
 }
 
 // --- Lieu ----------------------------------------------------------------------
@@ -66,9 +70,23 @@ export function sees(s: Scene, from: Vec2, to: Vec2): boolean {
 }
 /** Dans la maison ouverte, seuil de la porte compris. */
 export function isInside(s: Scene, p: Vec2): boolean {
-  if (!s.def) return false;
+  if (!s.def || floorOf(p) !== (s.def.floor ?? null)) return false;
   const { cx, cz, w, d } = s.def.interior;
-  return inRect(p, { cx: cx - 1, cz: cz - 1, w: w + 2, d: d + 2 });
+  return inRect(toHome(s.ctx.map, s.def, p), { cx: cx - 1, cz: cz - 1, w: w + 2, d: d + 2 });
+}
+/** Une place du plan de la maison ouverte, sur la carte. Rien ne change pour une maison ; un appartement est décrit dans le repère de son immeuble. */
+export const onMap = (s: Scene, p: Vec2): Vec2 => (s.def ? fromHome(s.ctx.map, s.def, p) : p);
+/** Quelqu'un apparaît ici, conduit par `npc`. À l'étage, `spawnEnemy` ne connaît que la rue : on le pose ensuite à sa vraie place. */
+export function bring(s: Scene, role: AiRole, pos: Vec2, look: Vec2, streetId: StreetId): Unit {
+  const { ctx } = s, u = spawnEnemy(ctx, s.mission, 'habitant', role, pos, null, look, streetId);
+  if (!isUpstairs(pos)) return u;
+  u.pos = { x: -1e4, z: -1e4 };
+  u.pos = { ...freeSpot(ctx.state, ctx.map, pos, pos) };
+  u.prevPos = { ...u.pos };
+  u.heading = Math.atan2(look.x - u.pos.x, look.z - u.pos.z);
+  if (u.ai) u.ai.home = { ...u.pos };
+  for (const e of ctx.events) if (e.type === 'unit_spawned' && e.unitId === u.id) e.pos = { ...u.pos };
+  return u;
 }
 /** Chez lui en ce moment : habitant de la maison ouverte, et dedans. */
 export const isHome = (s: Scene, mind: Mind, u: Unit): boolean => mind.residentId !== null && s.def !== null

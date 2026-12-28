@@ -1,0 +1,16 @@
+[
+  {"id": "terrasses_tour_place", "file": "src/data/quartiers/terrasses.json", "side": 1, "tower": {"floors": 11, "flats": 4, "level": "modeste", "ladder": true, "doors": ["2/b", "5/d", "8/b", "11/d"]}},
+  {"id": "terrasses_bloc_immeuble_4", "file": "src/data/quartiers/terrasses.json", "side": 3, "tower": {"floors": 11, "flats": 4, "level": "modeste", "ladder": true, "doors": ["1/c", "4/c", "7/a", "10/c"]}},
+  {"id": "terrasses_bloc_maison_3", "file": "src/data/quartiers/terrasses.json", "side": 0, "tower": {"floors": 7, "flats": 4, "level": "modeste", "ladder": true, "doors": ["1/b", "3/d", "4/b", "6/b"]}},
+  {"id": "terrasses_bloc_immeuble_3", "file": "src/data/quartiers/terrasses.json", "side": 2, "tower": {"floors": 7, "flats": 4, "level": "modeste", "ladder": true, "doors": ["1/c", "2/c", "4/a", "7/c"]}},
+  {"id": "terrasses_bloc_immeuble_2", "file": "src/data/quartiers/terrasses.json", "side": 0, "tower": {"floors": 4, "flats": 2, "level": "modeste", "ladder": true, "doors": ["1/b", "2/b", "3/b", "4/b"]}},
+  {"id": "vieille_maison_48", "file": "src/data/quartiers/vieille.json", "side": 2, "tower": {"floors": 3, "flats": 2, "level": "moyen", "ladder": true, "doors": ["1/a", "2/a", "2/b", "3/a"]}},
+  {"id": "vieille_bloc_ville_37", "file": "src/data/quartiers/vieille.json", "side": 0, "tower": {"floors": 3, "flats": 2, "level": "moyen", "ladder": true, "doors": ["1/b", "2/a", "2/b", "3/b"]}},
+  {"id": "vieille_bloc_ville_84", "file": "src/data/quartiers/vieille.json", "side": 1, "tower": {"floors": 3, "flats": 2, "level": "moyen", "ladder": true, "doors": ["1/a", "1/b", "2/b", "3/b"]}},
+  {"id": "vieille_bloc_ville_45", "file": "src/data/quartiers/vieille.json", "side": 0, "tower": {"floors": 3, "flats": 2, "level": "moyen", "ladder": true, "doors": ["1/a", "1/b", "2/b", "3/b"]}},
+  {"id": "ancienne_bloc_ville_8", "file": "src/data/quartiers/ancienne.json", "side": 0, "tower": {"floors": 5, "flats": 2, "level": "aise", "guard": true, "ladder": true, "doors": ["2/b", "3/b", "4/b", "5/b"]}},
+  {"id": "ancienne_bloc_immeuble_4", "file": "src/data/quartiers/ancienne.json", "side": 1, "tower": {"floors": 4, "flats": 2, "level": "aise", "guard": true, "ladder": true, "doors": ["1/b", "2/b", "3/b", "4/b"]}},
+  {"id": "corniche_bloc_immeuble_2", "file": "src/data/quartiers/corniche.json", "side": 1, "tower": {"floors": 4, "flats": 2, "level": "aise", "guard": true, "ladder": true, "doors": ["1/b", "2/b", "3/b", "4/b"]}},
+  {"id": "affaires_bloc_tour_5", "file": "src/data/quartiers/affaires.json", "side": 1, "tower": {"floors": 12, "flats": 4, "level": "luxe", "guard": true, "grand": true, "ladder": true, "doors": ["3/d", "6/d", "9/d", "12/a"]}},
+  {"id": "affaires_bloc_tour_1", "file": "src/data/quartiers/affaires.json", "side": 0, "tower": {"floors": 8, "flats": 4, "level": "luxe", "guard": true, "grand": true, "ladder": true, "doors": ["2/b", "4/d", "6/b", "8/a"]}}
+]

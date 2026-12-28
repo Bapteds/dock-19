@@ -3,11 +3,12 @@ import { CRIME, ENEMIES, PLAYER } from '../../data';
 import extra from '../../data/crime.json';
 import { linksOf, personOf, personOfUnit, whereIs } from '../npc';
 import { playerUnit } from '../player/move';
-import { distance, newId, wayAt } from '../query';
+import { distance, isUpstairs, newId, wayAt } from '../query';
 import type {
   CaseFile, CaseStep, Clue, EnemyId, EntityId, GameState, LinkKind, MapDef, Memo, MissionState, Person, SimContext, Unit, Vec2,
 } from '../types';
 import { homeById } from '../world';
+import { gap, lodgingOf } from './place';
 
 /** Clés ajoutées à `crime.json` que `CrimeData` ne décrit pas encore. */
 export const FIND = extra.discovery;
@@ -28,6 +29,11 @@ export const num = (memo: Memo, key: string, fallback = 0): number => {
   const v = memo[key];
   return typeof v === 'number' ? v : fallback;
 };
+/** Place gardée dans des notes : `<clé>X`, `<clé>Z`, et `<clé>N` pour un étage. */
+export function placeIn(memo: Memo, key: string): Vec2 {
+  const level = memo[`${key}N`], p: Vec2 = { x: num(memo, `${key}X`), z: num(memo, `${key}Z`) };
+  return typeof level === 'number' ? { ...p, level } : p;
+}
 export const range = (ctx: SimContext, r: readonly number[]): number => ctx.rng.range(r[0], r[1]);
 
 /** Sortie du personnage en ville : là seulement, des unités peuvent jouer une étape. */
@@ -36,18 +42,24 @@ export function outing(state: GameState): MissionState | null {
   return mission?.sortie?.player && !mission.sortie.civic && !mission.outcome ? mission : null;
 }
 /** Le personnage est à moins de `gap` mètres. */
-export function isNear(state: GameState, pos: Vec2, gap: number): boolean {
+export function isNear(state: GameState, pos: Vec2, reach: number): boolean {
   const u = outing(state) && playerUnit(state);
-  return !!u && distance(u.pos, pos) <= gap;
+  return !!u && distance(u.pos, pos) <= reach;
 }
-export const inSight = (state: GameState, pos: Vec2): boolean => isNear(state, pos, CRIME.cases.sightRange);
+/** Assez près pour le voir, et au même étage. */
+export function inSight(state: GameState, pos: Vec2): boolean {
+  const u = outing(state) && playerUnit(state);
+  return !!u && gap(u.pos, pos) <= CRIME.cases.sightRange;
+}
 
 // --- Lieux -------------------------------------------------------------------------
 
-/** Où l'on se tient pour cette affaire : devant la porte, ou sur place. */
-export function sceneOf(map: MapDef, file: Pick<CaseFile, 'buildingId' | 'pos'>): Vec2 {
+/** Où l'on se tient pour cette affaire : devant la porte, celle du palier pour un appartement, ou sur place. */
+export function sceneOf(map: MapDef, file: Pick<CaseFile, 'buildingId' | 'homeId' | 'pos'>): Vec2 {
   if (file.buildingId === null) return file.pos;
-  return homeById(map, file.buildingId)?.doorOutside ?? map.entrances.find((e) => e.buildingId === file.buildingId)?.pos ?? file.pos;
+  const home = homeById(map, lodgingOf(file));
+  if (home || isUpstairs(file.pos)) return home?.doorOutside ?? file.pos;
+  return map.entrances.find((e) => e.buildingId === file.buildingId)?.pos ?? file.pos;
 }
 export function streetName(map: MapDef, file: CaseFile): string {
   return map.ways.find((w) => w.streetId !== null && w.streetId === file.streetId)?.name ?? wayAt(map, file.pos)?.name ?? 'la rue';

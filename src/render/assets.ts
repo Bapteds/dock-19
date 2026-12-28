@@ -67,7 +67,7 @@ export interface Library {
 /** Nœuds gardés à part : roues, portières et pattes bougent (voir `traffic.ts`). */
 const moving = (name: string) => /^(toit|porte|couvercle|portiere|porte_arriere|objet|courrier)$|^(roue|pattes)/.test(name);
 
-/** V4 : meubles et gens des lieux publics, suites d'un crime. Absents du premier chargement, demandés quand on en a besoin. */
+/** V4 : meubles et gens des lieux publics, suites d'un crime. Avec les `imm_` des immeubles, voir `waits`. Absents du premier chargement, demandés quand on en a besoin. */
 const LAZY = new Set<string>([
   'comptoir_accueil', 'bureau_police', 'tableau_enquete', 'table_interrogatoire', 'banc_garde', 'grille_cellule', 'porte_grille', 'tribune_juge', 'barre_temoin',
   'banc_public', 'table_avocat', 'lit_superpose', 'sanitaire_cellule', 'table_refectoire', 'telephone_mural', 'vitre_parloir', 'banc_muscu', 'etabli_prison',
@@ -299,7 +299,7 @@ export async function loadLibrary(onProgress: (ratio: number) => void, first: Re
     console.warn('Manifeste des modèles illisible, formes simples utilisées', error);
   }
   const known = Object.entries(manifest.assets ?? {}).filter(([id]) => specOf(id) !== undefined);
-  const waits = (id: string) => LAZY.has(id) || (specOf(id).category === 'batiment' && !first.has(id));
+  const waits = (id: string) => LAZY.has(id) || id.startsWith('imm_') || (specOf(id).category === 'batiment' && !first.has(id));
   const entries = known.filter(([id]) => !waits(id)), later = new Map(known.filter(([id]) => waits(id)));
   /** En route : ni redemandés, ni prêts. */
   const coming = new Set<string>();

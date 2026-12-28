@@ -4,12 +4,13 @@ import { cellCenter, distance, isActive, rectCenter } from '../query';
 import { type GameEvent, type Mind, type NoticeCause, type Unit, type Vec2 } from '../types';
 import { interiorOf } from '../world';
 import {
-  HOLD_SUSPICION, THINK_TICKS, createMind, getPoint, go, hold, isHome, isInside, nearestTeam, num, sees, setMode, setPoint, temperOf, type Scene,
+  HOLD_SUSPICION, THINK_TICKS, createMind, getPoint, go, hold, isHome, isInside, nearestTeam, num, onMap, sees, setMode, setPoint, temperOf, type Scene,
 } from './common';
 import { stepDemand } from './demand';
 import { TALK } from './phone';
 import { act, alarm, answered, cutCall, decide, endCall, face, isStartled, react, startCall, strike } from './react';
 import { isShopping, loudness, watch } from './senses';
+import { noticeDoors, sawBrokenDoor } from './tower/neighbours';
 import { addGrudge, grudgeOf, noteSight } from './witness';
 
 // Réglages techniques.
@@ -233,7 +234,9 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
     // Pris de court : la surprise fait d'abord un méfiant, puis un alerté.
     raise(s, mind, seen.flagrant ? 100 : seen.gain * dt, seen.armed ? 'arme' : 'vue', seen.unit.pos);
   }
-  if (mind.mode === 'alerte' || !s.home || !s.def || !isHome(s, mind, u)) return;
+  if (mind.mode === 'alerte') return;
+  noticeDoors(s, mind, u, (at) => raise(s, mind, alerteAt - mefiantAt, 'porte_ouverte', at));
+  if (!s.home || !s.def || !isHome(s, mind, u)) return;
   if (mind.asleep) {
     // Un autre s'est levé et a allumé dans la pièce.
     for (const other of Object.values(npc.minds)) {
@@ -244,7 +247,7 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
     return;
   }
   if (memo.porte !== true && memo.averti !== true && (s.home.enteredBy === 'force' || s.home.enteredBy === 'fenetre')) {
-    const hole = cellCenter(s.home.enteredBy === 'force' ? s.def.door : s.def.window);
+    const hole = onMap(s, cellCenter(s.home.enteredBy === 'force' ? s.def.door : s.def.window));
     if (distance(hole, u.pos) <= NPC.vision.range / 2 && sees(s, u.pos, hole)) {
       memo.porte = true;
       raise(s, mind, alerteAt - mefiantAt, 'porte_ouverte', hole);
@@ -264,6 +267,8 @@ function check(s: Scene, mind: Mind, u: Unit): void {
     hold(s, u);
   }
   if (s.now - num(memo, 'surPlaceA') < NPC.suspicion.checkTime) return;
+  // Dans le couloir, une porte enfoncée ne s'explique pas : il prévient.
+  if (sawBrokenDoor(s, mind, u)) { alarm(s, mind, u, 'porte_ouverte'); return; }
   mind.suspicion = 0;
   mind.look = null;
   setMode(s, mind, u, 'calme', null, null);
@@ -281,11 +286,11 @@ function live(s: Scene, mind: Mind, u: Unit): void {
     delete s.npc.minds[mind.unitId];
     return;
   }
-  if (coming && s.def) { go(s, u, rectCenter(s.def.interior), false); return; }
+  if (coming && s.def) { go(s, u, onMap(s, rectCenter(s.def.interior)), false); return; }
   if (!s.def || !isHome(s, mind, u)) return;
   if (memo.routineA === undefined) memo.routineA = s.now + s.ctx.rng.range(...ROUTINE);
   if (s.now < num(memo, 'routineA')) return;
   memo.routineA = s.now + s.ctx.rng.range(...ROUTINE);
   const spots = interiorOf(s.ctx.map, s.def.id)?.spots ?? [];
-  if (spots.length) go(s, u, s.ctx.rng.pick(spots).pos, false);
+  if (spots.length) go(s, u, onMap(s, s.ctx.rng.pick(spots).pos), false);
 }

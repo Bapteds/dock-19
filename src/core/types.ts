@@ -10,7 +10,7 @@
  */
 
 import type {
-  EstateState, FinanceState, HomeDef, HomeLevel, HomesState, NpcState, PlayerState, PropertyDef, RemoteState, ServiceDef, SquadOrder, TowerDef,
+  EstateState, FinanceState, HomeDef, HomeLevel, HomesState, NpcState, PlayerState, PropertyDef, RemoteState, ServiceDef, SquadOrder, TowerDef, VenueDef,
   HomeCommand, NpcCommand, PlayerCommand, PropertyCommand, RemoteCommand, ShakedownCommand, SquadCommand,
   V3Command, V3Event, V3RejectReason,
 } from './types-v3';
@@ -633,7 +633,17 @@ export interface QuarterBuilding {
   /** Pas de porte : hangar fermé, mur, citerne. */
   blind?: boolean;
   /** On y entre et on y monte : étages au-dessus du hall, portes par palier (1 à 4), logements ouverts (`a` à `d`), confort. */
-  tower?: { floors: number; flats: number; open?: string; level?: HomeLevel };
+  tower?: {
+    floors: number; flats: number; open?: string; level?: HomeLevel;
+    /** Logements cambriolables, `<étage>/<porte>` : `['1/b', '2/a']`. Présent, il remplace `open`, qui ouvrait la même porte à tous les étages. */
+    doors?: string[];
+    /** Un gardien dans le hall. */
+    guard?: boolean;
+    /** Dernier étage : un seul grand logement, toute la rangée côté rue, porte `a`, de niveau `luxe`. L'autre rangée reste fermée. */
+    grand?: boolean;
+    /** Échelle de secours et porte de la cour, à l'arrière. */
+    ladder?: boolean;
+  };
 }
 /** Un objet posé. `at` = son centre. */
 export interface QuarterObject { id: string; asset: AssetId; at: [x: number, z: number]; angle?: number }
@@ -715,6 +725,8 @@ export interface MapDef {
   homes: HomeDef[];
   /** Immeubles à étages : voir `world/sheet.ts`. */
   towers: TowerDef[];
+  /** Lieux de tous les jours. Ceux où l'on entre sont aussi dans `towers`, avec `venue`. */
+  venues?: VenueDef[];
   properties: PropertyDef[];
   services: ServiceDef[];
   /** V4. Voies nommées, portes de chaque bâtiment, commissariat, tribunal et prison. */
@@ -1520,7 +1532,9 @@ export interface Unit {
  * convoyeur : reste près de son fourgon. garde_corps : reste près de son chef. habitant : conduit par `npc`, `ai` l'ignore.
  */
 export type AiRole = 'garde' | 'patrouille' | 'assaut' | 'police' | 'civil' | 'convoyeur' | 'garde_corps' | 'habitant'
-  | 'secours' | 'gardien' | 'detenu' | 'cible';
+  | 'secours' | 'gardien' | 'detenu' | 'cible'
+  /** Gardien d'un hall d'immeuble, conduit par `npc`. `gardien` = gardien de prison, conduit par `justice`. */
+  | 'concierge';
 
 export interface AiState {
   role: AiRole;

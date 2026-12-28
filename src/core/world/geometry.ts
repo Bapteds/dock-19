@@ -15,6 +15,8 @@ import { cellsUnder, parkedCars, type ParkedCar } from './garages';
 import { layoutOf } from './home/interior';
 import { homeWindow } from './window';
 import { apart } from './deck';
+import { shutDoors } from './home/doors';
+import { homeById } from './home/flats';
 import { sheetCells, sheetOf, towerById, ontoMap, ontoPlan } from './sheet';
 
 /** Dès `WALK_STOP` on ne marche plus, dès `COVER` on est à couvert, dès `SIGHT_STOP` on ne voit plus. */
@@ -87,13 +89,13 @@ let heapSize = 0;
 const sameRect = (a: CellRect, b: CellRect) => a.cx === b.cx && a.cz === b.cz && a.w === b.w && a.d === b.d;
 
 /** Étage d'immeuble : une petite grille à part, dans le repère de son plan. Les fonctions publiques y ramènent les points, et rendent de vraies places. */
-let sheetGrid: { tower: TowerDef; plan: SheetLayout; revision: number; grid: Grid } | null = null;
+let sheetGrid: { tower: TowerDef; plan: SheetLayout; revision: number; /** Logement ouvert. */ entered: string | null; grid: Grid } | null = null;
 function gridUpstairs(state: GameState, map: MapDef): Grid | null {
   const open = sheetOf(state, map);
   if (!open) return null;
-  const { plan, sheet, tower } = open;
-  if (sheetGrid?.plan === plan && sheetGrid.revision === sheet.revision && sheetGrid.grid.map === map) return sheetGrid.grid;
-  const { cx: x0, cz: z0, w, d } = plan.rect, cells = sheetCells(plan);
+  const { plan, sheet, tower } = open, { active } = state.homes, entered = active?.enteredBy ? active.homeId : null;
+  if (sheetGrid?.plan === plan && sheetGrid.revision === sheet.revision && sheetGrid.entered === entered && sheetGrid.grid.map === map) return sheetGrid.grid;
+  const { cx: x0, cz: z0, w, d } = plan.rect, cells = sheetCells(plan, shutDoors(state, plan));
   const grid: Grid = {
     map, mission: state.mission, wanted: plan.rect, props: 0, containers: 0, removals: 0, vehicles: 0, taken: 0, parked: [], home: null, homeRevision: 0, x0, z0, w, d,
     base: cells, cells, over: new Map(), zone: new Int32Array(w * d), labels: 0,
@@ -101,7 +103,7 @@ function gridUpstairs(state: GameState, map: MapDef): Grid | null {
   // Les tableaux de travail sont à la taille de la fenêtre, bien plus grande.
   gridOf(state, map);
   labelZones(grid);
-  sheetGrid = { tower, plan, revision: sheet.revision, grid };
+  sheetGrid = { tower, plan, revision: sheet.revision, entered, grid };
   return grid;
 }
 interface Upstairs { g: Grid; tower: TowerDef; level: number }
@@ -215,8 +217,9 @@ function overrides(state: GameState, g: Grid): Map<number, number> {
     }
   }
   const home = state.homes.active;
-  const def = home?.enteredBy ? g.map.homes.find((h) => h.id === home.homeId) : undefined;
-  if (home && def) {
+  const def = home?.enteredBy ? homeById(g.map, home.homeId) : null;
+  // Un appartement est dans la grille de son étage.
+  if (home && def && def.towerId === undefined) {
     // Intérieur ouvert, à sa vraie place : le bloc plein du bâtiment se creuse, cloisons et meubles s'y posent.
     const { interior: r } = def, { walls, furniture } = layoutOf(def);
     for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) set(x, z, CODE.libre);
@@ -682,6 +685,8 @@ function inSmoke(mission: MissionState, a: Vec2, b: Vec2): boolean {
   const len2 = dx * dx + dz * dz;
   if (len2 <= COMBAT.smoke.sightInside ** 2) return false;
   return mission.smokes.some(({ pos, radius }) => {
+    // Celle d'un autre étage, ou de la rue, ne cache rien ici.
+    if (apart(pos, a)) return false;
     const t = Math.max(0, Math.min(1, ((pos.x - a.x) * dx + (pos.z - a.z) * dz) / len2));
     return Math.hypot(a.x + dx * t - pos.x, a.z + dz * t - pos.z) < radius;
   });
@@ -856,7 +861,7 @@ export function findCover(state: GameState, map: MapDef, around: Vec2, threats: 
     }
     if ((x !== homeX || z !== homeZ) && activeOnCell(state, x, z, up)) continue;
     const real = up && fires.length ? back(up, spot) : spot;
-    if (fires.some((f) => Math.hypot(f.pos.x - real.x, f.pos.z - real.z) <= f.radius)) continue;
+    if (fires.some((f) => !apart(f.pos, real) && Math.hypot(f.pos.x - real.x, f.pos.z - real.z) <= f.radius)) continue;
     // Au bord du rayon, une couverture haute ne vaut plus qu'une basse toute proche.
     const score = worst - (dist / Math.max(radius, 1)) * (PROTECTION.haute - PROTECTION.basse);
     found.push({ cell: { cx: x, cz: z }, score, open });

@@ -5,7 +5,7 @@ import { distance, headingTo, inRect, isActive, toCell, vehicleById } from '../q
 import type { EntityId, Unit, Vec2 } from '../types';
 import { coverAgainst, findPath, isWalkable } from '../world';
 import {
-  type AiUnit, type Brain, act, bark, clearSighting, covered, dig, fightingAllies, find, getPoint, goTo, hold, inFire,
+  type AiUnit, type Brain, act, bark, beside, clearSighting, covered, dig, fightingAllies, find, getPoint, goTo, hold, inFire,
   knownThreats, num, outOfAmmo, overwhelmed, pathCost, pause, pickCover, profile, randomSpot, reaction, sees, setPoint,
   setTask, type Sighting, travelling, tune, visibleTarget, wants,
 } from './common';
@@ -300,7 +300,7 @@ export function retreat(b: Brain, u: AiUnit, focus: Vec2, threats: Vec2[]): bool
   if (u.ai.memo.recule === true || u.hp >= u.stats.maxHp * tune(u).retreatHpFraction) return false;
   u.ai.memo.recule = true;
   const h = headingTo(focus, u.pos);
-  const back = { x: u.pos.x + Math.sin(h) * AI.coverSearchRadius, z: u.pos.z + Math.cos(h) * AI.coverSearchRadius };
+  const back = beside(u.pos, u.pos.x + Math.sin(h) * AI.coverSearchRadius, u.pos.z + Math.cos(h) * AI.coverSearchRadius);
   const now = distance(u.pos, focus);
   const spot = pickCover(b, u, back, threats, { accept: (p) => distance(p, focus) > now });
   if (!spot || !act(b, u, { type: 'couvrir', to: spot })) return false;
@@ -335,7 +335,7 @@ export function flank(b: Brain, u: AiUnit, focus: Vec2, squad: AiUnit[]): boolea
   const front = headingTo(focus, fixer.pos);
   const who = profile(u);
   const reach = who.melee ? AI.coverSearchRadius : Math.min(who.range, AI.coverSearchRadius);
-  const at = (from: Vec2, h: number, r: number): Vec2 => ({ x: from.x + Math.sin(h) * r, z: from.z + Math.cos(h) * r });
+  const at = (from: Vec2, h: number, r: number): Vec2 => beside(from, from.x + Math.sin(h) * r, from.z + Math.cos(h) * r);
   const usable = (p: Vec2) => inRect(p, area) && isWalkable(state, map, toCell(p)) && !inFire(b, p);
   let best: { to: Vec2; side: number; cost: number; exposed: number } | null = null;
   for (const side of [-1, 1]) {
@@ -380,7 +380,7 @@ export function advance(b: Brain, u: AiUnit, focus: Vec2, threats: Vec2[]): void
     const leg = distance(prev, p);
     if (length + leg >= AI.coverSearchRadius) {
       const t = (AI.coverSearchRadius - length) / leg;
-      ahead = { x: prev.x + (p.x - prev.x) * t, z: prev.z + (p.z - prev.z) * t };
+      ahead = beside(p, prev.x + (p.x - prev.x) * t, prev.z + (p.z - prev.z) * t);
       break;
     }
     length += leg;

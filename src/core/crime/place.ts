@@ -1,0 +1,68 @@
+/**
+ * Où un crime a eu lieu : une rue, une maison, un appartement, le palier d'un immeuble. Pur.
+ * Un appartement garde `buildingId` = son immeuble et `homeId` = lui ; un palier ou un hall n'a que l'immeuble. Toute place à un étage garde son `level` :
+ * deux étages l'un sur l'autre ne sont pas au même endroit, et la rue n'est à aucun des deux.
+ */
+import { distance, inRect, isUpstairs, wayAt } from '../query';
+import type { CaseFile, GameState, HomeDef, MapDef, TowerDef, Vec2 } from '../types';
+import { isAsleep, mailboxes, presentAt } from '../npc';
+import { flatsOf, floorName, floorOf, homeById, inHome, ontoPlan } from '../world';
+
+type Placed = Pick<CaseFile, 'buildingId' | 'homeId' | 'pos'>;
+
+/** Distance entre deux places ; infinie d'un étage à l'autre, ou d'un étage à la rue. */
+export const gap = (a: Vec2, b: Vec2): number => (a.level !== b.level && (isUpstairs(a) || isUpstairs(b)) ? Infinity : distance(a, b));
+
+/** Le logement de cette affaire, maison ou appartement ; sinon son bâtiment. */
+export const lodgingOf = (file: Pick<CaseFile, 'buildingId' | 'homeId'>): string | null => file.homeId ?? file.buildingId;
+/** Range l'affaire ou la trace dans ce logement ou ce bâtiment. */
+export function setLodging(map: MapDef, file: Pick<CaseFile, 'buildingId' | 'homeId'>, id: string | null): void {
+  const tower = homeById(map, id)?.towerId;
+  file.buildingId = tower ?? id;
+  if (tower !== undefined && id !== null) file.homeId = id; else delete file.homeId;
+}
+/** Entre les murs de quelqu'un. Un palier et un hall sont à tout le monde. */
+export const isIndoors = (file: Placed): boolean => file.homeId !== undefined || (file.buildingId !== null && !isUpstairs(file.pos));
+
+/** L'immeuble dont ce point est un étage. */
+export const towerAt = (map: MapDef, p: Vec2): TowerDef | null => (isUpstairs(p) ? map.towers.find((t) => inRect(ontoPlan(t, p), t.rect)) ?? null : null);
+/** Le logement où se trouve ce point. */
+export function homeAt(map: MapDef, p: Vec2): string | null {
+  if (!isUpstairs(p)) return map.homes.find((h) => inRect(p, h.interior))?.id ?? null;
+  return flatsOf(map).find((h) => inHome(map, h, p))?.id ?? null;
+}
+/** Le même, ou l'immeuble pour un palier. */
+export const placeIdAt = (map: MapDef, p: Vec2): string | null => homeAt(map, p) ?? towerAt(map, p)?.id ?? null;
+/** Où les secours se garent : devant la porte de l'immeuble. Une place de la rue ne change pas. */
+export const streetSide = (map: MapDef, p: Vec2): Vec2 => towerAt(map, p)?.door ?? p;
+
+/** « au 3e étage », « dans le hall ». */
+export const atFloor = (p: Vec2): string => { const n = floorOf(p) ?? 0; return n === 0 ? 'dans le hall' : `au ${floorName(n)}`; };
+/** Nom d'un lieu à un étage : la rue, puis l'étage. */
+export const upstairsName = (map: MapDef, p: Vec2): string => `${wayAt(map, p)?.name ?? 'La rue'}, ${atFloor(p)}`;
+
+// --- Voisins -------------------------------------------------------------------------
+
+/** Quelqu'un de l'immeuble. `id` null : derrière une porte qui ne s'ouvre jamais, il n'a qu'un nom. */
+export interface Neighbour { id: string | null; name: string }
+/** Celui qui vit derrière cette porte, éveillé si possible. */
+export function dwellerOf(state: GameState, map: MapDef, homeId: string): Neighbour {
+  const home = homeById(map, homeId) ? presentAt(state, homeId) : [], who = home.find((r) => !isAsleep(r, state.time.now)) ?? home[0];
+  if (who) return { id: who.id, name: who.name };
+  const tower = map.towers.find((t) => homeId.startsWith(`${t.id}/`)), name = tower && mailboxes(state, map, tower).find((m) => m.homeId === homeId)?.name;
+  return { id: null, name: name ? `Un voisin de palier (${name})` : 'Un voisin de palier' };
+}
+/**
+ * Qui passe là en ce moment : ceux de l'étage d'abord, puis ceux du dessus par l'escalier ; tout l'immeuble par le hall. `except` : logement qui ne
+ * compte pas. Le jour, une porte fermée peut toujours s'ouvrir. Vide : personne de réveillé.
+ */
+export function passersAt(state: GameState, map: MapDef, at: Vec2, night: boolean, except: string | null = null): Neighbour[] {
+  const tower = towerAt(map, at), floor = floorOf(at);
+  if (!tower || floor === null) return [];
+  const awake = (h: HomeDef): Neighbour[] => (h.id === except ? [] : presentAt(state, h.id).filter((r) => !isAsleep(r, state.time.now)).map((r) => ({ id: r.id, name: r.name })));
+  const own = flatsOf(map).filter((h) => h.towerId === tower.id), here = own.filter((h) => h.floor === floor).flatMap(awake);
+  if (here.length) return here;
+  const above = own.filter((h) => h.floor! > floor).flatMap(awake);
+  if (above.length || night || floor === 0) return above;
+  return mailboxes(state, map, tower).map((m) => m.homeId).filter((id) => id.startsWith(`${tower.id}/${floor}/`) && !own.some((h) => h.id === id)).map((id) => dwellerOf(state, map, id));
+}

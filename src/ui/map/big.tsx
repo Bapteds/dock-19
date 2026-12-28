@@ -534,6 +534,7 @@ function CardBox({ card, close, show }: { card: Card; close: () => void; show: (
       {f.also && <p>{f.also}</p>}
       {f.owner && <p class="doux">{f.owner}</p>}
       {f.lines.map((l) => <p key={l}>{l}</p>)}
+      {!!f.flats?.length && <div class="fiche-boutons">{f.flats.map((x) => <Button key={x.id} onClick={() => { store.sound('clic'); show({ ...card, subject: { kind: 'batiment', id: x.id } }); }}>{x.name}</Button>)}</div>}
       {f.actions.length > 0 && <p class="fiche-actions">{f.actions.join(', ')}</p>}
       {placing || own ? <MarkerForm key={own?.id ?? 'neuf'} id={own?.id ?? null} pos={own?.pos ?? at} icon={own?.icon ?? 'point'} note={own?.note ?? (x.kind === 'batiment' ? f.title.slice(0, NAV.noteMax) : '')} done={() => { refresh(); close(); }} /> : null}
       {!placing && (

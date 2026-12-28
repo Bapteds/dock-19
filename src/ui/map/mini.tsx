@@ -1,6 +1,6 @@
 /** Mini-carte : où il est, dans quel sens il regarde, où est la planque. */
 import { useEffect, useRef } from 'preact/hooks';
-import { districtNear, headingOnMap, districtOf, exitAhead, fromMap, pinToEdge, toMap } from '../../core/nav';
+import { districtNear, headingOnMap, districtOf, exitAhead, flatOf, stepOf, fromMap, pinToEdge, toMap } from '../../core/nav';
 import { clamp, distance, districtAt, rectDistance, wayAt } from '../../core/query';
 import { onMotorway } from '../../core/world/deck';
 import type { DistrictId, GameState, MapView, Vec2 } from '../../core/types';
@@ -18,7 +18,7 @@ import { brush, crests, Field, ground, landNames, lasting, route, searchZone, sl
 import { terrainAt } from './land';
 import { cost, onFrame, placeOf, shownBlips, whereIAm } from './loop';
 import { arrow, gaze, mark, plant, stamp, widthOf } from './marks';
-import { drawExits, drawPlan, insideOf, planSpan, roomAt } from './plan';
+import { drawExits, drawPlan, insideOf, planSpan, roomAt, type Inside } from './plan';
 import { zoneName } from '../text';
 import { floorName, floorOf } from '../../core/world';
 
@@ -60,13 +60,14 @@ function paint(canvas: HTMLCanvasElement, size: number, frame: Frame, live: Live
   if (inside) {
     drawPlan(g, s, view, inside, me.pos, u);
     gaze(g, size / 2, size / 2, u, front);
-    blipsOn(g, view, u, arrange(g, s, view, u, alpha, true), live);
+    if (inside.floor !== undefined) route(g, s, view, me.pos, u);
+    blipsOn(g, view, u, arrange(g, s, view, u, alpha, inside), live);
     drawExits(g, view, inside, me.pos, u);
   } else {
     ground(g, s, view, view.scale > 1.9 ? 1 : 0);
     searchZone(g, s, view, u);
     if (me.there) gaze(g, size / 2, size / 2, u, front);
-    const field = new Field(), plan = arrange(g, s, view, u, alpha, false);
+    const field = new Field(), plan = arrange(g, s, view, u, alpha, null);
     field.take(size / 2, size / 2, 17 * u);
     for (const p of plan.pins) { field.take(p.x, p.y, 10 * u); field.take(p.x, p.textY, 8 * u); }
     field.take(plan.north.x, plan.north.y, 9 * u);
@@ -88,9 +89,10 @@ interface Pin extends Hit { text: string; textX: number; textY: number }
 interface Note extends Point { text: string }
 interface Arrangement { near: Hit[]; pins: Pin[]; north: Point; notes: Note[] }
 /** Où va chaque repère, avant de dessiner : les noms de rue se rangent autour. */
-function arrange(g: CanvasRenderingContext2D, s: GameState, view: MapView, u: number, alpha: number, inside: boolean): Arrangement {
-  const { width: size } = view, edge = 11 * u, away: { b: Blip; p: Point; far: number }[] = [], put: Point[] = [];
-  const list = [...shownBlips(s)].filter((b) => b.mini && (!inside || b.body || b.pin)).sort((a, b) => b.rank - a.rank);
+function arrange(g: CanvasRenderingContext2D, s: GameState, view: MapView, u: number, alpha: number, inside: Inside | null): Arrangement {
+  // Un étage ne montre que les siens, et la rue ne montre pas les étages.
+  const floor = inside?.floor ?? null, { width: size } = view, edge = 11 * u, away: { b: Blip; p: Point; far: number }[] = [], put: Point[] = [];
+  const list = [...shownBlips(s)].filter((b) => b.mini && floorOf(b.body?.pos ?? b.pos) === floor && (!inside || b.body || b.pin)).sort((a, b) => b.rank - a.rank);
   const inFrame: Hit[] = [];
   for (const b of list) {
     const pos = placeOf(b, alpha), p = toMap(view, pos);
@@ -151,28 +153,44 @@ function one(g: CanvasRenderingContext2D, view: MapView, b: Blip, x: number, y: 
 /** Nom de la voie et du quartier où il est, ou de la pièce. */
 export function whereText(s: GameState, p: Vec2): { title: string; detail: string } {
   const { map } = store.api, inside = hero(s) && insideOf(s, p);
+  if (inside?.floor !== undefined) return { title: inside.name, detail: roomAt(inside, p) ?? 'Immeuble' };
   if (inside) return { title: inside.name, detail: roomAt(inside, p) ?? 'Rez-de-chaussée' };
-  const id = districtOf(map, p), floor = floorOf(hero(s)?.pos ?? p);
-  if (floor !== null) return { title: 'Immeuble', detail: floorName(floor) };
+  const id = districtOf(map, p);
   // En pleine nature, le nom du bois ou du champ ; sinon la rue la plus proche.
   const land = terrainAt(map, p)?.name, road = wayAt(map, p, id === null ? 14 : 45)?.name, zone = id === null ? land ?? zoneName(districtNear(map, p, BESIDE)) : zoneName(id);
   return { title: road ?? land ?? zone, detail: zone };
 }
+/** À l'étage ou devant l'immeuble : ce qu'il faut faire pour s'approcher de la destination. */
+function stepText(s: GameState, left: number): { what: string; where: string } | null {
+  const { map } = store.api, { target } = s.nav, step = stepOf(s, map);
+  if (!step || !target) return null;
+  const up = step.floor === null ? '' : floorName(step.floor);
+  switch (step.what) {
+    case 'ascenseur': return { what: 'Ascenseur', where: up };
+    case 'sortir': return { what: 'Sors', where: 'de l\'immeuble' };
+    case 'entrer': return left < DOORSTEP ? { what: 'Entre, puis', where: up } : null;
+    case null: return target.type === 'batiment' && flatOf(map, target.buildingId) ? { what: 'Porte', where: target.buildingId.slice(-1).toUpperCase() } : null;
+  }
+}
+/** L'immeuble est tout près : on dit déjà l'étage. En mètres. */
+const DOORSTEP = 60;
 export function MiniMap() {
   const read = (s: GameState) => {
     const me = whereIAm(s, 1), p = me.pos, text = whereText(s, p), trip = tripOf(s, p), own = trip?.exit && trip.exit.left < NAV.exit.tell ? trip.exit : null;
     // Sans itinéraire, la prochaine sortie est une information ; avec, c'est la sienne, ou rien.
     const next = own ?? (!trip && me.driving && onMotorway(store.api.map, p) ? exitAhead(store.api.map, p, me.heading) : null);
-    return { ...text, left: trip ? meters(trip.left) : '', time: trip?.car ? lasting(trip.seconds) : '', exit: next?.name ?? '', in: next ? meters(next.left) : '', kind: !own ? 'plus-tard' : own.left < NAV.exit.soon ? 'proche' : 'a-prendre' };
+    const step = stepText(s, trip?.left ?? 0);
+    if (step) return { ...text, left: '', time: '', what: step.what, exit: step.where, in: trip ? meters(trip.left) : '', kind: 'a-prendre' };
+    return { ...text, what: 'Sortie', left: trip ? meters(trip.left) : '', time: trip?.car ? lasting(trip.seconds) : '', exit: next?.name ?? '', in: next ? meters(next.left) : '', kind: !own ? 'plus-tard' : own.left < NAV.exit.soon ? 'proche' : 'a-prendre' };
   };
   const s = useGame((x) => Object.values(read(x)).join('|'));
   const { settings } = store.api;
   useLocal(() => `${settings.map.hidden}${settings.map.size}`);
-  const { title, detail, left, time, exit, in: ahead, kind } = read(s), { hidden, size } = settings.map, { current, next, changesAt } = s.city.weather;
+  const { title, detail, left, time, what, exit, in: ahead, kind } = read(s), { hidden, size } = settings.map, { current, next, changesAt } = s.city.weather;
   const weather = CITY.weather.types[s.time.now >= changesAt ? next : current].name;
   return (
     <div class={`mini mini-${size} ${hidden ? 'cachee' : ''}`} data-hud>
-      {exit && <p class={`mini-sortie ${kind}`} aria-live="polite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 22V10M7 14c0-4 3-6 8-6h2M13 3l5 5-5 5" /></svg><span>Sortie <b>{exit}</b></span><b class="chiffre">{ahead}</b></p>}
+      {exit && <p class={`mini-sortie ${kind}`} aria-live="polite"><svg viewBox="0 0 24 24" aria-hidden="true"><path d={what === 'Ascenseur' ? 'M7 10l5-5 5 5M7 14l5 5 5-5' : 'M7 22V10M7 14c0-4 3-6 8-6h2M13 3l5 5-5 5'} /></svg><span>{what} <b>{exit}</b></span><b class="chiffre">{ahead}</b></p>}
       {!hidden && <MiniCanvas />}
       <p class="mini-pied" title={`${weather}. ${keyLabel('carte')} : grande carte. ${keyLabel('mini_carte')} : ${hidden ? 'montrer' : 'cacher'} la mini-carte`}>
         <span><b>{title}</b>{detail !== title && <small>{detail}</small>}</span>

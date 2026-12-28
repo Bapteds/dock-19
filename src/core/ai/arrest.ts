@@ -16,10 +16,12 @@
  */
 import { AI, COMBAT, NPC, PLAYER, TRAFFIC, WEAPONS } from '../../data';
 import { clockOf } from '../city';
-import { distance, isActive, toCell, cellCenter, vehicleById } from '../query';
+import { distance, isActive, isUpstairs, toCell, cellCenter, vehicleById } from '../query';
 import { reachGap } from '../traffic';
 import { PLAYER_ID, type GameState, type MissionState, type Unit, type Vec2 } from '../types';
 import { isWalkable } from '../world';
+import { apart } from '../world/deck';
+import { freeSpot } from '../world/geometry';
 import {
   type AiUnit, type Brain, act, attacked, bark, clearSighting, find, goTo, hold, knownThreats, num, reaction, remember, sees, setPoint, setTask,
 } from './common';
@@ -31,8 +33,8 @@ const PEACE = 1.5;
 const HANDS = 2, STAND_OFF = 5;
 /** Un compagnon armé aussi près de lui est une menace. */
 const ESCORT = 12;
-/** Pas reconnu, il est quand même dévisagé : part minimale de l'attention d'un policier. */
-const STRANGER = 0.25;
+/** Pas reconnu, il est quand même dévisagé : part minimale de l'attention d'un policier. Plus forte dans un immeuble où l'on vient le chercher. */
+const STRANGER = 0.25, SEARCHED = 0.7;
 /** Ils le tiennent en joue d'aussi près, et le suivent s'il recule de plus que ce jeu. */
 const GUNPOINT = 6, GUNPOINT_SLACK = 2;
 /** Secondes pour se rendre ou ranger son arme. Repli tant que `police.mandateDelay` manque dans `ai.json`. */
@@ -76,7 +78,7 @@ export function wantedMult(b: Brain, u: AiUnit): number {
   if (isArresting(u) || u.ai.mode === 'combat' || attacked(b, u)) return 1;
   if ([b.boss, ...b.friends].some((o) => !WEAPONS[o.weapon.id].melee && b.now - shotAt(o) < AI.police.loseTrackAfter)) return 1;
   if (b.ctx.state.police.level === 0) return 0;
-  return Math.min(1, Math.max(STRANGER, b.known / NPC.witness.recognizeAt));
+  return Math.min(1, Math.max(isUpstairs(u.pos) && u.ai.memo.imm !== undefined ? SEARCHED : STRANGER, b.known / NPC.witness.recognizeAt));
 }
 
 export const isArresting = (u: AiUnit): boolean => u.ai.memo.arrete === true;
@@ -144,8 +146,9 @@ export function betrayed(b: Brain, u: AiUnit, by: Unit): void {
   if (by.faction === 'equipe') remember(b, u, by);
 }
 
-/** Écart avec lui, ou avec sa voiture. */
+/** Écart avec lui, ou avec sa voiture. Sans fin d'un étage à l'autre, ou de la rue à un étage. */
 function gapTo(b: Brain, p: Vec2): number {
+  if (apart(p, b.boss!.pos)) return Infinity;
   const car = vehicleById(b.ctx.state, b.boss!.vehicleId);
   return car ? reachGap(car, p) : distance(p, b.boss!.pos);
 }
@@ -250,7 +253,7 @@ export function stepArrest(b: Brain, alert: (u: AiUnit, delay: number) => void):
     if (u.ai.mode !== 'combat' && typeof u.ai.memo.alerteA !== 'number') continue;
     // Il lève les mains : tous ceux qui se battaient contre l'équipe le voient.
     const team = gaveUp && find(b, u.ai.lastSeen?.unitId)?.faction === 'equipe';
-    if (team && distance(u.pos, boss.pos) <= COMBAT.vision.range) remember(b, u, boss);
+    if (team && distance(u.pos, boss.pos) <= COMBAT.vision.range && !apart(u.pos, boss.pos)) remember(b, u, boss);
     if (trackOf(b, u)) arrest(b, u);
   }
   if (b.ctx.state.player.status.kind !== 'libre') return;
@@ -274,14 +277,17 @@ export function stepArrest(b: Brain, alert: (u: AiUnit, delay: number) => void):
 
 /** Case libre d'où on le touche, la plus proche de l'agent. */
 function contactSpot(b: Brain, u: AiUnit, at: Vec2): Vec2 {
+  const near = (p: Vec2, gap: number) => gap <= PLAYER.arrest.reach * 0.9 && gap >= COMBAT.move.separation / 2
+    && !b.active.some((o) => o !== u && o !== b.boss && o.vehicleId === null && !apart(o.pos, p) && distance(o.pos, p) < COMBAT.move.separation);
+  // À l'étage, la grille est celle de l'immeuble, de biais : pas les cases de la rue.
+  if (isUpstairs(at)) return freeSpot(b.ctx.state, b.ctx.map, at, u.pos, (p) => near(p, distance(p, at)));
   const { state, map } = b.ctx, c = toCell(at), r = b.boss!.vehicleId === null ? 1 : 4;
   let best = at, score = Infinity;
   for (let dz = -r; dz <= r; dz++) {
     for (let dx = -r; dx <= r; dx++) {
-      const cell = { cx: c.cx + dx, cz: c.cz + dz }, p = cellCenter(cell);
+      const cell = { ...c, cx: c.cx + dx, cz: c.cz + dz }, p = cellCenter(cell);
       const gap = r > 1 ? gapTo(b, p) : distance(p, at);
-      if (gap > PLAYER.arrest.reach * 0.9 || gap < COMBAT.move.separation / 2 || !isWalkable(state, map, cell)) continue;
-      if (b.active.some((o) => o !== u && o !== b.boss && o.vehicleId === null && distance(o.pos, p) < COMBAT.move.separation)) continue;
+      if (!isWalkable(state, map, cell) || !near(p, gap)) continue;
       const s = distance(p, u.pos) + gap;
       if (s < score) { best = p; score = s; }
     }

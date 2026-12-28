@@ -45,7 +45,7 @@
     {"id": "terrasses_croix_3", "center": [216.56, -182.59], "control": "priorite", "arms": [{"street": "terrasses_boucle_6", "end": "fin"}, {"street": "terrasses_boucle_7", "end": "debut"}, {"street": "terrasses_cytises", "end": "debut", "yields": true}]}
   ],
   "buildings": [
-    {"id": "terrasses_bloc_maison_3", "asset": "terrasses_barre_a", "at": [86, -234], "angle": 8, "street": "terrasses_boucle_4"},
+    {"id": "terrasses_bloc_maison_3", "asset": "terrasses_barre_a", "at": [86, -234], "angle": 8, "street": "terrasses_boucle_4", "tower": {"floors": 7, "flats": 4, "level": "modeste", "ladder": true, "doors": ["1/b", "2/d", "3/d", "4/b", "6/b"]}},
     {"id": "terrasses_bloc_maison_4", "asset": "terrasses_barre_b", "at": [154.5, -236], "angle": 356, "street": "terrasses_boucle_5"},
     {"id": "terrasses_bloc_maison_5", "asset": "terrasses_tour_a", "at": [206, -226], "angle": 340, "street": "terrasses_boucle_6"},
     {"id": "terrasses_bloc_maison_11", "asset": "terrasses_barre_c", "at": [266, -238], "angle": 12, "street": "terrasses_cytises"},
@@ -55,10 +55,10 @@
     {"id": "terrasses_bloc_maison_14", "asset": "terrasses_immeuble_a", "at": [248, -181], "angle": 205, "street": "terrasses_cytises"},
     {"id": "terrasses_bloc_maison_13", "asset": "maison_b", "at": [331, -181], "angle": 168, "street": "terrasses_cytises"},
     {"id": "terrasses_bloc_barre_2", "asset": "terrasses_barre_b", "at": [246, -143], "angle": 264, "street": "terrasses_boucle_7"},
-    {"id": "terrasses_bloc_immeuble_2", "asset": "terrasses_immeuble_a", "at": [263, -115], "angle": 16, "street": "terrasses_genets"},
+    {"id": "terrasses_bloc_immeuble_2", "asset": "terrasses_immeuble_a", "at": [263, -115], "angle": 16, "street": "terrasses_genets", "tower": {"floors": 4, "flats": 2, "level": "modeste", "ladder": true, "doors": ["1/b", "2/a", "2/b", "3/b", "4/b"]}},
     {"id": "terrasses_bloc_barre_3", "asset": "terrasses_barre_c", "at": [305, -121], "angle": 355, "street": "terrasses_genets"},
-    {"id": "terrasses_bloc_immeuble_3", "asset": "terrasses_barre_a", "at": [157, -129], "angle": 222, "street": "terrasses_stade"},
-    {"id": "terrasses_bloc_immeuble_4", "asset": "terrasses_tour_a", "at": [198, -167], "angle": 238, "street": "terrasses_stade"},
+    {"id": "terrasses_bloc_immeuble_3", "asset": "terrasses_barre_a", "at": [157, -129], "angle": 222, "street": "terrasses_stade", "tower": {"floors": 7, "flats": 4, "level": "modeste", "ladder": true, "doors": ["1/c", "2/c", "4/a", "4/c", "7/c"]}},
+    {"id": "terrasses_bloc_immeuble_4", "asset": "terrasses_tour_a", "at": [198, -167], "angle": 238, "street": "terrasses_stade", "tower": {"floors": 11, "flats": 4, "level": "modeste", "ladder": true, "doors": ["1/c", "4/c", "5/b", "7/a", "10/c"]}},
     {"id": "terrasses_bloc_barre_1", "asset": "terrasses_barre_b", "at": [121.5, -159], "angle": 15, "street": "terrasses_stade"},
     {"id": "terrasses_bloc_maison_9", "asset": "terrasses_immeuble_a", "at": [153, -186], "angle": 62, "street": "terrasses_stade"},
     {"id": "terrasses_bloc_maison_7", "asset": "terrasses_snack", "at": [60, -164], "angle": 6, "street": "terrasses_stade"},
@@ -69,7 +69,7 @@
     {"id": "terrasses_bloc_maison_2", "asset": "immeuble_a", "at": [97, -64], "angle": 170, "street": "terrasses_boucle_2"},
     {"id": "terrasses_bloc_immeuble_1", "asset": "terrasses_barre_c", "at": [22, -206], "angle": 57, "street": "terrasses_boucle_4"},
     {"id": "terrasses_bloc_commerce_1", "asset": "terrasses_galerie", "at": [18, -95], "angle": 105, "street": "terrasses_boucle_3"},
-    {"id": "terrasses_tour_place", "asset": "terrasses_tour_a", "at": [142, -59], "angle": 80, "street": "terrasses_boucle_1"},
+    {"id": "terrasses_tour_place", "asset": "terrasses_tour_a", "at": [142, -59], "angle": 80, "street": "terrasses_boucle_1", "tower": {"floors": 11, "flats": 4, "level": "modeste", "ladder": true, "doors": ["2/b", "3/a", "5/d", "8/b", "11/d"]}},
     {"id": "terrasses_chateau_eau", "asset": "terrasses_chateau_eau", "at": [109, -110], "angle": 20, "street": "terrasses_boucle_2", "blind": true}
   ],
   "objects": [

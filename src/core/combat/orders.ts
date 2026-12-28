@@ -1,15 +1,16 @@
 /** Réception des ordres : contrôle, répartition de l'équipe, chemin. Accepté aussi en pause (dt = 0). */
 import { COMBAT, TRAFFIC, WEAPONS } from '../../data';
-import { cellCenter, distance } from '../query';
+import { cellCenter, distance, isUpstairs } from '../query';
 import { byWheel, checkVehicleOrder } from '../traffic';
 import type {
   CombatCommand, EntityId, MissionState, Order, RejectReason, SimContext, Unit, Vec2,
 } from '../types';
-import { isWalkable } from '../world';
+import { gridCell, isWalkable } from '../world';
+import { apart } from '../world/deck';
 import { checkCarry, checkHeal, hasKit } from './aid';
 import { isTarget, isThrowable } from './attack';
 import { dropCarried } from './health';
-import { pathTo, pathToExit, pickCell } from './move';
+import { pathTo, pathToExit, pickCell, wayOut } from './move';
 import { findUnit, interruptAct, mem, outOfAmmo } from './state';
 
 const NOBODY: readonly EntityId[] = [];
@@ -60,23 +61,26 @@ function isSame(u: Unit, order: Order): boolean {
   }
 }
 
+/** Un clic ne dit pas l'étage : c'est celui de l'homme. */
+const onOwnFloor = (u: Unit, p: Vec2): Vec2 => (isUpstairs(u.pos) && p.level === undefined ? { x: p.x, z: p.z, level: u.pos.level } : p);
+
 /** Case libre d'où l'on atteint le conteneur, la plus proche de l'homme. */
 function searchPath(ctx: SimContext, m: MissionState, u: Unit, containerId: EntityId, ignore: readonly EntityId[]): Vec2[] | RejectReason {
   const c = m.containers.find((x) => x.id === containerId);
   if (!c) return 'introuvable';
   if (c.opened) return 'inutile';
   const at = cellCenter(c.cell);
-  if (distance(u.pos, at) <= COMBAT.interact.range) return [];
+  if (distance(u.pos, at) <= COMBAT.interact.range && !apart(u.pos, at)) return [];
   const spots: Vec2[] = [];
   for (let dz = -1; dz <= 1; dz++) {
     for (let dx = -1; dx <= 1; dx++) {
-      const cell = { cx: c.cell.cx + dx, cz: c.cell.cz + dz };
+      const cell = gridCell(ctx.state, ctx.map, { ...c.cell, cx: c.cell.cx + dx, cz: c.cell.cz + dz });
       if (isWalkable(ctx.state, ctx.map, cell)) spots.push(cellCenter(cell));
     }
   }
   spots.sort((a, b) => distance(a, u.pos) - distance(b, u.pos));
   const taken = (p: Vec2) => m.units.some((o) => {
-    if (o === u || o.life !== 'actif' || ignore.includes(o.id)) return false;
+    if (o === u || o.life !== 'actif' || ignore.includes(o.id) || apart(o.pos, p)) return false;
     return distance(o.path.length ? o.path[o.path.length - 1] : o.pos, p) < COMBAT.move.separation;
   });
   for (const p of spots) {
@@ -128,7 +132,7 @@ export function assign(
     case 'fuir':
       if (u.faction === 'equipe') path = pathToExit(ctx, m, u, ignore);
       else {
-        next.to ??= nearestEdge(ctx, m, u);
+        next.to ??= wayOut(ctx, u) ?? nearestEdge(ctx, m, u);
         request = next.to;
         path = pathTo(ctx, u.pos, next.to);
       }
@@ -147,12 +151,14 @@ export function assign(
       if (WEAPONS[u.weapon.id].melee) return 'objet_incompatible';
       if (outOfAmmo(u)) return 'plus_de_munitions';
       if (atWheel(ctx, u)) return 'inutile';
+      next.at = onOwnFloor(u, next.at);
       request = next.at;
       drops = true;
       break;
     case 'lancer':
       if (!isThrowable(u.accessory)) return 'objet_incompatible';
       if (u.accessoryUses <= 0) return 'plus_de_munitions';
+      next.at = onOwnFloor(u, next.at);
       request = next.at;
       drops = true;
       break;
@@ -287,7 +293,11 @@ export function applyCombatCommand(ctx: SimContext, command: CombatCommand): Rej
   const { unitIds } = command;
   // Les hommes d'une mission à distance (`manId` null) ont leur propre conduite : `remote/live.ts`.
   const units = m.units.filter((u) => u.faction === 'equipe' && u.manId !== null && (unitIds === 'equipe' || unitIds.includes(u.id)));
-  if (!units.length) return 'introuvable';
+  if (!units.length) {
+    // Dans l'escalier ou l'ascenseur : il répondra en arrivant.
+    const away = ctx.state.homes.trips?.some((t) => t.unit.faction === 'equipe' && (unitIds === 'equipe' || unitIds.includes(t.unit.id)));
+    return away ? 'homme_indisponible' : 'introuvable';
+  }
   if (command.type === 'set_fire_mode') {
     for (const u of units) u.fireMode = command.mode;
     return null;

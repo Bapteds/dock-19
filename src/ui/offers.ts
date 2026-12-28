@@ -18,6 +18,7 @@ import { openPrison } from './prison';
 import { openRacket, openService } from './services';
 import { store } from './store';
 import { SERVICE_NAMES, itemData, money } from './text';
+import { openLift } from './tower';
 import { closedNote, serviceNote } from './text-v4';
 
 export interface Offer extends Omit<Interaction, 'command'> {
@@ -100,6 +101,12 @@ function watcher(state: GameState, me: Unit): string {
   return near ? `Viens seul : ${keyLabel('tenir')} laisse tes hommes sur place` : 'Quelqu\'un te regarde';
 }
 
+/** Dans un immeuble, le refus a sa raison à lui : rien n'est « à débloquer ». */
+function doorNote({ command: c, reason }: Interaction): string | null {
+  if (c.type === 'take_floor') return reason === 'verrouille' ? 'Fermé la nuit' : reason === 'en_vue' ? 'Le gardien te barre le passage' : null;
+  return null;
+}
+
 /** Classées, la meilleure d'abord : l'ordre et ce qu'on retire viennent de `player/rank.ts`, le seul classement du jeu. */
 export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
   if (!isActive(me) || me.vehicleId !== null) return [];
@@ -121,6 +128,16 @@ export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
     if (i.command.type === 'take_good' || i.id.startsWith('service:')) continue;
     // Rideau baissé : une seule ligne le dit, plus bas.
     if (i.command.type === 'racket' && i.reason === 'pas_encore_disponible') continue;
+    // Un seul choix pour tous les étages : le tableau s'ouvre à côté de lui.
+    if (i.command.type === 'take_floor' && i.command.by === 'ascenseur') {
+      const id = `ascenseur:${i.command.towerId}`;
+      if (!out.some((o) => o.id === id)) out.push({ ...i, id, label: 'Prendre l\'ascenseur', command: null, like: i.command, open: openLift, ...(i.reason && doorNote(i) ? { note: doorNote(i)! } : {}) });
+      continue;
+    }
+    // Logement fermé : E frappe, et rien de plus.
+    if (i.command.type === 'enter_home' && i.reason === 'verrouille' && i.id.startsWith('immeuble:')) { out.push({ ...i, label: 'Porte fermée', note: i.label }); continue; }
+    const why = i.reason && doorNote(i);
+    if (why) { out.push({ ...i, note: why }); continue; }
     const screen = screenOf(i.command);
     if (screen) { if (!out.some((o) => o.id === i.id)) out.push({ ...i, command: null, like: i.command, open: screen }); continue; }
     if (i.command.type === 'close_contract' && i.reason === 'en_vue') { out.push({ ...i, note: watcher(state, me) }); continue; }

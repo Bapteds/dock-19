@@ -14,7 +14,7 @@ import { clearFugitive, facesTrial, owedTime } from '../justice';
 import { losePhone } from '../phone/device';
 import { PHONE_OPEN, distance, isActive, noCost, unitById, vehicleById } from '../query';
 import type { Cost, GameState, PlayerCommand, PlayerState, RejectReason, SimContext, Unit } from '../types';
-import { addHeat, endOuting } from '../world';
+import { addHeat, apart, endOuting } from '../world';
 import { takeGoods } from './bag';
 import { dropBody } from './body';
 import { hasSurrendered, playerUnit } from './move';
@@ -33,9 +33,9 @@ export function sentenceOf(state: GameState): { lawyer: number; duration: number
 }
 const lawyerCost = (state: GameState): Cost => ({ ...noCost(), money: sentenceOf(state).lawyer });
 
-/** Un policier debout à portée de vue. Sinon, personne à qui se rendre. */
+/** Un policier debout à portée de vue, au même étage. Sinon, personne à qui se rendre. */
 function policeNear(state: GameState, unit: Unit): boolean {
-  return !!state.mission?.units.some((u) => u.faction === 'police' && isActive(u) && distance(u.pos, unit.pos) <= COMBAT.vision.range);
+  return !!state.mission?.units.some((u) => u.faction === 'police' && isActive(u) && !apart(u.pos, unit.pos) && distance(u.pos, unit.pos) <= COMBAT.vision.range);
 }
 
 export function checkArrest(state: GameState, command: ArrestCommand): RejectReason | null {
@@ -88,10 +88,11 @@ export function breakFree(state: GameState): void {
   state.player.memo.annonce = true;
 }
 
-/** `ai` a vu un policier le tenir, au pas précédent. */
+/** `ai` a vu un policier le tenir, au pas précédent. S'il vient de changer d'étage, il lui a échappé. */
 export function readCaught(ctx: SimContext, unit: Unit): void {
   const { state } = ctx, { player } = state;
-  if (player.status.kind !== 'libre' || !ctx.lastEvents.some((e) => e.type === 'player_caught' && unitById(state, e.byId) !== null)) return;
+  const holds = (byId: number) => { const cop = unitById(state, byId); return cop !== null && !apart(cop.pos, unit.pos); };
+  if (player.status.kind !== 'libre' || !ctx.lastEvents.some((e) => e.type === 'player_caught' && holds(e.byId))) return;
   freeHands(ctx, unit);
   delete player.memo.rendu;
   player.memo.prise = state.police.heat;

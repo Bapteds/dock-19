@@ -315,6 +315,10 @@ export class Aftermath {
     const nx = door ? Math.sin(door.turn) : 0, nz = door ? Math.cos(door.turn) : 0;
     if (door && sealed) for (const tilt of [0.5, -0.5]) {
       this.put('scelle_porte', place(door.x + nx * (tilt > 0 ? 0.05 : 0.08), 1.1, door.z + nz * (tilt > 0 ? 0.05 : 0.08), door.turn, 1.25).multiply(new Matrix4().makeRotationAxis(Z, tilt)));
+      // Un palier se regarde du sud : la porte d'en bas montre son dos, le scellé s'y voit aussi.
+      if (homeById(this.map, buildingId!)?.floor === undefined) continue;
+      const back = tilt > 0 ? 0.61 : 0.64;
+      this.put('scelle_porte', place(door.x - nx * back, 1.1, door.z - nz * back, door.turn + Math.PI, 1.25).multiply(new Matrix4().makeRotationAxis(Z, tilt)));
     }
     if (flowers) {
       // Au pied du mur, à côté du passage ; dehors, là où il est tombé.

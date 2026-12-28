@@ -164,7 +164,7 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   ground(g, s, view, level);
   if (level) drawHouses(g, s, view, level);
   const inside = me.there ? insideOf(s, me.pos) : null;
-  if (inside) outline(g, view, inside.rect, C.toi, 2);
+  if (inside) outline(g, view, inside.buildingId ?? inside.rect, C.toi, 2);
   if (hovered?.kind === 'batiment') outline(g, view, hovered.id, C.contour, 2);
   if (card?.subject.kind === 'batiment') outline(g, view, card.subject.id, C.contour, 2.5);
   searchZone(g, s, view, u);
@@ -172,7 +172,7 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   if (level < 2) crests(g, s, view, far ? 13 : 20, field);
   const at = toMap(view, me.pos);
   if (me.there) field.take(at.x, at.y, 25);
-  const floor = inside && `${inside.name}, rez-de-chaussée`;
+  const floor = inside && (inside.venueId ? inside.name : inside.floor === undefined ? `${inside.name}, rez-de-chaussée` : `Immeuble, ${inside.floor ? inside.name : 'hall'}`);
   if (floor && !field.text(at.x, at.y + 28, widthOf(g, floor, 14), 14)) field.take(at.x, at.y + 28, 14);
 
   // D'abord les places des repères, puis les noms autour.

@@ -213,7 +213,7 @@ export function act(s: Scene, mind: Mind, u: Unit): void {
     if (threat.level === 2 || (mind.reaction !== 'fuir' && memo.averti !== true)) react(s, mind, u, decide(s, mind, u, threat.level), threat.level === 2 ? 'arme' : null);
   }
   // Dans un lieu ouvert au public, des mains vides ne retiennent personne : l'arme rangée, chacun file.
-  const armed = folkOfVenue(mind) === null || threat.level === 2 || s.team.some((o) => o.weapon.id !== 'poings');
+  const armed = (folkOfVenue(mind) === null && memo.victime !== true) || threat.level === 2 || s.team.some((o) => o.weapon.id !== 'poings');
   if (threat.level === 0 && memo.niveau !== 0 && s.now > num(memo, 'reflexion')) memo.niveau = 0;
   switch (mind.reaction) {
     case 'obeir':

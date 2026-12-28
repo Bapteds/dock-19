@@ -147,9 +147,11 @@ function gridOf(state: GameState, map: MapDef): Grid {
   const removals = mission ? Number(mission.memo.grille ?? 0) : 0;
   const vehicles = traffic.gridVersion, taken = traffic.takenObjects.length, parked = parkedCars(state, map), shown = shownCars(state, map);
   const home = state.homes.active, homeRevision = home ? home.revision : 0;
-  const g = cached;
-  if (g && g.map === map && g.mission === mission && (!mission || sameRect(g.wanted, mission.area))) {
-    if (g.props === props && g.removals === removals && g.vehicles === vehicles && g.taken === taken && g.parked === parked && g.shown === shown
+  const g = cached, known = g !== null && g.map === map && g.mission === mission && (!mission || sameRect(g.wanted, mission.area));
+  const wanted: CellRect = known ? g.wanted : mission ? { ...mission.area } : homeWindow(map);
+  // Une sortie qui commence, une partie rechargée : même fenêtre, seules les cases qui diffèrent changent.
+  if (g && (known || (g.map === map && sameRect(g.wanted, wanted)))) {
+    if (known && g.props === props && g.removals === removals && g.vehicles === vehicles && g.taken === taken && g.parked === parked && g.shown === shown
       && g.home === home && g.homeRevision === homeRevision) {
       if (g.containers === containers) return g;
       // Un corps se traverse : la plupart des ajouts ne changent rien.
@@ -160,6 +162,7 @@ function gridOf(state: GameState, map: MapDef): Grid {
         return g;
       }
     }
+    g.mission = mission;
     g.props = props;
     g.containers = containers;
     g.removals = removals;
@@ -172,7 +175,16 @@ function gridOf(state: GameState, map: MapDef): Grid {
     updateGrid(g, overrides(state, g));
     return g;
   }
-  const wanted: CellRect = mission ? { ...mission.area } : homeWindow(map);
+  const grid = bareGrid(map, wanted);
+  Object.assign(grid, { mission, props, containers, removals, vehicles, taken, parked, shown, home, homeRevision });
+  grid.over = overrides(state, grid);
+  for (const [i, code] of grid.over) grid.cells[i] = code;
+  labelZones(grid);
+  cached = grid;
+  return grid;
+}
+/** Une fenêtre de la carte nue. Zones à faire. */
+function bareGrid(map: MapDef, wanted: CellRect): Grid {
   const x0 = Math.max(map.x0, wanted.cx), z0 = Math.max(map.z0, wanted.cz);
   const w = Math.max(1, Math.min(map.x0 + map.width, wanted.cx + wanted.w) - x0), d = Math.max(1, Math.min(map.z0 + map.depth, wanted.cz + wanted.d) - z0);
   const size = w * d;
@@ -191,15 +203,17 @@ function gridOf(state: GameState, map: MapDef): Grid {
     const row = cellIndex(map, x0, z0 + z);
     base.set(map.cells.subarray(row, row + w), z * w);
   }
-  const grid: Grid = {
-    map, mission, wanted, props, containers, removals, vehicles, taken, parked, shown, home, homeRevision, x0, z0, w, d,
+  return {
+    map, mission: null, wanted, props: -1, containers: 0, removals: 0, vehicles: 0, taken: 0, parked: NOTHING, shown: NOTHING, home: null, homeRevision: 0, x0, z0, w, d,
     base, cells: base.slice(), over: new Map(), zone: new Int32Array(size), labels: 0,
   };
-  grid.over = overrides(state, grid);
-  for (const [i, code] of grid.over) grid.cells[i] = code;
+}
+const NOTHING: never[] = [];
+/** Au chargement : la fenêtre de la vieille ville, carte nue. La première sortie n'a plus qu'à y poser ce qui a changé. */
+export function warmGrid(map: MapDef): void {
+  const grid = bareGrid(map, homeWindow(map));
   labelZones(grid);
   cached = grid;
-  return grid;
 }
 
 /** Tout ce que l'état ajoute à la carte ou lui retire. */
@@ -331,24 +345,37 @@ function splits(g: Grid, x: number, z: number): boolean {
   return groups > 1;
 }
 
+/** Par bandes : chaque suite de cases libres d'une ligne rejoint celles qu'elle touche au-dessus, puis tout le monde prend le numéro de son groupe. */
+let roots = new Int32Array(1024);
+function rootOf(label: number): number {
+  while (roots[label] !== label) label = roots[label] = roots[roots[label]];
+  return label;
+}
 function labelZones(g: Grid): void {
   const { cells, zone, w, d } = g, size = w * d;
-  zone.fill(0);
   let label = 0;
-  for (let start = 0; start < size; start++) {
-    if (cells[start] || zone[start]) continue;
-    label++;
-    let head = 0, tail = 0;
-    queue[tail++] = start;
-    zone[start] = label;
-    while (head < tail) {
-      const i = queue[head++], x = i % w;
-      if (x + 1 < w && !cells[i + 1] && !zone[i + 1]) { zone[i + 1] = label; queue[tail++] = i + 1; }
-      if (x > 0 && !cells[i - 1] && !zone[i - 1]) { zone[i - 1] = label; queue[tail++] = i - 1; }
-      if (i + w < size && !cells[i + w] && !zone[i + w]) { zone[i + w] = label; queue[tail++] = i + w; }
-      if (i >= w && !cells[i - w] && !zone[i - w]) { zone[i - w] = label; queue[tail++] = i - w; }
+  for (let row = 0; row < size; row += w) {
+    for (let i = row, end = row + w; i < end; i++) {
+      if (cells[i]) { zone[i] = 0; continue; }
+      let own = 0, before = 0;
+      for (; i < end && !cells[i]; i++) {
+        const above = row ? zone[i - w] : 0;
+        if (above && above !== before) {
+          const root = rootOf(above);
+          if (!own) own = root; else if (root !== own) { if (root < own) { roots[own] = root; own = root; } else roots[root] = own; }
+        }
+        before = above;
+        if (!own) {
+          own = ++label;
+          if (label >= roots.length) { const more = new Int32Array(roots.length * 2); more.set(roots); roots = more; }
+          roots[own] = own;
+        }
+        zone[i] = own;
+      }
+      if (i < end) zone[i] = 0;
     }
   }
+  for (let i = 0; i < size; i++) if (zone[i]) zone[i] = rootOf(zone[i]);
   g.labels = label;
 }
 

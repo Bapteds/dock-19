@@ -50,7 +50,8 @@ export function still(v: Vehicle): void {
 function heldBy(m: MissionState, v: Vehicle, u: Unit): boolean {
   return v.seats.some((id) => {
     const o = unitIn(m, id);
-    return o !== null && isActive(o) && o.faction !== u.faction;
+    // Le vendeur assis à côté pendant un essai ne tient pas la voiture : on descend et on remonte.
+    return o !== null && isActive(o) && o.faction !== u.faction && o.memo.essai !== 'assis';
   });
 }
 /** Place réservée par ceux qui ont l'ordre de monter. */

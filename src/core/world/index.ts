@@ -8,6 +8,7 @@ import { checkExtract, checkStart, extract, startMission, stepMission, stepStree
 import { DISTRICT_PLAN } from './plan';
 import { addHeat, stepHeat } from './police';
 import { stepShops } from './shops';
+import { warmGrid } from './geometry';
 import { stepHomes } from './home';
 import { stepRacketeering } from './racket';
 import { stepRemoteResults } from './remote';
@@ -179,3 +180,6 @@ export { floorName, floorOf, ontoMap, ontoPlan, sheetLayout, sheetOf, towerById 
 /** Mer, rivière, terrains nommés et bouts de route fermés, en polygones : pour le rendu et les cartes. */
 export { inTerrain, ROAD_ENDS, SHORES, TERRAINS, type RoadEnd, type Shore, type Terrain, type TerrainKind } from './shores';
 export { RESERVES } from './quarters';
+
+// Faite une fois, au chargement : la première sortie n'a pas à l'attendre.
+warmGrid(CITY);

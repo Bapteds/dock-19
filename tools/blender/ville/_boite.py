@@ -1232,13 +1232,15 @@ class Boite(_kit2.B):
         o = Vector(origine)
         me.from_pydata([tuple(Vector(p) - o) for p in self.v], [], self.f)
         me.update()
-        mats = sorted({c[1] for c in self.c})
+        mats = sorted({bool(c[1]) for c in self.c})
         for ne in mats:
             me.materials.append(clan.material(ne))
         uv = me.uv_layers.new(name='UVMap')
         for poly, (color, ne) in zip(me.polygons, self.c):
-            poly.material_index = mats.index(ne)
+            poly.material_index = mats.index(bool(ne))
             u = uv_de((echange or {}).get(color, color))
+            if ne == 'veille':   # veilleuse : allumée toute la nuit, quels que soient les horaires (bord droit de la case, comme `findBulbs` du rendu)
+                u = (u[0] + .35 / clan.GRID, u[1])
             for li in poly.loop_indices:
                 uv.data[li].uv = u
         ob = bpy.data.objects.new(nom, me)

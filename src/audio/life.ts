@@ -51,6 +51,8 @@ export class LifeSounds {
 
     // Il crie déjà : `noise_made` s'en charge.
     if (batch.some((o) => o.type === 'noise_made' && o.cause === 'cri' && o.unitId === e.unitId)) return;
+    // Le gardien a sa propre réplique (`tower.ts`).
+    if (batch.some((o) => o.type === 'guard_reacted' && o.unitId === e.unitId)) return;
     const now = this.engine.ctx.currentTime;
     if (now - (this.spoke.get(e.unitId) ?? -9) < SAME_VOICE_GAP || !this.voices.take(now)) return;
     this.spoke.set(e.unitId, now);

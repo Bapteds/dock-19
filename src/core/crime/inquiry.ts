@@ -8,19 +8,20 @@ import { removeBody, whereIs } from '../npc';
 import { takeGoods } from '../player/bag';
 import { playerUnit } from '../player/move';
 import { tenantAllies } from '../property';
-import { distance, inRect, isActive, isAway, itemById, newId, noCost, ownerOf, plateOf, rectCenter, unitById, vehicleById } from '../query';
+import { distance, inRect, isActive, isAway, isUpstairs, itemById, newId, noCost, ownerOf, plateOf, rectCenter, unitById, vehicleById } from '../query';
 import {
   GANG_IDS, INSPECTOR_TEMPERS, PLAYER_ID,
   type Body, type CaseActionId, type CaseFile, type Clue, type ClueKind, type Cost, type CrimeCommand, type EntityId, type GameState, type Inspector, type MapDef, type PropertyDef, type RejectReason,
   type SimContext, type Vec2,
 } from '../types';
-import { roomFor, spawnEnemy } from '../world';
+import { homeById, inHome, roomFor, spawnEnemy } from '../world';
 import { hiddenSpot, rankEntries } from '../world/spawn';
 import { sendAway } from './actors';
 import {
   SEARCH, SMALL, addStep, isMinor, isNamed, isOpen, linkClue, linkOf, linkedCases, makeKnown, nameHim, num, outing, putClue, range, realEffect, refresh, sceneOf, shareOf, spareEffect, streetName,
 } from './common';
 import { callEmergency, carsBusy, travelTime } from './emergency';
+import { gap, lodgingOf, towerAt } from './place';
 import { isStained } from './traces';
 
 const Q = CRIME.inquiry;
@@ -174,6 +175,11 @@ export function take(ctx: SimContext, file: CaseFile, clue: Clue): void {
   file.memo.indiceA = ctx.state.time.now;
   refresh(ctx, file, clue.id);
 }
+/** Encore sur les lieux. Dans un immeuble, les étages comptent tous : la police l'attend en bas. Une fois dans la rue, plus rien ne le relie à un étage. */
+function onScene(map: MapDef, file: CaseFile, at: Vec2): boolean {
+  const scene = sceneOf(map, file), tower = towerAt(map, scene);
+  return tower ? towerAt(map, at) === tower : gap(scene, at) <= Q.caughtRange;
+}
 /** Arrêté sur le lieu de son crime : l'inspecteur n'a plus à chercher, tout ce qui traîne là est relevé aussitôt et l'affaire est jugée. */
 export function redHanded(ctx: SimContext): void {
   const caught = ctx.events.find((e) => e.type === 'player_caught');
@@ -181,7 +187,7 @@ export function redHanded(ctx: SimContext): void {
   const { state } = ctx;
   searchHim(ctx);
   for (const file of state.crime.cases) {
-    if (!file.byPlayer || (file.status !== 'signale' && file.status !== 'enquete') || distance(sceneOf(ctx.map, file), caught.pos) > Q.caughtRange) continue;
+    if (!file.byPlayer || (file.status !== 'signale' && file.status !== 'enquete') || !onScene(ctx.map, file, caught.pos)) continue;
     startInquiry(ctx, file);
     putClue(ctx, file, { kind: 'temoin', ref: 'police', label: "Des agents t'ont pris sur place.", known: true, link: 'la police t\'a pris sur place' });
     nameHim(ctx, file, 'la police t\'a pris sur place');
@@ -246,7 +252,7 @@ export function close(ctx: SimContext, file: CaseFile, outcome: 'classe' | 'autr
 /** Le lieu au plus fort lien : celui du crime, puis le plus proche, planque de départ comprise. null : cette planque. */
 function targetOf({ state, map }: SimContext, file: CaseFile): string | null {
   const own = map.properties.filter((p) => (state.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune')
-    .map((p) => ({ id: p.id, gap: p.buildingId === file.buildingId ? -1 : distance(p.door, file.pos) })).sort((a, b) => a.gap - b.gap)[0];
+    .map((p) => ({ id: p.id, gap: (p.homeId ?? p.buildingId) === lodgingOf(file) ? -1 : distance(p.door, file.pos) })).sort((a, b) => a.gap - b.gap)[0];
   return own && own.gap < distance(rectCenter(map.hideout.entrance), file.pos) ? own.id : null;
 }
 /** Où ils vont fouiller, pour les phrases du téléphone. */
@@ -327,10 +333,13 @@ function stepWarrant(ctx: SimContext, file: CaseFile): void {
 function isAt(state: GameState, map: MapDef, def: PropertyDef | null): boolean {
   const u = playerUnit(state);
   if (!state.mission || !u) return def === null && state.player.status.kind === 'libre';
-  return def ? isWithin(map, def, u.pos) : inRect(u.pos, map.hideout.interior);
+  return def ? isWithin(map, def, u.pos) : !isUpstairs(u.pos) && inRect(u.pos, map.hideout.interior);
 }
 /** Entre les murs de ce bien. La rue devant la porte n'en fait pas partie. */
-const isWithin = (map: MapDef, def: PropertyDef, pos: Vec2): boolean => map.buildings.some((b) => b.id === def.buildingId && inRect(pos, b.rect));
+const isWithin = (map: MapDef, def: PropertyDef, pos: Vec2): boolean => {
+  const flat = homeById(map, def.homeId ?? null);
+  return flat ? inHome(map, flat, pos) : !isUpstairs(pos) && map.buildings.some((b) => b.id === def.buildingId && inRect(pos, b.rect));
+};
 /** Ce corps est dans le bien : entre ses murs, ou dans le coffre d'une voiture rangée à son garage. */
 const isStored = (state: GameState, map: MapDef, def: PropertyDef, b: Body): boolean => (b.vehicleId === null
   ? isWithin(map, def, b.pos) : state.garage.some((v) => v.id === b.vehicleId && v.place === def.id));

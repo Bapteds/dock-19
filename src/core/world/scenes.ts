@@ -11,14 +11,16 @@
 import { ENEMIES, PHONE_TEXTS, POLICE, GANGS } from '../../data';
 import contracts from '../../data/contracts.json';
 import { giveOrder } from '../combat';
+import { streetSide } from '../crime/place';
 import { fight } from '../contracts/fight';
 import { linkUnit, personOf } from '../npc';
-import { cellCenter, distance, headingTo, isActive, rectCenter, streetAt, unitById } from '../query';
+import { cellCenter, distance, headingTo, isActive, isUpstairs, rectCenter, streetAt, unitById } from '../query';
 import { spawnVehicle } from '../traffic';
 import { GANG_IDS, PLAYER_ID, type CharacterModelId, type Deal, type EnemyId, type GameState, type GangId, type Incident, type IncidentId, type MissionState, type ShopId, type SimContext, type Unit, type Vec2, type VehicleId, type StreetId } from '../types';
 import { checkArrival } from './arrivals';
 import { CITY } from './city';
 import { findCover, lineOfSight } from './geometry';
+import { homeById } from './home/flats';
 import { DISTRICT_PLAN } from './plan';
 import { callPatrol } from './police';
 import { shopById } from './shops';
@@ -53,7 +55,7 @@ function someone(state: GameState, i: Incident): Someone {
   return {
     name: String(i.memo.nom ?? '') || data?.name || person?.name || null,
     model: ((i.memo.modele ?? null) as CharacterModelId | null) ?? data?.model ?? person?.model ?? null,
-    personId: person ? personId : null, door: CITY.homes.find((h) => h.id === at)?.doorOutside ?? null,
+    personId: person ? personId : null, door: homeById(CITY, at ?? null)?.doorOutside ?? null,
   };
 }
 const rivalOf = (i: Incident): GangId => GANG_IDS.find((g) => g === refOf(i, 'rival')) ?? 'frappes';
@@ -67,13 +69,21 @@ function gangAt(state: GameState, streetId: StreetId | null, other = false): Gan
   return [...local, ...(other || streetId === null ? GANG_IDS : [])].find((g) => g !== null && !isAtPeace(state, g, streetId)) ?? null;
 }
 
+/** Une place d'un étage devient la rue devant la porte de l'immeuble : là, à quelques pas, où il y a le plus de cases libres autour. */
+function inStreet(state: GameState, at: Vec2): Vec2 {
+  if (!isUpstairs(at)) return { ...at };
+  const door = streetSide(CITY, at), room = (p: Vec2) => freeRing(state, p, 16).length;
+  return freeRing(state, door, 16, 3).map((pos) => ({ pos, n: room(pos) })).sort((a, b) => b.n - a.n)[0]?.pos ?? { x: door.x, z: door.z };
+}
 /** Où elle se passe. Un lieu déjà donné par l'appelant prime. null : aucun lieu convenable. */
 function placeOf(state: GameState, i: Incident): Vec2 | null {
-  if (i.pos) return { ...i.pos };
+  if (i.pos) return inStreet(state, i.pos);
   if (i.kind === 'commercant_police') return shopById(refOf(i, 'commerce') as ShopId | null)?.door ?? null;
-  const me = townOf(state) && chiefOf(state.mission!), near = me ? me.pos : rectCenter(CITY.hideout.entrance);
+  const me = townOf(state) && chiefOf(state.mission!), near = me ? streetSide(CITY, me.pos) : rectCenter(CITY.hideout.entrance);
   const calm = (id: StreetId | null) => !isBrawl(i.kind) || gangAt(state, id) !== null;
   const { door } = i.kind === 'dette_ami' ? someone(state, i) : { door: null };
+  // Un appartement : devant la porte de l'immeuble, jamais sur le palier, même si le joueur est tout près ou dedans.
+  if (door && isUpstairs(door)) return inStreet(state, door);
   if (door && distance(door, near) >= RULES.scene[0] && calm(streetAt(CITY, door))) return { ...door };
   // Au calme : ni la zone qu'un gang garde, ni la police.
   const m = townOf(state), spots = spotsNear(state, near, RULES.scene, calm, 5);
@@ -89,7 +99,7 @@ export function openScene(ctx: SimContext, i: Incident): boolean {
   if (i.kind === 'homme_encercle' && (!m || manId === PLAYER_ID || checkArrival(state, [manId], null))) return false;
   const pos = placeOf(state, i);
   if (!pos) return false;
-  const streetId = streetAt(CITY, pos), gang = isBrawl(i.kind) ? gangAt(state, streetId) : null, before = { pos: i.pos, streetId: i.streetId };
+  const streetId = streetAt(CITY, pos), gang = isBrawl(i.kind) ? gangAt(state, streetId, i.kind === 'dette_ami') : null, before = { pos: i.pos, streetId: i.streetId };
   if (isBrawl(i.kind) && gang === null) return false;
   Object.assign(i, { pos, streetId });
   i.memo.scene = 'prevue';

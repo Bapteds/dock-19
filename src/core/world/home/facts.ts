@@ -5,16 +5,20 @@ import { emptyHours, householdOf, isOpen, presentAt } from '../../npc';
 import { V4_OPEN, clamp } from '../../query';
 import {
   HOME_FACTS, HOME_LEVELS,
-  type GameState, type GoodId, type HomeDef, type HomeState, type Resident, type SimContext, type Vec2,
+  type GameState, type GoodId, type HomeDef, type Resident, type SimContext, type Vec2,
 } from '../../types';
 import { CITY } from '../city';
 import { noteRobbery } from './doors';
+import { isOwnHome } from '../../property/keys';
+import { homeById, homeState, marksOf } from './flats';
 import { layoutOf } from './interior';
+import { isRented, isVenueOpen } from '../venue/facts';
 
 /** Marge autour de la moyenne : une estimation n'est jamais juste. */
 const DOUBT = 0.3;
 
-export const homeState = (state: GameState, homeId: string): HomeState => state.homes.list[homeId];
+/** Maison ou appartement ouvert. */
+export const homeDef = (homeId: string | null): HomeDef | null => homeById(CITY, homeId);
 
 /** 0 à 1, toujours le même pour ce bâtiment. */
 function luck(id: string): number {
@@ -37,11 +41,12 @@ export function policeDelay(home: HomeDef): number {
 }
 /** Boutique ouverte au public : porte ouverte, alarme coupée, le commerçant est là. */
 export function isOpenShop(state: GameState, home: HomeDef): boolean {
+  if (home.kind === 'commerce' && home.towerId !== undefined) return isVenueOpen(state, home.towerId);
   return home.kind === 'commerce' && (V4_OPEN ? isOpen(state, home.id) : !clockOf(state.time.now).night);
 }
 /** Achetée ou squattée par le joueur. Un logement n'est qu'une part de son immeuble : le reste se cambriole. */
 export function isOwned(state: GameState, homeId: string): boolean {
-  return CITY.properties.some((p) => p.buildingId === homeId && p.kind !== 'studio' && p.kind !== 'appartement'
+  return isOwnHome(state, homeId) || isRented(state, homeId) || CITY.properties.some((p) => p.buildingId === homeId && p.kind !== 'studio' && p.kind !== 'appartement'
     && (state.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune');
 }
 
@@ -63,10 +68,12 @@ export interface HomeFacts {
   loot: { value: Range; safe: boolean } | null;
 }
 export function homeFacts(state: GameState, homeId: string): HomeFacts | null {
-  const home = CITY.homes.find((h) => h.id === homeId);
+  const home = homeDef(homeId);
   if (!home) return null;
   const { scouted, restUntil, protection } = homeState(state, homeId);
-  const known = (i: number) => scouted >= (i + 1) / HOME_FACTS.length - 1e-6;
+  // Les noms se lisent aussi sur les boîtes aux lettres.
+  const named = home.towerId !== undefined && !!state.homes.towers?.[home.towerId]?.namesRead;
+  const known = (i: number) => (i === 0 && named) || scouted >= (i + 1) / HOME_FACTS.length - 1e-6;
   return {
     scouted, restUntil, protection, owned: isOwned(state, homeId), openShop: isOpenShop(state, home),
     residents: known(0) ? householdOf(state, homeId) : null,
@@ -95,7 +102,7 @@ function expectedLoot(home: HomeDef): NonNullable<HomeFacts['loot']> {
 
 /** Fait avancer l'observation et annonce chaque fait découvert. */
 export function scout(ctx: SimContext, homeId: string, amount: number): void {
-  const home = homeState(ctx.state, homeId), before = home.scouted;
+  const home = marksOf(ctx.state, homeId), before = home.scouted;
   home.scouted = clamp(before + amount, 0, 1);
   HOME_FACTS.forEach((fact, i) => {
     const at = (i + 1) / HOME_FACTS.length - 1e-6;
@@ -105,14 +112,14 @@ export function scout(ctx: SimContext, homeId: string, amount: number): void {
 
 /** Vidée : au repos, puis serrure changée et mieux protégée (V4 : à la découverte). Alarme et butin sont à repérer de nouveau. */
 export function markRobbed(ctx: SimContext, homeId: string, known = false): void {
-  const home = homeState(ctx.state, homeId);
+  const home = marksOf(ctx.state, homeId);
   home.restUntil = ctx.state.time.now + HOMES.restDays * CLOCK.dayLength;
   home.robberies++;
   noteRobbery(ctx, homeId, known);
 }
 /** Serrure neuve, et un cran de protection. Pour `doors.ts`. */
 export function changeLock(state: GameState, homeId: string): void {
-  const home = homeState(state, homeId);
+  const home = marksOf(state, homeId);
   home.protection = Math.min(HOMES.maxProtection, home.protection + 1);
   home.scouted = Math.min(home.scouted, 0.5);
 }
@@ -125,7 +132,7 @@ export function noiseRadius(state: GameState, base: number, radio: boolean): num
   return base * (clockOf(state.time.now).night ? search.nightCover : 1) * rain * (radio ? search.radioCover : 1);
 }
 export function makeNoise(
-  ctx: SimContext, pos: Vec2, base: number, unitId: number, cause: 'porte' | 'fenetre' | 'fouille' | 'outil', radio = false,
+  ctx: SimContext, pos: Vec2, base: number, unitId: number, cause: 'porte' | 'fenetre' | 'fouille' | 'outil' | 'ascenseur' | 'echelle', radio = false,
 ): void {
   const radius = noiseRadius(ctx.state, base, radio);
   if (radius >= 1) ctx.emit({ type: 'noise_made', pos: { ...pos }, radius, unitId, cause });

@@ -1,12 +1,13 @@
 /** Repères : ce que l'équipe voit ou sait, et rien d'autre. La liste est refaite 10 fois par seconde, les corps bougent à chaque image. */
 import { contractById, contractMarks } from '../../core/contracts';
 import { knownCases } from '../../core/crime';
-import { buildingAt, homeOf, isPlaceKnown, knownPeople, sightOf, targetPos as destination } from '../../core/nav';
+import { buildingAt, homeOf, isPlaceKnown, flatOf, knownPeople, sightOf, stepOf, targetPos as destination } from '../../core/nav';
 import { personOf } from '../../core/npc';
 import { PHONE_OPEN, V4_OPEN, distance, isActive, rectCenter } from '../../core/query';
-import type { CaseFile, CivicId, CrimeKind, EmergencyKind, EntityId, GameState, MapDef, MapFilterId, MarkerIcon, MissionState, NavTarget, ServiceKind, Unit, Vec2, WayId } from '../../core/types';
+import type { CaseFile, CivicId, CrimeKind, EmergencyKind, EntityId, GameState, MapDef, MapFilterId, MarkerIcon, MissionState, NavTarget, ServiceKind, Unit, Vec2, VenueKind, WayId } from '../../core/types';
 import { BUSINESS, CITY, NAV, SHOPS, STREETS } from '../../data';
 import { aboard, isOurs } from '../cars';
+import { floorName, isVenueOpen } from '../../core/world';
 import { hero } from '../direct';
 import type { IconId } from '../icons';
 import { activeTeam, team } from '../orders';
@@ -57,6 +58,12 @@ export const titleOf = (b: Blip): string => `${b.label.split(',')[0]!}${b.note ?
 const HUDDLE = 9;
 export const CRESTS: Record<string, IconId> = { batte: 'batte', crochet: 'crochet', chapeau: 'chapeau' };
 export const SERVICE_ICONS: Record<ServiceKind, IconId> = { receleur: 'main', boutique: 'gilet', concessionnaire: 'volant', avocat: 'influence', hopital: 'soigner' };
+/** Un signe par sorte de lieu, et le filtre qui le montre. */
+export const VENUE_LOOK: Record<VenueKind, Pick<Look, 'icon' | 'sign'>> = {
+  galerie: { sign: 'sac' }, supermarche: { sign: 'panier' }, restaurant: { sign: 'couverts' }, boite: { sign: 'musique' }, sport: { sign: 'haltere' }, hotel: { sign: 'lit' }, station: { sign: 'pompe' },
+  banque: { sign: 'banque' }, hopital: { icon: 'soigner' }, salon_auto: { icon: 'volant' }, vendeur_auto: { icon: 'volant' }, casse: { icon: 'pieces' }, port: { sign: 'ancre' },
+};
+const CARS = new Set<VenueKind>(['salon_auto', 'vendeur_auto', 'casse']);
 export const MARKER_LOOK: Record<MarkerIcon, { icon: IconId; name: string }> = {
   point: { icon: 'recentrer', name: 'Point' }, etoile: { icon: 'etoile', name: 'Étoile' }, drapeau: { icon: 'jalons', name: 'Drapeau' }, maison: { icon: 'planque', name: 'Maison' },
   argent: { icon: 'argent', name: 'Argent' }, danger: { icon: 'mort', name: 'Danger' }, voiture: { icon: 'monter', name: 'Voiture' }, coeur: { icon: 'soigner', name: 'Soins' },
@@ -120,6 +127,8 @@ export function civicDoor(map: MapDef, buildingId: string): string | null {
   return doors.sort((a, b) => distance(a.pos, c.doorOutside) - distance(b.pos, c.doorOutside))[0]?.id ?? null;
 }
 
+/** Le milieu d'un bâtiment, null s'il n'existe pas : pas de repère, jamais une erreur. */
+const middleOf = (map: MapDef, id: string): Vec2 | null => { const b = map.buildings.find((o) => o.id === id); return b ? rectCenter(b.rect) : null; };
 export function blips(s: GameState): Blip[] {
   const { map, settings } = store.api, { filters } = settings.map;
   const m = s.mission, now = s.time.now, open = v3Open(map);
@@ -149,13 +158,22 @@ export function blips(s: GameState): Blip[] {
   // Le premier coup conseillé se voit de loin, tant qu'elle est ouverte et que rien n'est fait.
   coup(map.heist.buildingId, rectCenter(map.heist.interior), 'Épicerie de nuit', s.heist.availableAt - now, advice(s) === 'epicerie' ? 0 : 1);
   if (open) for (const h of map.homes) {
-    const { scouted } = s.homes.list[h.id]!;
+    const scouted = s.homes.list[h.id]?.scouted ?? 0;
     if (!known(h.id)) continue;
     add('cibles', { key: `maison${h.id}`, pos: h.doorOutside, shape: 'losange', color: scouted > 0 ? C.texte : C.gris, hollow: true, size: scouted > 0 ? 0.75 : 0.55, level: scouted > 0 ? 1 : 2, rank: scouted > 0 ? 2 : 0, label: h.kind === 'commerce' ? 'Boutique' : HOME_NAMES[h.level], subject: house(h.id, h.id) });
   }
+  // Immeubles où l'on monte.
+  if (open) for (const t of map.towers) {
+    if (!t.venue && known(t.id)) add('cibles', { key: `tour${t.id}`, pos: t.center, shape: 'icone', sign: 'immeuble', color: C.texte, level: 1, rank: 3, label: `Immeuble, ${t.floors} étages`, subject: house(t.id) });
+  }
+  // Lieux de tous les jours : pâles quand ils sont fermés.
+  if (open) for (const v of map.venues ?? []) {
+    const door = known(v.id) && map.entrances.find((e) => e.buildingId === v.id)?.pos, on = isVenueOpen(s, v.id);
+    if (door) add(CARS.has(v.kind) ? 'garages' : 'commerces', { key: `lieu${v.id}`, pos: door, shape: 'icone', ...VENUE_LOOK[v.kind], color: on ? C.texte : C.gris, size: on ? 1 : 0.9, level: 1, mini: true, rank: 4, label: `${v.name}, ${on ? 'ouvert' : 'fermé'}`, subject: house(v.id) });
+  }
   for (const r of map.relays) {
-    const mine = s.streets[r.streetId].owner === 'joueur';
-    if (mine || known(r.buildingId)) add(mine ? null : 'biens', { key: r.buildingId, pos: rectCenter(map.buildings.find((b) => b.id === r.buildingId)!.rect), shape: 'icone', icon: 'planque', color: mine ? C.equipe : C.gris, size: 0.9, level: mine ? 0 : 1, mini: mine, rank: mine ? 6 : 1, label: `${mine ? 'Relais' : 'Relais fermé'}, ${STREETS[r.streetId].name}`, subject: house(r.buildingId) });
+    const mine = s.streets[r.streetId].owner === 'joueur', at = middleOf(map, r.buildingId);
+    if (at && (mine || known(r.buildingId))) add(mine ? null : 'biens', { key: r.buildingId, pos: at, shape: 'icone', icon: 'planque', color: mine ? C.equipe : C.gris, size: 0.9, level: mine ? 0 : 1, mini: mine, rank: mine ? 6 : 1, label: `${mine ? 'Relais' : 'Relais fermé'}, ${STREETS[r.streetId].name}`, subject: house(r.buildingId) });
   }
   if (open) for (const x of map.services) {
     const at = buildingOfService(map, x.id);
@@ -163,10 +181,11 @@ export function blips(s: GameState): Blip[] {
     add(x.kind === 'receleur' ? 'receleurs' : x.kind === 'concessionnaire' ? 'garages' : 'commerces', { key: x.id, pos: x.pos, shape: 'icone', icon: SERVICE_ICONS[x.kind], color: C.texte, level: 1, mini: true, rank: 4, label: SERVICE_NAMES[x.kind](x.fenceId), subject: at ? house(at, serviceDoor(map, at) ?? undefined) : undefined });
   }
   if (open) for (const p of map.properties) {
-    const own = s.estate.list[p.id]!.tenure !== 'aucune';
+    const own = (s.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune';
     if (own || known(p.buildingId)) add('biens', { key: p.id, pos: p.door, shape: 'icone', icon: 'planque', color: own ? C.equipe : C.gris, size: own ? 0.9 : 0.75, level: own ? 0 : 2, mini: own, rank: own ? 5 : 1, label: `${p.name}${own ? ', à toi' : ', à vendre'}`, subject: house(p.buildingId, p.buildingId) });
   }
-  add(null, { key: 'planque', pos: rectCenter(map.buildings.find((b) => b.id === map.hideout.buildingId)!.rect), shape: 'icone', icon: 'planque', solid: true, color: C.equipe, size: 1.25, level: 0, mini: true, rank: 10, pin: true, label: 'Planque', subject: house(map.hideout.buildingId) });
+  const home = middleOf(map, map.hideout.buildingId);
+  if (home) add(null, { key: 'planque', pos: home, shape: 'icone', icon: 'planque', solid: true, color: C.equipe, size: 1.25, level: 0, mini: true, rank: 10, pin: true, label: 'Planque', subject: house(map.hideout.buildingId) });
 
   if (V4_OPEN) {
     for (const c of map.civics) {
@@ -183,7 +202,7 @@ export function blips(s: GameState): Blip[] {
     // Ceux qu'il connaît par leur nom, seulement s'il les a sous les yeux.
     if (m) for (const id of knownPeople(s)) {
       const seen = sightOf(s, id);
-      if (seen) add(null, { key: `gens${id}`, pos: seen.pos, shape: 'rond', color: C.texte, hollow: true, size: 0.8, level: 1, mini: true, rank: 7, label: personOf(s, id)!.name, subject: { kind: 'habitant', id } });
+      if (seen) add(null, { key: `gens${id}`, pos: seen.pos, shape: 'rond', color: C.texte, hollow: true, size: 0.8, level: 1, mini: true, rank: 7, label: personOf(s, id)?.name ?? 'Quelqu\'un', subject: { kind: 'habitant', id } });
     }
   }
 
@@ -205,7 +224,8 @@ export function blips(s: GameState): Blip[] {
   for (const k of s.nav.markers) {
     add(null, { key: `r${k.id}`, pos: k.pos, shape: 'repere', icon: MARKER_LOOK[k.icon].icon, color: C.texte, level: 0, mini: true, rank: 7, label: k.note || MARKER_LOOK[k.icon].name, subject: { kind: 'repere', id: k.id } });
   }
-  const goal = s.nav.target && destination(s, map, s.nav.target);
+  // À l'étage, la petite carte montre d'abord l'ascenseur ou la sortie.
+  const step = stepOf(s, map), goal = step && !store.local.mapOpen && step.what !== null ? step.pos : s.nav.target && destination(s, map, s.nav.target);
   if (goal) add(null, { key: 'but', pos: goal, shape: 'drapeau', color: C.contour, size: 1.1, level: 0, mini: true, rank: 9, pin: true, label: '' });
   if (!m) return out;
 
@@ -246,6 +266,11 @@ export function blips(s: GameState): Blip[] {
     add('equipe', { key: `v${v.id}`, pos: v.pos, body: v, shape: 'auto', color: C.equipe, size: 1.3, text: String(crew.length), level: 0, mini: true, rank: 8, pin: true, label: crew.map((u) => u.name).join(', '), note: note(crew[0]!), subject: man(crew[0]!) });
   }
   const men = team(m).filter((u) => !done.has(u.id) && u.life !== 'mort' && u.life !== 'parti');
+  // Ceux qui changent d'étage sans lui : à la porte de l'immeuble, avec leur étage.
+  for (const t of s.homes.trips ?? []) {
+    const tower = t.why === 'equipe' && map.towers.find((o) => o.id === t.towerId);
+    if (tower) add('equipe', { key: `h${t.unit.id}`, pos: tower.door, shape: 'rond', color: C.equipe, size: 0.85, level: 0, rank: 8, label: `${t.unit.name}, ${t.to === null ? 'il sort' : floorName(t.to).toLowerCase()}`, subject: man(t.unit) });
+  }
   for (const u of men) {
     if (done.has(u.id)) continue;
     // Celui qui vient garde son point et son temps : il ne se fond pas dans un groupe.
@@ -269,7 +294,7 @@ const doorOf = (map: MapDef, x: { id: string; door?: string }): string | null =>
 export function targetOf(s: GameState, x: Subject): NavTarget | null {
   const { map } = store.api;
   switch (x.kind) {
-    case 'batiment': return map.entrances.some((e) => e.buildingId === x.id) ? { type: 'batiment', buildingId: x.id, entranceId: doorOf(map, x) } : null;
+    case 'batiment': return flatOf(map, x.id) ? { type: 'batiment', buildingId: x.id, entranceId: null } : map.entrances.some((e) => e.buildingId === x.id) ? { type: 'batiment', buildingId: x.id, entranceId: doorOf(map, x) } : null;
     case 'homme': return { type: 'homme', manId: x.manId };
     case 'repere': {
       // Posé sur un bâtiment, il mène à sa porte, que la scène montre.
@@ -291,7 +316,9 @@ export function targetOf(s: GameState, x: Subject): NavTarget | null {
       return seen ? { type: 'homme', manId: seen.id } : home ? { type: 'batiment', buildingId: home, entranceId: null } : null;
     }
     case 'civique': {
-      const c = map.civics.find((o) => o.id === x.id)!, door = c.buildingId && civicDoor(map, c.buildingId);
+      const c = map.civics.find((o) => o.id === x.id);
+      if (!c) return null;
+      const door = c.buildingId && civicDoor(map, c.buildingId);
       return c.buildingId && door ? { type: 'batiment', buildingId: c.buildingId, entranceId: door } : { type: 'point', pos: { ...c.doorOutside } };
     }
     case 'voie': return null;

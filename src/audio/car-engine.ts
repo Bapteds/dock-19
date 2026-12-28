@@ -21,6 +21,8 @@ export interface Character {
   level: number;
   /** Ouverture du timbre, 1 = berline. */
   bright: number;
+  /** Part du niveau gardée au ralenti, pied levé. Absent : 1. */
+  hush?: number;
   /** Crépite au lever de pied. */
   pops?: boolean;
 }
@@ -32,6 +34,11 @@ const CHARACTERS: Record<VehicleId, Character> = {
   taxi: { loop: 'moteur_fourgon', idle: 0.72, top: 1.5, gears: FOUR, shift: 0.2, climb: 0.16, level: 0.85, bright: 1 },
   voiture_luxe: { loop: 'moteur_luxe', idle: 0.45, top: 1.5, gears: FIVE, shift: 0.12, climb: 0.1, level: 1.05, bright: 1.15, pops: true },
   voiture_sport: { loop: 'moteur_sport', idle: 0.45, top: 1.7, gears: SIX, shift: 0.08, climb: 0.07, level: 1.1, bright: 1.5, pops: true },
+  // Les quatre du Salon. Berline : on ne l'entend qu'en appuyant. Cabriolet : rond, il chante. 4 x 4 : gros couple, bas. Course : tout dans les tours.
+  voiture_luxe_berline: { loop: 'moteur_feutre', idle: 0.42, top: 1.2, gears: SIX, shift: 0.16, climb: 0.15, level: 1, bright: 0.6, hush: 0.3 },
+  voiture_luxe_cabriolet: { loop: 'moteur_rond', idle: 0.45, top: 1.55, gears: FIVE, shift: 0.1, climb: 0.08, level: 1.05, bright: 1.3, pops: true },
+  voiture_luxe_4x4: { loop: 'moteur_gros', idle: 0.5, top: 1.2, gears: FIVE, shift: 0.2, climb: 0.18, level: 1.1, bright: 0.65 },
+  voiture_luxe_course: { loop: 'moteur_course', idle: 0.42, top: 1.65, gears: SIX, shift: 0.05, climb: 0.045, level: 1.1, bright: 1.7, pops: true },
   voiture_tout_terrain: { loop: 'moteur_v8', idle: 0.5, top: 1.2, gears: FOUR, shift: 0.22, climb: 0.17, level: 1, bright: 0.8 },
   voiture_police: { loop: 'moteur_v8', idle: 0.6, top: 1.65, gears: FIVE, shift: 0.12, climb: 0.1, level: 1, bright: 1.2 },
   voiture_b: { loop: 'moteur_fourgon', idle: 0.55, top: 1.2, gears: FOUR, shift: 0.28, climb: 0.22, level: 0.95, bright: 0.8 },
@@ -128,6 +135,7 @@ export class EngineVoice {
     const turning = clamp((this.revs - c.idle) / range, 0, 1);
     this.pan = place.pan;
     this.level = 0.5 * c.level * place.gain * (0.34 + 0.66 * this.throttle) * (0.6 + 0.4 * turning);
+    if (c.hush !== undefined) this.level *= c.hush + (1 - c.hush) * Math.min(1, Math.max(this.throttle * 1.2, turning * 1.5));
     this.cutoff = Math.min(place.cutoff, (850 + 2900 * this.throttle + 2000 * turning) * c.bright);
     // Un rien d'écart entre deux voitures du même modèle, trop peu pour en changer le caractère.
     this.rate = this.revs * (1 + ((v.id * 7) % 9 - 4) * 0.006);

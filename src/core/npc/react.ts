@@ -4,12 +4,15 @@ import { giveOrder } from '../combat';
 import { engage } from '../combat/attack';
 import { computeHit, newDetail } from '../combat/hit';
 import { turnTo } from '../combat/move';
-import { angleDelta, cellCenter, distance, headingTo, isActive } from '../query';
+import { angleDelta, cellCenter, distance, headingTo, isActive, isUpstairs, toCell } from '../query';
 import { intentOf } from '../player/move';
-import { PLAYER_ID, type GameState, type Mind, type NoticeCause, type Reaction, type Unit, type Vec2 } from '../types';
-import { findCover, homeById, interiorOf, isWalkable } from '../world';
-import { getPoint, go, hold, isHome, isInside, nearestTeam, num, sees, setMode, setPoint, type Saying, type Scene } from './common';
+import { PLAYER_ID, type GameState, type Mind, type NoticeCause, type Reaction, type TemperId, type Unit, type Vec2 } from '../types';
+import { findCover, homeById, interiorOf, isVenueOpen, isWalkable } from '../world';
+import { guardCalls, isGuard } from './tower/guard';
+import { leaveFloor, waysOut } from './tower/floor';
+import { getPoint, go, hold, isHome, isInside, nearestTeam, num, onMap, sees, setMode, setPoint, type Saying, type Scene } from './common';
 import { isThreatening } from './senses';
+import { folkOfVenue, isVigile, mayCall, noteCall, openVenue } from './venue/rules';
 import { addGrudge, testify } from './witness';
 
 // Réglages techniques. Les poids, les durées et les portées sont dans `npc.json`.
@@ -30,6 +33,10 @@ const FLEE_RETRY = 2, FLEE_TRIES = 3;
 const STARTLED_TICKS = 2;
 /** Rayon d'un cri, en mètres : les autres habitants se réveillent. */
 const CRY = 9;
+/** Devant une arme, un employé cède : deux fois sur trois en moyenne. Sinon il appelle, une fois sur deux, ou il fuit. */
+const CEDES: Record<TemperId, number> = { peureux: 0.75, cooperatif: 0.7, malin: 0.65, courageux: 0.6, bagarreur: 0.55 }, CALLS = 0.5;
+/** Tenu en joue, un vigile cède vraiment sept fois sur dix ; sinon il fait semblant. */
+const YIELDS = 0.7;
 
 export interface Threat { unit: Unit | null; gap: number; /** 0 : personne. 1 : tout près. 2 : arme pointée sur lui. */ level: 0 | 1 | 2 }
 
@@ -57,6 +64,8 @@ const obeys = (r: Reaction | null) => r === 'obeir' || r === 'faire_semblant';
 
 /** Tire une réaction : les poids du caractère, corrigés par ce qui se passe. `pressed` : menacé sans arme, encore surpris. */
 export function decide(s: Scene, mind: Mind, u: Unit, level: Threat['level'], without: readonly Reaction[] = [], pressed = false): Reaction {
+  if (isVigile(mind)) return vigileChoice(s, mind, level, without);
+  if (folkOfVenue(mind) === 'employe' && (level === 2 || seesGun(s, u))) return clerkChoice(s, mind, without);
   const { arme, proche } = NPC.threatened;
   const w: Record<Reaction, number> = { ...(level === 2 ? arme : pressed ? proche : NPC.reactions)[mind.temper] };
   if (level === 0 && !pressed && !mind.demand) {
@@ -66,8 +75,36 @@ export function decide(s: Scene, mind: Mind, u: Unit, level: Threat['level'], wi
   if (mind.memo.appele === true || mind.memo.tait === true) w.appeler = 0;
   if (mind.memo.arme === true) w.se_battre += ARMED_FIGHT;
   if (u.hp < u.stats.maxHp * GIVE_UP_HP) w.se_battre = 0;
+  // Le gardien d'immeuble ne se bat jamais et ne quitte pas son hall : il appelle, sauf une arme sous le nez.
+  if (isGuard(mind)) { w.se_battre = 0; if (level < 2) { Object.assign(w, { obeir: 0, faire_semblant: 0, fuir: 0, se_cacher: 1, appeler: mind.memo.appele === true || mind.memo.tait === true ? 0 : 1000 }); } }
+  if (!mayCall(s, mind)) w.appeler = 0;
   for (const r of without) w[r] = 0;
   return Object.values(w).some((v) => v > 0) ? s.ctx.rng.weighted(w) : 'obeir';
+}
+
+/** Une arme sortie tout près, même sans être pointée. */
+const seesGun = (s: Scene, u: Unit): boolean => s.team.some((o) => o.vehicleId === null && o.weapon.id !== 'poings' && distance(o.pos, u.pos) <= NPC.surprise.aimRange && sees(s, u.pos, o.pos));
+/**
+ * Un employé devant une arme : il cède le plus souvent, sinon il fuit ou appelle, et il ne se bat jamais. Toujours le même homme à ce comptoir : son caractère penche, il ne
+ * décide pas. `memo.cede` : tiré une fois par face-à-face, insister n'y change rien.
+ */
+function clerkChoice(s: Scene, mind: Mind, without: readonly Reaction[]): Reaction {
+  const { memo, temper } = mind, { rng } = s.ctx, may = (r: Reaction) => !without.includes(r);
+  memo.cede ??= rng.chance(CEDES[temper]);
+  if (memo.cede === true && may('obeir')) return temper === 'malin' && may('faire_semblant') && rng.chance(0.5) ? 'faire_semblant' : 'obeir';
+  const calls = may('appeler') && memo.appele !== true && memo.tait !== true && mayCall(s, mind);
+  return calls && (!may('fuir') || rng.chance(CALLS)) ? 'appeler' : may('fuir') ? 'fuir' : may('se_cacher') ? 'se_cacher' : 'obeir';
+}
+
+/**
+ * Un vigile : tenu en joue, il cède comme tout le monde. Une arme en vue, il appelle et se met à l'abri. Sinon il court après l'intrus ; la nuit, seul, il appelle d'abord.
+ */
+function vigileChoice(s: Scene, mind: Mind, level: Threat['level'], without: readonly Reaction[]): Reaction {
+  if (level === 2) return s.ctx.rng.chance(YIELDS) ? 'obeir' : 'faire_semblant';
+  const here = openVenue(s.ctx.state, s.ctx.map), staffed = here !== null && isVenueOpen(s.ctx.state, here.venue.id), calls = mind.memo.appele !== true && mind.memo.tait !== true && mayCall(s, mind);
+  // Une arme, ou un véhicule qu'il ne rattrapera pas.
+  const armed = s.team.some((o) => o.weapon.id !== 'poings') || (s.player !== null && s.player.vehicleId !== null), order: Reaction[] = armed ? ['appeler', 'se_cacher'] : staffed ? ['se_battre', 'appeler', 'se_cacher'] : ['appeler', 'se_battre', 'se_cacher'];
+  return order.find((r) => !without.includes(r) && (r !== 'appeler' || calls)) ?? 'obeir';
 }
 
 /**
@@ -136,10 +173,11 @@ export function react(s: Scene, mind: Mind, u: Unit, reaction: Reaction, cause: 
 // --- Appel ---------------------------------------------------------------------------
 
 export function startCall(s: Scene, mind: Mind, pos: Vec2): void {
-  if (mind.call || mind.memo.appele === true) return;
+  if (mind.call || mind.memo.appele === true || !mayCall(s, mind)) return;
   const { duration } = NPC.call;
   mind.call = { startedAt: s.now, endsAt: s.now + duration };
   s.ctx.emit({ type: 'call_started', unitId: mind.unitId, pos: { ...pos }, duration });
+  if (isGuard(mind)) guardCalls(s, mind, pos);
 }
 /** Coupé avant la fin : personne ne vient. */
 export function cutCall(s: Scene, mind: Mind, u: Unit): void {
@@ -151,6 +189,7 @@ export function cutCall(s: Scene, mind: Mind, u: Unit): void {
 export function endCall(s: Scene, mind: Mind, pos: Vec2): void {
   mind.call = null;
   mind.memo.appele = true;
+  noteCall(s, mind);
   // Un habitant donne son adresse, même s'il téléphone de loin.
   const home = homeById(s.ctx.map, mind.residentId?.split(':')[0] ?? null), at = home?.doorOutside ?? pos;
   s.ctx.emit({ type: 'call_stopped', unitId: mind.unitId, pos: { ...at }, done: true });
@@ -191,27 +230,29 @@ export function act(s: Scene, mind: Mind, u: Unit): void {
     memo.niveau = threat.level;
     if (threat.level === 2 || (mind.reaction !== 'fuir' && memo.averti !== true)) react(s, mind, u, decide(s, mind, u, threat.level), threat.level === 2 ? 'arme' : null);
   }
+  // Dans un lieu ouvert au public, des mains vides ne retiennent personne : l'arme rangée, chacun file.
+  const armed = (folkOfVenue(mind) === null && memo.victime !== true) || threat.level === 2 || s.team.some((o) => o.weapon.id !== 'poings');
   if (threat.level === 0 && memo.niveau !== 0 && s.now > num(memo, 'reflexion')) memo.niveau = 0;
   switch (mind.reaction) {
     case 'obeir':
       if (!mind.demand) hold(s, u);
-      if (threat.level > 0 || mind.demand) memo.reflexion = s.now + NPC.suspicion.checkTime;
+      if ((threat.level > 0 && armed) || mind.demand) memo.reflexion = s.now + NPC.suspicion.checkTime;
       else secondThought(s, mind, u);
       break;
     case 'faire_semblant':
       if (!mind.demand) hold(s, u);
-      if (isStared(s, u)) memo.seulA = s.now;
+      if (armed && isStared(s, u)) memo.seulA = s.now;
       else if (memo.appele === true) secondThought(s, mind, u);
       else if (s.now - num(memo, 'seulA', num(memo, 'depuis')) > UNWATCHED) react(s, mind, u, 'appeler');
       break;
     case 'appeler':
       // On ne téléphone pas sous le nez de quelqu'un : d'abord un coin à l'abri des regards.
-      if (memo.appele === true) react(s, mind, u, 'se_cacher');
+      if (memo.appele === true || (!mind.call && !mayCall(s, mind))) react(s, mind, u, isVigile(mind) ? decide(s, mind, u, threat.level, ['appeler']) : 'se_cacher');
       else if (mind.call || !shelter(s, mind, u) || threat.level === 0) startCall(s, mind, u.pos);
       break;
     case 'se_cacher':
       shelter(s, mind, u);
-      if (threat.level === 0) secondThought(s, mind, u);
+      if (threat.level === 0 || !armed) secondThought(s, mind, u);
       break;
     case 'fuir':
       flee(s, mind, u);
@@ -237,11 +278,13 @@ function secondThought(s: Scene, mind: Mind, u: Unit): void {
     memo.suite = true;
     const w = NPC.reactions[mind.temper];
     const next = s.ctx.rng.weighted({
-      appeler: memo.appele === true || memo.tait === true ? 0 : w.appeler, fuir: w.fuir, rester: w.se_cacher + w.obeir + 1,
+      appeler: memo.appele === true || memo.tait === true || !mayCall(s, mind) ? 0 : isGuard(mind) || memo.victime === true ? 1e6 : w.appeler, fuir: isGuard(mind) ? 0 : w.fuir, rester: w.se_cacher + w.obeir + 1,
     });
     if (next !== 'rester') { react(s, mind, u, next); return; }
   }
-  if (inside) return;
+  // Employé ou vigile : plus rien ne le menace, il retourne à son poste. Un client s'en va.
+  if (folkOfVenue(mind) !== null) { mind.suspicion = 0; mind.look = null; setMode(s, mind, u, 'calme', null, null); return; }
+  if (inside || isGuard(mind)) return;
   // Un passant reprend sa route ; un habitant dehors s'éloigne de chez lui.
   if (mind.residentId !== null) react(s, mind, u, 'fuir');
   else { mind.suspicion = 0; setMode(s, mind, u, 'calme', null, null); }
@@ -266,7 +309,7 @@ function hideout(s: Scene, mind: Mind, u: Unit): Vec2 | null {
     const plan = interiorOf(map, s.def.id);
     const rooms = plan?.rooms.flatMap(({ rect: r }) => [
       { cx: r.cx, cz: r.cz }, { cx: r.cx + r.w - 1, cz: r.cz + r.d - 1 }, { cx: r.cx + r.w - 1, cz: r.cz }, { cx: r.cx, cz: r.cz + r.d - 1 },
-    ]).filter((c) => isWalkable(state, map, c)).map(cellCenter) ?? [];
+    ]).map((c) => onMap(s, cellCenter(c))).filter((p) => isWalkable(state, map, toCell(p))) ?? [];
     // Caché vaut mieux que loin ; et l'on n'y va pas en passant devant le danger.
     const score = (p: Vec2) => (danger ? Math.min(8, distance(p, danger)) + (sees(s, p, danger) ? 0 : 10) + (distance(p, danger) > distance(p, u.pos) ? 4 : 0) : 0) - distance(p, u.pos) * 0.5;
     return rooms.reduce<Vec2 | null>((best, p) => (!best || score(p) > score(best) ? p : best), null);
@@ -276,16 +319,27 @@ function hideout(s: Scene, mind: Mind, u: Unit): Vec2 | null {
 }
 
 /** Trottoirs éloignés du danger, les plus commodes d'abord. */
-function exitsFrom({ ctx: { map } }: Scene, u: Unit, danger: Vec2): Vec2[] {
+function exitsFrom(s: Scene, u: Unit, danger: Vec2): Vec2[] {
+  const { map } = s.ctx;
+  // Dans un immeuble : l'escalier, l'ascenseur ou la porte, d'abord ceux d'où l'on ne croise pas le danger.
+  if (isUpstairs(u.pos)) return waysOut(s).sort((a, b) => distance(a, u.pos) - distance(a, danger) - distance(b, u.pos) + distance(b, danger));
   const score = (p: Vec2) => distance(p, u.pos) - distance(p, danger);
   return map.streetIds.flatMap((id) => map.streets[id].civilianSpawns)
     .filter((p) => distance(p, danger) > FLEE_GAP && distance(p, u.pos) > NPC.demand.range)
     .sort((a, b) => score(a) - score(b) || distance(a, u.pos) - distance(b, u.pos)).slice(0, FLEE_TRIES);
 }
 
+/** Arrivé à un passage de l'étage, il n'est plus là : la suite se joue en données. */
+function goneUp(s: Scene, u: Unit): boolean {
+  if (!isUpstairs(u.pos) || !waysOut(s).some((p) => distance(p, u.pos) < 1.3)) return false;
+  leaveFloor(s.ctx, [u]);
+  return true;
+}
+
 /** Court vers un trottoir éloigné. `world` le retire une fois hors de vue. */
 function flee(s: Scene, mind: Mind, u: Unit): void {
   const { memo } = mind;
+  if (goneUp(s, u)) return;
   if (u.order?.type === 'fuir' || s.now < num(memo, 'essaiA')) return;
   memo.essaiA = s.now + FLEE_RETRY;
   memo.essais = num(memo, 'essais') + 1;
@@ -341,7 +395,7 @@ const keepsShop = (u: Unit): boolean => u.enemy === 'epicier' || u.enemy === 'co
 function giveUp(s: Scene, mind: Mind, u: Unit, rival: Unit): void {
   const { memo } = mind;
   if (mind.residentId !== null) addGrudge(s.ctx, mind.residentId, 'menace', memo.vuVisage === true);
-  if (isHome(s, mind, u) || keepsShop(u)) {
+  if (isHome(s, mind, u) || keepsShop(u) || isVigile(mind)) {
     react(s, mind, u, 'appeler', null, 'sommation');
     memo.sommeA = s.now + NPC.restraint.orderTime;
     // Il ne quittera pas les lieux, et la seule présence du chef ne le relance pas.
@@ -365,6 +419,7 @@ function leave(s: Scene, mind: Mind, u: Unit): void {
     answered(s, mind);
     return;
   }
+  if (goneUp(s, u)) return;
   const to = getPoint(memo, 'sortie');
   if (!to) {
     const exit = exitsFrom(s, u, from).find((p) => go(s, u, p, false));

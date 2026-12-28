@@ -13,14 +13,16 @@ import type {
 } from '../types';
 import { personOf } from '../npc';
 import { getMap } from '../world';
+import { stepAccidents } from './accident';
 import { stepAftermath } from './aftermath';
 import { isNamed, isOpen, lastAct, outing, putClue } from './common';
 import { EVERY, applyGesture, chanceOf, checkGesture, gestureOffers, signs, stepDiscovery, type Sign } from './discover';
 import * as emergency from './emergency';
 import { applyAction, chargeFor, chargeableIds, checkAction, pettyFiles, redHanded, repair, settleNames, stepInquiry, watchSales } from './inquiry';
 import { open, readEvents, stepFires } from './open';
+export { displayTheft } from './open';
 import { stepPhoneTrail } from './phone';
-import { bareFace, forgetSights } from './sight';
+import { bareFace, forgetSights, noteCallers } from './sight';
 import { addTraceAt, canWash, clean, isStained, readShots, stepStain, stepTraces } from './traces';
 
 /** Dossier de ce corps. Tant qu'il existe, `npc/bodies.ts` ne le fait plus trouver tout seul et `world/police.ts` ne compte pas `body_found`. */
@@ -168,6 +170,7 @@ const OUTING_NOTES = /^(touche|epave|entree|vol|tache)_/;
 export function stepCrime(ctx: SimContext): void {
   const { state } = ctx, { crime, time } = state;
   for (const file of crime.cases) if (file.memo.regle !== 1) repair(ctx, file);
+  noteCallers(state);
   readEvents(ctx);
   redHanded(ctx);
   settlePetty(ctx);
@@ -177,6 +180,7 @@ export function stepCrime(ctx: SimContext): void {
   stepTraces(ctx);
   emergency.stepEmergency(ctx);
   if (time.tick % EVERY) return;
+  stepAccidents(ctx);
   stepFires(ctx);
   for (const file of [...crime.cases]) {
     if (isOpen(file)) {

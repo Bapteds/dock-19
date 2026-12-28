@@ -5,21 +5,27 @@
  * `behind.ts` : ce qu'on entend derrière une porte encore fermée. `residents.ts` : qui habite où, et quand. `senses.ts` : voir et entendre. `mind.ts` : calme, méfiant, alerté.
  * `react.ts` : réactions et appel. `demand.ts` : exiger. `witness.ts` : signalements et souvenirs. `bodies.ts` : les corps.
  */
-import { ENEMIES, NPC, WEAPONS } from '../../data';
-import { cellCenter, distance, inRect, isActive, nearestStreet } from '../query';
+import { CLOCK, ENEMIES, NPC, WEAPONS } from '../../data';
+import { distance, isActive, nearestStreet, rectCenter } from '../query';
 import type { HeldWeaponId, MissionState, NpcState, Resident, SimContext, TemperId, Unit, Vec2 } from '../types';
-import { doorState, homeById, lineOfSight, roomFor, spawnEnemy } from '../world';
+import { homeById, inHome, lineOfSight, roomFor } from '../world';
 import { doubtOf, listenBehindDoor, placesIn, roused, settled } from './behind';
 import { BODY_TICKS, addBody, stepBodies } from './bodies';
-import { createMind, openScene, outing, setMode, type Scene } from './common';
+import { bring, createMind, onMap, openScene, outing, setMode, type Scene } from './common';
 import { hear, shock, stepMinds } from './mind';
 import { householdOf, presentAt } from './people';
 import { isAsleep } from './residents';
+import { callHome, closeTower, guardDied, isGuard, isTravelling, reachDoor, stepTower } from './tower';
+import { absent, folkOfVenue, stepSeller } from './venue';
 import { addGrudge, fade, grudgeOf, noteSight, testify } from './witness';
 
 /** V4. `finderOf` : qui voit ce corps. `removeBody` : emporté par les secours, pour `crime`. */
 export { finderOf, placeBody, removeBody } from './bodies';
 export { applyNpcCommand, checkNpcCommand, npcInteractions } from './demand';
+/** Vague 5. `mailboxes` : les noms du hall. `leaveFloor` : l'étage se ferme, chacun retourne à sa vie en données. */
+export { leaveFloor, mailboxes } from './tower';
+/** Lieux de tous les jours. `clerkAt` : l'employé debout derrière ce comptoir, null s'il a fui ou s'il est menacé. */
+export { clerkAt } from './venue';
 export { emptyHours, isAsleep, residentsAtHome, residentsOf } from './residents';
 export { isWatched, lightAt } from './senses';
 /** `noteSight`, `testify` : pour les passants légers de `crowd`. */
@@ -52,6 +58,7 @@ export function stepNpc(ctx: SimContext): void {
     // Hors de la ville, il ne reste que le temps qui passe. Sans personnage, tout est vide : rien ne change.
     for (const id in npc.minds) delete npc.minds[id];
     settled(npc);
+    closeTower(ctx);
     // La maison se referme aussi quand la sortie s'arrête : le vol compte quand même.
     for (const e of ctx.lastEvents) if (e.type === 'home_left') robbed(ctx, e.homeId, e.taken);
     if (time.tick % SLOW === 0) fade(ctx, SLOW * ctx.dt);
@@ -62,7 +69,9 @@ export function stepNpc(ctx: SimContext): void {
   readEvents(s);
   listenBehindDoor(s, ctx.lastEvents);
   hear(s, ctx.lastEvents);
+  stepSeller(s, ctx.lastEvents);
   stepMinds(s);
+  stepTower(s, ctx.lastEvents);
   if (npc.bodies.length && time.tick % BODY_TICKS === 0) stepBodies(ctx, mission, (finder, body) => shock(s, finder, body.pos));
   if (time.tick % SLOW) return;
   fade(ctx, SLOW * ctx.dt);
@@ -89,7 +98,10 @@ function readEvents(s: Scene): void {
       case 'unit_died': {
         const u = byId.get(e.unitId), residentId = npc.minds[e.unitId]?.residentId;
         if (e.faction !== 'civil' || !u) break;
-        if (residentId) {
+        if (typeof u.memo.vendeur === 'string' && u.memo.vendeur) absent(ctx, u.memo.vendeur, CLOCK.dayLength);
+        if (residentId && isGuard(npc.minds[e.unitId])) guardDied(ctx, residentId);
+        else if (residentId && folkOfVenue(npc.minds[e.unitId])) absent(ctx, residentId, CLOCK.dayLength);
+        else if (residentId) {
           npc.memo[away(residentId)] = true;
           npc.grudges = npc.grudges.filter((g) => g.residentId !== residentId);
         }
@@ -124,16 +136,16 @@ export function populateHome(ctx: SimContext, homeId: string): void {
   const mission = outing(ctx), home = homeById(map, homeId);
   if (!mission || !home) return;
   const s = openScene(ctx, mission);
-  const present = presentAt(state, homeId).filter((r) => npc.memo[away(r.id)] !== true && !isPlaced(s, r)).map((r) => r.id);
+  const present = presentAt(state, homeId).filter((r) => npc.memo[away(r.id)] !== true && !isPlaced(s, r) && !isTravelling(state, r.id)).map((r) => r.id);
   npc.memo.maison = homeId;
   npc.memo.presents = present.join(',');
   for (const p of placesIn(ctx, homeId)) {
     if (!present.includes(p.resident.id)) continue;
     if (roomFor(ctx, mission, 1) < 1) break;
     const up = roused(ctx, home, p, ENEMIES.habitant.speed);
-    const u = place(s, mission, p.resident, up?.pos ?? p.pos, up?.look ?? p.look, p.asleep && !up);
+    const u = place(s, p.resident, up?.pos ?? p.pos, up?.look ?? p.look, p.asleep && !up);
     // Coupé du reste de la ville par un obstacle : mieux vaut absent que dans la rue.
-    if (!inRect(u.pos, home.interior)) {
+    if (!inHome(map, home, u.pos)) {
       mission.units = mission.units.filter((o) => o !== u);
       delete npc.minds[u.id];
       continue;
@@ -151,9 +163,9 @@ export function populateHome(ctx: SimContext, homeId: string): void {
 }
 const isPlaced = (s: Scene, r: Resident): boolean => Object.values(s.npc.minds).some((m) => m.residentId === r.id);
 
-function place(s: Scene, mission: MissionState, r: Resident, pos: Vec2, look: Vec2, asleep: boolean): Unit {
+function place(s: Scene, r: Resident, pos: Vec2, look: Vec2, asleep: boolean): Unit {
   const { ctx } = s, home = homeById(ctx.map, r.homeId)!;
-  const u = spawnEnemy(ctx, mission, 'habitant', 'habitant', pos, null, look, home.streetId ?? nearestStreet(ctx.map, pos));
+  const u = bring(s, 'habitant', pos, look, home.streetId ?? nearestStreet(ctx.map, pos));
   u.name = r.name;
   u.model = r.model;
   const mind = createMind(s, u, r.temper, r.id, asleep);
@@ -173,25 +185,22 @@ function arm(u: Unit, id: HeldWeaponId, note: () => void): void {
  * La porte s'entend, puis il s'attarde sur le seuil : le joueur a le temps de finir, de se cacher ou de sortir.
  */
 function comeHome(s: Scene): void {
-  const { ctx, npc, mission, home, def, now } = s, { state, map } = ctx;
+  const { ctx, npc, mission, home, def } = s, { state, map } = ctx;
   if (!home || !def || npc.memo.maison !== def.id) return;
   const known = String(npc.memo.presents ?? '').split(',');
   for (const r of presentAt(state, def.id)) {
     if (known.includes(r.id) || npc.memo[away(r.id)] === true || isPlaced(s, r)) continue;
+    // Dans un immeuble, il arrive par l'ascenseur ou l'escalier, annoncé comme n'importe qui : voir `tower/trips.ts`.
+    if (def.towerId !== undefined) {
+      if (!isTravelling(state, r.id) && callHome(s, r)) npc.memo.presents = [...known.filter(Boolean), r.id].join(',');
+      return;
+    }
     if (s.team.some((o) => distance(o.pos, def.doorOutside) < NPC.vision.range && lineOfSight(state, map, o.pos, def.doorOutside))) return;
     if (mission.units.some((o) => isActive(o) && distance(o.pos, def.doorOutside) < 1) || roomFor(ctx, mission, 1, false) < 1) return;
     npc.memo.presents = [...known.filter(Boolean), r.id].join(',');
-    const inside = { x: def.interior.cx + def.interior.w / 2, z: def.interior.cz + def.interior.d / 2 };
-    const u = place(s, mission, r, def.doorOutside, inside, false), mind = npc.minds[u.id];
-    mind.memo.rentre = true;
-    mind.memo.seuilA = now + NPC.homecoming.linger;
-    ctx.emit({ type: 'noise_made', pos: cellCenter(def.door), radius: NPC.homecoming.doorNoise, unitId: u.id, cause: 'porte' });
-    if ((home.enteredBy === 'cle' || home.enteredBy === 'crochetage') && doorState(state, def.id) !== 'forcee') return;
-    mind.memo.porte = true;
-    mind.suspicion = NPC.suspicion.mefiantAt;
-    mind.memo.percuA = now;
-    mind.look = inside;
-    setMode(s, mind, u, 'mefiant', null, 'porte_ouverte');
+    const inside = onMap(s, rectCenter(def.interior));
+    const u = place(s, r, def.doorOutside, inside, false);
+    reachDoor(s, npc.minds[u.id], u);
     return;
   }
 }

@@ -22,7 +22,8 @@
     {"id": "zone_depot", "asset": "peripherie_hangar_b", "at": [-190, -55], "angle": 90, "street": "zone_enseignes_2", "blind": true},
     {"id": "zone_bloc_commerce_9", "asset": "zone_commerce_a", "at": [-193, -9], "angle": 325, "street": "zone_enseignes_2", "blind": true},
     {"id": "zone_bloc_commerce_3", "asset": "zone_commerce_b", "at": [-215, -72], "angle": 342, "street": "zone_enseignes_2"},
-    {"id": "zone_frites", "asset": "peripherie_baraque", "at": [-224.5, -33], "angle": 75, "street": "zone_enseignes_2", "blind": true}
+    {"id": "zone_frites", "asset": "peripherie_baraque", "at": [-224.5, -33], "angle": 75, "street": "zone_enseignes_2", "blind": true},
+    {"id": "zone_auto_lilas", "asset": "vendeur_auto", "at": [-347.6, -50], "angle": 66, "street": "zone_enseignes_1"}
   ],
   "objects": [
     {"id": "zone_arbre_avenue_1", "asset": "arbre_avenue", "at": [-323.5, 10.5]},
@@ -181,7 +182,10 @@
     {"id": "zone_panneau_t1", "asset": "panneau", "at": [-122, -106.5], "angle": 180},
     {"id": "zone_banc_t4", "asset": "banc", "at": [-73, -118], "angle": 90},
     {"id": "zone_banc_t5", "asset": "banc", "at": [-76, -88], "angle": 90},
-    {"id": "zone_banc_t6", "asset": "banc", "at": [-80, -60], "angle": 95}
+    {"id": "zone_banc_t6", "asset": "banc", "at": [-80, -60], "angle": 95},
+    {"id": "zone_v5_fanions_1", "asset": "fanions", "at": [-337.88, -36.92], "angle": 66},
+    {"id": "zone_v5_fanions_2", "asset": "fanions", "at": [-334.63, -44.22], "angle": 66},
+    {"id": "zone_v5_fanions_3", "asset": "fanions", "at": [-331.37, -51.53], "angle": 66}
   ],
   "parcelles": [
     {"id": "zone_station", "street": "zone_enseignes_2", "at": [-237.6, -111.9], "angle": 5, "taille": [34, 22], "batiments": [{"id": "zone_bloc_commerce_8", "asset": "zone_station", "place": [-2, -2]}], "entree": 0, "sol": "bitume", "sols": [["herbe", 0, -10, 34, 2], ["herbe", -16, 0, 2, 22]], "allee": {"u": 12, "v": 5, "largeur": 7, "sol": "bitume"}, "passages": [["rue", -12, 7]], "objets": [["voiture_a", -14, -4, 3], ["zone_enseigne_b", 14, 7.5, 45], ["voiture_c", 12, -5, 3]]},
@@ -199,6 +203,7 @@
     {"id": "zone_puces_nord", "sol": "paves", "points": [[-224, -64], [-206, -70], [-198, -52], [-206, -46], [-222, -48]]},
     {"id": "zone_golf_0", "sol": "beton", "points": [[-119.8, -114.0], [-120.4, -113.3], [-121.9, -112.7], [-124.0, -112.5], [-126.1, -112.7], [-127.6, -113.3], [-128.2, -114.0], [-127.6, -114.7], [-126.1, -115.3], [-124.0, -115.5], [-121.9, -115.3], [-120.4, -114.7]]},
     {"id": "zone_golf_1", "sol": "beton", "points": [[-104.2, -115.0], [-104.7, -114.2], [-106.1, -113.7], [-108.0, -113.5], [-109.9, -113.7], [-111.3, -114.2], [-111.8, -115.0], [-111.3, -115.8], [-109.9, -116.3], [-108.0, -116.5], [-106.1, -116.3], [-104.7, -115.8]]},
-    {"id": "zone_golf_2", "sol": "beton", "points": [[-113.4, -107.0], [-113.9, -106.4], [-115.2, -105.9], [-117.0, -105.7], [-118.8, -105.9], [-120.1, -106.4], [-120.6, -107.0], [-120.1, -107.6], [-118.8, -108.1], [-117.0, -108.3], [-115.2, -108.1], [-113.9, -107.6]]}
+    {"id": "zone_golf_2", "sol": "beton", "points": [[-113.4, -107.0], [-113.9, -106.4], [-115.2, -105.9], [-117.0, -105.7], [-118.8, -105.9], [-120.1, -106.4], [-120.6, -107.0], [-120.1, -107.6], [-118.8, -108.1], [-117.0, -108.3], [-115.2, -108.1], [-113.9, -107.6]]},
+    {"id": "zone_auto_lilas_cour", "sol": "bitume", "points": [[-346.49, -35.28], [-335.92, -59.03], [-329.52, -56.18], [-340.1, -32.43]]}
   ]
 }

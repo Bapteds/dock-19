@@ -78,6 +78,8 @@ export interface ActorInput {
   lying?: { y: number; bend: number };
   /** Penché à la fenêtre d'une voiture : côté (1 = gauche du véhicule) et cap du véhicule. */
   leaning?: { side: 1 | -1; heading: number };
+  /** Assis dans une voiture ouverte : hauteur de ses pieds. */
+  aboard?: number;
   /** Bouclier au bras gauche. */
   shield?: boolean;
   /** Durée voulue d'un clip joué une fois. */
@@ -93,8 +95,8 @@ export interface ActorInput {
 }
 
 /** Portés sur le corps ou tenus pendant une effraction. */
-const GEAR = ['sac_dos', 'sac_butin', 'masque', 'outil_pied_de_biche', 'outil_perceuse', 'trousse_crochets'] as const satisfies readonly AssetId[];
-export type Tool = 'outil_pied_de_biche' | 'outil_perceuse' | 'trousse_crochets';
+const GEAR = ['sac_dos', 'sac_butin', 'masque', 'outil_pied_de_biche', 'outil_perceuse', 'trousse_crochets', 'sac_repas'] as const satisfies readonly AssetId[];
+export type Tool = 'outil_pied_de_biche' | 'outil_perceuse' | 'trousse_crochets' | 'sac_repas';
 
 class Actor {
   readonly root = new Group();
@@ -283,6 +285,8 @@ class Batch {
   dispose(): void { this.geometry.dispose(); }
 }
 
+const BAG = new Vector3();
+
 export class Characters {
   readonly group = new Group();
   private actors = new Map<number, Actor>();
@@ -429,6 +433,7 @@ export class Characters {
         a.body.position.z = -0.07 * a.kick;
         a.root.position.set(i.x + a.knock.x, Math.sin(a.hop * Math.PI) * 0.35, i.z + a.knock.z);
         a.root.rotation.set(0, i.heading, 0);
+        if (i.aboard !== undefined) a.root.position.y = i.aboard;
         if (i.lying) {
           // Sur le dos : la pose debout, basculée, respire encore.
           a.root.position.y = i.lying.y;
@@ -460,7 +465,11 @@ export class Characters {
         const rest = this.restOf(a.model);
         if (gear.bag) this.wear(armed++, gear.bag, m.copy(a.chest.matrixWorld).multiply(rest.chest).multiply(gear.bag === 'sac_dos' ? BACKPACK : DUFFEL), 0.72 + 0.28 * gear.fill);
         if (gear.masked) this.wear(armed++, 'masque', m.copy(a.head.matrixWorld).multiply(rest.head), 1);
-        if (gear.tool && a.wrist) this.wear(armed++, gear.tool, m.copy(a.wrist.matrixWorld).multiply(GRIP), 1);
+        // Le sac pend de sa main : il suit la main, jamais son inclinaison.
+        if (gear.tool === 'sac_repas' && a.wrist) {
+          BAG.setFromMatrixPosition(m.copy(a.wrist.matrixWorld).multiply(GRIP));
+          this.wear(armed++, gear.tool, m.makeRotationY(i.heading).setPosition(BAG), 1);
+        } else if (gear.tool && a.wrist) this.wear(armed++, gear.tool, m.copy(a.wrist.matrixWorld).multiply(GRIP), 1);
       }
       const w = gear?.tool ? undefined : this.weapons.get(i.weapon);
       if (w && a.fade > 0.6 && i.carriedBy === null) {

@@ -9,9 +9,10 @@
 import { CRIME, NAV, PHONE } from '../../data';
 import { linksOf, personOfUnit } from '../npc';
 import { deviceOf, isPhoneLive } from '../phone/read';
-import { V4_OPEN, clamp, distance, plateOf } from '../query';
+import { V4_OPEN, clamp, plateOf } from '../query';
 import type { CaseFile, EntityId, GameState, LinkKind, Message, Photo, PhotoSubject, SimContext, Vec2, VictimPhone } from '../types';
 import { LINE, addStep, caseOfBody, isAround, isNamed, isOpen, lastAct, makeKnown, num, person, putClue, streetName } from './common';
+import { gap, lodgingOf } from './place';
 import { putOff, raiseAlarm, victimsOf } from './discover';
 import { chargeableIds, inspectorOf, settleNames, startInquiry, take } from './inquiry';
 
@@ -127,7 +128,7 @@ const namedCase = (state: GameState): CaseFile | null => state.crime.cases
 
 const isVictim = (c: CaseFile, personId: string): boolean => c.victim?.personId === personId || c.memo[`victime_${personId}`] === true;
 const caseAt = (list: CaseFile[], pos: Vec2, at: number): CaseFile | null => list
-  .find((c) => distance(c.pos, pos) <= CRIME.cases.mergeRange && Math.abs(at - lastAct(c)) <= LINE.around) ?? null;
+  .find((c) => gap(c.pos, pos) <= CRIME.cases.mergeRange && Math.abs(at - lastAct(c)) <= LINE.around) ?? null;
 
 interface Tie { file: CaseFile; link: string }
 /** L'affaire de cette liste que ce sujet montre, et ce qui la relie à celui qui a la photo. */
@@ -139,7 +140,7 @@ function tieOf(state: GameState, list: CaseFile[], subject: PhotoSubject, taken:
       const file = subject.caseId !== null ? list.find((c) => c.id === subject.caseId) : taken && caseAt(list, taken.pos, taken.at);
       return tie(file, subject.type === 'scene' ? 'ton téléphone gardait une photo du lieu du crime' : 'ton téléphone gardait une photo de toi sur les lieux');
     }
-    case 'maison': return tie(list.find((c) => c.buildingId === subject.homeId || c.memo.origine === subject.homeId), 'ton téléphone gardait une photo de la maison');
+    case 'maison': return tie(list.find((c) => lodgingOf(c) === subject.homeId || c.memo.origine === subject.homeId), 'ton téléphone gardait une photo de la maison');
     case 'cible': {
       const name = state.contracts.list.find((k) => k.id === subject.contractId)?.target.name;
       return tie(name === undefined ? null : list.find((c) => c.victim?.name === name), 'ton téléphone gardait une photo de la victime');
@@ -164,7 +165,7 @@ function tieOfMessage(ctx: SimContext, list: CaseFile[], m: Message): Tie | null
   if (a?.type === 'photo') { const tie = tieOf(ctx.state, list, a.subject, null); if (tie) return tie; }
   if (a?.type === 'lieu') {
     const { target } = a;
-    const file = target.type === 'batiment' ? list.find((c) => c.buildingId === target.buildingId && Math.abs(m.at - lastAct(c)) <= LINE.around)
+    const file = target.type === 'batiment' ? list.find((c) => (c.buildingId === target.buildingId || c.homeId === target.buildingId) && Math.abs(m.at - lastAct(c)) <= LINE.around)
       : target.type === 'point' ? caseAt(list, target.pos, m.at) : null;
     if (file) return { file, link: 'un message de ton téléphone donnait le lieu du crime' };
   }

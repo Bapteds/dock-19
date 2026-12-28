@@ -4,6 +4,8 @@ import { bodyDistance, isParked } from '../traffic';
 import { angleDelta, areHostile, cellCenter, cellIndex, distance, headingTo, inRect, isActive, isUpstairs, toCell } from '../query';
 import { PLAYER_ID, type Cell, type EntityId, type MissionState, type SimContext, type Unit, type Vec2, type Vehicle } from '../types';
 import { coverAgainst, coverAt, findCover, findPath, footing, gridCell, isWalkable, lineOfSight, neighbours, ontoMap, ontoPlan, parkedCars } from '../world';
+import { apart } from '../world/deck';
+import { sheetOf } from '../world/sheet';
 import { failOrder, mem } from './state';
 
 // Réglages techniques, sans effet sur l'équilibrage.
@@ -76,7 +78,7 @@ export function pickCell(
   let threat: Unit | null = null;
   if (cover) {
     for (const e of m.units) {
-      if (isActive(e) && e.visible && areHostile(u, e)
+      if (isActive(e) && e.visible && areHostile(u, e) && !apart(e.pos, u.pos)
         && (!threat || distance(e.pos, to) < distance(threat.pos, to))) threat = e;
     }
   }
@@ -104,8 +106,21 @@ export function pathTo(ctx: SimContext, from: Vec2, to: Vec2): Vec2[] | null {
   return path;
 }
 
+/** Dans un immeuble : le passage le plus proche vers le bas ou vers la rue. null dans la rue. Qui le prend ensuite, c'est à `startTrip`. */
+export function wayOut(ctx: SimContext, u: Unit): Vec2 | null {
+  const plan = isUpstairs(u.pos) ? sheetOf(ctx.state, ctx.map)?.plan : null;
+  if (!plan) return null;
+  const ways = [plan.exit?.at, plan.back?.at, plan.ladder?.at, plan.floor > 0 ? plan.stairs.at : null].filter((p) => !!p);
+  return ways.length ? ways.reduce((a, b) => (distance(b, u.pos) < distance(a, u.pos) ? b : a)) : null;
+}
+
 /** Case libre de la zone de sortie la plus proche et accessible, avec son chemin. */
 export function pathToExit(ctx: SimContext, m: MissionState, u: Unit, ignore: readonly EntityId[]): Vec2[] | null {
+  const door = wayOut(ctx, u);
+  if (door) {
+    const to = pickCell(ctx, m, u, door, false, ignore);
+    return to && pathTo(ctx, u.pos, to);
+  }
   const z = m.exitZone;
   let best: Vec2 | null = null;
   let bestD = Infinity;
@@ -252,7 +267,7 @@ export function separate(ctx: SimContext, m: MissionState): void {
       if (b.life !== 'actif' || b.vehicleId !== null) continue;
       let dx = b.pos.x - a.pos.x;
       let dz = b.pos.z - a.pos.z;
-      if (Math.abs(dx) >= min || Math.abs(dz) >= min) continue;
+      if (Math.abs(dx) >= min || Math.abs(dz) >= min || apart(a.pos, b.pos)) continue;
       let d = Math.hypot(dx, dz);
       if (d >= min) continue;
       if (d < 1e-4) { dx = (a.id + b.id) % 2 ? 1 : -1; dz = 1; d = Math.SQRT2; }
@@ -287,7 +302,7 @@ export function aroundVehicles(ctx: SimContext, m: MissionState): void {
     const s = Math.sin(v.heading), c = Math.cos(v.heading);
     const [w, , l] = ASSETS[v.model].size;
     for (const u of m.units) {
-      if (u.life !== 'actif' || u.vehicleId !== null) continue;
+      if (u.life !== 'actif' || u.vehicleId !== null || isUpstairs(u.pos)) continue;
       const dx = u.pos.x - v.pos.x, dz = u.pos.z - v.pos.z;
       if (Math.abs(dx) > l || Math.abs(dz) > l || bodyDistance(v, u.pos) >= gap) continue;
       // Une voiture arrêtée sur son prochain point de passage : il le saute, sinon ils s'attendent l'un l'autre.
@@ -329,7 +344,7 @@ function outOfParked(ctx: SimContext, m: MissionState, v: Pick<Vehicle, 'model' 
     return Math.max(0, least);
   };
   for (const u of m.units) {
-    if (u.life !== 'actif' || u.vehicleId !== null || Math.abs(u.pos.x - v.pos.x) > l || Math.abs(u.pos.z - v.pos.z) > l) continue;
+    if (u.life !== 'actif' || u.vehicleId !== null || isUpstairs(u.pos) || Math.abs(u.pos.x - v.pos.x) > l || Math.abs(u.pos.z - v.pos.z) > l) continue;
     const q = from(u.pos), to = u.path.length ? from(u.path[0]) : null, wanted = to ? Math.min(to.d, narrowest(u.pos, u.path[0])) : u.manId === PLAYER_ID ? gap : 0;
     if (q.d >= wanted) continue;
     const most = u.stats.speed * COMBAT.move.runMult * ctx.dt, out = Math.min(wanted - q.d, most * 2);

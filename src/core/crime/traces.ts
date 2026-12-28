@@ -3,9 +3,11 @@ import { CRIME, WEAPONS } from '../../data';
 import { washRate } from '../city';
 import { peopleNear, personOf, tell } from '../npc';
 import { playerUnit } from '../player/move';
-import { distance, inRect, isActive, newId, unitById } from '../query';
+import { atHome } from '../property/keys';
+import { distance, inRect, isActive, isUpstairs, newId, unitById } from '../query';
 import { PLAYER_ID, type EntityId, type GameState, type SimContext, type Trace, type TraceKind, type Vec2 } from '../types';
 import { lineOfSight } from '../world';
+import { gap, homeAt, setLodging, strangerUnit } from './place';
 import { addStep, inSight, inline, lastAct, linkClue, outing, personIdOf, putClue, range } from './common';
 
 const T = CRIME.traces;
@@ -14,15 +16,17 @@ const FADE = 20, NOTICE = 60, LOOK = 20;
 /** Réparées par quelqu'un ; les autres ne font que s'effacer. */
 const FIXED: ReadonlySet<TraceKind> = new Set<TraceKind>(['vitre', 'porte', 'impact', 'epave']);
 
-export function addTraceAt(ctx: SimContext, kind: TraceKind, pos: Vec2, heading: number, buildingId: string | null, caseId: EntityId | null): void {
+/** `placeId` : maison, bâtiment ou appartement. Un appartement donne l'immeuble dans `buildingId` et le logement dans `homeId`. */
+export function addTraceAt(ctx: SimContext, kind: TraceKind, pos: Vec2, heading: number, placeId: string | null, caseId: EntityId | null): void {
   const { state, map } = ctx, { crime, time } = state;
   // Au même endroit, une trace neuve remplace l'ancienne.
-  const same = crime.traces.find((t) => t.kind === kind && distance(t.pos, pos) < T.sameSpot);
+  const same = crime.traces.find((t) => t.kind === kind && gap(t.pos, pos) < T.sameSpot);
   if (same) { same.strength = 1; same.at = time.now; same.caseId ??= caseId; return; }
   const trace: Trace = {
-    id: newId(state), kind, pos: { ...pos }, heading, buildingId, outside: !map.homes.some((h) => inRect(pos, h.interior)), at: time.now, strength: 1,
+    id: newId(state), kind, pos: { ...pos }, heading, buildingId: placeId, outside: !isUpstairs(pos) && homeAt(map, pos) === null, at: time.now, strength: 1,
     fixedAt: FIXED.has(kind) ? time.now + range(ctx, T.fixAfter) : null, caseId,
   };
+  setLodging(map, trace, placeId);
   crime.traces.push(trace);
   ctx.emit({ type: 'trace_added', trace: { ...trace, pos: { ...trace.pos } } });
   while (crime.traces.length > T.max) remove(ctx, crime.traces[0]);
@@ -111,7 +115,7 @@ function noticeStain(ctx: SimContext, caseId: EntityId): void {
   for (const u of state.mission?.units ?? []) {
     if (!isActive(u) || u.faction === 'equipe' || u.faction === 'gang') continue;
     if (u.enemy === 'agent' || u.enemy === 'inspecteur') { if (sees(u.pos, T.stainPolice)) { noticed(null, 'Un agent'); return; } continue; }
-    if (u.ai?.role !== 'secours' && u.id !== file.memo.patient && tells(u.id, u.pos)) { const id = personIdOf(state, u); noticed(id, id ? u.name : 'Un passant'); return; }
+    if (u.ai?.role !== 'secours' && u.id !== file.memo.patient && tells(u.id, u.pos)) { const id = personIdOf(state, u); noticed(id, id ? u.name : strangerUnit(state, u.pos, u)); return; }
   }
   for (const w of state.crowd.walkers) if (tells(w.id, w.pos)) { const id = w.personId ?? null; noticed(id, (id && personOf(state, id)?.name) || 'Un passant'); return; }
   function tells(id: EntityId, at: Vec2): boolean {
@@ -129,10 +133,11 @@ export function clean(ctx: SimContext): void {
   for (const key in crime.memo) if (key.startsWith('tache_')) delete crime.memo[key];
   ctx.emit({ type: 'stain_changed', stained: false });
 }
-/** À la planque, ou devant un de ses biens. */
+/** À la planque, devant un de ses biens, ou dans son appartement. */
 export function canWash(state: GameState, map: SimContext['map']): boolean {
   const unit = playerUnit(state);
   if (!unit) return state.phase === 'planque';
+  if (isUpstairs(unit.pos)) return isActive(unit) && atHome(state) !== null;
   return isActive(unit) && (inRect(unit.pos, map.hideout.homeZone)
     || map.properties.some((p) => (state.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune' && (inRect(unit.pos, p.homeZone) || distance(unit.pos, p.door) < 2.5)));
 }

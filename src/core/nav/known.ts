@@ -4,9 +4,9 @@ import { contractMarks } from '../contracts';
 import { knownCases } from '../crime';
 import { legacyBonus } from '../economy/legacy';
 import { personOf, personOfUnit } from '../npc';
-import { V4_OPEN, civicOf, distance, districtAt, inRect, isActive, openRelays, rectCenter, rectDistance } from '../query';
+import { V4_OPEN, civicOf, distance, districtAt, inRect, isActive, isUpstairs, openRelays, rectCenter, rectDistance } from '../query';
 import type { CivicDef, DistrictId, EntityId, GameState, MapDef, Memory, Person, SimContext, Vec2 } from '../types';
-import { civicLayout, getMap, interiorOf } from '../world';
+import { civicLayout, getMap, interiorOf, ontoPlan, sheetOf } from '../world';
 
 /** Quartier d'un point, d'après les limites de la carte. null : hors quartier. */
 export function districtOf(map: MapDef, p: Vec2): DistrictId | null {
@@ -109,13 +109,15 @@ export function discover(ctx: SimContext): void {
     if (fresh) ctx.emit({ type: 'place_found', buildingId: b.id, pos: rectCenter(b.rect) });
   }
 }
-/** Pièces vues : celle où il est, et celle dont il passe la porte. Un lieu public est rangé sous son `CivicId`. */
+/** Pièces vues : celle où il est, et celle dont il passe la porte. Un lieu public est rangé sous son `CivicId`, un étage d'immeuble sous `<immeuble>/<étage>`. */
 export function lookAround(ctx: SimContext, p: Vec2): void {
-  const { state, map } = ctx, { homes, nav } = state, civic = civicOf(state);
-  const plan = civic ? civicLayout(civic) : homes.active?.enteredBy ? interiorOf(map, homes.active.homeId) : null;
+  const { state, map } = ctx, { homes, nav } = state, open = isUpstairs(p) ? sheetOf(state, map) : null, civic = open ? null : civicOf(state);
+  const plan = open ? open.plan : civic ? civicLayout(civic) : homes.active?.enteredBy && !homes.active.homeId.includes('/') ? interiorOf(map, homes.active.homeId) : null;
   if (!plan) return;
-  const key = civic ?? homes.active!.homeId, seen = (nav.rooms[key] ??= []);
-  plan.rooms.forEach(({ rect }, i) => { if (!seen.includes(i) && (inRect(p, rect) || rectDistance(p, rect) < 0.6)) seen.push(i); });
+  const key = open ? `${open.tower.id}/${open.sheet.floor}` : civic ?? homes.active!.homeId, seen = (nav.rooms[key] ??= []);
+  // Le plan d'un immeuble est droit, dans son propre repère.
+  const at = open ? ontoPlan(open.tower, p) : p;
+  plan.rooms.forEach(({ rect }, i) => { if (!seen.includes(i) && (inRect(at, rect) || rectDistance(at, rect) < 0.6)) seen.push(i); });
   if (!seen.length) delete nav.rooms[key];
 }
 

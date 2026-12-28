@@ -68,8 +68,10 @@ export class LightMap {
     this.room = room;
     for (const r of [old, room]) {
       if (!r) continue;
+      // Même pièce, autre lumière : une seule écriture.
+      if (r === old && r.rect === room?.rect) continue;
       const box = this.boxOf(r.rect);
-      if (r === old && r.rect !== room?.rect) this.shade(box);
+      if (r === old) this.shade(box);
       this.write(box);
     }
   }
@@ -108,8 +110,10 @@ export class LightMap {
     let any = false;
     for (let v = 0; v < side; v++) for (let u = 0; u < side; u++) if (inMap(map, bx + u, bz + v) && map.cells[cellIndex(map, bx + u, bz + v)] === WALL) { walls[v * side + u] = 1; any = true; }
     const ox = s.x - bx, oz = s.z - bz;
-    for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const dx = torus.x(i) - s.x, dz = torus.z(j) - s.z, d2 = dx * dx + dz * dz, q = d2 / (s.radius * s.radius);
+    // Le rectangle tient dans un morceau : ses lignes se suivent dans la texture.
+    const wide = i1 - i0 + 1, across = Float64Array.from({ length: wide }, (_, n) => torus.x(i0 + n) - s.x), r2 = s.radius * s.radius;
+    for (let j = j0; j <= j1; j++) for (let n = 0, row = torus.index(i0, j), dz = torus.z(j) - s.z; n < wide; n++) {
+      const dx = across[n], d2 = dx * dx + dz * dz, q = d2 / r2;
       if (q >= 1) continue;
       const dist = Math.sqrt(d2);
       // Une enseigne n'éclaire que devant elle.
@@ -121,7 +125,7 @@ export class LightMap {
         for (let k = 0; k <= steps; k++) if (!walls[Math.floor(oz + sz * k) * side + Math.floor(ox + sx * k)]) free = true; else if (free) { blocked = true; break; }
         if (blocked) continue;
       }
-      const f = (sign * facing * s.power * (1 - q) * (1 - q)) / (1 + d2 * 0.07 + s.y * s.y * 0.02), o = torus.index(i, j) * 3;
+      const f = (sign * facing * s.power * (1 - q) * (1 - q)) / (1 + d2 * 0.07 + s.y * s.y * 0.02), o = (row + n) * 3;
       sum[o] += s.r * f; sum[o + 1] += s.g * f; sum[o + 2] += s.b * f;
     }
   }

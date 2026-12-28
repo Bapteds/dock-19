@@ -42,6 +42,35 @@ const coach = () => motor(34, 72, 0.001, (s, at, i) => {
   if (i % 2) s.noise({ at, gain: 0.16, attack: 0.012, decay: 0.012, filter: 'bp', from: 1500, q: 0.7 });
 });
 
+/** Berline de luxe : douze petites poussées égales, rien de sec. Tout est rond et bas, le reste se devine. */
+const hushed = () => motor(84, 168, 0.0001, (s, at, i) => {
+  const g = [1, 0.92, 0.97, 0.9, 0.98, 0.93][i % 6]! * rand(0.97, 1.03);
+  s.tone({ at, from: 132, to: 104, sweep: 0.006, gain: 0.7 * g, attack: 0.002, decay: 0.009 });
+  s.tone({ at, from: 252, to: 226, gain: 0.26 * g, attack: 0.0015, decay: 0.006 });
+  s.noise({ at, gain: 0.12 * g, attack: 0.002, decay: 0.006, filter: 'bp', from: 520, q: 0.7 });
+});
+/** Cabriolet : rond et chantant, la note de l'échappement passe devant le mécanique. */
+const mellow = () => motor(76, 152, 0.0003, (s, at, i) => {
+  const g = [1, 0.7, 0.94, 0.66, 0.97, 0.76, 0.9, 0.7][i % 8]! * rand(0.95, 1.05);
+  s.tone({ at, from: 226, to: 172, sweep: 0.004, gain: 0.7 * g, attack: 0.001, decay: 0.0078 });
+  s.tone({ at, from: 452, to: 385, sweep: 0.003, gain: 0.46 * g, attack: 0.0008, decay: 0.0048 });
+  s.noise({ at, gain: 0.22 * g, attack: 0.0008, decay: 0.003, filter: 'bp', from: 940, q: 0.9 });
+});
+/** 4 x 4 de luxe : gros poumons sous un capot épais. Moins boiteux que le huit cylindres de la police, et plus bas. */
+const massive = () => motor(50, 104, 0.0005, (s, at, i) => {
+  const g = [1, 0.6, 0.9, 0.82, 0.58, 0.94, 0.7, 0.8][i % 8]! * rand(0.94, 1.06);
+  s.tone({ at, from: 124, to: 70, sweep: 0.007, gain: 0.9 * g, decay: 0.013 });
+  s.tone({ at, from: 238, to: 188, sweep: 0.005, gain: 0.42 * g, decay: 0.008 });
+  s.noise({ at, gain: 0.3 * g, attack: 0.001, decay: 0.006, filter: 'bp', from: 430, q: 0.8 });
+});
+/** Course : explosions très serrées, le timbre part dans l'aigu. */
+const shriek = () => motor(118, 236, 0.0001, (s, at, i) => {
+  const g = [1, 0.74, 0.95, 0.7, 0.9][i % 5]! * rand(0.96, 1.04);
+  s.tone({ at, from: 320, to: 236, sweep: 0.0025, gain: 0.5 * g, decay: 0.0038 });
+  s.tone({ at, from: 830, to: 700, sweep: 0.002, gain: 0.5 * g, decay: 0.0021 });
+  s.noise({ at, gain: 0.52 * g, attack: 0.0003, decay: 0.0017, filter: 'bp', from: 2350, q: 1.1 });
+});
+
 /** Gomme sur chaussée sèche : plusieurs plaintes qui se chevauchent, jamais une note fixe. */
 function dryslide(): Float32Array<ArrayBuffer> {
   const s = new Sketch(4.6, 32000);
@@ -101,6 +130,10 @@ export const CAR_LOOPS = {
   moteur_compacte: { rate: 22050, channels: 1, draw: compact },
   moteur_sport: { rate: 22050, channels: 1, draw: race },
   moteur_v8: { rate: 22050, channels: 1, draw: eight },
+  moteur_feutre: { rate: 22050, channels: 1, draw: hushed },
+  moteur_rond: { rate: 22050, channels: 1, draw: mellow },
+  moteur_gros: { rate: 22050, channels: 1, draw: massive },
+  moteur_course: { rate: 22050, channels: 1, draw: shriek },
   moteur_fourgon: { rate: 22050, channels: 1, draw: van },
   moteur_bus: { rate: 22050, channels: 1, draw: coach },
   glisse_sec: { rate: 32000, channels: 1, draw: dryslide },

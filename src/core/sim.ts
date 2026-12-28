@@ -19,7 +19,9 @@ import { applyNavCommand, checkNavCommand, newNav, retrace, stepNav } from './na
 import { applyNpcCommand, checkNpcCommand, newNpc, newPeople, stepNpc, stepPeople } from './npc';
 import { applyPhoneCommand, checkPhoneCommand, linkedCommand, newPhone, seedContacts, stepPhone } from './phone';
 import { applyPlayerCommand, checkPlayerCommand, newPlayer, settlePlayer, stepPlayer } from './player';
-import { applyPropertyCommand, applyTenancyCommand, checkPropertyCommand, checkTenancyCommand, newEstate, stepProperty } from './property';
+import {
+  applyPropertyCommand, applyShowroom, applyTenancyCommand, checkPropertyCommand, checkShowroom, checkTenancyCommand, newEstate, stepProperty,
+} from './property';
 import { JUSTICE } from '../data';
 import { PHONE_OPEN, V4_OPEN, civicOf, noCost } from './query';
 import { createRng, seedRng } from './rng';
@@ -33,6 +35,7 @@ import {
   applyHomeCommand, applyShakedown, applyWorldCommand, checkHomeCommand, checkOnSite, checkShakedown, checkWorldCommand, getMap,
   initWorld, newHomes, settlePlaces, stepWorld,
 } from './world';
+import { applyVenueCommand, checkVenueCommand } from './world/venue';
 
 /** Au-delà, le temps est perdu plutôt que rattrapé (onglet en arrière-plan). */
 const MAX_STEPS_PER_UPDATE = 5;
@@ -190,6 +193,12 @@ export function checkCommand(state: GameState, command: Command): RejectReason |
     case 'toggle_radio':
     case 'stop_task':
       return outing(state) ? checkHomeCommand(state, command) : 'mauvaise_phase';
+    case 'use_venue':
+      return outing(state) ? checkVenueCommand(state, getMap(), command) : 'mauvaise_phase';
+    case 'test_drive':
+    case 'take_display_car':
+    case 'sell_wreck':
+      return outing(state) ? checkShowroom(state, command) : 'mauvaise_phase';
     case 'demand':
       return outing(state) ? checkNpcCommand(state, command) : 'mauvaise_phase';
     case 'collect_racket':
@@ -331,6 +340,14 @@ function applyCommand(ctx: SimContext, command: Command): void {
       case 'toggle_radio':
       case 'stop_task':
         reason = applyHomeCommand(ctx, command);
+        break;
+      case 'use_venue':
+        reason = applyVenueCommand(ctx, command);
+        break;
+      case 'test_drive':
+      case 'take_display_car':
+      case 'sell_wreck':
+        reason = applyShowroom(ctx, command);
         break;
       case 'demand':
         reason = applyNpcCommand(ctx, command);

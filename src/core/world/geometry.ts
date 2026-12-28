@@ -11,10 +11,12 @@ import { cellIndex, inMap, INSIDE, isActive, isUpstairs, cellsOf, onPlacement, t
 import { CELL_KINDS } from '../types';
 import type { ActiveHome, Cell, CellKind, CellRect, CoverLevel, GameState, MapDef, MapObject, MissionState, SheetLayout, TowerDef, Unit, Vec2 } from '../types';
 import { civicDef, civicLayout } from './civicplan';
-import { cellsUnder, parkedCars, type ParkedCar } from './garages';
+import { cellsUnder, cellsUnderShown, parkedCars, shownCars, type ParkedCar } from './garages';
 import { layoutOf } from './home/interior';
 import { homeWindow } from './window';
 import { apart } from './deck';
+import { shutDoors } from './home/doors';
+import { homeById } from './home/flats';
 import { sheetCells, sheetOf, towerById, ontoMap, ontoPlan } from './sheet';
 
 /** Dès `WALK_STOP` on ne marche plus, dès `COVER` on est à couvert, dès `SIGHT_STOP` on ne voit plus. */
@@ -53,6 +55,8 @@ interface Grid {
   taken: number;
   /** Voitures rangées et leur place : le même tableau tant que rien ne change. */
   parked: readonly ParkedCar[];
+  /** Voitures exposées par les vendeurs. */
+  shown: ReturnType<typeof shownCars>;
   /** Intérieur ouvert et sa version : voir `homes.active`. */
   home: ActiveHome | null;
   homeRevision: number;
@@ -87,21 +91,27 @@ let heapSize = 0;
 const sameRect = (a: CellRect, b: CellRect) => a.cx === b.cx && a.cz === b.cz && a.w === b.w && a.d === b.d;
 
 /** Étage d'immeuble : une petite grille à part, dans le repère de son plan. Les fonctions publiques y ramènent les points, et rendent de vraies places. */
-let sheetGrid: { tower: TowerDef; plan: SheetLayout; revision: number; grid: Grid } | null = null;
+let sheetGrid: { tower: TowerDef; plan: SheetLayout; revision: number; /** Logement ouvert. */ entered: string | null; /** Voitures exposées. */ shown: ReturnType<typeof shownCars>; grid: Grid } | null = null;
+const NONE: ReturnType<typeof shownCars> = [];
 function gridUpstairs(state: GameState, map: MapDef): Grid | null {
   const open = sheetOf(state, map);
   if (!open) return null;
-  const { plan, sheet, tower } = open;
-  if (sheetGrid?.plan === plan && sheetGrid.revision === sheet.revision && sheetGrid.grid.map === map) return sheetGrid.grid;
-  const { cx: x0, cz: z0, w, d } = plan.rect, cells = sheetCells(plan);
+  const { plan, sheet, tower } = open, { active } = state.homes, shown = tower.venue ? shownCars(state, map) : NONE, entered = active?.enteredBy ? active.homeId : null;
+  if (sheetGrid?.plan === plan && sheetGrid.revision === sheet.revision && sheetGrid.entered === entered && sheetGrid.shown === shown && sheetGrid.grid.map === map) return sheetGrid.grid;
+  const { cx: x0, cz: z0, w, d } = plan.rect, cells = sheetCells(plan, shutDoors(state, plan));
+  // Une voiture exposée dedans : posée sur la nappe, droite comme elle.
+  for (const c of shown) {
+    if (c.at.pos.level !== INSIDE + sheet.floor) continue;
+    cellsUnderShown({ ...c, at: { pos: ontoPlan(tower, c.at.pos), heading: c.at.heading - tower.angle } }, (x, z) => { if (x >= x0 && z >= z0 && x < x0 + w && z < z0 + d) cells[(z - z0) * w + x - x0] = Math.max(cells[(z - z0) * w + x - x0], CODE.basse); });
+  }
   const grid: Grid = {
-    map, mission: state.mission, wanted: plan.rect, props: 0, containers: 0, removals: 0, vehicles: 0, taken: 0, parked: [], home: null, homeRevision: 0, x0, z0, w, d,
+    map, mission: state.mission, wanted: plan.rect, props: 0, containers: 0, removals: 0, vehicles: 0, taken: 0, parked: [], shown: [], home: null, homeRevision: 0, x0, z0, w, d,
     base: cells, cells, over: new Map(), zone: new Int32Array(w * d), labels: 0,
   };
   // Les tableaux de travail sont à la taille de la fenêtre, bien plus grande.
   gridOf(state, map);
   labelZones(grid);
-  sheetGrid = { tower, plan, revision: sheet.revision, grid };
+  sheetGrid = { tower, plan, revision: sheet.revision, entered, shown, grid };
   return grid;
 }
 interface Upstairs { g: Grid; tower: TowerDef; level: number }
@@ -135,11 +145,13 @@ function gridOf(state: GameState, map: MapDef): Grid {
   const props = mission ? mission.props.length : 0;
   const containers = mission ? mission.containers.length : 0;
   const removals = mission ? Number(mission.memo.grille ?? 0) : 0;
-  const vehicles = traffic.gridVersion, taken = traffic.takenObjects.length, parked = parkedCars(state, map);
+  const vehicles = traffic.gridVersion, taken = traffic.takenObjects.length, parked = parkedCars(state, map), shown = shownCars(state, map);
   const home = state.homes.active, homeRevision = home ? home.revision : 0;
-  const g = cached;
-  if (g && g.map === map && g.mission === mission && (!mission || sameRect(g.wanted, mission.area))) {
-    if (g.props === props && g.removals === removals && g.vehicles === vehicles && g.taken === taken && g.parked === parked
+  const g = cached, known = g !== null && g.map === map && g.mission === mission && (!mission || sameRect(g.wanted, mission.area));
+  const wanted: CellRect = known ? g.wanted : mission ? { ...mission.area } : homeWindow(map);
+  // Une sortie qui commence, une partie rechargée : même fenêtre, seules les cases qui diffèrent changent.
+  if (g && (known || (g.map === map && sameRect(g.wanted, wanted)))) {
+    if (known && g.props === props && g.removals === removals && g.vehicles === vehicles && g.taken === taken && g.parked === parked && g.shown === shown
       && g.home === home && g.homeRevision === homeRevision) {
       if (g.containers === containers) return g;
       // Un corps se traverse : la plupart des ajouts ne changent rien.
@@ -150,18 +162,29 @@ function gridOf(state: GameState, map: MapDef): Grid {
         return g;
       }
     }
+    g.mission = mission;
     g.props = props;
     g.containers = containers;
     g.removals = removals;
     g.vehicles = vehicles;
     g.taken = taken;
     g.parked = parked;
+    g.shown = shown;
     g.home = home;
     g.homeRevision = homeRevision;
     updateGrid(g, overrides(state, g));
     return g;
   }
-  const wanted: CellRect = mission ? { ...mission.area } : homeWindow(map);
+  const grid = bareGrid(map, wanted);
+  Object.assign(grid, { mission, props, containers, removals, vehicles, taken, parked, shown, home, homeRevision });
+  grid.over = overrides(state, grid);
+  for (const [i, code] of grid.over) grid.cells[i] = code;
+  labelZones(grid);
+  cached = grid;
+  return grid;
+}
+/** Une fenêtre de la carte nue. Zones à faire. */
+function bareGrid(map: MapDef, wanted: CellRect): Grid {
   const x0 = Math.max(map.x0, wanted.cx), z0 = Math.max(map.z0, wanted.cz);
   const w = Math.max(1, Math.min(map.x0 + map.width, wanted.cx + wanted.w) - x0), d = Math.max(1, Math.min(map.z0 + map.depth, wanted.cz + wanted.d) - z0);
   const size = w * d;
@@ -180,15 +203,17 @@ function gridOf(state: GameState, map: MapDef): Grid {
     const row = cellIndex(map, x0, z0 + z);
     base.set(map.cells.subarray(row, row + w), z * w);
   }
-  const grid: Grid = {
-    map, mission, wanted, props, containers, removals, vehicles, taken, parked, home, homeRevision, x0, z0, w, d,
+  return {
+    map, mission: null, wanted, props: -1, containers: 0, removals: 0, vehicles: 0, taken: 0, parked: NOTHING, shown: NOTHING, home: null, homeRevision: 0, x0, z0, w, d,
     base, cells: base.slice(), over: new Map(), zone: new Int32Array(size), labels: 0,
   };
-  grid.over = overrides(state, grid);
-  for (const [i, code] of grid.over) grid.cells[i] = code;
+}
+const NOTHING: never[] = [];
+/** Au chargement : la fenêtre de la vieille ville, carte nue. La première sortie n'a plus qu'à y poser ce qui a changé. */
+export function warmGrid(map: MapDef): void {
+  const grid = bareGrid(map, homeWindow(map));
   labelZones(grid);
   cached = grid;
-  return grid;
 }
 
 /** Tout ce que l'état ajoute à la carte ou lui retire. */
@@ -215,8 +240,9 @@ function overrides(state: GameState, g: Grid): Map<number, number> {
     }
   }
   const home = state.homes.active;
-  const def = home?.enteredBy ? g.map.homes.find((h) => h.id === home.homeId) : undefined;
-  if (home && def) {
+  const def = home?.enteredBy ? homeById(g.map, home.homeId) : null;
+  // Un appartement est dans la grille de son étage.
+  if (home && def && def.towerId === undefined) {
     // Intérieur ouvert, à sa vraie place : le bloc plein du bâtiment se creuse, cloisons et meubles s'y posent.
     const { interior: r } = def, { walls, furniture } = layoutOf(def);
     for (let z = r.cz; z < r.cz + r.d; z++) for (let x = r.cx; x < r.cx + r.w; x++) set(x, z, CODE.libre);
@@ -258,6 +284,7 @@ function overrides(state: GameState, g: Grid): Map<number, number> {
       }
     }
   }
+  for (const c of g.shown) if (c.at.pos.level === undefined) cellsUnderShown(c, (x, z) => put(x, z, ASSETS[c.model].cover === 'haute' ? CODE.haute : CODE.basse));
   for (const p of g.parked) cellsUnder(p, (x, z) => put(x, z, ASSETS[p.car.model].cover === 'haute' ? CODE.haute : CODE.basse));
   if (mission) {
     for (const p of mission.props) {
@@ -318,24 +345,37 @@ function splits(g: Grid, x: number, z: number): boolean {
   return groups > 1;
 }
 
+/** Par bandes : chaque suite de cases libres d'une ligne rejoint celles qu'elle touche au-dessus, puis tout le monde prend le numéro de son groupe. */
+let roots = new Int32Array(1024);
+function rootOf(label: number): number {
+  while (roots[label] !== label) label = roots[label] = roots[roots[label]];
+  return label;
+}
 function labelZones(g: Grid): void {
   const { cells, zone, w, d } = g, size = w * d;
-  zone.fill(0);
   let label = 0;
-  for (let start = 0; start < size; start++) {
-    if (cells[start] || zone[start]) continue;
-    label++;
-    let head = 0, tail = 0;
-    queue[tail++] = start;
-    zone[start] = label;
-    while (head < tail) {
-      const i = queue[head++], x = i % w;
-      if (x + 1 < w && !cells[i + 1] && !zone[i + 1]) { zone[i + 1] = label; queue[tail++] = i + 1; }
-      if (x > 0 && !cells[i - 1] && !zone[i - 1]) { zone[i - 1] = label; queue[tail++] = i - 1; }
-      if (i + w < size && !cells[i + w] && !zone[i + w]) { zone[i + w] = label; queue[tail++] = i + w; }
-      if (i >= w && !cells[i - w] && !zone[i - w]) { zone[i - w] = label; queue[tail++] = i - w; }
+  for (let row = 0; row < size; row += w) {
+    for (let i = row, end = row + w; i < end; i++) {
+      if (cells[i]) { zone[i] = 0; continue; }
+      let own = 0, before = 0;
+      for (; i < end && !cells[i]; i++) {
+        const above = row ? zone[i - w] : 0;
+        if (above && above !== before) {
+          const root = rootOf(above);
+          if (!own) own = root; else if (root !== own) { if (root < own) { roots[own] = root; own = root; } else roots[root] = own; }
+        }
+        before = above;
+        if (!own) {
+          own = ++label;
+          if (label >= roots.length) { const more = new Int32Array(roots.length * 2); more.set(roots); roots = more; }
+          roots[own] = own;
+        }
+        zone[i] = own;
+      }
+      if (i < end) zone[i] = 0;
     }
   }
+  for (let i = 0; i < size; i++) if (zone[i]) zone[i] = rootOf(zone[i]);
   g.labels = label;
 }
 
@@ -682,6 +722,8 @@ function inSmoke(mission: MissionState, a: Vec2, b: Vec2): boolean {
   const len2 = dx * dx + dz * dz;
   if (len2 <= COMBAT.smoke.sightInside ** 2) return false;
   return mission.smokes.some(({ pos, radius }) => {
+    // Celle d'un autre étage, ou de la rue, ne cache rien ici.
+    if (apart(pos, a)) return false;
     const t = Math.max(0, Math.min(1, ((pos.x - a.x) * dx + (pos.z - a.z) * dz) / len2));
     return Math.hypot(a.x + dx * t - pos.x, a.z + dz * t - pos.z) < radius;
   });
@@ -856,7 +898,7 @@ export function findCover(state: GameState, map: MapDef, around: Vec2, threats: 
     }
     if ((x !== homeX || z !== homeZ) && activeOnCell(state, x, z, up)) continue;
     const real = up && fires.length ? back(up, spot) : spot;
-    if (fires.some((f) => Math.hypot(f.pos.x - real.x, f.pos.z - real.z) <= f.radius)) continue;
+    if (fires.some((f) => !apart(f.pos, real) && Math.hypot(f.pos.x - real.x, f.pos.z - real.z) <= f.radius)) continue;
     // Au bord du rayon, une couverture haute ne vaut plus qu'une basse toute proche.
     const score = worst - (dist / Math.max(radius, 1)) * (PROTECTION.haute - PROTECTION.basse);
     found.push({ cell: { cx: x, cz: z }, score, open });

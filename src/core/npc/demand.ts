@@ -10,8 +10,8 @@ import {
   type DemandId, type EntityId, type Furniture, type GameState, type Interaction, type Mind, type NpcCommand, type RejectReason,
   type SimContext, type Unit, type Vec2,
 } from '../types';
-import { getMap, homeById, interiorOf, lineOfSight } from '../world';
-import { createMind, getPoint, go, hold, num, openScene, setPoint, temperOf, type Scene } from './common';
+import { getMap, homeById, interiorOf, lineOfSight, toHome } from '../world';
+import { createMind, getPoint, go, hold, num, onMap, openScene, setPoint, temperOf, type Scene } from './common';
 import { alarm, decide, isAimedAt, isStartled, react, threatTo } from './react';
 import { addGrudge, noteSight } from './witness';
 
@@ -129,9 +129,9 @@ export const isStalling = (mind: Mind | undefined): boolean => mind?.reaction ==
 function atSafe(s: Scene, mind: Mind, u: Unit): boolean {
   const safe = safeOf(s.ctx.state, mind);
   if (!safe) { mind.demand = null; return false; }
-  if (rectDistance(u.pos, safe.rect) <= SAFE_REACH) { hold(s, u); return true; }
+  if (rectDistance(s.def ? toHome(s.ctx.map, s.def, u.pos) : u.pos, safe.rect) <= SAFE_REACH) { hold(s, u); return true; }
   if (!getPoint(mind.memo, 'coffre')) {
-    const at = rectCenter(safe.rect);
+    const at = onMap(s, rectCenter(safe.rect));
     setPoint(mind.memo, 'coffre', at);
     if (!go(s, u, at, false)) mind.demand = null;
   } else if (!u.path.length) mind.demand = null; // coincé : on peut le lui redemander
@@ -150,7 +150,7 @@ function fulfil(s: Scene, mind: Mind, u: Unit, what: DemandId, fake: boolean): v
     money = Math.round(ctx.rng.int(...(isShopkeeper(mind, u) ? NPC.demand.shopCash : NPC.demand.cash)) * (fake ? FAKE_SHARE : 1));
     addDirty(ctx, money, 'coup');
     // Son portefeuille et ses clés : la maison s'ouvrira sans bruit la prochaine fois.
-    if (mind.residentId !== null && !fake) giveKey(ctx, mind.residentId.split(':')[0]);
+    if (mind.residentId !== null && !fake && homeById(ctx.map, mind.residentId.split(':')[0])) giveKey(ctx, mind.residentId.split(':')[0]);
   } else if (what === 'silence' && !fake) memo.tait = true;
   ctx.emit({ type: 'demand_met', unitId: u.id, pos: { ...u.pos }, what, money });
   if (what === 'partir') {

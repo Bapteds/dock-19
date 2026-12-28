@@ -8,6 +8,7 @@ import { checkExtract, checkStart, extract, startMission, stepMission, stepStree
 import { DISTRICT_PLAN } from './plan';
 import { addHeat, stepHeat } from './police';
 import { stepShops } from './shops';
+import { warmGrid } from './geometry';
 import { stepHomes } from './home';
 import { stepRacketeering } from './racket';
 import { stepRemoteResults } from './remote';
@@ -34,6 +35,16 @@ export { checkOnSite, newFronts, placesOf } from './sortie';
 export { checkOuting, startOuting } from './sortie';
 /** V3. Cambriolages et intérieurs. `interiorOf` et `needleAt` : aussi pour le rendu, `npc` et l'interface. */
 export { applyHomeCommand, checkHomeCommand, floorInteractions, homeById, homeFacts, homeInteractions, interiorOf, needleAt, newHomes, type HomeFacts } from './home';
+/**
+ * Vague 5. Appartements : `homeDef` est `homeById` sur la ville. `homeState` se lit, `marksOf` s'écrit. `fromHome` et `toHome` : du plan de l'immeuble à la carte
+ * et retour. `startTrip` : seule façon de changer d'étage sans le personnage. Voir docs/grande-carte/ETAT-IMMEUBLES.md.
+ */
+export { flatsOf, fromHome, holdDoor, homeDef, homeState, inHome, marksOf, passageOf, startTrip, toHome, towerDoor } from './home';
+/**
+ * Lieux de tous les jours, voir docs/grande-carte/ETAT-LIEUX.md. `isVenueOpen` : la seule source des heures. `counterNear` : comptoir à portée. `venueState` se lit,
+ * `venueMarks` s'écrit. `use_venue` passe par `checkVenueCommand` et `applyVenueCommand`.
+ */
+export { applyVenueCommand, checkVenueCommand, counterNear, isVenueOpen, venueAt, venueById, venueMarks, venueShops, venueState, type UseVenue } from './venue';
 /** V3. Missions à distance, pour `combat/remote` et l'interface : lieu, nom, places de départ en temps réel. */
 export { isTargeted, remotePlace, remoteSpots, type RemotePlace } from './remote';
 /** V3. Racket suivi. `fairDues` : la somme juste, pour l'interface aussi. */
@@ -44,6 +55,8 @@ export { checkArrival, endArrival, meetingSpot, startArrival, startVisitor, type
 /** `hasScene` : cet événement se joue dans la rue. `openTrap` : le piège d'un rendez-vous (`Deal.trap`) se referme. */
 export { closeIncident, hasScene, incidentResult, openIncident, openTrap, policeCalls } from './phone';
 
+/** Vrai si deux places ne sont pas au même niveau : pont et dessous, étages d'un immeuble, rue. */
+export { apart } from './deck';
 /** Voitures rangées et leur place, planque et biens : ce que le rendu dessine est ce qui bouche la grille. */
 export { parkedCars, type ParkedCar } from './garages';
 /** V4. Commissariat, tribunal, prison. `doorState` : la porte d'une maison vue de dehors. */
@@ -167,3 +180,6 @@ export { floorName, floorOf, ontoMap, ontoPlan, sheetLayout, sheetOf, towerById 
 /** Mer, rivière, terrains nommés et bouts de route fermés, en polygones : pour le rendu et les cartes. */
 export { inTerrain, ROAD_ENDS, SHORES, TERRAINS, type RoadEnd, type Shore, type Terrain, type TerrainKind } from './shores';
 export { RESERVES } from './quarters';
+
+// Faite une fois, au chargement : la première sortie n'a pas à l'attendre.
+warmGrid(CITY);

@@ -6,6 +6,7 @@ import type { AgendaItem, AppId, GameState, PhoneNotice, TextRef } from '../type
 import { searchPlace } from '../crime';
 import { contactById, nameOf, shortNameOf } from './contacts';
 import { getMap } from '../world';
+import { meetingsOf } from './meetings';
 import { spanOf, streetName } from './people';
 import { deviceOf } from './read';
 
@@ -76,6 +77,10 @@ export function agendaOf(state: GameState): AgendaItem[] {
   for (const d of state.phone.deals) {
     const c = contactById(state, d.contactId);
     add(`marche:${d.id}`, 'rendezvous', d.stage === 'sur_place' ? 'rendezvous_la' : d.way, d.stage === 'sur_place' ? now : d.at, { nom: c ? nameOf(state, c) : '', rue: d.streetId || d.pos ? streetName(d) : '' }, d.pos);
+  }
+  for (const { contactId, until: at, place } of meetingsOf(state)) {
+    const c = contactById(state, contactId);
+    if (c) add(`verre:${contactId}`, 'rendezvous', 'rendezvous', at, { nom: nameOf(state, c), rue: place.name }, place.door);
   }
   for (const c of state.contracts.list) if (c.status === 'accepte') add(`contrat:${c.id}`, 'contrat', 'contrat', c.until, { titre: c.title });
   for (const f of state.crime.cases) if (f.known && f.warrant && !f.warrant.done && state.phone.memo[`mandat:${f.id}`] === true) add(`mandat:${f.id}`, 'proces', 'mandat', f.warrant.at, { rue: streetName(f), lieu: searchPlace(map, f) });

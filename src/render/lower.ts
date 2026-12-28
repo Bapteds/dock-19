@@ -16,7 +16,7 @@ import { ChunkMesh } from './chunks';
 import type { City } from './city';
 import { roofOf, type Roof } from './roof';
 import { sendRows, Torus, torusTexture, type Sector } from './sectors';
-import { LOW_GLSL, LOW_RES, patchMaterial, REFLECT_LAYER, U } from './shared';
+import { isTree, LOW_GLSL, LOW_RES, patchMaterial, REFLECT_LAYER, U } from './shared';
 import { planAt } from './skyline';
 
 /** Hauteur gardée : un rez-de-chaussée. */
@@ -215,7 +215,7 @@ export class Lowering {
     }
     for (const i of own) { this.stamp(i, this.built, 1); yield; this.volumes[i].cap = this.capOf(i); yield; }
     for (const o of city.objects(s.key)) {
-      if (THIN.has(o.asset) || o.asset.startsWith('arbre') || this.shape(o.asset).high < GROUND_FLOOR + WORTH) continue;
+      if (THIN.has(o.asset) || isTree(o.asset) || this.shape(o.asset).high < GROUND_FLOOR + WORTH) continue;
       const c = rectCenter(o.rect), i = this.add(o.asset, c.x, c.z, turnOf(o), s.key);
       if (i) this.stamp(i, this.things, 0);
     }

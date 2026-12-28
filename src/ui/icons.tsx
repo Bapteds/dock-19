@@ -91,6 +91,10 @@ const ICONS = {
   nuage: <path {...S} d="M6.500 18a4.500 4.500 0 0 1 .3-9 6 6 0 0 1 11.500 1.500A3.800 3.800 0 0 1 18 18z" />,
   brume: <path {...S} d="M4 7h12M8 11h12M3 15h13M8 19h11" />,
   orage: <path {...S} d="M6 14a4 4 0 0 1 .5-8 5.500 5.500 0 0 1 10.500 1 3.600 3.600 0 0 1 .5 7M13 11l-3.500 5h4L10.500 21" />,
+  // Immeubles.
+  ascenseur: <path {...S} d="M4 3h16v18H4zM12 3v18M6.500 11L8 8.500 9.500 11zM14.500 13l1.500 2.500 1.500-2.500z" />,
+  escalier: <path {...S} d="M3 20h5v-5h5v-5h5V5h3" />,
+  echelle: <path {...S} d="M7 2v20M17 2v20M7 6.500h10M7 12h10M7 17.500h10" />,
 } as const;
 
 export type IconId = keyof typeof ICONS;

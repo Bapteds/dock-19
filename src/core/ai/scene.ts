@@ -7,17 +7,20 @@
  *   de tomber, il entre, fouille et ressort.
  * L'équipage que `crime` envoie à une perquisition prend le rôle `police` le temps de la fouille (`memo.prete`), sans changer
  * de camp : il n'est toujours l'ennemi de personne.
+ * Appelé à un étage, `crime` le fait monter ; sur le palier, il est conduit d'ici de la même façon (`memo.palier` = l'appel) : il regarde, voit
+ * une porte forcée, s'annonce, puis entre et fait le tour des pièces. Il ne repère que ce qu'il voit, et il somme avant d'agir.
  * Une menace passe avant : en `combat`, `police.ts` reprend la main. Véhicule parti ou détruit : la scène est finie.
  */
-import { CRIME, POLICE } from '../../data';
+import { AI, CRIME, POLICE } from '../../data';
 import { casesOf, clearsCrowd } from '../crime/emergency';
 import { isStained } from '../crime/traces';
 import { promote, walkersNear } from '../crowd';
-import { angleDelta, cellCenter, distance, headingTo, isActive, toCell, vehicleById } from '../query';
+import { angleDelta, cellCenter, distance, headingTo, isActive, isUpstairs, rectCenter, toCell, vehicleById } from '../query';
 import { callPlace, callStatus } from '../traffic';
 import { PLAYER_ID, type CaseFile, type EmergencyCall, type EntityId, type GameState, type Unit, type Vec2, type Vehicle, type Walker } from '../types';
-import { getMap, isWalkable, lineOfSight } from '../world';
+import { coverAt, doorState, findPath, floorOf, homeDef, inHome, isWalkable, lineOfSight, ontoMap, sheetOf } from '../world';
 import { callPatrol } from '../world/police';
+import { apart } from '../world/deck';
 import { isArresting, serveWarrant } from './arrest';
 import { type AiUnit, type Brain, act, bark, find, getPoint, goTo, hold, num, remember, setPoint } from './common';
 
@@ -54,6 +57,7 @@ function carOf(b: Brain, u: AiUnit): Vehicle | null {
 
 /** Policier venu par un véhicule de secours. Vrai : cette réflexion est faite. */
 export function thinkScene(b: Brain, u: AiUnit): boolean {
+  if (typeof u.ai.memo.palier === 'number' && isLent(u)) { visit(b, u); return true; }
   const car = carOf(b, u), { memo } = u.ai;
   if (!car) {
     return typeof memo.scene === 'number' && finish(b, u);
@@ -140,6 +144,7 @@ function surface(_b: Brain, u: AiUnit): void {
 export function stepScenes(b: Brain): void {
   const { state } = b.ctx;
   if (state.time.tick % EVERY) return;
+  for (const call of state.crime.calls) if (call.kind === 'police' && call.status === 'sur_place' && isUpstairs(call.pos)) stepLanding(b, call);
   for (const car of state.traffic.vehicles) {
     if (car.role !== 'secours') continue;
     const status = callStatus(state, car.id), place = callPlace(car);
@@ -153,14 +158,14 @@ export function stepScenes(b: Brain): void {
     }
     if (status !== 'sur_place') continue;
     const agents = crew.map((id) => find(b, id)).filter((u): u is AiUnit => u !== null && u.ai !== null && isOfficer(u) && isActive(u)
-      && u.faction !== 'police' && u.vehicleId === null && u.ai.mode !== 'combat' && u.ai.mode !== 'fuite' && !isArresting(u as AiUnit) && getPoint(u as AiUnit, 'dedans') === null && distance(u.pos, place) <= RADIUS + 5);
+      && u.faction !== 'police' && u.vehicleId === null && !isUpstairs(u.pos) && u.ai.mode !== 'combat' && u.ai.mode !== 'fuite' && !isArresting(u as AiUnit) && getPoint(u as AiUnit, 'dedans') === null && distance(u.pos, place) <= RADIUS + 5);
     const call = state.crime.calls.find((c) => c.vehicleId === car.id);
     if (agents.length && !spotChief(b, agents, ownCases(state, call), searched(b, place) !== null, noiseOf(state, call))) talk(b, agents, place, !call || clearsCrowd(state, call));
   }
   // Venus sans voiture, faute de place dans la rue : ils ouvrent l'œil comme les autres.
   for (const call of state.crime.calls) {
     if (call.kind !== 'police' || call.vehicleId !== null || call.status !== 'sur_place') continue;
-    const agents = call.unitIds.map((id) => find(b, id)).filter((u): u is AiUnit => u !== null && u.ai !== null && isOfficer(u) && isActive(u) && u.vehicleId === null && u.ai.role === 'secours');
+    const agents = call.unitIds.map((id) => find(b, id)).filter((u): u is AiUnit => u !== null && u.ai !== null && isOfficer(u) && isActive(u) && u.vehicleId === null && !isUpstairs(u.pos) && u.ai.role === 'secours');
     if (agents.length) spotChief(b, agents, ownCases(state, call), false, noiseOf(state, call));
   }
 }
@@ -170,15 +175,15 @@ const DOUBT = 3, LOOK = 14, WARN = 2, PATIENCE = 10, CLOSE = 9;
 const ownCases = (state: GameState, call: EmergencyCall | undefined): CaseFile[] => (call ? casesOf(state, call).filter((c) => c.byPlayer) : []);
 /** Encore chez sa victime : les agents fouillent la maison, une cloison ne le cache pas. */
 function stillInside({ homes: { active: at } }: GameState, own: readonly CaseFile[]): boolean {
-  return at !== null && at.enteredBy !== null && own.some((c) => c.buildingId === at.homeId);
+  return at !== null && at.enteredBy !== null && own.some((c) => (c.homeId ?? c.buildingId) === at.homeId);
 }
 /** Sur le lieu de son propre crime, ce qui le trahit : une arme en main, des vêtements tachés, ou être encore chez la victime. */
 const suspicious = (state: GameState, me: Unit, own: readonly CaseFile[], noise: Vec2 | null): boolean =>
   (own.length > 0 || noise !== null) && (me.weapon.id !== 'poings' || isStained(state) || stillInside(state, own) || insideAt(state, noise));
 /** Appelés pour du bruit, sans affaire connue (`memo.bruit_<appel>` de `crime`), ils trouvent quelqu'un dans la maison d'où il venait. */
 function insideAt({ homes: { active: at } }: GameState, noise: Vec2 | null): boolean {
-  const home = noise && at?.enteredBy ? getMap().homes.find((h) => h.id === at.homeId) : undefined;
-  return !!home && !!noise && distance(home.doorOutside, noise) <= CLOSE;
+  const home = noise && at?.enteredBy ? homeDef(at.homeId) : null;
+  return !!home && !!noise && !apart(home.doorOutside, noise) && distance(home.doorOutside, noise) <= CLOSE;
 }
 const noiseOf = ({ crime }: GameState, call: { id: EntityId; pos: Vec2 } | undefined): Vec2 | null => (call && crime.memo[`bruit_${call.id}`] === true ? call.pos : null);
 /** Le personnage se trahit sur le lieu de son propre crime (`suspicious`), ou il est recherché : les agents de la scène le prennent en chasse et préviennent les autres. `mandate` : ils fouillent chez lui, armé ou recherché ils viennent l'arrêter, après une sommation (`arrest.ts`). */
@@ -186,7 +191,7 @@ function spotChief(b: Brain, agents: AiUnit[], own: readonly CaseFile[], mandate
   const { ctx } = b, { state } = ctx, me = state.mission?.units.find((u) => u.manId === PLAYER_ID), lead = agents[0], { memo } = lead.ai;
   const wanted = state.police.level > 0, look = wanted ? LOOK : CLOSE;
   const wary = me && isActive(me) && me.vehicleId === null && (wanted || (mandate && me.weapon.id !== 'poings') || suspicious(state, me, own, noise))
-    && agents.some((a) => distance(a.pos, me.pos) <= look && (stillInside(state, own) || insideAt(state, noise) || lineOfSight(state, ctx.map, a.pos, me.pos)));
+    && agents.some((a) => distance(a.pos, me.pos) <= look && !apart(a.pos, me.pos) && (stillInside(state, own) || insideAt(state, noise) || lineOfSight(state, ctx.map, a.pos, me.pos)));
   if (!wary || !state.mission) { memo.doute = 0; return false; }
   memo.doute = num(lead, 'doute') + 1;
   if (!wanted && !mandate && memo.doute === WARN) bark(b, lead, 'police');
@@ -202,6 +207,96 @@ function spotChief(b: Brain, agents: AiUnit[], own: readonly CaseFile[], mandate
   for (const u of agents) { u.faction = 'police'; u.ai.role = 'police'; u.ai.mode = 'combat'; remember(b, u, me); }
   return true;
 }
+
+// --- Appelés à un étage ------------------------------------------------------------------
+
+/** Secondes : il regarde le palier en sortant de l'ascenseur, il s'annonce à la porte et attend, il regarde chaque pièce. De si près, il voit partout. Du seuil, il voit une pièce. */
+const LANDING = 2.5, ANNOUNCE = 3, ROOM = 1.5, NEXT_TO = 1.6, THRESHOLD = 2.2;
+
+/** Une fois par demi-seconde. Les agents du palier regardent ; le premier est prêté le temps de fouiller le logement ouvert. */
+function stepLanding(b: Brain, call: EmergencyCall): void {
+  const { state } = b.ctx;
+  const agents = call.unitIds.map((id) => find(b, id)).filter((u): u is AiUnit => u !== null && u.ai !== null && isOfficer(u) && isActive(u) && isUpstairs(u.pos)
+    && u.faction !== 'police' && u.ai.mode !== 'combat' && u.ai.mode !== 'fuite' && !isArresting(u as AiUnit));
+  if (!agents.length || spotUpstairs(b, call, agents)) return;
+  const lead = agents[0], { memo } = lead.ai;
+  if (memo.palier === call.id || b.now >= call.leavesAt) return;
+  lead.ai.role = 'police';
+  Object.assign(memo, { prete: true, palier: call.id, palierE: 0, palierA: b.now + LANDING });
+  hold(b, lead);
+}
+/** Vu pour de bon : à cet étage, sans mur, devant lui ou tout près. Accroupi contre un meuble, il faut venir dessus. */
+function spots({ ctx: { state, map } }: Brain, a: Unit, me: Unit, look: number): boolean {
+  const d = distance(a.pos, me.pos);
+  if (apart(a.pos, me.pos) || d > look || !lineOfSight(state, map, a.pos, me.pos)) return false;
+  return d <= NEXT_TO || (Math.abs(angleDelta(a.heading, headingTo(a.pos, me.pos))) <= (AI.sightAngleDeg * Math.PI) / 360
+    && !(me.crouched && coverAt(state, map, toCell(me.pos)) !== 'aucune'));
+}
+/** Comme `spotChief`, mais jamais à travers un mur, et même recherché il a le temps de réagir : sommé, puis tenu en joue s'il garde son arme. Vrai s'ils le tiennent à l'œil. */
+function spotUpstairs(b: Brain, call: EmergencyCall, agents: AiUnit[]): boolean {
+  const { ctx } = b, { state } = ctx, { mission } = state, me = mission?.units.find((u) => u.manId === PLAYER_ID), lead = agents[0], { memo } = lead.ai;
+  const wanted = state.police.level > 0, look = wanted ? LOOK : CLOSE;
+  const seers = me && isActive(me) && (wanted || suspicious(state, me, ownCases(state, call), noiseOf(state, call))) ? agents.filter((a) => spots(b, a, me, look)) : [];
+  // Sorti de sa vue, le doute retombe peu à peu : la fouille reprend.
+  if (!seers.length || !me || !mission) { memo.doute = Math.max(0, num(lead, 'doute') - 1); return false; }
+  memo.doute = num(lead, 'doute') + 1;
+  for (const u of seers) { hold(b, u); u.ai.memo.trajet = null; u.heading = headingTo(u.pos, me.pos); }
+  if (memo.doute === WARN) bark(b, seers[0], 'police');
+  if (memo.doute < PATIENCE) return true;
+  callPatrol(ctx, mission, me.pos, POLICE.levels[0].arrivalDelay, POLICE.heat.witness);
+  for (const u of agents) {
+    giveBack(u);
+    serveWarrant(b, u, me);
+    u.ai.memo.scene = null;
+  }
+  // Ils ne sont plus à cet appel, sinon `crime` les ferait redescendre en pleine arrestation.
+  const rest = call.unitIds.filter((id) => !agents.some((u) => u.id === id));
+  if (rest.length) call.unitIds = rest;
+  return true;
+}
+/** Rendu à `crime`. L'appel reste noté : ce logement est déjà fouillé. */
+function giveBack(u: AiUnit): void {
+  if (u.ai.memo.prete !== true) return;
+  u.ai.memo.prete = null;
+  u.ai.role = 'secours';
+}
+/** Une réflexion sur le palier : regarder, aller à la porte forcée, s'annoncer, chaque pièce, ressortir. */
+function visit(b: Brain, u: AiUnit): void {
+  const { memo } = u.ai, { state, map } = b.ctx, call = state.crime.calls.find((c) => c.id === memo.palier), open = sheetOf(state, map);
+  const next = (wait: number) => { memo.palierE = num(u, 'palierE') + 1; memo.palierA = b.now + wait; };
+  if (!call || call.status !== 'sur_place' || b.now >= call.leavesAt || !open || floorOf(u.pos) !== open.sheet.floor) { giveBack(u); return; }
+  // Il a quelqu'un sous les yeux : il ne bouge plus.
+  if (num(u, 'doute') > 0) return;
+  if (b.now < num(u, 'palierA')) {
+    if (memo.palierE === 0) u.heading += Math.PI / 4;
+    return;
+  }
+  // La porte qu'il voit d'ici : celle qu'on a ouverte de force ou crochetée. Refermée, rien ne la distingue.
+  const at = state.homes.active, flat = at?.enteredBy ? open.plan.flats.find((f) => f.open && f.id === at.homeId && doorState(state, f.id) !== 'fermee') : undefined;
+  if (!flat) { giveBack(u); return; }
+  const { home } = flat, step = num(u, 'palierE');
+  if (step === 0) {
+    if (distance(u.pos, home.doorOutside) > NEXT_TO && !goTo(b, u, home.doorOutside, false)) return;
+    hold(b, u);
+    u.heading = headingTo(u.pos, ontoMap(open.tower, rectCenter(home.interior)));
+    bark(b, u, 'police');
+    next(ANNOUNCE);
+    return;
+  }
+  const rooms = open.plan.rooms.map((r) => ({ ...ontoMap(open.tower, rectCenter(r.rect)), level: u.pos.level })).filter((p) => inHome(map, home, p))
+    .sort((p, q) => distance(p, home.doorOutside) - distance(q, home.doorOutside));
+  const to = rooms[step - 1] ?? (step === rooms.length + 1 ? home.doorOutside : null);
+  if (!to) { giveBack(u); return; }
+  const path = findPath(state, map, u.pos, to);
+  // Du seuil, il voit la pièce : il n'en fait pas le tour. Pour ressortir, il va jusqu'à la porte.
+  const near = step <= rooms.length && inHome(map, home, u.pos) && distance(u.pos, to) <= THRESHOLD && lineOfSight(state, map, u.pos, to);
+  if (path && !near && !goTo(b, u, path[path.length - 1] ?? to, false)) return;
+  if (near) u.heading = headingTo(u.pos, to);
+  next(path ? ROOM : 0);
+  hold(b, u);
+  memo.trajet = null;
+}
+
 function talk(b: Brain, agents: AiUnit[], place: Vec2, clear: boolean): void {
   const { ctx, now } = b, lead = agents[0], calm = (w: Walker) => w.memo.peur !== true && w.action !== 'mains_levees';
   const near = [...walkersNear(ctx, place, RADIUS + REACH)].filter(calm).sort((p, q) => distance(p.pos, place) - distance(q.pos, place));

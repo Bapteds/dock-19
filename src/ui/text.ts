@@ -1,8 +1,8 @@
 /** Textes et formats français. */
 import { dirtyOf } from '../core/economy';
 import { content, placeOf } from '../core/query';
-import type { Foes, HomeFacts } from '../core/world';
-import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GANGS, GEAR, HIDEOUT, MILESTONES, NAV, REMOTE, SHOPS, STREETS, WEAPONS, type SquadData } from '../data';
+import { floorName, homeById, type Foes, type HomeFacts } from '../core/world';
+import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GANGS, GEAR, HIDEOUT, MILESTONES, NAV, REMOTE, SHOPS, STREETS, VENUES, WEAPONS, type SquadData } from '../data';
 import { type DistrictId,
   MILESTONE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId, type ProtectionId,
   type FenceId, type GoodFamily, type HomeLevel, type MapDef, type MissionKind, type MissionOutcome, type MissionStage, type NoticeCause, type RejectReason,
@@ -138,6 +138,9 @@ export const SERVICE_NAMES: Record<ServiceKind, (fenceId: FenceId | null) => str
   avocat: () => 'L\'avocat', hopital: () => 'L\'hôpital',
 };
 export const HOME_NAMES: Record<HomeLevel, string> = { modeste: 'Maison modeste', moyen: 'Maison ordinaire', aise: 'Belle maison', luxe: 'Maison de luxe' };
+export const FLAT_NAMES: Record<HomeLevel, string> = { modeste: 'Appartement modeste', moyen: 'Appartement ordinaire', aise: 'Bel appartement', luxe: 'Appartement de luxe' };
+/** `<immeuble>/<étage>/<porte>`. */
+export const isFlat = (homeId: string): boolean => homeId.includes('/');
 export const REMOTE_NAMES: Record<RemoteKind, string> = {
   attaquer: 'Attaque', defendre: 'Défense', racketter: 'Racket', cambrioler: 'Cambriolage', escorter: 'Escorte', surveiller: 'Surveillance',
 };
@@ -146,8 +149,17 @@ export const zoneName = (id: DistrictId | null): string => (id === null ? 'Hors 
 export function targetName(map: MapDef, t: RemoteTarget): string {
   if (t.type === 'rue') return STREETS[t.streetId].name;
   if (t.type === 'commerce') return SHOPS[t.shopId].name;
-  const home = map.homes.find((h) => h.id === t.homeId);
-  return home ? `${home.kind === 'commerce' ? 'Boutique' : HOME_NAMES[home.level]}, ${placeOf(map, { streetId: home.streetId, pos: home.doorOutside })}` : 'Une maison';
+  return homeName(map, t.homeId);
+}
+/** « Belle maison, Rue du Moulin », ou « Bel appartement, Promenade de la Baie, 4e étage ». */
+export function homeName(map: MapDef, homeId: string): string {
+  // Une boutique d'un lieu porte le nom du lieu, ou le sien dans une galerie.
+  const [venueId, floor, shop] = homeId.split('/'), venue = VENUES[venueId!];
+  if (venue && (!floor || floor === '0')) return venue.shops?.[shop ?? ''] ?? venue.name;
+  const home = homeById(map, homeId);
+  if (!home) return isFlat(homeId) ? 'Un appartement' : 'Une maison';
+  const kind = home.kind === 'commerce' ? 'Boutique' : (isFlat(homeId) ? FLAT_NAMES : HOME_NAMES)[home.level];
+  return `${kind}, ${placeOf(map, { streetId: home.streetId, pos: home.doorOutside })}${home.floor === undefined ? '' : `, ${floorName(home.floor)}`}`;
 }
 
 export const MISSION_NAMES: Record<MissionKind, string> = {

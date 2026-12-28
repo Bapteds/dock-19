@@ -164,7 +164,7 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   ground(g, s, view, level);
   if (level) drawHouses(g, s, view, level);
   const inside = me.there ? insideOf(s, me.pos) : null;
-  if (inside) outline(g, view, inside.rect, C.toi, 2);
+  if (inside) outline(g, view, inside.buildingId ?? inside.rect, C.toi, 2);
   if (hovered?.kind === 'batiment') outline(g, view, hovered.id, C.contour, 2);
   if (card?.subject.kind === 'batiment') outline(g, view, card.subject.id, C.contour, 2.5);
   searchZone(g, s, view, u);
@@ -172,7 +172,7 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   if (level < 2) crests(g, s, view, far ? 13 : 20, field);
   const at = toMap(view, me.pos);
   if (me.there) field.take(at.x, at.y, 25);
-  const floor = inside && `${inside.name}, rez-de-chaussée`;
+  const floor = inside && (inside.venueId ? inside.name : inside.floor === undefined ? `${inside.name}, rez-de-chaussée` : `Immeuble, ${inside.floor ? inside.name : 'hall'}`);
   if (floor && !field.text(at.x, at.y + 28, widthOf(g, floor, 14), 14)) field.take(at.x, at.y + 28, 14);
 
   // D'abord les places des repères, puis les noms autour.
@@ -534,6 +534,7 @@ function CardBox({ card, close, show }: { card: Card; close: () => void; show: (
       {f.also && <p>{f.also}</p>}
       {f.owner && <p class="doux">{f.owner}</p>}
       {f.lines.map((l) => <p key={l}>{l}</p>)}
+      {!!f.flats?.length && <div class="fiche-boutons">{f.flats.map((x) => <Button key={x.id} onClick={() => { store.sound('clic'); show({ ...card, subject: { kind: 'batiment', id: x.id } }); }}>{x.name}</Button>)}</div>}
       {f.actions.length > 0 && <p class="fiche-actions">{f.actions.join(', ')}</p>}
       {placing || own ? <MarkerForm key={own?.id ?? 'neuf'} id={own?.id ?? null} pos={own?.pos ?? at} icon={own?.icon ?? 'point'} note={own?.note ?? (x.kind === 'batiment' ? f.title.slice(0, NAV.noteMax) : '')} done={() => { refresh(); close(); }} /> : null}
       {!placing && (
@@ -641,8 +642,8 @@ function Districts({ s, here }: { s: GameState; here: DistrictId | null }) {
           store.sound('clic');
           setOpen(wide ? null : id);
           if (wide || !view) return;
-          const q = landOf(map).districts.find((d) => d.id === id)!;
-          lookAt(q.mid, clamp(Math.min(view.width / (q.x1 - q.x0), view.height / (q.z1 - q.z0)) * 0.8, lowest(), AREA));
+          const q = landOf(map).districts.find((d) => d.id === id);
+          if (q) lookAt(q.mid, clamp(Math.min(view.width / (q.x1 - q.x0), view.height / (q.z1 - q.z0)) * 0.8, lowest(), AREA));
         }}><b class="grandit">{DISTRICTS[id].name}</b><small class={s.districts[id].controlled ? 'mieux' : 'doux'}>{seen ? tally(s, id) : 'Inconnu'}</small></button>
         {wide && seen && <Reputation value={s.districts[id].reputation} />}
         {wide && !isFullyKnown(s, id) && <Button command={ask} why={whyNot(s, ask)} onClick={() => refresh()}>{seen ? 'Payer pour les lieux cachés' : 'Payer un informateur'} <b class="chiffre">{money(NAV.intelCost)}</b></Button>}

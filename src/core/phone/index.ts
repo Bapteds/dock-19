@@ -4,7 +4,7 @@
  *
  * Il n'invente aucune règle : il appelle les systèmes existants, avec leurs contrôles et leurs prix.
  * `read` : lectures sans dépendance, pour les modules bas (`player`, `npc`, `nav`). `contacts` : répertoire. `device` : l'appareil.
- * `bonds` : relations. `meet` : rencontres et touche E. `trips`, `guests` : venues. `deals` : rendez-vous. `calls`, `talk`, `messages`,
+ * `bonds` : relations. `meet` : rencontres et touche E. `trips`, `guests` : venues. `deals` : marchés. `meetings` : où se retrouver. `calls`, `talk`, `messages`,
  * `photos` : ce qui se dit. `friends`, `pacts`, `incidents`, `victim` : ce qui se joue. `screen` : ce que l'écran montre.
  */
 import type { SimContext } from '../types';
@@ -15,6 +15,7 @@ import { stepDeals } from './deals';
 import { stepDevice, stepOut } from './device';
 import { stepFriends } from './friends';
 import { stepIncidents } from './incidents';
+import { stepMeetings } from './meetings';
 import { stepMessages } from './messages';
 import { stepPacts } from './pacts';
 import { stepTrips } from './trips';
@@ -52,6 +53,7 @@ export function stepPhone(ctx: SimContext): void {
   stepMessages(ctx);
   stepIncidents(ctx);
   stepFriends(ctx);
+  stepMeetings(ctx);
   stepPacts(ctx);
   stepVictims(ctx);
 }

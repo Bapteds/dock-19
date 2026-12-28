@@ -66,7 +66,7 @@ export class Sirens {
     const { x, z } = call.pos, { band } = way, middle = rectCenter(band);
     const gate = way.axis === 'z' ? { x: middle.x, z: z < middle.z ? band.cz : band.cz + band.d } : { x: x < middle.x ? band.cx : band.cx + band.w, z: middle.z };
     const dx = gate.x - x, dz = gate.z - z, share = Math.min(1, (left * speed) / (Math.abs(dx) + Math.abs(dz) || 1));
-    return { key: `c${call.id}`, loop, level: 0.85 * Math.min(1, left / 1.5), rate: 1.01, pos: { x: x + dx * share, z: z + dz * share } };
+    return { key: `c${call.id}`, loop, level: 0.85 * Math.min(1, left / 1.5), rate: 1.01, pos: { x: x + dx * share, z: z + dz * share, level: 0 } };
   }
 
   private assign(sources: Source[]): void {
@@ -84,7 +84,7 @@ export class Sirens {
     for (const voice of this.voices) {
       const s = sources.find((x) => x.key === voice.key);
       if (!s) { voice.loop.set(0); continue; }
-      const d = space.distance(s.pos), wall = space.wall(s.pos), reach = REACH[s.loop] ?? 22;
+      const d = space.distance(s.pos), wall = space.skyline(s.pos), reach = REACH[s.loop] ?? 22;
       const fade = Math.max(0, Math.min(1, (FADE_TO - d) / (FADE_TO - FADE_FROM)));
       voice.loop.echo(Math.min(0.55, d / 160));
       voice.loop.set(s.level * wall.gain * fade * (reach / (reach + d)), space.pan(s.pos), Math.min(wall.cutoff * 1.5, Math.max(700, 7500 * Math.exp(-d / 60))), s.rate);

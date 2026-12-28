@@ -25,6 +25,7 @@
     "cambriolage": ["Cambriolage {lieu}", "Un logement visité {lieu}", "Porte forcée {lieu}"],
     "braquage": ["Braquage {lieu}", "Un commerce attaqué {lieu}"],
     "vol_voiture": ["Une voiture volée {lieu}", "Vol de voiture {lieu}"],
+    "accident": ["Accident de la route {lieu}", "Accident de voiture {lieu}", "Un accident {lieu}", "Les secours appelés {lieu}", "Constat après un accident {lieu}"],
     "incendie": ["Incendie {lieu}", "Les pompiers appelés {lieu}"],
     "enlevement": ["Enlèvement {lieu}", "Emmené de force {lieu}"],
     "mandat": ["Enquête {lieu} : un mandat signé", "Le juge signe : l'étau se resserre"],

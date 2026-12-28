@@ -17,6 +17,7 @@ import {
 import { applyWorldCommand, checkOuting, checkWorldCommand, endOuting, getMap, isWalkable, startOuting, footing } from '../world';
 import { announce, applyArrest, checkArrest, drivesOff, isArrested, readCaught, seize } from './arrest';
 import { applyBody, checkBody, dropBody, stepBody } from './body';
+import { stepFloor } from './floors';
 import { carsAround, hasSurrendered, idleIntent, intentOf, isDirect, isHeld, movePlayerOn, playerSpeed, playerUnit } from './move';
 import { announceOutfit, applyOutfit, checkOutfit } from './outfit';
 import { applyHand, checkHand } from './weapons';
@@ -47,7 +48,7 @@ export function playerAim(state: GameState): DirectAim | null {
 }
 
 /** Notes de `player.memo` qui ne valent que pour une sortie. */
-const OUTING_NOTES = ['appui', 'tenuX', 'tenuZ', 'libreA', 'pasA', 'sortieA', 'tombeA', 'tombeX', 'tombeZ', 'rendu'] as const;
+const OUTING_NOTES = ['appui', 'tenuX', 'tenuZ', 'libreA', 'pasA', 'sortieA', 'tombeA', 'tombeX', 'tombeZ', 'rendu', 'etage', 'sens'] as const;
 
 /** Commandes sans objet dans un lieu public fermé. */
 const NO_INSIDE: ReadonlySet<PlayerCommand['type']> = new Set<PlayerCommand['type']>([
@@ -116,6 +117,7 @@ export function stepPlayer(ctx: SimContext): void {
     }
   } else player.velocity.x = player.velocity.z = 0;
   stepBody(ctx, unit);
+  stepFloor(ctx, unit);
   footsteps(ctx, unit);
   pocketLoot(ctx);
 }

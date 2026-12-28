@@ -1421,6 +1421,23 @@
       ],
       "animations": []
     },
+    "barriere_levante": {
+      "file": "objets/barriere_levante.glb",
+      "category": "accessoire",
+      "tris": 206,
+      "bytes": 9140,
+      "min": [
+        -2.49,
+        0,
+        -0.2
+      ],
+      "max": [
+        2.46,
+        1.08,
+        0.2
+      ],
+      "animations": []
+    },
     "bateau": {
       "file": "ville/bateau.glb",
       "category": "batiment",
@@ -2829,6 +2846,40 @@
         13,
         13.207,
         8
+      ],
+      "animations": []
+    },
+    "casse_bureau": {
+      "file": "ville/casse_bureau.glb",
+      "category": "batiment",
+      "tris": 621,
+      "bytes": 14276,
+      "min": [
+        -2.53,
+        0,
+        -2
+      ],
+      "max": [
+        2.5,
+        3.47,
+        2
+      ],
+      "animations": []
+    },
+    "casse_bureau_loin": {
+      "file": "ville/casse_bureau_loin.glb",
+      "category": "batiment",
+      "tris": 30,
+      "bytes": 4560,
+      "min": [
+        -2.4,
+        0,
+        -1.9
+      ],
+      "max": [
+        2.1,
+        3.46,
+        1.9
       ],
       "animations": []
     },
@@ -4838,6 +4889,23 @@
       ],
       "animations": []
     },
+    "enseigne_galerie": {
+      "file": "objets/enseigne_galerie.glb",
+      "category": "accessoire",
+      "tris": 326,
+      "bytes": 9264,
+      "min": [
+        -2,
+        0,
+        -0.48
+      ],
+      "max": [
+        2,
+        7.995,
+        0.48
+      ],
+      "animations": []
+    },
     "entrepot": {
       "file": "ville/entrepot.glb",
       "category": "batiment",
@@ -4988,6 +5056,23 @@
         0.838,
         1.856,
         0.287
+      ],
+      "animations": []
+    },
+    "fanions": {
+      "file": "objets/fanions.glb",
+      "category": "accessoire",
+      "tris": 340,
+      "bytes": 9864,
+      "min": [
+        -3.986,
+        0,
+        -0.065
+      ],
+      "max": [
+        3.986,
+        4,
+        0.065
       ],
       "animations": []
     },
@@ -5841,6 +5926,40 @@
       ],
       "animations": []
     },
+    "galerie_terrasses": {
+      "file": "ville/galerie_terrasses.glb",
+      "category": "batiment",
+      "tris": 5428,
+      "bytes": 114820,
+      "min": [
+        -26,
+        0,
+        -16.1
+      ],
+      "max": [
+        26,
+        9.029,
+        16
+      ],
+      "animations": []
+    },
+    "galerie_terrasses_loin": {
+      "file": "ville/galerie_terrasses_loin.glb",
+      "category": "batiment",
+      "tris": 256,
+      "bytes": 8764,
+      "min": [
+        -25.46,
+        0,
+        -15.46
+      ],
+      "max": [
+        25.46,
+        8.9,
+        15.19
+      ],
+      "animations": []
+    },
     "garage": {
       "file": "ville/garage.glb",
       "category": "batiment",
@@ -6025,6 +6144,652 @@
         0.838,
         1.863,
         0.287
+      ],
+      "animations": []
+    },
+    "hopital_nord": {
+      "file": "ville/hopital_nord.glb",
+      "category": "batiment",
+      "tris": 2828,
+      "bytes": 59980,
+      "min": [
+        -19,
+        0,
+        -9
+      ],
+      "max": [
+        19,
+        16.56,
+        9
+      ],
+      "animations": []
+    },
+    "hopital_nord_loin": {
+      "file": "ville/hopital_nord_loin.glb",
+      "category": "batiment",
+      "tris": 148,
+      "bytes": 6908,
+      "min": [
+        -18.47,
+        0,
+        -8.47
+      ],
+      "max": [
+        18.47,
+        15.2,
+        8.79
+      ],
+      "animations": []
+    },
+    "imm_applique": {
+      "file": "interieurs/imm_applique.glb",
+      "category": "accessoire",
+      "tris": 140,
+      "bytes": 7472,
+      "min": [
+        -0.16,
+        0,
+        -0.1
+      ],
+      "max": [
+        0.16,
+        0.5,
+        0.1
+      ],
+      "animations": []
+    },
+    "imm_ascenseur_ferme": {
+      "file": "interieurs/imm_ascenseur_ferme.glb",
+      "category": "accessoire",
+      "tris": 285,
+      "bytes": 9200,
+      "min": [
+        -1,
+        0,
+        -1
+      ],
+      "max": [
+        1,
+        2.4,
+        1
+      ],
+      "animations": []
+    },
+    "imm_ascenseur_ouvert": {
+      "file": "interieurs/imm_ascenseur_ouvert.glb",
+      "category": "accessoire",
+      "tris": 193,
+      "bytes": 7616,
+      "min": [
+        -1,
+        0,
+        -1
+      ],
+      "max": [
+        1,
+        2.4,
+        1
+      ],
+      "animations": []
+    },
+    "imm_baie_vitree": {
+      "file": "interieurs/imm_baie_vitree.glb",
+      "category": "accessoire",
+      "tris": 178,
+      "bytes": 7220,
+      "min": [
+        -1.45,
+        0,
+        -0.1
+      ],
+      "max": [
+        1.45,
+        2.4,
+        0.1
+      ],
+      "animations": []
+    },
+    "imm_balcon": {
+      "file": "interieurs/imm_balcon.glb",
+      "category": "accessoire",
+      "tris": 393,
+      "bytes": 10488,
+      "min": [
+        -1.45,
+        0,
+        -0.8
+      ],
+      "max": [
+        1.45,
+        1.1,
+        0.8
+      ],
+      "animations": []
+    },
+    "imm_banc_hall": {
+      "file": "interieurs/imm_banc_hall.glb",
+      "category": "accessoire",
+      "tris": 140,
+      "bytes": 5848,
+      "min": [
+        -0.9,
+        0,
+        -0.26
+      ],
+      "max": [
+        0.9,
+        0.5,
+        0.26
+      ],
+      "animations": []
+    },
+    "imm_bar": {
+      "file": "interieurs/imm_bar.glb",
+      "category": "accessoire",
+      "tris": 400,
+      "bytes": 12040,
+      "min": [
+        -0.95,
+        0,
+        -0.8
+      ],
+      "max": [
+        0.95,
+        2,
+        0.8
+      ],
+      "animations": []
+    },
+    "imm_boites_ancien": {
+      "file": "interieurs/imm_boites_ancien.glb",
+      "category": "accessoire",
+      "tris": 228,
+      "bytes": 6912,
+      "min": [
+        -0.95,
+        0,
+        -0.175
+      ],
+      "max": [
+        0.95,
+        1.7,
+        0.175
+      ],
+      "animations": []
+    },
+    "imm_boites_luxe": {
+      "file": "interieurs/imm_boites_luxe.glb",
+      "category": "accessoire",
+      "tris": 316,
+      "bytes": 11184,
+      "min": [
+        -0.95,
+        0,
+        -0.2
+      ],
+      "max": [
+        0.95,
+        1.8,
+        0.2
+      ],
+      "animations": []
+    },
+    "imm_boites_modeste": {
+      "file": "interieurs/imm_boites_modeste.glb",
+      "category": "accessoire",
+      "tris": 236,
+      "bytes": 7420,
+      "min": [
+        -0.95,
+        0,
+        -0.175
+      ],
+      "max": [
+        0.95,
+        1.5,
+        0.175
+      ],
+      "animations": []
+    },
+    "imm_canape_angle": {
+      "file": "interieurs/imm_canape_angle.glb",
+      "category": "accessoire",
+      "tris": 346,
+      "bytes": 10740,
+      "min": [
+        -1.4,
+        0,
+        -0.95
+      ],
+      "max": [
+        1.4,
+        0.8,
+        0.95
+      ],
+      "animations": []
+    },
+    "imm_compteur": {
+      "file": "interieurs/imm_compteur.glb",
+      "category": "accessoire",
+      "tris": 169,
+      "bytes": 7204,
+      "min": [
+        -0.3,
+        0,
+        -0.1
+      ],
+      "max": [
+        0.3,
+        1,
+        0.1
+      ],
+      "animations": []
+    },
+    "imm_comptoir_gardien": {
+      "file": "interieurs/imm_comptoir_gardien.glb",
+      "category": "accessoire",
+      "tris": 303,
+      "bytes": 10268,
+      "min": [
+        -0.95,
+        0,
+        -0.475
+      ],
+      "max": [
+        0.95,
+        1.3,
+        0.475
+      ],
+      "animations": []
+    },
+    "imm_cuisine_ouverte": {
+      "file": "interieurs/imm_cuisine_ouverte.glb",
+      "category": "accessoire",
+      "tris": 386,
+      "bytes": 10092,
+      "min": [
+        -1.4,
+        0,
+        -0.85
+      ],
+      "max": [
+        1.4,
+        1.2,
+        0.85
+      ],
+      "animations": []
+    },
+    "imm_escalier_descend": {
+      "file": "interieurs/imm_escalier_descend.glb",
+      "category": "accessoire",
+      "tris": 379,
+      "bytes": 8884,
+      "min": [
+        -1,
+        0,
+        -1
+      ],
+      "max": [
+        1,
+        1.1,
+        1
+      ],
+      "animations": []
+    },
+    "imm_escalier_monte": {
+      "file": "interieurs/imm_escalier_monte.glb",
+      "category": "accessoire",
+      "tris": 539,
+      "bytes": 13352,
+      "min": [
+        -1,
+        0,
+        -1
+      ],
+      "max": [
+        1,
+        2.4,
+        1
+      ],
+      "animations": []
+    },
+    "imm_escalier_palier": {
+      "file": "interieurs/imm_escalier_palier.glb",
+      "category": "accessoire",
+      "tris": 504,
+      "bytes": 10964,
+      "min": [
+        -1,
+        0,
+        -1
+      ],
+      "max": [
+        1,
+        2.4,
+        1
+      ],
+      "animations": []
+    },
+    "imm_fenetre_secours": {
+      "file": "interieurs/imm_fenetre_secours.glb",
+      "category": "accessoire",
+      "tris": 171,
+      "bytes": 6888,
+      "min": [
+        -0.6,
+        0,
+        -0.1
+      ],
+      "max": [
+        0.6,
+        2.4,
+        0.1
+      ],
+      "animations": []
+    },
+    "imm_grand_coffre": {
+      "file": "interieurs/imm_grand_coffre.glb",
+      "category": "accessoire",
+      "tris": 344,
+      "bytes": 12216,
+      "min": [
+        -0.475,
+        0,
+        -0.4
+      ],
+      "max": [
+        0.475,
+        1.7,
+        0.4
+      ],
+      "animations": []
+    },
+    "imm_grande_plante": {
+      "file": "interieurs/imm_grande_plante.glb",
+      "category": "accessoire",
+      "tris": 334,
+      "bytes": 14212,
+      "min": [
+        -0.49,
+        0,
+        -0.49
+      ],
+      "max": [
+        0.49,
+        2.3,
+        0.49
+      ],
+      "animations": []
+    },
+    "imm_oeuvre": {
+      "file": "interieurs/imm_oeuvre.glb",
+      "category": "accessoire",
+      "tris": 124,
+      "bytes": 7804,
+      "min": [
+        -0.85,
+        0,
+        -0.1
+      ],
+      "max": [
+        0.85,
+        1.3,
+        0.1
+      ],
+      "animations": []
+    },
+    "imm_paillasson_a": {
+      "file": "interieurs/imm_paillasson_a.glb",
+      "category": "accessoire",
+      "tris": 36,
+      "bytes": 2800,
+      "min": [
+        -0.375,
+        0,
+        -0.225
+      ],
+      "max": [
+        0.375,
+        0.03,
+        0.225
+      ],
+      "animations": []
+    },
+    "imm_paillasson_b": {
+      "file": "interieurs/imm_paillasson_b.glb",
+      "category": "accessoire",
+      "tris": 30,
+      "bytes": 2692,
+      "min": [
+        -0.4,
+        0,
+        -0.25
+      ],
+      "max": [
+        0.4,
+        0.03,
+        0.25
+      ],
+      "animations": []
+    },
+    "imm_piano": {
+      "file": "interieurs/imm_piano.glb",
+      "category": "accessoire",
+      "tris": 337,
+      "bytes": 9068,
+      "min": [
+        -0.8,
+        0,
+        -0.95
+      ],
+      "max": [
+        0.8,
+        1.6,
+        0.95
+      ],
+      "animations": []
+    },
+    "imm_plante_palier": {
+      "file": "interieurs/imm_plante_palier.glb",
+      "category": "accessoire",
+      "tris": 254,
+      "bytes": 8744,
+      "min": [
+        -0.225,
+        0,
+        -0.225
+      ],
+      "max": [
+        0.225,
+        1.1,
+        0.225
+      ],
+      "animations": []
+    },
+    "imm_porte_ancienne": {
+      "file": "interieurs/imm_porte_ancienne.glb",
+      "category": "accessoire",
+      "tris": 192,
+      "bytes": 7460,
+      "min": [
+        -0.5,
+        0,
+        -0.12
+      ],
+      "max": [
+        0.5,
+        2.2,
+        0.12
+      ],
+      "animations": []
+    },
+    "imm_porte_hall": {
+      "file": "interieurs/imm_porte_hall.glb",
+      "category": "accessoire",
+      "tris": 210,
+      "bytes": 6956,
+      "min": [
+        -0.5,
+        0,
+        -0.12
+      ],
+      "max": [
+        0.5,
+        2.2,
+        0.12
+      ],
+      "animations": []
+    },
+    "imm_porte_luxe": {
+      "file": "interieurs/imm_porte_luxe.glb",
+      "category": "accessoire",
+      "tris": 164,
+      "bytes": 8136,
+      "min": [
+        -0.5,
+        0,
+        -0.12
+      ],
+      "max": [
+        0.5,
+        2.2,
+        0.12
+      ],
+      "animations": []
+    },
+    "imm_porte_modeste": {
+      "file": "interieurs/imm_porte_modeste.glb",
+      "category": "accessoire",
+      "tris": 130,
+      "bytes": 6064,
+      "min": [
+        -0.5,
+        0,
+        -0.12
+      ],
+      "max": [
+        0.5,
+        2.2,
+        0.12
+      ],
+      "animations": []
+    },
+    "imm_secours_depart": {
+      "file": "interieurs/imm_secours_depart.glb",
+      "category": "accessoire",
+      "tris": 408,
+      "bytes": 9892,
+      "min": [
+        -2,
+        0,
+        -0.7
+      ],
+      "max": [
+        2,
+        3.9,
+        0.7
+      ],
+      "animations": []
+    },
+    "imm_secours_etage": {
+      "file": "interieurs/imm_secours_etage.glb",
+      "category": "accessoire",
+      "tris": 626,
+      "bytes": 12836,
+      "min": [
+        -2,
+        0,
+        -0.7
+      ],
+      "max": [
+        2,
+        2.8,
+        0.7
+      ],
+      "animations": []
+    },
+    "imm_secours_haut": {
+      "file": "interieurs/imm_secours_haut.glb",
+      "category": "accessoire",
+      "tris": 625,
+      "bytes": 13640,
+      "min": [
+        -2,
+        0,
+        -0.7
+      ],
+      "max": [
+        2,
+        1.2,
+        0.7
+      ],
+      "animations": []
+    },
+    "imm_table_basse": {
+      "file": "interieurs/imm_table_basse.glb",
+      "category": "accessoire",
+      "tris": 370,
+      "bytes": 11076,
+      "min": [
+        -0.75,
+        0,
+        -0.4
+      ],
+      "max": [
+        0.75,
+        0.45,
+        0.4
+      ],
+      "animations": []
+    },
+    "imm_tableau_affichage": {
+      "file": "interieurs/imm_tableau_affichage.glb",
+      "category": "accessoire",
+      "tris": 86,
+      "bytes": 3996,
+      "min": [
+        -0.6,
+        0,
+        -0.03
+      ],
+      "max": [
+        0.6,
+        0.95,
+        0.03
+      ],
+      "animations": []
+    },
+    "imm_tapis_hall": {
+      "file": "interieurs/imm_tapis_hall.glb",
+      "category": "accessoire",
+      "tris": 50,
+      "bytes": 3060,
+      "min": [
+        -0.8,
+        0,
+        -1.9
+      ],
+      "max": [
+        0.8,
+        0.02,
+        1.9
+      ],
+      "animations": []
+    },
+    "imm_velo_mur": {
+      "file": "interieurs/imm_velo_mur.glb",
+      "category": "accessoire",
+      "tris": 380,
+      "bytes": 10076,
+      "min": [
+        -0.85,
+        0,
+        -0.2
+      ],
+      "max": [
+        0.85,
+        1.2,
+        0.2
       ],
       "animations": []
     },
@@ -6229,6 +6994,448 @@
         0.325,
         0.9,
         0.325
+      ],
+      "animations": []
+    },
+    "lieu_accueil": {
+      "file": "interieurs/lieu_accueil.glb",
+      "category": "accessoire",
+      "tris": 334,
+      "bytes": 12140,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        1.2,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_brancard": {
+      "file": "interieurs/lieu_brancard.glb",
+      "category": "accessoire",
+      "tris": 306,
+      "bytes": 8256,
+      "min": [
+        -0.5,
+        0,
+        -1
+      ],
+      "max": [
+        0.5,
+        1,
+        1
+      ],
+      "animations": []
+    },
+    "lieu_caisse": {
+      "file": "interieurs/lieu_caisse.glb",
+      "category": "accessoire",
+      "tris": 287,
+      "bytes": 9976,
+      "min": [
+        -1,
+        0,
+        -1
+      ],
+      "max": [
+        1,
+        1.2,
+        1
+      ],
+      "animations": []
+    },
+    "lieu_casiers": {
+      "file": "interieurs/lieu_casiers.glb",
+      "category": "accessoire",
+      "tris": 252,
+      "bytes": 7276,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        1.9,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_fourneau": {
+      "file": "interieurs/lieu_fourneau.glb",
+      "category": "accessoire",
+      "tris": 378,
+      "bytes": 11404,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        1.8,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_frais": {
+      "file": "interieurs/lieu_frais.glb",
+      "category": "accessoire",
+      "tris": 282,
+      "bytes": 9968,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        2,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_guichet": {
+      "file": "interieurs/lieu_guichet.glb",
+      "category": "accessoire",
+      "tris": 368,
+      "bytes": 8436,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        2,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_kiosque": {
+      "file": "interieurs/lieu_kiosque.glb",
+      "category": "accessoire",
+      "tris": 306,
+      "bytes": 8672,
+      "min": [
+        -1.5,
+        0,
+        -1.5
+      ],
+      "max": [
+        1.5,
+        2.6,
+        1.5
+      ],
+      "animations": []
+    },
+    "lieu_kiosque_cafe": {
+      "file": "interieurs/lieu_kiosque_cafe.glb",
+      "category": "accessoire",
+      "tris": 384,
+      "bytes": 9836,
+      "min": [
+        -1.5,
+        0,
+        -1.5
+      ],
+      "max": [
+        1.5,
+        2.6,
+        1.5
+      ],
+      "animations": []
+    },
+    "lieu_kiosque_fleurs": {
+      "file": "interieurs/lieu_kiosque_fleurs.glb",
+      "category": "accessoire",
+      "tris": 397,
+      "bytes": 13136,
+      "min": [
+        -1.5,
+        0,
+        -1.5
+      ],
+      "max": [
+        1.5,
+        2.6,
+        1.5
+      ],
+      "animations": []
+    },
+    "lieu_kiosque_glacier": {
+      "file": "interieurs/lieu_kiosque_glacier.glb",
+      "category": "accessoire",
+      "tris": 372,
+      "bytes": 10940,
+      "min": [
+        -1.5,
+        0,
+        -1.5
+      ],
+      "max": [
+        1.5,
+        2.6,
+        1.5
+      ],
+      "animations": []
+    },
+    "lieu_mannequin": {
+      "file": "interieurs/lieu_mannequin.glb",
+      "category": "accessoire",
+      "tris": 382,
+      "bytes": 10880,
+      "min": [
+        -0.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        0.5,
+        1.9,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_mur_chaussures": {
+      "file": "interieurs/lieu_mur_chaussures.glb",
+      "category": "accessoire",
+      "tris": 377,
+      "bytes": 10668,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        2.2,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_piste_danse": {
+      "file": "interieurs/lieu_piste_danse.glb",
+      "category": "accessoire",
+      "tris": 82,
+      "bytes": 5180,
+      "min": [
+        -2,
+        0,
+        -2
+      ],
+      "max": [
+        2,
+        0.1,
+        2
+      ],
+      "animations": []
+    },
+    "lieu_platines": {
+      "file": "interieurs/lieu_platines.glb",
+      "category": "accessoire",
+      "tris": 264,
+      "bytes": 8660,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        1.3,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_podium_auto": {
+      "file": "interieurs/lieu_podium_auto.glb",
+      "category": "accessoire",
+      "tris": 142,
+      "bytes": 6224,
+      "min": [
+        -2,
+        0,
+        -3
+      ],
+      "max": [
+        2,
+        0.15,
+        3
+      ],
+      "animations": []
+    },
+    "lieu_portant": {
+      "file": "interieurs/lieu_portant.glb",
+      "category": "accessoire",
+      "tris": 396,
+      "bytes": 10928,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        1.5,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_porte_coffre": {
+      "file": "interieurs/lieu_porte_coffre.glb",
+      "category": "accessoire",
+      "tris": 384,
+      "bytes": 10924,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        2.4,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_presentoir_tech": {
+      "file": "interieurs/lieu_presentoir_tech.glb",
+      "category": "accessoire",
+      "tris": 294,
+      "bytes": 10364,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        1.1,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_rayon_a": {
+      "file": "interieurs/lieu_rayon_a.glb",
+      "category": "accessoire",
+      "tris": 338,
+      "bytes": 9036,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        1.8,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_rayon_b": {
+      "file": "interieurs/lieu_rayon_b.glb",
+      "category": "accessoire",
+      "tris": 374,
+      "bytes": 12896,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        1.8,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_rideau": {
+      "file": "interieurs/lieu_rideau.glb",
+      "category": "accessoire",
+      "tris": 128,
+      "bytes": 5880,
+      "min": [
+        -0.5,
+        0,
+        -0.1
+      ],
+      "max": [
+        0.5,
+        2.4,
+        0.1
+      ],
+      "animations": []
+    },
+    "lieu_ring": {
+      "file": "interieurs/lieu_ring.glb",
+      "category": "accessoire",
+      "tris": 530,
+      "bytes": 11728,
+      "min": [
+        -2.5,
+        0,
+        -2.5
+      ],
+      "max": [
+        2.5,
+        1.4,
+        2.5
+      ],
+      "animations": []
+    },
+    "lieu_table_resto": {
+      "file": "interieurs/lieu_table_resto.glb",
+      "category": "accessoire",
+      "tris": 396,
+      "bytes": 9532,
+      "min": [
+        -1,
+        0,
+        -1
+      ],
+      "max": [
+        1,
+        0.9,
+        1
+      ],
+      "animations": []
+    },
+    "lieu_tapis_course": {
+      "file": "interieurs/lieu_tapis_course.glb",
+      "category": "accessoire",
+      "tris": 196,
+      "bytes": 8160,
+      "min": [
+        -0.5,
+        0,
+        -1
+      ],
+      "max": [
+        0.5,
+        1.4,
+        1
+      ],
+      "animations": []
+    },
+    "lieu_vitrine_bijoux": {
+      "file": "interieurs/lieu_vitrine_bijoux.glb",
+      "category": "accessoire",
+      "tris": 290,
+      "bytes": 9504,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        1.2,
+        0.5
       ],
       "animations": []
     },
@@ -7167,6 +8374,23 @@
       ],
       "animations": []
     },
+    "panneau_prix_auto": {
+      "file": "objets/panneau_prix_auto.glb",
+      "category": "accessoire",
+      "tris": 54,
+      "bytes": 3400,
+      "min": [
+        -0.48,
+        0,
+        -0.15
+      ],
+      "max": [
+        0.48,
+        1.4,
+        0.13
+      ],
+      "animations": []
+    },
     "passant_1": {
       "file": "personnages/passant_1.glb",
       "category": "personnage",
@@ -7643,6 +8867,23 @@
       ],
       "animations": []
     },
+    "pile_epaves": {
+      "file": "objets/pile_epaves.glb",
+      "category": "accessoire",
+      "tris": 526,
+      "bytes": 14408,
+      "min": [
+        -0.967,
+        0.04,
+        -1.985
+      ],
+      "max": [
+        0.977,
+        3.386,
+        1.977
+      ],
+      "animations": []
+    },
     "piquet_ruban": {
       "file": "objets/piquet_ruban.glb",
       "category": "accessoire",
@@ -7759,6 +9000,40 @@
         0.838,
         1.91,
         0.287
+      ],
+      "animations": []
+    },
+    "port_guerite": {
+      "file": "ville/port_guerite.glb",
+      "category": "batiment",
+      "tris": 154,
+      "bytes": 6680,
+      "min": [
+        -1,
+        0,
+        -1
+      ],
+      "max": [
+        1,
+        2.8,
+        1.08
+      ],
+      "animations": []
+    },
+    "port_guerite_loin": {
+      "file": "ville/port_guerite_loin.glb",
+      "category": "batiment",
+      "tris": 54,
+      "bytes": 4888,
+      "min": [
+        -0.98,
+        0,
+        -0.98
+      ],
+      "max": [
+        0.98,
+        2.74,
+        0.98
       ],
       "animations": []
     },
@@ -8136,6 +9411,23 @@
       ],
       "animations": []
     },
+    "sac_repas": {
+      "file": "objets/sac_repas.glb",
+      "category": "accessoire",
+      "tris": 158,
+      "bytes": 5668,
+      "min": [
+        -0.13,
+        -0.42,
+        -0.091
+      ],
+      "max": [
+        0.13,
+        0.006,
+        0.091
+      ],
+      "animations": []
+    },
     "salle_eau_a": {
       "file": "interieurs/salle_eau_a.glb",
       "category": "accessoire",
@@ -8167,6 +9459,74 @@
         6,
         5.395,
         5
+      ],
+      "animations": []
+    },
+    "salle_sport": {
+      "file": "ville/salle_sport.glb",
+      "category": "batiment",
+      "tris": 1751,
+      "bytes": 36160,
+      "min": [
+        -10,
+        0,
+        -7
+      ],
+      "max": [
+        10.019,
+        6.887,
+        7
+      ],
+      "animations": []
+    },
+    "salle_sport_loin": {
+      "file": "ville/salle_sport_loin.glb",
+      "category": "batiment",
+      "tris": 56,
+      "bytes": 5208,
+      "min": [
+        -9.5,
+        0,
+        -6.6
+      ],
+      "max": [
+        9.574,
+        6.8,
+        6.398
+      ],
+      "animations": []
+    },
+    "salon_auto": {
+      "file": "ville/salon_auto.glb",
+      "category": "batiment",
+      "tris": 1935,
+      "bytes": 41376,
+      "min": [
+        -12,
+        0,
+        -9
+      ],
+      "max": [
+        12,
+        6.978,
+        9
+      ],
+      "animations": []
+    },
+    "salon_auto_loin": {
+      "file": "ville/salon_auto_loin.glb",
+      "category": "batiment",
+      "tris": 50,
+      "bytes": 4820,
+      "min": [
+        -11.99,
+        0,
+        -8.9
+      ],
+      "max": [
+        11.99,
+        6.05,
+        8.9
       ],
       "animations": []
     },
@@ -9037,6 +10397,57 @@
       ],
       "animations": []
     },
+    "vendeur_auto": {
+      "file": "ville/vendeur_auto.glb",
+      "category": "batiment",
+      "tris": 2095,
+      "bytes": 40540,
+      "min": [
+        -12,
+        0,
+        -7
+      ],
+      "max": [
+        12,
+        5.47,
+        7
+      ],
+      "animations": []
+    },
+    "vendeur_auto_loin": {
+      "file": "ville/vendeur_auto_loin.glb",
+      "category": "batiment",
+      "tris": 74,
+      "bytes": 5588,
+      "min": [
+        -11.9,
+        0,
+        -6.6
+      ],
+      "max": [
+        11.56,
+        5.45,
+        6.9
+      ],
+      "animations": []
+    },
+    "vendeur_plateau": {
+      "file": "objets/vendeur_plateau.glb",
+      "category": "accessoire",
+      "tris": 382,
+      "bytes": 12916,
+      "min": [
+        -3,
+        0,
+        -3
+      ],
+      "max": [
+        3,
+        0.124,
+        3
+      ],
+      "animations": []
+    },
     "verre_brise": {
       "file": "objets/verre_brise.glb",
       "category": "accessoire",
@@ -9867,6 +11278,74 @@
         0.975,
         1.255,
         2.399
+      ],
+      "animations": []
+    },
+    "voiture_luxe_4x4": {
+      "file": "objets/voiture_luxe_4x4.glb",
+      "category": "vehicule",
+      "tris": 1498,
+      "bytes": 37268,
+      "min": [
+        -1,
+        0,
+        -2.465
+      ],
+      "max": [
+        1,
+        1.918,
+        2.46
+      ],
+      "animations": []
+    },
+    "voiture_luxe_berline": {
+      "file": "objets/voiture_luxe_berline.glb",
+      "category": "vehicule",
+      "tris": 1316,
+      "bytes": 33120,
+      "min": [
+        -1,
+        0,
+        -2.498
+      ],
+      "max": [
+        1,
+        1.427,
+        2.516
+      ],
+      "animations": []
+    },
+    "voiture_luxe_cabriolet": {
+      "file": "objets/voiture_luxe_cabriolet.glb",
+      "category": "vehicule",
+      "tris": 1508,
+      "bytes": 37132,
+      "min": [
+        -0.95,
+        0,
+        -2.143
+      ],
+      "max": [
+        0.95,
+        1.188,
+        2.14
+      ],
+      "animations": []
+    },
+    "voiture_luxe_course": {
+      "file": "objets/voiture_luxe_course.glb",
+      "category": "vehicule",
+      "tris": 1372,
+      "bytes": 34964,
+      "min": [
+        -1,
+        0,
+        -2.3
+      ],
+      "max": [
+        1,
+        1.145,
+        2.3
       ],
       "animations": []
     },

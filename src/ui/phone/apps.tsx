@@ -17,7 +17,7 @@ import { Icon, type IconId } from '../icons';
 import { whyNot } from '../parts';
 import { teamWhy } from '../remote';
 import { store } from '../store';
-import { HOME_NAMES, REASONS, REMOTE_NAMES, clock, money, pct, targetName } from '../text';
+import { REASONS, REMOTE_NAMES, clock, homeName, money, pct, targetName } from '../text';
 import { hourOf } from '../text-v4';
 import { Bin } from './glyphs';
 import { back, open } from './nav';
@@ -102,7 +102,7 @@ export function Bank({ s }: { s: GameState }) {
   const last = week.days[week.days.length - 1].day, sumOf = (side: Partial<Record<string, number>>): number => Object.values(side).reduce<number>((n, v) => n + (v ?? 0), 0);
   const days = Array.from({ length: 7 }, (_, i) => { const day = last - 6 + i, d = week.days.find((x) => x.day === day); return { day, in: d?.in ?? {}, out: d?.out ?? {}, plus: d ? sumOf(d.in) : 0, minus: d ? sumOf(d.out) : 0 }; });
   const top = Math.max(1, ...days.flatMap((d) => [d.plus, d.minus])), quiet = week.income < 0.5 && week.expense < 0.5, chosen = days.find((d) => d.day === one), seen = chosen ? [chosen] : days;
-  const when = chosen ? (chosen.day === last ? "d'aujourd'hui" : `du jour ${chosen.day + 1}`) : 'de la semaine', income7 = chosen ? chosen.plus : week.income, costs7 = chosen ? chosen.minus : week.expense;
+  const when = chosen ? (chosen.day === last ? "d'aujourd'hui" : `du jour ${chosen.day + 1}`) : 'sur 7 jours', income7 = chosen ? chosen.plus : week.income, costs7 = chosen ? chosen.minus : week.expense;
   const total = (side: 'in' | 'out') => { const sums: Record<string, number> = {}; for (const d of seen) for (const [k, v] of Object.entries(d[side])) sums[k] = (sums[k] ?? 0) + (v ?? 0); return Object.entries(sums).filter(([, v]) => Math.round(v) > 0).sort((a, b) => b[1] - a[1]); };
   const list = (side: 'in' | 'out', word: 'entree' | 'sortie') => total(side).map(([k, v]) => <li key={k}><span>{line({ key: `banque/${word}/${k}`, variant: 0, params: {} })}</span><b class={`chiffre ${side === 'in' ? 'plus' : 'moins'}`}>{side === 'in' ? '+' : '−'}{money(Math.round(v))}</b></li>);
   // Ce qui passera par la banque, rien d'autre : un racket se paie en argent sale.
@@ -119,7 +119,7 @@ export function Bank({ s }: { s: GameState }) {
           return d.day < 0 ? <div key={d.day} class="avant" aria-hidden="true">{bars}</div>
             : <Key key={d.day} class={d.day === one ? 'oui' : ''} pressed={d.day === one} label={`${d.day === last ? "Aujourd'hui" : `Jour ${d.day + 1}`} : +${money(Math.round(d.plus))}, −${money(Math.round(d.minus))}`} onClick={() => pick(d.day === one ? null : d.day)}>{bars}</Key>;
         })}</div>
-        {quiet ? <p class="tel-note centre">Rien n'a bougé cette semaine.</p> : <>
+        {quiet ? <p class="tel-note centre">Rien n'a bougé depuis 7 jours.</p> : <>
           <h3><i class="entre" />Entrées {when} <b class="chiffre">{money(Math.round(income7))}</b></h3>
           {income.length > 0 && <ul>{income}</ul>}
           <h3><i class="sort" />Dépenses {when} <b class="chiffre">{money(Math.round(costs7))}</b></h3>
@@ -137,7 +137,7 @@ export function Bank({ s }: { s: GameState }) {
 const SUBJECT_ICONS: Record<PhotoSubject['type'], IconId> = { maison: 'planque', cible: 'tirer', personne: 'chapeau', voiture: 'volant', objet: 'valise', scene: 'sang', joueur: 'camera' };
 export function subjectName(s: GameState, x: PhotoSubject): string {
   switch (x.type) {
-    case 'maison': { const h = store.api.map.homes.find((o) => o.id === x.homeId); return h ? `${h.kind === 'commerce' ? 'Boutique' : HOME_NAMES[h.level]}, ${placeOf(store.api.map, { streetId: h.streetId, pos: h.doorOutside })}` : 'Une maison'; }
+    case 'maison': return homeName(store.api.map, x.homeId);
     case 'cible': return s.contracts.list.find((c) => c.id === x.contractId)?.target.name ?? 'Une cible';
     case 'personne': return 'Quelqu\'un';
     case 'voiture': return VEHICLES[x.model].name;

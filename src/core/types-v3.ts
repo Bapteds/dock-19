@@ -4,7 +4,7 @@
  */
 import type {
   AssetId, Cell, CellRect, CharacterModelId, Command, CoverLevel, EntityId, LootDrop, Man, Memo, Pose, QuarterTurn,
-  RejectReason, ShopId, SquatState, StreetId, TenantRole, Vec2, VehicleId,
+  RejectReason, ShopId, SquatState, StreetId, TenantRole, Unit, Vec2, VehicleId,
 } from './types';
 
 // ---------------------------------------------------------------------------
@@ -205,13 +205,19 @@ export interface HomeDef {
   kind: 'logement' | 'commerce';
   level: HomeLevel;
   streetId: StreetId | null;
-  /** Emprise moins un rang de murs : l'intérieur se joue à sa vraie place dans la grille. */
+  /** Emprise moins un rang de murs : l'intérieur se joue à sa vraie place dans la grille. Appartement (`towerId`) : dans le repère du plan de l'immeuble. */
   interior: CellRect;
   /** Case du mur percée par la porte, et point d'où on l'ouvre. */
   door: Cell;
   doorOutside: Vec2;
   window: Cell;
   windowOutside: Vec2;
+  /**
+   * Appartement : son immeuble et son étage. `interior`, `door`, `window` et le plan sont alors dans le repère du plan ; `doorOutside` et
+   * `windowOutside` restent de vraies places. Jamais dans `MapDef.homes` : `homeById` le trouve par son identifiant.
+   */
+  towerId?: string;
+  floor?: number;
 }
 
 // --- Immeubles à étages. Voir `world/sheet.ts` ---
@@ -234,6 +240,182 @@ export interface TowerDef {
   side: QuarterTurn;
   /** Devant la porte, dans la rue. */
   door: Vec2;
+  /** Voir `QuarterBuilding.tower`. Absents : comme avant, `open` ouvre la même porte à chaque étage, ni gardien ni échelle. */
+  doors?: string[];
+  guard?: boolean;
+  grand?: boolean;
+  /** Dans la cour, au pied de l'échelle et devant la porte de derrière. Absent : ni l'une ni l'autre. */
+  yard?: Vec2;
+  /** Un lieu de tous les jours (`MapDef.venues`), même `id`. `floors` y vaut 0, sauf à l'hôtel : ni ascenseur, ni palier, ni boîtes aux lettres au rez-de-chaussée. */
+  venue?: boolean;
+}
+
+// --- Lieux de tous les jours : centre commercial, supermarché, hôtel... Voir docs/grande-carte/ETAT-LIEUX.md ---
+
+export const VENUE_KINDS = [
+  'galerie', 'supermarche', 'restaurant', 'boite', 'sport', 'hotel', 'station', 'banque', 'hopital',
+  'salon_auto', 'vendeur_auto', 'casse', 'port',
+] as const;
+export type VenueKind = (typeof VENUE_KINDS)[number];
+/**
+ * Ce qu'on fait à un comptoir. manger, danser : calme le stress. entrainer : un peu de corps à corps, une fois par jour. laver : retire les taches.
+ * soigner : rend la vie. chambre : loue une chambre. acheter : `buy_supply`. voiture : `buy_car`. blanchir : `set_laundering`, `sourceId` = le lieu.
+ * epave : `sell_wreck`. telephone : `phone_buy`, un jetable. Les cinq derniers ouvrent un panneau, les autres passent par `use_venue`.
+ */
+export const VENUE_USES = ['manger', 'danser', 'entrainer', 'laver', 'soigner', 'chambre', 'acheter', 'voiture', 'blanchir', 'epave', 'telephone'] as const;
+export type VenueUse = (typeof VENUE_USES)[number];
+/** Où l'on s'en sert. `pos` : vraie place, avec son `level` dedans. `clerk` : la place de l'employé, null pour un appareil. Sans employé présent, fermé. */
+export interface VenueCounter {
+  /** Identifiant figé, unique dans le lieu : `caisse`, `bar`, `guichet`. */
+  id: string;
+  use: VenueUse;
+  pos: Vec2;
+  clerk: { pos: Vec2; heading: number } | null;
+  /** On s'y sert sans descendre de voiture. */
+  fromCar?: boolean;
+}
+/** Une part du lieu qui se vole comme une boutique : `home.id` = `<lieu>/0/<boutique>`, `kind` `commerce`. */
+export interface VenueShop {
+  /** Dernier morceau de l'identifiant : `vetements`, `bijoux`, `salle`. */
+  id: string;
+  name: string;
+  home: HomeDef;
+  /** Rideau baissé hors des heures : pleines, sauf forcées. Vide : seule la porte du lieu ferme. */
+  shutter: Cell[];
+}
+/** Carte : statique, `map.venues`. `id` = `BuildingPlacement.id`. Nombres et horaires : `src/data/lieux.json`. */
+export interface VenueDef {
+  id: string;
+  kind: VenueKind;
+  name: string;
+  /** Heure d'ouverture et de fermeture ; la fermeture peut être le lendemain. `[0, 24]` : toujours. */
+  hours: [open: number, close: number];
+  /** Faux : on n'y entre pas, on s'en sert de l'extérieur. */
+  indoor: boolean;
+  /** Comptoirs du dehors. Ceux du dedans sont dans `SheetLayout.venue`. */
+  outside: VenueCounter[];
+  /** Employés, clients au plus fort et vigiles, vus en même temps. Ensemble : 30 au plus. */
+  staff: number;
+  clients: number;
+  guards: number;
+  dealerId?: DealerId;
+}
+/** Ce que rend un passage à un comptoir. Un effet absent garde la valeur du code. */
+export interface VenueGain {
+  /** Points de stress en moins, sur 100. */
+  calm?: number;
+  /** Expérience de corps à corps, pour `entrainer`. */
+  xp?: number;
+  /** Part de la vie maximale rendue, 0 à 1, pour `soigner`. Absent : tout ce qui se soigne. */
+  health?: number;
+  /** Points de faim en moins, sur 100. Sans effet tant que la faim n'existe pas dans `PlayerState`. */
+  food?: number;
+}
+/** Une ligne de `src/data/lieux.json`, clé = `QuarterBuilding.id`. Le plan du dedans n'y est pas : `world/venue`. */
+export interface VenueData {
+  kind: VenueKind; name: string; hours: [open: number, close: number]; indoor: boolean;
+  /** Serrure, alarme et butin, la nuit. */
+  level: HomeLevel;
+  staff: number; clients: number; guards: number;
+  dealerId?: DealerId;
+  /** Dedans, en cases du modèle, depuis le coin arrière gauche de la façade. Absent : l'emprise moins un rang de murs. */
+  inside?: [x: number, z: number, w: number, d: number];
+  /** `calm` et `food` : comme `VenueGain`, plat par plat. Pour `manger`, c'est la carte qui compte, pas `gains`. */
+  menu?: { name: string; price: number; calm: number; food?: number }[];
+  /** Prix d'un passage au comptoir, et délai avant le suivant, en heures de jeu. */
+  prices?: Partial<Record<VenueUse, number>>;
+  waits?: Partial<Record<VenueUse, number>>;
+  /** Effets par usage : `danser`, `entrainer`, `laver`, `soigner`, `chambre`. */
+  gains?: Partial<Record<VenueUse, VenueGain>>;
+  /** Limite sûre du comptoir `blanchir` : argent sale par jour. Absent : ce lieu ne blanchit pas. */
+  launder?: number;
+  /** Boutiques, dans l'ordre du plan. Une seule, `salle`, s'il n'y en a pas d'autre. */
+  shops?: Record<string, string>;
+}
+/** Plan du dedans, en plus des pièces, murs et meubles de `SheetLayout`. Pur, jamais sauvegardé. */
+export interface VenueLayout {
+  counters: VenueCounter[];
+  shops: VenueShop[];
+  /** Places libres et reliées. voiture : une voiture exposée. */
+  spots: { pos: Vec2; heading: number; use: 'client' | 'assis' | 'danse' | 'vigile' | 'ronde' | 'voiture' }[];
+}
+/** Ce qui distingue un lieu de son état neuf. Aucune entrée tant que rien n'a changé. Instants en `time.now`. */
+export interface VenueState {
+  /** On ne le sert plus : braquage ou bagarre, s'il a été reconnu. */
+  bannedUntil?: number;
+  /** Prochain usage possible, par usage. */
+  nextAt?: Partial<Record<VenueUse, number>>;
+  /** Chambre louée : `homeId` en est la clé (`PlayerState.keys`) jusqu'à `until`. */
+  room?: { homeId: string; until: number };
+}
+
+export const DEALER_IDS = ['auto_lilas', 'salon'] as const;
+/** L'ancien vendeur garde `estate.forSale` et n'a pas d'identifiant. */
+export type DealerId = (typeof DEALER_IDS)[number];
+/** Ceux qui ont un stock à eux. La casse suit `ESTATE.scrapyard` : ni essai, ni voiture exposée. */
+export type SellerId = DealerId | 'casse';
+export interface CarOffer {
+  model: VehicleId; tint: number; price: number;
+  /** Part de la vie du véhicule, 0 à 1. Absent : neuve. */
+  wear?: number;
+  /** Sa place chez le vendeur : les autres ne bougent pas quand une voiture part. Absent : son rang dans la liste. */
+  place?: number;
+}
+export interface DealerState {
+  forSale: CarOffer[];
+  changesAt: number;
+  /** Une voiture exposée a été volée : pas d'autre avant cet instant. */
+  theftAt?: number;
+}
+/** Essai d'une voiture, le vendeur à côté. */
+export interface TestDrive {
+  dealerId: DealerId;
+  index: number;
+  vehicleId: EntityId;
+  /** Le vendeur, passager. */
+  sellerId: EntityId;
+  until: number;
+  /** Où la rendre. */
+  back: Vec2;
+}
+
+/** `cour` : porte de derrière du hall. `echelle` : on en descend seulement, d'un étage jusqu'à la cour. */
+export const FLOOR_WAYS = ['porte', 'ascenseur', 'escalier', 'cour', 'echelle'] as const;
+export type FloorWay = (typeof FLOOR_WAYS)[number];
+/** Ce qui distingue un immeuble de son état neuf. Aucune entrée tant que rien n'a changé. Instants en `time.now`. */
+export interface TowerState {
+  /** Porte de la rue ouverte jusque-là, la nuit : crochetée, ou un habitant vient de passer. */
+  openUntil?: number;
+  /** Porte forcée : ouverte à tous jusqu'à la réparation. */
+  brokenUntil?: number;
+  /** Il s'est tenu devant les boîtes aux lettres : les noms et le nombre d'habitants sont connus pour toujours. */
+  namesRead?: true;
+  /** Le gardien l'a refoulé ou a appelé : il ne le laisse plus passer avant cet instant. */
+  guardUntil?: number;
+}
+/** Porte de l'immeuble, la nuit : crochetage ou effraction en cours. Mêmes règles que `ActiveHome.lock` et `task`. */
+export interface TowerEntry {
+  towerId: string;
+  way: 'force' | 'crochetage';
+  unitId: EntityId;
+  lock: LockTest | null;
+  /** 0 à 1, pour `force`. */
+  progress: number;
+  duration: number;
+}
+/**
+ * Quelqu'un entre deux étages, ou arrivé à un étage qui n'est pas ouvert. Il n'est PLUS dans `mission.units` : ni vu, ni touché, ni calculé.
+ * `stepSheet` l'y remet quand `arrivesAt` est passé et que `to` est l'étage ouvert, ou la rue.
+ */
+export interface FloorTrip {
+  unit: Unit;
+  towerId: string;
+  /** null = la rue. */
+  from: number | null;
+  to: number | null;
+  by: FloorWay;
+  arrivesAt: number;
+  why: 'poursuite' | 'appel' | 'equipe' | 'habitant';
 }
 /** Objet posé par le joueur dans un logement. Rien ne les pose encore : la nappe et le rendu savent les lire. */
 export interface AddedObject { id: EntityId; asset: AssetId; rect: CellRect; rot: QuarterTurn; cover: CoverLevel }
@@ -265,8 +447,16 @@ export interface SheetLayout {
   exit: { cell: Cell; at: Vec2 } | null;
   /** `id` = `<immeuble>/<étage>/<porte>`. `home` : une maison comme les autres pour `layoutOf`. */
   flats: { id: string; home: HomeDef; open: boolean }[];
-  /** Logements qui restent fermés : pleins, sans plan ni meubles. `out` : de la porte vers le palier. */
-  shut: { rect: CellRect; door: Cell; out: Vec2 }[];
+  /** Logements qui restent fermés : pleins, sans plan ni meubles. `out` : de la porte vers le palier. `id` : pour les voisins qui entendent. */
+  shut: { id?: string; rect: CellRect; door: Cell; out: Vec2 }[];
+  /** Aux étages : fenêtre de l'échelle, au bout du palier de secours. `at` = où l'on se tient pour la prendre. */
+  ladder?: { cell: Cell; at: Vec2 };
+  /** Au hall : porte de la cour, au même endroit que l'échelle des étages. */
+  back?: { cell: Cell; at: Vec2 };
+  /** Au hall. `boxes` : devant les boîtes aux lettres. `guard` : place du gardien, derrière son comptoir, et vers où il regarde. */
+  hall?: { boxes: Vec2; guard: { pos: Vec2; heading: number } | null };
+  /** Rez-de-chaussée d'un lieu (`TowerDef.venue`), à la place de `hall`. `lift` et `stairs` ont alors une emprise vide, sauf à l'hôtel. */
+  venue?: VenueLayout;
 }
 
 export const MODULE_IDS = [
@@ -370,7 +560,7 @@ export interface ActiveHome {
   memo: Memo;
 }
 export interface HomesState {
-  /** Clé = `HomeDef.id`. Toutes les maisons de la carte y sont. */
+  /** Clé = `HomeDef.id`. Toutes les maisons de la carte y sont. Un appartement n'y est que s'il diffère du neuf : lire par `homeState`. */
   list: Record<string, HomeState>;
   active: ActiveHome | null;
   /** Maison observée en ce moment, null sinon. */
@@ -379,6 +569,14 @@ export interface HomesState {
   sheet?: FloorSheet;
   /** Objets posés par le joueur, par logement. Absent tant qu'il n'y en a pas. */
   added?: Record<string, AddedObject[]>;
+  /** Clé = `TowerDef.id`. Seulement les immeubles qui ont changé. */
+  towers?: Record<string, TowerState>;
+  /** Porte d'immeuble en train de céder. Absent le reste du temps. */
+  hall?: TowerEntry;
+  /** Ceux qui changent d'étage. Absent quand il n'y a personne ; vidé à la fin de la sortie. */
+  trips?: FloorTrip[];
+  /** Clé = `VenueDef.id`. Seulement les lieux qui ont changé. */
+  venues?: Record<string, VenueState>;
 }
 
 // --- Objets volés ----------------------------------------------------------------
@@ -492,6 +690,8 @@ export interface Body {
 }
 export interface NpcState {
   minds: Record<string, Mind>;
+  /** Voisins qui ont entendu, 0 à 1, par logement : à 1 il appelle. Seulement l'étage ouvert et celui du dessous ; effacé en quittant l'immeuble. */
+  neighbours?: Record<string, number>;
   descriptions: Description[];
   grudges: Grudge[];
   bodies: Body[];
@@ -527,7 +727,7 @@ export interface FinanceState {
   dirty: number;
   /** Objets volés déposés à la planque. */
   goods: Good[];
-  /** Clé = `BusinessId` ou `PropertyDef.id`. Une source absente ne blanchit rien. */
+  /** Clé = `BusinessId`, `PropertyDef.id` ou `VenueDef.id`. Une source absente ne blanchit rien. */
   launder: Record<string, LaunderState>;
   /** Jour de `clockOf` déjà compté : les totaux du jour repartent quand il change. */
   day: number;
@@ -559,6 +759,8 @@ export interface PropertyDef {
   id: string;
   kind: PropertyKind;
   buildingId: string;
+  /** Appartement d'un immeuble à étages, `<immeuble>/<étage>/<porte>` : on entre vraiment chez soi. */
+  homeId?: string;
   streetId: StreetId | null;
   name: string;
   door: Vec2;
@@ -614,6 +816,11 @@ export interface EstateState {
   saleChangesAt: number;
   /** V4. Une agence règle plaintes, candidats et retards contre une commission. */
   agency: { active: boolean; since: number };
+  /** Les nouveaux vendeurs. Une entrée à la première visite. */
+  dealers?: Partial<Record<SellerId, DealerState>>;
+  testDrive?: TestDrive;
+  /** Voitures achetées, par `Vehicle.id` : prix payé, et part en argent propre, dans la même monnaie. La revente ne dépasse pas `paid` et rend la même proportion. Effacé quand la voiture part. */
+  papers?: Record<EntityId, { paid: number; clean: number }>;
 }
 
 /** Lieux de service : on y entre par la touche E. Position dans `map.services`. */
@@ -666,9 +873,10 @@ export type RemoteCommand =
 export type HomeCommand =
   /** Observer : il faut rester en vue de la maison. null = arrêter. */
   | { type: 'scout_home'; homeId: string | null }
+  /** `homeId` = une maison, un appartement, ou un `TowerDef.id` : la porte de l'immeuble, fermée la nuit (jamais par `fenetre`). */
   | { type: 'enter_home'; homeId: string; way: EntryWay }
-  /** Entrer dans un immeuble, changer d'étage, ou sortir (`floor` null). Il faut être devant la porte, l'ascenseur ou l'escalier. */
-  | { type: 'take_floor'; towerId: string; floor: number | null; by: 'porte' | 'ascenseur' | 'escalier' }
+  /** Entrer dans un immeuble, changer d'étage, ou sortir (`floor` null : la rue, ou la cour par `cour` et `echelle`). Il faut être devant le passage. */
+  | { type: 'take_floor'; towerId: string; floor: number | null; by: FloorWay }
   /** Crochetage : appui du joueur. L'instant du pas décide. */
   | { type: 'lock_try' }
   | { type: 'search_furniture'; index: number }
@@ -677,6 +885,19 @@ export type HomeCommand =
   | { type: 'cut_alarm' }
   | { type: 'toggle_radio' }
   | { type: 'stop_task' };
+
+/**
+ * Lieux de tous les jours. Va dans `world/venue`, sauf les voitures : `property/showroom`.
+ */
+export type VenueCommand =
+  /** À un comptoir. `item` : rang dans la carte du lieu (`lieux.json`), pour `manger`. */
+  | { type: 'use_venue'; venueId: string; counterId: string; item?: number }
+  /** Devant le vendeur. Une seconde fois : la rendre avant l'heure, sur place. */
+  | { type: 'test_drive'; dealerId: DealerId; index: number }
+  /** La nuit, dedans, à côté d'une voiture exposée : la sortir par la vitrine. */
+  | { type: 'take_display_car'; dealerId: DealerId; index: number }
+  /** À la casse, au volant ou à côté. */
+  | { type: 'sell_wreck'; vehicleId: EntityId };
 
 export type NpcCommand =
   /** En visant quelqu'un à portée de voix. Un passant léger est d'abord promu en `Unit`. */
@@ -687,6 +908,7 @@ export type FinanceCommand =
   | { type: 'sell_goods'; fenceId: FenceId; goodIds: EntityId[] }
   /** Outils et sacs chez un receleur, masque et tenues en boutique. */
   | { type: 'buy_supply'; supplyId: SupplyId }
+  /** `sourceId` : `BusinessId`, `PropertyDef.id` ou `VenueDef.id`. Un lieu se règle à son comptoir `blanchir`, et s'arrête (0) de partout. */
   | { type: 'set_laundering'; sourceId: string; daily: number }
   | { type: 'hire_lawyer' }
   /** Planque : argent sale entre la cachette et ses poches. Positif = il en prend. */
@@ -704,7 +926,7 @@ export type PropertyCommand =
   | { type: 'answer_tenant'; propertyId: string }
   | { type: 'evict_tenant'; propertyId: string }
   /** `index` dans `estate.forSale`. `place` : 'planque' ou l'id d'un bien « garage ». */
-  | { type: 'buy_car'; index: number; place: string }
+  | { type: 'buy_car'; index: number; place: string; /** Absent : l'ancien vendeur, `estate.forSale`. */ dealerId?: SellerId }
   | { type: 'repaint_car'; vehicleId: EntityId; tint: number }
   | { type: 'move_car'; vehicleId: EntityId; place: string };
 
@@ -712,7 +934,7 @@ export type PropertyCommand =
 export type ShakedownCommand = { type: 'collect_racket'; shopId: ShopId; amount: number };
 
 export type V3Command =
-  | PlayerCommand | SquadCommand | RemoteCommand | HomeCommand | NpcCommand | FinanceCommand | PropertyCommand | ShakedownCommand;
+  | PlayerCommand | SquadCommand | RemoteCommand | HomeCommand | VenueCommand | NpcCommand | FinanceCommand | PropertyCommand | ShakedownCommand;
 
 /** Ajoutées à `RejectReason`. */
 export type V3RejectReason =
@@ -761,7 +983,24 @@ export type V3Event =
   | { type: 'good_taken'; good: Good; pos: Vec2 }
   | { type: 'home_alarm'; homeId: string; pos: Vec2; policeAt: number }
   /** Tout bruit qui n'est pas un tir : cercle au sol pour le rendu, oreille pour `npc`. Rayon déjà réduit. */
-  | { type: 'noise_made'; pos: Vec2; radius: number; unitId: EntityId | null; cause: 'pas' | 'porte' | 'fenetre' | 'fouille' | 'outil' | 'cri' | 'chute' | 'telephone' }
+  | { type: 'noise_made'; pos: Vec2; radius: number; unitId: EntityId | null; cause: 'pas' | 'porte' | 'fenetre' | 'fouille' | 'outil' | 'cri' | 'chute' | 'telephone' | 'ascenseur' | 'echelle' }
+  /** Le personnage a changé d'étage (null = dehors). Rendu : fondu ; son : ambiance. */
+  | { type: 'floor_changed'; towerId: string; from: number | null; to: number | null; by: FloorWay }
+  /** Quelqu'un d'autre part ou arrive : témoin de l'ascenseur, pas dans l'escalier. `pos` = le passage à l'étage ouvert, null s'il n'y aboutit pas. */
+  | { type: 'floor_trip'; towerId: string; unitId: EntityId; from: number | null; to: number | null; by: FloorWay; arrivesAt: number; done: boolean; pos: Vec2 | null }
+  | { type: 'tower_door'; towerId: string; pos: Vec2; change: 'crochetee' | 'forcee' | 'suivie' | 'reparee' }
+  /** `laisse` : il salue. `refuse` : cagoule ou arme, il barre le passage. `appelle` : la police. */
+  | { type: 'guard_reacted'; towerId: string; unitId: EntityId; pos: Vec2; what: 'laisse' | 'refuse' | 'appelle' }
+  /** `ferme_bientot` : les clients s'en vont, on est prié de sortir. */
+  | { type: 'venue_changed'; venueId: string; change: 'ouvre' | 'ferme_bientot' | 'ferme' | 'banni' }
+  /** Rideau d'une boutique, une annonce par boutique. Seulement si le joueur est dans le lieu. */
+  | { type: 'shutter_moved'; venueId: string; shopId: string; change: 'leve' | 'baisse' | 'force'; pos: Vec2 }
+  | { type: 'venue_used'; venueId: string; counterId: string; use: VenueUse; pos: Vec2; money: number }
+  | { type: 'test_drive_changed'; dealerId: DealerId; vehicleId: EntityId; change: 'debut' | 'rendue' | 'volee'; until: number }
+  | { type: 'display_car_taken'; dealerId: DealerId; vehicleId: EntityId; pos: Vec2 }
+  | { type: 'wreck_sold'; vehicleId: EntityId; pos: Vec2; money: number }
+  /** Un voisin, à travers le mur ou le plancher, ou devant une porte restée ouverte. `homeId` = le sien. `pos` = sa porte. */
+  | { type: 'neighbour_heard'; towerId: string; homeId: string; pos: Vec2; cause: 'bruit' | 'porte'; calls: boolean }
   // --- npc ---
   /** `cause` : la réplique à dire. La vraie raison reste dans `Mind.cause`. */
   | { type: 'mind_changed'; unitId: EntityId; pos: Vec2; mode: MindMode; reaction: Reaction | null; cause: BarkId | null }

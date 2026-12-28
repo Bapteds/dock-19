@@ -75,13 +75,16 @@ export class Soils {
     for (const { street: t, box, reach } of this.strips) {
       if (!overlaps(box, here)) continue;
       const path = t.kind === 'chemin', road = path ? 0 : Math.max(t.walk[0] - t.curb[0], t.curb[1] + t.walk[1]), end = path ? Math.max(-t.curb[0], t.curb[1]) - 0.15 : reach - 2 - 0.5;
-      nearLine(t.path, false, grid, reach, (o, d) => {
-        aside[o] = 1;
-        // Le bord se perd dans l'herbe ; au milieu d'un chemin, l'herbe revient entre les roues.
-        const v = Math.min(1, Math.max(0, (end - d) / 0.9 + 0.5)) * (path ? 0.62 + 0.38 * Math.min(1, Math.abs(d - 0.05) / 0.6) : Math.max(0.55, 1 - Math.max(0, d - road - 1) * 0.2));
-        if (v > track[o]) track[o] = v;
-      });
-      yield;
+      // Une longue rue se lit par bouts, pour ne jamais tenir l'image.
+      for (let from = 0; from + 1 < t.path.length; from += 6) {
+        nearLine(t.path.slice(from, from + 7), false, grid, reach, (o, d) => {
+          aside[o] = 1;
+          // Le bord se perd dans l'herbe ; au milieu d'un chemin, l'herbe revient entre les roues.
+          const v = Math.min(1, Math.max(0, (end - d) / 0.9 + 0.5)) * (path ? 0.62 + 0.38 * Math.min(1, Math.abs(d - 0.05) / 0.6) : Math.max(0.55, 1 - Math.max(0, d - road - 1) * 0.2));
+          if (v > track[o]) track[o] = v;
+        });
+        yield;
+      }
     }
     const cell = (x: number, z: number) => (inMap(map, x, z) ? cellIndex(map, Math.floor(x), Math.floor(z)) : -1);
     const kind = (c: number): GroundKind => (c < 0 ? 'herbe' : GROUND_KINDS[map.ground[c]]);
@@ -94,6 +97,7 @@ export class Soils {
         const p = untilt(b, { x: x + 0.5, z: z + 0.5 }), gap = Math.max(0, Math.round(Math.max(cx - p.x, p.x - cx - w, cz - p.z, p.z - cz - d) + 0.5)), i = (z - rect.cz) * rect.w + x - rect.cx;
         if (gap < near[i]) near[i] = gap;
       }
+      yield;
     }
     yield;
     // Places, quais, parkings, terrains de jeu et plages : le tracé, au net. 0,5 sur le bord, un mètre de part et d'autre.
@@ -198,18 +202,20 @@ export class Soils {
     yield;
     // Herbe et gravier se fondent sur un mètre et demi, puis le tracé des chemins passe dessus.
     for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) rim[(j + RIM) * FW + i + RIM] = soil[j * W + i];
-    const parts = Array.from({ length: SOFT }, (_, k) => {
-      const p = Float32Array.from(rim, (s) => (s === k || s === SAND ? 1 : 0));
-      melt(p, FW, FD, 2);
-      return p;
-    });
-    yield;
+    const parts: Float32Array[] = [];
+    for (let k = 0; k < SOFT; k++) {
+      const p = new Float32Array(rim.length);
+      for (let i = 0; i < p.length; i++) p[i] = rim[i] === k || rim[i] === SAND ? 1 : 0;
+      yield* melt(p, FW, FD, 2);
+      parts.push(p);
+    }
     const { data, torus } = this, box = torus.box(sector);
     for (let j = 0; j < D; j++) for (let i = 0; i < W; i++) {
       const s = soil[j * W + i], q = (j + RIM) * FW + i + RIM, o = torus.index(box[0] + i, box[1] + j) * 4, t = s === SLAB || s === CONCRETE ? 0 : track[q];
       const sand = paved[SAND]?.[q] ?? 0, yard = paved[GRAVEL]?.[q] ?? 0;
       data[o] = 255 * Math.max(sand, parts[GRASS][q] * (1 - t) * (1 - yard)); data[o + 1] = 255 * Math.max(sand, parts[GRAVEL][q], t, yard);
       data[o + 2] = s === SLAB ? 255 : 255 * Math.max(stone[j * W + i], paved[SLAB]?.[q] ?? 0); data[o + 3] = s === CONCRETE ? 255 : 255 * (paved[CONCRETE]?.[q] ?? 0);
+      if (i === W - 1 && j % 50 === 49) yield;
     }
     sendRows(this.texture, torus, box, 4);
   }
@@ -217,7 +223,7 @@ export class Soils {
 }
 
 /** Flou de `r` points, deux passes dans chaque sens. */
-function melt(f: Float32Array, w: number, h: number, r: number): void {
+function* melt(f: Float32Array, w: number, h: number, r: number): Generator<void> {
   const temp = new Float32Array(f.length), n = r * 2 + 1;
   for (let pass = 0; pass < 2; pass++) for (const [count, length, step, next] of [[h, w, 1, w], [w, h, w, 1]]) {
     for (let k = 0; k < count; k++) {
@@ -230,6 +236,7 @@ function melt(f: Float32Array, w: number, h: number, r: number): void {
       }
     }
     f.set(temp);
+    yield;
   }
 }
 

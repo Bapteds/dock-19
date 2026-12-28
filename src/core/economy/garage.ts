@@ -1,8 +1,8 @@
 /** Voitures gardées à la planque : maquiller, réparer, vendre. `traffic` les range et les sort. */
 import { ESTATE, TRAFFIC, VEHICLES } from '../../data';
-import { garagePlaces, workshopMult } from '../property';
+import { garagePlaces, resaleOf, workshopMult } from '../property';
 import { noCost } from '../query';
-import type { Cost, EconomyCommand, EntityId, GameState, RejectReason, SimContext } from '../types';
+import type { Cost, EconomyCommand, EntityId, GameState, RejectReason, SimContext, StoredVehicle } from '../types';
 import { addDirty, payFrom, priceReason } from './finance';
 import { hardness } from './legacy';
 import { gain } from './resources';
@@ -15,19 +15,26 @@ const money = (amount: number): Cost => ({ ...noCost(), money: amount });
 export function garageRoom(state: GameState): number {
   return garagePlaces(state).reduce((sum, p) => sum + Math.max(0, p.total - p.used), 0);
 }
+/**
+ * Ce que rapporte la vente, dans chaque bourse. Volée : tout est sale. Achetée : elle a des papiers et se revend sur son prix neuf, mais jamais
+ * plus cher qu'elle n'a coûté, et l'argent sale qui l'a payée ressort sale (`property.resaleOf`).
+ */
+function saleOf(state: GameState, car: StoredVehicle): { clean: number; dirty: number } {
+  const { hp, value } = VEHICLES[car.model], bought = car.origin === 'achetee';
+  const worth = Math.round((bought ? value * ESTATE.cars.priceMult * ESTATE.resaleShare : value * TRAFFIC.garage.sellMult) * Math.min(1, Math.max(0, car.hp / hp)));
+  return bought ? resaleOf(state, car, worth) : { clean: 0, dirty: worth };
+}
 /** Prix des trois gestes, pour l'interface. `repair` vaut 0 si elle est intacte, `sell` 0 si personne n'en veut. */
 export function vehiclePrices(state: GameState, vehicleId: EntityId): { disguise: number; repair: number; sell: number } | null {
   const car = state.garage.find((v) => v.id === vehicleId);
   if (!car) return null;
-  const { hp, value } = VEHICLES[car.model];
-  const { disguiseCost, repairCostPerHp, sellMult } = TRAFFIC.garage;
-  // Une voiture achetée a des papiers : elle se revend sur son prix neuf. Un bien « atelier » répare moins cher.
-  const worth = car.origin === 'achetee' ? value * ESTATE.cars.priceMult * ESTATE.resaleShare : value * sellMult;
+  const { hp } = VEHICLES[car.model], { disguiseCost, repairCostPerHp } = TRAFFIC.garage, { clean, dirty } = saleOf(state, car);
   const hard = 1 + hardness(state);
+  // Un bien « atelier » répare moins cher.
   return {
     disguise: Math.round(disguiseCost * hard),
     repair: Math.ceil(Math.max(0, hp - car.hp) * repairCostPerHp * workshopMult(state) * hard),
-    sell: Math.round(worth * Math.min(1, Math.max(0, car.hp / hp))),
+    sell: clean + dirty,
   };
 }
 /** Le business garage tourne : construit, dans une rue tenue. */
@@ -70,12 +77,14 @@ export function applyGarage(ctx: SimContext, { type, vehicleId }: GarageCommand)
       if (!payFrom(ctx, money(prices.repair), 'libre', 'achat')) return 'trop_cher';
       car.hp = VEHICLES[car.model].hp;
       break;
-    case 'sell_vehicle':
+    case 'sell_vehicle': {
+      const { clean, dirty } = saleOf(state, car);
       state.garage = state.garage.filter((v) => v !== car);
       state.stats.voitures_vendues++;
-      if (car.origin === 'achetee') gain(ctx, money(prices.sell), 'vente');
-      else addDirty(ctx, prices.sell, 'vente');
+      gain(ctx, money(clean), 'vente');
+      addDirty(ctx, dirty, 'vente');
       break;
+    }
   }
   return null;
 }

@@ -29,7 +29,7 @@ const FAR: Record<DistrictLook, { every: [number, number]; sounds: Far[] }> = {
   ] },
   port: { every: [9, 24], sounds: [
     { sound: 'conteneur', weight: 4, day: 5, gain: 0.55, cutoff: 1600 }, { sound: 'grincement', weight: 4, day: 4, gain: 0.6, cutoff: 2600 },
-    { sound: 'corne_brume', weight: 2, day: 1, gain: 0.55, cutoff: 1100 }, { sound: 'recul', weight: 0, day: 3, gain: 0.7, cutoff: 2400, hours: { matin: 5 } },
+    { sound: 'corne_brume', weight: 2, day: 1, gain: 0.55, cutoff: 1100 }, { sound: 'recul', weight: 0, day: 3, gain: 0.3, cutoff: 1600, hours: { matin: 5 } },
     { sound: 'mouette', weight: 0, day: 0, gain: 0.8, cutoff: 6000, hours: { aube: 14, matin: 7, midi: 9, soir: 8 }, needs: 'birds' },
   ] },
   centre: { every: [8, 20], sounds: [

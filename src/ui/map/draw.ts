@@ -287,7 +287,7 @@ export function exitSigns(g: G, view: MapView, size: number, field: Field): void
   }
 }
 export const tally = (s: GameState, id: DistrictId): string => {
-  const { streetIds } = store.api.map.districts.find((d) => d.id === id)!, held = streetIds.filter((x) => s.streets[x].owner === 'joueur').length;
+  const streetIds = store.api.map.districts.find((d) => d.id === id)?.streetIds ?? [], held = streetIds.filter((x) => s.streets[x].owner === 'joueur').length;
   if (!streetIds.length) return 'Sans gang';
   return s.districts[id].controlled ? 'Contrôlé' : `${held} rue${held > 1 ? 's' : ''} sur ${streetIds.length} à toi`;
 };

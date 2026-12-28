@@ -129,7 +129,7 @@ export class Weather {
       uniforms: local, ...additive, depthTest: true,
       // Une source découpée avec son mur s'éteint avec lui. Le jour, les enseignes gardent leur halo, pas les lampadaires.
       vertexShader: `${COMMON_GLSL} attribute vec4 iPos; attribute vec4 iCol; uniform vec3 uRight, uUp, uView; varying vec2 vQ; varying vec3 vC;
-      void main() { vQ = position.xy * 2.; vC = iCol.rgb * iCol.a * mix(pow(uGlow.z, 2.5), lampOn(iPos.xz) * (1. - .5 * uDay), step(.2, iCol.a)) * (1. - uCut * opened(iPos.xyz));
+      void main() { vQ = position.xy * 2.; vC = iCol.rgb * iCol.a * mix(pow(uGlow.z, 2.5), lampOn(iPos.xz) * (1. - .5 * uDay), step(.2, iCol.a)) * (1. - uCut * opened(iPos.xyz)) * (onOpen(iPos.xz) ? 0. : 1.);
         vec3 p = iPos.xyz + uView * .9 + (uRight * position.x + uUp * position.y) * iPos.w * 2.;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.); }`,
       fragmentShader: `varying vec2 vQ; varying vec3 vC;

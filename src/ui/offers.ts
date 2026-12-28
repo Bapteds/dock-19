@@ -5,7 +5,7 @@
 import { distance, isActive, rectDistance, vehicleById } from '../core/query';
 import { bagRoom, interactionsOf, rankOffers, type Ranked } from '../core/player';
 import { checkCommand } from '../core/sim';
-import { interiorOf } from '../core/world';
+import { fromHome, homeById, homeFacts, interiorOf, toHome } from '../core/world';
 import { type Command, type EntityId, type EntryWay, type FurnitureLoot, type GameState, type Good, type Interaction, type RejectReason, type ServiceDef, type Unit, type Vec2 } from '../core/types';
 import { AI, GOODS, PLAYER, SHOPS } from '../data';
 import { MORE } from '../core/contracts/config';
@@ -18,7 +18,10 @@ import { openPrison } from './prison';
 import { openRacket, openService } from './services';
 import { store } from './store';
 import { SERVICE_NAMES, itemData, money } from './text';
+import { openLift } from './tower';
 import { closedNote, serviceNote } from './text-v4';
+import { dealerOffers } from './dealers';
+import { counterOffers } from './venues';
 
 export interface Offer extends Omit<Interaction, 'command'> {
   /** null : la touche ouvre un écran. */
@@ -28,12 +31,26 @@ export interface Offer extends Omit<Interaction, 'command'> {
   like?: Command;
   /** Pourquoi pas maintenant, quand la phrase du refus ne suffit pas. */
   note?: string;
+  /** Écrit en plus petit à côté : un prix. */
+  price?: string;
+}
+/** Un délit, dit comme tel avant de le faire : prendre, forcer, menacer. Chez lui, fouiller n'en est pas un. */
+export function isCrime(state: GameState, { command, like, label }: Offer): boolean {
+  const c = command ?? like;
+  switch (c?.type) {
+    case 'take_display_car': case 'demand': case 'racket': return true;
+    case 'enter_home': return c.way !== 'cle' && homeFacts(state, c.homeId)?.owned !== true;
+    case 'search_furniture': case 'take_good': case 'cut_alarm': return !!state.homes.active && homeFacts(state, state.homes.active.homeId)?.owned !== true;
+    case 'order': return c.order.type === 'monter' && label.startsWith('Voler');
+    default: return false;
+  }
 }
 const REACH = PLAYER.interactDistance;
 /** Un comptoir se voit d'un peu plus loin qu'une portière. */
 const COUNTER = REACH + 0.8;
 
 /** Commandes qui se décident devant un écran, jamais d'un seul appui : on n'achète pas une villa par erreur. */
+const HERE = new Set<Command['type']>(['use_venue', 'test_drive', 'take_display_car', 'sell_wreck']);
 const ON_SCREEN = new Set<Command['type']>([
   'buy_property', 'sell_property', 'squat_property', 'leave_squat', 'set_property_use', 'renovate_property', 'accept_tenant', 'answer_tenant', 'evict_tenant',
   'squat_works', 'squat_power', 'squat_occupants', 'set_rent', 'tenant_service',
@@ -71,13 +88,16 @@ export function serviceNear(at: Vec2): ServiceDef | null {
 export function openFurniture(state: GameState, at: Vec2): { index: number; goods: Good[]; pos: Vec2 } | null {
   const { active } = state.homes;
   if (!active) return null;
-  const plan = interiorOf(store.api.map, active.homeId);
+  const { map } = store.api, plan = interiorOf(map, active.homeId), home = homeById(map, active.homeId);
+  if (!home) return null;
+  // Les meubles d'un appartement sont sur le plan de l'immeuble, pas sur la carte.
+  const here = toHome(map, home, at);
   let best: { index: number; goods: Good[]; pos: Vec2 } | null = null, gap = REACH + 0.2;
   for (const s of active.searches) {
     const f = s.opened && s.goods.length ? plan?.furniture.find((x) => x.index === s.index) : undefined;
     if (!f) continue;
-    const d = rectDistance(at, f.rect);
-    if (d < gap) { best = { index: s.index, goods: s.goods, pos: { x: f.rect.cx + f.rect.w / 2, z: f.rect.cz + f.rect.d / 2 } }; gap = d; }
+    const d = rectDistance(here, f.rect);
+    if (d < gap) { best = { index: s.index, goods: s.goods, pos: fromHome(map, home, { x: f.rect.cx + f.rect.w / 2, z: f.rect.cz + f.rect.d / 2 }) }; gap = d; }
   }
   return best;
 }
@@ -100,6 +120,12 @@ function watcher(state: GameState, me: Unit): string {
   return near ? `Viens seul : ${keyLabel('tenir')} laisse tes hommes sur place` : 'Quelqu\'un te regarde';
 }
 
+/** Dans un immeuble, le refus a sa raison à lui : rien n'est « à débloquer ». */
+function doorNote({ command: c, reason }: Interaction): string | null {
+  if (c.type === 'take_floor') return reason === 'verrouille' ? 'Fermé la nuit' : reason === 'en_vue' ? 'Le gardien te barre le passage' : null;
+  return null;
+}
+
 /** Classées, la meilleure d'abord : l'ordre et ce qu'on retire viennent de `player/rank.ts`, le seul classement du jeu. */
 export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
   if (!isActive(me) || me.vehicleId !== null) return [];
@@ -116,11 +142,24 @@ export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
   // L'hôpital ne propose rien : on y est amené.
   const shutter = service && service.kind !== 'receleur' ? serviceNote(state, service) : null;
   if (service && service.kind !== 'hopital') out.push({ id: `service:${service.id}`, label: SERVICE_NAMES[service.kind](service.fenceId), pos: service.pos, command: null, open: () => openService(service), reason: shutter ? 'pas_encore_disponible' : null, note: shutter ?? undefined });
+  out.push(...dealerOffers(state, me), ...counterOffers(state));
   for (const i of interactionsOf(state)) {
+    // Vendeurs et comptoirs : déjà proposés, avec leur petite fiche.
+    if (HERE.has(i.command.type) || (i.command.type === 'buy_car' && i.command.dealerId)) continue;
     // Déjà proposés plus haut, triés, ou à choisir devant le comptoir.
     if (i.command.type === 'take_good' || i.id.startsWith('service:')) continue;
     // Rideau baissé : une seule ligne le dit, plus bas.
     if (i.command.type === 'racket' && i.reason === 'pas_encore_disponible') continue;
+    // Un seul choix pour tous les étages : le tableau s'ouvre à côté de lui.
+    if (i.command.type === 'take_floor' && i.command.by === 'ascenseur') {
+      const id = `ascenseur:${i.command.towerId}`;
+      if (!out.some((o) => o.id === id)) out.push({ ...i, id, label: 'Prendre l\'ascenseur', command: null, like: i.command, open: openLift, ...(i.reason && doorNote(i) ? { note: doorNote(i)! } : {}) });
+      continue;
+    }
+    // Logement fermé : E frappe, et rien de plus.
+    if (i.command.type === 'enter_home' && i.reason === 'verrouille' && i.id.startsWith('immeuble:')) { out.push({ ...i, label: 'Porte fermée', note: i.label }); continue; }
+    const why = i.reason && doorNote(i);
+    if (why) { out.push({ ...i, note: why }); continue; }
     const screen = screenOf(i.command);
     if (screen) { if (!out.some((o) => o.id === i.id)) out.push({ ...i, command: null, like: i.command, open: screen }); continue; }
     if (i.command.type === 'close_contract' && i.reason === 'en_vue') { out.push({ ...i, note: watcher(state, me) }); continue; }

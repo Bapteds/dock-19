@@ -3,6 +3,7 @@ import { CONTRACTS, GOODS } from '../../data';
 import { contractById } from '../contracts';
 import { V4_OPEN, unitById } from '../query';
 import { CLIENT_IDS, PLAYER_ID, SQUAT_STAGES, type MissionState, type SimContext } from '../types';
+import { homeById } from '../world';
 
 /** Fin de la maison précédente de cette sortie : les objets du sac pris avant sont déjà comptés. */
 const lastHome = new WeakMap<MissionState, number>();
@@ -19,7 +20,7 @@ export function stepTally(ctx: SimContext): void {
         lastHome.set(mission, state.time.now);
         stats.cambriolages++;
         if (mission.memo.vol_discret === true) stats.cambriolages_discrets++;
-        if (ctx.map.homes.find((h) => h.id === e.homeId)?.level === 'luxe') stats.cambriolages_luxe++;
+        if (homeById(ctx.map, e.homeId)?.level === 'luxe') stats.cambriolages_luxe++;
         stats.objets_voles += stolen.length;
         stats.oeuvres_rares += stolen.filter((g) => GOODS[g.kind].rare).length;
         break;

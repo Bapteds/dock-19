@@ -6,12 +6,29 @@ import { C } from './base';
 export type Shape = 'rond' | 'triangle' | 'carre' | 'auto' | 'barre' | 'losange' | 'icone' | 'alerte' | 'drapeau' | 'repere';
 export interface Look {
   shape: Shape; color: string;
-  icon?: IconId; text?: string; size?: number; hollow?: boolean;
+  icon?: IconId; /** À la place d'`icon` : un signe d'immeuble. */ sign?: Sign; text?: string; size?: number; hollow?: boolean;
   /** Le tour seul : ce qui est dessiné dessous reste lisible. */
   ring?: boolean;
   /** Icône sombre sur fond plein : la planque, et elle seule. */
   solid?: boolean;
 }
+export type Sign = 'immeuble' | 'ascenseur' | 'escalier' | 'echelle' | 'panier' | 'sac' | 'couverts' | 'musique' | 'haltere' | 'lit' | 'pompe' | 'banque' | 'ancre';
+/** Signes propres à la carte, sur une grille de 24. */
+const SIGNS: Record<Sign, string> = {
+  immeuble: 'M5 22V2h14v20M2 22h20M10 22v-5h4v5M9 6.500h1M14 6.500h1M9 11.500h1M14 11.500h1',
+  ascenseur: 'M3 2h18v20H3zM8 10l4-4 4 4M8 14l4 4 4-4',
+  escalier: 'M2 21h5v-5h5v-5h5V6h5',
+  echelle: 'M7 2v20M17 2v20M7 6h10M7 10.500h10M7 15h10M7 19.500h10',
+  panier: 'M1 4h4l3 12h11l3-9H6M9 21h.500M18 21h.500',
+  sac: 'M4 8h16l1 14H3zM8 11V6a4 4 0 0 1 8 0v5',
+  couverts: 'M7 2v20M3 2v5a4 4 0 0 0 8 0V2M17 22V2c4 2 4 9 0 12',
+  musique: 'M9 18V4l11-2v14M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0M20 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0',
+  haltere: 'M7 12h10M6 6v12M18 6v12M2 9v6M22 9v6',
+  lit: 'M2 4v17M2 17h20v4M22 17v-3a4 4 0 0 0-4-4H10v7M6 12h.500',
+  pompe: 'M3 22V3h10v19M1 22h14M3 10h10M13 13h3v5a2 2 0 0 0 4 0V9l-4-4',
+  banque: 'M2 9l10-7 10 7zM5 12v6M12 12v6M19 12v6M2 22h20',
+  ancre: 'M12 7v15M12 7a2.500 2.500 0 1 0 0-5 2.500 2.500 0 0 0 0 5M7 11h10M3 14c0 5 4 8 9 8s9-3 9-8',
+};
 type G = CanvasRenderingContext2D;
 export const FONT = '"Barlow Condensed", "Arial Narrow", sans-serif';
 /** Demi-côté d'un symbole, en pixels d'écran avant `u`. */
@@ -26,7 +43,7 @@ export function plant(at: { x: number; y: number }, others: Iterable<{ x: number
 }
 /** `turn` : angle de l'avant sur la carte, 0 = vers le haut, pour une voiture ou un barrage. `ratio` : temps restant, en arc. */
 export function mark(g: G, b: Look, x: number, y: number, u: number, turn = 0, ratio?: number): void {
-  const key = `${b.shape}${b.color}${b.icon ?? ''}${b.text ?? ''}${b.size ?? 1}${b.hollow ? 'h' : ''}${b.ring ? 'r' : ''}${b.solid ? 's' : ''}|${u.toFixed(2)}|${dpr()}`;
+  const key = `${b.shape}${b.color}${b.icon ?? b.sign ?? ''}${b.text ?? ''}${b.size ?? 1}${b.hollow ? 'h' : ''}${b.ring ? 'r' : ''}${b.solid ? 's' : ''}|${u.toFixed(2)}|${dpr()}`;
   const half = HALF * u * Math.max(1, b.size ?? 1) * (b.shape === 'drapeau' ? 1.3 : 1);
   let s = sprites.get(key);
   if (!s) {
@@ -104,7 +121,14 @@ function paint(g: G, b: Look, u: number): boolean {
       g.roundRect(-side / 2, -side / 2, side, side, 2.5 * u);
       g.fill();
       g.stroke();
-      stamp(b.icon!, b.solid ? C.noir : b.color, side * 0.78);
+      if (b.sign) {
+        g.scale(side * 0.03, side * 0.03);
+        g.translate(-12, -12);
+        g.strokeStyle = b.color;
+        g.lineWidth = 2.6;
+        g.lineCap = 'round';
+        g.stroke(new Path2D(SIGNS[b.sign]));
+      } else stamp(b.icon!, b.solid ? C.noir : b.color, side * 0.78);
       break;
     }
     case 'alerte': disc(8.6 * u); g.fillStyle = C.noir; g.fill(); break;

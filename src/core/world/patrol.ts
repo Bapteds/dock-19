@@ -3,7 +3,7 @@ import { POLICE, TRAFFIC, VEHICLES } from '../../data';
 import { blockRange } from '../ai/pursuit';
 import { cellAt, distance, inRect, isActive, rectCenter, unitById } from '../query';
 import { spawnVehicle } from '../traffic';
-import type { CellRect, EnemyId, Lane, MissionState, QuarterTurn, SimContext, Unit, Vec2, Vehicle } from '../types';
+import type { CellRect, EnemyId, FloorTrip, Lane, MissionState, QuarterTurn, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { removeProps, removeUnits } from './population';
 import { addProp, crewSpot, isHidden, roomFor, spawnEnemy } from './spawn';
 import { lanesAround, stepsOn, startsNear } from './lines/near';
@@ -18,9 +18,11 @@ const BLOCK_STEP = 6, BLOCK_APART = 7;
 export function isPatrol(mission: MissionState, u: Unit): boolean {
   return u.faction === 'police' && u.enemy !== 'convoyeur' && !mission.memo[`descente_${u.id}`];
 }
-export function countPatrol(mission: MissionState): number {
+/** `trips` : `homes.trips`. Entre deux étages ou à un étage fermé, un policier est toujours là. */
+export function countPatrol(mission: MissionState, trips: readonly FloorTrip[] = []): number {
   let n = 0;
   for (const u of mission.units) if (isPatrol(mission, u) && isActive(u)) n++;
+  for (const { unit } of trips) if (isPatrol(mission, unit) && isActive(unit)) n++;
   return n;
 }
 /** Premier camp d'une `descente` : noté pour de bon, l'événement disparaît avant ses policiers. */

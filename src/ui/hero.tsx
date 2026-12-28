@@ -12,6 +12,7 @@ import { Mission, policeIn } from './combat';
 import { fallOf } from './blame';
 import { hero } from './direct';
 import { DriveNote } from './driving';
+import { TestLine } from './dealers';
 import { GuideCard } from './guide';
 import { Icon } from './icons';
 import { keyLabel } from './keyboard';
@@ -21,7 +22,9 @@ import { NearHero } from './near';
 import { team } from './orders';
 import { Bar, Purses, Ring } from './parts';
 import { strolling } from './places';
+import { Safe } from './safe';
 import { store, useGame, useMission } from './store';
+import { awayMen } from './tower';
 import { PrisonLine, inPrison } from './prison';
 import { BODY, clock, itemData, kmh } from './text';
 import { hourOf } from './text-v4';
@@ -31,12 +34,12 @@ export function HeroHud() {
   return (
     <>
       <div class="coins" aria-hidden="true" />
-      <section class="hud-mission leger" aria-label="Heure et police"><Watch /><PrisonLine /><Situation /></section>
-      <section class="coin leger" aria-label="En ville"><News few /></section>
-      <MiniMap />
-      <section class="perso" aria-label="Ton personnage"><GuideCard /><DriveNote /><Notes /><Slots /><Sheet /></section>
-      <NearHero />
-      <div class="perso-centre"><Fallen /></div>
+      <section class="hud-mission leger" aria-label="Heure et police"><Safe name="heure et police"><Watch /><PrisonLine /><Situation /></Safe></section>
+      <section class="coin leger" aria-label="En ville"><Safe name="nouvelles"><News few /></Safe></section>
+      <Safe name="mini-carte"><MiniMap /></Safe>
+      <section class="perso" aria-label="Ton personnage"><Safe name="aide et conduite"><GuideCard /><TestLine /><DriveNote /></Safe><Safe name="personnage"><Notes /><Slots /><Sheet /></Safe></section>
+      <Safe name="invites"><NearHero /></Safe>
+      <div class="perso-centre"><Safe name="à terre"><Fallen /></Safe></div>
     </>
   );
 }
@@ -128,14 +131,16 @@ function Wheel({ s, u }: { s: GameState; u: Unit }) {
 }
 /** Ses hommes : un anneau chacun, un décompte s'il est à terre. */
 function Followers() {
-  const m = useMission((x, s) => team(x).filter((u) => u !== hero(s)).map((u) => `${u.id}${u.life}${Math.ceil(u.hp)}${Math.ceil(u.downTimeLeft ?? -1)}${u.vehicleId}`).join());
-  const men = team(m).filter((u) => u !== hero() && u.life !== 'parti');
+  const m = useMission((x, s) => team(x).filter((u) => u !== hero(s)).map((u) => `${u.id}${u.life}${Math.ceil(u.hp)}${Math.ceil(u.downTimeLeft ?? -1)}${u.vehicleId}`).join() + awayMen(s).map(({ unit: u, at }) => `${u.id}${u.life}${Math.ceil(u.hp)}${at}`).join());
+  // Par numéro : chacun garde sa place dans la rangée quand il change d'étage.
+  const men = [...team(m).filter((u) => u !== hero() && u.life !== 'parti').map((unit) => ({ unit, at: '' })), ...awayMen(store.api.getState()!)].sort((a, b) => a.unit.id - b.unit.id);
   if (!men.length) return null;
   return (
     <ul class="perso-suite" aria-label="Tes hommes">
-      {men.map((u) => (
-        <li key={u.id} class={u.life} title={u.name}>
+      {men.map(({ unit: u, at }) => (
+        <li key={u.id} class={`${u.life} ${at ? 'ailleurs' : ''}`} title={at ? `${u.name}, ${at}` : u.name}>
           <Ring small id={u.manId ?? u.id} value={isActive(u) ? u.hp : 0} max={u.stats.maxHp} />
+          {at && <small>{at}</small>}
           {u.life === 'a_terre' && u.downTimeLeft !== null && <><b class="chiffre">{clock(u.downTimeLeft)}</b>{u.vehicleId !== null && <small class="doux">arrêté en voiture</small>}</>}
         </li>
       ))}

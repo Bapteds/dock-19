@@ -17,6 +17,8 @@ import { teintes } from './lib/teintes.mjs';
 const ROOT = resolve(fileURLToPath(new URL('../..', import.meta.url))), RECETTES = join(ROOT, 'tools/blender/ville/quartiers'), FRAGMENTS = join(RECETTES, 'fragments');
 const MODELS = join(ROOT, 'public/models'), MANIFEST = join(MODELS, 'manifest.json'), ASSETS = join(ROOT, 'src/data/assets.json');
 const BLENDER = process.env.BLENDER ?? '/Applications/Blender.app/Contents/MacOS/Blender', PLACES = 4;
+/** Fragments dont les identifiants ne portent pas le nom du quartier. */
+const LIBRES = ['commun', 'lieux'];
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), json = (p, or) => (existsSync(p) ? JSON.parse(readFileSync(p, 'utf8')) : or);
 const write = (p, text) => { const t = `${p}.${process.pid}.tmp`; writeFileSync(t, text); renameSync(t, p); };
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
@@ -99,14 +101,14 @@ function merge(dry) {
     const f = json(fragment(q));
     for (const [id, spec] of Object.entries(f.assets)) {
       if (from[id]) throw new Error(`${id} est dans deux fragments : ${from[id]} et ${q}`);
-      if (q !== 'commun' && !id.startsWith(`${q}_`)) throw new Error(`${id} : un identifiant de ${q} commence par « ${q}_ »`);
+      if (!LIBRES.includes(q) && !id.startsWith(`${q}_`)) throw new Error(`${id} : un identifiant de ${q} commence par « ${q}_ »`);
       if (!existsSync(join(MODELS, f.manifest[id].file))) throw new Error(`${id} : fichier absent, ${f.manifest[id].file}`);
       from[id] = q; manifest[id] = f.manifest[id];
       if (!id.endsWith('_loin')) assets[id] = spec;   // le rendu lit la fiche du modèle de près
     }
   }
   // Une ligne par modèle : celles des anciens restent telles quelles, celles des fragments passent à la fin.
-  const old = readFileSync(ASSETS, 'utf8').split('\n').filter((l) => /^ {2}"/.test(l)).map((l) => l.replace(/,\s*$/, '')), mine = (id) => id in manifest || names.some((q) => q !== 'commun' && id.startsWith(`${q}_`));
+  const old = readFileSync(ASSETS, 'utf8').split('\n').filter((l) => /^ {2}"/.test(l)).map((l) => l.replace(/,\s*$/, '')), mine = (id) => id in manifest || names.some((q) => !LIBRES.includes(q) && id.startsWith(`${q}_`));
   const kept = old.filter((l) => !mine(l.match(/^ {2}"([^"]+)"/)[1])), out = `{\n${[...kept, ...Object.keys(sorted(assets)).map((id) => line(id, assets[id]))].join(',\n')}\n}\n`;
   const known = Object.keys(JSON.parse(readFileSync(ASSETS, 'utf8'))), next = Object.keys(JSON.parse(out)), lost = known.filter((id) => !next.includes(id));
   if (old.length !== known.length) throw new Error("assets.json n'a plus une ligne par modèle : fusion arrêtée");

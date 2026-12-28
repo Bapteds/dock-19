@@ -35,3 +35,22 @@ Pour jouer : `cd /Users/baptiste/Desktop/game-solo && npx vite preview --port 51
 - Dans une bagarre aux Lilas, mets-toi à l'abri derrière une haie ou un mur.
 - Connu : le trait qui guide à pied coupe parfois un obstacle ; un camion peut encore mordre un peu sur un mur.
 
+
+## Grande ville, vague 5 : les immeubles (en cours)
+À écouter dans l'immeuble de la Promenade de la Baie, sur la Corniche. Aucun robot ne peut juger un son :
+- La nuit, crochète la porte de la rue : le petit cran est-il le bruit le plus clair ?
+- Dans le hall : calme, avec un écho léger, sans faire « église » ?
+- Ascenseur jusqu'au 4e : le moteur, une seule cloche, puis les portes.
+- Sur un palier vers 20 h : la télé derrière une porte est-elle étouffée mais reconnaissable ?
+- Au 4e, fais venir la police : la sirène approche-t-elle, puis les pas montent-ils vers toi ?
+- Descends par l'échelle : le métal sonne-t-il juste, ou trop fort ?
+
+## Vague 5, à juger toi-même
+
+- **Entendre quelqu'un monter** : au 4e d'un immeuble de la Corniche, fouille un appartement et écoute. L'ascenseur ou les pas doivent s'entendre assez tôt pour réagir, sans te dire si c'est un voisin ou un policier.
+- **Le policier à l'étage** : cache-toi, rends-toi, ou pars par l'échelle. Est-ce trop dur, trop facile ?
+- **Primo** (la zone commerciale) : mange, regarde la caisse biper, reste jusqu'à la fermeture. Puis reviens la nuit.
+- **Au comptoir** : E achète, T vole. Dis-moi si tu as volé sans le vouloir.
+- **Le moteur des quatre voitures de luxe** et leur conduite, surtout la voiture de course en ville.
+- **Le Lagon** : on doit entendre les basses depuis la rue.
+

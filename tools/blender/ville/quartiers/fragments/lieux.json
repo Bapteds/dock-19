@@ -1,0 +1,483 @@
+{
+ "remplace": {},
+ "assets": {
+  "casse_bureau": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    5,
+    4
+   ],
+   "size": [
+    5,
+    3.5,
+    4
+   ],
+   "tris": 800,
+   "cover": "mur",
+   "attach": [],
+   "note": "Bureau de la casse : vieux bungalow, toit de tôle, enseigne orange, enjoliveurs aux murs, pneus."
+  },
+  "casse_bureau_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    5,
+    4
+   ],
+   "size": [
+    5,
+    3.5,
+    4
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `casse_bureau`."
+  },
+  "galerie_terrasses": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    52,
+    32
+   ],
+   "size": [
+    52,
+    9,
+    32
+   ],
+   "tris": 6000,
+   "cover": "mur",
+   "attach": [],
+   "note": "La Galerie : grand portail en demi-lune, verrière le long de l’allée, six devantures de couleur, terrasse et jardins sur le toit."
+  },
+  "galerie_terrasses_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    52,
+    32
+   ],
+   "size": [
+    52,
+    9,
+    32
+   ],
+   "tris": 300,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `galerie_terrasses`."
+  },
+  "hopital_nord": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    38,
+    18
+   ],
+   "size": [
+    38,
+    17,
+    18
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Hôpital du nord : longue aile blanche à panneaux bleus, tour vitrée à croix bleue, auvent rouge des urgences, héliport."
+  },
+  "hopital_nord_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    38,
+    18
+   ],
+   "size": [
+    38,
+    17,
+    18
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `hopital_nord`."
+  },
+  "port_guerite": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    2,
+    2
+   ],
+   "size": [
+    2,
+    2.8,
+    2
+   ],
+   "tris": 400,
+   "cover": "mur",
+   "attach": [],
+   "note": "Guérite du port : vitrée, rayée rouge et blanc, gyrophare orange."
+  },
+  "port_guerite_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    2,
+    2
+   ],
+   "size": [
+    2,
+    2.8,
+    2
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `port_guerite`."
+  },
+  "salle_sport": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    20,
+    14
+   ],
+   "size": [
+    20,
+    7,
+    14
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "LE RING, salle de sport : toit en dents de scie vitrées, coureurs en vitrine, haltère au néon vert, fresque de gants."
+  },
+  "salle_sport_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    20,
+    14
+   ],
+   "size": [
+    20,
+    7,
+    14
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `salle_sport`."
+  },
+  "salon_auto": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    24,
+    18
+   ],
+   "size": [
+    24,
+    7,
+    18
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Le Salon, voitures de luxe : trois voitures en vraie profondeur derrière la vitrine, dalle blanche arrondie, enseigne rose."
+  },
+  "salon_auto_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    24,
+    18
+   ],
+   "size": [
+    24,
+    7,
+    18
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `salon_auto`."
+  },
+  "vendeur_auto": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    24,
+    14
+   ],
+   "size": [
+    24,
+    5.5,
+    14
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Auto des Lilas, voitures d’occasion : toit en aile, grande vitrine, atelier avec une voiture sur le toit."
+  },
+  "vendeur_auto_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    24,
+    14
+   ],
+   "size": [
+    24,
+    5.5,
+    14
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `vendeur_auto`."
+  }
+ },
+ "manifest": {
+  "casse_bureau": {
+   "file": "ville/casse_bureau.glb",
+   "category": "batiment",
+   "tris": 621,
+   "bytes": 14276,
+   "min": [
+    -2.53,
+    0,
+    -2
+   ],
+   "max": [
+    2.5,
+    3.47,
+    2
+   ],
+   "animations": []
+  },
+  "casse_bureau_loin": {
+   "file": "ville/casse_bureau_loin.glb",
+   "category": "batiment",
+   "tris": 30,
+   "bytes": 4560,
+   "min": [
+    -2.4,
+    0,
+    -1.9
+   ],
+   "max": [
+    2.1,
+    3.46,
+    1.9
+   ],
+   "animations": []
+  },
+  "galerie_terrasses": {
+   "file": "ville/galerie_terrasses.glb",
+   "category": "batiment",
+   "tris": 5428,
+   "bytes": 114820,
+   "min": [
+    -26,
+    0,
+    -16.1
+   ],
+   "max": [
+    26,
+    9.029,
+    16
+   ],
+   "animations": []
+  },
+  "galerie_terrasses_loin": {
+   "file": "ville/galerie_terrasses_loin.glb",
+   "category": "batiment",
+   "tris": 256,
+   "bytes": 8764,
+   "min": [
+    -25.46,
+    0,
+    -15.46
+   ],
+   "max": [
+    25.46,
+    8.9,
+    15.19
+   ],
+   "animations": []
+  },
+  "hopital_nord": {
+   "file": "ville/hopital_nord.glb",
+   "category": "batiment",
+   "tris": 2828,
+   "bytes": 59980,
+   "min": [
+    -19,
+    0,
+    -9
+   ],
+   "max": [
+    19,
+    16.56,
+    9
+   ],
+   "animations": []
+  },
+  "hopital_nord_loin": {
+   "file": "ville/hopital_nord_loin.glb",
+   "category": "batiment",
+   "tris": 148,
+   "bytes": 6908,
+   "min": [
+    -18.47,
+    0,
+    -8.47
+   ],
+   "max": [
+    18.47,
+    15.2,
+    8.79
+   ],
+   "animations": []
+  },
+  "port_guerite": {
+   "file": "ville/port_guerite.glb",
+   "category": "batiment",
+   "tris": 154,
+   "bytes": 6680,
+   "min": [
+    -1,
+    0,
+    -1
+   ],
+   "max": [
+    1,
+    2.8,
+    1.08
+   ],
+   "animations": []
+  },
+  "port_guerite_loin": {
+   "file": "ville/port_guerite_loin.glb",
+   "category": "batiment",
+   "tris": 54,
+   "bytes": 4888,
+   "min": [
+    -0.98,
+    0,
+    -0.98
+   ],
+   "max": [
+    0.98,
+    2.74,
+    0.98
+   ],
+   "animations": []
+  },
+  "salle_sport": {
+   "file": "ville/salle_sport.glb",
+   "category": "batiment",
+   "tris": 1751,
+   "bytes": 36160,
+   "min": [
+    -10,
+    0,
+    -7
+   ],
+   "max": [
+    10.019,
+    6.887,
+    7
+   ],
+   "animations": []
+  },
+  "salle_sport_loin": {
+   "file": "ville/salle_sport_loin.glb",
+   "category": "batiment",
+   "tris": 56,
+   "bytes": 5208,
+   "min": [
+    -9.5,
+    0,
+    -6.6
+   ],
+   "max": [
+    9.574,
+    6.8,
+    6.398
+   ],
+   "animations": []
+  },
+  "salon_auto": {
+   "file": "ville/salon_auto.glb",
+   "category": "batiment",
+   "tris": 1935,
+   "bytes": 41376,
+   "min": [
+    -12,
+    0,
+    -9
+   ],
+   "max": [
+    12,
+    6.978,
+    9
+   ],
+   "animations": []
+  },
+  "salon_auto_loin": {
+   "file": "ville/salon_auto_loin.glb",
+   "category": "batiment",
+   "tris": 50,
+   "bytes": 4820,
+   "min": [
+    -11.99,
+    0,
+    -8.9
+   ],
+   "max": [
+    11.99,
+    6.05,
+    8.9
+   ],
+   "animations": []
+  },
+  "vendeur_auto": {
+   "file": "ville/vendeur_auto.glb",
+   "category": "batiment",
+   "tris": 2095,
+   "bytes": 40540,
+   "min": [
+    -12,
+    0,
+    -7
+   ],
+   "max": [
+    12,
+    5.47,
+    7
+   ],
+   "animations": []
+  },
+  "vendeur_auto_loin": {
+   "file": "ville/vendeur_auto_loin.glb",
+   "category": "batiment",
+   "tris": 74,
+   "bytes": 5588,
+   "min": [
+    -11.9,
+    0,
+    -6.6
+   ],
+   "max": [
+    11.56,
+    5.45,
+    6.9
+   ],
+   "animations": []
+  }
+ }
+}

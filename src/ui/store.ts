@@ -7,8 +7,11 @@ import type { ComponentChildren } from 'preact';
 import { useLayoutEffect, useRef, useState } from 'preact/hooks';
 import type { Frame, GameApi, UiSound } from '../app/api';
 import type { DriveAction } from './driving';
+import type { CarSheet } from './dealers';
+import type { CounterSheet } from './venues';
 import { V4_OPEN } from '../core/query';
 import { v3Open } from './text';
+import { guard } from './safe';
 import type { SaveHistory } from '../save';
 import type { Command, DistrictId, EntityId, GameState, MilestoneId, MissionKind, MissionState, StreetId } from '../core/types';
 
@@ -26,7 +29,7 @@ export interface Toast { id: number; text: string; tone: 'info' | 'bon' | 'mauva
 /** 3 : vie d'un homme, fin d'une action, police. 2 : tournant du combat. 1 : le reste. */
 export type Rank = 1 | 2 | 3;
 export interface Announce { id: number; title: string; detail: string; tone: 'neutre' | 'gang' | 'police' | 'equipe' | 'accent'; rank: Rank; born: number }
-export type GuideId = 'perso' | 'volant' | 'ville' | 'maison' | 'dedans' | 'vendre' | 'prison';
+export type GuideId = 'perso' | 'volant' | 'ville' | 'maison' | 'dedans' | 'client' | 'vendre' | 'prison';
 export interface ModalSpec {
   title: string;
   /** Titre affiché, s'il change pendant que la fenêtre est ouverte. */
@@ -64,6 +67,11 @@ export interface LocalState {
   /** Bien ouvert dans le panneau. */
   propertyId: string | null;
   guide: GuideId | null;
+  /** Tableau de l'ascenseur ouvert : d'où il part, et l'étage choisi. */
+  lift: { towerId: string; from: number; floor: number } | null;
+  /** Petites fiches à côté du personnage : voiture à vendre, comptoir. */
+  car: CarSheet | null;
+  counter: CounterSheet | null;
   /** Choix de conduite qui vient de changer, au volant. */
   driveNote: { action: DriveAction; id: string } | null;
   /** V4. Partie du panneau Affaires, dossier ou contrat ouvert, et partie du panneau Jalons. */
@@ -83,7 +91,7 @@ export interface LocalState {
 const initialLocal = (): LocalState => ({
   screen: 'chargement', loading: 0, panel: null, prep: null, squad: [], manId: null, itemId: null,
   modals: [], toasts: [], announce: null, saveError: null, notices: [], won: [], reroll: null,
-  mapOpen: false, mapTab: 'ville', propertyId: null, guide: null, driveNote: null, district: 'banlieue', rooms: 'pieces',
+  mapOpen: false, mapTab: 'ville', propertyId: null, guide: null, lift: null, car: null, counter: null, driveNote: null, district: 'banlieue', rooms: 'pieces',
   affair: 'contrats', caseId: null, contractId: null, goals: 'jalons',
 });
 
@@ -127,7 +135,8 @@ class Store {
     return () => { this.listeners.delete(listener); };
   }
   notify(): void {
-    for (const listener of [...this.listeners]) listener();
+    // Chacun à part : un composant en panne ne prive pas les suivants de leur mise à jour.
+    for (const listener of [...this.listeners]) guard('mise à jour', listener);
   }
   set(patch: Partial<LocalState>): void {
     Object.assign(this.local, patch);

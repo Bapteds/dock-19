@@ -146,8 +146,9 @@ export function roomFor(ctx: SimContext, mission: MissionState, wanted: number, 
   // Téléphone. Un ami venu aider n'a pas sa place dans l'équipe : la sienne se compte en plus.
   const inTeam = (u: Unit) => u.faction === 'equipe' && (u.memo.visite === undefined || u.manId !== null);
   const others = mission.units.filter((u) => !inTeam(u) && isActive(u));
-  const team = mission.units.filter((u) => inTeam(u) && isActive(u)).length;
-  const room = MISSIONS.sortie.maxUnits - Math.max(MISSIONS.squadMax, team) - others.length;
+  // Entre deux étages d'un immeuble, ils comptent encore : ils vont revenir.
+  const away = ctx.state.homes.trips?.map((t) => t.unit) ?? [], team = [...mission.units, ...away].filter((u) => inTeam(u) && isActive(u)).length;
+  const room = MISSIONS.sortie.maxUnits - Math.max(MISSIONS.squadMax, team) - others.length - away.filter((u) => !inTeam(u)).length;
   if (room >= wanted || !push) return Math.min(room, wanted);
   const idle = (u: Unit) => ((u.enemy === 'passant' && u.ai?.reportIn === null) || (u.faction === 'gang' && u.ai?.mode === 'fuite') ? 1
     : u.faction === 'gang' && u.ai?.mode === 'calme' && u.ai.streetId !== mission.streetId ? 2 : 0);

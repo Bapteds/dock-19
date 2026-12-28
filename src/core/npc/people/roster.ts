@@ -4,7 +4,7 @@
  *
  * Deux promotions. La première, `people.count`, ne lit que les bâtiments d'origine (`origin`) et leurs portes de départ
  * (`anchors`) : agrandir la ville ne la change pas. La seconde, `people.second`, habite les bâtiments nouveaux et travaille
- * partout ; un ancien peut y gagner des proches, rien d'autre. Contrôle : `node tools/check-stability.mjs`.
+ * partout ; un ancien peut y gagner des proches, rien d'autre. Puis les habitants des appartements où l'on entre. Contrôle : `node tools/check-stability.mjs`.
  */
 import { CLOCK, DISTRICTS, PEOPLE, TOWN, CROWD } from '../../../data';
 import DATA from '../../../data/people.json';
@@ -12,7 +12,7 @@ import { distance, rectCenter } from '../../query';
 import type {
   BuildingPlacement, CharacterModelId, DistrictId, GameState, JobId, LinkKind, PeopleState, Person, PersonState, Resident, Rng, StreetId, Vec2,
 } from '../../types';
-import { getMap } from '../../world';
+import { flatsOf, getMap } from '../../world';
 import { JOBS, TEMPERS, distinct, formerNames, residentsOf, rngOf } from '../residents';
 
 export type PlaceKind = keyof typeof PEOPLE.open;
@@ -28,7 +28,7 @@ export interface Seat {
   workplaceId: string | null;
   hauntId: string | null;
   restDay: number;
-  /** L'un des 65 de la V3 : ses horaires sont ceux de `residents.ts`. */
+  /** L'un des 65 de la V3, ou d'un appartement où l'on entre : ses horaires sont ceux de `residents.ts`. */
   first: Resident | null;
   /** Il tient une boutique cambriolable : il y est aux heures de `residents.ts`, et loge ailleurs. */
   keeper: boolean;
@@ -88,8 +88,7 @@ function build(): Roster {
 
   /** Une promotion : `mine` dit quels bâtiments elle habite, `open` où elle travaille et sort. */
   const settle = (origin: boolean, count: number, mine: (id: string) => boolean, open: (id: string) => boolean) => {
-    const start = seats.length, places = [...kinds].filter(([id]) => open(id)), ofKind = (kind: PlaceKind) => places.filter(([, k]) => k === kind).map(([id]) => id);
-    const shops = places.filter(([, k]) => isShop(k)).map(([id]) => id), bars = ofKind('bar'), nights = ofKind('nuit'), offices = ofKind('bureau');
+    const start = seats.length;
     // Logements des étages : un par bâtiment à chaque tour, pour que tous soient habités.
     const blocks = map.buildings.filter((b) => /^(immeuble|tour)/.test(b.asset) && mine(b.id));
     const flats: { id: string; buildingId: string }[] = [];
@@ -114,10 +113,14 @@ function build(): Roster {
         add({ key: `${flat.id}:${i}`, homeId: flat.id, buildingId: flat.buildingId, dwelling: flat.id, job: rng.weighted(JOBS), first: null, keeper: false }, origin);
       }
     }
-    const group = seats.slice(start);
-
+    employ(seats.slice(start), open, origin);
+  };
+  /** Travail, habitudes et proches de ceux qui arrivent. `tower` : immeuble où l'on monte ; il ne dépend que de lui-même, en ouvrir un autre ne le change pas. */
+  const employ = (group: Seat[], open: (id: string) => boolean, origin: boolean, tower?: string) => {
+    const places = [...kinds].filter(([id]) => open(id)), ofKind = (kind: PlaceKind) => places.filter(([, k]) => k === kind).map(([id]) => id);
+    const shops = places.filter(([, k]) => isShop(k)).map(([id]) => id), bars = ofKind('bar'), nights = ofKind('nuit'), offices = ofKind('bureau');
     // Travail : chacun son tour, pour qu'aucun commerce ne reste sans personne. Les horaires de la V3 ne conviennent pas à un bar.
-    const turn = { bureau: 0, boutique: 0, nuit: 0 };
+    const first = tower === undefined ? 0 : rngOf(`travail:${tower}`).int(0, 99), turn = { bureau: first, boutique: first, nuit: first };
     const counters = [...bars, ...shops];
     // Les lieux nouveaux d'abord : les anciens ont déjà leur monde.
     if (!origin) for (const list of [counters, shops, nights, offices]) list.sort((a, b) => Number(isFirst(a)) - Number(isFirst(b)));
@@ -136,15 +139,26 @@ function build(): Roster {
     for (const s of group) { roster.byKey.set(s.key, s); file(roster.staff, s.workplaceId, s); file(roster.tenants, s.buildingId, s); }
     // Le propriétaire passe avant ses employés, un ancien avant un nouveau : le patron d'un lieu ne change pas.
     for (const list of roster.staff.values()) list.sort((a, b) => Number(b.origin) - Number(a.origin) || Number(b.keeper) - Number(a.keeper) || a.index - b.index);
-    tie(roster, group);
+    tie(roster, group, tower !== undefined);
   };
   settle(true, PEOPLE.count, isFirst, isFirst);
   settle(false, PEOPLE.second.count, isNew, () => true);
+
+  // Appartements où l'on entre : toujours après tous les autres, qui ne voient rien changer. Horaires de `residents.ts`, comme dans les maisons.
+  for (const t of map.towers) {
+    if (t.venue) continue;
+    const start = seats.length;
+    for (const h of flatsOf(map)) {
+      if (h.towerId !== t.id) continue;
+      for (const r of residentsOf(h.id)) add({ key: r.id, homeId: h.id, buildingId: t.id, dwelling: h.id, job: r.job, first: r, keeper: false }, false);
+    }
+    if (seats.length > start) employ(seats.slice(start), () => true, false, t.id);
+  }
   return roster;
 }
 
-/** 2 à 6 liens chacun, toujours dans les deux sens. `group` : la promotion qui arrive ; elle peut se lier à la précédente. */
-function tie({ seats, anchors, staff, tenants }: Roster, group: readonly Seat[]): void {
+/** 2 à 6 liens chacun, toujours dans les deux sens. `group` : la promotion qui arrive ; elle peut se lier à la précédente. `local` : ses voisins sont ceux de l'immeuble. */
+function tie({ seats, anchors, staff, tenants }: Roster, group: readonly Seat[], local: boolean): void {
   const { min, max, neighborWeight, colleagueWeight } = PEOPLE.links;
   const knows = (a: Seat, b: Seat) => a.links.some((l) => l.to === b.index);
   const link = (a: Seat, b: Seat, kind: LinkKind) => { a.links.push({ to: b.index, kind }); b.links.push({ to: a.index, kind }); };
@@ -158,8 +172,8 @@ function tie({ seats, anchors, staff, tenants }: Roster, group: readonly Seat[])
     const rng = rngOf(`liens:${a.key}`), want = rng.int(min, max);
     while (a.links.length < want) {
       let near = free(a, tenants.get(a.buildingId) ?? []);
-      if (!near.length) near = free(a, seats).sort((p, q) => gap(a, p) - gap(a, q)).slice(0, 6);
-      const mates = free(a, a.workplaceId ? staff.get(a.workplaceId) ?? [] : []);
+      if (!near.length && !local) near = free(a, seats).sort((p, q) => gap(a, p) - gap(a, q)).slice(0, 6);
+      const mates = free(a, a.workplaceId ? staff.get(a.workplaceId) ?? [] : []).filter((b) => !local || b.origin || b.buildingId === a.buildingId);
       if (!near.length && !mates.length) break;
       const kind = rng.weighted({ voisin: near.length ? neighborWeight : 0, collegue: mates.length ? colleagueWeight : 0 });
       link(a, rng.pick(kind === 'voisin' ? near : mates), kind);

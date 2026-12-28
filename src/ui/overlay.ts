@@ -3,8 +3,8 @@
  * Hors de Preact : positions mises à jour à chaque image par `transform`, contenu 10 fois par seconde.
  */
 import type { Frame } from '../app/api';
-import { crowdMen, homeFacts } from '../core/world';
-import { cellCenter, inRect, isActive, rectCenter, rectDistance, unitById } from '../core/query';
+import { crowdMen, homeById, homeFacts, homeState, sheetOf } from '../core/world';
+import { cellCenter, inRect, isActive, isUpstairs, rectCenter, rectDistance, unitById } from '../core/query';
 import type { CellRect, ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { aboard, isOurs } from './cars';
 import { hero, isDirectView } from './direct';
@@ -15,7 +15,8 @@ import { NOTICE, goalOf, meters as metersText } from './map';
 import { store } from './store';
 import { canTake, firstSteps, keyOf, isThreat, nearby, nextStop, placeLabel, sendTo, strolling } from './places';
 import { ASSETS, MISSIONS } from '../data';
-import { HOME_NAMES, clock, emptyText, money } from './text';
+import { nameAt } from './tower';
+import { FLAT_NAMES, HOME_NAMES, clock, emptyText, money } from './text';
 
 interface Tag {
   /** Lieu de la ville : un clic y amène la vue, un clic droit y envoie l'équipe. */
@@ -42,6 +43,7 @@ interface Mark { key: string; pos: Vec2; height: number; tone: string; label: st
   named?: boolean }
 interface Arrow { el: HTMLButtonElement; body: HTMLElement; tip: HTMLElement; html: string; x: number; y: number; pos: Vec2; seen: number; fresh: boolean; place?: Place }
 type Box = Area;
+interface Coming { pos: Vec2; icon: 'ascenseur' | 'escalier'; until: number; police: boolean }
 interface Arrival { key: string; pos: Vec2; faction: 'gang' | 'police'; until: number }
 
 const MAX_ARROWS = 4;
@@ -102,6 +104,8 @@ export function createOverlay(root: HTMLElement) {
   let order: Tag[] = [];
   let floating: Floating[] = [];
   let arrivals: Arrival[] = [];
+  /** Dans un immeuble : par où quelqu'un arrive à son étage, jusqu'à ce qu'il y soit. */
+  const comings = new Map<string, Coming>();
   /** Dernière fois que chaque phrase a été criée. */
   const said = new Map<string, number>();
   let lastMinor = -1e9;
@@ -185,14 +189,16 @@ export function createOverlay(root: HTMLElement) {
 
   /** Maison observée, ou déjà connue et toute proche : ce qu'on en sait, et l'avancée de l'observation. */
   function watched(s: GameState, me: Unit, refresh: boolean): void {
-    const { active, scoutingId, list } = s.homes;
+    const { active, scoutingId } = s.homes;
     if (active?.enteredBy) return;
     const gap = (h: { doorOutside: Vec2 }) => Math.hypot(h.doorOutside.x - me.pos.x, h.doorOutside.z - me.pos.z);
-    const { homes } = store.api.map;
-    const home = homes.find((h) => h.id === scoutingId)
-      ?? homes.filter((h) => list[h.id]!.scouted > 0 && gap(h) < HOME_NEAR).sort((a, b) => gap(a) - gap(b))[0];
+    // Dans un immeuble, seulement les logements de l'étage.
+    const { map } = store.api, open = isUpstairs(me.pos) ? sheetOf(s, map) : null;
+    const homes = open ? open.plan.flats.filter((f) => f.open).map((f) => f.home) : isUpstairs(me.pos) ? [] : map.homes;
+    const home = homeById(map, scoutingId)
+      ?? homes.filter((h) => homeState(s, h.id).scouted > 0 && gap(h) < HOME_NEAR).sort((a, b) => gap(a) - gap(b))[0];
     if (!home) return;
-    const on = home.id === scoutingId;
+    const on = home.id === scoutingId, who = open && nameAt(s, open.tower, home.id);
     const t = tag('maison', 'tag-maison', home.doorOutside, 3.7, 13, on ? 3 : 2.3, () => {
       const f = homeFacts(s, home.id)!, some = (n: number, word: string) => `${n} ${word}${n > 1 ? 's' : ''}`;
       const facts = [
@@ -202,7 +208,7 @@ export function createOverlay(root: HTMLElement) {
         f.loot && `${money(f.loot.value[0])} à ${money(f.loot.value[1])}${f.loot.safe ? ', coffre' : ''}`,
       ].filter(Boolean);
       const seen = Math.round(f.scouted * 100);
-      return `<b>${HOME_NAMES[home.level]}${on ? ` ${seen} %` : ''}</b>${on ? `<span><i style="transform:scaleX(${f.scouted.toFixed(2)})"></i></span>` : ''}<small>${facts.join(', ') || (on ? 'Tu observes' : 'À observer encore')}</small>`;
+      return `<b>${home.towerId === undefined ? HOME_NAMES[home.level] : FLAT_NAMES[home.level]}${who ? `, ${safe(who)}` : ''}${on ? ` ${seen} %` : ''}</b>${on ? `<span><i style="transform:scaleX(${f.scouted.toFixed(2)})"></i></span>` : ''}<small>${facts.join(', ') || (on ? 'Tu observes' : 'À observer encore')}</small>`;
     }, refresh);
     // À la porte, elle tomberait sur l'invite de la touche « Agir ».
     t.clear = true;
@@ -605,7 +611,13 @@ export function createOverlay(root: HTMLElement) {
       order = [];
       floating = [];
       arrivals = [];
+      comings.clear();
       lastText = 0;
+    },
+    /** Une petite flèche sur la porte de l'ascenseur ou l'escalier. */
+    coming(by: 'ascenseur' | 'escalier', pos: Vec2, until: number, police: boolean): void {
+      const was = comings.get(by);
+      comings.set(by, { pos: { ...pos }, icon: by, until: Math.max(until, was?.until ?? 0), police: police || (was?.police ?? false) });
     },
     frame(frame: Frame): void {
       const { mission } = frame.state;
@@ -647,7 +659,9 @@ export function createOverlay(root: HTMLElement) {
         }
       }
       const goal = objective(mission, squad);
-      for (const v of frame.state.traffic.vehicles) {
+      // Dans un immeuble, la rue n'est pas à l'écran : ni ses voitures, ni ses lieux, ni ses flèches.
+      const up = me !== null && isUpstairs(me.pos);
+      for (const v of up ? [] : frame.state.traffic.vehicles) {
         // Le fourgon blindé ne se montre que si l'équipe en est assez près pour le voir, donc jamais de l'intérieur d'une maison.
         if (v.role === 'fourgon_blinde' && !frame.state.homes.active?.enteredBy && v.mode !== 'epave' && !(goal?.key === 'etape' && mission.kind === 'fourgon')
           && squad.some((u) => isActive(u) && Math.hypot(u.pos.x - v.pos.x, u.pos.z - v.pos.z) < NOTICE)) {
@@ -666,6 +680,7 @@ export function createOverlay(root: HTMLElement) {
       }
       for (const c of mission.containers) {
         if (c.opened) continue;
+        if (up && unitById(frame.state, c.unitId)?.pos.level !== me!.pos.level) continue;
         const pos = (c.kind === 'corps' ? unitById(frame.state, c.unitId)?.pos : null) ?? cellCenter(c.cell);
         if (refresh) {
           const reach = nearLoot.has(c.id) ? NEAR + 1 : NEAR;
@@ -679,7 +694,7 @@ export function createOverlay(root: HTMLElement) {
       }
       const place = (key: string, cls: string, pos: Vec2, height: number, text: string, icon: IconId) =>
         tag(key, `tag-lieu ${cls}`, pos, height, text.length * 0.53 + 1.3, 1.1, () => svg(icon) + safe(text), refresh);
-      const taken = turf(frame.state, mission, me, direct, squad, refresh);
+      const taken = up ? null : turf(frame.state, mission, me, direct, squad, refresh);
       // La caisse a déjà son icône de butin ; en ville, la zone à prendre a sa consigne.
       if (goal && goal.key !== 'caisse' && goal.key !== 'sortie' && !(goal.key === 'zone' && mission.sortie)) place(goal.key, 'but', goal.pos, goal.height, goal.label, goal.icon);
       const home = squad.some((u) => isActive(u) && inRect(u.pos, mission.exitZone));
@@ -689,7 +704,7 @@ export function createOverlay(root: HTMLElement) {
       // Pendant une action, un clic droit vise le sol : une étiquette posée sur la caisse ne doit pas renvoyer l'équipe dehors.
       layer.classList.toggle('vise', frame.view.pendingOrder !== null || frame.view.selectionBox !== null || (mission.sortie?.actionStartedAt ?? null) !== null);
       const here = nearby(frame.state);
-      for (const p of here.all) {
+      for (const p of up ? [] : here.all) {
         // Celui où l'on se trouve a déjà son panneau.
         // Une flèche affichée le désigne déjà.
         if ((here.main && keyOf(here.main) === keyOf(p) && !(direct && p.kind === 'rue')) || arrows.has(keyOf(p))) continue;
@@ -712,11 +727,18 @@ export function createOverlay(root: HTMLElement) {
           () => `${svg(icon)}${name}${note ? `<b>${note}</b>` : ''}`, refresh, p);
       }
       if (me && isActive(me)) watched(frame.state, me, refresh);
-      const marks = wanted(frame.state, mission, squad, goal, frame.alpha);
+      const marks = wanted(frame.state, mission, squad, goal, frame.alpha).filter((m) => !up || m.key.startsWith('h'));
+      for (const [by, c] of comings) {
+        if (frame.state.time.now >= c.until || c.pos.level !== me?.pos.level) { comings.delete(by); continue; }
+        const tone = c.police ? 'police' : 'cap', html = `${svg(c.icon)}<b class="vers"></b>`;
+        // Hors champ, la flèche du bord de l'écran montre le côté.
+        marks.unshift({ key: `passage:${by}`, pos: c.pos, height: 2.4, tone, label: by === 'ascenseur' ? 'Ascenseur' : 'Escalier', icon: c.icon, text: '', width: 3 });
+        if (!arrows.has(`passage:${by}`)) tag(`passage:${by}`, `tag-lieu passage ${tone}`, c.pos, 2.4, 2.4, 1.1, () => html, refresh);
+      }
       const course = marks.find((x) => x.key === 'nav');
       // Elle a une flèche quand elle est hors champ, son nom quand on la voit.
       if (course && !arrows.has('nav')) place('nav', 'cap', course.pos, 3.4, course.label, course.icon);
-      for (const a of arrivals) place(a.key, a.faction, a.pos, 1, a.faction === 'police' ? 'Police' : 'Renforts', a.faction === 'police' ? 'gyrophare' : 'hommes');
+      if (!up) for (const a of arrivals) place(a.key, a.faction, a.pos, 1, a.faction === 'police' ? 'Police' : 'Renforts', a.faction === 'police' ? 'gyrophare' : 'hommes');
       for (const [key, t] of tags) {
         if (t.seen !== pass) { t.el.remove(); tags.delete(key); }
       }

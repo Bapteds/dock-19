@@ -5,15 +5,16 @@
  * Une fois par état, par `createSim`. Sans effet si tout est à sa place : l'état ne change pas d'un bit. Aucun tirage.
  */
 import { VEHICLES } from '../../data';
-import { angleDelta, cellAt, cellCenter, cellIndex, distance, groundAt, inMap, isUpstairs, toCell } from '../query';
+import { angleDelta, cellAt, cellCenter, cellIndex, distance, groundAt, inMap, inRect, INSIDE, isUpstairs, toCell } from '../query';
 import { bodyDistance, driveShape, isParked, plainTurn, shapeOf, SKIN, solid, touch, type Shape } from '../traffic/common';
 import { clearDrive } from '../traffic/drive';
 import { headingAt, joinLane, pointAt, project } from '../traffic/flow';
 import type { GameState, HomeDef, MapDef, SimContext, Vec2, Vehicle } from '../types';
 import { apart, levelOn, settleLevel } from './deck';
 import { freeSpot, isWalkable } from './geometry';
-import { homeById } from './home';
+import { homeById, inShell } from './home/flats';
 import { lanesAround } from './lines/near';
+import { ontoPlan, sheetOf } from './sheet';
 import { windowFor } from './window';
 
 const done = new WeakSet<GameState>();
@@ -23,6 +24,12 @@ const REACH = 40, STEP = 0.5, OFF_LANE = 4, CLEAR = 6;
 const OFF_ROAD = 12;
 /** Mètres de champ libre devant qui est reposé, d'un côté au moins : une encoche entre deux façades en biais est libre et reliée, mais on n'y marche pas. */
 const ROOM = 3;
+
+/** Là où devrait être le nez : à `aside` mètres de l'axe quand elle double ou se range (`memo.ecart`). */
+function besideLane(lane: Parameters<typeof pointAt>[0], at: number, aside: number): Vec2 {
+  const on = pointAt(lane, at), way = headingAt(lane, at);
+  return { x: on.x + Math.cos(way) * aside, z: on.z - Math.sin(way) * aside };
+}
 
 const reached = new WeakMap<MapDef, Uint8Array>();
 /** Cases où l'on va à pied depuis la porte de la planque, sur la carte nue. Une fois par carte, au premier besoin. */
@@ -79,7 +86,9 @@ export function settlePlaces(ctx: SimContext): number {
   }
 
   const home = homes.active?.enteredBy ? homeById(map, homes.active.homeId) : null;
-  const inside = (p: Vec2, h: HomeDef) => { const r = h.interior; return p.x >= r.cx - 1 && p.z >= r.cz - 1 && p.x < r.cx + r.w + 1 && p.z < r.cz + r.d + 1; };
+  const inside = (p: Vec2, h: HomeDef) => inShell(map, h, p);
+  /** À l'étage ouvert de cet immeuble-là. */
+  const shown = sheetOf(state, map), onSheet = (p: Vec2) => shown !== null && p.level === INSIDE + shown.sheet.floor && inRect(ontoPlan(shown.tower, p), shown.tower.rect);
   const stuck = (p: Vec2) => !isWalkable(state, map, toCell(p));
   const lies = (p: Vec2, x: number, z: number) => !isUpstairs(p) && Math.floor(p.x) === x && Math.floor(p.z) === z;
   const crowded = (x: number, z: number) => state.npc.bodies.some((b) => b.homeId === null && b.vehicleId === null && lies(b.pos, x, z)) || units.some((u) => u.vehicleId === null && (u.life === 'actif' || u.life === 'a_terre') && lies(u.pos, x, z));
@@ -105,6 +114,8 @@ export function settlePlaces(ctx: SimContext): number {
 
   for (const u of [...units].sort((a, b) => Number(b === lead) - Number(a === lead))) {
     if (u.vehicleId !== null || u.life === 'parti') continue;
+    // Resté à un étage fermé : il y sera encore. Un étage disparu est déjà réglé par `src/save`.
+    if (isUpstairs(u.pos) && !onSheet(u.pos)) continue;
     if (!stuck(u.pos) && !severed(u.pos, u.faction === 'equipe')) continue;
     u.pos = free(u.pos);
     u.prevPos = { ...u.pos };
@@ -178,7 +189,7 @@ function settleVehicle(ctx: SimContext, v: Vehicle): boolean {
     // Les voies sont numérotées à chaque version de la carte : la sienne n'est plus sous ses roues.
     const nose = { x: v.pos.x + (Math.sin(v.heading) * shape.l) / 2, z: v.pos.z + (Math.cos(v.heading) * shape.l) / 2 };
     const lane = lanes[v.lane.id];
-    if (lane && v.lane.at <= lane.length + 0.5 && distance(nose, pointAt(lane, v.lane.at)) < OFF_LANE && v.route.every((id, i) => lanes[i ? v.route[i - 1] : lane.id].next.includes(plainTurn(id)))) return false;
+    if (lane && v.lane.at <= lane.length + 0.5 && distance(nose, besideLane(lane, v.lane.at, Number(v.memo.ecart ?? 0))) < OFF_LANE && v.route.every((id, i) => lanes[i ? v.route[i - 1] : lane.id].next.includes(plainTurn(id)))) return false;
     v.lane = null;
     v.route = [];
     const heavy = VEHICLES[v.model].heavy, up = (v.pos.level ?? 0) > 0;

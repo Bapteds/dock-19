@@ -36,18 +36,22 @@ def caisse(haut, roues, r, zc, bas, demi, chanfrein, color, retraits, ombre='noi
 
 # --- roues ---------------------------------------------------------------------------------------
 
-def roues(essieux, dehors, r=.33, large=.24, jante='acier', trous='noir'):
-    """La roue du jeu : un seul dessin, partagé par les quatre nœuds. essieux = (avant, arrière), dehors = flanc du pneu."""
+def roues(essieux, dehors, r=.33, large=.24, jante='acier', trous='noir', branches=5, moyeu=None):
+    """La roue du jeu : un seul dessin, partagé par les quatre nœuds. essieux = (avant, arrière), dehors = flanc du pneu.
+    `branches` fines et `moyeu` coloré : les jantes des voitures de luxe."""
     n0 = len(_outils._pieces)
     h = large / 2
     tour([(-h, r * .94), (h - r * .11, r), (h, r * .90)], 14, 'caoutchouc', axe='x')
     tour([(h - .01, r * .66), (h + .008, r * .60)], 10, jante, axe='x')
     q = face(-1, h + .001, -r, r, -r, r, 'r')
-    for i in range(5):
-        t = 2 * math.pi * i / 5 + .3
+    e = 5 / branches
+    for i in range(branches):
+        t = 2 * math.pi * i / branches + .3
         c, d = math.cos(t), math.sin(t)
         P = lambda m, l: (.5 + (c * m - d * l) / 2, .5 + (d * m + c * l) / 2)
-        decal(q, [P(.22, -.05), P(.50, -.12), P(.50, .12), P(.22, .05)], trous, .011)
+        decal(q, [P(.22, -.05 * e), P(.50, -.12 * e), P(.50, .12 * e), P(.22, .05 * e)], trous, .011)
+    if moyeu:
+        decal(q, [(.5 + .075 * math.cos(math.pi * i / 3), .5 + .075 * math.sin(math.pi * i / 3)) for i in range(6)], moyeu, .013)
     neuves = _outils._pieces[n0:]
     del _outils._pieces[n0:]
     g = clan.join('roue_ag', neuves)
@@ -200,6 +204,78 @@ def pare_chocs(W, av, ar, z0, z1, color, immat, bande=None, plaque_c='blanc_sale
         u = .213 / (2 * k)
         plaque(qf, .5 - u, .5 + u, .12, .88, plaque_c, .006)
         texte(qf, immat, .5 - u * .79, .5 + u * .79, .28, .72, 'noir', .009)
+
+
+# --- formes basses et larges ----------------------------------------------------------------------
+
+def serre(a0, a1, z0, demi, a2, a3, z1, haut, color, bombe):
+    """Habitacle : quads (av, ar, toit) et fonction vitre(côté, [(a, z)], couleur, décalage) sur les flancs inclinés."""
+    def r(x, av, ar, z):
+        return [(-x, -av, z), (x, -av, z), (x, -ar, z), (-x, -ar, z)]
+    b, h = r(demi, a0, a1, z0), r(haut, a2, a3, z1)
+    t = r(haut - .07, a2 - .09, a3 + .08, z1 + bombe)
+    o = anneaux([b, h, t], color)
+
+    def vitre(s, pts, couleur='verre', off=.006):
+        uv = []
+        for a, z in pts:
+            v = (z - z0) / (z1 - z0)
+            av, ar = a0 + (a2 - a0) * v, a1 + (a3 - a1) * v
+            u = (av - a) / (av - ar)
+            uv.append((u if s > 0 else 1 - u, v))
+        return decal((b[1], b[2], h[2], h[1]) if s > 0 else (b[3], b[0], h[0], h[3]), trigo(uv), couleur, off)
+    return o, {'av': (b[0], b[1], h[1], h[0]), 'ar': (b[2], b[3], h[3], h[2]), 'toit': t}, vitre
+
+
+def trigo(p):
+    aire = sum(a[0] * b[1] - b[0] * a[1] for a, b in zip(p, p[1:] + p[:1]))
+    return p if aire > 0 else p[::-1]
+
+
+def sans(obj, test):
+    """Retire les faces cachées dont test(centre, normale) est vrai."""
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    bmesh.ops.delete(bm, geom=[f for f in bm.faces if test(f.calc_center_median(), f.normal)], context='FACES')
+    bm.to_mesh(obj.data)
+    bm.free()
+    return obj
+
+
+def plan(s, x):
+    """poly([(a, z)], couleur, décalage) sur le flanc vertical, des deux côtés."""
+    _, poly = flanc(s, x, -1, 1, 0, 1)
+    return lambda pts, color, off=.005: poly(trigo([(-a, z) for a, z in pts]), color, off)
+
+
+def cadre(a0, a1, z0, z1):
+    return [(a0, z0), (a1, z0), (a1, z1), (a0, z1)]
+
+
+def aile(s, c, zc, ri, ro, x0, x1, color, bas, n=6):
+    """Élargisseur : arc en relief au-dessus de la roue."""
+    t0 = math.asin((bas - zc) / ri)
+    rings = []
+    for i in range(n + 1):
+        t = t0 + (math.pi - 2 * t0) * i / n
+        P = lambda x, r: (s * x, -(c - r * math.cos(t)), zc + r * math.sin(t))
+        rings.append([P(x0, ri), P(x0, ro), P(x1 - .03, ro), P(x1, ri)])
+    return sans(anneaux(rings, color), lambda c, n: n.x * s < -.9)
+
+
+def lame(W, coin, bout, fond, z0, z1, color, biseau=.16):
+    """Pare-chocs aux coins coupés, signe de `bout` = avant ou arrière. Renvoie le quad de sa face."""
+    ring = lambda z: [(-W, -fond, z), (-W, -coin, z), (-W + biseau, -bout, z), (W - biseau, -bout, z), (W, -coin, z), (W, -fond, z)]
+    sans(anneaux([ring(z0), ring(z1)], color), lambda c, n: n.y * bout > .5)
+    k = W - biseau
+    return face(-k, k, -bout, -bout, z0, z1, 'f' if bout > 0 else 'b')
+
+
+def immatriculation(q, demi, z0, z1, mot, v0=.12, v1=.88, haut=.09):
+    m = (v0 + v1) / 2
+    u, v = .21 / (2 * demi), haut / 2 / (z1 - z0)
+    plaque(q, .5 - u, .5 + u, m - v, m + v, 'blanc_sale', .006)
+    texte(q, mot, .5 - u * .79, .5 + u * .79, m - v * .6, m + v * .6, 'noir', .010)
 
 
 def siege(x, a, z, color='cuir', larg=.44, dos=.48):

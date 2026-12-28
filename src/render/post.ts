@@ -36,8 +36,8 @@ export class Post {
         gl_FragColor = vec4(c * .82 + texture2D(add, vUv).rgb, 1.); }`,
     });
     this.final = new ShaderMaterial({
-      ...flat, uniforms: { tex: { value: null }, bloom: { value: null }, glow: { value: 0.3 }, uTime: U.uTime, uExposure: U.uExposure }, vertexShader: VERT,
-      fragmentShader: `uniform sampler2D tex, bloom; uniform float glow, uTime, uExposure; varying vec2 vUv;
+      ...flat, uniforms: { tex: { value: null }, bloom: { value: null }, glow: { value: 0.3 }, uVeil: { value: 0 }, uWide: { value: 1.6 }, uTime: U.uTime, uExposure: U.uExposure }, vertexShader: VERT,
+      fragmentShader: `uniform sampler2D tex, bloom; uniform float glow, uTime, uExposure, uVeil, uWide; varying vec2 vUv;
       float h(vec2 p) { return fract(sin(dot(p, vec2(12.98, 78.23))) * 43758.5); }
       void main() {
         // Alpha 0 sur les hommes : la lueur des néons voisins ne délave pas leur contour.
@@ -50,6 +50,8 @@ export class Post {
         c = mix(vec3(l), c, 1.12);
         c += mix(vec3(.004, .010, .022), vec3(0.), smoothstep(0., .3, l));
         c += (h(vUv * 900. + fract(uTime) * 7.) - .5) * .012;
+        // Changement d'étage : un noir léger, la cabine au milieu reste devinée.
+        c *= 1. - uVeil * mix(.62, .97, smoothstep(.05, .3, length(q * vec2(uWide, 1.))));
         gl_FragColor = vec4(max(c, 0.), 1.);
         #include <colorspace_fragment>
       }`,
@@ -70,7 +72,10 @@ export class Post {
     gl.render(this.scene, this.camera);
   }
 
-  present(gl: WebGLRenderer, high: boolean): void {
+  /** `veil` : noir léger d'un changement d'étage, 0 à 1. */
+  present(gl: WebGLRenderer, high: boolean, veil = 0): void {
+    this.final.uniforms.uVeil.value = veil;
+    this.final.uniforms.uWide.value = this.target.width / Math.max(1, this.target.height);
     let source: Texture = this.target.texture;
     let w = this.target.width, h = this.target.height;
     const levels = high ? 5 : 0;

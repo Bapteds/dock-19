@@ -13,7 +13,7 @@ import {
   DISTRICT_IDS, type GameState, type PropertyDef, type PropertyState, type RejectReason, type SimContext, type TenancyCommand,
   type Tenant, type TenantRole,
 } from '../types';
-import { away, short } from './commands';
+import { awayFrom, short } from './commands';
 import {
   TENANCY, cash, checkAgency, districtOfProperty, ownedCount, rentMood, spread, stepAgency, stepRole,
 } from './lease';
@@ -59,7 +59,7 @@ function checkSetAgency(state: GameState, active: boolean): RejectReason | null 
 
 type SquatCommand = Extract<TenancyCommand, { type: 'squat_works' | 'squat_power' | 'squat_occupants' }>;
 function checkSquat(state: GameState, def: PropertyDef, s: PropertyState, c: SquatCommand): RejectReason | null {
-  const q = squatOf(s), far = away(state, def.door);
+  const q = squatOf(s), far = awayFrom(state, def);
   if (c.type === 'squat_occupants') {
     if (!isCrowded(s)) return q.kept && c.answer === 'expulser' ? far : 'inutile';
     return far ?? (c.answer === 'negocier' ? short(state, ESTATE.squat.occupants.negotiate, 'libre') : null);

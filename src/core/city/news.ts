@@ -15,7 +15,8 @@ import { clockOf } from './clock';
 import { temperatureOf } from './climate';
 
 export interface NewsFact {
-  kind: NewsKind;
+  /** `accident` : personne n'a voulu ce qui est arrivé. Ses titres à lui, rangé avec les nouvelles de la ville : le journal ne s'y trompe jamais. */
+  kind: NewsKind | 'accident';
   caseId: EntityId | null;
   streetId: StreetId | null;
   /** Nom de la victime ou du condamné. */
@@ -24,8 +25,9 @@ export interface NewsFact {
   body: string;
   source: NewsItem['source'];
 }
+type Told = NewsFact & { kind: NewsKind };
 /** `detail` : clé de `details`, notée tout de suite, car le dossier ou le procès peut avoir disparu à la parution. */
-type Pending = NewsFact & { at: number; detail: string | null };
+type Pending = Told & { at: number; detail: string | null };
 
 const { details: DETAILS, unnamed: UNNAMED, errors: ERRORS, rumors: RUMORS, surnames: SURNAMES, texts: TEXTS } = DATA;
 const listOf = (table: Record<string, string[]>, key: string | null): string[] | undefined => (key === null ? undefined : table[key]);
@@ -43,7 +45,7 @@ const fill = (text: string, words: Record<string, string | number>): string =>
 // --- Recevoir un fait ---------------------------------------------------------------
 
 /** Ce qui distingue deux faits du même genre : le crime, le verdict, la suite de l'enquête. */
-function detailOf(state: GameState, { kind, caseId }: NewsFact): string | null {
+function detailOf(state: GameState, { kind, caseId }: Told): string | null {
   const file = state.crime.cases.find((c) => c.id === caseId), old = state.crime.archive.find((c) => c.id === caseId);
   if (kind === 'crime') return file?.kind ?? old?.kind ?? null;
   if (kind === 'proces') return state.justice.trial?.verdict ?? old?.outcome ?? null;
@@ -68,7 +70,7 @@ function writePending(state: GameState, list: Pending[], earliest: number): void
 }
 
 /** Le même fait envoyé deux fois ne paraît qu'une fois. */
-function queue(ctx: SimContext, fact: NewsFact, detail: string | null): void {
+function queue(ctx: SimContext, fact: Told, detail: string | null): void {
   const { state, rng } = ctx, { kind, caseId, streetId, name, body, source } = fact, list = readPending(state);
   if (list.some((p) => p.kind === kind && p.caseId === caseId && p.streetId === streetId && p.body === body)) return;
   const at = state.time.now + rng.range(...NEWS.delay) * (source === 'radio' ? DATA.radioShare : 1);
@@ -81,7 +83,10 @@ function queue(ctx: SimContext, fact: NewsFact, detail: string | null): void {
  * un pas ou une commande. Le titre s'accorde au dossier (`caseId`) ou au procès en cours.
  */
 export function publishNews(ctx: SimContext, fact: NewsFact): void {
-  if (V4_OPEN) queue(ctx, fact, detailOf(ctx.state, fact));
+  if (!V4_OPEN) return;
+  if (fact.kind === 'accident') { queue(ctx, { ...fact, kind: 'ville' }, 'accident'); return; }
+  const told = fact as Told;
+  queue(ctx, told, detailOf(ctx.state, told));
 }
 
 // --- Paraître -----------------------------------------------------------------------

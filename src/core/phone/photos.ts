@@ -6,9 +6,9 @@ import { GOODS, PHONE, VEHICLES } from '../../data';
 import { caseOfBody, photoValue } from '../crime';
 import { fencePrice, sellableGoods } from '../economy';
 import { personOfUnit } from '../npc';
-import { distance, isActive, newId, rectCenter, streetAt } from '../query';
+import { distance, isActive, isUpstairs, newId, rectCenter, streetAt } from '../query';
 import type { CallChoice, Contact, DealRequest, GameState, Photo, PhotoSubject, RejectReason, SimContext, SystemCommand, Vec2 } from '../types';
-import { checkHomeCommand, getMap } from '../world';
+import { checkHomeCommand, getMap, sheetOf } from '../world';
 import { contactById, noAnswerOf, serviceOf } from './contacts';
 import { checkRequest } from './deals';
 import { checkLine, wearLine } from './device';
@@ -30,7 +30,9 @@ export function photoSubjects(state: GameState): PhotoSubject[] {
     const add = (pos: Vec2, range: number, subject: PhotoSubject) => { const gap = distance(pos, boss.pos); if (gap <= range) out.push({ gap, subject }); };
     for (const b of state.npc.bodies) if (b.vehicleId === null) add(b.pos, P.scene, { type: 'scene', caseId: caseOfBody(state, b.id)?.id ?? null });
     for (const c of state.contracts.list) if (c.status === 'accepte') for (const u of state.mission!.units) if (u.id === c.unitIds[0] && u.visible && isActive(u)) add(u.pos, P.cible, { type: 'cible', contractId: c.id });
-    for (const h of getMap().homes) add(h.doorOutside, P.maison, { type: 'maison', homeId: h.id });
+    // Sur un palier : les portes de cet étage, pas celles de la rue en bas.
+    const map = getMap(), floor = isUpstairs(boss.pos) ? sheetOf(state, map)?.plan.flats.filter((f) => f.open).map((f) => f.home) ?? [] : map.homes;
+    for (const h of floor) add(h.doorOutside, P.maison, { type: 'maison', homeId: h.id });
     for (const v of state.traffic.vehicles) if (v.id !== boss.vehicleId) add(v.pos, P.voiture, { type: 'voiture', model: v.model, tint: v.tint, objectId: v.id });
     for (const u of state.mission!.units) if (u.faction === 'civil' && u.visible && isActive(u)) add(u.pos, P.personne, { type: 'personne', personId: personOfUnit(state, u.id), model: u.model });
   }

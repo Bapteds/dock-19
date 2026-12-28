@@ -7,7 +7,7 @@ import {
   type EntityId, type Forecast, type GameState, type HeldWeaponId, type RejectReason, type RemoteKind, type RemotePlan,
   type RemoteTarget, type StreetId, type UnitStats, type Vec2,
 } from '../../types';
-import { getMap, remotePlace, streetDifficulty, streetFoes, type Foes } from '../../world';
+import { getMap, homeDef, remotePlace, streetDifficulty, streetFoes, type Foes } from '../../world';
 import { isOwned } from '../../world/home/facts';
 import { ruinRisk, safeDues } from '../../world/racket';
 import { openBases } from '../../world/turf';
@@ -34,6 +34,8 @@ export function baseFor(state: GameState, to: Vec2): Vec2 {
 function checkTarget(state: GameState, { kind, target }: RemotePlan): RejectReason | null {
   const { now } = state.time;
   if (!TARGETS[kind].includes(target.type) || !remotePlace(target)) return 'introuvable';
+  // Pas encore d'équipe envoyée dans un appartement : il faut y monter soi-même.
+  if (target.type === 'maison' && homeDef(target.homeId)?.towerId) return 'introuvable';
   const { unlock } = REMOTE.kinds[kind];
   if (unlock && !state.unlocks.includes(unlock)) return 'verrouille';
   // Celle qui rentre avec l'argent compte encore : la cible n'est notée comme visitée qu'à son retour.
@@ -83,7 +85,9 @@ export function checkPlan(state: GameState, plan: RemotePlan): RejectReason | nu
   if (!manIds.length || new Set(manIds).size !== manIds.length) return 'equipe_invalide';
   if (manIds.length > REMOTE.menMax) return 'trop_de_monde';
   if (manIds.some((id) => !state.men.some((m) => m.id === id))) return 'introuvable';
-  if (manIds.some((id) => !isManAvailable(state, id) || state.mission?.units.some((u) => u.manId === id))) return 'homme_indisponible';
+  if (manIds.some((id) => !isManAvailable(state, id) || state.mission?.units.some((u) => u.manId === id)
+    // Dans l'escalier d'un immeuble, il est encore de la sortie.
+    || state.homes.trips?.some((t) => t.unit.manId === id))) return 'homme_indisponible';
   return state.remote.missions.filter((m) => m.memo.fini !== true).length >= REMOTE.max ? 'trop_de_missions' : null;
 }
 
@@ -147,7 +151,7 @@ export function startHealth(state: GameState, manId: EntityId): number {
 /** Ce que vaut la cible : 1 pour la plus simple. Rapporte et résiste d'autant plus. */
 export function gradeOf(state: GameState, target: RemoteTarget, streetId: StreetId): { power: number; money: number } {
   if (target.type === 'maison') {
-    const level = REMOTE.levelPower[getMap().homes.find((h) => h.id === target.homeId)!.level];
+    const level = REMOTE.levelPower[homeDef(target.homeId)!.level];
     return { power: level * (1 + REMOTE.difficultyPower * (state.homes.list[target.homeId]?.protection ?? 0)), money: level };
   }
   const grade = 1 + REMOTE.difficultyPower * (streetDifficulty(state, streetId) - 1);

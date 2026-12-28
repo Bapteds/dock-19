@@ -49,6 +49,24 @@
       "cars": 3
     }
   },
+  "standing": {"modeste": 1, "moyen": 1.3, "aise": 2, "luxe": 4},
+  "flats": [
+    {"id": "bien_21", "kind": "studio", "homeId": "terrasses_tour_place/3/a", "name": "Studio de la Boucle"},
+    {"id": "bien_22", "kind": "studio", "homeId": "terrasses_bloc_immeuble_4/5/b", "name": "Studio du Stade"},
+    {"id": "bien_23", "kind": "studio", "homeId": "vieille_bloc_ville_37/1/a", "name": "Studio des Remparts"},
+    {"id": "bien_24", "kind": "studio", "homeId": "vieille_bloc_ville_84/2/a", "name": "Studio aux Tuiles"},
+    {"id": "bien_25", "kind": "studio", "homeId": "ancienne_bloc_ville_8/3/a", "name": "Studio Lumière"},
+    {"id": "bien_26", "kind": "studio", "homeId": "corniche_bloc_immeuble_1/2/a", "name": "Studio de la Baie"},
+    {"id": "bien_27", "kind": "appartement", "homeId": "terrasses_bloc_maison_3/2/d", "name": "Appartement aux Balcons"},
+    {"id": "bien_28", "kind": "appartement", "homeId": "terrasses_bloc_immeuble_3/4/c", "name": "Appartement du Stade"},
+    {"id": "bien_29", "kind": "appartement", "homeId": "terrasses_bloc_immeuble_2/2/b", "name": "Appartement des Genêts"},
+    {"id": "bien_30", "kind": "appartement", "homeId": "vieille_maison_48/2/a", "name": "Appartement aux Arcades"},
+    {"id": "bien_31", "kind": "appartement", "homeId": "vieille_bloc_ville_45/2/b", "name": "Appartement des Remparts"},
+    {"id": "bien_32", "kind": "appartement", "homeId": "ancienne_bloc_immeuble_4/2/b", "name": "Appartement Lumière"},
+    {"id": "bien_33", "kind": "appartement", "homeId": "corniche_bloc_immeuble_2/3/b", "name": "Appartement des Voiles"},
+    {"id": "bien_34", "kind": "appartement", "homeId": "affaires_bloc_tour_5/6/d", "name": "Appartement des Notaires"},
+    {"id": "bien_35", "kind": "appartement", "homeId": "affaires_bloc_tour_1/3/d", "name": "Appartement des Banques"}
+  ],
   "uses": {
     "planque": {"name": "Planque"},
     "atelier": {"name": "Atelier", "repairMult": 0.6},
@@ -128,5 +146,11 @@
     "refreshInterval": 1440,
     "repaintCost": 180,
     "tints": 8
-  }
+  },
+  "dealers": {
+    "auto_lilas": {"models": ["voiture_a", "voiture_b", "voiture_c", "taxi", "voiture_tout_terrain"], "offers": 6, "priceMult": [6.9, 7.4], "wear": [0.55, 0.85], "refreshInterval": 1440},
+    "salon": {"models": ["voiture_luxe_berline", "voiture_luxe_cabriolet", "voiture_luxe_4x4", "voiture_luxe_course"], "offers": 4, "priceMult": [8, 8], "wear": [1, 1], "refreshInterval": 4320}
+  },
+  "scrapyard": {"models": ["voiture_a", "voiture_b", "voiture_c"], "offers": 2, "priceMult": 6.85, "wear": [0.25, 0.45], "refreshInterval": 1440, "carMult": 0.5, "wreckMult": 0, "minPrice": 50},
+  "testDrive": {"duration": 120, "grace": 30, "damageMax": 5000}
 }

@@ -21,6 +21,7 @@ import { buildEntrances, buildWays } from './ways';
 import { boundsOf, cellsOf, frontPoint, onPlacement } from '../query';
 import { DECKS, LAMPS_MOVED, buildTowers, QUARTER_BUILDINGS, QUARTER_OBJECTS, quarterPlanOf, STOPS } from './quarters';
 import { buildDeck, buildEnds, buildPiers, buildRails, type Works } from './deck';
+import { buildVenues } from './venue/build';
 import { cellsInside, layTerrains, ROAD_ENDS, SHORES, waterRects } from './shores';
 
 const { cx: X0, cz: Z0, w: W, d: D } = MAP;
@@ -258,6 +259,10 @@ export const CITY: MapDef = {
   walkSpots: buildWalkSpots(),
   homes: [], properties: [], services: [], ways: buildWays(LINES.streets), entrances: [], civics: [], towers: buildTowers(QUARTER_BUILDINGS),
 };
+// Après les immeubles : leur ordre fait celui des habitants.
+const lieux = buildVenues(QUARTER_BUILDINGS, CITY.towers);
+CITY.venues = lieux.venues;
+CITY.towers.push(...lieux.towers);
 Object.assign(CITY, buildEstate(CITY));
 CITY.civics = buildCivics(CITY);
 CITY.entrances = buildEntrances(CITY);

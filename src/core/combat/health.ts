@@ -3,7 +3,8 @@ import { BONUSES, COMBAT, PLAYER } from '../../data';
 import { areHostile, clamp, distance, isChiefDown, toCell } from '../query';
 import { PLAYER_ID, type BodyPart, type EntityId, type Faction, type MissionState, type SimContext, type Unit } from '../types';
 import { isWalkable } from '../world';
-import { clearAct, findUnit, isComrade, mem } from './state';
+import { apart } from '../world/deck';
+import { clearAct, findPerson, findUnit, isComrade, mem } from './state';
 
 export function addStress(ctx: SimContext, u: Unit, amount: number): void {
   if (u.life !== 'actif' || amount <= 0) return;
@@ -19,7 +20,7 @@ export function suppressAround(
 ): void {
   const now = ctx.state.time.now;
   for (const u of m.units) {
-    if (u.life !== 'actif' || u.id === skipId || !areHostile(shooter, u)) continue;
+    if (u.life !== 'actif' || u.id === skipId || !areHostile(shooter, u) || apart(u.pos, shooter.pos)) continue;
     if (Math.hypot(u.pos.x - x, u.pos.z - z) > COMBAT.stress.nearMissRadius) continue;
     addStress(ctx, u, u.id === flankedId ? amount * COMBAT.stress.flankedMult : amount);
     const memo = mem(u);
@@ -33,7 +34,7 @@ export function suppressAround(
 function stressAllies(ctx: SimContext, m: MissionState, fallen: Unit, amount: number): void {
   if (fallen.faction === 'civil') return;
   for (const u of m.units) {
-    if (u !== fallen && u.faction === fallen.faction && distance(u.pos, fallen.pos) <= COMBAT.vision.range) {
+    if (u !== fallen && u.faction === fallen.faction && distance(u.pos, fallen.pos) <= COMBAT.vision.range && !apart(u.pos, fallen.pos)) {
       addStress(ctx, u, amount);
     }
   }
@@ -60,7 +61,7 @@ export function damageUnit(
   if (u.life !== 'actif') return;
   if (u.manId === PLAYER_ID) damage *= PLAYER.hands.damageTaken;
   u.hp = Math.max(0, u.hp - damage);
-  if (u.faction === 'civil') Object.assign(mem(u), { lastHitBy: attackerId, lastHitSide: findUnit(m, attackerId)?.faction ?? side });
+  if (u.faction === 'civil') Object.assign(mem(u), { lastHitBy: attackerId, lastHitSide: findPerson(ctx, m, attackerId)?.faction ?? side });
   else if (attackerId !== null) mem(u).lastHitBy = attackerId;
   ctx.emit({
     type: 'unit_hit', unitId: u.id, faction: u.faction, attackerId, pos: { ...u.pos }, part, damage, hpLeft: u.hp,
@@ -110,7 +111,7 @@ export function downUnit(ctx: SimContext, m: MissionState, u: Unit, lastDamage: 
   memo.burst = 0;
   u.stabilized = false;
   u.downTimeLeft = COMBAT.down.duration;
-  ctx.emit({ type: 'unit_down', unitId: u.id, faction: u.faction, ...killerOf(m, u), pos: { ...u.pos } });
+  ctx.emit({ type: 'unit_down', unitId: u.id, faction: u.faction, ...killerOf(ctx, m, u), pos: { ...u.pos } });
   // Un homme du joueur a toujours ses 60 secondes (GDD) ; les autres peuvent mourir sur le coup.
   if (u.faction !== 'equipe'
     && (lastDamage >= COMBAT.down.overkillDeathDamage || ctx.rng.chance(COMBAT.down.enemyDeathChance))) {
@@ -121,9 +122,9 @@ export function downUnit(ctx: SimContext, m: MissionState, u: Unit, lastDamage: 
 }
 
 /** Le camp noté au moment du coup pour un civil ; sinon celui qui se lit sur la carte. */
-function killerOf(m: MissionState, u: Unit): { killerId: EntityId | null; killerFaction: Faction | null } {
+function killerOf(ctx: SimContext, m: MissionState, u: Unit): { killerId: EntityId | null; killerFaction: Faction | null } {
   const { lastHitBy, lastHitSide } = mem(u);
-  return { killerId: lastHitBy, killerFaction: lastHitSide === undefined ? findUnit(m, lastHitBy)?.faction ?? null : lastHitSide };
+  return { killerId: lastHitBy, killerFaction: lastHitSide === undefined ? findPerson(ctx, m, lastHitBy)?.faction ?? null : lastHitSide };
 }
 
 function killUnit(ctx: SimContext, m: MissionState, u: Unit): void {
@@ -134,8 +135,15 @@ function killUnit(ctx: SimContext, m: MissionState, u: Unit): void {
   u.life = 'mort';
   u.action = 'mort';
   u.downTimeLeft = null;
-  ctx.emit({ type: 'unit_died', unitId: u.id, faction: u.faction, ...killerOf(m, u), pos: { ...u.pos } });
+  ctx.emit({ type: 'unit_died', unitId: u.id, faction: u.faction, ...killerOf(ctx, m, u), pos: { ...u.pos } });
   stressAllies(ctx, m, u, COMBAT.stress.allyDied);
+}
+
+/** Le corps est là où est celui qui le porte, à son étage. */
+function follow(body: Unit, carrier: Unit): void {
+  body.pos.x = carrier.pos.x;
+  body.pos.z = carrier.pos.z;
+  if (carrier.pos.level) body.pos.level = carrier.pos.level; else delete body.pos.level;
 }
 
 export function dropCarried(ctx: SimContext, m: MissionState, carrier: Unit): void {
@@ -143,8 +151,7 @@ export function dropCarried(ctx: SimContext, m: MissionState, carrier: Unit): vo
   carrier.carrying = null;
   if (!body) return;
   body.carriedBy = null;
-  body.pos.x = carrier.pos.x;
-  body.pos.z = carrier.pos.z;
+  follow(body, carrier);
   ctx.emit({ type: 'unit_dropped', unitId: body.id, carrierId: carrier.id, pos: { ...body.pos } });
 }
 
@@ -172,8 +179,7 @@ export function stepDown(ctx: SimContext, m: MissionState, u: Unit): void {
   if (u.carriedBy !== null) {
     const carrier = findUnit(m, u.carriedBy);
     if (!carrier) { u.carriedBy = null; return; }
-    u.pos.x = carrier.pos.x;
-    u.pos.z = carrier.pos.z;
+    follow(u, carrier);
     u.heading = carrier.heading;
     return;
   }

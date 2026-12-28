@@ -2,7 +2,7 @@
 import { TRAFFIC } from '../../data';
 import { fellingDamage, giveOrder, hurt, shove } from '../combat';
 import { promote, walkersNear } from '../crowd';
-import { cellCenter, clamp, distance, isActive, toCell } from '../query';
+import { cellCenter, clamp, distance, isActive, isUpstairs, toCell } from '../query';
 import type { EntityId, Faction, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { isWalkable, removeProps } from '../world';
 import { emptyVehicle, freeUnder } from './boarding';
@@ -66,7 +66,7 @@ export function stepBurning(ctx: SimContext, v: Vehicle): void {
 /** Homme de l'équipe sans autre ordre à côté d'une voiture en feu : il s'écarte tout seul. */
 function standClear(ctx: SimContext, u: Unit, v: Vehicle): void {
   const d = distance(u.pos, v.pos), idle = !u.order || u.order.type === 'couvrir' || u.order.type === 'attendre';
-  if (!isActive(u) || u.vehicleId !== null || !idle || d > D.explosionRadius) return;
+  if (!isActive(u) || u.vehicleId !== null || !idle || apart(u.pos, v.pos) || d > D.explosionRadius) return;
   const away = d > 0.1 ? Math.atan2(u.pos.x - v.pos.x, u.pos.z - v.pos.z) : u.heading;
   for (const turn of [0, 0.7, -0.7, 1.4, -1.4]) {
     const run = D.explosionRadius + 1.5 - d * Math.cos(turn);
@@ -139,7 +139,7 @@ const isExpected = (u: Unit, driver: Unit | null): boolean =>
 export function nudge(ctx: SimContext, v: Vehicle): void {
   const { w, l } = shapeOf(v.model), step = NUDGE * ctx.dt;
   for (const u of ctx.state.mission?.units ?? []) {
-    if (!isActive(u) || u.vehicleId !== null || Math.abs(u.pos.x - v.pos.x) > l || Math.abs(u.pos.z - v.pos.z) > l) continue;
+    if (!isActive(u) || u.vehicleId !== null || isUpstairs(u.pos) || Math.abs(u.pos.x - v.pos.x) > l || Math.abs(u.pos.z - v.pos.z) > l) continue;
     const q = toLocal(v, u.pos), side = Math.sign(q.side) || 1;
     if (q.along > 0 && q.along < l / 2 + 0.6 && Math.abs(q.side) < w / 2 + 0.3) shove(ctx, u, Math.cos(v.heading) * side * step, -Math.sin(v.heading) * side * step);
   }
@@ -168,7 +168,8 @@ export function runOver(ctx: SimContext, v: Vehicle): void {
     if (inFront(walker.pos) && !dodges(ctx, walker.id, v)) promote(ctx, walker.id, 'touche');
   }
   for (const u of [...m.units]) {
-    if (!isActive(u) || u.vehicleId !== null || Math.abs(u.pos.x - v.pos.x) > l || Math.abs(u.pos.z - v.pos.z) > l || !inFront(u.pos)) continue;
+    // Celui qui est à sa fenêtre, au-dessus du trottoir, ne risque rien.
+    if (!isActive(u) || u.vehicleId !== null || isUpstairs(u.pos) || Math.abs(u.pos.x - v.pos.x) > l || Math.abs(u.pos.z - v.pos.z) > l || !inFront(u.pos)) continue;
     const side = Math.sign(toLocal(v, u.pos).side) || 1;
     const friend = (driver?.faction === u.faction && u.faction !== 'gang') || gaveUp(ctx, u) || isExpected(u, driver);
     const fresh = u.memo.roueDe !== v.id || ctx.state.time.now - Number(u.memo.roueA) > 2;

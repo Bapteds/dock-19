@@ -7,7 +7,7 @@ import { estimateHit } from '../combat';
 import { distance, headingTo, inRect } from '../query';
 import type { Unit, Vec2 } from '../types';
 import {
-  type AiUnit, type Brain, act, alliesOf, bark, covered, dig, fightingAllies, goTo, num, pickCover, profile, randomSpot, sees, setTask,
+  type AiUnit, type Brain, act, alliesOf, bark, beside, covered, dig, fightingAllies, goTo, num, pickCover, profile, randomSpot, sees, setTask,
   tooFar, tune,
 } from './common';
 import { advance, easiest, pinned, reload, retreat, shootFrom, type Situation, type Tactic } from './fight';
@@ -30,7 +30,7 @@ export function bossOf(b: Brain, u: AiUnit): AiUnit | null {
 }
 function toward(from: Vec2, to: Vec2, d: number, turn = 0): Vec2 {
   const h = headingTo(from, to) + turn;
-  return { x: from.x + Math.sin(h) * d, z: from.z + Math.cos(h) * d };
+  return beside(from, from.x + Math.sin(h) * d, from.z + Math.cos(h) * d);
 }
 /** Tout le monde a la même horloge : le groupe bouge et tire ensemble, sans se parler. */
 function beat(b: Brain): number {
@@ -145,7 +145,7 @@ export const foreman: Tactic = (s) => {
     return true;
   }
   const centre = men.reduce((c, o) => ({ x: c.x + o.pos.x / men.length, z: c.z + o.pos.z / men.length }), { x: 0, z: 0 });
-  const behind = toward(centre, focus, -GUARD_RADIUS);
+  const behind = toward(beside(u.pos, centre.x, centre.z), focus, -GUARD_RADIUS);
   const radius = GANGS[u.gang!].groupRadius;
   if (near > profile(u).range && distance(u.pos, behind) > radius && !tooFar(b, u, behind) && joinAt(b, u, behind, radius, spots)) return true;
   volley(s);
@@ -300,14 +300,14 @@ export const raid: Tactic = (s) => {
     plan.ligneZ = lead.pos.z;
     plan.ligneA = b.now;
   }
-  let anchor = { x: num(lead, 'ligneX'), z: num(lead, 'ligneZ') };
+  let anchor = beside(lead.pos, num(lead, 'ligneX'), num(lead, 'ligneZ'));
   const slot = (o: AiUnit): Vec2 => {
     const front = shields.includes(o);
     const row = front ? shields : squad.filter((p) => !shields.includes(p));
     const h = headingTo(anchor, goal);
     const side = (row.indexOf(o) - (row.length - 1) / 2) * LINE_GAP;
     const back = front ? 0 : SUPPORT_BACK;
-    return { x: anchor.x - Math.sin(h) * back + Math.cos(h) * side, z: anchor.z - Math.cos(h) * back - Math.sin(h) * side };
+    return beside(anchor, anchor.x - Math.sin(h) * back + Math.cos(h) * side, anchor.z - Math.cos(h) * back - Math.sin(h) * side);
   };
 
   if (u.order?.type === 'lancer') return true;

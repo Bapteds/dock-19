@@ -11,15 +11,16 @@
  */
 import { COMBAT, TRAFFIC, WEAPONS } from '../../data';
 import { estimateHit, giveOrder } from '../combat';
-import { areHostile, cellCenter, distance, headingTo, inRect, isActive, toCell, unitById, vehicleById } from '../query';
+import { areHostile, cellCenter, distance, headingTo, inRect, isActive, isUpstairs, toCell, unitById, vehicleById } from '../query';
 import {
   PLAYER_ID, TICK_DT,
-  type EntityId, type GameState, type MissionState, type Order, type RejectReason, type SimContext, type SquadCommand, type SquadOrder, type Unit,
+  type Cell, type EntityId, type GameState, type MissionState, type Order, type RejectReason, type SimContext, type SquadCommand, type SquadOrder, type Unit,
   type Vec2, type Vehicle,
 } from '../types';
 import { bodyDistance, pullOut, reachGap } from '../traffic';
-import { coverAgainst, endArrival, findCover, isGuest, isWalkable, lineOfSight } from '../world';
+import { coverAgainst, endArrival, findCover, floorOf, isGuest, isWalkable, lineOfSight, sheetOf, startTrip } from '../world';
 import { surrendered } from './arrest';
+import { beside } from './common';
 
 // Réglages de structure, sans clé dans `src/data`.
 /** Deux pensées par seconde et par homme. */
@@ -77,7 +78,7 @@ function teamOf(ctx: SimContext, m: MissionState, boss: Unit): Team {
     ctx, m, boss, men: followers(m), squad: m.sortie!.squad,
     aim: intent.aim && distance(intent.aim, boss.pos) > 0.3 ? headingTo(boss.pos, intent.aim) : boss.heading,
     way: pace > 0.5 ? Math.atan2(velocity.x, velocity.z) : null,
-    lead: { x: boss.pos.x + velocity.x * 0.5, z: boss.pos.z + velocity.z * 0.5 },
+    lead: beside(boss.pos, boss.pos.x + velocity.x * 0.5, boss.pos.z + velocity.z * 0.5),
     engaged: intent.attack || ctx.state.time.now < Number(boss.memo.dangerUntil),
     shooting: boss.vehicleId === null && (intent.attack || intent.aiming),
     foes: m.units.filter((e) => e.ai?.mode === 'combat' && e.visible && isActive(e) && areHostile(boss, e)),
@@ -249,7 +250,8 @@ function unstick(t: Team, u: Unit): boolean {
     memo.surA = now;
     return false;
   }
-  if (now - Number(memo.surA) < STUCK) return false;
+  // À l'étage, ni voiture ni détour à chercher.
+  if (now - Number(memo.surA) < STUCK || isUpstairs(u.pos)) return false;
   memo.surA = now;
   const goal = goalOf(u);
   if (!skirt(t, u, goal)) return false;
@@ -323,7 +325,7 @@ function decide(t: Team, u: Unit): void {
 
 function follow(t: Team, u: Unit): void {
   const { ctx, boss } = t;
-  if (ride(t, u)) return;
+  if (ride(t, u) || climb(t, u)) return;
   const gap = distance(u.pos, boss.pos);
   if (gap <= FIGHT && fightNear(t, u, boss.pos)) return;
   const goal = goalOf(u);
@@ -337,6 +339,16 @@ function follow(t: Team, u: Unit): void {
     return;
   }
   walk(t, u, station(t, u, t.lead) ?? boss.pos, gap > HURRY || boss.action === 'course' || t.shooting);
+}
+
+/** Il est monté sans lui : à la porte de l'immeuble, puis par l'escalier jusqu'à son étage. Vrai s'il est en route. */
+function climb(t: Team, u: Unit): boolean {
+  const { ctx, boss } = t, open = isUpstairs(boss.pos) && !isUpstairs(u.pos) && u.vehicleId === null ? sheetOf(ctx.state, ctx.map) : null;
+  // En « tenir », il garde sa place, dans la rue ou à l'étage d'où l'ordre est parti.
+  if (!open || t.squad?.id === 'tenir') return false;
+  if (distance(u.pos, open.tower.door) <= CLOSE * 2 && u.carrying === null) startTrip(ctx, u, floorOf(boss.pos), 'escalier', 'equipe');
+  else if (distance(goalOf(u), open.tower.door) > CLOSE * 2) walk(t, u, open.tower.door, true);
+  return true;
 }
 
 /** Garde un point : une place autour, ou un abri si on se bat. */
@@ -517,8 +529,8 @@ function fits(t: Team, u: Unit, p: Vec2): boolean {
   return !inLine(t, p) && !(t.way !== null && ahead(t.boss.pos, t.way, p, PATH, PATH_SIDE)) && !crowded(t, u, p);
 }
 /** Porte ou couloir d'une case : personne ne s'y arrête. */
-function narrow(t: Team, x: number, z: number): boolean {
-  const { state, map } = t.ctx, open = (cx: number, cz: number) => isWalkable(state, map, { cx, cz });
+function narrow(t: Team, at: Cell): boolean {
+  const { state, map } = t.ctx, { cx: x, cz: z } = at, open = (cx: number, cz: number) => isWalkable(state, map, { ...at, cx, cz });
   return (!open(x - 1, z) && !open(x + 1, z)) || (!open(x, z - 1) && !open(x, z + 1));
 }
 /** Meilleure place autour d'un point : proche, dégagée, plutôt dans son dos. */
@@ -527,10 +539,10 @@ function station(t: Team, u: Unit, around: Vec2): Vec2 | null {
   let best: Vec2 | null = null, score = Infinity;
   for (const r of RINGS) {
     for (let i = 0; i < TURNS; i++) {
-      const h = back + (i * 2 * Math.PI) / TURNS, cell = toCell({ x: around.x + Math.sin(h) * r, z: around.z + Math.cos(h) * r });
+      const h = back + (i * 2 * Math.PI) / TURNS, cell = toCell(beside(around, around.x + Math.sin(h) * r, around.z + Math.cos(h) * r));
       const p = cellCenter(cell);
       if (!isWalkable(state, map, cell) || distance(p, t.boss.pos) < CLOSE || !fits(t, u, p)) continue;
-      const s = distance(p, u.pos) + (1 - Math.cos(h - back)) * 1.5 + r * 0.3 + (narrow(t, cell.cx, cell.cz) ? 3 : 0)
+      const s = distance(p, u.pos) + (1 - Math.cos(h - back)) * 1.5 + r * 0.3 + (narrow(t, cell) ? 3 : 0)
         + (crosses(t, u.pos, p) ? 6 : 0);
       // La vue en dernier : elle coûte le plus. Derrière un mur, il aurait tout un tour à faire.
       if (s < score && lineOfSight(state, map, around, p)) { best = p; score = s; }
@@ -554,7 +566,7 @@ function dodge(t: Team, u: Unit): void {
   const across = (u.pos.x - t.boss.pos.x) * c - (u.pos.z - t.boss.pos.z) * s;
   for (const out of [LINE_SIDE + 0.6, LINE_SIDE + 1.6]) {
     for (const side of across >= 0 ? [1, -1] : [-1, 1]) {
-      const shift = side * out - across, p = { x: u.pos.x + c * shift, z: u.pos.z - s * shift }, spot = cellCenter(toCell(p));
+      const shift = side * out - across, p = beside(u.pos, u.pos.x + c * shift, u.pos.z - s * shift), spot = cellCenter(toCell(p));
       if (!isWalkable(state, map, toCell(p)) || inLine(t, spot) || crowded(t, u, spot) || !lineOfSight(state, map, u.pos, spot)) continue;
       if (ask(t.ctx, u, { type: 'aller', to: spot, run: true })) return;
     }
@@ -620,7 +632,8 @@ export function checkSquadCommand(state: GameState, command: SquadCommand): Reje
   const { mission } = state, boss = mission && leader(mission);
   if (!mission?.sortie?.player || !boss) return 'mauvaise_phase';
   if (!isActive(boss)) return 'personnage_indisponible';
-  if (!followers(mission).length) return 'homme_indisponible';
+  // Ceux restés à un autre étage comptent : on peut les rappeler.
+  if (!followers(mission).length && !state.homes.trips?.some((t) => t.why === 'equipe' && isActive(t.unit))) return 'homme_indisponible';
   if (command.order !== 'attaquer') return null;
   if (command.targetId === null) return command.at || pointed(state, mission, boss) ? null : 'introuvable';
   const target = unitById(state, command.targetId);

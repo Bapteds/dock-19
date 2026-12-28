@@ -1,7 +1,7 @@
 // Voir ses modèles DANS le jeu avant la fusion, sans toucher aux données : les fragments et les poses sont glissés dans la page.
 //   node tools/blender/planche-jeu.mjs --quartier=lilas --sortie=captures/lilas "nom=rue x=-150 z=-300 vue=60 h=13"
 //   --quartier=a,b   : les volumes gris de ces quartiers prennent les modèles qui les remplacent (même choix que `quartier.mjs --pose`)
-//   --essai=f.json   : { "quartier": "ancienne", "vide": [[x0, z0, x1, z1]], "buildings": [...], "objects": [...] } posé en plus
+//   --essai=f.json   : { "quartier": "ancienne", "vide": [[x0, z0, x1, z1]], "buildings": [...], "objects": [...], "remplace": { "id": "modèle" } } posé en plus
 //   Lieux et autres options : ceux de `tools/shots.mjs`, qui fait les captures. Attend son tour : une seule séance à la fois sur la machine.
 import { execSync, spawnSync } from 'node:child_process';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -21,10 +21,12 @@ for (const q of (opt('quartier') ?? '').split(',').filter(Boolean)) {
 }
 if (opt('essai')) {
   const e = JSON.parse(readFileSync(resolve(opt('essai')), 'utf8')), inside = ([x, z]) => (e.vide ?? []).some(([x0, z0, x1, z1]) => x >= x0 && z >= z0 && x <= x1 && z <= z1);
+  for (const id of e.loin ?? []) (manifest.assets ?? manifest)[id] = (manifest.assets ?? manifest)[`${id}_loin`];   // contrôle des versions de loin
   for (const q of ['ancienne', 'reseau', 'lilas', 'cedres', 'vieille', 'affaires', 'terrasses', 'corniche', 'zone', 'fonderies', 'peripherie', 'cote_ouest', 'campagne', 'bois', 'cote_est']) {
     const key = `/src/data/quartiers/${q}.json`, d = files[key] ?? read(key.slice(1));
     d.buildings = (d.buildings ?? []).filter((b) => !inside(b.at));
     d.objects = (d.objects ?? []).filter((o) => !inside(o.at));
+    for (const b of d.buildings) if (e.remplace?.[b.id]) b.asset = e.remplace[b.id];
     if (q === e.quartier) { d.buildings.push(...(e.buildings ?? [])); d.objects.push(...(e.objects ?? [])); }
     files[key] = d;
   }

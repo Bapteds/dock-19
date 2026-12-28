@@ -9,7 +9,7 @@ import type { AccessoryId, BodyPart, MissionState, ShotImpact, SimContext, Unit,
 import { addWound, damageUnit, noteBleed, suppressAround } from './health';
 import { hasWeaponUnique, maxRange, piercing, type HitDetail } from './hit';
 import { pathTo, pickCell, turnTo } from './move';
-import { clearAct, mem, setAct, weaponOf } from './state';
+import { clearAct, mem, setAct, weaponOf, type UnitMemo } from './state';
 
 // Réglages techniques, sans effet sur l'équilibrage.
 const AIM_TOLERANCE = 0.3;
@@ -203,6 +203,9 @@ function strike(ctx: SimContext, u: Unit, w: WeaponData, t: Unit, to: Vec2, vict
   return { to, surface: 'corps', unitId: t.id, part, damage };
 }
 
+/** Le sol de l'étage où il est : ce qu'il lance y reste. Dans la rue, le point seul. */
+const onFloor = (x: number, z: number, level: number | undefined): Vec2 => (level === undefined ? { x, z } : { x, z, level });
+
 function blocksShot({ state, map }: SimContext, m: MissionState, from: Vec2, x: number, z: number): boolean {
   if (isUpstairs(from)) return stopsShot(state, map, toCell({ x, z, level: from.level }));
   const cx = Math.floor(x);
@@ -250,11 +253,12 @@ function stray(
   let walker: number | null = null;
   if (m.sortie) {
     for (const v of ctx.state.traffic.vehicles) {
-      if (v.id === u.vehicleId) continue;
+      if (v.id === u.vehicleId || apart(v.pos, u.pos)) continue;
       const near = rayBox(v, u.pos, sx, sz);
       if (near > RAY_START && near < end) { end = near; car = v; struck = null; }
     }
     for (const o of walkersNear(ctx, u.pos, end)) {
+      if (apart(o.pos, u.pos)) continue;
       const dx = o.pos.x - u.pos.x, dz = o.pos.z - u.pos.z, along = dx * sx + dz * sz;
       if (along <= 0 || along >= end || Math.abs(dx * sz - dz * sx) > body) continue;
       end = along;
@@ -306,32 +310,51 @@ export function releaseThrow(ctx: SimContext, u: Unit, at: Vec2): void {
   const angle = ctx.rng.range(0, 2 * Math.PI);
   memo.flyX = at.x + Math.sin(angle) * r;
   memo.flyZ = at.z + Math.cos(angle) * r;
+  delete memo.flyLevel;
+  if (isUpstairs(u.pos)) {
+    memo.flyLevel = u.pos.level;
+    keepInside(ctx, u.pos, memo);
+  }
   memo.flyAt = ctx.state.time.now + data.flightTime;
   u.accessoryUses--;
   // Une seule bouteille en l'air par homme.
   u.cooldown = Math.max(u.cooldown, data.flightTime);
   ctx.emit({
     type: 'thrown', unitId: u.id, accessory: kind, from: { ...u.pos },
-    to: { x: memo.flyX, z: memo.flyZ }, flightTime: data.flightTime,
+    to: onFloor(memo.flyX, memo.flyZ, memo.flyLevel), flightTime: data.flightTime,
   });
+}
+/** Dans un étage, la bouteille s'arrête au premier mur : elle ne tombe ni chez le voisin, ni dans la rue. */
+function keepInside({ state, map }: SimContext, from: Vec2, memo: UnitMemo): void {
+  const dx = memo.flyX - from.x, dz = memo.flyZ - from.z, d = Math.hypot(dx, dz);
+  for (let s = RAY_STEP; s < d + RAY_STEP; s += RAY_STEP) {
+    const k = Math.min(1, s / d);
+    if (!stopsShot(state, map, toCell(onFloor(from.x + dx * k, from.z + dz * k, from.level)))) continue;
+    const back = Math.max(0, k - RAY_STEP / d);
+    memo.flyX = from.x + dx * back;
+    memo.flyZ = from.z + dz * back;
+    return;
+  }
 }
 
 export function stepFires(ctx: SimContext, m: MissionState): void {
   const data = GEAR.accessories.molotov;
   const now = ctx.state.time.now;
-  for (const u of m.units) {
+  // Parti dans l'escalier juste après son lancer : la bouteille tombe quand même, là d'où il l'a jetée.
+  const { trips } = ctx.state.homes;
+  for (const u of trips ? [...m.units, ...trips.map((t) => t.unit)] : m.units) {
     const memo = mem(u);
     if (memo.flyAt <= 0 || now < memo.flyAt) continue;
     memo.flyAt = 0;
     if (memo.flyKind === 'fumigene') {
       const { radius, duration } = GEAR.accessories.fumigene;
-      const smoke = { id: newId(ctx.state), pos: { x: memo.flyX, z: memo.flyZ }, radius, timeLeft: duration };
+      const smoke = { id: newId(ctx.state), pos: onFloor(memo.flyX, memo.flyZ, memo.flyLevel), radius, timeLeft: duration };
       m.smokes.push(smoke);
       ctx.emit({ type: 'smoke_started', smokeId: smoke.id, pos: { ...smoke.pos }, radius, duration });
       continue;
     }
     const fire = {
-      id: newId(ctx.state), pos: { x: memo.flyX, z: memo.flyZ }, radius: data.radius,
+      id: newId(ctx.state), pos: onFloor(memo.flyX, memo.flyZ, memo.flyLevel), radius: data.radius,
       timeLeft: data.duration, sourceId: u.id,
     };
     m.fires.push(fire);
@@ -363,7 +386,7 @@ export function stepFires(ctx: SimContext, m: MissionState): void {
   }
 }
 function burns(center: Vec2, radius: number, p: Vec2): boolean {
-  return Math.hypot(center.x - p.x, center.z - p.z) <= radius;
+  return Math.hypot(center.x - p.x, center.z - p.z) <= radius && !apart(center, p);
 }
 function isStanding(u: Unit): boolean {
   const act = mem(u).act;

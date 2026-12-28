@@ -237,18 +237,66 @@ Prévu, **pas encore dans `assets.json`** : l'ajouter au moment de modéliser, a
 
 | Identifiant | Dimensions | Triangles | Notes |
 |---|---|---:|---|
-| voiture_grande_berline, voiture_cabriolet, voiture_grand_4x4, voiture_course | 2 × 1,5 × 5 au plus | 2 000 | Salon ; mêmes nœuds que `voiture_sport` |
 | camion_semi | 2,5 × 4 × 14 | 2 000 | Fonderies et autoroute. **Plus long que le bus** : `check-streets` ne le contrôle pas, le garder sur les grandes routes |
 
-**Hall et palier (agent `blender-interieurs`)**
+**Le Salon et les lieux (agent `blender-objets`)** : fait, vague 5. Planche dans le jeu, jour et nuit : `docs/art/grande-carte/vague5/voitures-luxe.jpg`. Scripts : `vehicules_luxe.py`, `vendeur.py`, `lieux.py` dans `tools/blender/objets/`.
 
-| Identifiant | Dimensions | Triangles | Notes |
-|---|---|---:|---|
-| boites_lettres_hall | 2 × 1,4 × 0,3 | 300 | dos vers -Z |
-| cabine_ascenseur | 2 × 2,4 × 2 | 400 | remplace la boîte dessinée par le code ; `porte_1`, `porte_2` |
-| escalier_immeuble | 2 × 2,4 × 2 | 400 | monte vers le mur ; remplace la boîte |
-| comptoir_gardien | 2 × 1,1 × 1 | 400 |  |
-| porte_palier | 1 × 2,1 × 0,1 | 150 | fermée |
+- **4 voitures** : `voiture_luxe_berline` 2 × 1,43 × 5, `voiture_luxe_cabriolet` 1,9 × 1,2 × 4,3, `voiture_luxe_4x4` 2 × 1,92 × 4,9, `voiture_luxe_course` 2 × 1,15 × 4,6. Mêmes nœuds que `voiture_sport`. Pas dans `PAINTED` (`paint.ts`) : elles gardent leurs deux couleurs.
+- **Cabriolet** : on voit dedans, donc le conducteur se dessine assis sur `siege_1` (clip `sit`).
+- **Pièces mobiles** : `plateau` (`vendeur_plateau`, tourne sur Y) et `bras` (`barriere_levante`, s'ouvre de 80° sur Z). Les ajouter à `moving` dans `assets.ts`, sinon elles sont fondues avec le reste.
+- **`sac_repas`** : origine aux poignées, le sac pend dessous. À garder vertical dans la main.
+- Couleurs en plein jour : le jeu éclaircit beaucoup. `acier` et `blanc_sale` y sont blancs, `metal` y est argent. Un néon éteint est gris : fond presque noir derrière les lettres. Une toile fine se fait en deux faces à 3 cm, normales vers le haut.
+
+**Immeubles : hall, palier, échelle, appartements (agent `blender-interieurs`)** : fait, 35 modèles, vague 5. Planche : `docs/art/grande-carte/vague5/pieces-immeubles.jpg`. Scripts : `tools/blender/interieurs/immeuble_hall.py`, `immeuble_palier.py`, `immeuble_appart.py`.
+
+- Standings : modeste (Terrasses), ancien (Vieille Ville), beau (Centre, Corniche), luxe (Affaires). Tailles en largeur × hauteur × profondeur, avant vers +Z.
+- **Portes** : cadre fixe et battant `porte`, charnière à gauche vue de +Z. Fermée telle quelle. Entrouverte : `porte` tournée de 25 degrés, vers -Z pour un appartement (+Y dans Three.js), vers +Z pour un coffre ou la toile (-Y).
+- **Ascenseur et escaliers** : prennent la place exacte des blocs de 2 × 2 m dessinés par `home.ts`, avant vers le palier.
+- **Échelle** : `imm_secours_depart` étiré à la hauteur du rez-de-chaussée, un `imm_secours_etage` par étage sauf le dernier, puis `imm_secours_haut`. Prévu tous les 2,8 m, étirable de 2,6 à 3,2 m. Mur vers -Z, centre à 0,7 m de la façade.
+- La volée qui descend est peinte au ras du sol, plus sombre à chaque marche : le jeu n'ouvre pas de trou dans le sol.
+- Déjà là, à réutiliser : `lilas_velo` (vélo au sol), `banc_public` (hall modeste), `tapis`, `plante`, `coffre_fort`.
+
+| Identifiant | Dimensions | Usage | Standing |
+|---|---|---|---|
+| **Hall** | | | |
+| `imm_boites_modeste` | 1,9 × 1,5 × 0,35 | boîtes aux lettres cabossées | modeste |
+| `imm_boites_ancien` | 1,9 × 1,7 × 0,35 | boîtes en bois et laiton | ancien |
+| `imm_boites_luxe` | 1,9 × 1,8 × 0,4 | boîtes laquées, cadre de marbre | beau, luxe |
+| `imm_ascenseur_ferme` | 2 × 2,4 × 2 | gaine, portes fermées, treuil vu du dessus | tous |
+| `imm_ascenseur_ouvert` | 2 × 2,4 × 2 | même gaine, portes ouvertes, cabine éclairée | tous |
+| `imm_escalier_monte` | 2 × 2,4 × 2 | hall : volée qui monte | tous |
+| `imm_comptoir_gardien` | 1,9 × 1,3 × 0,95 | comptoir, petit écran, tableau de clés | beau, luxe |
+| `imm_porte_hall` | 1 × 2,2 × 0,24 | porte vitrée et son cadre, battant `porte` | tous |
+| `imm_tapis_hall` | 1,6 × 0,02 × 3,8 | tapis de passage | beau, luxe |
+| `imm_grande_plante` | 0,98 × 2,3 × 0,98 | palmier en pot | ancien, beau, luxe |
+| `imm_applique` | 0,32 × 0,5 × 0,2 | lampe murale, à 1,5 m | ancien, beau, luxe |
+| `imm_banc_hall` | 1,8 × 0,5 × 0,52 | banquette capitonnée | beau, luxe |
+| `imm_tableau_affichage` | 1,2 × 0,95 × 0,06 | panneau de liège, à 1,1 m | modeste, ancien |
+| **Palier** | | | |
+| `imm_escalier_palier` | 2 × 2,4 × 2 | étages du milieu : monte à gauche, descend à droite | tous |
+| `imm_escalier_descend` | 2 × 1,1 × 2 | dernier étage : descend | tous |
+| `imm_porte_modeste` | 1 × 2,2 × 0,24 | porte d'appartement, battant `porte` | modeste |
+| `imm_porte_ancienne` | 1 × 2,2 × 0,24 | porte d'appartement, battant `porte` | ancien, beau |
+| `imm_porte_luxe` | 1 × 2,2 × 0,24 | porte d'appartement, battant `porte` | luxe |
+| `imm_paillasson_a` | 0,75 × 0,03 × 0,45 | paillasson de coco | modeste, ancien |
+| `imm_paillasson_b` | 0,8 × 0,03 × 0,5 | paillasson bordé de laiton | beau, luxe |
+| `imm_compteur` | 0,6 × 1 × 0,2 | coffret électrique, à 0,8 m | modeste, ancien |
+| `imm_plante_palier` | 0,45 × 1,1 × 0,45 | plante sur tabouret | tous |
+| `imm_velo_mur` | 1,7 × 1,2 × 0,4 | vélo accroché, à 0,4 m | modeste, ancien |
+| `imm_fenetre_secours` | 1,2 × 2,4 × 0,2 | fenêtre vers l'échelle, panneau SORTIE | tous |
+| **Échelle de secours** | | | |
+| `imm_secours_depart` | 4 × 3,9 × 1,4 | du sol au premier palier | tous |
+| `imm_secours_etage` | 4 × 2,8 × 1,4 | un étage, s'empile | tous |
+| `imm_secours_haut` | 4 × 1,2 × 1,4 | dernier palier | tous |
+| **Appartements** | | | |
+| `imm_cuisine_ouverte` | 2,8 × 1,2 × 1,7 | îlot et trois tabourets, devant `cuisine_b` | beau, luxe |
+| `imm_canape_angle` | 2,8 × 0,8 × 1,9 | canapé d'angle | beau, luxe |
+| `imm_baie_vitree` | 2,9 × 2,4 × 0,2 | baie, ville au loin | beau, luxe |
+| `imm_balcon` | 2,9 × 1,1 × 1,6 | balcon, deux chaises, table | tous |
+| `imm_bar` | 1,9 × 2 × 1,6 | bar éclairé | luxe |
+| `imm_piano` | 1,6 × 1,6 × 1,9 | piano à queue | grand appartement |
+| `imm_oeuvre` | 1,7 × 1,3 × 0,2 | toile à 0,9 m, coffre mural derrière `porte` | grand appartement |
+| `imm_grand_coffre` | 0,95 × 1,7 × 0,8 | coffre haut, lingots derrière `porte` | grand appartement |
 
 ## Animations
 Clips du pack : table de correspondance dans `assets-src/personnages/LISEZMOI.md`. Les noms d'origine sont gardés dans `animations_m` et `animations_f`. Les clips à créer s'appellent exactement `crouch` (boucle), `reload` (une fois), `carry` (marche en portant un homme, boucle), sur les os d'origine.
@@ -332,9 +380,134 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `bloc_monument` | 20 × 34 | 20 × 30 × 34 | 200 | mur | - | Volume gris en attendant le vrai modèle. Cathédrale, ou autre grand monument. |
 | `bloc_phare` | 7 × 7 | 7 × 24 × 7 | 200 | mur | - | Volume gris en attendant le vrai modèle. Phare. |
 | `bloc_cheminee` | 5 × 5 | 5 × 38 × 5 | 200 | mur | - | Volume gris en attendant le vrai modèle. Cheminée d'usine. |
+| `affaires_banque` | 28 × 20 | 28 × 17 × 20 | 3000 | mur | - | Banque ancienne en pierre : perron, six colonnes, fronton, toit de zinc et coupole éclairée. |
+| `affaires_bureaux_a` | 38 × 18 | 38 × 22 × 18 | 3000 | mur | - | Deux ailes de pierre de hauteurs différentes, réunies par un atrium à verrière ; terrasse plantée sur la plus basse. |
+| `affaires_cafe` | 16 × 16 | 16 × 7 × 16 | 3000 | mur | - | Pavillon de verre à huit pans, toit de zinc et lanternon, terrasse de bois : café et déjeuner. |
+| `affaires_commerce_a` | 22 × 14 | 22 × 7 × 14 | 3000 | mur | - | Boutiques chics en pierre et laiton, terrasse de bois plantée et pavillon de verre sur le toit. |
+| `affaires_commerce_b` | 20 × 15 | 20 × 11 × 15 | 3000 | mur | - | Grand magasin à deux niveaux : angles arrondis, pierre sombre et laiton, pavillon de zinc et verrière. |
+| `affaires_galerie` | 44 × 22 | 44 × 12 × 22 | 3000 | mur | - | Passage couvert : grande nef vitrée entre deux ailes de boutiques aux toits plantés. |
+| `affaires_hotel` | 34 × 16 | 34 × 24 × 16 | 3000 | mur | - | Hôtel d'affaires : pierre claire, angle arrondi, balcons filants, toit de zinc à lucarnes, enseigne verticale. |
+| `affaires_parking` | 42 × 26 | 42 × 13 × 26 | 3000 | mur | - | Parking à étages ouvert, voitures et ombrières solaires sur le toit, tour d’escalier vitrée, peinture murale sur le côté et à l’arrière. |
 | `affaires_tour_a` | 18 × 18 | 18 × 54 × 18 | 3000 | mur | - | Tour de verre à coins coupés, hall éclairé, retrait planté aux trois quarts, enseigne ORBIS. |
+| `affaires_tour_b` | 26 × 24 | 26 × 44 × 24 | 3000 | mur | - | Tour à sommet taillé en biseau, croisillons blancs, socle planté. |
+| `affaires_tour_c` | 28 × 22 | 28 × 34 × 22 | 3000 | mur | - | Tour en gradins : façade courbe par pans, bandeaux blancs, trois terrasses plantées. |
+| `affaires_tour_sommet` | 28 × 28 | 28 × 80 × 28 | 6000 | mur | - | Repère : la plus haute tour, trois retraits plantés et une couronne lumineuse. |
+| `ancienne_cinema` | 20 × 16 | 20 × 14 × 16 | 2200 | mur | - | Cinéma LUMIERE : avant-corps crème à gradins, marquise à ampoules, enseigne verticale, salle de brique, toit de zinc. |
+| `ancienne_faubourg` | 11 × 10 | 11 × 8 × 10 | 1700 | mur | - | Maison de faubourg : crépi bleu gris sur rez de pierre, pignon sur le côté, auvent, appentis de bois. |
+| `ancienne_immeuble` | 15 × 12 | 15 × 15,4 × 12 | 2400 | mur | - | Immeuble de faubourg : café au rez-de-chaussée, trois étages de brique et de pierre, combles de tuiles à lucarnes. |
+| `ancienne_ouvriers` | 20 × 10 | 20 × 8 × 10 | 2000 | mur | - | Trois maisons ouvrières de brique, une porte chacune, lucarnes, trois souches, appentis au fond. |
+| `bois_auberge` | 18 × 10 | 18 × 7 × 10 | 3000 | mur | - | L'auberge du Cerf : pierre et pans de bois, terrasse couverte, une lanterne dehors. |
+| `bois_cabane_a` | 6 × 5 | 6 × 3,5 × 5 | 3000 | mur | - | Cabane de rondins, perron couvert, poêle. |
+| `bois_cabane_b` | 6 × 5 | 6 × 3,5 × 5 | 3000 | mur | - | Cabane de planches au toit de mousse, grande avancée sur poteaux. |
+| `bois_concasseur` | 10 × 7 | 10 × 5,2 × 7 | 3000 | mur | - | Concasseur de la carrière : trémie, tapis, cabine. |
+| `bois_maison_a` | 10 × 9 | 10 × 6,5 × 9 | 3000 | mur | - | Chalet : pierre en bas, bois en haut, long balcon, ardoises. |
+| `bois_tour` | 6 × 6 | 6 × 14,6 × 6 | 6000 | mur | - | Tour de guet des pompiers, tout en bois, lampe allumée la nuit. Repère du bois. |
+| `campagne_abandon` | 10 × 9 | 10 × 6,5 × 9 | 3000 | mur | - | Maison abandonnée : fenêtres condamnées, toit crevé, lierre. Sans lumière. |
+| `campagne_ferme_a` | 18 × 10 | 18 × 7 × 10 | 3000 | mur | - | Longère de pierre, toit de tuiles, étable de bois accolée et plus basse. |
+| `campagne_ferme_b` | 18 × 10 | 18 × 7 × 10 | 3000 | mur | - | Ferme en équerre : corps de logis crépi à étage, aile d'ardoise, préau. |
+| `campagne_foin` | 14 × 9 | 14 × 6 × 9 | 1200 | mur | - | Hangar à foin ouvert sur quatre côtés, bottes empilées, toit de tôle. |
+| `campagne_grange_a` | 18 × 10 | 18 × 7 × 10 | 3000 | mur | - | Grande grange rouge à portes blanches, toit de tôle, foin à la porte du grenier. |
+| `campagne_maison_a` | 10 × 9 | 10 × 6,5 × 9 | 3000 | mur | - | Petite maison de pierre, porche de bois, cheminée sur le pignon. |
+| `campagne_maison_b` | 10 × 9 | 10 × 6,5 × 9 | 3000 | mur | - | Maison crépie à étage, pan de bois au premier, appentis à bois. |
+| `campagne_motel` | 30 × 10 | 30 × 5 × 10 | 3000 | mur | - | Motel LUNA : dix chambres de plain-pied sous une galerie, réception vitrée au bout, café. |
+| `campagne_moulin` | 9 × 9 | 9 × 14 × 9 | 3000 | mur | - | Le vieux moulin : tour de pierre, calotte de bois, ailes arrêtées dont une sans toile. |
+| `campagne_silo` | 12 × 10 | 12 × 26 × 10 | 6000 | mur | - | Le silo : deux cylindres de tôle, élévateur, passerelle, feu rouge. Repère de la campagne. |
+| `casse_bureau` | 5 × 4 | 5 × 3,5 × 4 | 800 | mur | - | Bureau de la casse : vieux bungalow, toit de tôle, enseigne orange, enjoliveurs aux murs, pneus. |
+| `cedres_chalet` | 16 × 14 | 16 × 9,2 × 14 | 3000 | mur | - | Chalet contemporain, pignon de verre, balcon filant, toit de zinc débordant. |
+| `cedres_gardien` | 8 × 7 | 8 × 6,4 × 7 | 3000 | mur | - | Pavillon de gardien, pierre et ardoise, lumière toujours allumée. |
+| `cedres_maitre` | 19 × 14 | 19 × 12,6 × 14 | 3000 | mur | - | Maison de maître en pierre et ardoise, avant-corps, perron, lucarnes, jardin d’hiver. |
+| `cedres_manoir` | 36 × 22 | 36 × 19,5 × 22 | 6000 | mur | - | Le manoir : corps central à fronton, deux ailes, quatre tourelles, perron, terrasse. |
+| `cedres_orangerie` | 14 × 9 | 14 × 6,6 × 9 | 3000 | mur | - | Orangerie devenue salon de thé : pavillon à verrière, deux ailes vitrées. Enseigne discrète. |
+| `cedres_villa_moderne` | 22 × 15 | 22 × 7,4 × 15 | 3000 | mur | - | Villa blanche à grandes baies, étage en porte-à-faux, garage double à toit planté. |
+| `cedres_villa_tuiles` | 21 × 16 | 21 × 8,8 × 16 | 3000 | mur | - | Villa à toits de tuiles autour d’un patio, arcades, petite tour, garage double sous une pergola. |
+| `corniche_buvette` | 8 × 6 | 8 × 5 × 6 | 3000 | mur | - | Buvette de plage sur pilotis, comptoir ouvert. Sans porte : `blind`. |
+| `corniche_club_a` | 15 × 12 | 15 × 5 × 12 | 3000 | mur | - | Boîte de nuit LAGON : façade courbe, tubes roses et turquoise, piste lumineuse sur le toit. |
+| `corniche_club_b` | 15 × 12 | 15 × 5 × 12 | 3000 | mur | - | Club ROSA : pavillon blanc à verrière, voiles roses, grande enseigne sur mât. |
+| `corniche_grande_roue` | 30 × 8 | 30 × 34 × 8 | 6000 | mur | `roue` | La grande roue, 16 nacelles. Nœud `roue` : ce qui tourne, axe Y de Blender (Z dans le jeu), centre à 17,6 m. Sans porte : `blind`. |
+| `corniche_hotel_a` | 28 × 14 | 28 × 25 × 14 | 3000 | mur | - | Grand hôtel arrondi, balcons filants, couronne en gradins, enseigne MIRAGE rose. |
+| `corniche_hotel_b` | 28 × 14 | 28 × 25 × 14 | 3000 | mur | - | Hôtel en gradins vers la mer, terrasses plantées, enseigne d'angle AZUR turquoise. |
+| `corniche_immeuble_a` | 16 × 13 | 16 × 16 × 13 | 3000 | mur | - | Immeuble du bord de mer, angles arrondis, balcons filants, dernier étage en retrait planté. |
+| `corniche_resto` | 15 × 12 | 15 × 5 × 12 | 3000 | mur | - | Restaurant de poissons, store rayé, terrasse couverte de voiles, toit de tuiles roses. |
+| `corniche_villa_a` | 14 × 11 | 14 × 7 × 11 | 3000 | mur | - | Villa blanche à deux cubes, terrasse en bois et pergola, grandes baies. |
+| `corniche_villa_b` | 14 × 11 | 14 × 7 × 11 | 3000 | mur | - | Villa rose à tuiles, galerie à arcades, fenêtres cintrées, tourelle basse. |
+| `corniche_villa_c` | 14 × 11 | 14 × 7 × 11 | 3000 | mur | - | Villa « paquebot » : angle arrondi, hublots, garde-corps blancs, toit de zinc clair. |
+| `cote_cabane_a` | 6 × 5 | 6 × 3,5 × 5 | 3000 | mur | - | Cabanon de pêcheur bleu, bouée, casiers devant. |
+| `cote_cabane_b` | 6 × 5 | 6 × 3,5 × 5 | 3000 | mur | - | Variante de `cote_cabane_a`. |
+| `cote_cabane_c` | 6 × 5 | 6 × 3,5 × 5 | 3000 | mur | - | Variante de `cote_cabane_a`. |
+| `cote_maison_a` | 10 × 9 | 10 × 6,5 × 9 | 3000 | mur | - | Maison blanche basse, volets bleus, ardoises, deux souches. |
+| `cote_phare` | 7 × 7 | 7 × 24 × 7 | 6000 | mur | - | Le phare rouge et blanc, lanterne allumée la nuit. Repère de la côte. |
+| `cote_vivier` | 12 × 9 | 12 × 5 × 9 | 3000 | mur | - | Le Vivier : buvette de bord de mer, comptoir ouvert, terrasse de planches. |
+| `fonderies_atelier_a` | 16 × 12 | 16 × 9,8 × 12 | 1500 | mur | - | Atelier de brique à deux pignons, verrières cintrées, souche, enseigne FORGE. |
+| `fonderies_atelier_b` | 16 × 12 | 16 × 9,8 × 12 | 1500 | mur | - | Atelier de brique : variante crépi sable, tôles de zinc, portail rouge. |
+| `fonderies_bureaux` | 18 × 13 | 18 × 14 × 13 | 2200 | mur | - | Bureaux de l'usine : trois niveaux de brique, horloge, lettres orange FONDERIES sur le toit. |
+| `fonderies_cantine` | 14 × 10 | 14 × 5 × 10 | 1500 | mur | - | Cantine des Fondeurs : brique peinte, grande vitrine, enseigne orange, tables dehors. |
+| `fonderies_cheminee_a` | 6 × 6 | 6 × 46 × 6 | 1000 | mur | - | Cheminée à bagues rouges et blanches, feux rouges. La fumée sort au centre, à 46,2 m. Sans porte. |
+| `fonderies_entrepot_a` | 32 × 18 | 32 × 9 × 18 | 1800 | mur | - | Entrepôt à quatre quais de chargement en façade, auvent, bureau d’angle vitré, toit de zinc clair. |
+| `fonderies_gare_fret` | 42 × 14 | 42 × 10 × 14 | 2200 | mur | - | Halle de la gare de fret : quai couvert en façade, portes et arcades de brique, horloge, enseigne FRET. |
+| `fonderies_halle_a` | 38 × 24 | 38 × 13,5 × 24 | 2600 | mur | - | Halle de coulée en brique, cinq dents de scie vitrées vers +X, verrières rougeoyantes, grand portail. |
+| `fonderies_halle_b` | 36 × 20 | 36 × 14 × 20 | 2000 | mur | - | Laminoir : tôle sur soubassement de brique, toit rouillé, lanterneau qui rougeoie sur le faîte. |
+| `fonderies_silos` | 18 × 12 | 18 × 20 × 12 | 1500 | mur | - | Trois silos à sable, tour de l’élévateur, deux cuves et leurs tuyaux. Sans porte. |
+| `galerie_terrasses` | 52 × 32 | 52 × 9 × 32 | 6000 | mur | - | La Galerie : grand portail en demi-lune, verrière le long de l’allée, six devantures de couleur, terrasse et jardins sur le toit. |
+| `hopital_nord` | 38 × 18 | 38 × 17 × 18 | 3000 | mur | - | Hôpital du nord : longue aile blanche à panneaux bleus, tour vitrée à croix bleue, auvent rouge des urgences, héliport. |
+| `lilas_cafe` | 12 × 10 | 12 × 8 × 10 | 3000 | mur | - | Café-tabac du quartier, logement au-dessus, store et bancs. |
+| `lilas_fournil` | 12 × 10 | 12 × 7 × 10 | 3000 | mur | - | Boulangerie-épicerie de plain-pied, toit à quatre pans, réserve à l’arrière. |
+| `lilas_immeuble_a` | 16 × 13 | 16 × 12 × 13 | 3000 | mur | - | Petit immeuble de trois niveaux, balcons, toit de tuiles. |
+| `lilas_kiosque` | 10 × 10 | 10 × 9,6 × 10 | 2500 | mur | - | Grand kiosque à musique du parc : le repère des Lilas. |
 | `lilas_maison_a` | 10 × 9 | 10 × 6,5 × 9 | 3000 | mur | - | Pavillon à étage, garage attenant à terrasse, porche, volets. |
+| `lilas_maison_b` | 13 × 10 | 13 × 5,4 × 10 | 3000 | mur | - | Plain-pied, toit à quatre pans, garage intégré, porche. |
+| `lilas_maison_b2` | 13 × 10 | 13 × 5,4 × 10 | 3000 | mur | - | Variante de `lilas_maison_b`. |
+| `lilas_maison_c` | 10 × 10 | 10 × 8 × 10 | 3000 | mur | - | Maison à étage, ardoises, véranda sur le jardin. |
+| `lilas_maison_d` | 14 × 10 | 14 × 6,6 × 10 | 3000 | mur | - | Longère de brique en L, aile à pignon sur rue. |
+| `lilas_maison_e` | 9 × 12 | 9 × 7 × 12 | 3000 | mur | - | Maison étroite, pignon sur rue, bow-window, pergola au fond. |
+| `lilas_maison_f` | 12 × 10 | 12 × 9 × 10 | 3000 | mur | - | Maison de maître en pierre, quatre pans, lierre, deux cheminées. |
+| `lilas_maison_g` | 13 × 10 | 13 × 6,6 × 10 | 3000 | mur | - | Pavillon clair et son extension à toit planté, grandes baies sur le jardin. |
+| `peripherie_baraque` | 7 × 5 | 6,4 × 3,4 × 4,4 | 3000 | mur | - | Casse-croûte : remorque jaune, volet levé, guirlande, deux mange-debout. |
+| `peripherie_eau` | 9 × 9 | 9 × 22 × 9 | 6000 | mur | - | Le château d'eau, rayé de bleu, feu rouge au sommet. Repère de la périphérie. |
+| `peripherie_garage` | 15 × 12 | 15 × 5 × 12 | 3000 | mur | - | Garage : deux baies ouvertes, pneus, carcasse sur le côté, enseigne au néon. |
+| `peripherie_hangar_a` | 28 × 18 | 28 × 9 × 18 | 3000 | mur | - | Entrepôt de grossiste : tôle claire, deux quais, bureaux accolés. |
+| `peripherie_hangar_b` | 28 × 18 | 28 × 9 × 18 | 3000 | mur | - | Variante de `peripherie_hangar_a`. |
+| `peripherie_maison_a` | 10 × 9 | 10 × 6,5 × 9 | 3000 | mur | - | Pavillon crépi, garage en sous-sol, perron, tuiles brunes. |
+| `peripherie_maison_b` | 10 × 9 | 10 × 6,5 × 9 | 3000 | mur | - | Variante de `peripherie_maison_a`. |
+| `peripherie_relais` | 15 × 12 | 15 × 5 × 12 | 3000 | mur | - | LE RELAIS : restaurant de routiers, longue baie allumée, toit en appentis. |
+| `port_guerite` | 2 × 2 | 2 × 2,8 × 2 | 400 | mur | - | Guérite du port : vitrée, rayée rouge et blanc, gyrophare orange. |
+| `salle_sport` | 20 × 14 | 20 × 7 × 14 | 3000 | mur | - | LE RING, salle de sport : toit en dents de scie vitrées, coureurs en vitrine, haltère au néon vert, fresque de gants. |
+| `salon_auto` | 24 × 18 | 24 × 7 × 18 | 3000 | mur | - | Le Salon, voitures de luxe : trois voitures en vraie profondeur derrière la vitrine, dalle blanche arrondie, enseigne rose. |
+| `terrasses_atelier` | 10 × 8 | 10 × 5 × 8 | 3000 | mur | - | Atelier de musique caché au fond d'une cour : verrière allumée, vinyle peint, enseigne rose, ampli et chaises dehors. |
+| `terrasses_barre_a` | 32 × 12 | 32 × 24,5 × 12 | 3000 | mur | - | Barre blanche, balcons orange et jaunes, grand hall éclairé au milieu. Pignons : le profil au jardin, les trois grues. |
+| `terrasses_barre_b` | 32 × 12 | 32 × 24,5 × 12 | 3000 | mur | - | Barre crème, balcons bleu pétrole, potager sur le toit. Pignons : la carpe, le carrelage géant. |
+| `terrasses_barre_c` | 44 × 12 | 44 × 21,5 × 12 | 3000 | mur | - | Longue barre à redans, balcons filants. Le bas des deux corps porte un toit-jardin avec serre et ruches. Pignon : les grandes feuilles. |
+| `terrasses_chateau_eau` | 12 × 12 | 12 × 34 × 12 | 6000 | mur | - | Le château d'eau peint : fût en vrille, vagues au couchant, trois oiseaux. Deux lignes de crête restent allumées la nuit. |
+| `terrasses_galerie` | 30 × 14 | 30 × 6,9 × 14 | 3000 | mur | - | Petite galerie du quartier : laverie, boulangerie, fruits, coiffeur. Verrière au milieu, terrasse plantée. |
+| `terrasses_immeuble_a` | 16 × 13 | 16 × 18,4 × 13 | 3000 | mur | - | Petit immeuble bleu de quatre étages, toit de tuiles roses. |
+| `terrasses_snack` | 15 × 12 | 15 × 6,1 × 12 | 3000 | mur | - | Snack : comptoir ouvert sur la terrasse, enseigne orange, guirlande, tables. |
+| `terrasses_tour_a` | 18 × 18 | 18 × 38 × 18 | 3000 | mur | - | Tour de douze étages, balcons au milieu, tranche peinte du couchant au bleu, hall éclairé. |
+| `vendeur_auto` | 24 × 14 | 24 × 5,5 × 14 | 3000 | mur | - | Auto des Lilas, voitures d’occasion : toit en aile, grande vitrine, atelier avec une voiture sur le toit. |
+| `vieille_brasserie` | 15 × 12 | 15 × 10,4 × 12 | 3000 | mur | - | Auberge à étage, grande salle vitrée, terrasse sous un store, toit de tuiles. |
+| `vieille_cathedrale` | 24 × 40 | 24 × 40 × 40 | 6000 | mur | - | Cathédrale : deux tours à flèche, grande rose allumée la nuit, trois porches, arcs-boutants, transept et chevet. |
+| `vieille_doyen` | 19 × 12 | 19 × 11,4 × 12 | 3000 | mur | - | Hôtel particulier du Doyen : pierre claire, perron, comble de zinc, tourelle d’escalier, lierre. À poser au fond de sa cour. |
+| `vieille_galerie` | 15 × 12 | 15 × 8,4 × 12 | 3000 | mur | - | Galerie d’antiquaires : quatre arcades de pierre, verrière en berceau sur toute la profondeur. |
+| `vieille_halle` | 18 × 26 | 18 × 11 × 26 | 3000 | mur | - | Marché couvert : nef de verre et de fer, bas-côtés à arcades couverts de tuiles, horloge en façade. |
 | `vieille_immeuble_a` | 16 × 13 | 16 × 16 × 13 | 3000 | mur | - | Immeuble à arcades, 4 niveaux et combles, toit de tuiles. Porte d'immeuble au milieu de la façade. |
+| `vieille_immeuble_b` | 16 × 13 | 16 × 15,5 × 13 | 3000 | mur | - | Immeuble de pierre à comble de zinc : deux restaurants au rez-de-chaussée, balcon filant au premier. |
+| `vieille_maison_a` | 8 × 11 | 8 × 11,4 × 11 | 3000 | mur | - | Crépi rose, volets verts, faîtage le long de la rue. |
+| `vieille_maison_b` | 8 × 11 | 8 × 12,4 × 11 | 3000 | mur | - | Ocre à deux arcades, pignon sur rue, volets bleus. |
+| `vieille_maison_c` | 8 × 11 | 8 × 11,6 × 11 | 3000 | mur | - | Restaurant, store rouge et blanc, terrasse contre le mur. |
+| `vieille_maison_d` | 8 × 11 | 8 × 14,6 × 11 | 3000 | mur | - | Haute et étroite, vert sauge, quatre niveaux, deux lucarnes. |
+| `vieille_maison_e` | 8 × 11 | 8 × 10,6 × 11 | 3000 | mur | - | Vieille maison de pierre, fenêtres cintrées, grand toit pentu, lierre. |
+| `vieille_maison_f` | 8 × 11 | 8 × 12,2 × 11 | 3000 | mur | - | Pans de bois sur un rez-de-chaussée de pierre, pignon sur rue. |
+| `vieille_maison_g` | 8 × 11 | 8 × 11,4 × 11 | 3000 | mur | - | Crépi beige, volets bleus, atelier au rideau baissé. |
+| `vieille_maison_h` | 8 × 11 | 8 × 9,6 × 11 | 3000 | mur | - | Basse, deux arcades crème, étage terre de Sienne. |
+| `vieille_maison_i` | 8 × 11 | 8 × 13,2 × 11 | 3000 | mur | - | Café au store vert, balcons de fer, comble de zinc. |
+| `vieille_maison_j` | 8 × 11 | 8 × 8,6 × 11 | 3000 | mur | - | Petite maison à terrasse dallée : pergola, table et pots. |
+| `vieille_maison_k` | 8 × 11 | 8 × 12 × 11 | 3000 | mur | - | Taverne vert sauge, bandeau de bois, tonneaux devant. |
+| `vieille_maison_l` | 8 × 11 | 8 × 14,4 × 11 | 3000 | mur | - | Quatre niveaux ocre clair, volets de bois, frise crème. |
+| `zone_commerce_a` | 15 × 12 | 15 × 5 × 12 | 3000 | mur | - | Magasin de meubles MOBILO, auvent, réserve à quai. |
+| `zone_commerce_b` | 15 × 12 | 15 × 5 × 12 | 3000 | mur | - | Bowling STRIKE : façade orange, quille géante sur le toit. |
+| `zone_grande_a` | 36 × 24 | 36 × 8,6 × 24 | 3000 | mur | - | Grande surface PRIMO : bardage clair, sas vitré sous auvent orange, quais à l’arrière, toit de zinc et lanterneaux. |
+| `zone_grande_b` | 36 × 24 | 36 × 7,6 × 24 | 3000 | mur | - | Magasin de bricolage et jardin VERDO : tôle bleue, serre accolée, cour de matériaux. |
+| `zone_lavage` | 13 × 8 | 13 × 5 × 8 | 3000 | mur | - | Station de lavage : trois boxes ouverts, brosses bleues. |
+| `zone_station` | 20 × 15 | 20 × 6 × 15 | 3000 | mur | - | Station-service SOLAR : auvent éclairé, quatre pompes, boutique au fond, gonflage. |
+| `zone_volant` | 13 × 11 | 13 × 7 × 11 | 3000 | mur | - | BIG LULU : restaurant au volant, hamburger géant sur le toit, guichet à droite, terrasse. |
 
 **Dalles de sol** (fichiers `ville/<identifiant>.glb`)
 
@@ -388,26 +561,133 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `bien_garage` | 0 × 0 | 1,2 × 1,5 × 0,8 | 400 | aucune | - | Bien au joueur, usage garage : rideau de fer entrouvert sur un cadre autoportant, bidon et cale. Ne touche pas la façade. Face vers +Z. |
 | `bien_logement` | 0 × 0 | 1,2 × 0,9 × 0,8 | 400 | aucune | - | Bien au joueur, usage logement : deux chaises face à face, caisse servant de table, cendrier. Face vers +Z. |
 | `abri_jardin` | 3 × 3 | 3 × 2,75 × 2,65 | 400 | haute | - | Cabanon de bois, porte vers +Z. |
+| `affaires_bassin` | 12 × 5 | 11,7 × 2 × 4,7 | 400 | basse | - | Miroir d'eau de parvis, trois jets, bord éclairé. |
+| `affaires_erable` | 1 × 1 | 2,8 × 4 × 2,4 | 400 | haute | - | Érable rouge. |
+| `affaires_jardin_sec` | 8 × 6 | 8 × 1,6 × 6 | 400 | aucune | - | Jardin sec japonais : gravier peigné, rochers, mousse, lanterne. |
+| `affaires_passerelle` | 9 × 4 | 15,8 × 9 × 3,4 | 400 | aucune | - | Passerelle vitrée à 5,4 m de haut, le long de X, entre deux bâtiments. On passe dessous. |
+| `affaires_rampe` | 6 × 11 | 6 × 4,3 × 11 | 400 | haute | - | Entrée de parking souterrain, ouverte vers +Z. On ne descend pas. |
+| `affaires_sculpture` | 3 × 3 | 3,5 × 4,2 × 2,7 | 400 | haute | - | Sculpture de parvis : deux anneaux croisés et une bille lumineuse. |
+| `affaires_torii` | 5 × 1 | 4,6 × 3,9 × 0,6 | 400 | aucune | - | Portique rouge japonais. On passe dessous. |
 | `arbuste` | 1 × 1 | 1,4 × 2 × 1,4 | 400 | aucune | - | Arbuste rond. |
 | `arceaux_velos` | 3 × 2 | 2,4 × 0,85 × 1,6 | 400 | basse | - | Arceaux et vélos. |
 | `arroseur` | 1 × 1 | 0,6 × 0,35 × 0,07 | 400 | aucune | - | Arroseur. Le jet se dessine par le rendu. |
 | `barbecue` | 1 × 1 | 1 × 2 × 0,75 | 400 | basse | - | Barbecue en briques, face vers +Z. |
+| `bois_avion` | 7 × 7 | 9,4 × 3,4 × 7,9 | 400 | basse | - | Avion de tourisme tombé dans la forêt, repris par le lierre. Curiosité. |
+| `bois_feu` | 4 × 4 | 3,6 × 0,95 × 3,8 | 400 | aucune | - | Feu de camp allumé et trois troncs pour s’asseoir. |
+| `bois_longue_vue` | 1 × 1 | 0,6 × 1,7 × 1 | 400 | aucune | - | Longue-vue de belvédère, vers +Z. |
+| `bois_panneau` | 1 × 1 | 1,9 × 2,3 × 0,4 | 400 | aucune | - | Poteau de sentier à trois flèches. |
+| `bois_rondins` | 3 × 3 | 3 × 1,9 × 2,7 | 400 | haute | - | Tas de rondins entre des piquets. |
+| `bois_table` | 2 × 2 | 2 × 0,85 × 1,9 | 400 | basse | - | Table de pique-nique et ses bancs. |
 | `boite_lettres_jardin` | 1 × 1 | 0,35 × 1,3 × 0,5 | 400 | aucune | - | Boîte aux lettres sur pied, face vers +Z. |
+| `campagne_abreuvoir` | 3 × 1 | 2,25 × 1,25 × 1 | 400 | basse | - | Abreuvoir de béton et sa pompe. |
+| `campagne_blocs` | 3 × 2 | 2,1 × 2 × 1,5 | 400 | haute | - | Blocs de pierre taillée, empilés. |
+| `campagne_bottes` | 4 × 2 | 3,4 × 2,8 × 1,5 | 400 | haute | - | Trois bottes rondes empilées. |
+| `campagne_enseigne_motel` | 3 × 1 | 4,1 × 9,6 × 1,25 | 400 | haute | - | Grande enseigne lumineuse MOTEL LUNA, deux faces. |
+| `campagne_epouvantail` | 1 × 1 | 1,95 × 2,2 × 0,85 | 400 | aucune | - | Épouvantail en chapeau. |
+| `campagne_puits` | 3 × 3 | 2,5 × 2,9 × 2,1 | 400 | basse | - | Puits couvert de tuiles. |
+| `campagne_serre` | 6 × 10 | 5,1 × 2,7 × 9,2 | 400 | haute | - | Serre tunnel vitrée, portes aux deux bouts. |
+| `campagne_tas` | 6 × 6 | 5,3 × 2,1 × 5,3 | 400 | haute | - | Tas de gravier. |
+| `campagne_tracteur` | 3 × 4 | 2,05 × 2,6 × 3,75 | 400 | haute | - | Tracteur rouge, avant vers +Z. |
+| `campagne_vache` | 1 × 2 | 0,75 × 1,65 × 2,5 | 400 | basse | - | Vache qui regarde, tête vers +Z. |
+| `campagne_vache_broute` | 1 × 2 | 0,75 × 1,5 × 2,5 | 400 | basse | - | Vache rousse qui broute. |
 | `candelabre_parvis` | 1 × 1 | 0,5 × 3,4 × 0,5 | 400 | aucune | `lumiere` | Lampadaire bas de parvis ou d’allée, `lumiere` au milieu de la lanterne. |
+| `cedres_bassin` | 15 × 7 | 14,8 × 0,7 × 6,8 | 400 | basse | - | Grand bassin de nage, éclairé sous la margelle la nuit. |
+| `cedres_cedre` | 1 × 1 | 8,4 × 9,6 × 8 | 400 | haute | - | Cèdre : tronc fort, branches en plateaux décalés, cime plate. |
+| `cedres_filet` | 10 × 1 | 10 × 1,1 × 0,12 | 400 | basse | - | Filet de tennis, le long de X. |
+| `cedres_grille` | 10 × 1 | 10 × 4 × 1 | 400 | haute | - | Grille du manoir : deux piliers à lanterne, deux vantaux, toujours fermée. |
+| `cedres_if` | 1 × 1 | 1 × 2,6 × 1 | 400 | basse | - | If taillé : une boule sur un cône, dans un bac de pierre. |
+| `cedres_lumiere` | 1 × 1 | 0,3 × 0,75 × 0,3 | 400 | aucune | - | Lumière basse de jardin. |
+| `cedres_parterre` | 8 × 8 | 8 × 1,6 × 8 | 400 | aucune | - | Broderie de buis à la française, un if au milieu. |
+| `cedres_pavillon` | 6 × 6 | 6 × 5,2 × 6 | 400 | aucune | - | Pavillon de bois au bord de l’eau, une lanterne au milieu. |
+| `cedres_piscine` | 9 × 5 | 8,4 × 0,7 × 4,4 | 400 | basse | - | Petite piscine éclairée la nuit, à la place de `piscine`. |
+| `cedres_rosiers` | 3 × 1 | 3 × 0,8 × 1,1 | 400 | aucune | - | Plate-bande de rosiers. |
+| `cedres_tennis` | 12 × 12 | 12 × 0,1 × 12 | 400 | aucune | - | Demi-court en terre battue : deux se font face, le filet au milieu, du côté +Z. |
+| `cedres_transats` | 3 × 3 | 3 × 0,9 × 2,1 | 400 | basse | - | Deux bains de soleil et une table basse. |
 | `chariots` | 2 × 3 | 1,2 × 1,15 × 2,6 | 400 | basse | - | File de caddies sous son arceau. |
 | `cloture_bois` | 2 × 1 | 2 × 1,2 × 0,12 | 400 | basse | - | Lattes pointues, bout à bout le long de X. `cloture` est l’ancienne, abîmée. |
+| `corniche_cabines` | 7 × 2 | 6,6 × 2,8 × 1,9 | 400 | haute | - | Quatre cabines de bain rayées, portes vers +Z. |
+| `corniche_canot` | 2 × 6 | 2,1 × 1,7 × 5,7 | 400 | basse | - | Petit canot rose à moteur, tiré sur le sable. |
+| `corniche_ecran` | 12 × 1 | 11,5 × 6,7 × 2,2 | 400 | haute | - | Écran de cinéma en plein air, image vers +Z. |
+| `corniche_epave` | 4 × 9 | 6,4 × 6,6 × 10 | 700 | haute | - | Vieux chalutier échoué, une lanterne encore allumée : la curiosité de la crique. |
+| `corniche_feu` | 2 × 2 | 2,7 × 0,95 × 2,9 | 400 | aucune | - | Feu de camp et deux troncs. |
+| `corniche_filet` | 10 × 16 | 9,7 × 2,5 × 16,1 | 400 | aucune | - | Terrain de volley, filet et lignes. On passe dessous. |
+| `corniche_guirlande` | 8 × 1 | 8,3 × 3,9 × 0,4 | 400 | aucune | - | Mât et guirlande de 8 m, bout à bout le long de X. |
+| `corniche_palmier` | 1 × 1 | 4,6 × 7,8 × 4,4 | 400 | haute | - | Palmier haut, tronc courbe. |
+| `corniche_parasol` | 3 × 3 | 2,9 × 2,4 × 3 | 400 | aucune | - | Parasol rose et deux transats, face à la mer vers +Z. |
+| `corniche_parasol_bleu` | 3 × 3 | 2,9 × 2,4 × 3 | 400 | aucune | - | Le même en turquoise. |
+| `corniche_ponton` | 3 × 10 | 2,9 × 1,4 × 10 | 400 | aucune | - | Dix mètres de ponton de plage, bout à bout le long de Z, jusqu’au bord de l’eau. |
+| `corniche_poste_secours` | 3 × 3 | 3,05 × 5,5 × 3,6 | 400 | haute | - | Poste de secours sur pieds, échelle vers +Z. |
+| `corniche_voilier` | 3 × 10 | 3,6 × 13,2 × 9,8 | 700 | haute | - | Voilier au sec sur son ber, proue vers +Z. |
+| `corniche_yacht` | 5 × 18 | 5,4 × 7,3 × 18 | 900 | haute | - | Yacht blanc au carénage, lisse lumineuse, proue vers +Z. |
+| `cote_barque` | 2 × 4 | 1,6 × 1 × 4,3 | 400 | basse | - | Barque bleue et ses rames, étrave vers +Z. |
+| `cote_barque_retournee` | 2 × 4 | 1,6 × 1 × 4,3 | 400 | basse | - | Barque retournée sur le sable. |
+| `cote_barque_rouge` | 2 × 4 | 1,6 × 1 × 4,3 | 400 | basse | - | Barque rouge. |
+| `cote_caravane` | 5 × 3 | 5,4 × 2,6 × 3,9 | 400 | haute | - | Caravane blanche et son auvent rayé, porte vers +Z. |
+| `cote_casiers` | 3 × 2 | 2,8 × 1,05 × 1,1 | 400 | basse | - | Casiers à homards et flotteurs. |
+| `cote_epave` | 4 × 10 | 3,9 × 4,8 × 10,8 | 400 | haute | - | Vieux bateau de pêche échoué, membrures à nu. Curiosité de la côte ouest. |
+| `cote_filets` | 3 × 1 | 3,6 × 2,05 × 0,6 | 400 | aucune | - | Filets mis à sécher sur des piquets. |
+| `cote_menhir` | 1 × 1 | 1,8 × 3,1 × 1,6 | 400 | haute | - | Pierre levée. Curiosité de la côte sauvage. |
+| `cote_mouton` | 1 × 1 | 0,8 × 1,1 × 1,4 | 400 | aucune | - | Mouton debout. |
+| `cote_mouton_broute` | 1 × 1 | 0,8 × 1,1 × 1,4 | 400 | aucune | - | Mouton qui broute. |
+| `cote_tente` | 2 × 3 | 3,2 × 1,4 × 3,5 | 400 | basse | - | Tente orange, entrée vers +Z. |
+| `cote_tente_verte` | 2 × 3 | 3,2 × 1,4 × 3,5 | 400 | basse | - | Tente verte. |
 | `cypres` | 1 × 1 | 1,3 × 5 × 1,3 | 400 | haute | - | Cyprès, haut et étroit. |
+| `fonderies_brasero` | 1 × 1 | 0,8 × 1,4 × 0,8 | 400 | basse | - | Bidon où brûlent des palettes. |
+| `fonderies_cargo` | 1 × 1 | 30,4 × 10,5 × 9,7 | 400 | aucune | - | Petit cargo chargé, amarré. Posé au bord du quai : son origine est la bordure, la coque est devant (+Z), dans l’eau. |
+| `fonderies_conteneurs_a` | 3 × 6 | 2,8 × 7,9 × 6,1 | 400 | haute | - | Trois conteneurs empilés, longs de Z. |
+| `fonderies_conteneurs_b` | 3 × 6 | 2,8 × 5,3 × 6,1 | 400 | haute | - | Deux conteneurs empilés, longs de Z. |
+| `fonderies_enseigne_casse` | 1 × 1 | 5,4 × 5,2 × 0,6 | 400 | aucune | - | Panneau CASSE au néon orange, deux faces. |
+| `fonderies_epaves` | 3 × 5 | 2,6 × 2,8 × 4,8 | 400 | haute | - | Trois carcasses empilées. |
+| `fonderies_epaves_b` | 3 × 5 | 2,6 × 2 × 4,8 | 400 | haute | - | Deux carcasses empilées et des pneus. |
+| `fonderies_ferraille` | 5 × 5 | 4,2 × 2,5 × 4,2 | 400 | basse | - | Tas de chutes de métal. |
+| `fonderies_four_a` | 4 × 1 | 4,2 × 4,4 × 1,5 | 400 | haute | - | Un des huit côtés du vieux four, dehors vers +Z. |
+| `fonderies_herbes` | 1 × 1 | 1,9 × 0,9 × 1,8 | 400 | aucune | - | Touffe d’herbes hautes de friche. |
+| `fonderies_portique` | 1 × 1 | 3,6 × 9,5 × 15 | 400 | aucune | - | Portique roulant au-dessus de deux voies, travée le long de Z. On passe dessous. |
+| `fonderies_poste` | 3 × 3 | 4,4 × 3,2 × 2,8 | 400 | haute | - | Poste de garde du quai de commerce, barrière levée. |
+| `fonderies_projecteur` | 1 × 1 | 2,6 × 5,9 × 0,9 | 400 | basse | - | Mât de la gare : quatre projecteurs orange vers +Z. |
+| `fonderies_rail` | 12 × 2 | 12 × 0,25 × 2,4 | 400 | aucune | - | Voie ferrée, 12 m le long de X, bout à bout. Un wagon a la sienne. |
+| `fonderies_sodium` | 1 × 1 | 2,4 × 5,6 × 0,7 | 400 | aucune | - | Lampadaire au sodium, crosse vers +X. |
+| `fonderies_toles` | 4 × 2 | 3,4 × 1,1 × 1,8 | 400 | basse | - | Tôles et poutrelles empilées sur cales. |
+| `fonderies_tuyaux` | 1 × 1 | 8,1 × 5,3 × 2 | 400 | aucune | - | Tuyaux sur portiques, 8 m le long de X, bout à bout. On passe dessous. |
+| `fonderies_wagon` | 12 × 3 | 12 × 4,2 × 3 | 400 | haute | - | Wagon couvert, long de X. |
+| `fonderies_wagon_citerne` | 12 × 3 | 12 × 4,3 × 2,6 | 400 | haute | - | Wagon-citerne. |
+| `fonderies_wagon_plat` | 12 × 3 | 12 × 3,4 × 3 | 400 | haute | - | Wagon plat, bobines d’acier. |
 | `grillage` | 2 × 1 | 2 × 2 × 0,08 | 400 | aucune | - | Grillage, bout à bout le long de X. On voit et on tire à travers, mais il arrête la marche si les données le disent. |
 | `haie_basse` | 2 × 1 | 2 × 1 × 0,6 | 400 | basse | - | Haie taillée, bout à bout le long de X. |
 | `haie_haute` | 2 × 1 | 2 × 2 × 0,8 | 400 | haute | - | Haie haute, bout à bout le long de X. |
+| `lilas_balancelle` | 3 × 2 | 2,2 × 2,1 × 1,4 | 400 | basse | - | Balancelle à deux places sous sa toile. |
+| `lilas_cabane` | 3 × 3 | 5,4 × 7,6 × 5,4 | 400 | haute | - | Cabane perchée dans un vieux chêne, échelle vers +Z, lanterne. |
+| `lilas_etang` | 12 × 8 | 12,4 × 1,4 × 8,4 | 400 | basse | - | Étang du parc : berge de pierres, nénuphars, roseaux. |
+| `lilas_etendoir` | 4 × 1 | 3,6 × 1,9 × 1 | 400 | aucune | - | Fil à linge garni entre deux poteaux. |
+| `lilas_nains` | 3 × 3 | 3 × 1,25 × 2,2 | 400 | aucune | - | Assemblée de nains de jardin autour d’un puits miniature. |
+| `lilas_potager` | 4 × 3 | 3,4 × 1,3 × 2,4 | 400 | aucune | - | Deux carrés de potager, tuteurs, arrosoir. |
+| `lilas_tas_bois` | 3 × 1 | 2,4 × 1,5 × 0,9 | 400 | basse | - | Bûches rangées sous une petite tôle. |
+| `lilas_velo` | 2 × 1 | 1,7 × 1,05 × 0,5 | 400 | aucune | - | Vélo sur sa béquille, avant vers -X. |
 | `muret_pierre` | 2 × 1 | 2 × 0,9 × 0,45 | 400 | basse | - | Muret couvert de dalles, bout à bout le long de X. |
 | `niche` | 2 × 2 | 1,5 × 1,3 × 1,65 | 400 | basse | - | Niche et gamelle, entrée vers +Z. |
 | `palissade` | 2 × 1 | 2 × 1,8 × 0,12 | 400 | haute | - | Palissade pleine, bout à bout le long de X. |
+| `peripherie_epave` | 2 × 4 | 1,8 × 1,1 × 4 | 400 | basse | - | Carcasse de voiture sans roues. |
+| `peripherie_nains` | 4 × 4 | 3,8 × 1,7 × 3,8 | 400 | aucune | - | Assemblée de nains de jardin. Curiosité. |
+| `peripherie_potager` | 7 × 5 | 6,4 × 1,8 × 4,8 | 400 | aucune | - | Carré de potager. |
+| `peripherie_pub_a` | 6 × 1 | 8,3 × 6,8 × 1,8 | 400 | aucune | - | Panneau publicitaire SOLARA, des deux côtés. |
+| `peripherie_pub_b` | 6 × 1 | 8,3 × 6,8 × 1,8 | 400 | aucune | - | Panneau publicitaire KOSMOS. |
 | `piscine` | 9 × 5 | 8,4 × 0,7 × 4,4 | 400 | basse | - | Bassin et margelle. On ne marche pas dedans. |
 | `portail` | 5 × 1 | 4,4 × 1,95 × 0,55 | 400 | haute | - | Grille à deux vantaux entre deux piliers, fermée. |
 | `table_jardin` | 2 × 3 | 1,7 × 2,4 × 2,2 | 400 | basse | - | Table, quatre chaises, parasol fermé. |
+| `terrasses_but` | 3 × 1 | 3,1 × 2,1 × 1 | 400 | basse | - | But de foot en salle, ouvert vers +Z. |
+| `terrasses_panier` | 1 × 1 | 1,8 × 4 × 1,75 | 400 | basse | - | Panier de basket de rue, planche vers +Z. |
+| `terrasses_ping_pong` | 3 × 2 | 2,74 × 0,95 × 1,6 | 400 | basse | - | Table de ping-pong en béton. |
+| `terrasses_potager` | 3 × 2 | 3 × 1,2 × 1,2 | 400 | basse | - | Bac de légumes des jardins partagés. |
+| `terrasses_sol_basket` | 15 × 26 | 15 × 0,06 × 26 | 400 | aucune | - | Sol de basket peint, long de Z. On marche dessus. Un `terrasses_panier` derrière chaque bout. |
+| `terrasses_sol_foot` | 18 × 30 | 18 × 0,06 × 30 | 400 | aucune | - | Terrain de foot en salle, long de Z. On marche dessus. Un `terrasses_but` derrière chaque bout. |
 | `totem_zone` | 2 × 1 | 1,7 × 6 × 0,4 | 400 | haute | - | Totem lumineux de zone commerciale, deux faces. |
 | `trampoline` | 3 × 3 | 2,8 × 0,65 × 2,8 | 400 | basse | - | Trampoline rond. |
+| `vieille_arche` | 1 × 1 | 4 × 5 × 1,8 | 400 | aucune | - | Arche entre deux maisons, au-dessus d’un passage de 2,8 m. Ne bloque rien : les murs voisins le font. |
+| `vieille_puits` | 3 × 3 | 3 × 2,8 × 3 | 400 | basse | - | Puits couvert de tuiles. |
+| `vieille_vasque` | 5 × 5 | 4,6 × 3,1 × 4,6 | 400 | basse | - | Fontaine de pierre à deux vasques. |
+| `zone_dino` | 3 × 4 | 2,9 × 4,4 × 5,1 | 400 | haute | - | Dinosaure de béton d’un mini-golf disparu. Curiosité de la zone. |
+| `zone_enseigne_a` | 3 × 1 | 5,2 × 12,1 × 1,3 | 400 | haute | - | Enseigne haute à deux caissons. |
+| `zone_enseigne_b` | 3 × 1 | 4,6 × 10,1 × 1,3 | 400 | haute | - | Enseigne haute de la station. |
 
 ### objets (`blender-objets`)
 
@@ -441,6 +721,13 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `caisse_fonds` | 1 × 1 | 0,9 × 0,8 × 0,7 | 300 | basse | `couvercle` | Malle métallique du fourgon blindé. `couvercle` = maillage séparé, charnière à son origine. |
 | `colis` | 0 × 0 | 0,6 × 0,4 × 0,4 | 120 | aucune | - | Colis de livraison, posé au sol. |
 | `chien` | 0 × 0 | 0,3 × 0,65 × 0,95 | 400 | aucune | `pattes_av`, `pattes_ar` | Facultatif, premier sacrifié. Corps fixe, `pattes_av` et `pattes_ar` = maillages séparés, origine à la hanche : le rendu les balance. |
+| `vendeur_plateau` | 6 × 6 | 6 × 0,12 × 6 | 400 | aucune | `plateau` | Plateau tournant d'exposition, 6 m, liseré éclairé. `plateau` = maillage séparé, le disque qui tourne sur Y, origine au centre à hauteur du dessus : poser la voiture sur ce point. |
+| `panneau_prix_auto` | 1 × 1 | 1 × 1,4 × 0,3 | 400 | aucune | - | Panneau de prix sur pied : ardoise noire, dollar doré, lignes blanches, sans chiffre. Face vers +Z. |
+| `fanions` | 8 × 1 | 8 × 4 × 0,2 | 400 | aucune | - | Guirlande de fanions de 8 m entre deux poteaux, aux deux bouts sur X. On passe dessous. Se répète bout à bout. |
+| `barriere_levante` | 5 × 1 | 5 × 1,1 × 0,4 | 400 | basse | `bras` | Barrière de parking, borne vers -X, bras vers +X. `bras` = maillage séparé, origine à la charnière, fermé tel quel ; ouvert : tourné de 80 degrés sur Z (positif dans Three.js). |
+| `pile_epaves` | 2 × 4 | 2 × 3,4 × 4 | 600 | haute | - | La casse. Quatre carcasses écrasées, empilées de travers, sans roues. |
+| `enseigne_galerie` | 4 × 1 | 4 × 8 × 1 | 400 | haute | - | Totem GALERIE à deux faces : cadre, lettres et sac lumineux la nuit. |
+| `sac_repas` | 0 × 0 | 0,26 × 0,42 × 0,18 | 400 | aucune | - | Sac de repas à emporter, tenu en main. Origine aux poignées : le sac pend dessous, vers -Y. Face vers +Z. |
 | `masque` | 0 × 0 | 0,3 × 0,35 × 0,3 | 250 | aucune | - | Cagoule simple. Origine au centre de la tête, fixée par le rendu sur l'os `Head`. |
 | `sac_dos` | 0 × 0 | 0,4 × 0,5 × 0,25 | 250 | aucune | - | Grand sac porté dans le dos. Origine au milieu des bretelles, fixé sur l'os `Chest`. Le sac simple est `sac_butin`. |
 | `outil_pied_de_biche` | 0 × 0 | 0,08 × 0,08 × 0,7 | 150 | aucune | - | Origine à la poignée, bout vers +Z, comme une arme. |
@@ -491,6 +778,10 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `fourgon_intervention` | 3 × 6 | 2,2 × 2,7 × 5,8 | 2000 | haute | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `porte_arriere`, `siege_1`, `siege_2`, `siege_3`, `siege_4`, `siege_5`, `siege_6` | Fourgon noir de l'unité d'intervention, rampe lumineuse, sans logo réel. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 | `voiture_sport` | 2 × 5 | 2 × 1,2 × 4,5 | 2000 | basse | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Sportive basse inventée, deux portes, aileron discret. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 | `voiture_tout_terrain` | 2 × 5 | 2 × 1,9 × 4,7 | 2000 | haute | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Gros tout-terrain inventé, haut, galerie de toit. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `voiture_luxe_berline` | 2 × 5 | 2 × 1,43 × 5 | 2000 | basse | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Le Salon. Grande berline inventée, longue et basse, bleu nuit et argent, calandre haute à lames. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `voiture_luxe_cabriolet` | 2 × 5 | 1,9 × 1,2 × 4,3 | 2000 | basse | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Le Salon. Cabriolet inventé, blanc, capote ouverte, intérieur rouge visible d'en haut. Deux places : `siege_3` et `siege_4` sont sur la banquette à bagages. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `voiture_luxe_4x4` | 2 × 5 | 2 × 1,92 × 4,9 | 2000 | haute | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Le Salon. Grand 4 × 4 inventé, haut et carré, vert sombre, toit vitré, barres de toit chromées. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
+| `voiture_luxe_course` | 2 × 5 | 2 × 1,15 × 4,6 | 2000 | basse | `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Le Salon. Sportive inventée, très basse, orange à bandes, prises d'air, grand aileron. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 | `ambulance` | 3 × 6 | 2,2 × 2,6 × 5,8 | 2000 | haute | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `porte_arriere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Ambulance inventée : caisse blanche, bande menthe, rampe lumineuse émissive, sans croix ni logo réel. `porte_arriere` = maillage séparé. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 | `camion_pompiers` | 3 × 8 | 2,4 × 3,1 × 7,8 | 2000 | haute | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `siege_1`, `siege_2`, `siege_3`, `siege_4` | Camion de pompiers : rouge sombre, échelle repliée sur le toit, rampe lumineuse. Avenues et rues larges. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
 | `depanneuse` | 3 × 7 | 2,2 × 2,5 × 6,6 | 2000 | haute | `gyro_bleu`, `gyro_rouge`, `phare_g`, `phare_d`, `roue_ag`, `roue_ad`, `roue_rg`, `roue_rd`, `portiere`, `plateau`, `siege_1`, `siege_2` | Dépanneuse à plateau, orange passé, gyrophares. `plateau` = vide où le rendu pose la voiture emportée. `gyro_bleu` et `gyro_rouge` y sont orange. Roues = 4 maillages séparés, origine au centre de l'essieu, axe sur X. `portiere` = maillage séparé, porte avant gauche, charnière à l'avant sur son origine, s'ouvre en tournant sur Y. `siege_N` = vides à hauteur d'assise, regard vers l'avant ; `siege_1` = conducteur, avant gauche. |
@@ -609,3 +900,65 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `etabli_prison` | 2 × 1 | 1,9 × 1 × 0,9 | 300 | basse | - | Établi d'atelier boulonné, outils peints au mur non compris. |
 | `casier_prison` | 1 × 1 | 0,8 × 1,9 × 0,5 | 150 | haute | - | Deux casiers métalliques. Dos vers -Z. |
 | `poste_controle` | 3 × 2 | 2,8 × 2,2 × 1,8 | 400 | haute | `neon` | Guérite vitrée du gardien, pupitre et écrans émissifs. Face vers +Z. |
+| `imm_boites_modeste` | 2 × 1 | 1,9 × 1,5 × 0,35 | 400 | basse | - | Hall modeste. Boîtes aux lettres cabossées, une ouverte, une arrachée. Dos vers -Z. |
+| `imm_boites_ancien` | 2 × 1 | 1,9 × 1,7 × 0,35 | 400 | basse | - | Hall ancien. Boîtes en bois, fentes et numéros de laiton. Dos vers -Z. |
+| `imm_boites_luxe` | 2 × 1 | 1,9 × 1,8 × 0,4 | 400 | basse | `neon` | Hall beau et de luxe. Boîtes laquées dans un cadre de marbre, bande lumineuse, bouquet. Dos vers -Z. |
+| `imm_ascenseur_ferme` | 2 × 2 | 2 × 2,4 × 2 | 400 | haute | `neon` | Tous standings. Ascenseur fermé, treuil visible du dessus. Porte vers +Z. Prend la place du bloc dessiné par le code. |
+| `imm_ascenseur_ouvert` | 2 × 2 | 2 × 2,4 × 2 | 400 | haute | `neon` | Tous standings. Même gaine, portes ouvertes, cabine éclairée sans plafond : on la voit du dessus. Entrée vers +Z. |
+| `imm_escalier_monte` | 2 × 2 | 2 × 2,4 × 2 | 700 | haute | `neon` | Hall, tous standings. Volée qui monte vers -Z, deux boules lumineuses au départ. Entrée vers +Z. |
+| `imm_escalier_descend` | 2 × 2 | 2 × 1,1 × 2 | 700 | haute | - | Dernier palier, tous standings. Trémie qui descend vers -Z : marches de plus en plus sombres, dessinées au ras du sol. Entrée vers +Z. |
+| `imm_escalier_palier` | 2 × 2 | 2 × 2,4 × 2 | 700 | haute | - | Paliers du milieu, tous standings. À gauche la volée qui monte, à droite celle qui descend, vues de +Z. Entrée vers +Z. |
+| `imm_comptoir_gardien` | 2 × 1 | 1,9 × 1,3 × 0,95 | 400 | basse | `neon` | Hall beau et de luxe. Comptoir, petit écran de surveillance, lampe, tableau de clés. Public vers +Z, gardien assis derrière. |
+| `imm_porte_hall` | 1 × 1 | 1 × 2,2 × 0,24 | 250 | aucune | `porte` | Hall, tous standings. Porte d'immeuble vitrée, ferronnerie, avec son cadre. `porte` = battant, charnière à gauche vue de +Z. Fermée telle quelle. |
+| `imm_tapis_hall` | 2 × 4 | 1,6 × 0,02 × 3,8 | 60 | aucune | - | Hall beau et de luxe. Tapis de passage, de la porte vers le fond, posé au milieu. |
+| `imm_grande_plante` | 1 × 1 | 0,98 × 2,3 × 0,98 | 400 | aucune | - | Hall ancien à luxe, grand appartement. Grand palmier en pot clair. |
+| `imm_applique` | 0 × 0 | 0,32 × 0,5 × 0,2 | 150 | aucune | `lumiere` | Hall et palier, ancien à luxe. Applique à deux lampes, dos vers -Z. À accrocher à 1,5 m. |
+| `imm_banc_hall` | 2 × 1 | 1,8 × 0,5 × 0,52 | 250 | basse | - | Hall beau et de luxe. Banquette capitonnée, pieds de laiton. Le hall modeste garde `banc_public`. |
+| `imm_table_basse` | 2 × 1 | 1,5 × 0,45 × 0,8 | 400 | basse | - | Hall ancien, aisé et luxe. Table basse de marbre et de bois, journal, coupe de fruits, livres. Entre deux fauteuils et `imm_banc_hall`. |
+| `imm_tableau_affichage` | 0 × 0 | 1,2 × 0,95 × 0,06 | 150 | aucune | - | Hall modeste et ancien. Panneau de liège, avis sans texte lisible, dos vers -Z. À accrocher à 1,1 m. |
+| `imm_porte_modeste` | 1 × 1 | 1 × 2,2 × 0,24 | 250 | aucune | `porte` | Palier modeste. Porte peinte, éraflée, trois serrures, avec son cadre. `porte` = battant, charnière à gauche vue de +Z (le palier). Fermée telle quelle ; entrouverte : tourner `porte` de 25 degrés vers -Z. |
+| `imm_porte_ancienne` | 1 × 1 | 1 × 2,2 × 0,24 | 250 | aucune | `porte` | Palier ancien et beau. Porte en bois à moulures, bouton de laiton, avec son cadre. `porte` = battant, charnière à gauche vue de +Z (le palier). Fermée telle quelle ; entrouverte : tourner `porte` de 25 degrés vers -Z. |
+| `imm_porte_luxe` | 1 × 1 | 1 × 2,2 × 0,24 | 250 | aucune | `porte`, `neon` | Palier de luxe. Porte laquée sombre, filets de laiton, clavier lumineux, avec son cadre. `porte` = battant, charnière à gauche vue de +Z (le palier). Fermée telle quelle ; entrouverte : tourner `porte` de 25 degrés vers -Z. |
+| `imm_paillasson_a` | 0 × 0 | 0,75 × 0,03 × 0,45 | 40 | aucune | - | Palier modeste et ancien. Paillasson de coco usé, long côté contre la porte. |
+| `imm_paillasson_b` | 0 × 0 | 0,8 × 0,03 × 0,5 | 40 | aucune | - | Palier beau et de luxe. Paillasson sombre bordé de laiton. |
+| `imm_compteur` | 0 × 0 | 0,6 × 1 × 0,2 | 200 | aucune | `neon` | Palier modeste et ancien. Coffret électrique entrouvert, compteurs et voyant, dos vers -Z. À accrocher à 0,8 m. |
+| `imm_plante_palier` | 1 × 1 | 0,45 × 1,1 × 0,45 | 280 | aucune | - | Palier, tous standings. Plante droite en pot sur un tabouret. |
+| `imm_velo_mur` | 0 × 0 | 1,7 × 1,2 × 0,4 | 400 | aucune | - | Palier modeste et ancien. Vélo accroché au mur, casque et antivol. Dos vers -Z, à accrocher à 0,4 m. Pour un vélo au sol : `lilas_velo`. |
+| `imm_fenetre_secours` | 1 × 1 | 1,2 × 2,4 × 0,2 | 250 | aucune | `neon` | Palier, tous standings. Fenêtre à guillotine ouverte sur l'échelle de secours, panneau vert SORTIE. Dos vers -Z, contre le mur de la cour. |
+| `imm_secours_depart` | 4 × 2 | 4 × 3,9 × 1,4 | 700 | aucune | - | Échelle de secours, du sol au premier palier. Mur vers -Z. Étirer en hauteur à la taille du rez-de-chaussée. |
+| `imm_secours_etage` | 4 × 2 | 4 × 2,8 × 1,4 | 700 | aucune | - | Échelle de secours, un étage : palier et volée jusqu'au suivant. S'empile tous les 2,8 m, étirable de 2,6 à 3,2 m. Mur vers -Z. |
+| `imm_secours_haut` | 4 × 2 | 4 × 1,2 × 1,4 | 700 | aucune | - | Échelle de secours, dernier palier : la volée du dessous y arrive, rien ne monte. Mur vers -Z. |
+| `imm_cuisine_ouverte` | 3 × 2 | 2,8 × 1,2 × 1,7 | 400 | basse | - | Appartement beau et de luxe. Îlot de cuisine : évier, plaque, trois tabourets vers +Z. Se place devant `cuisine_b`. |
+| `imm_canape_angle` | 3 × 2 | 2,8 × 0,8 × 1,9 | 400 | basse | - | Appartement beau et de luxe. Canapé d'angle clair, retour à droite vu de +Z. Dos vers -Z. |
+| `imm_baie_vitree` | 3 × 1 | 2,9 × 2,4 × 0,2 | 300 | aucune | `neon` | Appartement beau et de luxe. Baie coulissante, toits de la ville au loin, rideaux. Dos vers -Z, contre la façade. |
+| `imm_balcon` | 3 × 2 | 2,9 × 1,1 × 1,6 | 400 | basse | - | Appartement, tous standings. Balcon : lattes, garde-corps, deux chaises, table, jardinière. Le mur est vers -Z. |
+| `imm_bar` | 2 × 2 | 1,9 × 2 × 1,6 | 400 | haute | `neon` | Appartement de luxe. Bar : étagères éclairées, bouteilles, comptoir, deux tabourets vers +Z. |
+| `imm_piano` | 2 × 2 | 1,6 × 1,6 × 1,9 | 400 | basse | - | Grand appartement. Piano à queue ouvert et sa banquette, clavier vers +Z. |
+| `imm_oeuvre` | 0 × 0 | 1,7 × 1,3 × 0,2 | 200 | aucune | `porte`, `neon` | Grand appartement. Grande toile éclairée, dos vers -Z. À accrocher à 0,9 m. `porte` = la toile, charnière à gauche : derrière, un coffre mural. |
+| `imm_grand_coffre` | 1 × 1 | 0,95 × 1,7 × 0,8 | 400 | haute | `porte`, `neon` | Grand appartement. Coffre haut, volant de laiton. `porte` = battant, charnière à gauche : derrière, lingots et billets. |
+| `lieu_rayon_a` | 3 × 1 | 3 × 1,8 × 1 | 400 | haute | - | Supermarché. Gondole en gradins, deux faces, boîtes et conserves de couleur. Se met bout à bout. |
+| `lieu_rayon_b` | 3 × 1 | 3 × 1,8 × 1 | 400 | haute | - | Supermarché. Étal de fruits et légumes, deux faces en pente. Se met bout à bout. |
+| `lieu_frais` | 3 × 1 | 3 × 2 × 1 | 400 | haute | `neon` | Supermarché. Meuble réfrigéré ouvert, face vers +Z, lumière froide. Dos vers -Z. |
+| `lieu_caisse` | 2 × 2 | 2 × 1,2 × 2 | 400 | basse | `neon` | Supermarché. Caisse : tapis roulant garni, écran, voyant vert. Le client longe le côté +X, le caissier est côté -X. |
+| `lieu_portant` | 2 × 1 | 2 × 1,5 × 1 | 400 | basse | - | Vêtements. Double portant, vestes et robes de couleur, pulls pliés au milieu. |
+| `lieu_mannequin` | 1 × 1 | 1 × 1,9 × 1 | 400 | haute | - | Vêtements. Mannequin sans visage en manteau et chapeau, sur un socle clair. Face vers +Z. |
+| `lieu_presentoir_tech` | 2 × 1 | 2 × 1,1 × 1 | 400 | basse | `neon` | Électronique. Table blanche : ordinateur, tablettes, téléphones allumés, casque. Face vers +Z. |
+| `lieu_vitrine_bijoux` | 2 × 1 | 2 × 1,2 × 1 | 400 | basse | `neon` | Bijoux. Vitrine de laiton, velours bleu nuit, colliers, bagues, montres, éclairée. Face vers +Z. |
+| `lieu_mur_chaussures` | 3 × 1 | 3 × 2,2 × 1 | 400 | haute | - | Sport. Mur de chaussures en gradins, bac de ballons. Face vers +Z, dos vers -Z. |
+| `lieu_kiosque` | 3 × 3 | 3 × 2,6 × 3 | 400 | haute | - | Allée de la Galerie : glacier, café, fleurs. Comptoir à huit pans sous une toile rayée. |
+| `lieu_kiosque_glacier` | 3 × 3 | 3 × 2,6 × 3 | 400 | haute | - | Galerie, glacier. Bacs de glace colorés, toile rose et blanche, cornet géant. Même emprise que `lieu_kiosque`, face vers +Z. |
+| `lieu_kiosque_cafe` | 3 × 3 | 3 × 2,6 × 3 | 400 | haute | - | Galerie, café. Machine rouge, tasses pleines, viennoiseries, tasse géante au sommet. Même emprise que `lieu_kiosque`, face vers +Z. |
+| `lieu_kiosque_fleurs` | 3 × 3 | 3 × 2,6 × 3 | 400 | haute | - | Galerie, fleuriste. Seaux de fleurs sur le comptoir et au sol, toile verte et blanche, fleur géante. Même emprise que `lieu_kiosque`, face vers +Z. |
+| `lieu_rideau` | 1 × 0 | 1 × 2,4 × 0,2 | 400 | aucune | `rideau` | Rideau de fer d'une case, à répéter. `rideau` = maillage séparé, origine en haut : l'étirer vers 0 en hauteur l'enroule dans son coffre. |
+| `lieu_table_resto` | 2 × 2 | 2 × 0,9 × 2 | 400 | basse | - | Restaurant. Table ronde nappée et dressée, quatre chaises, bougie. |
+| `lieu_fourneau` | 3 × 1 | 3 × 1,8 × 1 | 400 | haute | `neon` | Restaurant, cuisine. Piano de cuisson en inox, feux allumés, casseroles pendues. Face vers +Z, dos vers -Z. |
+| `lieu_piste_danse` | 4 × 4 | 4 × 0,1 × 4 | 400 | aucune | `neon` | Boîte de nuit. Piste de dalles lumineuses, à répéter. Toutes les dalles de couleur sont émissives. |
+| `lieu_platines` | 2 × 1 | 2 × 1,3 × 1 | 400 | basse | `neon` | Boîte de nuit. Deux platines, table de mixage, enceintes, façade lumineuse. Public vers +Z. |
+| `lieu_tapis_course` | 1 × 2 | 1 × 1,4 × 2 | 400 | basse | `neon` | Salle de sport. Tapis de course, écran allumé. Le coureur regarde vers -Z. |
+| `lieu_ring` | 5 × 5 | 5 × 1,4 × 5 | 700 | basse | - | Salle de sport. Ring de boxe : tapis clair, trois cordes, coins rouge, bleu et blancs, marches vers +Z. |
+| `lieu_casiers` | 2 × 1 | 2 × 1,9 × 1 | 400 | haute | - | Salle de sport, vestiaire. Casiers de couleur, un ouvert, banc devant. Dos vers -Z. |
+| `lieu_guichet` | 3 × 1 | 3 × 2 × 1 | 400 | haute | - | Banque. Guichet de marbre et de bois, deux passages sous des barreaux de laiton. Public vers +Z. |
+| `lieu_porte_coffre` | 2 × 1 | 2 × 2,4 × 1 | 400 | haute | `porte` | Banque. Porte ronde du coffre et son mur d'acier. `porte` = battant rond, charnière à gauche vue de +Z. Fermée telle quelle. |
+| `lieu_brancard` | 1 × 2 | 1 × 1 × 2 | 400 | basse | - | Hôpital. Lit de soins relevé, drap clair, couverture bleue, barrières. Tête vers -Z. |
+| `lieu_accueil` | 3 × 1 | 3 × 1,2 × 1 | 400 | basse | `neon` | Hôpital, hôtel, salle de sport. Banque d'accueil claire à bouts ronds, écran, fleurs. Public vers +Z. |
+| `lieu_podium_auto` | 4 × 6 | 4 × 0,15 × 6 | 400 | aucune | `neon` | Le Salon. Socle d'exposition d'une voiture, liseré lumineux, rampe vers +Z. Plateau tournant : `vendeur_plateau`. |

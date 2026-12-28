@@ -32,6 +32,7 @@
     "steps": [30, 50, 65], "sleep": [4, 8], "cars": {"chauffeur": "taxi", "infirmier": "voiture_c", "photographe": "voiture_c", "docker": "voiture_b"},
     "stay": 240, "lendStay": 90, "loseRange": 70, "hurtAway": 1440, "xp": 60, "barTime": 600, "truce": 480, "weapon": "pistolet", "hireTime": 600, "hireRange": 150
   },
+  "meetings": {"wait": 600, "homeRelation": 50, "detour": 1.25},
   "trips": {
     "max": 3, "arriveRange": 5, "prepare": [3, 8], "driveSpeed": 9, "walkSpeed": 3.2, "lateAfter": 8, "alarmAfter": 2, "giveUpAfter": 300, "slowest": 0.5,
     "nearRange": 15, "followGap": 4, "coverRange": 30, "fightRange": 25, "fightTime": 8, "curbRange": 11, "walkRange": 40, "curbTime": 60, "driveTries": 3

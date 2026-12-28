@@ -2,6 +2,7 @@
 import { NAV, QUARTERS, type TownBuilding } from '../../data';
 import { cellAt, distance, facing, groundAt, headingTo, rectCenter, tilt, untilt } from '../query';
 import type { AssetId, BuildingPlacement, EntranceDef, LaidStreet, MapDef, StreetId, Vec2, WayDef, WayId } from '../types';
+import { homeById } from './home/flats';
 import { STREET_PLAN } from './plan';
 import { quarterPlanOf } from './quarters';
 import { planOf } from './town';
@@ -75,7 +76,7 @@ export function buildEntrances(map: MapDef): EntranceDef[] {
     if (/^(conteneur|grue|bateau)/.test(b.asset)) continue;
     const plan = quarterPlanOf(b.id);
     if (plan?.blind) continue;
-    const home = map.homes.find((h) => h.id === b.id), middle = rectCenter(b.rect), f = facing(b);
+    const home = homeById(map, b.id), middle = rectCenter(b.rect), f = facing(b);
     const site = map.sites.find((s) => s.buildingId === b.id), property = map.properties.find((p) => p.buildingId === b.id);
     const relay = map.relays.find((r) => r.buildingId === b.id), shop = map.shops.find((s) => s.buildingId === b.id);
     /** À un mètre du mur avant (`side` 1) ou arrière (-1), décalé de `aside`. */

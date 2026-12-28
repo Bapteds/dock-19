@@ -1,6 +1,6 @@
 /** La police : recherche, sommation, avance couverte par binômes, garde des barrages, convoyeurs. En voiture : `drive.ts`. */
 import { AI, COMBAT } from '../../data';
-import { distance, inRect, rectCenter, streetAt } from '../query';
+import { distance, inRect, isUpstairs, rectCenter, streetAt } from '../query';
 import type { Vec2, Vehicle } from '../types';
 import {
   type AiUnit, type Brain, act, alliesOf, getPoint, goTo, hold, inTown, knownThreats, num, pickCover, sees, setPoint,
@@ -12,6 +12,7 @@ import { huntOf, sweep } from './hunt';
 import { keepTrack, spreadAlert } from './perception';
 import { thinkScene } from './scene';
 import { raid } from './styles';
+import { policeAway } from './tower';
 
 /** Un convoyeur ne s'éloigne pas davantage de son fourgon. Réglage de structure. */
 const CONVOY_RADIUS = 10;
@@ -71,7 +72,7 @@ function escort(b: Brain, u: AiUnit): void {
 
 /** Ville : plus personne n'est recherché et plus personne ne se bat, la patrouille s'en va. */
 function goHome(b: Brain, u: AiUnit): boolean {
-  if (!inTown(b) || b.ctx.state.police.level > 0 || feudGoal(b, u)) return false;
+  if (!inTown(b) || b.ctx.state.police.level > 0 || isUpstairs(u.pos) || feudGoal(b, u)) return false;
   if (b.units.some((o) => o.faction === 'police' && o.ai.mode === 'combat')) return false;
   const watched = (p: Vec2) => b.active.some((o) => o.faction === 'equipe' && distance(o.pos, p) <= COMBAT.vision.range && sees(b, o, p));
   let to = getPoint(u, 'depart');
@@ -170,7 +171,7 @@ function roadblock(b: Brain, u: AiUnit): Vec2 | null {
   if (!props.length || u.ai.mode === 'combat') return null;
   const squad = b.units.filter((o) => o.faction === 'police');
   const guards = squad.filter((o) => typeof o.ai.memo.barrage === 'number');
-  if (squad.length - guards.length <= 2) return null;
+  if (squad.length + policeAway(b) - guards.length <= 2) return null;
   const free = props.filter((p) => !guards.some((o) => o.ai.memo.barrage === p.id));
   let best: (typeof free)[number] | null = null;
   for (const p of free) {

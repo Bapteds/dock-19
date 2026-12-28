@@ -5,9 +5,9 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, DynamicDrawUsage, Group, Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace, Vector3 } from 'three';
 import type { Frame } from '../app/api';
 import { sightTo } from '../core/npc/senses';
-import { homeById, stopsShot } from '../core/world';
-import type { CellRect, EntityId, GameEvent, MapDef, Mind, Unit, Vec2 } from '../core/types';
-import { inRect, rectCenter } from '../core/query';
+import { fromHome, homeById, inHome, stopsShot } from '../core/world';
+import type { EntityId, GameEvent, HomeDef, MapDef, Mind, Unit, Vec2 } from '../core/types';
+import { isUpstairs, rectCenter, toCell } from '../core/query';
 import { NPC } from '../data';
 import { InstanceBuffer } from './instances';
 import { FOE, SHAPE, type Marks, type Rgb } from './marks';
@@ -164,7 +164,7 @@ export class Minds {
   }
 
   /** `place` : où l'unité est dessinée. `lying` : elle est couchée, l'icône descend. */
-  update(frame: Frame | null, dt: number, right: Vector3, up: Vector3, hero: (Vec2 & { crouch: number }) | null, place: (u: Unit) => { x: number; z: number; heading: number; lying?: unknown }, marks: Marks, over: Marks): void {
+  update(frame: Frame | null, dt: number, right: Vector3, up: Vector3, hero: (Vec2 & { crouch: number }) | null, place: (u: Unit) => { x: number; z: number; heading: number; lying?: unknown }, marks: Marks, over: Marks, /** Lieu ouvert au public : dix champs de vision calmes l'un sur l'autre blanchissent le sol, ils restent à peine visibles. */ busy = false): void {
     this.uRight.value.copy(right); this.uUp.value.copy(up);
     this.icons.begin();
     for (const e of this.extra) this.icons.push(...e);
@@ -174,13 +174,13 @@ export class Minds {
     if (frame && mission) {
       const { minds } = frame.state.npc, { now } = frame.state.time, def = homeById(this.map, frame.state.homes.active?.homeId ?? null);
       // Jusqu'où l'on verrait le personnage, là où il est : la nuit et l'ombre raccourcissent les cônes.
-      const home = frame.state.homes.active?.enteredBy ? def : null, indoor = !!hero && !!home && inRect(hero, home.interior);
+      const home = frame.state.homes.active?.enteredBy ? def : null, indoor = !!hero && !!home && inHome(this.map, home, hero);
       const low = !!hero && hero.crouch > 0.5, sight = (p: Vec2, inside: boolean) => sightTo(frame.state, this.map, p, low, inside);
       // Dans la maison et dehors : la lumière n'y est pas la même, un cône s'arrête plus tôt dans la rue noire.
-      const out = !hero ? 0 : indoor ? sight(home!.doorOutside, true) : sight(hero, false), inside = !hero || !home ? 0 : sight(indoor ? hero : rectCenter(home.interior), true);
+      const out = !hero ? 0 : indoor ? sight(home!.doorOutside, true) : sight(hero, false), inside = !hero || !home ? 0 : sight(indoor ? hero : fromHome(this.map, home, rectCenter(home.interior)), true);
       for (const u of mission.units) {
         const mind = minds[u.id];
-        if (!mind || u.life !== 'actif' || u.vehicleId !== null) continue;
+        if (!mind || u.life !== 'actif' || u.vehicleId !== null || (isUpstairs(u.pos) && u.pos.level !== hero?.level)) continue;
         if (!u.visible) {
           // Derrière un mur, on l'entend téléphoner : sans ce signe, on ne saurait pas qu'il faut courir le faire taire.
           if (!mind.call || !hero || Math.hypot(hero.x - u.pos.x, hero.z - u.pos.z) > NEAR) continue;
@@ -202,7 +202,7 @@ export class Minds {
         const looking = !mind.asleep && mind.reaction !== 'obeir' && mind.reaction !== 'faire_semblant' && mind.reaction !== 'se_cacher';
         // Au corps à corps, il ne cherche plus personne : son cône couvrirait le sol où se lisent les coups.
         const brawl = mind.reaction === 'se_battre' && hero && Math.hypot(hero.x - p.x, hero.z - p.z) < BRAWL;
-        if (looking && !brawl && cones < CONES && hero && Math.hypot(hero.x - p.x, hero.z - p.z) < NEAR) this.cone(cones++, frame, { x: p.x, z: p.z, heading: u.heading }, home?.interior ?? null, inside, out, COLOR[mind.mode], mind.mode === 'calme' ? 0.55 : 0.9);
+        if (looking && !brawl && cones < CONES && hero && Math.hypot(hero.x - p.x, hero.z - p.z) < NEAR) this.cone(cones++, frame, { x: p.x, z: p.z, heading: u.heading, level: u.pos.level }, home, inside, out, COLOR[mind.mode], mind.mode !== 'calme' ? 0.9 : busy ? 0.14 : 0.55);
       }
     }
     this.icons.end();
@@ -240,15 +240,15 @@ export class Minds {
     }
   }
 
-  private cone(slot: number, { state }: Frame, eye: { x: number; z: number; heading: number }, home: CellRect | null, inside: number, out: number, c: Rgb, a: number): void {
+  private cone(slot: number, { state }: Frame, eye: Vec2 & { heading: number }, home: HomeDef | null, inside: number, out: number, c: Rgb, a: number): void {
     const g = this.cones.geometry.attributes, pos = g.position.array as Float32Array, tone = g.aTone.array as Float32Array, at = g.aAt.array as Float32Array;
-    const half = (NPC.vision.angleDeg * Math.PI) / 360, cell = { cx: 0, cz: 0 }, reach = Math.max(inside, out);
+    const half = (NPC.vision.angleDeg * Math.PI) / 360, reach = Math.max(inside, out);
     for (let i = 0; i <= RAYS; i++) {
       const off = (i / RAYS) * 2 - 1, angle = eye.heading + off * half, dx = Math.sin(angle), dz = Math.cos(angle);
       let d = 0.4;
       for (; d < reach; d += STEP) {
-        cell.cx = Math.floor(eye.x + dx * d); cell.cz = Math.floor(eye.z + dz * d);
-        if (d > (home && inRect({ x: cell.cx + 0.5, z: cell.cz + 0.5 }, home) ? inside : out) || stopsShot(state, this.map, cell)) break;
+        const p: Vec2 = { x: eye.x + dx * d, z: eye.z + dz * d, level: eye.level }, cell = toCell(p);
+        if (d > (home && inHome(this.map, home, p) ? inside : out) || stopsShot(state, this.map, cell)) break;
       }
       d = Math.min(d, reach);
       const o = (slot * (RAYS + 1) + i) * 2;

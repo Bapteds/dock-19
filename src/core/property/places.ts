@@ -2,12 +2,13 @@
  * Lectures de l'immobilier : bases, lits, garages, blanchiment, prix. Tout est pur et sans tirage.
  * N'importe ni `player` ni l'index d'`economy` : `traffic`, `world` et `economy` s'en servent.
  */
-import { ESTATE, FINANCE, TRAFFIC } from '../../data';
+import { ESTATE, FINANCE, TRAFFIC, type EstateData } from '../../data';
 import { crimePriceMult } from '../crime';
 import { hardness, legacyBonus } from '../economy/legacy';
 import { V4_OPEN } from '../query';
-import type { EntityId, GameState, PropertyDef, PropertyState, PropertyUse, StoredVehicle } from '../types';
+import type { EntityId, GameState, HomeLevel, PropertyDef, PropertyState, PropertyUse, StoredVehicle } from '../types';
 import { getMap } from '../world';
+import { homeOfProperty } from './keys';
 import { hasReached, isLivable } from './squat';
 
 export const HIDEOUT_PLACE = 'planque';
@@ -89,6 +90,11 @@ export function rehouse(state: GameState, place: string): Map<EntityId, string> 
 
 // --- Prix ------------------------------------------------------------------------------------
 
+/** Un appartement d'immeuble se paie selon le standing de son immeuble, dans `estate.json`. Les autres biens gardent le prix de leur genre. */
+function standing(def: PropertyDef): number {
+  const { standing: mult } = ESTATE as EstateData & { standing?: Partial<Record<HomeLevel, number>> }, home = homeOfProperty(def);
+  return (home && mult?.[home.level]) ?? 1;
+}
 /**
  * Prix et revenus d'un bien dans son état actuel, pour l'interface. `rent` : par jour, au loyer demandé, avec son locataire s'il
  * y en a un, avant la commission de l'agence. Un crime dans ses murs baisse achat et revente ; le notaire et la dureté
@@ -99,7 +105,7 @@ export function propertyPrices(state: GameState, propertyId: string): {
 } | null {
   const def = propertyDef(propertyId), s = state.estate.list[propertyId];
   if (!def || !s) return null;
-  const { price, rent } = ESTATE.kinds[def.kind], { costShare, valueShare, rentPerLevel } = ESTATE.renovation;
+  const kind = ESTATE.kinds[def.kind], mult = standing(def), price = kind.price * mult, rent = kind.rent * mult, { costShare, valueShare, rentPerLevel } = ESTATE.renovation;
   const full = rent * (1 + rentPerLevel * s.level), crime = crimePriceMult(state, def.buildingId);
   const sell = Math.round(price * (1 + valueShare * s.level) * ESTATE.resaleShare * crime);
   return {

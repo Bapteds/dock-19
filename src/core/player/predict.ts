@@ -18,7 +18,8 @@ export interface Predictor {
 }
 
 export function createPredictor(): Predictor {
-  let last: { unitId: number; tick: number; body: PlayerBody; intent: PlayerIntent; speed: number; direct: boolean } | null = null;
+  /** `level` : un autre étage est un autre sol, rien à lisser entre les deux. */
+  let last: { unitId: number; level: number | undefined; tick: number; body: PlayerBody; intent: PlayerIntent; speed: number; direct: boolean } | null = null;
   const offset: Vec2 = { x: 0, z: 0 };
   return {
     update(state, map, alpha, realDt) {
@@ -43,7 +44,7 @@ export function createPredictor(): Predictor {
         heading: unit.prevHeading + angleDelta(unit.prevHeading, unit.heading) * alpha, velocity: { ...player.velocity },
       };
 
-      if (last && last.unitId === unit.id) {
+      if (last && last.unitId === unit.id && last.level === unit.pos.level) {
         // Où l'affichage serait si rien n'avait changé, contre où il est vraiment.
         let was: Vec2 | null = null, now: Vec2 = shown.pos;
         if (last.tick !== time.tick) {
@@ -63,7 +64,7 @@ export function createPredictor(): Predictor {
       offset.z *= keep;
 
       last = {
-        unitId: unit.id, tick: time.tick, speed, direct, intent,
+        unitId: unit.id, level: unit.pos.level, tick: time.tick, speed, direct, intent,
         body: { pos: { ...unit.pos }, velocity: { ...player.velocity }, heading: unit.heading },
       };
       return { pos: { x: shown.pos.x + offset.x, z: shown.pos.z + offset.z }, heading: shown.heading, velocity: shown.velocity };

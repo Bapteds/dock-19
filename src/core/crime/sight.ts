@@ -74,13 +74,62 @@ export function hearers({ state }: SimContext, pos: Vec2, noise: number): Entity
     && isActive(u) && state.npc.minds[u.id]?.asleep !== true && near(u));
   return [...state.crowd.walkers.filter(near), ...units].map((o) => o.id);
 }
-export function forgetSights({ crime, time, mission }: GameState): void {
+export function forgetSights(state: GameState): void {
+  const { crime, time, mission, homes } = state;
+  for (const k in crime.memo) if (k.startsWith(CALLER)) {
+    const c = callerOf(state, Number(k.slice(CALLER.length)));
+    // Tant que l'équipe est encore dans ce lieu, rien n'est fini.
+    if (!mission || !c || ((c.venue === null || homes.sheet?.towerId !== c.venue) && time.now - c.at > 2 * CRIME.cases.witnessTime)) delete crime.memo[k];
+  }
   for (const k in crime.memo) if (k.startsWith('temoin_') && (!mission || time.now - num(crime.memo, k) > 2 * CRIME.cases.witnessTime)) delete crime.memo[k];
 }
 
 const looked = (memo: Memo | undefined): boolean => memo !== undefined && (memo.vuVisage === true || memo.vuTenue !== undefined || memo.vuAuto !== undefined);
+/** Ce qu'un témoin a distingué. Rien de vrai : une silhouette. */
+export interface Look { face: boolean; outfit: boolean; car: boolean }
+/**
+ * Ce que sait quelqu'un au téléphone, ou celui qui travaille dans un lieu : gardé quand l'étage se referme sur lui, car `npc` l'oublie avant la fin
+ * de son appel. Dans `crime.memo.appelant_<unité>`, en texte. `who` : son identifiant dans `npc`. `venue` : le lieu où il se trouve.
+ */
+export interface Caller { saw: boolean; look: Look; who: string | null; folk: string | null; venue: string | null; called: boolean; at: number }
+const CALLER = 'appelant_';
+export function callerOf({ crime }: GameState, id: EntityId): Caller | null {
+  const text = crime.memo[CALLER + id];
+  if (typeof text !== 'string') return null;
+  const [flags, who, folk, venue, at] = text.split('|');
+  return { saw: flags.includes('s'), look: { face: flags.includes('v'), outfit: flags.includes('t'), car: flags.includes('a') }, who: who || null, folk: folk || null, venue: venue || null, called: flags.includes('f'), at: Number(at) };
+}
+function keepCaller({ crime }: GameState, id: EntityId, c: Caller): void {
+  crime.memo[CALLER + id] = [`${c.saw ? 's' : ''}${c.look.face ? 'v' : ''}${c.look.outfit ? 't' : ''}${c.look.car ? 'a' : ''}${c.called ? 'f' : ''}`, c.who ?? '', c.folk ?? '', c.venue ?? '', c.at].join('|');
+}
+/** Chaque pas, tant qu'ils sont là. */
+export function noteCallers(state: GameState): void {
+  const { npc, time } = state;
+  for (const m of Object.values(npc.minds)) {
+    const folk = typeof m.memo.lieu === 'string' ? m.memo.lieu : null, old = callerOf(state, m.unitId);
+    if (!m.call && !old && (folk === null || !looked(m.memo))) continue;
+    // On l'a fait taire : il ne dira rien.
+    if (m.memo.tait === true && !old?.called) { delete state.crime.memo[CALLER + m.unitId]; continue; }
+    keepCaller(state, m.unitId, {
+      saw: old?.saw === true || sawIt(state, m.unitId), look: { face: m.memo.vuVisage === true, outfit: m.memo.vuTenue !== undefined, car: m.memo.vuAuto !== undefined },
+      who: m.residentId, folk, venue: folk !== null && typeof npc.memo.ve_lieu === 'string' ? npc.memo.ve_lieu : old?.venue ?? null, called: old?.called === true, at: Math.round(time.now),
+    });
+  }
+}
+/** Son appel a abouti. */
+export function markCalled(state: GameState, id: EntityId): void {
+  const c = callerOf(state, id);
+  if (c) keepCaller(state, id, { ...c, called: true });
+}
+/** Ceux de ce lieu qui ont vu l'équipe. */
+export const sawInside = (state: GameState, venueId: string): Caller[] => Object.keys(state.crime.memo).flatMap((k) => {
+  const c = k.startsWith(CALLER) ? callerOf(state, Number(k.slice(CALLER.length))) : null;
+  return c?.saw && c.venue === venueId ? [c] : [];
+});
+
 /** Celui qui appelle a-t-il vu l'équipe, ou seulement entendu ? */
 export function sawIt(state: GameState, id: EntityId): boolean {
+  if (callerOf(state, id)?.saw) return true;
   if (typeof state.crime.memo[key(id)] === 'number' || looked(state.npc.minds[id]?.memo)) return true;
   if (looked(state.crowd.walkers.find((w) => w.id === id)?.memo)) return true;
   const last = unitById(state, id)?.ai?.lastSeen;

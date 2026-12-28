@@ -48,6 +48,8 @@ export interface UnitMemo {
   flyX: number; flyZ: number; flyAt: number;
   /** Ce qui vole. Absent : un molotov. */
   flyKind?: AccessoryId;
+  /** Étage où elle tombera (`Vec2.level`). Absent : la rue. */
+  flyLevel?: number;
 }
 
 export function newMemo(): UnitMemo {
@@ -70,6 +72,11 @@ export function findUnit(m: MissionState, id: EntityId | null): Unit | null {
   if (id === null) return null;
   for (const u of m.units) if (u.id === id) return u;
   return null;
+}
+
+/** Le même, changement d'étage compris : dans `homes.trips` on n'est ni mort ni enfui, seulement ailleurs. */
+export function findPerson({ state }: SimContext, m: MissionState, id: EntityId | null): Unit | null {
+  return findUnit(m, id) ?? state.homes.trips?.find((t) => t.unit.id === id)?.unit ?? null;
 }
 
 export function outOfAmmo(u: Unit): boolean {

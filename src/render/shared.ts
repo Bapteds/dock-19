@@ -22,6 +22,7 @@ export const REFLECT_LAYER = 1;
 export const LOW_RES = 2;
 /** `aObj` des arbres : un objet (moins de 0,5), à part des autres pour la coupe de `lower.ts`, qui range leur hauteur 1 000 plus haut. */
 export const TREE = 0.2;
+export const isTree = (asset: string): boolean => asset.startsWith('arbre') || asset === 'corniche_palmier' || asset === 'cypres';
 
 /** Ajouté à l'`aObj` d'un bâtiment pendant ce fondu : version simple qui part, vrai modèle qui arrive. */
 export const SWAP = { out: 0.15, in: 0.3 } as const;
@@ -107,6 +108,15 @@ export const U = {
   uShut: { value: new Vector3() },
   /** Bâtiments où une lumière reste allumée jour et nuit : x0, z0, x1, z1. */
   uLit: { value: Array.from({ length: 4 }, () => new Vector4(0, 0, -1, -1)) },
+  /** Immeuble dont on connaît les habitants : son numéro (`aObj`), hauteur du rez-de-chaussée, d'un étage, et logements connus, un bit chacun (étage x 2, + 1 côté rue). */
+  /** Bâtiment ouvert : son milieu, le cosinus et le sinus de son biais, et la moitié de son emprise, façades comprises. 0 : aucun. */
+  uOpenAt: { value: new Vector4(0, 0, 1, 0) },
+  uOpenHalf: { value: new Vector2() },
+  /** Part des fenêtres allumées : bureaux, logements, commerces, lieux de nuit. Voir `hours.ts`. */
+  uHours: { value: new Vector4(1, 1, 1, 1) },
+  uTower: { value: new Vector4(-9, 3.5, 2.8, 0) },
+  /** Direction de la rue, place de son milieu dans cette direction, et logements où l'on veille. */
+  uTowerAt: { value: new Vector4(0, 1, 0, 0) },
   /** Intérieur ouvert : ses lampes restent allumées en plein jour. */
   uInside: { value: new Vector4(0, 0, -1, -1) },
   /** Emprise de la maison ouverte, x0, z0, x1, z1 : aucune goutte devant. Vide : x1 < x0. */
@@ -141,7 +151,8 @@ export const COMMON_GLSL = /* glsl */ `
 ${LOW_GLSL}
 uniform float uSwap, uBare, uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
 uniform sampler2D uLight, uReveal, uNoise, uSolid;
-uniform vec4 uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4];
+uniform vec4 uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4], uTower, uTowerAt, uHours, uOpenAt;
+uniform vec2 uOpenHalf;
 uniform vec2 uShift, uHome;
 uniform vec3 uRide, uFog, uFogPort, uFogCentre, uDayFog, uSkyUp, uSkyDown, uMirrorSky, uShut, uBreach, uSlate;
 vec4 lightAt(vec2 p) {
@@ -166,6 +177,8 @@ float gapTo(vec3 p, vec2 at) {
 /** Au volant, part effacée de ce qui passe devant la voiture : plus haut qu'elle et au même endroit de l'écran, c'est devant. */
 float veil(vec3 p) { return uRide.z > 0. && p.y > 1.9 ? .74 * smoothstep(uRide.z, uRide.z * .7, length(p.xz + uShift * (p.y - .8) - uRide.xy)) : 0.; }
 /** Part effacée d'une source de lumière accrochée à un mur ouvert. */
+/** Tient au bâtiment dont on voit l'intérieur : une applique ne brille pas sans son mur. */
+bool onOpen(vec2 p) { vec2 e = p - uOpenAt.xy; return all(lessThan(abs(vec2(e.x * uOpenAt.z - e.y * uOpenAt.w, e.x * uOpenAt.w + e.y * uOpenAt.z)), uOpenHalf)); }
 float opened(vec3 p) { return max(max(smoothstep(.2, .5, maskAt(p.xz + uShift * p.y).r), step(gapTo(p, uBreach.xy), uBreach.z)), uLowOn > .5 ? step(lowAt(p.xz, true), p.y) : 0.) * (1. - veil(p)) + veil(p); }
 /** Bâtiment sans intérieur, vu de dessus par une ouverture. */
 bool solidAt(vec2 p) {
@@ -200,6 +213,8 @@ vec3 skyLight(vec3 n, vec3 p) {
 }
 /** Une lampe de la ville est-elle allumée ? Chacune à son tour. */
 float lampOn(vec2 p) { float h = hash12(floor(p / 9.) + 3.) * .8; return smoothstep(h, h + .2, uGlow.x); }
+/** Pénombre d'un lieu ouvert : sous un demi, l'ombre de la carte de lumière couvre aussi le ciel et le soleil (voir \`toneOf\`). */
+float duskIn(vec3 p, vec3 n) { return onOpen(p.xz) ? min(1., lightAt(p.xz + n.xz * .9).a * 2.) : 1.; }
 vec3 cityLight(vec3 p, vec3 n) {
   vec4 l = lightAt(p.xz + n.xz * .9);
   float up = max(n.y, 0.);
@@ -244,10 +259,12 @@ if (uLowOn > .5) {
 if (uCut > .5 && vObj > -.5 && vW.y > (vObj > .5 ? 1. : 2.6)) {
   float reveal = maskAt(vW.xz + uShift * vW.y).r;
   // Bord net au pixel près : la couverture alpha du multi-échantillonnage le lisse, sans grain.
-  float cover = clamp((.5 - reveal) / max(fwidth(reveal), 1e-4) + .5, 0., 1.);
+  float cover = clamp((.5 - reveal) / max(fwidth(reveal), 1e-4) + .5, 0., 1.), tree = step(.1, vObj) * step(vObj, .5);
+  // Un arbre est tramé, jamais coupé en souche.
+  cover = max(cover, .3 * tree);
   if (cover <= 0.) discard;
   diffuseColor.a = min(diffuseColor.a, cover);
-  cutEdge = smoothstep(.16, .46, reveal);
+  cutEdge = smoothstep(.16, .46, reveal) * (1. - tree);
 }
 // Mâts, feux et leurs lampes : la couverture du multi-échantillonnage les rend transparents, sans grain ni tri.
 if (vObj < .1 && uRide.z > 0.) diffuseColor.a = min(diffuseColor.a, 1. - veil(vW));
@@ -337,7 +354,8 @@ const ALBEDO: Partial<Record<PatchKind, string>> = {
 const PROP_LIT = `
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
   outgoingLight += diffuseColor.rgb * (cityLight(vW, wn) * 1.05 + .05);
-  outgoingLight += pow(1. - abs(normal.z), 3.) * lightAt(vW.xz + wn.xz * 1.2).rgb * .10;`;
+  outgoingLight += pow(1. - abs(normal.z), 3.) * lightAt(vW.xz + wn.xz * 1.2).rgb * .10;
+  outgoingLight *= duskIn(vW, wn);`;
 
 const LIT: Record<PatchKind, string> = {
   city: `
@@ -354,6 +372,7 @@ const LIT: Record<PatchKind, string> = {
   shell: `
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
   outgoingLight += diffuseColor.rgb * cityLight(vW, wn) * 1.1;
+  outgoingLight *= duskIn(vW, wn);
   outgoingLight *= 1. - .8 * cutEdge;`,
   neon: `
   float sat = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)) - min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b));
@@ -370,17 +389,29 @@ const LIT: Record<PatchKind, string> = {
   tube *= mix(1., burning, bulb);
   // Lettres en relief : seule la face brille, la tranche reste sombre et sépare les traits.
   vec3 gn = normalize(cross(dFdx(vW), dFdy(vW)));
-  float edgeOn = min(vObj, 1.) * tube * step(.5, max(abs(gn.x), abs(gn.y)));
+  // La tranche est marquée à la lecture du modèle (markEdges) : l'enseigne se lit pareil quel que soit le côté où le bâtiment regarde.
+  float edgeOn = min(vObj, 1.) * tube * step(fract(vMapUv.x * 8.), .3);
   outgoingLight *= 1. - .86 * edgeOn;
   // Le jour, quelques fenêtres restent allumées. Tirées par pan de façade, pour qu'une fenêtre ne soit jamais coupée en deux.
   vec2 pane = floor(vec2(vW.x + vW.z, vW.y * 1.02) / 3.);
   float window = (1. - tube) * (1. - bulb), turn = hash12(pane + 5.) * .85;
   float awake = window * step(1. - uGlow.w, hash12(pane + 11.)) * step(vW.y, vObj > .6 ? 200. : 40.) * step(hue.b, hue.r * 1.02);
-  float open = smoothstep(turn, turn + .15, uGlow.y);
+  // L'usage du bâtiment est la hauteur dans la case de palette (hours.ts). Hors d'un bâtiment, tout suit la nuit.
+  float use = fract(vMapUv.y * 8.), hours = use < .35 ? uHours.x : use < .6 ? uHours.y : use < .8 ? uHours.z : uHours.w;
+  float open = vObj > .5 ? smoothstep(turn, turn + .04, hours) : smoothstep(turn, turn + .15, uGlow.y);
   // Lumière restée allumée chez quelqu'un qui ne répond plus.
   for (int i = 0; i < 4; i++) if (vW.x > uLit[i].x && vW.z > uLit[i].y && vW.x < uLit[i].z && vW.z < uLit[i].w) { open = max(open, step(.45, hash12(pane + 23.))); }
+  // Immeuble où l'on monte : une fenêtre éclairée veut dire que quelqu'un y est.
+  if (abs(vObj - uTower.x) < .5 && vW.y > uTower.y) {
+    float bit = exp2(floor((vW.y - uTower.y) / uTower.z) * 2. + step(uTowerAt.z, dot(vW.xz, uTowerAt.xy)));
+    if (mod(floor(uTower.w / bit + .001), 2.) > .5) {
+      float here = step(.5, mod(floor(uTowerAt.w / bit + .001), 2.));
+      open = here * smoothstep(.05, .3, uGlow.y) * step(.3, hash12(pane + 31.));
+      awake *= here;
+    }
+  }
   float buzz = step(.985, hash12(vec2(floor(uTime * 14.), floor(vW.x * .1) + floor(vW.z * .1) * 7.)));
-  outgoingLight *= mix(.85, 2.0, max(tube, pale)) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(mix(mix(mix(.07, .62, awake), 1., open), uGlow.z, tube), mix(.07, 1., burning), bulb);
+  outgoingLight *= mix(.85, 2.0, max(tube, pale)) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(mix(mix(mix(.07, .62, awake), mix(1., .32, uDay), open), uGlow.z, tube), mix(.07, 1., burning), bulb);
   // Une fenêtre éteinte est du verre gris qui prend le ciel.
   outgoingLight += uSkyUp * .155 * (1. - tube) * (1. - awake) * (1. - open * window) * uGlass * (1. - cutEdge);
   // Quartier qui a peur du joueur : volets fermés, une lame claire sur deux.

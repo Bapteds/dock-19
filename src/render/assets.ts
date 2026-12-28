@@ -65,14 +65,14 @@ export interface Library {
 }
 
 /** Nœuds gardés à part : roues, portières et pattes bougent (voir `traffic.ts`). */
-const moving = (name: string) => /^(toit|porte|couvercle|portiere|porte_arriere|objet|courrier)$|^(roue|pattes)/.test(name);
+const moving = (name: string) => /^(toit|porte|couvercle|portiere|porte_arriere|objet|courrier|plateau|bras|rideau)$|^(roue|pattes)/.test(name);
 
-/** V4 : meubles et gens des lieux publics, suites d'un crime. Absents du premier chargement, demandés quand on en a besoin. */
+/** V4 : meubles et gens des lieux publics, suites d'un crime. Avec les `imm_` des immeubles et les `lieu_` des lieux, voir `waits`. Absents du premier chargement, demandés quand on en a besoin. */
 const LAZY = new Set<string>([
   'comptoir_accueil', 'bureau_police', 'tableau_enquete', 'table_interrogatoire', 'banc_garde', 'grille_cellule', 'porte_grille', 'tribune_juge', 'barre_temoin',
   'banc_public', 'table_avocat', 'lit_superpose', 'sanitaire_cellule', 'table_refectoire', 'telephone_mural', 'vitre_parloir', 'banc_muscu', 'etabli_prison',
   'casier_prison', 'poste_controle', 'ruban_police', 'piquet_ruban', 'brancard', 'corps_couvert', 'fleurs', 'scelle_porte', 'repere_indice', 'mallette_technique',
-  'douille', 'verre_brise', 'boite_lettres', 'avis_recherche',
+  'panneau_prix_auto', 'vendeur_plateau', 'douille', 'verre_brise', 'boite_lettres', 'avis_recherche',
   'secouriste_1', 'pompier_1', 'technicien_1', 'inspecteur_1', 'avocat_1', 'gardien_1', 'detenu_1', 'detenu_2',
 ]);
 
@@ -96,11 +96,21 @@ function partOf(mesh: Mesh, toModel: Matrix4, neon: boolean, node: string | null
 /** Rang de `fenetre_chaude`, la teinte des ampoules murales, et leur plus grande dimension en mètres. */
 const WARM = 54, BULB = 0.35;
 /**
+ * Une lettre est mince dans le sens où elle regarde : tout ce qui regarde ailleurs est sa tranche, et prend le bord gauche de sa case de palette.
+ * Aussi large que profonde, elle n'a pas de face : rien n'est marqué.
+ */
+function markEdges(p: Part, i: ReturnType<typeof islandsOf>[number]): void {
+  if (Math.max(i.w, i.d) < Math.min(i.w, i.d) * 1.4) return;
+  const face = i.w < i.d ? 0 : 2;
+  for (const v of i.vertices) if (Math.abs(p.nor[v * 3 + face]) < 0.5) p.uv[v * 2] = (Math.floor(p.uv[v * 2] * 8) + 0.15) / 8;
+}
+/**
  * Petites boîtes lumineuses au mur : une vitre est plate, une ampoule a trois dimensions. Leur couleur est lue dans un coin de sa case de
  * palette, et non au milieu : même teinte, mais le shader des néons les reconnaît.
  */
 function findBulbs(p: Part): void {
   for (const i of islandsOf(p.index, p.pos)) {
+    markEdges(p, i);
     if (Math.max(i.w, i.h, i.d) > BULB || Math.min(i.w, i.h, i.d) < 0.03) continue;
     const at = i.vertices[0] * 2;
     if (Math.floor(p.uv[at] * 8) + Math.floor(p.uv[at + 1] * 8) * 8 !== WARM) continue;
@@ -299,7 +309,7 @@ export async function loadLibrary(onProgress: (ratio: number) => void, first: Re
     console.warn('Manifeste des modèles illisible, formes simples utilisées', error);
   }
   const known = Object.entries(manifest.assets ?? {}).filter(([id]) => specOf(id) !== undefined);
-  const waits = (id: string) => LAZY.has(id) || (specOf(id).category === 'batiment' && !first.has(id));
+  const waits = (id: string) => LAZY.has(id) || /^(imm|lieu)_/.test(id) || (specOf(id).category === 'batiment' && !first.has(id));
   const entries = known.filter(([id]) => !waits(id)), later = new Map(known.filter(([id]) => waits(id)));
   /** En route : ni redemandés, ni prêts. */
   const coming = new Set<string>();

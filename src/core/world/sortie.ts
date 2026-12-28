@@ -18,6 +18,7 @@ import { CITY } from './city';
 import {
   OBJECTIVES, captureStreet, goLoud, loseStreet, scheduleAttack, setStage, sweepLoot,
 } from './missions';
+import { recallTrips } from './home/trips';
 import { leaveHome } from './home/active';
 import { isPatrol } from './patrol';
 import { homeWindow, windowFor } from './window';
@@ -115,6 +116,8 @@ function driveOut(ctx: SimContext, mission: MissionState, vehicleId: number, fro
 export function endSortie(ctx: SimContext, mission: MissionState, outcome: MissionOutcome): void {
   const sortie = mission.sortie!;
   leaveHome(ctx);
+  // Ceux qui changeaient d'étage comptent au bilan.
+  recallTrips(ctx);
   recallArrivals(ctx, mission);
   // Ses voitures laissées devant la planque ou un relais sont rangées, même si elle rentre à pied. Celle du retour d'abord.
   const homes = [mission.exitZone, ...openBases(ctx.state).map((b) => b.homeZone)];

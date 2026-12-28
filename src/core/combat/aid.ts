@@ -1,7 +1,8 @@
 /** Soins, stabilisation, relèvement, portage, fouille. */
 import { BONUSES, COMBAT, PLAYER } from '../../data';
-import { distance, headingTo } from '../query';
+import { cellCenter, distance, headingTo, isUpstairs } from '../query';
 import { PLAYER_ID, type EntityId, type MissionState, type Order, type RejectReason, type SimContext, type Unit } from '../types';
+import { apart } from '../world/deck';
 import { chase, turnTo, type Gait } from './move';
 import { clearAct, endOrder, failOrder, findUnit, interruptAct, isQuiet, mem, setAct } from './state';
 
@@ -18,6 +19,7 @@ export function hasKit(u: Unit): boolean {
 export function checkHeal(u: Unit, t: Unit | null): RejectReason | null {
   if (!t || (t.life !== 'actif' && t.life !== 'a_terre')) return 'introuvable';
   if (t.faction !== u.faction || t.carriedBy !== null || t.vehicleId !== null) return 'inutile';
+  if (elsewhere(u, t)) return 'hors_de_portee';
   if (t.life === 'a_terre') return !t.stabilized || hasKit(u) || t.manId === PLAYER_ID || mem(t).comrade === true ? null : 'inutile';
   if (t.bleeding > 0) return null;
   const hurt = t.hp < t.stats.maxHp || t.wounds.jambe + t.wounds.bras + t.wounds.torse > 0;
@@ -25,8 +27,12 @@ export function checkHeal(u: Unit, t: Unit | null): RejectReason | null {
 }
 export function checkCarry(u: Unit, t: Unit | null): RejectReason | null {
   if (!t || t.life !== 'a_terre') return 'introuvable';
+  if (elsewhere(u, t)) return 'hors_de_portee';
   return t !== u && t.faction === u.faction && t.carriedBy === null && t.vehicleId === null && u.carrying === null ? null : 'inutile';
 }
+
+/** À un autre étage, ou l'un dans l'immeuble et l'autre dans la rue : il faut d'abord prendre l'escalier. */
+const elsewhere = (u: Unit, t: Unit): boolean => (isUpstairs(u.pos) || isUpstairs(t.pos)) && apart(u.pos, t.pos);
 
 function approach(ctx: SimContext, m: MissionState, u: Unit, t: Unit): Gait {
   interruptAct(u);
@@ -120,8 +126,8 @@ export function execSearch(ctx: SimContext, m: MissionState, u: Unit, order: Ext
     endOrder(u); // un autre l'a ouvert
     return 'arret';
   }
-  const at = { x: c.cell.cx + 0.5, z: c.cell.cz + 0.5 };
-  if (distance(u.pos, at) > COMBAT.interact.range) {
+  const at = cellCenter(c.cell);
+  if (apart(u.pos, at) || distance(u.pos, at) > COMBAT.interact.range) {
     interruptAct(u);
     // Chemin fixe, choisi avec l'ordre ; on ne le recalcule que s'il est épuisé.
     if (!u.path.length && !chase(ctx, u, at)) return 'arret';

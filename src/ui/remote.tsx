@@ -7,7 +7,7 @@ import { isManAvailable } from '../core/economy';
 import { forecast } from '../core/combat';
 import { ruinRiskOf, teamTargets, watchedFoes } from '../core/combat/remote';
 import { distance, inRect, rectCenter } from '../core/query';
-import { homeFacts, streetDifficulty } from '../core/world';
+import { homeById, homeFacts, streetDifficulty } from '../core/world';
 import { REMOTE_KINDS, type EntityId, type GameState, type RejectReason, type RemoteKind, type RemoteMission, type RemotePlan, type RemoteTarget, type Vec2 } from '../core/types';
 import { REMOTE } from '../data';
 import { moveTo } from './cars';
@@ -29,7 +29,7 @@ export function targetPos(t: RemoteTarget): Vec2 | null {
   const { map } = store.api;
   if (t.type === 'rue') return rectCenter(map.streets[t.streetId].captureZone);
   if (t.type === 'commerce') return map.shops.find((x) => x.id === t.shopId)?.door ?? null;
-  return map.homes.find((x) => x.id === t.homeId)?.doorOutside ?? null;
+  return homeById(map, t.homeId)?.doorOutside ?? null;
 }
 /** Plan en cours de préparation : il survit à la fermeture de la carte, et la carte montre sa cible. */
 let draft: { kind: RemoteKind; target: RemoteTarget | null; manIds: EntityId[]; stance: RemotePlan['stance'] } = { kind: 'racketter', target: null, manIds: [], stance: 'prudent' };

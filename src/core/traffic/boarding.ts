@@ -2,7 +2,7 @@
 import { COMBAT, LOOT, TRAFFIC, VEHICLES } from '../../data';
 import { followUp } from '../combat';
 import { walkersNear } from '../crowd';
-import { cellCenter, distance, isActive, newId, parkedTint, rectCenter, toCell, turnOf } from '../query';
+import { cellCenter, distance, isActive, isUpstairs, newId, parkedTint, rectCenter, toCell, turnOf } from '../query';
 import {
   PLAYER_ID, VEHICLE_IDS,
   type Cell, type EntityId, type LootDrop, type MapDef, type MapObject, type MissionState, type RejectReason, type SimContext, type Unit, type Vec2,
@@ -50,7 +50,8 @@ export function still(v: Vehicle): void {
 function heldBy(m: MissionState, v: Vehicle, u: Unit): boolean {
   return v.seats.some((id) => {
     const o = unitIn(m, id);
-    return o !== null && isActive(o) && o.faction !== u.faction;
+    // Le vendeur assis à côté pendant un essai ne tient pas la voiture : on descend et on remonte.
+    return o !== null && isActive(o) && o.faction !== u.faction && o.memo.essai !== 'assis';
   });
 }
 /** Place réservée par ceux qui ont l'ordre de monter. */
@@ -69,6 +70,7 @@ export function checkBoard(ctx: SimContext, u: Unit, ref: EntityId | string): Re
   if (!m?.sortie) return 'pas_encore_disponible';
   const { vehicle, object } = resolve(ctx, ref);
   if (!vehicle && !object) return 'introuvable';
+  if (isUpstairs(u.pos)) return 'hors_de_portee';
   if (vehicle) {
     if (outOfOrder(vehicle)) return 'vehicule_hors_service';
     if (u.vehicleId === vehicle.id) return 'inutile';
@@ -102,6 +104,8 @@ export function execBoard(ctx: SimContext, m: MissionState, u: Unit, ref: Entity
   if (vehicle && outOfOrder(vehicle)) return { fail: 'vehicule_hors_service' };
   if (!vehicle && !object) return { fail: 'introuvable' };
   if (vehicle && heldBy(m, vehicle, u)) return { fail: 'vehicule_plein' };
+  // De l'étage au-dessus, la portière est tout près, mais il faut redescendre.
+  if (isUpstairs(u.pos)) return { fail: 'hors_de_portee' };
   const body = vehicle ?? { pos: rectCenter(object!.rect), heading: turnOf(object!), model: object!.asset as VehicleId };
   const near = nearBody(body, u.pos);
   if (near > B.range || (vehicle && Math.abs(vehicle.speed) > TRAFFIC.drive.exitMaxSpeed)) {
@@ -141,7 +145,7 @@ const nearBody = (b: { pos: Vec2; heading: number; model: VehicleId }, p: Vec2) 
 const driverSeatFree = (v: Vehicle | null) => !v || v.seats[0] === null;
 
 /** Quelqu'un a vu le vol : passant ou témoin tout près, policier plus loin. */
-function witnessed(ctx: SimContext, m: MissionState, at: Vec2): boolean {
+export function witnessed(ctx: SimContext, m: MissionState, at: Vec2): boolean {
   for (const w of walkersNear(ctx, at, COMBAT.vision.range / 2)) if (lineOfSight(ctx.state, ctx.map, w.pos, at)) return true;
   return m.units.some((o) => isActive(o) && (o.faction === 'police' || o.faction === 'civil')
     && distance(o.pos, at) <= COMBAT.vision.range * (o.faction === 'police' ? 1 : 0.5) && lineOfSight(ctx.state, ctx.map, o.pos, at));
@@ -193,9 +197,9 @@ function board(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, civilian: 
   }
   ctx.emit({ type: 'vehicle_boarded', vehicleId: v.id, unitId: u.id, seat: at, stolen, seen, pos: { ...v.pos } });
 }
-/** V4. Équipage d'un véhicule appelé, à bord ou pas. */
-export function crewOf(m: MissionState, v: Vehicle): Unit[] {
-  return crewIds(v).map((id) => unitIn(m, id)).filter((u): u is Unit => u !== null && u.life !== 'parti');
+/** V4. Équipage d'un véhicule appelé, à bord ou pas. Celui qui change d'étage dans un immeuble en est toujours. */
+export function crewOf({ state }: SimContext, m: MissionState, v: Vehicle): Unit[] {
+  return crewIds(v).map((id) => unitIn(m, id) ?? state.homes.trips?.find((t) => t.unit.id === id)?.unit ?? null).filter((u): u is Unit => u !== null && u.life !== 'parti');
 }
 const crewIds = (v: Vehicle): EntityId[] => (vm(v).equipage ? vm(v).equipage!.split(',').map(Number) : []);
 /** Assied sans rien vérifier. */
@@ -239,7 +243,7 @@ export function spotNear(ctx: SimContext, m: MissionState, v: Vehicle, index: nu
   const own = who ? who.pos : list[Math.min(index, list.length - 1)];
   const { l, w } = shapeOf(v.model);
   const free = (p: Vec2) => isWalkable(ctx.state, ctx.map, toCell(p))
-    && !m.units.some((o) => o !== who && o.vehicleId === null && (o.life === 'actif' || o.life === 'a_terre') && distance(o.pos, p) < COMBAT.move.separation)
+    && !m.units.some((o) => o !== who && o.vehicleId === null && (o.life === 'actif' || o.life === 'a_terre') && !isUpstairs(o.pos) && distance(o.pos, p) < COMBAT.move.separation)
     && !ctx.state.traffic.vehicles.some((o) => o !== v && Math.abs(o.pos.x - p.x) < 8 && Math.abs(o.pos.z - p.z) < 8 && bodyDistance(o, p) < 0.3);
   if (free(own)) return own;
   // Dehors, les cases sous la voiture qui vient de se garer ne sont pas un mur.
@@ -316,7 +320,7 @@ export function pullOut(ctx: SimContext, vehicleId: EntityId, unitId: EntityId, 
   if (!m || !v || !u || !by || u.vehicleId !== v.id) return 'introuvable';
   if (u.life !== 'a_terre' || u.faction !== by.faction) return 'inutile';
   if (!isActive(by) || by.vehicleId !== null) return 'homme_indisponible';
-  if (Math.abs(v.speed) > TRAFFIC.drive.exitMaxSpeed || bodyDistance(v, by.pos) > B.range) return 'hors_de_portee';
+  if (Math.abs(v.speed) > TRAFFIC.drive.exitMaxSpeed || isUpstairs(by.pos) || bodyDistance(v, by.pos) > B.range) return 'hors_de_portee';
   if (!leave(ctx, m, v, u)) return 'emplacement_occupe';
   // Vide, elle redevient un obstacle fixe : `stepTraffic` ne le fait que pour une voiture encore occupée.
   if (!hasCrew(v) && !isParked(v)) park(ctx, v, 'gare');
@@ -356,7 +360,7 @@ export function freeUnder(ctx: SimContext, v: Vehicle): void {
   const m = ctx.state.mission;
   if (!m) return;
   for (const u of m.units) {
-    if (u.vehicleId !== null || u.carriedBy !== null || u.life === 'parti') continue;
+    if (u.vehicleId !== null || u.carriedBy !== null || u.life === 'parti' || isUpstairs(u.pos)) continue;
     if (distance(u.pos, v.pos) > shapeOf(v.model).l || bodyDistance(v, u.pos) > 1 || isWalkable(ctx.state, ctx.map, toCell(u.pos))) continue;
     const p = spotNear(ctx, m, v, 0, u);
     if (p) { u.pos.x = p.x; u.pos.z = p.z; }

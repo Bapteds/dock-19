@@ -91,13 +91,13 @@ export function visit(ctx: SimContext, seat: Seat, seconds: number): void {
   if (!rec.memories.length && Math.abs(rec.opinion) < FAINT && rec.fate === 'vivant' && !rec.generation && !rec.mourningUntil) delete people.list[seat.key];
 }
 
-/** Maisons et boutiques prises par le joueur : leurs occupants sont partis, et reviennent s'il s'en va. */
+/** Maisons, boutiques et appartements (`homeId`) pris par le joueur : leurs occupants sont partis, et reviennent s'il s'en va. */
 export function syncHomes(ctx: SimContext): void {
   const { state } = ctx, { people, estate, npc, time } = state, { seats, byKey } = rosterOf();
   for (const p of getMap().properties) {
-    if (p.kind !== 'maison' && p.kind !== 'local') continue;
+    if (p.kind !== 'maison' && p.kind !== 'local' && !p.homeId) continue;
     const taken = (estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune';
-    for (const r of residentsOf(p.buildingId)) {
+    for (const r of residentsOf(p.homeId ?? p.buildingId)) {
       const s = byKey.get(r.id)!;
       const rec = people.list[s.key];
       if (taken === (rec?.fate === 'parti') || (taken && isGone(rec))) continue;

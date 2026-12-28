@@ -3,7 +3,7 @@ import { AI, CROWD, ENEMIES, NPC } from '../../data';
 import { caseOfBody, isNamed } from '../crime';
 import { V4_OPEN, clamp, distance, districtAt, isActive, unitById } from '../query';
 import { householdOf } from '../npc/people';
-import { lineOfSight } from '../world';
+import { homeById, lineOfSight } from '../world';
 import type { DistrictId, EntityId, GameEvent, GameState, ReputationCause, SimContext, StreetEventId } from '../types';
 
 /** Événements où l'équipe rend service à quelqu'un du quartier. */
@@ -108,9 +108,9 @@ function readTown(ctx: SimContext, e: GameEvent): void {
     }
     case 'home_left': {
       // Un cambriolage dont quelqu'un a vu l'auteur se raconte comme un vol de voiture en pleine rue.
-      const home = map.homes.find((h) => h.id === e.homeId);
+      const home = homeById(map, e.homeId);
       const seen = householdOf(ctx.state, e.homeId).some((r) => ctx.state.npc.grudges.some((g) => g.residentId === r.id && g.sawFace && g.at === ctx.state.time.now));
-      if (home && e.taken > 0 && seen) addReputation(ctx, map.buildings.find((b) => b.id === home.id)?.districtId ?? null, reputation.burglarySeen, 'cambriolage');
+      if (home && e.taken > 0 && seen) addReputation(ctx, map.buildings.find((b) => b.id === (home.towerId ?? home.id))?.districtId ?? null, reputation.burglarySeen, 'cambriolage');
       break;
     }
     case 'street_event_ended':

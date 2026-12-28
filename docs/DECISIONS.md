@@ -427,3 +427,35 @@ Baptiste a demandé d'aller jusqu'au bout des réparations, de la grande ville e
 - **Murs en biais** : 43 cases percées bouchées, couverture recalculée avec les deux murs d'une jointure.
 - **Recalage des sauvegardes** : toute personne, caisse ou voiture prise sous un nouveau bâtiment est reposée sur une place libre, reliée et assez large. Essai `dessous` de `check-save`.
 - **Conteneurs** : la rue se prend à 68 % contre 54 % au départ (62 % avant cette vague). Laissé à `equilibrage`, vague 7.
+
+### Grande ville, vague 5 : les bâtiments (en cours)
+- **Premier immeuble** : `corniche_bloc_immeuble_1`, puis les 14 autres après essai.
+- **Étage dessiné au sol** : un étage remplace le bâtiment à sa place, un seul à la fois.
+- **Homme en ordre « tenir »** : il garde son étage quand le joueur monte, et revient quand on le rappelle.
+- **Touche E près d'un habitant paisible** : jamais de menace par défaut, elle est sous T.
+- **Sortie de l'immeuble** : les poursuivants restés dedans mettent 6 à 10 s à comprendre, sauf s'ils voient le joueur.
+- **La Galerie** : 52 x 32 m et non 60 x 40, au nord des Terrasses. La taille prévue ne tenait nulle part sans effacer un parc.
+- **Hôpital du nord** : il remplace le modèle d'un immeuble de bureaux des Affaires, au même endroit et sous le même identifiant.
+- **Port de commerce** : au Quai au Charbon des Fonderies. La face sud du Grand Môle reste libre pour le cargo de l'histoire.
+- **Coffre de la banque** : fermé pour l'instant, c'est un gros coup de la vague 6.
+- **Policier à l'étage** : il monte 65 s après l'appel, ne voit pas à travers les murs, s'annonce, puis somme avant de tirer.
+- **« L'ascenseur monte »** : l'annonce ne dit pas qui monte, sauf si le joueur a vu ou entendu la police. Un voisin et un policier s'annoncent de la même façon.
+- **Revente d'une voiture** : jamais plus que le prix payé, et la part payée en argent sale revient en argent sale. Avant, acheter puis revendre blanchissait gratuitement.
+- **Essai et vol au Salon** : garder une voiture d'essai ou voler une exposée ferme les essais et les vols pendant 3 jours de jeu (`weekDays`).
+- **Rendez-vous par téléphone** : ils se tiennent dans un vrai lieu ouvert, dont le joueur n'est pas banni. Si le lieu ferme, c'est annulé sans faute.
+- **Rencontrer un commanditaire** : avec un contrat en cours, cela renseigne sur la cible autant qu'une photo.
+- **Bijoux, parfums et fleurs de la Galerie** : rien à acheter pour l'instant, seulement à voler. Les cadeaux à offrir viendront avec la vie des habitants (vague 6).
+- **Voiture détruite pendant un essai** : ce n'est pas un vol. Le joueur paie, 5 000 $ au plus. S'il n'a pas assez, il donne tout et n'a plus d'essai avant 3 jours de jeu (`weekDays`).
+- **Employé menacé d'une arme** : il décide une seule fois. Il cède environ 6 fois sur 10 selon son caractère, sinon il fuit ou appelle, sans se battre. Insister n'y change rien.
+- **Podiums du Salon** : fixes, sans plateau tournant.
+
+## Grande ville, vague 6 : choix faits avant de commencer (28/12)
+Plan complet : `docs/grande-carte/ETAT-VIE.md`. Baptiste a demandé d'aller jusqu'au bout sans attendre son accord : les huit avis de l'architecte sont retenus.
+- **100 lieux à cambrioler** : les 17 boutiques des nouveaux lieux comptent. 40 + 17 + 43 maisons à ouvrir.
+- **Habitants** : les nouveaux viennent après les 535 actuels, qui gardent leur identité et leurs proches.
+- **Quartier contrôlé** : son chef est battu, comme aujourd'hui. Tenir ses trois rues sert seulement à espacer les attaques de 30 minutes.
+- **Relais des 18 rues** : des bâtiments déjà posés, aucun modèle neuf.
+- **Vente aux enchères** : au marché couvert de la Vieille Ville, le soir.
+- **Gangs** : d'abord les modèles existants à leurs couleurs, puis 3 tenues et le Doyen.
+- **Quitter la ville** : une ancienne partie qui en avait le droit le garde, par une marque dans la sauvegarde.
+- **Ordre** : les Terrasses et les Ferrailleurs d'abord, joués par `integrateur` à la place de Baptiste, puis les cinq autres quartiers. Ce que Baptiste doit juger va dans `docs/A-ESSAYER.md`.

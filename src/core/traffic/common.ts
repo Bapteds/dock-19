@@ -7,6 +7,8 @@ import {
 import { isWalkable, WIDE_TURNS } from '../world';
 import { cellAt, cellIndex, cellsOf, groundAt, turnOf, inMap, onPlacement } from '../query';
 import { apart, levelAt, RAILING } from '../world/deck';
+import { displayCars, type DisplayCar } from '../property/dealers';
+import { inGate, isGateUp } from './gate';
 
 /** Une forme = des cercles alignés d'un pare-chocs à l'autre, et pour les chocs au volant, un petit cercle à chaque coin. */
 export interface Shape { w: number; l: number; r: number; offsets: number[]; corners?: { at: number; side: number }[]; /** Face à une autre voiture, un peu plus courte et sans coins : part de la longueur gardée. */ short?: number; /** Du centre au point qui suit les roues arrière. */ pivot: number }
@@ -160,6 +162,8 @@ export interface VehicleMemo {
   equipage?: string;
   /** Heures : arrivée au plus tard, arrivée, renvoi, prêt à partir. */
   limite?: number; butoir?: number; arriveA?: number; departA?: number; pretA?: number;
+  /** V5. Camion du port de commerce : où il en est, voir `port.ts`. */
+  port?: 'vient' | 'entre' | 'quai' | 'sort';
   /** D'où il est reparti. */
   partX?: number; partZ?: number;
   /** Jusqu'à cet instant : franchit un passage occupé, contourne aussi les gens. */
@@ -265,7 +269,7 @@ export function fromLocal(v: { pos: Vec2; heading: number }, along: number, side
   return { x: v.pos.x + s * along + c * side, z: v.pos.z + c * along - s * side };
 }
 /** Distance d'un point à la carrosserie, 0 dessous. */
-export function bodyDistance(v: Vehicle, p: Vec2): number {
+export function bodyDistance(v: Pick<Vehicle, 'model' | 'pos' | 'heading'>, p: Vec2): number {
   const { w, l } = shapeOf(v.model), q = toLocal(v, p);
   return Math.hypot(Math.max(0, Math.abs(q.along) - l / 2), Math.max(0, Math.abs(q.side) - w / 2));
 }
@@ -314,12 +318,14 @@ function aloft(ground: Full): Full {
 export const solidFrom = (level: number | undefined): Full => (level ? aloft(solid) : solid);
 
 const feet = new WeakMap<MapDef, Set<number>>();
+/** Le dernier lu : la même carte revient à chaque case. */
+let lastFeet: { map: MapDef; set: Set<number> } | null = null;
 /**
  * Barrière au pied d'une rampe, vue du sol : pleine. Sans cela, une voiture la traverse, puis elle apparaît sous ses roues et la pousse de
  * côté dès que son milieu monte sur la rampe. Plus haut, rien ne change : on ne monte pas par là.
  */
 function rampRail(map: MapDef, i: number): boolean {
-  let set = feet.get(map);
+  let set = lastFeet?.map === map ? lastFeet.set : feet.get(map);
   if (!set) {
     feet.set(map, (set = new Set()));
     for (const [k, h] of map.deck) {
@@ -330,6 +336,7 @@ function rampRail(map: MapDef, i: number): boolean {
       }
     }
   }
+  if (lastFeet?.map !== map) lastFeet = { map, set };
   return set.has(i);
 }
 
@@ -338,8 +345,8 @@ export function solid(ctx: SimContext, cx: number, cz: number): boolean {
   probe.cx = cx;
   probe.cz = cz;
   if (ctx.map.deck.size && rampRail(ctx.map, cellIndex(ctx.map, cx, cz))) return true;
-  // Une barrière de police ne retient pas une voiture : elle l'enfonce (`smash`).
-  return !isWalkable(ctx.state, ctx.map, probe) && !ctx.state.mission?.props.some((p) => p.asset === BARRIER && inBarrier(p.rect, cx, cz));
+  // Une barrière de police ne retient pas une voiture : elle l'enfonce (`smash`). Celle du port, levée, la laisse passer.
+  return !isWalkable(ctx.state, ctx.map, probe) && !(ctx.state.traffic.memo.barriere === 1 && inGate(ctx.map, cx, cz) && isGateUp(ctx.state)) && !ctx.state.mission?.props.some((p) => p.asset === BARRIER && inBarrier(p.rect, cx, cz));
 }
 export const BARRIER = 'barrage_police';
 const inBarrier = (r: { cx: number; cz: number; w: number; d: number }, x: number, z: number) => x >= r.cx && x < r.cx + r.w && z >= r.cz && z < r.cz + r.d;
@@ -378,7 +385,7 @@ let glance = 0;
 interface Still { x: number; z: number; h: number; s: Shape }
 type Stills = Map<number, Still[]>;
 const lay = (cells: Stills, i: number, car: Still): void => { const list = cells.get(i); if (list) list.push(car); else cells.set(i, [car]); };
-const placed = new WeakMap<MapDef, Stills>(), stills = new WeakMap<GameState, { version: number; count: number; cells: Stills }>();
+const placed = new WeakMap<MapDef, Stills>(), stills = new WeakMap<GameState, { version: number; count: number; shown: readonly DisplayCar[]; cells: Stills }>();
 /**
  * Case -> voitures arrêtées qui la remplissent : celles de la carte, puis celles de la partie. Une case fait un mètre, elle dépasse la
  * carrosserie de 40 cm par endroits : face à une voiture, seule sa vraie forme compte, comme pour un choc (`worldAround`).
@@ -395,18 +402,37 @@ function placedCars(map: MapDef): Stills {
   }
   return cells;
 }
-function stillCars({ state, map }: SimContext): Stills {
-  const { gridVersion: version, vehicles } = state.traffic, known = stills.get(state);
-  if (known && known.version === version && known.count === vehicles.length) return known.cells;
+/** Voitures exposées dehors par les vendeurs. Lu à chaque choc : on compare d'abord ce dont la liste dépend. */
+let display: { map: MapDef; test: unknown; stocks: unknown[]; counts: number[]; list: readonly DisplayCar[] } | null = null;
+const NO_CARS: readonly DisplayCar[] = [];
+function displayed({ state, map }: SimContext): readonly DisplayCar[] {
+  const { dealers, testDrive: test } = state.estate;
+  if (!dealers) return NO_CARS;
+  let same = display !== null && display.map === map && display.test === test, n = 0;
+  for (const id in dealers) {
+    const { forSale } = dealers[id as keyof typeof dealers]!;
+    if (display?.stocks[n] !== forSale || display.counts[n] !== forSale.length) same = false;
+    n++;
+  }
+  if (same && display!.stocks.length === n) return display!.list;
+  const all = Object.values(dealers).map((d) => d.forSale), list = displayCars(state, map).filter((c) => c.at.pos.level === undefined);
+  display = { map, test, stocks: all, counts: all.map((s) => s.length), list };
+  return list;
+}
+function stillCars(ctx: SimContext): Stills {
+  const { state, map } = ctx, { gridVersion: version, vehicles } = state.traffic, known = stills.get(state), shown = displayed(ctx);
+  if (known && known.version === version && known.count === vehicles.length && known.shown === shown) return known.cells;
   const cells: Stills = new Map();
-  for (const v of vehicles) {
-    if (!isParked(v) || vm(v).remorque !== undefined || v.pos.level) continue;
+  const put = (v: Pick<Vehicle, 'model' | 'pos' | 'heading'>, around = 0) => {
     const s = shapeOf(v.model), reach = s.l / 2 + 1, car = { x: v.pos.x, z: v.pos.z, h: v.heading, s };
     for (let cz = Math.floor(v.pos.z - reach); cz <= v.pos.z + reach; cz++) for (let cx = Math.floor(v.pos.x - reach); cx <= v.pos.x + reach; cx++) {
-      if (inMap(map, cx, cz) && cellAt(map, cx, cz) === 'libre' && bodyDistance(v, { x: cx + 0.5, z: cz + 0.5 }) === 0) lay(cells, cellIndex(map, cx, cz), car);
+      if (inMap(map, cx, cz) && cellAt(map, cx, cz) === 'libre' && bodyDistance(v, { x: cx + 0.5, z: cz + 0.5 }) <= around) lay(cells, cellIndex(map, cx, cz), car);
     }
-  }
-  stills.set(state, { version, count: vehicles.length, cells });
+  };
+  // La grille leur réserve l'encombrement du modèle, rétroviseurs compris : un peu plus que la carrosserie.
+  for (const { model, at } of shown) put({ model, ...at }, 0.3);
+  for (const v of vehicles) if (isParked(v) && vm(v).remorque === undefined && !v.pos.level) put(v);
+  stills.set(state, { version, count: vehicles.length, shown, cells });
   return cells;
 }
 
@@ -415,6 +441,8 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
   const best = contact, { offsets, corners, short = 1 } = shape, { map } = ctx, n = offsets.length, all = n + (corners?.length ?? 0);
   let { r } = shape;
   const level = map.deck.size ? (p.level = levelAt(map, p, p.level ?? 0)) : 0;
+  /** Lecture à bas prix (`onceSolid`) : autant écarter tout de suite une case vide. */
+  const cheap = full !== solid;
   if (level) full = aloft(full);
   const slants = !level && map.slants.size ? slantsOf(map) : null;
   const parked = stillCars(ctx), fixed = placedCars(map);
@@ -456,6 +484,7 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
           // Sa case ne compte que si autre chose la remplit, ou si l'intérieur du bâtiment est ouvert.
           if (stands && slants!.filled.has(cellIndex(map, cx, cz))) continue;
         }
+        if (cheap && !full(ctx, cx, cz)) continue;
         const cell = cellIndex(map, cx, cz), cars = level ? undefined : fixed.get(cell) ?? parked.get(cell);
         if (cars) {
           if (!full(ctx, cx, cz)) continue;
@@ -479,6 +508,8 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
         } else {
           dx = x - Math.max(cx, Math.min(cx + 1, x));
           dz = z - Math.max(cz, Math.min(cz + 1, z));
+          // Hors de portée à coup sûr : inutile de mesurer au plus juste.
+          if (dx * dx + dz * dz > r * r * 1.000001) continue;
           const d = Math.hypot(dx, dz);
           depth = r - d;
           if (depth <= best.depth || !full(ctx, cx, cz)) continue;

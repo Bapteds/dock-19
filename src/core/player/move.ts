@@ -6,6 +6,7 @@
 import { ASSETS, COMBAT, MEN, PLAYER } from '../../data';
 import { isPhoneOut, phonePace } from '../phone/read';
 import { angleDelta, headingTo } from '../query';
+import { apart } from '../world/deck';
 import type { Footing } from '../world/geometry';
 import { ontoMap, ontoPlan } from '../world/sheet';
 import { PLAYER_ID, type GameState, type PlayerIntent, type PlayerState, type Unit, type Vec2 } from '../types';
@@ -14,6 +15,8 @@ import { PLAYER_ID, type GameState, type PlayerIntent, type PlayerState, type Un
 export interface PlayerBody { pos: Vec2; velocity: Vec2; heading: number }
 /** Vitesse de côté, en m/s, en dessous de laquelle il va tout droit. */
 const DRIFT = 0.05;
+/** Part de côté de son élan en dessous de laquelle il va presque tout droit. */
+const SLANT = 0.35;
 /** Vrai si on ne peut pas être dans cette case. Dans le jeu : `!isWalkable(state, map, { cx, cz })`. */
 export type Blocked = (cx: number, cz: number) => boolean;
 /** Une carrosserie hors de la grille : centre, orientation, demi-longueur et demi-largeur. */
@@ -23,7 +26,7 @@ export interface CarBody { pos: Vec2; heading: number; long: number; wide: numbe
 export function carsAround(state: GameState, at: Vec2): CarBody[] {
   const near: CarBody[] = [];
   for (const v of state.traffic.vehicles) {
-    if (v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave') continue;
+    if (v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave' || apart(v.pos, at)) continue;
     const [w, , l] = ASSETS[v.model].size;
     if (Math.abs(v.pos.x - at.x) < l && Math.abs(v.pos.z - at.z) < l) near.push({ pos: v.pos, heading: v.heading, long: l / 2, wide: w / 2 });
   }
@@ -158,10 +161,14 @@ function slide(body: PlayerBody, axis: 'x' | 'z', side: 'x' | 'z', radius: numbe
 
   const need = aside(solid, cell, sign, pos[side], radius);
   // Il pousse de l'autre côté : c'est l'autre axe qui le fait avancer. Un reste d'arrondi (cosinus d'un angle droit) n'en est pas un.
-  if (need !== 0 && Math.sign(need) * velocity[side] > -DRIFT) {
+  // Presque droit devant, il contourne quand même : sinon une plante l'arrête au milieu d'un palier.
+  if (need !== 0 && Math.sign(need) * velocity[side] > -Math.max(DRIFT, Math.abs(velocity[axis]) * SLANT)) {
     const dodge = Math.sign(need) * Math.min(Math.abs(need), Math.abs(move - free));
     if (!solid(Math.floor(pos[axis]), Math.floor(pos[side] + dodge + Math.sign(need) * radius))) {
       pos[side] += dodge;
+      // Dégagé, il avance de ce qui reste : sans cela, un élan un peu de travers le ramènerait devant l'obstacle à chaque pas.
+      const left = Math.abs(move - free) - Math.abs(dodge), t0 = Math.floor(pos[side] - radius), t1 = Math.floor(pos[side] + radius);
+      if (left > 0 && dodge === need && !solid(cell, t0) && !solid(cell, t1)) pos[axis] += sign * left;
       return;
     }
   }

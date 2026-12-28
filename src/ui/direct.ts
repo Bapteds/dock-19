@@ -17,6 +17,9 @@ import { offers, type Offer } from './offers';
 import { openBag } from './bag';
 import { store } from './store';
 import { REASONS } from './text';
+import { lockOf } from './tower';
+import { returnCar } from './dealers';
+import { windowOffer } from './venues';
 
 /** Le personnage, s'il est en ville. */
 export function hero(state: GameState | null = store.api.getState()): Unit | null {
@@ -200,13 +203,15 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
   }
   function act(state: GameState, unit: Unit): void {
     if (unit.vehicleId !== null) {
+      const back = returnCar(state);
+      if (back) { attempt(state, back); return; }
       yieldToOrder();
       attempt(state, { type: 'order', unitIds: [unit.id], order: { type: 'descendre' } });
       return;
     }
-    const { active } = state.homes;
-    if (active?.lock) { attempt(state, { type: 'lock_try' }); return; }
-    if (active?.task?.unitId === unit.id) { attempt(state, { type: 'stop_task' }); return; }
+    const { active, hall } = state.homes;
+    if (lockOf(state)) { attempt(state, { type: 'lock_try' }); return; }
+    if (active?.task?.unitId === unit.id || hall?.unitId === unit.id) { attempt(state, { type: 'stop_task' }); return; }
     const found = meant(state);
     if (!found) return;
     if (found.reason) { refuse(found.note ?? REASONS[found.reason]); return; }
@@ -218,7 +223,9 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
     attempt(state, found.command);
   }
   function squad(state: GameState, unit: Unit, id: SquadOrderId): void {
-    if (state.mission!.units.filter((u) => u.faction === 'equipe' && u !== unit && isActive(u)).length === 0) { refuse('Personne ne te suit'); return; }
+    // Ceux qui gardent un autre étage n'ont plus de corps ici : l'ordre les atteint quand même.
+    const upstairs = state.homes.trips?.some((o) => o.why === 'equipe' && isActive(o.unit));
+    if (!upstairs && state.mission!.units.filter((u) => u.faction === 'equipe' && u !== unit && isActive(u)).length === 0) { refuse('Personne ne te suit'); return; }
     const target = id === 'attaquer' ? playerAim(state)?.target : null;
     const at = id === 'tenir' || id === 'attaquer' ? aim() ?? { ...unit.pos } : null;
     attempt(state, { type: 'squad_order', order: id, at, targetId: target && target.faction !== 'civil' ? target.id : null });
@@ -233,7 +240,11 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
     if (!isActive(unit)) return;
     switch (action) {
       case 'agir': act(state, unit); break;
-      case 'autre': nextOffer(state); break;
+      case 'autre':
+        // Au volant, une seule autre chose à faire : commander par la vitre.
+        if (unit.vehicleId === null) nextOffer(state);
+        else { const w = windowOffer(state, unit); if (w?.reason) refuse(w.note ?? REASONS[w.reason]); else w?.open?.(); }
+        break;
       case 'sac': openBag(); break;
       case 'masque': {
         const { outfit, masked } = state.player;

@@ -19,6 +19,9 @@ import { mapKey, mapKeyUp, mapOpening, setMap } from './map';
 import { panels, store, type PanelId } from './store';
 import { openPauseMenu } from './menu';
 import { phoneKey } from './phone/act';
+import { liftKey } from './tower';
+import { carKey } from './dealers';
+import { counterKey } from './venues';
 
 const NOTHING: PickResult = { unitId: null, containerId: null, ground: null };
 const PAN_SPEED = 900; // pixels par seconde
@@ -216,6 +219,8 @@ export function createInput(): { frame(frame: Frame | null, realDt: number): voi
     const focus = document.activeElement;
     if (focus instanceof HTMLInputElement) return;
     const outing = hero() !== null;
+    // Avant les armes et la marche : chiffres et flèches choisissent l'étage, la voiture ou le plat.
+    if (outing && !store.local.mapOpen && (liftKey(e) || carKey(e) || counterKey(e))) { e.preventDefault(); return; }
     if (outing && !direct.track(e)) return;
     // La grande carte ouverte a ses touches : rien ne bouge dessous.
     if (store.local.mapOpen && !e.ctrlKey && !e.metaKey && !e.altKey && mapKey(e)) return;

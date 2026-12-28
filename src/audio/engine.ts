@@ -16,15 +16,22 @@ import {
   type LoopId, type NoteId, type SoundId,
 } from './sounds';
 import { Bank, type Job } from './synth';
+import { isTower } from './tower-sounds';
+import { isVenueSound } from './venue-sounds';
 
-/** Tout ce qu'il faut calculer, le plus urgent d'abord. Téléphone fermé : ses sons ne sont même pas calculés. */
+/** Jamais entendu dès l'ouverture du jeu : calculé en dernier. */
+const isLate = (id: string) => isTower(id) || isVenueSound(id);
+
+/** Tout ce qu'il faut calculer, le plus urgent d'abord, les immeubles et les lieux en dernier. Téléphone fermé : ses sons ne sont même pas calculés. */
 export function soundJobs(): Job[] {
-  const useful = (id: string) => PHONE_OPEN || !(id in PHONE_SOUNDS || id in PHONE_LOOPS);
-  const sounds = SOUND_IDS.filter(useful).sort((a, b) => Number(b === 'clic') - Number(a === 'clic') || SOUNDS[b].priority - SOUNDS[a].priority);
-  const loops = LOOP_IDS.filter(useful).map((id): Job => ({ kind: 'boucle', id }));
+  const useful = (id: string) => PHONE_OPEN || !(id in PHONE_SOUNDS || id in PHONE_LOOPS), soon = (id: string) => useful(id) && !isLate(id);
+  const each = (ids: readonly SoundId[]) => ids.flatMap((id) => Array.from({ length: SOUNDS[id].variants }, (_, variant): Job => ({ kind: 'son', id, variant })));
+  const loop = (id: LoopId): Job => ({ kind: 'boucle', id });
+  const sounds = SOUND_IDS.filter(soon).sort((a, b) => Number(b === 'clic') - Number(a === 'clic') || SOUNDS[b].priority - SOUNDS[a].priority);
+  const loops = LOOP_IDS.filter(soon).map(loop);
   return [
-    { kind: 'son', id: 'clic', variant: 0 }, ...loops.slice(0, 3), ...NOTE_IDS.map((id): Job => ({ kind: 'note', id })),
-    ...sounds.flatMap((id) => Array.from({ length: SOUNDS[id].variants }, (_, variant): Job => ({ kind: 'son', id, variant }))).slice(1), ...loops.slice(3),
+    { kind: 'son', id: 'clic', variant: 0 }, ...loops.slice(0, 3), ...NOTE_IDS.map((id): Job => ({ kind: 'note', id })), ...each(sounds).slice(1), ...loops.slice(3),
+    ...each(SOUND_IDS.filter(isLate)), ...LOOP_IDS.filter(isLate).map(loop),
   ];
 }
 /** Un son demandé avant d'être prêt attend au plus ce temps, en secondes. Plus tard, il ne voudrait plus rien dire. */
@@ -79,13 +86,18 @@ interface Voice {
 
 /**
  * Où est l'oreille : ce qui passe de la ville, et l'écho du lieu. salle : tribunal, coursive. cour : à ciel ouvert entre de hauts murs.
+ * hall, palier, appartement : dans un immeuble. Le palier n'a pas de fenêtre, l'appartement si : la rue y revient un peu.
  */
-export type Setting = 'rue' | 'maison' | 'salle' | 'cour';
+export type Setting = 'rue' | 'maison' | 'salle' | 'cour' | 'hall' | 'palier' | 'appartement' | 'lieu';
 const SETTINGS: Record<Setting, { gain: number; cutoff: number; street: number; room: number; hall: number }> = {
   rue: { gain: 1, cutoff: 20000, street: 1, room: 0, hall: 0 },
   maison: { gain: 0.5, cutoff: 850, street: 0.12, room: 1, hall: 0 },
   salle: { gain: 0.3, cutoff: 480, street: 0, room: 0, hall: 1 },
   cour: { gain: 0.8, cutoff: 5200, street: 0.5, room: 0, hall: 0.4 },
+  hall: { gain: 0.42, cutoff: 900, street: 0.05, room: 0.25, hall: 0.4 },
+  palier: { gain: 0.24, cutoff: 520, street: 0, room: 0.3, hall: 0.32 },
+  appartement: { gain: 0.34, cutoff: 640, street: 0.04, room: 1, hall: 0 },
+  lieu: { gain: 0.36, cutoff: 780, street: 0.03, room: 0.15, hall: 0.35 },
 };
 
 export interface PlayOptions { at?: Placement; delay?: number; gain?: number; pitch?: number; cutoff?: number; priority?: number }

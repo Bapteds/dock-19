@@ -4,7 +4,7 @@ import {
   OrthographicCamera, PCFShadowMap, PlaneGeometry, RGBAFormat, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { driveSettings, type Frame, type Renderer } from '../app/api';
-import { PHONE_OPEN, V4_OPEN, areHostile, cellAt, cellCenter, cellIndex, civicOf, districtAt, distance, inMap, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById, isUpstairs } from '../core/query';
+import { angleDelta, INSIDE, PHONE_OPEN, V4_OPEN, areHostile, cellAt, cellCenter, cellIndex, civicOf, districtAt, distance, inMap, inRect, itemById, openRelays, rectCenter, turnOf, rectDistance, unitById, vehicleById, isUpstairs } from '../core/query';
 import type { AssetId, Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Mind, PropertyDef, PropertyUse, Unit, Vec2, WeaponId } from '../core/types';
 import { moodOf } from '../core/npc';
 import { isPhoneOut } from '../core/phone/read';
@@ -23,6 +23,7 @@ import { zonesOf } from './district';
 import { Beams } from './beam';
 import { Fx, PLUME } from './fx';
 import { Guide } from './guide';
+import { playFountains, type Fountain } from './fountain';
 import { Home } from './home';
 import { Hurt } from './hurt';
 import { isInvader, Live } from './live';
@@ -39,11 +40,17 @@ import { Sky } from './sky';
 import { Traffic, type TrafficVehicle } from './traffic';
 import { Weather } from './weather';
 import { heightOf } from '../core/world/deck';
+import { PortArm } from './gate';
 import { Bridges } from './bridge';
 
 export interface RenderStats { calls: number; triangles: number; ms: number; scale: number; lights: number; geometries: number; textures: number }
 
 /** Recul de la vue quand le joueur tire, par arme, de 0 à 1. */
+/** Gestes d'un danseur, à la suite. */
+const DANCE = ['Wave', 'talk', 'hands_up', 'talk', 'Wave', 'Idle_Neutral'];
+/** Ce qui dépasse d'une façade, en mètres : appliques et enseignes. */
+const EAVES = 1.1;
+const PRICE_TAG = ['panneau_prix_auto'] as const;
 const KICK: Record<WeaponId, number> = { pistolet: 0.25, revolver: 0.55, pm: 0.08, fusil_assaut: 0.16, fusil_pompe: 1, precision: 0.9, batte: 0, couteau: 0 };
 /** Gestes de tout le corps : pas de jambes à part. */
 const WHOLE = new Set<Unit['action']>(['porte', 'lance', 'panique']);
@@ -205,10 +212,12 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let lib: Library | null = null;
   let city: City | null = null;
   let bridges: Bridges | null = null;
+  let portArm: PortArm | null = null;
   let weather: Weather | null = null;
   let people: Characters | null = null;
   let crowd: Crowd | null = null;
   let traffic: Traffic | null = null;
+  let fountains: Fountain[] = [];
   let live: Live | null = null;
   let lowering: Lowering | null = null;
   let knocked: Knocked | null = null;
@@ -285,6 +294,14 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   const insideOf = ({ state }: Frame): boolean => !!state.homes.active?.enteredBy || !!state.homes.sheet || civicOf(state) !== null;
   /** À un autre étage que le personnage : on ne le voit pas. */
   const elsewhere = (u: Unit): boolean => isUpstairs(u.pos) && u.pos.level !== hero.pose?.unit.pos.level;
+  /** À son étage, quelqu'un lui en veut ou a donné l'alerte : le changement d'étage ne le cache pas. */
+  function threatened(frame: Frame): boolean {
+    const own = hero.pose?.unit, mission = frame.state.mission;
+    if (!own || !mission || !frame.state.homes.sheet) return false;
+    return mission.units.some((u) => u !== own && u.visible && u.life === 'actif' && u.pos.level === own.pos.level && (areHostile(own, u) || isFoe(frame, u) || mindOf(frame, u)?.mode === 'alerte'));
+  }
+  /** Dans la rue, ou à l'étage du personnage. Le reste n'est pas à l'image. */
+  const onFloor = (p: Vec2 | Cell): boolean => ((p.level ?? 0) >= INSIDE ? p.level : 0) === (hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level : 0);
   /** Unité du corps qu'il porte. */
   const carriedUnit = ({ state }: Frame): EntityId | null => state.npc.bodies.find((b) => b.id === state.player.bodyId)?.unitId ?? null;
   const mindOf = (frame: Frame, u: Unit): Mind | null => frame.state.npc.minds[u.id] ?? null;
@@ -294,11 +311,13 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     const mind = mindOf(frame, u);
     return mind?.mode === 'alerte' && mind.reaction === 'se_battre';
   }
+  /** Dans un lieu ouvert au public, tout le monde se voit : seule une fouille ou une fusillade se joue à la ligne de vue. */
+  const inSight = (u: Unit): boolean => u.visible || (!!home?.busy && u.faction === 'civil' && u.pos.level === INSIDE && u.life === 'actif');
   /** Place d'un habitant : couché, il est sur son lit et non à côté. */
   function restOf(frame: Frame, u: Unit): { x: number; z: number; heading: number; speed: number; lying?: ActorInput['lying']; seated?: boolean } {
     const p = placeOf(u, frame.alpha), mind = mindOf(frame, u);
     if (!mind || u.life !== 'actif' || u.carriedBy !== null || p.speed > 0.05) return p;
-    const spot = mind.asleep || mind.mode === 'calme' ? home?.seat(u, mind.asleep) : null;
+    const spot = mind.asleep || mind.mode === 'calme' ? home?.seat(u, mind.asleep, mind.memo.pose === 'assis' && typeof mind.memo.place === 'number' ? mind.memo.place : null) : null;
     return spot ? { ...spot, speed: 0, seated: !mind.asleep } : p;
   }
   /** Geste d'un habitant, sans parler : ce qu'il a compris se lit au corps. Null : son action habituelle. */
@@ -311,6 +330,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       case 'se_cacher': return 'crouch';
       default: return null;
     }
+    // Client d'un lieu : à table, ou sur la piste. Chacun change de geste à son heure.
+    if (mind.memo.pose === 'danse') return DANCE[Math.floor(U.uTime.value / 2.4 + mind.unitId * 0.37) % DANCE.length];
     return mind.mode === 'mefiant' && mind.demand ? 'talk' : null;
   }
   /** Ce que le personnage a sur lui. L'outil ne se montre que pendant le geste. */
@@ -450,14 +471,25 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   }
 
   /** Où va la vue : à cette distance devant elle, la ville se prépare déjà. Lissé, pour ne pas refaire le même morceau à chaque virage. */
-  const drift = { x: 0, z: 0, ax: 0, az: 0 };
+  const drift = { x: 0, z: 0, ax: 0, az: 0, turn: 0, facing: 0 };
   /** Rayon au sol de ce que montre la caméra, ombres et débords compris, en mètres. */
   const sight = (): number => Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2 + 12;
   function heading(dt: number): { x: number; z: number } {
-    const { target } = iso, vx = (target.x - drift.x) / Math.max(dt, 0.004), vz = (target.z - drift.z) / Math.max(dt, 0.004), jump = Math.hypot(vx, vz) > 90, k = 1 - Math.exp(-dt * 1.4);
+    const { target } = iso, vx = (target.x - drift.x) / Math.max(dt, 0.004), vz = (target.z - drift.z) / Math.max(dt, 0.004), jump = Math.hypot(vx, vz) > 90;
     drift.x = target.x; drift.z = target.z;
-    drift.ax += ((jump ? 0 : vx * STREAM_LEAD) - drift.ax) * k;
-    drift.az += ((jump ? 0 : vz * STREAM_LEAD) - drift.az) * k;
+    // En voiture, la route tourne avec le volant : on prépare ce qui vient après le virage, pas ce qui est tout droit.
+    const car = last && ridden !== null ? vehicleById(last.state, ridden) : null;
+    let gx = vx * STREAM_LEAD, gz = vz * STREAM_LEAD, k = 1 - Math.exp(-dt * 1.4);
+    // Tant que la vue rejoint une voiture lointaine, c'est le chemin de la vue qui compte.
+    if (car && Math.abs(car.speed) > 6 && Math.hypot(car.pos.x - target.x, car.pos.z - target.z) < 60) {
+      const rate = angleDelta(drift.facing, car.heading) / Math.max(dt, 0.004), t = Math.min(1, dt * 5);
+      drift.turn += (Math.max(-2.5, Math.min(2.5, rate)) - drift.turn) * t;
+      const bend = Math.max(-1.2, Math.min(1.2, drift.turn * 0.6 + car.steer * Math.sign(car.speed) * 0.4)), h = car.heading + bend, far = car.speed * STREAM_LEAD;
+      gx = Math.sin(h) * far; gz = Math.cos(h) * far; k = 1 - Math.exp(-dt * 3);
+    } else drift.turn = 0;
+    drift.facing = car?.heading ?? 0;
+    drift.ax += ((jump ? 0 : gx) - drift.ax) * k;
+    drift.az += ((jump ? 0 : gz) - drift.az) * k;
     return { x: drift.ax, z: drift.az };
   }
 
@@ -596,8 +628,11 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     if (frame) {
       const { rooms, mission } = frame.state;
       key = Object.values(rooms).map((r) => r.level).join('/');
-      if (mission) key += `|${mission.id}|${mission.props.map((p) => p.id).join()}|${mission.containers.map((c) => `${c.id}${c.opened ? 'o' + Math.round((openness.get(c.id) ?? 0) * 12) : ''}`).join()}|${signs.map((p) => p.id).join()}|${owned.map((p) => `${p.id}${frame.state.estate.list[p.id].use}`).join()}`;
+      if (mission) key += `|${hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level : 0}|${mission.id}|${mission.props.map((p) => p.id).join()}|${mission.containers.map((c) => `${c.id}${c.opened ? 'o' + Math.round((openness.get(c.id) ?? 0) * 12) : ''}`).join()}|${signs.map((p) => p.id).join()}|${owned.map((p) => `${p.id}${frame.state.estate.list[p.id].use}`).join()}`;
     }
+    if (live?.tags.length && !lib.ready(PRICE_TAG)) lib.fetch(PRICE_TAG);
+    const tags = frame && live && lib.ready(PRICE_TAG) ? live.tags : [];
+    if (tags.length) key += `|${live!.tagKey}`;
     if (key === dynamicKey) return;
     dynamicKey = key;
     for (const m of [...dynamic.children] as Mesh[]) { dynamic.remove(m); m.geometry.dispose(); }
@@ -605,6 +640,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     lanterns = [];
     if (!frame) return;
     const list = furniture(frame);
+    for (const t of tags) list.push({ asset: PRICE_TAG[0], ...t });
     for (const { sign } of signs) list.push({ asset: 'panneau_a_vendre', x: sign.pos.x, z: sign.pos.z, rotY: sign.heading });
     // Un modèle qui manque n'affiche rien : ni boîte, ni lueur.
     const ready = (id: AssetId) => id in ASSETS && lib!.model(id).loaded;
@@ -618,7 +654,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     }
     const mission = frame.state.mission;
     if (mission) {
-      for (const c of mission.containers) { const p = containerPlace(c, mission); if (p) list.push(p); }
+      for (const c of mission.containers) if (onFloor(c.cell)) { const p = containerPlace(c, mission); if (p) list.push(p); }
       for (const p of mission.props) {
         const c = rectCenter(p.rect);
         const placed: Placed = { asset: p.asset, x: c.x, z: c.z, rotY: (p.rot * Math.PI) / 2 };
@@ -750,6 +786,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     // Une cour laisse entrer la pluie : là, seul le masque dit ce qui est couvert.
     const closed = !!s && !s.sky.length && !s.holds;
     U.uDry.value.set(dry.rect.cx, dry.rect.cz, dry.rect.cx + (s ? dry.rect.w : -1), dry.rect.cz + (s ? dry.rect.d : -1));
+    const b = home?.box ?? null;
+    U.uOpenAt.value.set(b?.x ?? 0, b?.z ?? 0, Math.cos(b?.angle ?? 0), Math.sin(b?.angle ?? 0));
+    U.uOpenHalf.value.set(b ? b.w / 2 + EAVES : 0, b ? b.d / 2 + EAVES : 0);
     U.uInside.value.set(dry.rect.cx, dry.rect.cz, dry.rect.cx + (closed ? dry.rect.w : -1), dry.rect.cz + (closed ? dry.rect.d : -1));
     dry.was = dryIn();
     maskTexture.needsUpdate = true;
@@ -953,14 +992,14 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       }
     }
     for (const c of mission.containers) {
-      if (c.opened || c.progress <= 0) continue;
+      if (c.opened || c.progress <= 0 || !onFloor(c.cell)) continue;
       const body = c.kind === 'corps' ? unitById(state, c.unitId) : null;
       const p = body ? body.pos : cellCenter(c.cell);
       marks.add(SHAPE.arc, p.x, 0.08, p.z, 1.3, 1.3, 0, GOLD, 1, c.progress);
     }
     const armed = mission.units.some((u) => chosen(frame, u)), carried = carriedUnit(frame);
     for (const u of mission.units) {
-      if (!u.visible || u.life === 'parti' || u.carriedBy !== null || u.vehicleId !== null || elsewhere(u)) continue;
+      if (!inSight(u) || u.life === 'parti' || u.carriedBy !== null || u.vehicleId !== null || elsewhere(u)) continue;
       if (u.id === carried) continue;
       const p = restOf(frame, u), mine = hero.pose?.unit === u;
       if (p.lying) continue;
@@ -1045,6 +1084,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (settings.screenShake) iso.shake(amount / (1 + distance(at, iso.target) * 0.05));
     };
     const seen = (id: EntityId) => unitById(state, id)?.visible ?? true;
+    // Ce qui se passe à un autre étage, ou dans la rue pendant qu'il est à l'étage : ni éclat, ni tache, ni secousse.
+    const place = 'from' in event && typeof event.from === 'object' && event.from ? event.from : 'pos' in event ? event.pos : null;
+    if (place && !onFloor(place)) return;
     switch (event.type) {
       case 'shot': {
         d3.set(event.aim.x - event.from.x, 0, event.aim.z - event.from.z);
@@ -1266,7 +1308,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       // Corps sans unité : resté là depuis une autre sortie, porté, ou dans un coffre (alors invisible).
       const present = new Set(mission.units.filter((u) => u.life !== 'parti').map((u) => u.id)), carried = carriedUnit(frame);
       for (const b of state.npc.bodies) {
-        if (b.vehicleId !== null || aftermath?.covered.has(b.id) || (b.unitId !== null && present.has(b.unitId)) || (b.homeId !== null && b.homeId !== home?.shown?.id)) continue;
+        if (b.vehicleId !== null || aftermath?.covered.has(b.id) || (b.unitId !== null && present.has(b.unitId)) || (b.homeId !== null && !home?.holds(b.homeId))) continue;
         const mine = b.id === state.player.bodyId;
         people.set({
           id: b.id, model: b.model, faction: 'civil', x: b.pos.x, z: b.pos.z, heading: (b.id * 2.4) % 6.28, clip: mine ? 'carried' : 'Death', speed: 0, weapon: 'poings',
@@ -1291,9 +1333,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         const outfit = own ? PLAYER.outfits[state.player.outfit].model : u.model;
         people.set({
           id: u.id, model: lib!.characters.has(outfit) ? outfit : u.model, faction: u.faction, x: p.x, z: p.z, heading: p.heading,
-          clip: u.id === carried ? 'carried' : at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : (!down && (loaded ? 'carry' : p.seated ? 'sit' : mind && mindClip(mind, p.speed > 0.15))) || (answers ? 'phone' : clipFor(u, p.speed > 0.15)), speed: p.speed,
+          clip: u.id === carried ? 'carried' : at?.aboard !== undefined ? 'sit' : at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : (!down && (loaded ? 'carry' : p.seated ? 'sit' : mind && mindClip(mind, p.speed > 0.15))) || (answers ? 'phone' : clipFor(u, p.speed > 0.15)), speed: p.speed,
           lying: p.lying, gear: tool && reads ? { ...tool, tool: null } : tool,
-          leaning: at?.leaning, shield: u.accessory === 'bouclier' && !reads, weapon: down || p.lying || loaded || busy || reads || answers || mind?.call ? 'poings' : u.weapon.id, visible: u.visible,
+          leaning: at?.leaning, aboard: at?.aboard, shield: u.accessory === 'bouclier' && !reads && at?.aboard === undefined, weapon: at?.aboard !== undefined || down || p.lying || loaded || busy || reads || answers || mind?.call ? 'poings' : u.weapon.id, visible: inSight(u),
           hero: !!own, foe: isFoe(frame, u), puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && !loaded && (reads || u.accessory !== 'bouclier') ? busy ? { ...own, upper: 'Interact', ready: false } : own : undefined,
           carriedBy: u.id === carried ? hero.pose?.unit.id ?? null : u.carriedBy, down, duration: u.action === 'recharge' ? u.actionTotal : 0,
           emphasis: chosen(frame, u) || frame.view.hoveredUnitId === u.id ? 1 : 0,
@@ -1486,6 +1528,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       crowd = new Crowd(lib);
       traffic = new Traffic(lib);
       live = new Live(map, lib, city.signals);
+      fountains = map.objects.filter((o) => o.asset === 'fontaine').map((o) => ({ ...rectCenter(o.rect), turn: turnOf(o) }));
       lowering = new Lowering(map, lib, city, IsoCamera.driveSlope);
       scene.add(lowering.group, live.skids.mesh);
       home = new Home(map, lib, city);
@@ -1499,6 +1542,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       // comprise. Sinon c'est une image du jeu qui se fige.
       propMaterial = patchMaterial(new MeshLambertMaterial({ map: lib.palette }), 'prop');
       propNeon = patchMaterial(new MeshBasicMaterial({ map: lib.palette }), 'propNeon');
+      portArm = new PortArm(map, lib, { solid: propMaterial, neon: (propNeon ??= patchMaterial(new MeshBasicMaterial({ map: lib.palette }), 'propNeon')) });
+      scene.add(portArm.group);
       const shape = new PlaneGeometry(0.01, 0.01), batch = new BatchedMesh(1, 4, 6, propMaterial);
       batch.addInstance(batch.addGeometry(shape));
       const rare = [batch, new Mesh(shape, propMaterial), new Mesh(shape, propNeon)];
@@ -1562,7 +1607,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       follow(frame?.state ?? null);
       sky.update(frame?.state ?? null, realDt);
       hero.update(frame, map, realDt, dt);
-      home?.update(frame, iso.dir, realDt);
+      home?.update(frame, iso.dir, realDt, iso.target, hero.pose, !!frame && threatened(frame));
       if (hero.pose) hurt.update(hero.pose.unit.life === 'actif' ? hero.pose.unit.hp / hero.pose.unit.stats.maxHp : 0, dt);
       updateView(frame, realDt);
       lookout?.update(frame, realDt);
@@ -1579,13 +1624,14 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (city.version !== cityVersion) { cityVersion = city.version; weather.setHalos(city.halos); }
       bridges?.update(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2, hero.pose ? { x: hero.pose.x, z: hero.pose.z, level: hero.pose.unit.pos.level } : null, realDt);
       updateDynamic(frame, realDt);
+      portArm?.update(frame?.state ?? null, map, iso.target);
       updateMask(frame, realDt);
       updateLowering(frame, paused ? 0 : realDt);
       if (frame) knocked?.update(frame.state.traffic.knocked ?? [], iso.target, frame.state.time.now - (1 - frame.alpha) * TICK_DT, (x, z, force) => fx.dust(x, 0.1, z, 2 + Math.round(force)));
 
       marks.begin();
       if (V4_OPEN && frame) {
-        const inside = home?.shown?.id ?? null;
+        const inside = home?.shown ? home : null;
         aftermath?.update(frame.state, iso.target, inside);
         aftermath?.draw(frame.state, marks, fx, inside, iso.target);
         shutters(frame.state);
@@ -1594,16 +1640,17 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       if (PHONE_OPEN) phone.update(frame, hero.pose, realDt, hero.pose && people ? people.handOf(hero.pose.unit.id) : null, frame && dashboard(frame), fx);
       if (frame) {
         for (const e of frame.events) { react(frame, e); live?.react(e, frame.state.time.now); minds.react(e, frame); }
-        for (const f of mission?.fires ?? []) if (!paused) fx.fire(f.pos.x, f.pos.z, f.radius, Math.min(1, f.timeLeft / 1.5), dt);
+        fx.setLevel(hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level! : 0);
+        for (const f of mission?.fires ?? []) if (!onFloor(f.pos)) continue; else if (!paused) fx.fire(f.pos.x, f.pos.z, f.radius, Math.min(1, f.timeLeft / 1.5), dt);
         else fx.fire(f.pos.x, f.pos.z, f.radius, 1, 0);
-        for (const s of mission?.smokes ?? []) fx.cloud(s.id, s.pos.x, s.pos.z, s.radius, Math.min(1, s.timeLeft / 2.5));
+        for (const s of mission?.smokes ?? []) if (onFloor(s.pos)) fx.cloud(s.id, s.pos.x, s.pos.z, s.radius, Math.min(1, s.timeLeft / 2.5));
       }
       stacks();
       beams.update(iso.target, sight(), fx, iso.dir);
       flying(dt);
       let walkers = crowdList, cars = trafficList;
       if (frame && live) {
-        live.update(frame, dt, iso.view, marks, fx);
+        live.update(frame, dt, iso.view, marks, fx, home?.turners ?? []);
         walkers = crowdList.length ? [...live.people, ...crowdList] : live.people;
         cars = trafficList.length ? [...live.vehicles, ...trafficList] : live.vehicles;
       }
@@ -1613,6 +1660,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       traffic?.update(cars, dt, iso.camera, fx);
       updateBeacons();
       over.begin();
+      playFountains(home?.fountains ?? fountains, iso.target, iso.view, fx);
       if (frame) { home?.mark(frame, marks, over, fx); cityMarks(frame); lookout?.draw(marks, over, fx, minds, iso.right, iso.dir); }
       guide.update(frame, mission?.sortie?.player && frame && !insideOf(frame) ? hero.pose : null, danger > 0, iso.dir, realDt);
       guide.draw(marks, over);
@@ -1624,7 +1672,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         if (hero.pose && hero.pose.unit.vehicleId === null && hero.pose.unit.life === 'actif') hurt.blow(marks, hero.pose);
         aim.update(frame, map, conducted(frame), cursor && onBody(frame, cursor), cursor, iso.angle, realDt, marks, over);
       }
-      minds.update(frame, dt, iso.right, iso.up, hero.pose, (u) => restOf(frame!, u), marks, over);
+      minds.update(frame, dt, iso.right, iso.up, hero.pose && { ...hero.pose, level: hero.pose.unit.pos.level }, (u) => restOf(frame!, u), marks, over, home?.busy);
       marks.end();
       over.end();
       sky.frame(iso.target, Math.min(CITY_ZOOM_MAX, iso.view * Math.max(1, iso.aspect) * 0.62));
@@ -1640,7 +1688,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       fx.uRight.value.copy(iso.right); fx.uUp.value.copy(iso.up); fx.uView.value.copy(iso.dir);
       gl.setRenderTarget(post.target);
       gl.render(scene, iso.camera);
-      post.present(gl, high);
+      post.present(gl, high, home?.veil);
       stats = { calls: gl.info.render.calls, triangles: gl.info.render.triangles, ms: performance.now() - start, scale, lights: 6, geometries: gl.info.memory.geometries, textures: gl.info.memory.textures };
     },
 
@@ -1664,14 +1712,14 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         const perMetre = canvas.getBoundingClientRect().height / iso.view;
         let best = Math.max(13, perMetre * 0.42);
         for (const u of mission.units) {
-          if (!u.visible || u.life === 'parti' || u.life === 'mort' || u.vehicleId !== null) continue;
+          if (!u.visible || u.life === 'parti' || u.life === 'mort' || u.vehicleId !== null || elsewhere(u)) continue;
           const p = placeOf(u, last.alpha);
           const d = capsuleDistance(clientX, clientY, p.x, p.z, u.life === 'a_terre' ? 0.3 : u.crouched ? 1.1 : 1.75);
           if (d < best) { best = d; unitId = u.id; }
         }
         best = Math.max(14, perMetre * 0.55);
         for (const c of mission.containers) {
-          if (c.opened) continue;
+          if (c.opened || !onFloor(c.cell)) continue;
           const p = (c.kind === 'corps' ? unitById(last.state, c.unitId)?.pos : null) ?? cellCenter(c.cell);
           const d = capsuleDistance(clientX, clientY, p.x, p.z, c.kind === 'corps' ? 0.4 : 1.3);
           if (d < best) { best = d; containerId = c.id; }
@@ -1753,6 +1801,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       post.dispose();
       lib?.dispose();
       for (const m of [...dynamic.children, ...[...bottles.values()].flat()] as Mesh[]) m.geometry.dispose();
+      portArm?.dispose();
       propMaterial?.dispose();
       propNeon?.dispose();
       maskTexture.dispose();

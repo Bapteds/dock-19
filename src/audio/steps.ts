@@ -80,7 +80,9 @@ export class Steps {
     const team: Walker[] = [], residents: Walker[] = [];
     for (const unit of mission.units) {
       const mine = unit.faction === 'equipe';
-      if ((!mine && unit.ai?.role !== 'habitant') || unit.life !== 'actif' || unit.carriedBy !== null || unit.vehicleId !== null) continue;
+      // Dans un immeuble, qui marche à cet étage s'entend : policier sur le palier, homme du gang.
+      const intruder = !mine && this.space.floor !== null && (unit.faction === 'police' || unit.faction === 'gang') && (this.space.tiled(unit.pos) || this.space.indoors(unit.pos));
+      if ((!mine && !intruder && unit.ai?.role !== 'habitant') || unit.life !== 'actif' || unit.carriedBy !== null || unit.vehicleId !== null) continue;
       const speed = Math.hypot(unit.pos.x - unit.prevPos.x, unit.pos.z - unit.prevPos.z) / TICK_DT;
       if (speed <= MIN_SPEED || speed >= MAX_SPEED) continue;
       const distance = this.space.distance(unit.pos);
@@ -124,15 +126,17 @@ export class Steps {
     const at = this.space.place(pos, REACH);
     at.gain *= Math.min(1, near * 2);
     const gait = gaitOf(state, unit, speed);
-    const home = this.space.indoors(pos);
-    if (!mine && (home || this.space.inside)) {
+    const home = this.space.indoors(pos), tiled = this.space.tiled(pos);
+    if (!mine && !this.space.venue && (home || this.space.inside)) {
       if ((this.told.get(unit.id) ?? 0) <= this.engine.ctx.currentTime) this.muffled(unit, pos, battle);
       return;
     }
     const dry = inRect(pos, map.hideout.interior) || inRect(pos, map.heist.interior);
-    const gain = !mine ? 0.9 : isPlayer(unit) ? PLAYER_GAIN[gait] : rank === 0 ? 1 : 0.65;
+    const gain = !mine ? (this.space.venue ? 0.45 : 0.9) : isPlayer(unit) ? PLAYER_GAIN[gait] : rank === 0 ? 1 : 0.65;
     // En séchant, il reste des flaques : un pas sur deux, puis sur dix.
-    const splash = this.wet >= 1 || Math.random() < (this.wet - DRY_BELOW) / (1 - DRY_BELOW) + 0.05 * Math.sign(this.wet);
+    const splash = !tiled && (this.wet >= 1 || Math.random() < (this.wet - DRY_BELOW) / (1 - DRY_BELOW) + 0.05 * Math.sign(this.wet));
+    // Hall et palier : rien n'amortit le pas, il revient des murs.
+    if (tiled) at.wet *= 4;
     this.engine.play(SOUND[home ? 'maison' : splash ? 'rue' : 'sec'][gait], {
       at,
       gain: gain * (1 - 0.6 * battle),

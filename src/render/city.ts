@@ -15,13 +15,15 @@ import { farOf, type Library } from './assets';
 import { alignChunks, chunkKey, ChunkMesh, type Piece } from './chunks';
 import type { Zones } from './district';
 import { LightMap, type LightSpot, type Tone } from './light';
-import { AHEAD, KEEP, Sectors, SPAN, type Sector } from './sectors';
-import { MARGIN, patchMaterial, REFLECT_LAYER, seeded, SWAP, TREE, U } from './shared';
+import { AHEAD, KEEP, RING, Sectors, SPAN, type Sector } from './sectors';
+import { SPILL, USE, useOf, type Use } from './hours';
+import { isTree, MARGIN, patchMaterial, REFLECT_LAYER, seeded, SWAP, TREE, U } from './shared';
 import { prisonLamps, prisonOf } from './prison';
 import { Skyline, type Standing } from './skyline';
 import { cornerBeds, groundMaterial, Soils, type Bed } from './soil';
 import { streetPlan } from './layout';
 import { drawStreets, StreetIndex, type StreetPlan } from './streets';
+import { ladderNeeds, ladderOf, lightFlats } from './tower';
 import { around, flat, water } from './water';
 import { Land } from './land';
 import { Motorway } from './motorway';
@@ -38,12 +40,18 @@ export interface Placed {
   paint?: { from: number; to: number } | null;
   /** Nœud laissé de côté, ou seul gardé. */
   without?: string; only?: string;
+  /** Étirement en hauteur. */
+  tall?: number;
+  /** Qui éclaire ses fenêtres, et donc à quelles heures. Absent : un logement. */
+  use?: Use;
 }
 
+/** Porte ronde de la chambre forte, grande ouverte : 70 degrés, au-delà elle entre dans son mur. */
+const VAULT = 1.22;
 interface Bucket { pos: number[]; nor: number[]; uv: number[]; obj: number[]; index: number[] }
 const bucket = (): Bucket => ({ pos: [], nor: [], uv: [], obj: [], index: [] });
 
-export interface Emitter { x: number; y: number; z: number; nx: number; nz: number; r: number; g: number; b: number; area: number; /** Ampoule de porche. */ bulb?: boolean }
+export interface Emitter { x: number; y: number; z: number; nx: number; nz: number; r: number; g: number; b: number; area: number; /** Ampoule de porche. */ bulb?: boolean; /** Part de ses vitres allumées la nuit. */ spill?: number }
 
 /** Accumule des modèles et les fond en deux géométries : palette et néon. */
 export class Merger {
@@ -56,10 +64,13 @@ export class Merger {
   add(p: Placed): void {
     const model = this.lib.model(p.asset);
     const world = new Matrix4().makeRotationY(p.rotY).setPosition(p.x, p.y ?? 0, p.z);
+    if (p.tall) world.scale(new Vector3(1, p.tall, 1));
     for (const part of model.parts) {
       if ((p.without && part.node === p.without) || (p.only && part.node !== p.only)) continue;
       const m = world.clone().multiply(part.pivot);
-      if (p.open && part.node === 'porte') m.multiply(new Matrix4().makeRotationY(-p.open * 1.92));
+      if (p.open && part.node === 'porte') m.multiply(new Matrix4().makeRotationY(-p.open * (p.asset === 'lieu_porte_coffre' ? VAULT : 1.92)));
+      // Le rideau de fer remonte dans son coffre : l'origine de la pièce est en haut.
+      if (p.open && part.node === 'rideau') m.scale(new Vector3(1, 1 - 0.96 * p.open, 1));
       if (p.open && part.node === 'couvercle') m.multiply(new Matrix4().makeRotationX(-p.open * 1.833));
       // Une pièce qui tourne a son propre maillage (`wheel.ts`) : d'elle, on ne garde ici que la lueur au sol.
       const apart = turns(p.asset, part.node);
@@ -74,11 +85,13 @@ export class Merger {
         out.nor.push(this.v.x, this.v.y, this.v.z);
         if (part.neon && p.glow !== undefined) out.uv.push(((p.glow % 8) + 0.5) / 8, (Math.floor(p.glow / 8) + 0.5) / 8);
         else if (p.paint && !part.neon && swatchOf(part, i) === p.paint.from) out.uv.push(((p.paint.to % 8) + 0.5) / 8, (Math.floor(p.paint.to / 8) + 0.5) / 8);
+        // Hauteur dans la case de palette : même teinte, mais le shader des néons y lit l'usage du bâtiment.
+        else if (part.neon && p.use) out.uv.push(part.uv[i * 2], (Math.floor(part.uv[i * 2 + 1] * 8) + USE[p.use]) / 8);
         else out.uv.push(part.uv[i * 2], part.uv[i * 2 + 1]);
         out.obj.push(p.obj ?? 0);
       }
       for (const i of part.index) out.index.push(base + i);
-      if (part.neon && this.emitters) this.collect(out, base, part.index);
+      if (part.neon && this.emitters) this.collect(out, base, part.index, p.use && SPILL[p.use]);
       if (this.emitters) for (const b of part.bulbs ?? []) {
         const at = this.v.set(b.x, b.y, b.z).applyMatrix4(m).clone(), n = this.v.set(b.nx, 0, b.nz).transformDirection(m);
         this.emitters.set(`porche:${at.x.toFixed(1)},${at.y.toFixed(1)},${at.z.toFixed(1)}`, { x: at.x, y: at.y, z: at.z, nx: n.x, nz: n.z, r: 1, g: 0.66, b: 0.32, area: 1, bulb: true });
@@ -87,7 +100,7 @@ export class Merger {
   }
 
   /** Chaque surface lumineuse éclaire le sol : regroupée par morceaux de 2 m. */
-  private collect(out: Bucket, base: number, index: Uint32Array): void {
+  private collect(out: Bucket, base: number, index: Uint32Array, spill?: number): void {
     const a = new Vector3(), b = new Vector3(), c = new Vector3(), n = new Vector3();
     for (let i = 0; i < index.length; i += 3) {
       const ia = base + index[i], ib = base + index[i + 1], ic = base + index[i + 2];
@@ -102,7 +115,7 @@ export class Merger {
       let e = this.emitters!.get(key);
       if (!e) {
         const k = this.lib.colors;
-        this.emitters!.set(key, (e = { x: 0, y: 0, z: 0, nx: n.x, nz: n.z, r: k[col], g: k[col + 1], b: k[col + 2], area: 0 }));
+        this.emitters!.set(key, (e = { x: 0, y: 0, z: 0, nx: n.x, nz: n.z, r: k[col], g: k[col + 1], b: k[col + 2], area: 0, spill }));
       }
       e.x += a.x * area; e.y += a.y * area; e.z += a.z * area; e.area += area;
     }
@@ -141,8 +154,14 @@ const MAX_ROOFS = 32;
 const FETCH = 420;
 /** Mètres hors de l'image où l'on n'attend plus un modèle : 2 secondes au plus vite, de quoi bâtir le morceau sans figer. */
 const LAST = 90;
-/** À moins de tant de mètres de l'image, un morceau passe à `HURRY` millisecondes par image. */
-const SOON = 50, HURRY = 7;
+/** À moins de tant de mètres de l'image, un morceau passe à `HURRY` millisecondes par image : le plus qu'on prend en jouant. `STEP` : une étape. */
+const SOON = 110, HURRY = 4, STEP = 0.8;
+/** Un saut de la caméra plus long que ça, en mètres, d'une image à l'autre : la ville se bâtit d'un coup, comme au chargement. */
+const LEAP = 40;
+/** Au-delà de cette part de la place réservée aux murs, les morceaux gardés en réserve s'en vont. */
+const FULL = 0.92;
+/** Un morceau à moins de tant de mètres de l'image ne cède pas sa place à un autre, loin devant : un demi-tour le remontrerait. */
+const CLOSE = 75;
 /** Fondu d'une version simple vers le vrai modèle, quand il a lieu à l'image, en secondes : jamais plus d'une demi-seconde. */
 const SWAP_TIME = 0.4;
 
@@ -304,7 +323,7 @@ export class City {
 
     // Rues tracées d'après la carte ; les pavés de la place et le bord du quai restent des modèles.
     this.slabs = new ChunkMesh(this.wetTiles, { vertices: 160_000, indices: 260_000 });
-    this.walls = new ChunkMesh(this.solid, { vertices: 900_000, indices: 1_500_000 }, undefined, 360_000);
+    this.walls = new ChunkMesh(this.solid, { vertices: 1_200_000, indices: 1_900_000 }, undefined, 360_000);
     this.lamps = new ChunkMesh(this.neon, { vertices: 60_000, indices: 90_000 });
     this.caps = new ChunkMesh(this.roofMaterial(), { vertices: 16_000, indices: 30_000 });
     this.slabs.receiveShadow = true;
@@ -357,13 +376,14 @@ export class City {
     const far = farOf(id);
     return this.lib.has(far) ? far : id;
   }
+  private ready(b: BuildingPlacement): boolean { return this.lib.ready([b.asset, ...ladderNeeds(this.map, b)]); }
   private readonly needed = new Map<number, AssetId[]>();
   /** Modèles des bâtiments qui touchent ce morceau. */
   private needs(s: Sector): AssetId[] {
     let list = this.needed.get(s.key);
     if (!list) {
       const { cx, cz, w, d } = s.rect, ids = new Set<AssetId>();
-      for (const b of this.around(s).buildings) { const o = boundsOf(b); if (o.x0 < cx + w && o.x1 > cx && o.z0 < cz + d && o.z1 > cz) ids.add(b.asset); }
+      for (const b of this.around(s).buildings) { const o = boundsOf(b); if (o.x0 < cx + w && o.x1 > cx && o.z0 < cz + d && o.z1 > cz) { ids.add(b.asset); for (const id of ladderNeeds(this.map, b)) ids.add(id); } }
       this.needed.set(s.key, (list = [...ids]));
     }
     return list;
@@ -384,15 +404,16 @@ export class City {
 
   /** `reset` : repart de zéro après la lecture. */
   usage(reset = false): Record<string, unknown> {
-    const out = { morceaux: this.loaded.size, poses: this.builds, tardifs: this.late, simples: this.simple, fondus: this.faded, fondu: U.uSwap.value, fonduMaxS: this.longest, restent: [...this.loaded.values()].reduce((n, l) => n + l.late.length, 0), attente: this.lib.pending(), avanceMin: this.soonest, moyenneMs: this.spent / Math.max(1, this.builds), pireMs: this.worst, toits: this.caps.usage(), murs: this.walls.usage(), sols: this.slabs.usage(), neons: this.lamps.usage() };
-    if (reset) { this.builds = this.late = this.simple = this.faded = this.longest = this.spent = this.worst = 0; this.soonest = Infinity; }
+    const out = { morceaux: this.loaded.size, poses: this.builds, tardifs: this.late, bords: this.holes, simples: this.simple, fondus: this.faded, fondu: U.uSwap.value, fonduMaxS: this.longest, restent: [...this.loaded.values()].reduce((n, l) => n + l.late.length, 0), attente: this.lib.pending(), avanceMin: this.soonest, moyenneMs: this.spent / Math.max(1, this.builds), pireMs: this.worst, toits: this.caps.usage(), murs: this.walls.usage(), sols: this.slabs.usage(), neons: this.lamps.usage() };
+    if (reset) { this.builds = this.late = this.holes = this.simple = this.faded = this.longest = this.spent = this.worst = 0; this.soonest = Infinity; }
     return out;
   }
 
   /**
-   * À chaque image. `sight` : ce que voit la caméra autour d'elle, en mètres : ces morceaux-là doivent être là, quitte à y passer
-   * l'image. Les autres se préparent pendant `budget` millisecondes. `ahead` : avance vers où l'on roule, en mètres : la zone préparée
-   * glisse dans ce sens, sans grandir.
+   * À chaque image. `sight` : ce que voit la caméra autour d'elle, en mètres. Les morceaux se préparent pendant `budget` millisecondes,
+   * ceux qui touchent l'image d'abord : jamais une image entière, sauf après un saut de la caméra. `ahead` : avance vers où l'on roule,
+   * en mètres : la zone préparée glisse dans ce sens, sans grandir. Un morceau dépassé reste là tant qu'un autre ne prend pas sa place :
+   * d'un virage à l'autre, on ne refait pas les mêmes.
    */
   stream(at: { x: number; z: number }, sight: number, budget: number, ahead: { x: number; z: number } = { x: 0, z: 0 }): void {
     this.wild.update((s) => this.sectors.gap(s, at.x, at.z), sight);
@@ -402,28 +423,43 @@ export class City {
     const { sectors } = this, long = Math.hypot(ahead.x, ahead.z), k = long > 0 ? Math.min(1, Math.max(0, KEEP - 6 - sight) / long) : 0, mid = { x: at.x + ahead.x * k, z: at.z + ahead.z * k };
     // Pas pendant le chargement (`budget` 0) : seuls les modèles du départ partent avant de jouer.
     if (budget > 0) this.ask({ x: at.x + ahead.x * 1.5, z: at.z + ahead.z * 1.5 });
-    for (const l of [...this.loaded.values()]) if (sectors.gap(l.sector, mid.x, mid.z) > KEEP) this.unload(l);
+    const start = performance.now(), leap = !budget || !this.seen || sight > AHEAD || Math.hypot(at.x - this.seen.x, at.z - this.seen.z) > LEAP;
+    this.seen = { x: at.x, z: at.z };
+    const near = (s: Sector) => sectors.gap(s, at.x, at.z) < sight + CLOSE;
+    if (leap || this.walls.load > FULL || this.ranks.length < 6) this.lighten(mid, leap, near);
     if (this.building && sectors.gap(this.building.sector, mid.x, mid.z) > KEEP) this.abandon();
     for (const [key, born] of this.born) if (sectors.gap(this.loaded.get(key)!.sector, at.x, at.z) < sight - 12) { this.born.delete(key); this.soonest = Math.min(this.soonest, (performance.now() - born) / 1000); }
-    const start = performance.now();
-    while (this.tail.length && performance.now() - start < budget) this.trail();
-    const wanted = sectors.around(mid.x, mid.z, Math.max(AHEAD, sight)).filter((s) => !this.loaded.has(s.key));
-    if (!wanted.length) return;
+    const wanted = sectors.around(mid.x, mid.z, Math.max(AHEAD, sight)).filter((s) => !this.loaded.has(s.key) && (leap || !this.rivals(s).some((l) => near(l.sector))));
+    if (!wanted.length) { while (this.tail.length && performance.now() - start < budget - STEP) this.trail(); return; }
     // Celui qu'on a commencé d'abord, sauf si un autre manque à l'image.
     const missing = sectors.around(at.x, at.z, sight).filter((s) => !this.loaded.has(s.key));
     if (this.building && missing.length && !missing.some((s) => s.key === this.building!.sector.key)) this.abandon();
-    for (const s of missing) { this.start(s); this.late++; while (!this.step()); while (this.tail.length) this.trail(); }
-    // Le plus proche de l'image d'abord.
-    wanted.sort((a, b) => sectors.gap(a, at.x, at.z) - sectors.gap(b, at.x, at.z));
-    // Le prochain est presque à l'image : mieux vaut trois images un peu chargées qu'un morceau bâti d'un coup.
+    // Sous la caméra même, ou après un saut : tout de suite. Au bord de l'image, il finit d'arriver en quelques images.
+    for (const s of missing) {
+      if (!leap && sectors.gap(s, at.x, at.z) > sight * 0.4) { if (sectors.gap(s, at.x, at.z) < sight - 12) this.holes++; continue; }
+      this.start(s); this.late++; while (!this.step()); while (this.tail.length) this.trail();
+    }
+    // Le plus proche de l'image d'abord, puis de là où elle sera.
+    const soon = { x: at.x + ahead.x * 0.4, z: at.z + ahead.z * 0.4 }, rank = new Map(wanted.map((s) => [s.key, sectors.gap(s, at.x, at.z) + 0.6 * sectors.gap(s, soon.x, soon.z)]));
+    wanted.sort((a, b) => rank.get(a.key)! - rank.get(b.key)!);
+    if (missing.length > 0) wanted.unshift(...missing.filter((s) => !this.loaded.has(s.key)));
+    // Le prochain est presque à l'image : un peu plus de temps.
     if (budget > 0 && sectors.gap(wanted[0], at.x, at.z) < sight + SOON) budget = Math.max(budget, HURRY);
-    while (performance.now() - start < budget) {
-      if (this.tail.length) { this.trail(); continue; }
+    while (performance.now() - start < budget - STEP) {
+      if (this.tail.length && !(missing.length && this.building)) { this.trail(); continue; }
       // Un morceau dont un modèle est en route laisse passer les autres. Trop près, il se bâtit avec les versions simples.
       if (!this.building) { const s = wanted.find((w) => !this.loaded.has(w.key) && (this.lib.ready(this.needs(w)) || sectors.gap(w, at.x, at.z) < sight + LAST)); if (!s) break; this.start(s); }
       this.step();
     }
   }
+  private seen: { x: number; z: number } | null = null;
+  /** Rend le morceau gardé en réserve le plus loin, ou tous : ceux que la zone préparée ne couvre plus. */
+  private lighten(mid: { x: number; z: number }, all: boolean, near: (s: Sector) => boolean): void {
+    const spare = [...this.loaded.values()].map((l) => ({ l, gap: this.sectors.gap(l.sector, mid.x, mid.z) })).filter((o) => o.gap > KEEP && (all || !near(o.l.sector))).sort((a, b) => b.gap - a.gap);
+    for (const { l } of all ? spare : spare.slice(0, 1)) this.unload(l);
+  }
+  /** Images où un morceau manquait encore dans ce que voit la caméra. */
+  private holes = 0;
   /** Morceaux posés, dont ceux qui manquaient déjà à l'image ; temps passé et plus long morceau de travail, en millisecondes. */
   private builds = 0; private late = 0; private spent = 0; private worst = 0;
   /** Heure où chaque morceau a été prêt, tant qu'on ne l'a pas vu, et plus courte avance constatée, en secondes. */
@@ -439,7 +475,8 @@ export class City {
   /** Pose un bâtiment seul. `phase` : voir `SWAP`. */
   private raise(b: BuildingPlacement, asset: AssetId, phase: number): Raised {
     const c = rectCenter(b.rect), emitters = new Map<string, Emitter>(), m = new Merger(this.lib, emitters);
-    m.add({ asset, x: c.x, y: b.y, z: c.z, rotY: turnOf(b), obj: (this.homeRank.get(b.id) ?? 1) + phase });
+    m.add({ asset, x: c.x, y: b.y, z: c.z, rotY: turnOf(b), obj: (this.homeRank.get(b.id) ?? 1) + phase, use: useOf(this.map, b) });
+    if (asset === b.asset) for (const p of ladderOf(this.map, this.lib, b, (this.homeRank.get(b.id) ?? 1) + phase)) m.add(p);
     const shape: Raised['shape'] = [Merger.geometry(m.palette), Merger.geometry(m.neon)], out: Raised = { ...this.stand(shape), shape, spots: [], halos: [] };
     this.emit(emitters, out.spots, out.halos);
     return out;
@@ -465,7 +502,7 @@ export class City {
     }
     const seen: { l: Loaded; late: Late }[] = [];
     for (const l of this.loaded.values()) for (const late of l.late) {
-      if (!this.lib.ready([late.building.asset])) continue;
+      if (!this.ready(late.building)) continue;
       const o = boundsOf(late.building), gap = Math.max(o.x0 - at.x, 0, at.x - o.x1, o.z0 - at.z, at.z - o.z1);
       if (gap > sight + 10) { this.settle(l, late); return; }
       seen.push({ l, late });
@@ -500,9 +537,13 @@ export class City {
     this.gather();
   }
 
+  /** Morceaux posés qui tiennent la même place que celui-ci dans les textures du sol. */
+  private rivals(s: Sector): Loaded[] { return [...this.loaded.values()].filter((l) => (l.sector.ix - s.ix) % RING === 0 && (l.sector.iz - s.iz) % RING === 0); }
   private start(sector: Sector): void {
     if (this.building?.sector.key === sector.key) return;
     this.abandon();
+    // Sa place dans les textures du sol peut être tenue par un morceau dépassé.
+    for (const l of this.rivals(sector)) this.unload(l);
     this.building = { sector, steps: this.build(sector) };
   }
   /** Vrai quand le morceau est posé. */
@@ -586,7 +627,7 @@ export class City {
           out.walls.push(lot.wall); out.lamps.push(lot.lamp);
           continue;
         }
-        if (!this.lib.ready([b.asset])) {
+        if (!this.ready(b)) {
           const late: Late = { building: b, next: null, ...this.raise(b, this.faceOf(b.asset), 0) };
           out.late.push(late);
           spots.push(...late.spots);
@@ -594,8 +635,9 @@ export class City {
           yield;
           continue;
         }
-        const c = rectCenter(b.rect), placed: Placed = { asset: b.asset, x: c.x, y: b.y, z: c.z, rotY: turnOf(b), obj: this.homeRank.get(b.id) ?? 1 };
+        const c = rectCenter(b.rect), placed: Placed = { asset: b.asset, x: c.x, y: b.y, z: c.z, rotY: turnOf(b), obj: this.homeRank.get(b.id) ?? 1, use: useOf(map, b) };
         main.add(placed);
+        for (const p of ladderOf(map, lib, b, placed.obj!)) main.add(p);
         if (b.enterable) {
           this.openRoof(b.id, placed, roofs, out);
           // Plafonniers : trois ampoules chaudes à la planque, des tubes froids à l'épicerie. L'entrepôt du Port reste dans le noir.
@@ -614,8 +656,10 @@ export class City {
         const c = rectCenter(o.rect), p: Placed = { asset: o.asset, x: c.x, y: o.y, z: c.z, rotY: turnOf(o), glow: this.glowOf(o.asset, c.x, c.z) };
         // -1 : jamais effacé par la découpe des murs, le feu doit rester lisible.
         if (o.asset === 'feu_tricolore') { p.obj = -1; main.add(p); this.attach(p, spots, out.halos); continue; }
+        // Son bras se lève : il est dessiné à part (`gate.ts`).
+        if (o.asset === 'barriere_levante') p.without = 'bras';
         if (o.asset === 'arbre') Object.assign(p, this.treeOf(o, c.x, c.z));
-        if (o.asset.startsWith('arbre')) { p.obj = TREE; out.trees.push(p); }
+        if (isTree(o.asset)) { p.obj = TREE; out.trees.push(p); }
         // Voitures et mobilier : ce qu'on vole ou renverse quitte le décor, avec sa lumière.
         const parked = this.park(o, p, out);
         this.attach(p, parked.spots, parked.halos);
@@ -629,7 +673,9 @@ export class City {
       yield;
       for (const key of new Set(out.parked.map((p) => p.key))) {
         const merger = new Merger(lib);
-        for (const p of out.parked) if (p.key === key) merger.add(p.placed);
+        let n = 0;
+        for (const p of out.parked) if (p.key === key) { merger.add(p.placed); if (++n % 6 === 0) yield; }
+        yield;
         // Place pour le bloc complet ; ce qui est déjà pris n'y est pas.
         const all = [merger.palette, merger.neon].map((b) => ({ vertices: b.pos.length / 3, indices: b.index.length }));
         const yard = { wall: this.walls.put({ geometry: Merger.geometry(merger.palette), shadow: true, reserve: all[0] }), lamp: this.lamps.put({ geometry: Merger.geometry(merger.neon), shadow: true, reserve: all[1] }) };
@@ -664,6 +710,7 @@ export class City {
   // --- Ce qui change ------------------------------------------------------------------------------
 
   update(state: GameState | null): void {
+    lightFlats(this.map, state, this.seen, (id) => this.homeRank.get(id) ?? -9);
     // Le jour, un toit ouvert à l'image arrête encore le soleil.
     this.caps.castShadow = U.uDay.value > 0.5;
     const lots = new Map<string, AssetId>();
@@ -737,7 +784,7 @@ export class City {
     Object.assign(lot, { asset, lit });
     if (key !== null) this.light.toggle(key, lot.spots, -1);
     const c = rectCenter(b.rect), turn = turnOf(b), emitters = new Map<string, Emitter>(), merger = new Merger(this.lib, lit ? emitters : null);
-    merger.add({ asset, x: c.x, z: c.z, rotY: turn, obj: 1 });
+    merger.add({ asset, x: c.x, z: c.z, rotY: turn, obj: 1, use: 'veille' });
     this.walls.replace(lot.wall, Merger.geometry(merger.palette));
     this.lamps.replace(lot.lamp, lit ? Merger.geometry(merger.neon) : null);
     lot.spots = []; lot.halos = [];
@@ -892,7 +939,7 @@ export class City {
       if (y < 5.4) {
         spots.push({
           x: x + e.nx * 0.5, y, z: z + e.nz * 0.5, r: e.r, g: e.g, b: e.b,
-          power: Math.min(tube ? 0.62 : 0.34, size * (tube ? 0.62 : 0.24)), radius: tube ? 9 : 5.5, nx: e.nx, nz: e.nz,
+          power: Math.min(tube ? 0.62 : 0.34, size * (tube ? 0.62 : 0.24)) * (tube ? 1 : e.spill ?? 1), radius: tube ? 9 : 5.5, nx: e.nx, nz: e.nz,
         });
       }
       if (tube && size > 0.28) halos.push({ x: x + e.nx * 0.25, y, z: z + e.nz * 0.25, r: e.r, g: e.g, b: e.b, size: 0.55 + size * 0.7, cone: false });

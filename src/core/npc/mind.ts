@@ -1,15 +1,17 @@
 /** Une tête : percevoir, douter, vérifier, réagir. Étalé dans le temps, simplifié avec la distance. */
 import { AI, NPC, PLAYER } from '../../data';
-import { cellCenter, distance, isActive, rectCenter } from '../query';
+import { cellCenter, distance, isActive, isUpstairs, rectCenter } from '../query';
 import { type GameEvent, type Mind, type NoticeCause, type Unit, type Vec2 } from '../types';
-import { interiorOf } from '../world';
+import { inHome, interiorOf, isVenueOpen } from '../world';
 import {
-  HOLD_SUSPICION, THINK_TICKS, createMind, getPoint, go, hold, isHome, isInside, nearestTeam, num, sees, setMode, setPoint, temperOf, type Scene,
+  HOLD_SUSPICION, THINK_TICKS, createMind, getPoint, go, hold, isHome, isInside, nearestTeam, num, onMap, sees, setMode, setPoint, temperOf, type Scene,
 } from './common';
 import { stepDemand } from './demand';
 import { TALK } from './phone';
 import { act, alarm, answered, cutCall, decide, endCall, face, isStartled, react, startCall, strike } from './react';
 import { isShopping, loudness, watch } from './senses';
+import { noticeDoors, sawBrokenDoor } from './tower/neighbours';
+import { folkOfVenue, mayCall, openVenue } from './venue/rules';
 import { addGrudge, grudgeOf, noteSight } from './witness';
 
 // Réglages techniques.
@@ -59,7 +61,7 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
         const mind = createMind(s, u, temperOf(s, u), null, false);
         if (s.player) mind.look = { ...s.player.pos };
         noteSight(ctx.state, ctx.map, mind.memo, u.pos);
-        alarm(s, mind, u, 'arme');
+        alarm(s, mind, u, s.player && s.player.weapon.id === 'poings' ? 'vue' : 'arme');
         break;
       }
       case 'melee':
@@ -81,10 +83,12 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
         // Une sonnerie est faite pour réveiller, et ce n'est pas la sienne.
         const ring = e.cause === 'telephone';
         if (!cry && e.unitId !== null && !ours(e.unitId)) break;
+        // Dans le hall et le couloir d'un immeuble, tout le monde passe : seul compte ce qu'on entend dans le logement ouvert.
+        if ((e.cause === 'pas' || e.cause === 'ascenseur') && isUpstairs(e.pos) && !(s.def && inHome(ctx.map, s.def, e.pos))) break;
         each((mind, u) => {
           if (mind.residentId === null || mind.unitId === e.unitId || mind.mode === 'alerte') return;
           // Des clients marchent, poussent la porte et ont un téléphone.
-          if ((e.cause === 'pas' || e.cause === 'porte' || e.cause === 'telephone') && isShopping(s, mind)) return;
+          if ((e.cause === 'pas' || e.cause === 'porte' || e.cause === 'telephone') && (folkOfVenue(mind) === null ? isShopping(s, mind) : isBusy(s))) return;
           const heard = loudness(s, mind, u, e.pos, e.radius, ring ? TALK.ringAsleep : undefined);
           if (heard > 0) raise(s, mind, NPC.hearing.suspicion * heard * (cry ? CRY_MULT : ring ? TALK.ringMult : 1), 'bruit', e.pos, NPC.suspicion.alerteAt - 1);
         });
@@ -104,16 +108,24 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
         if (mind.residentId !== null) addGrudge(ctx, mind.residentId, 'violence', mind.memo.vuVisage === true);
         if (!u || !isActive(u)) break;
         mind.look = { ...byId.get(e.attackerId!)!.pos };
-        if (mind.mode !== 'alerte') alarm(s, mind, u, 'arme');
+        // Frappé à mains nues ou renversé : il ne crie pas à l'arme.
+        const cause = byId.get(e.attackerId!)!.weapon.id === 'poings' || byId.get(e.attackerId!)!.vehicleId !== null ? 'vue' : 'arme';
+        if (mind.mode !== 'alerte') alarm(s, mind, u, cause);
         else if (mind.reaction !== 'se_battre' && mind.reaction !== 'fuir' && mind.memo.sommeA === undefined) {
           // Obéir ne l'a pas protégé, se cacher non plus.
-          react(s, mind, u, decide(s, mind, u, 1, ['obeir', 'faire_semblant', 'se_cacher', 'appeler']), 'arme');
+          react(s, mind, u, decide(s, mind, u, 1, ['obeir', 'faire_semblant', 'se_cacher', 'appeler']), cause);
         }
         break;
       }
       default:
     }
   }
+}
+
+/** Dans un lieu ouvert, on entend marcher et téléphoner toute la journée. */
+function isBusy(s: Scene): boolean {
+  const here = openVenue(s.ctx.state, s.ctx.map);
+  return here !== null && isVenueOpen(s.ctx.state, here.venue.id);
 }
 
 /** Un corps sous ses yeux : plus de doute possible. */
@@ -167,10 +179,10 @@ function gone(s: Scene, mind: Mind, dead: boolean): void {
     if (mind.call) {
       if (s.now >= mind.call.endsAt) endCall(s, mind, pos);
       else return;
-    } else if (mind.mode === 'alerte' && memo.suite !== true && memo.appele !== true && memo.tait !== true) {
+    } else if (mind.mode === 'alerte' && memo.suite !== true && memo.appele !== true && memo.tait !== true && mayCall(s, mind)) {
       memo.suite = true;
       const w = NPC.reactions[mind.temper];
-      if (ctx.rng.chance(w.appeler / Math.max(1, w.appeler + w.fuir))) {
+      if (memo.victime === true || ctx.rng.chance(w.appeler / Math.max(1, w.appeler + w.fuir))) {
         startCall(s, mind, pos);
         return;
       }
@@ -218,7 +230,7 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
   const { mefiantAt, alerteAt } = NPC.suspicion;
   const seen = watch(s, mind, u);
   // Un client qu'il a déjà vu voler chez lui n'est pas un client.
-  const back = seen !== null && mind.residentId !== null && isShopping(s, mind) && grudgeOf(ctx.state, mind.residentId)?.sawFace === true;
+  const back = seen !== null && mind.residentId !== null && folkOfVenue(mind) === null && isShopping(s, mind) && grudgeOf(ctx.state, mind.residentId)?.sawFace === true;
   if (seen && (seen.gain > 0 || mind.mode !== 'calme' || back)) {
     noteSight(ctx.state, ctx.map, memo, u.pos);
     if (memo.vuVisage === true && mind.residentId !== null) {
@@ -233,7 +245,9 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
     // Pris de court : la surprise fait d'abord un méfiant, puis un alerté.
     raise(s, mind, seen.flagrant ? 100 : seen.gain * dt, seen.armed ? 'arme' : 'vue', seen.unit.pos);
   }
-  if (mind.mode === 'alerte' || !s.home || !s.def || !isHome(s, mind, u)) return;
+  if (mind.mode === 'alerte') return;
+  noticeDoors(s, mind, u, (at) => raise(s, mind, alerteAt - mefiantAt, 'porte_ouverte', at));
+  if (!s.home || !s.def || !isHome(s, mind, u)) return;
   if (mind.asleep) {
     // Un autre s'est levé et a allumé dans la pièce.
     for (const other of Object.values(npc.minds)) {
@@ -244,7 +258,7 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
     return;
   }
   if (memo.porte !== true && memo.averti !== true && (s.home.enteredBy === 'force' || s.home.enteredBy === 'fenetre')) {
-    const hole = cellCenter(s.home.enteredBy === 'force' ? s.def.door : s.def.window);
+    const hole = onMap(s, cellCenter(s.home.enteredBy === 'force' ? s.def.door : s.def.window));
     if (distance(hole, u.pos) <= NPC.vision.range / 2 && sees(s, u.pos, hole)) {
       memo.porte = true;
       raise(s, mind, alerteAt - mefiantAt, 'porte_ouverte', hole);
@@ -264,6 +278,8 @@ function check(s: Scene, mind: Mind, u: Unit): void {
     hold(s, u);
   }
   if (s.now - num(memo, 'surPlaceA') < NPC.suspicion.checkTime) return;
+  // Dans le couloir, une porte enfoncée ne s'explique pas : il prévient.
+  if (sawBrokenDoor(s, mind, u)) { alarm(s, mind, u, 'porte_ouverte'); return; }
   mind.suspicion = 0;
   mind.look = null;
   setMode(s, mind, u, 'calme', null, null);
@@ -275,17 +291,19 @@ function live(s: Scene, mind: Mind, u: Unit): void {
   if (mind.asleep) { hold(s, u); return; }
   const coming = memo.seuilA !== undefined;
   delete memo.seuilA;
+  // Client, employé, vigile : `venue/` les conduit.
+  if (folkOfVenue(mind) !== null) return;
   // Un passant, ou un habitant dont la maison s'est refermée avant qu'il entre.
   if (mind.residentId === null || (coming && !s.def)) {
     if (u.ai) u.ai.role = 'civil';
     delete s.npc.minds[mind.unitId];
     return;
   }
-  if (coming && s.def) { go(s, u, rectCenter(s.def.interior), false); return; }
+  if (coming && s.def) { go(s, u, onMap(s, rectCenter(s.def.interior)), false); return; }
   if (!s.def || !isHome(s, mind, u)) return;
   if (memo.routineA === undefined) memo.routineA = s.now + s.ctx.rng.range(...ROUTINE);
   if (s.now < num(memo, 'routineA')) return;
   memo.routineA = s.now + s.ctx.rng.range(...ROUTINE);
   const spots = interiorOf(s.ctx.map, s.def.id)?.spots ?? [];
-  if (spots.length) go(s, u, s.ctx.rng.pick(spots).pos, false);
+  if (spots.length) go(s, u, onMap(s, s.ctx.rng.pick(spots).pos), false);
 }

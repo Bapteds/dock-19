@@ -39,6 +39,8 @@ const isTeam = (state: GameState, id: EntityId | null) => unitById(state, id)?.f
 export class HomeSounds {
   /** 0 à 1 : la radio s'entend, la musique du jeu lui laisse la place. */
   radio = 0;
+  /** Quelqu'un arrive à l'étage (`tower.ts`) : les mains qui fouillent laissent entendre. */
+  listening = false;
   /** V4. 0 à 1 : le journal parlé couvre la musique du poste (`bulletin.ts`). */
   bulletin = 0;
   private readonly tone: LoopVoice;
@@ -157,7 +159,7 @@ export class HomeSounds {
       this.handsIn -= gameDt;
       if (this.handsIn > 0) return;
       this.handsIn = rand(0.5, 1);
-      this.at(wires ? 'crochetage' : SEARCH[loot].hands, unit.pos, { gain: rand(0.7, 1) });
+      this.at(wires ? 'crochetage' : SEARCH[loot].hands, unit.pos, { gain: rand(0.7, 1) * (this.listening ? 0.6 : 1) });
     }
   }
 

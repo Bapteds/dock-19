@@ -80,7 +80,9 @@ export class Steps {
     const team: Walker[] = [], residents: Walker[] = [];
     for (const unit of mission.units) {
       const mine = unit.faction === 'equipe';
-      if ((!mine && unit.ai?.role !== 'habitant') || unit.life !== 'actif' || unit.carriedBy !== null || unit.vehicleId !== null) continue;
+      // Dans un immeuble, qui marche à cet étage s'entend : policier sur le palier, homme du gang.
+      const intruder = !mine && this.space.floor !== null && (unit.faction === 'police' || unit.faction === 'gang') && (this.space.tiled(unit.pos) || this.space.indoors(unit.pos));
+      if ((!mine && !intruder && unit.ai?.role !== 'habitant') || unit.life !== 'actif' || unit.carriedBy !== null || unit.vehicleId !== null) continue;
       const speed = Math.hypot(unit.pos.x - unit.prevPos.x, unit.pos.z - unit.prevPos.z) / TICK_DT;
       if (speed <= MIN_SPEED || speed >= MAX_SPEED) continue;
       const distance = this.space.distance(unit.pos);

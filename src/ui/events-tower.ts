@@ -1,8 +1,8 @@
 /** Ce que le joueur apprend dans un immeuble : le gardien, les voisins, la porte de la rue, la police dans l'escalier. */
 import { stainMult } from '../core/crime';
-import { distance } from '../core/query';
+import { distance, isActive, placeAt } from '../core/query';
 import type { FloorWay, GameEvent, GameState, Unit } from '../core/types';
-import { floorName, floorOf } from '../core/world';
+import { floorName, floorOf, policeCalls } from '../core/world';
 import { hero } from './direct';
 import type { Overlay } from './overlay';
 import { store } from './store';
@@ -10,7 +10,7 @@ import { store } from './store';
 /** Mètres où il voit la porte de la rue. */
 const SEEN = 14;
 /** Secondes de jeu : quatre policiers dans l'escalier font une seule annonce, un voisin qui râle ne se répète pas. */
-const POLICE_GAP = 12, NEIGHBOUR_GAP = 20;
+const POLICE_GAP = 12, NEIGHBOUR_GAP = 20, PASSAGE_GAP = 8;
 const last = new Map<string, number>();
 /** Vrai si on ne l'a pas dit depuis `gap`. Une autre partie peut avoir une heure plus ancienne. */
 function once(state: GameState, key: string, gap: number): boolean {
@@ -27,6 +27,29 @@ const STAINED = 1.05;
 const complaint = (state: GameState, me: Unit): string => (state.player.masked ? 'Ôte ta cagoule' : me.weapon.id !== 'poings' ? 'Range ton arme' : stainMult(state) > STAINED ? 'Change de vêtements' : 'Il se souvient de toi');
 /** Celui qui vient de barrer le passage, pour qu'il ne dise pas bonjour ensuite. */
 let barred: number | null = null;
+
+/** Mètres où une sirène ne laisse pas de doute, et où un uniforme se reconnaît. Puis ce qu'il en retient, en secondes de jeu. */
+const SIREN = 70, UNIFORM = 25, RECALL = 45;
+/** Sirènes qui ne sont pas celles de la police. */
+const RESCUE: ReadonlySet<string> = new Set(['ambulance', 'camion_pompiers']);
+/** Appelés sur place, ils ne sont les ennemis de personne : leur camp est `civil`. */
+const OFFICERS: ReadonlySet<string | null> = new Set(['agent', 'inspecteur', 'technicien']);
+const isPolice = (u: Unit): boolean => u.faction === 'police' || OFFICERS.has(u.enemy);
+let policeAt = -Infinity;
+/** À chaque image : il voit un policier, ou entend une sirène toute proche. */
+export function watchPolice(state: GameState): void {
+  const me = hero(state), { now } = state.time;
+  if (policeAt > now) policeAt = -Infinity;
+  if (!me || policeAt === now) return;
+  if (state.traffic.vehicles.some((v) => v.siren && v.mode !== 'epave' && !RESCUE.has(v.model) && distance(v.pos, me.pos) < SIREN)
+    || state.mission!.units.some((u) => isPolice(u) && u.visible && isActive(u) && u.pos.level === me.pos.level && distance(u.pos, me.pos) < UNIFORM)) policeAt = now;
+}
+/** A-t-il une raison de penser à la police ? Vue ou entendue à l'instant, ou annoncée pour cette rue par sa radio. */
+function knowsPolice(state: GameState): boolean {
+  if (state.time.now - policeAt < RECALL) return true;
+  const { map } = store.api, tower = map.towers.find((t) => t.id === state.homes.sheet?.towerId);
+  return !!tower && state.phone.unlocked.includes('radio') && policeCalls(state).some((c) => c.place === placeAt(map, tower.door));
+}
 
 export function handleTower(e: GameEvent, events: readonly GameEvent[], state: GameState, overlay: Overlay): void {
   const me = hero(state);
@@ -52,13 +75,16 @@ export function handleTower(e: GameEvent, events: readonly GameEvent[], state: G
       else if (e.change === 'suivie') store.toast('Quelqu\'un passe : la porte est ouverte, vite', 'bon');
       break;
     case 'floor_trip': {
-      // Il l'entend seulement s'ils partent de son étage ou y viennent.
-      const floor = floorOf(me.pos);
-      if (e.done || e.to === null || inside !== e.towerId || (e.to !== floor && e.from !== floor)) break;
-      if (state.homes.trips?.find((t) => t.unit.id === e.unitId)?.unit.faction !== 'police') break;
-      const up = e.to > (e.from ?? 0);
-      if (e.to === floor && floor > 0) { if (once(state, 'police', POLICE_GAP)) store.announce(up ? 'La police monte' : 'La police descend vers toi', BY[e.by] ?? '', 'police', 3); }
-      else if (once(state, `police:${e.to}`, POLICE_GAP)) store.toast(e.to === 0 ? 'La police redescend' : `La police va au ${floorName(e.to)}`, 'mauvais');
+      // Il entend ce qui part de son étage ou y vient. Ses hommes, il les attend.
+      const floor = floorOf(me.pos), who = state.homes.trips?.find((t) => t.unit.id === e.unitId)?.unit;
+      if (e.done || inside !== e.towerId || who?.faction === 'equipe' || (e.by !== 'ascenseur' && e.by !== 'escalier')) break;
+      const police = who !== undefined && isPolice(who) && knowsPolice(state), down = (e.to ?? 0) < (e.from ?? 0);
+      if (e.to === floor) {
+        if (e.pos) overlay.coming(e.by, e.pos, e.arrivesAt, police);
+        if (police) { if (once(state, 'police', POLICE_GAP)) store.announce(down ? 'La police descend' : 'La police monte', BY[e.by] ?? '', 'police', 3); }
+        // Rien ne dit qui c'est : un voisin qui rentre fait le même bruit.
+        else if (once(state, `passage:${e.by}`, PASSAGE_GAP)) store.toast(e.by === 'escalier' ? 'Des pas dans l\'escalier' : down ? 'L\'ascenseur descend' : 'L\'ascenseur monte');
+      } else if (e.from === floor && police && once(state, `police:${e.to}`, POLICE_GAP)) store.toast(!e.to ? 'La police redescend' : `La police va au ${floorName(e.to)}`, 'mauvais');
       break;
     }
     default:

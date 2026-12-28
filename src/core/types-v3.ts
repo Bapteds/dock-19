@@ -339,6 +339,8 @@ export interface VenueState {
 export const DEALER_IDS = ['auto_lilas', 'salon'] as const;
 /** L'ancien vendeur garde `estate.forSale` et n'a pas d'identifiant. */
 export type DealerId = (typeof DEALER_IDS)[number];
+/** Ceux qui ont un stock à eux. La casse suit `ESTATE.scrapyard` : ni essai, ni voiture exposée. */
+export type SellerId = DealerId | 'casse';
 export interface CarOffer {
   model: VehicleId; tint: number; price: number;
   /** Part de la vie du véhicule, 0 à 1. Absent : neuve. */
@@ -800,7 +802,7 @@ export interface EstateState {
   /** V4. Une agence règle plaintes, candidats et retards contre une commission. */
   agency: { active: boolean; since: number };
   /** Les nouveaux vendeurs. Une entrée à la première visite. */
-  dealers?: Partial<Record<DealerId, DealerState>>;
+  dealers?: Partial<Record<SellerId, DealerState>>;
   testDrive?: TestDrive;
 }
 
@@ -907,7 +909,7 @@ export type PropertyCommand =
   | { type: 'answer_tenant'; propertyId: string }
   | { type: 'evict_tenant'; propertyId: string }
   /** `index` dans `estate.forSale`. `place` : 'planque' ou l'id d'un bien « garage ». */
-  | { type: 'buy_car'; index: number; place: string; /** Absent : l'ancien vendeur, `estate.forSale`. */ dealerId?: DealerId }
+  | { type: 'buy_car'; index: number; place: string; /** Absent : l'ancien vendeur, `estate.forSale`. */ dealerId?: SellerId }
   | { type: 'repaint_car'; vehicleId: EntityId; tint: number }
   | { type: 'move_car'; vehicleId: EntityId; place: string };
 

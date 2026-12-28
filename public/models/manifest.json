@@ -1421,6 +1421,23 @@
       ],
       "animations": []
     },
+    "barriere_levante": {
+      "file": "objets/barriere_levante.glb",
+      "category": "accessoire",
+      "tris": 206,
+      "bytes": 9140,
+      "min": [
+        -2.49,
+        0,
+        -0.2
+      ],
+      "max": [
+        2.46,
+        1.08,
+        0.2
+      ],
+      "animations": []
+    },
     "bateau": {
       "file": "ville/bateau.glb",
       "category": "batiment",
@@ -4838,6 +4855,23 @@
       ],
       "animations": []
     },
+    "enseigne_galerie": {
+      "file": "objets/enseigne_galerie.glb",
+      "category": "accessoire",
+      "tris": 326,
+      "bytes": 9264,
+      "min": [
+        -2,
+        0,
+        -0.48
+      ],
+      "max": [
+        2,
+        7.995,
+        0.48
+      ],
+      "animations": []
+    },
     "entrepot": {
       "file": "ville/entrepot.glb",
       "category": "batiment",
@@ -4988,6 +5022,23 @@
         0.838,
         1.856,
         0.287
+      ],
+      "animations": []
+    },
+    "fanions": {
+      "file": "objets/fanions.glb",
+      "category": "accessoire",
+      "tris": 340,
+      "bytes": 9864,
+      "min": [
+        -3.986,
+        0,
+        -0.065
+      ],
+      "max": [
+        3.986,
+        4,
+        0.065
       ],
       "animations": []
     },
@@ -6827,6 +6878,397 @@
       ],
       "animations": []
     },
+    "lieu_accueil": {
+      "file": "interieurs/lieu_accueil.glb",
+      "category": "accessoire",
+      "tris": 334,
+      "bytes": 12140,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        1.2,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_brancard": {
+      "file": "interieurs/lieu_brancard.glb",
+      "category": "accessoire",
+      "tris": 306,
+      "bytes": 8256,
+      "min": [
+        -0.5,
+        0,
+        -1
+      ],
+      "max": [
+        0.5,
+        1,
+        1
+      ],
+      "animations": []
+    },
+    "lieu_caisse": {
+      "file": "interieurs/lieu_caisse.glb",
+      "category": "accessoire",
+      "tris": 287,
+      "bytes": 9976,
+      "min": [
+        -1,
+        0,
+        -1
+      ],
+      "max": [
+        1,
+        1.2,
+        1
+      ],
+      "animations": []
+    },
+    "lieu_casiers": {
+      "file": "interieurs/lieu_casiers.glb",
+      "category": "accessoire",
+      "tris": 252,
+      "bytes": 7276,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        1.9,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_fourneau": {
+      "file": "interieurs/lieu_fourneau.glb",
+      "category": "accessoire",
+      "tris": 378,
+      "bytes": 11404,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        1.8,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_frais": {
+      "file": "interieurs/lieu_frais.glb",
+      "category": "accessoire",
+      "tris": 282,
+      "bytes": 9968,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        2,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_guichet": {
+      "file": "interieurs/lieu_guichet.glb",
+      "category": "accessoire",
+      "tris": 368,
+      "bytes": 8436,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        2,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_kiosque": {
+      "file": "interieurs/lieu_kiosque.glb",
+      "category": "accessoire",
+      "tris": 306,
+      "bytes": 8672,
+      "min": [
+        -1.5,
+        0,
+        -1.5
+      ],
+      "max": [
+        1.5,
+        2.6,
+        1.5
+      ],
+      "animations": []
+    },
+    "lieu_mannequin": {
+      "file": "interieurs/lieu_mannequin.glb",
+      "category": "accessoire",
+      "tris": 382,
+      "bytes": 10880,
+      "min": [
+        -0.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        0.5,
+        1.9,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_mur_chaussures": {
+      "file": "interieurs/lieu_mur_chaussures.glb",
+      "category": "accessoire",
+      "tris": 377,
+      "bytes": 10668,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        2.2,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_piste_danse": {
+      "file": "interieurs/lieu_piste_danse.glb",
+      "category": "accessoire",
+      "tris": 82,
+      "bytes": 5180,
+      "min": [
+        -2,
+        0,
+        -2
+      ],
+      "max": [
+        2,
+        0.1,
+        2
+      ],
+      "animations": []
+    },
+    "lieu_platines": {
+      "file": "interieurs/lieu_platines.glb",
+      "category": "accessoire",
+      "tris": 264,
+      "bytes": 8660,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        1.3,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_podium_auto": {
+      "file": "interieurs/lieu_podium_auto.glb",
+      "category": "accessoire",
+      "tris": 142,
+      "bytes": 6224,
+      "min": [
+        -2,
+        0,
+        -3
+      ],
+      "max": [
+        2,
+        0.15,
+        3
+      ],
+      "animations": []
+    },
+    "lieu_portant": {
+      "file": "interieurs/lieu_portant.glb",
+      "category": "accessoire",
+      "tris": 396,
+      "bytes": 10928,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        1.5,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_porte_coffre": {
+      "file": "interieurs/lieu_porte_coffre.glb",
+      "category": "accessoire",
+      "tris": 384,
+      "bytes": 10924,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        2.4,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_presentoir_tech": {
+      "file": "interieurs/lieu_presentoir_tech.glb",
+      "category": "accessoire",
+      "tris": 294,
+      "bytes": 10364,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        1.1,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_rayon_a": {
+      "file": "interieurs/lieu_rayon_a.glb",
+      "category": "accessoire",
+      "tris": 338,
+      "bytes": 9036,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        1.8,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_rayon_b": {
+      "file": "interieurs/lieu_rayon_b.glb",
+      "category": "accessoire",
+      "tris": 374,
+      "bytes": 12896,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        1.8,
+        0.5
+      ],
+      "animations": []
+    },
+    "lieu_rideau": {
+      "file": "interieurs/lieu_rideau.glb",
+      "category": "accessoire",
+      "tris": 128,
+      "bytes": 5880,
+      "min": [
+        -0.5,
+        0,
+        -0.1
+      ],
+      "max": [
+        0.5,
+        2.4,
+        0.1
+      ],
+      "animations": []
+    },
+    "lieu_ring": {
+      "file": "interieurs/lieu_ring.glb",
+      "category": "accessoire",
+      "tris": 530,
+      "bytes": 11728,
+      "min": [
+        -2.5,
+        0,
+        -2.5
+      ],
+      "max": [
+        2.5,
+        1.4,
+        2.5
+      ],
+      "animations": []
+    },
+    "lieu_table_resto": {
+      "file": "interieurs/lieu_table_resto.glb",
+      "category": "accessoire",
+      "tris": 396,
+      "bytes": 9532,
+      "min": [
+        -1,
+        0,
+        -1
+      ],
+      "max": [
+        1,
+        0.9,
+        1
+      ],
+      "animations": []
+    },
+    "lieu_tapis_course": {
+      "file": "interieurs/lieu_tapis_course.glb",
+      "category": "accessoire",
+      "tris": 196,
+      "bytes": 8160,
+      "min": [
+        -0.5,
+        0,
+        -1
+      ],
+      "max": [
+        0.5,
+        1.4,
+        1
+      ],
+      "animations": []
+    },
+    "lieu_vitrine_bijoux": {
+      "file": "interieurs/lieu_vitrine_bijoux.glb",
+      "category": "accessoire",
+      "tris": 290,
+      "bytes": 9504,
+      "min": [
+        -1,
+        0,
+        -0.5
+      ],
+      "max": [
+        1,
+        1.2,
+        0.5
+      ],
+      "animations": []
+    },
     "lilas_balancelle": {
       "file": "ville/lilas_balancelle.glb",
       "category": "accessoire",
@@ -7762,6 +8204,23 @@
       ],
       "animations": []
     },
+    "panneau_prix_auto": {
+      "file": "objets/panneau_prix_auto.glb",
+      "category": "accessoire",
+      "tris": 54,
+      "bytes": 3400,
+      "min": [
+        -0.48,
+        0,
+        -0.15
+      ],
+      "max": [
+        0.48,
+        1.4,
+        0.13
+      ],
+      "animations": []
+    },
     "passant_1": {
       "file": "personnages/passant_1.glb",
       "category": "personnage",
@@ -8235,6 +8694,23 @@
         5.75,
         4.71,
         3.5
+      ],
+      "animations": []
+    },
+    "pile_epaves": {
+      "file": "objets/pile_epaves.glb",
+      "category": "accessoire",
+      "tris": 526,
+      "bytes": 14408,
+      "min": [
+        -0.967,
+        0.04,
+        -1.985
+      ],
+      "max": [
+        0.977,
+        3.386,
+        1.977
       ],
       "animations": []
     },
@@ -8728,6 +9204,23 @@
         0.198,
         0.232,
         0.05
+      ],
+      "animations": []
+    },
+    "sac_repas": {
+      "file": "objets/sac_repas.glb",
+      "category": "accessoire",
+      "tris": 158,
+      "bytes": 5668,
+      "min": [
+        -0.13,
+        -0.42,
+        -0.091
+      ],
+      "max": [
+        0.13,
+        0.006,
+        0.091
       ],
       "animations": []
     },
@@ -9632,40 +10125,6 @@
       ],
       "animations": []
     },
-    "vendeur_fanions": {
-      "file": "objets/vendeur_fanions.glb",
-      "category": "accessoire",
-      "tris": 340,
-      "bytes": 9888,
-      "min": [
-        -3.991,
-        0,
-        -0.07
-      ],
-      "max": [
-        3.991,
-        3.4,
-        0.07
-      ],
-      "animations": []
-    },
-    "vendeur_panneau_prix": {
-      "file": "objets/vendeur_panneau_prix.glb",
-      "category": "accessoire",
-      "tris": 98,
-      "bytes": 4248,
-      "min": [
-        -0.35,
-        0,
-        -0.2
-      ],
-      "max": [
-        0.35,
-        1.5,
-        0.2
-      ],
-      "animations": []
-    },
     "vendeur_plateau": {
       "file": "objets/vendeur_plateau.glb",
       "category": "accessoire",
@@ -10553,8 +11012,8 @@
     "voiture_luxe_cabriolet": {
       "file": "objets/voiture_luxe_cabriolet.glb",
       "category": "vehicule",
-      "tris": 1526,
-      "bytes": 37468,
+      "tris": 1508,
+      "bytes": 37132,
       "min": [
         -0.95,
         0,

@@ -43,6 +43,7 @@ interface Mark { key: string; pos: Vec2; height: number; tone: string; label: st
   named?: boolean }
 interface Arrow { el: HTMLButtonElement; body: HTMLElement; tip: HTMLElement; html: string; x: number; y: number; pos: Vec2; seen: number; fresh: boolean; place?: Place }
 type Box = Area;
+interface Coming { pos: Vec2; icon: 'ascenseur' | 'escalier'; until: number; police: boolean }
 interface Arrival { key: string; pos: Vec2; faction: 'gang' | 'police'; until: number }
 
 const MAX_ARROWS = 4;
@@ -103,6 +104,8 @@ export function createOverlay(root: HTMLElement) {
   let order: Tag[] = [];
   let floating: Floating[] = [];
   let arrivals: Arrival[] = [];
+  /** Dans un immeuble : par où quelqu'un arrive à son étage, jusqu'à ce qu'il y soit. */
+  const comings = new Map<string, Coming>();
   /** Dernière fois que chaque phrase a été criée. */
   const said = new Map<string, number>();
   let lastMinor = -1e9;
@@ -608,7 +611,13 @@ export function createOverlay(root: HTMLElement) {
       order = [];
       floating = [];
       arrivals = [];
+      comings.clear();
       lastText = 0;
+    },
+    /** Une petite flèche sur la porte de l'ascenseur ou l'escalier. */
+    coming(by: 'ascenseur' | 'escalier', pos: Vec2, until: number, police: boolean): void {
+      const was = comings.get(by);
+      comings.set(by, { pos: { ...pos }, icon: by, until: Math.max(until, was?.until ?? 0), police: police || (was?.police ?? false) });
     },
     frame(frame: Frame): void {
       const { mission } = frame.state;
@@ -719,6 +728,13 @@ export function createOverlay(root: HTMLElement) {
       }
       if (me && isActive(me)) watched(frame.state, me, refresh);
       const marks = wanted(frame.state, mission, squad, goal, frame.alpha).filter((m) => !up || m.key.startsWith('h'));
+      for (const [by, c] of comings) {
+        if (frame.state.time.now >= c.until || c.pos.level !== me?.pos.level) { comings.delete(by); continue; }
+        const tone = c.police ? 'police' : 'cap', html = `${svg(c.icon)}<b class="vers"></b>`;
+        // Hors champ, la flèche du bord de l'écran montre le côté.
+        marks.unshift({ key: `passage:${by}`, pos: c.pos, height: 2.4, tone, label: by === 'ascenseur' ? 'Ascenseur' : 'Escalier', icon: c.icon, text: '', width: 3 });
+        if (!arrows.has(`passage:${by}`)) tag(`passage:${by}`, `tag-lieu passage ${tone}`, c.pos, 2.4, 2.4, 1.1, () => html, refresh);
+      }
       const course = marks.find((x) => x.key === 'nav');
       // Elle a une flèche quand elle est hors champ, son nom quand on la voit.
       if (course && !arrows.has('nav')) place('nav', 'cap', course.pos, 3.4, course.label, course.icon);

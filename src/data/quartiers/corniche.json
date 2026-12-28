@@ -78,7 +78,8 @@
     {"id":"corniche_grande_roue","asset":"corniche_grande_roue","at":[353.2,113.6],"angle":211,"street":"corniche_promenade_1","blind":true},
     {"id":"corniche_buvette_1","asset":"corniche_buvette","at":[411.1,61.5],"angle":40,"street":"corniche_promenade_1","blind":true},
     {"id":"corniche_buvette_2","asset":"corniche_buvette","at":[482.7,-23.5],"angle":59,"street":"corniche_promenade_3","blind":true},
-    {"id":"corniche_buvette_3","asset":"corniche_buvette","at":[544.3,-104.0],"angle":48,"street":"corniche_promenade_est_1","blind":true}
+    {"id":"corniche_buvette_3","asset":"corniche_buvette","at":[544.3,-104.0],"angle":48,"street":"corniche_promenade_est_1","blind":true},
+    {"id":"corniche_salon_auto","asset":"affaires_commerce_a","at":[584.4,-135.2],"angle":213,"street":"corniche_promenade_est_2"}
   ],
   "objects": [
     {"id":"corniche_arbre_avenue_1","asset":"corniche_palmier","at":[380.4,80.8],"angle":91},
@@ -658,7 +659,8 @@
     {"id":"corniche_parvis_embruns","sol":"paves","points":[[342.8,73.9],[345.8,72.0],[349.1,69.9],[352.1,67.9],[354.9,65.8],[357.8,63.6],[360.5,61.2],[357.7,58.1],[355.1,60.3],[352.4,62.4],[349.6,64.4],[346.8,66.4],[343.6,68.4],[340.6,70.3]]},
     {"id":"corniche_parvis_rosa","sol":"paves","points":[[494.4,-100.0],[510.2,-118.2],[515.0,-114.0],[499.2,-95.8]]},
     {"id":"corniche_parvis_azur","sol":"paves","points":[[388.0,-107.2],[415.4,-95.0],[412.9,-89.5],[385.5,-101.7]]},
-    {"id":"corniche_parvis_hotel_3","sol":"paves","points":[[449.3,-228.3],[481.0,-232.8],[482.0,-225.8],[450.3,-221.4]]}
+    {"id":"corniche_parvis_hotel_3","sol":"paves","points":[[449.3,-228.3],[481.0,-232.8],[482.0,-225.8],[450.3,-221.4]]},
+    {"id":"corniche_salon_parvis","sol":"paves","points":[[602.13,-133.6],[578.65,-118.35],[565.03,-139.32],[588.52,-154.57]]}
   ],
   "allees": [
     {"id":"corniche_passage_embruns","sol":"paves","largeur":3,"points":[[367,-19],[369.5,-4],[372,10],[374,18],[366,30],[368,44]]},

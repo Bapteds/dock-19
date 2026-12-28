@@ -19,9 +19,9 @@ def livrer(nom, points=(), libre=False):
     clan.export(nom)
 
 
-def battant(charniere):
-    """Les pièces dessinées jusqu'ici deviennent `porte`, qui tourne autour de sa charnière."""
-    fusion('porte', charniere)
+def battant(charniere, nom='porte'):
+    """Les pièces dessinées jusqu'ici deviennent `porte` (ou une autre pièce mobile), qui bouge autour de sa charnière."""
+    fusion(nom, charniere)
 
 
 def tige(p, q, e, color):

@@ -251,8 +251,16 @@ const collect = (c: CaseFile['clues'][number]): void => { c.collected = true; };
 
 /** Ceux qui montent. Les derniers gardent la porte et le véhicule, mais jamais plus de la moitié ; seul, il monte. */
 const climbers = (call: EmergencyCall): EntityId[] => call.unitIds.slice(0, call.unitIds.length - Math.min(HOMES.tower.pursuit.hallKeep, Math.floor(call.unitIds.length / 2)));
-/** Les fait monter. Vrai dès que l'un d'eux y est, ou qu'il n'y a personne à attendre. */
+/**
+ * Les fait monter. Vrai dès que l'un d'eux y est, ou qu'il n'y a personne à attendre. La voiture est souvent là bien avant l'heure annoncée : ils
+ * attendent devant la porte, puis partent juste à temps pour être à l'étage à l'heure dite.
+ */
 function climb(ctx: SimContext, call: EmergencyCall): boolean {
+  if (ctx.state.time.now < call.arrivesAt - tripTime(null, floorOf(call.pos), 'ascenseur')) {
+    const door = streetSide(ctx.map, call.pos);
+    for (const id of call.unitIds) { const u = actorOf(ctx, id); if (u) walkTo(ctx, u, door, call.pos); }
+    return false;
+  }
   const up = climbers(call).filter((id) => tripOf(ctx.state, id) !== null || actorOf(ctx, id) !== null);
   return !up.length || up.map((id) => { const u = actorOf(ctx, id); return u !== null && goUp(ctx, u, call.pos); }).some(Boolean);
 }

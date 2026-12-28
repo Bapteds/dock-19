@@ -27,6 +27,7 @@ import { TeamAlert } from './remote';
 import { Report } from './report';
 import { applyScale } from './scale';
 import { store, useGame, useLocal } from './store';
+import { watchPolice } from './events-tower';
 import { closeLift, watchLift } from './tower';
 import './style.css';
 
@@ -160,6 +161,7 @@ export function createUi(root: HTMLElement, api: GameApi, history: SaveHistory |
       // Changer de ville garde le même objet d'état : tout ce qui montrait l'ancienne se referme.
       if (frame.state !== current || frame.events.some((e) => e.type === 'city_left')) enter(frame.state);
       if (V4_OPEN) watchCases(frame.state);
+      watchPolice(frame.state);
       if (frame.events.length) handleEvents(frame.events, frame.state, overlay);
       watchGuides(frame.state);
       watchLift(frame.state);

@@ -31,6 +31,7 @@ PALETTES = {
     'cote': dict(murs='blanc_sale blanc volet_bleu bois_clair pierre rouge_fonce', toits='ardoise zinc tuile_rose', accents='bleu rouge', lumiere='fenetre_chaude, rare'),
     'ancienne': dict(murs='crepi brique crepi_bleu pierre crepi_vert creme', toits='tuile ardoise zinc gravier tuile_claire', accents='violet orange rouge_fonce', lumiere='fenetre_chaude'),
     'commun': None,
+    'lieux': None,   # vague 5 : bâtiments où l'on entre, identifiants imposés par docs/grande-carte/ETAT-LIEUX.md
 }
 
 
@@ -42,7 +43,7 @@ class Quartier:
 
     # --- déclarations --------------------------------------------------------------------------------
     def _pose(self, ident, r):
-        if self.id != 'commun' and not ident.startswith(self.id + '_'):
+        if self.palette and not ident.startswith(self.id + '_'):
             raise SystemExit(f'[clan] {ident} refusé : un identifiant commence par « {self.id}_ »')
         if ident in self.recettes:
             raise SystemExit(f'[clan] {ident} refusé : recette écrite deux fois')

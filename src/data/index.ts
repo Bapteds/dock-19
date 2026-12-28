@@ -14,7 +14,7 @@ import type {
   PrisonActId, SquatStage, TenantRole, TenantService, TraceKind, TrialChoice, UpgradeId, VengeanceAnswer, VengeanceKind,
   WayId, WeaknessId,
   AppId, DealWay, FavorId, FriendId, PhoneModel, QuarterTurn, TradeId,
-  QuarterData, StreetKind,
+  QuarterData, StreetKind, DealerId, VenueData,
 } from '../core/types';
 import actions from './actions.json';
 import ai from './ai.json';
@@ -39,6 +39,7 @@ import goods from './goods.json';
 import hideout from './hideout.json';
 import homes from './homes.json';
 import justice from './justice.json';
+import lieux from './lieux.json';
 import loot from './loot.json';
 import men from './men.json';
 import milestones from './milestones.json';
@@ -557,6 +558,15 @@ export interface EstateData {
   };
   agency: typeof estate.agency;
   cars: Omit<typeof estate.cars, 'models'> & { models: VehicleId[] };
+  /**
+   * Nouveaux vendeurs. Prix d'une offre : `value` du véhicule x `priceMult`, le bas de l'intervalle pour la plus usée (`wear`, part de vie). Jamais sous 6,8 :
+   * réparer coûte peu et une voiture achetée se revend `cars.priceMult` x `resaleShare`, on gagnerait à acheter pour revendre.
+   */
+  dealers: Record<DealerId, { models: VehicleId[]; offers: number; priceMult: Range; wear: Range; refreshInterval: number }>;
+  /** La casse : ce qu'elle vend, puis ce qu'elle paie, en part de `value` x vie restante (`carMult`) ou de `value` pour une épave (`wreckMult`), jamais sous `minPrice`. */
+  scrapyard: { models: VehicleId[]; offers: number; priceMult: number; wear: Range; refreshInterval: number; carMult: number; wreckMult: number; minPrice: number };
+  /** Essai, en secondes : durée, puis retard permis avant le vol. */
+  testDrive: typeof estate.testDrive;
 }
 export interface RemoteData {
   max: number; menMax: number;
@@ -818,6 +828,8 @@ export const GOODS = typed<Record<GoodId, GoodData>>(goods);
 export const NPC = typed<NpcData>(npc);
 export const FINANCE = typed<FinanceData>(finance);
 export const ESTATE = typed<EstateData>(estate);
+/** Lieux de tous les jours, par identifiant de bâtiment. Une boutique ou un comptoir en plus se dessine dans `world/venue`. */
+export const VENUES = lieux as unknown as Record<string, VenueData>;
 export const REMOTE = typed<RemoteData>(remote);
 // V4
 export const NAV = typed<NavData>(nav);

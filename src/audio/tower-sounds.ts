@@ -95,11 +95,11 @@ export const TOWER_SOUNDS = {
   }, { variants: 3, rate: 22050, priority: 3, wet: 0.2, jitter: 0.04, gap: 1 }),
 } satisfies Record<string, SoundDef>;
 
-/** Treuil et câbles : ronflement plein, un galet qui tape à chaque tour. */
+/** Treuil et câbles : ronflement plein, sifflement du réducteur que de petits haut-parleurs rendent aussi, un galet qui tape à chaque tour. */
 function winch(): Float32Array<ArrayBuffer> {
   const seconds = 2.4, s = new Sketch(seconds, 11025);
   // Nombre entier de périodes, sans montée : le raccord ne s'entend pas.
-  for (const [f, g] of [[50, 0.4], [100, 0.6], [150, 0.24], [200, 0.28], [300, 0.12], [425, 0.09]] as const) s.tone({ from: f, gain: g, attack: 0, hold: 3, decay: 1 });
+  for (const [f, g] of [[50, 0.4], [100, 0.6], [150, 0.24], [200, 0.28], [300, 0.2], [425, 0.2], [625, 0.16], [937.5, 0.07]] as const) s.tone({ from: f, gain: g, attack: 0, hold: 3, decay: 1 });
   for (let i = 0; i < 8; i++) s.modes(i * 0.3 + 0.02, [[240, 0.5 * around(1, 0.2), 0.025], [560, 0.25, 0.015]], 0.03);
   const air = new Sketch(seconds + 0.3, 11025).noise({ gain: 1, hold: 3, decay: 1, filter: 'bp', from: 620, q: 0.6 }).loop(0.3, 0.07);
   for (let i = 0; i < s.data.length; i++) s.data[i]! += air[i % air.length]!;

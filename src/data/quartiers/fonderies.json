@@ -48,7 +48,8 @@
     {"id":"fonderies_grue_1","asset":"grue","at":[-242,166.5],"angle":351,"street":"reseau_mer_ouest_2","blind":true},
     {"id":"fonderies_grue_2","asset":"grue","at":[-160,178],"angle":355,"street":"reseau_mer_ouest_1","blind":true},
     {"id":"fonderies_capitainerie","asset":"bureau_port","at":[-298,152.5],"angle":0,"street":"reseau_mer_ouest_2"},
-    {"id":"fonderies_atelier_est","asset":"fonderies_atelier_a","at":[-96.5,43.5],"angle":352,"street":"avenue_ouest_3"}
+    {"id":"fonderies_atelier_est","asset":"fonderies_atelier_a","at":[-96.5,43.5],"angle":352,"street":"avenue_ouest_3"},
+    {"id":"fonderies_casse_bureau","asset":"bois_cabane_a","at":[-133,36],"angle":90,"street":"zone_enseignes_3"}
   ],
   "objects": [
     {"id":"fonderies_arbre_avenue_1","asset":"arbre_avenue","at":[-277,102]},

@@ -79,7 +79,8 @@ Plus trois comptoirs dans l'allée : `glacier`, `cafe`, `fleurs`. Soit **10 bout
 - **Événements** : `venue_changed`, `venue_used`, `test_drive_changed`, `display_car_taken`, `wreck_sold`.
 - **Essai** : 120 s, vendeur passager. Rendue au vendeur : rien à payer sauf la casse. Pas rendue 30 s après, ou vendeur éjecté : `volee`, un vol de voiture ordinaire. Refusé si recherché.
 - **Voiture exposée** : une par vendeur et par semaine du jeu (`theftAt`). Elle sort par la vitrine et arrive dehors, au volant ; alarme immédiate.
-- **4 voitures** : `voiture_luxe_berline`, `_cabriolet`, `_4x4`, `_course`. J'ajoute leurs noms à `VEHICLE_IDS` quand `equilibrage` a écrit leurs quatre fiches dans `vehicles.json`, pas avant. Jamais dans la circulation.
+- **4 voitures** : `voiture_luxe_berline`, `_cabriolet`, `_4x4`, `_course`, dans `VEHICLE_IDS`. Jamais dans la circulation ni chez l'ancien vendeur, jamais repeintes (`PAINTED`).
+- **Stock de la casse** : `estate.dealers.casse`, nombres dans `ESTATE.scrapyard`, achat par `buy_car` avec `dealerId: 'casse'`.
 
 Fonctions que `dev-monde` écrit en premier, exportées par `src/core/world/index.ts` :
 | Fonction | Sens |

@@ -145,6 +145,7 @@ export class Director {
     this.sirens.update(dt, outside, frame?.map ?? null);
     this.aftermath.update(paused ? 0 : gameDt, outside, frame?.map ?? null, ear);
     this.crowd.update(dt, outside, this.heatOfBattle);
+    this.home.listening = this.tower.alert;
     this.home.update(paused ? 0 : gameDt, frame, live);
     this.tower.update(paused ? 0 : gameDt, frame, live);
     this.bulletin.update(paused ? 0 : dt, frame, rush);

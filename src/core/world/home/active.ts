@@ -331,6 +331,7 @@ function readCalls(ctx: SimContext, mission: MissionState, events: readonly Game
     } else if (e.type === 'call_stopped' && e.done) {
       if (mission.memo[`appel_${e.unitId}`] === true) continue;
       mission.memo[`appel_${e.unitId}`] = true;
+      if (active) active.memo.appele = true;
       if (active && home && gapTo(CITY, home, e.pos) <= DOORSTEP) callPolice(ctx, mission, active, home, HOMES.alarm.callDelay, callHeat(ctx, e.pos, HOMES.heat.seen));
       else {
         callPatrol(ctx, mission, e.pos, NPC.call.policeDelay, callHeat(ctx, e.pos, HOMES.heat.seen));
@@ -362,6 +363,7 @@ function closeHome(ctx: SimContext, mission: MissionState | null, active: Active
     const call = state.npc.minds[u.id]?.call;
     if (call && mission && !mission.outcome && mission.memo[`appel_${u.id}`] !== true) {
       mission.memo[`appel_${u.id}`] = true;
+      active.memo.appele = true;
       callPatrol(ctx, mission, home.doorOutside, Math.max(0, call.endsAt - state.time.now) + HOMES.alarm.callDelay, callHeat(ctx, u.pos, HOMES.heat.seen), 'cambriolage');
     }
     u.life = 'parti';
@@ -374,7 +376,7 @@ function closeHome(ctx: SimContext, mission: MissionState | null, active: Active
     if (boss && isActive(boss)) learn(ctx, boss, HOMES.xp.home);
   }
   // Pour les statistiques : ni alarme, ni appel. `active` n'existe plus quand `economy` lit l'événement.
-  if (mission) mission.memo.vol_discret = active.alarm !== 'sonne' && active.policeAt === null;
+  if (mission) mission.memo.vol_discret = active.alarm !== 'sonne' && active.policeAt === null && active.memo.appele !== true;
   if (later && mission) Object.assign(mission.memo, { quitte: home.id, quitte_pris: active.taken });
   else ctx.emit({ type: 'home_left', homeId: home.id, taken: active.taken });
 }

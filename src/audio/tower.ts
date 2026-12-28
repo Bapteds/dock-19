@@ -9,7 +9,7 @@ import type { EntityId, EventOf, FloorTrip, FloorWay, GameEvent, GameState, MapD
 import { floorOf, fromHome, needleAt, sheetOf, towerById } from '../core/world';
 import { HOMES } from '../data';
 import { rand } from './dsp';
-import { LoopVoice, type Engine, type PlayOptions, type Setting } from './engine';
+import { LoopVoice, type Engine, type Placement, type PlayOptions, type Setting } from './engine';
 import type { LoopId, SoundId } from './sounds';
 import type { Space } from './space';
 
@@ -18,12 +18,17 @@ const HUSH = 0.3;
 /** Le personnage change d'étage en un instant : son trajet à lui est resserré. Secondes, puis secondes par étage. */
 const OWN_RIDE = { base: 0.5, perFloor: 0.3 };
 const CLIMBERS_HEARD = 3;
+/**
+ * Quelqu'un vient à cet étage : c'est l'alerte du joueur, elle passe les murs, la fouille et la télévision. `hush` : ce qu'il en reste pendant un
+ * crochetage, plus que du décor. `bell` : la cloche de l'arrivée.
+ */
+const COMING = { wall: 0.85, cutoff: 1500, motor: 1.8, steps: 2, bell: 1.5, hush: 0.7 };
 /** Un bruit d'ascenseur ou d'échelle déjà joué par son événement ne sonne pas une seconde fois. */
 const TOLD_FOR = 3;
 const SCAN_EVERY = 0.5;
 
 /** `go` : la cabine s'ébranle, ou le premier pas sur les marches. */
-interface Trip { by: FloorWay; from: number; to: number; go: number; end: number; mine: boolean; every: number; stepIn: number }
+interface Trip { /** Vers l'étage du personnage, et pas un de ses hommes. */ coming: boolean; by: FloorWay; from: number; to: number; go: number; end: number; mine: boolean; every: number; stepIn: number }
 interface Neighbour { key: string; pos: Vec2; loop: 'tele_mur' | 'voix_mur' }
 interface Wall { loop: LoopVoice; id: LoopId; level: number; cutoff: number; key: string | null; pos: Vec2 }
 
@@ -34,11 +39,13 @@ function chance(name: string): number {
   return ((h ^ (h >>> 13)) >>> 0) / 2 ** 32;
 }
 /** Ce que la cage laisse passer d'un étage à l'autre. */
-const shaft = (gap: number) => ({ gain: 1 / (1 + 0.9 * gap), cutoff: gap < 0.4 ? 9000 : 3200 * Math.exp(-0.42 * gap) });
+const shaft = (gap: number, coming = false) => ({ gain: 1 / (1 + (coming ? 0.45 : 0.9) * gap), cutoff: gap < 0.4 ? 9000 : 3200 * Math.exp(-0.42 * gap) });
 
 export class TowerSounds {
   /** Une serrure est en cours, ici ou à la porte d'une maison. */
   picking = false;
+  /** Quelqu'un arrive à cet étage : la fouille et les voisins lui laissent la place. */
+  alert = false;
   private open: ReturnType<typeof sheetOf> = null;
   private readonly bed: LoopVoice;
   private readonly motor: LoopVoice;
@@ -102,22 +109,27 @@ export class TowerSounds {
     const { plan } = this.open!;
     return by === 'ascenseur' ? plan.lift.at : by === 'echelle' ? (plan.ladder ?? plan.back)?.at ?? plan.stairs.at : plan.stairs.at;
   }
-  private play(sound: SoundId, by: FloorWay, floor: number, options: PlayOptions = {}): void {
+  private hear(by: FloorWay, coming: boolean): Placement {
+    const pos = this.wayAt(by), at = this.space.place(pos, 9), wall = this.space.wall(pos);
+    return coming && wall.gain < COMING.wall ? { ...at, gain: (at.gain / wall.gain) * COMING.wall, cutoff: COMING.cutoff } : at;
+  }
+  private play(sound: SoundId, by: FloorWay, floor: number, options: PlayOptions = {}, coming = false): void {
     if (!this.open) return;
-    const at = this.space.place(this.wayAt(by), 9), { gain, cutoff } = shaft(Math.abs(floor - this.open.sheet.floor));
+    const at = this.hear(by, coming), { gain, cutoff } = shaft(Math.abs(floor - this.open.sheet.floor), coming);
     this.engine.play(sound, { ...options, at: { ...at, gain: at.gain * gain, cutoff: Math.min(at.cutoff, cutoff), wet: at.wet * (this.picking ? 0.5 : 1) } });
   }
   private follow(id: EntityId, t: Pick<FloorTrip, 'from' | 'to' | 'by' | 'arrivesAt'>, now: number, hurry: boolean): void {
     const from = t.from ?? 0, to = t.to ?? 0, known = this.trips.get(id);
     if (from === to || t.arrivesAt <= now || (known?.end === t.arrivesAt && known.to === to)) return;
     const { perFloor } = HOMES.tower[t.by === 'ascenseur' ? 'lift' : t.by === 'echelle' ? 'ladder' : 'stairs'];
-    this.trips.set(id, { by: t.by, from, to, go: Math.max(now, t.arrivesAt - perFloor * Math.abs(to - from)), end: t.arrivesAt, mine: false, every: t.by === 'echelle' ? 0.42 : hurry ? 0.29 : 0.42, stepIn: rand(0, 0.25) });
+    this.trips.set(id, { coming: false, by: t.by, from, to, go: Math.max(now, t.arrivesAt - perFloor * Math.abs(to - from)), end: t.arrivesAt, mine: false, every: t.by === 'echelle' ? 0.42 : hurry ? 0.29 : 0.42, stepIn: rand(0, 0.25) });
     if (t.by !== 'ascenseur' || !this.open) return;
     this.play('ascenseur_appel', 'ascenseur', from);
     this.play('ascenseur_portes', 'ascenseur', from, { delay: Math.max(0.35, Math.min(1.3, t.arrivesAt - now - perFloor * Math.abs(to - from) - 0.7)) });
   }
   private updateTrips(gameDt: number, live: GameState | null, hush: number): void {
     const { open } = this;
+    this.alert = false;
     if (!open || !live) {
       if (!open) this.trips.clear();
       return this.motor.set(0);
@@ -125,30 +137,33 @@ export class TowerSounds {
     const now = live.time.now, inTower = (live.homes.trips ?? []).filter((t) => t.towerId === open.tower.id);
     for (const t of inTower) this.follow(t.unit.id, t, now, t.why === 'poursuite' || t.why === 'appel');
     const me = open.sheet.floor;
-    let loudest: { gain: number; cutoff: number; rate: number } | null = null;
+    let loudest: { gain: number; cutoff: number; coming: boolean; rate: number } | null = null;
     const climbers: { trip: Trip; floor: number }[] = [];
     for (const [id, t] of this.trips) {
+      const why = inTower.find((o) => o.unit.id === id)?.why;
+      if (why) t.coming = t.to === me && why !== 'equipe';
+      this.alert ||= t.coming;
       if (now >= t.end) {
         this.trips.delete(id);
         if (t.by !== 'ascenseur') continue;
-        this.play('ascenseur_sonnette', 'ascenseur', t.to);
-        this.play('ascenseur_portes', 'ascenseur', t.to, { delay: 0.3 });
+        this.play('ascenseur_sonnette', 'ascenseur', t.to, t.coming ? { gain: COMING.bell, priority: 5 } : {}, t.coming);
+        this.play('ascenseur_portes', 'ascenseur', t.to, { delay: 0.3 }, t.coming);
         continue;
       }
       // Tombé, rappelé ou arrivé avant l'heure.
-      if (!t.mine && !inTower.some((o) => o.unit.id === id)) { this.trips.delete(id); continue; }
+      if (!t.mine && !why) { this.trips.delete(id); continue; }
       if (now < t.go) continue;
       const share = (now - t.go) / Math.max(0.1, t.end - t.go), floor = t.from + (t.to - t.from) * share;
       if (t.by !== 'ascenseur') { climbers.push({ trip: t, floor }); continue; }
-      const heard = t.mine ? { gain: 0.9, cutoff: 1500 } : shaft(Math.abs(floor - me));
+      const { gain, cutoff } = t.mine ? { gain: 0.9, cutoff: 1500 } : shaft(Math.abs(floor - me), t.coming), heard = { gain: gain * (t.coming ? COMING.motor : 1), cutoff, coming: t.coming };
       // Il s'élance, tient son régime, puis ralentit avant l'étage.
       const rate = 0.72 + 0.28 * Math.min(1, (now - t.go) / 0.5, (t.end - now) / 0.6 + 0.2);
       if (!loudest || heard.gain > loudest.gain) loudest = { ...heard, rate };
     }
     if (loudest) {
-      const at = this.space.place(open.plan.lift.at, 9);
+      const at = this.hear('ascenseur', loudest.coming);
       this.motor.echo(0.25);
-      this.motor.set(0.5 * at.gain * loudest.gain * hush, at.pan, Math.min(at.cutoff, loudest.cutoff), loudest.rate);
+      this.motor.set(0.5 * at.gain * loudest.gain * (loudest.coming ? Math.max(hush, COMING.hush) : hush), at.pan, Math.min(at.cutoff, loudest.cutoff), loudest.rate);
     } else this.motor.set(0);
 
     climbers.sort((a, b) => Math.abs(a.floor - me) - Math.abs(b.floor - me));
@@ -156,7 +171,7 @@ export class TowerSounds {
       trip.stepIn -= gameDt;
       if (trip.stepIn > 0) return;
       trip.stepIn = trip.every * rand(0.92, 1.08);
-      if (rank < CLIMBERS_HEARD) this.play(trip.by === 'echelle' ? 'echelon' : 'pas_escalier', trip.by, floor, { gain: rand(0.8, 1) * (this.picking ? 0.6 : 1) });
+      if (rank < CLIMBERS_HEARD) this.play(trip.by === 'echelle' ? 'echelon' : 'pas_escalier', trip.by, floor, { gain: rand(0.8, 1) * (trip.coming ? COMING.steps : 1) * (this.picking ? 0.6 : 1), priority: trip.coming ? 4 : 2 }, trip.coming);
     });
   }
 
@@ -172,7 +187,7 @@ export class TowerSounds {
       case 'ascenseur': {
         const ride = OWN_RIDE.base + OWN_RIDE.perFloor * floors;
         this.play('ascenseur_portes', 'ascenseur', to, { gain: 0.8, pitch: 1.15 });
-        this.trips.set(TowerSounds.ME, { by: 'ascenseur', from, to, go: now + 0.35, end: now + 0.35 + ride, mine: true, every: 1, stepIn: 0 });
+        this.trips.set(TowerSounds.ME, { coming: false, by: 'ascenseur', from, to, go: now + 0.35, end: now + 0.35 + ride, mine: true, every: 1, stepIn: 0 });
         return;
       }
       case 'escalier':
@@ -234,7 +249,7 @@ export class TowerSounds {
     for (const w of this.walls) {
       if (!w.key) { w.loop.set(0); continue; }
       const at = space.place(w.pos, 3.5);
-      w.loop.set(w.level * at.gain * hush, at.pan, Math.min(w.cutoff, at.cutoff));
+      w.loop.set(w.level * at.gain * hush * (this.alert ? 0.5 : 1), at.pan, Math.min(w.cutoff, at.cutoff));
     }
   }
 

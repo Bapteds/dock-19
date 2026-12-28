@@ -2,13 +2,36 @@
 /**
  * Les immeubles où l'on monte : plans, fonctions de `docs/grande-carte/ETAT-IMMEUBLES.md` section 4, puis une visite jouée sans écran.
  *
- *   node tools/check-immeuble.mjs [--immeuble=corniche_bloc_immeuble_1] [--plan]
+ *   node tools/check-immeuble.mjs [--groupe=vieille] [--immeuble=corniche_bloc_immeuble_1] [--plan]
  *
+ * Chaque groupe de `GROUPS` tourne dans son propre processus, trois à la fois : `plans`, puis le parcours joué dans les immeubles de chaque quartier.
  * Échec : un passage bouché, un logement sans accès, quelqu'un perdu en changeant d'étage. Moins d'une minute.
  */
+import { spawn } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { ROOT, charge, oublie } from './check-ville.mjs';
 
 const opt = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => { const [k, ...v] = a.slice(2).split('='); return [k, v.join('=') || true]; }));
+/** `plans`, et le début de l'identifiant des immeubles. Les plus longs d'abord. */
+const GROUPS = ['terrasses', 'affaires', 'vieille', 'ancienne', 'corniche', 'plans'], ATONCE = 3;
+if (opt.groupe && !GROUPS.includes(opt.groupe)) { console.log(`Groupes : ${GROUPS.join(', ')}`); process.exit(1); }
+if (!opt.groupe && !opt.immeuble) {
+  const t0 = Date.now(), reste = [...GROUPS], mal = [];
+  const file = async () => {
+    for (let nom = reste.shift(); nom; nom = reste.shift()) {
+      const { code, texte } = await new Promise((fini) => {
+        const fils = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2), `--groupe=${nom}`]); let texte = '';
+        for (const flux of [fils.stdout, fils.stderr]) { flux.setEncoding('utf8'); flux.on('data', (d) => { texte += d; }); }
+        fils.on('close', (code) => fini({ code, texte }));
+      });
+      if (code !== 0) mal.push(nom);
+      console.log(`===== ${nom}\n${texte.trimEnd()}\n`);
+    }
+  };
+  await Promise.all(Array.from({ length: ATONCE }, file));
+  console.log(`${mal.length ? `ECHECS : ${mal.join(', ')}` : 'IMMEUBLES : TOUT PASSE'}, ${((Date.now() - t0) / 1000).toFixed(0)} s`);
+  process.exit(mal.length ? 1 : 0);
+}
 const src = (p) => JSON.stringify(`${ROOT}src/core/${p}`);
 const { ville: V, file } = await charge({
   plus: `export * as JEU from ${src('sim.ts')}; export * as TYPES from ${src('types.ts')}; export * as Q from ${src('query.ts')}; export * as LIEU from ${src('world/geometry.ts')};
@@ -17,8 +40,8 @@ const { ville: V, file } = await charge({
 const { JEU, TYPES, Q, LIEU, NAIT, NAPPE, REMISE, TRAJETS, ESTATE, MONDE: W } = V, map = W.getMap();
 let fautes = 0;
 const dit = (ok, texte) => { if (!ok) fautes++; console.log(`${ok ? 'ok   ' : 'ECHEC'} ${texte}`); };
-const towers = map.towers.filter((t) => !opt.immeuble || t.id === opt.immeuble);
-dit(towers.length > 0, `${towers.length} immeubles, ${W.flatsOf(map).length} appartements : ${W.flatsOf(map).map((h) => h.id.split('/').slice(1).join('/')).join(' ')}`);
+const plans = opt.groupe === 'plans', towers = plans ? [] : map.towers.filter((t) => (opt.immeuble ? t.id === opt.immeuble : t.id.startsWith(`${opt.groupe}_`)));
+if (!plans) dit(towers.length > 0, `${towers.length} immeubles, ${W.flatsOf(map).length} appartements : ${W.flatsOf(map).map((h) => h.id.split('/').slice(1).join('/')).join(' ')}`);
 
 function dessine(plan) {
   const { rect: r } = plan, cells = NAPPE.sheetCells(plan), sign = '.o#', here = (c, x, z) => c && Math.floor(c.x) === x && Math.floor(c.z) === z;
@@ -43,6 +66,8 @@ function neuve() {
   S.phone.nextIncidentAt = Infinity;
 }
 const cx = () => JEU.createContext(S, 0.05), moi = () => S.mission.units.find((u) => u.manId === TYPES.PLAYER_ID), equipe = () => S.mission.units.filter((u) => u.faction === 'equipe');
+/** Un trajet dure selon la longueur du palier et le nombre d'étages : au plus une minute, une seconde de plus une fois fini. */
+const jusque = (fini) => { const ev = []; for (let i = 0; i < 60 && !fini(); i++) ev.push(...joue(1)); ev.push(...joue(1)); return ev; };
 const pose = (u, p) => { u.pos = { ...p }; u.prevPos = { ...p }; u.path = []; u.order = null; };
 const monte = (tower, floor, by) => { const n = []; sim.dispatch({ type: 'take_floor', towerId: tower.id, floor, by }); n.push(...joue(0.05)); return n; };
 
@@ -83,7 +108,9 @@ for (const tower of towers) {
   let ev = monte(tower, 0, 'porte');
   dit(S.homes.sheet?.floor === 0 && equipe().every((u) => u.pos.level === 10) && ev.some((e) => e.type === 'floor_changed'), 'entrés dans le hall à trois');
   const plan = () => NAPPE.sheetOf(S, map).plan;
-  pose(boss, plan().lift.at); ev = monte(tower, tower.floors, 'ascenseur');
+  // Grand hall : ses hommes d'abord près de lui, plus loin ils prendraient l'escalier.
+  for (const u of [a, b, boss]) pose(u, plan().lift.at);
+  ev = monte(tower, tower.floors, 'ascenseur');
   dit(S.homes.sheet?.floor === tower.floors && equipe().length === total && !S.homes.trips, 'montés au dernier étage');
   // « Tenir » : même à côté de lui, ils gardent le palier ; puis il les rappelle.
   sim.dispatch({ type: 'squad_order', order: 'tenir', at: null, targetId: null }); joue(0.1);
@@ -94,7 +121,7 @@ for (const tower of towers) {
   sim.dispatch({ type: 'squad_order', order: 'suivre', at: null, targetId: null });
   ev = joue(0.05);
   if (refus(ev)) { console.log(`note  rappel refusé (${refus(ev)}) : à régler dans src/core/ai/squad.ts, ordre posé à la main`); S.mission.sortie.squad = { id: 'suivre', at: null, targetId: null, givenAt: S.time.now }; }
-  joue(12);
+  jusque(() => !S.homes.trips?.some((t) => t.why === 'equipe'));
   dit(!S.homes.trips?.some((t) => t.why === 'equipe') && equipe().length === total && equipe().every((u) => u.pos.level === 10 + tower.floors - 1), 'rappelés, ils le rejoignent');
   sim.dispatch({ type: 'squad_order', order: 'tenir', at: null, targetId: null }); joue(0.1);
   const poste = { ...a.pos };
@@ -113,7 +140,7 @@ for (const tower of towers) {
   dit(aide.life === 'actif' && S.homes.trips?.some((t) => t.unit === aide && t.to === tower.floors && t.why === 'appel'), 'les secours restent à leur étage');
   S.homes.trips = S.homes.trips?.filter((t) => t.unit !== aide);
   dit(W.startTrip(cx(), cop, tower.floors - 1, 'escalier', 'poursuite') && !W.startTrip(cx(), cop, 0, 'escalier', 'poursuite'), 'le policier descend, et pas deux fois');
-  ev = joue(12);
+  ev = jusque(() => !S.homes.trips?.some((t) => t.to === tower.floors - 1));
   const arrive = (u) => ev.some((e) => e.type === 'floor_trip' && e.done && e.pos && e.unitId === u.id && e.to === tower.floors - 1);
   dit(arrive(cop) && (!far || arrive(b)), 'tous arrivés, vus au passage');
   if (opt.plan) console.log('  ', JSON.stringify([S.homes.trips?.map((t) => [t.unit.name, t.from, t.to, t.why]), cop.life, cop.pos.level, ev.filter((e) => e.type === 'floor_trip')]));
@@ -136,7 +163,7 @@ for (const tower of towers) {
     const sans = garde(false), avec = garde(true);
     dit(sans >= 6 && sans <= 10.2 && avec < 1, `garde du hall : il ressort après ${sans.toFixed(1)} s, et ${avec.toFixed(1)} s s'il l'a vu`);
     // Le policier et les hommes loin redescendent vers la rue.
-    joue(60);
+    joue(60 + 6 * tower.floors);
     dit(!S.homes.trips && S.mission.units.filter((u) => u.life === 'actif').every((u) => !u.pos.level || u.pos.level < 10) && equipe().length === total, "l'immeuble fermé, tous sont revenus à la rue");
   } else { pose(boss, plan().stairs.at); }
   cambriole(tower);
@@ -151,7 +178,8 @@ function cambriole(tower) {
   attends(tower, 'fermee');
   pose(moi(), tower.door);
   dit(refus(monte(tower, 0, 'porte')) === 'verrouille', 'la nuit, la porte de la rue est fermée');
-  sim.dispatch({ type: 'enter_home', homeId: tower.id, way: 'crochetage' }); joue(0.05);
+  // Un habitant vient d'ouvrir : on attend qu'elle se referme.
+  for (let i = 0; i < 10 && !S.homes.hall; i++) { if (i) { S.time.now += 9; joue(0.1); } sim.dispatch({ type: 'enter_home', homeId: tower.id, way: 'crochetage' }); joue(0.05); }
   dit(!!S.homes.hall?.lock && W.floorInteractions(S, moi()).some((i) => i.command.type === 'lock_try'), 'crochetage de la porte commencé');
   let ev = crochete(() => S.homes.hall?.lock);
   dit(W.towerDoor(S, tower) === 'ouverte' && ev.some((e) => e.type === 'tower_door' && e.change === 'crochetee'), 'elle cède, le temps de passer');
@@ -173,7 +201,7 @@ function cambriole(tower) {
   if (refus(ev)) console.log('   refus', refus(ev), JSON.stringify(S.homes.towers));
   const doorCell = Q.toCell(W.fromHome(map, home, Q.cellCenter(home.door)));
   dit(S.homes.sheet?.floor === home.floor && !LIEU.isWalkable(S, map, doorCell), 'au bon étage, porte du logement fermée');
-  const shut = plan().flats.find((f) => !f.open);
+  const shut = plan().flats.find((f) => !f.open) ?? Array.from({ length: tower.floors }, (_, i) => NAPPE.sheetLayout(tower, i + 1).flats).flat().find((f) => !f.open);
   pose(moi(), home.doorOutside);
   dit(W.checkHomeCommand(S, { type: 'enter_home', homeId: home.id, way: 'fenetre' }) === 'introuvable' && W.checkHomeCommand(S, { type: 'enter_home', homeId: shut.id, way: 'crochetage' }) === 'verrouille', 'ni fenêtre, ni logement fermé');
   const offres = W.homeInteractions(S).map((i) => i.command);
@@ -218,7 +246,8 @@ function cambriole(tower) {
   S.mission.units = S.mission.units.filter((u) => u.faction === 'equipe');
   Object.assign(S.police, { heat: 0, level: 0 }); S.mission.memo.police_a = null;
   const { exitZone } = S.mission, goods = S.player.bag.length;
-  pose(moi(), LIEU.freeSpot(S, map, Q.rectCenter(exitZone), Q.rectCenter(exitZone))); joue(0.5);
+  const places = []; for (let z = exitZone.cz + 1; z < exitZone.cz + exitZone.d - 1; z++) for (let x = exitZone.cx + 1; x < exitZone.cx + exitZone.w - 1; x++) if (LIEU.isWalkable(S, map, { cx: x, cz: z })) places.push({ x: x + 0.5, z: z + 0.5 });
+  pose(moi(), places[places.length >> 1]); joue(0.1);
   sim.dispatch({ type: 'extract' }); ev = joue(2);
   dit((S.phase === 'bilan' || !S.mission) && !S.homes.trips && !S.homes.sheet, `rentré à la planque, ${goods} objets dans le sac`);
   sim.dispatch({ type: 'close_report' }); joue(0.2);
@@ -235,9 +264,10 @@ function devant(inside, f) {
   return Q.rectCenter(r);
 }
 
+if (plans) neuve();
 delete S.homes.towers;
 // La porte, sur une journée ; un habitant qui passe ; rien d'écrit pour avoir lu.
-const [tower] = towers, before = JSON.stringify(S.homes.list), heures = [];
+const tower = towers[0] ?? map.towers[0], before = JSON.stringify(S.homes.list), heures = [];
 for (let h = 0; h < 48; h++) { S.time.now += 25; heures.push(W.towerDoor(S, tower)); }
 dit(heures.includes('ouverte') && heures.includes('fermee'), "la porte s'ouvre le jour et se ferme la nuit");
 while (W.towerDoor(S, tower) !== 'fermee') S.time.now += 25;
@@ -251,6 +281,7 @@ W.marksOf(S, W.flatsOf(map)[0].id).scouted = 0.5;
 dit(W.homeState(S, W.flatsOf(map)[0].id).scouted === 0.5, 'écrire le garde');
 
 // Les plans des immeubles prévus, tous logements ouverts : d'un seul tenant, de quoi fouiller, et un coffre et une vitrine dans chaque grand appartement.
+if (plans) {
 console.log('\nles immeubles de la carte');
 let lent = 0;
 dit(map.towers.length === 15, `${map.towers.length} immeubles`);
@@ -304,7 +335,9 @@ for (const { id, homeId, kind, name } of ESTATE.flats) {
 }
 dit(map.properties.length === 20 + ESTATE.flats.length && new Set(map.properties.map((p) => p.id)).size === map.properties.length, `${map.properties.length} biens`);
 dit(lent < 500, `plan le plus lent : ${lent.toFixed(0)} ms`);
+  dit(map.towers.every((t) => GROUPS.includes(t.id.split('_')[0])), 'chaque immeuble a son groupe');
+}
 
 oublie(file);
-console.log(fautes ? `\n${fautes} FAUTES` : '\nIMMEUBLES : TOUT PASSE');
+console.log(fautes ? `\n${fautes} FAUTES` : '\nTOUT PASSE');
 process.exit(fautes ? 1 : 0);

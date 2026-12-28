@@ -243,6 +243,8 @@ export const VEHICLE_IDS = [
   'voiture_sport', 'voiture_tout_terrain',
   // V4, secours : appelés par `traffic.callVehicle`, jamais dans la circulation
   'ambulance', 'camion_pompiers', 'depanneuse',
+  // Le Salon (`estate.json`, `dealers`) : jamais dans la circulation, ni chez l'ancien vendeur
+  'voiture_luxe_berline', 'voiture_luxe_cabriolet', 'voiture_luxe_4x4', 'voiture_luxe_course',
 ] as const;
 export type VehicleId = (typeof VEHICLE_IDS)[number];
 

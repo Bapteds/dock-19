@@ -352,7 +352,7 @@ function inside(b: Brain, u: AiUnit): boolean {
   if (!isArresting(u) && mode === 'combat') u.ai.mode = 'mefiant';
   const doubt = mode !== 'fuite' && clue && b.now - num(u, 'bruitA', -Infinity) < DOUBT ? getPoint(u, 'bruit') : null;
   if (doubt && floorOf(doubt) === floor) {
-    if (distance(u.pos, doubt) <= STARE || goTo(b, u, doubt, false)) hold(b, u);
+    if (distance(u.pos, doubt) <= STARE || goTo(b, u, doubt, false)) { hold(b, u); memo.trajet = null; }
     u.heading = headingTo(u.pos, doubt);
     return true;
   }

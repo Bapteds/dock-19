@@ -166,9 +166,9 @@ def voiture_luxe_berline():
 def voiture_luxe_cabriolet():
     debut()
     C, CUIR, W, ess, r = 'blanc_sale', 'rouge', .88, (1.30, -1.26), .33
-    haut = [(2.00, .20), (2.08, .36), (2.05, .58), (1.90, .70), (1.30, .785), (.66, .825), (-1.05, .835), (-1.75, .80), (-2.05, .68), (-2.09, .40), (-2.00, .22)]
+    haut = [(2.00, .23), (2.08, .36), (2.05, .58), (1.90, .70), (1.30, .785), (.66, .825), (-1.05, .835), (-1.75, .80), (-2.05, .68), (-2.09, .40), (-2.00, .24)]
     ret = [(-.12, 0), (-.18, 0), (-.18, -.03), (-.13, -.05), (0, -.06), (0, -.055), (0, -.055), (.08, -.06), (.16, -.05), (.16, 0), (.12, 0)]
-    coque = caisse(haut, ess, .37, r, .20, W, .16, C, ret, 'caoutchouc')
+    coque = caisse(haut, ess, .37, r, .22, W, .16, C, ret, 'caoutchouc')
     d0, d1 = .50, -.40
     # Habitacle creusé, puis la portière dans l'épaisseur qui reste.
     percer((coque,), bloc(-.70, .70, -.62, .72, .34, 1.3, 'cuir'))
@@ -226,8 +226,8 @@ def voiture_luxe_cabriolet():
         disque(s * .57, 2.105, .565, .10, 'phare', 10, .004, True)
         a, b = sorted((s * .52, s * .66))
         bloc(a, b, -2.085, -2.0, .345, .39, 'orange', 'b')
-    f = lame(W - .01, 1.92, 2.13, 1.76, .20, .28, CHROME, .22)
-    immatriculation(face(-.6, .6, -2.13, -2.13, .18, .32, 'f'), .6, .18, .32, 'CB-017', 0, 1, .10)
+    f = lame(W - .01, 1.92, 2.13, 1.76, .23, .31, CHROME, .22)
+    immatriculation(face(-.6, .6, -2.13, -2.13, .20, .34, 'f'), .6, .20, .34, 'CB-017', 0, 1, .10)
     for s in (1, -1):
         poly = plan(s, W)
         for a in ((d0, d1) if s < 0 else ()):
@@ -243,10 +243,10 @@ def voiture_luxe_cabriolet():
         # Feux ronds, sorties d'échappement dans le bas de caisse.
         sans(tour([(-1.90, .115), (-2.10, .115)], 10, CHROME, x=s * .57, z=.585), lambda c, n: n.y < -.9)
         disque(s * .57, -2.10, .585, .092, 'neon_rouge', 10, .006, True, 'b')
-        sans(tour([(-2.04, .045), (-2.14, .045)], 8, CHROME, x=s * .42, z=.245), lambda c, n: n.y < -.9)
-        disque(s * .42, -2.14, .245, .032, 'noir', 6, .003, cote='b')
-    lame(W - .01, -1.94, -2.13, -1.80, .30, .38, CHROME, .22)
-    lame(W - .06, -1.90, -2.08, -1.80, .19, .30, 'gris_fonce', .22)
+        sans(tour([(-2.04, .045), (-2.14, .045)], 8, CHROME, x=s * .42, z=.365), lambda c, n: n.y < -.9)
+        disque(s * .42, -2.14, .365, .032, 'noir', 6, .003, cote='b')
+    # Pare-chocs à la même hauteur que la berline : à 30 cm du sol, son ombre se hachure dans le jeu.
+    lame(W - .01, -1.94, -2.13, -1.80, .22, .31, CHROME, .22)
     immatriculation(face(-.6, .6, 2.09, 2.09, .44, .60, 'b'), .6, .44, .60, 'CB-017', 0, 1, .11)
     p.fini()
     roues(ess, W + .012, r, .24, CHROME, 'gris_fonce', 10, 'rouge')

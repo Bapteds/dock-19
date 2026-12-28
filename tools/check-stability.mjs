@@ -88,7 +88,7 @@ T.ancienne.streets.unshift({ id: 'essai_rue', name: "Rue de l'Essai", kind: 'pet
       addBuilding(T, 'essai_boutique', 'boutique_a', [20, 40]); T.people.places.commerce.unshift('essai_boutique');
       T.people.second.count = 300;
     },
-    reste: (_map, _q, T) => T.seats === 709 || `${T.seats} habitants au lieu de 709`,
+    reste: (_map, _q, T) => T.seats === 835 || `${T.seats} habitants au lieu de 835`,
   },
 };
 

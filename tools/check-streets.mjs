@@ -3,6 +3,8 @@
  * Contrôle des rues de « Clan » : fait passer le gabarit de chaque véhicule dans chaque voie, virage, carrefour et rue.
  * Ne modifie rien dans le projet. Aucune dépendance : `rolldown` du projet assemble `src/core` et `src/data` en mémoire.
  *
+ * --quartier=<id> : seulement les rues, les croisements, les adresses et les objets de ce quartier. `--coeur=<fichier>` : ville déjà assemblée, par `check-ville.mjs`.
+ *
  *   node tools/check-streets.mjs [--projet <dossier>] [--json <fichier>] [--vehicules bus,camion] [--sans-garees] [--rapide] [--strict]
  *
  * --sans-garees : retire les voitures garées de la carte (il ne reste que ce qui est fixe).
@@ -60,7 +62,13 @@ async function charge() {
   rmSync(file, { force: true });
   return mod;
 }
-const { MONDE, PONT, CELL_KINDS, GROUND_KINDS, ASSETS, QUARTERS = [], VEHICLES, shapeOf, movePose, cellsOf } = await charge();
+const valeur = (nom) => (process.argv.find((a) => a.startsWith(`--${nom}=`)) ?? '').slice(nom.length + 3) || null, COEUR = valeur('coeur'), SEUL = valeur('quartier');
+const { MONDE, PONT, CELL_KINDS, GROUND_KINDS, ASSETS, QUARTERS = [], VEHICLES, shapeOf, movePose, cellsOf } = COEUR ? await import(pathToFileURL(resolve(COEUR)).href) : await charge();
+/** Un seul quartier : ses rues, celles qui les croisent, et tout ce qui y est posé. Sans `--quartier`, tout. */
+const LUI = SEUL ? QUARTERS.find((q) => q.id === SEUL) : null;
+if (SEUL && !LUI) { console.error(`Quartier inconnu : ${SEUL}`); process.exit(1); }
+const SES_CHOSES = LUI && new Set([...LUI.buildings ?? [], ...LUI.objects ?? []].map((b) => b.id));
+const a_lui = (id) => !SES_CHOSES || SES_CHOSES.has(id.split(':')[0]);
 /** Formes des rues et virages des longs véhicules : absents d'une carte d'avant la grande ville. */
 /** Rues droites promises par le plan : plus aucune, toutes les rues sont en ligne. */
 const ROADS = [];
@@ -73,6 +81,8 @@ const case_ = (cx, cz) => (cx < X0 || cz < Z0 || cx >= X0 + W || cz >= Z0 + D ? 
 // ------------------------------------------------------------------ ADAPTATEUR
 const SANS_GAREES = has('sans-garees');
 const estVehicule = (asset) => ASSETS[asset]?.category === 'vehicule' || asset in VEHICLES;
+/** Grillages et portails : pleins, même si leur modèle ne couvre personne. */
+const ARRETE = new Set(QUARTERS.flatMap((q) => (q.objects ?? []).filter((o) => o.stops).map((o) => o.id)));
 /** Qui remplit chaque case pleine. */
 const plein = new Uint8Array(W * D), qui = new Array(W * D).fill(null);
 for (let i = 0; i < plein.length; i++) if (map.cells[i] !== 'libre') plein[i] = 1;
@@ -86,7 +96,7 @@ const pose = (o, genre) => {
     if (o.angle) biais[i] = 1;
   });
   // En biais : la carrosserie se mesure à son vrai rectangle, comme dans `touch` (traffic/common.ts), pas à ses cases.
-  if (o.angle && ASSETS[o.asset].cover !== 'aucune' && !(SANS_GAREES && genre === 'garee')) BIAIS.push({ ...lui, x: o.rect.cx + o.rect.w / 2, z: o.rect.cz + o.rect.d / 2, h: o.angle, w: o.rect.w, l: o.rect.d });
+  if (o.angle && (ASSETS[o.asset].cover !== 'aucune' || ARRETE.has(o.id)) && !(SANS_GAREES && genre === 'garee')) BIAIS.push({ ...lui, x: o.rect.cx + o.rect.w / 2, z: o.rect.cz + o.rect.d / 2, h: o.angle, w: o.rect.w, l: o.rect.d });
 };
 const biais = new Uint8Array(W * D), BIAIS = [];
 for (const b of map.buildings) pose(b, 'batiment');
@@ -100,6 +110,13 @@ const MODELES = Object.keys(VEHICLES).filter((m) => !arg('vehicules') || arg('ve
 const gabarit = (m) => { const [w, h, l] = ASSETS[m].size; return { m, w, h, l, rayon: VEHICLES[m].turnRadius, lourd: VEHICLES[m].heavy }; };
 const GABARITS = MODELES.map(gabarit);
 const voies = map.roads.lanes;
+/** Une voie est contrôlée si quelque chose du quartier est à moins de 30 m d'elle : une rue du réseau qui le longe en est. */
+const SES_VOIES = LUI && (() => {
+  const T = 30, tuiles = new Set(), rues = new Set(LUI.streets.map((s) => s.id));
+  const marque = (x, z) => { for (let i = -1; i <= 1; i++) for (let k = -1; k <= 1; k++) tuiles.add(`${Math.floor(x / T) + i},${Math.floor(z / T) + k}`); };
+  for (const o of [...map.buildings, ...map.objects]) if (SES_CHOSES.has(o.id)) marque(o.rect.cx + o.rect.w / 2, o.rect.cz + o.rect.d / 2);
+  return new Set(voies.filter((l) => rues.has(l.street) || l.points.some((p) => tuiles.has(`${Math.floor(p.x / T)},${Math.floor(p.z / T)}`))).map((l) => l.id));
+})();
 const nomVoie = (l) => {
   if (l.street) return l.street;
   const mid = l.points[Math.floor(l.points.length / 2)], a = l.points[0], b = l.points.at(-1);
@@ -183,7 +200,7 @@ function trajetsExistants() {
   const larges = new Set(WIDE_TURNS.values()), avant = new Map();
   for (const o of voies) for (const n of o.next) { if (!avant.has(n)) avant.set(n, []); avant.get(n).push(o); }
   for (const l of voies) {
-    if (larges.has(l.id)) continue;
+    if (larges.has(l.id) || (SES_VOIES && !SES_VOIES.has(l.id))) continue;
     if (l.junction === null) { list.push({ genre: 'voie', id: `voie ${l.id}`, rue: nomVoie(l), points: ouvert(l), lourd: l.heavy, face: l.opposite === null ? [] : [voies[l.opposite].points], garde: [0, Infinity], voie: l }); continue; }
     for (const from of avant.get(l.id) ?? []) for (const to of l.next.map((n) => voies[n])) {
       const large = WIDE_TURNS.has(l.id) ? tourne({ from: from.points, turn: voies[WIDE_TURNS.get(l.id)].points, to: to.points }).points : null;
@@ -477,10 +494,19 @@ function partieF() {
 const TOLERANCE_MUR = 0.3;
 function partieQ() {
   const mal = [], corps = (o) => ({ o, x: o.rect.cx + o.rect.w / 2, z: o.rect.cz + o.rect.d / 2, h: o.angle ?? 0, w: o.rect.w, l: o.rect.d });
-  const neufs = new Set(QUARTERS.flatMap((q) => [...q.buildings ?? [], ...q.objects ?? []].map((b) => b.id))), maisons = new Set(map.buildings), tous = [...map.buildings, ...map.objects].map(corps);
+  const neufs = SES_CHOSES ?? new Set(QUARTERS.flatMap((q) => [...q.buildings ?? [], ...q.objects ?? []].map((b) => b.id))), maisons = new Set(map.buildings), tous = [...map.buildings, ...map.objects].map(corps);
+  // Rangés par carrés de 60 m : des milliers de morceaux de clôture ne se comparent qu'à leurs voisins.
+  const COTE = 60, carres = new Map(), clef = (x, z) => `${Math.floor(x / COTE)},${Math.floor(z / COTE)}`;
+  for (const c of tous) { const k = clef(c.x, c.z); if (carres.has(k)) carres.get(k).push(c); else carres.set(k, [c]); }
+  const autour = (a) => [-1, 0, 1].flatMap((i) => [-1, 0, 1].flatMap((k) => carres.get(clef(a.x + i * COTE, a.z + k * COTE)) ?? []));
+  // Deux clôtures se rejoignent et se croisent : normal. Avec un mur, une haie peut finir dedans.
+  const barriere = new Set(QUARTERS.flatMap((q) => (q.objects ?? []).filter((o) => o.piece).map((o) => o.id)));
+  const pontons = new Set(QUARTERS.flatMap((q) => (q.objects ?? []).filter((o) => o.deck).map((o) => o.id)));
   for (const a of tous.filter((c) => neufs.has(c.o.id))) {
-    const plein_ = ASSETS[a.o.asset].cover !== 'aucune';
-    for (const b of tous) {
+    const plein_ = ASSETS[a.o.asset].cover !== 'aucune', cl = barriere.has(a.o.id);
+    for (const b of autour(a)) {
+      if (cl && (barriere.has(b.o.id) || (maisons.has(b.o) && enfonce(a, b) < 1.5))) continue;
+      if (barriere.has(b.o.id) && maisons.has(a.o) && enfonce(a, b) < 1.5) continue;
       if (b === a || (neufs.has(b.o.id) && b.o.id < a.o.id) || Math.abs(a.x - b.x) + Math.abs(a.z - b.z) > 60 || (!plein_ && ASSETS[b.o.asset].cover === 'aucune')) continue;
       if (enfonce(a, b) > TOLERANCE_MUR) mal.push(`${a.o.id} rentre dans ${b.o.id}, vers ${Math.round(a.x)},${Math.round(a.z)}`);
     }
@@ -488,8 +514,11 @@ function partieQ() {
     let dehors = false;
     cellsOf(a.o, (x, z) => { if (case_(x, z) < 0) dehors = true; else sols.add(map.ground[case_(x, z)]); });
     if (dehors) mal.push(`${a.o.id} sort de la carte`);
-    if (sols.has('eau')) mal.push(`${a.o.id} est dans l'eau`);
-    if (maisons.has(a.o) && sols.has('trottoir')) mal.push(`${a.o.id} mord sur un trottoir, vers ${Math.round(a.x)},${Math.round(a.z)}`);
+    // Un bateau à flot (`y` plus bas que le quai) est tout entier dans l'eau ; un ponton la couvre ; le reste n'y touche pas.
+    if (pontons.has(a.o.id)) continue;
+    if (a.o.y < -1 && (sols.size !== 1 || !sols.has('eau'))) mal.push(`${a.o.id} est à flot et touche un quai, un ponton ou le sable, vers ${Math.round(a.x)},${Math.round(a.z)}`);
+    if (!(a.o.y < -1) && sols.has('eau')) mal.push(`${a.o.id} est dans l'eau : \`y\` s'il est à flot`);
+    if ((maisons.has(a.o) || cl) && sols.has('trottoir')) mal.push(`${a.o.id} mord sur un trottoir, vers ${Math.round(a.x)},${Math.round(a.z)}`);
   }
   return mal;
 }
@@ -582,7 +611,8 @@ if (PART.length === 2) {
   process.stdout.write(JSON.stringify(chocsDe(partieAB(list))), () => process.exit(0));
   await new Promise(() => {});
 }
-const COEURS = STRICT ? Math.max(1, Math.min(6, availableParallelism() - 1)) : 1;
+// Un seul quartier : trois au plus, ils sont huit à le demander en même temps.
+const COEURS = STRICT ? Math.max(1, Math.min(SEUL ? 3 : 6, availableParallelism() - 1)) : 1;
 const aides = COEURS > 1 ? Promise.all(Array.from({ length: COEURS }, (_, i) => new Promise((fin, rate) => {
   const p = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2), `--part=${i}/${COEURS}`], { stdio: ['ignore', 'pipe', 'inherit'] });
   let texte = '';
@@ -595,11 +625,13 @@ const seul = (trajets) => (COEURS > 1 ? trajets : partieAB(trajets)), existants 
 if (STRICT) {
   const mal = [], A = [...existants, ...absents];
   for (const t of absents) mal.push(`voie ou virage absent : ${t.id}`);
-  for (const o of partieF()) mal.push(`${o.id} sur la chaussée, ${o.rue}, ${o.rect.cx},${o.rect.cz}`);
+  for (const o of partieF().filter((f) => a_lui(f.id))) mal.push(`${o.id} sur la chaussée, ${o.rue}, ${o.rect.cx},${o.rect.cz}`);
   for (const l of partieQ()) mal.push(l);
   for (const l of partieP()) mal.push(l);
-  const pietonnes = new Set(map.ways.filter((w) => w.kind === 'place').map((w) => w.id)), adresses = partieG();
-  for (const a of adresses) if (a.pied > (pietonnes.has(a.rue) ? 60 : 25)) mal.push(`${a.id} : ${a.pied === Infinity ? 'aucun chemin' : `${a.pied} m à pied`} jusqu'à la chaussée`);
+  const pietonnes = new Set(map.ways.filter((w) => w.kind === 'place').map((w) => w.id)), adresses = partieG().filter((a) => a_lui(a.id));
+  // Une villa au bout de son allée est loin de la chaussée : ce qu'on cherche, c'est une porte coupée de la rue.
+  const neuves = new Set(QUARTERS.flatMap((q) => (q.buildings ?? []).map((b) => b.id)));
+  for (const a of adresses) if (a.pied > (pietonnes.has(a.rue) || neuves.has(a.id.split(':')[0]) ? 60 : 25)) mal.push(`${a.id} : ${a.pied === Infinity ? 'aucun chemin' : `${a.pied} m à pied`} jusqu'à la chaussée`);
   mal.unshift(...(aides ? (await aides).flat() : chocsDe(A)));
   const montre = has('tout') ? Infinity : 40;
   for (const l of [...new Set(mal)].slice(0, montre)) dit(`  ${l}`);

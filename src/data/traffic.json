@@ -32,6 +32,14 @@
     "bounce": 0.1, "wallRub": 0.12, "wallKeep": 0.35, "glance": 0.77, "noseAlign": 0.12,
     "pushFrom": 0.6, "slideDrag": 6, "leanDrag": 3, "spinDrag": 3, "looseGrip": 0.6, "regainAfter": 1.2,
     "scareFrom": 6, "crashFull": 15, "crashShare": 1.3,
+    "contact": {
+      "ignore": 0.015, "rest": 0.008, "max": 0.06, "squeeze": 0.045, "easeOut": 0.05, "creep": 0.04, "stop": 0.05,
+      "noseTurn": 0.05, "noseTravel": 0.06, "cornerDot": 0.9, "facingDot": -0.5, "cornerRadius": 0.25, "circleGap": 0.9
+    },
+    "unstick": {
+      "after": 0.8, "pressedAfter": 0.3, "pocketAfter": 2, "wait": 1, "speed": 1.6, "turn": 1.2, "clear": 1.5, "ahead": 1.8, "free": 2,
+      "rub": 0.06, "easeOut": 0.02, "pocketSteps": 4, "sideSteps": 2, "lightProbe": 0.2, "lightMass": 4, "planSlack": 0.01
+    },
     "autoGrip": 0.65, "autoReach": 45,
     "laneHelp": {"on": true, "from": 6, "reach": 1.6, "angle": 0.3, "force": 1.5},
     "light": {"cloture": 0.05, "borne": 0.03, "terrasse": 0.08, "etal_marche": 0.15, "poubelle": 0.04, "cone": 0.01, "panneau": 0.03}

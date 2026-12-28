@@ -16,16 +16,50 @@ const APRON = 9;
 /** Bord : la barrière. */
 const RAIL = 0.6;
 
+/** Tronçons d'une rue, comptés une fois : longueur, distance du début, et cadre de chaque groupe de `GROUP` tronçons (x0, z0, x1, z1). */
+interface Measures { len: Float64Array; at: Float64Array; boxes: Float64Array; last: number }
+const GROUP = 8;
+const measured = new WeakMap<LaidStreet, Measures>();
+function measuresOf(s: LaidStreet): Measures {
+  let m = measured.get(s);
+  if (!m) {
+    const { path } = s, n = path.length, boxes = new Float64Array(Math.ceil(Math.max(0, n - 1) / GROUP) * 4);
+    m = { len: new Float64Array(n), at: new Float64Array(n + 1), boxes, last: 1 };
+    for (let i = 1; i < n; i++) { m.len[i] = Math.hypot(path[i].x - path[i - 1].x, path[i].z - path[i - 1].z); m.at[i + 1] = m.at[i] + m.len[i]; }
+    for (let g = 0; g < boxes.length / 4; g++) {
+      const part = path.slice(g * GROUP, (g + 1) * GROUP + 1), xs = part.map((p) => p.x), zs = part.map((p) => p.z);
+      boxes.set([Math.min(...xs), Math.min(...zs), Math.max(...xs), Math.max(...zs)], g * 4);
+    }
+    measured.set(s, m);
+  }
+  return m;
+}
+/** Carré de la distance à un tronçon, sans rien d'autre. */
+function gapTo(a: Vec2, b: Vec2, p: Vec2): number {
+  const dx = b.x - a.x, dz = b.z - a.z, k = ((p.x - a.x) * dx + (p.z - a.z) * dz) / (dx * dx + dz * dz), t = k > 0 ? (k < 1 ? k : 1) : 0, u = p.x - a.x - dx * t, v = p.z - a.z - dz * t;
+  return u * u + v * v;
+}
 /** Où est ce point sur la rue, au plus près : distance le long, et écart à droite. */
 function onStreet(s: LaidStreet, p: Vec2): { at: number; off: number } | null {
-  let best: { at: number; off: number } | null = null, gap = Infinity, at = 0;
-  for (let i = 1; i < s.path.length; i++) {
-    const a = s.path[i - 1], b = s.path[i], dx = b.x - a.x, dz = b.z - a.z, len = Math.hypot(dx, dz), t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (len * len)));
-    const d = Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t);
-    if (d < gap) { gap = d; best = { at: at + t * len, off: Math.sign((p.z - a.z) * dx - (p.x - a.x) * dz) * d }; }
-    at += len;
+  const { path } = s;
+  if (path.length < 2) return null;
+  // Le tronçon trouvé au point d'avant donne une borne : tout ce qui est plus loin, avec un peu de marge, n'est pas mesuré.
+  const m = measuresOf(s), { boxes, len: lens } = m;
+  let near = gapTo(path[m.last - 1], path[m.last], p) + 1e-3, best = 0, gap = Infinity, along = 0, off = 0;
+  for (let g = 0, first = 1; first < path.length; g += 4, first += GROUP) {
+    const ex = Math.max(boxes[g] - p.x, 0, p.x - boxes[g + 2]), ez = Math.max(boxes[g + 1] - p.z, 0, p.z - boxes[g + 3]);
+    if (ex * ex + ez * ez > near) continue;
+    for (let i = first; i < Math.min(path.length, first + GROUP); i++) {
+      const a = path[i - 1], b = path[i], rough = gapTo(a, b, p);
+      if (rough > near) continue;
+      const dx = b.x - a.x, dz = b.z - a.z, len = lens[i], t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.z - a.z) * dz) / (len * len)));
+      const d = Math.hypot(p.x - a.x - dx * t, p.z - a.z - dz * t);
+      if (d < gap) { gap = d; best = i; near = Math.min(near, d * d + 1e-3); along = m.at[i] + t * len; off = Math.sign((p.z - a.z) * dx - (p.x - a.x) * dz) * d; }
+    }
   }
-  return best;
+  if (!best) return null;
+  m.last = best;
+  return { at: along, off };
 }
 /** Profil d'un pont à `at` mètres du début : une rampe adoucie en bas et en haut. null : hors du pont. */
 export function profileOf(pont: NonNullable<LaidStreet['pont']>, at: number): number | null {

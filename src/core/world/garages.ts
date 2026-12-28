@@ -45,6 +45,8 @@ function walkLines(map: MapDef): Vec2[] {
   walks = { map, points };
   return points;
 }
+/** Bien plus que ce que la recherche d'une place atteint depuis les murs, en mètres. */
+const NEARBY = 60;
 const near = (p: Vec2, b: Box) => Math.hypot(Math.max(b.x0 - p.x, 0, p.x - b.x1), Math.max(b.z0 - p.z, 0, p.z - b.z1));
 
 /**
@@ -56,7 +58,9 @@ export function garageSlotsOf(map: MapDef, def: PropertyDef): Pose[] {
   const total = ESTATE.kinds[def.kind].cars, house = map.buildings.find((b) => b.id === def.buildingId);
   if (!house || !total) return [];
   const { rect: r, rot } = house, mid = { x: r.cx + r.w / 2, z: r.cz + r.d / 2 };
-  const objects = map.objects.map((o) => rectBox(o.rect));
+  // Une place se cherche à quelques mètres des murs : ce qui est plus loin ne compte pas.
+  const around = rectBox(r), local = (b: Box, reach = NEARBY) => touch(around, b, reach), atLocal = (p: Vec2) => near(p, around) < NEARBY;
+  const objects = map.objects.map((o) => rectBox(o.rect)).filter((b) => local(b));
   const open = (b: Box): boolean => {
     for (let z = Math.floor(b.z0 + 0.01); z < b.z1 - 0.01; z++) for (let x = Math.floor(b.x0 + 0.01); x < b.x1 - 0.01; x++) {
       const g = groundAt(map, x, z);
@@ -69,11 +73,11 @@ export function garageSlotsOf(map: MapDef, def: PropertyDef): Pose[] {
   for (const e of map.entrances) if (e.kind !== 'fenetre' || e.buildingId !== def.buildingId) (e.kind === 'principale' || e.kind === 'service' ? doors : back).push(e.pos);
   const paved = (b: Box) => [[b.x0, b.z0], [b.x1, b.z0], [b.x0, b.z1], [b.x1, b.z1]]
     .filter(([x, z]) => groundAt(map, x, z) === 'trottoir').length;
-  const things = [def.sign.pos, ...map.walkSpots.map((s) => s.pos)];
+  const things = [def.sign.pos, ...map.walkSpots.map((s) => s.pos)].filter(atLocal);
   const lines = walkLines(map).filter((p) => near(p, rectBox(r)) < LENGTH + PAST);
   const ahead = FRONT[rot], porch = boxOf(def.door.x, def.door.z, ahead.x ? 1.4 : 2 * PORCH, ahead.x ? 2 * PORCH : 1.4);
   // Bâtiments pris pour des blocs pleins : assez pour savoir de quel côté on verra la voiture.
-  const tall = map.buildings.map((b) => ({ ...rectBox(b.rect), top: ASSETS[b.asset].size[1] * ROOF }));
+  const tall = map.buildings.map((b) => ({ ...rectBox(b.rect), top: ASSETS[b.asset].size[1] * ROOF })).filter((b) => local(b, NEARBY + b.top * SHIFT));
   const hidden = (x: number, z: number, sx: number, sz: number) => tall.some((b) => {
     for (let h = 0.5; 0.8 + h < b.top; h += 0.5) {
       const px = x - sx * h * SHIFT, pz = z - sz * h * SHIFT;

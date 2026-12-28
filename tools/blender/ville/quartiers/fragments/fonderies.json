@@ -1,0 +1,1368 @@
+{
+ "remplace": {},
+ "assets": {
+  "fonderies_atelier_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    12
+   ],
+   "size": [
+    16,
+    9.8,
+    12
+   ],
+   "tris": 1500,
+   "cover": "mur",
+   "attach": [],
+   "note": "Atelier de brique à deux pignons, verrières cintrées, souche, enseigne FORGE."
+  },
+  "fonderies_atelier_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    12
+   ],
+   "size": [
+    16,
+    9.8,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `fonderies_atelier_a`."
+  },
+  "fonderies_atelier_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    12
+   ],
+   "size": [
+    16,
+    9.8,
+    12
+   ],
+   "tris": 1500,
+   "cover": "mur",
+   "attach": [],
+   "note": "Atelier de brique : variante crépi sable, tôles de zinc, portail rouge."
+  },
+  "fonderies_atelier_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    12
+   ],
+   "size": [
+    16,
+    9.8,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `fonderies_atelier_b`."
+  },
+  "fonderies_brasero": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    0.8,
+    1.4,
+    0.8
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Bidon où brûlent des palettes."
+  },
+  "fonderies_bureaux": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    13
+   ],
+   "size": [
+    18,
+    14,
+    13
+   ],
+   "tris": 2200,
+   "cover": "mur",
+   "attach": [],
+   "note": "Bureaux de l'usine : trois niveaux de brique, horloge, lettres orange FONDERIES sur le toit."
+  },
+  "fonderies_bureaux_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    13
+   ],
+   "size": [
+    18,
+    14,
+    13
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `fonderies_bureaux`."
+  },
+  "fonderies_cantine": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    10
+   ],
+   "size": [
+    14,
+    5,
+    10
+   ],
+   "tris": 1500,
+   "cover": "mur",
+   "attach": [],
+   "note": "Cantine des Fondeurs : brique peinte, grande vitrine, enseigne orange, tables dehors."
+  },
+  "fonderies_cantine_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    10
+   ],
+   "size": [
+    14,
+    5,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `fonderies_cantine`."
+  },
+  "fonderies_cargo": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    30.4,
+    10.5,
+    9.7
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Petit cargo chargé, amarré. Posé au bord du quai : son origine est la bordure, la coque est devant (+Z), dans l’eau.",
+   "base": -1.2
+  },
+  "fonderies_cheminee_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    6
+   ],
+   "size": [
+    6,
+    46,
+    6
+   ],
+   "tris": 1000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Cheminée à bagues rouges et blanches, feux rouges. La fumée sort au centre, à 46,2 m. Sans porte."
+  },
+  "fonderies_cheminee_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    6
+   ],
+   "size": [
+    6,
+    46,
+    6
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `fonderies_cheminee_a`."
+  },
+  "fonderies_conteneurs_a": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    6
+   ],
+   "size": [
+    2.8,
+    7.9,
+    6.1
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Trois conteneurs empilés, longs de Z."
+  },
+  "fonderies_conteneurs_b": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    6
+   ],
+   "size": [
+    2.8,
+    5.3,
+    6.1
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Deux conteneurs empilés, longs de Z."
+  },
+  "fonderies_enseigne_casse": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    5.4,
+    5.2,
+    0.6
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Panneau CASSE au néon orange, deux faces."
+  },
+  "fonderies_entrepot_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    32,
+    18
+   ],
+   "size": [
+    32,
+    9,
+    18
+   ],
+   "tris": 1800,
+   "cover": "mur",
+   "attach": [],
+   "note": "Entrepôt à quatre quais de chargement en façade, auvent, bureau d’angle vitré, toit de zinc clair."
+  },
+  "fonderies_entrepot_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    32,
+    18
+   ],
+   "size": [
+    32,
+    9,
+    18
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `fonderies_entrepot_a`."
+  },
+  "fonderies_epaves": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    5
+   ],
+   "size": [
+    2.6,
+    2.8,
+    4.8
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Trois carcasses empilées."
+  },
+  "fonderies_epaves_b": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    5
+   ],
+   "size": [
+    2.6,
+    2,
+    4.8
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Deux carcasses empilées et des pneus."
+  },
+  "fonderies_ferraille": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    5,
+    5
+   ],
+   "size": [
+    4.2,
+    2.5,
+    4.2
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Tas de chutes de métal."
+  },
+  "fonderies_four_a": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    4,
+    1
+   ],
+   "size": [
+    4.2,
+    4.4,
+    1.5
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Un des huit côtés du vieux four, dehors vers +Z."
+  },
+  "fonderies_gare_fret": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    42,
+    14
+   ],
+   "size": [
+    42,
+    10,
+    14
+   ],
+   "tris": 2200,
+   "cover": "mur",
+   "attach": [],
+   "note": "Halle de la gare de fret : quai couvert en façade, portes et arcades de brique, horloge, enseigne FRET."
+  },
+  "fonderies_gare_fret_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    42,
+    14
+   ],
+   "size": [
+    42,
+    10,
+    14
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `fonderies_gare_fret`."
+  },
+  "fonderies_halle_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    38,
+    24
+   ],
+   "size": [
+    38,
+    13.5,
+    24
+   ],
+   "tris": 2600,
+   "cover": "mur",
+   "attach": [],
+   "note": "Halle de coulée en brique, cinq dents de scie vitrées vers +X, verrières rougeoyantes, grand portail."
+  },
+  "fonderies_halle_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    38,
+    24
+   ],
+   "size": [
+    38,
+    13.5,
+    24
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `fonderies_halle_a`."
+  },
+  "fonderies_halle_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    36,
+    20
+   ],
+   "size": [
+    36,
+    14,
+    20
+   ],
+   "tris": 2000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Laminoir : tôle sur soubassement de brique, toit rouillé, lanterneau qui rougeoie sur le faîte."
+  },
+  "fonderies_halle_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    36,
+    20
+   ],
+   "size": [
+    36,
+    14,
+    20
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `fonderies_halle_b`."
+  },
+  "fonderies_herbes": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    1.9,
+    0.9,
+    1.8
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Touffe d’herbes hautes de friche."
+  },
+  "fonderies_portique": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    3.6,
+    9.5,
+    15
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Portique roulant au-dessus de deux voies, travée le long de Z. On passe dessous."
+  },
+  "fonderies_poste": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    3
+   ],
+   "size": [
+    4.4,
+    3.2,
+    2.8
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Poste de garde du quai de commerce, barrière levée."
+  },
+  "fonderies_projecteur": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    2.6,
+    5.9,
+    0.9
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Mât de la gare : quatre projecteurs orange vers +Z."
+  },
+  "fonderies_rail": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    12,
+    2
+   ],
+   "size": [
+    12,
+    0.25,
+    2.4
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Voie ferrée, 12 m le long de X, bout à bout. Un wagon a la sienne."
+  },
+  "fonderies_silos": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    12
+   ],
+   "size": [
+    18,
+    20,
+    12
+   ],
+   "tris": 1500,
+   "cover": "mur",
+   "attach": [],
+   "note": "Trois silos à sable, tour de l’élévateur, deux cuves et leurs tuyaux. Sans porte."
+  },
+  "fonderies_silos_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    12
+   ],
+   "size": [
+    18,
+    20,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `fonderies_silos`."
+  },
+  "fonderies_sodium": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    2.4,
+    5.6,
+    0.7
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Lampadaire au sodium, crosse vers +X."
+  },
+  "fonderies_toles": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    4,
+    2
+   ],
+   "size": [
+    3.4,
+    1.1,
+    1.8
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Tôles et poutrelles empilées sur cales."
+  },
+  "fonderies_tuyaux": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    8.1,
+    5.3,
+    2
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Tuyaux sur portiques, 8 m le long de X, bout à bout. On passe dessous."
+  },
+  "fonderies_wagon": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    12,
+    3
+   ],
+   "size": [
+    12,
+    4.2,
+    3
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Wagon couvert, long de X."
+  },
+  "fonderies_wagon_citerne": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    12,
+    3
+   ],
+   "size": [
+    12,
+    4.3,
+    2.6
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Wagon-citerne."
+  },
+  "fonderies_wagon_plat": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    12,
+    3
+   ],
+   "size": [
+    12,
+    3.4,
+    3
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Wagon plat, bobines d’acier."
+  }
+ },
+ "manifest": {
+  "fonderies_atelier_a": {
+   "file": "ville/fonderies_atelier_a.glb",
+   "category": "batiment",
+   "tris": 919,
+   "bytes": 21084,
+   "min": [
+    -8,
+    0,
+    -6
+   ],
+   "max": [
+    8,
+    9.78,
+    6.037
+   ],
+   "animations": []
+  },
+  "fonderies_atelier_a_loin": {
+   "file": "ville/fonderies_atelier_a_loin.glb",
+   "category": "batiment",
+   "tris": 52,
+   "bytes": 5176,
+   "min": [
+    -7.7,
+    0,
+    -5.7
+   ],
+   "max": [
+    7.7,
+    7.66,
+    5.1
+   ],
+   "animations": []
+  },
+  "fonderies_atelier_b": {
+   "file": "ville/fonderies_atelier_b.glb",
+   "category": "batiment",
+   "tris": 919,
+   "bytes": 21048,
+   "min": [
+    -8,
+    0,
+    -6
+   ],
+   "max": [
+    8,
+    9.78,
+    6.037
+   ],
+   "animations": []
+  },
+  "fonderies_atelier_b_loin": {
+   "file": "ville/fonderies_atelier_b_loin.glb",
+   "category": "batiment",
+   "tris": 52,
+   "bytes": 5176,
+   "min": [
+    -7.7,
+    0,
+    -5.7
+   ],
+   "max": [
+    7.7,
+    7.66,
+    5.1
+   ],
+   "animations": []
+  },
+  "fonderies_brasero": {
+   "file": "ville/fonderies_brasero.glb",
+   "category": "accessoire",
+   "tris": 54,
+   "bytes": 5044,
+   "min": [
+    -0.311,
+    0,
+    -0.296
+   ],
+   "max": [
+    0.312,
+    1.22,
+    0.33
+   ],
+   "animations": []
+  },
+  "fonderies_bureaux": {
+   "file": "ville/fonderies_bureaux.glb",
+   "category": "batiment",
+   "tris": 1806,
+   "bytes": 36692,
+   "min": [
+    -9,
+    0,
+    -6.5
+   ],
+   "max": [
+    9,
+    13.031,
+    6.5
+   ],
+   "animations": []
+  },
+  "fonderies_bureaux_loin": {
+   "file": "ville/fonderies_bureaux_loin.glb",
+   "category": "batiment",
+   "tris": 86,
+   "bytes": 5544,
+   "min": [
+    -8.4,
+    0,
+    -5.9
+   ],
+   "max": [
+    8.4,
+    10.7,
+    5.5
+   ],
+   "animations": []
+  },
+  "fonderies_cantine": {
+   "file": "ville/fonderies_cantine.glb",
+   "category": "batiment",
+   "tris": 814,
+   "bytes": 19376,
+   "min": [
+    -7,
+    0,
+    -5
+   ],
+   "max": [
+    7,
+    5.88,
+    5
+   ],
+   "animations": []
+  },
+  "fonderies_cantine_loin": {
+   "file": "ville/fonderies_cantine_loin.glb",
+   "category": "batiment",
+   "tris": 34,
+   "bytes": 4464,
+   "min": [
+    -6.75,
+    0,
+    -4.75
+   ],
+   "max": [
+    6.75,
+    4.704,
+    1.75
+   ],
+   "animations": []
+  },
+  "fonderies_cargo": {
+   "file": "ville/fonderies_cargo.glb",
+   "category": "accessoire",
+   "tris": 257,
+   "bytes": 8968,
+   "min": [
+    -15,
+    -1.2,
+    -0.127
+   ],
+   "max": [
+    15.2,
+    9.3,
+    9.2
+   ],
+   "animations": []
+  },
+  "fonderies_cheminee_a": {
+   "file": "ville/fonderies_cheminee_a.glb",
+   "category": "batiment",
+   "tris": 778,
+   "bytes": 19580,
+   "min": [
+    -3,
+    0,
+    -3
+   ],
+   "max": [
+    3,
+    46.4,
+    3
+   ],
+   "animations": []
+  },
+  "fonderies_cheminee_a_loin": {
+   "file": "ville/fonderies_cheminee_a_loin.glb",
+   "category": "batiment",
+   "tris": 62,
+   "bytes": 5328,
+   "min": [
+    -1.992,
+    0,
+    -2.3
+   ],
+   "max": [
+    1.992,
+    46,
+    2.3
+   ],
+   "animations": []
+  },
+  "fonderies_conteneurs_a": {
+   "file": "ville/fonderies_conteneurs_a.glb",
+   "category": "accessoire",
+   "tris": 342,
+   "bytes": 10004,
+   "min": [
+    -1.362,
+    0,
+    -3.041
+   ],
+   "max": [
+    1.402,
+    7.84,
+    3.001
+   ],
+   "animations": []
+  },
+  "fonderies_conteneurs_b": {
+   "file": "ville/fonderies_conteneurs_b.glb",
+   "category": "accessoire",
+   "tris": 228,
+   "bytes": 7300,
+   "min": [
+    -1.273,
+    0,
+    -2.982
+   ],
+   "max": [
+    1.433,
+    5.22,
+    3.062
+   ],
+   "animations": []
+  },
+  "fonderies_enseigne_casse": {
+   "file": "ville/fonderies_enseigne_casse.glb",
+   "category": "accessoire",
+   "tris": 206,
+   "bytes": 6660,
+   "min": [
+    -2.6,
+    0,
+    -0.12
+   ],
+   "max": [
+    2.6,
+    5.1,
+    0.2
+   ],
+   "animations": []
+  },
+  "fonderies_entrepot_a": {
+   "file": "ville/fonderies_entrepot_a.glb",
+   "category": "batiment",
+   "tris": 1021,
+   "bytes": 22192,
+   "min": [
+    -16,
+    0,
+    -9
+   ],
+   "max": [
+    16,
+    8.757,
+    9
+   ],
+   "animations": []
+  },
+  "fonderies_entrepot_a_loin": {
+   "file": "ville/fonderies_entrepot_a_loin.glb",
+   "category": "batiment",
+   "tris": 38,
+   "bytes": 4600,
+   "min": [
+    -15.75,
+    0,
+    -8.75
+   ],
+   "max": [
+    15.75,
+    8.66,
+    6.95
+   ],
+   "animations": []
+  },
+  "fonderies_epaves": {
+   "file": "ville/fonderies_epaves.glb",
+   "category": "accessoire",
+   "tris": 210,
+   "bytes": 7864,
+   "min": [
+    -1.164,
+    0,
+    -2.168
+   ],
+   "max": [
+    1.15,
+    2.751,
+    2.208
+   ],
+   "animations": []
+  },
+  "fonderies_epaves_b": {
+   "file": "ville/fonderies_epaves_b.glb",
+   "category": "accessoire",
+   "tris": 216,
+   "bytes": 7128,
+   "min": [
+    -1.104,
+    0,
+    -2.268
+   ],
+   "max": [
+    1.202,
+    1.9,
+    2.108
+   ],
+   "animations": []
+  },
+  "fonderies_ferraille": {
+   "file": "ville/fonderies_ferraille.glb",
+   "category": "accessoire",
+   "tris": 185,
+   "bytes": 7704,
+   "min": [
+    -1.732,
+    -0.025,
+    -1.669
+   ],
+   "max": [
+    1.645,
+    2.195,
+    1.872
+   ],
+   "animations": []
+  },
+  "fonderies_four_a": {
+   "file": "ville/fonderies_four_a.glb",
+   "category": "accessoire",
+   "tris": 84,
+   "bytes": 3972,
+   "min": [
+    -1.975,
+    0,
+    -0.4
+   ],
+   "max": [
+    1.975,
+    4.2,
+    0.934
+   ],
+   "animations": []
+  },
+  "fonderies_gare_fret": {
+   "file": "ville/fonderies_gare_fret.glb",
+   "category": "batiment",
+   "tris": 1730,
+   "bytes": 35516,
+   "min": [
+    -21,
+    0,
+    -7
+   ],
+   "max": [
+    21,
+    10.01,
+    7
+   ],
+   "animations": []
+  },
+  "fonderies_gare_fret_loin": {
+   "file": "ville/fonderies_gare_fret_loin.glb",
+   "category": "batiment",
+   "tris": 68,
+   "bytes": 5236,
+   "min": [
+    -20.75,
+    0,
+    -6.75
+   ],
+   "max": [
+    20.75,
+    9.86,
+    3.3
+   ],
+   "animations": []
+  },
+  "fonderies_halle_a": {
+   "file": "ville/fonderies_halle_a.glb",
+   "category": "batiment",
+   "tris": 1584,
+   "bytes": 32436,
+   "min": [
+    -19,
+    0,
+    -12.003
+   ],
+   "max": [
+    19,
+    13.67,
+    12
+   ],
+   "animations": []
+  },
+  "fonderies_halle_a_loin": {
+   "file": "ville/fonderies_halle_a_loin.glb",
+   "category": "batiment",
+   "tris": 104,
+   "bytes": 6068,
+   "min": [
+    -18.5,
+    0,
+    -11.5
+   ],
+   "max": [
+    18.1,
+    13.3,
+    10.3
+   ],
+   "animations": []
+  },
+  "fonderies_halle_b": {
+   "file": "ville/fonderies_halle_b.glb",
+   "category": "batiment",
+   "tris": 1510,
+   "bytes": 31112,
+   "min": [
+    -18,
+    0,
+    -10
+   ],
+   "max": [
+    18,
+    13.34,
+    10
+   ],
+   "animations": []
+  },
+  "fonderies_halle_b_loin": {
+   "file": "ville/fonderies_halle_b_loin.glb",
+   "category": "batiment",
+   "tris": 100,
+   "bytes": 6012,
+   "min": [
+    -17.75,
+    0,
+    -9.75
+   ],
+   "max": [
+    17.7,
+    13.2,
+    8.55
+   ],
+   "animations": []
+  },
+  "fonderies_herbes": {
+   "file": "ville/fonderies_herbes.glb",
+   "category": "accessoire",
+   "tris": 44,
+   "bytes": 3652,
+   "min": [
+    -0.918,
+    0,
+    -0.804
+   ],
+   "max": [
+    0.894,
+    0.847,
+    0.863
+   ],
+   "animations": []
+  },
+  "fonderies_portique": {
+   "file": "ville/fonderies_portique.glb",
+   "category": "accessoire",
+   "tris": 134,
+   "bytes": 6388,
+   "min": [
+    -1.7,
+    0,
+    -7.31
+   ],
+   "max": [
+    1.7,
+    9.4,
+    7.31
+   ],
+   "animations": []
+  },
+  "fonderies_poste": {
+   "file": "ville/fonderies_poste.glb",
+   "category": "accessoire",
+   "tris": 112,
+   "bytes": 6288,
+   "min": [
+    -2.15,
+    0,
+    -1.35
+   ],
+   "max": [
+    2.024,
+    3.022,
+    1.35
+   ],
+   "animations": []
+  },
+  "fonderies_projecteur": {
+   "file": "ville/fonderies_projecteur.glb",
+   "category": "accessoire",
+   "tris": 84,
+   "bytes": 5592,
+   "min": [
+    -1.25,
+    0,
+    -0.4
+   ],
+   "max": [
+    1.25,
+    5.4,
+    0.499
+   ],
+   "animations": []
+  },
+  "fonderies_rail": {
+   "file": "ville/fonderies_rail.glb",
+   "category": "accessoire",
+   "tris": 104,
+   "bytes": 3912,
+   "min": [
+    -6,
+    0.02,
+    -1.2
+   ],
+   "max": [
+    6,
+    0.22,
+    1.2
+   ],
+   "animations": []
+  },
+  "fonderies_silos": {
+   "file": "ville/fonderies_silos.glb",
+   "category": "batiment",
+   "tris": 994,
+   "bytes": 23612,
+   "min": [
+    -9,
+    0,
+    -6
+   ],
+   "max": [
+    9,
+    18.2,
+    6
+   ],
+   "animations": []
+  },
+  "fonderies_silos_loin": {
+   "file": "ville/fonderies_silos_loin.glb",
+   "category": "batiment",
+   "tris": 143,
+   "bytes": 7284,
+   "min": [
+    -8.55,
+    0,
+    -4.035
+   ],
+   "max": [
+    8.9,
+    17.86,
+    5.492
+   ],
+   "animations": []
+  },
+  "fonderies_sodium": {
+   "file": "ville/fonderies_sodium.glb",
+   "category": "accessoire",
+   "tris": 48,
+   "bytes": 4712,
+   "min": [
+    -0.25,
+    0,
+    -0.3
+   ],
+   "max": [
+    2.05,
+    5.535,
+    0.3
+   ],
+   "animations": []
+  },
+  "fonderies_toles": {
+   "file": "ville/fonderies_toles.glb",
+   "category": "accessoire",
+   "tris": 100,
+   "bytes": 4304,
+   "min": [
+    -1.653,
+    0,
+    -0.834
+   ],
+   "max": [
+    1.653,
+    1.09,
+    0.834
+   ],
+   "animations": []
+  },
+  "fonderies_tuyaux": {
+   "file": "ville/fonderies_tuyaux.glb",
+   "category": "accessoire",
+   "tris": 118,
+   "bytes": 4428,
+   "min": [
+    -4.05,
+    0,
+    -0.95
+   ],
+   "max": [
+    4.02,
+    5.133,
+    0.95
+   ],
+   "animations": []
+  },
+  "fonderies_wagon": {
+   "file": "ville/fonderies_wagon.glb",
+   "category": "accessoire",
+   "tris": 312,
+   "bytes": 7924,
+   "min": [
+    -6,
+    0,
+    -1.5
+   ],
+   "max": [
+    6,
+    4.05,
+    1.5
+   ],
+   "animations": []
+  },
+  "fonderies_wagon_citerne": {
+   "file": "ville/fonderies_wagon_citerne.glb",
+   "category": "accessoire",
+   "tris": 386,
+   "bytes": 9560,
+   "min": [
+    -6,
+    0,
+    -1.25
+   ],
+   "max": [
+    6,
+    4.026,
+    1.25
+   ],
+   "animations": []
+  },
+  "fonderies_wagon_plat": {
+   "file": "ville/fonderies_wagon_plat.glb",
+   "category": "accessoire",
+   "tris": 380,
+   "bytes": 9088,
+   "min": [
+    -6,
+    0,
+    -1.35
+   ],
+   "max": [
+    6,
+    3.135,
+    1.35
+   ],
+   "animations": []
+  }
+ }
+}

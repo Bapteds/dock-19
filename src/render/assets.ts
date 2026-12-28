@@ -7,6 +7,14 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import type { AssetId } from '../core/types';
 import { ASSETS } from '../data';
+import { islandsOf } from './islands';
+
+/** Version simple d'un bâtiment : `<id>_loin`, montrée tant que le vrai modèle n'est pas là. Mêmes dimensions que lui. */
+const FAR = '_loin';
+export const farOf = (id: string): AssetId => `${id}${FAR}` as AssetId;
+export const specOf = (id: string): (typeof ASSETS)[AssetId] => ASSETS[(id.endsWith(FAR) ? id.slice(0, -FAR.length) : id) as AssetId];
+/** Téléchargements de bâtiments en même temps. */
+const LINES = 6;
 
 /** Morceau de maillage, dans le repère du modèle (ou de son nœud mobile). */
 export interface Part {
@@ -15,6 +23,8 @@ export interface Part {
   uv: Float32Array;
   index: Uint32Array;
   neon: boolean;
+  /** Ampoules de porche d'un bâtiment, dans le repère de la pièce : elles brûlent toute la nuit, là où une fenêtre s'éteint. */
+  bulbs?: { x: number; y: number; z: number; nx: number; nz: number }[];
   /** Nœud séparé : toit, porte, couvercle. */
   node: string | null;
   /** Place du nœud mobile dans le modèle. */
@@ -37,6 +47,16 @@ export interface Library {
   model(id: AssetId): Model;
   /** Demande ces modèles chargés à la demande (`LAZY`). Sans effet sur les autres. */
   fetch(ids: Iterable<string>): void;
+  /** Modèles de bâtiments voulus, le plus pressé d'abord. Remplace la demande d'avant : ce qui est loin attend. */
+  want(ids: readonly string[]): void;
+  /** À chaque image : range un modèle téléchargé, un seul à la fois. */
+  pump(): void;
+  /** Ce modèle est là, tel que Blender l'a fait. */
+  has(id: AssetId): boolean;
+  /** Bâtiments encore en route. */
+  pending(): number;
+  /** Prévenu quand le vrai modèle remplace une forme simple : ce qui en a été tiré est à refaire. */
+  onArrive(tell: (id: string) => void): void;
   /** Tous arrivés, ou absents pour de bon. */
   ready(ids: Iterable<string>): boolean;
   characters: Map<string, CharacterModel>;
@@ -73,7 +93,25 @@ function partOf(mesh: Mesh, toModel: Matrix4, neon: boolean, node: string | null
   return { pos, nor, uv, index, neon, node, pivot };
 }
 
-function toModel(scene: Object3D): Model {
+/** Rang de `fenetre_chaude`, la teinte des ampoules murales, et leur plus grande dimension en mètres. */
+const WARM = 54, BULB = 0.35;
+/**
+ * Petites boîtes lumineuses au mur : une vitre est plate, une ampoule a trois dimensions. Leur couleur est lue dans un coin de sa case de
+ * palette, et non au milieu : même teinte, mais le shader des néons les reconnaît.
+ */
+function findBulbs(p: Part): void {
+  for (const i of islandsOf(p.index, p.pos)) {
+    if (Math.max(i.w, i.h, i.d) > BULB || Math.min(i.w, i.h, i.d) < 0.03) continue;
+    const at = i.vertices[0] * 2;
+    if (Math.floor(p.uv[at] * 8) + Math.floor(p.uv[at + 1] * 8) * 8 !== WARM) continue;
+    // Sortie du mur : la face qui dépasse, à l'opposé du centre du bâtiment, dans le sens le plus mince.
+    const alongX = i.w < i.d;
+    (p.bulbs ??= []).push({ x: i.x, y: i.y, z: i.z, nx: alongX ? Math.sign(i.x) || 1 : 0, nz: alongX ? 0 : Math.sign(i.z) || 1 });
+    for (const v of i.vertices) p.uv[v * 2] = (Math.floor(p.uv[v * 2] * 8) + 0.85) / 8;
+  }
+}
+
+export function toModel(scene: Object3D): Model {
   scene.updateMatrixWorld(true);
   const parts: Part[] = [];
   const nodes = new Map<string, Matrix4>();
@@ -133,8 +171,8 @@ class Shape {
   }
 }
 
-function fallback(id: AssetId): Model {
-  const spec = ASSETS[id];
+export function fallback(id: AssetId): Model {
+  const spec = specOf(id);
   const [w, h, d] = spec.size;
   const s = new Shape();
   if (id === 'planque' || id === 'epicerie') {
@@ -207,25 +245,29 @@ interface Manifest { assets: Record<string, { file: string }> }
 function addSmoothNormals(mesh: SkinnedMesh): void {
   const g = mesh.geometry;
   const p = g.attributes.position, n = g.attributes.normal;
-  const sums = new Map<string, Vector3>();
-  const keys: string[] = [];
-  const v = new Vector3();
+  /** Rang de chaque place, et somme de ses normales. */
+  const ranks = new Map<number, number>(), rank = new Uint32Array(p.count), sums = new Float64Array(p.count * 3);
+  // Place en un seul nombre, 17 bits par axe : au demi-millimètre pour un corps en mètres, au plus fin possible sinon.
+  let most = 1e-6;
+  for (let i = 0; i < p.count; i++) most = Math.max(most, Math.abs(p.getX(i)), Math.abs(p.getY(i)), Math.abs(p.getZ(i)));
+  const fine = Math.min(2000, 65535 / most), code = (n: number) => Math.round(n * fine) + 65536;
   for (let i = 0; i < p.count; i++) {
-    const key = `${Math.round(p.getX(i) * 2000)},${Math.round(p.getY(i) * 2000)},${Math.round(p.getZ(i) * 2000)}`;
-    keys.push(key);
-    v.fromBufferAttribute(n, i);
-    const s = sums.get(key);
-    if (s) s.add(v); else sums.set(key, v.clone());
+    const key = (code(p.getX(i)) * 131072 + code(p.getY(i))) * 131072 + code(p.getZ(i));
+    let r = ranks.get(key);
+    if (r === undefined) ranks.set(key, (r = ranks.size));
+    rank[i] = r;
+    sums[r * 3] += n.getX(i); sums[r * 3 + 1] += n.getY(i); sums[r * 3 + 2] += n.getZ(i);
   }
   const attr = n.clone();
   for (let i = 0; i < p.count; i++) {
-    v.copy(sums.get(keys[i])!).normalize();
-    attr.setXYZ(i, v.x, v.y, v.z);
+    const o = rank[i] * 3, x = sums[o], y = sums[o + 1], z = sums[o + 2], long = Math.sqrt(x * x + y * y + z * z) || 1;
+    attr.setXYZ(i, x / long, y / long, z / long);
   }
   g.setAttribute('aSmooth', attr);
 }
 
-export async function loadLibrary(onProgress: (ratio: number) => void): Promise<Library> {
+/** `first` : bâtiments à charger avant de jouer. Les autres viennent quand on s'en approche (`want`). */
+export async function loadLibrary(onProgress: (ratio: number) => void, first: ReadonlySet<string>): Promise<Library> {
   const base = `${import.meta.env.BASE_URL}models/`;
   const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
   const models = new Map<string, Model>();
@@ -256,16 +298,17 @@ export async function loadLibrary(onProgress: (ratio: number) => void): Promise<
   } catch (error) {
     console.warn('Manifeste des modèles illisible, formes simples utilisées', error);
   }
-  const known = Object.entries(manifest.assets ?? {}).filter(([id]) => id in ASSETS);
-  const entries = known.filter(([id]) => !LAZY.has(id)), later = new Map(known.filter(([id]) => LAZY.has(id)));
+  const known = Object.entries(manifest.assets ?? {}).filter(([id]) => specOf(id) !== undefined);
+  const waits = (id: string) => LAZY.has(id) || (specOf(id).category === 'batiment' && !first.has(id));
+  const entries = known.filter(([id]) => !waits(id)), later = new Map(known.filter(([id]) => waits(id)));
   /** En route : ni redemandés, ni prêts. */
   const coming = new Set<string>();
   let done = 0;
   onProgress(0.05);
-  const take = async (id: string, entry: { file: string }) => {
+  const take = async (id: string, entry: { file: string }, bytes?: ArrayBuffer) => {
     try {
-      const gltf = await loader.loadAsync(base + entry.file);
-      const spec = ASSETS[id as AssetId];
+      const gltf = await (bytes ? loader.parseAsync(bytes, base) : loader.loadAsync(base + entry.file));
+      const spec = specOf(id);
       if (spec.category === 'animation') {
         const set = clips[id.endsWith('_f') ? 'f' : 'm'];
         for (const clip of gltf.animations) set.set(clip.name, clip);
@@ -277,7 +320,9 @@ export async function loadLibrary(onProgress: (ratio: number) => void): Promise<
           characters.set(id, { scene: gltf.scene, mesh });
         }
       } else {
-        models.set(id, toModel(gltf.scene));
+        const model = toModel(gltf.scene);
+        if (spec.category === 'batiment') for (const p of model.parts) if (p.neon) findBulbs(p);
+        models.set(id, model);
       }
     } catch (error) {
       console.warn(`Modèle ${id} illisible, forme simple utilisée`, error);
@@ -288,8 +333,33 @@ export async function loadLibrary(onProgress: (ratio: number) => void): Promise<
     onProgress(0.05 + (0.85 * ++done) / entries.length);
   }));
 
+  /** Bâtiments voulus, téléchargés mais pas encore rangés, et celui qu'on range. */
+  let queue: string[] = [], lines = 0, busy = false;
+  const landed: { id: string; bytes: ArrayBuffer | null }[] = [], tells: ((id: string) => void)[] = [];
+  const next = () => {
+    while (lines < LINES) {
+      const id = queue.find((q) => later.has(q) && !coming.has(q));
+      if (!id) return;
+      coming.add(id);
+      lines++;
+      void fetch(base + later.get(id)!.file).then((r) => (r.ok ? r.arrayBuffer() : null)).catch(() => null).then((bytes) => { lines--; landed.push({ id, bytes }); next(); });
+    }
+  };
+  const settle = (id: string) => { coming.delete(id); later.delete(id); for (const tell of tells) tell(id); };
+
   return {
     palette, colors, characters, clips,
+    want(ids) { queue = ids.filter((id) => later.has(id)); next(); },
+    pump() {
+      const job = busy ? undefined : landed.shift();
+      if (!job) return;
+      if (!job.bytes) { console.warn(`Modèle ${job.id} introuvable, forme simple utilisée`); settle(job.id); return; }
+      busy = true;
+      void take(job.id, later.get(job.id)!, job.bytes).then(() => { busy = false; settle(job.id); });
+    },
+    has(id) { return !!models.get(id)?.loaded; },
+    pending() { return queue.filter((id) => later.has(id)).length; },
+    onArrive(tell) { tells.push(tell); },
     model(id) {
       let m = models.get(id);
       if (!m) models.set(id, (m = fallback(id)));

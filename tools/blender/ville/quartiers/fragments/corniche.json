@@ -1,0 +1,1245 @@
+{
+ "remplace": {
+  "corniche_club_a": "bloc_commerce",
+  "corniche_club_b": "bloc_commerce",
+  "corniche_hotel_a": "bloc_hotel",
+  "corniche_hotel_b": "bloc_hotel",
+  "corniche_immeuble_a": "bloc_immeuble",
+  "corniche_resto": "bloc_commerce",
+  "corniche_villa_a": "bloc_villa",
+  "corniche_villa_b": "bloc_villa",
+  "corniche_villa_c": "bloc_villa"
+ },
+ "assets": {
+  "corniche_buvette": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    8,
+    6
+   ],
+   "size": [
+    8,
+    5,
+    6
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Buvette de plage sur pilotis, comptoir ouvert. Sans porte : `blind`."
+  },
+  "corniche_buvette_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    8,
+    6
+   ],
+   "size": [
+    8,
+    5,
+    6
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `corniche_buvette`."
+  },
+  "corniche_cabines": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    7,
+    2
+   ],
+   "size": [
+    6.6,
+    2.8,
+    1.9
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Quatre cabines de bain rayées, portes vers +Z."
+  },
+  "corniche_canot": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    6
+   ],
+   "size": [
+    2.1,
+    1.7,
+    5.7
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Petit canot rose à moteur, tiré sur le sable."
+  },
+  "corniche_club_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Boîte de nuit LAGON : façade courbe, tubes roses et turquoise, piste lumineuse sur le toit."
+  },
+  "corniche_club_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `corniche_club_a`."
+  },
+  "corniche_club_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Club ROSA : pavillon blanc à verrière, voiles roses, grande enseigne sur mât."
+  },
+  "corniche_club_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `corniche_club_b`."
+  },
+  "corniche_ecran": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    12,
+    1
+   ],
+   "size": [
+    11.5,
+    6.7,
+    2.2
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Écran de cinéma en plein air, image vers +Z."
+  },
+  "corniche_epave": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    4,
+    9
+   ],
+   "size": [
+    6.4,
+    6.6,
+    10
+   ],
+   "tris": 700,
+   "cover": "haute",
+   "attach": [],
+   "note": "Vieux chalutier échoué, une lanterne encore allumée : la curiosité de la crique.",
+   "base": -1.02
+  },
+  "corniche_feu": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    2
+   ],
+   "size": [
+    2.7,
+    0.95,
+    2.9
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Feu de camp et deux troncs."
+  },
+  "corniche_filet": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    10,
+    16
+   ],
+   "size": [
+    9.7,
+    2.5,
+    16.1
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Terrain de volley, filet et lignes. On passe dessous."
+  },
+  "corniche_grande_roue": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    30,
+    8
+   ],
+   "size": [
+    30,
+    34,
+    8
+   ],
+   "tris": 6000,
+   "cover": "mur",
+   "attach": [
+    "roue"
+   ],
+   "note": "La grande roue, 16 nacelles. Nœud `roue` : ce qui tourne, axe Y de Blender (Z dans le jeu), centre à 17,6 m. Sans porte : `blind`."
+  },
+  "corniche_grande_roue_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    30,
+    8
+   ],
+   "size": [
+    30,
+    34,
+    8
+   ],
+   "tris": 300,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `corniche_grande_roue`."
+  },
+  "corniche_guirlande": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    8,
+    1
+   ],
+   "size": [
+    8.3,
+    3.9,
+    0.4
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Mât et guirlande de 8 m, bout à bout le long de X."
+  },
+  "corniche_hotel_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    14
+   ],
+   "size": [
+    28,
+    25,
+    14
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Grand hôtel arrondi, balcons filants, couronne en gradins, enseigne MIRAGE rose."
+  },
+  "corniche_hotel_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    14
+   ],
+   "size": [
+    28,
+    25,
+    14
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `corniche_hotel_a`."
+  },
+  "corniche_hotel_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    14
+   ],
+   "size": [
+    28,
+    25,
+    14
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Hôtel en gradins vers la mer, terrasses plantées, enseigne d'angle AZUR turquoise."
+  },
+  "corniche_hotel_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    14
+   ],
+   "size": [
+    28,
+    25,
+    14
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `corniche_hotel_b`."
+  },
+  "corniche_immeuble_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    13
+   ],
+   "size": [
+    16,
+    16,
+    13
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Immeuble du bord de mer, angles arrondis, balcons filants, dernier étage en retrait planté."
+  },
+  "corniche_immeuble_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    13
+   ],
+   "size": [
+    16,
+    16,
+    13
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `corniche_immeuble_a`."
+  },
+  "corniche_palmier": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    4.6,
+    7.8,
+    4.4
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Palmier haut, tronc courbe."
+  },
+  "corniche_parasol": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    3
+   ],
+   "size": [
+    2.9,
+    2.4,
+    3
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Parasol rose et deux transats, face à la mer vers +Z."
+  },
+  "corniche_parasol_bleu": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    3
+   ],
+   "size": [
+    2.9,
+    2.4,
+    3
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Le même en turquoise."
+  },
+  "corniche_ponton": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    10
+   ],
+   "size": [
+    2.9,
+    1.4,
+    10
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Dix mètres de ponton de plage, bout à bout le long de Z, jusqu’au bord de l’eau.",
+   "base": -0.4
+  },
+  "corniche_poste_secours": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    3
+   ],
+   "size": [
+    3.05,
+    5.5,
+    3.6
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Poste de secours sur pieds, échelle vers +Z."
+  },
+  "corniche_resto": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Restaurant de poissons, store rayé, terrasse couverte de voiles, toit de tuiles roses."
+  },
+  "corniche_resto_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `corniche_resto`."
+  },
+  "corniche_villa_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    11
+   ],
+   "size": [
+    14,
+    7,
+    11
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Villa blanche à deux cubes, terrasse en bois et pergola, grandes baies."
+  },
+  "corniche_villa_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    11
+   ],
+   "size": [
+    14,
+    7,
+    11
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `corniche_villa_a`."
+  },
+  "corniche_villa_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    11
+   ],
+   "size": [
+    14,
+    7,
+    11
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Villa rose à tuiles, galerie à arcades, fenêtres cintrées, tourelle basse."
+  },
+  "corniche_villa_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    11
+   ],
+   "size": [
+    14,
+    7,
+    11
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `corniche_villa_b`."
+  },
+  "corniche_villa_c": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    11
+   ],
+   "size": [
+    14,
+    7,
+    11
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Villa « paquebot » : angle arrondi, hublots, garde-corps blancs, toit de zinc clair."
+  },
+  "corniche_villa_c_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    11
+   ],
+   "size": [
+    14,
+    7,
+    11
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `corniche_villa_c`."
+  },
+  "corniche_voilier": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    10
+   ],
+   "size": [
+    3.6,
+    13.2,
+    9.8
+   ],
+   "tris": 700,
+   "cover": "haute",
+   "attach": [],
+   "note": "Voilier au sec sur son ber, proue vers +Z."
+  },
+  "corniche_yacht": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    5,
+    18
+   ],
+   "size": [
+    5.4,
+    7.3,
+    18
+   ],
+   "tris": 900,
+   "cover": "haute",
+   "attach": [],
+   "note": "Yacht blanc au carénage, lisse lumineuse, proue vers +Z."
+  }
+ },
+ "manifest": {
+  "corniche_buvette": {
+   "file": "ville/corniche_buvette.glb",
+   "category": "batiment",
+   "tris": 490,
+   "bytes": 14144,
+   "min": [
+    -4,
+    0,
+    -3
+   ],
+   "max": [
+    4,
+    4.9,
+    3
+   ],
+   "animations": []
+  },
+  "corniche_buvette_loin": {
+   "file": "ville/corniche_buvette_loin.glb",
+   "category": "batiment",
+   "tris": 44,
+   "bytes": 4724,
+   "min": [
+    -3.9,
+    0,
+    -3.326
+   ],
+   "max": [
+    3.9,
+    4.9,
+    3.326
+   ],
+   "animations": []
+  },
+  "corniche_cabines": {
+   "file": "ville/corniche_cabines.glb",
+   "category": "accessoire",
+   "tris": 106,
+   "bytes": 4568,
+   "min": [
+    -3.29,
+    0,
+    -0.87
+   ],
+   "max": [
+    3.29,
+    2.75,
+    0.93
+   ],
+   "animations": []
+  },
+  "corniche_canot": {
+   "file": "ville/corniche_canot.glb",
+   "category": "accessoire",
+   "tris": 65,
+   "bytes": 3612,
+   "min": [
+    -1,
+    0.02,
+    -2.85
+   ],
+   "max": [
+    1,
+    1.57,
+    2.6
+   ],
+   "animations": []
+  },
+  "corniche_club_a": {
+   "file": "ville/corniche_club_a.glb",
+   "category": "batiment",
+   "tris": 1181,
+   "bytes": 26004,
+   "min": [
+    -7.5,
+    0,
+    -6
+   ],
+   "max": [
+    7.5,
+    5.55,
+    6.1
+   ],
+   "animations": []
+  },
+  "corniche_club_a_loin": {
+   "file": "ville/corniche_club_a_loin.glb",
+   "category": "batiment",
+   "tris": 46,
+   "bytes": 4828,
+   "min": [
+    -6.87,
+    0,
+    -5.47
+   ],
+   "max": [
+    6.87,
+    4.1,
+    4.67
+   ],
+   "animations": []
+  },
+  "corniche_club_b": {
+   "file": "ville/corniche_club_b.glb",
+   "category": "batiment",
+   "tris": 867,
+   "bytes": 19388,
+   "min": [
+    -7.5,
+    0,
+    -6
+   ],
+   "max": [
+    7.5,
+    5.805,
+    6
+   ],
+   "animations": []
+  },
+  "corniche_club_b_loin": {
+   "file": "ville/corniche_club_b_loin.glb",
+   "category": "batiment",
+   "tris": 74,
+   "bytes": 5376,
+   "min": [
+    -6.67,
+    0,
+    -5.47
+   ],
+   "max": [
+    6.67,
+    4.769,
+    4.07
+   ],
+   "animations": []
+  },
+  "corniche_ecran": {
+   "file": "ville/corniche_ecran.glb",
+   "category": "accessoire",
+   "tris": 125,
+   "bytes": 6392,
+   "min": [
+    -5.7,
+    -0.02,
+    -1.761
+   ],
+   "max": [
+    5.7,
+    6.6,
+    0.37
+   ],
+   "animations": []
+  },
+  "corniche_epave": {
+   "file": "ville/corniche_epave.glb",
+   "category": "accessoire",
+   "tris": 166,
+   "bytes": 8228,
+   "min": [
+    -3.006,
+    -1.017,
+    -4.574
+   ],
+   "max": [
+    3.293,
+    5.566,
+    4.827
+   ],
+   "animations": []
+  },
+  "corniche_feu": {
+   "file": "ville/corniche_feu.glb",
+   "category": "accessoire",
+   "tris": 104,
+   "bytes": 6804,
+   "min": [
+    -1.619,
+    -0.009,
+    -1.824
+   ],
+   "max": [
+    1.038,
+    0.9,
+    1.019
+   ],
+   "animations": []
+  },
+  "corniche_filet": {
+   "file": "ville/corniche_filet.glb",
+   "category": "accessoire",
+   "tris": 106,
+   "bytes": 4708,
+   "min": [
+    -4.809,
+    -0.002,
+    -8
+   ],
+   "max": [
+    4.809,
+    2.5,
+    8
+   ],
+   "animations": []
+  },
+  "corniche_grande_roue": {
+   "file": "ville/corniche_grande_roue.glb",
+   "category": "batiment",
+   "tris": 1598,
+   "bytes": 40248,
+   "min": [
+    -15,
+    -0.028,
+    -4
+   ],
+   "max": [
+    15,
+    31.18,
+    4
+   ],
+   "animations": []
+  },
+  "corniche_grande_roue_loin": {
+   "file": "ville/corniche_grande_roue_loin.glb",
+   "category": "batiment",
+   "tris": 186,
+   "bytes": 7924,
+   "min": [
+    -14.9,
+    -0.03,
+    -3.9
+   ],
+   "max": [
+    14.9,
+    31.5,
+    3.9
+   ],
+   "animations": []
+  },
+  "corniche_guirlande": {
+   "file": "ville/corniche_guirlande.glb",
+   "category": "accessoire",
+   "tris": 160,
+   "bytes": 7364,
+   "min": [
+    -4.147,
+    0,
+    -0.17
+   ],
+   "max": [
+    4.005,
+    3.852,
+    0.17
+   ],
+   "animations": []
+  },
+  "corniche_hotel_a": {
+   "file": "ville/corniche_hotel_a.glb",
+   "category": "batiment",
+   "tris": 2285,
+   "bytes": 47128,
+   "min": [
+    -14,
+    0,
+    -7
+   ],
+   "max": [
+    14,
+    25.592,
+    7
+   ],
+   "animations": []
+  },
+  "corniche_hotel_a_loin": {
+   "file": "ville/corniche_hotel_a_loin.glb",
+   "category": "batiment",
+   "tris": 104,
+   "bytes": 5928,
+   "min": [
+    -12.87,
+    0,
+    -6.27
+   ],
+   "max": [
+    12.87,
+    22.8,
+    5.47
+   ],
+   "animations": []
+  },
+  "corniche_hotel_b": {
+   "file": "ville/corniche_hotel_b.glb",
+   "category": "batiment",
+   "tris": 1937,
+   "bytes": 42556,
+   "min": [
+    -14,
+    0,
+    -7
+   ],
+   "max": [
+    14,
+    25.774,
+    7
+   ],
+   "animations": []
+  },
+  "corniche_hotel_b_loin": {
+   "file": "ville/corniche_hotel_b_loin.glb",
+   "category": "batiment",
+   "tris": 108,
+   "bytes": 6028,
+   "min": [
+    -13.07,
+    0,
+    -6.26
+   ],
+   "max": [
+    13.07,
+    23.4,
+    5.47
+   ],
+   "animations": []
+  },
+  "corniche_immeuble_a": {
+   "file": "ville/corniche_immeuble_a.glb",
+   "category": "batiment",
+   "tris": 1597,
+   "bytes": 34656,
+   "min": [
+    -8,
+    0,
+    -6.5
+   ],
+   "max": [
+    8,
+    16.22,
+    6.5
+   ],
+   "animations": []
+  },
+  "corniche_immeuble_a_loin": {
+   "file": "ville/corniche_immeuble_a_loin.glb",
+   "category": "batiment",
+   "tris": 124,
+   "bytes": 6196,
+   "min": [
+    -6.97,
+    0,
+    -5.97
+   ],
+   "max": [
+    6.97,
+    15.15,
+    5.47
+   ],
+   "animations": []
+  },
+  "corniche_palmier": {
+   "file": "ville/corniche_palmier.glb",
+   "category": "accessoire",
+   "tris": 166,
+   "bytes": 7420,
+   "min": [
+    -1.61,
+    -0.005,
+    -2.083
+   ],
+   "max": [
+    2.438,
+    7.42,
+    2.36
+   ],
+   "animations": []
+  },
+  "corniche_parasol": {
+   "file": "ville/corniche_parasol.glb",
+   "category": "accessoire",
+   "tris": 114,
+   "bytes": 5356,
+   "min": [
+    -1.421,
+    0,
+    -1.65
+   ],
+   "max": [
+    1.436,
+    2.35,
+    1.05
+   ],
+   "animations": []
+  },
+  "corniche_parasol_bleu": {
+   "file": "ville/corniche_parasol_bleu.glb",
+   "category": "accessoire",
+   "tris": 114,
+   "bytes": 5376,
+   "min": [
+    -1.455,
+    0,
+    -1.65
+   ],
+   "max": [
+    1.47,
+    2.35,
+    1.05
+   ],
+   "animations": []
+  },
+  "corniche_ponton": {
+   "file": "ville/corniche_ponton.glb",
+   "category": "accessoire",
+   "tris": 150,
+   "bytes": 6548,
+   "min": [
+    -1.43,
+    -0.4,
+    -5
+   ],
+   "max": [
+    1.43,
+    0.9,
+    5
+   ],
+   "animations": []
+  },
+  "corniche_poste_secours": {
+   "file": "ville/corniche_poste_secours.glb",
+   "category": "accessoire",
+   "tris": 274,
+   "bytes": 9108,
+   "min": [
+    -1.35,
+    -0.011,
+    -1.455
+   ],
+   "max": [
+    1.7,
+    5.4,
+    2.034
+   ],
+   "animations": []
+  },
+  "corniche_resto": {
+   "file": "ville/corniche_resto.glb",
+   "category": "batiment",
+   "tris": 1210,
+   "bytes": 28676,
+   "min": [
+    -7.5,
+    0,
+    -6
+   ],
+   "max": [
+    7.5,
+    5.78,
+    6
+   ],
+   "animations": []
+  },
+  "corniche_resto_loin": {
+   "file": "ville/corniche_resto_loin.glb",
+   "category": "batiment",
+   "tris": 40,
+   "bytes": 4712,
+   "min": [
+    -7,
+    0,
+    -5.7
+   ],
+   "max": [
+    7,
+    5.01,
+    2
+   ],
+   "animations": []
+  },
+  "corniche_villa_a": {
+   "file": "ville/corniche_villa_a.glb",
+   "category": "batiment",
+   "tris": 1114,
+   "bytes": 26240,
+   "min": [
+    -7,
+    0,
+    -5.5
+   ],
+   "max": [
+    7,
+    6.558,
+    5.5
+   ],
+   "animations": []
+  },
+  "corniche_villa_a_loin": {
+   "file": "ville/corniche_villa_a_loin.glb",
+   "category": "batiment",
+   "tris": 82,
+   "bytes": 5604,
+   "min": [
+    -6.37,
+    0,
+    -4.67
+   ],
+   "max": [
+    6.37,
+    6.35,
+    3.67
+   ],
+   "animations": []
+  },
+  "corniche_villa_b": {
+   "file": "ville/corniche_villa_b.glb",
+   "category": "batiment",
+   "tris": 1256,
+   "bytes": 29628,
+   "min": [
+    -7,
+    0,
+    -5.5
+   ],
+   "max": [
+    7,
+    7.47,
+    5.5
+   ],
+   "animations": []
+  },
+  "corniche_villa_b_loin": {
+   "file": "ville/corniche_villa_b_loin.glb",
+   "category": "batiment",
+   "tris": 80,
+   "bytes": 5624,
+   "min": [
+    -6.65,
+    0,
+    -5.15
+   ],
+   "max": [
+    6.65,
+    7.31,
+    3.95
+   ],
+   "animations": []
+  },
+  "corniche_villa_c": {
+   "file": "ville/corniche_villa_c.glb",
+   "category": "batiment",
+   "tris": 959,
+   "bytes": 23260,
+   "min": [
+    -7,
+    0,
+    -5.5
+   ],
+   "max": [
+    7,
+    7.3,
+    5.5
+   ],
+   "animations": []
+  },
+  "corniche_villa_c_loin": {
+   "file": "ville/corniche_villa_c_loin.glb",
+   "category": "batiment",
+   "tris": 86,
+   "bytes": 5652,
+   "min": [
+    -6.27,
+    0,
+    -4.57
+   ],
+   "max": [
+    6.07,
+    6.2,
+    3.77
+   ],
+   "animations": []
+  },
+  "corniche_voilier": {
+   "file": "ville/corniche_voilier.glb",
+   "category": "accessoire",
+   "tris": 197,
+   "bytes": 8392,
+   "min": [
+    -1.75,
+    0,
+    -4.8
+   ],
+   "max": [
+    1.75,
+    13.14,
+    4.8
+   ],
+   "animations": []
+  },
+  "corniche_yacht": {
+   "file": "ville/corniche_yacht.glb",
+   "category": "accessoire",
+   "tris": 363,
+   "bytes": 12044,
+   "min": [
+    -2.65,
+    0,
+    -9.2
+   ],
+   "max": [
+    2.65,
+    7.221,
+    8.5
+   ],
+   "animations": []
+  }
+ }
+}

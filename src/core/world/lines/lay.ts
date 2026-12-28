@@ -1,6 +1,6 @@
 /** Peint les rues en ligne sur les cases de la carte. Une case prend la matière de son centre. Propriétaire : dev-monde. */
 import type { CellRect, GroundKind, Vec2 } from '../../types';
-import { inPolygon, reach } from './curve';
+import { reach } from './curve';
 import type { Knot, Road } from './knots';
 import { clearSpan } from '../deck';
 
@@ -21,7 +21,8 @@ export function layLines(roads: readonly Road[], knots: readonly Knot[], keep: C
     const under = pont && clearSpan(pont);
     for (let i = 1; i < line.points.length; i++) {
       const a = line.points[i - 1], b = line.points[i], len = line.at[i] - line.at[i - 1], dx = (b.x - a.x) / len, dz = (b.z - a.z) / len;
-      for (let z = Math.floor(Math.min(a.z, b.z) - most); z <= Math.max(a.z, b.z) + most; z++) for (let x = Math.floor(Math.min(a.x, b.x) - most); x <= Math.max(a.x, b.x) + most; x++) {
+      const x0 = Math.floor(Math.min(a.x, b.x) - most), x1 = Math.max(a.x, b.x) + most;
+      for (let z = Math.floor(Math.min(a.z, b.z) - most); z <= Math.max(a.z, b.z) + most; z++) for (let [x, end] = span(z + 0.5 - a.z, a.x - 0.5, dx, dz, most, len, x0, x1); x <= end; x++) {
         const px = x + 0.5 - a.x, pz = z + 0.5 - a.z, t = px * dx + pz * dz, off = pz * dx - px * dz, s = line.at[i - 1] + t;
         // Un peu avant et après : dans une courbe, deux morceaux voisins laissent un coin vide.
         if (t < -1 || t > len + 1 || s < mouth[0] - 0.5 || s > mouth[1] + 0.5) continue;
@@ -47,8 +48,8 @@ export function layLines(roads: readonly Road[], knots: readonly Knot[], keep: C
   for (const k of knots) {
     const box = boxOf(k.outline, 4), dirt: GroundKind = k.arms.every((a) => a.road.shape.kind === 'chemin') ? 'terre' : 'route';
     const strips = k.rims.map((r) => ({ kerb: r.kerb, a: r.from.walkR, b: r.to.walkL, box: boxOf(r.kerb, 5) }));
-    for (let z = box.z0; z <= box.z1; z++) for (let x = box.x0; x <= box.x1; x++) {
-      if (inPolygon(k.outline, x + 0.5, z + 0.5)) { mark(x, z, dirt); continue; }
+    for (let z = box.z0; z <= box.z1; z++) for (let x = box.x0, cuts = cutsOf(k.outline, z + 0.5); x <= box.x1; x++) {
+      if (cuts.reduce((odd, c) => (x + 0.5 < c ? !odd : odd), false)) { mark(x, z, dirt); continue; }
       const p = { x: x + 0.5, z: z + 0.5 };
       if (strips.some((s) => Math.min(s.a, s.b) > 0 && x >= s.box.x0 && x <= s.box.x1 && z >= s.box.z0 && z <= s.box.z1 && reach(s.kerb, p) <= Math.max(s.a, s.b))) mark(x, z, 'trottoir');
     }
@@ -59,6 +60,22 @@ export function layLines(roads: readonly Road[], knots: readonly Knot[], keep: C
     });
   }
   for (const run of islands) run();
+}
+/** Part d'une rangée, à `pz` du départ, qui peut toucher un morceau de rue : à `most` mètres de côté, 1 m avant et après. Large d'une case de chaque côté : la boucle garde ses tests. */
+function span(pz: number, ox: number, dx: number, dz: number, most: number, len: number, x0: number, x1: number): [number, number] {
+  let from = -Infinity, to = Infinity;
+  if (Math.abs(dz) > 1e-6) { const u = (pz * dx - most) / dz, v = (pz * dx + most) / dz; from = Math.min(u, v); to = Math.max(u, v); }
+  if (Math.abs(dx) > 1e-6) { const u = (-1 - pz * dz) / dx, v = (len + 1 - pz * dz) / dx; from = Math.max(from, Math.min(u, v)); to = Math.min(to, Math.max(u, v)); }
+  return [Math.max(x0, Math.floor(from + ox) - 1), Math.min(x1, to + ox + 1)];
+}
+/** Où la rangée `z` coupe ce contour : un point est dedans s'il a un nombre impair de coupes à sa droite, comme `inPolygon`. */
+function cutsOf(poly: readonly Vec2[], z: number): number[] {
+  const cuts: number[] = [];
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if (a.z > z !== b.z > z) cuts.push(((b.x - a.x) * (z - a.z)) / (b.z - a.z) + a.x);
+  }
+  return cuts;
 }
 function boxOf(points: readonly Vec2[], by: number): { x0: number; z0: number; x1: number; z1: number } {
   const xs = points.map((p) => p.x), zs = points.map((p) => p.z);

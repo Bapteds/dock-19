@@ -1,0 +1,1063 @@
+{
+ "remplace": {
+  "affaires_tour_a": "bloc_tour"
+ },
+ "assets": {
+  "affaires_banque": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    20
+   ],
+   "size": [
+    28,
+    17,
+    20
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Banque ancienne en pierre : perron, six colonnes, fronton, toit de zinc et coupole éclairée."
+  },
+  "affaires_banque_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    20
+   ],
+   "size": [
+    28,
+    17,
+    20
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_banque`."
+  },
+  "affaires_bassin": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    12,
+    5
+   ],
+   "size": [
+    11.7,
+    2,
+    4.7
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Miroir d'eau de parvis, trois jets, bord éclairé."
+  },
+  "affaires_bureaux_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    38,
+    18
+   ],
+   "size": [
+    38,
+    22,
+    18
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Deux ailes de pierre de hauteurs différentes, réunies par un atrium à verrière ; terrasse plantée sur la plus basse."
+  },
+  "affaires_bureaux_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    38,
+    18
+   ],
+   "size": [
+    38,
+    22,
+    18
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_bureaux_a`."
+  },
+  "affaires_cafe": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    16
+   ],
+   "size": [
+    16,
+    7,
+    16
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Pavillon de verre à huit pans, toit de zinc et lanternon, terrasse de bois : café et déjeuner."
+  },
+  "affaires_cafe_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    16
+   ],
+   "size": [
+    16,
+    7,
+    16
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_cafe`."
+  },
+  "affaires_commerce_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    22,
+    14
+   ],
+   "size": [
+    22,
+    7,
+    14
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Boutiques chics en pierre et laiton, terrasse de bois plantée et pavillon de verre sur le toit."
+  },
+  "affaires_commerce_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    22,
+    14
+   ],
+   "size": [
+    22,
+    7,
+    14
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_commerce_a`."
+  },
+  "affaires_commerce_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    20,
+    15
+   ],
+   "size": [
+    20,
+    11,
+    15
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Grand magasin à deux niveaux : angles arrondis, pierre sombre et laiton, pavillon de zinc et verrière."
+  },
+  "affaires_commerce_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    20,
+    15
+   ],
+   "size": [
+    20,
+    11,
+    15
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_commerce_b`."
+  },
+  "affaires_erable": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    2.8,
+    4,
+    2.4
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Érable rouge."
+  },
+  "affaires_galerie": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    44,
+    22
+   ],
+   "size": [
+    44,
+    12,
+    22
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Passage couvert : grande nef vitrée entre deux ailes de boutiques aux toits plantés."
+  },
+  "affaires_galerie_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    44,
+    22
+   ],
+   "size": [
+    44,
+    12,
+    22
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_galerie`."
+  },
+  "affaires_hotel": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    34,
+    16
+   ],
+   "size": [
+    34,
+    24,
+    16
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Hôtel d'affaires : pierre claire, angle arrondi, balcons filants, toit de zinc à lucarnes, enseigne verticale."
+  },
+  "affaires_hotel_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    34,
+    16
+   ],
+   "size": [
+    34,
+    24,
+    16
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_hotel`."
+  },
+  "affaires_jardin_sec": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    8,
+    6
+   ],
+   "size": [
+    8,
+    1.6,
+    6
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Jardin sec japonais : gravier peigné, rochers, mousse, lanterne."
+  },
+  "affaires_parking": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    42,
+    26
+   ],
+   "size": [
+    42,
+    13,
+    26
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Parking à étages ouvert, voitures et ombrières solaires sur le toit, tour d’escalier vitrée, peinture murale sur le côté et à l’arrière."
+  },
+  "affaires_parking_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    42,
+    26
+   ],
+   "size": [
+    42,
+    13,
+    26
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_parking`."
+  },
+  "affaires_passerelle": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    9,
+    4
+   ],
+   "size": [
+    15.8,
+    9,
+    3.4
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Passerelle vitrée à 5,4 m de haut, le long de X, entre deux bâtiments. On passe dessous."
+  },
+  "affaires_rampe": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    6,
+    11
+   ],
+   "size": [
+    6,
+    4.3,
+    11
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Entrée de parking souterrain, ouverte vers +Z. On ne descend pas."
+  },
+  "affaires_sculpture": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    3
+   ],
+   "size": [
+    3.5,
+    4.2,
+    2.7
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Sculpture de parvis : deux anneaux croisés et une bille lumineuse."
+  },
+  "affaires_torii": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    5,
+    1
+   ],
+   "size": [
+    4.6,
+    3.9,
+    0.6
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Portique rouge japonais. On passe dessous."
+  },
+  "affaires_tour_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    18
+   ],
+   "size": [
+    18,
+    54,
+    18
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Tour de verre à coins coupés, hall éclairé, retrait planté aux trois quarts, enseigne ORBIS."
+  },
+  "affaires_tour_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    18
+   ],
+   "size": [
+    18,
+    54,
+    18
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_tour_a`."
+  },
+  "affaires_tour_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    26,
+    24
+   ],
+   "size": [
+    26,
+    44,
+    24
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Tour à sommet taillé en biseau, croisillons blancs, socle planté."
+  },
+  "affaires_tour_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    26,
+    24
+   ],
+   "size": [
+    26,
+    44,
+    24
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_tour_b`."
+  },
+  "affaires_tour_c": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    22
+   ],
+   "size": [
+    28,
+    34,
+    22
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Tour en gradins : façade courbe par pans, bandeaux blancs, trois terrasses plantées."
+  },
+  "affaires_tour_c_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    22
+   ],
+   "size": [
+    28,
+    34,
+    22
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_tour_c`."
+  },
+  "affaires_tour_sommet": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    28
+   ],
+   "size": [
+    28,
+    80,
+    28
+   ],
+   "tris": 6000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Repère : la plus haute tour, trois retraits plantés et une couronne lumineuse."
+  },
+  "affaires_tour_sommet_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    28
+   ],
+   "size": [
+    28,
+    80,
+    28
+   ],
+   "tris": 300,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `affaires_tour_sommet`."
+  }
+ },
+ "manifest": {
+  "affaires_banque": {
+   "file": "ville/affaires_banque.glb",
+   "category": "batiment",
+   "tris": 1681,
+   "bytes": 35624,
+   "min": [
+    -14,
+    0,
+    -10
+   ],
+   "max": [
+    14,
+    17.1,
+    10
+   ],
+   "animations": []
+  },
+  "affaires_banque_loin": {
+   "file": "ville/affaires_banque_loin.glb",
+   "category": "batiment",
+   "tris": 146,
+   "bytes": 6816,
+   "min": [
+    -13.12,
+    0,
+    -9.32
+   ],
+   "max": [
+    13.12,
+    15.5,
+    8
+   ],
+   "animations": []
+  },
+  "affaires_bassin": {
+   "file": "ville/affaires_bassin.glb",
+   "category": "accessoire",
+   "tris": 74,
+   "bytes": 5512,
+   "min": [
+    -5.82,
+    0,
+    -2.32
+   ],
+   "max": [
+    5.82,
+    1.92,
+    2.32
+   ],
+   "animations": []
+  },
+  "affaires_bureaux_a": {
+   "file": "ville/affaires_bureaux_a.glb",
+   "category": "batiment",
+   "tris": 1731,
+   "bytes": 39556,
+   "min": [
+    -19,
+    0,
+    -9
+   ],
+   "max": [
+    19,
+    21.801,
+    9
+   ],
+   "animations": []
+  },
+  "affaires_bureaux_a_loin": {
+   "file": "ville/affaires_bureaux_a_loin.glb",
+   "category": "batiment",
+   "tris": 138,
+   "bytes": 6680,
+   "min": [
+    -18.37,
+    0,
+    -8.26
+   ],
+   "max": [
+    18.37,
+    19.9,
+    8.17
+   ],
+   "animations": []
+  },
+  "affaires_cafe": {
+   "file": "ville/affaires_cafe.glb",
+   "category": "batiment",
+   "tris": 665,
+   "bytes": 20140,
+   "min": [
+    -8,
+    0,
+    -8
+   ],
+   "max": [
+    8,
+    7.2,
+    8
+   ],
+   "animations": []
+  },
+  "affaires_cafe_loin": {
+   "file": "ville/affaires_cafe_loin.glb",
+   "category": "batiment",
+   "tris": 52,
+   "bytes": 4840,
+   "min": [
+    -6.5,
+    0,
+    -6.9
+   ],
+   "max": [
+    6.5,
+    5.88,
+    6.1
+   ],
+   "animations": []
+  },
+  "affaires_commerce_a": {
+   "file": "ville/affaires_commerce_a.glb",
+   "category": "batiment",
+   "tris": 825,
+   "bytes": 21892,
+   "min": [
+    -11,
+    0,
+    -7
+   ],
+   "max": [
+    11,
+    7.68,
+    7
+   ],
+   "animations": []
+  },
+  "affaires_commerce_a_loin": {
+   "file": "ville/affaires_commerce_a_loin.glb",
+   "category": "batiment",
+   "tris": 102,
+   "bytes": 5864,
+   "min": [
+    -10.37,
+    0,
+    -6.27
+   ],
+   "max": [
+    10.37,
+    7.6,
+    5.67
+   ],
+   "animations": []
+  },
+  "affaires_commerce_b": {
+   "file": "ville/affaires_commerce_b.glb",
+   "category": "batiment",
+   "tris": 1101,
+   "bytes": 28088,
+   "min": [
+    -10,
+    0,
+    -7.5
+   ],
+   "max": [
+    10,
+    11.02,
+    7.5
+   ],
+   "animations": []
+  },
+  "affaires_commerce_b_loin": {
+   "file": "ville/affaires_commerce_b_loin.glb",
+   "category": "batiment",
+   "tris": 100,
+   "bytes": 5896,
+   "min": [
+    -9.27,
+    0,
+    -6.97
+   ],
+   "max": [
+    9.27,
+    10.86,
+    6.27
+   ],
+   "animations": []
+  },
+  "affaires_erable": {
+   "file": "ville/affaires_erable.glb",
+   "category": "accessoire",
+   "tris": 98,
+   "bytes": 6376,
+   "min": [
+    -1.431,
+    -0.012,
+    -1.11
+   ],
+   "max": [
+    1.336,
+    3.91,
+    1.238
+   ],
+   "animations": []
+  },
+  "affaires_galerie": {
+   "file": "ville/affaires_galerie.glb",
+   "category": "batiment",
+   "tris": 1733,
+   "bytes": 40072,
+   "min": [
+    -22,
+    0,
+    -11
+   ],
+   "max": [
+    22,
+    11.409,
+    11
+   ],
+   "animations": []
+  },
+  "affaires_galerie_loin": {
+   "file": "ville/affaires_galerie_loin.glb",
+   "category": "batiment",
+   "tris": 121,
+   "bytes": 6392,
+   "min": [
+    -21.27,
+    0,
+    -9.86
+   ],
+   "max": [
+    21.27,
+    11.4,
+    9.47
+   ],
+   "animations": []
+  },
+  "affaires_hotel": {
+   "file": "ville/affaires_hotel.glb",
+   "category": "batiment",
+   "tris": 1685,
+   "bytes": 36260,
+   "min": [
+    -17,
+    0,
+    -8
+   ],
+   "max": [
+    17,
+    23.98,
+    8
+   ],
+   "animations": []
+  },
+  "affaires_hotel_loin": {
+   "file": "ville/affaires_hotel_loin.glb",
+   "category": "batiment",
+   "tris": 68,
+   "bytes": 5276,
+   "min": [
+    -16.32,
+    0,
+    -7.42
+   ],
+   "max": [
+    16.32,
+    22.38,
+    6.52
+   ],
+   "animations": []
+  },
+  "affaires_jardin_sec": {
+   "file": "ville/affaires_jardin_sec.glb",
+   "category": "accessoire",
+   "tris": 259,
+   "bytes": 8148,
+   "min": [
+    -4,
+    0.04,
+    -3
+   ],
+   "max": [
+    4,
+    1.56,
+    3
+   ],
+   "animations": []
+  },
+  "affaires_parking": {
+   "file": "ville/affaires_parking.glb",
+   "category": "batiment",
+   "tris": 1381,
+   "bytes": 29404,
+   "min": [
+    -21,
+    0,
+    -13
+   ],
+   "max": [
+    21,
+    12.58,
+    13
+   ],
+   "animations": []
+  },
+  "affaires_parking_loin": {
+   "file": "ville/affaires_parking_loin.glb",
+   "category": "batiment",
+   "tris": 100,
+   "bytes": 4324,
+   "min": [
+    -20.35,
+    0,
+    -12.35
+   ],
+   "max": [
+    20.26,
+    12.5,
+    12.26
+   ],
+   "animations": []
+  },
+  "affaires_passerelle": {
+   "file": "ville/affaires_passerelle.glb",
+   "category": "accessoire",
+   "tris": 194,
+   "bytes": 7888,
+   "min": [
+    -7.9,
+    -0.008,
+    -1.65
+   ],
+   "max": [
+    7.9,
+    8.8,
+    1.65
+   ],
+   "animations": []
+  },
+  "affaires_rampe": {
+   "file": "ville/affaires_rampe.glb",
+   "category": "accessoire",
+   "tris": 192,
+   "bytes": 8248,
+   "min": [
+    -3,
+    0,
+    -5.5
+   ],
+   "max": [
+    3,
+    4.2,
+    5.51
+   ],
+   "animations": []
+  },
+  "affaires_sculpture": {
+   "file": "ville/affaires_sculpture.glb",
+   "category": "accessoire",
+   "tris": 190,
+   "bytes": 9280,
+   "min": [
+    -1.668,
+    0,
+    -1.3
+   ],
+   "max": [
+    1.668,
+    4.214,
+    1.3
+   ],
+   "animations": []
+  },
+  "affaires_torii": {
+   "file": "ville/affaires_torii.glb",
+   "category": "accessoire",
+   "tris": 106,
+   "bytes": 4392,
+   "min": [
+    -2.201,
+    0,
+    -0.27
+   ],
+   "max": [
+    2.201,
+    3.777,
+    0.27
+   ],
+   "animations": []
+  },
+  "affaires_tour_a": {
+   "file": "ville/affaires_tour_a.glb",
+   "category": "batiment",
+   "tris": 2290,
+   "bytes": 49680,
+   "min": [
+    -9,
+    0,
+    -9
+   ],
+   "max": [
+    9,
+    54.06,
+    9.1
+   ],
+   "animations": []
+  },
+  "affaires_tour_a_loin": {
+   "file": "ville/affaires_tour_a_loin.glb",
+   "category": "batiment",
+   "tris": 140,
+   "bytes": 6660,
+   "min": [
+    -8,
+    0,
+    -8
+   ],
+   "max": [
+    8,
+    50.6,
+    7.7
+   ],
+   "animations": []
+  },
+  "affaires_tour_b": {
+   "file": "ville/affaires_tour_b.glb",
+   "category": "batiment",
+   "tris": 1379,
+   "bytes": 32432,
+   "min": [
+    -13,
+    0,
+    -12
+   ],
+   "max": [
+    13,
+    44.255,
+    12
+   ],
+   "animations": []
+  },
+  "affaires_tour_b_loin": {
+   "file": "ville/affaires_tour_b_loin.glb",
+   "category": "batiment",
+   "tris": 140,
+   "bytes": 6508,
+   "min": [
+    -12.27,
+    0,
+    -11.47
+   ],
+   "max": [
+    12.27,
+    44.1,
+    10.57
+   ],
+   "animations": []
+  },
+  "affaires_tour_c": {
+   "file": "ville/affaires_tour_c.glb",
+   "category": "batiment",
+   "tris": 1865,
+   "bytes": 46612,
+   "min": [
+    -14,
+    0,
+    -11
+   ],
+   "max": [
+    14,
+    33.17,
+    11
+   ],
+   "animations": []
+  },
+  "affaires_tour_c_loin": {
+   "file": "ville/affaires_tour_c_loin.glb",
+   "category": "batiment",
+   "tris": 132,
+   "bytes": 6400,
+   "min": [
+    -13.27,
+    0,
+    -10.47
+   ],
+   "max": [
+    13.27,
+    31.5,
+    9.57
+   ],
+   "animations": []
+  },
+  "affaires_tour_sommet": {
+   "file": "ville/affaires_tour_sommet.glb",
+   "category": "batiment",
+   "tris": 3026,
+   "bytes": 67484,
+   "min": [
+    -14,
+    0,
+    -14
+   ],
+   "max": [
+    14,
+    79,
+    14.3
+   ],
+   "animations": []
+  },
+  "affaires_tour_sommet_loin": {
+   "file": "ville/affaires_tour_sommet_loin.glb",
+   "category": "batiment",
+   "tris": 296,
+   "bytes": 9400,
+   "min": [
+    -12.87,
+    0,
+    -12.87
+   ],
+   "max": [
+    12.87,
+    78.8,
+    12.87
+   ],
+   "animations": []
+  }
+ }
+}

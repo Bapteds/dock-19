@@ -136,9 +136,8 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
   addEventListener('pointerdown', unlock);
   addEventListener('keydown', unlock);
 
-  await renderer.load((ratio) => ui.setLoading(ratio * 0.96));
-  const warm = createWarmUp();
-  while (!warm()) await new Promise((resolve) => setTimeout(resolve));
+  // Pendant que les modèles arrivent, la partie à blanc : elle remplit l'attente du réseau.
+  await Promise.all([renderer.load((ratio) => ui.setLoading(ratio * 0.96)), (async () => { const warm = createWarmUp(); while (!warm()) await new Promise((resolve) => setTimeout(resolve)); })()]);
   // Réseau à pied de la ville, plus de 100 ms : ici, et non au premier itinéraire.
   graphOf(map, 'pied');
   ui.setLoading(1);

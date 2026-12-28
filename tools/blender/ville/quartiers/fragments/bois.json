@@ -1,0 +1,624 @@
+{
+ "remplace": {
+  "bois_auberge": "bloc_ferme",
+  "bois_cabane_a": "bloc_cabane",
+  "bois_cabane_b": "bloc_cabane",
+  "bois_maison_a": "bloc_maison"
+ },
+ "assets": {
+  "bois_auberge": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    10
+   ],
+   "size": [
+    18,
+    7,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "L'auberge du Cerf : pierre et pans de bois, terrasse couverte, une lanterne dehors."
+  },
+  "bois_auberge_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    10
+   ],
+   "size": [
+    18,
+    7,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `bois_auberge`."
+  },
+  "bois_avion": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    7,
+    7
+   ],
+   "size": [
+    9.4,
+    3.4,
+    7.9
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Avion de tourisme tombé dans la forêt, repris par le lierre. Curiosité."
+  },
+  "bois_cabane_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    5
+   ],
+   "size": [
+    6,
+    3.5,
+    5
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Cabane de rondins, perron couvert, poêle."
+  },
+  "bois_cabane_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    5
+   ],
+   "size": [
+    6,
+    3.5,
+    5
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `bois_cabane_a`."
+  },
+  "bois_cabane_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    5
+   ],
+   "size": [
+    6,
+    3.5,
+    5
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Cabane de planches au toit de mousse, grande avancée sur poteaux."
+  },
+  "bois_cabane_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    5
+   ],
+   "size": [
+    6,
+    3.5,
+    5
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `bois_cabane_b`."
+  },
+  "bois_concasseur": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    7
+   ],
+   "size": [
+    10,
+    5.2,
+    7
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Concasseur de la carrière : trémie, tapis, cabine."
+  },
+  "bois_concasseur_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    7
+   ],
+   "size": [
+    10,
+    5.2,
+    7
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `bois_concasseur`."
+  },
+  "bois_feu": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    4,
+    4
+   ],
+   "size": [
+    3.6,
+    0.95,
+    3.8
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Feu de camp allumé et trois troncs pour s’asseoir."
+  },
+  "bois_longue_vue": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    0.6,
+    1.7,
+    1
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Longue-vue de belvédère, vers +Z."
+  },
+  "bois_maison_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Chalet : pierre en bas, bois en haut, long balcon, ardoises."
+  },
+  "bois_maison_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `bois_maison_a`."
+  },
+  "bois_panneau": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    1.9,
+    2.3,
+    0.4
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Poteau de sentier à trois flèches."
+  },
+  "bois_rondins": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    3
+   ],
+   "size": [
+    3,
+    1.9,
+    2.7
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Tas de rondins entre des piquets."
+  },
+  "bois_table": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    2
+   ],
+   "size": [
+    2,
+    0.85,
+    1.9
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Table de pique-nique et ses bancs."
+  },
+  "bois_tour": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    6
+   ],
+   "size": [
+    6,
+    14.6,
+    6
+   ],
+   "tris": 6000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Tour de guet des pompiers, tout en bois, lampe allumée la nuit. Repère du bois."
+  },
+  "bois_tour_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    6
+   ],
+   "size": [
+    6,
+    14.6,
+    6
+   ],
+   "tris": 300,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `bois_tour`."
+  }
+ },
+ "manifest": {
+  "bois_auberge": {
+   "file": "ville/bois_auberge.glb",
+   "category": "batiment",
+   "tris": 1336,
+   "bytes": 30900,
+   "min": [
+    -9,
+    -0.026,
+    -5
+   ],
+   "max": [
+    9,
+    7.28,
+    5
+   ],
+   "animations": []
+  },
+  "bois_auberge_loin": {
+   "file": "ville/bois_auberge_loin.glb",
+   "category": "batiment",
+   "tris": 86,
+   "bytes": 5788,
+   "min": [
+    -8.65,
+    0,
+    -4.6
+   ],
+   "max": [
+    8.65,
+    6.71,
+    3
+   ],
+   "animations": []
+  },
+  "bois_avion": {
+   "file": "ville/bois_avion.glb",
+   "category": "accessoire",
+   "tris": 323,
+   "bytes": 10364,
+   "min": [
+    -4.354,
+    -0.047,
+    -3.396
+   ],
+   "max": [
+    4.603,
+    3.036,
+    3.801
+   ],
+   "animations": []
+  },
+  "bois_cabane_a": {
+   "file": "ville/bois_cabane_a.glb",
+   "category": "batiment",
+   "tris": 589,
+   "bytes": 15556,
+   "min": [
+    -3,
+    0,
+    -2.65
+   ],
+   "max": [
+    3,
+    3.516,
+    2.5
+   ],
+   "animations": []
+  },
+  "bois_cabane_a_loin": {
+   "file": "ville/bois_cabane_a_loin.glb",
+   "category": "batiment",
+   "tris": 30,
+   "bytes": 4540,
+   "min": [
+    -2.95,
+    0,
+    -2.45
+   ],
+   "max": [
+    2.65,
+    3.21,
+    1.45
+   ],
+   "animations": []
+  },
+  "bois_cabane_b": {
+   "file": "ville/bois_cabane_b.glb",
+   "category": "batiment",
+   "tris": 292,
+   "bytes": 9884,
+   "min": [
+    -3,
+    0,
+    -2.5
+   ],
+   "max": [
+    3,
+    3.215,
+    2.5
+   ],
+   "animations": []
+  },
+  "bois_cabane_b_loin": {
+   "file": "ville/bois_cabane_b_loin.glb",
+   "category": "batiment",
+   "tris": 20,
+   "bytes": 4332,
+   "min": [
+    -2.27,
+    0,
+    -2.1
+   ],
+   "max": [
+    2.4,
+    2.15,
+    0.77
+   ],
+   "animations": []
+  },
+  "bois_concasseur": {
+   "file": "ville/bois_concasseur.glb",
+   "category": "batiment",
+   "tris": 154,
+   "bytes": 7508,
+   "min": [
+    -5,
+    -0.016,
+    -3.5
+   ],
+   "max": [
+    5,
+    5.081,
+    3.5
+   ],
+   "animations": []
+  },
+  "bois_concasseur_loin": {
+   "file": "ville/bois_concasseur_loin.glb",
+   "category": "batiment",
+   "tris": 28,
+   "bytes": 2820,
+   "min": [
+    -4.1,
+    0,
+    -1.5
+   ],
+   "max": [
+    4.733,
+    5.05,
+    3.3
+   ],
+   "animations": []
+  },
+  "bois_feu": {
+   "file": "ville/bois_feu.glb",
+   "category": "accessoire",
+   "tris": 180,
+   "bytes": 8720,
+   "min": [
+    -1.854,
+    -0.005,
+    -1.823
+   ],
+   "max": [
+    1.699,
+    0.86,
+    1.901
+   ],
+   "animations": []
+  },
+  "bois_longue_vue": {
+   "file": "ville/bois_longue_vue.glb",
+   "category": "accessoire",
+   "tris": 74,
+   "bytes": 3776,
+   "min": [
+    -0.222,
+    0,
+    -0.312
+   ],
+   "max": [
+    0.222,
+    1.576,
+    0.51
+   ],
+   "animations": []
+  },
+  "bois_maison_a": {
+   "file": "ville/bois_maison_a.glb",
+   "category": "batiment",
+   "tris": 942,
+   "bytes": 22172,
+   "min": [
+    -5,
+    0,
+    -4.6
+   ],
+   "max": [
+    5,
+    6.78,
+    4.5
+   ],
+   "animations": []
+  },
+  "bois_maison_a_loin": {
+   "file": "ville/bois_maison_a_loin.glb",
+   "category": "batiment",
+   "tris": 48,
+   "bytes": 4856,
+   "min": [
+    -4.7,
+    0,
+    -4.6
+   ],
+   "max": [
+    4.7,
+    6.21,
+    3.8
+   ],
+   "animations": []
+  },
+  "bois_panneau": {
+   "file": "ville/bois_panneau.glb",
+   "category": "accessoire",
+   "tris": 52,
+   "bytes": 3268,
+   "min": [
+    -0.85,
+    0,
+    -0.08
+   ],
+   "max": [
+    0.85,
+    2.2,
+    0.16
+   ],
+   "animations": []
+  },
+  "bois_rondins": {
+   "file": "ville/bois_rondins.glb",
+   "category": "accessoire",
+   "tris": 376,
+   "bytes": 9944,
+   "min": [
+    -1.3,
+    0,
+    -1.35
+   ],
+   "max": [
+    1.498,
+    1.74,
+    1.35
+   ],
+   "animations": []
+  },
+  "bois_table": {
+   "file": "ville/bois_table.glb",
+   "category": "accessoire",
+   "tris": 82,
+   "bytes": 3968,
+   "min": [
+    -0.95,
+    -0.026,
+    -0.9
+   ],
+   "max": [
+    0.95,
+    0.8,
+    0.9
+   ],
+   "animations": []
+  },
+  "bois_tour": {
+   "file": "ville/bois_tour.glb",
+   "category": "batiment",
+   "tris": 746,
+   "bytes": 19292,
+   "min": [
+    -3,
+    -0.009,
+    -3
+   ],
+   "max": [
+    3,
+    14.52,
+    3
+   ],
+   "animations": []
+  },
+  "bois_tour_loin": {
+   "file": "ville/bois_tour_loin.glb",
+   "category": "batiment",
+   "tris": 80,
+   "bytes": 5748,
+   "min": [
+    -2.3,
+    -0.009,
+    -2.3
+   ],
+   "max": [
+    2.3,
+    14.52,
+    2.3
+   ],
+   "animations": []
+  }
+ }
+}

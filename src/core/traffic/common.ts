@@ -5,11 +5,11 @@ import {
   DRIVE_STYLES, PLAYER_ID, type DriveInput, type DriveStyle, type EntityId, type GameState, type MapDef, type MapObject, type MissionState, type SimContext, type Unit, type Vec2, type Vehicle, type VehicleId,
 } from '../types';
 import { isWalkable, WIDE_TURNS } from '../world';
-import { cellIndex, groundAt } from '../query';
+import { cellIndex, groundAt, inMap, onPlacement } from '../query';
 import { apart, levelAt, RAILING } from '../world/deck';
 
-/** Une forme = des cercles alignés d'un pare-chocs à l'autre. */
-export interface Shape { w: number; l: number; r: number; offsets: number[]; /** Du centre au point qui suit les roues arrière. */ pivot: number }
+/** Une forme = des cercles alignés d'un pare-chocs à l'autre, et pour les chocs au volant, un petit cercle à chaque coin. */
+export interface Shape { w: number; l: number; r: number; offsets: number[]; corners?: { at: number; side: number }[]; /** Face à une autre voiture, un peu plus courte : part de la longueur gardée. */ short?: number; /** Du centre au point qui suit les roues arrière. */ pivot: number }
 const shapes = new Map<VehicleId, Shape>();
 export function shapeOf(model: VehicleId): Shape {
   let s = shapes.get(model);
@@ -31,12 +31,15 @@ let plain: Map<number, number> | null = null;
 export const plainTurn = (lane: number): number => (plain ??= new Map([...WIDE_TURNS].map(([a, b]) => [b, a]))).get(lane) ?? lane;
 
 const slim = new Map<VehicleId, Shape>();
-/** Forme de choc au volant, un peu plus petite que la voiture dessinée : si je crois passer, je passe. Tirs et portières gardent la vraie. */
+/** Rayon d'un coin de carrosserie, en mètres, et écart entre deux cercles, en part de leur rayon. */
+const { cornerRadius: CORNER, circleGap: GAP } = TRAFFIC.car.contact;
+/** Forme de choc au volant, un peu plus étroite que la voiture dessinée : si je crois passer, je passe. Sa longueur est la vraie : le nez ne rentre pas dans le mur. Tirs et portières gardent la vraie. */
 export function driveShape(model: VehicleId): Shape {
   let s = slim.get(model);
   if (!s) {
     const full = shapeOf(model), k = TRAFFIC.driving.bodyScale;
-    slim.set(model, (s = { ...full, r: full.r * k, offsets: full.offsets.map((o) => o * k) }));
+    const r = full.r * k, far = full.l / 2 - r, n = Math.ceil((2 * far) / (r * GAP)) + 1;
+    slim.set(model, (s = { ...full, r, short: (full.offsets.at(-1)! * k) / far, offsets: Array.from({ length: n }, (_, i) => far * ((2 * i) / (n - 1) - 1)), corners: [far + r - CORNER, CORNER - far - r].flatMap((at) => [r - CORNER, CORNER - r].map((side) => ({ at, side }))) }));
   }
   return s;
 }
@@ -119,7 +122,7 @@ export interface VehicleMemo {
   /** Clavier : secondes passées à forcer au même endroit (`caleX`, `caleZ`), dont `bloque` d'affilée sans bouger. */
   cale?: number; caleX?: number; caleZ?: number; bloque?: number;
   /** Clavier : se dégage au pas. Sens dans lequel elle pivote, choisi pour cette marche (avant 1, arrière -1). */
-  glisse?: boolean; caleSens?: number; caleDir?: number;
+  glisse?: boolean; caleSens?: number; caleDir?: number; caleTour?: number;
   /** Conduite au clavier : touches relâchées, elle continue sur son élan. */
   clavier?: boolean;
   /** Dernier choc reçu. Présent : poussée, elle glisse sans conducteur, ou attend de reprendre sa voie. */
@@ -288,12 +291,12 @@ export function discsAround(ctx: SimContext, v: Vehicle, reach: number): Disc[] 
   return list;
 }
 
-type Full = (ctx: SimContext, cx: number, cz: number) => boolean;
+type Full = (ctx: SimContext, cx: number, cz: number, /** Le mur en biais dont c'est le milieu. */ of?: MapObject) => boolean;
 /** Les cases pleines vues d'un pont : ses barrières, et le sol une fois sorti de la rampe. */
 function aloft(ground: Full): Full {
-  return (ctx, cx, cz) => {
+  return (ctx, cx, cz, of) => {
     const h = ctx.map.deck.get(cellIndex(ctx.map, cx, cz));
-    return h === undefined ? ground(ctx, cx, cz) : h === RAILING;
+    return h === undefined ? ground(ctx, cx, cz, of) : h === RAILING;
   };
 }
 /** `solid`, pour qui roule à ce niveau. */
@@ -309,42 +312,78 @@ export function solid(ctx: SimContext, cx: number, cz: number): boolean {
 export const BARRIER = 'barrage_police';
 const inBarrier = (r: { cx: number; cz: number; w: number; d: number }, x: number, z: number) => x >= r.cx && x < r.cx + r.w && z >= r.cz && z < r.cz + r.d;
 
-export interface Contact { depth: number; nx: number; nz: number; /** Cercle touché, compté depuis le centre. */ at: number; id: EntityId | null; disc: Disc | null }
-const contact: Contact = { depth: 0, nx: 0, nz: 0, at: 0, id: null, disc: null };
+export interface Contact { depth: number; nx: number; nz: number; /** Cercle touché, compté depuis le centre, et son écart à gauche. */ at: number; side: number; id: EntityId | null; disc: Disc | null }
+const contact: Contact = { depth: 0, nx: 0, nz: 0, at: 0, side: 0, id: null, disc: null };
+
+/** Un mur en biais : son milieu, ses demi-côtés, son angle, et la case qui dit s'il est encore debout. */
+interface Slant { of: MapObject; x: number; z: number; w: number; d: number; c: number; s: number; cx: number; cz: number; seen: number; stands: boolean }
+/** `near` : case -> tous les murs en biais qui la touchent. `filled` : cases pleines à cause d'eux, leur vrai bord compte à la place. */
+interface Slants { near: Map<number, Slant[]>; filled: Set<number> }
+const slanted = new WeakMap<MapDef, Slants>();
+/** `map.slants` ne retient qu'un mur par case : là où deux clôtures se touchent, l'autre serait invisible, et on entrerait dedans. */
+function slantsOf(map: MapDef): Slants {
+  let all = slanted.get(map);
+  if (all) return all;
+  slanted.set(map, (all = { near: new Map(), filled: new Set() }));
+  for (const of of new Set(map.slants.values())) {
+    const { rect: r, angle = 0 } = of, x = r.cx + r.w / 2, z = r.cz + r.d / 2, c = Math.cos(angle), s = Math.sin(angle);
+    const wall: Slant = { of, x, z, w: r.w / 2, d: r.d / 2, c, s, cx: Math.floor(x), cz: Math.floor(z), seen: 0, stands: false };
+    const w = Math.abs(c) * wall.w + Math.abs(s) * wall.d, d = Math.abs(s) * wall.w + Math.abs(c) * wall.d;
+    for (let cz = Math.floor(z - d); cz <= z + d; cz++) for (let cx = Math.floor(x - w); cx <= x + w; cx++) {
+      if (!inMap(map, cx, cz) || !onPlacement(of, { x: cx + 0.5, z: cz + 0.5 }, 0.71)) continue;
+      const i = cellIndex(map, cx, cz), list = all.near.get(i);
+      if (list) list.push(wall); else all.near.set(i, [wall]);
+      if (onPlacement(of, { x: cx + 0.5, z: cz + 0.5 })) all.filled.add(i);
+    }
+  }
+  return all;
+}
+let glance = 0;
 
 /** Contact le plus profond avec la grille et les cercles, ou `depth` 0. L'objet rendu est réutilisé. `full` : cases pleines. */
-export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly Disc[], full: (ctx: SimContext, cx: number, cz: number) => boolean = solid): Contact {
-  const best = contact, { r } = shape, { map } = ctx, level = map.deck.size ? (p.level = levelAt(map, p, p.level ?? 0)) : 0;
+export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly Disc[], full: Full = solid): Contact {
+  const best = contact, { offsets, corners, short = 1 } = shape, { map } = ctx, n = offsets.length, all = n + (corners?.length ?? 0);
+  let { r } = shape;
+  const level = map.deck.size ? (p.level = levelAt(map, p, p.level ?? 0)) : 0;
   if (level) full = aloft(full);
+  const slants = !level && map.slants.size ? slantsOf(map) : null;
   best.depth = 0;
   best.id = null;
   best.disc = null;
   const sin = Math.sin(p.h), cos = Math.cos(p.h);
-  for (const o of shape.offsets) {
-    const x = p.x + sin * o, z = p.z + cos * o;
+  for (let i = 0; i < all; i++) {
+    const corner = i < n ? null : corners![i - n], o = corner ? corner.at : offsets[i], side = corner ? corner.side : 0, deepest = best.depth;
+    if (corner) r = CORNER;
+    const x = p.x + sin * o + cos * side, z = p.z + cos * o - sin * side;
     const x1 = Math.floor(x + r), z1 = Math.floor(z + r), mx = Math.floor(x), mz = Math.floor(z);
-    let last: MapObject | null = null;
+    glance++;
     for (let cz = Math.floor(z - r); cz <= z1; cz++) {
       for (let cx = Math.floor(x - r); cx <= x1; cx++) {
         let dx: number, dz: number, depth: number;
-        const wall = !level && map.slants.size ? map.slants.get(cellIndex(map, cx, cz)) : undefined;
-        if (wall) {
+        const walls = slants?.near.get(cellIndex(map, cx, cz));
+        if (walls) {
           // Un mur en biais : la distance à son vrai rectangle, dans son repère. Un objet déjà renversé n'est plus là.
-          if (wall === last) continue;
-          const { rect: b, angle = 0 } = wall, mid = b.cx + b.w / 2, side = b.cz + b.d / 2;
-          if (!full(ctx, Math.floor(mid), Math.floor(side))) continue;
-          last = wall;
-          const c = Math.cos(angle), s = Math.sin(angle), u = (x - mid) * c - (z - side) * s, v = (x - mid) * s + (z - side) * c;
-          let du = u - Math.max(-b.w / 2, Math.min(b.w / 2, u)), dv = v - Math.max(-b.d / 2, Math.min(b.d / 2, v));
-          const d = Math.hypot(du, dv);
-          if (d > 1e-6) { depth = r - d; du /= d; dv /= d; } else {
-            const gu = b.w / 2 - Math.abs(u), gv = b.d / 2 - Math.abs(v);
-            depth = r + Math.min(gu, gv);
-            du = gu < gv ? Math.sign(u) || 1 : 0; dv = du ? 0 : Math.sign(v) || 1;
+          let stands = true;
+          for (const b of walls) {
+            if (b.seen !== glance) {
+              b.seen = glance;
+              b.stands = full(ctx, b.cx, b.cz, b.of);
+              if (b.stands) {
+                const { c, s } = b, u = (x - b.x) * c - (z - b.z) * s, v = (x - b.x) * s + (z - b.z) * c;
+                let du = u - Math.max(-b.w, Math.min(b.w, u)), dv = v - Math.max(-b.d, Math.min(b.d, v));
+                const d = Math.hypot(du, dv);
+                if (d > 1e-6) { depth = r - d; du /= d; dv /= d; } else {
+                  const gu = b.w - Math.abs(u), gv = b.d - Math.abs(v);
+                  depth = r + Math.min(gu, gv);
+                  du = gu < gv ? Math.sign(u) || 1 : 0; dv = du ? 0 : Math.sign(v) || 1;
+                }
+                if (depth > best.depth) { best.depth = depth; best.nx = du * c + dv * s; best.nz = dv * c - du * s; best.at = o; best.id = null; best.disc = null; }
+              }
+            }
+            stands &&= b.stands;
           }
-          if (depth <= best.depth) continue;
-          best.depth = depth; best.nx = du * c + dv * s; best.nz = dv * c - du * s; best.at = o; best.id = null; best.disc = null;
-          continue;
+          // Sa case ne compte que si autre chose la remplit, ou si l'intérieur du bâtiment est ouvert.
+          if (stands && slants!.filled.has(cellIndex(map, cx, cz))) continue;
         }
         if (cx === mx && cz === mz) {
           if (!full(ctx, cx, cz)) continue;
@@ -365,16 +404,19 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
         best.depth = depth; best.nx = dx; best.nz = dz; best.at = o; best.id = null; best.disc = null;
       }
     }
+    if (corner) { if (best.depth > deepest) best.side = side; continue; }
+    const k = o * short, kx = p.x + sin * k, kz = p.z + cos * k;
     for (const c of discs) {
       if (Math.abs(level - (c.level ?? 0)) === 2) continue;
-      const dx = x - c.x, dz = z - c.z, reach = r + c.r;
+      const dx = kx - c.x, dz = kz - c.z, reach = r + c.r;
       if (dx >= reach || dx <= -reach || dz >= reach || dz <= -reach) continue;
       const d = Math.hypot(dx, dz), depth = reach - d;
       if (depth <= best.depth) continue;
-      best.depth = depth; best.at = o; best.id = c.id; best.disc = c;
+      best.depth = depth; best.at = k; best.id = c.id; best.disc = c;
       best.nx = d > 1e-6 ? dx / d : 1;
       best.nz = d > 1e-6 ? dz / d : 0;
     }
+    if (best.depth > deepest) best.side = side;
   }
   return best;
 }

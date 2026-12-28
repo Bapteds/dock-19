@@ -58,12 +58,21 @@ function someone(state: GameState, i: Incident): Someone {
 }
 const rivalOf = (i: Incident): GangId => GANG_IDS.find((g) => g === refOf(i, 'rival')) ?? 'frappes';
 
+/**
+ * Le gang qu'on croise ici : celui de la rue ; hors d'une rue à prendre, le premier venu. Un gang avec qui un accord tient n'envoie personne :
+ * null, ou un autre si `other`.
+ */
+function gangAt(state: GameState, streetId: StreetId | null, other = false): GangId | null {
+  const local = streetId === null ? [] : [state.streets[streetId]?.gang ?? null];
+  return [...local, ...(other || streetId === null ? GANG_IDS : [])].find((g) => g !== null && !isAtPeace(state, g, streetId)) ?? null;
+}
+
 /** Où elle se passe. Un lieu déjà donné par l'appelant prime. null : aucun lieu convenable. */
 function placeOf(state: GameState, i: Incident): Vec2 | null {
   if (i.pos) return { ...i.pos };
   if (i.kind === 'commercant_police') return shopById(refOf(i, 'commerce') as ShopId | null)?.door ?? null;
   const me = townOf(state) && chiefOf(state.mission!), near = me ? me.pos : rectCenter(CITY.hideout.entrance);
-  const calm = (id: StreetId | null) => !isBrawl(i.kind) || (id !== null && !isAtPeace(state, state.streets[id].gang, id));
+  const calm = (id: StreetId | null) => !isBrawl(i.kind) || gangAt(state, id) !== null;
   const { door } = i.kind === 'dette_ami' ? someone(state, i) : { door: null };
   if (door && distance(door, near) >= RULES.scene[0] && calm(streetAt(CITY, door))) return { ...door };
   // Au calme : ni la zone qu'un gang garde, ni la police.
@@ -80,10 +89,11 @@ export function openScene(ctx: SimContext, i: Incident): boolean {
   if (i.kind === 'homme_encercle' && (!m || manId === PLAYER_ID || checkArrival(state, [manId], null))) return false;
   const pos = placeOf(state, i);
   if (!pos) return false;
-  const streetId = streetAt(CITY, pos), before = { pos: i.pos, streetId: i.streetId };
+  const streetId = streetAt(CITY, pos), gang = isBrawl(i.kind) ? gangAt(state, streetId) : null, before = { pos: i.pos, streetId: i.streetId };
+  if (isBrawl(i.kind) && gang === null) return false;
   Object.assign(i, { pos, streetId });
   i.memo.scene = 'prevue';
-  if (isBrawl(i.kind)) i.memo.gang = state.streets[streetId!].gang;
+  if (isBrawl(i.kind)) i.memo.gang = gang;
   if (i.kind === 'homme_encercle' && !stage(ctx, m!, i)) {
     // Il est vraiment dehors, ou l'appel n'a pas de sens.
     Object.assign(i, before);
@@ -131,7 +141,7 @@ function stageFrom(ctx: SimContext, m: MissionState, i: Incident, from: Vec2): b
   const { state } = ctx, pos = i.pos!, who = someone(state, i);
   const cast: EnemyId[] = i.kind === 'commercant_police' ? ['agent', 'agent'] : i.kind === 'homme_encercle' ? [] : ['habitant'];
   const foes = isBrawl(i.kind) ? crewSize(m) : 0;
-  if (foes && isAtPeace(state, i.memo.gang as GangId, i.streetId!)) { settle(i, false, 'accord'); return false; }
+  if (foes && isAtPeace(state, i.memo.gang as GangId, i.streetId)) { settle(i, false, 'accord'); return false; }
   if (roomFor(ctx, m, cast.length + foes) < cast.length + foes) return false;
   const before = new Set(m.units), undo = () => { m.units = m.units.filter((u) => before.has(u)); return false; };
   if (foes) cast.push(...crewOf(i.memo.gang as GangId, foes));
@@ -326,9 +336,7 @@ function springTrap(ctx: SimContext, m: MissionState, kind: 'police' | 'gang', a
   const { state } = ctx, me = chiefOf(m);
   if (!me || !isActive(me)) return false;
   if (kind === 'police') { callPatrol(ctx, m, me.pos, RULES.trapPatrol, RULES.trapHeat); return true; }
-  const streetId = streetAt(ctx.map, at), local = streetId === null ? null : state.streets[streetId].gang;
-  // Un gang avec qui un accord tient n'envoie personne.
-  const gang = [from, local, ...GANG_IDS].find((g) => g !== null && !isAtPeace(state, g, streetId)) ?? null;
+  const streetId = streetAt(ctx.map, at), gang = from !== null && !isAtPeace(state, from, streetId) ? from : gangAt(state, streetId, true);
   if (gang === null) return false;
   const count = crewSize(m), units: Unit[] = [];
   if (roomFor(ctx, m, count) < count) return false;

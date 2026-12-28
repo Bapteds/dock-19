@@ -6,17 +6,17 @@
 import {
   BufferAttribute, BufferGeometry, DoubleSide, Group, Matrix4, Mesh, MeshBasicMaterial, MeshDepthMaterial, MeshLambertMaterial, Vector3, type IUniform,
 } from 'three';
-import { V4_OPEN, cellAt, groundAt, onPlacement, rectCenter, turnOf } from '../core/query';
-import type { AssetId, BuildingPlacement, CellRect, DistrictLook, GameState, MapDef, MapObject, QuarterTurn } from '../core/types';
+import { V4_OPEN, boundsOf, cellAt, groundAt, inContour, onPlacement, rectCenter, turnOf } from '../core/query';
+import type { AssetId, BuildingPlacement, CellRect, DistrictId, DistrictLook, GameState, MapDef, MapObject, QuarterTurn } from '../core/types';
 import { BUSINESS_IDS } from '../core/types';
 import { ASSETS } from '../data';
 import { parkedPaint, swatchOf } from './paint';
-import type { Library } from './assets';
+import { farOf, type Library } from './assets';
 import { alignChunks, chunkKey, ChunkMesh, type Piece } from './chunks';
 import type { Zones } from './district';
 import { LightMap, type LightSpot, type Tone } from './light';
 import { AHEAD, KEEP, Sectors, SPAN, type Sector } from './sectors';
-import { MARGIN, patchMaterial, REFLECT_LAYER, seeded, TREE, U } from './shared';
+import { MARGIN, patchMaterial, REFLECT_LAYER, seeded, SWAP, TREE, U } from './shared';
 import { prisonLamps, prisonOf } from './prison';
 import { Skyline, type Standing } from './skyline';
 import { cornerBeds, groundMaterial, Soils, type Bed } from './soil';
@@ -26,6 +26,7 @@ import { around, flat, water } from './water';
 import { Land } from './land';
 import { Motorway } from './motorway';
 import { Wild } from './wild';
+import { TURNING, turns, Wheel } from './wheel';
 
 export type { LightSpot, Tone } from './light';
 
@@ -42,7 +43,7 @@ export interface Placed {
 interface Bucket { pos: number[]; nor: number[]; uv: number[]; obj: number[]; index: number[] }
 const bucket = (): Bucket => ({ pos: [], nor: [], uv: [], obj: [], index: [] });
 
-export interface Emitter { x: number; y: number; z: number; nx: number; nz: number; r: number; g: number; b: number; area: number }
+export interface Emitter { x: number; y: number; z: number; nx: number; nz: number; r: number; g: number; b: number; area: number; /** Ampoule de porche. */ bulb?: boolean }
 
 /** Accumule des modèles et les fond en deux géométries : palette et néon. */
 export class Merger {
@@ -60,7 +61,10 @@ export class Merger {
       const m = world.clone().multiply(part.pivot);
       if (p.open && part.node === 'porte') m.multiply(new Matrix4().makeRotationY(-p.open * 1.92));
       if (p.open && part.node === 'couvercle') m.multiply(new Matrix4().makeRotationX(-p.open * 1.833));
-      const out = part.node === 'toit' ? this.roof : part.neon ? this.neon : this.palette;
+      // Une pièce qui tourne a son propre maillage (`wheel.ts`) : d'elle, on ne garde ici que la lueur au sol.
+      const apart = turns(p.asset, part.node);
+      if (apart && !(part.neon && this.emitters)) continue;
+      const out = apart ? bucket() : part.node === 'toit' ? this.roof : part.neon ? this.neon : this.palette;
       const base = out.pos.length / 3;
       const count = part.pos.length / 3;
       for (let i = 0; i < count; i++) {
@@ -75,6 +79,10 @@ export class Merger {
       }
       for (const i of part.index) out.index.push(base + i);
       if (part.neon && this.emitters) this.collect(out, base, part.index);
+      if (this.emitters) for (const b of part.bulbs ?? []) {
+        const at = this.v.set(b.x, b.y, b.z).applyMatrix4(m).clone(), n = this.v.set(b.nx, 0, b.nz).transformDirection(m);
+        this.emitters.set(`porche:${at.x.toFixed(1)},${at.y.toFixed(1)},${at.z.toFixed(1)}`, { x: at.x, y: at.y, z: at.z, nx: n.x, nz: n.z, r: 1, g: 0.66, b: 0.32, area: 1, bulb: true });
+      }
     }
   }
 
@@ -129,20 +137,48 @@ class Blocks {
 }
 
 const MAX_ROOFS = 32;
+/** Un modèle est demandé à cette distance, en mètres : à 145 km/h, 5 secondes avant que son morceau se prépare. */
+const FETCH = 420;
+/** Mètres hors de l'image où l'on n'attend plus un modèle : 2 secondes au plus vite, de quoi bâtir le morceau sans figer. */
+const LAST = 90;
+/** À moins de tant de mètres de l'image, un morceau passe à `HURRY` millisecondes par image. */
+const SOON = 50, HURRY = 7;
+/** Fondu d'une version simple vers le vrai modèle, quand il a lieu à l'image, en secondes : jamais plus d'une demi-seconde. */
+const SWAP_TIME = 0.4;
+
+/** Bâtiments à charger avant de jouer : ceux qu'on voit autour de ces points et, dans l'ancienne ville seulement, ceux où l'on entre et les commerces, qui changent de rue. */
+export function startModels(map: MapDef, spots: readonly { x: number; z: number }[], reach: number): Set<string> {
+  const out = new Set<string>([...BUSINESS_IDS, 'local_vide', 'relais']), o = map.origin;
+  for (const b of map.buildings) {
+    const { x0, z0, x1, z1 } = boundsOf(b);
+    const old = x0 < o.cx + o.w && x1 > o.cx && z0 < o.cz + o.d && z1 > o.cz;
+    if ((old && (b.enterable || b.businessLot)) || spots.some((p) => Math.hypot(Math.max(x0 - p.x, 0, p.x - x1), Math.max(z0 - p.z, 0, p.z - z1)) < reach)) out.add(b.asset);
+  }
+  // Un conteneur est posé comme un objet : rien ne le redemanderait en chemin, il part avec les premiers.
+  for (const o of map.objects) if (ASSETS[o.asset].category === 'batiment') out.add(o.asset);
+  return out;
+}
 
 /** Halo ou cône à dessiner autour d'une source. */
-export interface Halo { x: number; y: number; z: number; r: number; g: number; b: number; size: number; cone: boolean }
+export interface Halo { x: number; y: number; z: number; r: number; g: number; b: number; size: number; cone: boolean; /** Brûle et s'éteint avec les lampadaires, sans cône. */ lamp?: boolean }
 
-/** Rangs de `fenetre_chaude` et `neon_menthe` dans la palette : ampoules du Centre-ville et du Port. */
-const GLOW_CENTRE = 54, GLOW_PORT = 60;
+/** Rangs de `fenetre_chaude`, `neon_menthe` et `fenetre_froide` dans la palette : ampoules du Centre-ville, du Port et du Quartier d'affaires. */
+const GLOW: Partial<Record<Bulb, number>> = { centre: 54, port: 60, blanc: 55 };
+type Bulb = DistrictLook | 'blanc';
+/** Teinte des lampes d'un quartier, quand ce n'est pas celle de son ambiance. `banlieue` est l'orange sodium. */
+const BULBS: Partial<Record<DistrictId, Bulb>> = { fonderies: 'banlieue', affaires: 'blanc', zone: 'blanc' };
 type Lamp = readonly [r: number, g: number, b: number];
-const LAMP: Record<DistrictLook, Lamp> = { banlieue: [1, 0.5, 0.16], port: [0.52, 0.91, 0.74], centre: [1, 0.62, 0.27] };
-const LAMP_HALO: Record<DistrictLook, Lamp> = { banlieue: [1, 0.56, 0.26], port: [0.52, 0.91, 0.76], centre: [1, 0.69, 0.35] };
+const LAMP: Record<Bulb, Lamp> = { blanc: [0.8, 0.9, 1], banlieue: [1, 0.5, 0.16], port: [0.52, 0.91, 0.74], centre: [1, 0.62, 0.27] };
+const LAMP_HALO: Record<Bulb, Lamp> = { blanc: [0.82, 0.91, 1], banlieue: [1, 0.56, 0.26], port: [0.52, 0.91, 0.76], centre: [1, 0.69, 0.35] };
 
 /** Voiture garée ou mobilier de la carte : il quitte le décor quand quelqu'un le prend ou le renverse. */
 interface Parked { object: MapObject; placed: Placed; key: string; spots: LightSpot[]; halos: Halo[] }
 /** Local à business ou relais, seule partie du décor qui change. */
 interface Lot { building: BuildingPlacement; asset: AssetId; lit: boolean; wall: number; lamp: number; spots: LightSpot[]; halos: Halo[] }
+/** Bâtiment dont le vrai modèle n'était pas arrivé : sa version simple tient sa place. `next` : le vrai, pendant le fondu. */
+interface Late extends Raised { building: BuildingPlacement; next: Raised | null }
+/** Bâtiment posé seul, hors des blocs. */
+interface Raised { wall: number; lamp: number; /** Murs et néons, pour les reposer avec la marque du fondu. */ shape: [BufferGeometry | null, BufferGeometry | null]; spots: LightSpot[]; halos: Halo[] }
 /** Lampe d'un feu tricolore, tournée vers les voitures qui arrivent. `axis` : phase d'après la direction de la rue. */
 export interface Signal { lamps: Record<'rouge' | 'orange' | 'vert', Vector3>; junction: number; phase: number; nx: number; nz: number }
 
@@ -152,13 +188,15 @@ interface Content { standing: Standing[]; buildings: BuildingPlacement[]; object
 interface Loaded {
   sector: Sector;
   slabs: number[]; walls: number[]; lamps: number[]; caps: number[];
-  roofs: string[]; lots: Lot[]; parked: Parked[];
+  roofs: string[]; lots: Lot[]; late: Late[]; parked: Parked[];
   /** Voitures garées et mobilier d'un même bloc. */
   yards: Map<string, { wall: number; lamp: number }>;
   trees: Placed[]; halos: Halo[];
+  /** Un vrai modèle vient d'y prendre la place d'une version simple. */
+  stale?: boolean;
 }
-/** `lower.ts` suit les morceaux : ses volumes viennent et partent avec eux. */
-export interface Watcher { load(s: Sector): void; unload(s: Sector): void }
+/** `lower.ts` suit les morceaux : ses volumes viennent, petit à petit, et partent avec eux. */
+export interface Watcher { load(s: Sector): Generator<void>; unload(s: Sector): void }
 
 export class City {
   readonly group = new Group();
@@ -238,7 +276,7 @@ export class City {
     this.wetTiles = groundMaterial(lib.palette, ground, null, this.land);
 
     // Ce que la carte pose, rangé par morceaux.
-    const list = map.buildings.map((b): Standing => ({ rect: b.rect, angle: b.angle, turn: turnOf(b), open: b.enterable, asset: () => (b.businessLot && this.built.get(b.businessLot)) || b.asset }));
+    const list = map.buildings.map((b): Standing => ({ rect: b.rect, angle: b.angle, y: b.y, turn: turnOf(b), open: b.enterable, asset: () => (b.businessLot && this.built.get(b.businessLot)) || this.faceOf(b.asset) }));
     map.buildings.forEach((b, i) => { const c = this.content(this.under(b.rect)); c.buildings.push(b); c.standing.push(list[i]); });
     for (const o of map.objects) this.content(this.under(o.rect)).objects.push(o);
     for (const t of map.tiles) if (t.asset === 'dalle_place' || t.asset === 'quai') this.content(this.under(t.rect)).tiles.push(t);
@@ -278,6 +316,14 @@ export class City {
     this.caps.layers.enable(REFLECT_LAYER);
     this.group.add(this.slabs, this.walls, this.lamps, this.caps);
     for (const o of map.objects) if (o.asset === 'feu_tricolore') this.signal(o);
+    for (const b of map.buildings) if (TURNING[b.asset]) { const w = new Wheel(b, lib, { solid: this.walls, neon: this.lamps, obj: this.homeRank.get(b.id) ?? 1 }); this.wheels.push(w); this.group.add(w.group); }
+  }
+  private readonly wheels: Wheel[] = [];
+  /** Le vrai modèle de ce bâtiment est-il à l'image, ou en train d'y venir ? */
+  private real(b: BuildingPlacement): boolean {
+    if (!this.lib.ready([b.asset])) return false;
+    for (const l of this.loaded.values()) for (const late of l.late) if (late.building.id === b.id) return !!late.next && !!this.swap;
+    return true;
   }
 
   // --- Morceaux ---------------------------------------------------------------------------------
@@ -304,11 +350,42 @@ export class City {
   objects(key: number): readonly MapObject[] { return this.contents.get(key)?.objects ?? []; }
   trees(key: number): readonly Placed[] { return this.loaded.get(key)?.trees ?? []; }
   get signs(): Mesh | null { return this.motorway.mesh; }
-  watch(w: Watcher): void { this.watchers.push(w); }
+  watch(w: Watcher): void { this.watchers.push(w); for (const s of this.shown()) this.tail.push({ s, steps: w.load(s) }); }
+  /** Le modèle à montrer aujourd'hui : le vrai, sinon sa version simple, sinon une forme. */
+  private faceOf(id: AssetId): AssetId {
+    if (this.lib.ready([id])) return id;
+    const far = farOf(id);
+    return this.lib.has(far) ? far : id;
+  }
+  private readonly needed = new Map<number, AssetId[]>();
+  /** Modèles des bâtiments qui touchent ce morceau. */
+  private needs(s: Sector): AssetId[] {
+    let list = this.needed.get(s.key);
+    if (!list) {
+      const { cx, cz, w, d } = s.rect, ids = new Set<AssetId>();
+      for (const b of this.around(s).buildings) { const o = boundsOf(b); if (o.x0 < cx + w && o.x1 > cx && o.z0 < cz + d && o.z1 > cz) ids.add(b.asset); }
+      this.needed.set(s.key, (list = [...ids]));
+    }
+    return list;
+  }
+  private asked = '';
+  /** Demande les modèles des environs : versions simples d'abord, puis les vrais, du plus proche au plus loin. */
+  private ask(mid: { x: number; z: number }): void {
+    const { sectors } = this, key = `${Math.round(mid.x / 20)},${Math.round(mid.z / 20)}`;
+    if (key === this.asked) return;
+    this.asked = key;
+    const ids = sectors.around(mid.x, mid.z, Infinity).map((s) => ({ s, gap: sectors.gap(s, mid.x, mid.z) })), full = new Set<string>();
+    for (const { s, gap } of ids) if (gap < FETCH) for (const id of this.needs(s)) full.add(id);
+    const near = [...full], far = new Set(near.map(farOf));
+    for (const { s } of ids) for (const id of this.needs(s)) far.add(farOf(id));
+    // Toutes les versions simples pèsent moins d'un méga-octet : elles d'abord, du plus proche au plus loin, puis les vrais modèles d'ici.
+    this.lib.want([...far, ...near]);
+  }
+
   /** `reset` : repart de zéro après la lecture. */
   usage(reset = false): Record<string, unknown> {
-    const out = { morceaux: this.loaded.size, poses: this.builds, tardifs: this.late, avanceMin: this.soonest, moyenneMs: this.spent / Math.max(1, this.builds), pireMs: this.worst, toits: this.caps.usage(), murs: this.walls.usage(), sols: this.slabs.usage(), neons: this.lamps.usage() };
-    if (reset) { this.builds = this.late = this.spent = this.worst = 0; this.soonest = Infinity; }
+    const out = { morceaux: this.loaded.size, poses: this.builds, tardifs: this.late, simples: this.simple, fondus: this.faded, fondu: U.uSwap.value, fonduMaxS: this.longest, restent: [...this.loaded.values()].reduce((n, l) => n + l.late.length, 0), attente: this.lib.pending(), avanceMin: this.soonest, moyenneMs: this.spent / Math.max(1, this.builds), pireMs: this.worst, toits: this.caps.usage(), murs: this.walls.usage(), sols: this.slabs.usage(), neons: this.lamps.usage() };
+    if (reset) { this.builds = this.late = this.simple = this.faded = this.longest = this.spent = this.worst = 0; this.soonest = Infinity; }
     return out;
   }
 
@@ -319,20 +396,31 @@ export class City {
    */
   stream(at: { x: number; z: number }, sight: number, budget: number, ahead: { x: number; z: number } = { x: 0, z: 0 }): void {
     this.wild.update((s) => this.sectors.gap(s, at.x, at.z), sight);
+    this.lib.pump();
+    this.exchange(at, sight);
+    for (const w of this.wheels) w.update(this.real(w.building), at, sight);
     const { sectors } = this, long = Math.hypot(ahead.x, ahead.z), k = long > 0 ? Math.min(1, Math.max(0, KEEP - 6 - sight) / long) : 0, mid = { x: at.x + ahead.x * k, z: at.z + ahead.z * k };
+    // Pas pendant le chargement (`budget` 0) : seuls les modèles du départ partent avant de jouer.
+    if (budget > 0) this.ask({ x: at.x + ahead.x * 1.5, z: at.z + ahead.z * 1.5 });
     for (const l of [...this.loaded.values()]) if (sectors.gap(l.sector, mid.x, mid.z) > KEEP) this.unload(l);
     if (this.building && sectors.gap(this.building.sector, mid.x, mid.z) > KEEP) this.abandon();
     for (const [key, born] of this.born) if (sectors.gap(this.loaded.get(key)!.sector, at.x, at.z) < sight - 12) { this.born.delete(key); this.soonest = Math.min(this.soonest, (performance.now() - born) / 1000); }
-    const start = performance.now(), wanted = sectors.around(mid.x, mid.z, Math.max(AHEAD, sight)).filter((s) => !this.loaded.has(s.key));
+    const start = performance.now();
+    while (this.tail.length && performance.now() - start < budget) this.trail();
+    const wanted = sectors.around(mid.x, mid.z, Math.max(AHEAD, sight)).filter((s) => !this.loaded.has(s.key));
     if (!wanted.length) return;
     // Celui qu'on a commencé d'abord, sauf si un autre manque à l'image.
     const missing = sectors.around(at.x, at.z, sight).filter((s) => !this.loaded.has(s.key));
     if (this.building && missing.length && !missing.some((s) => s.key === this.building!.sector.key)) this.abandon();
-    for (const s of missing) { this.start(s); this.late++; while (!this.step()); }
+    for (const s of missing) { this.start(s); this.late++; while (!this.step()); while (this.tail.length) this.trail(); }
     // Le plus proche de l'image d'abord.
     wanted.sort((a, b) => sectors.gap(a, at.x, at.z) - sectors.gap(b, at.x, at.z));
+    // Le prochain est presque à l'image : mieux vaut trois images un peu chargées qu'un morceau bâti d'un coup.
+    if (budget > 0 && sectors.gap(wanted[0], at.x, at.z) < sight + SOON) budget = Math.max(budget, HURRY);
     while (performance.now() - start < budget) {
-      if (!this.building) { const s = wanted.find((w) => !this.loaded.has(w.key)); if (!s) break; this.start(s); }
+      if (this.tail.length) { this.trail(); continue; }
+      // Un morceau dont un modèle est en route laisse passer les autres. Trop près, il se bâtit avec les versions simples.
+      if (!this.building) { const s = wanted.find((w) => !this.loaded.has(w.key) && (this.lib.ready(this.needs(w)) || sectors.gap(w, at.x, at.z) < sight + LAST)); if (!s) break; this.start(s); }
       this.step();
     }
   }
@@ -341,6 +429,77 @@ export class City {
   /** Heure où chaque morceau a été prêt, tant qu'on ne l'a pas vu, et plus courte avance constatée, en secondes. */
   private readonly born = new Map<number, number>();
   private soonest = Infinity;
+  /** Bâtiments montrés en version simple, et ceux remplacés à l'image, sous les yeux du joueur. */
+  private simple = 0; private faded = 0;
+  /** Plus long fondu constaté, de sa première image à la dernière tramée, en secondes. */
+  private longest = 0;
+
+  // --- Du simple au vrai ------------------------------------------------------------------------
+
+  /** Pose un bâtiment seul. `phase` : voir `SWAP`. */
+  private raise(b: BuildingPlacement, asset: AssetId, phase: number): Raised {
+    const c = rectCenter(b.rect), emitters = new Map<string, Emitter>(), m = new Merger(this.lib, emitters);
+    m.add({ asset, x: c.x, y: b.y, z: c.z, rotY: turnOf(b), obj: (this.homeRank.get(b.id) ?? 1) + phase });
+    const shape: Raised['shape'] = [Merger.geometry(m.palette), Merger.geometry(m.neon)], out: Raised = { ...this.stand(shape), shape, spots: [], halos: [] };
+    this.emit(emitters, out.spots, out.halos);
+    return out;
+  }
+  private stand([wall, lamp]: Raised['shape']): { wall: number; lamp: number } { return { wall: this.walls.put({ geometry: wall, shadow: true }), lamp: this.lamps.put({ geometry: lamp, shadow: true }) }; }
+  private lower(r: Raised): void { this.walls.drop(r.wall); this.lamps.drop(r.lamp); }
+  /** Fondu en cours : les bâtiments concernés, et son départ. */
+  private swap: { list: { l: Loaded; late: Late }[]; from: number } | null = null;
+  /** Remplace les versions simples dont le vrai modèle est arrivé : d'un coup hors de l'image, en fondu dedans. Un bâtiment par image. */
+  private exchange(at: { x: number; z: number }, sight: number): void {
+    const { swap } = this;
+    if (swap) {
+      const t = (performance.now() - swap.from) / 1000 / SWAP_TIME;
+      U.uSwap.value = Math.min(1, t);
+      if (t < 1) { this.longest = Math.max(this.longest, t * SWAP_TIME); return; }
+      // Fini : la version simple part, le vrai modèle reprend un numéro ordinaire. Un par image, là aussi.
+      let done = swap.list.pop();
+      while (done && this.loaded.get(done.l.sector.key) !== done.l) done = swap.list.pop();
+      if (done) { this.settle(done.l, done.late); return; }
+      this.swap = null;
+      U.uSwap.value = 0;
+      return;
+    }
+    const seen: { l: Loaded; late: Late }[] = [];
+    for (const l of this.loaded.values()) for (const late of l.late) {
+      if (!this.lib.ready([late.building.asset])) continue;
+      const o = boundsOf(late.building), gap = Math.max(o.x0 - at.x, 0, at.x - o.x1, o.z0 - at.z, at.z - o.z1);
+      if (gap > sight + 10) { this.settle(l, late); return; }
+      seen.push({ l, late });
+    }
+    const next = seen.find((s) => !s.late.next);
+    if (next) {
+      const { late } = next;
+      late.next = this.raise(late.building, late.building.asset, SWAP.in);
+      // Seule celle qui part porte la marque du fondu : les autres versions simples ne bougent pas.
+      this.lower(late);
+      for (const g of late.shape) { const o = g?.attributes.aObj; if (o) for (let i = 0; i < o.count; i++) o.setX(i, o.getX(i) + SWAP.out); }
+      Object.assign(late, this.stand(late.shape));
+      return;
+    }
+    if (seen.length) { this.swap = { list: seen, from: performance.now() }; this.faded += seen.length; return; }
+    // Relief et découpe au volant : une fois par morceau, quand tout y est.
+    const l = [...this.loaded.values()].find((o) => o.stale);
+    if (!l) return;
+    l.stale = false;
+    this.skyline.load(l.sector, this.around(l.sector).standing);
+    this.follow(l.sector, true);
+  }
+  private settle(l: Loaded, late: Late): void {
+    this.lower(late);
+    if (late.next) this.lower(late.next);
+    l.late.splice(l.late.indexOf(late), 1);
+    const own = this.raise(late.building, late.building.asset, 0), { key } = l.sector;
+    l.walls.push(own.wall); l.lamps.push(own.lamp); l.halos.push(...own.halos);
+    this.light.toggle(key, late.spots, -1);
+    this.light.toggle(key, own.spots, 1);
+    l.stale = true;
+    this.gather();
+  }
+
   private start(sector: Sector): void {
     if (this.building?.sector.key === sector.key) return;
     this.abandon();
@@ -356,10 +515,21 @@ export class City {
     this.building = null;
     this.born.set(b.sector.key, performance.now());
     this.loaded.set(b.sector.key, value);
-    for (const w of this.watchers) w.load(b.sector);
+    this.follow(b.sector);
     this.gather();
     return true;
   }
+  /** Morceaux posés que `watchers` n'a pas fini de lire. Un seul à la fois, dans l'ordre. */
+  private tail: { s: Sector; steps: Generator<void> }[] = [];
+  private follow(s: Sector, again = false): void {
+    if (again) this.leave(s);
+    for (const w of this.watchers) this.tail.push({ s, steps: w.load(s) });
+  }
+  private leave(s: Sector): void {
+    this.tail = this.tail.filter((t) => t.s.key !== s.key);
+    for (const w of this.watchers) w.unload(s);
+  }
+  private trail(): void { if (this.tail[0].steps.next().done) this.tail.shift(); }
   private abandon(): void {
     const b = this.building;
     if (!b) return;
@@ -370,7 +540,7 @@ export class City {
     this.loaded.delete(l.sector.key);
     this.born.delete(l.sector.key);
     this.drop(l);
-    for (const w of this.watchers) w.unload(l.sector);
+    this.leave(l.sector);
     this.gather();
   }
   private drop(l: Loaded): void {
@@ -378,6 +548,7 @@ export class City {
     for (const id of l.walls) this.walls.drop(id);
     for (const id of l.lamps) this.lamps.drop(id);
     for (const id of l.caps) this.caps.drop(id);
+    for (const late of l.late) { this.lower(late); if (late.next) this.lower(late.next); }
     for (const id of l.roofs) this.closeRoof(id);
     this.light.unload(l.sector);
     this.wild.unload(l.sector.key);
@@ -386,7 +557,7 @@ export class City {
   /** Construit un morceau, petit bout par petit bout. Interrompu, il rend ce qu'il avait pris. */
   private *build(sector: Sector): Generator<void, Loaded> {
     const { map, lib } = this, { objects, buildings, tiles } = this.content(sector.key), near = this.around(sector);
-    const out: Loaded = { sector, slabs: [], walls: [], lamps: [], caps: [], roofs: [], lots: [], parked: [], yards: new Map(), trees: [], halos: [] };
+    const out: Loaded = { sector, slabs: [], walls: [], lamps: [], caps: [], roofs: [], lots: [], late: [], parked: [], yards: new Map(), trees: [], halos: [] };
     let whole = false;
     try {
       const emitters = new Map<string, Emitter>(), main = new Blocks(lib, emitters), roofs = new Merger(lib), spots: LightSpot[] = [];
@@ -415,7 +586,15 @@ export class City {
           out.walls.push(lot.wall); out.lamps.push(lot.lamp);
           continue;
         }
-        const c = rectCenter(b.rect), placed: Placed = { asset: b.asset, x: c.x, z: c.z, rotY: turnOf(b), obj: this.homeRank.get(b.id) ?? 1 };
+        if (!this.lib.ready([b.asset])) {
+          const late: Late = { building: b, next: null, ...this.raise(b, this.faceOf(b.asset), 0) };
+          out.late.push(late);
+          spots.push(...late.spots);
+          this.simple++;
+          yield;
+          continue;
+        }
+        const c = rectCenter(b.rect), placed: Placed = { asset: b.asset, x: c.x, y: b.y, z: c.z, rotY: turnOf(b), obj: this.homeRank.get(b.id) ?? 1 };
         main.add(placed);
         if (b.enterable) {
           this.openRoof(b.id, placed, roofs, out);
@@ -432,7 +611,7 @@ export class City {
       }
       let n = 0;
       for (const o of objects) {
-        const c = rectCenter(o.rect), p: Placed = { asset: o.asset, x: c.x, z: c.z, rotY: turnOf(o), glow: this.glowOf(o.asset, c.x, c.z) };
+        const c = rectCenter(o.rect), p: Placed = { asset: o.asset, x: c.x, y: o.y, z: c.z, rotY: turnOf(o), glow: this.glowOf(o.asset, c.x, c.z) };
         // -1 : jamais effacé par la découpe des murs, le feu doit rester lisible.
         if (o.asset === 'feu_tricolore') { p.obj = -1; main.add(p); this.attach(p, spots, out.halos); continue; }
         if (o.asset === 'arbre') Object.assign(p, this.treeOf(o, c.x, c.z));
@@ -503,7 +682,7 @@ export class City {
       for (const l of this.loaded.values()) {
         const old = l.lots.map((b) => b.asset);
         for (const lot of l.lots) if (this.paintLot(lot, l.sector.key)) changed = true;
-        if (l.lots.some((b, i) => b.asset !== old[i])) { this.skyline.load(l.sector, this.around(l.sector).standing); for (const w of this.watchers) { w.unload(l.sector); w.load(l.sector); } }
+        if (l.lots.some((b, i) => b.asset !== old[i])) { this.skyline.load(l.sector, this.around(l.sector).standing); this.follow(l.sector, true); }
       }
       if (changed) this.gather();
     }
@@ -542,6 +721,7 @@ export class City {
     this.halos = [];
     for (const l of this.loaded.values()) {
       this.halos.push(...l.halos);
+      for (const b of l.late) this.halos.push(...b.halos);
       for (const b of l.lots) this.halos.push(...b.halos);
       for (const p of l.parked) if (!this.taken.has(p.object.id)) this.halos.push(...p.halos);
     }
@@ -588,7 +768,7 @@ export class City {
   private attach(p: Placed, spots: LightSpot[], halos: Halo[]): void {
     const node = this.lib.model(p.asset).nodes.get('lumiere');
     if (!node) return;
-    const v = new Vector3().setFromMatrixPosition(node).applyMatrix4(new Matrix4().makeRotationY(p.rotY).setPosition(p.x, 0, p.z));
+    const v = new Vector3().setFromMatrixPosition(node).applyMatrix4(new Matrix4().makeRotationY(p.rotY).setPosition(p.x, p.y ?? 0, p.z));
     const id = this.lampOf(p.x, p.z), [r, g, b] = LAMP[id], h = LAMP_HALO[id], flood = p.asset === 'projecteur';
     // Port : flaques nettes et noir entre elles. Centre-ville : lumière presque continue. Le mât éclaire devant lui.
     const ahead = flood ? 4.5 : 0;
@@ -598,14 +778,14 @@ export class City {
     });
     halos.push({ x: v.x, y: v.y - 0.05, z: v.z, r: h[0], g: h[1], b: h[2], size: flood ? 2 : 1.35, cone: true });
   }
-  private lampOf(x: number, z: number): DistrictLook {
+  private lampOf(x: number, z: number): Bulb {
+    const own = this.map.districts.find((d) => BULBS[d.id] && d.contour && inContour(d.contour, { x, z }));
+    if (own) return BULBS[own.id]!;
     const { port, centre } = this.zones.at(x, z);
     return port > 0.5 ? 'port' : centre > 0.5 ? 'centre' : 'banlieue';
   }
   private glowOf(asset: AssetId, x: number, z: number): number | undefined {
-    if (asset !== 'lampadaire') return undefined;
-    const id = this.lampOf(x, z);
-    return id === 'port' ? GLOW_PORT : id === 'centre' ? GLOW_CENTRE : undefined;
+    return asset === 'lampadaire' || asset === 'candelabre_parvis' ? GLOW[this.lampOf(x, z)] : undefined;
   }
   private park(object: MapObject, at: Placed, out: Loaded): Parked {
     const placed: Placed = ASSETS[object.asset].category === 'vehicule' ? { ...at, paint: parkedPaint(this.lib, object) } : at;
@@ -701,6 +881,11 @@ export class City {
   private emit(emitters: Map<string, Emitter>, spots: LightSpot[], halos: Halo[]): void {
     for (const e of emitters.values()) {
       const x = e.x / e.area, y = e.y / e.area, z = e.z / e.area;
+      if (e.bulb) {
+        spots.push({ x: x + e.nx * 0.5, y, z: z + e.nz * 0.5, r: e.r, g: e.g, b: e.b, power: 0.6, radius: 6, nx: e.nx, nz: e.nz });
+        halos.push({ x: x + e.nx * 0.2, y, z: z + e.nz * 0.2, r: e.r, g: e.g, b: e.b, size: 0.6, cone: false, lamp: true });
+        continue;
+      }
       const max = Math.max(e.r, e.g, e.b), min = Math.min(e.r, e.g, e.b);
       const tube = max > 0.6 && min / max < 0.1;
       const size = Math.sqrt(e.area);

@@ -17,10 +17,11 @@ import { loadLibrary, type Library } from './assets';
 import { Hero, type HeroPose } from './avatar';
 import { CITY_ZOOM_MAX, IsoCamera } from './camera';
 import { Characters, clipFor, type ActorInput } from './characters';
-import { City, Merger, type Placed } from './city';
+import { City, Merger, startModels, type Placed } from './city';
 import { Crowd, type CrowdPerson } from './crowd';
 import { zonesOf } from './district';
-import { Fx } from './fx';
+import { Beams } from './beam';
+import { Fx, PLUME } from './fx';
 import { Guide } from './guide';
 import { Home } from './home';
 import { Hurt } from './hurt';
@@ -48,6 +49,8 @@ const KICK: Record<WeaponId, number> = { pistolet: 0.25, revolver: 0.55, pm: 0.0
 const WHOLE = new Set<Unit['action']>(['porte', 'lance', 'panique']);
 const RING: Record<Unit['faction'], Rgb> = { equipe: TEAM, gang: RIVAL, police: POLICE, civil: CIVIL };
 const MENU_SPOT: Vec2 = { x: 52, z: 24 };
+/** Bâtiments chargés avant de jouer : à cette distance du menu et de la planque, en mètres. */
+const START_REACH = 100;
 /** Un ordre de suivre un point à moins de cette distance d'un homme désigne cet homme. */
 const FOCUS_REACH = 1.6;
 /** Avance de la caméra sur un homme qui marche, en secondes. */
@@ -56,6 +59,8 @@ const LEAD = 0.7;
 const DEATH_OPEN = 3.5;
 /** Secondes de route préparées d'avance, en plus de ce que l'image montre. */
 const STREAM_LEAD = 2.6;
+/** Temps donné aux morceaux de ville à chaque image, au menu et à la planque : la simulation y laisse de la place. En millisecondes. */
+const CALM_BUDGET = 7;
 /** Voiture suivie : recul par m/s, et recul maximal. */
 const SPEED_VIEW = 0.75, SPEED_VIEW_MAX = 12;
 const BODY_REACH = 14;
@@ -90,6 +95,8 @@ const HERO_OPEN = 2.3, CAR_OPEN = 3.8, OTHER_OPEN = 3.2, THING_OPEN = 2;
 const BREACH_IN = 0.22, BREACH_OUT = 0.35, BREACH_HOLD = 0.25;
 /** Force d'un choc sous laquelle l'image ne bouge pas : frotter un mur ne la secoue pas. */
 const SCRAPE = 0.12;
+/** Cheminées qui fument : hauteur de la bouche, en mètres. */
+const CHIMNEYS: Partial<Record<string, number>> = { fonderies_cheminee_a: 46.2 };
 /** Rayon où lampadaires et feux s'effacent devant sa voiture, en mètres. */
 const VEIL = 4;
 /** Part d'ombre ôtée au volant. */
@@ -444,6 +451,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
   /** Où va la vue : à cette distance devant elle, la ville se prépare déjà. Lissé, pour ne pas refaire le même morceau à chaque virage. */
   const drift = { x: 0, z: 0, ax: 0, az: 0 };
+  /** Rayon au sol de ce que montre la caméra, ombres et débords compris, en mètres. */
+  const sight = (): number => Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2 + 12;
   function heading(dt: number): { x: number; z: number } {
     const { target } = iso, vx = (target.x - drift.x) / Math.max(dt, 0.004), vz = (target.z - drift.z) / Math.max(dt, 0.004), jump = Math.hypot(vx, vz) > 90, k = 1 - Math.exp(-dt * 1.4);
     drift.x = target.x; drift.z = target.z;
@@ -1387,6 +1396,15 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     const reach = iso.view * Math.max(1, iso.aspect) * 0.75 + 4;
     return !!city?.land.waterNear(iso.target.x, iso.target.z, reach);
   }
+  const beams = new Beams(map, fx.uView);
+  scene.add(beams.group);
+  /** Bouches des cheminées d'usine, et leur hauteur. */
+  const chimneys = map.buildings.filter((b) => CHIMNEYS[b.asset]).map((b, id) => ({ id, ...rectCenter(b.rect), y: CHIMNEYS[b.asset]! }));
+  /** Panaches en vue : si haut, on les voit loin derrière leur pied (`uShift`). */
+  function stacks(): void {
+    const { x, y: z } = U.uShift.value, reach = sight() + PLUME.drift;
+    for (const c of chimneys) if (Math.hypot(c.x + x * c.y - iso.target.x, c.z + z * c.y - iso.target.z) < reach) fx.plume(c.id, c.x, c.y, c.z);
+  }
   function drawMirror(): void {
     const cam = iso.camera;
     mirrorCamera.copy(cam, false);
@@ -1448,13 +1466,19 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
   return {
     async load(onProgress) {
-      const simplifier = Crowd.ready();
-      lib = await loadLibrary(onProgress);
-      await simplifier;
+      lib = await loadLibrary(onProgress, startModels(map, [MENU_SPOT, rectCenter(map.hideout.interior)], START_REACH));
       centerMask(MENU_SPOT, true);
       city = new City(map, lib, zones, ground);
       city.update(null);
-      city.stream(MENU_SPOT, 90, 0);
+      // Seulement ce que montre le menu : le reste arrive pendant qu'on le lit, avec plus de temps par image (`CALM_BUDGET`).
+      iso.focus(MENU_SPOT, true);
+      iso.setView(40);
+      iso.update(1);
+      // Les matières de la ville se préparent dans la carte graphique pendant qu'on bâtit : on ne les attend plus au premier rendu.
+      gl.setRenderTarget(post.target);
+      scene.add(city.group);
+      gl.compile(scene, iso.camera);
+      city.stream(MENU_SPOT, sight(), 0);
       weather = new Weather(map);
       weather.setHalos(city.halos);
       cityVersion = city.version;
@@ -1469,9 +1493,6 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       aftermath = new Aftermath(map, lib, city.skyline, (mesh) => scene.add(mesh));
       bridges = new Bridges(map, lib);
       scene.add(bridges.group, lookout.mesh, city.group, home.group, weather.group, people.group, crowd.group, traffic.group);
-      iso.focus(MENU_SPOT, true);
-      iso.setView(40);
-      iso.update(1);
       gl.setRenderTarget(post.target);
       home.warm(() => gl.compile(scene, iso.camera));
       // Matières qui n'arrivent qu'en cours de route (premier néon posé, premier crime) : une image cachée les prépare, ombre
@@ -1552,7 +1573,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       U.uPx.value = iso.view / Math.max(1, post.target.height);
       city.update(frame?.state ?? null);
       // Ce que voit la caméra, ombres et débords compris ; le reste se prépare pendant ce que laisse l'image.
-      city.stream(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2 + 12, scale < 1 ? 2 : 3, heading(realDt));
+      city.stream(iso.target, sight(), !mission ? CALM_BUDGET : scale < 1 ? 2 : 3, heading(realDt));
+      if (!mission) crowd?.warm(3);
       if (iso.air) U.uHaze.value = 0;
       if (city.version !== cityVersion) { cityVersion = city.version; weather.setHalos(city.halos); }
       bridges?.update(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2, hero.pose ? { x: hero.pose.x, z: hero.pose.z, level: hero.pose.unit.pos.level } : null, realDt);
@@ -1576,6 +1598,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         else fx.fire(f.pos.x, f.pos.z, f.radius, 1, 0);
         for (const s of mission?.smokes ?? []) fx.cloud(s.id, s.pos.x, s.pos.z, s.radius, Math.min(1, s.timeLeft / 2.5));
       }
+      stacks();
+      beams.update(iso.target, sight(), fx, iso.dir);
       flying(dt);
       let walkers = crowdList, cars = trafficList;
       if (frame && live) {

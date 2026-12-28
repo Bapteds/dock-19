@@ -1,0 +1,694 @@
+{
+ "remplace": {
+  "peripherie_garage": "bloc_commerce",
+  "peripherie_hangar_a": "bloc_hangar",
+  "peripherie_hangar_b": "bloc_hangar",
+  "peripherie_maison_a": "bloc_maison",
+  "peripherie_maison_b": "bloc_maison",
+  "peripherie_relais": "bloc_commerce"
+ },
+ "assets": {
+  "peripherie_baraque": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    7,
+    5
+   ],
+   "size": [
+    6.4,
+    3.4,
+    4.4
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Casse-croûte : remorque jaune, volet levé, guirlande, deux mange-debout."
+  },
+  "peripherie_baraque_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    7,
+    5
+   ],
+   "size": [
+    6.4,
+    3.4,
+    4.4
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `peripherie_baraque`."
+  },
+  "peripherie_eau": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    9,
+    9
+   ],
+   "size": [
+    9,
+    22,
+    9
+   ],
+   "tris": 6000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Le château d'eau, rayé de bleu, feu rouge au sommet. Repère de la périphérie."
+  },
+  "peripherie_epave": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    4
+   ],
+   "size": [
+    1.8,
+    1.1,
+    4
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Carcasse de voiture sans roues."
+  },
+  "peripherie_garage": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Garage : deux baies ouvertes, pneus, carcasse sur le côté, enseigne au néon."
+  },
+  "peripherie_garage_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `peripherie_garage`."
+  },
+  "peripherie_hangar_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    18
+   ],
+   "size": [
+    28,
+    9,
+    18
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Entrepôt de grossiste : tôle claire, deux quais, bureaux accolés."
+  },
+  "peripherie_hangar_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    18
+   ],
+   "size": [
+    28,
+    9,
+    18
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `peripherie_hangar_a`."
+  },
+  "peripherie_hangar_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    18
+   ],
+   "size": [
+    28,
+    9,
+    18
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Variante de `peripherie_hangar_a`."
+  },
+  "peripherie_hangar_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    28,
+    18
+   ],
+   "size": [
+    28,
+    9,
+    18
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `peripherie_hangar_b`."
+  },
+  "peripherie_maison_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Pavillon crépi, garage en sous-sol, perron, tuiles brunes."
+  },
+  "peripherie_maison_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `peripherie_maison_a`."
+  },
+  "peripherie_maison_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Variante de `peripherie_maison_a`."
+  },
+  "peripherie_maison_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `peripherie_maison_b`."
+  },
+  "peripherie_nains": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    4,
+    4
+   ],
+   "size": [
+    3.8,
+    1.7,
+    3.8
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Assemblée de nains de jardin. Curiosité."
+  },
+  "peripherie_potager": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    7,
+    5
+   ],
+   "size": [
+    6.4,
+    1.8,
+    4.8
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Carré de potager."
+  },
+  "peripherie_pub_a": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    6,
+    1
+   ],
+   "size": [
+    8.3,
+    6.8,
+    1.8
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Panneau publicitaire SOLARA, des deux côtés."
+  },
+  "peripherie_pub_b": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    6,
+    1
+   ],
+   "size": [
+    8.3,
+    6.8,
+    1.8
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Panneau publicitaire KOSMOS."
+  },
+  "peripherie_relais": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "LE RELAIS : restaurant de routiers, longue baie allumée, toit en appentis."
+  },
+  "peripherie_relais_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `peripherie_relais`."
+  }
+ },
+ "manifest": {
+  "peripherie_baraque": {
+   "file": "ville/peripherie_baraque.glb",
+   "category": "batiment",
+   "tris": 380,
+   "bytes": 10996,
+   "min": [
+    -3.2,
+    0,
+    -2.2
+   ],
+   "max": [
+    3.2,
+    3.318,
+    2.2
+   ],
+   "animations": []
+  },
+  "peripherie_baraque_loin": {
+   "file": "ville/peripherie_baraque_loin.glb",
+   "category": "batiment",
+   "tris": 12,
+   "bytes": 4208,
+   "min": [
+    -2.6,
+    0,
+    -1.9
+   ],
+   "max": [
+    2.4,
+    2.7,
+    0.23
+   ],
+   "animations": []
+  },
+  "peripherie_eau": {
+   "file": "ville/peripherie_eau.glb",
+   "category": "batiment",
+   "tris": 874,
+   "bytes": 20628,
+   "min": [
+    -4.5,
+    0,
+    -4.5
+   ],
+   "max": [
+    4.5,
+    21.7,
+    4.5
+   ],
+   "animations": []
+  },
+  "peripherie_epave": {
+   "file": "ville/peripherie_epave.glb",
+   "category": "accessoire",
+   "tris": 70,
+   "bytes": 3388,
+   "min": [
+    -0.87,
+    0,
+    -2
+   ],
+   "max": [
+    0.87,
+    1.08,
+    2
+   ],
+   "animations": []
+  },
+  "peripherie_garage": {
+   "file": "ville/peripherie_garage.glb",
+   "category": "batiment",
+   "tris": 1485,
+   "bytes": 30792,
+   "min": [
+    -7.6,
+    0,
+    -6
+   ],
+   "max": [
+    7.5,
+    5.31,
+    6
+   ],
+   "animations": []
+  },
+  "peripherie_garage_loin": {
+   "file": "ville/peripherie_garage_loin.glb",
+   "category": "batiment",
+   "tris": 46,
+   "bytes": 4860,
+   "min": [
+    -7.17,
+    0,
+    -5.27
+   ],
+   "max": [
+    4.67,
+    4.3,
+    2.67
+   ],
+   "animations": []
+  },
+  "peripherie_hangar_a": {
+   "file": "ville/peripherie_hangar_a.glb",
+   "category": "batiment",
+   "tris": 1729,
+   "bytes": 37868,
+   "min": [
+    -14,
+    0,
+    -9
+   ],
+   "max": [
+    14,
+    7.96,
+    9
+   ],
+   "animations": []
+  },
+  "peripherie_hangar_a_loin": {
+   "file": "ville/peripherie_hangar_a_loin.glb",
+   "category": "batiment",
+   "tris": 78,
+   "bytes": 5472,
+   "min": [
+    -13.75,
+    0,
+    -8.8
+   ],
+   "max": [
+    13.57,
+    7.81,
+    7.47
+   ],
+   "animations": []
+  },
+  "peripherie_hangar_b": {
+   "file": "ville/peripherie_hangar_b.glb",
+   "category": "batiment",
+   "tris": 1725,
+   "bytes": 37740,
+   "min": [
+    -14,
+    0,
+    -9
+   ],
+   "max": [
+    14,
+    7.96,
+    9
+   ],
+   "animations": []
+  },
+  "peripherie_hangar_b_loin": {
+   "file": "ville/peripherie_hangar_b_loin.glb",
+   "category": "batiment",
+   "tris": 78,
+   "bytes": 5476,
+   "min": [
+    -13.57,
+    0,
+    -8.8
+   ],
+   "max": [
+    13.75,
+    7.81,
+    7.47
+   ],
+   "animations": []
+  },
+  "peripherie_maison_a": {
+   "file": "ville/peripherie_maison_a.glb",
+   "category": "batiment",
+   "tris": 703,
+   "bytes": 18064,
+   "min": [
+    -5,
+    0,
+    -4.5
+   ],
+   "max": [
+    5,
+    6.58,
+    4.5
+   ],
+   "animations": []
+  },
+  "peripherie_maison_a_loin": {
+   "file": "ville/peripherie_maison_a_loin.glb",
+   "category": "batiment",
+   "tris": 62,
+   "bytes": 5196,
+   "min": [
+    -4.65,
+    0,
+    -4
+   ],
+   "max": [
+    4.65,
+    6.01,
+    3.2
+   ],
+   "animations": []
+  },
+  "peripherie_maison_b": {
+   "file": "ville/peripherie_maison_b.glb",
+   "category": "batiment",
+   "tris": 720,
+   "bytes": 18204,
+   "min": [
+    -5,
+    0,
+    -4.5
+   ],
+   "max": [
+    5,
+    6.58,
+    4.5
+   ],
+   "animations": []
+  },
+  "peripherie_maison_b_loin": {
+   "file": "ville/peripherie_maison_b_loin.glb",
+   "category": "batiment",
+   "tris": 62,
+   "bytes": 5192,
+   "min": [
+    -4.65,
+    0,
+    -4
+   ],
+   "max": [
+    4.65,
+    6.01,
+    3.2
+   ],
+   "animations": []
+  },
+  "peripherie_nains": {
+   "file": "ville/peripherie_nains.glb",
+   "category": "accessoire",
+   "tris": 384,
+   "bytes": 14248,
+   "min": [
+    -1.835,
+    0,
+    -1.835
+   ],
+   "max": [
+    1.835,
+    1.52,
+    1.835
+   ],
+   "animations": []
+  },
+  "peripherie_potager": {
+   "file": "ville/peripherie_potager.glb",
+   "category": "accessoire",
+   "tris": 399,
+   "bytes": 10908,
+   "min": [
+    -3.2,
+    0,
+    -2.4
+   ],
+   "max": [
+    3.2,
+    1.8,
+    2.4
+   ],
+   "animations": []
+  },
+  "peripherie_pub_a": {
+   "file": "ville/peripherie_pub_a.glb",
+   "category": "accessoire",
+   "tris": 252,
+   "bytes": 7748,
+   "min": [
+    -4.1,
+    0,
+    -0.89
+   ],
+   "max": [
+    4.1,
+    6.7,
+    0.89
+   ],
+   "animations": []
+  },
+  "peripherie_pub_b": {
+   "file": "ville/peripherie_pub_b.glb",
+   "category": "accessoire",
+   "tris": 272,
+   "bytes": 8080,
+   "min": [
+    -4.1,
+    0,
+    -0.89
+   ],
+   "max": [
+    4.1,
+    6.7,
+    0.89
+   ],
+   "animations": []
+  },
+  "peripherie_relais": {
+   "file": "ville/peripherie_relais.glb",
+   "category": "batiment",
+   "tris": 1216,
+   "bytes": 28076,
+   "min": [
+    -7.5,
+    0,
+    -6
+   ],
+   "max": [
+    7.5,
+    5.321,
+    6
+   ],
+   "animations": []
+  },
+  "peripherie_relais_loin": {
+   "file": "ville/peripherie_relais_loin.glb",
+   "category": "batiment",
+   "tris": 48,
+   "bytes": 4924,
+   "min": [
+    -7.35,
+    0,
+    -5.3
+   ],
+   "max": [
+    5.75,
+    4.71,
+    3.5
+   ],
+   "animations": []
+  }
+ }
+}

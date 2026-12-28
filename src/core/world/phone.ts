@@ -38,8 +38,10 @@ const LISTEN = 20, TOGETHER = 12;
 function linesOf(mission: MissionState | null): PoliceCall[] {
   const text = mission?.memo.radio;
   if (typeof text !== 'string' || !text) return [];
-  return text.split(';').map((line) => {
-    const [key, kind, at, streetId] = line.split(',');
+  return text.split(';').flatMap((line) => {
+    // Un nom de lieu peut avoir une virgule : « A3, sortie nord ».
+    const [key, kind, at, ...rest] = line.split(','), streetId = rest.join(',');
+    if (!streetId.startsWith('~') && !STREETS[streetId]) return [];
     // « ~Nom » : hors d'une rue à prendre.
     const id = streetId.startsWith('~') ? null : streetId;
     return { key, kind: kind as PoliceCall['kind'], at: Number(at), streetId: id, place: id === null ? streetId.slice(1) : STREETS[id].name };
@@ -57,7 +59,7 @@ export function stepRadio(ctx: SimContext, mission: MissionState): void {
   };
   for (const c of state.crime.calls) if (c.kind === 'police' && c.status !== 'repart') say(`appel${c.id}`, 'appel', c.pos);
   const { police_a: due, appel_x: x, appel_z: z } = mission.memo;
-  if (typeof due === 'number' && typeof x === 'number' && typeof z === 'number') say(`alerte${placeAt(map, { x, z })}`, 'appel', { x, z });
+  if (typeof due === 'number' && typeof x === 'number' && typeof z === 'number') say(`alerte${placeAt(map, { x, z }).replace(/[,;]/g, '')}`, 'appel', { x, z });
   const out = mission.units.filter((u) => isPatrol(mission, u) && isActive(u) && u.ai?.role !== 'secours');
   for (const u of out) if (!out.some((o) => o.id < u.id && distance(o.pos, u.pos) < TOGETHER)) say(`patrouille${u.id}`, 'patrouille', u.pos);
   if (lines.length !== old.length) mission.memo.radio = lines.slice(-4 * RULES.radioMax).map((l) => `${l.key},${l.kind},${l.at},${l.streetId ?? `~${l.place}`}`).join(';');

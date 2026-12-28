@@ -67,11 +67,11 @@ export function water(map: MapDef, mirror: Record<string, IUniform>, land: Land,
       // Point du sol où entre le rayon ; à la hauteur y, il est en g - uShift * y.
       vec2 g = p + uShift * vW.y;
       vec4 look = lookAt(g);
-      float drop = dropAt(look), wall = smoothstep(.35, .55, look.a), beach = smoothstep(.6, .85, look.b) * (1. - wall), cliff = smoothstep(.4, .2, look.b) * (1. - wall);
+      float drop = dropAt(look), wall = smoothstep(.35, .55, look.a), beach = smoothstep(.6, .85, look.b) * (1. - wall), cliff = smoothstep(.4, .2, look.b) * (1. - wall), pond = pondAt(look);
       float d0 = texture2D(uShore, landUv(g)).r, sway = depthAt(g, look) - d0, depth = d0;
       if (d0 < 24.) {
         // Largeur du talus : un mur est droit, une plage descend sur 12 m.
-        float wide = mix(mix(mix(3.6, 12., beach), 1.6, cliff), .06, wall), hit = -1., y = 0.; vec2 q = g;
+        float wide = mix(mix(mix(mix(3.6, 2.4, pond), 12., beach), 1.6, cliff), .06, wall), hit = -1., y = 0.; vec2 q = g;
         for (int i = 0; i <= 10; i++) {
           y = -drop * float(i) / 10.; q = g - uShift * y;
           depth = texture2D(uShore, landUv(q)).r + sway;
@@ -80,7 +80,7 @@ export function water(map: MapDef, mirror: Record<string, IUniform>, land: Land,
         }
         if (hit > -.5) {
           float n = texture2D(uNoise, q * .33).g, down = -y / drop;
-          vec3 c = mix(uTurf, uMud, smoothstep(.1, .6, down + (n - .5) * .5));
+          vec3 c = mix(uTurf, uMud, max(smoothstep(.1, .6, down + (n - .5) * .5), pond)) * mix(1., mix(1.05, .6, smoothstep(.3, 1., down)), pond);
           c = mix(c, mix(uSand, uSand * .52, smoothstep(.45, .85, down)), beach);
           // Falaise : bancs de roche couchés, pieds mouillés.
           float bed = texture2D(uNoise, vec2((q.x - q.y) * .02, y * .33)).r, crack = texture2D(uNoise, vec2((q.x + q.y) * .21, y * .05)).g;
@@ -114,12 +114,14 @@ export function water(map: MapDef, mirror: Record<string, IUniform>, land: Land,
       float crest = smoothstep(0., .50, w.x + w.y), fine = smoothstep(.16, .34, b.x - a.y);
       // Haut-fond plus clair, puis le large ; grandes traînées de vent.
       vec3 body = mix(uShoal, uDeep, smoothstep(0., mix(6., 26., beach), depth)) * mix(1.12, .62, smoothstep(8., 110., depth)) * (.9 + .2 * vast.r);
+      // Bord d'étang : le fond se voit, terre et vase.
+      body = mix(body, mix(uMud * .8, uShoal, .35), pond * smoothstep(3.4, .2, depth + (vast.r - .5)) * .75);
       vec3 c = body * (.55 + .30 * crest) * (1. + 3.2 * uDay * uSkyUp.g) + refl * (.34 + .16 * crest);
       c += (l * .12 + vec3(.52, .91, .74) * .004) * fine * smoothstep(.42, .62, vast.b);
       // Écume : une ligne au bord, des vagues qui montent sur la plage et au pied des falaises.
       float open = max(beach, cliff), lace = texture2D(uNoise, p * .45 + uTime * .01).g, roll = sin(depth * .75 + uTime * .7 + texture2D(uNoise, p * .02).r * 9.);
       float foam = smoothstep(.75, .3, depth * .45 + lace) * .6 + open * (smoothstep(.6, .98, roll) * smoothstep(15., 1., depth) + .7 * smoothstep(1.6, .2, depth)) * smoothstep(.3, .6, lace);
-      c = mix(c, vec3(.5, .56, .58) * (uSkyUp * 1.6 + l * .5 + .02), clamp(foam, 0., 1.) * (1. - wall) * .8);
+      c = mix(c, vec3(.5, .56, .58) * (uSkyUp * 1.6 + l * .5 + .02), clamp(foam, 0., 1.) * (1. - wall) * mix(.8, .15, pond));
       gl_FragColor = vec4(fogged(c, vec3(p.x, vW.y, p.y)), 1.);
     }`,
   });

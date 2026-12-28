@@ -3,6 +3,7 @@
  * La vieille ville reste dans `town.ts`. Mode d'emploi : docs/grande-carte/ETAT-FONDATIONS.md, « Fait à la vague 2 ».
  */
 import { ASSETS, QUARTERS } from '../../data';
+import type { Ecrit, Pose, Reserve } from '../../data/quartiers/parcelles';
 import { frontPoint } from '../query';
 import type { AssetId, BuildingPlacement, MapObject, QuarterBuilding, QuarterTurn, TowerDef } from '../types';
 
@@ -31,10 +32,25 @@ export const QUARTER_BUILDINGS: BuildingPlacement[] = QUARTERS.flatMap((q) => (q
     streetId: front?.[0] ?? null, districtId: q.district ? q.id : null, wayId: b.street, origin: false,
   };
 }));
+/** Grillages et portails : ils arrêtent la marche et les voitures même si leur modèle ne couvre personne. */
+export const STOPS = new Set<string>();
+/** Pontons : on marche dessus. */
+export const DECKS = new Set<string>();
 export const QUARTER_OBJECTS: MapObject[] = QUARTERS.flatMap((q) => (q.objects ?? []).map((o): MapObject => {
   if (!ASSETS[o.asset]) throw new Error(`Quartier mal écrit : ${o.id}, modèle inconnu ${o.asset}`);
-  return { id: o.id, asset: o.asset, ...placeAt(o.asset, o.at, o.angle) };
+  const placed = placeAt(o.asset, o.at, o.angle), { piece, stops, deck, y: low } = o as Pose, lift = low === undefined ? {} : { y: low };
+  if (stops) STOPS.add(o.id);
+  if (deck) DECKS.add(o.id);
+  if (!piece) return { id: o.id, asset: o.asset, ...placed, ...lift };
+  if (deck) return { id: o.id, asset: o.asset, ...placed, rect: { cx: o.at[0] - piece[0] / 2, cz: o.at[1] - piece[1] / 2, w: piece[0], d: piece[1] }, rot: 0, angle: ((o.angle ?? 0) * Math.PI) / 180 || 1e-9, ...lift };
+  // Morceau de clôture : sa bande, assez large pour que deux morceaux voisins se touchent par un côté de case, quel que soit le biais.
+  const across = placed.rot % 2 === 1, tilted = placed.angle !== undefined, long = tilted ? piece[0] : Math.ceil(piece[0] - 0.01), large = tilted ? piece[1] : 1, w = across ? large : long, d = across ? long : large, x = o.at[0] - w / 2, z = o.at[1] - d / 2;
+  return { id: o.id, asset: o.asset, ...placed, rect: { cx: tilted ? x : Math.round(x), cz: tilted ? z : Math.round(z), w, d } };
 }));
+/** Lampadaires de rue qui tombaient devant une entrée. */
+export const LAMPS_MOVED: Readonly<Record<string, number>> = Object.assign({}, ...QUARTERS.map((q) => (q as unknown as Ecrit).lampes));
+/** Emplacements nommés pour plus tard : rues à prendre, cachettes, fourrière. Rien ne s'y passe encore ; `check-quarter` les garde libres. */
+export const RESERVES: readonly (Reserve & { quarter: string })[] = QUARTERS.flatMap((q) => ((q as unknown as Ecrit).reserves ?? []).map((r) => ({ ...r, quarter: q.id })));
 
 /** Immeubles à étages : la nappe a les dimensions, le milieu et le biais du bâtiment. */
 export const buildTowers = (buildings: readonly BuildingPlacement[]): TowerDef[] => buildings.flatMap((b) => {

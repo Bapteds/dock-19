@@ -24,6 +24,83 @@ npm run assets                                         # palette + tous les scri
 - `manifest.json` : `{ version, assets: { <id>: { file, category, tris, bytes, min, max, animations } } }`, `file` relatif à `public/models/`, `min`/`max` en mètres dans Three.js. Un id absent = modèle pas encore fait : boîte de la taille prévue.
 - Personnages fournis : `clan.publish_existing(id, source)` les reprend sans passer par Blender, donc sans abîmer le squelette.
 
+## Fiche de style des bâtiments
+Relevée sur les anciens modèles, vérifiée dans le jeu à côté d'eux : `docs/art/grande-carte/vague4/` (`existant.jpg`, `style-jour.jpg`, `style-nuit.jpg`). La boîte de pièces applique déjà ces mesures.
+
+| Sujet | Règle |
+|---|---|
+| Emprise | celle du volume gris remplacé, au mètre. Dalle de 5 cm sur toute l'emprise, murs en retrait de 0,5 à 1,2 m : rien ne touche le voisin. Hauteur à 10 % près |
+| Étages | rez-de-chaussée 2,75 à 3 m (maison), 3,4 à 4,4 (immeuble, commerce), 5,2 (tour). Étages 2,6 à 2,9 m, 3,1 à 3,2 en bureaux |
+| Ouvertures | fenêtre 1,2 × 1,4 à 1,8 m tous les 2,2 à 2,7 m, appui à 0,45-0,85 m. Porte de maison 1,05 × 2,15, d'immeuble 1,6 × 2,75, de garage 2,5 × 2,15. Retrait 12 à 14 cm |
+| Bords | encadrement clair de 8 à 12 cm, en saillie de 7 cm. Bandeau d'étage 18 cm, corniche 32 cm, couvertine 8 cm. Soubassement 45 à 55 cm, plus sombre que le mur |
+| Couleurs | trois par façade : mur, encadrement clair, un accent (volets, store, porte). Couleurs sourdes : l'éclairage du jeu les réchauffe beaucoup, un ton moyen dans l'aperçu Blender devient vif en plein jour. Jamais de blanc pur ni de noir sur une grande face |
+| Usure | 2 à 4 taches ou briques à nu par mur dans les quartiers simples, 0 à 1 aux Cèdres, à la Corniche et aux Affaires. Tags : Banlieue seulement |
+| Nuit | une fenêtre sur cinq allumée en `fenetre_chaude`, une sur vingt en froid. **Un seul** néon par bâtiment, sur la façade avant ; aucun sur une maison |
+| Toits | toujours vus : jamais nus. Souche, antenne, fenêtre de toit sur une pente ; climatiseur, local technique, flaque, jardin sur une terrasse. Au plus un toit plat sombre sur cinq : tuiles aux Lilas, à la Vieille Ville et à la campagne, zinc clair, terrasse plantée ou en bois, verrière ailleurs |
+| Tuiles | 8 rangs en marches de 7 cm, 3 tuiles sur 10 d'un autre ton, débord 40 cm, pente 35 à 45° |
+| Quatre faces | on tourne autour : porte de service, descente d'eau et quelques fenêtres à l'arrière. Pas de mur aveugle sur plus d'un côté |
+| Étages ouverts (vague 5) | une vraie porte (`H`, `Q`, `P`) sur `avant` au rez-de-chaussée, même rythme de fenêtres à chaque étage |
+
+Teintes ajoutées (`tools/blender/lib/teintes.json`) : `tuile_claire`, `tuile_moyenne`, `tuile_rose`, `ocre`, `creme`, `crepi_rose`, `sauge`, `volet_bleu`, `zinc`, `verre_bleu`, `verre_ciel`, `gazon`, `eau`. Murs et toits permis par quartier : `PALETTES` dans `tools/blender/ville/_quartier.py` ; un mur hors palette est refusé.
+
+## Quartiers : mode d'emploi
+Un fichier par quartier, `tools/blender/ville/quartiers/<quartier>.py`, et personne d'autre n'y écrit. Pièces en images : `pieces-facades.jpg` et `pieces-toits-et-sol.jpg` dans `docs/art/grande-carte/vague4/`. Accessoires communs déjà faits : `quartiers/commun.py`.
+```python
+import os, sys
+sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), '..'))
+from _quartier import Quartier
+
+q = Quartier('zone')
+q.batiment(
+    'zone_commerce_a', remplace='bloc_commerce', graine=3, sol='trottoir', note='Magasin de meubles, auvent, réserve à quai.',
+    volumes=[dict(plan=(-6.9, -4.6, 6.9, 5.6), rez=4.1, etages=1, mur='blanc_sale', socle='beton', attique=.6, usure=2,
+                  facades=dict(avant='V2 v V2 V2', droite='. E .', gauche='. S', arriere='C2 . S'), style=dict(tour='zinc'),
+                  toit=('terrasse', dict(creux=.5, sol='zinc')),
+                  sur=dict(avant=[('enseigne', 2, 9, 3.35, 'MOBILO', .8, 'rouge_fonce', 'blanc', True)]),
+                  dessus=[('clim', (3, 2, 0), 0), ('technique', -3, 2, 0, 3, 2, 1), ('flaque', 0, -1, .8, 0)])],
+    pieces=[('bac', -6, -5.4, 1.8, .6, .05), ('poubelle', (6.6, -5.3, .05), 8)])
+q.variante('zone_commerce_b', 'zone_commerce_a', graine=8, echange={'blanc_sale': 'volet_bleu', 'rouge_fonce': 'petrole'})
+if __name__ == '__main__':
+    q.fabriquer()
+```
+```
+node tools/blender/quartier.mjs zone [ids]         # Blender, compression, fragments/zone.json. 3 s par bâtiment
+node tools/blender/quartier.mjs --pose zone        # quel modèle pour chaque volume gris, sans voisins jumeaux
+node tools/blender/planche-jeu.mjs --quartier=zone --sortie=captures/zone "nom=nuit x=-215 z=-60 vue=70 h=23 temps=pluie"
+node tools/blender/quartier.mjs --retire zone <ids>
+node tools/blender/quartier.mjs --fusion [--essai] # session principale : fragments -> assets.json et manifest.json
+```
+- **Repère** : celui de Blender, façade avant vers -Y, `plan` = (x0, y0, x1, y1). Dans `pieces`, z part du sol ; dans `dessus`, du toit ; dans `sur`, x part du bord gauche du mur vu de la rue.
+- **Façade** : une chaîne par étage en partant du bas, la dernière se répète ; de gauche à droite vu de dehors. `V2` = deux parts de large, `f*3` = trois fois, `.` = rien. Côtés : `avant droite arriere gauche autres`, et `avd avg ard arg` pour les coins coupés (`coins`).
+- **Lettres** : fenêtres `f` normale `d` large `o` petite `a` cintrée `O` ronde `F` porte-fenêtre `T` baie `N` atelier `w` bow-window ; balcons `b` barreaux `B` plein `l` loggia ; portes `P` maison `H` immeuble `S` service `G` garage `C` quai ; commerces `V` vitrine `v` porte `R` rideau `A` arcade `Q` arcade et porte ; bureaux `L` mur-rideau `h` hall `D` tambour ; `U` escalier vitré `E` grille.
+- **Toits** (`toit=(genre, options)`) : `terrasse` (sol gravier, beton, bois, gazon, zinc, dalles, bitume), `deux_pans`, `quatre_pans`, `mansarde`, `monopente`, `sheds`, `berceau` (`verre=True` : verrière) ; matière tuiles, ardoises, zinc ou tole.
+- **Autres pièces** : toute méthode de `_boite.py`, écrite `('nom', arguments, {options})`. Trois recettes à copier : `lilas.py`, `vieille.py`, `affaires.py`.
+- **Variantes** : `echange` change des couleurs partout, y compris l'encre d'une enseigne ; `miroir=True` retourne le plan, sans enseigne écrite. Le jeu ne recolore pas : chaque variante est un fichier.
+- **Refus** : plus de 3 000 triangles (`repere=True` : 6 000), emprise dépassée ou trop petite, base ailleurs qu'à 0. Le détail par pièce s'affiche. Pour alléger : moins de volets `f`, `style_arriere=dict(eco=True)` dans `facades` pour un mur peu vu, moins de `dessus`.
+- **De loin** : `<id>_loin` est tiré de la même recette (150 triangles, 300 pour un repère). Rien à écrire.
+- **Identifiants** : `<quartier>_<type>_<lettre>` ; `cote_` sert aux deux côtes. L'emprise des volumes gris prime sur le tableau « À faire pour la grande ville ».
+
+## Quartiers : budget
+4,9 Mo en tout, accessoires communs compris. Modèles = formes et variantes ensemble. Un bâtiment pèse environ 21 octets par triangle, plus 6 Ko pour sa version de loin.
+
+| Quartier | Volumes gris | Modèles conseillés | Poids max |
+|---|---|---:|---:|
+| lilas | 18 maisons, 8 immeubles, 2 commerces, 1 barre | 11 | 400 Ko |
+| cedres | 12 villas, 9 maisons | 9 | 380 Ko |
+| terrasses | 15 maisons, 4 barres, 4 immeubles, 1 commerce | 10 | 420 Ko |
+| corniche | 12 villas, 3 immeubles, 2 hôtels, 1 commerce | 10 | 480 Ko |
+| affaires | 9 commerces, 6 tours, 4 bureaux | 11 | 560 Ko |
+| fonderies | 5 maisons, 2 cheminées | 4 | 130 Ko |
+| vieille | 87 maisons de ville, 12 immeubles, 6 commerces, 1 monument | 20 | 800 Ko |
+| zone | 8 commerces | 4 | 140 Ko |
+| campagne | 16 fermes, 13 maisons | 9 | 320 Ko |
+| peripherie | 9 maisons, 8 hangars, 8 commerces | 9 | 320 Ko |
+| bois | 10 cabanes, 2 maisons, 1 ferme | 6 | 160 Ko |
+| cote (est et ouest) | 16 cabanes, 7 maisons, 1 phare | 8 | 230 Ko |
+| ancienne | 13 maisons de ville, 11 maisons, 4 immeubles, 3 commerces | 13 | 460 Ko |
+
+Triangles à viser : maison 1 300, maison de ville **1 200** (une centaine à l'écran), commerce 1 000, villa 2 000, immeuble et tour 2 900.
+
 ## À faire pour la V2
 Formes, couleurs, enseignes et détails de chaque modèle : `docs/art/v2/DIRECTION-V2.md`. Dimensions, nœuds et budgets : ce document prime. Même niveau de détail que la V1 : regarder les aperçus de `assets-raw/<dossier>/apercus/` avant de commencer. Tout modèle absent est remplacé par une boîte : livrer les premiers de chaque liste d'abord.
 
@@ -238,6 +315,26 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `salle_jeux` | 12 × 10 | 12 × 5,5 × 10 | 3000 | mur | `enseigne`, `neon` | Business salle de jeux : façade noire, porte étroite, deux dés géants, filet `neon_violet`. Vert limité aux points des dés. Remplace `local_vide`. |
 | `relais` | 8 × 6 | 8 × 4,5 × 6 | 2000 | mur | `enseigne`, `neon` | Petit local du clan : rideau de fer, porte de service, lampe verte (`neon`) allumée par le rendu quand le relais est ouvert. |
 | `villa` | 14 × 12 | 14 × 8 × 12 | 3000 | mur | - | Villa de deux étages, crépi clair, colonnes, balcon, grandes baies allumées. Prend la place de `immeuble_c` à deux endroits du Centre. |
+| `bloc_maison` | 10 × 9 | 10 × 6,5 × 9 | 200 | mur | - | Volume gris en attendant le vrai modèle. Maison avec son toit. |
+| `bloc_villa` | 14 × 11 | 14 × 7 × 11 | 200 | mur | - | Volume gris en attendant le vrai modèle. Villa dans son jardin. |
+| `bloc_ville` | 8 × 11 | 8 × 10 × 11 | 200 | mur | - | Volume gris en attendant le vrai modèle. Maison de ville, étroite et haute. |
+| `bloc_immeuble` | 16 × 13 | 16 × 16 × 13 | 200 | mur | - | Volume gris en attendant le vrai modèle. Immeuble de cinq étages. |
+| `bloc_barre` | 32 × 12 | 32 × 23 × 12 | 200 | mur | - | Volume gris en attendant le vrai modèle. Barre de logements. |
+| `bloc_tour` | 18 × 18 | 18 × 54 × 18 | 200 | mur | - | Volume gris en attendant le vrai modèle. Tour de bureaux. |
+| `bloc_bureaux` | 24 × 17 | 24 × 30 × 17 | 200 | mur | - | Volume gris en attendant le vrai modèle. Immeuble de bureaux. |
+| `bloc_commerce` | 15 × 12 | 15 × 5 × 12 | 200 | mur | - | Volume gris en attendant le vrai modèle. Commerce avec réserve. |
+| `bloc_hotel` | 28 × 14 | 28 × 25 × 14 | 200 | mur | - | Volume gris en attendant le vrai modèle. Hôtel du bord de mer. |
+| `bloc_hangar` | 28 × 18 | 28 × 9 × 18 | 200 | mur | - | Volume gris en attendant le vrai modèle. Hangar. |
+| `bloc_usine` | 36 × 22 | 36 × 14 × 22 | 200 | mur | - | Volume gris en attendant le vrai modèle. Halle d'usine. |
+| `bloc_magasin` | 46 × 28 | 46 × 8 × 28 | 200 | mur | - | Volume gris en attendant le vrai modèle. Grande surface. |
+| `bloc_ferme` | 18 × 10 | 18 × 7 × 10 | 200 | mur | - | Volume gris en attendant le vrai modèle. Ferme ou grange. |
+| `bloc_cabane` | 6 × 5 | 6 × 3,5 × 5 | 200 | mur | - | Volume gris en attendant le vrai modèle. Cabane, abri de jardin. |
+| `bloc_monument` | 20 × 34 | 20 × 30 × 34 | 200 | mur | - | Volume gris en attendant le vrai modèle. Cathédrale, ou autre grand monument. |
+| `bloc_phare` | 7 × 7 | 7 × 24 × 7 | 200 | mur | - | Volume gris en attendant le vrai modèle. Phare. |
+| `bloc_cheminee` | 5 × 5 | 5 × 38 × 5 | 200 | mur | - | Volume gris en attendant le vrai modèle. Cheminée d'usine. |
+| `affaires_tour_a` | 18 × 18 | 18 × 54 × 18 | 3000 | mur | - | Tour de verre à coins coupés, hall éclairé, retrait planté aux trois quarts, enseigne ORBIS. |
+| `lilas_maison_a` | 10 × 9 | 10 × 6,5 × 9 | 3000 | mur | - | Pavillon à étage, garage attenant à terrasse, porche, volets. |
+| `vieille_immeuble_a` | 16 × 13 | 16 × 16 × 13 | 3000 | mur | - | Immeuble à arcades, 4 niveaux et combles, toit de tuiles. Porte d'immeuble au milieu de la façade. |
 
 **Dalles de sol** (fichiers `ville/<identifiant>.glb`)
 
@@ -290,6 +387,27 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `bien_atelier` | 0 × 0 | 1,2 × 1,1 × 0,8 | 400 | aucune | - | Bien au joueur, usage atelier : pile de pneus, établi, caisse à outils, étau, lampe. Face vers +Z. |
 | `bien_garage` | 0 × 0 | 1,2 × 1,5 × 0,8 | 400 | aucune | - | Bien au joueur, usage garage : rideau de fer entrouvert sur un cadre autoportant, bidon et cale. Ne touche pas la façade. Face vers +Z. |
 | `bien_logement` | 0 × 0 | 1,2 × 0,9 × 0,8 | 400 | aucune | - | Bien au joueur, usage logement : deux chaises face à face, caisse servant de table, cendrier. Face vers +Z. |
+| `abri_jardin` | 3 × 3 | 3 × 2,75 × 2,65 | 400 | haute | - | Cabanon de bois, porte vers +Z. |
+| `arbuste` | 1 × 1 | 1,4 × 2 × 1,4 | 400 | aucune | - | Arbuste rond. |
+| `arceaux_velos` | 3 × 2 | 2,4 × 0,85 × 1,6 | 400 | basse | - | Arceaux et vélos. |
+| `arroseur` | 1 × 1 | 0,6 × 0,35 × 0,07 | 400 | aucune | - | Arroseur. Le jet se dessine par le rendu. |
+| `barbecue` | 1 × 1 | 1 × 2 × 0,75 | 400 | basse | - | Barbecue en briques, face vers +Z. |
+| `boite_lettres_jardin` | 1 × 1 | 0,35 × 1,3 × 0,5 | 400 | aucune | - | Boîte aux lettres sur pied, face vers +Z. |
+| `candelabre_parvis` | 1 × 1 | 0,5 × 3,4 × 0,5 | 400 | aucune | `lumiere` | Lampadaire bas de parvis ou d’allée, `lumiere` au milieu de la lanterne. |
+| `chariots` | 2 × 3 | 1,2 × 1,15 × 2,6 | 400 | basse | - | File de caddies sous son arceau. |
+| `cloture_bois` | 2 × 1 | 2 × 1,2 × 0,12 | 400 | basse | - | Lattes pointues, bout à bout le long de X. `cloture` est l’ancienne, abîmée. |
+| `cypres` | 1 × 1 | 1,3 × 5 × 1,3 | 400 | haute | - | Cyprès, haut et étroit. |
+| `grillage` | 2 × 1 | 2 × 2 × 0,08 | 400 | aucune | - | Grillage, bout à bout le long de X. On voit et on tire à travers, mais il arrête la marche si les données le disent. |
+| `haie_basse` | 2 × 1 | 2 × 1 × 0,6 | 400 | basse | - | Haie taillée, bout à bout le long de X. |
+| `haie_haute` | 2 × 1 | 2 × 2 × 0,8 | 400 | haute | - | Haie haute, bout à bout le long de X. |
+| `muret_pierre` | 2 × 1 | 2 × 0,9 × 0,45 | 400 | basse | - | Muret couvert de dalles, bout à bout le long de X. |
+| `niche` | 2 × 2 | 1,5 × 1,3 × 1,65 | 400 | basse | - | Niche et gamelle, entrée vers +Z. |
+| `palissade` | 2 × 1 | 2 × 1,8 × 0,12 | 400 | haute | - | Palissade pleine, bout à bout le long de X. |
+| `piscine` | 9 × 5 | 8,4 × 0,7 × 4,4 | 400 | basse | - | Bassin et margelle. On ne marche pas dedans. |
+| `portail` | 5 × 1 | 4,4 × 1,95 × 0,55 | 400 | haute | - | Grille à deux vantaux entre deux piliers, fermée. |
+| `table_jardin` | 2 × 3 | 1,7 × 2,4 × 2,2 | 400 | basse | - | Table, quatre chaises, parasol fermé. |
+| `totem_zone` | 2 × 1 | 1,7 × 6 × 0,4 | 400 | haute | - | Totem lumineux de zone commerciale, deux faces. |
+| `trampoline` | 3 × 3 | 2,8 × 0,65 × 2,8 | 400 | basse | - | Trampoline rond. |
 
 ### objets (`blender-objets`)
 

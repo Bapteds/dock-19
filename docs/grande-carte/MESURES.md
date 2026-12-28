@@ -218,6 +218,49 @@ Niveau 1, mesuré juste avant le dernier réglage : 84 / 81 et 85 / 90 en voitur
 - **Un pas à 21-33 ms** à la première alerte de rue : le choix des places de la voiture de luxe relisait toutes les voies de la ville. 17 ms ramenés à 2,5, mêmes 162 places.
 - **Chargement** : 4,45 s puis 4,0 s. Les cases des ponts étaient cherchées dans tout le rectangle autour de la rue ; maintenant seulement le long. Même carte, à la case près. Le reste vient de la grande carte : graphe à pied, foule et circulation préparés d'avance, sol de campagne.
 
+## Après la vague 4 : les huit quartiers et le tour de la ville
+28 décembre 2026, 2 h 15 à 2 h 23, rien de commité, 1 passe, charge 3,2 puis 1,4.
+
+**Images par seconde et temps à refaire, Mac branché.** Le Mac était sur batterie, à 19 %. Sous 20 %, Chrome bride tout à 30 images par seconde : une page vide donne 30,5. La baisse automatique de définition se déclenche alors aussi. Les temps ci-dessous sont donc au plus haut, et ne se comparent pas aux vagues d'avant (faites sur secteur). Les appels de dessin, les triangles et les poids ne dépendent pas de cela.
+
+| Mesure | Planque | Rue de Banlieue | Centre, nuit, pluie | Combat avec police | Trajet ouest-est | Rocade à 143 km/h | Vieille Ville, nuit, pluie | Terrasses, 13 h | Campagne vers Corniche |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
+| Images par seconde | à refaire | à refaire | à refaire | à refaire | à refaire | 59,9 * | à refaire | à refaire | à refaire |
+| Appels de dessin, maximum | 28 | 56 | 81 | 51 | **92** | 50 | 70 | 53 | 64 |
+| Triangles, maximum | 143 016 | 262 940 | 437 799 | 380 467 | 873 504 | 275 462 | 316 675 | 217 612 | 437 572 |
+| Pas de simulation, moyenne (ms), sur batterie | 0,33 | 1,08 | 1,45 | 1,49 | 1,69 | 1 | 1,11 | 1,27 | 1,5 |
+| Pas, pire (ms), sur batterie | 1,1 | 6,8 | 10,1 | 12,4 | **58** | **69** | 6 | 10,1 | **57,1** |
+| Mémoire JavaScript (Mo) | 77 | 83,5 | 96,4 | 95,1 | 104 | 102,7 | 85 | 92,9 | 105,2 |
+| Géométrie (Mo) | 60,6 | 64,5 | 65,7 | 56,8 | 104,6 | 54,5 | 54,1 | 64,6 | 63,9 |
+| Sauvegarde (Ko) | 21,7 | 44,9 | 67,5 | 79,7 | 108 | 33 | 36,7 | 38,5 | 68,4 |
+
+\* mesurée la première, avant le bridage. Les scènes des quatre dernières colonnes n'existaient pas au départ (sauf la Rocade, depuis la vague 3).
+
+### Du départ à la vague 4
+| Budget | Limite | Départ | Vague 3 | Vague 4 |
+|---|---:|---:|---:|---:|
+| Images par seconde, pire scène | 60 | 59,65 | 59,75 | à refaire |
+| Appels de dessin, maximum | 150 | 79 | 88 | 92 |
+| Pas de simulation, moyenne la plus haute (ms) | 8 | 1,33 | 1,34 | 1,69 (sur batterie) |
+| Premier chargement (Mo) | 20 | 11,51 | 11,75 | 15,88 |
+| Premier chargement (s, réseau local) | 2,5 visées | 2,43 | 4,0 | à refaire (3,3 et 3,7 sur batterie) |
+| Sauvegarde, la plus lourde (Ko) | 3 000 | 110,8 | 101,6 | 108 |
+
+**Pas à 57-69 ms** : une fois par trajet au volant. Dans un essai à part, la pointe est au premier instant de conduite, dans le premier calcul de l'itinéraire (`autopilot` et `verify` de `src/core/traffic/drive.ts`, `touch` de `common.ts`) : 22 ms avec le serveur de développement. À revoir une fois branché.
+
+### Prendre une rue, 400 essais
+| Rue | Référence | Avant la vague 4 | Après | Écart à la référence |
+|---|---:|---:|---:|---:|
+| Acacias | 40 | – | 41,0 | +1,0 |
+| Moulin | 88 | – | 87,3 | -0,7 |
+| Gare | 39 | – | 35,8 | -3,2 |
+| Quai des Brumes | 82 | – | 82,5 | +0,5 |
+| Docks | 67 | 66,3 | 61,3 | -5,7 |
+| Conteneurs | 54 | 62,3 | 67,8 | **+13,8** |
+| Boulevard Lumière | 37 | – | 35,0 | -2,0 |
+| Place du Marché | 70 | – | 72,3 | +2,3 |
+| Casino | 46 | – | 44,5 | -1,5 |
+
 ## Résultat brut du départ
 Lu par `--comparer`. Ne pas modifier.
 ```json

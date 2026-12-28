@@ -153,7 +153,7 @@ export class Weather {
     const make = (list: Halo[], base: BufferGeometry, material: ShaderMaterial, strength: number): Mesh => {
       const g = instanced(base, list.length, 'iPos', 4, (i, out) => out.set([list[i].x, list[i].y, list[i].z, list[i].size], i * 4));
       const col = new Float32Array(list.length * 4);
-      list.forEach((h, i) => col.set([h.r, h.g, h.b, strength * (h.cone ? 0.75 : 0.1)], i * 4));
+      list.forEach((h, i) => col.set([h.r, h.g, h.b, strength * (h.cone || h.lamp ? 0.75 : 0.1)], i * 4));
       g.setAttribute('iCol', new InstancedBufferAttribute(col, 4));
       const mesh = new Mesh(g, material);
       mesh.frustumCulled = false;

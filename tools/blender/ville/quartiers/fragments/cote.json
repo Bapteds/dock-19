@@ -1,0 +1,795 @@
+{
+ "remplace": {
+  "cote_cabane_a": "bloc_cabane",
+  "cote_cabane_b": "bloc_cabane",
+  "cote_cabane_c": "bloc_cabane",
+  "cote_maison_a": "bloc_maison",
+  "cote_phare": "bloc_phare"
+ },
+ "assets": {
+  "cote_barque": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    4
+   ],
+   "size": [
+    1.6,
+    1,
+    4.3
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Barque bleue et ses rames, étrave vers +Z."
+  },
+  "cote_barque_retournee": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    4
+   ],
+   "size": [
+    1.6,
+    1,
+    4.3
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Barque retournée sur le sable."
+  },
+  "cote_barque_rouge": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    4
+   ],
+   "size": [
+    1.6,
+    1,
+    4.3
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Barque rouge."
+  },
+  "cote_cabane_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    5
+   ],
+   "size": [
+    6,
+    3.5,
+    5
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Cabanon de pêcheur bleu, bouée, casiers devant."
+  },
+  "cote_cabane_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    5
+   ],
+   "size": [
+    6,
+    3.5,
+    5
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `cote_cabane_a`."
+  },
+  "cote_cabane_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    5
+   ],
+   "size": [
+    6,
+    3.5,
+    5
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Variante de `cote_cabane_a`."
+  },
+  "cote_cabane_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    5
+   ],
+   "size": [
+    6,
+    3.5,
+    5
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `cote_cabane_b`."
+  },
+  "cote_cabane_c": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    5
+   ],
+   "size": [
+    6,
+    3.5,
+    5
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Variante de `cote_cabane_a`."
+  },
+  "cote_cabane_c_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    6,
+    5
+   ],
+   "size": [
+    6,
+    3.5,
+    5
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `cote_cabane_c`."
+  },
+  "cote_caravane": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    5,
+    3
+   ],
+   "size": [
+    5.4,
+    2.6,
+    3.9
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Caravane blanche et son auvent rayé, porte vers +Z."
+  },
+  "cote_casiers": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    2
+   ],
+   "size": [
+    2.8,
+    1.05,
+    1.1
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Casiers à homards et flotteurs."
+  },
+  "cote_epave": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    4,
+    10
+   ],
+   "size": [
+    3.9,
+    4.8,
+    10.8
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Vieux bateau de pêche échoué, membrures à nu. Curiosité de la côte ouest."
+  },
+  "cote_filets": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    1
+   ],
+   "size": [
+    3.6,
+    2.05,
+    0.6
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Filets mis à sécher sur des piquets."
+  },
+  "cote_maison_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Maison blanche basse, volets bleus, ardoises, deux souches."
+  },
+  "cote_maison_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `cote_maison_a`."
+  },
+  "cote_menhir": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    1.8,
+    3.1,
+    1.6
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Pierre levée. Curiosité de la côte sauvage."
+  },
+  "cote_mouton": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    0.8,
+    1.1,
+    1.4
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Mouton debout."
+  },
+  "cote_mouton_broute": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    0.8,
+    1.1,
+    1.4
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Mouton qui broute."
+  },
+  "cote_phare": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    7,
+    7
+   ],
+   "size": [
+    7,
+    24,
+    7
+   ],
+   "tris": 6000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Le phare rouge et blanc, lanterne allumée la nuit. Repère de la côte."
+  },
+  "cote_tente": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    3
+   ],
+   "size": [
+    3.2,
+    1.4,
+    3.5
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Tente orange, entrée vers +Z."
+  },
+  "cote_tente_verte": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    3
+   ],
+   "size": [
+    3.2,
+    1.4,
+    3.5
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Tente verte."
+  },
+  "cote_vivier": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    9
+   ],
+   "size": [
+    12,
+    5,
+    9
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Le Vivier : buvette de bord de mer, comptoir ouvert, terrasse de planches."
+  },
+  "cote_vivier_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    9
+   ],
+   "size": [
+    12,
+    5,
+    9
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `cote_vivier`."
+  }
+ },
+ "manifest": {
+  "cote_barque": {
+   "file": "ville/cote_barque.glb",
+   "category": "accessoire",
+   "tris": 108,
+   "bytes": 5184,
+   "min": [
+    -0.75,
+    0.02,
+    -2.1
+   ],
+   "max": [
+    0.75,
+    0.818,
+    2.1
+   ],
+   "animations": []
+  },
+  "cote_barque_retournee": {
+   "file": "ville/cote_barque_retournee.glb",
+   "category": "accessoire",
+   "tris": 38,
+   "bytes": 3112,
+   "min": [
+    -0.75,
+    0.022,
+    -2.1
+   ],
+   "max": [
+    0.75,
+    0.86,
+    2.1
+   ],
+   "animations": []
+  },
+  "cote_barque_rouge": {
+   "file": "ville/cote_barque_rouge.glb",
+   "category": "accessoire",
+   "tris": 108,
+   "bytes": 5184,
+   "min": [
+    -0.75,
+    0.02,
+    -2.1
+   ],
+   "max": [
+    0.75,
+    0.818,
+    2.1
+   ],
+   "animations": []
+  },
+  "cote_cabane_a": {
+   "file": "ville/cote_cabane_a.glb",
+   "category": "batiment",
+   "tris": 352,
+   "bytes": 11972,
+   "min": [
+    -3,
+    0,
+    -2.521
+   ],
+   "max": [
+    3,
+    3.36,
+    2.5
+   ],
+   "animations": []
+  },
+  "cote_cabane_a_loin": {
+   "file": "ville/cote_cabane_a_loin.glb",
+   "category": "batiment",
+   "tris": 30,
+   "bytes": 4604,
+   "min": [
+    -2.85,
+    0,
+    -2.4
+   ],
+   "max": [
+    2.75,
+    3.21,
+    1.6
+   ],
+   "animations": []
+  },
+  "cote_cabane_b": {
+   "file": "ville/cote_cabane_b.glb",
+   "category": "batiment",
+   "tris": 352,
+   "bytes": 11940,
+   "min": [
+    -3,
+    0,
+    -2.521
+   ],
+   "max": [
+    3,
+    3.36,
+    2.5
+   ],
+   "animations": []
+  },
+  "cote_cabane_b_loin": {
+   "file": "ville/cote_cabane_b_loin.glb",
+   "category": "batiment",
+   "tris": 30,
+   "bytes": 4608,
+   "min": [
+    -2.75,
+    0,
+    -2.4
+   ],
+   "max": [
+    2.85,
+    3.21,
+    1.6
+   ],
+   "animations": []
+  },
+  "cote_cabane_c": {
+   "file": "ville/cote_cabane_c.glb",
+   "category": "batiment",
+   "tris": 352,
+   "bytes": 11676,
+   "min": [
+    -3,
+    0,
+    -2.521
+   ],
+   "max": [
+    3,
+    3.36,
+    2.5
+   ],
+   "animations": []
+  },
+  "cote_cabane_c_loin": {
+   "file": "ville/cote_cabane_c_loin.glb",
+   "category": "batiment",
+   "tris": 30,
+   "bytes": 4604,
+   "min": [
+    -2.85,
+    0,
+    -2.4
+   ],
+   "max": [
+    2.75,
+    3.21,
+    1.6
+   ],
+   "animations": []
+  },
+  "cote_caravane": {
+   "file": "ville/cote_caravane.glb",
+   "category": "accessoire",
+   "tris": 130,
+   "bytes": 6208,
+   "min": [
+    -3.004,
+    0,
+    -1.02
+   ],
+   "max": [
+    2.1,
+    2.45,
+    2.7
+   ],
+   "animations": []
+  },
+  "cote_casiers": {
+   "file": "ville/cote_casiers.glb",
+   "category": "accessoire",
+   "tris": 204,
+   "bytes": 8560,
+   "min": [
+    -1.27,
+    -0.01,
+    -0.461
+   ],
+   "max": [
+    1.37,
+    0.99,
+    0.62
+   ],
+   "animations": []
+  },
+  "cote_epave": {
+   "file": "ville/cote_epave.glb",
+   "category": "accessoire",
+   "tris": 236,
+   "bytes": 8592,
+   "min": [
+    -2.073,
+    -0.001,
+    -5
+   ],
+   "max": [
+    1.417,
+    4.595,
+    5.2
+   ],
+   "animations": []
+  },
+  "cote_filets": {
+   "file": "ville/cote_filets.glb",
+   "category": "accessoire",
+   "tris": 238,
+   "bytes": 9100,
+   "min": [
+    -1.75,
+    0,
+    -0.06
+   ],
+   "max": [
+    1.75,
+    2,
+    0.402
+   ],
+   "animations": []
+  },
+  "cote_maison_a": {
+   "file": "ville/cote_maison_a.glb",
+   "category": "batiment",
+   "tris": 766,
+   "bytes": 19096,
+   "min": [
+    -5,
+    0,
+    -4.5
+   ],
+   "max": [
+    5,
+    6.88,
+    4.5
+   ],
+   "animations": []
+  },
+  "cote_maison_a_loin": {
+   "file": "ville/cote_maison_a_loin.glb",
+   "category": "batiment",
+   "tris": 62,
+   "bytes": 5192,
+   "min": [
+    -4.75,
+    0,
+    -3.8
+   ],
+   "max": [
+    4.75,
+    6.01,
+    3.2
+   ],
+   "animations": []
+  },
+  "cote_menhir": {
+   "file": "ville/cote_menhir.glb",
+   "category": "accessoire",
+   "tris": 48,
+   "bytes": 3456,
+   "min": [
+    -0.7,
+    0,
+    -0.55
+   ],
+   "max": [
+    0.86,
+    3,
+    0.9
+   ],
+   "animations": []
+  },
+  "cote_mouton": {
+   "file": "ville/cote_mouton.glb",
+   "category": "accessoire",
+   "tris": 90,
+   "bytes": 3888,
+   "min": [
+    -0.36,
+    0,
+    -0.55
+   ],
+   "max": [
+    0.36,
+    1.06,
+    0.82
+   ],
+   "animations": []
+  },
+  "cote_mouton_broute": {
+   "file": "ville/cote_mouton_broute.glb",
+   "category": "accessoire",
+   "tris": 90,
+   "bytes": 3908,
+   "min": [
+    -0.36,
+    0,
+    -0.55
+   ],
+   "max": [
+    0.36,
+    1.06,
+    0.82
+   ],
+   "animations": []
+  },
+  "cote_phare": {
+   "file": "ville/cote_phare.glb",
+   "category": "batiment",
+   "tris": 898,
+   "bytes": 22568,
+   "min": [
+    -3.5,
+    0,
+    -3.5
+   ],
+   "max": [
+    3.5,
+    23,
+    3.5
+   ],
+   "animations": []
+  },
+  "cote_tente": {
+   "file": "ville/cote_tente.glb",
+   "category": "accessoire",
+   "tris": 35,
+   "bytes": 3272,
+   "min": [
+    -1.508,
+    -0.008,
+    -1.712
+   ],
+   "max": [
+    1.508,
+    1.362,
+    1.712
+   ],
+   "animations": []
+  },
+  "cote_tente_verte": {
+   "file": "ville/cote_tente_verte.glb",
+   "category": "accessoire",
+   "tris": 35,
+   "bytes": 3272,
+   "min": [
+    -1.508,
+    -0.008,
+    -1.712
+   ],
+   "max": [
+    1.508,
+    1.362,
+    1.712
+   ],
+   "animations": []
+  },
+  "cote_vivier": {
+   "file": "ville/cote_vivier.glb",
+   "category": "batiment",
+   "tris": 1368,
+   "bytes": 31864,
+   "min": [
+    -6,
+    0,
+    -4.5
+   ],
+   "max": [
+    6,
+    4.41,
+    4.5
+   ],
+   "animations": []
+  },
+  "cote_vivier_loin": {
+   "file": "ville/cote_vivier_loin.glb",
+   "category": "batiment",
+   "tris": 40,
+   "bytes": 4784,
+   "min": [
+    -5.75,
+    0,
+    -4.2
+   ],
+   "max": [
+    3.55,
+    4.26,
+    1
+   ],
+   "animations": []
+  }
+ }
+}

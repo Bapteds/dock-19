@@ -67,8 +67,10 @@ export function worldAround(ctx: SimContext, v: Vehicle, heavier = 0): CarWorld 
     for (const d of p.discs) movers.push({ ...d });
   }
   // Une case pleine à cause d'une voiture arrêtée ou d'un objet léger n'est pas un mur.
-  const wall = (c: SimContext, cx: number, cz: number): boolean => {
+  const wall = (c: SimContext, cx: number, cz: number, of?: MapObject): boolean => {
     if (!solid(c, cx, cz)) return false;
+    // Un mur en biais se juge sur lui-même : un objet léger posé sur son milieu ne l'efface pas.
+    if (of) return !isVehicleId(of.asset) && !(of.asset in LIGHT);
     const o = y.owner.get(cellIndex(map, cx, cz));
     if (o && !traffic.takenObjects.includes(o.id)) return false;
     return !((o || cellAt(map, cx, cz) === 'libre') && still.some((s) => bodyDistance(s, { x: cx + 0.5, z: cz + 0.5 }) === 0));

@@ -7,9 +7,9 @@
  * reçus et rendus sont toujours ceux de la carte. Hors de la fenêtre, seule la carte nue répond.
  */
 import { ASSETS, COMBAT } from '../../data';
-import { cellIndex, inMap, INSIDE, isActive, isUpstairs, cellsOf, tilt, untilt, cellCenter, toCell } from '../query';
+import { cellIndex, inMap, INSIDE, isActive, isUpstairs, cellsOf, onPlacement, tilt, untilt, cellCenter, toCell } from '../query';
 import { CELL_KINDS } from '../types';
-import type { ActiveHome, Cell, CellKind, CellRect, CoverLevel, GameState, MapDef, MissionState, SheetLayout, TowerDef, Unit, Vec2 } from '../types';
+import type { ActiveHome, Cell, CellKind, CellRect, CoverLevel, GameState, MapDef, MapObject, MissionState, SheetLayout, TowerDef, Unit, Vec2 } from '../types';
 import { civicDef, civicLayout } from './civicplan';
 import { cellsUnder, parkedCars, type ParkedCar } from './garages';
 import { layoutOf } from './home/interior';
@@ -757,8 +757,19 @@ function coverCode(g: Grid, cx: number, cz: number, tx: number, tz: number, from
 }
 /** Contre un mur en biais, seul compte l'angle du tireur avec le vrai mur, pas avec ses cases en escalier. */
 function aslant(g: Grid, cx: number, cz: number, tx: number, tz: number, dx: number, dz: number): boolean {
-  const o = g.map.slants.size && inMap(g.map, cx, cz) ? g.map.slants.get(cellIndex(g.map, cx, cz)) : undefined;
-  if (!o) return false;
+  const { map } = g, { slants } = map;
+  // Le plan d'un étage est droit : l'angle de l'immeuble y est déjà retiré.
+  if (!slants.size || g === sheetGrid?.grid || !inMap(map, cx, cz)) return false;
+  const o = slants.get(cellIndex(map, cx, cz));
+  if (!o || !turned(o, tx, tz, dx, dz)) return false;
+  // À une jointure, deux murs remplissent la même case : il suffit que l'autre fasse face.
+  for (let z = cz - 1; z <= cz + 1; z++) for (let x = cx - 1; x <= cx + 1; x++) {
+    const other = inMap(map, x, z) ? slants.get(cellIndex(map, x, z)) : undefined;
+    if (other && other !== o && ASSETS[other.asset].cover !== 'aucune' && onPlacement(other, { x: cx + 0.5, z: cz + 0.5 }) && !turned(other, tx, tz, dx, dz)) return false;
+  }
+  return true;
+}
+function turned(o: MapObject, tx: number, tz: number, dx: number, dz: number): boolean {
   const { rect: r } = o, p = untilt(o, { x: tx, z: tz }), q = tilt(o, { x: Math.max(r.cx, Math.min(r.cx + r.w, p.x)), z: Math.max(r.cz, Math.min(r.cz + r.d, p.z)) });
   const nx = q.x - tx, nz = q.z - tz, n = Math.hypot(nx, nz);
   return n > EPS && (nx * dx + nz * dz) / n < FLANK_COS;

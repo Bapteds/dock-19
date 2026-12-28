@@ -162,9 +162,9 @@ export class Lowering {
     this.caps.visible = false;
     this.caps.layers.enable(REFLECT_LAYER);
     this.group.add(this.caps);
+    lib.onArrive((id) => { this.shapes.delete(id as AssetId); this.roofs.delete(id as AssetId); });
     this.readLanes();
     this.shade();
-    for (const s of city.shown()) this.load(s);
     city.watch(this);
   }
 
@@ -197,7 +197,9 @@ export class Lowering {
   }
 
   /** Un morceau arrive : ses volumes prennent leur place au sol, et ceux des voisins qui débordent chez lui aussi. */
-  load(s: Sector): void {
+  *load(s: Sector): Generator<void> {
+    // Un modèle jamais vu se lit d'abord, un à la fois : c'est le plus long.
+    for (const b of this.city.standing(s.key)) if (!this.roofs.has(b.asset())) { this.roof(b.asset()); yield; }
     const { torus, city } = this, [i0, j0, i1, j1] = torus.box(s), own: number[] = [];
     for (let j = j0; j <= j1; j++) { const a = torus.index(i0, j), b = torus.index(i1, j) + 1; this.built.fill(0, a, b); this.things.fill(0, a, b); }
     for (const b of city.standing(s.key)) {
@@ -211,7 +213,7 @@ export class Lowering {
         if (Math.abs(dx * cos - dz * sin) < b.rect.w / 2 && Math.abs(dx * sin + dz * cos) < b.rect.d / 2) this.built[o] = i;
       });
     }
-    for (const i of own) { this.stamp(i, this.built, 1); this.volumes[i].cap = this.capOf(i); }
+    for (const i of own) { this.stamp(i, this.built, 1); yield; this.volumes[i].cap = this.capOf(i); yield; }
     for (const o of city.objects(s.key)) {
       if (THIN.has(o.asset) || o.asset.startsWith('arbre') || this.shape(o.asset).high < GROUND_FLOOR + WORTH) continue;
       const c = rectCenter(o.rect), i = this.add(o.asset, c.x, c.z, turnOf(o), s.key);
@@ -237,8 +239,8 @@ export class Lowering {
     this.volumes.forEach((v, i) => { if (i && v.home === s.key) gone.add(i); });
     if (!gone.size) return;
     for (const i of gone) {
-      const v = this.volumes[i], reach = v.tree ? CANOPY : this.reach(v), list = v.cap ? this.built : this.things;
-      this.fill(v.x, v.z, reach, reach, (o) => { if (list[o] === i) list[o] = 0; });
+      const v = this.volumes[i], reach = v.tree ? CANOPY : this.reach(v);
+      this.fill(v.x, v.z, reach, reach, (o) => { if (this.built[o] === i) this.built[o] = 0; if (this.things[o] === i) this.things[o] = 0; });
       if (v.cap) this.caps.drop(v.cap);
       this.volumes[i] = nothing();
       this.heights[i] = OPEN;

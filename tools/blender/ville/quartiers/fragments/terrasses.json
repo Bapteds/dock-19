@@ -1,0 +1,825 @@
+{
+ "remplace": {
+  "terrasses_barre_a": "bloc_barre"
+ },
+ "assets": {
+  "terrasses_atelier": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    8
+   ],
+   "size": [
+    10,
+    5,
+    8
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Atelier de musique caché au fond d'une cour : verrière allumée, vinyle peint, enseigne rose, ampli et chaises dehors."
+  },
+  "terrasses_atelier_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    8
+   ],
+   "size": [
+    10,
+    5,
+    8
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `terrasses_atelier`."
+  },
+  "terrasses_barre_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    32,
+    12
+   ],
+   "size": [
+    32,
+    24.5,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Barre blanche, balcons orange et jaunes, grand hall éclairé au milieu. Pignons : le profil au jardin, les trois grues."
+  },
+  "terrasses_barre_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    32,
+    12
+   ],
+   "size": [
+    32,
+    24.5,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `terrasses_barre_a`."
+  },
+  "terrasses_barre_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    32,
+    12
+   ],
+   "size": [
+    32,
+    24.5,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Barre crème, balcons bleu pétrole, potager sur le toit. Pignons : la carpe, le carrelage géant."
+  },
+  "terrasses_barre_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    32,
+    12
+   ],
+   "size": [
+    32,
+    24.5,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `terrasses_barre_b`."
+  },
+  "terrasses_barre_c": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    44,
+    12
+   ],
+   "size": [
+    44,
+    21.5,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Longue barre à redans, balcons filants. Le bas des deux corps porte un toit-jardin avec serre et ruches. Pignon : les grandes feuilles."
+  },
+  "terrasses_barre_c_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    44,
+    12
+   ],
+   "size": [
+    44,
+    21.5,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `terrasses_barre_c`."
+  },
+  "terrasses_but": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    1
+   ],
+   "size": [
+    3.1,
+    2.1,
+    1
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "But de foot en salle, ouvert vers +Z."
+  },
+  "terrasses_chateau_eau": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    12
+   ],
+   "size": [
+    12,
+    34,
+    12
+   ],
+   "tris": 6000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Le château d'eau peint : fût en vrille, vagues au couchant, trois oiseaux. Deux lignes de crête restent allumées la nuit."
+  },
+  "terrasses_chateau_eau_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    12
+   ],
+   "size": [
+    12,
+    34,
+    12
+   ],
+   "tris": 300,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `terrasses_chateau_eau`."
+  },
+  "terrasses_galerie": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    30,
+    14
+   ],
+   "size": [
+    30,
+    6.9,
+    14
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Petite galerie du quartier : laverie, boulangerie, fruits, coiffeur. Verrière au milieu, terrasse plantée."
+  },
+  "terrasses_galerie_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    30,
+    14
+   ],
+   "size": [
+    30,
+    6.9,
+    14
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `terrasses_galerie`."
+  },
+  "terrasses_immeuble_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    13
+   ],
+   "size": [
+    16,
+    18.4,
+    13
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Petit immeuble bleu de quatre étages, toit de tuiles roses."
+  },
+  "terrasses_immeuble_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    13
+   ],
+   "size": [
+    16,
+    18.4,
+    13
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `terrasses_immeuble_a`."
+  },
+  "terrasses_panier": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    1.8,
+    4,
+    1.75
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Panier de basket de rue, planche vers +Z."
+  },
+  "terrasses_ping_pong": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    2
+   ],
+   "size": [
+    2.74,
+    0.95,
+    1.6
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Table de ping-pong en béton."
+  },
+  "terrasses_potager": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    2
+   ],
+   "size": [
+    3,
+    1.2,
+    1.2
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Bac de légumes des jardins partagés."
+  },
+  "terrasses_snack": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    6.1,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Snack : comptoir ouvert sur la terrasse, enseigne orange, guirlande, tables."
+  },
+  "terrasses_snack_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    6.1,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `terrasses_snack`."
+  },
+  "terrasses_sol_basket": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    15,
+    26
+   ],
+   "size": [
+    15,
+    0.06,
+    26
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Sol de basket peint, long de Z. On marche dessus. Un `terrasses_panier` derrière chaque bout."
+  },
+  "terrasses_sol_foot": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    18,
+    30
+   ],
+   "size": [
+    18,
+    0.06,
+    30
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Terrain de foot en salle, long de Z. On marche dessus. Un `terrasses_but` derrière chaque bout."
+  },
+  "terrasses_tour_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    18
+   ],
+   "size": [
+    18,
+    38,
+    18
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Tour de douze étages, balcons au milieu, tranche peinte du couchant au bleu, hall éclairé."
+  },
+  "terrasses_tour_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    18
+   ],
+   "size": [
+    18,
+    38,
+    18
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `terrasses_tour_a`."
+  }
+ },
+ "manifest": {
+  "terrasses_atelier": {
+   "file": "ville/terrasses_atelier.glb",
+   "category": "batiment",
+   "tris": 646,
+   "bytes": 16844,
+   "min": [
+    -5,
+    0,
+    -4
+   ],
+   "max": [
+    5,
+    5.442,
+    4
+   ],
+   "animations": []
+  },
+  "terrasses_atelier_loin": {
+   "file": "ville/terrasses_atelier_loin.glb",
+   "category": "batiment",
+   "tris": 56,
+   "bytes": 5048,
+   "min": [
+    -4.47,
+    0,
+    -3.57
+   ],
+   "max": [
+    4.45,
+    5.35,
+    2.77
+   ],
+   "animations": []
+  },
+  "terrasses_barre_a": {
+   "file": "ville/terrasses_barre_a.glb",
+   "category": "batiment",
+   "tris": 2157,
+   "bytes": 44692,
+   "min": [
+    -16,
+    0,
+    -6
+   ],
+   "max": [
+    16,
+    23.92,
+    6.35
+   ],
+   "animations": []
+  },
+  "terrasses_barre_a_loin": {
+   "file": "ville/terrasses_barre_a_loin.glb",
+   "category": "batiment",
+   "tris": 136,
+   "bytes": 6200,
+   "min": [
+    -15.475,
+    0,
+    -5.39
+   ],
+   "max": [
+    15.46,
+    22.8,
+    4.84
+   ],
+   "animations": []
+  },
+  "terrasses_barre_b": {
+   "file": "ville/terrasses_barre_b.glb",
+   "category": "batiment",
+   "tris": 2396,
+   "bytes": 50948,
+   "min": [
+    -16,
+    0,
+    -6
+   ],
+   "max": [
+    16,
+    24.341,
+    6.35
+   ],
+   "animations": []
+  },
+  "terrasses_barre_b_loin": {
+   "file": "ville/terrasses_barre_b_loin.glb",
+   "category": "batiment",
+   "tris": 137,
+   "bytes": 6212,
+   "min": [
+    -15.485,
+    0,
+    -5.39
+   ],
+   "max": [
+    15.46,
+    22.8,
+    4.84
+   ],
+   "animations": []
+  },
+  "terrasses_barre_c": {
+   "file": "ville/terrasses_barre_c.glb",
+   "category": "batiment",
+   "tris": 2584,
+   "bytes": 56072,
+   "min": [
+    -22,
+    0,
+    -6
+   ],
+   "max": [
+    22,
+    21.45,
+    6.032
+   ],
+   "animations": []
+  },
+  "terrasses_barre_c_loin": {
+   "file": "ville/terrasses_barre_c_loin.glb",
+   "category": "batiment",
+   "tris": 150,
+   "bytes": 6520,
+   "min": [
+    -21.469,
+    0,
+    -5.37
+   ],
+   "max": [
+    21.46,
+    19.75,
+    4.69
+   ],
+   "animations": []
+  },
+  "terrasses_but": {
+   "file": "ville/terrasses_but.glb",
+   "category": "accessoire",
+   "tris": 90,
+   "bytes": 4220,
+   "min": [
+    -1.55,
+    0,
+    -0.482
+   ],
+   "max": [
+    1.55,
+    2.1,
+    0.5
+   ],
+   "animations": []
+  },
+  "terrasses_chateau_eau": {
+   "file": "ville/terrasses_chateau_eau.glb",
+   "category": "batiment",
+   "tris": 1506,
+   "bytes": 39976,
+   "min": [
+    -6,
+    0,
+    -6
+   ],
+   "max": [
+    6.08,
+    34.46,
+    6
+   ],
+   "animations": []
+  },
+  "terrasses_chateau_eau_loin": {
+   "file": "ville/terrasses_chateau_eau_loin.glb",
+   "category": "batiment",
+   "tris": 214,
+   "bytes": 7924,
+   "min": [
+    -5.75,
+    0,
+    -5.75
+   ],
+   "max": [
+    5.75,
+    32.2,
+    5.75
+   ],
+   "animations": []
+  },
+  "terrasses_galerie": {
+   "file": "ville/terrasses_galerie.glb",
+   "category": "batiment",
+   "tris": 1714,
+   "bytes": 36968,
+   "min": [
+    -15,
+    0,
+    -7
+   ],
+   "max": [
+    15,
+    6.81,
+    7
+   ],
+   "animations": []
+  },
+  "terrasses_galerie_loin": {
+   "file": "ville/terrasses_galerie_loin.glb",
+   "category": "batiment",
+   "tris": 116,
+   "bytes": 6296,
+   "min": [
+    -14.47,
+    0,
+    -6.6
+   ],
+   "max": [
+    14.47,
+    6.66,
+    4.47
+   ],
+   "animations": []
+  },
+  "terrasses_immeuble_a": {
+   "file": "ville/terrasses_immeuble_a.glb",
+   "category": "batiment",
+   "tris": 1304,
+   "bytes": 30056,
+   "min": [
+    -8,
+    0,
+    -6.5
+   ],
+   "max": [
+    8,
+    18.3,
+    6.5
+   ],
+   "animations": []
+  },
+  "terrasses_immeuble_a_loin": {
+   "file": "ville/terrasses_immeuble_a_loin.glb",
+   "category": "batiment",
+   "tris": 112,
+   "bytes": 6028,
+   "min": [
+    -7.9,
+    0,
+    -6.4
+   ],
+   "max": [
+    7.9,
+    16.76,
+    5.4
+   ],
+   "animations": []
+  },
+  "terrasses_panier": {
+   "file": "ville/terrasses_panier.glb",
+   "category": "accessoire",
+   "tris": 90,
+   "bytes": 3936,
+   "min": [
+    -0.9,
+    0,
+    -0.8
+   ],
+   "max": [
+    0.9,
+    4,
+    0.91
+   ],
+   "animations": []
+  },
+  "terrasses_ping_pong": {
+   "file": "ville/terrasses_ping_pong.glb",
+   "category": "accessoire",
+   "tris": 38,
+   "bytes": 2860,
+   "min": [
+    -1.37,
+    0,
+    -0.8
+   ],
+   "max": [
+    1.37,
+    0.94,
+    0.8
+   ],
+   "animations": []
+  },
+  "terrasses_potager": {
+   "file": "ville/terrasses_potager.glb",
+   "category": "accessoire",
+   "tris": 122,
+   "bytes": 4912,
+   "min": [
+    -1.5,
+    0,
+    -0.6
+   ],
+   "max": [
+    1.5,
+    1.15,
+    0.6
+   ],
+   "animations": []
+  },
+  "terrasses_snack": {
+   "file": "ville/terrasses_snack.glb",
+   "category": "batiment",
+   "tris": 1256,
+   "bytes": 27916,
+   "min": [
+    -7.5,
+    0,
+    -6
+   ],
+   "max": [
+    7.5,
+    6.032,
+    6
+   ],
+   "animations": []
+  },
+  "terrasses_snack_loin": {
+   "file": "ville/terrasses_snack_loin.glb",
+   "category": "batiment",
+   "tris": 40,
+   "bytes": 4668,
+   "min": [
+    -6.26,
+    0,
+    -5.47
+   ],
+   "max": [
+    6.27,
+    4.5,
+    1.67
+   ],
+   "animations": []
+  },
+  "terrasses_sol_basket": {
+   "file": "ville/terrasses_sol_basket.glb",
+   "category": "accessoire",
+   "tris": 126,
+   "bytes": 3668,
+   "min": [
+    -7.5,
+    0.02,
+    -13
+   ],
+   "max": [
+    7.5,
+    0.058,
+    13
+   ],
+   "animations": []
+  },
+  "terrasses_sol_foot": {
+   "file": "ville/terrasses_sol_foot.glb",
+   "category": "accessoire",
+   "tris": 84,
+   "bytes": 3056,
+   "min": [
+    -9,
+    0.02,
+    -15
+   ],
+   "max": [
+    9,
+    0.055,
+    15
+   ],
+   "animations": []
+  },
+  "terrasses_tour_a": {
+   "file": "ville/terrasses_tour_a.glb",
+   "category": "batiment",
+   "tris": 2096,
+   "bytes": 48092,
+   "min": [
+    -9,
+    0,
+    -9.132
+   ],
+   "max": [
+    9,
+    36.56,
+    9.182
+   ],
+   "animations": []
+  },
+  "terrasses_tour_a_loin": {
+   "file": "ville/terrasses_tour_a_loin.glb",
+   "category": "batiment",
+   "tris": 150,
+   "bytes": 6412,
+   "min": [
+    -7.978,
+    0,
+    -7.74
+   ],
+   "max": [
+    7.99,
+    34.4,
+    7.79
+   ],
+   "animations": []
+  }
+ }
+}

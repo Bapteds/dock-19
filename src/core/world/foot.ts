@@ -127,9 +127,17 @@ function build(map: MapDef): Foot {
   const from = nodes.map((p) => foothold(strict, p) ?? p);
   /** Un plus court chemin qui tourne ici longe l'obstacle : il ne va ni droit dessus, ni droit à l'opposé. */
   const turns = (i: number, ux: number, uz: number) => i < map.entrances.length || corners[i].some(([cx, cz]) => ux * cx * uz * cz <= SLACK);
+  // Cadre de chaque voie, un peu large : la distance exacte ne se mesure que dedans.
+  const frames = map.ways.map((way) => {
+    const box = { way, x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+    const grow = (xa: number, za: number, xb: number, zb: number) => { box.x0 = Math.min(box.x0, xa - 0.01); box.z0 = Math.min(box.z0, za - 0.01); box.x1 = Math.max(box.x1, xb + 0.01); box.z1 = Math.max(box.z1, zb + 0.01); };
+    if (way.lines) for (const l of way.lines) for (const p of l.points) grow(p.x - l.half, p.z - l.half, p.x + l.half, p.z + l.half);
+    else grow(way.band.cx, way.band.cz, way.band.cx + way.band.w, way.band.cz + way.band.d);
+    return box;
+  });
   const wayOf = (a: Vec2, b: Vec2): WayId | null => {
     const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-    return map.ways.find((way) => wayGap(way, mid) === 0)?.id ?? null;
+    return frames.find((f) => mid.x >= f.x0 && mid.x <= f.x1 && mid.z >= f.z0 && mid.z <= f.z1 && wayGap(f.way, mid) === 0)?.way.id ?? null;
   };
   const links: NavGraph['links'] = nodes.map(() => []);
   const old = nodes.map((p) => inRect(p, o));

@@ -23,6 +23,9 @@ export const LOW_RES = 2;
 /** `aObj` des arbres : un objet (moins de 0,5), à part des autres pour la coupe de `lower.ts`, qui range leur hauteur 1 000 plus haut. */
 export const TREE = 0.2;
 
+/** Ajouté à l'`aObj` d'un bâtiment pendant ce fondu : version simple qui part, vrai modèle qui arrive. */
+export const SWAP = { out: 0.15, in: 0.3 } as const;
+
 /** Aléatoire d'affichage, indépendant de la simulation. */
 export function seeded(seed: number): () => number {
   let s = seed >>> 0;
@@ -117,6 +120,8 @@ export const U = {
   uLow: { value: EMPTY as Texture },
   /** 0 : tout est entier, 1 : des volumes sont abaissés, 2 : des objets renversés manquent aussi. */
   uLowOn: { value: 0 },
+  /** Vrai modèle qui remplace une version simple à l'image : de 0 à 1, l'un se fond dans l'autre. Voir `SWAP`. */
+  uSwap: { value: 0 },
   /** Au volant : place de la voiture, et rayon où un mât qui passe devant devient presque transparent. 0 : aucun. */
   uRide: { value: new Vector3(0, 0, 0) },
 } satisfies Record<string, IUniform>;
@@ -134,7 +139,7 @@ float lowAt(vec2 p, bool built) {
 
 export const COMMON_GLSL = /* glsl */ `
 ${LOW_GLSL}
-uniform float uBare, uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
+uniform float uSwap, uBare, uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
 uniform sampler2D uLight, uReveal, uNoise, uSolid;
 uniform vec4 uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4];
 uniform vec2 uShift, uHome;
@@ -218,6 +223,10 @@ export const HOLE_GLSL = holeAt('uHero.xy', '(uHero.w * uHero.z)');
 /** Découpe : le fragment cache-t-il quelqu'un ? Un bâtiment (`vObj` > 0,5) ne s'ouvre au personnage que s'il le cache vraiment. */
 const CUT_GLSL = /* glsl */ `
 float cutEdge = 0.;
+if (vObj > .6) {
+  float part = fract(vObj + .01), grain = ign(gl_FragCoord.xy);
+  if (part > .1 && (part < .24 ? grain < uSwap : grain >= uSwap)) discard;
+}
 if (abs(vObj - uHome.x) < .5 && vW.y > uHome.y) discard;
 if (uLowOn > .5) {
   // Un mur mitoyen est pile entre deux terrains : on lit un peu en dedans.
@@ -352,6 +361,11 @@ const LIT: Record<PatchKind, string> = {
   // Ampoule de lampadaire : ambre, en hauteur, hors d'un bâtiment. Le jour elle s'éteint, dans le reflet aussi.
   vec3 hue = outgoingLight;
   float bulb = step(vObj, .5) * step(4.6, vW.y) * step(hue.g, hue.r) * step(hue.r * .2, hue.g) * step(hue.b, hue.r * .6);
+  // Ampoule blanche du Quartier d'affaires : pâle et froide, elle aussi hors d'un bâtiment.
+  float pale = step(vObj, .5) * step(3., vW.y) * step(sat, .55) * step(hue.r, hue.b);
+  // Ampoule de porche, marquée à la lecture du modèle (findBulbs) : elle ne s'éteint pas avec les fenêtres.
+  pale = max(pale, step(.7, fract(vMapUv.x * 8.)));
+  bulb = max(bulb, pale);
   float burning = lampOn(vW.xz);
   tube *= mix(1., burning, bulb);
   // Lettres en relief : seule la face brille, la tranche reste sombre et sépare les traits.
@@ -361,12 +375,12 @@ const LIT: Record<PatchKind, string> = {
   // Le jour, quelques fenêtres restent allumées. Tirées par pan de façade, pour qu'une fenêtre ne soit jamais coupée en deux.
   vec2 pane = floor(vec2(vW.x + vW.z, vW.y * 1.02) / 3.);
   float window = (1. - tube) * (1. - bulb), turn = hash12(pane + 5.) * .85;
-  float awake = window * step(1. - uGlow.w, hash12(pane + 11.)) * step(vW.y, 40.) * step(hue.b, hue.r * 1.02);
+  float awake = window * step(1. - uGlow.w, hash12(pane + 11.)) * step(vW.y, vObj > .6 ? 200. : 40.) * step(hue.b, hue.r * 1.02);
   float open = smoothstep(turn, turn + .15, uGlow.y);
   // Lumière restée allumée chez quelqu'un qui ne répond plus.
   for (int i = 0; i < 4; i++) if (vW.x > uLit[i].x && vW.z > uLit[i].y && vW.x < uLit[i].z && vW.z < uLit[i].w) { open = max(open, step(.45, hash12(pane + 23.))); }
   float buzz = step(.985, hash12(vec2(floor(uTime * 14.), floor(vW.x * .1) + floor(vW.z * .1) * 7.)));
-  outgoingLight *= mix(.85, 2.0, tube) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(mix(mix(mix(.07, .62, awake), 1., open), uGlow.z, tube), mix(.07, 1., burning), bulb);
+  outgoingLight *= mix(.85, 2.0, max(tube, pale)) * (1. - .55 * buzz * tube) * (1. - .94 * cutEdge) * mix(mix(mix(mix(.07, .62, awake), 1., open), uGlow.z, tube), mix(.07, 1., burning), bulb);
   // Une fenêtre éteinte est du verre gris qui prend le ciel.
   outgoingLight += uSkyUp * .155 * (1. - tube) * (1. - awake) * (1. - open * window) * uGlass * (1. - cutEdge);
   // Quartier qui a peur du joueur : volets fermés, une lame claire sur deux.

@@ -16,7 +16,7 @@
     "Banlieue : lampadaires et distributeurs": [
       ["lampadaire_1","lampadaire",0,-17], ["lampadaire_2","lampadaire",13,6,2], ["lampadaire_3","lampadaire",17,-15],
       ["lampadaire_4","lampadaire",26,9,2], ["lampadaire_5","lampadaire",27,-14], ["lampadaire_6","lampadaire",41,11,2],
-      ["lampadaire_7","lampadaire",54,-14], ["lampadaire_8","lampadaire",61,-2,2], ["lampadaire_9","lampadaire",69,-14],
+      ["lampadaire_7","lampadaire",54,-14], ["lampadaire_8","lampadaire",63,-2,2], ["lampadaire_9","lampadaire",69,-14],
       ["lampadaire_10","lampadaire",75,-1,2], ["lampadaire_11","lampadaire",80,-13], ["lampadaire_12","lampadaire",89,-1,2],
       ["distributeur_13","distributeur",51,-18], ["lampadaire_14","lampadaire",4,20], ["lampadaire_15","lampadaire",13,42,2],
       ["lampadaire_16","lampadaire",20,24], ["lampadaire_17","lampadaire",26,42,2], ["lampadaire_18","lampadaire",33,24],

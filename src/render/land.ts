@@ -53,8 +53,23 @@ export function near(points: readonly Vec2[], closed: boolean, g: Grid, reach: n
     const i0 = Math.max(0, Math.ceil((Math.min(a.x, b.x) - reach - g.x) / g.step)), i1 = Math.min(g.w - 1, Math.floor((Math.max(a.x, b.x) + reach - g.x) / g.step));
     const j0 = Math.max(0, Math.ceil((Math.min(a.z, b.z) - reach - g.z) / g.step)), j1 = Math.min(g.h - 1, Math.floor((Math.max(a.z, b.z) + reach - g.z) / g.step));
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
-      const px = g.x + i * g.step - a.x, pz = g.z + j * g.step - a.z, t = Math.max(0, Math.min(1, (px * dx + pz * dz) / l2)), d = Math.hypot(px - dx * t, pz - dz * t);
-      if (d < reach) put(j * g.w + i, d);
+      const px = g.x + i * g.step - a.x, pz = g.z + j * g.step - a.z, k = (px * dx + pz * dz) / l2, t = k < 0 ? 0 : k > 1 ? 1 : k, u = px - dx * t, v = pz - dz * t, d2 = u * u + v * v;
+      if (d2 < reach * reach) put(j * g.w + i, Math.sqrt(d2));
+    }
+  }
+}
+/** Comme `near` sur un contour fermé, pour un grand rayon : la plus courte distance au carré est gardée dans `out`. */
+function nearest(points: readonly Vec2[], g: Grid, reach: number, out: Float32Array): void {
+  for (let k = 0; k < points.length; k++) {
+    const a = points[(k + points.length - 1) % points.length], b = points[k], dx = b.x - a.x, dz = b.z - a.z, l2 = dx * dx + dz * dz || 1e-9, ux = (dx * g.step) / l2;
+    const i0 = Math.max(0, Math.ceil((Math.min(a.x, b.x) - reach - g.x) / g.step)), i1 = Math.min(g.w - 1, Math.floor((Math.max(a.x, b.x) + reach - g.x) / g.step));
+    const j0 = Math.max(0, Math.ceil((Math.min(a.z, b.z) - reach - g.z) / g.step)), j1 = Math.min(g.h - 1, Math.floor((Math.max(a.z, b.z) + reach - g.z) / g.step)), x0 = g.x + i0 * g.step - a.x;
+    for (let j = j0; j <= j1; j++) {
+      const pz = g.z + j * g.step - a.z;
+      for (let i = i0, o = j * g.w + i0, px = x0, k = (x0 * dx + pz * dz) / l2; i <= i1; i++, o++, px += g.step, k += ux) {
+        const t = k < 0 ? 0 : k > 1 ? 1 : k, u = px - dx * t, v = pz - dz * t, d2 = u * u + v * v;
+        if (d2 < out[o]) out[o] = d2;
+      }
     }
   }
 }
@@ -70,9 +85,13 @@ export function rounded(points: readonly Vec2[], times = 2, cut = 0.25): Vec2[] 
 
 /** Le bord de ce terrain est-il tracé au cordeau ? */
 const RULED = new Set<TerrainKind>(['place', 'quai', 'parking', 'sport']);
+/** À quatre coins, c'est le sol d'une parcelle : il suit ses clôtures. */
+const PLOT = new Set<TerrainKind>(['jardin', 'friche']);
 
 /** Pas des textures, et distance à l'eau gardée au plus, en mètres. */
 const FINE = 2, COARSE = 4, FAR = 120;
+/** Un sol dur plus près de l'eau que cela est un quai, en mètres. */
+const QUAY = 5;
 /** Le pays continue hors de la carte : tout ce que la caméra peut voir depuis le bord. */
 const PAD = MARGIN + 6;
 /** À l'est de cette abscisse, une côte sans plage ni quai est une falaise : la côte sauvage (docs/GDD-GRANDE-CARTE.md, partie 0). */
@@ -80,10 +99,11 @@ const WILD_COAST = 640;
 
 export class Land {
   readonly shores: Shore[];
-  readonly terrains: (Terrain & { box: Box; /** Contour dessiné. */ edge: Vec2[] })[];
+  /** `size` : deux fois l'aire. Là où plusieurs se recouvrent, le plus petit l'emporte. */
+  readonly terrains: (Terrain & { box: Box; /** Contour dessiné. */ edge: Vec2[]; size: number })[];
   /** Distance à la rive, en mètres : positive dans l'eau. */
   readonly shore: DataTexture;
-  /** r : campagne, g : bois, b : 0 falaise, 0,5 berge, 1 plage, a : rive bâtie. */
+  /** r : campagne, g : bois, b : 0 falaise, 0,5 berge, 0,62 étang, 1 plage, a : rive bâtie. */
   readonly look: DataTexture;
   /** r : 0 terre nue, 0,5 prairie, 1 lande ; g : tondu ; b et a : deux grands hasards, sans répétition sur toute la carte. */
   readonly biome: DataTexture;
@@ -92,6 +112,8 @@ export class Land {
   readonly rect = new Vector4();
   /** Pour `LAND_GLSL` et `soil.ts`. */
   readonly uniforms: Record<string, IUniform>;
+  /** Étangs et bassins : une eau fermée, loin des bords de la carte. */
+  readonly ponds: { points: readonly Vec2[]; box: Box }[];
   private gap: Float32Array;
   private grid: Grid;
   private coarse: Grid;
@@ -107,19 +129,26 @@ export class Land {
       const x1 = r.cx + r.w, z1 = r.cz + r.d;
       return { id: `eau_${i}`, name: '', points: [{ x: r.cx, z: r.cz }, { x: x1, z: r.cz }, { x: x1, z: z1 }, { x: r.cx, z: z1 }] };
     });
-    this.terrains = listOf<Terrain>('TERRAINS').map((t) => { const edge = RULED.has(t.kind) ? t.points : t.kind === 'champ' ? rounded(beyond(t.points, 90), 2, 0.1) : rounded(beyond(t.points, 90)); return { ...t, edge, box: boxOf(edge) }; });
+    this.terrains = listOf<Terrain>('TERRAINS').map((t) => { const edge = RULED.has(t.kind) || (PLOT.has(t.kind) && t.points.length <= 4) ? t.points : t.kind === 'champ' ? rounded(beyond(t.points, 90), 2, 0.1) : rounded(beyond(t.points, 90)); return { ...t, edge, box: boxOf(edge), size: Math.abs(t.points.reduce((n, a, i) => { const b = t.points[(i + 1) % t.points.length]; return n + a.x * b.z - b.x * a.z; }, 0)) }; });
     this.rect.set(x0, z0, 1 / width, 1 / depth);
 
     // --- Rive ---
     const W = Math.round(width / FINE), D = Math.round(depth / FINE), g: Grid = (this.grid = { x: x0 + FINE / 2, z: z0 + FINE / 2, step: FINE, w: W, h: D }), gap = (this.gap = new Float32Array(W * D).fill(FAR)), wet = new Uint8Array(W * D);
+    const own = new Float32Array(W * D), into = new Uint8Array(W * D);
     for (const s of this.shores) {
       // Le bord de la carte n'est pas une rive : l'eau continue dehors.
       const points = beyond(s.points, PAD + FAR + 40, 1);
-      const own = new Float32Array(W * D).fill(FAR), into = new Uint8Array(W * D);
-      near(points, true, g, FAR, (o, d) => { if (d < own[o]) own[o] = d; });
+      // Plus loin que `FAR`, cette rive ne change rien : une mare ne lit que ses environs.
+      const b = boxOf(points), i0 = Math.max(0, Math.floor((b.x0 - FAR - g.x) / FINE)), i1 = Math.min(W - 1, Math.ceil((b.x1 + FAR - g.x) / FINE)), j0 = Math.max(0, Math.floor((b.z0 - FAR - g.z) / FINE)), j1 = Math.min(D - 1, Math.ceil((b.z1 + FAR - g.z) / FINE));
+      for (let j = j0; j <= j1; j++) { own.fill(FAR * FAR, j * W + i0, j * W + i1 + 1); into.fill(0, j * W + i0, j * W + i1 + 1); }
+      nearest(points, g, FAR, own);
       fill(points, g, (o) => { into[o] = 1; });
-      // Deux eaux qui se rejoignent n'ont pas de rive entre elles.
-      for (let o = 0; o < own.length; o++) { const a = wet[o] ? gap[o] : -gap[o], b = into[o] ? own[o] : -own[o], m = Math.max(a, b); wet[o] = m > 0 ? 1 : 0; gap[o] = Math.abs(m); }
+      // Deux eaux qui se rejoignent n'ont pas de rive entre elles. Hors de portée de celle-ci, rien ne change.
+      for (let j = j0; j <= j1; j++) for (let o = j * W + i0; o <= j * W + i1; o++) {
+        if (own[o] === FAR * FAR && !into[o]) continue;
+        const d = Math.sqrt(own[o]), a = wet[o] ? gap[o] : -gap[o], b = into[o] ? d : -d, m = a > b ? a : b;
+        wet[o] = m > 0 ? 1 : 0; gap[o] = m < 0 ? -m : m;
+      }
     }
     for (let o = 0; o < gap.length; o++) if (!wet[o]) gap[o] = -gap[o];
     // Une chaussée au-dessus de l'eau : l'eau s'arrête à ses bords, et sa rive est un mur.
@@ -130,11 +159,13 @@ export class Land {
       if (!s.path.some((p) => this.depthAt(p.x, p.z) > -14)) continue;
       near(s.path, false, g, half + 12, (o, d) => { gap[o] = Math.min(gap[o], d - half); built[o] = Math.max(built[o], 1 - Math.max(0, d - half - 2) / 10); });
     }
-    this.shore = texture(Uint16Array.from(gap, (v) => DataUtils.toHalfFloat(v)), W, D, RedFormat, HalfFloatType, true);
+    this.shore = texture(half(gap), W, D, RedFormat, HalfFloatType, true);
 
     // --- Ville, bois, plages ---
     const w = Math.round(width / COARSE), d = Math.round(depth / COARSE), c: Grid = (this.coarse = { x: x0 + COARSE / 2, z: z0 + COARSE / 2, step: COARSE, w, h: d }), n = w * d;
-    const town = new Float32Array(n), wood = new Float32Array(n), beach = new Float32Array(n), wall = new Float32Array(n);
+    const town = new Float32Array(n), wood = new Float32Array(n), beach = new Float32Array(n), wall = new Float32Array(n), pond = new Float32Array(n);
+    this.ponds = this.shores.map(({ points }) => ({ points, box: boxOf(points) })).filter(({ box: b }) => b.x0 > map.x0 && b.z0 > map.z0 && b.x1 < X1 && b.z1 < Z1 && Math.max(b.x1 - b.x0, b.z1 - b.z0) < 150);
+    for (const p of this.ponds) { fill(p.points, c, (o) => { pond[o] = 1; }); near(p.points, true, c, 13, (o) => { pond[o] = 1; }); }
     for (const q of map.districts) fill(q.contour ?? q.rects.flatMap((r) => [{ x: r.cx, z: r.cz }, { x: r.cx + r.w, z: r.cz }, { x: r.cx + r.w, z: r.cz + r.d }, { x: r.cx, z: r.cz + r.d }]), c, (o) => { town[o] = 1; });
     const { origin: old } = map;
     fill([{ x: old.cx, z: old.cz }, { x: old.cx + old.w, z: old.cz }, { x: old.cx + old.w, z: old.cz + old.d }, { x: old.cx, z: old.cz + old.d }], { ...c }, (o) => { town[o] = 1; });
@@ -146,19 +177,29 @@ export class Land {
     for (const t of this.terrains) {
       if (t.kind === 'bois') fill(t.edge, c, (o) => { wood[o] = 1; });
       else if (t.kind === 'plage') { fill(t.edge, c, (o) => { beach[o] = 1; }); near(t.edge, true, c, 22, (o) => { beach[o] = 1; }); }
-      else if (t.kind === 'quai' || t.kind === 'place') { fill(t.edge, c, (o) => { wall[o] = 1; }); near(t.edge, true, c, t.kind === 'quai' ? 26 : 10, (o) => { wall[o] = 1; }); }
+      else if (t.kind === 'quai' || t.kind === 'place') {
+        const touch = this.touch(t.edge);
+        // En haut d'une falaise, une cour reste une cour : un mur de quai y remonterait l'eau de 5 m, et percerait un trou dans la roche.
+        if (t.box.x1 > WILD_COAST && t.box.z1 > -400 && (t.kind === 'place' || touch < 1 / 3)) continue;
+        fill(t.edge, c, (o) => { wall[o] = 1; });
+        // Une cour en retrait laisse à la rive sa berge ou son sable : seul un sol dur au bord de l'eau y fait un mur.
+        if (!touch) continue;
+        // Un ponton d'étang n'a de mur que sous lui.
+        const jetty = t.kind === 'quai' && this.ponds.some((p) => overlaps(p.box, t.box)) && Math.max(t.box.x1 - t.box.x0, t.box.z1 - t.box.z0) < 30;
+        near(t.edge, true, c, jetty ? 5 : t.kind === 'quai' ? 26 : 10, (o) => { wall[o] = 1; });
+      }
       if (t.kind === 'parc' || t.kind === 'jardin' || t.kind === 'sport') fill(t.edge, c, (o) => { town[o] = 1; });
     }
     // Dehors, la forêt se referme (`wild.ts`) : sous-bois.
     for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) { const x = c.x + i * COARSE, z = c.z + j * COARSE; if (Math.max(map.x0 - x, x - X1, map.z0 - z, z - Z1) > 6) wood[j * w + i] = 1; }
-    soften(town, w, d, 5); soften(wood, w, d, 1); soften(beach, w, d, 2); soften(wall, w, d, 1);
+    soften(town, w, d, 5); soften(wood, w, d, 1); soften(beach, w, d, 2); soften(wall, w, d, 1); soften(pond, w, d, 1);
     const look = new Uint8Array(n * 4);
     for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) {
       const o = j * w + i, x = c.x + i * COARSE, cliff = Math.max(0, Math.min(1, (x - WILD_COAST) / 60)) * (1 - Math.min(1, beach[o] * 2)) * (1 - wall[o]) * (c.z + j * COARSE > -400 ? 1 : 0);
-      look[o * 4] = 255 * (1 - town[o]); look[o * 4 + 1] = 255 * wood[o]; look[o * 4 + 2] = 255 * (0.5 + 0.5 * Math.min(1, beach[o] * 1.4) - 0.5 * cliff); look[o * 4 + 3] = 255 * wall[o];
+      look[o * 4] = 255 * (1 - town[o]); look[o * 4 + 1] = 255 * wood[o]; look[o * 4 + 2] = 255 * (0.5 + Math.max(0.5 * Math.min(1, beach[o] * 1.4), 0.12 * pond[o]) - 0.5 * cliff); look[o * 4 + 3] = 255 * wall[o];
     }
     this.look = texture(look, w, d, RGBAFormat, UnsignedByteType, true);
-    this.wide = [town, wood];
+    this.wide = [town, wood, wall];
 
     // --- Matières du paysage ---
     const mix = new Uint8Array(n * 4), base = new Float32Array(n).fill(0.5), mown = new Float32Array(n), hazard = [octaves(31), octaves(77)];
@@ -188,6 +229,15 @@ export class Land {
     this.uniforms = { uShore: { value: this.shore }, uLook: { value: this.look }, uPlots: { value: this.plots }, uBiome: { value: this.biome }, uLand: { value: this.rect } };
   }
 
+  /** Part de ce contour à moins de `QUAY` mètres de l'eau, de 0 à 1. */
+  private touch(edge: readonly Vec2[]): number {
+    let near = 0, all = 0;
+    edge.forEach((a, i) => {
+      const b = edge[(i + 1) % edge.length], n = Math.max(1, Math.ceil(Math.hypot(b.x - a.x, b.z - a.z) / 2));
+      for (let k = 0; k < n; k++, all++) if (this.depthAt(a.x + ((b.x - a.x) * k) / n, a.z + ((b.z - a.z) * k) / n) > -QUAY) near++;
+    });
+    return near / all;
+  }
   /** Profondeur dans l'eau, négative à terre, plafonnée à 40 m. */
   depthAt(x: number, z: number): number {
     const { grid: g, gap } = this, u = Math.max(0, Math.min(g.w - 1.001, (x - g.x) / g.step)), v = Math.max(0, Math.min(g.h - 1.001, (z - g.z) / g.step)), i = Math.floor(u), j = Math.floor(v), a = u - i, b = v - j, o = j * g.w + i;
@@ -197,10 +247,10 @@ export class Land {
     const { grid: g } = this, i = Math.round((x - g.x) / g.step), j = Math.round((z - g.z) / g.step);
     return i >= 0 && j >= 0 && i < g.w && j < g.h && this.crops[(j * g.w + i) * 4 + 2] > 0;
   }
-  /** Ville, puis bois, de 0 à 1. */
-  lookAt(x: number, z: number): { town: number; wood: number } {
+  /** Ville, bois, rive bâtie, de 0 à 1. */
+  lookAt(x: number, z: number): { town: number; wood: number; wall: number } {
     const { coarse: g, wide } = this, o = Math.max(0, Math.min(g.h - 1, Math.round((z - g.z) / g.step))) * g.w + Math.max(0, Math.min(g.w - 1, Math.round((x - g.x) / g.step)));
-    return { town: wide[0][o], wood: wide[1][o] };
+    return { town: wide[0][o], wood: wide[1][o], wall: wide[2][o] };
   }
   /** De l'eau à moins de `rx` et `rz` mètres de ce point ? */
   waterNear(x: number, z: number, reach: number): boolean {
@@ -252,9 +302,17 @@ export function ruling(points: readonly Vec2[]): number {
 function soften(f: Float32Array, w: number, h: number, times: number): void {
   const temp = new Float32Array(f.length);
   for (let n = 0; n < times; n++) for (const step of [1, w]) {
-    for (let o = 0; o < f.length; o++) { const i = step === 1 ? o % w : Math.floor(o / w), m = step === 1 ? w : h; temp[o] = f[o] * 0.5 + ((i ? f[o - step] : f[o]) + (i < m - 1 ? f[o + step] : f[o])) * 0.25; }
+    for (let j = 0, o = 0; j < h; j++) for (let i = 0; i < w; i++, o++) {
+      const k = step === 1 ? i : j, m = step === 1 ? w : h;
+      temp[o] = f[o] * 0.5 + ((k ? f[o - step] : f[o]) + (k < m - 1 ? f[o + step] : f[o])) * 0.25;
+    }
     f.set(temp);
   }
+}
+function half(f: Float32Array): Uint16Array {
+  const out = new Uint16Array(f.length);
+  for (let o = 0; o < f.length; o++) out[o] = o && f[o] === f[o - 1] ? out[o - 1] : DataUtils.toHalfFloat(f[o]);
+  return out;
 }
 function texture(data: Uint8Array | Uint16Array, w: number, h: number, format: ConstructorParameters<typeof DataTexture>[3], type: ConstructorParameters<typeof DataTexture>[4], smooth: boolean): DataTexture {
   const t = new DataTexture(data as Uint8Array<ArrayBuffer>, w, h, format, type);
@@ -264,18 +322,23 @@ function texture(data: Uint8Array | Uint16Array, w: number, h: number, format: C
   return t;
 }
 
+/** L'eau d'un étang est à tant de mètres sous le sol. */
+export const POND_DROP = 0.5;
 /** À placer après COMMON_GLSL. Lectures communes au sol et à l'eau. */
 export const LAND_GLSL = /* glsl */ `
 uniform sampler2D uShore, uLook, uBiome; uniform vec4 uLand;
 vec2 landUv(vec2 p) { return clamp((p - uLand.xy) * uLand.zw, .0004, .9996); }
 vec4 biomeAt(vec2 p) { return texture2D(uBiome, landUv(p)); }
 vec4 lookAt(vec2 p) { return texture2D(uLook, landUv(p)); }
-/** Distance à la rive, positive dans l'eau. Une rive naturelle ondule, un quai non. */
+/** Bord d'étang ou de bassin : berge basse et douce. */
+float pondAt(vec4 look) { return smoothstep(.53, .59, look.b) * smoothstep(.74, .66, look.b) * (1. - smoothstep(.3, .6, look.a)); }
+/** Distance à la rive, positive dans l'eau. Une rive naturelle ondule, un étang à peine, un quai pas du tout. */
 float depthAt(vec2 p, vec4 look) {
   float d = texture2D(uShore, landUv(p)).r;
   if (d < -4. || d > 4.) return d;
-  return d + (1. - smoothstep(.2, .6, look.a)) * ((texture2D(uNoise, p * .047).r - .5) * 3.2 + (texture2D(uNoise, p * .19).a - .5) * 1.1);
+  float pond = pondAt(look);
+  return d + (1. - smoothstep(.2, .6, look.a)) * ((texture2D(uNoise, p * .047).r - .5) * mix(3.2, 1.5, pond) + (texture2D(uNoise, p * .19).a - .5) * mix(1.1, .3, pond));
 }
-/** Niveau de l'eau sous le sol : 1,2 m, davantage au pied d'une falaise. */
-float dropAt(vec4 look) { return mix(6.5, 1.2, smoothstep(.12, .4, look.b)); }
+/** Niveau de l'eau sous le sol : 1,2 m, davantage au pied d'une falaise, presque à fleur dans un étang. */
+float dropAt(vec4 look) { return mix(mix(6.5, 1.2, smoothstep(.12, .4, look.b)), ${POND_DROP}, pondAt(look)); }
 `;

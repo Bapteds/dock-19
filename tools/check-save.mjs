@@ -3,6 +3,7 @@
 // Puis : parties faites dans le quartier d'essai disparu, places devenues impossibles, coupures à chaque écriture, navigateur plein ou sans
 // IndexedDB, retour en arrière. Rien ici ne suppose un tracé : à relancer quand la ville, l'état ou `src/save` change.
 // Chaque groupe de `GROUPS` tourne dans son propre processus, tous en même temps. Un seul : `--groupe=coupures`.
+// Le groupe `dessous` recharge une partie laissée sous 100 bâtiments neufs, 30 clôtures et 20 plans d'eau tirés à graine (`--graine=2`, `--sous=400`).
 // Le groupe `places` prend l'exemple le plus proche de chaque endroit impossible autour de `--autour=60,40`.
 // `--heures=10` joue aussi une longue partie avec les 400 habitants. Parties V4 : `tools/saves/make-v5.mjs` ; quartier d'essai : `make-v7.mjs`.
 import { readFileSync, readdirSync } from 'node:fs';
@@ -14,7 +15,7 @@ import { tmpdir } from 'node:os';
 /** Début du nom des parties de chaque groupe. */
 const GROUPS = {
   anciennes: ['anciennes sauvegardes'], jeu: ['planque,', 'corps', 'trois', 'dans une', 'vendeur', 'contenus', 'téléphone'], ville: ['ville selon', 'météo', 'lieu public', 'journal'],
-  poids: ['poids', 'partie longue'], essai: ['quartier d\'essai'], places: ['places'], recul: ['façades'], coupures: ['coupures', 'retour en arrière', 'navigateur'],
+  poids: ['poids', 'partie longue'], essai: ['quartier d\'essai'], places: ['places'], dessous: ['sous la ville neuve'], recul: ['façades'], coupures: ['coupures', 'retour en arrière', 'navigateur'],
 };
 const GROUP = process.argv.find((a) => a.startsWith('--groupe='))?.slice(9) ?? null;
 if (GROUP && !GROUPS[GROUP]) { console.log(`Groupes : ${Object.keys(GROUPS).join(', ')}`); process.exit(1); }
@@ -47,8 +48,8 @@ const { PHONE } = await L('/src/data/index.ts');
 const mem = new Map();
 globalThis.localStorage = new Proxy({ getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, String(v)); }, removeItem: (k) => { mem.delete(k); } }, { ownKeys: () => [...mem.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
 console.warn = () => {};
-let bad = 0;
-const ok = (c, t, more = '') => { if (!c) bad++; console.log(`${c ? 'ok   ' : 'ECHEC'} ${t}${more === '' ? '' : ' : ' + more}`); return c; };
+let bad = 0, muet = false;
+const ok = (c, t, more = '') => { if (!c) bad++; if (!c || !muet) console.log(`${c ? 'ok   ' : 'ECHEC'} ${t}${more === '' ? '' : ' : ' + more}`); return c; };
 const note = (t) => console.log('note  ' + t);
 const part = async (t, f) => { if (!GROUPS[GROUP].some((g) => t.startsWith(g))) return; console.log('--- ' + t); try { await f(); } catch (e) { ok(false, t, e.stack.split('\n').slice(0, 5).join('\n')); } };
 const run = (sim, n) => { const ev = []; for (let i = 0; i < n; i++) ev.push(...sim.update(TICK_DT + 1e-9)); return ev; };
@@ -400,6 +401,9 @@ function moves(s, sim) {
   const u = pu(s); if (!u || s.player.status.kind !== 'libre' || u.life !== 'actif') return 'pas libre';
   let best = 0; const v = s.traffic.vehicles.find((x) => x.id === u.vehicleId), from = { ...(v ?? u).pos };
   for (const [x, z] of v ? [[1, 0], [-1, 0], [-1, 1], [1, -1], [1, 1]] : [[1, 0], [0, 1], [-1, 0], [0, -1]]) { send(sim, v ? { type: 'drive', vehicleId: v.id, input: { throttle: x, steer: z, brake: false } } : { type: 'player_intent', intent: { move: { x, z }, aim: null, run: true, crouch: false, aiming: false, attack: false } }); for (let i = 0; i < 40; i++) { u.hp = u.stats.maxHp; run(sim, 1); best = Math.max(best, Math.hypot((v ?? u).pos.x - from.x, (v ?? u).pos.z - from.z)); } }
+  // Pédale et touches relâchées : sinon la suite se juge en plein choc, la voiture lancée volant braqué.
+  if (v) send(sim, { type: 'drive', vehicleId: v.id, input: { throttle: 0, steer: 0, brake: true } }); else send(sim, { type: 'player_intent', intent: { move: { x: 0, z: 0 }, aim: null, run: false, crouch: false, aiming: false, attack: false } });
+  run(sim, 40);
   return best;
 }
 await part('quartier d\'essai disparu', async () => {
@@ -433,26 +437,38 @@ function badSpots(map, near) {
   take('hors de la carte', { x: map.x0 - 20, z: map.z0 - 20 });
   return spots;
 }
-await part('places devenues impossibles', async () => {
-  openV4(); openPhone(); const map = getMap(), [ax, az] = (process.argv.find((x) => x.startsWith('--autour='))?.slice(9) ?? '60,40').split(',').map(Number), spots = badSpots(map, { x: ax, z: az }); note(Object.entries(spots).map(([k, p]) => `${k} ${p.x.toFixed(0)},${p.z.toFixed(0)}`).join(' ; '));
-  /** La partie telle qu'une ancienne ville l'aurait écrite : tout ce monde au même mauvais endroit. */
-  const reload = async (name, s) => { mem.clear(); mem.set('clan.sauvegarde.auto', JSON.stringify({ version: SAVE_VERSION, savedAt: Date.now(), state: toSaved(s) })); const r = await createSaveStore().load('auto'); return ok(r.status === 'ok', name, r.error) ? r.file.state : null; };
-  for (const [name, p] of Object.entries(spots)) for (const how of ['à pied', 'au volant', 'en poursuite']) {
+/** La partie telle qu'une ancienne ville l'aurait écrite : tout ce monde au même mauvais endroit. */
+const reload = async (name, s) => { mem.clear(); mem.set('clan.sauvegarde.auto', JSON.stringify({ version: SAVE_VERSION, savedAt: Date.now(), state: toSaved(s) })); const r = await createSaveStore().load('auto'); return ok(r.status === 'ok', name, r.error) ? r.file.state : null; };
+/** Une partie laissée tout entière à un mauvais endroit, puis rechargée : chacun à sa place, au plus près, et le joueur bouge. */
+async function replace(map, name, p, how) {
     const [s, sim] = outing(80, 2), team = s.mission.units.filter((u) => u.faction === 'equipe'), ctx = createContext(s, 0), at = (i) => ({ x: p.x + (i % 3) * 0.3, z: p.z + i * 0.2 });
-    if (how === 'en poursuite') { s.police.heat = 80; s.police.level = 3; for (let i = 0; i < 40 && !s.traffic.vehicles.some((v) => v.role === 'police'); i++) { pu(s).hp = 100; run(sim, 20); if (s.player.status.kind !== 'libre') break; } if (s.player.status.kind !== 'libre' || !pu(s)) { note(`${name} : pris avant`); continue; } for (const v of s.traffic.vehicles) if (v.role === 'police') { v.pos = { ...p }; v.lane = { id: 1e6, at: 2 }; v.route = [1e6 + 1]; } for (const u of s.mission.units) if (u.faction === 'police' && u.vehicleId === null) u.pos = at(4); }
-    if (how === 'au volant') { const spot = { ...pu(s).pos }; let v = null; for (let r = 4; r < 40 && !v; r += 2) for (let a = 0; a < 6.3 && !v; a += 0.4) v = TR.spawnVehicle(ctx, { model: 'voiture_a', pos: { x: spot.x + Math.cos(a) * r, z: spot.z + Math.sin(a) * r }, heading: 0, role: 'equipe', mode: 'conduit', crew: team }); if (!v) { ok(false, 'voiture introuvable'); continue; } v.pos = { ...p }; for (const u of team) u.pos = { ...p }; }
+    if (how === 'en poursuite') { s.police.heat = 80; s.police.level = 3; for (let i = 0; i < 40 && !s.traffic.vehicles.some((v) => v.role === 'police'); i++) { pu(s).hp = 100; run(sim, 20); if (s.player.status.kind !== 'libre') break; } if (s.player.status.kind !== 'libre' || !pu(s)) { note(`${name} : pris avant`); return; } for (const v of s.traffic.vehicles) if (v.role === 'police') { v.pos = { ...p }; v.lane = { id: 1e6, at: 2 }; v.route = [1e6 + 1]; } for (const u of s.mission.units) if (u.faction === 'police' && u.vehicleId === null) u.pos = at(4); }
+    if (how === 'au volant') { const spot = { ...pu(s).pos }; let v = null; for (let r = 4; r < 40 && !v; r += 2) for (let a = 0; a < 6.3 && !v; a += 0.4) v = TR.spawnVehicle(ctx, { model: 'voiture_a', pos: { x: spot.x + Math.cos(a) * r, z: spot.z + Math.sin(a) * r }, heading: 0, role: 'equipe', mode: 'conduit', crew: team }); if (!v) { ok(false, 'voiture introuvable'); return; } v.pos = { ...p }; for (const u of team) u.pos = { ...p }; }
     else team.forEach((u, i) => { if (u.vehicleId === null) u.pos = at(i); });
     s.npc.bodies.push({ id: s.nextId++, unitId: null, name: 'X', model: 'passant_1', pos: at(1), homeId: null, vehicleId: null, byPlayer: true, diedAt: s.time.now });
     s.mission.containers.push({ id: s.nextId++, kind: 'caisse', cell: { cx: Math.floor(p.x), cz: Math.floor(p.z) }, unitId: null, opened: false, openTime: 2, progress: 0 });
-    const b = await reload(`${name}, ${how}`, s); if (!b) continue; const sb = createSim(b), wrong = flaws(b, map), now = pu(b).pos, best = nearestOpen(map, p), d = Math.hypot(now.x - p.x, now.z - p.z), least = Math.hypot(best.x - p.x, best.z - p.z);
+    const b = await reload(`${name}, ${how}`, s); if (!b) return; const sb = createSim(b), wrong = flaws(b, map), now = pu(b).pos, best = nearestOpen(map, p), d = Math.hypot(now.x - p.x, now.z - p.z), least = Math.hypot(best.x - p.x, best.z - p.z);
     ok(!wrong.length, `${name}, ${how} : tous bien placés`, wrong.slice(0, 4).join(' | ')); ok(d < least + (how === 'au volant' ? 45 : 14), `${name}, ${how} : au plus près`, `${d.toFixed(1)} m, au mieux ${least.toFixed(1)}`);
     const far = moves(b, sb); ok(typeof far === 'string' || far > 2, `${name}, ${how} : pas coincé`, typeof far === 'string' ? far : `${far.toFixed(1)} m`);
-  }
+}
+await part('places devenues impossibles', async () => {
+  openV4(); openPhone(); const map = getMap(), [ax, az] = (process.argv.find((x) => x.startsWith('--autour='))?.slice(9) ?? '60,40').split(',').map(Number), spots = badSpots(map, { x: ax, z: az }); note(Object.entries(spots).map(([k, p]) => `${k} ${p.x.toFixed(0)},${p.z.toFixed(0)}`).join(' ; '));
+  for (const [name, p] of Object.entries(spots)) for (const how of ['à pied', 'au volant', 'en poursuite']) await replace(map, name, p, how);
   // Une partie bien placée ne change pas d'un bit, et se recale pareil à chaque fois.
   { const { settlePlaces } = await L('/src/core/world/settle.ts'); for (const seed of [82, 83, 84]) { const [s, sim] = outing(seed, 2); for (let i = 0; i < 20; i++) { pu(s).hp = 100; run(sim, 20); } const c = structuredClone(s), before = JSON.stringify(c); const n = settlePlaces(createContext(c, 0)); ok(n === 0 && JSON.stringify(c) === before, `partie bien placée, graine ${seed} : rien ne bouge`, diff(JSON.parse(before), c).slice(0, 4).join(' | ')); } }
   // Un étage, un pont, qui n'existent pas là.
   for (const level of [1, 2, 13]) { const [s] = outing(81, 1), p = { ...pu(s).pos }; for (const u of s.mission.units) if (u.faction === 'equipe') u.pos.level = level; if (level === 13) s.homes.sheet = { towerId: 'tour_disparue', floor: 3, revision: 1 };
     const b = await reload(`niveau ${level} disparu`, s); if (!b) continue; const sb = createSim(b), wrong = flaws(b, map); ok(!wrong.length && Math.hypot(pu(b).pos.x - p.x, pu(b).pos.z - p.z) < 14, `niveau ${level} disparu : au sol, sur place`, wrong.slice(0, 3).join(' | ')); ok(moves(b, sb) > 2, `niveau ${level} disparu : pas coincé`); }
+});
+await part('sous la ville neuve', async () => {
+  openV4(); openPhone(); const map = getMap(), num = (k, d) => Number(process.argv.find((x) => x.startsWith(`--${k}=`))?.slice(k.length + 3) ?? d), total = num('sous', 100), { QUARTERS } = await L('/src/data/index.ts');
+  let r = num('graine', 1) * 7919 + 17; const de = (n) => { r = (Math.imul(r, 1103515245) + 12345) >>> 0; return Math.floor(((r >>> 8) % 100000) / 100000 * n); };
+  const tire = (list, n) => { const rest = [...list], out = []; while (rest.length && out.length < n) out.push(rest.splice(de(rest.length), 1)[0]); return out; }, neufs = new Set(QUARTERS.flatMap((q) => (q.buildings ?? []).map((b) => b.id))), clos = new Set(QUARTERS.flatMap((q) => (q.objects ?? []).filter((o) => o.piece && !o.deck).map((o) => o.id)));
+  const mid = (o) => ({ x: o.rect.cx + o.rect.w / 2, z: o.rect.cz + o.rect.d / 2 }), eau = []; for (let z = map.z0 + 3; z < map.z0 + map.depth - 3; z += 5) for (let x = map.x0 + 3; x < map.x0 + map.width - 3; x += 5) if (Q.cellAt(map, x, z) === 'eau') eau.push({ id: `eau_${x}_${z}`, p: { x: x + 0.5, z: z + 0.5 } });
+  const cas = [...tire(map.buildings.filter((b) => neufs.has(b.id)), total), ...tire(map.objects.filter((o) => clos.has(o.id)), Math.ceil(total * 0.3))].map((o) => ({ id: o.id, p: mid(o) })).concat(tire(eau, Math.ceil(total * 0.2)));
+  // Une ligne par faute seulement : 450 lignes justes ne se lisent pas.
+  const avant = bad; muet = true; for (const [n, { id, p }] of cas.entries()) try { await replace(map, id, p, n % 2 ? 'au volant' : 'à pied'); } catch (e) { ok(false, id, e.stack.split('\n').slice(0, 4).join('\n')); } muet = false;
+  ok(bad === avant, `${cas.length} parties laissées sous un bâtiment, une clôture ou dans l'eau : toutes rechargées, chacun à sa place`, `${bad - avant} fautes`);
 });
 // --- Façades reculées -------------------------------------------------------------------------------------------------
 await part('façades reculées', async () => {

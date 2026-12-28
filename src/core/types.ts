@@ -322,6 +322,8 @@ export interface MapObject {
    * cases. L'orientation complète se lit par `query.turnOf`, l'intérieur de l'emprise par `query.onPlacement`.
    */
   angle?: number;
+  /** Décalage de hauteur du modèle, pour le dessin seulement : bateaux à flot, posés 1,6 m plus bas. La simulation et les sauvegardes l'ignorent. */
+  y?: number;
 }
 
 export interface BuildingPlacement extends MapObject {

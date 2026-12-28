@@ -166,3 +166,4 @@ export function bribeCost(state: GameState): number {
 export { floorName, floorOf, ontoMap, ontoPlan, sheetLayout, sheetOf, towerById } from './sheet';
 /** Mer, rivière, terrains nommés et bouts de route fermés, en polygones : pour le rendu et les cartes. */
 export { inTerrain, ROAD_ENDS, SHORES, TERRAINS, type RoadEnd, type Shore, type Terrain, type TerrainKind } from './shores';
+export { RESERVES } from './quarters';

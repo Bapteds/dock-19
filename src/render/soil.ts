@@ -53,7 +53,10 @@ export class Soils {
   private lawn = patches(17, 23);
   private beds: Bed[];
   private strips: Strip[];
+  /** Terrains, du plus grand au plus petit. */
+  private layers: Land['terrains'];
   constructor(private map: MapDef, private zones: Zones, beds: Bed[], private land: Land) {
+    this.layers = [...land.terrains].sort((a, b) => b.size - a.size);
     this.strips = map.laid.streets.filter((t) => t.kind === 'chemin' || t.verge[0] > 0 || t.verge[1] > 0).map((street) => {
       const reach = Math.max(street.walk[0] - street.curb[0] + street.verge[0], street.curb[1] + street.walk[1] + street.verge[1]) + 2;
       return { street, box: boxOf(street.path, reach), reach };
@@ -94,17 +97,27 @@ export class Soils {
     }
     yield;
     // Places, quais, parkings, terrains de jeu et plages : le tracé, au net. 0,5 sur le bord, un mètre de part et d'autre.
-    const paved: Partial<Record<Soil, Float32Array>> = {};
-    for (const t of this.land.terrains) {
-      const as = AREA[t.kind];
-      if (as === undefined || !overlaps(t.box, here)) continue;
-      const gap = new Float32Array(FW * FD).fill(1), into = new Uint8Array(FW * FD), all = (paved[as] ??= new Float32Array(FW * FD));
-      nearLine(t.edge, true, grid, 1, (o, d) => { if (d < gap[o]) gap[o] = d; });
+    // Du plus grand au plus petit, comme la marche (`layTerrains`) : une pelouse posée sur un fond pavé l'efface.
+    const paved: Partial<Record<Soil, Float32Array>> = {}, gap = new Float32Array(FW * FD), into = new Uint8Array(FW * FD);
+    for (const t of this.layers) {
+      // Le sable déborde sur l'herbe, de rien à 5 m, par langues : jamais l'inverse, un trottoir n'a pas de vide à son bord.
+      const as = AREA[t.kind], under = Object.values(paved), spill = as === SAND ? 5 : 0, by = 1 + spill;
+      if (!overlaps(spill ? boxOf(t.edge, by) : t.box, here) || (as === undefined && !under.length)) continue;
+      const all = as === undefined ? null : (paved[as] ??= new Float32Array(FW * FD));
+      const i0 = Math.max(0, Math.floor((t.box.x0 - by - grid.x) * RES)), i1 = Math.min(FW - 1, Math.ceil((t.box.x1 + by - grid.x) * RES)), j0 = Math.max(0, Math.floor((t.box.z0 - by - grid.z) * RES)), j1 = Math.min(FD - 1, Math.ceil((t.box.z1 + by - grid.z) * RES));
+      for (let j = j0; j <= j1; j++) { gap.fill(by, j * FW + i0, j * FW + i1 + 1); into.fill(0, j * FW + i0, j * FW + i1 + 1); }
+      nearLine(t.edge, true, grid, by, (o, d) => { if (d < gap[o]) gap[o] = d; });
       fill(t.edge, grid, (o) => { into[o] = 1; });
-      for (let o = 0; o < all.length; o++) all[o] = Math.max(all[o], 0.5 + (into[o] ? gap[o] : -gap[o]) / 2);
+      for (let j = j0; j <= j1; j++) for (let i = i0, o = j * FW + i0; i <= i1; i++, o++) {
+        const own = 0.5 + (into[o] ? gap[o] : -gap[o]) / 2;
+        if (own > 0) for (const p of under) if (p !== all && p[o] > 1 - own) p[o] = 1 - own;
+        if (!all || own <= -spill / 2) continue;
+        const x = grid.x + i * grid.step, z = grid.z + j * grid.step, far = spill && own < 1 ? Math.max(0, wide(x, z) * 1.3 - 0.25) * 4 + fine(x, z) - 0.2 : 0, sum = Math.min(1, own + Math.max(0, far) / 2);
+        if (sum > all[o]) all[o] = sum;
+      }
       yield;
     }
-    const flat = (o: number) => Object.values(paved).some((p) => p![o] > 0);
+    const areas = Object.values(paved), flat = (o: number) => { for (const p of areas) if (p[o] > 0) return true; return false; };
     /** Pourtour du morceau, seulement la nature : elle seule est adoucie. */
     const rim = new Int8Array(FW * FD).fill(EARTH);
     for (let j = -RIM; j < D + RIM; j++) {
@@ -112,22 +125,25 @@ export class Soils {
       for (let i = -RIM; i < W + RIM; i++) {
         const x = rect.cx + (i + 0.5) / RES, z = rect.cz + (j + 0.5) / RES, c = cell(x, z), g = kind(c), o = (j + RIM) * FW + i + RIM;
         if (row || i < 0 || i >= W) { rim[o] = g === 'terre' && !flat(o) && !aside[o] && !this.land.field(x, z) ? EARTH : GRASS; continue; }
-        const { port, centre } = zones.at(x, z), wall = near[(j >> 1) * rect.w + (i >> 1)], n = wide(x, z), f = fine(x, z), town = x > old.cx - 4 && x < old.cx + old.w + 4 && z > old.cz - 4;
+        const town = x > old.cx - 4 && x < old.cx + old.w + 4 && z > old.cz - 4;
         let s: Soil;
         if (g === 'herbe' || (!town && (flat(o) || g === 'sable' || g === 'place' || g === 'quai')) || (g === 'terre' && (aside[o] || this.land.field(x, z)))) s = GRASS;
         // Sous une chaussée peinte par-dessus, l'herbe : le bord d'une rue ne montre jamais de terre en escalier.
         else if ((g === 'route' || g === 'trottoir') && !town) s = GRASS;
-        else if (g === 'terre') s = town && n + f * 0.4 > 0.92 ? GRAVEL : EARTH;
+        else if (g === 'terre') s = town && wide(x, z) + fine(x, z) * 0.4 > 0.92 ? GRAVEL : EARTH;
         else if (g === 'sable') s = SAND;
-        else if (g === 'quai' || port > 0.5) {
-          // Béton partout, sauf des bandes de cailloux et d'herbe folle loin des façades.
-          s = CONCRETE;
-          if (wall > 2 && n + f * 0.25 > 0.86) s = n > 0.8 ? GRASS : GRAVEL;
-        } else if (centre > 0.5) s = wall <= 2 ? SLAB : lawn(x, z) + f * 0.12 > 0.5 ? GRASS : lawn(x, z) > 0.36 ? GRAVEL : SLAB;
-        else s = wall <= 1 ? SLAB : town && n + f * 0.3 > 0.98 ? EARTH : GRASS;
+        else {
+          const { port, centre } = zones.at(x, z), wall = near[(j >> 1) * rect.w + (i >> 1)];
+          if (g === 'quai' || port > 0.5) {
+            // Béton partout, sauf des bandes de cailloux et d'herbe folle loin des façades.
+            const n = wall > 2 ? wide(x, z) : 0;
+            s = n + (wall > 2 ? fine(x, z) * 0.25 : 0) > 0.86 ? (n > 0.8 ? GRASS : GRAVEL) : CONCRETE;
+          } else if (centre > 0.5) s = wall <= 2 ? SLAB : lawn(x, z) + fine(x, z) * 0.12 > 0.5 ? GRASS : lawn(x, z) > 0.36 ? GRAVEL : SLAB;
+          else s = wall <= 1 ? SLAB : town && wide(x, z) + fine(x, z) * 0.3 > 0.98 ? EARTH : GRASS;
+        }
         soil[j * W + i] = s;
       }
-      if (j % 40 === 39) yield;
+      if (j % 20 === 19) yield;
     }
 
     /** Rectangle tourné : `at` au milieu, `d` son grand axe, demi-longueur et demi-largeur. */
@@ -303,11 +319,11 @@ const BASE = /* glsl */ `
   vec3 stones = mix(${rgb('#716e68')}, mix(${rgb('#6a5c45')}, ${rgb('#85765a')}, texture2D(uNoise, p * .09).r), country);
   c = mix(c, stones * (.66 + .34 * grit + .22 * (speck - .5) * smoothstep(.06, .02, uPx)), k); soft = mix(soft, .7, k);
   // Sable : écrit comme herbe et gravier à la fois.
-  k = smoothstep(.5 - e, .5 + e, min(w.r, w.g) + ragged * .3);
+  k = smoothstep(.5 - e * 2., .5 + e * 2., min(w.r, w.g) + ragged * .45 + (grit - .5) * .35);
   // Plage : elle monte de l'eau, large et inégale. Ailleurs, la rive est boueuse.
   float beach = smoothstep(.6, .85, look.b) * (1. - smoothstep(.3, .6, look.a)), deep = -sea + ragged * 3. + (texture2D(uNoise, p * .023).r - .5) * 12.;
   k = max(k, beach * smoothstep(23., 20., deep));
-  float mud = (1. - beach) * (1. - smoothstep(.3, .6, look.a)) * smoothstep(3.2, .4, -sea + ragged * 2.);
+  float pond = pondAt(look), mud = (1. - pond) * (1. - beach) * (1. - smoothstep(.3, .6, look.a)) * smoothstep(3.2, .4, -sea + ragged * 2.);
   c = mix(c, mix(${rgb('#77736b')}, ${rgb('#4a4433')}, smoothstep(.2, .4, look.b)) * (.7 + .5 * grit), mud * .9);
   c = mix(c, mix(${rgb('#8d7c5c')}, ${rgb('#a8956f')}, texture2D(uNoise, p * .17).b) * (.78 + .34 * grit), k); soft = mix(soft, .8, k);
   // Béton : grandes dalles, reprises plus sombres.
@@ -319,6 +335,16 @@ const BASE = /* glsl */ `
   vec3 stone = mix(${rgb('#6a6c70')}, ${rgb('#877c6a')}, centre * .8) * (.84 + .26 * hash12(floor(p / .8))) * (1. - .4 * jointAt(p, .8));
   stone = mix(stone, ${rgb('#8f9092')}, smoothstep(.05, .03, abs(w.b - .56)) * .55);
   c = mix(c, stone, k); soft = mix(soft, .12, k);
+#ifdef SHORE
+  // Étang : herbe grasse, puis une bande de terre humide, la même tout autour. Elle passe sur ce que la ville a dallé.
+  if (pond > 0. && sea > -8.) {
+    float in_ = -sea + ragged * 1.1, damp = smoothstep(1.5, .8, in_);
+    vec3 lush = mix(grassAt(p), meadowAt(p), .55 * country) * mix(vec3(.72, .84, .66), vec3(1.), smoothstep(1.6, 5., in_));
+    vec3 earth = mix(${rgb('#5a4c36')}, ${rgb('#3a3226')}, smoothstep(.9, .1, in_)) * (.72 + .5 * grit);
+    c = mix(c, lush, pond * smoothstep(6.2, 3.4, in_ + ragged * 2.)); c = mix(c, earth, pond * damp);
+    soft = mix(soft, mix(.94, .55, damp), pond * smoothstep(6.2, 3.4, in_));
+  }
+#endif
   diffuseColor.rgb = c;
 }`;
 /** Terre-pleins : même herbe, sans joints de dalles. */

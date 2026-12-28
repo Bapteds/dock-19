@@ -6,7 +6,7 @@
  * Les blocs arrivent et partent avec leur morceau de 100 m (`sectors.ts`) : la place d'un bloc parti sert au suivant.
  */
 import {
-  Box3, BufferAttribute, BufferGeometry, DynamicDrawUsage, Frustum, Matrix4, Mesh, type Camera, type Material,
+  Box3, BufferAttribute, BufferGeometry, DynamicDrawUsage, Frustum, Matrix4, Mesh, Sphere, Vector3, type Camera, type Material,
 } from 'three';
 
 /** Côté d'un bloc, en mètres : trois par morceau. */
@@ -62,6 +62,8 @@ class Room {
   grow(size: number): void { this.give(this.size, size - this.size); this.size = size; }
 }
 
+/** Donnée d'avance : three.js la chercherait sommet par sommet, dans toute la place réservée, pour trier ses maillages. */
+const EVERYWHERE = new Sphere(new Vector3(), 1e6);
 const matrix = new Matrix4();
 const frustum = new Frustum();
 /** Nombre de valeurs de chaque attribut d'un bloc de décor. */
@@ -93,6 +95,7 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
     this.vertices = new Room(room.vertices);
     this.indices = new Room(room.indices);
     for (const [name, n] of Object.entries(sizes)) this.geometry.setAttribute(name, roomOf(name, n, room.vertices));
+    this.geometry.boundingSphere = EVERYWHERE;
     this.all = new Uint32Array(room.indices);
     // Le tri est fait ici, passe par passe.
     this.frustumCulled = false;
@@ -160,6 +163,7 @@ export class ChunkMesh extends Mesh<BufferGeometry, Material> {
       a.array.set((old.attributes[name] as BufferAttribute).array);
       g.setAttribute(name, a);
     }
+    g.boundingSphere = EVERYWHERE;
     g.index = old.index;
     g.setDrawRange(old.drawRange.start, old.drawRange.count);
     old.index = null;

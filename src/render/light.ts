@@ -102,26 +102,40 @@ export class LightMap {
 
   private paint(s: LightSpot, sign: 1 | -1, key: number): void {
     const [i0, j0, i1, j1] = this.clip(this.bounds(s), key), { torus, sum } = this;
+    if (i1 < i0 || j1 < j0) return;
+    // Cases autour de la lampe, lues une fois : sans mur, aucun rayon à suivre.
+    const { map } = this, bx = Math.floor(s.x - s.radius) - 1, bz = Math.floor(s.z - s.radius) - 1, side = Math.ceil(s.radius * 2) + 4, walls = new Uint8Array(side * side);
+    let any = false;
+    for (let v = 0; v < side; v++) for (let u = 0; u < side; u++) if (inMap(map, bx + u, bz + v) && map.cells[cellIndex(map, bx + u, bz + v)] === WALL) { walls[v * side + u] = 1; any = true; }
+    const ox = s.x - bx, oz = s.z - bz;
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const dx = torus.x(i) - s.x, dz = torus.z(j) - s.z, d2 = dx * dx + dz * dz, q = d2 / (s.radius * s.radius);
       if (q >= 1) continue;
-      const dist = Math.sqrt(d2), steps = Math.ceil(dist / 0.45);
-      let free = false, blocked = false;
-      for (let k = 0; k <= steps && !blocked; k++) {
-        const w = this.wall(s.x + (dx * k) / Math.max(1, steps), s.z + (dz * k) / Math.max(1, steps));
-        if (!w) free = true; else if (free) blocked = true;
-      }
-      if (blocked) continue;
+      const dist = Math.sqrt(d2);
       // Une enseigne n'éclaire que devant elle.
       const facing = s.nx || s.nz ? Math.min(1, Math.max(0, (dx * (s.nx ?? 0) + dz * (s.nz ?? 0)) / Math.max(dist, 0.3) * 2 + 0.35)) : 1;
+      if (!facing) continue;
+      if (any) {
+        const steps = Math.ceil(dist / 0.45), sx = dx / Math.max(1, steps), sz = dz / Math.max(1, steps);
+        let free = false, blocked = false;
+        for (let k = 0; k <= steps; k++) if (!walls[Math.floor(oz + sz * k) * side + Math.floor(ox + sx * k)]) free = true; else if (free) { blocked = true; break; }
+        if (blocked) continue;
+      }
       const f = (sign * facing * s.power * (1 - q) * (1 - q)) / (1 + d2 * 0.07 + s.y * s.y * 0.02), o = torus.index(i, j) * 3;
       sum[o] += s.r * f; sum[o + 1] += s.g * f; sum[o + 2] += s.b * f;
     }
   }
   private shade([i0, j0, i1, j1]: Box): void {
-    const { torus } = this;
+    const { torus, map } = this;
+    // Cases à moins de deux mètres d'un mur : ailleurs, rien à assombrir.
+    const bx = Math.floor(torus.x(i0)), bz = Math.floor(torus.z(j0)), w = Math.floor(torus.x(i1)) - bx + 1, d = Math.floor(torus.z(j1)) - bz + 1, close = new Uint8Array(w * d);
+    for (let v = -2; v < d + 2; v++) for (let u = -2; u < w + 2; u++) {
+      if (!inMap(map, bx + u, bz + v) || map.cells[cellIndex(map, bx + u, bz + v)] !== WALL) continue;
+      for (let b = Math.max(0, v - 2); b <= Math.min(d - 1, v + 2); b++) for (let a = Math.max(0, u - 2); a <= Math.min(w - 1, u + 2); a++) close[b * w + a] = 1;
+    }
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {
       const x = torus.x(i), z = torus.z(j);
+      if (!close[(Math.floor(z) - bz) * w + Math.floor(x) - bx]) { this.data[torus.index(i, j) * 4 + 3] = OPEN; continue; }
       let near = 0;
       for (const [a, b, w] of AROUND) if (this.wall(x + a, z + b)) near += w;
       this.data[torus.index(i, j) * 4 + 3] = near ? DataUtils.toHalfFloat(Math.max(0.25, 1 - near * 0.3)) : OPEN;

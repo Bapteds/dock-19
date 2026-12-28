@@ -7,7 +7,7 @@ import { along, type Knot, type Road } from './knots';
 const post = (id: string, asset: MapObject['asset'], p: Vec2, angle: number): MapObject => ({ id, asset, rect: { cx: p.x - 0.5, cz: p.z - 0.5, w: 1, d: 1 }, rot: 0, angle });
 
 /** `free` : la case est un trottoir ou un accotement, rien n'y est posé. */
-export function postsOf(roads: readonly Road[], knots: readonly Knot[], free: (p: Vec2) => boolean): MapObject[] {
+export function postsOf(roads: readonly Road[], knots: readonly Knot[], free: (p: Vec2) => boolean, moved: Readonly<Record<string, number>> = {}): MapObject[] {
   const out: MapObject[] = [];
   for (const k of knots) {
     if (k.def.control !== 'feux') continue;
@@ -24,10 +24,10 @@ export function postsOf(roads: readonly Road[], knots: readonly Knot[], free: (p
     for (let i = 0; i < n; i++) for (const k of [0, 1] as const) {
       // En quinconce : un côté sur deux, sauf sur une avenue.
       if (shape.kind !== 'avenue' && i % 2 !== k) continue;
-      const wide = shape.walk[k], off = shape.curb[k] + (k ? 1 : -1) * (wide ? wide - 0.4 : 1.1), s = from + ((i + 0.5) * (to - from)) / n, p = pointOn(line, s, off), d = dirAt(line, s);
+      const wide = shape.walk[k], off = shape.curb[k] + (k ? 1 : -1) * (wide ? wide - 0.4 : 1.1), id = `lampe:${shape.id}:${k}:${i}`, s = from + ((i + 0.5) * (to - from)) / n + (moved[id] ?? 0), p = pointOn(line, s, off), d = dirAt(line, s);
       // Bras vers la chaussée : à gauche de la rue, vers sa droite.
       const inX = k ? d.z : -d.z, inZ = k ? -d.x : d.x;
-      if (free(p)) out.push(post(`lampe:${shape.id}:${k}:${i}`, 'lampadaire', p, Math.atan2(inX, inZ)));
+      if (free(p)) out.push(post(id, 'lampadaire', p, Math.atan2(inX, inZ)));
     }
   }
   return out;

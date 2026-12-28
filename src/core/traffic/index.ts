@@ -18,8 +18,8 @@ import type {
 } from '../types';
 import { stepCalls, stepTowed } from './calls';
 import { checkBoard, makeVehicle, park, seat, sit, stepExits, takeWheel } from './boarding';
-import { slide } from './bump';
-import { driverOf, driveStyleOf, hasCrew, isBought, isCalled, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, type DriveInputAide } from './common';
+import { slide, warmYard } from './bump';
+import { driverOf, driveStyleOf, hasCrew, isBought, isCalled, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, warmTouch, type DriveInputAide } from './common';
 import { honk, runOver, smash, stepBurning } from './damage';
 import { clearDrive, readOrder, stepDriven } from './drive';
 import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
@@ -56,10 +56,21 @@ function refresh(ctx: SimContext): void {
   if (id !== null) warmPaths(ctx);
 }
 
+let ready: SimContext['map'] | null = null;
+/** Au premier pas, partie neuve ou rechargée : ce qui se calcule une fois par carte se calcule là, pas au premier virage. */
+function warm(ctx: SimContext): void {
+  if (ready === ctx.map) return;
+  ready = ctx.map;
+  warmTouch(ctx);
+  warmYard(ctx.map);
+  if (ctx.state.mission?.sortie) warmPaths(ctx);
+}
+
 /** Un pas, après `ai` et avant `combat`. En mission lancée du menu, ne fait rien. */
 export function stepTraffic(ctx: SimContext): void {
   const { state } = ctx, { traffic, mission: m } = state;
   refresh(ctx);
+  warm(ctx);
   if (!m?.sortie || m.outcome) return;
   seats(m, traffic.vehicles);
   scare(ctx);

@@ -412,6 +412,18 @@ Baptiste a demandé d'aller jusqu'au bout des réparations, de la grande ville e
 - **Croisements en courbe** : bords et voies suivent la vraie courbe des rues (`lines/knots.ts`, `lines/lanes.ts`). Avant, une voie pouvait couper le trottoir.
 - **Péages** : fermés et solides. **Tunnels** : murs solides, chaussée libre, car la circulation en sort.
 - **Prises de rue** : à 400 essais, 8 rues sur 9 à moins de 10 points de la vague 2. Le Boulevard était plus dur, 23 % contre 34 % : un seul poste ennemi déplacé de 7 m, (163 ; 6) vers (170 ; 6), le ramène à 36 %.
-- **Rue des Acacias, à corriger** : comparée au tout début (40 %), et non à la vague d'avant, elle est tombée à 32 % puis 22 %. C'est la première rue du jeu : retour à 36-42 % demandé en début de vague 4. Désormais, toute mesure de prise se compare aux chiffres de départ : Acacias 40, Moulin 88, Gare 39, Brumes 82, Docks 67, Conteneurs 54, Lumière 37, Marché 70, Casino 46.
+- **Rue des Acacias** : tombée de 40 % à 22 % par petites baisses, vue seulement en comparant au tout début. Corrigée en vague 4 : 40,5 % (400 essais). Toute mesure de prise se compare aux chiffres de départ : Acacias 40, Moulin 88, Gare 39, Brumes 82, Docks 67, Conteneurs 54, Lumière 37, Marché 70, Casino 46.
 - **Panneau des tunnels** : « Accès réservé » au lieu de « Fermé », car la barrière est levée et la circulation y passe. Les péages disent toujours « Fermé ».
 - **Grand Môle** : un sentier (`paths` de `src/data/nav.json`) guide les trajets à pied, qui coupaient le bassin tout droit.
+
+### Grande ville, vague 4 : les quartiers
+- **Validation** : Baptiste a demandé d'aller au bout sans attendre. Aucune pause pour la visite : photos envoyées au fur et à mesure.
+- **Modèles** : 249 nouveaux, un fichier de données et une recette Blender par quartier, réunis par `node tools/blender/quartier.mjs --fusion`. Plus aucun volume gris. Les anciens `bloc_` restent seulement dans les `id`, pour les sauvegardes.
+- **Poids** : quelques quartiers dépassent les 400 Ko visés (Vieille Ville 799, Affaires 559, Corniche 479). Accepté : les modèles se chargent par quartier.
+- **Bâti léger, voulu** : 10 à 15 % du sol presque partout, 26 % dans la Vieille Ville, 1 à 4 % autour de la ville. C'est la demande « il faut que ça respire ».
+- **Bâtiments répétés** : l'immeuble des Lilas sert 7 fois, un commerce des Affaires 5 fois, l'atelier des Fonderies 4 fois en 2 couleurs. À varier si ça se remarque.
+- **Maisons abandonnées** : cinq au lieu d'une ou deux, gardées pour « Une vraie vie ».
+- **Voiture contre un mur** : la forme de choc reste à 90 % de la voiture dessinée, comme demandé (« si je crois passer, je passe »). La carrosserie dessinée peut donc mordre jusqu'à 0,40 m, pour un camion ou un bus.
+- **Murs en biais** : 43 cases percées bouchées, couverture recalculée avec les deux murs d'une jointure.
+- **Recalage des sauvegardes** : toute personne, caisse ou voiture prise sous un nouveau bâtiment est reposée sur une place libre, reliée et assez large. Essai `dessous` de `check-save`.
+- **Conteneurs** : la rue se prend à 68 % contre 54 % au départ (62 % avant cette vague). Laissé à `equilibrage`, vague 7.

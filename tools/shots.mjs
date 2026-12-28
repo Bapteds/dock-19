@@ -71,6 +71,8 @@ try {
       if (await plan.count()) await plan.first().evaluate((b) => b.click()); else errors.push('Téléphone : application de la carte introuvable');
     }
     await wait(2500);
+    // Plus aucune version simple ni fondu à l'image ; 5 s au plus.
+    await page.waitForFunction(() => { const u = clan.renderer.usage(); return !u.restent && !u.fondu; }, null, { timeout: 5000 }).catch(() => {});
     await shot(s.nom ?? `lieu_${spots.indexOf(s)}`);
     if (s.carte) await page.keyboard.press('KeyM');
     if (s.telephone) await page.evaluate(() => clan.api.dispatch({ type: 'phone_out', out: false }));

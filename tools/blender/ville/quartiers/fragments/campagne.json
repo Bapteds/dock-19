@@ -1,0 +1,1067 @@
+{
+ "remplace": {
+  "campagne_ferme_a": "bloc_ferme",
+  "campagne_ferme_b": "bloc_ferme",
+  "campagne_grange_a": "bloc_ferme",
+  "campagne_maison_a": "bloc_maison",
+  "campagne_maison_b": "bloc_maison"
+ },
+ "assets": {
+  "campagne_abandon": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Maison abandonnée : fenêtres condamnées, toit crevé, lierre. Sans lumière."
+  },
+  "campagne_abandon_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `campagne_abandon`."
+  },
+  "campagne_abreuvoir": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    1
+   ],
+   "size": [
+    2.25,
+    1.25,
+    1
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Abreuvoir de béton et sa pompe."
+  },
+  "campagne_blocs": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    2
+   ],
+   "size": [
+    2.1,
+    2,
+    1.5
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Blocs de pierre taillée, empilés."
+  },
+  "campagne_bottes": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    4,
+    2
+   ],
+   "size": [
+    3.4,
+    2.8,
+    1.5
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Trois bottes rondes empilées."
+  },
+  "campagne_enseigne_motel": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    1
+   ],
+   "size": [
+    4.1,
+    9.6,
+    1.25
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Grande enseigne lumineuse MOTEL LUNA, deux faces."
+  },
+  "campagne_epouvantail": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    1.95,
+    2.2,
+    0.85
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Épouvantail en chapeau."
+  },
+  "campagne_ferme_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    10
+   ],
+   "size": [
+    18,
+    7,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Longère de pierre, toit de tuiles, étable de bois accolée et plus basse."
+  },
+  "campagne_ferme_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    10
+   ],
+   "size": [
+    18,
+    7,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `campagne_ferme_a`."
+  },
+  "campagne_ferme_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    10
+   ],
+   "size": [
+    18,
+    7,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Ferme en équerre : corps de logis crépi à étage, aile d'ardoise, préau."
+  },
+  "campagne_ferme_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    10
+   ],
+   "size": [
+    18,
+    7,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `campagne_ferme_b`."
+  },
+  "campagne_foin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    9
+   ],
+   "size": [
+    14,
+    6,
+    9
+   ],
+   "tris": 1200,
+   "cover": "mur",
+   "attach": [],
+   "note": "Hangar à foin ouvert sur quatre côtés, bottes empilées, toit de tôle."
+  },
+  "campagne_foin_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    9
+   ],
+   "size": [
+    14,
+    6,
+    9
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `campagne_foin`."
+  },
+  "campagne_grange_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    10
+   ],
+   "size": [
+    18,
+    7,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Grande grange rouge à portes blanches, toit de tôle, foin à la porte du grenier."
+  },
+  "campagne_grange_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    18,
+    10
+   ],
+   "size": [
+    18,
+    7,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `campagne_grange_a`."
+  },
+  "campagne_maison_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Petite maison de pierre, porche de bois, cheminée sur le pignon."
+  },
+  "campagne_maison_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `campagne_maison_a`."
+  },
+  "campagne_maison_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Maison crépie à étage, pan de bois au premier, appentis à bois."
+  },
+  "campagne_maison_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `campagne_maison_b`."
+  },
+  "campagne_motel": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    30,
+    10
+   ],
+   "size": [
+    30,
+    5,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Motel LUNA : dix chambres de plain-pied sous une galerie, réception vitrée au bout, café."
+  },
+  "campagne_motel_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    30,
+    10
+   ],
+   "size": [
+    30,
+    5,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `campagne_motel`."
+  },
+  "campagne_moulin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    9,
+    9
+   ],
+   "size": [
+    9,
+    14,
+    9
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Le vieux moulin : tour de pierre, calotte de bois, ailes arrêtées dont une sans toile."
+  },
+  "campagne_moulin_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    9,
+    9
+   ],
+   "size": [
+    9,
+    14,
+    9
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `campagne_moulin`."
+  },
+  "campagne_puits": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    3
+   ],
+   "size": [
+    2.5,
+    2.9,
+    2.1
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Puits couvert de tuiles."
+  },
+  "campagne_serre": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    6,
+    10
+   ],
+   "size": [
+    5.1,
+    2.7,
+    9.2
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Serre tunnel vitrée, portes aux deux bouts."
+  },
+  "campagne_silo": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    10
+   ],
+   "size": [
+    12,
+    26,
+    10
+   ],
+   "tris": 6000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Le silo : deux cylindres de tôle, élévateur, passerelle, feu rouge. Repère de la campagne."
+  },
+  "campagne_silo_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    10
+   ],
+   "size": [
+    12,
+    26,
+    10
+   ],
+   "tris": 300,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `campagne_silo`."
+  },
+  "campagne_tas": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    6,
+    6
+   ],
+   "size": [
+    5.3,
+    2.1,
+    5.3
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Tas de gravier."
+  },
+  "campagne_tracteur": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    4
+   ],
+   "size": [
+    2.05,
+    2.6,
+    3.75
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Tracteur rouge, avant vers +Z."
+  },
+  "campagne_vache": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    2
+   ],
+   "size": [
+    0.75,
+    1.65,
+    2.5
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Vache qui regarde, tête vers +Z."
+  },
+  "campagne_vache_broute": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    2
+   ],
+   "size": [
+    0.75,
+    1.5,
+    2.5
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Vache rousse qui broute."
+  }
+ },
+ "manifest": {
+  "campagne_abandon": {
+   "file": "ville/campagne_abandon.glb",
+   "category": "batiment",
+   "tris": 692,
+   "bytes": 18692,
+   "min": [
+    -5,
+    0,
+    -4.55
+   ],
+   "max": [
+    5,
+    7.1,
+    4.5
+   ],
+   "animations": []
+  },
+  "campagne_abandon_loin": {
+   "file": "ville/campagne_abandon_loin.glb",
+   "category": "batiment",
+   "tris": 22,
+   "bytes": 4476,
+   "min": [
+    -4.75,
+    0,
+    -4
+   ],
+   "max": [
+    4.65,
+    6.36,
+    3.4
+   ],
+   "animations": []
+  },
+  "campagne_abreuvoir": {
+   "file": "ville/campagne_abreuvoir.glb",
+   "category": "accessoire",
+   "tris": 30,
+   "bytes": 2760,
+   "min": [
+    -1.1,
+    0,
+    -0.55
+   ],
+   "max": [
+    1.1,
+    1.2,
+    0.4
+   ],
+   "animations": []
+  },
+  "campagne_blocs": {
+   "file": "ville/campagne_blocs.glb",
+   "category": "accessoire",
+   "tris": 32,
+   "bytes": 3056,
+   "min": [
+    -1.008,
+    0,
+    -0.741
+   ],
+   "max": [
+    1.008,
+    1.9,
+    0.696
+   ],
+   "animations": []
+  },
+  "campagne_bottes": {
+   "file": "ville/campagne_bottes.glb",
+   "category": "accessoire",
+   "tris": 96,
+   "bytes": 4004,
+   "min": [
+    -1.529,
+    0.015,
+    -0.7
+   ],
+   "max": [
+    1.529,
+    2.75,
+    0.7
+   ],
+   "animations": []
+  },
+  "campagne_enseigne_motel": {
+   "file": "ville/campagne_enseigne_motel.glb",
+   "category": "accessoire",
+   "tris": 398,
+   "bytes": 10456,
+   "min": [
+    -2.3,
+    0,
+    -0.6
+   ],
+   "max": [
+    1.7,
+    9.4,
+    0.6
+   ],
+   "animations": []
+  },
+  "campagne_epouvantail": {
+   "file": "ville/campagne_epouvantail.glb",
+   "category": "accessoire",
+   "tris": 168,
+   "bytes": 5800,
+   "min": [
+    -0.96,
+    0,
+    -0.414
+   ],
+   "max": [
+    0.96,
+    2.16,
+    0.414
+   ],
+   "animations": []
+  },
+  "campagne_ferme_a": {
+   "file": "ville/campagne_ferme_a.glb",
+   "category": "batiment",
+   "tris": 1128,
+   "bytes": 27592,
+   "min": [
+    -9,
+    0,
+    -5
+   ],
+   "max": [
+    9,
+    7.58,
+    5
+   ],
+   "animations": []
+  },
+  "campagne_ferme_a_loin": {
+   "file": "ville/campagne_ferme_a_loin.glb",
+   "category": "batiment",
+   "tris": 82,
+   "bytes": 5772,
+   "min": [
+    -8.65,
+    0,
+    -3.9
+   ],
+   "max": [
+    8.65,
+    6.61,
+    4.1
+   ],
+   "animations": []
+  },
+  "campagne_ferme_b": {
+   "file": "ville/campagne_ferme_b.glb",
+   "category": "batiment",
+   "tris": 1066,
+   "bytes": 26712,
+   "min": [
+    -9,
+    0,
+    -5
+   ],
+   "max": [
+    9,
+    7.48,
+    5.034
+   ],
+   "animations": []
+  },
+  "campagne_ferme_b_loin": {
+   "file": "ville/campagne_ferme_b_loin.glb",
+   "category": "batiment",
+   "tris": 96,
+   "bytes": 5968,
+   "min": [
+    -8.7,
+    0,
+    -4.6
+   ],
+   "max": [
+    8.65,
+    6.96,
+    4.55
+   ],
+   "animations": []
+  },
+  "campagne_foin": {
+   "file": "ville/campagne_foin.glb",
+   "category": "batiment",
+   "tris": 752,
+   "bytes": 18060,
+   "min": [
+    -7,
+    0,
+    -4.5
+   ],
+   "max": [
+    7,
+    6.01,
+    4.5
+   ],
+   "animations": []
+  },
+  "campagne_foin_loin": {
+   "file": "ville/campagne_foin_loin.glb",
+   "category": "batiment",
+   "tris": 16,
+   "bytes": 2572,
+   "min": [
+    -6.7,
+    0,
+    -4.2
+   ],
+   "max": [
+    6.7,
+    5.86,
+    4.2
+   ],
+   "animations": []
+  },
+  "campagne_grange_a": {
+   "file": "ville/campagne_grange_a.glb",
+   "category": "batiment",
+   "tris": 854,
+   "bytes": 19956,
+   "min": [
+    -9,
+    0,
+    -5
+   ],
+   "max": [
+    9,
+    7.14,
+    5
+   ],
+   "animations": []
+  },
+  "campagne_grange_a_loin": {
+   "file": "ville/campagne_grange_a_loin.glb",
+   "category": "batiment",
+   "tris": 26,
+   "bytes": 4432,
+   "min": [
+    -8.65,
+    0,
+    -4.5
+   ],
+   "max": [
+    8.65,
+    6.76,
+    4.5
+   ],
+   "animations": []
+  },
+  "campagne_maison_a": {
+   "file": "ville/campagne_maison_a.glb",
+   "category": "batiment",
+   "tris": 766,
+   "bytes": 19484,
+   "min": [
+    -5,
+    0,
+    -4.5
+   ],
+   "max": [
+    5,
+    6.58,
+    4.5
+   ],
+   "animations": []
+  },
+  "campagne_maison_a_loin": {
+   "file": "ville/campagne_maison_a_loin.glb",
+   "category": "batiment",
+   "tris": 56,
+   "bytes": 5100,
+   "min": [
+    -4.75,
+    0,
+    -4
+   ],
+   "max": [
+    4.65,
+    6.21,
+    3
+   ],
+   "animations": []
+  },
+  "campagne_maison_b": {
+   "file": "ville/campagne_maison_b.glb",
+   "category": "batiment",
+   "tris": 843,
+   "bytes": 21276,
+   "min": [
+    -5,
+    0,
+    -4.5
+   ],
+   "max": [
+    5,
+    7.08,
+    4.5
+   ],
+   "animations": []
+  },
+  "campagne_maison_b_loin": {
+   "file": "ville/campagne_maison_b_loin.glb",
+   "category": "batiment",
+   "tris": 76,
+   "bytes": 5552,
+   "min": [
+    -4.8,
+    0,
+    -3.95
+   ],
+   "max": [
+    4.6,
+    6.36,
+    3.55
+   ],
+   "animations": []
+  },
+  "campagne_motel": {
+   "file": "ville/campagne_motel.glb",
+   "category": "batiment",
+   "tris": 1804,
+   "bytes": 37364,
+   "min": [
+    -15,
+    0,
+    -5
+   ],
+   "max": [
+    15,
+    5.57,
+    5
+   ],
+   "animations": []
+  },
+  "campagne_motel_loin": {
+   "file": "ville/campagne_motel_loin.glb",
+   "category": "batiment",
+   "tris": 96,
+   "bytes": 5828,
+   "min": [
+    -14.65,
+    0,
+    -4.8
+   ],
+   "max": [
+    14.37,
+    4.76,
+    4.27
+   ],
+   "animations": []
+  },
+  "campagne_moulin": {
+   "file": "ville/campagne_moulin.glb",
+   "category": "batiment",
+   "tris": 698,
+   "bytes": 18116,
+   "min": [
+    -4.692,
+    0,
+    -4.5
+   ],
+   "max": [
+    4.692,
+    13.592,
+    4.5
+   ],
+   "animations": []
+  },
+  "campagne_moulin_loin": {
+   "file": "ville/campagne_moulin_loin.glb",
+   "category": "batiment",
+   "tris": 32,
+   "bytes": 3140,
+   "min": [
+    -4.517,
+    0,
+    -3.549
+   ],
+   "max": [
+    4.517,
+    13.417,
+    3.75
+   ],
+   "animations": []
+  },
+  "campagne_puits": {
+   "file": "ville/campagne_puits.glb",
+   "category": "accessoire",
+   "tris": 238,
+   "bytes": 7056,
+   "min": [
+    -1.15,
+    0,
+    -1.021
+   ],
+   "max": [
+    1.15,
+    2.86,
+    1.021
+   ],
+   "animations": []
+  },
+  "campagne_serre": {
+   "file": "ville/campagne_serre.glb",
+   "category": "accessoire",
+   "tris": 114,
+   "bytes": 4540,
+   "min": [
+    -2.509,
+    0,
+    -4.56
+   ],
+   "max": [
+    2.509,
+    2.611,
+    4.56
+   ],
+   "animations": []
+  },
+  "campagne_silo": {
+   "file": "ville/campagne_silo.glb",
+   "category": "batiment",
+   "tris": 1506,
+   "bytes": 33744,
+   "min": [
+    -6,
+    0,
+    -5
+   ],
+   "max": [
+    6,
+    25.96,
+    5
+   ],
+   "animations": []
+  },
+  "campagne_silo_loin": {
+   "file": "ville/campagne_silo_loin.glb",
+   "category": "batiment",
+   "tris": 83,
+   "bytes": 5624,
+   "min": [
+    -5.7,
+    0,
+    -4.501
+   ],
+   "max": [
+    5.018,
+    26,
+    4.5
+   ],
+   "animations": []
+  },
+  "campagne_tas": {
+   "file": "ville/campagne_tas.glb",
+   "category": "accessoire",
+   "tris": 83,
+   "bytes": 4628,
+   "min": [
+    -2.356,
+    0,
+    -2.512
+   ],
+   "max": [
+    2.362,
+    2,
+    2.514
+   ],
+   "animations": []
+  },
+  "campagne_tracteur": {
+   "file": "ville/campagne_tracteur.glb",
+   "category": "accessoire",
+   "tris": 324,
+   "bytes": 10060,
+   "min": [
+    -1.04,
+    0.007,
+    -1.75
+   ],
+   "max": [
+    1.04,
+    2.55,
+    1.975
+   ],
+   "animations": []
+  },
+  "campagne_vache": {
+   "file": "ville/campagne_vache.glb",
+   "category": "accessoire",
+   "tris": 126,
+   "bytes": 4632,
+   "min": [
+    -0.36,
+    0,
+    -0.93
+   ],
+   "max": [
+    0.36,
+    1.61,
+    1.56
+   ],
+   "animations": []
+  },
+  "campagne_vache_broute": {
+   "file": "ville/campagne_vache_broute.glb",
+   "category": "accessoire",
+   "tris": 126,
+   "bytes": 4684,
+   "min": [
+    -0.36,
+    0,
+    -0.93
+   ],
+   "max": [
+    0.36,
+    1.435,
+    1.56
+   ],
+   "animations": []
+  }
+ }
+}

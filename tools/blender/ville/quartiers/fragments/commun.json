@@ -1,0 +1,723 @@
+{
+ "remplace": {},
+ "assets": {
+  "abri_jardin": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    3
+   ],
+   "size": [
+    3,
+    2.75,
+    2.65
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Cabanon de bois, porte vers +Z."
+  },
+  "arbuste": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    1.4,
+    2,
+    1.4
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Arbuste rond."
+  },
+  "arceaux_velos": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    2
+   ],
+   "size": [
+    2.4,
+    0.85,
+    1.6
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Arceaux et vélos."
+  },
+  "arroseur": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    0.6,
+    0.35,
+    0.07
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Arroseur. Le jet se dessine par le rendu."
+  },
+  "barbecue": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    1,
+    2,
+    0.75
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Barbecue en briques, face vers +Z."
+  },
+  "boite_lettres_jardin": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    0.35,
+    1.3,
+    0.5
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Boîte aux lettres sur pied, face vers +Z."
+  },
+  "candelabre_parvis": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    0.5,
+    3.4,
+    0.5
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [
+    "lumiere"
+   ],
+   "note": "Lampadaire bas de parvis ou d’allée, `lumiere` au milieu de la lanterne."
+  },
+  "chariots": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    3
+   ],
+   "size": [
+    1.2,
+    1.15,
+    2.6
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "File de caddies sous son arceau."
+  },
+  "cloture_bois": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    1
+   ],
+   "size": [
+    2,
+    1.2,
+    0.12
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Lattes pointues, bout à bout le long de X. `cloture` est l’ancienne, abîmée."
+  },
+  "cypres": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    1,
+    1
+   ],
+   "size": [
+    1.3,
+    5,
+    1.3
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Cyprès, haut et étroit."
+  },
+  "grillage": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    1
+   ],
+   "size": [
+    2,
+    2,
+    0.08
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Grillage, bout à bout le long de X. On voit et on tire à travers, mais il arrête la marche si les données le disent."
+  },
+  "haie_basse": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    1
+   ],
+   "size": [
+    2,
+    1,
+    0.6
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Haie taillée, bout à bout le long de X."
+  },
+  "haie_haute": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    1
+   ],
+   "size": [
+    2,
+    2,
+    0.8
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Haie haute, bout à bout le long de X."
+  },
+  "muret_pierre": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    1
+   ],
+   "size": [
+    2,
+    0.9,
+    0.45
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Muret couvert de dalles, bout à bout le long de X."
+  },
+  "niche": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    2
+   ],
+   "size": [
+    1.5,
+    1.3,
+    1.65
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Niche et gamelle, entrée vers +Z."
+  },
+  "palissade": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    1
+   ],
+   "size": [
+    2,
+    1.8,
+    0.12
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Palissade pleine, bout à bout le long de X."
+  },
+  "piscine": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    9,
+    5
+   ],
+   "size": [
+    8.4,
+    0.7,
+    4.4
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Bassin et margelle. On ne marche pas dedans."
+  },
+  "portail": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    5,
+    1
+   ],
+   "size": [
+    4.4,
+    1.95,
+    0.55
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Grille à deux vantaux entre deux piliers, fermée."
+  },
+  "table_jardin": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    3
+   ],
+   "size": [
+    1.7,
+    2.4,
+    2.2
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Table, quatre chaises, parasol fermé."
+  },
+  "totem_zone": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    1
+   ],
+   "size": [
+    1.7,
+    6,
+    0.4
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Totem lumineux de zone commerciale, deux faces."
+  },
+  "trampoline": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    3
+   ],
+   "size": [
+    2.8,
+    0.65,
+    2.8
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Trampoline rond."
+  }
+ },
+ "manifest": {
+  "abri_jardin": {
+   "file": "ville/abri_jardin.glb",
+   "category": "accessoire",
+   "tris": 132,
+   "bytes": 4864,
+   "min": [
+    -1.5,
+    0,
+    -1.321
+   ],
+   "max": [
+    1.5,
+    2.71,
+    1.321
+   ],
+   "animations": []
+  },
+  "arbuste": {
+   "file": "ville/arbuste.glb",
+   "category": "accessoire",
+   "tris": 48,
+   "bytes": 4192,
+   "min": [
+    -0.51,
+    0,
+    -0.51
+   ],
+   "max": [
+    0.554,
+    1.934,
+    0.514
+   ],
+   "animations": []
+  },
+  "arceaux_velos": {
+   "file": "ville/arceaux_velos.glb",
+   "category": "accessoire",
+   "tris": 276,
+   "bytes": 7916,
+   "min": [
+    -1.171,
+    0,
+    -0.692
+   ],
+   "max": [
+    0.971,
+    0.821,
+    0.892
+   ],
+   "animations": []
+  },
+  "arroseur": {
+   "file": "ville/arroseur.glb",
+   "category": "accessoire",
+   "tris": 32,
+   "bytes": 2684,
+   "min": [
+    -0.3,
+    0,
+    -0.028
+   ],
+   "max": [
+    0.3,
+    0.321,
+    0.028
+   ],
+   "animations": []
+  },
+  "barbecue": {
+   "file": "ville/barbecue.glb",
+   "category": "accessoire",
+   "tris": 60,
+   "bytes": 3172,
+   "min": [
+    -0.5,
+    0,
+    -0.4
+   ],
+   "max": [
+    0.5,
+    2,
+    0.325
+   ],
+   "animations": []
+  },
+  "boite_lettres_jardin": {
+   "file": "ville/boite_lettres_jardin.glb",
+   "category": "accessoire",
+   "tris": 30,
+   "bytes": 2732,
+   "min": [
+    -0.14,
+    0,
+    -0.23
+   ],
+   "max": [
+    0.175,
+    1.3,
+    0.24
+   ],
+   "animations": []
+  },
+  "candelabre_parvis": {
+   "file": "ville/candelabre_parvis.glb",
+   "category": "accessoire",
+   "tris": 33,
+   "bytes": 4672,
+   "min": [
+    -0.26,
+    0,
+    -0.247
+   ],
+   "max": [
+    0.21,
+    3.4,
+    0.247
+   ],
+   "animations": []
+  },
+  "chariots": {
+   "file": "ville/chariots.glb",
+   "category": "accessoire",
+   "tris": 182,
+   "bytes": 5628,
+   "min": [
+    -0.525,
+    0,
+    -1.1
+   ],
+   "max": [
+    0.525,
+    1.125,
+    1.325
+   ],
+   "animations": []
+  },
+  "cloture_bois": {
+   "file": "ville/cloture_bois.glb",
+   "category": "accessoire",
+   "tris": 56,
+   "bytes": 3128,
+   "min": [
+    -1,
+    0,
+    -0.08
+   ],
+   "max": [
+    1,
+    1.2,
+    0.03
+   ],
+   "animations": []
+  },
+  "cypres": {
+   "file": "ville/cypres.glb",
+   "category": "accessoire",
+   "tris": 50,
+   "bytes": 3540,
+   "min": [
+    -0.62,
+    0,
+    -0.604
+   ],
+   "max": [
+    0.559,
+    5,
+    0.604
+   ],
+   "animations": []
+  },
+  "grillage": {
+   "file": "ville/grillage.glb",
+   "category": "accessoire",
+   "tris": 76,
+   "bytes": 3892,
+   "min": [
+    -1.01,
+    0,
+    -0.028
+   ],
+   "max": [
+    1.01,
+    2,
+    0.028
+   ],
+   "animations": []
+  },
+  "haie_basse": {
+   "file": "ville/haie_basse.glb",
+   "category": "accessoire",
+   "tris": 20,
+   "bytes": 2600,
+   "min": [
+    -1,
+    0,
+    -0.3
+   ],
+   "max": [
+    1,
+    0.907,
+    0.3
+   ],
+   "animations": []
+  },
+  "haie_haute": {
+   "file": "ville/haie_haute.glb",
+   "category": "accessoire",
+   "tris": 20,
+   "bytes": 2596,
+   "min": [
+    -1,
+    0,
+    -0.4
+   ],
+   "max": [
+    1,
+    1.91,
+    0.4
+   ],
+   "animations": []
+  },
+  "muret_pierre": {
+   "file": "ville/muret_pierre.glb",
+   "category": "accessoire",
+   "tris": 30,
+   "bytes": 2712,
+   "min": [
+    -1,
+    0,
+    -0.225
+   ],
+   "max": [
+    1,
+    0.9,
+    0.225
+   ],
+   "animations": []
+  },
+  "niche": {
+   "file": "ville/niche.glb",
+   "category": "accessoire",
+   "tris": 105,
+   "bytes": 4604,
+   "min": [
+    -0.691,
+    0,
+    -0.77
+   ],
+   "max": [
+    0.739,
+    1.28,
+    0.86
+   ],
+   "animations": []
+  },
+  "palissade": {
+   "file": "ville/palissade.glb",
+   "category": "accessoire",
+   "tris": 62,
+   "bytes": 3212,
+   "min": [
+    -1,
+    0,
+    -0.08
+   ],
+   "max": [
+    1,
+    1.8,
+    0.03
+   ],
+   "animations": []
+  },
+  "piscine": {
+   "file": "ville/piscine.glb",
+   "category": "accessoire",
+   "tris": 61,
+   "bytes": 3244,
+   "min": [
+    -4.2,
+    0,
+    -2.2
+   ],
+   "max": [
+    4.2,
+    0.721,
+    2.2
+   ],
+   "animations": []
+  },
+  "portail": {
+   "file": "ville/portail.glb",
+   "category": "accessoire",
+   "tris": 216,
+   "bytes": 5968,
+   "min": [
+    -2.18,
+    0,
+    -0.27
+   ],
+   "max": [
+    2.18,
+    1.95,
+    0.27
+   ],
+   "animations": []
+  },
+  "table_jardin": {
+   "file": "ville/table_jardin.glb",
+   "category": "accessoire",
+   "tris": 162,
+   "bytes": 5360,
+   "min": [
+    -0.75,
+    0,
+    -1.075
+   ],
+   "max": [
+    0.75,
+    2.4,
+    1.075
+   ],
+   "animations": []
+  },
+  "totem_zone": {
+   "file": "ville/totem_zone.glb",
+   "category": "accessoire",
+   "tris": 46,
+   "bytes": 4484,
+   "min": [
+    -0.8,
+    0,
+    -0.17
+   ],
+   "max": [
+    0.8,
+    6,
+    0.17
+   ],
+   "animations": []
+  },
+  "trampoline": {
+   "file": "ville/trampoline.glb",
+   "category": "accessoire",
+   "tris": 88,
+   "bytes": 3832,
+   "min": [
+    -1.331,
+    0,
+    -1.4
+   ],
+   "max": [
+    1.331,
+    0.62,
+    1.4
+   ],
+   "animations": []
+  }
+ }
+}

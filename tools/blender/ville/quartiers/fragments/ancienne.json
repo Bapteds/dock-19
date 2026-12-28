@@ -1,0 +1,279 @@
+{
+ "remplace": {},
+ "assets": {
+  "ancienne_cinema": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    20,
+    16
+   ],
+   "size": [
+    20,
+    14,
+    16
+   ],
+   "tris": 2200,
+   "cover": "mur",
+   "attach": [],
+   "note": "Cinéma LUMIERE : avant-corps crème à gradins, marquise à ampoules, enseigne verticale, salle de brique, toit de zinc."
+  },
+  "ancienne_cinema_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    20,
+    16
+   ],
+   "size": [
+    20,
+    14,
+    16
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `ancienne_cinema`."
+  },
+  "ancienne_faubourg": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    11,
+    10
+   ],
+   "size": [
+    11,
+    8,
+    10
+   ],
+   "tris": 1700,
+   "cover": "mur",
+   "attach": [],
+   "note": "Maison de faubourg : crépi bleu gris sur rez de pierre, pignon sur le côté, auvent, appentis de bois."
+  },
+  "ancienne_faubourg_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    11,
+    10
+   ],
+   "size": [
+    11,
+    8,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `ancienne_faubourg`."
+  },
+  "ancienne_immeuble": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    15.4,
+    12
+   ],
+   "tris": 2400,
+   "cover": "mur",
+   "attach": [],
+   "note": "Immeuble de faubourg : café au rez-de-chaussée, trois étages de brique et de pierre, combles de tuiles à lucarnes."
+  },
+  "ancienne_immeuble_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    15.4,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `ancienne_immeuble`."
+  },
+  "ancienne_ouvriers": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    20,
+    10
+   ],
+   "size": [
+    20,
+    8,
+    10
+   ],
+   "tris": 2000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Trois maisons ouvrières de brique, une porte chacune, lucarnes, trois souches, appentis au fond."
+  },
+  "ancienne_ouvriers_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    20,
+    10
+   ],
+   "size": [
+    20,
+    8,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `ancienne_ouvriers`."
+  }
+ },
+ "manifest": {
+  "ancienne_cinema": {
+   "file": "ville/ancienne_cinema.glb",
+   "category": "batiment",
+   "tris": 1402,
+   "bytes": 28116,
+   "min": [
+    -10,
+    0,
+    -8
+   ],
+   "max": [
+    10,
+    12.78,
+    8
+   ],
+   "animations": []
+  },
+  "ancienne_cinema_loin": {
+   "file": "ville/ancienne_cinema_loin.glb",
+   "category": "batiment",
+   "tris": 104,
+   "bytes": 5908,
+   "min": [
+    -9.3,
+    0,
+    -7.4
+   ],
+   "max": [
+    9.3,
+    12.7,
+    6.56
+   ],
+   "animations": []
+  },
+  "ancienne_faubourg": {
+   "file": "ville/ancienne_faubourg.glb",
+   "category": "batiment",
+   "tris": 934,
+   "bytes": 22452,
+   "min": [
+    -5.5,
+    0,
+    -5
+   ],
+   "max": [
+    5.5,
+    7.98,
+    5
+   ],
+   "animations": []
+  },
+  "ancienne_faubourg_loin": {
+   "file": "ville/ancienne_faubourg_loin.glb",
+   "category": "batiment",
+   "tris": 76,
+   "bytes": 5436,
+   "min": [
+    -4.7,
+    0,
+    -4.15
+   ],
+   "max": [
+    5.3,
+    7.66,
+    4.15
+   ],
+   "animations": []
+  },
+  "ancienne_immeuble": {
+   "file": "ville/ancienne_immeuble.glb",
+   "category": "batiment",
+   "tris": 1674,
+   "bytes": 36152,
+   "min": [
+    -7.5,
+    0,
+    -6
+   ],
+   "max": [
+    7.5,
+    15.28,
+    6.02
+   ],
+   "animations": []
+  },
+  "ancienne_immeuble_loin": {
+   "file": "ville/ancienne_immeuble_loin.glb",
+   "category": "batiment",
+   "tris": 76,
+   "bytes": 5400,
+   "min": [
+    -7.1,
+    0,
+    -5.2
+   ],
+   "max": [
+    7.1,
+    14.81,
+    5.1
+   ],
+   "animations": []
+  },
+  "ancienne_ouvriers": {
+   "file": "ville/ancienne_ouvriers.glb",
+   "category": "batiment",
+   "tris": 1367,
+   "bytes": 31144,
+   "min": [
+    -10,
+    0,
+    -5
+   ],
+   "max": [
+    10,
+    7.88,
+    5
+   ],
+   "animations": []
+  },
+  "ancienne_ouvriers_loin": {
+   "file": "ville/ancienne_ouvriers_loin.glb",
+   "category": "batiment",
+   "tris": 76,
+   "bytes": 5284,
+   "min": [
+    -9.55,
+    0,
+    -4.72
+   ],
+   "max": [
+    9.55,
+    7.16,
+    4.2
+   ],
+   "animations": []
+  }
+ }
+}

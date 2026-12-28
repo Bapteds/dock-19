@@ -5,8 +5,7 @@
 import { RGBAFormat, UnsignedByteType, type DataTexture } from 'three';
 import { boundsOf, cellIndex, inMap, onPlacement } from '../core/query';
 import type { AssetId, CellRect, MapDef } from '../core/types';
-import { ASSETS } from '../data';
-import type { Library } from './assets';
+import { specOf, type Library } from './assets';
 import { SOLID_RES } from './shared';
 import { Torus, torusTexture, type Sector } from './sectors';
 
@@ -16,6 +15,8 @@ const RES = SOLID_RES;
 const SECTION = 1.2, ROOFED = 2;
 /** Pas du regard vers la caméra, en mètres de hauteur : assez fin pour l'acrotère d'un toit. */
 const STEP = 0.12;
+
+const BLOCK = 50;
 
 interface Relief { w: number; d: number; top: Float32Array; full: Uint8Array; high: number }
 interface Triangles { pos: ArrayLike<number>; index: ArrayLike<number>; dy: number; dx: number; dz: number }
@@ -70,7 +71,7 @@ export function planAt(lib: Library, id: AssetId, y: number): Plan {
   const known = plans.get(`${id}:${y}`);
   if (known) return known;
   // Une marge : une porte de hangar ou un mur peut dépasser un peu de l'emprise.
-  const [cw, cd] = ASSETS[id].cells, w = cw + 2, d = cd + 2, W = w * RES, D = d * RES, wall = new Uint8Array(W * D), lines: [number[], number[]] = [[], []], walls: number[][] = [];
+  const [cw, cd] = specOf(id).cells, w = cw + 2, d = cd + 2, W = w * RES, D = d * RES, wall = new Uint8Array(W * D), lines: [number[], number[]] = [[], []], walls: number[][] = [];
   for (const { pos, index, pivot: { elements: e } } of lib.model(id).parts) for (let i = 0; i < index.length; i += 3) {
     const cut: number[][] = [];
     for (const [m, n] of [[0, 1], [1, 2], [2, 0]]) {
@@ -107,7 +108,7 @@ export function planAt(lib: Library, id: AssetId, y: number): Plan {
 }
 
 /** Bâtiment posé : `asset` se relit, un local change de commerce. `turn` : orientation complète, en radians. */
-export interface Standing { rect: CellRect; angle?: number; turn: number; asset: () => AssetId; /** On y entre : pas de plein à montrer. */ open: boolean }
+export interface Standing { rect: CellRect; angle?: number; /** Décalage de hauteur du modèle : bateau à flot. */ y?: number; turn: number; asset: () => AssetId; /** On y entre : pas de plein à montrer. */ open: boolean }
 
 export class Skyline {
   /** 1 là où un bâtiment sans intérieur est plein. Même cadre que la carte de lumière ; quatre points de suite par texel. */
@@ -117,25 +118,35 @@ export class Skyline {
   private reliefs = new Map<AssetId, Relief>();
   /** Bâtiment au-dessus de chaque case, -1 : aucun. */
   private rank: Int16Array;
-  private high = 0;
+  /** Plus haut toit des environs, par carrés de `BLOCK` mètres : le regard ne monte pas plus haut que ce qui peut le couper. */
+  private high: Float32Array;
+  private readonly cols: number;
   /** Bâtiment d'un seul tenant, déjà en place : la prison. */
   private fixed: { rect: CellRect; relief: Relief } | null = null;
 
   constructor(private map: MapDef, private lib: Library, readonly list: readonly Standing[], own: { rect: CellRect; parts: { pos: number[]; index: number[] }[] } | null) {
     this.rank = new Int16Array(map.width * map.depth).fill(-1);
+    this.cols = Math.ceil(map.width / BLOCK);
+    this.high = new Float32Array(this.cols * Math.ceil(map.depth / BLOCK));
+    const rise = (r: CellRect, top: number) => {
+      const i = Math.floor((r.cx + r.w / 2 - map.x0) / BLOCK), j = Math.floor((r.cz + r.d / 2 - map.z0) / BLOCK), far = Math.ceil((top * 1.1 + Math.hypot(r.w, r.d) / 2) / BLOCK);
+      for (let b = Math.max(0, j - far); b <= Math.min(this.high.length / this.cols - 1, j + far); b++) for (let a = Math.max(0, i - far); a <= Math.min(this.cols - 1, i + far); a++) this.high[b * this.cols + a] = Math.max(this.high[b * this.cols + a], top);
+    };
     list.forEach((b, i) => {
       const { x0, z0, x1, z1 } = boundsOf(b);
       for (let z = Math.max(map.z0, Math.floor(z0)); z < Math.min(map.z0 + map.depth, Math.ceil(z1)); z++) for (let x = Math.max(map.x0, Math.floor(x0)); x < Math.min(map.x0 + map.width, Math.ceil(x1)); x++) {
         if (!b.angle || onPlacement(b, { x: x + 0.5, z: z + 0.5 }, 0.7)) this.rank[cellIndex(map, x, z)] = i;
       }
-      this.high = Math.max(this.high, this.relief(b.asset()).high);
+      // Le haut d'après la fiche, sans lire le modèle : il n'est peut-être pas encore là. Une marge pour ce qui dépasse.
+      rise(b.rect, specOf(b.asset()).size[1] + 1);
     });
     if (own) {
       const { cx, cz, w, d } = own.rect;
       this.fixed = { rect: own.rect, relief: reliefOf(w, d, own.parts.map((p) => ({ ...p, dx: -cx, dy: 0, dz: -cz }))) };
-      this.high = Math.max(this.high, this.fixed.relief.high);
+      rise(own.rect, this.fixed.relief.high);
     }
     this.torus = new Torus(map, RES);
+    lib.onArrive((id) => { this.reliefs.delete(id as AssetId); for (const key of plans.keys()) if (key.startsWith(`${id}:`)) plans.delete(key); });
     const n = this.torus.size;
     this.full = new Uint8Array(n * n);
     this.solid = torusTexture(this.full, n / 4, RGBAFormat, UnsignedByteType, false, n);
@@ -159,7 +170,7 @@ export class Skyline {
   private relief(id: AssetId): Relief {
     let r = this.reliefs.get(id);
     if (!r) {
-      const [w, d] = ASSETS[id].cells;
+      const [w, d] = specOf(id).cells;
       const parts = this.lib.model(id).parts.map(({ pos, index, pivot: { elements: e } }): Triangles => ({ pos, index, dx: e[12] + w / 2, dy: e[13], dz: e[14] + d / 2 }));
       this.reliefs.set(id, (r = reliefOf(w, d, parts)));
     }
@@ -185,7 +196,7 @@ export class Skyline {
       return f.relief.top[Math.floor((z - f.rect.cz) * RES) * f.relief.w + Math.floor((x - f.rect.cx) * RES)];
     }
     const b = this.find(x, z);
-    return b ? this.read(b, x, z, 'top') : 0;
+    return b ? Math.max(0, this.read(b, x, z, 'top') + (b.y ?? 0)) : 0;
   }
   /** Dans les murs d'un bâtiment. Un jardin ou le dessous d'un auvent n'y sont pas. */
   inside(x: number, z: number): boolean { const b = this.find(x, z); return !!b && (b.open || this.read(b, x, z, 'full') > 0); }
@@ -194,8 +205,9 @@ export class Skyline {
 
   /** Un bâtiment passe-t-il entre ce point et la caméra ? `shift` : `U.uShift`. Deux pas de suite : une antenne ne compte pas. */
   hides(x: number, z: number, y: number, shift: { x: number; y: number }): boolean {
+    const { map } = this, i = Math.max(0, Math.min(this.cols - 1, Math.floor((x - map.x0) / BLOCK))), j = Math.max(0, Math.min(this.high.length / this.cols - 1, Math.floor((z - map.z0) / BLOCK))), high = this.high[j * this.cols + i];
     let run = 0;
-    for (let h = STEP; y + h < this.high; h += STEP) {
+    for (let h = STEP; y + h < high; h += STEP) {
       if (this.top(x - shift.x * h, z - shift.y * h) > y + h) { if (++run > 1) return true; } else run = 0;
     }
     return false;

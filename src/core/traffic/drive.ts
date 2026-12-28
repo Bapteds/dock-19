@@ -14,7 +14,7 @@ import {
   type Disc, type DriveInputAide, type Pose3, onRoadway, poseOf,
 } from './common';
 import { headingAt, pointAt, project } from './flow';
-import { ARC, manoeuvre, RUB, streetPath, TIGHT, type Target } from './plan';
+import { ARC, manoeuvre, RUB, streetPath, TIGHT, warmPaths, type Target } from './plan';
 import { lanesAround } from '../world';
 import { onMotorway } from '../world/deck';
 
@@ -41,7 +41,7 @@ export const stopDistance = (speed: number, braking: number): number => (speed *
 export function clearDrive(v: Vehicle): void {
   const m = vm(v);
   v.goal = null;
-  delete m.butX; delete m.butZ; delete m.chemin; delete m.rang; delete m.manoeuvre; delete m.arc; delete m.fait;
+  delete m.butX; delete m.pret; delete m.butZ; delete m.chemin; delete m.rang; delete m.manoeuvre; delete m.arc; delete m.fait;
   delete m.tourne; delete m.evite; delete m.libre; delete m.coince; delete m.essais; delete m.bouches; delete m.verif; delete m.neuf; delete m.repere; delete m.repereZ; delete m.repereA; delete m.finA; delete m.trajet; delete m.degage; delete m.degageA;
 }
 
@@ -142,32 +142,39 @@ function steerFor(ctx: SimContext, v: Vehicle, bend: number, name: DriveStyle): 
   return clamp((bend * speed) / turnLimit(specOf(v), gripOf(ctx, v, name), speed), -1, 1);
 }
 
-/** Allure et rotation d'une voiture qui se dégage, et distance au-delà de laquelle elle est tirée d'affaire. */
-const CRAWL = 1.6, PIVOT = 1.2, CLEAR = 1.5;
-/** Place libre exigée devant avant d'avancer : sans elle, on pousse le mur au lieu de tourner. */
-const AHEAD = 1.8, FREE = 2;
-/** Bloquée sans bouger depuis ce temps, en secondes, elle passe en dégagement. */
-const PINNED = 0.8;
+/**
+ * Se dégager d'un mur (`car.unstick`). `CRAWL`, `PIVOT` : allure et rotation. `CLEAR` : distance au-delà de laquelle elle est tirée d'affaire.
+ * `AHEAD`, `FREE` : place libre exigée pour avancer, puis pour rendre la main. `RUBS` : frottement permis. Secondes : `PRESSED` sans bouger,
+ * l'élan ne s'accumule plus ; `PINNED`, elle se dégage ; `POCKET`, un peu de place suffit.
+ */
+const U = K.unstick, { speed: CRAWL, turn: PIVOT, clear: CLEAR, ahead: AHEAD, free: FREE, after: PINNED, pressedAfter: PRESSED, pocketAfter: POCKET, rub: RUBS } = U;
 
 /** Compte le temps passé à forcer sans quitter l'endroit. */
 function insist(ctx: SimContext, v: Vehicle, pace: number): void {
   const m = vm(v);
   if (m.caleX === undefined || Math.hypot(v.pos.x - m.caleX, v.pos.z - m.caleZ!) > CLEAR) {
     m.caleX = v.pos.x; m.caleZ = v.pos.z;
-    m.cale = m.bloque = 0;
+    m.cale = m.bloque = 0; delete m.caleTour;
   }
   m.cale = (m.cale ?? 0) + ctx.dt;
   m.bloque = pace < 0.4 ? (m.bloque ?? 0) + ctx.dt : 0;
+  // Elle pousse sans avancer : l'élan ne s'accumule pas, elle repart tout de suite dans l'autre sens.
+  if (m.bloque > PRESSED) v.speed = clamp(v.speed, -CRAWL, CRAWL);
   if (m.bloque >= PINNED && !m.glisse) { m.glisse = true; delete m.caleDir; }
 }
 /**
  * Dernier recours, calée contre un mur alors que le joueur insiste : elle avance au pas dans le sens demandé dès qu'il y a la place, sinon
- * elle pivote, du côté du volant. Plus il insiste, plus elle peut frotter, jamais assez pour traverser. Une voiture légère n'est pas un mur : on la pousse.
+ * elle pivote, du côté du volant. Elle frotte à peine (`RUBS`) : jamais elle n'entre dans le mur. Une voiture légère n'est pas un mur : on la pousse.
  */
 function wriggle(ctx: SimContext, v: Vehicle, dir: number, steer: number): boolean {
-  const m = vm(v), { dt } = ctx, { touch } = worldAround(ctx, v, specOf(v).mass * 4);
-  const here = touch(poseOf(v)).depth, cale = m.cale ?? 0;
-  const allowed = Math.max(here, cale > 4 ? 0.6 : cale > 2.4 ? 0.45 : cale > 1.1 ? 0.22 : 0.08);
+  const m = vm(v), { dt } = ctx, { touch, movers } = worldAround(ctx, v), heavy = specOf(v).mass * U.lightMass;
+  // Une voiture plus légère la retient : la conduite normale la pousse.
+  const light = (c: { disc: Disc | null }) => c.disc !== null && movers.some((o) => o === c.disc && o.mass < heavy);
+  const at = touch(poseOf(v)), here = at.depth;
+  if (here > 0 && light(at)) return false;
+  if (light(touch({ x: v.pos.x + Math.sin(v.heading) * dir * U.lightProbe, z: v.pos.z + Math.cos(v.heading) * dir * U.lightProbe, h: v.heading }))) return false;
+  // Déjà plus loin dans un obstacle apparu sous elle : elle en sort un peu à chaque pas.
+  const allowed = Math.max(RUBS, here - U.easeOut);
   const ahead = (h: number, ds: number, depth: number) => touch({ x: v.pos.x + Math.sin(h) * ds * dir, z: v.pos.z + Math.cos(h) * ds * dir, h }).depth <= depth;
   // Plus rien ne la touche et la voie est libre : conduite normale.
   if (here <= SKIN && ahead(v.heading, 1, SKIN) && ahead(v.heading, FREE, SKIN)) { delete m.glisse; m.bloque = 0; return false; }
@@ -180,18 +187,23 @@ function wriggle(ctx: SimContext, v: Vehicle, dir: number, steer: number): boole
       if (left || ahead(v.heading - a, 1.2, 0.08)) { m.caleSens = left ? 1 : -1; break; }
     }
   }
+  if (m.caleDir !== way) delete m.caleTour;
   m.caleDir = way;
-  const turn = m.caleSens * PIVOT * dt, step = CRAWL * dt;
+  const now = m.cale ?? 0, turn = m.caleSens * PIVOT * dt, step = CRAWL * dt;
   v.speed = v.slip = v.spin = v.hold = 0;
   v.steer += clamp(m.caleSens * dir - v.steer, -STEER_RATE * dt, STEER_RATE * dt);
   const curve = (Math.sign(steer) * dir * step) / specOf(v).turnRadius;
-  for (const h of steer ? [v.heading + curve, v.heading] : [v.heading]) {
-    if (!ahead(h, AHEAD, allowed) || !ahead(h, AHEAD / 2, allowed) || !ahead(h, step, allowed)) continue;
+  const go = (reach: number): boolean => (steer ? [v.heading + curve, v.heading] : [v.heading]).some((h) => {
+    if (!ahead(h, reach, allowed) || !ahead(h, reach / 2, allowed) || !ahead(h, step, allowed)) return false;
     v.pos.x += Math.sin(h) * step * dir; v.pos.z += Math.cos(h) * step * dir; v.heading = h;
     v.speed = CRAWL * dir;
     return true;
-  }
+  });
+  // Une poche étroite : après un moment à tourner, un peu de place suffit.
+  if (go((m.cale ?? 0) > POCKET ? step * U.pocketSteps : AHEAD)) return true;
   for (const t of [turn, -turn]) {
+    // Ce côté est bouché : un peu de chemin d'abord, puis elle tourne encore. C'est ainsi qu'on sort d'une poche.
+    if (t !== turn && go(step * U.sideSteps)) return true;
     // Elle s'écarte de ce qu'elle touche en tournant.
     const p: Pose3 = { x: v.pos.x, z: v.pos.z, h: v.heading + t };
     let c = touch(p);
@@ -201,11 +213,15 @@ function wriggle(ctx: SimContext, v: Vehicle, dir: number, steer: number): boole
       c = touch(p);
     }
     if (c.depth > allowed) continue;
+    if (t !== turn && now - (m.caleTour ?? -9) < U.wait) { m.caleTour = now; break; }
     v.pos.x = p.x; v.pos.z = p.z; v.heading = p.h;
-    // Ce côté est bouché : elle continue de l'autre, sinon elle oscillerait.
+    // Ce côté est bouché : elle continue de l'autre. À peine revenue, bouchée encore : elle attend, sinon elle vibrerait sur place.
+    if (t !== turn) m.caleTour = now;
     m.caleSens = Math.sign(t);
     return true;
   }
+  // Aucun côté ne tourne : elle prend le peu de place qu'il y a.
+  go(step);
   return true;
 }
 
@@ -309,7 +325,12 @@ function autopilot(ctx: SimContext, v: Vehicle, driver: Unit): void {
   }
   if (!m.chemin) {
     if (now < (m.prochainPlan ?? 0)) { follow(ctx, v, 0, 0, true); return; }
+    // D'abord la carte des coûts de cette fenêtre, au pas suivant le trajet : en deux fois. Tout ensemble figerait l'image.
+    if ((m.pret ?? 0) < 2) { m.pret = (m.pret ?? 0) + 1; warmPaths(ctx, m.pret / 2); follow(ctx, v, v.speed, v.steer, false); return; }
+    const fresh = !m.trajet;
+    delete m.pret;
     if (!plan(ctx, v, goal, false)) { finish(ctx, v, driver, false); return; }
+    if (fresh) m.prochainPlan = now + REPLAN;
   }
   // Un gros calcul par pas : le tracé, puis la vérification, puis la manœuvre.
   if (m.neuf) {
@@ -467,7 +488,7 @@ export function stepManoeuvre(ctx: SimContext, v: Vehicle, soft: readonly Disc[]
     movePose(p, dir * step, arcs[j][1] * k, shape.pivot);
     rest += step;
     if (rest >= ARC - 1e-6) { j++; rest = 0; }
-    if (touch(ctx, p, shape, discs).depth > Math.max(SKIN, now) + RUB) { blocked = true; break; }
+    if (touch(ctx, p, shape, discs).depth > Math.max(SKIN + RUB, now + U.planSlack)) { blocked = true; break; }
   }
   // Un civil qui manœuvre au milieu des gens va assez lentement pour n'en renverser aucun.
   const calm = civilian && soft.some((o) => distance(o, v.pos) < shape.l / 2 + 3) ? TRAFFIC.runOver.minSpeed * 0.8 : SLOW;
@@ -615,7 +636,5 @@ export function readOrder(ctx: SimContext, v: Vehicle, driver: Unit): void {
     v.input = { throttle: 0, steer: 0, brake: false };
     m.butX = o.to.x; m.butZ = o.to.z;
     m.prochainPlan = 0;
-    if (!plan(ctx, v, v.goal, false)) { finish(ctx, v, driver, false); return; }
-    m.prochainPlan = now + REPLAN;
   } else if (v.goal) clearDrive(v);
 }

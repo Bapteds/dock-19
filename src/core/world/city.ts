@@ -19,7 +19,7 @@ import { frontStreet, newStreet } from './streets';
 import { BUILDINGS, OBJECTS, buildingOf, planOf } from './town';
 import { buildEntrances, buildWays } from './ways';
 import { boundsOf, cellsOf, frontPoint, onPlacement } from '../query';
-import { buildTowers, QUARTER_BUILDINGS, QUARTER_OBJECTS, quarterPlanOf } from './quarters';
+import { DECKS, LAMPS_MOVED, buildTowers, QUARTER_BUILDINGS, QUARTER_OBJECTS, quarterPlanOf, STOPS } from './quarters';
 import { buildDeck, buildEnds, buildPiers, buildRails, type Works } from './deck';
 import { cellsInside, layTerrains, ROAD_ENDS, SHORES, waterRects } from './shores';
 
@@ -70,15 +70,21 @@ for (const b of BUILDINGS) {
   fillGround(inside, 'interieur');
 }
 for (const r of BANLIEUE.openings) fillCells(r, 'libre');
-/** Case -> ce qui la touche, en biais. */
+/** Case -> le mur en biais qui la remplit, sinon un de ceux qui la touchent. */
 const slants = new Map<number, MapObject>();
 /** Remplit les cases d'une chose posée à n'importe quel angle, et retient les biais. */
 function stand(o: MapObject, kind: CellKind): void {
-  cellsOf(o, (cx, cz) => { if (onMap(cx, cz)) cells[at(cx, cz)] = CELL_KINDS.indexOf(kind); });
+  const code = CELL_KINDS.indexOf(kind);
+  cellsOf(o, (cx, cz) => {
+    // Le plus haut garde la case : un grillage ou une table contre un mur n'y ouvre pas de jour.
+    if (!onMap(cx, cz) || cells[at(cx, cz)] > code) return;
+    cells[at(cx, cz)] = code;
+    if (o.angle) slants.set(at(cx, cz), o); else slants.delete(at(cx, cz));
+  });
   if (!o.angle) return;
   const b = boundsOf(o);
   // Toute case qui le touche, même d'un coin : `traffic/common.ts` mesure alors la distance au vrai mur.
-  for (let cz = Math.floor(b.z0); cz < b.z1; cz++) for (let cx = Math.floor(b.x0); cx < b.x1; cx++) if (onMap(cx, cz) && onPlacement(o, { x: cx + 0.5, z: cz + 0.5 }, 0.71)) slants.set(at(cx, cz), o);
+  for (let cz = Math.floor(b.z0); cz < b.z1; cz++) for (let cx = Math.floor(b.x0); cx < b.x1; cx++) if (onMap(cx, cz) && !cells[at(cx, cz)] && onPlacement(o, { x: cx + 0.5, z: cz + 0.5 }, 0.71)) slants.set(at(cx, cz), o);
 }
 for (const b of QUARTER_BUILDINGS) stand(b, 'mur');
 // Ponts : leurs rampes sont des murs au sol, bas tant qu'on voit par-dessus. Une glissière d'autoroute se longe, elle ne se traverse pas.
@@ -131,13 +137,20 @@ for (const o of OBJECTS) {
   const { cover } = ASSETS[o.asset];
   if (cover !== 'aucune') fillCells(o.rect, cover);
 }
-for (const o of QUARTER_OBJECTS) if (ASSETS[o.asset].cover !== 'aucune') stand(o, ASSETS[o.asset].cover as CellKind);
+// Un ponton se marche, au-dessus de l'eau seulement : sur le sable, il ne change rien.
+for (const o of QUARTER_OBJECTS) if (DECKS.has(o.id)) cellsOf(o, (cx, cz) => {
+  if (!onMap(cx, cz) || GROUND_KINDS[ground[at(cx, cz)]] !== 'eau') return;
+  ground[at(cx, cz)] = GROUND_KINDS.indexOf('quai');
+  cells[at(cx, cz)] = CELL_KINDS.indexOf('libre');
+});
+// Un grillage se traverse du regard, pas à pied : même case que l'eau.
+for (const o of QUARTER_OBJECTS) if (ASSETS[o.asset].cover !== 'aucune') stand(o, ASSETS[o.asset].cover as CellKind); else if (STOPS.has(o.id)) stand(o, 'eau');
 
 /** Tout ce qui est posé : le mobilier écrit, puis les mâts des rues en ligne. */
 const PLACED: MapObject[] = [...OBJECTS, ...QUARTER_OBJECTS, ...linePosts(LINES, (p) => {
   const cx = Math.floor(p.x), cz = Math.floor(p.z);
   return onMap(cx, cz) && ['trottoir', 'terre'].includes(GROUND_KINDS[ground[at(cx, cz)]]) && isFree(p);
-})];
+}, LAMPS_MOVED)];
 
 // --- Lieux ------------------------------------------------------------------------------
 
@@ -147,7 +160,9 @@ function isFree(p: { x: number; z: number }): boolean { return cells[at(Math.flo
 
 function buildWalkSpots(): WalkSpot[] {
   const streets = [...V1_STREETS.map((id) => BANLIEUE.streets[id]), ...NEW_STREETS.map((id) => ({ id, band: STREET_PLAN[id].band }))];
-  const nearest = (p: { x: number; z: number }): StreetId => {
+  // Hors de l'ancienne ville, aucune : `query.streetAt` dirait de même.
+  const nearest = (p: { x: number; z: number }): StreetId | null => {
+    if (p.x < OLD_TOWN.cx || p.z < OLD_TOWN.cz || p.x >= OLD_TOWN.cx + OLD_TOWN.w || p.z >= OLD_TOWN.cz + OLD_TOWN.d) return null;
     let best = streets[0].id as StreetId, gap = Infinity;
     for (const { id, band: r } of streets) {
       const d = Math.hypot(Math.max(r.cx - p.x, 0, p.x - r.cx - r.w), Math.max(r.cz - p.z, 0, p.z - r.cz - r.d));

@@ -1,0 +1,1097 @@
+{
+ "remplace": {
+  "lilas_maison_a": "bloc_maison"
+ },
+ "assets": {
+  "lilas_balancelle": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    2
+   ],
+   "size": [
+    2.2,
+    2.1,
+    1.4
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Balancelle à deux places sous sa toile."
+  },
+  "lilas_cabane": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    3
+   ],
+   "size": [
+    5.4,
+    7.6,
+    5.4
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Cabane perchée dans un vieux chêne, échelle vers +Z, lanterne."
+  },
+  "lilas_cafe": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    10
+   ],
+   "size": [
+    12,
+    8,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Café-tabac du quartier, logement au-dessus, store et bancs."
+  },
+  "lilas_cafe_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    10
+   ],
+   "size": [
+    12,
+    8,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_cafe`."
+  },
+  "lilas_etang": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    12,
+    8
+   ],
+   "size": [
+    12.4,
+    1.4,
+    8.4
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Étang du parc : berge de pierres, nénuphars, roseaux."
+  },
+  "lilas_etendoir": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    4,
+    1
+   ],
+   "size": [
+    3.6,
+    1.9,
+    1
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Fil à linge garni entre deux poteaux."
+  },
+  "lilas_fournil": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    10
+   ],
+   "size": [
+    12,
+    7,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Boulangerie-épicerie de plain-pied, toit à quatre pans, réserve à l’arrière."
+  },
+  "lilas_fournil_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    10
+   ],
+   "size": [
+    12,
+    7,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_fournil`."
+  },
+  "lilas_immeuble_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    13
+   ],
+   "size": [
+    16,
+    12,
+    13
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Petit immeuble de trois niveaux, balcons, toit de tuiles."
+  },
+  "lilas_immeuble_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    16,
+    13
+   ],
+   "size": [
+    16,
+    12,
+    13
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_immeuble_a`."
+  },
+  "lilas_kiosque": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    10
+   ],
+   "size": [
+    10,
+    9.6,
+    10
+   ],
+   "tris": 2500,
+   "cover": "mur",
+   "attach": [],
+   "note": "Grand kiosque à musique du parc : le repère des Lilas."
+  },
+  "lilas_kiosque_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    10
+   ],
+   "size": [
+    10,
+    9.6,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_kiosque`."
+  },
+  "lilas_maison_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Pavillon à étage, garage attenant à terrasse, porche, volets."
+  },
+  "lilas_maison_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    9
+   ],
+   "size": [
+    10,
+    6.5,
+    9
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_maison_a`."
+  },
+  "lilas_maison_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    13,
+    10
+   ],
+   "size": [
+    13,
+    5.4,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Plain-pied, toit à quatre pans, garage intégré, porche."
+  },
+  "lilas_maison_b2": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    13,
+    10
+   ],
+   "size": [
+    13,
+    5.4,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Variante de `lilas_maison_b`."
+  },
+  "lilas_maison_b2_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    13,
+    10
+   ],
+   "size": [
+    13,
+    5.4,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_maison_b2`."
+  },
+  "lilas_maison_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    13,
+    10
+   ],
+   "size": [
+    13,
+    5.4,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_maison_b`."
+  },
+  "lilas_maison_c": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    10
+   ],
+   "size": [
+    10,
+    8,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Maison à étage, ardoises, véranda sur le jardin."
+  },
+  "lilas_maison_c_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    10,
+    10
+   ],
+   "size": [
+    10,
+    8,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_maison_c`."
+  },
+  "lilas_maison_d": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    10
+   ],
+   "size": [
+    14,
+    6.6,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Longère de brique en L, aile à pignon sur rue."
+  },
+  "lilas_maison_d_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    14,
+    10
+   ],
+   "size": [
+    14,
+    6.6,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_maison_d`."
+  },
+  "lilas_maison_e": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    9,
+    12
+   ],
+   "size": [
+    9,
+    7,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Maison étroite, pignon sur rue, bow-window, pergola au fond."
+  },
+  "lilas_maison_e_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    9,
+    12
+   ],
+   "size": [
+    9,
+    7,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_maison_e`."
+  },
+  "lilas_maison_f": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    10
+   ],
+   "size": [
+    12,
+    9,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Maison de maître en pierre, quatre pans, lierre, deux cheminées."
+  },
+  "lilas_maison_f_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    12,
+    10
+   ],
+   "size": [
+    12,
+    9,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_maison_f`."
+  },
+  "lilas_maison_g": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    13,
+    10
+   ],
+   "size": [
+    13,
+    6.6,
+    10
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Pavillon clair et son extension à toit planté, grandes baies sur le jardin."
+  },
+  "lilas_maison_g_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    13,
+    10
+   ],
+   "size": [
+    13,
+    6.6,
+    10
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `lilas_maison_g`."
+  },
+  "lilas_nains": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    3
+   ],
+   "size": [
+    3,
+    1.25,
+    2.2
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Assemblée de nains de jardin autour d’un puits miniature."
+  },
+  "lilas_potager": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    4,
+    3
+   ],
+   "size": [
+    3.4,
+    1.3,
+    2.4
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Deux carrés de potager, tuteurs, arrosoir."
+  },
+  "lilas_tas_bois": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    1
+   ],
+   "size": [
+    2.4,
+    1.5,
+    0.9
+   ],
+   "tris": 400,
+   "cover": "basse",
+   "attach": [],
+   "note": "Bûches rangées sous une petite tôle."
+  },
+  "lilas_velo": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    2,
+    1
+   ],
+   "size": [
+    1.7,
+    1.05,
+    0.5
+   ],
+   "tris": 400,
+   "cover": "aucune",
+   "attach": [],
+   "note": "Vélo sur sa béquille, avant vers -X."
+  }
+ },
+ "manifest": {
+  "lilas_balancelle": {
+   "file": "ville/lilas_balancelle.glb",
+   "category": "accessoire",
+   "tris": 80,
+   "bytes": 3800,
+   "min": [
+    -1.1,
+    -0.008,
+    -0.627
+   ],
+   "max": [
+    1.1,
+    2.02,
+    0.627
+   ],
+   "animations": []
+  },
+  "lilas_cabane": {
+   "file": "ville/lilas_cabane.glb",
+   "category": "accessoire",
+   "tris": 256,
+   "bytes": 10660,
+   "min": [
+    -2.578,
+    -0.004,
+    -2.306
+   ],
+   "max": [
+    2.506,
+    7.378,
+    2.539
+   ],
+   "animations": []
+  },
+  "lilas_cafe": {
+   "file": "ville/lilas_cafe.glb",
+   "category": "batiment",
+   "tris": 1018,
+   "bytes": 22680,
+   "min": [
+    -6,
+    0,
+    -5
+   ],
+   "max": [
+    6,
+    8.38,
+    5
+   ],
+   "animations": []
+  },
+  "lilas_cafe_loin": {
+   "file": "ville/lilas_cafe_loin.glb",
+   "category": "batiment",
+   "tris": 56,
+   "bytes": 4996,
+   "min": [
+    -5.55,
+    0,
+    -4.5
+   ],
+   "max": [
+    5.55,
+    7.81,
+    4
+   ],
+   "animations": []
+  },
+  "lilas_etang": {
+   "file": "ville/lilas_etang.glb",
+   "category": "accessoire",
+   "tris": 247,
+   "bytes": 7464,
+   "min": [
+    -6.099,
+    -0.002,
+    -4.125
+   ],
+   "max": [
+    6.099,
+    1.322,
+    4.12
+   ],
+   "animations": []
+  },
+  "lilas_etendoir": {
+   "file": "ville/lilas_etendoir.glb",
+   "category": "accessoire",
+   "tris": 108,
+   "bytes": 4444,
+   "min": [
+    -1.743,
+    0,
+    -0.475
+   ],
+   "max": [
+    1.743,
+    1.87,
+    0.475
+   ],
+   "animations": []
+  },
+  "lilas_fournil": {
+   "file": "ville/lilas_fournil.glb",
+   "category": "batiment",
+   "tris": 898,
+   "bytes": 21972,
+   "min": [
+    -6,
+    0,
+    -5
+   ],
+   "max": [
+    6,
+    7.28,
+    5
+   ],
+   "animations": []
+  },
+  "lilas_fournil_loin": {
+   "file": "ville/lilas_fournil_loin.glb",
+   "category": "batiment",
+   "tris": 40,
+   "bytes": 4724,
+   "min": [
+    -5.65,
+    0,
+    -4.55
+   ],
+   "max": [
+    5.65,
+    6.66,
+    4.05
+   ],
+   "animations": []
+  },
+  "lilas_immeuble_a": {
+   "file": "ville/lilas_immeuble_a.glb",
+   "category": "batiment",
+   "tris": 1642,
+   "bytes": 37484,
+   "min": [
+    -8,
+    0,
+    -6.5
+   ],
+   "max": [
+    8,
+    13,
+    6.5
+   ],
+   "animations": []
+  },
+  "lilas_immeuble_a_loin": {
+   "file": "ville/lilas_immeuble_a_loin.glb",
+   "category": "batiment",
+   "tris": 70,
+   "bytes": 5252,
+   "min": [
+    -7.6,
+    0,
+    -5.8
+   ],
+   "max": [
+    7.6,
+    11.81,
+    5.5
+   ],
+   "animations": []
+  },
+  "lilas_kiosque": {
+   "file": "ville/lilas_kiosque.glb",
+   "category": "batiment",
+   "tris": 794,
+   "bytes": 20296,
+   "min": [
+    -5,
+    0,
+    -5
+   ],
+   "max": [
+    5,
+    9.6,
+    5
+   ],
+   "animations": []
+  },
+  "lilas_kiosque_loin": {
+   "file": "ville/lilas_kiosque_loin.glb",
+   "category": "batiment",
+   "tris": 92,
+   "bytes": 6104,
+   "min": [
+    -4.157,
+    0,
+    -4.157
+   ],
+   "max": [
+    4.157,
+    8.9,
+    4.157
+   ],
+   "animations": []
+  },
+  "lilas_maison_a": {
+   "file": "ville/lilas_maison_a.glb",
+   "category": "batiment",
+   "tris": 1185,
+   "bytes": 28768,
+   "min": [
+    -5,
+    0,
+    -4.5
+   ],
+   "max": [
+    5.04,
+    7.1,
+    4.5
+   ],
+   "animations": []
+  },
+  "lilas_maison_a_loin": {
+   "file": "ville/lilas_maison_a_loin.glb",
+   "category": "batiment",
+   "tris": 80,
+   "bytes": 5632,
+   "min": [
+    -4.75,
+    0,
+    -4.1
+   ],
+   "max": [
+    4.67,
+    6.36,
+    3.4
+   ],
+   "animations": []
+  },
+  "lilas_maison_b": {
+   "file": "ville/lilas_maison_b.glb",
+   "category": "batiment",
+   "tris": 910,
+   "bytes": 23560,
+   "min": [
+    -6.5,
+    0,
+    -5
+   ],
+   "max": [
+    6.502,
+    5.98,
+    5
+   ],
+   "animations": []
+  },
+  "lilas_maison_b2": {
+   "file": "ville/lilas_maison_b2.glb",
+   "category": "batiment",
+   "tris": 906,
+   "bytes": 23012,
+   "min": [
+    -6.502,
+    0,
+    -5
+   ],
+   "max": [
+    6.5,
+    5.98,
+    5
+   ],
+   "animations": []
+  },
+  "lilas_maison_b2_loin": {
+   "file": "ville/lilas_maison_b2_loin.glb",
+   "category": "batiment",
+   "tris": 52,
+   "bytes": 4944,
+   "min": [
+    -6.35,
+    0,
+    -4.45
+   ],
+   "max": [
+    6.35,
+    5.06,
+    4.05
+   ],
+   "animations": []
+  },
+  "lilas_maison_b_loin": {
+   "file": "ville/lilas_maison_b_loin.glb",
+   "category": "batiment",
+   "tris": 52,
+   "bytes": 4948,
+   "min": [
+    -6.35,
+    0,
+    -4.45
+   ],
+   "max": [
+    6.35,
+    5.06,
+    4.05
+   ],
+   "animations": []
+  },
+  "lilas_maison_c": {
+   "file": "ville/lilas_maison_c.glb",
+   "category": "batiment",
+   "tris": 988,
+   "bytes": 23708,
+   "min": [
+    -5,
+    0,
+    -5
+   ],
+   "max": [
+    5,
+    8.48,
+    5
+   ],
+   "animations": []
+  },
+  "lilas_maison_c_loin": {
+   "file": "ville/lilas_maison_c_loin.glb",
+   "category": "batiment",
+   "tris": 54,
+   "bytes": 5056,
+   "min": [
+    -4.65,
+    0,
+    -2.8
+   ],
+   "max": [
+    4.65,
+    7.81,
+    4.1
+   ],
+   "animations": []
+  },
+  "lilas_maison_d": {
+   "file": "ville/lilas_maison_d.glb",
+   "category": "batiment",
+   "tris": 1017,
+   "bytes": 24140,
+   "min": [
+    -7,
+    0,
+    -5
+   ],
+   "max": [
+    7,
+    6.18,
+    5
+   ],
+   "animations": []
+  },
+  "lilas_maison_d_loin": {
+   "file": "ville/lilas_maison_d_loin.glb",
+   "category": "batiment",
+   "tris": 70,
+   "bytes": 5400,
+   "min": [
+    -6.65,
+    0,
+    -4.6
+   ],
+   "max": [
+    6.65,
+    5.11,
+    4.65
+   ],
+   "animations": []
+  },
+  "lilas_maison_e": {
+   "file": "ville/lilas_maison_e.glb",
+   "category": "batiment",
+   "tris": 856,
+   "bytes": 21960,
+   "min": [
+    -4.5,
+    0,
+    -6
+   ],
+   "max": [
+    4.5,
+    7.58,
+    6
+   ],
+   "animations": []
+  },
+  "lilas_maison_e_loin": {
+   "file": "ville/lilas_maison_e_loin.glb",
+   "category": "batiment",
+   "tris": 66,
+   "bytes": 5308,
+   "min": [
+    -4.2,
+    0,
+    -3.55
+   ],
+   "max": [
+    4.2,
+    6.91,
+    5.05
+   ],
+   "animations": []
+  },
+  "lilas_maison_f": {
+   "file": "ville/lilas_maison_f.glb",
+   "category": "batiment",
+   "tris": 1046,
+   "bytes": 25372,
+   "min": [
+    -6,
+    0,
+    -5
+   ],
+   "max": [
+    6,
+    8.88,
+    5
+   ],
+   "animations": []
+  },
+  "lilas_maison_f_loin": {
+   "file": "ville/lilas_maison_f_loin.glb",
+   "category": "batiment",
+   "tris": 52,
+   "bytes": 4972,
+   "min": [
+    -5.45,
+    0,
+    -4.35
+   ],
+   "max": [
+    5.45,
+    8.16,
+    4.05
+   ],
+   "animations": []
+  },
+  "lilas_maison_g": {
+   "file": "ville/lilas_maison_g.glb",
+   "category": "batiment",
+   "tris": 845,
+   "bytes": 21516,
+   "min": [
+    -6.5,
+    0,
+    -5
+   ],
+   "max": [
+    6.5,
+    6.98,
+    5
+   ],
+   "animations": []
+  },
+  "lilas_maison_g_loin": {
+   "file": "ville/lilas_maison_g_loin.glb",
+   "category": "batiment",
+   "tris": 82,
+   "bytes": 5676,
+   "min": [
+    -5.97,
+    0,
+    -4.07
+   ],
+   "max": [
+    6.15,
+    6.31,
+    4
+   ],
+   "animations": []
+  },
+  "lilas_nains": {
+   "file": "ville/lilas_nains.glb",
+   "category": "accessoire",
+   "tris": 210,
+   "bytes": 7968,
+   "min": [
+    -1.313,
+    0,
+    -0.936
+   ],
+   "max": [
+    1.279,
+    1.18,
+    0.962
+   ],
+   "animations": []
+  },
+  "lilas_potager": {
+   "file": "ville/lilas_potager.glb",
+   "category": "accessoire",
+   "tris": 254,
+   "bytes": 7536,
+   "min": [
+    -1.6,
+    0,
+    -1.1
+   ],
+   "max": [
+    1.6,
+    1.3,
+    1.1
+   ],
+   "animations": []
+  },
+  "lilas_tas_bois": {
+   "file": "ville/lilas_tas_bois.glb",
+   "category": "accessoire",
+   "tris": 120,
+   "bytes": 4028,
+   "min": [
+    -1.2,
+    0,
+    -0.475
+   ],
+   "max": [
+    1.2,
+    1.44,
+    0.475
+   ],
+   "animations": []
+  },
+  "lilas_velo": {
+   "file": "ville/lilas_velo.glb",
+   "category": "accessoire",
+   "tris": 178,
+   "bytes": 6068,
+   "min": [
+    -0.825,
+    -0.011,
+    -0.25
+   ],
+   "max": [
+    0.825,
+    0.97,
+    0.25
+   ],
+   "animations": []
+  }
+ }
+}

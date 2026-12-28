@@ -39,5 +39,6 @@ export function roadside(streets: readonly LaidStreet[]): (x: number, z: number)
   return (x, z) => boxes.some((b) => x > b.x0 && z > b.z0 && x < b.x1 && z < b.z1 && reach(b.s.path, { x, z }) <= b.half);
 }
 /** Feux et lampadaires, à ajouter après le mobilier écrit. */
-export const linePosts = (l: Lines, free: (p: Vec2) => boolean): MapObject[] => postsOf([...l.roads.values()], l.knots, free);
+/** `moved` : lampadaires avancés le long de leur rue, en mètres, sous le même nom. */
+export const linePosts = (l: Lines, free: (p: Vec2) => boolean, moved?: Readonly<Record<string, number>>): MapObject[] => postsOf([...l.roads.values()], l.knots, free, moved);
 export { overrun } from './lanes';

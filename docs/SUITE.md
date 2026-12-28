@@ -44,14 +44,32 @@ Vague 2, étape par étape. Mode d'emploi pour la suite : `docs/grande-carte/ETA
 - Étape 7, étages : deux immeubles d'essai où l'on entre (4 et 3 étages), escalier, ascenseur, appartements ouverts. L'étage a l'angle de l'immeuble. Captures : `docs/art/grande-carte/vague2/`.
 
 ## Prochaine action
-1. Rue des Acacias : remonter la prise à 36-42 % (22 % aujourd'hui), par la place des abris et des postes.
-2. Vague 4 : les quartiers. D'abord fiche de style et boîte de pièces commune (blender-ville), puis un agent par quartier.
+1. Fait en vague 4, pas encore commité : boîte de pièces et fiche de style (`docs/ASSETS.md`), format des parcelles (`docs/grande-carte/QUARTIERS.md`), rue des Acacias revenue à 40 %, `npm run assets` branché sur les quartiers.
+2. En cours : huit agents `blender-ville`, un par quartier (vieille, affaires, corniche, terrasses, lilas, cedres, fonderies, tour de la ville), consigne `docs/grande-carte/CONSIGNE-QUARTIER.md` ; `dev-rendu` sur le chargement (4,0 s vers 2,5 s), les modèles par quartier, les berges, la pelouse sur pavés.
+3. Ensuite : regarder chaque quartier, `node tools/blender/quartier.mjs --fusion`, contrôles, `integrateur`, une photo de jour et de nuit par quartier à Baptiste, commit, puis vague 5 sans attendre.
 
 ## Demandes de Baptiste du 27 décembre, le soir
 - « Je n'ai pas de planque au début du jeux, dans le lore je vais squatter le garage » : écrit dans `docs/PROMPT-SUITE.md` (C2, chapitre 3, E5). À faire dans « Une vraie vie » ; le jeu actuel démarre encore avec la planque.
 - « Dommage qu'il reste le gros bloc carré en bas non ? essaye d'un peu changer ça » : l'intérieur de l'ancienne ville peut changer aussi (rues, quai, bâtiments), en gardant identités, adresses, habitants et combats. Confié à `dev-monde`, vague 3. À vérifier sur la vue de haut avant le commit.
 - « je viens d'un bateau donc j'apparais au port après avoir fuit mon pays » : écrit dans `docs/PROMPT-SUITE.md`, C1 à C3 (cargo, quai du Port, pays jamais nommé, dernière scène au port). Le quai d'arrivée est réservé dès la vague 3 de la carte.
 - Il veut entrer dans les immeubles et choisir son étage : prévu, 15 immeubles, vague 5. En faire plus si la fluidité le permet.
+
+## Retours des agents de quartier (vague 4), à donner à `integrateur` ou `dev-monde`
+- Finis : affaires (26 bâtiments, 559 Ko), cedres (19 bâtiments, 378 Ko).
+- Fini : corniche (38 bâtiments, 479 Ko). Demandes : pontons praticables et bateaux sur la mer (`dev-monde` : `reseau.json`, `check-streets.mjs`) ; faire tourner le nœud `roue` de `corniche_grande_roue`, axe Z, centre à 17,6 m (`dev-rendu`) ; tables devant ROSA et le restaurant.
+- Fini : vieille (157 bâtiments, 799 Ko). À juger en jeu : portes à l'allée gênée ; 4 abris à la prise Tisserands (vague 6).
+- En cours chez `dev-monde` : plantage de `openScene` dans une rue hors état, bateaux et pontons sur la mer, lampadaire du manoir.
+- Finis : fonderies (414 Ko), terrasses (26 bâtiments, 420 Ko). Les 31 volumes gris d'`ancienne.json` sont confiés à l'agent des Fonderies ; fumée, grande roue et réverbères à `dev-rendu`.
+- Finis : campagne, periphérie, zone, bois et les deux côtes (1 199 Ko). Cinq maisons abandonnées gardées pour la suite. Demandé à `dev-rendu` : faisceau du phare, arbres dans les cours, trou d'eau ; à `dev-monde` : trottoirs des sorties de ville.
+- Fini : lilas (47 bâtiments, 400 Ko). Lampes de porche invisibles la nuit ; l'immeuble sert sept fois.
+- Assemblage fait : 249 modèles fusionnés (4,77 Mo, 16,1 Mo pour tout le jeu), plus aucun volume gris. Rues, stabilité, core, tsc, check-partout passent.
+- **VAGUE 4 FINIE, 28/12.** `npm run check` passe. 60 images par seconde, 95 appels au plus, 15,88 Mo au premier chargement, sauvegarde 103 Ko. Restes : chargement 3,0 s pour 2,5 visées ; à-coups de 100 à 217 ms à 144 km/h dans les virages serrés de la ville (morceaux bâtis en retard) ; Conteneurs trop facile (vague 7). **Suite : vague 5, un immeuble complet d'abord.**
+- **28/12, 2 h 26 : Mac sur batterie à 19 %.** Copie de secours de toute la vague 4 sur la branche `secours-vague4` (d483ab1), sans rien changer à `grande-carte`. Après une coupure : `git status`, les fichiers sont normalement tous là.
+- `foot.ts` posé (0 porte sans itinéraire), eau corrigée à 17 h et sous la pluie ; à vérifier en photo à 19 h et 22 h. Définition vue à 0,52 sur batterie : à remesurer Mac branché. 144 liens à pied dont le trait coupe un obstacle : `dev-carte`, plus tard.
+- Tour de la ville fait par l'`integrateur`. Reste : `foot.ts` (45 portes), saccade d'itinéraire et groupe `essai` de check-save (`dev-combat`), couleur de l'eau (`dev-rendu`), mesures de temps Mac branché, `npm run check`, commit. Conteneurs se prend à 68 % (54 au départ) : `equilibrage`, vague 7.
+- Fait ou en cours avant le commit : trois recalages de sauvegarde (`dev-monde`), voiture qui s'enfonce dans un mur (`dev-combat`), tour de la ville et `npm run check` (`integrateur`).
+- cedres : lampadaire de rue planté devant la grille du manoir, à déplacer (réseau) ; objet dans l'axe de trois portes. Rondes de vigiles à faire en vague 6.
+- affaires : `commerce_a` et `commerce_b` servent cinq fois chacun, à juger en jeu ; abris des trois rues à prendre à recompter (vague 6).
 
 ## Pour la vague 4 (les quartiers)
 - Le chargement est passé de 2,5 à 4,0 s : à reprendre par `dev-rendu` et `dev-monde`, avant d'ajouter des modèles.

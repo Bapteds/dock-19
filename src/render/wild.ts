@@ -8,12 +8,12 @@ import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { cellAt, groundAt, inContour, inMap } from '../core/query';
 import type { MapDef, Vec2 } from '../core/types';
 import type { Library } from './assets';
-import { overlaps, type Land } from './land';
+import { overlaps, POND_DROP, type Land } from './land';
 import type { Sector } from './sectors';
 import { patchMaterial, seeded, TREE } from './shared';
 
-type Shape = 'feuillu' | 'bouquet' | 'sapin' | 'buisson' | 'botte';
-const SHAPES: readonly Shape[] = ['feuillu', 'bouquet', 'sapin', 'buisson', 'botte'];
+type Shape = 'feuillu' | 'bouquet' | 'sapin' | 'buisson' | 'botte' | 'roseau';
+const SHAPES: readonly Shape[] = ['feuillu', 'bouquet', 'sapin', 'buisson', 'botte', 'roseau'];
 /** Rangs de la palette. */
 const WOOD = 22, LEAF = 38, DARK = 37, STRAW = 27;
 
@@ -53,6 +53,17 @@ function shapeOf(s: Shape): BufferGeometry {
   if (s === 'bouquet') return join([{ g: trunk(0.17, 2.2), ink: WOOD }, { g: crown(1.7, 0.6, 3.6, 0.2, 1, 9), ink: DARK, round: [0, 3.7, 0] }, { g: crown(1.45, -0.9, 3.9, -0.5, 0, 12), ink: LEAF, round: [0, 3.7, 0] }, { g: crown(1.2, 0.1, 5.2, -0.1, 0, 15), ink: LEAF, round: [0, 3.7, 0] }]);
   if (s === 'sapin') return join([{ g: trunk(0.18, 1.4), ink: WOOD }, ...[[1.9, 3, 2.5], [1.45, 2.7, 4.2], [0.95, 2.4, 5.8]].map(([r, h, y], i) => ({ g: new ConeGeometry(r, h, 7, 1).rotateY(i).translate(0, y, 0), ink: DARK }))]);
   if (s === 'buisson') return join([{ g: crown(0.95, 0, 0.55, 0, 1, 21), ink: LEAF, round: [0, 0.3, 0] }]);
+  if (s === 'roseau') {
+    // Une touffe : tiges penchées vers le dehors, quelques-unes finies par une massette.
+    const rand = seeded(57), parts: Parameters<typeof join>[0] = [];
+    for (let i = 0; i < 15; i++) {
+      const a = i * 2.4, r = 0.1 + 0.42 * Math.sqrt(i / 15), h = 1.15 + rand() * 0.75, lean = 0.1 + r * 0.32;
+      const set = (g: BufferGeometry) => g.rotateZ(-lean).rotateY(-a).translate(Math.cos(a) * r, 0, Math.sin(a) * r);
+      parts.push({ g: set(new ConeGeometry(0.05, h, 3, 1, true).translate(0, h / 2, 0)), ink: i % 5 === 0 ? STRAW : i % 2 ? LEAF : DARK });
+      if (i % 5 === 1) parts.push({ g: set(new CylinderGeometry(0.055, 0.055, 0.3, 4).translate(0, h, 0)), ink: WOOD });
+    }
+    return join(parts);
+  }
   return join([{ g: new CylinderGeometry(0.75, 0.75, 1.3, 9).rotateZ(Math.PI / 2).translate(0, 0.72, 0), ink: STRAW }]);
 }
 
@@ -95,7 +106,7 @@ export class Wild {
     const { map, land } = this, X1 = map.x0 + map.width, Z1 = map.z0 + map.depth, own = sector.rect;
     // Un morceau du bord plante aussi ce qu'on voit au-delà de la carte.
     const west = own.cx <= map.x0 ? OUT : 0, north = own.cz <= map.z0 ? OUT : 0, east = own.cx + own.w >= X1 ? X1 + OUT - own.cx - own.w : 0, south = own.cz + own.d >= Z1 ? Z1 + OUT - own.cz - own.d : 0;
-    const r = { cx: own.cx - west, cz: own.cz - north, w: own.w + west + east, d: own.d + north + south }, rand = seeded(4001 + sector.key * 7), grove: Grove = { feuillu: [], bouquet: [], sapin: [], buisson: [], botte: [] }, tint = new Color();
+    const r = { cx: own.cx - west, cz: own.cz - north, w: own.w + west + east, d: own.d + north + south }, rand = seeded(4001 + sector.key * 7), grove: Grove = { feuillu: [], bouquet: [], sapin: [], buisson: [], botte: [], roseau: [] }, tint = new Color();
     const box = { x0: r.cx, z0: r.cz, x1: r.cx + r.w, z1: r.cz + r.d }, terrains = land.terrains.filter((t) => overlaps(t.box, box));
     const clear = (x: number, z: number, by: number, wall: number, bare = false) => {
       for (const [u, v] of [[0, 0], [1, 0], [-1, 0], [0, 1], [0, -1], [0.7, 0.7], [-0.7, 0.7], [0.7, -0.7], [-0.7, -0.7]]) {
@@ -107,9 +118,12 @@ export class Wild {
       }
       return true;
     };
+    // Un pas devant chaque porte : rien n'y pousse.
+    const steps = map.entrances.filter((e) => e.pos.x > box.x0 - 6 && e.pos.x < box.x1 + 6 && e.pos.z > box.z0 - 6 && e.pos.z < box.z1 + 6).map((e) => ({ x: e.pos.x - Math.sin(e.heading) * 1.5, z: e.pos.z - Math.cos(e.heading) * 1.5 }));
     const put = (s: Shape, x: number, z: number, size: number, dry = 0) => {
       const a = rand() * 6.28, k = size * (0.8 + rand() * 0.45), h = k * (0.9 + rand() * 0.25), c = Math.cos(a) * k, d = Math.sin(a) * k, light = 0.62 + rand() * 0.42;
       tint.setRGB(light * (0.92 + dry * 0.5 + rand() ** 2 * 0.5), light, light * (0.86 - dry * 0.2));
+      if (steps.some((d) => Math.hypot(d.x - x, d.z - z) < (s === 'buisson' ? 1.6 : 2.4) * k)) return;
       grove[s].push(c, 0, -d, 0, 0, h, 0, 0, d, 0, c, 0, x, this.rise(x, z), z, 1, tint.r, tint.g, tint.b);
     };
     /** Bosquets de la campagne : quelques taches denses, le reste presque nu. */
@@ -119,7 +133,7 @@ export class Wild {
     for (let v = r.cz + STEP / 2; v < r.cz + r.d; v += STEP) {
       for (let u = r.cx + STEP / 2; u < r.cx + r.w; u += STEP) {
         const x = u + (rand() - 0.5) * STEP * 0.95, z = v + (rand() - 0.5) * STEP * 0.95, pick = rand(), kind = rand();
-        const spot = terrains.filter((t) => x > t.box.x0 && x < t.box.x1 && z > t.box.z0 && z < t.box.z1 && inContour(t.edge, { x, z })).map((t) => t.kind).sort((a, b) => Number(b !== 'parc') - Number(a !== 'parc'))[0];
+        const spot = terrains.filter((t) => x > t.box.x0 && x < t.box.x1 && z > t.box.z0 && z < t.box.z1 && inContour(t.edge, { x, z })).sort((a, b) => a.size - b.size)[0]?.kind;
         const { town, wood } = land.lookAt(x, z), old = map.origin;
         if (x > old.cx - 3 && x < old.cx + old.w + 3 && z > old.cz - 3) continue;
         let trees = 0, bushes = 0, pines = 0.12, dry = 0.1;
@@ -160,6 +174,25 @@ export class Wild {
           const x = a.x + ((b.x - a.x) * s) / long + (row() - 0.5) * 0.8, z = a.z + ((b.z - a.z) * s) / long + (row() - 0.5) * 0.8, tall = row(), skip = row();
           if (x < box.x0 || z < box.z0 || x >= box.x1 || z >= box.z1 || skip < 0.12 || !clear(x, z, tall < 0.09 ? 4 : 2.4, 1, true)) continue;
           if (tall < 0.09) put('feuillu', x, z, 0.95); else put('buisson', x, z, 0.95);
+        }
+      });
+      yield;
+    }
+    // Roseaux : une ceinture autour de chaque étang, les pieds dans l'eau, avec de rares trouées et rien contre un ponton.
+    for (const { points, box: b } of land.ponds) {
+      if (!overlaps(b, { x0: box.x0 - 3, z0: box.z0 - 3, x1: box.x1 + 3, z1: box.z1 + 3 })) continue;
+      const row = seeded(Math.round(b.x0 * 3 + b.z0 * 7) + 60000);
+      points.forEach((a, i) => {
+        const e = points[(i + 1) % points.length], long = Math.hypot(e.x - a.x, e.z - a.z);
+        for (let s = 0; s < long; s += 0.75) {
+          const u = (row() - 0.35) * 2.6, k = s / long, nx = (e.z - a.z) / long, nz = (a.x - e.x) / long, skip = row(), size = row(), mid = { x: a.x + (e.x - a.x) * k, z: a.z + (e.z - a.z) * k };
+          const side = land.depthAt(mid.x + nx, mid.z + nz) > land.depthAt(mid.x - nx, mid.z - nz) ? 1 : -1, x = mid.x + nx * side * u, z = mid.z + nz * side * u;
+          if (x < box.x0 || z < box.z0 || x >= box.x1 || z >= box.z1) continue;
+          const gap = 0.5 + 0.5 * Math.sin(x * 0.31 + 1.7) * Math.sin(z * 0.27 + 0.6);
+          if (skip < 0.12 + 0.5 * Math.max(0, gap - 0.62) / 0.38 || land.lookAt(x, z).wall > 0.12) continue;
+          put('roseau', x, z, 0.72 + size * 0.4, 0.3 + size * 0.4);
+          // Le pied suit le fond.
+          grove.roseau[grove.roseau.length - STRIDE + 13] = -POND_DROP * Math.max(0, Math.min(1, (u + 0.4) / 1.6));
         }
       });
       yield;

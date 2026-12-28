@@ -127,9 +127,17 @@ function build(map: MapDef): Foot {
   const from = nodes.map((p) => foothold(strict, p) ?? p);
   /** Un plus court chemin qui tourne ici longe l'obstacle : il ne va ni droit dessus, ni droit à l'opposé. */
   const turns = (i: number, ux: number, uz: number) => i < map.entrances.length || corners[i].some(([cx, cz]) => ux * cx * uz * cz <= SLACK);
+  // Cadre de chaque voie, un peu large : la distance exacte ne se mesure que dedans.
+  const frames = map.ways.map((way) => {
+    const box = { way, x0: Infinity, z0: Infinity, x1: -Infinity, z1: -Infinity };
+    const grow = (xa: number, za: number, xb: number, zb: number) => { box.x0 = Math.min(box.x0, xa - 0.01); box.z0 = Math.min(box.z0, za - 0.01); box.x1 = Math.max(box.x1, xb + 0.01); box.z1 = Math.max(box.z1, zb + 0.01); };
+    if (way.lines) for (const l of way.lines) for (const p of l.points) grow(p.x - l.half, p.z - l.half, p.x + l.half, p.z + l.half);
+    else grow(way.band.cx, way.band.cz, way.band.cx + way.band.w, way.band.cz + way.band.d);
+    return box;
+  });
   const wayOf = (a: Vec2, b: Vec2): WayId | null => {
     const mid = { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 };
-    return map.ways.find((way) => wayGap(way, mid) === 0)?.id ?? null;
+    return frames.find((f) => mid.x >= f.x0 && mid.x <= f.x1 && mid.z >= f.z0 && mid.z <= f.z1 && wayGap(f.way, mid) === 0)?.way.id ?? null;
   };
   const links: NavGraph['links'] = nodes.map(() => []);
   const old = nodes.map((p) => inRect(p, o));
@@ -191,7 +199,60 @@ function joinLines(map: MapDef, nodes: Vec2[], links: NavGraph['links'], strict:
   for (const i of corners) put(i);
   for (const i of corners) tie(i);
   map.entrances.forEach((e, i) => { if (!inRect(e.pos, o)) tie(i); });
+  leaveGardens(map, nodes, links, strict, from, add, link);
   // À la limite : tout ce qui est à moins de 40 m du bord, des deux côtés.
   const edge = (p: Vec2) => Math.min(Math.abs(p.x - o.cx), Math.abs(p.x - o.cx - o.w), Math.abs(p.z - o.cz), Math.abs(p.z - o.cz - o.d)) < TIE_REACH;
   for (let i = 0; i < first; i++) if (inRect(nodes[i], o) && edge(nodes[i])) tie(i);
+}
+
+/** Jusqu'où l'on cherche la sortie d'un jardin clos ou d'une cour, en cases visitées. */
+const YARD = 12000;
+/**
+ * Une haie, une clôture ou une maison voisine cache le trottoir : aucune ligne droite n'y mène. On sort alors case par case, par le passage,
+ * jusqu'au réseau, et le chemin tendu devient des nœuds. Sans cela, l'adresse n'aurait aucun trait à suivre.
+ */
+function leaveGardens(map: MapDef, nodes: Vec2[], links: NavGraph['links'], strict: Floor, from: Vec2[], add: (p: Vec2) => number, link: (a: number, b: number, wayId: WayId | null) => void): void {
+  const main = new Set<number>(), seen = new Uint8Array(nodes.length);
+  for (let i = 0; i < seen.length; i++) {
+    if (seen[i]) continue;
+    const group = [i];
+    seen[i] = 1;
+    for (let k = 0; k < group.length; k++) for (const { to } of links[group[k]!]!) if (!seen[to]) { seen[to] = 1; group.push(to); }
+    if (group.length > main.size) { main.clear(); for (const n of group) main.add(n); }
+  }
+  const at = (p: Vec2) => cellIndex(map, Math.floor(p.x), Math.floor(p.z)), goals = new Map<number, number>();
+  const join = (i: number) => { main.add(i); if (foothold(strict, nodes[i]!)) goals.set(at(nodes[i]!), i); };
+  for (const i of [...main]) join(i);
+  const w = strict.w, back = new Int32Array(w * strict.d).fill(-1), middle = (i: number): Vec2 => ({ x: (i % w) + strict.x0 + 0.5, z: Math.floor(i / w) + strict.z0 + 0.5 });
+  for (let door = 0; door < map.entrances.length; door++) {
+    if (main.has(door) || !foothold(strict, nodes[door]!)) continue;
+    const queue = [at(nodes[door]!)];
+    let end = -1;
+    back[queue[0]!] = queue[0]!;
+    for (let k = 0; k < queue.length && queue.length < YARD; k++) {
+      const i = queue[k]!, { x, z } = middle(i);
+      if (goals.has(i)) { end = i; break; }
+      for (const [dx, dz] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+        const next = i + dx + dz * w;
+        if (isFree(strict, Math.floor(x) + dx, Math.floor(z) + dz) && back[next] < 0) { back[next] = i; queue.push(next); }
+      }
+    }
+    if (end >= 0) {
+      const path = [end];
+      while (back[path[0]!] !== path[0]) path.unshift(back[path[0]!]!);
+      let last = door;
+      const goal = goals.get(end)!, pass = [door];
+      for (let k = 1; k < path.length; k++) {
+        // Tant que la ligne reste libre, on avance ; sinon on tourne à la case d'avant.
+        if (clear(strict, from[last]!, middle(path[k]!))) continue;
+        const turn = add(middle(path[k - 1]!));
+        link(last, turn, null);
+        pass.push(turn);
+        last = turn;
+      }
+      link(last, goal, null);
+      for (const n of pass) join(n);
+    }
+    for (const i of queue) back[i] = -1;
+  }
 }

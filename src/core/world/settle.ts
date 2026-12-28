@@ -21,6 +21,8 @@ const done = new WeakSet<GameState>();
 const REACH = 40, STEP = 0.5, OFF_LANE = 4, CLEAR = 6;
 /** Sortir de la chaussée vaut bien ce détour. */
 const OFF_ROAD = 12;
+/** Mètres de champ libre devant qui est reposé, d'un côté au moins : une encoche entre deux façades en biais est libre et reliée, mais on n'y marche pas. */
+const ROOM = 3;
 
 const reached = new WeakMap<MapDef, Uint8Array>();
 /** Cases où l'on va à pied depuis la porte de la planque, sur la carte nue. Une fois par carte, au premier besoin. */
@@ -84,21 +86,26 @@ export function settlePlaces(ctx: SimContext): number {
   // Une voiture qui roule n'est pas dans la grille.
   const under = (p: Vec2) => state.traffic.vehicles.some((v) => !apart(v.pos, p) && bodyDistance(v, p) < 0.4);
   const open = (x: number, z: number) => isWalkable(state, map, { cx: x, cz: z }) && !crowded(x, z) && !under({ x: x + 0.5, z: z + 0.5 });
-  /** Une caisse ne se pose pas devant les roues. */
-  const clear = (x: number, z: number) => open(x, z) && !state.traffic.vehicles.some((v) => bodyDistance(v, { x: x + 0.5, z: z + 0.5 }) < 4);
+  const roomy = (x: number, z: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => {
+    for (let k = 1; k <= ROOM; k++) if (!isWalkable(state, map, { cx: x + dx * k, cz: z + dz * k })) return false;
+    return true;
+  });
+  /** Libre mais coupé du reste de la ville : personne n'y va ni n'en sort. Une pièce fermée est normale, sauf pour l'équipe. */
+  const severed = (p: Vec2, own = false) => !isUpstairs(p) && !sortie?.civic && !(home && inside(p, home)) && !isReached(map, p) && (own || groundAt(map, p.x, p.z) !== 'interieur');
+  const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  /** Une caisse ne se pose pas devant les roues, ni dans un passage étroit : elle y enfermerait quelqu'un. */
+  const clear = (x: number, z: number) => open(x, z) && AROUND.every(([dx, dz]) => isWalkable(state, map, { cx: x + dx, cz: z + dz })) && !state.traffic.vehicles.some((v) => bodyDistance(v, { x: x + 0.5, z: z + 0.5 }) < 4);
   const free = (p: Vec2, accept = open): Vec2 => {
     moved++;
     // Dedans, on reste dedans : à l'étage, dans un lieu public, dans la maison ouverte.
     if (isUpstairs(p) || sortie?.civic) return freeSpot(state, map, p, p);
     if (home && inside(p, home)) return freeSpot(state, map, p, home.doorOutside);
-    return nearestOpen(map, p, accept);
+    return nearestOpen(map, p, (x, z) => accept(x, z) && roomy(x, z));
   };
 
   for (const u of [...units].sort((a, b) => Number(b === lead) - Number(a === lead))) {
     if (u.vehicleId !== null || u.life === 'parti') continue;
-    // Libre mais coupé du reste de la ville : lui ne s'en sortirait pas seul.
-    const cut = u.faction === 'equipe' && !isUpstairs(u.pos) && !sortie?.civic && !(home && inside(u.pos, home)) && !isReached(map, u.pos);
-    if (!stuck(u.pos) && !cut) continue;
+    if (!stuck(u.pos) && !severed(u.pos, u.faction === 'equipe')) continue;
     u.pos = free(u.pos);
     u.prevPos = { ...u.pos };
     u.path = [];
@@ -110,19 +117,22 @@ export function settlePlaces(ctx: SimContext): number {
   }
   follow();
   for (const b of state.npc.bodies) {
-    if (b.homeId !== null || b.vehicleId !== null || isUpstairs(b.pos) || !stuck(b.pos)) continue;
+    if (b.homeId !== null || b.vehicleId !== null || isUpstairs(b.pos) || (!stuck(b.pos) && !severed(b.pos))) continue;
     const own = units.find((u) => u.id === b.unitId);
     b.pos = own ? { ...own.pos } : free(b.pos);
   }
-  let shifted = false;
   for (const c of mission?.containers ?? []) {
-    const p = cellCenter(c.cell), beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, z]) => isWalkable(state, map, { ...c.cell, cx: c.cell.cx + x, cz: c.cell.cz + z }));
-    if (isUpstairs(p) || sortie?.civic || (home && inside(p, home)) || (c.kind === 'corps' ? !stuck(p) : beside)) continue;
+    const p = cellCenter(c.cell), beside = [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([x, z]) => {
+      // Une poche fermée entre des voitures garées est libre, mais personne n'y va.
+      const cx = c.cell.cx + x, cz = c.cell.cz + z;
+      return isWalkable(state, map, { ...c.cell, cx, cz }) && (isReached(map, { x: cx, z: cz }) || groundAt(map, cx, cz) === 'interieur');
+    });
+    if (isUpstairs(p) || sortie?.civic || (home && inside(p, home)) || (c.kind === 'corps' ? !stuck(p) && !severed(p) : beside)) continue;
     const own = c.unitId === null ? null : units.find((u) => u.id === c.unitId);
     c.cell = toCell(own ? own.pos : free(p, clear));
-    shifted = true;
+    // La suivante doit voir celle-ci.
+    mission!.memo.grille = Number(mission!.memo.grille ?? 0) + 1;
   }
-  if (shifted) mission!.memo.grille = Number(mission!.memo.grille ?? 0) + 1;
 
   // Rendez-vous, secours, événements : leur lieu doit rester un lieu où aller. La carte nue suffit.
   const places: { pos?: Vec2 | null; from?: Vec2; to?: Vec2; dropoff?: Vec2 | null }[] = [...state.city.events, ...state.crime.calls, ...state.phone.deals, ...state.phone.incidents, ...state.phone.trips, ...state.contracts.list, ...state.contracts.list.flatMap((c) => c.target.routine.map(({ pos }) => ({ pos })))];
@@ -149,6 +159,8 @@ function settleVehicle(ctx: SimContext, v: Vehicle): boolean {
   const wall = (c: SimContext, cx: number, cz: number) => solid(c, cx, cz)
     && !(parked && cellAt(map, cx, cz) === 'libre' && bodyDistance(was, { x: cx + 0.5, z: cz + 0.5 }) === 0);
   const fits = (p: Vec2, h: number, form: Shape) => touch(ctx, { x: p.x, z: p.z, h, level: p.level }, form, [], wall).depth <= SKIN;
+  /** Là où on la pose : sa forme dessinée et sa forme au volant, dont les coins dépassent. */
+  const settles = (p: Vec2, h: number) => fits(p, h, shape) && fits(p, h, driveShape(v.model));
   const alone = (p: Vec2) => !others.some((o) => !apart(o.pos, p) && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < (shapeOf(o.model).l + shape.l) / 2);
   const inTown = (p: Vec2) => inMap(map, p.x - 1, p.z - 1) && inMap(map, p.x + 1, p.z + 1);
   const put = (p: Vec2, h: number) => {
@@ -203,7 +215,7 @@ function settleVehicle(ctx: SimContext, v: Vehicle): boolean {
     const turns = Math.ceil((2 * Math.PI * r) / STEP);
     for (const h of [v.heading, 0, Math.PI / 2]) for (let i = 0; i < turns; i++) {
       const a = (2 * Math.PI * i) / turns, p = { x: from.x + Math.sin(a) * r, z: from.z + Math.cos(a) * r };
-      if (!inTown(p) || !isReached(map, p) || !fits(p, h, shape) || !alone(p) || (roomy && !leaves(p, h))) continue;
+      if (!inTown(p) || !isReached(map, p) || !settles(p, h) || !alone(p) || (roomy && !leaves(p, h))) continue;
       put(p, h);
       return true;
     }

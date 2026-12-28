@@ -7,12 +7,12 @@ import {
   InstancedBufferGeometry, Matrix4, Mesh, Quaternion, Vector3, type Object3D, type OrthographicCamera, type SkinnedMesh,
 } from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
-import { MeshoptSimplifier } from 'meshoptimizer/simplifier';
-import type { CharacterModel, Library } from './assets';
+import type { Library } from './assets';
 import { FAR_VIEW, sexOf } from './characters';
 import { SHAPE, type Marks } from './marks';
 import { REFLECT_LAYER } from './shared';
 import { PEOPLE_ORDER, PoseTexture, skinDepth, skinMaterial } from './skin';
+import type { SlimAsk, SlimBack } from './slim';
 
 export type CrowdAnim = 'attente' | 'marche' | 'course' | 'panique' | 'mains_levees' | 'accroupi' | 'filme'
   | 'assis' | 'discute' | 'fume' | 'telephone' | 'salue';
@@ -115,26 +115,25 @@ function clothes(mesh: SkinnedMesh): BufferAttribute {
   return new BufferAttribute(out, 1);
 }
 
-/** Même maillage, moins de triangles : sommets et attributs d'origine, indices réduits puis tassés. */
-function lighten(g: BufferGeometry): BufferGeometry {
-  const { position: p, normal: n, color: c } = g.attributes;
-  const pos = new Float32Array(p.count * 3), attrs = new Float32Array(p.count * 6);
-  for (let i = 0; i < p.count; i++) {
-    pos.set([p.getX(i), p.getY(i), p.getZ(i)], i * 3);
-    attrs.set([n.getX(i), n.getY(i), n.getZ(i), c.getX(i), c.getY(i), c.getZ(i)], i * 6);
+/** Ce que `slim.ts` attend : places, puis normales et couleurs. */
+function toSlim(id: string, g: BufferGeometry): SlimAsk {
+  const { position: p, normal: n, color: c } = g.attributes, pos = new Float32Array(p.count * 3), attrs = new Float32Array(p.count * 6);
+  for (let i = 0, a = 0, b = 0; i < p.count; i++) {
+    pos[a++] = p.getX(i); pos[a++] = p.getY(i); pos[a++] = p.getZ(i);
+    attrs[b++] = n.getX(i); attrs[b++] = n.getY(i); attrs[b++] = n.getZ(i); attrs[b++] = c.getX(i); attrs[b++] = c.getY(i); attrs[b++] = c.getZ(i);
   }
-  const index = Uint32Array.from(g.index!.array);
-  const [less] = MeshoptSimplifier.simplifyWithAttributes(index, pos, 3, attrs, 6, [0.15, 0.15, 0.15, 1, 1, 1], null, LIGHT_TRIS * 3, 0.03, ['Permissive', 'Prune']);
-  const [remap, count] = MeshoptSimplifier.compactMesh(less);
-  const out = new BufferGeometry();
+  return { id, index: Uint32Array.from(g.index!.array), pos, attrs, tris: LIGHT_TRIS };
+}
+/** Même maillage, moins de triangles : sommets et attributs d'origine, indices réduits puis tassés. */
+function lightened(g: BufferGeometry, { index, remap, count }: SlimBack): BufferGeometry {
+  const out = new BufferGeometry(), total = g.attributes.position.count;
   for (const [name, a] of Object.entries(g.attributes)) {
     const Kind = a.array.constructor as new (length: number) => Float32Array;
     const b = new BufferAttribute(new Kind(count * a.itemSize), a.itemSize, a.normalized);
-    for (let i = 0; i < p.count; i++) if (remap[i] < count) for (let k = 0; k < a.itemSize; k++) b.setComponent(remap[i], k, a.getComponent(i, k));
+    for (let i = 0; i < total; i++) if (remap[i] < count) for (let k = 0; k < a.itemSize; k++) b.setComponent(remap[i], k, a.getComponent(i, k));
     out.setAttribute(name, b);
   }
-  // `compactMesh` a déjà réécrit `less` avec les nouveaux numéros.
-  out.setIndex(new BufferAttribute(count > 65535 ? less : Uint16Array.from(less), 1));
+  out.setIndex(new BufferAttribute(count > 65535 ? index : Uint16Array.from(index), 1));
   return out;
 }
 
@@ -148,7 +147,8 @@ class Kind {
   private place = new InstancedBufferAttribute(new Float32Array(PER_MODEL * 4), 4);
   private pose = new InstancedBufferAttribute(new Float32Array(PER_MODEL * 4), 4);
   private tint = new InstancedBufferAttribute(new Float32Array(PER_MODEL * 4), 4);
-  private owned: BufferGeometry;
+  private owned: BufferGeometry | null = null;
+  readonly base: BufferGeometry;
   private n = 0;
 
   constructor(source: BufferGeometry, cloth: BufferAttribute, material: Mesh['material'], depth: Mesh['customDepthMaterial']) {
@@ -156,23 +156,28 @@ class Kind {
     base.index = source.index;
     for (const name of ['position', 'normal', 'color', 'skinIndex', 'skinWeight']) base.setAttribute(name, source.attributes[name]);
     base.setAttribute('aCloth', cloth);
-    this.owned = lighten(base);
+    this.base = base;
     this.attrs = [this.place, this.pose, this.tint];
-    const instanced = (g: BufferGeometry) => {
-      const out = new InstancedBufferGeometry();
-      out.index = g.index;
-      for (const [name, a] of Object.entries(g.attributes)) out.setAttribute(name, a);
-      (['iPlace', 'iPose', 'iTint'] as const).forEach((name, i) => out.setAttribute(name, this.attrs[i].setUsage(DynamicDrawUsage)));
-      return out;
-    };
-    this.full = instanced(base);
-    this.light = instanced(this.owned);
+    // Le modèle allégé arrive un peu après (`slim.ts`) : d'ici là, l'entier sert partout.
+    this.full = this.light = this.instanced(base);
     this.mesh = new Mesh(this.full, material);
     this.mirror = new Mesh(this.light, material);
     this.mirror.layers.set(REFLECT_LAYER);
     this.mesh.receiveShadow = this.mirror.receiveShadow = true;
     this.mesh.customDepthMaterial = depth;
     for (const m of [this.mesh, this.mirror]) { m.frustumCulled = false; m.matrixAutoUpdate = false; m.renderOrder = PEOPLE_ORDER; }
+  }
+  private instanced(g: BufferGeometry): InstancedBufferGeometry {
+    const out = new InstancedBufferGeometry();
+    out.index = g.index;
+    for (const [name, a] of Object.entries(g.attributes)) out.setAttribute(name, a);
+    (['iPlace', 'iPose', 'iTint'] as const).forEach((name, i) => out.setAttribute(name, this.attrs[i].setUsage(DynamicDrawUsage)));
+    return out;
+  }
+  slim(back: SlimBack): void {
+    this.owned = lightened(this.base, back);
+    this.light = this.instanced(this.owned);
+    this.mirror.geometry = this.light;
   }
   begin(): void { this.n = 0; }
   push(p: CrowdPerson, a: number, b: number, mix: number, presence: number, tint: Color | null): void {
@@ -192,7 +197,7 @@ class Kind {
     if (!this.n) return;
     for (const a of this.attrs) { a.clearUpdateRanges(); a.addUpdateRange(0, this.n * a.itemSize); a.needsUpdate = true; }
   }
-  dispose(): void { this.full.dispose(); this.light.dispose(); this.owned.dispose(); }
+  dispose(): void { this.full.dispose(); this.light.dispose(); this.owned?.dispose(); }
 }
 
 export class Crowd {
@@ -206,8 +211,9 @@ export class Crowd {
   private mark = 0;
   private spare: string | null;
 
-  /** À appeler une fois avant le premier `new Crowd`. */
-  static ready(): Promise<void> { return MeshoptSimplifier.ready; }
+  /** Modèles en train d'être cuits, le premier d'abord. */
+  private oven: { id: string; steps: Generator<void, Kind> }[] = [];
+  private slimmer: Worker | null = null;
 
   constructor(private lib: Library) {
     const longest = ANIMS.reduce((n, a) => n + Math.max(...(['m', 'f'] as const).map((s) => this.framesOf(this.recipeOf(s, a).clip, a))), 0);
@@ -216,8 +222,31 @@ export class Crowd {
     this.depth = skinDepth('crowd', { value: this.poses.texture });
     const civil = [...lib.characters.keys()].filter((id) => id.startsWith('passant'));
     this.spare = civil[0] ?? lib.characters.keys().next().value ?? null;
-    for (const id of civil) this.kind(id);
+    // Un modèle qui n'arrive pas d'ici garde son corps entier : plus lourd de loin, jamais absent.
+    this.slimmer = new Worker(new URL('./slim.ts', import.meta.url), { type: 'module' });
+    this.slimmer.onmessage = ({ data }: MessageEvent<SlimBack>) => this.kinds.get(data.id)?.slim(data);
+    for (const id of civil.slice(0, MAX_MODELS)) if (this.usable(id)) this.oven.push({ id, steps: this.bake(id) });
   }
+
+  /** Cuit les passants petit à petit, pendant le menu. Celui dont on a besoin avant se finit d'un coup. */
+  warm(budget: number): void {
+    const start = performance.now();
+    while (this.oven.length && performance.now() - start < budget) {
+      const { id, steps } = this.oven[0], { done, value } = steps.next();
+      if (!done) continue;
+      this.oven.shift();
+      this.serve(id, value);
+      // La texture des poses part en une fois, quand tout y est.
+      if (!this.oven.length) this.poses.commit();
+    }
+  }
+  private serve(id: string, k: Kind): void {
+    this.kinds.set(id, k);
+    this.group.add(k.mesh, k.mirror);
+    const ask = toSlim(id, k.base);
+    this.slimmer?.postMessage(ask, [ask.index.buffer, ask.pos.buffer, ask.attrs.buffer]);
+  }
+  private usable(id: string): boolean { return this.lib.characters.has(id) && this.lib.clips[sexOf(id)].size > 0; }
 
   private recipeOf(sex: 'm' | 'f', anim: CrowdAnim): { clip: AnimationClip | null; arms: Pose } {
     const set = this.lib.clips[sex], { clip, arms, instead } = RECIPES[anim], found = set.get(clip);
@@ -228,19 +257,24 @@ export class Crowd {
     return clip ? Math.max(2, Math.round(clip.duration * (RECIPES[anim].slow ? SLOW_FPS : FPS))) : 0;
   }
 
-  /** Cuit un modèle au premier usage, environ 20 ms. Ceux des passants le sont au chargement. */
+  /** Cuit un modèle au premier usage, environ 20 ms. Ceux des passants le sont pendant le menu (`warm`). */
   private kind(id: string): Kind | null {
     const known = this.kinds.get(id);
     if (known !== undefined) return known;
-    const model = this.lib.characters.get(id), sex = sexOf(id);
-    const usable = !!model && !!this.lib.clips[sex].size && [...this.kinds.values()].filter(Boolean).length < MAX_MODELS;
-    const k = usable ? this.bake(model, sex) : null;
-    this.kinds.set(id, k);
-    if (k) this.group.add(k.mesh, k.mirror);
-    return k;
+    const at = this.oven.findIndex((o) => o.id === id);
+    if (at < 0 && (!this.usable(id) || [...this.kinds.values()].filter(Boolean).length + this.oven.length >= MAX_MODELS)) { this.kinds.set(id, null); return null; }
+    const steps = at < 0 ? this.bake(id) : this.oven.splice(at, 1)[0].steps;
+    for (;;) {
+      const { done, value } = steps.next();
+      if (!done) continue;
+      this.serve(id, value);
+      this.poses.commit();
+      return value;
+    }
   }
 
-  private bake(model: CharacterModel, sex: 'm' | 'f'): Kind {
+  private *bake(id: string): Generator<void, Kind> {
+    const model = this.lib.characters.get(id)!, sex = sexOf(id);
     const body = clone(model.scene);
     let skin: SkinnedMesh | null = null;
     body.traverse((o) => { if ((o as SkinnedMesh).isSkinnedMesh) skin ??= o as SkinnedMesh; });
@@ -248,7 +282,11 @@ export class Crowd {
     const kind = new Kind(mesh.geometry, clothes(mesh), this.material, this.depth);
     const mixer = new AnimationMixer(body);
     const m = new Matrix4();
+    // Ses lignes sont prises d'avance : deux modèles peuvent se cuire en même temps.
+    let next = this.rows;
+    this.rows += ANIMS.reduce((n, a) => n + this.framesOf(this.recipeOf(sex, a).clip, a), 0);
     for (const anim of ANIMS) {
+      yield;
       const made = this.recipeOf(sex, anim), clip = made.clip!, frames = this.framesOf(clip, anim);
       mixer.stopAllAction();
       mixer.clipAction(clip).reset().play();
@@ -256,13 +294,12 @@ export class Crowd {
         mixer.setTime((f / frames) * clip.duration);
         body.updateMatrixWorld(true);
         pose(body, made.arms);
-        this.poses.write(this.rows + f, mesh, m);
+        this.poses.write(next + f, mesh, m);
       }
-      kind.tracks[anim] = { row: this.rows, frames, duration: clip.duration, pace: RECIPES[anim].pace?.[sex] ?? 0 };
-      this.rows += frames;
+      kind.tracks[anim] = { row: next, frames, duration: clip.duration, pace: RECIPES[anim].pace?.[sex] ?? 0 };
+      next += frames;
     }
     mixer.uncacheRoot(body);
-    this.poses.commit();
     return kind;
   }
 
@@ -309,6 +346,7 @@ export class Crowd {
   }
 
   dispose(): void {
+    this.slimmer?.terminate();
     for (const k of this.kinds.values()) k?.dispose();
     this.material.dispose();
     this.depth.dispose();

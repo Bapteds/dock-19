@@ -1,0 +1,588 @@
+{
+ "remplace": {
+  "zone_commerce_a": "bloc_commerce",
+  "zone_commerce_b": "bloc_commerce"
+ },
+ "assets": {
+  "zone_commerce_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Magasin de meubles MOBILO, auvent, réserve à quai."
+  },
+  "zone_commerce_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `zone_commerce_a`."
+  },
+  "zone_commerce_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Bowling STRIKE : façade orange, quille géante sur le toit."
+  },
+  "zone_commerce_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    15,
+    12
+   ],
+   "size": [
+    15,
+    5,
+    12
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `zone_commerce_b`."
+  },
+  "zone_dino": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    4
+   ],
+   "size": [
+    2.9,
+    4.4,
+    5.1
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Dinosaure de béton d’un mini-golf disparu. Curiosité de la zone."
+  },
+  "zone_enseigne_a": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    1
+   ],
+   "size": [
+    5.2,
+    12.1,
+    1.3
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Enseigne haute à deux caissons."
+  },
+  "zone_enseigne_b": {
+   "folder": "ville",
+   "category": "accessoire",
+   "cells": [
+    3,
+    1
+   ],
+   "size": [
+    4.6,
+    10.1,
+    1.3
+   ],
+   "tris": 400,
+   "cover": "haute",
+   "attach": [],
+   "note": "Enseigne haute de la station."
+  },
+  "zone_grande_a": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    36,
+    24
+   ],
+   "size": [
+    36,
+    8.6,
+    24
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Grande surface PRIMO : bardage clair, sas vitré sous auvent orange, quais à l’arrière, toit de zinc et lanterneaux."
+  },
+  "zone_grande_a_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    36,
+    24
+   ],
+   "size": [
+    36,
+    8.6,
+    24
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `zone_grande_a`."
+  },
+  "zone_grande_b": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    36,
+    24
+   ],
+   "size": [
+    36,
+    7.6,
+    24
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Magasin de bricolage et jardin VERDO : tôle bleue, serre accolée, cour de matériaux."
+  },
+  "zone_grande_b_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    36,
+    24
+   ],
+   "size": [
+    36,
+    7.6,
+    24
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `zone_grande_b`."
+  },
+  "zone_lavage": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    13,
+    8
+   ],
+   "size": [
+    13,
+    5,
+    8
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Station de lavage : trois boxes ouverts, brosses bleues."
+  },
+  "zone_lavage_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    13,
+    8
+   ],
+   "size": [
+    13,
+    5,
+    8
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `zone_lavage`."
+  },
+  "zone_station": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    20,
+    15
+   ],
+   "size": [
+    20,
+    6,
+    15
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "Station-service SOLAR : auvent éclairé, quatre pompes, boutique au fond, gonflage."
+  },
+  "zone_station_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    20,
+    15
+   ],
+   "size": [
+    20,
+    6,
+    15
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `zone_station`."
+  },
+  "zone_volant": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    13,
+    11
+   ],
+   "size": [
+    13,
+    7,
+    11
+   ],
+   "tris": 3000,
+   "cover": "mur",
+   "attach": [],
+   "note": "BIG LULU : restaurant au volant, hamburger géant sur le toit, guichet à droite, terrasse."
+  },
+  "zone_volant_loin": {
+   "folder": "ville",
+   "category": "batiment",
+   "cells": [
+    13,
+    11
+   ],
+   "size": [
+    13,
+    7,
+    11
+   ],
+   "tris": 150,
+   "cover": "mur",
+   "attach": [],
+   "note": "Version de loin de `zone_volant`."
+  }
+ },
+ "manifest": {
+  "zone_commerce_a": {
+   "file": "ville/zone_commerce_a.glb",
+   "category": "batiment",
+   "tris": 955,
+   "bytes": 20900,
+   "min": [
+    -7.5,
+    0,
+    -6.1
+   ],
+   "max": [
+    7.5,
+    4.82,
+    6
+   ],
+   "animations": []
+  },
+  "zone_commerce_a_loin": {
+   "file": "ville/zone_commerce_a_loin.glb",
+   "category": "batiment",
+   "tris": 46,
+   "bytes": 4792,
+   "min": [
+    -6.97,
+    0,
+    -5.47
+   ],
+   "max": [
+    6.97,
+    4.5,
+    4.67
+   ],
+   "animations": []
+  },
+  "zone_commerce_b": {
+   "file": "ville/zone_commerce_b.glb",
+   "category": "batiment",
+   "tris": 1012,
+   "bytes": 22192,
+   "min": [
+    -7.5,
+    0,
+    -6
+   ],
+   "max": [
+    7.5,
+    5.22,
+    6.242
+   ],
+   "animations": []
+  },
+  "zone_commerce_b_loin": {
+   "file": "ville/zone_commerce_b_loin.glb",
+   "category": "batiment",
+   "tris": 44,
+   "bytes": 4760,
+   "min": [
+    -6.97,
+    0,
+    -5.47
+   ],
+   "max": [
+    6.97,
+    4,
+    4.67
+   ],
+   "animations": []
+  },
+  "zone_dino": {
+   "file": "ville/zone_dino.glb",
+   "category": "accessoire",
+   "tris": 210,
+   "bytes": 6956,
+   "min": [
+    -1.4,
+    0,
+    -2.6
+   ],
+   "max": [
+    1.4,
+    4.25,
+    1.9
+   ],
+   "animations": []
+  },
+  "zone_enseigne_a": {
+   "file": "ville/zone_enseigne_a.glb",
+   "category": "accessoire",
+   "tris": 218,
+   "bytes": 6968,
+   "min": [
+    -2.245,
+    0,
+    -0.6
+   ],
+   "max": [
+    2.245,
+    12,
+    0.6
+   ],
+   "animations": []
+  },
+  "zone_enseigne_b": {
+   "file": "ville/zone_enseigne_b.glb",
+   "category": "accessoire",
+   "tris": 126,
+   "bytes": 5644,
+   "min": [
+    -2.245,
+    0,
+    -0.6
+   ],
+   "max": [
+    2.245,
+    10,
+    0.6
+   ],
+   "animations": []
+  },
+  "zone_grande_a": {
+   "file": "ville/zone_grande_a.glb",
+   "category": "batiment",
+   "tris": 1938,
+   "bytes": 37968,
+   "min": [
+    -18,
+    0,
+    -12.1
+   ],
+   "max": [
+    18,
+    8.692,
+    12.1
+   ],
+   "animations": []
+  },
+  "zone_grande_a_loin": {
+   "file": "ville/zone_grande_a_loin.glb",
+   "category": "batiment",
+   "tris": 94,
+   "bytes": 5740,
+   "min": [
+    -17.27,
+    0,
+    -11.47
+   ],
+   "max": [
+    17.27,
+    6.2,
+    10.67
+   ],
+   "animations": []
+  },
+  "zone_grande_b": {
+   "file": "ville/zone_grande_b.glb",
+   "category": "batiment",
+   "tris": 1638,
+   "bytes": 32716,
+   "min": [
+    -18,
+    0,
+    -12
+   ],
+   "max": [
+    18,
+    7.67,
+    12
+   ],
+   "animations": []
+  },
+  "zone_grande_b_loin": {
+   "file": "ville/zone_grande_b_loin.glb",
+   "category": "batiment",
+   "tris": 56,
+   "bytes": 5020,
+   "min": [
+    -17.27,
+    0,
+    -11.27
+   ],
+   "max": [
+    17.2,
+    6,
+    9.67
+   ],
+   "animations": []
+  },
+  "zone_lavage": {
+   "file": "ville/zone_lavage.glb",
+   "category": "batiment",
+   "tris": 404,
+   "bytes": 10952,
+   "min": [
+    -6.5,
+    0,
+    -4
+   ],
+   "max": [
+    6.5,
+    4.869,
+    4
+   ],
+   "animations": []
+  },
+  "zone_lavage_loin": {
+   "file": "ville/zone_lavage_loin.glb",
+   "category": "batiment",
+   "tris": 20,
+   "bytes": 2564,
+   "min": [
+    -6.4,
+    0,
+    -3.6
+   ],
+   "max": [
+    6.4,
+    3.9,
+    3.4
+   ],
+   "animations": []
+  },
+  "zone_station": {
+   "file": "ville/zone_station.glb",
+   "category": "batiment",
+   "tris": 908,
+   "bytes": 20252,
+   "min": [
+    -10,
+    0,
+    -7.5
+   ],
+   "max": [
+    10,
+    5.366,
+    7.5
+   ],
+   "animations": []
+  },
+  "zone_station_loin": {
+   "file": "ville/zone_station_loin.glb",
+   "category": "batiment",
+   "tris": 78,
+   "bytes": 5444,
+   "min": [
+    -7.67,
+    0,
+    -7.07
+   ],
+   "max": [
+    7.67,
+    5.3,
+    6.4
+   ],
+   "animations": []
+  },
+  "zone_volant": {
+   "file": "ville/zone_volant.glb",
+   "category": "batiment",
+   "tris": 1176,
+   "bytes": 26308,
+   "min": [
+    -6.5,
+    0,
+    -5.5
+   ],
+   "max": [
+    6.5,
+    6.48,
+    5.5
+   ],
+   "animations": []
+  },
+  "zone_volant_loin": {
+   "file": "ville/zone_volant_loin.glb",
+   "category": "batiment",
+   "tris": 44,
+   "bytes": 4804,
+   "min": [
+    -4.87,
+    0,
+    -4.87
+   ],
+   "max": [
+    4.47,
+    3.8,
+    2.27
+   ],
+   "animations": []
+  }
+ }
+}

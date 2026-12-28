@@ -218,6 +218,76 @@ Niveau 1, mesuré juste avant le dernier réglage : 84 / 81 et 85 / 90 en voitur
 - **Un pas à 21-33 ms** à la première alerte de rue : le choix des places de la voiture de luxe relisait toutes les voies de la ville. 17 ms ramenés à 2,5, mêmes 162 places.
 - **Chargement** : 4,45 s puis 4,0 s. Les cases des ponts étaient cherchées dans tout le rectangle autour de la rue ; maintenant seulement le long. Même carte, à la case près. Le reste vient de la grande carte : graphe à pied, foule et circulation préparés d'avance, sol de campagne.
 
+## Après la vague 4 : les huit quartiers et le tour de la ville
+28 décembre 2026, 8 h 20 à 8 h 35, rien de commité, Mac sur secteur (batterie à 10-14 %, en charge), charge 1,6 à 3 au départ de chaque série, 1 passe. Page vide vérifiée avant : 60 images par seconde. Les essais de 2 h du matin, bridés à 30 par Chrome sous 20 % de batterie, sont remplacés par ceux-ci.
+
+**Définition : échelle 1 partout, jamais réduite.** Le 0,52 vu la nuit venait du bridage.
+
+| Mesure | Planque | Rue de Banlieue | Centre, nuit, pluie | Combat avec police | Trajet ouest-est | Rocade à 143 km/h | Campagne vers Corniche |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Images par seconde | 60 | 60 | 60 | 60 | 60 | 60 | 59,7 |
+| Pire image (ms) | 16,7 | 16,7 | 16,7 | 16,7 | 16,7 | 16,7 | 133,3 * |
+| Calcul par image, moyenne (ms) | 2,12 | 3,29 | 3,52 | 3,07 | 3,99 | 3,65 | 4,01 |
+| Calcul par image, 99e (ms) | 3,46 | 10,45 | 9,25 | 5,46 | 11,12 | 11,22 | 12,32 |
+| Appels de dessin, maximum | 28 | 58 | 78 | 61 | **95** | 50 | 64 |
+| Triangles, maximum | 153 652 | 301 926 | 421 265 | 444 386 | 932 378 | 275 500 | 424 541 |
+| Pas de simulation, moyenne (ms) | 0,28 | 0,93 | 1,19 | 1,08 | 1,41 | 0,92 | 1,28 |
+| Pas, pire (ms) | 0,8 | 6,8 | 5,1 | 3,7 | 10,4 | 12,1 | 18,7 |
+| Mémoire JavaScript (Mo) | 89 | 96,1 | 98,3 | 98,5 | 103,7 | 104,9 | 106,7 |
+| Géométrie (Mo) | 60,6 | 70,1 | 66,4 | 59,3 | 106,1 | 54,5 | 83,7 |
+| Sauvegarde (Ko) | 21,7 | 45,7 | 67,9 | 92,4 | 103,1 | 33 | 59,1 |
+
+\* dans la première seconde seulement : l'essai téléporte la voiture et le jeu bâtit tout d'un coup. Dans l'essai refait avec l'instant de chaque image lente, rien au-dessus de 41 ms ensuite.
+
+### Dans les quartiers, 16 h, 25 s par scène
+À 144 km/h la vitesse est **imposée** le long des rues, virages serrés compris : aucune voiture ne le ferait. C'est un essai de solidité, pas une conduite.
+
+| Mesure | Affaires, à pied | Vieille Ville, à pied | Lilas, à pied | Ancienne ville, à pied | Affaires, 144 km/h | Vieille Ville, 144 km/h | Lilas, 144 km/h | Ancienne ville, 144 km/h |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Images par seconde | 60 | 60 | 60 | 60 | 59,3 | 59,8 | 59,4 | 59,2 |
+| Pire image (ms) | 16,7 | 16,7 | 16,7 | 16,7 | 166,7 | 100 | 133,3 | 216,7 |
+| Images au-dessus de 33 ms | 0 | 0 | 0 | 0 | 3 | 1 | 3 | 3 |
+| Morceaux de ville bâtis en retard | – | – | – | – | 8 | 2 | 11 | 4 |
+| Calcul par image, moyenne (ms) | 2,76 | 3,02 | 2,58 | 2,58 | 6,55 | 6,15 | 7,23 | 7,6 |
+| Appels de dessin, maximum | 56 | 51 | 54 | 51 | 58 | 57 | 58 | 72 |
+| Triangles, maximum | 240 877 | 269 130 | 246 568 | 397 825 | 451 128 | 645 648 | 598 523 | 1 184 189 |
+| Pas de simulation, moyenne (ms) | 1,3 | 1,1 | 0,97 | 1,06 | 1,35 | 1,09 | 0,93 | 1,2 |
+| Pas, pire (ms) | 6 | 6,3 | 5,5 | 5,9 | 18 | 7,3 | 3,8 | 8 |
+
+Les plus gros à-coups (96 à 184 ms) tombent quand un morceau de ville est bâti en retard, après un virage serré.
+
+### Temps de chargement, 5 essais, cache vide, réseau local
+| Version | Médiane | Les cinq | Visé |
+|---|---:|---|---:|
+| Construite | **3,00 s** | 3,02 3,00 3,01 3,00 2,99 | 2,5 s |
+| Développement | **3,19 s** | 3,20 3,19 3,18 3,16 3,22 | – |
+
+Un premier essai est écarté à chaque fois (3,18 et 3,58 s). `measure.mjs` lit 3,23 à 3,25 s, sur un seul essai par série.
+
+### Du départ à la vague 4
+| Budget | Limite | Départ | Vague 3 | Vague 4 |
+|---|---:|---:|---:|---:|
+| Images par seconde, pire scène d'origine | 60 | 59,65 | 59,75 | 60 |
+| Appels de dessin, maximum | 150 | 79 | 88 | 95 |
+| Pas de simulation, moyenne la plus haute (ms) | 8 | 1,33 | 1,34 | 1,41 |
+| Pas, pire, scènes d'origine (ms) | – | 14,05 | 13,3 | 10,4 |
+| Premier chargement (Mo) | 20 | 11,51 | 11,75 | 15,88 |
+| Premier chargement (s, réseau local, `measure.mjs`) | 2,5 visées | 2,43 | 4,0 | 3,2 (médiane de 5 : 3,0) |
+| Sauvegarde, la plus lourde (Ko) | 3 000 | 110,8 | 101,6 | 103,1 |
+
+### Prendre une rue, 400 essais
+| Rue | Référence | Avant la vague 4 | Après | Écart à la référence |
+|---|---:|---:|---:|---:|
+| Acacias | 40 | – | 41,0 | +1,0 |
+| Moulin | 88 | – | 87,3 | -0,7 |
+| Gare | 39 | – | 35,8 | -3,2 |
+| Quai des Brumes | 82 | – | 82,5 | +0,5 |
+| Docks | 67 | 66,3 | 61,3 | -5,7 |
+| Conteneurs | 54 | 62,3 | 67,8 | **+13,8** |
+| Boulevard Lumière | 37 | – | 35,0 | -2,0 |
+| Place du Marché | 70 | – | 72,3 | +2,3 |
+| Casino | 46 | – | 44,5 | -1,5 |
+
 ## Résultat brut du départ
 Lu par `--comparer`. Ne pas modifier.
 ```json

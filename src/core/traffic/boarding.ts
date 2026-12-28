@@ -356,7 +356,7 @@ export function freeUnder(ctx: SimContext, v: Vehicle): void {
   const m = ctx.state.mission;
   if (!m) return;
   for (const u of m.units) {
-    if (u.vehicleId !== null || u.carriedBy !== null || (u.life !== 'actif' && u.life !== 'a_terre')) continue;
+    if (u.vehicleId !== null || u.carriedBy !== null || u.life === 'parti') continue;
     if (distance(u.pos, v.pos) > shapeOf(v.model).l || bodyDistance(v, u.pos) > 1 || isWalkable(ctx.state, ctx.map, toCell(u.pos))) continue;
     const p = spotNear(ctx, m, v, 0, u);
     if (p) { u.pos.x = p.x; u.pos.z = p.z; }

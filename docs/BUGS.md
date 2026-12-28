@@ -284,3 +284,14 @@ Tri du 25 décembre 2026, sur le commit `6176e59`. Rien n'est noté « réparé 
 | C18 | En partie | Dit pour la prise, pas pour le braquage du menu | Réparé, vu en jeu |
 | C19 | Présent | Le texte pousse à attendre pour rien | Réparé, vu en jeu |
 | C20 | Présent | L'écran n'écoute pas les pertes de réputation | Réparé, vu en jeu pour un civil blessé ou tué et des secours attaqués. « Corps découvert » ne s'affiche presque jamais : en V4, un corps trouvé par l'enquête ne retire pas de réputation |
+
+## Conduite et chocs, grande ville (28 décembre 2026)
+Restes connus, mesurés par `node tools/drive-bench/murs.mjs` (600 chocs) et `node tools/drive-bench/autoroute.mjs`.
+
+| N° | Constat | Mesure | État |
+|---|---|---|---|
+| D1 | Carrosserie dessinée dans le mur | 0,17 m le plus souvent, 0,40 m au pire, pour le camion et le bus. La forme de choc, elle, n'entre jamais de plus de 0,06 m | Reste : largeur de choc gardée exprès à 90 % (`driving.bodyScale`), pour passer là où l'on croit passer |
+| D2 | Voiture prise dans une poche étroite | 2 essais sur 600 : elle tourne sur place sans ressortir en 2,5 s | Reste |
+| D3 | Contresens au pilote automatique | 14 m en tout sur 20 trajets d'autoroute vers n'importe où. `autoroute.mjs` sort en erreur pour cela, avant comme après la nouvelle forme de choc | Reste |
+| D4 | Poussée de côté au pied d'une rampe de pont, prise de biais | 4 essais sur 400 faits exprès contre ces pieds, 0,69 m au pire (17 et 1,38 m avant) | Réparé en partie |
+| D5 | Taxi et bus à la file, arrêtés plus de 60 s dans l'ancienne ville | Voie 61, croisement 13 : taxi en (189 ; -20), bus derrière en (191 ; -29). 1 fois sur 6 essais de 6 minutes (`circulation.mjs --zone tout`), avant les dernières retouches de `src/core/traffic` | Reste, cause non cherchée |

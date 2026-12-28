@@ -17,11 +17,21 @@ Pour jouer : `cd /Users/baptiste/Desktop/game-solo && npx vite preview --port 51
 - Renverse une poubelle ou un cône. Frôle un mur : tu dois glisser le long, pas t'arrêter net.
 - Pas encore essayé en jeu : les noms de tes hommes à côté de la voiture ; un ami appelé en plein combat.
 
-## Grande ville, vague 3 : la ville entière (les blocs gris sont provisoires)
+## Grande ville, vague 3 : la ville entière
 - Continue ta partie : « La ville s'est agrandie » s'affiche une fois, avec la carte ouverte.
 - Prends une voiture, pose un repère loin (M), monte sur la Rocade : la sortie est annoncée au-dessus de la mini-carte.
 - Va au bout du Grand Môle, à pied puis en camion. C'est là que ton cargo arrivera.
 - Quitte la route dans la campagne, trouve L'Étang et son ponton.
 - Dans le menu : « Revenir à une ancienne partie ».
-- **À juger** : la ville respire-t-elle assez ? Trop vide, ou juste bien ? Les vrais bâtiments et les jardins arrivent en vague 4.
+- **À juger** : la ville respire-t-elle assez ? Trop vide, ou juste bien ? 
 - Connu, pas encore réglé : la police abandonne souvent sur l'autoroute.
+
+## Grande ville, vague 4 : les quartiers construits
+- Fais le tour en voiture : Affaires, Cèdres, Corniche, Vieille Ville, Fonderies, Terrasses, Lilas. **Les reconnais-tu sans lire leur nom ?**
+- Marche jusqu'au bout d'un ponton du port de plaisance.
+- La nuit, va voir le phare de la côte est et la grande roue.
+- Cherche les curiosités : au moins une par quartier et par zone autour de la ville.
+- Fonce dans un mur en braquant : la voiture glisse et repart, sans rester prise.
+- Dans une bagarre aux Lilas, mets-toi à l'abri derrière une haie ou un mur.
+- Connu : le trait qui guide à pied coupe parfois un obstacle ; un camion peut encore mordre un peu sur un mur.
+

@@ -31,30 +31,44 @@ interface Field {
   cell: Int32Array; version: number; key: string;
   /** Place déjà calculée autour d'un point, dans cette version : `version * 4 + place`. */
   space: Int32Array;
+  /** Voies à écrire, et combien le sont déjà. */
+  lanes: readonly Lane[]; laid: number;
 }
 let field: Field | null = null;
 let stamp = 0;
 let heapN = new Int32Array(1 << 16), heapF = new Float32Array(1 << 16), heapSize = 0;
 
-function fieldOf(ctx: SimContext): Field {
+/** `share` : part des voies à écrire maintenant, le reste viendra au prochain appel. */
+function fieldOf(ctx: SimContext, share = 1): Field {
   const { map, state } = ctx, area = state.mission?.sortie ? state.mission.area : homeWindow(map);
   if (!field || field.map !== map || field.x0 !== area.cx || field.z0 !== area.cz || field.w !== area.w + 1 || field.d !== area.d + 1) {
     const w = area.w + 1, d = area.d + 1, n = w * d, x0 = area.cx, z0 = area.cz, old = field && field.w === w && field.d === d ? field : null;
     const f: Field = field = {
       map, x0, z0, w, d, cost: old?.cost ?? new Float32Array(n), fx: old?.fx.fill(0) ?? new Int8Array(n), fz: old?.fz.fill(0) ?? new Int8Array(n), wrong: old?.wrong ?? new Float32Array(n), g: old?.g ?? new Float32Array(n),
       from: old?.from ?? new Int32Array(n), open: old?.open ?? new Int32Array(n), closed: old?.closed ?? new Int32Array(n), busy: old?.busy ?? new Int32Array(n),
-      cell: old?.cell.fill(0) ?? new Int32Array(area.w * area.d), space: old?.space.fill(0) ?? new Int32Array(n), version: 0, key: '',
+      cell: old?.cell.fill(0) ?? new Int32Array(area.w * area.d), space: old?.space.fill(0) ?? new Int32Array(n), version: 0, key: '', laid: 0,
+      lanes: lanesAround(map, { x: x0 + w / 2, z: z0 + d / 2 }, Math.max(w, d) / 2),
     };
     if (!old) stamp = 0;
     const costs = GROUND_KINDS.map((g) => (g === 'route' ? COST.road : g === 'trottoir' ? COST.sidewalk : COST.other));
     const soil = (x: number, z: number) => (inMap(map, x, z) ? costs[map.ground[cellIndex(map, x, z)]] : COST.other);
-    for (let z = 0; z < d; z++) {
+    // Le pire des quatre sols autour du point : chaque case n'est lue qu'une fois, la rangée d'avant est gardée.
+    let above = new Float32Array(w), row = new Float32Array(w);
+    for (let z = -1; z < d; z++) {
+      let left = soil(x0 - 1, z + z0);
       for (let x = 0; x < w; x++) {
-        const cx = x + x0, cz = z + z0;
-        f.cost[z * w + x] = Math.max(soil(cx - 1, cz - 1), soil(cx, cz - 1), soil(cx - 1, cz), soil(cx, cz));
+        const here = soil(x + x0, z + z0), worst = left > here ? left : here;
+        row[x] = worst;
+        if (z >= 0) f.cost[z * w + x] = above[x] > worst ? above[x] : worst;
+        left = here;
       }
+      [above, row] = [row, above];
     }
-    for (const lane of lanesAround(map, { x: x0 + w / 2, z: z0 + d / 2 }, Math.max(w, d) / 2)) {
+  }
+  if (field.laid < field.lanes.length) {
+    const f = field, { x0, z0, w, d } = f, until = Math.ceil(f.lanes.length * share);
+    for (; f.laid < until; f.laid++) {
+      const lane = f.lanes[f.laid];
       const wrong = expressway(lane) ? COST.motorway : lane.street !== undefined && lane.opposite === null ? COST.oneWay : COST.wrongWay;
       for (let i = 1; i < lane.points.length; i++) {
         const a = lane.points[i - 1], b = lane.points[i], len = Math.hypot(b.x - a.x, b.z - a.z);
@@ -152,8 +166,8 @@ const GOAL_REACH = 40;
 /** Un peu pressé : bien moins de points explorés, pour un trajet à peine plus long. */
 const GREED = 1.35, HARD_LIMIT = 5000;
 /** Prépare la carte des coûts au début de la sortie, pas au premier clic. */
-export function warmPaths(ctx: SimContext): void {
-  fieldOf(ctx);
+export function warmPaths(ctx: SimContext, share = 1): void {
+  fieldOf(ctx, share);
 }
 /** Marge au bord de la fenêtre : au-delà, le trajet suit les voies. */
 const EDGE = 12;

@@ -1,0 +1,15 @@
+{
+  "tuile_claire": ["#7e4f41", "tuile"],
+  "tuile_rose":   ["#966b57", "brique"],
+  "tuile_moyenne": ["#6e4439", "rouille"],
+  "ocre":         ["#9c825c", "laiton"],
+  "creme":        ["#b9ab8e", "pierre"],
+  "crepi_rose":   ["#a07d6f", "crepi"],
+  "sauge":        ["#7d8a72", "crepi_vert"],
+  "volet_bleu":   ["#5d8199", "crepi_bleu"],
+  "zinc":         ["#8a959e", "acier"],
+  "verre_bleu":   ["#2f4a5e", "verre_clair"],
+  "verre_ciel":   ["#5c7a8c", "metal"],
+  "gazon":        ["#425e38", "vert_fonce"],
+  "eau":          ["#3f9dab", "petrole"]
+}

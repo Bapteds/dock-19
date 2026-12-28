@@ -25,6 +25,8 @@ const CASINGS = 40;
 const DECALS = 90;
 /** Avec la lune, cela fait six lumières dynamiques. */
 const LIGHTS = 5;
+/** Panache d'usine : durée d'une bouffée en secondes, montée et dérive en mètres, sens du vent, éclat de nuit et de jour. */
+export const PLUME = { count: 26, life: 17, rise: 13, drift: 30, wind: { x: 0.93, z: -0.37 }, dense: 0.62, night: 0.13, day: 0.72 } as const;
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 export class Fx {
@@ -116,6 +118,20 @@ export class Fx {
       const a = i * 2.4 + t * (0.05 + 0.06 * h) * (i % 2 ? 1 : -1), breath = 0.5 + 0.5 * Math.sin(t * (0.35 + h * 0.4) + i);
       const y = 0.5 + h * 1.9 * (1 - 0.5 * (r / radius)) + breath * 0.35, k = 0.24 + 0.09 * h;
       this.clouds.push([x + Math.cos(a) * r, y, z + Math.sin(a) * r, (1.9 + h * 1.5 + breath * 0.3) * (0.5 + 0.5 * strength), k, k * 1.05, k * 1.14, 0.5 * strength, i * 1.7]);
+    }
+  }
+  /**
+   * Panache d'usine : bouffées qui montent, s'élargissent et partent au vent, calculées sans mémoire. À chaque image, si elle est en vue.
+   * Claire le jour ; la nuit, seulement un peu plus que le ciel.
+   */
+  plume(id: number, x: number, y: number, z: number): void {
+    const t = U.uTime.value / PLUME.life + id * 0.37, k = PLUME.night + (PLUME.day - PLUME.night) * U.uDay.value;
+    for (let i = 0; i < PLUME.count; i++) {
+      const turn = t + i / PLUME.count, age = turn - Math.floor(turn), seed = (Math.floor(turn) * 0.618 + i * 0.377 + id * 0.21) % 1, sway = Math.sin(seed * 40 + age * 5) * 1.6 * age;
+      // La chaleur la porte d'abord, puis le vent la couche.
+      const rise = PLUME.rise * (1 - (1 - age) ** 1.7), gone = PLUME.drift * age ** 1.35;
+      this.clouds.push([x + PLUME.wind.x * gone - PLUME.wind.z * sway, y + rise, z + PLUME.wind.z * gone + PLUME.wind.x * sway, 3.4 + 12 * age ** 0.8 + seed * 1.8, k, k * 1.01, k * 1.05,
+        PLUME.dense * Math.min(1, age * 14) * (1 - age) ** 1.25, seed * 9 + age * 0.7]);
     }
   }
   /** Fumée d'un moteur touché. `dark` : de la vapeur grise à la fumée noire. */

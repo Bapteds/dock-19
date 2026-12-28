@@ -1,6 +1,23 @@
 {
   "version": 1,
   "assets": {
+    "abri_jardin": {
+      "file": "ville/abri_jardin.glb",
+      "category": "accessoire",
+      "tris": 132,
+      "bytes": 4864,
+      "min": [
+        -1.5,
+        0,
+        -1.321
+      ],
+      "max": [
+        1.5,
+        2.71,
+        1.321
+      ],
+      "animations": []
+    },
     "abribus": {
       "file": "ville/abribus.glb",
       "category": "accessoire",
@@ -18,6 +35,533 @@
       ],
       "animations": []
     },
+    "affaires_banque": {
+      "file": "ville/affaires_banque.glb",
+      "category": "batiment",
+      "tris": 1681,
+      "bytes": 35624,
+      "min": [
+        -14,
+        0,
+        -10
+      ],
+      "max": [
+        14,
+        17.1,
+        10
+      ],
+      "animations": []
+    },
+    "affaires_banque_loin": {
+      "file": "ville/affaires_banque_loin.glb",
+      "category": "batiment",
+      "tris": 146,
+      "bytes": 6816,
+      "min": [
+        -13.12,
+        0,
+        -9.32
+      ],
+      "max": [
+        13.12,
+        15.5,
+        8
+      ],
+      "animations": []
+    },
+    "affaires_bassin": {
+      "file": "ville/affaires_bassin.glb",
+      "category": "accessoire",
+      "tris": 74,
+      "bytes": 5512,
+      "min": [
+        -5.82,
+        0,
+        -2.32
+      ],
+      "max": [
+        5.82,
+        1.92,
+        2.32
+      ],
+      "animations": []
+    },
+    "affaires_bureaux_a": {
+      "file": "ville/affaires_bureaux_a.glb",
+      "category": "batiment",
+      "tris": 1731,
+      "bytes": 39556,
+      "min": [
+        -19,
+        0,
+        -9
+      ],
+      "max": [
+        19,
+        21.801,
+        9
+      ],
+      "animations": []
+    },
+    "affaires_bureaux_a_loin": {
+      "file": "ville/affaires_bureaux_a_loin.glb",
+      "category": "batiment",
+      "tris": 138,
+      "bytes": 6680,
+      "min": [
+        -18.37,
+        0,
+        -8.26
+      ],
+      "max": [
+        18.37,
+        19.9,
+        8.17
+      ],
+      "animations": []
+    },
+    "affaires_cafe": {
+      "file": "ville/affaires_cafe.glb",
+      "category": "batiment",
+      "tris": 665,
+      "bytes": 20140,
+      "min": [
+        -8,
+        0,
+        -8
+      ],
+      "max": [
+        8,
+        7.2,
+        8
+      ],
+      "animations": []
+    },
+    "affaires_cafe_loin": {
+      "file": "ville/affaires_cafe_loin.glb",
+      "category": "batiment",
+      "tris": 52,
+      "bytes": 4840,
+      "min": [
+        -6.5,
+        0,
+        -6.9
+      ],
+      "max": [
+        6.5,
+        5.88,
+        6.1
+      ],
+      "animations": []
+    },
+    "affaires_commerce_a": {
+      "file": "ville/affaires_commerce_a.glb",
+      "category": "batiment",
+      "tris": 825,
+      "bytes": 21892,
+      "min": [
+        -11,
+        0,
+        -7
+      ],
+      "max": [
+        11,
+        7.68,
+        7
+      ],
+      "animations": []
+    },
+    "affaires_commerce_a_loin": {
+      "file": "ville/affaires_commerce_a_loin.glb",
+      "category": "batiment",
+      "tris": 102,
+      "bytes": 5864,
+      "min": [
+        -10.37,
+        0,
+        -6.27
+      ],
+      "max": [
+        10.37,
+        7.6,
+        5.67
+      ],
+      "animations": []
+    },
+    "affaires_commerce_b": {
+      "file": "ville/affaires_commerce_b.glb",
+      "category": "batiment",
+      "tris": 1101,
+      "bytes": 28088,
+      "min": [
+        -10,
+        0,
+        -7.5
+      ],
+      "max": [
+        10,
+        11.02,
+        7.5
+      ],
+      "animations": []
+    },
+    "affaires_commerce_b_loin": {
+      "file": "ville/affaires_commerce_b_loin.glb",
+      "category": "batiment",
+      "tris": 100,
+      "bytes": 5896,
+      "min": [
+        -9.27,
+        0,
+        -6.97
+      ],
+      "max": [
+        9.27,
+        10.86,
+        6.27
+      ],
+      "animations": []
+    },
+    "affaires_erable": {
+      "file": "ville/affaires_erable.glb",
+      "category": "accessoire",
+      "tris": 98,
+      "bytes": 6376,
+      "min": [
+        -1.431,
+        -0.012,
+        -1.11
+      ],
+      "max": [
+        1.336,
+        3.91,
+        1.238
+      ],
+      "animations": []
+    },
+    "affaires_galerie": {
+      "file": "ville/affaires_galerie.glb",
+      "category": "batiment",
+      "tris": 1733,
+      "bytes": 40072,
+      "min": [
+        -22,
+        0,
+        -11
+      ],
+      "max": [
+        22,
+        11.409,
+        11
+      ],
+      "animations": []
+    },
+    "affaires_galerie_loin": {
+      "file": "ville/affaires_galerie_loin.glb",
+      "category": "batiment",
+      "tris": 121,
+      "bytes": 6392,
+      "min": [
+        -21.27,
+        0,
+        -9.86
+      ],
+      "max": [
+        21.27,
+        11.4,
+        9.47
+      ],
+      "animations": []
+    },
+    "affaires_hotel": {
+      "file": "ville/affaires_hotel.glb",
+      "category": "batiment",
+      "tris": 1685,
+      "bytes": 36260,
+      "min": [
+        -17,
+        0,
+        -8
+      ],
+      "max": [
+        17,
+        23.98,
+        8
+      ],
+      "animations": []
+    },
+    "affaires_hotel_loin": {
+      "file": "ville/affaires_hotel_loin.glb",
+      "category": "batiment",
+      "tris": 68,
+      "bytes": 5276,
+      "min": [
+        -16.32,
+        0,
+        -7.42
+      ],
+      "max": [
+        16.32,
+        22.38,
+        6.52
+      ],
+      "animations": []
+    },
+    "affaires_jardin_sec": {
+      "file": "ville/affaires_jardin_sec.glb",
+      "category": "accessoire",
+      "tris": 259,
+      "bytes": 8148,
+      "min": [
+        -4,
+        0.04,
+        -3
+      ],
+      "max": [
+        4,
+        1.56,
+        3
+      ],
+      "animations": []
+    },
+    "affaires_parking": {
+      "file": "ville/affaires_parking.glb",
+      "category": "batiment",
+      "tris": 1381,
+      "bytes": 29404,
+      "min": [
+        -21,
+        0,
+        -13
+      ],
+      "max": [
+        21,
+        12.58,
+        13
+      ],
+      "animations": []
+    },
+    "affaires_parking_loin": {
+      "file": "ville/affaires_parking_loin.glb",
+      "category": "batiment",
+      "tris": 100,
+      "bytes": 4324,
+      "min": [
+        -20.35,
+        0,
+        -12.35
+      ],
+      "max": [
+        20.26,
+        12.5,
+        12.26
+      ],
+      "animations": []
+    },
+    "affaires_passerelle": {
+      "file": "ville/affaires_passerelle.glb",
+      "category": "accessoire",
+      "tris": 194,
+      "bytes": 7888,
+      "min": [
+        -7.9,
+        -0.008,
+        -1.65
+      ],
+      "max": [
+        7.9,
+        8.8,
+        1.65
+      ],
+      "animations": []
+    },
+    "affaires_rampe": {
+      "file": "ville/affaires_rampe.glb",
+      "category": "accessoire",
+      "tris": 192,
+      "bytes": 8248,
+      "min": [
+        -3,
+        0,
+        -5.5
+      ],
+      "max": [
+        3,
+        4.2,
+        5.51
+      ],
+      "animations": []
+    },
+    "affaires_sculpture": {
+      "file": "ville/affaires_sculpture.glb",
+      "category": "accessoire",
+      "tris": 190,
+      "bytes": 9280,
+      "min": [
+        -1.668,
+        0,
+        -1.3
+      ],
+      "max": [
+        1.668,
+        4.214,
+        1.3
+      ],
+      "animations": []
+    },
+    "affaires_torii": {
+      "file": "ville/affaires_torii.glb",
+      "category": "accessoire",
+      "tris": 106,
+      "bytes": 4392,
+      "min": [
+        -2.201,
+        0,
+        -0.27
+      ],
+      "max": [
+        2.201,
+        3.777,
+        0.27
+      ],
+      "animations": []
+    },
+    "affaires_tour_a": {
+      "file": "ville/affaires_tour_a.glb",
+      "category": "batiment",
+      "tris": 2290,
+      "bytes": 49680,
+      "min": [
+        -9,
+        0,
+        -9
+      ],
+      "max": [
+        9,
+        54.06,
+        9.1
+      ],
+      "animations": []
+    },
+    "affaires_tour_a_loin": {
+      "file": "ville/affaires_tour_a_loin.glb",
+      "category": "batiment",
+      "tris": 140,
+      "bytes": 6660,
+      "min": [
+        -8,
+        0,
+        -8
+      ],
+      "max": [
+        8,
+        50.6,
+        7.7
+      ],
+      "animations": []
+    },
+    "affaires_tour_b": {
+      "file": "ville/affaires_tour_b.glb",
+      "category": "batiment",
+      "tris": 1379,
+      "bytes": 32432,
+      "min": [
+        -13,
+        0,
+        -12
+      ],
+      "max": [
+        13,
+        44.255,
+        12
+      ],
+      "animations": []
+    },
+    "affaires_tour_b_loin": {
+      "file": "ville/affaires_tour_b_loin.glb",
+      "category": "batiment",
+      "tris": 140,
+      "bytes": 6508,
+      "min": [
+        -12.27,
+        0,
+        -11.47
+      ],
+      "max": [
+        12.27,
+        44.1,
+        10.57
+      ],
+      "animations": []
+    },
+    "affaires_tour_c": {
+      "file": "ville/affaires_tour_c.glb",
+      "category": "batiment",
+      "tris": 1865,
+      "bytes": 46612,
+      "min": [
+        -14,
+        0,
+        -11
+      ],
+      "max": [
+        14,
+        33.17,
+        11
+      ],
+      "animations": []
+    },
+    "affaires_tour_c_loin": {
+      "file": "ville/affaires_tour_c_loin.glb",
+      "category": "batiment",
+      "tris": 132,
+      "bytes": 6400,
+      "min": [
+        -13.27,
+        0,
+        -10.47
+      ],
+      "max": [
+        13.27,
+        31.5,
+        9.57
+      ],
+      "animations": []
+    },
+    "affaires_tour_sommet": {
+      "file": "ville/affaires_tour_sommet.glb",
+      "category": "batiment",
+      "tris": 3026,
+      "bytes": 67484,
+      "min": [
+        -14,
+        0,
+        -14
+      ],
+      "max": [
+        14,
+        79,
+        14.3
+      ],
+      "animations": []
+    },
+    "affaires_tour_sommet_loin": {
+      "file": "ville/affaires_tour_sommet_loin.glb",
+      "category": "batiment",
+      "tris": 296,
+      "bytes": 9400,
+      "min": [
+        -12.87,
+        0,
+        -12.87
+      ],
+      "max": [
+        12.87,
+        78.8,
+        12.87
+      ],
+      "animations": []
+    },
     "ambulance": {
       "file": "objets/ambulance.glb",
       "category": "vehicule",
@@ -32,6 +576,142 @@
         1.112,
         2.61,
         2.854
+      ],
+      "animations": []
+    },
+    "ancienne_cinema": {
+      "file": "ville/ancienne_cinema.glb",
+      "category": "batiment",
+      "tris": 1402,
+      "bytes": 28116,
+      "min": [
+        -10,
+        0,
+        -8
+      ],
+      "max": [
+        10,
+        12.78,
+        8
+      ],
+      "animations": []
+    },
+    "ancienne_cinema_loin": {
+      "file": "ville/ancienne_cinema_loin.glb",
+      "category": "batiment",
+      "tris": 104,
+      "bytes": 5908,
+      "min": [
+        -9.3,
+        0,
+        -7.4
+      ],
+      "max": [
+        9.3,
+        12.7,
+        6.56
+      ],
+      "animations": []
+    },
+    "ancienne_faubourg": {
+      "file": "ville/ancienne_faubourg.glb",
+      "category": "batiment",
+      "tris": 934,
+      "bytes": 22452,
+      "min": [
+        -5.5,
+        0,
+        -5
+      ],
+      "max": [
+        5.5,
+        7.98,
+        5
+      ],
+      "animations": []
+    },
+    "ancienne_faubourg_loin": {
+      "file": "ville/ancienne_faubourg_loin.glb",
+      "category": "batiment",
+      "tris": 76,
+      "bytes": 5436,
+      "min": [
+        -4.7,
+        0,
+        -4.15
+      ],
+      "max": [
+        5.3,
+        7.66,
+        4.15
+      ],
+      "animations": []
+    },
+    "ancienne_immeuble": {
+      "file": "ville/ancienne_immeuble.glb",
+      "category": "batiment",
+      "tris": 1674,
+      "bytes": 36152,
+      "min": [
+        -7.5,
+        0,
+        -6
+      ],
+      "max": [
+        7.5,
+        15.28,
+        6.02
+      ],
+      "animations": []
+    },
+    "ancienne_immeuble_loin": {
+      "file": "ville/ancienne_immeuble_loin.glb",
+      "category": "batiment",
+      "tris": 76,
+      "bytes": 5400,
+      "min": [
+        -7.1,
+        0,
+        -5.2
+      ],
+      "max": [
+        7.1,
+        14.81,
+        5.1
+      ],
+      "animations": []
+    },
+    "ancienne_ouvriers": {
+      "file": "ville/ancienne_ouvriers.glb",
+      "category": "batiment",
+      "tris": 1367,
+      "bytes": 31144,
+      "min": [
+        -10,
+        0,
+        -5
+      ],
+      "max": [
+        10,
+        7.88,
+        5
+      ],
+      "animations": []
+    },
+    "ancienne_ouvriers_loin": {
+      "file": "ville/ancienne_ouvriers_loin.glb",
+      "category": "batiment",
+      "tris": 76,
+      "bytes": 5284,
+      "min": [
+        -9.55,
+        0,
+        -4.72
+      ],
+      "max": [
+        9.55,
+        7.16,
+        4.2
       ],
       "animations": []
     },
@@ -228,6 +908,40 @@
         1.39,
         4.093,
         1.403
+      ],
+      "animations": []
+    },
+    "arbuste": {
+      "file": "ville/arbuste.glb",
+      "category": "accessoire",
+      "tris": 48,
+      "bytes": 4192,
+      "min": [
+        -0.51,
+        0,
+        -0.51
+      ],
+      "max": [
+        0.554,
+        1.934,
+        0.514
+      ],
+      "animations": []
+    },
+    "arceaux_velos": {
+      "file": "ville/arceaux_velos.glb",
+      "category": "accessoire",
+      "tris": 276,
+      "bytes": 7916,
+      "min": [
+        -1.171,
+        0,
+        -0.692
+      ],
+      "max": [
+        0.971,
+        0.821,
+        0.892
       ],
       "animations": []
     },
@@ -435,6 +1149,23 @@
       ],
       "animations": []
     },
+    "arroseur": {
+      "file": "ville/arroseur.glb",
+      "category": "accessoire",
+      "tris": 32,
+      "bytes": 2684,
+      "min": [
+        -0.3,
+        0,
+        -0.028
+      ],
+      "max": [
+        0.3,
+        0.321,
+        0.028
+      ],
+      "animations": []
+    },
     "avenue_bout": {
       "file": "ville/avenue_bout.glb",
       "category": "dalle",
@@ -619,6 +1350,23 @@
         6.08,
         6.355,
         5
+      ],
+      "animations": []
+    },
+    "barbecue": {
+      "file": "ville/barbecue.glb",
+      "category": "accessoire",
+      "tris": 60,
+      "bytes": 3172,
+      "min": [
+        -0.5,
+        0,
+        -0.4
+      ],
+      "max": [
+        0.5,
+        2,
+        0.325
       ],
       "animations": []
     },
@@ -826,6 +1574,312 @@
       ],
       "animations": []
     },
+    "bois_auberge": {
+      "file": "ville/bois_auberge.glb",
+      "category": "batiment",
+      "tris": 1336,
+      "bytes": 30900,
+      "min": [
+        -9,
+        -0.026,
+        -5
+      ],
+      "max": [
+        9,
+        7.28,
+        5
+      ],
+      "animations": []
+    },
+    "bois_auberge_loin": {
+      "file": "ville/bois_auberge_loin.glb",
+      "category": "batiment",
+      "tris": 86,
+      "bytes": 5788,
+      "min": [
+        -8.65,
+        0,
+        -4.6
+      ],
+      "max": [
+        8.65,
+        6.71,
+        3
+      ],
+      "animations": []
+    },
+    "bois_avion": {
+      "file": "ville/bois_avion.glb",
+      "category": "accessoire",
+      "tris": 323,
+      "bytes": 10364,
+      "min": [
+        -4.354,
+        -0.047,
+        -3.396
+      ],
+      "max": [
+        4.603,
+        3.036,
+        3.801
+      ],
+      "animations": []
+    },
+    "bois_cabane_a": {
+      "file": "ville/bois_cabane_a.glb",
+      "category": "batiment",
+      "tris": 589,
+      "bytes": 15556,
+      "min": [
+        -3,
+        0,
+        -2.65
+      ],
+      "max": [
+        3,
+        3.516,
+        2.5
+      ],
+      "animations": []
+    },
+    "bois_cabane_a_loin": {
+      "file": "ville/bois_cabane_a_loin.glb",
+      "category": "batiment",
+      "tris": 30,
+      "bytes": 4540,
+      "min": [
+        -2.95,
+        0,
+        -2.45
+      ],
+      "max": [
+        2.65,
+        3.21,
+        1.45
+      ],
+      "animations": []
+    },
+    "bois_cabane_b": {
+      "file": "ville/bois_cabane_b.glb",
+      "category": "batiment",
+      "tris": 292,
+      "bytes": 9884,
+      "min": [
+        -3,
+        0,
+        -2.5
+      ],
+      "max": [
+        3,
+        3.215,
+        2.5
+      ],
+      "animations": []
+    },
+    "bois_cabane_b_loin": {
+      "file": "ville/bois_cabane_b_loin.glb",
+      "category": "batiment",
+      "tris": 20,
+      "bytes": 4332,
+      "min": [
+        -2.27,
+        0,
+        -2.1
+      ],
+      "max": [
+        2.4,
+        2.15,
+        0.77
+      ],
+      "animations": []
+    },
+    "bois_concasseur": {
+      "file": "ville/bois_concasseur.glb",
+      "category": "batiment",
+      "tris": 154,
+      "bytes": 7508,
+      "min": [
+        -5,
+        -0.016,
+        -3.5
+      ],
+      "max": [
+        5,
+        5.081,
+        3.5
+      ],
+      "animations": []
+    },
+    "bois_concasseur_loin": {
+      "file": "ville/bois_concasseur_loin.glb",
+      "category": "batiment",
+      "tris": 28,
+      "bytes": 2820,
+      "min": [
+        -4.1,
+        0,
+        -1.5
+      ],
+      "max": [
+        4.733,
+        5.05,
+        3.3
+      ],
+      "animations": []
+    },
+    "bois_feu": {
+      "file": "ville/bois_feu.glb",
+      "category": "accessoire",
+      "tris": 180,
+      "bytes": 8720,
+      "min": [
+        -1.854,
+        -0.005,
+        -1.823
+      ],
+      "max": [
+        1.699,
+        0.86,
+        1.901
+      ],
+      "animations": []
+    },
+    "bois_longue_vue": {
+      "file": "ville/bois_longue_vue.glb",
+      "category": "accessoire",
+      "tris": 74,
+      "bytes": 3776,
+      "min": [
+        -0.222,
+        0,
+        -0.312
+      ],
+      "max": [
+        0.222,
+        1.576,
+        0.51
+      ],
+      "animations": []
+    },
+    "bois_maison_a": {
+      "file": "ville/bois_maison_a.glb",
+      "category": "batiment",
+      "tris": 942,
+      "bytes": 22172,
+      "min": [
+        -5,
+        0,
+        -4.6
+      ],
+      "max": [
+        5,
+        6.78,
+        4.5
+      ],
+      "animations": []
+    },
+    "bois_maison_a_loin": {
+      "file": "ville/bois_maison_a_loin.glb",
+      "category": "batiment",
+      "tris": 48,
+      "bytes": 4856,
+      "min": [
+        -4.7,
+        0,
+        -4.6
+      ],
+      "max": [
+        4.7,
+        6.21,
+        3.8
+      ],
+      "animations": []
+    },
+    "bois_panneau": {
+      "file": "ville/bois_panneau.glb",
+      "category": "accessoire",
+      "tris": 52,
+      "bytes": 3268,
+      "min": [
+        -0.85,
+        0,
+        -0.08
+      ],
+      "max": [
+        0.85,
+        2.2,
+        0.16
+      ],
+      "animations": []
+    },
+    "bois_rondins": {
+      "file": "ville/bois_rondins.glb",
+      "category": "accessoire",
+      "tris": 376,
+      "bytes": 9944,
+      "min": [
+        -1.3,
+        0,
+        -1.35
+      ],
+      "max": [
+        1.498,
+        1.74,
+        1.35
+      ],
+      "animations": []
+    },
+    "bois_table": {
+      "file": "ville/bois_table.glb",
+      "category": "accessoire",
+      "tris": 82,
+      "bytes": 3968,
+      "min": [
+        -0.95,
+        -0.026,
+        -0.9
+      ],
+      "max": [
+        0.95,
+        0.8,
+        0.9
+      ],
+      "animations": []
+    },
+    "bois_tour": {
+      "file": "ville/bois_tour.glb",
+      "category": "batiment",
+      "tris": 746,
+      "bytes": 19292,
+      "min": [
+        -3,
+        -0.009,
+        -3
+      ],
+      "max": [
+        3,
+        14.52,
+        3
+      ],
+      "animations": []
+    },
+    "bois_tour_loin": {
+      "file": "ville/bois_tour_loin.glb",
+      "category": "batiment",
+      "tris": 80,
+      "bytes": 5748,
+      "min": [
+        -2.3,
+        -0.009,
+        -2.3
+      ],
+      "max": [
+        2.3,
+        14.52,
+        2.3
+      ],
+      "animations": []
+    },
     "boite_lettres": {
       "file": "objets/boite_lettres.glb",
       "category": "accessoire",
@@ -840,6 +1894,23 @@
         0.2,
         1.15,
         0.175
+      ],
+      "animations": []
+    },
+    "boite_lettres_jardin": {
+      "file": "ville/boite_lettres_jardin.glb",
+      "category": "accessoire",
+      "tris": 30,
+      "bytes": 2732,
+      "min": [
+        -0.14,
+        0,
+        -0.23
+      ],
+      "max": [
+        0.175,
+        1.3,
+        0.24
       ],
       "animations": []
     },
@@ -1149,6 +2220,533 @@
       ],
       "animations": []
     },
+    "campagne_abandon": {
+      "file": "ville/campagne_abandon.glb",
+      "category": "batiment",
+      "tris": 692,
+      "bytes": 18692,
+      "min": [
+        -5,
+        0,
+        -4.55
+      ],
+      "max": [
+        5,
+        7.1,
+        4.5
+      ],
+      "animations": []
+    },
+    "campagne_abandon_loin": {
+      "file": "ville/campagne_abandon_loin.glb",
+      "category": "batiment",
+      "tris": 22,
+      "bytes": 4476,
+      "min": [
+        -4.75,
+        0,
+        -4
+      ],
+      "max": [
+        4.65,
+        6.36,
+        3.4
+      ],
+      "animations": []
+    },
+    "campagne_abreuvoir": {
+      "file": "ville/campagne_abreuvoir.glb",
+      "category": "accessoire",
+      "tris": 30,
+      "bytes": 2760,
+      "min": [
+        -1.1,
+        0,
+        -0.55
+      ],
+      "max": [
+        1.1,
+        1.2,
+        0.4
+      ],
+      "animations": []
+    },
+    "campagne_blocs": {
+      "file": "ville/campagne_blocs.glb",
+      "category": "accessoire",
+      "tris": 32,
+      "bytes": 3056,
+      "min": [
+        -1.008,
+        0,
+        -0.741
+      ],
+      "max": [
+        1.008,
+        1.9,
+        0.696
+      ],
+      "animations": []
+    },
+    "campagne_bottes": {
+      "file": "ville/campagne_bottes.glb",
+      "category": "accessoire",
+      "tris": 96,
+      "bytes": 4004,
+      "min": [
+        -1.529,
+        0.015,
+        -0.7
+      ],
+      "max": [
+        1.529,
+        2.75,
+        0.7
+      ],
+      "animations": []
+    },
+    "campagne_enseigne_motel": {
+      "file": "ville/campagne_enseigne_motel.glb",
+      "category": "accessoire",
+      "tris": 398,
+      "bytes": 10456,
+      "min": [
+        -2.3,
+        0,
+        -0.6
+      ],
+      "max": [
+        1.7,
+        9.4,
+        0.6
+      ],
+      "animations": []
+    },
+    "campagne_epouvantail": {
+      "file": "ville/campagne_epouvantail.glb",
+      "category": "accessoire",
+      "tris": 168,
+      "bytes": 5800,
+      "min": [
+        -0.96,
+        0,
+        -0.414
+      ],
+      "max": [
+        0.96,
+        2.16,
+        0.414
+      ],
+      "animations": []
+    },
+    "campagne_ferme_a": {
+      "file": "ville/campagne_ferme_a.glb",
+      "category": "batiment",
+      "tris": 1128,
+      "bytes": 27592,
+      "min": [
+        -9,
+        0,
+        -5
+      ],
+      "max": [
+        9,
+        7.58,
+        5
+      ],
+      "animations": []
+    },
+    "campagne_ferme_a_loin": {
+      "file": "ville/campagne_ferme_a_loin.glb",
+      "category": "batiment",
+      "tris": 82,
+      "bytes": 5772,
+      "min": [
+        -8.65,
+        0,
+        -3.9
+      ],
+      "max": [
+        8.65,
+        6.61,
+        4.1
+      ],
+      "animations": []
+    },
+    "campagne_ferme_b": {
+      "file": "ville/campagne_ferme_b.glb",
+      "category": "batiment",
+      "tris": 1066,
+      "bytes": 26712,
+      "min": [
+        -9,
+        0,
+        -5
+      ],
+      "max": [
+        9,
+        7.48,
+        5.034
+      ],
+      "animations": []
+    },
+    "campagne_ferme_b_loin": {
+      "file": "ville/campagne_ferme_b_loin.glb",
+      "category": "batiment",
+      "tris": 96,
+      "bytes": 5968,
+      "min": [
+        -8.7,
+        0,
+        -4.6
+      ],
+      "max": [
+        8.65,
+        6.96,
+        4.55
+      ],
+      "animations": []
+    },
+    "campagne_foin": {
+      "file": "ville/campagne_foin.glb",
+      "category": "batiment",
+      "tris": 752,
+      "bytes": 18060,
+      "min": [
+        -7,
+        0,
+        -4.5
+      ],
+      "max": [
+        7,
+        6.01,
+        4.5
+      ],
+      "animations": []
+    },
+    "campagne_foin_loin": {
+      "file": "ville/campagne_foin_loin.glb",
+      "category": "batiment",
+      "tris": 16,
+      "bytes": 2572,
+      "min": [
+        -6.7,
+        0,
+        -4.2
+      ],
+      "max": [
+        6.7,
+        5.86,
+        4.2
+      ],
+      "animations": []
+    },
+    "campagne_grange_a": {
+      "file": "ville/campagne_grange_a.glb",
+      "category": "batiment",
+      "tris": 854,
+      "bytes": 19956,
+      "min": [
+        -9,
+        0,
+        -5
+      ],
+      "max": [
+        9,
+        7.14,
+        5
+      ],
+      "animations": []
+    },
+    "campagne_grange_a_loin": {
+      "file": "ville/campagne_grange_a_loin.glb",
+      "category": "batiment",
+      "tris": 26,
+      "bytes": 4432,
+      "min": [
+        -8.65,
+        0,
+        -4.5
+      ],
+      "max": [
+        8.65,
+        6.76,
+        4.5
+      ],
+      "animations": []
+    },
+    "campagne_maison_a": {
+      "file": "ville/campagne_maison_a.glb",
+      "category": "batiment",
+      "tris": 766,
+      "bytes": 19484,
+      "min": [
+        -5,
+        0,
+        -4.5
+      ],
+      "max": [
+        5,
+        6.58,
+        4.5
+      ],
+      "animations": []
+    },
+    "campagne_maison_a_loin": {
+      "file": "ville/campagne_maison_a_loin.glb",
+      "category": "batiment",
+      "tris": 56,
+      "bytes": 5100,
+      "min": [
+        -4.75,
+        0,
+        -4
+      ],
+      "max": [
+        4.65,
+        6.21,
+        3
+      ],
+      "animations": []
+    },
+    "campagne_maison_b": {
+      "file": "ville/campagne_maison_b.glb",
+      "category": "batiment",
+      "tris": 843,
+      "bytes": 21276,
+      "min": [
+        -5,
+        0,
+        -4.5
+      ],
+      "max": [
+        5,
+        7.08,
+        4.5
+      ],
+      "animations": []
+    },
+    "campagne_maison_b_loin": {
+      "file": "ville/campagne_maison_b_loin.glb",
+      "category": "batiment",
+      "tris": 76,
+      "bytes": 5552,
+      "min": [
+        -4.8,
+        0,
+        -3.95
+      ],
+      "max": [
+        4.6,
+        6.36,
+        3.55
+      ],
+      "animations": []
+    },
+    "campagne_motel": {
+      "file": "ville/campagne_motel.glb",
+      "category": "batiment",
+      "tris": 1804,
+      "bytes": 37364,
+      "min": [
+        -15,
+        0,
+        -5
+      ],
+      "max": [
+        15,
+        5.57,
+        5
+      ],
+      "animations": []
+    },
+    "campagne_motel_loin": {
+      "file": "ville/campagne_motel_loin.glb",
+      "category": "batiment",
+      "tris": 96,
+      "bytes": 5828,
+      "min": [
+        -14.65,
+        0,
+        -4.8
+      ],
+      "max": [
+        14.37,
+        4.76,
+        4.27
+      ],
+      "animations": []
+    },
+    "campagne_moulin": {
+      "file": "ville/campagne_moulin.glb",
+      "category": "batiment",
+      "tris": 698,
+      "bytes": 18116,
+      "min": [
+        -4.692,
+        0,
+        -4.5
+      ],
+      "max": [
+        4.692,
+        13.592,
+        4.5
+      ],
+      "animations": []
+    },
+    "campagne_moulin_loin": {
+      "file": "ville/campagne_moulin_loin.glb",
+      "category": "batiment",
+      "tris": 32,
+      "bytes": 3140,
+      "min": [
+        -4.517,
+        0,
+        -3.549
+      ],
+      "max": [
+        4.517,
+        13.417,
+        3.75
+      ],
+      "animations": []
+    },
+    "campagne_puits": {
+      "file": "ville/campagne_puits.glb",
+      "category": "accessoire",
+      "tris": 238,
+      "bytes": 7056,
+      "min": [
+        -1.15,
+        0,
+        -1.021
+      ],
+      "max": [
+        1.15,
+        2.86,
+        1.021
+      ],
+      "animations": []
+    },
+    "campagne_serre": {
+      "file": "ville/campagne_serre.glb",
+      "category": "accessoire",
+      "tris": 114,
+      "bytes": 4540,
+      "min": [
+        -2.509,
+        0,
+        -4.56
+      ],
+      "max": [
+        2.509,
+        2.611,
+        4.56
+      ],
+      "animations": []
+    },
+    "campagne_silo": {
+      "file": "ville/campagne_silo.glb",
+      "category": "batiment",
+      "tris": 1506,
+      "bytes": 33744,
+      "min": [
+        -6,
+        0,
+        -5
+      ],
+      "max": [
+        6,
+        25.96,
+        5
+      ],
+      "animations": []
+    },
+    "campagne_silo_loin": {
+      "file": "ville/campagne_silo_loin.glb",
+      "category": "batiment",
+      "tris": 83,
+      "bytes": 5624,
+      "min": [
+        -5.7,
+        0,
+        -4.501
+      ],
+      "max": [
+        5.018,
+        26,
+        4.5
+      ],
+      "animations": []
+    },
+    "campagne_tas": {
+      "file": "ville/campagne_tas.glb",
+      "category": "accessoire",
+      "tris": 83,
+      "bytes": 4628,
+      "min": [
+        -2.356,
+        0,
+        -2.512
+      ],
+      "max": [
+        2.362,
+        2,
+        2.514
+      ],
+      "animations": []
+    },
+    "campagne_tracteur": {
+      "file": "ville/campagne_tracteur.glb",
+      "category": "accessoire",
+      "tris": 324,
+      "bytes": 10060,
+      "min": [
+        -1.04,
+        0.007,
+        -1.75
+      ],
+      "max": [
+        1.04,
+        2.55,
+        1.975
+      ],
+      "animations": []
+    },
+    "campagne_vache": {
+      "file": "ville/campagne_vache.glb",
+      "category": "accessoire",
+      "tris": 126,
+      "bytes": 4632,
+      "min": [
+        -0.36,
+        0,
+        -0.93
+      ],
+      "max": [
+        0.36,
+        1.61,
+        1.56
+      ],
+      "animations": []
+    },
+    "campagne_vache_broute": {
+      "file": "ville/campagne_vache_broute.glb",
+      "category": "accessoire",
+      "tris": 126,
+      "bytes": 4684,
+      "min": [
+        -0.36,
+        0,
+        -0.93
+      ],
+      "max": [
+        0.36,
+        1.435,
+        1.56
+      ],
+      "animations": []
+    },
     "canape_a": {
       "file": "interieurs/canape_a.glb",
       "category": "accessoire",
@@ -1183,6 +2781,23 @@
       ],
       "animations": []
     },
+    "candelabre_parvis": {
+      "file": "ville/candelabre_parvis.glb",
+      "category": "accessoire",
+      "tris": 33,
+      "bytes": 4672,
+      "min": [
+        -0.26,
+        0,
+        -0.247
+      ],
+      "max": [
+        0.21,
+        3.4,
+        0.247
+      ],
+      "animations": []
+    },
     "casier_prison": {
       "file": "interieurs/casier_prison.glb",
       "category": "accessoire",
@@ -1214,6 +2829,465 @@
         13,
         13.207,
         8
+      ],
+      "animations": []
+    },
+    "cedres_bassin": {
+      "file": "ville/cedres_bassin.glb",
+      "category": "accessoire",
+      "tris": 79,
+      "bytes": 5248,
+      "min": [
+        -7.3,
+        0,
+        -3.4
+      ],
+      "max": [
+        7.3,
+        0.721,
+        3.4
+      ],
+      "animations": []
+    },
+    "cedres_cedre": {
+      "file": "ville/cedres_cedre.glb",
+      "category": "accessoire",
+      "tris": 166,
+      "bytes": 5872,
+      "min": [
+        -4.1,
+        -0.016,
+        -3.535
+      ],
+      "max": [
+        3.758,
+        8.8,
+        3.476
+      ],
+      "animations": []
+    },
+    "cedres_chalet": {
+      "file": "ville/cedres_chalet.glb",
+      "category": "batiment",
+      "tris": 1114,
+      "bytes": 26496,
+      "min": [
+        -8,
+        0,
+        -7
+      ],
+      "max": [
+        8.175,
+        9.48,
+        7
+      ],
+      "animations": []
+    },
+    "cedres_chalet_loin": {
+      "file": "ville/cedres_chalet_loin.glb",
+      "category": "batiment",
+      "tris": 58,
+      "bytes": 5084,
+      "min": [
+        -7.5,
+        0,
+        -6.9
+      ],
+      "max": [
+        7.5,
+        9.11,
+        5.9
+      ],
+      "animations": []
+    },
+    "cedres_filet": {
+      "file": "ville/cedres_filet.glb",
+      "category": "accessoire",
+      "tris": 40,
+      "bytes": 2844,
+      "min": [
+        -5,
+        0,
+        -0.06
+      ],
+      "max": [
+        5,
+        1.1,
+        0.06
+      ],
+      "animations": []
+    },
+    "cedres_gardien": {
+      "file": "ville/cedres_gardien.glb",
+      "category": "batiment",
+      "tris": 626,
+      "bytes": 17168,
+      "min": [
+        -4,
+        0,
+        -3.5
+      ],
+      "max": [
+        4,
+        6.08,
+        3.5
+      ],
+      "animations": []
+    },
+    "cedres_gardien_loin": {
+      "file": "ville/cedres_gardien_loin.glb",
+      "category": "batiment",
+      "tris": 40,
+      "bytes": 4784,
+      "min": [
+        -3.55,
+        0,
+        -3.15
+      ],
+      "max": [
+        3.55,
+        5.76,
+        2.95
+      ],
+      "animations": []
+    },
+    "cedres_grille": {
+      "file": "ville/cedres_grille.glb",
+      "category": "accessoire",
+      "tris": 300,
+      "bytes": 9416,
+      "min": [
+        -4.9,
+        0,
+        -0.5
+      ],
+      "max": [
+        4.9,
+        3.98,
+        0.5
+      ],
+      "animations": []
+    },
+    "cedres_if": {
+      "file": "ville/cedres_if.glb",
+      "category": "accessoire",
+      "tris": 52,
+      "bytes": 3760,
+      "min": [
+        -0.48,
+        0,
+        -0.48
+      ],
+      "max": [
+        0.48,
+        2.475,
+        0.48
+      ],
+      "animations": []
+    },
+    "cedres_lumiere": {
+      "file": "ville/cedres_lumiere.glb",
+      "category": "accessoire",
+      "tris": 26,
+      "bytes": 4276,
+      "min": [
+        -0.16,
+        0,
+        -0.16
+      ],
+      "max": [
+        0.16,
+        0.75,
+        0.16
+      ],
+      "animations": []
+    },
+    "cedres_maitre": {
+      "file": "ville/cedres_maitre.glb",
+      "category": "batiment",
+      "tris": 1595,
+      "bytes": 35728,
+      "min": [
+        -9.5,
+        0,
+        -7
+      ],
+      "max": [
+        9.5,
+        12.48,
+        7
+      ],
+      "animations": []
+    },
+    "cedres_maitre_loin": {
+      "file": "ville/cedres_maitre_loin.glb",
+      "category": "batiment",
+      "tris": 114,
+      "bytes": 6324,
+      "min": [
+        -8,
+        0,
+        -5.6
+      ],
+      "max": [
+        9.2,
+        10.66,
+        5.8
+      ],
+      "animations": []
+    },
+    "cedres_manoir": {
+      "file": "ville/cedres_manoir.glb",
+      "category": "batiment",
+      "tris": 4778,
+      "bytes": 102748,
+      "min": [
+        -18,
+        0,
+        -11
+      ],
+      "max": [
+        18,
+        19.68,
+        11
+      ],
+      "animations": []
+    },
+    "cedres_manoir_loin": {
+      "file": "ville/cedres_manoir_loin.glb",
+      "category": "batiment",
+      "tris": 272,
+      "bytes": 9872,
+      "min": [
+        -17.695,
+        0,
+        -7.72
+      ],
+      "max": [
+        17.695,
+        17.9,
+        8.35
+      ],
+      "animations": []
+    },
+    "cedres_orangerie": {
+      "file": "ville/cedres_orangerie.glb",
+      "category": "batiment",
+      "tris": 508,
+      "bytes": 13812,
+      "min": [
+        -7,
+        0,
+        -4.5
+      ],
+      "max": [
+        7,
+        6.362,
+        4.5
+      ],
+      "animations": []
+    },
+    "cedres_orangerie_loin": {
+      "file": "ville/cedres_orangerie_loin.glb",
+      "category": "batiment",
+      "tris": 134,
+      "bytes": 6512,
+      "min": [
+        -6.67,
+        0,
+        -3.47
+      ],
+      "max": [
+        6.67,
+        6.362,
+        3.97
+      ],
+      "animations": []
+    },
+    "cedres_parterre": {
+      "file": "ville/cedres_parterre.glb",
+      "category": "accessoire",
+      "tris": 192,
+      "bytes": 6060,
+      "min": [
+        -3.9,
+        0,
+        -3.9
+      ],
+      "max": [
+        3.9,
+        1.5,
+        3.9
+      ],
+      "animations": []
+    },
+    "cedres_pavillon": {
+      "file": "ville/cedres_pavillon.glb",
+      "category": "accessoire",
+      "tris": 176,
+      "bytes": 7612,
+      "min": [
+        -2.725,
+        0,
+        -2.725
+      ],
+      "max": [
+        2.725,
+        5.2,
+        2.725
+      ],
+      "animations": []
+    },
+    "cedres_piscine": {
+      "file": "ville/cedres_piscine.glb",
+      "category": "accessoire",
+      "tris": 69,
+      "bytes": 5016,
+      "min": [
+        -4.2,
+        0,
+        -2.2
+      ],
+      "max": [
+        4.2,
+        0.721,
+        2.2
+      ],
+      "animations": []
+    },
+    "cedres_rosiers": {
+      "file": "ville/cedres_rosiers.glb",
+      "category": "accessoire",
+      "tris": 202,
+      "bytes": 6596,
+      "min": [
+        -1.5,
+        0,
+        -0.5
+      ],
+      "max": [
+        1.5,
+        0.8,
+        0.5
+      ],
+      "animations": []
+    },
+    "cedres_tennis": {
+      "file": "ville/cedres_tennis.glb",
+      "category": "accessoire",
+      "tris": 26,
+      "bytes": 2536,
+      "min": [
+        -6,
+        0,
+        -6
+      ],
+      "max": [
+        6,
+        0.075,
+        6
+      ],
+      "animations": []
+    },
+    "cedres_transats": {
+      "file": "ville/cedres_transats.glb",
+      "category": "accessoire",
+      "tris": 72,
+      "bytes": 3808,
+      "min": [
+        -1.3,
+        0,
+        -0.887
+      ],
+      "max": [
+        1.3,
+        0.678,
+        0.975
+      ],
+      "animations": []
+    },
+    "cedres_villa_moderne": {
+      "file": "ville/cedres_villa_moderne.glb",
+      "category": "batiment",
+      "tris": 1628,
+      "bytes": 35776,
+      "min": [
+        -11.07,
+        0,
+        -7.5
+      ],
+      "max": [
+        11,
+        7.35,
+        7.5
+      ],
+      "animations": []
+    },
+    "cedres_villa_moderne_loin": {
+      "file": "ville/cedres_villa_moderne_loin.glb",
+      "category": "batiment",
+      "tris": 130,
+      "bytes": 6608,
+      "min": [
+        -10.77,
+        0,
+        -6.27
+      ],
+      "max": [
+        10.57,
+        6.8,
+        6.27
+      ],
+      "animations": []
+    },
+    "cedres_villa_tuiles": {
+      "file": "ville/cedres_villa_tuiles.glb",
+      "category": "batiment",
+      "tris": 2056,
+      "bytes": 45744,
+      "min": [
+        -10.5,
+        0,
+        -8
+      ],
+      "max": [
+        10.5,
+        8.68,
+        8
+      ],
+      "animations": []
+    },
+    "cedres_villa_tuiles_loin": {
+      "file": "ville/cedres_villa_tuiles_loin.glb",
+      "category": "batiment",
+      "tris": 140,
+      "bytes": 7112,
+      "min": [
+        -10.1,
+        0,
+        -7.1
+      ],
+      "max": [
+        9.87,
+        8.56,
+        6.95
+      ],
+      "animations": []
+    },
+    "chariots": {
+      "file": "ville/chariots.glb",
+      "category": "accessoire",
+      "tris": 182,
+      "bytes": 5628,
+      "min": [
+        -0.525,
+        0,
+        -1.1
+      ],
+      "max": [
+        0.525,
+        1.125,
+        1.325
       ],
       "animations": []
     },
@@ -1265,6 +3339,23 @@
         1.015,
         1.09,
         0.1
+      ],
+      "animations": []
+    },
+    "cloture_bois": {
+      "file": "ville/cloture_bois.glb",
+      "category": "accessoire",
+      "tris": 56,
+      "bytes": 3128,
+      "min": [
+        -1,
+        0,
+        -0.08
+      ],
+      "max": [
+        1,
+        1.2,
+        0.03
       ],
       "animations": []
     },
@@ -1472,6 +3563,618 @@
       ],
       "animations": []
     },
+    "corniche_buvette": {
+      "file": "ville/corniche_buvette.glb",
+      "category": "batiment",
+      "tris": 490,
+      "bytes": 14144,
+      "min": [
+        -4,
+        0,
+        -3
+      ],
+      "max": [
+        4,
+        4.9,
+        3
+      ],
+      "animations": []
+    },
+    "corniche_buvette_loin": {
+      "file": "ville/corniche_buvette_loin.glb",
+      "category": "batiment",
+      "tris": 44,
+      "bytes": 4724,
+      "min": [
+        -3.9,
+        0,
+        -3.326
+      ],
+      "max": [
+        3.9,
+        4.9,
+        3.326
+      ],
+      "animations": []
+    },
+    "corniche_cabines": {
+      "file": "ville/corniche_cabines.glb",
+      "category": "accessoire",
+      "tris": 106,
+      "bytes": 4568,
+      "min": [
+        -3.29,
+        0,
+        -0.87
+      ],
+      "max": [
+        3.29,
+        2.75,
+        0.93
+      ],
+      "animations": []
+    },
+    "corniche_canot": {
+      "file": "ville/corniche_canot.glb",
+      "category": "accessoire",
+      "tris": 65,
+      "bytes": 3612,
+      "min": [
+        -1,
+        0.02,
+        -2.85
+      ],
+      "max": [
+        1,
+        1.57,
+        2.6
+      ],
+      "animations": []
+    },
+    "corniche_club_a": {
+      "file": "ville/corniche_club_a.glb",
+      "category": "batiment",
+      "tris": 1181,
+      "bytes": 26004,
+      "min": [
+        -7.5,
+        0,
+        -6
+      ],
+      "max": [
+        7.5,
+        5.55,
+        6.1
+      ],
+      "animations": []
+    },
+    "corniche_club_a_loin": {
+      "file": "ville/corniche_club_a_loin.glb",
+      "category": "batiment",
+      "tris": 46,
+      "bytes": 4828,
+      "min": [
+        -6.87,
+        0,
+        -5.47
+      ],
+      "max": [
+        6.87,
+        4.1,
+        4.67
+      ],
+      "animations": []
+    },
+    "corniche_club_b": {
+      "file": "ville/corniche_club_b.glb",
+      "category": "batiment",
+      "tris": 867,
+      "bytes": 19388,
+      "min": [
+        -7.5,
+        0,
+        -6
+      ],
+      "max": [
+        7.5,
+        5.805,
+        6
+      ],
+      "animations": []
+    },
+    "corniche_club_b_loin": {
+      "file": "ville/corniche_club_b_loin.glb",
+      "category": "batiment",
+      "tris": 74,
+      "bytes": 5376,
+      "min": [
+        -6.67,
+        0,
+        -5.47
+      ],
+      "max": [
+        6.67,
+        4.769,
+        4.07
+      ],
+      "animations": []
+    },
+    "corniche_ecran": {
+      "file": "ville/corniche_ecran.glb",
+      "category": "accessoire",
+      "tris": 125,
+      "bytes": 6392,
+      "min": [
+        -5.7,
+        -0.02,
+        -1.761
+      ],
+      "max": [
+        5.7,
+        6.6,
+        0.37
+      ],
+      "animations": []
+    },
+    "corniche_epave": {
+      "file": "ville/corniche_epave.glb",
+      "category": "accessoire",
+      "tris": 166,
+      "bytes": 8228,
+      "min": [
+        -3.006,
+        -1.017,
+        -4.574
+      ],
+      "max": [
+        3.293,
+        5.566,
+        4.827
+      ],
+      "animations": []
+    },
+    "corniche_feu": {
+      "file": "ville/corniche_feu.glb",
+      "category": "accessoire",
+      "tris": 104,
+      "bytes": 6804,
+      "min": [
+        -1.619,
+        -0.009,
+        -1.824
+      ],
+      "max": [
+        1.038,
+        0.9,
+        1.019
+      ],
+      "animations": []
+    },
+    "corniche_filet": {
+      "file": "ville/corniche_filet.glb",
+      "category": "accessoire",
+      "tris": 106,
+      "bytes": 4708,
+      "min": [
+        -4.809,
+        -0.002,
+        -8
+      ],
+      "max": [
+        4.809,
+        2.5,
+        8
+      ],
+      "animations": []
+    },
+    "corniche_grande_roue": {
+      "file": "ville/corniche_grande_roue.glb",
+      "category": "batiment",
+      "tris": 1598,
+      "bytes": 40248,
+      "min": [
+        -15,
+        -0.028,
+        -4
+      ],
+      "max": [
+        15,
+        31.18,
+        4
+      ],
+      "animations": []
+    },
+    "corniche_grande_roue_loin": {
+      "file": "ville/corniche_grande_roue_loin.glb",
+      "category": "batiment",
+      "tris": 186,
+      "bytes": 7924,
+      "min": [
+        -14.9,
+        -0.03,
+        -3.9
+      ],
+      "max": [
+        14.9,
+        31.5,
+        3.9
+      ],
+      "animations": []
+    },
+    "corniche_guirlande": {
+      "file": "ville/corniche_guirlande.glb",
+      "category": "accessoire",
+      "tris": 160,
+      "bytes": 7364,
+      "min": [
+        -4.147,
+        0,
+        -0.17
+      ],
+      "max": [
+        4.005,
+        3.852,
+        0.17
+      ],
+      "animations": []
+    },
+    "corniche_hotel_a": {
+      "file": "ville/corniche_hotel_a.glb",
+      "category": "batiment",
+      "tris": 2285,
+      "bytes": 47128,
+      "min": [
+        -14,
+        0,
+        -7
+      ],
+      "max": [
+        14,
+        25.592,
+        7
+      ],
+      "animations": []
+    },
+    "corniche_hotel_a_loin": {
+      "file": "ville/corniche_hotel_a_loin.glb",
+      "category": "batiment",
+      "tris": 104,
+      "bytes": 5928,
+      "min": [
+        -12.87,
+        0,
+        -6.27
+      ],
+      "max": [
+        12.87,
+        22.8,
+        5.47
+      ],
+      "animations": []
+    },
+    "corniche_hotel_b": {
+      "file": "ville/corniche_hotel_b.glb",
+      "category": "batiment",
+      "tris": 1937,
+      "bytes": 42556,
+      "min": [
+        -14,
+        0,
+        -7
+      ],
+      "max": [
+        14,
+        25.774,
+        7
+      ],
+      "animations": []
+    },
+    "corniche_hotel_b_loin": {
+      "file": "ville/corniche_hotel_b_loin.glb",
+      "category": "batiment",
+      "tris": 108,
+      "bytes": 6028,
+      "min": [
+        -13.07,
+        0,
+        -6.26
+      ],
+      "max": [
+        13.07,
+        23.4,
+        5.47
+      ],
+      "animations": []
+    },
+    "corniche_immeuble_a": {
+      "file": "ville/corniche_immeuble_a.glb",
+      "category": "batiment",
+      "tris": 1597,
+      "bytes": 34656,
+      "min": [
+        -8,
+        0,
+        -6.5
+      ],
+      "max": [
+        8,
+        16.22,
+        6.5
+      ],
+      "animations": []
+    },
+    "corniche_immeuble_a_loin": {
+      "file": "ville/corniche_immeuble_a_loin.glb",
+      "category": "batiment",
+      "tris": 124,
+      "bytes": 6196,
+      "min": [
+        -6.97,
+        0,
+        -5.97
+      ],
+      "max": [
+        6.97,
+        15.15,
+        5.47
+      ],
+      "animations": []
+    },
+    "corniche_palmier": {
+      "file": "ville/corniche_palmier.glb",
+      "category": "accessoire",
+      "tris": 166,
+      "bytes": 7420,
+      "min": [
+        -1.61,
+        -0.005,
+        -2.083
+      ],
+      "max": [
+        2.438,
+        7.42,
+        2.36
+      ],
+      "animations": []
+    },
+    "corniche_parasol": {
+      "file": "ville/corniche_parasol.glb",
+      "category": "accessoire",
+      "tris": 114,
+      "bytes": 5356,
+      "min": [
+        -1.421,
+        0,
+        -1.65
+      ],
+      "max": [
+        1.436,
+        2.35,
+        1.05
+      ],
+      "animations": []
+    },
+    "corniche_parasol_bleu": {
+      "file": "ville/corniche_parasol_bleu.glb",
+      "category": "accessoire",
+      "tris": 114,
+      "bytes": 5376,
+      "min": [
+        -1.455,
+        0,
+        -1.65
+      ],
+      "max": [
+        1.47,
+        2.35,
+        1.05
+      ],
+      "animations": []
+    },
+    "corniche_ponton": {
+      "file": "ville/corniche_ponton.glb",
+      "category": "accessoire",
+      "tris": 150,
+      "bytes": 6548,
+      "min": [
+        -1.43,
+        -0.4,
+        -5
+      ],
+      "max": [
+        1.43,
+        0.9,
+        5
+      ],
+      "animations": []
+    },
+    "corniche_poste_secours": {
+      "file": "ville/corniche_poste_secours.glb",
+      "category": "accessoire",
+      "tris": 274,
+      "bytes": 9108,
+      "min": [
+        -1.35,
+        -0.011,
+        -1.455
+      ],
+      "max": [
+        1.7,
+        5.4,
+        2.034
+      ],
+      "animations": []
+    },
+    "corniche_resto": {
+      "file": "ville/corniche_resto.glb",
+      "category": "batiment",
+      "tris": 1210,
+      "bytes": 28676,
+      "min": [
+        -7.5,
+        0,
+        -6
+      ],
+      "max": [
+        7.5,
+        5.78,
+        6
+      ],
+      "animations": []
+    },
+    "corniche_resto_loin": {
+      "file": "ville/corniche_resto_loin.glb",
+      "category": "batiment",
+      "tris": 40,
+      "bytes": 4712,
+      "min": [
+        -7,
+        0,
+        -5.7
+      ],
+      "max": [
+        7,
+        5.01,
+        2
+      ],
+      "animations": []
+    },
+    "corniche_villa_a": {
+      "file": "ville/corniche_villa_a.glb",
+      "category": "batiment",
+      "tris": 1114,
+      "bytes": 26240,
+      "min": [
+        -7,
+        0,
+        -5.5
+      ],
+      "max": [
+        7,
+        6.558,
+        5.5
+      ],
+      "animations": []
+    },
+    "corniche_villa_a_loin": {
+      "file": "ville/corniche_villa_a_loin.glb",
+      "category": "batiment",
+      "tris": 82,
+      "bytes": 5604,
+      "min": [
+        -6.37,
+        0,
+        -4.67
+      ],
+      "max": [
+        6.37,
+        6.35,
+        3.67
+      ],
+      "animations": []
+    },
+    "corniche_villa_b": {
+      "file": "ville/corniche_villa_b.glb",
+      "category": "batiment",
+      "tris": 1256,
+      "bytes": 29628,
+      "min": [
+        -7,
+        0,
+        -5.5
+      ],
+      "max": [
+        7,
+        7.47,
+        5.5
+      ],
+      "animations": []
+    },
+    "corniche_villa_b_loin": {
+      "file": "ville/corniche_villa_b_loin.glb",
+      "category": "batiment",
+      "tris": 80,
+      "bytes": 5624,
+      "min": [
+        -6.65,
+        0,
+        -5.15
+      ],
+      "max": [
+        6.65,
+        7.31,
+        3.95
+      ],
+      "animations": []
+    },
+    "corniche_villa_c": {
+      "file": "ville/corniche_villa_c.glb",
+      "category": "batiment",
+      "tris": 959,
+      "bytes": 23260,
+      "min": [
+        -7,
+        0,
+        -5.5
+      ],
+      "max": [
+        7,
+        7.3,
+        5.5
+      ],
+      "animations": []
+    },
+    "corniche_villa_c_loin": {
+      "file": "ville/corniche_villa_c_loin.glb",
+      "category": "batiment",
+      "tris": 86,
+      "bytes": 5652,
+      "min": [
+        -6.27,
+        0,
+        -4.57
+      ],
+      "max": [
+        6.07,
+        6.2,
+        3.77
+      ],
+      "animations": []
+    },
+    "corniche_voilier": {
+      "file": "ville/corniche_voilier.glb",
+      "category": "accessoire",
+      "tris": 197,
+      "bytes": 8392,
+      "min": [
+        -1.75,
+        0,
+        -4.8
+      ],
+      "max": [
+        1.75,
+        13.14,
+        4.8
+      ],
+      "animations": []
+    },
+    "corniche_yacht": {
+      "file": "ville/corniche_yacht.glb",
+      "category": "accessoire",
+      "tris": 363,
+      "bytes": 12044,
+      "min": [
+        -2.65,
+        0,
+        -9.2
+      ],
+      "max": [
+        2.65,
+        7.221,
+        8.5
+      ],
+      "animations": []
+    },
     "corps_couvert": {
       "file": "objets/corps_couvert.glb",
       "category": "accessoire",
@@ -1486,6 +4189,397 @@
         0.3,
         0.35,
         0.95
+      ],
+      "animations": []
+    },
+    "cote_barque": {
+      "file": "ville/cote_barque.glb",
+      "category": "accessoire",
+      "tris": 108,
+      "bytes": 5184,
+      "min": [
+        -0.75,
+        0.02,
+        -2.1
+      ],
+      "max": [
+        0.75,
+        0.818,
+        2.1
+      ],
+      "animations": []
+    },
+    "cote_barque_retournee": {
+      "file": "ville/cote_barque_retournee.glb",
+      "category": "accessoire",
+      "tris": 38,
+      "bytes": 3112,
+      "min": [
+        -0.75,
+        0.022,
+        -2.1
+      ],
+      "max": [
+        0.75,
+        0.86,
+        2.1
+      ],
+      "animations": []
+    },
+    "cote_barque_rouge": {
+      "file": "ville/cote_barque_rouge.glb",
+      "category": "accessoire",
+      "tris": 108,
+      "bytes": 5184,
+      "min": [
+        -0.75,
+        0.02,
+        -2.1
+      ],
+      "max": [
+        0.75,
+        0.818,
+        2.1
+      ],
+      "animations": []
+    },
+    "cote_cabane_a": {
+      "file": "ville/cote_cabane_a.glb",
+      "category": "batiment",
+      "tris": 352,
+      "bytes": 11972,
+      "min": [
+        -3,
+        0,
+        -2.521
+      ],
+      "max": [
+        3,
+        3.36,
+        2.5
+      ],
+      "animations": []
+    },
+    "cote_cabane_a_loin": {
+      "file": "ville/cote_cabane_a_loin.glb",
+      "category": "batiment",
+      "tris": 30,
+      "bytes": 4604,
+      "min": [
+        -2.85,
+        0,
+        -2.4
+      ],
+      "max": [
+        2.75,
+        3.21,
+        1.6
+      ],
+      "animations": []
+    },
+    "cote_cabane_b": {
+      "file": "ville/cote_cabane_b.glb",
+      "category": "batiment",
+      "tris": 352,
+      "bytes": 11940,
+      "min": [
+        -3,
+        0,
+        -2.521
+      ],
+      "max": [
+        3,
+        3.36,
+        2.5
+      ],
+      "animations": []
+    },
+    "cote_cabane_b_loin": {
+      "file": "ville/cote_cabane_b_loin.glb",
+      "category": "batiment",
+      "tris": 30,
+      "bytes": 4608,
+      "min": [
+        -2.75,
+        0,
+        -2.4
+      ],
+      "max": [
+        2.85,
+        3.21,
+        1.6
+      ],
+      "animations": []
+    },
+    "cote_cabane_c": {
+      "file": "ville/cote_cabane_c.glb",
+      "category": "batiment",
+      "tris": 352,
+      "bytes": 11676,
+      "min": [
+        -3,
+        0,
+        -2.521
+      ],
+      "max": [
+        3,
+        3.36,
+        2.5
+      ],
+      "animations": []
+    },
+    "cote_cabane_c_loin": {
+      "file": "ville/cote_cabane_c_loin.glb",
+      "category": "batiment",
+      "tris": 30,
+      "bytes": 4604,
+      "min": [
+        -2.85,
+        0,
+        -2.4
+      ],
+      "max": [
+        2.75,
+        3.21,
+        1.6
+      ],
+      "animations": []
+    },
+    "cote_caravane": {
+      "file": "ville/cote_caravane.glb",
+      "category": "accessoire",
+      "tris": 130,
+      "bytes": 6208,
+      "min": [
+        -3.004,
+        0,
+        -1.02
+      ],
+      "max": [
+        2.1,
+        2.45,
+        2.7
+      ],
+      "animations": []
+    },
+    "cote_casiers": {
+      "file": "ville/cote_casiers.glb",
+      "category": "accessoire",
+      "tris": 204,
+      "bytes": 8560,
+      "min": [
+        -1.27,
+        -0.01,
+        -0.461
+      ],
+      "max": [
+        1.37,
+        0.99,
+        0.62
+      ],
+      "animations": []
+    },
+    "cote_epave": {
+      "file": "ville/cote_epave.glb",
+      "category": "accessoire",
+      "tris": 236,
+      "bytes": 8592,
+      "min": [
+        -2.073,
+        -0.001,
+        -5
+      ],
+      "max": [
+        1.417,
+        4.595,
+        5.2
+      ],
+      "animations": []
+    },
+    "cote_filets": {
+      "file": "ville/cote_filets.glb",
+      "category": "accessoire",
+      "tris": 238,
+      "bytes": 9100,
+      "min": [
+        -1.75,
+        0,
+        -0.06
+      ],
+      "max": [
+        1.75,
+        2,
+        0.402
+      ],
+      "animations": []
+    },
+    "cote_maison_a": {
+      "file": "ville/cote_maison_a.glb",
+      "category": "batiment",
+      "tris": 766,
+      "bytes": 19096,
+      "min": [
+        -5,
+        0,
+        -4.5
+      ],
+      "max": [
+        5,
+        6.88,
+        4.5
+      ],
+      "animations": []
+    },
+    "cote_maison_a_loin": {
+      "file": "ville/cote_maison_a_loin.glb",
+      "category": "batiment",
+      "tris": 62,
+      "bytes": 5192,
+      "min": [
+        -4.75,
+        0,
+        -3.8
+      ],
+      "max": [
+        4.75,
+        6.01,
+        3.2
+      ],
+      "animations": []
+    },
+    "cote_menhir": {
+      "file": "ville/cote_menhir.glb",
+      "category": "accessoire",
+      "tris": 48,
+      "bytes": 3456,
+      "min": [
+        -0.7,
+        0,
+        -0.55
+      ],
+      "max": [
+        0.86,
+        3,
+        0.9
+      ],
+      "animations": []
+    },
+    "cote_mouton": {
+      "file": "ville/cote_mouton.glb",
+      "category": "accessoire",
+      "tris": 90,
+      "bytes": 3888,
+      "min": [
+        -0.36,
+        0,
+        -0.55
+      ],
+      "max": [
+        0.36,
+        1.06,
+        0.82
+      ],
+      "animations": []
+    },
+    "cote_mouton_broute": {
+      "file": "ville/cote_mouton_broute.glb",
+      "category": "accessoire",
+      "tris": 90,
+      "bytes": 3908,
+      "min": [
+        -0.36,
+        0,
+        -0.55
+      ],
+      "max": [
+        0.36,
+        1.06,
+        0.82
+      ],
+      "animations": []
+    },
+    "cote_phare": {
+      "file": "ville/cote_phare.glb",
+      "category": "batiment",
+      "tris": 898,
+      "bytes": 22568,
+      "min": [
+        -3.5,
+        0,
+        -3.5
+      ],
+      "max": [
+        3.5,
+        23,
+        3.5
+      ],
+      "animations": []
+    },
+    "cote_tente": {
+      "file": "ville/cote_tente.glb",
+      "category": "accessoire",
+      "tris": 35,
+      "bytes": 3272,
+      "min": [
+        -1.508,
+        -0.008,
+        -1.712
+      ],
+      "max": [
+        1.508,
+        1.362,
+        1.712
+      ],
+      "animations": []
+    },
+    "cote_tente_verte": {
+      "file": "ville/cote_tente_verte.glb",
+      "category": "accessoire",
+      "tris": 35,
+      "bytes": 3272,
+      "min": [
+        -1.508,
+        -0.008,
+        -1.712
+      ],
+      "max": [
+        1.508,
+        1.362,
+        1.712
+      ],
+      "animations": []
+    },
+    "cote_vivier": {
+      "file": "ville/cote_vivier.glb",
+      "category": "batiment",
+      "tris": 1368,
+      "bytes": 31864,
+      "min": [
+        -6,
+        0,
+        -4.5
+      ],
+      "max": [
+        6,
+        4.41,
+        4.5
+      ],
+      "animations": []
+    },
+    "cote_vivier_loin": {
+      "file": "ville/cote_vivier_loin.glb",
+      "category": "batiment",
+      "tris": 40,
+      "bytes": 4784,
+      "min": [
+        -5.75,
+        0,
+        -4.2
+      ],
+      "max": [
+        3.55,
+        4.26,
+        1
       ],
       "animations": []
     },
@@ -1554,6 +4648,23 @@
         1.45,
         2.1,
         0.35
+      ],
+      "animations": []
+    },
+    "cypres": {
+      "file": "ville/cypres.glb",
+      "category": "accessoire",
+      "tris": 50,
+      "bytes": 3540,
+      "min": [
+        -0.62,
+        0,
+        -0.604
+      ],
+      "max": [
+        0.559,
+        5,
+        0.604
       ],
       "animations": []
     },
@@ -1931,6 +5042,686 @@
       ],
       "animations": []
     },
+    "fonderies_atelier_a": {
+      "file": "ville/fonderies_atelier_a.glb",
+      "category": "batiment",
+      "tris": 919,
+      "bytes": 21084,
+      "min": [
+        -8,
+        0,
+        -6
+      ],
+      "max": [
+        8,
+        9.78,
+        6.037
+      ],
+      "animations": []
+    },
+    "fonderies_atelier_a_loin": {
+      "file": "ville/fonderies_atelier_a_loin.glb",
+      "category": "batiment",
+      "tris": 52,
+      "bytes": 5176,
+      "min": [
+        -7.7,
+        0,
+        -5.7
+      ],
+      "max": [
+        7.7,
+        7.66,
+        5.1
+      ],
+      "animations": []
+    },
+    "fonderies_atelier_b": {
+      "file": "ville/fonderies_atelier_b.glb",
+      "category": "batiment",
+      "tris": 919,
+      "bytes": 21048,
+      "min": [
+        -8,
+        0,
+        -6
+      ],
+      "max": [
+        8,
+        9.78,
+        6.037
+      ],
+      "animations": []
+    },
+    "fonderies_atelier_b_loin": {
+      "file": "ville/fonderies_atelier_b_loin.glb",
+      "category": "batiment",
+      "tris": 52,
+      "bytes": 5176,
+      "min": [
+        -7.7,
+        0,
+        -5.7
+      ],
+      "max": [
+        7.7,
+        7.66,
+        5.1
+      ],
+      "animations": []
+    },
+    "fonderies_brasero": {
+      "file": "ville/fonderies_brasero.glb",
+      "category": "accessoire",
+      "tris": 54,
+      "bytes": 5044,
+      "min": [
+        -0.311,
+        0,
+        -0.296
+      ],
+      "max": [
+        0.312,
+        1.22,
+        0.33
+      ],
+      "animations": []
+    },
+    "fonderies_bureaux": {
+      "file": "ville/fonderies_bureaux.glb",
+      "category": "batiment",
+      "tris": 1806,
+      "bytes": 36692,
+      "min": [
+        -9,
+        0,
+        -6.5
+      ],
+      "max": [
+        9,
+        13.031,
+        6.5
+      ],
+      "animations": []
+    },
+    "fonderies_bureaux_loin": {
+      "file": "ville/fonderies_bureaux_loin.glb",
+      "category": "batiment",
+      "tris": 86,
+      "bytes": 5544,
+      "min": [
+        -8.4,
+        0,
+        -5.9
+      ],
+      "max": [
+        8.4,
+        10.7,
+        5.5
+      ],
+      "animations": []
+    },
+    "fonderies_cantine": {
+      "file": "ville/fonderies_cantine.glb",
+      "category": "batiment",
+      "tris": 814,
+      "bytes": 19376,
+      "min": [
+        -7,
+        0,
+        -5
+      ],
+      "max": [
+        7,
+        5.88,
+        5
+      ],
+      "animations": []
+    },
+    "fonderies_cantine_loin": {
+      "file": "ville/fonderies_cantine_loin.glb",
+      "category": "batiment",
+      "tris": 34,
+      "bytes": 4464,
+      "min": [
+        -6.75,
+        0,
+        -4.75
+      ],
+      "max": [
+        6.75,
+        4.704,
+        1.75
+      ],
+      "animations": []
+    },
+    "fonderies_cargo": {
+      "file": "ville/fonderies_cargo.glb",
+      "category": "accessoire",
+      "tris": 257,
+      "bytes": 8968,
+      "min": [
+        -15,
+        -1.2,
+        -0.127
+      ],
+      "max": [
+        15.2,
+        9.3,
+        9.2
+      ],
+      "animations": []
+    },
+    "fonderies_cheminee_a": {
+      "file": "ville/fonderies_cheminee_a.glb",
+      "category": "batiment",
+      "tris": 778,
+      "bytes": 19580,
+      "min": [
+        -3,
+        0,
+        -3
+      ],
+      "max": [
+        3,
+        46.4,
+        3
+      ],
+      "animations": []
+    },
+    "fonderies_cheminee_a_loin": {
+      "file": "ville/fonderies_cheminee_a_loin.glb",
+      "category": "batiment",
+      "tris": 62,
+      "bytes": 5328,
+      "min": [
+        -1.992,
+        0,
+        -2.3
+      ],
+      "max": [
+        1.992,
+        46,
+        2.3
+      ],
+      "animations": []
+    },
+    "fonderies_conteneurs_a": {
+      "file": "ville/fonderies_conteneurs_a.glb",
+      "category": "accessoire",
+      "tris": 342,
+      "bytes": 10004,
+      "min": [
+        -1.362,
+        0,
+        -3.041
+      ],
+      "max": [
+        1.402,
+        7.84,
+        3.001
+      ],
+      "animations": []
+    },
+    "fonderies_conteneurs_b": {
+      "file": "ville/fonderies_conteneurs_b.glb",
+      "category": "accessoire",
+      "tris": 228,
+      "bytes": 7300,
+      "min": [
+        -1.273,
+        0,
+        -2.982
+      ],
+      "max": [
+        1.433,
+        5.22,
+        3.062
+      ],
+      "animations": []
+    },
+    "fonderies_enseigne_casse": {
+      "file": "ville/fonderies_enseigne_casse.glb",
+      "category": "accessoire",
+      "tris": 206,
+      "bytes": 6660,
+      "min": [
+        -2.6,
+        0,
+        -0.12
+      ],
+      "max": [
+        2.6,
+        5.1,
+        0.2
+      ],
+      "animations": []
+    },
+    "fonderies_entrepot_a": {
+      "file": "ville/fonderies_entrepot_a.glb",
+      "category": "batiment",
+      "tris": 1021,
+      "bytes": 22192,
+      "min": [
+        -16,
+        0,
+        -9
+      ],
+      "max": [
+        16,
+        8.757,
+        9
+      ],
+      "animations": []
+    },
+    "fonderies_entrepot_a_loin": {
+      "file": "ville/fonderies_entrepot_a_loin.glb",
+      "category": "batiment",
+      "tris": 38,
+      "bytes": 4600,
+      "min": [
+        -15.75,
+        0,
+        -8.75
+      ],
+      "max": [
+        15.75,
+        8.66,
+        6.95
+      ],
+      "animations": []
+    },
+    "fonderies_epaves": {
+      "file": "ville/fonderies_epaves.glb",
+      "category": "accessoire",
+      "tris": 210,
+      "bytes": 7864,
+      "min": [
+        -1.164,
+        0,
+        -2.168
+      ],
+      "max": [
+        1.15,
+        2.751,
+        2.208
+      ],
+      "animations": []
+    },
+    "fonderies_epaves_b": {
+      "file": "ville/fonderies_epaves_b.glb",
+      "category": "accessoire",
+      "tris": 216,
+      "bytes": 7128,
+      "min": [
+        -1.104,
+        0,
+        -2.268
+      ],
+      "max": [
+        1.202,
+        1.9,
+        2.108
+      ],
+      "animations": []
+    },
+    "fonderies_ferraille": {
+      "file": "ville/fonderies_ferraille.glb",
+      "category": "accessoire",
+      "tris": 185,
+      "bytes": 7704,
+      "min": [
+        -1.732,
+        -0.025,
+        -1.669
+      ],
+      "max": [
+        1.645,
+        2.195,
+        1.872
+      ],
+      "animations": []
+    },
+    "fonderies_four_a": {
+      "file": "ville/fonderies_four_a.glb",
+      "category": "accessoire",
+      "tris": 84,
+      "bytes": 3972,
+      "min": [
+        -1.975,
+        0,
+        -0.4
+      ],
+      "max": [
+        1.975,
+        4.2,
+        0.934
+      ],
+      "animations": []
+    },
+    "fonderies_gare_fret": {
+      "file": "ville/fonderies_gare_fret.glb",
+      "category": "batiment",
+      "tris": 1730,
+      "bytes": 35516,
+      "min": [
+        -21,
+        0,
+        -7
+      ],
+      "max": [
+        21,
+        10.01,
+        7
+      ],
+      "animations": []
+    },
+    "fonderies_gare_fret_loin": {
+      "file": "ville/fonderies_gare_fret_loin.glb",
+      "category": "batiment",
+      "tris": 68,
+      "bytes": 5236,
+      "min": [
+        -20.75,
+        0,
+        -6.75
+      ],
+      "max": [
+        20.75,
+        9.86,
+        3.3
+      ],
+      "animations": []
+    },
+    "fonderies_halle_a": {
+      "file": "ville/fonderies_halle_a.glb",
+      "category": "batiment",
+      "tris": 1584,
+      "bytes": 32436,
+      "min": [
+        -19,
+        0,
+        -12.003
+      ],
+      "max": [
+        19,
+        13.67,
+        12
+      ],
+      "animations": []
+    },
+    "fonderies_halle_a_loin": {
+      "file": "ville/fonderies_halle_a_loin.glb",
+      "category": "batiment",
+      "tris": 104,
+      "bytes": 6068,
+      "min": [
+        -18.5,
+        0,
+        -11.5
+      ],
+      "max": [
+        18.1,
+        13.3,
+        10.3
+      ],
+      "animations": []
+    },
+    "fonderies_halle_b": {
+      "file": "ville/fonderies_halle_b.glb",
+      "category": "batiment",
+      "tris": 1510,
+      "bytes": 31112,
+      "min": [
+        -18,
+        0,
+        -10
+      ],
+      "max": [
+        18,
+        13.34,
+        10
+      ],
+      "animations": []
+    },
+    "fonderies_halle_b_loin": {
+      "file": "ville/fonderies_halle_b_loin.glb",
+      "category": "batiment",
+      "tris": 100,
+      "bytes": 6012,
+      "min": [
+        -17.75,
+        0,
+        -9.75
+      ],
+      "max": [
+        17.7,
+        13.2,
+        8.55
+      ],
+      "animations": []
+    },
+    "fonderies_herbes": {
+      "file": "ville/fonderies_herbes.glb",
+      "category": "accessoire",
+      "tris": 44,
+      "bytes": 3652,
+      "min": [
+        -0.918,
+        0,
+        -0.804
+      ],
+      "max": [
+        0.894,
+        0.847,
+        0.863
+      ],
+      "animations": []
+    },
+    "fonderies_portique": {
+      "file": "ville/fonderies_portique.glb",
+      "category": "accessoire",
+      "tris": 134,
+      "bytes": 6388,
+      "min": [
+        -1.7,
+        0,
+        -7.31
+      ],
+      "max": [
+        1.7,
+        9.4,
+        7.31
+      ],
+      "animations": []
+    },
+    "fonderies_poste": {
+      "file": "ville/fonderies_poste.glb",
+      "category": "accessoire",
+      "tris": 112,
+      "bytes": 6288,
+      "min": [
+        -2.15,
+        0,
+        -1.35
+      ],
+      "max": [
+        2.024,
+        3.022,
+        1.35
+      ],
+      "animations": []
+    },
+    "fonderies_projecteur": {
+      "file": "ville/fonderies_projecteur.glb",
+      "category": "accessoire",
+      "tris": 84,
+      "bytes": 5592,
+      "min": [
+        -1.25,
+        0,
+        -0.4
+      ],
+      "max": [
+        1.25,
+        5.4,
+        0.499
+      ],
+      "animations": []
+    },
+    "fonderies_rail": {
+      "file": "ville/fonderies_rail.glb",
+      "category": "accessoire",
+      "tris": 104,
+      "bytes": 3912,
+      "min": [
+        -6,
+        0.02,
+        -1.2
+      ],
+      "max": [
+        6,
+        0.22,
+        1.2
+      ],
+      "animations": []
+    },
+    "fonderies_silos": {
+      "file": "ville/fonderies_silos.glb",
+      "category": "batiment",
+      "tris": 994,
+      "bytes": 23612,
+      "min": [
+        -9,
+        0,
+        -6
+      ],
+      "max": [
+        9,
+        18.2,
+        6
+      ],
+      "animations": []
+    },
+    "fonderies_silos_loin": {
+      "file": "ville/fonderies_silos_loin.glb",
+      "category": "batiment",
+      "tris": 143,
+      "bytes": 7284,
+      "min": [
+        -8.55,
+        0,
+        -4.035
+      ],
+      "max": [
+        8.9,
+        17.86,
+        5.492
+      ],
+      "animations": []
+    },
+    "fonderies_sodium": {
+      "file": "ville/fonderies_sodium.glb",
+      "category": "accessoire",
+      "tris": 48,
+      "bytes": 4712,
+      "min": [
+        -0.25,
+        0,
+        -0.3
+      ],
+      "max": [
+        2.05,
+        5.535,
+        0.3
+      ],
+      "animations": []
+    },
+    "fonderies_toles": {
+      "file": "ville/fonderies_toles.glb",
+      "category": "accessoire",
+      "tris": 100,
+      "bytes": 4304,
+      "min": [
+        -1.653,
+        0,
+        -0.834
+      ],
+      "max": [
+        1.653,
+        1.09,
+        0.834
+      ],
+      "animations": []
+    },
+    "fonderies_tuyaux": {
+      "file": "ville/fonderies_tuyaux.glb",
+      "category": "accessoire",
+      "tris": 118,
+      "bytes": 4428,
+      "min": [
+        -4.05,
+        0,
+        -0.95
+      ],
+      "max": [
+        4.02,
+        5.133,
+        0.95
+      ],
+      "animations": []
+    },
+    "fonderies_wagon": {
+      "file": "ville/fonderies_wagon.glb",
+      "category": "accessoire",
+      "tris": 312,
+      "bytes": 7924,
+      "min": [
+        -6,
+        0,
+        -1.5
+      ],
+      "max": [
+        6,
+        4.05,
+        1.5
+      ],
+      "animations": []
+    },
+    "fonderies_wagon_citerne": {
+      "file": "ville/fonderies_wagon_citerne.glb",
+      "category": "accessoire",
+      "tris": 386,
+      "bytes": 9560,
+      "min": [
+        -6,
+        0,
+        -1.25
+      ],
+      "max": [
+        6,
+        4.026,
+        1.25
+      ],
+      "animations": []
+    },
+    "fonderies_wagon_plat": {
+      "file": "ville/fonderies_wagon_plat.glb",
+      "category": "accessoire",
+      "tris": 380,
+      "bytes": 9088,
+      "min": [
+        -6,
+        0,
+        -1.35
+      ],
+      "max": [
+        6,
+        3.135,
+        1.35
+      ],
+      "animations": []
+    },
     "fontaine": {
       "file": "ville/fontaine.glb",
       "category": "accessoire",
@@ -2084,6 +5875,23 @@
       ],
       "animations": []
     },
+    "grillage": {
+      "file": "ville/grillage.glb",
+      "category": "accessoire",
+      "tris": 76,
+      "bytes": 3892,
+      "min": [
+        -1.01,
+        0,
+        -0.028
+      ],
+      "max": [
+        1.01,
+        2,
+        0.028
+      ],
+      "animations": []
+    },
     "grille_cellule": {
       "file": "interieurs/grille_cellule.glb",
       "category": "accessoire",
@@ -2115,6 +5923,40 @@
         2.98,
         19.8,
         11.25
+      ],
+      "animations": []
+    },
+    "haie_basse": {
+      "file": "ville/haie_basse.glb",
+      "category": "accessoire",
+      "tris": 20,
+      "bytes": 2600,
+      "min": [
+        -1,
+        0,
+        -0.3
+      ],
+      "max": [
+        1,
+        0.907,
+        0.3
+      ],
+      "animations": []
+    },
+    "haie_haute": {
+      "file": "ville/haie_haute.glb",
+      "category": "accessoire",
+      "tris": 20,
+      "bytes": 2596,
+      "min": [
+        -1,
+        0,
+        -0.4
+      ],
+      "max": [
+        1,
+        1.91,
+        0.4
       ],
       "animations": []
     },
@@ -2390,6 +6232,550 @@
       ],
       "animations": []
     },
+    "lilas_balancelle": {
+      "file": "ville/lilas_balancelle.glb",
+      "category": "accessoire",
+      "tris": 80,
+      "bytes": 3800,
+      "min": [
+        -1.1,
+        -0.008,
+        -0.627
+      ],
+      "max": [
+        1.1,
+        2.02,
+        0.627
+      ],
+      "animations": []
+    },
+    "lilas_cabane": {
+      "file": "ville/lilas_cabane.glb",
+      "category": "accessoire",
+      "tris": 256,
+      "bytes": 10660,
+      "min": [
+        -2.578,
+        -0.004,
+        -2.306
+      ],
+      "max": [
+        2.506,
+        7.378,
+        2.539
+      ],
+      "animations": []
+    },
+    "lilas_cafe": {
+      "file": "ville/lilas_cafe.glb",
+      "category": "batiment",
+      "tris": 1018,
+      "bytes": 22680,
+      "min": [
+        -6,
+        0,
+        -5
+      ],
+      "max": [
+        6,
+        8.38,
+        5
+      ],
+      "animations": []
+    },
+    "lilas_cafe_loin": {
+      "file": "ville/lilas_cafe_loin.glb",
+      "category": "batiment",
+      "tris": 56,
+      "bytes": 4996,
+      "min": [
+        -5.55,
+        0,
+        -4.5
+      ],
+      "max": [
+        5.55,
+        7.81,
+        4
+      ],
+      "animations": []
+    },
+    "lilas_etang": {
+      "file": "ville/lilas_etang.glb",
+      "category": "accessoire",
+      "tris": 247,
+      "bytes": 7464,
+      "min": [
+        -6.099,
+        -0.002,
+        -4.125
+      ],
+      "max": [
+        6.099,
+        1.322,
+        4.12
+      ],
+      "animations": []
+    },
+    "lilas_etendoir": {
+      "file": "ville/lilas_etendoir.glb",
+      "category": "accessoire",
+      "tris": 108,
+      "bytes": 4444,
+      "min": [
+        -1.743,
+        0,
+        -0.475
+      ],
+      "max": [
+        1.743,
+        1.87,
+        0.475
+      ],
+      "animations": []
+    },
+    "lilas_fournil": {
+      "file": "ville/lilas_fournil.glb",
+      "category": "batiment",
+      "tris": 898,
+      "bytes": 21972,
+      "min": [
+        -6,
+        0,
+        -5
+      ],
+      "max": [
+        6,
+        7.28,
+        5
+      ],
+      "animations": []
+    },
+    "lilas_fournil_loin": {
+      "file": "ville/lilas_fournil_loin.glb",
+      "category": "batiment",
+      "tris": 40,
+      "bytes": 4724,
+      "min": [
+        -5.65,
+        0,
+        -4.55
+      ],
+      "max": [
+        5.65,
+        6.66,
+        4.05
+      ],
+      "animations": []
+    },
+    "lilas_immeuble_a": {
+      "file": "ville/lilas_immeuble_a.glb",
+      "category": "batiment",
+      "tris": 1642,
+      "bytes": 37484,
+      "min": [
+        -8,
+        0,
+        -6.5
+      ],
+      "max": [
+        8,
+        13,
+        6.5
+      ],
+      "animations": []
+    },
+    "lilas_immeuble_a_loin": {
+      "file": "ville/lilas_immeuble_a_loin.glb",
+      "category": "batiment",
+      "tris": 70,
+      "bytes": 5252,
+      "min": [
+        -7.6,
+        0,
+        -5.8
+      ],
+      "max": [
+        7.6,
+        11.81,
+        5.5
+      ],
+      "animations": []
+    },
+    "lilas_kiosque": {
+      "file": "ville/lilas_kiosque.glb",
+      "category": "batiment",
+      "tris": 794,
+      "bytes": 20296,
+      "min": [
+        -5,
+        0,
+        -5
+      ],
+      "max": [
+        5,
+        9.6,
+        5
+      ],
+      "animations": []
+    },
+    "lilas_kiosque_loin": {
+      "file": "ville/lilas_kiosque_loin.glb",
+      "category": "batiment",
+      "tris": 92,
+      "bytes": 6104,
+      "min": [
+        -4.157,
+        0,
+        -4.157
+      ],
+      "max": [
+        4.157,
+        8.9,
+        4.157
+      ],
+      "animations": []
+    },
+    "lilas_maison_a": {
+      "file": "ville/lilas_maison_a.glb",
+      "category": "batiment",
+      "tris": 1185,
+      "bytes": 28768,
+      "min": [
+        -5,
+        0,
+        -4.5
+      ],
+      "max": [
+        5.04,
+        7.1,
+        4.5
+      ],
+      "animations": []
+    },
+    "lilas_maison_a_loin": {
+      "file": "ville/lilas_maison_a_loin.glb",
+      "category": "batiment",
+      "tris": 80,
+      "bytes": 5632,
+      "min": [
+        -4.75,
+        0,
+        -4.1
+      ],
+      "max": [
+        4.67,
+        6.36,
+        3.4
+      ],
+      "animations": []
+    },
+    "lilas_maison_b": {
+      "file": "ville/lilas_maison_b.glb",
+      "category": "batiment",
+      "tris": 910,
+      "bytes": 23560,
+      "min": [
+        -6.5,
+        0,
+        -5
+      ],
+      "max": [
+        6.502,
+        5.98,
+        5
+      ],
+      "animations": []
+    },
+    "lilas_maison_b2": {
+      "file": "ville/lilas_maison_b2.glb",
+      "category": "batiment",
+      "tris": 906,
+      "bytes": 23012,
+      "min": [
+        -6.502,
+        0,
+        -5
+      ],
+      "max": [
+        6.5,
+        5.98,
+        5
+      ],
+      "animations": []
+    },
+    "lilas_maison_b2_loin": {
+      "file": "ville/lilas_maison_b2_loin.glb",
+      "category": "batiment",
+      "tris": 52,
+      "bytes": 4944,
+      "min": [
+        -6.35,
+        0,
+        -4.45
+      ],
+      "max": [
+        6.35,
+        5.06,
+        4.05
+      ],
+      "animations": []
+    },
+    "lilas_maison_b_loin": {
+      "file": "ville/lilas_maison_b_loin.glb",
+      "category": "batiment",
+      "tris": 52,
+      "bytes": 4948,
+      "min": [
+        -6.35,
+        0,
+        -4.45
+      ],
+      "max": [
+        6.35,
+        5.06,
+        4.05
+      ],
+      "animations": []
+    },
+    "lilas_maison_c": {
+      "file": "ville/lilas_maison_c.glb",
+      "category": "batiment",
+      "tris": 988,
+      "bytes": 23708,
+      "min": [
+        -5,
+        0,
+        -5
+      ],
+      "max": [
+        5,
+        8.48,
+        5
+      ],
+      "animations": []
+    },
+    "lilas_maison_c_loin": {
+      "file": "ville/lilas_maison_c_loin.glb",
+      "category": "batiment",
+      "tris": 54,
+      "bytes": 5056,
+      "min": [
+        -4.65,
+        0,
+        -2.8
+      ],
+      "max": [
+        4.65,
+        7.81,
+        4.1
+      ],
+      "animations": []
+    },
+    "lilas_maison_d": {
+      "file": "ville/lilas_maison_d.glb",
+      "category": "batiment",
+      "tris": 1017,
+      "bytes": 24140,
+      "min": [
+        -7,
+        0,
+        -5
+      ],
+      "max": [
+        7,
+        6.18,
+        5
+      ],
+      "animations": []
+    },
+    "lilas_maison_d_loin": {
+      "file": "ville/lilas_maison_d_loin.glb",
+      "category": "batiment",
+      "tris": 70,
+      "bytes": 5400,
+      "min": [
+        -6.65,
+        0,
+        -4.6
+      ],
+      "max": [
+        6.65,
+        5.11,
+        4.65
+      ],
+      "animations": []
+    },
+    "lilas_maison_e": {
+      "file": "ville/lilas_maison_e.glb",
+      "category": "batiment",
+      "tris": 856,
+      "bytes": 21960,
+      "min": [
+        -4.5,
+        0,
+        -6
+      ],
+      "max": [
+        4.5,
+        7.58,
+        6
+      ],
+      "animations": []
+    },
+    "lilas_maison_e_loin": {
+      "file": "ville/lilas_maison_e_loin.glb",
+      "category": "batiment",
+      "tris": 66,
+      "bytes": 5308,
+      "min": [
+        -4.2,
+        0,
+        -3.55
+      ],
+      "max": [
+        4.2,
+        6.91,
+        5.05
+      ],
+      "animations": []
+    },
+    "lilas_maison_f": {
+      "file": "ville/lilas_maison_f.glb",
+      "category": "batiment",
+      "tris": 1046,
+      "bytes": 25372,
+      "min": [
+        -6,
+        0,
+        -5
+      ],
+      "max": [
+        6,
+        8.88,
+        5
+      ],
+      "animations": []
+    },
+    "lilas_maison_f_loin": {
+      "file": "ville/lilas_maison_f_loin.glb",
+      "category": "batiment",
+      "tris": 52,
+      "bytes": 4972,
+      "min": [
+        -5.45,
+        0,
+        -4.35
+      ],
+      "max": [
+        5.45,
+        8.16,
+        4.05
+      ],
+      "animations": []
+    },
+    "lilas_maison_g": {
+      "file": "ville/lilas_maison_g.glb",
+      "category": "batiment",
+      "tris": 845,
+      "bytes": 21516,
+      "min": [
+        -6.5,
+        0,
+        -5
+      ],
+      "max": [
+        6.5,
+        6.98,
+        5
+      ],
+      "animations": []
+    },
+    "lilas_maison_g_loin": {
+      "file": "ville/lilas_maison_g_loin.glb",
+      "category": "batiment",
+      "tris": 82,
+      "bytes": 5676,
+      "min": [
+        -5.97,
+        0,
+        -4.07
+      ],
+      "max": [
+        6.15,
+        6.31,
+        4
+      ],
+      "animations": []
+    },
+    "lilas_nains": {
+      "file": "ville/lilas_nains.glb",
+      "category": "accessoire",
+      "tris": 210,
+      "bytes": 7968,
+      "min": [
+        -1.313,
+        0,
+        -0.936
+      ],
+      "max": [
+        1.279,
+        1.18,
+        0.962
+      ],
+      "animations": []
+    },
+    "lilas_potager": {
+      "file": "ville/lilas_potager.glb",
+      "category": "accessoire",
+      "tris": 254,
+      "bytes": 7536,
+      "min": [
+        -1.6,
+        0,
+        -1.1
+      ],
+      "max": [
+        1.6,
+        1.3,
+        1.1
+      ],
+      "animations": []
+    },
+    "lilas_tas_bois": {
+      "file": "ville/lilas_tas_bois.glb",
+      "category": "accessoire",
+      "tris": 120,
+      "bytes": 4028,
+      "min": [
+        -1.2,
+        0,
+        -0.475
+      ],
+      "max": [
+        1.2,
+        1.44,
+        0.475
+      ],
+      "animations": []
+    },
+    "lilas_velo": {
+      "file": "ville/lilas_velo.glb",
+      "category": "accessoire",
+      "tris": 178,
+      "bytes": 6068,
+      "min": [
+        -0.825,
+        -0.011,
+        -0.25
+      ],
+      "max": [
+        0.825,
+        0.97,
+        0.25
+      ],
+      "animations": []
+    },
     "lit": {
       "file": "objets/lit.glb",
       "category": "accessoire",
@@ -2645,6 +7031,40 @@
       ],
       "animations": []
     },
+    "muret_pierre": {
+      "file": "ville/muret_pierre.glb",
+      "category": "accessoire",
+      "tris": 30,
+      "bytes": 2712,
+      "min": [
+        -1,
+        0,
+        -0.225
+      ],
+      "max": [
+        1,
+        0.9,
+        0.225
+      ],
+      "animations": []
+    },
+    "niche": {
+      "file": "ville/niche.glb",
+      "category": "accessoire",
+      "tris": 105,
+      "bytes": 4604,
+      "min": [
+        -0.691,
+        0,
+        -0.77
+      ],
+      "max": [
+        0.739,
+        1.28,
+        0.86
+      ],
+      "animations": []
+    },
     "outil_perceuse": {
       "file": "objets/outil_perceuse.glb",
       "category": "accessoire",
@@ -2693,6 +7113,23 @@
         0.888,
         1.07,
         0.906
+      ],
+      "animations": []
+    },
+    "palissade": {
+      "file": "ville/palissade.glb",
+      "category": "accessoire",
+      "tris": 62,
+      "bytes": 3212,
+      "min": [
+        -1,
+        0,
+        -0.08
+      ],
+      "max": [
+        1,
+        1.8,
+        0.03
       ],
       "animations": []
     },
@@ -2866,6 +7303,346 @@
       ],
       "animations": []
     },
+    "peripherie_baraque": {
+      "file": "ville/peripherie_baraque.glb",
+      "category": "batiment",
+      "tris": 380,
+      "bytes": 10996,
+      "min": [
+        -3.2,
+        0,
+        -2.2
+      ],
+      "max": [
+        3.2,
+        3.318,
+        2.2
+      ],
+      "animations": []
+    },
+    "peripherie_baraque_loin": {
+      "file": "ville/peripherie_baraque_loin.glb",
+      "category": "batiment",
+      "tris": 12,
+      "bytes": 4208,
+      "min": [
+        -2.6,
+        0,
+        -1.9
+      ],
+      "max": [
+        2.4,
+        2.7,
+        0.23
+      ],
+      "animations": []
+    },
+    "peripherie_eau": {
+      "file": "ville/peripherie_eau.glb",
+      "category": "batiment",
+      "tris": 874,
+      "bytes": 20628,
+      "min": [
+        -4.5,
+        0,
+        -4.5
+      ],
+      "max": [
+        4.5,
+        21.7,
+        4.5
+      ],
+      "animations": []
+    },
+    "peripherie_epave": {
+      "file": "ville/peripherie_epave.glb",
+      "category": "accessoire",
+      "tris": 70,
+      "bytes": 3388,
+      "min": [
+        -0.87,
+        0,
+        -2
+      ],
+      "max": [
+        0.87,
+        1.08,
+        2
+      ],
+      "animations": []
+    },
+    "peripherie_garage": {
+      "file": "ville/peripherie_garage.glb",
+      "category": "batiment",
+      "tris": 1485,
+      "bytes": 30792,
+      "min": [
+        -7.6,
+        0,
+        -6
+      ],
+      "max": [
+        7.5,
+        5.31,
+        6
+      ],
+      "animations": []
+    },
+    "peripherie_garage_loin": {
+      "file": "ville/peripherie_garage_loin.glb",
+      "category": "batiment",
+      "tris": 46,
+      "bytes": 4860,
+      "min": [
+        -7.17,
+        0,
+        -5.27
+      ],
+      "max": [
+        4.67,
+        4.3,
+        2.67
+      ],
+      "animations": []
+    },
+    "peripherie_hangar_a": {
+      "file": "ville/peripherie_hangar_a.glb",
+      "category": "batiment",
+      "tris": 1729,
+      "bytes": 37868,
+      "min": [
+        -14,
+        0,
+        -9
+      ],
+      "max": [
+        14,
+        7.96,
+        9
+      ],
+      "animations": []
+    },
+    "peripherie_hangar_a_loin": {
+      "file": "ville/peripherie_hangar_a_loin.glb",
+      "category": "batiment",
+      "tris": 78,
+      "bytes": 5472,
+      "min": [
+        -13.75,
+        0,
+        -8.8
+      ],
+      "max": [
+        13.57,
+        7.81,
+        7.47
+      ],
+      "animations": []
+    },
+    "peripherie_hangar_b": {
+      "file": "ville/peripherie_hangar_b.glb",
+      "category": "batiment",
+      "tris": 1725,
+      "bytes": 37740,
+      "min": [
+        -14,
+        0,
+        -9
+      ],
+      "max": [
+        14,
+        7.96,
+        9
+      ],
+      "animations": []
+    },
+    "peripherie_hangar_b_loin": {
+      "file": "ville/peripherie_hangar_b_loin.glb",
+      "category": "batiment",
+      "tris": 78,
+      "bytes": 5476,
+      "min": [
+        -13.57,
+        0,
+        -8.8
+      ],
+      "max": [
+        13.75,
+        7.81,
+        7.47
+      ],
+      "animations": []
+    },
+    "peripherie_maison_a": {
+      "file": "ville/peripherie_maison_a.glb",
+      "category": "batiment",
+      "tris": 703,
+      "bytes": 18064,
+      "min": [
+        -5,
+        0,
+        -4.5
+      ],
+      "max": [
+        5,
+        6.58,
+        4.5
+      ],
+      "animations": []
+    },
+    "peripherie_maison_a_loin": {
+      "file": "ville/peripherie_maison_a_loin.glb",
+      "category": "batiment",
+      "tris": 62,
+      "bytes": 5196,
+      "min": [
+        -4.65,
+        0,
+        -4
+      ],
+      "max": [
+        4.65,
+        6.01,
+        3.2
+      ],
+      "animations": []
+    },
+    "peripherie_maison_b": {
+      "file": "ville/peripherie_maison_b.glb",
+      "category": "batiment",
+      "tris": 720,
+      "bytes": 18204,
+      "min": [
+        -5,
+        0,
+        -4.5
+      ],
+      "max": [
+        5,
+        6.58,
+        4.5
+      ],
+      "animations": []
+    },
+    "peripherie_maison_b_loin": {
+      "file": "ville/peripherie_maison_b_loin.glb",
+      "category": "batiment",
+      "tris": 62,
+      "bytes": 5192,
+      "min": [
+        -4.65,
+        0,
+        -4
+      ],
+      "max": [
+        4.65,
+        6.01,
+        3.2
+      ],
+      "animations": []
+    },
+    "peripherie_nains": {
+      "file": "ville/peripherie_nains.glb",
+      "category": "accessoire",
+      "tris": 384,
+      "bytes": 14248,
+      "min": [
+        -1.835,
+        0,
+        -1.835
+      ],
+      "max": [
+        1.835,
+        1.52,
+        1.835
+      ],
+      "animations": []
+    },
+    "peripherie_potager": {
+      "file": "ville/peripherie_potager.glb",
+      "category": "accessoire",
+      "tris": 399,
+      "bytes": 10908,
+      "min": [
+        -3.2,
+        0,
+        -2.4
+      ],
+      "max": [
+        3.2,
+        1.8,
+        2.4
+      ],
+      "animations": []
+    },
+    "peripherie_pub_a": {
+      "file": "ville/peripherie_pub_a.glb",
+      "category": "accessoire",
+      "tris": 252,
+      "bytes": 7748,
+      "min": [
+        -4.1,
+        0,
+        -0.89
+      ],
+      "max": [
+        4.1,
+        6.7,
+        0.89
+      ],
+      "animations": []
+    },
+    "peripherie_pub_b": {
+      "file": "ville/peripherie_pub_b.glb",
+      "category": "accessoire",
+      "tris": 272,
+      "bytes": 8080,
+      "min": [
+        -4.1,
+        0,
+        -0.89
+      ],
+      "max": [
+        4.1,
+        6.7,
+        0.89
+      ],
+      "animations": []
+    },
+    "peripherie_relais": {
+      "file": "ville/peripherie_relais.glb",
+      "category": "batiment",
+      "tris": 1216,
+      "bytes": 28076,
+      "min": [
+        -7.5,
+        0,
+        -6
+      ],
+      "max": [
+        7.5,
+        5.321,
+        6
+      ],
+      "animations": []
+    },
+    "peripherie_relais_loin": {
+      "file": "ville/peripherie_relais_loin.glb",
+      "category": "batiment",
+      "tris": 48,
+      "bytes": 4924,
+      "min": [
+        -7.35,
+        0,
+        -5.3
+      ],
+      "max": [
+        5.75,
+        4.71,
+        3.5
+      ],
+      "animations": []
+    },
     "piquet_ruban": {
       "file": "objets/piquet_ruban.glb",
       "category": "accessoire",
@@ -2880,6 +7657,23 @@
         0.15,
         1.1,
         0.15
+      ],
+      "animations": []
+    },
+    "piscine": {
+      "file": "ville/piscine.glb",
+      "category": "accessoire",
+      "tris": 61,
+      "bytes": 3244,
+      "min": [
+        -4.2,
+        0,
+        -2.2
+      ],
+      "max": [
+        4.2,
+        0.721,
+        2.2
       ],
       "animations": []
     },
@@ -2965,6 +7759,23 @@
         0.838,
         1.91,
         0.287
+      ],
+      "animations": []
+    },
+    "portail": {
+      "file": "ville/portail.glb",
+      "category": "accessoire",
+      "tris": 216,
+      "bytes": 5968,
+      "min": [
+        -2.18,
+        0,
+        -0.27
+      ],
+      "max": [
+        2.18,
+        1.95,
+        0.27
       ],
       "animations": []
     },
@@ -3461,6 +8272,23 @@
       ],
       "animations": []
     },
+    "table_jardin": {
+      "file": "ville/table_jardin.glb",
+      "category": "accessoire",
+      "tris": 162,
+      "bytes": 5360,
+      "min": [
+        -0.75,
+        0,
+        -1.075
+      ],
+      "max": [
+        0.75,
+        2.4,
+        1.075
+      ],
+      "animations": []
+    },
     "table_refectoire": {
       "file": "interieurs/table_refectoire.glb",
       "category": "accessoire",
@@ -3631,6 +8459,431 @@
       ],
       "animations": []
     },
+    "terrasses_atelier": {
+      "file": "ville/terrasses_atelier.glb",
+      "category": "batiment",
+      "tris": 646,
+      "bytes": 16844,
+      "min": [
+        -5,
+        0,
+        -4
+      ],
+      "max": [
+        5,
+        5.442,
+        4
+      ],
+      "animations": []
+    },
+    "terrasses_atelier_loin": {
+      "file": "ville/terrasses_atelier_loin.glb",
+      "category": "batiment",
+      "tris": 56,
+      "bytes": 5048,
+      "min": [
+        -4.47,
+        0,
+        -3.57
+      ],
+      "max": [
+        4.45,
+        5.35,
+        2.77
+      ],
+      "animations": []
+    },
+    "terrasses_barre_a": {
+      "file": "ville/terrasses_barre_a.glb",
+      "category": "batiment",
+      "tris": 2157,
+      "bytes": 44692,
+      "min": [
+        -16,
+        0,
+        -6
+      ],
+      "max": [
+        16,
+        23.92,
+        6.35
+      ],
+      "animations": []
+    },
+    "terrasses_barre_a_loin": {
+      "file": "ville/terrasses_barre_a_loin.glb",
+      "category": "batiment",
+      "tris": 136,
+      "bytes": 6200,
+      "min": [
+        -15.475,
+        0,
+        -5.39
+      ],
+      "max": [
+        15.46,
+        22.8,
+        4.84
+      ],
+      "animations": []
+    },
+    "terrasses_barre_b": {
+      "file": "ville/terrasses_barre_b.glb",
+      "category": "batiment",
+      "tris": 2396,
+      "bytes": 50948,
+      "min": [
+        -16,
+        0,
+        -6
+      ],
+      "max": [
+        16,
+        24.341,
+        6.35
+      ],
+      "animations": []
+    },
+    "terrasses_barre_b_loin": {
+      "file": "ville/terrasses_barre_b_loin.glb",
+      "category": "batiment",
+      "tris": 137,
+      "bytes": 6212,
+      "min": [
+        -15.485,
+        0,
+        -5.39
+      ],
+      "max": [
+        15.46,
+        22.8,
+        4.84
+      ],
+      "animations": []
+    },
+    "terrasses_barre_c": {
+      "file": "ville/terrasses_barre_c.glb",
+      "category": "batiment",
+      "tris": 2584,
+      "bytes": 56072,
+      "min": [
+        -22,
+        0,
+        -6
+      ],
+      "max": [
+        22,
+        21.45,
+        6.032
+      ],
+      "animations": []
+    },
+    "terrasses_barre_c_loin": {
+      "file": "ville/terrasses_barre_c_loin.glb",
+      "category": "batiment",
+      "tris": 150,
+      "bytes": 6520,
+      "min": [
+        -21.469,
+        0,
+        -5.37
+      ],
+      "max": [
+        21.46,
+        19.75,
+        4.69
+      ],
+      "animations": []
+    },
+    "terrasses_but": {
+      "file": "ville/terrasses_but.glb",
+      "category": "accessoire",
+      "tris": 90,
+      "bytes": 4220,
+      "min": [
+        -1.55,
+        0,
+        -0.482
+      ],
+      "max": [
+        1.55,
+        2.1,
+        0.5
+      ],
+      "animations": []
+    },
+    "terrasses_chateau_eau": {
+      "file": "ville/terrasses_chateau_eau.glb",
+      "category": "batiment",
+      "tris": 1506,
+      "bytes": 39976,
+      "min": [
+        -6,
+        0,
+        -6
+      ],
+      "max": [
+        6.08,
+        34.46,
+        6
+      ],
+      "animations": []
+    },
+    "terrasses_chateau_eau_loin": {
+      "file": "ville/terrasses_chateau_eau_loin.glb",
+      "category": "batiment",
+      "tris": 214,
+      "bytes": 7924,
+      "min": [
+        -5.75,
+        0,
+        -5.75
+      ],
+      "max": [
+        5.75,
+        32.2,
+        5.75
+      ],
+      "animations": []
+    },
+    "terrasses_galerie": {
+      "file": "ville/terrasses_galerie.glb",
+      "category": "batiment",
+      "tris": 1714,
+      "bytes": 36968,
+      "min": [
+        -15,
+        0,
+        -7
+      ],
+      "max": [
+        15,
+        6.81,
+        7
+      ],
+      "animations": []
+    },
+    "terrasses_galerie_loin": {
+      "file": "ville/terrasses_galerie_loin.glb",
+      "category": "batiment",
+      "tris": 116,
+      "bytes": 6296,
+      "min": [
+        -14.47,
+        0,
+        -6.6
+      ],
+      "max": [
+        14.47,
+        6.66,
+        4.47
+      ],
+      "animations": []
+    },
+    "terrasses_immeuble_a": {
+      "file": "ville/terrasses_immeuble_a.glb",
+      "category": "batiment",
+      "tris": 1304,
+      "bytes": 30056,
+      "min": [
+        -8,
+        0,
+        -6.5
+      ],
+      "max": [
+        8,
+        18.3,
+        6.5
+      ],
+      "animations": []
+    },
+    "terrasses_immeuble_a_loin": {
+      "file": "ville/terrasses_immeuble_a_loin.glb",
+      "category": "batiment",
+      "tris": 112,
+      "bytes": 6028,
+      "min": [
+        -7.9,
+        0,
+        -6.4
+      ],
+      "max": [
+        7.9,
+        16.76,
+        5.4
+      ],
+      "animations": []
+    },
+    "terrasses_panier": {
+      "file": "ville/terrasses_panier.glb",
+      "category": "accessoire",
+      "tris": 90,
+      "bytes": 3936,
+      "min": [
+        -0.9,
+        0,
+        -0.8
+      ],
+      "max": [
+        0.9,
+        4,
+        0.91
+      ],
+      "animations": []
+    },
+    "terrasses_ping_pong": {
+      "file": "ville/terrasses_ping_pong.glb",
+      "category": "accessoire",
+      "tris": 38,
+      "bytes": 2860,
+      "min": [
+        -1.37,
+        0,
+        -0.8
+      ],
+      "max": [
+        1.37,
+        0.94,
+        0.8
+      ],
+      "animations": []
+    },
+    "terrasses_potager": {
+      "file": "ville/terrasses_potager.glb",
+      "category": "accessoire",
+      "tris": 122,
+      "bytes": 4912,
+      "min": [
+        -1.5,
+        0,
+        -0.6
+      ],
+      "max": [
+        1.5,
+        1.15,
+        0.6
+      ],
+      "animations": []
+    },
+    "terrasses_snack": {
+      "file": "ville/terrasses_snack.glb",
+      "category": "batiment",
+      "tris": 1256,
+      "bytes": 27916,
+      "min": [
+        -7.5,
+        0,
+        -6
+      ],
+      "max": [
+        7.5,
+        6.032,
+        6
+      ],
+      "animations": []
+    },
+    "terrasses_snack_loin": {
+      "file": "ville/terrasses_snack_loin.glb",
+      "category": "batiment",
+      "tris": 40,
+      "bytes": 4668,
+      "min": [
+        -6.26,
+        0,
+        -5.47
+      ],
+      "max": [
+        6.27,
+        4.5,
+        1.67
+      ],
+      "animations": []
+    },
+    "terrasses_sol_basket": {
+      "file": "ville/terrasses_sol_basket.glb",
+      "category": "accessoire",
+      "tris": 126,
+      "bytes": 3668,
+      "min": [
+        -7.5,
+        0.02,
+        -13
+      ],
+      "max": [
+        7.5,
+        0.058,
+        13
+      ],
+      "animations": []
+    },
+    "terrasses_sol_foot": {
+      "file": "ville/terrasses_sol_foot.glb",
+      "category": "accessoire",
+      "tris": 84,
+      "bytes": 3056,
+      "min": [
+        -9,
+        0.02,
+        -15
+      ],
+      "max": [
+        9,
+        0.055,
+        15
+      ],
+      "animations": []
+    },
+    "terrasses_tour_a": {
+      "file": "ville/terrasses_tour_a.glb",
+      "category": "batiment",
+      "tris": 2096,
+      "bytes": 48092,
+      "min": [
+        -9,
+        0,
+        -9.132
+      ],
+      "max": [
+        9,
+        36.56,
+        9.182
+      ],
+      "animations": []
+    },
+    "terrasses_tour_a_loin": {
+      "file": "ville/terrasses_tour_a_loin.glb",
+      "category": "batiment",
+      "tris": 150,
+      "bytes": 6412,
+      "min": [
+        -7.978,
+        0,
+        -7.74
+      ],
+      "max": [
+        7.99,
+        34.4,
+        7.79
+      ],
+      "animations": []
+    },
+    "totem_zone": {
+      "file": "ville/totem_zone.glb",
+      "category": "accessoire",
+      "tris": 46,
+      "bytes": 4484,
+      "min": [
+        -0.8,
+        0,
+        -0.17
+      ],
+      "max": [
+        0.8,
+        6,
+        0.17
+      ],
+      "animations": []
+    },
     "tour_a": {
       "file": "ville/tour_a.glb",
       "category": "batiment",
@@ -3662,6 +8915,23 @@
         8,
         32.38,
         7
+      ],
+      "animations": []
+    },
+    "trampoline": {
+      "file": "ville/trampoline.glb",
+      "category": "accessoire",
+      "tris": 88,
+      "bytes": 3832,
+      "min": [
+        -1.331,
+        0,
+        -1.4
+      ],
+      "max": [
+        1.331,
+        0.62,
+        1.4
       ],
       "animations": []
     },
@@ -3781,6 +9051,686 @@
         0.45,
         0.03,
         0.25
+      ],
+      "animations": []
+    },
+    "vieille_arche": {
+      "file": "ville/vieille_arche.glb",
+      "category": "accessoire",
+      "tris": 156,
+      "bytes": 6748,
+      "min": [
+        -2,
+        0,
+        -0.871
+      ],
+      "max": [
+        2,
+        4.86,
+        0.871
+      ],
+      "animations": []
+    },
+    "vieille_brasserie": {
+      "file": "ville/vieille_brasserie.glb",
+      "category": "batiment",
+      "tris": 1819,
+      "bytes": 38488,
+      "min": [
+        -7.5,
+        0,
+        -6.057
+      ],
+      "max": [
+        7.5,
+        10.98,
+        6
+      ],
+      "animations": []
+    },
+    "vieille_brasserie_loin": {
+      "file": "ville/vieille_brasserie_loin.glb",
+      "category": "batiment",
+      "tris": 64,
+      "bytes": 5136,
+      "min": [
+        -7.34,
+        0,
+        -5.64
+      ],
+      "max": [
+        7.34,
+        9.46,
+        4.54
+      ],
+      "animations": []
+    },
+    "vieille_cathedrale": {
+      "file": "ville/vieille_cathedrale.glb",
+      "category": "batiment",
+      "tris": 4204,
+      "bytes": 78796,
+      "min": [
+        -12,
+        0,
+        -20
+      ],
+      "max": [
+        12.07,
+        39.65,
+        20
+      ],
+      "animations": []
+    },
+    "vieille_cathedrale_loin": {
+      "file": "ville/vieille_cathedrale_loin.glb",
+      "category": "batiment",
+      "tris": 151,
+      "bytes": 5696,
+      "min": [
+        -11.55,
+        0,
+        -19.6
+      ],
+      "max": [
+        11.55,
+        39.4,
+        16.8
+      ],
+      "animations": []
+    },
+    "vieille_doyen": {
+      "file": "ville/vieille_doyen.glb",
+      "category": "batiment",
+      "tris": 2740,
+      "bytes": 60288,
+      "min": [
+        -9.5,
+        0,
+        -6
+      ],
+      "max": [
+        9.5,
+        11.68,
+        6
+      ],
+      "animations": []
+    },
+    "vieille_doyen_loin": {
+      "file": "ville/vieille_doyen_loin.glb",
+      "category": "batiment",
+      "tris": 74,
+      "bytes": 5364,
+      "min": [
+        -7.52,
+        0,
+        -5.52
+      ],
+      "max": [
+        7.52,
+        10.26,
+        4.52
+      ],
+      "animations": []
+    },
+    "vieille_galerie": {
+      "file": "ville/vieille_galerie.glb",
+      "category": "batiment",
+      "tris": 1962,
+      "bytes": 41680,
+      "min": [
+        -7.5,
+        0,
+        -6
+      ],
+      "max": [
+        7.5,
+        8.57,
+        6
+      ],
+      "animations": []
+    },
+    "vieille_halle": {
+      "file": "ville/vieille_halle.glb",
+      "category": "batiment",
+      "tris": 2198,
+      "bytes": 42980,
+      "min": [
+        -9.03,
+        0,
+        -13
+      ],
+      "max": [
+        9.03,
+        10.417,
+        13.345
+      ],
+      "animations": []
+    },
+    "vieille_halle_loin": {
+      "file": "ville/vieille_halle_loin.glb",
+      "category": "batiment",
+      "tris": 122,
+      "bytes": 6052,
+      "min": [
+        -8.67,
+        0,
+        -12.27
+      ],
+      "max": [
+        8.67,
+        10.417,
+        12.27
+      ],
+      "animations": []
+    },
+    "vieille_immeuble_a": {
+      "file": "ville/vieille_immeuble_a.glb",
+      "category": "batiment",
+      "tris": 2992,
+      "bytes": 61584,
+      "min": [
+        -8,
+        0,
+        -6.5
+      ],
+      "max": [
+        8,
+        16.8,
+        6.6
+      ],
+      "animations": []
+    },
+    "vieille_immeuble_a_loin": {
+      "file": "ville/vieille_immeuble_a_loin.glb",
+      "category": "batiment",
+      "tris": 84,
+      "bytes": 5500,
+      "min": [
+        -7.75,
+        0,
+        -6.25
+      ],
+      "max": [
+        7.75,
+        15.56,
+        6.05
+      ],
+      "animations": []
+    },
+    "vieille_immeuble_b": {
+      "file": "ville/vieille_immeuble_b.glb",
+      "category": "batiment",
+      "tris": 2822,
+      "bytes": 59616,
+      "min": [
+        -8.04,
+        0,
+        -6.5
+      ],
+      "max": [
+        8.04,
+        15.38,
+        6.62
+      ],
+      "animations": []
+    },
+    "vieille_immeuble_b_loin": {
+      "file": "ville/vieille_immeuble_b_loin.glb",
+      "category": "batiment",
+      "tris": 82,
+      "bytes": 5600,
+      "min": [
+        -7.82,
+        0,
+        -5.92
+      ],
+      "max": [
+        7.82,
+        13.21,
+        5.72
+      ],
+      "animations": []
+    },
+    "vieille_maison_a": {
+      "file": "ville/vieille_maison_a.glb",
+      "category": "batiment",
+      "tris": 1132,
+      "bytes": 26292,
+      "min": [
+        -4.04,
+        0,
+        -5.504
+      ],
+      "max": [
+        4.04,
+        11.88,
+        5.684
+      ],
+      "animations": []
+    },
+    "vieille_maison_a_loin": {
+      "file": "ville/vieille_maison_a_loin.glb",
+      "category": "batiment",
+      "tris": 52,
+      "bytes": 5048,
+      "min": [
+        -3.99,
+        0,
+        -5.35
+      ],
+      "max": [
+        3.99,
+        11.31,
+        5.25
+      ],
+      "animations": []
+    },
+    "vieille_maison_b": {
+      "file": "ville/vieille_maison_b.glb",
+      "category": "batiment",
+      "tris": 1228,
+      "bytes": 26880,
+      "min": [
+        -4.121,
+        0,
+        -5.5
+      ],
+      "max": [
+        4.121,
+        12.58,
+        5.85
+      ],
+      "animations": []
+    },
+    "vieille_maison_b_loin": {
+      "file": "ville/vieille_maison_b_loin.glb",
+      "category": "batiment",
+      "tris": 50,
+      "bytes": 5008,
+      "min": [
+        -4,
+        0,
+        -5.35
+      ],
+      "max": [
+        4,
+        12.21,
+        5.25
+      ],
+      "animations": []
+    },
+    "vieille_maison_c": {
+      "file": "ville/vieille_maison_c.glb",
+      "category": "batiment",
+      "tris": 1310,
+      "bytes": 29848,
+      "min": [
+        -4.106,
+        0,
+        -5.5
+      ],
+      "max": [
+        4.106,
+        12.38,
+        5.87
+      ],
+      "animations": []
+    },
+    "vieille_maison_c_loin": {
+      "file": "ville/vieille_maison_c_loin.glb",
+      "category": "batiment",
+      "tris": 52,
+      "bytes": 5016,
+      "min": [
+        -4.04,
+        0,
+        -5.07
+      ],
+      "max": [
+        4.04,
+        11.81,
+        4.97
+      ],
+      "animations": []
+    },
+    "vieille_maison_d": {
+      "file": "ville/vieille_maison_d.glb",
+      "category": "batiment",
+      "tris": 1068,
+      "bytes": 24768,
+      "min": [
+        -4.18,
+        0,
+        -5.5
+      ],
+      "max": [
+        4.18,
+        14.98,
+        5.684
+      ],
+      "animations": []
+    },
+    "vieille_maison_d_loin": {
+      "file": "ville/vieille_maison_d_loin.glb",
+      "category": "batiment",
+      "tris": 60,
+      "bytes": 5128,
+      "min": [
+        -3.99,
+        0,
+        -5.35
+      ],
+      "max": [
+        3.99,
+        14.11,
+        5.25
+      ],
+      "animations": []
+    },
+    "vieille_maison_e": {
+      "file": "ville/vieille_maison_e.glb",
+      "category": "batiment",
+      "tris": 818,
+      "bytes": 19584,
+      "min": [
+        -4.121,
+        0,
+        -5.5
+      ],
+      "max": [
+        4.121,
+        10.46,
+        5.684
+      ],
+      "animations": []
+    },
+    "vieille_maison_e_loin": {
+      "file": "ville/vieille_maison_e_loin.glb",
+      "category": "batiment",
+      "tris": 46,
+      "bytes": 4992,
+      "min": [
+        -4,
+        0,
+        -5.35
+      ],
+      "max": [
+        4,
+        10.31,
+        5.25
+      ],
+      "animations": []
+    },
+    "vieille_maison_f": {
+      "file": "ville/vieille_maison_f.glb",
+      "category": "batiment",
+      "tris": 966,
+      "bytes": 22140,
+      "min": [
+        -4.121,
+        0,
+        -5.5
+      ],
+      "max": [
+        4.121,
+        12.06,
+        5.85
+      ],
+      "animations": []
+    },
+    "vieille_maison_f_loin": {
+      "file": "ville/vieille_maison_f_loin.glb",
+      "category": "batiment",
+      "tris": 52,
+      "bytes": 5060,
+      "min": [
+        -4,
+        0,
+        -5.35
+      ],
+      "max": [
+        4,
+        11.91,
+        5.25
+      ],
+      "animations": []
+    },
+    "vieille_maison_g": {
+      "file": "ville/vieille_maison_g.glb",
+      "category": "batiment",
+      "tris": 1062,
+      "bytes": 25124,
+      "min": [
+        -4.04,
+        0,
+        -5.5
+      ],
+      "max": [
+        4.04,
+        12,
+        5.684
+      ],
+      "animations": []
+    },
+    "vieille_maison_g_loin": {
+      "file": "ville/vieille_maison_g_loin.glb",
+      "category": "batiment",
+      "tris": 52,
+      "bytes": 5048,
+      "min": [
+        -3.99,
+        0,
+        -5.35
+      ],
+      "max": [
+        3.99,
+        11.21,
+        5.25
+      ],
+      "animations": []
+    },
+    "vieille_maison_h": {
+      "file": "ville/vieille_maison_h.glb",
+      "category": "batiment",
+      "tris": 1084,
+      "bytes": 25200,
+      "min": [
+        -4.106,
+        0,
+        -5.5
+      ],
+      "max": [
+        4.106,
+        10.28,
+        5.5
+      ],
+      "animations": []
+    },
+    "vieille_maison_h_loin": {
+      "file": "ville/vieille_maison_h_loin.glb",
+      "category": "batiment",
+      "tris": 46,
+      "bytes": 4944,
+      "min": [
+        -4.04,
+        0,
+        -5.07
+      ],
+      "max": [
+        4.04,
+        9.51,
+        4.97
+      ],
+      "animations": []
+    },
+    "vieille_maison_i": {
+      "file": "ville/vieille_maison_i.glb",
+      "category": "batiment",
+      "tris": 1503,
+      "bytes": 33432,
+      "min": [
+        -4.16,
+        0,
+        -5.5
+      ],
+      "max": [
+        4.16,
+        13.88,
+        5.77
+      ],
+      "animations": []
+    },
+    "vieille_maison_i_loin": {
+      "file": "ville/vieille_maison_i_loin.glb",
+      "category": "batiment",
+      "tris": 58,
+      "bytes": 5160,
+      "min": [
+        -4.04,
+        0,
+        -5.07
+      ],
+      "max": [
+        4.04,
+        12.81,
+        4.97
+      ],
+      "animations": []
+    },
+    "vieille_maison_j": {
+      "file": "ville/vieille_maison_j.glb",
+      "category": "batiment",
+      "tris": 1116,
+      "bytes": 27532,
+      "min": [
+        -4.04,
+        0,
+        -5.5
+      ],
+      "max": [
+        4.132,
+        8.49,
+        5.684
+      ],
+      "animations": []
+    },
+    "vieille_maison_j_loin": {
+      "file": "ville/vieille_maison_j_loin.glb",
+      "category": "batiment",
+      "tris": 50,
+      "bytes": 4964,
+      "min": [
+        -3.99,
+        0,
+        -5.02
+      ],
+      "max": [
+        3.99,
+        6.95,
+        4.92
+      ],
+      "animations": []
+    },
+    "vieille_maison_k": {
+      "file": "ville/vieille_maison_k.glb",
+      "category": "batiment",
+      "tris": 1210,
+      "bytes": 27120,
+      "min": [
+        -4.121,
+        0,
+        -5.5
+      ],
+      "max": [
+        4.121,
+        12.06,
+        5.85
+      ],
+      "animations": []
+    },
+    "vieille_maison_k_loin": {
+      "file": "ville/vieille_maison_k_loin.glb",
+      "category": "batiment",
+      "tris": 52,
+      "bytes": 5032,
+      "min": [
+        -4,
+        0,
+        -5.35
+      ],
+      "max": [
+        4,
+        11.91,
+        5.25
+      ],
+      "animations": []
+    },
+    "vieille_maison_l": {
+      "file": "ville/vieille_maison_l.glb",
+      "category": "batiment",
+      "tris": 1420,
+      "bytes": 32072,
+      "min": [
+        -4.16,
+        0,
+        -5.5
+      ],
+      "max": [
+        4.16,
+        14.98,
+        5.684
+      ],
+      "animations": []
+    },
+    "vieille_maison_l_loin": {
+      "file": "ville/vieille_maison_l_loin.glb",
+      "category": "batiment",
+      "tris": 62,
+      "bytes": 5220,
+      "min": [
+        -4.04,
+        0,
+        -5.07
+      ],
+      "max": [
+        4.04,
+        13.86,
+        4.97
+      ],
+      "animations": []
+    },
+    "vieille_puits": {
+      "file": "ville/vieille_puits.glb",
+      "category": "accessoire",
+      "tris": 212,
+      "bytes": 6388,
+      "min": [
+        -1.427,
+        0,
+        -1.5
+      ],
+      "max": [
+        1.427,
+        2.81,
+        1.5
+      ],
+      "animations": []
+    },
+    "vieille_vasque": {
+      "file": "ville/vieille_vasque.glb",
+      "category": "accessoire",
+      "tris": 240,
+      "bytes": 7688,
+      "min": [
+        -2.222,
+        0,
+        -2.222
+      ],
+      "max": [
+        2.222,
+        2.971,
+        2.222
       ],
       "animations": []
     },
@@ -3968,6 +9918,295 @@
         1,
         1.899,
         2.34
+      ],
+      "animations": []
+    },
+    "zone_commerce_a": {
+      "file": "ville/zone_commerce_a.glb",
+      "category": "batiment",
+      "tris": 955,
+      "bytes": 20900,
+      "min": [
+        -7.5,
+        0,
+        -6.1
+      ],
+      "max": [
+        7.5,
+        4.82,
+        6
+      ],
+      "animations": []
+    },
+    "zone_commerce_a_loin": {
+      "file": "ville/zone_commerce_a_loin.glb",
+      "category": "batiment",
+      "tris": 46,
+      "bytes": 4792,
+      "min": [
+        -6.97,
+        0,
+        -5.47
+      ],
+      "max": [
+        6.97,
+        4.5,
+        4.67
+      ],
+      "animations": []
+    },
+    "zone_commerce_b": {
+      "file": "ville/zone_commerce_b.glb",
+      "category": "batiment",
+      "tris": 1012,
+      "bytes": 22192,
+      "min": [
+        -7.5,
+        0,
+        -6
+      ],
+      "max": [
+        7.5,
+        5.22,
+        6.242
+      ],
+      "animations": []
+    },
+    "zone_commerce_b_loin": {
+      "file": "ville/zone_commerce_b_loin.glb",
+      "category": "batiment",
+      "tris": 44,
+      "bytes": 4760,
+      "min": [
+        -6.97,
+        0,
+        -5.47
+      ],
+      "max": [
+        6.97,
+        4,
+        4.67
+      ],
+      "animations": []
+    },
+    "zone_dino": {
+      "file": "ville/zone_dino.glb",
+      "category": "accessoire",
+      "tris": 210,
+      "bytes": 6956,
+      "min": [
+        -1.4,
+        0,
+        -2.6
+      ],
+      "max": [
+        1.4,
+        4.25,
+        1.9
+      ],
+      "animations": []
+    },
+    "zone_enseigne_a": {
+      "file": "ville/zone_enseigne_a.glb",
+      "category": "accessoire",
+      "tris": 218,
+      "bytes": 6968,
+      "min": [
+        -2.245,
+        0,
+        -0.6
+      ],
+      "max": [
+        2.245,
+        12,
+        0.6
+      ],
+      "animations": []
+    },
+    "zone_enseigne_b": {
+      "file": "ville/zone_enseigne_b.glb",
+      "category": "accessoire",
+      "tris": 126,
+      "bytes": 5644,
+      "min": [
+        -2.245,
+        0,
+        -0.6
+      ],
+      "max": [
+        2.245,
+        10,
+        0.6
+      ],
+      "animations": []
+    },
+    "zone_grande_a": {
+      "file": "ville/zone_grande_a.glb",
+      "category": "batiment",
+      "tris": 1938,
+      "bytes": 37968,
+      "min": [
+        -18,
+        0,
+        -12.1
+      ],
+      "max": [
+        18,
+        8.692,
+        12.1
+      ],
+      "animations": []
+    },
+    "zone_grande_a_loin": {
+      "file": "ville/zone_grande_a_loin.glb",
+      "category": "batiment",
+      "tris": 94,
+      "bytes": 5740,
+      "min": [
+        -17.27,
+        0,
+        -11.47
+      ],
+      "max": [
+        17.27,
+        6.2,
+        10.67
+      ],
+      "animations": []
+    },
+    "zone_grande_b": {
+      "file": "ville/zone_grande_b.glb",
+      "category": "batiment",
+      "tris": 1638,
+      "bytes": 32716,
+      "min": [
+        -18,
+        0,
+        -12
+      ],
+      "max": [
+        18,
+        7.67,
+        12
+      ],
+      "animations": []
+    },
+    "zone_grande_b_loin": {
+      "file": "ville/zone_grande_b_loin.glb",
+      "category": "batiment",
+      "tris": 56,
+      "bytes": 5020,
+      "min": [
+        -17.27,
+        0,
+        -11.27
+      ],
+      "max": [
+        17.2,
+        6,
+        9.67
+      ],
+      "animations": []
+    },
+    "zone_lavage": {
+      "file": "ville/zone_lavage.glb",
+      "category": "batiment",
+      "tris": 404,
+      "bytes": 10952,
+      "min": [
+        -6.5,
+        0,
+        -4
+      ],
+      "max": [
+        6.5,
+        4.869,
+        4
+      ],
+      "animations": []
+    },
+    "zone_lavage_loin": {
+      "file": "ville/zone_lavage_loin.glb",
+      "category": "batiment",
+      "tris": 20,
+      "bytes": 2564,
+      "min": [
+        -6.4,
+        0,
+        -3.6
+      ],
+      "max": [
+        6.4,
+        3.9,
+        3.4
+      ],
+      "animations": []
+    },
+    "zone_station": {
+      "file": "ville/zone_station.glb",
+      "category": "batiment",
+      "tris": 908,
+      "bytes": 20252,
+      "min": [
+        -10,
+        0,
+        -7.5
+      ],
+      "max": [
+        10,
+        5.366,
+        7.5
+      ],
+      "animations": []
+    },
+    "zone_station_loin": {
+      "file": "ville/zone_station_loin.glb",
+      "category": "batiment",
+      "tris": 78,
+      "bytes": 5444,
+      "min": [
+        -7.67,
+        0,
+        -7.07
+      ],
+      "max": [
+        7.67,
+        5.3,
+        6.4
+      ],
+      "animations": []
+    },
+    "zone_volant": {
+      "file": "ville/zone_volant.glb",
+      "category": "batiment",
+      "tris": 1176,
+      "bytes": 26308,
+      "min": [
+        -6.5,
+        0,
+        -5.5
+      ],
+      "max": [
+        6.5,
+        6.48,
+        5.5
+      ],
+      "animations": []
+    },
+    "zone_volant_loin": {
+      "file": "ville/zone_volant_loin.glb",
+      "category": "batiment",
+      "tris": 44,
+      "bytes": 4804,
+      "min": [
+        -4.87,
+        0,
+        -4.87
+      ],
+      "max": [
+        4.47,
+        3.8,
+        2.27
       ],
       "animations": []
     }

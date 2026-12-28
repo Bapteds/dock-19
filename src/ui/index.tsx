@@ -30,6 +30,7 @@ import { store, useGame, useLocal } from './store';
 import { watchPolice } from './events-tower';
 import { closeLift, watchLift } from './tower';
 import { closeCar, watchCar } from './dealers';
+import { Safe, guard } from './safe';
 import { closeCounter, watchCounter } from './venues';
 import './style.css';
 
@@ -40,7 +41,7 @@ function App() {
       {screen === 'chargement' && <Loading />}
       {screen === 'menu' && <Menu />}
       {screen === 'jeu' && <Game />}
-      <Modals />
+      <Safe name="fenêtres"><Modals /></Safe>
     </div>
   );
 }
@@ -49,9 +50,9 @@ function Game() {
   return (
     <>
       <Paused />
-      <DistrictBanner />
-      {phase !== 'bilan' && <BigMap />}
-      {PHONE_OPEN && phase !== 'bilan' && <Phone />}
+      <Safe name="quartier"><DistrictBanner /></Safe>
+      {phase !== 'bilan' && <Safe name="grande carte"><BigMap /></Safe>}
+      {PHONE_OPEN && phase !== 'bilan' && <Safe name="téléphone"><Phone /></Safe>}
       {phase === 'mission' ? <Combat /> : phase === 'planque' ? <Hideout /> : <Report />}
     </>
   );
@@ -84,9 +85,7 @@ function TopStack() {
       <SaveWarning />
       <SaveNotice />
       {screen === 'jeu' && <PausePlate />}
-      {screen === 'jeu' && <TeamAlert />}
-      {screen === 'jeu' && <AttackAlert />}
-      {screen === 'jeu' && <VengeanceAlert />}
+      {screen === 'jeu' && <Safe name="alertes"><TeamAlert /><AttackAlert /><VengeanceAlert /></Safe>}
       <div aria-live="polite" class="annonces">
         {announce && <div key={announce.id} class={`annonce ${announce.tone}`}><b>{announce.title}</b>{announce.detail && <span>{announce.detail}</span>}</div>}
         {toasts.slice(announce ? -1 : -3).map((t) => (
@@ -166,19 +165,21 @@ export function createUi(root: HTMLElement, api: GameApi, history: SaveHistory |
       if (!frame) return;
       // Changer de ville garde le même objet d'état : tout ce qui montrait l'ancienne se referme.
       if (frame.state !== current || frame.events.some((e) => e.type === 'city_left')) enter(frame.state);
-      if (V4_OPEN) watchCases(frame.state);
-      watchPolice(frame.state);
-      if (frame.events.length) handleEvents(frame.events, frame.state, overlay);
-      watchGuides(frame.state);
-      watchLift(frame.state);
-      watchCar(frame.state);
-      watchCounter(frame.state);
-      watchStatus(frame.state);
+      const { state } = frame;
+      // Chaque travail à part : la carte ou les étiquettes en panne laissent les invites et la touche « Agir ».
+      if (V4_OPEN) guard('dossiers', () => watchCases(state));
+      guard('police', () => watchPolice(state));
+      if (frame.events.length) guard('événements', () => handleEvents(frame.events, state, overlay));
+      guard('aide', () => watchGuides(state));
+      guard('ascenseur', () => watchLift(state));
+      guard('vendeur', () => watchCar(state));
+      guard('comptoir', () => watchCounter(state));
+      guard('statut', () => watchStatus(state));
       store.tick(frame);
-      overlay.frame(frame);
-      watchDistrict(frame.state);
+      guard('étiquettes', () => overlay.frame(frame));
+      guard('quartier', () => watchDistrict(state));
       // En dernier : la ville vient d'être dessinée, l'angle de la caméra est celui de cette image.
-      frameMaps(frame);
+      guard('cartes', () => frameMaps(frame));
     },
     notify(message) { store.set({ saveError: message, notices: store.local.notices.filter((n) => n !== message) }); },
     notice(message) { if (!store.local.notices.includes(message)) store.set({ notices: [...store.local.notices, message] }); },

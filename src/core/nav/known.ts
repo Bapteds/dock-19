@@ -112,7 +112,7 @@ export function discover(ctx: SimContext): void {
 /** Pièces vues : celle où il est, et celle dont il passe la porte. Un lieu public est rangé sous son `CivicId`, un étage d'immeuble sous `<immeuble>/<étage>`. */
 export function lookAround(ctx: SimContext, p: Vec2): void {
   const { state, map } = ctx, { homes, nav } = state, open = isUpstairs(p) ? sheetOf(state, map) : null, civic = open ? null : civicOf(state);
-  const plan = open ? open.plan : civic ? civicLayout(civic) : homes.active?.enteredBy ? interiorOf(map, homes.active.homeId) : null;
+  const plan = open ? open.plan : civic ? civicLayout(civic) : homes.active?.enteredBy && !homes.active.homeId.includes('/') ? interiorOf(map, homes.active.homeId) : null;
   if (!plan) return;
   const key = open ? `${open.tower.id}/${open.sheet.floor}` : civic ?? homes.active!.homeId, seen = (nav.rooms[key] ??= []);
   // Le plan d'un immeuble est droit, dans son propre repère.

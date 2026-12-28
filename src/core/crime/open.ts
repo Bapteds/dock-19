@@ -8,6 +8,7 @@ import { isActive, isUpstairs, itemById, manById, newId, plateOf, rectCenter, st
 import {
   PLAYER_ID,
   type CaseFile, type CaseSummary, type CrimeReport, type EntityId, type EventOf, type GameEvent, type GameState, type SimContext, type Unit, type Vec2,
+  type Vehicle,
 } from '../types';
 import { doorState, homeById, sheetLayout } from '../world';
 import { GRAVITY, HEARD, num, placeIn, addStep, inSight, inline, isOpen, lastAct, outing, person, personIdOf, putClue, range, sceneOf, victimName } from './common';
@@ -260,6 +261,17 @@ const report = (
   kind: CrimeReport['kind'], pos: Vec2, buildingId: string | null, victim: CrimeReport['victim'], byPlayer: boolean, manIds: EntityId[],
 ): CrimeReport => ({ kind, pos, buildingId, victim, bodyId: null, byPlayer, manIds, seen: false, heatPaid: false });
 
+/**
+ * Voiture exposée volée, appelée par la commande : ses événements ne passent pas par `readEvents`. L'alarme ouvre toujours l'affaire,
+ * la police sait qu'une voiture manque. Elle ne sait qui que si quelqu'un l'a vu (`witness`).
+ */
+export function displayTheft(ctx: SimContext, car: Vehicle, witness: boolean): void {
+  const { state } = ctx, file = open(ctx, { ...report('vol_voiture', { ...car.pos }, null, null, true, [PLAYER_ID]), heatPaid: true });
+  state.crime.memo[`vol_${car.id}`] = true;
+  putClue(ctx, file, { kind: 'voiture', ref: plateOf(car.id), label: `${VEHICLES[car.model].name} volée, plaque ${plateOf(car.id)}.`, known: true });
+  if (witness) seen(ctx, file);
+  else if (file.discovery.stage !== 'trouve') found(ctx, file, null, "L'alarme du vendeur a sonné : une voiture exposée a disparu.");
+}
 /** Quelqu'un tombe. Un blessé peut encore être sauvé ; un mort ouvre ou aggrave l'affaire. */
 function fallen(ctx: SimContext, e: EventOf<'unit_died'> | EventOf<'unit_down'>): void {
   const { state } = ctx, u = unitById(state, e.unitId), dead = e.type === 'unit_died';

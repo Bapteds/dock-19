@@ -144,7 +144,7 @@ const nearBody = (b: { pos: Vec2; heading: number; model: VehicleId }, p: Vec2) 
 const driverSeatFree = (v: Vehicle | null) => !v || v.seats[0] === null;
 
 /** Quelqu'un a vu le vol : passant ou témoin tout près, policier plus loin. */
-function witnessed(ctx: SimContext, m: MissionState, at: Vec2): boolean {
+export function witnessed(ctx: SimContext, m: MissionState, at: Vec2): boolean {
   for (const w of walkersNear(ctx, at, COMBAT.vision.range / 2)) if (lineOfSight(ctx.state, ctx.map, w.pos, at)) return true;
   return m.units.some((o) => isActive(o) && (o.faction === 'police' || o.faction === 'civil')
     && distance(o.pos, at) <= COMBAT.vision.range * (o.faction === 'police' ? 1 : 0.5) && lineOfSight(ctx.state, ctx.map, o.pos, at));

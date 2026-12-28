@@ -4,7 +4,7 @@ import {
   OrthographicCamera, PCFShadowMap, PlaneGeometry, RGBAFormat, Scene, Vector2, Vector3, WebGLRenderer,
 } from 'three';
 import { driveSettings, type Frame, type Renderer } from '../app/api';
-import { angleDelta, INSIDE, PHONE_OPEN, V4_OPEN, areHostile, cellAt, cellCenter, cellIndex, civicOf, districtAt, distance, inMap, inRect, itemById, openRelays, rectCenter, rectDistance, unitById, vehicleById, isUpstairs } from '../core/query';
+import { angleDelta, INSIDE, PHONE_OPEN, V4_OPEN, areHostile, cellAt, cellCenter, cellIndex, civicOf, districtAt, distance, inMap, inRect, itemById, openRelays, rectCenter, turnOf, rectDistance, unitById, vehicleById, isUpstairs } from '../core/query';
 import type { AssetId, Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Mind, PropertyDef, PropertyUse, Unit, Vec2, WeaponId } from '../core/types';
 import { moodOf } from '../core/npc';
 import { isPhoneOut } from '../core/phone/read';
@@ -23,7 +23,7 @@ import { zonesOf } from './district';
 import { Beams } from './beam';
 import { Fx, PLUME } from './fx';
 import { Guide } from './guide';
-import { playFountains } from './fountain';
+import { playFountains, type Fountain } from './fountain';
 import { Home } from './home';
 import { Hurt } from './hurt';
 import { isInvader, Live } from './live';
@@ -213,7 +213,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let people: Characters | null = null;
   let crowd: Crowd | null = null;
   let traffic: Traffic | null = null;
-  let fountains: Vec2[] = [];
+  let fountains: Fountain[] = [];
   let live: Live | null = null;
   let lowering: Lowering | null = null;
   let knocked: Knocked | null = null;
@@ -307,6 +307,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     const mind = mindOf(frame, u);
     return mind?.mode === 'alerte' && mind.reaction === 'se_battre';
   }
+  /** Dans un lieu ouvert au public, tout le monde se voit : seule une fouille ou une fusillade se joue à la ligne de vue. */
+  const inSight = (u: Unit): boolean => u.visible || (!!home?.busy && u.faction === 'civil' && u.pos.level === INSIDE && u.life === 'actif');
   /** Place d'un habitant : couché, il est sur son lit et non à côté. */
   function restOf(frame: Frame, u: Unit): { x: number; z: number; heading: number; speed: number; lying?: ActorInput['lying']; seated?: boolean } {
     const p = placeOf(u, frame.alpha), mind = mindOf(frame, u);
@@ -991,7 +993,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     }
     const armed = mission.units.some((u) => chosen(frame, u)), carried = carriedUnit(frame);
     for (const u of mission.units) {
-      if (!u.visible || u.life === 'parti' || u.carriedBy !== null || u.vehicleId !== null || elsewhere(u)) continue;
+      if (!inSight(u) || u.life === 'parti' || u.carriedBy !== null || u.vehicleId !== null || elsewhere(u)) continue;
       if (u.id === carried) continue;
       const p = restOf(frame, u), mine = hero.pose?.unit === u;
       if (p.lying) continue;
@@ -1327,7 +1329,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
           id: u.id, model: lib!.characters.has(outfit) ? outfit : u.model, faction: u.faction, x: p.x, z: p.z, heading: p.heading,
           clip: u.id === carried ? 'carried' : at?.aboard !== undefined ? 'sit' : at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : (!down && (loaded ? 'carry' : p.seated ? 'sit' : mind && mindClip(mind, p.speed > 0.15))) || (answers ? 'phone' : clipFor(u, p.speed > 0.15)), speed: p.speed,
           lying: p.lying, gear: tool && reads ? { ...tool, tool: null } : tool,
-          leaning: at?.leaning, aboard: at?.aboard, shield: u.accessory === 'bouclier' && !reads && at?.aboard === undefined, weapon: at?.aboard !== undefined || down || p.lying || loaded || busy || reads || answers || mind?.call ? 'poings' : u.weapon.id, visible: u.visible,
+          leaning: at?.leaning, aboard: at?.aboard, shield: u.accessory === 'bouclier' && !reads && at?.aboard === undefined, weapon: at?.aboard !== undefined || down || p.lying || loaded || busy || reads || answers || mind?.call ? 'poings' : u.weapon.id, visible: inSight(u),
           hero: !!own, foe: isFoe(frame, u), puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && !loaded && (reads || u.accessory !== 'bouclier') ? busy ? { ...own, upper: 'Interact', ready: false } : own : undefined,
           carriedBy: u.id === carried ? hero.pose?.unit.id ?? null : u.carriedBy, down, duration: u.action === 'recharge' ? u.actionTotal : 0,
           emphasis: chosen(frame, u) || frame.view.hoveredUnitId === u.id ? 1 : 0,
@@ -1520,7 +1522,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       crowd = new Crowd(lib);
       traffic = new Traffic(lib);
       live = new Live(map, lib, city.signals);
-      fountains = map.objects.filter((o) => o.asset === 'fontaine').map((o) => rectCenter(o.rect));
+      fountains = map.objects.filter((o) => o.asset === 'fontaine').map((o) => ({ ...rectCenter(o.rect), turn: turnOf(o) }));
       lowering = new Lowering(map, lib, city, IsoCamera.driveSlope);
       scene.add(lowering.group, live.skids.mesh);
       home = new Home(map, lib, city);

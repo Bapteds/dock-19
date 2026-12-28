@@ -1,14 +1,15 @@
 /** Dans un bâtiment ou un lieu public, la mini-carte montre le plan : les pièces déjà vues, et toujours la sortie. */
 import { pinToEdge, toMap } from '../../core/nav';
 import { cellCenter, civicOf, distance, inRect, rectCenter, rectDistance } from '../../core/query';
-import type { Cell, CellRect, CivicRoomId, GameState, MapView, Vec2 } from '../../core/types';
-import { civicLayout, floorName, floorOf, homeById, inHome, interiorOf, ontoMap, ontoPlan, sheetOf } from '../../core/world';
+import type { Cell, CellRect, CivicRoomId, GameState, MapView, ModuleId, SheetLayout, TowerDef, Vec2, VenueUse } from '../../core/types';
+import { civicLayout, floorName, floorOf, homeById, inHome, interiorOf, ontoMap, ontoPlan, sheetOf, venueById } from '../../core/world';
 import { HOMES } from '../../data';
 import { siteName } from '../places';
 import { store } from '../store';
 import { HOME_NAMES } from '../text';
 import { C } from './base';
-import { label, mark, widthOf, type Sign } from './marks';
+import { isCurtained } from '../../core/world/venue/facts';
+import { label, mark, widthOf, type Look, type Sign } from './marks';
 
 type G = CanvasRenderingContext2D;
 /** Pièces des lieux publics. Celles des maisons ont leur nom dans `homes.json`. */
@@ -38,12 +39,37 @@ export interface Inside {
   back?: (p: Vec2) => Vec2;
   /** Ascenseur et escalier : leur cage. Échelle : devant sa fenêtre. */
   ways?: { rect: CellRect; sign: Sign }[];
+  /** Lieu de tous les jours : ses comptoirs, chacun avec son usage. Fermé : on le dit sous la carte. */
+  venueId?: string;
+  counters?: { pos: Vec2; look: Pick<Look, 'icon' | 'sign'> }[];
+}
+/** Pièces d'un lieu : ni logement ni palier. Les autres gardent leur nom de `homes.json`. */
+const VENUE_ROOMS: Partial<Record<ModuleId, string>> = { entree: 'Accueil', salon: 'Salle', salle_a_manger: 'Salle', galerie: 'Salle', boutique: 'Magasin', chambre: 'Soins', salle_de_bain: 'Vestiaire' };
+/** Le signe d'un comptoir : ce qu'on y fait. */
+const COUNTERS: Record<VenueUse, Pick<Look, 'icon' | 'sign'>> = {
+  manger: { sign: 'couverts' }, danser: { sign: 'musique' }, entrainer: { sign: 'haltere' }, laver: { icon: 'valide' }, soigner: { icon: 'soigner' }, chambre: { sign: 'lit' },
+  acheter: { sign: 'sac' }, voiture: { icon: 'volant' }, blanchir: { icon: 'argent' }, epave: { icon: 'pieces' }, telephone: { icon: 'telephone' },
+};
+/** Le dedans d'un lieu : boutiques, comptoirs, sorties. Un rideau baissé ne montre pas d'ouverture. */
+function venuePlan(s: GameState, tower: TowerDef, plan: SheetLayout): Inside {
+  const { shops, counters } = plan.venue!, several = shops.length > 1;
+  const nameOf = (r: CellRect, module: ModuleId): string => (several && shops.find((x) => inRect(rectCenter(r), x.home.interior))?.name) || (several && module === 'galerie' ? 'Allée' : VENUE_ROOMS[module] ?? HOMES.modules[module].name);
+  const shafts: Inside['ways'] = [{ rect: plan.lift.rect, sign: 'ascenseur' }, { rect: plan.stairs.rect, sign: 'escalier' }];
+  return {
+    buildingId: tower.id, venueId: tower.id, name: venueById(store.api.map, tower.id)?.name ?? 'Lieu', rect: plan.rect, room: null, floor: 0,
+    place: (p) => ontoMap(tower, p), back: (p) => ontoPlan(tower, p),
+    layout: { key: `${tower.id}/0`, rooms: plan.rooms.map((r) => ({ name: nameOf(r.rect, r.module), rect: r.rect })), doors: [...plan.doors, ...shops.filter((x) => !isCurtained(s, x)).flatMap((x) => x.shutter.map((cell) => ({ cell })))] },
+    exits: [...(plan.exit ? [{ pos: plan.exit.at, window: false, name: 'Sortie' }] : []), ...(plan.back ? [{ pos: plan.back.at, window: false, name: 'Derrière' }] : [])],
+    ways: shafts.filter((x) => x.rect.w > 0), counters: counters.map((c) => ({ pos: c.pos, look: COUNTERS[c.use] })),
+  };
 }
 /** L'étage ouvert : palier, logements, et par où en partir. */
 function floorPlan(s: GameState): Inside | null {
   const open = sheetOf(s, store.api.map);
   if (!open) return null;
-  const { plan, tower, sheet: { floor } } = open, flats = plan.flats.filter((f) => f.open);
+  const { plan, tower, sheet: { floor } } = open;
+  if (plan.venue) return venuePlan(s, tower, plan);
+  const flats = plan.flats.filter((f) => f.open);
   // Les pièces d'un logement ont leur nom ; le reste est à tout le monde.
   const nameOf = (r: CellRect, i: number, module: keyof typeof HOMES.modules) => (flats.some((f) => inRect(rectCenter(r), f.home.interior)) ? HOMES.modules[module].name : i === 0 ? (floor ? 'Palier' : 'Hall') : 'Palier de secours');
   const at = (cell: Cell): CellRect => ({ ...cell, w: 1, d: 1 });
@@ -69,17 +95,20 @@ export function insideOf(s: GameState, p: Vec2): Inside | null {
   }
   const id = s.homes.active?.enteredBy != null ? s.homes.active.homeId : null;
   const home = id ? homeById(map, id) : map.homes.find((h) => inHome(map, h, p)) ?? null;
-  if (home && inRect(p, map.buildings.find((b) => b.id === home.id)!.rect)) {
+  // Une boutique d'un lieu ou un appartement n'est pas un bâtiment : son plan est celui de l'étage, plus haut.
+  const walls = home && map.buildings.find((b) => b.id === home.id)?.rect;
+  if (home && walls && inRect(p, walls)) {
     const exits = [{ pos: cellCenter(home.door), window: false }];
     const plan = interiorOf(map, home.id), sill = cellCenter(home.window);
     // La fenêtre est une sortie aussi : dès qu'il en vient, ou qu'il a vu la pièce où elle donne.
     if (s.homes.active?.enteredBy === 'fenetre' || plan?.rooms.some((r, i) => (s.nav.rooms[home.id] ?? []).includes(i) && rectDistance(sill, r.rect) < 1)) exits.push({ pos: sill, window: true });
-    return { buildingId: home.id, name: home.kind === 'commerce' ? 'Boutique' : HOME_NAMES[home.level], rect: map.buildings.find((b) => b.id === home.id)!.rect, room: null, layout: plan && { key: home.id, rooms: plan.rooms.map((r) => ({ name: HOMES.modules[r.module].name, rect: r.rect })), doors: plan.doors }, exits };
+    return { buildingId: home.id, name: home.kind === 'commerce' ? 'Boutique' : HOME_NAMES[home.level], rect: walls, room: null, layout: plan && { key: home.id, rooms: plan.rooms.map((r) => ({ name: HOMES.modules[r.module].name, rect: r.rect })), doors: plan.doors }, exits };
   }
   const { heist, sites } = map;
   const plain = [{ ...heist, name: 'Épicerie de nuit' }, ...sites.map((x) => ({ ...x, name: siteName(x.id) }))].find((x) => inRect(p, x.interior));
-  if (!plain) return null;
-  return { buildingId: plain.buildingId, name: plain.name, rect: map.buildings.find((b) => b.id === plain.buildingId)!.rect, room: plain.interior, layout: null, exits: doorways(plain.doors) };
+  const shell = plain && map.buildings.find((b) => b.id === plain.buildingId)?.rect;
+  if (!plain || !shell) return null;
+  return { buildingId: plain.buildingId, name: plain.name, rect: shell, room: plain.interior, layout: null, exits: doorways(plain.doors) };
 }
 /** Une porte large tient sur plusieurs cases voisines : une seule sortie, en son milieu. */
 function doorways(cells: Cell[]): Inside['exits'] {
@@ -140,12 +169,21 @@ export function drawPlan(g: G, s: GameState, view: MapView, at: Inside, me: Vec2
     const p = on(rectCenter(w.rect));
     mark(g, { shape: 'icone', sign: w.sign, color: C.contour, size: 0.95 }, p.x, p.y, u);
   }
+  // Les comptoirs des pièces vues. Quatre caisses côte à côte : un signe sur deux au plus.
+  const drawn: { x: number; y: number }[] = [];
+  for (const c of at.counters ?? []) {
+    const p = on(at.back ? at.back(c.pos) : c.pos);
+    if (!touches(at.back ? at.back(c.pos) : c.pos) || drawn.some((o) => Math.hypot(o.x - p.x, o.y - p.y) < 22 * u)) continue;
+    drawn.push(p);
+    mark(g, { shape: 'icone', ...c.look, color: C.contour, size: 0.9 }, p.x, p.y, u);
+  }
   const outs = at.exits.map((x) => pinToEdge(view, toMap(view, x.pos), 15 * u));
   for (const r of rooms) {
     if (!r.name) continue;
     const { name } = r, p = on(rectCenter(r.rect)), size = 10.5 * u;
     // Le nom de la pièce où il est passerait sous la flèche ou sous le trajet : la bande du dessous le donne.
     if ((at.place && inRect(here, r.rect)) || Math.hypot(p.x - view.width / 2, p.y - view.height / 2) < 20 * u || widthOf(g, name, size) > Math.max(r.rect.w, r.rect.d) * view.scale * 1.15) continue;
+    if (drawn.some((o) => Math.abs(o.x - p.x) < widthOf(g, name, size) / 2 + 9 * u && Math.abs(o.y - p.y) < 14 * u)) continue;
     // Ni sous la sortie et ses mètres.
     if (outs.some((o) => Math.abs(o.x - p.x) < widthOf(g, name, size) / 2 + 24 * u && Math.abs(o.y - p.y) < 24 * u)) continue;
     label(g, name, p.x, p.y, size, C.texte);

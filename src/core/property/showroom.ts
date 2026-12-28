@@ -5,7 +5,7 @@
  */
 import { ESTATE, HOMES, MISSIONS, POLICE, TRAFFIC, VEHICLES } from '../../data';
 import { giveOrder } from '../combat';
-import { addClue, openCase } from '../crime';
+import { addClue, displayTheft, openCase } from '../crime';
 import { addDirty, dirtyOf, payFrom } from '../economy';
 import { gain } from '../economy/resources';
 import { playerUnit } from '../player/move';
@@ -16,6 +16,7 @@ import {
   type Vehicle, type VenueCommand,
 } from '../types';
 import { emptyVehicle, reachGap, spawnVehicle } from '../traffic';
+import { witnessed } from '../traffic/boarding';
 import { applyHomeCommand, getMap, sheetOf, spawnEnemy } from '../world';
 import { addHeat, callPatrol } from '../world/police';
 import {
@@ -229,8 +230,10 @@ function takeDisplay(ctx: SimContext, dealerId: DealerId, index: number): Reject
   Object.assign(car, { stolen: true, wanted: true, disguised: false });
   removeOffer(state, dealerId, index, true);
   const pos = { ...car.pos }, level = HOME_LEVELS.indexOf(levelOf(dealerId));
-  // Un vol de voiture comme un autre pour la police, l'enquête et la réputation : la vitrine a réveillé la rue.
-  ctx.emit({ type: 'vehicle_boarded', vehicleId: car.id, unitId: unit.id, seat: 0, stolen: true, seen: true, pos });
+  // Vu seulement si quelqu'un était là. L'alarme, elle, sonne toujours.
+  const seen = witnessed(ctx, state.mission!, pos);
+  displayTheft(ctx, car, seen);
+  ctx.emit({ type: 'vehicle_boarded', vehicleId: car.id, unitId: unit.id, seat: 0, stolen: true, seen, pos });
   ctx.emit({ type: 'display_car_taken', dealerId, vehicleId: car.id, pos });
   callPatrol(ctx, state.mission!, pos, HOMES.alarm.policeDelay + HOMES.alarm.policeDelayPerLevel * level, HOMES.heat.alarm, 'vol');
   return null;

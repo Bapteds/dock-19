@@ -11,6 +11,7 @@ import type { CarSheet } from './dealers';
 import type { CounterSheet } from './venues';
 import { V4_OPEN } from '../core/query';
 import { v3Open } from './text';
+import { guard } from './safe';
 import type { SaveHistory } from '../save';
 import type { Command, DistrictId, EntityId, GameState, MilestoneId, MissionKind, MissionState, StreetId } from '../core/types';
 
@@ -134,7 +135,8 @@ class Store {
     return () => { this.listeners.delete(listener); };
   }
   notify(): void {
-    for (const listener of [...this.listeners]) listener();
+    // Chacun à part : un composant en panne ne prive pas les suivants de leur mise à jour.
+    for (const listener of [...this.listeners]) guard('mise à jour', listener);
   }
   set(patch: Partial<LocalState>): void {
     Object.assign(this.local, patch);

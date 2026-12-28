@@ -35,12 +35,25 @@ if (!opt.groupe && !opt.immeuble) {
 const src = (p) => JSON.stringify(`${ROOT}src/core/${p}`);
 const { ville: V, file } = await charge({
   plus: `export * as JEU from ${src('sim.ts')}; export * as TYPES from ${src('types.ts')}; export * as Q from ${src('query.ts')}; export * as LIEU from ${src('world/geometry.ts')};
-    export * as NAIT from ${src('world/spawn.ts')}; export * as NAPPE from ${src('world/sheet.ts')}; export * as REMISE from ${src('world/settle.ts')}; export * as TRAJETS from ${src('world/home/trips.ts')}; export { ESTATE } from ${src('../data/index.ts')};`,
+    export * as NAIT from ${src('world/spawn.ts')}; export * as NAPPE from ${src('world/sheet.ts')}; export * as REMISE from ${src('world/settle.ts')}; export * as TRAJETS from ${src('world/home/trips.ts')}; export * as HORLOGE from ${src('city/clock.ts')}; export { ESTATE } from ${src('../data/index.ts')};`,
 });
-const { JEU, TYPES, Q, LIEU, NAIT, NAPPE, REMISE, TRAJETS, ESTATE, MONDE: W } = V, ville = W.getMap(), map = { ...ville, towers: ville.towers.filter((t) => !t.venue) };
+const { JEU, TYPES, Q, LIEU, NAIT, NAPPE, REMISE, TRAJETS, HORLOGE, ESTATE, MONDE: W } = V, ville = W.getMap(), map = { ...ville, towers: ville.towers.filter((t) => !t.venue) };
 let fautes = 0;
 const dit = (ok, texte) => { if (!ok) fautes++; console.log(`${ok ? 'ok   ' : 'ECHEC'} ${texte}`); };
 const plans = opt.groupe === 'plans', towers = plans ? [] : map.towers.filter((t) => (opt.immeuble ? t.id === opt.immeuble : t.id.startsWith(`${opt.groupe}_`)));
+// Halls : en fuite, on court tout droit d'un passage à l'autre. Rien de plein à moins de 80 cm de ces lignes.
+for (const tower of ville.towers.filter((t) => t.floors > 0)) {
+  const plan = NAPPE.sheetLayout(tower, 0), gene = new Set(), bouts = Object.entries({ rue: plan.exit?.at, ascenseur: plan.lift.at, escalier: plan.stairs.at, cour: plan.back?.at }).flatMap(([nom, at]) => (at ? [[nom, NAPPE.ontoPlan(tower, at)]] : []));
+  for (const [i, [de, a]] of bouts.entries()) for (const [vers, b] of bouts.slice(i + 1)) for (let k = 0; k <= 100; k++) {
+    const x = a.x + ((b.x - a.x) * k) / 100, z = a.z + ((b.z - a.z) * k) / 100;
+    for (const f of plan.furniture) if (f.cover !== 'aucune' && Math.hypot(Math.max(f.rect.cx - x, 0, x - f.rect.cx - f.rect.w), Math.max(f.rect.cz - z, 0, z - f.rect.cz - f.rect.d)) < 0.78) gene.add(`${f.asset} entre ${de} et ${vers}`);
+  }
+  for (const f of plan.furniture.filter((o) => o.cover !== 'aucune')) {
+    if ([plan.lift.rect, plan.stairs.rect].some((o) => f.rect.cx < o.cx + o.w && o.cx < f.rect.cx + f.rect.w && f.rect.cz < o.cz + o.d && o.cz < f.rect.cz + f.rect.d)) gene.add(`${f.asset} dans une cage`);
+    if (plan.furniture.some((g) => g.index > f.index && g.cover !== 'aucune' && f.rect.cx < g.rect.cx + g.rect.w && g.rect.cx < f.rect.cx + f.rect.w && f.rect.cz < g.rect.cz + g.rect.d && g.rect.cz < f.rect.cz + f.rect.d)) gene.add(`${f.asset} sur un autre meuble`);
+  }
+  if (gene.size || plans) dit(!gene.size, `${tower.id}, hall ${plan.interior.w} x ${plan.interior.d}, ${plan.furniture.filter((f) => f.asset === 'fauteuil').length} fauteuils, ${plan.furniture.filter((f) => f.asset === 'imm_table_basse').length} tables : ${gene.size ? [...gene].join(', ') : 'lignes droites libres'}`);
+}
 if (!plans) dit(towers.length > 0, `${towers.length} immeubles, ${W.flatsOf(map).length} appartements : ${W.flatsOf(map).map((h) => h.id.split('/').slice(1).join('/')).join(' ')}`);
 
 function dessine(plan) {
@@ -192,7 +205,8 @@ function cambriole(tower) {
   // Un habitant peut ouvrir pendant ce temps : la porte se referme derrière lui, et on recommence.
   ev = [];
   for (let i = 0; i < 5 && W.towerDoor(S, tower) !== 'forcee'; i++) {
-    if (i) { S.time.now += 9; joue(1); }
+    // Le soir, un grand immeuble voit passer quelqu'un sans arrêt : on revient à 3 h.
+    if (i) { S.time.now = i === 1 ? HORLOGE.nextHour(S.time.now, 3) : S.time.now + 9; joue(1); pose(moi(), tower.door); }
     sim.dispatch({ type: 'enter_home', homeId: tower.id, way: 'force' }); ev.push(...joue(12));
   }
   dit(W.towerDoor(S, tower) === 'forcee' && ev.some((e) => e.type === 'tower_door' && e.change === 'forcee') && ev.some((e) => e.type === 'noise_made'), 'refermée, puis forcée : elle reste ouverte');

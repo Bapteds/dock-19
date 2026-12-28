@@ -8,7 +8,7 @@
 import { AI, NAV } from '../../data';
 import { traceZone } from '../crime/phone';
 import { payFrom, priceReason } from '../economy/finance';
-import { clamp, distance, inMap, intoMap, isActive, isUpstairs, manById, newId, noCost, PHONE_OPEN, rectDistance, unitById, vehicleById, wayGap } from '../query';
+import { clamp, distance, inMap, intoMap, isActive, isUpstairs, manById, newId, noCost, PHONE_OPEN, rectCenter, rectDistance, unitById, vehicleById, wayGap } from '../query';
 import {
   MARKER_ICONS, PLAYER_ID,
   type Cost, type EntranceDef, type GameState, type MapDef, type MissionState, type NavCommand, type NavState, type NavTarget, type RejectReason, type Route, type RouteMode,
@@ -52,6 +52,7 @@ function atDoor(map: MapDef, p: Vec2): Vec2 {
   const id = buildingAt(map, p);
   return (id && entrancesOf(map, id)[0]?.pos) || p;
 }
+const siteOf = (id: string): string => id.split('/')[0]!;
 /** Où mène cette destination maintenant, null si elle n'existe plus. */
 export function targetPos(state: GameState, map: MapDef, target: NavTarget): Vec2 | null {
   switch (target.type) {
@@ -60,7 +61,8 @@ export function targetPos(state: GameState, map: MapDef, target: NavTarget): Vec
       // Un appartement : sa porte si l'étage est ouvert, sinon celle de l'immeuble.
       const flat = flatOf(map, target.buildingId), { sheet } = state.homes;
       if (flat) return sheet?.towerId === flat.tower.id && sheet.floor === flat.floor ? flat.home.doorOutside : flat.tower.door;
-      return entrancesOf(map, target.buildingId).find((e) => target.entranceId === null || e.id === target.entranceId)?.pos ?? null;
+      // Une boutique d'un lieu, `<lieu>/0/<nom>` : la porte du lieu.
+      return entrancesOf(map, siteOf(target.buildingId)).find((e) => target.entranceId === null || e.id === target.entranceId)?.pos ?? null;
     }
     case 'repere': {
       const marker = state.nav.markers.find((m) => m.id === target.markerId);
@@ -88,7 +90,7 @@ export function stepOf(state: GameState, map: MapDef): NavStep | null {
 export function traveller(state: GameState, map: MapDef): { pos: Vec2; mode: RouteMode; heading: number; inCity: boolean } {
   const units = state.phase === 'mission' ? state.mission?.units ?? [] : [];
   const unit = units.find((u) => u.manId === PLAYER_ID) ?? units.find((u) => u.faction === 'equipe' && isActive(u));
-  if (!unit) return { pos: entrancesOf(map, map.hideout.buildingId)[0]!.pos, mode: 'pied', heading: 0, inCity: false };
+  if (!unit) return { pos: entrancesOf(map, map.hideout.buildingId)[0]?.pos ?? rectCenter(map.hideout.interior), mode: 'pied', heading: 0, inCity: false };
   const car = vehicleById(state, unit.vehicleId);
   return car ? { pos: car.pos, mode: 'voiture', heading: car.heading, inCity: true } : { pos: unit.pos, mode: 'pied', heading: unit.heading, inCity: true };
 }
@@ -206,7 +208,7 @@ export function stepNav(ctx: SimContext): void {
   // L'homme est mort, le repère n'existe plus.
   if (!to) { aimAt(ctx, null); return; }
   const step = stepTo(state, map, me.pos, own.target, to), at = step.pos, final = step.what === null;
-  const inside = own.target.type === 'batiment' && (sheetOf(state, map)?.tower.id === own.target.buildingId || (state.homes.active?.enteredBy != null && state.homes.active.homeId === own.target.buildingId));
+  const inside = own.target.type === 'batiment' && (sheetOf(state, map)?.tower.id === siteOf(own.target.buildingId) && !flatOf(map, own.target.buildingId) || (state.homes.active?.enteredBy != null && state.homes.active.homeId === own.target.buildingId));
   // Deux portes d'un même bâtiment sont à quelques pas : on n'est arrivé que devant la bonne.
   const near = me.mode === 'voiture' ? NAV.drive.arrive : own.target.type === 'batiment' ? NAV.doorRange : NAV.arriveRange;
   if (inside || (final && distance(me.pos, to) <= near)) {

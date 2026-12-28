@@ -642,8 +642,8 @@ function Districts({ s, here }: { s: GameState; here: DistrictId | null }) {
           store.sound('clic');
           setOpen(wide ? null : id);
           if (wide || !view) return;
-          const q = landOf(map).districts.find((d) => d.id === id)!;
-          lookAt(q.mid, clamp(Math.min(view.width / (q.x1 - q.x0), view.height / (q.z1 - q.z0)) * 0.8, lowest(), AREA));
+          const q = landOf(map).districts.find((d) => d.id === id);
+          if (q) lookAt(q.mid, clamp(Math.min(view.width / (q.x1 - q.x0), view.height / (q.z1 - q.z0)) * 0.8, lowest(), AREA));
         }}><b class="grandit">{DISTRICTS[id].name}</b><small class={s.districts[id].controlled ? 'mieux' : 'doux'}>{seen ? tally(s, id) : 'Inconnu'}</small></button>
         {wide && seen && <Reputation value={s.districts[id].reputation} />}
         {wide && !isFullyKnown(s, id) && <Button command={ask} why={whyNot(s, ask)} onClick={() => refresh()}>{seen ? 'Payer pour les lieux cachés' : 'Payer un informateur'} <b class="chiffre">{money(NAV.intelCost)}</b></Button>}

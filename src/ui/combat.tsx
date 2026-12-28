@@ -21,6 +21,7 @@ import { Bar, Button, Plaque, Ring, confirmModal } from './parts';
 import { countdown, leftBehind, placeAt, placeLabel, strolling } from './places';
 import { PrisonLine } from './prison';
 import { DayLine } from './weather';
+import { Safe } from './safe';
 import { store, useGame, useMission } from './store';
 import { BODY, COVER_NAMES, MISSION_NAMES, REASONS, STAGES, clock, dec, itemData, missionTitle, pct } from './text';
 
@@ -34,12 +35,12 @@ function Orderly() {
   return (
     <>
       <div class="coins ordonne" aria-hidden="true" />
-      <section class="hud-equipe" aria-label="Ton équipe"><Team /><GuidePlace few /></section>
-      <section class="hud-mission" aria-label="Mission"><Situation /></section>
-      <section class="coin" aria-label="En ville"><GuidePlace /><News /></section>
-      <MiniMap />
-      <Orders />
-      <Tooltip />
+      <section class="hud-equipe" aria-label="Ton équipe"><Safe name="équipe"><Team /><GuidePlace few /></Safe></section>
+      <section class="hud-mission" aria-label="Mission"><Safe name="mission"><Situation /></Safe></section>
+      <section class="coin" aria-label="En ville"><Safe name="nouvelles"><GuidePlace /><News /></Safe></section>
+      <Safe name="mini-carte"><MiniMap /></Safe>
+      <Safe name="ordres"><Orders /></Safe>
+      <Safe name="bulle"><Tooltip /></Safe>
       <SelectionBox />
     </>
   );

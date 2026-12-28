@@ -22,6 +22,7 @@ import { NearHero } from './near';
 import { team } from './orders';
 import { Bar, Purses, Ring } from './parts';
 import { strolling } from './places';
+import { Safe } from './safe';
 import { store, useGame, useMission } from './store';
 import { PrisonLine, inPrison } from './prison';
 import { BODY, clock, itemData, kmh } from './text';
@@ -32,12 +33,12 @@ export function HeroHud() {
   return (
     <>
       <div class="coins" aria-hidden="true" />
-      <section class="hud-mission leger" aria-label="Heure et police"><Watch /><PrisonLine /><Situation /></section>
-      <section class="coin leger" aria-label="En ville"><News few /></section>
-      <MiniMap />
-      <section class="perso" aria-label="Ton personnage"><GuideCard /><TestLine /><DriveNote /><Notes /><Slots /><Sheet /></section>
-      <NearHero />
-      <div class="perso-centre"><Fallen /></div>
+      <section class="hud-mission leger" aria-label="Heure et police"><Safe name="heure et police"><Watch /><PrisonLine /><Situation /></Safe></section>
+      <section class="coin leger" aria-label="En ville"><Safe name="nouvelles"><News few /></Safe></section>
+      <Safe name="mini-carte"><MiniMap /></Safe>
+      <section class="perso" aria-label="Ton personnage"><Safe name="aide et conduite"><GuideCard /><TestLine /><DriveNote /></Safe><Safe name="personnage"><Notes /><Slots /><Sheet /></Safe></section>
+      <Safe name="invites"><NearHero /></Safe>
+      <div class="perso-centre"><Safe name="à terre"><Fallen /></Safe></div>
     </>
   );
 }

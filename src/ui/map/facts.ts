@@ -7,14 +7,15 @@ import { buildingAt, districtOf, flatOf, homeOf, isDistrictKnown, isPlaceKnown, 
 import { mailboxes, personOf } from '../../core/npc';
 import { inMap, V4_OPEN, wayAt as roadAt, wayGap } from '../../core/query';
 import { distance, manById, rectCenter, rectDistance } from '../../core/query';
-import type { CivicId, EntityId, GameState, RemoteTarget, Vec2, WayDef } from '../../core/types';
-import { floorName, flatsOf, homeById, homeFacts, homeState, streetDifficulty, type HomeFacts } from '../../core/world';
+import type { CivicId, EntityId, GameState, RemoteTarget, Vec2, VenueUse, WayDef } from '../../core/types';
+import { floorName, flatsOf, homeById, homeFacts, homeState, sheetLayout, streetDifficulty, venueById, venueState, type HomeFacts } from '../../core/world';
 import { BUSINESS, CONTRACTS, DISTRICTS, GANGS, HOMES, SHOPS, STREETS } from '../../data';
 import type { IconId } from '../icons';
 import { businessIn, siteName } from '../places';
 import { store } from '../store';
 import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, emptyText, foesText, money, pct, targetName, v3Open, zoneName } from '../text';
-import { CASE_STATUS, CRIMES, TARGETS, WARNINGS } from '../text-v4';
+import { CASE_STATUS, CRIMES, TARGETS, WARNINGS, hourOf } from '../text-v4';
+import { shutNote } from '../venues';
 import { isMain } from './base';
 import { remaining } from './draw';
 import { landOf, terrainAt } from './land';
@@ -63,7 +64,10 @@ function flat(s: GameState, id: string): Facts | null {
 function building(s: GameState, id: string, main = false): Facts {
   const { map } = store.api, apart = flat(s, id);
   if (apart) return apart;
-  const b = map.buildings.find((x) => x.id === id)!, now = s.time.now, open = v3Open(map);
+  // Une boutique d'un lieu : la fiche du lieu.
+  if (id.includes('/')) return building(s, id.split('/')[0]!, main);
+  const b = map.buildings.find((x) => x.id === id), now = s.time.now, open = v3Open(map);
+  if (!b) return { title: 'Lieu inconnu', owner: '', lines: [], actions: [], team: null };
   const names: string[] = [], lines: string[] = [], actions: string[] = [];
   let team: RemoteTarget | null = null, own = '';
   const door = map.entrances.find((e) => e.buildingId === id)?.pos ?? rectCenter(b.rect);
@@ -99,20 +103,27 @@ function building(s: GameState, id: string, main = false): Facts {
   }
   for (const p of open ? map.properties : []) {
     if (p.buildingId !== id) continue;
-    const { tenure } = s.estate.list[p.id]!;
+    const tenure = s.estate.list[p.id]?.tenure ?? 'aucune';
     names.push(p.name);
     if (tenure === 'aucune') { lines.push('À vendre'); actions.push('Acheter, sur place'); } else own = tenure === 'squat' ? 'Squatté par toi' : 'À toi';
   }
-  const home = open ? homeFacts(s, id) : null;
-  if (home) {
-    const def = homeById(map, id)!;
+  const venue = open ? venueById(map, id) : null;
+  if (venue) {
+    const inside = map.towers.find((t) => t.id === id), [, close] = venue.hours, shut = shutNote(s, id);
+    names.unshift(venue.name);
+    lines.push(shut ?? (venue.hours[0] === 0 && close === 24 ? 'Ouvert jour et nuit' : `Ouvert jusqu'à ${hourOf(close % 24)}`));
+    if ((venueState(s, id).bannedUntil ?? 0) > now) lines.push('On ne te sert plus ici');
+    for (const c of [...venue.outside, ...((inside && sheetLayout(inside, 0).venue?.counters) ?? [])]) actions.push(VENUE_ACTIONS[c.use]);
+  }
+  const home = open ? homeFacts(s, id) : null, def = home && homeById(map, id);
+  if (home && def) {
     names.push(def.kind === 'commerce' ? 'Boutique' : HOME_NAMES[def.level]);
     if (!home.owned) {
       homeLines(home, now, lines, actions);
       team ??= { type: 'maison', homeId: id };
     }
   }
-  const tower = open ? map.towers.find((t) => t.id === id) : undefined;
+  const tower = open ? map.towers.find((t) => t.id === id && !t.venue) : undefined;
   let flats: Facts['flats'];
   if (tower) {
     names.push('Immeuble');
@@ -126,6 +137,10 @@ function building(s: GameState, id: string, main = false): Facts {
   const unique = [...new Set(names)];
   return { title: unique[0] ?? 'Bâtiment', owner: own || holder(s, wayAt(map, door)), also: unique.slice(1).join(', '), lines, actions: [...new Set(actions)], team, flats };
 }
+const VENUE_ACTIONS: Record<VenueUse, string> = {
+  manger: 'Manger', danser: 'Danser', entrainer: 'S\'entraîner', laver: 'Se doucher', soigner: 'Se faire soigner', chambre: 'Louer une chambre', acheter: 'Acheter', voiture: 'Acheter une voiture',
+  blanchir: 'Blanchir de l\'argent', epave: 'Vendre une épave', telephone: 'Acheter un téléphone',
+};
 const SERVICE_ACTIONS = { receleur: 'Vendre tes objets', boutique: 'Acheter une tenue', concessionnaire: 'Acheter une voiture', avocat: 'Baisser la pression', hopital: 'Te faire soigner' } as const;
 
 const CIVIC_LINES: Record<CivicId, string> = { commissariat: 'La police travaille ici', tribunal: 'On y juge les affaires', prison: 'On y purge les peines' };
@@ -153,7 +168,9 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
   switch (x.kind) {
     case 'batiment': return building(s, x.id, x.door === x.id);
     case 'voie': {
-      const w = map.ways.find((o) => o.id === x.id)!, id = w.streetId, area = districtOf(map, at);
+      const w = map.ways.find((o) => o.id === x.id);
+      if (!w) return { ...none, title: 'Rue inconnue', owner: '' };
+      const id = w.streetId, area = districtOf(map, at);
       if (!isDistrictKnown(s, area)) return { ...none, title: w.name, owner: 'Quartier inconnu', actions: ['Y aller pour le découvrir'] };
       if (!id) return { ...none, title: w.name, owner: area === null ? 'À personne' : `${zoneName(area)}, à personne` };
       const street = s.streets[id], mine = street.owner === 'joueur', warned = street.attack?.warned, foes = watchedFoes(s, id);
@@ -187,7 +204,7 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
       const p = personOf(s, x.id), seen = sightOf(s, x.id), home = p && homeOf(s, p);
       return { ...none, title: p?.name ?? 'Quelqu\'un', owner: 'Une connaissance', lines: [seen ? 'Sous tes yeux' : home ? `Habite ${wayAt(map, map.entrances.find((e) => e.buildingId === home)?.pos ?? at).name}` : 'Tu ne sais pas où'] };
     }
-    case 'civique': { const c = map.civics.find((o) => o.id === x.id)!; return { ...none, title: c.name, owner: wayAt(map, c.doorOutside).name, lines: [CIVIC_LINES[c.id]] }; }
+    case 'civique': { const c = map.civics.find((o) => o.id === x.id); return c ? { ...none, title: c.name, owner: wayAt(map, c.doorOutside).name, lines: [CIVIC_LINES[c.id]] } : { ...none, title: 'Lieu inconnu', owner: '' }; }
     case 'point': {
       // Loin de toute rue : le nom du bois, du champ ou de la plage.
       const area = districtOf(map, x.pos), land = isDistrictKnown(s, area) ? terrainAt(map, x.pos)?.name : undefined, road = roadAt(map, x.pos, land ? 8 : 45)?.name;
@@ -262,22 +279,23 @@ export function find(s: GameState, text: string, from: Vec2): Found[] {
   // Parcs, bois, plages : un quartier inconnu cache les siens. Et les quartiers eux-mêmes.
   for (const t of landOf(map).terrains) if (t.name && isDistrictKnown(s, districtOf(map, t.mid))) all.push({ key: `lieu${t.id}`, name: t.name, note: zoneName(districtOf(map, t.mid)), icon: 'aller', pos: t.mid, subject: { kind: 'point', pos: t.mid } });
   for (const d of landOf(map).districts) all.push({ key: `quartier${d.id}`, words: 'quartier', name: DISTRICTS[d.id].name, note: isDistrictKnown(s, d.id) ? 'Quartier' : 'Quartier inconnu', icon: 'ville', pos: d.mid, subject: { kind: 'point', pos: d.mid } });
+  const venues = new Set(v3Open(map) ? map.venues?.map((v) => v.id) : []);
   const services = new Map((v3Open(map) ? map.services : []).map((x) => [buildingOfService(map, x.id), x.kind]));
   for (const id of new Set(map.entrances.map((e) => e.buildingId))) {
     if (!isPlaceKnown(s, id)) continue;
     // Un lieu public a sa propre ligne, plus bas : ici, ce qu'il y a d'autre dans l'immeuble.
     const civic = V4_OPEN && map.civics.find((c) => c.buildingId === id), f = building(s, id, !!civic);
     if (civic && f.title === civic.name) continue;
-    const pos = map.entrances.find((e) => e.buildingId === id)!.pos;
-    if (f.title === 'Bâtiment') continue;
+    const pos = map.entrances.find((e) => e.buildingId === id)?.pos;
+    if (!pos || f.title === 'Bâtiment') continue;
     const kind = services.get(id), shop = map.shops.some((x) => x.buildingId === id);
-    all.push({ key: id, useful: !!kind || shop, words: `${kind ? KIND_WORDS[kind] : ''} ${shop ? 'commerce racket' : ''} ${f.actions.join(' ')}`, name: f.title, note: `${kind === 'receleur' ? 'Receleur, ' : ''}${wayAt(map, pos)?.name ?? ''}`, icon: id === map.hideout.buildingId ? 'planque' : kind ? SERVICE_ICONS[kind] : shop ? 'argent' : 'ville', pos, subject: { kind: 'batiment', id, ...(civic && { door: id }) } });
+    all.push({ key: id, useful: !!kind || shop || venues.has(id), words: `${venues.has(id) ? 'lieu ' : ''}${kind ? KIND_WORDS[kind] : ''} ${shop ? 'commerce racket' : ''} ${f.actions.join(' ')}`, name: f.title, note: `${kind === 'receleur' ? 'Receleur, ' : ''}${wayAt(map, pos)?.name ?? ''}`, icon: id === map.hideout.buildingId ? 'planque' : kind ? SERVICE_ICONS[kind] : shop ? 'argent' : 'ville', pos, subject: { kind: 'batiment', id, ...(civic && { door: id }) } });
     // Le second nom du bâtiment compte aussi : un bien au-dessus d'un commerce.
     if (f.also && words.every((x) => plain(f.also!).includes(x))) all.push({ key: `${id}+`, name: f.also, note: f.title, icon: 'ville', pos, subject: { kind: 'batiment', id, ...(kind && { door: id }) } });
   }
   if (v3Open(map)) for (const h of flatsOf(map)) {
-    const at = flatOf(map, h.id)!, own = homeState(s, h.id);
-    if (own.scouted > 0) all.push({ key: h.id, words: 'appartement immeuble', name: flatName(h.id, at.floor), note: `Immeuble, ${wayAt(map, at.tower.door).name}`, icon: 'ville', pos: at.tower.door, subject: { kind: 'batiment', id: h.id } });
+    const at = flatOf(map, h.id), own = homeState(s, h.id);
+    if (at && own.scouted > 0) all.push({ key: h.id, words: 'appartement immeuble', name: flatName(h.id, at.floor), note: `Immeuble, ${wayAt(map, at.tower.door).name}`, icon: 'ville', pos: at.tower.door, subject: { kind: 'batiment', id: h.id } });
   }
   // Les noms lus sur les boîtes aux lettres.
   for (const t of map.towers) if (s.homes.towers?.[t.id]?.namesRead) for (const box of mailboxes(s, map, t)) {
@@ -293,7 +311,7 @@ export function find(s: GameState, text: string, from: Vec2): Found[] {
     for (const c of knownCases(s)) if (openCase(c)) all.push({ key: `affaire${c.id}`, words: `affaire enquete police ${c.victim?.name ?? ''}`, name: CRIMES[c.kind], note: wayAt(map, c.pos).name, icon: CASE_ICONS[c.kind], pos: c.pos, subject: { kind: 'affaire', id: c.id } });
     for (const id of knownPeople(s)) {
       const x: Subject = { kind: 'habitant', id }, to = targetOf(s, x), pos = to && destination(s, map, to), seen = sightOf(s, id);
-      if (pos) all.push({ key: `gens${id}`, words: 'habitant', name: personOf(s, id)!.name, note: seen ? 'Sous tes yeux' : 'Chez lui, sans doute', icon: 'hommes', pos: seen?.pos ?? pos, subject: x });
+      if (pos) all.push({ key: `gens${id}`, words: 'habitant', name: personOf(s, id)?.name ?? 'Quelqu\'un', note: seen ? 'Sous tes yeux' : 'Chez lui, sans doute', icon: 'hommes', pos: seen?.pos ?? pos, subject: x });
     }
   }
   for (const man of s.men) {

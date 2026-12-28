@@ -45,8 +45,12 @@ export function stepSeller(s: Scene, events: readonly GameEvent[]): void {
     return;
   }
 }
-const isThreatened = (s: Scene, u: Unit, events: readonly GameEvent[]): boolean => s.team.some((o) => o.vehicleId === null && isAimedAt(s.ctx.state, o, u))
-  || events.some((e) => (e.type === 'unit_hit' && e.unitId === u.id) || (e.type === 'shot' && s.team.some((o) => o.id === e.shooterId) && distance(e.from, u.pos) <= CLOSE_SHOT));
+/** Une arme pointée sur lui, un coup, ou un tir de l'équipe tout près. Un choc de la voiture blesse aussi ses passagers : ce n'est pas une menace. */
+function isThreatened(s: Scene, u: Unit, events: readonly GameEvent[]): boolean {
+  const ours = (id: number | null) => s.team.find((o) => o.id === id);
+  return s.team.some((o) => o.vehicleId === null && isAimedAt(s.ctx.state, o, u)) || events.some((e) => (e.type === 'unit_hit' && e.unitId === u.id && ours(e.attackerId)?.vehicleId === null)
+    || (e.type === 'shot' && !!ours(e.shooterId) && distance(e.from, u.pos) <= CLOSE_SHOT));
+}
 
 /** L'essai commence : celui du comptoir et le passager sont le même homme. */
 function board(s: Scene, u: Unit): void {

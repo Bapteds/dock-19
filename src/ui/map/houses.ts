@@ -48,9 +48,11 @@ function doorsOf(map: MapDef, id: string): Door[] {
 function kindOf(s: GameState, map: MapDef, b: BuildingPlacement): Kind {
   const { id } = b, relay = map.relays.find((r) => r.buildingId === id), street = relay?.streetId ?? b.businessLot, open = v3Open(map);
   if (id === map.hideout.buildingId || (street && s.streets[street].owner === 'joueur')) return 'toi';
-  if (open && map.properties.some((p) => p.buildingId === id && s.estate.list[p.id]!.tenure !== 'aucune')) return 'toi';
+  if (open && map.properties.some((p) => p.buildingId === id && (s.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune')) return 'toi';
   const services = open ? map.services.filter((x) => buildingOfService(map, x.id) === id) : [];
   if ((V4_OPEN && map.civics.some((c) => c.buildingId === id)) || services.some((x) => x.kind === 'hopital')) return 'public';
+  const venue = open ? map.venues?.find((v) => v.id === id) : undefined;
+  if (venue) return venue.kind === 'hopital' ? 'public' : 'commerce';
   if (services.length || id === map.heist.buildingId || map.shops.some((x) => x.buildingId === id) || map.sites.some((x) => x.buildingId === id && x.id === 'bijouterie')) return 'commerce';
   return genreOf(b)?.[2] ?? 'autre';
 }

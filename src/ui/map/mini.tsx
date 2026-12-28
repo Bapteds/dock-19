@@ -20,7 +20,7 @@ import { cost, onFrame, placeOf, shownBlips, whereIAm } from './loop';
 import { arrow, gaze, mark, plant, stamp, widthOf } from './marks';
 import { drawExits, drawPlan, insideOf, planSpan, roomAt, type Inside } from './plan';
 import { zoneName } from '../text';
-import { floorName, floorOf } from '../../core/world';
+import { floorName, floorOf, isVenueOpen, sheetOf } from '../../core/world';
 
 /** Quartier de l'équipe, ou de la planque. null : hors quartier. */
 export function currentDistrict(s: GameState): DistrictId | null {
@@ -153,6 +153,7 @@ function one(g: CanvasRenderingContext2D, view: MapView, b: Blip, x: number, y: 
 /** Nom de la voie et du quartier où il est, ou de la pièce. */
 export function whereText(s: GameState, p: Vec2): { title: string; detail: string } {
   const { map } = store.api, inside = hero(s) && insideOf(s, p);
+  if (inside?.venueId && !isVenueOpen(s, inside.venueId)) return { title: inside.name, detail: 'Fermé' };
   if (inside?.floor !== undefined) return { title: inside.name, detail: roomAt(inside, p) ?? 'Immeuble' };
   if (inside) return { title: inside.name, detail: roomAt(inside, p) ?? 'Rez-de-chaussée' };
   const id = districtOf(map, p);
@@ -167,7 +168,7 @@ function stepText(s: GameState, left: number): { what: string; where: string } |
   const up = step.floor === null ? '' : floorName(step.floor);
   switch (step.what) {
     case 'ascenseur': return { what: 'Ascenseur', where: up };
-    case 'sortir': return { what: 'Sors', where: 'de l\'immeuble' };
+    case 'sortir': return { what: 'Sors', where: sheetOf(s, map)?.tower.venue ? 'dans la rue' : 'de l\'immeuble' };
     case 'entrer': return left < DOORSTEP ? { what: 'Entre, puis', where: up } : null;
     case null: return target.type === 'batiment' && flatOf(map, target.buildingId) ? { what: 'Porte', where: target.buildingId.slice(-1).toUpperCase() } : null;
   }
@@ -256,8 +257,8 @@ export function watchDistrict(s: GameState): void {
   if (id === null) return;
   if (lastSeen.district === null) { lastSeen.district = id; return; }
   // La limite passe au milieu d'une rue : on attend qu'il soit vraiment de l'autre côté.
-  const old = map.districts.find((d) => d.id === lastSeen!.district)!;
-  if (!old.contour && rectDistance(u.pos, old.rect) < 4) return;
+  const old = map.districts.find((d) => d.id === lastSeen!.district);
+  if (old && !old.contour && rectDistance(u.pos, old.rect) < 4) return;
   lastSeen.district = id;
   banner = { id: ++serial, name: DISTRICTS[id].name, note: fresh === id ? 'Quartier découvert' : '', until: performance.now() + BANNER };
   fresh = null;

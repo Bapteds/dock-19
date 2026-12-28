@@ -19,6 +19,7 @@ import { EVERY, applyGesture, chanceOf, checkGesture, gestureOffers, signs, step
 import * as emergency from './emergency';
 import { applyAction, chargeFor, chargeableIds, checkAction, pettyFiles, redHanded, repair, settleNames, stepInquiry, watchSales } from './inquiry';
 import { open, readEvents, stepFires } from './open';
+export { displayTheft } from './open';
 import { stepPhoneTrail } from './phone';
 import { bareFace, forgetSights } from './sight';
 import { addTraceAt, canWash, clean, isStained, readShots, stepStain, stepTraces } from './traces';

@@ -10,6 +10,7 @@ import {
 import type { Frame } from '../app/api';
 import { INSIDE, V4_OPEN, angleDelta, cellCenter, civicOf, inRect, rectCenter } from '../core/query';
 import { CIVIC_IDS } from '../core/types';
+import type { Fountain } from './fountain';
 import { venueOpen } from './hours';
 import type { ActiveHome, AssetId, Cell, CellRect, CivicId, CivicRoomId, EntryWay, FloorWay, Furniture, GameState, HomeDef, HomeLevel, InteriorLayout, MapDef, ModuleId, TowerDef, Unit, Vec2, VenueKind, VenueShop } from '../core/types';
 import { hasHomeKey } from '../core/property';
@@ -337,11 +338,11 @@ export class Home {
   }
 
   /** Fontaines du lieu ouvert, à leur vraie place. Null : dehors, celles de la carte. */
-  get fountains(): Vec2[] | null {
+  get fountains(): Fountain[] | null {
     const o = this.open, t = o?.site.tower;
-    return t ? (this.wet ??= o.pieces.filter((p) => p.f.asset === 'fontaine').map((p) => ontoMap(t, { x: p.x, z: p.z }))) : null;
+    return t ? (this.wet ??= o.pieces.filter((p) => p.f.asset === 'fontaine').map((p) => ({ ...ontoMap(t, { x: p.x, z: p.z }), turn: p.rotY + t.angle }))) : null;
   }
-  private wet: Vec2[] | null = null;
+  private wet: Fountain[] | null = null;
   /** Plateaux qui tournent dans le lieu ouvert, à leur vraie place : `live.ts` y tourne la voiture. */
   get turners(): readonly Vec2[] {
     const o = this.open, t = o?.site.tower;
@@ -349,6 +350,8 @@ export class Home {
   }
   private spun: Vec2[] | null = null;
 
+  /** Un lieu ouvert au public, à ses heures. */
+  get busy(): boolean { return this.open?.site.storey?.venue?.open === true; }
   /** Étage montré, comme `Vec2.level`. 0 dans une maison ou un lieu public. */
   get level(): number { const s = this.open?.site.storey; return s ? INSIDE + s.floor : 0; }
   /** Ce lieu est-il à l'image ? Maison, lieu public, ou logement du palier où il se tient. */
@@ -735,7 +738,7 @@ export class Home {
   /** Meubles fouillés, objets pris, pièces éclairées. Ne touche qu'à ce qui a changé. */
   private dress(o: Open, active: ActiveHome | null, frame: Frame): void {
     // Lieu fermé : seules les veilleuses restent.
-    const { flat } = o, { tower, storey } = o.site, aside = storey?.venue && !storey.venue.open ? 0.32 : 0.9;
+    const { flat } = o, { tower, storey } = o.site, aside = storey?.venue && !storey.venue.open ? 0.2 : 0.9;
     if (!active || !flat || flat.id !== active.homeId) {
       // Lieu public, hall ou palier : tout reste allumé, et rien ne s'y fouille.
       if (o.litKey === '') return;

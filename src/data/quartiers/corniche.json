@@ -55,7 +55,7 @@
     {"id":"corniche_croix_7","center":[484.25,-63.8],"control":"priorite","arms":[{"street":"corniche_promenade_3","end":"fin"},{"street":"corniche_promenade_4","end":"debut"},{"street":"corniche_voiles","end":"fin","yields":true}]}
   ],
   "buildings": [
-    {"id":"corniche_bloc_hotel_1","asset":"corniche_hotel_a","at":[410.8,-18.4],"angle":54,"street":"corniche_promenade_2"},
+    {"id":"corniche_bloc_hotel_1","asset":"corniche_hotel_a","at":[410.8,-18.4],"angle":54,"street":"corniche_promenade_2","tower":{"floors":6,"flats":4,"level":"aise","ladder":true,"doors":["3/b"]}},
     {"id":"corniche_bloc_hotel_2","asset":"corniche_hotel_b","at":[404.3,-107.0],"angle":336,"street":"corniche_palmes"},
     {"id":"corniche_bloc_villa_2","asset":"corniche_villa_c","at":[481.7,-122.7],"angle":285,"street":"corniche_voiles"},
     {"id":"corniche_bloc_immeuble_1","asset":"corniche_immeuble_a","at":[590.5,-192.4],"angle":33,"street":"corniche_promenade_est_2","tower":{"floors":4,"flats":2,"level":"aise","guard":true,"ladder":true,"doors":["1/b","2/a","2/b","3/a","4/b"]}},

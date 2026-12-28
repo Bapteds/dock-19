@@ -2,7 +2,9 @@
 import { VENUES } from '../../../data';
 import { clockOf, days, nextHour } from '../../city/clock';
 import type { GameState, HomeDef, MapDef, VenueDef, VenueShop, VenueState } from '../../types';
-import { sheetLayout, sheetOf } from '../sheet';
+import { INSIDE, inRect } from '../../query';
+import { CITY } from '../city';
+import { ontoPlan, sheetLayout, sheetOf, towerById } from '../sheet';
 
 export const venueById = (map: MapDef, id: string | null | undefined): VenueDef | null => map.venues?.find((v) => v.id === id) ?? null;
 /** Le lieu où il se trouve, null dehors et dans un immeuble. */
@@ -35,9 +37,14 @@ export const isRented = (state: GameState, homeId: string): boolean => { const r
 export const venueOfShop = (homeId: string): string | null => { const [id, floor, name] = homeId.split('/'); return name && floor === '0' && VENUES[id] ? id : null; };
 /** Boutiques qui se volent, de tous les lieux où l'on entre. */
 export const venueShops = (map: MapDef): HomeDef[] => map.towers.flatMap((t) => (t.venue ? sheetLayout(t, 0).venue?.shops.map((s) => s.home) ?? [] : []));
-/** Rideau baissé : le lieu est fermé et personne ne l'a forcé. Sans rideau, jamais. */
+/** Quelqu'un debout, ou à terre, dans cette boutique. */
+function isBusyShop(state: GameState, { home }: VenueShop): boolean {
+  const tower = towerById(CITY, home.towerId!);
+  return !!tower && !!state.mission?.units.some((u) => (u.life === 'actif' || u.life === 'a_terre') && u.pos.level === INSIDE && inRect(ontoPlan(tower, u.pos), home.interior));
+}
+/** Rideau baissé : le lieu est fermé et personne ne l'a forcé. Il attend que la boutique soit vide : on n'y enferme personne. Sans rideau, jamais. */
 export const isCurtained = (state: GameState, shop: VenueShop): boolean =>
-  shop.shutter.length > 0 && !isVenueOpen(state, shop.home.towerId!) && (state.homes.list[shop.home.id]?.porte ?? 'fermee') === 'fermee';
+  shop.shutter.length > 0 && !isVenueOpen(state, shop.home.towerId!) && (state.homes.list[shop.home.id]?.porte ?? 'fermee') === 'fermee' && !(state.homes.sheet?.towerId === shop.home.towerId && isBusyShop(state, shop));
 /** Les boutiques du lieu ouvert, là où il se trouve. */
 export function shopsHere(state: GameState, map: MapDef): VenueShop[] {
   return sheetOf(state, map)?.plan.venue?.shops ?? [];

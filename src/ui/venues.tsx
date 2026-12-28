@@ -23,7 +23,7 @@ export interface CounterSheet { venueId: string; counterId: string; pick: number
 
 /** Usages servis, dans l'ordre où ils se proposent. `blanchir` a son curseur à lui, tous les autres passent par `use_venue`. */
 const SERVED: Partial<Record<VenueUse, string>> = {
-  manger: 'Manger', danser: 'Danser', entrainer: 'S\'entraîner', laver: 'Se laver', soigner: 'Soigner tes hommes', chambre: 'Prendre une chambre', blanchir: 'Blanchir',
+  manger: 'Manger', danser: 'Danser', entrainer: 'S\'entraîner', laver: 'Se laver', soigner: 'Soigner tes hommes', chambre: 'Prendre une chambre', acheter: 'Acheter', telephone: 'Acheter', blanchir: 'Blanchir',
 };
 const USES = Object.keys(SERVED) as VenueUse[];
 /** Annonces : dedans, ou devant la porte. En mètres. */
@@ -36,9 +36,9 @@ function effectOf(venueId: string, use: VenueUse): string {
   switch (use) {
     case 'danser': return calm ? `stress −${calm}` : 'moins de stress';
     case 'entrainer': return 'corps à corps';
-    case 'laver': return 'plus de taches';
+    case 'laver': return 'enlève les taches';
     case 'soigner': return health && health < 1 ? `vie +${pct(health)}` : 'remis sur pied';
-    case 'chambre': return 'plus de stress';
+    case 'chambre': return 'repos complet';
     default: return '';
   }
 }

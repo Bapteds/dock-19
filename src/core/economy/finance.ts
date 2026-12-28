@@ -11,7 +11,7 @@ import { launderCapacity as propertyCapacity, seizeProperty } from '../property'
 import { canAfford, clamp, distance, isActive, isAway, noCost } from '../query';
 import { createRng, seedRng } from '../rng';
 import {
-  BUSINESS_IDS, FENCE_IDS, PLAYER_ID,
+  BUSINESS_IDS, FENCE_IDS, OUTFIT_IDS, PLAYER_ID,
   type BusinessId, type Cost, type EventOf, type FenceId, type FenceState, type FinanceCommand, type FinanceState,
   type GameState, type Good, type GoodFamily, type LedgerLine, type Purse, type RejectReason, type ServiceDef, type ServiceKind, type SimContext, type SupplyId,
 } from '../types';
@@ -383,13 +383,27 @@ export function stepFinance(ctx: SimContext): boolean {
   return newDay;
 }
 
-/** Régler ce que blanchit un lieu : à son comptoir, ouvert et tenu. Mêmes refus, dans le même ordre, que `use_venue`. */
+/** Servi au comptoir d'un lieu : ouvert, tenu, sans bannissement ni bagarre. Mêmes refus, dans le même ordre, que `use_venue`. */
+function counterReason(state: GameState, { venue, counter }: NonNullable<ReturnType<typeof counterNear>>): RejectReason | null {
+  if (!isVenueOpen(state, venue.id) || (venue.indoor && counter.clerk && !clerkAt(state, counter))) return 'pas_encore_disponible';
+  if (isVenueBanned(state, venue.id)) return 'respect_insuffisant';
+  return state.mission?.stage === 'action' ? 'pas_au_calme' : null;
+}
+/** Régler ce que blanchit un lieu : à son comptoir. */
 function checkVenueLaundering(state: GameState, id: string): RejectReason | null {
   const found = counterNear(state, CITY, 'blanchir');
-  if (found?.venue.id !== id) return 'hors_de_portee';
-  if (!isVenueOpen(state, id) || (found.venue.indoor && found.counter.clerk && !clerkAt(state, found.counter))) return 'pas_encore_disponible';
-  if (isVenueBanned(state, id)) return 'respect_insuffisant';
-  return state.mission?.stage === 'action' ? 'pas_au_calme' : null;
+  return found?.venue.id === id ? counterReason(state, found) : 'hors_de_portee';
+}
+/** Comptoirs `acheter` qui vendent des fournitures, et lesquelles. Les autres (bijoux, parfums, fleurs) ne vendent encore rien. */
+const SHELVES: Readonly<Record<string, readonly SupplyId[]>> = { vetements: [...OUTFIT_IDS, 'sac', 'grand_sac'], sport: [...OUTFIT_IDS, 'sac', 'grand_sac'] };
+/** Ce que vend le comptoir de lieu devant lequel il se tient, ouvert ou non. Vide ailleurs. Pour l'interface aussi. */
+export function venueSupplies(state: GameState): readonly SupplyId[] {
+  return SHELVES[counterNear(state, CITY, 'acheter')?.counter.id ?? ''] ?? [];
+}
+/** Un téléphone au comptoir `telephone` d'un lieu : `hors_de_portee` s'il n'y est pas, sinon le refus du comptoir, ou null. Pour `phone`. */
+export function venuePhoneReason(state: GameState): RejectReason | null {
+  const found = counterNear(state, CITY, 'telephone');
+  return found ? counterReason(state, found) : 'hors_de_portee';
 }
 
 /**
@@ -405,10 +419,12 @@ export function checkFinanceCommand(state: GameState, command: FinanceCommand, a
       const supply = PLAYER.supplies[command.supplyId];
       if (!supply) return 'introuvable';
       const place = at?.kind === supply.where ? at : serviceHere(state, supply.where);
-      if (!place) return 'hors_de_portee';
-      if (place.fenceId && !isOpen(state, place.fenceId)) return 'verrouille';
+      const shelf = !place && venueSupplies(state).includes(command.supplyId) ? counterNear(state, CITY, 'acheter') : null;
+      if (!place && !shelf) return 'hors_de_portee';
+      if (place?.fenceId && !isOpen(state, place.fenceId)) return 'verrouille';
       if (hasSupply(state, command.supplyId) || (command.supplyId === 'sac' && hasSupply(state, 'grand_sac'))) return 'inutile';
-      if (!isServiceOpen(state, place)) return 'pas_encore_disponible';
+      const closed = shelf ? counterReason(state, shelf) : place && !isServiceOpen(state, place) ? 'pas_encore_disponible' : null;
+      if (closed) return closed;
       return priceReason(state, money(supplyPrice(state, command.supplyId)), supply.purse);
     }
     case 'set_laundering':

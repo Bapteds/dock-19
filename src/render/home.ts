@@ -295,6 +295,8 @@ interface Open {
   t: number;
 }
 
+/** Du milieu de `lieu_table_resto` à celui d'une chaise, en mètres. */
+const CHAIR = 0.785;
 const NONE: readonly Vec2[] = [];
 /** Angle d'un plateau d'exposition : un tour en 40 secondes. */
 export const spin = (): number => (U.uTime.value * Math.PI) / 20;
@@ -350,6 +352,13 @@ export class Home {
   }
   private spun: Vec2[] | null = null;
 
+  /** Emprise du bâtiment ouvert, avec son biais : ses lampes de façade s'effacent avec lui. */
+  get box(): { x: number; z: number; angle: number; w: number; d: number } | null {
+    const o = this.open;
+    if (!o || o.site.civic === 'prison') return null;
+    const { rect: r, tower: t } = o.site, c = rectCenter(r), p = t ? ontoMap(t, c) : c;
+    return { x: p.x, z: p.z, angle: t?.angle ?? 0, w: r.w, d: r.d };
+  }
   /** Un lieu ouvert au public, à ses heures. */
   get busy(): boolean { return this.open?.site.storey?.venue?.open === true; }
   /** Étage montré, comme `Vec2.level`. 0 dans une maison ou un lieu public. */
@@ -820,11 +829,32 @@ export class Home {
     }
   }
 
+  /**
+   * Siège d'une place assise d'un lieu, dans l'axe du plan. Table de restaurant : quatre chaises, au milieu de ses côtés ; la simulation place les
+   * clients deux par deux le long d'un bord, chacun prend la suivante dans le sens du tour, donc jamais la même. Banc : juste derrière la place.
+   */
+  private chair(o: Open, at: Vec2, heading: number): { x: number; z: number; heading: number } | null {
+    const fx = Math.sin(heading), fz = Math.cos(heading);
+    for (const p of o.pieces) {
+      const table = p.f.asset === 'lieu_table_resto', dx = at.x - p.x, dz = at.z - p.z, ahead = dx * fx + dz * fz;
+      if (!table && p.f.asset !== 'banc_public' && p.f.asset !== 'imm_banc_hall') continue;
+      if (Math.hypot(dx, dz) > 1.8 || (table ? ahead > -0.5 : ahead < 0.5)) continue;
+      if (!table) return { x: at.x - fx * ahead, z: at.z - fz * ahead, heading };
+      const a = (Math.floor(Math.atan2(dz, dx) / (Math.PI / 2)) * Math.PI) / 2, c = Math.cos(a), s = Math.sin(a);
+      return { x: p.x + c * CHAIR, z: p.z + s * CHAIR, heading: Math.atan2(-c, -s) };
+    }
+    return null;
+  }
   /** Où montrer un habitant couché ou assis : la simulation le place à côté du meuble. */
-  seat(u: Unit, asleep: boolean): { x: number; z: number; heading: number; lying?: { y: number; bend: number } } | null {
+  seat(u: Unit, asleep: boolean, place: number | null = null): { x: number; z: number; heading: number; lying?: { y: number; bend: number } } | null {
     const o = this.open;
     const tower = o?.site.tower, at = tower ? ontoPlan(tower, u.pos) : u.pos;
     if (!o || (o.site.storey && floorOf(u.pos) !== o.site.storey.floor) || !inRect(at, o.site.interior)) return null;
+    const spot = tower && o.site.storey && place !== null ? sheetLayout(tower, o.site.storey.floor).venue?.spots[place] : undefined;
+    if (tower && spot) {
+      const chair = this.chair(o, ontoPlan(tower, spot.pos), spot.heading - tower.angle);
+      return chair && { ...ontoMap(tower, chair), heading: chair.heading + tower.angle };
+    }
     let best: { p: Piece; d: number } | null = null;
     for (const p of o.pieces) {
       if (asleep ? !p.f.asset.startsWith('lit') : !(p.f.asset.startsWith('canape') || p.f.asset === 'fauteuil')) continue;
@@ -835,8 +865,8 @@ export class Home {
     const tilt = tower?.angle ?? 0;
     if (!asleep && Math.abs(angleDelta(u.heading, best.p.rotY + tilt)) > 0.6) return null;
     const { p } = best, f = FACE[p.f.rot], reach = asleep ? 0.9 : 0.12;
-    const spot = { x: p.x + f.x * reach, z: p.z + f.z * reach };
-    return { ...(tower ? ontoMap(tower, spot) : spot), heading: p.rotY + tilt, lying: asleep ? { y: p.f.asset === 'lit' ? 0.56 : 0.58, bend: 0 } : undefined };
+    const on = { x: p.x + f.x * reach, z: p.z + f.z * reach };
+    return { ...(tower ? ontoMap(tower, on) : on), heading: p.rotY + tilt, lying: asleep ? { y: p.f.asset === 'lit' ? 0.56 : 0.58, bend: 0 } : undefined };
   }
 
   private close(): void {

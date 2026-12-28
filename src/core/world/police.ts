@@ -4,6 +4,7 @@ import { caseOfBody } from '../crime';
 import { isOpen, lastAct, outing, personIdOf, sceneOf } from '../crime/common';
 import { heardAt, witnessed } from '../crime/discover';
 import { travelTime } from '../crime/emergency';
+import { gap } from '../crime/place';
 import { noteSights, sawIt, seesNow } from '../crime/sight';
 import extra from '../../data/police.json';
 import { V4_OPEN, clamp, distance, headingTo, inRect, isActive, streetAt, unitById } from '../query';
@@ -118,7 +119,7 @@ function caseToldAt({ state, map }: SimContext, at: Vec2): CaseFile | null {
   if (!V4_OPEN) return null;
   const { witnessTime, witnessRange } = CRIME.cases;
   return state.crime.cases.filter((c) => isOpen(c) && state.time.now - lastAct(c) <= witnessTime
-    && Math.min(distance(c.pos, at), distance(sceneOf(map, c), at)) <= witnessRange).sort((a, b) => lastAct(b) - lastAct(a))[0] ?? null;
+    && Math.min(gap(c.pos, at), gap(sceneOf(map, c), at)) <= witnessRange).sort((a, b) => lastAct(b) - lastAct(a))[0] ?? null;
 }
 /** V4. Recherche d'un appel passé de là : 0 si ce crime a déjà fait monter la jauge. La patrouille, elle, part quand même (`callPatrol`). */
 export function callHeat(ctx: SimContext, at: Vec2, heat: number): number {

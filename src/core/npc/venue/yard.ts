@@ -4,7 +4,7 @@
  */
 import { CROWD } from '../../../data';
 import { netOf, nearIn } from '../../crowd/net';
-import { displayCars } from '../../property';
+import { displayCars, stockOf } from '../../property';
 import { distance, frontPoint, rectCenter } from '../../query';
 import type { GameState, MapDef, Mind, SheetLayout, TowerDef, VenueCounter, VenueDef, VenueLayout, Vec2 } from '../../types';
 import { inTerrain, isWalkable, TERRAINS, type sheetOf, type Terrain } from '../../world';
@@ -73,9 +73,10 @@ export function yardOf(state: GameState, map: MapDef, venue: VenueDef): Place {
     if (dealerId !== venue.dealerId) continue;
     const beside = (turn: number, by: number): Vec2 => ({ x: at.pos.x + Math.sin(at.heading + turn) * by, z: at.pos.z + Math.cos(at.heading + turn) * by });
     const pos = [beside(0, NOSE), beside(Math.PI / 2, SIDE), beside(-Math.PI / 2, SIDE)].find((p) => isWalkable(state, map, { cx: Math.floor(p.x), cz: Math.floor(p.z) }));
-    // Le rang de la place reste celui de la voiture, même quand une autre est vendue.
-    while (spots.length < index) spots.push({ use: 'voiture', pos: at.pos, heading: 0 });
-    spots[index] = pos ? { use: 'client', pos, heading: Math.atan2(at.pos.x - pos.x, at.pos.z - pos.z) } : { use: 'voiture', pos: at.pos, heading: 0 };
+    // Le rang est celui de l'emplacement, pas de l'offre : une autre voiture vendue, volée ou à l'essai ne le décale pas. Sans voiture, la place est `voiture` : personne n'y va.
+    const rank = stockOf(state, dealerId)?.forSale[index]?.place ?? index;
+    while (spots.length < rank) spots.push({ use: 'voiture', pos: at.pos, heading: 0 });
+    spots[rank] = pos ? { use: 'client', pos, heading: Math.atan2(at.pos.x - pos.x, at.pos.z - pos.z) } : { use: 'voiture', pos: at.pos, heading: 0 };
   }
   const exit = { cell: { cx: Math.floor(door.x), cz: Math.floor(door.z) }, at: door };
   const plan: Partial<SheetLayout> = { towerId: venue.id, floor: 0, rooms: [], venue: { counters: venue.outside, shops: [], spots }, exit, lift: { rect: { ...exit.cell, w: 0, d: 0 }, at: door } };

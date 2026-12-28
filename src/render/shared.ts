@@ -109,6 +109,9 @@ export const U = {
   /** Bâtiments où une lumière reste allumée jour et nuit : x0, z0, x1, z1. */
   uLit: { value: Array.from({ length: 4 }, () => new Vector4(0, 0, -1, -1)) },
   /** Immeuble dont on connaît les habitants : son numéro (`aObj`), hauteur du rez-de-chaussée, d'un étage, et logements connus, un bit chacun (étage x 2, + 1 côté rue). */
+  /** Bâtiment ouvert : son milieu, le cosinus et le sinus de son biais, et la moitié de son emprise, façades comprises. 0 : aucun. */
+  uOpenAt: { value: new Vector4(0, 0, 1, 0) },
+  uOpenHalf: { value: new Vector2() },
   /** Part des fenêtres allumées : bureaux, logements, commerces, lieux de nuit. Voir `hours.ts`. */
   uHours: { value: new Vector4(1, 1, 1, 1) },
   uTower: { value: new Vector4(-9, 3.5, 2.8, 0) },
@@ -148,7 +151,8 @@ export const COMMON_GLSL = /* glsl */ `
 ${LOW_GLSL}
 uniform float uSwap, uBare, uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
 uniform sampler2D uLight, uReveal, uNoise, uSolid;
-uniform vec4 uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4], uTower, uTowerAt, uHours;
+uniform vec4 uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4], uTower, uTowerAt, uHours, uOpenAt;
+uniform vec2 uOpenHalf;
 uniform vec2 uShift, uHome;
 uniform vec3 uRide, uFog, uFogPort, uFogCentre, uDayFog, uSkyUp, uSkyDown, uMirrorSky, uShut, uBreach, uSlate;
 vec4 lightAt(vec2 p) {
@@ -173,6 +177,8 @@ float gapTo(vec3 p, vec2 at) {
 /** Au volant, part effacée de ce qui passe devant la voiture : plus haut qu'elle et au même endroit de l'écran, c'est devant. */
 float veil(vec3 p) { return uRide.z > 0. && p.y > 1.9 ? .74 * smoothstep(uRide.z, uRide.z * .7, length(p.xz + uShift * (p.y - .8) - uRide.xy)) : 0.; }
 /** Part effacée d'une source de lumière accrochée à un mur ouvert. */
+/** Tient au bâtiment dont on voit l'intérieur : une applique ne brille pas sans son mur. */
+bool onOpen(vec2 p) { vec2 e = p - uOpenAt.xy; return all(lessThan(abs(vec2(e.x * uOpenAt.z - e.y * uOpenAt.w, e.x * uOpenAt.w + e.y * uOpenAt.z)), uOpenHalf)); }
 float opened(vec3 p) { return max(max(smoothstep(.2, .5, maskAt(p.xz + uShift * p.y).r), step(gapTo(p, uBreach.xy), uBreach.z)), uLowOn > .5 ? step(lowAt(p.xz, true), p.y) : 0.) * (1. - veil(p)) + veil(p); }
 /** Bâtiment sans intérieur, vu de dessus par une ouverture. */
 bool solidAt(vec2 p) {

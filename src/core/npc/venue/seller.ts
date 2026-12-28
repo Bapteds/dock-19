@@ -1,13 +1,14 @@
 /**
  * Le vendeur pendant l'essai d'une voiture. `property` le fait monter et décide quand l'essai finit (`unit.memo.essai`) ; ici, c'est le même homme qu'au comptoir, il a vu
  * le visage du client, et une arme le fait sauter de la voiture. Sorti pour de bon, il devient un témoin comme un autre ; l'essai rendu, il retourne à son comptoir.
- * `unit.memo.vendeur` : l'employé qu'il est. `unit.memo.menace` : on s'en est pris à lui.
+ * `unit.memo.vendeur` : l'employé qu'il est. `unit.memo.menace` : on s'en est pris à lui, avec une `arme` ou d'un `coup`.
  */
+import { NPC } from '../../../data';
 import { giveOrder } from '../../combat';
 import { distance, isActive } from '../../query';
 import type { GameEvent, Unit, VenueDef } from '../../types';
 import { sheetLayout } from '../../world/sheet';
-import { createMind, type Scene } from '../common';
+import { createMind, sees, type Scene } from '../common';
 import { alarm, isAimedAt } from '../react';
 import { noteSight } from '../witness';
 import { absent, ban } from './rules';
@@ -34,8 +35,9 @@ export function stepSeller(s: Scene, events: readonly GameEvent[]): void {
     if (how === undefined || !isActive(u)) continue;
     if (u.memo.vendeur === undefined) { if (how === 'assis') board(s, u); return; }
     if (how === 'assis') {
-      if (u.memo.menace !== true && isThreatened(s, u, events)) {
-        u.memo.menace = true;
+      const threat = u.memo.menace === undefined ? threatOn(s, u, events) : null;
+      if (threat) {
+        u.memo.menace = threat;
         giveOrder(s.ctx, u.id, { type: 'descendre' });
       }
     } else if (u.vehicleId === null) {
@@ -45,12 +47,17 @@ export function stepSeller(s: Scene, events: readonly GameEvent[]): void {
     return;
   }
 }
-/** Une arme pointée sur lui, un coup, ou un tir de l'équipe tout près. Un choc de la voiture blesse aussi ses passagers : ce n'est pas une menace. */
-function isThreatened(s: Scene, u: Unit, events: readonly GameEvent[]): boolean {
+/**
+ * On s'en prend à lui : une arme pointée, un tir de l'équipe tout près, ou un coup reçu, à mains nues ou non. Un choc de la voiture blesse aussi ses passagers : ce n'est
+ * pas une menace, l'essai continue.
+ */
+function threatOn(s: Scene, u: Unit, events: readonly GameEvent[]): 'arme' | 'coup' | null {
   const ours = (id: number | null) => s.team.find((o) => o.id === id);
-  return s.team.some((o) => o.vehicleId === null && isAimedAt(s.ctx.state, o, u)) || events.some((e) => (e.type === 'unit_hit' && e.unitId === u.id && ours(e.attackerId)?.vehicleId === null)
-    || (e.type === 'shot' && !!ours(e.shooterId) && distance(e.from, u.pos) <= CLOSE_SHOT));
+  if (s.team.some((o) => o.vehicleId === null && isAimedAt(s.ctx.state, o, u)) || events.some((e) => e.type === 'shot' && ours(e.shooterId) && distance(e.from, u.pos) <= CLOSE_SHOT)) return 'arme';
+  const by = events.flatMap((e) => (e.type === 'unit_hit' && e.unitId === u.id ? [ours(e.attackerId)] : [])).find((o) => o && o.vehicleId === null);
+  return by ? (isArmed(by) ? 'arme' : 'coup') : null;
 }
+const isArmed = (o: Unit): boolean => o.weapon.id !== 'poings';
 
 /** L'essai commence : celui du comptoir et le passager sont le même homme. */
 function board(s: Scene, u: Unit): void {
@@ -76,7 +83,9 @@ function comesBack(s: Scene, u: Unit): void {
 /** Laissé dehors, ou menacé : il a vu qui et quoi. */
 function flees(s: Scene, u: Unit): void {
   const { ctx } = s, id = String(u.memo.vendeur), venue = ctx.map.venues?.find((v) => v.id === u.memo.lieu), w = venue && workerOf(s, venue);
-  const mind = createMind(s, u, venue && w ? identityOf(w, venue).temper : 'cooperatif', id || null, false), threatened = u.memo.menace === true;
+  const mind = createMind(s, u, venue && w ? identityOf(w, venue).temper : 'cooperatif', id || null, false);
+  // Il ne crie à l'arme que s'il en a vu une : pointée sur lui, ou dans une main qu'il voit.
+  const armed = u.memo.menace === 'arme' || s.team.some((o) => o.vehicleId === null && isArmed(o) && distance(o.pos, u.pos) <= NPC.vision.range && sees(s, u.pos, o.pos));
   if (u.memo.visage === true) mind.memo.vuVisage = true;
   // Peureux ou non, on lui a pris une voiture : le danger passé, il appelle. Sauf si on l'a fait taire.
   mind.memo.victime = true;
@@ -85,7 +94,7 @@ function flees(s: Scene, u: Unit): void {
   if (venue && mind.memo.vuVisage === true) ban(ctx, venue.id);
   if (id) absent(ctx, id, GONE);
   forget(u);
-  alarm(s, mind, u, threatened ? 'arme' : 'vue');
+  alarm(s, mind, u, armed ? 'arme' : 'vue');
 }
 function forget({ memo }: Unit): void {
   for (const key of ['essai', 'essaiA', 'vendeur', 'visage', 'menace', 'lieu']) delete memo[key];

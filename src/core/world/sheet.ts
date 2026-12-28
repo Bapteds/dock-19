@@ -135,7 +135,10 @@ export function sheetCells(plan: SheetLayout, shut: readonly Cell[] = []): Uint8
   // Logements fermés : pleins. On n'y entre pas, on n'y voit pas.
   for (const { rect } of plan.rooms) fill(rect, CODE.libre);
   for (const { cell } of plan.doors) fill({ ...cell, w: 1, d: 1 }, CODE.libre);
-  for (const c of [...plan.walls, ...shut]) fill({ ...c, w: 1, d: 1 }, CODE.mur);
+  for (const c of plan.walls) fill({ ...c, w: 1, d: 1 }, CODE.mur);
+  // Rideau levé : la boutique est ouverte sur l'allée.
+  for (const { shutter } of plan.venue?.shops ?? []) for (const c of shutter) fill({ ...c, w: 1, d: 1 }, CODE.libre);
+  for (const c of shut) fill({ ...c, w: 1, d: 1 }, CODE.mur);
   for (const f of plan.furniture) if (f.cover !== 'aucune') fill(f.rect, CODE[f.cover]);
   fill(plan.lift.rect, CODE.mur);
   fill(plan.stairs.rect, CODE.mur);

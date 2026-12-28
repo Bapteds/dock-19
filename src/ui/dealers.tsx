@@ -119,7 +119,7 @@ export function dealerOffers(s: GameState, me: Unit): Offer[] {
   }
   if (wreck) {
     const { car, reason } = wreck, c: Command = { type: 'sell_wreck', vehicleId: car.id };
-    out.push({ id: `casse:${car.id}`, label: 'Vendre à la casse', pos: car.pos, command: null, like: c, open: () => open({ dealerId: 'casse', index: -1, wreck: car.id }), reason, note: reason ? say(s, c) ?? undefined : undefined });
+    out.push({ id: `casse:${car.id}`, label: 'En pièces', price: money(wreckPrice(s, car.id)), pos: car.pos, command: null, like: c, open: () => open({ dealerId: 'casse', index: -1, wreck: car.id }), reason, note: reason ? say(s, c) ?? undefined : undefined });
   }
   return out;
 }
@@ -226,7 +226,7 @@ export function CarCard() {
       {picksOf(c).map((pick, i) => (
         <button type="button" key={pick} class={`${pick === c.pick ? 'vise' : ''} ${choice(s, c, pick).why ? 'non' : ''}`} onMouseMove={() => aim(pick)} onClick={() => press(pick)}>
           <kbd>{pick === c.pick ? keyLabel('agir') : i + 1}</kbd>
-          <span>{pick === 'essai' ? 'Essayer' : c.sure ? 'Confirmer' : mine ? 'Vendre' : 'Acheter'}</span>
+          <span>{pick === 'essai' ? 'Essayer' : c.sure ? 'Confirmer' : mine ? 'En pièces' : 'Acheter'}</span>
           {pick === 'essai' ? <small>{Math.round(ESTATE.testDrive.duration / 60)} min</small> : <b class={`chiffre ${clean ? 'propre' : ''}`}>{money(price)}</b>}
         </button>
       ))}

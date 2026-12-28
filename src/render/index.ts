@@ -47,6 +47,8 @@ export interface RenderStats { calls: number; triangles: number; ms: number; sca
 /** Recul de la vue quand le joueur tire, par arme, de 0 à 1. */
 /** Gestes d'un danseur, à la suite. */
 const DANCE = ['Wave', 'talk', 'hands_up', 'talk', 'Wave', 'Idle_Neutral'];
+/** Ce qui dépasse d'une façade, en mètres : appliques et enseignes. */
+const EAVES = 1.1;
 const PRICE_TAG = ['panneau_prix_auto'] as const;
 const KICK: Record<WeaponId, number> = { pistolet: 0.25, revolver: 0.55, pm: 0.08, fusil_assaut: 0.16, fusil_pompe: 1, precision: 0.9, batte: 0, couteau: 0 };
 /** Gestes de tout le corps : pas de jambes à part. */
@@ -313,7 +315,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   function restOf(frame: Frame, u: Unit): { x: number; z: number; heading: number; speed: number; lying?: ActorInput['lying']; seated?: boolean } {
     const p = placeOf(u, frame.alpha), mind = mindOf(frame, u);
     if (!mind || u.life !== 'actif' || u.carriedBy !== null || p.speed > 0.05) return p;
-    const spot = mind.asleep || mind.mode === 'calme' ? home?.seat(u, mind.asleep) : null;
+    const spot = mind.asleep || mind.mode === 'calme' ? home?.seat(u, mind.asleep, mind.memo.pose === 'assis' && typeof mind.memo.place === 'number' ? mind.memo.place : null) : null;
     return spot ? { ...spot, speed: 0, seated: !mind.asleep } : p;
   }
   /** Geste d'un habitant, sans parler : ce qu'il a compris se lit au corps. Null : son action habituelle. */
@@ -327,7 +329,6 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       default: return null;
     }
     // Client d'un lieu : à table, ou sur la piste. Chacun change de geste à son heure.
-    if (mind.memo.pose === 'assis') return 'sit';
     if (mind.memo.pose === 'danse') return DANCE[Math.floor(U.uTime.value / 2.4 + mind.unitId * 0.37) % DANCE.length];
     return mind.mode === 'mefiant' && mind.demand ? 'talk' : null;
   }
@@ -783,6 +784,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     // Une cour laisse entrer la pluie : là, seul le masque dit ce qui est couvert.
     const closed = !!s && !s.sky.length && !s.holds;
     U.uDry.value.set(dry.rect.cx, dry.rect.cz, dry.rect.cx + (s ? dry.rect.w : -1), dry.rect.cz + (s ? dry.rect.d : -1));
+    const b = home?.box ?? null;
+    U.uOpenAt.value.set(b?.x ?? 0, b?.z ?? 0, Math.cos(b?.angle ?? 0), Math.sin(b?.angle ?? 0));
+    U.uOpenHalf.value.set(b ? b.w / 2 + EAVES : 0, b ? b.d / 2 + EAVES : 0);
     U.uInside.value.set(dry.rect.cx, dry.rect.cz, dry.rect.cx + (closed ? dry.rect.w : -1), dry.rect.cz + (closed ? dry.rect.d : -1));
     dry.was = dryIn();
     maskTexture.needsUpdate = true;

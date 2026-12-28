@@ -442,4 +442,6 @@ Baptiste a demandé d'aller jusqu'au bout des réparations, de la grande ville e
 - **« L'ascenseur monte »** : l'annonce ne dit pas qui monte, sauf si le joueur a vu ou entendu la police. Un voisin et un policier s'annoncent de la même façon.
 - **Revente d'une voiture** : jamais plus que le prix payé, et la part payée en argent sale revient en argent sale. Avant, acheter puis revendre blanchissait gratuitement.
 - **Essai et vol au Salon** : garder une voiture d'essai ou voler une exposée ferme les essais et les vols pendant une semaine de jeu.
-
+- **Rendez-vous par téléphone** : ils se tiennent dans un vrai lieu ouvert, dont le joueur n'est pas banni. Si le lieu ferme, c'est annulé sans faute.
+- **Rencontrer un commanditaire** : avec un contrat en cours, cela renseigne sur la cible autant qu'une photo.
+- **Bijoux, parfums et fleurs de la Galerie** : rien à acheter pour l'instant, seulement à voler. Les cadeaux à offrir viendront avec la vie des habitants (vague 6).

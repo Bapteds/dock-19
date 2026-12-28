@@ -18,7 +18,8 @@ import { answerStory, askFavor, checkFavor, favorKey } from './friends';
 import { carOf } from './guests';
 import { answerIncident, checkIncident } from './incidents';
 import { askPact, checkPact, checkThreat, threaten } from './pacts';
-import { firstName, inDanger, note, spanOf, streetName, talk, quarterName } from './people';
+import { checkClientMeeting, meetClient } from './meetings';
+import { firstName, hasLine, inDanger, note, spanOf, streetName, talk, quarterName } from './people';
 import { say } from './messages';
 import { startTrip, checkTrip, isComingTrip, tripOf } from './trips';
 import { getMap } from '../world';
@@ -49,10 +50,11 @@ export function othersOffers(state: GameState, contact: Contact): ChoiceOffer[] 
     case 'service': return serviceOffers(state, contact);
     case 'metier': return ref.tradeId === 'medecin' ? doctor(state, contact) : ref.tradeId === 'mecanicien' ? mechanic(state, contact) : informer(state);
     case 'client': {
-      const offered = state.contracts.list.find((c) => c.clientId === ref.clientId && c.status === 'propose'), running = state.contracts.list.find((c) => c.clientId === ref.clientId && c.status === 'accepte');
+      const offered = state.contracts.list.find((c) => c.clientId === ref.clientId && c.status === 'propose'), running = state.contracts.list.find((c) => c.clientId === ref.clientId && c.status === 'accepte'), meeting = checkClientMeeting(state, contact);
       return [
         ...(offered ? [command(state, 'accepter', { type: 'accept_contract', contractId: offered.id }, { titre: offered.title }), command(state, 'refuser', { type: 'refuse_contract', contractId: offered.id })] : []),
-        ...(running ? [ask('contrat')] : []), ask('travail'),
+        // Il n'a plus rien à en dire de vive voix : il n'en parle pas.
+        ...(running ? [ask('contrat'), ...(['introuvable', 'inutile'].includes(meeting ?? '') ? [] : [offer('rendezvous_client', { type: 'suite', key: 'rendezvous_client' }, meeting, {}, hasLine('choix/rendezvous_client') ? 'rendezvous_client' : 'vente_rendezvous')])] : []), ask('travail'),
       ];
     }
     case 'commerce': return [ask('caisse'), ask('rumeur')];
@@ -217,6 +219,7 @@ function tellHim(ctx: SimContext, contact: Contact, key: string): TextRef {
     case 'menace_rival': return threaten(ctx, contact);
     case 'travail': return line(state.contracts.list.some((c) => ref.type === 'client' && c.clientId === ref.clientId && c.status === 'propose') ? 'travail_oui' : 'travail_non');
     case 'contrat': { const c = state.contracts.list.find((x) => ref.type === 'client' && x.clientId === ref.clientId && x.status === 'accepte'); return c ? line('contrat', { cible: c.target.name, rue: streetName(c.streetId), temps: spanOf(c.until - now) }) : line('rien'); }
+    case 'rendezvous_client': return meetClient(ctx, contact);
     case 'medecin': return line('medecin', { somme: carePrice(state) });
     case 'gouts': { const service = serviceOf(contact); return service?.fenceId ? line('gouts', { famille: say(ctx, `famille/${state.finance.fences[service.fenceId].taste}`).key.slice(8) }) : line('rien'); }
     case 'affaire': {

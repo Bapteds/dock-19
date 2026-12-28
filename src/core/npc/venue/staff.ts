@@ -7,12 +7,13 @@ import { ENEMIES, HOMES } from '../../../data';
 import { clockOf } from '../../city';
 import { distance, isActive, nearestStreet } from '../../query';
 import type { CharacterModelId, GameState, Mind, TemperId, Unit, VenueCounter, VenueDef, VenueLayout, Vec2 } from '../../types';
-import { isVenueOpen, roomFor } from '../../world';
+import { isVenueOpen } from '../../world';
 import { bring, createMind, go, hold, num, sees, type Scene } from '../common';
 import { react } from '../react';
 import { rngOf } from '../residents';
 import { leaveFloor } from '../tower/floor';
 import { noteSight } from '../witness';
+import { hasSeat } from './clients';
 import { folkOfVenue, isAfterHours, isUnwelcome, type Folk } from './rules';
 import { isOut } from './seller';
 import { reach } from './walk';
@@ -71,7 +72,7 @@ export function identityOf(w: Worker, venue: VenueDef): { name: string; model: C
 /** Il prend son service. `inside` : déjà à son poste ; sinon il entre par la porte. */
 export function addWorker(s: Scene, venue: VenueDef, open: Open, w: Worker, inside: boolean): void {
   const post = postOf(w, open), { plan } = open;
-  if (!post || roomFor(s.ctx, s.mission, 1, false) < 1) return;
+  if (!post || !hasSeat(s, open)) return;
   const at = inside || !plan.exit ? post.pos : plan.exit.at, ahead = { ...at, x: at.x + Math.sin(post.heading), z: at.z + Math.cos(post.heading) };
   const u = bring(s, 'habitant', at, ahead, nearestStreet(s.ctx.map, open.tower.door));
   const { name, model, temper } = identityOf(w, venue);

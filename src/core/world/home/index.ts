@@ -25,7 +25,7 @@ import { layoutOf } from './interior';
 
 import { checkFloor, stepSheet, stepTowers, takeFloor } from './tower';
 import { stepTrips } from './trips';
-import { stepVenues } from '../venue';
+import { stepShutters, stepVenues } from '../venue';
 import { isCurtained } from '../venue/facts';
 
 export { homeDef, homeFacts, type HomeFacts } from './facts';
@@ -70,6 +70,7 @@ export function stepHomes(ctx: SimContext): void {
   }
   stepScouting(ctx);
   stepActive(ctx, mission, REACH);
+  stepShutters(ctx);
 }
 
 // ---------------------------------------------------------------------------

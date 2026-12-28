@@ -9,7 +9,9 @@
  * Tâche `entree` quand `enteredBy` est déjà posé : il ressort par la fenêtre.
  * Tâche `fouille` d'index `ALARM_BOX` : boîtier de l'alarme, à côté de la porte.
  */
-import { GOODS, HOMES, NPC } from '../../../data';
+import { CRIME, GOODS, HOMES, NPC } from '../../../data';
+import { gap, towerAt } from '../../crime/place';
+import { sawIt } from '../../crime/sight';
 import { addDirty } from '../../economy';
 import { gainXp } from '../../economy/men';
 import { populateHome } from '../../npc';
@@ -17,7 +19,7 @@ import { cellCenter, distance, isActive, manById, newId, rectCenter, rectDistanc
 import { hasSupply } from '../../player/bag';
 import { playerUnit } from '../../player/move';
 import type {
-  ActiveHome, Cell, CellRect, LockTest, EntryWay, Furniture, GameEvent, GameState, Good, GoodId, HomeDef, MissionState, SimContext, Unit, Vec2,
+  ActiveHome, Cell, CellRect, EntityId, LockTest, EntryWay, Furniture, GameEvent, GameState, Good, GoodId, HomeDef, MissionState, SimContext, Unit, Vec2,
 } from '../../types';
 import { CITY } from '../city';
 import { freeSpot, lineOfSight } from '../geometry';
@@ -331,6 +333,11 @@ function stepAlarm(ctx: SimContext, mission: MissionState, active: ActiveHome, h
   }
 }
 
+/** Cet appel parle de ce logement : passé du même immeuble ou du pas de sa porte, ou par un témoin de l'équipe assez proche de l'entrée. */
+function isAbout(state: GameState, home: HomeDef, callerId: EntityId, at: Vec2): boolean {
+  const tower = towerAt(CITY, at);
+  return (tower !== null && tower.id === home.towerId) || gapTo(CITY, home, at) <= DOORSTEP || (sawIt(state, callerId) && gap(home.doorOutside, at) <= CRIME.cases.witnessRange);
+}
 /** Appels aboutis et coffre ouvert sous la menace. Hors de la maison active, la patrouille va là d'où vient l'appel. */
 function readCalls(ctx: SimContext, mission: MissionState, events: readonly GameEvent[]): void {
   const { active } = ctx.state.homes, home = active && homeDef(active.homeId);
@@ -338,13 +345,13 @@ function readCalls(ctx: SimContext, mission: MissionState, events: readonly Game
     if (e.type === 'demand_met') {
       if (!active || !home || e.what !== 'coffre' || !inShell(CITY, home, e.pos)) continue;
       // Il est devant celui qu'il vient d'ouvrir : les autres restent fermés.
-      const gap = (f: Furniture) => rectDistance(toHome(CITY, home, e.pos), f.rect);
-      const [safe] = layoutOf(home).furniture.filter((f) => needsDrill(active, f)).sort((a, b) => gap(a) - gap(b));
+      const near = (f: Furniture) => rectDistance(toHome(CITY, home, e.pos), f.rect);
+      const [safe] = layoutOf(home).furniture.filter((f) => needsDrill(active, f)).sort((a, b) => near(a) - near(b));
       if (safe) active.memo[`coffre_${safe.index}`] = active.memo.coffre = true;
     } else if (e.type === 'call_stopped' && e.done) {
       if (mission.memo[`appel_${e.unitId}`] === true) continue;
       mission.memo[`appel_${e.unitId}`] = true;
-      if (active) active.memo.appele = true;
+      if (active && home && isAbout(ctx.state, home, e.unitId, e.pos)) active.memo.appele = true;
       if (active && home && gapTo(CITY, home, e.pos) <= DOORSTEP) callPolice(ctx, mission, active, home, HOMES.alarm.callDelay, callHeat(ctx, e.pos, HOMES.heat.seen));
       else {
         callPatrol(ctx, mission, e.pos, NPC.call.policeDelay, callHeat(ctx, e.pos, HOMES.heat.seen));

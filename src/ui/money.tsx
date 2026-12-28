@@ -47,7 +47,7 @@ function Pocket({ s }: { s: GameState }) {
       <span>Sur toi en sortant</span><b class="chiffre sale">{money(value)}</b>
       <input class="somme" type="range" min={0} max={all} step={Math.max(1, Math.min(10, all))} value={value} aria-label="Argent sale à emporter"
         style={{ '--part': `${(value / all) * 100}%` }} onInput={(e) => setWant(Number(e.currentTarget.value))}
-        onChange={() => { if (delta) { store.sound('clic'); store.dispatch(command); } setWant(null); }} />
+        onChange={(e) => { const amount = Number(e.currentTarget.value) - on; if (amount) { store.sound('clic'); store.dispatch({ type: 'move_cash', amount }); } setWant(null); }} />
       <small>Perdu si tu tombes ou si on t'arrête. En ville, tes achats prennent aussi dans la cachette.{whyNot(s, command) && delta !== 0 ? ` ${whyNot(s, command)}.` : ''}</small>
     </div>
   );
@@ -76,7 +76,7 @@ function Source({ s, x }: { s: GameState; x: LaunderSource }) {
       <span>{sourceName(x.id)}</span><b class={`chiffre ${over ? 'trop' : 'sale'}`}>{money(value)} par jour</b>
       <input class={`somme ${over ? 'trop' : ''}`} type="range" min={0} max={top} step={STEP} value={value} disabled={x.frozen && x.daily <= x.capacity} aria-label={`Argent blanchi, ${sourceName(x.id)}`}
         style={{ '--part': `${(value / top) * 100}%` }} onInput={(e) => setDraft(Number(e.currentTarget.value))}
-        onChange={() => { if (value !== x.daily) { store.sound('clic'); store.dispatch({ type: 'set_laundering', sourceId: x.id, daily: value }); } setDraft(null); }} />
+        onChange={(e) => { const daily = Number(e.currentTarget.value); if (daily !== x.daily) { store.sound('clic'); store.dispatch({ type: 'set_laundering', sourceId: x.id, daily }); } setDraft(null); }} />
       <small class={over || x.frozen ? 'trop' : ''}>{x.frozen ? `Gelé par le fisc${x.daily > x.capacity ? `. Redescends à ${money(x.capacity)} ou moins` : ''}` : why ?? (over ? `Soupçon +${Math.round((value - x.capacity) * FINANCE.suspicion.perExcess)} par jour. Limite sûre : ${money(x.capacity)}` : `Limite sûre : ${money(x.capacity)}`)}</small>
     </div>
   );

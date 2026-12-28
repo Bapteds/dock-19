@@ -21,6 +21,9 @@ const dit = (ok, texte) => { if (!ok) fautes++; console.log(`${ok ? 'ok   ' : 'E
 const voulu = (id) => !opt.lieu || opt.lieu.split(',').includes(id), lieux = map.venues.filter((v) => voulu(v.id)), towers = map.towers.filter((t) => t.venue && voulu(t.id));
 
 console.log(`les plans : ${lieux.map((v) => v.name).join(', ')}`);
+/** Case du plan écrit, façade en bas, une fois le lieu tourné. */
+const W2 = (p) => p.interior[TOURNE(p) ? 'd' : 'w'], D2 = (p) => p.interior[TOURNE(p) ? 'w' : 'd'], TOURNE = (p) => map.towers.find((t) => t.id === p.towerId).side % 2 === 1;
+function duPlan({ interior: r }, { side }, x, z) { const W = side % 2 ? r.d : r.w, D = side % 2 ? r.w : r.d, [u, v] = [[x, z], [z, W - x - 1], [W - x - 1, D - z - 1], [D - z - 1, x]][side]; return { cx: r.cx + u, cz: r.cz + v }; }
 for (const [id, { menu = [], prices = {}, waits = {}, gains = {} }] of Object.entries(VENUES).filter(([k]) => voulu(k))) {
   const nombres = [...menu.flatMap((m) => [m.price, m.calm, m.food ?? 0]), ...Object.values(prices), ...Object.values(waits), ...Object.values(gains).flatMap((g) => (g && typeof g === 'object' ? Object.values(g) : [NaN]))];
   if (!nombres.every(Number.isFinite)) dit(false, `${id} : un nombre manque dans lieux.json`);
@@ -47,7 +50,13 @@ for (const tower of towers) {
   const n = (use) => venue.spots.filter((s) => s.use === use).length;
   if (n('client') + n('assis') + n('danse') < def.clients) mal.push(`${def.clients} clients, ${n('client') + n('assis') + n('danse')} places`);
   if (n('vigile') < def.guards) mal.push('pas assez de places de vigile');
-  if (def.staff + def.clients + def.guards > 24) mal.push('plus de 24 personnes');
+  if (def.staff + def.clients + def.guards > (def.kind === 'galerie' ? 30 : 24)) mal.push('trop de monde');
+  if (def.kind === 'galerie') {
+    // Une allée où l'on respire : 6 m libres d'un bout à l'autre, kiosques des bouts et leur client à part.
+    const large = [];
+    for (let x = 0; x < W2(plan); x++) { let suite = 0, best = 0; for (let z = 0; z < D2(plan); z++) { const p = duPlan(plan, tower, x, z); suite = cells[(p.cz - o.cz) * o.w + p.cx - o.cx] === 0 && venue.shops.every((h) => !Q.inRect(Q.cellCenter(p), h.home.interior)) ? suite + 1 : 0; best = Math.max(best, suite); } large.push(best); }
+    if (large.slice(5, -5).some((n) => n < 6)) mal.push(`allée étroite : ${large.join(' ')}`);
+  }
   if (new Set(venue.counters.map((c) => c.id)).size !== venue.counters.length) mal.push('deux comptoirs du même nom');
   if (!LIEU.isWalkable(JEU.createNewGame(1), map, Q.toCell(tower.door)) || !REMISE.isReached(map, tower.door)) mal.push('porte de la rue bouchée');
   if (tower.yard && !REMISE.isReached(map, tower.yard)) mal.push('porte de derrière bouchée');
@@ -75,6 +84,10 @@ const envoie = (c) => { sim.dispatch(c); return joue(0.05); };
 const offres = () => TOUCHE.interactionsOf(S).map((o) => o.label);
 const sert = (c) => { const ev = envoie({ type: 'use_venue', ...c }); return { non: refus(ev), ev }; };
 
+/** Il y arrive vraiment : `findPath` s'arrête sinon à la case libre la plus proche. */
+const VA = (S, de, a, marge = 1) => { const p = LIEU.findPath(S, map, de, a); return !!p && Math.hypot((p.at(-1) ?? de).x - a.x, (p.at(-1) ?? de).z - a.z) <= marge; };
+/** Une case libre de cette boutique, loin de ses meubles si possible. */
+function LIBRE({ home }) { const { furniture, walls } = W.interiorOf(map, home.id), r = home.interior; for (const m of [1, 0]) for (let z = r.cz + r.d - 1; z >= r.cz; z--) for (let x = r.cx; x < r.cx + r.w; x++) if (!walls.some((c) => c.cx === x && c.cz === z) && !furniture.some((f) => f.cover !== 'aucune' && x >= f.rect.cx - m && x < f.rect.cx + f.rect.w + m && z >= f.rect.cz - m && z < f.rect.cz + f.rect.d + m)) return { cx: x, cz: z }; return home.door; }
 /** Une voiture de moins chez lui : sa place, la dernière de la rangée, se libère. */
 function libere(dealerId) {
   const stock = S.estate.dealers[dealerId], cars = () => BIENS.displayCars(S, map).filter((d) => d.dealerId === dealerId), { at: { pos } } = cars().at(-1), pleine = () => !LIEU.isWalkable(S, map, { ...Q.toCell(pos), ...(pos.level !== undefined && { level: pos.level }) });
@@ -150,7 +163,8 @@ function voitures(dealerId, entre) {
   const cars = () => BIENS.displayCars(S, map).filter((d) => d.dealerId === dealerId), plein = (p) => !LIEU.isWalkable(S, map, { ...Q.toCell(p), ...(p.level !== undefined && { level: p.level }) });
   const essaie = (texte, prepare, commande, ok) => {
     entre(); prepare?.(); joue(0.1);
-    const liste = cars(), d = liste[0], dernier = liste.at(-1).at.pos, n = liste.length, bouche = plein(dernier), ev = envoie(commande(d)), non = refus(ev);
+    // Chaque offre garde sa place : c'est celle de la voiture partie qui se libère.
+    const liste = cars(), d = liste[0], dernier = d.at.pos, n = liste.length, bouche = plein(dernier), ev = envoie(commande(d)), non = refus(ev);
     // Il a pu se retrouver dehors, au volant : le plan du lieu n'est alors plus ouvert.
     const apres = () => { if (dernier.level !== undefined && !S.homes.sheet) return cars().length === 0; return cars().length === n - 1; };
     dit(!non && bouche && apres() && ok(ev), `${texte} (${non ?? 'accepté'})`);
@@ -177,7 +191,13 @@ for (const tower of towers) {
   let ev = envoie({ type: 'take_floor', towerId: id, floor: 0, by: 'porte' });
   dit(!refus(ev) && W.venueAt(S, map)?.id === id && equipe().every((u) => u.pos.level === Q.INSIDE), `entré, avec ses hommes (${refus(ev) ?? 'accepté'})`);
   ev = joue(1);
-  dit(S.homes.active?.homeId === venue.shops[0].home.id && S.homes.active.enteredBy === 'cle' && S.homes.active.alarm !== 'armee', `en client dans ${venue.shops[0].home.id}`);
+  const rideaux = venue.shops.filter((o) => o.shutter.length), dansBoutique = (h) => W.fromHome(map, h.home, Q.cellCenter(LIBRE(h)));
+  if (rideaux.length) {
+    dit(!S.homes.active && rideaux.every((h) => VA(S, moi().pos, dansBoutique(h))), `rideaux levés : on marche de la porte à ${rideaux.length} boutiques`);
+    dit(venue.counters.every((c) => VA(S, moi().pos, c.pos)), 'et à chaque comptoir');
+    for (const h of rideaux) { pose(moi(), dansBoutique(h)); joue(0.2); if (S.homes.active?.homeId !== h.home.id || S.homes.active.enteredBy !== 'cle') dit(false, `${h.id} : pas en client`); pose(moi(), plan0.exit.at); joue(0.2); if (S.homes.active) dit(false, `${h.id} : toujours dedans une fois ressorti`); }
+    dit(true, `en client dans ${rideaux.map((h) => h.name).join(', ')}`);
+  } else dit(S.homes.active?.homeId === venue.shops[0].home.id && S.homes.active.enteredBy === 'cle' && S.homes.active.alarm !== 'armee', `en client dans ${venue.shops[0].home.id}`);
   if (manger) {
     joue(4);
     const loin = venue.spots.map((o) => o.pos).concat(plan0.exit.at).sort((a, b) => Q.distance(b, manger.pos) - Q.distance(a, manger.pos))[0]; pose(moi(), loin);
@@ -209,13 +229,13 @@ for (const tower of towers) {
     const cars = () => BIENS.displayCars(S, map).filter((d) => d.dealerId === dealerId), n = cars().length;
     dit(n === venue.spots.filter((o) => o.use === 'voiture').length && cars().every((d) => !LIEU.isWalkable(S, map, d.at.pos.level === undefined ? Q.toCell(d.at.pos) : { ...Q.toCell(d.at.pos), level: d.at.pos.level })), `${n} voitures exposées, pleines`);
     const c = venue.counters[0]; pose(moi(), c.pos);
-    dit(cars().every((d) => [1.6, -1.6].some((k) => LIEU.findPath(S, map, moi().pos, { x: d.at.pos.x + k * Math.cos(d.at.heading), z: d.at.pos.z - k * Math.sin(d.at.heading), level: d.at.pos.level }))), 'on va du vendeur à chacune');
+    dit(cars().every((d) => [1.6, -1.6].some((k) => VA(S, moi().pos, { x: d.at.pos.x + k * Math.cos(d.at.heading), z: d.at.pos.z - k * Math.sin(d.at.heading), level: d.at.pos.level }))), 'on va du vendeur à chacune');
     dit(W.counterNear(S, map, 'voiture')?.counter.id === c.id && BIENS.isSellerOpen(S, dealerId), 'le vendeur sert');
     libere(dealerId);
     voitures(dealerId, () => { equipe().forEach((u) => pose(u, tower.door)); if (W.isVenueOpen(S, id)) envoie({ type: 'take_floor', towerId: id, floor: 0, by: 'porte' }); else { S.homes.towers = { ...S.homes.towers, [id]: { brokenUntil: S.time.now + 1e5 } }; envoie({ type: 'take_floor', towerId: id, floor: 0, by: 'porte' }); } joue(1.1); });
     neuve(); attends(id, true); S.time.now += 60; equipe().forEach((u) => pose(u, tower.door)); envoie({ type: 'take_floor', towerId: id, floor: 0, by: 'porte' }); joue(1.1);
   }
-  dit(!!LIEU.findPath(S, map, moi().pos, plan.exit.at), 'chemin du comptoir à la porte');
+  dit(VA(S, moi().pos, plan.exit.at), 'chemin du comptoir à la porte');
   pose(moi(), plan.exit.at);
   dit(offres().includes('Sortir'), 'touche E : sortir');
   ev = [...envoie({ type: 'take_floor', towerId: id, floor: null, by: 'porte' }), ...joue(1)];
@@ -226,12 +246,23 @@ for (const tower of towers) {
   console.log(`${name}, la fermeture`);
   neuve(); attends(id, false); attends(id, true); S.time.now += 30; attends(id, false); S.time.now -= 45;
   // Deux vols déjà : il y a une alarme.
-  W.marksOf(S, venue.shops[0].home.id).protection = 2;
-  pose(moi(), tower.door); envoie({ type: 'take_floor', towerId: id, floor: 0, by: 'porte' }); joue(0.5);
+  const garde = rideaux.find((h) => h.id === 'bijoux') ?? venue.shops[0];
+  W.marksOf(S, garde.home.id).protection = 2;
+  pose(moi(), tower.door); envoie({ type: 'take_floor', towerId: id, floor: 0, by: 'porte' }); if (rideaux.length) pose(moi(), dansBoutique(garde)); joue(0.5);
   dit(S.homes.active?.alarm === 'coupee', 'alarme coupée tant que c\'est ouvert');
   ev = joue(50);
   dit(ev.some((e) => e.type === 'venue_changed' && e.venueId === id && e.change === 'ferme_bientot') && ev.some((e) => e.type === 'venue_changed' && e.venueId === id && e.change === 'ferme'), 'prévient, puis ferme');
   dit(['armee', 'sonne'].includes(S.homes.active?.alarm), `alarme après la fermeture : ${S.homes.active?.alarm}`);
+  if (rideaux.length) {
+    // Chaque rideau attend que sa boutique soit vide : clients et vendeurs s'en vont d'abord.
+    let t = 0; const reste = () => rideaux.filter((h) => h !== garde && !ev.some((e) => e.type === 'shutter_moved' && e.shopId === h.id && e.change === 'baisse'));
+    for (; t < 60 && reste().length; t++) { ev.push(...joue(1)); if (process.argv.includes('--suivi') && t % 10 === 0) console.log(t, reste().map((h) => h.id).join(), S.mission.units.filter((u) => u.life === 'actif' && u.faction !== 'equipe' && reste().some((h) => W.inHome(map, h.home, u.pos))).map((u) => `${u.name}/${S.npc.minds[u.id]?.mode}/${S.npc.minds[u.id]?.reaction}`).join(' ; ')); }
+    const bouges = ev.filter((e) => e.type === 'shutter_moved');
+    dit(!bouges.some((e) => e.shopId === garde.id) && new Set(bouges.filter((e) => e.change === 'baisse').map((e) => e.shopId)).size === rideaux.length - 1, `${bouges.length} rideaux baissés ${t + 5} s après l'heure, pas le sien`);
+    dit(VA(S, moi().pos, plan.exit.at) && VA(S, moi().pos, plan.back.at), 'pas enfermé : il rejoint les deux sorties');
+    pose(moi(), plan.exit.at); ev = joue(15);
+    dit(ev.some((e) => e.type === 'shutter_moved' && e.shopId === garde.id && e.change === 'baisse') && !VA(S, moi().pos, dansBoutique(garde)), 'le sien tombe derrière lui');
+  }
   pose(moi(), plan.exit.at); ev = envoie({ type: 'take_floor', towerId: id, floor: null, by: 'porte' });
   dit(!refus(ev) && !S.homes.sheet, 'il peut toujours sortir');
 
@@ -244,10 +275,10 @@ for (const tower of towers) {
   for (let i = 0; i < 30 && S.homes.hall; i++) { ev.push(...joue(1)); }
   dit(ev.some((e) => e.type === 'tower_door' && e.change === 'forcee') && W.towerDoor(S, tower) === 'forcee', `forcée (${refus(ev) ?? 'accepté'})`);
   pose(moi(), tower.door); ev = envoie({ type: 'take_floor', towerId: id, floor: 0, by: 'porte' }); ev.push(...joue(0.2));
-  const active = () => S.homes.active, shop = venue.shops[0];
+  const active = () => S.homes.active, shop = garde;
   if (shop.shutter.length) {
     dit(!active() && !LIEU.isWalkable(S, map, Q.toCell(W.fromHome(map, shop.home, Q.cellCenter(shop.shutter[0])))), 'rideau baissé');
-    pose(moi(), shop.home.doorOutside); ev.push(...envoie({ type: 'enter_home', homeId: shop.home.id, way: 'force' })); for (let i = 0; i < 30 && active()?.enteredBy == null; i++) ev.push(...joue(1));
+    pose(moi(), shop.home.doorOutside); ev.push(...envoie({ type: 'enter_home', homeId: shop.home.id, way: 'force' })); for (let i = 0; i < 600 && active()?.enteredBy == null; i++) { const pas = joue(0.05); ev.push(...pas); if (pas.some((e) => e.type === 'home_entered')) dit(pas.some((e) => e.type === 'shutter_moved' && e.shopId === shop.id && e.change === 'force'), 'rideau forcé, annoncé au même pas'); }
   }
   dit(active()?.homeId === shop.home.id && active().enteredBy !== 'cle', `dedans, alarme ${active()?.alarm} (${refus(ev) ?? 'accepté'})`);
   const loot = W.interiorOf(map, shop.home.id).furniture.filter((f) => f.loot && f.loot !== 'coffre'), sale = S.player.cash + S.finance.dirty; let ouverts = 0;
@@ -265,6 +296,13 @@ for (const tower of towers) {
     for (; t < 60 && !vus.some((e) => e.type === 'furniture_opened'); t++) vus.push(...joue(1));
     const vu = vus.find((e) => e.type === 'furniture_opened');
     dit(vu?.index === safe.index, `coffre percé en ${t} s, butin ${JSON.stringify(vu?.loot ?? vu?.money ?? null)} (${refus(o) ?? 'accepté'})`);
+  }
+  if (rideaux.length) {
+    dit(VA(S, moi().pos, plan.back.at), 'du rideau forcé à la porte de derrière');
+    // Un autre rideau, crocheté : il se lève sans rien casser.
+    const autre = rideaux.find((h) => h.id === 'electronique') ?? rideaux.find((h) => h !== shop);
+    pose(moi(), autre.home.doorOutside); joue(0.2); W.marksOf(S, autre.home.id).porte = 'ouverte';
+    dit(joue(0.05).some((e) => e.type === 'shutter_moved' && e.shopId === autre.id && e.change === 'leve') && VA(S, moi().pos, dansBoutique(autre)), 'rideau crocheté : levé, on passe');
   }
   const by = tower.yard ? 'cour' : 'porte', way = W.passageOf(tower, plan, by);
   pose(moi(), way); ev = [...envoie({ type: 'take_floor', towerId: id, floor: null, by }), ...joue(1)];

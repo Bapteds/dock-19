@@ -72,8 +72,8 @@ export interface DisplayCar { dealerId: SellerId; index: number; model: VehicleI
 export function displayCars(state: GameState, map: MapDef): DisplayCar[] {
   return SELLER_IDS.flatMap((dealerId) => {
     const offers = stockOf(state, dealerId)?.forSale ?? [], places = offers.length ? displayPlaces(state, map, dealerId) : [], test = state.estate.testDrive;
-    return offers.flatMap(({ model, tint }, index): DisplayCar[] => (
-      places[index] && !(test?.dealerId === dealerId && test.index === index) ? [{ dealerId, index, model, tint, at: places[index] }] : []));
+    return offers.flatMap(({ model, tint, place }, index): DisplayCar[] => (
+      places[place ?? index] && !(test?.dealerId === dealerId && test.index === index) ? [{ dealerId, index, model, tint, at: places[place ?? index] }] : []));
   });
 }
 /** Debout, à pied, devant le vendeur. */
@@ -81,9 +81,11 @@ export function isAtSeller(state: GameState, map: MapDef, id: SellerId): boolean
   const unit = playerUnit(state), at = counterOf(state, map, id);
   return !!unit && !!at && isActive(unit) && unit.vehicleId === null && (unit.pos.level ?? 0) === (at.level ?? 0) && distance(unit.pos, at) <= MISSIONS.sortie.interactDistance;
 }
+/** Où est garée cette offre, dans `displayPlaces`. */
+export const placeOf = (state: GameState, id: SellerId, index: number): number => offerOf(state, id, index)?.place ?? index;
 /** Debout, à pied, à côté de cette voiture exposée. */
 export function isAtDisplay(state: GameState, map: MapDef, id: SellerId, index: number): boolean {
-  const unit = playerUnit(state), at = displayPlaces(state, map, id)[index]?.pos;
+  const unit = playerUnit(state), at = displayPlaces(state, map, id)[placeOf(state, id, index)]?.pos;
   return !!unit && !!at && isActive(unit) && unit.vehicleId === null && (unit.pos.level ?? 0) === (at.level ?? 0) && distance(unit.pos, at) <= MISSIONS.sortie.interactDistance;
 }
 
@@ -102,7 +104,7 @@ function offers({ rng }: SimContext, id: SellerId): CarOffer[] {
   const [worn, fresh] = spec.wear, [low, high] = spec.priceMult, list = rng.shuffle(spec.models);
   return Array.from({ length: spec.offers }, (_, i) => {
     const model = i < list.length ? list[i] : rng.pick(spec.models), share = rng.range(0, 1), wear = Math.round((worn + (fresh - worn) * share) * 100) / 100;
-    const offer: CarOffer = { model, tint: rng.int(0, ESTATE.cars.tints - 1), price: Math.round(VEHICLES[model].value * (low + (high - low) * share)) };
+    const offer: CarOffer = { model, tint: rng.int(0, ESTATE.cars.tints - 1), price: Math.round(VEHICLES[model].value * (low + (high - low) * share)), place: i };
     return wear < 1 ? { ...offer, wear } : offer;
   });
 }
@@ -126,6 +128,8 @@ export const isWary = (state: GameState, id: DealerId): boolean => (stockOf(stat
 export function removeOffer(state: GameState, id: SellerId, index: number, stolen = false): void {
   const stock = stockOf(state, id);
   if (!stock) return;
+  // Ancienne partie : son rang était sa place. Notée avant que les rangs ne changent.
+  stock.forSale.forEach((o, i) => { o.place ??= i; });
   stock.forSale.splice(index, 1);
   if (stolen) stock.theftAt = state.time.now + WEEK;
 }

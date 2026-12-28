@@ -2,7 +2,7 @@
  * Les clients : ils entrent, vont d'une place à l'autre, font la queue, paient et repartent. Un seul code pour tous les lieux ; `habits.ts` dit qui fait quoi.
  * `memo.but` : `place`, `comptoir`, `porte` ou `ascenseur` (hôtel). `memo.pose` : `assis` ou `danse`, pour le rendu.
  */
-import { CROWD, ENEMIES } from '../../../data';
+import { CROWD, ENEMIES, MISSIONS } from '../../../data';
 import { clockOf } from '../../city';
 import { distance, isActive, nearestStreet, toCell } from '../../query';
 import type { CharacterModelId, MapDef, Mind, Unit, VenueCounter, VenueDef, VenueLayout, Vec2 } from '../../types';
@@ -16,8 +16,10 @@ import { clerkAt } from './staff';
 import { forgetWalk, reach } from './walk';
 import { behind, kerb, wayHome, type Place as Open } from './yard';
 
-/** Au-delà, la police n'aurait plus de place. Un client à la fois passe la porte, à cet intervalle. */
-const CROWDED = 24, EVERY = [3, 10] as const;
+/** Tout le monde compris, équipe aussi : le plafond des personnes détaillées. Un client à la fois passe la porte, à cet intervalle. */
+const CROWDED = 30, EVERY = [3, 10] as const;
+/** Un renfort est attendu : places gardées pour lui, et clients qui s'en vont par seconde. */
+const RELIEF = 6, OUT = 2;
 /** Dernière heure : on n'entre plus, puis on s'en va. En heures de jeu. */
 const LAST_ENTRY = 0.5, LAST_CALL = 0.25;
 /** File : un client tous les mètres. Sans employé devant lui, il renonce après ce temps. */
@@ -29,6 +31,25 @@ export const clientsOf = (s: Scene): [Mind, Unit][] => Object.values(s.npc.minds
   return u && isActive(u) ? [[m, u]] : [];
 });
 const spotsOf = (plan: VenueLayout, use: SpotUse): number[] => plan.spots.flatMap((p, i) => (p.use === use ? [i] : []));
+
+/** La police ou quelqu'un pour le joueur est en route : il lui faudra une place. */
+function isReliefComing({ ctx: { state }, mission }: Scene): boolean {
+  return state.police.level > 0 || typeof mission.memo.police_a === 'number' || state.crime.calls.some((c) => c.status === 'route' && !c.unitIds.length)
+    || state.phone.trips.some((t) => t.stage !== 'sur_place' && !t.unitIds.length);
+}
+/** Places encore libres dans un lieu fermé. Négatif : des clients doivent sortir. L'équipe au complet a toujours les siennes quand un renfort arrive. */
+export function seatsLeft(s: Scene): number {
+  const all = [...s.mission.units, ...(s.ctx.state.homes.trips ?? []).map((t) => t.unit)].filter(isActive), team = all.filter((u) => u.faction === 'equipe').length;
+  return CROWDED - all.length - (isReliefComing(s) ? RELIEF + Math.max(0, MISSIONS.squadMax - team) : 0);
+}
+/** Dans la rue, la règle de la ville ; dedans, celle du lieu. */
+export const hasSeat = (s: Scene, open: Open): boolean => (open.outside ? roomFor(s.ctx, s.mission, 1, false) : seatsLeft(s)) >= 1;
+
+/** La place qu'il a choisie, si elle existe encore : le plan d'un lieu du dehors change avec son stock, et une partie relue peut en avoir un autre. */
+const spotAt = (layout: VenueLayout, memo: Mind['memo']): VenueLayout['spots'][number] | null => {
+  const spot = layout.spots[num(memo, 'place', -1)];
+  return spot && spot.use !== 'voiture' ? spot : null;
+};
 
 /** Une place libre de cette sorte, sinon une place debout, sinon rien. */
 function freePlace(s: Scene, plan: VenueLayout, use: SpotUse, from: number): number | null {
@@ -43,7 +64,7 @@ function freePlace(s: Scene, plan: VenueLayout, use: SpotUse, from: number): num
 /** Quelqu'un entre. `inside` : le lieu vient de s'ouvrir devant le joueur, il y était déjà. */
 export function addClient(s: Scene, venue: VenueDef, open: Open, inside: boolean): boolean {
   const { rng } = s.ctx, { plan } = open, layout = plan.venue!, habit = HABITS[venue.kind];
-  if (!plan.exit || roomFor(s.ctx, s.mission, 1, false) < 1) return false;
+  if (!plan.exit || !hasSeat(s, open)) return false;
   const place = inside ? freePlace(s, layout, rng.weighted(habit.uses as Record<SpotUse, number>), -1) : null;
   if (inside && place === null) return false;
   const at = place !== null ? layout.spots[place].pos : open.outside ? kerb(s, open) : plan.exit.at;
@@ -107,8 +128,8 @@ export function stepClient(s: Scene, venue: VenueDef, open: Open, mind: Mind, u:
   if (mind.mode !== 'calme') { memo.presse = true; delete memo.pose; memo.but = 'porte'; return; }
   switch (memo.but) {
     case 'place': {
-      const spot = layout.spots[num(memo, 'place')];
-      // Sa place a disparu avec la voiture vendue ou volée qu'il regardait.
+      const spot = spotAt(layout, memo);
+      // Sa place a disparu avec la voiture vendue, volée ou partie à l'essai qu'il regardait : il choisit autre chose, ou s'en va.
       if (!spot) { next(s, venue, open, mind); return; }
       if (memo.finA === undefined) {
         const way = reach(s, mind, u, spot.pos, NEAR.place);
@@ -123,7 +144,7 @@ export function stepClient(s: Scene, venue: VenueDef, open: Open, mind: Mind, u:
     case 'comptoir': {
       const c = layout.counters.find((o) => o.id === memo.comptoir), rank = c ? line(s, c.id).indexOf(mind) : -1;
       if (!c || rank < 0) { next(s, venue, open, mind); return; }
-      const at = rankAt(s, c, behind(s.ctx.map, open, c), rank, plan.exit!.at);
+      const at = rankAt(s, c, behind(s.ctx.map, open, c), rank, (plan.exit ?? plan.lift).at);
       // Trop de monde devant : il attend où il est.
       if (!at) { hold(s, u); delete memo.versA; return; }
       const way = reach(s, mind, u, at, NEAR.comptoir);
@@ -136,7 +157,9 @@ export function stepClient(s: Scene, venue: VenueDef, open: Open, mind: Mind, u:
       return;
     }
     default: {
+      // Plus de porte ni de trottoir où aller : il attend, la seconde d'après il cherche encore.
       const to = memo.but === 'ascenseur' ? plan.lift.at : open.outside ? wayHome(s, open, mind) : plan.exit?.at;
+      if (!to && open.outside) { hold(s, u); return; }
       if (to && reach(s, mind, u, to, NEAR.porte) === 'route') return;
       // Dans la rue, il ne disparaît jamais sous les yeux du joueur : il va plus loin.
       if (open.outside && nearestTeam(s, u.pos) < CROWD.spawnMin) { setPoint(memo, 'rue', null); forgetWalk(memo); return; }
@@ -148,7 +171,7 @@ export function stepClient(s: Scene, venue: VenueDef, open: Open, mind: Mind, u:
 export function clientLook(map: MapDef, open: Open, { memo }: Mind, u: Unit): Vec2 | null {
   const layout = open.plan.venue!, counter = memo.but === 'comptoir' ? layout.counters.find((c) => c.id === memo.comptoir) : undefined;
   if (counter) return behind(map, open, counter);
-  const spot = memo.but === 'place' && memo.finA !== undefined ? layout.spots[num(memo, 'place')] : null;
+  const spot = memo.but === 'place' && memo.finA !== undefined ? spotAt(layout, memo) : null;
   return spot && { x: u.pos.x + Math.sin(spot.heading), z: u.pos.z + Math.cos(spot.heading) };
 }
 
@@ -156,8 +179,17 @@ export function clientLook(map: MapDef, open: Open, { memo }: Mind, u: Unit): Ve
 export function wanted(s: Scene, venue: VenueDef): number {
   const { hour } = clockOf(s.now);
   if (!isVenueOpen(s.ctx.state, venue.id)) return 0;
-  const others = s.mission.units.filter((u) => isActive(u)).length - clientsOf(s).length;
-  return Math.max(0, Math.min(Math.round(venue.clients * busyness(venue, hour)), CROWDED - others));
+  return Math.max(0, Math.min(Math.round(venue.clients * busyness(venue, hour)), seatsLeft(s) + clientsOf(s).length));
+}
+/** Trop de monde pour le renfort attendu : des clients prennent la porte, les plus proches d'abord. Celui qui a vu quelque chose reste, et celui qui paie passe en dernier. */
+function makeRoom(s: Scene, venue: VenueDef, open: Open): void {
+  const list = clientsOf(s), { exit } = open.plan, over = -seatsLeft(s) - list.filter(([m]) => m.memo.presse === true).length;
+  if (over <= 0 || !exit) return;
+  const pays = (m: Mind) => Number(m.memo.but === 'comptoir'), free = list.filter(([m]) => m.memo.presse !== true && m.mode === 'calme' && m.suspicion <= 0 && !m.call && !m.demand);
+  for (const [m] of free.sort(([a, u], [b, v]) => pays(a) - pays(b) || distance(u.pos, exit.at) - distance(v.pos, exit.at) || u.id - v.id).slice(0, Math.min(over, OUT))) {
+    m.memo.presse = true;
+    if (m.memo.but !== 'porte') next(s, venue, open, m);
+  }
 }
 /** Une fois par seconde : quelqu'un entre, ou tout le monde s'en va. */
 export function stepFlow(s: Scene, venue: VenueDef, open: Open): void {
@@ -172,7 +204,11 @@ export function stepFlow(s: Scene, venue: VenueDef, open: Open): void {
     }
     return;
   }
-  if (left < LAST_ENTRY || now < num(memo, 've_vientA') || clientsOf(s).length >= wanted(s, venue)) return;
-  memo.ve_vientA = now + ctx.rng.range(...EVERY);
+  if (!open.outside) makeRoom(s, venue, open);
+  if (left < LAST_ENTRY || now < num(memo, 've_vientA')) return;
+  const missing = wanted(s, venue) - clientsOf(s).length;
+  if (missing <= 0) return;
+  // Un grand lieu presque vide se remplit plus vite.
+  memo.ve_vientA = now + ctx.rng.range(...EVERY) / Math.min(4, Math.max(1, missing / 2));
   addClient(s, venue, open, false);
 }

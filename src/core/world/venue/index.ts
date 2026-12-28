@@ -115,6 +115,23 @@ export function stepVenues(ctx: SimContext): void {
   }
   if (homes.venues && !Object.keys(homes.venues).length) delete homes.venues;
 }
+/** Rideaux baissés au pas d'avant, pour annoncer ceux qui bougent. Hors de la sauvegarde : sans lui, rien à annoncer. */
+let drawn: { homes: GameState['homes']; towerId: string; ids: Set<string> } | null = null;
+/** À la fin du pas, après les serrures : le son du rideau tombe avec `home_entered`. */
+export function stepShutters({ state, map, emit }: SimContext): void {
+  const { homes } = state;
+  if (!homes.sheet || homes.sheet.floor !== 0) { drawn = null; return; }
+  const { towerId } = homes.sheet, shops = shopsHere(state, map).filter((s) => s.shutter.length);
+  if (!shops.length) return;
+  const ids = new Set(shops.filter((s) => isCurtained(state, s)).map((s) => s.id)), last = drawn?.homes === homes && drawn.towerId === towerId ? drawn.ids : ids;
+  for (const s of shops) {
+    if (ids.has(s.id) === last.has(s.id)) continue;
+    homes.sheet!.revision++;
+    const change = ids.has(s.id) ? 'baisse' : isVenueOpen(state, towerId) || homes.list[s.home.id]?.porte !== 'forcee' ? 'leve' : 'force';
+    emit({ type: 'shutter_moved', venueId: towerId, shopId: s.id, change, pos: fromHome(map, s.home, cellCenter(s.shutter[s.shutter.length >> 1])) });
+  }
+  drawn = { homes, towerId, ids };
+}
 /** Dans une boutique du lieu, la fouille et l'alarme répondent comme dans celles de la rue. Vidée il y a peu : rien à y prendre. */
 function stepShop(ctx: SimContext): void {
   const { state, map } = ctx, { homes, mission, time } = state, me = playerUnit(state);

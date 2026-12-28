@@ -358,6 +358,8 @@ export interface CarOffer {
   model: VehicleId; tint: number; price: number;
   /** Part de la vie du véhicule, 0 à 1. Absent : neuve. */
   wear?: number;
+  /** Sa place chez le vendeur : les autres ne bougent pas quand une voiture part. Absent : son rang dans la liste. */
+  place?: number;
 }
 export interface DealerState {
   forSale: CarOffer[];

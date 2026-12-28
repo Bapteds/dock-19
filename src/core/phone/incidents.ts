@@ -4,7 +4,7 @@
  * Refuser et ignorer ont toujours une suite : une relation, une rue, un indice, ou la scène qui continue sans lui.
  * Textes : `evenement/<genre>/<appel|manque|réponse|refuse|ignore|reussite|echec>`, étiquettes `choix/ev/<genre>/<réponse>`.
  */
-import { CONTRACTS, CRIME, PHONE, VEHICLES } from '../../data';
+import { CONTRACTS, CRIME, PHONE, PHONE_TEXTS, VEHICLES } from '../../data';
 import { applyRemoteCommand, checkRemoteCommand, forecast } from '../combat';
 import { addClue, applyCrimeCommand, checkCrimeCommand, searchPlace } from '../crime';
 import { applyContractCommand, checkContractCommand } from '../contracts';
@@ -13,15 +13,17 @@ import { personGone, personOf, presentAt } from '../npc';
 import { distance, isActive, manById, newId, noCost, rectCenter, streetAt, unitById, inSentence, placeAt } from '../query';
 import {
   FRIEND_IDS, GANG_IDS, INCIDENT_IDS, STREET_IDS, VEHICLE_IDS, VENGEANCE_ANSWERS,
-  type CallChoice, type CaseFile, type Contact, type ContactRef, type Cost, type GameState, type Incident, type IncidentId, type Man, type Memo, type Message,
+  type CallChoice, type CaseFile, type Contact, type ContactRef, type Cost, type GameState, type HomeDef, type Incident, type IncidentId, type Man, type Memo, type Message,
   type NavTarget, type RejectReason, type SimContext, type StreetId, type SystemCommand, type TextRef, type Vec2, type VehicleId,
 } from '../types';
-import { closeIncident, getMap, hasScene, incidentResult, openIncident } from '../world';
+import { hasHomeKey } from '../property/keys';
+import { closeIncident, flatsOf, getMap, hasScene, homeById, homeState, incidentResult, openIncident, towerById } from '../world';
 import { changeRelation, learnNumber } from './bonds';
 import { receiveCall } from './calls';
 import { addContact, contactById, contactIdOf, noAnswerOf, relationOf } from './contacts';
 import { makeDeal } from './deals';
 import { befriend, isMeeting } from './friends';
+import { addressOf, frontOf } from './meetings';
 import { addMessage } from './messages';
 import { bossOf, hasLine, inDanger, inPlay, note, spanOf, streetName, talk, whereIs } from './people';
 import { isPhoneLive, networkOf } from './read';
@@ -106,9 +108,17 @@ function prize(state: GameState): { id: string; model: VehicleId; pos: Vec2 } | 
   const o = list[Math.floor(state.time.now / 600) % Math.max(1, list.length)];
   return o ? { id: o.id, model: o.asset as VehicleId, pos: rectCenter(o.rect) } : null;
 }
-/** Une maison vraiment vide à cette heure ; la nuit, tout le monde dort chez soi, alors une boutique fermée. */
-const emptyHome = (state: GameState) => (['logement', 'commerce'] as const).flatMap((kind) => getMap().homes.filter((h) => h.kind === kind))
-  .find((h) => state.homes.list[h.id].scouted < 1 && presentAt(state, h.id).length === 0) ?? null;
+/** Une maison ou un appartement vraiment vide à cette heure ; la nuit, tout le monde dort chez soi, alors une boutique fermée. Ni chez le joueur, ni une chambre d'hôtel. */
+function emptyHome(state: GameState): HomeDef | null {
+  const map = getMap(), kind = (k: HomeDef['kind']) => map.homes.filter((h) => h.kind === k), flats = flatsOf(map).filter((h) => !towerById(map, h.towerId)?.venue);
+  return [...kind('logement'), ...flats, ...kind('commerce')].find((h) => homeState(state, h.id).scouted < 1 && !hasHomeKey(state, h.id) && presentAt(state, h.id).length === 0) ?? null;
+}
+
+/** Un ami en appartement : ses créanciers l'attendent en bas, devant l'immeuble. Trop près du joueur, `world` choisit ailleurs. */
+function downstairs(state: GameState, { ref }: Contact): { pos: Vec2 } | null {
+  const map = getMap(), id = ref.type === 'ami' ? PHONE_TEXTS.friends[ref.friendId].buildingId : null, door = homeById(map, id)?.floor === undefined ? null : frontOf(id!);
+  return door && distance(door, bossOf(state)?.pos ?? rectCenter(map.hideout.entrance)) >= PHONE.rue.scene[0] ? { pos: door } : null;
+}
 
 const KINDS: Record<IncidentId, Kind> = {
   homme_encercle: {
@@ -117,7 +127,7 @@ const KINDS: Record<IncidentId, Kind> = {
   },
   dette_ami: {
     answers: ['payer', 'jarrive', 'non'], time: I.helpTime,
-    find: (state, about) => { const c = known(state, (x) => x.ref.type === 'ami' && (about === null || x.id === about) && x.relation >= R.coldUnder); return c && { ref: c.ref, priced: true }; },
+    find: (state, about) => { const c = known(state, (x) => x.ref.type === 'ami' && (about === null || x.id === about) && x.relation >= R.coldUnder); return c && { ref: c.ref, priced: true, ...downstairs(state, c) }; },
     check: (state, i, answer) => (answer === 'payer' ? canPay(state, Number(i.memo.somme)) : null),
     accept: (ctx, i, answer) => (answer !== 'payer' ? null : pay(ctx, Number(i.memo.somme)) ? 'reussite' : 'echec'),
     end: (ctx, i, what) => {
@@ -160,11 +170,13 @@ const KINDS: Record<IncidentId, Kind> = {
   },
   faux_numero: {
     answers: ['ecouter', 'non'],
-    find: (state) => { const h = emptyHome(state); return h && { ref: { type: 'inconnu', key: 'faux_numero' }, memo: { homeId: h.id }, params: { rue: streetName({ streetId: h.streetId, pos: h.doorOutside }), lieu: h.kind === 'commerce' ? 'la boutique' : 'la maison' } }; },
+    find: (state) => { const h = emptyHome(state); return h && { ref: { type: 'inconnu', key: 'faux_numero' }, memo: { homeId: h.id }, params: { rue: h.floor === undefined ? streetName({ streetId: h.streetId, pos: h.doorOutside }) : addressOf(h.id), lieu: h.kind === 'commerce' ? 'la boutique' : h.floor === undefined ? 'la maison' : "l'appartement" } }; },
     accept: (ctx, i) => {
-      const home = getMap().homes.find((h) => h.id === i.memo.homeId)!, { streetId } = home;
-      addMessage(ctx, i.contactId, 'lui', { text: textOf(ctx, i, 'adresse'), attachment: { type: 'lieu', target: { type: 'point', pos: { ...home.doorOutside } }, streetId } }, true);
-      if (!ctx.state.nav.places.includes(home.id)) ctx.state.nav.places.push(home.id);
+      const home = homeById(getMap(), String(i.memo.homeId)), site = home?.towerId ?? home?.id;
+      // Le bâtiment a disparu de la carte entre l'appel et la réponse.
+      if (!home || !site) return 'ignore';
+      addMessage(ctx, i.contactId, 'lui', { text: textOf(ctx, i, 'adresse'), attachment: { type: 'lieu', target: home.floor === undefined ? { type: 'point', pos: { ...home.doorOutside } } : { type: 'batiment', buildingId: home.id, entranceId: null }, streetId: home.streetId } }, true);
+      if (!ctx.state.nav.places.includes(site)) ctx.state.nav.places.push(site);
       return 'reussite';
     },
   },

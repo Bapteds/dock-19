@@ -83,7 +83,7 @@ export function victimName(u: Unit, known: boolean): string {
   return u.faction === 'police' ? 'Un policier' : `Un ${u.name[0].toLowerCase()}${u.name.slice(1)}`;
 }
 /** « Une passante » devient « une passante » au milieu d'une phrase. Un nom propre ne bouge pas. */
-export const inline = (name: string): string => (/^(Une? |Le gardien)/.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
+export const inline = (name: string): string => (/^(Une? |Le gardien|Quelqu'un sur place)/.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
 /** « de Paul », « d'Alice », « d'une passante ». */
 export const de = (name: string): string => (/^(hél|[aeiouàâéèêëîïôöùûü])/i.test(name) ? `d'${inline(name)}` : `de ${name}`);
 /** « Jeanne Conti est morte ». Sexe inconnu : une tournure qui va à tous. */

@@ -61,7 +61,7 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
         const mind = createMind(s, u, temperOf(s, u), null, false);
         if (s.player) mind.look = { ...s.player.pos };
         noteSight(ctx.state, ctx.map, mind.memo, u.pos);
-        alarm(s, mind, u, 'arme');
+        alarm(s, mind, u, s.player && s.player.weapon.id === 'poings' ? 'vue' : 'arme');
         break;
       }
       case 'melee':
@@ -108,10 +108,12 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
         if (mind.residentId !== null) addGrudge(ctx, mind.residentId, 'violence', mind.memo.vuVisage === true);
         if (!u || !isActive(u)) break;
         mind.look = { ...byId.get(e.attackerId!)!.pos };
-        if (mind.mode !== 'alerte') alarm(s, mind, u, 'arme');
+        // Frappé à mains nues ou renversé : il ne crie pas à l'arme.
+        const cause = byId.get(e.attackerId!)!.weapon.id === 'poings' || byId.get(e.attackerId!)!.vehicleId !== null ? 'vue' : 'arme';
+        if (mind.mode !== 'alerte') alarm(s, mind, u, cause);
         else if (mind.reaction !== 'se_battre' && mind.reaction !== 'fuir' && mind.memo.sommeA === undefined) {
           // Obéir ne l'a pas protégé, se cacher non plus.
-          react(s, mind, u, decide(s, mind, u, 1, ['obeir', 'faire_semblant', 'se_cacher', 'appeler']), 'arme');
+          react(s, mind, u, decide(s, mind, u, 1, ['obeir', 'faire_semblant', 'se_cacher', 'appeler']), cause);
         }
         break;
       }

@@ -6,7 +6,7 @@
 import { distance, inRect, isUpstairs, wayAt } from '../query';
 import type { CaseFile, GameState, HomeDef, MapDef, TowerDef, Unit, Vec2 } from '../types';
 import { isAsleep, mailboxes, presentAt } from '../npc';
-import { flatsOf, floorName, floorOf, homeById, inHome, ontoPlan } from '../world';
+import { flatsOf, floorName, floorOf, getMap, homeById, inHome, ontoPlan } from '../world';
 
 type Placed = Pick<CaseFile, 'buildingId' | 'homeId' | 'pos'>;
 
@@ -53,6 +53,8 @@ export function strangerAt(at: Vec2, id: string | null): string {
   const floor = floorOf(at);
   if (floor === null) return 'Un passant';
   if (id?.endsWith(':gardien')) return 'Le gardien';
+  // Rez-de-chaussée d'une banque, d'une galerie, d'un hôtel : clients et employés, personne n'y habite.
+  if (floor === 0 && towerAt(getMap(), at)?.venue) return "Quelqu'un sur place";
   return floor > 0 && id !== null && Number(id.split(':')[0].split('/')[1]) === floor ? 'Un voisin de palier' : "Un habitant de l'immeuble";
 }
 /** Le même, pour une unité : elle sait d'où elle vient même si le recensement l'ignore. */

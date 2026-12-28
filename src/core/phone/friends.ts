@@ -17,8 +17,9 @@ import { changeRelation } from './bonds';
 import { addContact, contactById } from './contacts';
 import { checkGuest, startGuest } from './guests';
 import { canStart, startIncident } from './incidents';
+import { callOff, friendPlace, frontOf, isThere, isWelcome, letIn, meetFriend } from './meetings';
 import { addMessage } from './messages';
-import { bossOf, inDanger, note, spanOf, talk, quarterName } from './people';
+import { bossOf, hasLine, inDanger, note, spanOf, talk, quarterName } from './people';
 import { isPhoneLive } from './read';
 import { startTrip, tripOf } from './trips';
 
@@ -26,10 +27,9 @@ const F = PHONE.friends;
 const GIFT: GoodId = 'montre';
 
 export const friendOf = (state: GameState, id: FriendId): FriendState | null => state.phone.friends.find((f) => f.id === id) ?? null;
-/** Là où on le croise. */
+/** Là où on le croise, dans la rue : pour un appartement, devant l'immeuble. */
 export function doorOf(id: FriendId): Vec2 | null {
-  const { buildingId } = PHONE_TEXTS.friends[id], map = getMap();
-  return map.shops.find((s) => s.buildingId === buildingId)?.door ?? map.homes.find((h) => h.id === buildingId)?.doorOutside ?? null;
+  return frontOf(PHONE_TEXTS.friends[id].buildingId);
 }
 const isOut = (state: GameState, id: FriendId): boolean => {
   const { hours: [from, to] } = PHONE_TEXTS.friends[id], { hour } = clockOf(state.time.now);
@@ -88,11 +88,10 @@ export function askFavor(ctx: SimContext, contactId: string, favor: FavorId): Te
   if (favor === 'service' || favor === 'cadeau') friend.favorAt = now + F.favorEvery;
   switch (favor) {
     case 'bar': {
-      friend.memo.bar = now + F.barTime;
-      const door = doorOf('serveuse')!;
-      state.nav.target = { type: 'point', pos: { ...door } };
-      params.temps = spanOf(F.barTime);
-      break;
+      const { ou, until, text } = meetFriend(ctx, contact, friend.id);
+      friend.memo.bar = until;
+      if (ou === null) delete friend.memo.ou; else friend.memo.ou = ou;
+      return text;
     }
     case 'service': if (!serve(ctx, contact, friend.id, params)) { friend.favorAt = 0; return talk(ctx, contact, 'reponse/impossible'); } break;
     case 'voiture': case 'combat': {
@@ -173,20 +172,25 @@ function stepMission(ctx: SimContext, friend: FriendState, calm: boolean): void 
   delete friend.memo.mission;
   if (started) friend.favorAt = now + F.favorEvery;
 }
-/** Un verre promis : on y va, ou il a attendu pour rien. */
+/** Un verre promis : on y va, il a attendu pour rien, ou le lieu a fermé entre-temps. */
 function stepBar(ctx: SimContext, friend: FriendState, pos: Vec2 | null): void {
-  const { state } = ctx, contact = contactById(state, `ami:${friend.id}`), door = doorOf('serveuse')!;
-  if (!contact) { delete friend.memo.bar; return; }
-  if (pos && distance(pos, door) <= PHONE.incidents.reach) {
-    delete friend.memo.bar;
+  const { state } = ctx, contact = contactById(state, `ami:${friend.id}`), place = friendPlace(friend.memo.ou), late = state.time.now >= Number(friend.memo.bar);
+  const open = isWelcome(state, place), over = () => { delete friend.memo.bar; delete friend.memo.ou; };
+  if (!contact) return over();
+  if (pos) letIn(ctx, place, pos);
+  if (pos && open && isThere(state, place, pos)) {
+    over();
     friend.favorAt = state.time.now + F.favorEvery;
     changeRelation(ctx, contact, PHONE.relation.helped);
-    note(ctx, contact, 'bar');
+    note(ctx, contact, place.id === 'bar_marins' ? 'bar' : hasLine('note/lieu') ? 'lieu' : 'venu', { lieu: place.name });
     addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, 'message/bar') }, true);
-  } else if (state.time.now >= Number(friend.memo.bar)) {
-    delete friend.memo.bar;
+  } else if (late) {
+    over();
     changeRelation(ctx, contact, PHONE.relation.ignored);
     addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, 'message/bar_rate') }, true);
+  } else if (!open) {
+    over();
+    callOff(ctx, contact);
   }
 }
 /** Quelqu'un attend déjà d'être rencontré, devant chez lui ou à côté de sa voiture en panne : jamais deux à la fois. */

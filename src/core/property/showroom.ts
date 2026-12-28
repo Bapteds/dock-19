@@ -20,7 +20,7 @@ import { witnessed } from '../traffic/boarding';
 import { applyHomeCommand, getMap, sheetOf, spawnEnemy } from '../world';
 import { addHeat, callPatrol } from '../world/police';
 import {
-  buildingOfSeller, displayPlaces, frontRow, hpOf, isAtDisplay, isAtSeller, isBanned, isSellerOpen, isWary, levelOf, offerOf, purseOf, removeOffer, resaleOf, stepStock,
+  buildingOfSeller, displayPlaces, frontRow, hpOf, isAtDisplay, isAtSeller, isBanned, isSellerOpen, isWary, levelOf, offerOf, placeOf, purseOf, removeOffer, resaleOf, stepStock,
 } from './dealers';
 import { cash } from './lease';
 
@@ -88,8 +88,8 @@ export function applyShowroom(ctx: SimContext, c: ShowroomCommand): RejectReason
 
 /** Places où la voiture peut apparaître dehors : la sienne d'abord, puis les autres de la rangée. */
 function waysOut(ctx: SimContext, id: DealerId, index: number): Pose[] {
-  const row = frontRow(ctx.map, id, ESTATE.dealers[id].offers), own = sheetOf(ctx.state, ctx.map) ? null : displayPlaces(ctx.state, ctx.map, id)[index];
-  const near = [...row].sort((a, b) => distance(a.pos, row[index]?.pos ?? a.pos) - distance(b.pos, row[index]?.pos ?? b.pos));
+  const row = frontRow(ctx.map, id, ESTATE.dealers[id].offers), at = placeOf(ctx.state, id, index), own = sheetOf(ctx.state, ctx.map) ? null : displayPlaces(ctx.state, ctx.map, id)[at];
+  const near = [...row].sort((a, b) => distance(a.pos, row[at]?.pos ?? a.pos) - distance(b.pos, row[at]?.pos ?? b.pos));
   return own ? [own, ...near.filter((p) => p !== own)] : near;
 }
 /** La voiture de cette offre, dehors, le personnage au volant. Du dedans, il passe d'abord la porte : l'étage se ferme comme d'habitude. */
@@ -255,7 +255,10 @@ function checkWreck(state: GameState, unit: Unit, vehicleId: number): RejectReas
   if (state.estate.testDrive?.vehicleId === car.id || taken || carriesBody(state, car) || (car.mode !== 'epave' && car.role !== 'equipe')) return 'bien_occupe';
   return null;
 }
-/** Ce que la casse donne pour ce véhicule. Pure. Pour l'interface aussi. */
+/**
+ * Ce que la casse donne pour ce véhicule : le minimum pour une épave, puis selon son état. Pure. Pour l'interface aussi.
+ * `carMult` reste sous `TRAFFIC.garage.sellMult` : une voiture volée rapporte toujours plus au garage.
+ */
 export function wreckPrice(state: GameState, vehicleId: number): number {
   const car = vehicleById(state, vehicleId);
   if (!car) return 0;

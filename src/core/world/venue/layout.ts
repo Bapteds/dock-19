@@ -4,14 +4,14 @@
  * `plans.json`, en cases, la façade en bas (+Z) : le lieu tourne ensuite avec son bâtiment. at, size : coin et dimensions du dedans dans l'emprise du
  * modèle. door : case de la porte, sur la façade. back : case de la porte de derrière. rooms : [pièce, x, z, largeur, profondeur]. doors : [sens du
  * passage, x, z]. furniture : [modèle, x, z, quarts de tour, butin]. counters : [nom, usage, place du client, place et regard de l'employé].
- * spots : [usage, x, z, regard]. shops : [nom, x, z, largeur, profondeur, rideau] ; sans elles, tout le lieu est la boutique `salle`.
+ * spots : [usage, x, z, regard]. shops : [nom, x, z, largeur, profondeur, rideau, standing] ; sans elles, tout le lieu est la boutique `salle`.
  * Un lieu à étages (l'hôtel, `tower` du quartier) : ascenseur et escalier prennent deux cases au milieu de chaque petit côté, ne rien y mettre.
  * Les identifiants et l'ordre des meubles d'une boutique sont figés. Tout ce qui n'est ni pièce ni porte est un mur.
  */
 import { ASSETS, VENUES } from '../../../data';
 import { cellCenter, INSIDE, inRect, rectCenter } from '../../query';
 import type {
-  AssetId, BuildingPlacement, Cell, CellRect, CoverLevel, Furniture, FurnitureLoot, HomeDef, InteriorLayout, ModuleId, QuarterTurn, SheetLayout, TowerDef, Vec2, VenueLayout,
+  AssetId, BuildingPlacement, Cell, CellRect, CoverLevel, Furniture, FurnitureLoot, HomeDef, HomeLevel, InteriorLayout, ModuleId, QuarterTurn, SheetLayout, TowerDef, Vec2, VenueLayout,
   VenueShop, VenueUse,
 } from '../../types';
 import { keepLayout } from '../home/interior';
@@ -26,7 +26,7 @@ interface Plan {
   furniture: [AssetId, number, number, QuarterTurn, FurnitureLoot?][];
   counters: [string, VenueUse, [number, number], [number, number, number] | null][];
   spots: [VenueLayout['spots'][number]['use'], number, number, number][];
-  shops?: [string, ...Box, Box | null][];
+  shops?: [string, ...Box, Box | null, HomeLevel?][];
 }
 const PLANS = plans as unknown as Record<string, Plan>;
 export const hasPlan = (id: string): boolean => id in PLANS;
@@ -73,14 +73,14 @@ export function venueSheet(tower: TowerDef, shafts?: Pick<SheetLayout, 'lift' | 
   });
   const exit = { cell: cell(plan.door, D), at: up(plan.door, D - 1) }, nowhere = { rect: { ...exit.cell, w: 0, d: 0 }, at: exit.at };
 
-  const shops = (plan.shops ?? [['salle', 0, 0, W, D, null] as [string, ...Box, null]]).map(([id, x, z, w, d, curtain]): VenueShop => {
+  const shops = (plan.shops ?? [['salle', 0, 0, W, D, null] as [string, ...Box, null, HomeLevel?]]).map(([id, x, z, w, d, curtain, level = data.level]): VenueShop => {
     const interior = box(x, z, w, d), shutter: Cell[] = [], whole = curtain === null;
     if (curtain) for (let i = 0; i < curtain[2]; i++) for (let j = 0; j < curtain[3]; j++) shutter.push(cell(curtain[0] + i, curtain[1] + j));
     const door = whole ? exit.cell : shutter[Math.floor(shutter.length / 2)];
     // Devant le rideau, du côté de l'allée : la case d'en face, hors de la boutique.
     const outside = whole ? exit.at : { ...ontoMap(tower, cellCenter(beyond(interior, door))), level: INSIDE };
     const home: HomeDef = {
-      id: `${tower.id}/0/${id}`, kind: 'commerce', level: data.level, streetId: null, interior, door, doorOutside: outside, window: door, windowOutside: tower.door, towerId: tower.id, floor: 0,
+      id: `${tower.id}/0/${id}`, kind: 'commerce', level, streetId: null, interior, door, doorOutside: outside, window: door, windowOutside: tower.door, towerId: tower.id, floor: 0,
     };
     const has = (o: CellRect) => inRect(rectCenter(o), interior), of = <T>(list: readonly T[], where: (item: T) => Vec2) => list.filter((item) => inRect(where(item), interior));
     const layout: InteriorLayout = {

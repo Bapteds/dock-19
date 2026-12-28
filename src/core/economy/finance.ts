@@ -2,8 +2,9 @@
  * Argent sale, blanchiment, soupçon, receleurs. Propriétaire : dev-economie. Seul fichier à écrire dans `state.finance`
  * et dans `player.cash`. Le blanchiment n'est qu'un curseur : une somme par jour et par source, moins une commission.
  */
-import { CLOCK, ESTATE, FINANCE, GOODS, MISSIONS, PLAYER } from '../../data';
+import { CLOCK, ESTATE, FINANCE, GOODS, MISSIONS, PLAYER, VENUES } from '../../data';
 import { clockOf } from '../city/clock';
+import { clerkAt } from '../npc';
 import { giveSupply, hasSupply, takeGoods } from '../player/bag';
 import { isServiceOpen } from '../player/services';
 import { launderCapacity as propertyCapacity, seizeProperty } from '../property';
@@ -16,6 +17,7 @@ import {
 } from '../types';
 import { CITY } from '../world/city';
 import { addHeat } from '../world/police';
+import { counterNear, isVenueOpen, venueState } from '../world/venue';
 import { hardPrice, legacyBonus } from './legacy';
 import { gain, pay } from './resources';
 
@@ -129,7 +131,7 @@ export function priceReason(state: GameState, cost: Cost, purse: Purse): RejectR
 // ---------------------------------------------------------------------------
 
 export interface LaunderSource {
-  /** `BusinessId` ou `PropertyDef.id`. */
+  /** `BusinessId`, `PropertyDef.id`, ou un lieu de tous les jours qui blanchit (`VENUES[id].launder`). */
   id: string;
   /** Argent sale par jour sans éveiller de soupçon. */
   capacity: number;
@@ -138,22 +140,26 @@ export interface LaunderSource {
   frozen: boolean;
 }
 const isBusiness = (id: string): id is BusinessId => (BUSINESS_IDS as readonly string[]).includes(id);
+/** Un lieu qui rend ce service. Il n'est pas au joueur : jamais gelé ni saisi. */
+const isLaunderVenue = (id: string): boolean => (VENUES[id]?.launder ?? 0) > 0;
+const isVenueBanned = (state: GameState, id: string): boolean => (venueState(state, id).bannedUntil ?? 0) > state.time.now;
 
 /** Bien ou business gelé : il ne rapporte plus et ne blanchit plus. */
 export function isFrozen({ finance }: GameState, id: string): boolean {
   return finance.targetId === id && (finance.stage === 'gel' || finance.stage === 'saisie');
 }
-/** Limite sûre d'une source, par jour. 0 si elle n'existe pas, n'est pas à lui ou n'est pas louée. */
+/** Limite sûre d'une source, par jour. 0 si elle n'existe pas, n'est pas à lui, n'est pas louée, ou si ce lieu l'a banni. */
 export function launderLimit(state: GameState, id: string): number {
   const better = 1 + legacyBonus(state, 'blanchiment');
+  if (isLaunderVenue(id)) return isVenueBanned(state, id) ? 0 : Math.round(VENUES[id].launder! * better);
   if (!isBusiness(id)) return state.estate.list[id] ? Math.max(0, Math.round(propertyCapacity(state, id) * better)) : 0;
   const { level, streetId } = state.businesses[id];
   if (level === 0 || streetId === null || state.streets[streetId].owner !== 'joueur') return 0;
   return Math.round(FINANCE.launder.business[id] * (1 + FINANCE.launder.businessPerLevel * (level - 1)) * better);
 }
-/** Tout ce qui peut blanchir en ce moment, réglé ou non. Pour l'interface aussi. */
+/** Tout ce qui peut blanchir en ce moment, réglé ou non ; un lieu, seulement une fois réglé. Pour l'interface aussi. */
 export function launderSources(state: GameState): LaunderSource[] {
-  return [...BUSINESS_IDS, ...Object.keys(state.estate.list)].flatMap((id) => {
+  return [...BUSINESS_IDS, ...Object.keys(state.estate.list), ...Object.keys(state.finance.launder).filter(isLaunderVenue)].flatMap((id) => {
     const frozen = isFrozen(state, id), capacity = launderLimit(state, id);
     if (capacity <= 0 && !frozen) return [];
     const { daily = 0, done = 0 } = state.finance.launder[id] ?? {};
@@ -215,9 +221,9 @@ function setStage(ctx: SimContext, stage: FinanceState['stage'], duration: numbe
   Object.assign(ctx.state.finance, { stage, targetId, until: duration ? ctx.state.time.now + duration : 0 });
   tellSuspicion(ctx);
 }
-/** La source la plus au-dessus de sa limite, sinon la plus réglée, sinon la plus grosse. */
+/** La source la plus au-dessus de sa limite, sinon la plus réglée, sinon la plus grosse. Jamais un lieu : null s'il n'a rien d'autre. */
 function pickTarget(state: GameState): string | null {
-  const [first] = launderSources(state).sort((a, b) =>
+  const [first] = launderSources(state).filter((s) => !isLaunderVenue(s.id)).sort((a, b) =>
     Math.max(0, b.daily - b.capacity) - Math.max(0, a.daily - a.capacity) || b.daily - a.daily || b.capacity - a.capacity);
   return first?.id ?? null;
 }
@@ -377,6 +383,15 @@ export function stepFinance(ctx: SimContext): boolean {
   return newDay;
 }
 
+/** Régler ce que blanchit un lieu : à son comptoir, ouvert et tenu. Mêmes refus, dans le même ordre, que `use_venue`. */
+function checkVenueLaundering(state: GameState, id: string): RejectReason | null {
+  const found = counterNear(state, CITY, 'blanchir');
+  if (found?.venue.id !== id) return 'hors_de_portee';
+  if (!isVenueOpen(state, id) || (found.venue.indoor && found.counter.clerk && !clerkAt(state, found.counter))) return 'pas_encore_disponible';
+  if (isVenueBanned(state, id)) return 'respect_insuffisant';
+  return state.mission?.stage === 'action' ? 'pas_au_calme' : null;
+}
+
 /**
  * `at` : ce comptoir est venu à lui, par un rendez-vous ou une livraison (`phone/deals.ts`). Il remplace « être devant », et rien
  * d'autre : verrou, horaires, plafond du jour, prix et bourse sont ceux de la boutique.
@@ -399,6 +414,11 @@ export function checkFinanceCommand(state: GameState, command: FinanceCommand, a
     case 'set_laundering':
       if (!unlocks.includes('blanchiment')) return 'verrouille';
       if (!Number.isFinite(command.daily) || command.daily < 0) return 'inutile';
+      if (isLaunderVenue(command.sourceId)) {
+        // Arrêter : de partout, même banni.
+        if (command.daily >= 1) return checkVenueLaundering(state, command.sourceId);
+        return finance.launder[command.sourceId] ? null : 'introuvable';
+      }
       // Gelé, on peut encore revenir sous la limite : c'est ce que le fisc attend.
       if (isFrozen(state, command.sourceId) && command.daily > launderLimit(state, command.sourceId)) return 'bien_gele';
       // Arrêter reste possible même si la source ne tourne plus.

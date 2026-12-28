@@ -127,6 +127,31 @@ export function Lift() {
   );
 }
 
+// --- Ceux qui sont à un autre étage --------------------------------------------------------
+
+/** Ses hommes hors de l'étage ouvert, et l'étage où ils sont ou vont : « Hall », « 2e », « Rue ». */
+export function awayMen(s: GameState): { unit: Unit; at: string }[] {
+  return (s.homes.trips ?? []).filter((t) => t.why === 'equipe' && t.unit.faction === 'equipe' && t.unit.life !== 'parti').map(({ unit, to, towerId }) => ({
+    unit, at: to === null ? 'Rue' : to > 0 ? `${to}${to === 1 ? 'er' : 'e'}` : store.api.map.towers.find((t) => t.id === towerId)?.venue ? 'Dedans' : 'Hall',
+  }));
+}
+
+// --- Le gardien, avant d'entrer ---------------------------------------------------------------
+
+/** Mètres de la porte de la rue. */
+const THRESHOLD = 3.5;
+/** Arme en main devant un immeuble gardé. Le gardien mort n'est remplacé que plus tard : `npc/tower/guard.ts` note jusqu'à quand. */
+function guardAhead(s: GameState): boolean {
+  const me = hero(s);
+  if (!me || !isActive(me) || me.vehicleId !== null || s.homes.sheet || me.weapon.id === 'poings') return false;
+  const tower = store.api.map.towers.find((t) => t.guard && !t.venue && distance(t.door, me.pos) <= THRESHOLD);
+  return !!tower && Number(s.npc.memo[`im_releve_${tower.id}`] ?? 0) <= s.time.now;
+}
+export function GuardHint() {
+  useMission((_, s) => guardAhead(s));
+  return guardAhead(store.api.getState()!) ? <p class="lieu-ferme">Range ton arme : il y a un gardien</p> : null;
+}
+
 // --- Boîtes aux lettres et étage -----------------------------------------------------------
 
 const atBoxes = (s: GameState): Here | null => {

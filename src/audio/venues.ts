@@ -3,9 +3,9 @@
  * Tant que la carte n'a pas de lieu où entrer (`TowerDef.venue`), seuls le LAGON vu de la rue et le port s'entendent.
  */
 import type { Frame } from '../app/api';
-import { cellCenter, rectCenter } from '../core/query';
+import { rectCenter } from '../core/query';
 import type { EventOf, GameEvent, GameState, MapDef, Vec2, VenueKind } from '../core/types';
-import { floorOf, fromHome, isVenueOpen, sheetOf } from '../core/world';
+import { floorOf, isVenueOpen, sheetOf } from '../core/world';
 import { VENUES } from '../data';
 import { rand } from './dsp';
 import { LoopVoice, type Engine } from './engine';
@@ -30,6 +30,8 @@ const INSIDE: Partial<Record<VenueKind, { loop: 'foule' | 'murmure'; level: numb
 };
 /** Part de la foule entendue quand personne n'est encore là : le lieu respire. Trois quarts des clients suffisent à le remplir. */
 const EMPTY = 0.2, FULL = 0.75;
+/** Rideaux qui bougent ensemble : les plus proches seulement, l'un après l'autre. Les autres se fondent dans ceux-là. Secondes. */
+const SHUTTERS = { heard: 4, apart: 0.34, reach: 14, forced: 42 };
 /** Le quai au travail, autour de la capitainerie. */
 const QUAY: readonly (readonly [SoundId, number])[] = [['conteneur', 4], ['treuil', 4], ['grincement', 2], ['recul', 2]];
 
@@ -39,6 +41,8 @@ export class VenueSounds {
   private readonly club: LoopVoice;
   private readonly people: LoopVoice;
   private readonly water: LoopVoice;
+  /** Rideaux annoncés à cette image : triés et joués ensemble. */
+  private moving: { pos: Vec2; up: boolean }[] = [];
   private map: MapDef | null = null;
   private doors = new Map<string, Vec2 | null>();
   private soundIn = 2;
@@ -53,6 +57,7 @@ export class VenueSounds {
   reset(): void {
     this.soundIn = 2;
     this.quayIn = 3;
+    this.moving = [];
   }
 
   /** Sa porte, ou le milieu du bâtiment s'il n'en a pas. null : pas sur cette carte. */
@@ -73,6 +78,7 @@ export class VenueSounds {
     this.updateClub(live, map, here);
     this.updatePeople(gameDt, live, map, here);
     if (live && map) this.updateQuay(gameDt, live, map);
+    this.playShutters();
   }
 
   /** Dans la rue : les basses seulement, à travers le mur. Dedans : tout. */
@@ -161,6 +167,12 @@ export class VenueSounds {
   onEvent(e: GameEvent, state: GameState, map: MapDef): boolean {
     switch (e.type) {
       case 'venue_changed': this.onChanged(e, state, map); return true;
+      case 'shutter_moved':
+        if (e.change !== 'force') { this.moving.push({ pos: e.pos, up: e.change === 'leve' }); return true; }
+        // Toute la galerie l'entend, les vigiles aussi.
+        this.engine.duck(0.4, 0.4);
+        this.engine.play('rideau_force', { at: this.space.place(e.pos, SHUTTERS.forced) });
+        return true;
       case 'venue_used': {
         if (!e.money) return true;
         this.engine.play(VENUES[e.venueId]?.kind === 'boite' ? 'billets' : 'caisse_paie', { at: this.space.place(e.pos, 16) });
@@ -190,9 +202,14 @@ export class VenueSounds {
       return;
     }
     const sound = e.change === 'ouvre' ? 'rideau_leve' : 'rideau_baisse';
-    // Dedans, les rideaux des boutiques les plus proches, l'un après l'autre. Dehors, celui de la façade.
-    const shutters = inside ? (sheetOf(state, map)?.plan.venue?.shops ?? []).filter((s) => s.shutter.length).map((s) => fromHome(map, s.home, cellCenter(s.shutter[s.shutter.length >> 1]!))) : [];
-    const heard = (shutters.length ? shutters : [door]).filter((p) => this.space.distance(p) < RANGE.shutter).sort((a, b) => this.space.distance(a) - this.space.distance(b)).slice(0, 3);
-    heard.forEach((p, i) => this.engine.play(sound, { at: this.space.place(p, 14), delay: i * 0.55, pitch: 1 - 0.05 * i }));
+    // Dedans, chaque boutique annonce le sien (`shutter_moved`). Ici, celui de la façade, ou du lieu sans rideau de boutique.
+    if (inside && sheetOf(state, map)?.plan.venue?.shops.some((s) => s.shutter.length)) return;
+    if (this.space.distance(door) < RANGE.shutter) this.engine.play(sound, { at: this.space.place(door, SHUTTERS.reach) });
+  }
+  private playShutters(): void {
+    if (!this.moving.length) return;
+    const near = this.moving.map((m) => ({ ...m, gap: this.space.distance(m.pos) })).filter((m) => m.gap < RANGE.shutter).sort((a, b) => a.gap - b.gap).slice(0, SHUTTERS.heard);
+    near.forEach(({ pos, up }, i) => this.engine.play(up ? 'rideau_leve' : 'rideau_baisse', { at: this.space.place(pos, SHUTTERS.reach), delay: i * SHUTTERS.apart * rand(0.85, 1.15), pitch: 1 - 0.04 * i }));
+    this.moving = [];
   }
 }

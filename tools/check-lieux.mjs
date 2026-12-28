@@ -21,6 +21,10 @@ const dit = (ok, texte) => { if (!ok) fautes++; console.log(`${ok ? 'ok   ' : 'E
 const voulu = (id) => !opt.lieu || opt.lieu.split(',').includes(id), lieux = map.venues.filter((v) => voulu(v.id)), towers = map.towers.filter((t) => t.venue && voulu(t.id));
 
 console.log(`les plans : ${lieux.map((v) => v.name).join(', ')}`);
+for (const [id, { menu = [], prices = {}, waits = {}, gains = {} }] of Object.entries(VENUES).filter(([k]) => voulu(k))) {
+  const nombres = [...menu.flatMap((m) => [m.price, m.calm, m.food ?? 0]), ...Object.values(prices), ...Object.values(waits), ...Object.values(gains).flatMap((g) => (g && typeof g === 'object' ? Object.values(g) : [NaN]))];
+  if (!nombres.every(Number.isFinite)) dit(false, `${id} : un nombre manque dans lieux.json`);
+}
 for (const tower of towers) {
   const plan = NAPPE.sheetLayout(tower, 0), cells = NAPPE.sheetCells(plan), { rect: o, venue } = plan, mal = [], def = W.venueById(map, tower.id);
   if (opt.plan) for (let z = 0; z < o.d; z++) console.log(`  ${Array.from({ length: o.w }, (_, x) => (plan.exit.cell.cx - o.cx === x && plan.exit.cell.cz - o.cz === z ? '=' : '.obH#'[cells[z * o.w + x]] ?? '#')).join('')}`);
@@ -93,6 +97,18 @@ function services(id, venue) {
     moi().stress = 60;
     const avant = somme(corps()), { non } = appelle(), mieux = { danser: () => moi().stress < 45, entrainer: () => somme(corps()) > avant, laver: () => S.crime.stain === null, soigner: () => moi().hp === moi().stats.maxHp && moi().wounds.jambe === 0 }[c.use];
     dit(non === null && mieux() && S.resources.money === 1000 - (prices[c.use] ?? 0), `${c.use} : ${prices[c.use] ?? 0} $ (${non ?? 'fait'})`);
+    // Les nombres de `lieux.json`, effet par effet : aucun ne doit casser le stress, la vie ou l'expérience.
+    const sains = () => [moi().stress, moi().hp, corps().xp, corps().level, S.resources.money].every(Number.isFinite), dits = VENUES[id].gains;
+    dit(sains(), `${c.use} : des nombres partout`);
+    if (c.use === 'danser' || c.use === 'entrainer') {
+      delete S.homes.venues; VENUES[id].gains = { [c.use]: { calm: 7, xp: 11, food: 3 } }; moi().stress = 60; const x = somme(corps()), n = corps().level;
+      dit(appelle().non === null && sains() && moi().stress <= 53 && moi().stress > 52 && (c.use === 'danser' ? somme(corps()) === x : corps().level > n || somme(corps()) - x === 11), `${c.use} : suit \`gains\``);
+    }
+    if (c.use === 'soigner') {
+      delete S.homes.venues; VENUES[id].gains = { soigner: { health: 0.3 } }; moi().hp = 10;
+      dit(appelle().non === null && sains() && moi().hp >= 10 + 0.3 * moi().stats.maxHp && moi().hp < moi().stats.maxHp, `soigner : ${moi().hp.toFixed(0)} sur ${moi().stats.maxHp} pour une part de 0,3`);
+    }
+    if (dits) VENUES[id].gains = dits; else delete VENUES[id].gains;
     if (waits[c.use]) dit(appelle().non === 'deja_fait', `${c.use} : pas deux fois de suite`);
     if (c.use === 'soigner') { const ami = equipe().find((u) => u !== moi()); ami.hp = 5; pose(ami, moi().pos); delete S.homes.venues; dit(appelle().non === null && ami.hp === ami.stats.maxHp, 'soigne aussi son homme'); }
     delete S.homes.venues;

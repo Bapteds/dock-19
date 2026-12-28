@@ -108,6 +108,8 @@ export function stepClient(s: Scene, venue: VenueDef, open: Open, mind: Mind, u:
   switch (memo.but) {
     case 'place': {
       const spot = layout.spots[num(memo, 'place')];
+      // Sa place a disparu avec la voiture vendue ou volée qu'il regardait.
+      if (!spot) { next(s, venue, open, mind); return; }
       if (memo.finA === undefined) {
         const way = reach(s, mind, u, spot.pos, NEAR.place);
         if (way === 'bloque') next(s, venue, open, mind);

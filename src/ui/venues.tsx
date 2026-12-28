@@ -4,6 +4,7 @@
  */
 import { actionOf } from '../app/keys';
 import { clockOf } from '../core/city/clock';
+import { launderLimit } from '../core/economy';
 import { distance, isActive, noCost, vehicleById } from '../core/query';
 import { checkCommand } from '../core/sim';
 import { counterNear, isVenueOpen, venueAt, venueById, venueState } from '../core/world';
@@ -13,21 +14,40 @@ import { hero, isDirectView } from './direct';
 import { keyLabel } from './keyboard';
 import type { Offer } from './offers';
 import { store, useMission } from './store';
-import { REASONS, missing, money } from './text';
+import { REASONS, missing, money, pct, unlockHint } from './text';
+import { openLaundry } from './money';
 import { hourOf } from './text-v4';
 
 /** Comptoir ouvert, et la ligne visée. */
 export interface CounterSheet { venueId: string; counterId: string; pick: number }
 
-/** Usages servis par `use_venue`, avec ce que dit la touche. Les autres s'ajoutent ici quand la simulation les sert. */
-const SERVED: Partial<Record<VenueUse, string>> = { manger: 'Manger' };
+/** Usages servis, dans l'ordre où ils se proposent. `blanchir` a son curseur à lui, tous les autres passent par `use_venue`. */
+const SERVED: Partial<Record<VenueUse, string>> = {
+  manger: 'Manger', danser: 'Danser', entrainer: 'S\'entraîner', laver: 'Se laver', soigner: 'Soigner tes hommes', chambre: 'Prendre une chambre', blanchir: 'Blanchir',
+};
 const USES = Object.keys(SERVED) as VenueUse[];
 /** Annonces : dedans, ou devant la porte. En mètres. */
 const NEAR = 25, DOOR = 4;
 
-interface Line { item: number; name: string; price: number; calm: number }
-const linesOf = (venueId: string, use: VenueUse): Line[] =>
-  (use === 'manger' ? VENUES[venueId]?.menu ?? [] : []).map(({ name, price, calm }, item) => ({ item, name, price, calm }));
+interface Line { item: number; name: string; price: number; effect: string }
+/** Ce que rend un passage, en deux mots. Le nombre n'est dit que s'il est dans les données. */
+function effectOf(venueId: string, use: VenueUse): string {
+  const { calm, health } = VENUES[venueId]?.gains?.[use] ?? {};
+  switch (use) {
+    case 'danser': return calm ? `stress −${calm}` : 'moins de stress';
+    case 'entrainer': return 'corps à corps';
+    case 'laver': return 'plus de taches';
+    case 'soigner': return health && health < 1 ? `vie +${pct(health)}` : 'remis sur pied';
+    case 'chambre': return 'plus de stress';
+    default: return '';
+  }
+}
+function linesOf(venueId: string, use: VenueUse): Line[] {
+  const data = VENUES[venueId];
+  if (!data) return [];
+  if (use === 'manger') return (data.menu ?? []).map(({ name, price, calm }, item) => ({ item, name, price, effect: `stress −${calm}` }));
+  return [{ item: 0, name: SERVED[use]!, price: data.prices?.[use] ?? 0, effect: effectOf(venueId, use) }];
+}
 
 // --- Heures et refus -----------------------------------------------------------------------
 
@@ -38,13 +58,35 @@ export function shutNote(s: GameState, venueId: string): string | null {
   const { hour } = clockOf(s.time.now), due = from < to ? hour >= from && hour < to : hour >= from || hour < to;
   return due ? 'Fermé après ce qui s\'est passé' : `Fermé, ouvre à ${hourOf(from)}`;
 }
+/** « 13:40 », ou « demain à 13:40 ». */
+function atHour(s: GameState, at: number): string {
+  const now = clockOf(s.time.now), then = clockOf(at);
+  return `${then.day > now.day ? 'demain à ' : ''}${hourOf(then.hour)}`;
+}
+/** Une chambre se rend à midi : le jour même avant l'aube, le lendemain sinon. Même règle que `world/venue/services.ts`. */
+const DAWN = 6;
+const checkout = (s: GameState, until?: number): string => ((until === undefined ? clockOf(s.time.now).hour >= DAWN : clockOf(until).day > clockOf(s.time.now).day) ? 'demain à midi' : 'à midi');
+/** Déjà fait : ce qu'il vient de faire, et quand il pourra recommencer. */
+function doneNote(s: GameState, venueId: string, use: VenueUse): string {
+  const { nextAt, room } = venueState(s, venueId), at = atHour(s, nextAt?.[use] ?? s.time.now);
+  switch (use) {
+    case 'manger': return `Tu viens de manger, reviens ${at.startsWith('demain') ? '' : 'à '}${at}`;
+    case 'danser': return `Tu viens de danser, reviens ${at.startsWith('demain') ? '' : 'à '}${at}`;
+    case 'entrainer': return `Déjà fait aujourd'hui, reviens ${at.startsWith('demain') ? '' : 'à '}${at}`;
+    case 'soigner': return `Le médecin vient de te voir, reviens ${at.startsWith('demain') ? '' : 'à '}${at}`;
+    case 'chambre': return `Tu as déjà ta chambre, à rendre ${checkout(s, room?.until)}`;
+    default: return REASONS.deja_fait;
+  }
+}
 function refusal(s: GameState, venueId: string, use: VenueUse, price: number, reason: RejectReason): string {
   switch (reason) {
     case 'trop_cher': return missing(s, { ...noCost(), money: price });
-    case 'deja_fait': return `Tu viens de manger, reviens à ${hourOf(clockOf(venueState(s, venueId).nextAt?.[use] ?? s.time.now).hour)}`;
+    case 'deja_fait': return doneNote(s, venueId, use);
+    case 'inutile': return use === 'laver' ? 'Tu es déjà propre' : use === 'soigner' ? 'Personne n\'est blessé' : REASONS.inutile;
     case 'pas_encore_disponible': return shutNote(s, venueId) ?? 'Personne au comptoir';
     case 'respect_insuffisant': return 'On ne te sert plus ici';
     case 'pas_au_calme': return 'Pas pendant une bagarre';
+    case 'verrouille': return use === 'blanchir' ? unlockHint('blanchiment') : REASONS.verrouille;
     default: return REASONS[reason];
   }
 }
@@ -52,26 +94,41 @@ function refusal(s: GameState, venueId: string, use: VenueUse, price: number, re
 // --- Le comptoir ---------------------------------------------------------------------------
 
 type At = { venue: VenueDef; counter: VenueCounter };
-function atCounter(s: GameState): At | null {
-  const { map } = store.api;
-  for (const use of USES) { const at = counterNear(s, map, use); if (at && linesOf(at.venue.id, use).length) return at; }
-  return null;
-}
+/** Les comptoirs à portée, un par usage. */
+const countersHere = (s: GameState): At[] => USES.flatMap((use) => counterNear(s, store.api.map, use) ?? []);
 const order = ({ venue, counter }: At, item: number): Command => ({ type: 'use_venue', venueId: venue.id, counterId: counter.id, item });
 const why = (s: GameState, at: At, line: Line): string | null => {
   const reason = checkCommand(s, order(at, line.item));
   return reason && refusal(s, at.venue.id, at.counter.use, line.price, reason);
 };
-/** Refus qui valent pour toute la carte : la touche le dit sans ouvrir le choix. */
-const WHOLE = new Set<RejectReason>(['pas_encore_disponible', 'respect_insuffisant', 'pas_au_calme', 'deja_fait']);
+/** Rien à proposer du tout. */
+const ABSENT = new Set<RejectReason>(['introuvable', 'hors_de_portee', 'personnage_indisponible', 'mauvaise_phase']);
 
+/** L'argent sale : le curseur des commerces, avec la limite du lieu. */
+function launderOffer(s: GameState, at: At): Offer | null {
+  // Zéro veut dire « arrêter » : la question est s'il peut y passer quelque chose.
+  const { venue, counter } = at, command: Command = { type: 'set_laundering', sourceId: venue.id, daily: Math.max(1, s.finance.launder[venue.id]?.daily ?? 0) }, reason = checkCommand(s, command);
+  if (reason && ABSENT.has(reason)) return null;
+  return {
+    id: `comptoir:${venue.id}:${counter.id}`, label: SERVED.blanchir!, pos: counter.pos, command: null, like: command, price: `limite ${money(launderLimit(s, venue.id))} par jour`,
+    open: () => openLaundry(venue.id), reason, ...(reason ? { note: refusal(s, venue.id, 'blanchir', 0, reason) } : {}),
+  };
+}
 export function counterOffers(s: GameState): Offer[] {
-  const at = atCounter(s);
-  if (!at) return [];
-  const { venue, counter } = at, like = order(at, 0), reason = checkCommand(s, like), shut = reason !== null && WHOLE.has(reason);
-  if (reason && !shut && reason !== 'trop_cher') return [];
-  const from = Math.min(...linesOf(venue.id, counter.use).map((l) => l.price));
-  return [{ id: `comptoir:${venue.id}:${counter.id}`, label: SERVED[counter.use]!, pos: counter.pos, command: null, like, open: openCounter, price: `dès ${money(from)}`, reason: shut ? reason : null, ...(shut ? { note: refusal(s, venue.id, counter.use, 0, reason!) } : {}) }];
+  return countersHere(s).flatMap((at): Offer[] => {
+    const { venue, counter } = at, { use } = counter;
+    if (use === 'blanchir') { const offer = launderOffer(s, at); return offer ? [offer] : []; }
+    const lines = linesOf(venue.id, use), [first] = lines, like = order(at, 0), found = checkCommand(s, like);
+    if (!first || (found && ABSENT.has(found))) return [];
+    // Une carte s'ouvre même s'il n'a pas de quoi : il voit les prix.
+    const reason = found === 'trop_cher' && lines.length > 1 ? null : found, id = `comptoir:${venue.id}:${counter.id}`, label = SERVED[use]!, { pos } = counter;
+    // Le classement efface ce qui est « inutile » : ici, il veut savoir pourquoi le comptoir ne lui sert à rien.
+    if (reason) return [{ id, label, pos, command: null, like, reason: reason === 'inutile' ? 'deja_fait' : reason, note: refusal(s, venue.id, use, first.price, reason) }];
+    // Gratuit : un seul appui suffit.
+    if (lines.length === 1 && !first.price) return [{ id, label, pos, command: like, price: first.effect, reason: null }];
+    const least = Math.min(...lines.map((l) => l.price));
+    return [{ id, label, pos, command: null, like, open: () => openCounter(venue.id, counter.id), price: `${lines.length > 1 ? 'dès ' : ''}${money(least)}`, reason: null }];
+  });
 }
 /** Comptoir qui sert sans descendre : la voiture est presque arrêtée devant. */
 export function windowOffer(s: GameState, me: Unit): Offer | null {
@@ -79,11 +136,9 @@ export function windowOffer(s: GameState, me: Unit): Offer | null {
   return car && Math.abs(car.speed) <= TRAFFIC.drive.exitMaxSpeed ? counterOffers(s)[0] ?? null : null;
 }
 
-export function openCounter(): void {
-  const s = store.api.getState(), at = s && atCounter(s);
-  if (!at) return;
+function openCounter(venueId: string, counterId: string): void {
   store.sound('ouvre');
-  store.set({ counter: { venueId: at.venue.id, counterId: at.counter.id, pick: 0 } });
+  store.set({ counter: { venueId, counterId, pick: 0 } });
 }
 export function closeCounter(silent = false): void {
   if (!store.local.counter) return;
@@ -92,8 +147,8 @@ export function closeCounter(silent = false): void {
 }
 /** Le comptoir ouvert, s'il est toujours devant. */
 function here(s: GameState): At | null {
-  const { counter: c } = store.local, me = hero(s), at = c && me && isActive(me) ? atCounter(s) : null;
-  return at && at.venue.id === c!.venueId && at.counter.id === c!.counterId ? at : null;
+  const { counter: c } = store.local, me = hero(s);
+  return (c && me && isActive(me) && countersHere(s).find((at) => at.venue.id === c.venueId && at.counter.id === c.counterId)) || null;
 }
 /** À chaque image. */
 export function watchCounter(s: GameState): void {
@@ -103,7 +158,7 @@ function aim(pick: number): void {
   const { counter } = store.local;
   if (counter && counter.pick !== pick) store.set({ counter: { ...counter, pick } });
 }
-/** Commandé : la ligne du mot qui suit, le temps que la simulation réponde. */
+/** Le plat commandé, avec ce qu'il calme vraiment, le temps que la simulation réponde. */
 let ordered: { name: string; relief: number } | null = null;
 function take(pick: number): void {
   const s = store.api.getState(), at = s && here(s), line = at && linesOf(at.venue.id, at.counter.use)[pick];
@@ -111,7 +166,8 @@ function take(pick: number): void {
   aim(pick);
   if (why(s, at, line)) { store.sound('refus'); return; }
   store.sound('valide');
-  ordered = { name: line.name, relief: Math.round(Math.min(line.calm, hero(s)!.stress)) };
+  const calm = at.counter.use === 'manger' ? VENUES[at.venue.id]!.menu![line.item]!.calm : 0;
+  ordered = calm ? { name: line.name, relief: Math.round(Math.min(calm, hero(s)!.stress)) } : null;
   closeCounter(true);
   store.dispatch(order(at, line.item));
 }
@@ -139,10 +195,10 @@ export function Counter() {
       <header><b>{at.venue.name}</b></header>
       {lines.map((line, i) => (
         <button type="button" key={line.item} class={`${i === pick ? 'vise' : ''} ${why(s, at, line) ? 'non' : ''}`} onMouseMove={() => aim(i)} onClick={() => take(i)}>
-          <kbd>{i === pick ? keyLabel('agir') : i + 1}</kbd><span>{line.name}</span><small>stress −{line.calm}</small><b class="chiffre">{money(line.price)}</b>
+          <kbd>{i === pick ? keyLabel('agir') : i + 1}</kbd><span>{line.name}</span><small>{line.effect}</small><b class="chiffre">{money(line.price)}</b>
         </button>
       ))}
-      {no && <p>{no}</p>}
+      {no ? <p>{no}</p> : at.counter.use === 'chambre' && <p>À rendre {checkout(s)}</p>}
     </div>
   );
 }
@@ -164,7 +220,16 @@ export function ShutDoor() {
 
 export function handleVenues(e: GameEvent, state: GameState): void {
   if (e.type === 'venue_used') {
-    if (e.use === 'manger' && ordered) store.toast(ordered.relief > 0 ? `${ordered.name} : stress −${ordered.relief}` : `${ordered.name} : ça fait du bien`, 'bon');
+    const { room } = venueState(state, e.venueId);
+    switch (e.use) {
+      case 'manger': if (ordered) store.toast(ordered.relief > 0 ? `${ordered.name} : stress −${ordered.relief}` : `${ordered.name} : ça fait du bien`, 'bon'); break;
+      case 'danser': store.toast('Tu danses : le stress baisse', 'bon'); break;
+      case 'entrainer': store.toast('Entraînement fini : tu progresses au corps à corps', 'bon'); break;
+      case 'laver': store.toast('Tu es propre : plus aucune tache', 'bon'); break;
+      case 'chambre': store.toast(`Chambre louée, à rendre ${checkout(state, room?.until)}`, 'bon'); break;
+      // `unit_healed` dit déjà qui a été soigné.
+      default:
+    }
     ordered = null;
     return;
   }

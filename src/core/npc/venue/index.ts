@@ -3,11 +3,13 @@
  * ne demande aucun code. `rules.ts` : fautes, appels, bannissement. `staff.ts` : employés et vigiles. `clients.ts` : la foule. `habits.ts` : qui fait quoi, et quand.
  */
 import type { SimContext, VenueDef } from '../../types';
-import { isActive } from '../../query';
+import { NPC } from '../../../data';
+import { distance, isActive } from '../../query';
 import { clockOf } from '../../city';
 import { isVenueOpen, sheetOf, venueById } from '../../world';
-import { num, type Scene } from '../common';
-import { face } from '../react';
+import { num, sees, type Scene } from '../common';
+import { alarm, face } from '../react';
+import { noteSight } from '../witness';
 import { addClient, clientLook, clientsOf, stepClient, stepFlow, wanted } from './clients';
 import { closesIn } from './habits';
 import { leaveFloor } from '../tower/floor';
@@ -44,6 +46,7 @@ export function stepVenue(s: Scene): boolean {
   }
   // Dans la rue, tout le monde a le droit de passer la nuit.
   if (serving || open.outside) delete npc.memo.ve_fermeA; else npc.memo.ve_fermeA ??= s.now;
+  if (open.outside) sawTheft(s);
   if (tick % STEP === 0) {
     for (const [m, u] of clientsOf(s)) stepClient(s, venue, open, m, u);
     for (const [m, u] of crewMinds(s)) stepWorker(s, venue, open, m, u, STEP * ctx.dt);
@@ -58,6 +61,18 @@ export function stepVenue(s: Scene): boolean {
   stepFlow(s, venue, open);
   stepCrew(s, venue, open, clientsOf(s).length === 0);
   return !open.outside;
+}
+/** Un véhicule volé sous les yeux de celui qui travaille là. */
+function sawTheft(s: Scene): void {
+  for (const e of s.ctx.lastEvents) {
+    if (e.type !== 'vehicle_boarded' || !e.stolen || !s.team.some((o) => o.id === e.unitId)) continue;
+    for (const [m, u] of crewMinds(s)) {
+      if (m.mode === 'alerte' || distance(u.pos, e.pos) > NPC.vision.range || !sees(s, u.pos, e.pos)) continue;
+      noteSight(s.ctx.state, s.ctx.map, m.memo, u.pos);
+      m.look = { ...e.pos };
+      alarm(s, m, u, 'vue');
+    }
+  }
 }
 /** Le lieu s'ouvre devant le joueur : tout le monde y était déjà. */
 function settle(s: Scene, venue: VenueDef, open: Place): void {

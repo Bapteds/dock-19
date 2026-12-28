@@ -23,6 +23,7 @@ import { PrisonLine } from './prison';
 import { DayLine } from './weather';
 import { Safe } from './safe';
 import { store, useGame, useMission } from './store';
+import { awayMen } from './tower';
 import { BODY, COVER_NAMES, MISSION_NAMES, REASONS, STAGES, clock, dec, itemData, missionTitle, pct } from './text';
 
 const selKey = () => store.api.view.selectedUnitIds.join();
@@ -63,8 +64,15 @@ function Situation() {
 // --- Équipe --------------------------------------------------------------------
 
 function Team() {
-  const m = useMission((x) => team(x).map((u) => u.id).join());
-  return <>{team(m).map((u, i) => <UnitCard key={u.id} id={u.id} index={i} />)}</>;
+  const m = useMission((x, s) => `${team(x).map((u) => u.id).join()}|${awayMen(s).map(({ unit, at }) => `${unit.id}${at}${Math.ceil(unit.hp)}`).join()}`);
+  // Laissés à un autre étage : ils ne reçoivent pas d'ordre d'ici, mais on sait où ils sont.
+  const away = awayMen(store.api.getState()!);
+  return (
+    <>
+      {team(m).map((u, i) => <UnitCard key={u.id} id={u.id} index={i} />)}
+      {away.length > 0 && <ul class="perso-suite loin">{away.map(({ unit: u, at }) => <li key={u.id} class={`${u.life} ailleurs`} title={u.name}><Ring small id={u.manId ?? u.id} value={isActive(u) ? u.hp : 0} max={u.stats.maxHp} /><small>{at}</small></li>)}</ul>}
+    </>
+  );
 }
 
 export function doing(u: Unit): string {

@@ -190,6 +190,8 @@ export function sidesOf(map: MapDef, id: number): number[] {
   const n = netOf(map);
   return [n.right[id], n.left[id]].filter((o) => o !== null);
 }
+/** Passages piétons d'une voie, et leur distance depuis son début. */
+export const walksOn = (map: MapDef, id: number): readonly { at: number }[] => netOf(map).walks[id];
 /** Rue sans issue d'un péage fermé. */
 export const isShut = (map: MapDef, id: number): boolean => netOf(map).shut[id];
 /** Voie de droite, ou rue ordinaire : d'ici on peut prendre la sortie. */
@@ -221,12 +223,9 @@ function lanesNear(map: MapDef, p: Vec2, reach: number): { list: Lane[]; weight:
 const sameStart = (a: Lane, b: Lane) => Math.hypot(a.points[0].x - b.points[0].x, a.points[0].z - b.points[0].z) < 0.1;
 
 /** Pentes d'une voie courbe à chacun de ses points, en mètres par mètre : elle passe par ses points sans angle. null : tout droit. */
-const slopes = new WeakMap<Lane, Vec2[] | null>();
 function slopesOf(l: Lane): Vec2[] | null {
-  let list = slopes.get(l);
-  if (list !== undefined) return list;
   const { points: p } = l, n = p.length;
-  list = null;
+  let list: Vec2[] | null = null;
   if (n > 2) {
     const chord = (i: number): Vec2 => { const d = distance(p[i], p[i + 1]) || 1; return { x: (p[i + 1].x - p[i].x) / d, z: (p[i + 1].z - p[i].z) / d }; };
     const inner = p.map((_, i) => { const a = chord(Math.max(0, Math.min(n - 2, i - 1))), b = chord(Math.min(n - 2, i)); return { x: (a.x + b.x) / 2, z: (a.z + b.z) / 2 }; });
@@ -236,26 +235,35 @@ function slopesOf(l: Lane): Vec2[] | null {
     inner[n - 1] = { x: 1.5 * c1.x - 0.5 * inner[n - 2].x, z: 1.5 * c1.z - 0.5 * inner[n - 2].z };
     list = inner;
   }
-  slopes.set(l, list);
   return list;
 }
+/** Longueur de chaque morceau d'une voie, et ses pentes. Rangé par numéro : on relit des milliers de points par pas. */
+interface Course { lane: Lane; lens: Float64Array; slopes: Vec2[] | null }
+const courses: Course[] = [];
+function courseOf(l: Lane): Course {
+  const known = courses[l.id];
+  if (known !== undefined && known.lane === l) return known;
+  const { points: p } = l, lens = new Float64Array(p.length);
+  for (let i = 1; i < p.length; i++) lens[i] = Math.hypot(p[i].x - p[i - 1].x, p[i].z - p[i - 1].z);
+  return (courses[l.id] = { lane: l, lens, slopes: slopesOf(l) });
+}
 /** Morceau de la voie où tombe `at`, longueur de ce morceau, et part déjà faite, 0 à 1 (plus au-delà du bout). */
-function pieceAt(l: Lane, at: number): { i: number; len: number; t: number } {
+function pieceAt({ lens }: Course, at: number): { i: number; len: number; t: number } {
   let left = at;
   for (let i = 1; ; i++) {
-    const a = l.points[i - 1], b = l.points[i], len = Math.hypot(b.x - a.x, b.z - a.z);
-    if (left <= len || i === l.points.length - 1) return { i, len, t: left / len };
+    const len = lens[i];
+    if (left <= len || i === lens.length - 1) return { i, len, t: left / len };
     left -= len;
   }
 }
 export function pointAt(l: Lane, at: number): Vec2 {
-  const { i, len, t } = pieceAt(l, at), a = l.points[i - 1], b = l.points[i], s = slopesOf(l);
+  const course = courseOf(l), { i, len, t } = pieceAt(course, at), a = l.points[i - 1], b = l.points[i], s = course.slopes;
   if (!s || t > 1) return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
   const t2 = t * t, t3 = t2 * t, h1 = 2 * t3 - 3 * t2 + 1, h2 = (t3 - 2 * t2 + t) * len, h3 = 3 * t2 - 2 * t3, h4 = (t3 - t2) * len, m = s[i - 1], n = s[i];
   return { x: h1 * a.x + h2 * m.x + h3 * b.x + h4 * n.x, z: h1 * a.z + h2 * m.z + h3 * b.z + h4 * n.z };
 }
 export function headingAt(l: Lane, at: number): number {
-  const { i, len, t } = pieceAt(l, at), a = l.points[i - 1], b = l.points[i], s = slopesOf(l);
+  const course = courseOf(l), { i, len, t } = pieceAt(course, at), a = l.points[i - 1], b = l.points[i], s = course.slopes;
   if (!s || t > 1) return Math.atan2(b.x - a.x, b.z - a.z);
   const d1 = (6 * t * t - 6 * t) / len, d2 = 3 * t * t - 4 * t + 1, d4 = 3 * t * t - 2 * t, m = s[i - 1], n = s[i];
   return Math.atan2(d1 * (a.x - b.x) + d2 * m.x + d4 * n.x, d1 * (a.z - b.z) + d2 * m.z + d4 * n.z);
@@ -294,11 +302,12 @@ interface Flow {
   /** La voiture du joueur, si elle roule ou klaxonne. */
   boss: Vehicle | null;
 }
-const pool: { on: Vehicle[][]; inside: Vehicle[][]; waiting: Vehicle[][] } = { on: [], inside: [], waiting: [] };
+const pool: { on: Vehicle[][]; inside: Vehicle[][]; waiting: Vehicle[][]; /** Pour `startle`, hors du pas. */ seen: Vehicle[][] } = { on: [], inside: [], waiting: [], seen: [] };
 function lists(which: keyof typeof pool, n: number): Vehicle[][] {
   const list = pool[which];
   while (list.length < n) list.push([]);
-  for (const l of list) l.length = 0;
+  // Presque toutes sont déjà vides : écrire leur longueur coûterait bien plus que la lire.
+  for (const l of list) if (l.length) l.length = 0;
   return list;
 }
 export const onRails = (v: Vehicle): boolean => (v.mode === 'circule' || v.mode === 'fuite') && v.lane !== null;
@@ -358,9 +367,10 @@ export function stepFlow(ctx: SimContext, m: MissionState): void {
     ride(f, v);
     if (v.lane && isCalled(v) && atStop(v)) arrive(ctx, v);
     // Parti en manœuvre ou abandonné : les suivants ne doivent plus le compter ici.
-    if (!v.lane) for (const list of [f.on[id], ...f.inside]) { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); }
+    if (!v.lane) { removeFrom(f.on[id], v); for (const list of f.inside) if (list.length) removeFrom(list, v); }
   }
 }
+const removeFrom = (list: Vehicle[], v: Vehicle): void => { const i = list.indexOf(v); if (i >= 0) list.splice(i, 1); };
 /** V4. Au bout de son trajet, arrêté. */
 function atStop(v: Vehicle): boolean {
   const mem = vm(v), left = v.lane!.id === mem.voie ? mem.halte! - v.lane!.at : Infinity;
@@ -1248,9 +1258,9 @@ export function startle(ctx: SimContext, v: Vehicle): void {
   const roll = ctx.rng.next();
   if (roll < T.panic.abandonChance) mem.abandon = true;
   else if (roll < T.panic.abandonChance + T.panic.turnBackChance && v.speed < 9 && mem.depuis === undefined) {
-    const { lanes, junctions } = ctx.map.roads;
+    const { lanes } = ctx.map.roads;
     const f: Flow = {
-      ctx, m: ctx.state.mission!, net: netOf(ctx.map), lanes, on: lanes.map(() => []), inside: [], waiting: junctions.map(() => []),
+      ctx, m: ctx.state.mission!, net: netOf(ctx.map), lanes, on: lists('seen', lanes.length), inside: [], waiting: [],
       things: [], people: [], walks: new Map(), taken: new Set(), grip: 1, urgent: [], boss: null,
     };
     for (const o of ctx.state.traffic.vehicles) if (onRails(o)) f.on[o.lane!.id].push(o);

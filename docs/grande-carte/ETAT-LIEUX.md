@@ -75,6 +75,8 @@ Plus trois comptoirs dans l'allée : `glacier`, `cafe`, `fleurs`. Soit **10 bout
 - **Entrer et sortir** : `take_floor` vers 0 par `porte`. Fermé : `enter_home` avec l'identifiant du lieu, puis celui de la boutique. **Entrer un jour d'ouverture n'est jamais un délit.**
 - **Commandes nouvelles** (`VenueCommand`) : `use_venue`, `test_drive`, `take_display_car`, `sell_wreck`. Pas encore dans l'union : `integrateur` les y ajoute (`V3Command`, `Exclude` d'`EconomyCommand`) dans le même enregistrement que leur passage dans `sim.ts`, sinon `tsc` échoue. Il a mon accord écrit pour ces deux lignes de types.
 - **Commandes complétées** : `buy_car.dealerId` ; `buy_supply`, `phone_buy` et `set_laundering` (`sourceId` = le lieu) acceptent un comptoir de lieu.
+- **Effets** : `VenueData.gains`, par usage, `{ calm?, xp?, health?, food? }` ; pour `manger`, `calm` et `food` de chaque plat. Absent : valeur du code. `food` ne fait rien tant que la faim n'existe pas. `equilibrage` ne remplit `gains` qu'une fois `gainOf` passé à cette forme, sinon le stress devient `NaN` sans erreur `tsc`.
+- **Blanchir dans un lieu** : `set_laundering` avec `sourceId` = le lieu, limite `VenueData.launder`. Au comptoir `blanchir` et ouvert pour régler, de partout pour arrêter. Un lieu n'est compté parmi les sources qu'une fois réglé, et n'est jamais gelé ni saisi : il n'est pas à lui.
 - **Refus, tous existants** : fermé `pas_encore_disponible`, banni `respect_insuffisant`, délai `deja_fait`, essai en cours ou bagarre `pas_au_calme`, trop loin `hors_de_portee`, pas de garage `garage_plein`.
 - **Événements** : `venue_changed`, `venue_used`, `test_drive_changed`, `display_car_taken`, `wreck_sold`.
 - **Essai** : 120 s, vendeur passager. Rendue au vendeur : rien à payer sauf la casse. Pas rendue 30 s après, ou vendeur éjecté : `volee`, un vol de voiture ordinaire. Refusé si recherché.
@@ -125,7 +127,7 @@ Façade vers +Z, largeur x hauteur x profondeur en mètres. Quatre faces finies,
 - Fermeture avec le joueur dedans : `ferme_bientot`, puis il peut toujours sortir. Rester après la fermeture devient une intrusion.
 - Une voiture ne monte pas sur la nappe du dedans : les voitures du Salon sont des meubles, la vraie n'est créée que dehors.
 - `ServiceKind` ne s'agrandit pas : plusieurs tables de `src/ui` en exigent chaque valeur. Les lieux ont leurs propres comptoirs.
-- 30 personnes détaillées au plus, équipe comprise : au-delà de 24 dans un lieu, la police n'a plus de place. Une arrivée de police retire d'abord des clients.
+- Un lieu compte 30 personnes au plus, employés, clients et vigiles. Une arrivée de l'équipe ou de la police retire d'abord des clients : le plafond de 30 personnes détaillées vaut pour tout le monde.
 - Un objet ou un bâtiment déjà enregistré ne change pas de nom ; un ajout va à la fin de sa liste.
 - Sauvegarde : ni plan, ni clients, ni carte du menu. Moins de 5 Ko pour tous les lieux.
 - **Pour la suite** (`docs/PROMPT-SUITE.md`) : courses, faim, sommeil et douche se brancheront sur les mêmes comptoirs. La faim remplacera seulement l'effet de `manger`, et une supérette par quartier sera une ligne de plus.

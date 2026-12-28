@@ -294,11 +294,22 @@ export interface VenueDef {
   indoor: boolean;
   /** Comptoirs du dehors. Ceux du dedans sont dans `SheetLayout.venue`. */
   outside: VenueCounter[];
-  /** Employés, clients au plus fort et vigiles, vus en même temps. Ensemble : 24 au plus. */
+  /** Employés, clients au plus fort et vigiles, vus en même temps. Ensemble : 30 au plus. */
   staff: number;
   clients: number;
   guards: number;
   dealerId?: DealerId;
+}
+/** Ce que rend un passage à un comptoir. Un effet absent garde la valeur du code. */
+export interface VenueGain {
+  /** Points de stress en moins, sur 100. */
+  calm?: number;
+  /** Expérience de corps à corps, pour `entrainer`. */
+  xp?: number;
+  /** Part de la vie maximale rendue, 0 à 1, pour `soigner`. Absent : tout ce qui se soigne. */
+  health?: number;
+  /** Points de faim en moins, sur 100. Sans effet tant que la faim n'existe pas dans `PlayerState`. */
+  food?: number;
 }
 /** Une ligne de `src/data/lieux.json`, clé = `QuarterBuilding.id`. Le plan du dedans n'y est pas : `world/venue`. */
 export interface VenueData {
@@ -309,12 +320,14 @@ export interface VenueData {
   dealerId?: DealerId;
   /** Dedans, en cases du modèle, depuis le coin arrière gauche de la façade. Absent : l'emprise moins un rang de murs. */
   inside?: [x: number, z: number, w: number, d: number];
-  /** `calm` : points de stress en moins. */
-  menu?: { name: string; price: number; calm: number }[];
+  /** `calm` et `food` : comme `VenueGain`, plat par plat. Pour `manger`, c'est la carte qui compte, pas `gains`. */
+  menu?: { name: string; price: number; calm: number; food?: number }[];
   /** Prix d'un passage au comptoir, et délai avant le suivant, en heures de jeu. */
   prices?: Partial<Record<VenueUse, number>>;
   waits?: Partial<Record<VenueUse, number>>;
-  /** Argent sale accepté par jour. */
+  /** Effets par usage : `danser`, `entrainer`, `laver`, `soigner`, `chambre`. */
+  gains?: Partial<Record<VenueUse, VenueGain>>;
+  /** Limite sûre du comptoir `blanchir` : argent sale par jour. Absent : ce lieu ne blanchit pas. */
   launder?: number;
   /** Boutiques, dans l'ordre du plan. Une seule, `salle`, s'il n'y en a pas d'autre. */
   shops?: Record<string, string>;
@@ -712,7 +725,7 @@ export interface FinanceState {
   dirty: number;
   /** Objets volés déposés à la planque. */
   goods: Good[];
-  /** Clé = `BusinessId` ou `PropertyDef.id`. Une source absente ne blanchit rien. */
+  /** Clé = `BusinessId`, `PropertyDef.id` ou `VenueDef.id`. Une source absente ne blanchit rien. */
   launder: Record<string, LaunderState>;
   /** Jour de `clockOf` déjà compté : les totaux du jour repartent quand il change. */
   day: number;
@@ -893,6 +906,7 @@ export type FinanceCommand =
   | { type: 'sell_goods'; fenceId: FenceId; goodIds: EntityId[] }
   /** Outils et sacs chez un receleur, masque et tenues en boutique. */
   | { type: 'buy_supply'; supplyId: SupplyId }
+  /** `sourceId` : `BusinessId`, `PropertyDef.id` ou `VenueDef.id`. Un lieu se règle à son comptoir `blanchir`, et s'arrête (0) de partout. */
   | { type: 'set_laundering'; sourceId: string; daily: number }
   | { type: 'hire_lawyer' }
   /** Planque : argent sale entre la cachette et ses poches. Positif = il en prend. */
@@ -977,6 +991,8 @@ export type V3Event =
   | { type: 'guard_reacted'; towerId: string; unitId: EntityId; pos: Vec2; what: 'laisse' | 'refuse' | 'appelle' }
   /** `ferme_bientot` : les clients s'en vont, on est prié de sortir. */
   | { type: 'venue_changed'; venueId: string; change: 'ouvre' | 'ferme_bientot' | 'ferme' | 'banni' }
+  /** Rideau d'une boutique, une annonce par boutique. Seulement si le joueur est dans le lieu. */
+  | { type: 'shutter_moved'; venueId: string; shopId: string; change: 'leve' | 'baisse' | 'force'; pos: Vec2 }
   | { type: 'venue_used'; venueId: string; counterId: string; use: VenueUse; pos: Vec2; money: number }
   | { type: 'test_drive_changed'; dealerId: DealerId; vehicleId: EntityId; change: 'debut' | 'rendue' | 'volee'; until: number }
   | { type: 'display_car_taken'; dealerId: DealerId; vehicleId: EntityId; pos: Vec2 }

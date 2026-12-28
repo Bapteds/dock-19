@@ -14,7 +14,7 @@ import { doorState, homeById, sheetLayout } from '../world';
 import { GRAVITY, HEARD, num, placeIn, addStep, inSight, inline, isOpen, lastAct, outing, person, personIdOf, putClue, range, sceneOf, victimName } from './common';
 import { bodiesOf, callEmergency } from './emergency';
 import { found, heardAt, heardPlace, planBurglary, planHome, planStreet, replan, seesDoor, witnessed } from './discover';
-import { dwellerOf, gap, isIndoors, lodgingOf, placeIdAt, setLodging, towerAt, upstairsName } from './place';
+import { dwellerOf, gap, isIndoors, lodgingOf, placeIdAt, setLodging, strangerUnit, towerAt, upstairsName } from './place';
 import { hearers, sawIt, showsFace, watchers } from './sight';
 import { addTraceAt } from './traces';
 
@@ -379,7 +379,7 @@ function told(ctx: SimContext, pos: Vec2, who: string | null, u: Unit | null, sa
   const { state } = ctx, near = caseNear(ctx, saw ? pos : heardPlace(state, pos));
   // L'épicier qu'on braque est déjà compté sous le nom du gérant.
   if (near && u?.enemy === 'epicier' && near.clues.some((c) => c.ref === CLERK)) witnessed(ctx, near, null, CLERK, saw);
-  else if (near) witnessed(ctx, near, who, person(state, who)?.name ?? (u && who ? u.name : null), saw);
+  else if (near) witnessed(ctx, near, who, person(state, who)?.name ?? (u && isUpstairs(u.pos) ? strangerUnit(state, sceneOf(ctx.map, near), u) : u && who ? u.name : null), saw);
   else if (!saw) heardAt(ctx, pos, who);
 }
 /** Un voisin sans corps raccroche. Vrai : c'était lui. Il parle d'un bruit ou d'une porte, jamais de quelqu'un. */
@@ -393,10 +393,10 @@ function neighbourCalled(ctx: SimContext, e: EventOf<'call_stopped'>): boolean {
     return door !== undefined && gap(door, e.pos) < 0.5;
   });
   if (key === undefined) return false;
-  const what = String(memo[key]), who = dwellerOf(state, map, key.slice('voisin_'.length));
+  const what = String(memo[key]), at = homeById(map, what)?.doorOutside ?? e.pos, who = dwellerOf(state, map, key.slice('voisin_'.length), at);
   delete memo[key];
   if (what === 'porte') { seesDoor(ctx, e.pos, who); return true; }
-  const at = homeById(map, what)?.doorOutside ?? e.pos, file = caseNear(ctx, at);
+  const file = caseNear(ctx, at);
   if (file) witnessed(ctx, file, who.id, who.name, false); else heardAt(ctx, at, who.id, true);
   return true;
 }

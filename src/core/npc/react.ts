@@ -85,7 +85,8 @@ export function decide(s: Scene, mind: Mind, u: Unit, level: Threat['level'], wi
 function vigileChoice(s: Scene, mind: Mind, level: Threat['level'], without: readonly Reaction[]): Reaction {
   if (level === 2) return s.ctx.rng.chance(YIELDS) ? 'obeir' : 'faire_semblant';
   const here = openVenue(s.ctx.state, s.ctx.map), staffed = here !== null && isVenueOpen(s.ctx.state, here.venue.id), calls = mind.memo.appele !== true && mind.memo.tait !== true && mayCall(s, mind);
-  const armed = s.team.some((o) => o.weapon.id !== 'poings'), order: Reaction[] = armed ? ['appeler', 'se_cacher'] : staffed ? ['se_battre', 'appeler', 'se_cacher'] : ['appeler', 'se_battre', 'se_cacher'];
+  // Une arme, ou un véhicule qu'il ne rattrapera pas.
+  const armed = s.team.some((o) => o.weapon.id !== 'poings') || (s.player !== null && s.player.vehicleId !== null), order: Reaction[] = armed ? ['appeler', 'se_cacher'] : staffed ? ['se_battre', 'appeler', 'se_cacher'] : ['appeler', 'se_battre', 'se_cacher'];
   return order.find((r) => !without.includes(r) && (r !== 'appeler' || calls)) ?? 'obeir';
 }
 

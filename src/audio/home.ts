@@ -229,6 +229,8 @@ export class HomeSounds {
         const pos = home && cell ? this.spot(home, cell) : unitById(state, e.unitId)?.pos;
         // La porte de l'immeuble a son propre événement.
         if (!pos || (!home && batch.some((o) => o.type === 'tower_door'))) return true;
+        // Le rideau d'une boutique a son propre événement.
+        if (batch.some((o) => o.type === 'shutter_moved' && e.homeId === `${o.venueId}/0/${o.shopId}`)) return true;
         if (e.way === 'force') { engine.duck(0.4, 0.3); this.at('porte_forcee', pos, {}, 18); }
         else if (e.way === 'fenetre') this.at('fenetre_forcee', pos);
         // Boutique d'un lieu : pas de porte, un rideau, seulement si une serrure vient de céder. Sinon on y entre sans un bruit.

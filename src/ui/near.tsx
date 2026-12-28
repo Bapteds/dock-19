@@ -22,7 +22,7 @@ import { slow } from './hero';
 import { Safe } from './safe';
 import { store, useMission } from './store';
 import { REASONS, money } from './text';
-import { FloorTag, Lift, Mailboxes, lockOf } from './tower';
+import { FloorTag, GuardHint, Lift, Mailboxes, lockOf } from './tower';
 import { CarCard, returnCar } from './dealers';
 import { Counter, ShutDoor, windowOffer } from './venues';
 
@@ -76,7 +76,7 @@ export function NearHero() {
     follow();
     return () => cancelAnimationFrame(raf);
   }, []);
-  return <div class="pres" ref={ref} data-hud><Safe name="menace et serrure"><Threaten /><Lock /></Safe><Safe name="fiches"><Found /><Lift /><Mailboxes /><CarCard /><Counter /><ShutDoor /></Safe><Safe name="touche Agir"><Act /></Safe><Safe name="étage"><FloorTag /></Safe></div>;
+  return <div class="pres" ref={ref} data-hud><Safe name="menace et serrure"><Threaten /><Lock /></Safe><Safe name="fiches"><Found /><Lift /><Mailboxes /><CarCard /><Counter /><ShutDoor /><GuardHint /></Safe><Safe name="touche Agir"><Act /></Safe><Safe name="étage"><FloorTag /></Safe></div>;
 }
 
 /** Une arme levée se sent jusqu'à deux fois la portée de la voix, à 15 degrés près : comme dans `npc/react.ts`. */

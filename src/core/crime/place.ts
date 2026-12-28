@@ -4,7 +4,7 @@
  * deux étages l'un sur l'autre ne sont pas au même endroit, et la rue n'est à aucun des deux.
  */
 import { distance, inRect, isUpstairs, wayAt } from '../query';
-import type { CaseFile, GameState, HomeDef, MapDef, TowerDef, Vec2 } from '../types';
+import type { CaseFile, GameState, HomeDef, MapDef, TowerDef, Unit, Vec2 } from '../types';
 import { isAsleep, mailboxes, presentAt } from '../npc';
 import { flatsOf, floorName, floorOf, homeById, inHome, ontoPlan } from '../world';
 
@@ -45,12 +45,25 @@ export const upstairsName = (map: MapDef, p: Vec2): string => `${wayAt(map, p)?.
 
 /** Quelqu'un de l'immeuble. `id` null : derrière une porte qui ne s'ouvre jamais, il n'a qu'un nom. */
 export interface Neighbour { id: string | null; name: string }
-/** Celui qui vit derrière cette porte, éveillé si possible. */
-export function dwellerOf(state: GameState, map: MapDef, homeId: string): Neighbour {
+/**
+ * Celui que la police ne sait pas nommer, pour un fait à `at`. `id` : son identifiant dans `npc`, même hors du recensement (gardien, logement fermé).
+ * Dans un immeuble, personne n'est un passant.
+ */
+export function strangerAt(at: Vec2, id: string | null): string {
+  const floor = floorOf(at);
+  if (floor === null) return 'Un passant';
+  if (id?.endsWith(':gardien')) return 'Le gardien';
+  return floor > 0 && id !== null && Number(id.split(':')[0].split('/')[1]) === floor ? 'Un voisin de palier' : "Un habitant de l'immeuble";
+}
+/** Le même, pour une unité : elle sait d'où elle vient même si le recensement l'ignore. */
+export const strangerUnit = (state: GameState, at: Vec2, u: Unit | null): string => strangerAt(at, u ? state.npc.minds[u.id]?.residentId ?? null : null);
+/** Celui qui vit derrière cette porte, éveillé si possible. `at` : l'endroit dont il parle. */
+export function dwellerOf(state: GameState, map: MapDef, homeId: string, at: Vec2): Neighbour {
   const home = homeById(map, homeId) ? presentAt(state, homeId) : [], who = home.find((r) => !isAsleep(r, state.time.now)) ?? home[0];
   if (who) return { id: who.id, name: who.name };
   const tower = map.towers.find((t) => homeId.startsWith(`${t.id}/`)), name = tower && mailboxes(state, map, tower).find((m) => m.homeId === homeId)?.name;
-  return { id: null, name: name ? `Un voisin de palier (${name})` : 'Un voisin de palier' };
+  const label = strangerAt(at, homeId);
+  return { id: null, name: name ? `${label} (${name})` : label };
 }
 /**
  * Qui passe là en ce moment : ceux de l'étage d'abord, puis ceux du dessus par l'escalier ; tout l'immeuble par le hall. `except` : logement qui ne
@@ -64,5 +77,5 @@ export function passersAt(state: GameState, map: MapDef, at: Vec2, night: boolea
   if (here.length) return here;
   const above = own.filter((h) => h.floor! > floor).flatMap(awake);
   if (above.length || night || floor === 0) return above;
-  return mailboxes(state, map, tower).map((m) => m.homeId).filter((id) => id.startsWith(`${tower.id}/${floor}/`) && !own.some((h) => h.id === id)).map((id) => dwellerOf(state, map, id));
+  return mailboxes(state, map, tower).map((m) => m.homeId).filter((id) => id.startsWith(`${tower.id}/${floor}/`) && !own.some((h) => h.id === id)).map((id) => dwellerOf(state, map, id, at));
 }

@@ -314,12 +314,14 @@ function aloft(ground: Full): Full {
 export const solidFrom = (level: number | undefined): Full => (level ? aloft(solid) : solid);
 
 const feet = new WeakMap<MapDef, Set<number>>();
+/** Le dernier lu : la même carte revient à chaque case. */
+let lastFeet: { map: MapDef; set: Set<number> } | null = null;
 /**
  * Barrière au pied d'une rampe, vue du sol : pleine. Sans cela, une voiture la traverse, puis elle apparaît sous ses roues et la pousse de
  * côté dès que son milieu monte sur la rampe. Plus haut, rien ne change : on ne monte pas par là.
  */
 function rampRail(map: MapDef, i: number): boolean {
-  let set = feet.get(map);
+  let set = lastFeet?.map === map ? lastFeet.set : feet.get(map);
   if (!set) {
     feet.set(map, (set = new Set()));
     for (const [k, h] of map.deck) {
@@ -330,6 +332,7 @@ function rampRail(map: MapDef, i: number): boolean {
       }
     }
   }
+  if (lastFeet?.map !== map) lastFeet = { map, set };
   return set.has(i);
 }
 
@@ -415,6 +418,8 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
   const best = contact, { offsets, corners, short = 1 } = shape, { map } = ctx, n = offsets.length, all = n + (corners?.length ?? 0);
   let { r } = shape;
   const level = map.deck.size ? (p.level = levelAt(map, p, p.level ?? 0)) : 0;
+  /** Lecture à bas prix (`onceSolid`) : autant écarter tout de suite une case vide. */
+  const cheap = full !== solid;
   if (level) full = aloft(full);
   const slants = !level && map.slants.size ? slantsOf(map) : null;
   const parked = stillCars(ctx), fixed = placedCars(map);
@@ -456,6 +461,7 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
           // Sa case ne compte que si autre chose la remplit, ou si l'intérieur du bâtiment est ouvert.
           if (stands && slants!.filled.has(cellIndex(map, cx, cz))) continue;
         }
+        if (cheap && !full(ctx, cx, cz)) continue;
         const cell = cellIndex(map, cx, cz), cars = level ? undefined : fixed.get(cell) ?? parked.get(cell);
         if (cars) {
           if (!full(ctx, cx, cz)) continue;
@@ -479,6 +485,8 @@ export function touch(ctx: SimContext, p: Pose3, shape: Shape, discs: readonly D
         } else {
           dx = x - Math.max(cx, Math.min(cx + 1, x));
           dz = z - Math.max(cz, Math.min(cz + 1, z));
+          // Hors de portée à coup sûr : inutile de mesurer au plus juste.
+          if (dx * dx + dz * dz > r * r * 1.000001) continue;
           const d = Math.hypot(dx, dz);
           depth = r - d;
           if (depth <= best.depth || !full(ctx, cx, cz)) continue;

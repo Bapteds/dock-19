@@ -73,7 +73,7 @@ export function checkVenueCommand(state: GameState, map: MapDef, c: UseVenue): R
 }
 /** Ce que coûte un passage, et ce qu'il calme. */
 function offerOf(venueId: string, use: VenueUse, item = 0): Offer | null {
-  return use === 'manger' ? VENUES[venueId].menu?.[item] ?? null : { price: VENUES[venueId].prices?.[use] ?? 0, calm: use === 'danser' ? gainOf(venueId, use) : 0 };
+  return use === 'manger' ? VENUES[venueId].menu?.[item] ?? null : { price: VENUES[venueId].prices?.[use] ?? 0, calm: gainOf(venueId, use).calm ?? 0 };
 }
 
 export function applyVenueCommand(ctx: SimContext, c: UseVenue): RejectReason | null {

@@ -24,6 +24,7 @@ import { Bar, Purses, Ring } from './parts';
 import { strolling } from './places';
 import { Safe } from './safe';
 import { store, useGame, useMission } from './store';
+import { awayMen } from './tower';
 import { PrisonLine, inPrison } from './prison';
 import { BODY, clock, itemData, kmh } from './text';
 import { hourOf } from './text-v4';
@@ -130,14 +131,16 @@ function Wheel({ s, u }: { s: GameState; u: Unit }) {
 }
 /** Ses hommes : un anneau chacun, un décompte s'il est à terre. */
 function Followers() {
-  const m = useMission((x, s) => team(x).filter((u) => u !== hero(s)).map((u) => `${u.id}${u.life}${Math.ceil(u.hp)}${Math.ceil(u.downTimeLeft ?? -1)}${u.vehicleId}`).join());
-  const men = team(m).filter((u) => u !== hero() && u.life !== 'parti');
+  const m = useMission((x, s) => team(x).filter((u) => u !== hero(s)).map((u) => `${u.id}${u.life}${Math.ceil(u.hp)}${Math.ceil(u.downTimeLeft ?? -1)}${u.vehicleId}`).join() + awayMen(s).map(({ unit: u, at }) => `${u.id}${u.life}${Math.ceil(u.hp)}${at}`).join());
+  // Par numéro : chacun garde sa place dans la rangée quand il change d'étage.
+  const men = [...team(m).filter((u) => u !== hero() && u.life !== 'parti').map((unit) => ({ unit, at: '' })), ...awayMen(store.api.getState()!)].sort((a, b) => a.unit.id - b.unit.id);
   if (!men.length) return null;
   return (
     <ul class="perso-suite" aria-label="Tes hommes">
-      {men.map((u) => (
-        <li key={u.id} class={u.life} title={u.name}>
+      {men.map(({ unit: u, at }) => (
+        <li key={u.id} class={`${u.life} ${at ? 'ailleurs' : ''}`} title={at ? `${u.name}, ${at}` : u.name}>
           <Ring small id={u.manId ?? u.id} value={isActive(u) ? u.hp : 0} max={u.stats.maxHp} />
+          {at && <small>{at}</small>}
           {u.life === 'a_terre' && u.downTimeLeft !== null && <><b class="chiffre">{clock(u.downTimeLeft)}</b>{u.vehicleId !== null && <small class="doux">arrêté en voiture</small>}</>}
         </li>
       ))}

@@ -8,6 +8,8 @@ import type { KeyAction } from '../app/keys';
 import { isPhoneOut } from '../core/phone';
 import { distance, isActive, isUpstairs } from '../core/query';
 import type { Command, GameState, Unit } from '../core/types';
+import { homeById, homeFacts, isVenueOpen, venueAt, venueState } from '../core/world';
+import { VENUES } from '../data';
 import { isAlerted } from './blame';
 import { ride } from './cars';
 import { hero, isDirectView, others, proposal } from './direct';
@@ -73,6 +75,8 @@ export function watchGuides(s: GameState): void {
   const driving = me ? me.vehicleId !== null : !!ride()?.driver;
   if (!driving) trip = false;
   // Au volant, les touches de la marche n'aident plus, et l'inverse.
+  // Sorti du magasin ou passé client : ce conseil ne parle plus de ce qu'il a devant lui.
+  if ((store.local.guide === 'dedans' && !isBurglar(s)) || (store.local.guide === 'client' && !isCustomer(s))) closeGuide();
   if (me && store.local.guide === (driving ? 'perso' : 'volant')) finishGuide();
   // L'annonce de la sortie dit déjà quoi faire : le reste attend qu'elle soit lue.
   if (store.local.guide || store.local.announce) return;
@@ -86,9 +90,20 @@ export function watchGuides(s: GameState): void {
 }
 /** Le premier vol, au moment où chaque chose se présente. */
 function theft(s: GameState, me: Unit): (GuideId | false)[] {
-  const { active, list } = s.homes, inside = active !== null && active.enteredBy !== null;
+  const { active, list } = s.homes, inside = isBurglar(s);
   const near = !inside && me.vehicleId === null && !isUpstairs(me.pos) && store.api.map.homes.some((h) => distance(h.doorOutside, me.pos) < DOOR && list[h.id]!.restUntil <= s.time.now);
-  return [near && 'maison', inside && 'dedans', !inside && s.player.bag.length > 0 && 'vendre'];
+  return [isCustomer(s) && 'client', near && 'maison', inside && 'dedans', !inside && s.player.bag.length > 0 && 'vendre'];
+}
+/** Chez quelqu'un où il n'a rien à faire. Une boutique ouverte où il est entré par la porte, son logement ou sa chambre louée : non. */
+function isBurglar(s: GameState): boolean {
+  const { active } = s.homes, home = active?.enteredBy ? homeById(store.api.map, active.homeId) : null;
+  if (!home || homeFacts(s, home.id)?.owned || venueState(s, home.id.split('/')[0]!).room?.homeId === home.id) return false;
+  return home.kind !== 'commerce' || active!.enteredBy !== 'cle';
+}
+/** Dans un lieu ouvert qui a une carte, sans avoir forcé la porte. */
+function isCustomer(s: GameState): boolean {
+  const here = venueAt(s, store.api.map);
+  return !!here && !!VENUES[here.id]?.menu?.length && isVenueOpen(s, here.id) && !isBurglar(s);
 }
 /** Mètres d'une porte où le conseil du premier cambriolage arrive. */
 const DOOR = 6;
@@ -143,6 +158,7 @@ export function GuideCard() {
     ville: ['Ici, un autre gang tient les rues', <><K of="carte" /> la carte de la ville</>],
     maison: ['Cette maison se cambriole', <HomeLine />, 'La nuit, ou quand il n\'y a personne'],
     dedans: [<>Devant un meuble, <K of="agir" /> fouiller</>, <><K of="accroupi" /> te baisser, sans bruit</>, <><K of="sac" /> ton sac : prends ce qui vaut le plus</>],
+    client: [<>Au comptoir, <K of="agir" /> pour acheter</>],
     prison: ['Gagne des alliés, ou travaille à l\'atelier', 'Prépare ton évasion dans les cellules'],
     vendre: ['Un receleur rachète ça contre de l\'argent sale', <><K of="carte" /> pour le trouver</>],
   };

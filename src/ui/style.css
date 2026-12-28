@@ -572,3 +572,5 @@ dialog.bilan { width: min(46rem, 94vw); padding: 1.3rem 1.7rem; } .bilan > heade
 /* Un délit parmi les choix : le rouge pâle des mauvaises nouvelles, celui de « Voiture volée ». */
 #ui .invite .delit { color: #ffb0a8; }
 .petite-fiche.comptoir { width: max-content; min-width: 13.5rem; } .petite-fiche.comptoir > button { white-space: nowrap; } .petite-fiche.comptoir small { margin-left: .8rem; }
+/* Laissé à un autre étage : son portrait reste, un peu éteint. */
+.perso-suite .ailleurs .anneau { opacity: .5; } .perso-suite .ailleurs small { color: var(--clair); font: 600 .8rem/1 var(--etroit); } .perso-suite.loin { margin: .3rem 0 0 .2rem !important; }

@@ -7,7 +7,7 @@ import { atHome } from '../property/keys';
 import { distance, inRect, isActive, isUpstairs, newId, unitById } from '../query';
 import { PLAYER_ID, type EntityId, type GameState, type SimContext, type Trace, type TraceKind, type Vec2 } from '../types';
 import { lineOfSight } from '../world';
-import { gap, homeAt, setLodging } from './place';
+import { gap, homeAt, setLodging, strangerUnit } from './place';
 import { addStep, inSight, inline, lastAct, linkClue, outing, personIdOf, putClue, range } from './common';
 
 const T = CRIME.traces;
@@ -115,7 +115,7 @@ function noticeStain(ctx: SimContext, caseId: EntityId): void {
   for (const u of state.mission?.units ?? []) {
     if (!isActive(u) || u.faction === 'equipe' || u.faction === 'gang') continue;
     if (u.enemy === 'agent' || u.enemy === 'inspecteur') { if (sees(u.pos, T.stainPolice)) { noticed(null, 'Un agent'); return; } continue; }
-    if (u.ai?.role !== 'secours' && u.id !== file.memo.patient && tells(u.id, u.pos)) { const id = personIdOf(state, u); noticed(id, id ? u.name : 'Un passant'); return; }
+    if (u.ai?.role !== 'secours' && u.id !== file.memo.patient && tells(u.id, u.pos)) { const id = personIdOf(state, u); noticed(id, id ? u.name : strangerUnit(state, u.pos, u)); return; }
   }
   for (const w of state.crowd.walkers) if (tells(w.id, w.pos)) { const id = w.personId ?? null; noticed(id, (id && personOf(state, id)?.name) || 'Un passant'); return; }
   function tells(id: EntityId, at: Vec2): boolean {

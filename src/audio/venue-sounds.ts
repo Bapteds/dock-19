@@ -39,6 +39,21 @@ export const VENUE_SOUNDS = {
     thud(s, 1.4, 120, 0.6, 0.04);
     s.modes(1.4, [[240, 0.35, 0.06], [470, 0.22, 0.04]], 0.05);
   }, { variants: 2, rate: 32000, priority: 2, wet: 0.5, gap: 0.18 }),
+  /** On le force : la barre mord, la tôle hurle et se plie, les lames arrachées retombent. Ni régulier, ni roulant comme un rideau qu'on manœuvre. */
+  rideau_force: def(1.7, 0.85, (s) => {
+    thud(s, 0, 74, 1.2, 0.08);
+    s.modes(0, [[205, 0.8, 0.1], [367, 0.7, 0.08], [713, 0.55, 0.06], [1490, 0.35, 0.035]], 0.06);
+    s.noise({ gain: 1, hold: 0.006, decay: 0.05, filter: 'bp', from: 1700, to: 600, sweep: 0.05, q: 0.6 });
+    for (const [at, f, g] of [[0.16, 1180, 0.8], [0.37, 1560, 0.6]] as const) {
+      s.noise({ at, gain: g, attack: 0.03, hold: 0.13, decay: 0.035, filter: 'bp', from: f, to: f * 1.45, sweep: 0.16, q: 11 });
+      s.tone({ at, from: f * 0.5, to: f * 0.74, sweep: 0.16, gain: g * 0.3, attack: 0.02, hold: 0.12, decay: 0.03, shape: 'scie' });
+    }
+    s.drive(1.5);
+    thud(s, 0.62, 92, 1.1, 0.07);
+    s.modes(0.62, [[240, 0.8, 0.12], [431, 0.6, 0.1], [905, 0.4, 0.05]], 0.05);
+    s.crack(0.62, 0.8, 0.0012);
+    for (let i = 0; i < 9; i++) slat(s, 0.7 + rand(0, 1) ** 1.6 * 0.6, rand(0.15, 0.5), rand(1200, 2300));
+  }, { variants: 2, rate: 32000, priority: 4, wet: 0.8, gap: 0.25 }),
   /** Trois notes qui descendent : le lieu va fermer. */
   annonce_lieu: def(3, 0.24, (s) => {
     for (const [i, n] of [76, 72, 67].entries()) bell(s, i * 0.42, n, 0.7, 0.42, 0.5);

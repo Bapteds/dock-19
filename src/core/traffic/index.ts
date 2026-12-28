@@ -7,19 +7,20 @@
  * voies. `plan` : chemins. `boarding` : monter, descendre.
  * `calls` : V4, secours et voitures de contrat, sur les mêmes voies. `damage` : chocs, feu, explosion, personnes renversées. `common` : formes et collisions.
  */
-import { warmPaths } from './plan';
+import { manoeuvre, streetPath, warmPaths } from './plan';
 import { TRAFFIC, VEHICLES } from '../../data';
 import { placeForReturn } from '../property/places';
-import { angleDelta, clamp, distance, isActive, plateOf } from '../query';
+import { angleDelta, clamp, distance, isActive, plateOf, rectCenter } from '../query';
+import { createRng, seedRng } from '../rng';
 import { DRIVE_STYLES } from '../types';
 import type {
   EntityId, GameState, MissionState, Order, Pose, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
   Vec2, Vehicle, VehicleId,
 } from '../types';
-import { stepCalls, stepTowed } from './calls';
+import { rehearseCall, stepCalls, stepTowed } from './calls';
 import { checkBoard, makeVehicle, park, seat, sit, stepExits, takeWheel } from './boarding';
 import { slide, warmYard } from './bump';
-import { driverOf, driveStyleOf, hasCrew, isBought, isCalled, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, warmTouch, type DriveInputAide } from './common';
+import { driverOf, driveStyleOf, fromLocal, hasCrew, isBought, isCalled, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, warmTouch, type DriveInputAide } from './common';
 import { honk, runOver, smash, stepBurning } from './damage';
 import { clearDrive, readOrder, stepDriven } from './drive';
 import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
@@ -64,7 +65,25 @@ function warm(ctx: SimContext): void {
   warmTouch(ctx);
   warmYard(ctx.map);
   if (ctx.state.mission?.sortie) warmPaths(ctx);
+  rehearse(ctx);
 }
+/**
+ * Un tracé, un demi-tour ou un appel aux secours coûtent bien plus cher les premières fois que le navigateur les exécute. On en fait quelques-uns ici, derrière
+ * l'écran de chargement, avec une voiture qui n'existe pas : ni l'état, ni ses numéros, ni son hasard ne bougent.
+ */
+function rehearse(real: SimContext): void {
+  const { map } = real, { lanes } = map.roads, dice = seedRng(1), ctx: SimContext = { ...real, state: { ...real.state }, rng: createRng(() => dice) }, home = rectCenter(map.hideout.entrance);
+  const near = lanesAround(map, home, 100).filter((l) => l.junction === null && l.opposite !== null && l.length > 30);
+  for (let i = 0; i < Math.min(REHEARSALS, near.length); i++) {
+    const lane = near[Math.floor((i * near.length) / REHEARSALS)], other = lanes[lane.opposite!], far = near[(i * 7 + 3) % near.length], at = lane.length / 2;
+    const car = makeVehicle(ctx, 'voiture_a', pointAt(lane, at), headingAt(lane, at), 'police', 'conduit'), back = project(other, car.pos).at;
+    rehearseCall(ctx, i % 2 ? 'ambulance' : 'voiture_police', car.pos);
+    streetPath(ctx, car, pointAt(far, far.length / 2), [], i % 2 === 0);
+    // Une fois sur deux, il part serré contre quelque chose.
+    manoeuvre(ctx, car, [-3, 0, 3, 6, 9].map((d) => ({ ...pointAt(other, back + d), h: headingAt(other, back + d) })), 0.4, i % 2 ? [{ ...fromLocal(car, 0, 1.8), r: 1, vx: 0, vz: 0, soft: false, id: 0 }] : []);
+  }
+}
+const REHEARSALS = 12;
 
 /** Un pas, après `ai` et avant `combat`. En mission lancée du menu, ne fait rien. */
 export function stepTraffic(ctx: SimContext): void {

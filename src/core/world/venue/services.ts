@@ -7,7 +7,7 @@ import { gainXp } from '../../economy/men';
 import { dropKey, giveKey } from '../../player/bag';
 import { playerUnit } from '../../player/move';
 import { distance, isActive } from '../../query';
-import type { GameState, MapDef, RejectReason, SimContext, Unit, VenueUse } from '../../types';
+import type { GameState, MapDef, RejectReason, SimContext, Unit, VenueGain, VenueUse } from '../../types';
 import { homeById, inHome } from '../home/flats';
 import { towerById } from '../sheet';
 import { venueMarks, venueState } from './facts';
@@ -18,16 +18,16 @@ interface Service {
   apply?: (ctx: SimContext, venueId: string, unit: Unit) => void;
 }
 
-/** Points de stress en moins, ou expérience. `gains` de `lieux.json` prime dès qu'il existe. */
-const GAINS: Partial<Record<VenueUse, number>> = { danser: 20, entrainer: PHONE.friends.xp };
-export const gainOf = (venueId: string, use: VenueUse): number => (VENUES[venueId] as { gains?: Partial<Record<VenueUse, number>> }).gains?.[use] ?? GAINS[use] ?? 0;
+/** Effets d'un usage sans ligne dans `gains` de `lieux.json`. Chaque effet manquant garde le sien. `food` : rien tant que la faim n'existe pas. */
+const GAINS: Partial<Record<VenueUse, VenueGain>> = { danser: { calm: 20 }, entrainer: { xp: PHONE.friends.xp } };
+export const gainOf = (venueId: string, use: VenueUse): VenueGain => ({ ...GAINS[use], ...VENUES[venueId].gains?.[use] });
 
 export const SERVICES: Partial<Record<VenueUse, Service>> = {
   manger: {},
   danser: {},
-  entrainer: { apply: (ctx, venueId) => { gainXp(ctx, ctx.state.player.man, 'corps_a_corps', gainOf(venueId, 'entrainer')); } },
+  entrainer: { apply: (ctx, venueId) => { gainXp(ctx, ctx.state.player.man, 'corps_a_corps', gainOf(venueId, 'entrainer').xp ?? 0); } },
   laver: { check: (state) => (isStained(state) ? null : 'inutile'), apply: (ctx) => clean(ctx) },
-  soigner: { check: (state) => (patientOf(state) ? null : 'inutile'), apply: (ctx) => treat(ctx, patientOf(ctx.state)!) },
+  soigner: { check: (state) => (patientOf(state) ? null : 'inutile'), apply: (ctx, venueId) => treat(ctx, patientOf(ctx.state)!, gainOf(venueId, 'soigner').health) },
   chambre: {
     check: (state, map, venueId) => (venueState(state, venueId).room ? 'deja_fait' : towerById(map, venueId)?.doors?.length ? null : 'introuvable'),
     apply: (ctx, venueId) => {
@@ -49,12 +49,12 @@ function patientOf(state: GameState): Unit | null {
 }
 /** Il ne sert qu'à `combat`, qui seul écrit la vie et les blessures : jamais ajouté à la mission. */
 const doctorFor = (u: Unit): Unit => ({ ...u, id: -1, manId: null, accessory: 'trousse_soins', accessoryUses: 1, order: null, path: [], pos: { ...u.pos }, memo: { act: null } });
-/** Autant de gestes qu'il en faut, une seule annonce. */
-function treat(ctx: SimContext, u: Unit): void {
-  const mission = ctx.state.mission!, before = u.hp, quiet: SimContext = { ...ctx, emit: () => {} };
+/** Autant de gestes qu'il en faut, une seule annonce. `share` : s'arrête dès qu'il a repris cette part de sa vie. */
+function treat(ctx: SimContext, u: Unit, share = 1): void {
+  const mission = ctx.state.mission!, before = u.hp, enough = before + share * u.stats.maxHp, quiet: SimContext = { ...ctx, emit: () => {} };
   for (let i = 0; i < 20; i++) {
     const doctor = doctorFor(u);
-    if (checkHeal(doctor, u)) break;
+    if ((i && u.hp >= enough) || checkHeal(doctor, u)) break;
     execHeal(quiet, mission, doctor, u.id);
     doctor.actionLeft = 0;
     execHeal(quiet, mission, doctor, u.id);

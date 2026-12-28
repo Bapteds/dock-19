@@ -14,7 +14,7 @@ import {
   type Disc, type DriveInputAide, type Pose3, onRoadway, poseOf,
 } from './common';
 import { headingAt, pointAt, project } from './flow';
-import { ARC, manoeuvre, RUB, streetPath, TIGHT, warmPaths, type Target } from './plan';
+import { ARC, manoeuvre, onceSolid, RUB, streetPath, TIGHT, warmPaths, type Target } from './plan';
 import { lanesAround } from '../world';
 import { onMotorway } from '../world/deck';
 
@@ -535,6 +535,7 @@ function nearestIndex(path: Path, p: Vec2, from: number): number {
   return best;
 }
 
+const NOTHING: readonly Disc[] = [];
 const VERIFY_STEP = 60, MAX_DETOURS = 4;
 /** Faux si l'endroit était déjà noté : le détour coûte plus cher que d'essayer. */
 function blockedAt(m: ReturnType<typeof vm>, p: Vec2): boolean {
@@ -550,13 +551,13 @@ function verify(ctx: SimContext, v: Vehicle, path: Path, m: ReturnType<typeof vm
   // Le départ se règle en manœuvre, pas ici.
   let i = Math.max(m.verif!, 6);
   if (i >= path.n - 3) { delete m.verif; return false; }
-  const p: Pose3 = { x: path.x[i], z: path.z[i], h: Math.atan2(path.tx[i], path.tz[i]) };
+  const p: Pose3 = { x: path.x[i], z: path.z[i], h: Math.atan2(path.tx[i], path.tz[i]) }, filled = onceSolid(ctx);
   // On part d'un peu avant pour être déjà dans le virage.
   for (let s = 0; s < VERIFY_STEP; s++) {
     while (i < path.n - 1 && (path.x[i + 1] - p.x) ** 2 + (path.z[i + 1] - p.z) ** 2 < (path.x[i] - p.x) ** 2 + (path.z[i] - p.z) ** 2) i++;
     if (path.left[i] < 2) { delete m.verif; return false; }
     movePose(p, STEP, pursue(p, path, i, 0, Math.min(path.speed[i], 6), turnRadius) / turnRadius, shape.pivot);
-    if (s > 2 && touch(ctx, p, shape, []).depth > 0.12) {
+    if (s > 2 && touch(ctx, p, shape, NOTHING, filled).depth > 0.12) {
       if (blockedAt(m, p)) return true;
       delete m.verif;
       return false;
@@ -592,7 +593,8 @@ function lookAhead(ctx: SimContext, v: Vehicle, path: Path, index: number, drive
   const discs = discsAround(ctx, v, reach + 8);
   // Un passant qui ne bouge pas ne retient pas la voiture pour toujours.
   if ((m.coince ?? 0) < STUCK_AFTER / 2) discs.push(...people(ctx, v, driver, reach + 2));
-  const slack = touch(ctx, poseOf(v), shape, discs).depth;
+  // Les décalages repassent des dizaines de fois sur les mêmes cases.
+  const filled = onceSolid(ctx), slack = touch(ctx, poseOf(v), shape, discs, filled).depth;
   const past = m.evite ?? 0, pace = Math.max(speed, 4), limit = gripOf(ctx, v), corner = Math.sqrt(weatherMult(ctx.state, 'gripMult'));
   const top = Math.max(pace, topSpeed(ctx, v) * (driver.faction === 'equipe' ? D.clickSpeedMult : 1));
   const p: Pose3 = { x: 0, z: 0, h: 0 };
@@ -612,7 +614,7 @@ function lookAhead(ctx: SimContext, v: Vehicle, path: Path, index: number, drive
       // Il accélère ou freine en route, comme le fera la vraie voiture.
       fast = clamp(path.speed[i] * corner, Math.sqrt(Math.max(9, fast * fast - 2 * spec.braking * SOFT * step)), Math.min(top, Math.sqrt(fast * fast + 2 * spec.acceleration * step)));
       for (let c = 0; c < discs.length; c++) { moved[c].x = discs[c].x + discs[c].vx * t; moved[c].z = discs[c].z + discs[c].vz * t; }
-      if (touch(ctx, p, shape, moved).depth > Math.max(SKIN, s < 3 ? slack : 0) + 0.01) { free = s - step; break; }
+      if (touch(ctx, p, shape, moved, filled).depth > Math.max(SKIN, s < 3 ? slack : 0) + 0.01) { free = s - step; break; }
     }
     const score = free * 1.2 - Math.abs(offset) * 0.9 - Math.abs(offset - past) * 0.35;
     if (score > bestScore) { best = offset; bestScore = score; bestFree = free; }

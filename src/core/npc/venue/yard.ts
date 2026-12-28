@@ -5,9 +5,9 @@
 import { CROWD } from '../../../data';
 import { netOf, nearIn } from '../../crowd/net';
 import { displayCars } from '../../property';
-import { distance, rectCenter } from '../../query';
+import { distance, frontPoint, rectCenter } from '../../query';
 import type { GameState, MapDef, Mind, SheetLayout, TowerDef, VenueCounter, VenueDef, VenueLayout, Vec2 } from '../../types';
-import { isWalkable, type sheetOf } from '../../world';
+import { inTerrain, isWalkable, TERRAINS, type sheetOf, type Terrain } from '../../world';
 import { getPoint, nearestTeam, setPoint, type Scene } from '../common';
 
 /** `outside` : dans la rue. */
@@ -23,18 +23,52 @@ export const behind = (map: MapDef, { tower }: Place, c: VenueCounter): Vec2 => 
 const NEAR = 60, FAR = 90;
 /** Devant le capot d'une voiture exposée, sinon à côté. */
 const NOSE = 3.1, SIDE = 1.9;
+/** Guérite près du lieu, étapes d'une ronde, leur distance et l'écart entre elles, et ce que garde le gardien autour de la barrière. */
+const HUT = 40, STOPS = 4, ROUND = 45, REACH = 90, APART = 5;
 /** Les clients viennent d'aussi loin sur le trottoir. */
 const STREET = 50;
 
+/** Où ses employés entrent et sortent. */
+function doorOf(map: MapDef, { id, outside: [first] }: VenueDef): Vec2 {
+  const b = first ? null : map.buildings.find((o) => o.id === id);
+  return first ? first.clerk?.pos ?? first.pos : b ? frontPoint(b, 0.8) : { x: 1e6, z: 1e6 };
+}
+
+/** Un terrain gardé : la guérite et sa barrière, le quai derrière elle, et le tour du gardien. Il se déduit de la carte, une fois. */
+interface Ground { gate: Vec2; terrain: Terrain; spots: VenueLayout['spots'] }
+const grounds = new Map<string, Ground | null>();
+export function groundOf(map: MapDef, venue: VenueDef): Ground | null {
+  let known = grounds.get(venue.id);
+  if (known !== undefined) return known;
+  known = null;
+  const door = doorOf(map, venue), hut = venue.guards ? map.buildings.find((b) => b.asset === 'port_guerite' && distance(rectCenter(b.rect), door) < HUT) : undefined, gate = hut && frontPoint(hut, 0.9);
+  const terrain = hut && TERRAINS.find((t) => t.kind === 'quai' && inTerrain(t, door));
+  if (hut && gate && terrain) {
+    const out = frontPoint(hut, 2), net = netOf(map), spots: Ground['spots'] = [{ use: 'vigile', pos: gate, heading: Math.atan2(out.x - gate.x, out.z - gate.z) }];
+    // Des coins du quai loin les uns des autres : il repasse par la barrière entre deux.
+    const near = [...nearIn(net, 'nodes', gate, ROUND).map((i) => net.nodes[i]), ...nearIn(net, 'samples', gate, ROUND).map((i) => net.samples[i].pos)].filter((p) => inTerrain(terrain, p) && distance(p, gate) <= ROUND);
+    while (spots.length <= STOPS && near.length) {
+      const gap = (p: Vec2) => Math.min(...spots.map((o) => distance(o.pos, p))), pos = near.reduce((a, b) => (gap(b) > gap(a) ? b : a));
+      if (gap(pos) < APART) break;
+      spots.push({ use: 'ronde', pos, heading: Math.atan2(door.x - pos.x, door.z - pos.z) });
+    }
+    known = { gate, terrain, spots };
+  }
+  grounds.set(venue.id, known);
+  return known;
+}
+/** Sur le terrain gardé, derrière la barrière. */
+export const isOnGround = (map: MapDef, venue: VenueDef, p: Vec2): boolean => { const g = groundOf(map, venue); return g !== null && inTerrain(g.terrain, p) && distance(p, g.gate) <= REACH; };
+
 /** Le lieu du dehors qui vit en ce moment : on garde celui d'avant tant qu'il n'est pas loin. */
 export function yardNear(s: Scene, current: string | null): VenueDef | null {
-  const list = (s.ctx.map.venues ?? []).filter((v) => !v.indoor && v.outside.length), gap = (v: VenueDef) => (s.player ? distance(v.outside[0].pos, s.player.pos) : Infinity);
+  const { map } = s.ctx, list = (map.venues ?? []).filter((v) => !v.indoor && (v.outside.length || v.guards)), gap = (v: VenueDef) => (s.player ? distance(doorOf(map, v), s.player.pos) : Infinity);
   const kept = list.find((v) => v.id === current && gap(v) < FAR);
   return kept ?? list.filter((v) => gap(v) < NEAR).sort((a, b) => gap(a) - gap(b))[0] ?? null;
 }
 
 export function yardOf(state: GameState, map: MapDef, venue: VenueDef): Place {
-  const door = venue.outside[0].clerk?.pos ?? venue.outside[0].pos, spots: VenueLayout['spots'] = [];
+  const door = doorOf(map, venue), spots: VenueLayout['spots'] = [...groundOf(map, venue)?.spots ?? []];
   for (const { dealerId, index, at } of venue.clients ? displayCars(state, map) : []) {
     if (dealerId !== venue.dealerId) continue;
     const beside = (turn: number, by: number): Vec2 => ({ x: at.pos.x + Math.sin(at.heading + turn) * by, z: at.pos.z + Math.cos(at.heading + turn) * by });

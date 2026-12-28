@@ -1,8 +1,8 @@
 /** L'argent : le sale, le propre, comment l'un devient l'autre, et ce que le fisc en pense. Jamais un total des deux. */
 import { useState } from 'preact/hooks';
-import { isOverLimit, launderSources, type LaunderSource } from '../core/economy';
+import { isFrozen, isOverLimit, launderLimit, launderSources, type LaunderSource } from '../core/economy';
 import type { GameState } from '../core/types';
-import { BUSINESS, FINANCE } from '../data';
+import { BUSINESS, FINANCE, VENUES } from '../data';
 import { propertyName } from './estate';
 import { PanelHead } from './hideout';
 import { Icon } from './icons';
@@ -10,7 +10,7 @@ import { whyNot } from './parts';
 import { managementKey, store, useGame } from './store';
 import { clock, money, pct, unlockHint, v3Open } from './text';
 
-const sourceName = (id: string): string => (id in BUSINESS.types ? BUSINESS.types[id as keyof typeof BUSINESS.types].name : propertyName(id));
+const sourceName = (id: string): string => (id in BUSINESS.types ? BUSINESS.types[id as keyof typeof BUSINESS.types].name : VENUES[id]?.name ?? propertyName(id));
 const STAGES = { calme: 'Le fisc ne te regarde pas', controle: 'Contrôle en cours', gel: 'Un bien est gelé', saisie: 'Saisie annoncée' } as const;
 
 export function Money() {
@@ -69,7 +69,8 @@ const REACH = 2, STEP = 10;
 function Source({ s, x }: { s: GameState; x: LaunderSource }) {
   const [draft, setDraft] = useState<number | null>(null);
   const value = draft ?? x.daily, top = Math.max(STEP, Math.ceil((x.capacity * REACH) / STEP) * STEP, x.daily), over = value > x.capacity;
-  const why = whyNot(s, { type: 'set_laundering', sourceId: x.id, daily: value });
+  // Un lieu pas encore réglé, curseur à zéro : rien à arrêter, on demande donc s'il accepterait.
+  const why = whyNot(s, { type: 'set_laundering', sourceId: x.id, daily: VENUES[x.id] && !x.daily ? Math.max(1, value) : value }, VENUES[x.id] ? { say: { hors_de_portee: 'Se règle sur place, à son comptoir', pas_encore_disponible: 'Fermé en ce moment', respect_insuffisant: 'On ne te sert plus ici' } } : {});
   return (
     <div class="reglette">
       <span>{sourceName(x.id)}</span><b class={`chiffre ${over ? 'trop' : 'sale'}`}>{money(value)} par jour</b>
@@ -78,6 +79,22 @@ function Source({ s, x }: { s: GameState; x: LaunderSource }) {
         onChange={() => { if (value !== x.daily) { store.sound('clic'); store.dispatch({ type: 'set_laundering', sourceId: x.id, daily: value }); } setDraft(null); }} />
       <small class={over || x.frozen ? 'trop' : ''}>{x.frozen ? `Gelé par le fisc${x.daily > x.capacity ? `. Redescends à ${money(x.capacity)} ou moins` : ''}` : why ?? (over ? `Soupçon +${Math.round((value - x.capacity) * FINANCE.suspicion.perExcess)} par jour. Limite sûre : ${money(x.capacity)}` : `Limite sûre : ${money(x.capacity)}`)}</small>
     </div>
+  );
+}
+/** Au comptoir d'un lieu : son seul curseur, le même que dans l'onglet Argent. */
+export function openLaundry(id: string): void {
+  store.openModal({ title: sourceName(id), body: () => <VenueLaundry id={id} /> });
+}
+function VenueLaundry({ id }: { id: string }) {
+  const s = useGame(managementKey), { commission } = FINANCE.launder;
+  const x = launderSources(s).find((o) => o.id === id) ?? { id, capacity: launderLimit(s, id), daily: s.finance.launder[id]?.daily ?? 0, done: 0, frozen: isFrozen(s, id) };
+  const tonight = Math.min(x.daily, s.finance.dirty);
+  return (
+    <>
+      <p class="pied-note">Chaque nuit à minuit, {pct(commission)} de la somme est perdu en route. Limite sûre ici : <b class="chiffre">{money(x.capacity)}</b> par jour. Au-dessus, le soupçon monte.</p>
+      <Source s={s} x={x} />
+      {x.daily > 0 && !x.frozen && <p class="ligne"><span class="doux">Cette nuit, au plus</span><span class="argents"><span class="sale">−{money(tonight)}</span><span class="propre">+{money(tonight * (1 - commission))}</span></span></p>}
+    </>
   );
 }
 /** Le soupçon et ses trois étapes, avec ce qui se passe à chacune. La saisie n'a pas de seuil : elle vise celui qui dépasse encore à la fin d'un gel. */

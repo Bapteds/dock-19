@@ -24,7 +24,7 @@ import {
   FIND, RESPONSE, addStep, agree, de, inSight, inline, isAround, isDead, isMinor, isNear, isOpen, lastAct, linkBetween, makeKnown, nameOf, num, outing, person, personIdOf, placeIn, putClue, range, sceneOf, streetName,
 } from './common';
 import { bodiesOf, callEmergency, callExperts, travelTime } from './emergency';
-import { atFloor, gap, homeAt, isIndoors, lodgingOf, passersAt, placeIdAt, setLodging, streetSide, towerAt, upstairsName, type Neighbour } from './place';
+import { atFloor, gap, homeAt, isIndoors, lodgingOf, passersAt, placeIdAt, setLodging, strangerAt, strangerUnit, streetSide, towerAt, upstairsName, type Neighbour } from './place';
 import { bareFace } from './sight';
 import { addTraceAt } from './traces';
 
@@ -284,7 +284,7 @@ export function found(ctx: SimContext, file: CaseFile, by: string | null, text: 
   }
   publishNews(ctx, {
     kind: memo.guerre === true ? 'gang' : 'crime', caseId: file.id, streetId: file.streetId, name: victim?.name ?? null, source: ctx.rng.chance(0.5) ? 'journal' : 'radio',
-    body: dead ? `${victim && memo.guerre !== true ? isDead(state, victim) : "Quelqu'un est mort"}, ${street}. La police a été prévenue par ${by === null ? 'un passant' : 'une connaissance ou un voisin'}.`
+    body: dead ? `${victim && memo.guerre !== true ? isDead(state, victim) : "Quelqu'un est mort"}, ${street}. La police a été prévenue par ${isUpstairs(at) && (by === null || !person(state, by)) ? inline(strangerAt(at, by)) : by === null ? 'un passant' : 'une connaissance ou un voisin'}.`
       : file.kind === 'cambriolage' ? `Un cambriolage a été découvert, ${street}.` : `La police enquête, ${street}.`,
   });
 }
@@ -292,7 +292,9 @@ export const victimsOf = (file: CaseFile): string[] => Object.keys(file.memo).fi
 
 /** Quelqu'un l'a vu, ou seulement entendu : signalé tout de suite. Un témoin ne donne un nom que s'il a vu un visage. */
 export function witnessed(ctx: SimContext, file: CaseFile, by: string | null, name: string | null, saw: boolean): void {
-  const who = name ?? 'Un passant';
+  // À un étage, seul un habitant recensé a un nom : les autres sont de l'immeuble.
+  const at = sceneOf(ctx.map, file), known = name !== null && (by === null || person(ctx.state, by) !== null);
+  const who = isUpstairs(at) && !known ? strangerAt(at, by) : name ?? 'Un passant';
   if (file.byPlayer && saw) {
     file.memo.vu = true;
     const face = bareFace(file), label = face ? `${who} dit avoir tout vu.` : `${who} a tout vu, sauf le visage.`;
@@ -317,10 +319,10 @@ export function askAround(ctx: SimContext, file: CaseFile): void {
   const talks = ids.flatMap((id) => {
     const u = unitById(state, id), who = u ? personIdOf(state, u) : state.crowd.walkers.find((w) => w.id === id)?.personId ?? null;
     if (u ? u.life === 'mort' || u.life === 'a_terre' : who !== null && !isAround(state, who)) return [];
-    return [{ who, police: u?.faction === 'police' }];
+    return [{ who, u, police: u?.faction === 'police' }];
   }).sort((a, b) => Number(b.police) - Number(a.police))[0];
   if (!talks || (!talks.police && !ctx.rng.chance(FIND.sceneTell))) return;
-  const name = talks.police ? 'Un agent' : nameOf(state, talks.who, 'Un passant');
+  const name = talks.police ? 'Un agent' : nameOf(state, talks.who, strangerUnit(state, sceneOf(ctx.map, file), talks.u));
   addStep(ctx, file, 'indice', talks.who, talks.police ? "Un agent a tout vu." : `Les agents interrogent les gens du coin. ${name} a tout vu.`);
   witnessed(ctx, file, talks.who, name, true);
 }
@@ -478,7 +480,7 @@ function look(ctx: SimContext, file: CaseFile): void {
     delete memo.appelA;
     if (u ? !isActive(u) || state.npc.minds[id]?.reaction === 'obeir' : !w) return;
     const who = u ? personIdOf(state, u) : w?.personId ?? null;
-    found(ctx, file, who, `${nameOf(state, who, u?.faction === 'police' ? 'Un agent' : 'Un passant')} a vu le corps et a appelé les secours.`);
+    found(ctx, file, who, `${nameOf(state, who, u?.faction === 'police' ? 'Un agent' : strangerUnit(state, file.pos, u))} a vu le corps et a appelé les secours.`);
     return;
   }
   for (const id of bodiesOf(ctx, file)) {
@@ -599,14 +601,14 @@ function policeFinds(ctx: SimContext, file: CaseFile): void {
   if (!isUpstairs(at) || isFound(file) || file.memo.mode === 'absent' || file.memo.mode === 'porte') return;
   const call = state.crime.calls.find((c) => c.kind === 'police' && c.status === 'sur_place' && gap(c.pos, at) < CRIME.emergency.stopRange);
   if (!call || (isFlat(file) && doorState(state, file.homeId!) === 'fermee')) return;
-  const who = nameOf(state, call.calledBy, 'Un voisin');
+  const who = nameOf(state, call.calledBy, strangerAt(at, call.calledBy));
   found(ctx, file, call.calledBy, `${who} avait appelé la police. Les agents ${floorOf(at) ? 'montent' : 'entrent'} ${atFloor(at)} et ${isFlat(file) ? `trouvent la porte ${doorState(state, file.homeId!) === 'forcee' ? 'forcée' : 'ouverte'}` : `voient ${STREET_SIGHT[file.kind] ?? 'ce qui s\'est passé'}`}.`);
 }
 /** Sur un palier ou dans un hall : seul quelqu'un de l'immeuble qui passe à cet étage peut le trouver. La nuit, tout le monde dort. */
 function passBy(ctx: SimContext, file: CaseFile): void {
   const { state, map } = ctx, { now } = state.time, near = passersAt(state, map, file.pos, isNight(now));
   if (!near.length && now - file.at < FIND.burglary.max) { file.discovery.nextAt = now + FIND.retry; return; }
-  const who = near.length ? ctx.rng.pick(near) : { id: null, name: 'Un habitant de l\'immeuble' };
+  const who = near.length ? ctx.rng.pick(near) : { id: null, name: strangerAt(file.pos, null) };
   found(ctx, file, who.id, `${who.name} passait ${atFloor(file.pos)}, a vu ${STREET_SIGHT[file.kind] ?? 'ce qui se passait'} et a appelé les secours.`);
 }
 /** Un voisin voit la porte d'un appartement forcée ou restée ouverte. Il ne sait pas qui est passé par là. */
@@ -651,7 +653,7 @@ function comeBack(ctx: SimContext, file: CaseFile): void {
     ctx.emit({ type: 'person_acts', personId: who.id, pos: { ...at }, act: 'appelle' });
     ctx.emit({ type: 'noise_made', pos: { ...at }, radius: HOMES.entry.fenetre.noise, unitId: null, cause: 'cri' });
   }
-  found(ctx, file, who?.id ?? null, `${who?.name ?? 'Un voisin'} ${who ? `${isAtHome(state, file, who.id, file.at) ? 'découvre le vol' : 'rentre'}, crie` : 'remarque la porte'} et appelle la police : ${isFlat(file) ? "l'appartement a été vidé" : 'la maison a été vidée'}.`);
+  found(ctx, file, who?.id ?? null, `${who?.name ?? (isFlat(file) ? 'Un voisin de palier' : 'Un voisin')} ${who ? `${isAtHome(state, file, who.id, file.at) ? 'découvre le vol' : 'rentre'}, crie` : 'remarque la porte'} et appelle la police : ${isFlat(file) ? "l'appartement a été vidé" : 'la maison a été vidée'}.`);
 }
 
 // --- Gestes ---------------------------------------------------------------------------------------

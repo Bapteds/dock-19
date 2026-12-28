@@ -8,9 +8,9 @@
 import { CLOCK, HOMES } from '../../../data';
 import { distance, inRect, isActive } from '../../query';
 import { PLAYER_ID, type GameState, type MapDef, type Mind, type SimContext, type Unit, type VenueDef, type Vec2 } from '../../types';
-import { ontoPlan, sheetOf, venueById, venueMarks, venueState } from '../../world';
+import { isVenueOpen, ontoPlan, sheetOf, venueById, venueMarks, venueState } from '../../world';
 import { num, type Scene } from '../common';
-import { yardOf, type Place } from './yard';
+import { groundOf, isOnGround, yardOf, type Place } from './yard';
 
 export type Folk = 'employe' | 'client' | 'vigile';
 export const folkOfVenue = (mind: Mind | undefined): Folk | null => (mind?.memo.lieu as Folk | undefined) ?? null;
@@ -73,7 +73,10 @@ export function isBackstage(s: Scene, p: Vec2): boolean {
 }
 /** Cagoule, visage banni ou réserve : on le prie de sortir. Rien de tout cela n'est encore un crime. */
 export function isUnwelcome(s: Scene, o: Unit): boolean {
-  const { state } = s.ctx, venueId = String(s.npc.memo.ve_lieu ?? '');
+  const { state, map } = s.ctx, venueId = String(s.npc.memo.ve_lieu ?? ''), venue = venueById(map, venueId), guarded = venue && !venue.indoor && groundOf(map, venue) !== null;
+  // Un quai gardé : la rue devant est à tout le monde, et la nuit personne n'entre.
+  if (guarded && !isOnGround(map, venue, o.pos)) return false;
+  if (guarded && !isVenueOpen(state, venueId)) return true;
   return (o.manId === PLAYER_ID && state.player.masked) || (isBare(state, o) && isBanned(state, venueId)) || isBackstage(s, o.pos);
 }
 /** Un vigile debout s'en charge : les employés continuent de travailler. */

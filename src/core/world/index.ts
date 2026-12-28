@@ -39,6 +39,11 @@ export { applyHomeCommand, checkHomeCommand, floorInteractions, homeById, homeFa
  * et retour. `startTrip` : seule façon de changer d'étage sans le personnage. Voir docs/grande-carte/ETAT-IMMEUBLES.md.
  */
 export { flatsOf, fromHome, holdDoor, homeDef, homeState, inHome, marksOf, passageOf, startTrip, toHome, towerDoor } from './home';
+/**
+ * Lieux de tous les jours, voir docs/grande-carte/ETAT-LIEUX.md. `isVenueOpen` : la seule source des heures. `counterNear` : comptoir à portée. `venueState` se lit,
+ * `venueMarks` s'écrit. `use_venue` passe par `checkVenueCommand` et `applyVenueCommand`.
+ */
+export { applyVenueCommand, checkVenueCommand, counterNear, isVenueOpen, venueAt, venueById, venueMarks, venueShops, venueState, type UseVenue } from './venue';
 /** V3. Missions à distance, pour `combat/remote` et l'interface : lieu, nom, places de départ en temps réel. */
 export { isTargeted, remotePlace, remoteSpots, type RemotePlace } from './remote';
 /** V3. Racket suivi. `fairDues` : la somme juste, pour l'interface aussi. */

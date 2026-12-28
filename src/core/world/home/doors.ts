@@ -13,6 +13,7 @@ import { isWalkable } from '../geometry';
 import { sheetOf } from '../sheet';
 import { changeLock } from './facts';
 import { fromHome, homeState, marksOf } from './flats';
+import { isCurtained, isVenueOpen, venueOfShop } from '../venue/facts';
 
 /**
  * La porte de cette maison, pour un visiteur sans clé. Une porte forcée le reste jusqu'à ce que l'habitant la répare. `ouverte` :
@@ -25,7 +26,9 @@ export function doorState(state: GameState, homeId: string): Exclude<DoorState, 
 /** Passage libre du palier au logement : celui qu'on cambriole, et chez lui. */
 const isPassable = (state: GameState, { id }: HomeDef): boolean => (state.homes.active?.homeId === id && state.homes.active.enteredBy !== null) || hasHomeKey(state, id);
 /** Portes d'appartement fermées en ce moment, pour la grille de l'étage. */
-export const shutDoors = (state: GameState, plan: SheetLayout): Cell[] => plan.flats.filter((f) => f.open && !isPassable(state, f.home)).map((f) => f.home.door);
+export const shutDoors = (state: GameState, plan: SheetLayout): Cell[] => [
+  ...plan.flats.filter((f) => f.open && !isPassable(state, f.home)).map((f) => f.home.door), ...(plan.venue?.shops.flatMap((s) => (isCurtained(state, s) ? s.shutter : [])) ?? []),
+];
 /** Un bien acheté sur le palier : sa porte s'ouvre. À appeler de temps en temps. */
 export function stepFlatDoors({ state, map }: SimContext): void {
   const open = sheetOf(state, map);
@@ -85,6 +88,9 @@ export function stepDoors(ctx: SimContext): void {
 
 /** Un habitant en vie est là, qui n'y était pas à cet instant ou vient de passer la porte. */
 function cameBack({ state, dt }: SimContext, homeId: string, since: number): boolean {
+  // Boutique d'un lieu : ceux qui y travaillent ouvrent, et s'en aperçoivent.
+  const venue = venueOfShop(homeId);
+  if (venue) return isVenueOpen(state, venue);
   const before = Math.max(since, state.time.now - PERIOD * dt);
   return presentAt(state, homeId).some((r) => state.npc.memo[`mort_${r.id}`] !== true && (!isAtHome(r, since) || !isAtHome(r, before)));
 }

@@ -4,8 +4,9 @@
  */
 import { MISSIONS, VENUES } from '../../../data';
 import { canPay, spend } from '../../economy';
+import { clerkAt } from '../../npc';
 import { playerUnit } from '../../player/move';
-import { distance, isActive, noCost } from '../../query';
+import { isActive, noCost } from '../../query';
 import type { GameState, MapDef, RejectReason, SimContext, VenueCommand, VenueCounter, VenueDef, VenueUse } from '../../types';
 import { enterShop, lockUpShop } from '../home/active';
 import { homeState, inHome, reachOf } from '../home/flats';
@@ -37,20 +38,15 @@ export function counterNear(state: GameState, map: MapDef, use?: VenueUse): { ve
   return found;
 }
 
-/** L'employé d'un comptoir porte son nom dans `unit.memo.comptoir`. À terre ou en fuite, plus personne ne sert. */
-function isServed(state: GameState, counter: VenueCounter): boolean {
-  const clerk = counter.clerk && state.mission?.units.find((u) => u.faction === 'civil' && u.memo.comptoir === counter.id);
-  return !clerk || (isActive(clerk) && distance(clerk.pos, counter.clerk!.pos) <= MISSIONS.sortie.interactDistance);
-}
-
 export function checkVenueCommand(state: GameState, map: MapDef, c: UseVenue): RejectReason | null {
   const unit = playerUnit(state), venue = venueById(map, c.venueId), { mission } = state;
   if (!mission?.sortie?.player || mission.outcome || !unit || !isActive(unit) || unit.carrying !== null || state.player.bodyId !== null) return 'personnage_indisponible';
   const counters = venue && (venue.indoor ? venueAt(state, map) === venue && sheetOf(state, map)?.plan.venue?.counters : venue.outside);
   const counter = counters ? counters.find((o) => o.id === c.counterId) : undefined;
   if (!venue || !counter) return counters === false ? 'hors_de_portee' : 'introuvable';
+  // Personne derrière : ni comptoir ouvert, ni employé en fuite.
   if (reachOf(unit.pos, counter.pos) > MISSIONS.sortie.interactDistance || (unit.vehicleId !== null && !counter.fromCar)) return 'hors_de_portee';
-  if (!isVenueOpen(state, venue.id) || !isServed(state, counter)) return 'pas_encore_disponible';
+  if (!isVenueOpen(state, venue.id) || (venue.indoor && counter.clerk && !clerkAt(state, counter))) return 'pas_encore_disponible';
   const marks = venueState(state, venue.id), { now } = state.time;
   if ((marks.bannedUntil ?? 0) > now) return 'respect_insuffisant';
   if (mission.stage === 'action') return 'pas_au_calme';
@@ -67,17 +63,13 @@ function offerOf(venueId: string, use: VenueUse, item = 0): { price: number; cal
 export function applyVenueCommand(ctx: SimContext, c: UseVenue): RejectReason | null {
   const { state, map } = ctx, reason = checkVenueCommand(state, map, c);
   if (reason) return reason;
-  const unit = playerUnit(state)!, { counter } = counterOf(state, map, c), offer = offerOf(c.venueId, counter.use, c.item)!;
+  const unit = playerUnit(state)!, { indoor, outside } = venueById(map, c.venueId)!, counter = (indoor ? sheetOf(state, map)!.plan.venue!.counters : outside).find((o) => o.id === c.counterId)!, offer = offerOf(c.venueId, counter.use, c.item)!;
   if (offer.price && !spend(ctx, { ...noCost(), money: offer.price })) return 'trop_cher';
   unit.stress = Math.max(0, unit.stress - offer.calm);
   const wait = VENUES[c.venueId].waits?.[counter.use];
   if (wait) (venueMarks(state, c.venueId).nextAt ??= {})[counter.use] = state.time.now + wait * HOUR;
   ctx.emit({ type: 'venue_used', venueId: c.venueId, counterId: counter.id, use: counter.use, pos: { ...counter.pos }, money: offer.price });
   return null;
-}
-function counterOf(state: GameState, map: MapDef, c: UseVenue): { counter: VenueCounter } {
-  const { outside, indoor } = venueById(map, c.venueId)!;
-  return { counter: (indoor ? sheetOf(state, map)!.plan.venue!.counters : outside).find((o) => o.id === c.counterId)! };
 }
 
 /** Un pas : les heures qui passent, et la boutique où il se trouve. */

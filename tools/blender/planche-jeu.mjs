@@ -21,6 +21,7 @@ for (const q of (opt('quartier') ?? '').split(',').filter(Boolean)) {
 }
 if (opt('essai')) {
   const e = JSON.parse(readFileSync(resolve(opt('essai')), 'utf8')), inside = ([x, z]) => (e.vide ?? []).some(([x0, z0, x1, z1]) => x >= x0 && z >= z0 && x <= x1 && z <= z1);
+  for (const id of e.loin ?? []) (manifest.assets ?? manifest)[id] = (manifest.assets ?? manifest)[`${id}_loin`];   // contrôle des versions de loin
   for (const q of ['ancienne', 'reseau', 'lilas', 'cedres', 'vieille', 'affaires', 'terrasses', 'corniche', 'zone', 'fonderies', 'peripherie', 'cote_ouest', 'campagne', 'bois', 'cote_est']) {
     const key = `/src/data/quartiers/${q}.json`, d = files[key] ?? read(key.slice(1));
     d.buildings = (d.buildings ?? []).filter((b) => !inside(b.at));

@@ -7,13 +7,13 @@ import { ENEMIES, HOMES } from '../../../data';
 import { clockOf } from '../../city';
 import { distance, isActive, nearestStreet } from '../../query';
 import type { CharacterModelId, GameState, Mind, Unit, VenueCounter, VenueDef, VenueLayout, Vec2 } from '../../types';
-import { roomFor, type sheetOf } from '../../world';
+import { isVenueOpen, roomFor, type sheetOf } from '../../world';
 import { bring, createMind, go, hold, num, sees, type Scene } from '../common';
 import { react } from '../react';
 import { rngOf } from '../residents';
 import { leaveFloor } from '../tower/floor';
 import { noteSight } from '../witness';
-import { folkOfVenue, isAfterHours, isServing, isUnwelcome, type Folk } from './rules';
+import { folkOfVenue, isAfterHours, isUnwelcome, type Folk } from './rules';
 import { reach } from './walk';
 
 type Open = NonNullable<ReturnType<typeof sheetOf>>;
@@ -36,7 +36,7 @@ export function crewOf(state: GameState, venue: VenueDef, counters: readonly Ven
   const posts = counters.filter((c, i) => c.clerk && counters.findIndex((o) => o.clerk && distance(o.clerk.pos, c.clerk!.pos) < 0.5) === i);
   // `<lieu>/0/<boutique>` : celle qu'il tient, comme un commerçant. Elle sert d'adresse quand il appelle.
   const shopOf = (c: VenueCounter | null): string => (c && shops.find((o) => o.id === c.id)?.home.id) ?? shops[0]?.home.id ?? `${venue.id}/0/salle`;
-  const staff = isServing(state, venue) ? Array.from({ length: Math.max(venue.staff, 0) }, (_, i): Worker => ({ id: `${shopOf(posts[i] ?? null)}:e${shift}${i}`, folk: 'employe', rank: i, counter: posts[i] ?? null })) : [];
+  const staff = isVenueOpen(state, venue.id) ? Array.from({ length: Math.max(venue.staff, 0) }, (_, i): Worker => ({ id: `${shopOf(posts[i] ?? null)}:e${shift}${i}`, folk: 'employe', rank: i, counter: posts[i] ?? null })) : [];
   return [...staff, ...Array.from({ length: venue.guards }, (_, i): Worker => ({ id: `${venue.id}/0/vigile:g${shift}${i}`, folk: 'vigile', rank: i, counter: null }))];
 }
 export const crewMinds = (s: Scene): [Mind, Unit][] => Object.values(s.npc.minds).flatMap((m): [Mind, Unit][] => {
@@ -77,7 +77,7 @@ export function stepCrew(s: Scene, venue: VenueDef, open: Open, alone: boolean):
   for (const key in memo) if (key.startsWith('ve_absent_') && num(memo, key) <= s.now) delete memo[key];
   const placed = new Set(Object.values(s.npc.minds).map((m) => m.residentId));
   for (const w of crew) if (!placed.has(w.id) && memo[`ve_absent_${w.id}`] === undefined && num(memo, 've_trouble') <= s.now) { addWorker(s, venue, open, w, false); break; }
-  for (const [id, m] of here) if (m.memo.part !== true && !crew.some((w) => w.id === id) && (alone || isServing(state, venue))) { m.memo.part = true; break; }
+  for (const [id, m] of here) if (m.memo.part !== true && !crew.some((w) => w.id === id) && (alone || isVenueOpen(state, venue.id))) { m.memo.part = true; break; }
 }
 
 export function stepWorker(s: Scene, venue: VenueDef, open: Open, mind: Mind, u: Unit, dt: number): void {
@@ -145,7 +145,7 @@ function watchOver(s: Scene, venue: VenueDef, open: Open, mind: Mind, u: Unit, w
   if (s.player && seen.includes(s.player)) { if (memo.dit === 'refuse') mind.look = null; say(s, mind, u, venue.id, 'laisse'); }
   const post = postOf(w, open), rounds = spotsOf(plan.venue!, 'ronde');
   // Fermé : il tourne sans arrêt. Ouvert : un tour de temps en temps, puis il revient près de la porte.
-  if (!isServing(state, venue)) { stroll(s, mind, u, rounds.length ? rounds : spotsOf(plan.venue!, 'client', 'vigile'), PAUSE); return; }
+  if (!isVenueOpen(state, venue.id)) { stroll(s, mind, u, rounds.length ? rounds : spotsOf(plan.venue!, 'client', 'vigile'), PAUSE); return; }
   if (memo.rondeA === undefined) memo.rondeA = s.now + s.ctx.rng.range(...ROUND);
   if (rounds.length && s.now >= num(memo, 'rondeA')) {
     stroll(s, mind, u, rounds, PAUSE);

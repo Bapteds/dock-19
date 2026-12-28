@@ -12,7 +12,7 @@ import { fileURLToPath } from 'node:url';
 import { ROOT, charge, oublie } from './check-ville.mjs';
 
 const opt = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => { const [k, ...v] = a.slice(2).split('='); return [k, v.join('=') || true]; }));
-/** `plans`, et le début de l'identifiant des immeubles. Les plus longs d'abord. */
+/** Les lieux où l'on entre sont dans `check-lieux.mjs`. `plans`, et le début de l'identifiant des immeubles. Les plus longs d'abord. */
 const GROUPS = ['terrasses', 'affaires', 'vieille', 'ancienne', 'corniche', 'plans'], ATONCE = 3;
 if (opt.groupe && !GROUPS.includes(opt.groupe)) { console.log(`Groupes : ${GROUPS.join(', ')}`); process.exit(1); }
 if (!opt.groupe && !opt.immeuble) {
@@ -37,7 +37,7 @@ const { ville: V, file } = await charge({
   plus: `export * as JEU from ${src('sim.ts')}; export * as TYPES from ${src('types.ts')}; export * as Q from ${src('query.ts')}; export * as LIEU from ${src('world/geometry.ts')};
     export * as NAIT from ${src('world/spawn.ts')}; export * as NAPPE from ${src('world/sheet.ts')}; export * as REMISE from ${src('world/settle.ts')}; export * as TRAJETS from ${src('world/home/trips.ts')}; export { ESTATE } from ${src('../data/index.ts')};`,
 });
-const { JEU, TYPES, Q, LIEU, NAIT, NAPPE, REMISE, TRAJETS, ESTATE, MONDE: W } = V, map = W.getMap();
+const { JEU, TYPES, Q, LIEU, NAIT, NAPPE, REMISE, TRAJETS, ESTATE, MONDE: W } = V, ville = W.getMap(), map = { ...ville, towers: ville.towers.filter((t) => !t.venue) };
 let fautes = 0;
 const dit = (ok, texte) => { if (!ok) fautes++; console.log(`${ok ? 'ok   ' : 'ECHEC'} ${texte}`); };
 const plans = opt.groupe === 'plans', towers = plans ? [] : map.towers.filter((t) => (opt.immeuble ? t.id === opt.immeuble : t.id.startsWith(`${opt.groupe}_`)));
@@ -71,6 +71,7 @@ const jusque = (fini) => { const ev = []; for (let i = 0; i < 60 && !fini(); i++
 const pose = (u, p) => { u.pos = { ...p }; u.prevPos = { ...p }; u.path = []; u.order = null; };
 const monte = (tower, floor, by) => { const n = []; sim.dispatch({ type: 'take_floor', towerId: tower.id, floor, by }); n.push(...joue(0.05)); return n; };
 
+const monteSerrure = (tower) => { sim.dispatch({ type: 'enter_home', homeId: tower.id, way: 'crochetage' }); const ev = joue(0.05); return S.homes.hall ? ev : [...ev, { type: 'tower_door', change: 'suivie' }]; };
 /** Avance l'horloge jusqu'à ce que la porte de la rue soit dans cet état. */
 const attends = (tower, etat) => { for (let i = 0; i < 400 && W.towerDoor(S, tower) !== etat; i++) S.time.now += 25; };
 /** Appuie au bon moment, jusqu'à ce que la serrure cède. */
@@ -182,6 +183,10 @@ function cambriole(tower) {
   for (let i = 0; i < 10 && !S.homes.hall; i++) { if (i) { S.time.now += 9; joue(0.1); } sim.dispatch({ type: 'enter_home', homeId: tower.id, way: 'crochetage' }); joue(0.05); }
   dit(!!S.homes.hall?.lock && W.floorInteractions(S, moi()).some((i) => i.command.type === 'lock_try'), 'crochetage de la porte commencé');
   let ev = crochete(() => S.homes.hall?.lock);
+  // Un habitant a pu ouvrir pendant l'épreuve, elle s'arrête alors : on recommence une fois la porte refermée.
+  for (let i = 0; i < 20 && !ev.some((e) => e.type === 'tower_door' && e.change === 'crochetee') && ev.some((e) => e.type === 'tower_door' && e.change === 'suivie'); i++) {
+    S.time.now += 9; joue(0.1); pose(moi(), tower.door); ev = monteSerrure(tower); ev.push(...crochete(() => S.homes.hall?.lock));
+  }
   dit(W.towerDoor(S, tower) === 'ouverte' && ev.some((e) => e.type === 'tower_door' && e.change === 'crochetee'), 'elle cède, le temps de passer');
   S.time.now += 9;
   // Un habitant peut ouvrir pendant ce temps : la porte se referme derrière lui, et on recommence.

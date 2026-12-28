@@ -11,6 +11,7 @@ import type { CaseFile, EventOf, FloorTrip, GameEvent, MissionState, PoliceState
 import { aboard, countPatrol, isOurs, isPatrol, noteRaids, sendCars, stepRoadblocks } from './patrol';
 import { flatsOf, inHome } from './home/flats';
 import { floorOf } from './sheet';
+import { venueShops } from './venue/facts';
 import { addProp, spawnGroup, squadList } from './spawn';
 
 type HeatCause = EventOf<'heat_changed'>['cause'];
@@ -93,7 +94,7 @@ export function callPatrol(
 function blindCaller(ctx: SimContext, at: Vec2, cause: HeatCause): number | null {
   const { state, map, events } = ctx;
   if (!V4_OPEN || !outing(state)) return null;
-  const home = cause === 'cambriolage' && state.homes.active === null ? [...map.homes, ...flatsOf(map)].find((h) => distance(h.doorOutside, at) < 0.5 && floorOf(h.doorOutside) === floorOf(at)) : undefined;
+  const home = cause === 'cambriolage' && state.homes.active === null ? [...map.homes, ...flatsOf(map), ...venueShops(map)].find((h) => distance(h.doorOutside, at) < 0.5 && floorOf(h.doorOutside) === floorOf(at)) : undefined;
   const callers = events.flatMap((e) => (e.type === 'call_stopped' && e.done && distance(e.pos, at) <= CALL_REACH ? [e.unitId] : []));
   if (home) for (const u of state.mission!.units) if (u.faction !== 'equipe' && isActive(u) && inHome(map, home, u.pos) && state.npc.minds[u.id]?.call) callers.push(u.id);
   return callers.length && !callers.some((id) => sawIt(state, id)) ? callers[0] : null;
@@ -200,9 +201,7 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
   // Négatif : la recherche tient encore ce temps-là, même s'il est vu puis perdu de vue. Voir `bodyHeat`.
   police.unseenFor = mission && seenByPolice(ctx, mission) && police.unseenFor >= 0 ? 0 : police.unseenFor + ctx.dt;
   // Une patrouille en route ne fait pas demi-tour : la jauge ne baisse qu'après son passage.
-  // Dans un immeuble, il lui faut encore monter jusqu'à l'étage de l'appel : le temps de l'escalier ne la calme pas.
-  const climbing = !!state.homes.trips?.some((t) => t.unit.faction === 'police' && t.to !== null && t.to > (t.from ?? 0) && t.arrivesAt > state.time.now);
-  const coming = typeof mission?.memo.police_a === 'number' || climbing;
+  const coming = typeof mission?.memo.police_a === 'number';
   if (police.heat > 0 && !coming && police.unseenFor >= POLICE.decay.unseenDelay) {
     const rate = !mission || inside ? POLICE.decay.perSecondHideout
       : mission.kind === 'sortie' ? MISSIONS.sortie.heatDecay : POLICE.decay.perSecondMission;

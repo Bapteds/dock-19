@@ -12,6 +12,7 @@ import { noteRobbery } from './doors';
 import { isOwnHome } from '../../property/keys';
 import { homeById, homeState, marksOf } from './flats';
 import { layoutOf } from './interior';
+import { isVenueOpen } from '../venue/facts';
 
 /** Marge autour de la moyenne : une estimation n'est jamais juste. */
 const DOUBT = 0.3;
@@ -40,6 +41,7 @@ export function policeDelay(home: HomeDef): number {
 }
 /** Boutique ouverte au public : porte ouverte, alarme coupée, le commerçant est là. */
 export function isOpenShop(state: GameState, home: HomeDef): boolean {
+  if (home.kind === 'commerce' && home.towerId !== undefined) return isVenueOpen(state, home.towerId);
   return home.kind === 'commerce' && (V4_OPEN ? isOpen(state, home.id) : !clockOf(state.time.now).night);
 }
 /** Achetée ou squattée par le joueur. Un logement n'est qu'une part de son immeuble : le reste se cambriole. */

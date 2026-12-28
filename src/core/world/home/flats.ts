@@ -16,6 +16,7 @@ export function homeById(map: MapDef, homeId: string | null): HomeDef | null {
   const house = known.get(homeId);
   if (house) return house;
   const [towerId, floor, letter] = homeId.split('/'), tower = letter ? towerById(map, towerId) : null, n = Number(floor);
+  if (tower?.venue && floor === '0') return sheetLayout(tower, 0).venue?.shops.find((s) => s.home.id === homeId)?.home ?? null;
   if (!tower || !Number.isInteger(n) || n < 1 || n > tower.floors) return null;
   return sheetLayout(tower, n).flats.find((f) => f.open && f.id === homeId)?.home ?? null;
 }

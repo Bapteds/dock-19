@@ -15,6 +15,7 @@ import { announceLeft, leaveHome } from './active';
 import { homeDef, makeNoise } from './facts';
 import { reachOf } from './flats';
 import { checkTowerEntry, opensTower } from './hall';
+import { isVenueOpen, venueById } from '../venue/facts';
 import { foolChasers, isHolding, passageOf, place, redirectTeam, startTrip, stayBehind } from './trips';
 
 type Take = Extract<HomeCommand, { type: 'take_floor' }>;
@@ -94,18 +95,18 @@ export function takeFloor(ctx: SimContext, unit: Unit, c: Take): void {
 // Porte de la rue
 // ---------------------------------------------------------------------------
 
-/** Ouverte le jour. La nuit : fermée, sauf forcée, crochetée ou tenue par un habitant. */
+/** Ouverte le jour, ou aux heures du lieu. Sinon fermée, sauf forcée, crochetée ou tenue par un habitant. */
 export function towerDoor(state: GameState, tower: TowerDef): 'ouverte' | 'fermee' | 'forcee' {
   const marks = state.homes.towers?.[tower.id], { now } = state.time;
   if ((marks?.brokenUntil ?? 0) > now) return 'forcee';
-  return !atNight(state) || (marks?.openUntil ?? 0) > now ? 'ouverte' : 'fermee';
+  return (tower.venue ? isVenueOpen(state, tower.id) : !atNight(state)) || (marks?.openUntil ?? 0) > now ? 'ouverte' : 'fermee';
 }
 /** Ce qui a changé dans cet immeuble, pour y écrire. */
 export const towerMarks = (state: GameState, towerId: string): TowerState => ((state.homes.towers ??= {})[towerId] ??= {});
 /** Un habitant passe la porte : elle reste ouverte derrière lui, le temps de le suivre. Sans effet de jour. */
 export function holdDoor(ctx: SimContext, towerId: string): void {
   const { state, map } = ctx, tower = towerById(map, towerId);
-  if (!tower || !atNight(state)) return;
+  if (!tower || tower.venue || !atNight(state)) return;
   const shut = towerDoor(state, tower) === 'fermee', marks = towerMarks(state, towerId);
   marks.openUntil = Math.max(marks.openUntil ?? 0, state.time.now + HOMES.tower.door.followSeconds);
   if (shut) ctx.emit({ type: 'tower_door', towerId, pos: { ...tower.door }, change: 'suivie' });
@@ -169,8 +170,8 @@ export function floorInteractions(state: GameState, unit: Unit): Interaction[] {
       if (hall) {
         if (hall.lock) found.push({ id: `immeuble:${t.id}:appui`, label: 'Tourner', pos, command: { type: 'lock_try' }, reason: null });
         found.push({ id: `immeuble:${t.id}:arret`, label: 'Arrêter', pos, command: { type: 'stop_task' }, reason: null });
-      } else if (towerDoor(state, t) !== 'fermee' || opensTower(state, t.id)) add("Entrer dans l'immeuble", t.door, { type: 'take_floor', towerId: t.id, floor: 0, by: 'porte' });
-      else for (const [way, label] of [['crochetage', "Crocheter la porte de l'immeuble"], ['force', "Forcer la porte de l'immeuble"]] as const) {
+      } else if (towerDoor(state, t) !== 'fermee' || opensTower(state, t.id)) add(t.venue ? `Entrer : ${venueById(CITY, t.id)?.name}` : "Entrer dans l'immeuble", t.door, { type: 'take_floor', towerId: t.id, floor: 0, by: 'porte' });
+      else for (const [way, label] of [['crochetage', `Crocheter la porte${t.venue ? '' : " de l'immeuble"}`], ['force', `Forcer la porte${t.venue ? '' : " de l'immeuble"}`]] as const) {
         const command: HomeCommand = { type: 'enter_home', homeId: t.id, way };
         found.push({ id: `immeuble:${t.id}:${way}`, label, pos, command, reason: unit.vehicleId === null ? checkTowerEntry(state, unit, command) : 'personnage_indisponible' });
       }
@@ -178,8 +179,8 @@ export function floorInteractions(state: GameState, unit: Unit): Interaction[] {
     return found;
   }
   const { tower, plan, sheet: { floor } } = open, towerId = tower.id;
-  if (plan.exit) add("Sortir de l'immeuble", plan.exit.at, { type: 'take_floor', towerId, floor: null, by: 'porte' });
-  if (plan.back) add('Sortir par la cour', plan.back.at, { type: 'take_floor', towerId, floor: null, by: 'cour' });
+  if (plan.exit) add(tower.venue ? 'Sortir' : "Sortir de l'immeuble", plan.exit.at, { type: 'take_floor', towerId, floor: null, by: 'porte' });
+  if (plan.back) add(tower.venue ? 'Sortir par derrière' : 'Sortir par la cour', plan.back.at, { type: 'take_floor', towerId, floor: null, by: 'cour' });
   if (plan.ladder) add("Descendre par l'échelle", plan.ladder.at, { type: 'take_floor', towerId, floor: null, by: 'echelle' });
   if (floor < tower.floors) add(`Monter à pied : ${floorName(floor + 1)}`, plan.stairs.at, { type: 'take_floor', towerId, floor: floor + 1, by: 'escalier' });
   if (floor > 0) add(`Descendre à pied : ${floorName(floor - 1)}`, plan.stairs.at, { type: 'take_floor', towerId, floor: floor - 1, by: 'escalier' });

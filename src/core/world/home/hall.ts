@@ -35,7 +35,7 @@ export function startTowerEntry(ctx: SimContext, unit: Unit, { homeId: towerId, 
   homes.scoutingId = null;
   if (way === 'cle') takeFloor(ctx, unit, { type: 'take_floor', towerId, floor: 0, by: 'porte' });
   else if (way !== 'fenetre') homes.hall = {
-    towerId, way, unitId: unit.id, lock: way === 'crochetage' ? newLock(ctx, unit, HOMES.tower.door.lock) : null, progress: 0, duration: way === 'force' ? entryTime(ctx.state, unit, way) : 0,
+    towerId, way, unitId: unit.id, lock: way === 'crochetage' ? newLock(ctx, unit, towerById(CITY, towerId)!.venue ? HOMES.levels[towerById(CITY, towerId)!.level].lock : HOMES.tower.door.lock) : null, progress: 0, duration: way === 'force' ? entryTime(ctx.state, unit, way) : 0,
   };
 }
 export function tryTowerLock(ctx: SimContext, unit: Unit, needle: number): void {

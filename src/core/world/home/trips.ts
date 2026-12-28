@@ -75,7 +75,7 @@ export function startTrip(ctx: SimContext, unit: Unit, to: number | null, by: Fl
   if (waiting ? waiting.arrivesAt > time.now || waiting.to === null || (open?.tower.id === waiting.towerId && open.sheet.floor === waiting.to) : !mission.units.includes(unit)) return false;
   const from = waiting ? waiting.to : floorOf(unit.pos);
   const near = (a: TowerDef, b: TowerDef) => (distance(b.door, unit.pos) < distance(a.door, unit.pos) ? b : a);
-  const tower = waiting ? towerById(map, waiting.towerId) : open?.tower ?? (from === null && map.towers.length ? map.towers.reduce(near) : null);
+  const tower = waiting ? towerById(map, waiting.towerId) : open?.tower ?? (from === null ? map.towers.filter((t) => t.floors >= (to ?? 0)).reduce<TowerDef | null>((a, b) => (a ? near(a, b) : b), null) : null);
   if (!tower || !leads(tower, from, to, by)) return false;
   const start = waiting ? null : from === null ? tower.door : open?.sheet.floor === from ? passageOf(tower, open.plan, by) : null;
   const walk = start ? distance(unit.pos, start) / unit.stats.speed : 0;

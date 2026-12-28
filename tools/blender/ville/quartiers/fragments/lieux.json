@@ -245,7 +245,7 @@
    "file": "ville/casse_bureau.glb",
    "category": "batiment",
    "tris": 621,
-   "bytes": 14288,
+   "bytes": 14276,
    "min": [
     -2.53,
     0,
@@ -279,7 +279,7 @@
    "file": "ville/galerie_terrasses.glb",
    "category": "batiment",
    "tris": 5428,
-   "bytes": 114688,
+   "bytes": 114660,
    "min": [
     -26,
     0,
@@ -381,7 +381,7 @@
    "file": "ville/salle_sport.glb",
    "category": "batiment",
    "tris": 1751,
-   "bytes": 36164,
+   "bytes": 36160,
    "min": [
     -10,
     0,
@@ -415,7 +415,7 @@
    "file": "ville/salon_auto.glb",
    "category": "batiment",
    "tris": 1935,
-   "bytes": 41392,
+   "bytes": 41376,
    "min": [
     -12,
     0,
@@ -449,7 +449,7 @@
    "file": "ville/vendeur_auto.glb",
    "category": "batiment",
    "tris": 2095,
-   "bytes": 40572,
+   "bytes": 40540,
    "min": [
     -12,
     0,

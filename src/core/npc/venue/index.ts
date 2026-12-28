@@ -5,11 +5,12 @@
 import type { SimContext } from '../../types';
 import { isActive } from '../../query';
 import { clockOf } from '../../city';
+import { isVenueOpen } from '../../world';
 import { num, type Scene } from '../common';
 import { face } from '../react';
 import { addClient, clientLook, clientsOf, stepClient, stepFlow, wanted } from './clients';
 import { closesIn } from './habits';
-import { isServing, openVenue, stepTrouble } from './rules';
+import { openVenue, stepTrouble } from './rules';
 import { addWorker, crewMinds, crewOf, stepCrew, stepWorker, workerLook } from './staff';
 
 export { clerkAt } from './staff';
@@ -22,7 +23,7 @@ const STEP = 5, SECOND = 20;
 export function stepVenue(s: Scene): boolean {
   const { ctx, npc } = s, { state, map } = ctx, { tick } = state.time, here = openVenue(state, map);
   if (!here || !here.open.plan.venue) { if (npc.memo.ve_lieu !== undefined) closeVenue(ctx); return false; }
-  const { venue, open } = here, serving = isServing(state, venue);
+  const { venue, open } = here, serving = isVenueOpen(state, venue.id);
   if (npc.memo.ve_lieu !== venue.id) {
     closeVenue(ctx);
     npc.memo.ve_lieu = venue.id;

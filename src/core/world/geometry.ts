@@ -11,7 +11,7 @@ import { cellIndex, inMap, INSIDE, isActive, isUpstairs, cellsOf, onPlacement, t
 import { CELL_KINDS } from '../types';
 import type { ActiveHome, Cell, CellKind, CellRect, CoverLevel, GameState, MapDef, MapObject, MissionState, SheetLayout, TowerDef, Unit, Vec2 } from '../types';
 import { civicDef, civicLayout } from './civicplan';
-import { cellsUnder, parkedCars, type ParkedCar } from './garages';
+import { cellsUnder, cellsUnderShown, parkedCars, shownCars, type ParkedCar } from './garages';
 import { layoutOf } from './home/interior';
 import { homeWindow } from './window';
 import { apart } from './deck';
@@ -55,6 +55,8 @@ interface Grid {
   taken: number;
   /** Voitures rangées et leur place : le même tableau tant que rien ne change. */
   parked: readonly ParkedCar[];
+  /** Voitures exposées par les vendeurs. */
+  shown: ReturnType<typeof shownCars>;
   /** Intérieur ouvert et sa version : voir `homes.active`. */
   home: ActiveHome | null;
   homeRevision: number;
@@ -97,7 +99,7 @@ function gridUpstairs(state: GameState, map: MapDef): Grid | null {
   if (sheetGrid?.plan === plan && sheetGrid.revision === sheet.revision && sheetGrid.entered === entered && sheetGrid.grid.map === map) return sheetGrid.grid;
   const { cx: x0, cz: z0, w, d } = plan.rect, cells = sheetCells(plan, shutDoors(state, plan));
   const grid: Grid = {
-    map, mission: state.mission, wanted: plan.rect, props: 0, containers: 0, removals: 0, vehicles: 0, taken: 0, parked: [], home: null, homeRevision: 0, x0, z0, w, d,
+    map, mission: state.mission, wanted: plan.rect, props: 0, containers: 0, removals: 0, vehicles: 0, taken: 0, parked: [], shown: [], home: null, homeRevision: 0, x0, z0, w, d,
     base: cells, cells, over: new Map(), zone: new Int32Array(w * d), labels: 0,
   };
   // Les tableaux de travail sont à la taille de la fenêtre, bien plus grande.
@@ -137,11 +139,11 @@ function gridOf(state: GameState, map: MapDef): Grid {
   const props = mission ? mission.props.length : 0;
   const containers = mission ? mission.containers.length : 0;
   const removals = mission ? Number(mission.memo.grille ?? 0) : 0;
-  const vehicles = traffic.gridVersion, taken = traffic.takenObjects.length, parked = parkedCars(state, map);
+  const vehicles = traffic.gridVersion, taken = traffic.takenObjects.length, parked = parkedCars(state, map), shown = shownCars(state, map);
   const home = state.homes.active, homeRevision = home ? home.revision : 0;
   const g = cached;
   if (g && g.map === map && g.mission === mission && (!mission || sameRect(g.wanted, mission.area))) {
-    if (g.props === props && g.removals === removals && g.vehicles === vehicles && g.taken === taken && g.parked === parked
+    if (g.props === props && g.removals === removals && g.vehicles === vehicles && g.taken === taken && g.parked === parked && g.shown === shown
       && g.home === home && g.homeRevision === homeRevision) {
       if (g.containers === containers) return g;
       // Un corps se traverse : la plupart des ajouts ne changent rien.
@@ -158,6 +160,7 @@ function gridOf(state: GameState, map: MapDef): Grid {
     g.vehicles = vehicles;
     g.taken = taken;
     g.parked = parked;
+    g.shown = shown;
     g.home = home;
     g.homeRevision = homeRevision;
     updateGrid(g, overrides(state, g));
@@ -183,7 +186,7 @@ function gridOf(state: GameState, map: MapDef): Grid {
     base.set(map.cells.subarray(row, row + w), z * w);
   }
   const grid: Grid = {
-    map, mission, wanted, props, containers, removals, vehicles, taken, parked, home, homeRevision, x0, z0, w, d,
+    map, mission, wanted, props, containers, removals, vehicles, taken, parked, shown, home, homeRevision, x0, z0, w, d,
     base, cells: base.slice(), over: new Map(), zone: new Int32Array(size), labels: 0,
   };
   grid.over = overrides(state, grid);
@@ -261,6 +264,7 @@ function overrides(state: GameState, g: Grid): Map<number, number> {
       }
     }
   }
+  for (const c of g.shown) cellsUnderShown(c, (x, z) => put(x, z, ASSETS[c.model].cover === 'haute' ? CODE.haute : CODE.basse));
   for (const p of g.parked) cellsUnder(p, (x, z) => put(x, z, ASSETS[p.car.model].cover === 'haute' ? CODE.haute : CODE.basse));
   if (mission) {
     for (const p of mission.props) {

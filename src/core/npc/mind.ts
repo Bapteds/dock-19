@@ -11,7 +11,7 @@ import { TALK } from './phone';
 import { act, alarm, answered, cutCall, decide, endCall, face, isStartled, react, startCall, strike } from './react';
 import { isShopping, loudness, watch } from './senses';
 import { noticeDoors, sawBrokenDoor } from './tower/neighbours';
-import { folkOfVenue, isServing, mayCall, openVenue } from './venue/rules';
+import { folkOfVenue, mayCall, openVenue } from './venue/rules';
 import { addGrudge, grudgeOf, noteSight } from './witness';
 
 // Réglages techniques.
@@ -123,7 +123,7 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
 /** Dans un lieu ouvert, on entend marcher et téléphoner toute la journée. */
 function isBusy(s: Scene): boolean {
   const here = openVenue(s.ctx.state, s.ctx.map);
-  return here !== null && isServing(s.ctx.state, here.venue);
+  return here !== null && isVenueOpen(s.ctx.state, here.venue.id);
 }
 
 /** Un corps sous ses yeux : plus de doute possible. */

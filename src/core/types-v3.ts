@@ -872,8 +872,7 @@ export type HomeCommand =
   | { type: 'stop_task' };
 
 /**
- * Lieux de tous les jours. Va dans `world/venue`. Pas encore dans `V3Command` : `integrateur` l'y ajoute, et dans l'`Exclude` d'`EconomyCommand`
- * (`types.ts`), en même temps que son passage dans `sim.ts`. Avant, `tsc` échouerait.
+ * Lieux de tous les jours. Va dans `world/venue`, sauf les voitures : `property/showroom`.
  */
 export type VenueCommand =
   /** À un comptoir. `item` : rang dans la carte du lieu (`lieux.json`), pour `manger`. */
@@ -919,7 +918,7 @@ export type PropertyCommand =
 export type ShakedownCommand = { type: 'collect_racket'; shopId: ShopId; amount: number };
 
 export type V3Command =
-  | PlayerCommand | SquadCommand | RemoteCommand | HomeCommand | NpcCommand | FinanceCommand | PropertyCommand | ShakedownCommand;
+  | PlayerCommand | SquadCommand | RemoteCommand | HomeCommand | VenueCommand | NpcCommand | FinanceCommand | PropertyCommand | ShakedownCommand;
 
 /** Ajoutées à `RejectReason`. */
 export type V3RejectReason =

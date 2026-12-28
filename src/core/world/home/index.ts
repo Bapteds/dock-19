@@ -25,6 +25,8 @@ import { layoutOf } from './interior';
 
 import { checkFloor, stepSheet, stepTowers, takeFloor } from './tower';
 import { stepTrips } from './trips';
+import { stepVenues } from '../venue';
+import { isCurtained } from '../venue/facts';
 
 export { homeDef, homeFacts, type HomeFacts } from './facts';
 export { flatsOf, fromHome, homeById, homeState, inHome, marksOf, toHome } from './flats';
@@ -59,6 +61,7 @@ export function stepHomes(ctx: SimContext): void {
   stepTowers(ctx);
   stepSheet(ctx);
   stepTrips(ctx);
+  stepVenues(ctx);
   stepTowerEntry(ctx);
   if (homes.sheet && ctx.state.time.tick % PERIOD === 0) stepFlatDoors(ctx);
   if (!mission?.sortie?.player || mission.sortie.civic || mission.outcome) {
@@ -251,7 +254,7 @@ export function homeInteractions(state: GameState): Interaction[] {
   if (active?.enteredBy) return found;
   let watched: HomeDef | null = null, best = HOMES.scout.range;
   // À l'étage : les portes du palier. Les autres étages n'existent pas.
-  const plan = isUpstairs(unit.pos) ? sheetOf(state, CITY)?.plan : null, doors = plan ? plan.flats.flatMap((f) => (f.open ? [f.home] : [])) : CITY.homes;
+  const plan = isUpstairs(unit.pos) ? sheetOf(state, CITY)?.plan : null, doors = !plan ? CITY.homes : [...plan.flats.flatMap((f) => (f.open ? [f.home] : [])), ...(plan.venue?.shops.flatMap((s) => (isCurtained(state, s) ? [s.home] : [])) ?? [])];
   for (const home of doors) {
     const gap = gapTo(CITY, home, unit.pos);
     if (gap > HOMES.scout.range) continue;

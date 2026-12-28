@@ -11,7 +11,7 @@
 
 import type {
   EstateState, FinanceState, HomeDef, HomeLevel, HomesState, NpcState, PlayerState, PropertyDef, RemoteState, ServiceDef, SquadOrder, TowerDef, VenueDef,
-  HomeCommand, NpcCommand, PlayerCommand, PropertyCommand, RemoteCommand, ShakedownCommand, SquadCommand,
+  HomeCommand, VenueCommand, NpcCommand, PlayerCommand, PropertyCommand, RemoteCommand, ShakedownCommand, SquadCommand,
   V3Command, V3Event, V3RejectReason,
 } from './types-v3';
 import type {
@@ -1681,7 +1681,7 @@ export type CityCommand = Extract<Command, { type: 'answer_event' }>;
 /** Celles d'`economy`, V2, `FinanceCommand` et `LegacyCommand`. */
 export type EconomyCommand = Exclude<Command,
   SimCommand | CombatCommand | WorldCommand | TrafficCommand | CityCommand
-  | PlayerCommand | SquadCommand | RemoteCommand | HomeCommand | NpcCommand | PropertyCommand | ShakedownCommand
+  | PlayerCommand | SquadCommand | RemoteCommand | HomeCommand | VenueCommand | NpcCommand | PropertyCommand | ShakedownCommand
   | NavCommand | CrimeCommand | JusticeCommand | ContractCommand | TenancyCommand | PhoneCommand>;
 
 /** Pourquoi une commande est refusée. L'interface en fait une phrase. */

@@ -31,6 +31,9 @@ export function layoutOf(home: HomeDef, grand = false): InteriorLayout {
   return layout;
 }
 
+/** Boutique d'un lieu : son plan est dessiné, pas tiré. Donné une fois, par `venue/layout.ts`. */
+export const keepLayout = (layout: InteriorLayout): void => { cached.set(layout.homeId, layout); };
+
 function seedOf(id: string): number {
   let h = 2166136261;
   for (let i = 0; i < id.length; i++) h = Math.imul(h ^ id.charCodeAt(i), 16777619);

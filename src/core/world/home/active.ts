@@ -72,14 +72,27 @@ export function timeOf(unit: Unit, base: number, skill: keyof Unit['stats']['ski
 // Entrée
 // ---------------------------------------------------------------------------
 
+const untouched = (state: GameState, home: HomeDef): ActiveHome => ({
+  homeId: home.id, enteredBy: null, revision: 0, lock: null, task: null, searches: [], taken: 0,
+  alarm: !hasAlarm(state, home) ? 'absente' : isOpenShop(state, home) ? 'coupee' : 'armee',
+  policeAt: null, radio: false, memo: {},
+});
+/** Lieu de tous les jours : il vient d'y mettre le pied, la porte est déjà passée. `cle` : en client. */
+export function enterShop(ctx: SimContext, home: HomeDef, way: EntryWay, unit: Unit): void {
+  openHome(ctx, (ctx.state.homes.active = untouched(ctx.state, home)), home, way, unit);
+}
+/** Le lieu ferme avec lui dedans : l'alarme se remet, il a son délai pour sortir ou la couper. */
+export function lockUpShop({ state }: SimContext): void {
+  const { active } = state.homes, home = active && homeDef(active.homeId);
+  if (!active || !home || active.enteredBy !== 'cle' || active.alarm !== 'coupee' || !hasAlarm(state, home)) return;
+  active.alarm = 'armee';
+  active.memo.alarme_a = state.time.now + HOMES.alarm.delay;
+}
+
 export function startEntry(ctx: SimContext, home: HomeDef, way: EntryWay, unit: Unit): void {
   const { homes } = ctx.state;
   homes.scoutingId = null;
-  const active: ActiveHome = homes.active ??= {
-    homeId: home.id, enteredBy: null, revision: 0, lock: null, task: null, searches: [], taken: 0,
-    alarm: !hasAlarm(ctx.state, home) ? 'absente' : isOpenShop(ctx.state, home) ? 'coupee' : 'armee',
-    policeAt: null, radio: false, memo: {},
-  };
+  const active: ActiveHome = homes.active ??= untouched(ctx.state, home);
   active.lock = active.task = null;
   // Déjà forcée ou crochetée et pas encore réparée : il n'y a qu'à la pousser.
   if ((way === 'force' || way === 'crochetage') && doorState(ctx.state, home.id) !== 'fermee') { openHome(ctx, active, home, 'crochetage', unit); return; }

@@ -45,6 +45,7 @@ import { Bridges } from './bridge';
 export interface RenderStats { calls: number; triangles: number; ms: number; scale: number; lights: number; geometries: number; textures: number }
 
 /** Recul de la vue quand le joueur tire, par arme, de 0 à 1. */
+const PRICE_TAG = ['panneau_prix_auto'] as const;
 const KICK: Record<WeaponId, number> = { pistolet: 0.25, revolver: 0.55, pm: 0.08, fusil_assaut: 0.16, fusil_pompe: 1, precision: 0.9, batte: 0, couteau: 0 };
 /** Gestes de tout le corps : pas de jambes à part. */
 const WHOLE = new Set<Unit['action']>(['porte', 'lance', 'panique']);
@@ -619,7 +620,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       key = Object.values(rooms).map((r) => r.level).join('/');
       if (mission) key += `|${hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level : 0}|${mission.id}|${mission.props.map((p) => p.id).join()}|${mission.containers.map((c) => `${c.id}${c.opened ? 'o' + Math.round((openness.get(c.id) ?? 0) * 12) : ''}`).join()}|${signs.map((p) => p.id).join()}|${owned.map((p) => `${p.id}${frame.state.estate.list[p.id].use}`).join()}`;
     }
-    const tags = frame && live?.tags.length && lib.want('panneau_prix_auto') ? live.tags : [];
+    if (live?.tags.length && !lib.ready(PRICE_TAG)) lib.fetch(PRICE_TAG);
+    const tags = frame && live && lib.ready(PRICE_TAG) ? live.tags : [];
     if (tags.length) key += `|${live!.tagKey}`;
     if (key === dynamicKey) return;
     dynamicKey = key;
@@ -628,7 +630,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     lanterns = [];
     if (!frame) return;
     const list = furniture(frame);
-    for (const t of tags) list.push({ asset: 'panneau_prix_auto', ...t });
+    for (const t of tags) list.push({ asset: PRICE_TAG[0], ...t });
     for (const { sign } of signs) list.push({ asset: 'panneau_a_vendre', x: sign.pos.x, z: sign.pos.z, rotY: sign.heading });
     // Un modèle qui manque n'affiche rien : ni boîte, ni lueur.
     const ready = (id: AssetId) => id in ASSETS && lib!.model(id).loaded;

@@ -6,10 +6,9 @@
  * `ve_trouble` (personne n'entre, jusque-là), `ve_vientA` (prochain client), `ve_absent_<employé>` (mort ou enfui, jusque-là).
  */
 import { CLOCK } from '../../../data';
-import { clockOf } from '../../city';
 import { inRect, isActive } from '../../query';
 import { PLAYER_ID, type GameState, type MapDef, type Mind, type SimContext, type Unit, type VenueDef, type Vec2 } from '../../types';
-import { ontoPlan, sheetOf } from '../../world';
+import { ontoPlan, sheetOf, venueById, venueMarks, venueState } from '../../world';
 import { num, type Scene } from '../common';
 
 export type Folk = 'employe' | 'client' | 'vigile';
@@ -26,30 +25,22 @@ const BAN_DAYS = 3;
 /** Pièces où un client n'a rien à faire. */
 const STAFF_ONLY: ReadonlySet<string> = new Set(['reserve', 'cuisine', 'bureau']);
 
-export const venueOf = (map: MapDef, id: string | null | undefined): VenueDef | null => map.venues?.find((v) => v.id === id) ?? null;
 /** Le lieu où l'on se trouve : son rez-de-chaussée est l'étage ouvert. */
 export function openVenue(state: GameState, map: MapDef): { venue: VenueDef; open: NonNullable<ReturnType<typeof sheetOf>> } | null {
-  const open = sheetOf(state, map), venue = open?.tower.venue && open.sheet.floor === 0 ? venueOf(map, open.tower.id) : null;
+  const open = sheetOf(state, map), venue = open?.tower.venue && open.sheet.floor === 0 ? venueById(map, open.tower.id) : null;
   return open && venue ? { venue, open } : null;
 }
 
-// --- Heures ----------------------------------------------------------------------------
-
-export function isServing(state: GameState, { id, hours: [open, close] }: VenueDef): boolean {
-  const { now } = state.time, { hour } = clockOf(now);
-  if (state.crime.cases.some((c) => (c.buildingId === id || c.homeId?.startsWith(`${id}/`)) && c.aftermath.closedUntil > now)) return false;
-  return close - open >= 24 || (open <= close ? hour >= open && hour < close : hour >= open || hour < close);
-}
 /** Resté après la fermeture, ou entré la nuit. */
 export const isAfterHours = ({ npc, now }: Scene): boolean => npc.memo.ve_fermeA !== undefined && now - num(npc.memo, 've_fermeA') > GRACE;
 
 // --- Bannissement ------------------------------------------------------------------------
 
-export const isBanned = (state: GameState, venueId: string): boolean => (state.homes.venues?.[venueId]?.bannedUntil ?? 0) > state.time.now;
+export const isBanned = (state: GameState, venueId: string): boolean => (venueState(state, venueId).bannedUntil ?? 0) > state.time.now;
 /** Reconnu : on ne le sert plus, et un vigile le remet dehors. */
 export function ban(ctx: SimContext, venueId: string): void {
-  const { homes, time } = ctx.state, known = isBanned(ctx.state, venueId);
-  ((homes.venues ??= {})[venueId] ??= {}).bannedUntil = Math.round(time.now + BAN_DAYS * CLOCK.dayLength);
+  const known = isBanned(ctx.state, venueId);
+  venueMarks(ctx.state, venueId).bannedUntil = Math.round(ctx.state.time.now + BAN_DAYS * CLOCK.dayLength);
   if (!known) ctx.emit({ type: 'venue_changed', venueId, change: 'banni' });
 }
 

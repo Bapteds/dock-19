@@ -302,7 +302,7 @@ def lueur(b, plan, nom, *rects):
 def halo(b, mot, h, loc, neon='neon_rose', e=None, color='blanc', saillie=.1):
     '''Lettres pleines cernées d'un néon : lisibles de jour comme de nuit, et de n'importe quel côté de la rue.'''
     e = e or h * .15
-    b.texte(mot, h, loc, neon, True, e=e * 2.1, saillie=.012)
+    b.texte(mot, h, loc, neon, True, e=e * 1.75, saillie=.012)
     b.texte(mot, h, (loc[0], loc[1] - .015, loc[2]), color, e=e, saillie=saillie)
 
 

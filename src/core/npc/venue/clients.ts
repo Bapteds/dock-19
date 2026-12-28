@@ -6,12 +6,12 @@ import { ENEMIES } from '../../../data';
 import { clockOf } from '../../city';
 import { distance, isActive, nearestStreet, toCell } from '../../query';
 import type { CharacterModelId, Mind, Unit, VenueCounter, VenueDef, VenueLayout, Vec2 } from '../../types';
-import { isWalkable, roomFor, type sheetOf } from '../../world';
+import { isVenueOpen, isWalkable, roomFor, type sheetOf } from '../../world';
 import { bring, createMind, hold, num, sees, type Scene } from '../common';
 import { TEMPERS } from '../residents';
 import { leaveFloor } from '../tower/floor';
 import { HABITS, busyness, closesIn, type SpotUse } from './habits';
-import { folkOfVenue, isServing } from './rules';
+import { folkOfVenue } from './rules';
 import { clerkAt } from './staff';
 import { forgetWalk, reach } from './walk';
 
@@ -141,18 +141,18 @@ export function clientLook({ plan }: Open, { memo }: Mind, u: Unit): Vec2 | null
 /** Combien il devrait y en avoir en ce moment, équipe et employés compris dans le plafond. */
 export function wanted(s: Scene, venue: VenueDef): number {
   const { hour } = clockOf(s.now);
-  if (!isServing(s.ctx.state, venue)) return 0;
+  if (!isVenueOpen(s.ctx.state, venue.id)) return 0;
   const others = s.mission.units.filter((u) => isActive(u)).length - clientsOf(s).length;
   return Math.max(0, Math.min(Math.round(venue.clients * busyness(venue, hour)), CROWDED - others));
 }
 /** Une fois par seconde : quelqu'un entre, ou tout le monde s'en va. */
 export function stepFlow(s: Scene, venue: VenueDef, open: Open): void {
   const { npc, now, ctx } = s, { memo } = npc, left = closesIn(venue, clockOf(now).hour), trouble = num(memo, 've_trouble') > now;
-  if (trouble || !isServing(ctx.state, venue) || left < LAST_CALL) {
+  if (trouble || !isVenueOpen(ctx.state, venue.id) || left < LAST_CALL) {
     for (const [m] of clientsOf(s)) {
       if (m.memo.presse === true || m.mode !== 'calme') continue;
       // Celui qui est à la caisse finit de payer, sauf si tout va mal.
-      if (!trouble && isServing(ctx.state, venue) && m.memo.but === 'comptoir') continue;
+      if (!trouble && isVenueOpen(ctx.state, venue.id) && m.memo.but === 'comptoir') continue;
       m.memo.presse = true;
       if (m.memo.but !== 'porte') next(s, venue, open, m);
     }

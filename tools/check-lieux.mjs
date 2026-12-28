@@ -71,6 +71,13 @@ const offres = () => TOUCHE.interactionsOf(S).map((o) => o.label);
 /** `use_venue` par la fonction de `world` : la commande n'est peut-être pas encore dans `sim.ts`. Ses événements sont lus à la main. */
 const sert = (c) => { const ctx = JEU.createContext(S, 0.05), non = W.applyVenueCommand(ctx, { type: 'use_venue', ...c }); return { non, ev: [...ctx.events] }; };
 
+/** Une voiture de moins chez lui : sa place, la dernière de la rangée, se libère. */
+function libere(dealerId) {
+  const stock = S.estate.dealers[dealerId], cars = () => BIENS.displayCars(S, map).filter((d) => d.dealerId === dealerId), { at: { pos } } = cars().at(-1), pleine = () => !LIEU.isWalkable(S, map, { ...Q.toCell(pos), ...(pos.level !== undefined && { level: pos.level }) });
+  const avant = pleine(); stock.forSale.pop();
+  dit(avant && !pleine(), 'une voiture vendue ou volée libère sa place');
+}
+
 for (const tower of towers) {
   const { id } = tower, { name } = W.venueById(map, id), { venue } = NAPPE.sheetLayout(tower, 0), sac = VENUES[id], manger = venue.counters.find((c) => c.use === 'manger');
   console.log(`\n${name}, le jour`);
@@ -101,6 +108,16 @@ for (const tower of towers) {
     delete S.homes.venues; S.resources.money = avant;
   }
   const plan = NAPPE.sheetOf(S, map).plan;
+  const { dealerId } = W.venueById(map, id);
+  if (dealerId) {
+    joue(1.1);
+    const cars = () => BIENS.displayCars(S, map).filter((d) => d.dealerId === dealerId), n = cars().length;
+    dit(n === venue.spots.filter((o) => o.use === 'voiture').length && cars().every((d) => !LIEU.isWalkable(S, map, d.at.pos.level === undefined ? Q.toCell(d.at.pos) : { ...Q.toCell(d.at.pos), level: d.at.pos.level })), `${n} voitures exposées, pleines`);
+    const c = venue.counters[0]; pose(moi(), c.pos);
+    dit(cars().every((d) => [1.6, -1.6].some((k) => LIEU.findPath(S, map, moi().pos, { x: d.at.pos.x + k * Math.cos(d.at.heading), z: d.at.pos.z - k * Math.sin(d.at.heading), level: d.at.pos.level }))), 'on va du vendeur à chacune');
+    dit(W.counterNear(S, map, 'voiture')?.counter.id === c.id && BIENS.isSellerOpen(S, dealerId), 'le vendeur sert');
+    libere(dealerId);
+  }
   dit(!!LIEU.findPath(S, map, moi().pos, plan.exit.at), 'chemin du comptoir à la porte');
   pose(moi(), plan.exit.at);
   dit(offres().includes('Sortir'), 'touche E : sortir');
@@ -160,7 +177,9 @@ for (const v of lieux.filter((o) => !o.indoor)) {
   dit(W.counterNear(S, map)?.venue.id === v.id && W.venueAt(S, map) === null, `comptoir ${c.id} à portée`);
   dit(v.outside.every((o) => REMISE.isReached(map, o.pos) && LIEU.isWalkable(S, map, Q.toCell(o.pos)) && (!o.clerk || LIEU.isWalkable(S, map, Q.toCell(o.clerk.pos)))), 'places libres, avec les voitures exposées');
   dit(Array.from({ length: 12 }, (_, i) => ({ x: c.pos.x + 25 * Math.cos(i * 0.52), z: c.pos.z + 25 * Math.sin(i * 0.52) })).filter((p) => LIEU.isWalkable(S, map, Q.toCell(p)) && LIEU.findPath(S, map, p, c.pos)).length >= 4, 'on y arrive à pied, entre les voitures');
+  if (v.kind === 'casse') dit(BIENS.displayCars(S, map).some((d) => d.dealerId === 'casse') && W.counterNear(S, map, 'epave') !== null, 'voitures de la casse exposées');
   if (v.dealerId) dit(cars.length > 0 && cars.every((d) => !LIEU.isWalkable(S, map, Q.toCell(d.at.pos))), `${cars.length} voitures exposées, pleines`);
+  if (v.dealerId) libere(v.dealerId);
   attends(v.id, false);
   dit(!W.isVenueOpen(S, v.id), 'ferme le soir');
 }

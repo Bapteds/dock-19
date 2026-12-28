@@ -181,13 +181,14 @@ function cellsIn({ pos, heading }: Pose, w: number, l: number, visit: (x: number
     if (Math.abs(dx * sin + dz * cos) < l / 2 - 1e-6 && Math.abs(dx * cos - dz * sin) < w / 2 - 1e-6) visit(x, z);
   }
 }
-/** Voitures exposées dehors par les vendeurs. Même tableau tant que rien ne change : le comparer suffit. */
+/** Voitures exposées par les vendeurs, dehors et dans le lieu où il se trouve. Même tableau tant que rien ne change : le comparer suffit. */
 let shown: { key: readonly unknown[]; list: readonly DisplayCar[] } | null = null;
 export function shownCars(state: GameState, map: MapDef): readonly DisplayCar[] {
-  const { dealers, testDrive } = state.estate, key = [map, testDrive?.dealerId, testDrive?.index, ...Object.values(dealers ?? {}).flatMap((d) => [d.forSale, d.forSale.length])];
-  if (!shown || shown.key.length !== key.length || shown.key.some((k, i) => k !== key[i])) shown = { key, list: displayCars(state, map).filter((c) => c.at.pos.level === undefined) };
+  const { dealers, testDrive } = state.estate, key = [map, state.homes.sheet?.towerId, testDrive?.dealerId, testDrive?.index, ...Object.values(dealers ?? {}).flatMap((d) => [d.forSale, d.forSale.length])];
+  if (!shown || shown.key.length !== key.length || shown.key.some((k, i) => k !== key[i])) shown = { key, list: displayCars(state, map) };
   return shown.list;
 }
+/** `at` : sa place, dans le repère du plan pour celles du dedans. */
 export const cellsUnderShown = ({ model, at }: DisplayCar, visit: (x: number, z: number) => void): void => cellsIn(at, ASSETS[model].size[0], ASSETS[model].size[2], visit);
 /** Cases sous une voiture rangée. */
 export function cellsUnder({ car, at }: ParkedCar, visit: (x: number, z: number) => void): void {

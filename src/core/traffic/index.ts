@@ -10,7 +10,7 @@
 import { manoeuvre, streetPath, warmPaths } from './plan';
 import { TRAFFIC, VEHICLES } from '../../data';
 import { placeForReturn } from '../property/places';
-import { angleDelta, clamp, distance, isActive, plateOf, rectCenter } from '../query';
+import { angleDelta, clamp, distance, isActive, isUpstairs, plateOf, rectCenter } from '../query';
 import { createRng, seedRng } from '../rng';
 import { DRIVE_STYLES } from '../types';
 import type {
@@ -20,7 +20,7 @@ import type {
 import { rehearseCall, stepCalls, stepTowed } from './calls';
 import { checkBoard, makeVehicle, park, seat, sit, stepExits, takeWheel } from './boarding';
 import { slide, warmYard } from './bump';
-import { driverOf, driveStyleOf, fromLocal, hasCrew, isBought, isCalled, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, warmTouch, type DriveInputAide } from './common';
+import { bodyDistance, driverOf, driveStyleOf, fromLocal, hasCrew, isBought, isCalled, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, warmTouch, type DriveInputAide } from './common';
 import { honk, runOver, smash, stepBurning } from './damage';
 import { clearDrive, readOrder, stepDriven } from './drive';
 import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
@@ -240,6 +240,12 @@ export function checkVehicleOrder(ctx: SimContext, unit: Unit, order: VehicleOrd
 
 // --- Pour `world` et `city` -------------------------------------------------------------------
 
+/** Personne ni aucun obstacle posé sous cette voiture. */
+function standsFree(m: MissionState, v: Vehicle): boolean {
+  const { l } = shapeOf(v.model);
+  return !m.props.some((p) => distance(rectCenter(p.rect), v.pos) < l / 2 + Math.max(p.rect.w, p.rect.d) / 2)
+    && !m.units.some((u) => u.vehicleId === null && !isUpstairs(u.pos) && (u.life === 'actif' || u.life === 'a_terre') && distance(u.pos, v.pos) < l && bodyDistance(v, u.pos) === 0);
+}
 export interface VehicleSpec {
   model: VehicleId; pos: Vec2; heading: number; role: Vehicle['role']; mode: Vehicle['mode'];
   /** Places occupées, dans l'ordre. Les unités sont mises à bord. */
@@ -269,7 +275,10 @@ export function spawnVehicle(ctx: SimContext, spec: VehicleSpec): Vehicle | null
     }
     if (laneId < 0) return null;
   }
-  if (!roomAt(ctx, state.mission, spec.model, pos, 0.3)) return null;
+  // Une voiture de l'équipe : quelqu'un debout à côté, un client devant l'étalage par exemple, ne prend pas la place. Dessous, si.
+  const ours = laneId < 0 && spec.role === 'equipe';
+  if (!roomAt(ctx, ours ? null : state.mission, spec.model, pos, 0.3)) return null;
+  if (ours && !standsFree(state.mission, { model: spec.model, pos, heading } as Vehicle)) return null;
   const v = makeVehicle(ctx, spec.model, pos, heading, spec.role, spec.mode);
   if (laneId >= 0) joinLane(ctx, v, map.roads.lanes[laneId]);
   // Un équipage a les clés ; la camionnette à livrer est ouverte.

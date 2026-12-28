@@ -195,6 +195,9 @@ for (const tower of towers) {
   if (rideaux.length) {
     dit(!S.homes.active && rideaux.every((h) => VA(S, moi().pos, dansBoutique(h))), `rideaux levés : on marche de la porte à ${rideaux.length} boutiques`);
     dit(venue.counters.every((c) => VA(S, moi().pos, c.pos)), 'et à chaque comptoir');
+    const muets = venue.counters.filter((c) => ['bijoux', 'parfums', 'fleurs'].includes(c.id));
+    for (const c of muets) { pose(moi(), c.pos); if (W.counterNear(S, map, 'acheter')?.counter.id === c.id || !refus(envoie({ type: 'use_venue', venueId: id, counterId: c.id }))) dit(false, `${c.id} : on y achète`); }
+    dit(muets.length === (id === 'terrasses_grande_galerie' ? 3 : 0), `${muets.length} comptoirs où l'on ne fait que regarder`); pose(moi(), plan0.exit.at);
     for (const h of rideaux) { pose(moi(), dansBoutique(h)); joue(0.2); if (S.homes.active?.homeId !== h.home.id || S.homes.active.enteredBy !== 'cle') dit(false, `${h.id} : pas en client`); pose(moi(), plan0.exit.at); joue(0.2); if (S.homes.active) dit(false, `${h.id} : toujours dedans une fois ressorti`); }
     dit(true, `en client dans ${rideaux.map((h) => h.name).join(', ')}`);
   } else dit(S.homes.active?.homeId === venue.shops[0].home.id && S.homes.active.enteredBy === 'cle' && S.homes.active.alarm !== 'armee', `en client dans ${venue.shops[0].home.id}`);

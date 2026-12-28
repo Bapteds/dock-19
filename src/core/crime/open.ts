@@ -224,7 +224,7 @@ function read(ctx: SimContext, e: GameEvent): void {
       if (!e.seen) return;
       const file = open(ctx, report('vol_voiture', e.pos, null, null, true, manOf(state, e.unitId)));
       // Volée, sa plaque ne mène à personne : il faut le prendre au volant.
-      putClue(ctx, file, { kind: 'voiture', ref: plateOf(car.id), label: `${VEHICLES[car.model].name} volée, plaque ${plateOf(car.id)}.`, known: true });
+      putClue(ctx, file, { kind: 'voiture', ref: plateOf(car.id), label: `Voiture volée : ${VEHICLES[car.model].name}, plaque ${plateOf(car.id)}.`, known: true });
       seen(ctx, file);
       return;
     }
@@ -268,7 +268,7 @@ const report = (
 export function displayTheft(ctx: SimContext, car: Vehicle, witness: boolean): void {
   const { state } = ctx, file = open(ctx, { ...report('vol_voiture', { ...car.pos }, null, null, true, [PLAYER_ID]), heatPaid: true });
   state.crime.memo[`vol_${car.id}`] = true;
-  putClue(ctx, file, { kind: 'voiture', ref: plateOf(car.id), label: `${VEHICLES[car.model].name} volée, plaque ${plateOf(car.id)}.`, known: true });
+  putClue(ctx, file, { kind: 'voiture', ref: plateOf(car.id), label: `Voiture volée : ${VEHICLES[car.model].name}, plaque ${plateOf(car.id)}.`, known: true });
   if (witness) seen(ctx, file);
   else if (file.discovery.stage !== 'trouve') found(ctx, file, null, "L'alarme du vendeur a sonné : une voiture exposée a disparu.");
 }

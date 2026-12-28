@@ -152,5 +152,5 @@
     "salon": {"models": ["voiture_luxe_berline", "voiture_luxe_cabriolet", "voiture_luxe_4x4", "voiture_luxe_course"], "offers": 4, "priceMult": [8, 8], "wear": [1, 1], "refreshInterval": 4320}
   },
   "scrapyard": {"models": ["voiture_a", "voiture_b", "voiture_c"], "offers": 2, "priceMult": 6.85, "wear": [0.25, 0.45], "refreshInterval": 1440, "carMult": 0.5, "wreckMult": 0, "minPrice": 50},
-  "testDrive": {"duration": 120, "grace": 30}
+  "testDrive": {"duration": 120, "grace": 30, "damageMax": 5000}
 }

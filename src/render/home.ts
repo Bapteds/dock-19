@@ -15,8 +15,10 @@ import { venueOpen } from './hours';
 import type { ActiveHome, AssetId, Cell, CellRect, CivicId, CivicRoomId, EntryWay, FloorWay, Furniture, GameState, HomeDef, HomeLevel, InteriorLayout, MapDef, ModuleId, TowerDef, Unit, Vec2, VenueKind, VenueShop } from '../core/types';
 import { hasHomeKey } from '../core/property';
 import { doorState, floorOf, homeById, interiorOf, ontoMap, ontoPlan, sheetLayout, sheetOf, towerById, towerDoor } from '../core/world';
+import { isRented } from '../core/world/venue/facts';
 import { civicLayout } from '../core/world/civics';
 import { ASSETS, VENUES } from '../data';
+import { BANDS, DAYLIGHT, decorOf, NIGHT_LAMP, POOL } from './decor';
 import type { Library } from './assets';
 import { Merger, type City, type Placed, type Tone } from './city';
 import type { Fx } from './fx';
@@ -103,8 +105,8 @@ interface Storey {
   /** Lieu : rideaux baissés, `turn` pour les mettre dans l'axe de leur mur. Absent dans un immeuble. */
   venue?: { shutters: { cell: Cell; turn: number }[]; open: boolean };
 }
-interface Space { rect: CellRect; floor: Floor; light: Rgb; /** Sans toit : la cour. */ sky: boolean; /** Derrière des barreaux. */ barred: boolean }
-interface Layout { rooms: Space[]; walls: Cell[]; doors: InteriorLayout['doors']; furniture: Furniture[]; look: Style }
+interface Space { rect: CellRect; floor: Floor; light: Rgb; /** Sans toit : la cour. */ sky: boolean; /** Derrière des barreaux. */ barred: boolean; /** Teintes propres : sol et murs. */ tone?: Color; wall?: Color; /** Sous la verrière. */ glazed?: boolean }
+interface Layout { rooms: Space[]; walls: Cell[]; doors: InteriorLayout['doors']; furniture: Furniture[]; look: Style; /** Seuils des boutiques, sous leur rideau. */ sills?: { cell: Cell; room: Space }[] }
 
 /** Lampes du hall : le lieu le plus chaud de l'immeuble. */
 const LOBBY: Rgb = [1.04, 0.70, 0.37];
@@ -147,9 +149,16 @@ class Shell {
   floor(x0: number, z0: number, x1: number, z1: number, y: number, c: Color, kind: number): void {
     this.quad([[x0, y, z0], [x0, y, z1], [x1, y, z1], [x1, y, z0]], [0, 1, 0], c, kind, WHOLE, 0);
   }
-  /** `side` décide de la hauteur où la boîte est coupée. */
-  box(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, side: number, c: Color, kind: number = KIND.wall, top: Color = TOP): void {
-    const q = (p: [number, number, number][], n: [number, number, number]) => this.quad(p, n, c, kind, side, y0);
+  /** Bande de sol en anneau. */
+  ring(x: number, z: number, r0: number, r1: number, y: number, c: Color, kind: number): void {
+    const p = (i: number, r: number) => { const a = (i * Math.PI) / 32; return [x + Math.sin(a) * r, y, z + Math.cos(a) * r] as const; };
+    for (let i = 0; i < 64; i++) this.quad([p(i, r0), p(i, r1), p(i + 1, r1), p(i + 1, r0)], [0, 1, 0], c, kind, WHOLE, 0);
+  }
+  /** `side` décide de la hauteur où la boîte est coupée. `paint` : teinte d'une face d'après ce qu'elle regarde. */
+  box(x0: number, z0: number, x1: number, z1: number, y0: number, y1: number, side: number, paint: Color | ((x: number, z: number) => Color), kind: number = KIND.wall, top: Color = TOP): void {
+    const mx = (x0 + x1) / 2, mz = (z0 + z1) / 2;
+    const q = (p: [number, number, number][], n: [number, number, number]) => this.quad(p, n,
+      paint instanceof Color ? paint : paint(mx + n[0] * ((x1 - x0) / 2 + AHEAD), mz + n[2] * ((z1 - z0) / 2 + AHEAD)), kind, side, y0);
     q([[x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1]], [0, 0, 1]);
     q([[x1, y0, z0], [x0, y0, z0], [x0, y1, z0], [x1, y1, z0]], [0, 0, -1]);
     q([[x1, y0, z1], [x1, y0, z0], [x1, y1, z0], [x1, y1, z1]], [1, 0, 0]);
@@ -166,6 +175,8 @@ class Shell {
   }
 }
 
+/** D'une face de mur au milieu de la pièce d'à côté. */
+const AHEAD = 0.6;
 const cellKey = (x: number, z: number) => z * 4096 + x;
 
 /** Emprise extérieure, cloisons et sols. Les ouvertures de la porte et de la fenêtre traversent le mur. */
@@ -175,9 +186,17 @@ function shellOf(site: Site, plan: Layout, byWindow: boolean): BufferGeometry {
   const OUT = site.storey ? WALL_OUT : OUTER, rim = site.storey ? 1 - WALL_OUT + 0.02 : 0.1;
   s.floor(outer.cx + rim, outer.cz + rim, outer.cx + outer.w - rim, outer.cz + outer.d - rim, 0.02, SLAB, KIND.concrete);
   s.floor(r.cx, r.cz, r.cx + r.w, r.cz + r.d, 0.026, look.concrete, KIND.concrete);
-  for (const { floor, rect } of plan.rooms) {
-    s.floor(rect.cx, rect.cz, rect.cx + rect.w, rect.cz + rect.d, 0.032, look[floor as keyof Style], KIND[floor]);
+  for (const { floor, rect, tone } of plan.rooms) {
+    s.floor(rect.cx, rect.cz, rect.cx + rect.w, rect.cz + rect.d, 0.032, tone ?? look[floor as keyof Style], KIND[floor]);
   }
+  for (const { cell: { cx, cz }, room: { floor, tone } } of plan.sills ?? []) s.floor(cx, cz, cx + 1, cz + 1, 0.032, tone ?? look[floor as keyof Style], KIND[floor]);
+  if (plan.rooms.some((q) => q.glazed)) for (const f of plan.furniture) {
+    if (f.asset !== 'fontaine') continue;
+    const c = rectCenter(f.rect);
+    for (const [a, b] of BANDS.radii) s.ring(c.x, c.z, a, b, 0.036, BANDS.tone, KIND.marble);
+  }
+  // Chaque face prend la teinte de la pièce qu'elle regarde.
+  const own = plan.rooms.some((q) => q.wall), paint = (x: number, z: number): Color => (own && plan.rooms.find((q) => inRect({ x, z }, q.rect))?.wall) || look.wall;
   const walls = new Set(plan.walls.map((c) => cellKey(c.cx, c.cz)));
   for (const { cell: { cx, cz }, axis } of plan.doors) {
     // Seuil clair, en travers du mur percé : la porte se lit même battant caché.
@@ -190,22 +209,27 @@ function shellOf(site: Site, plan: Layout, byWindow: boolean): BufferGeometry {
   const inside = (x: number, z: number) => x >= r.cx && z >= r.cz && x < r.cx + r.w && z < r.cz + r.d;
   for (const { cx, cz } of plan.walls) {
     const x = cx + 0.5, z = cz + 0.5;
-    s.box(x - t, z - t, x + t, z + t, 0, TALL, PARTITION, look.wall);
+    s.box(x - t, z - t, x + t, z + t, 0, TALL, PARTITION, paint);
     for (const f of FACE) {
       const nx = cx + f.x, nz = cz + f.z;
       if (inside(nx, nz) && !walls.has(cellKey(nx, nz)) && !door.has(cellKey(nx, nz))) continue;
-      if (f.x) s.box(f.x > 0 ? x + t : cx, z - t, f.x > 0 ? cx + 1 : x - t, z + t, 0, TALL, PARTITION, look.wall);
-      else s.box(x - t, f.z > 0 ? z + t : cz, x + t, f.z > 0 ? cz + 1 : z - t, 0, TALL, PARTITION, look.wall);
+      if (f.x) s.box(f.x > 0 ? x + t : cx, z - t, f.x > 0 ? cx + 1 : x - t, z + t, 0, TALL, PARTITION, paint);
+      else s.box(x - t, f.z > 0 ? z + t : cz, x + t, f.z > 0 ? cz + 1 : z - t, 0, TALL, PARTITION, paint);
     }
   }
   // Façades : la face intérieure est au bord des pièces.
   for (let side = 0; side < 4; side++) {
     const f = FACE[side], along = f.x ? r.cz : r.cx, length = f.x ? r.d : r.w;
     const line = f.x > 0 ? r.cx + r.w : f.x < 0 ? r.cx : f.z > 0 ? r.cz + r.d : r.cz, sign = f.x || f.z;
-    const wall = (a: number, b: number, y0: number, y1: number, c = look.wall, thick = OUT, back = 0) => {
+    const wall = (a: number, b: number, y0: number, y1: number, c?: Color, thick = OUT, back = 0): void => {
       if (b - a < 0.01) return;
+      // Une façade longe plusieurs pièces : un tronçon par teinte.
+      if (!c && own) {
+        const tone = (n: number) => (f.x ? paint(line - sign * AHEAD, n + 0.5) : paint(n + 0.5, line - sign * AHEAD));
+        for (let n = Math.floor(a) + 1; n < b - 0.01; n++) if (tone(n) !== tone(n - 1)) { wall(a, n, y0, y1); wall(n, b, y0, y1); return; }
+      }
       const p = line + sign * back, q = line + sign * (back + thick), lo = Math.min(p, q), hi = Math.max(p, q);
-      if (f.x) s.box(lo, a, hi, b, y0, y1, side, c); else s.box(a, lo, b, hi, y0, y1, side, c);
+      if (f.x) s.box(lo, a, hi, b, y0, y1, side, c ?? paint); else s.box(a, lo, b, hi, y0, y1, side, c ?? paint);
     };
     const gaps = [...(site.storey?.gates ?? (site.door ? [site.door] : [])).map((cell) => ({ cell, door: true })), ...(site.window ? [{ cell: site.window, door: false }] : [])].filter(({ cell }) => (
       f.x ? cell.cx === (f.x > 0 ? r.cx + r.w : r.cx - 1) : cell.cz === (f.z > 0 ? r.cz + r.d : r.cz - 1)))
@@ -291,7 +315,7 @@ interface Open {
   shell: Mesh; goods: Lot; screens: Lot | null; pieces: Piece[];
   radio: { x: number; z: number; body: number; neon: number } | null;
   /** Dernier instant où quelqu'un d'éveillé était dans la pièce. */
-  awake: number[]; /** Lumière de chaque pièce, 0 à 1. */ lit: number[]; litKey: string;
+  awake: number[]; /** Lumière de chaque pièce, 0 à 1. */ lit: number[]; litKey: string; /** Part du jour sous la verrière, 0 à 1. */ day?: number;
   t: number;
 }
 
@@ -466,8 +490,8 @@ export class Home {
     return set;
   }
 
-  /** On voit chez lui : il y est entré, ou il en a la clé. */
-  private seen(state: GameState, id: string): boolean { return (state.homes.active?.homeId === id && state.homes.active.enteredBy !== null) || hasHomeKey(state, id); }
+  /** On voit chez lui : il y est entré, il en a la clé, ou c'est sa chambre d'hôtel. */
+  private seen(state: GameState, id: string): boolean { return (state.homes.active?.homeId === id && state.homes.active.enteredBy !== null) || hasHomeKey(state, id) || isRented(state, id); }
   private leafOf(state: GameState, id: string, open: boolean): Leaf { return !open ? SHUT : this.seen(state, id) ? WIDE : doorState(state, id) !== 'fermee' ? CRACKED : SHUT; }
   private doorsKey(state: GameState, tower: TowerDef, floor: number): string {
     const shops = tower.venue ? `${venueOpen(state, tower.id)}${this.shopsShut(state, tower, floor).map((s) => s.id).join()}` : '';
@@ -511,7 +535,13 @@ export class Home {
     const states = plan.flats.map(({ id: flat, home, open }) => ({ home, leaf: state ? this.leafOf(state, flat, open) : SHUT }));
     // Un logement où il n'est pas entré : ni ses pièces, ni ses meubles.
     const lids = states.filter((f) => f.leaf !== WIDE).map((f) => f.home.interior), hid = (r: CellRect) => lids.some((l) => inRect(rectCenter(r), l)), cellHid = (c: Cell) => lids.some((l) => inRect(cellCenter(c), l));
-    const rooms = plan.rooms.filter((r) => !hid(r.rect)).map(({ module, rect }): Space => ({ rect, floor: module !== 'entree' ? FLOORS[module][rich ? 1 : 0] : n === 0 && rich ? 'marble' : 'tile', light: tower.venue ? (module === 'chambre' ? WARM : module === 'reserve' ? SHOP : VENUE_LIGHT[VENUES[tower.id].kind] ?? SHOP) : module === 'entree' ? (n === 0 ? LOBBY : LAMP) : COLD.has(module) ? WHITE : WARM, sky: false, barred: false }));
+    const kind = tower.venue ? VENUES[tower.id].kind : null;
+    const own = (module: ModuleId, rect: CellRect): Partial<Space> => {
+      if (!kind) return {};
+      const shop = plan.venue?.shops.find((s) => inRect(rectCenter(rect), s.home.interior))?.id ?? null, d = decorOf(kind, module, shop);
+      return { ...(d.floor && { floor: d.floor }), ...(d.light && { light: d.light }), tone: d.tone, wall: d.wall, glazed: kind === 'galerie' && !shop && module === 'entree' };
+    };
+    const rooms = plan.rooms.filter((r) => !hid(r.rect)).map(({ module, rect }): Space => ({ rect, floor: module !== 'entree' ? FLOORS[module][rich ? 1 : 0] : n === 0 && rich ? 'marble' : 'tile', light: tower.venue ? (module === 'chambre' ? WARM : module === 'reserve' ? SHOP : VENUE_LIGHT[VENUES[tower.id].kind] ?? SHOP) : module === 'entree' ? (n === 0 ? LOBBY : LAMP) : COLD.has(module) ? WHITE : WARM, sky: false, barred: false, ...own(module, rect) }));
     const doors = new Set(states.map((f) => cellKey(f.home.door.cx, f.home.door.cz)));
     // Rideaux : le mur s'ouvre là où ils descendent.
     const shops = tower.venue ? plan.venue?.shops ?? [] : [];
@@ -527,7 +557,8 @@ export class Home {
         storey: { floor: n, top: n === tower.floors, lift: plan.lift.rect, stairs: plan.stairs.rect, lids, leaves, gates: [plan.exit, plan.back].flatMap((g) => (g ? [g.cell] : [])), flats: [...states.filter((f) => f.leaf === WIDE).map((f) => f.home), ...shops.map((s) => s.home)], venue },
       },
       plan: {
-        rooms, walls: plan.walls.filter((c) => !cellHid(c) && !doors.has(cellKey(c.cx, c.cz))), look: STYLES[tower.level], furniture: plan.furniture.filter((f) => !hid(f.rect)),
+        rooms, sills: shops.flatMap((s) => { const room = rooms.find((q) => inRect(rectCenter(q.rect), s.home.interior)); return room ? s.shutter.map((cell) => ({ cell, room })) : []; }),
+        walls: plan.walls.filter((c) => !cellHid(c) && !doors.has(cellKey(c.cx, c.cz))), look: STYLES[tower.level], furniture: plan.furniture.filter((f) => !hid(f.rect)),
         doors: [...plan.doors.filter((d) => !cellHid(d.cell) && !doors.has(cellKey(d.cell.cx, d.cell.cz))), ...leaves.map((l) => ({ cell: l.cell, axis: l.out.x ? ('x' as const) : ('z' as const) }))],
       },
     };
@@ -747,7 +778,7 @@ export class Home {
   /** Meubles fouillés, objets pris, pièces éclairées. Ne touche qu'à ce qui a changé. */
   private dress(o: Open, active: ActiveHome | null, frame: Frame): void {
     // Lieu fermé : seules les veilleuses restent.
-    const { flat } = o, { tower, storey } = o.site, aside = storey?.venue && !storey.venue.open ? 0.2 : 0.9;
+    const { flat } = o, { tower, storey } = o.site, glazed = o.plan.rooms.some((r) => r.glazed), aside = storey?.venue && !storey.venue.open ? (glazed ? 0.09 : 0.2) : 0.9;
     if (!active || !flat || flat.id !== active.homeId) {
       // Lieu public, hall ou palier : tout reste allumé, et rien ne s'y fouille.
       if (o.litKey === '') return;
@@ -766,7 +797,9 @@ export class Home {
       if (room >= 0) o.awake[room] = now;
     }
     o.lit = o.awake.map((t, i) => (storey?.venue || !inRect(rectCenter(o.plan.rooms[i].rect), flat.interior) ? aside : !someone ? 0 : now - t < LIT_HOLD ? 1 : LIT_REST));
-    const litKey = o.lit.join();
+    // Sous la verrière, la lumière suit le jour, par paliers.
+    o.day = glazed ? Math.round(U.uDay.value * 6) / 6 : 0;
+    const litKey = `${o.lit.join()}|${o.day}`;
     if (litKey !== o.litKey) {
       o.litKey = litKey;
       this.city.lightRoom(roomOf(o));
@@ -908,9 +941,14 @@ function roomOf(o: Open): { rect: CellRect; tone: Tone } {
 }
 
 /** Lumière au sol : une lampe par pièce éclairée, ce qui en passe par les portes, et la rue par la fenêtre. */
-function toneOf({ plan, site, lit }: Open): Tone {
-  const rooms = plan.rooms.map(({ rect, light, sky }, i) => ({
-    rect, sky, on: lit[i] > 0, power: lit[i], c: rectCenter(rect), color: light,
+function toneOf({ plan, site, lit, day = 0 }: Open): Tone {
+  // Fermé : une veilleuse devant chaque rideau, et la fontaine.
+  const night = plan.rooms.some((r) => r.glazed) && site.storey?.venue?.open === false ? [
+    ...(site.storey.flats.map((h) => ({ ...cellCenter(h.door), color: NIGHT_LAMP, spread: 5 }))),
+    ...plan.furniture.filter((f) => f.asset === 'fontaine').map((f) => ({ ...rectCenter(f.rect), color: POOL, spread: 26 })),
+  ] : [];
+  const rooms = plan.rooms.map(({ rect, light, sky, glazed }, i) => ({
+    rect, sky, glazed, on: lit[i] > 0, power: lit[i], c: rectCenter(rect), color: light,
     reach: 0.35 / Math.max(3, Math.max(rect.w, rect.d)),
   }));
   const at = (p: Vec2) => rooms.findIndex((r) => inRect(p, r.rect));
@@ -931,11 +969,13 @@ function toneOf({ plan, site, lit }: Open): Tone {
       // Mur, seuil ou bord du bâtiment : entre deux.
       const door = plan.doors.some(({ cell }) => inRect(p, { cx: cell.cx, cz: cell.cz, w: 1, d: 1 })), near = spills.find((s) => Math.hypot(s.p.x - x, s.p.z - z) < 0.8);
       const k = near ? 0.55 : door ? 0.2 : 0.06, c = near?.color ?? WARM;
-      out[0] = c[0] * k; out[1] = c[1] * k; out[2] = c[2] * k; out[3] = 0.85;
+      out[0] = c[0] * k; out[1] = c[1] * k; out[2] = c[2] * k; out[3] = night.length ? 0.3 : 0.85;
       return;
     }
     const room = rooms[i];
     const dx = x - room.c.x, dz = z - room.c.z, k = room.on ? 1.05 * room.power / (1 + (dx * dx + dz * dz) * room.reach * 1.2) : 0;
+    /** Pénombre : 1, tout le jour ; en dessous, le sol et les meubles s'assombrissent. */
+    let dusk = night.length ? 0.5 : 1;
     let red = room.color[0] * k, green = room.color[1] * k, blue = room.color[2] * k;
     if (!room.on) {
       const d2 = (x - glass.x) ** 2 + (z - glass.z) ** 2, moon = 0.05 + 0.32 * Math.exp(-d2 / 5);
@@ -948,8 +988,19 @@ function toneOf({ plan, site, lit }: Open): Tone {
         red += s.color[0] * q; green += s.color[1] * q; blue += s.color[2] * q;
       }
     }
+    if (room.glazed && day > 0) {
+      // Carreaux de soleil, en biais, entre les montants de la verrière.
+      const u = Math.abs(((x + z * 0.45 + 400) % 4) - 2), v = Math.abs(((z - x * 0.12 + 400) % 6) - 3), pane = Math.min(1, Math.max(0, (1.75 - u) * 2.5)) * Math.min(1, Math.max(0, (2.7 - v) * 2.5));
+      dusk = 1 - day * 0.34 * (1 - pane);
+      const q = day * (0.3 + 0.7 * pane);
+      red = red * (1 - 0.45 * day) + DAYLIGHT[0] * q; green = green * (1 - 0.45 * day) + DAYLIGHT[1] * q; blue = blue * (1 - 0.45 * day) + DAYLIGHT[2] * q;
+    }
+    for (const l of night) {
+      const q = Math.exp(-((x - l.x) ** 2 + (z - l.z) ** 2) / l.spread) * (1 - day);
+      red += l.color[0] * q; green += l.color[1] * q; blue += l.color[2] * q; dusk = Math.min(1, dusk + q * 0.35);
+    }
     let shade = 1;
     for (const f of FACE) if (full(x + f.x * 0.4, z + f.z * 0.4)) shade -= 0.14;
-    out[0] = red * (0.7 + 0.3 * shade); out[1] = green * (0.7 + 0.3 * shade); out[2] = blue * (0.7 + 0.3 * shade); out[3] = room.sky ? 1 : Math.max(0.5, shade);
+    out[0] = red * (0.7 + 0.3 * shade); out[1] = green * (0.7 + 0.3 * shade); out[2] = blue * (0.7 + 0.3 * shade); out[3] = room.sky ? 1 : dusk < 1 ? dusk / 2 : Math.max(0.5, shade);
   };
 }

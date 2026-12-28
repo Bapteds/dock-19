@@ -4,7 +4,7 @@
  */
 import { CLOCK, PHONE } from '../../data';
 import { overhear, seizePhone, tapRisk } from '../crime';
-import { payFrom, priceReason } from '../economy';
+import { payFrom, priceReason, venuePhoneReason } from '../economy';
 import { isServiceOpen } from '../player/services';
 import { PHONE_OPEN, distance, isActive, noCost } from '../query';
 import { createRng, seedRng } from '../rng';
@@ -119,13 +119,14 @@ export function shopHere(state: GameState): ServiceDef | null {
   const boss = bossOf(state);
   return (boss && getMap().services.find((s) => s.kind === 'boutique' && distance(s.pos, boss.pos) <= PHONE.shopRange)) ?? null;
 }
-/** À la planque, ou devant une boutique ouverte. */
+/** À la planque, devant une boutique ouverte, ou au comptoir d'un lieu qui vend des téléphones. */
 export function checkBuy(state: GameState, model: PhoneModel): RejectReason | null {
   if (model === 'jetable' ? phoneHas(state, 'jetable') : phoneHas(state, 'normal')) return 'inutile';
   if (state.phase !== 'planque') {
     const shop = shopHere(state);
-    if (!shop) return 'hors_de_portee';
-    if (!isServiceOpen(state, shop)) return 'pas_encore_disponible';
+    // Le comptoir d'électronique d'un lieu ne vend que des jetables.
+    const why = shop ? (isServiceOpen(state, shop) ? null : 'pas_encore_disponible') : model === 'jetable' ? venuePhoneReason(state) : 'hors_de_portee';
+    if (why) return why;
   }
   return priceReason(state, priceOf(model), 'libre');
 }

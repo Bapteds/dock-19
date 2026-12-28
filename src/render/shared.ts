@@ -213,6 +213,8 @@ vec3 skyLight(vec3 n, vec3 p) {
 }
 /** Une lampe de la ville est-elle allumée ? Chacune à son tour. */
 float lampOn(vec2 p) { float h = hash12(floor(p / 9.) + 3.) * .8; return smoothstep(h, h + .2, uGlow.x); }
+/** Pénombre d'un lieu ouvert : sous un demi, l'ombre de la carte de lumière couvre aussi le ciel et le soleil (voir \`toneOf\`). */
+float duskIn(vec3 p, vec3 n) { return onOpen(p.xz) ? min(1., lightAt(p.xz + n.xz * .9).a * 2.) : 1.; }
 vec3 cityLight(vec3 p, vec3 n) {
   vec4 l = lightAt(p.xz + n.xz * .9);
   float up = max(n.y, 0.);
@@ -352,7 +354,8 @@ const ALBEDO: Partial<Record<PatchKind, string>> = {
 const PROP_LIT = `
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
   outgoingLight += diffuseColor.rgb * (cityLight(vW, wn) * 1.05 + .05);
-  outgoingLight += pow(1. - abs(normal.z), 3.) * lightAt(vW.xz + wn.xz * 1.2).rgb * .10;`;
+  outgoingLight += pow(1. - abs(normal.z), 3.) * lightAt(vW.xz + wn.xz * 1.2).rgb * .10;
+  outgoingLight *= duskIn(vW, wn);`;
 
 const LIT: Record<PatchKind, string> = {
   city: `
@@ -369,6 +372,7 @@ const LIT: Record<PatchKind, string> = {
   shell: `
   vec3 wn = inverseTransformDirection(normal, viewMatrix);
   outgoingLight += diffuseColor.rgb * cityLight(vW, wn) * 1.1;
+  outgoingLight *= duskIn(vW, wn);
   outgoingLight *= 1. - .8 * cutEdge;`,
   neon: `
   float sat = max(outgoingLight.r, max(outgoingLight.g, outgoingLight.b)) - min(outgoingLight.r, min(outgoingLight.g, outgoingLight.b));

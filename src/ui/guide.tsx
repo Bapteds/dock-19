@@ -19,6 +19,7 @@ import { adviceLine, strolling } from './places';
 import { inPrison } from './prison';
 import { store, useGame, useLocal, type GuideId } from './store';
 import { v3Open } from './text';
+import { atDeadCounter } from './venues';
 
 const KEY = 'clan.guides';
 /** Les touches du volant se relisent aux premiers trajets, une fois par trajet. */
@@ -100,10 +101,10 @@ function isBurglar(s: GameState): boolean {
   if (!home || homeFacts(s, home.id)?.owned || venueState(s, home.id.split('/')[0]!).room?.homeId === home.id) return false;
   return home.kind !== 'commerce' || active!.enteredBy !== 'cle';
 }
-/** Dans un lieu ouvert qui a une carte, sans avoir forcé la porte. */
+/** Dans un lieu ouvert où un comptoir vend, sans avoir forcé la porte. Devant un comptoir qui ne vend rien, le conseil se tait. */
 function isCustomer(s: GameState): boolean {
   const here = venueAt(s, store.api.map);
-  return !!here && !!VENUES[here.id]?.menu?.length && isVenueOpen(s, here.id) && !isBurglar(s);
+  return !!here && !!VENUES[here.id]?.menu?.length && isVenueOpen(s, here.id) && !isBurglar(s) && !atDeadCounter(s);
 }
 /** Mètres d'une porte où le conseil du premier cambriolage arrive. */
 const DOOR = 6;

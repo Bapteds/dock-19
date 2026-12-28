@@ -131,7 +131,12 @@ export function removeOffer(state: GameState, id: SellerId, index: number, stole
   // Ancienne partie : son rang était sa place. Notée avant que les rangs ne changent.
   stock.forSale.forEach((o, i) => { o.place ??= i; });
   stock.forSale.splice(index, 1);
-  if (stolen) stock.theftAt = state.time.now + WEEK;
+  if (stolen) distrust(state, id);
+}
+/** Volé, ou pas remboursé : ni essai, ni voiture à prendre pendant une semaine. */
+export function distrust(state: GameState, id: SellerId): void {
+  const stock = stockOf(state, id);
+  if (stock) stock.theftAt = state.time.now + WEEK;
 }
 
 // --- Revente ---------------------------------------------------------------------------------

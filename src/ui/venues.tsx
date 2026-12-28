@@ -4,12 +4,13 @@
  */
 import { actionOf } from '../app/keys';
 import { clockOf } from '../core/city/clock';
-import { launderLimit } from '../core/economy';
+import { launderLimit, supplyPrice, venueSupplies } from '../core/economy';
 import { distance, isActive, noCost, vehicleById } from '../core/query';
+import { hasSupply } from '../core/player';
 import { checkCommand } from '../core/sim';
 import { counterNear, isVenueOpen, venueAt, venueById, venueState } from '../core/world';
-import type { Command, GameEvent, GameState, RejectReason, Unit, VenueCounter, VenueDef, VenueUse } from '../core/types';
-import { TRAFFIC, VENUES } from '../data';
+import type { Command, GameEvent, GameState, RejectReason, SupplyId, Unit, VenueCounter, VenueDef, VenueUse } from '../core/types';
+import { PHONE, PLAYER, TRAFFIC, VENUES } from '../data';
 import { hero, isDirectView } from './direct';
 import { keyLabel } from './keyboard';
 import type { Offer } from './offers';
@@ -21,7 +22,7 @@ import { hourOf } from './text-v4';
 /** Comptoir ouvert, et la ligne visée. */
 export interface CounterSheet { venueId: string; counterId: string; pick: number }
 
-/** Usages servis, dans l'ordre où ils se proposent. `blanchir` a son curseur à lui, tous les autres passent par `use_venue`. */
+/** Usages servis, dans l'ordre où ils se proposent. `blanchir` a son curseur ; `acheter` et `telephone` vendent ce qui se garde ; les autres passent par `use_venue`. */
 const SERVED: Partial<Record<VenueUse, string>> = {
   manger: 'Manger', danser: 'Danser', entrainer: 'S\'entraîner', laver: 'Se laver', soigner: 'Soigner tes hommes', chambre: 'Prendre une chambre', acheter: 'Acheter', telephone: 'Acheter', blanchir: 'Blanchir',
 };
@@ -29,7 +30,7 @@ const USES = Object.keys(SERVED) as VenueUse[];
 /** Annonces : dedans, ou devant la porte. En mètres. */
 const NEAR = 25, DOOR = 4;
 
-interface Line { item: number; name: string; price: number; effect: string }
+interface Line { item: number; name: string; price: number; effect: string; command: Command; supplyId?: SupplyId; own?: boolean }
 /** Ce que rend un passage, en deux mots. Le nombre n'est dit que s'il est dans les données. */
 function effectOf(venueId: string, use: VenueUse): string {
   const { calm, health } = VENUES[venueId]?.gains?.[use] ?? {};
@@ -42,12 +43,27 @@ function effectOf(venueId: string, use: VenueUse): string {
     default: return '';
   }
 }
-function linesOf(venueId: string, use: VenueUse): Line[] {
-  const data = VENUES[venueId];
+/** Un sac, une tenue : ce que ça change, en deux ou trois mots. */
+const GOOD_FOR: Partial<Record<SupplyId, string>> = {
+  sac: `${PLAYER.bag.sac} places`, grand_sac: `${PLAYER.bag.grand_sac} places`, tenue_sombre: 'discret la nuit', tenue_costume: 'discret le jour', masque: 'cache le visage',
+};
+/** Vide : ce comptoir ne vend rien. */
+function linesOf(s: GameState, at: At): Line[] {
+  const { venue, counter: { use } } = at, data = VENUES[venue.id];
   if (!data) return [];
-  if (use === 'manger') return (data.menu ?? []).map(({ name, price, calm }, item) => ({ item, name, price, effect: `stress −${calm}` }));
-  return [{ item: 0, name: SERVED[use]!, price: data.prices?.[use] ?? 0, effect: effectOf(venueId, use) }];
+  if (use === 'manger') return (data.menu ?? []).map(({ name, price, calm }, item) => ({ item, name, price, effect: `stress −${calm}`, command: order(at, item) }));
+  // Le blouson est à lui depuis toujours : il n'est pas à vendre.
+  if (use === 'acheter') {
+    return venueSupplies(s).filter((id) => PLAYER.supplies[id].cost > 0).map((supplyId, item) => ({
+      item, supplyId, name: PLAYER.supplies[supplyId].name, price: supplyPrice(s, supplyId), effect: GOOD_FOR[supplyId] ?? '',
+      own: hasSupply(s, supplyId) || (supplyId === 'sac' && hasSupply(s, 'grand_sac')), command: { type: 'buy_supply', supplyId },
+    }));
+  }
+  if (use === 'telephone') return [{ item: 0, name: 'Téléphone jetable', price: PHONE.price.jetable, effect: `${PHONE.burner.calls} appels`, own: s.phone.burner !== null, command: { type: 'phone_buy', model: 'jetable' } }];
+  return [{ item: 0, name: SERVED[use]!, price: data.prices?.[use] ?? 0, effect: effectOf(venue.id, use), command: order(at, 0) }];
 }
+/** Il est devant un comptoir qui n'a rien à lui vendre : bijoux, parfums, fleurs. */
+export const atDeadCounter = (s: GameState): boolean => counterNear(s, store.api.map)?.counter.use === 'acheter' && !venueSupplies(s).length;
 
 // --- Heures et refus -----------------------------------------------------------------------
 
@@ -82,7 +98,7 @@ function refusal(s: GameState, venueId: string, use: VenueUse, price: number, re
   switch (reason) {
     case 'trop_cher': return missing(s, { ...noCost(), money: price });
     case 'deja_fait': return doneNote(s, venueId, use);
-    case 'inutile': return use === 'laver' ? 'Tu es déjà propre' : use === 'soigner' ? 'Personne n\'est blessé' : REASONS.inutile;
+    case 'inutile': return use === 'laver' ? 'Tu es déjà propre' : use === 'soigner' ? 'Personne n\'est blessé' : use === 'acheter' || use === 'telephone' ? 'Tu l\'as déjà' : REASONS.inutile;
     case 'pas_encore_disponible': return shutNote(s, venueId) ?? 'Personne au comptoir';
     case 'respect_insuffisant': return 'On ne te sert plus ici';
     case 'pas_au_calme': return 'Pas pendant une bagarre';
@@ -98,7 +114,7 @@ type At = { venue: VenueDef; counter: VenueCounter };
 const countersHere = (s: GameState): At[] => USES.flatMap((use) => counterNear(s, store.api.map, use) ?? []);
 const order = ({ venue, counter }: At, item: number): Command => ({ type: 'use_venue', venueId: venue.id, counterId: counter.id, item });
 const why = (s: GameState, at: At, line: Line): string | null => {
-  const reason = checkCommand(s, order(at, line.item));
+  const reason = checkCommand(s, line.command);
   return reason && refusal(s, at.venue.id, at.counter.use, line.price, reason);
 };
 /** Rien à proposer du tout. */
@@ -118,16 +134,19 @@ export function counterOffers(s: GameState): Offer[] {
   return countersHere(s).flatMap((at): Offer[] => {
     const { venue, counter } = at, { use } = counter;
     if (use === 'blanchir') { const offer = launderOffer(s, at); return offer ? [offer] : []; }
-    const lines = linesOf(venue.id, use), [first] = lines, like = order(at, 0), found = checkCommand(s, like);
-    if (!first || (found && ABSENT.has(found))) return [];
+    const lines = linesOf(s, at), [first] = lines;
+    if (!first) return [];
+    // `like` : pour le classement, tous les comptoirs se valent.
+    const like = order(at, 0), checks = lines.map((l) => checkCommand(s, l.command)), found = checks.includes(null) ? null : checks.find((r) => r !== 'inutile') ?? 'inutile';
+    if ( (found && ABSENT.has(found))) return [];
     // Une carte s'ouvre même s'il n'a pas de quoi : il voit les prix.
     const reason = found === 'trop_cher' && lines.length > 1 ? null : found, id = `comptoir:${venue.id}:${counter.id}`, label = SERVED[use]!, { pos } = counter;
     // Le classement efface ce qui est « inutile » : ici, il veut savoir pourquoi le comptoir ne lui sert à rien.
-    if (reason) return [{ id, label, pos, command: null, like, reason: reason === 'inutile' ? 'deja_fait' : reason, note: refusal(s, venue.id, use, first.price, reason) }];
+    if (reason) return [{ id, label, pos, command: null, like, reason: reason === 'inutile' ? 'deja_fait' : reason, note: reason === 'inutile' && lines.length > 1 ? 'Tu as déjà tout' : refusal(s, venue.id, use, first.price, reason) }];
     // Gratuit : un seul appui suffit.
-    if (lines.length === 1 && !first.price) return [{ id, label, pos, command: like, price: first.effect, reason: null }];
-    const least = Math.min(...lines.map((l) => l.price));
-    return [{ id, label, pos, command: null, like, open: () => openCounter(venue.id, counter.id), price: `${lines.length > 1 ? 'dès ' : ''}${money(least)}`, reason: null }];
+    if (lines.length === 1 && !first.price) return [{ id, label, pos, command: first.command, price: first.effect, reason: null }];
+    const left = lines.filter((l) => !l.own), least = Math.min(...left.map((l) => l.price));
+    return [{ id, label, pos, command: null, like, open: () => openCounter(venue.id, counter.id), price: `${left.length > 1 ? 'dès ' : ''}${money(least)}`, reason: null }];
   });
 }
 /** Comptoir qui sert sans descendre : la voiture est presque arrêtée devant. */
@@ -152,6 +171,10 @@ function here(s: GameState): At | null {
 }
 /** À chaque image. */
 export function watchCounter(s: GameState): void {
+  if (bought && hasSupply(s, bought.id)) {
+    store.toast(`${PLAYER.supplies[bought.id].name} : à toi${bought.id.startsWith('tenue_') ? '. À mettre dans « Sac et tenue »' : ''}`, 'bon');
+    bought = null;
+  } else if (bought && performance.now() > bought.until) bought = null;
   if (store.local.counter && (!here(s) || !isDirectView(s))) closeCounter(true);
 }
 function aim(pick: number): void {
@@ -160,22 +183,25 @@ function aim(pick: number): void {
 }
 /** Le plat commandé, avec ce qu'il calme vraiment, le temps que la simulation réponde. */
 let ordered: { name: string; relief: number } | null = null;
+/** Ce qu'il vient de payer : aucun événement ne le dit, on attend de le voir sur lui. */
+let bought: { id: SupplyId; until: number } | null = null;
 function take(pick: number): void {
-  const s = store.api.getState(), at = s && here(s), line = at && linesOf(at.venue.id, at.counter.use)[pick];
+  const s = store.api.getState(), at = s && here(s), line = at && linesOf(s, at)[pick];
   if (!s || !at || !line) return;
   aim(pick);
   if (why(s, at, line)) { store.sound('refus'); return; }
   store.sound('valide');
   const calm = at.counter.use === 'manger' ? VENUES[at.venue.id]!.menu![line.item]!.calm : 0;
   ordered = calm ? { name: line.name, relief: Math.round(Math.min(calm, hero(s)!.stress)) } : null;
+  bought = line.supplyId ? { id: line.supplyId, until: performance.now() + 2000 } : null;
   closeCounter(true);
-  store.dispatch(order(at, line.item));
+  store.dispatch(line.command);
 }
 /** Vrai si la touche était pour le comptoir. Les autres passent : marcher l'éloigne, donc le ferme. */
 export function counterKey(e: KeyboardEvent): boolean {
   const { counter } = store.local, s = store.api.getState(), at = counter && s && here(s);
   if (!counter || !at || e.ctrlKey || e.metaKey || e.altKey) return false;
-  const n = linesOf(at.venue.id, at.counter.use).length, digit = Number(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? 0);
+  const n = linesOf(s!, at).length, digit = Number(/^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1] ?? 0);
   if (e.code === 'ArrowUp' || e.code === 'ArrowDown') {
     const next = Math.min(n - 1, Math.max(0, counter.pick + (e.code === 'ArrowUp' ? -1 : 1)));
     if (next !== counter.pick) { store.sound('survol'); aim(next); }
@@ -186,16 +212,16 @@ export function counterKey(e: KeyboardEvent): boolean {
   return true;
 }
 export function Counter() {
-  useMission((_, s) => { const at = here(s); return at ? [at.counter.id, store.local.counter!.pick, ...linesOf(at.venue.id, at.counter.use).map((l) => why(s, at, l))].join('|') : ''; });
+  useMission((_, s) => { const at = here(s); return at ? [at.counter.id, store.local.counter!.pick, ...linesOf(s, at).map((l) => why(s, at, l))].join('|') : ''; });
   const s = store.api.getState()!, at = here(s);
   if (!at) return null;
-  const { pick } = store.local.counter!, lines = linesOf(at.venue.id, at.counter.use), no = why(s, at, lines[pick]!);
+  const { pick } = store.local.counter!, lines = linesOf(s, at), no = why(s, at, lines[pick]!), name = VENUES[at.venue.id]?.shops?.[at.counter.id] ?? at.venue.name;
   return (
-    <div class="petite-fiche comptoir" role="group" aria-label={at.venue.name}>
-      <header><b>{at.venue.name}</b></header>
+    <div class="petite-fiche comptoir" role="group" aria-label={name}>
+      <header><b>{name}</b></header>
       {lines.map((line, i) => (
         <button type="button" key={line.item} class={`${i === pick ? 'vise' : ''} ${why(s, at, line) ? 'non' : ''}`} onMouseMove={() => aim(i)} onClick={() => take(i)}>
-          <kbd>{i === pick ? keyLabel('agir') : i + 1}</kbd><span>{line.name}</span><small>{line.effect}</small><b class="chiffre">{money(line.price)}</b>
+          <kbd>{i === pick ? keyLabel('agir') : i + 1}</kbd><span>{line.name}</span><small>{line.effect}</small><b class="chiffre">{line.own ? 'À toi' : money(line.price)}</b>
         </button>
       ))}
       {no ? <p>{no}</p> : at.counter.use === 'chambre' && <p>À rendre {checkout(s)}</p>}

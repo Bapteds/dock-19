@@ -12,6 +12,7 @@ import { enterShop, lockUpShop } from '../home/active';
 import { fromHome, homeState, inHome, reachOf } from '../home/flats';
 import { layoutOf } from '../home/interior';
 import { sheetOf } from '../sheet';
+import { isDisplay } from './layout';
 import { gainOf, SERVICES, stepRoom, type Offer } from './services';
 import { inHours, isCurtained, isInHours, isRented, isVenueOpen, shopsHere, venueAt, venueById, venueMarks, venueState } from './facts';
 
@@ -44,12 +45,14 @@ export function counterNear(state: GameState, map: MapDef, use?: VenueUse): { ve
 
 /** De la main, ou de la portière. */
 const reachFor = (unit: Unit): number => MISSIONS.sortie.interactDistance + (unit.vehicleId === null ? 0 : DOOR);
-/** Comptoirs du lieu où il se trouve : ceux du plan au rez-de-chaussée, la douche dans la chambre qu'il a louée. */
+/** Comptoirs qui servent, dans le lieu où il se trouve : ceux du plan au rez-de-chaussée, la douche dans la chambre qu'il a louée. */
 function countersIn(state: GameState, map: MapDef): readonly VenueCounter[] {
   const open = sheetOf(state, map), plan = open?.plan;
-  if (!open || open.sheet.floor === 0) return plan?.venue?.counters ?? [];
-  const room = plan!.flats.find((f) => f.open && isRented(state, f.id))?.home, bath = room && layoutOf(room).rooms.find((r) => r.module === 'salle_de_bain');
-  return room ? [{ id: 'douche', use: 'laver', pos: fromHome(map, room, bath ? rectCenter(bath.rect) : cellCenter(room.door)), clerk: null }] : [];
+  if (!open || open.sheet.floor === 0) return plan?.venue?.counters.filter((c) => !isDisplay(plan.towerId, c.id)) ?? [];
+  const room = plan!.flats.find((f) => f.open && isRented(state, f.id))?.home, rooms = room ? layoutOf(room).rooms : [], bath = rooms.find((r) => r.module === 'salle_de_bain') ?? rooms.find((r) => r.module === 'cuisine');
+  // Pas à travers la cloison du palier : il faut être entré.
+  const me = playerUnit(state);
+  return room && me && inHome(map, room, me.pos) ? [{ id: 'douche', use: 'laver', pos: fromHome(map, room, bath ? rectCenter(bath.rect) : cellCenter(room.door)), clerk: null }] : [];
 }
 
 export function checkVenueCommand(state: GameState, map: MapDef, c: UseVenue): RejectReason | null {

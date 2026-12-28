@@ -3,7 +3,8 @@
  *
  * `plans.json`, en cases, la façade en bas (+Z) : le lieu tourne ensuite avec son bâtiment. at, size : coin et dimensions du dedans dans l'emprise du
  * modèle. door : case de la porte, sur la façade. back : case de la porte de derrière. rooms : [pièce, x, z, largeur, profondeur]. doors : [sens du
- * passage, x, z]. furniture : [modèle, x, z, quarts de tour, butin]. counters : [nom, usage, place du client, place et regard de l'employé].
+ * passage, x, z]. furniture : [modèle, x, z, quarts de tour, butin]. counters : [nom, usage, place du client, place et regard de l'employé] ;
+ * usage vide : un vendeur s'y tient, mais on n'y achète rien (`isDisplay`).
  * spots : [usage, x, z, regard]. shops : [nom, x, z, largeur, profondeur, rideau, standing] ; sans elles, tout le lieu est la boutique `salle`.
  * Un lieu à étages (l'hôtel, `tower` du quartier) : ascenseur et escalier prennent deux cases au milieu de chaque petit côté, ne rien y mettre.
  * Les identifiants et l'ordre des meubles d'une boutique sont figés. Tout ce qui n'est ni pièce ni porte est un mur.
@@ -24,12 +25,14 @@ interface Plan {
   rooms: [ModuleId, ...Box][];
   doors: ['x' | 'z', number, number][];
   furniture: [AssetId, number, number, QuarterTurn, FurnitureLoot?][];
-  counters: [string, VenueUse, [number, number], [number, number, number] | null][];
+  counters: [string, VenueUse | null, [number, number], [number, number, number] | null][];
   spots: [VenueLayout['spots'][number]['use'], number, number, number][];
   shops?: [string, ...Box, Box | null, HomeLevel?][];
 }
 const PLANS = plans as unknown as Record<string, Plan>;
 export const hasPlan = (id: string): boolean => id in PLANS;
+/** Comptoir où l'on regarde sans rien acheter : bijoux, parfums, fleurs. */
+export const isDisplay = (venueId: string, counterId: string): boolean => PLANS[venueId]?.counters.some(([id, use]) => id === counterId && use === null) ?? false;
 
 /** Où l'on se tient dehors, en mètres depuis l'emprise du bâtiment. */
 const STEP = 0.8, YARD = 1;
@@ -91,7 +94,7 @@ export function venueSheet(tower: TowerDef, shafts?: Pick<SheetLayout, 'lift' | 
     return { id, name: data.shops?.[id] ?? data.name, home, shutter };
   });
   const venue: VenueLayout = {
-    counters: plan.counters.map(([id, use, [x, z], clerk]) => ({ id, use, pos: up(x, z), clerk: clerk && { pos: up(clerk[0], clerk[1]), heading: look(clerk[2]) } })),
+    counters: plan.counters.map(([id, use, [x, z], clerk]) => ({ id, use: use ?? 'acheter', pos: up(x, z), clerk: clerk && { pos: up(clerk[0], clerk[1]), heading: look(clerk[2]) } })),
     shops, spots: plan.spots.map(([use, x, z, turn]) => ({ use, pos: up(x, z), heading: look(turn) })),
   };
   const out: SheetLayout = { towerId: tower.id, floor: 0, rect, interior: r, rooms, walls, doors, furniture, lift: nowhere, stairs: nowhere, exit, flats: [], shut: [], venue, ...(tower.floors > 0 && shafts) };

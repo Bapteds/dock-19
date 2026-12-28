@@ -19,7 +19,7 @@ import { checkGuest, startGuest } from './guests';
 import { canStart, startIncident } from './incidents';
 import { callOff, friendPlace, frontOf, isThere, isWelcome, letIn, meetFriend } from './meetings';
 import { addMessage } from './messages';
-import { bossOf, hasLine, inDanger, note, spanOf, talk, quarterName } from './people';
+import { bossOf, inDanger, note, spanOf, talk, quarterName } from './people';
 import { isPhoneLive } from './read';
 import { startTrip, tripOf } from './trips';
 
@@ -182,7 +182,7 @@ function stepBar(ctx: SimContext, friend: FriendState, pos: Vec2 | null): void {
     over();
     friend.favorAt = state.time.now + F.favorEvery;
     changeRelation(ctx, contact, PHONE.relation.helped);
-    note(ctx, contact, place.id === 'bar_marins' ? 'bar' : hasLine('note/lieu') ? 'lieu' : 'venu', { lieu: place.name });
+    note(ctx, contact, place.id === 'bar_marins' ? 'bar' : 'lieu', { lieu: place.name });
     addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, 'message/bar') }, true);
   } else if (late) {
     over();

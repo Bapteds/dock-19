@@ -445,3 +445,4 @@ Baptiste a demandé d'aller jusqu'au bout des réparations, de la grande ville e
 - **Rendez-vous par téléphone** : ils se tiennent dans un vrai lieu ouvert, dont le joueur n'est pas banni. Si le lieu ferme, c'est annulé sans faute.
 - **Rencontrer un commanditaire** : avec un contrat en cours, cela renseigne sur la cible autant qu'une photo.
 - **Bijoux, parfums et fleurs de la Galerie** : rien à acheter pour l'instant, seulement à voler. Les cadeaux à offrir viendront avec la vie des habitants (vague 6).
+- **Voiture détruite pendant un essai** : ce n'est pas un vol. Le joueur paie, 5 000 $ au plus. S'il n'a pas assez, il donne tout et n'a plus d'essai pendant une semaine.

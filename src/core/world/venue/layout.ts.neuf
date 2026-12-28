@@ -29,6 +29,12 @@ interface Plan {
   spots: [VenueLayout['spots'][number]['use'], number, number, number][];
   shops?: [string, ...Box, Box | null, HomeLevel?][];
 }
+/** Meuble entre un employé et son client : guichet, kiosque. On se voit et on se parle par-dessus, quelle que soit la hauteur de son toit ou de ses barreaux. */
+const servesOver = ({ counters }: Plan, x: number, z: number, w: number, d: number): boolean => counters.some(([, , [cx, cz], clerk]) => {
+  if (!clerk) return false;
+  const steps = 2 * Math.max(Math.abs(clerk[0] - cx), Math.abs(clerk[1] - cz));
+  return Array.from({ length: steps + 1 }, (_, i) => ({ x: cx + 0.5 + ((clerk[0] - cx) * i) / steps, z: cz + 0.5 + ((clerk[1] - cz) * i) / steps })).some((p) => p.x > x && p.x < x + w && p.z > z && p.z < z + d);
+});
 const PLANS = plans as unknown as Record<string, Plan>;
 export const hasPlan = (id: string): boolean => id in PLANS;
 /** Comptoir où l'on regarde sans rien acheter : bijoux, parfums, fleurs. */
@@ -72,7 +78,7 @@ export function venueSheet(tower: TowerDef, shafts?: Pick<SheetLayout, 'lift' | 
   }
   const furniture = plan.furniture.map(([asset, x, z, rot, loot = null], index): Furniture => {
     const [w, d] = ASSETS[asset].cells.map((n) => Math.max(1, n)), flat = rot % 2 === 1;
-    return { index, asset, rect: box(x, z, flat ? d : w, flat ? w : d), rot: turned(rot), cover: ASSETS[asset].cover as CoverLevel, loot };
+    return { index, asset, rect: box(x, z, flat ? d : w, flat ? w : d), rot: turned(rot), cover: servesOver(plan, x, z, flat ? d : w, flat ? w : d) ? 'basse' : ASSETS[asset].cover as CoverLevel, loot };
   });
   const exit = { cell: cell(plan.door, D), at: up(plan.door, D - 1) }, nowhere = { rect: { ...exit.cell, w: 0, d: 0 }, at: exit.at };
 

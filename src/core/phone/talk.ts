@@ -19,7 +19,7 @@ import { carOf } from './guests';
 import { answerIncident, checkIncident } from './incidents';
 import { askPact, checkPact, checkThreat, threaten } from './pacts';
 import { checkClientMeeting, meetClient } from './meetings';
-import { firstName, hasLine, inDanger, note, spanOf, streetName, talk, quarterName } from './people';
+import { firstName, inDanger, note, spanOf, streetName, talk, quarterName } from './people';
 import { say } from './messages';
 import { startTrip, checkTrip, isComingTrip, tripOf } from './trips';
 import { getMap } from '../world';
@@ -54,7 +54,7 @@ export function othersOffers(state: GameState, contact: Contact): ChoiceOffer[] 
       return [
         ...(offered ? [command(state, 'accepter', { type: 'accept_contract', contractId: offered.id }, { titre: offered.title }), command(state, 'refuser', { type: 'refuse_contract', contractId: offered.id })] : []),
         // Il n'a plus rien à en dire de vive voix : il n'en parle pas.
-        ...(running ? [ask('contrat'), ...(['introuvable', 'inutile'].includes(meeting ?? '') ? [] : [offer('rendezvous_client', { type: 'suite', key: 'rendezvous_client' }, meeting, {}, hasLine('choix/rendezvous_client') ? 'rendezvous_client' : 'vente_rendezvous')])] : []), ask('travail'),
+        ...(running ? [ask('contrat'), ...(['introuvable', 'inutile'].includes(meeting ?? '') ? [] : [offer('rendezvous_client', { type: 'suite', key: 'rendezvous_client' }, meeting)])] : []), ask('travail'),
       ];
     }
     case 'commerce': return [ask('caisse'), ask('rumeur')];

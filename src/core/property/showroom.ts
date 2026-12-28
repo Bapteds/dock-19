@@ -20,7 +20,7 @@ import { witnessed } from '../traffic/boarding';
 import { applyHomeCommand, getMap, sheetOf, spawnEnemy } from '../world';
 import { addHeat, callPatrol } from '../world/police';
 import {
-  buildingOfSeller, displayPlaces, frontRow, hpOf, isAtDisplay, isAtSeller, isBanned, isSellerOpen, isWary, levelOf, offerOf, placeOf, purseOf, removeOffer, resaleOf, stepStock,
+  buildingOfSeller, displayPlaces, distrust, frontRow, hpOf, isAtDisplay, isAtSeller, isBanned, isSellerOpen, isWary, levelOf, offerOf, placeOf, purseOf, removeOffer, resaleOf, stepStock,
 } from './dealers';
 import { cash } from './lease';
 
@@ -135,20 +135,47 @@ function startTest(ctx: SimContext, dealerId: DealerId, index: number): RejectRe
   return null;
 }
 
-/** Ce que coûte la casse, au prix d'une réparation ordinaire. Pure. Pour l'interface aussi. */
+const isDestroyed = (car: Vehicle): boolean => car.mode === 'epave' || car.hp <= 0;
+/** Ce que coûte la casse : une réparation ordinaire, ou le prix de la voiture détruite. Jamais plus que `damageMax`. Pure. Pour l'interface aussi. */
 export function testDamage(state: GameState): number {
   const test = state.estate.testDrive, car = vehicleById(state, test?.vehicleId ?? null), offer = test && offerOf(state, test.dealerId, test.index);
-  return car && offer ? Math.ceil(Math.max(0, hpOf(offer) - car.hp) * TRAFFIC.garage.repairCostPerHp) : 0;
+  if (!car || !offer) return 0;
+  return Math.min(ESTATE.testDrive.damageMax, isDestroyed(car) ? offer.price : Math.ceil(Math.max(0, hpOf(offer) - car.hp) * TRAFFIC.garage.repairCostPerHp));
+}
+/** Il donne ce qu'il a. Faux : ce n'était pas assez. */
+function payDamage(ctx: SimContext, { dealerId }: TestDrive): boolean {
+  const { state } = ctx, purse = purseOf(dealerId), due = testDamage(state);
+  const cost = Math.min(due, Math.floor(state.resources.money) + (purse === 'libre' ? Math.floor(dirtyOf(state)) : 0));
+  if (cost > 0) payFrom(ctx, cash(cost), purse, 'achat');
+  return cost >= due;
 }
 function giveBack(ctx: SimContext, test: TestDrive, car: Vehicle): void {
-  const { state } = ctx, { dealerId, until } = test, purse = purseOf(dealerId);
-  // Il paie ce qu'il peut : le vendeur préfère revoir sa voiture.
-  const cost = Math.min(testDamage(state), Math.floor(state.resources.money) + (purse === 'libre' ? Math.floor(dirtyOf(state)) : 0));
-  if (cost > 0) payFrom(ctx, cash(cost), purse, 'achat');
+  const { state } = ctx, { dealerId, until } = test;
+  // Pas assez pour une bosse : le vendeur préfère revoir sa voiture.
+  payDamage(ctx, test);
   delete state.estate.testDrive;
   removeCar(ctx, car);
   leadSeller(ctx, test, 'rentre');
   ctx.emit({ type: 'test_drive_changed', dealerId, vehicleId: car.id, change: 'rendue', until });
+}
+/** Accident : voiture détruite, ou vendeur à terre. Ce n'est pas un vol. L'épave reste sur la route ; en état de marche, la voiture repart chez elle. */
+function endInAccident(ctx: SimContext, test: TestDrive, car: Vehicle): void {
+  const { state } = ctx, { dealerId, index, until } = test, paid = payDamage(ctx, test);
+  delete state.estate.testDrive;
+  if (isDestroyed(car)) removeOffer(state, dealerId, index); else removeCar(ctx, car);
+  if (!paid) distrust(state, dealerId);
+  leadSeller(ctx, test, 'rentre');
+  ctx.emit({ type: 'test_drive_changed', dealerId, vehicleId: car.id, change: 'rendue', until });
+}
+/**
+ * Le joueur ou ses hommes s'en sont pris au vendeur : `npc` l'a noté (`menace`), ou le coup l'a mis à terre avant. Un choc de la voiture blesse aussi, mais
+ * son conducteur est au volant : ce n'est pas une menace.
+ */
+function isThreatened({ state, events, lastEvents }: SimContext, seller: Unit | null): boolean {
+  if (!seller) return false;
+  const ours = (id: number | null) => { const u = unitById(state, id); return u?.faction === 'equipe' ? u : null; };
+  return seller.memo.menace !== undefined || [...lastEvents, ...events].some((e) => (e.type === 'unit_hit' && e.unitId === seller.id && ours(e.attackerId)?.vehicleId === null)
+    || (e.type === 'shot' && e.impacts.some((i) => i.unitId === seller.id) && ours(e.shooterId) !== null));
 }
 /** Elle est à lui sans l'être : recherchée, et le vendeur se méfie une semaine. `gone` : partie avec lui, plus rien à marquer. */
 function keepIt(ctx: SimContext, test: TestDrive, car: Vehicle | null): void {
@@ -163,7 +190,7 @@ function keepIt(ctx: SimContext, test: TestDrive, car: Vehicle | null): void {
   addHeat(ctx, POLICE.heat.carTheftSeen, 'vol');
   const pos = car?.pos ?? me?.pos ?? test.back;
   const caseId = openCase(ctx, { kind: 'vol_voiture', pos: { ...pos }, buildingId: null, victim: null, bodyId: null, byPlayer: true, manIds: [state.player.man.id], seen: true, heatPaid: true });
-  if (caseId !== null && model) addClue(ctx, caseId, { kind: 'voiture', ref: plateOf(vehicleId), label: `${VEHICLES[model].name} volée, plaque ${plateOf(vehicleId)}.` });
+  if (caseId !== null && model) addClue(ctx, caseId, { kind: 'voiture', ref: plateOf(vehicleId), label: `Voiture volée : ${VEHICLES[model].name}, plaque ${plateOf(vehicleId)}.` });
   ctx.emit({ type: 'test_drive_changed', dealerId, vehicleId, change: 'volee', until });
 }
 /** Retirée de la rue, tout le monde dehors. */
@@ -186,9 +213,10 @@ function stepTest(ctx: SimContext): void {
     ctx.emit({ type: 'test_drive_changed', dealerId: test.dealerId, vehicleId: test.vehicleId, change: 'rendue', until: test.until });
     return;
   }
+  if (!isThreatened(ctx, seller) && (isDestroyed(car) || (seller && !isActive(seller)))) return endInAccident(ctx, test, car);
   const aboard = seller !== null && isActive(seller) && seller.vehicleId === car.id;
-  // Vendeur sorti ou abattu, voiture brûlée : il n'y a plus rien à rendre.
-  if (!aboard || car.mode === 'epave' || car.hp <= 0) return keepIt(ctx, test, car);
+  // Vendeur sorti ou abattu, ou menacé dans une voiture détruite : un vol.
+  if (!aboard || isDestroyed(car)) return keepIt(ctx, test, car);
   if (now < test.until) return;
   if (isBack(test, car) && !carriesBody(state, car)) return giveBack(ctx, test, car);
   if (now >= test.until + ESTATE.testDrive.grace) keepIt(ctx, test, car);
@@ -225,13 +253,14 @@ function vanish(ctx: SimContext, u: Unit): void {
 
 /** À travers la vitrine ou droit devant : au volant, dehors, et l'alarme part tout de suite. */
 function takeDisplay(ctx: SimContext, dealerId: DealerId, index: number): RejectReason | null {
-  const { state } = ctx, unit = playerUnit(state)!, car = putAtWheel(ctx, unit, offerOf(state, dealerId, index)!, waysOut(ctx, dealerId, index), null);
+  // Vu de là où il la prend : dedans, le vigile compte, même si la voiture ressort dans la rue.
+  const { state } = ctx, unit = playerUnit(state)!, caught = witnessed(ctx, state.mission!, { ...unit.pos }), car = putAtWheel(ctx, unit, offerOf(state, dealerId, index)!, waysOut(ctx, dealerId, index), null);
   if (!car) return 'emplacement_occupe';
   Object.assign(car, { stolen: true, wanted: true, disguised: false });
   removeOffer(state, dealerId, index, true);
   const pos = { ...car.pos }, level = HOME_LEVELS.indexOf(levelOf(dealerId));
   // Vu seulement si quelqu'un était là. L'alarme, elle, sonne toujours.
-  const seen = witnessed(ctx, state.mission!, pos);
+  const seen = caught || witnessed(ctx, state.mission!, pos);
   displayTheft(ctx, car, seen);
   ctx.emit({ type: 'vehicle_boarded', vehicleId: car.id, unitId: unit.id, seat: 0, stolen: true, seen, pos });
   ctx.emit({ type: 'display_car_taken', dealerId, vehicleId: car.id, pos });

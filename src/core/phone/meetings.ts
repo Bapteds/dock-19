@@ -13,13 +13,11 @@ import { distance, inSentence, isUpstairs, placeAt } from '../query';
 import { PLAYER_ID, type Contact, type Contract, type FriendId, type GameState, type NavTarget, type RejectReason, type SimContext, type TextRef, type Vec2, type VenueDef, type VenueKind } from '../types';
 import { floorName, floorOf, getMap, holdDoor, homeById, isVenueOpen, towerById, venueAt, venueById, venueState } from '../world';
 import { addMessage, say } from './messages';
-import { bossOf, hasLine, note, spanOf, streetName, talk } from './people';
+import { bossOf, note, spanOf, streetName, talk } from './people';
 
-const BAR = 'bar_marins', F = PHONE.friends;
+const BAR = 'bar_marins', M = PHONE.meetings;
 /** Là où l'on peut s'asseoir et parler. */
 const FRIENDLY: readonly VenueKind[] = ['restaurant', 'boite', 'galerie'], DISCREET: readonly VenueKind[] = ['restaurant', 'boite', 'hotel'];
-/** Un chemin à pied, en plus du vol d'oiseau. Comme `trips.travelTime`. */
-const DETOUR = 1.25;
 
 /** `door` : dans la rue. `spot` : là où il attend, à l'étage pour un appartement. */
 export interface Place { id: string; name: string; door: Vec2; spot: Vec2; target: NavTarget; venue: VenueDef | null }
@@ -59,7 +57,7 @@ const closesAt = ({ hours: [open, close] }: VenueDef, now: number): number => (c
 /** Jusqu'à quand l'autre y attendrait le joueur : `until`, ou la fermeture. null : pas le temps d'y aller à pied. */
 function waitsUntil(state: GameState, { venue, door }: Place, until: number): number | null {
   const { now } = state.time, end = Math.min(until, venue ? closesAt(venue, now) : Infinity), speed = bossOf(state)?.stats.speed ?? manStats(state, PLAYER_ID).speed;
-  return now + (distance(traveller(state, getMap()).pos, door) * DETOUR) / speed <= end ? end : null;
+  return now + (distance(traveller(state, getMap()).pos, door) * M.detour) / speed <= end ? end : null;
 }
 export interface Meeting { place: Place; until: number }
 function venuesFor(state: GameState, kinds: readonly VenueKind[], until: number): Meeting[] {
@@ -76,14 +74,12 @@ function goTo({ state }: SimContext, { id, target }: Place): void {
 }
 /** Le lieu et le délai par écrit : un clic y mène. */
 function writeDown(ctx: SimContext, contact: Contact, { place, until }: Meeting, key: string): void {
-  const params = { rue: place.name, temps: spanOf(until - ctx.state.time.now) };
-  // Les deux premières phrases conviennent à tous, qu'on se tutoie ou non.
-  const text = hasLine(key) ? talk(ctx, contact, key, params) : { key: 'marche/convenu/rendezvous', variant: ctx.rng.int(0, 1), params };
+  const text = talk(ctx, contact, key, { rue: place.name, temps: spanOf(until - ctx.state.time.now) });
   addMessage(ctx, contact.id, 'lui', { text, attachment: { type: 'lieu', target: place.target, streetId: null } }, true);
 }
 /** Le lieu a fermé avant l'heure, ou ne veut plus du joueur : personne n'est en faute. */
 export function callOff(ctx: SimContext, contact: Contact): void {
-  addMessage(ctx, contact.id, 'lui', { text: hasLine('message/lieu_ferme') ? talk(ctx, contact, 'message/lieu_ferme') : { key: 'reponse/impossible', variant: 2, params: {} } }, true);
+  addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, 'message/lieu_ferme') }, true);
 }
 
 // --- Avec un ami ------------------------------------------------------------------------------------
@@ -91,20 +87,19 @@ export function callOff(ctx: SimContext, contact: Contact): void {
 /** Son logement, s'il invite chez lui : assez proche du joueur, et réveillé. */
 function homeFor(state: GameState, contact: Contact, id: FriendId, until: number): Meeting | null {
   const { buildingId } = PHONE_TEXTS.friends[id], home = homeById(getMap(), buildingId), { now } = state.time;
-  if (home?.kind !== 'logement' || contact.relation < F.favors.service || getMap().services.some((s) => distance(s.pos, frontOf(buildingId)!) <= PHONE.shopRange)) return null;
-  const [from, to] = F.sleep, { hour } = clockOf(now), place = placeById(buildingId);
+  if (home?.kind !== 'logement' || contact.relation < M.homeRelation || getMap().services.some((s) => distance(s.pos, frontOf(buildingId)!) <= PHONE.shopRange)) return null;
+  const [from, to] = PHONE.friends.sleep, { hour } = clockOf(now), place = placeById(buildingId);
   const end = place && !(hour >= from && hour < to) ? waitsUntil(state, place, Math.min(until, nextHour(now, from))) : null;
   return place && end !== null ? { place, until: end } : null;
 }
 /** « On va boire un verre ? » Il choisit où. Rend ce qu'il répond, et jusqu'à quand il attend. */
 export function meetFriend(ctx: SimContext, contact: Contact, id: FriendId): { ou: string | null; until: number; text: TextRef } {
-  const { state } = ctx, latest = state.time.now + F.barTime, home = homeFor(state, contact, id, latest), bar: Meeting = { place: placeById(BAR)!, until: latest };
+  const { state } = ctx, latest = state.time.now + M.wait, home = homeFor(state, contact, id, latest), bar: Meeting = { place: placeById(BAR)!, until: latest };
   const meeting = ctx.rng.pick([bar, ...venuesFor(state, FRIENDLY, latest), ...(home ? [home] : [])]), { place, until } = meeting, params = { temps: spanOf(until - state.time.now) };
   goTo(ctx, place);
   if (meeting === bar) return { ou: null, until, text: talk(ctx, contact, 'reponse/bar', params) };
   writeDown(ctx, contact, meeting, meeting === home ? 'message/chez_moi' : 'message/lieu');
-  // Celles de `reponse/bar` qui ne nomment pas le bar ; l'adresse, il l'écrit.
-  return { ou: place.id, until, text: hasLine('reponse/verre') ? talk(ctx, contact, 'reponse/verre', params) : { key: 'reponse/bar', variant: ctx.rng.int(1, 2), params } };
+  return { ou: place.id, until, text: talk(ctx, contact, 'reponse/verre', params) };
 }
 export const friendPlace = (ou: unknown): Place => (typeof ou === 'string' ? placeById(ou) : null) ?? placeById(BAR)!;
 /** La nuit, la porte de son immeuble est fermée : il ouvre au joueur qui est devant. */
@@ -122,16 +117,16 @@ export function checkClientMeeting(state: GameState, contact: Contact): RejectRe
   if (!contract || contract.clientId === 'inconnu') return 'introuvable';
   if (contact.memo.rdvA !== undefined) return 'rendezvous_en_cours';
   if (Number(contract.memo.vu ?? 0) >= PHONE.photo.cibleVue) return 'inutile';
-  return venuesFor(state, DISCREET, Math.min(contract.until, state.time.now + F.barTime)).length ? null : 'pas_encore_disponible';
+  return venuesFor(state, DISCREET, Math.min(contract.until, state.time.now + M.wait)).length ? null : 'pas_encore_disponible';
 }
 export function meetClient(ctx: SimContext, contact: Contact): TextRef {
   const { state } = ctx, contract = running(state, contact);
   if (!contract || checkClientMeeting(state, contact)) return talk(ctx, contact, 'reponse/impossible');
-  const meeting = ctx.rng.pick(venuesFor(state, DISCREET, Math.min(contract.until, state.time.now + F.barTime))), { place, until } = meeting;
+  const meeting = ctx.rng.pick(venuesFor(state, DISCREET, Math.min(contract.until, state.time.now + M.wait))), { place, until } = meeting;
   Object.assign(contact.memo, { rdvA: until, rdvOu: place.id, rdvPour: contract.id });
   goTo(ctx, place);
-  writeDown(ctx, contact, meeting, 'message/lieu/client');
-  return hasLine('reponse/rendezvous_client') ? say(ctx, 'reponse/rendezvous_client') : { key: 'marche/convenu/rendezvous', variant: 1, params: { rue: place.name, temps: spanOf(until - state.time.now) } };
+  writeDown(ctx, contact, meeting, 'message/lieu');
+  return say(ctx, 'reponse/rendezvous_client');
 }
 /** Un pas : il l'a rejoint, il l'a fait attendre, ou le lieu a fermé. */
 export function stepMeetings(ctx: SimContext): void {
@@ -147,7 +142,7 @@ export function stepMeetings(ctx: SimContext): void {
     if (over) continue;
     if (met) {
       contract!.memo.vu = Math.max(Number(contract!.memo.vu ?? 0), PHONE.photo.cibleVue);
-      note(ctx, contact, hasLine('note/rendezvous_client') ? 'rendezvous_client' : 'venu');
+      note(ctx, contact, 'rendezvous_client');
       addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, 'dit/contrat', { cible: contract!.target.name, rue: streetName(contract!.streetId), temps: spanOf(contract!.until - now) }) }, true);
     } else if (late) addMessage(ctx, contact.id, 'lui', { text: { key: 'marche/manque', variant: 1, params: {} } }, true);
     else callOff(ctx, contact);

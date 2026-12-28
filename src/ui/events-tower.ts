@@ -72,7 +72,7 @@ export function handleTower(e: GameEvent, events: readonly GameEvent[], state: G
       break;
     case 'tower_door':
       if (inside || distance(me.pos, e.pos) > SEEN) break;
-      if (e.change === 'forcee') store.toast('La porte de l\'immeuble a cédé', 'bon');
+      if (e.change === 'forcee') store.toast(store.api.map.towers.some((x) => x.id === e.towerId && x.venue) ? 'La porte a cédé' : 'La porte de l\'immeuble a cédé', 'bon');
       else if (e.change === 'suivie') store.toast('Quelqu\'un passe : la porte est ouverte, vite', 'bon');
       break;
     case 'floor_trip': {

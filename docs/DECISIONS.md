@@ -438,3 +438,8 @@ Baptiste a demandé d'aller jusqu'au bout des réparations, de la grande ville e
 - **Hôpital du nord** : il remplace le modèle d'un immeuble de bureaux des Affaires, au même endroit et sous le même identifiant.
 - **Port de commerce** : au Quai au Charbon des Fonderies. La face sud du Grand Môle reste libre pour le cargo de l'histoire.
 - **Coffre de la banque** : fermé pour l'instant, c'est un gros coup de la vague 6.
+- **Policier à l'étage** : il monte 65 s après l'appel, ne voit pas à travers les murs, s'annonce, puis somme avant de tirer.
+- **« L'ascenseur monte »** : l'annonce ne dit pas qui monte, sauf si le joueur a vu ou entendu la police. Un voisin et un policier s'annoncent de la même façon.
+- **Revente d'une voiture** : jamais plus que le prix payé, et la part payée en argent sale revient en argent sale. Avant, acheter puis revendre blanchissait gratuitement.
+- **Essai et vol au Salon** : garder une voiture d'essai ou voler une exposée ferme les essais et les vols pendant une semaine de jeu.
+

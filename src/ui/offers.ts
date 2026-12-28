@@ -5,7 +5,7 @@
 import { distance, isActive, rectDistance, vehicleById } from '../core/query';
 import { bagRoom, interactionsOf, rankOffers, type Ranked } from '../core/player';
 import { checkCommand } from '../core/sim';
-import { interiorOf } from '../core/world';
+import { fromHome, homeById, interiorOf, toHome } from '../core/world';
 import { type Command, type EntityId, type EntryWay, type FurnitureLoot, type GameState, type Good, type Interaction, type RejectReason, type ServiceDef, type Unit, type Vec2 } from '../core/types';
 import { AI, GOODS, PLAYER, SHOPS } from '../data';
 import { MORE } from '../core/contracts/config';
@@ -20,6 +20,8 @@ import { store } from './store';
 import { SERVICE_NAMES, itemData, money } from './text';
 import { openLift } from './tower';
 import { closedNote, serviceNote } from './text-v4';
+import { dealerOffers } from './dealers';
+import { counterOffers } from './venues';
 
 export interface Offer extends Omit<Interaction, 'command'> {
   /** null : la touche ouvre un écran. */
@@ -35,6 +37,7 @@ const REACH = PLAYER.interactDistance;
 const COUNTER = REACH + 0.8;
 
 /** Commandes qui se décident devant un écran, jamais d'un seul appui : on n'achète pas une villa par erreur. */
+const HERE = new Set<Command['type']>(['use_venue', 'test_drive', 'take_display_car', 'sell_wreck']);
 const ON_SCREEN = new Set<Command['type']>([
   'buy_property', 'sell_property', 'squat_property', 'leave_squat', 'set_property_use', 'renovate_property', 'accept_tenant', 'answer_tenant', 'evict_tenant',
   'squat_works', 'squat_power', 'squat_occupants', 'set_rent', 'tenant_service',
@@ -72,13 +75,16 @@ export function serviceNear(at: Vec2): ServiceDef | null {
 export function openFurniture(state: GameState, at: Vec2): { index: number; goods: Good[]; pos: Vec2 } | null {
   const { active } = state.homes;
   if (!active) return null;
-  const plan = interiorOf(store.api.map, active.homeId);
+  const { map } = store.api, plan = interiorOf(map, active.homeId), home = homeById(map, active.homeId);
+  if (!home) return null;
+  // Les meubles d'un appartement sont sur le plan de l'immeuble, pas sur la carte.
+  const here = toHome(map, home, at);
   let best: { index: number; goods: Good[]; pos: Vec2 } | null = null, gap = REACH + 0.2;
   for (const s of active.searches) {
     const f = s.opened && s.goods.length ? plan?.furniture.find((x) => x.index === s.index) : undefined;
     if (!f) continue;
-    const d = rectDistance(at, f.rect);
-    if (d < gap) { best = { index: s.index, goods: s.goods, pos: { x: f.rect.cx + f.rect.w / 2, z: f.rect.cz + f.rect.d / 2 } }; gap = d; }
+    const d = rectDistance(here, f.rect);
+    if (d < gap) { best = { index: s.index, goods: s.goods, pos: fromHome(map, home, { x: f.rect.cx + f.rect.w / 2, z: f.rect.cz + f.rect.d / 2 }) }; gap = d; }
   }
   return best;
 }
@@ -123,7 +129,10 @@ export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
   // L'hôpital ne propose rien : on y est amené.
   const shutter = service && service.kind !== 'receleur' ? serviceNote(state, service) : null;
   if (service && service.kind !== 'hopital') out.push({ id: `service:${service.id}`, label: SERVICE_NAMES[service.kind](service.fenceId), pos: service.pos, command: null, open: () => openService(service), reason: shutter ? 'pas_encore_disponible' : null, note: shutter ?? undefined });
+  out.push(...dealerOffers(state, me), ...counterOffers(state));
   for (const i of interactionsOf(state)) {
+    // Vendeurs et comptoirs : déjà proposés, avec leur petite fiche.
+    if (HERE.has(i.command.type) || (i.command.type === 'buy_car' && i.command.dealerId)) continue;
     // Déjà proposés plus haut, triés, ou à choisir devant le comptoir.
     if (i.command.type === 'take_good' || i.id.startsWith('service:')) continue;
     // Rideau baissé : une seule ligne le dit, plus bas.

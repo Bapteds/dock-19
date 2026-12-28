@@ -3,27 +3,25 @@
  * Le jeu continue derrière la fiche : on s'éloigne, elle se ferme.
  */
 import { actionOf } from '../app/keys';
-import { checkShowroom, displayCars, garagePlaces, isSellerOpen, purseOf, stockOf, testDamage, wreckPrice, type ShowroomCommand } from '../core/property';
+import { displayCars, garagePlaces, isSellerOpen, purseOf, stockOf, testDamage, wreckPrice } from '../core/property';
 import { isAtDisplay, isAtSeller, venueOf } from '../core/property/dealers';
 import { distance, isActive, unitById, vehicleById } from '../core/query';
+import { checkCommand } from '../core/sim';
 import { DEALER_IDS, type Command, type DealerId, type EntityId, type GameEvent, type GameState, type RejectReason, type SellerId, type Unit, type Vehicle } from '../core/types';
 import { ESTATE, VEHICLES, VENUES } from '../data';
 import { hero, isDirectView } from './direct';
 import { Swatch, cash, propertyName } from './estate';
 import { keyLabel } from './keyboard';
 import type { Offer } from './offers';
-import { Bar, whyNot } from './parts';
+import { Bar } from './parts';
 import { store, useMission } from './store';
-import { REASONS, clock, money, pct } from './text';
+import { REASONS, clock, missing, money, pct } from './text';
+import { shutNote } from './venues';
 
 /** Fiche ouverte. `wreck` : la voiture à vendre à la casse, sinon celle du rang `index` à acheter. `sure` : un second appui paie. */
 export interface CarSheet { dealerId: SellerId; index: number; wreck: EntityId | null; pick: 'essai' | 'achat'; sure: boolean }
 
-/** `integrateur` ajoute ces commandes à l'union en les branchant dans `sim.ts`. Leur règle, elle, se lit déjà. */
-const send = (c: ShowroomCommand): Command => c as unknown as Command;
 const isDealer = (id: SellerId): id is DealerId => (DEALER_IDS as readonly string[]).includes(id);
-const SHOWROOM: ReadonlySet<string> = new Set(['test_drive', 'take_display_car', 'sell_wreck']);
-export const isShowroom = (c: Command): boolean => SHOWROOM.has(c.type);
 
 const buy = (s: GameState, dealerId: SellerId, index: number): Command => {
   const places = garagePlaces(s).filter((p) => p.total > 0);
@@ -33,12 +31,10 @@ const buy = (s: GameState, dealerId: SellerId, index: number): Command => {
 // --- Refus ---------------------------------------------------------------------------------
 
 function shut(s: GameState, id: SellerId): string {
-  const [open] = VENUES[venueOf(id)]!.hours;
-  return isSellerOpen(s, id) ? 'Personne au comptoir' : `Fermé, ouvre à ${open} h`;
+  return isSellerOpen(s, id) ? 'Personne au comptoir' : shutNote(s, venueOf(id)) ?? REASONS.pas_encore_disponible;
 }
 /** Pourquoi pas, chez un vendeur ou à la casse. null : la phrase ordinaire suffit. */
-export function dealerRefusal(s: GameState, command: Command, reason: RejectReason): string | null {
-  const c = command as Command | ShowroomCommand;
+export function dealerRefusal(s: GameState, c: Command, reason: RejectReason): string | null {
   if (c.type === 'sell_wreck') {
     const car = vehicleById(s, c.vehicleId);
     switch (reason) {
@@ -71,7 +67,13 @@ export function dealerRefusal(s: GameState, command: Command, reason: RejectReas
     default: return null;
   }
 }
-const say = (s: GameState, c: ShowroomCommand): string | null => { const r = checkShowroom(s, c); return r && (dealerRefusal(s, send(c), r) ?? REASONS[r]); };
+/** La raison en clair, avec ce qui manque quand c'est l'argent. */
+function say(s: GameState, c: Command, price = 0, clean = false): string | null {
+  const reason = checkCommand(s, c);
+  if (reason === 'trop_cher') return missing(s, cash(price), clean);
+  if (reason === 'argent_propre') return `${missing(s, cash(price), true)} : fais blanchir le sale`;
+  return reason && (dealerRefusal(s, c, reason) ?? REASONS[reason]);
+}
 
 // --- Devant la voiture -----------------------------------------------------------------------
 
@@ -84,21 +86,22 @@ function standNear(s: GameState, me: Unit): { dealerId: SellerId; index: number;
   const id = (Object.keys(s.estate.dealers) as SellerId[]).find((d) => stockOf(s, d)?.forSale.length && isAtSeller(s, map, d));
   return id ? { dealerId: id, index: 0, pos: me.pos } : null;
 }
+/** Rien à en dire : trop loin du bureau, ou les mains prises. */
+const ABSENT = new Set<RejectReason>(['hors_de_portee', 'introuvable', 'personnage_indisponible', 'mauvaise_phase']);
 /** À vendre à la casse : celle à côté de lui, sur le terrain. Hors du terrain, rien à proposer. */
 function wreckNear(s: GameState, me: Unit): { car: Vehicle; reason: RejectReason | null } | null {
   if (me.vehicleId !== null) return null;
-  for (const car of [...s.traffic.vehicles].filter((v) => distance(v.pos, me.pos) < 8).sort((a, b) => distance(a.pos, me.pos) - distance(b.pos, me.pos))) {
-    const reason = checkShowroom(s, { type: 'sell_wreck', vehicleId: car.id });
-    if (reason !== 'hors_de_portee' && reason !== 'introuvable' && reason !== 'personnage_indisponible') return { car, reason };
-  }
-  return null;
+  const list = s.traffic.vehicles.filter((v) => distance(v.pos, me.pos) < 8).map((car) => ({ car, reason: checkCommand(s, { type: 'sell_wreck', vehicleId: car.id }) }));
+  // La sienne passe avant celle d'un autre, garée plus près.
+  return list.filter((w) => w.reason === null || !ABSENT.has(w.reason))
+    .sort((a, b) => Number(a.reason !== null) - Number(b.reason !== null) || distance(a.car.pos, me.pos) - distance(b.car.pos, me.pos))[0] ?? null;
 }
 /** Rendre la voiture essayée : elle est à sa place et arrêtée. Pas dans les premières secondes, un appui de trop y mettrait fin. */
 export function returnCar(s: GameState): Command | null {
   const test = s.estate.testDrive;
   if (!test || s.time.now < test.until - ESTATE.testDrive.duration + 3) return null;
-  const c: ShowroomCommand = { type: 'test_drive', dealerId: test.dealerId, index: test.index };
-  return checkShowroom(s, c) === null ? send(c) : null;
+  const c: Command = { type: 'test_drive', dealerId: test.dealerId, index: test.index };
+  return checkCommand(s, c) === null ? c : null;
 }
 
 /** Ce que la touche « Agir » propose chez eux. */
@@ -110,13 +113,13 @@ export function dealerOffers(s: GameState, me: Unit): Offer[] {
     const like = buy(s, dealerId, index);
     if (isSellerOpen(s, dealerId)) out.push({ id, label: `${name}, ${money(offer.price)}`, pos, command: null, like, open: () => open({ dealerId, index, wreck: null }), reason: null });
     else if (isDealer(dealerId) && isAtDisplay(s, store.api.map, dealerId, index)) {
-      const c: ShowroomCommand = { type: 'take_display_car', dealerId, index }, reason = checkShowroom(s, c);
-      out.push({ id, label: `Voler : ${name}`, pos, command: send(c), reason, note: reason ? say(s, c) ?? undefined : undefined });
+      const c: Command = { type: 'take_display_car', dealerId, index }, reason = checkCommand(s, c);
+      out.push({ id, label: `Voler : ${name}`, pos, command: c, reason, note: reason ? say(s, c) ?? undefined : undefined });
     } else out.push({ id, label: VENUES[venueOf(dealerId)]!.name, pos, command: null, like, reason: 'pas_encore_disponible', note: shut(s, dealerId) });
   }
   if (wreck) {
-    const { car, reason } = wreck, c: ShowroomCommand = { type: 'sell_wreck', vehicleId: car.id };
-    out.push({ id: `casse:${car.id}`, label: 'Vendre à la casse', pos: car.pos, command: null, open: () => open({ dealerId: 'casse', index: -1, wreck: car.id }), reason, note: reason ? say(s, c) ?? undefined : undefined });
+    const { car, reason } = wreck, c: Command = { type: 'sell_wreck', vehicleId: car.id };
+    out.push({ id: `casse:${car.id}`, label: 'Vendre à la casse', pos: car.pos, command: null, like: c, open: () => open({ dealerId: 'casse', index: -1, wreck: car.id }), reason, note: reason ? say(s, c) ?? undefined : undefined });
   }
   return out;
 }
@@ -136,28 +139,21 @@ export function closeCar(silent = false): void {
 function isHere(s: GameState, c: CarSheet): boolean {
   const { map } = store.api, me = hero(s);
   if (!me || !isActive(me) || me.vehicleId !== null) return false;
-  if (c.wreck !== null) { const r = checkShowroom(s, { type: 'sell_wreck', vehicleId: c.wreck }); return r !== 'hors_de_portee' && r !== 'introuvable'; }
+  if (c.wreck !== null) { const r = checkCommand(s, { type: 'sell_wreck', vehicleId: c.wreck }); return r !== 'hors_de_portee' && r !== 'introuvable'; }
   return !!stockOf(s, c.dealerId)?.forSale[c.index] && (isAtSeller(s, map, c.dealerId) || isAtDisplay(s, map, c.dealerId, c.index));
 }
 let damage = 0;
-/** À chaque image. */
+/** À chaque image. La casse se lit pendant l'essai : une fois la voiture rendue, il est trop tard. */
 export function watchCar(s: GameState): void {
-  damage = s.estate.testDrive ? testDamage(s) : 0;
+  if (s.estate.testDrive) damage = testDamage(s);
   if (store.local.car && (!isHere(s, store.local.car) || !isDirectView(s))) closeCar(true);
 }
 /** Commande et refus d'un choix. */
 function choice(s: GameState, c: CarSheet, pick: CarSheet['pick']): { command: Command; why: string | null } {
-  if (c.wreck !== null) { const x: ShowroomCommand = { type: 'sell_wreck', vehicleId: c.wreck }; return { command: send(x), why: say(s, x) }; }
-  if (pick === 'essai') { const x: ShowroomCommand = { type: 'test_drive', dealerId: c.dealerId as DealerId, index: c.index }; return { command: send(x), why: say(s, x) }; }
-  const command = buy(s, c.dealerId, c.index), reason = store.api.canDo?.(s, command);
-  void reason;
-  return { command, why: whyBuy(s, c, command) };
-}
-function whyBuy(s: GameState, { dealerId, index }: CarSheet, command: Command): string | null {
-  const price = stockOf(s, dealerId)!.forSale[index]!.price;
-  let own: string | null = null;
-  const text = whyNot(s, command, { cost: cash(price), clean: purseOf(dealerId) === 'propre', say: new Proxy({}, { get: (_, r: string) => (own = dealerRefusal(s, command, r as RejectReason)) ?? undefined }) });
-  return own ?? text;
+  if (c.wreck !== null) { const x: Command = { type: 'sell_wreck', vehicleId: c.wreck }; return { command: x, why: say(s, x) }; }
+  if (pick === 'essai') { const x: Command = { type: 'test_drive', dealerId: c.dealerId as DealerId, index: c.index }; return { command: x, why: say(s, x) }; }
+  const command = buy(s, c.dealerId, c.index);
+  return { command, why: say(s, command, stockOf(s, c.dealerId)!.forSale[c.index]!.price, purseOf(c.dealerId) === 'propre') };
 }
 function press(pick: CarSheet['pick']): void {
   const { car } = store.local, s = store.api.getState();
@@ -216,7 +212,7 @@ export function CarCard() {
   const model = (mine ?? offer!).model, data = VEHICLES[model], wear = mine ? Math.max(0, mine.hp / data.hp) : offer!.wear ?? 1, clean = purseOf(c.dealerId) === 'propre';
   const now = choice(s, c, c.pick), price = mine ? wreckPrice(s, mine.id) : offer!.price, buying = buy(s, c.dealerId, c.index);
   return (
-    <div class="fiche-auto" role="group" aria-label={data.name}>
+    <div class="petite-fiche auto" role="group" aria-label={data.name}>
       <header>
         <Swatch tint={(mine ?? offer!).tint} /><b>{data.name}</b><small>{mine?.mode === 'epave' ? 'épave' : `${data.seats} places`}</small>
         {canBrowse(s, c) && <span><button type="button" aria-label="Voiture précédente" onClick={() => browse(-1)}>‹</button>{c.index + 1}/{stockOf(s, c.dealerId)!.forSale.length}<button type="button" aria-label="Voiture suivante" onClick={() => browse(1)}>›</button></span>}
@@ -228,7 +224,7 @@ export function CarCard() {
       </dl>}
       {picksOf(c).map((pick) => (
         <button type="button" key={pick} class={`${pick === c.pick ? 'vise' : ''} ${choice(s, c, pick).why ? 'non' : ''}`} onMouseMove={() => aim(pick)} onClick={() => press(pick)}>
-          {pick === c.pick && <kbd>{keyLabel('agir')}</kbd>}
+          <kbd>{pick === c.pick ? keyLabel('agir') : '↕'}</kbd>
           <span>{pick === 'essai' ? 'Essayer' : c.sure ? 'Confirmer' : mine ? 'Vendre' : 'Acheter'}</span>
           {pick === 'essai' ? <small>{Math.round(ESTATE.testDrive.duration / 60)} min</small> : <b class={`chiffre ${clean ? 'propre' : ''}`}>{money(price)}</b>}
         </button>

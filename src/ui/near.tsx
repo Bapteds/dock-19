@@ -21,6 +21,8 @@ import { slow } from './hero';
 import { store, useMission } from './store';
 import { REASONS, money } from './text';
 import { FloorTag, Lift, Mailboxes, lockOf } from './tower';
+import { CarCard, returnCar } from './dealers';
+import { Counter, ShutDoor, windowOffer } from './venues';
 
 type Side = 'droite' | 'gauche' | 'dessous' | 'dessus';
 /** Millisecondes de place libre avant de revenir à sa place habituelle. */
@@ -72,7 +74,7 @@ export function NearHero() {
     follow();
     return () => cancelAnimationFrame(raf);
   }, []);
-  return <div class="pres" ref={ref} data-hud><Threaten /><Lock /><Found /><Lift /><Mailboxes /><Act /><FloorTag /></div>;
+  return <div class="pres" ref={ref} data-hud><Threaten /><Lock /><Found /><Lift /><Mailboxes /><CarCard /><Counter /><ShutDoor /><Act /><FloorTag /></div>;
 }
 
 /** Une arme levée se sent jusqu'à deux fois la portée de la voix, à 15 degrés près : comme dans `npc/react.ts`. */
@@ -125,15 +127,17 @@ function obeys(s: GameState, o: Offer | null): boolean {
 }
 /** Le coffre ne s'ouvrira pas de sa main : le dire, et dire quoi faire. */
 const stalls = (s: GameState): boolean => !!s.mission?.units.some((o) => isActive(o) && isStalling(s.npc.minds[o.id]));
+/** Une petite fiche ouverte prend la place des choix. */
+const sheetOpen = (): boolean => store.local.lift !== null || store.local.car !== null || store.local.counter !== null;
 function Act() {
   useMission((_, s) => {
     const u = hero(s);
     if (!u) return '';
     const p = proposal(s), t = task(s, u);
-    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), u.order?.type, doing(u), progress(u) !== null, t, lockOf(s) !== null, store.local.lift !== null, canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true, startled(s) !== null, obeys(s, p), stalls(s)].join('|');
+    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), u.order?.type, doing(u), progress(u) !== null, t, lockOf(s) !== null, sheetOpen(), windowOffer(s, u)?.reason, returnCar(s) !== null, canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true, startled(s) !== null, obeys(s, p), stalls(s)].join('|');
   });
   const s = store.api.getState()!, u = hero(s);
-  if (!u || !isActive(u) || lockOf(s) || store.local.lift) return null;
+  if (!u || !isActive(u) || lockOf(s) || sheetOpen()) return null;
   if (s.player.memo.rendu === true) return <p class="invite"><b>Mains levées</b><small>bouge pour te raviser</small></p>;
   const agir = <kbd>{keyLabel('agir')}</kbd>;
   const now = task(s, u);
@@ -142,7 +146,8 @@ function Act() {
   const give = canSurrender(s) && <p class="invite autre"><kbd>{keyLabel('rendre')}</kbd><span>Te rendre</span></p>;
   // Prend la place des autres choix : rien de plus à l'écran. Pendant la prise il doit tenir : on le prévient sans le renvoyer.
   const leave = mustLeave(s) && <p class="invite somme"><b>{s.mission?.kind === 'prise' ? 'Il va frapper' : 'Éloigne-toi, ou il frappe'}</b></p>;
-  if (u.vehicleId !== null) return leave || slow(s, u) ? <>{leave}{slow(s, u) && <p class="invite">{agir}<b>Descendre</b></p>}{give}</> : null;
+  const serve = windowOffer(s, u);
+  if (u.vehicleId !== null) return leave || slow(s, u) ? <>{leave}{slow(s, u) && <p class="invite">{agir}<b>{returnCar(s) ? 'Rendre la voiture' : 'Descendre'}</b></p>}{serve && <p class="invite autre"><kbd>{keyLabel('autre')}</kbd><span>{serve.label}{serve.reason && serve.note && ` (${serve.note.toLowerCase()})`}</span></p>}{give}</> : null;
   const p = proposal(s);
   // Le contenu d'un meuble a déjà sa liste.
   // Deux meubles pareils : une seule fois le mot.

@@ -2,7 +2,7 @@
 import { dirtyOf } from '../core/economy';
 import { content, placeOf } from '../core/query';
 import { floorName, homeById, type Foes, type HomeFacts } from '../core/world';
-import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GANGS, GEAR, HIDEOUT, MILESTONES, NAV, REMOTE, SHOPS, STREETS, WEAPONS, type SquadData } from '../data';
+import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GANGS, GEAR, HIDEOUT, MILESTONES, NAV, REMOTE, SHOPS, STREETS, VENUES, WEAPONS, type SquadData } from '../data';
 import { type DistrictId,
   MILESTONE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId, type ProtectionId,
   type FenceId, type GoodFamily, type HomeLevel, type MapDef, type MissionKind, type MissionOutcome, type MissionStage, type NoticeCause, type RejectReason,
@@ -153,6 +153,9 @@ export function targetName(map: MapDef, t: RemoteTarget): string {
 }
 /** « Belle maison, Rue du Moulin », ou « Bel appartement, Promenade de la Baie, 4e étage ». */
 export function homeName(map: MapDef, homeId: string): string {
+  // Une boutique d'un lieu porte le nom du lieu, ou le sien dans une galerie.
+  const [venueId, floor, shop] = homeId.split('/'), venue = VENUES[venueId!];
+  if (venue && (!floor || floor === '0')) return venue.shops?.[shop ?? ''] ?? venue.name;
   const home = homeById(map, homeId);
   if (!home) return isFlat(homeId) ? 'Un appartement' : 'Une maison';
   const kind = home.kind === 'commerce' ? 'Boutique' : (isFlat(homeId) ? FLAT_NAMES : HOME_NAMES)[home.level];

@@ -559,3 +559,13 @@ dialog.bilan { width: min(46rem, 94vw); padding: 1.3rem 1.7rem; } .bilan > heade
 .une-ligne .ligne { white-space: nowrap; gap: .3rem; } .une-ligne .icone { width: .8rem; height: .8rem; margin-right: .2rem; }
 #ui h3.question, dialog .jauges + h3, .actes-prison + .pied-note + h3 { margin-top: .9rem !important; } dialog .verdict + .accusation, .accusation + .liste-sobre { margin-top: .5rem; }
 #ui .accusation { padding-bottom: .7rem; }
+/* Petite fiche à côté du personnage : voiture à vendre, comptoir. Le jeu continue derrière. */
+.petite-fiche { pointer-events: auto; display: grid; gap: .1rem; width: 13.5rem; padding: .35rem .5rem .4rem; background: var(--voile); border-radius: 4px; box-shadow: inset 0 0 0 1px var(--trait); font-size: .88rem; line-height: 1.15; animation: apparait .12s ease-out; }
+.petite-fiche header { display: flex; align-items: center; gap: .4rem; padding-bottom: .15rem; } .petite-fiche header .teinte { width: .8rem; height: .8rem; } .petite-fiche header b { font-weight: 600; } .petite-fiche small { color: var(--doux); font-size: .82rem; }
+.petite-fiche header > span { margin-left: auto; display: flex; gap: .25rem; color: var(--doux); font-size: .82rem; } #ui .petite-fiche header button { padding: 0 .2rem; color: var(--clair); }
+.petite-fiche dl { display: grid; grid-template-columns: auto 1fr; gap: .12rem .6rem; align-items: center; padding-bottom: .25rem; color: var(--doux); font-size: .82rem; }
+#ui .petite-fiche > button { display: flex; align-items: center; gap: .4rem; padding: .1rem 0; color: var(--clair); } .petite-fiche > button > span { flex: 1; } #ui .petite-fiche > button.vise { color: var(--texte); } .petite-fiche > button b { font-weight: 600; }
+#ui .petite-fiche > button kbd { font-size: .8rem; min-width: 1.15rem; text-align: center; color: var(--doux); } #ui .petite-fiche > button.vise kbd { color: var(--accent); box-shadow: inset 0 0 0 1px var(--accent); } .petite-fiche > button.non { opacity: .6; } .petite-fiche > button.non.vise { opacity: .85; }
+.petite-fiche p { color: var(--doux); font-size: .82rem; } .petite-fiche p.non { color: var(--texte); } .petite-fiche p:empty { display: none; } .petite-fiche .propre-seul { color: var(--propre); }
+.lieu-ferme { padding: .12rem .5rem !important; background: var(--voile); border-radius: 3px; font-size: .92rem; line-height: 1.2; color: var(--clair); } .lieu-ferme b { font-weight: 600; color: var(--texte); }
+.essai-auto { padding: .1rem .45rem; color: var(--clair); } #ui .essai-auto.tard b { color: var(--danger); }

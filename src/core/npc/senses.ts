@@ -132,7 +132,8 @@ export interface Glimpse { unit: Unit; gap: number; menace: boolean; /** Arme le
 export function watch(s: Scene, mind: Mind, u: Unit): Glimpse | null {
   if (mind.asleep) return null;
   const { state, map } = s.ctx, { near, perSecond } = NPC.vision;
-  const home = isHome(s, mind, u);
+  // Un employé n'est pas chez lui, même quand sa boutique est ouverte au vol.
+  const folk = folkOfVenue(mind), home = folk === null && isHome(s, mind, u);
   let best: Glimpse | null = null;
   for (const o of s.team) {
     const gap = distance(u.pos, o.pos);
@@ -143,9 +144,9 @@ export function watch(s: Scene, mind: Mind, u: Unit): Glimpse | null {
     if ((!close && gap > range) || !sees(s, u.pos, o.pos)) continue;
     const menace = isThreatening(o), shopping = home && isShopping(s, mind);
     // Dans un lieu ouvert au public, chacun a ses propres raisons : `venue/rules.ts`.
-    const wrong = home || folkOfVenue(mind) === null ? 0 : offence(s, mind, o, isStealing(s, o)), armed = menace || ((shopping || wrong > 0) && carries(o));
+    const wrong = folk === null ? 0 : offence(s, mind, o, isStealing(s, o)), armed = menace || ((shopping || wrong > 0) && carries(o));
     // Dans la rue, seul un geste menaçant inquiète. Chez soi, une simple présence suffit.
-    const intruder = home ? s.def !== null && inHome(map, s.def, o.pos) && !isWelcome(s, mind, o) : wrong > 0 || (folkOfVenue(mind) !== 'client' && isPrying(s, mind, u, o));
+    const intruder = home ? s.def !== null && inHome(map, s.def, o.pos) && !isWelcome(s, mind, o) : wrong > 0 || (folk !== 'client' && isPrying(s, mind, u, o));
     const flagrant = wrong === 2 || (shopping && (menace || (intruder && (armed || mind.memo.vole === true))));
     const gain = !menace && !intruder ? 0
       : perSecond * notice(s, o) * (1 - (1 - FAR_SHARE) * Math.min(1, gap / Math.max(range, near))) * (menace ? MENACE : 1);

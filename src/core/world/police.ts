@@ -201,7 +201,9 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
   // Négatif : la recherche tient encore ce temps-là, même s'il est vu puis perdu de vue. Voir `bodyHeat`.
   police.unseenFor = mission && seenByPolice(ctx, mission) && police.unseenFor >= 0 ? 0 : police.unseenFor + ctx.dt;
   // Une patrouille en route ne fait pas demi-tour : la jauge ne baisse qu'après son passage.
-  const coming = typeof mission?.memo.police_a === 'number';
+  // Dans un immeuble, il lui faut encore monter jusqu'à l'étage de l'appel : le temps de l'escalier ne la calme pas.
+  const climbing = !!state.homes.trips?.some((t) => t.unit.faction === 'police' && t.to !== null && t.to > (t.from ?? 0) && t.arrivesAt > state.time.now);
+  const coming = typeof mission?.memo.police_a === 'number' || climbing;
   if (police.heat > 0 && !coming && police.unseenFor >= POLICE.decay.unseenDelay) {
     const rate = !mission || inside ? POLICE.decay.perSecondHideout
       : mission.kind === 'sortie' ? MISSIONS.sortie.heatDecay : POLICE.decay.perSecondMission;

@@ -68,8 +68,7 @@ const pose = (u, p) => { u.pos = { ...p }; u.prevPos = { ...p }; u.path = []; u.
 const refus = (ev) => ev.find((e) => e.type === 'command_rejected')?.reason ?? null;
 const envoie = (c) => { sim.dispatch(c); return joue(0.05); };
 const offres = () => TOUCHE.interactionsOf(S).map((o) => o.label);
-/** `use_venue` par la fonction de `world` : la commande n'est peut-être pas encore dans `sim.ts`. Ses événements sont lus à la main. */
-const sert = (c) => { const ctx = JEU.createContext(S, 0.05), non = W.applyVenueCommand(ctx, { type: 'use_venue', ...c }); return { non, ev: [...ctx.events] }; };
+const sert = (c) => { const ev = envoie({ type: 'use_venue', ...c }); return { non: refus(ev), ev }; };
 
 /** Une voiture de moins chez lui : sa place, la dernière de la rangée, se libère. */
 function libere(dealerId) {
@@ -99,7 +98,7 @@ for (const tower of towers) {
     dit(sert({ venueId: id, counterId: manger.id, item }).non === 'trop_cher', 'sans argent : trop cher');
     S.resources.money = 500; moi().stress = 90;
     const { non, ev: fait } = sert({ venueId: id, counterId: manger.id, item });
-    dit(non === null && Math.abs(moi().stress - Math.max(0, 90 - menu[item].calm)) < 1e-6 && S.resources.money === 500 - menu[item].price && fait.some((e) => e.type === 'venue_used' && e.money === menu[item].price), `mange « ${menu[item].name} » : ${menu[item].price} $, stress 90 → ${moi().stress}`);
+    dit(non === null && moi().stress <= 90 - menu[item].calm && moi().stress > 89 - menu[item].calm && S.resources.money === 500 - menu[item].price && fait.some((e) => e.type === 'venue_used' && e.money === menu[item].price), `mange « ${menu[item].name} » : ${menu[item].price} $, stress 90 → ${moi().stress.toFixed(0)}`);
     dit(sert({ venueId: id, counterId: manger.id, item }).non === (waits?.manger ? 'deja_fait' : null), 'pas deux fois de suite');
     S.time.now += waits.manger * (CLOCK.dayLength / 24) + 1; joue(1.1);
     dit(!S.homes.venues, 'le délai passé, rien ne reste en mémoire');

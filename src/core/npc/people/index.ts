@@ -16,7 +16,7 @@ import type {
   DistrictId, GameState, PeopleState, Person, PersonLink, Resident, ScheduleSlot, SimContext, Vec2, Whereabouts,
 } from '../../types';
 import { isAtHome, residentsAtHome, residentsOf } from '../residents';
-import { legAt, legPos, outdoors, placePos, slotsOf, staysIn, warmDoor } from './day';
+import { legAt, legPos, outdoors, placePos, slotsOf, staysIn, warmLegs } from './day';
 import { moodOf as readMood, stepRumors } from './facts';
 import { syncHomes, visit } from './fate';
 import { currentId, generationOf, isGone, livingIds, personAt, rosterOf, seatOf, split, type Seat } from './roster';
@@ -206,7 +206,9 @@ export function stepPeople(ctx: SimContext): void {
     people.cursor = (people.cursor + 1) % seats.length;
     visit(ctx, seat, seconds);
     // La journée de demain se prépare d'avance, un peu à la fois.
-    if (!isGone(people.list[seat.key])) slotsOf(seat, current(state, seat), hour > 12 ? day + 1 : day);
+    if (isGone(people.list[seat.key])) continue;
+    const person = current(state, seat);
+    slotsOf(seat, person, hour > 12 ? day + 1 : day);
+    warmLegs(seat, person, time.now);
   }
-  warmDoor(time.tick);
 }

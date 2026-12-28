@@ -23,5 +23,20 @@
       ["client", 3, 12, 2], ["client", 18, 12, 2], ["client", 26, 13, 0], ["client", 31, 12, 2], ["client", 9, 7, 0], ["client", 22, 13, 1],
       ["vigile", 20, 17, 3], ["ronde", 22, 9, 3], ["ronde", 11, 7, 2], ["ronde", 1, 12, 1], ["ronde", 28, 16, 3]
     ]
+  },
+  "corniche_salon_auto": {
+    "at": [1, 1], "size": [22, 15], "door": 11,
+    "rooms": [["reserve", 0, 0, 10, 4], ["bureau", 11, 0, 11, 4], ["boutique", 0, 5, 22, 10]],
+    "doors": [["z", 5, 4], ["z", 16, 4]],
+    "furniture": [
+      ["bureau_chef", 13, 0, 0, "bureau"], ["classeur", 11, 0, 0, "bureau"], ["coffre_fort", 21, 0, 3, "coffre"], ["lieu_accueil", 10, 6, 0, "caisse"],
+      ["lieu_podium_auto", 0, 8, 0], ["lieu_podium_auto", 5, 8, 0], ["lieu_podium_auto", 13, 8, 0], ["lieu_podium_auto", 18, 8, 0],
+      ["palettes", 0, 0, 0], ["rayon", 7, 0, 0], ["imm_grande_plante", 0, 5, 0], ["imm_grande_plante", 21, 5, 0], ["fauteuil", 2, 5, 0], ["fauteuil", 19, 5, 0]
+    ],
+    "counters": [["vendeur", "voiture", [11, 7], [11, 5, 0]]],
+    "spots": [
+      ["voiture", 1.5, 10.5, 0], ["voiture", 6.5, 10.5, 0], ["voiture", 14.5, 10.5, 0], ["voiture", 19.5, 10.5, 0],
+      ["client", 4, 11, 1], ["client", 17, 10, 3], ["client", 9, 14, 3], ["client", 4, 7, 0], ["client", 18, 7, 0], ["vigile", 13, 14, 2], ["ronde", 9, 11, 2], ["ronde", 12, 14, 2], ["ronde", 17, 6, 0]
+    ]
   }
 }

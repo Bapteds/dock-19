@@ -2,7 +2,7 @@
 import { AI, NPC, PLAYER } from '../../data';
 import { cellCenter, distance, isActive, isUpstairs, rectCenter } from '../query';
 import { type GameEvent, type Mind, type NoticeCause, type Unit, type Vec2 } from '../types';
-import { inHome, interiorOf } from '../world';
+import { inHome, interiorOf, isVenueOpen } from '../world';
 import {
   HOLD_SUSPICION, THINK_TICKS, createMind, getPoint, go, hold, isHome, isInside, nearestTeam, num, onMap, sees, setMode, setPoint, temperOf, type Scene,
 } from './common';
@@ -88,7 +88,7 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
         each((mind, u) => {
           if (mind.residentId === null || mind.unitId === e.unitId || mind.mode === 'alerte') return;
           // Des clients marchent, poussent la porte et ont un téléphone.
-          if ((e.cause === 'pas' || e.cause === 'porte' || e.cause === 'telephone') && (isShopping(s, mind) || (folkOfVenue(mind) !== null && isBusy(s)))) return;
+          if ((e.cause === 'pas' || e.cause === 'porte' || e.cause === 'telephone') && (folkOfVenue(mind) === null ? isShopping(s, mind) : isBusy(s))) return;
           const heard = loudness(s, mind, u, e.pos, e.radius, ring ? TALK.ringAsleep : undefined);
           if (heard > 0) raise(s, mind, NPC.hearing.suspicion * heard * (cry ? CRY_MULT : ring ? TALK.ringMult : 1), 'bruit', e.pos, NPC.suspicion.alerteAt - 1);
         });
@@ -228,7 +228,7 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
   const { mefiantAt, alerteAt } = NPC.suspicion;
   const seen = watch(s, mind, u);
   // Un client qu'il a déjà vu voler chez lui n'est pas un client.
-  const back = seen !== null && mind.residentId !== null && isShopping(s, mind) && grudgeOf(ctx.state, mind.residentId)?.sawFace === true;
+  const back = seen !== null && mind.residentId !== null && folkOfVenue(mind) === null && isShopping(s, mind) && grudgeOf(ctx.state, mind.residentId)?.sawFace === true;
   if (seen && (seen.gain > 0 || mind.mode !== 'calme' || back)) {
     noteSight(ctx.state, ctx.map, memo, u.pos);
     if (memo.vuVisage === true && mind.residentId !== null) {

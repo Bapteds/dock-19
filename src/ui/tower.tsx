@@ -7,7 +7,7 @@ import { mailboxes } from '../core/npc';
 import { PLAYER } from '../data';
 import { distance, isActive } from '../core/query';
 import { checkCommand } from '../core/sim';
-import { floorName, floorOf, sheetOf } from '../core/world';
+import { floorName, floorOf, sheetOf, venueById } from '../core/world';
 import type { Command, GameState, LockTest, SheetLayout, TowerDef, Unit } from '../core/types';
 import { hero, isDirectView } from './direct';
 import { keyLabel } from './keyboard';
@@ -39,7 +39,8 @@ export const lockOf = (s: GameState): LockTest | null => s.homes.active?.lock ??
 
 function atLift(s: GameState): Here | null {
   const at = here(s);
-  return at && distance(at.me.pos, at.plan.lift.at) <= REACH ? at : null;
+  // Un lieu de plain-pied n'a pas d'ascenseur : son emprise est vide.
+  return at && at.plan.lift.rect.w > 0 && distance(at.me.pos, at.plan.lift.at) <= REACH ? at : null;
 }
 let typed = '', typing = 0;
 /** Le hall d'où qu'on soit, le premier étage depuis le hall : ce qu'on demande le plus souvent. */
@@ -144,5 +145,6 @@ export function Mailboxes() {
 export function FloorTag() {
   useMission((_, s) => `${here(s)?.floor ?? ''}|${store.local.lift !== null}`);
   const at = here(store.api.getState()!);
-  return at && !store.local.lift ? <p class="etage-ici" key={at.floor}>{floorName(at.floor)}</p> : null;
+  // Au rez-de-chaussée d'un lieu, son nom dit plus que l'étage.
+  return at && !store.local.lift ? <p class="etage-ici" key={at.floor}>{(at.floor === 0 && at.tower.venue && venueById(store.api.map, at.tower.id)?.name) || floorName(at.floor)}</p> : null;
 }

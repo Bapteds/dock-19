@@ -7,7 +7,7 @@ import { turnTo } from '../combat/move';
 import { angleDelta, cellCenter, distance, headingTo, isActive, isUpstairs, toCell } from '../query';
 import { intentOf } from '../player/move';
 import { PLAYER_ID, type GameState, type Mind, type NoticeCause, type Reaction, type Unit, type Vec2 } from '../types';
-import { findCover, homeById, interiorOf, isWalkable } from '../world';
+import { findCover, homeById, interiorOf, isVenueOpen, isWalkable } from '../world';
 import { guardCalls, isGuard } from './tower/guard';
 import { leaveFloor, waysOut } from './tower/floor';
 import { getPoint, go, hold, isHome, isInside, nearestTeam, num, onMap, sees, setMode, setPoint, type Saying, type Scene } from './common';
@@ -212,16 +212,18 @@ export function act(s: Scene, mind: Mind, u: Unit): void {
     memo.niveau = threat.level;
     if (threat.level === 2 || (mind.reaction !== 'fuir' && memo.averti !== true)) react(s, mind, u, decide(s, mind, u, threat.level), threat.level === 2 ? 'arme' : null);
   }
+  // Dans un lieu ouvert au public, des mains vides ne retiennent personne : l'arme rangée, chacun file.
+  const armed = folkOfVenue(mind) === null || threat.level === 2 || s.team.some((o) => o.weapon.id !== 'poings');
   if (threat.level === 0 && memo.niveau !== 0 && s.now > num(memo, 'reflexion')) memo.niveau = 0;
   switch (mind.reaction) {
     case 'obeir':
       if (!mind.demand) hold(s, u);
-      if (threat.level > 0 || mind.demand) memo.reflexion = s.now + NPC.suspicion.checkTime;
+      if ((threat.level > 0 && armed) || mind.demand) memo.reflexion = s.now + NPC.suspicion.checkTime;
       else secondThought(s, mind, u);
       break;
     case 'faire_semblant':
       if (!mind.demand) hold(s, u);
-      if (isStared(s, u)) memo.seulA = s.now;
+      if (armed && isStared(s, u)) memo.seulA = s.now;
       else if (memo.appele === true) secondThought(s, mind, u);
       else if (s.now - num(memo, 'seulA', num(memo, 'depuis')) > UNWATCHED) react(s, mind, u, 'appeler');
       break;
@@ -232,7 +234,7 @@ export function act(s: Scene, mind: Mind, u: Unit): void {
       break;
     case 'se_cacher':
       shelter(s, mind, u);
-      if (threat.level === 0) secondThought(s, mind, u);
+      if (threat.level === 0 || !armed) secondThought(s, mind, u);
       break;
     case 'fuir':
       flee(s, mind, u);
@@ -262,9 +264,9 @@ function secondThought(s: Scene, mind: Mind, u: Unit): void {
     });
     if (next !== 'rester') { react(s, mind, u, next); return; }
   }
-  if (inside || isGuard(mind)) return;
   // Employé ou vigile : plus rien ne le menace, il retourne à son poste. Un client s'en va.
   if (folkOfVenue(mind) !== null) { mind.suspicion = 0; mind.look = null; setMode(s, mind, u, 'calme', null, null); return; }
+  if (inside || isGuard(mind)) return;
   // Un passant reprend sa route ; un habitant dehors s'éloigne de chez lui.
   if (mind.residentId !== null) react(s, mind, u, 'fuir');
   else { mind.suspicion = 0; setMode(s, mind, u, 'calme', null, null); }

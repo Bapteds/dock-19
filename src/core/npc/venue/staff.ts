@@ -140,12 +140,14 @@ function watchOver(s: Scene, venue: VenueDef, open: Open, mind: Mind, u: Unit, w
     s.ctx.emit({ type: 'guard_reacted', towerId: venue.id, unitId: u.id, pos: { ...u.pos }, what: 'appelle' });
     memo.dit = 'appelle';
     react(s, mind, u, 'appeler', 'vue');
+    // Il l'a déjà sous le nez : seule une arme pointée lui ferait lâcher le téléphone.
+    memo.niveau = 1;
     return;
   }
   if (s.player && seen.includes(s.player)) { if (memo.dit === 'refuse') mind.look = null; say(s, mind, u, venue.id, 'laisse'); }
   const post = postOf(w, open), rounds = spotsOf(plan.venue!, 'ronde');
-  // Fermé : il tourne sans arrêt. Ouvert : un tour de temps en temps, puis il revient près de la porte.
-  if (!isVenueOpen(state, venue.id)) { stroll(s, mind, u, rounds.length ? rounds : spotsOf(plan.venue!, 'client', 'vigile'), PAUSE); return; }
+  // Fermé : il tourne sans arrêt, et repasse par la porte. Ouvert : un tour de temps en temps, puis il revient près de la porte.
+  if (!isVenueOpen(state, venue.id)) { stroll(s, mind, u, spotsOf(plan.venue!, 'vigile', rounds.length ? 'ronde' : 'client'), PAUSE); return; }
   if (memo.rondeA === undefined) memo.rondeA = s.now + s.ctx.rng.range(...ROUND);
   if (rounds.length && s.now >= num(memo, 'rondeA')) {
     stroll(s, mind, u, rounds, PAUSE);

@@ -29,6 +29,8 @@ import { applyScale } from './scale';
 import { store, useGame, useLocal } from './store';
 import { watchPolice } from './events-tower';
 import { closeLift, watchLift } from './tower';
+import { closeCar, watchCar } from './dealers';
+import { closeCounter, watchCounter } from './venues';
 import './style.css';
 
 function App() {
@@ -132,6 +134,8 @@ export function createUi(root: HTMLElement, api: GameApi, history: SaveHistory |
     store.hush();
     closeGuide();
     closeLift(true);
+    closeCar(true);
+    closeCounter(true);
     store.set({ screen: 'jeu', mapOpen: false, panel: null, prep: null, squad: [], manId: null, itemId: null, propertyId: null, announce: null, won: [], reroll: null, caseId: null, contractId: null });
     if (V4_OPEN) { forgetNews(state); forgetCases(); }
     if (state.phase === 'mission') {
@@ -153,6 +157,8 @@ export function createUi(root: HTMLElement, api: GameApi, history: SaveHistory |
       store.hush();
       closeGuide();
       closeLift(true);
+      closeCar(true);
+      closeCounter(true);
       store.set({ screen: 'menu', modals: [], mapOpen: false, panel: null, prep: null });
     },
     update(frame) {
@@ -165,6 +171,8 @@ export function createUi(root: HTMLElement, api: GameApi, history: SaveHistory |
       if (frame.events.length) handleEvents(frame.events, frame.state, overlay);
       watchGuides(frame.state);
       watchLift(frame.state);
+      watchCar(frame.state);
+      watchCounter(frame.state);
       watchStatus(frame.state);
       store.tick(frame);
       overlay.frame(frame);

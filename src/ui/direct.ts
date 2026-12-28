@@ -18,6 +18,8 @@ import { openBag } from './bag';
 import { store } from './store';
 import { REASONS } from './text';
 import { lockOf } from './tower';
+import { returnCar } from './dealers';
+import { windowOffer } from './venues';
 
 /** Le personnage, s'il est en ville. */
 export function hero(state: GameState | null = store.api.getState()): Unit | null {
@@ -201,6 +203,8 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
   }
   function act(state: GameState, unit: Unit): void {
     if (unit.vehicleId !== null) {
+      const back = returnCar(state);
+      if (back) { attempt(state, back); return; }
       yieldToOrder();
       attempt(state, { type: 'order', unitIds: [unit.id], order: { type: 'descendre' } });
       return;
@@ -234,7 +238,11 @@ export function createDirect(signal: AbortSignal, pointer: { x: number; y: numbe
     if (!isActive(unit)) return;
     switch (action) {
       case 'agir': act(state, unit); break;
-      case 'autre': nextOffer(state); break;
+      case 'autre':
+        // Au volant, une seule autre chose à faire : commander par la vitre.
+        if (unit.vehicleId === null) nextOffer(state);
+        else { const w = windowOffer(state, unit); if (w?.reason) refuse(w.note ?? REASONS[w.reason]); else w?.open?.(); }
+        break;
       case 'sac': openBag(); break;
       case 'masque': {
         const { outfit, masked } = state.player;

@@ -12,6 +12,7 @@ import { Mission, policeIn } from './combat';
 import { fallOf } from './blame';
 import { hero } from './direct';
 import { DriveNote } from './driving';
+import { TestLine } from './dealers';
 import { GuideCard } from './guide';
 import { Icon } from './icons';
 import { keyLabel } from './keyboard';
@@ -34,7 +35,7 @@ export function HeroHud() {
       <section class="hud-mission leger" aria-label="Heure et police"><Watch /><PrisonLine /><Situation /></section>
       <section class="coin leger" aria-label="En ville"><News few /></section>
       <MiniMap />
-      <section class="perso" aria-label="Ton personnage"><GuideCard /><DriveNote /><Notes /><Slots /><Sheet /></section>
+      <section class="perso" aria-label="Ton personnage"><GuideCard /><TestLine /><DriveNote /><Notes /><Slots /><Sheet /></section>
       <NearHero />
       <div class="perso-centre"><Fallen /></div>
     </>

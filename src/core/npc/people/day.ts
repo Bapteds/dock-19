@@ -5,7 +5,7 @@
 import { CLOCK, PEOPLE, TOWN } from '../../../data';
 import DATA from '../../../data/people.json';
 import { clockOf } from '../../city';
-import { netOf, routeTo, type Net, WARM_ROUTES } from '../../crowd/net';
+import { nearIn, netOf, routeFrom, type Net } from '../../crowd/net';
 import { distance } from '../../query';
 import type { ActivityId, GameState, PeopleState, Person, ScheduleSlot, Vec2 } from '../../types';
 import { getMap } from '../../world';
@@ -280,35 +280,72 @@ export function legAt(seat: Seat, p: Person, now: number): { leg: Leg; hour: num
 // ---------------------------------------------------------------------------
 
 const nodes = new Map<Place, number>();
+/** Le plus proche, le premier de la liste à égalité. On cherche de plus en plus loin plutôt que dans toute la ville. */
+function nearestNode(net: Net, at: Vec2): number {
+  for (let reach = 16; ; reach *= 2) {
+    let node = -1, gap = Infinity;
+    for (const k of reach < 4096 ? nearIn(net, 'nodes', at, reach) : net.nodes.keys()) {
+      const d = distance(net.nodes[k], at);
+      if ((d < gap || (d === gap && k < node)) && net.out[k].length) { gap = d; node = k; }
+    }
+    // Au-delà de `reach`, un plus proche a pu échapper à la recherche.
+    if (gap <= reach || reach >= 4096) return node;
+  }
+}
 /** Point du réseau des trottoirs devant ce lieu. */
 export function nodeOf(net: Net, place: Place): number {
   let node = nodes.get(place);
   if (node === undefined) {
     const i = spotIndex(place), at = placePos(place);
     node = i >= 0 ? net.spotNode[i] : -1;
-    let gap = Infinity;
-    if (node < 0) net.nodes.forEach((n, k) => { const d = distance(n, at); if (d < gap && net.out[k].length) { gap = d; node = k; } });
+    if (node < 0) node = nearestNode(net, at);
     nodes.set(place, node!);
   }
   return node!;
 }
-/** Prépare les chemins vers une porte de plus : un par pas, pour ne jamais tout calculer d'un coup. */
-export function warmDoor(turn: number): void {
-  const net = netOf(getMap()), list = getMap().buildings;
-  if (net.routes.size < WARM_ROUTES) routeTo(net, nodeOf(net, list[turn % list.length].id));
+/** Prépare une personne de plus : les lieux de sa journée, et son chemin si elle marche en ce moment. Un peu à chaque pas, pour ne jamais tout calculer d'un coup. */
+export function warmLegs(seat: Seat, p: Person, now: number): void {
+  const net = netOf(getMap()), { leg, hour, day } = legAt(seat, p, now);
+  for (const { place } of planOf(seat, p, day)) nodeOf(net, place);
+  if (leg.next) legPos(leg, hour);
+}
+
+/** Chemin d'un nœud à l'autre : arêtes prises, et distance restante à chaque nœud. Vide : même endroit, ou aucun passage. */
+interface Path { nodes: number[]; edges: number[]; left: number[] }
+const paths = new Map<number, Path>();
+/** Chemins gardés : largement ceux qui marchent en même temps dans la ville. */
+const MAX_PATHS = 600;
+function pathOf(net: Net, start: number, goal: number): Path {
+  const key = start * net.nodes.length + goal;
+  let path = paths.get(key);
+  if (path) return path;
+  path = { nodes: [], edges: [], left: [] };
+  const { edge, left } = routeFrom(net, goal, start);
+  if (start !== goal && Number.isFinite(left[start])) {
+    for (let node = start; ;) {
+      path.nodes.push(node);
+      path.left.push(left[node]);
+      if (node === goal) break;
+      const e = net.edges[edge[node]];
+      path.edges.push(edge[node]);
+      node = e.a === node ? e.b : e.a;
+    }
+  }
+  if (paths.size >= MAX_PATHS) paths.delete(paths.keys().next().value!);
+  paths.set(key, path);
+  return path;
 }
 
 /** Sur une arête du réseau : entre ses points `i - dir` et `i`, en allant vers `i`. */
 export interface Track { pos: Vec2; edge: number; dir: 1 | -1; i: number; from: number }
 export function trackOf(a: Place, b: Place, share: number): Track | null {
-  const net = netOf(getMap()), start = nodeOf(net, a), goal = nodeOf(net, b);
-  const { edge, left } = routeTo(net, goal);
-  if (start === goal || !Number.isFinite(left[start])) return null;
-  const rest = left[start] * (1 - Math.min(1, Math.max(0, share)));
-  for (let node = start; node !== goal;) {
-    const id = edge[node], e = net.edges[id], forward = e.a === node, other = forward ? e.b : e.a;
-    if (left[other] > rest) { node = other; continue; }
-    let walk = e.length * ((left[node] - rest) / Math.max(1e-6, left[node] - left[other]));
+  const net = netOf(getMap()), { nodes: way, edges, left } = pathOf(net, nodeOf(net, a), nodeOf(net, b));
+  if (!edges.length) return null;
+  const rest = left[0] * (1 - Math.min(1, Math.max(0, share)));
+  for (let n = 0; n < edges.length; n++) {
+    if (left[n + 1] > rest) continue;
+    const node = way[n], id = edges[n], e = net.edges[id], forward = e.a === node;
+    let walk = e.length * ((left[n] - rest) / Math.max(1e-6, left[n] - left[n + 1]));
     const dir = forward ? 1 : -1;
     for (let i = forward ? 1 : e.pts.length - 2; i >= 0 && i < e.pts.length; i += dir) {
       const p = e.pts[i - dir], q = e.pts[i], d = distance(p, q), end = i === (forward ? e.pts.length - 1 : 0);

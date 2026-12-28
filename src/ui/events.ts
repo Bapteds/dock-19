@@ -22,6 +22,8 @@ import { handlePhone } from './phone/act';
 import { jailed, openPrison } from './prison';
 import { wasJudged } from './trial';
 import { handleTower } from './events-tower';
+import { dealerRefusal, handleDealers } from './dealers';
+import { handleVenues } from './venues';
 import { lockOf } from './tower';
 
 const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string> = {
@@ -94,7 +96,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         // Touches envoyées pendant que la sortie se terminait : personne n'a rien demandé.
         if (e.command.type === 'player_intent' || e.command.type === 'drive') break;
         store.sound('refus');
-        store.toast(REASONS[e.reason], 'mauvais');
+        store.toast(dealerRefusal(state, e.command, e.reason) ?? REASONS[e.reason], 'mauvais');
         break;
       case 'order_failed': {
         const unit = mine(e.unitId);
@@ -417,6 +419,8 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       default:
     }
     handleTower(e, events, state, overlay);
+    handleDealers(e, state);
+    handleVenues(e, state);
     if (V4_OPEN) handleV4(e, state, overlay);
     if (PHONE_OPEN) handlePhone(e, state);
   }

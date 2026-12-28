@@ -85,12 +85,18 @@ function next(s: Scene, venue: VenueDef, open: Open, { memo }: Mind): void {
 /** La file d'un comptoir, dans l'ordre. */
 const line = (s: Scene, counterId: string): Mind[] => clientsOf(s).map(([m]) => m).filter((m) => m.memo.but === 'comptoir' && m.memo.comptoir === counterId)
   .sort((a, b) => num(a.memo, 'fileA') - num(b.memo, 'fileA') || a.unitId - b.unitId);
-/** Sa place dans la file, à l'opposé de l'employé ; null si un mur ou un meuble l'arrête. */
-function rankAt(s: Scene, { pos, clerk }: VenueCounter, rank: number): Vec2 | null {
-  if (!rank) return pos;
-  const from = clerk!.pos, gap = distance(from, pos) || 1, k = (rank * GAP) / gap;
-  const at = { ...pos, x: pos.x + (pos.x - from.x) * k, z: pos.z + (pos.z - from.z) * k };
-  return rank < QUEUE && isWalkable(s.ctx.state, s.ctx.map, toCell(at)) && sees(s, pos, at) ? at : null;
+/** Sa place dans la file : à l'opposé de l'employé, et elle tourne quand un meuble l'arrête, plutôt vers l'intérieur que vers la porte. null : plus de place. */
+function rankAt(s: Scene, { pos, clerk }: VenueCounter, rank: number, exit: Vec2): Vec2 | null {
+  if (rank >= QUEUE) return null;
+  const { state, map } = s.ctx, gap = distance(clerk!.pos, pos) || 1, x = ((pos.x - clerk!.pos.x) / gap) * GAP, z = ((pos.z - clerk!.pos.z) / gap) * GAP, line = [pos];
+  const free = (p: Vec2) => isWalkable(state, map, toCell(p)) && line.every((o) => distance(o, p) > GAP * 0.9);
+  while (line.length <= rank) {
+    const last = line[line.length - 1], step = (dx: number, dz: number): Vec2 => ({ ...last, x: last.x + dx, z: last.z + dz });
+    const next = [step(x, z), ...[step(z, -x), step(-z, x)].sort((a, b) => distance(b, exit) - distance(a, exit))].find(free);
+    if (!next) return null;
+    line.push(next);
+  }
+  return line[rank];
 }
 
 export function stepClient(s: Scene, venue: VenueDef, open: Open, mind: Mind, u: Unit): void {
@@ -112,7 +118,7 @@ export function stepClient(s: Scene, venue: VenueDef, open: Open, mind: Mind, u:
     case 'comptoir': {
       const c = layout.counters.find((o) => o.id === memo.comptoir), rank = c ? line(s, c.id).indexOf(mind) : -1;
       if (!c || rank < 0) { next(s, venue, open, mind); return; }
-      const at = rankAt(s, c, rank);
+      const at = rankAt(s, c, rank, plan.exit!.at);
       // Trop de monde devant : il attend où il est.
       if (!at) { hold(s, u); delete memo.versA; return; }
       const way = reach(s, mind, u, at, NEAR.comptoir);

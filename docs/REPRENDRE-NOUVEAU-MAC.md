@@ -1,6 +1,6 @@
 # Reprendre Dock 19 sur un nouveau Mac
 
-Écrit le 29 décembre 2026. Suis les étapes dans l'ordre. **Ne vide pas l'ancien Mac avant d'avoir fini l'étape 5 :** le projet n'est sur aucun serveur, il n'existe que là.
+Écrit le 29 décembre 2026. Suis les étapes dans l'ordre. Le projet est aussi sur ton GitHub, en privé : https://github.com/Bapteds/dock-19. **Ne vide quand même pas l'ancien Mac avant d'avoir fini l'étape 5 :** ta partie, elle, n'est pas sur GitHub.
 
 ## 1. Sur l'ancien Mac : sortir ta partie
 
@@ -19,6 +19,15 @@ S'il répond « 0 éléments », tu n'es pas dans le bon navigateur, ou pas à l
 ## 2. Copier les fichiers
 
 **Le plus simple : l'Assistant migration d'Apple.** Il reprend tout : projet, Claude Code, outils et navigateur. Garde le même nom d'utilisateur, `baptiste`. Fais quand même l'étape 1, par sécurité.
+
+**Par GitHub**, sans copier le dossier du projet (outil `gh`, à installer, puis `gh auth login`) :
+
+```sh
+cd ~/Desktop
+gh repo clone Bapteds/dock-19 game-solo
+```
+
+Il reste alors à copier `dock19-ma-partie.json` et, si tu veux, tes fiches Claude (tableau ci-dessous).
 
 **À la main** (disque externe ou AirDrop) :
 
@@ -92,7 +101,8 @@ Puis les corrections, `integrateur`, les volumes 2 et 8 de l'encyclopédie, `npm
 
 **Façon de travailler**
 - Chef d'orchestre : déléguer aux agents de `.claude/agents/`, en Opus, sans écrire le code du jeu soi-même. Les anciens agents ne sont plus joignables depuis une nouvelle conversation : en créer de nouveaux, avec une consigne complète.
-- Un commit par vague, par la session principale seulement. `equilibrage` est seul à écrire `src/data`, `architecte` les types.
+- Un commit par vague, par la session principale seulement. Le dépôt GitHub `Bapteds/dock-19` est privé et doit le rester ; demander à Baptiste s'il veut un envoi à chaque vague.
+- `equilibrage` est seul à écrire `src/data`, `architecte` les types.
 - Gros contrôles par `python3 tools/tour.py controle <commande>` : deux à la fois, une photo à la fois. Ne pas changer ces réglages sans demander à Baptiste.
 - Répondre en français simple et court. Quand Baptiste demande des valeurs, donner les valeurs et ne rien changer.
 - Règles de jeu à garder : sans témoin qui a vu son visage, la police ne sait pas que c'est lui ; affichage petit et discret ; ville qui respire.

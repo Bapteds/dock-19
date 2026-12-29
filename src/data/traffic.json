@@ -48,5 +48,6 @@
   "runOver": {"minSpeed": 3.5, "damagePerSpeed": 6.7, "downSpeed": 10.8, "civilianDodgeChance": 0.7},
   "driveBy": {"accuracy": -0.18, "movingPerSpeed": -0.009, "twoHandedAccuracy": -0.08, "driverShoots": false},
   "garage": {"size": 2, "disguiseCost": 150, "repairCostPerHp": 0.6, "sellMult": 0.6},
+  "port": {"near": 120, "far": 190, "hail": 24, "stay": [35, 85], "between": [30, 90], "again": 10, "giveUp": 12, "letOut": 10, "alreadyThere": 0.5},
   "tints": 8
 }

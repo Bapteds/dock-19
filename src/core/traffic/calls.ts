@@ -18,6 +18,7 @@ import {
 import { gone, headingAt, joinLane, onRails, pointAt, project, regain, roomAt, isShut, keepsRight, walksOn } from './flow';
 import { onceSolid } from './plan';
 import { portArrive, portStops } from './port';
+import { COMING, stepTaxi, taxiArrived, taxiStops } from './taxi';
 
 export interface VehicleCall {
   model: VehicleId;
@@ -48,6 +49,8 @@ const LAST = 64, LAST_CALM = 82;
 const CROSS_FOR = 6;
 /** Bloqué depuis ce temps : avancé s'il est hors de vue, sinon il s'arrête là et l'équipage finit à pied. */
 const STUCK_HIDDEN = 8, STUCK_SEEN = 20;
+/** Un taxi attend plus longtemps que la file avance. */
+const STUCK_RIDE = 40;
 /** Retour de l'équipage : au-delà, ceux qui sont tout près ou hors de vue sont à bord, puis on part sans les autres. */
 const BOARD_WAIT = 18, BOARD_LAST = 45;
 /** Attente au plus pour laisser passer quelqu'un avant de déboîter. */
@@ -86,6 +89,8 @@ export function callVehicle(ctx: SimContext, call: VehicleCall): EntityId | null
   if (!m?.sortie?.player || m.outcome || civicOf(state) !== null || watchDistance(m, call.to) > CALL_RANGE) return null;
   return sendVehicle(ctx, m, call, stopsNear(ctx, call.model, call.to, null));
 }
+/** Écart à la durée visée pour un taxi : arriver trop tôt gêne plus que quelques secondes de trop. */
+const offBy = (gap: number): number => (gap < 0 ? -3 * gap : gap);
 /** Le fait naître hors de vue et le met en route vers le meilleur de ces arrêts. `marks` : à ranger dans son `memo`. */
 export function sendVehicle(ctx: SimContext, m: MissionState, call: VehicleCall, stops: readonly Stop[], marks: Partial<VehicleMemo> = {}): EntityId | null {
   const { state } = ctx, { l } = shapeOf(call.model);
@@ -95,7 +100,7 @@ export function sendVehicle(ctx: SimContext, m: MissionState, call: VehicleCall,
     const trip = tripTo(ctx, call.model, entry.lane.id, entry.at, stops, undefined, null, jam);
     if (!trip) continue;
     // La voie demandée d'abord ; les autres seulement si elle est vue, prise ou sans issue.
-    const cost = trip.cost + (entry.asked ? 0 : 1000);
+    const cost = (marks.taxi ? offBy(trip.cost - trip.stop.cost - COMING) + trip.stop.cost : trip.cost) + (entry.asked ? 0 : 1000);
     if (cost < bestCost) { best = { entry, trip }; bestCost = cost; }
   }
   if (!best) return null;
@@ -107,7 +112,7 @@ export function sendVehicle(ctx: SimContext, m: MissionState, call: VehicleCall,
   const mem = vm(v);
   Object.assign(mem, { appel: 'route', versX: call.to.x, versZ: call.to.z, sirene: call.siren, limite: now + (call.siren ? LATE : LATE_CALM), butoir: now + (call.siren ? LAST : LAST_CALM), ouvert: true, ...marks });
   // Une voiture de contrat sans équipage, envoyée sur le joueur lui-même, le suit.
-  const me = call.role === 'contrat' && !call.unitIds.length ? m.units.find((u) => u.manId === PLAYER_ID && distance(u.pos, call.to) < 2) : undefined;
+  const me = call.role === 'contrat' && !call.unitIds.length && !marks.taxi ? m.units.find((u) => u.manId === PLAYER_ID && distance(u.pos, call.to) < 2) : undefined;
   const suit = call.follow ?? me?.id;
   if (suit !== undefined) mem.suit = suit;
   follow(v, best.trip);
@@ -142,6 +147,16 @@ export function dismissVehicle(ctx: SimContext, vehicleId: EntityId): void {
   if (driving) leaveTown(ctx, v);
 }
 
+/** Patrouille au calme qui ne parvient pas à partir seule : elle manœuvre jusqu'à sa voie, suit les rues et disparaît hors de vue. */
+export function sendHome(ctx: SimContext, v: Vehicle): void {
+  const mem = vm(v), crew = v.seats.map((id) => unitIn(ctx.state.mission, id)).filter((u): u is Unit => u !== null);
+  for (const u of crew) u.order = null;
+  delete mem.rates; delete mem.arret; delete mem.pretA; delete mem.prochainPlan;
+  v.role = 'secours';
+  Object.assign(mem, { appel: 'repart', sirene: false, ouvert: true, equipage: crew.map((u) => u.id).join(','), departA: ctx.state.time.now });
+  park(ctx, v, 'gare');
+}
+
 /** Le fait attendre à l'écart, puis repartir. Ses heures limites reculent d'autant : `dt` secondes depuis le dernier appel. */
 export function holdVehicle(state: GameState, vehicleId: EntityId | null, hold: boolean, dt: number): void {
   const v = state.traffic.vehicles.find((o) => o.id === vehicleId);
@@ -168,7 +183,7 @@ export function callPlace(v: Vehicle): Vec2 | null {
 
 interface Start { lane: Lane; at: number; asked: boolean }
 export interface Stop { lane: number; at: number; pull: number; cost: number }
-interface Trip { lanes: number[]; stop: Stop; cost: number }
+export interface Trip { lanes: number[]; stop: Stop; cost: number }
 
 /** À quelle distance de l'équipe naît un véhicule appelé, au plus, et combien de départs on compare. */
 const FROM = 210, STARTS = 8;
@@ -193,7 +208,7 @@ function entriesFor(ctx: SimContext, m: MissionState, call: VehicleCall): Start[
 }
 
 /** Il passe si sa largeur laisse la place de se croiser. Dans un croisement, c'est la voie d'après qui compte. */
-function admits(ctx: SimContext, lane: Lane, model: VehicleId): boolean {
+export function admits(ctx: SimContext, lane: Lane, model: VehicleId): boolean {
   if (lane.heavy || lane.junction !== null || lane.opposite === null) return true;
   if (between?.map !== ctx.map) between = { map: ctx.map, gap: new Float64Array(ctx.map.roads.lanes.length).fill(-1) };
   let gap = between.gap[lane.id];
@@ -207,7 +222,7 @@ function admits(ctx: SimContext, lane: Lane, model: VehicleId): boolean {
 let between: { map: MapDef; gap: Float64Array } | null = null;
 
 /** Une voie encombrée par une voiture arrêtée se double, mais coûte du temps. */
-function jams(ctx: SimContext): ReadonlyMap<number, number> {
+export function jams(ctx: SimContext): ReadonlyMap<number, number> {
   const jam = new Map<number, number>();
   for (const v of ctx.state.traffic.vehicles) {
     if (onRails(v)) continue;
@@ -272,7 +287,7 @@ function spread(ctx: SimContext, model: VehicleId, from: number, at: number, fir
 }
 
 /** Le meilleur de ces arrêts depuis là, trajet compris. */
-function tripTo(ctx: SimContext, model: VehicleId, from: number, at: number, stops: readonly Stop[], first?: number, avoid: Vec2 | null = null, jam = jams(ctx)): Trip | null {
+export function tripTo(ctx: SimContext, model: VehicleId, from: number, at: number, stops: readonly Stop[], first?: number, avoid: Vec2 | null = null, jam = jams(ctx)): Trip | null {
   const { lanes } = ctx.map.roads;
   spread(ctx, model, from, at, first, avoid, new Set(stops.map((s) => s.lane)), jam);
   let best: Stop | null = null, bestCost = Infinity;
@@ -292,12 +307,13 @@ function tripTo(ctx: SimContext, model: VehicleId, from: number, at: number, sto
   }
   return { lanes: list, stop: best, cost: bestCost };
 }
-function follow(v: Vehicle, trip: Trip): void {
+export function follow(v: Vehicle, trip: Trip): void {
   const mem = vm(v);
   v.route = trip.lanes.map((id) => turnFor(v.model, id));
   mem.voie = trip.stop.lane;
   mem.halte = trip.stop.at;
   mem.cote = -trip.stop.pull;
+  if (mem.taxi !== undefined) mem.arretTaxi = [trip.stop.lane, trip.stop.at, trip.stop.pull].join(',');
 }
 
 /** Tient le trajet : toujours deux voies d'avance, un nouveau tracé si l'arrêt n'est plus devant. Appelé par `flow`. */
@@ -316,20 +332,20 @@ export function retrace(ctx: SimContext, v: Vehicle): void {
   const mem = vm(v);
   if (mem.appel === 'repart') { leaveTown(ctx, v); return; }
   const target = tailed(ctx, v), to = target ?? { x: mem.versX!, z: mem.versZ! };
-  const stops = target ? tailStops(ctx, v, target) : portStops(ctx, v) ?? stopsNear(ctx, v.model, to, v);
+  const stops = target ? tailStops(ctx, v, target) : portStops(ctx, v) ?? taxiStops(ctx, v) ?? stopsNear(ctx, v.model, to, v);
   const trip = tripTo(ctx, v.model, v.lane!.id, v.lane!.at, stops, mem.accord, target);
   if (trip) follow(v, trip);
 }
 /** Depuis cette voie, il peut encore atteindre son but, ou une sortie s'il s'en va. */
 export function leadsOn(ctx: SimContext, v: Vehicle, lane: Lane, at: number): boolean {
   const mem = vm(v), target = tailed(ctx, v);
-  const stops = mem.appel === 'repart' ? exitsFor(ctx, ctx.state.mission!, v.model) : target ? tailStops(ctx, v, target) : portStops(ctx, v) ?? stopsNear(ctx, v.model, { x: mem.versX!, z: mem.versZ! }, v);
+  const stops = mem.appel === 'repart' ? exitsFor(ctx, ctx.state.mission!, v.model) : target ? tailStops(ctx, v, target) : portStops(ctx, v) ?? taxiStops(ctx, v) ?? stopsNear(ctx, v.model, { x: mem.versX!, z: mem.versZ! }, v);
   return tripTo(ctx, v.model, lane.id, at, stops, undefined, target) !== null;
 }
 /** La rue prévue reste bouchée : il passe par une autre, si elle mène encore où il va. `free` : la sortie est libre. */
 export function detour(ctx: SimContext, v: Vehicle, free: (turn: number, exit: number) => boolean): void {
   const m = ctx.state.mission!, mem = vm(v), { lanes } = ctx.map.roads, target = tailed(ctx, v);
-  const stops = mem.appel === 'repart' ? exitsFor(ctx, m, v.model) : target ? tailStops(ctx, v, target) : portStops(ctx, v) ?? stopsNear(ctx, v.model, { x: mem.versX!, z: mem.versZ! }, v);
+  const stops = mem.appel === 'repart' ? exitsFor(ctx, m, v.model) : target ? tailStops(ctx, v, target) : portStops(ctx, v) ?? taxiStops(ctx, v) ?? stopsNear(ctx, v.model, { x: mem.versX!, z: mem.versZ! }, v);
   const jam = jams(ctx);
   let best: { turn: number; exit: number; trip: Trip } | null = null;
   for (const turn of lanes[v.lane!.id].next) {
@@ -359,7 +375,7 @@ function exitsFor(ctx: SimContext, m: MissionState, model: VehicleId): Stop[] {
 // --- S'arrêter au bord -----------------------------------------------------------------------
 
 /** Pose de la voiture sur sa voie, le nez à `at`, décalée de `side` vers la gauche. */
-function poseAt(lane: Lane, at: number, side: number, l: number): Pose3 {
+export function poseAt(lane: Lane, at: number, side: number, l: number): Pose3 {
   const p = pointAt(lane, at), h = headingAt(lane, at);
   return { x: p.x + Math.cos(h) * side - (Math.sin(h) * l) / 2, z: p.z - Math.sin(h) * side - (Math.cos(h) * l) / 2, h };
 }
@@ -379,13 +395,13 @@ export function pullRight(ctx: SimContext, model: VehicleId, lane: Lane, at: num
 }
 
 /** Peut-il s'arrêter là ? Ni sur un passage, ni contre un autre véhicule arrêté ou attendu. Rend l'arrêt, ou null. */
-function stopAt(ctx: SimContext, model: VehicleId, lane: Lane, at: number, self: Vehicle | null, filled: typeof solid): Stop | null {
+export function stopAt(ctx: SimContext, model: VehicleId, lane: Lane, at: number, self: Vehicle | null, filled: typeof solid): Stop | null {
   const { state, map } = ctx, { l } = shapeOf(model), { lanes } = map.roads;
   if (at < l + 0.8 || at > lane.length - (lane.stopAt !== null ? 2.2 : 1)) return null;
   for (const w of walksOn(map, lane.id)) if (at > w.at - 1 && at - l < w.at + 4) return null;
   const pose = poseAt(lane, at, 0, l), centre = { x: pose.x, z: pose.z };
   for (const o of state.traffic.vehicles) {
-    if (o === self) continue;
+    if (o.id === self?.id) continue;
     const mem = vm(o), called = isCalled(o) && mem.appel === 'route' && mem.voie !== undefined;
     if (!called && onRails(o)) continue;
     const s = shapeOf(o.model), there = called ? poseAt(lanes[mem.voie!], mem.halte!, 0, s.l) : o.pos;
@@ -397,20 +413,21 @@ function stopAt(ctx: SimContext, model: VehicleId, lane: Lane, at: number, self:
   return { lane: lane.id, at, pull: pullRight(ctx, model, lane, at, undefined, filled), cost: 0 };
 }
 
-/** Un arrêt par voie proche, le plus près possible de `to`. */
 /** Plus loin que la voie la plus proche, celles où chercher une place où s'arrêter, en mètres. */
-const STOP_REACH = 90;
-function stopsNear(ctx: SimContext, model: VehicleId, to: Vec2, self: Vehicle | null): Stop[] {
-  const { l } = shapeOf(model), near = lanesAround(ctx.map, to, (nearestLane(ctx.map, to)?.gap ?? 0) + STOP_REACH).filter((lane) => lane.junction === null && admits(ctx, lane, model))
+const STOP_REACH = 90, PICKY = 9;
+/** Un arrêt par voie proche, le plus près possible de `to`. `fits`, `accept` : voies et places admises, sinon toutes. */
+export function stopsNear(ctx: SimContext, model: VehicleId, to: Vec2, self: Vehicle | null, fits?: (lane: Lane) => boolean, accept?: (lane: Lane, stop: Stop) => boolean): Stop[] {
+  const { l } = shapeOf(model), near = lanesAround(ctx.map, to, (nearestLane(ctx.map, to)?.gap ?? 0) + STOP_REACH).filter((lane) => lane.junction === null && admits(ctx, lane, model) && (!fits || fits(lane)))
     .map((lane) => ({ lane, q: project(lane, to) })).sort((a, b) => a.q.gap - b.q.gap);
   const list: Stop[] = [], filled = onceSolid(ctx);
-  for (const { lane, q } of near) {
-    if (list.length >= 6) break;
+  for (const [rank, { lane, q }] of near.entries()) {
+    // Exigeant, il refuse beaucoup de places : il regarde peu de rues.
+    if (list.length >= 6 || (accept && rank >= PICKY)) break;
     // Quelqu'un sur la chaussée : on s'arrête avant lui, jamais dessus.
     const base = q.gap < 2.6 ? q.at - 4 : q.at + l / 2;
     for (let k = 0; k <= 40; k++) {
       const stop = stopAt(ctx, model, lane, base + (k % 2 ? 1 : -1) * Math.ceil(k / 2), self, filled);
-      if (!stop) continue;
+      if (!stop || (accept && !accept(lane, stop))) continue;
       const p = poseAt(lane, stop.at, -stop.pull, l);
       stop.cost = distance(p as Vec2, to) * WALK_COST;
       list.push(stop);
@@ -492,6 +509,7 @@ export function stepCalls(ctx: SimContext, m: MissionState): void {
     const mem = vm(v);
     if (mem.tire !== undefined && !isCalled(v)) unhitch(ctx, v);
     if (!isCalled(v)) { if ((ctx.state.time.tick + v.id) % 20 === 0) clearAway(ctx, m, v); continue; }
+    if (mem.taxi !== undefined && !stepTaxi(ctx, m, v)) continue;
     if (mem.equipage && !manned(ctx, m, v)) continue;
     if (mem.appel === 'repart' && ctx.state.time.now - mem.departA! > LEAVE_LAST && unseenCrew(ctx, m, v)) { vanish(ctx, m, v); continue; }
     if (onRails(v)) {
@@ -550,6 +568,7 @@ export function arrive(ctx: SimContext, v: Vehicle): void {
   mem.arriveA = ctx.state.time.now;
   mem.attente = 0;
   park(ctx, v, 'gare');
+  if (mem.taxi !== undefined) taxiArrived(ctx, v);
 }
 
 /** Manœuvre finie ou empêchée, de travers sur la chaussée. En route, il s'arrête là ; en partance, `prepare` le remet sur sa voie. */
@@ -584,7 +603,7 @@ function prepare(ctx: SimContext, m: MissionState, v: Vehicle): void {
   if (drive(ctx, v, lane)) leaveTown(ctx, v);
 }
 /** Resté de travers, aucune voie dans son sens : il manœuvre pour en rejoindre une, puis `flow` l'y remet. */
-function straighten(ctx: SimContext, v: Vehicle): boolean {
+export function straighten(ctx: SimContext, v: Vehicle): boolean {
   const { traffic } = ctx.state, { mode } = v;
   // Garé, il est dans la grille : il se gênerait lui-même.
   v.mode = 'circule';
@@ -626,7 +645,7 @@ function callBack(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, waited:
 }
 
 /** Voie le long de laquelle il est garé. */
-function laneBeside(ctx: SimContext, v: Vehicle): Lane | null {
+export function laneBeside(ctx: SimContext, v: Vehicle): Lane | null {
   const { l } = shapeOf(v.model);
   const nose = { x: v.pos.x + (Math.sin(v.heading) * l) / 2, z: v.pos.z + (Math.cos(v.heading) * l) / 2 };
   let best: Lane | null = null, bestGap = 6;
@@ -639,13 +658,13 @@ function laneBeside(ctx: SimContext, v: Vehicle): Lane | null {
   return best;
 }
 /** Personne n'arrive dans son dos. */
-function clearBehind(ctx: SimContext, v: Vehicle, lane: Lane): boolean {
+export function clearBehind(ctx: SimContext, v: Vehicle, lane: Lane): boolean {
   const { l } = shapeOf(v.model), at = project(lane, v.pos).at + l / 2;
   return !ctx.state.traffic.vehicles.some((o) => o !== v && onRails(o) && o.lane!.id === lane.id
     && o.lane!.at > at - l - 3 - o.speed * 1.6 && o.lane!.at - shapeOf(o.model).l < at + 1);
 }
 /** Moteur : il quitte le bord et reprend la voie. */
-function drive(ctx: SimContext, v: Vehicle, lane: Lane): boolean {
+export function drive(ctx: SimContext, v: Vehicle, lane: Lane): boolean {
   const mem = vm(v), wasParked = isParked(v);
   mem.voie = lane.id; mem.halte = 9999;
   if (!joinLane(ctx, v, lane)) return false;
@@ -677,7 +696,7 @@ export function stuck(ctx: SimContext, m: MissionState, v: Vehicle, wait: number
     // Il s'en allait et personne ne le voit : inutile d'attendre d'être loin.
     if (mem.appel === 'repart') { if (wait > STUCK_SEEN && unseen(ctx, m, v.pos)) vanish(ctx, m, v); return; }
     const goal = tailed(ctx, v) ?? { x: mem.versX!, z: mem.versZ! };
-    if (ctx.map.roads.lanes[v.lane!.id].junction === null && (wait > STUCK_SEEN || (distance(v.pos, goal) < 25 && mem.suit === undefined))) arrive(ctx, v);
+    if ((ctx.map.roads.lanes[v.lane!.id].junction === null || (mem.taxi === 'roule' && wait > STUCK_RIDE)) && (wait > (mem.taxi !== undefined ? STUCK_RIDE : STUCK_SEEN) || (distance(v.pos, goal) < 25 && mem.suit === undefined))) arrive(ctx, v);
   }
 }
 /** `far` : au plus près de l'arrivée. Sinon juste après le bouchon. Jamais sous les yeux de l'équipe. */

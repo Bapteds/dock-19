@@ -238,16 +238,18 @@ export function inActionRange(mission: MissionState, streetId: StreetId): boolea
   return standingTeam(mission).some((u) => distance(u.pos, centre) <= MISSIONS.sortie.actionRange);
 }
 
-function lotOf(streetId: StreetId): BuildingPlacement {
-  return CITY.buildings.find((b) => b.businessLot === streetId)!;
+/** Le local à business de cette rue. null : une rue des quartiers neufs n'en a pas, elle rapporte par son revenu, ses commerces et son relais. */
+export function lotOf(streetId: StreetId): BuildingPlacement | null {
+  return CITY.buildings.find((b) => b.businessLot === streetId) ?? null;
 }
 
 /** Récolter, ouvrir ou améliorer un business en ville : au calme, un homme debout devant le local. */
 export function checkOnSite(state: GameState, streetId: StreetId): RejectReason | null {
   const mission = state.mission;
   if (!mission?.sortie || mission.outcome || mission.sortie.civic) return 'mauvaise_phase';
-  const lot = lotOf(streetId).rect;
-  if (!standingTeam(mission).some((u) => rectDistance(u.pos, lot) <= MISSIONS.sortie.interactDistance)) return 'hors_de_portee';
+  const lot = lotOf(streetId);
+  if (!lot) return 'introuvable';
+  if (!standingTeam(mission).some((u) => rectDistance(u.pos, lot.rect) <= MISSIONS.sortie.interactDistance)) return 'hors_de_portee';
   return mission.kind === 'sortie' && mission.stage === 'approche' ? null : 'pas_au_calme';
 }
 
@@ -270,7 +272,7 @@ export function placesOf(state: GameState): Place[] {
     const { owner, attack } = state.streets[streetId];
     if (owner === 'joueur') {
       const lot = lotOf(streetId);
-      places.push({
+      if (lot) places.push({
         kind: 'local', streetId, pos: frontPoint(lot, 1),
         near: team.some((u) => rectDistance(u.pos, lot.rect) <= reach),
       });

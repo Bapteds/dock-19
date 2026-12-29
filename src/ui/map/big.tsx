@@ -22,7 +22,7 @@ import { followers, goThere, goToSubject, sendMen, sendThere } from './act';
 import { C, GANG_COLORS, LEVELS, levelOf } from './base';
 import { CRESTS, MARKER_LOOK, targetOf, titleOf, type Blip, type Subject } from './blips';
 import { Field, brush, crests, districtNames, endNames, exitSigns, gangsKnown, ground, landNames, lasting, outline, overlap, remaining, route, searchZone, slide, tally, tripOf, wayNames, type Box, type Point } from './draw';
-import { describe, find, goalOf, underPoint, type Facts, type Found } from './facts';
+import { chiefOf, describe, find, goalOf, underPoint, type Facts, type Found } from './facts';
 import { drawHouses, houseNames } from './houses';
 import { landOf } from './land';
 import { cost, frameLoop, onFrame, placeOf, refresh, shownBlips, whereIAm } from './loop';
@@ -172,7 +172,7 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   if (level < 2) crests(g, s, view, far ? 13 : 20, field);
   const at = toMap(view, me.pos);
   if (me.there) field.take(at.x, at.y, 25);
-  const floor = inside && (inside.venueId ? inside.name : inside.floor === undefined ? `${inside.name}, rez-de-chaussée` : `Immeuble, ${inside.floor ? inside.name : 'hall'}`);
+  const floor = inside && (inside.venueId || inside.house ? inside.name : inside.floor === undefined ? `${inside.name}, rez-de-chaussée` : `Immeuble, ${inside.floor ? inside.name : 'hall'}`);
   if (floor && !field.text(at.x, at.y + 28, widthOf(g, floor, 14), 14)) field.take(at.x, at.y + 28, 14);
 
   // D'abord les places des repères, puis les noms autour.
@@ -645,6 +645,7 @@ function Districts({ s, here }: { s: GameState; here: DistrictId | null }) {
           const q = landOf(map).districts.find((d) => d.id === id);
           if (q) lookAt(q.mid, clamp(Math.min(view.width / (q.x1 - q.x0), view.height / (q.z1 - q.z0)) * 0.8, lowest(), AREA));
         }}><b class="grandit">{DISTRICTS[id].name}</b><small class={s.districts[id].controlled ? 'mieux' : 'doux'}>{seen ? tally(s, id) : 'Inconnu'}</small></button>
+        {wide && seen && chiefOf(s, id) && <p class="doux">Chef : {chiefOf(s, id)}</p>}
         {wide && seen && <Reputation value={s.districts[id].reputation} />}
         {wide && !isFullyKnown(s, id) && <Button command={ask} why={whyNot(s, ask)} onClick={() => refresh()}>{seen ? 'Payer pour les lieux cachés' : 'Payer un informateur'} <b class="chiffre">{money(NAV.intelCost)}</b></Button>}
       </li>

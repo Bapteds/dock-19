@@ -3,7 +3,9 @@
 // `node_modules`. Les situations sont jouées par les vraies commandes ; seules les positions de départ et ce qui est noté « à la main » sont écrits.
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer as openServer } from 'vite';
+// Sans surveillance des fichiers : voir `tools/check-save.mjs`.
+const createServer = async (options) => { const server = await openServer(options); await server.watcher.close(); return server; };
 
 const ROOT = process.argv[2], OUT = process.argv[3] ?? fileURLToPath(new URL('.', import.meta.url));
 if (!ROOT) throw new Error('Racine du commit 7657034 absente');

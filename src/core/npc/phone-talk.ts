@@ -23,8 +23,8 @@ const isWritten = (key: string): boolean => (PHONE_TEXTS.lines[key]?.length ?? 0
 
 /** « la rue du Casino », « le quai des Brumes ». */
 const streetName = (at: StreetId | Where): string => inSentence(typeof at === 'string' ? STREETS[at].name : placeOf(getMap(), at));
-/** « le port », « le centre-ville ». */
-const quarterName = (id: DistrictId | null): string => (id === null ? 'la campagne' : inSentence(DISTRICTS[id].name).toLowerCase());
+/** « le Port », « les Lilas », « le Centre-ville ». */
+const quarterName = (id: DistrictId | null): string => (id === null ? 'la campagne' : inSentence(DISTRICTS[id].name));
 /** Nom d'un habitant dont on parle, même déjà remplacé. */
 function nameOf(personId: string | null): string | null {
   if (personId === null) return null;

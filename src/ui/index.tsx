@@ -3,6 +3,7 @@
  * écrit `api.view`, envoie des commandes, pilote la caméra par `api.renderer`.
  */
 import { render } from 'preact';
+import './typo';
 import type { GameApi, Ui } from '../app/api';
 import type { GameState } from '../core/types';
 import type { SaveHistory } from '../save';
@@ -32,6 +33,7 @@ import { closeLift, watchLift } from './tower';
 import { closeCar, watchCar } from './dealers';
 import { Safe, guard } from './safe';
 import { closeCounter, watchCounter } from './venues';
+import { closeTaxi, watchTaxi } from './taxi';
 import './style.css';
 
 function App() {
@@ -135,6 +137,7 @@ export function createUi(root: HTMLElement, api: GameApi, history: SaveHistory |
     closeLift(true);
     closeCar(true);
     closeCounter(true);
+    closeTaxi(true);
     store.set({ screen: 'jeu', mapOpen: false, panel: null, prep: null, squad: [], manId: null, itemId: null, propertyId: null, announce: null, won: [], reroll: null, caseId: null, contractId: null });
     if (V4_OPEN) { forgetNews(state); forgetCases(); }
     if (state.phase === 'mission') {
@@ -158,6 +161,7 @@ export function createUi(root: HTMLElement, api: GameApi, history: SaveHistory |
       closeLift(true);
       closeCar(true);
       closeCounter(true);
+      closeTaxi(true);
       store.set({ screen: 'menu', modals: [], mapOpen: false, panel: null, prep: null });
     },
     update(frame) {
@@ -174,6 +178,7 @@ export function createUi(root: HTMLElement, api: GameApi, history: SaveHistory |
       guard('ascenseur', () => watchLift(state));
       guard('vendeur', () => watchCar(state));
       guard('comptoir', () => watchCounter(state));
+      guard('taxi', () => watchTaxi(state));
       guard('statut', () => watchStatus(state));
       store.tick(frame);
       guard('étiquettes', () => overlay.frame(frame));

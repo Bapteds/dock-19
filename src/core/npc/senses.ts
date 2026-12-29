@@ -2,14 +2,16 @@
 import { AI, HOMES, NPC, PLAYER } from '../../data';
 import { clockOf, daylightOf, weatherMult } from '../city';
 import { stainMult } from '../crime';
+import { phoneGlow } from '../phone/read';
 import { legacyBonus } from '../economy';
 import { PHONE_OPEN, V4_OPEN, angleDelta, clamp, distance, headingTo, inRect, isActive, isUpstairs } from '../query';
 import { PLAYER_ID, type EntityId, type GameState, type MapDef, type Mind, type Unit, type Vec2 } from '../types';
-import { floorOf, getMap, homeById, inHome, interiorOf, lineOfSight, toHome } from '../world';
+import { floorOf, getMap, homeById, inHome, interiorOf, isVenueOpen, lineOfSight, toHome } from '../world';
 import { isHome, num, sees, type Scene } from './common';
 import { isOpen } from './people';
+import { isHosting, isInvited } from './host';
 import { glowNotice } from './phone';
-import { folkOfVenue, offence } from './venue/rules';
+import { folkOfVenue, offence, openVenue } from './venue/rules';
 
 /** Portée d'un lampadaire, en mètres, et lumière à son pied. Les néons et le ciel éclairent un peu partout. */
 const LAMP_REACH = 7, LAMP_LIGHT = 0.85, GLOW = 0.15;
@@ -47,16 +49,21 @@ function isLit(state: GameState, homeId: string): boolean {
   return false;
 }
 
+/** Lieu fermé : les lampes sont éteintes, il ne reste que la veilleuse et le jour des vitrines. null : il est ouvert, ou ce n'en est pas un. */
+function closedLight(state: GameState, map: MapDef, pos: Vec2): number | null {
+  const here = isUpstairs(pos) ? openVenue(state, map) : null;
+  return here && !isVenueOpen(state, here.venue.id) ? Math.max(HOMES.venue.night.light, daylightOf(state) * WINDOWS) : null;
+}
 /** Lumière en ce point, 0 à 1 : heure, lampadaires, pièces éclairées. Pure. */
 export function lightAt(state: GameState, map: MapDef, pos: Vec2): number {
   const sky = daylightOf(state);
-  const active = state.homes.active;
+  const active = state.homes.active, closed = closedLight(state, map, pos);
   if (active?.enteredBy) {
     const home = homeById(map, active.homeId);
-    if (home && inHome(map, home, pos)) return isLit(state, home.id) ? NPC.vision.indoorLit : Math.max(DARK_ROOM, sky * WINDOWS);
+    if (home && inHome(map, home, pos)) return isLit(state, home.id) ? NPC.vision.indoorLit : closed ?? Math.max(DARK_ROOM, sky * WINDOWS);
   }
-  // Hall et paliers : toujours éclairés.
-  if (isUpstairs(pos)) return NPC.vision.indoorLit;
+  // Hall, paliers et lieu ouvert : toujours éclairés.
+  if (isUpstairs(pos)) return closed ?? NPC.vision.indoorLit;
   let light = Math.max(GLOW, sky);
   const cells = lampsOf(map);
   for (let dz = -1; dz <= 1; dz++) {
@@ -140,14 +147,18 @@ export function watch(s: Scene, mind: Mind, u: Unit): Glimpse | null {
     if (gap > NPC.vision.range || (o.vehicleId !== null && home)) continue;
     const close = gap <= near;
     if (!close && Math.abs(angleDelta(u.heading, headingTo(u.pos, o.pos))) > HALF_CONE) continue;
-    const range = sightTo(state, map, o.pos, o.crouched, home);
+    // Dans un lieu éteint, l'écran allumé du téléphone se voit d'aussi loin qu'en plein jour.
+    const beacon = PHONE_OPEN && o.manId === PLAYER_ID && phoneGlow(state) > 0 && closedLight(state, map, o.pos) !== null;
+    const range = beacon ? NPC.vision.range : sightTo(state, map, o.pos, o.crouched, home);
     if ((!close && gap > range) || !sees(s, u.pos, o.pos)) continue;
     const menace = isThreatening(o), shopping = home && isShopping(s, mind);
     // Dans un lieu ouvert au public, chacun a ses propres raisons : `venue/rules.ts`.
     const wrong = folk === null ? 0 : offence(s, mind, o, isStealing(s, o)), armed = menace || ((shopping || wrong > 0) && carries(o));
     // Dans la rue, seul un geste menaçant inquiète. Chez soi, une simple présence suffit.
-    const intruder = home ? s.def !== null && inHome(map, s.def, o.pos) && !isWelcome(s, mind, o) : wrong > 0 || (folk !== 'client' && isPrying(s, mind, u, o));
-    const flagrant = wrong === 2 || (shopping && (menace || (intruder && (armed || mind.memo.vole === true))));
+    // Chez une amie qui le reçoit, il est le bienvenu tant qu'il ne prend rien.
+    const guest = home && !isStealing(s, o) && isInvited(s), robs = isHosting(s, mind) && isStealing(s, o);
+    const intruder = home ? s.def !== null && inHome(map, s.def, o.pos) && !guest && !isWelcome(s, mind, o) : robs || wrong > 0 || (folk !== 'client' && isPrying(s, mind, u, o));
+    const flagrant = robs || wrong === 2 || (shopping && (menace || (intruder && (armed || mind.memo.vole === true))));
     const gain = !menace && !intruder ? 0
       : perSecond * notice(s, o) * (1 - (1 - FAR_SHARE) * Math.min(1, gap / Math.max(range, near))) * (menace ? MENACE : 1);
     if (!best || (flagrant && !best.flagrant) || (flagrant === best.flagrant && (gain > best.gain || (gain === best.gain && gap < best.gap)))) best = { unit: o, gap, menace, armed, flagrant, gain };

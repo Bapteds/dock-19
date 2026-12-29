@@ -23,7 +23,8 @@
       "tasteBonus": 0.15,
       "dailyCap": 2400,
       "refuses": ["electronique"]
-    }
+    },
+    "bricoleur": {"name": "Le Bricoleur", "unlock": null, "rate": [0.4, 0.54], "tasteBonus": 0.2, "dailyCap": 1500, "refuses": ["art"]}, "antiquaire": {"name": "L'Antiquaire", "unlock": "galeriste", "rate": [0.42, 0.56], "tasteBonus": 0.15, "dailyCap": 2400, "refuses": ["electronique"]}, "garagiste": {"name": "Le Garagiste", "unlock": null, "rate": [0.4, 0.54], "tasteBonus": 0.2, "dailyCap": 1500, "refuses": ["bijoux", "art"]}
   },
   "rareHeat": 10,
   "changeEvery": 1440,

@@ -57,6 +57,15 @@ function judge(rec: PersonState, kind: FactKind, weight: number): void {
   rec.opinion = short(clamp(rec.opinion + MEMORY.opinion[kind] * weight, -100, 100), 1);
 }
 
+/** On l'a salué : son avis monte un peu. Le souvenir passe derrière ce qui marque, personne n'en parle, aucune rumeur n'en sort. */
+export function noteGreeting({ state }: SimContext, personId: string): void {
+  const seat = seatOf(state, personId);
+  if (!seat || isGone(state.people.list[seat.key])) return;
+  const rec = recordOf(state, seat.key);
+  remember(rec, { kind: 'salut', at: short(state.time.now, 1), weight: DATA.weights.salut, aboutPlayer: true, personId: null, caseId: null, hops: 0 });
+  judge(rec, 'salut', 1);
+}
+
 /** Ceux qui vivent ou travaillent autour de ce point, les plus proches d'abord. */
 export function around(state: GameState, pos: Fact['pos'], range: number, max: number): Seat[] {
   const { seats } = rosterOf();

@@ -20,17 +20,19 @@ import type {
 import { rehearseCall, stepCalls, stepTowed } from './calls';
 import { checkBoard, makeVehicle, park, seat, sit, stepExits, takeWheel } from './boarding';
 import { slide, warmYard } from './bump';
-import { bodyDistance, driverOf, driveStyleOf, fromLocal, hasCrew, isBought, isCalled, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, warmTouch, type DriveInputAide } from './common';
+import { bodyDistance, driverOf, driveStyleOf, fromLocal, hasCrew, isBought, isCalled, isHired, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, warmTouch, type DriveInputAide } from './common';
 import { honk, runOver, smash, stepBurning } from './damage';
 import { clearDrive, readOrder, stepDriven } from './drive';
 import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
 import { lanesAround } from '../world';
 import { settleLevel } from '../world/deck';
 import { rehearsePort, stepPort } from './port';
+import { rehearseTaxi } from './taxi';
 
 export { lightAt } from './lights';
 /** V5. Barrière du port de commerce, en lecture : dessin et son. */
 export { portGate, type PortGate } from './gate';
+export { callTaxi, endTaxi, freeTaxiNear, hailTaxi, rideTaxi, taxiStage, type TaxiStage } from './taxi';
 export { damageVehicle } from './damage';
 export { byWheel, emptyVehicle, execBoard, pullOut } from './boarding';
 /** Piste d'essai, développement seulement (`?piste`). */
@@ -81,6 +83,7 @@ function rehearse(real: SimContext): void {
     const lane = near[Math.floor((i * near.length) / REHEARSALS)], other = lanes[lane.opposite!], far = near[(i * 7 + 3) % near.length], at = lane.length / 2;
     const car = makeVehicle(ctx, 'voiture_a', pointAt(lane, at), headingAt(lane, at), 'police', 'conduit'), back = project(other, car.pos).at;
     rehearseCall(ctx, i % 2 ? 'ambulance' : 'voiture_police', car.pos);
+    rehearseTaxi(ctx, car.pos);
     streetPath(ctx, car, pointAt(far, far.length / 2), [], i % 2 === 0);
     // Une fois sur deux, il part serré contre quelque chose.
     manoeuvre(ctx, car, [-3, 0, 3, 6, 9].map((d) => ({ ...pointAt(other, back + d), h: headingAt(other, back + d) })), 0.4, i % 2 ? [{ ...fromLocal(car, 0, 1.8), r: 1, vx: 0, vz: 0, soft: false, id: 0 }] : []);
@@ -189,6 +192,7 @@ function crew(ctx: SimContext, m: MissionState, v: Vehicle): void {
 
 function wheel(state: GameState, v: Vehicle): Unit | RejectReason {
   if (outOfOrder(v)) return 'vehicule_hors_service';
+  if (isHired(v)) return 'pas_au_volant';
   const team = v.seats.map((id) => unitIn(state.mission, id));
   const driver = team[0];
   if (driver && isActive(driver)) return driver.faction === 'equipe' ? driver : 'pas_au_volant';
@@ -237,7 +241,7 @@ export function checkVehicleOrder(ctx: SimContext, unit: Unit, order: VehicleOrd
   if (order.type === 'monter') return checkBoard(ctx, unit, order.vehicle);
   const v = ctx.state.traffic.vehicles.find((o) => o.id === unit.vehicleId);
   if (order.type === 'descendre') return v ? null : 'inutile';
-  if (!v) return 'pas_au_volant';
+  if (!v || isHired(v)) return 'pas_au_volant';
   if (outOfOrder(v)) return 'vehicule_hors_service';
   // Le volant est pris : ce n'est pas à lui de conduire.
   return v.seats[0] !== unit.id && driverOf(ctx, v) ? 'inutile' : null;

@@ -11,7 +11,7 @@ import type { Library } from './assets';
 import { FAR_VIEW, sexOf } from './characters';
 import { SHAPE, type Marks } from './marks';
 import { REFLECT_LAYER } from './shared';
-import { PEOPLE_ORDER, PoseTexture, skinDepth, skinMaterial } from './skin';
+import { clothes, PEOPLE_ORDER, PoseTexture, skinDepth, skinMaterial } from './skin';
 import type { SlimAsk, SlimBack } from './slim';
 
 export type CrowdAnim = 'attente' | 'marche' | 'course' | 'panique' | 'mains_levees' | 'accroupi' | 'filme'
@@ -96,23 +96,6 @@ function pose(body: Object3D, kind: Pose): void {
     aim(u, l, upper, side);
     aim(l, w, fore, side);
   }
-}
-
-/** 1 = haut, 0,5 = bas, 0 = peau, tête et pieds. */
-function clothes(mesh: SkinnedMesh): BufferAttribute {
-  const { color, skinIndex, skinWeight } = mesh.geometry.attributes;
-  const names = mesh.skeleton.bones.map((b) => b.name);
-  const out = new Float32Array(skinIndex.count);
-  for (let i = 0; i < out.length; i++) {
-    let best = 0;
-    for (let k = 1; k < 4; k++) if (skinWeight.getComponent(i, k) > skinWeight.getComponent(i, best)) best = k;
-    const bone = names[skinIndex.getComponent(i, best)] ?? '';
-    const r = color.getX(i), g = color.getY(i), b = color.getZ(i);
-    const skin = r > 0.4 && Math.abs(g / r - 0.675) < 0.05 && Math.abs(b / r - 0.39) < 0.05;
-    if (skin || /^(Head|Neck|Foot|PT)/.test(bone)) continue;
-    out[i] = /^(UpperLeg|LowerLeg|Hips)/.test(bone) ? 0.5 : 1;
-  }
-  return new BufferAttribute(out, 1);
 }
 
 /** Ce que `slim.ts` attend : places, puis normales et couleurs. */

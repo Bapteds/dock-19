@@ -288,8 +288,90 @@ Un premier essai est écarté à chaque fois (3,18 et 3,58 s). `measure.mjs` lit
 | Place du Marché | 70 | – | 72,3 | +2,3 |
 | Casino | 46 | – | 44,5 | -1,5 |
 
+## Après la vague 5 : immeubles, lieux, cambriolages
+28 décembre 2026, 22 h 02 à 22 h 17, version du commit `1b274ff`, Mac sur secteur (30 W, batterie de 33 % à 40 %, en charge), charge 1,9 à 2,9 au départ de chaque série, 1 passe. `npm run check` vert juste avant. Aucun budget dépassé, aucune erreur console.
+
+| Mesure | Planque | Rue de Banlieue | Centre, nuit, pluie | Combat avec police | Trajet ouest-est | Rocade à 143 km/h | Campagne vers Corniche |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| Images par seconde | 60 | 60 | 60 | 60 | 60 | 60 | 59,9 |
+| Pire image (ms) | 16,7 | 16,7 | 16,7 | 16,7 | 16,7 | 16,7 | 50 * |
+| Calcul par image, moyenne (ms) | 2,23 | 3,29 | 3,35 | 2,93 | 3,46 | 3,54 | 3,66 |
+| Calcul par image, 99e (ms) | 4,61 | 7,93 | 5,99 | 4,95 | 8,15 | 8,24 | 8,81 |
+| Appels de dessin, maximum | 28 | 54 | 75 | 55 | **98** | 53 | 67 |
+| Triangles, maximum | 143 152 | 245 305 | 420 354 | 395 969 | 920 068 | 296 118 | 445 125 |
+| Pas de simulation, moyenne (ms) | 0,92 ** | 0,71 | 0,99 | 1 | 1,26 | 0,74 | 1 |
+| Pas, pire (ms) | 2,5 | 5,6 | 7,3 | 6,2 | 10,3 | 4,2 | 13,2 |
+| Mémoire JavaScript (Mo) | 92,8 | 100,7 | 100,7 | 102,6 | 107,8 | 111,3 | 112,9 |
+| Géométrie (Mo) | 70,1 | 75,2 | 77,8 | 64,9 | 118,3 | 56,6 | 83,5 |
+| Sauvegarde (Ko) | 24,1 | 50 | 72,9 | 84,1 | 115 | 35,8 | 71 |
+
+\* 7 images au-dessus de 33 ms, toutes dans les 0,6 premières secondes : l'essai téléporte la voiture. Rien ensuite.
+\*\* contre 0,28 à la vague 4. Cause pas cherchée, une seule passe. Loin du budget de 8 ms.
+
+### Dedans, 25 s par scène, il court
+Entré par la vraie commande, 30 à 60 s simulées avant pour que les gens arrivent.
+
+| Mesure | Hall d'immeuble, 19 h | 4e étage, 19 h | Galerie pleine, 17 h | LAGON plein, 1 h 15 | Salon, 12 h |
+|---|---:|---:|---:|---:|---:|
+| Images par seconde | 60 | 60 | 60 | 60 | 60 |
+| Pire image (ms) | 16,7 | 16,7 | 16,7 | 16,7 | 16,7 |
+| Calcul par image, moyenne (ms) | 2,92 | 2,37 | 5,79 | 6,02 | **6,39** |
+| Calcul par image, 99e (ms) | 4,44 | 4,3 | 8,25 | 8,42 | 7,86 |
+| Appels de dessin, maximum | 66 | 54 | 60 | 57 | 79 |
+| Triangles, maximum | 281 951 | 201 254 | 403 457 | 367 518 | 353 912 |
+| Pas de simulation, moyenne (ms) | 0,79 | 0,86 | 0,66 | 0,59 | 0,79 |
+| Pas, pire (ms) | 1,6 | 2,5 | 1,4 | 1,2 | 1,4 |
+| Unités, lui compris | 5 | 3 | 28 | 20 | 8 |
+| Sauvegarde (Ko) | 41,6 | 37,3 | 98,1 | 74,1 | 48,7 |
+
+À surveiller : le calcul par image double dans les trois lieux (environ 6 ms contre 3 ailleurs), même au Salon avec 8 personnes. Ce n'est pas la simulation. Cause pas cherchée.
+
+### Dans les quartiers, 16 h, 25 s par scène
+144 km/h : vitesse imposée, virages serrés compris, comme à la vague 4.
+
+| Mesure | Affaires, à pied | Vieille Ville, à pied | Lilas, à pied | Ancienne ville, à pied | Affaires, 144 km/h | Vieille Ville, 144 km/h | Lilas, 144 km/h | Ancienne ville, 144 km/h |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Images par seconde | 60 | 60 | 60 | 60 | 60 | 60 | 60 | 60 |
+| Pire image (ms), vague 4 puis vague 5 | 16,7 / 16,7 | 16,7 / 16,7 | 16,7 / 16,7 | 16,7 / 16,7 | 167 / **16,7** | 100 / **16,7** | 133 / **16,7** | 217 / **16,7** |
+| Morceaux de ville bâtis en retard, vague 4 puis vague 5 | – | – | – | – | 8 / **0** | 2 / **0** | 11 / **0** | 4 / **0** |
+| Calcul par image, moyenne (ms) | 2,85 | 2,83 | 2,58 | 2,56 | 4,94 | 5,17 | 5,7 | 6,01 |
+| Appels de dessin, maximum | 53 | 55 | 57 | 54 | 59 | 60 | 60 | 75 |
+| Triangles, maximum | 238 162 | 280 796 | 245 722 | 386 158 | 497 241 | 670 862 | 646 507 | 1 193 588 |
+| Pas de simulation, moyenne (ms) | 1,12 | 0,76 | 0,71 | 0,84 | 0,97 | 0,93 | 0,84 | 1,2 |
+| Pas, pire (ms) | 4,6 | 4,9 | 5 | 5,7 | 3,5 | 4 | 3,2 | 4,7 |
+
+Un rangement de git a tourné quelques secondes à 22 h 13, à la mise en route de « Lilas, à pied » ; ses chiffres restent dans la ligne de la vague 4.
+
+Le morceau de ville le plus juste arrive 0,15 s avant d'être vu (Vieille Ville). Sur la Rocade, 2,7 s.
+
+### Temps de chargement, 5 essais, cache vide, réseau local
+| Version | Médiane | Les cinq | Vague 4 |
+|---|---:|---|---:|
+| Construite | **3,05 s** | 3,10 3,14 3,00 3,02 3,05 | 3,00 s |
+| Développement | **3,19 s** | 3,25 3,20 3,18 3,18 3,19 | 3,19 s |
+
+Même script qu'à la vague 4, premier essai écarté (3,37 et 3,83 s). `measure.mjs` lit 2,48 à 2,53 s (médiane de chaque série) : les deux scripts n'ouvrent pas la page de la même façon, ne comparer chacun qu'à lui-même.
+
+### Du départ à la vague 5
+| Budget | Limite | Départ | Vague 3 | Vague 4 | Vague 5 |
+|---|---:|---:|---:|---:|---:|
+| Images par seconde, pire scène d'origine | 60 | 59,65 | 59,75 | 60 | 60 |
+| Appels de dessin, maximum | 150 | 79 | 88 | 95 | 98 |
+| Pas de simulation, moyenne la plus haute (ms) | 8 | 1,33 | 1,34 | 1,41 | 1,26 |
+| Pas, pire, scènes d'origine (ms) | – | 14,05 | 13,3 | 10,4 | 10,3 |
+| Premier chargement (Mo) | 20 | 11,51 | 11,75 | 15,88 | 13,41 |
+| Premier chargement (s, réseau local, `measure.mjs`) | 2,5 visées | 2,43 | 4,0 | 3,2 | 2,5 |
+| Sauvegarde, la plus lourde des scènes (Ko) | 3 000 | 110,8 | 101,6 | 103,1 | 115 |
+
+Sauvegarde la plus lourde, `tools/check-save.mjs` : **2,09 Mo** au pire cas fabriqué (900 habitants pleins de souvenirs, téléphone rempli jusqu'à ses limites), pour 3 Mo permis. Téléphone plein seul : 1,06 Mo. 26 immeubles et 76 appartements visités et volés : 197 Ko.
+
 ## Résultat brut du départ
 Lu par `--comparer`. Ne pas modifier.
 ```json
 {"conditions":{"date":"2026-12-27T10:44:48.835Z","commit":"5c45421","machine":"Apple M2","carte":"ANGLE (Apple, ANGLE Metal Renderer: Apple M2, Unspecified Version)","chrome":"159.0.8154.113","page":"1440 × 900","dpr":2,"qualite":"haute","chargeMac":2.04,"passes":2},"chargement":{"secondes":2.43,"mo":11.51,"moBrut":13.52,"fichiers":190},"scenes":{"planque":{"nom":"Planque","ips":60,"imageMed":16.7,"image99":16.7,"imagePire":16.7,"plus33":0,"images":1500,"calculMoy":2.22,"calcul99":3.38,"dessinMed":39,"dessinMax":39,"trianglesMed":238538,"trianglesMax":238538,"saccades":[],"pasMoy":0.3,"pas99":0.72,"pasPire":1.75,"pas":500,"memoireMo":109.55,"texturesMo":261.7,"tamponsMo":88.7,"textures":25,"sauvegardeKo":19.6,"sauvegardeMs":0.25,"definition":"2015 × 1260","echelleMin":1,"unites":0,"vehicules":0,"passants":0},"rue":{"nom":"Rue de Banlieue, 13 h, sec","ips":59.65,"imageMed":16.7,"image99":16.7,"imagePire":208.35,"plus33":4.5,"images":2385,"calculMoy":2.56,"calcul99":9.45,"dessinMed":40,"dessinMax":47,"trianglesMed":273028,"trianglesMax":334628,"saccades":["0.3 s : 250 ms, dont calcul 135 ms","0.3 s : 33 ms, dont calcul 5 ms","1.4 s : 33 ms, dont calcul 38 ms","2 s : 33 ms, dont calcul 45 ms","2.1 s : 33 ms, dont calcul 33 ms"],"pasMoy":0.68,"pas99":1.67,"pasPire":6,"pas":800,"memoireMo":116.95,"texturesMo":261.8,"tamponsMo":90,"textures":26,"sauvegardeKo":72.85,"sauvegardeMs":0.5,"definition":"2015 × 1260","echelleMin":1,"unites":14,"vehicules":15,"passants":44},"centre":{"nom":"Centre, 23 h, pluie","ips":59.75,"imageMed":16.7,"image99":16.7,"imagePire":133.3,"plus33":4,"images":2389.5,"calculMoy":3.13,"calcul99":10.47,"dessinMed":66,"dessinMax":79,"trianglesMed":461684,"trianglesMax":557890,"saccades":["0.1 s : 133 ms, dont calcul 120 ms","1.2 s : 33 ms, dont calcul 38 ms","1.8 s : 33 ms, dont calcul 46 ms","2 s : 33 ms, dont calcul 33 ms"],"pasMoy":0.89,"pas99":1.64,"pasPire":2.05,"pas":800,"memoireMo":119.8,"texturesMo":261.8,"tamponsMo":92.8,"textures":28,"sauvegardeKo":77.8,"sauvegardeMs":0.6,"definition":"2015 × 1260","echelleMin":1,"unites":21,"vehicules":24,"passants":71},"combat":{"nom":"Combat avec police, 22 h","ips":59.75,"imageMed":16.7,"image99":16.7,"imagePire":100,"plus33":6,"images":2389.5,"calculMoy":3.05,"calcul99":10.87,"dessinMed":55,"dessinMax":58,"trianglesMed":501345,"trianglesMax":576766,"saccades":["0.1 s : 100 ms, dont calcul 77 ms","0.1 s : 33 ms, dont calcul 23 ms","0.6 s : 50 ms, dont calcul 51 ms","1.2 s : 33 ms, dont calcul 31 ms","1.8 s : 33 ms, dont calcul 47 ms","1.8 s : 33 ms, dont calcul 7 ms","1.9 s : 33 ms, dont calcul 33 ms"],"pasMoy":0.91,"pas99":2,"pasPire":6.85,"pas":800,"memoireMo":121.95,"texturesMo":261.8,"tamponsMo":92.7,"textures":28,"sauvegardeKo":106.3,"sauvegardeMs":0.85,"definition":"2015 × 1260","echelleMin":1,"unites":27,"vehicules":19,"passants":30},"trajet":{"nom":"Trajet en voiture, ouest-est","ips":60,"imageMed":16.7,"image99":16.7,"imagePire":16.7,"plus33":0,"images":3000,"calculMoy":2.37,"calcul99":5.47,"dessinMed":43,"dessinMax":68,"trianglesMed":376552,"trianglesMax":967600,"saccades":[],"pasMoy":1.33,"pas99":3.33,"pasPire":14.05,"pas":1000,"memoireMo":119.35,"texturesMo":261.8,"tamponsMo":92.6,"textures":28,"sauvegardeKo":110.8,"sauvegardeMs":0.7,"definition":"2015 × 1260","echelleMin":1,"unites":28,"vehicules":23,"passants":53,"metres":574,"arrivees":1,"relances":0}},"ecarts":{"planque":{"pas99":"15 % (0,66 / 0,77)"},"rue":{"imagePire":"40 % (250 / 166,7)","plus33":"22 % (5 / 4)"},"centre":{"pasPire":"15 % (2,2 / 1,9)"},"combat":{"plus33":"33 % (7 / 5)","calcul99":"11 % (10,26 / 11,48)","pasPire":"13 % (6,4 / 7,3)"},"trajet":{"pas99":"11 % (3,15 / 3,51)","pasPire":"11 % (14,8 / 13,3)"}},"erreurs":[]}
 ```
+
+## Vague 6, tranche 1 : les Terrasses (29/12)
+- 60 images par seconde. Combat des Cytises : 71 appels de dessin au plus, pas moyen 1,0 ms, un pas isolé à 15,9 ms (budget 8). Rue des Lilas : 52 appels, pire pas 4,2 ms.
+- `npm run check` : 44 s, tout passe. Sauvegardes, stabilité, rues (1 741 trajets × 19 véhicules), maisons, immeubles, lieux, ville entière : tout passe.
+- Gros Marcel en vraie partie prudente : 6 gagnés sur 7 (équipe de 5, niveau 8), contre 47 % en simulation.

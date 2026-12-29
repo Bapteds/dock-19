@@ -7,7 +7,7 @@
  * `fate.ts` : départs, deuil, remplaçants. `scene.ts` : ceux que l'on croise, témoins et gestes.
  *
  * Clés de `people.memo` : `version` (départs et arrivées), `u_<unité>` (son habitant), `m_<habitant>` (mort pas encore découvert),
- * `prenoms` (noms en double déjà corrigés), `r_ q_ w_ p_ x_ z_<rumeur>` (qui la porte, quartiers atteints, poids, police prévenue, lieu), `g_ coup_ tache_...` (délais).
+ * `prenoms` (noms en double déjà corrigés), `r_ q_ w_ p_ x_ z_<rumeur>` (qui la porte, quartiers atteints, poids, police prévenue, lieu), `g_ coup_ tache_...` (délais), `salut_<habitant>` (jour où on l'a salué).
  */
 import { PEOPLE } from '../../../data';
 import { clockOf } from '../../city';

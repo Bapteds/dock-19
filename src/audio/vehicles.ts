@@ -37,6 +37,9 @@ const WET: Record<WeatherId, number> = { pluie: 1, averse: 1.35, brume: 0.75, ac
 const running = (v: Vehicle) => v.mode === 'circule' || v.mode === 'fuite' || v.mode === 'conduit';
 const placed = (p: Vec2 | undefined): p is Vec2 => p != null && Number.isFinite(p.x + p.z);
 
+/** Allure entendue pendant « Passer le trajet », m/s. */
+const CRUISE = 10;
+
 export class VehicleSounds {
   /** 0 à 1 : circulation alentour, pour la rumeur de la ville. */
   density = 0;
@@ -60,10 +63,15 @@ export class VehicleSounds {
   }
 
   /** `state` null : pause, planque ou bilan, tout s'éteint en douceur. */
-  update(dt: number, state: GameState | null, map: MapDef | null): void {
-    const vehicles = (state?.traffic.vehicles ?? []).filter((v) => placed(v.pos));
+  update(dt: number, state: GameState | null, map: MapDef | null, cruise = false): void {
+    let vehicles = (state?.traffic.vehicles ?? []).filter((v) => placed(v.pos));
     const seat = state ? playerUnit(state)?.vehicleId ?? null : null;
     this.mine = seat === null ? null : vehicles.find((v) => v.id === seat && running(v)) ?? null;
+    if (cruise) {
+      // Trajet passé en accéléré : la rue saute d'une image à l'autre. Il reste la voiture, à une allure tranquille.
+      this.mine = this.mine && { ...this.mine, speed: CRUISE, slip: 0, hold: 0, braking: false, mode: 'circule' };
+      vehicles = this.mine ? [this.mine] : [];
+    }
     const heard = this.updateEngines(dt, vehicles);
     this.road.update(dt, heard, this.mine, state, map);
     this.punctuate(heard);
@@ -173,6 +181,12 @@ export class VehicleSounds {
     const now = this.engine.ctx.currentTime;
     const calm = 1 - 0.6 * battle;
     switch (e.type) {
+      // Moteur et portières ont déjà leur son : ici, ce qui n'appartient qu'au taxi.
+      case 'taxi_changed':
+        // Deux petits coups, toujours les mêmes : c'est le sien. On l'entend aussi de chez quelqu'un.
+        if (e.stage === 'attend') this.at('klaxon_double', e.pos, { pitch: 1.16, gain: 0.55, delay: 0.5, priority: 3 }, 22);
+        else if (e.stage === 'roule' || e.stage === 'arrive') this.engine.play('taxi_compteur', { delay: e.stage === 'roule' ? 0.7 : 0.1 });
+        return true;
       case 'horn': {
         if (this.space.distance(e.pos) > EVENT_RANGE || !this.horns.take(now)) return true;
         const v = vehicleById(state, e.vehicleId);

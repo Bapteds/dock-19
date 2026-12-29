@@ -1,8 +1,8 @@
 /** Dans un bâtiment ou un lieu public, la mini-carte montre le plan : les pièces déjà vues, et toujours la sortie. */
 import { pinToEdge, toMap } from '../../core/nav';
-import { cellCenter, civicOf, distance, inRect, rectCenter, rectDistance } from '../../core/query';
-import type { Cell, CellRect, CivicRoomId, GameState, MapView, ModuleId, SheetLayout, TowerDef, Vec2, VenueUse } from '../../core/types';
-import { civicLayout, floorName, floorOf, homeById, inHome, interiorOf, ontoMap, ontoPlan, sheetOf, venueById } from '../../core/world';
+import { cellCenter, civicOf, distance, inRect, onPlacement, rectCenter, rectDistance } from '../../core/query';
+import type { Cell, CellRect, CivicRoomId, GameState, HomeDef, MapView, ModuleId, SheetLayout, TowerDef, Vec2, VenueUse } from '../../core/types';
+import { civicLayout, floorName, floorOf, fromHome, homeById, inHome, interiorOf, ontoMap, ontoPlan, sheetLayout, sheetOf, streetHomesOf, towerById, venueById } from '../../core/world';
 import { HOMES } from '../../data';
 import { siteName } from '../places';
 import { store } from '../store';
@@ -35,6 +35,8 @@ export interface Inside {
   exits: { pos: Vec2; window: boolean; /** À la place de « Sortie 12 m ». */ name?: string }[];
   /** Étage d'un immeuble, 0 = le hall. Le plan est droit dans son repère : `place` le pose sur la carte, tourné comme les murs, `back` fait l'inverse. */
   floor?: number;
+  /** Une maison des quartiers neufs : ni hall ni étages. */
+  house?: true;
   place?: (p: Vec2) => Vec2;
   back?: (p: Vec2) => Vec2;
   /** Ascenseur et escalier : leur cage. Échelle : devant sa fenêtre. */
@@ -63,12 +65,26 @@ function venuePlan(s: GameState, tower: TowerDef, plan: SheetLayout): Inside {
     ways: shafts.filter((x) => x.rect.w > 0), counters: counters.map((c) => ({ pos: c.pos, look: COUNTERS[c.use] })),
   };
 }
+/** Une maison des quartiers neufs : son plan est à part comme un étage, mais on la lit comme une autre maison. */
+function housePlan(s: GameState, tower: TowerDef, plan: SheetLayout): Inside {
+  const home = plan.flats[0]?.home, key = `${tower.id}/0`, exits: Inside['exits'] = plan.exit ? [{ pos: plan.exit.at, window: false }] : [];
+  if (home && seesWindow(s, key, home, plan.rooms)) exits.push({ pos: fromHome(store.api.map, home, cellCenter(home.window)), window: true });
+  return {
+    buildingId: tower.id, name: HOME_NAMES[tower.level], rect: plan.rect, room: null, floor: 0, house: true, exits,
+    place: (p) => ontoMap(tower, p), back: (p) => ontoPlan(tower, p),
+    layout: { key, rooms: plan.rooms.map((r) => ({ name: HOMES.modules[r.module].name, rect: r.rect })), doors: plan.doors },
+  };
+}
+/** La fenêtre est une sortie aussi : dès qu'il en vient, ou qu'il a vu la pièce où elle donne. */
+const seesWindow = (s: GameState, key: string, home: HomeDef, rooms: readonly { rect: CellRect }[]): boolean =>
+  s.homes.active?.enteredBy === 'fenetre' || rooms.some((r, i) => (s.nav.rooms[key] ?? []).includes(i) && rectDistance(cellCenter(home.window), r.rect) < 1);
 /** L'étage ouvert : palier, logements, et par où en partir. */
 function floorPlan(s: GameState): Inside | null {
   const open = sheetOf(s, store.api.map);
   if (!open) return null;
   const { plan, tower, sheet: { floor } } = open;
   if (plan.venue) return venuePlan(s, tower, plan);
+  if (tower.house) return housePlan(s, tower, plan);
   const flats = plan.flats.filter((f) => f.open);
   // Les pièces d'un logement ont leur nom ; le reste est à tout le monde.
   const nameOf = (r: CellRect, i: number, module: keyof typeof HOMES.modules) => (flats.some((f) => inRect(rectCenter(r), f.home.interior)) ? HOMES.modules[module].name : i === 0 ? (floor ? 'Palier' : 'Hall') : 'Palier de secours');
@@ -94,14 +110,14 @@ export function insideOf(s: GameState, p: Vec2): Inside | null {
     };
   }
   const id = s.homes.active?.enteredBy != null ? s.homes.active.homeId : null;
-  const home = id ? homeById(map, id) : map.homes.find((h) => inHome(map, h, p)) ?? null;
-  // Une boutique d'un lieu ou un appartement n'est pas un bâtiment : son plan est celui de l'étage, plus haut.
-  const walls = home && map.buildings.find((b) => b.id === home.id)?.rect;
-  if (home && walls && inRect(p, walls)) {
+  const home = id ? homeById(map, id) : streetHomesOf(map).find((h) => inHome(map, h, p)) ?? null;
+  // `towerId` : le bâtiment d'une maison des quartiers neufs, d'une boutique de lieu ou d'un appartement, posé de biais. Leur plan est à part, dans son propre repère.
+  const shellOf = home && map.buildings.find((b) => b.id === (home.towerId ?? home.id)), walls = shellOf && onPlacement(shellOf, p) ? shellOf.rect : null, tower = home?.towerId === undefined ? null : towerById(map, home.towerId);
+  if (walls && tower) return tower.house ? housePlan(s, tower, sheetLayout(tower, 0)) : null;
+  if (home && walls) {
     const exits = [{ pos: cellCenter(home.door), window: false }];
-    const plan = interiorOf(map, home.id), sill = cellCenter(home.window);
-    // La fenêtre est une sortie aussi : dès qu'il en vient, ou qu'il a vu la pièce où elle donne.
-    if (s.homes.active?.enteredBy === 'fenetre' || plan?.rooms.some((r, i) => (s.nav.rooms[home.id] ?? []).includes(i) && rectDistance(sill, r.rect) < 1)) exits.push({ pos: sill, window: true });
+    const plan = interiorOf(map, home.id);
+    if (seesWindow(s, home.id, home, plan?.rooms ?? [])) exits.push({ pos: cellCenter(home.window), window: true });
     return { buildingId: home.id, name: home.kind === 'commerce' ? 'Boutique' : HOME_NAMES[home.level], rect: walls, room: null, layout: plan && { key: home.id, rooms: plan.rooms.map((r) => ({ name: HOMES.modules[r.module].name, rect: r.rect })), doors: plan.doors }, exits };
   }
   const { heist, sites } = map;

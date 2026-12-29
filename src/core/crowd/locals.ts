@@ -10,7 +10,7 @@ import { legAt, nodeOf, shareOf, spotIndex, trackOf, type Leg } from '../npc/peo
 import { seatOf } from '../npc/people/roster';
 import { V4_OPEN, headingTo } from '../query';
 import { WALKER_LOOKS, type Vec2, type Walker, type WalkerLook } from '../types';
-import { APPROCHE, NOEUD, PLACE, RESEAU, capacity, gap, isCalm, num, teamGap, type Crowd } from './common';
+import { APPROCHE, NOEUD, PLACE, RESEAU, capacity, gap, isCalm, num, teamGap, underFire, type Crowd } from './common';
 import { setGoal, turnBack } from './move';
 
 /** Pas entre deux regards sur ceux qui passent près d'ici, et arrivées au plus à chaque fois. */
@@ -49,7 +49,7 @@ export function meetLocals(c: Crowd, create: (pos: Vec2) => Walker, isHidden: (p
     const { leg, share } = now, track = leg.next ? trackOf(leg.place, leg.next, share) : null;
     const node = track ? track.from : nodeOf(net, leg.place), pos = track?.pos ?? net.nodes[node];
     const d = teamGap(c, pos), door = track !== null && share < AT_DOOR && spotIndex(leg.place) < 0;
-    if (d < DOOR_GAP || (!start && !door && !isHidden(pos))) continue;
+    if (d < DOOR_GAP || underFire(c, pos) || (!start && !door && !isHidden(pos))) continue;
     if (crowd.walkers.length >= Math.min(CROWD.maxWalkers, Math.max(1, wanted))) {
       // Le compte est bon : un inconnu que personne ne voit lui laisse la place.
       const i = crowd.walkers.findIndex((w) => !w.personId && w.groupId === null && isCalm(w) && (start || isHidden(w.pos)));

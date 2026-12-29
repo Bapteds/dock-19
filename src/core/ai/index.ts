@@ -6,6 +6,7 @@ import { TICK_DT, type AiRole, type AiState, type SimContext, type StreetId, typ
 import { recognition } from '../npc';
 import { bossOfTeam, isArresting, restrain, stepArrest, thinkArrest, yielding } from './arrest';
 import { stepCivilians, thinkCivil } from './civil';
+import { stepCoordination } from './coordination';
 import {
   LOOK_TICKS, MAX_THINKS, type AiUnit, type Brain, getPoint, hold, inFire, inTown, isStuck, knownThreats, randomSpot, act,
   setPoint, setTask, unstick, travelling,
@@ -15,6 +16,7 @@ import { readFeuds, stepFeuds } from './feud';
 import { thinkFlee } from './flee';
 import { stepHunt } from './hunt';
 import { stepMorale, stepTown, thinkGang } from './gang';
+import { stepBackup, thinkBackup } from './habit';
 import { stepRides } from './passing';
 import { alarm, listen, look, pending, receiveAlert } from './perception';
 import { followers, stepSquad } from './squad';
@@ -67,6 +69,8 @@ export function stepAi(ctx: SimContext): void {
   listen(b);
   stepMorale(b);
   stepTown(b);
+  stepBackup(b);
+  stepCoordination(b);
   stepFeuds(b);
   stepCivilians(b);
   for (const u of b.units) {
@@ -112,6 +116,7 @@ function think(b: Brain, u: AiUnit): void {
   if (u.vehicleId !== null) {
     if (u.faction === 'police') thinkAboard(b, u);
     else if (isLent(u)) thinkScene(b, u);
+    else if (u.faction === 'gang') thinkBackup(b, u);
     return;
   }
   if (inFire(b, u.pos) && ai.memo.tache !== 'degage') {
@@ -138,6 +143,7 @@ function think(b: Brain, u: AiUnit): void {
     else thinkCivil(b, u);
     return;
   }
+  if (u.faction === 'gang' && thinkBackup(b, u)) return;
   if (pending(u)) return;
   if (isStuck(u)) {
     giveUp(b, u);

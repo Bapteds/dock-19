@@ -17,14 +17,14 @@ import {
   type Body, type CaseFile, type DiscoveryStage, type EntityId, type GameState, type GestureId, type Interaction, type LinkKind, type Person,
   type RejectReason, type SimContext, type Vec2,
 } from '../types';
-import { doorState, flatsOf, floorOf, getMap, homeById, inHome } from '../world';
+import { doorState, flatsOf, floorOf, getMap, homeById, housesOf, inHome } from '../world';
 import { actorOf, spawnActor, walkTo } from './actors';
 import { goUp, isTucked, leaveScene, tripOf } from './climb';
 import {
   FIND, RESPONSE, addStep, agree, de, inSight, inline, isAround, isDead, isMinor, isNear, isOpen, lastAct, linkBetween, makeKnown, nameOf, num, outing, person, personIdOf, placeIn, putClue, range, sceneOf, streetName,
 } from './common';
 import { bodiesOf, callEmergency, callExperts, travelTime } from './emergency';
-import { atFloor, gap, homeAt, isIndoors, lodgingOf, passersAt, placeIdAt, setLodging, strangerAt, strangerUnit, streetSide, towerAt, upstairsName, type Neighbour } from './place';
+import { atFloor, gap, homeAt, inBlock, isFlat as isFlatOf, isIndoors, lodgingOf, passersAt, placeIdAt, setLodging, strangerAt, strangerUnit, streetSide, towerAt, type Neighbour, upstairsName } from './place';
 import { type Look, bareFace } from './sight';
 import { addTraceAt } from './traces';
 
@@ -47,7 +47,7 @@ function peopleIn(state: GameState, buildingId: string): Person[] {
   // Une boutique a ses commerçants, que `peopleOf` range à leur logement. Un appartement a les siens, pas tout l'immeuble.
   return own.length ? own : householdOf(state, buildingId).flatMap((r) => person(state, r.id) ?? []);
 }
-const isFlat = (f: CaseFile): boolean => f.homeId !== undefined;
+const isFlat = (f: CaseFile): boolean => isFlatOf(getMap(), f);
 const HOME = new Set(['chez_soi', 'dort', 'deuil']);
 /** Chez lui à cette heure. Pour une maison, c'est y être, même en visite. */
 function isAtHome(state: GameState, file: CaseFile, id: string, now: number): boolean {
@@ -78,7 +78,7 @@ export function planHome(ctx: SimContext, file: CaseFile): void {
   schedule(ctx, file);
 }
 export function planStreet(ctx: SimContext, file: CaseFile): void {
-  file.memo.mode = isUpstairs(file.pos) ? 'palier' : 'rue';
+  file.memo.mode = inBlock(file.pos) ? 'palier' : 'rue';
   file.discovery.nextAt = ctx.state.time.now + range(ctx, D.street);
 }
 export function planBurglary(ctx: SimContext, file: CaseFile): void {
@@ -155,7 +155,7 @@ function neighborOf(ctx: SimContext, file: CaseFile): Person | null {
       if (own.length) return ctx.rng.pick(own);
     }
   }
-  const homes = map.homes.filter((h) => h.kind === 'logement' && h.id !== file.buildingId).sort((a, b) => distance(a.doorOutside, at) - distance(b.doorOutside, at));
+  const homes = [...map.homes, ...housesOf(map)].filter((h) => h.kind === 'logement' && h.id !== lodgingOf(file)).sort((a, b) => distance(a.doorOutside, at) - distance(b.doorOutside, at));
   for (const h of homes.slice(0, 4)) {
     const r = householdOf(state, h.id).find((o) => isAround(state, o.id));
     if (r) return person(state, r.id);

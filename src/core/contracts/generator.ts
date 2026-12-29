@@ -1,7 +1,7 @@
 /** Un contrat neuf : un des 12 contrats écrits, puis une combinaison de but, cible, faiblesse et quartier. */
 import { CONTRACTS, STREETS } from '../../data';
 import { createRng, seedRng } from '../rng';
-import { distance, newId, noCost } from '../query';
+import { distance, inSentence, newId, noCost } from '../query';
 import {
   CONTRACT_GOALS, WEAKNESS_IDS,
   type ClientId, type Contract, type ContractTemplate, type EntityId, type GameState, type MapDef, type Rng, type SimContext, type StreetId,
@@ -65,10 +65,10 @@ export function buildContract(ctx: SimContext, t: ContractTemplate, written: boo
   };
 }
 
-/** « de la rue du Moulin », « du boulevard Lumière ». */
+/** « de la rue du Moulin », « du boulevard Lumière », « de l'allée du Stade ». */
 function ofStreet(id: StreetId): string {
-  const name = STREETS[id].name, low = name[0].toLowerCase() + name.slice(1);
-  return /^(rue|place|avenue|grande)/.test(low) ? `de la ${low}` : `du ${low}`;
+  const name = inSentence(STREETS[id].name);
+  return name.startsWith('le ') ? `du ${name.slice(3)}` : name.startsWith('les ') ? `des ${name.slice(4)}` : `de ${name}`;
 }
 /** La suite des contrats écrits. `clients` : ceux qui acceptent encore de parler au joueur. */
 export function invent(ctx: SimContext, clients: readonly ClientId[]): ContractTemplate {

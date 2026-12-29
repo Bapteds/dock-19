@@ -10,7 +10,8 @@ import extra from '../../data/police.json';
 import { V4_OPEN, clamp, distance, headingTo, inRect, isActive, streetAt, unitById } from '../query';
 import type { CaseFile, EventOf, FloorTrip, GameEvent, MissionState, PoliceState, SimContext, Unit, Vec2 } from '../types';
 import { aboard, countPatrol, isOurs, isPatrol, noteRaids, sendCars, stepRoadblocks } from './patrol';
-import { flatsOf, inHome } from './home/flats';
+import { flatsOf, inHome, streetHomesOf } from './home/flats';
+import { callSpot } from './home/active';
 import { floorOf } from './sheet';
 import { venueShops } from './venue/facts';
 import { addProp, spawnGroup, squadList } from './spawn';
@@ -95,7 +96,7 @@ export function callPatrol(
 function blindCaller(ctx: SimContext, at: Vec2, cause: HeatCause): number | null {
   const { state, map, events } = ctx;
   if (!V4_OPEN || !outing(state)) return null;
-  const home = cause === 'cambriolage' && state.homes.active === null ? [...map.homes, ...flatsOf(map), ...venueShops(map)].find((h) => distance(h.doorOutside, at) < 0.5 && floorOf(h.doorOutside) === floorOf(at)) : undefined;
+  const home = cause === 'cambriolage' && state.homes.active === null ? [...streetHomesOf(map), ...flatsOf(map), ...venueShops(map)].find((h) => distance(callSpot(h), at) < 0.5 && floorOf(callSpot(h)) === floorOf(at)) : undefined;
   const callers = events.flatMap((e) => (e.type === 'call_stopped' && e.done && distance(e.pos, at) <= CALL_REACH ? [e.unitId] : []));
   if (home) for (const u of state.mission!.units) if (u.faction !== 'equipe' && isActive(u) && inHome(map, home, u.pos) && state.npc.minds[u.id]?.call) callers.push(u.id);
   return callers.length && !callers.some((id) => sawIt(state, id)) ? callers[0] : null;

@@ -219,6 +219,9 @@ function countVictory({ stats }: GameState, kind: MissionKind): void {
   else if (kind === 'entrepot') stats.entrepots_pilles++;
   else if (kind === 'bijouterie') stats.bijouteries_braquees++;
   else if (kind === 'livraison') stats.livraisons++;
+  else if (kind === 'train_fret') stats.trains_braques++;
+  else if (kind === 'coffre_banque') stats.banques_braquees++;
+  else if (kind === 'vente_encheres') stats.encheres_braquees++;
   // Le racket se compte à l'accord, sur `shop_deal`.
 }
 

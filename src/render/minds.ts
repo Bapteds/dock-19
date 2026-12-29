@@ -5,8 +5,8 @@
 import { BufferAttribute, BufferGeometry, CanvasTexture, DoubleSide, DynamicDrawUsage, Group, Mesh, PlaneGeometry, ShaderMaterial, SRGBColorSpace, Vector3 } from 'three';
 import type { Frame } from '../app/api';
 import { sightTo } from '../core/npc/senses';
-import { fromHome, homeById, inHome, stopsShot } from '../core/world';
-import type { EntityId, GameEvent, HomeDef, MapDef, Mind, Unit, Vec2 } from '../core/types';
+import { fromHome, homeById, inHome, sheetOf, stopsShot } from '../core/world';
+import type { EntityId, GameEvent, GameState, HomeDef, MapDef, Mind, Unit, Vec2 } from '../core/types';
 import { isUpstairs, rectCenter, toCell } from '../core/query';
 import { NPC } from '../data';
 import { InstanceBuffer } from './instances';
@@ -56,6 +56,8 @@ function atlas(): CanvasTexture {
   return t;
 }
 
+/** Côté d'une page de cases retenues, une puissance de deux : plus large que tout ce qu'un cône atteint. */
+const PAGE = 64;
 const CONES = 10, RAYS = 44, STEP = 0.25;
 /** Un champ de vision ne se montre que près du personnage. */
 const NEAR = 20;
@@ -71,6 +73,10 @@ export class Minds {
   private icons: InstanceBuffer;
   private iconMaterial: ShaderMaterial;
   private coneMaterial: ShaderMaterial;
+  private walls = new Int32Array(PAGE * PAGE * 2).fill(-1);
+  private cellX = new Int32Array(PAGE * PAGE * 2);
+  private cellZ = new Int32Array(PAGE * PAGE * 2);
+  private stamp = 0;
   private cones: Mesh<BufferGeometry, ShaderMaterial>;
   private uRight = { value: new Vector3() };
   private uUp = { value: new Vector3() };
@@ -167,6 +173,7 @@ export class Minds {
   update(frame: Frame | null, dt: number, right: Vector3, up: Vector3, hero: (Vec2 & { crouch: number }) | null, place: (u: Unit) => { x: number; z: number; heading: number; lying?: unknown }, marks: Marks, over: Marks, /** Lieu ouvert au public : dix champs de vision calmes l'un sur l'autre blanchissent le sol, ils restent à peine visibles. */ busy = false): void {
     this.uRight.value.copy(right); this.uUp.value.copy(up);
     this.icons.begin();
+    this.stamp = (this.stamp + 1) & 0x3fffff;
     for (const e of this.extra) this.icons.push(...e);
     this.extra.length = 0;
     let cones = 0;
@@ -240,15 +247,34 @@ export class Minds {
     }
   }
 
+  /**
+   * Cette case arrête-t-elle le regard ? Dix champs de vision la relisent des centaines de fois par image, et à un étage chaque lecture coûte cher :
+   * la réponse est gardée le temps d'une image. Une page pour la rue, une pour l'étage.
+   * `cx`, `cz` : la case, dans la grille tournée de l'immeuble à un étage. `x`, `z` : le vrai point.
+   */
+  private stops(state: GameState, cx: number, cz: number, x: number, z: number, level: number | undefined): boolean {
+    const i = (level ? PAGE * PAGE : 0) + (cz & (PAGE - 1)) * PAGE + (cx & (PAGE - 1)), key = cx * 32 + (level ?? 0), known = this.walls[i];
+    if (known >> 1 === this.stamp && this.cellX[i] === key && this.cellZ[i] === cz) return (known & 1) === 1;
+    const stop = stopsShot(state, this.map, toCell({ x, z, level }));
+    this.walls[i] = this.stamp * 2 + (stop ? 1 : 0); this.cellX[i] = key; this.cellZ[i] = cz;
+    return stop;
+  }
+
   private cone(slot: number, { state }: Frame, eye: Vec2 & { heading: number }, home: HomeDef | null, inside: number, out: number, c: Rgb, a: number): void {
     const g = this.cones.geometry.attributes, pos = g.position.array as Float32Array, tone = g.aTone.array as Float32Array, at = g.aAt.array as Float32Array;
-    const half = (NPC.vision.angleDeg * Math.PI) / 360, reach = Math.max(inside, out);
+    const half = (NPC.vision.angleDeg * Math.PI) / 360, reach = Math.max(inside, out), sure = home ? Math.min(inside, out) : out;
+    // Le même passage que `ontoPlan`, sans objet à chaque pas.
+    const tower = isUpstairs(eye) ? sheetOf(state, this.map)?.tower ?? null : null, cos = tower ? Math.cos(tower.angle) : 1, sin = tower ? Math.sin(tower.angle) : 0;
+    const left = tower ? tower.rect.cx + tower.rect.w / 2 : 0, top = tower ? tower.rect.cz + tower.rect.d / 2 : 0;
     for (let i = 0; i <= RAYS; i++) {
       const off = (i / RAYS) * 2 - 1, angle = eye.heading + off * half, dx = Math.sin(angle), dz = Math.cos(angle);
       let d = 0.4;
       for (; d < reach; d += STEP) {
-        const p: Vec2 = { x: eye.x + dx * d, z: eye.z + dz * d, level: eye.level }, cell = toCell(p);
-        if (d > (home && inHome(this.map, home, p) ? inside : out) || stopsShot(state, this.map, cell)) break;
+        const x = eye.x + dx * d, z = eye.z + dz * d;
+        if (d > sure && d > (home && inHome(this.map, home, { x, z, level: eye.level }) ? inside : out)) break;
+        let px = x, pz = z;
+        if (tower) { const ax = x - tower.center.x, az = z - tower.center.z; px = left + ax * cos - az * sin; pz = top + ax * sin + az * cos; }
+        if (this.stops(state, Math.floor(px), Math.floor(pz), x, z, eye.level)) break;
       }
       d = Math.min(d, reach);
       const o = (slot * (RAYS + 1) + i) * 2;

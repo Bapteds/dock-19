@@ -9,9 +9,10 @@ import { PHONE, PHONE_TEXTS, SHOPS } from '../../data';
 import { clockOf, nextHour } from '../city/clock';
 import { manStats } from '../economy/men';
 import { entrancesOf, traveller } from '../nav';
+import { hostReady } from '../npc';
 import { distance, inSentence, isUpstairs, placeAt } from '../query';
-import { PLAYER_ID, type Contact, type Contract, type FriendId, type GameState, type NavTarget, type RejectReason, type SimContext, type TextRef, type Vec2, type VenueDef, type VenueKind } from '../types';
-import { floorName, floorOf, getMap, holdDoor, homeById, isVenueOpen, towerById, venueAt, venueById, venueState } from '../world';
+import { PLAYER_ID, type Contact, type Contract, type FriendId, type GameState, type HomeDef, type NavTarget, type RejectReason, type SimContext, type TextRef, type Vec2, type VenueDef, type VenueKind } from '../types';
+import { floorName, floorOf, getMap, holdDoor, homeById, inHome, isHouse, isVenueOpen, towerById, venueAt, venueById, venueState } from '../world';
 import { addMessage, say } from './messages';
 import { bossOf, note, spanOf, streetName, talk } from './people';
 
@@ -30,7 +31,7 @@ export function frontOf(id: string): Vec2 | null {
 /** Son adresse dans une phrase : « la rue du Casino », « la rue des Genêts, 4e étage, porte B ». */
 export function addressOf(homeId: string): string {
   const door = frontOf(homeId), home = homeById(getMap(), homeId), street = door ? inSentence(placeAt(getMap(), door)) : '';
-  return home?.floor === undefined ? street : `${street}, ${floorName(home.floor)}, porte ${homeId.split('/')[2]!.toUpperCase()}`;
+  return home?.floor === undefined || isHouse(home) ? street : `${street}, ${floorName(home.floor)}, porte ${homeId.split('/')[2]!.toUpperCase()}`;
 }
 /** « la Table des Embruns », « l'hôtel MIRAGE », « LAGON ». */
 function named(name: string): string {
@@ -45,8 +46,15 @@ export function placeById(id: string): Place | null {
   if (id === BAR) return { id, name: named(SHOPS[BAR].name), door, spot: door, target: { type: 'point', pos: { ...door } }, venue: null };
   return { id, name: venue ? named(venue.name) : addressOf(id), door, spot: venue ? door : homeById(map, id)?.doorOutside ?? door, target: { type: 'batiment', buildingId: id, entranceId: null }, venue };
 }
-/** Le joueur y est : dedans si l'on y entre, sinon devant la porte, au bon étage. */
-export function isThere(state: GameState, { venue, spot }: Place, at: Vec2): boolean {
+/** L'appartement de ce rendez-vous : on y entre. null : un lieu, ou une porte dans la rue. */
+export function flatOf({ venue, id }: Place): HomeDef | null {
+  const home = venue ? null : homeById(getMap(), id);
+  return home?.towerId === undefined ? null : home;
+}
+/** Le joueur y est : dedans si l'on y entre, sinon devant la porte. */
+export function isThere(state: GameState, place: Place, at: Vec2): boolean {
+  const { venue, spot } = place, flat = flatOf(place);
+  if (flat) return inHome(getMap(), flat, at);
   if (venue?.indoor) return isUpstairs(at) && venueAt(state, getMap())?.id === venue.id;
   return floorOf(at) === floorOf(spot) && distance(at, spot) <= PHONE.incidents.reach;
 }
@@ -84,10 +92,10 @@ export function callOff(ctx: SimContext, contact: Contact): void {
 
 // --- Avec un ami ------------------------------------------------------------------------------------
 
-/** Son logement, s'il invite chez lui : assez proche du joueur, et réveillé. */
+/** Son appartement, s'il invite chez lui : assez proche du joueur, et là pour le recevoir. */
 function homeFor(state: GameState, contact: Contact, id: FriendId, until: number): Meeting | null {
   const { buildingId } = PHONE_TEXTS.friends[id], home = homeById(getMap(), buildingId), { now } = state.time;
-  if (home?.kind !== 'logement' || contact.relation < M.homeRelation || getMap().services.some((s) => distance(s.pos, frontOf(buildingId)!) <= PHONE.shopRange)) return null;
+  if (home?.kind !== 'logement' || home.towerId === undefined || contact.relation < M.homeRelation || hostReady(state, id, home.id) !== 'pret') return null;
   const [from, to] = PHONE.friends.sleep, { hour } = clockOf(now), place = placeById(buildingId);
   const end = place && !(hour >= from && hour < to) ? waitsUntil(state, place, Math.min(until, nextHour(now, from))) : null;
   return place && end !== null ? { place, until: end } : null;
@@ -100,6 +108,21 @@ export function meetFriend(ctx: SimContext, contact: Contact, id: FriendId): { o
   if (meeting === bar) return { ou: null, until, text: talk(ctx, contact, 'reponse/bar', params) };
   writeDown(ctx, contact, meeting, meeting === home ? 'message/chez_moi' : 'message/lieu');
   return { ou: place.id, until, text: talk(ctx, contact, 'reponse/verre', params) };
+}
+/** « On se voit chez toi ? » Pourquoi non. `introuvable` : il n'a pas de chez-lui où recevoir. Pure. */
+export function checkHome(state: GameState, contact: Contact, id: FriendId): RejectReason | null {
+  const home = homeById(getMap(), PHONE_TEXTS.friends[id].buildingId);
+  if (home?.kind !== 'logement' || home.towerId === undefined) return 'introuvable';
+  if (contact.relation < M.homeRelation) return 'relation_insuffisante';
+  return homeFor(state, contact, id, state.time.now + M.wait) ? null : 'pas_encore_disponible';
+}
+/** Il dit oui, et il envoie l'adresse. Après `checkHome`. */
+export function meetAtHome(ctx: SimContext, contact: Contact, id: FriendId): { ou: string; until: number } | null {
+  const meeting = homeFor(ctx.state, contact, id, ctx.state.time.now + M.wait);
+  if (!meeting) return null;
+  goTo(ctx, meeting.place);
+  writeDown(ctx, contact, meeting, 'message/chez_moi');
+  return { ou: meeting.place.id, until: meeting.until };
 }
 export const friendPlace = (ou: unknown): Place => (typeof ou === 'string' ? placeById(ou) : null) ?? placeById(BAR)!;
 /** La nuit, la porte de son immeuble est fermée : il ouvre au joueur qui est devant. */
@@ -153,7 +176,8 @@ export function stepMeetings(ctx: SimContext): void {
 export function meetingsOf(state: GameState): { contactId: string; until: number; place: Place }[] {
   const { friends, contacts } = state.phone;
   return [
-    ...friends.filter((f) => f.memo.bar !== undefined).map((f) => ({ contactId: `ami:${f.id}`, until: Number(f.memo.bar), place: friendPlace(f.memo.ou) })),
+    // Déjà chez lui : ce n'est plus un rendez-vous à venir.
+    ...friends.filter((f) => f.memo.bar !== undefined && f.memo.visiteA === undefined && f.memo.finA === undefined).map((f) => ({ contactId: `ami:${f.id}`, until: Number(f.memo.bar), place: friendPlace(f.memo.ou) })),
     ...contacts.flatMap((c) => { const place = c.memo.rdvA === undefined ? null : placeById(String(c.memo.rdvOu)); return place ? [{ contactId: c.id, until: Number(c.memo.rdvA), place }] : []; }),
   ];
 }

@@ -19,8 +19,10 @@ import { frontStreet, newStreet } from './streets';
 import { BUILDINGS, OBJECTS, buildingOf, planOf } from './town';
 import { buildEntrances, buildWays } from './ways';
 import { boundsOf, cellsOf, frontPoint, onPlacement } from '../query';
-import { DECKS, LAMPS_MOVED, buildTowers, QUARTER_BUILDINGS, QUARTER_OBJECTS, quarterPlanOf, STOPS } from './quarters';
+import { DECKS, LAMPS_MOVED, buildHouses, buildTowers, QUARTER_BUILDINGS, QUARTER_OBJECTS, quarterPlanOf, STOPS } from './quarters';
 import { buildDeck, buildEnds, buildPiers, buildRails, type Works } from './deck';
+import { windowSpot } from './home/window';
+import { placeWindow } from './sheet';
 import { buildVenues } from './venue/build';
 import { cellsInside, layTerrains, ROAD_ENDS, SHORES, waterRects } from './shores';
 
@@ -118,7 +120,8 @@ const SITE_FILL: Record<SiteId, { kind: ContainerKind; spots: [number, number][]
     guards: [[7, 5], [4, 10], [2, 2], [5, 2]],
   },
 };
-const sites: SiteDef[] = SITE_IDS.map((id) => {
+// Un coup sans plan n'est pas encore construit : il n'est nulle part.
+const sites: SiteDef[] = SITE_IDS.filter((id) => id in SITE_FILL).map((id) => {
   const { rect: r, rot } = buildingOf(id), streetId = buildingOf(id).streetId!;
   // Façade vers +Z, ou vers -Z après un demi-tour.
   const door = (x: number, front: boolean) => (rot === 2
@@ -233,6 +236,20 @@ const relays: RelayDef[] = NEW_STREETS.map((id) => {
     homeZone: { ...home, cz: from, d: home.cz + home.d - from }, vehicleSpawn,
   };
 });
+/** De la porte jusqu'à la voiture, trois cases de marge : la zone de retour d'un relais de quartier. */
+const HOME_MARGIN = 3;
+// Quartiers neufs : un bâtiment ordinaire, nommé par la rue à prendre (`fronts[].relay`), à n'importe quel angle.
+for (const [streetId, { relay }] of QUARTERS.flatMap((q) => Object.entries(q.fronts ?? {}))) {
+  if (relay === undefined) continue;
+  const b = QUARTER_BUILDINGS.find((x) => x.id === relay);
+  if (!b) throw new Error(`Quartier mal écrit : ${streetId}, relais inconnu ${relay}`);
+  const door = frontPoint(b, 1.5), vehicleSpawn = laneSpot(door), { pos } = vehicleSpawn, cx = Math.floor(door.x), cz = Math.floor(door.z);
+  const x0 = Math.min(cx, Math.floor(pos.x)) - HOME_MARGIN, z0 = Math.min(cz, Math.floor(pos.z)) - HOME_MARGIN;
+  relays.push({
+    streetId, buildingId: b.id, entrance: { cx: cx - 1, cz: cz - 1, w: 3, d: 3 }, vehicleSpawn,
+    homeZone: { cx: x0, cz: z0, w: Math.max(cx, Math.floor(pos.x)) + HOME_MARGIN + 1 - x0, d: Math.max(cz, Math.floor(pos.z)) + HOME_MARGIN + 1 - z0 },
+  });
+}
 const { heist } = BANLIEUE;
 const shops: ShopDef[] = [
   { id: 'epicerie', streetId: heist.streetId, buildingId: heist.buildingId, door: { x: heist.doors[0].cx + 1, z: heist.doors[0].cz + 1.5 } },
@@ -262,7 +279,8 @@ export const CITY: MapDef = {
 // Après les immeubles : leur ordre fait celui des habitants.
 const lieux = buildVenues(QUARTER_BUILDINGS, CITY.towers);
 CITY.venues = lieux.venues;
-CITY.towers.push(...lieux.towers);
+CITY.towers.push(...lieux.towers, ...buildHouses(QUARTER_BUILDINGS));
+for (const t of CITY.towers) if (t.house) placeWindow(t.id, windowSpot(CITY, t));
 Object.assign(CITY, buildEstate(CITY));
 CITY.civics = buildCivics(CITY);
 CITY.entrances = buildEntrances(CITY);

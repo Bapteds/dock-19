@@ -10,6 +10,8 @@ import {
 import { feudGoal, inTruce } from './feud';
 import { fight, search } from './fight';
 import { startFlee } from './flee';
+import { drilled, inStep } from './coordination';
+import { linePost, onLine, riding, standsWith, stepRecoil, thinkRecoil } from './habit';
 import { keepTrack, spreadAlert } from './perception';
 import { thinkWarning, warning } from './warn';
 import { bossOf, engageBoss, isBigBoss, isForeman, tacticOf } from './styles';
@@ -21,6 +23,7 @@ const COMB_RINGS = 6;
 function roleOf(b: Brain, u: AiUnit): AiRole {
   const feud = b.feuds.get(u.id);
   if (feud) return feud.attacks ? 'assaut' : 'garde';
+  if (onLine(u)) return 'garde';
   return u.ai.role === 'assaut' && inTown(b) && !contested(b, u.ai.streetId) ? 'patrouille' : u.ai.role;
 }
 
@@ -53,7 +56,7 @@ export function stepTown(b: Brain): void {
     }
   }
   for (const u of b.units) {
-    if (u.faction !== 'gang' || u.ai.mode === 'fuite') continue;
+    if (u.faction !== 'gang' || u.ai.mode === 'fuite' || riding(u)) continue;
     // Lu dans l'état et pas dans `street_captured` : une partie rechargée à cet instant se comporte pareil.
     if (b.ctx.state.streets[u.ai.streetId].owner === 'joueur' && !contested(b, u.ai.streetId) && !guardsSite(b, u)) {
       startFlee(b, u, knownThreats(b, u).map((t) => t.pos));
@@ -83,6 +86,7 @@ function giveUpChase(b: Brain, u: AiUnit): void {
 
 export function thinkGang(b: Brain, u: AiUnit): void {
   const { ai } = u;
+  if (thinkRecoil(b, u)) return;
   if (ai.mode === 'combat') {
     if (!keepTrack(b, u)) {
       ai.mode = 'mefiant';
@@ -104,9 +108,11 @@ export function thinkGang(b: Brain, u: AiUnit): void {
     const boss = profile(u).boss;
     // Le chef reste derrière ses hommes tant qu'il en a.
     const away = tooFar(b, u, u.pos);
+    // Au Cercle, personne ne contourne ni n'avance de lui-même (`coordination.ts`).
+    const free = !away && !onLine(u);
     fight(b, u, {
-      canFlank: !boss && !away, canAdvance: (!boss || !others) && !away, holds: away || roleOf(b, u) !== 'assaut',
-      loyal: u.enemy === 'garde_corps' && bossOf(b, u) !== null, tactic: tacticOf(u),
+      canFlank: !boss && free && !inStep(b, u), canAdvance: (!boss || !others) && free && !drilled(b, u), holds: away || roleOf(b, u) !== 'assaut',
+      loyal: standsWith(b, u) || (u.enemy === 'garde_corps' && bossOf(b, u) !== null), tactic: tacticOf(b, u),
     });
   } else if (warning(b, u) && b.now - num(u, 'voitA', -Infinity) <= AI.patrolPause[0]) thinkWarning(b, u);
   else if (ai.mode === 'mefiant') investigate(b, u);
@@ -122,7 +128,7 @@ function investigate(b: Brain, u: AiUnit): void {
     return;
   }
   // En ville, il surveille un passant ou une rue voisine depuis son poste, sans y aller.
-  if (inTown(b) && (ai.memo.veille === true || tooFar(b, u, clue) || !inRect(clue, b.ctx.map.streets[ai.streetId].area))) {
+  if (inTown(b) && (ai.memo.veille === true || onLine(u) || tooFar(b, u, clue) || !inRect(clue, b.ctx.map.streets[ai.streetId].area))) {
     face(b, u, clue);
     return;
   }
@@ -190,6 +196,9 @@ function routine(b: Brain, u: AiUnit): void {
 /** Quelques pas vers l'arrière, puis retour au poste : il finit face au côté d'où vient l'équipe. */
 function guardStep(b: Brain, u: AiUnit): Vec2 {
   const { ai } = u;
+  const line = linePost(u);
+  // Sur la seconde ligne, il guette sans bouger.
+  if (line) return line;
   const entry = rectCenter(b.ctx.map.streets[ai.streetId].playerSpawn);
   if (ai.memo.ecart !== true && distance(u.pos, ai.home) <= 3) {
     // Dans l'axe de l'entrée : le retour l'oriente du bon côté.
@@ -256,7 +265,7 @@ function stepFront(b: Brain, streetId: StreetId): void {
   const together = !town || (mission.streetId === streetId && (mission.kind === 'entrepot' || mission.kind === 'bijouterie'));
   const breakAt = tuneOf(owner).gangBreakThreshold;
   const everyone = mission.units.filter((u): u is AiUnit => u.faction === 'gang' && u.ai !== null && mine(u));
-  const gang = b.units.filter((u) => u.faction === 'gang' && mine(u));
+  const gang = b.units.filter((u) => u.faction === 'gang' && mine(u) && !riding(u));
   for (const e of ctx.lastEvents) {
     if ((e.type === 'unit_down' || e.type === 'unit_died') && e.faction === 'gang') {
       const fallen = find(b, e.unitId);
@@ -272,6 +281,7 @@ function stepFront(b: Brain, streetId: StreetId): void {
       front.gangMorale = Math.min(AI.gangMoraleStart, front.gangMorale + boost);
     }
   }
+  const came = gang.filter((u) => u.ai.memo.connu !== true).length;
   for (const u of gang) {
     // Sorti pendant qu'on se bat pour sa rue, souvent d'un coin tout proche : il lui faut le temps de se placer.
     if (town && u.ai.memo.connu !== true && contested(b, streetId)) u.ai.memo.pretA = b.now + AI.arrivalReady;
@@ -281,7 +291,9 @@ function stepFront(b: Brain, streetId: StreetId): void {
   if ((town || defense) && front.gangMorale >= breakAt) for (const u of everyone) if (u.ai.memo.rompu === true) u.ai.memo.rompu = false;
   if (!gang.length) return;
 
-  if (front.gangMorale < breakAt) {
+  // L'habitude du gang : tant qu'il n'a pas reculé d'un bloc, il ne se débande pas.
+  const steady = stepRecoil(b, streetId, front, gang, came);
+  if (front.gangMorale < breakAt && !steady) {
     const standing = gang.filter((u) => u.ai.mode !== 'fuite' && (together || !guardsSite(b, u)));
     if (!standing.length) return;
     if (!everyone.some((u) => u.ai.memo.rompu === true)) {

@@ -1,4 +1,4 @@
-/** Recettes de tous les sons ponctuels. Une entrée = un son, tiré en plusieurs variantes. La ville : `city-sounds.ts`. La V3 : `life-sounds.ts`, `feel-sounds.ts`. La V4 : `town-sounds.ts`. Les immeubles : `tower-sounds.ts`. Les lieux : `venue-sounds.ts`. Le téléphone : `phone-sounds.ts`. */
+/** Recettes de tous les sons ponctuels. Une entrée = un son, tiré en plusieurs variantes. La ville : `city-sounds.ts`. La V3 : `life-sounds.ts`, `feel-sounds.ts`. La V4 : `town-sounds.ts`. Les immeubles : `tower-sounds.ts`. Les lieux : `venue-sounds.ts`. Taxi, gangs et saluts : `turf-sounds.ts`. Le téléphone : `phone-sounds.ts`. */
 import type { RarityId, WeaponId } from '../core/types';
 import { CAR_LOOPS } from './car-loops';
 import { CAR_SOUNDS } from './car-sounds';
@@ -11,6 +11,7 @@ import { PHONE_LOOPS, PHONE_SOUNDS } from './phone-sounds';
 import { TOWER_LOOPS, TOWER_SOUNDS } from './tower-sounds';
 import { TOWN_LOOPS } from './town-loops';
 import { TOWN_SOUNDS } from './town-sounds';
+import { TURF_SOUNDS } from './turf-sounds';
 import { VENUE_LOOPS, VENUE_SOUNDS } from './venue-sounds';
 import { around, midi, rand, Sketch } from './dsp';
 import { bell, brass, clack, coins, def, grunt, thud, ui, type LoopDef, type SoundDef } from './kit';
@@ -379,6 +380,7 @@ export const SOUNDS = {
   ...TOWN_SOUNDS,
   ...TOWER_SOUNDS,
   ...VENUE_SOUNDS,
+  ...TURF_SOUNDS,
   ...PHONE_SOUNDS,
 } satisfies Record<string, SoundDef>;
 

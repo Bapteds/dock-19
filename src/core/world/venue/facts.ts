@@ -2,8 +2,11 @@
 import { VENUES } from '../../../data';
 import { clockOf, days, nextHour } from '../../city/clock';
 import type { GameState, HomeDef, MapDef, VenueDef, VenueShop, VenueState } from '../../types';
-import { INSIDE, inRect } from '../../query';
+import { INSIDE, inRect, isActive, isUpstairs } from '../../query';
+import { playerUnit } from '../../player/move';
+import { isInvited } from '../../phone/read';
 import { CITY } from '../city';
+import { homeById, inShell } from '../home/flats';
 import { ontoPlan, sheetLayout, sheetOf, towerById } from '../sheet';
 
 export const venueById = (map: MapDef, id: string | null | undefined): VenueDef | null => map.venues?.find((v) => v.id === id) ?? null;
@@ -32,6 +35,13 @@ export const venueMarks = (state: GameState, id: string): VenueState => ((state.
 
 /** Chambre louée en ce moment : sa porte s'ouvre, et ce n'est pas un vol. */
 export const isRented = (state: GameState, homeId: string): boolean => { const room = state.homes.venues?.[homeId.split('/')[0]]?.room; return room?.homeId === homeId; };
+/** L'équipe est chez quelqu'un sans rien y forcer : la porte la laisse ressortir, même si la chambre est rendue ou la visite finie entre-temps. */
+function isStaying(state: GameState, homeId: string): boolean {
+  const me = playerUnit(state), home = me && isUpstairs(me.pos) ? homeById(CITY, homeId) : null;
+  return home !== null && state.mission!.units.some((u) => u.faction === 'equipe' && isActive(u) && inShell(CITY, home, u.pos));
+}
+/** Sa porte s'ouvre et rien n'y est une effraction : chambre louée, ou invité chez un ami. Seulement le droit d'entrer : ni lit, ni douche, ni clé ; `isRented` donne le reste. */
+export const mayEnter = (state: GameState, homeId: string): boolean => isRented(state, homeId) || isInvited(state, homeId) || isStaying(state, homeId);
 
 /** Le lieu d'une boutique `<lieu>/0/<nom>`, null pour une maison ou un appartement. */
 export const venueOfShop = (homeId: string): string | null => { const [id, floor, name] = homeId.split('/'); return name && floor === '0' && VENUES[id] ? id : null; };

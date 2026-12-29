@@ -149,18 +149,30 @@ export function subjectName(s: GameState, x: PhotoSubject): string {
 export function Snapshot({ s, subject, big }: { s: GameState; subject: PhotoSubject; big?: boolean }) {
   return <span class={`tel-cliche de-${subject.type} ${big ? 'grand' : ''}`}><Icon id={SUBJECT_ICONS[subject.type]} />{big && <em>{subjectName(s, subject)}</em>}</span>;
 }
+/** Devant lui, mais déjà dans la galerie : `photoSubjects` les écarte, donc il les redemande comme si la galerie était vide. */
+function alreadyTaken(s: GameState, photos: Photo[], left: PhotoSubject[]): Photo[] {
+  if (!photos.length) return [];
+  const known = new Set(left.map((x) => JSON.stringify(x)));
+  return photoSubjects({ ...s, phone: { ...s.phone, photos: [] } }).map((x) => JSON.stringify(x)).filter((x) => !known.has(x))
+    .flatMap((x) => photos.find((p) => JSON.stringify(p.subject) === x) ?? []).slice(0, TAKEN_SHOWN);
+}
+const TAKEN_SHOWN = 3;
 export function Camera({ s }: { s: GameState }) {
-  const subjects = photoSubjects(s), photos = [...s.phone.photos].reverse(), full = photos.length >= PHONE.photosMax;
+  const subjects = photoSubjects(s), photos = [...s.phone.photos].reverse(), full = photos.length >= PHONE.photosMax, taken = alreadyTaken(s, photos, subjects);
   return (
     <>
       <Head title="Photo" />
       <div class="tel-page">
         <h3>Devant toi</h3>
-        {subjects.length === 0 && <p class="tel-note">Rien à prendre ici. Une maison, une voiture, une cible, un objet volé : approche-toi.</p>}
+        {subjects.length + taken.length === 0 && <p class="tel-note">Rien à prendre ici. Une maison, une voiture, une cible, un objet volé : approche-toi.</p>}
         {full && <p class="tel-note">{REASONS.galerie_pleine}. Efface une photo.</p>}
         <ul class="tel-liste">{subjects.map((x, i) => (
           <Item key={JSON.stringify(x)} icon={<Icon id={SUBJECT_ICONS[x.type]} />} title={subjectName(s, x)} note={x.type === 'maison' ? 'Commence son repérage' : x.type === 'cible' ? 'Confirme la cible : ses heures, ses gardes' : x.type === 'objet' ? 'Dans tes affaires' : undefined}>
             {!full && <Key class="tel-acte" premier={i === 0} onClick={() => { store.sound('valide'); send({ type: 'phone_photo', subject: x }); }}>Prendre</Key>}
+          </Item>
+        ))}{taken.map((p, i) => (
+          <Item key={p.id} icon={<Icon id={SUBJECT_ICONS[p.subject.type]} />} title={subjectName(s, p.subject)} note="C'est dans ta galerie">
+            <Key class="tel-acte" premier={i === 0 && (full || !subjects.length)} onClick={() => open({ id: 'cliche', photoId: p.id })}>Voir</Key>
           </Item>
         ))}</ul>
         <h3>Galerie <small class="chiffre">{photos.length}/{PHONE.photosMax}</small></h3>
@@ -175,7 +187,7 @@ export function PhotoPage({ s, photoId }: { s: GameState; photoId: number }) {
   const p: Photo | undefined = s.phone.photos.find((x) => x.id === photoId);
   if (!p) return <p class="tel-vide">Cette photo n'existe plus.</p>;
   const sells = p.subject.type === 'objet', rival = s.phone.contacts.find((c) => !c.gone && pressesRival(s, c, p)), held = p.subject.type === 'scene' && p.subject.caseId !== null && p.streetId !== null && s.streets[p.streetId].owner === 'gang';
-  const people = reachable(s, (c) => (sells ? c.kind === 'receleur' : c.kind !== 'inconnu' && (c.kind !== 'rival' || c === rival) && c.kind !== 'hopital' && c.kind !== 'boutique' && c.kind !== 'concessionnaire'))
+  const people = reachable(s, (c) => (sells ? c.kind === 'receleur' : c.kind !== 'inconnu' && (c.kind !== 'rival' || c === rival) && c.kind !== 'hopital' && c.kind !== 'taxi' && c.kind !== 'boutique' && c.kind !== 'concessionnaire'))
     .sort((a, b) => Number(b === rival) - Number(a === rival) || Number(b.favorite) - Number(a.favorite) || Number(b.kind === 'ami') - Number(a.kind === 'ami')).slice(0, 12);
   return (
     <>

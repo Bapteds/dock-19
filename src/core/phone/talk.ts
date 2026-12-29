@@ -14,7 +14,7 @@ import { DISTRICT_IDS, PLAYER_ID } from '../types';
 import type { CallChoice, ChoiceOffer, Contact, DealRequest, DealWay, FavorId, GameState, PhoneEffect, SimContext, StreetId, SystemCommand, TextRef } from '../types';
 import { contactById, relationOf, serviceOf } from './contacts';
 import { checkRequest, makeDeal, quoteOf } from './deals';
-import { answerStory, askFavor, checkFavor, favorKey } from './friends';
+import { answerStory, askFavor, askVisit, checkFavor, checkVisit, favorKey } from './friends';
 import { carOf } from './guests';
 import { answerIncident, checkIncident } from './incidents';
 import { askPact, checkPact, checkThreat, threaten } from './pacts';
@@ -48,7 +48,8 @@ export function othersOffers(state: GameState, contact: Contact): ChoiceOffer[] 
   switch (ref.type) {
     case 'ami': return friendOffers(state, contact);
     case 'service': return serviceOffers(state, contact);
-    case 'metier': return ref.tradeId === 'medecin' ? doctor(state, contact) : ref.tradeId === 'mecanicien' ? mechanic(state, contact) : informer(state);
+    // Son refus vient au moment de l'appeler : le standard le dit lui-même (`calls.hearRefusal`).
+    case 'metier': return ref.tradeId === 'taxi' ? [offer('taxi', { type: 'commande', command: { type: 'call_taxi' } }, null)] : ref.tradeId === 'medecin' ? doctor(state, contact) : ref.tradeId === 'mecanicien' ? mechanic(state, contact) : informer(state);
     case 'client': {
       const offered = state.contracts.list.find((c) => c.clientId === ref.clientId && c.status === 'propose'), running = state.contracts.list.find((c) => c.clientId === ref.clientId && c.status === 'accepte'), meeting = checkClientMeeting(state, contact);
       return [
@@ -89,10 +90,12 @@ function friendOffers(state: GameState, contact: Contact): ChoiceOffer[] {
   const car = carOf(contact) !== null, out = state.phase === 'mission', cover = venue('couvre', 'couvrir', car ? 'voiture' : 'pied'), hot = inDanger(state), service = favor(state, contact, 'service');
   // Le chauffeur : son service vaut mieux que « viens me chercher », qui ne revient que s'il doit attendre.
   const lift = car && !(service.id === 'service_chauffeur' && service.reason === null) ? [venue('viens', 'chercher', 'voiture')] : [];
+  // Sans appartement où recevoir, on n'en parle pas.
+  const visit = checkVisit(state, contact), home = visit === 'introuvable' ? [] : [offer('chez_toi', { type: 'suite', key: 'chez_toi' }, visit)];
   return [
     ...(out && hot ? [cover] : []), favor(state, contact, 'cadeau'), ...(service.id === 'service_chauffeur' ? [service] : []),
     ...(out ? [...lift, venue('rejoins', 'rejoindre', car ? 'voiture' : 'pied'), ...(hot ? [] : [cover])] : []),
-    ...(service.id === 'service_chauffeur' ? [] : [service]), favor(state, contact, 'mission'), favor(state, contact, 'bar'), ...(car && out ? [favor(state, contact, 'voiture')] : []), ask('nouvelles'),
+    ...(service.id === 'service_chauffeur' ? [] : [service]), favor(state, contact, 'mission'), favor(state, contact, 'bar'), ...home, ...(car && out ? [favor(state, contact, 'voiture')] : []), ask('nouvelles'),
   ];
 }
 function serviceOffers(state: GameState, contact: Contact): ChoiceOffer[] {
@@ -220,6 +223,7 @@ function tellHim(ctx: SimContext, contact: Contact, key: string): TextRef {
     case 'travail': return line(state.contracts.list.some((c) => ref.type === 'client' && c.clientId === ref.clientId && c.status === 'propose') ? 'travail_oui' : 'travail_non');
     case 'contrat': { const c = state.contracts.list.find((x) => ref.type === 'client' && x.clientId === ref.clientId && x.status === 'accepte'); return c ? line('contrat', { cible: c.target.name, rue: streetName(c.streetId), temps: spanOf(c.until - now) }) : line('rien'); }
     case 'rendezvous_client': return meetClient(ctx, contact);
+    case 'chez_toi': return askVisit(ctx, contact);
     case 'medecin': return line('medecin', { somme: carePrice(state) });
     case 'gouts': { const service = serviceOf(contact); return service?.fenceId ? line('gouts', { famille: say(ctx, `famille/${state.finance.fences[service.fenceId].taste}`).key.slice(8) }) : line('rien'); }
     case 'affaire': {

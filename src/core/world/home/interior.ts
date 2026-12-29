@@ -174,7 +174,8 @@ function build(home: HomeDef, grand: boolean): InteriorLayout {
     const rank = (m: ModuleId) => (order.includes(m) ? order.indexOf(m) : order.length);
     [...named].sort((a, b) => rank(a.module) - rank(b.module)).some((room) => place(wanted, room.rect));
   }
-  const flat = home.towerId !== undefined;
+  // Une maison des quartiers neufs, au ras du sol, a les meubles d'une maison.
+  const flat = home.towerId !== undefined && home.floor !== 0;
   for (const room of named) {
     // Le canapé d'angle posé, l'autre n'a plus sa place.
     const seated = flat && room.rect.w * room.rect.d >= WIDE && (FLAT_FIRST[room.module] ?? []).filter((p) => place(p, room.rect)).length > 0;

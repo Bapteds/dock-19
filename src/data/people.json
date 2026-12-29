@@ -28,7 +28,7 @@
   "shelter": {"walkMult": 0.35, "range": 18},
   "memory": {"max": 8, "fadePerMinute": 0.012, "opinion": {
     "vol": -25, "menace": -20, "violence": -35, "meurtre": -60, "corps": -8, "aide": 20, "cadeau": 15, "racket": -12,
-    "disparition": -5, "bruit": -2, "suspect": -8, "deuil": -10
+    "disparition": -5, "bruit": -2, "suspect": -8, "deuil": -10, "salut": 3
   }, "opinionDriftPerMinute": 0.4, "hearsay": 0.5, "carry": 0.8},
   "rumors": {
     "max": 40, "startWeight": 0.35, "interval": [45, 120], "truthLoss": 0.18, "wrongUnder": 0.35, "policeChance": 0.25, "reputation": 3,
@@ -37,7 +37,7 @@
   "witness": {"neighborhood": 45, "neighbors": 6, "windowRange": 16, "windowChance": 0.6, "windows": 3, "noiseEvery": 60, "stainRange": 6},
   "weights": {
     "meurtre": 1, "violence": 0.7, "vol": 0.5, "menace": 0.55, "corps": 0.7, "bruit": 0.3, "racket": 0.5, "aide": 0.6, "deuil": 0.7,
-    "disparition": 0.6, "suspect": 0.25
+    "disparition": 0.6, "suspect": 0.25, "salut": 0.2
   },
   "mood": {"recent": 6, "recentMax": 0.5, "offerAt": 0.45, "closeAt": -0.45},
   "acts": {"range": 6, "again": 90, "avoidAt": -25, "offerAt": 50, "shopAgain": 600},

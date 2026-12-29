@@ -14,6 +14,8 @@ import type { Contact, ContactKind, ContactMood, ContactRef, GameState, Man, NoA
 import { getMap } from '../world';
 import { unitOf, whereIs } from './people';
 
+/** Le numéro que tout le monde connaît. */
+export const TAXI = 'metier:taxi';
 /** Identifiant d'un contact : le même pour la même personne, d'une partie rechargée à l'autre. */
 export function contactIdOf(ref: ContactRef): string {
   switch (ref.type) {
@@ -56,7 +58,8 @@ export function addContact(state: GameState, ref: ContactRef, hasNumber: boolean
     old.metAt ??= metAt;
     return old;
   }
-  if (state.phone.contacts.length >= PHONE.contacts.max && !forgetOldest(state)) return null;
+  // Le standard des taxis ne prend la place de personne.
+  if (id !== TAXI && state.phone.contacts.length >= PHONE.contacts.max && !forgetOldest(state)) return null;
   const contact: Contact = {
     id, kind: kindOf(ref), ref: { ...ref }, metAt, hasNumber, relation: (ref.type === 'ami' ? PHONE.friends.startRelation : PHONE.contacts.startRelation), mood: 'neutre', favorite: false,
     lastAt: state.time.now, awayUntil: 0, gone: null, history: [], memo: {},
@@ -78,6 +81,10 @@ function forgetOldest({ phone }: GameState): boolean {
   return true;
 }
 
+/** Le standard des taxis : connu dès le départ, et dans une partie d'avant lui. */
+export function syncTaxi(state: GameState): void {
+  if (!contactById(state, TAXI)) addContact(state, { type: 'metier', tradeId: 'taxi' }, true);
+}
 /** Les hommes du clan sont toujours au répertoire. Celui qui n'y est plus garde sa fiche et son nom, `gone` : mort ou parti. */
 export function syncMen(state: GameState): void {
   for (const man of state.men) {
@@ -125,6 +132,7 @@ export function isServiceUnlocked(state: GameState, service: ServiceDef): boolea
 /** Partie neuve ou venue d'avant le téléphone : ses hommes, et les services débloqués dont il connaît l'adresse. */
 export function seedContacts(state: GameState): void {
   syncMen(state);
+  syncTaxi(state);
   const map = getMap();
   for (const s of map.services) {
     const at = buildingAt(map, s.pos, 3);
@@ -172,6 +180,8 @@ function othersAnswer(state: GameState, contact: Contact): NoAnswerReason | null
   // Parti pour de bon : le numéro ne sert plus. Un habitant : `personAnswer` le dit lui-même.
   if (ref.type === 'habitant') return personAnswer(state, ref.personId);
   if (contact.gone) return 'mort';
+  // Un standard ne dort pas et ne se fâche pas.
+  if (contact.id === TAXI) return null;
   // Déjà en ville avec le joueur, ou en chemin : il décroche toujours.
   if (state.phone.trips.some((t) => t.contactId === contact.id)) return null;
   if (contact.awayUntil > now) return contact.memo.blesse === contact.awayUntil ? 'blesse' : contact.memo.dette === contact.awayUntil ? 'dette' : 'fache';

@@ -9,7 +9,7 @@ import { MISSION_NAMES, OUTCOMES, clock, int, itemData, lossText, many, missionT
 
 const FATES = { indemne: 'Indemne', blesse: 'Blessé léger', blesse_grave: 'Blessé grave', mort: 'Mort' } as const;
 const ACTION_ICONS: Record<MissionReport['actions'][number]['kind'], IconId> = { braquage: 'argent', prise: 'jalons', defense: 'couvrir',
-  racket: 'argent', fourgon: 'coffre', entrepot: 'stock', bijouterie: 'coffre', livraison: 'stock',
+  racket: 'argent', fourgon: 'coffre', entrepot: 'stock', bijouterie: 'coffre', livraison: 'stock', train_fret: 'stock', coffre_banque: 'coffre', vente_encheres: 'argent',
 };
 const calm = (): boolean => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const delayOf = (item: Item): number => 420 + RARITY_IDS.indexOf(item.rarity) * 230;

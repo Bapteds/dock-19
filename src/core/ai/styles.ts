@@ -11,6 +11,8 @@ import {
   tooFar, tune,
 } from './common';
 import { advance, easiest, pinned, reload, retreat, shootFrom, type Situation, type Tactic } from './fight';
+import { coordinated, coordinates, guardsOf, isGuard } from './coordination';
+import { recoils, swarm } from './habit';
 import { alarm } from './perception';
 import { findPath } from '../world';
 
@@ -213,7 +215,7 @@ export const bodyguard: Tactic = (s) => {
   const { b, u, target, focus, spots, threats } = s;
   const boss = bossOf(b, u);
   if (!boss) return family(s);
-  const guards = [u, ...alliesOf(b, u).filter((o) => o.enemy === 'garde_corps')].sort((p, q) => p.id - q.id);
+  const guards = coordinates(u.gang) ? guardsOf(b, boss) : [u, ...alliesOf(b, u).filter((o) => o.enemy === 'garde_corps')].sort((p, q) => p.id - q.id);
   const fan = (guards.indexOf(u) - (guards.length - 1) / 2) * (Math.PI / 4);
   const o = boss.order;
   const at = o && o.type === 'couvrir' ? o.to : boss.pos;
@@ -259,9 +261,12 @@ export const godfather: Tactic = (s) => {
   return true;
 };
 
-export function tacticOf(u: AiUnit): Tactic | undefined {
+export function tacticOf(b: Brain, u: AiUnit): Tactic | undefined {
+  // Le Doyen se protège comme le Parrain ; ses gardes devant lui, les autres à tour de rôle.
+  if (coordinates(u.gang)) return isBigBoss(u) ? godfather : isGuard(b, u) ? bodyguard : coordinated;
   if (isForeman(u)) return foreman;
   if (isGodfather(u)) return godfather;
+  if (recoils(u.gang)) return swarm;
   if (u.gang === 'dockers') return pack;
   if (u.gang !== 'famille') return undefined;
   return u.enemy === 'garde_corps' ? bodyguard : u.enemy === 'tireur' ? marksman : family;

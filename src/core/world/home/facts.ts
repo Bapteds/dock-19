@@ -8,6 +8,7 @@ import {
   type GameState, type GoodId, type HomeDef, type Resident, type SimContext, type Vec2,
 } from '../../types';
 import { CITY } from '../city';
+import { houseId } from '../sheet';
 import { noteRobbery } from './doors';
 import { isOwnHome } from '../../property/keys';
 import { homeById, homeState, marksOf } from './flats';
@@ -46,7 +47,7 @@ export function isOpenShop(state: GameState, home: HomeDef): boolean {
 }
 /** Achetée ou squattée par le joueur. Un logement n'est qu'une part de son immeuble : le reste se cambriole. */
 export function isOwned(state: GameState, homeId: string): boolean {
-  return isOwnHome(state, homeId) || isRented(state, homeId) || CITY.properties.some((p) => p.buildingId === homeId && p.kind !== 'studio' && p.kind !== 'appartement'
+  return isOwnHome(state, homeId) || isRented(state, homeId) || CITY.properties.some((p) => (p.buildingId === homeId || houseId(p.buildingId) === homeId) && p.kind !== 'studio' && p.kind !== 'appartement'
     && (state.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune');
 }
 

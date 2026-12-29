@@ -14,6 +14,7 @@ const opt = (name, def) => { const i = process.argv.indexOf(`--${name}`); return
 const root = opt('src', join(here, '../..')), cache = join(tmpdir(), 'clan-banc');
 const { createServer } = await import(createRequire(join(root, 'package.json')).resolve('vite').replace(/index\.cjs$/, 'dist/node/index.js'));
 const vite = await createServer({ root, configFile: false, cacheDir: cache, server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, appType: 'custom', logLevel: 'error' });
+await vite.watcher.close(); // un fichier de src écrit par un autre pendant l'essai ferait recharger la ville à moitié
 const { createNewGame } = await vite.ssrLoadModule('/src/core/sim.ts');
 let { stepDriven } = await vite.ssrLoadModule('/src/core/traffic/drive.ts');
 const { makeVehicle } = await vite.ssrLoadModule('/src/core/traffic/boarding.ts');

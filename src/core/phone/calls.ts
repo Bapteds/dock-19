@@ -10,11 +10,11 @@ import { changeLoyalty } from '../economy/men';
 import { isActive, newId, streetAt, inSentence, placeAt } from '../query';
 import { STREET_IDS } from '../types';
 import type {
-  CallChoice, CallLogEntry, ChoiceOffer, Contact, ContactKind, GameState, Man, NoAnswerReason, PhoneCall, PhoneEffect, RemoteKind, SimContext, StreetId,
-  SystemCommand, TextRef, TripRequest,
+  CallChoice, CallLogEntry, ChoiceOffer, Command, Contact, ContactKind, GameState, Man, NoAnswerReason, PhoneCall, PhoneEffect, RemoteKind, SimContext, StreetId,
+  RejectReason, SystemCommand, TextRef, TripRequest,
 } from '../types';
 import { getMap } from '../world';
-import { contactById, noAnswerOf } from './contacts';
+import { TAXI, contactById, noAnswerOf } from './contacts';
 import { checkLine, setOut, wearLine } from './device';
 import { callEnded, incidentChoices, incidentParams } from './incidents';
 import { bossOf, hint, inDanger, inPlay, manOf, note, spanOf, speak, streetName, talk, unitOf, whereIs } from './people';
@@ -187,6 +187,26 @@ function pickUp(ctx: SimContext, call: PhoneCall, back = false): void {
   tell(ctx, call, speak(ctx, man, key), choicesOf(state, call.contactId), C.talk);
 }
 
+/** Pourquoi le standard n'envoie personne. La raison vient de `nav` ; l'état du joueur dit seulement comment la dire. */
+function taxiRefusal(state: GameState, reason: RejectReason): string {
+  const me = bossOf(state);
+  switch (reason) {
+    case 'mauvaise_phase': return state.phase === 'planque' ? 'planque' : 'mission';
+    case 'pas_au_calme': return state.police.level > 0 ? 'recherche' : 'combat';
+    case 'personnage_indisponible': return me && me.vehicleId !== null ? 'en_voiture' : me && (me.carrying !== null || state.player.bodyId !== null) ? 'charge' : 'blesse';
+    case 'deja_fait': return 'deja';
+    default: return 'aucune';
+  }
+}
+/**
+ * Le standard des taxis dit pourquoi il refuse, puis il raccroche. Pour `sim`, qui l'appelle à chaque commande refusée : ce refus n'arrive jamais
+ * jusqu'au pas suivant, et le téléphone ne contrôle pas lui-même ce que `nav` décide.
+ */
+export function hearRefusal(ctx: SimContext, command: Command, reason: RejectReason): void {
+  const { state } = ctx, { call } = state.phone;
+  if (call?.contactId !== TAXI || call.stage !== 'parle' || !(command.type === 'call_taxi' || (command.type === 'phone_choice' && command.choiceId === 'taxi' && call.choices.some((c) => c.id === 'taxi')))) return;
+  tell(ctx, call, talk(ctx, contactById(state, TAXI)!, `reponse/taxi/${taxiRefusal(state, reason)}`), [], C.goodbye);
+}
 /** Un pas : sonnerie (bruit `telephone` pour les habitants), silence, rappels prévus. */
 export function stepCalls(ctx: SimContext): void {
   const { state } = ctx, { call } = state.phone;

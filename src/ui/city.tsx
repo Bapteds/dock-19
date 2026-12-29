@@ -3,7 +3,7 @@ import type { ComponentChildren } from 'preact';
 import { businessUpgradeCost, shopIncome } from '../core/economy';
 import { content, inRect, isActive, placeAt, streetAt } from '../core/query';
 import { checkCommand } from '../core/sim';
-import { backupCount, crowdMen, floorName, floorOf, streetFoes } from '../core/world';
+import { backupCount, crowdMen, floorOf, sheetOf, streetFoes } from '../core/world';
 import { type ContainerKind, type GameState, type MissionState, type Place, type ShopId, type SiteId, type StreetEventId, type StreetId } from '../core/types';
 import { ACTIONS, BUSINESS, CITY, DISTRICTS, MISSIONS, SHOPS, STREETS, TRAFFIC, VEHICLES } from '../data';
 import { ride } from './cars';
@@ -22,7 +22,7 @@ import { currentDistrict } from './map';
 import { EVENT_ICONS, alarmDrive, businessIn, canTake, crew, eventOf, isBeginner, keyOf, leash, leftBehind, nearby, siteName, strolling } from './places';
 import { store, useMission } from './store';
 import { closedNote } from './text-v4';
-import { ACTION_GAINS, MISSION_NAMES, clock, dec, int, foesText, itemData, kmh, pct, squadText, unlockHint } from './text';
+import { ACTION_GAINS, MISSION_NAMES, clock, dec, floorTitle, int, foesText, itemData, kmh, pct, squadText, unlockHint } from './text';
 
 // --- Bandeau --------------------------------------------------------------------------
 
@@ -57,7 +57,7 @@ export function HudButtons() {
 function here(s: GameState): { street: StreetId | null; name: string } {
   const { map } = store.api, lead = hero() ?? s.mission?.units.find((u) => u.faction === 'equipe' && isActive(u)), street = lead ? streetAt(map, lead.pos) : s.mission!.streetId;
   const floor = lead ? floorOf(lead.pos) : null;
-  if (floor !== null) return { street, name: floorName(floor) };
+  if (floor !== null) return { street, name: floorTitle(map, sheetOf(s, map)?.tower, floor) };
   return { street, name: street !== null ? STREETS[street].name : placeAt(map, lead!.pos) };
 }
 export function Stroll() {

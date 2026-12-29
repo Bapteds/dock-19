@@ -1,13 +1,13 @@
 /** Textes et formats français. */
 import { dirtyOf } from '../core/economy';
-import { content, placeOf } from '../core/query';
-import { floorName, homeById, type Foes, type HomeFacts } from '../core/world';
+import { content, inSentence, placeOf } from '../core/query';
+import { floorName, homeById, venueById, type Foes, type HomeFacts } from '../core/world';
 import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GANGS, GEAR, HIDEOUT, MILESTONES, NAV, REMOTE, SHOPS, STREETS, VENUES, WEAPONS, type SquadData } from '../data';
 import { type DistrictId,
   MILESTONE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId, type ProtectionId,
   type FenceId, type GoodFamily, type HomeLevel, type MapDef, type MissionKind, type MissionOutcome, type MissionStage, type NoticeCause, type RejectReason,
   type RemoteKind, type RemoteTarget, type Resources, type ServiceKind,
-  type StatModId, type StatMods, type UnlockId, type WeaponId,
+  type StatModId, type StatMods, type UnlockId, type TowerDef, type WeaponId,
 } from '../core/types';
 
 const INT = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 0 });
@@ -21,7 +21,15 @@ export const money = (v: number): string => `${int(v)}\u00a0$`;
 /** Vitesse au compteur : la glissade compte. */
 export const kmh = (v: { speed: number; slip?: number }): number => Math.round(Math.hypot(v.speed, v.slip ?? 0) * 3.6);
 export const many = (n: number, word: string): string => `${int(n)} ${word}${n >= 2 ? 's' : ''}`;
-export const of = (name: string): string => (/^[aeiouyéèêh]/i.test(name) ? `d'${name}` : `de ${name}`);
+/** Un nom de la ville au milieu d'une phrase : « les Lilas », « l'Atelier de musique ». Sans article, il ne change pas : « LAGON ». */
+export const inner = (name: string): string => name.replace(/^(?:Les?|La) |^L'/, (x) => x.toLowerCase());
+/** « des Dockers », « du Port », « de la Famille », « d'Éclat ». */
+export const of = (name: string): string => {
+  const low = inner(name);
+  return low.startsWith('les ') ? `des ${low.slice(4)}` : low.startsWith('le ') ? `du ${low.slice(3)}` : /^[aeiouyéèêh]/i.test(low) ? `d'${low}` : `de ${low}`;
+};
+/** Le verbe s'accorde au nom : « Les Lilas sont », « La Famille est ». */
+export const agree = (name: string, one: string, more: string): string => `${name} ${/^les /i.test(name) ? more : one}`;
 
 export function clock(seconds: number): string {
   const s = Math.max(0, Math.ceil(seconds));
@@ -95,7 +103,7 @@ export const ORDER_FAILED: Partial<Record<RejectReason, string>> = {
 };
 
 const UNLOCK_NAMES: Partial<Record<UnlockId, string>> = {
-  racket: 'Racket', livraison: 'Livraison', entrepot_port: 'Entrepôt du Port', bijouterie: 'Bijouterie', garage_planque: 'Garage de la planque',
+  racket: 'Racket', livraison: 'Livraison', entrepot_port: 'Entrepôt du Port', bijouterie: 'Bijouterie', train_fret: 'Train de fret', coffre_banque: 'Coffre de la banque', vente_encheres: 'Vente aux enchères', garage_planque: 'Garage de la planque',
   recrutement: 'Recrutement', prise_rue: 'Prise de rue', pot_de_vin: 'Pots-de-vin', relance_bonus: 'Relance des bonus',
   missions_equipe: 'Missions d\'équipe', blanchiment: 'Blanchiment', avocat: 'Avocat', immobilier: 'Immobilier',
   concessionnaire: 'Concessionnaire', galeriste: 'La Galeriste', villas: 'Villas',
@@ -139,8 +147,11 @@ export const SERVICE_NAMES: Record<ServiceKind, (fenceId: FenceId | null) => str
 };
 export const HOME_NAMES: Record<HomeLevel, string> = { modeste: 'Maison modeste', moyen: 'Maison ordinaire', aise: 'Belle maison', luxe: 'Maison de luxe' };
 export const FLAT_NAMES: Record<HomeLevel, string> = { modeste: 'Appartement modeste', moyen: 'Appartement ordinaire', aise: 'Bel appartement', luxe: 'Appartement de luxe' };
-/** `<immeuble>/<étage>/<porte>`. */
-export const isFlat = (homeId: string): boolean => homeId.includes('/');
+/** `<immeuble>/<étage>/<porte>`. `<bâtiment>/0/maison` est une maison des quartiers neufs. */
+export const isFlat = (homeId: string): boolean => homeId.includes('/') && !homeId.endsWith('/0/maison');
+/** Où il est dans un bâtiment : « Maison », le nom du lieu au rez-de-chaussée, sinon l'étage. */
+export const floorTitle = (map: MapDef, tower: TowerDef | null | undefined, floor: number): string =>
+  (floor === 0 && (tower?.house ? 'Maison' : tower?.venue && venueById(map, tower.id)?.name)) || floorName(floor);
 export const REMOTE_NAMES: Record<RemoteKind, string> = {
   attaquer: 'Attaque', defendre: 'Défense', racketter: 'Racket', cambrioler: 'Cambriolage', escorter: 'Escorte', surveiller: 'Surveillance',
 };
@@ -159,13 +170,14 @@ export function homeName(map: MapDef, homeId: string): string {
   const home = homeById(map, homeId);
   if (!home) return isFlat(homeId) ? 'Un appartement' : 'Une maison';
   const kind = home.kind === 'commerce' ? 'Boutique' : (isFlat(homeId) ? FLAT_NAMES : HOME_NAMES)[home.level];
-  return `${kind}, ${placeOf(map, { streetId: home.streetId, pos: home.doorOutside })}${home.floor === undefined ? '' : `, ${floorName(home.floor)}`}`;
+  return `${kind}, ${placeOf(map, { streetId: home.streetId, pos: home.doorOutside })}${home.floor === undefined || !isFlat(homeId) ? '' : `, ${floorName(home.floor)}`}`;
 }
 
 export const MISSION_NAMES: Record<MissionKind, string> = {
   sortie: 'Balade', braquage: 'Braquage', prise: 'Prise de rue', defense: 'Défense',
   racket: ACTIONS.racket.name, fourgon: ACTIONS.fourgon.name, entrepot: ACTIONS.entrepot.name,
   bijouterie: ACTIONS.bijouterie.name, livraison: ACTIONS.livraison.name,
+  train_fret: ACTIONS.train_fret.name, coffre_banque: ACTIONS.coffre_banque.name, vente_encheres: ACTIONS.vente_encheres.name,
 };
 export const missionTitle = (kind: MissionKind, street: keyof typeof STREETS): string =>
   kind === 'sortie' ? DISTRICTS[STREETS[street].district].name : kind === 'braquage' ? 'Épicerie de nuit' : STREETS[street].name;
@@ -182,6 +194,9 @@ export const OUTCOMES: Record<MissionKind, Record<MissionOutcome, string>> = {
   entrepot: { victoire: 'Entrepôt vidé', repli: 'Repli', defaite: 'Débâcle' },
   bijouterie: { victoire: 'Coup réussi', repli: 'Repli', defaite: 'Débâcle' },
   livraison: { victoire: 'Livré', repli: 'Livraison perdue', defaite: 'Débâcle' },
+  train_fret: { victoire: 'Train vidé', repli: 'Repli', defaite: 'Débâcle' },
+  coffre_banque: { victoire: 'Coffre vidé', repli: 'Repli', defaite: 'Débâcle' },
+  vente_encheres: { victoire: 'Adjugé', repli: 'Repli', defaite: 'Débâcle' },
 };
 /** Le lieu ou le gain, dit en une ligne, d'une action lancée en ville. */
 export const ACTION_GAINS: Partial<Record<MissionKind, string>> = {
@@ -204,8 +219,7 @@ export const difficultyName = (n: number): string => ['Facile', 'Sérieux', 'Ten
 export const reputationName = (v: number): string => (v <= -60 ? 'Terreur' : v <= -20 ? 'Craints' : v < 20 ? 'Inconnus' : v < 60 ? 'Appréciés' : 'Respectés');
 /** « Rue du Casino » devient « rue du Casino » au milieu d'une phrase, avec son article. */
 export function theStreet(name: string): string {
-  const low = name.charAt(0).toLowerCase() + name.slice(1);
-  return `${/^(quai|boulevard)/.test(low) ? 'le' : 'la'} ${low}`;
+  return inSentence(name);
 }
 export const COVER_NAMES = { aucune: 'À découvert', basse: 'Couverture basse', haute: 'Couverture haute' } as const;
 
@@ -222,7 +236,7 @@ export function squadText(squad: SquadData): string {
 export const squadSize = (squad: SquadData): number => Object.values(squad).reduce((a, b) => a + (b ?? 0), 0);
 /** Le détail si on le connaît, sinon le nombre et le gang : la rue vient de changer de mains. */
 export const foesText = ({ squad, count, gang }: Foes): string => (squad ? squadText(squad) || 'personne'
-  : `${count} homme${count > 1 ? 's' : ''} ${GANGS[gang].name.replace(/^Les /, 'des ').replace(/^La /, 'de la ')}`);
+  : `${count} homme${count > 1 ? 's' : ''} ${of(GANGS[gang].name)}`);
 
 // --- Objets ------------------------------------------------------------------
 

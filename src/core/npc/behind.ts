@@ -6,8 +6,9 @@
  * `eveil_<habitant>` (doute, 0 à 100), `leve_<habitant>` (instant où il s'est levé).
  */
 import { NPC } from '../../data';
-import { cellCenter, distance } from '../query';
+import { cellCenter, distance, isUpstairs } from '../query';
 import type { GameEvent, HomeDef, NpcState, Resident, SimContext, Vec2 } from '../types';
+import { isInvited } from '../phone/read';
 import { findPath, fromHome, homeById, interiorOf } from '../world';
 import { HOLD_SUSPICION, num, type Scene } from './common';
 import { presentAt } from './people';
@@ -53,16 +54,19 @@ export function doubtOf(npc: NpcState, residentId: string, now: number): number 
 export function listenBehindDoor(s: Scene, events: readonly GameEvent[]): void {
   const { ctx, npc, now } = s, { active } = ctx.state.homes;
   if (npc.memo.guet !== undefined && (now - num(npc.memo, 'guetA') > SETTLE || (active && active.homeId !== npc.memo.guet))) forget(npc);
-  if (!active || active.enteredBy !== null) return;
+  // On l'attend : la clé dans la serrure n'inquiète personne.
+  if (!active || active.enteredBy !== null || isInvited(ctx.state, active.homeId)) return;
   const home = homeById(ctx.map, active.homeId);
   if (!home) return;
+  // Une maison des quartiers neufs a sa porte dans la rue et ses pièces sur une nappe : le bruit traverse son mur comme celui des autres maisons.
+  const outside = home.kind === 'logement' && home.floor === 0;
   for (const e of events) {
     if (e.type !== 'noise_made' || s.byId.get(e.unitId ?? -Infinity)?.faction !== 'equipe') continue;
     placesIn(ctx, home.id).forEach((p, i) => {
-      const id = p.resident.id, up = npc.memo[`leve_${id}`] !== undefined;
-      const heard = heardAt(s, p.pos, p.asleep && !up, e.pos, e.radius);
+      const at = outside && !isUpstairs(e.pos) ? { x: p.pos.x, z: p.pos.z } : p.pos, id = p.resident.id, up = npc.memo[`leve_${id}`] !== undefined;
+      const heard = heardAt(s, at, p.asleep && !up, e.pos, e.radius);
       // Un dormeur : une chance de se réveiller à chaque bruit qu'il entendrait éveillé, plus grande de près.
-      const loud = p.asleep && !up ? heardAt(s, p.pos, false, e.pos, e.radius) : 0, wakes = loud > 0 && ctx.rng.chance(NPC.hearing.wakeChance * loud);
+      const loud = p.asleep && !up ? heardAt(s, at, false, e.pos, e.radius) : 0, wakes = loud > 0 && ctx.rng.chance(NPC.hearing.wakeChance * loud);
       if (heard <= 0 && !wakes) return;
       npc.memo.guet = home.id;
       const doubt = Math.min(NPC.suspicion.alerteAt - 1, Math.max(wakes ? NPC.suspicion.mefiantAt : 0, doubtOf(npc, id, now) + NPC.hearing.suspicion * heard));
@@ -70,7 +74,7 @@ export function listenBehindDoor(s: Scene, events: readonly GameEvent[]): void {
       if (up || doubt < NPC.suspicion.mefiantAt) return;
       npc.memo[`leve_${id}`] = now;
       // Sa voix à travers la porte : le joueur sait qu'on l'a entendu.
-      ctx.emit({ type: 'mind_changed', unitId: VOICE - i, pos: fromHome(ctx.map, home, cellCenter(home.door)), mode: 'mefiant', reaction: null, cause: 'bruit' });
+      ctx.emit({ type: 'mind_changed', unitId: VOICE - i, pos: outside ? { ...home.doorOutside } : fromHome(ctx.map, home, cellCenter(home.door)), mode: 'mefiant', reaction: null, cause: 'bruit' });
     });
     if (npc.memo.guet === home.id) npc.memo.guetA = now;
   }

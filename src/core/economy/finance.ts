@@ -11,7 +11,7 @@ import { launderCapacity as propertyCapacity, seizeProperty } from '../property'
 import { canAfford, clamp, distance, isActive, isAway, noCost } from '../query';
 import { createRng, seedRng } from '../rng';
 import {
-  BUSINESS_IDS, FENCE_IDS, OUTFIT_IDS, PLAYER_ID,
+  BUSINESS_IDS, FENCE_IDS, PLAYER_ID,
   type BusinessId, type Cost, type EventOf, type FenceId, type FenceState, type FinanceCommand, type FinanceState,
   type GameState, type Good, type GoodFamily, type LedgerLine, type Purse, type RejectReason, type ServiceDef, type ServiceKind, type SimContext, type SupplyId,
 } from '../types';
@@ -285,7 +285,8 @@ function refreshFences(state: GameState): void {
   FENCE_IDS.forEach((id, i) => {
     const fence = state.finance.fences[id], { rate, refuses } = FINANCE.fences[id];
     if (now < fence.changesAt) return;
-    const seed = seedRng(state.seed + (period * FENCE_IDS.length + i + 1) * 7919), rng = createRng(() => seed);
+    // Les trois premiers gardent leur tirage de toujours, quel que soit leur nombre.
+    const seed = seedRng(state.seed + (period * 3 + (i % 3) + 1) * (7919 + 2 * Math.floor(i / 3))), rng = createRng(() => seed);
     const families = [...new Set(Object.values(GOODS).map((g): GoodFamily => g.family))].filter((f) => !refuses.includes(f));
     fence.taste = rng.pick(families);
     fence.rate = Math.round(rng.range(rate[0], rate[1]) * 100) / 100;
@@ -394,11 +395,11 @@ function checkVenueLaundering(state: GameState, id: string): RejectReason | null
   const found = counterNear(state, CITY, 'blanchir');
   return found?.venue.id === id ? counterReason(state, found) : 'hors_de_portee';
 }
-/** Comptoirs `acheter` qui vendent des fournitures, et lesquelles. Les autres (bijoux, parfums, fleurs) ne vendent encore rien. */
-const SHELVES: Readonly<Record<string, readonly SupplyId[]>> = { vetements: [...OUTFIT_IDS, 'sac', 'grand_sac'], sport: [...OUTFIT_IDS, 'sac', 'grand_sac'] };
-/** Ce que vend le comptoir de lieu devant lequel il se tient, ouvert ou non. Vide ailleurs. Pour l'interface aussi. */
+/** Ce que vend le comptoir de lieu devant lequel il se tient (`shelves` du lieu), ouvert ou non. Vide ailleurs et aux comptoirs sans rayon. Pour l'interface aussi. */
 export function venueSupplies(state: GameState): readonly SupplyId[] {
-  return SHELVES[counterNear(state, CITY, 'acheter')?.counter.id ?? ''] ?? [];
+  const found = counterNear(state, CITY, 'acheter');
+  if (!found) return [];
+  return VENUES[found.venue.id].shelves?.[found.counter.id] ?? [];
 }
 /** Un téléphone au comptoir `telephone` d'un lieu : `hors_de_portee` s'il n'y est pas, sinon le refus du comptoir, ou null. Pour `phone`. */
 export function venuePhoneReason(state: GameState): RejectReason | null {

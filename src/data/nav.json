@@ -31,5 +31,6 @@
   "crossing": {"every": 6, "everyLine": 20, "extra": 22, "extraClosed": 3, "links": 14},
   "detour": {"step": 0.5, "body": 0.3, "margin": 2.2, "extraMax": 24, "ahead": 160},
   "personRange": 45,
-  "policeFade": 8
+  "policeFade": 8,
+  "taxi": {"base": 20, "perHundred": 6, "max": 80, "reach": 6, "wait": 120, "companions": 3, "steps": 40}
 }

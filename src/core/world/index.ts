@@ -29,17 +29,17 @@ export { isSiteGuard } from './sites';
 export { backupCount, crowdMen, streetDifficulty, streetFoes, type Foes } from './reserve';
 export { isGuest, roomFor, spawnEnemy } from './spawn';
 export { endOuting, objectiveText } from './missions';
-/** Ville ouverte. `placesOf` : lieux où agir, pour l'interface. `checkOnSite` : un business se gère-t-il d'ici ? Pour `sim`. */
-export { checkOnSite, newFronts, placesOf } from './sortie';
+/** `lotOf` : le local à business d'une rue, null dans les quartiers neufs. Ville ouverte. `placesOf` : lieux où agir, pour l'interface. `checkOnSite` : un business se gère-t-il d'ici ? Pour `sim`. */
+export { checkOnSite, lotOf, newFronts, placesOf } from './sortie';
 /** V3. Sortie du personnage, pour `player`. */
 export { checkOuting, startOuting } from './sortie';
 /** V3. Cambriolages et intérieurs. `interiorOf` et `needleAt` : aussi pour le rendu, `npc` et l'interface. */
 export { applyHomeCommand, checkHomeCommand, floorInteractions, homeById, homeFacts, homeInteractions, interiorOf, needleAt, newHomes, type HomeFacts } from './home';
 /**
  * Vague 5. Appartements : `homeDef` est `homeById` sur la ville. `homeState` se lit, `marksOf` s'écrit. `fromHome` et `toHome` : du plan de l'immeuble à la carte
- * et retour. `startTrip` : seule façon de changer d'étage sans le personnage. Voir docs/grande-carte/ETAT-IMMEUBLES.md.
+ * et retour. `streetHomesOf` : à lire à la place de `map.homes`, qui ignore les maisons des quartiers neufs. `startTrip` : seule façon de changer d'étage sans le personnage. Voir docs/grande-carte/ETAT-IMMEUBLES.md.
  */
-export { flatsOf, fromHome, holdDoor, homeDef, homeState, inHome, marksOf, passageOf, startTrip, toHome, towerDoor } from './home';
+export { flatsOf, fromHome, holdDoor, housesOf, isHouse, homeDef, homeState, inHome, marksOf, passageOf, startTrip, streetHomesOf, toHome, towerDoor } from './home';
 /**
  * Lieux de tous les jours, voir docs/grande-carte/ETAT-LIEUX.md. `isVenueOpen` : la seule source des heures. `counterNear` : comptoir à portée. `venueState` se lit,
  * `venueMarks` s'écrit. `use_venue` passe par `checkVenueCommand` et `applyVenueCommand`.

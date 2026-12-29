@@ -52,7 +52,7 @@ export function stepVenue(s: Scene): boolean {
     for (const [m, u] of crewMinds(s)) stepWorker(s, venue, open, m, u, STEP * ctx.dt);
   }
   for (const [m, u] of [...clientsOf(s), ...crewMinds(s)]) {
-    if (m.mode !== 'calme' || u.path.length || !isActive(u)) continue;
+    if (m.mode !== 'calme' || m.memo.salueA !== undefined || u.path.length || !isActive(u)) continue;
     const to = m.memo.lieu === 'client' ? clientLook(map, open, m, u) : workerLook(s, open, m, u);
     if (to) face(s, u, to);
   }

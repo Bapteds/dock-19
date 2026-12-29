@@ -161,6 +161,11 @@ export function timeLeft(route: Route, at: number): number {
   }
   return foot;
 }
+/** Secondes en voiture par les rues, la fin à pied comprise. Infinity : aucune route. Un trajet entier est cherché à chaque appel : à garder en mémoire. */
+export function driveTime(map: MapDef, from: Vec2, to: Vec2): number {
+  const route = findRoute(map, from, to, 'voiture');
+  return route?.mode === 'voiture' ? timeLeft(route, 0) : Infinity;
+}
 /** La prochaine sortie d'autoroute à prendre, et les mètres qui en séparent. null : aucune sur le reste du trajet. */
 export function nextExit(route: Route, at: number): { name: string; left: number } | null {
   const e = notes.get(route)?.exits.find((x) => x.at > at - 12);

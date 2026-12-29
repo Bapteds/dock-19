@@ -79,6 +79,20 @@ export interface MapMarker { id: EntityId; pos: Vec2; icon: MarkerIcon; note: st
 /** Où la police le cherche. Affichée seulement pendant une poursuite. */
 export interface SearchZone { center: Vec2; radius: number; until: number }
 
+/** Course en taxi. `nav` décide et fait payer, `traffic` conduit (`traffic/taxi.ts`). */
+export interface TaxiRide {
+  vehicleId: EntityId;
+  /** vient : appelé, en route. attend : garé, il attend une adresse. roule : le joueur est à bord. */
+  stage: 'vient' | 'attend' | 'roule';
+  /** null tant que le joueur n'a pas dit où. */
+  to: Vec2 | null;
+  /** Payé en montant. 0 avant. */
+  price: number;
+  startedAt: number;
+  /** « Passer le trajet » : `sim` joue `NAV.taxi.steps` pas ordinaires par mise à jour, jusqu'à l'arrivée (`rideTimeLeft`). */
+  skipping: boolean;
+}
+
 export interface NavState {
   target: NavTarget | null;
   /** Recalculée par `stepNav`, jamais sauvegardée. */
@@ -92,6 +106,8 @@ export interface NavState {
   /** Pièces déjà vues : clé = bâtiment, valeur = index dans `rooms` du plan. */
   rooms: Record<string, number[]>;
   search: SearchZone | null;
+  /** Absent, null : pas de taxi. */
+  taxi?: TaxiRide | null;
   memo: Memo;
 }
 
@@ -195,6 +211,7 @@ export interface Whereabouts {
 /** Ce qu'on sait, se souvient ou se raconte. */
 export const FACT_KINDS = [
   'vol', 'menace', 'violence', 'meurtre', 'corps', 'aide', 'cadeau', 'racket', 'disparition', 'bruit', 'suspect', 'deuil',
+  'salut',
 ] as const;
 export type FactKind = (typeof FACT_KINDS)[number];
 /** 8 au plus par habitant ; les moins marquants s'effacent (`weight`, puis `at`). */
@@ -677,6 +694,10 @@ export interface LegacyState {
   upgrades: UpgradeId[];
   /** Temps de jeu des villes précédentes. */
   timePlayed: number;
+  /** Règle de départ sous laquelle la partie joue. Absent : partie d'avant la grande ville, à examiner une fois à la lecture. */
+  rule?: 2;
+  /** Elle remplissait l'ancienne règle à la mise à jour : le droit de partir lui reste, jusqu'au départ. */
+  oldRight?: true;
   memo: Memo;
 }
 
@@ -691,7 +712,14 @@ export type NavCommand =
   | { type: 'set_marker'; id: EntityId | null; pos: Vec2; icon: MarkerIcon; note: string }
   | { type: 'remove_marker'; id: EntityId }
   /** Un informateur, au téléphone : révèle les lieux d'un quartier. */
-  | { type: 'buy_intel'; districtId: DistrictId };
+  | { type: 'buy_intel'; districtId: DistrictId }
+  /** Sans `vehicleId` : au téléphone, un taxi libre vient. Avec : celui-ci, qui passe tout près, s'arrête. */
+  | { type: 'call_taxi'; vehicleId?: EntityId }
+  /** À côté du taxi qui attend : payer, monter, partir. `to` : un lieu déjà découvert. */
+  | { type: 'take_taxi'; to: NavTarget }
+  | { type: 'skip_ride' }
+  /** Le renvoyer, ou descendre au prochain arrêt possible. Payé, c'est payé. */
+  | { type: 'leave_taxi' };
 
 export type CrimeCommand =
   /** Sur le lieu du crime, à la main. */
@@ -759,6 +787,8 @@ export type V4Event =
   | { type: 'target_reached'; pos: Vec2 }
   | { type: 'place_found'; buildingId: string; pos: Vec2 }
   | { type: 'district_found'; districtId: DistrictId; byIntel: boolean }
+  /** `perdu` : volé, détruit, ou son chauffeur a fui. `arrive` : le joueur est descendu à destination. */
+  | { type: 'taxi_changed'; stage: TaxiRide['stage'] | 'arrive' | 'renvoye' | 'perdu'; vehicleId: EntityId; pos: Vec2 }
   // --- city ---
   | { type: 'day_phase'; phase: DayPhase; day: number }
   | { type: 'news_published'; news: NewsItem }

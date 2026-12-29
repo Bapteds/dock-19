@@ -1,10 +1,11 @@
 /** Corps des morts civils : posés, portés, cachés dans un coffre, puis découverts. Seul fichier à écrire dans `npc.bodies`. */
 import { NPC } from '../../data';
 import { caseOfBody } from '../crime';
+import { homeAt } from '../crime/place';
 import { walkersNear } from '../crowd';
 import { V4_OPEN, angleDelta, distance, headingTo, isActive, newId, streetAt, nearestStreet } from '../query';
 import type { Body, EntityId, Faction, GameState, MapDef, MissionState, SimContext, Unit, Vec2 } from '../types';
-import { flatsOf, floorOf, inHome, lineOfSight, spawnEnemy } from '../world';
+import { floorOf, lineOfSight, spawnEnemy } from '../world';
 import { num, type Scene } from './common';
 
 // Réglages techniques : ce qui se passe loin des yeux du joueur.
@@ -15,9 +16,6 @@ const STAGE = 30;
 /** Pas entre deux regards sur les corps. */
 export const BODY_TICKS = 10;
 const HALF_CONE = (NPC.vision.angleDeg * Math.PI) / 360;
-
-/** Maison ou appartement où se trouve ce point. */
-const homeAt = (map: MapDef, p: Vec2): string | null => (floorOf(p) === null ? map.homes : flatsOf(map)).find((h) => inHome(map, h, p))?.id ?? null;
 
 const due = (id: EntityId) => `corps_${id}`;
 /** Trouvé alors qu'on le portait : il reste dans la liste jusqu'à ce qu'il soit posé. */

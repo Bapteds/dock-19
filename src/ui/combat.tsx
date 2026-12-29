@@ -317,7 +317,8 @@ const INTENTS: Record<string, string> = {
   monter: 'monter à bord', tirer: 'tirer', soigner: 'soigner', porter: 'porter', ramasser: 'fouiller', aller: 'aller',
 };
 const CONTAINERS = { caisse_enregistreuse: 'Caisse enregistreuse', coffre_fort: 'Coffre-fort', caisse: 'Caisse', corps: 'Corps',
-  vitrine_bijoux: 'Vitrine', caisse_contrebande: 'Contrebande', caisse_fonds: 'Transport de fonds' } as const;
+  vitrine_bijoux: 'Vitrine', caisse_contrebande: 'Contrebande', caisse_fonds: 'Transport de fonds',
+  wagon: 'Wagon', casier_banque: 'Casier', lot_encheres: 'Lot de la vente' } as const;
 
 /** Un ordre s'exécute à l'arrêt et sans les bonus du contrôle direct : la chance montrée pour le personnage est celle de l'ordre. */
 const asOrdered = (u: Unit): Unit =>

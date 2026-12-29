@@ -3,7 +3,7 @@
  * Hors de Preact : positions mises à jour à chaque image par `transform`, contenu 10 fois par seconde.
  */
 import type { Frame } from '../app/api';
-import { crowdMen, homeById, homeFacts, homeState, sheetOf } from '../core/world';
+import { crowdMen, homeById, homeFacts, homeState, sheetOf, streetHomesOf } from '../core/world';
 import { cellCenter, inRect, isActive, isUpstairs, rectCenter, rectDistance, unitById } from '../core/query';
 import type { CellRect, ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
 import { aboard, isOurs } from './cars';
@@ -16,7 +16,8 @@ import { store } from './store';
 import { canTake, firstSteps, keyOf, isThreat, nearby, nextStop, placeLabel, sendTo, strolling } from './places';
 import { ASSETS, MISSIONS } from '../data';
 import { nameAt } from './tower';
-import { FLAT_NAMES, HOME_NAMES, clock, emptyText, money } from './text';
+import { tied, tiedHtml } from './typo';
+import { FLAT_NAMES, HOME_NAMES, clock, emptyText, isFlat, money } from './text';
 
 interface Tag {
   /** Lieu de la ville : un clic y amène la vue, un clic droit y envoie l'équipe. */
@@ -88,7 +89,8 @@ const SAME_ENTRY = 14;
 const LOOT: Record<ContainerKind, { icon: IconId; height: number }> = {
   caisse_enregistreuse: { icon: 'argent', height: 1.9 }, coffre_fort: { icon: 'coffre', height: 1.5 },
   caisse: { icon: 'stock', height: 1.2 }, vitrine_bijoux: { icon: 'argent', height: 1.4 },
-  caisse_contrebande: { icon: 'stock', height: 1.2 }, caisse_fonds: { icon: 'coffre', height: 1.1 }, corps: { icon: 'mort', height: 0.6 },
+  caisse_contrebande: { icon: 'stock', height: 1.2 }, caisse_fonds: { icon: 'coffre', height: 1.1 },
+  wagon: { icon: 'stock', height: 2.6 }, casier_banque: { icon: 'coffre', height: 1.6 }, lot_encheres: { icon: 'argent', height: 1.4 }, corps: { icon: 'mort', height: 0.6 },
 };
 
 export function createOverlay(root: HTMLElement) {
@@ -167,7 +169,7 @@ export function createOverlay(root: HTMLElement) {
     t.seen = pass;
     t.place = place;
     if (refresh) {
-      const next = html();
+      const next = tiedHtml(html());
       if (next !== t.html) t.body.innerHTML = t.html = next;
       if (t.cls !== cls) { t.el.className = t.cls = cls; t.hidden = false; t.el.classList.toggle('sous', t.under); }
       t.w = w;
@@ -194,7 +196,7 @@ export function createOverlay(root: HTMLElement) {
     const gap = (h: { doorOutside: Vec2 }) => Math.hypot(h.doorOutside.x - me.pos.x, h.doorOutside.z - me.pos.z);
     // Dans un immeuble, seulement les logements de l'étage.
     const { map } = store.api, open = isUpstairs(me.pos) ? sheetOf(s, map) : null;
-    const homes = open ? open.plan.flats.filter((f) => f.open).map((f) => f.home) : isUpstairs(me.pos) ? [] : map.homes;
+    const homes = open ? open.plan.flats.filter((f) => f.open).map((f) => f.home) : isUpstairs(me.pos) ? [] : streetHomesOf(map);
     const home = homeById(map, scoutingId)
       ?? homes.filter((h) => homeState(s, h.id).scouted > 0 && gap(h) < HOME_NEAR).sort((a, b) => gap(a) - gap(b))[0];
     if (!home) return;
@@ -208,7 +210,7 @@ export function createOverlay(root: HTMLElement) {
         f.loot && `${money(f.loot.value[0])} à ${money(f.loot.value[1])}${f.loot.safe ? ', coffre' : ''}`,
       ].filter(Boolean);
       const seen = Math.round(f.scouted * 100);
-      return `<b>${home.towerId === undefined ? HOME_NAMES[home.level] : FLAT_NAMES[home.level]}${who ? `, ${safe(who)}` : ''}${on ? ` ${seen} %` : ''}</b>${on ? `<span><i style="transform:scaleX(${f.scouted.toFixed(2)})"></i></span>` : ''}<small>${facts.join(', ') || (on ? 'Tu observes' : 'À observer encore')}</small>`;
+      return `<b>${(isFlat(home.id) ? FLAT_NAMES : HOME_NAMES)[home.level]}${who ? `, ${safe(who)}` : ''}${on ? ` ${seen} %` : ''}</b>${on ? `<span><i style="transform:scaleX(${f.scouted.toFixed(2)})"></i></span>` : ''}<small>${facts.join(', ') || (on ? 'Tu observes' : 'À observer encore')}</small>`;
     }, refresh);
     // À la porte, elle tomberait sur l'invite de la touche « Agir ».
     t.clear = true;
@@ -427,7 +429,7 @@ export function createOverlay(root: HTMLElement) {
       a.place = m.place;
       if (refresh || a.fresh) {
         const far = m.far ?? distance(m, squad);
-        const next = `${svg(m.icon)}${named ? `<span>${safe(m.label)}${far ? ',' : ''}</span>` : m.text}${far ? `<b>${m.far === undefined ? `${far} m` : metersText(far)}</b>` : ''}`;
+        const next = tiedHtml(`${svg(m.icon)}${named ? `<span>${safe(m.label)}${far ? ',' : ''}</span>` : m.text}${far ? `<b>${m.far === undefined ? `${far} m` : metersText(far)}</b>` : ''}`);
         if (next !== a.html) {
           a.body.innerHTML = a.html = next;
           a.el.setAttribute('aria-label', `${m.label}${far ? `, à ${far} mètres` : ''}. Y amener la vue`);
@@ -521,7 +523,7 @@ export function createOverlay(root: HTMLElement) {
   function speak(text: string, unitId: number | null, pos: Vec2, tone: string, bark: 0 | 1 | 2): void {
     const el = document.createElement('div');
     el.className = `replique ${tone}`;
-    el.textContent = text;
+    el.textContent = tied(text);
     el.style.visibility = 'hidden';
     layer.append(el);
     const now = performance.now();

@@ -12,8 +12,8 @@ import type { Cell, DoorState, EntryWay, GameState, HomeDef, SheetLayout, SimCon
 import { isWalkable } from '../geometry';
 import { sheetOf } from '../sheet';
 import { changeLock } from './facts';
-import { fromHome, homeState, marksOf } from './flats';
-import { isCurtained, isRented, isVenueOpen, venueOfShop } from '../venue/facts';
+import { fromHome, homeState, isHouse, marksOf } from './flats';
+import { isCurtained, mayEnter, isVenueOpen, venueOfShop } from '../venue/facts';
 
 /**
  * La porte de cette maison, pour un visiteur sans clé. Une porte forcée le reste jusqu'à ce que l'habitant la répare. `ouverte` :
@@ -24,7 +24,7 @@ export function doorState(state: GameState, homeId: string): Exclude<DoorState, 
 }
 
 /** Passage libre du palier au logement : celui qu'on cambriole, et chez lui. */
-const isPassable = (state: GameState, { id }: HomeDef): boolean => (state.homes.active?.homeId === id && state.homes.active.enteredBy !== null) || hasHomeKey(state, id) || isRented(state, id);
+const isPassable = (state: GameState, { id }: HomeDef): boolean => (state.homes.active?.homeId === id && state.homes.active.enteredBy !== null) || hasHomeKey(state, id) || mayEnter(state, id);
 /** Portes d'appartement fermées en ce moment, pour la grille de l'étage. */
 export const shutDoors = (state: GameState, plan: SheetLayout): Cell[] => [
   ...plan.flats.filter((f) => f.open && !isPassable(state, f.home)).map((f) => f.home.door), ...(plan.venue?.shops.flatMap((s) => (isCurtained(state, s) ? s.shutter : [])) ?? []),
@@ -32,7 +32,7 @@ export const shutDoors = (state: GameState, plan: SheetLayout): Cell[] => [
 /** Un bien acheté sur le palier : sa porte s'ouvre. À appeler de temps en temps. */
 export function stepFlatDoors({ state, map }: SimContext): void {
   const open = sheetOf(state, map);
-  if (open?.plan.flats.some((f) => f.open && isPassable(state, f.home) !== isWalkable(state, map, toCell(fromHome(map, f.home, cellCenter(f.home.door)))))) open.sheet.revision++;
+  if (open?.plan.flats.some((f) => f.open && !isHouse(f.home) && isPassable(state, f.home) !== isWalkable(state, map, toCell(fromHome(map, f.home, cellCenter(f.home.door)))))) open.sheet.revision++;
 }
 
 /** On est passé par là. Avec la clé, il referme derrière lui. */

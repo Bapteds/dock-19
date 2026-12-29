@@ -220,7 +220,7 @@ function HeroHelp() {
         [['Clic'], 'Tirer ou frapper'],
         [['Clic droit'], 'Tenir l\'arme levée : tu marches moins vite'],
         [[k('agir')], 'Agir : l\'action s\'affiche à côté de toi'],
-        [[k('autre')], 'Choisir une autre action'],
+        [[k('autre')], 'Choisir une autre action ; en rouge et seul, un délit fait tout de suite'],
         [[k('recharger')], 'Recharger'],
       ]} />
       <Rows rows={[

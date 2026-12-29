@@ -50,7 +50,7 @@ export function isPlaceKnown(state: GameState, buildingId: string): boolean {
   if (openRelays(state, map).some((r) => r.buildingId === buildingId)) return true;
   if (map.properties.some((p) => p.buildingId === buildingId && state.estate.list[p.id]?.tenure !== 'aucune')) return true;
   if (map.sites.some((s) => s.buildingId === buildingId && state.mission?.streetId === s.streetId && (state.mission.kind === 'entrepot' || state.mission.kind === 'bijouterie'))) return true;
-  return state.remote.missions.some(({ target: t }) => (t.type === 'maison' ? t.homeId === buildingId
+  return state.remote.missions.some(({ target: t }) => (t.type === 'maison' ? t.homeId.split('/')[0] === buildingId
     : t.type === 'commerce' && map.shops.some((s) => s.id === t.shopId && s.buildingId === buildingId)));
 }
 /** Quartier inconnu : seulement ses grandes rues. Hors quartier (null), rien n'est à découvrir. */

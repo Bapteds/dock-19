@@ -1,5 +1,5 @@
 /** Création des unités et des objets de mission, toujours sur des cases libres et accessibles. */
-import { AI, ASSETS, COMBAT, ENEMIES, MISSIONS, type SquadData } from '../../data';
+import { AI, ASSETS, COMBAT, ENEMIES, GANGS, MISSIONS, STREETS, type SquadData } from '../../data';
 import { createAiState } from '../ai';
 import { createUnit } from '../combat';
 import { createItem, enemyStats, manStats, reserveMult } from '../economy';
@@ -10,6 +10,7 @@ import {
 } from '../types';
 import { civicSpot } from './civicplan';
 import { findPath, freeSpot, lineOfSight } from './geometry';
+import { DISTRICT_PLAN } from './plan';
 import { noteGone } from './reserve';
 
 /** V3. Homme d'une mission à distance jouée en temps réel (`manId` null) : il aide, mais il n'est pas de la sortie du joueur. */
@@ -81,6 +82,13 @@ export function spawnTeam(ctx: SimContext, mission: MissionState, manIds: Entity
   });
 }
 
+/** Le chef d'un quartier porte son vrai nom, dans sa rue seulement. Ailleurs, ou envoyé par un autre gang : le nom de son métier. */
+function nameFor(enemy: EnemyId, gang: GangId, streetId: StreetId): string {
+  const id = STREETS[streetId].district, plan = DISTRICT_PLAN[id];
+  const atHome = plan.boss === enemy && plan.gang === gang && plan.bossStreet === streetId;
+  return (atHome ? GANGS[gang].bossNames?.[id] : undefined) ?? ENEMIES[enemy].name;
+}
+
 export function spawnEnemy(
   ctx: SimContext, mission: MissionState, enemy: EnemyId, role: AiRole, wanted: Vec2, home: Vec2 | null, lookAt: Vec2,
   streetId: StreetId = mission.streetId, gang: GangId = ctx.state.streets[streetId].gang,
@@ -91,7 +99,7 @@ export function spawnEnemy(
   const weapon = rng.weighted(data.weapons as Record<HeldWeaponId, number>);
   const drops = !data.boss && weapon !== 'poings' && rng.chance(data.dropChance);
   return addUnit(ctx, mission, createUnit(ctx, {
-    faction: data.faction, gang: data.faction === 'gang' ? gang : null, manId: null, enemy, name: data.name, model: rng.pick(data.models),
+    faction: data.faction, gang: data.faction === 'gang' ? gang : null, manId: null, enemy, name: data.boss ? nameFor(enemy, gang, streetId) : data.name, model: rng.pick(data.models),
     pos, heading: headingTo(pos, lookAt),
     stats: enemyStats(enemy, state), weapon, accessory: data.accessory,
     dropItem: drops ? createItem(ctx, weapon, null) : null,

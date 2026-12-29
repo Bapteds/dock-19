@@ -10,8 +10,9 @@ import { distance, isActive, isUpstairs } from '../../query';
 import { playerUnit } from '../../player/move';
 import type { GameState, HomeCommand, Interaction, RejectReason, SimContext, TowerDef, TowerState, Unit, Vec2 } from '../../types';
 import { CITY } from '../city';
-import { floorName, floorOf, sheetOf, towerById } from '../sheet';
+import { floorName, floorOf, houseId, sheetOf, towerById } from '../sheet';
 import { announceLeft, leaveHome } from './active';
+import { doorState } from './doors';
 import { homeDef, makeNoise } from './facts';
 import { reachOf } from './flats';
 import { checkTowerEntry, opensTower } from './hall';
@@ -27,6 +28,8 @@ const REACH = PLAYER.interactDistance;
 function doorway(state: GameState, c: Take): { tower: TowerDef; at: Vec2 } | null {
   const tower = towerById(CITY, c.towerId), open = sheetOf(state, CITY);
   if (!tower || (open && open.tower !== tower)) return null;
+  // Une maison : on y entre, et on en sort par la fenêtre, avec `enter_home`. Seule sa porte, du dedans, se prend ici.
+  if (tower.house && !(open && c.by === 'porte')) return null;
   if (!open) return c.by === 'porte' && c.floor === 0 ? { tower, at: tower.door } : null;
   const { plan, sheet } = open, at = passageOf(tower, plan, c.by);
   if (!at) return null;
@@ -59,7 +62,8 @@ export function takeFloor(ctx: SimContext, unit: Unit, c: Take): void {
   const { state, map } = ctx, { homes, mission } = state, tower = towerById(map, c.towerId)!, from = floorOf(unit.pos), start = unit.pos;
   const near = (u: Unit) => distance(u.pos, start) <= TOGETHER, isIn = (u: Unit) => u !== unit && (u.life === 'actif' || u.life === 'a_terre');
   // Le logement se referme derrière lui, butin compté. La police appelée vient quand même.
-  leaveHome(ctx, true);
+  // Celle où il entre à l'instant, elle, vient de s'ouvrir (`active.openHome`).
+  if (from !== null || homeDef(homes.active?.homeId ?? null)?.towerId !== tower.id) leaveHome(ctx, true);
   if (from !== null && c.by === 'ascenseur') ride(ctx, unit);
   // En « tenir », ses hommes gardent leur place, même tout près. Celui qui porte un blessé suit quand même.
   const holding = isHolding(state), stays = (u: Unit) => holding && u.carrying === null && u.carriedBy === null;
@@ -97,6 +101,10 @@ export function takeFloor(ctx: SimContext, unit: Unit, c: Take): void {
 
 /** Ouverte le jour, ou aux heures du lieu. Sinon fermée, sauf forcée, crochetée ou tenue par un habitant. */
 export function towerDoor(state: GameState, tower: TowerDef): 'ouverte' | 'fermee' | 'forcee' {
+  if (tower.house) {
+    const id = houseId(tower.id), door = doorState(state, id), { active } = state.homes;
+    return door === 'fermee' && active?.homeId === id && active.enteredBy !== null ? 'ouverte' : door;
+  }
   const marks = state.homes.towers?.[tower.id], { now } = state.time;
   if ((marks?.brokenUntil ?? 0) > now) return 'forcee';
   return (tower.venue ? isVenueOpen(state, tower.id) : !atNight(state)) || (marks?.openUntil ?? 0) > now ? 'ouverte' : 'fermee';
@@ -106,7 +114,7 @@ export const towerMarks = (state: GameState, towerId: string): TowerState => ((s
 /** Un habitant passe la porte : elle reste ouverte derrière lui, le temps de le suivre. Sans effet de jour. */
 export function holdDoor(ctx: SimContext, towerId: string): void {
   const { state, map } = ctx, tower = towerById(map, towerId);
-  if (!tower || tower.venue || !atNight(state)) return;
+  if (!tower || tower.venue || tower.house || !atNight(state)) return;
   const shut = towerDoor(state, tower) === 'fermee', marks = towerMarks(state, towerId);
   marks.openUntil = Math.max(marks.openUntil ?? 0, state.time.now + HOMES.tower.door.followSeconds);
   if (shut) ctx.emit({ type: 'tower_door', towerId, pos: { ...tower.door }, change: 'suivie' });
@@ -165,7 +173,8 @@ export function floorInteractions(state: GameState, unit: Unit): Interaction[] {
   const open = sheetOf(state, CITY);
   if (!open) {
     for (const t of CITY.towers) {
-      if (reachOf(unit.pos, t.door) > REACH) continue;
+      // La porte d'une maison : voir `homeInteractions`.
+      if (t.house || reachOf(unit.pos, t.door) > REACH) continue;
       const { hall } = state.homes, pos = { ...t.door };
       if (hall) {
         if (hall.lock) found.push({ id: `immeuble:${t.id}:appui`, label: 'Tourner', pos, command: { type: 'lock_try' }, reason: null });
@@ -179,7 +188,7 @@ export function floorInteractions(state: GameState, unit: Unit): Interaction[] {
     return found;
   }
   const { tower, plan, sheet: { floor } } = open, towerId = tower.id;
-  if (plan.exit) add(tower.venue ? 'Sortir' : "Sortir de l'immeuble", plan.exit.at, { type: 'take_floor', towerId, floor: null, by: 'porte' });
+  if (plan.exit) add(tower.venue || tower.house ? 'Sortir' : "Sortir de l'immeuble", plan.exit.at, { type: 'take_floor', towerId, floor: null, by: 'porte' });
   if (plan.back) add(tower.venue ? 'Sortir par derrière' : 'Sortir par la cour', plan.back.at, { type: 'take_floor', towerId, floor: null, by: 'cour' });
   if (plan.ladder) add("Descendre par l'échelle", plan.ladder.at, { type: 'take_floor', towerId, floor: null, by: 'echelle' });
   if (floor < tower.floors) add(`Monter à pied : ${floorName(floor + 1)}`, plan.stairs.at, { type: 'take_floor', towerId, floor: floor + 1, by: 'escalier' });

@@ -48,6 +48,24 @@ Ces deux commandes abîment la partie : prends-en une nouvelle, sans la garder.
 | 14 | Procès | Fais-toi arrêter avec un dossier contre toi | Une grande salle : bancs, toux, papiers. La salle murmure à chaque réponse. Le maillet au verdict |
 | 15 | Prison | Après une peine, joue une séance et change de pièce | Grilles, trousseau, rondes, voix lointaines. Réfectoire : couverts. Cour : dehors, mouettes. Atelier : lime, marteau. Sirène si l'évasion rate |
 
+## Vague 6 : taxi, Ferrailleurs, bonjour
+Mêmes conditions : nouvelle partie, `s` et `moi` collés dans la console. Le taxi et le salut se jouent sans console.
+
+| | Son | Commande ou geste | Ce que tu dois entendre |
+|---|---|---|---|
+| 16 | Taxi, il attend | Téléphone, contact taxi, « Envoie-moi une voiture » | Une voiture qui s'arrête, puis deux petits coups de klaxon, toujours les mêmes |
+| 17 | Taxi, à bord | Monte et donne une adresse | Portière, le compteur qui tinte. Puis le moteur et la rue, étouffés, comme derrière une vitre |
+| 18 | Taxi, passer le trajet | « Passer le trajet » | Un ronron calme, aucun vacarme. À l'arrivée : compteur, portière, et la rue revient d'un coup |
+| 19 | Les Ferrailleurs reculent | Attaque leur rue aux Terrasses, ou `repli()` | Sans lire : des hommes qui crient en s'éloignant, et leurs pas qui faiblissent. Pas un appel à l'attaque |
+| 20 | Bonjour rendu | E près d'un habitant paisible, ou `salut(true)` puis `salut(false)` | Chaleureux : deux notes qui montent. Froid : un son bas et court. Discret dans les deux cas |
+
+Les commandes de secours jouent l'événement seul, sans personne à l'écran :
+```js
+joue = (e) => { const sim = clan.sim(), vrai = sim.update; sim.update = (d) => { sim.update = vrai; return [...vrai.call(sim, d), e]; }; };
+repli = () => joue({ type: 'bark', kind: 'repli', unitId: -1, pos: { x: moi().x + 14, z: moi().z } });
+salut = (warm) => joue({ type: 'greeted', unitId: -1, warm, pos: { x: moi().x + 2, z: moi().z } });
+```
+
 ## Mesuré, pas entendu
 Rendu hors ligne avec le vrai code du jeu, musique coupée, rue vide de voitures et de passants.
 - 3 quartiers, 5 heures, 7 temps, soit 105 ambiances de 22 s : jamais de silence, jamais de saturation. L'écart entre la plus calme (nuit de brume en banlieue) et la plus forte (orage) est de 12 dB.

@@ -53,6 +53,14 @@ export function ground(g: G, s: GameState, view: MapView, level: Level): void {
       g.fillStyle = C.bati;
       g.fillRect(c.interior.cx - 0.5, c.interior.cz - 0.5, c.interior.w + 1, c.interior.d + 1);
     }
+    // Un quartier neuf porte en léger la couleur de son gang, puis celle du joueur quand il le contrôle. Les rues à prendre sont dessus, plus fortes.
+    map.districts.forEach((d, n) => {
+      const land = d.contour && d.gang && d.streetIds.length && isDistrictKnown(s, d.id) ? landOf(map).districts[n] : null;
+      if (!land || !visible(view, { x: land.x0, z: land.z0, w: land.x1 - land.x0, d: land.z1 - land.z0 })) return;
+      g.globalAlpha = 0.1;
+      g.fillStyle = s.districts[d.id].controlled ? C.equipe : GANG_COLORS[d.gang!];
+      g.fill(land.path);
+    });
     // Qui tient la rue, et les hachures d'une rue disputée.
     const clash = s.city.clash, m = s.mission;
     for (const id of map.streetIds) {

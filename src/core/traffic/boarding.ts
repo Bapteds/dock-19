@@ -9,7 +9,7 @@ import {
   type Vehicle, type VehicleId,
 } from '../types';
 import { isWalkable, lineOfSight } from '../world';
-import { bodyDistance, driverOf, fromLocal, hasCrew, isBought, isParked, isPushed, outOfOrder, shapeOf, toLocal, unitIn, vm, reachGap } from './common';
+import { bodyDistance, driverOf, fromLocal, hasCrew, isBought, isHired, isParked, isPushed, outOfOrder, shapeOf, toLocal, unitIn, vm, reachGap } from './common';
 import { clearDrive } from './drive';
 
 const B = TRAFFIC.board;
@@ -48,6 +48,7 @@ export function still(v: Vehicle): void {
 
 /** Quelqu'un d'un autre camp, debout, est à bord. */
 function heldBy(m: MissionState, v: Vehicle, u: Unit): boolean {
+  if (isHired(v)) return true;
   return v.seats.some((id) => {
     const o = unitIn(m, id);
     // Le vendeur assis à côté pendant un essai ne tient pas la voiture : on descend et on remonte.
@@ -116,7 +117,7 @@ export function execBoard(ctx: SimContext, m: MissionState, u: Unit, ref: Entity
     const to = rank ?? free.sort((a, b) => distance(a, u.pos) - distance(b, u.pos))[0] ?? body.pos;
     return { to };
   }
-  const civilian = vehicle && (vehicle.mode === 'circule' || vehicle.mode === 'fuite') && !hasCrew(vehicle);
+  const civilian = vehicle && (vehicle.mode === 'circule' || vehicle.mode === 'fuite' || vm(vehicle).taxi === 'attend') && !hasCrew(vehicle);
   if (left === null) {
     if (civilian) start(B.carjackTime);
     else if (!vehicle || !(vm(vehicle).ouvert || hasCrew(vehicle))) {
@@ -169,6 +170,7 @@ function board(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit, civilian: 
   if (first) {
     if (stolen) v.stolen = true;
     if (seen && team) { v.wanted = true; v.disguised = false; }
+    delete vm(v).taxi; delete vm(v).course;
     if (team && v.role !== 'livraison') v.role = 'equipe';
     else if (u.faction === 'gang' && v.role === 'ambiant') v.role = 'gang';
     vm(v).ouvert = true;

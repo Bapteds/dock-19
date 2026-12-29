@@ -5,7 +5,7 @@
  * Il suit les voies comme un véhicule appelé (`calls.ts`). `memo.port` dit où il en est :
  * `vient` -> `entre` -> `quai` -> `sort` -> plus rien, il repart comme les autres. Volé, il change de rôle et n'est plus un camion du port.
  */
-import { VEHICLES } from '../../data';
+import { TRAFFIC, VEHICLES } from '../../data';
 import { distance, isUpstairs } from '../query';
 import { createRng, seedRng } from '../rng';
 import type { EntityId, GameState, Lane, MapDef, MissionState, SimContext, Vec2, Vehicle, VehicleId } from '../types';
@@ -19,27 +19,17 @@ import { gateCenter, gateOf, isGateUp, moveGate } from './gate';
 import { manoeuvre, type Target } from './plan';
 
 const VENUE = 'fonderies_capitainerie', MODEL: VehicleId = 'camion';
+/** Distances et durées : voir `TrafficData.port`. */
+const { near: NEAR, far: FAR, hail: HAIL, stay: STAY, between: BETWEEN, again: AGAIN, giveUp: GIVE_UP, letOut: LET_OUT, alreadyThere: THERE } = TRAFFIC.port;
 // Réglages de structure, sans clé dans `src/data`.
-/** Équipe à moins de tant de mètres : le port travaille. Au-delà de `far`, hors de vue, tout est rangé. */
-const NEAR = 120, FAR = 190;
 /** Il attend le nez à tant de mètres du milieu de la barrière, compté sur sa voie : la place de tourner. */
 const BEFORE = 14;
 /** Le quai commence là, derrière la barrière ; décalage vers sa gauche, loin des conteneurs. */
 const INSIDE = 6.5, ASIDE = 0.7;
-/** Elle se lève quand il est à cette distance de son arrêt. */
-const HAIL = 24;
-/** Secondes sur le quai, et entre deux camions : au moins, puis en plus au plus. */
-const STAY = { min: 35, more: 50 }, BETWEEN = { min: 30, more: 60 };
-/** Pas de camion envoyé : nouvel essai après ce temps. */
-const AGAIN = 10;
-/** Bloqué devant l'entrée depuis ce temps : il renonce et reprend la route. */
-const GIVE_UP = 12;
 /** Entre deux tracés de manœuvre. */
 const RETRY = 1.5;
 /** Pour sortir, personne sur sa voie de `back` mètres avant à `front` mètres après l'endroit où il recule, plus ce que l'autre roule en `ahead` secondes. */
 const CLEAR = { back: 22, front: 8, ahead: 3 };
-/** Voiture de derrière la barrière, à cette distance : le gardien lui ouvre. */
-const LET_OUT = 10;
 
 export type PortStage = 'vient' | 'entre' | 'quai' | 'sort';
 
@@ -66,6 +56,7 @@ const stageOf = (v: Vehicle): PortStage | undefined => (isCalled(v) && (v.mode =
 
 /** Tirage à part : le hasard de la ville ne bouge pas parce qu'un camion passe. */
 const draw = ({ time }: GameState, salt: number): number => { const dice = seedRng(Math.floor(time.now * 20) * 31 + salt); return createRng(() => dice).next(); };
+const within = ([low, high]: readonly [number, number], share: number): number => low + share * (high - low);
 const quiet = (ctx: SimContext): SimContext => { const dice = seedRng(Math.floor(ctx.state.time.now * 20) * 31 + 7); return { ...ctx, rng: createRng(() => dice) }; };
 
 /** Un pas, avant la circulation. */
@@ -93,7 +84,7 @@ export function stepPort(ctx: SimContext, m: MissionState): void {
   memo.portA = now + AGAIN;
   if (!roomAt(ctx, m, MODEL, port.yard, 0.5)) return;
   // On arrive dans le quartier : une fois sur deux, il était déjà là.
-  if (first && unseen(ctx, m, port.yard) && draw(ctx.state, 2) < 0.5) {
+  if (first && unseen(ctx, m, port.yard) && draw(ctx.state, 2) < THERE) {
     const v = makeVehicle(quiet(ctx), MODEL, port.yard, port.heading, 'contrat', 'gare'), mem = vm(v);
     Object.assign(mem, { appel: 'sur_place', versX: port.gate.x, versZ: port.gate.z, port: 'quai' });
     vehicles.push(v);
@@ -107,7 +98,7 @@ export function stepPort(ctx: SimContext, m: MissionState): void {
 }
 /** Le prochain n'arrive pas tout de suite. Compté de son envoi, puis de son départ. */
 function rest({ state }: SimContext): void {
-  state.traffic.memo.portA = state.time.now + BETWEEN.min + draw(state, 1) * BETWEEN.more;
+  state.traffic.memo.portA = state.time.now + within(BETWEEN, draw(state, 1));
 }
 
 const stopFor = ({ lane, stop }: Port): Stop[] => [{ lane: lane.id, at: stop, pull: 0, cost: 0 }];
@@ -119,7 +110,7 @@ export function portStops(ctx: SimContext, v: Vehicle): Stop[] | null {
 function stay(ctx: SimContext, v: Vehicle): void {
   const mem = vm(v), { now } = ctx.state.time;
   mem.arriveA = now;
-  mem.departA = now + STAY.min + draw(ctx.state, 3) * STAY.more;
+  mem.departA = now + within(STAY, draw(ctx.state, 3));
 }
 
 /** Appelé par `calls` quand il est au bout de ses voies ou de sa manœuvre, ou qu'il ne peut pas aller plus loin. */

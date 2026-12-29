@@ -37,7 +37,7 @@ const { ville: V, file } = await charge({
   plus: `export * as JEU from ${src('sim.ts')}; export * as TYPES from ${src('types.ts')}; export * as Q from ${src('query.ts')}; export * as LIEU from ${src('world/geometry.ts')};
     export * as NAIT from ${src('world/spawn.ts')}; export * as NAPPE from ${src('world/sheet.ts')}; export * as REMISE from ${src('world/settle.ts')}; export * as TRAJETS from ${src('world/home/trips.ts')}; export * as HORLOGE from ${src('city/clock.ts')}; export { ESTATE } from ${src('../data/index.ts')};`,
 });
-const { JEU, TYPES, Q, LIEU, NAIT, NAPPE, REMISE, TRAJETS, HORLOGE, ESTATE, MONDE: W } = V, ville = W.getMap(), map = { ...ville, towers: ville.towers.filter((t) => !t.venue) };
+const { JEU, TYPES, Q, LIEU, NAIT, NAPPE, REMISE, TRAJETS, HORLOGE, ESTATE, MONDE: W } = V, ville = W.getMap(), map = { ...ville, towers: ville.towers.filter((t) => !t.venue && !t.house) };
 let fautes = 0;
 const dit = (ok, texte) => { if (!ok) fautes++; console.log(`${ok ? 'ok   ' : 'ECHEC'} ${texte}`); };
 const plans = opt.groupe === 'plans', towers = plans ? [] : map.towers.filter((t) => (opt.immeuble ? t.id === opt.immeuble : t.id.startsWith(`${opt.groupe}_`)));

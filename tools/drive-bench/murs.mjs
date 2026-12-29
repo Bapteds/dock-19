@@ -8,6 +8,7 @@ import { join } from 'node:path';
 const opt = (n, d) => { const i = process.argv.indexOf(`--${n}`), v = process.argv[i + 1]; return i < 0 ? d : v === undefined || v.startsWith('--') ? true : v; };
 const root = opt('src', join(import.meta.dirname, '../..')), { createServer } = await import(join(root, 'node_modules/vite/dist/node/index.js'));
 const vite = await createServer({ root, configFile: false, cacheDir: join(tmpdir(), `clan-murs-${process.pid}`), server: { middlewareMode: true, hmr: false, ws: false, watch: null }, optimizeDeps: { noDiscovery: true }, appType: 'custom', logLevel: 'error' });
+await vite.watcher.close(); // un fichier de src écrit par un autre pendant l'essai ferait recharger la ville à moitié
 const L = (p) => vite.ssrLoadModule(p), { createNewGame, createSim, createContext } = await L('/src/core/sim.ts'), { spawnVehicle } = await L('/src/core/traffic/index.ts');
 const { driveShape, shapeOf, touch, poseOf } = await L('/src/core/traffic/common.ts'), { worldAround } = await L('/src/core/traffic/bump.ts'), { stepDriven } = await L('/src/core/traffic/drive.ts'), { VEHICLES } = await L('/src/data/index.ts'), { windowFor } = await L('/src/core/world/window.ts'), { settleLevel } = await L('/src/core/world/deck.ts');
 const N = Number(opt('chocs', 600)), DETAIL = opt('detail', false), TRACE = Number(opt('trace', -1)), DT = 0.05, { hypot, sin, cos, abs, max, min, floor, PI, sign } = Math;

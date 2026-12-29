@@ -248,6 +248,8 @@ export interface TowerDef {
   yard?: Vec2;
   /** Un lieu de tous les jours (`MapDef.venues`), même `id`. `floors` y vaut 0, sauf à l'hôtel : ni ascenseur, ni palier, ni boîtes aux lettres au rez-de-chaussée. */
   venue?: boolean;
+  /** Une maison à cambrioler d'un quartier neuf (`homes.json`, `houses`) : `floors` vaut 0, une seule pièce d'habitation, `<bâtiment>/0/maison`. Pas un lieu, pas d'ascenseur ni de palier. */
+  house?: true;
 }
 
 // --- Lieux de tous les jours : centre commercial, supermarché, hôtel... Voir docs/grande-carte/ETAT-LIEUX.md ---
@@ -329,6 +331,8 @@ export interface VenueData {
   gains?: Partial<Record<VenueUse, VenueGain>>;
   /** Limite sûre du comptoir `blanchir` : argent sale par jour. Absent : ce lieu ne blanchit pas. */
   launder?: number;
+  /** Ce que vend chaque comptoir : clé = `VenueCounter.id`. Absent : rien à vendre. */
+  shelves?: Record<string, readonly SupplyId[]>;
   /** Boutiques, dans l'ordre du plan. Une seule, `salle`, s'il n'y en a pas d'autre. */
   shops?: Record<string, string>;
 }
@@ -901,7 +905,11 @@ export type VenueCommand =
 
 export type NpcCommand =
   /** En visant quelqu'un à portée de voix. Un passant léger est d'abord promu en `Unit`. */
-  | { type: 'demand'; target: { unitId: EntityId } | { walkerId: EntityId }; what: DemandId };
+  | { type: 'demand'; target: { unitId: EntityId } | { walkerId: EntityId }; what: DemandId }
+  /** À mains nues et sans masque, à un habitant paisible. Une fois par jour et par personne. */
+  | { type: 'greet'; target: { unitId: EntityId } | { walkerId: EntityId } }
+  /** En main propre, à un ami : une fleur, un parfum, un bijou du sac. */
+  | { type: 'give'; unitId: EntityId; goodId: EntityId };
 
 export type FinanceCommand =
   /** Devant un receleur. */
@@ -956,6 +964,9 @@ export type V3RejectReason =
 
 export type V3Event =
   // --- player ---
+  /** `npc`. `warm` : il le connaît et l'aime bien. */
+  | { type: 'greeted'; unitId: EntityId; warm: boolean; pos: Vec2 }
+  | { type: 'gift_given'; unitId: EntityId; good: GoodId; known: boolean; pos: Vec2 }
   | { type: 'player_out'; streetId: StreetId; followerIds: EntityId[] }
   /** `burglary` : expérience d'effraction gagnée pendant la sortie. `level` : nouveau niveau atteint, sinon null. */
   | { type: 'player_back'; cash: number; goods: number; burglary: number; level: number | null }

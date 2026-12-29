@@ -54,7 +54,7 @@ function kindOf(s: GameState, map: MapDef, b: BuildingPlacement): Kind {
   const venue = open ? map.venues?.find((v) => v.id === id) : undefined;
   if (venue) return venue.kind === 'hopital' ? 'public' : 'commerce';
   if (services.length || id === map.heist.buildingId || map.shops.some((x) => x.buildingId === id) || map.sites.some((x) => x.buildingId === id && x.id === 'bijouterie')) return 'commerce';
-  return genreOf(b)?.[2] ?? 'autre';
+  return genreOf(b)?.[2] ?? (map.towers.some((t) => t.id === id && t.house) ? 'logement' : 'autre');
 }
 
 let list: House[] = [], listAt = -1e9, listFor: GameState | null = null;
@@ -96,7 +96,7 @@ function nameOf(s: GameState, b: BuildingPlacement): string {
   const now = performance.now(), old = names.get(b.id);
   if (old && now - old.at < 1000) return old.text;
   const { title } = describe(s, { kind: 'batiment', id: b.id }, rectCenter(b.rect));
-  const text = title === 'Bâtiment' || (Object.values(HOME_NAMES) as string[]).includes(title) ? genreOf(b)?.[1] ?? '' : title;
+  const text = title === 'Bâtiment' || (Object.values(HOME_NAMES) as string[]).includes(title) ? genreOf(b)?.[1] ?? (title === 'Bâtiment' ? '' : 'Maison') : title;
   names.set(b.id, { at: now, text });
   return text;
 }

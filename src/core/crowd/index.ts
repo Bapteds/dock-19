@@ -7,13 +7,12 @@
  * `people.ts` : arriver, partir, devenir une `Unit`. `locals.ts` (V4) : les habitants parmi les passants. `reputation.ts` : ce que le quartier pense du clan.
  */
 import { CROWD } from '../../data';
-import { isTaped } from '../crime';
 import { V4_OPEN } from '../query';
 import { distance, isActive } from '../query';
 import { isParked } from '../traffic';
 import type { CrowdState, MissionState, SimContext, Vec2, Walker } from '../types';
 import { parkedCars } from '../world';
-import { APPROCHE, PLACE, num, teamGap, teamOf, townMission, type Crowd } from './common';
+import { APPROCHE, PLACE, num, scenesOf, teamGap, teamOf, townMission, type Crowd } from './common';
 import { armedUnits, dodgeCars, hearEvents, hearRing, report, stepFear } from './fear';
 import { stepMoves, watchProgress } from './move';
 import { netOf, warm } from './net';
@@ -54,7 +53,7 @@ function open(ctx: SimContext, mission: MissionState): Crowd {
     seated: new Uint8Array(spots), booked: new Uint8Array(spots),
     cluttered: cars.length > 0 || mission.props.length > 0 || mission.containers.length > 0,
     cars,
-    taped: V4_OPEN ? ctx.state.crime.calls.filter((e) => isTaped(ctx.state, e)).map((e) => e.pos) : [],
+    taped: V4_OPEN ? scenesOf(ctx.state) : [],
   };
   for (const w of crowd.walkers) {
     if (w.spot < 0) continue;

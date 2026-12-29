@@ -84,8 +84,8 @@ export function note({ state }: SimContext, contact: Contact | null, key: string
 export function streetName(at: StreetId | Where): string {
   return inSentence(typeof at === 'string' ? STREETS[at].name : placeOf(getMap(), at));
 }
-/** « le port », « le centre ». */
-export const quarterName = (id: DistrictId): string => (id === 'centre' ? 'le centre' : inSentence(DISTRICTS[id].name).toLowerCase());
+/** « le Port », « les Lilas », « le centre ». */
+export const quarterName = (id: DistrictId): string => (id === 'centre' ? 'le centre' : inSentence(DISTRICTS[id].name));
 /** « 40 secondes », « 2 minutes ». */
 export function spanOf(seconds: number): string {
   const s = Math.max(5, Math.ceil(seconds / 5) * 5);

@@ -6,13 +6,14 @@ import type { ComponentChildren } from 'preact';
 import { driveSettings } from '../app/api';
 import type { KeyAction } from '../app/keys';
 import { isPhoneOut } from '../core/phone';
-import { distance, isActive, isUpstairs } from '../core/query';
+import { distance, isActive, isUpstairs, vehicleById } from '../core/query';
 import type { Command, GameState, Unit } from '../core/types';
-import { homeById, homeFacts, isVenueOpen, venueAt, venueState } from '../core/world';
+import { homeState, isVenueOpen, streetHomesOf, venueAt } from '../core/world';
 import { VENUES } from '../data';
 import { isAlerted } from './blame';
 import { ride } from './cars';
 import { hero, isDirectView, others, proposal } from './direct';
+import { isBurglar, isGuest, isWelcome } from './guest';
 import { keyLabel, keyNames, moveLabel } from './keyboard';
 import { currentDistrict } from './map';
 import { adviceLine, strolling } from './places';
@@ -70,6 +71,8 @@ export function watchGuides(s: GameState): void {
   if (me && !isActive(me)) { closeGuide(); return; }
   // Le téléphone sorti a ses propres conseils.
   if (isPhoneOut(s)) { closeGuide(); return; }
+  // Passager, d'un taxi ou d'un de ses hommes : rien à conduire. Les touches utiles sont près de la voiture.
+  if (me && me.vehicleId !== null && vehicleById(s, me.vehicleId)?.seats[0] !== me.id) { trip = false; closeGuide(); return; }
   const jail = inPrison(s);
   // Les mains vides, entre des murs : les conseils de la rue attendent la sortie.
   if (jail && store.local.guide !== 'prison') closeGuide();
@@ -77,7 +80,7 @@ export function watchGuides(s: GameState): void {
   if (!driving) trip = false;
   // Au volant, les touches de la marche n'aident plus, et l'inverse.
   // Sorti du magasin ou passé client : ce conseil ne parle plus de ce qu'il a devant lui.
-  if ((store.local.guide === 'dedans' && !isBurglar(s)) || (store.local.guide === 'client' && !isCustomer(s))) closeGuide();
+  if ((store.local.guide === 'dedans' && !isBurglar(s)) || (store.local.guide === 'client' && !isCustomer(s)) || (store.local.guide === 'invite' && !isGuest(s))) closeGuide();
   if (me && store.local.guide === (driving ? 'perso' : 'volant')) finishGuide();
   // L'annonce de la sortie dit déjà quoi faire : le reste attend qu'elle soit lue.
   if (store.local.guide || store.local.announce) return;
@@ -91,15 +94,11 @@ export function watchGuides(s: GameState): void {
 }
 /** Le premier vol, au moment où chaque chose se présente. */
 function theft(s: GameState, me: Unit): (GuideId | false)[] {
-  const { active, list } = s.homes, inside = isBurglar(s);
-  const near = !inside && me.vehicleId === null && !isUpstairs(me.pos) && store.api.map.homes.some((h) => distance(h.doorOutside, me.pos) < DOOR && list[h.id]!.restUntil <= s.time.now);
+  const inside = isBurglar(s);
+  // La soirée d'un ami : rien d'autre, ni vol ni receleur.
+  if (isGuest(s)) return ['invite'];
+  const near = !inside && me.vehicleId === null && !isUpstairs(me.pos) && streetHomesOf(store.api.map).some((h) => distance(h.doorOutside, me.pos) < DOOR && homeState(s, h.id).restUntil <= s.time.now && !isWelcome(s, h.id));
   return [isCustomer(s) && 'client', near && 'maison', inside && 'dedans', !inside && s.player.bag.length > 0 && 'vendre'];
-}
-/** Chez quelqu'un où il n'a rien à faire. Une boutique ouverte où il est entré par la porte, son logement ou sa chambre louée : non. */
-function isBurglar(s: GameState): boolean {
-  const { active } = s.homes, home = active?.enteredBy ? homeById(store.api.map, active.homeId) : null;
-  if (!home || homeFacts(s, home.id)?.owned || venueState(s, home.id.split('/')[0]!).room?.homeId === home.id) return false;
-  return home.kind !== 'commerce' || active!.enteredBy !== 'cle';
 }
 /** Dans un lieu ouvert où un comptoir vend, sans avoir forcé la porte. Devant un comptoir qui ne vend rien, le conseil se tait. */
 function isCustomer(s: GameState): boolean {
@@ -159,6 +158,7 @@ export function GuideCard() {
     ville: ['Ici, un autre gang tient les rues', <><K of="carte" /> la carte de la ville</>],
     maison: ['Cette maison se cambriole', <HomeLine />, 'La nuit, ou quand il n\'y a personne'],
     dedans: [<>Devant un meuble, <K of="agir" /> fouiller</>, <><K of="accroupi" /> te baisser, sans bruit</>, <><K of="sac" /> ton sac : prends ce qui vaut le plus</>],
+    invite: ['Passe la soirée, puis repars par la porte'],
     client: [<>Au comptoir, <K of="agir" /> pour acheter</>],
     prison: ['Gagne des alliés, ou travaille à l\'atelier', 'Prépare ton évasion dans les cellules'],
     vendre: ['Un receleur rachète ça contre de l\'argent sale', <><K of="carte" /> pour le trouver</>],

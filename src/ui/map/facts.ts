@@ -3,17 +3,17 @@ import { clockOf } from '../../core/city/clock';
 import { watchedFoes } from '../../core/combat/remote';
 import { contractById, contractMarks } from '../../core/contracts';
 import { caseById, knownCases } from '../../core/crime';
-import { buildingAt, districtOf, flatOf, homeOf, isDistrictKnown, isPlaceKnown, knownPeople, personIdOf, sightOf, stepOf, targetPos as destination, wayAt } from '../../core/nav';
+import { buildingAt, districtOf, flatOf, homeOf, isDistrictKnown, isPlaceKnown, knownPeople, personIdOf, publicAt, sightOf, stepOf, targetPos as destination, wayAt } from '../../core/nav';
 import { mailboxes, personOf } from '../../core/npc';
-import { inMap, V4_OPEN, wayAt as roadAt, wayGap } from '../../core/query';
+import { agreeWith, inMap, V4_OPEN, wayAt as roadAt, wayGap } from '../../core/query';
 import { distance, manById, rectCenter, rectDistance } from '../../core/query';
-import type { CivicId, EntityId, GameState, RemoteTarget, Vec2, VenueUse, WayDef } from '../../core/types';
+import type { CivicId, DistrictId, EntityId, GameState, MapDef, RemoteTarget, StreetId, Vec2, VenueUse, WayDef } from '../../core/types';
 import { floorName, flatsOf, homeById, homeFacts, homeState, sheetLayout, streetDifficulty, venueById, venueState, type HomeFacts } from '../../core/world';
-import { BUSINESS, CONTRACTS, DISTRICTS, GANGS, HOMES, SHOPS, STREETS } from '../../data';
+import { BUSINESS, CONTRACTS, DISTRICTS, ENEMIES, GANGS, HOMES, SHOPS, STREETS } from '../../data';
 import type { IconId } from '../icons';
 import { businessIn, siteName } from '../places';
 import { store } from '../store';
-import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, emptyText, foesText, money, pct, targetName, v3Open, zoneName } from '../text';
+import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, emptyText, foesText, money, pct, targetName, unlockHint, v3Open, zoneName } from '../text';
 import { CASE_STATUS, CRIMES, TARGETS, WARNINGS, hourOf } from '../text-v4';
 import { shutNote } from '../venues';
 import { isMain } from './base';
@@ -38,7 +38,7 @@ export interface Facts {
 const holder = (s: GameState, w: WayDef | null): string => {
   if (!w?.streetId) return '';
   const street = s.streets[w.streetId];
-  return street.owner === 'joueur' ? `${STREETS[w.streetId].name}, à toi` : `${STREETS[w.streetId].name}, tenue par ${GANGS[street.gang].name.replace(/^L/, 'l')}`;
+  return street.owner === 'joueur' ? `${STREETS[w.streetId].name}, à toi` : `${STREETS[w.streetId].name}, ${agreeWith(STREETS[w.streetId].name, 'tenu')} par ${GANGS[street.gang].name.replace(/^L/, 'l')}`;
 };
 
 /** « 4e étage, porte B ». */
@@ -115,15 +115,16 @@ function building(s: GameState, id: string, main = false): Facts {
     if ((venueState(s, id).bannedUntil ?? 0) > now) lines.push('On ne te sert plus ici');
     for (const c of [...venue.outside, ...((inside && sheetLayout(inside, 0).venue?.counters) ?? [])]) actions.push(VENUE_ACTIONS[c.use]);
   }
-  const home = open ? homeFacts(s, id) : null, def = home && homeById(map, id);
+  // Une maison des quartiers neufs a son logement à part : `<bâtiment>/0/maison`.
+  const homeId = map.towers.some((t) => t.id === id && t.house) ? `${id}/0/maison` : id, home = open ? homeFacts(s, homeId) : null, def = home && homeById(map, homeId);
   if (home && def) {
     names.push(def.kind === 'commerce' ? 'Boutique' : HOME_NAMES[def.level]);
     if (!home.owned) {
       homeLines(home, now, lines, actions);
-      team ??= { type: 'maison', homeId: id };
+      team ??= { type: 'maison', homeId };
     }
   }
-  const tower = open ? map.towers.find((t) => t.id === id && !t.venue) : undefined;
+  const tower = open ? map.towers.find((t) => t.id === id && !t.venue && !t.house) : undefined;
   let flats: Facts['flats'];
   if (tower) {
     names.push('Immeuble');
@@ -163,6 +164,18 @@ function contract(s: GameState, x: Extract<Subject, { kind: 'contrat' }>): Facts
   return { ...facts, title: c.target.name, also: `${TARGETS[c.target.kind]}, ${CONTRACTS.goals[c.goal].name.toLowerCase()}`, lines: [...facts.lines, ...wait], actions: ['Suivre, observer'] };
 }
 
+/** Ce que la rue apporte avec elle : ses commerces à protéger, et son relais. */
+function holdings(map: MapDef, id: StreetId): string[] {
+  const shops = map.shops.filter((x) => x.streetId === id).length, relay = map.relays.some((r) => r.streetId === id);
+  const list = [...(shops ? [`${shops} commerce${shops > 1 ? 's' : ''}`] : []), ...(relay ? ['un relais'] : [])];
+  return list.length ? [list.join(' et ').replace(/^u/, 'U')] : [];
+}
+/** Le chef du quartier, tant qu'il n'est pas battu. null : personne. */
+export function chiefOf(s: GameState, id: DistrictId): string | null {
+  const d = store.api.map.districts.find((o) => o.id === id);
+  if (!d?.gang || !d.boss || !ENEMIES[d.boss].boss || s.districts[id].bossBeaten) return null;
+  return GANGS[d.gang].bossNames?.[id] ?? ENEMIES[d.boss].name;
+}
 export function describe(s: GameState, x: Subject, at: Vec2): Facts {
   const { map } = store.api, none = { lines: [], actions: [], team: null };
   switch (x.kind) {
@@ -173,10 +186,10 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
       const id = w.streetId, area = districtOf(map, at);
       if (!isDistrictKnown(s, area)) return { ...none, title: w.name, owner: 'Quartier inconnu', actions: ['Y aller pour le découvrir'] };
       if (!id) return { ...none, title: w.name, owner: area === null ? 'À personne' : `${zoneName(area)}, à personne` };
-      const street = s.streets[id], mine = street.owner === 'joueur', warned = street.attack?.warned, foes = watchedFoes(s, id);
+      const chief = chiefOf(s, map.streets[id].districtId), street = s.streets[id], mine = street.owner === 'joueur', warned = street.attack?.warned, foes = watchedFoes(s, id);
       return {
-        title: w.name, owner: mine ? 'À toi' : `Tenue par ${GANGS[street.gang].name.replace(/^L/, 'l')}`,
-        lines: [mine ? warned ? `Attaquée dans ${clock(street.attack!.at - s.time.now)}` : 'Calme' : `Difficulté ${streetDifficulty(s, id)}`, ...(foes ? [`En face : ${foesText(foes)}`] : []), ...(s.city.clash?.streetId === id ? ['Guerre de gangs en ce moment'] : [])],
+        title: w.name, owner: mine ? 'À toi' : `${agreeWith(w.name, 'Tenu')} par ${GANGS[street.gang].name.replace(/^L/, 'l')}`,
+        lines: [mine ? warned ? `${agreeWith(w.name, 'Attaqué')} dans ${clock(street.attack!.at - s.time.now)}` : 'Calme' : `Difficulté ${streetDifficulty(s, id)}`, `${mine ? 'Rapporte' : 'Rapporterait'} ${money(STREETS[id].incomePerMinute)} par minute`, ...holdings(map, id), ...(chief && !mine && map.districts.some((d) => d.bossStreet === id) ? [`Le chef y est : ${chief}`] : []), ...(mine || s.unlocks.includes(id) ? [] : [unlockHint(id)]), ...(foes ? [`En face : ${foesText(foes)}`] : []), ...(s.city.clash?.streetId === id ? ['Guerre de gangs en ce moment'] : [])],
         actions: mine ? ['Défendre, surveiller'] : s.unlocks.includes(id) ? ['Prendre la rue', 'Surveiller'] : [], team: { type: 'rue', streetId: id },
       };
     }
@@ -220,6 +233,9 @@ export function underPoint(s: GameState, p: Vec2): Subject {
   if (lone) return { kind: 'civique', id: lone.id };
   const id = buildingAt(map, p);
   if (id && isDistrictKnown(s, districtOf(map, p)) && isPlaceKnown(s, id) && map.entrances.some((e) => e.buildingId === id)) return { kind: 'batiment', id };
+  // La zone à prendre déborde sur les trottoirs : l'emblème du gang ouvre toujours la fiche de la rue.
+  const front = id ? undefined : map.streetIds.find((x) => rectDistance(p, map.streets[x].captureZone) === 0), prize = front && map.ways.find((w) => w.streetId === front);
+  if (prize) return { kind: 'voie', id: prize.id };
   const way = id ? null : map.ways.filter((w) => wayGap(w, p) === 0).sort((a, b) => Number(a.streetId === null) - Number(b.streetId === null))[0];
   return way ? { kind: 'voie', id: way.id } : { kind: 'point', pos: p };
 }
@@ -242,7 +258,7 @@ export function goalOf(s: GameState, from: Vec2): { name: string; pos: Vec2; lef
     const x: Subject = target.type === 'batiment' ? { kind: 'batiment', id: target.buildingId, door: target.entranceId ?? target.buildingId } : target.type === 'homme' ? { kind: 'homme', manId: target.manId } : target.type === 'repere' ? { kind: 'repere', id: target.markerId } : { kind: 'point', pos: target.pos };
     // « Y aller » depuis un contrat pose un point : il porte le nom de celui qu'on va voir, pas celui de la rue ou du carrefour.
     const mark = V4_OPEN && target.type === 'point' ? contractMarks(s).find((m) => m.what !== 'menace' && distance(m.pos, pos) < 1) : undefined, deal = mark && contractById(s, mark.contractId);
-    goalMemo = { key, name: deal ? (mark.what === 'rendu' ? CONTRACTS.clients[deal.clientId].name : deal.target.name) : civic ? civic.name : describe(s, x, pos).title };
+    goalMemo = { key, name: deal ? (mark.what === 'rendu' ? CONTRACTS.clients[deal.clientId].name : deal.target.name) : civic ? civic.name : publicAt(store.api.map, target)?.name ?? describe(s, x, pos).title };
   }
   // À l'étage, le trajet s'arrête à l'ascenseur ou à la sortie : ses mètres ne sont pas ceux de la destination.
   const step = stepOf(s, store.api.map), halt = step && (step.what === 'ascenseur' || step.what === 'sortir') ? step : null;

@@ -12,6 +12,7 @@ const { chromium } = need('playwright-core');
 const { createServer } = await import(join(ROOT, 'node_modules/vite/dist/node/index.js'));
 mkdirSync(join(OUT, 'vues'), { recursive: true });
 const vite = await createServer({ root: ROOT, configFile: false, base: './', cacheDir: join(tmpdir(), 'clan-volant'), server: { port: PORT, strictPort: true, hmr: false, watch: null }, logLevel: 'error' });
+await vite.watcher.close(); // un fichier de src écrit par un autre pendant l'essai ferait recharger la ville à moitié
 await vite.listen();
 const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal', '--autoplay-policy=no-user-gesture-required'] });
 const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });

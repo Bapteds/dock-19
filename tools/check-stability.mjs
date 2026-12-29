@@ -88,7 +88,8 @@ T.ancienne.streets.unshift({ id: 'essai_rue', name: "Rue de l'Essai", kind: 'pet
       addBuilding(T, 'essai_boutique', 'boutique_a', [20, 40]); T.people.places.commerce.unshift('essai_boutique');
       T.people.second.count = 300;
     },
-    reste: (_map, _q, T) => T.seats === 835 || `${T.seats} habitants au lieu de 835`,
+    // 535 d'avant la vague 6, 13 dans les maisons des Lilas, 300 de l'essai.
+    reste: (_map, _q, T) => T.seats === 848 || `${T.seats} habitants au lieu de 848`,
   },
 };
 
@@ -99,6 +100,7 @@ async function survey(essai) {
     root: ROOT, configFile: false, cacheDir: join(tmpdir(), 'clan-stabilite'), appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true },
     server: { middlewareMode: true, hmr: false, ws: false, watch: null },
   });
+  await vite.watcher.close(); // un fichier de src écrit par un autre pendant l'essai ferait recharger la ville à moitié
   const L = (p) => vite.ssrLoadModule(p);
   const T = {};
   if (essai) {

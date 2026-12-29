@@ -19,6 +19,8 @@ import { bodyInReach } from './victim';
 const REACH = PHONE.shopRange;
 /** Où trouver ceux qui exercent un métier. */
 function placeOf(id: TradeId): Vec2 | null {
+  // Son numéro est connu de tous : il ne se demande pas.
+  if (id === 'taxi') return null;
   const map = getMap();
   if (id === 'informateur') return map.shops.find((s) => s.id === 'bar_marins')?.door ?? null;
   return map.services.find((s) => s.kind === (id === 'medecin' ? 'hopital' : 'concessionnaire'))?.pos ?? null;

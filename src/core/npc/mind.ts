@@ -1,5 +1,5 @@
 /** Une tête : percevoir, douter, vérifier, réagir. Étalé dans le temps, simplifié avec la distance. */
-import { AI, NPC, PLAYER } from '../../data';
+import { AI, HOMES, NPC, PLAYER } from '../../data';
 import { cellCenter, distance, isActive, isUpstairs, rectCenter } from '../query';
 import { type GameEvent, type Mind, type NoticeCause, type Unit, type Vec2 } from '../types';
 import { inHome, interiorOf, isVenueOpen } from '../world';
@@ -7,11 +7,12 @@ import {
   HOLD_SUSPICION, THINK_TICKS, createMind, getPoint, go, hold, isHome, isInside, nearestTeam, num, onMap, sees, setMode, setPoint, temperOf, type Scene,
 } from './common';
 import { stepDemand } from './demand';
+import { isHosting, isInvited } from './host';
 import { TALK } from './phone';
 import { act, alarm, answered, cutCall, decide, endCall, face, isStartled, react, startCall, strike } from './react';
 import { isShopping, loudness, watch } from './senses';
 import { noticeDoors, sawBrokenDoor } from './tower/neighbours';
-import { folkOfVenue, mayCall, openVenue } from './venue/rules';
+import { folkOfVenue, isAfterHours, mayCall, openVenue } from './venue/rules';
 import { addGrudge, grudgeOf, noteSight } from './witness';
 
 // Réglages techniques.
@@ -81,15 +82,17 @@ export function hear(s: Scene, events: readonly GameEvent[]): void {
         // Entre habitants, seul un cri inquiète.
         const cry = e.cause === 'cri';
         // Une sonnerie est faite pour réveiller, et ce n'est pas la sienne.
-        const ring = e.cause === 'telephone';
+        const ring = e.cause === 'telephone', guest = isInvited(s);
         if (!cry && e.unitId !== null && !ours(e.unitId)) break;
         // Dans le hall et le couloir d'un immeuble, tout le monde passe : seul compte ce qu'on entend dans le logement ouvert.
-        if ((e.cause === 'pas' || e.cause === 'ascenseur') && isUpstairs(e.pos) && !(s.def && inHome(ctx.map, s.def, e.pos))) break;
+        // Un lieu fermé est vide : le vigile y entend courir.
+        if ((e.cause === 'pas' || e.cause === 'ascenseur') && isUpstairs(e.pos) && !(s.def && inHome(ctx.map, s.def, e.pos)) && !isDeserted(s)) break;
+        const radius = e.cause === 'pas' && e.radius >= PLAYER.noise.run && isDeserted(s) ? e.radius * HOMES.venue.night.echo : e.radius;
         each((mind, u) => {
           if (mind.residentId === null || mind.unitId === e.unitId || mind.mode === 'alerte') return;
-          // Des clients marchent, poussent la porte et ont un téléphone.
-          if ((e.cause === 'pas' || e.cause === 'porte' || e.cause === 'telephone') && (folkOfVenue(mind) === null ? isShopping(s, mind) : isBusy(s))) return;
-          const heard = loudness(s, mind, u, e.pos, e.radius, ring ? TALK.ringAsleep : undefined);
+          // Des clients, un invité marchent, poussent la porte et ont un téléphone.
+          if ((e.cause === 'pas' || e.cause === 'porte' || e.cause === 'telephone') && (folkOfVenue(mind) === null ? guest || isShopping(s, mind) : isBusy(s))) return;
+          const heard = loudness(s, mind, u, e.pos, radius, ring ? TALK.ringAsleep : undefined);
           if (heard > 0) raise(s, mind, NPC.hearing.suspicion * heard * (cry ? CRY_MULT : ring ? TALK.ringMult : 1), 'bruit', e.pos, NPC.suspicion.alerteAt - 1);
         });
         break;
@@ -128,6 +131,9 @@ function isBusy(s: Scene): boolean {
   return here !== null && isVenueOpen(s.ctx.state, here.venue.id);
 }
 
+/** Lieu fermé, le temps de sortir passé : plus personne n'a de raison d'y marcher. */
+const isDeserted = (s: Scene): boolean => isAfterHours(s) && openVenue(s.ctx.state, s.ctx.map) !== null;
+
 /** Un corps sous ses yeux : plus de doute possible. */
 export function shock(s: Scene, unitId: number, where: Vec2): void {
   const mind = s.npc.minds[unitId], u = s.byId.get(unitId);
@@ -157,11 +163,23 @@ export function stepMinds(s: Scene): void {
       if (mind.reaction === 'se_battre') strike(s, mind, u);
       else if (mind.look && mind.reaction !== 'se_cacher') face(s, u, mind.look);
     } else if (mind.mode === 'mefiant') scan(s, mind, u);
+    else attend(s, mind, u);
     if (tick < mind.nextThinkTick) continue;
     const gap = nearestTeam(s, u.pos);
     mind.nextThinkTick = tick + THINK_TICKS * (gap > NPC.fullRange ? FAR_MULT : 1);
     if (gap <= NPC.simpleRange) think(s, mind, u, gap <= NPC.fullRange);
   }
+}
+
+/** Calme : il se tourne vers celui qui le salue, ou qu'il reçoit chez lui. */
+function attend(s: Scene, mind: Mind, u: Unit): void {
+  const { memo } = mind;
+  if (memo.salueA !== undefined) {
+    if (s.now < num(memo, 'salueA')) { if (mind.look) face(s, u, mind.look); return; }
+    delete memo.salueA;
+    mind.look = null;
+  }
+  if (s.player && isHosting(s, mind) && isInside(s, s.player.pos)) face(s, u, s.player.pos);
 }
 
 /** Rentré pendant le vol, on l'entend marcher tant qu'on ne le voit pas. Pour le joueur seul : `hear` ignore les pas des habitants. */
@@ -235,7 +253,7 @@ function perceive(s: Scene, mind: Mind, u: Unit, dt: number): void {
     noteSight(ctx.state, ctx.map, memo, u.pos);
     if (memo.vuVisage === true && mind.residentId !== null) {
       npc.memo[`visage_${mind.residentId}`] = true;
-      if (mind.mode !== 'alerte' && grudgeOf(ctx.state, mind.residentId)?.sawFace && (memo.averti !== true || isInside(s, seen.unit.pos))) {
+      if (mind.mode !== 'alerte' && grudgeOf(ctx.state, mind.residentId)?.sawFace && (memo.averti !== true || isInside(s, seen.unit.pos)) && !isInvited(s)) {
         raise(s, mind, 100, 'souvenir', seen.unit.pos);
         return;
       }
@@ -289,8 +307,11 @@ function check(s: Scene, mind: Mind, u: Unit): void {
 function live(s: Scene, mind: Mind, u: Unit): void {
   const { memo } = mind;
   if (mind.asleep) { hold(s, u); return; }
+  if (memo.salueA !== undefined) return;
   const coming = memo.seuilA !== undefined;
   delete memo.seuilA;
+  // Celle qui reçoit reste avec son invité : `phone` lui dit où aller, et la retire.
+  if (memo.hote !== undefined) return;
   // Client, employé, vigile : `venue/` les conduit.
   if (folkOfVenue(mind) !== null) return;
   // Un passant, ou un habitant dont la maison s'est refermée avant qu'il entre.

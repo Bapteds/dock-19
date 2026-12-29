@@ -34,8 +34,9 @@ export const GANG_IDS = join('gang', ORIGIN.gangs, gangs, QUARTERS.flatMap((q) =
 export const STREET_IDS = join('rue à prendre', ORIGIN.streets, streets, QUARTERS.flatMap((q) => Object.keys(q.fronts ?? {})));
 export const SHOP_IDS = join('commerce', ['epicerie', 'cantine', 'bar_marins', 'tailleur', 'horloger', 'fleuriste', 'kiosque'], shops, QUARTERS.flatMap((q) => Object.keys(q.shops ?? {})));
 /** Lieux des coups signature, en plus de l'épicerie (`map.heist`). Leurs plans sont dans `world/city.ts`. */
-export const SITE_IDS: readonly string[] = ['entrepot_port', 'bijouterie'];
-export const FENCE_IDS = join('receleur', ['brocanteur', 'marin', 'galeriste'], finance.fences, []);
+/** Un coup qui n'a pas encore de plan n'est pas dans `map.sites` : il n'existe pour personne, sauf dans `state.sites`. */
+export const SITE_IDS: readonly string[] = ['entrepot_port', 'bijouterie', 'train_fret', 'coffre_banque', 'vente_encheres'];
+export const FENCE_IDS = join('receleur', ['brocanteur', 'marin', 'galeriste', 'bricoleur', 'antiquaire', 'garagiste'], finance.fences, []);
 
 for (const q of QUARTERS) {
   const gang = q.district?.gang;

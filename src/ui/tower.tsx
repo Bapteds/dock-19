@@ -7,12 +7,12 @@ import { mailboxes } from '../core/npc';
 import { PLAYER } from '../data';
 import { distance, isActive } from '../core/query';
 import { checkCommand } from '../core/sim';
-import { floorName, floorOf, sheetOf, venueById } from '../core/world';
+import { floorName, floorOf, sheetOf } from '../core/world';
 import type { Command, GameState, LockTest, SheetLayout, TowerDef, Unit } from '../core/types';
 import { hero, isDirectView } from './direct';
 import { keyLabel } from './keyboard';
 import { store, useMission } from './store';
-import { REASONS } from './text';
+import { REASONS, floorTitle } from './text';
 
 const REACH = PLAYER.interactDistance;
 /** Millisecondes pour taper le deuxième chiffre d'un étage, dans un immeuble de dix étages ou plus. */
@@ -168,8 +168,7 @@ export function Mailboxes() {
 }
 /** « 4e étage », net en arrivant, puis plus pâle. */
 export function FloorTag() {
-  useMission((_, s) => `${here(s)?.floor ?? ''}|${store.local.lift !== null}`);
+  useMission((_, s) => { const at = here(s); return `${at ? `${at.tower.id} ${at.floor}` : ''}|${store.local.lift !== null}`; });
   const at = here(store.api.getState()!);
-  // Au rez-de-chaussée d'un lieu, son nom dit plus que l'étage.
-  return at && !store.local.lift ? <p class="etage-ici" key={at.floor}>{(at.floor === 0 && at.tower.venue && venueById(store.api.map, at.tower.id)?.name) || floorName(at.floor)}</p> : null;
+  return at && !store.local.lift ? <p class="etage-ici" key={at.floor}>{floorTitle(store.api.map, at.tower, at.floor)}</p> : null;
 }

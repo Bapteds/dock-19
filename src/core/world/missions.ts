@@ -9,6 +9,8 @@ import {
   type MissionOutcome, type MissionStage, type MissionState, type Objective, type ObjectiveId, type RejectReason,
   type SimContext, type StreetId, type Unit, type Vec2, type WorldCommand,
 } from '../types';
+// Le fichier lui-même, jamais `../nav` : il lit `world`, et rien n'est appelé au chargement.
+import { driveTime } from '../nav/route';
 import { findPath } from './geometry';
 import { CITY } from './city';
 import { clearSlots } from './garages';
@@ -27,7 +29,7 @@ import { stepRadio } from './phone';
 import { stepScenes } from './scenes';
 import { isAtPeace } from './spots';
 import { stepVisitors } from './visitors';
-import { attackDelayMult, noteCapture, noteLoss, streetSquad } from './turf';
+import { attackDelayMult, isWhollyHeld, noteCapture, noteLoss, sameDistrict, streetSquad } from './turf';
 
 type StartCommand = Extract<WorldCommand, { type: 'start_mission' }>;
 
@@ -35,18 +37,36 @@ type StartCommand = Extract<WorldCommand, { type: 'start_mission' }>;
 // Rues et contre-attaques
 // ---------------------------------------------------------------------------
 
-export function scheduleAttack(ctx: SimContext, streetId: StreetId, delay: number): void {
-  const { state } = ctx;
-  const gap = MISSIONS.defense.minGap;
-  let at = state.time.now + delay * attackDelayMult(state, streetId);
-  // Deux assauts restent espacés : on doit pouvoir défendre chaque rue, et souffler entre deux.
-  for (let i = 0; i < ctx.map.streetIds.length; i++) {
-    for (const other of ctx.map.streetIds) {
-      const attack = state.streets[other].attack;
+const alerts = new Map<StreetId, number>();
+/** Secondes d'alerte avant l'assaut de cette rue : de quoi y aller en voiture depuis la planque. Un trajet cherché une fois par rue : ni l'une ni l'autre ne bougent. */
+export function alertOf(streetId: StreetId): number {
+  let alert = alerts.get(streetId);
+  if (alert === undefined) alerts.set(streetId, (alert = Math.min(MISSIONS.defense.alertMax, MISSIONS.defense.warning + driveTime(CITY, CITY.hideout.vehicleSpawn.pos, rectCenter(CITY.streets[streetId].captureZone)))));
+  return alert;
+}
+/** Premier instant libre à partir de `at` : deux assauts restent espacés, on doit pouvoir défendre chaque rue, et souffler entre deux. */
+function freeTime(state: GameState, streetId: StreetId, at: number): number {
+  const held = isWhollyHeld(state, streetId), { streetIds } = CITY;
+  for (let i = 0; i < streetIds.length; i++) {
+    for (const other of streetIds) {
+      const { attack } = state.streets[other], gap = held && sameDistrict(streetId, other) ? MISSIONS.defense.heldGap : MISSIONS.defense.minGap;
       if (other !== streetId && attack && Math.abs(attack.at - at) < gap) at = attack.at + gap;
     }
   }
-  state.streets[streetId].attack = { at, warned: false };
+  return at;
+}
+export function scheduleAttack(ctx: SimContext, streetId: StreetId, delay: number): void {
+  const { state } = ctx, street = state.streets[streetId], { now } = state.time;
+  // Un assaut annoncé qu'on remplace vient d'avoir lieu, sauf si une trêve le remet : dans un quartier tenu en entier, le calme se compte depuis lui.
+  const rest = street.attack?.warned && isWhollyHeld(state, streetId) && !isAtPeace(state, street.gang, streetId) ? MISSIONS.defense.heldGap : 0;
+  street.attack = { at: freeTime(state, streetId, now + Math.max(delay * attackDelayMult(state, streetId), alertOf(streetId), rest)), warned: false };
+}
+/** La dernière rue du quartier vient de tomber : les assauts déjà prévus s'écartent. Celui qui est annoncé ne bouge plus. */
+function spreadAttacks(state: GameState, streetId: StreetId): void {
+  if (!isWhollyHeld(state, streetId)) return;
+  const waiting = CITY.streetIds.filter((s) => sameDistrict(s, streetId) && state.streets[s].attack?.warned === false).map((id) => ({ id, at: state.streets[id].attack!.at })).sort((a, b) => a.at - b.at);
+  for (const { id } of waiting) state.streets[id].attack = null;
+  for (const { id, at } of waiting) state.streets[id].attack = { at: freeTime(state, id, at), warned: false };
 }
 
 export function captureStreet(ctx: SimContext, streetId: StreetId): void {
@@ -57,6 +77,7 @@ export function captureStreet(ctx: SimContext, streetId: StreetId): void {
   ctx.emit({ type: 'street_captured', streetId });
   noteCapture(ctx, streetId);
   scheduleAttack(ctx, streetId, MISSIONS.defense.firstDelay);
+  spreadAttacks(ctx.state, streetId);
 }
 
 export function loseStreet(ctx: SimContext, streetId: StreetId): void {
@@ -92,7 +113,7 @@ export function stepStreets(ctx: SimContext): void {
       else attack.at += ctx.dt;
       continue;
     }
-    if (!attack.warned && state.time.now >= attack.at - MISSIONS.defense.warning) {
+    if (!attack.warned && state.time.now >= attack.at - alertOf(id)) {
       attack.warned = true;
       ctx.emit({ type: 'street_attack_warning', streetId: id, at: attack.at });
     }
@@ -149,6 +170,9 @@ export const OBJECTIVES: Record<ActionKind, () => Objective[]> = {
   entrepot: () => [objective('vider_entrepot', ACTIONS.entrepot.cratesToWin), objective('sortir', 1)],
   bijouterie: () => [objective('vider_vitrines', ACTIONS.bijouterie.showcasesToWin), objective('sortir', 1)],
   livraison: () => [objective('livrer', 1)],
+  train_fret: () => [objective('fouiller_wagons', ACTIONS.train_fret.wagonsToWin), objective('sortir', 1)],
+  coffre_banque: () => [objective('ouvrir_salle', 1), objective('vider_casiers', ACTIONS.coffre_banque.lockersToWin), objective('sortir', 1)],
+  vente_encheres: () => [objective('prendre_lots', ACTIONS.vente_encheres.lotsToWin), objective('sortir', 1)],
 };
 
 export function addContainer(ctx: SimContext, mission: MissionState, kind: ContainerKind, cell: Cell, unit: Unit | null, openTime: number): void {
@@ -765,6 +789,10 @@ export function objectiveText(state: GameState, o: Objective): string {
       return o.done ? 'Fourgon vidé' : o.progress ? `Vider le fourgon (${o.progress}/${o.target})` : "Ouvrir l'arrière du fourgon";
     case 'vider_entrepot': return `Fouiller les caisses (${o.progress}/${o.target})`;
     case 'vider_vitrines': return `Vider les vitrines (${o.progress}/${o.target})`;
+    case 'fouiller_wagons': return `Fouiller les wagons (${o.progress}/${o.target})`;
+    case 'ouvrir_salle': return o.done ? 'Salle des coffres ouverte' : 'Ouvrir la salle des coffres';
+    case 'vider_casiers': return `Vider les casiers (${o.progress}/${o.target})`;
+    case 'prendre_lots': return `Prendre les lots (${o.progress}/${o.target})`;
     case 'livrer': {
       if (o.done) return 'Livraison faite';
       const left = seconds((mission.sortie?.actionStartedAt ?? 0) + ACTIONS.livraison.timeLimit);

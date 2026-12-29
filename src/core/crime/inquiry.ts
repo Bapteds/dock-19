@@ -76,7 +76,7 @@ export function stepInquiry(ctx: SimContext, file: CaseFile): void {
   if (typeof file.memo.signaleA === 'number' && !file.known && now >= file.memo.signaleA + wait) makeKnown(ctx, file);
   // Un indice qu'on n'a pas relevé à temps est perdu ; un témoin mort ou parti ne parlera plus.
   file.clues = file.clues.filter((c) => c.collected || ((c.until === null || now < c.until) && !(c.kind === 'temoin' && c.ref?.includes(':') && !canTalk(state, c.ref))));
-  if (file.status === 'signale' && now >= startAt(file)) startInquiry(ctx, file);
+  if (file.status === 'signale' && now >= startAt(file) && !isAwaited(state, file)) startInquiry(ctx, file);
   if (file.status === 'mandat') { stepWarrant(ctx, file); return; }
   // Un petit délit seul n'occupe pas la police longtemps.
   if (file.status === 'enquete' && isMinor(file) && now - num(file.memo, 'signaleA', file.at) >= SMALL.life && file.progress < Q.warrantAt && !linkedCases(state, file)) { close(ctx, file); return; }
@@ -86,6 +86,8 @@ export function stepInquiry(ctx: SimContext, file: CaseFile): void {
 }
 /** L'inspecteur arrive avec les secours. Sans eux (petite affaire, scène attaquée), l'enquête commence quand même. */
 const startAt = (f: CaseFile): number => num(f.memo, 'enqueteA', f.discovery.stage === 'trouve' ? num(f.memo, 'signaleA') + CRIME.emergency.stay.police * (isMinor(f) ? 1 : 2) : Infinity);
+/** Son inspecteur est en route, ou attend à l'écart que les tirs cessent : rien ne commence avant lui. */
+const isAwaited = ({ crime }: GameState, f: CaseFile): boolean => crime.calls.some((c) => c.kind === 'inspecteur' && c.status === 'route' && (c.caseId === f.id || f.memo.pris_inspecteur === c.id));
 /** À l'hôpital, il parle quand même. */
 const canTalk = (state: GameState, id: string): boolean => whereIs(state, id, state.time.now) !== null;
 

@@ -3,14 +3,20 @@
  * Un seul étage existe : tous les autres gens d'un immeuble attendent dans `homes.trips`, hors de `mission.units`. Ni vus, ni touchés, ni calculés.
  */
 import { HOMES } from '../../../data';
-import { distance, isActive } from '../../query';
+import { cellCenter, distance, INSIDE, isActive } from '../../query';
 import { playerUnit } from '../../player/move';
 import type { FloorTrip, FloorWay, GameState, SheetLayout, SimContext, TowerDef, Unit, Vec2 } from '../../types';
 import { freeSpot } from '../geometry';
-import { floorOf, sheetOf, towerById } from '../sheet';
+import { floorOf, ontoMap, sheetLayout, sheetOf, towerById } from '../sheet';
+import { behind } from './flats';
 
 /** Où l'on se tient pour ce passage, à l'étage de `plan` ; `plan` null : dehors, devant la porte ou au pied de l'échelle. null s'il n'existe pas là. */
 export function passageOf(tower: TowerDef, plan: SheetLayout | null, by: FloorWay): Vec2 | null {
+  // Une maison : sa fenêtre tient lieu de porte de la cour.
+  if (tower.house && by === 'cour') {
+    const { home } = sheetLayout(tower, 0).flats[0];
+    return plan ? { ...ontoMap(tower, cellCenter(behind(home, home.window))), level: INSIDE } : home.windowOutside;
+  }
   if (!plan) return by === 'porte' ? tower.door : by === 'cour' || by === 'echelle' ? tower.yard ?? null : null;
   switch (by) {
     case 'porte': return plan.exit?.at ?? null;
@@ -32,11 +38,11 @@ export function place(ctx: SimContext, u: Unit, at: Vec2): void {
 }
 
 /** Ce passage mène-t-il de l'un à l'autre ? Par l'ascenseur ou l'escalier, la rue passe par le hall. */
-function leads({ floors, yard }: TowerDef, from: number | null, to: number | null, by: FloorWay): boolean {
+function leads({ floors, yard, house }: TowerDef, from: number | null, to: number | null, by: FloorWay): boolean {
   if (from === to || (to !== null && (!Number.isInteger(to) || to < 0 || to > floors))) return false;
   switch (by) {
     case 'porte': return (from ?? to) === 0 && (from === null || to === null);
-    case 'cour': return from === 0 && to === null && !!yard;
+    case 'cour': return from === 0 && to === null && (!!yard || !!house);
     case 'echelle': return from !== null && from > 0 && to === null && !!yard;
     default: return true;
   }

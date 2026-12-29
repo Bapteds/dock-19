@@ -204,6 +204,10 @@ export interface MissionsData {
     name: string; warning: number; interval: Range; firstDelay: number;
     /** Secondes au moins entre deux contre-attaques, toutes rues confondues. */
     minGap: number;
+    /** Le même écart, entre deux rues d'un quartier dont le joueur tient toutes les rues. */
+    heldGap: number;
+    /** Secondes : la plus longue alerte, trajet en voiture compris. */
+    alertMax: number;
     waves: number;
     waveInterval: number; waveSizeMult: number; influence: number;
   };
@@ -262,6 +266,8 @@ export interface HideoutData {
 export interface RoomBase { name: string; description: string; baseCost: Cost }
 export interface MilestoneData {
   name: string; description: string; stat: StatId; target: number; reward: Resources; unlocks: UnlockId[];
+  /** Écrit, mais pas encore jouable : ni affiché, ni gagné. À retirer quand son système marche. */
+  soon?: boolean;
 }
 export interface EconomyData {
   start: { resources: Resources; unlocks: UnlockId[] };
@@ -278,11 +284,13 @@ export interface DistrictData {
   controlledIncomeMult: number; controlledAttackMult: number;
   /** Ajoutés à `loot.itemWeights` pour le butin trouvé dans ce quartier. */
   lootWeights: Partial<Record<ItemBaseId, number>>;
+  /** Quartiers voisins, dans les deux sens : guerre des gangs, sorties des habitants. Obligatoire pour un quartier qui a un gang. */
+  neighbors?: DistrictId[];
 }
 export interface GangData {
   name: string;
   /** Emblème sur la carte. */
-  crest: 'batte' | 'crochet' | 'chapeau';
+  crest: 'batte' | 'crochet' | 'chapeau' | 'engrenage' | 'losange' | 'anneau';
   /** Sa couleur sur la carte, '#rrggbb'. Les trois premiers ont la leur dans `ui/map/base.ts`. */
   color?: string;
   /** Ses hommes dans une vengeance, un guet-apens. Absent : ceux de `contracts.vengeance.rivals`. */
@@ -293,6 +301,13 @@ export interface GangData {
   preferredRangeMult: number;
   /** Le chef se retire derrière sa fumée à cette part de sa vie. Absent : jamais. */
   bossSmokeAt?: number;
+  /**
+   * Son habitude. repli : à la moitié des pertes, ils reculent ensemble, une fois, vers la seconde ligne (`StreetDef.reinforcementSpawns`).
+   * renfort_voiture : son renfort arrive en voiture. coordonne : deux tiennent pendant que deux contournent. Absent : comme les trois premiers.
+   */
+  habit?: 'repli' | 'renfort_voiture' | 'coordonne';
+  /** Nom de son chef dans chaque quartier, à la place de celui de `enemies.json`. */
+  bossNames?: Partial<Record<DistrictId, string>>;
   /** Remplace les valeurs de `ai.json`. */
   ai: Partial<Pick<AiData, 'flankChance' | 'suppressChance' | 'retreatHpFraction' | 'molotovChance' | 'gangBreakThreshold'>>;
 }
@@ -363,7 +378,14 @@ export interface DrivingData {
   styles: Record<DriveStyle, DriveStyleData>;
 }
 /** `driving` : nouvelle conduite, pas encore lue sauf `default`. */
-export type TrafficData = Omit<typeof traffic, 'driving'> & { driving: DrivingData };
+export type TrafficData = Omit<typeof traffic, 'driving' | 'port'> & {
+  driving: DrivingData;
+  /**
+   * Camions du port de commerce. Mètres : `near`, équipe assez près pour que le port travaille ; `far`, tout est rangé ; `hail`, la barrière se lève ; `letOut`, elle s'ouvre à
+   * qui sort. Secondes : `stay` sur le quai, `between` entre deux camions, `again` avant un nouvel essai, `giveUp` bloqué devant l'entrée. `alreadyThere` : chance qu'un camion soit déjà là.
+   */
+  port: { near: number; far: number; hail: number; stay: Range; between: Range; again: number; giveUp: number; letOut: number; alreadyThere: number };
+};
 export type CrowdData = Omit<typeof crowd, 'stay' | 'speed' | 'report'> & {
   speed: Range;
   stay: Record<WalkSpot['kind'], Range>;
@@ -416,7 +438,8 @@ export interface CityData {
     onSite: number; minCamp: number;
     types: Record<StreetEventId, { name: string; weight: number; duration: number; money: number; influence: number; cost: number }>;
   };
-  clash: { interval: Range; duration: number; attackerWinChance: number; playDistance: number; unitsPerSide: number };
+  /** `near`, `nearChance` : la part des guerres qui éclatent à moins de tant de mètres du joueur ou d'une de ses bases. */
+  clash: { interval: Range; duration: number; attackerWinChance: number; playDistance: number; unitsPerSide: number; near: number; nearChance: number };
 }
 export interface ActionsData {
   racket: Omit<typeof actions.racket, 'callInterval'> & { callInterval: Range };
@@ -424,6 +447,9 @@ export interface ActionsData {
   entrepot: Omit<typeof actions.entrepot, 'guards'> & { guards: SquadData };
   bijouterie: Omit<typeof actions.bijouterie, 'guards'> & { guards: SquadData };
   livraison: Omit<typeof actions.livraison, 'vehicle'> & { vehicle: VehicleId };
+  train_fret: Omit<typeof actions.train_fret, 'guards' | 'hours'> & { guards: SquadData; hours: Range };
+  coffre_banque: Omit<typeof actions.coffre_banque, 'guards'> & { guards: SquadData };
+  vente_encheres: Omit<typeof actions.vente_encheres, 'guards' | 'hours'> & { guards: SquadData; hours: Range };
   relais: typeof actions.relais;
   /** V3. Racket suivi : le joueur choisit la somme à chaque passage. `amount` : bornes proposées. */
   collecte: Omit<typeof actions.collecte, 'amount'> & { amount: Range };
@@ -504,7 +530,15 @@ export interface HomesData {
   /** Immeubles à étages. Heures de la ville pour `night`, `repairHours` et `refuseHours` ; secondes, mètres et étages pour le reste. `perNoise` : part ajoutée par bruit entendu, à 1 le voisin appelle. */
   tower: typeof homes.tower;
   /** Lieux où l'on entre. `banDays` : jours de jeu pendant lesquels un lieu refuse de servir quelqu'un qu'il a reconnu. */
-  venue: { banDays: number };
+  venue: {
+    banDays: number;
+    /** Devant une arme. `cede` : chance qu'un employé cède, selon son caractère. `calls` : sinon, chance qu'il appelle au lieu de fuir. `guard` : chance qu'un vigile tenu en joue cède vraiment. */
+    yields: { cede: Record<TemperId, number>; calls: number; guard: number };
+    /** Lieu fermé : `light`, sa lumière, de 0 à 1, à la place de `NPC.vision.indoorLit`. Un vigile y voit à 10 m debout, à 6 m accroupi. `deep` et `apart`, en mètres : distance au moins d'un vigile à l'entrée, et à son collègue, quand la porte cède. `echo` : une course résonne dans un grand hall vide, elle porte tant de fois plus loin. */
+    night: { light: number; deep: number; apart: number; echo: number };
+  };
+  /** Maisons des quartiers neufs où l'on entre : `id` du bâtiment. L'ordre est figé, ajouter à la fin. `guarded` : vigile dedans et ronde devant. */
+  houses: { id: string; level: HomeLevel; guarded?: boolean }[];
   restDays: number; maxProtection: number;
   heat: typeof homes.heat; xp: typeof homes.xp;
 }
@@ -590,6 +624,8 @@ export interface RemoteData {
 // --- V4 : toutes les durées en secondes de `time.now`, sauf les champs dits « heures » -----------------
 
 export interface NavData {
+  /** Taxi. Dollars : prise en charge, par 100 m, plafond. Mètres : de lui pour l'arrêter ou monter. `wait` : secondes où il attend. `companions` : hommes qui montent aussi. `steps` : pas joués par mise à jour en passant le trajet. */
+  taxi: { base: number; perHundred: number; max: number; reach: number; wait: number; companions: number; steps: number };
   ways: Record<WayId, string>;
   markersMax: number; noteMax: number;
   /** Mètres : découvrir un bâtiment, être arrivé, montrer la bonne porte, avoir quitté l'itinéraire. */
@@ -654,13 +690,15 @@ export interface PeopleData {
    * Seconde promotion, ouverte quand `count` dépasse 0 : ses habitants logent dans les bâtiments sans `origin` et travaillent
    * partout. `oldLinks` : proches qu'un ancien peut gagner parmi eux, en plus de `links.max`.
    */
-  second: { count: number; oldLinks: number };
+  second: { count: number; oldLinks: number; /** Leurs lieux de travail et de sortie en plus de `places`. Les ajouter à `places` changerait le travail des 135 des immeubles. */ places?: Partial<Record<'commerce' | 'epicerie' | 'bar' | 'bureau' | 'nuit', string[]>> };
   sceneMax: number; sceneRange: number;
   /** Habitants mis à jour par pas. */
   perStep: number;
   links: typeof people.links;
   /** Logements par sorte de bâtiment, et habitants par logement. */
   dwellings: { maison: number; immeuble: number; tour: number; size: Range };
+  /** Logements par modèle, pour les bâtiments sans `origin` : seule règle dans les quartiers neufs, jamais le nom du modèle. Absent : comme avant. */
+  homesOf?: Record<string, number>;
   /** Heures de début et durée en heures de `clockOf`. */
   schedule: {
     errands: { hours: Range; duration: number; chance: number }; bar: { hours: Range; duration: number; chance: number };
@@ -801,7 +839,8 @@ export const ENEMIES = typed<Record<EnemyId, EnemyData>>(enemies);
 export const AI = typed<AiData>(ai);
 export const POLICE = typed<PoliceData>(police);
 const merged = <T>(old: unknown, more: (q: QuarterData) => object | undefined): Record<string, T> => Object.assign({}, old, ...QUARTERS.map((q) => more(q) ?? {}));
-export const STREETS = merged<StreetData>(streets, (q) => q.fronts && Object.fromEntries(Object.entries(q.fronts).map(([id, f]) => [id, { ...f, district: q.id }])));
+/** Dans un quartier, `containers` donne les cases et `crates` le nombre de caisses posées, toutes sinon. */
+export const STREETS = merged<StreetData>(streets, (q) => q.fronts && Object.fromEntries(Object.entries(q.fronts).map(([id, f]) => [id, { ...f, district: q.id, containers: (f.crates as number | undefined) ?? f.containers.length }])));
 export const MISSIONS = typed<MissionsData>(missions);
 export const BUSINESS = typed<BusinessData>(business);
 export const HIDEOUT = typed<HideoutData>(hideout);

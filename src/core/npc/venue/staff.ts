@@ -61,6 +61,17 @@ function postOf(w: Worker, { plan }: Open): { pos: Vec2; heading: number } | nul
   return list[w.folk === 'vigile' ? w.rank % Math.max(1, list.length) : (w.rank * 3) % Math.max(1, list.length)] ?? (plan.exit ? { pos: plan.exit.at, heading: 0 } : null);
 }
 
+/** Les étapes d'un vigile, lieu fermé. */
+const nightRound = (layout: VenueLayout) => spotsOf(layout, 'vigile', layout.spots.some((p) => p.use === 'ronde') ? 'ronde' : 'client');
+/** Où il en est de sa ronde quand la porte cède : jamais juste derrière elle. null : le lieu est ouvert, trop petit, ou gardé par un seul homme, qui reste alors près de l'entrée. */
+function midRound(s: Scene, venue: VenueDef, { plan }: Open): { pos: Vec2; heading: number; step: number } | null {
+  if (venue.guards < 2 || isVenueOpen(s.ctx.state, venue.id)) return null;
+  const mates = crewMinds(s).filter(([m]) => m.memo.lieu === 'vigile').map(([, u]) => u.pos);
+  // La nuit, quand on force la porte, un vigile est au milieu de sa ronde, loin de l'entrée et de son collègue.
+  const { night } = HOMES.venue, deep = nightRound(plan.venue!).map((p, step) => ({ ...p, step })).filter((p) => (!plan.exit || distance(p.pos, plan.exit.at) >= night.deep) && mates.every((o) => distance(o, p.pos) >= night.apart));
+  return deep.length ? s.ctx.rng.pick(deep) : null;
+}
+
 /** Toujours le même homme à ce poste. */
 export function identityOf(w: Worker, venue: VenueDef): { name: string; model: CharacterModelId; temper: TemperId } {
   const rng = rngOf(`employe:${w.id}`), guard = w.folk === 'vigile';
@@ -71,14 +82,14 @@ export function identityOf(w: Worker, venue: VenueDef): { name: string; model: C
 }
 /** Il prend son service. `inside` : déjà à son poste ; sinon il entre par la porte. */
 export function addWorker(s: Scene, venue: VenueDef, open: Open, w: Worker, inside: boolean): void {
-  const post = postOf(w, open), { plan } = open;
+  const { plan } = open, start = inside && w.folk === 'vigile' ? midRound(s, venue, open) : null, post = start ?? postOf(w, open);
   if (!post || !hasSeat(s, open)) return;
   const at = inside || !plan.exit ? post.pos : plan.exit.at, ahead = { ...at, x: at.x + Math.sin(post.heading), z: at.z + Math.cos(post.heading) };
   const u = bring(s, 'habitant', at, ahead, nearestStreet(s.ctx.map, open.tower.door));
   const { name, model, temper } = identityOf(w, venue);
   Object.assign(u, { name, model });
   const { memo } = createMind(s, u, temper, w.id, false);
-  Object.assign(memo, { lieu: w.folk, rang: w.rank, ...(w.counter ? { comptoir: w.counter.id } : {}) });
+  Object.assign(memo, { lieu: w.folk, rang: w.rank, ...(w.counter ? { comptoir: w.counter.id } : {}), ...(start ? { etape: start.step } : {}) });
 }
 
 /** Une fois par seconde : l'équipe du moment est là, celle d'avant s'en va une fois le dernier client parti. */
@@ -157,7 +168,7 @@ function watchOver(s: Scene, venue: VenueDef, open: Open, mind: Mind, u: Unit, w
   if (s.player && seen.includes(s.player)) { if (memo.dit === 'refuse') mind.look = null; say(s, mind, u, venue.id, 'laisse'); }
   const post = postOf(w, open), rounds = spotsOf(plan.venue!, 'ronde');
   // Fermé : il tourne sans arrêt, et repasse par la porte. Ouvert : un tour de temps en temps, puis il revient près de la porte.
-  if (!isVenueOpen(state, venue.id)) { stroll(s, mind, u, spotsOf(plan.venue!, 'vigile', rounds.length ? 'ronde' : 'client'), PAUSE); return; }
+  if (!isVenueOpen(state, venue.id)) { stroll(s, mind, u, nightRound(plan.venue!), PAUSE); return; }
   if (memo.rondeA === undefined) memo.rondeA = s.now + s.ctx.rng.range(...ROUND);
   if (rounds.length && s.now >= num(memo, 'rondeA')) {
     stroll(s, mind, u, rounds, PAUSE);

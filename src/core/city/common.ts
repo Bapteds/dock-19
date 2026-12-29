@@ -54,10 +54,14 @@ export function writeIds(memo: Memo, key: string, ids: readonly EntityId[]): voi
 
 // --- Arrivées ------------------------------------------------------------------------
 
-/** `count` hommes simples de ce gang, jamais son chef : ceux de sa rue la plus facile sur cette carte. */
-export function gangSquad(ctx: SimContext, gang: GangId, count: number): EnemyId[] {
-  const { map, rng } = ctx;
-  const home = map.districts.find((d) => d.gang === gang)?.streetIds.find((id) => map.streetIds.includes(id));
+/**
+ * `count` hommes simples de ce gang, jamais son chef : ceux de la rue la plus facile du quartier de `streetId` s'il est à lui, sinon de son premier
+ * quartier. Même règle que `world/turf.ts`.
+ */
+export function gangSquad(ctx: SimContext, gang: GangId, count: number, streetId?: StreetId): EnemyId[] {
+  const { map, rng } = ctx, here = streetId && map.streets[streetId].districtId;
+  const own = map.districts.filter((d) => d.gang === gang), district = own.find((d) => d.id === here) ?? own[0];
+  const home = district?.streetIds.find((id) => map.streetIds.includes(id));
   if (!home) return [];
   const weights = Object.fromEntries(
     Object.entries(STREETS[home].gang).filter(([id]) => !ENEMIES[id as EnemyId].boss),

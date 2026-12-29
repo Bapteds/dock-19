@@ -11,6 +11,7 @@ import { callStatus } from '../traffic';
 import type { CharacterModelId, Contact, Deal, GameState, HeldWeaponId, RejectReason, SimContext, Trip, TripRequest, Unit, Vec2, VehicleId } from '../types';
 import { endArrival, startVisitor } from '../world';
 import { contactById, nameOf } from './contacts';
+import { isHosting } from './visits';
 import { bossOf, note, talk } from './people';
 import { addMessage } from './messages';
 import { dropTrip, forecastTrip, isCrowded, steer, tellTrip, travelTime, tripOf } from './trips';
@@ -25,13 +26,14 @@ export function checkGuest(state: GameState, contact: Contact, { purpose, mode }
   const trip = tripOf(state, contact.id);
   if (trip) return purpose === 'rentrer' ? null : trip.purpose === purpose ? 'deja_en_route' : 'inutile';
   if (purpose === 'rentrer') return 'inutile';
+  if (isHosting(state, contact)) return 'rendezvous_en_cours';
   if (contact.relation < (purpose === 'couvrir' ? F.favors.combat : purpose === 'amener_voiture' ? F.favors.voiture : F.favors.service)) return 'relation_insuffisante';
   if (mode === 'voiture' && !carOf(contact)) return 'introuvable';
   return isCrowded(state) ? 'trop_de_monde' : null;
 }
 /** Sa voiture à lui, null s'il marche. */
 export const carOf = ({ ref }: Contact): VehicleId | null => (ref.type === 'ami' ? ((F.cars as Partial<Record<string, string>>)[ref.friendId] as VehicleId | undefined) ?? null : null);
-const modelOf = ({ ref, kind }: Contact): CharacterModelId =>
+export const modelOf = ({ ref, kind }: Contact): CharacterModelId =>
   (ref.type === 'ami' ? PHONE_TEXTS.friends[ref.friendId].model : ((PHONE.guests as Partial<Record<string, string>>)[kind] as CharacterModelId | undefined) ?? 'passant_2');
 
 /** Il se met en route. `to` : un lieu fixe, sinon il va vers le joueur. null : pas de place dans la ville, l'appelant s'en passe. */
@@ -164,11 +166,16 @@ function chauffeur(ctx: SimContext, t: Trip, unit: Unit, carId: number): void {
 }
 /** Tombé, mort ou disparu. Un ami mort ne répondra plus jamais. */
 function lose(ctx: SimContext, t: Trip, unit: Unit | null): void {
-  const { state } = ctx, contact = contactById(state, t.contactId);
+  const contact = contactById(ctx.state, t.contactId);
   dropTrip(ctx, t);
   if (!unit || unit.life === 'parti') return tellTrip(ctx, t, 'finie');
   tellTrip(ctx, t, 'perdue');
-  if (!contact || contact.ref.type !== 'ami') return;
+  if (contact) fallen(ctx, contact, unit);
+}
+/** Un ami à terre ou mort, en venant ou chez lui. */
+export function fallen(ctx: SimContext, contact: Contact, unit: Unit): void {
+  const { state } = ctx;
+  if (contact.ref.type !== 'ami') return;
   if (unit.life === 'mort') { contact.gone = 'mort'; note(ctx, contact, 'mort'); return; }
   contact.memo.blesse = contact.awayUntil = state.time.now + F.hurtAway;
   note(ctx, contact, 'tombe');

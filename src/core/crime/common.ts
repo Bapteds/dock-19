@@ -8,7 +8,7 @@ import type {
   CaseFile, CaseStep, Clue, EnemyId, EntityId, GameState, LinkKind, MapDef, Memo, MissionState, Person, SimContext, Unit, Vec2,
 } from '../types';
 import { homeById } from '../world';
-import { gap, lodgingOf, streetSide } from './place';
+import { gap, lodgingOf, streetSide, towerAt } from './place';
 
 /** Clés ajoutées à `crime.json` que `CrimeData` ne décrit pas encore. */
 export const FIND = extra.discovery;
@@ -64,7 +64,9 @@ export function sceneOf(map: MapDef, file: Pick<CaseFile, 'buildingId' | 'homeId
 }
 /** Sa rue, sinon la voie la plus proche, son quartier, ou la campagne. */
 export function streetName(map: MapDef, file: CaseFile): string {
-  return placeOf(map, file);
+  const tower = towerAt(map, file.pos);
+  // Au fond d'une maison, une autre voie peut être plus proche : l'adresse est celle de sa porte.
+  return placeOf(map, tower?.house ? { ...file, pos: tower.door } : file);
 }
 
 // --- Habitants ---------------------------------------------------------------------

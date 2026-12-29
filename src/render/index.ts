@@ -9,7 +9,7 @@ import type { AssetId, Cell, CellKind, CellRect, EntityId, GameEvent, LootContai
 import { moodOf } from '../core/npc';
 import { isPhoneOut } from '../core/phone/read';
 import { getMap, interiorOf } from '../core/world';
-import { ASSETS, ENEMIES, GEAR, HIDEOUT, MISSIONS, PLAYER, WEAPONS } from '../data';
+import { ASSETS, ENEMIES, GANGS, GEAR, HIDEOUT, MISSIONS, PLAYER, WEAPONS } from '../data';
 import { GROUND_KINDS, PLAYER_ID, TICK_DT } from '../core/types';
 import { Aftermath } from './aftermath';
 import { Aim, onBody } from './aim';
@@ -41,6 +41,7 @@ import { Traffic, type TrafficVehicle } from './traffic';
 import { Weather } from './weather';
 import { heightOf } from '../core/world/deck';
 import { PortArm } from './gate';
+import { gangColor, Turf } from './turf';
 import { Bridges } from './bridge';
 
 export interface RenderStats { calls: number; triangles: number; ms: number; scale: number; lights: number; geometries: number; textures: number }
@@ -52,6 +53,20 @@ const DANCE = ['Wave', 'talk', 'hands_up', 'talk', 'Wave', 'Idle_Neutral'];
 const EAVES = 1.1;
 const PRICE_TAG = ['panneau_prix_auto'] as const;
 const KICK: Record<WeaponId, number> = { pistolet: 0.25, revolver: 0.55, pm: 0.08, fusil_assaut: 0.16, fusil_pompe: 1, precision: 0.9, batte: 0, couteau: 0 };
+/**
+ * Tenue d'un gang qui a sa couleur : ses hommes portent des étoffes teintes, chacun un peu plus claire ou plus usée. Leur chef a sa propre silhouette,
+ * en manteau clair au milieu d'eux. Les trois premiers gangs ont déjà leurs personnages.
+ */
+const dyes = new Map<string, Rgb>();
+function gangLook(u: Unit): { model: string; dye?: Rgb } | null {
+  if (u.faction !== 'gang' || !u.gang || !GANGS[u.gang]?.color) return null;
+  if (u.enemy && ENEMIES[u.enemy].boss) return { model: CHIEF.model, dye: CHIEF.dye };
+  const shade = u.id % 4, key = `${u.gang}${shade}`;
+  let dye = dyes.get(key);
+  if (!dye) { const c = gangColor(u.gang), k = 0.5 + shade * 0.13; dyes.set(key, (dye = [c[0] * k, c[1] * k * 0.88, c[2] * k])); }
+  return { model: u.model, dye };
+}
+const CHIEF: { model: string; dye: Rgb } = { model: 'docker_chef', dye: [0.26, 0.185, 0.11] };
 /** Gestes de tout le corps : pas de jambes à part. */
 const WHOLE = new Set<Unit['action']>(['porte', 'lance', 'panique']);
 const RING: Record<Unit['faction'], Rgb> = { equipe: TEAM, gang: RIVAL, police: POLICE, civil: CIVIL };
@@ -213,6 +228,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let city: City | null = null;
   let bridges: Bridges | null = null;
   let portArm: PortArm | null = null;
+  let turf: Turf | null = null;
   let weather: Weather | null = null;
   let people: Characters | null = null;
   let crowd: Crowd | null = null;
@@ -237,6 +253,18 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let slow = 0;
   let quality: 'basse' | 'haute' = 'haute';
   let frameMs = 16;
+  /**
+   * Une partie du dessin qui échoue est sautée pour cette image, les autres se dessinent : sans cela, une seule erreur figeait tout l'écran.
+   * Elle est écrite une fois dans la console, puis réessayée à l'image suivante.
+   */
+  const told = new Set<string>();
+  const safely = (part: string, draw: () => void): void => {
+    try { draw(); } catch (error) {
+      if (told.has(part)) return;
+      told.add(part);
+      console.error(`Dessin sauté, le reste continue (${part})`, error);
+    }
+  };
   let stats: RenderStats = { calls: 0, triangles: 0, ms: 0, scale: 1, lights: 6, geometries: 0, textures: 0 };
 
   // Décor qui change en cours de partie : mobilier de la planque, voitures de police, conteneurs.
@@ -497,7 +525,9 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
   function containerPlace(c: LootContainer, mission: NonNullable<Frame['state']['mission']>): Placed | null {
     const p = cellCenter(c.cell);
-    const asset = c.kind === 'caisse' ? 'caisse_butin' : c.kind === 'corps' ? 'sac_butin' : c.kind;
+    const asset = c.kind === 'caisse' ? 'caisse_butin' : c.kind === 'corps' ? 'sac_butin'
+      // Vague 6 : en attendant leurs modèles.
+      : c.kind === 'wagon' ? 'caisse_contrebande' : c.kind === 'casier_banque' ? 'coffre_fort' : c.kind === 'lot_encheres' ? 'vitrine_bijoux' : c.kind;
     if (c.kind === 'corps') {
       const u = unitById({ mission } as Frame['state'], c.unitId);
       if (c.opened) return null;
@@ -1330,13 +1360,13 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         const answers = caller !== null && !own && u.manId === caller && !down && !p.lying && p.speed <= 0.15 && !u.crouched && u.action === 'repos';
         if (answers) { const c = Math.cos(p.heading), s = Math.sin(p.heading); fx.dot(p.x - c * 0.14 + s * 0.05, u.crouched ? 1.08 : 1.56, p.z + s * 0.14 + c * 0.05, 0.12, [0.8, 1.1, 1.5]); }
         const tool = own && !at ? gearOf(frame) : undefined, busy = !!own && (!!state.homes.active?.lock || state.homes.active?.task?.unitId === u.id);
-        const outfit = own ? PLAYER.outfits[state.player.outfit].model : u.model;
+        const look = own ? null : gangLook(u), outfit = own ? PLAYER.outfits[state.player.outfit].model : look?.model ?? u.model;
         people.set({
           id: u.id, model: lib!.characters.has(outfit) ? outfit : u.model, faction: u.faction, x: p.x, z: p.z, heading: p.heading,
-          clip: u.id === carried ? 'carried' : at?.aboard !== undefined ? 'sit' : at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : (!down && (loaded ? 'carry' : p.seated ? 'sit' : mind && mindClip(mind, p.speed > 0.15))) || (answers ? 'phone' : clipFor(u, p.speed > 0.15)), speed: p.speed,
+          clip: u.id === carried ? 'carried' : at && !at.leaning ? 'sit' : at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : (!down && (loaded ? 'carry' : p.seated ? 'sit' : mind && mindClip(mind, p.speed > 0.15))) || (answers ? 'phone' : clipFor(u, p.speed > 0.15)), speed: p.speed,
           lying: p.lying, gear: tool && reads ? { ...tool, tool: null } : tool,
-          leaning: at?.leaning, aboard: at?.aboard, shield: u.accessory === 'bouclier' && !reads && at?.aboard === undefined, weapon: at?.aboard !== undefined || down || p.lying || loaded || busy || reads || answers || mind?.call ? 'poings' : u.weapon.id, visible: inSight(u),
-          hero: !!own, foe: isFoe(frame, u), puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && !loaded && (reads || u.accessory !== 'bouclier') ? busy ? { ...own, upper: 'Interact', ready: false } : own : undefined,
+          leaning: at?.leaning, aboard: at?.aboard, legs: at?.legs, shield: u.accessory === 'bouclier' && !reads && (!at || !!at.leaning), weapon: (at && !at.leaning) || down || p.lying || loaded || busy || reads || answers || mind?.call ? 'poings' : u.weapon.id, visible: inSight(u),
+          hero: !!own, dye: look?.dye, foe: isFoe(frame, u), puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && !loaded && (reads || u.accessory !== 'bouclier') ? busy ? { ...own, upper: 'Interact', ready: false } : own : undefined,
           carriedBy: u.id === carried ? hero.pose?.unit.id ?? null : u.carriedBy, down, duration: u.action === 'recharge' ? u.actionTotal : 0,
           emphasis: chosen(frame, u) || frame.view.hoveredUnitId === u.id ? 1 : 0,
         });
@@ -1542,6 +1572,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       // comprise. Sinon c'est une image du jeu qui se fige.
       propMaterial = patchMaterial(new MeshLambertMaterial({ map: lib.palette }), 'prop');
       propNeon = patchMaterial(new MeshBasicMaterial({ map: lib.palette }), 'propNeon');
+      turf = new Turf(map);
+      scene.add(turf.mesh);
       portArm = new PortArm(map, lib, { solid: propMaterial, neon: (propNeon ??= patchMaterial(new MeshBasicMaterial({ map: lib.palette }), 'propNeon')) });
       scene.add(portArm.group);
       const shape = new PlaneGeometry(0.01, 0.01), batch = new BatchedMesh(1, 4, 6, propMaterial);
@@ -1564,6 +1596,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     render(frame, realDt) {
       const start = performance.now();
       if (!lib || !city || !weather) { gl.setRenderTarget(null); gl.clear(); return; }
+      const town = city, rain = weather;
       const wanted = frame?.settings.quality ?? quality;
       if (wanted !== quality) { quality = wanted; applySize(); }
       const high = quality === 'haute';
@@ -1604,75 +1637,85 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       hitStop = Math.max(0, hitStop - realDt);
       const dt = paused ? 0 : hitStop > 0 ? realDt * 0.08 : realDt;
 
-      follow(frame?.state ?? null);
-      sky.update(frame?.state ?? null, realDt);
-      hero.update(frame, map, realDt, dt);
-      home?.update(frame, iso.dir, realDt, iso.target, hero.pose, !!frame && threatened(frame));
-      if (hero.pose) hurt.update(hero.pose.unit.life === 'actif' ? hero.pose.unit.hp / hero.pose.unit.stats.maxHp : 0, dt);
-      updateView(frame, realDt);
-      lookout?.update(frame, realDt);
-      updateWatch(frame, realDt);
+      safely('suivi', () => { follow(frame?.state ?? null); });
+      safely('ciel', () => { sky.update(frame?.state ?? null, realDt); });
+      safely('personnage', () => { hero.update(frame, map, realDt, dt); });
+      safely('intérieur', () => { home?.update(frame, iso.dir, realDt, iso.target, hero.pose, !!frame && threatened(frame)); });
+      safely('blessure', () => { if (hero.pose) hurt.update(hero.pose.unit.life === 'actif' ? hero.pose.unit.hp / hero.pose.unit.stats.maxHp : 0, dt); });
+      safely('vue', () => { updateView(frame, realDt); });
+      safely('maison observée', () => { lookout?.update(frame, realDt); });
+      safely('guet', () => { updateWatch(frame, realDt); });
       animClock += dt;
       iso.update(realDt);
       if (pointer) pointer.age++;
       U.uPx.value = iso.view / Math.max(1, post.target.height);
-      city.update(frame?.state ?? null);
+      safely('ville', () => { town.update(frame?.state ?? null); });
       // Ce que voit la caméra, ombres et débords compris ; le reste se prépare pendant ce que laisse l'image.
-      city.stream(iso.target, sight(), !mission ? CALM_BUDGET : scale < 1 ? 2 : 3, heading(realDt));
-      if (!mission) crowd?.warm(3);
+      safely('ville, morceaux', () => { town.stream(iso.target, sight(), !mission ? CALM_BUDGET : scale < 1 ? 2 : 3, heading(realDt)); });
+      safely('foule, préparation', () => { if (!mission) crowd?.warm(3); });
       if (iso.air) U.uHaze.value = 0;
-      if (city.version !== cityVersion) { cityVersion = city.version; weather.setHalos(city.halos); }
-      bridges?.update(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2, hero.pose ? { x: hero.pose.x, z: hero.pose.z, level: hero.pose.unit.pos.level } : null, realDt);
-      updateDynamic(frame, realDt);
-      portArm?.update(frame?.state ?? null, map, iso.target);
-      updateMask(frame, realDt);
-      updateLowering(frame, paused ? 0 : realDt);
-      if (frame) knocked?.update(frame.state.traffic.knocked ?? [], iso.target, frame.state.time.now - (1 - frame.alpha) * TICK_DT, (x, z, force) => fx.dust(x, 0.1, z, 2 + Math.round(force)));
+      safely('halos', () => { if (town.version !== cityVersion) { cityVersion = town.version; rain.setHalos(town.halos); } });
+      safely('ponts', () => { bridges?.update(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2, hero.pose ? { x: hero.pose.x, z: hero.pose.z, level: hero.pose.unit.pos.level } : null, realDt); });
+      safely('objets', () => { updateDynamic(frame, realDt); });
+      safely('étendards', () => { turf?.update(frame?.state ?? null, iso.target, iso.angle, iso.dir.y / Math.hypot(iso.dir.x, iso.dir.z), realDt); });
+      safely('barrière', () => { portArm?.update(frame?.state ?? null, map, iso.target); });
+      safely('masque', () => { updateMask(frame, realDt); });
+      safely('murs baissés', () => { updateLowering(frame, paused ? 0 : realDt); });
+      safely('objets renversés', () => { if (frame) knocked?.update(frame.state.traffic.knocked ?? [], iso.target, frame.state.time.now - (1 - frame.alpha) * TICK_DT, (x, z, force) => fx.dust(x, 0.1, z, 2 + Math.round(force))); });
 
       marks.begin();
       if (V4_OPEN && frame) {
         const inside = home?.shown ? home : null;
-        aftermath?.update(frame.state, iso.target, inside);
-        aftermath?.draw(frame.state, marks, fx, inside, iso.target);
-        shutters(frame.state);
+        safely('traces', () => { aftermath?.update(frame.state, iso.target, inside);
+        aftermath?.draw(frame.state, marks, fx, inside, iso.target); });
+        safely('rideaux', () => { shutters(frame.state); });
       }
-      updatePeople(frame, dt, realDt);
-      if (PHONE_OPEN) phone.update(frame, hero.pose, realDt, hero.pose && people ? people.handOf(hero.pose.unit.id) : null, frame && dashboard(frame), fx);
+      safely('gens', () => { updatePeople(frame, dt, realDt); });
+      safely('téléphone', () => { if (PHONE_OPEN) phone.update(frame, hero.pose, realDt, hero.pose && people ? people.handOf(hero.pose.unit.id) : null, frame && dashboard(frame), fx); });
       if (frame) {
-        for (const e of frame.events) { react(frame, e); live?.react(e, frame.state.time.now); minds.react(e, frame); }
-        fx.setLevel(hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level! : 0);
-        for (const f of mission?.fires ?? []) if (!onFloor(f.pos)) continue; else if (!paused) fx.fire(f.pos.x, f.pos.z, f.radius, Math.min(1, f.timeLeft / 1.5), dt);
-        else fx.fire(f.pos.x, f.pos.z, f.radius, 1, 0);
-        for (const s of mission?.smokes ?? []) if (onFloor(s.pos)) fx.cloud(s.id, s.pos.x, s.pos.z, s.radius, Math.min(1, s.timeLeft / 2.5));
+        safely('événements', () => { for (const e of frame.events) { react(frame, e); live?.react(e, frame.state.time.now); minds.react(e, frame); } });
+        safely('feux', () => {
+          fx.setLevel(hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level! : 0);
+          for (const f of mission?.fires ?? []) if (!onFloor(f.pos)) continue; else if (!paused) fx.fire(f.pos.x, f.pos.z, f.radius, Math.min(1, f.timeLeft / 1.5), dt);
+          else fx.fire(f.pos.x, f.pos.z, f.radius, 1, 0);
+          for (const s of mission?.smokes ?? []) if (onFloor(s.pos)) fx.cloud(s.id, s.pos.x, s.pos.z, s.radius, Math.min(1, s.timeLeft / 2.5));
+        });
       }
-      stacks();
-      beams.update(iso.target, sight(), fx, iso.dir);
-      flying(dt);
+      safely('cheminées', () => { stacks(); });
+      safely('faisceaux', () => { beams.update(iso.target, sight(), fx, iso.dir); });
+      safely('objets lancés', () => { flying(dt); });
       let walkers = crowdList, cars = trafficList;
       if (frame && live) {
-        live.update(frame, dt, iso.view, marks, fx, home?.turners ?? []);
+        const streets = live;
+        safely('circulation', () => { streets.update(frame, dt, iso.view, marks, fx, home?.turners ?? []); });
         walkers = crowdList.length ? [...live.people, ...crowdList] : live.people;
         cars = trafficList.length ? [...live.vehicles, ...trafficList] : live.vehicles;
       }
-      live?.skids.update(dt);
-      live?.lights(frame?.state.time.now ?? U.uTime.value, iso.dir, iso.camera, fx);
-      crowd?.update(walkers, dt, iso.camera, iso.view, marks);
-      traffic?.update(cars, dt, iso.camera, fx);
-      updateBeacons();
+      safely('traces de pneus', () => { live?.skids.update(dt); });
+      safely('feux de circulation', () => { live?.lights(frame?.state.time.now ?? U.uTime.value, iso.dir, iso.camera, fx); });
+      safely('foule', () => { crowd?.update(walkers, dt, iso.camera, iso.view, marks); });
+      safely('voitures', () => { traffic?.update(cars, dt, iso.camera, fx); });
+      safely('balises', () => { updateBeacons(); });
       over.begin();
-      playFountains(home?.fountains ?? fountains, iso.target, iso.view, fx);
-      if (frame) { home?.mark(frame, marks, over, fx); cityMarks(frame); lookout?.draw(marks, over, fx, minds, iso.right, iso.dir); }
-      guide.update(frame, mission?.sortie?.player && frame && !insideOf(frame) ? hero.pose : null, danger > 0, iso.dir, realDt);
-      guide.draw(marks, over);
-      drawLanterns();
-      fx.update(dt, marks, iso.target);
+      safely('fontaines', () => { playFountains(home?.fountains ?? fountains, iso.target, iso.view, fx); });
       if (frame) {
-        drawMarks(frame);
-        const cursor = cursorPoint(frame);
-        if (hero.pose && hero.pose.unit.vehicleId === null && hero.pose.unit.life === 'actif') hurt.blow(marks, hero.pose);
-        aim.update(frame, map, conducted(frame), cursor && onBody(frame, cursor), cursor, iso.angle, realDt, marks, over);
+        safely('intérieur, repères', () => { home?.mark(frame, marks, over, fx); });
+        safely('ville, repères', () => { cityMarks(frame); });
+        safely('maison observée, dessin', () => { lookout?.draw(marks, over, fx, minds, iso.right, iso.dir); });
       }
-      minds.update(frame, dt, iso.right, iso.up, hero.pose && { ...hero.pose, level: hero.pose.unit.pos.level }, (u) => restOf(frame!, u), marks, over, home?.busy);
+      safely('guide', () => { guide.update(frame, mission?.sortie?.player && frame && !insideOf(frame) ? hero.pose : null, danger > 0, iso.dir, realDt);
+      guide.draw(marks, over); });
+      safely('lanternes', () => { drawLanterns(); });
+      safely('effets', () => { fx.update(dt, marks, iso.target); });
+      if (frame) {
+        safely('anneaux', () => { drawMarks(frame); });
+        safely('visée', () => {
+          const cursor = cursorPoint(frame);
+          if (hero.pose && hero.pose.unit.vehicleId === null && hero.pose.unit.life === 'actif') hurt.blow(marks, hero.pose);
+          aim.update(frame, map, conducted(frame), cursor && onBody(frame, cursor), cursor, iso.angle, realDt, marks, over);
+        });
+      }
+      safely('regards', () => { minds.update(frame, dt, iso.right, iso.up, hero.pose && { ...hero.pose, level: hero.pose.unit.pos.level }, (u) => restOf(frame!, u), marks, over, home?.busy); });
       marks.end();
       over.end();
       sky.frame(iso.target, Math.min(CITY_ZOOM_MAX, iso.view * Math.max(1, iso.aspect) * 0.62));
@@ -1801,6 +1844,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       post.dispose();
       lib?.dispose();
       for (const m of [...dynamic.children, ...[...bottles.values()].flat()] as Mesh[]) m.geometry.dispose();
+      turf?.dispose();
       portArm?.dispose();
       propMaterial?.dispose();
       propNeon?.dispose();

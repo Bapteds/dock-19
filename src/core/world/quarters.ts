@@ -2,7 +2,7 @@
  * Bâtiments et objets des quartiers de la grande ville (`src/data/quartiers/`), à n'importe quel angle. Propriétaire : architecte.
  * La vieille ville reste dans `town.ts`. Mode d'emploi : docs/grande-carte/ETAT-FONDATIONS.md, « Fait à la vague 2 ».
  */
-import { ASSETS, QUARTERS } from '../../data';
+import { ASSETS, HOMES, QUARTERS } from '../../data';
 import type { Ecrit, Pose, Reserve } from '../../data/quartiers/parcelles';
 import { frontPoint } from '../query';
 import type { AssetId, BuildingPlacement, MapObject, QuarterBuilding, QuarterTurn, TowerDef } from '../types';
@@ -69,4 +69,14 @@ export const buildTowers = (buildings: readonly BuildingPlacement[]): TowerDef[]
   if (grand) tower.grand = true;
   if (ladder) tower.yard = yardOf(tower);
   return [tower];
+});
+/** Plus petit côté d'une maison où l'on entre, murs compris. */
+const LEAST_SIDE = 8;
+/** Maisons à cambrioler des quartiers neufs (`homes.json`, `houses`), dans leur ordre : une nappe sans étage. À ranger après les immeubles et les lieux. */
+export const buildHouses = (buildings: readonly BuildingPlacement[]): TowerDef[] => HOMES.houses.map(({ id, level }) => {
+  const b = buildings.find((o) => o.id === id), plan = written.get(id);
+  if (!b || !HOMES.levels[level]) throw new Error(`Maison mal écrite dans homes.json : ${id}, bâtiment ou niveau inconnu`);
+  const { cx, cz, w, d } = b.rect;
+  if (plan?.tower || Math.min(w, d) < LEAST_SIDE) throw new Error(`Maison mal écrite dans homes.json : ${id}, trop petite ou déjà un immeuble`);
+  return { id, floors: 0, flats: 1, open: '', level, rect: { cx: Math.round(cx), cz: Math.round(cz), w, d }, center: { x: cx + w / 2, z: cz + d / 2 }, angle: b.angle ?? 0, side: b.rot, door: frontPoint(b, 0.8), house: true };
 });

@@ -8,8 +8,8 @@ import { launderLimit, supplyPrice, venueSupplies } from '../core/economy';
 import { distance, isActive, noCost, vehicleById } from '../core/query';
 import { hasSupply } from '../core/player';
 import { checkCommand } from '../core/sim';
-import { counterNear, isVenueOpen, venueAt, venueById, venueState } from '../core/world';
-import type { Command, GameEvent, GameState, RejectReason, SupplyId, Unit, VenueCounter, VenueDef, VenueUse } from '../core/types';
+import { counterNear, isVenueOpen, sheetOf, venueAt, venueById, venueState } from '../core/world';
+import type { Command, EntryWay, GameEvent, GameState, RejectReason, SupplyId, Unit, VenueCounter, VenueDef, VenueUse } from '../core/types';
 import { PHONE, PLAYER, TRAFFIC, VENUES } from '../data';
 import { hero, isDirectView } from './direct';
 import { keyLabel } from './keyboard';
@@ -229,6 +229,15 @@ export function Counter() {
       {no ? <p>{no}</p> : at.counter.use === 'chambre' && <p>À rendre {checkout(s)}</p>}
     </div>
   );
+}
+
+/** Cette boutique se ferme par un rideau, pas par une porte. */
+export const shutterOf = (s: GameState, homeId: string): boolean => !!sheetOf(s, store.api.map)?.plan.venue?.shops.some((x) => x.home.id === homeId && x.shutter.length > 0);
+/** Les mêmes gestes, devant un rideau. */
+const SHUTTER_WAYS: Partial<Record<EntryWay, string>> = { cle: 'Lever le rideau', crochetage: 'Crocheter le rideau', force: 'Forcer le rideau' };
+export function shutterLabel(s: GameState, c: Command): string | null {
+  if ((c.type !== 'enter_home' && c.type !== 'scout_home') || c.homeId === null || !shutterOf(s, c.homeId)) return null;
+  return c.type === 'scout_home' ? 'Écouter au rideau' : SHUTTER_WAYS[c.way] ?? null;
 }
 
 // --- La porte et le nom du lieu ----------------------------------------------------------------

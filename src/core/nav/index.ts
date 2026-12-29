@@ -3,7 +3,7 @@
  * `state.nav`. Ouvert dès la vague 2 : ne dépend jamais de `V4_OPEN`. Contrat : docs/ARCHITECTURE.md, « Carte et navigation (V4) ».
  *
  * `view.ts` : conversion monde vers carte. `net.ts` : graphes et recherche. `route.ts` : itinéraires. `exits.ts` : sorties d'autoroute. `detour.ts` : voitures arrêtées
- * en travers. `inside.ts` : immeubles à étages. `known.ts` : ce que le joueur connaît.
+ * en travers. `inside.ts` : immeubles à étages. `known.ts` : ce que le joueur connaît. `taxi.ts` : la course et son prix.
  */
 import { AI, NAV } from '../../data';
 import { traceZone } from '../crime/phone';
@@ -19,11 +19,14 @@ import { goAround, isCut } from './detour';
 import { flatOf, indoorRoute, stepTo, type NavStep } from './inside';
 import { buildingAt, discover, isFullyKnown, lookAround, personIdOf, quarryAt, revealDistrict } from './known';
 import { alongRoute, findRoute } from './route';
+import { applyTaxi, checkTaxi, stepTaxi } from './taxi';
 
 export { fromMap, headingOnMap, pinToEdge, toMap } from './view';
 export { districtNear, exitAhead, exitsOf, type MotorwayExit } from './exits';
 export { flatOf, type NavStep } from './inside';
-export { alongRoute, findRoute, graphOf, nextExit, timeLeft } from './route';
+export { publicAt, publicPlaces, type PublicPlace } from './public';
+export { rideTimeLeft, taxiFare, taxiPlaces } from './taxi';
+export { alongRoute, driveTime, findRoute, graphOf, nextExit, timeLeft } from './route';
 export { buildingAt, districtOf, isDistrictKnown, homeOf, isFullyKnown, isPlaceKnown, knownPeople, personIdOf, quarryAt, revealDistrict, sightOf } from './known';
 
 export function newNav(): NavState {
@@ -111,6 +114,7 @@ export function checkNavCommand(state: GameState, command: NavCommand): RejectRe
       return state.nav.markers.length >= NAV.markersMax ? 'reperes_pleins' : null;
     case 'remove_marker': return state.nav.markers.some((m) => m.id === command.id) ? null : 'introuvable';
     case 'buy_intel': return isFullyKnown(state, command.districtId) ? 'deja_connu' : priceReason(state, intelCost(), 'libre');
+    case 'call_taxi': case 'take_taxi': case 'skip_ride': case 'leave_taxi': return checkTaxi(state, map, command);
   }
 }
 export function applyNavCommand(ctx: SimContext, command: NavCommand): RejectReason | null {
@@ -133,6 +137,8 @@ export function applyNavCommand(ctx: SimContext, command: NavCommand): RejectRea
     case 'buy_intel':
       if (!payFrom(ctx, intelCost(), 'libre', 'achat')) return 'trop_cher';
       revealDistrict(ctx, command.districtId);
+      break;
+    case 'call_taxi': case 'take_taxi': case 'skip_ride': case 'leave_taxi': return applyTaxi(ctx, command, (target) => aimAt(ctx, copyOf(target)));
   }
   return null;
 }
@@ -202,6 +208,7 @@ export function stepNav(ctx: SimContext): void {
     if (time.tick % 4 === 0) lookAround(ctx, me.pos);
   }
   search(ctx, me);
+  stepTaxi(ctx);
   if (!own.target) return;
   const lost = watch(state);
   const to = targetPos(state, map, own.target);

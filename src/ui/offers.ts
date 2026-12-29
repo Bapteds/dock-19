@@ -21,7 +21,8 @@ import { SERVICE_NAMES, itemData, money } from './text';
 import { openLift } from './tower';
 import { closedNote, serviceNote } from './text-v4';
 import { dealerOffers } from './dealers';
-import { counterOffers } from './venues';
+import { counterOffers, shutterLabel } from './venues';
+import { taxiOffer } from './taxi';
 
 export interface Offer extends Omit<Interaction, 'command'> {
   /** null : la touche ouvre un écran. */
@@ -38,7 +39,9 @@ export interface Offer extends Omit<Interaction, 'command'> {
 export function isCrime(state: GameState, { command, like, label }: Offer): boolean {
   const c = command ?? like;
   switch (c?.type) {
-    case 'take_display_car': case 'demand': case 'racket': return true;
+    case 'take_display_car': case 'demand': return true;
+    // Proposer sa protection n'est pas une menace.
+    case 'racket': return c.deal === 'menace';
     case 'enter_home': return c.way !== 'cle' && homeFacts(state, c.homeId)?.owned !== true;
     case 'search_furniture': case 'take_good': case 'cut_alarm': return !!state.homes.active && homeFacts(state, state.homes.active.homeId)?.owned !== true;
     case 'order': return c.order.type === 'monter' && label.startsWith('Voler');
@@ -143,7 +146,11 @@ export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
   const shutter = service && service.kind !== 'receleur' ? serviceNote(state, service) : null;
   if (service && service.kind !== 'hopital') out.push({ id: `service:${service.id}`, label: SERVICE_NAMES[service.kind](service.fenceId), pos: service.pos, command: null, open: () => openService(service), reason: shutter ? 'pas_encore_disponible' : null, note: shutter ?? undefined });
   out.push(...dealerOffers(state, me), ...counterOffers(state));
-  for (const i of interactionsOf(state)) {
+  const cab = taxiOffer(state);
+  if (cab) out.push(cab);
+  for (const it of interactionsOf(state)) {
+    // Une boutique à rideau n'a pas de porte. « Rentrer », « Arrêter » et les autres gardent leur mot.
+    const word = shutterLabel(state, it.command), i = word ? { ...it, label: word } : it;
     // Vendeurs et comptoirs : déjà proposés, avec leur petite fiche.
     if (HERE.has(i.command.type) || (i.command.type === 'buy_car' && i.command.dealerId)) continue;
     // Déjà proposés plus haut, triés, ou à choisir devant le comptoir.

@@ -6,6 +6,7 @@ import {
   type Cost, type EconomyCommand, type EntityId, type FinanceCommand, type GameState, type Man, type LegacyCommand, type Purse, type RejectReason, type SimContext, type SlotId,
   type UnlockId,
 } from '../types';
+import { lotOf } from '../world';
 import { businessUpgradeCost, canCollect, collect, roomUpgradeCost } from './business';
 import { applyFinanceCommand, checkFinanceCommand, isFrozen, payFrom, priceReason } from './finance';
 import { applyGarage, checkGarage } from './garage';
@@ -85,6 +86,8 @@ export function checkEconomyCommand(state: GameState, command: EconomyCommand): 
     case 'build_business': {
       if (locked(command.businessId)) return 'verrouille';
       if (state.businesses[command.businessId].level > 0) return 'deja_construit';
+      // Les rues des quartiers neufs n'ont pas de local : elles rapportent autrement.
+      if (!lotOf(command.streetId)) return 'introuvable';
       if (state.streets[command.streetId].owner !== 'joueur') return 'rue_non_tenue';
       if (BUSINESS_IDS.some((id) => state.businesses[id].streetId === command.streetId)) return 'emplacement_occupe';
       return price(businessUpgradeCost(state, command.businessId), 'propre');

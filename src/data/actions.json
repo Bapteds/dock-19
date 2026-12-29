@@ -4,6 +4,9 @@
   "entrepot": {"name": "Entrepôt du Port", "cooldown": 900, "guards": {"docker": 1, "docker_pompe": 5}, "crates": 5, "cratesToWin": 4, "influence": 8},
   "bijouterie": {"name": "Bijouterie", "cooldown": 1200, "guards": {"tireur": 2}, "showcases": 6, "showcasesToWin": 5, "alarmDelay": 26, "policeLevel": 2, "influence": 8},
   "livraison": {"name": "Livraison", "cooldown": 420, "vehicle": "voiture_b", "timeLimit": 240, "minDistance": 90, "pay": 420, "intactBonus": 250, "intactHpFraction": 0.85, "stopRadius": 6, "influence": 3},
+  "train_fret": {"name": "Train de fret", "cooldown": 2880, "guards": {"docker": 3, "docker_pompe": 2}, "hours": [22, 4], "wagons": 3, "wagonsToWin": 3, "vanRange": 15, "vanMult": 2, "influence": 10},
+  "coffre_banque": {"name": "Coffre de la banque", "cooldown": 8640, "guards": {"garde_prive": 4}, "doorTime": 90, "doorMen": 2, "lockers": 6, "lockersToWin": 4, "policeLevel": 3, "influence": 20},
+  "vente_encheres": {"name": "Vente aux enchères", "cooldown": 5760, "guards": {"garde_corps": 4, "tireur": 2}, "hours": [19, 1], "guests": 8, "lots": 5, "lotsToWin": 3, "influence": 15},
   "relais": {"name": "Relais", "radius": 9},
   "collecte": { "amount": [60, 300], "wealthPerDollar": 0.2, "wealthPerDay": 14, "fairShare": 0.5, "ruinAt": 5, "policeChance": 0.2, "rivalChance": 0.15 }
 }

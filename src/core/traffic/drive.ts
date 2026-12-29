@@ -241,7 +241,11 @@ interface Path { text: string; n: number; x: number[]; z: number[]; /** Tangente
 /** Dernier chemin lu de chaque véhicule : se déduit de `memo.chemin`. */
 const paths = new WeakMap<Vehicle, Path>();
 
-const encode = (list: readonly Vec2[]) => list.map((p) => `${Math.round(p.x * 10)},${Math.round(p.z * 10)}`).join(';');
+/** Deux morceaux de trajet se rejoignent sur le même point : une seule fois, sinon `verify` n'irait jamais au-delà. */
+const encode = (list: readonly Vec2[]) => {
+  const all = list.map((p) => `${Math.round(p.x * 10)},${Math.round(p.z * 10)}`), once = all.filter((p, i) => i === 0 || p !== all[i - 1]);
+  return (once.length > 1 ? once : all).join(';');
+};
 function pathOf(v: Vehicle): Path | null {
   const text = vm(v).chemin;
   if (!text) return null;
@@ -292,7 +296,9 @@ function people(ctx: SimContext, v: Vehicle, driver: Unit, reach: number): Disc[
 }
 
 function finish(ctx: SimContext, v: Vehicle, driver: Unit, ok: boolean): void {
-  const order = driver.order;
+  const order = driver.order, m = vm(v);
+  // Une patrouille au calme qui n'arrive pas à partir : `flow` finit par la renvoyer autrement.
+  if (ok || driver.faction !== 'police' || ctx.state.police.level > 0) delete m.rates; else m.rates = (m.rates ?? 0) + 1;
   clearDrive(v);
   if (order?.type !== 'conduire') return;
   driver.order = null;
@@ -304,6 +310,7 @@ function autopilot(ctx: SimContext, v: Vehicle, driver: Unit): void {
   // L'ordre finit toujours : assez près et presque arrêté, plus aucun progrès, ou bien trop long.
   if (distance(v.pos, goal) <= D.arriveRadius && Math.abs(v.speed) < 1) { finish(ctx, v, driver, true); return; }
   if (m.repere === undefined || Math.hypot(v.pos.x - m.repere, v.pos.z - m.repereZ!) > 4) {
+    if (m.repere !== undefined) delete m.rates;
     m.repere = v.pos.x; m.repereZ = v.pos.z; m.repereA = now;
   }
   m.finA ??= now + 60 + distance(v.pos, goal) / 2;
@@ -549,7 +556,8 @@ function blockedAt(m: ReturnType<typeof vm>, p: Vec2): boolean {
 function verify(ctx: SimContext, v: Vehicle, path: Path, m: ReturnType<typeof vm>): boolean {
   const shape = shapeOf(v.model), { turnRadius } = specOf(v);
   // Le départ se règle en manœuvre, pas ici.
-  let i = Math.max(m.verif!, 6);
+  const first = Math.max(m.verif!, 6);
+  let i = first;
   if (i >= path.n - 3) { delete m.verif; return false; }
   const p: Pose3 = { x: path.x[i], z: path.z[i], h: Math.atan2(path.tx[i], path.tz[i]) }, filled = onceSolid(ctx);
   // On part d'un peu avant pour être déjà dans le virage.
@@ -563,7 +571,8 @@ function verify(ctx: SimContext, v: Vehicle, path: Path, m: ReturnType<typeof vm
       return false;
     }
   }
-  m.verif = i;
+  // Elle tourne en rond sans avancer : la suite se règle en roulant, jamais en attendant à l'arrêt.
+  if (i === first) delete m.verif; else m.verif = i;
   return false;
 }
 

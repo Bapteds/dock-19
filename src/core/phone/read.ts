@@ -20,6 +20,11 @@ export function isPhoneLive(state: GameState): boolean {
   const { on, battery, settings } = state.phone;
   return PHONE_OPEN && on && deviceOf(state) !== null && (battery > 0 || !settings.battery);
 }
+/** Un ami reçoit le joueur dans ce logement : il est là, sa porte lui est ouverte. Avant qu'il y soit, elle reste fermée. Pour `world`. Faux dès que la visite finit : `world` attend
+ * que le joueur soit sorti pour refermer. Jamais une maison de l'ancienne ville : elle ne s'ouvre que par un vol. */
+export function isInvited({ phone }: GameState, homeId: string): boolean {
+  return PHONE_OPEN && homeId.includes('/') && phone.friends.some((f) => f.memo.ou === homeId && f.memo.accueil === true && f.memo.finA === undefined);
+}
 /** Barres de réseau, 0 à 4. 0 dans un lieu public, à l'hôpital, au poste et en prison : il n'a plus son téléphone. */
 export function networkOf(state: GameState): 0 | 1 | 2 | 3 | 4 {
   return isPhoneLive(state) && civicOf(state) === null && state.player.status.kind === 'libre' ? 4 : 0;

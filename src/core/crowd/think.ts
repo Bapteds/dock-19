@@ -4,7 +4,7 @@ import { angleDelta, headingTo } from '../query';
 import { noteSight } from '../npc/witness';
 import type { Unit, Vec2, Walker, WalkSpot } from '../types';
 import {
-  APPROCHE, HORS, NOEUD, PLACE, RESEAU, RETOUR, capacity, fromTeam, gap, isCalm, num, teamGap, underTape, type Crowd,
+  APPROCHE, HORS, NOEUD, PLACE, RESEAU, RETOUR, capacity, fromTeam, gap, isCalm, num, teamGap, underFire, underTape, type Crowd,
 } from './common';
 import { headFor, isBack, react as greet, shelter } from './locals';
 import { aheadNode, leaveNode, setGoal, takeEdge, turnBack, waitAt } from './move';
@@ -24,6 +24,8 @@ const BORED = 25;
 const SALUTE_RANGE = 6, SALUTE_TIME = 2, SALUTE_AGAIN = 90;
 const LOOK_TIME: [number, number] = [3, 8];
 const PHONE_TIME = 4;
+/** Secondes avant de quitter un endroit où l'on tire, et une ou deux de plus selon le passant. */
+const LEAVE = 1;
 /** Une sonnerie : un coup d'œil, puis il n'y fait plus attention. En secondes. */
 const GLANCE_TIME = 1.5, GLANCE_AGAIN = 30;
 
@@ -44,11 +46,11 @@ export function pickGoal(c: Crowd, w: Walker): void {
   if (w.personId && w.memo.barre === undefined && isCalm(w) && headFor(c, w)) return;
   const party = groupOf(c, w).filter((o) => isCalm(o));
   const from = aheadNode(c, w);
-  const barred = num(w, 'm') === RESEAU && typeof w.memo.barre === 'number' ? w.memo.barre : -1;
+  const barred = (num(w, 'm') === RESEAU || num(w, 'm') === NOEUD) && typeof w.memo.barre === 'number' ? w.memo.barre : -1;
   delete w.memo.barre;
   const many = party.length > 1;
   const fits = (node: number) => {
-    if (c.taped.length && underTape(c, w.pos, net.nodes[node])) return false;
+    if (c.taped.length && (underTape(c, w.pos, net.nodes[node]) || underFire(c, net.nodes[node]))) return false;
     const most = TRIP[1] * 1.6, { left, edge } = routeFrom(net, node, from, most);
     return left[from] >= TRIP[0] && left[from] <= most && (barred < 0 || edge[from] !== barred);
   };
@@ -292,6 +294,8 @@ export function think(c: Crowd, w: Walker, threats: readonly Unit[], salute: boo
   if (w.action === 'telephone' && w.memo.peur === true) w.action = 'cache';
   else if (w.action === 'telephone' && num(w, 'm') !== PLACE) w.action = num(w, 'm') === NOEUD ? 'attend' : 'marche';
   if (glancing(c, w)) return false;
+  // On tire encore ici : il ne s'attarde pas, assis, à attendre ou à filmer.
+  if (c.taped.length && w.until > c.now + LEAVE + w.id % 3 && underFire(c, w.pos)) w.until = c.now + LEAVE + w.id % 3;
   if (react(c, w, threats)) return false;
   if (w.action === 'salue') {
     if (c.now < w.until) return false;
@@ -348,6 +352,13 @@ export function reach(c: Crowd, w: Walker): boolean {
   delete w.memo.arrive;
   if (w.action === 'fuit') return fleeFrom(c, w);
   if (isBack(c, w)) return true;
+  // Revenu d'une rue barrée avant d'avoir changé de but : maintenant, sinon il y retourne et tremble sur place.
+  if (typeof w.memo.barre === 'number') {
+    waitAt(c, w, num(w, 'n'));
+    delete w.memo.feu;
+    pickGoal(c, w);
+    return false;
+  }
   if (num(w, 'g') === num(w, 'n') && w.spot < 0) { waitAt(c, w, num(w, 'n')); delete w.memo.feu; w.until = 0; }
   else leaveNode(c, w);
   return false;

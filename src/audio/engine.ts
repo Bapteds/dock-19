@@ -17,10 +17,11 @@ import {
 } from './sounds';
 import { Bank, type Job } from './synth';
 import { isTower } from './tower-sounds';
+import { isTurfSound } from './turf-sounds';
 import { isVenueSound } from './venue-sounds';
 
 /** Jamais entendu dès l'ouverture du jeu : calculé en dernier. */
-const isLate = (id: string) => isTower(id) || isVenueSound(id);
+const isLate = (id: string) => isTower(id) || isVenueSound(id) || isTurfSound(id);
 
 /** Tout ce qu'il faut calculer, le plus urgent d'abord, les immeubles et les lieux en dernier. Téléphone fermé : ses sons ne sont même pas calculés. */
 export function soundJobs(): Job[] {
@@ -88,7 +89,7 @@ interface Voice {
  * Où est l'oreille : ce qui passe de la ville, et l'écho du lieu. salle : tribunal, coursive. cour : à ciel ouvert entre de hauts murs.
  * hall, palier, appartement : dans un immeuble. Le palier n'a pas de fenêtre, l'appartement si : la rue y revient un peu.
  */
-export type Setting = 'rue' | 'maison' | 'salle' | 'cour' | 'hall' | 'palier' | 'appartement' | 'lieu';
+export type Setting = 'rue' | 'maison' | 'salle' | 'cour' | 'hall' | 'palier' | 'appartement' | 'lieu' | 'taxi';
 const SETTINGS: Record<Setting, { gain: number; cutoff: number; street: number; room: number; hall: number }> = {
   rue: { gain: 1, cutoff: 20000, street: 1, room: 0, hall: 0 },
   maison: { gain: 0.5, cutoff: 850, street: 0.12, room: 1, hall: 0 },
@@ -97,6 +98,7 @@ const SETTINGS: Record<Setting, { gain: number; cutoff: number; street: number; 
   hall: { gain: 0.42, cutoff: 900, street: 0.05, room: 0.25, hall: 0.4 },
   palier: { gain: 0.24, cutoff: 520, street: 0, room: 0.3, hall: 0.32 },
   appartement: { gain: 0.34, cutoff: 640, street: 0.04, room: 1, hall: 0 },
+  taxi: { gain: 0.72, cutoff: 1500, street: 0.15, room: 0.12, hall: 0 },
   lieu: { gain: 0.36, cutoff: 780, street: 0.03, room: 0.15, hall: 0.35 },
 };
 

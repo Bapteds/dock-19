@@ -15,14 +15,14 @@ import {
   applyEconomyCommand, carryOver, checkEconomyCommand, initEconomy, newFinance, newLegacy, settleMission, stepEconomy,
 } from './economy';
 import { applyJusticeCommand, checkJusticeCommand, newJustice, serveTimeLeft, startCustody, stepJustice } from './justice';
-import { applyNavCommand, checkNavCommand, newNav, retrace, stepNav } from './nav';
+import { applyNavCommand, checkNavCommand, newNav, retrace, rideTimeLeft, stepNav } from './nav';
 import { applyNpcCommand, checkNpcCommand, newNpc, newPeople, stepNpc, stepPeople } from './npc';
-import { applyPhoneCommand, checkPhoneCommand, linkedCommand, newPhone, seedContacts, stepPhone } from './phone';
+import { applyPhoneCommand, checkPhoneCommand, hearRefusal, linkedCommand, newPhone, seedContacts, stepPhone } from './phone';
 import { applyPlayerCommand, checkPlayerCommand, newPlayer, settlePlayer, stepPlayer } from './player';
 import {
   applyPropertyCommand, applyShowroom, applyTenancyCommand, checkPropertyCommand, checkShowroom, checkTenancyCommand, newEstate, stepProperty,
 } from './property';
-import { JUSTICE } from '../data';
+import { JUSTICE, NAV } from '../data';
 import { PHONE_OPEN, V4_OPEN, civicOf, noCost } from './query';
 import { createRng, seedRng } from './rng';
 import {
@@ -39,6 +39,8 @@ import { applyVenueCommand, checkVenueCommand } from './world/venue';
 
 /** Au-delà, le temps est perdu plutôt que rattrapé (onglet en arrière-plan). */
 const MAX_STEPS_PER_UPDATE = 5;
+/** Trajet passé en accéléré : après tant de millisecondes de calcul, la suite attend l'image suivante. */
+const SKIP_BUDGET = 9;
 
 export interface Sim {
   /** Lecture seule hors de `src/core`. Une partie chargée crée un nouveau `Sim` : ne pas garder `state` en cache. */
@@ -200,6 +202,8 @@ export function checkCommand(state: GameState, command: Command): RejectReason |
     case 'sell_wreck':
       return outing(state) ? checkShowroom(state, command) : 'mauvaise_phase';
     case 'demand':
+    case 'greet':
+    case 'give':
       return outing(state) ? checkNpcCommand(state, command) : 'mauvaise_phase';
     case 'collect_racket':
       return outing(state) ? checkShakedown(state, command) : 'mauvaise_phase';
@@ -228,6 +232,11 @@ export function checkCommand(state: GameState, command: Command): RejectReason |
     case 'remove_marker':
     case 'buy_intel':
       return state.phase === 'bilan' ? 'mauvaise_phase' : checkNavCommand(state, command);
+    case 'call_taxi':
+    case 'take_taxi':
+    case 'skip_ride':
+    case 'leave_taxi':
+      return outing(state) ? checkNavCommand(state, command) : 'mauvaise_phase';
     case 'scene_gesture':
     case 'wash_clothes':
     case 'case_action':
@@ -350,6 +359,8 @@ function applyCommand(ctx: SimContext, command: Command): void {
         reason = applyShowroom(ctx, command);
         break;
       case 'demand':
+      case 'greet':
+      case 'give':
         reason = applyNpcCommand(ctx, command);
         break;
       case 'collect_racket':
@@ -373,6 +384,10 @@ function applyCommand(ctx: SimContext, command: Command): void {
       case 'set_marker':
       case 'remove_marker':
       case 'buy_intel':
+      case 'call_taxi':
+      case 'take_taxi':
+      case 'skip_ride':
+      case 'leave_taxi':
         reason = applyNavCommand(ctx, command);
         break;
       case 'scene_gesture':
@@ -414,6 +429,8 @@ function applyCommand(ctx: SimContext, command: Command): void {
     }
   }
   if (reason) ctx.emit({ type: 'command_rejected', command, reason });
+  // Le standard des taxis dit pourquoi il refuse.
+  if (reason && PHONE_OPEN) hearRefusal(ctx, command, reason);
   finishMission(ctx);
 }
 
@@ -485,7 +502,8 @@ function step(ctx: SimContext): void {
   finishMission(ctx);
 }
 
-export function createSim(state: GameState): Sim {
+/** `clock` : des millisecondes réelles, données par la page. Sans elle, un trajet accéléré joue tous ses pas. Le résultat d'un pas n'en dépend jamais. */
+export function createSim(state: GameState, clock: () => number = () => 0): Sim {
   const map = getMap();
   const queue: Command[] = [];
   let accumulator = 0;
@@ -521,6 +539,13 @@ export function createSim(state: GameState): Sim {
       if (realDt > 0 && !frozen() && serveTimeLeft(state) > 0) {
         accumulator = 0;
         for (let i = 0; i < JUSTICE.prison.serve.steps && !frozen() && serveTimeLeft(state) > 0; i++) once();
+        return all;
+      }
+      // « Passer le trajet » : pareil jusqu'à l'arrivée, ou jusqu'à un ennui (`nav` rend alors 0). En ville un pas coûte cher : le temps de calcul est borné.
+      if (realDt > 0 && !frozen() && rideTimeLeft(state) > 0) {
+        accumulator = 0;
+        const from = clock();
+        for (let i = 0; i < NAV.taxi.steps && !frozen() && rideTimeLeft(state) > 0 && clock() - from < SKIP_BUDGET; i++) once();
         return all;
       }
       if (!frozen()) accumulator += Math.min(realDt, MAX_STEPS_PER_UPDATE * TICK_DT);

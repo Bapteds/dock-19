@@ -5,10 +5,10 @@
  */
 import { BatchedMesh, Matrix4, MeshLambertMaterial, Quaternion, Vector3, type BufferGeometry } from 'three';
 import { isTaped, signsOf } from '../core/crime';
-import { cellAt, cellCenter, distance, inMap, isUpstairs, rectCenter } from '../core/query';
+import { cellAt, cellCenter, distance, inMap, isUpstairs, rectCenter, tilt, untilt } from '../core/query';
 import type { CellKind, AssetId, CellRect, EmergencyCall, EntityId, GameState, MapDef, Trace, Vec2 } from '../core/types';
 import { PLAYER_ID } from '../core/types';
-import { apart, homeById, ontoMap, towerById } from '../core/world';
+import { apart, homeById, isHouse, ontoMap, towerById } from '../core/world';
 import { ASSETS, CRIME } from '../data';
 import type { Library } from './assets';
 import { Merger } from './city';
@@ -60,6 +60,8 @@ export class Aftermath {
   /** `added` : le maillage n'entre dans la scène qu'à la première affaire. */
   constructor(private map: MapDef, private lib: Library, private skyline: Skyline, private added: (mesh: BatchedMesh) => void) {
     this.material = patchMaterial(new MeshLambertMaterial({ map: lib.palette }), 'prop');
+    // Un mur lu sur la forme de secours n'est pas au bon endroit : tout se relit quand le vrai modèle arrive.
+    lib.onArrive(() => { this.walls.clear(); this.key = ''; });
   }
 
   clear(): void {
@@ -120,7 +122,7 @@ export class Aftermath {
     if (!this.ready()) return;
     const near = (p: Vec2) => Math.abs(p.x - focus.x) < REACH + STEP && Math.abs(p.z - focus.z) < REACH + STEP;
     const traces = crime.traces.filter((t) => near(t.pos) && this.open(t, inside)), calls = crime.calls.filter((c) => c.status === 'sur_place' && near(c.pos) && this.level(c.pos));
-    const cases = crime.cases.filter((c) => near(c.pos) && (this.level(c.pos) || c.discovery.missing) && (c.aftermath.sealedUntil > now || c.aftermath.flowersUntil > now || c.discovery.missing));
+    const cases = crime.cases.filter((c) => near(c.pos) && (this.shows(c) || c.discovery.missing) && (c.aftermath.sealedUntil > now || c.aftermath.flowersUntil > now || c.discovery.missing));
     const mail = signs.filter((s) => s.sign === 'courrier' && near(s.pos));
     const lying = this.lying(state, calls, inside);
     this.covered.clear();
@@ -141,7 +143,7 @@ export class Aftermath {
     // Les scènes gardées d'abord : si la place manque, ce sont les douilles qui sautent.
     for (const t of tapes) this.tape(t);
     for (const c of calls) this.scene(c, traces, lying, now);
-    for (const { aftermath: a, buildingId, homeId, pos, discovery } of cases) { const here = this.level(pos); this.door(homeId ?? buildingId, pos, here && a.sealedUntil > now, here && a.flowersUntil > now, discovery.missing); }
+    for (const { aftermath: a, buildingId, homeId, pos, discovery } of cases) { const here = this.shows({ pos, homeId }); this.door(homeId ?? buildingId, pos, here && a.sealedUntil > now, here && a.flowersUntil > now, discovery.missing); }
     for (const s of mail) this.mailbox(s.buildingId);
     for (const t of traces) this.debris(t);
     this.mesh!.visible = this.used > 0;
@@ -149,6 +151,10 @@ export class Aftermath {
 
   /** Dedans, une trace ne se voit que si la maison est ouverte. */
   private open(t: Trace, inside: Inside): boolean { return this.level(t.pos) && (isUpstairs(t.pos) || t.outside || (t.buildingId !== null && !!inside?.holds(t.buildingId))); }
+  /** Maison d'un quartier neuf : sa pièce est sur une nappe, mais sa porte donne sur la rue, comme celles d'avant. */
+  private house(id: string | null | undefined): boolean { const home = homeById(this.map, id ?? null); return home !== null && isHouse(home); }
+  /** La porte de ce dossier se voit d'ici. */
+  private shows({ pos, homeId }: { pos: Vec2; homeId?: string | null }): boolean { return this.level(pos) || this.house(homeId); }
   /** Dans la rue, ou à l'étage montré. */
   private level(p: Vec2): boolean { return !isUpstairs(p) || p.level === this.inside?.level; }
   private inside: Inside = null;
@@ -187,9 +193,10 @@ export class Aftermath {
     if (known !== undefined) return known;
     let best: { x: number; z: number; turn: number; of: MapDef['buildings'][number] } | null = null, gap = reach;
     for (const of of this.map.buildings) {
-      const r = of.rect, test = (x: number, z: number, turn: number) => { const d = Math.hypot(x - p.x, z - p.z); if (d < gap) { gap = d; best = { x, z, turn, of }; } };
-      if (p.x < r.cx - reach || p.z < r.cz - reach || p.x > r.cx + r.w + reach || p.z > r.cz + r.d + reach) continue;
-      const x = Math.min(r.cx + r.w, Math.max(r.cx, p.x)), z = Math.min(r.cz + r.d, Math.max(r.cz, p.z));
+      // Bâtiment de biais : tout se cherche comme s'il était droit, `onFront` rend la vraie place.
+      const r = of.rect, q = untilt(of, p), test = (x: number, z: number, turn: number) => { const d = Math.hypot(x - q.x, z - q.z); if (d < gap) { gap = d; best = { x, z, turn, of }; } };
+      if (q.x < r.cx - reach || q.z < r.cz - reach || q.x > r.cx + r.w + reach || q.z > r.cz + r.d + reach) continue;
+      const x = Math.min(r.cx + r.w, Math.max(r.cx, q.x)), z = Math.min(r.cz + r.d, Math.max(r.cz, q.z));
       test(x, r.cz + r.d, 0); test(r.cx + r.w, z, Math.PI / 2); test(x, r.cz, Math.PI); test(r.cx, z, -Math.PI / 2);
     }
     const found = best && this.onFront(best);
@@ -230,12 +237,12 @@ export class Aftermath {
       if (back < 5) deep = Math.max(deep, back);
     }
     const back = deep < -0.6 ? 0 : deep;
-    return { x: x - nx * back, z: z - nz * back, turn };
+    return { ...tilt(of, { x: x - nx * back, z: z - nz * back }), turn: turn + (of.angle ?? 0) };
   }
   /** Porte principale d'un bâtiment, sur le plan de la façade. */
   private doorOf(buildingId: string): Wall | null {
     const home = homeById(this.map, buildingId), door = this.map.entrances.find((e) => e.buildingId === buildingId && e.kind === 'principale');
-    if (home?.floor !== undefined) {
+    if (home?.floor !== undefined && !isHouse(home)) {
       // Appartement : sa porte est sur le palier, et ne se voit que de là.
       const tower = towerById(this.map, home.towerId), c = tower && this.inside?.holds(buildingId) ? ontoMap(tower, cellCenter(home.door)) : null;
       if (!c) return null;
@@ -316,7 +323,7 @@ export class Aftermath {
     if (door && sealed) for (const tilt of [0.5, -0.5]) {
       this.put('scelle_porte', place(door.x + nx * (tilt > 0 ? 0.05 : 0.08), 1.1, door.z + nz * (tilt > 0 ? 0.05 : 0.08), door.turn, 1.25).multiply(new Matrix4().makeRotationAxis(Z, tilt)));
       // Un palier se regarde du sud : la porte d'en bas montre son dos, le scellé s'y voit aussi, au-dessus du logement fermé.
-      if (homeById(this.map, buildingId!)?.floor === undefined) continue;
+      if (homeById(this.map, buildingId!)?.floor === undefined || this.house(buildingId)) continue;
       const back = tilt > 0 ? 0.61 : 0.64;
       this.put('scelle_porte', place(door.x - nx * back, 1.72, door.z - nz * back, door.turn + Math.PI, 0.95).multiply(new Matrix4().makeRotationAxis(Z, tilt * 0.7)));
     }
@@ -387,7 +394,7 @@ export class Aftermath {
   private light(focus: Vec2, signs: ReturnType<typeof signsOf>): void {
     const lit = signs.filter((s) => s.sign === 'lumiere').sort((a, b) => Math.hypot(a.pos.x - focus.x, a.pos.z - focus.z) - Math.hypot(b.pos.x - focus.x, b.pos.z - focus.z));
     U.uLit.value.forEach((v, i) => {
-      const r: CellRect | undefined = lit[i] && this.map.buildings.find((b) => b.id === lit[i].buildingId)?.rect;
+      const r: CellRect | undefined = lit[i] && this.map.buildings.find((b) => b.id === (this.house(lit[i].buildingId) ? lit[i].buildingId.split('/')[0] : lit[i].buildingId))?.rect;
       if (r) v.set(r.cx - 0.4, r.cz - 0.4, r.cx + r.w + 0.4, r.cz + r.d + 0.4); else v.set(0, 0, -1, -1);
     });
   }

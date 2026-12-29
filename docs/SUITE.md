@@ -142,3 +142,36 @@ Vague 2, étape par étape. Mode d'emploi pour la suite : `docs/grande-carte/ETA
 ## Vague 6 : à ne pas oublier
 - **Baptiste veut des captures dès que les Terrasses sont faites** (28/12) : une rue tenue par les Ferrailleurs, leur chef, un combat avec leur repli, la rue une fois prise, le taxi, une maison des Lilas, « Saluer ». De jour et de nuit, dans `docs/art/grande-carte/vague6/`. Les regarder avant de les envoyer.
 - **VAGUE 5 FINIE, 28/12.** `npm run check` et tous les contrôles passent. 60 images par seconde dans les scènes déjà mesurées (Galerie, LAGON, étages compris). Le tableau complet de `MESURES.md` arrive avec la vague 6. **Suite : vague 6, contrat `docs/grande-carte/ETAT-VIE.md`, étape 0 puis les Terrasses.**
+- **Restes de la vague 5, trouvés en jouant (28/12), à corriger pendant la vague 6** :
+  - Visite chez Rita : tout se passe sur le palier, porte fermée, puis le jeu propose de crocheter sa serrure. L'ami doit ouvrir, être là, et laisser entrer (`src/core/phone/meetings.ts`, `isThere`) : `dev-telephone` avec `dev-pnj`.
+  - Devant un rideau de la Galerie, le jeu dit « serrure », « porte » et « Écouter à la porte » : écrire « rideau » (`dev-joueur`, `dev-ui`).
+  - Galerie de nuit : un garde repère le joueur en 1 à 6 s, donc forcer un rideau est presque impossible. À régler (`equilibrage`, `dev-monde`), puis à jouer avec les gardes, caisse vidée.
+  - Environ 6 ms de calcul par image à la Galerie, au LAGON et au Salon, contre 3 ailleurs : cause à chercher (`dev-rendu`). Chargement 3,05 s pour 2,5 visées.
+- **28/12, 22 h 32 : étape 0 de la vague 6 posée** (types, listes, `tools/check-vie.mjs`), non commitée. Tranche 1 en cours, 8 agents : `equilibrage`, `dev-combat`, `dev-carte`, `dev-monde`, `dev-sauvegarde`, `dev-ia`, `dev-pnj`, `dev-telephone`. Ensuite `dev-joueur`, `dev-ui`, `dev-rendu`, `dev-son`, puis `integrateur` joue et prend les captures.
+- Types à demander à `architecte` en une fois, fin de tranche 1 : `shelves?: Record<string, readonly SupplyId[]>` dans `VenueData` (`types-v3.ts`).
+- `src/app/game.ts` l. 142 : `graphOf(map, 'pied')` doit rester avant `ui.showMenu()`, sinon l'image se fige au premier trajet.
+- Idée pour « Une vraie vie » : une action « Sonner » à la porte des maisons et des appartements, qui n'existe nulle part (`dev-monde`, `dev-pnj`, `dev-joueur`).
+- Copie de secours de la vague 6 : branche `secours-vague6`.
+- **Trou dans les règles, à combler avec la partie police de « Une vraie vie »** : forcer ou crocheter une porte devant un passant, à 8 m et de face, ne fait jamais de lui un témoin (0 sur 46 maisons, de jour comme de nuit). Attendu : s'il a vraiment vu, il peut le dire ou appeler, avec ce qu'il a vu et rien de plus (`dev-pnj`, `dev-enquete`). À équilibrer, car cela durcit tous les cambriolages.
+- **À régler en vague 7 par `equilibrage`** : une équipe envoyée seule attaquer une rue ne gagne jamais si le joueur est sur place (0 sur 14), 1 fois sur 7 de loin. Et sortir du code les constantes du taxi (`traffic/taxi.ts`, `FARE_WAITS` et `FARE_TURNS` de `flow.ts`) vers `NAV.taxi`.
+- Avant d'enregistrer la tranche 1, au calme : check-save complet, check-streets --strict, check-stability.
+- **Marquis, à brancher après l'enregistrement de la tranche 1** (`renfort_voiture` est écrit mais inactif dans `src/core/ai/habit.ts`) :
+  - `dev-combat`, `src/core/traffic/calls.ts` : `callVehicle(ctx, { model, role: 'gang', to, from: null, siren: false, unitIds, arriveIn: readonly [number, number], clear: number }): EntityId | null`. Accepter l'appel sans `sortie.player` ; garer entre `arriveIn[0]` et `[1]` secondes, sinon arrêter la voiture où elle est 10 s plus tard ; jamais à moins de `clear` m de l'équipe ; la laisser ouverte et volable pendant la prise.
+  - `dev-monde`, `src/core/world/missions.ts` (remplace la première version) : `callReinforcements` reçoit `ctx` (2 appels) ; après `nextAt`, pour une prise de cette rue et si `comesByCar(gang)` : `sendByCar(ctx, mission, streetSquad(ctx, streetId, STREETS[streetId].reinforcement))`. `stepReinforcements` prend `afterCar(mission) ?? streetSquad(…)` hors défense, et n'appelle `spawnGroup` que si `squad.length`. `arriveIn` vaut `[15, 30]` depuis l'alerte.
+  - Le Cercle : `coordonne` est écrit, inactif, dans `src/core/ai/coordination.ts`. Il lui faut 6 hommes par rue, 4 gardes et 4 autres chez le Doyen.
+  - `dev-ia` passe ensuite `role` de `'contrat'` à `'gang'`, puis essaie dans les vraies rues de la Corniche. Un modèle de voiture par gang.
+- **Six quartiers prêts à poser** (29/12), dans `docs/grande-carte/a-poser/`, pas encore dans `src/` : `terrasses`, `fonderies`, `corniche`, `cedres`, `affaires`, `vieille` vont avec les données des quartiers, `milestones.json` va dans `src/data/`. Si le fichier d'origine a bougé depuis, `equilibrage` les régénère.
+  - Mesuré : Fonderies 71, 68, 43 % ; Corniche 60, 55, 43 % ; Cèdres 69, 55, 49 % ; Affaires 61, 58, 43 % ; Vieille Ville 63, 59 et 32 % contre le Doyen.
+  - Corniche et Cèdres sont mesurés avec des renforts à pied : à remesurer une fois la voiture des Marquis branchée.
+  - Le Doyen a 10 gardes du corps et 9 autres hommes, au lieu des 4 gardes du contrat. À juger en vraie partie : est-ce lisible, et l'image reste-t-elle fluide ?
+  - Gros Marcel en vraie partie : 5 gagnés, 1 perdu, contre 47 % en simulation. À revoir en vague 7.
+
+- **Hommes renversés au Port** (29/12, pour la vague 7) : rue de la Gare, trois postes de gang (x 71,5, 76,5 et 80,5, z 72,5) et un point de ronde (83,5, 72,5) sont sur la chaussée, à déplacer sur le trottoir (`dev-monde`, `equilibrage`), puis remesurer la rue. Et le conducteur n'anticipe pas quelqu'un qui marche vers la rue : son allure est lue avant qu'il bouge et vaut toujours zéro (`dev-combat`, une première correction n'a pas suffi).
+- **Poursuites** (29/12) : très légère hausse possible de la difficulté depuis que les voitures de police figées repartent (niveau 2, suivi : 65 puis 60 %). À revoir en vague 7.
+- **Curieux** : un corps pour lequel aucun secours n'est appelé ne les tient pas à distance pendant les tirs.
+- **Rues peuplées** (29/12, `dev-economie`, `src/core/crowd`, juste après l'enregistrement des Terrasses) : mesuré, 7 à 19 passants à moins de 40 m aux Lilas et aux Terrasses, 57 à 83 au Centre. Deux manques : après un saut de position (taxi passé, prison, hôpital, chargement), la rue reste vide 15 à 30 s à l'écran, il faut la remplir tout de suite, hors de la vue proche ; et le marché des Terrasses n'attire presque personne (12 passants), il faut du monde autour des étals le matin.
+- Essais : compter tous les `crowd.walkers`, pas seulement les habitants suivis, et attendre une minute après une téléportation.
+- **Contrats** (29/12, `equilibrage`) : `models.gang` de `contracts.json` n'a pas les trois nouveaux gangs, une cible qui en vient a l'allure d'un simple passant.
+- **Vague 6, tranche 1 (les Terrasses) : enregistrée le 29/12.** Jouée de bout en bout par `integrateur` : taxi, Lilas, « Saluer », Rita, prise, défense, rue perdue, vol en combat.
+  - Peut attendre : marteler E à la dépose reprend le taxi et paie une 2e course (`dev-joueur`) ; un pas isolé à 15,9 ms aux Cytises ; Galerie de nuit à rejouer.
+  - Suite : rues peuplées, puis la voiture des Marquis, puis poser les cinq quartiers de `docs/grande-carte/a-poser/`.

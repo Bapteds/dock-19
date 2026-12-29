@@ -5,7 +5,7 @@ import { crowdDensity, weatherMult } from '../city';
 import { V4_OPEN, districtAt, headingTo, isActive, newId, streetAt, nearestStreet } from '../query';
 import { WALKER_LOOKS, type EntityId, type PromoteReason, type SimContext, type Unit, type Vec2, type Walker, type WalkerLook } from '../types';
 import { isWalkable, lineOfSight, roomFor, spawnEnemy } from '../world';
-import { HORS, NOEUD, PLACE, RESEAU, capacity, gap, num, teamGap, townMission, type Crowd } from './common';
+import { HORS, NOEUD, PLACE, RESEAU, capacity, gap, num, teamGap, townMission, underFire, type Crowd } from './common';
 import { meetLocals } from './locals';
 import { netOf, isClear, type Net, nearIn } from './net';
 import { reputationMult } from './reputation';
@@ -155,7 +155,7 @@ function arriveSome(c: Crowd, free: (p: Vec2, door: boolean) => boolean, start: 
 /** Début de sortie, ou retour d'une sauvegarde : tout le monde est déjà là. */
 export function populate(c: Crowd): void {
   const target = targetCount(c);
-  const free = (p: Vec2) => { const d = teamGap(c, p); return d > START_GAP && d < CROWD.spawnMax; };
+  const free = (p: Vec2) => { const d = teamGap(c, p); return d > START_GAP && d < CROWD.spawnMax && !underFire(c, p); };
   for (let k = 0; k < target * 2 && c.crowd.walkers.length < target; k++) arriveSome(c, free, true, target - c.crowd.walkers.length);
   if (V4_OPEN) locals(c, true);
 }
@@ -181,7 +181,7 @@ export function refill(c: Crowd, seconds: number): void {
   if (missing < 1 || credit < 1) return;
   const free = (p: Vec2, door: boolean) => {
     const d = teamGap(c, p);
-    return d >= CROWD.spawnMin + 1 && d <= CROWD.spawnMax && (door || d > OPEN_GAP || isHiddenPoint(c, p));
+    return d >= CROWD.spawnMin + 1 && d <= CROWD.spawnMax && !underFire(c, p) && (door || d > OPEN_GAP || isHiddenPoint(c, p));
   };
   for (let left = Math.floor(credit), room = missing; left > 0 && room > 0;) {
     const n = arriveSome(c, free, false, Math.min(left, room));

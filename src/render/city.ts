@@ -600,6 +600,8 @@ export class City {
     const { map, lib } = this, { objects, buildings, tiles } = this.content(sector.key), near = this.around(sector);
     const out: Loaded = { sector, slabs: [], walls: [], lamps: [], caps: [], roofs: [], lots: [], late: [], parked: [], yards: new Map(), trees: [], halos: [] };
     let whole = false;
+    // Un modèle qui arrive pendant la construction laisserait le relief de sa version simple.
+    const early = !lib.ready(this.needs(sector));
     try {
       const emitters = new Map<string, Emitter>(), main = new Blocks(lib, emitters), roofs = new Merger(lib), spots: LightSpot[] = [];
       this.skyline.load(sector, near.standing);
@@ -700,6 +702,7 @@ export class City {
       yield* this.light.load(sector, spots);
       if (then !== this.taken) for (const p of out.parked) if (then.has(p.object.id) !== this.taken.has(p.object.id)) this.light.toggle(sector.key, p.spots, this.taken.has(p.object.id) ? -1 : 1);
       if (this.taken.size) this.clearYards(out, new Set(out.parked.filter((p) => this.taken.has(p.object.id)).map((p) => p.key)));
+      if (early && !out.late.length) out.stale = true;
       whole = true;
       return out;
     } finally {

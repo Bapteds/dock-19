@@ -1,10 +1,11 @@
 # La vie (vague 6)
 
-Contrat des sections 7, 8 et 9 de `docs/PROMPT-GRANDE-CARTE.md`. Écrit le 28/12, pendant le contrôle final de la vague 5 : **aucun type n'est posé**, ils sont en section 5.
+Contrat des sections 7, 8 et 9 de `docs/PROMPT-GRANDE-CARTE.md`. Écrit le 28/12. **L'étape 0 est posée côté types** : la section 5 dit ce qui existe, la section 9 qui fournit quoi à qui pour la première tranche.
 Principe : **la ville neuve se remplit par des données**. Gangs, rues et commerces d'un quartier neuf se lisent déjà dans `src/data/quartiers/<id>.json`. Le code ne change que là où il suppose encore trois quartiers, deux coups ou de courtes distances.
 
-## 0. À trancher avant de lancer
-| Question | Mon avis |
+## 0. Tranché
+Les huit avis sont retenus (`docs/DECISIONS.md`). Baptiste ne joue pas la première tranche : `integrateur` le fait.
+| Question | Réponse |
 |---|---|
 | Les 17 boutiques de lieux (7 à la Galerie, 10 ailleurs) comptent-elles dans les 100 ? | **Oui.** 40 + 17 = 57, il reste **43 maisons** à ouvrir. Sinon 60, avec un travail en plus pour peu de jeu |
 | Où passe la seconde promotion d'habitants dans la liste ? | **Après les 135 des immeubles.** Aujourd'hui elle passe avant : l'ouvrir changerait leurs proches. Les 535 restent alors figés |
@@ -60,7 +61,7 @@ Chaque bâtiment cité existe et a une porte. **Pas encore essayés** : les post
 ### Le reste
 | Quoi | Bâtiments |
 |---|---|
-| **25 maisons aux Lilas**, `standard` | `lilas_maison_1` à `_12`, `_14` à `_17` (la 13 est un immeuble), `lilas_bloc_maison_1` à `_9` |
+| **25 maisons aux Lilas**, `moyen` | `lilas_maison_1` à `_12`, `_14` à `_17` (la 13 est un immeuble), `lilas_bloc_maison_1` à `_9` |
 | **8 villas des Cèdres**, `luxe`, gardées | `cedres_bloc_maison_4`, `cedres_bloc_villa_1`, `_2`, `_6`, `_7`, `_9`, `_10`, `_12` |
 | **6 maisons de campagne**, `modeste` | `campagne_bloc_maison_1`, `_4`, `_7`, `_8`, `_10`, `campagne_bloc_ferme_12` |
 | **4 villas de la Corniche**, `luxe` | `corniche_villa_13`, `_16`, `_17`, `corniche_bloc_villa_12` |
@@ -123,40 +124,50 @@ Chaque bâtiment cité existe et a une porte. **Pas encore essayés** : les post
 - **Cadeaux** : `fleurs`, `parfum`, `bijou` aux comptoirs de la Galerie, objets du sac (`goods.json`), donc aussi volables. On les offre en main propre à un ami (E, « Offrir ») : relation +4, +7, +12, une fois par jour et par ami ; un cadeau volé dans sa propre rue peut être reconnu.
 - **Saluer** : E près d'un habitant paisible et sans autre action possible. Il répond, le souvenir `salut` monte un peu son avis, une fois par jour et par personne. Jamais masqué, armé, ou près d'un hostile. **E ne menace jamais** : menacer reste sous T.
 
-## 5. Les types à poser après le commit
+## 5. Les types, posés
 Tout est facultatif dans la sauvegarde : **version 7 gardée**. Listes fermées : ajouter à la fin, jamais au milieu.
 ```ts
-// types.ts
-MILESTONE_IDS += les 12 de la section 4 ;  ENEMY_IDS += 'doyen'
+// types.ts et lists.ts
+MILESTONE_IDS += les 12 de la section 4 ;  ENEMY_IDS += 'doyen' ;  bark.kind += 'repli'
 STAT_IDS += 'quartiers_tenus', 'rues_ferrailleurs', 'rues_marquis', 'rues_cercle', 'doyen_battu', 'trains_braques', 'banques_braquees', 'encheres_braquees'
-SITE_IDS (lists.ts) += 'train_fret', 'coffre_banque', 'vente_encheres'      // MissionKind, SiteAction, ObjectiveId, ContainerKind ('wagon') suivent
-FENCE_IDS (lists.ts) += 'bricoleur', 'antiquaire', 'garagiste'
-interface QuarterFront { relay?: string }                                   // bâtiment ; place de la voiture : la voie la plus proche
-interface SiteDef { towerId?: string; outdoor?: true; hours?: [number, number] }   // nappe, ou dehors : `doors` vide, aucun toit à ouvrir
-interface TrafficState { lastCar?: { vehicleId: EntityId; at: number } | null }    // la voiture garée
+SITE_IDS, MissionKind += 'train_fret', 'coffre_banque', 'vente_encheres'
+ObjectiveId += 'fouiller_wagons', 'ouvrir_salle', 'vider_casiers', 'prendre_lots' ;  ContainerKind += 'wagon', 'casier_banque', 'lot_encheres'
+FENCE_IDS += 'bricoleur', 'antiquaire', 'garagiste'
+QuarterFront.relay?: string                                    // bâtiment ; place de la voiture : la voie la plus proche
+SiteDef.towerId?, .outdoor?: true, .hours?: [number, number]   // nappe, ou dehors : `doors` vide, aucun toit à ouvrir
+TrafficState.lastCar?: { vehicleId; at } | null                // la voiture garée
 // types-v3.ts
-interface TowerDef { house?: true }
-NpcCommand |= { type: 'greet'; target: { unitId: EntityId } | { walkerId: EntityId } } | { type: 'give'; unitId: EntityId; goodId: EntityId }
+TowerDef.house?: true
+NpcCommand |= { type: 'greet'; target: { unitId } | { walkerId } } | { type: 'give'; unitId; goodId }
+événements : greeted { unitId, warm, pos } ; gift_given { unitId, good, known, pos }
 // types-v4.ts
-interface LegacyState { rule?: 2; oldRight?: true }
-interface TaxiRide { vehicleId: EntityId; stage: 'vient' | 'attend' | 'roule'; to: Vec2 | null; price: number; startedAt: number; skipping: boolean }
-interface NavState { taxi?: TaxiRide | null }
-NavCommand |= { type: 'call_taxi' } | { type: 'take_taxi'; vehicleId: EntityId; to: NavTarget } | { type: 'skip_ride' } | { type: 'leave_taxi' }
-FACT_KINDS += 'salut'                                                       // `cadeau` existe
-// types-phone.ts : TripRequest.vehicleId accepte aussi `traffic.lastCar`. Trip.memo.assis : à table.
+TaxiRide { vehicleId; stage: 'vient' | 'attend' | 'roule'; to: Vec2 | null; price; startedAt; skipping }   // NavState.taxi?
+NavCommand |= { type: 'call_taxi'; vehicleId? } | { type: 'take_taxi'; to: NavTarget } | { type: 'skip_ride' } | { type: 'leave_taxi' }
+événement : taxi_changed { stage: 'vient' | 'attend' | 'roule' | 'arrive' | 'renvoye' | 'perdu', vehicleId, pos }
+LegacyState.rule?: 2, .oldRight?: true ;  FACT_KINDS += 'salut'
+// types-phone.ts
+TRADE_IDS, CONTACT_KINDS += 'taxi'
 // data/index.ts
-interface GangData { habit?: 'repli' | 'renfort_voiture' | 'coordonne'; bossName?: string }
-interface DistrictData { neighbors?: DistrictId[] }                         // obligatoire pour les 11 quartiers
-interface PeopleData { homesOf?: Record<string, number> }                   // modèle → logements
-// événements : taxi_changed { stage }, gift_given { unitId, goodId }, greeted { unitId }
+MilestoneData.soon?: true          // écrit, pas encore jouable : ni affiché, ni gagné
+GangData.habit?: 'repli' | 'renfort_voiture' | 'coordonne', .bossNames?: { [quartier]: nom }
+DistrictData.neighbors?: DistrictId[] ;  HOMES.houses: []  ;  NAV.taxi
+PeopleData.homesOf?: { [modèle]: logements } ;  PEOPLE.second.places?   // lieux de travail de la seconde promotion
 ```
-- Casse `tsc` tant que ce n'est pas suivi : les `Record` complets sur jalons, compteurs, coups et ennemis. L'architecte pose donc types **et** données minimales en une fois (étape 0). `EconomyCommand` exclut les nouvelles commandes.
-- **Bloc `complete`** : jalons, compteurs, coups, receleurs, biens et commerces se remplissent déjà seuls. Seul ajout : `legacy.rule`.
+**Rien n'est visible** : même graine, 15 minutes de ville, événements identiques à la version d'avant. Pour rendre visible :
+- un **jalon** : `equilibrage` retire `soon` quand sa condition peut être remplie (`premier_quartier` dès qu'un quartier attend dessus, donc étape 3 au plus tard) ;
+- un **coup** : `dev-monde` lui donne un plan (`SITE_FILL`), sinon il n'est pas dans `map.sites` ; `contrebande` reçoit `train_fret` dans ses `unlocks` à ce moment-là seulement ;
+- un **receleur** : une porte dans `map.services`. Un **gang** : `fronts` et `gangs` de son quartier. Une **commande** neuve répond `verrouille` jusqu'à son écriture.
+- **Bloc `complete`** (`save/migrations.ts`) : jalons, compteurs, coups, receleurs, biens et commerces se remplissent seuls. À ajouter, étape 4 : `legacy.rule`, et les **coups** ouverts par un jalon déjà reçu (aujourd'hui seules les rues le sont).
+- **Piège des habitants** : ajouter un commerce, un bar ou un bureau neuf à `people.json` `places` change 72 des 535. Il va dans `second.places`. `check-vie --groupe=identites` compare les 535 un par un (`tools/refs/habitants.json`).
+- `HomeLevel` : `modeste`, `moyen`, `aise`, `luxe`. Il n'y a pas de `standard`, les maisons des Lilas sont en `moyen`.
+- **Les rues neuves n'ont pas de local de business** : en prendre une rapporte son revenu et ouvre son relais, sans rien à y installer.
+- `VenueData.shelves?` : ce que vend chaque comptoir d'un lieu, dans `lieux.json`.
+- En attente de leurs modèles et sons, `wagon`, `casier_banque` et `lot_encheres` empruntent ceux d'une caisse, d'un coffre et d'une vitrine. `DIFFICULTY_MAX` vaut 7 dans `ui/text.ts` : à porter à 10 avant l'étape 3.
 
 ## 6. Les étapes
 **0. Préparer, avant tout le monde** : `architecte` pose types, listes et données vides ; `equilibrage` sort du code `CEDES` et `CALLS` (`HOMES.venue.yields`), les nombres de `traffic/port.ts` (clé `port` de `traffic.json`), `SHELVES` (`lieux.json`), et retire `friends.barTime`. Chaque propriétaire branche ensuite les siens.
-**1. Première tranche, jouable : les Terrasses.** 3 rues, 3 relais, Ferrailleurs et leur chef, 2 commerces, guerre entre voisins, alerte selon le trajet, 6 maisons des Lilas, taxi par téléphone, « Saluer ». **Baptiste joue.**
-**2. Le code de la distance**, en parallèle de son essai, rien qui dépende de son avis : secours, équipes, habitants, rendez-vous, voiture garée.
+**1. Première tranche, jouable : les Terrasses.** 3 rues, 3 relais, Ferrailleurs et leur chef, 2 commerces, guerre entre voisins, alerte selon le trajet, 6 maisons des Lilas, taxi, « Saluer ». **`integrateur` joue.** Signatures en section 9.
+**2. Le code de la distance**, en parallèle de cet essai : secours, équipes, habitants, rendez-vous, voiture garée.
 **3. Les cinq autres quartiers**, dans l'ordre d'ouverture, un fichier par quartier ; toutes les maisons, biens, receleurs, commerces.
 **4. Les trois gros coups, les jalons, le départ, les cadeaux**, puis le Doyen en dernier.
 **5. Contrôle** (section 8), `integrateur` seul. L'équilibrage fin reste à la vague 7.
@@ -173,7 +184,7 @@ Huit agents à la fois, aucun fichier en commun. Étape entre parenthèses. **`s
 | `dev-combat` | `src/core/combat/`, `src/core/traffic/` | (0) `port`. (1) taxi qui vient, roule et dépose. (2) équipes par les rues, poursuite hors zone, `lastCar`. (3) renfort en voiture | `chase-bench` |
 | `dev-enquete` puis `dev-economie` | `src/core/crime/` ; `src/core/economy/` | (2) secours par moitié. Ensuite (3) receleurs, `SHELVES` ; (4) jalons, compteurs, `canLeave`, achat des cadeaux | trajets de 25 à 80 s |
 | `dev-telephone` puis `dev-contrats` | `src/core/phone/` ; `src/core/contracts/` | (1) taxi par téléphone. (2) refus d'un ami loin, voiture garée amenée. Ensuite contrats proches, remise au LAGON | un rendez-vous joué |
-| `dev-carte`, `dev-ui`, `dev-joueur` | `src/ui/map/`, `src/core/nav/` ; `src/ui/` ; `src/core/player/` | Second groupe : dès que le premier a rendu (1), **avant l'essai de Baptiste**, puis après (4). `call_taxi` et ses refus (`nav`), choix du lieu, icône de la voiture, fiches des rues, des coups et des quartiers, touche E « Saluer », « Offrir », « Taxi » | captures |
+| `dev-carte`, `dev-ui`, `dev-joueur` | `src/ui/map/`, `src/core/nav/` ; `src/ui/` ; `src/core/player/` | `dev-carte` part **avec le premier groupe** (`src/core/nav/` n'est à personne d'autre). `dev-ui` et `dev-joueur` dès que le premier a rendu (1), puis après (4). `call_taxi` et ses refus (`nav`), choix du lieu, icône de la voiture, fiches des rues, des coups et des quartiers, touche E « Saluer », « Offrir », « Taxi » | captures |
 | `dev-rendu`, `dev-son`, `blender-*` | leurs dossiers | Même second groupe : couleurs des gangs, toits absents d'un coup dehors, wagons ouverts, porte du coffre ; sons du taxi et des coups ; plus tard 3 tenues et le Doyen | `bench` |
 | `integrateur` | `src/core/sim.ts`, `src/main.ts`, `src/app/` | Commandes (1) et (4), accéléré du taxi, contrôle | section 8 |
 
@@ -190,3 +201,48 @@ Gros contrôles par `python3 tools/tour.py controle <commande>`, un à la fois.
 - `lootWeights`, `looks`, `controlledIncomeMult` et `controlledAttackMult` sont neutres dans les huit quartiers neufs : à régler avec le gang, sinon tenir un quartier ne change rien.
 - Un coup sur nappe et une maison ne peuvent pas être ouverts ensemble : quitter la nappe avec un coup en cours vaut une fuite.
 - Rien de ce document ne décrit de drogue, d'enfant, ni de vraie méthode : à relire dans les textes aussi.
+
+## 9. Première tranche : qui fournit quoi à qui
+Noms et paramètres **exacts**. Celui qui fournit les exporte du fichier cité ; celui qui s'en sert écrit l'import tout de suite, sans double de secours. Fini quand `node tools/check-vie.mjs --quartier=terrasses` passe.
+
+**`dev-combat` → `dev-carte`** : nouveau `src/core/traffic/taxi.ts`, réexporté par `traffic/index.ts`. Réutiliser `callVehicle`, `callStatus`, `dismissVehicle`.
+```ts
+export type TaxiStage = 'vient' | 'attend' | 'roule' | 'arrive';
+callTaxi(ctx: SimContext, at: Vec2): EntityId | null                    // un taxi vide entre hors de vue et se gare près de `at` ; null : aucune voie libre
+hailTaxi(ctx: SimContext, vehicleId: EntityId): boolean                 // celui-ci, libre et proche, se range et attend
+freeTaxiNear(state: GameState, at: Vec2, reach: number): EntityId | null // pure : taxi de la circulation, sans client
+taxiStage(state: GameState, vehicleId: EntityId): TaxiStage | null      // null : volé, détruit ou retiré
+rideTaxi(ctx: SimContext, vehicleId: EntityId, unitIds: readonly EntityId[], to: Vec2): boolean  // assoit derrière, jamais au volant, puis roule. false : personne n'est monté
+endTaxi(ctx: SimContext, vehicleId: EntityId): void                     // fait descendre tout le monde à l'arrêt, puis repart
+```
+**`dev-carte`** : nouveau `src/core/nav/taxi.ts`, réexporté par `nav/index.ts`. Les 4 commandes dans `checkNavCommand` et `applyNavCommand`, le suivi dans `stepNav`, l'événement `taxi_changed`. Il fait payer dans `take_taxi`, **après** un `rideTaxi` réussi.
+```ts
+rideTimeLeft(state: GameState): number                                  // → integrateur (sim.ts). Secondes ; 0 si `skipping` est faux
+taxiFare(from: Vec2, to: Vec2): number                                  // → dev-ui. NAV.taxi, à vol d'oiseau
+taxiPlaces(state: GameState, map: MapDef): { target: NavTarget; name: string; price: number; reason: RejectReason | null }[]  // → dev-ui. Lieux découverts, les plus utiles d'abord
+driveTime(map: MapDef, from: Vec2, to: Vec2): number                    // → dev-monde. Dans `nav/route.ts` : `findRoute` puis `timeLeft` ; Infinity sans route
+```
+Refus : appel sans réponse `trop_de_monde`, lieu jamais vu `introuvable`, recherché ou en combat `pas_au_calme`, mission en cours `mauvaise_phase`, blessé grave ou corps porté `personnage_indisponible`, argent `trop_cher`. Payer : `canPay` et `payFrom(ctx, coût, 'libre', …)`, qui prennent propre ou sale.
+
+**`dev-monde`**
+```ts
+housesOf(map: MapDef): HomeDef[]                                        // → dev-pnj, dev-carte. `world/home/flats.ts`, réexporté par `world`. Ordre de HOMES.houses
+homeById(map, '<bâtiment>/0/maison')                                    // existe : à étendre aux maisons
+gangSquad(ctx: SimContext, gang: GangId, count: number, streetId?: StreetId): EnemyId[]  // `world/turf.ts`. Hommes du quartier de `streetId` si ce gang le tient, sinon de son premier quartier
+```
+`scheduleAttack(ctx, streetId, delay)` garde sa forme et pose `attack.at`. L'alerte (`warned`) part `min(300, 120 + driveTime(planque, rue))` secondes avant, calculée une fois par rue et gardée en mémoire, hors sauvegarde : ni la planque ni la rue ne bougent. Il importe `driveTime` de `../nav/route` directement, jamais de `../nav`, et ne l'appelle pas au chargement. Le renfort reste dans `map.streets[id].reinforcementSpawns`, lu par `dev-ia`.
+
+**`dev-sauvegarde`** (`city/clash.ts`) : l'attaquant tient une rue du quartier visé ou d'un de ses `DISTRICTS[id].neighbors` ; aucun : pas de guerre. Son `gangSquad` de `city/common.ts` prend le même quatrième paramètre `streetId?`.
+**`dev-ia`** : lit `GANGS[u.gang].habit === 'repli'` ; à la moitié des pertes, recul vers `reinforcementSpawns`, une fois, avec `bark` `repli`. N'a besoin de personne.
+**`dev-pnj`**
+- `greet` dans `checkNpcCommand` et `applyNpcCommand` : `deja_fait` le même jour, `pas_au_calme` si armé en main, masqué ou près d'un hostile. Émet `greeted`, dont `unitId` est l'habitant promu.
+- `npcInteractions(state)` rend « Saluer » (`id` : `personne:<cible>:saluer`, `command.type` : `greet`) → `dev-joueur`, qui ne le garde dans `interactionsOf` que si **rien d'autre** n'est proposé.
+- `residentsOf(homeId)` répond pour `<bâtiment>/0/maison` → `dev-monde`. Ces habitants passent **après** les 135.
+
+**`dev-telephone`** : contact `{ type: 'metier', tradeId: 'taxi' }`, connu dès le départ, aussi dans une ancienne partie. Un seul choix, « Envoie-moi une voiture », qui porte `{ type: 'call_taxi' }`. Il n'appelle ni `nav` ni `traffic`.
+**`equilibrage`** : dans `quartiers/terrasses.json`, `fronts` (`after`, `relay`), `gangs.ferrailleurs` (`color`, `rivals`, `habit`, `bossNames`), `shops`, `district` (`gang`, `boss`, `bossStreet`, `controlled*Mult`) ; `neighbors` des **11** quartiers, dans les deux sens ; `HOMES.houses`, 6 maisons `{ id, level: 'moyen' }`, de `lilas_maison_1` à `lilas_maison_6`.
+**`dev-joueur`** : touche E « Taxi » par `freeTaxiNear(state, pos, NAV.taxi.reach)` et `checkNavCommand`, commande `call_taxi { vehicleId }` ; « Saluer » en dernier.
+**`dev-ui`** : fiche du taxi quand `nav.taxi.stage === 'attend'` et que le joueur est à moins de `NAV.taxi.reach` : `taxiPlaces`, puis `take_taxi` ; « Passer le trajet » (`skip_ride`) en route ; « Renvoyer » (`leave_taxi`).
+**`integrateur`** : dans `sim.ts`, la boucle de `serveTimeLeft` sert aussi à `rideTimeLeft`, avec `NAV.taxi.steps`. Les commandes y sont déjà aiguillées.
+
+Ordre : `equilibrage`, `dev-combat`, `dev-carte`, `dev-monde`, `dev-sauvegarde`, `dev-ia`, `dev-pnj`, `dev-telephone` ensemble ; puis `dev-joueur`, `dev-ui` ; puis `integrateur`.

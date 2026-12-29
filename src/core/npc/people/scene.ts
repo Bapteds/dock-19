@@ -4,7 +4,7 @@
  */
 import { NPC, PEOPLE } from '../../../data';
 import DATA from '../../../data/people.json';
-import { weatherMult } from '../../city';
+import { clockOf, weatherMult } from '../../city';
 import { stainMult } from '../../crime';
 import { bareFace, sawIt } from '../../crime/sight';
 import { distance, districtAt, isActive } from '../../query';
@@ -187,6 +187,8 @@ export function stepGestures(ctx: SimContext, isOpen: (buildingId: string) => bo
   const { state, map } = ctx, { people, time } = state;
   for (const key in people.memo) {
     if ((key.startsWith('g_') || key.startsWith('coup_') || key.startsWith('tache_')) && Number(people.memo[key]) <= time.now) delete people.memo[key];
+    // Salué un autre jour : on peut recommencer.
+    else if (key.startsWith('salut_') && Number(people.memo[key]) !== clockOf(time.now).day) delete people.memo[key];
   }
   const player = state.mission?.sortie?.player ? state.mission.units.find((u) => u.manId === PLAYER_ID && isActive(u)) : null;
   if (!player || player.vehicleId !== null) return;

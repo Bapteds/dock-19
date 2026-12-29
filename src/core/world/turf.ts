@@ -73,6 +73,10 @@ export function attackDelayMult(state: GameState, streetId: StreetId): number {
   return state.districts[id].controlled ? DISTRICTS[id].controlledAttackMult : 1;
 }
 
+/** Le joueur tient toutes les rues à prendre de ce quartier. Ce n'est pas `controlled`, qui dit que le chef est battu. */
+export const isWhollyHeld = (state: GameState, streetId: StreetId): boolean => DISTRICT_PLAN[districtOf(streetId)].streets.every((s) => state.streets[s].owner === 'joueur');
+export const sameDistrict = (a: StreetId, b: StreetId): boolean => districtOf(a) === districtOf(b);
+
 /** Rue du joueur depuis cet instant. */
 export function noteCapture(ctx: SimContext, streetId: StreetId): void {
   const id = districtOf(streetId);
@@ -101,15 +105,16 @@ export function noteLoss(ctx: SimContext, streetId: StreetId): void {
 /** Gang du quartier, quel que soit celui qui tient la rue aujourd'hui. */
 export const nativeGang = (streetId: StreetId): GangId => DISTRICT_PLAN[districtOf(streetId)].gang!;
 
-/** Un homme simple de ce gang, tiré dans sa première rue. */
-function simpleMan(ctx: SimContext, gang: GangId): EnemyId {
-  const plan = Object.values(DISTRICT_PLAN).find((d) => d.gang === gang)!;
+/** Un homme simple de ce gang, tiré dans la première rue de son quartier : celui de `streetId` s'il est à lui, sinon le premier qu'il tient. */
+function simpleMan(ctx: SimContext, gang: GangId, streetId?: StreetId): EnemyId {
+  const here = streetId === undefined ? null : DISTRICT_PLAN[districtOf(streetId)], plan = here?.gang === gang ? here : Object.values(DISTRICT_PLAN).find((d) => d.gang === gang && d.streets.length > 0)!;
   const pool = Object.fromEntries(Object.entries(STREETS[plan.streets[0]].gang).filter(([id]) => !ENEMIES[id as EnemyId].boss));
   return ctx.rng.weighted(pool as Record<EnemyId, number>);
 }
 
-export function gangSquad(ctx: SimContext, gang: GangId, count: number): EnemyId[] {
-  return Array.from({ length: count }, () => simpleMan(ctx, gang));
+/** `streetId` : la rue visée. Un gang qui tient deux quartiers y envoie les hommes de celui-là. */
+export function gangSquad(ctx: SimContext, gang: GangId, count: number, streetId?: StreetId): EnemyId[] {
+  return Array.from({ length: count }, () => simpleMan(ctx, gang, streetId));
 }
 
 /**
@@ -122,7 +127,7 @@ export function streetSquad(ctx: SimContext, streetId: StreetId, squad: SquadDat
   const native = gang === nativeGang(streetId);
   const list = squadList(squad, mult)
     .filter((id) => !ENEMIES[id].boss || (native && !state.districts[districtOf(streetId)].bossBeaten));
-  return native ? list : gangSquad(ctx, gang, list.length);
+  return native ? list : gangSquad(ctx, gang, list.length, streetId);
 }
 
 /** Fin d'une guerre : `city` passe après `world`, on la lit donc au pas suivant. */

@@ -459,3 +459,12 @@ Plan complet : `docs/grande-carte/ETAT-VIE.md`. Baptiste a demandé d'aller jusq
 - **Gangs** : d'abord les modèles existants à leurs couleurs, puis 3 tenues et le Doyen.
 - **Quitter la ville** : une ancienne partie qui en avait le droit le garde, par une marque dans la sauvegarde.
 - **Ordre** : les Terrasses et les Ferrailleurs d'abord, joués par `integrateur` à la place de Baptiste, puis les cinq autres quartiers. Ce que Baptiste doit juger va dans `docs/A-ESSAYER.md`.
+- **Rues neuves sans business à ouvrir** (28/12) : les 18 rues des nouveaux quartiers n'ont pas de local. Elles rapportent par leur revenu, leurs commerces et leur relais. À revoir en vague 7 si tenir ces rues paraît vide.
+- **Un commerce qui paie continue même si sa rue est perdue** (28/12) : l'accord est passé avec le commerçant, pas avec la rue, comme pour les 7 anciens. Il s'arrête s'il est rompu.
+- **Menacer un commerçant passe sous T** (28/12) : la touche E ne menace jamais toute seule. Seule exception, gardée : viser quelqu'un puis appuyer sur E.
+- **Renforts des Marquis** (28/12) : la voiture part dès l'alerte, pas à la moitié du combat, et arrive 15 à 30 s après. Sinon la prise est souvent finie avant elle. Un son et un message l'annoncent.
+- **Police aux Lilas** : elle n'entre pas dans une maison en nappe, elle attend devant la porte et sous la fenêtre, puis repart quand le calme revient.
+- **Secours attaqués** (29/12) : la sanction tombe seulement si le joueur vise, frappe ou percute deux fois un secouriste, un technicien, l'inspecteur ou leur voiture. Un premier choc en voiture passe pour un accident. Rien pour une balle perdue, une explosion, le gang ou la police.
+- **Voler un véhicule passe sous T** (29/12), toujours, d'un seul appui. Reprendre sa voiture ou celle d'un de ses hommes reste sur E.
+- **Le taxi connaît la ville** (29/12) : les lieux publics sont proposés dès le début, sans rien faire découvrir. Gangs, maisons et coups restent cachés.
+- **Défendre la rue passe sur E** (29/12) dans une rue annoncée comme attaquée, avant le taxi, les passants et les commerces.

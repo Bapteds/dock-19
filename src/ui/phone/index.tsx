@@ -10,6 +10,7 @@ import { V4_OPEN } from '../../core/query';
 import type { Contact, GameState, Message } from '../../core/types';
 import { PHONE } from '../../data';
 import { advised } from '../guide';
+import { isBurglar } from '../guest';
 import { Icon } from '../icons';
 import { keyLabel } from '../keyboard';
 import { whyNot } from '../parts';
@@ -214,7 +215,7 @@ function Ringing({ s }: { s: GameState }) {
 function Beside({ s, ringing }: { s: GameState; ringing: boolean }): ComponentChildren {
   if (ringing) return <Ringing key={s.phone.call!.id} s={s} />;
   const news = arrived(s);
-  const others = noticesOf(s).filter((x) => x.kind === 'venue' || x.kind === 'evenement' || x.kind === 'ligne' || x.kind === 'marche' || x.key === 'silencieux');
+  const others = noticesOf(s).filter((x) => x.kind === 'venue' || x.kind === 'evenement' || x.kind === 'ligne' || x.kind === 'marche' || x.key === 'silencieux').filter((x) => x.key !== 'silencieux' || isBurglar(s));
   return (
     <>
       {others.map((x) => <p key={x.key} class="poche-ligne">{phoneText(x.text)}</p>)}

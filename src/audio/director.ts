@@ -42,6 +42,18 @@ interface Later { at: number; unitId: EntityId; sound: SoundId; gain: number; wh
 const reloading = (unit: Unit) => unit.action === 'recharge';
 const atTheDoor = (unit: Unit) => unit.vehicleId === null && unit.order?.type === 'monter';
 
+/** Pendant un trajet passé : ce qui n'a pas de lieu, et le taxi lui-même. Dix pas de rue dans une image ne feraient qu'un vacarme. */
+function isOfTheRide(e: GameEvent, batch: readonly GameEvent[]): boolean {
+  if (e.type === 'taxi_changed') return true;
+  if (e.type === 'vehicle_left') return batch.some((o) => o.type === 'taxi_changed' && o.vehicleId === e.vehicleId);
+  return !('pos' in e || 'at' in e);
+}
+/** Répliques d'un gang qui ont un cri : ce que fait le groupe se comprend sans lire. `reach` de `space.place`. */
+const CRIES: Partial<Record<EventOf<'bark'>['kind'], { sound: SoundId; reach: number; gain?: number }>> = {
+  repere: { sound: 'sifflet', reach: 20, gain: 0.6 }, repli: { sound: 'cri_repli', reach: 28 }, repli_suite: { sound: 'cri_repli_suite', reach: 20 },
+  bond: { sound: 'cri_bond', reach: 18 }, desordre: { sound: 'cri_desordre', reach: 24 },
+};
+
 export class Director {
   readonly engine: Engine;
   private readonly space = new Space();
@@ -51,6 +63,7 @@ export class Director {
   private readonly vehicles: VehicleSounds;
   private readonly crowd: CrowdSounds;
   private readonly home: HomeSounds;
+  private skipping = false;
   private readonly tower: TowerSounds;
   private readonly venues: VenueSounds;
   private readonly life: LifeSounds;
@@ -111,9 +124,12 @@ export class Director {
       this.lastGameTime = gameTime;
     }
     const paused = state?.time.paused ?? false;
-    const gameDt = state?.phase === 'mission' ? Math.max(0, Math.min(0.25, gameTime - this.lastGameTime)) : dt;
+    const taxi = state?.phase === 'mission' && state.nav.taxi?.stage === 'roule' ? state.nav.taxi : null;
     // Peine passée en accéléré : le temps file, les bruits d'une heure ne doivent pas s'empiler.
-    const rush = gameTime - this.lastGameTime > Math.max(0.5, dt * RUSH);
+    // « Passer le trajet » : `sim` joue autant de pas qu'il peut, parfois peu. La dernière image porte encore les bruits du chemin.
+    const skipping = this.skipping || !!taxi?.skipping, rush = skipping || gameTime - this.lastGameTime > Math.max(0.5, dt * RUSH);
+    this.skipping = !!taxi?.skipping;
+    const gameDt = state?.phase === 'mission' ? Math.max(0, Math.min(skipping ? dt : 0.25, gameTime - this.lastGameTime)) : dt;
     this.lastGameTime = gameTime;
 
     this.civic.locate(frame);
@@ -123,7 +139,7 @@ export class Director {
     const me = (state && playerUnit(state)?.pos) ?? null;
     this.tower.locate(frame, me);
     this.home.locate(frame, me ?? ear);
-    engine.setting(this.tower.setting ?? (this.space.inside ? 'maison' : this.civic.setting));
+    engine.setting(this.tower.setting ?? (this.space.inside ? 'maison' : taxi && playerUnit(state!)?.vehicleId === taxi.vehicleId ? 'taxi' : this.civic.setting));
     const after = state?.phase === 'bilan';
     engine.mix(
       { master: settings.masterVolume, sfx: settings.sfxVolume, music: settings.musicVolume },
@@ -133,7 +149,8 @@ export class Director {
 
     if (frame) {
       this.bestLoot = null;
-      for (const event of frame.events) if (!this.tower.onEvent(event, frame.state, frame.map, frame.events) && !this.venues.onEvent(event, frame.state, frame.map)) this.onEvent(event, frame.state, frame.events);
+      const events = skipping ? frame.events.filter((e) => isOfTheRide(e, frame.events)) : frame.events;
+      for (const event of events) if (!this.tower.onEvent(event, frame.state, frame.map, frame.events) && !this.venues.onEvent(event, frame.state, frame.map)) this.onEvent(event, frame.state, frame.events);
       if (PHONE_OPEN) for (const event of frame.events) this.phone.onEvent(event, frame.state);
       this.playLoot();
       this.playLater(frame.state, gameTime);
@@ -144,10 +161,11 @@ export class Director {
     if (!paused) this.heatOfBattle *= Math.exp(-dt / 7);
     const live = state?.phase === 'mission' && !paused ? state : null;
     const outside = this.civic.place ? null : live;
-    this.vehicles.update(dt, outside, frame?.map ?? null);
-    this.sirens.update(dt, outside, frame?.map ?? null);
-    this.aftermath.update(paused ? 0 : gameDt, outside, frame?.map ?? null, ear);
-    this.crowd.update(dt, outside, this.heatOfBattle);
+    const still = skipping ? null : outside;
+    this.vehicles.update(dt, outside, frame?.map ?? null, this.skipping);
+    this.sirens.update(dt, still, frame?.map ?? null);
+    this.aftermath.update(paused ? 0 : gameDt, still, frame?.map ?? null, ear);
+    this.crowd.update(dt, still, this.heatOfBattle);
     this.home.listening = this.tower.alert;
     this.home.update(paused ? 0 : gameDt, frame, live);
     this.tower.update(paused ? 0 : gameDt, frame, live);
@@ -156,7 +174,7 @@ export class Director {
     this.civic.update(paused ? 0 : dt, frame, rush);
     if (PHONE_OPEN) this.phone.update(dt, state, this.heatOfBattle);
     // Une serrure s'écoute : la ville recule d'un pas.
-    engine.bed((1 - 0.4 * this.heatOfBattle) * (this.tower.picking ? 0.6 : 1));
+    engine.bed((1 - 0.4 * this.heatOfBattle) * (this.tower.picking || skipping ? 0.6 : 1));
     this.ambience.update(dt, paused ? 0 : gameDt, frame, ear, this.music.tension, {
       sirens: this.sirens.police, density: this.vehicles.density, walled: this.civic.place !== null, rush,
     });
@@ -380,7 +398,10 @@ export class Director {
       case 'enemy_spotted':
         if (unitById(state, e.unitId)?.faction === 'equipe') { this.excite(0.1); engine.alert('repere'); }
         return;
-      case 'bark': return e.kind === 'repere' ? this.at('sifflet', e.pos, { gain: 0.6 }, 20) : undefined;
+      case 'bark': {
+        const cry = CRIES[e.kind];
+        return cry && this.at(cry.sound, e.pos, { gain: cry.gain ?? 1 }, cry.reach);
+      }
       case 'reinforcements_called': return this.at('sifflet', e.pos, {}, 25);
       case 'witness_reported': case 'crowd_reported': return engine.play('telephone', { at: { ...this.space.place(e.pos, 25), wet: 0 } });
       case 'gang_broken': return engine.play('progres');
@@ -412,7 +433,9 @@ export class Director {
       case 'prop_added': return e.asset === 'voiture_police' ? this.at('freinage', e.pos, {}, 25) : undefined;
       case 'container_opened': {
         const kind = state.mission?.containers.find((c) => c.id === e.containerId)?.kind ?? 'caisse';
-        this.at(kind === 'corps' ? 'tissu' : `ouvre_${kind}`, e.pos);
+        // Vague 6 : en attendant leurs sons.
+        const as = kind === 'wagon' ? 'caisse_contrebande' : kind === 'casier_banque' ? 'coffre_fort' : kind === 'lot_encheres' ? 'vitrine_bijoux' : kind;
+        this.at(as === 'corps' ? 'tissu' : `ouvre_${as}`, e.pos);
         if (e.loot.money > 0) engine.play('argent', { delay: 0.3, gain: 0.8 });
         return this.loot(e.loot.items, kind === 'coffre_fort' || kind === 'caisse_contrebande' || kind === 'caisse_fonds' ? 0.65 : 0.4);
       }

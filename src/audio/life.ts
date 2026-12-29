@@ -86,6 +86,12 @@ export class LifeSounds {
         this.crowd.cry(e.pos, unit !== null && isWoman(unit.model), battle);
         return true;
       }
+      case 'greeted': {
+        const unit = unitById(state, e.unitId), pitch = (unit && isWoman(unit.model) ? 1.42 : 1) * (1 + ((e.unitId * 7) % 5 - 2) * 0.03);
+        this.spoke.set(e.unitId, engine.ctx.currentTime);
+        this.at(e.warm ? 'salut_chaud' : 'salut_froid', e.pos, { pitch, delay: 0.35, gain: 1 - 0.5 * battle }, 8);
+        return true;
+      }
       case 'body_found': if (e.byPlayer) engine.alert('corps_decouvert', { delay: 0.25 }); return true;
       case 'body_moved': this.at(e.vehicleId === null ? 'corps_pose' : 'coffre_voiture', e.pos); return true;
 

@@ -1,12 +1,12 @@
 /** Une fois alerté : choisir une réaction selon le caractère, puis la jouer. Toutes les actions passent par `giveOrder`. */
-import { NPC, WEAPONS } from '../../data';
+import { HOMES, NPC, WEAPONS } from '../../data';
 import { giveOrder } from '../combat';
 import { engage } from '../combat/attack';
 import { computeHit, newDetail } from '../combat/hit';
 import { turnTo } from '../combat/move';
 import { angleDelta, cellCenter, distance, headingTo, isActive, isUpstairs, toCell } from '../query';
 import { intentOf } from '../player/move';
-import { PLAYER_ID, type GameState, type Mind, type NoticeCause, type Reaction, type TemperId, type Unit, type Vec2 } from '../types';
+import { PLAYER_ID, type GameState, type Mind, type NoticeCause, type Reaction, type Unit, type Vec2 } from '../types';
 import { findCover, homeById, interiorOf, isVenueOpen, isWalkable } from '../world';
 import { guardCalls, isGuard } from './tower/guard';
 import { leaveFloor, waysOut } from './tower/floor';
@@ -33,10 +33,8 @@ const FLEE_RETRY = 2, FLEE_TRIES = 3;
 const STARTLED_TICKS = 2;
 /** Rayon d'un cri, en mètres : les autres habitants se réveillent. */
 const CRY = 9;
-/** Devant une arme, un employé cède : deux fois sur trois en moyenne. Sinon il appelle, une fois sur deux, ou il fuit. */
-const CEDES: Record<TemperId, number> = { peureux: 0.75, cooperatif: 0.7, malin: 0.65, courageux: 0.6, bagarreur: 0.55 }, CALLS = 0.5;
-/** Tenu en joue, un vigile cède vraiment sept fois sur dix ; sinon il fait semblant. */
-const YIELDS = 0.7;
+/** Devant une arme : ce que font un employé et un vigile. */
+const { yields: YIELDS } = HOMES.venue;
 
 export interface Threat { unit: Unit | null; gap: number; /** 0 : personne. 1 : tout près. 2 : arme pointée sur lui. */ level: 0 | 1 | 2 }
 
@@ -90,17 +88,17 @@ const seesGun = (s: Scene, u: Unit): boolean => s.team.some((o) => o.vehicleId =
  */
 function clerkChoice(s: Scene, mind: Mind, without: readonly Reaction[]): Reaction {
   const { memo, temper } = mind, { rng } = s.ctx, may = (r: Reaction) => !without.includes(r);
-  memo.cede ??= rng.chance(CEDES[temper]);
+  memo.cede ??= rng.chance(YIELDS.cede[temper]);
   if (memo.cede === true && may('obeir')) return temper === 'malin' && may('faire_semblant') && rng.chance(0.5) ? 'faire_semblant' : 'obeir';
   const calls = may('appeler') && memo.appele !== true && memo.tait !== true && mayCall(s, mind);
-  return calls && (!may('fuir') || rng.chance(CALLS)) ? 'appeler' : may('fuir') ? 'fuir' : may('se_cacher') ? 'se_cacher' : 'obeir';
+  return calls && (!may('fuir') || rng.chance(YIELDS.calls)) ? 'appeler' : may('fuir') ? 'fuir' : may('se_cacher') ? 'se_cacher' : 'obeir';
 }
 
 /**
  * Un vigile : tenu en joue, il cède comme tout le monde. Une arme en vue, il appelle et se met à l'abri. Sinon il court après l'intrus ; la nuit, seul, il appelle d'abord.
  */
 function vigileChoice(s: Scene, mind: Mind, level: Threat['level'], without: readonly Reaction[]): Reaction {
-  if (level === 2) return s.ctx.rng.chance(YIELDS) ? 'obeir' : 'faire_semblant';
+  if (level === 2) return s.ctx.rng.chance(YIELDS.guard) ? 'obeir' : 'faire_semblant';
   const here = openVenue(s.ctx.state, s.ctx.map), staffed = here !== null && isVenueOpen(s.ctx.state, here.venue.id), calls = mind.memo.appele !== true && mind.memo.tait !== true && mayCall(s, mind);
   // Une arme, ou un véhicule qu'il ne rattrapera pas.
   const armed = s.team.some((o) => o.weapon.id !== 'poings') || (s.player !== null && s.player.vehicleId !== null), order: Reaction[] = armed ? ['appeler', 'se_cacher'] : staffed ? ['se_battre', 'appeler', 'se_cacher'] : ['appeler', 'se_battre', 'se_cacher'];

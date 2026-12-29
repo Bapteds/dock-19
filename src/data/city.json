@@ -81,6 +81,8 @@
     "duration": 120,
     "attackerWinChance": 0.35,
     "playDistance": 60,
-    "unitsPerSide": 4
+    "unitsPerSide": 4,
+    "near": 400,
+    "nearChance": 0.75
   }
 }

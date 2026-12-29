@@ -6,6 +6,7 @@ import { GOODS, HOMES, PLAYER } from '../../../data';
 import { addGood, bagRoom, hasSupply } from '../../player/bag';
 import { playerUnit } from '../../player/move';
 import { distance, isActive, isUpstairs } from '../../query';
+import { isInvited } from '../../phone/read';
 import type {
   ActiveHome, EntryWay, Furniture, FurnitureLoot, GameState, HomeCommand, HomeDef, HomesState, HomeState, Interaction, InteriorLayout, LockTest,
   MapDef, RejectReason, SimContext, Unit, Vec2,
@@ -14,12 +15,12 @@ import { CITY } from '../city';
 import { isTargeted } from '../remote';
 import { sheetOf, towerById } from '../sheet';
 import {
-  alarmBox, canReach, canReachWindow, hasWindow, inView, isInside, leaveHome, needsDrill, noteTaken, spotOf, startCut, startEntry, startSearch, startWindowExit,
+  alarmBox, canReach, canReachWindow, hasWindow, inView, isInside, leaveHome, needsDrill, noteTaken, receiveGuest, spotOf, startCut, startEntry, startSearch, startWindowExit,
   stepActive, stepScouting, tryLock, windowSill,
 } from './active';
 import { doorState, stepDoors, stepFlatDoors } from './doors';
 import { homeDef, isOpenShop, isOwned } from './facts';
-import { gapTo, homeById, homeState, reachOf } from './flats';
+import { gapTo, homeById, homeState, isHouse, reachOf, streetHomesOf } from './flats';
 import { checkTowerEntry, startTowerEntry, stepTowerEntry, tryTowerLock } from './hall';
 import { layoutOf } from './interior';
 
@@ -29,7 +30,7 @@ import { stepShutters, stepVenues } from '../venue';
 import { isCurtained } from '../venue/facts';
 
 export { homeDef, homeFacts, type HomeFacts } from './facts';
-export { flatsOf, fromHome, homeById, homeState, inHome, marksOf, toHome } from './flats';
+export { flatsOf, fromHome, homeById, housesOf, isHouse, homeState, inHome, marksOf, streetHomesOf, toHome } from './flats';
 export { floorInteractions, holdDoor, towerDoor } from './tower';
 export { passageOf, startTrip } from './trips';
 
@@ -37,7 +38,7 @@ const REACH = PLAYER.interactDistance;
 
 export function newHomes(map: MapDef): HomesState {
   return {
-    list: Object.fromEntries(map.homes.map((h): [string, HomeState] => [h.id, { scouted: 0, restUntil: 0, robberies: 0, protection: 0 }])),
+    list: Object.fromEntries(streetHomesOf(map).map((h): [string, HomeState] => [h.id, { scouted: 0, restUntil: 0, robberies: 0, protection: 0 }])),
     active: null, scoutingId: null,
   };
 }
@@ -69,6 +70,7 @@ export function stepHomes(ctx: SimContext): void {
     return;
   }
   stepScouting(ctx);
+  receiveGuest(ctx);
   stepActive(ctx, mission, REACH);
   stepShutters(ctx);
 }
@@ -112,7 +114,7 @@ function checkWindowExit(state: GameState): RejectReason | null {
   const reason = checkInside(state), { active } = state.homes;
   if (reason) return reason;
   // Entré par elle, elle est grande ouverte : il passe en marchant.
-  if (active!.enteredBy === 'fenetre') return 'inutile';
+  if (active!.enteredBy === 'fenetre' && !isHouse(homeDef(active!.homeId)!)) return 'inutile';
   if (busy(active)) return 'deja_fait';
   return canReachWindow(state, playerUnit(state)!, homeDef(active!.homeId)!, REACH) ? null : 'hors_de_portee';
 }
@@ -243,7 +245,7 @@ export function homeInteractions(state: GameState): Interaction[] {
       else for (const g of search.goods) add(`objet:${g.id}`, `Prendre : ${GOODS[g.kind].name}`, at, { type: 'take_good', index: f.index, goodId: g.id });
     }
     if (active.alarm === 'armee' && reachOf(unit.pos, alarmBox(current)) <= REACH) add(`maison:${current.id}:alarme`, "Couper l'alarme", alarmBox(current), { type: 'cut_alarm' });
-    if (active.enteredBy !== 'fenetre' && canReachWindow(state, unit, current, REACH)) {
+    if ((active.enteredBy !== 'fenetre' || isHouse(current)) && canReachWindow(state, unit, current, REACH)) {
       add(`maison:${current.id}:sortie_fenetre`, 'Sortir par la fenêtre', windowSill(current), { type: 'enter_home', homeId: current.id, way: 'fenetre' });
     }
     const radio = radioSpot(current);
@@ -255,10 +257,11 @@ export function homeInteractions(state: GameState): Interaction[] {
   if (active?.enteredBy) return found;
   let watched: HomeDef | null = null, best = HOMES.scout.range;
   // À l'étage : les portes du palier. Les autres étages n'existent pas.
-  const plan = isUpstairs(unit.pos) ? sheetOf(state, CITY)?.plan : null, doors = !plan ? CITY.homes : [...plan.flats.flatMap((f) => (f.open ? [f.home] : [])), ...(plan.venue?.shops.flatMap((s) => (isCurtained(state, s) ? [s.home] : [])) ?? [])];
+  const plan = isUpstairs(unit.pos) ? sheetOf(state, CITY)?.plan : null, doors = !plan ? streetHomesOf(CITY) : [...plan.flats.flatMap((f) => (f.open && !isHouse(f.home) ? [f.home] : [])), ...(plan.venue?.shops.flatMap((s) => (isCurtained(state, s) ? [s.home] : [])) ?? [])];
   for (const home of doors) {
     const gap = gapTo(CITY, home, unit.pos);
-    if (gap > HOMES.scout.range) continue;
+    // Invité, on pousse la porte : ni serrure à crocheter, ni maison à observer.
+    if (gap > HOMES.scout.range || isInvited(state, home.id)) continue;
     if (unit.vehicleId === null && !isOwned(state, home.id)) {
       if (reachOf(unit.pos, home.doorOutside) <= REACH) {
         if (isOpenShop(state, home) || state.player.keys.includes(home.id)) {

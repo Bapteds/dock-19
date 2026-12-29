@@ -295,3 +295,5 @@ Restes connus, mesurés par `node tools/drive-bench/murs.mjs` (600 chocs) et `no
 | D3 | Contresens au pilote automatique | 14 m en tout sur 20 trajets d'autoroute vers n'importe où. `autoroute.mjs` sort en erreur pour cela, avant comme après la nouvelle forme de choc | Reste |
 | D4 | Poussée de côté au pied d'une rampe de pont, prise de biais | 4 essais sur 400 faits exprès contre ces pieds, 0,69 m au pire (17 et 1,38 m avant) | Réparé en partie |
 | D5 | Taxi et bus à la file, arrêtés plus de 60 s dans l'ancienne ville | Voie 61, croisement 13 : taxi en (189 ; -20), bus derrière en (191 ; -29). 1 fois sur 6 essais de 6 minutes (`circulation.mjs --zone tout`), avant les dernières retouches de `src/core/traffic` | Reste, cause non cherchée |
+
+- **Image figée après une ancienne maison puis un appartement** : présent dans la version de la vague 5 (`1b274ff`). Observer un appartement juste après une ancienne maison arrête le dessin (`src/render/lookout.ts`). Corrigé le 28/12 dans le travail de la vague 6. En attendant, recharger la page suffit.

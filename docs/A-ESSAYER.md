@@ -53,4 +53,12 @@ Pour jouer : `cd /Users/baptiste/Desktop/game-solo && npx vite preview --port 51
 - **Au comptoir** : E achète, T vole. Dis-moi si tu as volé sans le vouloir.
 - **Le moteur des quatre voitures de luxe** et leur conduite, surtout la voiture de course en ville.
 - **Le Lagon** : on doit entendre les basses depuis la rue.
+- **Taxi, repli des Ferrailleurs, « Saluer »** : personne n'a encore écouté ces sons. Comprends-tu sans lire qu'un gang recule, et si on te répond gentiment ou froidement ? Liste complète, points 16 à 20 : `docs/art/v4/ECOUTE.md`.
 
+## Les Terrasses (vague 6, 29/12)
+- Prendre l'Allée du Stade, la rue des Genêts, puis la rue des Cytises à Gros Marcel. Trop facile ou trop dur ?
+- Appeler un taxi (P, Contacts, « Taxis de la ville »), en arrêter un dans la rue avec E, passer le trajet.
+- Cambrioler une maison des Lilas, déclencher l'alarme, se cacher : la police attend dehors, puis repart.
+- Voler une voiture : T, d'un seul appui. Défendre une rue annoncée : E.
+- Saluer un passant, passer la soirée chez Rita.
+- Écouter les deux cris du recul des Ferrailleurs.

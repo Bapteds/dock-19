@@ -2,19 +2,20 @@
  * Secours : appel, trajet, scène, départ. Loin du joueur, des heures ; près de lui, un vrai véhicule et son équipage.
  * L'heure prévue fait toujours foi : un véhicule bloqué, volé ou disparu n'arrête pas la suite.
  */
-import { CRIME, HOMES, PEOPLE } from '../../data';
+import { AI, CRIME, GEAR, HOMES, PEOPLE } from '../../data';
 import { giveOrder } from '../combat';
 import { addReputation } from '../crowd';
 import { removeBody, setFate } from '../npc';
-import { distance, districtAt, isActive, isUpstairs, newId, toCell, unitById, vehicleById } from '../query';
+import { areHostile, distance, districtAt, isActive, isUpstairs, newId, toCell, unitById, vehicleById } from '../query';
 import { bodyDistance, callStatus, callVehicle, dismissVehicle, holdVehicle } from '../traffic';
+import { PLAYER_ID } from '../types';
 import type { CaseFile, EmergencyCall, EmergencyKind, EnemyId, EntityId, GameState, SimContext, Unit, VehicleId, Vec2 } from '../types';
-import { floorOf, isWalkable, roomFor } from '../world';
+import { findPath, floorOf, isWalkable, roomFor } from '../world';
 import { tripTime } from '../world/home/trips';
 import { askAround } from './discover';
 import { actorOf, dropUnits, sendAway, spawnActor, walkTo } from './actors';
 import { goDown, goUp, isTucked, stepLeavers, tripOf, untuck } from './climb';
-import { atFloor, gap, homeAt, streetSide } from './place';
+import { atFloor, gap, homeAt, inBlock, streetSide } from './place';
 import { bareFace, showsFace } from './sight';
 import { GRAVITY, RESPONSE, addStep, inSight, inline, isNear, isOpen, lastAct, makeKnown, num, outing, putClue, range, sceneOf } from './common';
 
@@ -79,8 +80,10 @@ export function travelTime(ctx: SimContext, kind: EmergencyKind, pos: Vec2): num
   return Math.max(E.minDelay, (Math.abs(from.x - pos.x) + Math.abs(from.z - pos.z)) / E.speed) + (isUpstairs(pos) ? tripTime(null, floorOf(pos), 'ascenseur') : 0);
 }
 
-export function callEmergency(ctx: SimContext, kind: EmergencyKind, pos: Vec2, caseId: EntityId | null, calledBy: string | null): void {
+export function callEmergency(ctx: SimContext, kind: EmergencyKind, where: Vec2, caseId: EntityId | null, calledBy: string | null): void {
   const { state } = ctx, { crime, time } = state;
+  // Une maison n'a rien à monter : les secours s'arrêtent devant sa porte.
+  const pos = isUpstairs(where) && !inBlock(where) ? streetSide(ctx.map, where) : where;
   // Déjà en route ou sur place : on n'en envoie pas un second.
   const same = crime.calls.find((c) => c.kind === kind && c.status !== 'repart' && (caseId !== null && c.caseId === caseId || gap(c.pos, pos) < E.stopRange));
   if (same) {
@@ -115,34 +118,107 @@ const stayOf = (state: GameState, call: EmergencyCall): number => (call.kind ===
 
 // --- Sous les tirs ---------------------------------------------------------------------------
 
-/** On tire encore là-bas, ou un gang s'y bat : les secouristes n'y vont pas. La police, si. */
-function underFire({ state }: SimContext, call: EmergencyCall): boolean {
-  if (call.kind !== 'ambulance') return false;
-  const { memo } = state.crime, { range: reach, calm } = E.fire;
-  if (state.time.now - num(memo, 'tirA', -Infinity) < calm && distance({ x: num(memo, 'tirX'), z: num(memo, 'tirZ') }, call.pos) <= reach) return true;
-  return !!outing(state)?.units.some((u) => u.faction === 'gang' && isActive(u) && u.ai?.mode === 'combat' && distance(u.pos, call.pos) <= reach);
+/** Un combat dont personne n'a vu l'autre camp depuis ce temps n'en est plus un : une poursuite perdue ne retient pas les secours. En secondes. */
+const FRESH = 5;
+/** Ils se replient un peu au-delà de la portée des tirs. En mètres. */
+const BEYOND = 8;
+/** Un gang ou la police se bat à portée de cet endroit. */
+function isFought(state: GameState, at: Vec2): boolean {
+  const { now } = state.time;
+  return !!outing(state)?.units.some((u) => (u.faction === 'gang' || u.faction === 'police') && isActive(u) && u.ai?.mode === 'combat'
+    && u.ai.lastSeen !== null && now - u.ai.lastSeen.at <= FRESH && distance(u.pos, at) <= E.fire.range);
 }
-/** Retient l'ambulance en route tant que ça tire, à l'écart mais en vue. Vrai si elle attend. */
+/** Quand on a tiré ou s'est battu là-bas pour la dernière fois. Chaque appel garde la sienne (`memo.feu_<appel>`) : un tir ailleurs ne la fait pas oublier. */
+function lastFire({ crime: { memo }, time }: GameState, call: EmergencyCall): number {
+  const shot = distance(placeOfShot(memo), call.pos) <= E.fire.range ? num(memo, 'tirA', -Infinity) : -Infinity;
+  return Math.max(shot, num(memo, `feu_${call.id}`, -Infinity));
+}
+/** On tire encore là-bas, ou on s'y bat, ou c'est à peine fini : seule la police y va. */
+function underFire({ state }: SimContext, call: EmergencyCall): boolean {
+  if (call.kind === 'police') return false;
+  if (isFought(state, call.pos)) state.crime.memo[`feu_${call.id}`] = Math.round(state.time.now);
+  return state.time.now - lastFire(state, call) < E.fire.calm;
+}
+/** Le même, sans rien noter, pour `crowd` : les curieux restent à plus de `CRIME.emergency.fire.range` mètres de cet appel. Pure. */
+export const isHot = (state: GameState, call: EmergencyCall): boolean => isFought(state, call.pos) || state.time.now - lastFire(state, call) < E.fire.calm;
+const WAITS: Partial<Record<EmergencyKind, [string, string]>> = {
+  ambulance: ["l'ambulance attend à l'écart", "l'ambulance s'approche"], inspecteur: ["l'inspecteur attend à l'écart", "l'inspecteur s'approche"],
+  technique: ["l'équipe technique attend à l'écart", "l'équipe technique s'approche"], pompiers: ["les pompiers attendent à l'écart", 'les pompiers s\'approchent'],
+};
+/** Dit une seule fois par équipage, même si les tirs reprennent dix fois. */
+function tellWait(ctx: SimContext, call: EmergencyCall, file: CaseFile | null, calm: 0 | 1): void {
+  const { memo } = ctx.state.crime, key = `dit${calm}_${call.id}`, text = WAITS[call.kind]?.[calm];
+  if (!file || !text || memo[key] === true) return;
+  memo[key] = true;
+  addStep(ctx, file, call.kind, null, `${calm ? 'Les tirs ont cessé' : 'On tire encore'} : ${text}.`);
+}
+/** Retient en route tous ceux qui ne sont pas de la police tant que ça se bat, à l'écart mais en vue. Vrai s'ils attendent. */
 function waitForCalm(ctx: SimContext, call: EmergencyCall, file: CaseFile | null): boolean {
   const { state } = ctx, { memo } = state.crime, { now } = state.time, key = `attend_${call.id}`, dt = EVERY * ctx.dt;
-  if (call.kind !== 'ambulance') return false;
-  const car = vehicleById(state, call.vehicleId), gap = car ? distance(car.pos, call.pos) : 0, [near, far] = E.fire.standoff;
+  const car = vehicleById(state, call.vehicleId), away = car ? distance(car.pos, call.pos) : 0, [near, far] = E.fire.standoff;
   if (!underFire(ctx, call)) {
     if (memo[key] !== true) return false;
     delete memo[key];
     if (car) holdVehicle(state, call.vehicleId, false, dt);
-    else { call.arrivesAt = now + travelTime(ctx, call.kind, call.pos); drive(ctx, call); }
-    if (file) addStep(ctx, file, 'ambulance', null, "Les tirs ont cessé : l'ambulance s'approche.");
+    else { call.arrivesAt = now + travelTime(ctx, call.kind, call.pos); if (!call.unitIds.length) drive(ctx, call); }
+    tellWait(ctx, call, file, 1);
     return false;
   }
-  if (memo[key] !== true) {
-    memo[key] = true;
-    if (file) addStep(ctx, file, 'ambulance', null, "On tire encore : l'ambulance attend à l'écart.");
-  }
+  memo[key] = true;
+  tellWait(ctx, call, file, 0);
   call.arrivesAt = Math.max(call.arrivesAt + dt, now + LEAST);
-  // Déjà trop près pour s'arrêter à l'écart : elle finit sa route.
-  if (car) holdVehicle(state, call.vehicleId, gap >= near && gap <= far, dt);
-  return !car || gap >= near;
+  // Déjà trop près pour s'arrêter à l'écart : la voiture finit sa route, et l'équipage se replie dès qu'il en descend.
+  if (car) holdVehicle(state, call.vehicleId, away >= near && away <= far, dt);
+  fallBack(ctx, call);
+  return true;
+}
+/** Les tirs reprennent alors qu'ils sont sur place : ils se mettent à l'abri. Leur temps sur les lieux ne court pas, ils le finiront après. */
+function holdBack(ctx: SimContext, call: EmergencyCall): boolean {
+  if (!underFire(ctx, call)) return false;
+  call.leavesAt += EVERY * ctx.dt;
+  fallBack(ctx, call);
+  return true;
+}
+/** Chacun court à l'abri, d'où qu'il soit : d'un étage, il redescend d'abord. Celui qui porte un blessé continue. */
+function fallBack(ctx: SimContext, call: EmergencyCall): void {
+  const { state } = ctx;
+  call.unitIds.forEach((id, i) => {
+    if (tripOf(state, id) || (unitById(state, id) && isUpstairs(unitById(state, id)!.pos))) { goDown(ctx, id); return; }
+    const u = actorOf(ctx, id);
+    if (!u?.ai || u.vehicleId !== null || u.carrying !== null) return;
+    untuck(u);
+    const { memo } = u.ai;
+    // Un abri par reprise des tirs : il n'en change pas en chemin, sauf si l'on se bat aussi là-bas.
+    if (memo.repli !== true || (typeof memo.repliX === 'number' && state.time.tick % (EVERY * 6) === 0 && isFought(state, { x: memo.repliX, z: Number(memo.repliZ) }) && distance(u.pos, { x: memo.repliX, z: Number(memo.repliZ) }) < BEYOND)) {
+      const to = shelter(ctx, u, call, i);
+      Object.assign(memo, { repli: true, repliX: to?.x ?? null, repliZ: to?.z ?? null });
+      if (to) giveOrder(ctx, u.id, { type: 'aller', to, run: true });
+    }
+    if (typeof memo.repliX === 'number' && typeof memo.repliZ === 'number') walkTo(ctx, u, { x: memo.repliX, z: memo.repliZ }, call.pos, true);
+  });
+}
+/** L'endroit à pied le plus loin de ceux qui se battent, hors de portée du lieu. null : rien d'accessible, il reste où il est. */
+function shelter({ state, map }: SimContext, u: Unit, call: EmergencyCall, i: number): Vec2 | null {
+  const r = E.fire.range + BEYOND, { memo } = state.crime, foes: Vec2[] = (outing(state)?.units ?? []).filter((o) => isActive(o) && o.ai?.mode === 'combat' && !isUpstairs(o.pos)).map((o) => o.pos);
+  if (typeof memo.tirX === 'number') foes.push(placeOfShot(memo));
+  const spots = Array.from({ length: 16 }, (_, n) => ({ x: call.pos.x + Math.sin((n * Math.PI) / 8) * r, z: call.pos.z + Math.cos((n * Math.PI) / 8) * r })).filter((p) => isWalkable(state, map, toCell(p)))
+    // Loin des tireurs, sans traverser toute la scène pour y aller.
+    .map((p) => ({ p, score: Math.min(r, ...foes.map((o) => distance(o, p))) - distance(u.pos, p) / 2 })).sort((a, b) => b.score - a.score);
+  for (let n = 0; n < Math.min(6, spots.length); n++) {
+    const { p } = spots[n], beside = { x: p.x + (i % 3) * 1.2, z: p.z }, to = isWalkable(state, map, toCell(beside)) ? beside : p, path = findPath(state, map, u.pos, to), end = path?.[path.length - 1];
+    if (end && distance(end, to) <= 1.5) return to;
+  }
+  return null;
+}
+const placeOfShot = (memo: GameState['crime']['memo']): Vec2 => ({ x: num(memo, 'tirX'), z: num(memo, 'tirZ') });
+/** C'est calme : ils reprennent leur place (`work`). */
+function comeBackOut(ctx: SimContext, call: EmergencyCall): void {
+  for (const id of call.unitIds) {
+    const u = actorOf(ctx, id);
+    if (!u?.ai || u.ai.memo.repli !== true) continue;
+    for (const k of ['repli', 'repliX', 'repliZ']) delete u.ai.memo[k];
+    if (u.order?.type === 'aller') giveOrder(ctx, u.id, { type: 'attendre' });
+  }
 }
 
 /** Sous les yeux du joueur, une voiture de plus ne pourrait pas venir : trop de secours roulent déjà. */
@@ -190,9 +266,12 @@ export function stepEmergency(ctx: SimContext): void {
     const file = crime.cases.find((c) => c.id === call.caseId) ?? null;
     if (call.status === 'route') {
       if (waitForCalm(ctx, call, file)) continue;
+      comeBackOut(ctx, call);
       const high = isUpstairs(call.pos) && stage === 'sur_place';
       if ((high ? climb(ctx, call) : stage === 'sur_place') || time.now >= call.arrivesAt + (high || stage === 'route' ? E.grace : 0)) arrive(ctx, call);
     } else if (call.status === 'sur_place') {
+      if (holdBack(ctx, call)) continue;
+      comeBackOut(ctx, call);
       // La police garde la scène jusqu'au départ des autres.
       const held = call.kind === 'police' ? casesOf(state, call).map((c) => c.id) : [];
       if (crime.calls.some((c) => c.caseId !== null && held.includes(c.caseId) && c.kind !== 'police' && c.status !== 'repart')) {
@@ -206,7 +285,7 @@ export function stepEmergency(ctx: SimContext): void {
       if (call.vehicleId === null) for (const id of call.unitIds) if (actorOf(ctx, id)) sendAway(ctx, id);
       crime.calls = crime.calls.filter((c) => c !== call);
       delete crime.memo[`attaque_${call.id}`];
-      delete crime.memo[`attend_${call.id}`];
+      for (const key of ['attend', 'feu', 'dit0', 'dit1', 'heurt']) delete crime.memo[`${key}_${call.id}`];
       delete crime.memo[`bruit_${call.id}`];
       delete crime.memo[`constat_${call.id}`];
       delete crime.memo[`descend_${call.id}`];
@@ -288,7 +367,7 @@ function work(ctx: SimContext, call: EmergencyCall, file: CaseFile | null): void
     if (!u) return;
     if (high && !up.includes(id)) { walkTo(ctx, u, door, call.pos); return; }
     if (high && (!goUp(ctx, u, call.pos) || isTucked(u))) return;
-    if (call.kind === 'ambulance' && patient && patient.life === 'a_terre' && patient.carriedBy === null) {
+    if (call.kind === 'ambulance' && patient && patient.life === 'a_terre' && patient.carriedBy === null && floorOf(patient.pos) === floorOf(u.pos)) {
       const order = patient.stabilized ? { type: 'porter' as const, targetId: patient.id } : { type: 'soigner' as const, targetId: patient.id };
       if (i === 0 && u.order?.type !== order.type && giveOrder(ctx, u.id, order) === null) return;
       if (i === 0 && u.order?.type === order.type) return;
@@ -389,39 +468,75 @@ export function carryOff(ctx: SimContext, patient: Unit | null): void {
   dropUnits(mission, [patient.id]);
 }
 
-/** Balle perdue : il visait quelqu'un ou quelque chose d'autre. Un coup, une bouteille ou un pare-chocs n'est jamais perdu. */
-function isStray(ctx: SimContext, byId: EntityId, unitId: EntityId | null, vehicleId: EntityId | null): boolean {
-  const { state } = ctx, shots = ctx.events.flatMap((e) => (e.type === 'shot' && e.shooterId === byId ? [e] : []));
-  const target = unitById(state, unitId), car = vehicleById(state, vehicleId);
-  return shots.length > 0 && shots.every((s) => {
-    if (s.targetId !== null && (s.targetId === unitId || (car !== null && car.seats.includes(s.targetId)))) return false;
-    // Tiré vers un point : c'est eux qu'il avait au bout du canon, ou non.
-    return s.targetId !== null || !((target && distance(target.pos, s.aim) <= E.fire.aimSlack) || (car && bodyDistance(car, s.aim) <= E.fire.aimSlack));
+/** Un ennemi à moins de cela de la ligne de tir : c'est lui qu'il visait. Même distance autour d'une bouteille. En mètres. */
+const AMID = 3;
+/** Deux chocs du même équipage à plus de ce temps d'écart : ce n'est plus un accident. En secondes. */
+const AGAIN = 2;
+/** Un ennemi du joueur est sur la ligne de tir, ou juste à côté. */
+function foeInLine({ state }: SimContext, me: Unit, aim: Vec2): boolean {
+  const d = Math.max(0.1, distance(me.pos, aim)), sx = (aim.x - me.pos.x) / d, sz = (aim.z - me.pos.z) / d;
+  return !!state.mission?.units.some((u) => {
+    if (!areHostile(me, u) || u.life === 'parti' || gap(u.pos, me.pos) > d + AI.sightRange) return false;
+    const x = u.pos.x - me.pos.x, z = u.pos.z - me.pos.z, along = x * sx + z * sz;
+    // Tout près, un écart de côté compte plus : celui qui est à sa gauche n'est pas devant lui.
+    return along > 0 && Math.abs(x * sz - z * sx) <= Math.min(AMID, 0.5 + along * 0.27);
   });
 }
+/** La ligne de tir, par pas d'un demi-mètre : le point visé tombe souvent derrière ce qu'il a au bout du canon. */
+function alongShot(from: Vec2, aim: Vec2): Vec2[] {
+  const n = Math.max(1, Math.ceil(distance(from, aim) * 2));
+  return Array.from({ length: n }, (_, i) => ({ ...from, x: from.x + ((aim.x - from.x) * (i + 1)) / n, z: from.z + ((aim.z - from.z) * (i + 1)) / n }));
+}
+/**
+ * Celui qui s'en prend exprès à cet équipage, à ce pas, ou null. Seul le joueur le peut : il les vise, les frappe, leur lance une bouteille, ou leur fonce
+ * dessus deux fois. Un de ses hommes seulement sur son ordre. Une balle perdue, une voiture qui explose ou un feu qui s'étend n'est jamais une attaque.
+ */
+function attackerOf(ctx: SimContext, call: EmergencyCall): Unit | null {
+  const { state, events } = ctx, { crime: { memo }, time } = state, me = state.mission?.units.find((u) => u.manId === PLAYER_ID) ?? null;
+  // Un agent parti l'interpeller est un policier comme un autre.
+  const crew = call.unitIds.map((id) => unitById(state, id)).filter((u): u is Unit => u?.ai?.role === 'secours'), car = vehicleById(state, call.vehicleId);
+  const isCrew = (id: EntityId | null) => crew.some((u) => u.id === id), touched = (id: EntityId) => events.some((e) => (e.type === 'unit_hit' && e.attackerId === id && isCrew(e.unitId)) || (e.type === 'vehicle_hit' && e.attackerId === id && e.vehicleId === call.vehicleId));
+  for (const e of events) {
+    if (e.type === 'shot' && e.faction === 'equipe') {
+      const by = unitById(state, e.shooterId);
+      if (by && isCrew(e.targetId) && (by === me || state.mission?.sortie?.squad?.targetId === e.targetId)) return by;
+      // Tiré vers un point, sans cible : ce qu'il avait au bout du canon, et personne d'autre à viser.
+      if (by && by === me && e.targetId === null && touched(by.id) && !foeInLine(ctx, me, e.aim)
+        && alongShot(me.pos, e.aim).some((p) => crew.some((u) => u.vehicleId === null && gap(u.pos, p) <= E.fire.aimSlack) || (car && bodyDistance(car, p) <= 0))) return me;
+    } else if (!me) continue;
+    else if (e.type === 'melee' && e.attackerId === me.id && isCrew(e.targetId)) return me;
+    else if (e.type === 'thrown' && e.unitId === me.id && e.accessory === 'molotov') {
+      const { radius } = GEAR.accessories.molotov, near = (p: Vec2, r: number) => gap(p, e.to) <= r;
+      if ((crew.some((u) => u.vehicleId === null && near(u.pos, radius)) || (car && bodyDistance(car, e.to) <= radius)) && !state.mission!.units.some((u) => areHostile(me, u) && isActive(u) && near(u.pos, radius + AMID))) return me;
+    } else if ((e.type === 'unit_run_over' && e.driverId === me.id && isCrew(e.unitId))
+      || (e.type === 'vehicle_hit' && e.attackerId === me.id && e.vehicleId === call.vehicleId && me.vehicleId !== null && !events.some((o) => o.type === 'vehicle_exploded' || (o.type === 'shot' && o.shooterId === me.id)))) {
+      const key = `heurt_${call.id}`, first = num(memo, key, Infinity);
+      if (time.now - first > AGAIN) return me;
+      memo[key] ??= time.now;
+    }
+  }
+  return null;
+}
 
-/** S'en prendre à des secouristes : une fois par équipage, et tout le quartier le retient. */
+/** S'en prendre exprès à des secouristes : une fois par équipage, et tout le quartier le retient. */
 function readAttacks(ctx: SimContext): void {
   const { state } = ctx, { calls, memo } = state.crime;
   for (const e of ctx.events) if (e.type === 'shot') {
     Object.assign(memo, { tirA: Math.round(state.time.now), tirX: Math.round(e.from.x), tirZ: Math.round(e.from.z) });
     if (isUpstairs(e.from)) memo.tirN = e.from.level!; else delete memo.tirN;
+    for (const c of calls) if (distance(e.from, c.pos) <= E.fire.range) memo[`feu_${c.id}`] = Math.round(state.time.now);
   }
-  if (!calls.length) return;
-  for (const e of [...ctx.events]) {
-    const hurt = e.type === 'unit_hit' ? e.unitId : null, car = e.type === 'vehicle_hit' ? e.vehicleId : null;
-    if (hurt === null && car === null) continue;
-    const by = unitById(state, e.type === 'unit_hit' || e.type === 'vehicle_hit' ? e.attackerId : null);
-    if (by?.faction !== 'equipe') continue;
-    // Un agent qui a déjà quitté la scène pour l'interpeller est un policier comme un autre.
-    const crew = hurt !== null && unitById(state, hurt)?.ai?.role === 'secours';
-    const call = calls.find((c) => (crew && c.unitIds.includes(hurt)) || (car !== null && c.vehicleId === car));
-    if (!call || state.crime.memo[`attaque_${call.id}`] === true || isStray(ctx, by.id, hurt, car)) continue;
-    state.crime.memo[`attaque_${call.id}`] = true;
-    ctx.emit({ type: 'emergency_attacked', callId: call.id, kind: call.kind, pos: { ...call.pos } });
-    addReputation(ctx, districtAt(ctx.map, call.pos), E.attackReputation, 'secours');
-    const file = state.crime.cases.find((c) => c.id === call.caseId);
-    if (file) putClue(ctx, file, { kind: 'temoin', ref: `secours_${call.id}`, label: 'Les secours ont été attaqués devant tout le monde.', link: showsFace(state, by.manId === null ? [] : [by.manId]) ? 'les secours que tu as attaqués t\'ont vu' : null });
+  for (const call of calls) {
+    const by = memo[`attaque_${call.id}`] === true ? null : attackerOf(ctx, call);
+    if (!by) continue;
+    memo[`attaque_${call.id}`] = true;
+    // Tirer sur la police suit les règles de la police : ni réputation des secours, ni alerte générale.
+    if (call.kind !== 'police') {
+      ctx.emit({ type: 'emergency_attacked', callId: call.id, kind: call.kind, pos: { ...call.pos } });
+      addReputation(ctx, districtAt(ctx.map, call.pos), E.attackReputation, 'secours');
+      const file = state.crime.cases.find((c) => c.id === call.caseId);
+      if (file) putClue(ctx, file, { kind: 'temoin', ref: `secours_${call.id}`, label: 'Les secours ont été attaqués devant tout le monde.', link: showsFace(state, by.manId === null ? [] : [by.manId]) ? 'les secours que tu as attaqués t\'ont vu' : null });
+    }
     // Les agents de la scène redeviennent de vrais policiers : `ai` les conduit. Les autres s'enfuient.
     for (const id of call.unitIds) {
       const u = unitById(state, id);

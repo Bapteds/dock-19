@@ -3,7 +3,9 @@
 // `types-v4.ts`, et le nom affiché le dit. À relancer après un changement de règle, puis `node tools/check-save.mjs`.
 import { writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import { createServer } from 'vite';
+import { createServer as openServer } from 'vite';
+// Sans surveillance des fichiers : voir `tools/check-save.mjs`.
+const createServer = async (options) => { const server = await openServer(options); await server.watcher.close(); return server; };
 
 const OUT = process.argv[2] ?? fileURLToPath(new URL('.', import.meta.url));
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false, watch: null }, appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true } });

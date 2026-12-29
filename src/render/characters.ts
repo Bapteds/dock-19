@@ -4,7 +4,7 @@
  */
 import {
   AnimationClip, AnimationMixer, BatchedMesh, BoxGeometry, CapsuleGeometry, Color, DynamicDrawUsage, Group,
-  InstancedBufferAttribute, InstancedBufferGeometry, LoopOnce, LoopRepeat, Matrix4, Mesh, MeshLambertMaterial, NoBlending,
+  BufferAttribute, InstancedBufferAttribute, InstancedBufferGeometry, LoopOnce, LoopRepeat, Matrix4, Mesh, MeshLambertMaterial, NoBlending,
   Quaternion, Vector3, type AnimationAction, type BufferGeometry, type Camera, type Material, type Object3D, type SkinnedMesh,
 } from 'three';
 import { clone } from 'three/examples/jsm/utils/SkeletonUtils.js';
@@ -15,7 +15,7 @@ import { Puppet, type HeroPose } from './avatar';
 import { Merger } from './city';
 import { CIVIL, FOE, HERO, POLICE, RIVAL, TEAM, type Rgb } from './marks';
 import { patchMaterial, REFLECT_LAYER, U } from './shared';
-import { PEOPLE_ORDER, PoseTexture, rigidAttributes, skinDepth, skinMaterial } from './skin';
+import { clothes, PEOPLE_ORDER, PoseTexture, rigidAttributes, skinDepth, skinMaterial } from './skin';
 
 const FACTION: Record<Faction, Rgb> = { equipe: TEAM, gang: RIVAL, police: POLICE, civil: CIVIL };
 /** Place de l'arme dans l'os `WristR`, mesurée par blender-personnages. */
@@ -80,10 +80,14 @@ export interface ActorInput {
   leaning?: { side: 1 | -1; heading: number };
   /** Assis dans une voiture ouverte : hauteur de ses pieds. */
   aboard?: number;
+  /** À bord : `sans`, la carrosserie les cache et elles passeraient sous le plancher ; `courtes`, les pieds sont posés dessus. */
+  legs?: 'sans' | 'courtes';
   /** Bouclier au bras gauche. */
   shield?: boolean;
   /** Durée voulue d'un clip joué une fois. */
   duration: number;
+  /** Vêtements teints à la couleur de son gang, en lumière linéaire. */
+  dye?: Rgb;
   /** Personnage du joueur : liseré à lui. */
   hero?: boolean;
   /** Civil qui se bat : liseré rouge tant que cela dure. */
@@ -203,6 +207,17 @@ class Actor {
     this.body.getObjectByName('Abdomen')?.rotateX(angle);
   }
 
+  private tucked: ActorInput['legs'];
+  /** Jambes de quelqu'un à bord. Les clips ne touchent pas à l'échelle des os : elle est rendue quand il descend. */
+  tuck(legs: ActorInput['legs']): void {
+    if (legs === this.tucked) return;
+    this.tucked = legs;
+    for (const side of ['L', 'R']) {
+      this.body.getObjectByName(`UpperLeg${side}`)?.scale.setScalar(legs === 'sans' ? 0.01 : 1);
+      this.body.getObjectByName(`LowerLeg${side}`)?.scale.set(1, legs === 'courtes' ? 0.45 : 1, 1);
+    }
+  }
+
   /** Recopie la pose de l'image dans la texture commune. */
   bake(poses: PoseTexture, m: Matrix4): void {
     if (this.skin) poses.write(this.row, this.skin, m);
@@ -230,6 +245,7 @@ class Batch {
   private fx = new InstancedBufferAttribute(new Float32Array(MAX_ACTORS * 2 * 4), 4);
   private rim = new InstancedBufferAttribute(new Float32Array(MAX_ACTORS * 2 * 3), 3);
   private tint = new InstancedBufferAttribute(new Float32Array(MAX_ACTORS * 2 * 3), 3);
+  private dye = new InstancedBufferAttribute(new Float32Array(MAX_ACTORS * 2 * 4), 4);
   private bodies: { a: Actor; shadow: boolean; mirror: boolean }[] = [];
   private shadows = 0;
   private mirrored = 0;
@@ -238,7 +254,7 @@ class Batch {
     const g = this.geometry;
     g.index = source.index;
     for (const [name, a] of Object.entries(source.attributes)) g.setAttribute(name, a);
-    for (const [name, a] of [['iFx', this.fx], ['iRim', this.rim], ['iTint', this.tint]] as const) g.setAttribute(name, a.setUsage(DynamicDrawUsage));
+    for (const [name, a] of [['iFx', this.fx], ['iRim', this.rim], ['iTint', this.tint], ['iDye', this.dye]] as const) g.setAttribute(name, a.setUsage(DynamicDrawUsage));
     const mesh = this.mesh = new Mesh(g, material);
     mesh.customDepthMaterial = depth;
     mesh.castShadow = mesh.receiveShadow = true;
@@ -265,6 +281,8 @@ class Batch {
       // Forme simple : la couleur du camp, faute de mieux.
       const c = FACTION[a.input.faction];
       if (this.real) this.tint.setXYZ(n, 1, 1, 1); else this.tint.setXYZ(n, c[0] * 0.4 + 0.15, c[1] * 0.4 + 0.15, c[2] * 0.4 + 0.15);
+      const dye = a.input.dye;
+      if (dye) this.dye.setXYZW(n, dye[0], dye[1], dye[2], 1); else this.dye.setXYZW(n, 0, 0, 0, 0);
       n++;
     };
     for (const b of bodies) {
@@ -276,7 +294,7 @@ class Batch {
     this.total = this.geometry.instanceCount = n;
     this.mesh.visible = n > 0;
     if (!n) return;
-    for (const a of [this.fx, this.rim, this.tint]) {
+    for (const a of [this.fx, this.rim, this.tint, this.dye]) {
       a.clearUpdateRanges();
       a.addUpdateRange(0, n * a.itemSize);
       a.needsUpdate = true;
@@ -349,7 +367,8 @@ export class Characters {
         source = this.spare = new CapsuleGeometry(0.28, 1.2, 4, 10);
         for (const [name, attr] of Object.entries(rigidAttributes(source.attributes.position.count))) source.setAttribute(name, attr);
         source.setAttribute('aSmooth', source.attributes.normal);
-      }
+        source.setAttribute('aCloth', new BufferAttribute(new Float32Array(source.attributes.position.count), 1));
+      } else if (!source.attributes.aCloth) source.setAttribute('aCloth', clothes(a.skin!));
       this.batches.set(key, (b = new Batch(source, !!a.skin, this.material, this.depth)));
       this.group.add(b.mesh);
     }
@@ -424,6 +443,7 @@ export class Characters {
         a.mime(this.lib.clips[a.sex], i.puppet!, dt, realDt);
       } else a.mixer?.update(dt);
 
+      a.tuck(i.legs);
       if (mimed) a.kick = 0;
       else if (carrier?.root.visible && carrier.shoulder) this.carry(a, carrier);
       else {
@@ -444,7 +464,7 @@ export class Characters {
           // Le bassin reste à la portière, le buste sort. L'axe suit la voiture, l'homme regarde sa cible.
           const { side, heading } = i.leaning, turn = heading - i.heading;
           LEAN.set(Math.sin(turn), 0, Math.cos(turn)).multiplyScalar(-side);
-          a.body.quaternion.setFromAxisAngle(LEAN, 0.42);
+          a.body.quaternion.setFromAxisAngle(LEAN, 0.95);
           a.body.position.copy(HIP).applyQuaternion(a.body.quaternion).negate().add(HIP);
         }
         if (!a.mixer && i.down) { a.body.rotation.x = -Math.PI / 2; a.body.position.y = 0.3; }

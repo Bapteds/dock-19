@@ -7,7 +7,7 @@ import { PHONE_OPEN, V4_OPEN, distance, isActive, rectCenter } from '../../core/
 import type { CaseFile, CivicId, CrimeKind, EmergencyKind, EntityId, GameState, MapDef, MapFilterId, MarkerIcon, MissionState, NavTarget, ServiceKind, Unit, Vec2, VenueKind, WayId } from '../../core/types';
 import { BUSINESS, CITY, NAV, SHOPS, STREETS } from '../../data';
 import { aboard, isOurs } from '../cars';
-import { floorName, isVenueOpen } from '../../core/world';
+import { floorName, isVenueOpen, streetHomesOf } from '../../core/world';
 import { hero } from '../direct';
 import type { IconId } from '../icons';
 import { activeTeam, team } from '../orders';
@@ -56,7 +56,7 @@ const FADE = 3;
 export const titleOf = (b: Blip): string => `${b.label.split(',')[0]!}${b.note ? ` · ${b.note}` : ''}`;
 /** Hommes plus proches que ça, en mètres : un seul rond avec le nombre, sur la grande carte. */
 const HUDDLE = 9;
-export const CRESTS: Record<string, IconId> = { batte: 'batte', crochet: 'crochet', chapeau: 'chapeau' };
+export const CRESTS: Record<string, IconId> = { batte: 'batte', crochet: 'crochet', chapeau: 'chapeau', engrenage: 'engrenage', losange: 'losange', anneau: 'anneau' };
 export const SERVICE_ICONS: Record<ServiceKind, IconId> = { receleur: 'main', boutique: 'gilet', concessionnaire: 'volant', avocat: 'influence', hopital: 'soigner' };
 /** Un signe par sorte de lieu, et le filtre qui le montre. */
 export const VENUE_LOOK: Record<VenueKind, Pick<Look, 'icon' | 'sign'>> = {
@@ -157,14 +157,15 @@ export function blips(s: GameState): Blip[] {
   for (const site of map.sites) if (s.unlocks.includes(site.id) && known(site.buildingId)) coup(site.buildingId, rectCenter(site.interior), siteName(site.id), s.sites[site.id].availableAt - now);
   // Le premier coup conseillé se voit de loin, tant qu'elle est ouverte et que rien n'est fait.
   coup(map.heist.buildingId, rectCenter(map.heist.interior), 'Épicerie de nuit', s.heist.availableAt - now, advice(s) === 'epicerie' ? 0 : 1);
-  if (open) for (const h of map.homes) {
-    const scouted = s.homes.list[h.id]?.scouted ?? 0;
-    if (!known(h.id)) continue;
-    add('cibles', { key: `maison${h.id}`, pos: h.doorOutside, shape: 'losange', color: scouted > 0 ? C.texte : C.gris, hollow: true, size: scouted > 0 ? 0.75 : 0.55, level: scouted > 0 ? 1 : 2, rank: scouted > 0 ? 2 : 0, label: h.kind === 'commerce' ? 'Boutique' : HOME_NAMES[h.level], subject: house(h.id, h.id) });
+  if (open) for (const h of streetHomesOf(map)) {
+    // Une maison des quartiers neufs s'appelle `<bâtiment>/0/maison`.
+    const scouted = s.homes.list[h.id]?.scouted ?? 0, id = h.id.split('/')[0]!;
+    if (!known(id)) continue;
+    add('cibles', { key: `maison${h.id}`, pos: h.doorOutside, shape: 'losange', color: scouted > 0 ? C.texte : C.gris, hollow: true, size: scouted > 0 ? 0.75 : 0.55, level: scouted > 0 ? 1 : 2, rank: scouted > 0 ? 2 : 0, label: h.kind === 'commerce' ? 'Boutique' : HOME_NAMES[h.level], subject: house(id, id) });
   }
   // Immeubles où l'on monte.
   if (open) for (const t of map.towers) {
-    if (!t.venue && known(t.id)) add('cibles', { key: `tour${t.id}`, pos: t.center, shape: 'icone', sign: 'immeuble', color: C.texte, level: 1, rank: 3, label: `Immeuble, ${t.floors} étages`, subject: house(t.id) });
+    if (!t.venue && !t.house && known(t.id)) add('cibles', { key: `tour${t.id}`, pos: t.center, shape: 'icone', sign: 'immeuble', color: C.texte, level: 1, rank: 3, label: `Immeuble, ${t.floors} étages`, subject: house(t.id) });
   }
   // Lieux de tous les jours : pâles quand ils sont fermés.
   if (open) for (const v of map.venues ?? []) {

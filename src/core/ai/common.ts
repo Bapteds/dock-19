@@ -6,7 +6,7 @@ import type {
   AiState, Cell, EntityId, EventOf, GameState, GangId, MissionState, Order, RemoteTarget, SimContext, StreetId, Unit, Vec2,
 } from '../types';
 import type { Feud } from './feud';
-import { coverAgainst, findCover, findPath, isWalkable, lineOfSight } from '../world';
+import { coverAgainst, findCover, findPath, isWalkable, lineOfSight, streetHomesOf } from '../world';
 import { apart } from '../world/deck';
 
 export type AiUnit = Unit & { ai: AiState };
@@ -67,7 +67,7 @@ export function contested(b: Brain, streetId: StreetId): boolean {
 }
 function remoteStreet(b: Brain, target: RemoteTarget): StreetId | null {
   if (target.type === 'rue') return target.streetId;
-  const places: readonly { id: string; streetId: StreetId | null }[] = target.type === 'maison' ? b.ctx.map.homes : b.ctx.map.shops;
+  const places: readonly { id: string; streetId: StreetId | null }[] = target.type === 'maison' ? streetHomesOf(b.ctx.map) : b.ctx.map.shops;
   const id = target.type === 'maison' ? target.homeId : target.shopId;
   return places.find((p) => p.id === id)?.streetId ?? null;
 }

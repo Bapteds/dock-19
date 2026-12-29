@@ -1,4 +1,4 @@
-/** Exiger quelque chose de quelqu'un : argent, coffre, silence, départ. */
+/** Exiger quelque chose de quelqu'un : argent, coffre, silence, départ. `greet.ts` : le saluer. */
 import { NPC } from '../../data';
 import { promote } from '../crowd';
 import { directAim } from '../combat/direct';
@@ -7,11 +7,12 @@ import { giveKey } from '../player/bag';
 import { distance, isActive, unitById, rectCenter, rectDistance } from '../query';
 import {
   PLAYER_ID,
-  type DemandId, type EntityId, type Furniture, type GameState, type Interaction, type Mind, type NpcCommand, type RejectReason,
+  type DemandId, type Furniture, type GameState, type Interaction, type Mind, type NpcCommand, type RejectReason,
   type SimContext, type Unit, type Vec2,
 } from '../types';
 import { getMap, homeById, interiorOf, lineOfSight, toHome } from '../world';
 import { createMind, getPoint, go, hold, num, onMap, openScene, setPoint, temperOf, type Scene } from './common';
+import { applyGreet, checkGreet, greetOffer, playerOf } from './greet';
 import { alarm, decide, isAimedAt, isStartled, react, threatTo } from './react';
 import { addGrudge, noteSight } from './witness';
 
@@ -37,10 +38,6 @@ function emptyUntil({ npc }: GameState, u: Unit): number {
   return residentId ? num(npc.memo, purse(residentId)) : num(u.ai?.memo ?? {}, 'argentA');
 }
 
-function playerOf(state: GameState): Unit | null {
-  return state.mission?.sortie?.player && !state.mission.outcome
-    ? (state.mission.units.find((u) => u.manId === PLAYER_ID && isActive(u)) ?? null) : null;
-}
 /** Premier coffre encore fermé de la maison où vit cet habitant. Il n'en ouvre qu'un à la fois : `coffre_<meuble>` les retient. */
 function safeOf(state: GameState, mind: Mind | null): Furniture | null {
   const { active } = state.homes;
@@ -54,7 +51,11 @@ const isShopkeeper = (mind: Mind, u: Unit): boolean => u.enemy === 'epicier' || 
 /** Tenu en joue, il écoute d'un peu plus loin. */
 const voice = (state: GameState, player: Unit, u: Unit): number => (isAimedAt(state, player, u) ? NPC.surprise.aimRange : NPC.demand.range);
 
-export function checkNpcCommand(state: GameState, { target, what }: NpcCommand): RejectReason | null {
+export function checkNpcCommand(state: GameState, command: NpcCommand): RejectReason | null {
+  if (command.type === 'greet') return checkGreet(state, command.target);
+  // Vague 6, étape 4 : `give`.
+  if (command.type !== 'demand') return 'verrouille';
+  const { target, what } = command;
   const { mission, crowd, npc, time } = state;
   const player = playerOf(state);
   if (!mission || !player || player.vehicleId !== null) return 'personnage_indisponible';
@@ -83,8 +84,9 @@ export function checkNpcCommand(state: GameState, { target, what }: NpcCommand):
 
 /** L'exigence est posée ; il répond selon son caractère, l'arme pointée comptant pour lui. */
 export function applyNpcCommand(ctx: SimContext, command: NpcCommand): RejectReason | null {
+  if (command.type === 'greet') return applyGreet(ctx, command);
   const reason = checkNpcCommand(ctx.state, command);
-  if (reason) return reason;
+  if (reason || command.type !== 'demand') return reason;
   const { state } = ctx, mission = state.mission!, { target, what } = command;
   const u = 'walkerId' in target ? promote(ctx, target.walkerId, 'vise') : unitById(state, target.unitId);
   if (!u) return 'trop_de_monde';
@@ -160,8 +162,10 @@ function fulfil(s: Scene, mind: Mind, u: Unit, what: DemandId, fake: boolean): v
   }
 }
 
-/** Ce que la touche E propose face à quelqu'un : la personne visée, sinon l'habitant le plus proche. */
-export function npcInteractions(state: GameState): Interaction[] {
+/** Ce que l'on peut faire de quelqu'un, menacer puis saluer. `player` ne garde « Saluer » que si rien d'autre n'est à faire là, et ne menace jamais d'un seul appui. */
+export const npcInteractions = (state: GameState): Interaction[] => [...demands(state), ...greetOffer(state)];
+/** La personne visée, sinon l'habitant le plus proche. */
+function demands(state: GameState): Interaction[] {
   const player = playerOf(state);
   if (!player || player.vehicleId !== null) return [];
   const { npc, mission, player: { intent } } = state, map = getMap();

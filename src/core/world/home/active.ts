@@ -27,8 +27,11 @@ import { goLoud } from '../missions';
 import { callHeat, callPatrol } from '../police';
 import { hasAlarm, homeDef, isOpenShop, lockLevel, makeNoise, markRobbed, policeDelay, scout } from './facts';
 import { doorState, noteEntry } from './doors';
-import { fromHome, gapTo, homeState, inHome, inShell, reachOf, toHome } from './flats';
+import { behind, fromHome, gapTo, homeState, inHome, inShell, isHouse, reachOf, toHome } from './flats';
 import { layoutOf } from './interior';
+import { takeFloor } from './tower';
+import { isInvited } from '../../phone/read';
+import { sheetOf } from '../sheet';
 
 export const ALARM_BOX = -1;
 
@@ -44,16 +47,14 @@ const CLEAR_OUT = 20;
 const MIN_WIDTH = 0.06, MIN_TIME = 0.4;
 
 export const isInside = (home: HomeDef, p: Vec2): boolean => inHome(CITY, home, p);
-/** Case de l'intérieur juste derrière une ouverture. Le plan n'y pose jamais de meuble. */
-const behind = ({ interior: r }: HomeDef, c: Cell): Cell => ({
-  cx: Math.max(r.cx, Math.min(r.cx + r.w - 1, c.cx)), cz: Math.max(r.cz, Math.min(r.cz + r.d - 1, c.cz)),
-});
 export const alarmBox = (home: HomeDef): Vec2 => fromHome(CITY, home, cellCenter(behind(home, home.door)));
 /** Milieu d'un meuble, à sa vraie place. */
 export const spotOf = (home: HomeDef, f: Furniture): Vec2 => fromHome(CITY, home, rectCenter(f.rect));
 /** Un appartement n'a pas de fenêtre par où passer. */
-export const hasWindow = (home: HomeDef): boolean => home.towerId === undefined;
-export const windowSill = (home: HomeDef): Vec2 => cellCenter(behind(home, home.window));
+export const hasWindow = (home: HomeDef): boolean => home.towerId === undefined || isHouse(home);
+export const windowSill = (home: HomeDef): Vec2 => fromHome(CITY, home, cellCenter(behind(home, home.window)));
+/** D'où part l'appel de ce logement. Dans une maison des quartiers neufs, du dedans : la police sait alors où monter. */
+export const callSpot = (home: HomeDef): Vec2 => (isHouse(home) ? alarmBox(home) : home.doorOutside);
 
 /** À portée de main, sans mur entre les deux. `r` : un meuble ou une case du plan de ce logement. */
 export function canReach(state: GameState, unit: Unit, home: HomeDef, r: CellRect, reach: number): boolean {
@@ -82,6 +83,12 @@ const untouched = (state: GameState, home: HomeDef): ActiveHome => ({
 /** Lieu de tous les jours : il vient d'y mettre le pied, la porte est déjà passée. `cle` : en client. */
 export function enterShop(ctx: SimContext, home: HomeDef, way: EntryWay, unit: Unit): void {
   openHome(ctx, (ctx.state.homes.active = untouched(ctx.state, home)), home, way, unit);
+}
+/** Un ami le reçoit : la porte de son appartement s'ouvre, alarme coupée. Ouverte comme avec une clé : s'il y fouille, c'est un vol, et l'ami le voit. */
+export function receiveGuest(ctx: SimContext): void {
+  const { state } = ctx, { homes } = state, unit = playerUnit(state), plan = homes.active || homes.hall ? null : sheetOf(state, CITY)?.plan;
+  const home = unit && isActive(unit) && plan?.flats.find((f) => f.open && isInvited(state, f.id))?.home;
+  if (home) openHome(ctx, (homes.active = { ...untouched(state, home), alarm: hasAlarm(state, home) ? 'coupee' : 'absente' }), home, 'cle', unit);
 }
 /** Le lieu ferme avec lui dedans : l'alarme se remet, il a son délai pour sortir ou la couper. */
 export function lockUpShop({ state }: SimContext): void {
@@ -159,9 +166,13 @@ function swing(state: GameState, home: HomeDef): void {
 function openHome(ctx: SimContext, active: ActiveHome, home: HomeDef, way: EntryWay, unit: Unit): void {
   active.enteredBy = way;
   active.revision++;
+  // Une maison des quartiers neufs : sa nappe s'ouvre, il y passe avec ceux qui le suivent.
+  const house = isHouse(home);
+  if (house) takeFloor(ctx, unit, { type: 'take_floor', towerId: home.towerId!, floor: 0, by: way === 'fenetre' ? 'cour' : 'porte' });
   swing(ctx.state, home);
   if (active.alarm === 'armee') active.memo.alarme_a = ctx.state.time.now + HOMES.alarm.delay;
-  makeNoise(ctx, way === 'fenetre' ? home.windowOutside : home.doorOutside, HOMES.entry[way].noise, unit.id, way === 'fenetre' ? 'fenetre' : 'porte');
+  // Le battant résonne dedans : ceux qui y vivent l'entendent.
+  makeNoise(ctx, way === 'fenetre' ? (house ? windowSill(home) : home.windowOutside) : callSpot(home), HOMES.entry[way].noise, unit.id, way === 'fenetre' ? 'fenetre' : 'porte');
   populateHome(ctx, home.id);
   noteEntry(ctx, home.id, way);
   ctx.emit({ type: 'home_entered', homeId: home.id, way, unitId: unit.id });
@@ -269,7 +280,7 @@ function stepTask(ctx: SimContext, active: ActiveHome, home: HomeDef, reach: num
   const furniture = task.kind === 'fouille' && task.index !== ALARM_BOX ? layoutOf(home).furniture[task.index] : null;
   const way = memo.entree as EntryWay;
   const leaving = task.kind === 'entree' && active.enteredBy !== null;
-  const at = furniture ? spotOf(home, furniture) : task.kind === 'fouille' ? alarmBox(home) : way === 'fenetre' ? home.windowOutside : home.doorOutside;
+  const at = furniture ? spotOf(home, furniture) : task.kind === 'fouille' ? alarmBox(home) : way === 'fenetre' ? (leaving && isHouse(home) ? windowSill(home) : home.windowOutside) : home.doorOutside;
   const near = unit && isActive(unit) && unit.vehicleId === null
     && (furniture ? canReach(state, unit, home, furniture.rect, reach)
       : leaving ? isInside(home, unit.pos) && canReachWindow(state, unit, home, reach) : reachOf(unit.pos, at) <= reach);
@@ -292,7 +303,11 @@ function stepTask(ctx: SimContext, active: ActiveHome, home: HomeDef, reach: num
   if (leaving) {
     memo.par_fenetre = true;
     noteEntry(ctx, home.id, 'fenetre');
-    climbOut(ctx, home, unit);
+    if (isHouse(home)) {
+      // La nappe se ferme derrière lui, et le vol se compte.
+      makeNoise(ctx, windowSill(home), HOMES.entry.fenetre.noise, unit.id, 'fenetre');
+      takeFloor(ctx, unit, { type: 'take_floor', towerId: home.towerId!, floor: null, by: 'cour' });
+    } else climbOut(ctx, home, unit);
   } else if (task.kind === 'entree') openHome(ctx, active, home, way, unit);
   else if (furniture) {
     openFurniture(ctx, active, home, furniture);
@@ -309,7 +324,7 @@ function stepTask(ctx: SimContext, active: ActiveHome, home: HomeDef, reach: num
 // ---------------------------------------------------------------------------
 
 function callPolice(ctx: SimContext, mission: MissionState, active: ActiveHome, home: HomeDef, delay: number, heat: number): void {
-  active.policeAt = callPatrol(ctx, mission, home.doorOutside, delay, heat, 'cambriolage');
+  active.policeAt = callPatrol(ctx, mission, callSpot(home), delay, heat, 'cambriolage');
   goLoud(ctx, mission);
 }
 
@@ -322,7 +337,7 @@ function stepAlarm(ctx: SimContext, mission: MissionState, active: ActiveHome, h
       active.alarm = 'sonne';
       delete memo.alarme_a;
       callPolice(ctx, mission, active, home, policeDelay(home), HOMES.heat.alarm);
-      ctx.emit({ type: 'home_alarm', homeId: home.id, pos: { ...home.doorOutside }, policeAt: active.policeAt! });
+      ctx.emit({ type: 'home_alarm', homeId: home.id, pos: { ...callSpot(home) }, policeAt: active.policeAt! });
     }
   }
   // Le vrai trajet de la patrouille fait foi : un tir a pu la presser.
@@ -378,13 +393,14 @@ function closeHome(ctx: SimContext, mission: MissionState | null, active: Active
   if (!home || active.enteredBy === null) return;
   swing(state, home);
   for (const u of mission?.units ?? []) {
-    if (u.faction === 'equipe' || !isActive(u) || !inShell(CITY, home, u.pos)) continue;
+    // Policiers et hommes du gang entrés dans une maison des quartiers neufs : `takeFloor` les y laisse, ils ressortent d'eux-mêmes.
+    if (u.faction === 'equipe' || !isActive(u) || !inShell(CITY, home, u.pos) || (isHouse(home) && u.faction !== 'civil')) continue;
     // Personne n'est resté pour couper son appel : il aboutit.
     const call = state.npc.minds[u.id]?.call;
     if (call && mission && !mission.outcome && mission.memo[`appel_${u.id}`] !== true) {
       mission.memo[`appel_${u.id}`] = true;
       active.memo.appele = true;
-      callPatrol(ctx, mission, home.doorOutside, Math.max(0, call.endsAt - state.time.now) + HOMES.alarm.callDelay, callHeat(ctx, u.pos, HOMES.heat.seen), 'cambriolage');
+      callPatrol(ctx, mission, callSpot(home), Math.max(0, call.endsAt - state.time.now) + HOMES.alarm.callDelay, callHeat(ctx, u.pos, HOMES.heat.seen), 'cambriolage');
     }
     u.life = 'parti';
     ctx.emit({ type: 'unit_left', unitId: u.id, faction: u.faction, pos: { ...u.pos } });
@@ -431,6 +447,8 @@ export function stepActive(ctx: SimContext, mission: MissionState, reach: number
     delete active.memo.rate;
   }
   stepTask(ctx, active, home, reach);
+  // Sorti d'une maison des quartiers neufs par la fenêtre : elle vient de se fermer.
+  if (homes.active !== active) return;
   const unit = playerUnit(ctx.state);
   if (active.lock && (!unit || !isActive(unit) || reachOf(unit.pos, home.doorOutside) > reach)) active.lock = null;
   if (active.enteredBy === null) {
@@ -439,7 +457,8 @@ export function stepActive(ctx: SimContext, mission: MissionState, reach: number
   }
   stepAlarm(ctx, mission, active, home);
   stepWindowFollowers(ctx, mission, active, home, reach);
-  if (isManned(mission, active, home)) { delete active.memo.ferme_a; return; }
+  // Invité, la porte reste ouverte tant qu'il est à l'étage.
+  if (isManned(mission, active, home) || isInvited(ctx.state, home.id)) { delete active.memo.ferme_a; return; }
   // Un policier entré derrière l'équipe ressort d'abord : la maison ne se referme pas sous ses yeux.
   const intruders = mission.units.some((u) => isActive(u) && (u.faction === 'police' || u.faction === 'gang') && inShell(CITY, home, u.pos));
   if (intruders && time.now < Number(active.memo.ferme_a ??= time.now + CLEAR_OUT)) return;

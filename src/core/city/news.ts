@@ -9,7 +9,7 @@
  */
 import { CITY, GANGS, NEWS, STREETS } from '../../data';
 import DATA from '../../data/news.json';
-import { V4_OPEN, newId } from '../query';
+import { V4_OPEN, inSentence, newId } from '../query';
 import type { EntityId, GameEvent, GameState, NewsItem, NewsKind, SimContext, StreetId } from '../types';
 import { clockOf } from './clock';
 import { temperatureOf } from './climate';
@@ -37,8 +37,6 @@ const listOf = (table: Record<string, string[]>, key: string | null): string[] |
 const lower = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
 /** « rue de la Gare ». */
 const placeOf = (id: StreetId | null): string => (id ? lower(STREETS[id].name) : TEXTS.town);
-/** « la rue de la Gare », « le quai des Brumes ». */
-const withArticle = (id: StreetId): string => `${/^(quai|boulevard)/i.test(STREETS[id].name) ? 'le' : 'la'} ${placeOf(id)}`;
 const fill = (text: string, words: Record<string, string | number>): string =>
   text.replace(/\{(\w+)\}/g, (whole, key: string) => String(words[key] ?? whole));
 
@@ -153,7 +151,7 @@ function listen(ctx: SimContext, event: GameEvent): void {
     case 'street_lost': {
       const { streetId } = event, gang = GANGS[state.streets[streetId].gang].name;
       count(state, 'jour_rues');
-      gangNews(ctx, streetId, 'rue_prise', fill(event.type === 'street_captured' ? TEXTS.captured : TEXTS.lost, { rue: withArticle(streetId), gang, autre: gang }));
+      gangNews(ctx, streetId, 'rue_prise', fill(event.type === 'street_captured' ? TEXTS.captured : TEXTS.lost, { rue: inSentence(STREETS[streetId].name), gang, autre: gang }));
       return;
     }
     case 'trial_ended': {

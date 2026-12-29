@@ -106,7 +106,7 @@ function rosterOf(ctx: SimContext, r: RemoteMission): EnemyId[] {
     : r.kind === 'defendre' ? streetSquad(own, streetId, STREETS[streetId].gang, MISSIONS.defense.waveSizeMult)
       : r.kind === 'surveiller' ? streetSquad(own, streetId, STREETS[streetId].watch)
         : gangSquad(own, gang, r.kind === 'racketter' ? racket.thugsWhenRefused
-          : r.kind === 'escorter' ? racket.raid : Math.max(1, Math.round(levelOf(r))));
+          : r.kind === 'escorter' ? racket.raid : Math.max(1, Math.round(levelOf(r))), streetId);
   const { chance } = r.forecast;
   const size = r.kind === 'attaquer' ? Math.min(full.length, Math.ceil((r.manIds.length * REMOTE.foesPerMan * (1 - chance)) / chance)) : full.length;
   return r.opposition > 0 ? full.slice(0, Math.max(1, Math.ceil(r.opposition * size))) : [];

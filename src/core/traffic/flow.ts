@@ -9,7 +9,7 @@ import type { Crosswalk, EntityId, Lane, MapDef, MissionState, SimContext, Vec2,
 import { hurried, makeWay } from '../ai/yield';
 import { lanesAround, lineOfSight, ROAD_ENDS, WIDE_TURNS } from '../world';
 import { emptyVehicle, makeVehicle, park, spotNear } from './boarding';
-import { arrive, clearWay, detour, halt, keepRoute, leadsOn, stuck, swerve, watchDistance, type Urgent } from './calls';
+import { arrive, clearWay, detour, halt, keepRoute, leadsOn, stuck, swerve, watchDistance, type Urgent, sendHome } from './calls';
 import { slide } from './bump';
 import { honk, nudge } from './damage';
 import {
@@ -31,6 +31,8 @@ const AXLES = 0.8;
 /** Attente avant de doubler un obstacle, de faire demi-tour, puis de disparaître hors de vue. */
 const PASS_AFTER = 3, TURN_AFTER = 7, GONE_AFTER = 15;
 const REROUTE = 8;
+/** Un taxi patiente devant une rue pleine avant de passer par une autre, feu rouge non compté, en secondes. */
+const FARE_WAITS = 12, FARE_TURNS = 25;
 const QUEUE_CLAIM = 3, PATIENCE = 15, WALK_PATIENCE = 9;
 const SIDE_SPEED = 1.6;
 /** Allure pour frôler quelqu'un en déboîtant, en m/s : sous `runOver.minSpeed`, personne n'est renversé. */
@@ -576,8 +578,8 @@ function think(f: Flow, v: Vehicle, dt: number): void {
       v.route = open.length ? [turnFor(v.model, ctx.rng.pick(open))] : [];
       route(f, v);
     }
-    // V4. Un véhicule appelé aussi, sans perdre son but.
-    if (called && mem.accord === undefined && mem.ligne !== undefined && now - mem.ligne > REROUTE && now >= (mem.prochainPlan ?? 0) && !exitFree(f, v, v.route[0])) {
+    // V4. Un véhicule appelé aussi, sans perdre son but. Un taxi attend d'abord que la rue se vide : le détour coûte plus cher.
+    if (called && mem.accord === undefined && mem.ligne !== undefined && now - mem.ligne > REROUTE && (mem.taxi === undefined || (mem.attente ?? 0) > FARE_WAITS) && now >= (mem.prochainPlan ?? 0) && !exitFree(f, v, v.route[0])) {
       mem.prochainPlan = now + REROUTE / 2;
       const kept = v.route;
       detour(ctx, v, (turn, exit) => { v.route = [turn, exit]; const free = exitFree(f, v, turn); v.route = kept; return free; });
@@ -892,8 +894,11 @@ function blocked(f: Flow, v: Vehicle, m: MissionState, cause: Cause, length: num
   }
   if (isCalled(v)) {
     if (cause !== null && wait > CALLED.around && slip(f, v, length)) return;
-    // Un camion du port n'est pas pressé : à la ligne, il garde son tour.
-    if (wait > FREE.after && !(mem.port && mem.cause === 'croisement') && now >= (mem.demiTour ?? 0) && f.lanes[v.lane!.id].junction === null) {
+    // Un camion du port n'est pas pressé : à la ligne, il garde son tour. Un taxi aussi, et dans la file, avant de faire demi-tour.
+    const queues = mem.port !== undefined ? cause === 'croisement' : mem.taxi !== undefined && wait < FARE_TURNS && (cause === 'croisement' || cause === 'file');
+    if (wait > FREE.after && !queues && now >= (mem.demiTour ?? 0)
+      // Une épave au milieu du croisement : un taxi en course finit par la contourner.
+      && (f.lanes[v.lane!.id].junction === null || (mem.taxi === 'roule' && cause === 'obstacle' && wait > FARE_WAITS))) {
       mem.demiTour = now + FREE.retry;
       if (free(f, v)) return;
     }
@@ -1291,6 +1296,8 @@ export function gone(ctx: SimContext, m: MissionState, v: Vehicle): void {
 
 // --- Apparition ---------------------------------------------------------------------------------------
 
+/** Départs manqués de suite avant de renvoyer une patrouille par les rues, comme un véhicule appelé. */
+const FAILED_STARTS = 2;
 /** Plus personne n'est recherché et la patrouille reste assise à l'arrêt : elle disparaît dès qu'on ne la voit plus. */
 function idlePolice(ctx: SimContext, m: MissionState, v: Vehicle): boolean {
   const mem = vm(v), { state } = ctx;
@@ -1298,6 +1305,7 @@ function idlePolice(ctx: SimContext, m: MissionState, v: Vehicle): boolean {
     && v.seats.every((id) => id === null || unitIn(m, id)?.faction === 'police') && !state.city.events.some((e) => e.vehicleId === v.id);
   if (!idle) { delete mem.arret; return false; }
   mem.arret ??= state.time.now;
+  if ((mem.rates ?? 0) >= FAILED_STARTS) { sendHome(ctx, v); return false; }
   return state.time.now - mem.arret > POLICE_IDLE && (state.time.tick + v.id) % 20 === 0 && outOfSight(ctx, m, v.pos);
 }
 /** Part des tirages près d'un tunnel qui en font sortir une voiture. */

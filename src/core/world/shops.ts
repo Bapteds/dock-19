@@ -190,7 +190,7 @@ function sendGang(ctx: SimContext, mission: MissionState, shop: ShopDef, count: 
   const points = role === 'garde' ? [...near, ...street.reinforcementSpawns] : [...street.reinforcementSpawns, ...street.enemySpawns];
   if (!hiddenSpot(ctx, mission, points)) return [];
   const ids: EntityId[] = [];
-  for (const enemy of gangSquad(ctx, gang, Math.max(0, roomFor(ctx, mission, count)))) {
+  for (const enemy of gangSquad(ctx, gang, Math.max(0, roomFor(ctx, mission, count)), shop.streetId)) {
     const spot = hiddenSpot(ctx, mission, points);
     if (!spot) break;
     ids.push(spawnEnemy(ctx, mission, enemy, role, spot, shop.door, shop.door, shop.streetId, gang).id);

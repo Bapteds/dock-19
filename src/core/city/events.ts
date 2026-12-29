@@ -119,7 +119,7 @@ function localCamp(ctx: SimContext, mission: MissionState, event: StreetEvent, s
   const { gang } = ctx.state.streets[streetId];
   const here = ctx.state.streets[streetId].owner === 'gang' ? locals(mission, streetId, gang, event.pos) : [];
   writeIds(event.memo, 'guet', here);
-  const squad = gangSquad(ctx, gang, Math.max(0, size - here.length));
+  const squad = gangSquad(ctx, gang, Math.max(0, size - here.length), streetId);
   return [...here, ...spawnCamp(ctx, mission, squad, 'garde', [at], lookAt, streetId, gang)];
 }
 /** L'équipe était sur place il y a peu : elle peut encore revenir. */
@@ -157,7 +157,7 @@ function ambush(ctx: SimContext, mission: MissionState, event: StreetEvent, vict
   const { streetId, pos } = event;
   const gang = ctx.state.streets[streetId].gang;
   const first = spawnCamp(ctx, mission, [victim], 'civil', [pos], pos, streetId);
-  const second = spawnCamp(ctx, mission, gangSquad(ctx, gang, Math.min(attackers, places - 1)), 'garde', [pos], pos, streetId, gang);
+  const second = spawnCamp(ctx, mission, gangSquad(ctx, gang, Math.min(attackers, places - 1), streetId), 'garde', [pos], pos, streetId, gang);
   return setCamps(event, first, second);
 }
 function seller(ctx: SimContext, mission: MissionState, event: StreetEvent, who: 'vendeur' | 'indic'): boolean {
@@ -223,7 +223,7 @@ const RULES: Record<StreetEventId, Rule> = {
       if (side < MIN_CAMP) return false;
       const [a, b] = faceToFace(ctx, event.streetId);
       const first = localCamp(ctx, mission, event, side, a, b);
-      return setCamps(event, first, spawnCamp(ctx, mission, gangSquad(ctx, rival, side), 'garde', [b], a, event.streetId, rival));
+      return setCamps(event, first, spawnCamp(ctx, mission, gangSquad(ctx, rival, side, event.streetId), 'garde', [b], a, event.streetId, rival));
     },
     outcome: brawl,
   },

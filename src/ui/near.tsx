@@ -14,7 +14,7 @@ import { GOODS, NPC } from '../data';
 import { doing } from './combat';
 import { mustLeave } from './blame';
 import { areaOf, carArea, common, faced, placeOf, type Area } from './faced';
-import { hero, others, proposal } from './direct';
+import { hero, isPressed, others, proposal, quickCrime, shownOthers, writeQuick } from './direct';
 import { placesText } from './bag';
 import { keyLabel } from './keyboard';
 import { LOOT_NAMES, WAY_NAMES, canSurrender, isCrime, openFurniture, ranked, type Offer } from './offers';
@@ -24,7 +24,8 @@ import { store, useMission } from './store';
 import { REASONS, money } from './text';
 import { FloorTag, GuardHint, Lift, Mailboxes, lockOf } from './tower';
 import { CarCard, returnCar } from './dealers';
-import { Counter, ShutDoor, windowOffer } from './venues';
+import { Counter, ShutDoor, shutterOf, windowOffer } from './venues';
+import { TaxiCard, TaxiRide, inTaxi } from './taxi';
 
 type Side = 'droite' | 'gauche' | 'dessous' | 'dessus';
 /** Millisecondes de place libre avant de revenir à sa place habituelle. */
@@ -76,7 +77,7 @@ export function NearHero() {
     follow();
     return () => cancelAnimationFrame(raf);
   }, []);
-  return <div class="pres" ref={ref} data-hud><Safe name="menace et serrure"><Threaten /><Lock /></Safe><Safe name="fiches"><Found /><Lift /><Mailboxes /><CarCard /><Counter /><ShutDoor /><GuardHint /></Safe><Safe name="touche Agir"><Act /></Safe><Safe name="étage"><FloorTag /></Safe></div>;
+  return <div class="pres" ref={ref} data-hud><Safe name="menace et serrure"><Threaten /><Lock /></Safe><Safe name="fiches"><Found /><Lift /><Mailboxes /><CarCard /><Counter /><TaxiCard /><ShutDoor /><GuardHint /></Safe><Safe name="touche Agir"><Act /></Safe><Safe name="étage"><FloorTag /></Safe></div>;
 }
 
 /** Une arme levée se sent jusqu'à deux fois la portée de la voix, à 15 degrés près : comme dans `npc/react.ts`. */
@@ -117,7 +118,7 @@ function task(s: GameState, u: Unit): string | null {
   if (!active || t?.unitId !== u.id || active.lock) return null;
   const loot = t.kind === 'fouille' ? interiorOf(store.api.map, active.homeId)?.furniture.find((f) => f.index === t.index)?.loot : null;
   // Déjà entré : la même tâche le fait ressortir, toujours par la fenêtre.
-  if (t.kind === 'entree') return active.enteredBy !== null ? 'Sortir par la fenêtre' : active.memo.entree === 'fenetre' ? WAY_NAMES.fenetre : WAY_NAMES.force.replace('Forcer', 'Ouvrir');
+  if (t.kind === 'entree') return active.enteredBy !== null ? 'Sortir par la fenêtre' : active.memo.entree === 'fenetre' ? WAY_NAMES.fenetre : shutterOf(s, active.homeId) ? 'Forcer le rideau' : WAY_NAMES.force.replace('Forcer', 'Ouvrir');
   return t.index < 0 ? 'Couper l\'alarme' : loot ? LOOT_NAMES[loot] : 'Fouiller';
 }
 const SHOWN = 2;
@@ -130,13 +131,18 @@ function obeys(s: GameState, o: Offer | null): boolean {
 /** Le coffre ne s'ouvrira pas de sa main : le dire, et dire quoi faire. */
 const stalls = (s: GameState): boolean => !!s.mission?.units.some((o) => isActive(o) && isStalling(s.npc.minds[o.id]));
 /** Une petite fiche ouverte prend la place des choix. */
-const sheetOpen = (): boolean => store.local.lift !== null || store.local.car !== null || store.local.counter !== null;
+const sheetOpen = (): boolean => store.local.lift !== null || store.local.car !== null || store.local.counter !== null || store.local.taxi !== null;
+/** Un délit que la touche fait tout de suite : écrit comme une action, pas comme un choix. */
+function Quick({ id, label }: { id: string; label: string }) {
+  useEffect(() => { writeQuick(id); return () => writeQuick(null); }, [id]);
+  return <p class="invite rapide"><kbd>{keyLabel('autre')}</kbd><b class="delit">{label}</b></p>;
+}
 function Act() {
   useMission((_, s) => {
     const u = hero(s);
     if (!u) return '';
     const p = proposal(s), t = task(s, u);
-    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), u.order?.type, doing(u), progress(u) !== null, t, lockOf(s) !== null, sheetOpen(), windowOffer(s, u)?.reason, returnCar(s) !== null, canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true, startled(s) !== null, obeys(s, p), stalls(s)].join('|');
+    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), quickCrime(s)?.id, isPressed(s), u.order?.type, doing(u), progress(u) !== null, t, lockOf(s) !== null, sheetOpen(), windowOffer(s, u)?.reason, returnCar(s) !== null, inTaxi(s), canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true, startled(s) !== null, obeys(s, p), stalls(s)].join('|');
   });
   const s = store.api.getState()!, u = hero(s);
   if (!u || !isActive(u) || lockOf(s) || sheetOpen()) return null;
@@ -148,12 +154,13 @@ function Act() {
   const give = canSurrender(s) && <p class="invite autre"><kbd>{keyLabel('rendre')}</kbd><span>Te rendre</span></p>;
   // Prend la place des autres choix : rien de plus à l'écran. Pendant la prise il doit tenir : on le prévient sans le renvoyer.
   const leave = mustLeave(s) && <p class="invite somme"><b>{s.mission?.kind === 'prise' ? 'Il va frapper' : 'Éloigne-toi, ou il frappe'}</b></p>;
+  if (inTaxi(s)) return <>{leave}<TaxiRide />{give}</>;
   const serve = windowOffer(s, u);
   if (u.vehicleId !== null) return leave || slow(s, u) ? <>{leave}{slow(s, u) && <p class="invite">{agir}<b>{returnCar(s) ? 'Rendre la voiture' : 'Descendre'}</b></p>}{serve && <p class="invite autre"><kbd>{keyLabel('autre')}</kbd><span>{serve.label}{serve.reason && serve.note && ` (${serve.note.toLowerCase()})`}</span></p>}{give}</> : null;
   const p = proposal(s);
   // Le contenu d'un meuble a déjà sa liste.
   // Deux meubles pareils : une seule fois le mot.
-  const more = [...new Map(others(s).filter((o) => o.label !== p?.label && !(p?.id.startsWith('prendre:') && o.id.startsWith('prendre:')) && !(o.command?.type === 'demand' && o.reason !== null))
+  const quick = quickCrime(s), more = [...new Map(shownOthers(s)
     .map((o): [string, boolean] => [o.note ? `${o.label} (${o.note.toLowerCase()})` : o.label, isCrime(s, o)]))];
   // Le temps de la surprise, un seul geste compte : les autres choix attendent.
   const wait = startled(s) !== null;
@@ -165,11 +172,12 @@ function Act() {
       {leave}
       {fake && <p class="invite refus obeit"><b>Il fait semblant : il n'ouvrira pas</b><small>{hasSupply(s, 'perceuse') ? 'ouvre le coffre toi-même, à la perceuse' : 'il te faut une perceuse, chez un receleur'}</small></p>}
       {fake && obeys(s, p) ? null : obeys(s, p) ? <p class="invite refus obeit"><b>Il s'exécute</b><small>reste près de lui</small></p> : p && <p class={`invite ${p.reason ? 'refus' : ''} ${wait ? 'calme' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{!p.reason && p.price && <small>{p.price}</small>}{p.reason && <small>{p.note ?? REASONS[p.reason]}</small>}</p>}
-      {!leave && !wait && words.length > 0 && <p class={`invite autre ${held ? 'tenu' : ''}`}><kbd>{keyLabel('autre')}</kbd><span>{words.map(([word, crime], i) => {
+      {/* En fuite, la voiture reste à portée de doigt, même devant quelqu'un de surpris. */}
+      {((!leave && !wait) || (quick && isPressed(s))) && (quick ? <Quick id={quick.id} label={quick.label} /> : words.length > 0 && <p class={`invite autre ${held ? 'tenu' : ''}`}><kbd>{keyLabel('autre')}</kbd><span>{words.map(([word, crime], i) => {
         // Le premier est celui que la touche amène. Un délit a sa couleur : on ne le découvre pas après.
         const said = held && i > 0 ? `${word.charAt(0).toLowerCase()}${word.slice(1)}` : word;
         return <Fragment key={word}>{i > 0 && ', '}{held && i === 0 ? <b class={crime ? 'delit' : ''}>{said}</b> : <span class={crime ? 'delit' : ''}>{said}</span>}</Fragment>;
-      })}{more.length > SHOWN && '…'}</span></p>}
+      })}{more.length > SHOWN && '…'}</span></p>)}
       {give}
     </>
   );

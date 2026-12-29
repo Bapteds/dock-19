@@ -179,7 +179,8 @@ export function shootFrom(b: Brain, u: AiUnit, prey: Unit | null): void {
 }
 /** Couverture à portée de course, sans s'éloigner de son poste. */
 function shelter(b: Brain, u: AiUnit, spots: Vec2[], sight?: Vec2): Vec2 | null {
-  const { home } = u.ai;
+  // Reculé sur la seconde ligne (`habit.ts`), c'est là son poste.
+  const home = getPoint(u, 'rang') ?? u.ai.home;
   const leash = Math.max(AI.coverSearchRadius, distance(u.pos, home));
   return pickCover(b, u, u.pos, spots, { sight, accept: (p) => distance(p, home) <= leash });
 }

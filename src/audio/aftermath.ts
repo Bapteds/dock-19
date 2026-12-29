@@ -6,7 +6,7 @@ import { signsOf } from '../core/crime';
 import { moodOf, personOf } from '../core/npc';
 import { districtAt, inRect, rectCenter } from '../core/query';
 import type { CaseFile, DiscoveryStage, EmergencyCall, EmergencyKind, EntityId, EventOf, GameEvent, GameState, MapDef, Vec2 } from '../core/types';
-import { fromHome, homeById } from '../core/world';
+import { fromHome, homeById, streetHomesOf } from '../core/world';
 import type { CrowdSounds } from './crowd';
 import { rand } from './dsp';
 import type { Engine, Placement, PlayOptions } from './engine';
@@ -122,7 +122,7 @@ export class AftermathSounds {
   private indoorsOf(sign: Sign, map: MapDef, reach: number): Placement {
     // `CaseFile.buildingId` est le nom du logement, ou celui de l'immeuble quand il n'y a pas de logement à visiter.
     const building = map.buildings.find((b) => b.id === sign.buildingId);
-    const home = homeById(map, sign.buildingId) ?? map.homes.find((h) => building && inRect(rectCenter(h.interior), building.rect));
+    const home = homeById(map, sign.buildingId) ?? streetHomesOf(map).find((h) => building && inRect(rectCenter(h.interior), building.rect));
     const pos = home ? fromHome(map, home, rectCenter(home.interior)) : sign.pos;
     const at = this.space.place(pos, reach);
     // La maison ouverte en ce moment : `space` connaît déjà ses murs.

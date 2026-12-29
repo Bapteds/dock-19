@@ -6,28 +6,29 @@
  * Ici on réunit, sans classer : l'ordre et ce qu'on retire sont dans `rank.ts`. L'interface ajoute ses offres à cette liste,
  * repasse le tout par `rankOffers(state, offres)`, puis prend `mainOffer(liste, idAffiché)` pour E et le reste pour T.
  */
-import { ACTIONS, MISSIONS, PLAYER, TRAFFIC, VEHICLES } from '../../data';
+import { ACTIONS, MISSIONS, NAV, PLAYER, TRAFFIC, VEHICLES } from '../../data';
 import { checkCityCommand } from '../city';
 import { checkCarry, checkHeal } from '../combat/aid';
 import { checkEconomyCommand } from '../economy';
 import { contractInteractions } from '../contracts';
 import { caseById, crimeInteractions } from '../crime';
 import { justiceInteractions } from '../justice';
+import { checkNavCommand } from '../nav';
 import { npcInteractions } from '../npc';
-import { phoneInteractions } from '../phone';
+import { isInvited, phoneInteractions } from '../phone';
 import { checkPropertyCommand, displayCars, garagePlaces, isSellerOpen, propertyInteractions } from '../property';
 import { isAtDisplay, isAtSeller } from '../property/dealers';
-import { PHONE_OPEN, V4_OPEN, cellCenter, civicOf, distance, inRect, isActive, rectCenter, rectDistance, isUpstairs } from '../query';
-import { reachGap, checkVehicleOrder } from '../traffic';
+import { PHONE_OPEN, V4_OPEN, cellCenter, civicOf, distance, inRect, isActive, rectCenter, rectDistance, isUpstairs, vehicleById } from '../query';
+import { checkVehicleOrder, freeTaxiNear, reachGap } from '../traffic';
 import {
   BUSINESS_IDS, VEHICLE_IDS,
   type Command, type ContainerKind, type GameState, type Interaction, type MapDef, type MapObject, type MissionState, type Order, type Place,
   type RejectReason, type ShopId, type SimContext, type Unit, type Vec2, type VehicleId,
 } from '../types';
-import { apart, checkVenueCommand, counterNear, homeById, inHome, checkHomeCommand, checkOnSite, checkWorldCommand, getMap, homeInteractions, placesOf, floorInteractions } from '../world';
+import { apart, checkVenueCommand, counterNear, homeById, inHome, checkHomeCommand, checkOnSite, checkWorldCommand, getMap, homeInteractions, housesOf, isHouse, placesOf, floorInteractions, fromHome, sheetOf } from '../world';
 import { bodyInTrunk, canReachBody, checkTrunk } from './body';
 import { isHeld, playerUnit } from './move';
-import { homeLookedAt, rankOffers, type Ranked } from './rank';
+import { homeLookedAt, isHostHome, rankOffers, type Ranked } from './rank';
 import { collectOffers, serviceOffers } from './services';
 
 const REACH = PLAYER.interactDistance;
@@ -35,6 +36,7 @@ const REACH = PLAYER.interactDistance;
 const BOXES: Record<ContainerKind, string> = {
   caisse_enregistreuse: 'Vider la caisse', coffre_fort: 'Ouvrir le coffre', caisse: 'Ouvrir la caisse', corps: 'Fouiller le corps',
   vitrine_bijoux: 'Vider la vitrine', caisse_contrebande: 'Ouvrir la caisse de contrebande', caisse_fonds: 'Ouvrir la caisse de fonds',
+  wagon: 'Fouiller le wagon', casier_banque: 'Vider le casier', lot_encheres: 'Prendre le lot',
 };
 
 export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
@@ -58,8 +60,11 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
       found.push(...homeInteractions(state), ...npcInteractions(state), ...aroundUpstairs(state, map, unit));
       atVenue(state, map, unit, add);
     }
-    // Un appartement ne s'ouvre et ne se quitte que par sa porte.
-    return rankOffers(state, [...found.filter(({ command: c }) => c.type !== 'enter_home' || c.way !== 'fenetre'), ...floorInteractions(state, unit)]);
+    friendDoor(state, map, unit, order);
+    // Un appartement ne s'ouvre et ne se quitte que par sa porte, une maison aussi par sa fenêtre. Chez un ami qui attend le joueur, rien à crocheter ni à écouter.
+    const kept = found.filter(({ command: c }) => (c.type !== 'enter_home' && c.type !== 'scout_home') || c.homeId === null
+      || (!(c.type === 'enter_home' && c.way === 'fenetre' && !isHouseId(map, c.homeId)) && !isHostHome(state, c.homeId)));
+    return rankOffers(state, [...kept.map((o) => atShutter(state, map, o)), ...floorInteractions(state, unit)]);
   }
 
   // Un corps dans les bras : le cacher, le poser ou rentrer, rien d'autre.
@@ -78,6 +83,7 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
     if (V4_OPEN) found.push(...crimeInteractions(state), ...justiceInteractions(state), ...contractInteractions(state));
     if (PHONE_OPEN) found.push(...phoneInteractions(state));
     watchable(state, map, unit, add);
+    taxi(state, unit, add);
     atVenue(state, map, unit, add);
     for (const service of map.services) {
       if (distance(unit.pos, service.pos) <= REACH) for (const o of serviceOffers(state, service)) add(o.id, o.label, service.pos, o.command, o.reason);
@@ -89,6 +95,35 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
   if (unit.vehicleId === null && !burdened) for (const place of placesOf(state)) if (place.near) atPlace(state, map, mission, unit, place, add);
 
   return rankOffers(state, found);
+}
+
+/** Refus qui veulent dire « pas maintenant » : on les montre. Les autres : il n'y a pas de taxi à prendre. */
+const LATER: ReadonlySet<RejectReason> = new Set<RejectReason>(['pas_au_calme', 'personnage_indisponible']);
+/** Un taxi libre, arrêté à côté de lui. Celui qui passe n'est pas proposé, il clignoterait. Celui qui l'attend déjà : l'interface ouvre le choix du lieu. */
+function taxi(state: GameState, unit: Unit, add: Add): void {
+  const id = freeTaxiNear(state, unit.pos, NAV.taxi.reach), car = id === null ? null : vehicleById(state, id);
+  if (!car || Math.abs(car.speed) > TRAFFIC.drive.exitMaxSpeed) return;
+  const command = { type: 'call_taxi', vehicleId: car.id } as const, reason = checkNavCommand(state, command);
+  if (reason === null || LATER.has(reason)) add(`taxi:${car.id}`, 'Taxi', car.pos, command, reason);
+}
+
+const isHouseId = (map: MapDef, homeId: string): boolean => { const home = homeById(map, homeId); return home !== null && isHouse(home); };
+/** Un ami le reçoit et sa porte est ouverte : entrer, en marchant. */
+function friendDoor(state: GameState, map: MapDef, unit: Unit, order: AddOrder): void {
+  for (const { id, home } of sheetOf(state, map)?.plan.flats ?? []) {
+    if (!isInvited(state, id) || inHome(map, home, unit.pos) || distance(unit.pos, home.doorOutside) > REACH) continue;
+    const { door, interior: r } = home, clamp = (v: number, from: number, size: number) => Math.max(from, Math.min(from + size - 1, v));
+    const to = fromHome(map, home, cellCenter({ cx: clamp(door.cx, r.cx, r.w), cz: clamp(door.cz, r.cz, r.d) }));
+    order(`ami:${id}`, 'Entrer', home.doorOutside, { type: 'aller', to, run: false }, null);
+  }
+}
+
+const SHUTTER = { cle: 'Lever le rideau', crochetage: 'Crocheter le rideau', force: 'Forcer le rideau' } as const;
+/** Une boutique à rideau n'a ni serrure ni porte. */
+function atShutter(state: GameState, map: MapDef, o: Interaction): Interaction {
+  const { command: c } = o;
+  if ((c.type !== 'enter_home' && c.type !== 'scout_home') || c.homeId === null || !sheetOf(state, map)?.plan.venue?.shops.some((s) => s.home.id === c.homeId && s.shutter.length > 0)) return o;
+  return c.type === 'scout_home' ? { ...o, label: 'Écouter derrière le rideau' } : c.way === 'fenetre' ? o : { ...o, label: SHUTTER[c.way] };
 }
 
 /** Comptoir ou vendeur d'un lieu de tous les jours, là où il se trouve. L'interface a les siennes, avec leur petite fiche : elle saute celles-ci. */
@@ -125,7 +160,7 @@ function aroundUpstairs(state: GameState, map: MapDef, unit: Unit): Interaction[
 function watchable(state: GameState, map: MapDef, unit: Unit, add: Add): void {
   if (state.homes.active?.enteredBy || state.homes.scoutingId !== null) return;
   const looked = homeLookedAt(state, map, unit);
-  for (const { id: homeId, doorOutside } of map.homes) {
+  for (const { id: homeId, doorOutside } of [...map.homes, ...housesOf(map)]) {
     if (homeId !== looked && distance(unit.pos, doorOutside) > REACH * 2) continue;
     const command = { type: 'scout_home', homeId } as const;
     if (!checkHomeCommand(state, command)) add(`maison:${homeId}:observer`, 'Observer la maison', doorOutside, command, null);

@@ -29,7 +29,7 @@ function notes(s: Sketch, at: number, count: number, gain: number): void {
  * Une syllabe de trompette bouchée : la réplique est écrite à l'écran, le son n'en donne que l'intonation.
  * `open` : la sourdine s'ouvre, comme une bouche.
  */
-function mute(s: Sketch, at: number, from: number, to: number, seconds: number, gain: number, open: boolean, rough = 0.008): void {
+export function mute(s: Sketch, at: number, from: number, to: number, seconds: number, gain: number, open: boolean, rough = 0.008): void {
   const [a, b] = open ? [430, 1050] : [760, 420];
   s.voice({
     at, gain, attack: 0.016, hold: seconds * 0.55, decay: seconds * 0.16, from, to, sweep: seconds * 0.45,

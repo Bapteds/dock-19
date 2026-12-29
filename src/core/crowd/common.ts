@@ -1,7 +1,8 @@
 /** Outils communs de la foule : équipe, notes d'un passant, contexte d'un pas. */
 import { CRIME, CROWD } from '../../data';
-import { isActive } from '../query';
-import type { CrowdState, EntityId, MissionState, SimContext, Unit, Vec2, Vehicle, Walker, WalkSpot } from '../types';
+import { isHot, isTaped } from '../crime';
+import { isActive, isUpstairs } from '../query';
+import type { CrowdState, EntityId, GameState, MissionState, SimContext, Unit, Vec2, Vehicle, Walker, WalkSpot } from '../types';
 import type { Net } from './net';
 
 /**
@@ -16,6 +17,8 @@ export function townMission(ctx: SimContext): MissionState | null {
   const { mission } = ctx.state;
   return mission?.sortie && !mission.outcome ? mission : null;
 }
+
+export interface Scene { pos: Vec2; reach: number; hot: boolean }
 
 /** Préparé une fois par pas. */
 export interface Crowd {
@@ -34,14 +37,41 @@ export interface Crowd {
   cluttered: boolean;
   /** Voitures garées, abandonnées ou rangées : la grille les arrondit, on se tient à leur carrosserie. */
   cars: readonly Pick<Vehicle, 'model' | 'pos' | 'heading'>[];
-  /** V4. Milieu des scènes de crime tenues par la police : personne ne passe le ruban. */
-  taped: readonly Vec2[];
+  /** V4. Scènes de crime dont on n'approche pas à moins de `reach` mètres : le ruban, ou bien plus loin tant qu'on y tire (`hot`). */
+  taped: readonly Scene[];
 }
 /** Marge devant le ruban, en mètres : on s'arrête avant de le toucher. */
 const TAPE_GAP = 0.6;
+const TAPE = CRIME.emergency.tapeRadius + TAPE_GAP;
+/** Part de son pas qui le rapproche : au-delà, il marche droit dessus. */
+const ONTO = 0.5;
 /** V4. Aller à `to` depuis `from` fait passer sous un ruban, ou avancer vers le milieu de la scène. Celui qui en sort passe. */
 export function underTape(c: Crowd, from: Vec2, to: Vec2): boolean {
-  return c.taped.some((p) => { const d = gap(p, to); return d < CRIME.emergency.tapeRadius + TAPE_GAP && d < gap(p, from); });
+  return c.taped.some((s) => {
+    const d = gap(s.pos, to), was = gap(s.pos, from);
+    if (d >= s.reach || d >= was) return false;
+    // Pris dans une zone de tirs, il la quitte par la rue qu'il a : de biais il passe, droit dessus non. Au ras du corps, jamais.
+    return !(s.hot && was < s.reach) || d < TAPE || was - d > ONTO * gap(from, to);
+  });
+}
+/** On tire encore tout près d'ici : personne ne s'y arrête, n'y va ni n'y arrive. */
+export function underFire(c: Crowd, p: Vec2): boolean {
+  return c.taped.some((s) => s.hot && gap(s.pos, p) < s.reach);
+}
+/** Une fois par pas, et un seul calcul par endroit : police, ambulance et inspecteur y ont chacun leur appel. */
+export function scenesOf(state: GameState): Scene[] {
+  const list: Scene[] = [], { fire } = CRIME.emergency;
+  for (const call of state.crime.calls) {
+    if (isUpstairs(call.pos)) continue;
+    let scene = list.find((s) => gap(s.pos, call.pos) < 1);
+    if (scene?.hot) continue;
+    const hot = isHot(state, call), taped = isTaped(state, call);
+    if (!hot && !taped) continue;
+    if (!scene) list.push(scene = { pos: call.pos, reach: 0, hot: false });
+    scene.hot = hot;
+    scene.reach = hot ? fire.range : TAPE;
+  }
+  return list;
 }
 
 export function num(w: Walker, key: string): number {

@@ -28,7 +28,7 @@ import { addTraceAt, canWash, clean, isStained, readShots, stepStain, stepTraces
 /** Dossier de ce corps. Tant qu'il existe, `npc/bodies.ts` ne le fait plus trouver tout seul et `world/police.ts` ne compte pas `body_found`. */
 export { caseOfBody } from './common';
 /** Réponse à la mesure de l'affaire : la police a-t-elle posé un ruban, écarte-t-elle les curieux. Pour `render`, `crowd` et `ai`. */
-export { clearsCrowd, isTaped } from './emergency';
+export { clearsCrowd, isHot, isTaped } from './emergency';
 /** Le joueur est-il au dossier, et pourquoi. Pour l'interface. */
 export { isNamed, whyNamed } from './common';
 export { GIVEN_AWAY, bribeOdds, clueWeight, effectOf, pettyFiles, searchPlace } from './inquiry';

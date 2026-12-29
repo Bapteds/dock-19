@@ -78,7 +78,7 @@ export const ROLES: Record<TenantRole, readonly [name: string, note: string]> = 
 
 /** « Cambriolage, Promenade de la Baie, 4e étage » : l'étage, si c'était dans un immeuble. */
 export function caseTitle(c: { kind: CrimeKind; streetId: CaseFile['streetId']; pos?: Vec2; homeId?: string }): string {
-  const floor = (c.pos && floorOf(c.pos)) ?? (c.homeId && isFlat(c.homeId) ? Number(c.homeId.split('/')[1]) : null);
+  const floor = c.homeId?.endsWith('/0/maison') ? null : (c.pos && floorOf(c.pos)) ?? (c.homeId && isFlat(c.homeId) ? Number(c.homeId.split('/')[1]) : null);
   return `${CRIMES[c.kind]}, ${placeOf(getMap(), c)}${floor === null ? '' : `, ${floorName(floor)}`}`;
 }
 /** « Jour 3, 14:20 ». */

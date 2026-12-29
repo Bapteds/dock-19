@@ -22,7 +22,7 @@ export const LADDER: readonly AssetId[] = ['imm_secours_depart', 'imm_secours_et
 
 /** Vers la rue, dans le repère du plan. */
 const FRONT = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }] as const;
-const towerOf = (map: MapDef, b: BuildingPlacement): TowerDef | undefined => map.towers.find((t) => t.id === b.id && !t.venue);
+const towerOf = (map: MapDef, b: BuildingPlacement): TowerDef | undefined => map.towers.find((t) => t.id === b.id && !t.venue && !t.house);
 /** Modèles que ce bâtiment attend en plus du sien. */
 export const ladderNeeds = (map: MapDef, b: BuildingPlacement): readonly AssetId[] => (towerOf(map, b)?.yard ? LADDER : []);
 
@@ -88,7 +88,7 @@ let looked = -9, watched = '';
 export function lightFlats(map: MapDef, state: GameState | null, focus: Vec2 | null, rank: (id: string) => number): void {
   if (!map.towers.length || !focus || Math.abs(U.uTime.value - looked) < LOOK_EVERY) return;
   looked = U.uTime.value;
-  const t = state && map.towers.reduce<TowerDef | null>((a, b) => (!b.venue && (!a || distance(b.center, focus) < distance(a.center, focus)) ? b : a), null);
+  const t = state && map.towers.reduce<TowerDef | null>((a, b) => (!b.venue && !b.house && (!a || distance(b.center, focus) < distance(a.center, focus)) ? b : a), null);
   if (!t || distance(t.center, focus) > LOOK_AT) { if (watched) U.uTower.value.x = -9; watched = ''; return; }
   const f = FRONT[t.side], a = ontoMap(t, { x: 0, z: 0 }), e = ontoMap(t, f), dir = { x: e.x - a.x, z: e.z - a.z }, mid = rectCenter(t.rect);
   const [ground, storey] = STOREYS[map.buildings.find((b) => b.id === t.id)!.asset] ?? COMMON;

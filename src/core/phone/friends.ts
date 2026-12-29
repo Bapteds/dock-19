@@ -17,11 +17,12 @@ import { changeRelation } from './bonds';
 import { addContact, contactById } from './contacts';
 import { checkGuest, startGuest } from './guests';
 import { canStart, startIncident } from './incidents';
-import { callOff, friendPlace, frontOf, isThere, isWelcome, letIn, meetFriend } from './meetings';
+import { callOff, checkHome, flatOf, friendPlace, frontOf, isThere, isWelcome, meetAtHome, meetFriend } from './meetings';
 import { addMessage } from './messages';
 import { bossOf, inDanger, note, spanOf, talk, quarterName } from './people';
 import { isPhoneLive } from './read';
 import { startTrip, tripOf } from './trips';
+import { stepHosts, stepVisit, sweepHosts } from './visits';
 
 const F = PHONE.friends;
 const GIFT: GoodId = 'montre';
@@ -67,6 +68,18 @@ export function checkFavor(state: GameState, contactId: string, favor: FavorId):
     case 'mission': return !state.phone.main || state.phone.incidents.length || !canStart(state, 'dette_ami', contactId) ? 'pas_encore_disponible' : null;
     default: return null;
   }
+}
+/** « On se voit chez toi ? » : mêmes attentes qu'un verre, et l'amitié qu'il faut pour être invité. Pure. */
+export function checkVisit(state: GameState, contact: Contact): RejectReason | null {
+  if (contact.ref.type !== 'ami') return 'introuvable';
+  const { friendId } = contact.ref, home = checkHome(state, contact, friendId);
+  return home === 'introuvable' || home === 'relation_insuffisante' ? home : checkFavor(state, contact.id, 'bar') ?? (tripOf(state, contact.id) ? 'deja_en_route' : home);
+}
+export function askVisit(ctx: SimContext, contact: Contact): TextRef {
+  const { state } = ctx, friend = contact.ref.type === 'ami' && !checkVisit(state, contact) ? friendOf(state, contact.ref.friendId) : null, meeting = friend && meetAtHome(ctx, contact, friend.id);
+  if (!friend || !meeting) return talk(ctx, contact, 'reponse/impossible');
+  Object.assign(friend.memo, { bar: meeting.until, ou: meeting.ou });
+  return talk(ctx, contact, 'reponse/chez_toi', { temps: spanOf(meeting.until - state.time.now) });
 }
 /** Le blessé dont l'infirmier peut s'occuper : le joueur d'abord. */
 const patient = (state: GameState): number | null => [PLAYER_ID, ...state.men.map((m) => m.id)].find((id) => { const why = checkCare(state, id); return why === null || why === 'trop_cher'; }) ?? null;
@@ -154,7 +167,9 @@ function stepStory(ctx: SimContext, friend: FriendState): void {
 
 export function stepFriends(ctx: SimContext): void {
   const { state } = ctx, { phone, time: { now, tick } } = state;
+  stepHosts(ctx);
   if (tick % 20) return;
+  sweepHosts(ctx);
   const boss = state.phase === 'mission' ? bossOf(state) : null, calm = isPhoneLive(state) && !inDanger(state) && !phone.call;
   for (const friend of phone.friends) {
     if (friend.memo.bar !== undefined) stepBar(ctx, friend, boss?.pos ?? null);
@@ -177,7 +192,8 @@ function stepBar(ctx: SimContext, friend: FriendState, pos: Vec2 | null): void {
   const { state } = ctx, contact = contactById(state, `ami:${friend.id}`), place = friendPlace(friend.memo.ou), late = state.time.now >= Number(friend.memo.bar);
   const open = isWelcome(state, place), over = () => { delete friend.memo.bar; delete friend.memo.ou; };
   if (!contact) return over();
-  if (pos) letIn(ctx, place, pos);
+  const flat = flatOf(place);
+  if (flat) return stepVisit(ctx, friend, contact, place, flat);
   if (pos && open && isThere(state, place, pos)) {
     over();
     friend.favorAt = state.time.now + F.favorEvery;

@@ -62,6 +62,12 @@ export function yardOf(tower: Pick<TowerDef, 'rect' | 'center' | 'angle' | 'side
   return ontoMap(tower, flip ? { x: p.x + out, z: p.z } : { x: p.x, z: p.z + out });
 }
 
+/** Le logement d'une maison des quartiers neufs (`TowerDef.house`) : son plan entier, au ras du sol. */
+export const houseId = (towerId: string): string => `${towerId}/0/maison`;
+const windows = new Map<string, Vec2>();
+/** Sous sa fenêtre, dans la rue. Donné une fois par `city.ts`, qui seul connaît le sol autour. */
+export const placeWindow = (towerId: string, at: Vec2): void => { windows.set(towerId, at); };
+
 function build(tower: TowerDef, floor: number): SheetLayout {
   const { rect } = tower, frame = frameOf(tower), { r, flip, W, D, cell, front } = frame, mats: { u: number; side: number }[] = [], grand = !!tower.grand && floor === tower.floors, count = grand ? 2 : tower.flats;
   const area = (u: number, v: number, w: number, d: number): CellRect => { const c = cell(u, v); return flip ? { ...c, w: d, d: w } : { ...c, w, d }; };
@@ -75,6 +81,14 @@ function build(tower: TowerDef, floor: number): SheetLayout {
   };
   const out: SheetLayout = { ...base, exit: null, rooms: [], walls, doors: [], furniture: [], flats: [], shut: [] };
   if (tower.venue && floor === 0) return venueSheet(tower, { lift: base.lift, stairs: base.stairs, back: wayOut });
+  if (tower.house) {
+    // Les mêmes murs, meubles et habitants qu'une maison de l'ancienne ville. Sa porte et sa fenêtre donnent dans la rue : on y passe par `home/active.ts`.
+    const mid = Math.floor(W / 2), door = cell(mid, front ? D : -1), windowOutside = windows.get(tower.id)!, w = ontoPlan(tower, windowOutside);
+    const window = { cx: Math.max(rect.cx, Math.min(rect.cx + rect.w - 1, Math.floor(w.x))), cz: Math.max(rect.cz, Math.min(rect.cz + rect.d - 1, Math.floor(w.z))) };
+    const home: HomeDef = { id: houseId(tower.id), kind: 'logement', level: tower.level, streetId: null, interior: r, door, doorOutside: tower.door, window, windowOutside, towerId: tower.id, floor: 0 };
+    const { rooms, walls: inner, doors, furniture } = layoutOf(home), exit = { cell: door, at: up(cellCenter(cell(mid, front ? D - 1 : 0))) }, nowhere = { rect: { ...door, w: 0, d: 0 }, at: exit.at };
+    return { ...base, lift: nowhere, stairs: nowhere, exit, rooms, walls: inner, doors, furniture, flats: [{ id: home.id, home, open: true }], shut: [] };
+  }
   if (floor === 0) {
     const mid = Math.floor(W / 2), v = front ? D : -1, inner = cellCenter(cell(mid, front ? D - 1 : 0));
     out.exit = { cell: cell(mid, v), at: up(inner) };

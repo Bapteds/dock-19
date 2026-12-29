@@ -9,6 +9,7 @@ import type { Frame, GameApi, UiSound } from '../app/api';
 import type { DriveAction } from './driving';
 import type { CarSheet } from './dealers';
 import type { CounterSheet } from './venues';
+import type { TaxiSheet } from './taxi';
 import { V4_OPEN } from '../core/query';
 import { v3Open } from './text';
 import { guard } from './safe';
@@ -29,7 +30,7 @@ export interface Toast { id: number; text: string; tone: 'info' | 'bon' | 'mauva
 /** 3 : vie d'un homme, fin d'une action, police. 2 : tournant du combat. 1 : le reste. */
 export type Rank = 1 | 2 | 3;
 export interface Announce { id: number; title: string; detail: string; tone: 'neutre' | 'gang' | 'police' | 'equipe' | 'accent'; rank: Rank; born: number }
-export type GuideId = 'perso' | 'volant' | 'ville' | 'maison' | 'dedans' | 'client' | 'vendre' | 'prison';
+export type GuideId = 'perso' | 'volant' | 'ville' | 'maison' | 'dedans' | 'invite' | 'client' | 'vendre' | 'prison';
 export interface ModalSpec {
   title: string;
   /** Titre affiché, s'il change pendant que la fenêtre est ouverte. */
@@ -72,6 +73,7 @@ export interface LocalState {
   /** Petites fiches à côté du personnage : voiture à vendre, comptoir. */
   car: CarSheet | null;
   counter: CounterSheet | null;
+  taxi: TaxiSheet | null;
   /** Choix de conduite qui vient de changer, au volant. */
   driveNote: { action: DriveAction; id: string } | null;
   /** V4. Partie du panneau Affaires, dossier ou contrat ouvert, et partie du panneau Jalons. */
@@ -91,7 +93,7 @@ export interface LocalState {
 const initialLocal = (): LocalState => ({
   screen: 'chargement', loading: 0, panel: null, prep: null, squad: [], manId: null, itemId: null,
   modals: [], toasts: [], announce: null, saveError: null, notices: [], won: [], reroll: null,
-  mapOpen: false, mapTab: 'ville', propertyId: null, guide: null, lift: null, car: null, counter: null, driveNote: null, district: 'banlieue', rooms: 'pieces',
+  mapOpen: false, mapTab: 'ville', propertyId: null, guide: null, lift: null, car: null, counter: null, taxi: null, driveNote: null, district: 'banlieue', rooms: 'pieces',
   affair: 'contrats', caseId: null, contractId: null, goals: 'jalons',
 });
 

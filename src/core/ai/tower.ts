@@ -7,6 +7,7 @@
  * Ce que sait un camp : le DERNIER étage où l'un des siens l'a vu, entendu, ou d'où l'on a appelé. Jamais le vrai. Il y va, fouille, et redescend.
  * Une partie garde le hall (`HOMES.tower.pursuit`), les autres montent, l'ascenseur et l'escalier à tour de rôle. La cour, au pied de l'échelle, vient
  * en dernier : ceux qui sont en trop y vont une fois l'étage fouillé, tout le monde y court si on l'a vu descendre.
+ * Une maison des quartiers neufs est une nappe elle aussi, mais la police l'attend dehors, devant la porte et sous la fenêtre.
  *
  * Notes de la mission, effacées à sa sortie : `imm_lui_*` = où il était au pas d'avant (`t` immeuble, `e` étage) ; `imm_bruit_*` = son dernier
  * passage, entendu par qui arrive juste après ; `imm_<camp>_*` = la piste d'un camp (`t`, `e`, `a` = quand). `imm_vu_*` : on l'a vu ressortir là ; `imm_appel` : appel déjà lu.
@@ -127,6 +128,15 @@ function moved(b: Brain, was: TowerDef | null, from: number | null, tower: Tower
     const seen = away.filter((t) => t.towerId === was.id && t.from === from && t.to === from && sawBoss(b, t.unit, FRESH));
     for (const t of away) if (t.towerId === was.id) { t.unit.ai.memo.immS = was.id; delete t.unit.ai.memo.imm; }
     forgetAll(b);
+    // Il sort d'une maison sous le nez de ceux qui l'attendent : ils se tournent vers lui.
+    if (was.house && me) for (const u of b.units) {
+      if (u.faction !== 'police' || roleOf(u) === null || distance(u.pos, me.pos) > AT * 3 || !chases(b, u)) continue;
+      suspect(b, u, me.pos);
+      hold(b, u);
+      u.heading = headingTo(u.pos, me.pos);
+      u.ai.nextThinkTick = b.ctx.state.time.tick + EVERY;
+      u.ai.awareness = Math.max(u.ai.awareness, 99);
+    }
     if (!seen.length || !me) return;
     for (const { unit } of seen) if (from === 0 || by === 'echelle') startTrip(b.ctx, unit, null, by, 'poursuite');
     Object.assign(memo, { imm_vu_x: me.pos.x, imm_vu_z: me.pos.z, imm_vu_a: b.now + RADIO, imm_vu_c: [...new Set(seen.map((t) => sideOf(t.unit)))].join() });
@@ -290,6 +300,16 @@ export function climbs(b: Brain, u: AiUnit): boolean {
   if (knownThreats(b, u).some((s) => !isUpstairs(s.pos) && s.at > (s.unitId === b.boss?.id ? clue.at : b.now - AI.patrolPause[0]))) return false;
   if (shake(b, u)) return true;
   const { tower } = clue, { state } = b.ctx;
+  if (tower.house && u.faction === 'police') {
+    // Une maison n'a pas d'étage à fouiller : la police ne franchit pas le seuil. Un sur deux tient la porte, l'autre la fenêtre.
+    const post = (memo.immL === true && passageOf(tower, null, 'cour')) || tower.door;
+    if (distance(u.pos, post) <= AT || goTo(b, u, post, true)) {
+      hold(b, u);
+      // Face à la maison : il le voit dès qu'il sort.
+      u.heading = headingTo(u.pos, tower.center);
+    }
+    return true;
+  }
   if (roleOf(u) === 'cour') {
     // D'abord devant la porte ; la cour, seulement quand ceux d'en haut sont arrivés et n'ont encore rien trouvé.
     const late = tower.yard && chasersAway(b).some((t) => sideOf(t.unit) === sideOf(u) && t.to === clue.floor && clue.floor > 0 && waiting(b, t));

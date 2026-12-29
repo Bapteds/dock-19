@@ -48,10 +48,14 @@ function campOf(state: GameState, v: Vehicle): Faction | null {
 const ON_SHOW = -3e6, STOCK_EVERY = 0.5, PODIUM = 0.15, PLATE = 0.124;
 /** Voitures sans toit : on voit qui est dedans. */
 const OPEN_TOP = new Set<Vehicle['model']>(['voiture_luxe_cabriolet']);
+/** À l'arrière d'un taxi qui le conduit. Devant, le toit reste fermé : comme dans toute voiture fermée, assis il dépasserait, on ne le dessine pas. */
+const riding = (v: Vehicle, id: EntityId): boolean => v.model === 'taxi' && v.mode !== 'epave' && v.seats.indexOf(id) > 1;
 /** Le clip `sit` est assis à cette hauteur au-dessus de son origine. */
 const SEAT = 0.48;
+/** Penché dehors : ses pieds debout, sous son siège. Mesuré sur tous les véhicules : ni la tête ni le buste ne touchent le toit. */
+const LEANT = 0.64;
 /** Où montrer quelqu'un à bord : penché à la fenêtre, ou assis dans une voiture ouverte. */
-type Shown = { x: number; z: number; heading: number; leaning?: { side: 1 | -1; heading: number }; aboard?: number } | null;
+type Shown = { x: number; z: number; heading: number; leaning?: { side: 1 | -1; heading: number }; aboard?: number; legs?: 'sans' | 'courtes' } | null;
 
 export const isParkedId = (id: EntityId | string | null | undefined): id is string => typeof id === 'string';
 
@@ -165,7 +169,7 @@ export class Live {
     // La sienne se repère d'un coup d'œil, la nuit surtout : contour plus épais et plus clair, carrosserie un peu éclairée.
     if (mine) { rim = [CAR[0] * (1 + dark), CAR[1] * (1 + 0.7 * dark), CAR[2] * (1 + 1.2 * dark)]; ink = 1.6 + 1.2 * dark; }
     this.vehicles.push({
-      push: ride.push, side: ride.side, lit: mine ? 0.75 * dark : 0,
+      push: ride.push, side: ride.side, open: v.seats.some((id, i) => i > 1 && id !== null && riding(v, id) && !!state.mission?.units.some((u) => u.id === id && u.faction === 'equipe')), lit: mine ? 0.75 * dark : 0,
       id: v.id, model: v.model, x: p.x, z: p.z, y: lift + Number(v.memo.hauteur ?? 0), slope: lift ? slopeAt(this.map, v, p) : 0, beam: lift ? beamAt(this.map, v, p, lift) : 0, heading: p.heading, speed: v.speed,
       // `steer` va de -1 à 1 : l'angle maximal se déduit du rayon de braquage.
       steer: v.steer * Math.min(0.62, Math.atan((d * 0.6) / spec.turnRadius)),
@@ -215,19 +219,20 @@ export class Live {
     const seat = this.lib.model(v.model).nodes.get(`siege_${v.seats.indexOf(unit.id) + 1}`);
     if (!seat || unit.life !== 'actif') return null;
     const p = shown(v, alpha), s = Math.sin(p.heading), c = Math.cos(p.heading), [sx, sy, sz] = [seat.elements[12], seat.elements[13], seat.elements[14] ];
-    return { x: p.x + sx * c + sz * s, z: p.z - sx * s + sz * c, heading: p.heading, aboard: heightOf(this.map, { ...p, level: v.pos.level }) + Number(v.memo.hauteur ?? 0) + sy - SEAT };
+    return { x: p.x + sx * c + sz * s, z: p.z - sx * s + sz * c, heading: p.heading, aboard: heightOf(this.map, { ...p, level: v.pos.level }) + Number(v.memo.hauteur ?? 0) + sy - SEAT, legs: OPEN_TOP.has(v.model) ? 'courtes' : 'sans' };
   }
   /** Passager qui tire : où et comment le montrer. Les autres sont cachés par des vitres sombres. */
   window(state: GameState, unit: Unit, alpha: number): Shown {
     const v = vehicleById(state, unit.vehicleId), target = unitById(state, unit.targetId);
     if (v && OPEN_TOP.has(v.model) && (!target || unit.action === 'conduit')) return this.aboard(v, unit, alpha);
+    if (v && riding(v, unit.id) && (!target || unit.action === 'conduit' || unit.action === 'repos')) return this.aboard(v, unit, alpha);
     if (!v || !target || unit.action === 'conduit' || unit.life !== 'actif') return null;
     const seat = this.lib.model(v.model).nodes.get(`siege_${v.seats.indexOf(unit.id) + 1}`);
     if (!seat) return null;
     const p = shown(v, alpha), t = shown(target, alpha), [w] = ASSETS[v.model].size;
-    const side = seat.elements[12] >= 0 ? 1 : -1, sx = side * (w / 2 - 0.34), sz = seat.elements[14] + 0.15;
+    const side = seat.elements[12] >= 0 ? 1 : -1, sx = side * (w / 2), sz = seat.elements[14] + 0.15;
     const s = Math.sin(p.heading), c = Math.cos(p.heading), x = p.x + sx * c + sz * s, z = p.z - sx * s + sz * c;
-    return { x, z, heading: Math.atan2(t.x - x, t.z - z), leaning: { side, heading: p.heading } };
+    return { x, z, heading: Math.atan2(t.x - x, t.z - z), leaning: { side, heading: p.heading }, aboard: heightOf(this.map, { ...p, level: v.pos.level }) + Number(v.memo.hauteur ?? 0) + seat.elements[13] - LEANT, legs: 'sans' };
   }
 
   /** Véhicule sous le rayon qui touche le sol en `ground` et monte vers la caméra par `dir`. */

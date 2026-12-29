@@ -15,7 +15,7 @@ import { venueOpen } from './hours';
 import type { ActiveHome, AssetId, Cell, CellRect, CivicId, CivicRoomId, EntryWay, FloorWay, Furniture, GameState, HomeDef, HomeLevel, InteriorLayout, MapDef, ModuleId, TowerDef, Unit, Vec2, VenueKind, VenueShop } from '../core/types';
 import { hasHomeKey } from '../core/property';
 import { doorState, floorOf, homeById, interiorOf, ontoMap, ontoPlan, sheetLayout, sheetOf, towerById, towerDoor } from '../core/world';
-import { isRented } from '../core/world/venue/facts';
+import { mayEnter } from '../core/world/venue/facts';
 import { civicLayout } from '../core/world/civics';
 import { ASSETS, VENUES } from '../data';
 import { BANDS, CLUB, clubTint, DAYLIGHT, decorOf, NIGHT_LAMP, POOL } from './decor';
@@ -55,7 +55,7 @@ type Floor = keyof typeof KIND;
 const tint = (hex: string) => new Color(hex);
 const TOP = tint('#b9b3a4'), SLAB = tint('#4c5058'), STEP = tint('#91694a'), GLASS = tint('#6f93ad'), WIRE = tint('#2b2f36'), METAL = tint('#8d98a3'), CEILING = tint('#a59d8c');
 /** Hauteur du plafond d'un logement fermé : juste sous la coupe des cloisons. */
-const LID = 0.94;
+export const LID = 0.94;
 /** Porte d'appartement de chaque standing. */
 const FLAT_DOOR: Record<HomeLevel, AssetId> = { modeste: 'imm_porte_modeste', moyen: 'imm_porte_ancienne', aise: 'imm_porte_ancienne', luxe: 'imm_porte_luxe' };
 /** Battant fermé, entrouvert de 25 degrés, ouvert en grand. */
@@ -102,6 +102,8 @@ interface Storey {
   /** Portes du hall, vers la rue et vers la cour. */
   gates: Cell[];
   flats: HomeDef[];
+  /** Maison d'un quartier neuf : une porte et une fenêtre sur la rue, ni hall ni palier. */
+  house?: true;
   /** Lieu : rideaux baissés, `turn` pour les mettre dans l'axe de leur mur. Absent dans un immeuble. */
   venue?: { shutters: { cell: Cell; turn: number }[]; open: boolean };
 }
@@ -482,7 +484,7 @@ export class Home {
   }
   private needsOfTower(t: TowerDef): Set<string> {
     let set = this.needed.get(t.id);
-    if (!set) this.needed.set(t.id, (set = new Set([...Array.from({ length: t.floors + 1 }, (_, i) => sheetLayout(t, i).furniture.map((f) => f.asset as string)).flat(), ...(t.venue && !t.floors ? ['imm_porte_hall'] : [...STOREY_MODELS, FLAT_DOOR[t.level], FLAT_DOOR.luxe]), ...(t.venue ? ['lieu_rideau'] : [])])));
+    if (!set) this.needed.set(t.id, (set = new Set([...Array.from({ length: t.floors + 1 }, (_, i) => sheetLayout(t, i).furniture.map((f) => f.asset as string)).flat(), ...(t.house ? [] : t.venue && !t.floors ? ['imm_porte_hall'] : [...STOREY_MODELS, FLAT_DOOR[t.level], FLAT_DOOR.luxe]), ...(t.venue ? ['lieu_rideau'] : [])])));
     return set;
   }
   private needsOfHome(id: string): Set<string> {
@@ -492,7 +494,7 @@ export class Home {
   }
 
   /** On voit chez lui : il y est entré, il en a la clé, ou c'est sa chambre d'hôtel. */
-  private seen(state: GameState, id: string): boolean { return (state.homes.active?.homeId === id && state.homes.active.enteredBy !== null) || hasHomeKey(state, id) || isRented(state, id); }
+  private seen(state: GameState, id: string): boolean { return (state.homes.active?.homeId === id && state.homes.active.enteredBy !== null) || hasHomeKey(state, id) || mayEnter(state, id); }
   private leafOf(state: GameState, id: string, open: boolean): Leaf { return !open ? SHUT : this.seen(state, id) ? WIDE : doorState(state, id) !== 'fermee' ? CRACKED : SHUT; }
   private doorsKey(state: GameState, tower: TowerDef, floor: number): string {
     const shops = tower.venue ? `${venueOpen(state, tower.id)}${this.shopsShut(state, tower, floor).map((s) => s.id).join()}` : '';
@@ -533,7 +535,8 @@ export class Home {
     const cut = id.lastIndexOf('/'), tower = cut < 0 ? null : towerById(this.map, id.slice(0, cut)), house = tower && this.map.buildings.find((b) => b.id === tower.id);
     if (!tower || !house) return null;
     const { state } = this, n = Number(id.slice(cut + 1)), plan = sheetLayout(tower, n, state?.homes.added), rich = tower.level === 'aise' || tower.level === 'luxe';
-    const states = plan.flats.map(({ id: flat, home, open }) => ({ home, leaf: state ? this.leafOf(state, flat, open) : SHUT }));
+    // Une maison n'a pas de palier : qui est sur sa nappe est chez elle, et la voit.
+    const states = plan.flats.map(({ id: flat, home, open }) => ({ home, leaf: tower.house ? WIDE : state ? this.leafOf(state, flat, open) : SHUT }));
     // Un logement où il n'est pas entré : ni ses pièces, ni ses meubles.
     const lids = states.filter((f) => f.leaf !== WIDE).map((f) => f.home.interior), hid = (r: CellRect) => lids.some((l) => inRect(rectCenter(r), l)), cellHid = (c: Cell) => lids.some((l) => inRect(cellCenter(c), l));
     const kind = tower.venue ? VENUES[tower.id].kind : null;
@@ -551,11 +554,11 @@ export class Home {
       open: !state || venueOpen(state, tower.id),
       shutters: (state ? this.shopsShut(state, tower, n) : []).flatMap(({ shutter }) => shutter.map((cell) => ({ cell, turn: shutter.some((c) => c.cz !== cell.cz) ? Math.PI / 2 : 0 }))),
     } : undefined;
-    const leaves = states.map(({ home: { door, interior: r }, leaf }) => ({ cell: door, leaf, out: { x: door.cx < r.cx ? -1 : door.cx >= r.cx + r.w ? 1 : 0, z: door.cz < r.cz ? -1 : door.cz >= r.cz + r.d ? 1 : 0 } }));
+    const leaves = (tower.house ? [] : states).map(({ home: { door, interior: r }, leaf }) => ({ cell: door, leaf, out: { x: door.cx < r.cx ? -1 : door.cx >= r.cx + r.w ? 1 : 0, z: door.cz < r.cz ? -1 : door.cz >= r.cz + r.d ? 1 : 0 } }));
     return {
       site: {
-        id, civic: null, building: tower.id, tower, rect: tower.rect, interior: plan.interior, door: plan.exit?.cell ?? null, window: null, height: ASSETS[house.asset].size[1], tall: TALL, shut: true,
-        storey: { floor: n, top: n === tower.floors, lift: plan.lift.rect, stairs: plan.stairs.rect, lids, leaves, gates: [plan.exit, plan.back].flatMap((g) => (g ? [g.cell] : [])), flats: [...states.filter((f) => f.leaf === WIDE).map((f) => f.home), ...shops.map((s) => s.home)], venue },
+        id, civic: null, building: tower.id, tower, rect: tower.rect, interior: plan.interior, door: plan.exit?.cell ?? null, window: tower.house ? states[0].home.window : null, height: ASSETS[house.asset].size[1], tall: TALL, shut: !tower.house,
+        storey: { floor: n, top: n === tower.floors, lift: plan.lift.rect, stairs: plan.stairs.rect, lids, leaves, gates: [plan.exit, plan.back].flatMap((g) => (g ? [g.cell] : [])), flats: [...states.filter((f) => f.leaf === WIDE).map((f) => f.home), ...shops.map((s) => s.home)], house: tower.house, venue },
       },
       plan: {
         rooms, sills: shops.flatMap((s) => { const room = rooms.find((q) => inRect(rectCenter(q.rect), s.home.interior)); return room ? s.shutter.map((cell) => ({ cell, room })) : []; }),
@@ -617,7 +620,7 @@ export class Home {
       if (storey.lift.w) for (const asset of ['imm_ascenseur_ferme', 'imm_ascenseur_ouvert', stairsOf(storey)] as const) learn(asset, { asset });
       // Coupé comme les cloisons : entier, il cacherait l'allée.
       if (storey.venue?.shutters.length) learn('lieu_rideau:', { asset: 'lieu_rideau', tall: LOW / ASSETS.lieu_rideau.size[1] });
-      const doors = storey.floor ? new Set(storey.leaves.map((l, i) => this.doorOf(site, i))) : (['imm_porte_hall'] as const);
+      const doors = storey.house ? [] : storey.floor ? new Set(storey.leaves.map((l, i) => this.doorOf(site, i))) : (['imm_porte_hall'] as const);
       for (const asset of doors) for (const leaf of [SHUT, CRACKED, WIDE] as const) learn(`${asset}:${leaf}`, { asset, open: SWING[leaf] });
     }
     if (civic) learn('porte_grille', { asset: 'porte_grille' });
@@ -686,13 +689,13 @@ export class Home {
       if (t.w) put(stairsOf(storey), at(b.x, 0.034, b.z, to + Math.PI));
       for (const { cell, turn } of storey.venue?.shutters ?? []) put('lieu_rideau:', at(cell.cx + 0.5, 0.036, cell.cz + 0.5, turn));
       storey.leaves.forEach(({ cell, out, leaf }, i) => put(`${this.doorOf(site, i)}:${leaf}`, at(cell.cx + 0.5 + out.x * 0.15, 0.036, cell.cz + 0.5 + out.z * 0.15, Math.atan2(out.x, out.z))));
-      storey.gates.forEach((cell, i) => {
+      if (!storey.house) storey.gates.forEach((cell, i) => {
         const out = { x: cell.cx < r.cx ? -1 : cell.cx >= r.cx + r.w ? 1 : 0, z: cell.cz < r.cz ? -1 : cell.cz >= r.cz + r.d ? 1 : 0 }, c = cellCenter(cell);
         const forced = i === 0 && !!this.state && towerDoor(this.state, site.tower!) === 'forcee';
         swap(c.x - out.x, c.z - out.z, at(c.x - out.x * 0.2, 0.036, c.z - out.z * 0.2, Math.atan2(out.x, out.z)), [SHUT, CRACKED, WIDE].map((leaf) => `imm_porte_hall:${leaf}`), forced ? CRACKED : SHUT, WIDE);
       });
     }
-    if (site.door && !storey) {
+    if (site.door && (!storey || storey.house)) {
     const front = site.door, side = front.cz >= r.cz + r.d ? 0 : front.cx >= r.cx + r.w ? 1 : front.cz < r.cz ? 2 : 3, inward = FACE[(side + 2) % 4];
     const turn = (side * Math.PI) / 2 + Math.PI, edge = { x: front.cx + 0.5 + inward.x * 0.5, z: front.cz + 0.5 + inward.z * 0.5 };
     // Maison : la porte qu'il vient de pousser. Lieu public : elle ferme.

@@ -9,14 +9,15 @@ import { tapReason } from '../crime';
 import { lifeMessage } from '../npc';
 import { newId, rectCenter, streetAt, inSentence, placeAt } from '../query';
 import { STREET_IDS } from '../types';
+import { getMap, homeById, homeFacts, venueState } from '../world';
 import type {
-  CallChoice, ContactKind, GameState, Man, Message, SimContext, StreetId, TextRef, TripRequest,
+  CallChoice, ContactKind, EntryWay, GameState, Man, Message, SimContext, StreetId, TextRef, TripRequest,
 } from '../types';
 import { play, streetOffer } from './calls';
 import { contactById, noAnswerOf } from './contacts';
 import { wearLine } from './device';
 import { bossOf, countOf, hint, inDanger, inPlay, manOf, speak, streetName, talk, whereIs } from './people';
-import { isPhoneLive, networkOf } from './read';
+import { isInvited, isPhoneLive, networkOf } from './read';
 import { react } from './talk';
 import { checkTrip } from './trips';
 
@@ -117,13 +118,19 @@ export function stepMessages(ctx: SimContext): void {
 // ---------------------------------------------------------------------------
 
 type News = 'gueri' | 'paie';
+/** Il entre en voleur. Ni chez lui, ni dans sa chambre, ni chez un ami, ni dans une boutique ouverte. L'interface cache le rappel dans les mêmes cas : `isBurglar`, dans `ui/guest.ts`. */
+function breaksIn(state: GameState, homeId: string, way: EntryWay): boolean {
+  if (homeById(getMap(), homeId)?.kind === 'commerce') return way !== 'cle';
+  const ours = homeFacts(state, homeId)?.owned === true || venueState(state, homeId.split('/')[0]!).room?.homeId === homeId;
+  return !ours && (way !== 'cle' || !isInvited(state, homeId));
+}
 /** Ce qui vient d'arriver, en attendant un moment calme pour le dire. */
 function watch(ctx: SimContext): void {
   const { state } = ctx, { memo } = state.phone, keep = (what: News, value: string | number) => { memo[`su:${what}`] = `${Math.round(state.time.now)}|${value}`; };
   for (const e of ctx.events) {
     if (e.type === 'man_recovered') keep('gueri', e.manId);
     else if (e.type === 'payday' && !e.paid) keep('paie', e.amount);
-    else if (e.type === 'home_entered' && e.unitId === bossOf(state)?.id && !state.phone.settings.silent && hint(state, 'silencieux')) memo.rappelA = state.time.now + PHONE.hintTime;
+    else if (e.type === 'home_entered' && e.unitId === bossOf(state)?.id && !state.phone.settings.silent && breaksIn(state, e.homeId, e.way) && hint(state, 'silencieux')) memo.rappelA = state.time.now + PHONE.hintTime;
   }
   if (state.time.tick % 20 !== 0) return;
   // Combien il avait sur lui avant de rentrer, et combien de temps il est resté dehors.

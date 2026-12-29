@@ -5,7 +5,7 @@ import {
   type Item, type Man, type MapDef, type MapObject, type MilestoneId, type MissionState, type RelayDef, type RoomId, type StreetId,
   type Unit, type Vec2, type Vehicle, type WayDef,
 } from './types';
-import { DISTRICTS, STREETS } from '../data';
+import { DISTRICTS, MILESTONES, STREETS } from '../data';
 import { ORIGIN } from './lists';
 
 /** Seule façon de créer un identifiant d'entité. */
@@ -181,11 +181,15 @@ export function placeOf(map: MapDef, w: Where): string {
   const pos = w.pos ?? w.door;
   return pos ? placeAt(map, pos) : w.districtId ? DISTRICTS[w.districtId].name : 'La campagne';
 }
+/** Un nom de lieu masculin, avec ou sans son article : quai, boulevard, chemin. Les autres voies sont féminines : rue, allée, avenue, place, route. */
+const MASCULINE = /^(le |((grand|petit|vieux) )?(quai|boulevard|chemin|rond-point|pont|quartier|port|centre|parc|tunnel|passage|cours|square|sentier|tour|parvis)(?=[ -]|$))/i;
+/** Accorde un mot avec un nom de lieu : « Quai des Brumes, tenu », « Allée du Stade, tenue ». */
+export const agreeWith = (name: string, word: string): string => (MASCULINE.test(name) ? word : `${word}e`);
 /** Le même dans une phrase : « la rue du Casino », « le quai des Brumes », « l'avenue Centrale », « la campagne ». */
 export function inSentence(name: string): string {
   const low = name.charAt(0).toLowerCase() + name.slice(1);
   if (/^(les?|la) |^l'/.test(low)) return low;
-  return /^[aeiouéèê]/.test(low) ? `l'${low}` : `${/^(quai|boulevard|chemin|rond-point|pont|quartier|port|centre|parc|tunnel)/.test(low) ? 'le' : 'la'} ${low}`;
+  return /^[aeiouéèê]/.test(low) ? `l'${low}` : `${MASCULINE.test(low) ? 'le' : 'la'} ${low}`;
 }
 /** Relais utilisables : ceux des rues tenues. La planque, elle, l'est toujours. */
 export function openRelays(state: GameState, map: MapDef): RelayDef[] {
@@ -223,7 +227,8 @@ export function openPhone(open = true): void {
 export function civicOf(state: GameState): CivicId | null {
   return state.mission?.sortie?.civic ?? null;
 }
-const FULL = { businesses: BUSINESS_IDS, rooms: ROOM_IDS, milestones: MILESTONE_IDS };
+/** Un jalon `soon` est écrit mais pas encore jouable : ni affiché, ni gagné. */
+const FULL = { businesses: BUSINESS_IDS, rooms: ROOM_IDS, milestones: MILESTONE_IDS.filter((id) => !MILESTONES[id].soon) };
 const V3 = { ...FULL, milestones: MILESTONE_IDS.slice(0, 35) };
 const V1 = { businesses: BUSINESS_IDS.slice(0, 2), rooms: ROOM_IDS.slice(0, 3), milestones: MILESTONE_IDS.slice(0, 8) };
 

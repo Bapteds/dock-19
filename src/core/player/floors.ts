@@ -35,7 +35,7 @@ export function passageGap(state: GameState, map: MapDef, unit: Unit, c: Command
   let rect: CellRect | undefined, order = 0;
   if (c.type === 'enter_home') {
     const flat = plan.flats.find((f) => f.id === c.homeId);
-    rect = flat && one(flat.home.door);
+    rect = flat && one(c.way === 'fenetre' ? flat.home.window : flat.home.door);
   } else if (c.type === 'take_floor') {
     switch (c.by) {
       case 'porte': rect = plan.exit ? one(plan.exit.cell) : undefined; break;

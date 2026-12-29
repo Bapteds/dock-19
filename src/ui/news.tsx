@@ -6,7 +6,7 @@ import { Icon, type IconId } from './icons';
 import { sendThere } from './map';
 import { EVENT_ICONS } from './places';
 import { store, useGame } from './store';
-import { clock } from './text';
+import { agree, clock } from './text';
 
 interface NewsLine { key: string; icon: IconId; tone: string; title: string; detail: string; until: number; pos: Vec2 }
 /** Ce qui se passe en ville et qu'on peut saisir ou ignorer. Du plus pressé au moins pressé. */
@@ -21,7 +21,7 @@ export function news(s: GameState): NewsLine[] {
     if (e.memo.fini !== true) out.push({ key: `e${e.id}`, icon: EVENT_ICONS[e.kind], tone: 'accent', title: CITY.events.types[e.kind].name, detail: STREETS[e.streetId].name, until: e.endsAt, pos: e.pos });
   }
   const { clash } = s.city;
-  if (clash) out.push({ key: 'guerre', icon: 'tirer', tone: 'gang', title: `${GANGS[clash.attacker].name} attaquent`.replace(/^La Famille attaquent/, 'La Famille attaque'), detail: STREETS[clash.streetId].name, until: clash.endsAt, pos: rectCenter(map.streets[clash.streetId].captureZone) });
+  if (clash) out.push({ key: 'guerre', icon: 'tirer', tone: 'gang', title: agree(GANGS[clash.attacker].name, 'attaque', 'attaquent'), detail: STREETS[clash.streetId].name, until: clash.endsAt, pos: rectCenter(map.streets[clash.streetId].captureZone) });
   return out.sort((a, b) => a.until - b.until);
 }
 const MAX_NEWS = 3;

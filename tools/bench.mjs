@@ -4,6 +4,7 @@ import { createServer } from 'vite';
 
 const minutes = Number(process.argv[2] ?? 5);
 const vite = await createServer({ server: { middlewareMode: true, hmr: false, ws: false }, appType: 'custom', logLevel: 'error' });
+await vite.watcher.close(); // un fichier de src écrit par un autre pendant l'essai ferait recharger la ville à moitié
 const { createNewGame, createSim } = await vite.ssrLoadModule('/src/core/sim.ts');
 const { TICK_DT } = await vite.ssrLoadModule('/src/core/types.ts');
 

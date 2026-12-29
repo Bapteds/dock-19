@@ -23,7 +23,7 @@ export const opensTower = (state: GameState, towerId: string): boolean => hasTow
 
 export function checkTowerEntry(state: GameState, unit: Unit, c: Enter): RejectReason | null {
   const tower = towerById(CITY, c.homeId)!, { hall, active } = state.homes;
-  if (c.way === 'fenetre') return 'introuvable';
+  if (c.way === 'fenetre' || tower.house) return 'introuvable';
   if (reachOf(unit.pos, tower.door) > REACH) return 'hors_de_portee';
   if (state.mission!.kind !== 'sortie') return 'pas_au_calme';
   if (hall || active) return 'deja_fait';

@@ -146,6 +146,8 @@ const MIGRATIONS: Record<number, (state: any) => any> = {
   5: (state) => {
     if (!state.phone) {
       state.phone = newPhone(state.seed, state.time.now);
+      // Le répertoire regarde les relais des rues tenues, nouveaux quartiers compris : elles arrivent avant lui.
+      state.streets = { ...newPlaces().streets, ...state.streets };
       seedContacts(state);
     }
     return state;
@@ -223,6 +225,8 @@ export function toSaved(state: GameState): GameState {
   const { traffic, crowd, city, mission, npc, crime } = state;
   const named = new Set<unknown>([
     mission?.sortie?.vehicleId, ...city.events.map((e) => e.vehicleId), ...npc.bodies.map((b) => b.vehicleId),
+    // Le taxi appelé, encore vide, et la dernière voiture quittée par le joueur.
+    state.nav.taxi?.vehicleId, traffic.lastCar?.vehicleId,
   ]);
   // Un homme en route vers une portière doit la retrouver.
   for (const { order } of mission?.units ?? []) if (order?.type === 'monter') named.add(order.vehicle);

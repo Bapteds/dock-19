@@ -3,15 +3,16 @@
  * Conduit les unités dont `ai.role` vaut `habitant`, par `combat.giveOrder`. N'agit que pendant une sortie du personnage.
  *
  * `behind.ts` : ce qu'on entend derrière une porte encore fermée. `residents.ts` : qui habite où, et quand. `senses.ts` : voir et entendre. `mind.ts` : calme, méfiant, alerté.
- * `react.ts` : réactions et appel. `demand.ts` : exiger. `witness.ts` : signalements et souvenirs. `bodies.ts` : les corps.
+ * `react.ts` : réactions et appel. `demand.ts` : exiger. `greet.ts` : saluer. `host.ts` : recevoir chez soi. `witness.ts` : signalements et souvenirs. `bodies.ts` : les corps.
  */
 import { CLOCK, ENEMIES, NPC, WEAPONS } from '../../data';
 import { distance, isActive, nearestStreet, rectCenter } from '../query';
 import type { HeldWeaponId, MissionState, NpcState, Resident, SimContext, TemperId, Unit, Vec2 } from '../types';
-import { homeById, inHome, lineOfSight, roomFor } from '../world';
+import { homeById, inHome, lineOfSight, roomFor, sheetOf } from '../world';
 import { doubtOf, listenBehindDoor, placesIn, roused, settled } from './behind';
 import { BODY_TICKS, addBody, stepBodies } from './bodies';
 import { bring, createMind, onMap, openScene, outing, setMode, type Scene } from './common';
+import { adoptHosts } from './host';
 import { hear, shock, stepMinds } from './mind';
 import { householdOf, presentAt } from './people';
 import { isAsleep } from './residents';
@@ -26,6 +27,8 @@ export { applyNpcCommand, checkNpcCommand, npcInteractions } from './demand';
 export { leaveFloor, mailboxes } from './tower';
 /** Lieux de tous les jours. `clerkAt` : l'employé debout derrière ce comptoir, null s'il a fui ou s'il est menacé. */
 export { clerkAt } from './venue';
+/** `hostReady` : celle qui invite peut-elle ouvrir maintenant ? Pour `phone`, qui pose son corps avec `Unit.memo.hote`. */
+export { hostReady, type HostState } from './host';
 export { emptyHours, isAsleep, residentsAtHome, residentsOf } from './residents';
 export { isWatched, lightAt } from './senses';
 /** `noteSight`, `testify` : pour les passants légers de `crowd`. */
@@ -68,6 +71,7 @@ export function stepNpc(ctx: SimContext): void {
   const s = openScene(ctx, mission);
   readEvents(s);
   listenBehindDoor(s, ctx.lastEvents);
+  adoptHosts(s);
   hear(s, ctx.lastEvents);
   stepSeller(s, ctx.lastEvents);
   stepMinds(s);
@@ -191,15 +195,18 @@ function comeHome(s: Scene): void {
   for (const r of presentAt(state, def.id)) {
     if (known.includes(r.id) || npc.memo[away(r.id)] === true || isPlaced(s, r)) continue;
     // Dans un immeuble, il arrive par l'ascenseur ou l'escalier, annoncé comme n'importe qui : voir `tower/trips.ts`.
-    if (def.towerId !== undefined) {
+    // Une maison des quartiers neufs n'a que sa porte : il entre par là, comme dans les autres.
+    const street = def.towerId !== undefined && map.towers.some((t) => t.id === def.towerId && t.house);
+    if (def.towerId !== undefined && !street) {
       if (!isTravelling(state, r.id) && callHome(s, r)) npc.memo.presents = [...known.filter(Boolean), r.id].join(',');
       return;
     }
-    if (s.team.some((o) => distance(o.pos, def.doorOutside) < NPC.vision.range && lineOfSight(state, map, o.pos, def.doorOutside))) return;
-    if (mission.units.some((o) => isActive(o) && distance(o.pos, def.doorOutside) < 1) || roomFor(ctx, mission, 1, false) < 1) return;
+    const door = (street && sheetOf(state, map)?.plan.exit?.at) || def.doorOutside;
+    if (s.team.some((o) => distance(o.pos, door) < NPC.vision.range && lineOfSight(state, map, o.pos, door))) return;
+    if (mission.units.some((o) => isActive(o) && distance(o.pos, door) < 1) || roomFor(ctx, mission, 1, false) < 1) return;
     npc.memo.presents = [...known.filter(Boolean), r.id].join(',');
     const inside = onMap(s, rectCenter(def.interior));
-    const u = place(s, r, def.doorOutside, inside, false);
+    const u = place(s, r, door, inside, false);
     reachDoor(s, npc.minds[u.id], u);
     return;
   }

@@ -162,8 +162,12 @@ export interface VehicleMemo {
   equipage?: string;
   /** Heures : arrivée au plus tard, arrivée, renvoi, prêt à partir. */
   limite?: number; butoir?: number; arriveA?: number; departA?: number; pretA?: number;
+  /** V6. Patrouille au calme : départs manqués de suite au même endroit. */
+  rates?: number;
   /** V5. Camion du port de commerce : où il en est, voir `port.ts`. */
   port?: 'vient' | 'entre' | 'quai' | 'sort';
+  /** V6. Taxi : où il en est, voir `taxi.ts`. `arretTaxi` : voie, point et écart de l'arrêt choisi. `course` : trajet tracé en montant, en attendant de déboîter. */
+  taxi?: 'vient' | 'attend' | 'roule' | 'arrive' | 'depose' | 'perdu'; arretTaxi?: string; course?: string; geneA?: number;
   /** D'où il est reparti. */
   partX?: number; partZ?: number;
   /** Jusqu'à cet instant : franchit un passage occupé, contourne aussi les gens. */
@@ -194,6 +198,9 @@ export const vm = (v: Vehicle): VehicleMemo => v.memo as unknown as VehicleMemo;
 
 /** V4. Secours ou voiture de contrat, encore en service : ni volé, ni détruit, ni abandonné. */
 export const isCalled = (v: Vehicle): boolean => (v.role === 'secours' || v.role === 'contrat') && v.mode !== 'epave' && vm(v).appel !== undefined;
+
+/** V6. Taxi avec un client : personne d'autre n'y monte, et le chauffeur garde le volant. */
+export const isHired = (v: Vehicle): boolean => { const { taxi } = vm(v); return isCalled(v) && (taxi === 'roule' || taxi === 'arrive' || taxi === 'depose') && v.seats.some((id) => id !== null); };
 
 export const isParked = (v: Vehicle): boolean => v.mode === 'gare' || v.mode === 'abandonne' || v.mode === 'epave';
 /** Valeur de `memo.remorque` d'une voiture arrêtée qui glisse après un choc : `world` ne la compte plus dans la grille. */

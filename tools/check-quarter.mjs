@@ -287,11 +287,15 @@ async function essai(fichier) {
   const mem = new Map();
   globalThis.localStorage = new Proxy({ getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => { mem.set(k, v); }, removeItem: (k) => { mem.delete(k); } }, { ownKeys: () => [...mem.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
   const vite = await createServer({ root: ROOT, configFile: false, cacheDir: join(tmpdir(), 'clan-quartier'), appType: 'custom', logLevel: 'error', optimizeDeps: { noDiscovery: true }, server: { middlewareMode: true, hmr: false, ws: false, watch: null } });
+  await vite.watcher.close(); // un fichier de src écrit par un autre pendant l'essai ferait recharger la ville à moitié
   const L = (p) => vite.ssrLoadModule(p);
   let bad = 0;
   const ok = (good, text, more = '') => { if (!good) bad++; console.log(`${good ? 'ok   ' : 'ECHEC'} ${text}${more ? ` : ${more}` : ''}`); };
   try {
     (await L('/src/data/quartiers/index.ts')).QUARTERS.push((await L('/src/data/quartiers/parcelles.ts')).developper(quarter));
+    // La ville d'essai n'a pas les vrais quartiers : leurs maisons à cambrioler (`homes.json`) sont contrôlées par `check-maisons.mjs`, dans la vraie ville.
+    const homes = await L('/src/data/homes.json'), dansEssai = new Set((quarter.buildings ?? []).map((b) => b.id)), { houses } = homes.default;
+    houses.splice(0, houses.length, ...houses.filter((h) => dansEssai.has(h.id)));
     const { createNewGame, createSim } = await L('/src/core/sim.ts'), q = await L('/src/core/query.ts'), { createSaveStore } = await L('/src/save/index.ts');
     const s = createNewGame(7), sim = createSim(s), { map } = sim, id = quarter.id, fronts = Object.entries(quarter.fronts ?? {});
     ok(!quarter.district || map.districts.some((d) => d.id === id), 'le quartier est sur la carte');
@@ -330,7 +334,7 @@ async function essai(fichier) {
     for (const shop of Object.keys(quarter.shops ?? {})) ok(s.shops[shop]?.status === 'libre' && q.cellAt(map, ...Object.values(map.shops.find((x) => x.id === shop).door)) === 'libre', `${shop} : commerce à racketter, porte libre`);
     // Immeubles à étages : chaque étage se parcourt, puis on y monte pour de vrai, on y sauvegarde et on en ressort.
     const w = await L('/src/core/world/index.ts');
-    for (const t of map.towers.filter((o) => !o.venue)) {
+    for (const t of map.towers.filter((o) => !o.venue && !o.house)) {
       const st = createNewGame(7), g = createSim(st); g.dispatch({ type: 'enter_city', streetId: map.hideout.streetId, followerIds: st.men.slice(0, 1).map((m) => m.id) }); g.update(0.05);
       const team = st.mission.units.filter((u) => u.faction === 'equipe'), me = team.find((u) => u.manId === -1), flaws = [];
       const at = (u, p) => { u.pos = { ...p }; u.prevPos = { ...p }; u.path = []; }, take = (floor, by) => { g.dispatch({ type: 'take_floor', towerId: t.id, floor, by }); g.update(0.05); };

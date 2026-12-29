@@ -208,6 +208,8 @@ function welcome(s: Scene, open: Open): void {
 function walk(s: Scene, open: Open | null, mind: Mind, u: Unit): void {
   const { memo } = mind, { ctx, now } = s, [stop, ...rest] = String(memo.trajet).split(',') as Stop[];
   if (mind.mode !== 'calme') { delete memo.poseA; return; }
+  // On le salue : il s'arrête le temps de répondre.
+  if (memo.salueA !== undefined) return;
   const end = () => {
     if (stop === 'porte') holdDoor(ctx, open ? open.tower.id : String(memo.immeuble));
     const r = open ? folkOf(ctx.state, ctx.map, open.tower, String(memo.chez)).find((o) => o.id === mind.residentId) : null;

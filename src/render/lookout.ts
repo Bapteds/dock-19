@@ -5,12 +5,13 @@
 import { BackSide, BufferAttribute, BufferGeometry, Mesh, Ray, ShaderMaterial, Vector3 } from 'three';
 import type { Frame } from '../app/api';
 import { interactionsOf } from '../core/player';
-import { rectCenter } from '../core/query';
-import { HOME_FACTS, type Cell, type HomeDef, type MapDef, type Vec2 } from '../core/types';
-import { homeById, homeFacts } from '../core/world';
+import { cellCenter, rectCenter, turnOf } from '../core/query';
+import { HOME_FACTS, type HomeDef, type MapDef, type Vec2 } from '../core/types';
+import { homeById, homeFacts, homeState, isHouse, ontoMap, towerById } from '../core/world';
 import type { Library } from './assets';
 import { Merger } from './city';
 import type { Fx } from './fx';
+import { LID } from './home';
 import { GOLD, SHAPE, type Marks, type Rgb } from './marks';
 import type { Minds } from './minds';
 import { COMMON_GLSL, U } from './shared';
@@ -28,6 +29,8 @@ const [WHO, NOW, GUARD, LOOT] = HOME_FACTS.map((_, i) => i);
 /** Un mur plus loin que cela n'est pas celui de la porte. En mètres, depuis un mètre dehors. */
 const PORCH = 4.5;
 interface Opening { x: number; z: number; nx: number; nz: number }
+/** Ce que le filet entoure, au sol : le bâtiment, ou à l'étage le seul logement. */
+interface Ground { x: number; y: number; z: number; w: number; d: number; turn: number }
 
 const ease = (t: number) => { const k = Math.min(1, Math.max(0, t)); return k * k * (3 - 2 * k); };
 
@@ -70,15 +73,15 @@ export class Lookout {
   update(frame: Frame | null, dt: number): void {
     if ((this.wait -= dt) <= 0) { this.wait = READ_EVERY; this.read(frame); }
     this.hold = Math.max(0, this.hold - dt);
-    const live = this.home !== null && (this.on || this.hold > 0 || this.offered);
+    const wanted = this.home !== null && (this.on || this.hold > 0 || this.offered), live = wanted && this.ground !== null;
     this.show += ((live ? 1 : 0) - this.show) * (1 - Math.exp(-dt * (live ? 9 : 6)));
     this.watching += ((this.on || this.hold > 0 ? 1 : 0) - this.watching) * (1 - Math.exp(-dt * 6));
     for (let i = 0; i < this.lit.length; i++) {
       // Une découverte attend que la précédente soit bien allumée.
       if (i < this.known && (i === 0 || this.lit[i - 1] > STAGGER)) this.lit[i] = Math.min(1, this.lit[i] + dt / 0.6);
     }
-    if (!live && this.show < 0.02) { this.show = 0; this.home = null; this.forget(); }
-    this.mesh.visible = this.show > 0.02;
+    if (!wanted && this.show < 0.02) { this.show = 0; this.home = null; this.forget(); }
+    this.mesh.visible = this.wrapped && this.show > 0.02;
     this.uShow.value = this.show * (this.watching > 0.5 ? 0.95 : 0.72);
   }
   private offered = false;
@@ -88,11 +91,11 @@ export class Lookout {
     const state = frame?.state, { map } = this;
     this.offered = false;
     if (!state?.mission?.sortie?.player || state.homes.active) { this.on = false; this.hold = 0; return; }
-    const { scoutingId, list } = state.homes;
+    const { scoutingId } = state.homes;
     let id = scoutingId;
     if (id === null) {
       // Elle vient de tout livrer : ses lumières restent un instant.
-      if (this.on && this.home && list[this.home.id].scouted >= 1) { this.hold = DONE_HOLD; this.facts(frame!, this.home); }
+      if (this.on && this.home && homeState(state, this.home.id).scouted >= 1) { this.hold = DONE_HOLD; this.facts(frame!, this.home); }
       this.on = false;
       if (this.hold > 0) return;
       for (const i of interactionsOf(state)) if (i.command.type === 'scout_home' && i.command.homeId !== null && i.reason === null) { id = i.command.homeId; break; }
@@ -105,8 +108,8 @@ export class Lookout {
       this.home = homeById(map, id);
       this.show = 0;
       this.forget();
-      if (this.home) this.wrap(this.home);
     }
+    if (this.home) this.wrap(this.home);
     if (this.on && this.home) this.facts(frame!, this.home);
   }
   private facts({ state }: Frame, home: HomeDef): void {
@@ -117,13 +120,30 @@ export class Lookout {
     this.alarm = f.alarm ?? false;
   }
 
-  /** Enveloppe du bâtiment, normales lissées par position : elle reste fermée aux arêtes. */
+  /**
+   * Prépare ce qui se dessine. Le bâtiment se cherche par celui qui porte le logement : une maison des quartiers neufs et un appartement ont leur propre identifiant.
+   * Introuvable : rien ne se dessine. Modèle encore en route : rien non plus, et on réessaie ; la forme de secours est bien plus grosse que la maison. À l'étage, l'immeuble est ouvert : pas d'enveloppe, le filet entoure le logement, posé sur son plafond.
+   */
   private wrap(home: HomeDef): void {
-    const b = this.map.buildings.find((q) => q.id === home.id);
-    if (!b || this.drawn === home.id) return;
+    if (this.drawn === home.id) return;
     this.drawn = home.id;
-    const c = rectCenter(b.rect), merger = new Merger(this.lib);
-    merger.add({ asset: b.asset, x: c.x, z: c.z, rotY: (b.rot * Math.PI) / 2 });
+    this.wrapped = false;
+    this.ground = this.front = this.side = null;
+    const tower = towerById(this.map, home.towerId), b = this.map.buildings.find((q) => q.id === (home.towerId ?? home.id));
+    if (!b) return;
+    if (!this.lib.ready([b.asset])) { this.drawn = ''; return; }
+    // Un logement sur sa nappe est décrit dans le repère du plan, qui tourne avec le bâtiment.
+    const at = (p: Vec2): Vec2 => (tower ? ontoMap(tower, p) : p), door = at(cellCenter(home.door)), window = at(cellCenter(home.window));
+    if (tower && !isHouse(home)) {
+      const r = home.interior;
+      this.ground = { ...at(rectCenter(r)), y: LID, w: r.w, d: r.d, turn: tower.angle };
+      this.front = this.opening(door, home.doorOutside, [], []);
+      this.side = this.opening(window, home.windowOutside, [], []);
+      return;
+    }
+    const c = rectCenter(b.rect), y = b.y ?? 0, merger = new Merger(this.lib);
+    this.ground = { ...c, y, w: b.rect.w, d: b.rect.d, turn: b.angle ?? 0 };
+    merger.add({ asset: b.asset, x: c.x, y, z: c.z, rotY: turnOf(b) });
     const { pos, nor, index } = merger.palette, sums = new Map<string, Vector3>(), keys: string[] = [];
     for (let i = 0; i < pos.length; i += 3) {
       const key = `${Math.round(pos[i] * 100)},${Math.round(pos[i + 1] * 100)},${Math.round(pos[i + 2] * 100)}`, s = sums.get(key);
@@ -132,9 +152,10 @@ export class Lookout {
     }
     for (const s of sums.values()) s.normalize();
     const smooth = new Float32Array(pos.length);
-    keys.forEach((k, i) => sums.get(k)!.toArray(smooth, i * 3));
-    this.front = this.opening(home.door, home.doorOutside, pos, index);
-    this.side = this.opening(home.window, home.windowOutside, pos, index);
+    keys.forEach((k, i) => sums.get(k)?.toArray(smooth, i * 3));
+    this.front = this.opening(door, home.doorOutside, pos, index);
+    this.side = this.opening(window, home.windowOutside, pos, index);
+    this.wrapped = true;
     this.mesh.geometry.dispose();
     const g = this.mesh.geometry = new BufferGeometry();
     g.setAttribute('position', new BufferAttribute(new Float32Array(pos), 3));
@@ -144,16 +165,14 @@ export class Lookout {
 
   /** `right`, `dir` : droite de l'écran, et du sol vers la caméra. */
   draw(marks: Marks, over: Marks, fx: Fx, minds: Minds, right: Vector3, dir: Vector3): void {
-    const { home, show } = this;
-    if (!home || show < 0.02 || !this.front) return;
-    const b = this.map.buildings.find((q) => q.id === home.id)!, c = rectCenter(b.rect);
+    const { home, show, ground: c, front, side } = this;
+    if (!home || show < 0.02 || !c || !front || !side) return;
     // Le pied des murs : le filet se referme au sol.
-    marks.add(SHAPE.box, c.x, 0.07, c.z, b.rect.w + 0.3, b.rect.d + 0.3, 0, GOLD, show * (0.6 + 0.3 * this.watching), 0.03 * this.watching);
+    marks.add(SHAPE.box, c.x, c.y + 0.07, c.z, c.w + 0.3, c.d + 0.3, c.turn, GOLD, show * (0.6 + 0.3 * this.watching), 0.03 * this.watching);
     if (this.watching < 0.05) return;
     const w = this.watching * show, [who, now, guard, loot] = [WHO, NOW, GUARD, LOOT].map((i) => ease(this.lit[i]) * w);
-    const front = this.front!, step = 25 * U.uPx.value;
+    const step = 25 * U.uPx.value;
     this.pane(over, fx, front, 0, 1.06, 2.1, who, dir);
-    const side = this.side!;
     this.pane(over, fx, side, 0.95, 1.06, 1.15, guard, dir);
     if (this.alarm && guard > 0.02) {
       const at = 0.8 + (this.people.length + 0.5) * step, x = front.x + right.x * at, z = front.z + right.z * at;
@@ -166,13 +185,16 @@ export class Lookout {
       minds.icon('habitant', front.x + right.x * at, 0.9, front.z + right.z * at, p.here ? 27 : 22, p.here ? LIT : GONE, seen * (p.here ? 1 : 0.6));
     });
     // Le butin connu : toute la maison est lue, le filet s'épaissit.
-    if (loot > 0.02) marks.add(SHAPE.box, c.x, 0.071, c.z, b.rect.w + 0.7, b.rect.d + 0.7, 0, GOLD, 0.7 * loot, 0);
+    if (loot > 0.02) marks.add(SHAPE.box, c.x, c.y + 0.071, c.z, c.w + 0.7, c.d + 0.7, c.turn, GOLD, 0.7 * loot, 0);
   }
   /** Porte et fenêtre, là où le mur se voit : sous un porche, il est plus loin que le bord de la maison. */
+  private ground: Ground | null = null;
+  /** L'enveloppe gardée est bien celle de cette maison. */
+  private wrapped = false;
   private front: Opening | null = null;
   private side: Opening | null = null;
-  private opening(cell: Cell, out: Vec2, pos: number[], index: number[]): Opening {
-    const x = cell.cx + 0.5, z = cell.cz + 0.5, l = Math.hypot(out.x - x, out.z - z) || 1, nx = (out.x - x) / l, nz = (out.z - z) / l;
+  private opening({ x, z }: Vec2, out: Vec2, pos: number[], index: number[]): Opening {
+    const l = Math.hypot(out.x - x, out.z - z) || 1, nx = (out.x - x) / l, nz = (out.z - z) / l;
     // Premier mur rencontré en entrant, à hauteur d'épaule.
     const ray = new Ray(new Vector3(x + nx, 1.5, z + nz), new Vector3(-nx, 0, -nz)), [a, b, c, hit] = [0, 0, 0, 0].map(() => new Vector3());
     let deep = PORCH;
@@ -186,7 +208,7 @@ export class Lookout {
     if (k < 0.02) return;
     // Sur une façade cachée, on ne garde que son cadre, plus pâle.
     const seen = o.nx * dir.x + o.nz * dir.z > 0.05, a = seen ? k : k * 0.45;
-    over.add(SHAPE.pane, o.x, y + h / 2, o.z, w, h, Math.abs(o.nx) > 0.5 ? Math.PI / 2 : 0, LIT, a, seen ? 0.3 : 0.08);
+    over.add(SHAPE.pane, o.x, y + h / 2, o.z, w, h, Math.atan2(o.nx, o.nz), LIT, a, seen ? 0.3 : 0.08);
     if (seen) fx.glow(o.x, y + h / 2, o.z, 2.6, [1, 0.62, 0.22], 0.3 * k);
   }
 

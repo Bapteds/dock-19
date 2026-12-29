@@ -27,8 +27,9 @@ export function Key(p: { onClick: () => void; class?: string; label?: string; pr
     <button type="button" class={p.class} aria-label={p.label} title={p.label} aria-pressed={p.pressed} data-cible data-premier={p.premier || undefined} onClick={() => { store.sound('clic'); p.onClick(); }}>{p.children}</button>
   );
 }
-const TRADE_ICONS = { medecin: 'soigner', mecanicien: 'pieces', informateur: 'bulle' } as const;
-const KIND_ICONS: Partial<Record<Contact['kind'], IconId>> = { rival: 'poings', client: 'dossier', commercant: 'argent' };
+const TRADE_ICONS = { medecin: 'soigner', mecanicien: 'pieces', informateur: 'bulle', taxi: 'monter' } as const;
+/** Ceux que ni un portrait, ni un comptoir, ni un métier ne montre. null : la première lettre de leur nom. Un genre oublié ne compile pas. */
+const KIND_ICONS: Record<Exclude<Contact['kind'], 'homme' | 'inconnu' | keyof typeof SERVICE_ICONS | keyof typeof TRADE_ICONS>, IconId | null> = { rival: 'poings', client: 'dossier', commercant: 'argent', ami: null, habitant: null, locataire: null };
 export const roleOf = (c: Contact): string => line({ key: c.ref.type === 'ami' ? `role/ami/${c.ref.friendId}` : `role/${c.kind}`, variant: 0, params: {} });
 export function Face({ state, contact }: { state: GameState; contact: Contact }) {
   const { ref } = contact;
@@ -36,7 +37,7 @@ export function Face({ state, contact }: { state: GameState; contact: Contact })
   const kind = serviceOf(contact)?.kind, trade = ref.type === 'metier' ? TRADE_ICONS[ref.tradeId] : null;
   if (kind || trade) return <span class={`tel-photo rond ${contact.gone ?? ''}`}><Icon id={kind ? SERVICE_ICONS[kind] : trade!} /></span>;
   if (contact.kind === 'inconnu') return <span class="tel-photo rond inconnu"><Stranger /></span>;
-  const icon = KIND_ICONS[contact.kind];
+  const icon = contact.kind in KIND_ICONS ? KIND_ICONS[contact.kind as keyof typeof KIND_ICONS] : null;
   return <span class={`tel-photo rond ${contact.kind} ${contact.gone ?? ''}`}>{icon ? <Icon id={icon} /> : <b aria-hidden="true">{nameOf(state, contact).charAt(0)}</b>}</span>;
 }
 export const callTo = (contactId: string): void => send({ type: 'phone_call', contactId });
@@ -52,7 +53,7 @@ export function Hint({ state, id, children }: { state: GameState; id: string; ch
 
 // --- Accueil -----------------------------------------------------------------------------------
 
-const APP_ICONS: Partial<Record<AppId, () => ComponentChildren>> = {
+const APP_ICONS: Record<AppId, () => ComponentChildren> = {
   contacts: () => <Icon id="chapeau" />, equipe: () => <Icon id="hommes" />, banque: () => <Icon id="argent" />, photo: () => <Icon id="camera" />, marche: () => <Icon id="valise" />,
   annonces: () => <Icon id="jalons" />, garage: () => <Icon id="volant" />, carte: () => <Icon id="carte" />, actus: () => <Icon id="journal" />, radio: () => <Icon id="gyrophare" />,
   contrats: () => <Icon id="dossier" />, agenda: () => <Icon id="horloge" />, messages: () => <Icon id="bulle" />, appels: () => <Icon id="telephone" />, reglages: () => <Sliders />,
@@ -120,13 +121,15 @@ function placeOf(s: GameState, c: Contact): string {
   const { manId } = c.ref, unit = s.mission?.units.find((u) => u.manId === manId);
   return unit ? `${PLACES[at]}, ${placeAt(store.api.map, unit.pos)}` : PLACES[at];
 }
-const GROUPS: [string, Contact['kind'][]][] = [
-  ['Tes hommes', ['homme']], ['Amis', ['ami']], ['Affaires', ['receleur', 'boutique', 'concessionnaire', 'avocat', 'medecin', 'mecanicien', 'informateur', 'client', 'hopital']],
-  ['En ville', ['commercant', 'locataire', 'habitant']], ['Rivaux', ['rival']],
-];
+const GROUPS = ['Tes hommes', 'Amis', 'Affaires', 'En ville', 'Rivaux'] as const;
+/** La rubrique de chaque genre. Un genre oublié ne compile pas : il manquerait au répertoire sans rien dire. Un numéro inconnu n'y est jamais. */
+const GROUP_OF: Record<Exclude<Contact['kind'], 'inconnu'>, (typeof GROUPS)[number]> = {
+  homme: 'Tes hommes', ami: 'Amis', receleur: 'Affaires', boutique: 'Affaires', concessionnaire: 'Affaires', avocat: 'Affaires', medecin: 'Affaires', mecanicien: 'Affaires',
+  informateur: 'Affaires', client: 'Affaires', hopital: 'Affaires', taxi: 'En ville', commercant: 'En ville', locataire: 'En ville', habitant: 'En ville', rival: 'Rivaux',
+};
 export function Contacts({ s }: { s: GameState }) {
-  const known = s.phone.contacts.filter((c) => c.hasNumber || c.kind === 'homme').sort((a, b) => Number(a.gone !== null) - Number(b.gone !== null) || byInterest(a, b));
-  const groups = GROUPS.map(([title, kinds]) => ({ title, list: known.filter((c) => kinds.includes(c.kind)) })).filter((g) => g.list.length);
+  const known = s.phone.contacts.filter((c) => c.hasNumber || c.kind === 'homme').sort((a, b) => Number(a.gone !== null) - Number(b.gone !== null) || Number(b.kind === 'taxi') - Number(a.kind === 'taxi') || byInterest(a, b));
+  const groups = GROUPS.map((title) => ({ title, list: known.filter((c) => c.kind !== 'inconnu' && GROUP_OF[c.kind] === title) })).filter((g) => g.list.length);
   return (
     <>
       <Head title="Contacts" />
@@ -174,7 +177,7 @@ export function Card({ s, contactId }: { s: GameState; contactId: string }) {
         {truce && <p class="tel-note">Trêve encore {spanOf(truce.until - s.time.now)}, avec son gang seulement. Les autres peuvent t'attaquer.</p>}
         <dl>
           {placeOf(s, c) && <div><dt>Où</dt><dd>{placeOf(s, c)}</dd></div>}
-          {callable && c.kind !== 'hopital' && <>
+          {callable && c.kind !== 'hopital' && c.kind !== 'taxi' && <>
             {!service && <div><dt>Humeur</dt><dd class={c.mood === 'fache' || c.mood === 'inquiet' ? 'moins' : ''}>{MOODS[c.mood]}</dd></div>}
             <div><dt>{man ? 'Loyauté' : 'Relation'}</dt><dd class="tel-jauge"><span><i style={{ width: `${relation}%` }} /></span><b class="chiffre">{relation}</b></dd></div>
           </>}

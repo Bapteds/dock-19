@@ -154,7 +154,7 @@ function one(g: CanvasRenderingContext2D, view: MapView, b: Blip, x: number, y: 
 export function whereText(s: GameState, p: Vec2): { title: string; detail: string } {
   const { map } = store.api, inside = hero(s) && insideOf(s, p);
   if (inside?.venueId && !isVenueOpen(s, inside.venueId)) return { title: inside.name, detail: 'Fermé' };
-  if (inside?.floor !== undefined) return { title: inside.name, detail: roomAt(inside, p) ?? 'Immeuble' };
+  if (inside?.floor !== undefined) return { title: inside.name, detail: roomAt(inside, p) ?? (inside.house ? 'Maison' : 'Immeuble') };
   if (inside) return { title: inside.name, detail: roomAt(inside, p) ?? 'Rez-de-chaussée' };
   const id = districtOf(map, p);
   // En pleine nature, le nom du bois ou du champ ; sinon la rue la plus proche.
@@ -168,7 +168,7 @@ function stepText(s: GameState, left: number): { what: string; where: string } |
   const up = step.floor === null ? '' : floorName(step.floor);
   switch (step.what) {
     case 'ascenseur': return { what: 'Ascenseur', where: up };
-    case 'sortir': return { what: 'Sors', where: sheetOf(s, map)?.tower.venue ? 'dans la rue' : 'de l\'immeuble' };
+    case 'sortir': return { what: 'Sors', where: sheetOf(s, map)?.tower.venue ? 'dans la rue' : sheetOf(s, map)?.tower.house ? 'de la maison' : 'de l\'immeuble' };
     case 'entrer': return left < DOORSTEP ? { what: 'Entre, puis', where: up } : null;
     case null: return target.type === 'batiment' && flatOf(map, target.buildingId) ? { what: 'Porte', where: target.buildingId.slice(-1).toUpperCase() } : null;
   }

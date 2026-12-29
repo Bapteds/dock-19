@@ -1,7 +1,7 @@
 {
   "id": "affaires",
   "name": "Le Quartier d'affaires",
-  "district": {"contour":[[244,-565],[300,-620],[380,-622],[470,-592],[548,-530],[594,-470],[598,-405],[545,-345],[400,-336],[290,-338],[222,-362],[242,-424],[246,-480]],"look":"centre","gang":null,"walkers":50,"traffic":1,"looks":{"passant_1":12,"passant_2":22,"passant_3":6,"passant_docker":0,"passante_1":12,"passante_2":14,"passante_3":14,"passante_chic":20},"controlledIncomeMult":1,"controlledAttackMult":1,"lootWeights":{}},
+  "district": {"contour":[[244,-565],[300,-620],[380,-622],[470,-592],[548,-530],[594,-470],[598,-405],[545,-345],[400,-336],[290,-338],[222,-362],[242,-424],[246,-480]],"look":"centre","gang":null,"walkers":50,"traffic":1,"looks":{"passant_1":12,"passant_2":22,"passant_3":6,"passant_docker":0,"passante_1":12,"passante_2":14,"passante_3":14,"passante_chic":20},"controlledIncomeMult":1,"controlledAttackMult":1,"neighbors": ["terrasses", "vieille", "corniche"], "lootWeights":{}},
   "terrains": [
     {"id":"affaires_esplanade","name":"Esplanade des Banques","kind":"place","points":[[389,-495],[386,-489],[381,-484],[374,-483],[367,-483],[361,-484],[354,-487],[349,-491],[345,-497],[343,-504],[344,-511],[347,-517],[352,-523],[358,-526],[365,-526],[371,-524],[378,-521],[383,-516],[388,-511],[391,-505]]},
     {"id":"affaires_jardin","name":"Jardin de la Bourse","kind":"parc","points":[[475,-521],[475,-514],[470,-509],[465,-504],[459,-500],[452,-500],[445,-501],[438,-501],[435,-506],[436,-513],[440,-519],[446,-522],[452,-526],[458,-529],[465,-528],[471,-525]]},

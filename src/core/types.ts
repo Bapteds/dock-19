@@ -158,6 +158,9 @@ export const MILESTONE_IDS = [
   'premier_contrat', 'sang_froid', 'dossier_classe', 'plan_de_la_ville', 'premier_squat', 'bon_voisin', 'relaxe', 'main_tendue',
   'sans_un_bruit', 'homme_de_parole', 'double_jeu', 'gestionnaire', 'grande_evasion', 'respecte', 'cinq_affaires',
   'dix_contrats', 'immeuble_entier', 'intouchable', 'depart', 'legende',
+  // La grande ville. Cachés tant que `soon` est vrai dans `milestones.json` (`query.content`).
+  'premier_quartier', 'trois_quartiers', 'six_quartiers', 'toute_la_ville', 'fin_des_ferrailleurs', 'fin_des_marquis', 'fin_du_cercle', 'le_doyen',
+  'train_de_nuit', 'salle_des_coffres', 'adjuge', 'grand_proprietaire',
 ] as const;
 export type MilestoneId = (typeof MILESTONE_IDS)[number];
 
@@ -174,6 +177,8 @@ export const UNLOCK_IDS = [
   'blanchiment', 'missions_equipe', 'immobilier', 'concessionnaire', 'avocat', 'galeriste', 'villas',
   // V4
   'contact_police', 'agence', 'tenor',
+  // La grande ville : ses trois coups
+  'train_fret', 'coffre_banque', 'vente_encheres',
 ] as const;
 /** Une rue à prendre, une boutique, un receleur : ouverte quand son identifiant est là. Donc ouvert, comme leurs listes. */
 export type UnlockId = string;
@@ -196,6 +201,8 @@ export const STAT_IDS = [
   'contrats_remplis', 'contrats_discrets', 'contrats_trahis', 'affaires_suivies', 'affaires_classees', 'relaxes', 'evasions',
   'respect_prison_max', 'vengeances_reglees', 'squats_amenages', 'locataires_allies', 'biens_loues', 'lieux_decouverts',
   'commanditaires_allies', 'prestiges',
+  // La grande ville. `quartiers_tenus` (les 9, alors que `quartiers_controles` ne compte que les 3 d'origine) et `rues_<gang>` se lisent dans l'état.
+  'quartiers_tenus', 'rues_ferrailleurs', 'rues_marquis', 'rues_cercle', 'doyen_battu', 'trains_braques', 'banques_braquees', 'encheres_braquees',
 ] as const;
 export type StatId = (typeof STAT_IDS)[number];
 
@@ -213,6 +220,7 @@ export const ENEMY_IDS = [
   'habitant', // civil conduit par `npc`
   // V4. Civils : secours, justice, prison. `garde_prive`, `tueur` : hostiles, faction gang sans gang.
   'secouriste', 'pompier', 'technicien', 'inspecteur', 'avocat', 'gardien', 'detenu', 'cible', 'garde_prive', 'tueur',
+  'doyen', // le Cercle ; chef de la Vieille Ville, le plus dur du jeu
 ] as const;
 /** Archétype d'une unité non jouée. */
 export type EnemyId = (typeof ENEMY_IDS)[number];
@@ -429,6 +437,12 @@ export interface SiteDef {
   id: SiteId;
   buildingId: string;
   streetId: StreetId;
+  /** Se joue sur la nappe de ce bâtiment (`TowerDef.id`), rez-de-chaussée : `interior`, `doors` et `spots` sont dans le repère du plan. */
+  towerId?: string;
+  /** Se joue dehors, dans `interior` : `doors` est vide, aucun toit à ouvrir. */
+  outdoor?: true;
+  /** Heures de la ville où le coup est garni, comme celles d'un lieu. Absent : à toute heure. */
+  hours?: [from: number, to: number];
   interior: CellRect;
   doors: Cell[];
   /** Conteneurs posés quand le lieu est garni. */
@@ -655,6 +669,8 @@ export interface QuarterFront {
   street: string;
   /** Jalon qui l'ouvre. Absent : ouverte d'emblée. */
   after?: MilestoneId;
+  /** Bâtiment qui sert de relais une fois la rue prise. Sa voiture attend sur la voie la plus proche de sa porte. Absent : pas de relais. */
+  relay?: string;
   area: CellRect; spawn: CellRect; exit: CellRect; capture: CellRect;
   enemies: [number, number][]; reinforcements: [number, number][]; police: [number, number][];
   cars: { rect: CellRect; rot: QuarterTurn }[]; blocks: { rect: CellRect; rot: QuarterTurn }[];
@@ -1012,6 +1028,8 @@ export interface TrafficState {
    * `TRAFFIC.driving.default`. À lire par `driveStyleOf(state)` (`core/traffic`). Ne vaut que pour le joueur au volant.
    */
   driveStyle?: DriveStyle;
+  /** La dernière voiture quittée par le joueur, la sienne ou volée : montrée sur la carte, elle ne disparaît pas tant qu'elle est la dernière. Absent, null : aucune. */
+  lastCar?: { vehicleId: EntityId; at: number } | null;
   /**
    * Objets légers renversés par une voiture pendant cette sortie, du plus ancien au plus récent. Vidé au départ de la suivante. Leur `id`
    * est aussi dans `takenObjects` : plus d'obstacle. Absent des anciennes sauvegardes : lire `traffic.knocked ?? []`.
@@ -1225,7 +1243,9 @@ export interface GangClash {
 export type MissionKind =
   | 'sortie' | 'braquage' | 'prise' | 'defense'
   /** V2, seulement en ville : jamais avec `start_mission`. */
-  | 'racket' | 'fourgon' | 'entrepot' | 'bijouterie' | 'livraison';
+  | 'racket' | 'fourgon' | 'entrepot' | 'bijouterie' | 'livraison'
+  /** Vague 6. Chacun porte le nom de son lieu (`SiteId`). */
+  | 'train_fret' | 'coffre_banque' | 'vente_encheres';
 export type ActionKind = Exclude<MissionKind, 'sortie'>;
 
 /** approche : pas encore repérés. action : alerte donnée. fuite : objectif rempli, il faut sortir. */
@@ -1239,6 +1259,9 @@ export type ObjectiveId =
   | 'bloquer_fourgon' | 'ouvrir_fourgon' // fourgon ; `sortir` = semer la police
   | 'vider_entrepot' // entrepôt : `progress` caisses ouvertes, `sortir` ensuite
   | 'vider_vitrines' // bijouterie : `progress` vitrines, `sortir` ensuite
+  | 'fouiller_wagons' // train : `progress` wagons, `sortir` = s'éloigner du quai
+  | 'ouvrir_salle' | 'vider_casiers' // banque : la porte, puis `progress` casiers, `sortir` ensuite
+  | 'prendre_lots' // vente : `progress` lots, `sortir` ensuite
   | 'livrer' // livraison : amener le véhicule
   | 'sortir'; // braquage ; la prise et la défense finissent sur place
 
@@ -1372,7 +1395,10 @@ export type ContainerKind =
   | 'caisse_enregistreuse' | 'coffre_fort' | 'caisse' | 'corps'
   | 'vitrine_bijoux' // bijouterie
   | 'caisse_contrebande' // entrepôt
-  | 'caisse_fonds'; // posée derrière le fourgon blindé une fois ses portes ouvertes
+  | 'caisse_fonds' // posée derrière le fourgon blindé une fois ses portes ouvertes
+  | 'wagon' // train de fret
+  | 'casier_banque' // salle des coffres
+  | 'lot_encheres'; // vente aux enchères. Les trois derniers empruntent un modèle et un son en attendant les leurs
 
 /** Tout conteneur sauf `corps` compte comme une case `basse` dans les requêtes de géométrie. */
 export interface LootContainer {
@@ -1768,7 +1794,9 @@ export type GameEvent =
   /** Réplique courte affichée au-dessus d'une unité. */
   | {
       type: 'bark'; unitId: EntityId; pos: Vec2;
-      kind: 'repere' | 'recharge' | 'couverture' | 'contourne' | 'renforts' | 'fuite' | 'panique' | 'police';
+      kind: 'repere' | 'recharge' | 'couverture' | 'contourne' | 'renforts' | 'fuite' | 'panique' | 'police'
+        /** Vague 6 : tout le groupe recule ensemble (`GangData.habit`). */
+        | 'repli' | 'repli_suite' | 'bond' | 'desordre';
     }
   /** `world` fait venir la vague s'il en reste. */
   | { type: 'reinforcements_called'; unitId: EntityId; pos: Vec2 }

@@ -78,13 +78,13 @@ export type AppId = (typeof APP_IDS)[number];
 export const FRIEND_IDS = ['serveuse', 'chauffeur', 'infirmier', 'boxeuse', 'photographe', 'docker'] as const;
 export type FriendId = (typeof FRIEND_IDS)[number];
 /** Métiers qui n'ont ni comptoir ni habitant dans la ville : ils n'existent que par leur numéro. */
-export const TRADE_IDS = ['medecin', 'mecanicien', 'informateur'] as const;
+export const TRADE_IDS = ['medecin', 'mecanicien', 'informateur', 'taxi'] as const;
 export type TradeId = (typeof TRADE_IDS)[number];
 
 /** Rubrique de la fiche. `famille` et `conquêtes` n'existent pas dans le jeu. */
 export const CONTACT_KINDS = [
   'homme', 'ami', 'habitant', 'receleur', 'boutique', 'concessionnaire', 'avocat', 'hopital', 'medecin', 'mecanicien', 'informateur',
-  'client', 'commercant', 'locataire', 'rival', 'inconnu',
+  'client', 'commercant', 'locataire', 'rival', 'inconnu', 'taxi',
 ] as const;
 export type ContactKind = (typeof CONTACT_KINDS)[number];
 
@@ -168,7 +168,7 @@ export type NoAnswerReason = (typeof NO_ANSWER_REASONS)[number];
 export const TRIP_PURPOSES = ['rejoindre', 'chercher', 'couvrir', 'rentrer', 'livrer', 'amener_voiture', 'rendezvous'] as const;
 export type TripPurpose = (typeof TRIP_PURPOSES)[number];
 
-/** Demande de venue. `vehicleId` : une voiture de `state.garage`, seulement avec 'voiture'. null : la sienne, ou à pied. */
+/** Demande de venue. `vehicleId` : une voiture de `state.garage`, seulement avec 'voiture' ; ou celle de `traffic.lastCar`, avec 'amener_voiture'. null : la sienne, ou à pied. */
 export interface TripRequest { purpose: TripPurpose; mode: 'pied' | 'voiture'; vehicleId: EntityId | null }
 
 /** Une commande d'un système existant, telle que son écran l'enverrait. Aucun champ `undefined` : elle est gardée dans l'état. */

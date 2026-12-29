@@ -17,7 +17,7 @@ import {
   type NavTarget, type RejectReason, type SimContext, type StreetId, type SystemCommand, type TextRef, type Vec2, type VehicleId,
 } from '../types';
 import { hasHomeKey } from '../property/keys';
-import { closeIncident, flatsOf, getMap, hasScene, homeById, homeState, incidentResult, openIncident, towerById } from '../world';
+import { closeIncident, flatsOf, getMap, hasScene, homeById, homeState, incidentResult, isHouse, openIncident, streetHomesOf, towerById } from '../world';
 import { changeRelation, learnNumber } from './bonds';
 import { receiveCall } from './calls';
 import { addContact, contactById, contactIdOf, noAnswerOf, relationOf } from './contacts';
@@ -110,8 +110,9 @@ function prize(state: GameState): { id: string; model: VehicleId; pos: Vec2 } | 
 }
 /** Une maison ou un appartement vraiment vide à cette heure ; la nuit, tout le monde dort chez soi, alors une boutique fermée. Ni chez le joueur, ni une chambre d'hôtel. */
 function emptyHome(state: GameState): HomeDef | null {
-  const map = getMap(), kind = (k: HomeDef['kind']) => map.homes.filter((h) => h.kind === k), flats = flatsOf(map).filter((h) => !towerById(map, h.towerId)?.venue);
-  return [...kind('logement'), ...flats, ...kind('commerce')].find((h) => homeState(state, h.id).scouted < 1 && !hasHomeKey(state, h.id) && presentAt(state, h.id).length === 0) ?? null;
+  // Les maisons des quartiers neufs après tout ce qui existait avant elles : le même appel donne la même adresse.
+  const map = getMap(), all = streetHomesOf(map), kind = (k: HomeDef['kind'], house = false) => all.filter((h) => h.kind === k && isHouse(h) === house), flats = flatsOf(map).filter((h) => !towerById(map, h.towerId)?.venue);
+  return [...kind('logement'), ...flats, ...kind('logement', true), ...kind('commerce')].find((h) => homeState(state, h.id).scouted < 1 && !hasHomeKey(state, h.id) && presentAt(state, h.id).length === 0) ?? null;
 }
 
 /** Un ami en appartement : ses créanciers l'attendent en bas, devant l'immeuble. Trop près du joueur, `world` choisit ailleurs. */
@@ -170,7 +171,7 @@ const KINDS: Record<IncidentId, Kind> = {
   },
   faux_numero: {
     answers: ['ecouter', 'non'],
-    find: (state) => { const h = emptyHome(state); return h && { ref: { type: 'inconnu', key: 'faux_numero' }, memo: { homeId: h.id }, params: { rue: h.floor === undefined ? streetName({ streetId: h.streetId, pos: h.doorOutside }) : addressOf(h.id), lieu: h.kind === 'commerce' ? 'la boutique' : h.floor === undefined ? 'la maison' : "l'appartement" } }; },
+    find: (state) => { const h = emptyHome(state); return h && { ref: { type: 'inconnu', key: 'faux_numero' }, memo: { homeId: h.id }, params: { rue: h.floor === undefined || isHouse(h) ? streetName({ streetId: h.streetId, pos: h.doorOutside }) : addressOf(h.id), lieu: h.kind === 'commerce' ? 'la boutique' : h.floor === undefined || isHouse(h) ? 'la maison' : "l'appartement" } }; },
     accept: (ctx, i) => {
       const home = homeById(getMap(), String(i.memo.homeId)), site = home?.towerId ?? home?.id;
       // Le bâtiment a disparu de la carte entre l'appel et la réponse.

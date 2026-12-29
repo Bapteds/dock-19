@@ -580,3 +580,19 @@ Parties de 3 h. Le premier ami rencontré, temps en heures depuis la rencontre. 
 ## Vu en passant
 - **Plantage rare** dans `ai/arrest.ts`, `thinkArrest` : `b.boss` vaut null et `trackOf` lit son identifiant. Une fois sur 64 parties de contrats.
 - Un homme appelé par téléphone reste où il est. Loin du joueur, il bloque le retour à la planque (`equipe_hors_zone`), et près de lui il bloque un contrat discret (`en_vue`) sans que la raison soit claire.
+
+# Vague 6, tranche 1 : les Terrasses
+
+- **Prendre une rue**, robots simples (six hommes, tirent sur le plus proche, sans abri ni pause), 60 parties, adresse 6 puis 9. Les chiffres servent à comparer les rues entre elles, un joueur fait mieux. Repli des Ferrailleurs pas encore compté.
+
+| Rue | Difficulté | Victoires |
+|---|---|---|
+| Rue de la Gare | 3 | 43 % puis 40 % |
+| Allée du Stade | 3 | 47 % puis 53 % |
+| Rue des Genêts | 3 | 35 % puis 60 % |
+| Rue des Cytises, avec le chef | 4 | 37 % puis 60 % |
+| Quai des Brumes | 4 | 68 % puis 78 % |
+
+- **Réglage final, avec le repli** (`docs/grande-carte/outils/prises.mjs`, 5 hommes de niveau 8 avec gilet, 200 à 400 prises par rue) : Stade 77 %, Genêts 70 %, Cytises 50 %. Le tableau ci-dessus date d'avant. Le levier le plus fort est `watch` : un guetteur de moins, ou un cogneur à la place d'une petite frappe, vaut 10 à 25 points. La composition du renfort compte peu.
+- **Ferrailleurs** : beaucoup de cogneurs, peu d'armes à feu. `gangBreakThreshold` à 52 : ils ont le temps de se replier, à la moitié des pertes, avant de lâcher.
+- **Galerie de nuit** : une nuit éclairée comme le jour laissait 10 s tranquilles devant un rideau dans 28 à 37 % du temps pour les boutiques du centre. Avec `HOMES.venue.night.light` autour de 0,15, essayé dans le moteur : 57 à 90 % pour le supermarché, les parfums, les vêtements et le sport, environ 30 % pour les bijoux et l'électronique, qui restent les plus risqués. Valeur retenue : 0,2.

@@ -3,41 +3,59 @@
  * est la leur. `world` change `streets[].gang` en lisant `clash_ended` dans `ctx.lastEvents`.
  * Notes dans `city.memo` : `clash_att`, `clash_def` (camps), `clash_joue`, `clash_essai`.
  */
-import { CITY } from '../../data';
-import { rectCenter } from '../query';
-import type { GameState, GangClash, GangId, MissionState, SimContext } from '../types';
+import { CITY, DISTRICTS } from '../../data';
+import { hideoutsOf } from '../property/places';
+import { distance, openRelays, rectCenter } from '../query';
+import { PLAYER_ID, type GameState, type GangClash, type GangId, type MissionState, type SimContext, type StreetId, type Vec2 } from '../types';
+import { days } from './clock';
 import {
   MIN_CAMP, RETRY, campState, dismiss, gangSquad, isFightTime, isHidden, locals, readIds, room, spaceOut, spawnCamp, teamDistance, townMission, writeIds,
 } from './common';
 
 const NOTES = ['clash_att', 'clash_def', 'clash_att_tombe', 'clash_def_tombe', 'clash_joue', 'clash_essai'];
 
-/** Gangs qui tiennent encore une rue. */
-function activeGangs(ctx: SimContext): GangId[] {
-  const { state: { streets }, map } = ctx;
-  return map.districts.map((d) => d.gang)
-    .filter((gang): gang is GangId => gang !== null && map.streetIds.some((id) => streets[id].owner === 'gang' && streets[id].gang === gang));
+/** Gangs qui peuvent venir la prendre : ils tiennent une autre rue du même quartier, ou d'un quartier voisin. */
+function neighborsOf({ state: { streets }, map }: SimContext, streetId: StreetId): GangId[] {
+  const home = map.streets[streetId].districtId, around = [home, ...(DISTRICTS[home].neighbors ?? [])], gangs = new Set<GangId>();
+  for (const id of map.streetIds) {
+    const { owner, gang } = streets[id];
+    if (owner === 'gang' && gang !== streets[streetId].gang && around.includes(map.streets[id].districtId)) gangs.add(gang);
+  }
+  return [...gangs];
+}
+/** Là où est le joueur, et là d'où il part : planque, relais, biens qui servent de planque. */
+function placesOf({ state, map }: SimContext): Vec2[] {
+  const me = townMission(state)?.units.find((u) => u.manId === PLAYER_ID), lodgings = hideoutsOf(state);
+  return [
+    ...(me ? [me.pos] : []), rectCenter(map.hideout.entrance), ...openRelays(state, map).map((r) => rectCenter(r.entrance)),
+    ...map.properties.filter((p) => lodgings.includes(p.id)).map((p) => p.door),
+  ];
 }
 
 function start(ctx: SimContext): void {
   const { state, map, rng } = ctx;
   const { city, streets, mission, time } = state;
-  const gangs = activeGangs(ctx);
   const town = townMission(state);
-  const open = map.streetIds.filter((id) => streets[id].owner === 'gang'
-    && !(mission?.sortie && mission.kind !== 'sortie' && mission.streetId === id)
-    // Pas sous les pieds de l'équipe : elle doit avoir le temps de choisir.
-    && !(town && teamDistance(town, rectCenter(map.streets[id].captureZone)) <= CITY.clash.playDistance)
+  const contested = map.streetIds.filter((id) => streets[id].owner === 'gang'
     // La rue d'un chef encore debout ne tombe que face au joueur.
     && !map.districts.some((d) => d.bossStreet === id && !state.districts[d.id].bossBeaten)
-    && gangs.some((gang) => gang !== streets[id].gang));
+    && neighborsOf(ctx, id).length > 0);
+  if (!contested.length) {
+    // Aucun voisin en face : pas de guerre ce jour-là.
+    city.nextClashAt = time.now + days(1);
+    return;
+  }
+  const open = contested.filter((id) => !(mission?.sortie && mission.kind !== 'sortie' && mission.streetId === id)
+    // Pas sous les pieds de l'équipe : elle doit avoir le temps de choisir.
+    && !(town && teamDistance(town, rectCenter(map.streets[id].captureZone)) <= CITY.clash.playDistance));
   if (!open.length) {
     city.nextClashAt = time.now + RETRY;
     return;
   }
-  const streetId = rng.pick(open);
+  const places = placesOf(ctx), near = open.filter((id) => places.some((p) => distance(p, rectCenter(map.streets[id].captureZone)) <= CITY.clash.near));
+  const streetId = rng.pick(near.length && near.length < open.length && rng.chance(CITY.clash.nearChance) ? near : open);
   const defender = streets[streetId].gang;
-  const attacker = rng.pick(gangs.filter((gang) => gang !== defender));
+  const attacker = rng.pick(neighborsOf(ctx, streetId));
   city.clash = { streetId, attacker, defender, startedAt: time.now, endsAt: time.now + CITY.clash.duration, live: false };
   spaceOut(state);
   ctx.emit({ type: 'clash_started', streetId, attacker, defender });
@@ -78,10 +96,10 @@ function bringIn(ctx: SimContext, mission: MissionState, clash: GangClash): void
   const need = Math.max(0, MIN_CAMP - guards.length);
   const attackers = Math.min(size, places - need, Math.max(MIN_CAMP, Math.ceil((places + guards.length) / 2)));
   if (attackers < MIN_CAMP) return;
-  const att = spawnCamp(ctx, mission, gangSquad(ctx, attacker, attackers), 'assaut', entries, centre, streetId, attacker);
+  const att = spawnCamp(ctx, mission, gangSquad(ctx, attacker, attackers, streetId), 'assaut', entries, centre, streetId, attacker);
   const extra = Math.min(missing, places - attackers);
   const def = extra > 0
-    ? spawnCamp(ctx, mission, gangSquad(ctx, defender, extra), 'garde', posts, rectCenter(street.playerSpawn), streetId, defender) : [];
+    ? spawnCamp(ctx, mission, gangSquad(ctx, defender, extra, streetId), 'garde', posts, rectCenter(street.playerSpawn), streetId, defender) : [];
   if (!att.length || !(guards.length + def.length)) {
     dismiss(ctx, [...att, ...def]);
     return;

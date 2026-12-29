@@ -4,9 +4,10 @@
  *
  * Deux promotions. La première, `people.count`, ne lit que les bâtiments d'origine (`origin`) et leurs portes de départ
  * (`anchors`) : agrandir la ville ne la change pas. La seconde, `people.second`, habite les bâtiments nouveaux et travaille
- * partout ; un ancien peut y gagner des proches, rien d'autre. Puis les habitants des appartements où l'on entre. Contrôle : `node tools/check-stability.mjs`.
+ * partout ; un ancien peut y gagner des proches, rien d'autre. Puis les habitants des appartements où l'on entre, et ceux des maisons
+ * des quartiers neufs (`HOMES.houses`). Contrôle : `node tools/check-stability.mjs`.
  */
-import { CLOCK, DISTRICTS, PEOPLE, TOWN, CROWD } from '../../../data';
+import { CLOCK, DISTRICTS, HOMES, PEOPLE, TOWN, CROWD } from '../../../data';
 import DATA from '../../../data/people.json';
 import { distance, rectCenter } from '../../query';
 import type {
@@ -115,8 +116,8 @@ function build(): Roster {
     }
     employ(seats.slice(start), open, origin);
   };
-  /** Travail, habitudes et proches de ceux qui arrivent. `tower` : immeuble où l'on monte ; il ne dépend que de lui-même, en ouvrir un autre ne le change pas. */
-  const employ = (group: Seat[], open: (id: string) => boolean, origin: boolean, tower?: string) => {
+  /** Travail, habitudes et proches de ceux qui arrivent. `tower` : immeuble où l'on monte ; il ne dépend que de lui-même, en ouvrir un autre ne le change pas. `lane` : les maisons d'à côté, déjà habitées. */
+  const employ = (group: Seat[], open: (id: string) => boolean, origin: boolean, tower?: string, lane: readonly Seat[] = []) => {
     const places = [...kinds].filter(([id]) => open(id)), ofKind = (kind: PlaceKind) => places.filter(([, k]) => k === kind).map(([id]) => id);
     const shops = places.filter(([, k]) => isShop(k)).map(([id]) => id), bars = ofKind('bar'), nights = ofKind('nuit'), offices = ofKind('bureau');
     // Travail : chacun son tour, pour qu'aucun commerce ne reste sans personne. Les horaires de la V3 ne conviennent pas à un bar.
@@ -139,14 +140,14 @@ function build(): Roster {
     for (const s of group) { roster.byKey.set(s.key, s); file(roster.staff, s.workplaceId, s); file(roster.tenants, s.buildingId, s); }
     // Le propriétaire passe avant ses employés, un ancien avant un nouveau : le patron d'un lieu ne change pas.
     for (const list of roster.staff.values()) list.sort((a, b) => Number(b.origin) - Number(a.origin) || Number(b.keeper) - Number(a.keeper) || a.index - b.index);
-    tie(roster, group, tower !== undefined);
+    tie(roster, group, tower !== undefined, lane);
   };
   settle(true, PEOPLE.count, isFirst, isFirst);
   settle(false, PEOPLE.second.count, isNew, () => true);
 
   // Appartements où l'on entre : toujours après tous les autres, qui ne voient rien changer. Horaires de `residents.ts`, comme dans les maisons.
   for (const t of map.towers) {
-    if (t.venue) continue;
+    if (t.venue || t.house) continue;
     const start = seats.length;
     for (const h of flatsOf(map)) {
       if (h.towerId !== t.id) continue;
@@ -154,11 +155,18 @@ function build(): Roster {
     }
     if (seats.length > start) employ(seats.slice(start), () => true, false, t.id);
   }
+  // Les maisons des quartiers neufs, après tous les immeubles : une par une, dans l'ordre de la liste, qui ne s'allonge que par la fin.
+  const lane = seats.length;
+  for (const { id } of HOMES.houses) {
+    const start = seats.length, homeId = `${id}/0/maison`;
+    for (const r of residentsOf(homeId)) add({ key: r.id, homeId, buildingId: id, dwelling: homeId, job: r.job, first: r, keeper: false }, false);
+    if (seats.length > start) employ(seats.slice(start), () => true, false, id, seats.slice(lane, start));
+  }
   return roster;
 }
 
-/** 2 à 6 liens chacun, toujours dans les deux sens. `group` : la promotion qui arrive ; elle peut se lier à la précédente. `local` : ses voisins sont ceux de l'immeuble. */
-function tie({ seats, anchors, staff, tenants }: Roster, group: readonly Seat[], local: boolean): void {
+/** 2 à 6 liens chacun, toujours dans les deux sens. `group` : la promotion qui arrive ; elle peut se lier à la précédente. `local` : ses voisins sont ceux de l'immeuble, ou de `lane`. */
+function tie({ seats, anchors, staff, tenants }: Roster, group: readonly Seat[], local: boolean, lane: readonly Seat[]): void {
   const { min, max, neighborWeight, colleagueWeight } = PEOPLE.links;
   const knows = (a: Seat, b: Seat) => a.links.some((l) => l.to === b.index);
   const link = (a: Seat, b: Seat, kind: LinkKind) => { a.links.push({ to: b.index, kind }); b.links.push({ to: a.index, kind }); };
@@ -171,7 +179,7 @@ function tie({ seats, anchors, staff, tenants }: Roster, group: readonly Seat[],
   for (const a of group) {
     const rng = rngOf(`liens:${a.key}`), want = rng.int(min, max);
     while (a.links.length < want) {
-      let near = free(a, tenants.get(a.buildingId) ?? []);
+      let near = free(a, lane.length ? lane : tenants.get(a.buildingId) ?? []);
       if (!near.length && !local) near = free(a, seats).sort((p, q) => gap(a, p) - gap(a, q)).slice(0, 6);
       const mates = free(a, a.workplaceId ? staff.get(a.workplaceId) ?? [] : []).filter((b) => !local || b.origin || b.buildingId === a.buildingId);
       if (!near.length && !mates.length) break;

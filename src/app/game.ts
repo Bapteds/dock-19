@@ -87,7 +87,7 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
       resetView();
       const state = createNewGame(Math.floor(Math.random() * 2 ** 31));
       warmPeople(state);
-      sim = createSim(state);
+      sim = createSim(state, () => performance.now());
       track?.started();
     },
     async continueGame() {
@@ -98,7 +98,7 @@ export async function startGame(canvas: HTMLCanvasElement, uiRoot: HTMLElement):
       resetView();
       // Pendant le chargement, et non au premier pas en ville.
       warmPeople(loaded.file.state);
-      sim = createSim(loaded.file.state);
+      sim = createSim(loaded.file.state, () => performance.now());
       if (loaded.notice) ui.notice(loaded.notice);
       return { status: 'ok', offline: offline.seconds >= GAP_OFFLINE ? offline : null, recovered: loaded.recovered ?? false };
     },

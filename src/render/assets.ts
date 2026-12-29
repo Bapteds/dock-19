@@ -380,7 +380,7 @@ export async function loadLibrary(onProgress: (ratio: number) => void, first: Re
         const entry = later.get(id);
         if (!entry || coming.has(id)) continue;
         coming.add(id);
-        void take(id, entry).then(() => { coming.delete(id); later.delete(id); });
+        void take(id, entry).then(() => settle(id));
       }
     },
     ready(ids) {

@@ -14,7 +14,7 @@ import type { Overlay } from './overlay';
 import { guardClicks } from './input';
 import { store } from './store';
 import { selectAll, selected } from './orders';
-import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, emptyText, foesText, int, isFlat, itemData, missionTitle, money, pct, targetName, unlockName } from './text';
+import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, agree, clock, dec, emptyText, foesText, inner, int, isFlat, itemData, missionTitle, money, pct, targetName, theStreet, unlockName } from './text';
 import { discovered, placeWorth, refresh, rewarm } from './map';
 import { PHONE_OPEN, V4_OPEN, civicOf } from '../core/query';
 import { handleV4 } from './events-v4';
@@ -23,15 +23,24 @@ import { jailed, openPrison } from './prison';
 import { wasJudged } from './trial';
 import { handleTower } from './events-tower';
 import { dealerRefusal, handleDealers } from './dealers';
-import { handleVenues } from './venues';
+import { handleVenues, shutterOf } from './venues';
+import { handleTaxi, taxiRefusal, toldByPhone } from './taxi';
 import { lockOf } from './tower';
+import { streetHeld } from './income';
+import { lotOf } from '../core/world';
 
-const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string> = {
-  repere: 'Là-bas !', recharge: 'Je recharge !', couverture: 'À couvert !', contourne: 'Je contourne !',
+const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string | readonly string[]> = {
+  repere: 'Là-bas !', recharge: 'Je recharge !', couverture: 'À couvert !', contourne: 'Je contourne !', repli: 'On recule tous, derrière !',
   renforts: 'Ramenez du monde !', fuite: 'On se tire !', panique: 'Au secours !', police: 'Police ! Lâchez ça !',
+  repli_suite: ['À nous, on suit !', 'On recule aussi !'], bond: ['Avance, je couvre !', 'Vas-y, je te couvre !'], desordre: ['On est coupés !', 'On n\'est plus ensemble !'],
 };
+/** Les variantes alternent. */
+let said = 0;
+const barkOf = (kind: keyof typeof BARKS): string => { const text = BARKS[kind]; return typeof text === 'string' ? text : text[said++ % text.length]!; };
 /** Phrases qui apprennent quelque chose au joueur : elles passent avant les autres. */
-const INFORMS = new Set<keyof typeof BARKS>(['renforts', 'fuite', 'police']);
+const INFORMS = new Set<keyof typeof BARKS>(['renforts', 'fuite', 'police', 'repli', 'repli_suite', 'bond', 'desordre', 'contourne']);
+/** Il répond à un bonjour : poli, puis content de le voir. */
+const HELLO: readonly (readonly string[])[] = [['Bonjour.', 'Salut.', 'Mmh. Bonjour.'], ['Ah, salut toi !', 'Content de te voir !', 'Salut ! Ça va ?']];
 const POLICE_TEXT: Record<number, string> = {
   1: 'Une patrouille arrive', 2: 'Deux voitures, fusils à pompe et barrages', 3: 'L\'unité d\'intervention est en route',
 };
@@ -94,9 +103,9 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
     switch (e.type) {
       case 'command_rejected':
         // Touches envoyées pendant que la sortie se terminait : personne n'a rien demandé.
-        if (e.command.type === 'player_intent' || e.command.type === 'drive') break;
+        if (e.command.type === 'player_intent' || e.command.type === 'drive' || toldByPhone(state, e.command)) break;
         store.sound('refus');
-        store.toast(dealerRefusal(state, e.command, e.reason) ?? REASONS[e.reason], 'mauvais');
+        store.toast(dealerRefusal(state, e.command, e.reason) ?? taxiRefusal(state, e.command, e.reason) ?? REASONS[e.reason], 'mauvais');
         break;
       case 'order_failed': {
         const unit = mine(e.unitId);
@@ -109,7 +118,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         // Il l'a vu, mais il lui dit de partir : personne n'est encore appelé.
         const warns = e.kind === 'repere' && isWarning(state, by);
         if (warns && isAttacked(state)) break;
-        overlay.bark(warns ? 'Dégage d\'ici !' : BARKS[e.kind], e.unitId, e.pos, warns || INFORMS.has(e.kind));
+        overlay.bark(warns ? 'Dégage d\'ici !' : barkOf(e.kind), e.unitId, e.pos, warns || INFORMS.has(e.kind));
         break;
       }
       case 'mission_started':
@@ -266,11 +275,19 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'street_attack_warning':
         store.sound('refus');
         // L'alerte à décompte reste affichée : ce titre ne fait que la signaler.
-        store.announce(`${STREETS[e.streetId].name} va être attaquée`, `Assaut dans ${Math.round(MISSIONS.defense.warning / 60)} minutes`, 'gang', 1);
+        store.announce(`${STREETS[e.streetId].name} va être ${theStreet(STREETS[e.streetId].name).startsWith('le ') ? 'attaqué' : 'attaquée'}`, `Assaut dans ${clock(e.at - state.time.now)}`, 'gang', 1);
         break;
       case 'street_lost':
-        store.toast(`${STREETS[e.streetId].name} est tombée aux mains du gang`, 'mauvais');
+        store.toast(`Rue perdue : ${STREETS[e.streetId].name}, reprise par ${inner(GANGS[state.streets[e.streetId].gang].name)}`, 'mauvais');
         break;
+      case 'street_captured': {
+        // Une rue sans local : ce qu'elle apporte ne se voit nulle part ailleurs en ville. Son relais a sa propre phrase.
+        if (lotOf(e.streetId)) break;
+        const shops = store.api.map.shops.filter((x) => x.streetId === e.streetId).length;
+        store.toast(`${STREETS[e.streetId].name} : +${dec(streetHeld(state, e.streetId).money)} $ par minute${shops ? `, ${shops} commerce${shops > 1 ? 's' : ''} à protéger` : ''}`, 'bon');
+        break;
+      }
+      case 'greeted': overlay.say(HELLO[Number(e.warm)]![e.unitId % HELLO[0]!.length]!, e.unitId, e.pos, e.warm ? 'bon' : ''); break;
       case 'bribe_paid': store.toast('Les regards se détournent', 'bon'); break;
       // --- Ville ---
       // La liste « en ville » et la carte donnent déjà le lieu et le temps : un simple message.
@@ -279,8 +296,8 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         if (e.success) store.toast(`${CITY.events.types[e.kind].name} : c'est réglé`, 'bon');
         else if (state.city.events.find((x) => x.id === e.eventId)?.memo.perdue === true) store.toast(`${CITY.events.types[e.kind].name} : la police a perdu, c'est raté`, 'mauvais');
         break;
-      case 'clash_started': store.toast(`Guerre : ${GANGS[e.attacker].name} contre ${GANGS[e.defender].name.toLowerCase()}, ${STREETS[e.streetId].name}`); break;
-      case 'clash_ended': store.toast(`${STREETS[e.streetId].name} : ${GANGS[e.winner].name.toLowerCase()} l'emportent`.replace(/la famille l'emportent/, 'la Famille l\'emporte')); break;
+      case 'clash_started': store.toast(`Guerre : ${inner(GANGS[e.attacker].name)} contre ${inner(GANGS[e.defender].name)}, ${STREETS[e.streetId].name}`); break;
+      case 'clash_ended': store.toast(`${STREETS[e.streetId].name} : ${agree(inner(GANGS[e.winner].name), 'l\'emporte', 'l\'emportent')}`); break;
       case 'shop_called':
         store.sound('refus');
         store.announce('Un commerçant appelle à l\'aide', `${SHOPS[e.shopId].name} : il te paie pour ça`, 'gang', 1);
@@ -292,11 +309,11 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'shop_lost': store.toast(`${SHOPS[e.shopId].name} : il ne paie plus`, 'mauvais'); break;
       case 'boss_engaged': {
         const boss = unitById(state, e.unitId);
-        store.announce(boss?.name ?? 'Le chef est là', `Il tient ${DISTRICTS[e.districtId].name.replace(/^L/, 'l')}`, 'gang', 2);
+        store.announce(boss?.name ?? 'Le chef est là', `Il tient ${inner(DISTRICTS[e.districtId].name)}`, 'gang', 2);
         break;
       }
-      case 'district_controlled': store.announce(`${DISTRICTS[e.districtId].name} est à nous`, 'Quartier contrôlé : plus d\'argent, moins d\'attaques', 'equipe', 3); break;
-      case 'district_lost': store.toast(`${DISTRICTS[e.districtId].name} n'est plus sous contrôle`, 'mauvais'); break;
+      case 'district_controlled': store.announce(agree(DISTRICTS[e.districtId].name, 'est à nous', 'sont à nous'), 'Quartier contrôlé : plus d\'argent, moins d\'attaques', 'equipe', 3); break;
+      case 'district_lost': store.toast(agree(DISTRICTS[e.districtId].name, 'n\'est plus sous contrôle', 'ne sont plus sous contrôle'), 'mauvais'); break;
       case 'relay_opened': store.toast(`Relais ouvert, ${STREETS[e.streetId].name} : tu peux y rentrer et en repartir`, 'bon'); break;
       case 'alarm_started': {
         // Le même compte que celui de l'écran : la sonnerie, puis la route. Rien à compter si la police est déjà après lui.
@@ -319,8 +336,8 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       case 'home_scouted': store.toast(isFlat(e.homeId) ? FACTS[e.fact](state, e.homeId).replace('Observée', 'Observé') : FACTS[e.fact](state, e.homeId), 'bon'); break;
       case 'lock_result':
         store.sound(e.hit ? 'valide' : 'refus');
-        if (e.open) store.toast('La serrure cède', 'bon');
-        else if (!e.hit && !lockOf(state)) store.toast('Serrure manquée : tu as fait du bruit', 'mauvais');
+        if (e.open) store.toast(state.homes.active && shutterOf(state, state.homes.active.homeId) ? 'Le rideau cède' : 'La serrure cède', 'bon');
+        else if (!e.hit && !lockOf(state)) store.toast(state.homes.active && shutterOf(state, state.homes.active.homeId) ? 'Rideau manqué : tu as fait du bruit' : 'Serrure manquée : tu as fait du bruit', 'mauvais');
         break;
       case 'furniture_opened':
         overlay.say(e.money >= 1 ? `+${money(e.money)}` : e.goods.length ? `${e.goods.length} objet${e.goods.length > 1 ? 's' : ''}` : 'Vide', null, e.pos, e.money >= 1 ? 'sale' : 'bon');
@@ -421,6 +438,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
     handleTower(e, events, state, overlay);
     handleDealers(e, state);
     handleVenues(e, state);
+    handleTaxi(e, state);
     if (V4_OPEN) handleV4(e, state, overlay);
     if (PHONE_OPEN) handlePhone(e, state);
   }

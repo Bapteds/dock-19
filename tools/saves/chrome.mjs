@@ -13,7 +13,9 @@ const shots = process.argv.find((a) => a.startsWith('--captures='))?.slice(11), 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms)), cash = JSON.parse(old).state.resources.money;
 let bad = 0; const ok = (good, text, more = '') => { if (!good) bad++; console.log(`${good ? 'ok   ' : 'ECHEC'} ${text}${more !== '' ? ` : ${more}` : ''}`); return good; };
 if (shots) mkdirSync(shots, { recursive: true });
-const server = await createServer({ root: ROOT, cacheDir: join(tmpdir(), 'clan-save-chrome'), server: { port: 5231, strictPort: false, hmr: false, watch: null }, logLevel: 'error' }); await server.listen();
+const server = await createServer({ root: ROOT, cacheDir: join(tmpdir(), 'clan-save-chrome'), server: { port: 5231, strictPort: false, hmr: false, watch: null }, logLevel: 'error' });
+await server.watcher.close(); // un fichier de src écrit par un autre pendant l'essai ferait recharger la ville à moitié
+await server.listen();
 const url = server.resolvedUrls.local[0], profile = mkdtempSync(join(tmpdir(), 'clan-profil-'));
 const open = async (dir, setup) => {
   const ctx = await chromium.launchPersistentContext(dir, { ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }), headless: true, viewport: { width: 1280, height: 800 }, args: ['--enable-gpu', '--ignore-gpu-blocklist', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])] });

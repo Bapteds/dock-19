@@ -29,6 +29,7 @@ const door = {
   },
 };
 const server = await createServer({ root: ROOT, plugins: [door], cacheDir: join(tmpdir(), 'clan-lieux'), server: { port: 5211, strictPort: false, hmr: false, watch: null }, logLevel: 'error' });
+await server.watcher.close(); // un fichier de src écrit par un autre pendant l'essai ferait recharger la ville à moitié
 await server.listen();
 const browser = await chromium.launch({ ...(process.env.CHROME_PATH ? { executablePath: process.env.CHROME_PATH } : { channel: 'chrome' }), headless: true, args: ['--enable-gpu', '--ignore-gpu-blocklist', '--mute-audio', ...(process.platform === 'darwin' ? ['--use-angle=metal'] : [])] });
 try {

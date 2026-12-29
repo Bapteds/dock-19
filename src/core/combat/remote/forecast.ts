@@ -7,7 +7,7 @@ import {
   type EntityId, type Forecast, type GameState, type HeldWeaponId, type RejectReason, type RemoteKind, type RemotePlan,
   type RemoteTarget, type StreetId, type UnitStats, type Vec2,
 } from '../../types';
-import { getMap, homeDef, remotePlace, streetDifficulty, streetFoes, type Foes } from '../../world';
+import { getMap, homeDef, isHouse, remotePlace, streetDifficulty, streetFoes, streetHomesOf, type Foes } from '../../world';
 import { isOwned } from '../../world/home/facts';
 import { ruinRisk, safeDues } from '../../world/racket';
 import { openBases } from '../../world/turf';
@@ -35,7 +35,8 @@ function checkTarget(state: GameState, { kind, target }: RemotePlan): RejectReas
   const { now } = state.time;
   if (!TARGETS[kind].includes(target.type) || !remotePlace(target)) return 'introuvable';
   // Pas encore d'équipe envoyée dans un appartement : il faut y monter soi-même.
-  if (target.type === 'maison' && homeDef(target.homeId)?.towerId) return 'introuvable';
+  const home = target.type === 'maison' ? homeDef(target.homeId) : null;
+  if (home?.towerId !== undefined && !isHouse(home)) return 'introuvable';
   const { unlock } = REMOTE.kinds[kind];
   if (unlock && !state.unlocks.includes(unlock)) return 'verrouille';
   // Celle qui rentre avec l'argent compte encore : la cible n'est notée comme visitée qu'à son retour.
@@ -99,7 +100,7 @@ export function teamTargets(state: GameState, kind: RemoteKind): { target: Remot
   const all: RemoteTarget[] = [
     ...(types.includes('rue') ? map.streetIds.map((streetId): RemoteTarget => ({ type: 'rue', streetId })) : []),
     ...(types.includes('commerce') ? map.shops.map((x): RemoteTarget => ({ type: 'commerce', shopId: x.id })) : []),
-    ...(types.includes('maison') ? map.homes.map((x): RemoteTarget => ({ type: 'maison', homeId: x.id })) : []),
+    ...(types.includes('maison') ? streetHomesOf(map).map((x): RemoteTarget => ({ type: 'maison', homeId: x.id })) : []),
   ];
   const shut = !state.unlocks.includes('missions_equipe');
   return all.map((target) => ({ target, reason: checkTarget(state, { kind, target, manIds: [], stance: 'prudent' }) }))

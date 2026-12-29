@@ -15,7 +15,7 @@ import { isAccident, isAccidentBody, openAccident } from './accident';
 import { GRAVITY, HEARD, num, placeIn, addStep, inSight, inline, isOpen, lastAct, outing, person, personIdOf, putClue, range, sceneOf, victimName, streetName } from './common';
 import { bodiesOf, callEmergency } from './emergency';
 import { found, heardAt, heardPlace, planBurglary, planHome, planStreet, replan, seesDoor, witnessed } from './discover';
-import { dwellerOf, gap, isIndoors, lodgingOf, placeIdAt, setLodging, strangerUnit, towerAt, upstairsName, workerName } from './place';
+import { dwellerOf, gap, inBlock, isIndoors, lodgingOf, placeIdAt, setLodging, strangerUnit, towerAt, upstairsName, workerName } from './place';
 import { callerOf, hearers, markCalled, noteCallers, sawInside, sawIt, showsFace, watchers, type Caller } from './sight';
 import { addTraceAt } from './traces';
 
@@ -98,9 +98,9 @@ export function open(ctx: SimContext, r: CrimeReport, war = false): CaseFile {
     return old;
   }
   makeRoom(ctx);
-  const upstairs = isUpstairs(r.pos), home = homeById(map, r.buildingId), tower = towerAt(map, r.pos)?.id;
+  const upstairs = inBlock(r.pos), home = homeById(map, r.buildingId), tower = towerAt(map, r.pos)?.id;
   const file: CaseFile = {
-    id: newId(state), kind: r.kind, status: 'cache', at: now, pos: { ...r.pos }, streetId: upstairs ? map.buildings.find((b) => b.id === tower)?.streetId ?? null : streetAt(map, r.pos), buildingId: r.buildingId, victim: r.victim,
+    id: newId(state), kind: r.kind, status: 'cache', at: now, pos: { ...r.pos }, streetId: isUpstairs(r.pos) ? map.buildings.find((b) => b.id === tower)?.streetId ?? null : streetAt(map, r.pos), buildingId: r.buildingId, victim: r.victim,
     bodyId: r.bodyId, byPlayer: r.byPlayer, manIds: [...r.manIds], heatPaid: r.heatPaid,
     discovery: { stage: 'silence', nextAt: null, byId: null, gestures: [], door: home ? doorState(state, home.id) : 'ouverte', enterChance: 0, missing: false },
     steps: [], clues: [], inspectorId: null, progress: 0, nextAt: null, suspects: [], known: false, warrant: null,

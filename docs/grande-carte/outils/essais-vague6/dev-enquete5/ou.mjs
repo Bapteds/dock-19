@@ -1,0 +1,2 @@
+import { readFileSync } from 'node:fs'; const r = process.argv.slice(2).map((f) => JSON.parse(readFileSync(f)));
+for (const k of ['stopsNear', 'comeFromBase', 'callEmergency', 'spawnAboard', 'drive', 'fieldOf', 'nearestBase', 'prepareBases']) console.log(k, r[0][k].map((_, i) => [i, Math.min(...r.map((x) => x[k][i]))]).sort((a, b) => b[1] - a[1]).slice(0, 6).map(([i, v]) => `#${i}:${v}`).join(' '));

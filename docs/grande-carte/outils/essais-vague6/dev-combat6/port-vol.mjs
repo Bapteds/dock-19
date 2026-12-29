@@ -1,0 +1,14 @@
+// Vol du camion a quai, joueur dans le passage, fermeture, sauvegarde en route.
+import {pathToFileURL} from 'node:url'; const {W:V,JEU,T,C}=await import(pathToFileURL(new URL(`m-fin.mjs`,import.meta.url).pathname)); const map=V.getMap(); const chaud=JEU.createWarmUp(); while(!chaud());
+const cas=process.argv[2], g=+(process.argv[3]??2); let S=JEU.createNewGame(g), sim=JEU.createSim(S); sim.dispatch({type:'enter_city',streetId:map.hideout.streetId,followerIds:[]}); sim.update(.0500001);
+S.time.now=cas==='ferme'?0:720; if(cas==='ferme')for(let k=0;k<9000;k++){S.time.now=k; if(V.isVenueOpen(S,'fonderies_capitainerie')&&!V.isVenueOpen({...S,time:{...S.time,now:k+30}},'fonderies_capitainerie')){break;}}
+const me=()=>S.mission.units.find(u=>u.faction==='equipe'), put=(x,z)=>{const u=me();u.pos={x,z};u.prevPos={...u.pos};u.path=[];u.order=null;}; put(-306,131.5); let last='', t0=S.time.now, vol=null, sauve=false, ref=null;
+for(let i=0;i<20*220;i++){ const u=me(); if(!u){console.log('fin',i);break;} u.hp=u.stats.maxHp; if(S.phone)S.phone.nextIncidentAt=1e9; if(cas==='passage'&&i<20*150&&(i%4===0)){const [px,pz]=(process.argv[4]??'-306.5,146').split(',').map(Number);put(px,pz);} else if(cas==='passage'&&i===20*150)put(-290,140); else if(i%200===0&&!u.vehicleId&&!vol)put(-306,131.5);
+ let v=S.traffic.vehicles.find(v=>v.memo.port)??S.traffic.vehicles.find(v=>v.id===vol);
+ if(cas==='vol'&&!vol&&v?.memo.port==='quai'){ vol=v.id; const h=v.heading; put(v.pos.x+Math.cos(h)*1.7,v.pos.z-Math.sin(h)*1.7); sim.dispatch({type:'order',unitIds:[u.id],order:{type:'monter',vehicle:v.id}}); }
+ if(vol&&u.vehicleId===vol) sim.dispatch({type:'drive',vehicleId:vol,input:{throttle:-1,steer:0,brake:false}});
+ if(cas==='sauve'&&process.env.RELIT&&i===20*(+(process.argv[4]??15))){ S=JSON.parse(JSON.stringify(S)); sim=JEU.createSim(S); }
+ const ev=sim.update(.0500001); if(ref){ref.sim.update(.0500001);}
+ for(const e of ev) if(/crash|run_over|stolen|rejected/.test(e.type)&&(e.vehicleId===v?.id||e.type==='command_rejected')) console.log((i/20).toFixed(1),e.type,e.reason??'',e.unitId??'');
+ if(cas==='passage'&&v&&i<20*150){globalThis.PR=Math.min(globalThis.PR??99,C.bodyDistance(v,me().pos));} const G=T.portGate(S,map), k=`${v?.memo.port??v?.role??'-'} ${v?.mode} barriere ${G.moving??(G.open?'haut':'bas')} ouvert ${V.isVenueOpen(S,'fonderies_capitainerie')} moi ${me()?.vehicleId??''}`; if(k!==last){console.log((i/20).toFixed(1),k,v?.pos.x.toFixed(1),v?.pos.z.toFixed(1),v?.speed.toFixed(1)); last=k;} }
+if(ref){ const a=JSON.stringify(S.traffic),b=JSON.stringify(ref.S.traffic); console.log('identique apres relecture',a===b); if(a!==b){for(let q=0;q<a.length;q++)if(a[q]!==b[q]){console.log(a.slice(q-80,q+80),'\n',b.slice(q-80,q+80));break;}} } const {createHash}=await import('node:crypto'); console.log('empreinte',createHash('md5').update(JSON.stringify([S.traffic,S.mission.units,S.crowd])).digest('hex'),'plus pres',globalThis.PR); process.exit();

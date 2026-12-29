@@ -1,0 +1,3 @@
+import { ROOT, charge, oublie } from '/Users/baptiste/Desktop/game-solo/tools/check-ville.mjs';
+const { ville: V, file } = await charge({ plus: `export * as W from ${JSON.stringify(`${ROOT}src/core/world/index.ts`)};` }); oublie(file);
+const map = V.W.getMap(), l = V.W.flatsOf(map).filter((h) => h.kind === 'logement' && h.floor > 0); const vu = new Map(); for (const h of l) { const p = V.W.interiorOf(map, h.id), k = p.rooms.map((r) => `${r.module}${r.rect.w}x${r.rect.d}`).join(' ') + (p.spots.some((s) => s.use === 'fauteuil') ? ' +siège' : ' sans siège'); vu.set(k, [...(vu.get(k) ?? []), h.id]); } console.log(l.length, vu.size); for (const [k, v] of vu) console.log(v.length, v[0], k); process.exit(0);

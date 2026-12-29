@@ -1,0 +1,6 @@
+import { createRequire } from 'node:module'; import { pathToFileURL } from 'node:url'; const R = '/Users/baptiste/Desktop/game-solo', D = '/private/tmp/claude-501/s/305275674002/scratchpad/dev-telephone5', req = createRequire(`${R}/package.json`);
+const { build, preview } = await import(pathToFileURL(`${R}/node_modules/vite/dist/node/index.js`).href), { chromium } = req('playwright-core'), outDir = `${D}/dist`; const errors = [];
+await build({ root: R, logLevel: 'error', build: { outDir, emptyOutDir: true } });
+const s = await preview({ root: R, logLevel: 'error', build: { outDir }, preview: { port: 4391, open: false } }), b = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-gpu', '--ignore-gpu-blocklist', '--use-angle=metal'] });
+const p = await b.newPage(); p.on('console', (m) => { if (m.type() === 'error') errors.push(m.text()); }); p.on('pageerror', (e) => errors.push(e.message));
+await p.goto(s.resolvedUrls.local[0]); await p.waitForSelector('html[data-ready="1"]', { state: 'attached', timeout: 30000 }).catch(() => errors.push('pas prêt en 30 s')); await b.close(); await s.close(); console.log(errors.length ? `ECHEC ${errors.join(' | ')}` : 'version construite : chargée sans erreur'); process.exit(errors.length ? 1 : 0);

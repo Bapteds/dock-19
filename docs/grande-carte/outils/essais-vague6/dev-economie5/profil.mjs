@@ -1,0 +1,9 @@
+// node profil.mjs <bundle> <scenario> <graine> <pas> : qui prend le temps de ce pas.
+import { Session } from 'node:inspector/promises'; import { readFileSync, writeFileSync } from 'node:fs'; import { execFileSync } from 'node:child_process'; const W=new URL('.',import.meta.url).pathname;
+const [,,n,s,g,pas]=process.argv; 
+let src=readFileSync(W+'jeu.mjs','utf8').replace("const a=performance.now(); sim.update(D);","if(i===CIBLE) await SE.post('Profiler.start'); const a=performance.now(); sim.update(D); if(i===CIBLE){ const d=performance.now()-a; const {profile:p}=await SE.post('Profiler.stop'); (await import('node:fs')).writeFileSync(W+'prof.json',JSON.stringify({d,p})); process.exit(); }").replace("const t=[]","import {Session} from 'node:inspector/promises'; const SE=new Session(); SE.connect(); await SE.post('Profiler.enable'); await SE.post('Profiler.setSamplingInterval',{interval:60}); const CIBLE="+pas+"; const t=[]").replace('console.log(JSON','//');
+writeFileSync(W+`p-${s}${g}-${pas}.mjs`,src);
+for(let r=0;r<2;r++){ execFileSync('node',[W+`p-${s}${g}-${pas}.mjs`,n,s,g,String(+pas+1)],{maxBuffer:1e9}); const {d,p}=JSON.parse(readFileSync(W+'prof.json'));
+const par=new Map(),by=new Map(p.nodes.map(n=>[n.id,n])),tot=new Map(),self=new Map(); for(const n of p.nodes) for(const c of n.children??[]) par.set(c,n);
+p.samples.forEach((x,j)=>{const seen=new Set(),dt=p.timeDeltas[j]/1000; const f0=by.get(x).callFrame.functionName; self.set(f0,(self.get(f0)??0)+dt); for(let n=by.get(x);n;n=par.get(n.id)){const f=n.callFrame.functionName;if(f&&!seen.has(f)){seen.add(f);tot.set(f,(tot.get(f)??0)+dt);}}});
+const top=(m,k)=>[...m].filter(([f])=>!/root|program|idle/.test(f)).sort((a,b)=>b[1]-a[1]).slice(0,k).map(([f,t])=>f+' '+t.toFixed(1)).join(', '); console.log(s,g,'#'+pas,d.toFixed(1),'ms |',top(tot,28),'\n  propre :',top(self,8)); }

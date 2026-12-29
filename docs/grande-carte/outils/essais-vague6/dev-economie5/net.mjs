@@ -1,0 +1,3 @@
+import { pathToFileURL } from 'node:url'; const W=new URL('.',import.meta.url).pathname; const {W:V,NET}=await import(pathToFileURL(W+`m-${process.argv[2]}.mjs`));
+const net=NET.netOf(V.getMap()); let used=net.out.filter(o=>o.length).length; console.log('noeuds',net.nodes.length,'reliés',used,'arêtes',net.edges.length,'lieux',net.spotNode.length,'bâtiments',V.getMap().buildings.length);
+const ts=[]; for(let i=0,k=0;k<200;i+=7){const n=i%net.nodes.length; if(!net.out[n].length)continue;k++; net.routes.clear(); const a=performance.now(); NET.routeTo(net,n); ts.push(performance.now()-a);} ts.sort((a,b)=>a-b); console.log('routeTo médiane',ts[100].toFixed(2),'min',ts[0].toFixed(2),'99%',ts[197].toFixed(2));

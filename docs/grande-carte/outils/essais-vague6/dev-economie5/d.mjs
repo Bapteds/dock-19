@@ -1,0 +1,2 @@
+const {W,JEU}=await import('./m-relire.mjs'), map=W.getMap(); const S=JEU.createNewGame(12),sim=JEU.createSim(S); sim.dispatch({type:'enter_city',streetId:map.hideout.streetId,followerIds:[]}); let p='';
+for(let i=0;i<400;i++){const ev=sim.update(0.05+1e-9); for(const e of ev) if(/reject|mission|phase|down|arrest|sortie/.test(e.type)) console.log(i,JSON.stringify(e).slice(0,200)); if(S.phase!==p){p=S.phase;console.log(i,p);} } process.exit();

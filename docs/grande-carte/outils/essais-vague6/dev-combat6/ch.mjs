@@ -1,0 +1,1 @@
+import './horloge.mjs'; const {JEU}=await import(`./m-${process.argv[2]}.mjs`); const t=HORLOGE(); const c=JEU.createWarmUp(); while(!c()); console.log(process.argv[2],(HORLOGE()-t).toFixed(0)); process.exit();

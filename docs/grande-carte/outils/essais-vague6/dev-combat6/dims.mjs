@@ -1,0 +1,1 @@
+const {W}=await import('./m-vite0.mjs'); const m=W.getMap(); console.log(m.x0,m.z0,m.width,m.depth,m.roads.lanes.length,m.deck.size,m.slants.size,m.objects.length); let L=0; for(const l of m.roads.lanes)L+=l.length; console.log('metres de voies',L); process.exit()

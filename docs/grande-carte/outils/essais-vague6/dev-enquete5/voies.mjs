@@ -1,0 +1,5 @@
+import { ROOT, charge } from './charge.mjs'; const src = (p) => JSON.stringify(`${ROOT}src/core/${p}`);
+const { ville: V } = await charge({ plus: `export * as Q from ${src('query.ts')}; export * as SITES from ${src('world/sites.ts')}; export * as NAV from ${src('nav/index.ts')};` }); const { Q, SITES, NAV } = V, map = V.MONDE.getMap();
+for (const s of map.sites) { const p = SITES.siteSpot(s), t = map.towers.find((x) => x.id === s.towerId); console.log(s.id, s.streetId, '| rue prise:', Q.streetAt(map, p), '| voie:', Q.wayAt(map, p)?.name, '| nav:', NAV.wayAt(map, p).name, '| lieu:', Q.placeAt(map, p), p, t?.name); }
+console.log('heist', Q.wayAt(map, Q.cellCenter(map.heist.doors[0]))?.name, map.heist.streetId, 'ways', map.ways.length, map.ways.filter((w) => w.id in map.streets).length, 'rues', map.streetIds.length);
+let diff = 0, n = 0; for (const id of map.streetIds) { const b = map.streets[id].band, p = Q.rectCenter(b), w = Q.wayAt(map, p); n++; if (w?.id !== id) { diff++; console.log(' ', id, w?.name); } } console.log(diff, n); process.exit(0);

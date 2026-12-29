@@ -1,0 +1,4 @@
+export default async ({page,shot,wait})=>{
+ for(const i of [0,1])console.log(await page.evaluate(async(i)=>{const P=await import('/src/ui/map/plan.ts');O.heure(3);O.immortels=true;const s=clan.sim().state,h=clan.api.map.homes[i],u=O.moi();u.pos={...h.doorOutside};u.prevPos={...u.pos};O.avance(.5);clan.sim().dispatch({type:'enter_home',homeId:h.id,way:'force'});O.avance(7);u.pos={x:h.door.cx+.5,z:h.door.cz+.5};u.prevPos={...u.pos};O.avance(.1);const r=h.interior;let j=null;for(let x=r.cx;x<r.cx+r.w&&!j;x++)for(let z=r.cz;z<r.cz+r.d&&!j;z++){u.pos={x:x+.5,z:z+.5};j=P.insideOf(s,u.pos);}u.prevPos={...u.pos};O.avance(.1);return JSON.stringify([h.id,s.homes.active?.enteredBy,j&&[j.name,j.buildingId,j.exits.length,j.layout?.rooms.map(r=>r.name)]]);},i));
+ await wait(700);await shot('vieille');
+};

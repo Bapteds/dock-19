@@ -1,0 +1,12 @@
+// Entrée réelle, sans téléportation : porte forcée la nuit, puis on regarde où sont les vigiles.
+const { ROOT, charge, oublie } = await import(`/Users/baptiste/Desktop/game-solo/tools/check-ville.mjs`); const src = (p) => JSON.stringify(`${ROOT}src/core/${p}`);
+const { ville: V, file } = await charge({ plus: `export * as JEU from ${src('sim.ts')}; export * as TYPES from ${src('types.ts')}; export { clockOf } from ${src('city/index.ts')};` }); oublie(file);
+const { JEU, TYPES, MONDE: W } = V, map = W.getMap(), ID = 'terrasses_grande_galerie', tower = map.towers.find((t) => t.id === ID);
+for (const by of ['porte', 'cour']) for (let k = 0; k < 6; k++) { const S = JEU.createNewGame(100 + k * 13), sim = JEU.createSim(S), l = [], env = (c) => { sim.dispatch(c); const e = sim.update(0.05 + 1e-9); l.push(...e); return e.find((x) => x.type === 'command_rejected')?.reason ?? 'ok'; };
+  env({ type: 'enter_city', streetId: map.hideout.streetId, followerIds: [] }); S.phone.nextIncidentAt = Infinity; let n = 0; while (Math.abs(V.clockOf(S.time.now).hour - 2) > 0.05 && n++ < 9000) S.time.now += 1; const u = S.mission.units.find((x) => x.manId === TYPES.PLAYER_ID); u.weapon = { id: 'poings', ammo: 0, magSize: 0, reserve: 0 };
+  const d = by === 'cour' && tower.yard ? tower.yard.door ?? tower.yard : tower.door; u.pos = { ...d }; u.prevPos = { ...d }; const r = []; S.player.intent.crouch = true;
+  if (by === 'porte') { r.push(env({ type: 'enter_home', homeId: ID, way: 'force' })); for (let i = 0; i < 400 && S.homes.towers?.[ID]?.door !== 'forcee' && W.towerDoor(S, tower) !== 'forcee'; i++) sim.update(0.05 + 1e-9); }
+  r.push(W.towerDoor(S, tower)); r.push(env({ type: 'take_floor', towerId: ID, floor: 0, by })); const t0 = S.time.now, vu = [];
+  const g = () => Object.values(S.npc.minds).filter((m) => m.memo.lieu === 'vigile').map((m) => { const q = S.mission.units.find((x) => x.id === m.unitId); return `${q.pos.x.toFixed(1)},${q.pos.z.toFixed(1)}@${q.heading.toFixed(1)} ${m.mode}/${m.suspicion.toFixed(0)}`; }).join(' | '); const g0 = g(); for (let i = 0; i < 160; i++) for (const e of sim.update(0.05 + 1e-9)) if (e.type === 'mind_changed') vu.push(`${(S.time.now - t0).toFixed(1)}:${e.mode}/${e.cause}`);
+  console.log(by, JSON.stringify(tower.yard)?.slice(0, 60), r.join(','), `joueur ${u.pos.x.toFixed(1)},${u.pos.z.toFixed(1)}`, '; vigiles', g0, '; 8 s sans bouger :', vu.join(' ') || 'rien', '; ', g()); }
+process.exit(0);

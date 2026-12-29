@@ -1,0 +1,12 @@
+// node profil.mjs <avec|sans> <immeuble> <dedans 0|1> : les pas les plus lents, et qui les prend.
+import { Session } from 'node:inspector/promises'; import { pathToFileURL } from 'node:url';
+const W='/private/tmp/claude-501/s/305275674002/scratchpad/dev-monde5/', [,,k,id,dedans]=process.argv; const m=await import(pathToFileURL(`${W}m-${k}.mjs`)), ref=k==='sans'?(await import(pathToFileURL(`${W}m-avec.mjs`))).W.getMap():m.W.getMap(), t=ref.towers.find((o)=>o.id===id), {W:V,JEU,TYPES,NAPPE}=m, map=V.getMap();
+const partie=()=>{ const S=JEU.createNewGame(31),sim=JEU.createSim(S); sim.dispatch({type:'enter_city',streetId:map.hideout.streetId,followerIds:[]}); for(let i=0;i<4;i++) sim.update(0.05+1e-9); S.phone.nextIncidentAt=Infinity; const moi=S.mission.units.find((u)=>u.manId===TYPES.PLAYER_ID); const pose=(p)=>{moi.pos={...p};moi.prevPos={...p};moi.path=[];moi.order=null;}; pose(t.door); sim.update(0.05+1e-9);
+  if (dedans==='1') { ((S.homes.towers??={})[id]??={}).brokenUntil=1e9; sim.dispatch({type:'take_floor',towerId:id,floor:0,by:'porte'}); sim.update(0.05+1e-9); delete S.homes.towers[id].guardUntil; pose(NAPPE.sheetOf(S,map).plan.lift.at); sim.dispatch({type:'take_floor',towerId:id,floor:t.floors,by:'ascenseur'}); sim.update(0.05+1e-9); }
+  return sim; };
+const N=200, best=Array(N).fill(1e9); for(let r=0;r<6;r++){ const sim=partie(); for(let i=0;i<N;i++){const a=performance.now();sim.update(0.05+1e-9);best[i]=Math.min(best[i],performance.now()-a);} }
+const ord=best.map((d,i)=>[d,i]).sort((a,b)=>b[0]-a[0]).slice(0,4); console.log(k,id,ord.map(([d,i])=>`#${i} ${d.toFixed(1)} ms`).join(' '));
+const s=new Session(); s.connect(); await s.post('Profiler.enable'); await s.post('Profiler.setSamplingInterval',{interval:60}); const tot=new Map(), pick=new Set(ord.slice(0,3).map(([,i])=>i));
+for(let r=0;r<12;r++){ const sim=partie(); for(let i=0;i<N;i++){ if(!pick.has(i)){sim.update(0.05+1e-9);continue;} await s.post('Profiler.start'); sim.update(0.05+1e-9); const {profile:p}=await s.post('Profiler.stop'); const par=new Map(); for(const n of p.nodes) for(const c of n.children??[]) par.set(c,n); const by=new Map(p.nodes.map((n)=>[n.id,n])); p.samples.forEach((x,j)=>{ const seen=new Set(); for(let n=by.get(x);n;n=par.get(n.id)){const f=n.callFrame.functionName; if(f&&!seen.has(f)){seen.add(f);tot.set(f,(tot.get(f)??0)+p.timeDeltas[j]/1000);}} }); } }
+console.log([...tot].sort((a,b)=>b[1]-a[1]).slice(0,26).map(([f,d])=>`${f} ${(d/36).toFixed(2)}`).join(', '));
+process.exit();

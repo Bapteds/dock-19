@@ -1,0 +1,2 @@
+import { readFileSync } from 'node:fs'; const r = process.argv.slice(2).map((f) => JSON.parse(readFileSync(f)));
+for (const k of Object.keys(r[0])) { const n = r.map((x) => x[k].length), l = r[0][k].map((_, i) => Math.min(...r.map((x) => x[k][i] ?? Infinity))).sort((a, b) => a - b); console.log(k.padEnd(14), 'n', n.join('/'), 'milieu', l[l.length >> 1], '90 %', l[Math.floor(l.length * 0.9)], 'max', l.slice(-5).reverse().join(' ')); }

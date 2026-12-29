@@ -1,0 +1,3 @@
+import {readFileSync} from 'node:fs'; for(const f of process.argv.slice(2)){const {t,c,n,h,phase}=JSON.parse(readFileSync(f)); const s=[...t].sort((a,b)=>a-b); console.log('\n'+f,'passants',n,phase,h,'médiane',s[s.length>>1].toFixed(2),'99%',s[Math.floor(s.length*.99)].toFixed(2),'pire',s.at(-1).toFixed(1));
+ const tot={}; for(const x of c||[]) for(const k in x){(tot[k]??=[0,0]);tot[k][0]+=x[k][0];tot[k][1]+=x[k][1];} console.log(tot);
+ t.map((d,i)=>[d,i]).sort((a,b)=>b[0]-a[0]).slice(0,8).forEach(([d,i])=>console.log('#'+i,d.toFixed(1),JSON.stringify(Object.fromEntries(Object.entries(c?.[i]??{}).map(([k,v])=>[k,[v[0],+v[1].toFixed(1)]])))));}

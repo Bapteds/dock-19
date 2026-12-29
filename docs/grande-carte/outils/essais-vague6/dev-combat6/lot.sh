@@ -1,0 +1,1 @@
+cd $(dirname $0); v=$1; node ponton.mjs m-$v.mjs 433.2 56.3 9 150 3 > pt-$v-0.txt; for g in 1 2 3 4; do node ponton.mjs m-$v.mjs 0 0 -12 400 $g > pt-$v-$g.txt & done; wait; for g in 5 6; do node ponton.mjs m-$v.mjs 0 0 -12 400 $g > pt-$v-$g.txt & done; wait; grep -h essais pt-$v-[0-6].txt | sed 's/.*mjs//'; grep -h " pris " pt-$v-[0-6].txt | cut -c1-190; echo LOTFINI

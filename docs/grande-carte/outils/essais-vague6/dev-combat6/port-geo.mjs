@@ -1,0 +1,12 @@
+import {pathToFileURL} from 'node:url'; const {W:V,JEU,P,F,C}=await import(pathToFileURL(new URL('m-port.mjs',import.meta.url).pathname)); const map=V.getMap();
+const S=JEU.createNewGame(1), ctx=JEU.createContext(S,0.05,[],[]); 
+const o=map.objects.find(o=>o.id==='fonderies_v5_barriere_port'); console.log('barriere',o); const b=map.buildings.find(b=>b.id==='fonderies_port_guerite'); console.log('guerite',b?.rect, map.venues?.find(v=>v.id==='fonderies_capitainerie'));
+const model='camion'; const mk=(x,z,h)=>({model,pos:{x,z},heading:h,speed:0,memo:{},seats:[],mode:'circule'});
+const i0=(x,z)=>(z-map.z0)*map.width+x-map.x0; for(let z=o.rect.cz;z<o.rect.cz+o.rect.d;z++)for(let x=o.rect.cx;x<o.rect.cx+o.rect.w;x++) map.cells[i0(x,z)]=0; // ouverte
+for(const id of [124,125,126,127]){const l=map.roads.lanes[id]; const q=F.project(l,{x:o.rect.cx+2.5,z:147}); console.log(id,q,F.headingAt(l,q.at));}
+const run=(name,v,targets,tol,lim)=>{const t=performance.now(),a=P.manoeuvre(ctx,v,targets,tol,[],lim); let p={x:v.pos.x,z:v.pos.z,h:v.heading}; const sh=C.shapeOf(model),k=P.TIGHT/C.specOf(v).turnRadius; if(a)for(const s of a.split(';')){const[d,st]=s.split(',').map(Number);C.movePose(p,d*P.ARC,st*k,sh.pivot);} console.log(name,(performance.now()-t).toFixed(1)+'ms',a,a&&`${p.x.toFixed(1)},${p.z.toFixed(1)} ${(p.h*57.3).toFixed(0)}`); return p;};
+const L=map.roads.lanes[125]??0, lane=[124,125,126,127].map(i=>map.roads.lanes[i]).filter(l=>Math.cos(F.headingAt(l,F.project(l,{x:-306,z:147}).at)-Math.PI/2)>0.8).sort((a,b)=>F.project(a,{x:-306,z:147}).gap-F.project(b,{x:-306,z:147}).gap)[0]; console.log('voie',lane.id);
+for(const px of [-306.3,-305.8,-305.3]) for(const back of [6,8,10,12,14,17]){const at=F.project(lane,{x:-306,z:147}).at-back,h=F.headingAt(lane,at),n=F.pointAt(lane,at),v=mk(n.x-Math.sin(h)*3.8,n.z-Math.cos(h)*3.8,h); const p=run(`entre x${px} nez -${back} (${v.pos.x.toFixed(1)},${v.pos.z.toFixed(1)})`,v,[153,153.5,154].map(z=>({x:px,z,h:0})),0.5,1900); }
+const park=mk(-305.8,153.5,0); const T=[];const q=F.project(lane,{x:-306,z:147}).at; for(let at=q-14;at<q+10;at+=1.5)T.push({...F.pointAt(lane,at),h:F.headingAt(lane,at)}); run('sort est',park,T,0.4,1900);
+const w=map.roads.lanes[lane.opposite]; const q2=F.project(w,{x:-306,z:147}).at,T2=[];for(let at=q2-12;at<q2+14;at+=1.5)T2.push({...F.pointAt(w,at),h:F.headingAt(w,at)}); run('sort ouest',park,T2,0.4,1900);
+process.exit();

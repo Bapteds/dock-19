@@ -1,0 +1,2 @@
+process.on('exit',()=>{ const R=globalThis.REP??[]; const o={}; for(const [n,d,b,x] of R){ (o[n]??=[]).push([d,b,x]); } for(const n in o){ const l=o[n]; console.log(n,l.length,'appels ; 1re fois / à chaud, somme',l.reduce((a,x)=>a+x[0],0).toFixed(0),l.reduce((a,x)=>a+x[1],0).toFixed(0),'pires à chaud',l.sort((a,b)=>b[1]-a[1]).slice(0,14).map(x=>x[1].toFixed(1)+'('+x[0].toFixed(0)+x[2]+')').join(' ')); } });
+await import('./pas.mjs');

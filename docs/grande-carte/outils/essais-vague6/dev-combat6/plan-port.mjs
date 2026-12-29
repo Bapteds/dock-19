@@ -1,0 +1,5 @@
+import {pathToFileURL} from 'node:url'; const {W:V}=await import(pathToFileURL(new URL('m-apres.mjs',import.meta.url).pathname)); const map=V.getMap();
+const [x0,z0,x1,z1]=process.argv.slice(2).map(Number); const G={},gi=(x,z)=>(z-map.z0)*map.width+x-map.x0; const lane=new Map();
+for(const l of map.roads.lanes){ if(l.junction!==null) continue; for(let i=1;i<l.points.length;i++){const a=l.points[i-1],b=l.points[i],n=Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)*2);for(let k=0;k<=n;k++)lane.set(gi(Math.floor(a.x+(b.x-a.x)*k/n),Math.floor(a.z+(b.z-a.z)*k/n)),l.id);} }
+for(let z=z0;z<z1;z++){let s='';for(let x=x0;x<x1;x++){const i=gi(x,z);s+=lane.has(i)?'=':map.cells[i]?'#':'.,-~+:'[map.ground[i]]??'?';}console.log(String(z).padStart(4),s);}
+for(const l of map.roads.lanes){ if(l.junction!==null) continue; const p=l.points; if(p.some(q=>q.x>=x0&&q.x<=x1&&q.z>=z0&&q.z<=z1)) console.log(l.id,l.street,'heavy',l.heavy,'opp',l.opposite,'len',l.length.toFixed(0),p.map(q=>q.x.toFixed(0)+','+q.z.toFixed(0)).slice(0,6).join(' '),'v',l.speed);}

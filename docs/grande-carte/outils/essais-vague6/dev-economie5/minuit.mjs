@@ -1,0 +1,5 @@
+// node minuit.mjs <bundle> <pas en planque avant de sortir> : première sortie, puis passage de minuit en ville.
+import { pathToFileURL } from 'node:url'; const W=new URL('.',import.meta.url).pathname; const [,,nom,plq]=process.argv; const {W:V,JEU}=await import(pathToFileURL(W+`m-${nom}.mjs`)); const map=V.getMap();
+const chaud=JEU.createWarmUp(); while(!chaud()); const S=JEU.createNewGame(3),sim=JEU.createSim(S),D=0.05+1e-9; const un=()=>{const a=performance.now();sim.update(D);return performance.now()-a;};
+const p=[]; for(let i=0;i<+plq;i++) p.push(un()); sim.dispatch({type:'enter_city',streetId:map.hideout.streetId,followerIds:[]}); const e=un(); const t=[]; for(let i=0;i<9000;i++){ if(S.phone)S.phone.nextIncidentAt=Infinity; for(const u of S.mission?.units??[]) if(u.faction==='equipe') u.hp=u.stats.maxHp; t.push([un(),S.time.now.toFixed(0),i]); }
+console.log(nom,'planque',plq,'pire',Math.max(0,...p).toFixed(1),'| sortie',e.toFixed(1),'| ville',t.sort((a,b)=>b[0]-a[0]).slice(0,5).map(([d,n,i])=>`#${i} t=${n}s ${d.toFixed(1)}`).join(' '),S.phase,'fin',S.time.now.toFixed(0)); process.exit();

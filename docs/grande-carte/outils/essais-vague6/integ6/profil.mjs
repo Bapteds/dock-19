@@ -1,0 +1,10 @@
+// Pas isolés : où passe le temps ? node profil.mjs x.cpuprofile [seuil ms]
+import { readFileSync } from 'node:fs';
+const p = JSON.parse(readFileSync(process.argv[2])), seuil = +(process.argv[3] ?? 8), N = new Map(p.nodes.map((n) => [n.id, n])); for (const n of p.nodes) for (const c of n.children ?? []) N.get(c).parent = n.id;
+const nom = (n) => n.callFrame.functionName + '@' + n.callFrame.url.split('/src/').at(-1).split('?')[0] + ':' + (n.callFrame.lineNumber + 1);
+const pile = (id) => { const r = []; for (let n = N.get(id); n; n = N.get(n.parent)) r.push(n); return r.reverse(); }; const cache = new Map(); const P = (id) => cache.get(id) ?? (cache.set(id, pile(id)), cache.get(id));
+const dans = (id) => P(id).findIndex((n) => n.callFrame.url.includes('/src/core/sim.ts') && /^(update|step|tick|advance)/.test(n.callFrame.functionName)); let t = 0, run = null; const runs = [];
+p.samples.forEach((id, i) => { const dt = p.timeDeltas[i + 1] ?? 0; const k = dans(id), fn = N.get(id).callFrame.functionName, gc = fn === '(garbage collector)', hors = fn === '(program)' && dt < 12000; if (k >= 0 || ((gc || hors) && run)) { run ??= { t0: t, ms: 0, gc: 0, s: [] }; run.ms += dt / 1000; if (gc) run.gc += dt / 1000; run.s.push([id, dt / 1000, k]); } else if (run) { runs.push(run); run = null; } t += dt; });
+console.log('pas', runs.length, 'moyenne', (runs.reduce((a, r) => a + r.ms, 0) / runs.length).toFixed(2), 'au-dessus de', seuil, runs.filter((r) => r.ms > seuil).length);
+for (const r of runs.filter((r) => r.ms > seuil).sort((a, b) => b.ms - a.ms).slice(0, 10)) { const inc = new Map(), self = new Map(); for (const [id, ms] of r.s) { for (const q of new Set(P(id).slice(Math.max(0, r.s[0][2])).map(nom))) inc.set(q, (inc.get(q) ?? 0) + ms); const n = nom(N.get(id)); self.set(n, (self.get(n) ?? 0) + ms); }
+  const top = (m, k) => [...m].sort((a, b) => b[1] - a[1]).slice(0, k).map(([a, b]) => `${a} ${b.toFixed(1)}`).join(' | '); console.log(`\n${(r.t0 / 1e6).toFixed(1)} s : ${r.ms.toFixed(1)} ms (ramasse-miettes ${r.gc.toFixed(1)})\n  inclus ${top(inc, 14)}\n  propre ${top(self, 6)}`); }

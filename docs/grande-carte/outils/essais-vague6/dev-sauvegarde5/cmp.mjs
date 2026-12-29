@@ -1,0 +1,3 @@
+import {readFileSync} from 'node:fs';const f=n=>JSON.parse(readFileSync('/private/tmp/claude-501/s/305275674002/scratchpad/dev-sauvegarde5/'+n+'.json'));const a=f('a'),b=f('b');
+for(const k of ['b','o','h']){const A=a[k],B=b[k];const gone=Object.keys(A).filter(i=>!(i in B)),neu=Object.keys(B).filter(i=>!(i in A)),mv=Object.keys(A).filter(i=>B[i]&&A[i].join()!==B[i].join());console.log(k,Object.keys(A).length,Object.keys(B).length,'disparus',gone.length,gone.slice(0,30).join(),'neufs',neu.length,neu.slice(0,15).join(),'bouges',mv.length,mv.slice(0,12).map(i=>i+' '+A[i]+' -> '+B[i]).join(' | '))}
+console.log('tours',a.t.length,b.t.length,'voies',a.l,b.l,'rues',a.s,b.s)

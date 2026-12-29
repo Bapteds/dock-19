@@ -1,0 +1,17 @@
+import {pathToFileURL} from 'node:url'; const {W,JEU,T,Q,F,DATA}=await import(pathToFileURL(new URL('n-svB.mjs',import.meta.url).pathname)); const map=W.getMap(), D=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z); let bad=0; const ok=(c,t)=>{console.log(c?'ok  ':'RATÉ',t);if(!c)bad++;};
+const S=JEU.createNewGame(12),sim=JEU.createSim(S); const pas=(n)=>{for(let i=0;i<n;i++){for(const u of S.mission?.units??[])if(u.faction==='equipe'){u.hp=u.stats.maxHp;u.life='actif';}sim.update(.0500001);}}; const me=()=>S.mission.units.find(u=>u.manId==='player'||u.manId===S.player?.man?.id)??S.mission.units[0]; const last=()=>S.traffic.vehicles.find(v=>v.id===S.traffic.lastCar?.vehicleId);
+const entrer=()=>{sim.dispatch({type:'enter_city',streetId:map.hideout.streetId,followerIds:[]});pas(1);}; const ordre=(o)=>sim.dispatch({type:'order',unitIds:[me().id],order:o});
+entrer(); const poser=(p)=>{me().pos={...p};me().prevPos={...p};me().path=[];};
+// une voiture garée de la carte, à plus de 150 m
+const objs=map.objects.filter(o=>o.asset.startsWith('voiture')&&D(Q.rectCenter(o.rect),map.hideout.vehicleSpawn.pos)>150); const vole=(o)=>{ const c=Q.rectCenter(o.rect); for(let r=2;r<5;r++)for(let a=0;a<16;a++){const p={x:Math.floor(c.x+Math.cos(a)*r)+.5,z:Math.floor(c.z+Math.sin(a)*r)+.5}; if(W.isWalkable(S,map,Q.toCell(p))){poser(p);return ordre({type:'monter',vehicle:o.id});}} };
+let o=objs[3]; vole(o); pas(20*25); let v=S.traffic.vehicles.find(x=>x.id===me().vehicleId); ok(!!v,'monté '+o.asset); ok(!S.traffic.lastCar,'rien avant de descendre'); 
+ordre({type:'descendre'}); pas(40); ok(last()===v,'descendu : dernière voiture notée'); const p0={...v.pos}, id=v.id;
+poser(map.hideout.vehicleSpawn.pos); pas(20*60); ok(last()?.id===id,'loin pendant 60 s : là');
+const J=JSON.stringify(S); ok(JSON.parse(J).traffic.lastCar.vehicleId===id,'dans la sauvegarde brute');
+// rentrer, ressortir
+const rentre=()=>{ const c=Q.rectCenter(map.hideout.entrance); let r=null; for(const t of ['extract','retreat','end_sortie']){ try{ r=sim.dispatch({type:t}); }catch(e){} pas(5); if(!S.mission||S.mission.outcome)return t; } const C=Q.rectCenter(S.mission.exitZone); for(let k=0;k<30;k++){poser({x:C.x+(k%5-2)*.8,z:C.z+(k%3-1)*.8}); sim.dispatch({type:'extract'}); pas(10); if(!S.mission||S.mission.outcome)return 'extract '+k;} return null; };
+console.log('retour :',rentre()); pas(40); ok(last()?.id===id,'à la planque : là'); for(const t of ['close_mission','dismiss_result','end_mission'])if(S.mission)try{sim.dispatch({type:t});}catch{} pas(3); console.log('mission',!!S.mission);
+entrer(); pas(20); ok(!!S.mission,'nouvelle sortie'); v=last(); ok(v?.id===id&&D(v.pos,p0)<.5&&v.mode==='gare','sortie suivante : au même endroit, garée'); ok(S.traffic.takenObjects.includes(o.id),'sa place d’origine reste vide'); ok(!W.isWalkable(S,map,Q.toCell(v.pos)),'obstacle dans la grille');
+// remonter, puis une autre
+poser(map.hideout.vehicleSpawn.pos); o=objs.at(-3); vole(o); pas(20*25); const b=S.traffic.vehicles.find(x=>x.id===me().vehicleId); ok(!!b&&b.id!==id,'monté dans une autre'); ok(last()?.id===id,'tant qu’il est dedans, l’ancienne reste'); ordre({type:'descendre'}); pas(40); ok(last()===b,'la nouvelle devient la dernière');
+b.hp=0;b.burnLeft=.1; pas(40); rentre(); pas(5); entrer(); pas(5); ok(!S.traffic.lastCar&&!S.traffic.vehicles.some(x=>x.id===b.id),'brûlée : oubliée'); console.log(bad?bad+' ratés':'tout passe'); process.exit();

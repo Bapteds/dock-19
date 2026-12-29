@@ -1,0 +1,1 @@
+cd $(dirname $0); for i in 0 1 2; do for v in 0 1; do for k in m c; do SORTIE=v$v$k$i.json python3 /Users/baptiste/Desktop/game-solo/tools/tour.py controle node pas.mjs $k-vite$v.mjs | sed -n '2p;$p' | cut -c1-160; done; done; done; for v in 0 1; do python3 mini.py v${v}m 3; done; python3 mini.py v1c 3 45

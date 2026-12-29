@@ -1,0 +1,3 @@
+import {execFileSync} from 'node:child_process'; import {readFileSync} from 'node:fs'; const O=new URL('.',import.meta.url).pathname;
+for(const g of process.argv.slice(2)){ const m={}; for(let r=0;r<4;r++) for(const n of ['avant','apres']){ execFileSync('node',['tirs.mjs',n,'combat',String(g)],{cwd:O,env:{...process.env,TEMPS:O+'t.json'}}); const t=JSON.parse(readFileSync(O+'t.json')); m[n]=m[n]?m[n].map((x,i)=>Math.min(x,t[i])):t; }
+for(const n in m){ const s=[...m[n]].sort((a,b)=>a-b); console.log(g,n,`moyenne ${(s.reduce((a,b)=>a+b)/s.length).toFixed(2)} ms, 99 % ${s[s.length*.99|0].toFixed(2)}, pire ${s.at(-1).toFixed(1)}, >4 ms ${s.filter((x)=>x>4).length}`); } } process.exit();

@@ -1,0 +1,6 @@
+cd /private/tmp/claude-501/s/305275674002/scratchpad/dev-ia6
+for k in mA mB; do echo "== 150 $k"; node mfige.mjs --projet /private/tmp/claude-501/s/305275674002/scratchpad/dev-ia6/$k --essais 150 --decalage 100 --fils 6 --rues cedres_prise_ifs,cedres_prise_avenue,cedres_prise_manoir,corniche_prise_mouettes,corniche_prise_palmes,corniche_prise_voiles --tout p/x-$k | grep "DEPART\|DESC\|±\|rreur\|garees"; done
+for k in mA mB; do echo "== bloque $k"; node mfige.mjs --projet /private/tmp/claude-501/s/305275674002/scratchpad/dev-ia6/$k --essais 20 --decalage 40 --fils 6 --rues cedres_prise_ifs,cedres_prise_avenue,corniche_prise_voiles --casse bloque | grep "LOIN\|DESC\|±\|rreur"; done
+for k in mA mB; do echo "== autres $k"; node image3.mjs --projet /private/tmp/claude-501/s/305275674002/scratchpad/dev-ia6/$k --essais 20 --fils 6 --rues rue_casino,vieille_prise_poterne,fonderies_prise_forges,affaires_prise_tresor,terrasses_prise_cytises,rue_docks --tout p/i-$k | grep "±\|rreur"; done
+(cd mB && python3 /Users/baptiste/Desktop/game-solo/tools/tour.py controle node /private/tmp/claude-501/s/305275674002/scratchpad/dev-ia6/mB/tools/check-vie.mjs --groupe=renfort,garnison 2>&1 | grep -v "^ok" | cut -c1-240)
+echo FINI

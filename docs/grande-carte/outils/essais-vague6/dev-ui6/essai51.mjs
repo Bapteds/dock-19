@@ -1,0 +1,69 @@
+// Copie figée de src servie sur un port à moi, profil jetable.
+import { writeFileSync, readFileSync, cpSync, mkdirSync, existsSync, rmSync, symlinkSync } from 'node:fs';
+import { join } from 'node:path'; import { createRequire } from 'node:module'; import { pathToFileURL } from 'node:url';
+const ROOT='/Users/baptiste/Desktop/game-solo', S=import.meta.dirname, C=join(S,'copie');
+rmSync(C,{recursive:true,force:true}); mkdirSync(C); for (const f of ['src','index.html','vite.config.ts','tsconfig.json','package.json']) cpSync(join(ROOT,f),join(C,f),{recursive:true}); for (const f of ['public','node_modules']) symlinkSync(join(ROOT,f),join(C,f));
+{ const f=join(C,'src/core/traffic/taxi.ts'), x=readFileSync(f,'utf8'); globalThis.DOUBLURE=x.includes('à venir'); if(DOUBLURE) writeFileSync(f,`
+import { spawnVehicle } from './index';
+import { distance, vehicleById } from '../query';
+let st: any=null; let to: any=null; let born=0;
+export type TaxiStage='vient'|'attend'|'roule'|'arrive';
+export function callTaxi(ctx: any, at: any){ const c=spawnVehicle(ctx,{model:'taxi',pos:{x:at.x+3,z:at.z+1},heading:0,role:'trafic',mode:'gare'} as any); if(!c) return null; st='vient'; born=ctx.state.time.now; return c.id; }
+export function hailTaxi(){ return false; }
+export function freeTaxiNear(){ return null; }
+export function taxiStage(s: any,id: any){ const c=vehicleById(s,id); if(!c) return null; if(st==='vient'&&s.time.now-born>2) st='attend'; if(st==='roule'){ const d=distance(c.pos,to),k=Math.min(1,.3/Math.max(.3,d)); c.pos={x:c.pos.x+(to.x-c.pos.x)*k,z:c.pos.z+(to.z-c.pos.z)*k}; for(const u of s.mission.units) if(u.vehicleId===id) u.pos={...c.pos}; if(d<2) st='arrive'; } return st; }
+export function rideTaxi(ctx: any,id: any,ids: any,t: any){ const c: any=vehicleById(ctx.state,id); ids.forEach((u: any,k: number)=>{ const m=ctx.state.mission.units.find((x: any)=>x.id===u); m.vehicleId=id; c.seats[k+1]=u; }); st='roule'; to={...t}; return true; }
+export function endTaxi(ctx: any,id: any){ const c: any=vehicleById(ctx.state,id); for(const u of ctx.state.mission.units) if(u.vehicleId===id){ u.vehicleId=null; u.pos={x:c.pos.x+2,z:c.pos.z}; } c.seats=c.seats.map(()=>null); }
+`); console.log('taxi',DOUBLURE?'DOUBLURE':'vrai code'); const h=join(C,'src/ui/index.tsx'), y=readFileSync(h,'utf8'), a="const { state } = frame;\n"; if(y.split(a).length!==2) console.log('crochet NON posé'); writeFileSync(h,y.replace(a,"(frame.events as any).push(...((window as any).extra??=[]).splice(0));\n      "+a)); }
+{ const f=join(C,'src/ui/map/blips.ts'), x=readFileSync(f,'utf8'); if(!/engrenage/.test(x)){ console.log('blips : noms ajoutés dans la copie'); writeFileSync(f,x.replace("chapeau: 'chapeau' };","chapeau: 'chapeau', engrenage: 'engrenage', losange: 'losange', anneau: 'anneau' };")); } else console.log('blips : vrai'); }
+if(process.env.AVANT==='1'){ const x=readFileSync(join(C,'src/ui/index.tsx'),'utf8'); rmSync(join(C,'src/ui'),{recursive:true}); cpSync(join(S,'avant-ui'),join(C,'src/ui'),{recursive:true}); const h=join(C,'src/ui/index.tsx'), y=readFileSync(h,'utf8'), a='const { state } = frame;\n'; writeFileSync(h,y.replace(a,'(frame.events as any).push(...((window as any).extra??=[]).splice(0));\n      '+a)); }
+{ const f=join(C,'src/core/world/venue/index.ts'), y=readFileSync(f,'utf8'), a='counters.filter((c) => !isDisplay(plan.towerId, c.id))'; if(y.includes(a)){ console.log('filtre retiré dans la copie'); writeFileSync(f,y.replace(a,'counters')); } else console.log('filtre déjà retiré'); }
+const { chromium } = createRequire(ROOT+'/package.json')('playwright-core'); const { createServer } = await import(pathToFileURL(ROOT+'/node_modules/vite/dist/node/index.js'));
+const server=await createServer({root:C,cacheDir:join(S,'vite'),server:{port:5258,strictPort:true,hmr:false,watch:null,fs:{strict:false}},logLevel:'error'}); await server.listen(); const url=server.resolvedUrls.local[0];
+const only=process.argv[2]?.split(','); let bad=0; const ok=(g,t,m='')=>{ if(!g)bad++; console.log(g?'ok   ':'ECHEC',t,m); };
+const browser=await chromium.launch({channel:'chrome',headless:true,args:['--enable-gpu','--ignore-gpu-blocklist','--use-angle=metal','--mute-audio']}); const page=await (await browser.newContext({viewport:{width:1440,height:900}})).newPage(), faults=[];
+page.on('pageerror',e=>faults.push('page '+e.message)); page.on('console',m=>{ if(m.type()==='error')faults.push(m.text().slice(0,300)); });
+const wait=ms=>page.waitForTimeout(ms), shot=n=>page.screenshot({path:join(S,n+'.png')}), txt=s=>page.evaluate(s=>[...document.querySelectorAll(s)].map(e=>e.innerText.replace(/\s+/g,' ')).join(' | '),s), tap=async c=>{await page.keyboard.down(c);await wait(60);await page.keyboard.up(c);await wait(120);};
+
+const vus=new Set(), lis=async t=>{ for(const x of (await txt('.annonce, .message')).split(' | ')) if(x&&!vus.has(x)){vus.add(x); console.log('  MESSAGE',t,':',x);} };
+const pause=async(ms,t='')=>{ for(let k=0;k<ms;k+=200){ await wait(200); await lis(t);} };
+try {
+ await page.addInitScript(()=>localStorage.setItem('clan.reglages','{"masterVolume":0}')); await page.goto(url,{timeout:120000,waitUntil:'commit'}); await page.waitForSelector('html[data-ready="1"]',{state:'attached',timeout:180000}); await wait(500);
+ { const raw=readFileSync(join(ROOT,'tools/saves/'+(process.env.PARTIE??'v5-prestige')+'.json'),'utf8'); await page.evaluate(([k,t])=>localStorage.setItem(k,t),['clan.sauvegarde.auto',raw]); console.log('partie',await page.evaluate(async()=>{ const r=await clan.api.continueGame(); const {store}=await import('/src/ui/store.ts'); window.store=store; const s=clan.api.getState(); return JSON.stringify([r.status,s.phase,s.men.length,Object.keys(s.items).length]); })); await wait(1500);
+  if(await page.evaluate(()=>clan.api.getState().phase!=='planque')) { await page.evaluate(()=>{ console.log('pas à la planque'); }); console.log('phase mission'); }
+  const o=async(patch,nom,sel='.panneau, aside, section')=>{ await page.evaluate(p=>store.set(p),patch); await wait(700); await shot(nom); };
+  if(await page.evaluate(()=>store.local.mapOpen)) await page.evaluate(async()=>{ (await import('/src/ui/input.ts')).toggleMap(); }); await wait(600);
+  console.log('objets',await page.evaluate(async()=>{ const s=clan.api.getState(), I=await import('/src/core/economy/items.ts'), CX=await import('/src/core/sim.ts'), D=await import('/src/data/index.ts'); const ctx=CX.createContext(s,0); const bases=['fusil_pompe','gilet','trousse_soins','pistolet','batte','pistolet_mitrailleur']; const kn=[...Object.keys(D.WEAPONS).filter(w=>w!=='poings'),...Object.keys(D.GEAR.protections),...Object.keys(D.GEAR.accessories)]; let n=0; for(const [i,b] of (kn.length?kn:bases).slice(0,24).entries()) try{ const it=I.createItem(ctx,b,['commun','rare','epique','legendaire'][i%4]); s.items[it.id]??=it; n++; }catch(e){ console.log(b); } s.resources.parts=80; const m=s.men[0]; m.injury??=null; return n+' '+Object.keys(s.items).length; }));
+  await page.evaluate(()=>store.closeModal(true)); await o({panel:'stock',itemId:null,manId:null},'p-stock'); await o({panel:'stock',itemId:await page.evaluate(()=>{ const s=clan.api.getState(); return Object.values(s.items).sort((a,b)=>b.bonuses.length-a.bonuses.length)[0]?.id??null; })},'p-objet');
+  await o({panel:'hommes',itemId:null,manId:await page.evaluate(()=>clan.api.getState().men[0]?.id??null)},'p-homme'); console.log('déborde',await page.evaluate(()=>[...document.querySelectorAll('#ui .defile *')].filter(e=>e.scrollWidth>e.clientWidth+1&&getComputedStyle(e).overflow!=='visible').map(e=>e.className+':'+e.innerText.slice(0,40)).slice(0,6).join(' | ')));
+  await page.locator('.emplacement button').first().click(); await wait(600); await shot('p-equiper'); await page.evaluate(()=>store.closeModal(true));
+  for(const [r,n] of [['nouvelle','p-depart'],['ancien droit','p-droit']]){ await page.evaluate(r=>{ const l=clan.api.getState().legacy; l.rule=2; if(r==='nouvelle') delete l.oldRight; else l.oldRight=true; },r);  await page.evaluate(()=>store.set({panel:'jalons',goals:'prestige',manId:null})); await wait(600); console.log(r,await page.evaluate(()=>[...document.querySelectorAll('.conditions, p.mieux')].map(e=>e.innerText.replace(/\s+/g,' ')).join(' | ')), await page.evaluate(()=>document.querySelector('button.bouton[aria-disabled] .raison')?.innerText)); await shot(n); await page.evaluate(()=>store.set({panel:null})); }
+  await page.evaluate(()=>clan.api.quitToMenu()); await wait(500); }
+ await page.evaluate(async()=>{ await clan.api.newGame(); const s=clan.api.getState(); s.phone.nextIncidentAt=Infinity; clan.api.dispatch({type:'enter_city',streetId:clan.api.map.hideout.streetId,followerIds:[]}); }); await wait(1500);
+ await page.evaluate(async()=>{ window.W=await import('/src/core/world/index.ts'); window.P=await import('/src/core/property/index.ts'); window.D=await import('/src/core/property/dealers.ts'); window.CK=await import('/src/core/city/clock.ts'); const sim=await import('/src/core/sim.ts'); window.chk=c=>sim.checkCommand(S(),c); window.M=clan.api.map; window.S=()=>clan.api.getState(); window.me=()=>S().mission.units.find(u=>u.manId===-1);
+   window.pose=(p)=>{const u=me();u.pos={...p};u.prevPos={...p};u.path=[];u.order=null;}; window.heure=h=>{let k=0; while(Math.abs(CK.clockOf(S().time.now).hour-h)>.06&&k++<30000)S().time.now+=.5; return CK.clockOf(S().time.now).hour.toFixed(2);}; clan.api.dispatch({type:'set_paused',paused:false});
+   const d=clan.api.dispatch.bind(clan.api); window.envois=[]; clan.api.dispatch=c=>{ if(!['player_intent','drive'].includes(c.type)) envois.push(JSON.stringify(c)+' => '+chk(c)); return d(c); }; });
+ const envois=async()=>{ const l=await page.evaluate(()=>envois.splice(0)); for(const x of l) console.log('  COMMANDE',x); };
+ console.log('heure',await page.evaluate(()=>heure(12)),'lieux',await page.evaluate(()=>JSON.stringify(M.venues?.map(v=>[v.id,v.indoor,v.outside.length]))),'argent',await page.evaluate(()=>JSON.stringify([S().resources.money,S().finance])));
+ console.log('bâtiments',await page.evaluate(()=>['zone_auto_lilas','corniche_salon_auto','fonderies_casse_bureau','zone_bloc_commerce_1'].map(i=>i+' '+!!M.buildings.find(b=>b.id===i)+' '+!!M.towers.find(t=>t.id===i&&t.venue)).join(' ; ')));
+ for (let k=0;k<6&&await page.evaluate(()=>me().weapon.id)!=='poings';k++) { await tap('Digit4'); await wait(500); } console.log('arme',await page.evaluate(()=>me().weapon.id));
+
+
+
+
+ const va=async(id,use,h)=>{ await page.evaluate(([id,h])=>{ if(h!=null)heure(h); if(S().homes.sheet){const p=W.sheetOf(S(),M).plan; pose(p.exit.at);} },[id,h]); await pause(500); if(await page.evaluate(()=>!!S().homes.sheet)) { for(let k=0;k<4&&!/^\S* ?E Sortir|E Sortir/.test(await txt('.pres'));k++) await tap('KeyT'); await tap('KeyE'); await pause(700); }
+   await page.evaluate(id=>pose(M.towers.find(t=>t.id===id).door),id); await pause(800); console.log('== porte',id,'|',await txt('.pres')); for(let k=0;k<4&&!/E Entrer/.test(await txt('.pres'));k++) await tap('KeyT'); await tap('KeyE'); await pause(900); console.log('   dedans',await page.evaluate(()=>S().homes.sheet?.towerId),await page.evaluate(()=>JSON.stringify(W.sheetOf(S(),M)?.plan.venue?.counters.map(c=>c.id+':'+c.use)))); };
+ await page.evaluate(()=>{ S().phone.nextIncidentAt=Infinity; }); 
+
+ await page.evaluate(()=>{ const s=S(); s.phone.nextIncidentAt=Infinity; }); const pres=()=>txt('.pres'), sac=()=>page.evaluate(()=>S().player.bag.map(g=>g.kind).join());
+ const riche=n=>page.evaluate(n=>{ S().player.cash=0; S().finance.dirty=0; S().resources.money=n; },n);
+ await va('terrasses_grande_galerie',null,12); const cs=await page.evaluate(()=>W.sheetOf(S(),M).plan.venue.counters.map(c=>[c.id,c.use,c.pos])); console.log(JSON.stringify(cs));
+ const devant=async id=>{ await page.evaluate(id=>{ const c=W.sheetOf(S(),M).plan.venue.counters.find(c=>c.id===id); let best=null,g=9; for(let dx=-2;dx<=2;dx+=.5) for(let dz=-2;dz<=2;dz+=.5){ const p={...c.pos,x:c.pos.x+dx,z:c.pos.z+dz}, d=Math.hypot(dx,dz); if(d<g&&W.isWalkable(S(),M,{cx:p.x-.5,cz:p.z-.5,level:p.level})){ best=p; g=d; } } pose(best??c.pos); me().hp=me().stats.maxHp; },id); await wait(900); };
+ for(const [id,bien,prix] of [['fleurs','fleurs',45],['parfums','parfum',130],['bijoux','bijou',350]]){
+  await riche(prix-10); await devant(id); console.log(id,'| pauvre',await pres()); ok(/manque/i.test(await pres()),'argent',id);
+  await riche(2000); await wait(500); for(let k=0;k<6&&!/E Acheter/.test(await pres());k++) await tap('KeyT'); console.log('   riche',await pres()); await tap('KeyE'); await wait(500); console.log('   fiche',await txt('.comptoir')); if(id==='fleurs') await shot('g-comptoir'); const av=await sac(); await tap('KeyE'); let m=''; for(let k=0;k<6;k++){ await wait(150); m+=await txt('.annonce, .message, .toasts')+' '; } ok((await sac()).includes(bien),'dans le sac',await sac()); console.log('   dit',m.slice(0,120), await page.evaluate(()=>S().resources.money)); if(id==='fleurs') await shot('g-achete'); }
+ console.log('réserve',await page.evaluate(()=>{ const b=S().player.bag; while(b.length<12) b.push({...b[0],id:S().nextId++}); return b.length; })); await devant('fleurs'); console.log('plein',await pres()); ok(/sac est plein/i.test(await pres()),'sac plein'); 
+ await page.evaluate(()=>{ S().player.bag=[]; const vs=(S().homes.venues??={}), v=(vs.terrasses_grande_galerie??={}); v.bannedUntil=S().time.now+500; }); await wait(700); console.log('banni',await pres()); ok(/ne te sert plus/i.test(await pres()),'banni'); await shot('g-banni');
+ console.log('fautes',[...new Set(faults)].slice(0,6));
+} catch(e){bad++;console.error(e);await shot('echec').catch(()=>{});}
+await browser.close(); await server.close(); console.log(bad?bad+' ECHECS':'TOUT PASSE'); process.exit(bad?1:0);

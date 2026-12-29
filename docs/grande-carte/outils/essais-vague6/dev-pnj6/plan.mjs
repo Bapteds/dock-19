@@ -1,0 +1,5 @@
+const { ROOT, charge, oublie } = await import(`/Users/baptiste/Desktop/game-solo/tools/check-ville.mjs`); const src = (p) => JSON.stringify(`${ROOT}src/core/${p}`);
+const { ville: V, file } = await charge({ plus: `export * as JEU from ${src('sim.ts')}; export * as TYPES from ${src('types.ts')}; export * as LIEU from ${src('world/geometry.ts')}; export * as NAPPE from ${src('world/sheet.ts')};` }); oublie(file);
+const { NAPPE, MONDE: W } = V, map = W.getMap(), tower = map.towers.find((t) => t.id === (process.argv[2] ?? 'terrasses_grande_galerie')), plan = NAPPE.sheetLayout(tower, 0), f = (p) => `${p.x.toFixed(1)},${p.z.toFixed(1)}`;
+console.log('rect', tower.rect, 'exit', f(plan.exit.at), Object.keys(plan), Object.keys(plan.venue)); for (const s of plan.venue.spots.filter((s) => ['vigile', 'ronde'].includes(s.use))) console.log(s.use, f(s.pos), s.heading.toFixed(2)); for (const s of plan.venue.shops) console.log('boutique', s.id, f(s.home.doorOutside), 'rideau', s.shutter.length);
+process.exit(0);

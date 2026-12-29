@@ -1,0 +1,3 @@
+cd /private/tmp/claude-501/s/305275674002/scratchpad/equi6
+bash b.sh 200 2000 terrasses_prise_cytises,fonderies_prise_forges,affaires_prise_tresor,rue_gare,rue_casino,rue_conteneurs,vieille_prise_poterne,affaires_prise_notaires,affaires_prise_change,vieille_prise_tisserands,vieille_prise_chapelle,rue_moulin,boulevard_lumiere
+echo TOUTFIN

@@ -1,0 +1,4 @@
+import { partie } from './lib11.mjs'; import { pose } from './commun.mjs';
+partie(process.env.NOM, async (G) => { const { js, dit } = G; await pose(G); dit(await js(() => { const s = S(); return { contacts: s.phone.contacts.map((c) => [c.id, c.kind, c.hasNumber, c.relation]), amis: s.phone.friends, contrats: s.contracts.list.map((c) => ({ id: c.id, g: c.goal, cl: c.clientId, st: c.status, m: c.memo, until: c.until })), clients: s.contracts.clients ?? null, garage: s.garage.length, tel: { m: s.phone.model, on: s.phone.on, app: s.phone.apps }, dealers: s.estate.dealers, nav: { a: s.nav.allKnown, p: s.nav.places.length, d: s.nav.districts } }; }));
+  dit(await js(() => ({ galeries: M.venues.map((v) => [v.id, v.name, v.kind, v.hours, (v.counters ?? []).map((c) => c.kind ?? c)]).slice(0, 60) })));
+  dit(await js(() => ({ services: M.services.map((v) => [v.id, v.kind]), maisons: M.homes.filter((h) => !/^(b|p|c)_/.test(h.id)).length }))); });

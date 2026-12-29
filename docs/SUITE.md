@@ -2,6 +2,8 @@
 
 À relire en premier si la conversation est résumée, coupée ou relancée. Ensuite, lire seulement la partie en cours du document concerné.
 
+**29/12 : changement de Mac.** Lire d'abord `docs/REPRENDRE-NOUVEAU-MAC.md`. La vague 7 a été arrêtée avant tout résultat, elle est à relancer.
+
 ## Ordre des chantiers
 1. **Réparations** (branche `reparations`) : vague 4, la longue partie, puis bilan.
 2. **Grande ville** : `docs/PROMPT-GRANDE-CARTE.md`, vagues 1 à 7 (branche `grande-carte`).

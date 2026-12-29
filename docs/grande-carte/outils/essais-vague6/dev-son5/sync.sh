@@ -1,0 +1,1 @@
+rm -rf /private/tmp/claude-501/s/305275674002/scratchpad/dev-son5/proj/src; cp -R /Users/baptiste/Desktop/game-solo/src /private/tmp/claude-501/s/305275674002/scratchpad/dev-son5/proj/src; cp -R /private/tmp/claude-501/s/305275674002/scratchpad/dev-son5/avant /private/tmp/claude-501/s/305275674002/scratchpad/dev-son5/proj/src/avant

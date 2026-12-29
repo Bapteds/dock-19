@@ -1,0 +1,2 @@
+import { ROOT, charge } from './check-ville.mjs'; const { ville: V } = await charge({ plus: `export { ESTATE } from ${JSON.stringify(`${ROOT}src/data/index.ts`)};` }); const map = V.MONDE.getMap();
+for (const p of map.properties) { const n = V.ESTATE.kinds[p.kind].cars; if (p.garageSlots.length < n || /bien_3[6-9]|bien_40/.test(p.id)) console.log(p.id, p.kind, p.buildingId, p.garageSlots.length, '/', n, p.garageSlots.map((s) => `${s.pos.x.toFixed(1)},${s.pos.z.toFixed(1)}`).join(' '), 'porte', p.door.x.toFixed(1), p.door.z.toFixed(1)); } process.exit(0);

@@ -1,0 +1,12 @@
+import { partie } from './lib11.mjs'; import { pose } from './commun.mjs'; import { execSync } from 'node:child_process';
+const chaleur = () => execSync('notifyutil -g com.apple.system.thermalpressurelevel').toString().trim().split(' ').at(-1) + ' charge ' + execSync('sysctl -n vm.loadavg').toString().trim();
+partie(process.env.NOM, async (G) => { const { js, wait, dit, tient, shot, perf, perf0 } = G, B = await pose(G);
+  await js(() => { AIDE = null; }); dit('habitants', await js(async () => { const n = N.population?.() ?? null; return { n: Array.isArray(n) ? n.length : n, exp: Object.keys(N).filter((k) => /pop|resid|people|person/i.test(k)) }; }), 'chaleur', chaleur());
+  await B.heureVers(+(process.env.H ?? 12)); await B.sort(3);
+  const lieu = async (nom, p, marche) => { await js((p) => { pose(nous(), eval(p), 1.2); }, p); await wait(6000); await perf0(); const ch = chaleur(); for (let i = 0; i < 5; i++) { await tient(marche ? [['KeyW'], ['KeyD'], ['KeyS'], ['KeyA'], ['KeyW']][i].concat('ShiftLeft') : []); await wait(3000); } await tient([]); await perf(nom); dit('chaleur', nom, ch, '->', chaleur(), await js(() => ({ h: heure(), unites: S().mission.units.length, passants: S().crowd.walkers.length, voitures: S().traffic.vehicles.length, tris: clan.renderer.stats().triangles }))); await shot('v_' + nom); };
+  const st = await js(() => M.streetIds); const rue = (r) => `centre(M.streets['${r}'].captureZone)`;
+  await lieu('marche_centre', rue(st.find((x) => /marche/.test(x)) ?? st[6]), true); await lieu('gare', rue('rue_gare'), true); await lieu('corniche', rue(st.find((x) => /corniche/.test(x))), true); await lieu('affaires', rue(st.find((x) => /affaires/.test(x))), true);
+  // En voiture : prise dans la rue par script, conduite au clavier.
+  const car = await js(() => { const v = S().traffic.vehicles.filter((v) => v.mode === 'garee' || v.mode === 'gare' || !v.crew?.length).sort((a, b) => Q_.distance(a.pos, me().pos) - Q_.distance(b.pos, me().pos))[0]; if (!v) return null; pose([me()], { x: v.pos.x + 1.8, z: v.pos.z }, 0); return { id: v.id, m: v.model, mode: v.mode }; }); dit('voiture', car, await G.pres()); await wait(600); await G.agir(/monter|voler|forcer|conduire/i, { essais: 5 }); await wait(6000); dit('au volant', await js(() => me().vehicleId));
+  await perf0(); const ch = chaleur(); for (let i = 0; i < 6; i++) { await tient(['KeyW']); await wait(2200); await tient(['KeyW', i % 2 ? 'KeyA' : 'KeyD']); await wait(700); } await tient([]); await perf('voiture'); dit('chaleur voiture', ch, '->', chaleur());
+});

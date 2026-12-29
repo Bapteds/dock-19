@@ -1,0 +1,1 @@
+cd /Users/baptiste/Desktop/game-solo; for g in ville anciennes suite6; do node tools/check-save.mjs --groupe=$g; done; echo "== core"; node tools/check-core.mjs; echo "core sortie $?"; echo "== tsc"; npx tsc --noEmit; echo "tsc sortie $?"; echo FINI

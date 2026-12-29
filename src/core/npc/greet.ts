@@ -31,14 +31,14 @@ const today = (state: GameState): number => clockOf(state.time.now).day;
 const dayKey = (personId: string): string => `salut_${personId}`;
 
 /** Une arme en main, un visage caché, un corps dans les bras, ou quelqu'un tout près qui lui en veut. */
-function isAlarming(state: GameState, me: Unit): boolean {
+export function isAlarming(state: GameState, me: Unit): boolean {
   const { player, police, mission } = state;
   if (player.masked || player.bodyId !== null || player.intent.aiming || me.weapon.id !== 'poings') return true;
   return mission!.units.some((u) => isActive(u) && (areHostile(me, u) || (u.faction === 'civil' && u.ai?.mode === 'combat')) && (u.faction !== 'police' || police.level > 0)
     && distance(u.pos, me.pos) <= PLAYER.offers.threat && lineOfSight(state, getMap(), me.pos, u.pos));
 }
 /** Entré chez les gens sans y être invité : on ne salue pas ceux que l'on vole. */
-function isIntruding(state: GameState, me: Unit): boolean {
+export function isIntruding(state: GameState, me: Unit): boolean {
   const { active } = state.homes, home = active?.enteredBy ? homeById(getMap(), active.homeId) : null;
   return !!home && (home.kind === 'logement' || active!.enteredBy !== 'cle') && inHome(getMap(), home, me.pos);
 }

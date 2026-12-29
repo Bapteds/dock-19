@@ -2,22 +2,32 @@
  * Venues de ceux qui ne sont pas du clan : un ami, un livreur, un receleur au rendez-vous. `world.startVisitor` les met dans la rue avec
  * `manId` null. Sa voiture est un appel de `traffic` : elle vient seule se garer, on ne lui donne pas `conduire` en route. À pied, on le guide.
  * Arrivé sans marché, `world` prend la suite (`endArrival` « reste ») : il suit, il aide, puis il repart. `rentre` : `world` le raccompagne.
+ *
+ * Un ami part de chez lui. Trop loin pour être déjà dans les rues du joueur, sa venue existe sans personne (`unitIds` vide) jusqu'à `memo.entreA` :
+ * il entre alors hors de vue, du côté d'où il vient, et l'heure annoncée tient. Au-delà de `FAR.time`, il peut refuser (`tooFar`).
  */
-import { PHONE, PHONE_TEXTS, WEAPONS } from '../../data';
+import { COMBAT, ENEMIES, PHONE, PHONE_TEXTS, WEAPONS } from '../../data';
 import { giveOrder } from '../combat';
-import { targetPos } from '../nav';
+import { findRoute, targetPos } from '../nav';
 import { distance, isActive, newId, unitById, vehicleById } from '../query';
 import { callStatus } from '../traffic';
-import type { CharacterModelId, Contact, Deal, GameState, HeldWeaponId, RejectReason, SimContext, Trip, TripRequest, Unit, Vec2, VehicleId } from '../types';
-import { endArrival, startVisitor } from '../world';
+import type { CharacterModelId, Contact, Deal, GameState, HeldWeaponId, RejectReason, SimContext, TextRef, Trip, TripRequest, Unit, Vec2, VehicleId } from '../types';
+import { endArrival, startVisitor, type Arrival } from '../world';
 import { contactById, nameOf } from './contacts';
+import { frontOf } from './meetings';
 import { isHosting } from './visits';
-import { bossOf, note, talk } from './people';
+import { bossOf, note, spanOf, talk } from './people';
 import { addMessage } from './messages';
 import { dropTrip, forecastTrip, isCrowded, steer, tellTrip, travelTime, tripOf } from './trips';
 
 const T = PHONE.trips, F = PHONE.friends;
 const THINK_STEPS = 20;
+/**
+ * Venir de loin. Au-delà de `time` secondes, il refuse avec la chance `refuse`, sauf à partir de `relation` ; son refus tient `again`. Jusqu'à `walk` mètres il vient à
+ * pied ; à moins de `near`, il est déjà dans les rues du joueur. Il entre dans la ville `lead` avant l'heure dite, `leadCar` s'il doit se garer. Le joueur a bougé de plus
+ * de `moved` entre-temps : il fait le détour.
+ */
+const FAR = PHONE.loin;
 
 /** Ce qu'un ami accepte de faire en se déplaçant, et la relation qu'il faut. */
 export function checkGuest(state: GameState, contact: Contact, { purpose, mode }: TripRequest): RejectReason | null {
@@ -34,7 +44,27 @@ export function checkGuest(state: GameState, contact: Contact, { purpose, mode }
 /** Sa voiture à lui, null s'il marche. */
 export const carOf = ({ ref }: Contact): VehicleId | null => (ref.type === 'ami' ? ((F.cars as Partial<Record<string, string>>)[ref.friendId] as VehicleId | undefined) ?? null : null);
 export const modelOf = ({ ref, kind }: Contact): CharacterModelId =>
-  (ref.type === 'ami' ? PHONE_TEXTS.friends[ref.friendId].model : ((PHONE.guests as Partial<Record<string, string>>)[kind] as CharacterModelId | undefined) ?? 'passant_2');
+  (ref.type === 'ami' ? PHONE_TEXTS.friends[ref.friendId].model : PHONE.guests[ref.type === 'client' ? ref.clientId : kind] ?? 'passant_2');
+
+/** Où est le joueur, vu de la rue : à l'étage, on compte jusqu'à son immeuble. */
+const streetPos = (state: GameState): Vec2 | null => { const u = bossOf(state); return u && { x: u.pos.x, z: u.pos.z }; };
+/** Sa porte. null : il n'a pas d'adresse connue. */
+const homeOf = ({ ref }: Contact): Vec2 | null => (ref.type === 'ami' ? frontOf(PHONE_TEXTS.friends[ref.friendId].buildingId) : null);
+/** Secondes de chez lui jusqu'au joueur : à pied tout près, sinon par les rues. Un trajet est cherché : une fois par demande. 0 : pas d'adresse. */
+export function awayTime(ctx: SimContext, contact: Contact): number {
+  const from = homeOf(contact), to = streetPos(ctx.state), gap = from && to ? distance(from, to) : 0;
+  if (!from || !to || gap <= FAR.walk) return (gap * PHONE.meetings.detour) / (ENEMIES.habitant.speed * COMBAT.move.runMult);
+  return (findRoute(ctx.map, from, to, 'voiture')?.length ?? gap * 1.4) / T.driveSpeed;
+}
+/** Trop loin, il refuse une fois sur deux, sauf un vrai ami. Rend ce qu'il dit, null s'il vient. Tiré à la demande ; son refus tient un moment. */
+export function tooFar(ctx: SimContext, contact: Contact): TextRef | null {
+  const { state } = ctx, { now } = state.time;
+  if (contact.ref.type !== 'ami' || contact.relation >= FAR.relation || tripOf(state, contact.id)) return null;
+  const time = awayTime(ctx, contact), still = now < Number(contact.memo.loinA ?? 0);
+  if (time <= FAR.time || (!still && !ctx.rng.chance(FAR.refuse))) return null;
+  if (!still) contact.memo.loinA = now + FAR.again;
+  return talk(ctx, contact, 'reponse/trop_loin', { temps: spanOf(time) });
+}
 
 /** Il se met en route. `to` : un lieu fixe, sinon il va vers le joueur. null : pas de place dans la ville, l'appelant s'en passe. */
 export function startGuest(ctx: SimContext, contact: Contact, purpose: Trip['purpose'], mode: Trip['mode'], to: Vec2 | null = null, deal: Deal | null = null, from: Vec2 | null = null): Trip | null {
@@ -43,10 +73,19 @@ export function startGuest(ctx: SimContext, contact: Contact, purpose: Trip['pur
   const old = tripOf(state, contact.id);
   if (old && purpose === 'rentrer') { sendOff(ctx, old); return old; }
   if (old) return null;
-  const arrival = startVisitor(ctx, { name: nameOf(state, contact), model: modelOf(contact), car: mode === 'voiture' ? carOf(contact) ?? (PHONE.guests.car as VehicleId) : null, from, to: { ...goal } });
-  const unit = unitById(state, arrival?.unitIds[0] ?? null);
+  const home = to || deal ? null : homeOf(contact), time = home ? awayTime(ctx, contact) : 0;
+  if (home && distance(home, boss.pos) > FAR.near && time > leadOf(mode)) {
+    // Encore loin : personne à montrer, seulement une heure d'arrivée.
+    const away: Trip = {
+      id: newId(state), contactId: contact.id, purpose, mode, manId: null, unitIds: [], carId: null, from: { ...home }, to: streetPos(state)!, stage: 'route', startedAt: now, arrivesAt: now + time,
+      delay: 0, delayCause: null, dealId: null, incidentId: null, memo: { ordreA: 0, arretA: now, x: home.x, z: home.z, echecs: 0, trajet: time, entreA: now + time - leadOf(mode) },
+    };
+    state.phone.trips.push(away);
+    tellTrip(ctx, away, 'part');
+    return away;
+  }
+  const arrival = enter(ctx, contact, mode, goal, from ?? home), unit = unitById(state, arrival?.unitIds[0] ?? null);
   if (!arrival || !unit) return null;
-  unit.memo.venue = true;
   const trip: Trip = {
     id: newId(state), contactId: contact.id, purpose, mode: arrival.carId === null ? 'pied' : 'voiture', manId: null, unitIds: arrival.unitIds, carId: arrival.carId,
     from: { ...unit.pos }, to: { ...goal }, stage: 'route', startedAt: now, arrivesAt: now, delay: 0, delayCause: null, dealId: deal?.id ?? null, incidentId: null,
@@ -56,6 +95,34 @@ export function startGuest(ctx: SimContext, contact: Contact, purpose: Trip['pur
   state.phone.trips.push(trip);
   tellTrip(ctx, trip, 'part');
   return trip;
+}
+/** Combien de temps avant l'heure dite il apparaît. */
+const leadOf = (mode: Trip['mode']): number => (mode === 'voiture' ? FAR.leadCar : FAR.lead);
+/** Il apparaît hors de vue, du côté de `from`. */
+function enter(ctx: SimContext, contact: Contact, mode: Trip['mode'], to: Vec2, from: Vec2 | null): Arrival | null {
+  const arrival = startVisitor(ctx, { name: nameOf(ctx.state, contact), model: modelOf(contact), car: mode === 'voiture' ? carOf(contact) ?? (PHONE.guests.car as VehicleId) : null, from, to: { ...to } });
+  const unit = unitById(ctx.state, arrival?.unitIds[0] ?? null);
+  if (unit) unit.memo.venue = true;
+  return unit && arrival;
+}
+/** Encore loin : l'heure venue, il entre près du joueur. Celui-ci a changé de quartier : il fait le détour, et l'heure recule d'autant. */
+function onHisWay(ctx: SimContext, t: Trip): void {
+  const { state } = ctx, { now } = state.time, contact = contactById(state, t.contactId), at = streetPos(state);
+  if (!at || !contact || now < Number(t.memo.entreA)) return;
+  const moved = distance(t.to, at), later = moved > FAR.moved ? (moved * PHONE.meetings.detour) / T.driveSpeed : 0, from = t.to;
+  if (later) t.to = at;
+  const arrival = later ? null : enter(ctx, contact, t.mode, bossOf(state)!.pos, t.from), unit = unitById(state, arrival?.unitIds[0] ?? null);
+  if (!arrival || !unit) {
+    // Personne ne peut entrer tout de suite, la rue est pleine ou le joueur est à l'étage : il attend au coin.
+    if (later) t.from = { ...from };
+    t.memo.entreA = now + later;
+    t.arrivesAt = Math.max(t.arrivesAt, now + later + leadOf(t.mode));
+    return;
+  }
+  delete t.memo.entreA;
+  Object.assign(t, { unitIds: arrival.unitIds, carId: arrival.carId, mode: arrival.carId === null ? 'pied' : 'voiture', from: { ...unit.pos }, to: { ...at } });
+  Object.assign(t.memo, { arretA: now, x: unit.pos.x, z: unit.pos.z });
+  t.arrivesAt = now + travelTime(ctx, t, unit);
 }
 /** Venu se battre, il a de quoi. En repartant, il la range. */
 function hold(unit: Unit | null, id: HeldWeaponId): void {
@@ -81,16 +148,12 @@ export function cancelGuest(ctx: SimContext, t: Trip): void {
 export const tripOfDeal = (state: GameState, deal: Deal): Trip | null => state.phone.trips.find((t) => t.dealId === deal.id) ?? null;
 
 export function stepGuest(ctx: SimContext, t: Trip): void {
-  const { state } = ctx, { now, tick } = state.time, unit = unitById(state, t.unitIds[0]), boss = bossOf(state);
-  if (!unit || !isActive(unit)) return lose(ctx, t, unit);
+  const { state } = ctx, { now, tick } = state.time, unit = unitById(state, t.unitIds[0]), boss = bossOf(state), away = !t.unitIds.length;
+  if (!away && (!unit || !isActive(unit))) return lose(ctx, t, unit);
   if (!boss || (tick + t.id) % THINK_STEPS !== 0) return;
+  if (away || !unit) return now - t.startedAt > T.giveUpAfter + Number(t.memo.trajet) ? lost(ctx, t) : onHisWay(ctx, t);
   if (t.stage === 'sur_place') return stay(ctx, t, unit, boss);
-  const contact = contactById(state, t.contactId);
-  if (now - t.startedAt > T.giveUpAfter) {
-    cancelGuest(ctx, t);
-    if (contact) addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, 'message/perdu') });
-    return;
-  }
+  if (now - t.startedAt > T.giveUpAfter + Number(t.memo.trajet ?? 0)) return lost(ctx, t);
   if (t.memo.fixe !== true) t.to = { ...boss.pos };
   const call = callStatus(state, t.carId), driving = unit.vehicleId !== null;
   if (driving && call === 'route') return forecastTrip(ctx, t, unit, vehicleById(state, unit.vehicleId)?.pos ?? unit.pos);
@@ -101,6 +164,12 @@ export function stepGuest(ctx: SimContext, t: Trip): void {
   if (driving) giveOrder(ctx, unit.id, { type: 'aller', to: { ...t.to }, run: true });
   else steer(ctx, t, unit);
   forecastTrip(ctx, t, unit, unit.pos);
+}
+/** Trop long : il renonce, et il le dit. */
+function lost(ctx: SimContext, t: Trip): void {
+  const contact = contactById(ctx.state, t.contactId);
+  cancelGuest(ctx, t);
+  if (contact) addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, 'message/perdu') });
 }
 function arrive(ctx: SimContext, t: Trip, unit: Unit): void {
   const contact = contactById(ctx.state, t.contactId), { now } = ctx.state.time;

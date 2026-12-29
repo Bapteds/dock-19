@@ -2,7 +2,7 @@
  * Voies rangées par carrés de 40 m : « les voies d'ici » sans parcourir la ville. Toute recherche de voie passe par ici.
  * Propriétaire : dev-monde. Tiré de la carte seule : jamais faux, jamais sauvegardé.
  */
-import type { Lane, MapDef, Vec2 } from '../../types';
+import type { GateDef, Lane, MapDef, Vec2 } from '../../types';
 import { ROAD_ENDS } from '../shores';
 
 const TILE = 40;
@@ -76,11 +76,14 @@ const TOLLS: ReadonlySet<string> = new Set(ROAD_ENDS.filter((e) => e.kind === 'p
 
 /** D'où vient un véhicule appelé : `at` mètres après le début de `lane`. */
 export interface Start { lane: Lane; at: number; pos: Vec2; heading: number; /** Une vraie porte de la ville, sinon une rue des environs. */ gate: boolean }
+type GateKind = GateDef['kind'];
+/** Le nez d'une voiture qui sort d'un bord de carte est un peu plus loin que le bord ; une base (`bases.ts`) donne déjà sa vraie place. */
+const OUT = 4;
 /**
- * Où faire apparaître ce qu'on appelle, de `min` à `max` mètres de `p` : les portes de la ville (`roads.gates`) s'il y en a à portée, sinon
- * les rues à cette distance. Une grande ville a ses bords trop loin pour attendre qu'on en vienne. À l'appelant de vérifier qu'on ne voit pas l'endroit.
+ * Où faire apparaître ce qu'on appelle, de `min` à `max` mètres de `p` : les portes de la ville (`roads.gates`) des sortes `kinds` s'il y en a à
+ * portée, sinon les rues à cette distance. `both` : les deux. Une grande ville a ses bords trop loin pour attendre qu'on en vienne. À l'appelant de vérifier qu'on ne voit pas l'endroit.
  */
-export function startsNear(map: MapDef, p: Vec2, min: number, max: number, heavy: boolean): Start[] {
+export function startsNear(map: MapDef, p: Vec2, min: number, max: number, heavy: boolean, kinds: readonly GateKind[] = ['bord'], both = false): Start[] {
   const out: Start[] = [], put = (lane: Lane, at: number, gate: boolean) => {
     if ((heavy && !lane.heavy) || (lane.street !== undefined && TOLLS.has(lane.street))) return;
     let left = at;
@@ -92,7 +95,7 @@ export function startsNear(map: MapDef, p: Vec2, min: number, max: number, heavy
       return;
     }
   };
-  for (const g of map.roads.gates) put(map.roads.lanes[g.lane], g.at + 4, true);
-  if (!out.length) for (const lane of lanesAround(map, p, max)) if (lane.junction === null && lane.length > 16) put(lane, 4, false);
+  for (const g of map.roads.gates) if (kinds.includes(g.kind)) put(map.roads.lanes[g.lane], g.at + (g.kind === 'bord' ? OUT : 0), true);
+  if (both || !out.length) for (const lane of lanesAround(map, p, max)) if (lane.junction === null && lane.length > 16) put(lane, OUT, false);
   return out;
 }

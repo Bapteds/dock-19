@@ -13,6 +13,7 @@ import {
   type SimContext, type StreetFront, type StreetId, type Unit, type Vec2, type WorldCommand,
 } from '../types';
 import { recallArrivals } from './arrivals';
+import { unloadVan } from './prizes';
 import { actionOver, isNewAction, settleAction, stepTriggers } from './actions';
 import { CITY } from './city';
 import {
@@ -26,6 +27,7 @@ import { populate, stepPopulation } from './population';
 import { isTargeted } from './remote';
 import { CHIEF_GUARDS, CHIEF_NOTES, chiefFirst, isChief, isLate, makeRoom, missChief, openEntry, stepChief } from './chief';
 import { type Held, crowdExtra, heldBack, holdBack } from './reserve';
+import { siteSpot } from './sites';
 import { isAtShop } from './shops';
 import { hiddenSpot, isGuest, ownTeam, prepareEntries, rankEntries, roomFor, spawnEnemy, spawnTeam, squadList, teamOrFallen } from './spawn';
 import { type Base, currentBase, nativeGang, openBases, stepExit, streetSquad, teamGap } from './turf';
@@ -123,7 +125,7 @@ export function endSortie(ctx: SimContext, mission: MissionState, outcome: Missi
   // Ses voitures laissées devant la planque ou un relais sont rangées, même si elle rentre à pied. Celle du retour d'abord.
   const homes = [mission.exitZone, ...openBases(ctx.state).map((b) => b.homeZone)];
   for (const zone of homes) {
-    for (const v of ctx.state.traffic.vehicles) if (v.role === 'equipe' && inRect(v.pos, zone)) storeVehicle(ctx, v);
+    for (const v of ctx.state.traffic.vehicles) if (v.role === 'equipe' && inRect(v.pos, zone)) { unloadVan(ctx, v); storeVehicle(ctx, v); }
   }
   // Le personnage est tombé : ses hommes à terre s'en sortent, `economy` les compte blessés graves.
   const spared = isChiefDown(ctx.state);
@@ -291,10 +293,10 @@ export function placesOf(state: GameState): Place[] {
   }
   for (const site of CITY.sites) {
     if (!state.unlocks.includes(site.id)) continue;
-    const at = doorPos(site.doors[0]);
+    const at = siteSpot(site);
     places.push({
       kind: 'site', ref: site.id, streetId: site.streetId, pos: at,
-      near: team.some((u) => inRect(u.pos, site.interior) || distance(u.pos, at) <= reach),
+      near: team.some((u) => (!site.towerId && inRect(u.pos, site.interior)) || distance(u.pos, at) <= reach),
     });
   }
   if (state.unlocks.includes('racket')) {

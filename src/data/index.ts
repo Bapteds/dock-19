@@ -9,7 +9,7 @@ import type {
   Faction, GangId, HeldWeaponId, ItemBaseId, MilestoneId, ProtectionId, RarityId, Resources, RoomId, ShopId, SkillId,
   SlotId, StatId, StatMods, StreetEventId, StreetId, TraitBehavior, TraitId, UniqueId, UnlockId, VehicleId,
   WalkerLook, WalkSpot, WeaponId, WeatherId,
-  ApproachId, CaseActionId, CivicId, CivicRoomId, ClientId, ClueKind, ContractGoal, ContractTemplate, DiscoveryStage, DriveStyle,
+  ApproachId, CaseActionId, CivicId, CivicRoomId, ClientId, ClueKind, ContactKind, ContractGoal, ContractTemplate, DiscoveryStage, DriveStyle,
   DoorState, EmergencyKind, FactKind, GestureId, InspectorTemper, LawyerId, LegacyEffect, LinkKind, NewsItem, NewsKind,
   PrisonActId, SquatStage, TenantRole, TenantService, TraceKind, TrialChoice, UpgradeId, VengeanceAnswer, VengeanceKind,
   WayId, WeaknessId,
@@ -177,6 +177,7 @@ export type AiData = Omit<typeof ai, 'patrolPause' | 'civilian'> & {
   civilian: { panicRadius: number; reportDelay: Range; count: Range };
 };
 export type SquadData = Partial<Record<EnemyId, number>>;
+/** `countryDelay` : à la campagne, dans les bois et sur les côtes, la patrouille met tant de fois plus de temps. */
 export type PoliceData = Omit<typeof police, 'levels'> & {
   levels: {
     level: number; threshold: number; squad: SquadData; cars: number; roadblocks: number;
@@ -381,7 +382,12 @@ export interface DrivingData {
   bodyScale: number;
   styles: Record<DriveStyle, DriveStyleData>;
 }
-/** `driving` : nouvelle conduite, pas encore lue sauf `default`. */
+/**
+ * `driving` : nouvelle conduite, pas encore lue sauf `default`. Sens de chaque nombre dans le fichier qui le lit : `beyond` (police distancée sur
+ * l'autoroute), `backup` (voiture des Marquis), `plow` (`flow.ts`), `trail` (`drive.ts`), `taxi` (`taxi.ts`, et `fareWaits`, `fareTurns`, `stuckRide` pour `flow.ts` et `calls.ts`).
+ * `mateWait` : secondes qu'une patrouille à l'arrêt attend un collègue encore à pied (`flow.ts`).
+ * `cargo.near` : mètres du joueur sous lesquels une voiture chargée de butin ne disparaît pas (`cargo.ts`).
+ */
 export type TrafficData = Omit<typeof traffic, 'driving' | 'port'> & {
   driving: DrivingData;
   /**
@@ -447,15 +453,22 @@ export interface CityData {
   /** `near`, `nearChance` : la part des guerres qui éclatent à moins de tant de mètres du joueur ou d'une de ses bases. */
   clash: { interval: Range; duration: number; attackerWinChance: number; playDistance: number; unitsPerSide: number; near: number; nearChance: number };
 }
+/** Combien d'objets, et leur poids au tirage. */
+export interface HeistGoods { count: Range; kinds: Partial<Record<GoodId, number>> }
 export interface ActionsData {
   racket: Omit<typeof actions.racket, 'callInterval'> & { callInterval: Range };
   fourgon: Omit<typeof actions.fourgon, 'guards'> & { guards: SquadData };
   entrepot: Omit<typeof actions.entrepot, 'guards'> & { guards: SquadData };
   bijouterie: Omit<typeof actions.bijouterie, 'guards'> & { guards: SquadData };
   livraison: Omit<typeof actions.livraison, 'vehicle'> & { vehicle: VehicleId };
-  train_fret: Omit<typeof actions.train_fret, 'guards' | 'hours'> & { guards: SquadData; hours: Range };
-  coffre_banque: Omit<typeof actions.coffre_banque, 'guards'> & { guards: SquadData };
-  vente_encheres: Omit<typeof actions.vente_encheres, 'guards' | 'hours'> & { guards: SquadData; hours: Range };
+  /**
+   * Trois gros coups. `hours` : heures de jeu où il se tente. `alarmDelay` : secondes entre l'alerte et l'appel ; la police `policeLevel` met ensuite
+   * son propre délai. Alerte : un garde voit l'équipe (train), la salle s'ouvre (banque), un lot est pris sous les yeux de quelqu'un (vente).
+   * `goods` : objets en plus de `LOOT.sources`, par wagon, casier ou lot. `sure` : ce que contient toujours l'un des lots.
+   */
+  train_fret: Omit<typeof actions.train_fret, 'guards' | 'hours' | 'goods'> & { guards: SquadData; hours: Range; goods: HeistGoods };
+  coffre_banque: Omit<typeof actions.coffre_banque, 'guards' | 'hours' | 'goods'> & { guards: SquadData; hours: Range; goods: HeistGoods };
+  vente_encheres: Omit<typeof actions.vente_encheres, 'guards' | 'hours' | 'goods'> & { guards: SquadData; hours: Range; goods: HeistGoods & { sure: GoodId } };
   relais: typeof actions.relais;
   /** V3. Racket suivi : le joueur choisit la somme à chaque passage. `amount` : bornes proposées. */
   collecte: Omit<typeof actions.collecte, 'amount'> & { amount: Range };
@@ -526,6 +539,12 @@ export interface HomesData {
   lootTables: Record<FurnitureLoot, { time: number; money: Range; count: Range; goods: Partial<Record<GoodId, number>> }>;
   levels: Record<HomeLevel, { name: string; valueMult: number; moneyMult: number; lock: number; alarm: number; residents: Range }>;
   scout: typeof homes.scout;
+  /**
+   * Vigiles des maisons `guarded` (`world/home/watch.ts`). `hours` : heures de la ronde. `pair` : hommes. `every` : pas entre deux regards. Mètres : `reach`, la
+   * ronde existe sous `near`, disparaît hors de vue au-delà de `far`, longueur `walk` de l'allée ; `notice`, ce qu'ils remarquent, et jusqu'où ils poursuivent ;
+   * `aside`, `there`, `together`, leur marche côte à côte. Secondes : `calm` avant de se calmer, `pause` au bout de l'allée.
+   */
+  guard: Omit<typeof homes.guard, 'hours'> & { hours: Range };
   entry: Record<EntryWay, { time: number; noise: number; skill: SkillId | null; tool: ToolId | null }>;
   /** Secondes entre deux coups sur une porte ou une fenêtre : le rythme qu'on entend. */
   knockEvery: number;
@@ -561,6 +580,8 @@ export type NpcData = Omit<typeof npc, 'reactions' | 'tempers' | 'jobs' | 'sleep
 export interface FinanceData {
   fences: Record<FenceId, {
     name: string; unlock: UnlockId | null; rate: Range; tasteBonus: number; dailyCap: number; refuses: GoodFamily[];
+    /** Ce qu'il paie toujours mieux. Absent : son goût change avec `changeEvery`. */
+    loves?: GoodFamily;
   }>;
   rareHeat: number; changeEvery: number;
   /** Capacité par jour, avant niveau. `commission` : part perdue. */
@@ -578,6 +599,8 @@ export interface EstateData {
   standing: Record<HomeLevel, number>;
   /** Biens qui sont un vrai logement d'immeuble, sa porte étant aussi dans `tower.doors`. Dans les sauvegardes : on en ajoute à la fin, on n'en retire ni n'en déplace jamais. */
   flats: { id: string; kind: PropertyKind; homeId: string; name: string }[];
+  /** Biens qui sont un bâtiment entier d'un quartier neuf, rangés après `flats`. Même règle : on en ajoute à la fin, on n'en retire ni n'en déplace jamais. */
+  buildings: { id: string; kind: PropertyKind; buildingId: string; name: string }[];
   uses: typeof estate.uses;
   renovation: typeof estate.renovation;
   resaleShare: number; rentInterval: number;
@@ -626,6 +649,8 @@ export interface RemoteData {
   }>;
   levelPower: Record<HomeLevel, number>;
   difficultyPower: number; missionXp: number;
+  /** Au-delà de `from` mètres à vol d'oiseau, l'équipe prend une voiture : `speed` m/s par les rues, `max` secondes au plus par sens. */
+  ride: { from: number; speed: number; max: number };
 }
 // --- V4 : toutes les durées en secondes de `time.now`, sauf les champs dits « heures » -----------------
 
@@ -696,7 +721,7 @@ export interface PeopleData {
    * Seconde promotion, ouverte quand `count` dépasse 0 : ses habitants logent dans les bâtiments sans `origin` et travaillent
    * partout. `oldLinks` : proches qu'un ancien peut gagner parmi eux, en plus de `links.max`.
    */
-  second: { count: number; oldLinks: number; /** Leurs lieux de travail et de sortie en plus de `places`. Les ajouter à `places` changerait le travail des 135 des immeubles. */ places?: Partial<Record<'commerce' | 'epicerie' | 'bar' | 'bureau' | 'nuit', string[]>> };
+  second: { count: number; oldLinks: number; /** Part qui travaille dans son quartier, puis dans un quartier voisin. Le reste : partout. */ near?: [number, number]; /** Leurs lieux de travail et de sortie en plus de `places`. Les ajouter à `places` changerait le travail des 135 des immeubles. */ places?: Partial<Record<'commerce' | 'epicerie' | 'bar' | 'bureau' | 'nuit', string[]>> };
   sceneMax: number; sceneRange: number;
   /** Habitants mis à jour par pas. */
   perStep: number;
@@ -736,9 +761,8 @@ export interface CrimeData {
     street: Range; trunk: Range; burglary: { after: Range }; missing: { after: Range; progressMult: number };
   };
   traces: Omit<typeof crime.traces, 'fadePerSecond' | 'fixAfter'> & { fadePerSecond: Record<TraceKind, number>; fixAfter: Range };
-  emergency: Omit<typeof crime.emergency, 'from' | 'stay' | 'crew'> & {
-    /** Voie par laquelle ils entrent en ville. */
-    from: Partial<Record<EmergencyKind, WayId>>;
+  /** Trajet des secours en secondes : jamais moins de `minDelay`, ni plus de `max`. */
+  emergency: Omit<typeof crime.emergency, 'stay' | 'crew'> & {
     stay: Record<EmergencyKind, number>; crew: Record<EmergencyKind, number>;
   };
   aftermath: {
@@ -783,12 +807,16 @@ export interface NewsData {
 }
 export interface PrestigeData {
   require: { stat: StatId; target: number; properties: number };
+  /** Règle des parties `legacy.rule` 2. `require` reste l'ancienne : elle décide de `oldRight` à la lecture d'une sauvegarde. */
+  require2: { stat: StatId; target: number; properties: number };
   keep: typeof prestige.keep; points: typeof prestige.points; hardness: typeof prestige.hardness;
   upgrades: Record<UpgradeId, { name: string; description: string; cost: number; effect: LegacyEffect; value: number }>;
 }
 // --- Téléphone : durées en secondes, distances en mètres, jauges de 0 à 100 -------------------------------
 
-export type PhoneData = Omit<typeof phone, 'apps' | 'price' | 'calls' | 'friends' | 'trips' | 'deals' | 'incidents' | 'victim'> & {
+export type PhoneData = Omit<typeof phone, 'apps' | 'price' | 'calls' | 'friends' | 'trips' | 'deals' | 'incidents' | 'victim' | 'guests'> & {
+  /** Allure de celui qui vient, par service ou par commanditaire. `car` : sa voiture. */
+  guests: Partial<Record<ContactKind | ClientId, CharacterModelId>> & { car: VehicleId };
   /** Applications écrites, dans l'ordre de l'écran d'accueil. Une application n'y entre que finie : aucun bouton vide. */
   apps: AppId[];
   /** `radio` : débloquer la radio de police. */

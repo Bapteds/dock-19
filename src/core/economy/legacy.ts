@@ -4,7 +4,7 @@
  *
  * Une amélioration agit dès l'achat, effets de départ compris (l'argent arrive tout de suite), puis au début de chaque ville suivante.
  */
-import { HIDEOUT, LOOT, MILESTONES, PRESTIGE } from '../../data';
+import { HIDEOUT, LOOT, MILESTONES, PRESTIGE, type PrestigeData } from '../../data';
 import prestige from '../../data/prestige.json';
 import { addReputation } from '../crowd/reputation';
 import { clamp, itemById, manById, newId, noCost } from '../query';
@@ -19,6 +19,7 @@ import { createItem } from './items';
 import { refreshRecruits, speedUpHealing } from './men';
 import { gain, scaleCost } from './resources';
 
+/** Sans `rule` : `migrations.ts` complète avec ce bloc une ancienne partie, qui doit d'abord être examinée. Une partie neuve la reçoit d'`initEconomy`. */
 export function newLegacy(): LegacyState {
   return { prestiges: 0, points: 0, earned: 0, upgrades: [], timePlayed: 0, memo: {} };
 }
@@ -69,11 +70,27 @@ export function leavePoints(state: GameState): number {
   const { base, perMillion, perPrestige } = PRESTIGE.points;
   return base + Math.floor(perMillion * fortuneOf(state) / 1e6) + perPrestige * state.legacy.prestiges;
 }
+/**
+ * Ce qu'il faut tenir et posséder pour partir. null : rien, il en a gardé le droit d'avant la grande ville.
+ * Tant que la partie n'a pas été examinée (`settleLeaveRule`), l'ancienne règle. Pour l'interface aussi.
+ */
+export function leaveRule({ legacy }: GameState): PrestigeData['require'] | null {
+  return legacy.oldRight ? null : legacy.rule === 2 ? PRESTIGE.require2 : PRESTIGE.require;
+}
+const isRuleMet = (state: GameState, { stat, target, properties }: PrestigeData['require']): boolean =>
+  state.stats[stat] >= target && Object.values(state.estate.list).filter((p) => p.tenure === 'achete').length >= properties;
+/** Une seule fois, au premier pas d'une partie d'avant la grande ville : si elle remplissait l'ancienne règle, le droit lui reste. Compteurs à jour d'abord. */
+export function settleLeaveRule(state: GameState): void {
+  const { legacy } = state, { require } = PRESTIGE;
+  if (legacy.rule === 2) return;
+  // Ville entière tenue avant qu'elle grandisse (`save/migrations.ts`) : acquis, même si un quartier a été repris depuis.
+  if (isRuleMet(state, legacy.memo.villeTenue === true ? { ...require, target: 0 } : require)) legacy.oldRight = true;
+  legacy.rule = 2;
+}
 /** null s'il peut quitter la ville maintenant. Personne dehors : ni équipe envoyée, ni patron à l'hôpital ou enfermé. */
 export function canLeave(state: GameState): RejectReason | null {
-  const { stat, target, properties } = PRESTIGE.require;
-  const owned = Object.values(state.estate.list).filter((p) => p.tenure === 'achete').length;
-  if (state.stats[stat] < target || owned < properties) return 'conditions_non_remplies';
+  const rule = leaveRule(state);
+  if (rule && !isRuleMet(state, rule)) return 'conditions_non_remplies';
   if (state.player.status.kind !== 'libre' || state.justice.trial || state.justice.prison) return 'personnage_indisponible';
   return state.remote.missions.some((m) => m.memo.fini !== true) ? 'homme_indisponible' : null;
 }
@@ -155,7 +172,7 @@ export function carryOver(old: GameState, fresh: GameState, command: Extract<Leg
   const points = leavePoints(old), { legacy } = old;
   fresh.legacy = {
     prestiges: legacy.prestiges + 1, points: legacy.points + points, earned: legacy.earned + points,
-    upgrades: [...legacy.upgrades], timePlayed: legacy.timePlayed + old.time.now, memo: {},
+    upgrades: [...legacy.upgrades], timePlayed: legacy.timePlayed + old.time.now, rule: 2, memo: {},
   };
   fresh.nextId = Math.max(fresh.nextId, old.nextId);
   // Rien de ce qui se règle ici ne s'annonce : `city_left` suffit.

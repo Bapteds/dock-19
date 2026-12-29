@@ -11,6 +11,7 @@ import { PHONE_LOOPS, PHONE_SOUNDS } from './phone-sounds';
 import { TOWER_LOOPS, TOWER_SOUNDS } from './tower-sounds';
 import { TOWN_LOOPS } from './town-loops';
 import { TOWN_SOUNDS } from './town-sounds';
+import { HEIST_SOUNDS } from './heist-sounds';
 import { TURF_SOUNDS } from './turf-sounds';
 import { VENUE_LOOPS, VENUE_SOUNDS } from './venue-sounds';
 import { around, midi, rand, Sketch } from './dsp';
@@ -381,6 +382,7 @@ export const SOUNDS = {
   ...TOWER_SOUNDS,
   ...VENUE_SOUNDS,
   ...TURF_SOUNDS,
+  ...HEIST_SOUNDS,
   ...PHONE_SOUNDS,
 } satisfies Record<string, SoundDef>;
 

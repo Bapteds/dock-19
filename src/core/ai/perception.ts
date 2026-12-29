@@ -103,8 +103,8 @@ function tolerates(b: Brain, u: AiUnit, o: Unit): boolean {
   if (b.feuds.get(u.id)?.bully && distance(u.pos, o.pos) <= AI.coverSearchRadius) return false;
   const { mission } = b;
   if (mission.kind !== 'sortie' && mission.streetId === u.ai.streetId) return false;
-  // Un homme armé dans l'entrepôt ou la boutique gardée n'est pas un simple passant.
-  if (b.ctx.map.sites.some((site) => inRect(o.pos, site.interior))) return false;
+  // Un homme armé dans l'entrepôt ou la boutique gardée n'est pas un simple passant. Un lieu à l'étage est dans un autre repère : `coups.ts` conduit ses gardes.
+  if (b.ctx.map.sites.some((site) => !site.towerId && inRect(o.pos, site.interior))) return false;
   return !inRect(o.pos, b.ctx.map.streets[u.ai.streetId].captureZone);
 }
 /** Ville : ce que cette unité ne regarde même pas. */

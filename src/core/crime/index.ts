@@ -15,9 +15,10 @@ import { personOf } from '../npc';
 import { getMap } from '../world';
 import { stepAccidents } from './accident';
 import { stepAftermath } from './aftermath';
-import { isNamed, isOpen, lastAct, outing, putClue } from './common';
+import { isNamed, isNewRule, isOpen, lastAct, outing, putClue } from './common';
 import { EVERY, applyGesture, chanceOf, checkGesture, gestureOffers, signs, stepDiscovery, type Sign } from './discover';
 import * as emergency from './emergency';
+import { readHeists, stepHeists } from './heist';
 import { applyAction, chargeFor, chargeableIds, checkAction, pettyFiles, redHanded, repair, settleNames, stepInquiry, watchSales } from './inquiry';
 import { open, readEvents, stepFires } from './open';
 export { displayTheft } from './open';
@@ -104,6 +105,8 @@ function hearsay(state: GameState, file: CaseFile, clue: Pick<Clue, 'kind' | 're
   if (clue.kind === 'telephone') return bareFace(file) ? 'une photo te montre sur les lieux' : null;
   if (clue.kind === 'objet_revendu') return 'un objet volé a été revendu par toi';
   if (clue.kind !== 'temoin' || clue.ref === null || !(file.memo.expose === true || file.memo.vu === true)) return null;
+  // On ne raconte pas l'avoir vu s'il était masqué, ou si seul un de ses hommes était là. Une affaire d'avant cette règle garde la sienne.
+  if (isNewRule(file) && !(file.memo.coup === undefined ? bareFace(file) : file.memo.reconnu === true)) return null;
   const known = personOf(state, clue.ref), list = known ? (state.people.list[clue.ref.split('~')[0]]?.memories ?? []) : [];
   const sure = list.some((m) => m.aboutPlayer && ACTS.has(m.kind) && (m.caseId === file.id || Math.abs(m.at - lastAct(file)) <= CRIME.cases.mergeTime));
   return sure ? `${known!.name} raconte que c'est toi` : null;
@@ -169,9 +172,10 @@ const OUTING_NOTES = /^(touche|epave|entree|vol|tache)_/;
 /** Un pas, après `world` : lit `ctx.events` (morts, vols, tirs, corps), fait avancer dossiers, traces et secours. */
 export function stepCrime(ctx: SimContext): void {
   const { state } = ctx, { crime, time } = state;
-  for (const file of crime.cases) if (file.memo.regle !== 1) repair(ctx, file);
+  for (const file of crime.cases) if (typeof file.memo.regle !== 'number') repair(ctx, file);
   noteCallers(state);
   readEvents(ctx);
+  readHeists(ctx);
   redHanded(ctx);
   settlePetty(ctx);
   if (PHONE_OPEN) stepPhoneTrail(ctx);
@@ -181,6 +185,7 @@ export function stepCrime(ctx: SimContext): void {
   emergency.stepEmergency(ctx);
   if (time.tick % EVERY) return;
   stepAccidents(ctx);
+  stepHeists(ctx);
   stepFires(ctx);
   for (const file of [...crime.cases]) {
     if (isOpen(file)) {

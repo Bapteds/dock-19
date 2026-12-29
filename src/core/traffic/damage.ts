@@ -6,6 +6,7 @@ import { cellCenter, clamp, distance, isActive, isUpstairs, toCell } from '../qu
 import type { EntityId, Faction, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { isWalkable, removeProps } from '../world';
 import { emptyVehicle, freeUnder } from './boarding';
+import { loseCargo } from './cargo';
 import { BARRIER, driverOf, gaveUp, hasCrew, isBought, isParked, shapeOf, spillTrunk, toLocal, unitIn, velocityOf, vm, specOf } from './common';
 import { startle } from './flow';
 import { apart } from '../world/deck';
@@ -90,6 +91,7 @@ export function explode(ctx: SimContext, v: Vehicle): void {
   v.route = [];
   v.goal = null;
   v.siren = v.braking = false;
+  loseCargo(ctx, v, 'detruite');
   v.memo = {};
   spillTrunk(ctx, v);
   emptyVehicle(ctx, v);

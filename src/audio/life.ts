@@ -16,6 +16,12 @@ const STAGES: readonly FinanceState['stage'][] = ['calme', 'controle', 'gel', 's
 
 const isWoman = (model: CharacterModelId) => model.startsWith('passante');
 
+/** Hauteur de sa voix : toujours la même pour la même personne. */
+function tone(state: GameState, unitId: number): number {
+  const unit = unitById(state, unitId);
+  return (unit && isWoman(unit.model) ? 1.42 : 1) * (1 + ((unitId * 7) % 5 - 2) * 0.03);
+}
+
 export class LifeSounds {
   private readonly voices = new Quota(3, 0.8);
   private readonly spoke = new Map<EntityId, number>();
@@ -87,11 +93,16 @@ export class LifeSounds {
         return true;
       }
       case 'greeted': {
-        const unit = unitById(state, e.unitId), pitch = (unit && isWoman(unit.model) ? 1.42 : 1) * (1 + ((e.unitId * 7) % 5 - 2) * 0.03);
         this.spoke.set(e.unitId, engine.ctx.currentTime);
-        this.at(e.warm ? 'salut_chaud' : 'salut_froid', e.pos, { pitch, delay: 0.35, gain: 1 - 0.5 * battle }, 8);
+        this.at(e.warm ? 'salut_chaud' : 'salut_froid', e.pos, { pitch: tone(state, e.unitId), delay: 0.35, gain: 1 - 0.5 * battle }, 8);
         return true;
       }
+      // Le paquet change de main, il regarde, il répond. S'il l'a reconnu, il met plus de temps.
+      case 'gift_given':
+        this.spoke.set(e.unitId, engine.ctx.currentTime);
+        this.at('cadeau_papier', e.pos, {}, 8);
+        this.at(e.known ? 'merci_froid' : 'merci_chaud', e.pos, { pitch: tone(state, e.unitId), delay: e.known ? 1.1 : 0.6 }, 8);
+        return true;
       case 'body_found': if (e.byPlayer) engine.alert('corps_decouvert', { delay: 0.25 }); return true;
       case 'body_moved': this.at(e.vehicleId === null ? 'corps_pose' : 'coffre_voiture', e.pos); return true;
 

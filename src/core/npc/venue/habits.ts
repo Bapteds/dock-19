@@ -36,10 +36,17 @@ export const HABITS: Readonly<Record<VenueKind, Habit>> = {
   salon_auto: cars, vendeur_auto: cars, casse: closed, port: closed,
 };
 
+/** La vente aux enchères : une galerie qui n'ouvre que le soir. Assis pour la plupart, ils restent longtemps, et la salle est pleine du début à la fin. */
+const SALE: Habit = { peaks: [], stops: [1, 3], uses: { assis: 0.65, client: 0.35 }, stay: { assis: [70, 160], client: [30, 80] }, pays: 0, serve: [5, 5] };
+export const isSale = ({ kind, hours: [open] }: VenueDef): boolean => kind === 'galerie' && open >= 18;
+export const habitOf = (venue: VenueDef): Habit => (isSale(venue) ? SALE : HABITS[venue.kind]);
+
 /** Heures d'une journée entre deux heures, en passant par minuit. */
 const apart = (a: number, b: number): number => { const d = Math.abs(a - b) % 24; return Math.min(d, 24 - d); };
 /** Part de la foule des heures pleines à cette heure-ci. */
-export function busyness({ kind, hours: [open, close] }: VenueDef, hour: number): number {
+export function busyness(venue: VenueDef, hour: number): number {
+  const { kind, hours: [open, close] } = venue;
+  if (isSale(venue)) return 1;
   const near = Math.min(...HABITS[kind].peaks.map((p) => apart(p, hour))), base = 0.45 + 0.55 * Math.max(0, 1 - near / 3);
   // Jour et nuit : presque personne au petit matin.
   return close - open >= 24 && (hour < 6 || hour >= 23) ? base * 0.3 : base;

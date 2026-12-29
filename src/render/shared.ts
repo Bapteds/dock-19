@@ -101,6 +101,8 @@ export const U = {
   uGlass: { value: 0 },
   /** Sol : 0 sec, 1 trempé. */
   uWet: { value: 1 },
+  /** Les ponts, vus de dessus (`bridge.ts`) : hauteur du tablier, 255 pour `BRIDGE_TOP`, puis présence ; et leur cadre, comme `uMapRect`. */
+  uBridge: { value: new DataTexture(new Uint8Array(4), 1, 1) as Texture }, uBridgeRect: { value: new Vector4(1e6, 1e6, 1, 1) },
   /** Éclat de la nappe de brume et de l'image finale. */
   uMistGain: { value: 2.3 },
   uExposure: { value: 1.3 },
@@ -147,11 +149,14 @@ float lowAt(vec2 p, bool built) {
 }
 `;
 
+/** Hauteur écrite 255 dans `uBridge`, en mètres. */
+export const BRIDGE_TOP = 6;
+
 export const COMMON_GLSL = /* glsl */ `
 ${LOW_GLSL}
 uniform float uSwap, uBare, uTime, uCut, uPx, uRain, uHaze, uMist, uDay, uSun, uLamps, uGlass, uWet, uMistGain;
-uniform sampler2D uLight, uReveal, uNoise, uSolid;
-uniform vec4 uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4], uTower, uTowerAt, uHours, uOpenAt;
+uniform sampler2D uLight, uReveal, uNoise, uSolid, uBridge;
+uniform vec4 uBridgeRect, uMapRect, uWorld, uClinic, uHero, uDry, uInside, uGlow, uLit[4], uTower, uTowerAt, uHours, uOpenAt;
 uniform vec2 uOpenHalf;
 uniform vec2 uShift, uHome;
 uniform vec3 uRide, uFog, uFogPort, uFogCentre, uDayFog, uSkyUp, uSkyDown, uMirrorSky, uShut, uBreach, uSlate;
@@ -187,6 +192,13 @@ bool solidAt(vec2 p) {
 }
 /** Quartier : part du Port et du Centre-ville. Hors du cadre, celui du bord. */
 vec2 zoneAt(vec2 p) { return texture2D(uReveal, clamp((p - uMapRect.xy) * uMapRect.zw, .003, .997)).ba; }
+/** Tablier au-dessus ou au-dessous de \`p\` : sa hauteur, et 1 s'il y en a un. */
+vec2 bridgeAt(vec2 p) {
+  vec2 q = (p - uBridgeRect.xy) * uBridgeRect.zw;
+  return q.x < 0. || q.y < 0. || q.x > 1. || q.y > 1. ? vec2(0.) : texture2D(uBridge, q).rg * vec2(${BRIDGE_TOP}., 1.);
+}
+/** 1 à l'abri sous un pont : la pluie n'y tombe pas. */
+float shelter(vec3 p) { vec2 b = bridgeAt(p.xz); return smoothstep(.35, .75, b.y) * smoothstep(2.4, 3.4, b.x - p.y); }
 float ign(vec2 p) { return fract(52.9829189 * fract(dot(p, vec2(.06711056, .00583715)))); }
 float hash12(vec2 p) { vec3 q = fract(vec3(p.xyx) * .1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 /** 1 sur le carrelage de l'infirmerie : propre et mat, sans taches ni reflets. */
@@ -320,6 +332,7 @@ const ALBEDO: Partial<Record<PatchKind, string>> = {
   // En séchant, les flaques rétrécissent et le bitume s'éclaircit par plaques.
   float dryness = 1. - uWet, film = smoothstep(0., .45, uWet + (n1.r - .5) * .5 * dryness);
   float puddle = smoothstep(.535, .60, n1.b + (n2.r - .5) * .10 - vObj * .05 - .13 * dryness) * smoothstep(0., .1, uWet);
+  float roof = shelter(vW); film *= 1. - roof; puddle *= 1. - roof;
   diffuseColor.rgb *= .62 + .5 * n2.g + .35 * (n1.r - .5);
   if (vObj > .5) {
     vec2 slab = abs(fract(vW.xz) - .5);
@@ -473,6 +486,9 @@ const LIT: Record<PatchKind, string> = {
   outgoingLight += lm.rgb * (rip.x + rip.y) * .10 * puddle + lm.rgb * pow(grain, 6.) * .14 * film;
   if (uBare < .5 && uCut > .5 && (maskAt(vW.xz).r > .3 || gapTo(vW + vec3(0., 9., 0.) - vec3(uShift.x, 0., uShift.y) * 9., uBreach.xy) < uBreach.z + .3) && solidAt(vW.xz)) outgoingLight = uSlate;`,
 };
+
+/** La matière du sol mouillé, pour ce qui n'est pas le sol : le tablier des ponts. Sans la coupe des bâtiments. */
+export const WET = { head: HEAD.ground!, albedo: ALBEDO.ground!, lit: LIT.ground.slice(0, LIT.ground.indexOf('if (uBare < .5')) };
 
 export function patchMaterial<M extends Material>(mat: M, kind: PatchKind, extra: Record<string, IUniform> = {}): M {
   const cut = kind === 'city' || kind === 'neon', indoor = kind === 'home' || kind === 'shell';

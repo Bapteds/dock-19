@@ -19,6 +19,13 @@ export const C = {
 /** Une teinte par gang, loin l'une de l'autre et loin du vert, du bleu et de l'or. L'emblème et les hachures disent la même chose. */
 export const GANG_COLORS: Record<GangId, string> = { frappes: '#f0703c', dockers: '#3fc3d6', famille: '#c274e8', ...Object.fromEntries(Object.entries(GANGS).flatMap(([id, g]) => (g.color ? [[id, g.color]] : []))) };
 
+/** La même teinte, éclaircie s'il le faut : un trait fin ou un nom se lit sur le fond sombre. */
+const light = (hex: string): string => {
+  const c = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16)), shine = (c[0]! * 0.3 + c[1]! * 0.59 + c[2]! * 0.11) / 255, k = Math.max(0, Math.min(0.5, (0.6 - shine) * 1.5));
+  return `#${c.map((v) => Math.round(v + (255 - v) * k).toString(16).padStart(2, '0')).join('')}`;
+};
+export const GANG_INKS = Object.fromEntries(Object.entries(GANG_COLORS).map(([id, c]) => [id, light(c)])) as Record<GangId, string>;
+
 /** Sol de chaque quartier : voisins, ils se distinguent sans qu'aucun ne crie. */
 const SOILS = ['#212732', '#2a2631', '#1f2a31', '#2c2829', '#24282d', '#272433'];
 /** Le reste du pays. */

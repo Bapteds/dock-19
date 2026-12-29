@@ -5,7 +5,7 @@ import { knownCases } from '../crime';
 import { legacyBonus } from '../economy/legacy';
 import { personOf, personOfUnit } from '../npc';
 import { V4_OPEN, civicOf, distance, districtAt, inRect, isActive, isUpstairs, openRelays, rectCenter, rectDistance } from '../query';
-import type { CivicDef, DistrictId, EntityId, GameState, MapDef, Memory, Person, SimContext, Vec2 } from '../types';
+import type { CivicDef, DistrictId, EntityId, GameState, MapDef, Memory, MissionKind, Person, SimContext, Vec2 } from '../types';
 import { civicLayout, getMap, interiorOf, ontoPlan, sheetOf } from '../world';
 
 /** Quartier d'un point, d'après les limites de la carte. null : hors quartier. */
@@ -41,6 +41,8 @@ function found({ nav: { places } }: GameState): ReadonlySet<string> {
   if (own?.count !== places.length) sets.set(places, (own = { count: places.length, ids: new Set(places) }));
   return own.ids;
 }
+/** Pendant un coup, son lieu est connu. */
+const COUPS: ReadonlySet<string> = new Set<MissionKind>(['entrepot', 'bijouterie', 'train_fret', 'coffre_banque', 'vente_encheres']);
 /** Ce bâtiment est connu du joueur : à afficher sur la carte. La prison, sans bâtiment, a son `CivicId` pour nom. */
 export function isPlaceKnown(state: GameState, buildingId: string): boolean {
   if (knowsAll(state) || found(state).has(buildingId)) return true;
@@ -49,7 +51,7 @@ export function isPlaceKnown(state: GameState, buildingId: string): boolean {
   if (buildingId === map.hideout.buildingId || buildingId === map.heist.buildingId) return true;
   if (openRelays(state, map).some((r) => r.buildingId === buildingId)) return true;
   if (map.properties.some((p) => p.buildingId === buildingId && state.estate.list[p.id]?.tenure !== 'aucune')) return true;
-  if (map.sites.some((s) => s.buildingId === buildingId && state.mission?.streetId === s.streetId && (state.mission.kind === 'entrepot' || state.mission.kind === 'bijouterie'))) return true;
+  if (map.sites.some((s) => s.buildingId === buildingId && state.mission?.streetId === s.streetId && COUPS.has(state.mission.kind))) return true;
   return state.remote.missions.some(({ target: t }) => (t.type === 'maison' ? t.homeId.split('/')[0] === buildingId
     : t.type === 'commerce' && map.shops.some((s) => s.id === t.shopId && s.buildingId === buildingId)));
 }

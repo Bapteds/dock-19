@@ -120,8 +120,9 @@ export function insideOf(s: GameState, p: Vec2): Inside | null {
     if (seesWindow(s, home.id, home, plan?.rooms ?? [])) exits.push({ pos: cellCenter(home.window), window: true });
     return { buildingId: home.id, name: home.kind === 'commerce' ? 'Boutique' : HOME_NAMES[home.level], rect: walls, room: null, layout: plan && { key: home.id, rooms: plan.rooms.map((r) => ({ name: HOMES.modules[r.module].name, rect: r.rect })), doors: plan.doors }, exits };
   }
+  // Un coup du dehors n'est pas une pièce, et celui d'un immeuble a le plan de son lieu.
   const { heist, sites } = map;
-  const plain = [{ ...heist, name: 'Épicerie de nuit' }, ...sites.map((x) => ({ ...x, name: siteName(x.id) }))].find((x) => inRect(p, x.interior));
+  const plain = [{ ...heist, name: 'Épicerie de nuit' }, ...sites.filter((x) => !x.outdoor && !x.towerId).map((x) => ({ ...x, name: siteName(x.id) }))].find((x) => inRect(p, x.interior));
   const shell = plain && map.buildings.find((b) => b.id === plain.buildingId)?.rect;
   if (!plain || !shell) return null;
   return { buildingId: plain.buildingId, name: plain.name, rect: shell, room: plain.interior, layout: null, exits: doorways(plain.doors) };

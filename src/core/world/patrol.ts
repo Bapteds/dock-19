@@ -1,16 +1,17 @@
 /** Police en ville : qui compte comme patrouille, arrivées en voiture, barrages sur la chaussée. */
 import { POLICE, TRAFFIC, VEHICLES } from '../../data';
 import { blockRange } from '../ai/pursuit';
-import { cellAt, distance, inRect, isActive, rectCenter, unitById } from '../query';
-import { spawnVehicle } from '../traffic';
+import { cellAt, distance, inRect, isActive, isUpstairs, rectCenter, unitById } from '../query';
+import { carsBeyond, spawnVehicle } from '../traffic';
 import type { CellRect, EnemyId, FloorTrip, Lane, MissionState, QuarterTurn, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { removeProps, removeUnits } from './population';
 import { addProp, crewSpot, isHidden, roomFor, spawnEnemy } from './spawn';
+import { isCountry } from './sector';
 import { lanesAround, stepsOn, startsNear } from './lines/near';
 
-/** Réglages de tracé : nouvel essai après un refus de la circulation (s), hommes par voiture, pas de recherche d'un barrage et écart entre deux (m). */
+/** Réglages de tracé : nouvel essai après un refus de la circulation (s), hommes par voiture, départs essayés par vague, pas de recherche d'un barrage et écart entre deux (m). */
 const RETRY = 15;
-const PER_CAR = 2;
+const PER_CAR = 2, TRIES = 4;
 /** `BLOCK_APART` : plus que d'une file à l'autre, donc jamais deux barrières de front. Il reste toujours une file libre. */
 const BLOCK_STEP = 6, BLOCK_APART = 7;
 
@@ -51,13 +52,15 @@ export function aboard(ctx: SimContext, mission: MissionState): { all: boolean; 
 // Arrivées en voiture
 // ---------------------------------------------------------------------------
 
-const CARS_FROM = 180;
+/** Une voiture vient de la porte d'un commissariat ou d'une rue du secteur, la plus proche, jamais plus près que `CARS_NEAR` ni en vue. En campagne les rues sont rares : on cherche jusqu'à `CARS_WIDE`. */
+const CARS_NEAR = 60, CARS_FROM = 180, CARS_WIDE = 400;
 /** Rend le nombre d'hommes arrivés, 0 si la circulation ne répond pas : ils viendront à pied. */
 export function sendCars(ctx: SimContext, mission: MissionState, squad: EnemyId[], level: number, crime: Vec2): number {
   const { memo } = mission;
   if (mission.elapsed < Number(memo.voitures_a ?? 0)) return 0;
   const data = POLICE.levels.find((l) => l.level === level)!;
-  const rolling = ctx.state.traffic.vehicles.filter((v) => v.role === 'police' && v.mode !== 'epave').length;
+  // Celles qu'une poursuite a distancées sur l'autoroute, gardées en données, roulent encore.
+  const rolling = ctx.state.traffic.vehicles.filter((v) => v.role === 'police' && v.mode !== 'epave').length + carsBeyond(ctx.state);
   const model = squad.some((id) => id === 'intervention') ? 'fourgon_intervention' : 'voiture_police';
   const load = model === 'fourgon_intervention' ? VEHICLES[model].seats : PER_CAR;
   const from = team(mission).map((u) => u.pos);
@@ -65,10 +68,15 @@ export function sendCars(ctx: SimContext, mission: MissionState, squad: EnemyId[
   if (!from.length) return 0;
   const gap = (p: Vec2) => Math.min(...from.map((q) => distance(p, q)));
   // Au-delà de cette distance, elle arriverait quand tout est fini.
-  const lanes = startsNear(ctx.map, from[0], TRAFFIC.spawnMin, CARS_FROM, VEHICLES[model].heavy)
-    .filter((s) => gap(s.pos) >= TRAFFIC.spawnMin && isHidden(ctx, mission, s.pos)).sort((a, b) => gap(a.pos) - gap(b.pos));
-  let sent = 0;
-  for (let cars = data.patrolCars - rolling; cars > 0 && sent < squad.length && lanes.length; cars--) {
+  const wild = isCountry(ctx.map, from[0]), { heavy } = VEHICLES[model];
+  const near = (reach: number, base = true) => startsNear(ctx.map, from[0], CARS_NEAR, reach, heavy, base ? ['bord', 'commissariat'] : ['bord'], wild)
+    .filter((s) => gap(s.pos) >= CARS_NEAR && isHidden(ctx, mission, s.pos)).sort((a, b) => gap(a.pos) - gap(b.pos));
+  let lanes = near(CARS_FROM);
+  // En campagne, les rues sont rares. En ville, la porte du commissariat se voit d'ici : une rue.
+  if (!lanes.length) lanes = wild ? near(CARS_WIDE) : near(CARS_FROM, false);
+  // Une place prise ne doit pas coûter une vague à qui reste sur place : ce serait la même à chaque fois. En voiture, la suivante sera ailleurs.
+  let sent = 0, tries = wild || !teamCar(ctx, mission) ? TRIES : 1;
+  for (let cars = data.patrolCars - rolling; cars > 0 && sent < squad.length && lanes.length;) {
     const men = squad.slice(sent, sent + load);
     if (roomFor(ctx, mission, men.length) < men.length) break;
     const { pos, heading } = lanes.shift()!;
@@ -76,13 +84,36 @@ export function sendCars(ctx: SimContext, mission: MissionState, squad: EnemyId[
     const car = spawnVehicle(ctx, { model, pos, heading, role: 'police', mode: 'conduit', crew });
     if (!car) {
       removeUnits(mission, new Set(crew.map((u) => u.id)));
+      // Place prise, par une voiture qui passe le plus souvent : le départ suivant.
+      if (--tries > 0 && lanes.length) continue;
       if (!sent) memo.voitures_a = mission.elapsed + RETRY;
       break;
     }
+    cars--;
     sent += men.length;
     ctx.emit({ type: 'reinforcements_arrived', faction: 'police', count: men.length, pos: { ...pos } });
   }
   return sent;
+}
+
+/** Plus loin que cela, sa voiture n'est pas pour lui (m) ; caché du joueur depuis ce temps, il est rentré (s) ; dehors, on ne disparaît pas plus près (m). */
+const OWN_CAR = 45, ALONE = 15, UNSEEN = 30;
+/**
+ * Plus personne n'est recherché. Un agent à pied dont la voiture est partie sans lui, ou a disparu hors de vue, n'a pas toujours de rue où sortir :
+ * il errait des minutes en pleine campagne. Il s'en va comme les voitures au calme, dès qu'on ne le voit plus.
+ */
+export function sendWalkersHome(ctx: SimContext, mission: MissionState): void {
+  const { state } = ctx, { now, tick } = state.time;
+  if (!mission.sortie || tick % 20) return;
+  const men = team(mission), home = new Set<number>();
+  for (const u of mission.units) {
+    if (u.vehicleId !== null || !isPatrol(mission, u) || !isActive(u) || u.ai?.role !== 'police') continue;
+    const waits = isUpstairs(u.pos) || u.ai.mode === 'combat' || state.traffic.vehicles.some((v) => v.role === 'police' && v.mode !== 'epave' && distance(v.pos, u.pos) <= OWN_CAR)
+      || state.city.events.some((e) => e.unitIds.includes(u.id)) || !isHidden(ctx, mission, u.pos) || men.some((o) => !isUpstairs(o.pos) && distance(o.pos, u.pos) <= UNSEEN);
+    if (waits) delete u.memo.seulA;
+    else if (now - Number((u.memo.seulA ??= now)) >= ALONE) home.add(u.id);
+  }
+  removeUnits(mission, home);
 }
 
 // ---------------------------------------------------------------------------

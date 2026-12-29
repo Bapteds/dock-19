@@ -1336,6 +1336,23 @@
       ],
       "animations": []
     },
+    "banque_casiers": {
+      "file": "interieurs/banque_casiers.glb",
+      "category": "accessoire",
+      "tris": 372,
+      "bytes": 13040,
+      "min": [
+        -0.5,
+        0,
+        -0.4
+      ],
+      "max": [
+        0.5,
+        1.6,
+        0.4
+      ],
+      "animations": []
+    },
     "bar": {
       "file": "ville/bar.glb",
       "category": "batiment",
@@ -11252,6 +11269,57 @@
       "category": "accessoire",
       "tris": 280,
       "bytes": 10884,
+      "min": [
+        -0.4,
+        0,
+        -0.4
+      ],
+      "max": [
+        0.4,
+        1.7,
+        0.4
+      ],
+      "animations": []
+    },
+    "vitrine_art_bronze": {
+      "file": "interieurs/vitrine_art_bronze.glb",
+      "category": "accessoire",
+      "tris": 276,
+      "bytes": 11252,
+      "min": [
+        -0.4,
+        0,
+        -0.4
+      ],
+      "max": [
+        0.4,
+        1.7,
+        0.4
+      ],
+      "animations": []
+    },
+    "vitrine_art_horloge": {
+      "file": "interieurs/vitrine_art_horloge.glb",
+      "category": "accessoire",
+      "tris": 288,
+      "bytes": 10728,
+      "min": [
+        -0.4,
+        0,
+        -0.4
+      ],
+      "max": [
+        0.4,
+        1.7,
+        0.4
+      ],
+      "animations": []
+    },
+    "vitrine_art_vase": {
+      "file": "interieurs/vitrine_art_vase.glb",
+      "category": "accessoire",
+      "tris": 313,
+      "bytes": 12284,
       "min": [
         -0.4,
         0,

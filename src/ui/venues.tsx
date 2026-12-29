@@ -4,13 +4,13 @@
  */
 import { actionOf } from '../app/keys';
 import { clockOf } from '../core/city/clock';
-import { launderLimit, supplyPrice, venueSupplies } from '../core/economy';
+import { launderLimit, supplyPrice, venueGifts, venueSupplies } from '../core/economy';
 import { distance, isActive, noCost, vehicleById } from '../core/query';
 import { hasSupply } from '../core/player';
 import { checkCommand } from '../core/sim';
 import { counterNear, isVenueOpen, sheetOf, venueAt, venueById, venueState } from '../core/world';
-import type { Command, EntryWay, GameEvent, GameState, RejectReason, SupplyId, Unit, VenueCounter, VenueDef, VenueUse } from '../core/types';
-import { PHONE, PLAYER, TRAFFIC, VENUES } from '../data';
+import type { Command, EntryWay, GameEvent, GameState, GoodId, RejectReason, SupplyId, Unit, VenueCounter, VenueDef, VenueUse } from '../core/types';
+import { GOODS, PHONE, PLAYER, TRAFFIC, VENUES } from '../data';
 import { hero, isDirectView } from './direct';
 import { keyLabel } from './keyboard';
 import type { Offer } from './offers';
@@ -32,7 +32,7 @@ const USES = Object.keys(SERVED) as VenueUse[];
 /** Annonces : dedans, ou devant la porte. En mètres. */
 const NEAR = 25, DOOR = 4;
 
-interface Line { item: number; name: string; price: number; effect: string; command: Command; supplyId?: SupplyId; own?: boolean }
+interface Line { item: number; name: string; price: number; effect: string; command: Command; supplyId?: SupplyId; goodId?: GoodId; own?: boolean }
 /** Ce que rend un passage, en deux mots. Le nombre n'est dit que s'il est dans les données. */
 function effectOf(venueId: string, use: VenueUse): string {
   const { calm, health } = VENUES[venueId]?.gains?.[use] ?? {};
@@ -49,6 +49,8 @@ function effectOf(venueId: string, use: VenueUse): string {
 const GOOD_FOR: Partial<Record<SupplyId, string>> = {
   sac: `${PLAYER.bag.sac} places`, grand_sac: `${PLAYER.bag.grand_sac} places`, tenue_sombre: 'discret la nuit', tenue_costume: 'discret le jour', masque: 'cache le visage',
 };
+/** Un cadeau : ce qu'il vaut pour un ami. */
+const giftNote = (id: GoodId): string => { const gift = (PHONE.friends.gifts as Partial<Record<GoodId, { relation: number }>>)[id]; return gift ? `à offrir, amitié +${gift.relation}` : 'à offrir'; };
 /** Vide : ce comptoir ne vend rien. */
 function linesOf(s: GameState, at: At): Line[] {
   const { venue, counter: { use } } = at, data = VENUES[venue.id];
@@ -56,16 +58,18 @@ function linesOf(s: GameState, at: At): Line[] {
   if (use === 'manger') return (data.menu ?? []).map(({ name, price, calm }, item) => ({ item, name, price, effect: `stress −${calm}`, command: order(at, item) }));
   // Le blouson est à lui depuis toujours : il n'est pas à vendre.
   if (use === 'acheter') {
-    return venueSupplies(s).filter((id) => PLAYER.supplies[id].cost > 0).map((supplyId, item) => ({
+    const kept = venueSupplies(s).filter((id) => PLAYER.supplies[id].cost > 0).map((supplyId, item): Line => ({
       item, supplyId, name: PLAYER.supplies[supplyId].name, price: supplyPrice(s, supplyId), effect: GOOD_FOR[supplyId] ?? '',
       own: hasSupply(s, supplyId) || (supplyId === 'sac' && hasSupply(s, 'grand_sac')), command: { type: 'buy_supply', supplyId },
     }));
+    // On en prend autant que le sac en contient.
+    return [...kept, ...venueGifts(s).map(({ goodId, price }, i): Line => ({ item: kept.length + i, goodId, name: GOODS[goodId].name, price, effect: giftNote(goodId), command: { type: 'buy_supply', supplyId: goodId } }))];
   }
   if (use === 'telephone') return [{ item: 0, name: 'Téléphone jetable', price: PHONE.price.jetable, effect: `${PHONE.burner.calls} appels`, own: s.phone.burner !== null, command: { type: 'phone_buy', model: 'jetable' } }];
   return [{ item: 0, name: SERVED[use]!, price: data.prices?.[use] ?? 0, effect: effectOf(venue.id, use), command: order(at, 0) }];
 }
-/** Il est devant un comptoir qui n'a rien à lui vendre : bijoux, parfums, fleurs. */
-export const atDeadCounter = (s: GameState): boolean => counterNear(s, store.api.map)?.counter.use === 'acheter' && !venueSupplies(s).length;
+/** Il est devant un comptoir qui n'a rien à lui vendre. */
+export const atDeadCounter = (s: GameState): boolean => counterNear(s, store.api.map)?.counter.use === 'acheter' && !venueSupplies(s).length && !venueGifts(s).length;
 
 // --- Heures et refus -----------------------------------------------------------------------
 
@@ -173,7 +177,10 @@ function here(s: GameState): At | null {
 }
 /** À chaque image. */
 export function watchCounter(s: GameState): void {
-  if (bought && hasSupply(s, bought.id)) {
+  if (bought?.goodId && countOf(s, bought.goodId) > bought.had) {
+    store.toast(`${GOODS[bought.goodId].name} : dans ton sac, à offrir à un ami`, 'bon');
+    bought = null;
+  } else if (bought?.id && hasSupply(s, bought.id)) {
     store.toast(`${PLAYER.supplies[bought.id].name} : à toi${bought.id.startsWith('tenue_') ? '. À mettre dans « Sac et tenue »' : ''}`, 'bon');
     bought = null;
   } else if (bought && performance.now() > bought.until) bought = null;
@@ -186,7 +193,8 @@ function aim(pick: number): void {
 /** Le plat commandé, avec ce qu'il calme vraiment, le temps que la simulation réponde. */
 let ordered: { name: string; relief: number } | null = null;
 /** Ce qu'il vient de payer : aucun événement ne le dit, on attend de le voir sur lui. */
-let bought: { id: SupplyId; until: number } | null = null;
+let bought: { id?: SupplyId; goodId?: GoodId; had: number; until: number } | null = null;
+const countOf = (s: GameState, id: GoodId): number => s.player.bag.filter((g) => g.kind === id).length;
 function take(pick: number): void {
   const s = store.api.getState(), at = s && here(s), line = at && linesOf(s, at)[pick];
   if (!s || !at || !line) return;
@@ -195,7 +203,7 @@ function take(pick: number): void {
   store.sound('valide');
   const calm = at.counter.use === 'manger' ? VENUES[at.venue.id]!.menu![line.item]!.calm : 0;
   ordered = calm ? { name: line.name, relief: Math.round(Math.min(calm, hero(s)!.stress)) } : null;
-  bought = line.supplyId ? { id: line.supplyId, until: performance.now() + 2000 } : null;
+  bought = line.supplyId || line.goodId ? { id: line.supplyId, goodId: line.goodId, had: line.goodId ? countOf(s, line.goodId) : 0, until: performance.now() + 2000 } : null;
   closeCounter(true);
   store.dispatch(line.command);
 }
@@ -237,7 +245,7 @@ export const shutterOf = (s: GameState, homeId: string): boolean => !!sheetOf(s,
 const SHUTTER_WAYS: Partial<Record<EntryWay, string>> = { cle: 'Lever le rideau', crochetage: 'Crocheter le rideau', force: 'Forcer le rideau' };
 export function shutterLabel(s: GameState, c: Command): string | null {
   if ((c.type !== 'enter_home' && c.type !== 'scout_home') || c.homeId === null || !shutterOf(s, c.homeId)) return null;
-  return c.type === 'scout_home' ? 'Écouter au rideau' : SHUTTER_WAYS[c.way] ?? null;
+  return c.type === 'scout_home' ? 'Écouter derrière le rideau' : SHUTTER_WAYS[c.way] ?? null;
 }
 
 // --- La porte et le nom du lieu ----------------------------------------------------------------

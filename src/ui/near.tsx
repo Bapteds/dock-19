@@ -5,6 +5,7 @@ import { isStalling } from '../core/npc/demand';
 import { isStartled } from '../core/npc/react';
 import { bagRoom, bagSize, isDirect } from '../core/player';
 import { hasSupply } from '../core/player/bag';
+import { vaultPause } from '../core/player/heist';
 import { intentOf } from '../core/player/move';
 import { isPhoneOut } from '../core/phone';
 import { angleDelta, distance, headingTo, isActive, vehicleById } from '../core/query';
@@ -17,11 +18,11 @@ import { areaOf, carArea, common, faced, placeOf, type Area } from './faced';
 import { hero, isPressed, others, proposal, quickCrime, shownOthers, writeQuick } from './direct';
 import { placesText } from './bag';
 import { keyLabel } from './keyboard';
-import { LOOT_NAMES, WAY_NAMES, canSurrender, isCrime, openFurniture, ranked, type Offer } from './offers';
+import { LOOT_NAMES, WAY_NAMES, canSurrender, heldByFight, isCrime, openFurniture, ranked, vaultLeft, type Offer } from './offers';
 import { slow } from './hero';
 import { Safe } from './safe';
 import { store, useMission } from './store';
-import { REASONS, money } from './text';
+import { REASONS, VAULT_AWAY, VAULT_COMING, money } from './text';
 import { FloorTag, GuardHint, Lift, Mailboxes, lockOf } from './tower';
 import { CarCard, returnCar } from './dealers';
 import { Counter, ShutDoor, shutterOf, windowOffer } from './venues';
@@ -137,12 +138,17 @@ function Quick({ id, label }: { id: string; label: string }) {
   useEffect(() => { writeQuick(id); return () => writeQuick(null); }, [id]);
   return <p class="invite rapide"><kbd>{keyLabel('autre')}</kbd><b class="delit">{label}</b></p>;
 }
+/** La porte des coffres en pause : son homme n'y est plus. Secondes qui restent, et s'il revient déjà. */
+function waiting(s: GameState, u: Unit): { left: number; coming: boolean; before: boolean } | null {
+  const pause = vaultPause(s);
+  return pause && { left: vaultLeft(s, { type: 'ramasser', containerId: pause.box.id }, u) ?? 0, coming: pause.coming, before: pause.before };
+}
 function Act() {
   useMission((_, s) => {
     const u = hero(s);
     if (!u) return '';
     const p = proposal(s), t = task(s, u);
-    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), quickCrime(s)?.id, isPressed(s), u.order?.type, doing(u), progress(u) !== null, t, lockOf(s) !== null, sheetOpen(), windowOffer(s, u)?.reason, returnCar(s) !== null, inTaxi(s), canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true, startled(s) !== null, obeys(s, p), stalls(s)].join('|');
+    return [u.life, u.vehicleId, slow(s, u), p?.id, p?.label, p?.reason, others(s).map((o) => o.id + o.reason).join(), quickCrime(s)?.id, isPressed(s), u.order?.type, doing(u), progress(u) !== null, vaultLeft(s, u.order, u), JSON.stringify(waiting(s, u)), heldByFight(s, u), p?.price, p?.note, t, lockOf(s) !== null, sheetOpen(), windowOffer(s, u)?.reason, returnCar(s) !== null, inTaxi(s), canSurrender(s), mustLeave(s) && s.mission?.kind, s.player.memo.rendu === true, startled(s) !== null, obeys(s, p), stalls(s)].join('|');
   });
   const s = store.api.getState()!, u = hero(s);
   if (!u || !isActive(u) || lockOf(s) || sheetOpen()) return null;
@@ -150,10 +156,14 @@ function Act() {
   const agir = <kbd>{keyLabel('agir')}</kbd>;
   const now = task(s, u);
   if (now) return <p class={`invite ${startled(s) ? 'calme' : ''}`}>{agir}<b>{now}</b><small>arrêter</small></p>;
-  if (u.order && progress(u) !== null) return <p class="invite"><b>{doing(u)}</b></p>;
+  // La porte de la salle des coffres est longue : on dit combien de temps tenir.
+  const left = vaultLeft(s, u.order, u);
+  if (u.order && progress(u) !== null) return <p class="invite"><b>{left === null ? doing(u) : 'Ouvrir la salle des coffres'}</b>{left !== null && <small class="chiffre">encore {left} s</small>}</p>;
   const give = canSurrender(s) && <p class="invite autre"><kbd>{keyLabel('rendre')}</kbd><span>Te rendre</span></p>;
   // Prend la place des autres choix : rien de plus à l'écran. Pendant la prise il doit tenir : on le prévient sans le renvoyer.
   const leave = mustLeave(s) && <p class="invite somme"><b>{s.mission?.kind === 'prise' ? 'Il va frapper' : 'Éloigne-toi, ou il frappe'}</b></p>;
+  const away = waiting(s, u);
+  if (away) return <>{leave}<p class="invite refus"><b>{away.before ? VAULT_COMING : VAULT_AWAY}</b><small class="chiffre">{away.coming && !away.before ? 'il revient, ' : ''}encore {away.left} s</small></p>{give}</>;
   if (inTaxi(s)) return <>{leave}<TaxiRide />{give}</>;
   const serve = windowOffer(s, u);
   if (u.vehicleId !== null) return leave || slow(s, u) ? <>{leave}{slow(s, u) && <p class="invite">{agir}<b>{returnCar(s) ? 'Rendre la voiture' : 'Descendre'}</b></p>}{serve && <p class="invite autre"><kbd>{keyLabel('autre')}</kbd><span>{serve.label}{serve.reason && serve.note && ` (${serve.note.toLowerCase()})`}</span></p>}{give}</> : null;
@@ -172,6 +182,7 @@ function Act() {
       {leave}
       {fake && <p class="invite refus obeit"><b>Il fait semblant : il n'ouvrira pas</b><small>{hasSupply(s, 'perceuse') ? 'ouvre le coffre toi-même, à la perceuse' : 'il te faut une perceuse, chez un receleur'}</small></p>}
       {fake && obeys(s, p) ? null : obeys(s, p) ? <p class="invite refus obeit"><b>Il s'exécute</b><small>reste près de lui</small></p> : p && <p class={`invite ${p.reason ? 'refus' : ''} ${wait ? 'calme' : ''}`} key={p.id}>{agir}<b>{p.label}</b>{!p.reason && p.price && <small>{p.price}</small>}{p.reason && <small>{p.note ?? REASONS[p.reason]}</small>}</p>}
+      {heldByFight(s, u) && <p class="invite refus"><b>Repousse-les d'abord</b></p>}
       {/* En fuite, la voiture reste à portée de doigt, même devant quelqu'un de surpris. */}
       {((!leave && !wait) || (quick && isPressed(s))) && (quick ? <Quick id={quick.id} label={quick.label} /> : words.length > 0 && <p class={`invite autre ${held ? 'tenu' : ''}`}><kbd>{keyLabel('autre')}</kbd><span>{words.map(([word, crime], i) => {
         // Le premier est celui que la touche amène. Un délit a sa couleur : on ne le découvre pas après.

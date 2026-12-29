@@ -19,7 +19,7 @@ export { applyEconomyCommand, checkEconomyCommand } from './commands';
 /** V3. Argent sale et propre : `payFrom` pour tout nouvel achat, `addDirty` pour tout gain d'un coup. */
 export { addDirty, canPay, depositHaul, dirtyOf, newFinance, payFrom, priceReason } from './finance';
 /** V3. Pour l'interface : receleurs, sources de blanchiment, gel. `serviceHere` : le service devant lequel il se tient. */
-export { fencePrice, isFrozen, isOverLimit, launderLimit, launderSources, sellableGoods, serviceHere, venuePhoneReason, venueSupplies, type LaunderSource } from './finance';
+export { fencePrice, isFrozen, isOverLimit, launderLimit, launderSources, sellableGoods, serviceHere, venueGifts, venuePhoneReason, venueSupplies, type BoughtGood, type LaunderSource, type VenueGift } from './finance';
 export { garageRoom, vehiclePrices } from './garage';
 /** Téléphone. Mêmes règles qu'au comptoir, `at` : celui qui est venu au rendez-vous. Pour `phone/deals.ts` seulement. */
 export { applyFinanceCommand, checkFinanceCommand } from './finance';
@@ -32,7 +32,7 @@ export { settleMission } from './mission';
 export { lawyerPrice, supplyPrice } from './finance';
 /** V4. Prestige : `legacyBonus` et `hardness` valent 0 dans une première ville. `carryOver` : pour `sim` seulement. `leavePoints` : points gagnés en partant maintenant.
  * `influenceGain` : influence d'une récompense, avec l'amélioration `nom_connu`. */
-export { canLeave, carryOver, fortuneOf, hardness, influenceGain, leavePoints, legacyBonus, newLegacy } from './legacy';
+export { canLeave, carryOver, fortuneOf, hardness, influenceGain, leavePoints, leaveRule, legacyBonus, newLegacy, settleLeaveRule } from './legacy';
 
 /** Remplit les champs d'`economy` dans un état neuf : ressources, 3 hommes équipés, pièces, jalons. */
 export function initEconomy(ctx: SimContext): void {
@@ -44,6 +44,7 @@ export function initEconomy(ctx: SimContext): void {
   createStartingMen(ctx);
   refreshRecruits(ctx);
   state.stats.hommes_max = state.men.length;
+  state.legacy.rule = 2;
 }
 
 /**

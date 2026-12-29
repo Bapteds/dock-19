@@ -1,10 +1,11 @@
 /** Le tableau : propositions, délais, fin d'un contrat, et ce que le commanditaire en pense. */
-import { CONTRACTS } from '../../data';
+import { CITY, CONTRACTS } from '../../data';
 import { publishNews } from '../city';
 import { CLIENT_IDS, type ClientId, type Contract, type GameState, type SimContext } from '../types';
 import { MORE } from './config';
 import { changeRelation, dismiss, fill, num, record, reward, wayOf } from './common';
-import { buildContract, invent } from './generator';
+import { buildContract, fits, invent, nearDoors } from './generator';
+import { drawsClub, stepRoads } from './handover';
 import { resent } from './vengeance';
 
 const { offers, relation, approaches, templates } = CONTRACTS;
@@ -28,8 +29,11 @@ function offer(ctx: SimContext): void {
   const { state } = ctx, { contracts, time } = state;
   const clients = CLIENT_IDS.filter((id) => talks(state, id));
   if (!clients.length) return;
-  const written = templates.find((t) => !contracts.seen.includes(t.id) && clients.includes(t.clientId) && contracts.clients[t.clientId].relation >= t.relation);
-  const c = buildContract(ctx, written ?? invent(ctx, clients), written !== undefined);
+  // Trois fois sur quatre, à portée du joueur ou d'une de ses bases. Un contrat écrit trop loin attend son tour.
+  const near = ctx.rng.chance(MORE.offers.nearChance ?? CITY.clash.nearChance) ? nearDoors(state, ctx.map, MORE.offers.near ?? CITY.clash.near) : null;
+  const written = templates.find((t) => !contracts.seen.includes(t.id) && (!near || fits(ctx.map, near, t.streetId)) && clients.includes(t.clientId) && contracts.clients[t.clientId].relation >= t.relation);
+  const c = buildContract(ctx, written ?? invent(ctx, clients, near), written !== undefined, near);
+  if (drawsClub(ctx, c.goal, c.clientId)) c.memo.lagon = true;
   if (written) contracts.seen.push(written.id);
   contracts.list.push(c);
   contracts.nextOfferAt = time.now + ctx.rng.range(...offers.interval);
@@ -99,6 +103,7 @@ export function stepBoard(ctx: SimContext): void {
       else contracts.list = contracts.list.filter((o) => o !== c);
     } else if (c.status === 'accepte' && now >= c.until) end(ctx, c, 'echoue', 0);
   }
+  stepRoads(ctx);
   if (state.stats[CONTRACTS.start.stat] < CONTRACTS.start.target || state.player.status.kind !== 'libre') return;
   if (contracts.nextOfferAt === 0) contracts.nextOfferAt = now + MORE.offers.first;
   if (now >= contracts.nextOfferAt && contracts.list.filter((c) => c.status === 'propose').length < offers.max) offer(ctx);

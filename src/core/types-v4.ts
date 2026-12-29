@@ -423,6 +423,8 @@ export interface CaseSummary {
   victim: string | null;
   outcome: 'classe' | 'relaxe' | 'amende' | 'peine' | 'oublie' | 'autre_coupable';
   byPlayer: boolean;
+  /** Gardé du dossier, s'il y était : `voie` (lieu exact d'un gros coup) et `coup`. Absent des affaires classées avant. */
+  memo?: CaseFile['memo'];
 }
 
 export const EMERGENCY_KINDS = ['ambulance', 'police', 'inspecteur', 'technique', 'pompiers', 'depanneuse'] as const;

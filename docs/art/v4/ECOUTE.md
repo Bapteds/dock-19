@@ -63,8 +63,25 @@ Les commandes de secours jouent l'événement seul, sans personne à l'écran :
 ```js
 joue = (e) => { const sim = clan.sim(), vrai = sim.update; sim.update = (d) => { sim.update = vrai; return [...vrai.call(sim, d), e]; }; };
 repli = () => joue({ type: 'bark', kind: 'repli', unitId: -1, pos: { x: moi().x + 14, z: moi().z } });
-salut = (warm) => joue({ type: 'greeted', unitId: -1, warm, pos: { x: moi().x + 2, z: moi().z } });
+salut = (warm) => joue({ type: 'greeted', unitId: 99999, warm, pos: { x: moi().x + 2, z: moi().z } });
 ```
+
+## Gros coups et cadeau
+Le cadeau s'écoute dès maintenant. Les points 21 à 25 attendent que les trois coups soient posés sur la carte : d'ici là, rien ne doit s'entendre.
+
+| | Son | Commande ou geste | Ce que tu dois entendre |
+|---|---|---|---|
+| 21 | Porte de wagon | Fouille un wagon jusqu'au bout | Un loquet, la porte qui roule d'un trait, un gros choc de tôle au bout |
+| 22 | Porte de la salle des coffres | À deux, tenez devant la porte ronde jusqu'au bout | Les verrous un par un, un grondement lent pendant qu'elle tourne, puis un arrêt sourd. Il finit en même temps que l'image |
+| 23 | Casier de la banque | Vide un casier | Le coffre habituel, en plus petit |
+| 24 | Vitrine de la vente | Prends un lot | Une petite serrure et du verre qui pivote. Rien ne casse |
+| 25 | Salle des ventes | Entre au marché couvert le soir, sans arme, et attends | On parle bas, une voix relance de temps en temps, parfois un coup de maillet. Si ça panique, la salle se tait |
+| 26 | Cadeau | Offre un objet à un ami, ou `cadeau(false)` puis `cadeau(true)` | Du papier, puis un merci qui s'ouvre. S'il reconnaît l'objet volé : un silence, puis deux sons bas |
+
+```js
+cadeau = (known) => joue({ type: 'gift_given', unitId: 99999, good: 'montre', known, pos: { x: moi().x + 2, z: moi().z } });
+```
+`joue` est la commande donnée juste au-dessus.
 
 ## Mesuré, pas entendu
 Rendu hors ligne avec le vrai code du jeu, musique coupée, rue vide de voitures et de passants.

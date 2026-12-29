@@ -11,7 +11,7 @@ import { Icon } from './icons';
 import { Bar, Button, Price, Purses, whyNot } from './parts';
 import { managementKey, store, useGame } from './store';
 import { closedNote, serviceNote } from './text-v4';
-import { FAMILIES, SERVICE_NAMES, clock, money, pct, unlockHint } from './text';
+import { FAMILIES, SERVICE_NAMES, clock, money, pct, specialty, unlockHint } from './text';
 
 export function openService(service: ServiceDef): void {
   store.openModal({ title: SERVICE_NAMES[service.kind](service.fenceId), body: () => <Counter service={service} /> });
@@ -35,8 +35,8 @@ function Counter({ service }: { service: ServiceDef }) {
 
 function Fence({ s, id, shut }: { s: GameState; id: FenceId; shut: string | null }) {
   const [skip, setSkip] = useState<ReadonlySet<number>>(new Set());
-  const data = FINANCE.fences[id], fence = s.finance.fences[id];
-  if (data.unlock && !s.unlocks.includes(data.unlock)) return <p class="doux">Elle ne travaille pas avec toi. {unlockHint(data.unlock)}.</p>;
+  const data = FINANCE.fences[id], fence = s.finance.fences[id], special = specialty(id);
+  if (data.unlock && !s.unlocks.includes(data.unlock)) return <p class="doux">{data.name} ne travaille pas avec toi. {unlockHint(data.unlock)}.</p>;
   const all = sellableGoods(s), inBag = new Set(s.player.bag.map((g) => g.id));
   const wanted = all.filter((g) => fencePrice(s, id, g) > 0), chosen = wanted.filter((g) => !skip.has(g.id));
   const total = chosen.reduce((n, g) => n + fencePrice(s, id, g), 0), left = Math.max(0, data.dailyCap - fence.bought);
@@ -45,7 +45,7 @@ function Fence({ s, id, shut }: { s: GameState; id: FenceId; shut: string | null
   return (
     <>
       <p>Aujourd'hui il paie <b class="chiffre">{pct(fence.rate)}</b> du prix, et <b class="chiffre">{pct(fence.rate + data.tasteBonus)}</b> pour {FAMILIES[fence.taste]}.</p>
-      <p class="pied-note">Il peut encore acheter pour {money(left)} aujourd'hui. Ses goûts changent dans {clock(fence.changesAt - s.time.now)}.</p>
+      <p class="pied-note">{special && <><b>{special}</b>, toujours. </>}Il peut encore acheter pour {money(left)} aujourd'hui. {special ? 'Son prix change' : 'Ses goûts changent'} dans {clock(fence.changesAt - s.time.now)}.</p>
       {all.length ? (
         <ul class="liste-sobre">
           {all.map((g) => {

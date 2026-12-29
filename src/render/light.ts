@@ -12,6 +12,8 @@ type Box = readonly [x0: number, z0: number, x1: number, z1: number];
 /** Points par mètre. */
 const RES = 3;
 const WALL = CELL_KINDS.indexOf('mur');
+/** Cette case arrête-t-elle la lumière ? Une rampe de pont est pleine, mais les lampes sont plus hautes qu'elle : elles éclairent sa chaussée. */
+const stops = (map: MapDef, x: number, z: number): boolean => { if (!inMap(map, x, z)) return false; const i = cellIndex(map, x, z); return map.cells[i] === WALL && !map.deck.has(i); };
 
 export class LightMap {
   readonly texture: DataTexture;
@@ -98,8 +100,7 @@ export class LightMap {
     return out;
   }
   private wall(x: number, z: number): boolean {
-    const { map } = this;
-    return inMap(map, x, z) && map.cells[cellIndex(map, Math.floor(x), Math.floor(z))] === WALL;
+    return stops(this.map, Math.floor(x), Math.floor(z));
   }
 
   private paint(s: LightSpot, sign: 1 | -1, key: number): void {
@@ -108,7 +109,7 @@ export class LightMap {
     // Cases autour de la lampe, lues une fois : sans mur, aucun rayon à suivre.
     const { map } = this, bx = Math.floor(s.x - s.radius) - 1, bz = Math.floor(s.z - s.radius) - 1, side = Math.ceil(s.radius * 2) + 4, walls = new Uint8Array(side * side);
     let any = false;
-    for (let v = 0; v < side; v++) for (let u = 0; u < side; u++) if (inMap(map, bx + u, bz + v) && map.cells[cellIndex(map, bx + u, bz + v)] === WALL) { walls[v * side + u] = 1; any = true; }
+    for (let v = 0; v < side; v++) for (let u = 0; u < side; u++) if (stops(map, bx + u, bz + v)) { walls[v * side + u] = 1; any = true; }
     const ox = s.x - bx, oz = s.z - bz;
     // Le rectangle tient dans un morceau : ses lignes se suivent dans la texture.
     const wide = i1 - i0 + 1, across = Float64Array.from({ length: wide }, (_, n) => torus.x(i0 + n) - s.x), r2 = s.radius * s.radius;
@@ -134,7 +135,7 @@ export class LightMap {
     // Cases à moins de deux mètres d'un mur : ailleurs, rien à assombrir.
     const bx = Math.floor(torus.x(i0)), bz = Math.floor(torus.z(j0)), w = Math.floor(torus.x(i1)) - bx + 1, d = Math.floor(torus.z(j1)) - bz + 1, close = new Uint8Array(w * d);
     for (let v = -2; v < d + 2; v++) for (let u = -2; u < w + 2; u++) {
-      if (!inMap(map, bx + u, bz + v) || map.cells[cellIndex(map, bx + u, bz + v)] !== WALL) continue;
+      if (!stops(map, bx + u, bz + v)) continue;
       for (let b = Math.max(0, v - 2); b <= Math.min(d - 1, v + 2); b++) for (let a = Math.max(0, u - 2); a <= Math.min(w - 1, u + 2); a++) close[b * w + a] = 1;
     }
     for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) {

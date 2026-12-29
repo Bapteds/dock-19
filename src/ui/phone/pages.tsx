@@ -5,12 +5,12 @@ import { clockOf, temperatureOf } from '../../core/city';
 import { appsOf, contactById, nameOf, shortNameOf, checkRequest, deviceOf, keyFor, noAnswerOf, noticesOf, pactWith, phoneText, quoteOf, relationOf, serviceOf, spanOf, tripOf, unreadOf, whereIs } from '../../core/phone';
 import { personOf } from '../../core/npc';
 import { V4_OPEN, manById, streetAt, unitById, placeOf as nameOfPlace, placeAt } from '../../core/query';
-import type { AppId, CallLogEntry, Contact, DealRequest, GameState, Message, NavTarget, PhoneNotice, PhoneSettings, TextRef } from '../../core/types';
+import type { AppId, CallLogEntry, Contact, DealRequest, GameState, Message, NavTarget, PhoneNotice, PhoneSettings, TextRef, Trip } from '../../core/types';
 import { CITY, PHONE, PHONE_TEXTS, STREETS } from '../../data';
 import { Icon, Portrait, type IconId } from '../icons';
 import { whyNot } from '../parts';
 import { store } from '../store';
-import { REASONS, money } from '../text';
+import { REASONS, money, specialty } from '../text';
 import { hourOf } from '../text-v4';
 import { SERVICE_ICONS } from '../map/blips';
 import { Act, Deals, Snapshot, subjectName } from './apps';
@@ -30,7 +30,9 @@ export function Key(p: { onClick: () => void; class?: string; label?: string; pr
 const TRADE_ICONS = { medecin: 'soigner', mecanicien: 'pieces', informateur: 'bulle', taxi: 'monter' } as const;
 /** Ceux que ni un portrait, ni un comptoir, ni un métier ne montre. null : la première lettre de leur nom. Un genre oublié ne compile pas. */
 const KIND_ICONS: Record<Exclude<Contact['kind'], 'homme' | 'inconnu' | keyof typeof SERVICE_ICONS | keyof typeof TRADE_ICONS>, IconId | null> = { rival: 'poings', client: 'dossier', commercant: 'argent', ami: null, habitant: null, locataire: null };
-export const roleOf = (c: Contact): string => line({ key: c.ref.type === 'ami' ? `role/ami/${c.ref.friendId}` : `role/${c.kind}`, variant: 0, params: {} });
+export const roleOf = (c: Contact): string => tasteOf(c) ?? line({ key: c.ref.type === 'ami' ? `role/ami/${c.ref.friendId}` : `role/${c.kind}`, variant: 0, params: {} });
+/** Ce qu'un receleur au goût fixe paie mieux. */
+function tasteOf(c: Contact): string | null { const id = serviceOf(c)?.fenceId; return id ? specialty(id) : null; }
 export function Face({ state, contact }: { state: GameState; contact: Contact }) {
   const { ref } = contact;
   if (ref.type === 'homme') return <span class={`tel-photo ${contact.gone ?? ''}`}><Portrait id={ref.manId} scar={manById(state, ref.manId)?.traits.includes('balafre') ?? false} /></span>;
@@ -97,9 +99,14 @@ export function Home({ s }: { s: GameState }) {
     </div>
   );
 }
+/** La phrase d'un avis. D'un ami encore loin, l'heure annoncée plutôt qu'un compte à rebours. */
+export function noticeLine(s: GameState, n: PhoneNotice): string {
+  const contact = n.kind === 'venue' ? contactById(s, n.contactId) : null, due = contact && dueAt(tripOf(s, contact.id));
+  return due ? `${shortNameOf(s, contact)} arrive vers ${due}` : line(n.text);
+}
 function Notice({ s, n }: { s: GameState; n: PhoneNotice }) {
   const contact = contactById(s, n.contactId), who = contact && (n.kind === 'message' || n.kind === 'appel') ? shortNameOf(s, contact) : null;
-  const body = <><Icon id={NOTICE_ICONS[n.kind]} /><span>{who && <b>{who}</b>}<em>{line(n.text)}</em></span></>;
+  const body = <><Icon id={NOTICE_ICONS[n.kind]} /><span>{who && <b>{who}</b>}<em>{noticeLine(s, n)}</em></span></>;
   const go = n.kind === 'ligne' ? () => open({ id: 'reglages' }) : n.kind === 'marche' ? () => open({ id: 'marche' }) : !contact ? null : n.kind === 'message' ? () => open({ id: 'fil', contactId: contact.id }) : n.kind === 'appel' ? () => open({ id: 'appels' }) : () => open({ id: 'fiche', contactId: contact.id });
   if (n.key === 'silencieux') return <Key class="tel-carte" onClick={() => send({ type: 'phone_settings', settings: { silent: true } })}>{body}</Key>;
   return go ? <Key class={`tel-carte de-${n.kind}`} onClick={go}>{body}</Key> : <div class={`tel-carte de-${n.kind}`}>{body}</div>;
@@ -110,10 +117,14 @@ function Notice({ s, n }: { s: GameState; n: PhoneNotice }) {
 const PLACES: Record<ReturnType<typeof whereIs>, string> = {
   base: 'À la planque', soin: 'Blessé, au repos', mission: 'En mission', avec_moi: 'Avec toi', en_route: 'En chemin', a_terre: 'À terre', mort: 'Mort', rentre: 'Rentré à la planque',
 };
+/** Encore loin, personne à montrer sur la carte : l'heure où il sera là. null : il est déjà dans les rues, ou il ne vient pas. */
+const dueAt = (trip: Trip | null): string | null => (trip && trip.stage !== 'sur_place' && trip.purpose !== 'rentrer' && trip.unitIds.length === 0 ? stamp(trip.arrivesAt) : null);
 /** Où il est, en quelques mots, avec la rue quand on la connaît. */
 function placeOf(s: GameState, c: Contact): string {
   if (c.gone) return c.gone === 'mort' ? 'Mort' : c.kind === 'homme' ? 'Parti du clan' : c.kind === 'locataire' ? 'A quitté le logement' : 'A quitté la ville';
   const trip = tripOf(s, c.id), notice = trip && noticesOf(s).find((n) => n.key === `venue:${trip.id}`);
+  const due = dueAt(trip);
+  if (due) return `Encore loin, là vers ${due}, dans ${spanOf(trip!.arrivesAt - s.time.now)}`;
   if (notice) return line(notice.text);
   if (c.ref.type !== 'homme') { const service = serviceOf(c); return service ? nameOfPlace(store.api.map, service) : ''; }
   const at = whereIs(s, c.ref.manId);

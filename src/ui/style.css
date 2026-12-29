@@ -339,7 +339,7 @@ dialog.fenetre.a-cote { margin-right: clamp(1rem, 5vw, 6rem); } dialog.a-cote::b
 /* --- En voiture --- */
 .voiture { pointer-events: auto; display: flex; align-items: center; gap: 1.1rem; }
 .voiture-nom { display: flex; align-items: baseline; gap: .6rem; } .voiture-nom small { white-space: nowrap; } .voiture .connue { color: var(--police); font-weight: 600; }
-.voiture-etat { width: 7rem; } .voiture-etat .homme-ligne { justify-content: space-between; } #ui .voiture .chiffre small { color: var(--doux); margin-left: .1rem; }
+.voiture-etat { width: 8.2rem; } .voiture-etat .homme-ligne { justify-content: space-between; } #ui .voiture .chiffre small { color: var(--doux); margin-left: .1rem; }
 .sieges { display: flex; gap: .2rem; } .sieges li { display: flex; align-items: center; justify-content: center; min-width: 1.3rem; height: 1.3rem; padding: 0 .2rem; border: 1px solid var(--trait); border-radius: 50%; font: 600 .9rem/1 var(--etroit); color: var(--doux); } .sieges .pris { border-color: var(--equipe); color: var(--equipe); }
 .vitesse { min-width: 3.4rem; text-align: right; font-size: 1.15rem; line-height: 1; }
 .objet-prix { color: var(--rarete); }
@@ -362,10 +362,10 @@ dialog.fenetre.a-cote { margin-right: clamp(1rem, 5vw, 6rem); } dialog.a-cote::b
 .etiquettes u { position: absolute; left: calc(50% - .5px); top: 100%; width: 1px; height: 1px; transform: scaleY(0); transform-origin: top; background: var(--texte); opacity: .55; } .etiquettes .tag-homme > u { background: var(--equipe); } .etiquettes .tag-homme.terre > u { background: var(--danger); } .etiquettes .tag-homme.cote > u { display: none; }
 .etiquettes span { display: block; width: 1.8rem; height: 2px; background: rgb(0 0 0 / .7); box-shadow: 0 0 0 1px rgb(0 0 0 / .4); } .etiquettes i { display: block; height: 100%; background: var(--equipe); transform-origin: left; }
 .etiquettes .tag-voiture > div { display: flex; align-items: center; justify-content: center; gap: .15rem; height: 1.3rem; }
-.tag-voiture b { display: grid; place-items: center; min-width: 1.2rem; height: 1.2rem; color: var(--equipe); font: 600 1rem/1 var(--etroit); } .tag-voiture b .icone { width: 1rem; height: 1rem; } .tag-voiture.vide { opacity: .85; }
+.tag-voiture b { display: grid; place-items: center; min-width: 1.2rem; height: 1.2rem; color: var(--equipe); font: 600 1rem/1 var(--etroit); } .tag-voiture b .icone { width: 1rem; height: 1rem; } .tag-voiture.vide { opacity: .85; } .tag-voiture > div > .icone { width: 1rem; height: 1rem; color: var(--clair); } .tag-voiture small { padding: .1rem .35rem; color: var(--clair); font-size: .88rem; background: var(--voile); }
 .tag-voiture em { color: var(--police); animation: gyro .7s steps(2, jump-none) infinite; } @keyframes gyro { from { opacity: 1; } to { opacity: .25; } }
 .tag-homme > div { display: flex; flex-direction: column; align-items: center; gap: .15rem; font-size: .92rem; line-height: 1; }
-.tag-homme b { font-weight: 600; } .tag-homme.choisi b { color: var(--equipe); }
+.tag-homme b { font-weight: 600; } .tag-homme.attend b { font-weight: 500; color: var(--clair); } .etiquettes .tag-homme.attend > u { background: var(--doux); opacity: .35; } .tag-homme.choisi b { color: var(--equipe); }
 .tag-homme.terre > div { flex-direction: row; gap: .25rem; font-size: 1rem; font-weight: 600; } .tag-homme.terre .icone { width: 1rem; height: 1rem; color: var(--danger); } .tag-homme.terre.stable .icone { color: var(--equipe); }
 /* Le chef : son emblème et son nom, dans la couleur du gang. Perdu de vue, là où on l'a vu en dernier. */
 .etiquettes > .tag-chef { z-index: 300 !important; } .tag-chef > div { display: grid; justify-items: center; gap: .2rem; padding: .15rem .4rem .22rem; background: var(--voile); box-shadow: 0 0 .4rem .16rem var(--voile); border-radius: .3rem; }
@@ -436,7 +436,7 @@ dialog.fenetre.a-cote { margin-right: clamp(1rem, 5vw, 6rem); } dialog.a-cote::b
 .cote { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .3rem 1rem; } .cote p { line-height: 1.25; } .cote .montants { margin-left: .3rem; }
 .ligne { display: flex; flex-wrap: wrap; align-items: baseline; gap: .2rem .8rem; } .ligne > .doux { flex: 1; } .suite { display: inline-flex; gap: .4rem; color: var(--equipe); }
 .niveau, .difficulte { display: inline-flex; gap: 3px; vertical-align: middle; } .niveau i { width: .4rem; height: .4rem; border-radius: 50%; box-shadow: inset 0 0 0 1px var(--trait); } .niveau i.plein { background: var(--accent); box-shadow: none; }
-.difficulte { align-items: center; gap: .35rem; } .difficulte b { color: var(--gang); line-height: 1; } .crans-7 { display: inline-flex; gap: 2px; }
+.difficulte { align-items: center; gap: .35rem; } .difficulte b { color: var(--gang); line-height: 1; } .difficulte .paliers { display: inline-flex; gap: 2px; }
 .difficulte i { width: .32rem; height: .32rem; border-radius: 50%; background: var(--fond-3); } .difficulte i.plein { background: var(--gang); }
 .local { display: grid; gap: .4rem; padding-top: .5rem; } .apports .ligne > .doux:last-child { flex: none; } .local h3 { display: flex; justify-content: space-between; align-items: center; }
 .offre { display: grid; grid-template-columns: 1fr auto; align-items: center; gap: .3rem .7rem; } .offre:has(.vignette) { grid-template-columns: auto 1fr auto; } .offre small { display: block; line-height: 1.25; } .offre .bouton { grid-column: 1 / -1; } .par-minute { white-space: nowrap; } .par-minute small { display: inline; }

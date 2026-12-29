@@ -9,7 +9,7 @@ import { rumorLines } from '../../core/npc';
 import { agendaOf, checkRequest, contactById, deviceOf, firstName, isOfferGone, nameOf, shortNameOf, noAnswerOf, noticesOf, photoSubjects, pressesRival, quoteOf, tripOf, whereIs } from '../../core/phone';
 import { garagePlaces, propertyPrices } from '../../core/property';
 import { distance, manById, placeOf } from '../../core/query';
-import type { Contact, Deal, DealRequest, GameState, NavTarget, Photo, PhotoSubject, RemotePlan, StoredVehicle, StreetId, Vec2 } from '../../core/types';
+import type { Contact, Deal, DealRequest, GameState, NavTarget, Photo, PhotoSubject, RemotePlan, StreetId, Vec2 } from '../../core/types';
 import { policeCalls } from '../../core/world';
 import { CONTRACTS, ESTATE, GOODS, NEWS, PHONE, PLAYER, STREETS, VEHICLES } from '../../data';
 import { Swatch } from '../estate';
@@ -19,6 +19,7 @@ import { teamWhy } from '../remote';
 import { store } from '../store';
 import { REASONS, REMOTE_NAMES, clock, homeName, money, pct, targetName } from '../text';
 import { hourOf } from '../text-v4';
+import { bringOf, bringRequest, carrierOf } from './bring';
 import { Bin } from './glyphs';
 import { back, open } from './nav';
 import { Face, Head, Key, callTo, goTo, line, roleOf, stamp } from './pages';
@@ -307,23 +308,30 @@ export function Adverts({ s }: { s: GameState }) {
 
 export function Garage({ s }: { s: GameState }) {
   const [on, setOn] = useState<number | null>(null), [paint, setPaint] = useState<number | null>(null), mechanic = reachable(s, (c) => c.kind === 'mecanicien')[0];
-  const outside = s.traffic.vehicles.filter((v) => v.role === 'equipe' && v.mode !== 'epave'), boss = s.mission?.units.find((u) => u.manId === s.player.man.id);
-  const carrier = (v: StoredVehicle) => reachable(s, (c) => c.kind === 'homme' && noAnswerOf(s, c.id) === null).map((c) => ({ c, why: checkRequest(s, c.id, { terms: { type: 'amener', vehicleId: v.id }, way: 'livraison' }) })).sort((a, b) => Number(a.why !== null) - Number(b.why !== null))[0];
+  const outside = s.traffic.vehicles.filter((v) => (v.role === 'equipe' || v.id === s.traffic.lastCar?.vehicleId) && v.mode !== 'epave'), boss = s.mission?.units.find((u) => u.manId === s.player.man.id);
   return (
     <>
       <Head title="Garage" />
       <div class="tel-page">
         <Deals s={s} contactId={mechanic?.id ?? '-'} />
-        {outside.length > 0 && <><h3>En ville</h3><ul class="tel-liste">{outside.map((v) => <Item key={v.id} icon={<Swatch tint={v.tint} />} title={VEHICLES[v.model].name} note={v.id === boss?.vehicleId ? 'Tu es dedans' : boss ? `À ${Math.round(distance(v.pos, boss.pos))} m` : ''}><Go to={point(v.pos)} /></Item>)}</ul></>}
+        {outside.length > 0 && <><h3>En ville</h3><ul class="tel-liste">{outside.map((v) => {
+          const bring = v.id === boss?.vehicleId ? null : bringOf(s, v.id);
+          return (
+            <li key={v.id} class="tel-marche">
+              <Swatch tint={v.tint} /><span class="grandit"><b>{VEHICLES[v.model].name}</b><small>{v.id === boss?.vehicleId ? 'Tu es dedans' : boss ? `À ${Math.round(distance(v.pos, boss.pos))} m` : ''}</small></span><Go to={point(v.pos)} />
+              {bring && (bring.why === null ? <Key class="tel-acte" onClick={bring.go}>Fais-la-moi amener</Key> : <small class="tel-refus">{bring.why}</small>)}
+            </li>
+          );
+        })}</ul></>}
         <h3>Au garage</h3>
         {s.garage.length === 0 && <p class="tel-note">Vide. Une voiture ramenée à la planque se range ici.</p>}
         <ul class="tel-liste">{s.garage.map((v, i) => {
-          const man = carrier(v), state = Math.round((100 * v.hp) / VEHICLES[v.model].hp);
+          const man = carrierOf(s, v.id), state = Math.round((100 * v.hp) / VEHICLES[v.model].hp);
           return (
             <li key={v.id} class="tel-marche">
               <Swatch tint={v.tint} /><span class="grandit"><b>{VEHICLES[v.model].name}</b><small>{v.plate}, état {state} %{v.origin === 'volee' && !v.disguised ? ', recherchée' : ''}</small></span>
               <span class="tel-duo">
-                {man && man.why === null && <Key class="tel-acte" premier={i === 0} onClick={() => { deal(man.c.id, { terms: { type: 'amener', vehicleId: v.id }, way: 'livraison' }); store.toast(`${shortNameOf(s, man.c)} te l'amène`, 'bon'); }}>Me l'amener</Key>}
+                {man && man.why === null && <Key class="tel-acte" premier={i === 0} onClick={() => { deal(man.c.id, bringRequest(v.id)); store.toast(`${shortNameOf(s, man.c)} te l'amène`, 'bon'); }}>Me l'amener</Key>}
                 {mechanic && <Key class="tel-rond calme" label="Voir le mécanicien" pressed={on === v.id} onClick={() => setOn(on === v.id ? null : v.id)}><Icon id="pieces" /></Key>}
               </span>
               {(!man || man.why !== null) && <small class="tel-refus">{s.phase === 'planque' ? 'Tu es à côté : prends-la en sortant' : man ? REASONS[man.why!] : 'Personne pour te l\'amener'}</small>}

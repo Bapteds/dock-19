@@ -25,6 +25,7 @@ import { Fx, PLUME } from './fx';
 import { Guide } from './guide';
 import { playFountains, type Fountain } from './fountain';
 import { Home } from './home';
+import { Heists, isHeistBox } from './heist';
 import { Hurt } from './hurt';
 import { isInvader, Live } from './live';
 import { Knocked } from './knocked';
@@ -39,7 +40,7 @@ import { makeNoise, patchMaterial, REFLECT_LAYER, U } from './shared';
 import { Sky } from './sky';
 import { Traffic, type TrafficVehicle } from './traffic';
 import { Weather } from './weather';
-import { heightOf } from '../core/world/deck';
+import { DECK, heightOf } from '../core/world/deck';
 import { PortArm } from './gate';
 import { gangColor, Turf } from './turf';
 import { Bridges } from './bridge';
@@ -172,7 +173,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   const mirrorCamera = new OrthographicCamera();
   mirrorCamera.layers.set(REFLECT_LAYER);
   const ground = {
-    uMirror: { value: post.mirror.texture }, uMirrorMat: { value: new Matrix4() },
+    uMirror: { value: post.mirror.texture }, uMirrorDepth: { value: post.mirror.depthTexture }, uMirrorMat: { value: new Matrix4() },
     uMirrorUp: { value: new Vector2() }, uMirrorRight: { value: new Vector2() }, uMirrorOn: { value: 1 },
   };
 
@@ -276,6 +277,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   let dynamicKey = '';
   /** Ouverture affichée de chaque conteneur, de 0 à 1. */
   const openness = new Map<EntityId, number>();
+  const heists = new Heists(map);
   let propMaterial: MeshLambertMaterial | null = null;
   let propNeon: MeshBasicMaterial | null = null;
   let beacons: { x: number; y: number; z: number; blue: boolean }[] = [];
@@ -526,13 +528,12 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
 
   // --- Décor changeant -------------------------------------------------------------
 
-  function containerPlace(c: LootContainer, mission: NonNullable<Frame['state']['mission']>): Placed | null {
+  function containerPlace(c: LootContainer, state: Frame['state']): Placed | null {
+    if (isHeistBox(c) || c.kind === 'coffre_fort' && c.cell.level) return heists.place(state, lib!, c, openness.get(c.id) ?? 0);
     const p = cellCenter(c.cell);
-    const asset = c.kind === 'caisse' ? 'caisse_butin' : c.kind === 'corps' ? 'sac_butin'
-      // Vague 6 : en attendant leurs modèles.
-      : c.kind === 'wagon' ? 'caisse_contrebande' : c.kind === 'casier_banque' ? 'coffre_fort' : c.kind === 'lot_encheres' ? 'vitrine_bijoux' : c.kind;
+    const asset = c.kind === 'caisse' ? 'caisse_butin' : c.kind === 'corps' ? 'sac_butin' : c.kind as AssetId;
     if (c.kind === 'corps') {
-      const u = unitById({ mission } as Frame['state'], c.unitId);
+      const u = unitById(state, c.unitId);
       if (c.opened) return null;
       return u ? { asset, x: u.pos.x + 0.55, z: u.pos.z + 0.35, rotY: 0.6 } : { asset, x: p.x, z: p.z, rotY: 0.6 };
     }
@@ -652,6 +653,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     if (!lib) return;
     const boxes = frame?.state.mission?.containers ?? [];
     for (const id of openness.keys()) if (!boxes.some((c) => c.id === id)) openness.delete(id);
+    const arrived = heists.fetch(lib, boxes);
     // Avance par crans de 1/12 : quelques reconstructions courtes, puis plus rien.
     for (const c of boxes) if (c.opened) openness.set(c.id, Math.min(1, (openness.get(c.id) ?? 0) + dt * 2.2));
     let key = '';
@@ -661,7 +663,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     if (frame) {
       const { rooms, mission } = frame.state;
       key = Object.values(rooms).map((r) => r.level).join('/');
-      if (mission) key += `|${hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level : 0}|${mission.id}|${mission.props.map((p) => p.id).join()}|${mission.containers.map((c) => `${c.id}${c.opened ? 'o' + Math.round((openness.get(c.id) ?? 0) * 12) : ''}`).join()}|${signs.map((p) => p.id).join()}|${owned.map((p) => `${p.id}${frame.state.estate.list[p.id].use}`).join()}`;
+      if (mission) key += `|${arrived}|${hero.pose && isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level : 0}|${mission.id}|${mission.props.map((p) => p.id).join()}|${mission.containers.map((c) => `${c.id}${c.opened ? 'o' + Math.round((openness.get(c.id) ?? 0) * 12) : ''}`).join()}|${signs.map((p) => p.id).join()}|${owned.map((p) => `${p.id}${frame.state.estate.list[p.id].use}`).join()}`;
     }
     if (live?.tags.length && !lib.ready(PRICE_TAG)) lib.fetch(PRICE_TAG);
     const tags = frame && live && lib.ready(PRICE_TAG) ? live.tags : [];
@@ -687,7 +689,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     }
     const mission = frame.state.mission;
     if (mission) {
-      for (const c of mission.containers) if (onFloor(c.cell)) { const p = containerPlace(c, mission); if (p) list.push(p); }
+      for (const c of mission.containers) if (onFloor(c.cell)) { const p = containerPlace(c, frame.state); if (p) list.push(p); }
       for (const p of mission.props) {
         const c = rectCenter(p.rect);
         const placed: Placed = { asset: p.asset, x: c.x, z: c.z, rotY: (p.rot * Math.PI) / 2 };
@@ -703,6 +705,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     }
     const merger = new Merger(lib);
     for (const p of list) merger.add(p);
+    for (const c of mission?.containers ?? []) if (onFloor(c.cell)) heists.slide(merger, c, openness.get(c.id) ?? 0);
     propMaterial ??= patchMaterial(new MeshLambertMaterial({ map: lib.palette }), 'prop');
     propNeon ??= patchMaterial(new MeshBasicMaterial({ map: lib.palette }), 'propNeon');
     for (const [bucket, material] of [[merger.palette, propMaterial], [merger.neon, propNeon]] as const) {
@@ -765,7 +768,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
   }
   const hideoutRoof = roofOf(map.hideout.buildingId, { x: rectCenter(map.hideout.entrance).x, z: map.hideout.entrance.cz });
   const shopRoof = roofOf(map.heist.buildingId, cellCenter(map.heist.doors[0]));
-  const roofs = [hideoutRoof, shopRoof, ...map.sites.map((s) => roofOf(s.buildingId, cellCenter(s.doors[0])))];
+  // Un coup dehors n'a pas de toit ; dans un étage, c'est la nappe qui s'ouvre, et sa porte est dans le repère du plan.
+  const roofs = [hideoutRoof, shopRoof, ...map.sites.filter((s) => !s.outdoor && !s.towerId && s.doors.length).map((s) => roofOf(s.buildingId, cellCenter(s.doors[0])))];
 
   /** Les murs s'effacent depuis la porte, et se referment vers elle. */
   function moveRoof(roof: Roof, open: boolean, dt: number): void {
@@ -1511,6 +1515,8 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     const cam = iso.camera;
     mirrorCamera.copy(cam, false);
     mirrorCamera.layers.set(REFLECT_LAYER);
+    // Un tablier se reflète plus bas dans l'image que le sol : deux fois sa hauteur.
+    if (bridges?.near) { mirrorCamera.bottom -= 2 * (DECK + 0.2) * iso.up.y; mirrorCamera.updateProjectionMatrix(); }
     mirrorCamera.position.set(cam.position.x, -cam.position.y, cam.position.z);
     // Même cadrage, vu sous le sol : l'image est l'exact symétrique de la vue.
     const up = iso.up.clone(); up.y *= -1;
@@ -1594,7 +1600,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       home = new Home(map, lib, city);
       lookout = new Lookout(map, lib);
       aftermath = new Aftermath(map, lib, city.skyline, (mesh) => scene.add(mesh));
-      bridges = new Bridges(map, lib);
+      bridges = new Bridges(map, lib, ground);
       scene.add(bridges.group, lookout.mesh, city.group, home.group, weather.group, people.group, crowd.group, traffic.group);
       gl.setRenderTarget(post.target);
       home.warm(() => gl.compile(scene, iso.camera));
@@ -1685,7 +1691,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
       safely('foule, préparation', () => { if (!mission) crowd?.warm(3); });
       if (iso.air) U.uHaze.value = 0;
       safely('halos', () => { if (town.version !== cityVersion) { cityVersion = town.version; rain.setHalos(town.halos); } });
-      safely('ponts', () => { bridges?.update(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2, hero.pose ? { x: hero.pose.x, z: hero.pose.z, level: hero.pose.unit.pos.level } : null, realDt); });
+      safely('ponts', () => { bridges?.update(iso.target, Math.max(iso.view * iso.aspect, iso.view / iso.dir.y) / 2, hero.pose ? { x: hero.pose.x, z: hero.pose.z, level: hero.pose.unit.vehicleId !== null || isUpstairs(hero.pose.unit.pos) ? hero.pose.unit.pos.level : 0 } : null, realDt); });
       safely('objets', () => { updateDynamic(frame, realDt); });
       safely('étendards', () => { turf?.update(frame?.state ?? null, iso.target, iso.angle, iso.dir.y / Math.hypot(iso.dir.x, iso.dir.z), realDt); });
       safely('barrière', () => { portArm?.update(frame?.state ?? null, map, iso.target); });

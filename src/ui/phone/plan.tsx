@@ -1,17 +1,18 @@
 /** La carte du téléphone : le fond, les repères et l'itinéraire des deux autres cartes, qu'on glisse et qu'on touche. */
 import { useEffect, useRef } from 'preact/hooks';
 import { fromMap, headingOnMap, toMap } from '../../core/nav';
-import { clamp } from '../../core/query';
+import { clamp, distance } from '../../core/query';
 import { getMap } from '../../core/world';
 import type { GameState, MapView, Vec2 } from '../../core/types';
 import { Icon } from '../icons';
 import { goThere, goToSubject } from '../map/act';
-import { targetOf, type Blip } from '../map/blips';
+import { parkedCar, targetOf, type Blip } from '../map/blips';
 import { Field, brush, districtNames, exitSigns, ground, lasting, route, searchZone, tripOf, wayNames } from '../map/draw';
 import { onFrame, placeOf, shownBlips, whereIAm } from '../map/loop';
 import { arrow, label, mark } from '../map/marks';
 import { meters } from '../map';
 import { store } from '../store';
+import { bringOf } from './bring';
 import { Head, Key } from './pages';
 
 /** Douze images par seconde suffisent : elle ne tourne pas. */
@@ -68,7 +69,9 @@ export function PlanPage({ s }: { s: GameState }) {
     });
     return () => { watch.disconnect(); stop(); };
   }, []);
-  const trip = tripOf(s, whereIAm(s, 1).pos);
+  const trip = tripOf(s, whereIAm(s, 1).pos), car = parkedCar(s), aim = s.nav.target;
+  // On vient de toucher sa voiture garée : on peut aussi se la faire amener.
+  const bring = car && aim?.type === 'point' && distance(aim.pos, car.pos) < 1 ? bringOf(s, car.id) : null;
   return (
     <>
       <Head title="Carte">
@@ -97,7 +100,7 @@ export function PlanPage({ s }: { s: GameState }) {
           else goThere({ type: 'point', pos });
         }}
       />
-      <div class="tel-pied">{s.nav.target ? <>{trip && <p class="tel-note">{trip.exit ? `Sortie ${trip.exit.name} dans ${meters(trip.exit.left)}` : `${trip.car ? 'En voiture' : 'À pied'}, ${meters(trip.left)}, ${lasting(trip.seconds)}`}</p>}<Key onClick={() => goThere(null)}>Effacer l'itinéraire</Key></> : <p class="tel-note">Touche un endroit pour y aller.</p>}</div>
+      <div class="tel-pied">{s.nav.target ? <>{trip && <p class="tel-note">{trip.exit ? `Sortie ${trip.exit.name} dans ${meters(trip.exit.left)}` : `${trip.car ? 'En voiture' : 'À pied'}, ${meters(trip.left)}, ${lasting(trip.seconds)}`}</p>}{bring && (bring.why === null ? <Key onClick={() => { bring.go(); goThere(null); }}>Fais-la-moi amener</Key> : <p class="tel-note">{bring.why}</p>)}<Key onClick={() => goThere(null)}>Effacer l'itinéraire</Key></> : <p class="tel-note">Touche un endroit pour y aller.</p>}</div>
     </>
   );
 }

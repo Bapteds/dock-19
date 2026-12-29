@@ -2,12 +2,14 @@
  * Ce que la touche « Agir » propose. La simulation donne la liste (`interactionsOf`) ; ici on y ajoute ce qui ouvre un écran
  * (services, biens, commerçants) et le butin du meuble ouvert, trié. Le classement, lui, est à `player/rank.ts`.
  */
-import { distance, isActive, rectDistance, vehicleById } from '../core/query';
-import { bagRoom, interactionsOf, rankOffers, type Ranked } from '../core/player';
+import { cellCenter, distance, isActive, rectDistance, vehicleById } from '../core/query';
+import { isVault } from '../core/player/heist';
+import { isEmptied } from '../core/world/prizes';
+import { bagRoom, interactionsOf, rankOffers, underThreat, type Ranked } from '../core/player';
 import { checkCommand } from '../core/sim';
 import { fromHome, homeById, homeFacts, interiorOf, toHome } from '../core/world';
-import { type Command, type EntityId, type EntryWay, type FurnitureLoot, type GameState, type Good, type Interaction, type RejectReason, type ServiceDef, type Unit, type Vec2 } from '../core/types';
-import { AI, GOODS, PLAYER, SHOPS } from '../data';
+import { type Command, type ContainerKind, type EntityId, type EntryWay, type FurnitureLoot, type GameState, type Good, type Interaction, type LootContainer, type Order, type RejectReason, type ServiceDef, type Unit, type Vec2 } from '../core/types';
+import { AI, COMBAT, GOODS, PLAYER, SHOPS } from '../data';
 import { MORE } from '../core/contracts/config';
 import { openAffairs } from './affairs';
 import { openVengeance } from './contracts';
@@ -17,7 +19,7 @@ import { openProperty } from './estate';
 import { openPrison } from './prison';
 import { openRacket, openService } from './services';
 import { store } from './store';
-import { SERVICE_NAMES, itemData, money } from './text';
+import { SERVICE_NAMES, VAULT_ALONE, itemData, money } from './text';
 import { openLift } from './tower';
 import { closedNote, serviceNote } from './text-v4';
 import { dealerOffers } from './dealers';
@@ -35,6 +37,15 @@ export interface Offer extends Omit<Interaction, 'command'> {
   /** Écrit en plus petit à côté : un prix. */
   price?: string;
 }
+/** Ce qu'on vient prendre dans les trois gros coups. */
+const PRIZES: ReadonlySet<string> = new Set<ContainerKind>(['wagon', 'casier_banque', 'lot_encheres']);
+const boxOf = (state: GameState, id: EntityId): LootContainer | null => state.mission?.containers.find((b) => b.id === id) ?? null;
+/** Secondes qui restent à la porte de la salle des coffres. null : ce n'est pas elle, ou elle est ouverte. `unit` : celui qui l'ouvre, à son allure, la même que `combat/aid.ts`. */
+export function vaultLeft(state: GameState, order: Order | null, unit: Unit): number | null {
+  const box = order?.type === 'ramasser' ? boxOf(state, order.containerId) : null;
+  if (!box || box.opened || !isVault(state, store.api.map, box)) return null;
+  return Math.ceil((box.openTime * (1 - box.progress)) / (1 + COMBAT.interact.skillSpeedPerLevel * unit.stats.skills.debrouille));
+}
 /** Un délit, dit comme tel avant de le faire : prendre, forcer, menacer. Chez lui, fouiller n'en est pas un. */
 export function isCrime(state: GameState, { command, like, label }: Offer): boolean {
   const c = command ?? like;
@@ -44,11 +55,23 @@ export function isCrime(state: GameState, { command, like, label }: Offer): bool
     case 'racket': return c.deal === 'menace';
     case 'enter_home': return c.way !== 'cle' && homeFacts(state, c.homeId)?.owned !== true;
     case 'search_furniture': case 'take_good': case 'cut_alarm': return !!state.homes.active && homeFacts(state, state.homes.active.homeId)?.owned !== true;
-    case 'order': return c.order.type === 'monter' && label.startsWith('Voler');
+    case 'order': {
+      const { order } = c;
+      if (order.type === 'ramasser') { const box = boxOf(state, order.containerId); return !!box && (PRIZES.has(box.kind) || isVault(state, store.api.map, box)); }
+      return order.type === 'monter' && label.startsWith('Voler');
+    }
     default: return false;
   }
 }
 const REACH = PLAYER.interactDistance;
+/** Une caisse, un casier ou un lot sous sa main, que le combat lui interdit : sans un mot, on croit le jeu en panne. */
+export function heldByFight(state: GameState, me: Unit): boolean {
+  if (!isActive(me) || me.vehicleId !== null || me.order || !state.mission?.sortie || !underThreat(state)) return false;
+  return state.mission.containers.some((b) => {
+    const at = cellCenter(b.cell);
+    return !b.opened && (at.level ?? 0) === (me.pos.level ?? 0) && distance(me.pos, at) <= REACH && (at.level === undefined || PRIZES.has(b.kind) || isVault(state, store.api.map, b));
+  });
+}
 /** Un comptoir se voit d'un peu plus loin qu'une portière. */
 const COUNTER = REACH + 0.8;
 
@@ -167,6 +190,11 @@ export function offers(state: GameState, me: Unit): (Offer & Ranked)[] {
     if (i.command.type === 'enter_home' && i.reason === 'verrouille' && i.id.startsWith('immeuble:')) { out.push({ ...i, label: 'Porte fermée', note: i.label }); continue; }
     const why = i.reason && doorNote(i);
     if (why) { out.push({ ...i, note: why }); continue; }
+    // Déjà ouvert, le sac était plein : il n'y a plus qu'à ramasser.
+    const rest = i.command.type === 'order' && i.command.order.type === 'ramasser' ? boxOf(state, i.command.order.containerId) : null;
+    if (rest && PRIZES.has(rest.kind) && isEmptied(state.mission!, rest)) { out.push({ ...i, label: 'Prendre le reste' }); continue; }
+    const left = i.command.type === 'order' ? vaultLeft(state, i.command.order, me) : null;
+    if (left !== null) { out.push({ ...i, price: `encore ${left} s`, ...(i.reason === 'equipe_invalide' ? { note: `${VAULT_ALONE}, encore ${left} s` } : {}) }); continue; }
     const screen = screenOf(i.command);
     if (screen) { if (!out.some((o) => o.id === i.id)) out.push({ ...i, command: null, like: i.command, open: screen }); continue; }
     if (i.command.type === 'close_contract' && i.reason === 'en_vue') { out.push({ ...i, note: watcher(state, me) }); continue; }

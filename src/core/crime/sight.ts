@@ -6,7 +6,7 @@
 import { AI, CRIME } from '../../data';
 import { weatherMult } from '../city';
 import { V4_OPEN, distance, isActive, unitById, vehicleById } from '../query';
-import type { CaseFile, EntityId, GameEvent, GameState, Memo, SimContext, Unit, Vec2 } from '../types';
+import { PLAYER_ID, type CaseFile, type EntityId, type GameEvent, type GameState, type Memo, type SimContext, type Unit, type Vec2 } from '../types';
 import { lineOfSight } from '../world';
 import { HEARD, SHOT_SIGHT, num, outing } from './common';
 
@@ -26,6 +26,9 @@ export function watchers({ state, map }: SimContext, pos: Vec2, isTarget: (id: E
     && u.memo.visite === undefined && isActive(u) && state.npc.minds[u.id]?.asleep !== true && sees(u.pos));
   return [...walkers, ...units].map((o) => o.id);
 }
+
+/** D'ici, on voit ce point : même portée et mêmes murs que `watchers`. */
+export const eyesOn = ({ state, map }: SimContext, from: Vec2, to: Vec2): boolean => (from.level ?? 0) === (to.level ?? 0) && distance(from, to) <= AI.sightRange * weatherMult(state, 'sightMult') && lineOfSight(state, map, from, to);
 
 /** L'équipe agit : d'où, et contre qui. null : ce n'est pas elle, ou cela ne se voit pas. */
 function actOf(state: GameState, e: GameEvent): { at: Vec2; isTarget: (id: EntityId, at: Vec2) => boolean; reach?: number } | null {
@@ -86,7 +89,7 @@ export function forgetSights(state: GameState): void {
 
 const looked = (memo: Memo | undefined): boolean => memo !== undefined && (memo.vuVisage === true || memo.vuTenue !== undefined || memo.vuAuto !== undefined);
 /** Ce qu'un témoin a distingué. Rien de vrai : une silhouette. */
-export interface Look { face: boolean; outfit: boolean; car: boolean }
+export interface Look { face: boolean; outfit: boolean; car: boolean; /** Il a tout vu, au visage près. */ all?: boolean; /** Un homme de l'équipe dont il a vu le visage. */ man?: EntityId | null }
 /**
  * Ce que sait quelqu'un au téléphone, ou celui qui travaille dans un lieu : gardé quand l'étage se referme sur lui, car `npc` l'oublie avant la fin
  * de son appel. Dans `crime.memo.appelant_<unité>`, en texte. `who` : son identifiant dans `npc`. `venue` : le lieu où il se trouve.
@@ -136,7 +139,7 @@ export function sawIt(state: GameState, id: EntityId): boolean {
   return !!last && unitById(state, last.unitId)?.faction === 'equipe';
 }
 
-/** Visage découvert : ses hommes n'ont pas de cagoule, lui peut en porter une. */
-export const showsFace = (state: GameState, manIds: readonly EntityId[]): boolean => !state.player.masked || manIds.some((id) => id !== state.player.man.id);
-/** Le coupable agissait à visage découvert (`memo.visage`, noté à l'acte) : un témoin peut le reconnaître. */
+/** Son visage à lui était découvert, et c'était lui. Un de ses hommes sans cagoule peut être reconnu, il ne dit pas pour qui il travaille. */
+export const showsFace = (state: GameState, manIds: readonly EntityId[]): boolean => !state.player.masked && manIds.includes(PLAYER_ID);
+/** Le joueur agissait lui-même à visage découvert (`memo.visage`, noté à l'acte) : un témoin peut le reconnaître. */
 export const bareFace = (file: CaseFile): boolean => file.memo.visage === true;

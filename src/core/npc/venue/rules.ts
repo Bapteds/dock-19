@@ -10,6 +10,7 @@ import { distance, inRect, isActive } from '../../query';
 import { PLAYER_ID, type GameState, type MapDef, type Mind, type SimContext, type Unit, type VenueDef, type Vec2 } from '../../types';
 import { isVenueOpen, ontoPlan, sheetOf, venueById, venueMarks, venueState } from '../../world';
 import { num, type Scene } from '../common';
+import { isSale } from './habits';
 import { groundOf, isOnGround, yardOf, type Place } from './yard';
 
 export type Folk = 'employe' | 'client' | 'vigile';
@@ -91,11 +92,15 @@ export function offence(s: Scene, mind: Mind, o: Unit, stealing: boolean): 0 | 1
   if (o.vehicleId !== null) return 0;
   if (o.weapon.id !== 'poings') return 2;
   const folk = folkOfVenue(mind);
+  const yard = venueById(s.ctx.map, String(s.npc.memo.ve_lieu ?? ''));
+  // Un gros coup : la main dans un casier ou sur un lot. À la vente, les invités regardent les lots eux aussi, et un visage caché les inquiète.
+  if (yard?.indoor && o.action === 'fouille' && (folk !== 'client' || isSale(yard))) return 2;
+  if (folk === 'client' && yard && isSale(yard)) return o.manId === PLAYER_ID && s.ctx.state.player.masked ? 1 : 0;
   if (folk === 'client') return 0;
   if (stealing) return 2;
   if (isAfterHours(s)) return 1;
   // Dans la rue, seul celui qui s'approche du comptoir a affaire à lui.
-  const yard = venueById(s.ctx.map, String(s.npc.memo.ve_lieu ?? '')), here = !yard || yard.indoor || yard.outside.some((c) => distance(c.pos, o.pos) <= YARD);
+  const here = !yard || yard.indoor || yard.outside.some((c) => distance(c.pos, o.pos) <= YARD);
   return folk === 'employe' && here && isUnwelcome(s, o) && !isGuarded(s) ? 1 : 0;
 }
 

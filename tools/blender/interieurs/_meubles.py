@@ -134,3 +134,28 @@ def livrer(nom, points=(), cale=True):
     if clan.triangles() > TRIS:
         raise SystemExit(f'[clan] {nom} refusé : {clan.triangles()} triangles, {TRIS} au plus')
     clan.export(nom)
+
+
+def vitrine(velours='rouge_fonce'):
+    """Vitrine d'exposition éclairée, sans son objet : commune à `vitrine_art` et à ses variantes. Le coussin finit à 0,90."""
+    # Socle laqué, soubassement en laiton.
+    bloc(-.36, .36, -.36, .36, 0, .06, 'laiton', 'ud')
+    bloc(-.40, .40, -.40, .40, .06, .78, 'bois_fonce', 'd')
+    for s in 'fblr':
+        plaque(face(-.40, .40, -.40, .40, .06, .78, s), .10, .90, .10, .88, 'bois', .004)
+    plaque(face(-.40, .40, -.40, .40, .06, .78, 'f'), .36, .64, .44, .56, 'laiton', .010)
+    t = face(-.40, .40, -.40, .40, 0, .78, 'u')
+    plaque(t, .06, .94, .06, .94, 'phare', .005, neon=True)
+    # Cage de verre : arêtes en laiton, reflets, dessus ouvert à la vue.
+    e = .022
+    for x in (-.40, .40 - e):
+        for y in (-.40, .40 - e):
+            bloc(x, x + e, y, y + e, .78, 1.67, 'laiton', 'ud')
+        bloc(x, x + e, -.40, .40, 1.67, 1.70, 'laiton', '')
+    for y in (-.40, .40 - e):
+        bloc(-.40 + e, .40 - e, y, y + e, 1.67, 1.70, 'laiton', 'lr')
+    for s in 'fr':
+        decal(face(-.39, .39, -.39, .39, .80, 1.67, s), [(.08, .30), (.15, .30), (.46, .97), (.39, .97)], 'verre_clair', 0)
+    decal(face(-.39, .39, -.39, .39, .80, 1.685, 'u'), [(.05, .62), (.05, .52), (.48, .95), (.38, .95)], 'verre_clair', 0)
+    # Coussin de présentation.
+    coussin(-.20, .20, -.20, .20, .785, .90, velours, .04)

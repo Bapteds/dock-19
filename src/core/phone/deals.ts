@@ -22,7 +22,7 @@ import { sendOff, startGuest, tripOfDeal } from './guests';
 import { addMessage } from './messages';
 import { bossOf, note, spanOf, streetName, talk } from './people';
 import { deviceOf } from './read';
-import { checkTrip, startTrip } from './trips';
+import { checkLeftCar, checkTrip, startTrip } from './trips';
 
 /** Ce qu'une annonce en ligne rapporte en plus. */
 const ONLINE = PHONE.deals.onlineBonus;
@@ -77,7 +77,7 @@ export function quoteOf(state: GameState, terms: DealTerms): number {
 
 function checkTerms(state: GameState, terms: DealTerms, at: ServiceDef | null): RejectReason | null {
   if (terms.type === 'soin') return checkCare(state, terms.manId);
-  if (terms.type === 'amener') return state.garage.some((v) => v.id === terms.vehicleId) ? null : 'introuvable';
+  if (terms.type === 'amener') return state.garage.some((v) => v.id === terms.vehicleId) ? null : checkLeftCar(state, terms.vehicleId);
   const command = dealCommand(state, terms);
   if (!command) return 'introuvable';
   switch (command.type) {

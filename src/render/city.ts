@@ -47,7 +47,7 @@ export interface Placed {
 }
 
 /** Porte ronde de la chambre forte, grande ouverte : 70 degrés, au-delà elle entre dans son mur. */
-const VAULT = 1.22;
+export const VAULT = 1.22;
 interface Bucket { pos: number[]; nor: number[]; uv: number[]; obj: number[]; index: number[] }
 const bucket = (): Bucket => ({ pos: [], nor: [], uv: [], obj: [], index: [] });
 

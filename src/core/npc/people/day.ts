@@ -70,13 +70,15 @@ interface Haunts { shop: Place | null; shops: Place[]; nearWork: Place[]; bar: P
 const haunts: (Haunts | undefined)[] = [];
 const strolls = new Map<Place, Place[]>();
 const shopsBy = new Map<Place, Place[]>();
-/** Commerces du plus proche au plus lointain. `origin` : ceux d'origine seulement, pour un habitant de la première promotion. */
-function shopsNear(from: Place, origin: boolean): Place[] {
-  const key = `${origin}:${from}`;
+/** Les lieux qu'il connaît : ceux d'origine pour la première promotion, sans ceux de `second.places` pour les 148 suivants. */
+const knowsPlace = ({ origin, late }: Seat) => { const { first, fresh } = rosterOf(); return (id: Place): boolean => (origin ? first.has(id) : late || !fresh.has(id)); };
+/** Commerces du plus proche au plus lointain, parmi ceux qu'il connaît. */
+function shopsNear(from: Place, seat: Seat): Place[] {
+  const key = `${seat.origin}${seat.late}:${from}`, knows = knowsPlace(seat);
   let list = shopsBy.get(key);
   if (!list) {
-    const { kinds, anchors, first } = rosterOf(), at = basePos(from);
-    list = [...kinds].filter(([id, k]) => (k === 'commerce' || k === 'epicerie') && (!origin || first.has(id)))
+    const { kinds, anchors } = rosterOf(), at = basePos(from);
+    list = [...kinds].filter(([id, k]) => (k === 'commerce' || k === 'epicerie') && knows(id))
       .map(([id]) => ({ id, d: distance(anchors.get(id)!, at) })).sort((a, b) => a.d - b.d).map(({ id }) => id);
     shopsBy.set(key, list);
   }
@@ -97,12 +99,20 @@ function strollsFrom(from: Place, origin: boolean): Place[] {
 function hauntsOf(seat: Seat): Haunts {
   const known = haunts[seat.index];
   if (known) return known;
-  const { kinds, seats, first } = rosterOf(), other = (id: string) => id !== seat.workplaceId, { origin } = seat;
-  const near = (from: Place) => shopsNear(from, origin).slice(0, 5).filter(other).slice(0, 4);
+  const { kinds, seats, anchors, zoneOf } = rosterOf(), other = (id: string) => id !== seat.workplaceId, { origin } = seat, knows = knowsPlace(seat);
+  const bars = [...kinds].filter(([id, k]) => (k === 'bar' || k === 'nuit') && other(id) && knows(id)).map(([id]) => id);
+  if (seat.late) { const at = basePos(seat.buildingId); bars.sort((a, b) => distance(anchors.get(a)!, at) - distance(anchors.get(b)!, at)); }
+  /** Un tard venu reste dans son quartier trois fois sur quatre, sinon il va au plus proche ailleurs. `list` : du plus proche au plus lointain. */
+  const local = (list: Place[]): Place[] => {
+    if (!seat.late) return list;
+    const home = zoneOf(seat.buildingId), own = list.filter((id) => zoneOf(id) === home), away = list.filter((id) => zoneOf(id) !== home).slice(0, 1);
+    return own.length ? [0, 1, 2].map((i) => own[i % own.length]).concat(away) : list.slice(0, 3);
+  };
+  const near = (from: Place) => shopsNear(from, seat).slice(0, 5).filter(other).slice(0, 4);
   const own = seat.hauntId && other(seat.hauntId) ? seat.hauntId : null, buys = own !== null && (kinds.get(own) === 'commerce' || kinds.get(own) === 'epicerie');
   return (haunts[seat.index] = {
-    shop: buys ? own : null, shops: near(seat.buildingId), nearWork: seat.workplaceId ? near(seat.workplaceId) : [],
-    bar: buys ? null : own, bars: [...kinds].filter(([id, k]) => (k === 'bar' || k === 'nuit') && other(id) && (!origin || first.has(id))).map(([id]) => id),
+    shop: buys ? own : null, shops: seat.late ? local(shopsNear(seat.buildingId, seat).filter(other)) : near(seat.buildingId), nearWork: seat.workplaceId ? near(seat.workplaceId) : [],
+    bar: buys ? null : own, bars: local(bars),
     strolls: strollsFrom(seat.buildingId, origin),
     // Chez quelqu'un qu'il connaît, dans les étages seulement : une maison où l'on entre garde ses vrais occupants.
     friends: seat.links.map((l) => seats[l.to]).filter((o) => (!origin || o.origin) && o.dwelling.includes('/') && o.buildingId !== seat.buildingId).map((o) => o.buildingId),

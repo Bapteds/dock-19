@@ -51,7 +51,7 @@ for (const tower of towers) {
   if (n('client') + n('assis') + n('danse') < def.clients) mal.push(`${def.clients} clients, ${n('client') + n('assis') + n('danse')} places`);
   if (n('vigile') < def.guards) mal.push('pas assez de places de vigile');
   if (def.staff + def.clients + def.guards > (def.kind === 'galerie' ? 30 : 24)) mal.push('trop de monde');
-  if (def.kind === 'galerie') {
+  if (venue.shops.some((h) => h.shutter.length)) {
     // Une allée où l'on respire : 6 m libres d'un bout à l'autre, kiosques des bouts et leur client à part.
     const large = [];
     for (let x = 0; x < W2(plan); x++) { let suite = 0, best = 0; for (let z = 0; z < D2(plan); z++) { const p = duPlan(plan, tower, x, z); suite = cells[(p.cz - o.cz) * o.w + p.cx - o.cx] === 0 && venue.shops.every((h) => !Q.inRect(Q.cellCenter(p), h.home.interior)) ? suite + 1 : 0; best = Math.max(best, suite); } large.push(best); }
@@ -219,8 +219,8 @@ for (const tower of towers) {
     dit(!S.homes.active && rideaux.every((h) => VA(S, moi().pos, dansBoutique(h))), `rideaux levés : on marche de la porte à ${rideaux.length} boutiques`);
     dit(venue.counters.every((c) => VA(S, moi().pos, c.pos)), 'et à chaque comptoir');
     const muets = venue.counters.filter((c) => ['bijoux', 'parfums', 'fleurs'].includes(c.id));
-    for (const c of muets) { pose(moi(), c.pos); if (W.counterNear(S, map, 'acheter')?.counter.id === c.id || !refus(envoie({ type: 'use_venue', venueId: id, counterId: c.id }))) dit(false, `${c.id} : on y achète`); }
-    dit(muets.length === (id === 'terrasses_grande_galerie' ? 3 : 0), `${muets.length} comptoirs où l'on ne fait que regarder`); pose(moi(), plan0.exit.at);
+    for (const c of muets) { pose(moi(), c.pos); if (W.counterNear(S, map, 'acheter')?.counter.id !== c.id || !refus(envoie({ type: 'use_venue', venueId: id, counterId: c.id }))) dit(false, `${c.id} : ses cadeaux ne s'achètent pas`); }
+    dit(muets.length === (id === 'terrasses_grande_galerie' ? 3 : 0), `${muets.length} comptoirs de cadeaux`); pose(moi(), plan0.exit.at);
     for (const h of rideaux) { pose(moi(), dansBoutique(h)); joue(0.2); if (S.homes.active?.homeId !== h.home.id || S.homes.active.enteredBy !== 'cle') dit(false, `${h.id} : pas en client`); pose(moi(), plan0.exit.at); joue(0.2); if (S.homes.active) dit(false, `${h.id} : toujours dedans une fois ressorti`); }
     dit(true, `en client dans ${rideaux.map((h) => h.name).join(', ')}`);
   } else dit(S.homes.active?.homeId === venue.shops[0].home.id && S.homes.active.enteredBy === 'cle' && S.homes.active.alarm !== 'armee', `en client dans ${venue.shops[0].home.id}`);
@@ -313,6 +313,7 @@ for (const tower of towers) {
   for (const f of loot) {
     const but = W.fromHome(map, shop.home, Q.rectCenter(f.rect)), spot = LIEU.freeSpot(S, map, but, but);
     pose(moi(), spot); const o = envoie({ type: 'search_furniture', index: f.index }), vus = [...o, ...joue(8)];
+    for (const e of vus) if (e.type === 'furniture_opened') for (const g of e.goods) envoie({ type: 'take_good', index: f.index, goodId: g.id });
     if (vus.some((e) => e.type === 'furniture_opened' && e.index === f.index)) ouverts++; else console.log(`       ${f.asset} ${f.index} : ${refus(o)}`);
   }
   dit(ouverts === loot.length, `${ouverts} fouilles sur ${loot.length}, ${Math.round(S.player.cash + S.finance.dirty - sale)} $ dans les poches`);

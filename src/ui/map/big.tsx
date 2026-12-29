@@ -5,13 +5,14 @@ import { districtOf, fromMap, headingOnMap, isDistrictKnown, isFullyKnown, pinTo
 import { clamp, distance, inMap, inRect, intoMap } from '../../core/query';
 import { onMotorway } from '../../core/world/deck';
 import { MAP_FILTER_IDS, MARKER_ICONS, type DistrictId, type GameState, type MapFilterId, type MapView, type MarkerIcon, type Vec2 } from '../../core/types';
-import { DISTRICTS, GANGS, NAV } from '../../data';
+import { DISTRICTS, GANGS, NAV, STREETS } from '../../data';
 import { hero } from '../direct';
 import { Icon, type IconId } from '../icons';
 import { toggleMap } from '../input';
 import { keyName } from '../keyboard';
 import { News, news } from '../news';
 import { Button, whyNot } from '../parts';
+import { BringCar } from '../phone/bring';
 import { advice } from '../places';
 import { Team, canWatch, inTrouble, pickTarget, prepareTeam, whyNoTeam } from '../remote';
 import { Reputation } from '../reputation';
@@ -19,9 +20,9 @@ import { managementKey, store, useGame, useLocal } from '../store';
 import { money, v3Open } from '../text';
 import { SCALE_NAMES } from '../scale';
 import { followers, goThere, goToSubject, sendMen, sendThere } from './act';
-import { C, GANG_COLORS, LEVELS, levelOf } from './base';
+import { C, GANG_COLORS, GANG_INKS, LEVELS, levelOf } from './base';
 import { CRESTS, MARKER_LOOK, targetOf, titleOf, type Blip, type Subject } from './blips';
-import { Field, brush, crests, districtNames, endNames, exitSigns, gangsKnown, ground, landNames, lasting, outline, overlap, remaining, route, searchZone, slide, tally, tripOf, wayNames, type Box, type Point } from './draw';
+import { CROWN, Field, brush, crests, districtNames, endNames, exitSigns, gangsKnown, ground, landNames, lasting, outline, overlap, remaining, route, searchZone, slide, tally, tripOf, wayNames, type Box, type Point } from './draw';
 import { chiefOf, describe, find, goalOf, underPoint, type Facts, type Found } from './facts';
 import { drawHouses, houseNames } from './houses';
 import { landOf } from './land';
@@ -178,6 +179,7 @@ function paint(canvas: HTMLCanvasElement, w: number, h: number, frame: Frame, ca
   // D'abord les places des repères, puis les noms autour.
   const shown: (Point & { blip: Blip })[] = [], away: { b: Blip; p: Point; pos: Vec2 }[] = [];
   for (const b of [...shownBlips(s)].sort((a, c) => c.rank - a.rank)) {
+    if (b.close && view.scale < FAR) continue;
     if (b.level > level && !(b.level === level + 1 && b.rank >= 4 && view.scale > CITY * 1.25)) continue;
     const pos = placeOf(b, alpha), p = toMap(view, pos);
     if (b.pin && (p.x < EDGE || p.y < EDGE || p.x > w - EDGE || p.y > h - EDGE || covers.some((o) => overlap(o, { x: p.x - 9, y: p.y - 9, w: 18, h: 18 })))) { away.push({ b, p, pos }); continue; }
@@ -545,6 +547,7 @@ function CardBox({ card, close, show }: { card: Card; close: () => void; show: (
           {!solo && men.length > 0 && x.kind !== 'homme' && <Button onClick={() => { sendMen(at); close(); }}>Y envoyer mes hommes</Button>}
           {f.team && s.unlocks.includes('missions_equipe') && <Button why={whyNoTeam(s, f.team)} onClick={() => { prepareTeam(s, f.team!); show(null); refresh(); }}>Envoyer une équipe</Button>}
           {f.team && canWatch(s, f.team) && <Button onClick={() => { prepareTeam(s, f.team!, 'surveiller'); show(null); refresh(); }}>Faire surveiller</Button>}
+          {x.kind === 'voiture' && <BringCar s={s} vehicleId={x.id} then={close} />}
           {!hero(s) && <Button onClick={() => { store.api.renderer.focusOn(at); toggleMap(); }}>Y amener la vue</Button>}
           {!own && x.kind !== 'homme' && x.kind !== 'equipe' && <Button why={full ? `${NAV.markersMax} repères au plus : retires-en un` : null} onClick={() => setPlacing(true)}>Poser un repère</Button>}
         </div>
@@ -624,10 +627,24 @@ function Legend({ s }: { s: GameState }) {
   return (
     <ul class="carte-legende" aria-label="À qui sont les rues">
       {gangsKnown(s).map(({ id, held }) => (
-        <li key={id}><i style={{ '--bande': GANG_COLORS[id] }}><b style={{ color: GANG_COLORS[id] }}><Icon id={CRESTS[GANGS[id].crest]!} /></b></i><span class="grandit">{GANGS[id].name}</span><small class="doux">{held ? `${held} rue${held > 1 ? 's' : ''}` : 'Plus rien'}</small></li>
+        <li key={id} class={held ? '' : 'fini'} title={held ? `${GANGS[id].name} : ${held} rue${held > 1 ? 's' : ''}` : `${GANGS[id].name} : plus rien`}>
+          <b style={{ color: GANG_INKS[id] }}><Icon id={CRESTS[GANGS[id].crest]!} /></b>{GANGS[id].name.replace(/^L(es?|a) /, '').replace(/^./, (c) => c.toUpperCase())}
+        </li>
       ))}
-      <li><i style={{ '--bande': C.equipe }} /><span class="grandit">À toi</span><i class="disputee" /><span>Disputée</span></li>
+      <li><i style={{ '--bande': C.equipe }} />À toi</li><li><i class="disputee" />Disputée</li>
     </ul>
+  );
+}
+/** Les rues d'un quartier, une pastille chacune à la couleur de qui la tient, et la couronne de son chef : pleine, il est debout ; barrée, il est battu. */
+function Streets({ s, id }: { s: GameState; id: DistrictId }) {
+  const d = store.api.map.districts.find((o) => o.id === id);
+  if (!d?.streetIds.length) return <small class="doux">Sans gang</small>;
+  const beaten = s.districts[id].bossBeaten;
+  return (
+    <span class="rues" role="img" aria-label={`${tally(s, id)}${d.bossStreet ? beaten ? ', chef battu' : ', chef debout' : ''}`}>
+      {d.gang && d.bossStreet && <svg viewBox="0 0 24 24" class={beaten ? 'battu' : ''} style={{ color: beaten ? C.gris : GANG_INKS[d.gang] }}><title>{beaten ? 'Chef battu' : `Chef debout : ${chiefOf(s, id) ?? ''}`}</title><path d={CROWN} />{beaten && <path class="barre" d="M2 22L22 3" />}</svg>}
+      {d.streetIds.map((x) => <i key={x} title={`${STREETS[x].name} : ${s.streets[x].owner === 'joueur' ? 'à toi' : GANGS[s.streets[x].gang].name.replace(/^L/, 'l')}`} style={{ background: s.streets[x].owner === 'joueur' ? C.equipe : GANG_COLORS[s.streets[x].gang] }} />)}
+    </span>
   );
 }
 /** Une ligne par quartier connu. Celui où il est, ou celui qu'on touche, s'ouvre ; un seul à la fois. Les inconnus tiennent en une ligne. */
@@ -644,8 +661,8 @@ function Districts({ s, here }: { s: GameState; here: DistrictId | null }) {
           if (wide || !view) return;
           const q = landOf(map).districts.find((d) => d.id === id);
           if (q) lookAt(q.mid, clamp(Math.min(view.width / (q.x1 - q.x0), view.height / (q.z1 - q.z0)) * 0.8, lowest(), AREA));
-        }}><b class="grandit">{DISTRICTS[id].name}</b><small class={s.districts[id].controlled ? 'mieux' : 'doux'}>{seen ? tally(s, id) : 'Inconnu'}</small></button>
-        {wide && seen && chiefOf(s, id) && <p class="doux">Chef : {chiefOf(s, id)}</p>}
+        }}><b class="grandit">{DISTRICTS[id].name}</b>{seen ? <Streets s={s} id={id} /> : <small class="doux">Inconnu</small>}</button>
+        {wide && seen && map.districts.some((d) => d.id === id && d.streetIds.length) && <p class="doux">{tally(s, id)}{chiefOf(s, id) ? `. Chef : ${chiefOf(s, id)}` : s.districts[id].bossBeaten ? '. Chef battu' : ''}</p>}
         {wide && seen && <Reputation value={s.districts[id].reputation} />}
         {wide && !isFullyKnown(s, id) && <Button command={ask} why={whyNot(s, ask)} onClick={() => refresh()}>{seen ? 'Payer pour les lieux cachés' : 'Payer un informateur'} <b class="chiffre">{money(NAV.intelCost)}</b></Button>}
       </li>

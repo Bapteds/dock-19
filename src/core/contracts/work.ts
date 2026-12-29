@@ -11,12 +11,13 @@ import { distance, isActive, newId, noCost } from '../query';
 import type {
   ApproachId, Contract, ContractCommand, GameState, GoodId, Interaction, MapDef, RejectReason, SimContext, Unit, Vec2,
 } from '../types';
-import { getMap, lineOfSight } from '../world';
+import { getMap, lineOfSight, nearestLane } from '../world';
 import { deliver, drop, end, payOf } from './board';
 import { MORE } from './config';
 import {
   chief, dismiss, fill, guardUnits, num, placeOf, slotNow, targetUnit, town, wayOf,
 } from './common';
+import { clubName, isAtClub, tableOf } from './handover';
 import { finishJob, letGo } from './target';
 
 const { act, labels } = MORE;
@@ -47,6 +48,10 @@ export function stepOf(state: GameState, c: Contract): Step | null {
   });
   if (memo.fait === true || memo.suit === true) {
     if (!c.dropoff) return null;
+    if (isAtClub(c)) {
+      const { pos, joined } = tableOf(state, c);
+      return make('rendre', pos, labels.deliver[goal], act.deliverRange, 0, () => (joined ? null : 'hors_de_portee'));
+    }
     return make('rendre', c.dropoff, labels.deliver[goal], act.deliverRange, 0,
       () => (memo.suit === true && (!alive || distance(t.pos, c.dropoff!) > act.deliverRange * 2) ? 'hors_de_portee' : null));
   }
@@ -132,6 +137,7 @@ export function applyWork(ctx: SimContext, command: Exclude<ContractCommand, { t
     case 'accept_contract':
       c.status = 'accepte';
       c.until = state.time.now + num(c.memo, 'delai');
+      c.memo.aller = true;
       ctx.emit({ type: 'contract_changed', contractId: c.id, status: 'accepte' });
       return null;
     case 'refuse_contract':
@@ -234,7 +240,8 @@ export function workInteractions(state: GameState): Interaction[] {
   return state.contracts.list.flatMap((c): Interaction[] => {
     if (c.status !== 'accepte' || typeof c.memo.agitA === 'number' || pending(c)) return [];
     const out: Interaction[] = [], step = stepOf(state, c);
-    if (step && distance(me.pos, step.pos) <= Math.max(step.range, NOTICE)) {
+    // Il attend à l'intérieur : rien à proposer devant la porte.
+    if (step && distance(me.pos, step.pos) <= Math.max(step.range, NOTICE) && !(step.what === 'rendre' && isAtClub(c) && step.reason)) {
       out.push({ id: `contrat:${c.id}:${step.what}`, label: step.label, pos: step.pos, command: { type: 'close_contract', contractId: c.id }, reason: step.reason });
     }
     const warn = { type: 'betray_contract', contractId: c.id, who: 'cible' } as const, t = targetUnit(state, c);
@@ -245,6 +252,13 @@ export function workInteractions(state: GameState): Interaction[] {
   });
 }
 
+const roads = new Map<string, Vec2>();
+/** La chaussée la plus proche. Lu à chaque image, cherché une fois par lieu : ni les murs ni les voies ne bougent. */
+function roadBy(map: MapDef, p: Vec2): Vec2 {
+  const key = `${p.x},${p.z}`, at = roads.get(key) ?? nearestLane(map, p, (o) => !o.lane.fast)?.pos ?? p;
+  roads.set(key, at);
+  return at;
+}
 /** Seulement ce que le joueur sait : la rue d'abord, puis les heures, puis le point faible. */
 export function workMarks(state: GameState): { contractId: number; what: 'cible' | 'rendu'; pos: Vec2; label: string }[] {
   const map = getMap();
@@ -252,14 +266,16 @@ export function workMarks(state: GameState): { contractId: number; what: 'cible'
     if (c.status !== 'accepte') return [];
     const mark = (what: 'cible' | 'rendu', pos: Vec2, label: string) => [{ contractId: c.id, what, pos: { ...pos }, label }];
     if ((c.memo.fait === true || c.memo.suit === true) && c.dropoff) {
-      return mark('rendu', c.dropoff, fill(labels.report, { client: CONTRACTS.clients[c.clientId].name }));
+      const label = fill(labels.report, { client: CONTRACTS.clients[c.clientId].name });
+      return isAtClub(c) ? mark('rendu', tableOf(state, c).pos, `${label} : ${clubName()}`) : mark('rendu', c.dropoff, label);
     }
     if (c.memo.mort === true) return mark('cible', placeOf(c, 'travail'), labels.cache);
     if (!c.known.includes('routine')) {
       const { cx, cz, w, d } = map.streets[c.streetId].band, work = placeOf(c, 'travail');
       // Un morceau de rue, pas une adresse.
-      const third = Math.min(2, Math.max(0, Math.floor(((work.x - cx) / w) * 3)));
-      return mark('cible', { x: cx + (w * (third + 0.5)) / 3, z: cz + d / 2 }, word(c, labels.around));
+      const third = Math.min(2, Math.max(0, Math.floor(((work.x - cx) / w) * 3))), part = { x: cx + (w * (third + 0.5)) / 3, z: cz + d / 2 };
+      // Une rue neuve déborde de sa bande : d'ici, on ne le verrait jamais. Alors la chaussée devant chez lui.
+      return mark('cible', distance(part, work) <= MORE.observe.range ? part : roadBy(map, work), word(c, labels.around));
     }
     const t = targetUnit(state, c), out = mark('cible', t?.visible && isActive(t) ? t.pos : slotNow(state, c).pos, c.target.name);
     const step = stepOf(state, c);

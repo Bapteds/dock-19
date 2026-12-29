@@ -14,13 +14,14 @@ import type { Fountain } from './fountain';
 import { venueOpen } from './hours';
 import type { ActiveHome, AssetId, Cell, CellRect, CivicId, CivicRoomId, EntryWay, FloorWay, Furniture, GameState, HomeDef, HomeLevel, InteriorLayout, MapDef, ModuleId, TowerDef, Unit, Vec2, VenueKind, VenueShop } from '../core/types';
 import { hasHomeKey } from '../core/property';
+import { isVault } from '../core/player/heist';
 import { doorState, floorOf, homeById, interiorOf, ontoMap, ontoPlan, sheetLayout, sheetOf, towerById, towerDoor } from '../core/world';
 import { mayEnter } from '../core/world/venue/facts';
 import { civicLayout } from '../core/world/civics';
 import { ASSETS, VENUES } from '../data';
 import { BANDS, CLUB, clubTint, DAYLIGHT, decorOf, NIGHT_LAMP, POOL } from './decor';
 import type { Library } from './assets';
-import { Merger, type City, type Placed, type Tone } from './city';
+import { Merger, VAULT, type City, type Placed, type Tone } from './city';
 import type { Fx } from './fx';
 import { GOLD, SHAPE, type Marks, type Rgb } from './marks';
 import { patchMaterial, U } from './shared';
@@ -49,6 +50,9 @@ const FLAT = new Set<AssetId>(['tapis', 'imm_tapis_hall', 'imm_paillasson_a', 'i
 const AJAR = new Set<AssetId>(['armoire_a', 'commode_a']);
 /** Ce qui garde sa lumière dans une pièce éteinte. */
 const ALWAYS_ON = new Set<AssetId>(['vitrine_art', 'frigo', 'vitrine_bijoux']);
+
+/** Porte de la salle des coffres, et secondes qu'elle met à s'ouvrir : elle est lourde. */
+const ROUND: AssetId = 'lieu_porte_coffre', VAULT_TIME = 2.2;
 
 const KIND = { wall: 0, wood: 1, tile: 2, carpet: 3, marble: 4, concrete: 5, top: 6 } as const;
 type Floor = keyof typeof KIND;
@@ -315,6 +319,8 @@ interface Open {
   /** Lieu, et ce qui oblige à le redessiner : portes et logements ouverts. */
   key: string;
   site: Site; plan: Layout; switches: Switch[]; flat: Flat | null;
+  /** Porte de la salle des coffres, de 0 à 1. */
+  vault?: number;
   shell: Mesh; goods: Lot; screens: Lot | null; pieces: Piece[];
   radio: { x: number; z: number; body: number; neon: number } | null;
   /** Dernier instant où quelqu'un d'éveillé était dans la pièce. */
@@ -455,7 +461,18 @@ export class Home {
     }
     if (turned) this.hang(o);
     if (this.turners.length) for (const p of o.pieces) if (p.f.asset === 'vendeur_plateau' && p.object >= 0) o.goods.mesh.setMatrixAt(p.object, at(p.x, 0, p.z, p.rotY + spin()));
+    this.unlock(o, state, dt);
     if (here) { this.dress(o, civic ? null : active, frame!); this.answer(o, state); }
+  }
+
+  /** La porte ronde de la banque tourne quand la salle des coffres est ouverte. Lieu rouvert ensuite : elle l'est déjà. */
+  private unlock(o: Open, state: GameState, dt: number): void {
+    if (!o.site.tower || !o.pieces.some((p) => p.f.asset === ROUND)) return;
+    const goal = state.mission!.containers.some((c) => c.opened && isVault(state, this.map, c)) ? 1 : 0, was = o.vault;
+    if (was === goal) return;
+    o.vault = was === undefined ? goal : Math.min(1, Math.max(0, was + Math.sign(goal - was) * (dt / VAULT_TIME)));
+    const s = o.vault * o.vault * (3 - 2 * o.vault), hinge = this.lib.model(ROUND).parts.find((p) => p.node === 'porte')?.pivot;
+    if (hinge) for (const p of o.pieces) if (p.f.asset === ROUND && p.object >= 0) o.goods.mesh.setMatrixAt(p.object, at(p.x, 0, p.z, p.rotY).multiply(hinge).multiply(at(0, 0, 0, -VAULT * s)).multiply(hinge.clone().invert()));
   }
 
   /** Il change d'étage : combien de temps le montrer. */
@@ -608,6 +625,8 @@ export class Home {
     };
     const nodes = (id: AssetId) => new Set(lib.model(id).parts.map((p) => p.node));
     for (const { asset } of plan.furniture) {
+      // La porte ronde tourne à part, d'un seul mouvement.
+      if (asset === ROUND) { learn(asset, { asset, without: 'porte' }); learn(`${asset}*`, { asset, only: 'porte' }); continue; }
       const has = nodes(asset);
       learn(asset, { asset, without: has.has('plateau') ? 'plateau' : 'objet' });
       if (has.has('plateau')) learn(`${asset}*`, { asset, only: 'plateau' });

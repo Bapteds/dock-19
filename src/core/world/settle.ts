@@ -11,6 +11,7 @@ import { clearDrive } from '../traffic/drive';
 import { headingAt, joinLane, pointAt, project } from '../traffic/flow';
 import type { GameState, HomeDef, MapDef, SimContext, Vec2, Vehicle } from '../types';
 import { apart, levelAt, levelOn, settleLevel } from './deck';
+import { parkedCars, shownCars } from './garages';
 import { freeSpot, isWalkable } from './geometry';
 import { homeById, inShell } from './home/flats';
 import { lanesAround } from './lines/near';
@@ -176,8 +177,12 @@ function settleVehicle(ctx: SimContext, v: Vehicle): boolean {
   const wall = (c: SimContext, cx: number, cz: number) => solid(c, cx, cz)
     && !(parked && cellAt(map, cx, cz) === 'libre' && bodyDistance(was, { x: cx + 0.5, z: cz + 0.5 }) === 0);
   const fits = (p: Vec2, h: number, form: Shape) => touch(ctx, { x: p.x, z: p.z, h, level: p.level }, form, [], wall).depth <= SKIN;
+  // Une voiture exposée ou rangée devant chez lui, apparue exactement sous la sienne : `wall` ne la voit pas, elle est dans ses propres cases.
+  const laid = parked && !v.pos.level ? [...shownCars(state, map).map((c) => ({ model: c.model, at: c.at })), ...parkedCars(state, map).map((c) => ({ model: c.car.model, at: c.at }))].filter((c) => !c.at.pos.level) : [];
+  const clearOf = (p: Vec2, h: number) => !laid.some((c) => distance(c.at.pos, p) < 12 && shapeOf(c.model).offsets.some((k) => shape.offsets.some((o) => (
+    Math.hypot(p.x + Math.sin(h) * o - c.at.pos.x - Math.sin(c.at.heading) * k, p.z + Math.cos(h) * o - c.at.pos.z - Math.cos(c.at.heading) * k) < shape.r + shapeOf(c.model).r - 0.15))));
   /** Là où on la pose : sa forme dessinée et sa forme au volant, dont les coins dépassent. */
-  const settles = (p: Vec2, h: number) => fits(p, h, shape) && fits(p, h, driveShape(v.model));
+  const settles = (p: Vec2, h: number) => clearOf(p, h) && fits(p, h, shape) && fits(p, h, driveShape(v.model));
   const alone = (p: Vec2) => !others.some((o) => !apart(o.pos, p) && Math.hypot(o.pos.x - p.x, o.pos.z - p.z) < (shapeOf(o.model).l + shape.l) / 2);
   const inTown = (p: Vec2) => inMap(map, p.x - 1, p.z - 1) && inMap(map, p.x + 1, p.z + 1);
   const put = (p: Vec2, h: number) => {
@@ -227,7 +232,7 @@ function settleVehicle(ctx: SimContext, v: Vehicle): boolean {
   }
   // La forme du volant, plus petite : garée au ras d'un mur, elle y reste.
   const crewed = v.role === 'equipe', cut = crewed && !v.pos.level && !isReached(map, v.pos) && !isReached(map, nearestOpen(map, v.pos, (x, z) => Math.hypot(x + 0.5 - v.pos.x, z + 0.5 - v.pos.z) < shape.l));
-  if (inTown(v.pos) && !cut && fits(v.pos, v.heading, driveShape(v.model))) return false;
+  if (inTown(v.pos) && !cut && clearOf(v.pos, v.heading) && fits(v.pos, v.heading, driveShape(v.model))) return false;
   const start = { x: v.pos.x, z: v.pos.z };
   /** De quoi repartir tout droit, en avant ou en arrière : sinon elle serait posée entre deux murs. */
   const leaves = (p: Vec2, h: number) => [1, -1].some((way) => [0.25, 0.5, 0.75, 1].every((t) => {

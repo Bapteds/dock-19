@@ -9,6 +9,7 @@
  */
 import { manoeuvre, streetPath, warmPaths } from './plan';
 import { rehearseBackup } from './backup';
+import { stepBeyond } from './beyond';
 import { TRAFFIC, VEHICLES } from '../../data';
 import { placeForReturn } from '../property/places';
 import { angleDelta, clamp, distance, isActive, isUpstairs, plateOf, rectCenter } from '../query';
@@ -18,10 +19,11 @@ import type {
   EntityId, GameState, MissionState, Order, Pose, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
   Vec2, Vehicle, VehicleId,
 } from '../types';
+import { keepsCargo, loseCargo, stepCargo, storeCargo } from './cargo';
 import { liftOn, rehearseCall, stepCalls, stepTowed } from './calls';
 import { checkBoard, makeVehicle, park, seat, sit, stepExits, takeWheel } from './boarding';
 import { slide, warmYard } from './bump';
-import { bodyDistance, driverOf, driveStyleOf, fromLocal, hasCrew, isBought, isCalled, isHired, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, warmTouch, type DriveInputAide } from './common';
+import { bodyDistance, driverOf, driveStyleOf, fromLocal, hasCrew, isBought, isCalled, isHired, isKept, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, warmTouch, type DriveInputAide } from './common';
 import { honk, runOver, smash, stepBurning } from './damage';
 import { clearDrive, readOrder, stepDriven } from './drive';
 import { headingAt, joinLane, onRails, pointAt, project, roomAt, startle, stepFlow, stepPopulation } from './flow';
@@ -35,6 +37,10 @@ export { lightAt } from './lights';
 export { portGate, type PortGate } from './gate';
 export { callTaxi, endTaxi, freeTaxiNear, hailTaxi, rideTaxi, taxiStage, type TaxiStage } from './taxi';
 export { damageVehicle } from './damage';
+/** V6. Le butin chargé : à la cachette, ou perdu et annoncé. À appeler avant de retirer une voiture de l'équipe. */
+export { loseCargo, storeCargo } from './cargo';
+/** V6. Voitures de police distancées sur l'autoroute, en données : à compter avec celles qui roulent. */
+export { carsBeyond } from './beyond';
 export { byWheel, emptyVehicle, execBoard, pullOut } from './boarding';
 /** Piste d'essai, développement seulement (`?piste`). */
 export { enterTrack, layTrack, TRACK_SHAPES, TRACK_SPOTS, type TrackSpot } from './piste';
@@ -53,11 +59,23 @@ function refresh(ctx: SimContext): void {
   if ((traffic.memo.sortie ?? null) === id) return;
   // Une sauvegarde d'avant la circulation : sa sortie est déjà commencée, mais il n'y a rien à vider.
   if (traffic.vehicles.length || traffic.takenObjects.length) traffic.gridVersion++;
-  // Achetée puis laissée en ville : elle retrouve son garage. Détruite, elle est perdue.
-  for (const v of traffic.vehicles) if (isBought(v)) storeVehicle(ctx, v);
-  for (const v of traffic.vehicles) spillTrunk(ctx, v);
-  traffic.vehicles = [];
-  traffic.takenObjects = [];
+  // La dernière que le joueur a quittée, ou qu'on lui amène, attend là où il l'a laissée, coffre compris.
+  // Une volée encore chargée aussi, un temps.
+  const kept = traffic.vehicles.filter((v) => v.role === 'equipe' && !outOfOrder(v) && (isKept(ctx.state, v) || (!isBought(v) && keepsCargo(ctx, v))));
+  // Une autre, achetée puis laissée en ville : elle retrouve son garage, son chargement la cachette. Détruite, ou volée et oubliée, tout est perdu.
+  for (const v of traffic.vehicles) {
+    if (kept.includes(v)) continue;
+    // Plus une place au garage : la voiture se perd, pas ce qu'elle porte.
+    if (isBought(v) && !outOfOrder(v)) { storeCargo(ctx, v); storeVehicle(ctx, v); } else loseCargo(ctx, v, outOfOrder(v) ? 'detruite' : 'laissee');
+  }
+  for (const v of traffic.vehicles) if (!kept.includes(v)) spillTrunk(ctx, v);
+  traffic.vehicles = kept;
+  // La place d'où il l'a prise reste vide.
+  traffic.takenObjects = kept.flatMap((v) => vm(v).objet ?? []);
+  for (const v of kept) { v.seats.fill(null); if (!isParked(v)) park(ctx, v, 'gare'); }
+  // Rangée au garage, elle reste la dernière. Brûlée ou perdue, il n'en a plus.
+  const { lastCar } = traffic;
+  if (lastCar && ![...kept, ...ctx.state.garage].some((v) => v.id === lastCar.vehicleId)) traffic.lastCar = null;
   traffic.knocked = [];
   traffic.memo = { sortie: id };
   if (id !== null) warmPaths(ctx);
@@ -102,6 +120,8 @@ export function stepTraffic(ctx: SimContext): void {
   if (!m?.sortie || m.outcome) return;
   seats(m, traffic.vehicles);
   scare(ctx);
+  stepBeyond(ctx, m);
+  stepCargo(ctx);
   stepPopulation(ctx, m);
   stepCalls(ctx, m);
   stepPort(ctx, m);
@@ -333,7 +353,7 @@ export function takeVehicle(ctx: SimContext, storedId: EntityId, at: Pose, crew:
 
 /**
  * Range la voiture de l'équipe à sa place, ou dans le premier garage libre. Ses occupants en sont sortis. Son numéro ne
- * change pas : un corps dans le coffre y reste.
+ * change pas : un corps dans le coffre y reste. Son chargement va dans la cachette.
  */
 export function storeVehicle(ctx: SimContext, v: Vehicle): StoredVehicle | null {
   const { garage, traffic, mission } = ctx.state, bought = isBought(v);
@@ -348,6 +368,7 @@ export function storeVehicle(ctx: SimContext, v: Vehicle): StoredVehicle | null 
   traffic.vehicles = traffic.vehicles.filter((o) => o !== v);
   if (isParked(v)) traffic.gridVersion++;
   garage.push(stored);
+  storeCargo(ctx, v);
   ctx.emit({ type: 'vehicle_stored', vehicleId: v.id, model: v.model });
   return stored;
 }

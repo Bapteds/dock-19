@@ -15,7 +15,7 @@ import { MORE, type PlaceId } from './config';
 /** Pas entre deux regards : une demi-seconde. */
 export const PERIOD = 10;
 
-// --- Mémoire. Contrat : vu, commence, agitA, fait, suit, mort, aTerre, parJoueur, levier, grille, hostile, rend, trahit, tombes, absentA, finiA, dossier.
+// --- Mémoire. Contrat : vu, commence, agitA, fait, suit, mort, aTerre, parJoueur, levier, grille, hostile, rend, trahit, tombes, absentA, finiA, dossier. Remise et trajets : `handover.ts`.
 
 export function num(memo: Memo, key: string, fallback = 0): number {
   const v = memo[key];
@@ -98,9 +98,12 @@ export function post(ctx: SimContext, u: Unit, at: Vec2, run = false, near = 1.6
 export function stay(ctx: SimContext, u: Unit): void {
   if (u.order?.type !== 'attendre') giveOrder(ctx, u.id, { type: 'attendre' });
 }
+const ASIDE = [1.5, -1.5, 2.5, -2.5];
+/** Au plus loin de la porte. */
+export const ASIDE_MAX = Math.max(...ASIDE);
 /** Point sur le trottoir, à côté d'une porte, pour ne pas la boucher. */
 export function beside(state: GameState, map: MapDef, door: { pos: Vec2; heading: number }): Vec2 {
-  for (const d of [1.5, -1.5, 2.5, -2.5]) {
+  for (const d of ASIDE) {
     const p = { x: door.pos.x + Math.cos(door.heading) * d, z: door.pos.z - Math.sin(door.heading) * d };
     if (isWalkable(state, map, toCell(p))) return p;
   }

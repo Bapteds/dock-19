@@ -89,5 +89,6 @@
   },
   "levelPower": {"modeste": 0.7, "moyen": 1, "aise": 1.5, "luxe": 2.2},
   "difficultyPower": 0.3,
-  "missionXp": 30
+  "missionXp": 30,
+  "ride": {"from": 200, "speed": 9, "max": 90}
 }

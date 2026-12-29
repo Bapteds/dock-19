@@ -11,6 +11,22 @@ import { COMMON_GLSL, REFLECT_LAYER, seeded, U } from './shared';
 const HEIGHT = 15;
 /** Côté de la nappe de brume, centrée sur la caméra : plus que ce qu'elle voit. */
 const MIST = 420;
+/** Hauteur de la nappe, en mètres. */
+export const MIST_Y = 1.15;
+/** Couleur de la brume en un point, et sa force. `water` : où commence l'eau du Port, en z. */
+export const mistGLSL = (water = 9999): string => /* glsl */ `
+vec4 mistAt(vec3 at) {
+  vec2 p = at.xz;
+  float a = texture2D(uNoise, p * .011 + vec2(uTime * .0045, uTime * .002)).b;
+  float b = texture2D(uNoise, p * .027 - vec2(uTime * .006, -uTime * .003)).r;
+  float m = smoothstep(.42, .95, a * .65 + b * .45);
+  vec3 l = lightAt(p).rgb;
+  vec2 z = zoneAt(p);
+  vec3 c = fogOf(z) * uMistGain + l * .34;
+  // Basse et plus épaisse sur l'eau du Port, légère au Centre-ville.
+  m = mix(m, 1., clamp(uMist - 1., 0., 1.) * .55) * uMist * (1. + z.x * (.15 + .5 * smoothstep(-6., 8., p.y - ${water.toFixed(1)})) - z.y * .3);
+  return vec4(fogged(c, at), min(m * .34, .8) * (1. - maskAt(p).g));
+}`;
 
 function instanced(base: BufferGeometry, count: number, name: string, size: number, fill: (i: number, out: Float32Array) => void): InstancedBufferGeometry {
   const g = new InstancedBufferGeometry();
@@ -72,7 +88,8 @@ export class Weather {
         vQ = position.xy;
         gl_Position = projectionMatrix * viewMatrix * vec4(p, 1.);
         vec3 mid = vec3(xz.x + wind.x * y, y, xz.y + wind.z * y), end = wind * len * .5;
-        if (m.g > .5 || (uDry.z > uDry.x && (dry(mid - end) || dry(mid) || dry(mid + end)))) gl_Position = vec4(2., 2., 2., 1.);
+        // Sous un pont, rien ne tombe : la goutte s'arrête au tablier.
+        if (m.g > .5 || shelter(mid) > .5 || (uDry.z > uDry.x && (dry(mid - end) || dry(mid) || dry(mid + end)))) gl_Position = vec4(2., 2., 2., 1.);
       }`,
       fragmentShader: 'varying vec3 vC; varying vec2 vQ; void main() { gl_FragColor = vec4(vC * (1. - abs(vQ.y) * 2.), 1.); }',
     }));
@@ -89,10 +106,12 @@ export class Weather {
         vec2 r = fract(seed.xy + vec2(hash12(vec2(id, seed.x * 91.)), hash12(vec2(seed.y * 57., id))));
         vec2 xz = uCenter.xz + (fract(r - uCenter.xz / uSize) - .5) * uSize;
         vec4 m = maskAt(xz);
+        // Sur un pont, elle éclate sur le tablier.
+        vec2 deck = bridgeAt(xz); float ground = deck.y > .5 ? deck.x + .1 : .07;
         float s = max(.05 + vT * .24, uPx * 3.);
         vQ = position.xz * 2.;
         vC = (vec3(.10, .13, .19) + lightAt(xz).rgb * .8) * (1. - vT) * uRain;
-        gl_Position = projectionMatrix * viewMatrix * vec4(xz.x + position.x * s, .07, xz.y + position.z * s, 1.);
+        gl_Position = projectionMatrix * viewMatrix * vec4(xz.x + position.x * s, ground, xz.y + position.z * s, 1.);
         if (m.g > .5) gl_Position = vec4(2., 2., 2., 1.);
       }`,
       fragmentShader: `varying vec3 vC; varying vec2 vQ; varying float vT;
@@ -104,21 +123,11 @@ export class Weather {
       uniforms: local, transparent: true, depthWrite: false,
       vertexShader: 'varying vec3 vW; void main() { vW = (modelMatrix * vec4(position, 1.)).xyz; gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.); }',
       fragmentShader: `${COMMON_GLSL}
-      varying vec3 vW; const float uWater = ${Math.min(9999, ...map.water.filter((r) => overlaps(r, map.origin)).map((r) => r.cz)).toFixed(1)};
-      void main() {
-        vec2 p = vW.xz;
-        float a = texture2D(uNoise, p * .011 + vec2(uTime * .0045, uTime * .002)).b;
-        float b = texture2D(uNoise, p * .027 - vec2(uTime * .006, -uTime * .003)).r;
-        float m = smoothstep(.42, .95, a * .65 + b * .45);
-        vec3 l = lightAt(p).rgb;
-        vec2 z = zoneAt(p);
-        vec3 c = fogOf(z) * uMistGain + l * .34;
-        // Basse et plus épaisse sur l'eau du Port, légère au Centre-ville.
-        m = mix(m, 1., clamp(uMist - 1., 0., 1.) * .55) * uMist * (1. + z.x * (.15 + .5 * smoothstep(-6., 8., p.y - uWater)) - z.y * .3);
-        gl_FragColor = vec4(fogged(c, vW), min(m * .34, .8) * (1. - maskAt(p).g));
-      }`,
+      varying vec3 vW;
+      ${mistGLSL(Math.min(9999, ...map.water.filter((r) => overlaps(r, map.origin)).map((r) => r.cz)))}
+      void main() { gl_FragColor = mistAt(vW); }`,
     }));
-    mist.position.y = 1.15;
+    mist.position.y = MIST_Y;
     this.mist = mist;
     mist.renderOrder = 4;
     rain.renderOrder = 8;

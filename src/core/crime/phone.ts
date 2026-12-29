@@ -9,9 +9,9 @@
 import { CRIME, NAV, PHONE } from '../../data';
 import { linksOf, personOfUnit } from '../npc';
 import { deviceOf, isPhoneLive } from '../phone/read';
-import { V4_OPEN, clamp, plateOf } from '../query';
+import { V4_OPEN, clamp, plateOf, placeOf } from '../query';
 import type { CaseFile, EntityId, GameState, LinkKind, Message, Photo, PhotoSubject, SimContext, Vec2, VictimPhone } from '../types';
-import { LINE, addStep, caseOfBody, isAround, isNamed, isOpen, lastAct, makeKnown, num, person, putClue, streetName } from './common';
+import { LINE, addStep, caseOfBody, isAround, isNamed, isOpen, isTheft, lastAct, makeKnown, num, person, putClue, streetName } from './common';
 import { gap, lodgingOf } from './place';
 import { putOff, raiseAlarm, victimsOf } from './discover';
 import { chargeableIds, inspectorOf, settleNames, startInquiry, take } from './inquiry';
@@ -115,7 +115,6 @@ export function traceZone(state: GameState): { radius: number; growth: number } 
 
 // --- Preuves dans l'appareil ---------------------------------------------------------
 
-const isTheft = (c: CaseFile): boolean => c.kind === 'cambriolage' || c.memo.vol === true;
 /** Arrêté, puis puni sur le moment pour ce que la jauge avait compté : ces affaires-là ne se jugent plus par le téléphone. */
 const isSettled = ({ player }: GameState): boolean => player.status.kind !== 'arrete' && typeof player.memo.prise === 'number';
 /** Affaire du joueur que le téléphone peut encore toucher. */
@@ -172,7 +171,7 @@ function tieOfMessage(ctx: SimContext, list: CaseFile[], m: Message): Tie | null
   const words = Object.values(m.text.params);
   const named = list.find((c) => c.victim !== null && !/^Une? /.test(c.victim.name) && words.includes(c.victim.name));
   if (named) return { file: named, link: 'un message de ton téléphone parlait de la victime' };
-  const there = list.find((c) => words.includes(streetName(ctx.map, c)) && Math.abs(m.at - lastAct(c)) <= LINE.sameTime);
+  const there = list.find((c) => (words.includes(streetName(ctx.map, c)) || words.includes(placeOf(ctx.map, c))) && Math.abs(m.at - lastAct(c)) <= LINE.sameTime);
   return there ? { file: there, link: "un message de ton téléphone en parlait à l'heure du crime" } : null;
 }
 

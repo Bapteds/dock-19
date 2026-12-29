@@ -1,11 +1,12 @@
 /** Missions à distance : ce qu'on a le droit d'envoyer, et ce que ça donnera. Tout est pur, sans aucun tirage. */
 import { CLOCK, COMBAT, MEN, REMOTE, WEAPONS } from '../../../data';
 import { isManAvailable, manStats } from '../../economy';
+import { findRoute } from '../../nav/route';
 import { clamp, distance, itemById, manById, rectCenter } from '../../query';
 import {
   REMOTE_KINDS,
   type EntityId, type Forecast, type GameState, type HeldWeaponId, type RejectReason, type RemoteKind, type RemotePlan,
-  type RemoteTarget, type StreetId, type UnitStats, type Vec2,
+  type RemoteTarget, type Route, type StreetId, type UnitStats, type Vec2,
 } from '../../types';
 import { getMap, homeDef, isHouse, remotePlace, streetDifficulty, streetFoes, streetHomesOf, type Foes } from '../../world';
 import { isOwned } from '../../world/home/facts';
@@ -188,7 +189,37 @@ export function ruinRiskOf(state: GameState, plan: RemotePlan): number | null {
   const { money, duration } = forecastOf(state, plan);
   return ruinRisk(state, plan.target.shopId, money, duration);
 }
-export const travelTime = (from: Vec2, to: Vec2): number => distance(from, to) / REMOTE.speed;
+
+/** Au-delà de `from` mètres à vol d'oiseau, l'équipe prend une voiture : par les rues, à `speed` m/s, `max` secondes au plus par sens. */
+const RIDE = REMOTE.ride;
+/** Trajets déjà cherchés, de chaque base à chaque cible : les prévisions du téléphone les relisent sans cesse. La carte ne change pas. */
+let rides: { map: ReturnType<typeof getMap>; of: Map<string, Route | null> } | null = null;
+/** Par les rues, de la base à la cible. null : assez près pour y aller à pied. */
+export function rideTo(from: Vec2, to: Vec2): Route | null {
+  if (distance(from, to) < RIDE.from) return null;
+  const map = getMap(), key = `${from.x},${from.z},${to.x},${to.z}`;
+  if (rides?.map !== map) rides = { map, of: new Map() };
+  let route = rides.of.get(key);
+  if (route === undefined) rides.of.set(key, (route = findRoute(map, from, to, 'voiture')));
+  return route;
+}
+/** Secondes d'un aller, ou d'un retour. */
+export function travelTime(from: Vec2, to: Vec2): number {
+  if (distance(from, to) < RIDE.from) return distance(from, to) / REMOTE.speed;
+  return Math.min(RIDE.max, (rideTo(from, to)?.length ?? distance(from, to)) / RIDE.speed);
+}
+/** Où en est l'équipe, à cette part de l'aller. */
+export function pointOnWay(from: Vec2, to: Vec2, share: number): Vec2 {
+  const route = rideTo(from, to);
+  if (!route) return { x: from.x + (to.x - from.x) * share, z: from.z + (to.z - from.z) * share };
+  let left = share * route.length;
+  for (let i = 1; i < route.points.length; i++) {
+    const a = route.points[i - 1], b = route.points[i], len = distance(a, b), t = len ? Math.min(1, left / len) : 1;
+    if (left <= len || i === route.points.length - 1) return { x: a.x + (b.x - a.x) * t, z: a.z + (b.z - a.z) * t };
+    left -= len;
+  }
+  return { x: to.x, z: to.z };
+}
 export const actionTime = (plan: Pick<RemotePlan, 'kind' | 'stance'>): number => REMOTE.kinds[plan.kind].duration * REMOTE.stances[plan.stance].duration;
 
 /** On s'y bat dès l'arrivée ; ailleurs, seulement si ça tourne mal. */

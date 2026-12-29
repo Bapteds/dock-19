@@ -2,7 +2,7 @@
  * Ceux qui ne sont pas du clan, au téléphone : ce qu'ils proposent, et ce qu'ils répondent. Même règle que pour un homme, chaque choix a
  * un effet réel. Les hommes : `calls.ts`.
  */
-import { ESTATE, NAV, PHONE, VEHICLES } from '../../data';
+import { ESTATE, FINANCE, NAV, PHONE, PHONE_TEXTS, VEHICLES } from '../../data';
 import { checkContractCommand } from '../contracts';
 import { knownCases, searchPlace } from '../crime';
 import { carePrice, fencePrice, sellableGoods } from '../economy';
@@ -11,16 +11,15 @@ import { rumorLines } from '../npc';
 import { checkTenancyCommand } from '../property';
 import { manById, streetAt, inSentence, placeAt } from '../query';
 import { DISTRICT_IDS, PLAYER_ID } from '../types';
-import type { CallChoice, ChoiceOffer, Contact, DealRequest, DealWay, FavorId, GameState, PhoneEffect, SimContext, StreetId, SystemCommand, TextRef } from '../types';
+import type { CallChoice, ChoiceOffer, Contact, DealRequest, DealWay, FavorId, FenceId, GameState, PhoneEffect, SimContext, StreetId, SystemCommand, TextRef } from '../types';
 import { contactById, relationOf, serviceOf } from './contacts';
 import { checkRequest, makeDeal, quoteOf } from './deals';
 import { answerStory, askFavor, askVisit, checkFavor, checkVisit, favorKey } from './friends';
-import { carOf } from './guests';
+import { carOf, tooFar } from './guests';
 import { answerIncident, checkIncident } from './incidents';
 import { askPact, checkPact, checkThreat, threaten } from './pacts';
 import { checkClientMeeting, meetClient } from './meetings';
-import { firstName, inDanger, note, spanOf, streetName, talk, quarterName } from './people';
-import { say } from './messages';
+import { firstName, hasLine, inDanger, note, spanOf, streetName, talk, quarterName } from './people';
 import { startTrip, checkTrip, isComingTrip, tripOf } from './trips';
 import { getMap } from '../world';
 
@@ -98,6 +97,8 @@ function friendOffers(state: GameState, contact: Contact): ChoiceOffer[] {
     ...(service.id === 'service_chauffeur' ? [] : [service]), favor(state, contact, 'mission'), favor(state, contact, 'bar'), ...home, ...(car && out ? [favor(state, contact, 'voiture')] : []), ask('nouvelles'),
   ];
 }
+/** Celui qui aime toujours la même chose (`loves`) ne dit pas « en ce moment ». Sans la phrase dans les textes, celle de tous. */
+const tasteKey = (where: 'choix' | 'dit', id: FenceId): string => (FINANCE.fences[id].loves && hasLine(`${where}/gouts_fixe`) ? 'gouts_fixe' : 'gouts');
 function serviceOffers(state: GameState, contact: Contact): ChoiceOffer[] {
   const service = serviceOf(contact);
   switch (service?.kind) {
@@ -106,7 +107,7 @@ function serviceOffers(state: GameState, contact: Contact): ChoiceOffer[] {
       const terms = { type: 'vente', fenceId, goodIds, online: false } as const, params = { nombre: goodIds.length };
       return [
         ...(goodIds.length ? [market(state, contact, 'vendre', { terms, way: 'rendezvous' }, params, goodIds.length > 1 ? 'vendre' : 'vendre_un'), market(state, contact, 'faire_venir', { terms, way: 'livraison' }, params)] : []),
-        ask('gouts'),
+        offer('gouts', { type: 'suite', key: 'gouts' }, null, {}, tasteKey('choix', fenceId)),
       ];
     }
     case 'boutique': return [ask('catalogue')];
@@ -167,6 +168,8 @@ export function react(ctx: SimContext, contact: Contact, { id, label, effect }: 
   switch (effect.type) {
     case 'suite': return { text: tellHim(ctx, contact, effect.key), more: true };
     case 'venue': {
+      const far = effect.request.purpose === 'rentrer' ? null : tooFar(ctx, contact);
+      if (far) return { text: far, more: false };
       const trip = startTrip(ctx, contact.id, effect.request);
       if (!trip) return { text: line('reponse/impossible'), more: false };
       const key = effect.request.mode === 'voiture' && trip.mode === 'pied' && trip.purpose !== 'rentrer' ? 'a_pied' : id;
@@ -225,7 +228,10 @@ function tellHim(ctx: SimContext, contact: Contact, key: string): TextRef {
     case 'rendezvous_client': return meetClient(ctx, contact);
     case 'chez_toi': return askVisit(ctx, contact);
     case 'medecin': return line('medecin', { somme: carePrice(state) });
-    case 'gouts': { const service = serviceOf(contact); return service?.fenceId ? line('gouts', { famille: say(ctx, `famille/${state.finance.fences[service.fenceId].taste}`).key.slice(8) }) : line('rien'); }
+    case 'gouts': {
+      const fenceId = serviceOf(contact)?.fenceId;
+      return fenceId ? line(tasteKey('dit', fenceId), { famille: PHONE_TEXTS.lines[`famille/${state.finance.fences[fenceId].taste}`][0] }) : line('rien');
+    }
     case 'affaire': {
       const file = [...knownCases(state)].sort((a, b) => b.progress - a.progress)[0];
       if (!file) return line('affaire_rien');

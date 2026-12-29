@@ -5,6 +5,7 @@
  *
  * Notes dans `city.memo`, gardées par la sauvegarde :
  * - `presse` : faits en attente de parution, en JSON ; `presse_a` : prochaine parution.
+ * - `coup_<dossier>` : gros coup découvert, pas encore refermé.
  * - `jour_paru` : dernier matin raconté. `jour_rues`, `jour_affaires`, `jour_orage` : ce qui s'est passé depuis.
  */
 import { CITY, GANGS, NEWS, STREETS } from '../../data';
@@ -32,6 +33,9 @@ type Pending = Told & { at: number; detail: string | null };
 const { details: DETAILS, unnamed: UNNAMED, errors: ERRORS, rumors: RUMORS, surnames: SURNAMES, texts: TEXTS } = DATA;
 const listOf = (table: Record<string, string[]>, key: string | null): string[] | undefined => (key === null ? undefined : table[key]);
 
+/** Fin des clés de `details` pour un gros coup resté sans coupable. */
+const CLOSED = '_classe', CLOSED_BODY = "La police n'a trouvé aucun coupable. Le dossier est refermé.";
+
 // --- Mots -------------------------------------------------------------------------
 
 const lower = (text: string): string => text.charAt(0).toLowerCase() + text.slice(1);
@@ -42,10 +46,15 @@ const fill = (text: string, words: Record<string, string | number>): string =>
 
 // --- Recevoir un fait ---------------------------------------------------------------
 
+/** Un gros coup a ses propres titres, avant ceux du crime. null : dossier ordinaire, ou déjà rangé. */
+function heistDetail(state: GameState, caseId: EntityId | null): string | null {
+  const memo = state.crime.cases.find((c) => c.id === caseId)?.memo, key = memo?.coupRate === true ? `${memo.coup}_rate` : String(memo?.coup);
+  return listOf(DETAILS, key) ? key : null;
+}
 /** Ce qui distingue deux faits du même genre : le crime, le verdict, la suite de l'enquête. */
 function detailOf(state: GameState, { kind, caseId }: Told): string | null {
   const file = state.crime.cases.find((c) => c.id === caseId), old = state.crime.archive.find((c) => c.id === caseId);
-  if (kind === 'crime') return file?.kind ?? old?.kind ?? null;
+  if (kind === 'crime') return heistDetail(state, caseId) ?? file?.kind ?? old?.kind ?? null;
   if (kind === 'proces') return state.justice.trial?.verdict ?? old?.outcome ?? null;
   if (kind === 'enquete') return old ? (old.outcome === 'autre_coupable' ? 'autre_coupable' : 'classe') : file?.status ?? null;
   return null;
@@ -119,7 +128,10 @@ function titleOf(ctx: SimContext, { kind, detail, name, streetId }: Pending): st
 }
 function print(ctx: SimContext, fact: Pending): void {
   const { state, rng } = ctx, { city, time } = state;
-  const told = rng.chance(NEWS.wrongChance) ? mistake(ctx, fact) : fact;
+  // Le coup a pu réussir ou échouer depuis que la nouvelle est partie : son titre se choisit maintenant.
+  if (fact.kind === 'crime') fact.detail = heistDetail(state, fact.caseId) ?? fact.detail;
+  // Une affaire classée l'est vraiment : pas de fausse piste ensuite.
+  const told = !fact.detail?.endsWith(CLOSED) && rng.chance(NEWS.wrongChance) ? mistake(ctx, fact) : fact;
   const { source, kind, body, caseId, streetId } = told;
   const news: NewsItem = { id: newId(state), at: time.now, source, kind, title: titleOf(ctx, told), body, caseId, streetId };
   city.news.push(news);
@@ -159,9 +171,22 @@ function listen(ctx: SimContext, event: GameEvent): void {
       queue(ctx, { kind: 'proces', caseId: null, streetId: null, name: null, body, source: 'journal' }, event.verdict);
       return;
     }
+    case 'case_closed': {
+      const { id, outcome, streetId } = event.summary, key = `coup_${id}`, detail = `${state.city.memo[key]}${CLOSED}`;
+      delete state.city.memo[key];
+      // Aucun nom : la police n'a pas trouvé qui.
+      if (outcome === 'classe' && listOf(DETAILS, detail)) queue(ctx, { kind: 'enquete', caseId: id, streetId, name: null, body: CLOSED_BODY, source: 'journal' }, detail);
+      return;
+    }
     case 'case_reported': count(state, 'jour_affaires'); return;
     case 'weather_changed': if (event.to === 'orage') count(state, 'jour_orage'); return;
     default:
+  }
+}
+/** Les gros coups découverts : un dossier sans suites est retiré dans le pas même où il se ferme, il est trop tard pour le lire. */
+function noteHeists({ crime, city }: GameState): void {
+  for (const { id, memo, discovery } of crime.cases) {
+    if (memo.coup !== undefined && memo.resume !== true && discovery.stage === 'trouve' && listOf(DETAILS, String(memo.coup))) city.memo[`coup_${id}`] = String(memo.coup);
   }
 }
 /** Une page par matin : ce qui s'est passé depuis la veille, et le temps qu'il fait. */
@@ -191,6 +216,7 @@ function morningPage(ctx: SimContext): void {
 export function stepNews(ctx: SimContext, frozen: boolean): void {
   const { state } = ctx, { memo } = state.city, { now } = state.time;
   for (const event of ctx.events) listen(ctx, event);
+  noteHeists(state);
   if (frozen) return;
   morningPage(ctx);
   if (typeof memo.presse_a !== 'number' || now < memo.presse_a) return;

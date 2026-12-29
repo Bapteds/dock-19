@@ -3,11 +3,12 @@
  * Hors de Preact : positions mises à jour à chaque image par `transform`, contenu 10 fois par seconde.
  */
 import type { Frame } from '../app/api';
+import { contactById, shortNameOf } from '../core/phone';
 import { callStatus } from '../core/traffic';
 import { crowdMen, homeById, homeFacts, homeState, sheetOf, streetHomesOf } from '../core/world';
 import { cellCenter, inRect, isActive, isUpstairs, rectCenter, rectDistance, unitById } from '../core/query';
 import type { CellRect, ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
-import { aboard, isOurs } from './cars';
+import { aboard, isOurs, vanLoot } from './cars';
 import { hero, isDirectView } from './direct';
 import { areaOf, carArea, common, faced, isHeldUp, type Area } from './faced';
 import { svg } from './glyphs';
@@ -20,7 +21,7 @@ import { canTake, firstSteps, keyOf, isThreat, nearby, nextStop, placeLabel, sen
 import { ASSETS, COMBAT, ENEMIES, GANGS, MISSIONS } from '../data';
 import { nameAt } from './tower';
 import { tied, tiedHtml } from './typo';
-import { FLAT_NAMES, HOME_NAMES, agree, clock, emptyText, isFlat, money, of } from './text';
+import { FLAT_NAMES, HOME_NAMES, agree, clock, emptyText, isFlat, money, of, siteKind } from './text';
 
 interface Tag {
   /** Lieu de la ville : un clic y amène la vue, un clic droit y envoie l'équipe. */
@@ -86,6 +87,8 @@ const SETTLE = 0.5;
  */
 const CAR_STREET = 6, CAR_GAP = 1, CAR_AHEAD = 0.2, CAR_MORE = 1.5, CAR_WAIT = 0.3;
 const NEAR = 8;
+/** Celui qui attend au rendez-vous porte son nom à cette distance, en mètres. */
+const MEET = 25;
 /** Millisecondes avant qu'un panneau effacé devant un ennemi revienne : il ne clignote pas. */
 const THROUGH = 700;
 /** Panneaux qui s'effacent devant un ennemi. Les messages du haut, non : ils passent. */
@@ -810,6 +813,10 @@ export function createOverlay(root: HTMLElement) {
             tag(`u${u.id}`, `tag-homme ${on ? 'choisi' : ''}`, at(u, frame.alpha), 2.05, Math.max(hurt ? 1.8 : 0.9, wide + 0.4), hurt ? 1.25 : 0.95,
               () => `<b>${n}</b>${hurt ? life(u) : ''}`, refresh).side = 0;
           }
+        } else if (u.memo.rendezvous !== undefined && u.life === 'actif' && me && isUpstairs(me.pos) === isUpstairs(u.pos) && (isUpstairs(me.pos) || Math.hypot(u.pos.x - me.pos.x, u.pos.z - me.pos.z) < MEET)) {
+          // Celui qui l'attend : son nom, dans le même lieu ou tout près.
+          const who = contactById(frame.state, String(u.memo.rendezvous)), name = who ? shortNameOf(frame.state, who) : u.name;
+          tag(`u${u.id}`, 'tag-homme attend', at(u, frame.alpha), 2.05, wide(name) + 0.4, 0.95, () => `<b>${safe(name)}</b>`, refresh).side = 0;
         } else if (u.life === 'actif' && u.faction !== 'civil' && (u.hp < u.stats.maxHp || frame.view.hoveredUnitId === u.id)) {
           tag(`u${u.id}`, `tag-ennemi ${u.faction}`, at(u, frame.alpha), 2.05, 1.8, 0.2, () => life(u), refresh);
         }
@@ -831,8 +838,10 @@ export function createOverlay(root: HTMLElement) {
         const known = v.wanted && !v.disguised;
         const pos = { x: v.prevPos.x + (v.pos.x - v.prevPos.x) * frame.alpha, z: v.prevPos.z + (v.pos.z - v.prevPos.z) * frame.alpha };
         const on = crew.some((u) => frame.view.selectedUnitIds.includes(u.id));
-        tag(`v${v.id}`, `tag-voiture ${on ? 'choisi' : ''} ${crew.length ? '' : 'vide'}`, pos, ASSETS[v.model].size[1] + 0.5, known ? 2.7 : 1.4, 1.3,
-          () => `${known ? `<em>${svg('gyrophare')}</em>` : ''}<b>${crew.length || svg('monter')}</b>`, refresh);
+        // Le butin chargé se dit en clair de près, d'une icône plus loin.
+        const loot = vanLoot(v), close = loot !== null && squad.some((u) => isActive(u) && Math.hypot(u.pos.x - v.pos.x, u.pos.z - v.pos.z) < NOTICE);
+        tag(`v${v.id}`, `tag-voiture ${on ? 'choisi' : ''} ${crew.length || loot ? '' : 'vide'}`, pos, ASSETS[v.model].size[1] + 0.5, (known ? 2.7 : 1.4) + (close ? 11.5 : loot ? 1.3 : 0), 1.3,
+          () => `${known ? `<em>${svg('gyrophare')}</em>` : ''}<b>${crew.length || svg('monter')}</b>${loot ? svg('stock') : ''}${close ? '<small>Butin dedans, ramène-la</small>' : ''}`, refresh);
       }
       for (const c of mission.containers) {
         if (c.opened) continue;
@@ -870,7 +879,7 @@ export function createOverlay(root: HTMLElement) {
         if (p.kind === 'rue' && mission.sortie?.actionStartedAt != null && p.streetId === mission.streetId && mission.kind !== 'braquage') continue;
         // L'épicerie a déjà son étiquette ; son commerce n'en prend une que s'il appelle.
         if (p.kind === 'commerce' && p.ref === 'epicerie' && frame.state.shops.epicerie.callUntil === null) continue;
-        if (p.kind === 'site' && mission.kind === (p.ref === 'bijouterie' ? 'bijouterie' : 'entrepot')) continue;
+        if (p.kind === 'site' && mission.kind === siteKind(p.ref!)) continue;
         if (p.kind === 'livraison' && goal?.key === 'etape') continue;
         const { name, note, icon, tone, height } = placeLabel(frame.state, p);
         if (p.kind === 'commerce' && !note && !squad.some((u) => isActive(u) && Math.hypot(u.pos.x - p.pos.x, u.pos.z - p.pos.z) < SHOP_NEAR)) continue;

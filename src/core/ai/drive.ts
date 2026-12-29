@@ -125,9 +125,13 @@ export function thinkAboard(b: Brain, u: AiUnit): void {
 }
 
 function waitsForCrew(b: Brain, u: AiUnit, car: Vehicle): boolean {
-  const late = b.units.some((o) => o.id !== u.id && o.faction === 'police' && o.vehicleId === null && o.order?.type === 'monter' && o.order.vehicle === car.id);
+  // Plus personne n'est recherché : rien ne presse, l'équipe repart au complet. En poursuite, il n'attend qu'un homme qui monte déjà.
+  const calm = b.ctx.state.police.level === 0 && u.ai.mode !== 'combat', wait = calm ? TRAFFIC.mateWait : CREW_WAIT;
+  const late = b.units.some((o) => o.id !== u.id && o.faction === 'police' && o.vehicleId === null && isActive(o)
+    && ((o.order?.type === 'monter' && o.order.vehicle === car.id) || (calm && o.ai.memo.voiture === car.id && distance(o.pos, car.pos) <= OWN_CAR_REACH)));
   if (!late) { u.ai.memo.attendA = null; return false; }
-  if (typeof u.ai.memo.attendA !== 'number') u.ai.memo.attendA = b.now + CREW_WAIT;
+  // L'alerte revient pendant qu'il attend : le délai court reprend.
+  if (typeof u.ai.memo.attendA !== 'number' || u.ai.memo.attendA > b.now + wait) u.ai.memo.attendA = b.now + wait;
   return b.now < num(u, 'attendA');
 }
 

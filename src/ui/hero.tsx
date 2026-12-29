@@ -26,6 +26,7 @@ import { Safe } from './safe';
 import { store, useGame, useMission } from './store';
 import { awayMen } from './tower';
 import { PrisonLine, inPrison } from './prison';
+import { vanLoot } from './cars';
 import { BODY, clock, itemData, kmh } from './text';
 import { hourOf } from './text-v4';
 import { Day, Sky } from './weather';
@@ -151,15 +152,15 @@ function Followers() {
 function Notes() {
   useMission((x, s) => {
     const u = hero(s), v = vehicleById(s, u?.vehicleId ?? null);
-    return u ? [u.bleeding > 0, PARTS.map((p) => u.wounds[p] > 0), u.vehicleId, v && v.burnLeft !== null && Math.ceil(v.burnLeft), s.player.bag.length, s.player.masked, V4_OPEN && s.crime.stain !== null, s.player.bodyId, Math.floor(x.loot.materials), x.loot.items.length].join('|') : '';
+    return u ? [u.bleeding > 0, PARTS.map((p) => u.wounds[p] > 0), u.vehicleId, v && v.burnLeft !== null && Math.ceil(v.burnLeft), vanLoot(v), s.player.bag.length, s.player.masked, V4_OPEN && s.crime.stain !== null, s.player.bodyId, Math.floor(x.loot.materials), x.loot.items.length].join('|') : '';
   });
   const s = store.api.getState()!, u = hero(s);
   if (!u) return null;
   const { bag, masked, bodyId } = s.player, { loot } = s.mission!, stained = V4_OPEN && s.crime.stain !== null;
   const hurt = PARTS.filter((p) => u.wounds[p] > 0);
-  const burning = vehicleById(s, u.vehicleId)?.burnLeft ?? null;
+  const car = vehicleById(s, u.vehicleId), burning = car?.burnLeft ?? null, load = vanLoot(car);
   const used = bag.reduce((n, g) => n + GOODS[g.kind].size, 0);
-  if (!u.bleeding && !hurt.length && burning === null && !used && !masked && !stained && bodyId === null && loot.materials < 1 && !loot.items.length) return null;
+  if (!u.bleeding && !hurt.length && burning === null && !used && !masked && !stained && bodyId === null && !load && loot.materials < 1 && !loot.items.length) return null;
   return (
     <p class="perso-notes" data-hud>
       {burning !== null && <b><Icon id="alerte" class="moins" /> Elle brûle, descends <span class="chiffre">{clock(burning)}</span></b>}
@@ -168,6 +169,7 @@ function Notes() {
       {bodyId !== null && <span>Tu portes un corps</span>}
       {stained && <span title="On te remarque. Change-toi, ou lave-toi à la planque"><Icon id="sang" class="moins" /> Taché</span>}
       {masked && <span class="doux">Cagoule</span>}
+      {load && <span><Icon id="stock" /> Butin à bord : {load}. Ramène-la à la planque</span>}
       {used > 0 && <span class="doux"><Icon id="stock" /> <b class="chiffre">{used}/{bagSize(s)}</b></span>}
       {loot.materials >= 1 && <span class="doux"><Icon id="materiaux" /> <b class="chiffre">{Math.floor(loot.materials)}</b></span>}
       {loot.items.length > 0 && <span>{loot.items.map((i) => <i key={i.id} class={`pastille r-${i.rarity}`} title={itemData(i.base).name} />)}</span>}

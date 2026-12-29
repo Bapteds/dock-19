@@ -1,0 +1,27 @@
+<!doctype html><meta charset="utf-8"><title>Dock 19 : mise en page des posts</title>
+<style>
+@font-face{font-family:BC;font-weight:600;src:url(../../node_modules/@fontsource/barlow-condensed/files/barlow-condensed-latin-600-normal.woff2)}
+@font-face{font-family:B;font-weight:500;src:url(../../node_modules/@fontsource/barlow/files/barlow-latin-500-normal.woff2)}
+body{margin:0;background:#111;display:grid;grid-template-columns:repeat(4,1080px);gap:20px}
+.p{position:relative;width:1080px;height:1350px;overflow:hidden;background:#08080b center/cover}
+.p::before{content:'';position:absolute;inset:0}
+.bas::before{background:linear-gradient(0deg,rgb(8 8 11/.88),rgb(8 8 11/.45) 24%,transparent 46%)}
+.haut::before{background:linear-gradient(180deg,rgb(8 8 11/.82),rgb(8 8 11/.35) 22%,transparent 40%)}
+.t{position:absolute;left:80px;right:80px}.bas .t{bottom:96px}.haut .t{top:92px}
+.neon{font:600 270px/.85 BC;color:transparent;-webkit-text-stroke:5px #fff3d9;filter:drop-shadow(0 0 7px #d9aa5a) drop-shadow(0 0 28px rgb(217 170 90/.75));letter-spacing:.02em;word-spacing:-.05em;white-space:nowrap;margin-left:-6px}
+h2{font:600 104px/.98 BC;color:#fff3d9;margin:0;text-wrap:balance;text-shadow:0 2px 24px rgb(0 0 0/.6)}
+p{font:500 42px/1.3 B;color:#e8dfcf;margin:22px 0 0;text-shadow:0 1px 14px rgb(0 0 0/.8)}
+.m{position:absolute;left:0;width:100%;background:center/cover}
+.l{position:absolute;left:40px;font:600 56px/1 BC;color:#fff3d9;background:rgb(8 8 11/.86);padding:16px 26px}
+</style>
+<div class="p bas" id="1-ouverture" style="background-image:url(../../docs/art/pub/brut/port-nuit-1.jpg)"><div class="t"><div class="neon">Dock 19</div><p>Prends la ville, rue par rue.</p></div></div>
+<div class="p bas" id="2-ville-1" style="background-image:url(../../docs/art/pub/brut/ville-1.jpg)"><div class="t"><h2>Une ville entière à prendre</h2></div></div>
+<div class="p bas" id="2-ville-2" style="background-image:url(../../docs/art/pub/brut/port-nuit-2.jpg)"><div class="t"><h2>Le port</h2><p>Tout arrive par ici. Presque tout se perd.</p></div></div>
+<div class="p bas" id="2-ville-3" style="background-image:url(../../docs/art/pub/brut/nuit-pluie-1.jpg)"><div class="t"><h2>Le Centre</h2><p>Ses néons, son casino, ses soirs de pluie.</p></div></div>
+<div class="p bas" id="2-ville-4" style="background-image:url(../../docs/art/pub/brut/vieille-ville-2.jpg)"><div class="t"><h2>La Vieille Ville</h2><p>Le Cercle y est chez lui.</p></div></div>
+<div class="p bas" id="2-ville-5" style="background-image:url(../../docs/art/pub/brut/corniche-1.jpg)"><div class="t"><h2>La Corniche</h2><p>Jolie vue. Mauvais voisins.</p></div></div>
+<div class="p bas" id="2-ville-6" style="background-image:url(../../docs/art/pub/brut/gang-1.jpg)"><div class="t"><h2>Tu t’installes où ?</h2></div></div>
+<div class="p" id="3-plans-1"><div class="m" style="top:0;height:671px;background-image:url(../../docs/art/grande-carte/vague3/ancienne-ville-avant.png)"></div><div class="m" style="bottom:0;height:671px;background-image:url(../../docs/art/grande-carte/vague3/ancienne-ville-apres.png)"></div><div class="l" style="top:40px">Avant</div><div class="l" style="top:719px">Après</div></div>
+<div class="p" id="3-plans-2" style="background:url(../../docs/art/grande-carte/vague3/ancienne-ville-avant.png) 52% 0/auto 1465px"><div class="l" style="top:40px">Avant : trop carré, trop serré</div></div>
+<div class="p" id="3-plans-3" style="background:url(../../docs/art/grande-carte/vague3/ancienne-ville-apres.png) 52% 0/auto 1465px"><div class="l" style="top:40px">Après : la ville respire</div></div>
+<div class="p bas" id="3-plans-4" style="background-image:url(../../docs/art/pub/brut/ville-2.jpg)"><div class="t"><h2>Et dans le jeu</h2><p>Des ronds-points, une plage, une grande roue.</p></div></div>

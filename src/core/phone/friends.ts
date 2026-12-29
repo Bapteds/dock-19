@@ -10,14 +10,14 @@ import { isFullyKnown } from '../nav';
 import { revealDistrict } from '../nav';
 import { tell } from '../npc';
 import { addGood, bagRoom } from '../player/bag';
-import { distance, manById, newId } from '../query';
+import { distance, isActive, manById, newId } from '../query';
 import { DISTRICT_IDS, FRIEND_IDS, PLAYER_ID, type CallChoice, type Contact, type FavorId, type FriendId, type FriendState, type GameState, type GoodId, type RejectReason, type SimContext, type TextRef, type Vec2 } from '../types';
 import { getMap } from '../world';
 import { changeRelation } from './bonds';
 import { addContact, contactById } from './contacts';
-import { checkGuest, startGuest } from './guests';
+import { checkGuest, fallen, startGuest, tooFar } from './guests';
 import { canStart, startIncident } from './incidents';
-import { callOff, checkHome, flatOf, friendPlace, frontOf, isThere, isWelcome, meetAtHome, meetFriend } from './meetings';
+import { callOff, checkHome, flatOf, friendPlace, frontOf, hasJoined, isSpoiled, isTogether, isWelcome, meetAtHome, meetFriend, waiterOf } from './meetings';
 import { addMessage } from './messages';
 import { bossOf, inDanger, note, spanOf, talk, quarterName } from './people';
 import { isPhoneLive } from './read';
@@ -97,6 +97,8 @@ export function askFavor(ctx: SimContext, contactId: string, favor: FavorId): Te
   const { state } = ctx, contact = contactById(state, contactId)!, { now } = state.time;
   if (checkFavor(state, contactId, favor) || contact.ref.type !== 'ami') return talk(ctx, contact, 'reponse/impossible');
   const friend = friendOf(state, contact.ref.friendId)!, params: TextRef['params'] = {};
+  const far = favor === 'voiture' || favor === 'combat' || (favor === 'service' && friend.id === 'chauffeur') ? tooFar(ctx, contact) : null;
+  if (far) return far;
   // Pour `mission`, l'attente part de son rappel : tant qu'il n'a pas rappelé, elle ne coûte rien.
   if (favor === 'service' || favor === 'cadeau') friend.favorAt = now + F.favorEvery;
   switch (favor) {
@@ -190,16 +192,28 @@ function stepMission(ctx: SimContext, friend: FriendState, calm: boolean): void 
 /** Un verre promis : on y va, il a attendu pour rien, ou le lieu a fermé entre-temps. */
 function stepBar(ctx: SimContext, friend: FriendState, pos: Vec2 | null): void {
   const { state } = ctx, contact = contactById(state, `ami:${friend.id}`), place = friendPlace(friend.memo.ou), late = state.time.now >= Number(friend.memo.bar);
-  const open = isWelcome(state, place), over = () => { delete friend.memo.bar; delete friend.memo.ou; };
+  const open = isWelcome(state, place), { memo } = friend, over = () => { for (const key of ['bar', 'ou', 'arriveA', 'verreA']) delete memo[key]; };
   if (!contact) return over();
   const flat = flatOf(place);
   if (flat) return stepVisit(ctx, friend, contact, place, flat);
-  if (pos && open && isThere(state, place, pos)) {
+  const waiter = waiterOf(state, contact.id), together = memo.verreA !== undefined;
+  if (isSpoiled(state, waiter)) {
+    over();
+    if (!isActive(waiter!)) return fallen(ctx, contact, waiter!);
+    changeRelation(ctx, contact, PHONE.relation.ignored);
+    addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, 'message/verre_gache') }, true);
+    return;
+  }
+  if (together ? !isTogether(state, contact.id, memo, pos) : hasJoined(state, contact.id, place, memo, pos)) {
+    // Assis avec lui : le temps d'un verre. Sans personne à table, il n'y a rien à attendre.
+    if (!together && waiter) { memo.verreA = state.time.now + PHONE.meetings.visit; return; }
     over();
     friend.favorAt = state.time.now + F.favorEvery;
     changeRelation(ctx, contact, PHONE.relation.helped);
     note(ctx, contact, place.id === 'bar_marins' ? 'bar' : 'lieu', { lieu: place.name });
     addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, 'message/bar') }, true);
+  } else if (together) {
+    return;
   } else if (late) {
     over();
     changeRelation(ctx, contact, PHONE.relation.ignored);

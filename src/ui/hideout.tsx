@@ -27,14 +27,14 @@ import { openPauseMenu } from './menu';
 import { Money, moneyAlert } from './money';
 import { Amounts, Bar, Button, Plaque, Purses, RESOURCES, confirmModal, whyNot } from './parts';
 import { Loadout, Men, Stock } from './people';
-import { advice, canTake, isBeginner, nearby, siteName } from './places';
+import { advice, canTake, isBeginner, nearby, siteSpot } from './places';
 import { inTrouble } from './remote';
 import { Prestige } from './prestige';
 import { jailed, openPrison } from './prison';
 import { DayLine } from './weather';
 import { caseTitle, closedNote } from './text-v4';
 import { managementKey, panels, store, useGame, useLocal, type PanelId } from './store';
-import { ACTION_GAINS, DIFFICULTY_MAX, MISSION_NAMES, REMOTE_NAMES, clock, dec, difficultyName, foesText, inner, int, missionTitle, money, pct, squadSize, squadText, theStreet, unlockHint, unlockName, v3Open, wallet } from './text';
+import { siteKind, siteName, openUnlocks, ACTION_GAINS, DIFFICULTY_MAX, MISSION_NAMES, REMOTE_NAMES, clock, dec, difficultyName, foesText, inner, int, missionTitle, money, pct, squadSize, squadText, theStreet, unlockHint, unlockName, v3Open, wallet } from './text';
 
 const TABS: Record<PanelId, { name: string; icon: IconId }> = {
   ville: { name: 'Ville', icon: 'ville' }, planque: { name: 'Planque', icon: 'planque' }, hommes: { name: 'Hommes', icon: 'hommes' },
@@ -254,7 +254,7 @@ function Level({ value, max }: { value: number; max: number }) {
   return <span class="niveau" aria-label={`Niveau ${value} sur ${max}`}>{Array.from({ length: max }, (_, i) => <i key={i} class={i < value ? 'plein' : ''} />)}</span>;
 }
 function Difficulty({ value }: { value: number }) {
-  return <span class="difficulte" title={`${difficultyName(value)} : difficulté ${value} sur ${DIFFICULTY_MAX}`}><b class="chiffre">{value}</b><span class="crans-7">{Array.from({ length: DIFFICULTY_MAX }, (_, i) => <i key={i} class={i < value ? 'plein' : ''} />)}</span><span class="sr">Difficulté {value} sur {DIFFICULTY_MAX}</span></span>;
+  return <span class="difficulte" title={`${difficultyName(value)} : difficulté ${value} sur ${DIFFICULTY_MAX}`}><b class="chiffre">{value}</b><span class="paliers">{Array.from({ length: DIFFICULTY_MAX }, (_, i) => <i key={i} class={i < value ? 'plein' : ''} />)}</span><span class="sr">Difficulté {value} sur {DIFFICULTY_MAX}</span></span>;
 }
 
 function City() {
@@ -328,10 +328,10 @@ function SiteCard({ s, id }: { s: GameState; id: SiteId }) {
   return (
     <article class="carte rang">
       <header>
-        <button type="button" class="plaque-lien" title="Voir sur la carte" onClick={() => store.api.renderer.focusOn(rectCenter(site.interior))}><Plaque>{siteName(id)}</Plaque></button>
+        <button type="button" class="plaque-lien" title="Voir sur la carte" onClick={() => store.api.renderer.focusOn(siteSpot(site))}><Plaque>{siteName(id)}</Plaque></button>
         <span class={open && wait <= 0 ? 'mieux' : 'doux'}>{!open ? <Icon id="cadenas" /> : wait > 0 ? <>Dans <b class="chiffre">{clock(wait)}</b></> : 'Prêt'}</span>
       </header>
-      <p class="doux">{open ? `${ACTION_GAINS[id === 'bijouterie' ? 'bijouterie' : 'entrepot']}. Va sur place pour le lancer.` : unlockHint(id)}</p>
+      <p class="doux">{open ? `${ACTION_GAINS[siteKind(id)]}. Va sur place${site.hours ? `, de ${site.hours[0] % 24} h à ${site.hours[1] % 24} h` : ' pour le lancer'}.` : unlockHint(id)}</p>
     </article>
   );
 }
@@ -712,7 +712,7 @@ function Milestones() {
                 <>
                   {status === 'en_cours' && m.target > 1 && <Bar value={value} max={m.target} label={m.name} />}
                   <p class="ligne"><span class="doux">Récompense</span><Amounts value={m.reward} sign="+" /></p>
-                  {m.unlocks.length > 0 && <p class="ligne"><span class="doux">Débloque</span><b>{m.unlocks.map(unlockName).join(', ')}</b></p>}
+                  {openUnlocks(store.api.map, m.unlocks).length > 0 && <p class="ligne"><span class="doux">Débloque</span><b>{openUnlocks(store.api.map, m.unlocks).map(unlockName).join(', ')}</b></p>}
                 </>
               )}
               {status === 'atteint' && <Button kind="plein" command={{ type: 'claim_milestone', milestoneId: id }}>Toucher la récompense</Button>}

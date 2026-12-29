@@ -7,11 +7,11 @@
  * `visiteA` : le visiteur arrive ; `acteur` : son unité. `policeA` : la police arrive et force la porte. `temoinId`, `appelA` : quelqu'un
  * vient de voir le corps et téléphone.
  */
-import { CRIME, HOMES, MISSIONS, PEOPLE } from '../../data';
+import { CRIME, HOMES, MISSIONS, PEOPLE, STREETS } from '../../data';
 import { clockOf, publishNews, smellMult } from '../city';
 import { finderOf, linksOf, isWatched, householdOf, peopleNear, peopleOf, presentAt, setFate, tell, whereIs } from '../npc';
 import { playerUnit } from '../player/move';
-import { clamp, distance, inRect, isActive, isUpstairs, rectDistance, unitById, vehicleById } from '../query';
+import { clamp, distance, inRect, isActive, isUpstairs, manById, rectDistance, unitById, vehicleById } from '../query';
 import {
   GESTURE_IDS,
   type Body, type CaseFile, type DiscoveryStage, type EntityId, type GameState, type GestureId, type Interaction, type LinkKind, type Person,
@@ -21,10 +21,11 @@ import { doorState, flatsOf, floorOf, getMap, homeById, housesOf, inHome } from 
 import { actorOf, spawnActor, walkTo } from './actors';
 import { goUp, isTucked, leaveScene, tripOf } from './climb';
 import {
-  FIND, RESPONSE, addStep, agree, de, inSight, inline, isAround, isDead, isMinor, isNear, isOpen, lastAct, linkBetween, makeKnown, nameOf, num, outing, person, personIdOf, placeIn, putClue, range, sceneOf, streetName,
+  FIND, RESPONSE, addStep, agree, de, inSight, inline, isAround, isDead, isMinor, isNewRule, isNear, isOpen, lastAct, linkBetween, makeKnown, nameOf, num, outing, person, personIdOf, placeIn, putClue, range, sceneOf, streetName,
 } from './common';
 import { bodiesOf, callEmergency, callExperts, travelTime } from './emergency';
-import { atFloor, gap, homeAt, inBlock, isFlat as isFlatOf, isIndoors, lodgingOf, passersAt, placeIdAt, setLodging, strangerAt, strangerUnit, streetSide, towerAt, type Neighbour, upstairsName } from './place';
+import { atFloor, gap, homeAt, inBlock, isFlat as isFlatOf, isIndoors, lodgingOf, passersAt, placeIdAt, setLodging, strangerAt, strangerUnit, streetSide, towerAt, type Neighbour, upstairsName, wayName } from './place';
+import { heistNews, isBigJob, lookOf } from './heist';
 import { type Look, bareFace } from './sight';
 import { addTraceAt } from './traces';
 
@@ -265,10 +266,9 @@ export function found(ctx: SimContext, file: CaseFile, by: string | null, text: 
   callExperts(ctx, file);
   tell(ctx, {
     kind: dead ? 'meurtre' : file.kind === 'agression' ? 'violence' : 'vol', personIds: file.kind === 'cambriolage' && inside ? [...new Set([...peopleIn(state, lodgingOf(file)!).map((p) => p.id), ...(by ? [by] : [])])] : by === null ? [] : [by], pos: at, weight: RESPONSE[file.kind].talk,
-    aboutPlayer: file.byPlayer && memo.vu === true && bareFace(file), subjectId: victim?.personId ?? null, caseId: file.id,
+    aboutPlayer: file.byPlayer && (memo.reconnu === true || (!isNewRule(file) && bareFace(file))), subjectId: victim?.personId ?? null, caseId: file.id,
   });
   if (file.kind === 'vol_voiture') return;
-  const way = isUpstairs(at) ? upstairsName(map, at) : streetName(map, file), street = way[0].toLowerCase() + way.slice(1);
   if (dead) {
     const gone = now + range(ctx, CRIME.aftermath.emptied);
     // Un remplaçant arrive quand le logement s'est vidé.
@@ -282,10 +282,21 @@ export function found(ctx: SimContext, file: CaseFile, by: string | null, text: 
     });
     if (inside) state.crime.memo[`prix_${file.buildingId}`] = gone;
   }
+  // Un gros coup : le journal attend qu'il soit fini, pour que le titre et le texte disent la même chose (`heist.stepHeists`).
+  if (isBigJob(file)) memo.presse = by ?? ''; else tellPress(ctx, file, by);
+}
+/** Le journal ou la radio en parle. `by` : qui a prévenu la police. */
+export function tellPress(ctx: SimContext, file: CaseFile, by: string | null): void {
+  const { state, map } = ctx, { memo, victim } = file, at = sceneOf(map, file), dead = file.kind === 'meurtre', job = heistNews(file);
+  const way = isUpstairs(at) && memo.voie === undefined ? job ? wayName(map, at) : upstairsName(map, at) : streetName(map, file), street = way[0].toLowerCase() + way.slice(1);
+  // La rue à prendre n'est parfois que la plus proche : le titre ne la nomme pas si le texte en donne une autre.
+  const streetId = memo.voie === undefined || (file.streetId !== null && STREETS[file.streetId].name === way) ? file.streetId : null;
+  const body = victim && memo.guerre !== true ? isDead(state, victim) : "Quelqu'un est mort";
   publishNews(ctx, {
-    kind: memo.guerre === true ? 'gang' : 'crime', caseId: file.id, streetId: file.streetId, name: victim?.name ?? null, source: ctx.rng.chance(0.5) ? 'journal' : 'radio',
-    body: dead ? `${victim && memo.guerre !== true ? isDead(state, victim) : "Quelqu'un est mort"}, ${street}. La police a été prévenue par ${isUpstairs(at) && (by === null || !person(state, by)) ? inline(strangerAt(at, by)) : by === null ? 'un passant' : 'une connaissance ou un voisin'}.`
-      : file.kind === 'cambriolage' ? `Un cambriolage a été découvert, ${street}.` : `La police enquête, ${street}.`,
+    kind: memo.guerre === true ? 'gang' : 'crime', caseId: file.id, streetId, name: victim?.name ?? null, source: ctx.rng.chance(0.5) ? 'journal' : 'radio',
+    body: job ? `${job}, ${street}.${dead ? ` ${body}.` : ''}`
+      : dead ? `${body}, ${street}. La police a été prévenue par ${isUpstairs(at) && (by === null || !person(state, by)) ? inline(strangerAt(at, by)) : by === null ? 'un passant' : 'une connaissance ou un voisin'}.`
+        : file.kind === 'cambriolage' ? `Un cambriolage a été découvert, ${street}.` : `La police enquête, ${street}.`,
   });
 }
 export const victimsOf = (file: CaseFile): string[] => Object.keys(file.memo).filter((k) => k.startsWith('victime_')).map((k) => k.slice(8));
@@ -298,7 +309,12 @@ export function witnessed(ctx: SimContext, file: CaseFile, by: string | null, na
   if (file.byPlayer && saw) {
     file.memo.vu = true;
     const face = look ? look.face : bareFace(file);
-    const label = face ? `${who} dit avoir tout vu.` : !look ? `${who} a tout vu, sauf le visage.` : look.outfit ? `${who} a vu sa tenue, pas son visage.` : look.car ? `${who} a vu sa voiture, pas son visage.` : `${who} n'a vu qu'une silhouette.`;
+    // Vu ne veut pas dire reconnu : le quartier ne répète son nom que si quelqu'un a vu son visage.
+    if (face) file.memo.reconnu = true;
+    // Un de ses hommes a été reconnu : c'est son nom à lui qui entre au dossier, et il ne dit pas pour qui il travaille.
+    const man = face || !isNewRule(file) ? null : manById(ctx.state, look ? look.man ?? null : typeof file.memo.homme === 'number' ? file.memo.homme : null);
+    if (man && !file.suspects.some((s) => s.name === man.name)) file.suspects.push({ name: man.name, gang: null, isPlayer: false, weight: CRIME.clues.strength.temoin });
+    const label = face ? `${who} dit avoir tout vu.` : man ? `${who} a vu le visage de ${man.name}, pas le tien.` : !look || look.all ? `${who} a tout vu, sauf le visage.` : look.outfit ? `${who} a vu sa tenue, pas son visage.` : look.car ? `${who} a vu sa voiture, pas son visage.` : `${who} n'a vu qu'une silhouette.`;
     // Petit délit, ou acte qu'on savait vu sans savoir par qui (`memo.anonyme`) : celui qui appelle est déjà compté, pas un second témoin.
     const same = (isMinor(file) || file.memo.anonyme === true) && by !== null ? file.clues.find((c) => c.kind === 'temoin' && c.ref === null) : undefined;
     if (same) { Object.assign(same, { ref: by, label }); delete file.memo.anonyme; }
@@ -318,16 +334,16 @@ export function witnessed(ctx: SimContext, file: CaseFile, by: string | null, na
 export function askAround(ctx: SimContext, file: CaseFile): void {
   const { state } = ctx, { memo } = file, ids = typeof memo.ontVu === 'string' ? memo.ontVu.split(',').map(Number) : [];
   delete memo.ontVu;
-  if (!ids.length || memo.vu === true) return;
+  if (!ids.length || (memo.coup === undefined ? memo.vu : memo.reconnu) === true) return;
   const talks = ids.flatMap((id) => {
     const u = unitById(state, id), who = u ? personIdOf(state, u) : state.crowd.walkers.find((w) => w.id === id)?.personId ?? null;
     if (u ? u.life === 'mort' || u.life === 'a_terre' : who !== null && !isAround(state, who)) return [];
-    return [{ who, u, police: u?.faction === 'police' }];
+    return [{ id, who, u, police: u?.faction === 'police' }];
   }).sort((a, b) => Number(b.police) - Number(a.police))[0];
   if (!talks || (!talks.police && !ctx.rng.chance(FIND.sceneTell))) return;
   const name = talks.police ? 'Un agent' : nameOf(state, talks.who, strangerUnit(state, sceneOf(ctx.map, file), talks.u));
   addStep(ctx, file, 'indice', talks.who, talks.police ? "Un agent a tout vu." : `Les agents interrogent les gens du coin. ${name} a tout vu.`);
-  witnessed(ctx, file, talks.who, name, true);
+  witnessed(ctx, file, talks.who, name, true, lookOf(state, file, talks.id));
 }
 /** On a tiré ici, il y a un instant. */
 export function heardShots({ crime: { memo }, time }: GameState, near: Vec2): boolean {
@@ -538,6 +554,9 @@ export function stepDiscovery(ctx: SimContext, file: CaseFile): void {
       if (memo.disparu !== true && now >= num(memo, 'tAbsent', Infinity)) { vanish(ctx, file); return; }
       if (now < num(memo, 'tCoffre', Infinity)) { absentNext(file); return; }
       openTrunk(ctx, file);
+      return;
+    // Un gros coup : `heist.ts` sait quand et par qui.
+    case 'coup':
       return;
     case 'vol':
       comeBack(ctx, file);

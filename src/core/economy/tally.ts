@@ -16,7 +16,7 @@ export function stepTally(ctx: SimContext): void {
       case 'home_left': {
         // Ressortir les mains vides, à l'hôpital ou menotté, n'est pas un cambriolage réussi.
         if (!mission || mission.outcome || e.taken <= 0) break;
-        const stolen = player.bag.filter((g) => g.takenAt > (lastHome.get(mission) ?? -1));
+        const stolen = player.bag.filter((g) => !g.bought && g.takenAt > (lastHome.get(mission) ?? -1));
         lastHome.set(mission, state.time.now);
         stats.cambriolages++;
         if (mission.memo.vol_discret === true) stats.cambriolages_discrets++;

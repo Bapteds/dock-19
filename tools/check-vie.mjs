@@ -5,7 +5,7 @@
  *   node tools/check-vie.mjs --quartier=terrasses   la première tranche : ce quartier, 6 maisons des Lilas, le taxi, « Saluer »
  *   node tools/check-vie.mjs                        tout : les 27 rues, 100 lieux, 60 appartements, 40 biens, 19 commerces, 6 receleurs, 6 coups
  *   --figer      réécrit la référence des 535 habitants (`refs/habitants.json`). Seulement si un changement d'identité est voulu
- *   --groupe=identites,donnees,ouverture,attaques,tenues,chef,garnison,renfort,postes,maisons,taxi,saluer,comptes   seulement ceux-là
+ *   --groupe=identites,donnees,ouverture,attaques,tenues,chef,garnison,renfort,postes,bases,secteur,biens,maisons,vigiles,coups,taxi,saluer,comptes   seulement ceux-là
  *
  * Contrat : docs/grande-carte/ETAT-VIE.md. ECHEC : le contrat n'est pas tenu. `check-stability` garde les 400 d'origine quand la ville change ; ici, les 535 tels quels.
  */
@@ -14,7 +14,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { ROOT, charge, oublie } from './check-ville.mjs';
 
 const opt = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => { const [k, ...v] = a.slice(2).split('='); return [k, v.join('=') || true]; }));
-const src = (p) => JSON.stringify(`${ROOT}src/core/${p}`), GROUPES = ['identites', 'donnees', 'ouverture', 'attaques', 'tenues', 'chef', 'garnison', 'renfort', 'postes', 'maisons', 'taxi', 'saluer', 'comptes'];
+const src = (p) => JSON.stringify(`${ROOT}src/core/${p}`), GROUPES = ['identites', 'donnees', 'ouverture', 'attaques', 'tenues', 'chef', 'garnison', 'renfort', 'postes', 'bases', 'secteur', 'biens', 'maisons', 'vigiles', 'coups', 'taxi', 'saluer', 'comptes'];
 const groupes = opt.groupe ? opt.groupe.split(',') : GROUPES.filter((g) => g !== 'comptes' || !opt.quartier);
 
 /** Section 3 du contrat. Rues dans l'ordre de difficulté, le chef tient la dernière. */
@@ -33,10 +33,10 @@ const voulus = opt.quartier ? { [opt.quartier]: PLAN[opt.quartier] } : PLAN;
 const { ville: V, file } = await charge({
   plus: `export * as JEU from ${src('sim.ts')}; export * as TYPES from ${src('types.ts')}; export * as Q from ${src('query.ts')}; export * as GENS from ${src('npc/index.ts')};
     export * as LIEU from ${src('world/geometry.ts')}; export * as REMISE from ${src('world/settle.ts')}; export * as NAPPE from ${src('world/sheet.ts')}; export * as LOGIS from ${src('world/home/flats.ts')};
-    export * as NAV from ${src('nav/index.ts')}; export * as DISQUE from ${JSON.stringify(`${ROOT}src/save/migrations.ts`)}; export { rosterOf } from ${src('npc/people/roster.ts')}; export { onRoadway } from ${src('traffic/common.ts')}; export * as TRAFIC from ${src('traffic/index.ts')}; export { scheduleAttack } from ${src('world/missions.ts')}; export { spawnEnemy } from ${src('world/spawn.ts')}; export { interactionsOf } from ${src('player/interactions.ts')};
-    export { STREETS, GANGS, DISTRICTS, ENEMIES, MILESTONES, MISSIONS, HOMES, SHOPS, FINANCE, NAV as DATA_NAV } from ${JSON.stringify(`${ROOT}src/data/index.ts`)};`,
+    export * as NAV from ${src('nav/index.ts')}; export * as DISQUE from ${JSON.stringify(`${ROOT}src/save/migrations.ts`)}; export { rosterOf } from ${src('npc/people/roster.ts')}; export { onRoadway } from ${src('traffic/common.ts')}; export * as TRAFIC from ${src('traffic/index.ts')}; export * as HEURE from ${src('city/clock.ts')}; export * as APPEL from ${src('traffic/calls.ts')}; export { scheduleAttack } from ${src('world/missions.ts')}; export { spawnEnemy } from ${src('world/spawn.ts')}; export { interactionsOf } from ${src('player/interactions.ts')}; export * as SOUTE from ${src('world/prizes.ts')};
+    export { ESTATE, STREETS, GANGS, DISTRICTS, ENEMIES, MILESTONES, MISSIONS, HOMES, SHOPS, FINANCE, NAV as DATA_NAV } from ${JSON.stringify(`${ROOT}src/data/index.ts`)};`,
 });
-const { JEU, TYPES, Q, GENS, LIEU, REMISE, NAPPE, LOGIS, NAV, rosterOf, scheduleAttack, interactionsOf, STREETS, GANGS, DISTRICTS, ENEMIES, MILESTONES, MISSIONS, HOMES, FINANCE, DATA_NAV, MONDE: W } = V, map = W.getMap();
+const { JEU, TYPES, Q, GENS, LIEU, REMISE, NAPPE, LOGIS, NAV, rosterOf, scheduleAttack, interactionsOf, STREETS, GANGS, DISTRICTS, ENEMIES, MILESTONES, MISSIONS, HOMES, FINANCE, DATA_NAV, MONDE: W } = V, { ESTATE, HEURE } = V, map = W.getMap();
 let fautes = 0;
 const dit = (ok, texte, detail = '') => { if (!ok) fautes++; console.log(`${ok ? 'ok   ' : 'ECHEC'} ${texte}${detail === '' ? '' : ` : ${detail}`}`); return ok; };
 const partie = async (nom, f) => { if (!groupes.includes(nom)) return; console.log(`--- ${nom}`); try { await f(); } catch (e) { dit(false, nom, e.stack.split('\n').slice(0, 4).join('\n')); } };
@@ -404,6 +404,63 @@ await partie('postes', () => {
   dit(!non.length, `${n} postes et points de ronde de ${map.streetIds.length} rues, aucun sur la chaussée`, non.join(' ; '));
 });
 
+await partie('bases', () => {
+  // Police et secours : un véhicule de chaque sorte sort de chaque base et vient à une centaine de mètres, puis à l'autre bout de la moitié.
+  const VEHICULES = { commissariat: ['voiture_police', 'fourgon_intervention'], hopital: ['ambulance'], caserne: ['camion_pompiers'], garage: ['depanneuse'] }, bases = W.basesOf(map.roads);
+  for (const k of Object.keys(VEHICULES)) dit(['sud', 'nord'].every((h) => bases.filter((b) => b.gate.kind === k && b.half === h).length === 1) && map.roads.gates.filter((g) => g.kind === k).length === 2, `${k} : une base par moitié`);
+  const portes = map.entrances.filter((e) => e.kind === 'principale' && libre(e.pos));
+  for (const b of bases) for (const model of VEHICULES[b.gate.kind]) for (const [court, long] of [[90, 160], [300, 420]]) {
+    const but = portes.map((e) => ({ p: e.pos, d: loin(e.pos, b.pos) })).filter((x) => x.d > court && x.d < long).sort((x, y) => W.timeFrom(map, b, x.p) - W.timeFrom(map, b, y.p))[0].p;
+    partieNeuve(); pose(but); S.city.nextEventAt = Infinity;
+    const ctx = JEU.createContext(S, 0.05), appel = { model, role: 'secours', to: but, from: null, siren: true, unitIds: [] }, lane = map.roads.lanes[b.gate.lane];
+    const trajet = V.APPEL.tripTo(ctx, model, lane.id, b.gate.at, V.APPEL.stopsNear(ctx, model, but, null));
+    if (!trajet) { dit(false, `${b.gate.id}, ${model}`, 'aucune route'); continue; }
+    const id = V.APPEL.launch(ctx, S.mission, appel, { lane, at: b.gate.at }, trajet, {}), debut = S.time.now, prevu = W.timeFrom(map, b, but);
+    const ok = jusqua(() => V.TRAFIC.callStatus(S, id) !== 'route', Math.max(60, prevu * 3)), v = S.traffic.vehicles.find((o) => o.id === id);
+    dit(!!ok && !!v && loin(v.pos, but) < 45, `${b.gate.id}, ${model} : à ${loin(but, b.pos).toFixed(0)} m en ${(S.time.now - debut).toFixed(0)} s, ${prevu.toFixed(0)} s annoncées`, v ? `${V.TRAFIC.callStatus(S, id)} à ${loin(v.pos, but).toFixed(0)} m` : 'disparu');
+  }
+  let rien = 0; for (const e of portes) for (const k of Object.keys(VEHICULES)) if (!W.nearestBase(map, k, e.pos)) rien++;
+  dit(!rien, `chaque sorte de base mène à ${portes.length} portes`, rien || '');
+});
+
+await partie('secteur', () => {
+  // Un niveau de recherche, sans rien d'autre : quand la première voiture naît, et où.
+  const campagne = map.entrances.filter((e) => e.kind === 'principale' && libre(e.pos) && W.isCountry(map, e.pos) && REMISE.isReached(map, e.pos)), tous = map.entrances.filter((e) => e.kind === 'principale' && libre(e.pos));
+  const lieux = [...map.districts.map((d) => [d.id, tous.find((e) => Q.districtAt(map, e.pos) === d.id).pos, 34]), ...['ancienne_bloc_ville_8', 'peripherie_bloc_maison_2'].map((id) => [id, tous.find((e) => e.buildingId === id).pos, 34]), ...[0, 0.15, 0.3, 0.45, 0.6, 0.7, 0.85, 0.99].map((k) => { const e = campagne[Math.floor(k * campagne.length)]; return [e.buildingId, e.pos, 68]; })];
+  for (const [nom, p, voulu] of lieux) {
+    partieNeuve(); pose(p); S.city.nextEventAt = Infinity;
+    const ctx = JEU.createContext(S, 0.05), debut = S.time.now; W.addHeat(ctx, 25, 'temoin');
+    let ne = null; const u = () => moi();
+    const ok = jusqua((ev) => { S.police.heat = Math.max(S.police.heat, 25); ne = ev.find((e) => e.type === 'reinforcements_arrived' && e.faction === 'police'); return !!ne; }, voulu + 30), t = S.time.now - debut, d = ne ? loin(ne.pos, u().pos) : 0, car = S.traffic.vehicles.some((v) => v.role === 'police');
+    dit(!!ok && Math.abs(t - voulu) <= 2 && d >= 60 && car && !LIEU.lineOfSight(S, map, u().pos, ne.pos) | d > 60, `${nom} : voiture de police au bout de ${t.toFixed(0)} s, ${voulu} voulues, à ${d.toFixed(0)} m${car ? '' : ', à pied'}`);
+    const la = ok && jusqua(() => S.mission?.units.some((o) => o.faction === 'police' && o.life === 'actif' && loin(o.pos, u().pos) < 45), 90);
+    dit(!!la, `${nom} : elle arrive`, ok && S.mission ? S.mission.units.filter((o) => o.faction === 'police').map((o) => loin(o.pos, u().pos).toFixed(0)).join() : '');
+  }
+});
+
+await partie('biens', () => {
+  // Les 5 biens et les 3 receleurs des quartiers neufs : ce que propose la touche E devant eux, puis partir et rentrer par le bien devenu planque.
+  const offres = () => interactionsOf(S, map).map((o) => `${o.label}${o.reason ? ` (${o.reason})` : ''}`);
+  for (const p of map.properties.filter((x) => ESTATE.buildings.some((b) => b.id === x.id))) {
+    const mal = [], { cars } = ESTATE.kinds[p.kind];
+    if (!libre(p.door) || !REMISE.isReached(map, p.door)) mal.push('porte bouchée');
+    if (p.garageSlots.length < Math.min(2, cars)) mal.push(`${p.garageSlots.length} places de voiture sur ${cars}`);
+    if (Q.groundAt(map, p.vehicleSpawn.pos.x, p.vehicleSpawn.pos.z) !== 'route') mal.push('sa voiture n\'est pas sur la chaussée');
+    partieNeuve(); S.unlocks.push(...['immobilier', 'villas'].filter((u) => !S.unlocks.includes(u))); S.dirtyMoney = 1e6; S.cleanMoney = 1e6; pose(p.door);
+    const vus = offres(); if (!vus.some((l) => /acheter|louer|visiter/i.test(l))) mal.push(`devant la porte : ${vus.join(', ') || 'rien'}`);
+    partieNeuve(false); Object.assign(S.estate.list[p.id], { tenure: 'achete', use: 'planque' }); S.garage.push({ id: S.nextId++, model: 'voiture_a', hp: 200, tint: 0, disguised: false, origin: 'achetee', place: p.id }); const auto = S.garage.at(-1).id;
+    const non = refus({ type: 'enter_city', streetId: map.hideout.streetId, propertyId: p.id, vehicleId: auto, followerIds: [] }); joue(1);
+    const u = S.mission && moi(), v = S.traffic.vehicles.find((o) => o.id === auto);
+    if (non || !u || loin(u.pos, p.door) > 25 && !v) mal.push(`partir de là : ${non ?? (u ? `à ${loin(u.pos, p.door).toFixed(0)} m` : 'personne')}`);
+    dit(!mal.length, `${p.id}, ${p.name}, ${p.garageSlots.length} place(s) : ${vus.slice(0, 3).join(', ')}`, mal.join(' ; '));
+  }
+  for (const s of map.services.filter((x) => x.kind === 'receleur')) {
+    partieNeuve(); S.unlocks.push(...TYPES.FENCE_IDS.map((f) => FINANCE.fences[f].unlock).filter((x) => x && !S.unlocks.includes(x))); S.time.now = HEURE.nextHour(S.time.now, 15); pose(s.pos);
+    // En plein après-midi : certains ferment le soir.
+    const vus = offres(); dit(libre(s.pos) && REMISE.isReached(map, s.pos) && vus.some((l) => /^Acheter/.test(l) && !/pas_encore|verrouille/.test(l)), `${s.id} (${FINANCE.fences[s.fenceId].name}) : ${vus.join(', ') || 'rien'}`);
+  }
+});
+
 await partie('maisons', () => {
   const total = HOMES.houses.length, voulu = opt.quartier ? 6 : 43;
   dit(total >= voulu, `${voulu} maisons neuves`, String(total));
@@ -418,6 +475,122 @@ await partie('maisons', () => {
     if (!GENS.residentsOf(homeId).length) mal.push('personne n\'y habite');
     dit(!mal.length, homeId, mal.join(' ; '));
   }
+});
+
+await partie('vigiles', () => {
+  // La ronde des Cèdres : là de 20 h à 6 h, elle marche, laisse passer, et ne se bat que si l'on force la maison sous ses yeux.
+  const eux = () => (S.mission?.units ?? []).filter((u) => u.memo.visite === 'vigile' && u.life === 'actif'), rue = () => eux().filter((u) => (u.pos.level ?? 0) < Q.INSIDE), heure = (h) => { do S.time.now += 5; while (Math.abs(HEURE.clockOf(S.time.now).hour - h) > 0.2); };
+  const nuit = (graine, h, hommes) => { S = JEU.createNewGame(graine); heure(h); sim = JEU.createSim(S); while (S.men.length < 3) S.men.push({ ...structuredClone(S.men.find((m) => m.id !== TYPES.PLAYER_ID)), id: S.nextId++ }); sim.dispatch({ type: 'enter_city', streetId: map.hideout.streetId, followerIds: S.men.filter((m) => m.id !== TYPES.PLAYER_ID).slice(0, hommes).map((m) => m.id) }); joue(0.1); S.phone.nextIncidentAt = S.city.nextEventAt = Infinity; };
+  const vaLa = (p) => { for (const u of S.mission.units.filter((o) => o.faction === 'equipe')) { u.pos = { ...p }; u.prevPos = { ...p }; u.path = []; u.order = null; } };
+  for (const { id } of HOMES.houses.filter((h) => h.guarded)) {
+    const mal = [], home = LOGIS.homeById(map, `${id}/0/maison`), porte = home.doorOutside;
+    nuit(41, 13, 0); vaLa(porte); joue(5); if (eux().length) mal.push('une ronde en plein jour');
+    nuit(41, 22, 2); vaLa(porte); joue(4);
+    if (rue().length !== 2) { dit(false, id, `${rue().length} vigiles à 22 h`); continue; }
+    const ids = rue().map((u) => u.id), depart = rue().map((u) => ({ ...u.pos })), chemin = [0, 0]; let ecart = 0, dernier = depart, fache = false;
+    for (let t = 0; t < 90; t++) { joue(1); const la = ids.map((i) => S.mission.units.find((u) => u.id === i)); if (la.some((u) => !u)) { mal.push(`disparu au bout de ${t} s`); break; } la.forEach((u, i) => { chemin[i] += loin(u.pos, dernier[i]); }); dernier = la.map((u) => ({ ...u.pos })); ecart = Math.max(ecart, loin(la[0].pos, la[1].pos)); fache ||= la.some((u) => u.ai.mode === 'combat'); }
+    if (ecart > 12) mal.push(`à ${ecart.toFixed(0)} m l'un de l'autre`); if (Math.min(...chemin) < 40) mal.push(`${chemin.map((c) => c.toFixed(0)).join(' et ')} m en 90 s`); if (fache || S.mission.units.some((u) => u.faction === 'equipe' && u.hp < u.stats.maxHp)) mal.push('ils s\'en prennent à un passant');
+    // Au petit matin, hors de vue, plus personne.
+    vaLa({ x: porte.x, z: porte.z }); heure(6.2); const loinDeLa = map.entrances.filter((e) => loin(e.pos, porte) > 200 && loin(e.pos, porte) < 300 && libre(e.pos))[0].pos; vaLa(loinDeLa); joue(3); if (eux().length) mal.push(`${eux().length} encore là à 6 h`);
+    // Forcer sous leurs yeux.
+    nuit(42, 23, 0); vaLa(porte); joue(4); const paire = rue(); paire.forEach((u, i) => { u.pos = { x: porte.x + (i ? 1.5 : -1.5), z: porte.z }; u.path = []; u.order = null; });
+    const libres = paire.length && refus({ type: 'enter_home', homeId: home.id, way: 'force' }); if (libres) mal.push(`forcer : ${libres}`);
+    const vu = jusqua(() => rue().some((u) => u.ai.mode === 'combat'), 12); if (!vu) mal.push('ils laissent forcer la porte');
+    // Dedans, un seul, et il réagit.
+    nuit(43, 13, 0); vaLa(porte); const non = refus({ type: 'enter_home', homeId: home.id, way: 'force' }), ouvert = !non && jusqua(() => S.homes.active?.enteredBy, 40); joue(0.3);
+    const dedans = eux().filter((u) => LOGIS.inHome(map, home, u.pos)); if (!ouvert || dedans.length !== 1) mal.push(`${dedans.length} vigile dedans ${non ?? ''}`);
+    else { const g = dedans[0], place = { ...g.pos, level: g.pos.level }; vaLa(NAPPE.sheetLayout(map.towers.find((t) => t.id === id), 0).exit.at); moi().hp = 1e4; pose(place); if (!jusqua(() => g.ai.mode === 'combat', 5)) mal.push('le vigile du dedans laisse voler'); }
+    dit(!mal.length, `${id} : ronde de deux, ${chemin.map((c) => c.toFixed(0)).join(' et ')} m en 90 s, écart ${ecart.toFixed(0)} m, un vigile dedans`, mal.join(' ; '));
+  }
+});
+
+await partie('coups', () => {
+  // Les trois gros coups : garnis à leur heure, réussis, ratés, abandonnés, sauvegardés au milieu. L'équipe est solide : on juge le déroulé, pas le combat.
+  const heure = (h) => { do S.time.now += 5; while (Math.abs(HEURE.clockOf(S.time.now).hour - h) > 0.2); }, equipe = () => S.mission.units.filter((u) => u.faction === 'equipe' && u.life === 'actif');
+  const va = (hommes, p) => { for (const u of hommes) { u.pos = { ...p }; u.prevPos = { ...p }; u.path = []; u.order = null; } };
+  const site = (id) => map.sites.find((s) => s.id === id), gardes = (id) => String(S.mission.memo[`gardes_${id}`] ?? '').split(',').filter(Boolean).map((n) => S.mission.units.find((u) => u.id === Number(n))).filter((u) => u?.life === 'actif');
+  const boites = (kind) => S.mission.containers.filter((c) => c.kind === kind), reste = (c) => JSON.parse(S.mission.memo[`reste_${c.id}`] ?? '[]'), pleines = (kind) => boites(kind).filter((c) => !c.opened && !reste(c).length), ouvertes = (kind) => boites(kind).filter((c) => c.opened || reste(c).length), ordre = (u, order) => refus({ type: 'order', unitIds: [u.id], order });
+  const debut = (graine, id, h, hommes = 2, dur = true) => {
+    S = JEU.createNewGame(graine); heure(h); if (!S.unlocks.includes(id)) S.unlocks.push(id); S.player.supplies.push('grand_sac');
+    while (S.men.length < 4) S.men.push({ ...structuredClone(S.men.find((m) => m.id !== TYPES.PLAYER_ID)), id: S.nextId++ });
+    sim = JEU.createSim(S); sim.dispatch({ type: 'enter_city', streetId: map.hideout.streetId, followerIds: S.men.filter((m) => m.id !== TYPES.PLAYER_ID).slice(0, hommes).map((m) => m.id) }); joue(0.1); S.phone.nextIncidentAt = Infinity;
+    if (dur) for (const u of equipe()) { u.hp = 1e5; u.weapon.ammo = 999; }
+  };
+  const relit = () => { const avant = V.DISQUE.encode(S), f = V.DISQUE.decode(avant).file; if (!f) return 'illisible'; S = f.state; sim = JEU.createSim(S); return ''; };
+  const calme = (id) => { const g = gardes(id); S.mission.memo[`gardes_battus_${id}`] = g.length; for (const u of g) { u.life = 'mort'; u.hp = 0; } joue(0.2); };
+  /** Chacun vide ce qu'il a de plus proche, jusqu'à `n` ouverts. */
+  const vide = (kind, n, max, chaque = () => {}) => { const debut = S.time.now; let parti = S.mission.kind !== 'sortie'; while (S.time.now - debut < max && ouvertes(kind).length < n) {
+    for (const u of equipe()) { if (u.order?.type === 'ramasser') continue; const pris = new Set(equipe().map((o) => o.order?.containerId)), c = pleines(kind).filter((x) => !pris.has(x.id)).sort((a, b) => loin(Q.cellCenter(a.cell), u.pos) - loin(Q.cellCenter(b.cell), u.pos))[0]; if (c) ordre(u, { type: 'ramasser', containerId: c.id }); }
+    joue(1); chaque(); if (!S.mission || (parti && S.mission.kind === 'sortie')) break; parti ||= S.mission.kind !== 'sortie'; } return S.time.now - debut; };
+  const argent = () => Math.round(S.mission.loot.money + S.player.cash + S.resources.money + (S.economy?.dirty ?? 0)), bilan = () => S.mission?.sortie.actions.at(-1), entre = (id, by = 'porte') => { const t = map.towers.find((x) => x.id === site(id).towerId); va(equipe(), by === 'cour' ? t.yard : t.door); joue(0.2); return refus({ type: 'take_floor', towerId: t.id, floor: 0, by }); };
+  const sort = (id, by = 'porte') => { const t = map.towers.find((x) => x.id === site(id).towerId), plan = NAPPE.sheetLayout(t, 0); va(equipe(), by === 'cour' ? plan.back.at : plan.exit.at); return refus({ type: 'take_floor', towerId: t.id, floor: null, by }); };
+  const force = (id) => { const t = map.towers.find((x) => x.id === site(id).towerId); (S.homes.towers ??= {})[t.id] = { brokenUntil: S.time.now + 1e4 }; };
+  const cas = (nom, f) => { const mal = [], note = []; try { f(mal, note); } catch (e) { mal.push(e.stack.split('\n').slice(0, 3).join(' ')); } dit(!mal.length, nom, [...mal, ...(mal.length ? [] : note)].join(' ; ')); };
+
+  // --- Le train
+  const loinDuTrain = { x: -214, z: 60 }, quai = { x: -243.5, z: 113.5 }, devant = () => { va(equipe(), loinDuTrain); joue(3); };
+  cas('train : rien en plein jour, rien sans le jalon', (mal) => { debut(51, 'train_fret', 13); devant(); if (boites('wagon').length || gardes('train_fret').length) mal.push('garni à 13 h'); debut(51, 'train_fret', 23); S.unlocks = S.unlocks.filter((x) => x !== 'train_fret'); devant(); if (boites('wagon').length) mal.push('garni sans le jalon'); });
+  for (const camion of [false, true]) cas(`train ${camion ? 'avec' : 'sans'} camionnette : réussi`, (mal, note) => {
+    debut(52, 'train_fret', 22.5); devant(); if (boites('wagon').length !== 3 || gardes('train_fret').length !== 5) mal.push(`${boites('wagon').length} wagons, ${gardes('train_fret').length} gardes`);
+    if (camion) { const v = V.TRAFIC.spawnVehicle({ state: S, map, rng: { next: () => 0.5, int: (a) => a, range: (a) => a, chance: () => false, pick: (l) => l[0], shuffle: (l) => [...l] }, emit() {}, events: [], lastEvents: [], dt: 0.05 }, { model: 'voiture_b', pos: { x: -226, z: 120.6 }, heading: 1.41, role: 'equipe', mode: 'gare' }); if (!v) mal.push('pas de camionnette'); }
+    calme('train_fret'); va(equipe(), quai); joue(1); const t = vide('wagon', 3, 200); if (S.mission.kind !== 'train_fret') mal.push(`action : ${S.mission.kind}, ${JSON.stringify(bilan())}`);
+    note.push(`${t.toFixed(0)} s à 3`, `${argent()} $`, `${S.mission.loot.materials} matériaux`, `${S.mission.loot.items.length} armes`, `sac ${S.player.bag.map((g) => g.kind)}`);
+    va(equipe(), loinDuTrain); joue(0.5); if (bilan()?.outcome !== 'victoire') mal.push(`fin : ${bilan()?.outcome}`); if (S.sites.train_fret.done !== 1 || S.sites.train_fret.availableAt < S.time.now + 2800) mal.push('ni compté ni fermé'); if (S.mission.memo.alarme_train !== undefined) mal.push('police prévenue sans témoin');
+  });
+  cas('train : un garde les voit, la police vient 120 s plus tard', (mal, note) => { debut(53, 'train_fret', 23); devant(); va(equipe(), quai); const ev = jusqua((l) => l.some((e) => e.type === 'alarm_started'), 40); if (!ev) return void mal.push('pas d\'alerte'); if (S.mission.kind !== 'train_fret') mal.push(S.mission.kind); for (let t = 0; t < 118; t++) { joue(1); S.police.heat = 0; S.police.level = 0; } const avant = S.police.level; joue(4); if (avant || S.police.level < 1) mal.push(`recherche ${avant} puis ${S.police.level}`); note.push(`${gardes('train_fret').length} gardes debout`); });
+  cas('train : abandonné', (mal) => { debut(54, 'train_fret', 23); devant(); calme('train_fret'); va(equipe(), quai); joue(0.5); ordre(moi(), { type: 'ramasser', containerId: boites('wagon')[0].id }); joue(12); if (S.mission.kind !== 'train_fret') mal.push(S.mission.kind); va(equipe(), { x: -214, z: 20 }); joue(1); if (bilan()?.outcome !== 'repli' || S.sites.train_fret.done) mal.push(JSON.stringify(bilan())); });
+  cas('train : raté, le personnage tombe', (mal) => { debut(55, 'train_fret', 23, 0); devant(); va(equipe(), quai); jusqua(() => S.mission?.kind === 'train_fret', 40); const u = moi(); u.hp = 1; u.life = 'a_terre'; u.hp = 0; joue(30); const a = S.mission?.sortie?.actions.at(-1); if (S.sites.train_fret.done || (S.mission && a?.outcome === 'victoire')) mal.push(JSON.stringify(a)); });
+  cas('train : sauvegardé au milieu', (mal) => { debut(56, 'train_fret', 23); devant(); calme('train_fret'); va(equipe(), quai); joue(1); vide('wagon', 1, 90); const n = ouvertes('wagon').length, p = relit(); if (p) return void mal.push(p); if (S.mission.kind !== 'train_fret' || ouvertes('wagon').length !== n) mal.push('perdu en route'); vide('wagon', 3, 200); va(equipe(), loinDuTrain); joue(0.5); if (bilan()?.outcome !== 'victoire') mal.push(JSON.stringify(bilan())); });
+  cas('train : l\'heure passe, tout se range', (mal) => { debut(57, 'train_fret', 3.5); devant(); if (boites('wagon').length !== 3) mal.push('pas garni'); heure(5); va(equipe(), { x: -214, z: 60 }); joue(3); if (boites('wagon').length || gardes('train_fret').length) mal.push(`${boites('wagon').length} wagons, ${gardes('train_fret').length} gardes à 5 h`); });
+
+  // --- La banque
+  const B = 'coffre_banque', porte = () => boites('coffre_fort').find((c) => c.cell.level !== undefined), ouvre = (qui, max = 130) => { va(equipe(), Q.cellCenter(LIEU.neighbours(S, map, porte().cell).find((c) => LIEU.isWalkable(S, map, LIEU.gridCell(S, map, c))))); joue(0.2); const non = ordre(qui, { type: 'ramasser', containerId: porte().id }), t = S.time.now; if (non) return non; return jusqua(() => porte()?.opened, max) ? S.time.now - t : `pas ouverte, ${porte()?.progress.toFixed(2)}`; };
+  cas('banque : rien le jour', (mal) => { debut(61, B, 13); const non = entre(B); joue(1); if (non) mal.push(non); if (porte() || gardes(B).length) mal.push('garnie à 13 h'); });
+  const reussit = (mal, note, milieu) => {
+    debut(62, B, 23); force(B); const non = entre(B); if (non) return void mal.push(non); if (!porte() || gardes(B).length !== 4) mal.push(`porte ${!!porte()}, ${gardes(B).length} gardes`); if (S.homes.active) mal.push('cambriolage ordinaire en plus');
+    calme(B); if (boites('casier_banque').length) mal.push('casiers avant la porte');
+    const t = ouvre(moi(), milieu ? 40 : 130); if (milieu) { const p = relit(); if (p) return void mal.push(p); note.push(`porte à ${(porte().progress * 90).toFixed(0)} s`); const u = ouvre(moi()); if (typeof u !== 'number') mal.push(u); } else if (typeof t !== 'number') return void mal.push(String(t)); else note.push(`porte ${t.toFixed(0)} s`);
+    const son = joue(0.3); if (S.mission.memo.alarme_banque === undefined) mal.push('pas de sonnerie'); if (boites('casier_banque').length !== 6) mal.push(`${boites('casier_banque').length} casiers`);
+    const v = vide('casier_banque', 4, 80); note.push(`4 casiers en ${v.toFixed(0)} s`, `${argent()} $`, `sac ${S.player.bag.map((g) => g.kind)}`, `${S.mission.objectives.map((o) => `${o.id} ${o.progress}/${o.target}`)}`);
+    if (sort(B)) mal.push('ne sort pas'); joue(0.5); if (bilan()?.outcome !== 'victoire') mal.push(`fin : ${JSON.stringify(bilan())}`); if (S.sites[B].done !== 1) mal.push('pas comptée'); joue(45); if (S.police.level < 3) mal.push(`police ${S.police.level}`); if (S.mission?.containers.some((c) => c.cell.level !== undefined && c.unitId === null)) mal.push('contenants oubliés');
+  };
+  cas('banque : réussie, la porte à deux, l\'alarme, la police niveau 3', (mal, note) => reussit(mal, note, false));
+  cas('banque : sauvegardée au milieu de la porte', (mal, note) => reussit(mal, note, true));
+  cas('banque : seul, la porte ne cède pas', (mal, note) => { debut(63, B, 23, 0); force(B); entre(B); calme(B); const r = ouvre(moi(), 100); if (typeof r === 'number') mal.push('ouverte seul'); note.push(String(r)); });
+  cas('banque : les gardes les voient et se battent', (mal, note) => { debut(64, B, 23); force(B); entre(B); const t = map.towers.find((x) => x.id === site(B).towerId); va(equipe(), LIEU.freeSpot(S, map, gardes(B)[0].pos, gardes(B)[0].pos)); const vu = jusqua(() => gardes(B).some((g) => g.ai.mode === 'combat'), 10); if (!vu || S.mission.kind !== B) mal.push(`rien vu, ${S.mission.kind}`); joue(20); note.push(`${gardes(B).length} debout au bout de 20 s`, `blessés ${equipe().filter((u) => u.hp < 1e5).length}`); });
+  cas('banque : ils sortent sans avoir fini, c\'est une fuite', (mal) => { debut(65, B, 23); force(B); entre(B); calme(B); const r = ouvre(moi(), 10); if (S.mission.kind !== B) mal.push(S.mission.kind); sort(B); joue(1); if (bilan()?.outcome !== 'repli' || S.sites[B].done) mal.push(JSON.stringify(bilan())); if (S.sites[B].availableAt < S.time.now + 8000) mal.push('pas fermée'); joue(1); entre(B); joue(0.5); if (porte() || gardes(B).length) mal.push('regarnie aussitôt'); });
+  cas('banque : entrer puis ressortir ne coûte rien', (mal) => { debut(66, B, 23); force(B); entre(B); joue(0.5); if (S.mission.kind !== 'sortie') return void mal.push(`déjà ${S.mission.kind}`); sort(B); joue(1); if (gardes(B).length || S.mission.containers.some((c) => c.cell.level !== undefined)) mal.push('restes'); entre(B); if (gardes(B).length !== 4 || !porte()) mal.push('pas regarnie'); });
+  cas('banque : raté, le personnage tombe', (mal) => { debut(67, B, 23, 0); force(B); entre(B); calme(B); ouvre(moi(), 5); const u = moi(); u.hp = 0; u.life = 'a_terre'; joue(30); if (S.sites[B].done) mal.push('comptée'); });
+
+  // --- La vente
+  const E = 'vente_encheres', invites = () => S.mission.units.filter((u) => u.faction === 'civil' && u.life === 'actif' && (u.pos.level ?? 0) >= Q.INSIDE).length;
+  cas('vente : un visiteur passe, personne ne bouge', (mal, note) => { debut(71, E, 20.5, 0); moi().weapon.id = 'poings'; const non = entre(E); if (non) return void mal.push(non); joue(12); note.push(`${invites()} invités`, `${gardes(E).length} gardes`, `${boites('lot_encheres').length} lots`); if (gardes(E).length !== 6 || boites('lot_encheres').length !== 5) mal.push('pas garnie'); if (invites() < 10) mal.push('salle vide'); const lieu = map.towers.find((x) => x.id === site(E).towerId), places = NAPPE.sheetLayout(lieu, 0), sieges = (places.venue?.spots ?? []).filter((q) => q.use === 'client' || q.use === 'assis').length; if (sieges < 12 || !places.exit || !places.back) mal.push(`${sieges} places`); note.push(`${sieges} places`); if (S.mission.kind !== 'sortie' || gardes(E).some((g) => g.ai.mode === 'combat')) mal.push('attaqué sans raison'); });
+  cas('vente : masqué et vite', (mal, note) => { debut(72, E, 20.5); S.player.masked = true; entre(E); const ev = jusqua((l) => l.some((e) => e.type === 'alarm_started'), 15); if (!ev) mal.push('cagoule ignorée'); const v = vide('lot_encheres', 3, 60); note.push(`3 lots en ${v.toFixed(0)} s`, `sac ${S.player.bag.map((g) => g.kind)}`, `${gardes(E).length} gardes debout`); if (S.player.bag.filter((g) => g.kind === 'oeuvre_rare').length !== 1) mal.push('pas une pièce rare exactement'); sort(E); joue(0.5); if (bilan()?.outcome !== 'victoire') mal.push(JSON.stringify(bilan())); joue(32); if (S.police.level < 2) mal.push(`police ${S.police.level}`); });
+  // --- Le butin : rien ne se perd, rien ne se paie deux fois
+  const dollars = () => S.player.cash + S.resources.money + S.finance.dirty, ramasse = (c) => { ordre(moi(), { type: 'ramasser', containerId: c.id }); return joue(16); };
+  cas('butin : sac plein, le reste attend dans son lot, même après une sauvegarde', (mal, note) => {
+    debut(91, E, 21, 0); S.player.supplies = S.player.supplies.filter((x) => x !== 'grand_sac' && x !== 'sac'); moi().weapon.id = 'poings'; entre(E, 'cour'); calme(E); vide('lot_encheres', 3, 90);
+    if (S.player.bag[0]?.kind !== 'oeuvre_rare') mal.push('l\'œuvre rare n\'est pas au sac'); const lots = () => boites('lot_encheres').filter((c) => reste(c).length), n = lots().length; if (n !== 2) return void mal.push(`${n} lots laissés`);
+    const ev = ramasse(lots()[0]); if (!ev.some((e) => e.type === 'order_failed' && e.reason === 'sac_plein') || lots().length !== n) mal.push('pas refusé, ou perdu'); const p = relit(); if (p || lots().length !== n) return void mal.push(`perdu à la sauvegarde ${p}`);
+    S.player.bag.splice(0); S.player.supplies.push('grand_sac'); while (lots().length && !mal.length) { const k = lots().length; ramasse(lots()[0]); if (lots().length === k) mal.push('pas repris'); } note.push(`repris ${S.player.bag.map((g) => g.kind)}`);
+  });
+  cas('butin : tout part dans la camionnette, puis à la planque, une fois', (mal, note) => {
+    debut(92, 'train_fret', 22.5); devant(); const v = V.TRAFIC.spawnVehicle({ state: S, map, rng: { next: () => 0.5, int: (x) => x, range: (x) => x, chance: () => false, pick: (l) => l[0], shuffle: (l) => [...l] }, emit() {}, events: [], lastEvents: [], dt: 0.05 }, { model: 'voiture_b', pos: { x: -226, z: 120.6 }, heading: 1.41, role: 'equipe', mode: 'gare' });
+    calme('train_fret'); va(equipe(), quai); joue(1); vide('wagon', 3, 200); const soute = () => V.SOUTE.cargoOf(S.traffic.vehicles.find((x) => x.id === v.id)); if (S.player.bag.length || S.mission.loot.materials || soute().length < 3) mal.push(`sac ${S.player.bag.length}, coffre ${soute().length}`);
+    const p = relit(); if (p) return void mal.push(p); const n = soute().length, avant = S.finance.goods.length, m = S.traffic.vehicles.find((x) => x.id === v.id), z = S.mission.exitZone; m.pos = { x: z.cx + z.w / 2, z: z.cz + z.d / 2 }; m.prevPos = { ...m.pos }; va(equipe(), { x: m.pos.x + 2.5, z: m.pos.z }); joue(1); const non = refus({ type: 'extract' }); if (non) return void mal.push(non); joue(0.2);
+    if (S.finance.goods.length - avant !== n) mal.push(`${S.finance.goods.length - avant} rangés sur ${n}`); note.push(`${n} objets rangés`);
+  });
+  for (const [nom, fin] of [['il sort, le bilan dit vrai', 'sortie'], ['il rentre au milieu', 'extract'], ['il tombe', 'chute']]) cas(`argent versé une seule fois : ${nom}`, (mal, note) => {
+    debut(93, B, 23); force(B); entre(B); calme(B); const r = ouvre(moi()); if (typeof r !== 'number') return void mal.push(r); joue(0.3); const avant = dollars(), stat = S.stats.argent_sale_gagne; let dit = 0; vide('casier_banque', 6, 80); dit = S.mission.memo.gain_coup; if (!(dit > 0)) mal.push('rien en attente');
+    if (dollars() !== avant) mal.push('déjà versé'); if (fin === 'sortie') { sort(B); joue(1); if (Math.abs(bilan().money - dit) > 1) mal.push(`bilan ${bilan().money}`); joue(3); if (Math.abs(dollars() - avant - dit) > 1) mal.push(`reçu ${dollars() - avant}`); }
+    if (fin === 'extract') { sort(B); va(equipe(), { x: S.mission.exitZone.cx + 1.5, z: S.mission.exitZone.cz + 1.5 }); refus({ type: 'extract' }); joue(0.5); }
+    if (fin === 'chute') { for (const u of equipe()) { u.hp = 0; u.life = 'a_terre'; } joue(60); if (dollars() > avant + 1) mal.push(`gardé ${dollars() - avant}`); }
+    if (Math.abs(S.stats.argent_sale_gagne - stat - dit) > 1) mal.push(`gagné ${S.stats.argent_sale_gagne - stat} au lieu de ${dit}`); note.push(`${Math.round(dit)} $`);
+  });
+  cas('vente : discret, par derrière', (mal, note) => { let bien = 0; const n = 6; for (let g = 0; g < n; g++) { debut(73 + g, E, 21, 0); moi().weapon.id = 'poings'; if (!libre(map.towers.find((x) => x.id === site(E).towerId).yard)) return void mal.push('derrière : place prise'); const non = entre(E, 'cour'); if (non) return void mal.push(non); let fouille = false; const v = vide('lot_encheres', 3, 60, () => { fouille ||= moi().action === 'fouille'; }), vu = S.mission.memo.alarme_vente !== undefined; if (!fouille) mal.push('le geste ne se voit pas'); sort(E, 'cour'); joue(0.5); if (bilan()?.outcome === 'victoire' && !vu) bien++; note.push(`${v.toFixed(0)} s ${vu ? 'vu' : 'pas vu'}`); } note.push(`${bien} sur ${n} sans alerte`); if (bien < n / 2) mal.push(note.join(', ')); });
+  cas('vente : traîner dans la réserve se paie', (mal) => { debut(79, E, 21, 0); entre(E, 'cour'); if (!jusqua(() => S.mission.memo.alarme_vente !== undefined, 60)) mal.push('une minute dans la réserve sans être vu'); });
+  cas('vente : derrière, fermé hors du coup', (mal) => { debut(80, E, 13, 0); if (!entre(E, 'cour')) mal.push('ouvert à 13 h'); debut(80, E, 21, 0); S.unlocks = S.unlocks.filter((x) => x !== E); if (!entre(E, 'cour')) mal.push('ouvert sans le jalon'); });
+  cas('vente : abandonnée, puis sauvegardée au milieu', (mal) => { debut(81, E, 21, 0); entre(E, 'cour'); vide('lot_encheres', 1, 30); if (S.mission.kind !== E) mal.push(S.mission.kind); sort(E); joue(0.5); if (bilan()?.outcome !== 'repli') mal.push(JSON.stringify(bilan())); debut(82, E, 21, 0); moi().weapon.id = 'poings'; entre(E, 'cour'); vide('lot_encheres', 2, 30); const p = relit(); if (p) return void mal.push(p); if (ouvertes('lot_encheres').length < 2) mal.push('lots perdus'); vide('lot_encheres', 3, 40); sort(E, 'cour'); joue(0.5); if (bilan()?.outcome !== 'victoire') mal.push(JSON.stringify(bilan())); });
 });
 
 await partie('taxi', () => {

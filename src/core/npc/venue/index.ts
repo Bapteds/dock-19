@@ -1,6 +1,7 @@
 /**
  * Le monde d'un lieu où l'on entre : supermarché, galerie, restaurant, boîte, banque... Tout vient de `VenueDef` et du plan (`SheetLayout.venue`) : un lieu de plus
- * ne demande aucun code. `rules.ts` : fautes, appels, bannissement. `staff.ts` : employés et vigiles. `clients.ts` : la foule. `habits.ts` : qui fait quoi, et quand.
+ * ne demande aucun code. `rules.ts` : fautes, appels, bannissement. `staff.ts` : employés et vigiles. `clients.ts` : la foule. `habits.ts` : qui fait quoi, et quand. `waiter.ts` : celui
+ * que le joueur vient retrouver.
  */
 import type { SimContext, VenueDef } from '../../types';
 import { NPC } from '../../../data';
@@ -17,10 +18,12 @@ import { folkOfVenue, openVenue, stepTrouble } from './rules';
 import { isOut } from './seller';
 import { addWorker, crewMinds, crewOf, stepCrew, stepWorker, workerLook } from './staff';
 
+import { seatWaiters } from './waiter';
 import { yardNear, yardOf, type Place } from './yard';
 
 export { clerkAt } from './staff';
 export { stepSeller } from './seller';
+export { stepWaiters } from './waiter';
 export { absent, folkOfVenue } from './rules';
 
 /** Pas entre deux passages : marcher, puis ce qui se décide une fois par seconde. */
@@ -58,6 +61,7 @@ export function stepVenue(s: Scene): boolean {
   }
   if (tick % SECOND !== 3) return !open.outside;
   stepTrouble(s, venue.id);
+  seatWaiters(s, venue, open, false);
   stepFlow(s, venue, open);
   stepCrew(s, venue, open, clientsOf(s).length === 0);
   return !open.outside;
@@ -79,6 +83,8 @@ function settle(s: Scene, venue: VenueDef, open: Place): void {
   const { npc } = s, { counters, shops } = open.plan.venue!;
   npc.memo.ve_lieu = venue.id;
   for (const w of crewOf(s.ctx.state, venue, counters, shops)) if (npc.memo[`ve_absent_${w.id}`] === undefined && !isOut(s, w.id)) addWorker(s, venue, open, w, true);
+  // Celui qui attend le joueur a choisi sa place avant les autres.
+  seatWaiters(s, venue, open, true);
   if (num(npc.memo, 've_trouble') > s.now || closesIn(venue, clockOf(s.now).hour) <= 0.25) return;
   for (let n = wanted(s, venue); n > 0; n--) if (!addClient(s, venue, open, true)) break;
 }

@@ -49,5 +49,17 @@
   "driveBy": {"accuracy": -0.18, "movingPerSpeed": -0.009, "twoHandedAccuracy": -0.08, "driverShoots": false},
   "garage": {"size": 2, "disguiseCost": 150, "repairCostPerHp": 0.6, "sellMult": 0.6},
   "port": {"near": 120, "far": 190, "hail": 24, "stay": [35, 85], "between": [30, 90], "again": 10, "giveUp": 12, "letOut": 10, "alreadyThere": 0.5},
+  "beyond": {"hold": 20, "late": 10},
+  "backup": {"giveUp": 4, "crossFor": 4, "still": {"time": 5, "reach": 1.5, "leap": 3}, "away": {"from": 45, "leaps": 3, "jam": 35}},
+  "plow": {"after": 2, "pace": 2.5, "hold": 1.5, "near": 4},
+  "trail": {"step": 0.1, "turn": 0.12, "most": 300, "after": 1.5, "twice": 3, "gain": 0.6, "back": 3, "least": 0.5, "jump": 3, "loop": 0.08, "loopTurn": 0.06, "slack": 0.01, "sure": 3},
+  "taxi": {
+    "coming": 28, "late": 30, "giveUp": 75, "near": 24, "spare": 12, "inTheWay": 9, "tucked": 1.7, "aside": 1.3, "truckOut": 13, "truckIn": 18,
+    "hail": {"reach": 90, "step": 2, "brake": 7, "ways": 5}, "patience": {"other": 10, "green": 4}, "creep": 2, "short": 20,
+    "behind": {"side": 1.6, "gap": 6, "line": 14, "cross": 30}, "halted": 0.3, "look": 5, "inLane": 0.5,
+    "merge": 6, "again": 1.5, "tries": 4, "wedged": 30, "dropBy": 12, "fareWaits": 12, "fareTurns": 25, "stuckRide": 40
+  },
+  "mateWait": 60,
+  "cargo": {"near": 200},
   "tints": 8
 }

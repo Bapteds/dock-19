@@ -2,7 +2,8 @@
 import type { PickResult } from '../app/api';
 import { distance, isActive, openRelays, rectCenter, vehicleById } from '../core/query';
 import { VEHICLE_IDS, type EntityId, type GameState, type MapObject, type MissionState, type Unit, type Vec2, type Vehicle, type VehicleId } from '../core/types';
-import { TRAFFIC, VEHICLES } from '../data';
+import { cargoOf } from '../core/world';
+import { ACTIONS, TRAFFIC, VEHICLES } from '../data';
 import { selected, send } from './orders';
 import { store } from './store';
 
@@ -40,6 +41,13 @@ export function aboard(m: MissionState, v: Vehicle): Unit[] {
   return v.seats.flatMap((id) => m.units.filter((u) => u.id === id && u.faction === 'equipe'));
 }
 export const isOurs = (m: MissionState, v: Vehicle): boolean => v.role === 'equipe' || v.role === 'livraison' || aboard(m, v).length > 0;
+
+/** Le butin d'un coup chargé dans la camionnette de l'équipe : « 4 objets, 120 matériaux ». null : rien dedans. */
+export function vanLoot(v: Vehicle | null): string | null {
+  if (!v || v.role !== 'equipe' || v.model !== ACTIONS.livraison.vehicle || v.mode === 'epave') return null;
+  const things = cargoOf(v).length + v.trunk.items.length, materials = Math.floor(v.trunk.materials);
+  return [things && `${things} objet${things > 1 ? 's' : ''}`, materials && `${materials} matériaux`].filter(Boolean).join(', ') || null;
+}
 
 /** Pourquoi on ne peut pas y monter, ou null. */
 export function whyNotBoard(m: MissionState, { model, vehicle: v }: Car): string | null {

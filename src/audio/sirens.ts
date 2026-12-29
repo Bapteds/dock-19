@@ -3,8 +3,8 @@
  * ambulance (grand écart, rapide), pompiers (petit écart, lent). La distance s'entend au niveau, aux aigus et à l'écho des rues.
  */
 import type { EmergencyCall, EmergencyKind, EntityId, GameState, MapDef, Vec2, Vehicle, VehicleId } from '../core/types';
-import { rectCenter } from '../core/query';
-import { CRIME } from '../data';
+import { HOME } from '../core/crime/bases';
+import { nearestBase } from '../core/world';
 import { LoopVoice, type Engine } from './engine';
 import type { LoopId } from './sounds';
 import type { Space } from './space';
@@ -27,6 +27,8 @@ export class Sirens {
   police = 0;
   private readonly voices: Voice[] = [];
   private readonly stopped = new Map<EntityId, number>();
+  /** Base de chaque appel en route, cherchée une seule fois. */
+  private readonly starts = new Map<EntityId, ReturnType<typeof nearestBase>>();
 
   constructor(engine: Engine, private readonly space: Space) {
     for (let i = 0; i < VOICES; i++) this.voices.push({ loop: new LoopVoice(engine, 'sirene_a', engine.world, 0.2, true), key: null, id: 'sirene_a' });
@@ -39,6 +41,7 @@ export class Sirens {
     for (const id of this.stopped.keys()) if (!vehicles.some((v) => v.id === id)) this.stopped.delete(id);
     // Un même appel garde sa voix quand son véhicule entre dans la scène : le son glisse, il ne saute pas.
     const calls = state?.crime.calls ?? [];
+    for (const id of this.starts.keys()) if (!calls.some((c) => c.id === id)) this.starts.delete(id);
     const sources = vehicles.map((v) => this.real(v, dt, calls.find((c) => c.vehicleId === v.id)));
     if (state && map) for (const call of calls) { const s = this.onTheWay(call, state, map); if (s) sources.push(s); }
     this.assign(sources.filter((s) => s.level > 0).sort((a, b) => this.space.distance(a.pos) - this.space.distance(b.pos)));
@@ -54,19 +57,17 @@ export class Sirens {
       level: 0.85 * moving * (rescue && v.role === 'secours' ? Math.max(0, Math.min(1, RESCUE_HOLD + 1 - still)) : 1),
     };
   }
-  /** Pas encore de véhicule : la sirène vient du bout de l'avenue prévue, à l'heure prévue. */
+  /** Pas encore de véhicule : la sirène vient de sa base, la même que dans `crime/bases.ts`, et avance vers le lieu pour y être à l'heure prévue. */
   private onTheWay(call: EmergencyCall, state: GameState, map: MapDef): Source | null {
     const loop = CALL_TONE[call.kind];
     if (!loop || call.vehicleId !== null || call.status !== 'route') return null;
     const left = call.arrivesAt - state.time.now;
     if (left < 0) return null;
-    const { from, speed } = CRIME.emergency, way = map.ways.find((w) => w.id === (from[call.kind] ?? from.police));
-    if (!way) return null;
-    // Le bout de l'avenue le plus proche du lieu ; par les rues, on tourne à angle droit.
-    const { x, z } = call.pos, { band } = way, middle = rectCenter(band);
-    const gate = way.axis === 'z' ? { x: middle.x, z: z < middle.z ? band.cz : band.cz + band.d } : { x: x < middle.x ? band.cx : band.cx + band.w, z: middle.z };
-    const dx = gate.x - x, dz = gate.z - z, share = Math.min(1, (left * speed) / (Math.abs(dx) + Math.abs(dz) || 1));
-    return { key: `c${call.id}`, loop, level: 0.85 * Math.min(1, left / 1.5), rate: 1.01, pos: { x: x + dx * share, z: z + dz * share, level: 0 } };
+    let start = this.starts.get(call.id);
+    if (start === undefined) this.starts.set(call.id, (start = nearestBase(map, HOME[call.kind], call.pos)));
+    if (!start) return null;
+    const { x, z } = call.pos, share = Math.min(1, left / Math.max(1, start.seconds));
+    return { key: `c${call.id}`, loop, level: 0.85 * Math.min(1, left / 1.5), rate: 1.01, pos: { x: x + (start.pos.x - x) * share, z: z + (start.pos.z - z) * share, level: 0 } };
   }
 
   private assign(sources: Source[]): void {

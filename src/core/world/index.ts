@@ -9,6 +9,7 @@ import { DISTRICT_PLAN } from './plan';
 import { addHeat, stepHeat } from './police';
 import { stepShops } from './shops';
 import { warmGrid } from './geometry';
+import { warmBases } from './sector';
 import { stepHomes } from './home';
 import { stepRacketeering } from './racket';
 import { stepRemoteResults } from './remote';
@@ -25,6 +26,8 @@ export { coverAgainst, coverAt, findCover, findPath, footing, gridCell, isWalkab
 export { addHeat, patrolOut, seenByPolice } from './police';
 export { EVENT_GRACE, removeProps } from './population';
 export { isSiteGuard } from './sites';
+/** Objets chargés dans la camionnette de l'équipe, pour l'interface. */
+export { cargoOf } from './prizes';
 /** Combien d'hommes une rue oppose vraiment, et ce qu'elle vaut, pour l'interface. */
 export { backupCount, crowdMen, streetDifficulty, streetFoes, type Foes } from './reserve';
 export { isGuest, roomFor, spawnEnemy } from './spawn';
@@ -57,6 +60,12 @@ export { closeIncident, hasScene, incidentResult, openIncident, openTrap, police
 
 /** Vrai si deux places ne sont pas au même niveau : pont et dessous, étages d'un immeuble, rue. */
 export { apart } from './deck';
+/**
+ * Police et secours par moitié de ville. `nearestBase(map, kind, to)` : la base la plus proche par les rues et ses secondes de route ; `timeFrom` : celles d'une
+ * base donnée ; `basesOf(map.roads)` : toutes, dans un ordre fixe. Aucune ne cherche de trajet : appelables à tout moment.
+ */
+export { isCountry, nearestBase, timeFrom } from './sector';
+export { basesOf, type BaseDef, type BaseKind } from './lines/bases';
 /** Voitures rangées et leur place, planque et biens : ce que le rendu dessine est ce qui bouche la grille. */
 export { parkedCars, type ParkedCar } from './garages';
 /** V4. Commissariat, tribunal, prison. `doorState` : la porte d'une maison vue de dehors. */
@@ -108,6 +117,7 @@ export function initWorld(ctx: SimContext): void {
 export function stepWorld(ctx: SimContext): void {
   // Copie : nos propres événements s'ajoutent à la même liste pendant la lecture.
   const events = ctx.events.slice();
+  warmBases(ctx.map);
   stepHeat(ctx, events);
   stepClashes(ctx);
   // Avant les rues : une défense réussie reprogramme l'assaut avant que son heure ne passe.

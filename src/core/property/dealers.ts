@@ -2,7 +2,7 @@
  * Auto des Lilas, Le Salon et la casse : où ils sont, ce qu'ils vendent, ce qu'une voiture achetée vaudra. L'ancien vendeur (`estate.forSale`) n'est pas ici.
  * Seul fichier à écrire dans `estate.dealers` et `estate.papers`. Lieux et heures : `lieux.json`. Nombres : `estate.json`, `dealers` et `scrapyard`.
  */
-import { CLOCK, ESTATE, MISSIONS, VEHICLES, VENUES } from '../../data';
+import { ASSETS, CLOCK, ESTATE, MISSIONS, VEHICLES, VENUES } from '../../data';
 import { clockOf } from '../city/clock';
 import { dirtyOf } from '../economy';
 import { playerUnit } from '../player/move';
@@ -23,6 +23,8 @@ export const WEEK = CLOCK.weekDays * CLOCK.dayLength;
 const KNOWN = 120, UNSEEN = 50;
 /** Voitures alignées devant la façade : recul et écart de l'une à l'autre. */
 const ROW = { ahead: 3.8, gap: 3.9 };
+/** Libre autour d'une voiture qu'il expose. */
+const CLEAR = 0.3;
 
 // --- Où, quand -------------------------------------------------------------------------------
 
@@ -108,6 +110,33 @@ function offers({ rng }: SimContext, id: SellerId): CarOffer[] {
     return wear < 1 ? { ...offer, wear } : offer;
   });
 }
+type Body = Pose & { model: VehicleId };
+/** Leurs carrosseries se touchent, à `CLEAR` près. Pures données : `traffic` lit déjà ce fichier. */
+function overlap(a: Body, b: Body): boolean {
+  const dx = b.pos.x - a.pos.x, dz = b.pos.z - a.pos.z;
+  // Demi-emprise de `o` sur la direction `h`.
+  const half = (o: Body, h: number) => { const [w, , l] = ASSETS[o.model].size, turn = o.heading - h; return (Math.abs(Math.cos(turn)) * l + Math.abs(Math.sin(turn)) * w) / 2; };
+  return [a.heading, a.heading + Math.PI / 2, b.heading, b.heading + Math.PI / 2]
+    .every((h) => Math.abs(dx * Math.sin(h) + dz * Math.cos(h)) < half(a, h) + half(b, h) + CLEAR);
+}
+/** Seulement sur une place libre : là où une voiture est garée, rien jusqu'au stock suivant. Tout est tiré avant, le hasard ne dépend pas des places. */
+const onFreePlaces = ({ state, map }: SimContext, id: SellerId, list: CarOffer[]): CarOffer[] => list.filter((o) => isFree(state, displayPlaces(state, map, id)[o.place!], o.model));
+/** Aucune voiture de la rue n'y touche. Dans une salle, ou place inconnue : libre. */
+const isFree = (state: GameState, at: Pose | undefined, model: VehicleId): boolean =>
+  !at || at.pos.level !== undefined || !state.traffic.vehicles.some((v) => !v.pos.level && overlap({ ...at, model }, v));
+/**
+ * La voiture essayée est revenue, déjà retirée de la rue : à sa place, sinon sur la place libre la plus proche. Tout est pris : hors de vue, plus à vendre,
+ * jusqu'au stock suivant.
+ */
+export function putBack({ state, map }: SimContext, id: SellerId, index: number): void {
+  const stock = stockOf(state, id), offer = offerOf(state, id, index), places = displayPlaces(state, map, id), own = placeOf(state, id, index), at = places[own];
+  if (!stock || !offer || isFree(state, at, offer.model)) return;
+  const used = new Set(stock.forSale.map((_, i) => placeOf(state, id, i)));
+  const free = places.map((_, i) => i).filter((i) => !used.has(i) && isFree(state, places[i], offer.model)).sort((a, b) => distance(places[a].pos, at.pos) - distance(places[b].pos, at.pos))[0];
+  if (free === undefined) { removeOffer(state, id, index); return; }
+  // Les autres gardent leur place. Liste neuve : ceux qui gardent l'ancienne voient qu'elle a changé.
+  stock.forSale = stock.forSale.map((o, i) => ({ ...o, place: i === index ? free : placeOf(state, id, i) }));
+}
 /** Une fois par seconde : le stock naît à la première visite, puis change loin des yeux. Un essai en cours le fige. */
 export function stepStock(ctx: SimContext): void {
   const { state, map } = ctx, unit = playerUnit(state), { now } = state.time;
@@ -117,7 +146,7 @@ export function stepStock(ctx: SimContext): void {
     if (!b || state.estate.testDrive?.dealerId === id || (stock && now < stock.changesAt)) continue;
     const gap = distance(unit.pos, frontPoint(b, 0));
     if (gap > KNOWN || (stock && gap < UNSEEN)) continue;
-    const fresh: DealerState = { forSale: offers(ctx, id), changesAt: now + (id === 'casse' ? ESTATE.scrapyard : ESTATE.dealers[id]).refreshInterval };
+    const fresh: DealerState = { forSale: onFreePlaces(ctx, id, offers(ctx, id)), changesAt: now + (id === 'casse' ? ESTATE.scrapyard : ESTATE.dealers[id]).refreshInterval };
     if (stock?.theftAt !== undefined && stock.theftAt > now) fresh.theftAt = stock.theftAt;
     (state.estate.dealers ??= {})[id] = fresh;
   }

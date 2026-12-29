@@ -29,6 +29,10 @@ const INSIDE: Partial<Record<VenueKind, { loop: 'foule' | 'murmure'; level: numb
   hopital: { loop: 'murmure', level: 0.2, every: [9, 9], gain: 0 },
   salon_auto: { loop: 'murmure', level: 0.12, every: [9, 9], gain: 0 },
 };
+/** La salle des ventes : on parle bas, quelqu'un relance, et une fois sur quatre le maillet tombe. */
+const AUCTION: NonNullable<(typeof INSIDE)['galerie']> = { loop: 'murmure', level: 0.26, sound: 'vente_relance', every: [4, 9], gain: 1 };
+/** Le gros coup est sur la carte, dans ce lieu. */
+const isAuction = (map: MapDef, id: string): boolean => map.sites.some((s) => s.towerId === id && s.spots.some((p) => p.kind === 'lot_encheres'));
 /** Part de la foule entendue quand personne n'est encore là : le lieu respire. Trois quarts des clients suffisent à le remplir. */
 const EMPTY = 0.2, FULL = 0.75;
 /** Rideaux qui bougent ensemble : les plus proches seulement, l'un après l'autre. Les autres se fondent dans ceux-là. Secondes. */
@@ -116,7 +120,7 @@ export class VenueSounds {
     return Math.max(EMPTY, Math.min(1, Math.sqrt(calm / Math.max(1, VENUES[id]!.clients * FULL))));
   }
   private updatePeople(gameDt: number, live: GameState | null, map: MapDef | null, here: string | null): void {
-    const data = here ? VENUES[here] : undefined, look = data && INSIDE[data.kind];
+    const data = here ? VENUES[here] : undefined, sale = !!here && !!map && isAuction(map, here), look = sale ? AUCTION : data && INSIDE[data.kind];
     if (!live || !map || (here && !isVenueOpen(live, here))) { this.people.set(0); return this.water.set(0); }
     if (!here || !look) {
       this.water.set(0);
@@ -140,8 +144,12 @@ export class VenueSounds {
     if (this.soundIn > 0 || !look.sound) return;
     this.soundIn = rand(...look.every);
     if (share <= EMPTY / 2) return;
-    const till = this.till(live, map, look.sound === 'caisse_bip');
-    if (till) this.engine.play(look.sound, { at: this.space.place(till, 10), gain: look.gain * rand(0.6, 1), priority: 0 });
+    // Celui qui mène la vente ne change pas de place.
+    const hall = sale ? sheetOf(live, map) : null, till = hall ? hall.plan.venue?.counters[0]?.pos ?? hall.tower.center : this.till(live, map, look.sound === 'caisse_bip');
+    if (!till) return;
+    const at = this.space.place(till, sale ? 16 : 10), sold = sale && Math.random() < 0.25;
+    this.engine.play(look.sound, { at, gain: look.gain * rand(0.6, 1), priority: 0 });
+    if (sold) this.engine.play('vente_maillet', { at, delay: rand(2, 2.8), priority: 0 });
   }
   /** Une autre foule : l'ancienne s'éteint d'abord. */
   private hum(id: 'foule' | 'murmure', level: number, pan: number, cutoff: number): void {

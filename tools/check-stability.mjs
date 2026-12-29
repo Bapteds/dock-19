@@ -88,8 +88,8 @@ T.ancienne.streets.unshift({ id: 'essai_rue', name: "Rue de l'Essai", kind: 'pet
       addBuilding(T, 'essai_boutique', 'boutique_a', [20, 40]); T.people.places.commerce.unshift('essai_boutique');
       T.people.second.count = 300;
     },
-    // 535 d'avant la vague 6, 13 dans les maisons des Lilas, 300 de l'essai.
-    reste: (_map, _q, T) => T.seats === 848 || `${T.seats} habitants au lieu de 848`,
+    // 535 d'avant la vague 6, 82 dans ses maisons neuves (13 aux Lilas, puis 69), 300 de l'essai.
+    reste: (_map, _q, T) => T.seats === 917 || `${T.seats} habitants au lieu de 917`,
   },
 };
 

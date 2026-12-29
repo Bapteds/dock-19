@@ -1,5 +1,6 @@
 {
   "require": {"stat": "quartiers_controles", "target": 3, "properties": 20},
+  "require2": {"stat": "quartiers_tenus", "target": 6, "properties": 30},
   "keep": {"men": 2, "items": 1},
   "points": {"base": 5, "perMillion": 4, "perPrestige": 2},
   "hardness": {"perPrestige": 0.2, "max": 1, "enemies": {"hp": 0.5, "skills": 0.5}},

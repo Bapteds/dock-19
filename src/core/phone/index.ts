@@ -30,6 +30,7 @@ export { phoneInteractions } from './meet';
 export { checkPhoto, photoSubjects } from './photos';
 export { freePlace } from './talk';
 export { possibleIncidents } from './incidents';
+export { appointmentsOf, type Appointment } from './meetings';
 export { pressesRival } from './pacts';
 export { GUIDE, firstName, inDanger, keyFor, spanOf, streetName, whereIs, type Whereabouts } from './people';
 export { deviceOf, handsBusy, isInvited, isPhoneLive, isPhoneOut, networkOf, pactWith, phoneGlow, phonePace } from './read';

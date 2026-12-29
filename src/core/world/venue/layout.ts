@@ -4,7 +4,7 @@
  * `plans.json`, en cases, la façade en bas (+Z) : le lieu tourne ensuite avec son bâtiment. at, size : coin et dimensions du dedans dans l'emprise du
  * modèle. door : case de la porte, sur la façade. back : case de la porte de derrière. rooms : [pièce, x, z, largeur, profondeur]. doors : [sens du
  * passage, x, z]. furniture : [modèle, x, z, quarts de tour, butin]. counters : [nom, usage, place du client, place et regard de l'employé] ;
- * usage vide : un vendeur s'y tient, mais on n'y achète rien (`isDisplay`).
+ * usage vide : il ne vend que des cadeaux (`GIFTS`).
  * spots : [usage, x, z, regard]. shops : [nom, x, z, largeur, profondeur, rideau, standing] ; sans elles, tout le lieu est la boutique `salle`.
  * Un lieu à étages (l'hôtel, `tower` du quartier) : ascenseur et escalier prennent deux cases au milieu de chaque petit côté, ne rien y mettre.
  * Les identifiants et l'ordre des meubles d'une boutique sont figés. Tout ce qui n'est ni pièce ni porte est un mur.
@@ -37,8 +37,6 @@ const servesOver = ({ counters }: Plan, x: number, z: number, w: number, d: numb
 });
 const PLANS = plans as unknown as Record<string, Plan>;
 export const hasPlan = (id: string): boolean => id in PLANS;
-/** Comptoir où l'on regarde sans rien acheter : bijoux, parfums, fleurs. */
-export const isDisplay = (venueId: string, counterId: string): boolean => PLANS[venueId]?.counters.some(([id, use]) => id === counterId && use === null) ?? false;
 
 /** Où l'on se tient dehors, en mètres depuis l'emprise du bâtiment. */
 const STEP = 0.8, YARD = 1;
@@ -57,15 +55,21 @@ export function venueTower(b: BuildingPlacement): TowerDef {
   return tower;
 }
 
+/** Un rectangle du plan, façade en bas, tourné vers la vraie façade. */
+function turnedBox({ rect, side }: Pick<TowerDef, 'rect' | 'side'>, [W, D]: readonly [number, number]) {
+  return (x: number, z: number, w = 1, d = 1): CellRect => {
+    const [u, v, a, b] = ([[x, z, w, d], [z, W - x - w, d, w], [W - x - w, D - z - d, w, d], [D - z - d, x, d, w]] as const)[side];
+    return { cx: rect.cx + 1 + u, cz: rect.cz + 1 + v, w: a, d: b };
+  };
+}
+/** De la case écrite dans `plans.json` à celle de la nappe. */
+export const planCells = (tower: TowerDef) => { const box = turnedBox(tower, PLANS[tower.id].size); return (x: number, z: number): Cell => { const { cx, cz } = box(x, z); return { cx, cz }; }; };
+
 /** `shafts` : ascenseur, escalier et porte de la cour d'un lieu à étages. */
 export function venueSheet(tower: TowerDef, shafts?: Pick<SheetLayout, 'lift' | 'stairs' | 'back'>): SheetLayout {
   const plan = PLANS[tower.id], data = VENUES[tower.id], { rect, side } = tower, r: CellRect = { cx: rect.cx + 1, cz: rect.cz + 1, w: rect.w - 2, d: rect.d - 2 };
   const [W, D] = plan.size;
-  /** Un rectangle du plan, façade en bas, tourné vers la vraie façade. */
-  const box = (x: number, z: number, w = 1, d = 1): CellRect => {
-    const [u, v, a, b] = ([[x, z, w, d], [z, W - x - w, d, w], [W - x - w, D - z - d, w, d], [D - z - d, x, d, w]] as const)[side];
-    return { cx: r.cx + u, cz: r.cz + v, w: a, d: b };
-  };
+  const box = turnedBox(tower, plan.size);
   const cell = (x: number, z: number): Cell => { const { cx, cz } = box(x, z); return { cx, cz }; };
   const up = (x: number, z: number): Vec2 => ({ ...ontoMap(tower, cellCenter(cell(x, z))), level: INSIDE });
   const look = (turn: number): number => ((turn + side) * Math.PI) / 2 + tower.angle, turned = (rot: QuarterTurn): QuarterTurn => ((rot + side) % 4) as QuarterTurn;

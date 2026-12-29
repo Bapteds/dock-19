@@ -879,6 +879,10 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `lampadaire_salon` | 1 × 1 | 0,4 × 1,7 × 0,4 | 150 | aucune | `lumiere` | Lampe sur pied, abat-jour émissif orange. N'arrête pas la marche. |
 | `tapis` | 2 × 2 | 1,9 × 0,02 × 1,9 | 20 | aucune | - | Tapis, posé au sol au milieu de la pièce. |
 | `vitrine_art` | 1 × 1 | 0,8 × 1,7 × 0,8 | 300 | basse | `objet`, `neon` | Vitrine éclairée avec un objet précieux. `objet` = maillage séparé, caché une fois volé. |
+| `vitrine_art_vase` | 1 × 1 | 0,8 × 1,7 × 0,8 | 400 | basse | `objet`, `neon` | Vente aux enchères. Grand vase de porcelaine bleu et blanc sur velours bleu nuit. Même vitrine que `vitrine_art`. `objet` = maillage séparé, caché une fois volé. |
+| `vitrine_art_bronze` | 1 × 1 | 0,8 × 1,7 × 0,8 | 400 | basse | `objet`, `neon` | Vente aux enchères. Petit cheval de bronze cabré sur velours vert. Même vitrine que `vitrine_art`. `objet` = maillage séparé, caché une fois volé. |
+| `vitrine_art_horloge` | 1 × 1 | 0,8 × 1,7 × 0,8 | 400 | basse | `objet`, `neon` | Vente aux enchères. Horloge ancienne, cadran des deux côtés, sur velours violet. Même vitrine que `vitrine_art`. `objet` = maillage séparé, caché une fois volé. |
+| `banque_casiers` | 1 × 1 | 1 × 1,6 × 0,8 | 400 | haute | `porte`, `objet` | Salle des coffres de la banque. Mur de petits coffres, se met bout à bout. `porte` = grand casier, charnière à son origine, tourne sur Y comme `coffre_fort`. `objet` = plateau de billets, d'or et de bijoux, caché une fois vidé. Dos vers -Z. |
 | `statue` | 1 × 1 | 0,7 × 1,9 × 0,7 | 400 | haute | - | Buste sur socle. |
 | `tableau_mural` | 0 × 0 | 1,2 × 0,9 × 0,06 | 60 | aucune | - | Cadre doré, dos vers -Z. Accroché par le rendu à 1,5 m sur un mur haut. |
 | `boitier_alarme` | 0 × 0 | 0,25 × 0,35 × 0,08 | 60 | aucune | `neon` | Boîtier mural, voyant émissif. Accroché par le rendu à 1,4 m près de la porte. |

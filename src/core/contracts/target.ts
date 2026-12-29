@@ -12,6 +12,7 @@ import {
   PERIOD, chief, dismiss, guardUnits, guardsWanted, hiddenNear, isHidden, num, placeOf, post, slotNow, stay, targetUnit, wayOf,
 } from './common';
 import { fight } from './fight';
+import { chooseAddress } from './handover';
 import { mourn } from './vengeance';
 
 const { scene, observe } = MORE, SIGHT = COMBAT.vision.range;
@@ -22,6 +23,7 @@ export function finishJob(ctx: SimContext, c: Contract): void {
   delete c.memo.agitA;
   c.progress = 1;
   c.until = Math.max(c.until, ctx.state.time.now + MORE.act.reportGrace);
+  chooseAddress(ctx, c);
   dismiss(ctx, c.unitIds);
   c.unitIds = [];
 }

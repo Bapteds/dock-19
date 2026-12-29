@@ -1,5 +1,7 @@
 /** Déroulé du braquage, des prises et des défenses de rue. */
 import { ACTIONS, AI, ENEMIES, LOOT, MISSIONS, PLAYER, POLICE, STREETS } from '../../data';
+// Le fichier lui-même : l'index de `ai` ne sort que la réflexion.
+import { afterCar, comesByCar, sendByCar } from '../ai/habit';
 import { giveOrder } from '../combat';
 import { createItem, isManAvailable, rollLoot } from '../economy';
 import { PHONE_OPEN, distance, frontOf, inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
@@ -21,10 +23,11 @@ import {
   checkAction, checkSortieStart, endAction, endSortie, inActionRange, noteEvents, startAction, startSortie, stepSortie,
 } from './sortie';
 import { isTargeted } from './remote';
-import { holdBack } from './reserve';
+import { ROOM_AFTER, chiefOf, noteFall } from './chief';
+import { heldBack, holdBack } from './reserve';
 import { breakDeal, isTrading } from './shops';
 import { isSiteGuard } from './sites';
-import { isGuest, isHidden, isOnHisOwn, otherEntries, ownTeam, spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
+import { isGuest, isHidden, isOnHisOwn, otherEntries, ownTeam, roomFor, spawnEnemy, spawnGroup, spawnTeam, squadList } from './spawn';
 import { stepRadio } from './phone';
 import { stepScenes } from './scenes';
 import { isAtPeace } from './spots';
@@ -348,15 +351,20 @@ function readEvents(ctx: SimContext, mission: MissionState, events: readonly Gam
         break;
       case 'unit_down':
       case 'unit_died':
+        noteFall(state, mission, e);
         addBody(ctx, mission, e);
         break;
       case 'reinforcements_called':
-        callReinforcements(mission, unitById(state, e.unitId)?.ai?.streetId ?? mission.streetId);
+        callReinforcements(ctx, mission, unitById(state, e.unitId)?.ai?.streetId ?? mission.streetId);
         break;
       case 'gang_broken': {
         // En défense, seule la vague présente fuit : la suivante arrive quand même.
-        if (mission.kind === 'defense' && e.streetId === mission.streetId) break;
         const r = frontOf(mission, e.streetId).reinforcements;
+        if (mission.kind === 'defense' && e.streetId === mission.streetId) {
+          // La dernière : ceux qui attendaient dehors repartent avec elle.
+          if (r.left === 0) holdBack(mission, e.streetId, []);
+          break;
+        }
         r.left = 0;
         r.nextAt = null;
         break;
@@ -366,9 +374,14 @@ function readEvents(ctx: SimContext, mission: MissionState, events: readonly Gam
   }
 }
 
-function callReinforcements(mission: MissionState, streetId: StreetId): void {
+function callReinforcements(ctx: SimContext, mission: MissionState, streetId: StreetId): void {
   const r = frontOf(mission, streetId).reinforcements;
-  if (r.left > 0 && r.nextAt === null) r.nextAt = mission.elapsed + MISSIONS.reinforcementDelay;
+  if (r.left <= 0 || r.nextAt !== null) return;
+  r.nextAt = mission.elapsed + MISSIONS.reinforcementDelay;
+  // Leur voiture part dès l'alerte ; ceux qui n'y tiennent pas viennent à pied, à l'heure habituelle.
+  if (mission.kind === 'prise' && mission.streetId === streetId && comesByCar(ctx.state.streets[streetId].gang)) {
+    sendByCar(ctx, mission, streetSquad(ctx, streetId, STREETS[streetId].reinforcement));
+  }
 }
 
 function addBody(ctx: SimContext, mission: MissionState, e: EventOf<'unit_down'> | EventOf<'unit_died'>): void {
@@ -526,11 +539,13 @@ function stepReinforcements(ctx: SimContext, mission: MissionState): void {
   // Le chef ne vient qu'avec la dernière vague.
   const squad = defense
     ? streetSquad(ctx, mission.streetId, data.gang, MISSIONS.defense.waveSizeMult).filter((e) => !isBoss(e) || r.left === 1)
-    : streetSquad(ctx, mission.streetId, data.reinforcement);
+    : afterCar(mission) ?? streetSquad(ctx, mission.streetId, data.reinforcement);
   // Une entrée de plus à chaque vague. En ville, sans entrée hors de vue, on réessaie au pas suivant.
-  if (!spawnGroup(ctx, mission, squad, 'assaut', street.reinforcementSpawns, wave, home, 'gang')) return;
+  if (squad.length && !spawnGroup(ctx, mission, squad, 'assaut', street.reinforcementSpawns, wave, home, 'gang')) return;
   r.left--;
   r.nextAt = null;
+  // Cet appel est servi : le renfort suivant de la même prise a droit au sien, en voiture ou à pied.
+  delete memo.auto_pour;
   if (defense) {
     memo.vague = wave;
     memo.vague_finie = false;
@@ -538,6 +553,25 @@ function stepReinforcements(ctx: SimContext, mission: MissionState): void {
     frontOf(mission, mission.streetId).gangMorale = AI.gangMoraleStart;
     if (r.left > 0) r.nextAt = mission.elapsed + MISSIONS.defense.waveInterval;
   }
+}
+
+/**
+ * Défense : ceux de la vague qui n'ont pas eu de place entrent dès qu'il y en a une. Plus aucun assaillant debout et toujours pas de
+ * place : on les attend encore `ROOM_AFTER` secondes en tout, puis ils renoncent.
+ */
+function stepWave(ctx: SimContext, mission: MissionState): void {
+  const { memo, streetId } = mission, held = mission.sortie && mission.kind === 'defense' ? heldBack(mission, streetId) : [];
+  if (!held.length) return;
+  const r = frontOf(mission, streetId).reinforcements, street = ctx.map.streets[streetId];
+  if (r.left === 0 && gangFighting(mission) === 0) memo.vague_attend = Number(memo.vague_attend ?? 0) + ctx.dt;
+  if (Number(memo.vague_attend ?? 0) >= ROOM_AFTER || isAtPeace(ctx.state, ctx.state.streets[streetId].gang, streetId)) {
+    holdBack(mission, streetId, []);
+    return;
+  }
+  if (roomFor(ctx, mission, 1) < 1) return;
+  // `spawnGroup` remet dehors ceux qui n'entrent toujours pas.
+  holdBack(mission, streetId, []);
+  if (!spawnGroup(ctx, mission, held.map((h) => h.enemy), 'assaut', street.reinforcementSpawns, 1, rectCenter(street.captureZone), 'gang')) holdBack(mission, streetId, held);
 }
 
 function updateObjectives(ctx: SimContext, mission: MissionState): void {
@@ -576,14 +610,14 @@ function updateObjectives(ctx: SimContext, mission: MissionState): void {
     const left = gangFighting(mission);
     setObjective(ctx, mission, 'eliminer_gang', total - left, Math.max(1, total),
       left === 0 && frontOf(mission, mission.streetId).reinforcements.nextAt === null
-      && (!mission.sortie || mission.sortie.fronts[mission.streetId].deployed));
+      && (!mission.sortie || (mission.sortie.fronts[mission.streetId].deployed && !heldBack(mission, mission.streetId).length && !chiefOf(ctx.state, mission, mission.streetId))));
     stepHold(ctx, mission);
     return;
   }
   const arrived = Number(memo.vague ?? 0);
   const { left, nextAt } = frontOf(mission, mission.streetId).reinforcements;
   const broken = left === 0 && nextAt === null;
-  const clear = gangFighting(mission) === 0;
+  const clear = gangFighting(mission) === 0 && !heldBack(mission, mission.streetId).length;
   const target = MISSIONS.defense.waves;
   const progress = clear ? (broken ? target : arrived) : Math.max(0, arrived - 1);
   setObjective(ctx, mission, 'repousser_vagues', progress, target, clear && broken);
@@ -604,16 +638,19 @@ function stepHold(ctx: SimContext, mission: MissionState): void {
   let held = Number(memo.tenue);
   if (team && !gang) held += ctx.dt;
   else if (!team) held -= ctx.dt;
-  // En ville, la rue du chef ne tombe pas tant qu'il est debout et se bat.
-  const boss = mission.sortie ? mission.units.find((u) => isBoss(u.enemy) && u.ai?.streetId === mission.streetId && isFighting(u)) : undefined;
+  // La rue du chef ne tombe pas tant qu'il n'est pas à terre. En ville, même s'il n'est pas encore entré ou s'il s'est enfui : il viendra.
+  const due = mission.sortie ? chiefOf(ctx.state, mission, mission.streetId) : null;
+  const boss = due ?? mission.units.find((u) => isBoss(u.enemy) && u.ai?.streetId === mission.streetId && (mission.sortie ? isFighting(u) : isActive(u)));
   held = Math.max(0, Math.min(boss ? holdTime - 1 : holdTime, held));
   memo.chef = boss && held >= holdTime - 1 ? boss.name : null;
+  if (due && !due.unit) memo.chef_vient = true;
+  else delete memo.chef_vient;
   memo.tenue = held;
   memo.dispute = team > 0 && gang > 0;
   if (held > 0) {
     goLoud(ctx, mission);
     // Le gang ne laisse pas sa rue sans réagir.
-    callReinforcements(mission, mission.streetId);
+    callReinforcements(ctx, mission, mission.streetId);
   }
   // Marge d'arrondi : 400 pas de 0,05 s ne font pas exactement 20.
   const done = held >= holdTime - ctx.dt / 2;
@@ -774,6 +811,7 @@ export function objectiveText(state: GameState, o: Objective): string {
       return o.done ? 'Gang éliminé' : `Éliminer le gang (${o.progress}/${o.target})`;
     case 'tenir_zone':
       if (o.done) return 'La rue est à nous';
+      if (typeof memo.chef === 'string' && memo.chef_vient === true) return `${memo.chef} arrive : garde la zone`;
       if (typeof memo.chef === 'string') return `${memo.chef} tient encore la rue : mets-le à terre`;
       if (memo.dispute) return 'Zone disputée : chasser le gang';
       return Number(memo.tenue) > 0 ? `Tenir la zone (${o.progress}/${o.target} s)` : 'Prendre position dans la zone';
@@ -824,6 +862,7 @@ export function stepMission(ctx: SimContext, events: readonly GameEvent[]): void
   stepDepartures(ctx, mission);
   stepAlarm(ctx, mission);
   stepReinforcements(ctx, mission);
+  stepWave(ctx, mission);
   stepPolice(ctx, mission);
   if (mission.sortie) stepSortie(ctx, mission, events);
   if (mission.kind !== 'sortie') updateObjectives(ctx, mission);

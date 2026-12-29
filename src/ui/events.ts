@@ -1,6 +1,6 @@
 /** Ce que le joueur doit apprendre des événements de la partie : annonces, messages, répliques. */
-import type { BarkId, GameEvent, GameState, HomeFact, LootDrop, ReputationCause } from '../core/types';
-import { isChiefDown, manById, unitById } from '../core/query';
+import type { BarkId, GameEvent, GameState, HomeFact, LootDrop, ReputationCause, Unit, Vec2 } from '../core/types';
+import { distance, isActive, isChiefDown, manById, unitById } from '../core/query';
 import { watchedFoes } from '../core/combat/remote';
 import { homeFacts } from '../core/world';
 import { DISTRICT_IDS, PLAYER_ID } from '../core/types';
@@ -9,12 +9,12 @@ import { hero, spotted } from './direct';
 import { adviceLine, countdown } from './places';
 import { propertyName } from './estate';
 import { cameFrom, openHospital, openSentence } from './hospital';
-import { BUSINESS, CITY, CROWD, DISTRICTS, FINANCE, GANGS, GOODS, LOOT, MEN, MILESTONES, MISSIONS, NPC, SHOPS, STREETS, VEHICLES } from '../data';
+import { AI, BUSINESS, CITY, CROWD, DISTRICTS, ENEMIES, FINANCE, GANGS, GOODS, LOOT, MEN, MILESTONES, MISSIONS, NPC, SHOPS, STREETS, VEHICLES } from '../data';
 import type { Overlay } from './overlay';
 import { guardClicks } from './input';
 import { store } from './store';
 import { selectAll, selected } from './orders';
-import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, agree, clock, dec, emptyText, foesText, inner, int, isFlat, itemData, missionTitle, money, pct, targetName, theStreet, unlockName } from './text';
+import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, agree, clock, dec, emptyText, foesText, inner, int, isFlat, itemData, missionTitle, money, of, pct, targetName, theStreet, unlockName } from './text';
 import { discovered, placeWorth, refresh, rewarm } from './map';
 import { PHONE_OPEN, V4_OPEN, civicOf } from '../core/query';
 import { handleV4 } from './events-v4';
@@ -34,9 +34,23 @@ const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string | reado
   renforts: 'Ramenez du monde !', fuite: 'On se tire !', panique: 'Au secours !', police: 'Police ! Lâchez ça !',
   repli_suite: ['À nous, on suit !', 'On recule aussi !'], bond: ['Avance, je couvre !', 'Vas-y, je te couvre !'], desordre: ['On est coupés !', 'On n\'est plus ensemble !'],
 };
+/** Un chef ne dit pas ce qu'il fait : il donne l'ordre. */
+const CHIEF_BARKS: Partial<typeof BARKS> = { contourne: ['Contournez-les !', 'Par les côtés !'], bond: 'Avancez, on couvre !' };
 /** Les variantes alternent. */
 let said = 0;
-const barkOf = (kind: keyof typeof BARKS): string => { const text = BARKS[kind]; return typeof text === 'string' ? text : text[said++ % text.length]!; };
+const barkOf = (kind: keyof typeof BARKS, chief: boolean): string => { const text = (chief ? CHIEF_BARKS[kind] : undefined) ?? BARKS[kind]; return typeof text === 'string' ? text : text[said++ % text.length]!; };
+/** La manœuvre déjà entendue, par son heure : le chef la crie, un homme la répète, une seule bulle. */
+let heardPlan: string | null = null;
+/** L'ordre crié en ce moment par un gang qui se coordonne. Notes posées par `core/ai/coordination.ts`. null : chacun parle pour soi. */
+const planOf = (s: GameState, kind: keyof typeof BARKS): string | null => {
+  const m = s.mission;
+  return m && (kind === 'contourne' || kind === 'bond') && m.memo.coord_ph === 'annonce' ? `${m.id}|${m.memo.coord_a}` : null;
+};
+/** Quelqu'un de l'équipe est à portée de sa voix : le personnage, sinon un de ses hommes. */
+const inEarshot = (s: GameState, by: Unit): boolean => {
+  const me = hero(s);
+  return (me ? [me] : s.mission!.units.filter((u) => u.faction === 'equipe' && isActive(u))).some((u) => distance(u.pos, by.pos) <= AI.hearingRange);
+};
 /** Phrases qui apprennent quelque chose au joueur : elles passent avant les autres. */
 const INFORMS = new Set<keyof typeof BARKS>(['renforts', 'fuite', 'police', 'repli', 'repli_suite', 'bond', 'desordre', 'contourne']);
 /** Il répond à un bonjour : poli, puis content de le voir. */
@@ -51,6 +65,9 @@ function crowdNote({ mission }: GameState, faction: string): string {
   const { nombre, nombre_a: at } = mission?.memo ?? {};
   return faction === 'gang' && mission && typeof nombre === 'number' && mission.elapsed - Number(at) < 1 ? `, dont ${nombre} parce que vous êtes nombreux` : '';
 }
+/** Un de ceux qui viennent d'arriver : l'événement ne dit ni leur gang, ni comment ils sont venus. */
+const arrived = (s: GameState, pos: Vec2): Unit | null => (s.mission?.units ?? []).filter((u) => u.faction === 'gang' && isActive(u))
+  .reduce<Unit | null>((best, u) => (best && distance(best.pos, pos) <= distance(u.pos, pos) ? best : u), null);
 let lastArrival = { faction: '', at: 0 };
 /** Sans l'argent, qui a sa propre couleur. */
 function lootText(loot: LootDrop): string {
@@ -114,11 +131,18 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
       }
       case 'bark': {
         const by = unitById(state, e.unitId);
-        if (!by?.visible) break;
+        if (!by) break;
+        const chief = by.enemy !== null && !!ENEMIES[by.enemy].boss, plan = planOf(state, e.kind);
+        if (plan !== null && plan === heardPlan) break;
+        // Les autres cris d'un homme caché restent cachés.
+        if (!by.visible && !(chief && plan !== null)) break;
         // Il l'a vu, mais il lui dit de partir : personne n'est encore appelé.
         const warns = e.kind === 'repere' && isWarning(state, by);
         if (warns && isAttacked(state)) break;
-        overlay.bark(warns ? 'Dégage d\'ici !' : barkOf(e.kind), e.unitId, e.pos, warns || INFORMS.has(e.kind));
+        const text = warns ? 'Dégage d\'ici !' : barkOf(e.kind, chief);
+        const shown = (by.visible && overlay.bark(text, e.unitId, e.pos, warns || INFORMS.has(e.kind)))
+          || (chief && plan !== null && inEarshot(state, by) && overlay.shout(text, by));
+        if (shown && plan !== null) heardPlan = plan;
         break;
       }
       case 'mission_started':
@@ -194,15 +218,18 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
           store.announce(`Police, niveau ${e.to}`, POLICE_TEXT[e.to] ?? '', 'police', 3);
         }
         break;
-      case 'reinforcements_arrived':
-        if (state.mission) overlay.arrive(e.faction, e.count, e.pos, state.mission);
+      case 'reinforcements_arrived': {
+        // Venus en voiture, ils ont déjà leur flèche et leur étiquette, jusqu'à ce qu'ils descendent.
+        const by = e.faction === 'gang' ? arrived(state, e.pos) : null;
+        if (state.mission && by?.ai?.memo.auto === undefined) overlay.arrive(e.faction, e.count, e.pos, state.mission);
         // La montée de niveau vient de le dire : la flèche suffit.
         if (e.faction === 'police' && (state.mission?.sortie || events.some((x) => x.type === 'police_level_changed'))) break;
         // Garnison et renforts entrent parfois à deux secondes d'écart : une annonce, chaque entrée garde sa flèche.
         if (e.faction === lastArrival.faction && state.time.now >= lastArrival.at && state.time.now - lastArrival.at < ARRIVAL_GAP && !crowdNote(state, e.faction)) break;
         lastArrival = { faction: e.faction, at: state.time.now };
-        store.announce(e.faction === 'police' ? 'La police est là' : 'Renforts ennemis', `${e.count} homme${e.count > 1 ? 's' : ''}${crowdNote(state, e.faction)}`, e.faction, 1);
+        store.announce(e.faction === 'police' ? 'La police est là' : by?.gang ? `Renforts ${of(GANGS[by.gang].name)}` : 'Renforts ennemis', `${e.count} homme${e.count > 1 ? 's' : ''}${crowdNote(state, e.faction)}`, e.faction, 1);
         break;
+      }
       case 'gang_broken':
         store.announce('Le gang craque', 'Les survivants s\'enfuient', 'equipe');
         break;

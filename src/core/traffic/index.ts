@@ -8,6 +8,7 @@
  * `calls` : V4, secours et voitures de contrat, sur les mêmes voies. `damage` : chocs, feu, explosion, personnes renversées. `common` : formes et collisions.
  */
 import { manoeuvre, streetPath, warmPaths } from './plan';
+import { rehearseBackup } from './backup';
 import { TRAFFIC, VEHICLES } from '../../data';
 import { placeForReturn } from '../property/places';
 import { angleDelta, clamp, distance, isActive, isUpstairs, plateOf, rectCenter } from '../query';
@@ -17,7 +18,7 @@ import type {
   EntityId, GameState, MissionState, Order, Pose, RejectReason, SimContext, StoredVehicle, TrafficCommand, TrafficState, Unit,
   Vec2, Vehicle, VehicleId,
 } from '../types';
-import { rehearseCall, stepCalls, stepTowed } from './calls';
+import { liftOn, rehearseCall, stepCalls, stepTowed } from './calls';
 import { checkBoard, makeVehicle, park, seat, sit, stepExits, takeWheel } from './boarding';
 import { slide, warmYard } from './bump';
 import { bodyDistance, driverOf, driveStyleOf, fromLocal, hasCrew, isBought, isCalled, isHired, isParked, isPushed, outOfOrder, shapeOf, spillTrunk, unitIn, vm, warmTouch, type DriveInputAide } from './common';
@@ -84,6 +85,7 @@ function rehearse(real: SimContext): void {
     const car = makeVehicle(ctx, 'voiture_a', pointAt(lane, at), headingAt(lane, at), 'police', 'conduit'), back = project(other, car.pos).at;
     rehearseCall(ctx, i % 2 ? 'ambulance' : 'voiture_police', car.pos);
     rehearseTaxi(ctx, car.pos);
+    if (i % 3 === 0) rehearseBackup(ctx, pointAt(far, far.length / 2));
     streetPath(ctx, car, pointAt(far, far.length / 2), [], i % 2 === 0);
     // Une fois sur deux, il part serré contre quelque chose.
     manoeuvre(ctx, car, [-3, 0, 3, 6, 9].map((d) => ({ ...pointAt(other, back + d), h: headingAt(other, back + d) })), 0.4, i % 2 ? [{ ...fromLocal(car, 0, 1.8), r: 1, vx: 0, vz: 0, soft: false, id: 0 }] : []);
@@ -279,10 +281,13 @@ export function spawnVehicle(ctx: SimContext, spec: VehicleSpec): Vehicle | null
       const at = clamp(q.at + l / 2, l, lane.length - 1), p = pointAt(lane, at), h = headingAt(lane, at);
       gap = q.gap;
       laneId = lane.id;
-      pos = { x: p.x - (Math.sin(h) * l) / 2, z: p.z - (Math.cos(h) * l) / 2 };
+      pos = liftOn(map, lane, { x: p.x - (Math.sin(h) * l) / 2, z: p.z - (Math.cos(h) * l) / 2 });
       heading = h;
     }
     if (laneId < 0) return null;
+  } else if (spec.mode === 'conduit' && pos.level === undefined && map.deck.size) {
+    const lane = lanesAround(map, pos, 1).find((o) => { const q = project(o, pos); return o.level === 1 && q.gap < 1 && Math.abs(angleDelta(headingAt(o, q.at), heading)) < 0.3; });
+    if (lane) pos = liftOn(map, lane, { ...pos });
   }
   // Une voiture de l'équipe : quelqu'un debout à côté, un client devant l'étalage par exemple, ne prend pas la place. Dessous, si.
   const ours = laneId < 0 && spec.role === 'equipe';

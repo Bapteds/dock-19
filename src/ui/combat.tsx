@@ -6,7 +6,8 @@ import { estimateHit } from '../core/combat';
 import { piercing } from '../core/combat/hit';
 import { checkCommand } from '../core/sim';
 import { coverAt, objectiveText } from '../core/world';
-import { BONUSES, COMBAT, ENEMIES, GEAR, MEN, POLICE, VEHICLES, WEAPONS } from '../data';
+import { BONUSES, COMBAT, ENEMIES, GANGS, GEAR, MEN, POLICE, VEHICLES, WEAPONS } from '../data';
+import { gangToName } from './blame';
 import { aboard, carAt, isOurs, riding, whyNotBoard } from './cars';
 import { Bag, Dashboard, HudButtons, OnSite, Stroll, risk } from './city';
 import { Icon } from './icons';
@@ -422,7 +423,7 @@ function Tooltip() {
       return (
         <div class={`cible ${u.faction}`}>
           <p class="cible-nom"><b>{u.name}</b><span class="chiffre">{u.life === 'actif' ? `${Math.ceil(u.hp)}/${Math.round(u.stats.maxHp)}` : 'à terre'}</span></p>
-          {hostile && u.enemy && <p class="doux">{ENEMIES[u.enemy].name === u.name ? '' : `${ENEMIES[u.enemy].name}, `}{WEAPONS[u.weapon.id].name.toLowerCase()}</p>}
+          {hostile && u.enemy && <p class="doux">{ENEMIES[u.enemy].name !== u.name ? `${ENEMIES[u.enemy].name}, ` : gangToName(u) ? `${GANGS[gangToName(u)!].name}, ` : ''}{WEAPONS[u.weapon.id].name.toLowerCase()}</p>}
           {hostile && isActive(u) && <Odds units={units} target={u} />}
           {action}
         </div>

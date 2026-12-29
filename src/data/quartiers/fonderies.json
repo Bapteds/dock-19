@@ -1,7 +1,28 @@
 {
   "id": "fonderies",
   "name": "Les Fonderies",
-  "district": {"contour":[[-346,22],[-262,-8],[-225,-18],[-170,14],[-90,26],[-88,90],[-90,174],[-190,172],[-300,150],[-344,140],[-338,90]],"look":"port","gang":null,"walkers":18,"traffic":0.6,"looks":{"passant_1":12,"passant_2":8,"passant_3":14,"passant_docker":40,"passante_1":10,"passante_2":6,"passante_3":10,"passante_chic":0},"controlledIncomeMult":1,"controlledAttackMult":1,"neighbors": ["banlieue", "port", "zone"], "lootWeights":{}},
+  "district": {"contour":[[-346,22],[-262,-8],[-225,-18],[-170,14],[-90,26],[-88,90],[-90,174],[-190,172],[-300,150],[-344,140],[-338,90]],"look":"port","gang": "ferrailleurs", "boss": "contremaitre", "bossStreet": "fonderies_prise_forges","walkers":18,"traffic":0.6,"looks":{"passant_1":12,"passant_2":8,"passant_3":14,"passant_docker":40,"passante_1":10,"passante_2":6,"passante_3":10,"passante_chic":0},"controlledIncomeMult": 1.2,"controlledAttackMult": 1.6,"neighbors": ["banlieue", "port", "zone"], "lootWeights": {"fusil_pompe": 8, "gilet_lourd": 4}},
+  "fronts": {
+    "fonderies_prise_fret": {"street": "fonderies_fret", "after": "pied_a_terre", "name": "Rue du Fret", "relay": "fonderies_entrepot_fret", "difficulty": 4, "incomePerMinute": 9, "influencePerMinute": 0.5, "captureInfluence": 28, "watch": {"frappe": 2, "docker": 2}, "gang": {"frappe": 3, "cogneur": 4, "docker": 4}, "reinforcement": {"cogneur": 1, "docker": 1}, "reinforcementWaves": 1, "crates": 3,
+      "area": {"cx": -214, "cz": 75, "w": 120, "d": 95}, "spawn": {"cx": -107, "cz": 87, "w": 4, "d": 6}, "exit": {"cx": -108, "cz": 83, "w": 5, "d": 14}, "capture": {"cx": -169, "cz": 116, "w": 16, "d": 18},
+      "enemies": [[-174.5, 133.5], [-168.5, 130.5], [-150.5, 123.5], [-152.5, 118.5], [-172.5, 123.5], [-168.5, 135.5], [-148.5, 128.5], [-154.5, 113.5], [-174.5, 128.5], [-146.5, 119.5]], "reinforcements": [[-195.5, 123.5], [-195.5, 138.5], [-186.5, 156.5], [-207.5, 126.5]], "police": [[-141.5, 149.5], [-180.5, 85.5], [-141.5, 85.5], [-139.5, 163.5]],
+      "cars": [{"rect": {"cx": -163, "cz": 98, "w": 2, "d": 5}, "rot": 0}, {"rect": {"cx": -150, "cz": 142, "w": 2, "d": 5}, "rot": 2}], "blocks": [{"rect": {"cx": -158, "cz": 97, "w": 3, "d": 1}, "rot": 0}, {"rect": {"cx": -162, "cz": 96, "w": 3, "d": 1}, "rot": 0}],
+      "civilians": [[-167.5, 101.5], [-158.5, 114.5], [-164.5, 132.5], [-150.5, 135.5], [-160.5, 147.5]], "patrol": [[-158.5, 111.5], [-162.5, 134.5], [-159.5, 141.5], [-169.5, 118.5]], "containers": [[-173, 126], [-149, 120], [-167, 137], [-146, 135]]},
+    "fonderies_prise_fourneaux": {"street": "fonderies_fourneaux_2", "after": "pied_a_terre", "name": "Rue des Hauts-Fourneaux", "relay": "fonderies_bloc_maison_1", "difficulty": 5, "incomePerMinute": 12, "influencePerMinute": 0.6, "captureInfluence": 32, "watch": {"frappe": 2, "docker": 3}, "gang": {"frappe": 3, "cogneur": 4, "docker": 6}, "reinforcement": {"cogneur": 1, "docker": 2}, "reinforcementWaves": 1, "crates": 3,
+      "area": {"cx": -259, "cz": -40, "w": 88, "d": 114}, "spawn": {"cx": -249, "cz": -28, "w": 4, "d": 6}, "exit": {"cx": -250, "cz": -32, "w": 5, "d": 14}, "capture": {"cx": -203, "cz": 15, "w": 16, "d": 18},
+      "enemies": [[-180.5, 22.5], [-205.5, 27.5], [-184.5, 19.5], [-204.5, 32.5], [-185.5, 14.5], [-208.5, 23.5], [-189.5, 9.5], [-208.5, 37.5], [-183.5, 39.5], [-201.5, 35.5]], "reinforcements": [[-213.5, 43.5], [-225.5, 58.5], [-216.5, 67.5], [-177.5, -10.5]], "police": [[-231.5, 5.5], [-224.5, -3.5], [-196.5, 64.5], [-185.5, 62.5]],
+      "cars": [{"rect": {"cx": -218, "cz": 9, "w": 5, "d": 2}, "rot": 1}, {"rect": {"cx": -190, "cz": 46, "w": 2, "d": 5}, "rot": 2}], "blocks": [{"rect": {"cx": -219, "cz": 2, "w": 1, "d": 3}, "rot": 3}, {"rect": {"cx": -220, "cz": 6, "w": 1, "d": 3}, "rot": 3}],
+      "civilians": [[-213.5, 14.5], [-198.5, 11.5], [-197.5, 31.5], [-184.5, 39.5], [-195.5, 46.5]], "patrol": [[-201.5, 8.5], [-196.5, 34.5], [-195.5, 40.5], [-203.5, 21.5]], "containers": [[-184, 26], [-207, 30], [-188, 10], [-205, 44]]},
+    "fonderies_prise_forges": {"street": "fonderies_forges_1", "after": "pied_a_terre", "name": "Rue des Forges", "relay": "fonderies_bloc_maison_4", "difficulty": 6, "incomePerMinute": 14, "influencePerMinute": 0.7, "captureInfluence": 40, "watch": {"cogneur": 2, "docker": 2}, "gang": {"frappe": 1, "cogneur": 4, "docker": 6, "contremaitre": 1}, "reinforcement": {"cogneur": 1, "docker": 2}, "reinforcementWaves": 2, "crates": 4,
+      "area": {"cx": -327, "cz": -67, "w": 90, "d": 118}, "spawn": {"cx": -250, "cz": -55, "w": 4, "d": 6}, "exit": {"cx": -251, "cz": -59, "w": 5, "d": 14}, "capture": {"cx": -292, "cz": -6, "w": 16, "d": 18},
+      "enemies": [[-290.5, 18.5], [-286.5, -6.5], [-279.5, 12.5], [-291.5, -4.5], [-284.5, 15.5], [-281.5, -9.5], [-296.5, -2.5], [-301.5, -2.5], [-276.5, -15.5], [-280.5, 16.5]], "reinforcements": [[-272.5, 32.5], [-290.5, 44.5], [-260.5, 29.5], [-302.5, 41.5]], "police": [[-248.5, -16.5], [-244.5, -1.5], [-320.5, 20.5], [-309.5, 30.5]],
+      "cars": [{"rect": {"cx": -262, "cz": -8, "w": 5, "d": 2}, "rot": 3}, {"rect": {"cx": -306, "cz": 18, "w": 5, "d": 2}, "rot": 1}], "blocks": [{"rect": {"cx": -254, "cz": -5, "w": 1, "d": 3}, "rot": 3}, {"rect": {"cx": -255, "cz": -9, "w": 1, "d": 3}, "rot": 3}],
+      "civilians": [[-263.5, -9.5], [-271.5, 4.5], [-292.5, 2.5], [-294.5, 16.5], [-306.5, 12.5]], "patrol": [[-268.5, 3.5], [-296.5, 3.5], [-301.5, 8.5], [-278.5, -5.5]], "containers": [[-282, 14], [-285, -9], [-297, -7], [-264, 7]]}
+  },
+  "shops": {
+    "fonderies_cantine_fret": {"name": "La Cantine du Fret", "incomePerMinute": 3, "building": "fonderies_cantine", "front": "fonderies_prise_fret"},
+    "fonderies_atelier_metal": {"name": "L'Atelier des Forges", "incomePerMinute": 3.5, "building": "fonderies_atelier_forges", "front": "fonderies_prise_forges"}
+  },
   "terrains": [
     {"id":"fonderies_fourriere","name":"Terrain de la fourrière","kind":"parking","points":[[-286,35.5],[-242,33.5],[-240,63],[-262,65],[-284,67]]},
     {"id":"fonderies_friche","name":"Friche des Hauts-Fourneaux","kind":"friche","points":[[-154,126],[-134,127],[-131,153],[-145,151],[-149,140]]},
@@ -175,7 +196,7 @@
     {"id":"fonderies_projecteur_z2","asset":"fonderies_projecteur","at":[-213.28,116.71],"angle":351},
     {"id":"fonderies_projecteur_z3","asset":"fonderies_projecteur","at":[-191.55,120.16],"angle":351},
     {"id":"fonderies_camion_z3","asset":"camion","at":[-129.48,133.1],"angle":180},
-    {"id":"fonderies_camion_z4","asset":"camion","at":[-118.68,134.6],"angle":177},
+    {"id":"fonderies_camion_z4","asset":"camion","at":[-114.9,134.6],"angle":177},
     {"id":"fonderies_camion_z5","asset":"camion","at":[-118.47,143.78],"angle":84},
     {"id":"fonderies_palettes_z2","asset":"palettes","at":[-106.54,133.7]},
     {"id":"fonderies_palettes_z3","asset":"palettes","at":[-132.67,143.71],"angle":20},

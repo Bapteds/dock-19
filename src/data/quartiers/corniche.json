@@ -1,7 +1,31 @@
 {
   "id": "corniche",
   "name": "La Corniche",
-  "district": {"contour": [[376, -248], [470, -252], [560, -196], [660, -226], [690, -192], [600, -142], [520, -62], [440, 42], [380, 100], [336, 140], [294, 96], [290, -22], [312, -48], [352, -104], [380, -178]], "look": "centre", "gang": null, "walkers": 46, "traffic": 0.9, "looks": {"passant_1": 12, "passant_2": 22, "passant_3": 6, "passant_docker": 0, "passante_1": 12, "passante_2": 14, "passante_3": 14, "passante_chic": 20}, "controlledIncomeMult": 1, "controlledAttackMult": 1, "neighbors": ["port", "centre", "terrasses", "affaires"], "lootWeights": {}},
+  "district": {"contour": [[376, -248], [470, -252], [560, -196], [660, -226], [690, -192], [600, -142], [520, -62], [440, 42], [380, 100], [336, 140], [294, 96], [290, -22], [312, -48], [352, -104], [380, -178]], "look": "centre", "gang": "marquis", "boss": "capo", "bossStreet": "corniche_prise_voiles", "walkers": 46, "traffic": 0.9, "looks": {"passant_1": 12, "passant_2": 22, "passant_3": 6, "passant_docker": 0, "passante_1": 12, "passante_2": 14, "passante_3": 14, "passante_chic": 20}, "controlledIncomeMult": 1.25, "controlledAttackMult": 1.6, "neighbors": ["port", "centre", "terrasses", "affaires"], "lootWeights": {"revolver": 10, "precision": 4, "gilet_lourd": 5}},
+  "gangs": {
+    "marquis": {"name": "Les Marquis", "crest": "losange", "color": "#4f6fd0", "rivals": ["soldat", "soldat", "garde_corps"], "habit": "renfort_voiture", "bossNames": {"corniche": "Armand de Valcourt", "cedres": "Philippe d'Aubrac"}, "groupRadius": 0, "preferredRangeMult": 1.25, "bossSmokeAt": 0.6, "ai": {"flankChance": 0.2, "suppressChance": 0.25, "retreatHpFraction": 0.35, "gangBreakThreshold": 62}}
+  },
+  "fronts": {
+    "corniche_prise_mouettes": {"street": "corniche_mouettes_2", "after": "pied_a_terre", "name": "Rue des Mouettes", "relay": "corniche_bloc_villa_5", "difficulty": 5, "incomePerMinute": 12, "influencePerMinute": 0.7, "captureInfluence": 32, "watch": {"soldat": 2}, "gang": {"soldat": 5, "garde_corps": 3}, "reinforcement": {"soldat": 2}, "reinforcementWaves": 1, "crates": 2,
+      "area": {"cx": 308, "cz": -34, "w": 98, "d": 121}, "spawn": {"cx": 318, "cz": 69, "w": 4, "d": 6}, "exit": {"cx": 317, "cz": 65, "w": 5, "d": 14}, "capture": {"cx": 324, "cz": -7, "w": 26, "d": 28},
+      "enemies": [[340.5, -5.5], [333.5, 1.5], [342.5, 10.5], [329.5, 5.5], [338.5, 14.5], [347.5, 7.5], [325.5, 9.5], [334.5, 18.5], [347.5, 12.5], [350.5, 3.5]], "reinforcements": [[399.5, 19.5], [379.5, -11.5], [363.5, 2.5], [363.5, 17.5]], "police": [[324.5, 36.5], [314.5, 34.5], [368.5, -20.5], [355.5, -27.5]],
+      "cars": [{"rect": {"cx": 323, "cz": 26, "w": 2, "d": 5}, "rot": 2}, {"rect": {"cx": 352, "cz": -16, "w": 2, "d": 5}, "rot": 0}], "blocks": [{"rect": {"cx": 318, "cz": 31, "w": 3, "d": 1}, "rot": 0}, {"rect": {"cx": 322, "cz": 32, "w": 3, "d": 1}, "rot": 0}],
+      "civilians": [[328.5, 26.5], [326.5, 11.5], [345.5, 4.5], [345.5, -8.5], [356.5, -7.5]], "patrol": [[323.5, 15.5], [347.5, 2.5], [352.5, -2.5], [335.5, 15.5]], "containers": [[344, 11], [329, 2], [355, 1], [351, 21]]},
+    "corniche_prise_palmes": {"street": "corniche_palmes", "after": "pied_a_terre", "name": "Rue des Palmes", "relay": "corniche_bloc_villa_1", "difficulty": 6, "incomePerMinute": 14, "influencePerMinute": 0.8, "captureInfluence": 38, "watch": {"soldat": 2}, "gang": {"soldat": 5, "garde_corps": 4}, "reinforcement": {"soldat": 2}, "reinforcementWaves": 2, "crates": 3,
+      "area": {"cx": 342, "cz": -124, "w": 135, "d": 128}, "spawn": {"cx": 352, "cz": -100, "w": 4, "d": 6}, "exit": {"cx": 351, "cz": -104, "w": 5, "d": 14}, "capture": {"cx": 402, "cz": -91, "w": 24, "d": 26},
+      "enemies": [[426.5, -74.5], [410.5, -72.5], [418.5, -83.5], [414.5, -86.5], [414.5, -68.5], [403.5, -78.5], [424.5, -82.5], [404.5, -71.5], [410.5, -89.5], [420.5, -88.5]], "reinforcements": [[470.5, -46.5], [423.5, -2.5], [421.5, -105.5], [418.5, -117.5]], "police": [[375.5, -91.5], [379.5, -99.5], [431.5, -43.5], [439.5, -48.5]],
+      "cars": [{"rect": {"cx": 389, "cz": -91, "w": 5, "d": 2}, "rot": 1}, {"rect": {"cx": 432, "cz": -63, "w": 2, "d": 5}, "rot": 2}], "blocks": [{"rect": {"cx": 387, "cz": -97, "w": 1, "d": 3}, "rot": 3}, {"rect": {"cx": 386, "cz": -93, "w": 1, "d": 3}, "rot": 3}],
+      "civilians": [[393.5, -86.5], [408.5, -88.5], [416.5, -69.5], [428.5, -70.5], [426.5, -58.5]], "patrol": [[404.5, -90.5], [418.5, -67.5], [422.5, -63.5], [404.5, -79.5]], "containers": [[412, -88], [418, -65], [428, -80], [423, -96]]},
+    "corniche_prise_voiles": {"street": "corniche_voiles", "after": "pied_a_terre", "name": "Rue des Voiles", "relay": "corniche_bloc_villa_2", "difficulty": 7, "incomePerMinute": 17, "influencePerMinute": 1, "captureInfluence": 50, "watch": {"soldat": 2, "garde_corps": 1}, "gang": {"soldat": 3, "tireur": 1, "garde_corps": 2, "capo": 1}, "reinforcement": {"soldat": 2}, "reinforcementWaves": 2, "crates": 3,
+      "area": {"cx": 428, "cz": -217, "w": 83, "d": 160}, "spawn": {"cx": 480, "cz": -75, "w": 4, "d": 6}, "exit": {"cx": 479, "cz": -79, "w": 5, "d": 14}, "capture": {"cx": 451, "cz": -152, "w": 16, "d": 18},
+      "enemies": [[448.5, -155.5], [453.5, -140.5], [452.5, -145.5], [466.5, -144.5], [466.5, -137.5], [452.5, -150.5], [466.5, -150.5], [470.5, -140.5], [453.5, -132.5], [467.5, -132.5]], "reinforcements": [[504.5, -199.5], [480.5, -210.5], [476.5, -164.5], [434.5, -161.5]], "police": [[473.5, -102.5], [463.5, -101.5], [464.5, -182.5], [454.5, -184.5]],
+      "cars": [{"rect": {"cx": 465, "cz": -119, "w": 2, "d": 5}, "rot": 2}, {"rect": {"cx": 454, "cz": -172, "w": 2, "d": 5}, "rot": 0}], "blocks": [{"rect": {"cx": 462, "cz": -112, "w": 3, "d": 1}, "rot": 0}, {"rect": {"cx": 466, "cz": -113, "w": 3, "d": 1}, "rot": 0}],
+      "civilians": [[468.5, -120.5], [456.5, -130.5], [462.5, -150.5], [452.5, -159.5], [461.5, -167.5]], "patrol": [[457.5, -126.5], [462.5, -153.5], [461.5, -161.5], [465.5, -134.5]], "containers": [[468, -146], [449, -140], [464, -160], [444, -155]]}
+  },
+  "shops": {
+    "corniche_hotel_palmes": {"name": "L'Hôtel des Palmes", "incomePerMinute": 4, "building": "corniche_bloc_hotel_2", "front": "corniche_prise_palmes"},
+    "corniche_club_voiles": {"name": "Le Club Rosa", "incomePerMinute": 5, "building": "corniche_club_rosa", "front": "corniche_prise_voiles"}
+  },
   "terrains": [
     {"id":"corniche_plage","name":"La Grande Plage","kind":"plage","points":[[346,113],[352,108],[358,103],[365,97],[371,91],[377,85],[384,79],[383,66],[389,60],[395,53],[401,47],[407,41],[412,35],[418,28],[424,21],[429,15],[435,8],[441,1],[446,-6],[452,-13],[458,-20],[463,-27],[469,-34],[474,-40],[479,-47],[484,-54],[489,-62],[495,-69],[501,-77],[507,-84],[513,-92],[519,-99],[526,-107],[533,-114],[540,-120],[547,-127],[555,-133],[562,-139],[570,-145],[578,-151],[586,-157],[594,-163],[613,-132],[606,-127],[599,-122],[592,-117],[585,-111],[578,-106],[571,-100],[565,-94],[558,-88],[552,-82],[546,-75],[540,-69],[535,-62],[529,-55],[524,-48],[519,-40],[513,-33],[508,-26],[502,-19],[497,-11],[491,-4],[485,3],[480,10],[474,17],[468,24],[463,31],[457,38],[451,44],[445,51],[439,58],[433,65],[427,72],[421,78],[415,85],[408,91],[402,98],[395,104],[389,110],[382,117],[375,123],[368,128],[361,134]]},
     {"id":"corniche_palmes","name":"Jardin des Palmes","kind":"parc","points":[[411,-41],[406,-37],[399,-34],[392,-35],[385,-35],[378,-36],[374,-42],[371,-48],[369,-55],[372,-61],[377,-65],[383,-70],[390,-72],[397,-72],[403,-69],[409,-65],[412,-59],[415,-52],[413,-46]]},
@@ -27,7 +51,11 @@
   "pontons": [
     {"id": "corniche_port_ouest", "points": [[626.1, -147.7], [638.7, -120.5]]},
     {"id": "corniche_port_est", "points": [[656.8, -161.9], [673.6, -125.6]]},
-    {"id": "corniche_port_large", "points": [[664.9, -120.5], [683.1, -128.9]]}
+    {"id": "corniche_port_large", "points": [[664.9, -120.5], [683.1, -128.9]]},
+    {"id": "corniche_plage_1", "points": [[431.6, 56.4], [446.3, 69.9]]},
+    {"id": "corniche_plage_2", "points": [[459.1, 24.0], [474.5, 36.6]]},
+    {"id": "corniche_plage_3", "points": [[505.4, -34.6], [520.8, -22.0]]},
+    {"id": "corniche_plage_4", "points": [[561.7, -100.5], [575.8, -86.3]]}
   ],
   "streets": [
     {"id":"corniche_promenade_1","name":"Promenade de la Baie","kind":"avenue","points":[[322,92],[332.6,88.6],[344.5,86.8],[364.5,74.1,160],[394.9,44.2,734],[409.75,27.78]],"walk":[3,5]},
@@ -248,7 +276,7 @@
     {"id":"corniche_palmier_n6","asset":"corniche_palmier","at":[405.6,56.1],"angle":158},
     {"id":"corniche_guirlande_n7","asset":"corniche_guirlande","at":[407.3,52.1],"angle":46},
     {"id":"corniche_palmier_n7","asset":"corniche_palmier","at":[411.2,50.2],"angle":58},
-    {"id":"corniche_palmier_n8","asset":"corniche_palmier","at":[416.8,44.2],"angle":129},
+    {"id":"corniche_palmier_n8","asset":"corniche_palmier","at":[416.1,44.9],"angle":129},
     {"id":"corniche_guirlande_n8","asset":"corniche_guirlande","at":[418.4,40.2],"angle":48},
     {"id":"corniche_palmier_n9","asset":"corniche_palmier","at":[422.3,38.2],"angle":120},
     {"id":"corniche_banc_n3","asset":"banc","at":[417.0,38.9],"angle":48},
@@ -283,7 +311,7 @@
     {"id":"corniche_palmier_n20","asset":"corniche_palmier","at":[485.5,-39.3],"angle":265},
     {"id":"corniche_banc_n10","asset":"banc","at":[480.2,-38.3],"angle":51},
     {"id":"corniche_guirlande_n21","asset":"corniche_guirlande","at":[486.7,-43.4],"angle":51},
-    {"id":"corniche_palmier_n21","asset":"corniche_palmier","at":[490.4,-45.5],"angle":13},
+    {"id":"corniche_palmier_n21","asset":"corniche_palmier","at":[489.8,-44.7],"angle":13},
     {"id":"corniche_guirlande_n22","asset":"corniche_guirlande","at":[491.7,-49.6],"angle":51},
     {"id":"corniche_palmier_n22","asset":"corniche_palmier","at":[495.4,-51.7],"angle":113},
     {"id":"corniche_banc_n11","asset":"banc","at":[490.2,-50.8],"angle":51},
@@ -346,12 +374,12 @@
     {"id":"corniche_poste_secours_n2","asset":"corniche_poste_secours","at":[529.3,-71.5],"angle":52},
     {"id":"corniche_filet_n1","asset":"corniche_filet","at":[450.1,24.4],"angle":141},
     {"id":"corniche_filet_n2","asset":"corniche_filet","at":[520.3,-63.4],"angle":142},
-    {"id":"corniche_ponton_n1","asset":"corniche_ponton","at":[428.6,52.3],"angle":47},
-    {"id":"corniche_ponton_n2","asset":"corniche_ponton","at":[421.3,45.6],"angle":47},
+    {"id":"corniche_ponton_n1","asset":"corniche_ponton","at":[427.9,53.0],"angle":47},
+    {"id":"corniche_ponton_n2","asset":"corniche_ponton","at":[420.6,46.3],"angle":47},
     {"id":"corniche_ponton_n3","asset":"corniche_ponton","at":[455.2,20.8],"angle":51},
     {"id":"corniche_ponton_n4","asset":"corniche_ponton","at":[447.5,14.5],"angle":51},
-    {"id":"corniche_ponton_n5","asset":"corniche_ponton","at":[502.1,-38.6],"angle":51},
-    {"id":"corniche_ponton_n6","asset":"corniche_ponton","at":[494.4,-44.9],"angle":51},
+    {"id":"corniche_ponton_n5","asset":"corniche_ponton","at":[501.5,-37.8],"angle":51},
+    {"id":"corniche_ponton_n6","asset":"corniche_ponton","at":[493.8,-44.1],"angle":51},
     {"id":"corniche_ponton_n7","asset":"corniche_ponton","at":[558.2,-104.1],"angle":45},
     {"id":"corniche_ponton_n8","asset":"corniche_ponton","at":[551.2,-111.2],"angle":45},
     {"id":"corniche_canot_n1","asset":"corniche_canot","at":[423.5,59.0],"angle":57},

@@ -24,7 +24,7 @@ export function Loading() {
   const { loading } = useLocal((l) => Math.round(l.loading * 100));
   return (
     <div class="chargement" role="status">
-      <h1 class="enseigne eteinte">Clan</h1>
+      <h1 class="enseigne eteinte">Dock 19</h1>
       <span class="barre"><i style={{ transform: `scaleX(${loading})` }} /></span>
       <p>La ville s'allume. <b class="chiffre">{Math.round(loading * 100)} %</b></p>
     </div>
@@ -128,7 +128,7 @@ export function Menu() {
 
   return (
     <main class="menu">
-      <h1 class="enseigne">Clan</h1>
+      <h1 class="enseigne">Dock 19</h1>
       <p class="accroche">Un garage, trois hommes, une ville à prendre.</p>
       <nav ref={nav} onKeyDown={move}>
         <Button kind="nu" onClick={resume} why={save === null ? 'Aucune partie enregistrée' : null}>

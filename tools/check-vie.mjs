@@ -5,7 +5,7 @@
  *   node tools/check-vie.mjs --quartier=terrasses   la première tranche : ce quartier, 6 maisons des Lilas, le taxi, « Saluer »
  *   node tools/check-vie.mjs                        tout : les 27 rues, 100 lieux, 60 appartements, 40 biens, 19 commerces, 6 receleurs, 6 coups
  *   --figer      réécrit la référence des 535 habitants (`refs/habitants.json`). Seulement si un changement d'identité est voulu
- *   --groupe=identites,donnees,ouverture,attaques,tenues,chef,maisons,taxi,saluer,comptes   seulement ceux-là
+ *   --groupe=identites,donnees,ouverture,attaques,tenues,chef,garnison,renfort,postes,maisons,taxi,saluer,comptes   seulement ceux-là
  *
  * Contrat : docs/grande-carte/ETAT-VIE.md. ECHEC : le contrat n'est pas tenu. `check-stability` garde les 400 d'origine quand la ville change ; ici, les 535 tels quels.
  */
@@ -14,7 +14,7 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { ROOT, charge, oublie } from './check-ville.mjs';
 
 const opt = Object.fromEntries(process.argv.slice(2).filter((a) => a.startsWith('--')).map((a) => { const [k, ...v] = a.slice(2).split('='); return [k, v.join('=') || true]; }));
-const src = (p) => JSON.stringify(`${ROOT}src/core/${p}`), GROUPES = ['identites', 'donnees', 'ouverture', 'attaques', 'tenues', 'chef', 'maisons', 'taxi', 'saluer', 'comptes'];
+const src = (p) => JSON.stringify(`${ROOT}src/core/${p}`), GROUPES = ['identites', 'donnees', 'ouverture', 'attaques', 'tenues', 'chef', 'garnison', 'renfort', 'postes', 'maisons', 'taxi', 'saluer', 'comptes'];
 const groupes = opt.groupe ? opt.groupe.split(',') : GROUPES.filter((g) => g !== 'comptes' || !opt.quartier);
 
 /** Section 3 du contrat. Rues dans l'ordre de difficulté, le chef tient la dernière. */
@@ -33,7 +33,7 @@ const voulus = opt.quartier ? { [opt.quartier]: PLAN[opt.quartier] } : PLAN;
 const { ville: V, file } = await charge({
   plus: `export * as JEU from ${src('sim.ts')}; export * as TYPES from ${src('types.ts')}; export * as Q from ${src('query.ts')}; export * as GENS from ${src('npc/index.ts')};
     export * as LIEU from ${src('world/geometry.ts')}; export * as REMISE from ${src('world/settle.ts')}; export * as NAPPE from ${src('world/sheet.ts')}; export * as LOGIS from ${src('world/home/flats.ts')};
-    export * as NAV from ${src('nav/index.ts')}; export * as DISQUE from ${JSON.stringify(`${ROOT}src/save/migrations.ts`)}; export { rosterOf } from ${src('npc/people/roster.ts')}; export { scheduleAttack } from ${src('world/missions.ts')}; export { spawnEnemy } from ${src('world/spawn.ts')}; export { interactionsOf } from ${src('player/interactions.ts')};
+    export * as NAV from ${src('nav/index.ts')}; export * as DISQUE from ${JSON.stringify(`${ROOT}src/save/migrations.ts`)}; export { rosterOf } from ${src('npc/people/roster.ts')}; export { onRoadway } from ${src('traffic/common.ts')}; export * as TRAFIC from ${src('traffic/index.ts')}; export { scheduleAttack } from ${src('world/missions.ts')}; export { spawnEnemy } from ${src('world/spawn.ts')}; export { interactionsOf } from ${src('player/interactions.ts')};
     export { STREETS, GANGS, DISTRICTS, ENEMIES, MILESTONES, MISSIONS, HOMES, SHOPS, FINANCE, NAV as DATA_NAV } from ${JSON.stringify(`${ROOT}src/data/index.ts`)};`,
 });
 const { JEU, TYPES, Q, GENS, LIEU, REMISE, NAPPE, LOGIS, NAV, rosterOf, scheduleAttack, interactionsOf, STREETS, GANGS, DISTRICTS, ENEMIES, MILESTONES, MISSIONS, HOMES, FINANCE, DATA_NAV, MONDE: W } = V, map = W.getMap();
@@ -239,6 +239,169 @@ await partie('chef', () => {
     const autre = map.streetIds.find((r) => map.streets[r].districtId === d.id && r !== d.bossStreet), u = V.spawnEnemy(JEU.createContext(S, 0.05), S.mission, d.boss, 'assaut', entre(map.streets[autre].captureZone), null, entre(map.streets[autre].captureZone), autre);
     dit(u.name === metier, `appelé ailleurs, il reste « ${metier} »`, u.name === metier ? '' : u.name);
   }
+});
+
+await partie('garnison', () => {
+  // La rue du chef quand la ville est pleine : 9 policiers et des passants. Il entre le premier avec deux gardes, personne n'est perdu, et la rue attend qu'il soit à terre.
+  // `plein` : plus une seule place. `mur` : il est là où l'on ne va pas. `loin` : il reste chez lui, au calme. `fuite` : il s'est enfui.
+  const chefDe = (rue) => S.mission.units.find((x) => V.ENEMIES[x.enemy]?.boss && x.ai?.streetId === rue && x.life === 'actif');
+  const prise = (rue, cas) => {
+    partieNeuve(); S.unlocks.push('prise_rue', rue);
+    const but = entre(map.streets[rue].captureZone), de = entre(map.streets[rue].playerSpawn), t = Math.min(1, 60 / loin(de, but)), quartier = S.districts[map.streets[rue].districtId];
+    const pres = (p) => { for (let n = 0; n < 12; n++) for (let a = 0; a < 12; a++) { const q = { x: Math.floor(p.x + Math.cos(a / 2) * n) + 0.5, z: Math.floor(p.z + Math.sin(a / 2) * n) + 0.5 }; if (LIEU.isWalkable(S, map, Q.toCell(q))) return q; } return p; };
+    const actifs = () => S.mission.units.filter((x) => x.life === 'actif' && x.faction !== 'equipe'), figes = new Set(), hommes = new Set(), r = { entre: null, gardes: 0, pris: null, tot: false, partis: [], max: 0, retour: null, approche: null };
+    // Loin de lui, à pied, et ils n'en bougent pas : la foule d'une descente.
+    const foule = (policiers, passants) => {
+      const ctx = JEU.createContext(S, 0.05), lieux = map.streetIds.flatMap((id) => map.streets[id].civilianSpawns.map((p) => ({ id, p }))).filter((l) => loin(l.p, but) > 30).sort((a, b) => loin(a.p, but) - loin(b.p, but));
+      for (let i = 0; i < policiers + passants; i++) { const l = lieux[i % lieux.length], x = V.spawnEnemy(ctx, S.mission, i < policiers ? 'agent' : 'passant', i < policiers ? 'police' : 'civil', l.p, null, l.p, l.id); figes.add(x.id); }
+    };
+    const total = Object.values(V.STREETS[rue].gang).reduce((a, b) => a + b, 0) + Object.values(V.STREETS[rue].reinforcement).reduce((a, b) => a + b, 0) * V.STREETS[rue].reinforcementWaves;
+    // Un guetteur de plus que de postes ne sort pas : la Poterne en a 11 pour 10.
+    const sansPoste = Math.max(0, Object.values(V.STREETS[rue].watch).reduce((a, b) => a + b, 0) - map.streets[rue].enemySpawns.length);
+    let la = pres({ x: but.x + (de.x - but.x) * t, z: but.z + (de.z - but.z) * t }), debut = null, mur = null, chute = null, repart = null, pv = 0, jamais = 0, envoi = null;
+    const postes = () => map.streets[rue].enemySpawns.map((p) => ({ ...p })).sort((a, b) => loin(a, but) - loin(b, but));
+    for (let i = 0; i < 6000 && r.pris === null; i++) {
+      if (i === 400) { la = pres(but); if (cas === 'plein') foule(24 - actifs().length, 0); else foule(9, 4); }
+      const u = moi(); Object.assign(u, { hp: u.stats.maxHp, bleeding: 0, life: 'actif' }); Object.assign(S.police, { heat: 0, level: 0 });
+      if (loin(u.pos, la) > 5) Object.assign(u, { pos: { ...la }, prevPos: { ...la } });
+      for (const x of S.mission.units) if (figes.has(x.id)) { x.ai.nextThinkTick = Infinity; x.ai.mode = 'calme'; x.order = null; x.path = []; }
+      const avant = new Map(actifs().filter((x) => figes.has(x.id)).map((x) => [x.id, loin(x.pos, u.pos)])), chef = chefDe(rue);
+      const autres = S.mission.units.filter((x) => x.faction === 'gang' && x.ai?.streetId === rue && x.life === 'actif' && x !== chef && x.vehicleId === null);
+      // La garde tombe une fois le chef entré, un homme par seconde. Sans place, il n'y a que le temps qui passe.
+      if (r.entre !== null && i % 20 === 19 && autres.length) Object.assign(autres[0], { hp: 0, life: 'mort' });
+      if (chef && r.entre !== null && !autres.length) {
+        if (cas === 'mur' && !mur) mur = { pos: murPres(but), a: i };
+        if (cas === 'loin' && !mur) mur = { pos: pres(postes().find((p) => loin(p, but) > 24) ?? postes().pop()), a: i };
+        if (cas === 'fuite' && repart === null) { chef.hp = pv = 60; chef.life = 'parti'; repart = i; }
+      }
+      if (cas === 'mur' && mur && chef && r.approche === null) { if (loin(chef.pos, mur.pos) > 4 && i > mur.a + 1) r.approche = (i - mur.a) / 20; else Object.assign(chef, { pos: { ...mur.pos }, prevPos: { ...mur.pos }, path: [], order: null, hp: chef.stats.maxHp }); }
+      // Il ne voit rien et ne bouge pas, jusqu'à ce que `world` ou `ai/chief.ts` l'envoie.
+      if (cas === 'loin' && mur && chef && r.approche === null) {
+        if (chef.ai.memo.contact === true && chef.ai.mode === 'combat' && i > mur.a + 1) envoi ??= i;
+        if (chef.ai.memo.butX !== undefined && chef.ai.memo.butX !== null && loin({ x: chef.ai.memo.butX, z: chef.ai.memo.butZ }, u.pos) < 1 && i > mur.a + 1) envoi ??= i;
+        if (envoi === null) { Object.assign(chef, { pos: { ...mur.pos }, prevPos: { ...mur.pos }, path: [], order: null, hp: chef.stats.maxHp }); Object.assign(chef.ai, { mode: 'calme', nextThinkTick: Infinity }); Object.assign(chef.ai.memo, { contact: false, butX: null, butZ: null }); }
+        else { if (envoi === i) chef.ai.nextThinkTick = 0; if (loin(chef.pos, u.pos) < 14) { r.approche = (envoi - mur.a) / 20; r.marche = (i - envoi) / 20; } }
+      }
+      const reste = S.mission.sortie.fronts[rue].reinforcements.left, ev = sim.update(0.05 + 1e-9), venu = chefDe(rue);
+      // Un gang qui craque, ou une rue tombée, n'appelle plus personne : ces renforts-là ne sont pas des hommes perdus.
+      if (ev.some((e) => e.type === 'gang_broken' && e.streetId === rue) || (r.pris === null && ev.some((e) => e.type === 'street_captured'))) jamais += reste;
+      for (const e of ev) if (e.type === 'action_started' && e.kind === 'prise') debut = i; else if (e.type === 'street_captured' && e.streetId === rue) r.pris = i;
+      for (const x of S.mission.units) if (x.faction === 'gang' && x.ai?.streetId === rue) hommes.add(x.id);
+      for (const [id, d] of avant) if (!S.mission.units.some((x) => x.id === id)) r.partis.push(d);
+      r.max = Math.max(r.max, S.mission.units.filter((x) => x.life === 'actif').length);
+      if (venu && r.entre === null) { r.entre = (i - debut) / 20; r.gardes = S.mission.units.filter((x) => x.id < venu.id + 40 && x.id > venu.id && x.faction === 'gang' && x.ai?.streetId === rue).length || S.mission.units.filter((x) => x.faction === 'gang' && x.ai?.streetId === rue && x.life === 'actif' && x !== venu).length; }
+      if (repart !== null && venu && r.retour === null) { r.retour = (i - repart) / 20; r.pv = venu.hp; }
+      if (r.pris === null && quartier.controlled) r.tot = true;
+      // Il ne tombe qu'une fois sa garde à terre et l'essai du cas vu, après 25 s de zone tenue.
+      const vu = cas === 'mur' || cas === 'loin' ? r.approche !== null : cas === 'fuite' ? r.retour !== null : true;
+      if (r.pris !== null && chute === null) r.tot = true;
+      if (venu && chute === null && vu && (S.mission.memo.tenue >= MISSIONS.prise.holdTime - 1 ? ++attente > 60 : seul > 900)) { Object.assign(venu, { hp: 0, life: 'mort' }); chute = i; }
+      if (!venu) attente = 0;
+      // Il se bat dans la zone même : elle ne se tient jamais, il tombe là.
+      seul = venu && vu && !autres.length ? seul + 1 : 0;
+    }
+    return { ...r, hommes: hommes.size - (cas === 'fuite' ? 1 : 0), total: total - sansPoste - jamais * Object.values(V.STREETS[rue].reinforcement).reduce((a, b) => a + b, 0), chute, controle: quartier.controlled, texte: S.mission.memo.texte_tenir_zone };
+  };
+  let attente = 0, seul = 0;
+  const murPres = (p) => { for (let n = 6; n < 70; n++) for (let a = 0; a < 24; a++) { const q = { x: p.x + Math.cos(a / 4) * n, z: p.z + Math.sin(a / 4) * n }; let plein = true; for (let x = -2; x <= 2 && plein; x++) for (let z = -2; z <= 2 && plein; z++) plein = !LIEU.isWalkable(S, map, Q.toCell({ x: q.x + x, z: q.z + z })); if (plein) return q; } throw new Error('aucun mur'); };
+  for (const d of map.districts.filter((x) => x.boss && x.bossStreet && (!opt.quartier || x.id === opt.quartier || x.id === 'vieille'))) {
+    console.log(`      ${DISTRICTS[d.id].name}`);
+    for (const cas of ['', 'plein', 'mur', 'loin', 'fuite']) {
+      attente = seul = 0;
+      const r = prise(d.bossStreet, cas), dit2 = (ok, texte, detail) => dit(ok, `  ${cas || '9 policiers'} : ${texte}`, detail);
+      if (!dit2(r.entre !== null && r.entre < (cas === 'plein' ? 30 : 12) && r.gardes >= 2, 'le chef entre avec deux gardes', r.entre === null ? 'jamais venu' : `${r.entre} s, ${r.gardes} gardes`)) continue;
+      dit2(!r.tot && r.chute !== null && r.pris !== null && r.pris > r.chute && r.controle, 'la rue attend sa chute, puis elle est prise', r.pris === null ? `jamais prise, « ${r.texte} »` : `${((r.pris - r.chute) / 20).toFixed(1)} s après`);
+
+      if (!cas) dit2(r.hommes >= r.total, 'aucun homme perdu', `${r.hommes} sur ${r.total}, ${r.max} debout au plus`);
+      if (cas === 'plein') dit2(r.entre < 12 || (r.partis.length > 0 && Math.min(...r.partis) >= 11), 'des policiers lui laissent la place, loin du joueur', r.partis.length ? `${r.partis.length}, le plus près à ${Math.min(...r.partis).toFixed(0)} m` : 'inutile, des hommes au calme d\'autres rues ont laissé la leur');
+      if (cas === 'mur') dit2(r.approche !== null && r.approche >= 59 && r.approche <= 125, 'hors de portée, il vient', `${r.approche} s`);
+      if (cas === 'loin') dit2(r.approche !== null && r.approche <= 90 && r.marche < 40, 'au calme loin de là, il vient', r.approche === null ? 'jamais' : `parti à ${r.approche} s, sur le joueur ${r.marche} s après`);
+      if (cas === 'fuite') dit2(r.retour !== null && r.retour < 30 && r.pv <= 60, 'enfui, il revient blessé', `${r.retour} s, ${r.pv} PV`);
+    }
+  }
+  // En défense aussi : ceux qu'une ville pleine laisse dehors entrent dès qu'une place se libère. `bouche` : aucune ne se libère plus, la défense finit quand même.
+  const defense = (rue, cas) => {
+    partieNeuve(); S.city.nextClashAt = Infinity; S.districts[map.streets[rue].districtId].bossBeaten = true;
+    Object.assign(S.streets[rue], { owner: 'joueur', heldSince: S.time.now, attack: null }); pose(entre(map.streets[rue].captureZone));
+    const la = { ...moi().pos }, figes = new Set(), vus = new Set(), r = { dure: null, dehors: 0, vide: 0, fin: '' };
+    const actifs = () => S.mission.units.filter((x) => x.life === 'actif' && x.faction !== 'equipe'), eux = () => actifs().filter((x) => x.faction === 'gang' && x.ai?.streetId === rue);
+    const police = (n) => { const lieux = map.streetIds.flatMap((id) => map.streets[id].civilianSpawns.map((p) => ({ id, p }))).filter((l) => loin(l.p, la) > 60); for (let i = 0; i < n; i++) { const l = lieux[i % lieux.length]; figes.add(V.spawnEnemy(JEU.createContext(S, 0.05), S.mission, 'agent', 'police', l.p, null, l.p, l.id).id); } };
+    scheduleAttack(JEU.createContext(S, 0.05), rue, 60); S.streets[rue].attack.at = S.time.now + 1; S.streets[rue].attack.warned = true;
+    let debut = null;
+    for (let i = 0; i < 8000 && r.dure === null; i++) {
+      const u = moi(); Object.assign(u, { hp: u.stats.maxHp, bleeding: 0, life: 'actif' }); Object.assign(S.police, { heat: 0, level: 0 }); if (loin(u.pos, la) > 5) Object.assign(u, { pos: { ...la }, prevPos: { ...la } });
+      for (const x of S.mission.units) if (figes.has(x.id)) { x.ai.nextThinkTick = Infinity; x.ai.mode = 'calme'; x.order = null; x.path = []; }
+      if (i % 20 === 19) { const o = eux().find((x) => loin(x.pos, la) < 70); if (o) Object.assign(o, { hp: 0, life: 'mort' }); }
+      if (debut !== null && cas) police((cas === 'bouche' && S.mission.memo.vague === 2 && S.mission.sortie.fronts[rue].reinforcements.left === 0 ? 24 - actifs().length : i === debut + 1 ? 24 - 4 - actifs().length : 0));
+      const ev = sim.update(0.05 + 1e-9), dehors = String(S.mission.memo[`rentres_${rue}`] ?? '').split(',').filter(Boolean).length;
+      if (debut === null && S.mission.kind === 'defense') debut = i;
+      for (const x of eux()) vus.add(x.id);
+      r.dehors = Math.max(r.dehors, dehors); if (dehors && !eux().length) r.vide += 0.05;
+      for (const e of ev) if ((e.type === 'street_defended' || e.type === 'street_lost') && e.streetId === rue) { r.dure = (i - debut) / 20; r.fin = e.type; }
+    }
+    return { ...r, vus: vus.size, reste: S.mission.memo[`rentres_${rue}`] };
+  };
+  for (const d of map.districts.filter((x) => x.boss && x.bossStreet && (!opt.quartier || x.id === opt.quartier || x.id === 'vieille'))) {
+    const [seule, foule, bouche] = ['', 'foule', 'bouche'].map((cas) => defense(d.bossStreet, cas));
+    console.log(`      ${DISTRICTS[d.id].name}, défense`);
+    dit(foule.vus === seule.vus && foule.fin === 'street_defended' && foule.dure <= seule.dure + 20, '  ville pleine : toute la vague vient, sans traîner', `${foule.vus} sur ${seule.vus}, ${foule.dehors} ont attendu, ${foule.dure} s contre ${seule.dure} s`);
+    dit(bouche.fin === 'street_defended' && bouche.dure <= seule.dure + 21 && !bouche.reste, '  plus jamais de place : elle finit quand même', `${bouche.vus} sur ${seule.vus}, ${bouche.dure} s, dont ${bouche.vide.toFixed(0)} s à attendre`);
+  }
+});
+
+await partie('renfort', () => {
+  // Les Marquis : leur voiture part dès l'alerte et se gare 15 à 30 s après. Un renfort à pied, si aucune voiture ne peut venir, n'est pas une faute.
+  // `relit` : la partie est enregistrée puis reprise à cet instant, en route ou une fois descendus.
+  for (const d of map.districts.filter((x) => V.GANGS[x.gang]?.habit === 'renfort_voiture' && (!opt.quartier || x.id === opt.quartier))) for (const rue of d.streetIds) for (const relit of [null, 'en route', 'descendus']) {
+    partieNeuve(); S.unlocks.push('prise_rue', rue);
+    const zone = map.streets[rue].captureZone, but = entre(zone), de = entre(map.streets[rue].playerSpawn), t = Math.min(1, 60 / loin(de, but)), data = V.STREETS[rue];
+    const pres = (p) => { for (let n = 0; n < 12; n++) for (let a = 0; a < 12; a++) { const q = { x: Math.floor(p.x + Math.cos(a / 2) * n) + 0.5, z: Math.floor(p.z + Math.sin(a / 2) * n) + 0.5 }; if (LIEU.isWalkable(S, map, Q.toCell(q))) return q; } return p; };
+    let la = pres({ x: but.x + (de.x - but.x) * t, z: but.z + (de.z - but.z) * t }), avant = null, prise = false;
+    const front = () => S.mission.sortie.fronts[rue].reinforcements, autos = new Map(), renforts = new Set(); let connus = new Set(), appels = 0, dernier = 0;
+    let relu = null; const perdus = [];
+    for (let i = 0; i < 3600 && !prise; i++) {
+      if (i === 400) la = pres(but);
+      const u = moi(); Object.assign(u, { hp: u.stats.maxHp, bleeding: 0, life: 'actif' }); Object.assign(S.police, { heat: 0, level: 0 });
+      if (loin(u.pos, la) > 5) Object.assign(u, { pos: { ...la }, prevPos: { ...la } });
+      // Ceux du renfort restent debout tant que la rue n'a pas envoyé tout le sien.
+      if (i > 400 && i % 20 === 19) { const o = S.mission.units.find((x) => x.faction === 'gang' && x.life === 'actif' && !renforts.has(x.id) && loin(x.pos, but) < 70) ?? (front().left === 0 && i > dernier + 700 && [...autos.values()].every((a) => a.gare !== null && i > a.gare + 200) ? S.mission.units.find((x) => renforts.has(x.id) && x.life === 'actif') : null); if (o) Object.assign(o, { hp: 0, life: 'mort' }); }
+      const ev = sim.update(0.05 + 1e-9), n = front(); prise = ev.some((e) => e.type === 'street_captured' && e.streetId === rue);
+      if (n.nextAt !== null && n.nextAt !== avant?.nextAt) { appels++; dernier = i; }
+      // La garnison annonce aussi son arrivée : seul le pas où un renfort est servi compte.
+      const servi = avant && n.left < avant.left; avant = { ...n };
+      for (const x of S.mission.units) if (x.ai?.memo.renfort === 'roule' && !renforts.has(x.id)) { renforts.add(x.id); if (!autos.has(x.vehicleId)) autos.set(x.vehicleId, { part: i, gare: null, hommes: 0, d: Infinity }); autos.get(x.vehicleId).hommes++; }
+      for (const e of ev) if (servi && e.type === 'reinforcements_arrived' && e.faction === 'gang') for (const x of S.mission.units.slice(-e.count)) renforts.add(x.id);
+      // La garde tombe d'un coup ici : sans cela, la rue serait prise en 20 s, avant ses renforts.
+      if (!prise && S.mission.kind === 'prise' && (n.left > 0 || [...autos.values()].some((x) => x.gare === null)) && S.mission.memo.tenue > 10) S.mission.memo.tenue = 10;
+      for (const [id, a] of autos) { const v = S.traffic.vehicles.find((x) => x.id === id); if (v && a.gare === null && V.TRAFIC.callStatus(S, id) !== 'route') { a.gare = i; a.d = loin(v.pos, moi().pos); } }
+      const [premiere] = autos.values(), eux = () => S.mission.units.filter((x) => renforts.has(x.id));
+      if (relit && relu === null && premiere && (relit === 'en route' ? i >= premiere.part + 160 && premiere.gare === null : premiere.gare !== null && eux().every((x) => x.vehicleId === null))) {
+        const image = () => eux().map((x) => [x.id, x.enemy, x.life, x.vehicleId, x.ai.memo.renfort ?? ''].join(' ')).join(' ; '), avantLui = image(), places = () => JSON.stringify(S.traffic.vehicles.filter((v) => autos.has(v.id)).map((v) => [v.id, v.seats])), assis = places();
+        relu = ((i - premiere.part) / 20).toFixed(0); S = V.DISQUE.decode(V.DISQUE.encode(S)).file.state; sim = JEU.createSim(S);
+        if (image() !== avantLui) perdus.push(`hommes : ${avantLui} devient ${image()}`); if (places() !== assis) perdus.push(`voiture : ${assis} devient ${places()}`);
+      }
+    }
+    if (relit) {
+      const n = Object.values(data.reinforcement).reduce((a, b) => a + b, 0) * data.reinforcementWaves;
+      dit(relu !== null && !perdus.length && appels === data.reinforcementWaves && renforts.size === n && [...autos.values()].every((a) => a.gare !== null) && prise, `  reprise ${relit}${relu === null ? '' : `, ${relu} s après l'alerte`} : ${n} hommes, ni perdus ni doublés`, relu === null ? 'jamais atteint' : [...perdus, `${appels} appels`, `${renforts.size} hommes`, ...(prise ? [] : ['rue pas prise'])].join(', '));
+      continue;
+    }
+    const voulus = Object.values(data.reinforcement).reduce((a, b) => a + b, 0) * data.reinforcementWaves, venus = renforts.size;
+    const dis = [...autos.values()].map((a) => `${a.hommes} hommes, ${a.gare === null ? 'jamais garée' : `garée ${((a.gare - a.part) / 20).toFixed(0)} s après, à ${a.d.toFixed(0)} m`}`).join(' ; ');
+    dit(appels === data.reinforcementWaves && venus === voulus, `${V.STREETS[rue].name} : ${data.reinforcementWaves} renfort${data.reinforcementWaves > 1 ? 's' : ''}, ${voulus} hommes en tout`, appels === data.reinforcementWaves && venus === voulus ? '' : `${appels} appels, ${venus} hommes`);
+    dit(autos.size > 0, `  au moins une voiture part à l'alerte`, dis);
+    dit([...autos.values()].every((a) => a.gare !== null && (a.gare - a.part) / 20 >= 15 && (a.gare - a.part) / 20 <= 31 && a.d >= 14), '  garée 15 à 30 s après, à 14 m au moins du joueur', dis);
+    dit(prise, '  la rue se prend quand même');
+  }
+});
+
+await partie('postes', () => {
+  // Toutes les rues à prendre, quel que soit le quartier demandé. Renforts, passants et police ne font que passer : leurs points d'arrivée ne comptent pas.
+  const non = []; let n = 0;
+  for (const id of map.streetIds) for (const [nom, liste] of [['poste', map.streets[id].enemySpawns], ['ronde', map.streets[id].patrol]]) liste.forEach((p, i) => {
+    n++; if (V.onRoadway(map, p)) non.push(`${id}, ${nom} ${i + 1} sur la chaussée (${p.x}, ${p.z})`); else if (!libre(p) || !REMISE.isReached(map, p)) non.push(`${id}, ${nom} ${i + 1} hors d'atteinte (${p.x}, ${p.z})`);
+  });
+  dit(!non.length, `${n} postes et points de ronde de ${map.streetIds.length} rues, aucun sur la chaussée`, non.join(' ; '));
 });
 
 await partie('maisons', () => {

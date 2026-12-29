@@ -3,9 +3,9 @@
  * Un seul appel de dessin pour toute la ville, rien au-delà de `FAR`. Quand la rue change de mains, les étendards s'enroulent puis retombent à la nouvelle couleur.
  */
 import { CanvasTexture, Color, DoubleSide, PlaneGeometry, ShaderMaterial } from 'three';
-import { inRect, rectCenter } from '../core/query';
-import type { GameState, GangId, MapDef, StreetId, Vec2 } from '../core/types';
-import { ASSETS, GANGS } from '../data';
+import type { GameState, GangId, MapDef, Vec2 } from '../core/types';
+import { GANGS } from '../data';
+import { blocksOf, placeBanners, REACH, sideOf, TALL, TOP, WIDE, type Block, type Placed } from './banners';
 import { InstanceBuffer } from './instances';
 import { TEAM, type Rgb } from './marks';
 import { COMMON_GLSL, U } from './shared';
@@ -34,9 +34,19 @@ const GLYPHS: Record<(typeof CRESTS)[number], [string, boolean]> = {
   anneau: ['M10.1 17.5A6 6 0 1 1 13.3 14.4M13.9 6.5A6 6 0 1 1 10.7 9.6', true],
   toi: ['M12 2.500 22 11h-3v10h-5v-6h-4v6H5V11H2z', false],
 };
+/** Les mêmes, au sol : pleins ou à gros traits, sans détail. De biais et de loin, un trait fin s'y perd. Troisième valeur : ce qui se découpe dedans, l'épaisseur, puis celle du trait repassé par-dessus. */
+const STENCILS: Record<(typeof CRESTS)[number], [string, number, [string, number, number?]?]> = {
+  batte: [GLYPHS.batte[0], 1.2],
+  crochet: [GLYPHS.crochet[0], 3],
+  chapeau: ['M2 17c2-2 4-2.500 5-3L8.500 5c1.500-1.500 2.500 0 3.500 0s2-1.500 3.500 0L17 14c1 .5 3 1 5 3-3 2.500-17 2.500-20 0z', 0.8, ['M6.800 12.600h10.400', 1.7]],
+  engrenage: [GLYPHS.engrenage[0], 1, ['M12 10.500a1.500 1.500 0 1 1 0 3a1.500 1.500 0 1 1 0-3z', 3.6]],
+  losange: ['M6.500 3h11L22.500 10 12 22 1.500 10z', 0.6, ['M1 10h22M7.800 10L12 20.500 16.200 10', 1.5]],
+  anneau: ['M8.500 6a6 6 0 1 1 0 12a6 6 0 1 1 0-12z', 2.6, ['M15.500 6a6 6 0 1 1 0 12a6 6 0 1 1 0-12z', 4.6, 2.6]],
+  toi: [GLYPHS.toi[0], 0.6],
+};
 function atlas(): CanvasTexture {
   const size = 128, canvas = document.createElement('canvas');
-  canvas.width = size * CRESTS.length; canvas.height = size;
+  canvas.width = size * CRESTS.length; canvas.height = size * 2;
   const g = canvas.getContext('2d')!;
   g.fillStyle = g.strokeStyle = '#fff'; g.lineWidth = 2.6; g.lineCap = g.lineJoin = 'round';
   CRESTS.forEach((id, i) => {
@@ -45,6 +55,13 @@ function atlas(): CanvasTexture {
     const p = new Path2D(d);
     if (line) g.stroke(p); else g.fill(p);
   });
+  CRESTS.forEach((id, i) => {
+    const [d, width, hole] = STENCILS[id], k = (size * 0.86) / 24, p = new Path2D(d);
+    g.setTransform(k, 0, 0, k, (i + 0.07) * size, 1.07 * size);
+    g.lineWidth = width; g.stroke(p);
+    if (width < 2) g.fill(p);
+    if (hole) { g.globalCompositeOperation = 'destination-out'; g.lineWidth = hole[1]; g.stroke(new Path2D(hole[0])); g.globalCompositeOperation = 'source-over'; if (hole[2]) { g.lineWidth = hole[2]; g.stroke(new Path2D(hole[0])); } }
+  });
   const t = new CanvasTexture(canvas);
   t.generateMipmaps = true;
   return t;
@@ -52,34 +69,18 @@ function atlas(): CanvasTexture {
 
 /** Étendard, peinture au sol, mât, lueur. */
 const CLOTH = 0, PAINT = 1, MAST = 2, GLOW = 3;
-/** Distance au-delà de laquelle rien n'est dessiné, étendards par rue, et rayon où l'on cherche ses lampadaires. */
-const FAR = 135, PER_STREET = 9, REACH = 62;
+/** Distance au-delà de laquelle rien n'est dessiné. */
+const FAR = 135;
+/** Peinture au sol : sa largeur, et son sens. Droite à l'écran avec la caméra de départ, à 45 degrés de la carte ; elle ne tourne pas avec elle. */
+const PAINTED = 3.6, FLAT = Math.SQRT1_2;
+/** Clarté la plus basse d'une peinture au sol. */
+const PALE = 0.12;
 /** Durée du changement de couleur, en secondes. */
 const SWAP = 1.6;
-const WIDE = 1.15, TALL = 2.15, TOP = 4.5;
 const QUARTER = Math.PI / 2;
 /** Au-delà de cet écart avec la caméra, en radians, les étendards changent de quart ; et leur vitesse, par seconde. Entre les deux, ils ne bougent pas. */
 const SLACK = 1.05, SWING = 3.5;
-/** Pente de la caméra à pied (43 degrés). */
-const RISE = 0.93;
-/** `spin` : léger écart de pose, pour que tous ne soient pas au cordeau. `sides` : côté du mât où il pend, par quart de caméra ; 0 = pas encore cherché. */
-interface Post { x: number; z: number; spin: number; mast: boolean; sides: number[] }
-interface Block { x: number; z: number; w: number; d: number; angle: number; h: number }
-interface Street { id: StreetId; center: Vec2; posts: Post[]; paint: Vec2[]; shown: string; gang: GangId; mine: boolean; t: number }
-
-/** Du point, le regard vers la caméra bute-t-il sur un mur ou un arbre ? `rise` : hauteur gagnée par mètre au sol. */
-function hidden(blocks: readonly Block[], x: number, y: number, z: number, yaw: number, rise: number): boolean {
-  for (const b of blocks) {
-    const reach = (b.h - y) / rise, far = Math.hypot(b.x - x, b.z - z) - Math.hypot(b.w, b.d) / 2;
-    if (far > reach) continue;
-    const c = Math.cos(b.angle), s = Math.sin(b.angle);
-    for (let k = 0.6; k < reach; k += 0.6) {
-      const dx = x + Math.sin(yaw) * k - b.x, dz = z + Math.cos(yaw) * k - b.z;
-      if (Math.abs(dx * c - dz * s) < b.w / 2 && Math.abs(dx * s + dz * c) < b.d / 2) return true;
-    }
-  }
-  return false;
-}
+interface Street extends Placed { shown: string; gang: GangId; mine: boolean; t: number }
 
 export class Turf {
   private buffer: InstanceBuffer;
@@ -91,12 +92,8 @@ export class Turf {
   private quarter = 0; private facing = Math.PI / 4;
 
   constructor(map: MapDef) {
-    // Un arbre compte plus large que lui : la moitié d'un étendard caché ne se lit pas. `arbre` peut être dessiné en grand le long d'une avenue.
-    this.blocks = [
-      ...map.buildings.map((b): Block => ({ ...rectCenter(b.rect), w: b.rect.w - 1, d: b.rect.d - 1, angle: b.angle ?? 0, h: ASSETS[b.asset].size[1] })),
-      ...map.objects.filter((o) => /^(arbre|cypres)|palmier/.test(o.asset)).map((o): Block => { const [w, h, d] = ASSETS[o.asset].size; return { ...rectCenter(o.rect), w: w + WIDE, d: d + WIDE, angle: 0, h: o.asset === 'arbre' ? ASSETS.arbre_avenue.size[1] : h }; }),
-    ];
-    this.streets = streetsOf(map, (p) => this.sideOf(p, Math.PI / 4, RISE) !== 0);
+    this.blocks = blocksOf(map);
+    this.streets = placeBanners(map, this.blocks).map((p) => ({ ...p, shown: '', gang: '', mine: false, t: 1 }));
     this.material = new ShaderMaterial({
       uniforms: { ...U, uCrest: this.crest }, transparent: true, side: DoubleSide,
       polygonOffset: true, polygonOffsetFactor: -1, polygonOffsetUnits: -2,
@@ -114,7 +111,7 @@ export class Turf {
       fragmentShader: `${COMMON_GLSL}
       uniform sampler2D uCrest;
       varying vec2 vQ; varying vec3 vP; varying vec4 vC; flat varying vec2 vK; varying vec3 vN;
-      float crest(vec2 q) { return any(greaterThan(abs(q), vec2(.5))) ? 0. : texture2D(uCrest, vec2((q.x + .5 + vK.y) / ${CRESTS.length}., q.y + .5)).a; }
+      float crest(vec2 q) { return any(greaterThan(abs(q), vec2(.5))) ? 0. : texture2D(uCrest, vec2((q.x + .5 + vK.y) / ${CRESTS.length}., (q.y + .5 + (vK.x < .5 ? 1. : 0.)) * .5)).a; }
       void main() {
         float night = 1. - uDay;
         if (vK.x > 2.5) { float d = length(vQ) * 2.; gl_FragColor = vec4(vC.rgb, vC.a * night * pow(max(0., 1. - d), 2.)); if (gl_FragColor.a < .004) discard; return; }
@@ -128,7 +125,7 @@ export class Turf {
         } else if (vK.x < 1.5) {
           // Peinture au pochoir, usée par les pas.
           float d = length(vQ) * 2., ring = smoothstep(.80, .84, d) * smoothstep(.98, .94, d), worn = smoothstep(.22, .5, texture2D(uNoise, vP.xz * .31).r + .12);
-          a *= max(ring, crest(vQ * 1.75)) * (.45 + .55 * worn);
+          a *= max(ring, crest(vQ * vec2(1.72, 1.28))) * (.6 + .4 * worn);
           if (a < .01) discard;
           n = vec3(0., 1., 0.);
         }
@@ -168,50 +165,18 @@ export class Turf {
   private draw(s: Street, focus: Vec2, rise: number, open: number): void {
     const b = this.buffer, [r, g, l] = s.mine ? MINE : gangColor(s.gang), sign = CRESTS.indexOf(s.mine ? 'toi' : GANGS[s.gang].crest), h = Math.max(0.04, TALL * open), q = ((this.quarter % 4) + 4) % 4;
     const far = (p: Vec2) => Math.hypot(p.x - focus.x, p.z - focus.z) > FAR;
-    for (const p of s.paint) if (!far(p)) b.push(p.x, 0.062, p.z, 3.4, 0, 0, 0, 0, -3.4, r, g, l, 0.8 * open, PAINT, sign);
+    // Une teinte sombre se perd sur le bitume : sa peinture est remontée jusqu'à une clarté commune, au soleil comme sous la lumière bleue de la nuit, qui éteint les bruns.
+    const pale = Math.min(2.2, Math.max(1, PALE / Math.min(0.14 * r + 0.56 * g + 0.3 * l, 0.2126 * r + 0.7152 * g + 0.0722 * l)));
+    for (const p of s.paint) if (!far(p)) b.push(p.x, 0.062, p.z, FLAT * PAINTED, 0, -FLAT * PAINTED, -FLAT * PAINTED, 0, -FLAT * PAINTED, r * pale, g * pale, l * pale, 0.85 * open, PAINT, sign);
     for (const p of s.posts) {
       if (far(p)) continue;
-      const turn = this.facing + p.spin, ax = Math.cos(turn), az = -Math.sin(turn), side = (p.sides[q] ||= this.sideOf(p, Math.PI / 4 + q * QUARTER, rise) || 1), out = side * (WIDE / 2 + 0.12), x = p.x + ax * out, z = p.z + az * out;
+      const turn = this.facing + p.spin, ax = Math.cos(turn), az = -Math.sin(turn), side = (p.sides[q] ||= sideOf(this.blocks, p, Math.PI / 4 + q * QUARTER, rise) || 1), out = side * (WIDE / 2 + 0.12), x = p.x + ax * out, z = p.z + az * out;
       b.push(p.x, 0.058, p.z, 9, 0, 0, 0, 0, -9, r, g, l, 0.26 * open, GLOW, 0);
       if (p.mast) for (const [mx, mz] of [[ax, az], [-az, ax]]) b.push(p.x, TOP / 2 + 0.05, p.z, mx * 0.09, 0, mz * 0.09, 0, TOP + 0.1, 0, 0.03, 0.032, 0.036, 1, MAST, 0);
       b.push(x, TOP - h / 2, z, ax * WIDE, 0, az * WIDE, 0, h, 0, r, g, l, 1, CLOTH, sign);
     }
   }
-  /** Le côté du mât d'où il se voit : à droite d'abord, sinon à gauche. 0 : caché des deux côtés. */
-  private sideOf(p: Vec2, yaw: number, rise: number): number {
-    const near = this.blocks.filter((b) => Math.hypot(b.x - p.x, b.z - p.z) < 60), c = Math.cos(yaw) * (WIDE / 2 + 0.12), s = -Math.sin(yaw) * (WIDE / 2 + 0.12), y = TOP - TALL / 2;
-    return [1, -1].find((k) => !hidden(near, p.x + c * k, y, p.z + s * k, yaw, rise)) ?? 0;
-  }
   dispose(): void { this.buffer.dispose(); this.material.dispose(); this.crest.value.dispose(); }
 }
 /** Le vert de l'équipe, assourdi : une étoffe, pas un néon. */
 const MINE: Rgb = [TEAM[0] * 0.6, TEAM[1] * 0.42, TEAM[2] * 0.7];
-
-/**
- * Chaque lampadaire va à la rue la plus proche : ceux que `seen` voit depuis la caméra d'abord, neuf au plus.
- * Une rue où l'on en verrait moins de trois plante ses propres mâts, là où passent les gens.
- */
-function streetsOf(map: MapDef, seen: (p: Vec2) => boolean): Street[] {
-  const list = map.streetIds.map((id): Street => {
-    const d = map.streets[id];
-    return { id, center: rectCenter(d.captureZone), posts: [], paint: [rectCenter(d.captureZone), ...d.patrol.filter((_, i) => i % 2 === 0)], shown: '', gang: '', mine: false, t: 1 };
-  });
-  const found = new Map<Street, { post: Post; d: number }[]>(list.map((s) => [s, []]));
-  for (const o of map.objects) {
-    if (o.asset !== 'lampadaire' && o.asset !== 'candelabre_parvis') continue;
-    const p = rectCenter(o.rect);
-    let best: { s: Street; d: number } | null = null;
-    for (const s of list) {
-      const d = inRect(p, map.streets[s.id].band) ? 0 : Math.hypot(p.x - s.center.x, p.z - s.center.z);
-      if (d < REACH && d < (best?.d ?? Infinity) && (d === 0 || inRect(p, map.streets[s.id].area))) best = { s, d };
-    }
-    if (best) found.get(best.s)!.push({ post: { ...p, spin: ((Math.abs(p.x * 7.3 + p.z * 3.1) % 1) - 0.5) * 0.3, mast: false, sides: [0, 0, 0, 0] }, d: Math.hypot(p.x - best.s.center.x, p.z - best.s.center.z) });
-  }
-  for (const [s, posts] of found) {
-    for (const p of posts) if (!seen(p.post)) p.d += REACH * 2;
-    s.posts = posts.sort((a, b) => a.d - b.d).slice(0, PER_STREET).map((p) => p.post);
-    const clear = posts.filter((p) => p.d < REACH * 2).length, { civilianSpawns } = map.streets[s.id];
-    if (clear < 3) s.posts.push(...civilianSpawns.filter(seen).slice(0, 5 - clear).map((p) => ({ x: p.x, z: p.z, spin: 0, mast: true, sides: [0, 0, 0, 0] })));
-  }
-  return list;
-}

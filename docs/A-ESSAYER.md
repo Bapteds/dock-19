@@ -62,3 +62,12 @@ Pour jouer : `cd /Users/baptiste/Desktop/game-solo && npx vite preview --port 51
 - Voler une voiture : T, d'un seul appui. Défendre une rue annoncée : E.
 - Saluer un passant, passer la soirée chez Rita.
 - Écouter les deux cris du recul des Ferrailleurs.
+
+## Les cinq autres quartiers (vague 6, 29/12)
+- Attaquer une rue de la Corniche ou des Cèdres : la voiture des Marquis arrive 15 à 30 secondes après. La bloquer, la voler ou la brûler. L'annonce est-elle claire sans gêner ?
+- Attaquer le Cercle (Affaires, Vieille Ville) : il te contourne par les côtés. As-tu le temps de le voir venir et de réagir ?
+- Affronter le Doyen, rue de la Poterne : le plus dur du jeu, environ 3 victoires sur 10. Juste dur, ou injuste ?
+- Battre chaque chef : Gros Marcel, Renaud Keller, Valcourt, d'Aubrac, Sorel, le Doyen.
+- Défendre une rue gagnée. La Gare et les Conteneurs semblent trop faciles à garder.
+- Aller au marché des Terrasses entre 8 h et 14 h. Assez de monde ?
+- Marcher sur les pontons de la Grande Plage et du port, au coucher du soleil.

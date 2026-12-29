@@ -18,7 +18,6 @@ import { streetSquad } from './turf';
 /** Pas entre deux passages : personne ne remarque une demi-seconde, et la recherche de cases cachées coûte. */
 const PERIOD = 10;
 
-const sameCell = (a: Cell, b: Cell) => a.cx === b.cx && a.cz === b.cz;
 const isShopBox = (c: LootContainer) => c.kind === 'caisse_enregistreuse' || c.kind === 'coffre_fort';
 
 /** Départ de la planque : la ville est déjà vivante. */
@@ -160,8 +159,16 @@ function stepWatch(ctx: SimContext, mission: MissionState, streetId: StreetId): 
 /** Rue dont cette case est un emplacement de caisse. Certaines cours sont plus près de la rue voisine : pas `streetAt`. */
 export function crateStreet(ctx: SimContext, box: LootContainer): StreetId | null {
   if (box.kind !== 'caisse') return null;
-  return ctx.map.streetIds.find((id) => ctx.map.streets[id].containerSpots.some((c) => sameCell(c, box.cell))) ?? null;
+  const { map } = ctx;
+  let spots = crateSpots.get(map);
+  if (!spots) {
+    crateSpots.set(map, (spots = new Map()));
+    // La première rue de la liste garde une case que deux se partagent.
+    for (const id of map.streetIds) for (const c of map.streets[id].containerSpots) if (!spots.has(spotKey(c))) spots.set(spotKey(c), id);
+  }
+  return spots.get(spotKey(box.cell)) ?? null;
 }
+const crateSpots = new WeakMap<SimContext['map'], Map<string, StreetId>>(), spotKey = (c: Cell) => `${c.cx},${c.cz}`;
 
 /** Une livraison par échéance `cratesReadyAt` ; `memo.caisses_<rue>` retient la dernière servie. */
 function stockCrates(ctx: SimContext, mission: MissionState, streetId: StreetId): void {

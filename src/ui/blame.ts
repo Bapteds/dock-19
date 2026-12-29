@@ -1,22 +1,32 @@
 /** Qui a fait quoi au personnage : qui l'a mis à terre et où, qui a donné l'alerte. */
 import { distance, isActive, streetAt, placeAt } from '../core/query';
-import type { EnemyId, EntityId, GameEvent, GameState, MissionKind, Unit, Vec2 } from '../core/types';
+import type { EnemyId, EntityId, GameEvent, GangId, GameState, MissionKind, Unit, Vec2 } from '../core/types';
 import { lineOfSight } from '../core/world';
-import { COMBAT, ENEMIES, STREETS, TRAFFIC } from '../data';
+import { COMBAT, ENEMIES, GANGS, STREETS, TRAFFIC } from '../data';
 import { hero, spotted } from './direct';
 import { store } from './store';
+import { of } from './text';
 
 const WHO: Partial<Record<EnemyId, string>> = {
-  frappe: 'Une petite frappe', agent: 'Un policier', agent_pompe: 'Un policier', epicier: 'L\'épicier',
+  frappe: 'Une petite frappe', agent: 'Un policier', agent_pompe: 'Un policier', docker_pompe: 'Un homme de main', epicier: 'L\'épicier',
   intervention: 'Un homme de l\'intervention', intervention_bouclier: 'Un homme de l\'intervention',
 };
 const WOMEN: Partial<Record<EnemyId, string>> = { passant: 'Une passante', habitant: 'Une habitante', commercant: 'Une commerçante' };
-/** « Un passant », « Un docker », « Le Parrain » : prêt à commencer une phrase. */
+/** Engagés par un particulier : ils ne sont d'aucun gang. */
+const HIRED: ReadonlySet<EnemyId> = new Set(['garde_prive', 'tueur'] as const);
+/** Le gang à citer après le nom d'un homme : le sien, sinon celui de sa rue. null : aucun, ou son nom le dit déjà. */
+export function gangToName(u: Unit): GangId | null {
+  if (u.faction !== 'gang' || !u.enemy || HIRED.has(u.enemy)) return null;
+  const gang = u.gang ?? (u.ai?.streetId ? store.api.getState()?.streets[u.ai.streetId]?.gang : null) ?? null;
+  return u.enemy === 'frappe' && gang === 'frappes' ? null : gang;
+}
+/** « Un passant », « Un tireur du Cercle », « Le Doyen » : prêt à commencer une phrase. */
 function who(u: Unit): string {
   if (!u.enemy) return u.name;
-  const { name } = ENEMIES[u.enemy];
-  if (name.startsWith('Le ')) return name;
-  return (u.model.startsWith('passante') && WOMEN[u.enemy]) || WHO[u.enemy] || `Un ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
+  const { name, boss } = ENEMIES[u.enemy];
+  if (boss && (u.name !== name || name.startsWith('Le '))) return u.name;
+  const gang = gangToName(u), one = (u.model.startsWith('passante') && WOMEN[u.enemy]) || WHO[u.enemy] || `Un ${name.charAt(0).toLowerCase()}${name.slice(1)}`;
+  return gang ? `${one} ${of(GANGS[gang].name)}` : one;
 }
 
 // --- À terre -----------------------------------------------------------------------------

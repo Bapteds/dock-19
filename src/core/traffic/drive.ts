@@ -5,16 +5,16 @@
 import { POLICE, TRAFFIC, ROAD_KINDS } from '../../data';
 import { weatherMult } from '../city';
 import { angleDelta, clamp, distance, headingTo, isUpstairs } from '../query';
-import type { DriveStyle, Lane, SimContext, Unit, Vec2, Vehicle } from '../types';
+import { PLAYER_ID, type DriveStyle, type Lane, type SimContext, type Unit, type Vec2, type Vehicle } from '../types';
 import { walkersNear } from '../crowd';
 import { bodyOf, deal, knock, setBody, slide, worldAround } from './bump';
 import { gripAt, stepCar, turnLimit, type CarInput } from './car';
 import {
   discsAround, driverOf, driveShape, driveStyleOf, fromLocal, gaveUp, groundAt, movePose, outOfOrder, shapeOf, SKIN, specOf, touch, vm,
-  type Disc, type DriveInputAide, type Pose3, onRoadway, poseOf,
+  type Disc, type DriveInputAide, type Pose3, onRoadway, poseOf, velocityOf,
 } from './common';
 import { headingAt, pointAt, project } from './flow';
-import { ARC, manoeuvre, onceSolid, RUB, streetPath, TIGHT, warmPaths, type Target } from './plan';
+import { ARC, manoeuvre, draftPath, onceSolid, RUB, streetPath, TIGHT, type Target } from './plan';
 import { lanesAround } from '../world';
 import { onMotorway } from '../world/deck';
 
@@ -48,6 +48,7 @@ export function clearDrive(v: Vehicle): void {
 /** Un pas pour une voiture hors des voies : clavier, clic, ou frein. */
 export function stepDriven(ctx: SimContext, v: Vehicle, driver: Unit | null): void {
   const { throttle, steer, brake, aide } = v.input as DriveInputAide, m = vm(v);
+  if (driver?.manId === PLAYER_ID) trace(v, throttle !== 0 && !brake);
   // Poussée sans personne pour la tenir : elle glisse.
   if (m.heurt !== undefined) {
     if (!driver && slide(ctx, v)) return;
@@ -60,6 +61,7 @@ export function stepDriven(ctx: SimContext, v: Vehicle, driver: Unit | null): vo
     m.clavier = true;
     const forcing = throttle !== 0 && !brake;
     if (forcing && m.glisse === true && wriggle(ctx, v, Math.sign(throttle), steer)) { v.braking = false; insist(ctx, v, CRAWL); return; }
+    delete m.refait;
     const from = { x: v.pos.x, z: v.pos.z };
     wheel(ctx, v, throttle, steer, brake, aide);
     if (forcing) insist(ctx, v, distance(from, v.pos) / ctx.dt);
@@ -177,7 +179,9 @@ function wriggle(ctx: SimContext, v: Vehicle, dir: number, steer: number): boole
   const allowed = Math.max(RUBS, here - U.easeOut);
   const ahead = (h: number, ds: number, depth: number) => touch({ x: v.pos.x + Math.sin(h) * ds * dir, z: v.pos.z + Math.cos(h) * ds * dir, h }).depth <= depth;
   // Plus rien ne la touche et la voie est libre : conduite normale.
-  if (here <= SKIN && ahead(v.heading, 1, SKIN) && ahead(v.heading, FREE, SKIN)) { delete m.glisse; m.bloque = 0; return false; }
+  // Forcée ici depuis longtemps : un poteau peut tenir entre deux de ces places.
+  const near = () => (m.cale ?? 0) < TRAIL.sure || [0.1, 0.3, 0.5].every((d) => ahead(v.heading, d, SKIN));
+  if (m.refait === undefined && here <= SKIN && ahead(v.heading, 1, SKIN) && ahead(v.heading, FREE, SKIN) && near()) { delete m.glisse; delete m.retourDir; m.bloque = 0; return false; }
   // Le côté du volant ; sans volant, celui où la voie se libère le plus tôt.
   const way = dir * 2 + Math.sign(steer);
   if (m.caleSens === undefined || m.caleDir !== way) {
@@ -189,6 +193,7 @@ function wriggle(ctx: SimContext, v: Vehicle, dir: number, steer: number): boole
   }
   if (m.caleDir !== way) delete m.caleTour;
   m.caleDir = way;
+  if (retrace(ctx, v, dir, touch, allowed)) return true;
   const now = m.cale ?? 0, turn = m.caleSens * PIVOT * dt, step = CRAWL * dt;
   v.speed = v.slip = v.spin = v.hold = 0;
   v.steer += clamp(m.caleSens * dir - v.steer, -STEER_RATE * dt, STEER_RATE * dt);
@@ -222,6 +227,82 @@ function wriggle(ctx: SimContext, v: Vehicle, dir: number, steer: number): boole
   }
   // Aucun côté ne tourne : elle prend le peu de place qu'il y a.
   go(step);
+  return true;
+}
+
+/**
+ * Par où le joueur est entré, il peut toujours ressortir. Sa voiture garde la trace de ses dernières places, une tous les `step` mètres ou
+ * `turn` radians, `most` au plus. Calée depuis `after` secondes sans gagner `gain` mètres, elle les refait à l'envers, au pas, sur `back`
+ * mètres dans le sens demandé : elle y a déjà tenu, elle ne peut donc entrer ni dans un mur ni dans l'eau. Si ses dernières places vont dans
+ * l'autre sens (elle a reculé puis s'est calée), elle attend `twice` : elle repart d'abord d'où elle vient. `least` : chemin fait dans l'autre
+ * sens sans lequel il n'y a pas d'entrée à refaire. `jump` : au-delà, elle a été déplacée, la trace ne vaut plus rien. `loop`, `loopTurn` :
+ * revenue à une place connue, elle oublie le détour. `slack` : jeu entre deux places. `sure` : forcée depuis ce temps, une voie libre se vérifie de près.
+ */
+const TRAIL = { step: 0.1, turn: 0.12, most: 300, after: 1.5, twice: 3, gain: 0.6, back: 3, least: 0.5, jump: 3, loop: 0.08, loopTurn: 0.06, slack: 0.01, sure: 3 };
+/** Dernière trace lue de chaque voiture : se déduit de `memo.trace`. */
+const trails = new WeakMap<Vehicle, { text: string; list: Pose3[] }>();
+const writePose = (p: Pose3): string => `${p.x.toFixed(3)},${p.z.toFixed(3)},${p.h.toFixed(3)}`;
+const readPose = (t: string): Pose3 => { const [x, z, h] = t.split(',').map(Number); return { x, z, h }; };
+function trailOf(v: Vehicle): Pose3[] {
+  const text = vm(v).trace ?? '', known = trails.get(v);
+  if (known?.text === text) return known.list;
+  const list = text ? text.split(';').map(readPose) : [];
+  trails.set(v, { text, list });
+  return list;
+}
+function keepTrail(v: Vehicle, list: Pose3[], text = list.map(writePose).join(';')): void {
+  vm(v).trace = text;
+  trails.set(v, { text, list });
+}
+
+function trace(v: Vehicle, forcing: boolean): void {
+  const m = vm(v);
+  if (!forcing) delete m.refait;
+  if (m.refait !== undefined) return;
+  const list = trailOf(v), last = list[list.length - 1], text = writePose(poseOf(v)), here = readPose(text), far = last ? Math.hypot(here.x - last.x, here.z - last.z) : Infinity;
+  if (far > TRAIL.jump) { keepTrail(v, [here], text); return; }
+  if (far < TRAIL.step && Math.abs(angleDelta(last.h, here.h)) < TRAIL.turn) return;
+  // Au pas, elle tourne parfois en rond.
+  const again = far > 2 * TRAIL.step ? -1 : list.findIndex((p) => Math.hypot(here.x - p.x, here.z - p.z) < TRAIL.loop && Math.abs(angleDelta(p.h, here.h)) < TRAIL.loopTurn);
+  if (again >= 0) keepTrail(v, [...list.slice(0, again), here]);
+  else if (list.length >= TRAIL.most) keepTrail(v, [...list.slice(1), here], `${m.trace!.slice(m.trace!.indexOf(';') + 1)};${text}`);
+  else keepTrail(v, [...list, here], `${m.trace};${text}`);
+}
+/** Chemin de `a` à `b` dans le sens `dir`, négatif s'il va dans l'autre. */
+const alongTrail = (a: Pose3, b: Pose3, dir: number): number => ((b.x - a.x) * Math.sin(a.h) + (b.z - a.z) * Math.cos(a.h)) * dir;
+/** Un pas à l'envers sur sa trace. Faux : rien à refaire dans ce sens, ou quelqu'un barre la route. */
+function retrace(ctx: SimContext, v: Vehicle, dir: number, touch: (p: Pose3) => { depth: number; nx: number; nz: number; disc: Disc | null }, allowed: number): boolean {
+  const m = vm(v), { now } = ctx.state.time;
+  if (m.retourDir !== dir || Math.hypot(v.pos.x - m.retourX!, v.pos.z - m.retourZ!) > TRAIL.gain) {
+    if (m.retourDir !== dir) delete m.refait;
+    m.retourDir = dir; m.retourX = v.pos.x; m.retourZ = v.pos.z; m.retourA = now;
+  }
+  if (m.refait === undefined && now - m.retourA! < TRAIL.after) return false;
+  const list = trailOf(v).slice(), start = poseOf(v), p = poseOf(v);
+  if (m.refait === undefined) {
+    let came = 0;
+    for (let i = 1; i < list.length; i++) came += Math.max(0, -alongTrail(list[i - 1], list[i], dir));
+    const from = list.findLast((q) => Math.hypot(p.x - q.x, p.z - q.z) > TRAIL.least);
+    if (!from || came < TRAIL.least || (alongTrail(p, from, dir) < 0 && now - m.retourA! < TRAIL.twice)) return false;
+    m.refait = 0;
+  }
+  const all = CRAWL * ctx.dt, rate = PIVOT / CRAWL;
+  let left = all;
+  while (left > 1e-6 && list.length) {
+    const to = list[list.length - 1], turn = angleDelta(p.h, to.h), cost = Math.max(Math.hypot(to.x - p.x, to.z - p.z), Math.abs(turn) / rate), part = cost > left ? left / cost : 1;
+    p.x += (to.x - p.x) * part; p.z += (to.z - p.z) * part; p.h += turn * part;
+    if (part === 1) list.pop();
+    left -= cost * part;
+  }
+  // Entre deux places, un coin peut dépasser d'un cheveu : elle s'en écarte.
+  const most = Math.max(allowed, K.contact.max);
+  let met = touch(p);
+  for (let i = 0; i < 4 && met.depth > most && !met.disc; i++) { const push = met.depth - most + 0.002; p.x += met.nx * push; p.z += met.nz * push; met = touch(p); }
+  if (left === all || met.depth > (met.disc ? allowed : most + TRAIL.slack)) { delete m.refait; m.retourA = now; return false; }
+  v.pos.x = p.x; v.pos.z = p.z; v.heading = p.h; v.speed = CRAWL * dir;
+  keepTrail(v, list);
+  m.refait += alongTrail(start, p, dir);
+  if (m.refait > TRAIL.back) { delete m.refait; delete m.retourDir; }
   return true;
 }
 
@@ -332,8 +413,14 @@ function autopilot(ctx: SimContext, v: Vehicle, driver: Unit): void {
   }
   if (!m.chemin) {
     if (now < (m.prochainPlan ?? 0)) { follow(ctx, v, 0, 0, true); return; }
-    // D'abord la carte des coûts de cette fenêtre, au pas suivant le trajet : en deux fois. Tout ensemble figerait l'image.
-    if ((m.pret ?? 0) < 2) { m.pret = (m.pret ?? 0) + 1; warmPaths(ctx, m.pret / 2); follow(ctx, v, v.speed, v.steer, false); return; }
+    // Un long trajet figerait l'image : la recherche commence deux pas plus tôt, de là où il sera.
+    if ((m.pret ?? 0) < 2) {
+      m.pret = (m.pret ?? 0) + 1;
+      follow(ctx, v, v.speed, v.steer, false);
+      const { x, z } = velocityOf(v), late = (2 - m.pret) * ctx.dt;
+      draftPath(ctx, { ...v, pos: { ...v.pos, x: v.pos.x + x * late, z: v.pos.z + z * late } }, goal, wallsFor(ctx, v));
+      return;
+    }
     const fresh = !m.trajet;
     delete m.pret;
     if (!plan(ctx, v, goal, false)) { finish(ctx, v, driver, false); return; }
@@ -403,12 +490,17 @@ function autopilot(ctx: SimContext, v: Vehicle, driver: Unit): void {
   }
 }
 
-function plan(ctx: SimContext, v: Vehicle, goal: Vec2, hard: boolean): boolean {
-  const m = vm(v), discs = discsAround(ctx, v, 60);
-  for (const part of m.bouches?.split(';') ?? []) {
+/** Ce qu'un tracé contourne : les véhicules autour, et les endroits où ça ne passe pas. */
+function wallsFor(ctx: SimContext, v: Vehicle): Disc[] {
+  const discs = discsAround(ctx, v, 60);
+  for (const part of vm(v).bouches?.split(';') ?? []) {
     const [x, z] = part.split(',').map(Number);
     discs.push({ x, z, r: 1.5, vx: 0, vz: 0, soft: false, id: 0 });
   }
+  return discs;
+}
+function plan(ctx: SimContext, v: Vehicle, goal: Vec2, hard: boolean): boolean {
+  const m = vm(v), discs = wallsFor(ctx, v);
   delete m.manoeuvre; delete m.libre; delete m.tourne;
   m.rang = 0;
   // Court et derrière : une marche arrière vaut mieux qu'un demi-tour.

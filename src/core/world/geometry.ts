@@ -72,10 +72,14 @@ interface Grid {
   /** Numéro de zone connexe dans la fenêtre, 0 = obstacle. Seule l'égalité a un sens. */
   zone: Int32Array;
   labels: number;
+  /** Zones à refaire : seulement quand quelqu'un les lit (`nearestFree`). Plusieurs changements de suite n'en coûtent qu'une. */
+  stale: boolean;
 }
 /** Ce qu'il faut pour suivre une ligne droite : 0 = case libre. */
 export type Floor = Pick<Grid, 'x0' | 'z0' | 'w' | 'd' | 'cells'>;
 let cached: Grid | null = null;
+/** Change dès qu'une case se ferme ou s'ouvre, ou que la fenêtre bouge. */
+let gridTurn = 0;
 
 // Tableaux de travail, à la taille de la fenêtre.
 let queue = new Int32Array(0);
@@ -106,7 +110,7 @@ function gridUpstairs(state: GameState, map: MapDef): Grid | null {
   }
   const grid: Grid = {
     map, mission: state.mission, wanted: plan.rect, props: 0, containers: 0, removals: 0, vehicles: 0, taken: 0, parked: [], shown: [], home: null, homeRevision: 0, x0, z0, w, d,
-    base: cells, cells, over: new Map(), zone: new Int32Array(w * d), labels: 0,
+    base: cells, cells, over: new Map(), zone: new Int32Array(w * d), labels: 0, stale: false,
   };
   // Les tableaux de travail sont à la taille de la fenêtre, bien plus grande.
   gridOf(state, map);
@@ -179,7 +183,6 @@ function gridOf(state: GameState, map: MapDef): Grid {
   Object.assign(grid, { mission, props, containers, removals, vehicles, taken, parked, shown, home, homeRevision });
   grid.over = overrides(state, grid);
   for (const [i, code] of grid.over) grid.cells[i] = code;
-  labelZones(grid);
   cached = grid;
   return grid;
 }
@@ -188,6 +191,7 @@ function bareGrid(map: MapDef, wanted: CellRect): Grid {
   const x0 = Math.max(map.x0, wanted.cx), z0 = Math.max(map.z0, wanted.cz);
   const w = Math.max(1, Math.min(map.x0 + map.width, wanted.cx + wanted.w) - x0), d = Math.max(1, Math.min(map.z0 + map.depth, wanted.cz + wanted.d) - z0);
   const size = w * d;
+  gridTurn++;
   if (queue.length < size) {
     queue = new Int32Array(size);
     gScore = new Float64Array(size);
@@ -205,7 +209,7 @@ function bareGrid(map: MapDef, wanted: CellRect): Grid {
   }
   return {
     map, mission: null, wanted, props: -1, containers: 0, removals: 0, vehicles: 0, taken: 0, parked: NOTHING, shown: NOTHING, home: null, homeRevision: 0, x0, z0, w, d,
-    base, cells: base.slice(), over: new Map(), zone: new Int32Array(size), labels: 0,
+    base, cells: base.slice(), over: new Map(), zone: new Int32Array(size), labels: 0, stale: true,
   };
 }
 const NOTHING: never[] = [];
@@ -300,31 +304,27 @@ function overrides(state: GameState, g: Grid): Map<number, number> {
 /** Ne touche qu'aux cases qui changent. Les zones ne sont refaites que si un passage se ferme ou s'ouvre. */
 function updateGrid(g: Grid, over: Map<number, number>): void {
   const { cells, base, zone, w } = g;
-  let relabel = false;
+  let relabel = g.stale;
   const set = (i: number, code: number) => {
     const before = cells[i];
     if (before === code) return;
     cells[i] = code;
+    if ((before === 0) !== (code === 0)) gridTurn++;
     const x = i % w, z = (i - x) / w;
     if (relabel || (before === 0) === (code === 0)) return;
     if (code) {
       zone[i] = 0;
-      relabel = splits(g, x, z);
+      relabel = splits(g, x, z) && !parted(g, x, z);
       return;
     }
-    let label = 0;
-    for (let k = 0; k < 4; k++) {
-      const near = zoneAt(g, x + DX[k], z + DZ[k]);
-      if (!near || near === label) continue;
-      if (label) relabel = true;
-      label = near;
-    }
-    zone[i] = label || ++g.labels;
+    const label = merged(g, x, z);
+    if (label < 0) relabel = true;
+    else zone[i] = label || ++g.labels;
   };
   for (const i of g.over.keys()) if (!over.has(i)) set(i, base[i]);
   for (const [i, code] of over) set(i, code);
   g.over = over;
-  if (relabel) labelZones(g);
+  g.stale = relabel;
 }
 
 function zoneAt(g: Grid, x: number, z: number): number {
@@ -343,6 +343,66 @@ function splits(g: Grid, x: number, z: number): boolean {
     if (!zoneAt(g, x + RING_X[corner], z + RING_Z[corner]) || !zoneAt(g, x + RING_X[side], z + RING_Z[side])) groups++;
   }
   return groups > 1;
+}
+
+/** Une caisse, une voiture : on refait le tour d'à côté, `NEARBY` cases au plus. Au-delà, toute la fenêtre. Le partage en zones est le même. */
+const NEARBY = 1500;
+/** Remplit `queue` depuis cette case. Rend le nombre de cases de sa zone, ou -1 s'il y en a trop. `sides` toutes atteintes : -2. */
+function flood(g: Grid, start: number, sides: readonly number[] | null): number {
+  const { w } = g;
+  let head = 0, tail = 0, left = sides ? sides.length - 1 : 0;
+  stamp++;
+  queue[tail++] = start;
+  opened[start] = stamp;
+  while (head < tail) {
+    if (head >= NEARBY) return -1;
+    const i = queue[head++], cx = i % w, cz = (i - cx) / w;
+    for (let k = 0; k < 4; k++) {
+      if (!zoneAt(g, cx + DX[k], cz + DZ[k])) continue;
+      const n = i + DZ[k] * w + DX[k];
+      if (opened[n] === stamp) continue;
+      opened[n] = stamp;
+      queue[tail++] = n;
+      if (sides && sides.includes(n) && !--left) return -2;
+    }
+  }
+  return tail;
+}
+function sidesOf(g: Grid, x: number, z: number): number[] {
+  const sides: number[] = [];
+  for (let k = 0; k < 4; k++) if (zoneAt(g, x + DX[k], z + DZ[k])) sides.push((z + DZ[k]) * g.w + x + DX[k]);
+  return sides;
+}
+/** Case bouchée : ses côtés se rejoignent plus loin, ou un recoin se détache et prend son numéro. Faux : tout est à refaire. */
+function parted(g: Grid, x: number, z: number): boolean {
+  let left = sidesOf(g, x, z), large = false;
+  while (left.length > 1 || (large && left.length)) {
+    const size = flood(g, left[0], large ? null : left);
+    if (size === -2) return true;
+    if (size === -1) {
+      if (large) return false;
+      large = true;
+    } else {
+      const label = ++g.labels;
+      for (let i = 0; i < size; i++) g.zone[queue[i]] = label;
+    }
+    left = left.filter((i) => opened[i] !== stamp);
+  }
+  return true;
+}
+/** Case ouverte : le numéro de la zone qu'elle rejoint, 0 si elle est seule. Un recoin prend celui de la grande zone. -1 : tout est à refaire. */
+function merged(g: Grid, x: number, z: number): number {
+  const { zone } = g, sides = sidesOf(g, x, z), first = sides.filter((i, k) => sides.findIndex((o) => zone[o] === zone[i]) === k);
+  if (first.length < 2) return first.length ? zone[first[0]] : 0;
+  const large = first.filter((i) => flood(g, i, null) < 0);
+  if (large.length > 1) return -1;
+  const label = zone[large[0] ?? first[0]];
+  for (const i of first) {
+    if (zone[i] === label) continue;
+    const size = flood(g, i, null);
+    for (let k = 0; k < size; k++) zone[queue[k]] = label;
+  }
+  return label;
 }
 
 /** Par bandes : chaque suite de cases libres d'une ligne rejoint celles qu'elle touche au-dessus, puis tout le monde prend le numéro de son groupe. */
@@ -377,6 +437,7 @@ function labelZones(g: Grid): void {
   }
   for (let i = 0; i < size; i++) if (zone[i]) zone[i] = rootOf(zone[i]);
   g.labels = label;
+  g.stale = false;
 }
 
 /** Code d'une case de la carte : la grille du moment dans la fenêtre, la carte nue ailleurs, un mur dehors. */
@@ -412,6 +473,7 @@ function unitOnCell(state: GameState, cx: number, cz: number, up: Upstairs | nul
 
 /** Index de la case libre la plus proche du point, dans la zone `zone` (0 = n'importe laquelle), ou -1. */
 function nearestFree(g: Grid, p: Vec2, zone: number, unoccupiedIn: GameState | null, accept?: (spot: Vec2) => boolean, up: Upstairs | null = null): number {
+  if (g.stale) labelZones(g);
   const px = p.x - g.x0, pz = p.z - g.z0, cx = Math.floor(px), cz = Math.floor(pz);
   let best = -1, bestD = Infinity;
   for (let r = 0; r <= FREE_REACH; r++) {
@@ -496,7 +558,7 @@ function heapPop(): number {
 }
 
 /** Remplit `parent` de start à goal. Les deux sont dans la même zone : le chemin existe. Faux après `limit` cases. */
-function aStar(g: Grid, start: number, goal: number, limit = Infinity): boolean {
+function aStar(g: Grid, start: number, goal: number, limit = Infinity, box: Int32Array | null = null): boolean {
   const { w, zone } = g;
   const label = zone[start];
   const gx = goal % w, gz = Math.floor(goal / w);
@@ -513,6 +575,12 @@ function aStar(g: Grid, start: number, goal: number, limit = Infinity): boolean 
     closed[cur] = stamp;
     if (--limit < 0) return false;
     const x = cur % w, z = (cur - x) / w;
+    if (box) {
+      if (x < box[0]) box[0] = x;
+      if (z < box[1]) box[1] = z;
+      if (x > box[2]) box[2] = x;
+      if (z > box[3]) box[3] = z;
+    }
     for (let k = 0; k < 8; k++) {
       const nx = x + DX[k], nz = z + DZ[k];
       if (nx < 0 || nz < 0 || nx >= w || nz >= g.d) continue;
@@ -626,23 +694,85 @@ function pathOn(g: Grid, state: GameState, map: MapDef, from: Vec2, to: Vec2, in
   return path;
 }
 
+/**
+ * Tronçons déjà cherchés, d'un coin de rue à l'autre : les mêmes reviennent pour chaque long trajet. `free` : les cases libres que la recherche
+ * a pu regarder. On les relit avant de resservir le tronçon, il est donc toujours celui que la recherche rendrait. Ne se garde pas en partie.
+ */
+interface Leg { x: number; z: number; w: number; d: number; free: Uint8Array; /** De l'arrivée au départ, sans eux : `x` et `z` à la suite. */ way: Int32Array; turn: number }
+const LEGS = 3000;
+let legs = new Map<number, Leg>(), legsOf: MapDef | null = null;
+const seenBox = new Int32Array(4);
+/** Ajoute à `points` les cases entre `b` et `a`, bouts exclus. Faux s'il n'y a pas de chemin. */
+function legBetween(g: Grid, map: MapDef, a: number, b: number, points: Vec2[]): boolean {
+  const { w, d, x0, z0, cells } = g, size = map.width * map.depth;
+  if (legsOf !== map) { legs = new Map(); legsOf = map; }
+  const abs = (i: number) => (Math.floor(i / w) + z0 - map.z0) * map.width + (i % w) + x0 - map.x0, key = abs(a) * size + abs(b);
+  const old = legs.get(key);
+  if (g === cached && old && isSame(g, old)) {
+    for (let i = 0; i < old.way.length; i += 2) points.push({ x: old.way[i] + 0.5, z: old.way[i + 1] + 0.5 });
+    return true;
+  }
+  seenBox[0] = w; seenBox[1] = d; seenBox[2] = -1; seenBox[3] = -1;
+  if (!aStar(g, a, b, Infinity, seenBox)) return false;
+  const way: number[] = [];
+  for (let c = parent[b]; c >= 0 && c !== a; c = parent[c]) {
+    const x = (c % w) + x0, z = Math.floor(c / w) + z0;
+    way.push(x, z);
+    points.push({ x: x + 0.5, z: z + 0.5 });
+  }
+  // Une case de marge : les voisines regardées. Au bord de la fenêtre, la réponse dépend d'elle : on ne la garde pas.
+  const bx = seenBox[0] - 1, bz = seenBox[1] - 1, bw = seenBox[2] - bx + 2, bd = seenBox[3] - bz + 2;
+  if (g !== cached || bx < 0 || bz < 0 || bx + bw > w || bz + bd > d) return true;
+  const free = new Uint8Array(bw * bd);
+  for (let z = 0, i = 0; z < bd; z++) for (let x = 0, at = (bz + z) * w + bx; x < bw; x++) free[i++] = cells[at + x] ? 0 : 1;
+  if (legs.size >= LEGS) legs.clear();
+  legs.set(key, { x: bx + x0, z: bz + z0, w: bw, d: bd, free, way: Int32Array.from(way), turn: gridTurn });
+  return true;
+}
+function isSame(g: Grid, leg: Leg): boolean {
+  if (leg.turn === gridTurn) return true;
+  const { w, cells } = g, x0 = leg.x - g.x0, z0 = leg.z - g.z0, { free } = leg;
+  if (x0 < 0 || z0 < 0 || x0 + leg.w > w || z0 + leg.d > g.d) return false;
+  for (let z = 0, i = 0; z < leg.d; z++) for (let x = 0, at = (z0 + z) * w + x0; x < leg.w; x++) if ((cells[at + x] === 0) !== (free[i++] === 1)) return false;
+  leg.turn = gridTurn;
+  return true;
+}
+
 /** Ce point de la carte est hors de la fenêtre. */
 function beyond(g: Grid, map: MapDef, p: Vec2): boolean {
   return inMap(map, p.x, p.z) && (p.x < g.x0 || p.z < g.z0 || p.x >= g.x0 + g.w || p.z >= g.z0 + g.d);
 }
 
-/** File d'attente des coins de rue : le moins cher d'abord, puis le plus petit numéro. */
-function cheapest(open: number[], cost: readonly number[]): number {
-  let at = 0;
-  for (let i = 1; i < open.length; i++) {
-    const gap = cost[open[i]] - cost[open[at]];
-    if (gap < 0 || (gap === 0 && open[i] < open[at])) at = i;
+/** File d'attente des coins de rue : le moins cher d'abord, puis le plus petit numéro. Un coin amélioré y revient : le premier sorti est le bon. */
+const cornerQueue: { node: number; cost: number }[] = [];
+const sooner = (a: { node: number; cost: number }, b: { node: number; cost: number }) => a.cost < b.cost || (a.cost === b.cost && a.node < b.node);
+function queueCorner(node: number, cost: number): void {
+  const q = cornerQueue, item = { node, cost };
+  let i = q.push(item) - 1;
+  while (i > 0) {
+    const up = (i - 1) >> 1;
+    if (!sooner(item, q[up])) break;
+    q[i] = q[up];
+    i = up;
   }
-  const node = open[at];
-  open[at] = open[open.length - 1];
-  open.pop();
-  return node;
+  q[i] = item;
 }
+function nextCorner(): number {
+  const q = cornerQueue, top = q[0].node, item = q.pop()!;
+  if (!q.length) return top;
+  let i = 0;
+  for (;;) {
+    let child = 2 * i + 1;
+    if (child >= q.length) break;
+    if (child + 1 < q.length && sooner(q[child + 1], q[child])) child++;
+    if (!sooner(q[child], item)) break;
+    q[i] = q[child];
+    i = child;
+  }
+  q[i] = item;
+  return top;
+}
+let cornerCost = new Float64Array(0), cornerFrom = new Int32Array(0), cornerDone = new Uint8Array(0);
 
 /**
  * Long trajet en ville : de coin de rue en coin de rue par les trottoirs, puis un A* court par tronçon. Rend les points
@@ -656,22 +786,29 @@ function longPath(g: Grid, map: MapDef, start: number, goal: number, end: Vec2):
     const far = Math.hypot(n.x - p.x, n.z - p.z);
     return far <= NODE_REACH ? far * 1.1 : Infinity;
   };
-  const cost = nodes.map((n) => near(n, s)), from = nodes.map(() => -1), done = nodes.map(() => false);
-  const open: number[] = [];
-  cost.forEach((c, i) => { if (c < Infinity) open.push(i); });
+  if (cornerCost.length < nodes.length) {
+    cornerCost = new Float64Array(nodes.length);
+    cornerFrom = new Int32Array(nodes.length);
+    cornerDone = new Uint8Array(nodes.length);
+  }
+  const cost = cornerCost, from = cornerFrom, done = cornerDone;
+  from.fill(-1);
+  done.fill(0);
+  cornerQueue.length = 0;
+  for (let i = 0; i < nodes.length; i++) if ((cost[i] = near(nodes[i], s)) < Infinity) queueCorner(i, cost[i]);
   let last = -1, total = Infinity;
-  while (open.length) {
-    const cur = cheapest(open, cost);
+  while (cornerQueue.length) {
+    const cur = nextCorner();
     if (done[cur]) continue;
     if (cost[cur] >= total) break;
-    done[cur] = true;
+    done[cur] = 1;
     const finish = cost[cur] + near(nodes[cur], t);
     if (finish < total) { total = finish; last = cur; }
     for (const { to, cost: step } of links[cur]) {
       if (cost[cur] + step >= cost[to]) continue;
-      if (cost[to] === Infinity || !open.includes(to)) open.push(to);
       cost[to] = cost[cur] + step;
       from[to] = cur;
+      queueCorner(to, cost[to]);
     }
   }
   if (last < 0) return null;
@@ -689,8 +826,7 @@ function longPath(g: Grid, map: MapDef, start: number, goal: number, end: Vec2):
     const a = stops[i], b = stops[i - 1];
     if (a.cell === b.cell && a.cell >= 0) continue;
     if (a.cell >= 0 && b.cell >= 0 && !walkableLine(g, a.p.x, a.p.z, b.p.x, b.p.z)) {
-      if (!aStar(g, a.cell, b.cell)) return null;
-      for (let c = parent[b.cell]; c >= 0 && c !== a.cell; c = parent[c]) points.push(center(g, c));
+      if (!legBetween(g, map, a.cell, b.cell, points)) return null;
     }
     points.push(a.p);
   }

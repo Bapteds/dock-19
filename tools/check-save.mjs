@@ -7,7 +7,8 @@
 // Le groupe `dessous` recharge une partie laissée sous 100 bâtiments neufs, 30 clôtures et 20 plans d'eau tirés à graine (`--graine=2`, `--sous=400`).
 // Le groupe `places` prend l'exemple le plus proche de chaque endroit impossible autour de `--autour=60,40`.
 // `--heures=10` joue aussi une longue partie avec les 400 habitants. Parties V4 : `tools/saves/make-v5.mjs` ; quartier d'essai : `make-v7.mjs`.
-import { readFileSync, readdirSync } from 'node:fs';
+import { cpSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync } from 'node:fs';
+import { createHash } from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { createServer as openServer } from 'vite';
 import { spawn } from 'node:child_process';
@@ -25,11 +26,23 @@ const GROUPS = {
 };
 const GROUP = process.argv.find((a) => a.startsWith('--groupe='))?.slice(9) ?? null;
 if (GROUP && !GROUPS[GROUP]) { console.log(`Groupes : ${Object.keys(GROUPS).join(', ')}`); process.exit(1); }
+/**
+ * Tout le monde écrit dans `src` : deux passages de suite n'éprouvaient pas le même jeu, et un tirage de plus déplace tout le reste. Le code est donc copié au départ,
+ * une fois pour tous les groupes. Même empreinte, même résultat ; une empreinte différente explique un résultat différent.
+ */
+const MINE = !process.env.CLAN_COPIE, COPY = MINE ? realpathSync(mkdtempSync(`${tmpdir()}/clan-save-src-`)) : process.env.CLAN_COPIE;
+if (MINE) {
+  const from = fileURLToPath(new URL('..', import.meta.url)), hash = createHash('sha256'); cpSync(`${from}src`, `${COPY}/src`, { recursive: true });
+  for (const f of ['package.json', 'tsconfig.json', 'tsconfig.core.json', 'vite.config.ts']) cpSync(`${from}${f}`, `${COPY}/${f}`); symlinkSync(`${from}node_modules`, `${COPY}/node_modules`);
+  for (const f of readdirSync(`${COPY}/src`, { recursive: true }).sort()) if (/^(core|data|save)\/.*\.(ts|json)$/.test(f)) hash.update(f).update(readFileSync(`${COPY}/src/${f}`));
+  process.on('exit', () => rmSync(COPY, { recursive: true, force: true })); console.log(`code ${hash.digest('hex').slice(0, 8)}`);
+}
+process.chdir(COPY);
 if (!GROUP) {
   // Trois groupes à la fois : la machine sert aussi aux autres, et `poids` mesure des temps.
   const t0 = Date.now(), names = Object.keys(GROUPS), ends = [], left = [...names];
   const one = (name) => new Promise((done) => {
-    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2), `--groupe=${name}`]); let text = '';
+    const child = spawn(process.execPath, [fileURLToPath(import.meta.url), ...process.argv.slice(2), `--groupe=${name}`], { env: { ...process.env, CLAN_COPIE: COPY } }); let text = '';
     for (const pipe of [child.stdout, child.stderr]) pipe.on('data', (d) => { text += d; });
     child.on('close', (code) => done({ name, code, text }));
   });
@@ -470,6 +483,23 @@ await part('places devenues impossibles', async () => {
   for (const [name, p] of Object.entries(spots)) for (const how of ['à pied', 'au volant', 'en poursuite']) await replace(map, name, p, how);
   // Une partie bien placée ne change pas d'un bit, et se recale pareil à chaque fois.
   { const { settlePlaces } = await L('/src/core/world/settle.ts'); for (const seed of [82, 83, 84]) { const [s, sim] = outing(seed, 2); for (let i = 0; i < 20; i++) { pu(s).hp = 100; run(sim, 20); } const c = structuredClone(s), before = JSON.stringify(c); const n = settlePlaces(createContext(c, 0)); ok(n === 0 && JSON.stringify(c) === before, `partie bien placée, graine ${seed} : rien ne bouge`, diff(JSON.parse(before), c).slice(0, 4).join(' | ')); } }
+  { // Il va s'asseoir, ou se relève : sa case est celle du banc. Reprendre la partie ne le déplace pas. Au milieu d'un mur, si.
+    const { settlePlaces } = await L('/src/core/world/settle.ts'), s = structuredClone(outing(85, 0)[0]), shut = (x, z) => !isWalkable(s, map, { cx: Math.floor(x), cz: Math.floor(z) }), near = (p) => Math.hypot(p.x - pu(s).pos.x, p.z - pu(s).pos.z), seat = map.walkSpots.filter((x) => x.seat && shut(x.pos.x, x.pos.z)).sort((a, b) => near(a.pos) - near(b.pos))[0], wall = map.buildings.filter((b) => !b.enterable && !b.angle && b.rect.w > 6 && b.rect.d > 6).map((b) => Q.rectCenter(b.rect)).filter((p) => [-1, 0, 1].every((x) => [-1, 0, 1].every((z) => shut(p.x + x, p.z + z)))).sort((a, b) => near(a) - near(b))[0];
+    s.crowd.walkers = [2, 3, 4, 4].map((m, i) => { const p = i === 3 ? wall : seat.pos; return { id: s.nextId++, look: 'passant_1', pos: { ...p }, prevPos: { ...p }, heading: 0, prevHeading: 0, action: 'marche', speed: 1, to: { ...p }, spot: -1, until: 0, fear: 0, groupId: null, dog: false, memo: { m } }; }); const was = s.crowd.walkers.map((w) => JSON.stringify(w)); settlePlaces(createContext(s, 0));
+    ok(s.crowd.walkers.slice(0, 3).every((w, i) => JSON.stringify(w) === was[i]), 'passants qui s\'assoient ou se relèvent : à leur place', JSON.stringify(seat.pos)); ok(JSON.stringify(s.crowd.walkers[3]) !== was[3], 'passant au milieu d\'un mur : reposé', JSON.stringify(s.crowd.walkers[3].pos)); }
+  { // Un camion qui suit la voie d'un pont, enregistré dessous : il remonte sur le tablier, sans changer de place.
+    const at = map.roads.lanes.filter((l) => l.heavy && l.level === 1 && l.junction === null).flatMap((l) => l.points.map((p, i) => ({ l, p, n: l.points[i + 1] }))).find(({ l, p, n }) => n && Math.hypot(n.x - p.x, n.z - p.z) > 0.5 && DK.levelOn(map, l, p) === 2 && DK.levelOn(map, l, n) === 2);
+    if (ok(!!at, 'une voie de pont')) { const [s] = outing(86, 1), h = Math.atan2(at.n.x - at.p.x, at.n.z - at.p.z), v = TR.spawnVehicle(createContext(s, 0), { model: 'fourgon_blinde', pos: { ...at.n }, heading: h, role: 'fourgon_blinde', mode: 'circule' }); delete v.pos.level; delete v.prevPos.level; const b = await trip('camion sous son pont', s); if (b) { createSim(b); const c = b.traffic.vehicles.find((x) => x.id === v.id); ok(c.pos.level === 2 && c.pos.x === v.pos.x && c.pos.z === v.pos.z && c.lane.id === v.lane.id, 'il est sur le pont, au même endroit', JSON.stringify(c.pos)); const f = flaws(b, map); ok(!f.length, 'et dans aucun obstacle', f.slice(0, 2).join(' | ')); } } }
+  // Un ponton : à pied dessus, à pied dans l'eau à côté ou dessous, au volant dessus, au volant devant.
+  { const { QUARTERS } = await L('/src/data/index.ts'), pontons = QUARTERS.flatMap((q) => q.pontons ?? []); ok(pontons.length > 0, 'des pontons', pontons.length); let far = 0;
+    for (const { id, points } of pontons) { const [[ax, az], [bx, bz]] = [points[0], points.at(-1)], len = Math.hypot(bx - ax, bz - az), ux = (bx - ax) / len, uz = (bz - az) / len, wrong = [];
+      const quiet = async (s) => { muet = true; const b = await reload(id, s); muet = false; return b; }, load = async (s) => { const b = await quiet(s); createSim(b); return b; }, team = (s) => s.mission.units.filter((u) => u.faction === 'equipe');
+      for (const t of [0.2, 0.5, 0.9]) for (const side of [0, 4]) { const [s] = outing(87, 1), p = { x: ax + ux * len * t - uz * side, z: az + uz * len * t + ux * side }; for (const u of team(s)) { u.pos = { ...p }; u.prevPos = { ...p }; } const dry = isWalkable(s, map, Q.toCell(p)) && joined(map, p), b = await load(s), q = pu(b).pos, d = Math.hypot(q.x - p.x, q.z - p.z);
+        if (dry ? d !== 0 : d > 8) wrong.push(`à pied, ${t}, à ${side} m : ${dry ? 'déplacé' : 'reposé'} de ${d.toFixed(1)} m`); if (!isWalkable(b, map, Q.toCell(q)) || !joined(map, q)) wrong.push(`à pied, ${t} : place impossible`); }
+      for (const t of [-9 / len, 0.05, 0.5, 0.95]) for (const turn of [0, 1.2]) { const [s] = outing(88, 1), spot = pu(s).pos; let v = null; for (let r = 4; r < 40 && !v; r += 2) for (let a = 0; a < 6.3 && !v; a += 0.4) v = TR.spawnVehicle(createContext(s, 0), { model: 'voiture_a', pos: { x: spot.x + Math.cos(a) * r, z: spot.z + Math.sin(a) * r }, heading: 0, role: 'equipe', mode: 'conduit', crew: team(s) });
+        const p = { x: ax + ux * len * t, z: az + uz * len * t }; v.pos = { ...p }; v.prevPos = { ...p }; v.heading = v.prevHeading = Math.atan2(ux, uz) + turn; for (const u of team(s)) { u.pos = { ...p }; u.prevPos = { ...p }; } const fine = TC.touch(createContext(s, 0), { x: p.x, z: p.z, h: v.heading }, TC.driveShape(v.model), []).depth <= TC.SKIN, b = await quiet(s), sb = createSim(b), c = b.traffic.vehicles.find((x) => x.id === v.id), d = Math.hypot(c.pos.x - p.x, c.pos.z - p.z); far = Math.max(far, d);
+        if (fine ? d !== 0 || c.heading !== v.heading : d > 45) wrong.push(`au volant, ${t.toFixed(2)} : ${fine ? 'déplacé' : 'reposé'} de ${d.toFixed(1)} m`); const f = flaws(b, map, true); if (f.length) wrong.push(f[0]); if (!fine) { const m = moves(b, sb); if (typeof m === 'number' && m < 2) wrong.push(`au volant, ${t.toFixed(2)}, reposé en ${c.pos.x.toFixed(1)},${c.pos.z.toFixed(1)} : coincé`); } }
+      ok(!wrong.length, `${id} : à pied et au volant, chacun au bon endroit`, wrong.slice(0, 3).join(' | ')); } note(`voiture rendue à ${far.toFixed(1)} m au plus`); }
   // Un étage, un pont, qui n'existent pas là.
   for (const level of [1, 2, 13]) { const [s] = outing(81, 1), p = { ...pu(s).pos }; for (const u of s.mission.units) if (u.faction === 'equipe') u.pos.level = level; if (level === 13) s.homes.sheet = { towerId: 'tour_disparue', floor: 3, revision: 1 };
     const b = await reload(`niveau ${level} disparu`, s); if (!b) continue; const sb = createSim(b), wrong = flaws(b, map); ok(!wrong.length && Math.hypot(pu(b).pos.x - p.x, pu(b).pos.z - p.z) < 14, `niveau ${level} disparu : au sol, sur place`, wrong.slice(0, 3).join(' | ')); ok(moves(b, sb) > 2, `niveau ${level} disparu : pas coincé`); }
@@ -535,7 +565,7 @@ function browser({ idb = true, room = Infinity, slow = false } = {}) {
   const spend = () => { if (b.dead) return false; if (b.left-- <= 0) { b.dead = true; return false; } b.writes++; return true; };
   b.open = async (name = 'auto') => {
     b.dead = false; b.left = Infinity;
-    for (const f of ['local', 'vault', 'index']) for (const m of vite.moduleGraph.getModulesByFile(fileURLToPath(new URL(`../src/save/${f}.ts`, import.meta.url))) ?? []) vite.moduleGraph.invalidateModule(m);
+    for (const f of ['local', 'vault', 'index']) for (const m of vite.moduleGraph.getModulesByFile(`${COPY}/src/save/${f}.ts`) ?? []) vite.moduleGraph.invalidateModule(m);
     const used = () => [...here.values()].reduce((a, v) => a + v.length, 0);
     globalThis.localStorage = new Proxy({ getItem: (k) => here.get(k) ?? null, setItem: (k, v) => { if (b.dead) throw new Error('coupé'); if (used() - (here.get(k)?.length ?? 0) + v.length > b.room) throw new DOMException('plein', 'QuotaExceededError'); if (!spend()) throw new Error('coupé'); here.set(k, String(v)); }, removeItem: (k) => { if (!here.has(k)) return; if (!spend()) throw new Error('coupé'); here.delete(k); } }, { ownKeys: () => [...here.keys()], getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }) });
     const later = (f) => setTimeout(() => { if (!b.dead) f(); }, 0);
@@ -590,7 +620,7 @@ await part('navigateur plein ou fermé', async () => {
   { const b = browser(); b.here.set(KEY, old); b.vaultRoom = 10; const st = await b.open(), r = await st.load('auto'), e = await st.save('auto', r.file.state).then(() => null, (x) => x); ok(r.notice && e?.code === 'copie' && b.here.get(KEY) === old, 'coffre plein : ancienne partie intacte, joueur prévenu', e?.message); }
   // Copies écrites un jour sans coffre, alors qu'il en contient déjà d'autres sous le même nom.
   { const b = browser(); b.there.set('clan.illisible.auto.1', 'aaa'); b.here.set('clan.illisible.auto.1', 'bbb'); b.here.set(KEY, old); await (await b.open()).load('auto'); ok(b.all().includes('aaa') && b.all().includes('bbb'), 'deux contenus illisibles du même nom : les deux restent'); }
-  { globalThis.localStorage = new Proxy({}, { get: () => { throw new DOMException('non', 'SecurityError'); }, ownKeys: () => { throw new DOMException('non', 'SecurityError'); } }); for (const f of ['local', 'vault', 'index']) for (const m of vite.moduleGraph.getModulesByFile(fileURLToPath(new URL(`../src/save/${f}.ts`, import.meta.url)))) vite.moduleGraph.invalidateModule(m); delete globalThis.indexedDB; const st = (await L('/src/save/index.ts')).createSaveStore(), e = await st.save('auto', createNewGame(1)).then(() => null, (x) => x); ok((await st.load('auto')).status === 'vide' && e?.code === 'interdit', 'tout stockage interdit : le jeu démarre et le dit', e?.message); }
+  { globalThis.localStorage = new Proxy({}, { get: () => { throw new DOMException('non', 'SecurityError'); }, ownKeys: () => { throw new DOMException('non', 'SecurityError'); } }); for (const f of ['local', 'vault', 'index']) for (const m of vite.moduleGraph.getModulesByFile(`${COPY}/src/save/${f}.ts`)) vite.moduleGraph.invalidateModule(m); delete globalThis.indexedDB; const st = (await L('/src/save/index.ts')).createSaveStore(), e = await st.save('auto', createNewGame(1)).then(() => null, (x) => x); ok((await st.load('auto')).status === 'vide' && e?.code === 'interdit', 'tout stockage interdit : le jeu démarre et le dit', e?.message); }
 });
 await part('retour en arrière', async () => {
   openV4(); openPhone(); const old = readFileSync(`${SAVES}/v6-reelle-avant-grande-carte.json`, 'utf8'), cash = JSON.parse(old).state.resources.money;

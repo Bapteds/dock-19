@@ -8,7 +8,7 @@
  * `afterCar` pour ceux qui viennent à pied ; `traffic` conduit et gare ; ici les hommes descendent ensemble, se placent autour de la voiture, puis montent à l'assaut.
  * Notes de la mission : `auto_id`, `auto_de` (la rue), `auto_pret` (tous en place depuis), `auto_pour` et `auto_reste` (à pied). D'un homme : `auto` (sa voiture), `renfort` ('roule' puis 'forme').
  */
-import { AI, ENEMIES, GANGS, VEHICLES } from '../../data';
+import { AI, ENEMIES, GANGS, MISSIONS, VEHICLES } from '../../data';
 import { distance, frontOf, inRect, isActive, rectCenter, vehicleById } from '../query';
 import { callStatus, callVehicle, dismissVehicle } from '../traffic';
 import type { CellRect, EnemyId, Front, MissionState, SimContext, StreetId, Vec2, VehicleId } from '../types';
@@ -16,9 +16,10 @@ import { findCover, findPath, isSiteGuard, lineOfSight, roomFor, spawnEnemy } fr
 import { lanesAround, stepsOn } from '../world/lines/near';
 import { removeUnits } from '../world/population';
 import {
-  type AiUnit, type Brain, act, bark, dig, fightingAllies, getPoint, goTo, inTown, knownThreats, num, outOfAmmo, pickCover, profile, randomSpot,
-  sees, setPoint, setTask, tooFar, travelling, tuneOf, visibleTarget,
+  type AiUnit, type Brain, act, bark, dig, fightingAllies, getPoint, goTo, inTown, knownThreats, num, outOfAmmo,
+  pickCover, profile, randomSpot, sees, setPoint, setTask, tooFar, travelling, tuneOf, visibleTarget, fromStreet, isSentIn, isStuck,
 } from './common';
+import { alarm } from './perception';
 import { advance, easiest, pinned, reload, retreat, type Tactic } from './fight';
 
 // Réglages de structure, sans clé dans `src/data`.
@@ -164,7 +165,7 @@ function coverers(b: Brain, standing: AiUnit[]): AiUnit[] {
 }
 
 /** Le chemin, un point par mètre : les siens sont trop espacés pour y choisir une distance. */
-function everyMetre(path: Vec2[]): Vec2[] {
+export function everyMetre(path: Vec2[]): Vec2[] {
   const out: Vec2[] = [];
   path.forEach((p, i) => {
     const prev = path[i - 1] ?? p;
@@ -365,9 +366,9 @@ export function sendByCar(ctx: SimContext, mission: MissionState, squad: EnemyId
   if (!to) return;
   const [door] = ctx.map.streets[streetId].reinforcementSpawns;
   const crew = men.map((e) => spawnEnemy(ctx, mission, e, 'assaut', door, to, to));
-  // `arriveIn` et `clear` : demandés à `traffic`, sans effet tant qu'il ne les lit pas. `role` deviendra 'gang' en même temps.
+  // `arriveIn` et `clear` : `traffic` la gare dans ce temps, à cette distance de l'équipe au moins. 'gang' : elle est à eux, y remonter n'est pas un vol.
   const call = {
-    model: RIDE_MODEL, role: 'contrat' as const, to, from: null, siren: false, unitIds: crew.map((u) => u.id), arriveIn: ARRIVES, clear: STOP_AT.clear,
+    model: RIDE_MODEL, role: 'gang' as const, to, from: null, siren: false, unitIds: crew.map((u) => u.id), arriveIn: ARRIVES, clear: STOP_AT.clear,
   };
   const id = callVehicle(ctx, call);
   if (id === null) {
@@ -454,7 +455,35 @@ export function stepBackup(b: Brain): void {
   // Sortis : ils attendent que tous soient placés, jamais longtemps.
   if (typeof memo.auto_pret !== 'number' && crew.every(settled)) memo.auto_pret = b.now;
   const placed = typeof memo.auto_pret === 'number' && b.now - memo.auto_pret >= FORM.hold;
-  if (!fighting || placed || crew.some((u) => b.now >= num(u, 'formeA', Infinity) || (u.vehicleId === null && onTop(b, u)))) for (const u of crew) joinStreet(b, u);
+  const front = fighting ? battle(b) : null;
+  if (!fighting || placed || crew.some((u) => b.now >= num(u, 'formeA', Infinity) || (u.vehicleId === null && onTop(b, u)))) for (const u of crew) {
+    joinStreet(b, u);
+    if (front && u.ai.memo.venu !== undefined) sendIn(b, u, front);
+  }
+}
+/** Celui de l'équipe que la rue a vu en dernier ; sinon, le plus près de la zone. */
+function battle(b: Brain): AiUnit['ai']['lastSeen'] {
+  const { mission } = b;
+  const told = b.units.filter((u) => u.faction === 'gang' && u.ai.streetId === mission.streetId && u.ai.mode === 'combat' && u.ai.lastSeen)
+    .map((u) => u.ai.lastSeen!).sort((p, q) => q.at - p.at || p.unitId - q.unitId)[0];
+  if (told) return told;
+  const zone = rectCenter(b.ctx.map.streets[mission.streetId].captureZone);
+  const near = mission.units.filter((u) => u.faction === 'equipe' && isActive(u) && u.vehicleId === null)
+    .sort((p, q) => distance(p.pos, zone) - distance(q.pos, zone) || p.id - q.id)[0];
+  return near ? { unitId: near.id, pos: { ...near.pos }, at: b.now } : null;
+}
+/** Il sait de quel côté on se bat, pas de quoi tirer à travers un mur : il lui faut toujours voir. */
+function sendIn(b: Brain, u: AiUnit, seen: NonNullable<AiUnit['ai']['lastSeen']>): void {
+  if (u.ai.mode === 'fuite') return;
+  u.ai.lastSeen = { ...seen, pos: { ...seen.pos }, at: b.now };
+  alarm(b, u, 0);
+}
+/** Descendu loin de la rue : il court vers elle, sans s'arrêter ni changer d'avis, jusqu'à ses abords ou jusqu'à un ennemi à portée. Vrai : la réflexion est faite. */
+export function marches(b: Brain, u: AiUnit): boolean {
+  if (!isSentIn(b, u) || fromStreet(b, u, u.pos) <= MISSIONS.sortie.actionRange || isStuck(u)) return false;
+  const target = visibleTarget(b, u);
+  if (target && distance(target.pos, u.pos) <= profile(u).range) return false;
+  return act(b, u, { type: 'aller', to: { ...rectCenter(b.ctx.map.streets[u.ai.streetId].captureZone) }, run: true });
 }
 /** Descendu, et arrivé à sa place pour de bon. */
 function settled({ vehicleId, pos, order, ai }: AiUnit): boolean {
@@ -478,6 +507,8 @@ function arriveTogether(b: Brain, crew: AiUnit[]): void {
   for (const u of crew) {
     fresh(u);
     u.ai.memo.renfort = 'forme';
+    // Arrêtée loin de la rue ou non, ils y vont.
+    if (mission.kind === 'prise') u.ai.memo.venu = mission.sortie!.actionStartedAt;
     u.ai.memo.formeA = null;
     u.ai.nextThinkTick = ctx.state.time.tick;
   }

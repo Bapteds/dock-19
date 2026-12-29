@@ -199,7 +199,11 @@ export interface StreetData {
 export interface MissionsData {
   squadMax: number; reinforcementDelay: number;
   braquage: { name: string; cooldown: number; influence: number; gang: SquadData; clerkAlarmDelay: number };
-  prise: { name: string; holdTime: number };
+  prise: {
+    name: string; holdTime: number;
+    /** Chef d'une rue. Il ne vient pas sans `guards` gardes. En secondes : `roomAfter`, attente avant qu'on lui fasse une place ; `forceAfter`, avant qu'il entre de toute façon ; `comeAfter`, introuvable, il vient au joueur ; `moveAfter`, il change d'entrée même sous les yeux de l'équipe. */
+    chief: { guards: number; roomAfter: number; forceAfter: number; comeAfter: number; moveAfter: number };
+  };
   defense: {
     name: string; warning: number; interval: Range; firstDelay: number;
     /** Secondes au moins entre deux contre-attaques, toutes rues confondues. */
@@ -386,7 +390,9 @@ export type TrafficData = Omit<typeof traffic, 'driving' | 'port'> & {
    */
   port: { near: number; far: number; hail: number; stay: Range; between: Range; again: number; giveUp: number; letOut: number; alreadyThere: number };
 };
-export type CrowdData = Omit<typeof crowd, 'stay' | 'speed' | 'report'> & {
+export type CrowdData = Omit<typeof crowd, 'stay' | 'speed' | 'report' | 'market'> & {
+  /** Marchés. `hours`, `ramp` : heures de jeu, tout le monde est là entre les deux, en `ramp` heures avant et après. `perStall` : personnes par étal au sec, passants compris. `dry` : effet du temps sur les passants à partir duquel il fait assez beau, dessous le marché se vide d'autant. `minStalls` : moins d'étals, ce n'est pas un marché. `stay`, `visits` : secondes devant un étal, et étals vus avant de repartir. `skip` : quartiers qui ont déjà assez de monde. */
+  market: { hours: Range; ramp: number; perStall: number; dry: number; minStalls: number; stay: Range; visits: Range; skip: DistrictId[] };
   speed: Range;
   stay: Record<WalkSpot['kind'], Range>;
   report: { chance: number; delay: Range; cooldown: number };
@@ -625,7 +631,7 @@ export interface RemoteData {
 
 export interface NavData {
   /** Taxi. Dollars : prise en charge, par 100 m, plafond. Mètres : de lui pour l'arrêter ou monter. `wait` : secondes où il attend. `companions` : hommes qui montent aussi. `steps` : pas joués par mise à jour en passant le trajet. */
-  taxi: { base: number; perHundred: number; max: number; reach: number; wait: number; companions: number; steps: number };
+  taxi: { base: number; perHundred: number; max: number; reach: number; wait: number; companions: number; steps: number; dropped: { seconds: number; metres: number } };
   ways: Record<WayId, string>;
   markersMax: number; noteMax: number;
   /** Mètres : découvrir un bâtiment, être arrivé, montrer la bonne porte, avoir quitté l'itinéraire. */

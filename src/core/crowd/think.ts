@@ -7,6 +7,7 @@ import {
   APPROCHE, HORS, NOEUD, PLACE, RESEAU, RETOUR, capacity, fromTeam, gap, isCalm, num, teamGap, underFire, underTape, type Crowd,
 } from './common';
 import { headFor, isBack, react as greet, shelter } from './locals';
+import { isStall, shop, stayAt } from './market';
 import { aheadNode, leaveNode, setGoal, takeEdge, turnBack, waitAt } from './move';
 import { nearIn, routeFrom } from './net';
 
@@ -44,6 +45,7 @@ export function pickGoal(c: Crowd, w: Walker): void {
   if (num(w, 'm') === HORS) return; // il choisira une fois sur le trottoir
   // Un habitant sait où il va, sauf si la rue est barrée : il fait alors un détour comme tout le monde.
   if (w.personId && w.memo.barre === undefined && isCalm(w) && headFor(c, w)) return;
+  if (shop(c, w)) return;
   const party = groupOf(c, w).filter((o) => isCalm(o));
   const from = aheadNode(c, w);
   const barred = (num(w, 'm') === RESEAU || num(w, 'm') === NOEUD) && typeof w.memo.barre === 'number' ? w.memo.barre : -1;
@@ -106,11 +108,13 @@ export function pose(c: Crowd, w: Walker): void {
   delete w.memo.pose;
   const spot = map.walkSpots[w.spot];
   const [min, max] = CROWD.stay[spot.kind];
-  w.until = c.now + rng.range(min, max);
+  w.until = c.now + (isStall(map, w.spot) ? stayAt(c) : rng.range(min, max));
   w.action = actionAt(c, w, spot);
 }
 function actionAt(c: Crowd, w: Walker, spot: WalkSpot): Walker['action'] {
   if (spot.seat) return 'assis';
+  // Au marché : il regarde l'étal, certains parlent au marchand.
+  if (isStall(c.ctx.map, w.spot)) return w.id % 4 === 0 ? 'discute' : w.id % 9 === 0 ? 'telephone' : 'attend';
   switch (spot.kind) {
     case 'fumeur': return 'fume';
     case 'groupe': return c.seated[w.spot] > 1 ? 'discute' : w.id % 3 ? 'attend' : 'telephone';

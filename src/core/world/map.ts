@@ -26,7 +26,7 @@ interface StreetPlan {
   patrol: readonly Spot[];
   containers: readonly Spot[];
 }
-/** Personne ne se poste sur la chaussée : trottoirs (0, 1, 12, 13), cours et passages. */
+/** Personne ne se poste sur la chaussée : trottoirs, cours et passages. `check-vie.mjs --groupe=postes` le vérifie. */
 const PLANS: Record<V1StreetId, StreetPlan> = {
   rue_acacias: {
     capture: [60, 0, 14],
@@ -38,19 +38,19 @@ const PLANS: Record<V1StreetId, StreetPlan> = {
   },
   rue_moulin: {
     capture: [70, 0, 14],
-    enemies: [[61, 1], [75, 1], [73, 1], [72, 15], [80, 15], [78, 17], [71, -4], [88, 1]],
+    enemies: [[60, 1], [77, -1], [72, -1], [72, 15], [80, 15], [78, 17], [71, -4], [85, -1]],
     reinforcements: [[92, 1], [80, -16], [71, -11], [66, -15]],
     civilians: [[25, 1], [36, 12], [57, 12], [77, 1], [20, 12]],
-    patrol: [[56, 1], [68, 12], [86, 12], [72, -3]],
+    patrol: [[56, 0], [68, 12], [86, 12], [72, -3]],
     containers: [[71, -9], [69, 20], [90, 13], [55, -4]],
   },
   rue_gare: {
     capture: [74, 0, 16],
-    enemies: [[80, 12], [64, 1], [70, 12], [77, 1], [75, 12], [84, 12], [70, 1], [88, 1]],
+    enemies: [[81, 13], [64, 1], [68, 12], [77, 1], [76, 13], [84, 13], [70, 1], [88, 1]],
     // La dernière vague peut prendre l'équipe à revers par le carrefour.
     reinforcements: [[92, 1], [92, 12], [52, -8], [52, 22]],
     civilians: [[22, 1], [36, 12], [57, 12], [71, 1], [27, 12]],
-    patrol: [[58, 1], [71, 12], [87, 12], [66, 1]],
+    patrol: [[58, 1], [73, 13], [87, 13], [66, 1]],
     containers: [[80, -11], [75, 25], [90, 13], [66, 12]],
   },
 };

@@ -20,6 +20,8 @@ const T = NAV.taxi;
 const TOO_NEAR = 40, AT_DOOR = 4;
 /** Déposé plus loin que ça de l'adresse, le nom proposé le dit : « Près de… ». */
 const SAME_PLACE = 35;
+/** Tout juste descendu, il n'arrête aucun taxi pendant ces secondes, ni celui qui l'a déposé avant de s'être éloigné d'autant de mètres. */
+const DROPPED = T.dropped;
 
 const cost = (price: number) => ({ ...noCost(), money: price });
 /** Prise en charge, puis tant par 100 m à vol d'oiseau, avec un plafond. */
@@ -72,6 +74,7 @@ export function checkTaxi(state: GameState, map: MapDef, c: TaxiCommand): Reject
     if (ride) return 'deja_fait';
     if (c.vehicleId === undefined) return null;
     const car = vehicleById(state, c.vehicleId);
+    if (justDropped(state, me!, c.vehicleId)) return 'pas_encore_disponible';
     if (!car || freeTaxiNear(state, car.pos, 1) !== car.id) return 'introuvable';
     return freeTaxiNear(state, me!.pos, T.reach) === car.id || distance(car.pos, me!.pos) <= T.reach ? null : 'hors_de_portee';
   }
@@ -95,7 +98,26 @@ function close(ctx: SimContext, ride: TaxiRide, how: 'arrive' | 'renvoye' | 'per
   ctx.state.nav.taxi = null;
   delete ctx.state.nav.memo.taxiA;
   delete ctx.state.nav.memo.taxiQuitte;
+  if (ride.stage === 'roule') noteDrop(ctx.state, ride.vehicleId);
   tell(ctx, ride, how);
+}
+/** Retient qui l'a déposé, quand et où : la touche qui le faisait descendre ne reprend pas le même taxi. */
+function noteDrop(state: GameState, vehicleId: number): void {
+  const me = passenger(state);
+  if (me) Object.assign(state.nav.memo, { poseTaxi: vehicleId, poseA: state.time.now, poseX: me.pos.x, poseZ: me.pos.z });
+}
+/** Encore au pied du taxi qui vient de le déposer. */
+function justDropped({ nav: { memo }, time }: GameState, me: Unit, vehicleId: number): boolean {
+  if (memo.poseTaxi === undefined) return false;
+  if (time.now - Number(memo.poseA) < DROPPED.seconds) return true;
+  return memo.poseTaxi === vehicleId && distance(me.pos, { x: Number(memo.poseX), z: Number(memo.poseZ) }) < DROPPED.metres;
+}
+/** Tant qu'il est encore assis, le taxi se range : la descente compte à partir de là. La note tombe quand elle ne sert plus. */
+function stepDrop(state: GameState): void {
+  const { memo } = state.nav, id = memo.poseTaxi, me = passenger(state);
+  if (typeof id !== 'number') return;
+  if (me && me.vehicleId === id) noteDrop(state, id);
+  else if (!me || !justDropped(state, me, id)) for (const k of ['poseTaxi', 'poseA', 'poseX', 'poseZ']) delete memo[k];
 }
 /** Mètres d'avance sur une rue de gang : il lui faut un moment pour se ranger. */
 const AHEAD = 20;
@@ -140,7 +162,7 @@ export function applyTaxi(ctx: SimContext, c: TaxiCommand, aim: (target: NavTarg
 /** Un pas : il arrive, il attend, il roule, il dépose. */
 export function stepTaxi(ctx: SimContext): void {
   const { state } = ctx, ride = state.nav.taxi, { now } = state.time, { memo } = state.nav;
-  if (!ride) return;
+  if (!ride) return stepDrop(state);
   const me = passenger(state), stage = state.mission ? taxiStage(state, ride.vehicleId) : null;
   if (!me || stage === null) return close(ctx, ride, 'perdu');
   if (ride.stage === 'roule') {

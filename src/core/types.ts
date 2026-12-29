@@ -235,7 +235,9 @@ export type CharacterModelId =
   | 'passant_2' | 'passant_3' | 'passant_docker' | 'passante_3' | 'passante_chic'
   | 'joueur_ville' | 'joueur_sombre' | 'joueur_costume'
   // V4. Tant que le modèle manque, `enemies.json` désigne un modèle existant : un identifiant absent n'afficherait personne.
-  | 'secouriste_1' | 'pompier_1' | 'technicien_1' | 'inspecteur_1' | 'avocat_1' | 'gardien_1' | 'detenu_1' | 'detenu_2';
+  | 'secouriste_1' | 'pompier_1' | 'technicien_1' | 'inspecteur_1' | 'avocat_1' | 'gardien_1' | 'detenu_1' | 'detenu_2'
+  // Vague 6. Les trois gangs neufs et le Doyen, déjà à leurs couleurs.
+  | 'doyen_1' | 'ferrailleur_1' | 'marquis_1' | 'cercle_1';
 
 /** Allures de la foule. Le modèle léger est `foule_<allure>`, le modèle complet d'une `Unit` promue est `<allure>`. */
 export const WALKER_LOOKS = [

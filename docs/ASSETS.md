@@ -834,6 +834,10 @@ Cases locales d'un bâtiment : comptées depuis son coin arrière gauche (-x, -z
 | `gardien_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `policier_1`. Uniforme gris bleu, casquette, trousseau. À ne pas confondre avec la police. Arme sur l'os `Wrist.R`. |
 | `detenu_1` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `passant_3`. Tenue de prison unie, orange passé, sans numéro lisible. Arme sur l'os `Wrist.R`. |
 | `detenu_2` | 0 × 0 | 1,85 × 1,85 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `frappe_1`. Même tenue, manches retroussées, tatouages abstraits. Arme sur l'os `Wrist.R`. |
+| `doyen_1` | 0 × 0 | 1,85 × 1,9 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `homme_main_1`. Le Doyen, chef du Cercle : cheveux et barbe blancs, manteau noir jusqu'aux mollets, écharpe bordeaux devant et derrière. Coloré par ses sommets : jamais teint par le rendu. À la demande. Arme sur l'os `Wrist.R`. |
+| `ferrailleur_1` | 0 × 0 | 1,85 × 1,95 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `passant_1`. Les Ferrailleurs, tous leurs hommes : salopette bleue usée, chemise rouille, casque et gants de chantier ocre. Coloré par ses sommets : jamais teint par le rendu. À la demande. Arme sur l'os `Wrist.R`. |
+| `marquis_1` | 0 × 0 | 1,85 × 1,9 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `homme_main_1`. Les Marquis, tous leurs hommes : blazer crème, pull bleu noué sur les épaules, pantalon bleu. Coloré par ses sommets : jamais teint par le rendu. À la demande. Arme sur l'os `Wrist.R`. |
+| `cercle_1` | 0 × 0 | 1,85 × 1,95 × 0,6 | 8000 | aucune | - | Squelette m. Recoloration de `homme_main_1`. Le Cercle, tous leurs hommes : costume noir croisé, chapeau, gants et cravate bordeaux. Coloré par ses sommets : jamais teint par le rendu. À la demande. Arme sur l'os `Wrist.R`. |
 
 **Animations** (fichiers `personnages/<identifiant>.glb`)
 

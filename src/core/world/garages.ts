@@ -182,10 +182,22 @@ function cellsIn({ pos, heading }: Pose, w: number, l: number, visit: (x: number
   }
 }
 /** Voitures exposées par les vendeurs, dehors et dans le lieu où il se trouve. Même tableau tant que rien ne change : le comparer suffit. */
-let shown: { key: readonly unknown[]; list: readonly DisplayCar[] } | null = null;
+let shown: { map: MapDef; tower: unknown; dealer: unknown; index: unknown; /** Chaque stock, puis sa longueur. */ stock: unknown[]; list: readonly DisplayCar[] } | null = null;
 export function shownCars(state: GameState, map: MapDef): readonly DisplayCar[] {
-  const { dealers, testDrive } = state.estate, key = [map, state.homes.sheet?.towerId, testDrive?.dealerId, testDrive?.index, ...Object.values(dealers ?? {}).flatMap((d) => [d.forSale, d.forSale.length])];
-  if (!shown || shown.key.length !== key.length || shown.key.some((k, i) => k !== key[i])) shown = { key, list: displayCars(state, map) };
+  const { dealers, testDrive } = state.estate, tower = state.homes.sheet?.towerId;
+  // Lue pour chaque case regardée : la comparaison ne crée rien.
+  if (shown && shown.map === map && shown.tower === tower && shown.dealer === testDrive?.dealerId && shown.index === testDrive?.index) {
+    const { stock } = shown;
+    let n = 0;
+    for (const id in dealers) {
+      const { forSale } = dealers[id as keyof typeof dealers]!;
+      if (stock[n] !== forSale || stock[n + 1] !== forSale.length) { n = -1; break; }
+      n += 2;
+    }
+    if (n === stock.length) return shown.list;
+  }
+  const stock = Object.values(dealers ?? {}).flatMap((d): unknown[] => [d.forSale, d.forSale.length]);
+  shown = { map, tower, dealer: testDrive?.dealerId, index: testDrive?.index, stock, list: displayCars(state, map) };
   return shown.list;
 }
 /** `at` : sa place, dans le repère du plan pour celles du dedans. */

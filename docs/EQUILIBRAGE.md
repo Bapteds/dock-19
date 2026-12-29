@@ -596,3 +596,127 @@ Parties de 3 h. Le premier ami rencontré, temps en heures depuis la rencontre. 
 - **Réglage final, avec le repli** (`docs/grande-carte/outils/prises.mjs`, 5 hommes de niveau 8 avec gilet, 200 à 400 prises par rue) : Stade 77 %, Genêts 70 %, Cytises 50 %. Le tableau ci-dessus date d'avant. Le levier le plus fort est `watch` : un guetteur de moins, ou un cogneur à la place d'une petite frappe, vaut 10 à 25 points. La composition du renfort compte peu.
 - **Ferrailleurs** : beaucoup de cogneurs, peu d'armes à feu. `gangBreakThreshold` à 52 : ils ont le temps de se replier, à la moitié des pertes, avant de lâcher.
 - **Galerie de nuit** : une nuit éclairée comme le jour laissait 10 s tranquilles devant un rideau dans 28 à 37 % du temps pour les boutiques du centre. Avec `HOMES.venue.night.light` autour de 0,15, essayé dans le moteur : 57 à 90 % pour le supermarché, les parfums, les vêtements et le sport, environ 30 % pour les bijoux et l'électronique, qui restent les plus risqués. Valeur retenue : 0,2.
+
+# Vague 6 : les cinq autres quartiers
+
+Même outil, même robot. Équipe et part de prises réussies, à 7 à 9 points près.
+
+| Quartier | Équipe | Première rue | Deuxième | Chef |
+|---|---|---|---|---|
+| Fonderies | 5 puis 6 hommes, niveau 8, gilet | Fret 71 % | Fourneaux 68 % | Forges 48 % |
+| Corniche, renfort à pied | 5 puis 6 hommes, niveau 8, gilet ; aux Voiles 6, niveau 10 | Mouettes 60 % | Palmes 55 % | Voiles 43 % |
+| Cèdres, renfort à pied | 6 hommes, niveau 10, gilet | Ifs 69 % | Avenue 55 % | Manoir 49 % |
+| Affaires, `coordonne` | 6 hommes, niveau 11, gilet lourd | Notaires 61 % | Change 58 % | Trésor 43 % |
+| Vieille Ville, `coordonne` | 6 hommes, niveau 12, gilet lourd | Tisserands 63 % | Chapelle 59 % | Le Doyen 31 % |
+
+- **Durée** : une rue tombe après 20 s de zone tenue sans dispute. Agrandir `capture` de 3 à 5 m de chaque côté est ce qui allonge le combat ; ajouter des vagues ne suffit pas.
+- Corniche et Cèdres remesurés avec le renfort en voiture : voir « Corniche et Cèdres, renfort en voiture » plus bas.
+
+## Remesure du 29 décembre, avec passants et police
+
+Le chef entre toujours, les hommes sans place reviennent, le Cercle manœuvre à moins de 22 m, postes déplacés. Remplace le tableau ci-dessus, sauf Corniche et Cèdres. « Valeurs d'avant » : nouveau code, 100 essais, marge de 10 points. « Valeurs retenues » : 200 ou 240 essais sur des graines neuves, marge de 6 à 7 points.
+
+| Rue | Visé | Valeurs d'avant | Valeurs retenues | Durée si gagnée | Réglage |
+|---|---|---|---|---|---|
+| Cytises | 40 à 50 % | 39 % | 49 % | 43 s | une vague de renfort, 2 cogneurs et 1 docker |
+| Forges | 40 à 50 % | 37 % | 50 % | 56 s | aucun : l'écart est du hasard ou du code |
+| Trésor | 40 à 50 % | 60 % | 47 % | 52 s | guetteurs 4 gardes et 1 mitrailleur, un mitrailleur de plus au renfort |
+| Gare | 40 à 50 % | 23 % | 45 % | 45 s | un guetteur mitrailleur au lieu de deux |
+| Casino | 40 à 50 % | 51 % | 52 % | 56 s | un garde de plus au renfort |
+| Conteneurs | 40 à 50 % | 61 % | 49 % | 44 s | renfort de 6 au lieu de 4 |
+| Poterne, le Doyen | 25 à 35 % | 11 à 14 % (dev-ia) | 28 % | 94 s | 9 gardes, 5 guetteurs gardes, un seul renfort de 2 |
+| Notaires | 60 à 70 % | 68 % | 67 % | 36 s | aucun |
+| Change | 50 à 60 % | 41 % | 54 % | 54 s | guetteurs 3 gardes et 2 mitrailleurs |
+| Tisserands | 60 à 70 % | 47 % | 71 % | 45 s | un guetteur garde de moins |
+| Chapelle | 50 à 60 % | 56 % | 56 % | 35 s | aucun |
+| Moulin | 50 à 60 % | 92 % | 80 %, **non tenu** | 22 s | un mitrailleur de plus et une vague de plus au renfort |
+| Lumière | 60 à 70 % | 46 % | 65 % | 21 s | 3 guetteurs au lieu de 4, renfort de 2 |
+
+- **Moulin** : le combat finit en 22 s, avant que le renfort pèse. Avec une équipe plus modeste (niveau 4, trois pistolets et une batte), 69 %, dans la cible de la V3 (65 à 70 %, chef et 3 hommes). Cette équipe a été ajoutée après coup.
+- **Le Doyen** : 71 s en moyenne, victoires et défaites. Les victoires seules dépassent un peu les 90 s visées. Plus d'effectif au premier rang allonge peu, mais `watch` décide du taux.
+- **`gang` règle aussi la défense** (x 0,8) : alléger `gang` à la Poterne montait sa défense à 80 %. On allège donc `watch` et `reinforcement`.
+
+Défenses, même banc, ancien code puis nouveau, 200 essais (280 pour la Poterne après). Marge de 7 à 9 points par case : un écart de 5 points n'est donc pas prouvé, dans un sens ni dans l'autre.
+
+| Rang | Rue | Avant | Après |
+|---|---|---|---|
+| 1 | Acacias | 64 % | 69 % |
+| 2 | Moulin | 69 % | 68 % |
+| 3 | Gare | 95 % | 95 % |
+| 4 | Brumes | 64 % | 67 % |
+| 5 | Docks | 82 % | 84 % |
+| 6 | Conteneurs | 87 % | 83 % |
+| 7 | Casino | 67 % | 69 % |
+| 8 | Change | 64 % | 68 % |
+| 9 | Trésor | 52 % | 57 % |
+| 10 | Poterne | 65 % | 70 % |
+
+## Deuxième remesure du 29 décembre, nouvelles réactions des chefs
+
+Même banc, passants et police. Remplace les chiffres de prise ci-dessus pour ces rues. Marge de 5 points à 300 essais, 8 points à 150. Le banc de dev-ia donne 5 à 8 points de plus que celui-ci sur les mêmes valeurs (Trésor 71 contre 67, Poterne 21 contre 13).
+
+| Rue | Visé | Avant réglage | Retenu | Essais | Durée si gagnée | Réglage |
+|---|---|---|---|---|---|---|
+| Poterne, le Doyen | 25 à 35 % | 13 % | 30 % | 600 | 84 à 91 s | guet : 1 mitrailleur au lieu de 3 |
+| Trésor, Sorel | 45 à 55 % | 67 % | 48 % | 600 | 48 s | guet : 3 gardes, 1 tireur, 3 mitrailleurs, au lieu de 4 gardes et 1 mitrailleur |
+| Cytises | 40 à 50 % | | 40 % | 150 | 45 s | aucun |
+| Forges | 40 à 50 % | | 41 % | 150 | 61 s | aucun |
+| Gare | 40 à 50 % | | 53 % | 150 | 48 s | aucun |
+| Conteneurs | 40 à 50 % | | 54 % | 150 | 44 s | aucun |
+| Casino | 40 à 50 % | | 48 % | 150 | 49 s | aucun |
+| Change | 50 à 60 % | | 56 % | 150 | 49 s | aucun |
+| Notaires | 60 à 70 % | | 65 % | 150 | 35 s | aucun |
+
+- **Défenses**, 200 essais, `gang` inchangé : Trésor 57 %, Poterne 77 %. La Poterne était à 70 % avant les nouvelles réactions.
+- **Trésor** : un deuxième tireur dans `gang` fait tomber sa défense de 59 à 29 %. L'effectif total n'a donc pas bougé, seule la part déjà en place change.
+- **Ordre du guet** : les guetteurs prennent les postes dans l'ordre de `watch`. Un garde de plus ou de moins décale tous les autres, d'où des sauts de 20 points. Remesurer après chaque changement.
+
+## Corniche et Cèdres, renfort en voiture (29 décembre)
+
+Même banc, passants et police, séries cumulées. Marge d'environ 4 points à 500 ou 600 essais, 6 à 300, 8 à 150. Deux réglages au plus par rue. La voiture arrive dans 8 à 10 prises sur 10.
+
+| Rue | But de prise | Avant | Retenu | Essais | Durée si gagnée | Défense | Réglage |
+|---|---|---|---|---|---|---|---|
+| Mouettes | 60 à 70 % | 57 % | 57 %, **juste sous le but** | 300 | 36 s | 34 % (150) | aucun, deux essais moins bons |
+| Palmes | 50 à 60 % | 56 % | 56 % | 300 | 38 s | 44 % (150) | aucun |
+| Voiles, Valcourt | 40 à 50 % | 52 % | 52 %, **juste au-dessus** | 600 | 51 s | 69 % (300) | aucun, deux essais moins bons |
+| Ifs | 60 à 70 % | 63 % | 63 % | 300 | 60 s | 84 % (300) | aucun |
+| Avenue des Cèdres | 50 à 60 % | 49 % (150) | 55 % | 600 | 46 s | 64 % (300) | un garde de moins au guet, renfort de 4 soldats et 2 gardes |
+| Manoir, d'Aubrac | 40 à 50 % | 26 % (300) | 34 %, **trop dur** | 500 | 62 s | 84 % (350), 77 % avant | un garde de moins au guet, un tireur de moins dans `gang` |
+
+- **Défenses des Mouettes et des Palmes** : les plus dures de la ville, mais ce n'est pas nouveau : 23 et 36 % sur l'ancien code (120 essais). La cause est le tireur des vagues. Sans lui dans `gang`, elles passent à 68 et 74 %. Mis au guet à la place, il fait tomber la prise à 37 et 11 %.
+- **Renfort** : aux Voiles, un homme de plus dans la voiture ne change rien (53 %).
+
+Défenses des autres rues à chef, 100 essais, marge de 10 points : Cytises 74 %, Forges 81 %, Gare 96 %, Conteneurs 87 %, Casino 76 %.
+
+## Mouettes et Palmes sans tireur (29 décembre)
+
+| Rue | `gang` | Défense, but 55 à 75 % | Avant | Prise, but | Mesurée, voiture lente |
+|---|---|---|---|---|---|
+| Mouettes | 6 soldats, 3 gardes | 63 % (400 essais) | 34 % | 55 à 70 % | 63 % (200) |
+| Palmes | 5 soldats, 4 gardes | 66 % (400) | 44 % | 50 à 62 % | 69 % (200), **un peu facile** |
+
+- **Prises provisoires** : la voiture des Marquis va partir dès le début du combat. Les six prises de la Corniche et des Cèdres seront réglées ensuite, Manoir compris.
+- **Palmes, réserve** : 6 soldats et 4 gardes donnent 56 % en prise et 55 % en défense, tout en bas du but.
+- **Manoir, essais sans suite** (200 essais chacun, prise) : guet sans tireur 37 %, un garde de moins dans `gang` 38 %, deux soldats au guet au lieu de trois 31 %. Valeurs inchangées, 34 %.
+
+## Corniche et Cèdres, voiture dès le début du combat (29 décembre)
+
+Remplace les prises de ces deux quartiers plus haut. Voiture des Marquis et circulation finales, passants et police. Marge de 4 points à 600 essais, 6 à 300. La voiture vient dans presque toutes les prises.
+
+| Rue | But de prise | Avant réglage | Retenu | Essais | Durée si gagnée | Défense, but 55 à 85 % | Réglage |
+|---|---|---|---|---|---|---|---|
+| Mouettes | 55 à 70 % | 56 % | 65 % | 600 | 39 s | 68 % (200) | `gang` : 5 soldats au lieu de 6 |
+| Palmes | 50 à 62 % | 55 % | 55 % | 300 | 40 s | 66 % | aucun |
+| Voiles, Valcourt | 40 à 54 % | 50 % | 50 % | 300 | 50 s | 69 % | aucun |
+| Ifs | 60 à 70 % | 65 % | 65 % | 300 | 54 s | 84 % | aucun |
+| Avenue des Cèdres | 50 à 60 % | 48 % | 48 %, **non tenu, de 2 points** | 600 | 48 s | 64 % | renfort de 3 soldats et 1 garde au lieu de 4 et 2 |
+| Manoir, d'Aubrac | 36 à 45 % | 36 % | 40 % | 600 | 56 s | 84 % | guet sans garde, renfort de 2 soldats |
+
+- **Avenue** : deux réglages, renfort plus léger (49 %) puis un soldat de moins en garnison (48 %), sans effet. Le renfort et l'effectif n'y décident pas du combat ; reste le guet.
+- **Renfort d'un seul homme** : il vient à pied, la voiture disparaît. Garder au moins 2 hommes au renfort des Marquis.
+- Seule la défense des Mouettes a été remesurée ici : les autres garnisons n'ont pas changé.
+
+## À revoir à la vague 7
+
+- Défenses trop faciles des rues à chef, 100 essais : Gare 96 %, Conteneurs 87 %, Forges 81 %.

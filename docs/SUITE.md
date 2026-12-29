@@ -136,8 +136,8 @@ Vague 2, étape par étape. Mode d'emploi pour la suite : `docs/grande-carte/ETA
 
 ## Idées de Baptiste pour bien plus tard (27 décembre), rien à lancer maintenant
 - Sortir le jeu sur Steam, peut-être en passant sur Unity « si c'est pas trop compliqué ». Avis donné : emballer d'abord le jeu web en application de bureau.
-- Trouver un vrai nom « qui claque ». Proposé : Dock 19, Garage 19, Sans Pavillon, Dernier Quai, Passager Zéro. Baptiste penche pour Dock 19 (« c'est pas trop trop mal »), pas encore définitif. Première recherche : aucun jeu Steam ni marque de ce nom trouvé ; proches : Docked (Steam), marque DOCK 9 (audiovisuel, États-Unis). Restent à vérifier : comptes Instagram et TikTok, INPI. Ne pas renommer le jeu avant son accord.
-- Comptes Instagram et TikTok, créés par Baptiste, pour faire la pub du jeu. Garder les belles captures et les avant/après. Rien n'est publié sans son accord.
+- Trouver un vrai nom « qui claque ». Proposé : Dock 19, Garage 19, Sans Pavillon, Dernier Quai, Passager Zéro. **Choisi le 29/12 : Dock 19** (« on part sur Dock 19 »). Première recherche : aucun jeu Steam ni marque de ce nom trouvé ; proches : Docked (Steam), marque DOCK 9 (audiovisuel, États-Unis). Restent à vérifier : comptes Instagram et TikTok, INPI. Le titre affiché change ; les clés de sauvegarde et le dossier gardent leur nom.
+- Comptes Instagram et TikTok, créés par Baptiste, pour faire la pub du jeu. Compétences ajoutées à sa demande (29/12) dans `~/.claude/skills/` : 12 `instagram-*` (publications) et 12 `reels-*` (vidéos courtes), d'Automations.app. À utiliser pour préparer la pub. Windsor.ai (`windsor`, https://mcp.windsor.ai/) ajouté le 29/12 : statistiques Instagram et TikTok, publication possible. Baptiste doit s'y connecter lui-même. Écriture à laisser désactivée tant qu'il ne l'a pas demandée ; aucun post sans son accord. Garder les belles captures et les avant/après. Rien n'est publié sans son accord.
 
 ## Vague 6 : à ne pas oublier
 - **Baptiste veut des captures dès que les Terrasses sont faites** (28/12) : une rue tenue par les Ferrailleurs, leur chef, un combat avec leur repli, la rue une fois prise, le taxi, une maison des Lilas, « Saluer ». De jour et de nuit, dans `docs/art/grande-carte/vague6/`. Les regarder avant de les envoyer.
@@ -175,3 +175,6 @@ Vague 2, étape par étape. Mode d'emploi pour la suite : `docs/grande-carte/ETA
 - **Vague 6, tranche 1 (les Terrasses) : enregistrée le 29/12.** Jouée de bout en bout par `integrateur` : taxi, Lilas, « Saluer », Rita, prise, défense, rue perdue, vol en combat.
   - Peut attendre : marteler E à la dépose reprend le taxi et paie une 2e course (`dev-joueur`) ; un pas isolé à 15,9 ms aux Cytises ; Galerie de nuit à rejouer.
   - Suite : rues peuplées, puis la voiture des Marquis, puis poser les cinq quartiers de `docs/grande-carte/a-poser/`.
+- **Vague 6, les cinq autres quartiers (29/12)** : Fonderies, Corniche, Cèdres, Affaires et Vieille Ville sont dans le jeu, avec le repli des Ferrailleurs, la voiture des Marquis et le contournement du Cercle branchés. Les paragraphes « Marquis, à brancher » et « Six quartiers prêts à poser » plus haut sont donc faits.
+  - Pour la vague 7 : défenses trop faciles (Gare 96 %, Conteneurs 87 %, Forges 81 %) ; constantes à sortir du code (taxi, `backup.ts` : STILL, AWAY, GIVE_UP, CROSS_FOR, `flow.ts` : PLOW) ; `callVehicle` coûte encore environ 6 ms ; marché vivant mais pas plein.
+  - Suite : étape 2 de `docs/grande-carte/ETAT-VIE.md` (section 6), le code de la distance.

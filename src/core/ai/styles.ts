@@ -11,7 +11,9 @@ import {
   tooFar, tune,
 } from './common';
 import { advance, easiest, pinned, reload, retreat, shootFrom, type Situation, type Tactic } from './fight';
-import { coordinated, coordinates, guardsOf, isGuard } from './coordination';
+import { atLast, contact, isDistrictChief, leader } from './chief';
+import { coordinated, coordinates, guardsOf, isGuard, moves } from './coordination';
+import { eyeOf } from './eye';
 import { recoils, swarm } from './habit';
 import { alarm } from './perception';
 import { findPath } from '../world';
@@ -218,11 +220,15 @@ export const bodyguard: Tactic = (s) => {
   const guards = coordinates(u.gang) ? guardsOf(b, boss) : [u, ...alliesOf(b, u).filter((o) => o.enemy === 'garde_corps')].sort((p, q) => p.id - q.id);
   const fan = (guards.indexOf(u) - (guards.length - 1) / 2) * (Math.PI / 4);
   const o = boss.order;
-  const at = o && o.type === 'couvrir' ? o.to : boss.pos;
-  if (distance(u.pos, at) > GUARD_RADIUS) {
-    const spot = pickCover(b, u, at, spots, { sight: focus, accept: (p) => distance(p, at) <= GUARD_RADIUS });
+  const at = o && (o.type === 'couvrir' || (o.type === 'aller' && coordinates(u.gang))) ? o.to : boss.pos;
+  // Au Cercle, le chef reste derrière : aucun garde plus loin du joueur que lui.
+  const eye = coordinates(u.gang) ? eyeOf(b)?.pos ?? focus : null, ahead = eye ? distance(at, eye) - 1 : Infinity;
+  const late = eye !== null && distance(u.pos, eye) > ahead && b.now >= num(u, 'devantA');
+  if (distance(u.pos, at) > GUARD_RADIUS || late) {
+    if (eye) u.ai.memo.devantA = b.now + AI.patrolPause[0];
+    const spot = pickCover(b, u, at, spots, { sight: focus, accept: (p) => distance(p, at) <= GUARD_RADIUS && (!eye || distance(p, eye) < ahead) });
     if (spot && act(b, u, { type: 'couvrir', to: spot })) return true;
-    if (act(b, u, { type: 'aller', to: toward(at, focus, GUARD_RADIUS / 2, fan), run: true })) return true;
+    if (act(b, u, { type: 'aller', to: toward(at, eye ?? focus, GUARD_RADIUS / 2, fan), run: true })) return true;
   }
   if (!reload(b, u, target, spots)) shootFrom(b, u, easiest(b, u, threats));
   return true;
@@ -262,9 +268,10 @@ export const godfather: Tactic = (s) => {
 };
 
 export function tacticOf(b: Brain, u: AiUnit): Tactic | undefined {
-  // Le Doyen se protège comme le Parrain ; ses gardes devant lui, les autres à tour de rôle.
-  if (coordinates(u.gang)) return isBigBoss(u) ? godfather : isGuard(b, u) ? bodyguard : coordinated;
+  // Le Doyen avance derrière ses gardes, les autres vont à tour de rôle.
+  if (coordinates(u.gang)) return isDistrictChief(u) ? leader : isGuard(b, u) && !moves(b, u) ? bodyguard : coordinated;
   if (isForeman(u)) return foreman;
+  if (isDistrictChief(u) && atLast(b, u)) return contact;
   if (isGodfather(u)) return godfather;
   if (recoils(u.gang)) return swarm;
   if (u.gang === 'dockers') return pack;

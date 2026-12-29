@@ -28,8 +28,10 @@ export type PurseTone = 'sale' | 'propre';
 /** `purse` : couleur des sommes du texte quand le reste garde celle du message. */
 export interface Toast { id: number; text: string; tone: 'info' | 'bon' | 'mauvais' | PurseTone; purse?: PurseTone }
 /** 3 : vie d'un homme, fin d'une action, police. 2 : tournant du combat. 1 : le reste. */
-export type Rank = 1 | 2 | 3;
-export interface Announce { id: number; title: string; detail: string; tone: 'neutre' | 'gang' | 'police' | 'equipe' | 'accent'; rank: Rank; born: number }
+export type Rank = 1 | 2 | 2.5 | 3;
+export interface Announce { id: number; title: string; detail: string; tone: 'neutre' | 'gang' | 'police' | 'equipe' | 'accent'; rank: Rank; born: number;
+  /** Encore d'actualité : tant que oui, elle attend son tour sans limite de temps ni de place ; sinon elle ne s'affiche plus. */
+  live?: () => boolean }
 export type GuideId = 'perso' | 'volant' | 'ville' | 'maison' | 'dedans' | 'invite' | 'client' | 'vendre' | 'prison';
 export interface ModalSpec {
   title: string;
@@ -166,20 +168,25 @@ class Store {
    * Une seule annonce à la fois. Une plus importante passe devant ; les autres attendent leur tour, brièvement :
    * une annonce qui n'est plus d'actualité ne s'affiche jamais.
    */
-  announce(title: string, detail = '', tone: Announce['tone'] = 'neutre', rank: Rank = 2): void {
+  announce(title: string, detail = '', tone: Announce['tone'] = 'neutre', rank: Rank = 2, live?: () => boolean): void {
     const now = performance.now();
-    const next: Announce = { id: ++this.serial, title, detail, tone, rank, born: now };
+    const next: Announce = { id: ++this.serial, title, detail, tone, rank, born: now, live };
     const current = this.local.announce;
     if (current?.title === title && current.detail === detail) return;
     if (current && current.rank >= rank) {
-      this.waiting = [...this.waiting.filter((a) => a.title !== title), next].sort((a, b) => b.rank - a.rank || a.born - b.born).slice(0, 2);
+      this.queue([...this.waiting.filter((a) => a.title !== title), next].sort((a, b) => b.rank - a.rank || a.born - b.born));
       // Celle qui est affichée raccourcit pour laisser la place.
       this.plan(Math.max(0, SHOW_BUSY - (now - this.shownAt)));
       return;
     }
     // Interrompue trop tôt pour être lue, une annonce importante revient après.
-    if (current && current.rank >= 2 && now - this.shownAt < 1000) this.waiting = [current, ...this.waiting].slice(0, 2);
+    if (current && current.rank >= 2 && now - this.shownAt < 1000) this.queue([current, ...this.waiting]);
     this.show(next);
+  }
+  /** Deux au plus attendent, sans compter celles qui restent d'actualité. */
+  private queue(list: Announce[]): void {
+    let room = 2;
+    this.waiting = list.filter((a) => a.live || room-- > 0);
   }
   private show(announce: Announce | null): void {
     this.shownAt = performance.now();
@@ -190,7 +197,7 @@ class Store {
   private plan(delay: number): void {
     clearTimeout(this.announceTimer);
     this.announceTimer = window.setTimeout(() => {
-      this.waiting = this.waiting.filter((a) => performance.now() - a.born < STALE);
+      this.waiting = this.waiting.filter((a) => (a.live ? a.live() : performance.now() - a.born < STALE));
       this.show(this.waiting.shift() ?? null);
     }, delay);
   }

@@ -11,7 +11,7 @@ import {
 import { civicSpot } from './civicplan';
 import { findPath, freeSpot, lineOfSight } from './geometry';
 import { DISTRICT_PLAN } from './plan';
-import { noteGone } from './reserve';
+import { heldBack, holdBack, noteGone } from './reserve';
 
 /** V3. Homme d'une mission à distance jouée en temps réel (`manId` null) : il aide, mais il n'est pas de la sortie du joueur. */
 export const isGuest = (u: Unit): boolean => u.faction === 'equipe' && u.manId === null;
@@ -83,7 +83,7 @@ export function spawnTeam(ctx: SimContext, mission: MissionState, manIds: Entity
 }
 
 /** Le chef d'un quartier porte son vrai nom, dans sa rue seulement. Ailleurs, ou envoyé par un autre gang : le nom de son métier. */
-function nameFor(enemy: EnemyId, gang: GangId, streetId: StreetId): string {
+export function nameFor(enemy: EnemyId, gang: GangId, streetId: StreetId): string {
   const id = STREETS[streetId].district, plan = DISTRICT_PLAN[id];
   const atHome = plan.boss === enemy && plan.gang === gang && plan.bossStreet === streetId;
   return (atHome ? GANGS[gang].bossNames?.[id] : undefined) ?? ENEMIES[enemy].name;
@@ -201,6 +201,21 @@ function approach(ctx: SimContext, team: readonly Unit[], from: Vec2): { seenAt:
 }
 
 /**
+ * Un pas de préparation, avant que `rankEntries` ne serve : le chemin d'une entrée, puis d'une autre au pas suivant. Rien n'est retenu ni décidé
+ * ici, seuls les tronçons de `geometry` sont déjà cherchés le moment venu : le classement est le même, sans tout chercher au même pas.
+ */
+const PREPARED = 40;
+let nearby: { map: SimContext['map']; streetId: StreetId; list: Vec2[] } | null = null;
+export function prepareEntries(ctx: SimContext, mission: MissionState, streetId: StreetId): void {
+  const { tick } = ctx.state.time, street = ctx.map.streets[streetId];
+  if (nearby?.map !== ctx.map || nearby.streetId !== streetId) {
+    nearby = { map: ctx.map, streetId, list: [...new Set([...street.enemySpawns, ...street.reinforcementSpawns, ...otherEntries(ctx, rectCenter(street.captureZone))])].slice(0, PREPARED) };
+  }
+  const p = nearby.list[tick % nearby.list.length], team = teamOrFallen(mission);
+  if (team.length) approach(ctx, team, p);
+}
+
+/**
  * Entrées de la meilleure à la pire : hors de vue et à plus de `AI.sightRange` de l'équipe, d'abord celles d'où on voit venir
  * l'homme de loin. Celles de la rue (`own`) passent devant, dans l'ordre : elle garde son front. Puis le chemin le plus court.
  * S'il n'y a rien d'assez loin, la plus lointaine.
@@ -247,6 +262,10 @@ function spawnHiddenGroup(
     count++;
   }
   if (!first) return false;
+  // Pas de place pour tous : les autres attendent dehors, `stepGarrison` et `stepWave` les font entrer.
+  if (faction === 'gang' && (mission.kind === 'prise' || mission.kind === 'defense') && count < squad.length) {
+    holdBack(mission, mission.streetId, [...heldBack(mission, mission.streetId), ...squad.slice(count).map((enemy) => ({ enemy, hp: null }))]);
+  }
   ctx.emit({ type: 'reinforcements_arrived', faction, count, pos: { ...first } });
   return true;
 }

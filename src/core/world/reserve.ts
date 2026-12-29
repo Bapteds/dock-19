@@ -24,7 +24,16 @@ export function holdBack(mission: MissionState, id: StreetId, men: readonly Held
 const idsIn = (memo: Memo, key: string): number[] => (typeof memo[key] === 'string' && memo[key] ? memo[key].split(',').map(Number) : []);
 /** Gardes d'un lieu : ni guetteurs, ni adversaires d'une prise de la rue. Ids dans `memo.gardes_<lieu>`. */
 export const guardIds = (m: MissionState, id: SiteId): EntityId[] => idsIn(m.memo, `gardes_${id}`);
-export const isSiteGuard = (m: MissionState, unitId: EntityId): boolean => SITE_IDS.some((id) => guardIds(m, id).includes(unitId));
+/** Dernière liste lue pour chaque lieu, et son texte : demandé pour chaque homme à chaque pas. */
+const guards = SITE_IDS.map((id) => ({ key: `gardes_${id}`, text: '' as unknown, ids: [] as EntityId[] }));
+export function isSiteGuard(m: MissionState, unitId: EntityId): boolean {
+  for (const g of guards) {
+    const text = m.memo[g.key];
+    if (text !== g.text) Object.assign(g, { text, ids: idsIn(m.memo, g.key) });
+    if (g.ids.includes(unitId)) return true;
+  }
+  return false;
+}
 /** Venus pour un événement de rue : ils repartent avec lui. Ses guetteurs, eux, sont de la rue. */
 function isPassing({ city }: GameState, id: number): boolean {
   return idsIn(city.memo, 'partants').includes(id) || city.events.some((e) => e.unitIds.includes(id) && !idsIn(e.memo, 'guet').includes(id));

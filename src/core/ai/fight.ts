@@ -47,8 +47,8 @@ export function fight(b: Brain, u: AiUnit, style: FightStyle): void {
     spots.shift();
   }
   const focus = target?.pos ?? spots[0] ?? getPoint(u, 'bruit');
-  // Un chef ou un policier ne détale pas seul : il recule à couvert.
-  if (outOfAmmo(u) || (u.faction === 'gang' && !who.boss && !style.loyal && overwhelmed(u))) {
+  // Un policier ne détale pas seul : il recule à couvert. Un chef ne détale jamais.
+  if ((outOfAmmo(u) && !(u.faction === 'gang' && who.boss)) || (u.faction === 'gang' && !who.boss && !style.loyal && overwhelmed(u))) {
     startFlee(b, u, spots);
     return;
   }
@@ -69,7 +69,7 @@ export function fight(b: Brain, u: AiUnit, style: FightStyle): void {
 
   // Manœuvre en cours : on la finit, sauf face à face.
   if (memo.tache && travelling(u)) {
-    const faceToFace = target && !who.melee && memo.tache !== 'repli' && near < COMBAT.suppress.radius * 2;
+    const faceToFace = target && !who.melee && memo.tache !== 'repli' && memo.lance !== true && near < COMBAT.suppress.radius * 2;
     if (!faceToFace) return;
     setTask(u, null);
     act(b, u, { type: 'tirer', targetId: target.id });

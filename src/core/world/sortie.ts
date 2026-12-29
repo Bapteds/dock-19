@@ -24,9 +24,10 @@ import { isPatrol } from './patrol';
 import { homeWindow, windowFor } from './window';
 import { populate, stepPopulation } from './population';
 import { isTargeted } from './remote';
-import { crowdExtra, heldBack, holdBack } from './reserve';
+import { CHIEF_GUARDS, CHIEF_NOTES, chiefFirst, isChief, isLate, makeRoom, missChief, openEntry, stepChief } from './chief';
+import { type Held, crowdExtra, heldBack, holdBack } from './reserve';
 import { isAtShop } from './shops';
-import { hiddenSpot, isGuest, ownTeam, rankEntries, roomFor, spawnEnemy, spawnTeam, squadList, teamOrFallen } from './spawn';
+import { hiddenSpot, isGuest, ownTeam, prepareEntries, rankEntries, roomFor, spawnEnemy, spawnTeam, squadList, teamOrFallen } from './spawn';
 import { type Base, currentBase, nativeGang, openBases, stepExit, streetSquad, teamGap } from './turf';
 
 type SortieCommand = Extract<WorldCommand, { type: 'call_men' | 'send_home' | 'defend_now' }>;
@@ -317,7 +318,7 @@ export function placesOf(state: GameState): Place[] {
 // ---------------------------------------------------------------------------
 
 /** Notes d'une action, effacées au début de la suivante. */
-const ACTION_NOTES = ['dispute', 'vague', 'vague_finie', 'braquage_a', 'alarme', 'sorti_de_zone', 'marche', 'parle', 'refus'];
+const ACTION_NOTES = ['dispute', 'vague', 'vague_finie', 'braquage_a', 'alarme', 'sorti_de_zone', 'marche', 'parle', 'refus', 'vague_attend', ...CHIEF_NOTES];
 
 /** `at` : lieu de l'action, pour celles de la V2. */
 export function startAction(ctx: SimContext, mission: MissionState, kind: ActionKind, streetId: StreetId, at?: Vec2): void {
@@ -375,6 +376,7 @@ export function endAction(ctx: SimContext, mission: MissionState, outcome: Missi
     } else {
       const [min, max] = MISSIONS.defense.interval;
       scheduleAttack(ctx, streetId, rng.range(min, max));
+      holdBack(mission, streetId, []);
       ctx.emit({ type: 'street_defended', streetId });
     }
   } else if (kind === 'defense') {
@@ -419,21 +421,29 @@ function enterZone(ctx: SimContext, mission: MissionState): void {
   }
 }
 
-/** Le reste de la garnison sort, une fois, peu après le début de la prise. */
+/** Le reste de la garnison sort, une fois, peu après le début de la prise. S'il manque des places, le chef et deux gardes d'abord, les autres dès qu'il y en a. */
 function stepGarrison(ctx: SimContext, mission: MissionState): void {
   const { streetId } = mission;
   const sortie = mission.sortie!;
   const front = sortie.fronts[streetId];
   if (mission.kind !== 'prise') return;
   // Déjà sortie : seuls reviennent ceux qui étaient rentrés pendant que l'équipe était loin.
-  const again = front.deployed, held = heldBack(mission, streetId);
+  const again = front.deployed;
+  if (again) {
+    missChief(ctx, mission);
+    stepChief(ctx, mission);
+  }
+  const held = heldBack(mission, streetId);
   if (again && !held.length) return;
   // V3. Les hommes d'une attaque à distance se battent déjà contre cette garnison.
   if (isTargeted(ctx.state, { type: 'rue', streetId }, 'attaquer', true)) {
     front.deployed = true;
     return;
   }
-  if (mission.elapsed < (sortie.actionStartedAt ?? 0) + MISSIONS.sortie.garrisonDelay) return;
+  if (mission.elapsed < (sortie.actionStartedAt ?? 0) + MISSIONS.sortie.garrisonDelay) {
+    prepareEntries(ctx, mission, streetId);
+    return;
+  }
   const street = ctx.map.streets[streetId];
   const native = ctx.state.streets[streetId].gang === nativeGang(streetId);
   const squad = again ? held.map((h) => h.enemy) : streetSquad(ctx, streetId, STREETS[streetId].gang);
@@ -448,31 +458,41 @@ function stepGarrison(ctx: SimContext, mission: MissionState): void {
     for (let i = crowdExtra(mission, streetId); i > 0; i--) squad.push(...streetSquad(ctx, streetId, STREETS[streetId].crowded!.squad));
     extra = squad.length - before;
   }
+  let men: Held[] = again ? held : squad.map((enemy) => ({ enemy, hp: null }));
+  let room = roomFor(ctx, mission, men.length), need = 1;
+  const chief = men.some((h) => isChief(h.enemy));
+  if (room < men.length && chief) {
+    men = chiefFirst(men);
+    need = Math.min(CHIEF_GUARDS + 1, men.length);
+    room = makeRoom(ctx, mission, room, need);
+  }
+  // Ville pleine : on réessaie au pas suivant, sans chercher d'entrée.
+  if (men.length && room < need) return;
   const centre = rectCenter(street.captureZone);
   const west = rectCenter(street.playerSpawn);
   const entries = rankEntries(ctx, mission, [...street.enemySpawns, ...street.reinforcementSpawns], centre);
   const team = teamOrFallen(mission);
   // Un poste assez loin garde son homme ; les autres arrivent en marchant sur la zone.
   const posts = entries.filter((p) => street.enemySpawns.includes(p) && team.every((u) => distance(u.pos, p) >= AI.sightRange));
-  const room = roomFor(ctx, mission, squad.length);
   let first: Vec2 | null = null;
   let count = 0;
-  for (const enemy of squad.slice(0, Math.max(0, room))) {
+  for (const { enemy, hp } of men.slice(0, room)) {
     let spot: Vec2 | null = null;
     while (!spot && posts.length) spot = hiddenSpot(ctx, mission, [posts.shift()!]);
     const role = spot ? 'garde' : 'assaut';
-    spot ??= hiddenSpot(ctx, mission, entries);
+    spot ??= hiddenSpot(ctx, mission, entries) ?? (isChief(enemy) && isLate(mission) ? openEntry(ctx, mission, centre) : null);
     if (!spot) break;
     const u = spawnEnemy(ctx, mission, enemy, role, spot, role === 'garde' ? null : centre, role === 'garde' ? west : centre, streetId);
-    if (again) u.hp = Math.min(u.hp, held[count].hp ?? u.hp);
+    if (hp !== null) u.hp = Math.min(u.hp, hp);
+    if (isChief(enemy)) delete mission.memo.chef_attend;
     first ??= spot;
     count++;
   }
   // Personne n'a pu entrer sans être vu : on réessaie au pas suivant.
-  if (squad.length && !first) return;
+  if (men.length && !first) return;
   front.deployed = true;
-  // Un guetteur pas encore revenu à son poste sort avec les autres. Le chef, lui, vient de sortir.
-  holdBack(mission, streetId, again ? held.slice(count) : held.filter((h) => !ENEMIES[h.enemy].boss));
+  // Ceux qui n'ont pas eu de place attendent la suivante, avec les guetteurs pas encore revenus à leur poste. Un chef rentré plus tôt est déjà compté avec la garnison.
+  holdBack(mission, streetId, [...men.slice(count), ...(again ? [] : held.filter((h) => !isChief(h.enemy)))]);
   // Lu par l'interface : combien sont venus parce que l'équipe est nombreuse.
   if (extra > 0) Object.assign(mission.memo, { nombre: Math.min(extra, count), nombre_a: mission.elapsed });
   if (first) ctx.emit({ type: 'reinforcements_arrived', faction: 'gang', count, pos: { ...first } });

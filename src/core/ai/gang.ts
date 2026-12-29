@@ -1,20 +1,21 @@
 /** Le gang : garde, ronde, enquête, combat, moral collectif et renforts. */
-import { ACTIONS, AI, ENEMIES } from '../../data';
+import { ACTIONS, AI, ENEMIES, STREETS } from '../../data';
 import { distance, frontOf, headingTo, inRect, rectCenter, toCell } from '../query';
 import type { AiRole, Front, CellRect, StreetId, Unit, Vec2 } from '../types';
 import { isSiteGuard, isWalkable } from '../world';
 import {
-  type AiUnit, type Brain, alliesOf, attacked, bark, contested, dig, face, find, getPoint, goTo, hold, inTown, knownThreats, num, pause, profile,
+  type AiUnit, type Brain, alliesOf, attacked, bark, contested, dig, face, find, getPoint, goTo, hold, inTown, isSentIn, knownThreats, num, pause, profile,
   randomSpot, setPoint, setTask, tooFar, tuneOf,
 } from './common';
 import { feudGoal, inTruce } from './feud';
 import { fight, search } from './fight';
 import { startFlee } from './flee';
-import { drilled, inStep } from './coordination';
-import { linePost, onLine, riding, standsWith, stepRecoil, thinkRecoil } from './habit';
+import { coordinates, drilled } from './coordination';
+import { comesByCar, linePost, marches, onLine, riding, standsWith, stepRecoil, thinkRecoil } from './habit';
 import { keepTrack, spreadAlert } from './perception';
 import { thinkWarning, warning } from './warn';
-import { bossOf, engageBoss, isBigBoss, isForeman, tacticOf } from './styles';
+import { comesIn, isDistrictChief } from './chief';
+import { bossOf, engageBoss, isForeman, tacticOf } from './styles';
 
 /** Élargissements de la fouille avant de repartir du plus près. Réglage de structure. */
 const COMB_RINGS = 6;
@@ -62,7 +63,8 @@ export function stepTown(b: Brain): void {
       startFlee(b, u, knownThreats(b, u).map((t) => t.pos));
       continue;
     }
-    if (!tooFar(b, u, u.pos)) continue;
+    // Un chef et ses gardes entrent souvent de plus loin que la laisse : ils viennent, ils ne rentrent pas.
+    if (!tooFar(b, u, u.pos) || comesIn(b, u)) continue;
     if (u.ai.memo.rentre === true) continue;
     if (attacked(b, u)) {
       // On lui tire dessus : il répond, sans avancer davantage.
@@ -86,7 +88,7 @@ function giveUpChase(b: Brain, u: AiUnit): void {
 
 export function thinkGang(b: Brain, u: AiUnit): void {
   const { ai } = u;
-  if (thinkRecoil(b, u)) return;
+  if (thinkRecoil(b, u) || marches(b, u)) return;
   if (ai.mode === 'combat') {
     if (!keepTrack(b, u)) {
       ai.mode = 'mefiant';
@@ -97,7 +99,7 @@ export function thinkGang(b: Brain, u: AiUnit): void {
     }
     // Ceux qu'il poursuivait ont quitté le quartier.
     const known = inTown(b) && !attacked(b, u) ? knownThreats(b, u) : [];
-    if (known.length && known.every((t) => tooFar(b, u, t.pos))) {
+    if (known.length && !isSentIn(b, u) && known.every((t) => tooFar(b, u, t.pos))) {
       giveUpChase(b, u);
       return;
     }
@@ -108,10 +110,10 @@ export function thinkGang(b: Brain, u: AiUnit): void {
     const boss = profile(u).boss;
     // Le chef reste derrière ses hommes tant qu'il en a.
     const away = tooFar(b, u, u.pos);
-    // Au Cercle, personne ne contourne ni n'avance de lui-même (`coordination.ts`).
+    // Au Cercle, personne ne contourne de lui-même, même avant la prise, ni n'avance seul pendant (`coordination.ts`).
     const free = !away && !onLine(u);
     fight(b, u, {
-      canFlank: !boss && free && !inStep(b, u), canAdvance: (!boss || !others) && free && !drilled(b, u), holds: away || roleOf(b, u) !== 'assaut',
+      canFlank: !boss && free && !(inTown(b) && coordinates(u.gang)), canAdvance: (!boss || !others) && free && !drilled(b, u), holds: away || roleOf(b, u) !== 'assaut',
       loyal: standsWith(b, u) || (u.enemy === 'garde_corps' && bossOf(b, u) !== null), tactic: tacticOf(b, u),
     });
   } else if (warning(b, u) && b.now - num(u, 'voitA', -Infinity) <= AI.patrolPause[0]) thinkWarning(b, u);
@@ -300,10 +302,9 @@ function stepFront(b: Brain, streetId: StreetId): void {
       ctx.emit({ type: 'gang_broken', streetId: standing[0].ai.streetId, pos: { ...standing[0].pos } });
     }
     for (const u of standing) {
-      // Le chef part le dernier. Le Contremaître, lui, ne part pas.
-      if (isBigBoss(u) && (standing.length > 1 || isForeman(u))) {
-        // La débandade est annoncée une fois, même s'il ne reste que lui.
-        if (isForeman(u)) u.ai.memo.rompu = true;
+      // Un chef de quartier ne part jamais. La débandade est annoncée une fois, même s'il ne reste que lui.
+      if (isDistrictChief(u)) {
+        u.ai.memo.rompu = true;
         continue;
       }
       // Chacun craque à son tour, sur un intervalle de réflexion.
@@ -325,6 +326,20 @@ function callForHelp(b: Brain, streetId: StreetId, front: Front, gang: AiUnit[],
   const defense = mission.kind === 'defense' && mission.streetId === streetId;
   // En défense, les vagues viennent toutes seules.
   if (defense || front.reinforcements.left <= 0) return;
+  // Leur voiture part dès qu'on se bat pour la rue : le premier appel n'attend ni la baisse du moral, ni la fin du coup de fil. `world` ne l'a pas déjà lancé.
+  const rush = mission.kind === 'prise' && mission.streetId === streetId && comesByCar(ctx.state.streets[streetId].gang)
+    && front.reinforcements.nextAt === null && front.reinforcements.left === STREETS[streetId].reinforcementWaves
+    && !everyone.some((u) => u.ai.memo.appele === true);
+  if (rush) {
+    const best = callerOf(gang);
+    if (!best) return;
+    best.ai.memo.appelA = null;
+    best.ai.memo.appele = true;
+    ctx.emit({ type: 'reinforcements_called', unitId: best.id, pos: { ...best.pos } });
+    best.ai.memo.barkA = null;
+    bark(b, best, 'renforts');
+    return;
+  }
   // Le sifflet du Contremaître appelle tout de suite.
   const whistle = gang.some((u) => isForeman(u) && u.ai.memo.engage === true);
   if ((!whistle && front.gangMorale >= AI.callReinforcementsBelow) || everyone.some((u) => u.ai.memo.appele === true)) return;
@@ -338,7 +353,14 @@ function callForHelp(b: Brain, streetId: StreetId, front: Front, gang: AiUnit[],
     }
     return;
   }
-  // Le chef s'en charge, sinon le plus loin du danger.
+  const best = callerOf(gang);
+  if (!best) return;
+  best.ai.memo.appelA = b.now + AI.patrolPause[0];
+  best.ai.memo.barkA = null; // cette réplique-là doit toujours s'afficher
+  bark(b, best, 'renforts');
+}
+/** Le chef s'en charge, sinon, parmi ceux qui se battent, le plus loin du danger. */
+function callerOf(gang: AiUnit[]): AiUnit | null {
   let best: AiUnit | null = null;
   let bestScore = -1;
   for (const u of gang) {
@@ -350,8 +372,5 @@ function callForHelp(b: Brain, streetId: StreetId, front: Front, gang: AiUnit[],
       bestScore = score;
     }
   }
-  if (!best) return;
-  best.ai.memo.appelA = b.now + AI.patrolPause[0];
-  best.ai.memo.barkA = null; // cette réplique-là doit toujours s'afficher
-  bark(b, best, 'renforts');
+  return best;
 }

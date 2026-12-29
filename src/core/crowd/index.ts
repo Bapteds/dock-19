@@ -7,7 +7,8 @@
  * `people.ts` : arriver, partir, devenir une `Unit`. `locals.ts` (V4) : les habitants parmi les passants. `reputation.ts` : ce que le quartier pense du clan.
  */
 import { CROWD } from '../../data';
-import { V4_OPEN } from '../query';
+import { rideTimeLeft } from '../nav';
+import { V4_OPEN, districtAt } from '../query';
 import { distance, isActive } from '../query';
 import { isParked } from '../traffic';
 import type { CrowdState, MissionState, SimContext, Vec2, Walker } from '../types';
@@ -17,13 +18,18 @@ import { armedUnits, dodgeCars, hearEvents, hearRing, report, stepFear } from '.
 import { stepMoves, watchProgress } from './move';
 import { netOf, warm } from './net';
 import { LOCAL_TICKS } from './locals';
-import { demote, driverFled, dropFar, locals, populate, refill } from './people';
+import { fairOf } from './market';
+import { demote, driverFled, dropFar, locals, populate, refill, terrorOf } from './people';
 import { readDeeds, stepReputationTime, watchShops } from './reputation';
 import { pose, reach, think } from './think';
 
 export { promote } from './people';
 export { addReputation, reputationMult } from './reputation';
 
+/** Mètres : un marché plus loin ne concerne pas encore ceux d'ici. */
+const FAIR_REACH = 90;
+/** Plus de mètres ou de secondes que ça entre deux pas de la foule : l'équipe a sauté ailleurs, ou la rue s'était arrêtée. */
+const JUMP = 15, PAUSE = 1;
 /** Pas entre deux passages des tâches lentes : arrivées, retraits, temps qui passe. */
 const SLOW = 10;
 
@@ -54,7 +60,9 @@ function open(ctx: SimContext, mission: MissionState): Crowd {
     cluttered: cars.length > 0 || mission.props.length > 0 || mission.containers.length > 0,
     cars,
     taped: V4_OPEN ? scenesOf(ctx.state) : [],
+    fair: null,
   };
+  if (c.team[0]) c.fair = fairOf(ctx, c.team[0].pos, FAIR_REACH, () => terrorOf(ctx.state, districtAt(ctx.map, c.team[0].pos)));
   for (const w of crowd.walkers) {
     if (w.spot < 0) continue;
     c.booked[w.spot]++;
@@ -89,11 +97,16 @@ export function stepCrowd(ctx: SimContext): void {
   readDeeds(ctx);
   const c = open(ctx, mission);
   if (!c.team.length) return;
-  if (!alive.has(crowd)) {
-    alive.add(crowd);
-    // Relue sans ses passants, elle se repeuple. Mais une rue vide au moment d'enregistrer le reste : sinon la partie relue tirerait au sort de trop.
-    if (!crowd.walkers.length && crowd.memo.vide !== true) populate(c);
+  const fresh = !alive.has(crowd), lead = c.team[0], { memo } = crowd;
+  alive.add(crowd);
+  // Relue sans ses passants, elle se repeuple. Mais une rue vide au moment d'enregistrer le reste : sinon la partie relue tirerait au sort de trop.
+  if (fresh && !crowd.walkers.length && memo.vide !== true) populate(c);
+  else if (memo.vuId === lead.id && (c.now - Number(memo.vuA) > PAUSE || Math.hypot(lead.pos.x - Number(memo.vuX), lead.pos.z - Number(memo.vuZ)) > JUMP)) {
+    // Sorti de prison ou d'hôpital, déposé ailleurs : la rue d'ici est déjà vivante à la première image.
+    dropFar(c);
+    populate(c);
   }
+  Object.assign(memo, { vuId: lead.id, vuA: c.now, vuX: lead.pos.x, vuZ: lead.pos.z });
 
   for (const e of ctx.events) {
     if (e.type !== 'driver_fled' || crowd.walkers.length >= CROWD.maxWalkers) continue;
@@ -126,7 +139,7 @@ export function stepCrowd(ctx: SimContext): void {
   if (V4_OPEN && time.tick % LOCAL_TICKS === 11) locals(c, false);
   if (slow) {
     dropFar(c);
-    refill(c, SLOW * ctx.dt);
+    refill(c, SLOW * ctx.dt, rideTimeLeft(state) > 0);
     demote(c);
   }
   if (!crowd.walkers.length) crowd.memo.vide = true; else delete crowd.memo.vide;

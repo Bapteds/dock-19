@@ -2,7 +2,7 @@
   "squadMax": 6,
   "reinforcementDelay": 10,
   "braquage": { "name": "Braquage de l'épicerie de nuit", "cooldown": 120, "influence": 3, "gang": { "frappe": 1 }, "clerkAlarmDelay": 10 },
-  "prise": { "name": "Prise de rue", "holdTime": 20 },
+  "prise": { "name": "Prise de rue", "holdTime": 20, "chief": { "guards": 2, "roomAfter": 20, "forceAfter": 60, "comeAfter": 60, "moveAfter": 120 } },
   "defense": { "name": "Défense de rue", "warning": 120, "interval": [1500, 2400], "firstDelay": 480, "minGap": 360, "heldGap": 1800, "alertMax": 300, "waves": 2, "waveInterval": 14, "waveSizeMult": 0.8, "influence": 8 },
   "sortie": {
     "name": "Balade", "maxUnits": 30, "civilians": 6, "civilianRefill": 20, "watchRefill": 240, "crateRefill": 900,

@@ -3325,6 +3325,23 @@
       ],
       "animations": []
     },
+    "cercle_1": {
+      "file": "personnages/cercle_1.glb",
+      "category": "personnage",
+      "tris": 3300,
+      "bytes": 92992,
+      "min": [
+        -0.838,
+        0,
+        -0.16
+      ],
+      "max": [
+        0.838,
+        1.895,
+        0.287
+      ],
+      "animations": []
+    },
     "chariots": {
       "file": "ville/chariots.glb",
       "category": "accessoire",
@@ -4889,6 +4906,23 @@
       ],
       "animations": []
     },
+    "doyen_1": {
+      "file": "personnages/doyen_1.glb",
+      "category": "personnage",
+      "tris": 4200,
+      "bytes": 113284,
+      "min": [
+        -0.838,
+        0,
+        -0.245
+      ],
+      "max": [
+        0.838,
+        1.856,
+        0.312
+      ],
+      "animations": []
+    },
     "enseigne_galerie": {
       "file": "objets/enseigne_galerie.glb",
       "category": "accessoire",
@@ -5090,6 +5124,23 @@
         0.425,
         0.95,
         0.425
+      ],
+      "animations": []
+    },
+    "ferrailleur_1": {
+      "file": "personnages/ferrailleur_1.glb",
+      "category": "personnage",
+      "tris": 3200,
+      "bytes": 97052,
+      "min": [
+        -0.838,
+        0.001,
+        -0.114
+      ],
+      "max": [
+        0.838,
+        1.901,
+        0.287
       ],
       "animations": []
     },
@@ -8133,6 +8184,23 @@
         0.225,
         0.35,
         0.1
+      ],
+      "animations": []
+    },
+    "marquis_1": {
+      "file": "personnages/marquis_1.glb",
+      "category": "personnage",
+      "tris": 3300,
+      "bytes": 94876,
+      "min": [
+        -0.838,
+        0,
+        -0.085
+      ],
+      "max": [
+        0.838,
+        1.855,
+        0.287
       ],
       "animations": []
     },

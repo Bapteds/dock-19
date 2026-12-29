@@ -10,7 +10,7 @@ import { bodyDistance, driveShape, isParked, plainTurn, shapeOf, SKIN, solid, to
 import { clearDrive } from '../traffic/drive';
 import { headingAt, joinLane, pointAt, project } from '../traffic/flow';
 import type { GameState, HomeDef, MapDef, SimContext, Vec2, Vehicle } from '../types';
-import { apart, levelOn, settleLevel } from './deck';
+import { apart, levelAt, levelOn, settleLevel } from './deck';
 import { freeSpot, isWalkable } from './geometry';
 import { homeById, inShell } from './home/flats';
 import { lanesAround } from './lines/near';
@@ -18,8 +18,12 @@ import { ontoPlan, sheetOf } from './sheet';
 import { windowFor } from './window';
 
 const done = new WeakSet<GameState>();
+/** `Walker.memo.m` : il rejoint une place, il l'occupe, il la quitte (`crowd/common.ts` : APPROCHE, PLACE, RETOUR). */
+const AT_SPOT: ReadonlySet<number> = new Set([2, 3, 4]);
 /** Mètres : recherche d'une place pour une carrosserie, son pas, écart toléré entre un pare-chocs et sa voie, et de quoi repartir. */
 const REACH = 40, STEP = 0.5, OFF_LANE = 4, CLEAR = 6;
+/** Jusqu'où aller chercher une place où elle peut aussi pivoter : le bout d'un ponton est à 20 m de la plage. */
+const TURN_REACH = 25;
 /** Sortir de la chaussée vaut bien ce détour. */
 const OFF_ROAD = 12;
 /** Mètres de champ libre devant qui est reposé, d'un côté au moins : une encoche entre deux façades en biais est libre et reliée, mais on n'y marche pas. */
@@ -95,13 +99,15 @@ export function settlePlaces(ctx: SimContext): number {
   // Une voiture qui roule n'est pas dans la grille.
   const under = (p: Vec2) => state.traffic.vehicles.some((v) => !apart(v.pos, p) && bodyDistance(v, p) < 0.4);
   const open = (x: number, z: number) => isWalkable(state, map, { cx: x, cz: z }) && !crowded(x, z) && !under({ x: x + 0.5, z: z + 0.5 });
-  const roomy = (x: number, z: number) => [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dx, dz]) => {
-    for (let k = 1; k <= ROOM; k++) if (!isWalkable(state, map, { cx: x + dx * k, cz: z + dz * k })) return false;
-    return true;
-  });
   /** Libre mais coupé du reste de la ville : personne n'y va ni n'en sort. Une pièce fermée est normale, sauf pour l'équipe. */
   const severed = (p: Vec2, own = false) => !isUpstairs(p) && !sortie?.civic && !(home && inside(p, home)) && !isReached(map, p) && (own || groundAt(map, p.x, p.z) !== 'interieur');
   const AROUND = [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [1, -1], [-1, 1], [-1, -1]];
+  /** De biais aussi, sans couper un coin : un ponton ne suit pas la grille. */
+  const roomy = (x: number, z: number) => AROUND.some(([dx, dz]) => {
+    const walks = (cx: number, cz: number) => isWalkable(state, map, { cx, cz });
+    for (let k = 1; k <= ROOM; k++) if (!walks(x + dx * k, z + dz * k) || (dx && dz && !(walks(x + dx * k, z + dz * (k - 1)) && walks(x + dx * (k - 1), z + dz * k)))) return false;
+    return true;
+  });
   /** Une caisse ne se pose pas devant les roues, ni dans un passage étroit : elle y enfermerait quelqu'un. */
   const clear = (x: number, z: number) => open(x, z) && AROUND.every(([dx, dz]) => isWalkable(state, map, { cx: x + dx, cz: z + dz })) && !state.traffic.vehicles.some((v) => bodyDistance(v, { x: x + 0.5, z: z + 0.5 }) < 4);
   const free = (p: Vec2, accept = open): Vec2 => {
@@ -154,8 +160,8 @@ export function settlePlaces(ctx: SimContext): number {
     moved++;
   }
   for (const w of state.crowd.walkers) {
-    // Assis sur un banc ou adossé : sa place n'est pas une case libre, et c'est normal.
-    if (w.action !== 'marche' || !stuck(w.pos)) continue;
+    // Assis sur un banc ou adossé : sa place n'est pas une case libre, et c'est normal. Il y va ou il s'en relève : pareil, tant qu'il est à un pas du trottoir.
+    if (w.action !== 'marche' || !stuck(w.pos) || (AT_SPOT.has(Number(w.memo.m)) && AROUND.some(([dx, dz]) => !stuck({ x: w.pos.x + dx, z: w.pos.z + dz })))) continue;
     w.pos = free(w.pos);
     w.prevPos = { ...w.pos };
     w.to = null;
@@ -189,7 +195,13 @@ function settleVehicle(ctx: SimContext, v: Vehicle): boolean {
     // Les voies sont numérotées à chaque version de la carte : la sienne n'est plus sous ses roues.
     const nose = { x: v.pos.x + (Math.sin(v.heading) * shape.l) / 2, z: v.pos.z + (Math.cos(v.heading) * shape.l) / 2 };
     const lane = lanes[v.lane.id];
-    if (lane && v.lane.at <= lane.length + 0.5 && distance(nose, besideLane(lane, v.lane.at, Number(v.memo.ecart ?? 0))) < OFF_LANE && v.route.every((id, i) => lanes[i ? v.route[i - 1] : lane.id].next.includes(plainTurn(id)))) return false;
+    if (lane && v.lane.at <= lane.length + 0.5 && distance(nose, besideLane(lane, v.lane.at, Number(v.memo.ecart ?? 0))) < OFF_LANE && v.route.every((id, i) => lanes[i ? v.route[i - 1] : lane.id].next.includes(plainTurn(id)))) {
+      // Posé sous le pont dont il suit la voie, ou sous sa rampe : il remonte sur le tablier, à la même place.
+      const level = levelOn(map, lane, v.pos);
+      if (!level || levelAt(map, v.pos, v.pos.level ?? 0)) return false;
+      v.pos.level = v.prevPos.level = level;
+      return true;
+    }
     v.lane = null;
     v.route = [];
     const heavy = VEHICLES[v.model].heavy, up = (v.pos.level ?? 0) > 0;
@@ -222,11 +234,13 @@ function settleVehicle(ctx: SimContext, v: Vehicle): boolean {
     const q = { x: p.x + Math.sin(h) * way * t * CLEAR, z: p.z + Math.cos(h) * way * t * CLEAR };
     return inTown(q) && fits(q, h, shape);
   }));
-  for (const roomy of [true, false]) for (const from of [start, nearestOpen(map, start)]) for (let r = STEP; r <= REACH; r += STEP) {
-    const turns = Math.ceil((2 * Math.PI * r) / STEP);
-    for (const h of [v.heading, 0, Math.PI / 2]) for (let i = 0; i < turns; i++) {
-      const a = (2 * Math.PI * i) / turns, p = { x: from.x + Math.sin(a) * r, z: from.z + Math.cos(a) * r };
-      if (!inTown(p) || !isReached(map, p) || !settles(p, h) || !alone(p) || (roomy && !leaves(p, h))) continue;
+  /** De quoi pivoter sur place : un ponton ou un passage plus étroit qu'elle n'est longue la coincerait au premier coup de volant. */
+  const turns = (p: Vec2) => [0, 1, 2, 3].every((k) => fits(p, (k * Math.PI) / 4, driveShape(v.model)));
+  for (const [turning, roomy] of [[true, true], [false, true], [false, false]]) for (const from of [start, nearestOpen(map, start)]) for (let r = STEP; r <= (turning ? TURN_REACH : REACH); r += STEP) {
+    const around = Math.ceil((2 * Math.PI * r) / STEP);
+    for (const h of [v.heading, 0, Math.PI / 2]) for (let i = 0; i < around; i++) {
+      const a = (2 * Math.PI * i) / around, p = { x: from.x + Math.sin(a) * r, z: from.z + Math.cos(a) * r };
+      if (!inTown(p) || !isReached(map, p) || !settles(p, h) || !alone(p) || (roomy && !leaves(p, h)) || (turning && !turns(p))) continue;
       put(p, h);
       return true;
     }

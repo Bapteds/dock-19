@@ -3,10 +3,11 @@ import { AI, CROWD, DISTRICTS } from '../../data';
 import { linkUnit, moodOf, personOf, personOfUnit } from '../npc/people';
 import { crowdDensity, weatherMult } from '../city';
 import { V4_OPEN, districtAt, headingTo, isActive, newId, streetAt, nearestStreet } from '../query';
-import { WALKER_LOOKS, type EntityId, type PromoteReason, type SimContext, type Unit, type Vec2, type Walker, type WalkerLook } from '../types';
+import { WALKER_LOOKS, type DistrictId, type EntityId, type GameState, type PromoteReason, type SimContext, type Unit, type Vec2, type Walker, type WalkerLook } from '../types';
 import { isWalkable, lineOfSight, roomFor, spawnEnemy } from '../world';
 import { HORS, NOEUD, PLACE, RESEAU, capacity, gap, num, teamGap, townMission, underFire, type Crowd } from './common';
 import { meetLocals } from './locals';
+import { DRAW, isShopper, isStall, isWithinWalk, placeAt, recount, visitsLeft } from './market';
 import { netOf, isClear, type Net, nearIn } from './net';
 import { reputationMult } from './reputation';
 import { pickGoal, pose, setDanger } from './think';
@@ -24,14 +25,20 @@ export function targetCount(c: Crowd): number {
   const lead = c.team[0];
   if (!lead) return 0;
   const id = districtAt(map, lead.pos);
-  // V4 : une peur récente vide la rue, même là où le clan est respecté.
   // Hors quartier : la campagne, personne ou presque.
   if (id === null) return Math.round(CROWD.outside.walkers * weatherMult(state, 'walkersMult') * crowdDensity(state));
-  const reputation = V4_OPEN ? moodOf(state, id) * 100 : state.districts[id].reputation;
-  const terror = reputation < 0 ? reputationMult(reputation, CROWD.effects.walkersMultAtMin, 1) : 1;
   const weather: number = weatherMult(state, 'walkersMult');
-  return Math.min(CROWD.maxWalkers, Math.round(DISTRICTS[id].walkers * weather * terror * crowdDensity(state)));
+  return Math.min(CROWD.maxWalkers, Math.round(DISTRICTS[id].walkers * weather * terrorOf(state, id) * crowdDensity(state)));
 }
+/** 1, ou moins là où le clan fait peur. V4 : une peur récente vide la rue, même là où il est respecté. */
+export function terrorOf(state: GameState, id: DistrictId | null): number {
+  const reputation = id === null ? 0 : V4_OPEN ? moodOf(state, id) * 100 : state.districts[id].reputation;
+  return reputation < 0 ? reputationMult(reputation, CROWD.effects.walkersMultAtMin, 1) : 1;
+}
+/** Ceux du quartier : les chalands d'un marché comptent à part. */
+const ordinary = (c: Crowd): number => c.crowd.walkers.reduce((n, w) => n + (isShopper(w) ? 0 : 1), 0);
+/** Combien il en manque, sans dépasser le maximum de la foule. */
+const lacking = (c: Crowd, target: number): number => Math.min(target - ordinary(c), CROWD.maxWalkers - c.crowd.walkers.length);
 
 function create(c: Crowd, pos: Vec2): Walker {
   const { rng, state, map } = c.ctx;
@@ -92,7 +99,7 @@ function arriveSome(c: Crowd, free: (p: Vec2, door: boolean) => boolean, start: 
   const spots = map.walkSpots;
   if (start && rng.chance(SETTLED)) {
     const kinds = wanted > 1 ? ['groupe'] : ['banc', 'terrasse', 'fumeur', 'arret'];
-    const list = spots.flatMap((s, i) => (net.spotNode[i] >= 0 && kinds.includes(s.kind) && c.booked[i] + wanted <= capacity(s.kind) && free(s.pos, false) ? [i] : []));
+    const list = spots.flatMap((s, i) => (net.spotNode[i] >= 0 && kinds.includes(s.kind) && !isStall(map, i) && c.booked[i] + wanted <= capacity(s.kind) && free(s.pos, false) ? [i] : []));
     if (list.length) {
       const i = rng.pick(list);
       for (let k = 0; k < wanted; k++) {
@@ -122,8 +129,8 @@ function arriveSome(c: Crowd, free: (p: Vec2, door: boolean) => boolean, start: 
       const near = nearIn(net, 'samples', c.team[0].pos, CROWD.spawnMax);
       for (let k = 0; k < 40 && near.length && !crew.length; k++) {
         const i = rng.pick(near), at = net.samples[i].pos;
-        // Jamais dans une voiture garée là, ni dans un barrage.
-        if (!free(at, false) || !isWalkable(c.ctx.state, map, { cx: Math.floor(at.x), cz: Math.floor(at.z) })) continue;
+        // Jamais au milieu d'une rue, ni dans une voiture garée là, ni dans un barrage.
+        if (!free(at, false) || net.edges[net.samples[i].edge].crossing || !isWalkable(c.ctx.state, map, { cx: Math.floor(at.x), cz: Math.floor(at.z) })) continue;
         for (let j = 0; j < wanted; j++) crew.push(onSample(c, i, 0.1 + j * 0.75));
       }
     }
@@ -152,37 +159,77 @@ function arriveSome(c: Crowd, free: (p: Vec2, door: boolean) => boolean, start: 
   return crew.length;
 }
 
-/** Début de sortie, ou retour d'une sauvegarde : tout le monde est déjà là. */
+/** Trois chalands par étal au plus à l'arrivée : les autres viennent à pied, ou passent d'un étal à l'autre. */
+const PER_STALL = 3;
+/** Le marché a déjà son monde quand on y arrive. */
+function fillFair(c: Crowd, free: (p: Vec2) => boolean): void {
+  const { fair, crowd, ctx: { map, rng } } = c;
+  if (!fair || fair.missing < 1) return;
+  const stalls = fair.stalls.filter((i) => free(map.walkSpots[i].pos));
+  while (fair.missing > 0 && stalls.length && crowd.walkers.length < CROWD.maxWalkers) {
+    const i = rng.pick(stalls), place = c.booked[i] < PER_STALL ? placeAt(c, i, null) : null;
+    if (!place) { stalls.splice(stalls.indexOf(i), 1); continue; }
+    const w = onSpot(c, i, false);
+    w.pos = { ...place };
+    w.prevPos = { ...place };
+    w.memo.etals = visitsLeft(c);
+    fair.missing--;
+  }
+}
+
+/** Un chaland de plus, à pied : il apparaît là où un passant en a le droit, à deux pas du marché. */
+function comeShopping(c: Crowd, free: (p: Vec2) => boolean): void {
+  const { fair, net, crowd, ctx: { state, map, rng } } = c;
+  if (!fair || fair.missing < 1 || crowd.walkers.length >= CROWD.maxWalkers) return;
+  const near = nearIn(net, 'samples', fair.pos, DRAW);
+  for (let k = 0; k < 20 && near.length; k++) {
+    const i = rng.pick(near), { pos, edge } = net.samples[i], e = net.edges[edge];
+    if (e.crossing || gap(pos, fair.pos) > DRAW || !free(pos) || !isWalkable(state, map, { cx: Math.floor(pos.x), cz: Math.floor(pos.z) }) || !isWithinWalk(c, fair, e.a)) continue;
+    pickGoal(c, onSample(c, i, 0.1));
+    return;
+  }
+}
+
+/** Mètres autour de quelqu'un qui se bat : personne n'arrive là d'un coup. */
+const FIGHT = 35;
+/** Début de sortie, retour d'une sauvegarde, ou saut d'un endroit à l'autre : tout le monde est déjà là. */
 export function populate(c: Crowd): void {
-  const target = targetCount(c);
-  const free = (p: Vec2) => { const d = teamGap(c, p); return d > START_GAP && d < CROWD.spawnMax && !underFire(c, p); };
-  for (let k = 0; k < target * 2 && c.crowd.walkers.length < target; k++) arriveSome(c, free, true, target - c.crowd.walkers.length);
+  const target = targetCount(c), { now } = c.ctx.state.time;
+  const fights = c.mission.units.filter((u) => u.faction !== 'equipe' && isActive(u) && u.ai?.mode === 'combat' && u.ai.lastSeen !== null && now - u.ai.lastSeen.at < 10).map((u) => u.pos);
+  const free = (p: Vec2) => { const d = teamGap(c, p); return d > START_GAP && d < CROWD.spawnMax && !underFire(c, p) && !fights.some((f) => gap(f, p) < FIGHT); };
+  // Le quartier d'abord, sans que le marché n'attire personne ; puis ce qui manque devant les étals.
+  if (c.fair) c.fair.missing = 0;
+  for (let k = 0; k < target * 2 && lacking(c, target) > 0; k++) arriveSome(c, free, true, lacking(c, target));
   if (V4_OPEN) locals(c, true);
+  recount(c);
+  fillFair(c, free);
 }
 /** V4. Les habitants qui passent par ici prennent la place d'inconnus. */
 export function locals(c: Crowd, start: boolean): void {
-  meetLocals(c, (p) => create(c, p), (p) => isHiddenPoint(c, p), targetCount(c), start);
+  meetLocals(c, (p) => create(c, p), (p) => isHiddenPoint(c, p), targetCount(c) + c.crowd.walkers.length - ordinary(c), start);
 }
 
-/** `seconds` écoulées depuis le dernier passage. */
-export function refill(c: Crowd, seconds: number): void {
+/** `seconds` écoulées depuis le dernier passage. `rush` : trajet passé en accéléré, la rue suit sans attendre et sans se cacher. */
+export function refill(c: Crowd, seconds: number, rush = false): void {
   const { memo } = c.crowd;
   const target = targetCount(c);
   const { walkers } = c.crowd;
-  const missing = target - walkers.length;
+  const missing = lacking(c, target);
+  const free = (p: Vec2, door: boolean) => {
+    const d = teamGap(c, p);
+    return d >= CROWD.spawnMin + 1 && d <= CROWD.spawnMax && !underFire(c, p) && (door || rush || d > OPEN_GAP || isHiddenPoint(c, p));
+  };
+  fillFair(c, (p) => free(p, false));
+  comeShopping(c, (p) => free(p, false));
   // Trop de monde : ceux que personne ne voit s'en vont d'abord.
   if (missing < 0) {
     let extra = -missing;
-    c.crowd.walkers = walkers.filter((w) => !(extra > 0 && teamGap(c, w.pos) > CROWD.spawnMin && isHiddenPoint(c, w.pos) && extra--));
+    c.crowd.walkers = walkers.filter((w) => !(extra > 0 && !isShopper(w) && teamGap(c, w.pos) > CROWD.spawnMin && isHiddenPoint(c, w.pos) && extra--));
     return;
   }
-  const credit = Math.min(Number(memo.credit ?? 0) + CROWD.refillPerSecond * seconds, CROWD.refillPerSecond);
+  const credit = rush ? Math.max(1, missing) : Math.min(Number(memo.credit ?? 0) + CROWD.refillPerSecond * seconds, CROWD.refillPerSecond);
   memo.credit = credit;
   if (missing < 1 || credit < 1) return;
-  const free = (p: Vec2, door: boolean) => {
-    const d = teamGap(c, p);
-    return d >= CROWD.spawnMin + 1 && d <= CROWD.spawnMax && !underFire(c, p) && (door || d > OPEN_GAP || isHiddenPoint(c, p));
-  };
   for (let left = Math.floor(credit), room = missing; left > 0 && room > 0;) {
     const n = arriveSome(c, free, false, Math.min(left, room));
     if (!n) break;

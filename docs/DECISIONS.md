@@ -468,3 +468,14 @@ Plan complet : `docs/grande-carte/ETAT-VIE.md`. Baptiste a demandé d'aller jusq
 - **Voler un véhicule passe sous T** (29/12), toujours, d'un seul appui. Reprendre sa voiture ou celle d'un de ses hommes reste sur E.
 - **Le taxi connaît la ville** (29/12) : les lieux publics sont proposés dès le début, sans rien faire découvrir. Gangs, maisons et coups restent cachés.
 - **Défendre la rue passe sur E** (29/12) dans une rue annoncée comme attaquée, avant le taxi, les passants et les commerces.
+- **Un chef de quartier ne fuit jamais** (29/12) et entre toujours en scène : sa rue ne tombe pas tant qu'il n'est pas à terre. S'il reste inaccessible 60 s, il vient au joueur.
+- **Le Cercle manœuvre à moins de 22 m** du joueur (29/12), pour que le contournement se voie. Plus loin, il avance par bonds.
+- **Le Doyen et trois tenues de gang** (29/12) : commandés à `blender-personnages` plus tôt que prévu, car le Doyen ne se distinguait pas de ses gardes en vraie partie.
+- **Difficulté mesurée avec passants et police** (29/12), comme en jeu. Buts : rue d'un chef 40 à 50 %, le Doyen 25 à 35 %.
+- **Rue du Moulin** (29/12) : le but de la V3 compte (65 à 70 % avec une équipe de début), c'est une rue de début de partie.
+- **Voiture des Marquis** (29/12) : elle part au premier homme en combat, en prise seulement. En défense, ils viennent à pied. Une deuxième voiture peut venir au deuxième renfort : c'est leur marque. Un message, une flèche et une étiquette l'annoncent.
+- **Mouettes et Palmes sans tireur** (29/12) : avec eux, garder ces rues ne réussissait que 34 et 44 fois sur 100.
+- **Avenue des Cèdres à 48 %** (29/12) : 2 points sous le but après deux réglages, gardée ainsi.
+- **Ordre d'un chef caché** (29/12) : à moins de 24 m, on l'entend au bord de l'écran, direction approximative. Sa position exacte n'est jamais montrée.
+- **Voiture reposée au chargement** (29/12) : elle va d'abord là où elle peut tourner, même si c'est un peu plus loin.
+- **Nom du jeu : Dock 19** (29/12, choix de Baptiste). Seul le titre affiché change. Sauvegardes, paquet et dossier gardent leur ancien nom, pour ne casser aucune partie.

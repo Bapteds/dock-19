@@ -224,7 +224,7 @@ export function theStreet(name: string): string {
 export const COVER_NAMES = { aucune: 'À découvert', basse: 'Couverture basse', haute: 'Couverture haute' } as const;
 
 const PLURALS: Partial<Record<EnemyId, string>> = {
-  docker: 'dockers', docker_pompe: 'dockers au fusil à pompe', soldat: 'soldats', tireur: 'tireurs', garde_corps: 'gardes du corps',
+  docker: 'hommes de main', docker_pompe: 'hommes de main au fusil', soldat: 'soldats', tireur: 'tireurs', garde_corps: 'gardes du corps',
   intervention: 'hommes de l\'intervention', intervention_bouclier: 'boucliers', convoyeur: 'convoyeurs',
   frappe: 'petites frappes', cogneur: 'cogneurs', mitrailleur: 'mitrailleurs', agent: 'agents', agent_pompe: 'agents au fusil à pompe',
 };

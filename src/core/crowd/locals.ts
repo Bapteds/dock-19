@@ -49,6 +49,8 @@ export function meetLocals(c: Crowd, create: (pos: Vec2) => Walker, isHidden: (p
     const { leg, share } = now, track = leg.next ? trackOf(leg.place, leg.next, share) : null;
     const node = track ? track.from : nodeOf(net, leg.place), pos = track?.pos ?? net.nodes[node];
     const d = teamGap(c, pos), door = track !== null && share < AT_DOOR && spotIndex(leg.place) < 0;
+    // Au milieu d'une rue quand elle se peuple d'un coup : on le verra plus tard, sur son trottoir.
+    if (start && track && net.edges[track.edge].crossing) continue;
     if (d < DOOR_GAP || underFire(c, pos) || (!start && !door && !isHidden(pos))) continue;
     if (crowd.walkers.length >= Math.min(CROWD.maxWalkers, Math.max(1, wanted))) {
       // Le compte est bon : un inconnu que personne ne voit lui laisse la place.

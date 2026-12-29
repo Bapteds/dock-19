@@ -5,7 +5,7 @@ import {
 } from 'three';
 import { driveSettings, type Frame, type Renderer } from '../app/api';
 import { angleDelta, INSIDE, PHONE_OPEN, V4_OPEN, areHostile, cellAt, cellCenter, cellIndex, civicOf, districtAt, distance, inMap, inRect, itemById, openRelays, rectCenter, turnOf, rectDistance, unitById, vehicleById, isUpstairs } from '../core/query';
-import type { AssetId, Cell, CellKind, CellRect, EntityId, GameEvent, LootContainer, Man, MapDef, Mind, PropertyDef, PropertyUse, Unit, Vec2, WeaponId } from '../core/types';
+import type { AssetId, Cell, CellKind, CellRect, CharacterModelId, EntityId, GameEvent, GangId, LootContainer, Man, MapDef, Mind, PropertyDef, PropertyUse, Unit, Vec2, WeaponId } from '../core/types';
 import { moodOf } from '../core/npc';
 import { isPhoneOut } from '../core/phone/read';
 import { getMap, interiorOf } from '../core/world';
@@ -53,18 +53,21 @@ const DANCE = ['Wave', 'talk', 'hands_up', 'talk', 'Wave', 'Idle_Neutral'];
 const EAVES = 1.1;
 const PRICE_TAG = ['panneau_prix_auto'] as const;
 const KICK: Record<WeaponId, number> = { pistolet: 0.25, revolver: 0.55, pm: 0.08, fusil_assaut: 0.16, fusil_pompe: 1, precision: 0.9, batte: 0, couteau: 0 };
+/** Les gangs neufs ont leur tenue, dessinée à leurs couleurs : jamais teinte. Demandée à cette distance d'une de leurs rues, en mètres. */
+const OUTFIT: Partial<Record<GangId, CharacterModelId>> = { ferrailleurs: 'ferrailleur_1', marquis: 'marquis_1', cercle: 'cercle_1' };
+const DRESS_REACH = 260, DRESS_EVERY = 0.4;
 /**
- * Tenue d'un gang qui a sa couleur : ses hommes portent des étoffes teintes, chacun un peu plus claire ou plus usée. Leur chef a sa propre silhouette,
- * en manteau clair au milieu d'eux. Les trois premiers gangs ont déjà leurs personnages.
+ * Tenue d'un gang qui a sa couleur. `worn` : son modèle à lui. Tant qu'il n'est pas là, ses hommes portent des étoffes teintes, chacun un peu plus
+ * claire ou plus usée. Leur chef a sa propre silhouette, en manteau clair au milieu d'eux. Les trois premiers gangs ont déjà leurs personnages.
  */
 const dyes = new Map<string, Rgb>();
-function gangLook(u: Unit): { model: string; dye?: Rgb } | null {
+function gangLook(u: Unit): { model: string; dye?: Rgb; worn?: CharacterModelId } | null {
   if (u.faction !== 'gang' || !u.gang || !GANGS[u.gang]?.color) return null;
-  if (u.enemy && ENEMIES[u.enemy].boss) return { model: CHIEF.model, dye: CHIEF.dye };
+  if (u.enemy && ENEMIES[u.enemy].boss) return { model: CHIEF.model, dye: CHIEF.dye, worn: u.enemy === 'doyen' ? 'doyen_1' : undefined };
   const shade = u.id % 4, key = `${u.gang}${shade}`;
   let dye = dyes.get(key);
   if (!dye) { const c = gangColor(u.gang), k = 0.5 + shade * 0.13; dyes.set(key, (dye = [c[0] * k, c[1] * k * 0.88, c[2] * k])); }
-  return { model: u.model, dye };
+  return { model: u.model, dye, worn: OUTFIT[u.gang] };
 }
 const CHIEF: { model: string; dye: Rgb } = { model: 'docker_chef', dye: [0.26, 0.185, 0.11] };
 /** Gestes de tout le corps : pas de jambes à part. */
@@ -1328,11 +1331,38 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
     return dashAt.makeRotationY(p.heading).setPosition(p.x, 0, p.z).multiply(rest);
   }
 
+  /** Vus dans l'ancienne tenue, le temps que la leur arrive : ils la gardent tant qu'ils sont à l'image. */
+  const plain = new Set<EntityId>();
+  let dressIn = 0;
+  /** Les tenues d'un gang arrivent avant ses hommes : dès qu'on approche d'une rue à lui, ou qu'un des siens est en route. */
+  function dressAhead({ state }: Frame, dt: number): void {
+    if (!lib || (dressIn -= dt) > 0) return;
+    dressIn = DRESS_EVERY;
+    const ids = new Set<CharacterModelId>(), { target } = iso;
+    for (const id of map.streetIds) {
+      const { owner, gang } = state.streets[id], c = rectCenter(map.streets[id].captureZone), worn = OUTFIT[gang];
+      if (owner !== 'gang' || Math.hypot(c.x - target.x, c.z - target.z) > DRESS_REACH) continue;
+      if (worn) ids.add(worn);
+      if (map.districts.some((d) => d.bossStreet === id && d.boss === 'doyen')) ids.add('doyen_1');
+    }
+    for (const u of state.mission?.units ?? []) { const worn = u.life !== 'parti' && gangLook(u)?.worn; if (worn) ids.add(worn); }
+    lib.fetch(ids);
+  }
+  /** Le modèle de sa tenue, s'il peut la porter sans se changer sous nos yeux. */
+  function wornBy(u: Unit, worn: CharacterModelId | undefined, x: number, z: number): CharacterModelId | null {
+    if (!worn) return null;
+    if (!lib!.characters.has(worn)) { plain.add(u.id); return null; }
+    if (plain.has(u.id) && inSight(u) && Math.hypot(x - iso.target.x, z - iso.target.z) < sight()) return null;
+    plain.delete(u.id);
+    return worn;
+  }
+
   function updatePeople(frame: Frame | null, dt: number, realDt: number): void {
     if (!people) return;
     people.begin();
     residents = [];
     const mission = frame?.state.mission;
+    if (!mission) plain.clear();
     if (frame && mission) {
       const { state } = frame;
       // Corps sans unité : resté là depuis une autre sortie, porté, ou dans un coffre (alors invisible).
@@ -1360,13 +1390,13 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         const answers = caller !== null && !own && u.manId === caller && !down && !p.lying && p.speed <= 0.15 && !u.crouched && u.action === 'repos';
         if (answers) { const c = Math.cos(p.heading), s = Math.sin(p.heading); fx.dot(p.x - c * 0.14 + s * 0.05, u.crouched ? 1.08 : 1.56, p.z + s * 0.14 + c * 0.05, 0.12, [0.8, 1.1, 1.5]); }
         const tool = own && !at ? gearOf(frame) : undefined, busy = !!own && (!!state.homes.active?.lock || state.homes.active?.task?.unitId === u.id);
-        const look = own ? null : gangLook(u), outfit = own ? PLAYER.outfits[state.player.outfit].model : look?.model ?? u.model;
+        const look = own ? null : gangLook(u), outfit = own ? PLAYER.outfits[state.player.outfit].model : look?.model ?? u.model, worn = wornBy(u, look?.worn, p.x, p.z);
         people.set({
-          id: u.id, model: lib!.characters.has(outfit) ? outfit : u.model, faction: u.faction, x: p.x, z: p.z, heading: p.heading,
+          id: u.id, model: worn ?? (lib!.characters.has(outfit) ? outfit : u.model), faction: u.faction, x: p.x, z: p.z, heading: p.heading,
           clip: u.id === carried ? 'carried' : at && !at.leaning ? 'sit' : at ? (WEAPONS[u.weapon.id].twoHanded ? 'long_aim' : 'Idle_Gun_Shoot') : (!down && (loaded ? 'carry' : p.seated ? 'sit' : mind && mindClip(mind, p.speed > 0.15))) || (answers ? 'phone' : clipFor(u, p.speed > 0.15)), speed: p.speed,
           lying: p.lying, gear: tool && reads ? { ...tool, tool: null } : tool,
           leaning: at?.leaning, aboard: at?.aboard, legs: at?.legs, shield: u.accessory === 'bouclier' && !reads && (!at || !!at.leaning), weapon: (at && !at.leaning) || down || p.lying || loaded || busy || reads || answers || mind?.call ? 'poings' : u.weapon.id, visible: inSight(u),
-          hero: !!own, dye: look?.dye, foe: isFoe(frame, u), puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && !loaded && (reads || u.accessory !== 'bouclier') ? busy ? { ...own, upper: 'Interact', ready: false } : own : undefined,
+          hero: !!own, dye: worn ? undefined : look?.dye, foe: isFoe(frame, u), puppet: own && !at && !down && u.carriedBy === null && !WHOLE.has(u.action) && u.carrying === null && !loaded && (reads || u.accessory !== 'bouclier') ? busy ? { ...own, upper: 'Interact', ready: false } : own : undefined,
           carriedBy: u.id === carried ? hero.pose?.unit.id ?? null : u.carriedBy, down, duration: u.action === 'recharge' ? u.actionTotal : 0,
           emphasis: chosen(frame, u) || frame.view.hoveredUnitId === u.id ? 1 : 0,
         });
@@ -1670,6 +1700,7 @@ export function createRenderer(canvas: HTMLCanvasElement, map: MapDef = getMap()
         aftermath?.draw(frame.state, marks, fx, inside, iso.target); });
         safely('rideaux', () => { shutters(frame.state); });
       }
+      safely('tenues', () => { if (frame) dressAhead(frame, realDt); });
       safely('gens', () => { updatePeople(frame, dt, realDt); });
       safely('téléphone', () => { if (PHONE_OPEN) phone.update(frame, hero.pose, realDt, hero.pose && people ? people.handOf(hero.pose.unit.id) : null, frame && dashboard(frame), fx); });
       if (frame) {

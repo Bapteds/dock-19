@@ -118,6 +118,8 @@ function leans(ctx: SimContext, v: Vehicle, ref: object, given: number): boolean
 
 /** Une voiture reçoit un choc : garée, elle glisse ; dans la circulation, elle quitte sa voie ; conduite, elle dérape. */
 function shoveCar(ctx: SimContext, o: Vehicle, hit: CarHit): void {
+  // C'est lui qui pousse : ce qu'il touche ne l'écarte pas de sa voie.
+  if ((vm(o).bouscule ?? 0) > ctx.state.time.now) return;
   const m = vm(o), { l } = shapeOf(o.model), before = velocityOf(o), sin = Math.sin(o.heading), cos = Math.cos(o.heading);
   const x = before.x + hit.gx, z = before.z + hit.gz;
   o.speed = x * sin + z * cos;
@@ -139,6 +141,35 @@ function shoveCar(ctx: SimContext, o: Vehicle, hit: CarHit): void {
   o.lane = null;
   o.route = [];
   delete m.manoeuvre; delete m.arc; delete m.fait; delete m.accord; delete m.ligne; delete m.depuis; delete m.depasse; delete m.ecart; delete m.ecartVoulu; delete m.range; delete m.vise;
+}
+
+/** Une voiture laissée par un passant : elle se pousse. Celles du joueur, des gangs et de la police barrent la route pour de vrai. */
+export const isLeft = (o: Vehicle): boolean => isParked(o) && o.role === 'ambiant' && o.seats.every((id) => id === null) && vm(o).achetee === undefined && (o.burnLeft ?? null) === null;
+/** Allure donnée à la voiture poussée, en plus de celle de qui pousse, et part de côté : elle finit contre le trottoir. */
+const PLOW = { faster: 0.4, aside: 0.6, near: 0.15, deep: 0.35 };
+/** Un véhicule sur sa voie pousse devant lui les voitures abandonnées. Vrai s'il est calé : rien ne bouge plus. */
+export function plow(ctx: SimContext, v: Vehicle): boolean {
+  const s = shapeOf(v.model), sin = Math.sin(v.heading), cos = Math.cos(v.heading), { now } = ctx.state.time;
+  let stuck = false;
+  for (const o of ctx.state.traffic.vehicles) {
+    if (o === v || !isLeft(o) || apart(o.pos, v.pos)) continue;
+    const t = shapeOf(o.model), far = (s.l + t.l) / 2 + 1, dx = o.pos.x - v.pos.x, dz = o.pos.z - v.pos.z;
+    if (Math.abs(dx) > far || Math.abs(dz) > far || dx * sin + dz * cos < 0) continue;
+    let deep = -Infinity;
+    for (const a of s.offsets) for (const b of t.offsets) {
+      deep = Math.max(deep, s.r + t.r - Math.hypot(dx + Math.sin(o.heading) * b - sin * a, dz + Math.cos(o.heading) * b - cos * a));
+    }
+    if (deep < -PLOW.near) continue;
+    if (deep > PLOW.deep) stuck = true;
+    // Du côté où elle dépasse déjà, sinon à droite.
+    const side = dx * cos - dz * sin > 0.2 ? 1 : -1, pace = v.speed + PLOW.faster, m = vm(o);
+    const x = (sin + cos * side * PLOW.aside) * pace, z = (cos - sin * side * PLOW.aside) * pace;
+    o.speed = x * Math.sin(o.heading) + z * Math.cos(o.heading);
+    o.slip = x * Math.cos(o.heading) - z * Math.sin(o.heading);
+    m.heurt = now;
+    if (!isPushed(o)) { m.remorque = PUSHED; ctx.state.traffic.gridVersion++; }
+  }
+  return stuck;
 }
 
 /** Un pas d'une voiture poussée. Vrai tant qu'elle bouge. */

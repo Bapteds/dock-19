@@ -75,12 +75,22 @@ function remoteStreet(b: Brain, target: RemoteTarget): StreetId | null {
 export function sameSide(b: Brain, u: AiUnit, o: AiUnit): boolean {
   return o.faction === u.faction && (u.faction !== 'gang' || (o.gang === u.gang && (!inTown(b) || o.ai.streetId === u.ai.streetId)));
 }
-function fromStreet(b: Brain, u: AiUnit, p: Vec2): number {
+export function fromStreet(b: Brain, u: AiUnit, p: Vec2): number {
   return distance(p, rectCenter(b.ctx.map.streets[u.ai.streetId].captureZone));
 }
-/** En ville, un homme du gang ne quitte pas les abords de sa rue. Lancé dans un immeuble (`tower.ts`), il va jusqu'au bout. */
+/** Il est venu se battre pour cette prise (`habit.ts`) : d'où qu'il parte, il va au combat au lieu de rentrer chez lui. */
+export function isSentIn(b: Brain, u: AiUnit): boolean {
+  const { kind, streetId, sortie } = b.mission;
+  return u.ai.memo.venu !== undefined && kind === 'prise' && streetId === u.ai.streetId && u.ai.memo.venu === sortie?.actionStartedAt;
+}
+/**
+ * En ville, un homme du gang ne quitte pas les abords de sa rue. Lancé dans un immeuble (`tower.ts`), il va jusqu'au bout. Venu de loin se battre, sa laisse
+ * va jusqu'à lui et raccourcit quand il approche.
+ */
 export function tooFar(b: Brain, u: AiUnit, p: Vec2): boolean {
-  return inTown(b) && u.faction === 'gang' && u.ai.memo.imm === undefined && fromStreet(b, u, p) > MISSIONS.sortie.actionRange;
+  if (!inTown(b) || u.faction !== 'gang' || u.ai.memo.imm !== undefined) return false;
+  const gap = fromStreet(b, u, p), { actionRange } = MISSIONS.sortie;
+  return gap > actionRange && (!isSentIn(b, u) || gap > fromStreet(b, u, u.pos));
 }
 /** Ville : on lui a tiré dessus il y a peu. */
 export function attacked(b: Brain, u: AiUnit): boolean {

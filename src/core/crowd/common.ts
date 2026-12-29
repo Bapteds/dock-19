@@ -3,6 +3,7 @@ import { CRIME, CROWD } from '../../data';
 import { isHot, isTaped } from '../crime';
 import { isActive, isUpstairs } from '../query';
 import type { CrowdState, EntityId, GameState, MissionState, SimContext, Unit, Vec2, Vehicle, Walker, WalkSpot } from '../types';
+import type { Fair } from './market';
 import type { Net } from './net';
 
 /**
@@ -39,6 +40,8 @@ export interface Crowd {
   cars: readonly Pick<Vehicle, 'model' | 'pos' | 'heading'>[];
   /** V4. Scènes de crime dont on n'approche pas à moins de `reach` mètres : le ruban, ou bien plus loin tant qu'on y tire (`hot`). */
   taped: readonly Scene[];
+  /** Marché tout près, ou null. */
+  fair: Fair | null;
 }
 /** Marge devant le ruban, en mètres : on s'arrête avant de le toucher. */
 const TAPE_GAP = 0.6;

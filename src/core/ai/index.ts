@@ -6,6 +6,7 @@ import { TICK_DT, type AiRole, type AiState, type SimContext, type StreetId, typ
 import { recognition } from '../npc';
 import { bossOfTeam, isArresting, restrain, stepArrest, thinkArrest, yielding } from './arrest';
 import { stepCivilians, thinkCivil } from './civil';
+import { stepChiefs } from './chief';
 import { stepCoordination } from './coordination';
 import {
   LOOK_TICKS, MAX_THINKS, type AiUnit, type Brain, getPoint, hold, inFire, inTown, isStuck, knownThreats, randomSpot, act,
@@ -70,6 +71,7 @@ export function stepAi(ctx: SimContext): void {
   stepMorale(b);
   stepTown(b);
   stepBackup(b);
+  stepChiefs(b);
   stepCoordination(b);
   stepFeuds(b);
   stepCivilians(b);

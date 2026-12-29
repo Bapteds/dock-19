@@ -74,6 +74,7 @@ const LAZY = new Set<string>([
   'casier_prison', 'poste_controle', 'ruban_police', 'piquet_ruban', 'brancard', 'corps_couvert', 'fleurs', 'scelle_porte', 'repere_indice', 'mallette_technique',
   'panneau_prix_auto', 'vendeur_plateau', 'douille', 'verre_brise', 'boite_lettres', 'avis_recherche',
   'secouriste_1', 'pompier_1', 'technicien_1', 'inspecteur_1', 'avocat_1', 'gardien_1', 'detenu_1', 'detenu_2',
+  'doyen_1', 'ferrailleur_1', 'marquis_1', 'cercle_1',
 ]);
 
 function partOf(mesh: Mesh, toModel: Matrix4, neon: boolean, node: string | null, pivot: Matrix4): Part {

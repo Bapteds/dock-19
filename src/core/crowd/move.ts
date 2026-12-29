@@ -5,6 +5,7 @@ import { lightAt } from '../traffic';
 import type { Vec2, Walker } from '../types';
 import { isWalkable } from '../world';
 import { APPROCHE, HORS, NOEUD, PLACE, RESEAU, RETOUR, capacity, gap, isMoving, num, underTape, type Crowd } from './common';
+import { isStall, placeAt } from './market';
 import { isClear, isPath, routeFrom, type Crossing, type Edge } from './net';
 
 /** Réglages de démarche, en mètres et secondes : ils ne changent pas l'équilibre du jeu. */
@@ -173,7 +174,8 @@ function settle(c: Crowd, w: Walker): void {
   }
   const rank = c.seated[w.spot];
   let place: Vec2 = spot.pos;
-  if (!spot.seat && (rank > 0 || spot.kind === 'groupe')) {
+  if (isStall(map, w.spot)) place = placeAt(c, w.spot, w.pos) ?? spot.pos;
+  else if (!spot.seat && (rank > 0 || spot.kind === 'groupe')) {
     // En cercle pour discuter, côte à côte ailleurs.
     for (let k = 0; k < 4; k++) {
       const turn = spot.kind === 'groupe' ? ((rank + k) % 4) * (Math.PI / 2) + spot.heading : spot.heading + Math.PI / 2 * ((rank + k) % 2 ? 1 : -1);
@@ -218,7 +220,7 @@ function arrive(c: Crowd, w: Walker): void {
       const spot = c.ctx.map.walkSpots[w.spot];
       w.memo.m = PLACE;
       w.to = null;
-      w.memo.cap = spot.kind === 'groupe' && gap(w.pos, spot.pos) > 0.1 ? headingTo(w.pos, spot.pos) : spot.heading;
+      w.memo.cap = spot.kind === 'groupe' && !isStall(c.ctx.map, w.spot) && gap(w.pos, spot.pos) > 0.1 ? headingTo(w.pos, spot.pos) : spot.heading;
       w.memo.pose = true;
       break;
     }

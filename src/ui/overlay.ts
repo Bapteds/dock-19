@@ -3,6 +3,7 @@
  * Hors de Preact : positions mises à jour à chaque image par `transform`, contenu 10 fois par seconde.
  */
 import type { Frame } from '../app/api';
+import { callStatus } from '../core/traffic';
 import { crowdMen, homeById, homeFacts, homeState, sheetOf, streetHomesOf } from '../core/world';
 import { cellCenter, inRect, isActive, isUpstairs, rectCenter, rectDistance, unitById } from '../core/query';
 import type { CellRect, ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
@@ -12,12 +13,14 @@ import { areaOf, carArea, common, faced, isHeldUp, type Area } from './faced';
 import { svg } from './glyphs';
 import type { IconId } from './icons';
 import { NOTICE, goalOf, meters as metersText } from './map';
+import { GANG_COLORS } from './map/base';
+import { CRESTS } from './map/blips';
 import { store } from './store';
 import { canTake, firstSteps, keyOf, isThreat, nearby, nextStop, placeLabel, sendTo, strolling } from './places';
-import { ASSETS, MISSIONS } from '../data';
+import { ASSETS, COMBAT, ENEMIES, GANGS, MISSIONS } from '../data';
 import { nameAt } from './tower';
 import { tied, tiedHtml } from './typo';
-import { FLAT_NAMES, HOME_NAMES, clock, emptyText, isFlat, money } from './text';
+import { FLAT_NAMES, HOME_NAMES, agree, clock, emptyText, isFlat, money, of } from './text';
 
 interface Tag {
   /** Lieu de la ville : un clic y amène la vue, un clic droit y envoie l'équipe. */
@@ -36,14 +39,20 @@ interface Tag {
 }
 /** Place prise à l'écran : bas du rectangle en pixels, moins `goal` ; taille en rem. */
 interface Slot { x: number; y: number; w: number; h: number; goal: number }
-interface Floating extends Slot { el: HTMLElement; unitId: number | null; pos: Vec2; until: number; born: number; bark: 0 | 1 | 2 }
+interface Floating extends Slot { el: HTMLElement; unitId: number | null; pos: Vec2; until: number; born: number; bark: 0 | 1 | 2;
+  /** Entendu sans être vu : direction à l'écran, en radians. La phrase se pose au bord, pas sur lui. */
+  from?: number }
 
 /** Une flèche possible, de la plus importante à la moins importante. */
 interface Mark { key: string; pos: Vec2; height: number; tone: string; label: string; icon: IconId; text: string; width: number; place?: Place; far?: number;
   /** Le but conseillé et la destination : le nom se lit avant la distance. */
-  named?: boolean }
+  named?: boolean;
+  /** Couleur propre, à la place de celle du ton : le gang d'un chef. */
+  color?: string }
 interface Arrow { el: HTMLButtonElement; body: HTMLElement; tip: HTMLElement; html: string; x: number; y: number; pos: Vec2; seen: number; fresh: boolean; place?: Place }
 type Box = Area;
+/** `through` : presque transparent, ce qu'il couvre se voit. */
+type Panel = Box & { through?: boolean };
 interface Coming { pos: Vec2; icon: 'ascenseur' | 'escalier'; until: number; police: boolean }
 interface Arrival { key: string; pos: Vec2; faction: 'gang' | 'police'; until: number }
 
@@ -62,6 +71,8 @@ const MAX_BARKS = 2;
 const SAME_BARK = [0, 9000, 3000] as const;
 /** Millisecondes entre deux phrases sans importance, même différentes. */
 const BARK_GAP = 2500;
+/** Une voix sans visage n'a qu'une direction grossière : un huitième de tour. */
+const HEARD = Math.PI / 4;
 /** Au-delà de cette hauteur, en rem, une réplique ne se rattache plus à personne. */
 const BARK_REACH = 8;
 /** Secondes de mission : la pause les fige. */
@@ -75,6 +86,10 @@ const SETTLE = 0.5;
  */
 const CAR_STREET = 6, CAR_GAP = 1, CAR_AHEAD = 0.2, CAR_MORE = 1.5, CAR_WAIT = 0.3;
 const NEAR = 8;
+/** Millisecondes avant qu'un panneau effacé devant un ennemi revienne : il ne clignote pas. */
+const THROUGH = 700;
+/** Panneaux qui s'effacent devant un ennemi. Les messages du haut, non : ils passent. */
+const VEILS = '.mini, .hud-equipe, .hud-mission > *, .coin > *, .nouvelles, .perso-etat, .perso-notes, .perso .guide';
 /** Mètres entre un homme à terre et un homme debout où leurs étiquettes se gênent. */
 const CROWDED = 3;
 /** Mètres où un commerçant sans histoire montre son nom : de plus loin, la rue serait couverte d'étiquettes. */
@@ -116,7 +131,15 @@ export function createOverlay(root: HTMLElement) {
   const meters = new Map<string, number>();
   /** Dernier fourgon blindé signalé : une fois suffit. */
   let toldVan = -1;
-  let panels: Box[] = [];
+  /** Dernière voiture de renfort annoncée. */
+  let toldCar = -1;
+  let panels: Panel[] = [];
+  /** Les messages du haut, à cette image : aucune consigne ne passe dessous. */
+  let top: Box | null = null;
+  /** Dernier instant où un ennemi était sous ce panneau. */
+  const covering = new Map<Element, number>();
+  /** Où chaque chef a été vu pour la dernière fois. */
+  const chiefs = new Map<number, Vec2>();
   /** L'action proposée à côté du personnage. */
   let beside: Box | null = null;
   /** Les habitants menacés, à l'écran : aucune étiquette ne reste sur eux. */
@@ -282,7 +305,7 @@ export function createOverlay(root: HTMLElement) {
     return { box, x: (box.l + box.r) / 2, y: (box.t + box.b) / 2, metre: Math.hypot(lens.xx, lens.zx) || 1, speed: Math.hypot(v.speed, v.slip ?? 0) };
   }
   /** Ce qui se lit sans se poser ailleurs : un homme, un ennemi, une consigne. Le reste s'efface près de la voiture. */
-  const stays = (t: Tag): boolean => t.clear === true || t.cls.startsWith('tag-homme') || t.cls.startsWith('tag-ennemi');
+  const stays = (t: Tag): boolean => t.clear === true || t.cls.startsWith('tag-homme') || t.cls.startsWith('tag-ennemi') || t.cls.startsWith('tag-chef');
   function makeWay(t: Tag, area: Box, realDt: number): void {
     let near = false;
     if (car && !stays(t)) {
@@ -294,6 +317,19 @@ export function createOverlay(root: HTMLElement) {
     t.away = near ? 0 : t.away + realDt;
     const under = near || (t.under && car !== null && t.away < CAR_WAIT);
     if (under !== t.under) t.el.classList.toggle('sous', t.under = under);
+  }
+  /** La consigne de la rue ne se superpose à rien de l'écran : sous les panneaux du haut, au-dessus de ceux du bas. */
+  function clearOf(x: number, foot: number, w: number, h: number): number {
+    const gap = 0.4 * rem, boxes = top ? [top, ...panels] : panels;
+    for (let again = true, guard = 0; again && guard < 6; guard++) {
+      again = false;
+      for (const b of boxes) {
+        if (x + w / 2 + gap <= b.l || x - w / 2 - gap >= b.r || foot + gap <= b.t || foot - h - gap >= b.b) continue;
+        foot = b.t + b.b < innerHeight ? b.b + gap + h + 1 : b.t - gap - 1;
+        again = true;
+      }
+    }
+    return foot;
   }
   /** Empile les étiquettes qui se couvriraient : la plus basse reste en place, les autres montent. */
   function spread(realDt: number, me: Unit | null): void {
@@ -321,7 +357,13 @@ export function createOverlay(root: HTMLElement) {
       t.lift = t.fresh ? t.goal : t.lift + (t.goal - t.lift) * ease;
       t.fresh = false;
       t.el.style.transform = `translate(${t.x.toFixed(1)}px, ${(t.y - t.lift).toFixed(1)}px) translate(-50%, -100%)`;
-      const half = (t.w / 2) * rem, foot = t.y - t.lift, area = { l: t.x - half, r: t.x + half, t: foot - t.h * rem, b: foot };
+      const half = (t.w / 2) * rem;
+      let foot = t.y - t.lift;
+      if (t.cls.endsWith(' zone')) {
+        foot = clearOf(t.x, foot, t.w * rem, t.h * rem);
+        t.el.style.transform = `translate(${t.x.toFixed(1)}px, ${foot.toFixed(1)}px) translate(-50%, -100%)`;
+      }
+      const area = { l: t.x - half, r: t.x + half, t: foot - t.h * rem, b: foot };
       const hidden = held.some((b) => common(area, b) > 0);
       makeWay(t, area, realDt);
       if (hidden !== t.hidden) t.el.classList.toggle('efface', t.hidden = hidden);
@@ -339,10 +381,29 @@ export function createOverlay(root: HTMLElement) {
     panels = [{ l: innerWidth / 2 - 12 * rem, r: innerWidth / 2 + 12 * rem, t: 0, b: 5 * rem }];
     for (const el of root.querySelectorAll('.hud-equipe, .hud-mission > *, .mini, .coin > *, .nouvelles, .ordres-barre, .sur-place, .haut, .perso-etat, .perso-notes, .perso .guide, .perso-terre')) {
       const r = el.getBoundingClientRect();
-      if (r.width && r.height) panels.push({ l: r.left, t: r.top, r: r.right, b: r.bottom });
+      if (r.width && r.height) panels.push({ l: r.left, t: r.top, r: r.right, b: r.bottom, through: el.matches('.mini[data-perce]') });
     }
     const near = root.querySelector('.pres[data-hud]')?.getBoundingClientRect();
     beside = near?.width && near.height ? { l: near.left, t: near.top, r: near.right, b: near.bottom } : null;
+  }
+  /** Un ennemi en vue, près du joueur et sous un panneau : la petite carte s'efface presque, les autres pâlissent. Un mort ne compte pas. */
+  function pierce(m: MissionState, me: Unit | null, now: number): void {
+    const metre = Math.abs(lens.h), foes: Box[] = [];
+    if (me) for (const u of m.units) {
+      if ((u.faction !== 'gang' && u.faction !== 'police') || u.life !== 'actif' || !u.visible || Math.hypot(u.pos.x - me.pos.x, u.pos.z - me.pos.z) > COMBAT.vision.range) continue;
+      const x = lens.ox + offX(u.pos), y = lens.oy + offY(u.pos, 0);
+      foes.push({ l: x - metre * 0.6, r: x + metre * 0.6, t: y - metre * 2, b: y + metre * 0.3 });
+    }
+    for (const el of covering.keys()) if (!el.isConnected) covering.delete(el);
+    for (const el of root.querySelectorAll(VEILS)) {
+      const r = el.getBoundingClientRect();
+      if (r.width && foes.some((f) => f.r > r.left && f.l < r.right && f.b > r.top && f.t < r.bottom)) covering.set(el, now);
+      el.toggleAttribute('data-perce', now - (covering.get(el) ?? -Infinity) < THROUGH);
+    }
+  }
+  function readTop(): void {
+    const r = root.querySelector('.haut')?.getBoundingClientRect();
+    top = r?.width && r.height ? { l: r.left, t: 0, r: r.right, b: r.bottom } : null;
   }
   /** Part du trajet centre -> cible où l'on entre dans le rectangle, 1 si on ne le touche pas. */
   function entry(dx: number, dy: number, b: Box): number {
@@ -393,7 +454,7 @@ export function createOverlay(root: HTMLElement) {
       const inset = a ? 26 : 0;
       const x = cx + dx, y = cy + dy;
       const seen = x > inset && x < innerWidth - inset && y > inset && y < innerHeight - inset
-        && !panels.some((p) => x > p.l - inset && x < p.r + inset && y > p.t - inset && y < p.b + inset);
+        && !panels.some((p) => !p.through && x > p.l - inset && x < p.r + inset && y > p.t - inset && y < p.b + inset);
       if (seen) continue;
       count++;
       const named = m.named === true && names < MAX_NAMES;
@@ -436,6 +497,7 @@ export function createOverlay(root: HTMLElement) {
         }
         const cls = `repere ${m.tone}${m.place?.kind === 'planque' ? ' planque' : ''}`;
         if (a.el.className !== cls) a.el.className = cls;
+        if (m.color) a.el.style.setProperty('--camp', m.color); else a.el.style.removeProperty('--camp');
         const across = `${size.toFixed(2)}rem`;
         if (a.el.style.width !== across) a.el.style.width = across;
       }
@@ -459,6 +521,30 @@ export function createOverlay(root: HTMLElement) {
     x: u.prevPos.x + (u.pos.x - u.prevPos.x) * alpha, z: u.prevPos.z + (u.pos.z - u.prevPos.z) * alpha,
   });
   const life = (u: Unit) => `<span><i style="transform:scaleX(${Math.max(0, u.hp / u.stats.maxHp).toFixed(2)})"></i></span>`;
+
+  /**
+   * Le chef de la rue, une fois le combat engagé : là où il est tant qu'on le voit, sinon là où on l'a vu en dernier. La consigne
+   * « mets-le à terre » dit qu'il ne reste que lui : on sait alors où il est.
+   */
+  function chiefOf(m: MissionState, alpha: number): { u: Unit; pos: Vec2; color: string; icon: IconId } | null {
+    const u = m.units.find((x) => x.faction === 'gang' && x.gang !== null && x.life === 'actif' && x.enemy !== null && ENEMIES[x.enemy].boss && (x.ai?.memo.engage === true || x.ai?.mode === 'combat'));
+    if (!u) return null;
+    if (u.visible || m.memo.chef === u.name) chiefs.set(u.id, { ...at(u, alpha) });
+    const pos = chiefs.get(u.id);
+    return pos ? { u, pos, color: GANG_COLORS[u.gang!], icon: CRESTS[GANGS[u.gang!].crest]! } : null;
+  }
+
+  /** La voiture d'un gang qui amène des renforts, tant qu'ils sont à bord. Repartie sans les déposer, elle ne compte plus. */
+  function backupCar(s: GameState, m: MissionState, alpha: number): { pos: Vec2; top: number; name: string; color: string; id: number } | null {
+    for (const v of s.traffic.vehicles) {
+      if (v.role !== 'gang' || (callStatus(s, v.id) ?? 'repart') === 'repart') continue;
+      const gang = m.units.find((u) => u.vehicleId === v.id && u.faction === 'gang' && isActive(u))?.gang;
+      if (!gang) continue;
+      const pos = { x: v.prevPos.x + (v.pos.x - v.prevPos.x) * alpha, z: v.prevPos.z + (v.pos.z - v.prevPos.z) * alpha };
+      return { pos, top: ASSETS[v.model].size[1] + 0.4, name: GANGS[gang].name, color: GANG_COLORS[gang]!, id: v.id };
+    }
+    return null;
+  }
 
   /** Le but du moment : l'épicerie, puis la caisse, puis la sortie ; ou la zone à tenir. */
   function objective(m: MissionState, squad: Unit[]): Mark | null {
@@ -485,7 +571,10 @@ export function createOverlay(root: HTMLElement) {
     return { ...goal, key: 'zone', pos: rectCenter(m.captureZone), height: 0.2, label: 'Zone à tenir', icon: 'jalons' };
   }
   function wanted(s: GameState, m: MissionState, squad: Unit[], goal: Mark | null, alpha: number): Mark[] {
-    const out: Mark[] = goal ? [goal] : [];
+    const out: Mark[] = goal ? [goal] : [], chief = chiefOf(m, alpha);
+    if (chief) out.unshift({ key: 'chef', pos: chief.pos, height: 1, tone: 'chef', label: chief.u.name, icon: chief.icon, text: '', width: 4, color: chief.color });
+    const car = backupCar(s, m, alpha);
+    if (car) out.push({ key: 'renfort', pos: car.pos, height: 1, tone: 'gang', label: `Renforts ${of(car.name)}`, icon: 'volant', text: '', width: 4, color: car.color });
     // En ville, seules la planque et une rue menacée ont une flèche.
     const mark = (p: Place): Mark => {
       const { name, note, icon, tone } = placeLabel(s, p);
@@ -509,6 +598,8 @@ export function createOverlay(root: HTMLElement) {
     out.push(...down.slice(0, 2));
     arrivals = arrivals.filter((a) => a.until > m.elapsed);
     for (const a of arrivals) {
+      // Une seule flèche de renfort à la fois : celle de la voiture, tant qu'elle roule.
+      if (car && a.faction === 'gang') continue;
       out.push({ key: a.key, pos: a.pos, height: 1, tone: a.faction, text: '', width: 4,
         label: a.faction === 'police' ? 'Police' : 'Renforts', icon: a.faction === 'police' ? 'gyrophare' : 'hommes' });
     }
@@ -520,6 +611,42 @@ export function createOverlay(root: HTMLElement) {
     return out;
   }
 
+  /** Une phrase importante prend la place d'une autre. false : déjà dite, ou deux importantes parlent déjà. */
+  function takeTurn(text: string, now: number): boolean {
+    if (now - (said.get(text) ?? -1e9) < SAME_BARK[2]) return false;
+    const live = floating.filter((f) => f.bark && f.until > now);
+    if (live.length >= MAX_BARKS) {
+      const out = live.find((f) => f.bark === 1);
+      if (!out) return false;
+      out.until = 0;
+    }
+    said.set(text, now);
+    return true;
+  }
+  /** Sa phrase au bord de l'écran, dans sa direction, sans couvrir ni panneau, ni flèche, ni étiquette. */
+  function fromEdge(f: Floating, placed: Slot[]): void {
+    const cx = innerWidth / 2, cy = innerHeight / 2, far = innerWidth + innerHeight;
+    const dx = Math.cos(f.from!) * far, dy = Math.sin(f.from!) * far, hw = (f.w / 2 + 0.6) * rem, hh = (f.h / 2 + 0.6) * rem;
+    const boxes: Box[] = [...panels];
+    for (const a of arrows.values()) { const w = a.el.offsetWidth / 2, h = a.el.offsetHeight / 2; boxes.push({ l: a.x - w, r: a.x + w, t: a.y - h, b: a.y + h }); }
+    for (const p of placed) boxes.push({ l: p.x - (p.w / 2) * rem, r: p.x + (p.w / 2) * rem, t: p.y - p.goal - p.h * rem, b: p.y - p.goal });
+    let t = Math.min((cx - hw) / Math.max(1e-6, Math.abs(dx)), (cy - hh) / Math.max(1e-6, Math.abs(dy)));
+    // Reculer devant l'un peut mener sous un autre : on repasse jusqu'à être libre.
+    for (let again = true, guard = 0; again && guard < 12; guard++) {
+      again = false;
+      const x = cx + dx * t, y = cy + dy * t;
+      for (const b of boxes) if (x + hw > b.l + 1 && x - hw < b.r - 1 && y + hh > b.t + 1 && y - hh < b.b - 1) {
+        const to = entry(dx, dy, { l: b.l - cx - hw, r: b.r - cx + hw, t: b.t - cy - hh, b: b.b - cy + hh });
+        if (to < t) { t = to; again = true; }
+      }
+    }
+    f.x = cx + dx * t;
+    f.y = cy + dy * t + (f.h / 2) * rem;
+    f.goal = 0;
+    f.el.style.visibility = 'visible';
+    f.el.style.transform = `translate(${f.x.toFixed(1)}px, ${f.y.toFixed(1)}px) translate(-50%, -100%)`;
+    placed.push(f);
+  }
   function speak(text: string, unitId: number | null, pos: Vec2, tone: string, bark: 0 | 1 | 2): void {
     const el = document.createElement('div');
     el.className = `replique ${tone}`;
@@ -553,6 +680,7 @@ export function createOverlay(root: HTMLElement) {
     }
     // Les importantes choisissent leur place d'abord.
     for (const f of [...floating].sort((a, b) => b.bark - a.bark || a.born - b.born)) {
+      if (f.from !== undefined) { fromEdge(f, placed); continue; }
       const unit = f.unitId === null ? undefined : m.units.find((u) => u.id === f.unitId);
       const pos = unit ? at(unit, alpha) : f.pos;
       f.x = lens.ox + offX(pos);
@@ -570,23 +698,32 @@ export function createOverlay(root: HTMLElement) {
   return {
     say(text: string, unitId: number | null, pos: Vec2, tone = ''): void { speak(text, unitId, pos, tone, 0); },
     /** Phrase criée en combat. Importante, elle prend la place d'une autre ; sinon elle se tait s'il y a déjà du bruit. */
-    bark(text: string, unitId: number, pos: Vec2, important: boolean): void {
+    bark(text: string, unitId: number, pos: Vec2, important: boolean): boolean {
       const now = performance.now();
-      const rank = important ? 2 : 1;
-      if (now - (said.get(text) ?? -1e9) < SAME_BARK[rank]) return;
       const x = innerWidth / 2 + offX(pos), y = innerHeight / 2 + offY(pos, 2);
-      if (x < 0 || x > innerWidth || y < 0 || y > innerHeight) return;
-      const live = floating.filter((f) => f.bark && f.until > now);
-      const minor = live.filter((f) => f.bark === 1);
-      if (!important && (minor.length || live.length >= MAX_BARKS || now - lastMinor < BARK_GAP)) return;
-      if (live.length >= MAX_BARKS) {
-        const out = minor[0];
-        if (!out) return;
-        out.until = 0;
+      if (x < 0 || x > innerWidth || y < 0 || y > innerHeight) return false;
+      if (important) {
+        if (!takeTurn(text, now)) return false;
+      } else {
+        const live = floating.filter((f) => f.bark && f.until > now);
+        if (now - (said.get(text) ?? -1e9) < SAME_BARK[1] || live.some((f) => f.bark === 1) || live.length >= MAX_BARKS || now - lastMinor < BARK_GAP) return false;
+        said.set(text, now);
+        lastMinor = now;
       }
-      said.set(text, now);
-      if (!important) lastMinor = now;
-      speak(text, unitId, pos, '', rank);
+      speak(text, unitId, pos, '', important ? 2 : 1);
+      return true;
+    },
+    /** Un chef qu'on entend sans le voir : son nom et son ordre au bord de l'écran, dans sa direction à peu près. */
+    shout(text: string, by: Unit): boolean {
+      if (!takeTurn(text, performance.now())) return false;
+      const from = Math.round(Math.atan2(offY(by.pos, 1), offX(by.pos)) / HEARD) * HEARD;
+      speak(`${by.name} : ${text}`, null, by.pos, 'ordre-chef', 2);
+      const f = floating.at(-1)!;
+      f.from = from;
+      f.el.innerHTML = tiedHtml(`<b>${safe(by.name)}</b> ${safe(text)}`);
+      if (by.gang) f.el.style.setProperty('--camp', GANG_COLORS[by.gang]!);
+      f.w = f.el.offsetWidth / rem;
+      return true;
     },
     /** Un homme de l'équipe vient d'être touché. */
     hit(unitId: number, mission: MissionState): void { hits.set(unitId, mission.elapsed + HIT_TIME); },
@@ -609,11 +746,15 @@ export function createOverlay(root: HTMLElement) {
       said.clear();
       lastMinor = -1e9;
       nearLoot.clear();
+      chiefs.clear();
+      covering.clear();
+      for (const el of root.querySelectorAll('[data-perce]')) el.removeAttribute('data-perce');
       meters.clear();
       order = [];
       floating = [];
       arrivals = [];
       comings.clear();
+      toldCar = -1;
       lastText = 0;
     },
     /** Une petite flèche sur la porte de l'ascenseur ou l'escalier. */
@@ -630,14 +771,27 @@ export function createOverlay(root: HTMLElement) {
       pass++;
       const now = performance.now();
       const refresh = now - lastText > 100;
-      if (refresh) { lastText = now; measure(); }
       aim();
+      readTop();
+      if (refresh) { lastText = now; pierce(mission, isDirectView(frame.state) ? hero(frame.state) : null, now); measure(); }
       const squad = mission.units.filter((u) => u.faction === 'equipe');
       // Personnage au clavier : la souris vise, rien sur la ville ne prend le clic. Les hommes portent leur prénom.
       const direct = isDirectView(frame.state), me = hero(frame.state);
       root.classList.toggle('direct', direct);
+      const chief = chiefOf(mission, frame.alpha);
+      // Hors de l'écran ou sous un panneau, sa flèche le désigne.
+      if (chief && !arrows.has('chef')) {
+        const { u, pos, color, icon } = chief;
+        const t = tag('chef', `tag-chef ${u.visible ? '' : 'perdu'}`, pos, 2.15, wide(u.name) * 1.3 + 2.5, 1.95, () => `<p>${svg(icon)}<b>${safe(u.name)}</b></p>${life(u)}`, refresh);
+        t.clear = true;
+        if (t.el.style.getPropertyValue('--camp') !== color) t.el.style.setProperty('--camp', color);
+        const half = (t.w / 2 + 0.4) * rem;
+        t.x = Math.min(innerWidth - half, Math.max(half, t.x));
+        t.y = Math.max((t.h + 0.4) * rem, t.y);
+      }
       for (const u of mission.units) {
         if (direct && u === me) continue;
+        if (chief?.u === u) continue;
         if (u.life === 'parti' || u.life === 'mort' || !u.visible) continue;
         // À bord, c'est la voiture qui porte l'étiquette.
         if (u.vehicleId !== null && u.life === 'actif') continue;
@@ -740,6 +894,21 @@ export function createOverlay(root: HTMLElement) {
       const course = marks.find((x) => x.key === 'nav');
       // Elle a une flèche quand elle est hors champ, son nom quand on la voit.
       if (course && !arrows.has('nav')) place('nav', 'cap', course.pos, 3.4, course.label, course.icon);
+      const ride = backupCar(frame.state, mission, frame.alpha);
+      if (ride && toldCar !== ride.id) {
+        toldCar = ride.id;
+        // Derrière un homme à terre ou la police, devant le reste. Garée, elle n'est plus une nouvelle.
+        store.announce(agree(ride.name, 'envoie une voiture', 'envoient une voiture'), '', 'gang', 2.5, () => {
+          const s = store.api.getState();
+          return !!s && callStatus(s, ride.id) === 'route';
+        });
+      }
+      if (ride && !up && !arrows.has('renfort')) {
+        const t = place('renfort', 'gang', ride.pos, ride.top, `Renforts ${of(ride.name)}`, 'volant'), half = (t.w / 2 + 0.4) * rem;
+        // Au bord d'un panneau, son nom se décale pour rester entier.
+        for (const p of panels) if (!p.through && t.x + half > p.l && t.x - half < p.r && t.y > p.t && t.y - t.h * rem < p.b) t.x = p.l + p.r < innerWidth ? p.r + half : p.l - half;
+        t.x = Math.min(innerWidth - half, Math.max(half, t.x));
+      }
       if (!up) for (const a of arrivals) place(a.key, a.faction, a.pos, 1, a.faction === 'police' ? 'Police' : 'Renforts', a.faction === 'police' ? 'gyrophare' : 'hommes');
       for (const [key, t] of tags) {
         if (t.seen !== pass) { t.el.remove(); tags.delete(key); }

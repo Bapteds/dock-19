@@ -134,6 +134,8 @@ export interface VehicleMemo {
   cale?: number; caleX?: number; caleZ?: number; bloque?: number;
   /** Clavier : se dégage au pas. Sens dans lequel elle pivote, choisi pour cette marche (avant 1, arrière -1). */
   glisse?: boolean; caleSens?: number; caleDir?: number; caleTour?: number;
+  /** Voiture du joueur : ses dernières places, `x,z,cap;…`. Calée, elle les refait à l'envers (`refait` : mètres refaits) ; sens demandé, d'où et depuis quand elle n'avance plus. */
+  trace?: string; refait?: number; retourDir?: number; retourX?: number; retourZ?: number; retourA?: number;
   /** Pas passés à préparer la carte des coûts, avant de calculer le trajet. */
   pret?: number;
   /** Conduite au clavier : touches relâchées, elle continue sur son élan. */
@@ -168,6 +170,12 @@ export interface VehicleMemo {
   port?: 'vient' | 'entre' | 'quai' | 'sort';
   /** V6. Taxi : où il en est, voir `taxi.ts`. `arretTaxi` : voie, point et écart de l'arrêt choisi. `course` : trajet tracé en montant, en attendant de déboîter. */
   taxi?: 'vient' | 'attend' | 'roule' | 'arrive' | 'depose' | 'perdu'; arretTaxi?: string; course?: string; geneA?: number;
+  /** V6. Renfort en voiture, voir `backup.ts` : garé après, garé avant (heures), distance gardée avec l'équipe. `freineA` : il s'arrête là depuis. */
+  renfortDe?: number; renfortA?: number; tenu?: number; freineA?: number;
+  /** Il pousse les voitures abandonnées devant lui, au pas, jusqu'à cet instant. */
+  bouscule?: number;
+  /** Il force le passage jusqu'à cet instant : on lui cède comme à une sirène. */
+  fonce?: number;
   /** D'où il est reparti. */
   partX?: number; partZ?: number;
   /** Jusqu'à cet instant : franchit un passage occupé, contourne aussi les gens. */
@@ -178,6 +186,8 @@ export interface VehicleMemo {
   patiente?: boolean;
   /** Fois où un bouchon hors de vue a été sauté. */
   sauts?: number;
+  /** Renfort bloqué : prochain essai d'une autre rue. */
+  essaiA?: number;
   /** Filature : unité suivie, prochaine vérification, allure permise. */
   suit?: EntityId; filA?: number; allure?: number;
   /** Cherche à faire demi-tour jusqu'à cet instant. */
@@ -196,8 +206,11 @@ export type CallStage = 'route' | 'sur_place' | 'repart';
 export type Cause = 'feu' | 'croisement' | 'pieton' | 'obstacle' | 'file' | null;
 export const vm = (v: Vehicle): VehicleMemo => v.memo as unknown as VehicleMemo;
 
-/** V4. Secours ou voiture de contrat, encore en service : ni volé, ni détruit, ni abandonné. */
-export const isCalled = (v: Vehicle): boolean => (v.role === 'secours' || v.role === 'contrat') && v.mode !== 'epave' && vm(v).appel !== undefined;
+/** V4. Secours, voiture de contrat ou renfort d'un gang, encore en service : ni volé, ni détruit, ni abandonné. */
+export const isCalled = (v: Vehicle): boolean => (v.role === 'secours' || v.role === 'contrat' || v.role === 'gang') && v.mode !== 'epave' && vm(v).appel !== undefined;
+
+/** Sirène, ou voiture de gang qui force le passage : les autres se rangent et lui laissent le croisement. */
+export const hasWay = (v: Vehicle, now: number): boolean => isCalled(v) && (v.siren || (vm(v).fonce ?? 0) > now);
 
 /** V6. Taxi avec un client : personne d'autre n'y monte, et le chauffeur garde le volant. */
 export const isHired = (v: Vehicle): boolean => { const { taxi } = vm(v); return isCalled(v) && (taxi === 'roule' || taxi === 'arrive' || taxi === 'depose') && v.seats.some((id) => id !== null); };

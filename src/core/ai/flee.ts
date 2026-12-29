@@ -1,12 +1,15 @@
 /** Fuite vers un bord de la carte, avec une autre sortie si la première est bouchée. */
 import { AI } from '../../data';
-import { cellAt, cellCenter, distance, groundAt } from '../query';
+import { giveOrder } from '../combat';
+import { cellAt, cellCenter, distance, groundAt, isUpstairs } from '../query';
 import type { Cell, CellRect, MapDef, Vec2 } from '../types';
 import { findPath, isWalkable } from '../world';
-import { type AiUnit, type Brain, act, bark, getPoint, isStuck, num, setPoint, setTask, unstick } from './common';
+import { type AiUnit, type Brain, act, bark, getPoint, hold, inTown, isStuck, num, setPoint, setTask, unstick } from './common';
 
 /** Marge entre le bord de la fenêtre et les points de fuite : au-delà, plus aucun chemin n'est cherché. */
 const MARGIN = 32;
+/** Un tronçon de fuite en ville, en mètres : un trajet entier coûte trop cher d'un coup. `gain` : ce qu'il rapproche au moins ; `clear` : distance du danger ; `direct` : jusque-là, une seule recherche suffit, il court droit à la sortie. */
+const LEG = { min: 12, max: 38, gain: 6, clear: 12, direct: 60 };
 /** Où finit la fuite : le bord de la vieille ville quand la fenêtre la contient, sinon presque celui de la fenêtre. */
 function limits(map: MapDef, area: CellRect): CellRect {
   const o = map.origin, whole = o.cx >= area.cx && o.cz >= area.cz && o.cx + o.w <= area.cx + area.w && o.cz + o.d <= area.cz + area.d;
@@ -59,7 +62,8 @@ function pickExit(b: Brain, u: AiUnit, dangers: Vec2[]): Vec2 | null {
       score: distance(p, u.pos) - dangers.reduce((sum, d) => sum + distance(p, d), 0) / Math.max(1, dangers.length),
     }))
     .sort((s, t) => s.score - t.score);
-  // Après des échecs, on descend dans la liste.
+  // En ville, le chemin se cherche tronçon par tronçon, dans `run` : ici, on ne fait que choisir. Après des échecs, on descend dans la liste.
+  if (inTown(b)) return scored.length ? scored[failures % scored.length].p : null;
   for (const { p } of scored.slice(failures, failures + 4)) {
     if (findPath(b.ctx.state, b.ctx.map, u.pos, p)) return p;
   }
@@ -72,7 +76,49 @@ export function startFlee(b: Brain, u: AiUnit, dangers: Vec2[]): void {
   bark(b, u, u.faction === 'civil' ? 'panique' : 'fuite');
   run(b, u, dangers);
 }
-function run(b: Brain, u: AiUnit, dangers: Vec2[]): void {
+/** Le coin de rue suivant vers la sortie, loin du danger. null : elle est tout près, ou aucun n'en rapproche. */
+function nextCorner(b: Brain, u: AiUnit, exit: Vec2, dangers: Vec2[]): Vec2 | null {
+  const left = distance(u.pos, exit);
+  if (left <= LEG.direct) return null;
+  let best: Vec2 | null = null;
+  let bestCost = Infinity;
+  for (const n of b.ctx.map.walk.nodes) {
+    const d = distance(n, u.pos), after = distance(n, exit);
+    if (d < LEG.min || d > LEG.max || after > left - LEG.gain) continue;
+    const cost = d + after + (dangers.some((p) => distance(p, n) < LEG.clear) ? LEG.max : 0);
+    if (cost >= bestCost) continue;
+    best = n;
+    bestCost = cost;
+  }
+  return best;
+}
+/** En ville, un seul chemin de fuite par pas : à plusieurs, ils partent l'un après l'autre, à un pas d'écart. */
+const spent = new WeakSet<Brain>();
+
+function run(b: Brain, u: AiUnit, dangers: Vec2[], again = false): void {
+  if (inTown(b) && !isUpstairs(u.pos)) {
+    if (spent.has(b)) {
+      // Son tour vient au pas suivant.
+      hold(b, u);
+      u.ai.nextThinkTick = b.ctx.state.time.tick + 1;
+      return;
+    }
+    spent.add(b);
+    const exit = (again && getPoint(u, 'sortie')) || pickExit(b, u, dangers);
+    setPoint(u, 'sortie', exit);
+    const corner = exit && nextCorner(b, u, exit, dangers);
+    // La laisse de sa rue ne retient pas un fuyard : l'ordre part sans passer par `act`.
+    if (corner && giveOrder(b.ctx, u.id, { type: 'aller', to: { x: corner.x, z: corner.z }, run: true }) === null) return;
+    // Pas de chemin jusqu'à ce coin : une autre sortie, puis, si rien ne va, d'une traite.
+    const failures = num(u, 'fuites');
+    if (corner && failures < 3) {
+      u.ai.memo.fuites = failures + 1;
+      setPoint(u, 'sortie', null);
+      return;
+    }
+    if (!exit || !act(b, u, { type: 'fuir', to: exit })) unstick(b, u);
+    return;
+  }
   const exit = pickExit(b, u, dangers);
   setPoint(u, 'sortie', exit);
   if (exit) act(b, u, { type: 'fuir', to: exit });
@@ -86,6 +132,7 @@ export function thinkFlee(b: Brain, u: AiUnit, dangers: Vec2[]): void {
     if (failures % 2) unstick(b, u);
     else run(b, u, dangers);
   } else if (u.order?.type !== 'fuir' && !(u.order?.type === 'aller' && u.path.length)) {
-    run(b, u, dangers);
+    // Au bout d'un tronçon : le suivant, vers la même sortie.
+    run(b, u, dangers, true);
   }
 }

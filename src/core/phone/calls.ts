@@ -20,7 +20,7 @@ import { callEnded, incidentChoices, incidentParams } from './incidents';
 import { bossOf, hint, inDanger, inPlay, manOf, note, spanOf, speak, streetName, talk, unitOf, whereIs } from './people';
 import { deviceOf, isPhoneLive, networkOf } from './read';
 import { othersOffers, paintOffers, react } from './talk';
-import { checkTrip, isComingTrip, startTrip, tripOf } from './trips';
+import { checkTrip, isComingTrip, leftCar, startTrip, tripOf } from './trips';
 
 const C = PHONE.calls;
 const MAX_CHOICES = 4;
@@ -86,7 +86,9 @@ export function offersOf(state: GameState, contactId: string): ChoiceOffer[] {
       const car = state.garage.reduce<GameState['garage'][number] | null>((a, b) => (a && a.hp >= b.hp ? a : b), null);
       const join = going('rejoins', { purpose: 'rejoindre', mode: 'pied', vehicleId: null }), cover = going('couvre', { purpose: 'couvrir', mode: 'pied', vehicleId: null });
       const lift = car ? [going('viens', { purpose: 'chercher', mode: 'voiture', vehicleId: car.id })] : [];
-      return inDanger(state) ? [cover, ...lift, join, ...streets] : [join, ...lift, cover, ...streets, news];
+      // La voiture qu'il a laissée quelque part en ville.
+      const left = leftCar(state), fetch = left ? [going('amene', { purpose: 'amener_voiture', mode: 'voiture', vehicleId: left.id })] : [];
+      return inDanger(state) ? [cover, ...lift, join, ...streets, ...fetch] : [join, ...fetch, ...lift, cover, ...streets, news];
     }
     default: return [news, offer('pret', { type: 'rien' }, null)];
   }
@@ -270,7 +272,7 @@ export function play(ctx: SimContext, contact: Contact, man: Man, { id, effect }
       const started = startTrip(ctx, contact.id, effect.request);
       if (!started) return { text: speak(ctx, man, 'reponse/impossible'), more: false };
       // Pas de place pour la voiture devant la planque : il vient à pied, et il le dit.
-      const key = effect.request.mode === 'voiture' && started.mode === 'pied' ? 'a_pied' : id;
+      const key = effect.request.mode === 'voiture' && started.mode === 'pied' && started.memo.auto === undefined ? 'a_pied' : id;
       return { text: speak(ctx, man, `reponse/${key}`, { temps: spanOf(started.arrivesAt - state.time.now) }), more: false };
     }
     case 'commande': {

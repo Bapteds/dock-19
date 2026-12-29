@@ -13,8 +13,10 @@ import type { CaseFile, EmergencyCall, EmergencyKind, EnemyId, EntityId, GameSta
 import { findPath, floorOf, isWalkable, roomFor } from '../world';
 import { tripTime } from '../world/home/trips';
 import { askAround } from './discover';
-import { actorOf, dropUnits, sendAway, spawnActor, walkTo } from './actors';
+import { actorOf, dropUnits, sendAway, spawnAboard, spawnActor, walkTo } from './actors';
 import { goDown, goUp, isTucked, stepLeavers, tripOf, untuck } from './climb';
+import { comeFromBase, driveTime, lookAhead, prepareBases } from './bases';
+import { comeCloser, stepWrecks } from './tow';
 import { atFloor, gap, homeAt, inBlock, streetSide } from './place';
 import { bareFace, showsFace } from './sight';
 import { GRAVITY, RESPONSE, addStep, inSight, inline, isNear, isOpen, lastAct, makeKnown, num, outing, putClue, range, sceneOf } from './common';
@@ -65,19 +67,14 @@ const arrivalText = (r: Response): string => (r.tape ? 'La police arrive, pose u
 const upstairsText = (call: EmergencyCall, r: Response): string => (call.kind !== 'police' ? `${ARRIVED[call.kind].slice(0, -1)} ${atFloor(call.pos)}.`
   : `La police ${floorOf(call.pos) ? 'arrive, monte' : 'entre'} ${atFloor(call.pos)}${r.tape ? ', bloque le passage' : ''} et ${r.clear ? 'interroge les voisins' : 'prend des notes'}.`);
 
-/** Bouts de la voie d'où ils viennent. */
-function entryOf(ctx: SimContext, kind: EmergencyKind, pos: Vec2): Vec2 {
-  const way = ctx.map.ways.find((w) => w.id === (E.from[kind] ?? E.from.police)) ?? ctx.map.ways[0], { band, axis } = way;
-  const ends = axis === 'z'
-    ? [{ x: band.cx + band.w / 2, z: band.cz + 1 }, { x: band.cx + band.w / 2, z: band.cz + band.d - 1 }]
-    : [{ x: band.cx + 1, z: band.cz + band.d / 2 }, { x: band.cx + band.w - 1, z: band.cz + band.d / 2 }];
-  return distance(ends[0], pos) <= distance(ends[1], pos) ? ends[0] : ends[1];
-}
-/** Temps de trajet, par les rues : on tourne à angle droit. */
+/** Le véhicule qui n'y sera pas à temps s'arrête où il est ce temps avant la fin : l'équipage finit à pied. En secondes. */
+const PARK_BEFORE = 5;
+const isLoud = (state: GameState, call: Pick<EmergencyCall, 'id' | 'kind' | 'caseId' | 'pos' | 'arrivesAt'>): boolean => (call.kind === 'police' ? responseTo(state, call).siren : call.kind !== 'depanneuse');
+/** À un étage, il faut encore monter. */
+const climbTime = (pos: Vec2): number => (isUpstairs(pos) ? tripTime(null, floorOf(pos), 'ascenseur') : 0);
+/** Temps de trajet, par les rues, depuis la base de cette moitié de ville. */
 export function travelTime(ctx: SimContext, kind: EmergencyKind, pos: Vec2): number {
-  const from = entryOf(ctx, kind, pos);
-  // À un étage, il faut encore monter.
-  return Math.max(E.minDelay, (Math.abs(from.x - pos.x) + Math.abs(from.z - pos.z)) / E.speed) + (isUpstairs(pos) ? tripTime(null, floorOf(pos), 'ascenseur') : 0);
+  return Math.min(E.max, Math.max(E.minDelay, driveTime(ctx, kind, streetSide(ctx.map, pos), kind !== 'depanneuse'))) + climbTime(pos);
 }
 
 export function callEmergency(ctx: SimContext, kind: EmergencyKind, where: Vec2, caseId: EntityId | null, calledBy: string | null): void {
@@ -106,8 +103,9 @@ export function callEmergency(ctx: SimContext, kind: EmergencyKind, where: Vec2,
     vehicleId: null, unitIds: [], patientId: null,
   };
   crime.calls.push(call);
+  // Quoi qui arrive en route, il ne sera jamais attendu plus longtemps que cela.
+  crime.memo[`fin_${call.id}`] = Math.round(time.now + E.max + climbTime(pos));
   ctx.emit({ type: 'emergency_called', callId: call.id, kind, pos: { ...pos }, arrivesAt });
-  if (!underFire(ctx, call)) drive(ctx, call);
 }
 
 /** Toutes les affaires dont cet équipage s'occupe : la sienne, et celles du même endroit (`memo.pris_<secours>`). Pour `ai` aussi. */
@@ -160,13 +158,18 @@ function waitForCalm(ctx: SimContext, call: EmergencyCall, file: CaseFile | null
     if (memo[key] !== true) return false;
     delete memo[key];
     if (car) holdVehicle(state, call.vehicleId, false, dt);
-    else { call.arrivesAt = now + travelTime(ctx, call.kind, call.pos); if (!call.unitIds.length) drive(ctx, call); }
+    else {
+      call.arrivesAt = now + travelTime(ctx, call.kind, call.pos);
+      memo[`fin_${call.id}`] = Math.round(now + E.max + climbTime(call.pos));
+      delete memo[`part_${call.id}`];
+    }
     tellWait(ctx, call, file, 1);
     return false;
   }
   memo[key] = true;
   tellWait(ctx, call, file, 0);
   call.arrivesAt = Math.max(call.arrivesAt + dt, now + LEAST);
+  if (typeof memo[`fin_${call.id}`] === 'number') memo[`fin_${call.id}`] = Math.max(num(memo, `fin_${call.id}`) + dt, call.arrivesAt);
   // Déjà trop près pour s'arrêter à l'écart : la voiture finit sa route, et l'équipage se replie dès qu'il en descend.
   if (car) holdVehicle(state, call.vehicleId, away >= near && away <= far, dt);
   fallBack(ctx, call);
@@ -221,24 +224,38 @@ function comeBackOut(ctx: SimContext, call: EmergencyCall): void {
   }
 }
 
-/** Sous les yeux du joueur, une voiture de plus ne pourrait pas venir : trop de secours roulent déjà. */
+/** Sous les yeux du joueur, une voiture de plus ne pourrait pas venir : trop de secours roulent déjà, ou vont arriver. */
 export const carsBusy = ({ state }: SimContext, pos: Vec2): boolean =>
-  isNear(state, pos, E.liveRange) && state.crime.calls.filter((c) => c.vehicleId !== null).length >= E.maxVehicles;
+  isNear(state, pos, E.liveRange) && state.crime.calls.filter((c) => c.vehicleId !== null || (c.status === 'route' && isNear(state, c.pos, E.liveRange))).length >= E.maxVehicles;
 
-/** Près du joueur, le véhicule vient vraiment, avec son équipage. Sinon, rien ne change : l'heure suffit. */
-function drive(ctx: SimContext, call: EmergencyCall): void {
-  const { state } = ctx, mission = outing(state), n = crewOf(state, call);
-  if (!mission || !isNear(state, call.pos, E.liveRange) || state.crime.calls.filter((c) => c.vehicleId !== null).length >= E.maxVehicles) return;
-  if (roomFor(ctx, mission, n) < n) return;
-  const from = entryOf(ctx, call.kind, call.pos), door = streetSide(ctx.map, call.pos), crew: Unit[] = [];
-  for (let i = 0; i < n; i++) {
-    const u = spawnActor(ctx, mission, CREW[call.kind], from, door);
-    if (u) crew.push(u);
-  }
-  const unitIds = crew.map((u) => u.id);
-  call.vehicleId = crew.length ? callVehicle(ctx, { model: MODELS[call.kind], role: 'secours', to: door, from: E.from[call.kind] ?? null, siren: call.kind === 'police' ? responseTo(state, call).siren : call.kind !== 'depanneuse', unitIds }) : null;
-  if (call.vehicleId === null) dropUnits(mission, unitIds);
-  else call.unitIds = unitIds;
+/**
+ * Près du joueur, le véhicule vient vraiment, avec son équipage : il apparaît hors de vue sur le trajet qui vient de sa base, à l'heure où il y passe.
+ * Sinon, rien ne change : l'heure suffit. `memo.part_<appel>` : heure du prochain regard, ou `true` quand il est parti.
+ * Les deux premiers regards ne font que lire les lieux (`memo.pret_<appel>`) : le départ, un pas plus tard, ne coûte presque rien. Vrai : il a cherché.
+ */
+function drive(ctx: SimContext, call: EmergencyCall): boolean {
+  const { state } = ctx, { crime: { memo, calls }, time: { now } } = state, mission = outing(state), n = crewOf(state, call), key = `part_${call.id}`;
+  if (memo[key] === true || now < num(memo, key) || !mission || !isNear(state, call.pos, E.liveRange) || calls.filter((c) => c.vehicleId !== null).length >= E.maxVehicles) return false;
+  if (roomFor(ctx, mission, n) < n) return false;
+  const door = streetSide(ctx.map, call.pos), siren = isLoud(state, call), left = call.arrivesAt - climbTime(call.pos) - now, end = num(memo, `fin_${call.id}`, call.arrivesAt + E.grace) - climbTime(call.pos);
+  const ready = num(memo, `pret_${call.id}`, 0);
+  if (ready < 2) { lookAhead(ctx, MODELS[call.kind], door, ready); memo[`pret_${call.id}`] = ready + 1; return true; }
+  let unitIds: EntityId[] = [];
+  const crew = (from: Vec2, hidden = true): Unit[] => {
+    const men: Unit[] = [];
+    for (let i = 0; i < n; i++) { const u = hidden ? spawnAboard(ctx, mission, CREW[call.kind], from, door) : spawnActor(ctx, mission, CREW[call.kind], from, door); if (u) men.push(u); }
+    unitIds = men.map((u) => u.id);
+    return men;
+  };
+  let car = comeFromBase(ctx, mission, { kind: call.kind, model: MODELS[call.kind], to: door, siren, left, late: Math.min(call.arrivesAt + LEAST, end - 2 * PARK_BEFORE), last: end - PARK_BEFORE }, crew);
+  if (typeof car === 'object' && car !== null) { memo[key] = now + Math.max(EVERY * ctx.dt, car.wait / 2); return true; }
+  // Aucune place hors de vue sur ce trajet : par une autre rue, plutôt que personne.
+  if (car === null && left <= E.minDelay) { if (!unitIds.length) crew(door, false); car = unitIds.length ? callVehicle(ctx, { model: MODELS[call.kind], role: 'secours', to: door, from: null, siren, unitIds }) : null; }
+  if (car === null) { dropUnits(mission, unitIds); memo[key] = now + 1; return true; }
+  call.vehicleId = car;
+  call.unitIds = unitIds;
+  memo[key] = true;
+  return true;
 }
 
 /** Ils sont là depuis un moment et le joueur revient, ou aucun véhicule n'a pu venir : l'équipage apparaît hors de vue, près de la scène. */
@@ -257,6 +274,10 @@ export function stepEmergency(ctx: SimContext): void {
   if (time.tick % EVERY) return;
   const mission = outing(state);
   stepLeavers(ctx);
+  stepWrecks(ctx);
+  prepareBases(ctx, MODELS);
+  // Un seul départ se cherche par pas : à plusieurs secours, chacun son tour.
+  let busy = false;
   for (const call of [...crime.calls]) {
     // Fin de sortie : véhicules et équipages n'existent plus, les heures restent.
     call.unitIds = mission ? call.unitIds.filter((id) => unitById(state, id) !== null || tripOf(state, id) !== null) : [];
@@ -268,10 +289,15 @@ export function stepEmergency(ctx: SimContext): void {
       if (waitForCalm(ctx, call, file)) continue;
       comeBackOut(ctx, call);
       const high = isUpstairs(call.pos) && stage === 'sur_place';
-      if ((high ? climb(ctx, call) : stage === 'sur_place') || time.now >= call.arrivesAt + (high || stage === 'route' ? E.grace : 0)) arrive(ctx, call);
+      if (!busy && stage === null && !call.unitIds.length) busy = drive(ctx, call);
+      // Garé avant l'heure la plus courte : le temps de descendre et de prendre leur matériel.
+      const soonest = num(crime.memo, `fin_${call.id}`) - E.max + E.minDelay;
+      const last = Math.min(call.arrivesAt + E.grace, num(crime.memo, `fin_${call.id}`, Infinity));
+      if ((high ? climb(ctx, call) : stage === 'sur_place' && time.now >= soonest) || time.now >= (high || callStatus(state, call.vehicleId) === 'route' ? Math.max(last, call.arrivesAt) : call.arrivesAt)) arrive(ctx, call);
     } else if (call.status === 'sur_place') {
       if (holdBack(ctx, call)) continue;
       comeBackOut(ctx, call);
+      if (call.kind === 'depanneuse' && comeCloser(ctx, call)) { call.leavesAt = Math.max(call.leavesAt, time.now + E.minDelay); continue; }
       // La police garde la scène jusqu'au départ des autres.
       const held = call.kind === 'police' ? casesOf(state, call).map((c) => c.id) : [];
       if (crime.calls.some((c) => c.caseId !== null && held.includes(c.caseId) && c.kind !== 'police' && c.status !== 'repart')) {
@@ -285,7 +311,7 @@ export function stepEmergency(ctx: SimContext): void {
       if (call.vehicleId === null) for (const id of call.unitIds) if (actorOf(ctx, id)) sendAway(ctx, id);
       crime.calls = crime.calls.filter((c) => c !== call);
       delete crime.memo[`attaque_${call.id}`];
-      for (const key of ['attend', 'feu', 'dit0', 'dit1', 'heurt']) delete crime.memo[`${key}_${call.id}`];
+      for (const key of ['attend', 'feu', 'dit0', 'dit1', 'heurt', 'fin', 'part', 'pret']) delete crime.memo[`${key}_${call.id}`];
       delete crime.memo[`bruit_${call.id}`];
       delete crime.memo[`constat_${call.id}`];
       delete crime.memo[`descend_${call.id}`];

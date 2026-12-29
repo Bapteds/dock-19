@@ -2,24 +2,30 @@
  * Argent sale, blanchiment, soupçon, receleurs. Propriétaire : dev-economie. Seul fichier à écrire dans `state.finance`
  * et dans `player.cash`. Le blanchiment n'est qu'un curseur : une somme par jour et par source, moins une commission.
  */
-import { CLOCK, ESTATE, FINANCE, GOODS, MISSIONS, PLAYER, VENUES } from '../../data';
+import { CLOCK, ESTATE, FINANCE, GOODS, MISSIONS, PHONE, PLAYER, VENUES } from '../../data';
 import { clockOf } from '../city/clock';
 import { clerkAt } from '../npc';
-import { giveSupply, hasSupply, takeGoods } from '../player/bag';
+import { addGood, bagRoom, giveSupply, hasSupply, takeGoods } from '../player/bag';
 import { isServiceOpen } from '../player/services';
 import { launderCapacity as propertyCapacity, seizeProperty } from '../property';
-import { canAfford, clamp, distance, isActive, isAway, noCost } from '../query';
+import { canAfford, clamp, distance, isActive, isAway, newId, noCost } from '../query';
 import { createRng, seedRng } from '../rng';
 import {
-  BUSINESS_IDS, FENCE_IDS, PLAYER_ID,
+  BUSINESS_IDS, FENCE_IDS, PLAYER_ID, SUPPLY_IDS,
   type BusinessId, type Cost, type EventOf, type FenceId, type FenceState, type FinanceCommand, type FinanceState,
-  type GameState, type Good, type GoodFamily, type LedgerLine, type Purse, type RejectReason, type ServiceDef, type ServiceKind, type SimContext, type SupplyId,
+  type GameState, type Good, type GoodFamily, type GoodId, type LedgerLine, type Purse, type RejectReason, type ServiceDef, type ServiceKind, type SimContext, type SupplyId,
 } from '../types';
 import { CITY } from '../world/city';
 import { addHeat } from '../world/police';
 import { counterNear, isVenueOpen, venueState } from '../world/venue';
 import { hardPrice, legacyBonus } from './legacy';
 import { gain, pay } from './resources';
+
+const GIFTS = PHONE.friends.gifts;
+type GiftId = keyof typeof GIFTS;
+const GIFT_IDS = Object.keys(GIFTS) as GiftId[];
+/** Objet payé en boutique. */
+export type BoughtGood = Good;
 
 type DirtyCause = EventOf<'dirty_changed'>['cause'];
 
@@ -283,12 +289,16 @@ function seize(ctx: SimContext): void {
 function refreshFences(state: GameState): void {
   const { now } = state.time, period = Math.floor(now / FINANCE.changeEvery);
   FENCE_IDS.forEach((id, i) => {
-    const fence = state.finance.fences[id], { rate, refuses } = FINANCE.fences[id];
+    const fence = state.finance.fences[id], { rate, refuses, loves } = FINANCE.fences[id];
+    // Un goût fixe vaut tout de suite, même dans une partie qui en avait tiré un autre.
+    if (loves) fence.taste = loves;
     if (now < fence.changesAt) return;
     // Les trois premiers gardent leur tirage de toujours, quel que soit leur nombre.
     const seed = seedRng(state.seed + (period * 3 + (i % 3) + 1) * (7919 + 2 * Math.floor(i / 3))), rng = createRng(() => seed);
     const families = [...new Set(Object.values(GOODS).map((g): GoodFamily => g.family))].filter((f) => !refuses.includes(f));
-    fence.taste = rng.pick(families);
+    // Tiré même s'il ne sert pas : le prix qui suit reste celui de toujours.
+    const taste = rng.pick(families);
+    fence.taste = loves ?? taste;
     fence.rate = Math.round(rng.range(rate[0], rate[1]) * 100) / 100;
     fence.changesAt = (period + 1) * FINANCE.changeEvery;
   });
@@ -401,6 +411,34 @@ export function venueSupplies(state: GameState): readonly SupplyId[] {
   if (!found) return [];
   return VENUES[found.venue.id].shelves?.[found.counter.id] ?? [];
 }
+/** Un cadeau en rayon. `goodId` se donne tel quel à `buy_supply`. */
+export interface VenueGift { goodId: GoodId; price: number }
+const giftPrice = (state: GameState, id: GiftId): number => hardPrice(state, money(GIFTS[id].price)).money;
+/** Fleurs, parfum ou bijou au comptoir devant lequel il se tient, ouvert ou non. Vide ailleurs. Pour l'interface aussi. */
+export function venueGifts(state: GameState): readonly VenueGift[] {
+  const found = counterNear(state, CITY, 'acheter');
+  return found ? GIFT_IDS.filter((id) => GIFTS[id].counter === found.counter.id).map((id) => ({ goodId: id, price: giftPrice(state, id) })) : [];
+}
+const asGift = (id: string): GiftId | null => GIFT_IDS.find((g) => g === id) ?? null;
+/** Ni un cadeau ni un objet du sac : une fourniture. */
+const asSupply = (id: string): SupplyId | null => SUPPLY_IDS.find((s) => s === id) ?? null;
+/** Un cadeau s'achète à son comptoir, entre dans le sac et se paie comme une fourniture : l'argent sale passe. */
+function checkGift(state: GameState, id: GiftId): RejectReason | null {
+  const found = counterNear(state, CITY, 'acheter');
+  if (found?.counter.id !== GIFTS[id].counter) return 'hors_de_portee';
+  const closed = counterReason(state, found);
+  if (closed) return closed;
+  if (bagRoom(state) < GOODS[id].size) return 'sac_plein';
+  return priceReason(state, money(giftPrice(state, id)), 'libre');
+}
+function buyGift(ctx: SimContext, id: GiftId): RejectReason | null {
+  const { state } = ctx;
+  if (!payFrom(ctx, money(giftPrice(state, id)), 'libre', 'achat')) return 'trop_cher';
+  // `bought` : personne ne peut le reconnaître (`npc`, `give`), et ce n'est pas du butin (`tally.ts`).
+  const good: Good = { id: newId(state), kind: id, value: ctx.rng.int(...GOODS[id].value), takenAt: state.time.now, bought: true };
+  addGood(ctx, good);
+  return null;
+}
 /** Un téléphone au comptoir `telephone` d'un lieu : `hors_de_portee` s'il n'y est pas, sinon le refus du comptoir, ou null. Pour `phone`. */
 export function venuePhoneReason(state: GameState): RejectReason | null {
   const found = counterNear(state, CITY, 'telephone');
@@ -417,16 +455,19 @@ export function checkFinanceCommand(state: GameState, command: FinanceCommand, a
     case 'sell_goods':
       return checkSale(state, command.fenceId, command.goodIds, at);
     case 'buy_supply': {
-      const supply = PLAYER.supplies[command.supplyId];
-      if (!supply) return 'introuvable';
+      const gift = asGift(command.supplyId);
+      if (gift) return checkGift(state, gift);
+      const id = asSupply(command.supplyId);
+      if (!id) return 'introuvable';
+      const supply = PLAYER.supplies[id];
       const place = at?.kind === supply.where ? at : serviceHere(state, supply.where);
-      const shelf = !place && venueSupplies(state).includes(command.supplyId) ? counterNear(state, CITY, 'acheter') : null;
+      const shelf = !place && venueSupplies(state).includes(id) ? counterNear(state, CITY, 'acheter') : null;
       if (!place && !shelf) return 'hors_de_portee';
       if (place?.fenceId && !isOpen(state, place.fenceId)) return 'verrouille';
-      if (hasSupply(state, command.supplyId) || (command.supplyId === 'sac' && hasSupply(state, 'grand_sac'))) return 'inutile';
+      if (hasSupply(state, id) || (id === 'sac' && hasSupply(state, 'grand_sac'))) return 'inutile';
       const closed = shelf ? counterReason(state, shelf) : place && !isServiceOpen(state, place) ? 'pas_encore_disponible' : null;
       if (closed) return closed;
-      return priceReason(state, money(supplyPrice(state, command.supplyId)), supply.purse);
+      return priceReason(state, money(supplyPrice(state, id)), supply.purse);
     }
     case 'set_laundering':
       if (!unlocks.includes('blanchiment')) return 'verrouille';
@@ -467,9 +508,13 @@ export function applyFinanceCommand(ctx: SimContext, command: FinanceCommand, at
       sell(ctx, command.fenceId, command.goodIds);
       return null;
     case 'buy_supply': {
-      const { purse } = PLAYER.supplies[command.supplyId];
-      if (!payFrom(ctx, money(supplyPrice(state, command.supplyId)), purse, 'achat')) return 'trop_cher';
-      giveSupply(ctx, command.supplyId);
+      const gift = asGift(command.supplyId);
+      if (gift) return buyGift(ctx, gift);
+      const id = asSupply(command.supplyId);
+      if (!id) return 'introuvable';
+      const { purse } = PLAYER.supplies[id];
+      if (!payFrom(ctx, money(supplyPrice(state, id)), purse, 'achat')) return 'trop_cher';
+      giveSupply(ctx, id);
       return null;
     }
     case 'set_laundering': {

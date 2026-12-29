@@ -526,13 +526,13 @@
       "time": 4,
       "money": [20, 70],
       "count": [0, 2],
-      "goods": {"bijoux": 10, "montre": 12, "telephone": 20, "papiers": 14, "argenterie": 14}
+      "goods": {"bijoux": 10, "montre": 12, "telephone": 20, "papiers": 14, "argenterie": 14, "parfum": 4}
     },
     "vetements": {
       "time": 5,
       "money": [15, 60],
       "count": [0, 1],
-      "goods": {"manteau": 40, "bijoux": 12, "montre": 8}
+      "goods": {"manteau": 40, "bijoux": 12, "montre": 8, "parfum": 6}
     },
     "electronique": {
       "time": 4,
@@ -550,13 +550,13 @@
       "time": 3,
       "money": [10, 50],
       "count": [0, 1],
-      "goods": {"argenterie": 30, "bouteille": 40}
+      "goods": {"argenterie": 30, "bouteille": 40, "fleurs": 4}
     },
     "vitrine": {
       "time": 7,
       "money": [0, 0],
       "count": [1, 1],
-      "goods": {"antiquite": 50, "tableau": 30, "oeuvre_rare": 4}
+      "goods": {"antiquite": 50, "tableau": 30, "oeuvre_rare": 4, "bijou": 8}
     },
     "caisse": {
       "time": 5,
@@ -568,7 +568,7 @@
       "time": 14,
       "money": [40, 130],
       "count": [1, 1],
-      "goods": {"bijoux": 50, "papiers": 25, "antiquite": 15, "oeuvre_rare": 3}
+      "goods": {"bijoux": 50, "papiers": 25, "antiquite": 15, "oeuvre_rare": 3, "bijou": 8}
     }
   },
   "levels": {
@@ -638,8 +638,51 @@
     {"id": "lilas_maison_3", "level": "moyen"},
     {"id": "lilas_maison_4", "level": "moyen"},
     {"id": "lilas_maison_5", "level": "moyen"},
-    {"id": "lilas_maison_6", "level": "moyen"}
+    {"id": "lilas_maison_6", "level": "moyen"},
+    {"id": "lilas_maison_7", "level": "moyen"},
+    {"id": "lilas_maison_8", "level": "moyen"},
+    {"id": "lilas_maison_9", "level": "moyen"},
+    {"id": "lilas_maison_10", "level": "moyen"},
+    {"id": "lilas_maison_11", "level": "moyen"},
+    {"id": "lilas_maison_12", "level": "moyen"},
+    {"id": "lilas_maison_14", "level": "moyen"},
+    {"id": "lilas_maison_15", "level": "moyen"},
+    {"id": "lilas_maison_16", "level": "moyen"},
+    {"id": "lilas_maison_17", "level": "moyen"},
+    {"id": "lilas_bloc_maison_1", "level": "moyen"},
+    {"id": "lilas_bloc_maison_2", "level": "moyen"},
+    {"id": "lilas_bloc_maison_3", "level": "moyen"},
+    {"id": "lilas_bloc_maison_4", "level": "moyen"},
+    {"id": "lilas_bloc_maison_5", "level": "moyen"},
+    {"id": "lilas_bloc_maison_6", "level": "moyen"},
+    {"id": "lilas_bloc_maison_7", "level": "moyen"},
+    {"id": "lilas_bloc_maison_8", "level": "moyen"},
+    {"id": "lilas_bloc_maison_9", "level": "moyen"},
+    {"id": "cedres_bloc_maison_4", "level": "luxe", "guarded": true},
+    {"id": "cedres_bloc_villa_1", "level": "luxe", "guarded": true},
+    {"id": "cedres_bloc_villa_2", "level": "luxe", "guarded": true},
+    {"id": "cedres_bloc_villa_6", "level": "luxe", "guarded": true},
+    {"id": "cedres_bloc_villa_7", "level": "luxe", "guarded": true},
+    {"id": "cedres_bloc_villa_9", "level": "luxe", "guarded": true},
+    {"id": "cedres_bloc_villa_10", "level": "luxe", "guarded": true},
+    {"id": "cedres_bloc_villa_12", "level": "luxe", "guarded": true},
+    {"id": "campagne_bloc_maison_1", "level": "modeste"},
+    {"id": "campagne_bloc_maison_4", "level": "modeste"},
+    {"id": "campagne_bloc_maison_7", "level": "modeste"},
+    {"id": "campagne_bloc_maison_8", "level": "modeste"},
+    {"id": "campagne_bloc_maison_10", "level": "modeste"},
+    {"id": "campagne_bloc_ferme_12", "level": "modeste"},
+    {"id": "corniche_villa_13", "level": "luxe"},
+    {"id": "corniche_villa_16", "level": "luxe"},
+    {"id": "corniche_villa_17", "level": "luxe"},
+    {"id": "corniche_bloc_villa_12", "level": "luxe"}
   ],
+  "guard": {
+    "hours": [20, 6], "pair": 2, "every": 10,
+    "reach": {"near": 80, "far": 120, "walk": 45},
+    "notice": {"door": 22, "gun": 14, "shot": 45, "chase": 40},
+    "calm": 20, "pause": 5, "aside": 1.3, "there": 1.8, "together": 4
+  },
   "restDays": 3,
   "maxProtection": 3,
   "heat": {"seen": 8, "alarm": 14},

@@ -20,7 +20,7 @@ import { freshNow, togglePhone } from './act';
 import { Bars, Bell, Cell } from './glyphs';
 import { Adverts, Agenda, Bank, Burner, Camera, Garage, Jobs, Market, News, PhotoPage, Radio, Team } from './apps';
 import { aimAt, back, goHome, openThread, page, pageKey, stow, wheel } from './nav';
-import { CallScreen, Card, Contacts, Face, Home, Key, Log, Messages, Settings, Thread, line, useRing } from './pages';
+import { CallScreen, Card, Contacts, Face, Home, Key, Log, Messages, Settings, Thread, line, noticeLine, useRing } from './pages';
 import { PlanPage } from './plan';
 import './phone.css';
 
@@ -95,7 +95,7 @@ function Shell() {
   const live = isPhoneLive(s) && networkOf(s) > 0, low = phone.settings.battery && phone.battery < PHONE.battery.low;
   return (
     <>
-    {page().id !== 'accueil' && <div class="tel-dessus">{noticesOf(s).filter((n) => n.kind === 'venue' || n.kind === 'evenement').map((n) => <p key={n.key} class="poche-ligne">{line(n.text)}</p>)}</div>}
+    {page().id !== 'accueil' && <div class="tel-dessus">{noticesOf(s).filter((n) => n.kind === 'venue' || n.kind === 'evenement').map((n) => <p key={n.key} class="poche-ligne">{noticeLine(s, n)}</p>)}</div>}
     <aside ref={shell} class={`tel coque-${phone.settings.shell}`} aria-label="Téléphone" onWheel={wheel}>
       <div class={`tel-ecran fond-${phone.settings.wallpaper} ${phone.on ? '' : 'eteint'}`} onPointerMove={aimAt}>
         {phone.on && (news ? <Banner s={s} {...news} /> : (
@@ -218,7 +218,7 @@ function Beside({ s, ringing }: { s: GameState; ringing: boolean }): ComponentCh
   const others = noticesOf(s).filter((x) => x.kind === 'venue' || x.kind === 'evenement' || x.kind === 'ligne' || x.kind === 'marche' || x.key === 'silencieux').filter((x) => x.key !== 'silencieux' || isBurglar(s));
   return (
     <>
-      {others.map((x) => <p key={x.key} class="poche-ligne">{phoneText(x.text)}</p>)}
+      {others.map((x) => <p key={x.key} class="poche-ligne">{noticeLine(s, x)}</p>)}
       {news ? (
         <button type="button" class="poche-avis" onClick={togglePhone}><p><b>{shortNameOf(s, news.contact)}</b><small>{phoneText(news.message.text)}</small></p></button>
       ) : guiding(s) && <p class="poche-ligne guide-tel"><kbd>{keyLabel('telephone')}</kbd> Sors ton téléphone pour appeler tes hommes</p>}

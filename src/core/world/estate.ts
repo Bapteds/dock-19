@@ -9,7 +9,8 @@ import type {
 } from '../types';
 import { ESTATE } from '../../data';
 import { facing, frontPoint, headingTo } from '../query';
-import { buildingOf, openingOf } from './town';
+import { QUARTER_BUILDINGS, TRIAL } from './quarters';
+import { BUILDINGS, buildingOf, openingOf } from './town';
 
 /** 40 bâtiments. Logements du quartier modeste au plus riche, puis boutiques du Centre. */
 const HOMES: Record<HomeDef['kind'], Record<HomeLevel, readonly string[]>> = {
@@ -55,22 +56,29 @@ const SERVICES: readonly [id: string, kind: ServiceKind, buildingId: string, asi
   ['concessionnaire', 'concessionnaire', 'facade_19', 3, null],
   ['avocat', 'avocat', 'tour_b_1', 0, null],
   ['hopital', 'hopital', 'd_immeuble_2', 5, null],
+  ['receleur_terrasses', 'receleur', 'terrasses_bloc_commerce_1', 4, 'bricoleur'],
+  ['receleur_vieille', 'receleur', 'vieille_bloc_ville_50', 3, 'antiquaire'],
+  ['receleur_peripherie', 'receleur', 'peripherie_bloc_commerce_1', 4, 'garagiste'],
 ];
 
-const FRONT = [{ x: 0, z: 1 }, { x: 1, z: 0 }, { x: 0, z: -1 }, { x: -1, z: 0 }];
+/** De la vieille ville ou d'un quartier neuf. */
+const anyBuilding = (id: string): BuildingPlacement => QUARTER_BUILDINGS.find((b) => b.id === id) ?? buildingOf(id);
+/** Faux seulement pour un bâtiment d'un quartier que la ville d'un outil n'a pas. Dans le jeu, un absent est refusé par `buildingOf`. */
+const isHere = ({ buildingId: id }: { buildingId: string }): boolean => !TRIAL || [...QUARTER_BUILDINGS, ...BUILDINGS].some((b) => b.id === id);
 
 /** Point à `ahead` mètres de la façade, décalé de `aside` le long d'elle. Même règle que `frontPoint` (`city.ts`). */
 function front(b: BuildingPlacement, ahead: number, aside = 0): Vec2 {
   return frontPoint(b, ahead, aside);
 }
 
-/** Les 20 biens, puis les appartements d'immeuble de `estate.json`. Celui dont la porte n'est pas dans `doors` est ignoré : `check-immeuble` le dit. */
+/** Les 20 biens, puis ceux de `estate.json` : les appartements d'immeuble (`flats`), puis les bâtiments des quartiers neufs (`buildings`). Celui dont la porte n'est pas dans `doors` est ignoré : `check-immeuble` le dit. */
 function deeds(map: MapDef): { id: string; kind: PropertyKind; b: BuildingPlacement; name: string; door: Vec2; homeId?: string }[] {
   const plain = PROPERTIES.map(([id, kind, buildingId, name]) => { const b = buildingOf(buildingId); return { id, kind, b, name, door: openingOf(b, 'door').outside }; });
+  const whole = ESTATE.buildings.filter(isHere).map(({ id, kind, buildingId, name }) => { const b = anyBuilding(buildingId); return { id, kind, b, name, door: frontPoint(b, 1) }; });
   return [...plain, ...ESTATE.flats.flatMap(({ id, kind, homeId, name }) => {
     const [towerId, floor, letter] = homeId.split('/'), tower = map.towers.find((t) => t.id === towerId), b = map.buildings.find((o) => o.id === towerId);
     return tower?.doors?.includes(`${floor}/${letter}`) && b ? [{ id, kind, b, name, door: { ...tower.door }, homeId }] : [];
-  })];
+  }), ...whole];
 }
 
 export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 'services'> {
@@ -101,7 +109,8 @@ export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 
       }
     }
     // Zone de retour : de la porte jusqu'à la voiture, trois cases de marge.
-    const x0 = Math.max(homeId ? map.x0 : 0, Math.floor(Math.min(door.x, spawn.x)) - 3), z0 = Math.max(homeId ? map.z0 : 0, Math.floor(Math.min(door.z, spawn.z)) - 3);
+    const inOldTown = b.origin !== false || !QUARTER_BUILDINGS.includes(b);
+    const x0 = Math.max(inOldTown ? 0 : map.x0, Math.floor(Math.min(door.x, spawn.x)) - 3), z0 = Math.max(inOldTown ? 0 : map.z0, Math.floor(Math.min(door.z, spawn.z)) - 3);
     const x1 = Math.min(map.x0 + map.width, Math.floor(Math.max(door.x, spawn.x)) + 4), z1 = Math.min(map.z0 + map.depth, Math.floor(Math.max(door.z, spawn.z)) + 4);
     return {
       id, kind, buildingId: b.id, ...(homeId === undefined ? {} : { homeId }), streetId: b.streetId, name, door,
@@ -112,9 +121,9 @@ export function buildEstate(map: MapDef): Pick<MapDef, 'homes' | 'properties' | 
     };
   });
 
-  const services = SERVICES.map(([id, kind, buildingId, aside, fenceId]): ServiceDef => {
-    const b = buildingOf(buildingId), pos = front(b, 0.5, aside);
-    return { id, kind, buildingId, fenceId, streetId: b.streetId, pos, heading: headingTo({ x: 0, z: 0 }, FRONT[b.rot]) };
+  const services = SERVICES.filter(([, , buildingId]) => isHere({ buildingId })).map(([id, kind, buildingId, aside, fenceId]): ServiceDef => {
+    const b = anyBuilding(buildingId), pos = front(b, 0.5, aside);
+    return { id, kind, buildingId, fenceId, streetId: b.streetId, pos, heading: headingTo({ x: 0, z: 0 }, facing(b)) };
   });
   return { homes, properties, services };
 }

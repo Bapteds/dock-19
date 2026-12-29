@@ -95,18 +95,25 @@ let heapSize = 0;
 const sameRect = (a: CellRect, b: CellRect) => a.cx === b.cx && a.cz === b.cz && a.w === b.w && a.d === b.d;
 
 /** Étage d'immeuble : une petite grille à part, dans le repère de son plan. Les fonctions publiques y ramènent les points, et rendent de vraies places. */
-let sheetGrid: { tower: TowerDef; plan: SheetLayout; revision: number; /** Logement ouvert. */ entered: string | null; /** Voitures exposées. */ shown: ReturnType<typeof shownCars>; grid: Grid } | null = null;
-const NONE: ReturnType<typeof shownCars> = [];
+let sheetGrid: { tower: TowerDef; plan: SheetLayout; revision: number; /** Logement ouvert. */ entered: string | null; /** Voitures exposées. */ shown: ReturnType<typeof shownCars>; /** Ce qu'un coup y pose. */ boxes: string; grid: Grid } | null = null;
+const NONE: ReturnType<typeof shownCars> = [], NO_BOX: MissionState['containers'] = [];
+/** Coffre, casiers, lots d'un coup : posés à cet étage, pleins comme un meuble bas. */
+const boxesOn = ({ mission }: GameState, level: number): MissionState['containers'] => (mission?.containers.some((c) => c.cell.level === level && c.kind !== 'corps') ? mission.containers.filter((c) => c.cell.level === level && c.kind !== 'corps') : NO_BOX);
 function gridUpstairs(state: GameState, map: MapDef): Grid | null {
   const open = sheetOf(state, map);
   if (!open) return null;
   const { plan, sheet, tower } = open, { active } = state.homes, shown = tower.venue ? shownCars(state, map) : NONE, entered = active?.enteredBy ? active.homeId : null;
-  if (sheetGrid?.plan === plan && sheetGrid.revision === sheet.revision && sheetGrid.entered === entered && sheetGrid.shown === shown && sheetGrid.grid.map === map) return sheetGrid.grid;
+  const posed = tower.venue ? boxesOn(state, INSIDE + sheet.floor) : NO_BOX, boxes = posed.length ? posed.map((c) => c.id).join() : '';
+  if (sheetGrid?.plan === plan && sheetGrid.revision === sheet.revision && sheetGrid.entered === entered && sheetGrid.shown === shown && sheetGrid.boxes === boxes && sheetGrid.grid.map === map) return sheetGrid.grid;
   const { cx: x0, cz: z0, w, d } = plan.rect, cells = sheetCells(plan, shutDoors(state, plan));
   // Une voiture exposée dedans : posée sur la nappe, droite comme elle.
   for (const c of shown) {
     if (c.at.pos.level !== INSIDE + sheet.floor) continue;
     cellsUnderShown({ ...c, at: { pos: ontoPlan(tower, c.at.pos), heading: c.at.heading - tower.angle } }, (x, z) => { if (x >= x0 && z >= z0 && x < x0 + w && z < z0 + d) cells[(z - z0) * w + x - x0] = Math.max(cells[(z - z0) * w + x - x0], CODE.basse); });
+  }
+  for (const c of posed) {
+    const p = ontoPlan(tower, cellCenter(c.cell)), i = (Math.floor(p.z) - z0) * w + Math.floor(p.x) - x0;
+    cells[i] = Math.max(cells[i], CODE.basse);
   }
   const grid: Grid = {
     map, mission: state.mission, wanted: plan.rect, props: 0, containers: 0, removals: 0, vehicles: 0, taken: 0, parked: [], shown: [], home: null, homeRevision: 0, x0, z0, w, d,
@@ -115,7 +122,7 @@ function gridUpstairs(state: GameState, map: MapDef): Grid | null {
   // Les tableaux de travail sont à la taille de la fenêtre, bien plus grande.
   gridOf(state, map);
   labelZones(grid);
-  sheetGrid = { tower, plan, revision: sheet.revision, entered, shown, grid };
+  sheetGrid = { tower, plan, revision: sheet.revision, entered, shown, boxes, grid };
   return grid;
 }
 interface Upstairs { g: Grid; tower: TowerDef; level: number }
@@ -296,7 +303,7 @@ function overrides(state: GameState, g: Grid): Map<number, number> {
         for (let x = p.rect.cx; x < p.rect.cx + p.rect.w; x++) put(x, z, CODE[p.kind]);
       }
     }
-    for (const c of mission.containers) if (c.kind !== 'corps') put(c.cell.cx, c.cell.cz, CODE.basse);
+    for (const c of mission.containers) if (c.kind !== 'corps' && c.cell.level === undefined) put(c.cell.cx, c.cell.cz, CODE.basse);
   }
   return over;
 }

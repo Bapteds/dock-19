@@ -64,6 +64,8 @@ export function sceneOf(map: MapDef, file: Pick<CaseFile, 'buildingId' | 'homeId
 }
 /** Sa rue, sinon la voie la plus proche, son quartier, ou la campagne. */
 export function streetName(map: MapDef, file: CaseFile): string {
+  // Un gros coup : la voie devant sa porte, telle qu'écrite à l'écran (`heist.ts`).
+  if (typeof file.memo.voie === 'string') return file.memo.voie;
   const tower = towerAt(map, file.pos);
   // Au fond d'une maison, une autre voie peut être plus proche : l'adresse est celle de sa porte.
   return placeOf(map, tower?.house ? { ...file, pos: tower.door } : file);
@@ -81,10 +83,11 @@ const UNNAMED: Partial<Record<EnemyId, readonly [string, string]>> = {
   passant: ['Un passant', 'Une passante'], habitant: ['Un habitant', 'Une habitante'], commercant: ['Un commerçant', 'Une commerçante'],
 };
 export function victimName(u: Unit, known: boolean): string {
+  if (u.name === 'Vigile') return 'Un vigile';
   if (known || !u.enemy || u.name !== ENEMIES[u.enemy].name) return u.name;
   const own = UNNAMED[u.enemy];
   if (own) return own[isWoman(u.model) ? 1 : 0];
-  return u.faction === 'police' ? 'Un policier' : `Un ${u.name[0].toLowerCase()}${u.name.slice(1)}`;
+  return u.faction === 'police' && u.enemy !== 'convoyeur' ? 'Un policier' : `Un ${u.name[0].toLowerCase()}${u.name.slice(1)}`;
 }
 /** « Une passante » devient « une passante » au milieu d'une phrase. Un nom propre ne bouge pas. */
 export const inline = (name: string): string => (/^(Une? |Le gardien|Le vigile|Quelqu'un sur place)/.test(name) ? name[0].toLowerCase() + name.slice(1) : name);
@@ -188,6 +191,11 @@ export function nameHim(ctx: SimContext, file: CaseFile, why: string): void {
 }
 /** Pourquoi son nom est au dossier. null : il n'y est pas. */
 export const whyNamed = (file: CaseFile): string | null => (!isNamed(file) ? null : typeof file.memo.nomme === 'string' ? file.memo.nomme : 'un indice menait à toi');
+/** On y a pris des objets : revendus ou retrouvés chez lui, ils mènent à lui. */
+export const isTheft = (c: CaseFile): boolean => c.kind === 'cambriolage' || c.memo.vol === true;
+/** Affaire ouverte depuis que seul son propre visage peut nommer le joueur. Les autres continuent comme elles ont commencé. */
+export const isNewRule = (c: CaseFile): boolean => num(c.memo, 'regle') >= RULE;
+export const RULE = 2;
 /** Petite affaire : vol de voiture ou cambriolage. */
 export const isMinor = (file: CaseFile): boolean => CRIME.cases.minor.includes(file.kind);
 /** Combien d'autres dossiers ouverts portent le nom du joueur. */

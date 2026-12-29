@@ -13,7 +13,7 @@ import { Icon, Portrait } from './icons';
 import { keyLabel } from './keyboard';
 import { Amounts, Bar, Button, ItemName, ItemSheet, ItemTile, bonusLine, confirmModal, whyNot } from './parts';
 import { managementKey, store, useGame, useLocal } from './store';
-import { BODY, clock, int, itemData, many, modIsGood, modText, money, of, wallet } from './text';
+import { BODY, clock, int, itemData, many, modIsGood, modText, money, of, unlockHint, wallet } from './text';
 
 const SLOTS: Record<SlotId, string> = { arme: 'Arme', protection: 'Protection', accessoire: 'Accessoire' };
 const byRarity = (a: Item, b: Item) => RARITY_IDS.indexOf(b.rarity) - RARITY_IDS.indexOf(a.rarity) || a.base.localeCompare(b.base) || a.id - b.id;
@@ -274,7 +274,7 @@ function ItemDetail({ s, item }: { s: GameState; item: Item }) {
   const toMe = target?.id === PLAYER_ID;
   const worn = target && itemById(s, target.equipment[item.slot]);
   const dismantle = { type: 'dismantle', itemId: item.id } as const;
-  const price = rerollCost(s, item.id);
+  const price = rerollCost(s, item.id), canReroll = s.unlocks.includes('relance_bonus');
   const equip = target && ({ type: 'equip', manId: target.id, slot: item.slot, itemId: item.id } as const);
   const precious = item.rarity === 'epique' || item.rarity === 'legendaire';
   return (
@@ -293,6 +293,7 @@ function ItemDetail({ s, item }: { s: GameState; item: Item }) {
         {item.bonuses.length > 0 && (
           <>
             <h3>Bonus</h3>
+            {!canReroll && <p class="pied-note">{unlockHint('relance_bonus')} pour les relancer.</p>}
             <ul class="bonus">
               {item.bonuses.map((b, i) => {
                 const command = { type: 'reroll_bonus', itemId: item.id, bonusIndex: i } as const;
@@ -303,7 +304,7 @@ function ItemDetail({ s, item }: { s: GameState; item: Item }) {
                     <span class="grandit"><b>{modText(b.id, b.value)}</b>
                       {was && <small class="doux">avant : {modText(was.beforeId as StatModId, was.before)}</small>}
                       <Bar value={(b.value - range.min) / (range.max - range.min || 1)} label="Qualité du tirage" tone={modIsGood(b.id, b.value) && LOWER.has(b.id) ? 'inverse' : ''} /></span>
-                    <Button command={command} why={whyNot(s, command, { cost: { money: 0, materials: 0, influence: 0, parts: price }, unlock: 'relance_bonus' })}>Relancer <span class="chiffre"><Icon id="pieces" />{price}</span></Button>
+                    {canReroll && <Button command={command} why={whyNot(s, command, { cost: { money: 0, materials: 0, influence: 0, parts: price }, unlock: 'relance_bonus' })}>Relancer <span class="chiffre"><Icon id="pieces" />{price}</span></Button>}
                   </li>
                 );
               })}

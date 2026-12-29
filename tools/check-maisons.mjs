@@ -27,6 +27,7 @@ const offres = () => W.homeInteractions(S).concat(W.floorInteractions(S, moi()))
 const loin = (a, b) => Math.hypot(a.x - b.x, a.z - b.z), va = (de, a, marge = 1) => { const p = LIEU.findPath(S, map, de, a); return !!p && loin(p.at(-1) ?? de, a) <= marge; };
 const crochete = () => { for (let i = 0; i < 2400 && S.homes.active?.lock; i++) { const l = S.homes.active.lock; if (Math.abs(W.needleAt(l, S.time.now) - l.center) < l.width * 0.3) sim.dispatch({ type: 'lock_try' }); joue(0.05); } };
 function neuve(graine = 31, { nuit = false, hommes = 2 } = {}) {
+  graine += Number(opt.graine ?? 0);
   S = JEU.createNewGame(graine);
   if (nuit) S.time.now += 900;
   sim = JEU.createSim(S);
@@ -36,13 +37,17 @@ function neuve(graine = 31, { nuit = false, hommes = 2 } = {}) {
   S.phone.nextIncidentAt = Infinity;
   for (const u of equipe()) u.weapon.id = 'poings';
   S.player.supplies.crochets = 5;
+  // Les vigiles des Cèdres se battent : ils ont leur contrôle à eux (`check-vie.mjs --groupe=vigiles`). Ici, on regarde la maison et la police.
+  for (const t of map.towers) if (t.house) { S.mission.memo[`vigiles_tombes_${t.id}`] = 2; S.mission.memo[`vigile_vu_${t.id}`] = true; }
 }
 const vaA = (p) => { equipe().forEach((u, i) => pose(u, i ? { x: p.x + 0.4 * i, z: p.z } : p)); joue(0.5); pose(moi(), p); };
 const dedans = (home, u = moi()) => W.inHome(map, home, u.pos), dehors = (u) => (u.pos.level ?? 0) < Q.INSIDE;
 const bien = (u) => dehors(u) && LIEU.isWalkable(S, map, Q.toCell(u.pos)) && REMISE.isReached(map, u.pos);
 
+/** Le gang du coin tire sur les policiers et sur le joueur, comme partout en ville. Ici, on ne juge que la police. */
+const sansGang = () => { for (const u of S.mission?.units ?? []) if (u.faction === 'gang' && u.life === 'actif') { u.life = 'parti'; u.visible = false; } };
 const policiers = () => (S.mission?.units ?? []).filter((u) => u.faction === 'police' && u.life === 'actif');
-/** En mètres. Arrivé : à moins de `LA`. Posté : à pied, à moins de `POSTE` de la porte ou de la fenêtre. Reparti : plus personne à moins de `PARTI`, à pied ou en voiture. */
+/** En mètres. Arrivé : à pied, à moins de `LA` ; une voiture de police qui ne fait que passer n'est pas arrivée. Posté : à pied, à moins de `POSTE` de la porte ou de la fenêtre. Reparti : plus personne à moins de `PARTI`, à pied ou en voiture. */
 const LA = 40, POSTE = 3, PARTI = 80;
 /**
  * L'alarme vient de sonner, il ne bouge pas. Regarde à chaque pas de la simulation qui passe sur la nappe, et mesure le reste. `court` : s'arrête quinze
@@ -51,13 +56,13 @@ const LA = 40, POSTE = 3, PARTI = 80;
 function attente(home, max, court) {
   const r = { arrivee: null, poste: null, partis: null, entres: [], pres: Infinity, secondes: 0, detail: '' }, places = [['devant la porte', home.doorOutside], ['sous la fenêtre', home.windowOutside]];
   for (let t = 1; t <= max; t++) {
-    for (let i = 0; i < 20; i++) { sim.update(0.05 + 1e-9); for (const u of policiers()) if (!dehors(u)) r.entres.push(`${u.id} à ${t} s`); }
+    for (let i = 0; i < 20; i++) { sansGang(); sim.update(0.05 + 1e-9); for (const u of policiers()) if (!dehors(u)) r.entres.push(`${u.id} à ${t} s`); }
     r.secondes = t;
     if (!moi() || S.mission.outcome) break;
     moi().hp = moi().stats.maxHp;
     const la = policiers().filter((u) => loin(u.pos, home.doorOutside) <= PARTI);
     r.detail = la.map((u) => `${u.vehicleId === null ? 'à pied' : 'en voiture'} à ${loin(u.pos, home.doorOutside).toFixed(0)} m`).join(', ') || `personne à moins de ${PARTI} m, ${policiers().length} en ville`;
-    if (la.some((u) => loin(u.pos, home.doorOutside) <= LA)) r.arrivee ??= t;
+    if (la.some((u) => u.vehicleId === null && loin(u.pos, home.doorOutside) <= LA)) r.arrivee ??= t;
     for (const u of la) if (u.vehicleId === null) for (const [ou, p] of places) { const d = loin(u.pos, p); r.pres = Math.min(r.pres, d); if (d <= POSTE) r.poste ??= { t, d, ou }; }
     if (court ? r.poste && t >= r.poste.t + 15 : r.arrivee !== null && !la.length) { if (!court) r.partis = t; break; }
   }
@@ -138,7 +143,7 @@ for (const home of maisons) {
       u.life = 'actif'; pose(u, plan.exit.at); ev = envoie({ type: 'take_floor', towerId: nom, floor: null, by: 'porte' }); joue(0.2);
       dit(!S.homes.sheet && bien(moi()), 'il ressort sous leur nez', refus(ev));
       // Arrêté, ou un policier l'a vu depuis sa sortie et vient sur lui.
-      const sorti = S.time.now, pris = joue(25).some((e) => e.type === 'player_caught'), chasse = policiers().filter((o) => o.ai.lastSeen?.unitId === moi()?.id && o.ai.lastSeen.at > sorti && o.ai.mode !== 'calme');
+      const sorti = S.time.now, apres = []; for (let t = 0; t < 25; t++) { sansGang(); apres.push(...joue(1)); } const pris = apres.some((e) => e.type === 'player_caught'), chasse = policiers().filter((o) => o.ai.lastSeen?.unitId === moi()?.id && o.ai.lastSeen.at > sorti && o.ai.mode !== 'calme');
       dit(pris || chasse.length > 0, `il est ${pris ? 'arrêté' : 'poursuivi'}`, policiers().map((o) => `${o.ai.mode} à ${loin(o.pos, moi().pos).toFixed(0)} m`).join(', '));
       dit(!S.mission || S.mission.units.every((o) => dehors(o) || o.life === 'parti' || o.life === 'mort'), 'plus personne sur la nappe fermée');
     }
@@ -152,7 +157,7 @@ for (const home of maisons) {
     dit(!a.entres.length, `caché : aucun policier sur la nappe en ${a.secondes} s`, a.entres.slice(0, 3).join(', '));
     dit(a.partis !== null, `caché : ils repartent${a.partis === null ? '' : `, ${a.partis} s après l'alarme`}`, `encore là ${a.secondes} s après l'alarme, recherche ${S.police.level} : ${a.detail}`);
     const u = moi(); if (dit(!!u && u.life === 'actif' && !dehors(u) && !S.mission.outcome, 'caché : il y est encore', S.mission?.outcome ?? '')) {
-      pose(u, plan.exit.at); ev = envoie({ type: 'take_floor', towerId: nom, floor: null, by: 'porte' }); const apres = joue(15);
+      pose(u, plan.exit.at); ev = envoie({ type: 'take_floor', towerId: nom, floor: null, by: 'porte' }); const apres = []; for (let t = 0; t < 15; t++) { sansGang(); apres.push(...joue(1)); }
       dit(!S.homes.sheet && bien(moi()) && moi().life === 'actif' && !apres.some((e) => e.type === 'player_caught'), 'caché : il sort, personne ne l\'arrête', refus(ev) ?? (apres.some((e) => e.type === 'player_caught') ? 'arrêté par la patrouille restée là' : `${moi().life} ${JSON.stringify(moi().pos)}`));
     }
   }

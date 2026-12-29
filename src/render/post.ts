@@ -1,6 +1,6 @@
 /** Image finale : lueur des néons, étalonnage, vignettage, grain. Et la cible du reflet. */
 import {
-  HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2,
+  DepthTexture, HalfFloatType, LinearFilter, Mesh, OrthographicCamera, PlaneGeometry, Scene, ShaderMaterial, Vector2,
   WebGLRenderTarget, type Texture, type WebGLRenderer,
 } from 'three';
 import { U } from './shared';
@@ -9,7 +9,8 @@ const VERT = 'varying vec2 vUv; void main() { vUv = uv; gl_Position = vec4(posit
 
 export class Post {
   readonly target = new WebGLRenderTarget(1, 1, { type: HalfFloatType, samples: 4 });
-  readonly mirror = new WebGLRenderTarget(1, 1, { type: HalfFloatType });
+  /** Sa profondeur sert aux ponts : ce qui passe dessous ne se reflète pas dessus. */
+  readonly mirror = new WebGLRenderTarget(1, 1, { type: HalfFloatType, depthTexture: new DepthTexture(1, 1) });
   private chain: WebGLRenderTarget[] = [];
   private scene = new Scene();
   private camera = new OrthographicCamera(-1, 1, 1, -1, 0, 1);

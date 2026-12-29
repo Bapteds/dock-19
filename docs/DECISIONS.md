@@ -479,3 +479,9 @@ Plan complet : `docs/grande-carte/ETAT-VIE.md`. Baptiste a demandé d'aller jusq
 - **Ordre d'un chef caché** (29/12) : à moins de 24 m, on l'entend au bord de l'écran, direction approximative. Sa position exacte n'est jamais montrée.
 - **Voiture reposée au chargement** (29/12) : elle va d'abord là où elle peut tourner, même si c'est un peu plus loin.
 - **Nom du jeu : Dock 19** (29/12, choix de Baptiste). Seul le titre affiché change. Sauvegardes, paquet et dossier gardent leur ancien nom, pour ne casser aucune partie.
+- **Sans témoin, la police ne sait pas** (29/12, règle de Baptiste) : aux six gros coups, plus de gérant qui voit tout d'office. Le joueur n'est nommé que si un témoin a vu son visage à lui. Un homme sans cagoule est reconnu sous son propre nom. La bijouterie est donc moins risquée si l'on reste discret.
+- **Butin des coups** (29/12) : ce qui ne tient pas dans le sac reste sur place, l'œuvre rare passe d'abord. Au train, le butin va dans la camionnette de l'équipe. Achetée, elle ne perd jamais son chargement. Volée, elle reste au moins un jour de jeu.
+- **La banque s'ouvre au premier quartier tenu** (29/12) : gardée ainsi. Sans aide, l'équipe de l'essai du jour 1 a perdu en 15 s. À revoir en vague 7.
+- **Quitter la ville** (29/12) : 6 quartiers et 30 biens, au lieu de 3 et 20. Un droit déjà gagné reste acquis.
+- **`voiture_b` s'appelle « Camionnette »** (29/12), pour ne pas la confondre avec le fourgon blindé.
+- **Fuite au niveau suivi à 74,8 %** contre 77,2 % (29/12) : écart accepté, dans le hasard de la mesure.

@@ -1,10 +1,11 @@
 /** Traduit les `GameEvent` en sons. Ne modifie jamais l'état. */
 import type { Frame, Settings, UiSound } from '../app/api';
 import { playerUnit } from '../core/player';
+import { isVault } from '../core/player/heist';
 import { PHONE_OPEN, V4_OPEN, unitById, vehicleById } from '../core/query';
 import {
   RARITY_IDS, TICK_DT,
-  type EntityId, type EventOf, type GameEvent, type GameState, type Item, type RarityId, type Unit, type Vec2,
+  type EntityId, type EventOf, type GameEvent, type GameState, type Item, type MapDef, type RarityId, type Unit, type Vec2,
 } from '../core/types';
 import { WEAPONS } from '../data';
 import { AftermathSounds } from './aftermath';
@@ -150,7 +151,7 @@ export class Director {
     if (frame) {
       this.bestLoot = null;
       const events = skipping ? frame.events.filter((e) => isOfTheRide(e, frame.events)) : frame.events;
-      for (const event of events) if (!this.tower.onEvent(event, frame.state, frame.map, frame.events) && !this.venues.onEvent(event, frame.state, frame.map)) this.onEvent(event, frame.state, frame.events);
+      for (const event of events) if (!this.tower.onEvent(event, frame.state, frame.map, frame.events) && !this.venues.onEvent(event, frame.state, frame.map)) this.onEvent(event, frame.state, frame.map, frame.events);
       if (PHONE_OPEN) for (const event of frame.events) this.phone.onEvent(event, frame.state);
       this.playLoot();
       this.playLater(frame.state, gameTime);
@@ -338,7 +339,7 @@ export class Director {
     }
   }
 
-  private onEvent(e: GameEvent, state: GameState, batch: readonly GameEvent[]): void {
+  private onEvent(e: GameEvent, state: GameState, map: MapDef, batch: readonly GameEvent[]): void {
     const { engine } = this;
     switch (e.type) {
       // --- Combat
@@ -432,10 +433,13 @@ export class Director {
         return this.at('portieres', e.pos, { delay: e.faction === 'police' ? 0.7 : 0 }, 25);
       case 'prop_added': return e.asset === 'voiture_police' ? this.at('freinage', e.pos, {}, 25) : undefined;
       case 'container_opened': {
-        const kind = state.mission?.containers.find((c) => c.id === e.containerId)?.kind ?? 'caisse';
-        // Vague 6 : en attendant leurs sons.
-        const as = kind === 'wagon' ? 'caisse_contrebande' : kind === 'casier_banque' ? 'coffre_fort' : kind === 'lot_encheres' ? 'vitrine_bijoux' : kind;
-        this.at(as === 'corps' ? 'tissu' : `ouvre_${as}`, e.pos);
+        const box = state.mission?.containers.find((c) => c.id === e.containerId), kind = box?.kind ?? 'caisse';
+        // Les portes bougent à l'écran dès que la fouille est finie : `render/heist.ts`, et `render/home.ts` pour la salle des coffres.
+        if (kind === 'wagon') this.at('porte_wagon', e.pos, {}, 16);
+        else if (kind === 'lot_encheres') this.at('ouvre_lot', e.pos);
+        else if (kind === 'casier_banque') this.at('ouvre_coffre_fort', e.pos, { pitch: 1.4, gain: 0.6 });
+        else if (box && isVault(state, map, box)) this.at('porte_coffre', e.pos, {}, 20);
+        else this.at(kind === 'corps' ? 'tissu' : `ouvre_${kind}`, e.pos);
         if (e.loot.money > 0) engine.play('argent', { delay: 0.3, gain: 0.8 });
         return this.loot(e.loot.items, kind === 'coffre_fort' || kind === 'caisse_contrebande' || kind === 'caisse_fonds' ? 0.65 : 0.4);
       }

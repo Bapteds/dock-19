@@ -1,6 +1,6 @@
 /** Changer de ville : ce qu'il faut, ce qu'on garde, ce qu'on perd, et les 15 améliorations qui restent pour toujours. */
 import { useState } from 'preact/hooks';
-import { canLeave, hardness, leavePoints } from '../core/economy';
+import { canLeave, hardness, leavePoints, leaveRule } from '../core/economy';
 import { itemById } from '../core/query';
 import { UPGRADE_IDS, type EntityId, type GameState, type RejectReason } from '../core/types';
 import { PRESTIGE } from '../data';
@@ -13,7 +13,7 @@ const SAY: Partial<Record<RejectReason, string>> = {
   conditions_non_remplies: 'Il te manque encore quelque chose', personnage_indisponible: 'Pas tant que tu es à l\'hôpital, au tribunal ou en prison', homme_indisponible: 'Attends le retour de tes hommes',
 };
 export function Prestige({ s }: { s: GameState }) {
-  const { legacy } = s, { stat, target, properties } = PRESTIGE.require;
+  const { legacy } = s, rule = leaveRule(s);
   const owned = Object.values(s.estate.list).filter((p) => p.tenure === 'achete').length, reason = canLeave(s);
   const left = UPGRADE_IDS.filter((id) => !legacy.upgrades.includes(id)).sort((a, b) => PRESTIGE.upgrades[a].cost - PRESTIGE.upgrades[b].cost);
   const need = (name: string, value: number, max: number) => (
@@ -27,7 +27,8 @@ export function Prestige({ s }: { s: GameState }) {
       </div>
       <h3>Changer de ville</h3>
       <p class="doux">Tout recommencer ailleurs, avec un nom qu'on respecte déjà. La prochaine ville sera plus dure de {pct(Math.min(PRESTIGE.hardness.max, (legacy.prestiges + 1) * PRESTIGE.hardness.perPrestige))}.</p>
-      <div class="conditions une-ligne">{need('Quartiers à toi', s.stats[stat], target)}{need('Biens achetés', owned, properties)}</div>
+      {rule ? <div class="conditions une-ligne">{need('Quartiers à toi', s.stats[rule.stat], rule.target)}{need('Biens achetés', owned, rule.properties)}</div>
+        : <p class="mieux">Tu avais déjà gagné le droit de partir, avant que la ville grandisse. Il te reste.</p>}
       <p class="ligne"><span class="doux">En partant maintenant</span><b class="chiffre">+{many(leavePoints(s), 'point')}</b></p>
       <Button kind={reason ? 'simple' : 'plein'} icon="valise" why={reason ? SAY[reason] : null} onClick={openLeave}>Préparer le départ</Button>
       <h3>Améliorations <small class="doux chiffre">{legacy.upgrades.length}/{UPGRADE_IDS.length}</small></h3>

@@ -5,14 +5,14 @@
  */
 import { CLOCK, REMOTE } from '../../../data';
 import { addDirty, addItem, rollLoot } from '../../economy';
-import { clamp, manById, newId } from '../../query';
+import { clamp, distance, manById, newId } from '../../query';
 import {
   TICK_DT,
-  type Forecast, type GameState, type RejectReason, type RemoteCommand, type RemoteMission, type RemotePlan, type RemoteState, type SimContext,
+  type Forecast, type GameState, type RejectReason, type RemoteCommand, type RemoteMission, type RemotePlan, type RemoteState, type SimContext, type Vec2,
 } from '../../types';
 import { addHeat, remotePlace } from '../../world';
 import { safeDues } from '../../world/racket';
-import { actionTime, baseFor, checkPlan, forecastOf, isSpent, startHealth, travelTime } from './forecast';
+import { actionTime, baseFor, checkPlan, forecastOf, isSpent, pointOnWay, startHealth, travelTime } from './forecast';
 import { closeLive, stepLive, tryLive } from './live';
 import { begin, momentOf, moneyOf, planOf, rngOf } from './plan';
 
@@ -60,7 +60,7 @@ function stepOne(ctx: SimContext, r: RemoteMission): void {
   const { now } = ctx.state.time, over = now >= r.phaseEndsAt;
   const site = remotePlace(r.target)!.pos;
   if (r.phase === 'trajet') {
-    walk(r, r.from, site, now);
+    r.pos = pointOnWay(r.from, site, shareOf(r, now));
     if (!over) return;
     setPhase(ctx, r, 'action', actionTime(r));
     begin(r, now);
@@ -69,7 +69,7 @@ function stepOne(ctx: SimContext, r: RemoteMission): void {
   if (r.phase !== 'action') {
     if (over) finish(ctx, r);
     // Tant que des hommes se retirent sous les yeux du joueur, la carte montre encore le lieu.
-    else if (!r.live) walk(r, { x: Number(r.memo.departX), z: Number(r.memo.departZ) }, r.from, now);
+    else if (!r.live) comeBack(r, site, now);
     return;
   }
   if (!r.live) tryLive(ctx, r);
@@ -86,18 +86,27 @@ function stepOne(ctx: SimContext, r: RemoteMission): void {
   if (over) finishAction(ctx, r, plan.won);
 }
 
-function walk(r: RemoteMission, from: { x: number; z: number }, to: { x: number; z: number }, now: number): void {
-  const t = r.phaseEndsAt > r.phaseStartedAt ? clamp((now - r.phaseStartedAt) / (r.phaseEndsAt - r.phaseStartedAt), 0, 1) : 1;
-  r.pos = { x: from.x + (to.x - from.x) * t, z: from.z + (to.z - from.z) * t };
+/** Part de la phase déjà passée. */
+const shareOf = (r: RemoteMission, now: number): number => (r.phaseEndsAt > r.phaseStartedAt ? clamp((now - r.phaseStartedAt) / (r.phaseEndsAt - r.phaseStartedAt), 0, 1) : 1);
+
+/** Le chemin de l'aller, à l'envers, depuis l'endroit où ils ont fait demi-tour. */
+function comeBack(r: RemoteMission, site: Vec2, now: number): void {
+  const t = shareOf(r, now), far = r.memo.demi;
+  if (typeof far === 'number') { r.pos = pointOnWay(r.from, site, far * (1 - t)); return; }
+  // Repartis avant que le trajet suive les rues : tout droit.
+  const x = Number(r.memo.departX), z = Number(r.memo.departZ);
+  r.pos = { x: x + (r.from.x - x) * t, z: z + (r.from.z - z) * t };
 }
 
-/** Ils repartent d'où ils sont. En temps réel, ils s'éloignent d'abord à pied sous les yeux du joueur. */
+/** Ils repartent d'où ils sont, le temps qu'ils ont mis pour y venir. En temps réel, ils s'éloignent d'abord à pied sous les yeux du joueur. */
 function headBack(ctx: SimContext, r: RemoteMission, phase: 'retour' | 'rappel'): void {
-  r.memo.departX = r.pos.x;
-  r.memo.departZ = r.pos.z;
+  // Le trajet n'est cherché qu'au départ : `aller`, ses secondes. Une équipe partie avant n'en a pas, elle rentre tout droit.
+  const { aller } = r.memo, { now } = ctx.state.time, far = r.phase === 'trajet' ? shareOf(r, now) : 1;
+  if (typeof aller === 'number') r.memo.demi = far;
+  else { r.memo.departX = r.pos.x; r.memo.departZ = r.pos.z; }
   r.memo.feu = false;
   r.alert = null;
-  setPhase(ctx, r, phase, travelTime(r.pos, r.from));
+  setPhase(ctx, r, phase, typeof aller === 'number' ? aller * far : distance(r.pos, r.from) / REMOTE.speed);
 }
 
 function finishAction(ctx: SimContext, r: RemoteMission, won: boolean): void {
@@ -160,14 +169,14 @@ export function applyRemoteCommand(ctx: SimContext, command: RemoteCommand): Rej
 
 function send(ctx: SimContext, plan: RemotePlan): void {
   const { state } = ctx, { now } = state.time;
-  const to = remotePlace(plan.target)!.pos, from = baseFor(state, to), known = forecastOf(state, plan);
+  const to = remotePlace(plan.target)!.pos, from = baseFor(state, to), known = forecastOf(state, plan), aller = travelTime(from, to);
   const health = plan.manIds.map((id) => startHealth(state, id));
   const r: RemoteMission = {
     kind: plan.kind, target: { ...plan.target }, manIds: [...plan.manIds], stance: plan.stance,
-    id: newId(state), phase: 'trajet', startedAt: now, phaseStartedAt: now, phaseEndsAt: now + travelTime(from, to), forecast: known,
+    id: newId(state), phase: 'trajet', startedAt: now, phaseStartedAt: now, phaseEndsAt: now + aller, forecast: known,
     pos: { ...from }, from, progress: 0, opposition: 1, health, alert: null, live: false, unitIds: [],
     loot: { money: 0, materials: 0, items: [] }, goods: [], outcome: null,
-    memo: { graine: ctx.rng.int(1, MAX_SEED), chance: known.chance },
+    memo: { graine: ctx.rng.int(1, MAX_SEED), chance: known.chance, aller },
   };
   health.forEach((h, i) => { r.memo[`depart_${i}`] = h; });
   state.remote.missions.push(r);

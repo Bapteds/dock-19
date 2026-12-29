@@ -17,6 +17,8 @@ import { homeDef, makeNoise } from './facts';
 import { reachOf } from './flats';
 import { checkTowerEntry, opensTower } from './hall';
 import { isVenueOpen, venueById } from '../venue/facts';
+import { closeCoup, hasSideDoor, openCoup } from '../coups';
+import { releaseInside } from './watch';
 import { foolChasers, isHolding, passageOf, place, redirectTeam, startTrip, stayBehind } from './trips';
 
 type Take = Extract<HomeCommand, { type: 'take_floor' }>;
@@ -30,7 +32,8 @@ function doorway(state: GameState, c: Take): { tower: TowerDef; at: Vec2 } | nul
   if (!tower || (open && open.tower !== tower)) return null;
   // Une maison : on y entre, et on en sort par la fenêtre, avec `enter_home`. Seule sa porte, du dedans, se prend ici.
   if (tower.house && !(open && c.by === 'porte')) return null;
-  if (!open) return c.by === 'porte' && c.floor === 0 ? { tower, at: tower.door } : null;
+  // Par derrière : seulement là où un coup attend.
+  if (!open) return c.floor !== 0 ? null : c.by === 'porte' ? { tower, at: tower.door } : c.by === 'cour' && hasSideDoor({ state, map: CITY }, tower) ? { tower, at: tower.yard! } : null;
   const { plan, sheet } = open, at = passageOf(tower, plan, c.by);
   if (!at) return null;
   // La porte, la cour et l'échelle mènent dehors, et nulle part ailleurs.
@@ -49,7 +52,7 @@ export function checkFloor(state: GameState, unit: Unit, c: Take): RejectReason 
   const { active, hall, sheet } = state.homes;
   if (hall || active?.lock || active?.task) return 'pas_au_calme';
   if (reachOf(unit.pos, way.at) > REACH) return 'hors_de_portee';
-  if (!sheet) return towerDoor(state, way.tower) === 'fermee' && !opensTower(state, way.tower.id) ? 'verrouille' : null;
+  if (!sheet) return c.by === 'porte' && towerDoor(state, way.tower) === 'fermee' && !opensTower(state, way.tower.id) ? 'verrouille' : null;
   // Le gardien l'a refoulé : tant qu'il est debout, on ne monte pas.
   return sheet.floor === 0 && c.floor !== null && (state.homes.towers?.[way.tower.id]?.guardUntil ?? 0) > state.time.now
     && state.mission!.units.some((u) => u.ai?.role === 'concierge' && isActive(u)) ? 'en_vue' : null;
@@ -69,6 +72,8 @@ export function takeFloor(ctx: SimContext, unit: Unit, c: Take): void {
   const holding = isHolding(state), stays = (u: Unit) => holding && u.carrying === null && u.carriedBy === null;
   let group: Unit[] = [];
   if (from === null) { if (!holding) group = mission!.units.filter((u) => isIn(u) && u.faction === 'equipe' && isActive(u) && u.vehicleId === null && !isUpstairs(u.pos) && u.order === null && near(u)); } else {
+    releaseInside(ctx);
+    closeCoup(ctx);
     // L'étage se ferme derrière lui : personne n'y reste dans `mission.units`, sauf les corps et ceux qui sont à terre.
     const here = mission!.units.filter((u) => isIn(u) && floorOf(u.pos) === from);
     group = here.filter((u) => u.faction === 'equipe' && !stays(u) && (near(u) || !startTrip(ctx, u, c.floor, c.by, 'equipe')));
@@ -89,6 +94,7 @@ export function takeFloor(ctx: SimContext, unit: Unit, c: Take): void {
   const at = passageOf(tower, c.floor === null ? null : sheetOf(state, map)!.plan, c.by)!;
   // Lui d'abord : les autres se rangent autour.
   for (const u of [unit, ...group]) place(ctx, u, at);
+  if (from === null) openCoup(ctx);
   if (c.by === 'ascenseur') ride(ctx, unit);
   // Entendue au pas suivant, comme la fin du vol.
   if (c.by === 'echelle') mission!.memo.echelle = true;
@@ -173,6 +179,7 @@ export function floorInteractions(state: GameState, unit: Unit): Interaction[] {
   const open = sheetOf(state, CITY);
   if (!open) {
     for (const t of CITY.towers) {
+      if (t.yard && reachOf(unit.pos, t.yard) <= REACH && hasSideDoor({ state, map: CITY }, t)) add('Entrer par derrière', t.yard, { type: 'take_floor', towerId: t.id, floor: 0, by: 'cour' });
       // La porte d'une maison : voir `homeInteractions`.
       if (t.house || reachOf(unit.pos, t.door) > REACH) continue;
       const { hall } = state.homes, pos = { ...t.door };

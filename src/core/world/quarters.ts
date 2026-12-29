@@ -33,6 +33,12 @@ export const QUARTER_BUILDINGS: BuildingPlacement[] = QUARTERS.flatMap((q) => (q
     streetId: front?.[0] ?? null, districtId: q.district ? q.id : null, wayId: b.street, origin: false,
   };
 }));
+/**
+ * La ville d'un outil (`tools/quartiers/essai.json`), posée avant le chargement : elle n'a pas tous les quartiers, et ce qui est rattaché à un
+ * bâtiment ou à une rue qu'elle n'a pas (base, bien, receleur) y est laissé de côté. Toujours faux dans le jeu : là, un absent est une faute.
+ */
+export const TRIAL = (globalThis as { CLAN_QUARTIERS?: unknown }).CLAN_QUARTIERS !== undefined;
+
 /** Grillages et portails : ils arrêtent la marche et les voitures même si leur modèle ne couvre personne. */
 export const STOPS = new Set<string>();
 /** Pontons : on marche dessus. */

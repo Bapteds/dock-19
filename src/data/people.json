@@ -1,6 +1,16 @@
 {
   "count": 400,
-  "second": {"count": 0, "oldLinks": 2},
+  "homesOf": {"lilas_immeuble_a": 2, "terrasses_barre_a": 3, "terrasses_barre_b": 3, "terrasses_barre_c": 3, "terrasses_tour_a": 3, "terrasses_immeuble_a": 2, "vieille_immeuble_a": 1, "vieille_immeuble_b": 1, "vieille_maison_a": 1, "cedres_chalet": 1, "cedres_gardien": 1, "corniche_immeuble_a": 3, "corniche_villa_c": 1, "affaires_commerce_b": 1, "ancienne_ouvriers": 2, "ancienne_faubourg": 1, "ancienne_immeuble": 2, "peripherie_maison_a": 1, "peripherie_maison_b": 1, "campagne_ferme_b": 1, "campagne_maison_b": 1, "bois_maison_a": 1, "cote_maison_a": 1},
+  "second": {
+    "count": 283, "oldLinks": 2, "near": [0.7, 0.25],
+    "places": {
+      "bar": ["lilas_bloc_commerce_1", "vieille_bloc_commerce_4", "affaires_cafe_bourse", "affaires_cafe_parc", "corniche_club_nautique", "bois_bloc_ferme_1"],
+      "nuit": ["ancienne_bloc_immeuble_3", "corniche_club_rosa", "corniche_bloc_hotel_2", "corniche_hotel_4", "affaires_hotel", "peripherie_bloc_commerce_8", "campagne_motel"],
+      "bureau": ["affaires_bloc_tour_2", "affaires_bloc_tour_4", "affaires_bloc_tour_6", "affaires_bloc_bureaux_1", "affaires_bloc_bureaux_4", "fonderies_bloc_maison_1", "fonderies_atelier_quai", "fonderies_atelier_est", "fonderies_entrepot_quai", "zone_bloc_commerce_4", "vieille_bloc_commerce_1", "terrasses_bloc_maison_13", "lilas_bloc_immeuble_5", "cedres_bloc_maison_2", "corniche_hotel_3"],
+      "epicerie": ["lilas_bloc_commerce_2", "terrasses_bloc_maison_1"],
+      "commerce": ["fonderies_cantine", "vieille_bloc_commerce_3", "terrasses_bloc_maison_10", "corniche_bloc_commerce_1", "terrasses_bloc_maison_7", "terrasses_bloc_maison_12", "cedres_bloc_maison_5", "vieille_bloc_commerce_2", "vieille_bloc_commerce_5", "affaires_bloc_commerce_3", "affaires_bloc_commerce_9", "affaires_galerie", "affaires_magasin_bourse", "fonderies_atelier_forges", "zone_bloc_commerce_7", "zone_bloc_commerce_6", "ancienne_bloc_commerce_1", "ancienne_bloc_ville_9"]
+    }
+  },
   "sceneMax": 120,
   "sceneRange": 45,
   "perStep": 4,

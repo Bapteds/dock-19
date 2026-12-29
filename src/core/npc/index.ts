@@ -3,7 +3,7 @@
  * Conduit les unités dont `ai.role` vaut `habitant`, par `combat.giveOrder`. N'agit que pendant une sortie du personnage.
  *
  * `behind.ts` : ce qu'on entend derrière une porte encore fermée. `residents.ts` : qui habite où, et quand. `senses.ts` : voir et entendre. `mind.ts` : calme, méfiant, alerté.
- * `react.ts` : réactions et appel. `demand.ts` : exiger. `greet.ts` : saluer. `host.ts` : recevoir chez soi. `witness.ts` : signalements et souvenirs. `bodies.ts` : les corps.
+ * `react.ts` : réactions et appel. `demand.ts` : exiger. `greet.ts` : saluer. `gift.ts` : offrir. `host.ts` : recevoir chez soi. `witness.ts` : signalements et souvenirs. `bodies.ts` : les corps.
  */
 import { CLOCK, ENEMIES, NPC, WEAPONS } from '../../data';
 import { distance, isActive, nearestStreet, rectCenter } from '../query';
@@ -12,12 +12,13 @@ import { homeById, inHome, lineOfSight, roomFor, sheetOf } from '../world';
 import { doubtOf, listenBehindDoor, placesIn, roused, settled } from './behind';
 import { BODY_TICKS, addBody, stepBodies } from './bodies';
 import { bring, createMind, onMap, openScene, outing, setMode, type Scene } from './common';
+import { forgetThefts, noteThefts } from './gift';
 import { adoptHosts } from './host';
 import { hear, shock, stepMinds } from './mind';
 import { householdOf, presentAt } from './people';
 import { isAsleep } from './residents';
 import { callHome, closeTower, guardDied, isGuard, isTravelling, reachDoor, stepTower } from './tower';
-import { absent, folkOfVenue, stepSeller } from './venue';
+import { absent, folkOfVenue, stepSeller, stepWaiters } from './venue';
 import { addGrudge, fade, grudgeOf, noteSight, testify } from './witness';
 
 /** V4. `finderOf` : qui voit ce corps. `removeBody` : emporté par les secours, pour `crime`. */
@@ -70,15 +71,18 @@ export function stepNpc(ctx: SimContext): void {
   }
   const s = openScene(ctx, mission);
   readEvents(s);
+  noteThefts(ctx, ctx.lastEvents);
   listenBehindDoor(s, ctx.lastEvents);
   adoptHosts(s);
   hear(s, ctx.lastEvents);
   stepSeller(s, ctx.lastEvents);
   stepMinds(s);
   stepTower(s, ctx.lastEvents);
+  stepWaiters(s);
   if (npc.bodies.length && time.tick % BODY_TICKS === 0) stepBodies(ctx, mission, (finder, body) => shock(s, finder, body.pos));
   if (time.tick % SLOW) return;
   fade(ctx, SLOW * ctx.dt);
+  forgetThefts(state);
   comeHome(s);
 }
 

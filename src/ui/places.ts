@@ -1,14 +1,14 @@
 /** Ville ouverte : quels lieux montrer, lesquels sont à portée, et comment y envoyer l'équipe. */
 import type { PickResult } from '../app/api';
 import { cellCenter, distance, inRect, isActive, rectCenter, vehicleById } from '../core/query';
-import type { CellRect, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
+import type { CellRect, GameState, MissionState, Place, SiteDef, Unit, Vec2 } from '../core/types';
 import { placesOf } from '../core/world';
 import { ACTIONS, ASSETS, BUSINESS, CITY, MISSIONS, POLICE, SHOPS, STREETS } from '../data';
 import { homeStop, moveTo, riding } from './cars';
 import type { IconId } from './icons';
 import { activeTeam, selected, selectAll, team } from './orders';
 import { store } from './store';
-import { clock, money, theStreet, v3Open } from './text';
+import { clock, isSiteKind, money, siteKind, siteName, theStreet, v3Open, type SiteKind } from './text';
 import { closedNote } from './text-v4';
 import { BUSINESS_IDS, type BusinessId, type ShopId, type SiteId, type StreetEvent, type StreetEventId, type StatId, type StreetId } from '../core/types';
 
@@ -66,7 +66,7 @@ export function nearby(state: GameState): Nearby {
     // Une seule action à la fois : pendant l'une, on ne propose pas de prendre une rue.
     if (p.kind === 'rue' && busy) continue;
     // Dans le lieu du coup en cours, le panneau n'a plus rien à dire.
-    if (p.kind === 'site' && m.kind === (p.ref === 'bijouterie' ? 'bijouterie' : 'entrepot')) continue;
+    if (p.kind === 'site' && m.kind === siteKind(p.ref!)) continue;
     // L'épicerie est aussi un commerce : un seul panneau, celui de l'épicerie, propose les deux.
     if (p.kind === 'commerce' && p.ref === 'epicerie') continue;
     // La camionnette attend devant la planque ou le relais : c'est un bouton de leur panneau.
@@ -222,26 +222,33 @@ export function placeLabel(s: GameState, p: Place): PlaceLabel {
     case 'livraison': return { name: s.mission?.kind === 'livraison' ? 'Livrer ici' : ACTIONS.livraison.name, note: '', icon: 'stock', tone: 'coup', height: 2.4 };
   }
 }
-export const siteName = (id: SiteId): string => (id === 'bijouterie' ? ACTIONS.bijouterie.name : ACTIONS.entrepot.name);
+export { siteName };
+/** Où aller pour ce coup : sa porte sur la rue s'il se joue sur le plan d'un immeuble, sinon son milieu. */
+export const siteSpot = (site: SiteDef): Vec2 =>
+  (site.towerId && store.api.map.entrances.find((e) => e.buildingId === site.buildingId)?.pos) || rectCenter(site.interior);
 export const EVENT_ICONS: Record<StreetEventId, IconId> = {
   reglement: 'tirer', recrue: 'hommes', voiture_luxe: 'monter', vendeur: 'pistolet', indic: 'coffre', agression: 'alerte', descente: 'gyrophare',
 };
-/** Secondes de route de la police, une fois l'alarme de la bijouterie finie. */
-export const alarmDrive = (): number => POLICE.levels.find((l) => l.level === ACTIONS.bijouterie.policeLevel)?.arrivalDelay ?? 0;
+/** Les coups où une sonnerie appelle la police. Valeur : la note que `world` écrit, l'instant où elle se tait, puis false. L'entrepôt n'en a pas. */
+const BELLS = { bijouterie: 'alarme_bijoux', train_fret: 'alarme_train', coffre_banque: 'alarme_banque', vente_encheres: 'alarme_vente' } as const;
+export type Alarmed = keyof typeof BELLS;
+export const isAlarmed = (kind: string): kind is Alarmed => kind in BELLS;
+/** Secondes de route de la police, une fois l'alarme de ce coup finie. */
+export const alarmDrive = (kind: Alarmed): number => POLICE.levels.find((l) => l.level === ACTIONS[kind].policeLevel)?.arrivalDelay ?? 0;
 /** Le temps qui presse pendant l'action en cours. */
 export function countdown(m: MissionState): { left: number; text: string } | null {
   if (m.kind === 'livraison') {
     const left = ACTIONS.livraison.timeLimit - (m.elapsed - (m.sortie?.actionStartedAt ?? m.elapsed));
     return { left, text: 'pour livrer' };
   }
-  // Écrit par `world` : l'instant où l'alarme fait venir la police, puis false.
-  const alarm = m.memo.alarme_bijoux;
+  if (!isAlarmed(m.kind)) return null;
+  const alarm = m.memo[BELLS[m.kind]];
   // Déjà recherchée à ce niveau, ou patrouille en route : la jauge de police donne le vrai délai.
-  const { policeLevel } = ACTIONS.bijouterie;
+  const { policeLevel } = ACTIONS[m.kind];
   const known = (store.api.getState()?.police.level ?? 0) >= policeLevel || typeof m.memo.police_a === 'number';
-  if (m.kind === 'bijouterie' && typeof alarm === 'number' && !known) {
+  if (typeof alarm === 'number' && !known) {
     // La patrouille ne part qu'à la fin de l'alarme.
-    return { left: Math.max(0, alarm - m.elapsed) + alarmDrive(), text: 'avant la police' };
+    return { left: Math.max(0, alarm - m.elapsed) + alarmDrive(m.kind), text: 'avant la police' };
   }
   return null;
 }
@@ -250,7 +257,7 @@ export const canTake = (s: GameState, id: StreetId): boolean => s.unlocks.includ
 /** Mètres encore permis avant d'abandonner l'action en cours ; null quand s'éloigner ne coûte rien. */
 export function leash(m: MissionState): number | null {
   const at = m.sortie && actionSpot(m);
-  if (!at || m.kind === 'braquage' || m.kind === 'livraison') return null;
+  if (!at || m.kind === 'braquage' || m.kind === 'livraison' || inTower(m)) return null;
   const reach = m.kind === 'racket' ? ACTIONS.racket.range : MISSIONS.sortie.actionRange;
   return reach - Math.min(...team(m).filter(isActive).map((u) => distance(u.pos, at)));
 }
@@ -271,24 +278,26 @@ export function nextStop(s: GameState, m: MissionState): { pos: Vec2; label: str
   const close = Math.min(...standing.map((u) => distance(u.pos, pos)));
   if (m.kind === 'racket') return close <= ACTIONS.racket.range ? null : { pos, label: 'Le commerçant', icon: 'argent' };
   if (m.kind === 'fourgon') return { pos, label: 'Le fourgon', icon: 'coffre' };
-  if (m.kind === 'entrepot' || m.kind === 'bijouterie') {
+  if (isSiteKind(m.kind)) {
     const site = siteOf(m.kind);
-    return !site || standing.some((u) => inRect(u.pos, site.interior)) ? null : { pos: cellCenter(site.doors[0]!), label: siteName(site.id), icon: 'coffre' };
+    return !site || standing.some((u) => (site.towerId ? u.pos.level !== undefined : inRect(u.pos, site.interior))) ? null : { pos: site.towerId || !site.doors.length ? siteSpot(site) : cellCenter(site.doors[0]!), label: siteName(site.id), icon: 'coffre' };
   }
   return null;
 }
-const siteOf = (kind: 'entrepot' | 'bijouterie') => store.api.map.sites.find((x) => x.id === (kind === 'bijouterie' ? 'bijouterie' : 'entrepot_port'));
+const siteOf = (kind: SiteKind) => store.api.map.sites.find((x) => siteKind(x.id) === kind);
+/** Le coup en cours se joue sur le plan d'un immeuble. */
+export const inTower = (m: MissionState): boolean => isSiteKind(m.kind) && siteOf(m.kind)?.towerId !== undefined;
 /** Où se joue l'action en cours : là où mène la flèche, et d'où l'on mesure l'éloignement. */
 export function actionSpot(m: MissionState): Vec2 | null {
   const s = store.api.getState();
   const { map } = store.api;
+  if (isSiteKind(m.kind)) {
+    const site = siteOf(m.kind);
+    return site ? siteSpot(site) : null;
+  }
   switch (m.kind) {
     case 'prise': case 'defense': return rectCenter(zoneOf(m.streetId));
     case 'racket': return map.shops.find((x) => x.id === m.sortie?.shopId)?.door ?? null;
-    case 'entrepot': case 'bijouterie': {
-      const site = siteOf(m.kind);
-      return site ? rectCenter(site.interior) : null;
-    }
     case 'fourgon': return vehicleById(s!, m.sortie?.vehicleId ?? null)?.pos ?? null;
     case 'livraison': return m.sortie?.dropoff ? rectCenter(m.sortie.dropoff) : null;
     default: return null;

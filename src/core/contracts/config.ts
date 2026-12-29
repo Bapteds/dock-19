@@ -11,8 +11,11 @@ type Range = readonly [number, number];
 export type PlaceId = 'travail' | 'repaire' | 'domicile';
 /** Clés de `contracts.json` absentes de `ContractsData`. */
 interface More {
-  /** Délai avant l'offre suivante : la toute première, puis après un contrat réussi. */
-  offers: { first: number; after: Range };
+  /**
+   * Délai avant l'offre suivante : la toute première, puis après un contrat réussi. `near`, `nearChance` : la part des contrats à moins de tant de mètres du
+   * joueur ou d'une de ses bases. Absents : les mêmes que pour la guerre des gangs (`city.clash`).
+   */
+  offers: { first: number; after: Range; near?: number; nearChance?: number };
   relation: { driftPerMinute: number; betrayalSilence: number; allyMoney: number };
   observe: { range: number; placeRange: number; placeMult: number; facts: Record<TargetFact, number> };
   act: Record<'range' | 'leverRange' | 'cacheTime' | 'time' | 'leverTimeMult' | 'watchRange' | 'aloneRange' | 'guardRange' | 'deliverRange' | 'downTime' | 'reportGrace', number>;
@@ -28,6 +31,8 @@ interface More {
   homes: AssetId[];
   /** Bâtiment où chaque commanditaire attend. */
   contacts: Record<ClientId, string>;
+  /** La nuit, une part des contrats se remet au bar de ce lieu. Voir `handover.ts`. */
+  lagon: { venue: string; share: number; hours: Range };
   /** Distance du lieu où l'on amène quelqu'un à pied. */
   handover: Range;
   levers: Record<WeaknessId, { place: PlaceId | 'cible'; cost: number; label: string }>;
@@ -48,7 +53,7 @@ interface More {
     linkWeights: Record<LinkKind, number>; boldMult: Record<TemperId, number>; outcomes: string[];
     /** Un commanditaire trahi envoie parfois du monde. Prévenu, comme toujours. */
     client: { chance: number; kinds: VengeanceKind[]; answers: VengeanceAnswer[] };
-    squads: Partial<Record<VengeanceKind, EnemyId[]>>; rivals: Record<GangId, EnemyId[]>; car: VehicleId; clue: string; news: string;
+    squads: Partial<Record<VengeanceKind, EnemyId[]>>; /** Gangs d'origine. Les autres : `GANGS[gang].rivals`. */ rivals: Partial<Record<GangId, EnemyId[]>>; car: VehicleId; clue: string; news: string;
   };
   history: number;
 }

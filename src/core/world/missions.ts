@@ -4,7 +4,7 @@ import { ACTIONS, AI, ENEMIES, LOOT, MISSIONS, PLAYER, POLICE, STREETS } from '.
 import { afterCar, comesByCar, sendByCar } from '../ai/habit';
 import { giveOrder } from '../combat';
 import { createItem, isManAvailable, rollLoot } from '../economy';
-import { PHONE_OPEN, distance, frontOf, inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
+import { PHONE_OPEN, cellCenter, distance, frontOf, inRect, isActive, newId, rectCenter, toCell, unitById } from '../query';
 import {
   PLAYER_ID,
   type ActionKind, type Cell, type ContainerKind, type EnemyId, type EventOf, type GameEvent, type GameState, type LootContainer, type LootDrop,
@@ -17,6 +17,8 @@ import { findPath } from './geometry';
 import { CITY } from './city';
 import { clearSlots } from './garages';
 import { addHeat, raiseAlarm, stepPolice } from './police';
+import { dropGain, holdGain, loadVan, pocketGoods, takeRest, vanNear } from './prizes';
+import { addPrize, isSiteAction, isSiteBox } from './sites';
 import { searchBox, stepAction, isNewAction } from './actions';
 import { crateStreet } from './population';
 import {
@@ -94,7 +96,7 @@ export function loseStreet(ctx: SimContext, streetId: StreetId): void {
   if (!mission?.sortie) return;
   // Le gang se réinstalle : les hommes de l'assaut s'il en reste, sinon des guetteurs, tout de suite.
   const front = mission.sortie.fronts[streetId];
-  front.deployed = mission.units.some((u) => u.faction === 'gang' && u.ai?.streetId === streetId && isFighting(u));
+  front.deployed = mission.units.some((u) => u.faction === 'gang' && u.gang !== null && u.ai?.streetId === streetId && isFighting(u));
   front.refillAt = mission.elapsed;
 }
 
@@ -174,7 +176,7 @@ export const OBJECTIVES: Record<ActionKind, () => Objective[]> = {
   bijouterie: () => [objective('vider_vitrines', ACTIONS.bijouterie.showcasesToWin), objective('sortir', 1)],
   livraison: () => [objective('livrer', 1)],
   train_fret: () => [objective('fouiller_wagons', ACTIONS.train_fret.wagonsToWin), objective('sortir', 1)],
-  coffre_banque: () => [objective('ouvrir_salle', 1), objective('vider_casiers', ACTIONS.coffre_banque.lockersToWin), objective('sortir', 1)],
+  coffre_banque: () => [objective('ouvrir_salle', ACTIONS.coffre_banque.doorTime), objective('vider_casiers', ACTIONS.coffre_banque.lockersToWin), objective('sortir', 1)],
   vente_encheres: () => [objective('prendre_lots', ACTIONS.vente_encheres.lotsToWin), objective('sortir', 1)],
 };
 
@@ -329,7 +331,7 @@ function readEvents(ctx: SimContext, mission: MissionState, events: readonly Gam
         break;
       case 'search_started': {
         const box = mission.containers.find((c) => c.id === e.containerId);
-        if (box && (box.kind === 'caisse_enregistreuse' || box.kind === 'coffre_fort')) startRobbery(ctx, mission);
+        if (box && box.cell.level === undefined && (box.kind === 'caisse_enregistreuse' || box.kind === 'coffre_fort')) startRobbery(ctx, mission);
         else if (box && mission.sortie) searchBox(ctx, mission, box);
         break;
       }
@@ -394,8 +396,9 @@ function addBody(ctx: SimContext, mission: MissionState, e: EventOf<'unit_down'>
 }
 
 /** Vide un conteneur dans `mission.loot`. Null s'il est déjà ouvert : jamais deux tirages. */
-function takeLoot(ctx: SimContext, mission: MissionState, box: LootContainer): LootDrop | null {
-  if (box.opened) return null;
+function takeLoot(ctx: SimContext, mission: MissionState, box: LootContainer, unit: Unit | null): LootDrop | null {
+  // Ce qu'il avait laissé faute de place : ni tirage, ni expérience, seulement les objets.
+  if (box.opened || takeRest(ctx, mission, box, unit)) return null;
   box.opened = true;
   if (mission.sortie) {
     // La première caisse ouverte lance l'attente de la prochaine livraison.
@@ -404,25 +407,30 @@ function takeLoot(ctx: SimContext, mission: MissionState, box: LootContainer): L
     if (street && street.cratesReadyAt <= ctx.state.time.now) street.cratesReadyAt = ctx.state.time.now + MISSIONS.sortie.crateRefill;
   }
   const body = unitById(ctx.state, box.unitId);
+  // La porte de la salle des coffres : rien dedans, les casiers sont derrière.
+  if (box.kind === 'coffre_fort' && box.cell.level !== undefined) return { money: 0, materials: 0, items: [] };
   const loot = rollLoot(ctx, box.kind === 'corps' && isBoss(body?.enemy) ? 'boss' : box.kind);
+  const van = mission.sortie && box.kind === 'wagon' ? vanNear(ctx, cellCenter(box.cell)) : null, goods = mission.sortie ? addPrize(ctx, mission, box, loot, van !== null) : [];
   // Caisse vendue par l'indic : elle n'est jamais vide.
   if (box.id === ctx.state.city.memo.indic_caisse && !loot.items.length) {
     loot.items.push(createItem(ctx, ctx.rng.weighted(LOOT.itemWeights), null));
   }
   if (body?.dropItem) loot.items.push(body.dropItem);
-  mission.loot.money += loot.money;
+  if (mission.sortie && isSiteAction(mission.kind) && isSiteBox(mission.kind, box)) holdGain(mission, loot.money); else mission.loot.money += loot.money;
+  if (van) { loadVan(ctx, van, goods, loot, cellCenter(box.cell)); return loot; }
   mission.loot.materials += loot.materials;
   mission.loot.items.push(...loot.items);
+  if (goods.length) pocketGoods(ctx, mission, box, goods, unit);
   return loot;
 }
 
 function openContainer(ctx: SimContext, mission: MissionState, e: EventOf<'search_finished'>): void {
   const box = mission.containers.find((c) => c.id === e.containerId);
-  const loot = box && takeLoot(ctx, mission, box);
+  const loot = box && takeLoot(ctx, mission, box, unitById(ctx.state, e.unitId));
   if (!loot) return;
   ctx.emit({
     type: 'container_opened', containerId: box.id, unitId: e.unitId,
-    pos: { x: box.cell.cx + 0.5, z: box.cell.cz + 0.5 }, loot,
+    pos: cellCenter(box.cell), loot,
   });
 }
 
@@ -437,7 +445,7 @@ export function sweepLoot(ctx: SimContext, mission: MissionState): void {
       const owner = box.kind === 'corps' ? unitById(ctx.state, box.unitId)?.ai?.streetId : crateStreet(ctx, box);
       if (owner !== mission.streetId) continue;
     }
-    takeLoot(ctx, mission, box);
+    takeLoot(ctx, mission, box, null);
   }
 }
 
@@ -722,6 +730,7 @@ export function checkExtract(state: GameState): RejectReason | null {
 export function extract(ctx: SimContext): void {
   const mission = ctx.state.mission!;
   if (mission.sortie) {
+    dropGain(mission);
     if (mission.kind !== 'sortie') endAction(ctx, mission, 'repli');
     endSortie(ctx, mission, 'repli');
     return;
@@ -741,6 +750,7 @@ function endMission(ctx: SimContext, outcome: MissionOutcome): void {
   const { state, rng } = ctx;
   const mission = state.mission!;
   if (mission.sortie) {
+    dropGain(mission);
     if (mission.kind !== 'sortie') endAction(ctx, mission, outcome);
     endSortie(ctx, mission, outcome);
     return;
@@ -799,6 +809,9 @@ export function objectiveText(state: GameState, o: Objective): string {
       if (mission.kind === 'fourgon') return o.progress || getObjective(mission, 'ouvrir_fourgon')?.done ? "S'éloigner du fourgon" : "Puis s'éloigner";
       if (mission.kind === 'entrepot') return getObjective(mission, 'vider_entrepot')?.done ? `Sortir de l'entrepôt (${o.progress}/${o.target})` : "Puis ressortir de l'entrepôt";
       if (mission.kind === 'bijouterie') return getObjective(mission, 'vider_vitrines')?.done ? `Sortir de la bijouterie (${o.progress}/${o.target})` : 'Puis ressortir de la bijouterie';
+      if (mission.kind === 'train_fret') return getObjective(mission, 'fouiller_wagons')?.done ? `S'éloigner du train (${o.progress}/${o.target})` : "Puis s'éloigner du train";
+      if (mission.kind === 'coffre_banque') return getObjective(mission, 'vider_casiers')?.done ? `Sortir de la banque (${o.progress}/${o.target})` : 'Puis ressortir de la banque';
+      if (mission.kind === 'vente_encheres') return getObjective(mission, 'prendre_lots')?.done ? `Sortir de la salle des ventes (${o.progress}/${o.target})` : 'Puis ressortir de la salle des ventes';
       if (mission.sortie) {
         return getObjective(mission, 'ouvrir_caisse')?.done
           ? `Sortir de l'épicerie (${o.progress}/${o.target})` : "Puis ressortir de l'épicerie";
@@ -828,7 +841,7 @@ export function objectiveText(state: GameState, o: Objective): string {
     case 'vider_entrepot': return `Fouiller les caisses (${o.progress}/${o.target})`;
     case 'vider_vitrines': return `Vider les vitrines (${o.progress}/${o.target})`;
     case 'fouiller_wagons': return `Fouiller les wagons (${o.progress}/${o.target})`;
-    case 'ouvrir_salle': return o.done ? 'Salle des coffres ouverte' : 'Ouvrir la salle des coffres';
+    case 'ouvrir_salle': return o.done ? 'Salle des coffres ouverte' : `Ouvrir la salle des coffres, à ${ACTIONS.coffre_banque.doorMen} (${o.progress}/${o.target} s)`;
     case 'vider_casiers': return `Vider les casiers (${o.progress}/${o.target})`;
     case 'prendre_lots': return `Prendre les lots (${o.progress}/${o.target})`;
     case 'livrer': {

@@ -3,11 +3,12 @@
  * Hors de Preact : positions mises à jour à chaque image par `transform`, contenu 10 fois par seconde.
  */
 import type { Frame } from '../app/api';
+import { contactById, shortNameOf } from '../core/phone';
 import { callStatus } from '../core/traffic';
 import { crowdMen, homeById, homeFacts, homeState, sheetOf, streetHomesOf } from '../core/world';
 import { cellCenter, inRect, isActive, isUpstairs, rectCenter, rectDistance, unitById } from '../core/query';
 import type { CellRect, ContainerKind, GameState, MissionState, Place, Unit, Vec2 } from '../core/types';
-import { aboard, isOurs } from './cars';
+import { aboard, isOurs, vanLoot } from './cars';
 import { hero, isDirectView } from './direct';
 import { areaOf, carArea, common, faced, isHeldUp, type Area } from './faced';
 import { svg } from './glyphs';
@@ -20,7 +21,7 @@ import { canTake, firstSteps, keyOf, isThreat, nearby, nextStop, placeLabel, sen
 import { ASSETS, COMBAT, ENEMIES, GANGS, MISSIONS } from '../data';
 import { nameAt } from './tower';
 import { tied, tiedHtml } from './typo';
-import { FLAT_NAMES, HOME_NAMES, agree, clock, emptyText, isFlat, money, of } from './text';
+import { FLAT_NAMES, HOME_NAMES, agree, clock, emptyText, isFlat, money, of, siteKind } from './text';
 
 interface Tag {
   /** Lieu de la ville : un clic y amène la vue, un clic droit y envoie l'équipe. */
@@ -86,6 +87,8 @@ const SETTLE = 0.5;
  */
 const CAR_STREET = 6, CAR_GAP = 1, CAR_AHEAD = 0.2, CAR_MORE = 1.5, CAR_WAIT = 0.3;
 const NEAR = 8;
+/** Celui qui attend au rendez-vous porte son nom à cette distance, en mètres. */
+const MEET = 25;
 /** Millisecondes avant qu'un panneau effacé devant un ennemi revienne : il ne clignote pas. */
 const THROUGH = 700;
 /** Panneaux qui s'effacent devant un ennemi. Les messages du haut, non : ils passent. */
@@ -134,6 +137,8 @@ export function createOverlay(root: HTMLElement) {
   /** Dernière voiture de renfort annoncée. */
   let toldCar = -1;
   let panels: Panel[] = [];
+  /** La consigne de la zone, là où elle est vraiment posée. */
+  let zoneBox: Box | null = null;
   /** Les messages du haut, à cette image : aucune consigne ne passe dessous. */
   let top: Box | null = null;
   /** Dernier instant où un ennemi était sous ce panneau. */
@@ -333,6 +338,7 @@ export function createOverlay(root: HTMLElement) {
   }
   /** Empile les étiquettes qui se couvriraient : la plus basse reste en place, les autres montent. */
   function spread(realDt: number, me: Unit | null): void {
+    zoneBox = null;
     const solid: Slot[] = beside ? [slotOf(beside)] : [];
     if (me) solid.push({ x: lens.ox + offX(me.pos), y: lens.oy + offY(me.pos, -0.2), w: (Math.abs(lens.h) / rem) * 1.1, h: (Math.abs(lens.h) / rem) * 2.3, goal: 0 });
     if (car) solid.push(slotOf(car.box));
@@ -365,6 +371,7 @@ export function createOverlay(root: HTMLElement) {
       }
       const area = { l: t.x - half, r: t.x + half, t: foot - t.h * rem, b: foot };
       const hidden = held.some((b) => common(area, b) > 0);
+      if (t.cls.endsWith(' zone')) zoneBox = area;
       makeWay(t, area, realDt);
       if (hidden !== t.hidden) t.el.classList.toggle('efface', t.hidden = hidden);
       const drawn = t.lift > 3 ? Math.round(t.lift) : 0;
@@ -444,6 +451,8 @@ export function createOverlay(root: HTMLElement) {
   function point(marks: Mark[], squad: Unit[], refresh: boolean, realDt: number): void {
     const cx = innerWidth / 2, cy = innerHeight / 2;
     const taken: Box[] = [];
+    // La consigne de la zone se lit pendant le combat : aucune flèche ne se pose dessus.
+    const walls: Panel[] = zoneBox ? [...panels, zoneBox] : panels;
     const ease = 1 - Math.exp(-realDt * 12);
     let count = 0, names = 0;
     for (const m of marks) {
@@ -465,7 +474,7 @@ export function createOverlay(root: HTMLElement) {
       const hw = w / 2 + 1 * rem, hh = hgt / 2 + 1 * rem;
       let t = Math.min(1, (cx - hw) / Math.max(1e-6, Math.abs(dx)), (cy - hh) / Math.max(1e-6, Math.abs(dy)));
       const around = (b: Box): Box => ({ l: b.l - cx - hw, r: b.r - cx + hw, t: b.t - cy - hh, b: b.b - cy + hh });
-      for (const p of panels) t = Math.min(t, entry(dx, dy, around(p)));
+      for (const p of walls) t = Math.min(t, entry(dx, dy, around(p)));
       for (const p of taken) t = Math.min(t, entry(dx, dy, around(p)));
       const gx = cx + dx * t, gy = cy + dy * t;
       taken.push({ l: gx - w / 2 - 3, r: gx + w / 2 + 3, t: gy - hgt / 2 - 3, b: gy + hgt / 2 + 3 });
@@ -506,7 +515,7 @@ export function createOverlay(root: HTMLElement) {
       a.y += (gy - a.y) * ease;
       // En glissant autour d'un coin, elle ne doit pas passer sous le panneau.
       const ax = a.x, ay = a.y;
-      if (panels.some((p) => ax > p.l - hw && ax < p.r + hw && ay > p.t - hh && ay < p.b + hh)) { a.x = gx; a.y = gy; }
+      if (walls.some((p) => ax > p.l - hw && ax < p.r + hw && ay > p.t - hh && ay < p.b + hh)) { a.x = gx; a.y = gy; }
       a.el.style.transform = `translate(${Math.round(a.x)}px, ${Math.round(a.y)}px) translate(-50%, -50%)`;
       const len = Math.max(1, Math.hypot(dx, dy)), ux = Math.abs(dx) / len, uy = Math.abs(dy) / len;
       const reach = Math.min((w / 2 + (TIP * ux + TIP_SIDE * uy) * rem) / Math.max(1e-6, Math.abs(dx)), (hgt / 2 + (TIP * uy + TIP_SIDE * ux) * rem) / Math.max(1e-6, Math.abs(dy)));
@@ -810,6 +819,10 @@ export function createOverlay(root: HTMLElement) {
             tag(`u${u.id}`, `tag-homme ${on ? 'choisi' : ''}`, at(u, frame.alpha), 2.05, Math.max(hurt ? 1.8 : 0.9, wide + 0.4), hurt ? 1.25 : 0.95,
               () => `<b>${n}</b>${hurt ? life(u) : ''}`, refresh).side = 0;
           }
+        } else if (u.memo.rendezvous !== undefined && u.life === 'actif' && me && isUpstairs(me.pos) === isUpstairs(u.pos) && (isUpstairs(me.pos) || Math.hypot(u.pos.x - me.pos.x, u.pos.z - me.pos.z) < MEET)) {
+          // Celui qui l'attend : son nom, dans le même lieu ou tout près.
+          const who = contactById(frame.state, String(u.memo.rendezvous)), name = who ? shortNameOf(frame.state, who) : u.name;
+          tag(`u${u.id}`, 'tag-homme attend', at(u, frame.alpha), 2.05, wide(name) + 0.4, 0.95, () => `<b>${safe(name)}</b>`, refresh).side = 0;
         } else if (u.life === 'actif' && u.faction !== 'civil' && (u.hp < u.stats.maxHp || frame.view.hoveredUnitId === u.id)) {
           tag(`u${u.id}`, `tag-ennemi ${u.faction}`, at(u, frame.alpha), 2.05, 1.8, 0.2, () => life(u), refresh);
         }
@@ -831,8 +844,10 @@ export function createOverlay(root: HTMLElement) {
         const known = v.wanted && !v.disguised;
         const pos = { x: v.prevPos.x + (v.pos.x - v.prevPos.x) * frame.alpha, z: v.prevPos.z + (v.pos.z - v.prevPos.z) * frame.alpha };
         const on = crew.some((u) => frame.view.selectedUnitIds.includes(u.id));
-        tag(`v${v.id}`, `tag-voiture ${on ? 'choisi' : ''} ${crew.length ? '' : 'vide'}`, pos, ASSETS[v.model].size[1] + 0.5, known ? 2.7 : 1.4, 1.3,
-          () => `${known ? `<em>${svg('gyrophare')}</em>` : ''}<b>${crew.length || svg('monter')}</b>`, refresh);
+        // Le butin chargé se dit en clair de près, d'une icône plus loin.
+        const loot = vanLoot(v), close = loot !== null && squad.some((u) => isActive(u) && Math.hypot(u.pos.x - v.pos.x, u.pos.z - v.pos.z) < NOTICE);
+        tag(`v${v.id}`, `tag-voiture ${on ? 'choisi' : ''} ${crew.length || loot ? '' : 'vide'}`, pos, ASSETS[v.model].size[1] + 0.5, (known ? 2.7 : 1.4) + (close ? 11.5 : loot ? 1.3 : 0), 1.3,
+          () => `${known ? `<em>${svg('gyrophare')}</em>` : ''}<b>${crew.length || svg('monter')}</b>${loot ? svg('stock') : ''}${close ? '<small>Butin dedans, ramène-la</small>' : ''}`, refresh);
       }
       for (const c of mission.containers) {
         if (c.opened) continue;
@@ -870,7 +885,7 @@ export function createOverlay(root: HTMLElement) {
         if (p.kind === 'rue' && mission.sortie?.actionStartedAt != null && p.streetId === mission.streetId && mission.kind !== 'braquage') continue;
         // L'épicerie a déjà son étiquette ; son commerce n'en prend une que s'il appelle.
         if (p.kind === 'commerce' && p.ref === 'epicerie' && frame.state.shops.epicerie.callUntil === null) continue;
-        if (p.kind === 'site' && mission.kind === (p.ref === 'bijouterie' ? 'bijouterie' : 'entrepot')) continue;
+        if (p.kind === 'site' && mission.kind === siteKind(p.ref!)) continue;
         if (p.kind === 'livraison' && goal?.key === 'etape') continue;
         const { name, note, icon, tone, height } = placeLabel(frame.state, p);
         if (p.kind === 'commerce' && !note && !squad.some((u) => isActive(u) && Math.hypot(u.pos.x - p.pos.x, u.pos.z - p.pos.z) < SHOP_NEAR)) continue;

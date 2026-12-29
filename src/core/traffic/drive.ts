@@ -238,7 +238,7 @@ function wriggle(ctx: SimContext, v: Vehicle, dir: number, steer: number): boole
  * sens sans lequel il n'y a pas d'entrée à refaire. `jump` : au-delà, elle a été déplacée, la trace ne vaut plus rien. `loop`, `loopTurn` :
  * revenue à une place connue, elle oublie le détour. `slack` : jeu entre deux places. `sure` : forcée depuis ce temps, une voie libre se vérifie de près.
  */
-const TRAIL = { step: 0.1, turn: 0.12, most: 300, after: 1.5, twice: 3, gain: 0.6, back: 3, least: 0.5, jump: 3, loop: 0.08, loopTurn: 0.06, slack: 0.01, sure: 3 };
+const TRAIL = TRAFFIC.trail;
 /** Dernière trace lue de chaque voiture : se déduit de `memo.trace`. */
 const trails = new WeakMap<Vehicle, { text: string; list: Pose3[] }>();
 const writePose = (p: Pose3): string => `${p.x.toFixed(3)},${p.z.toFixed(3)},${p.h.toFixed(3)}`;

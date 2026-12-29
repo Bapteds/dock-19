@@ -1,13 +1,13 @@
 /** Dessin partagé par les deux cartes. Toute position passe par `toMap` : le repère du monde lui-même en est tiré. */
 import { alongRoute, districtOf, exitsOf, isDistrictKnown, isPlaceKnown, nextExit, timeLeft, toMap } from '../../core/nav';
 import { V4_OPEN, rectCenter } from '../../core/query';
-import { lineOf, nearest, pointOn, ROAD_ENDS } from '../../core/world';
+import { beside, lineOf, nearest, pointOn, ROAD_ENDS } from '../../core/world';
 import { landOf } from './land';
-import type { CellRect, DistrictId, GameState, GangId, MapDef, MapObject, MapView, Vec2, WayDef } from '../../core/types';
-import { DISTRICTS, GANGS } from '../../data';
+import type { CellRect, DistrictId, GameState, GangId, MapDef, MapObject, MapView, StreetId, Vec2, WayDef } from '../../core/types';
+import { DISTRICTS, GANGS, STREETS } from '../../data';
 import { glyph } from '../glyphs';
 import { store } from '../store';
-import { C, GANG_COLORS, chunksIn, isMain, type Level } from './base';
+import { C, GANG_COLORS, GANG_INKS, chunksIn, isMain, type Level } from './base';
 import { CRESTS } from './blips';
 import { FONT, dpr, label, stamp, widthOf } from './marks';
 
@@ -39,6 +39,30 @@ export function visible(view: MapView, r: { x: number; z: number; w: number; d: 
   const c = toMap(view, { x: r.x + r.w / 2, z: r.z + r.d / 2 }), far = (Math.hypot(r.w, r.d) / 2) * view.scale;
   return c.x > -far && c.y > -far && c.x < view.width + far && c.y < view.height + far;
 }
+/** Le sol d'une rue à prendre : la bande de la vieille ville, ou la vraie forme d'une rue neuve, trottoirs compris. */
+interface Turf { x: number; z: number; w: number; d: number; path: Path2D }
+let turf: { map: MapDef; of: Map<StreetId, Turf> } | null = null;
+function turfOf(map: MapDef, id: StreetId): Turf {
+  if (turf?.map !== map) turf = { map, of: new Map() };
+  let t = turf.of.get(id);
+  if (t) return t;
+  const { band, districtId } = map.streets[id], path = new Path2D(), lines = map.districts.find((d) => d.id === districtId)?.contour ? map.ways.find((w) => w.name === STREETS[id].name)?.lines : undefined;
+  const own = map.laid.streets.filter((s) => lines?.some((l) => l.street === s.id) && districtOf(map, pointOn(lineOf(s.path), s.length / 2)) === districtId), at: Vec2[] = [], tips = own.map((s) => [s.path[0]!, s.path[s.path.length - 1]!]);
+  own.forEach((s, n) => {
+    // Un bout qui touche un autre morceau de la même rue va jusqu'à lui ; les autres s'arrêtent au croisement.
+    const joined = (p: Vec2) => tips.some((o, i) => i !== n && o.some((q) => Math.hypot(q.x - p.x, q.z - p.z) < 1)), line = lineOf(s.path), a = joined(tips[n]![0]!) ? 0 : s.mouth[0], b = joined(tips[n]![1]!) ? line.length : s.mouth[1];
+    const ring = [...beside(line, s.curb[0] - s.walk[0], a, b), ...beside(line, s.curb[1] + s.walk[1], a, b).reverse()];
+    ring.forEach((p, i) => (i ? path.lineTo(p.x, p.z) : path.moveTo(p.x, p.z)));
+    path.closePath();
+    at.push(...ring);
+  });
+  if (at.length) {
+    const xs = at.map((p) => p.x), zs = at.map((p) => p.z), x = Math.min(...xs), z = Math.min(...zs);
+    t = { x, z, w: Math.max(...xs) - x, d: Math.max(...zs) - z, path };
+  } else { path.rect(band.cx, band.cz, band.w, band.d); t = { x: band.cx, z: band.cz, w: band.w, d: band.d, path }; }
+  turf.of.set(id, t);
+  return t;
+}
 export function ground(g: G, s: GameState, view: MapView, level: Level): void {
   const { map } = store.api;
   g.fillStyle = C.vide;
@@ -64,32 +88,37 @@ export function ground(g: G, s: GameState, view: MapView, level: Level): void {
     // Qui tient la rue, et les hachures d'une rue disputée.
     const clash = s.city.clash, m = s.mission;
     for (const id of map.streetIds) {
-      const { band, districtId } = map.streets[id], street = s.streets[id];
-      if (!isDistrictKnown(s, districtId) || !visible(view, { x: band.cx, z: band.cz, w: band.w, d: band.d })) continue;
+      const street = s.streets[id];
+      if (!isDistrictKnown(s, map.streets[id].districtId)) continue;
+      const land = turfOf(map, id);
+      if (!visible(view, land)) continue;
       const mine = street.owner === 'joueur', color = mine ? C.equipe : GANG_COLORS[street.gang];
       g.globalAlpha = mine ? 0.42 : 0.4;
       g.fillStyle = color;
-      g.fillRect(band.cx, band.cz, band.w, band.d);
+      g.fill(land.path);
       const taking = m?.streetId === id && (m.kind === 'prise' || m.kind === 'defense'), war = clash?.streetId === id;
       if (!street.attack?.warned && !taking && !war) { g.globalAlpha = 1; continue; }
       g.save();
-      g.beginPath();
-      g.rect(band.cx, band.cz, band.w, band.d);
-      g.clip();
+      g.clip(land.path);
       g.globalAlpha = 0.9;
       g.strokeStyle = war && clash ? GANG_COLORS[clash.attacker] : mine ? GANG_COLORS[street.gang] : C.equipe;
       // Trait et écart constants à l'écran.
       const gap = 11 / view.scale;
       g.lineWidth = 3.2 / view.scale;
       g.beginPath();
-      for (let v = -band.d; v < band.w; v += gap) { g.moveTo(band.cx + v, band.cz + band.d); g.lineTo(band.cx + v + band.d, band.cz); }
+      for (let v = -land.d; v < land.w; v += gap) { g.moveTo(land.x + v, land.z + land.d); g.lineTo(land.x + v + land.d, land.z); }
       g.stroke();
       g.restore();
     }
     g.globalAlpha = 1;
   });
 }
-/** L'emblème du gang, sur la zone à prendre. */
+/** La couronne d'un chef encore debout, sur une grille de 24. */
+export const CROWN = 'M3 19V6l5 5 4-7 4 7 5-5v13z';
+/** La rue où se tient le chef du quartier, tant qu'il n'est pas battu. */
+export const chiefIn = (s: GameState, id: StreetId): boolean => { const d = store.api.map.districts.find((o) => o.bossStreet === id); return !!d && !s.districts[d.id].bossBeaten; };
+/** L'emblème du gang, sur la zone à prendre, et une couronne si son chef y est encore. */
+const crown = new Path2D(CROWN);
 export function crests(g: G, s: GameState, view: MapView, size: number, field: Field): void {
   const { map } = store.api;
   for (const id of map.streetIds) {
@@ -97,17 +126,30 @@ export function crests(g: G, s: GameState, view: MapView, size: number, field: F
     if (street.owner === 'joueur' || !isDistrictKnown(s, map.streets[id].districtId)) continue;
     const p = toMap(view, rectCenter(map.streets[id].captureZone));
     if (p.x < -size || p.y < -size || p.x > view.width + size || p.y > view.height + size) continue;
-    const image = glyph(CRESTS[GANGS[street.gang].crest]!, GANG_COLORS[street.gang]);
+    const ink = GANG_INKS[street.gang], image = glyph(CRESTS[GANGS[street.gang].crest]!, ink);
     if (!image) continue;
     g.beginPath();
     g.arc(p.x, p.y, size * 0.72, 0, Math.PI * 2);
     g.fillStyle = 'rgb(11 13 18 / .88)';
     g.fill();
-    g.strokeStyle = GANG_COLORS[street.gang];
+    g.strokeStyle = ink;
     g.lineWidth = 1;
     g.stroke();
     g.drawImage(image, p.x - size / 2, p.y - size / 2, size, size);
     field.take(p.x, p.y, size * 0.7);
+    if (!chiefIn(s, id)) continue;
+    const k = Math.max(0.42, size / 34);
+    g.save();
+    g.translate(p.x - 12 * k, p.y - size * 0.72 - 19 * k);
+    g.scale(k, k);
+    g.lineWidth = 5;
+    g.lineJoin = 'round';
+    g.strokeStyle = C.noir;
+    g.fillStyle = ink;
+    g.stroke(crown);
+    g.fill(crown);
+    g.restore();
+    field.take(p.x, p.y - size * 0.72 - 9 * k, 9 * k);
   }
 }
 
@@ -208,7 +250,7 @@ export function wayNames(g: G, s: GameState, view: MapView, size: number, field:
   g.globalAlpha = 1;
 }
 /** Où écrire le nom d'un quartier : au milieu, sinon autour. */
-const AROUND = [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, 1], [1, -1], [-1, 1], [0, -2], [0, 2]] as const;
+const AROUND = [[0, 0], [0, -1], [0, 1], [-1, 0], [1, 0], [-1, -1], [1, 1], [1, -1], [-1, 1], [0, -2], [0, 2], [-2, 0], [2, 0], [-2, 1], [2, 1], [-2, -1], [2, -1], [-3, 0], [3, 0]] as const;
 /** `far` : la ville entière à l'écran, le nom seul. `all` faux : seulement les quartiers inconnus. */
 export function districtNames(g: G, s: GameState, view: MapView, size: number, field: Field, all: boolean, far = false): void {
   const { map } = store.api, { districts } = landOf(map);
@@ -224,7 +266,7 @@ export function districtNames(g: G, s: GameState, view: MapView, size: number, f
     const p = AROUND.map(([x, y]) => ({ x: m.x + x * size * 2.6, y: m.y + y * size * 1.7 })).find((q) => field.text(q.x, q.y, width, size * (more ? 3.1 : far ? 1.5 : 2.4)));
     if (!p) return;
     label(g, text, p.x, p.y - (far ? 0 : size * 0.35), size * 1.35, known ? C.texte : C.doux, 'center', 700);
-    if (note) label(g, note, p.x, p.y + size * 0.72, size * 0.8, gangs.length === 1 ? GANG_COLORS[gangs[0]!] : C.doux);
+    if (note) label(g, note, p.x, p.y + size * 0.72, size * 0.8, gangs.length === 1 ? GANG_INKS[gangs[0]!] : C.doux);
     if (more) label(g, more, p.x, p.y + size * 1.6, size * 0.75, C.doux);
   });
 }
@@ -278,7 +320,7 @@ export function exitSigns(g: G, view: MapView, size: number, field: Field): void
   for (const { name, pos } of signsOf(store.api.map)) {
     const text = `Sortie ${name}`, width = widthOf(g, text, size) + size * 0.9, m = toMap(view, pos), h = size * 1.5;
     if (m.x < -60 || m.y < -30 || m.x > view.width + 60 || m.y > view.height + 30) continue;
-    const p = [[0, 0], [0, -1.7], [0, 1.7], [1, -1.2], [-1, -1.2], [1, 1.2], [-1, 1.2], [0, -3], [0, 3]].map(([x, y]) => ({ x: m.x + (x! * width) / 1.7, y: m.y + y! * size })).find((q) => q.x > width / 2 && q.x < view.width - width / 2 && field.text(q.x, q.y, width, h));
+    const p = [[0, 0], [0, -1.7], [0, 1.7], [1, -1.2], [-1, -1.2], [1, 1.2], [-1, 1.2], [0, -3], [0, 3]].map(([x, y]) => ({ x: m.x + (x! * width) / 1.7, y: m.y + y! * size })).find((q) => q.x > width / 2 && q.x < view.width - width / 2 && q.y > h / 2 && q.y < view.height - h / 2 && field.text(q.x, q.y, width, h));
     if (!p) continue;
     g.beginPath();
     g.roundRect(p.x - width / 2, p.y - h / 2, width, h, 3);

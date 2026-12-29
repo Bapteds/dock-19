@@ -7,19 +7,22 @@
  * ce qui est là (du plus proche au plus lointain), observer, demander un numéro, menacer quelqu'un sans le viser, arrêter. Tout ce qui est possible passe avant tout ce qui est refusé.
  * Dans un immeuble : la porte, la cabine ou l'escalier qu'il regarde passe devant, puis le plus proche ; le gardien et les habitants après. L'escalier continue dans le même sens.
  * Jamais d'un seul appui : menacer quelqu'un sans le viser, commerçant compris (T). Saluer : seulement si rien d'autre n'est possible sous E.
+ * Offrir un cadeau à un ami : après ce qui s'ouvre, se soigne ou se porte, avant saluer, qui reste le choix suivant. Une sorte de cadeau par choix.
+ * Butin d'un gros coup, en client dans un lieu ouvert : sous T tant que le coup n'est pas commencé.
  * Chez un ami qui reçoit : fouiller seulement sous T. Voler un véhicule, garé, occupé ou exposé : toujours sous T ; reprendre le sien ou celui de l'équipe : sous E. Entre deux meubles : celui qu'il regarde, puis le plus proche.
  * Dans un lieu ouvert, en client : manger ou voir la voiture d'abord, fouiller ou voler seulement sous T.
  * « Rentrer » mène ce qui est là, sauf devant ce qui fait avancer une action en cours ou un contrat.
  * Retiré : cambrioler ou observer un bien à soi ; observer pendant une entrée ou une fouille ; observer sans être à la porte ni tourné vers la maison ; voler une voiture
  * qu'on ne fait que longer ; tout ce qui ne sert pas au combat quand un ennemi est proche ; ce qui est refusé parce qu'il n'y a rien à faire.
  */
-import { PLAYER } from '../../data';
+import { PHONE, PLAYER } from '../../data';
 import { angleDelta, areHostile, distance, headingTo, inRect, isActive, isUpstairs, rectDistance, vehicleById, untilt } from '../query';
 import { isSellerOpen } from '../property/dealers';
 import { reachGap } from '../traffic';
 import type { Command, ContainerKind, GameState, MapDef, MissionKind, PropertyDef, RejectReason, Unit, Vec2 } from '../types';
 import { apart, getMap, homeById, homeFacts, housesOf, inHome, interiorOf, isVenueOpen, lineOfSight, toHome, venueAt } from '../world';
 import { flatLookedAt, passageGap } from './floors';
+import { isPrize } from './heist';
 import { playerUnit } from './move';
 
 export const TIER = { defendre: -1, corps: 0, argent: 1, vise: 2, butin: 3, secours: 4, ici: 5, observer: 6, arreter: 7, refus: 10 } as const;
@@ -228,6 +231,8 @@ function place(state: GameState, map: MapDef, unit: Unit, c: Command | null, at:
       return { tier: ici, gap: reach <= PORCH ? AHEAD + reach / 10 : reach };
     }
     case 'call_taxi': return { tier: ici, gap: (c.vehicleId === undefined ? null : carGap(state, unit, c.vehicleId)) ?? gap };
+    // Après tout ce qui s'ouvre, se soigne ou se porte ; avant observer, demander un numéro et saluer. Le moins cher d'abord.
+    case 'give': return { tier: TIER.observer, gap: -1 / (1 + giftPrice(state, c.goodId)) };
     case 'greet': return { tier: TIER.observer, gap: 3 * LAST + gap };
     // Il est venu pour ça : conclure passe devant le comptoir et la porte d'à côté.
     case 'phone_settle': return { tier: ici, gap: AHEAD + gap / 10 };
@@ -247,6 +252,7 @@ function place(state: GameState, map: MapDef, unit: Unit, c: Command | null, at:
 /** Caisses que demande chaque action. Une fois ouvertes, il reste à sortir : rentrer redevient le but. */
 const BOXES: Partial<Record<MissionKind, readonly ContainerKind[]>> = {
   braquage: ['caisse_enregistreuse', 'coffre_fort'], entrepot: ['caisse_contrebande'], bijouterie: ['vitrine_bijoux'], fourgon: ['caisse_fonds'],
+  train_fret: ['wagon'], coffre_banque: ['coffre_fort', 'casier_banque'], vente_encheres: ['lot_encheres'],
 };
 /** Fait avancer l'action en cours : monter dans la camionnette à livrer, vider ses caisses, s'occuper d'un blessé. */
 function advances({ mission }: GameState, c: Command | null): boolean {
@@ -256,6 +262,17 @@ function advances({ mission }: GameState, c: Command | null): boolean {
   if (order.type !== 'ramasser') return HELP.has(order.type) || order.type === 'deposer';
   const box = mission.containers.find((b) => b.id === order.containerId);
   return !!box && !!BOXES[mission.kind]?.includes(box.kind);
+}
+/** Prix d'un cadeau du sac, en comptoir. */
+function giftPrice({ player }: GameState, goodId: number): number {
+  const kind = player.bag.find((g) => g.id === goodId)?.kind, gifts: Partial<Record<string, { price: number }>> = PHONE.friends.gifts;
+  return (kind && gifts[kind]?.price) || 0;
+}
+/** Le butin d'un coup pas encore commencé. */
+function isUntouched({ mission }: GameState, c: Command | null): boolean {
+  if (mission?.kind !== 'sortie' || c?.type !== 'order' || c.order.type !== 'ramasser') return false;
+  const { containerId } = c.order, box = mission.containers.find((b) => b.id === containerId);
+  return !!box && isPrize(box);
 }
 function carGap(state: GameState, unit: Unit, id: number): number | null {
   const car = vehicleById(state, id);
@@ -307,7 +324,7 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
     const car = c && carOf(state, map, c), theft = car?.theft === true || c?.type === 'take_display_car';
     if (car?.theft && !fight && walksPast(state, unit, car.gap)) continue;
     // Voler un véhicule est toujours un délit : sous T, même s'il n'y a rien d'autre à faire. En client ou invité, fouiller aussi.
-    const crime = theft || ((customer || guest) && c?.type === 'search_furniture');
+    const crime = theft || ((customer || guest) && c?.type === 'search_furniture') || (customer && isUntouched(state, c));
     const { tier, gap: near } = place(state, map, unit, c, o.pos, fight);
     // Le meuble regardé passe devant les autres, avec assez d'écart pour prendre la touche à celui déjà affiché.
     const far = gazed && c?.type === 'search_furniture' && c.index !== gazed.index ? Math.max(near, gazed.gap + STICKY + near / LAST) : near;
@@ -328,7 +345,7 @@ export function rankOffers<T extends Rankable>(state: GameState, offers: readonl
   const first = holding ? found.findIndex((o) => !o.aside) : 0;
   if (first > 0) found.unshift(...found.splice(first, 1));
   // Saluer ne prend la touche à rien : ce qui est refusé ou rangé sous T ne compte pas. Derrière la défense de la rue, il reste le second choix.
-  const isGreeting = (o: Rankable) => o.command?.type === 'greet', busy = found.some((o) => !o.aside && o.tier < TIER.refus && o.tier !== TIER.defendre && !isGreeting(o));
+  const isGreeting = (o: Rankable) => o.command?.type === 'greet', busy = found.some((o) => !o.aside && o.tier < TIER.refus && o.tier !== TIER.defendre && !isGreeting(o) && o.command?.type !== 'give');
   return found.filter((o) => {
     if (busy && isGreeting(o)) return false;
     const key = o.command ? JSON.stringify(o.command) : o.id;

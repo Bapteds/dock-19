@@ -18,6 +18,8 @@ import { applyWorldCommand, checkOuting, checkWorldCommand, endOuting, getMap, i
 import { announce, applyArrest, checkArrest, drivesOff, isArrested, readCaught, seize } from './arrest';
 import { applyBody, checkBody, dropBody, stepBody } from './body';
 import { stepFloor } from './floors';
+import { stepVault } from './heist';
+import { underThreat } from './rank';
 import { carsAround, hasSurrendered, idleIntent, intentOf, isDirect, isHeld, movePlayerOn, playerSpeed, playerUnit } from './move';
 import { announceOutfit, applyOutfit, checkOutfit } from './outfit';
 import { applyHand, checkHand } from './weapons';
@@ -29,6 +31,7 @@ export {
 export { sentenceOf } from './arrest';
 export { addGood, bagRoom, bagSize, dropKey, giveKey, giveSupply, hasSupply, takeGoods } from './bag';
 export { createPredictor, type Predictor } from './predict';
+export { vaultPause } from './heist';
 export { interactionsOf } from './interactions';
 export { TIER, homeLookedAt, mainOffer, rankOffers, underThreat, type Rankable, type Ranked } from './rank';
 export type { DirectAim } from '../combat/direct';
@@ -48,7 +51,7 @@ export function playerAim(state: GameState): DirectAim | null {
 }
 
 /** Notes de `player.memo` qui ne valent que pour une sortie. */
-const OUTING_NOTES = ['appui', 'tenuX', 'tenuZ', 'libreA', 'pasA', 'sortieA', 'tombeA', 'tombeX', 'tombeZ', 'rendu', 'etage', 'sens'] as const;
+const OUTING_NOTES = ['appui', 'tenuX', 'tenuZ', 'libreA', 'pasA', 'sortieA', 'tombeA', 'tombeX', 'tombeZ', 'rendu', 'etage', 'sens', 'salle', 'salleAvant'] as const;
 
 /** Commandes sans objet dans un lieu public fermé. */
 const NO_INSIDE: ReadonlySet<PlayerCommand['type']> = new Set<PlayerCommand['type']>([
@@ -104,6 +107,7 @@ export function stepPlayer(ctx: SimContext): void {
     unit.order = null;
     unit.path = [];
   }
+  stepVault(ctx, unit, () => underThreat(state));
   const intent = intentOf(state);
   if (isDirect(state, unit)) {
     const body = { pos: unit.pos, velocity: player.velocity, heading: unit.heading };

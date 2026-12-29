@@ -194,7 +194,7 @@ function squadOf(ctx: SimContext, v: Vengeance): { squad: EnemyId[]; gang: GangI
   if (v.kind !== 'alliance') return { squad: X.squads[v.kind] ?? [], gang: null };
   const { streets } = ctx.state, held = ctx.map.streetIds.filter((id) => streets[id].owner === 'gang').map((id) => streets[id].gang);
   const gang = ctx.rng.pick(held.length ? held : GANG_IDS);
-  return { squad: GANGS[gang].rivals ?? X.rivals[gang], gang };
+  return { squad: GANGS[gang].rivals ?? X.rivals[gang] ?? X.squads.embuscade ?? [], gang };
 }
 function strike(ctx: SimContext, mission: MissionState | null, v: Vengeance): void {
   const { state, map } = ctx, me = chief(state);

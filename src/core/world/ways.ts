@@ -19,7 +19,8 @@ export function buildWays(laid: readonly LaidStreet[]): WayDef[] {
     id: 'place_marche', name: NAV.ways.place_marche, kind: 'place', band: { ...STREET_PLAN.place_marche.band }, axis: 'x',
     streetId: 'place_marche', closed: true,
   });
-  // Rues en ligne : un même nom ne fait qu'une voie, qui porte celui de sa première rue.
+  // Rues en ligne : un même nom ne fait qu'une voie, qui porte celui de sa première rue. La rue à prendre, elle, peut être n'importe lequel de ses morceaux.
+  const frontOf = (id: string): StreetId | null => (STREETS.has(id) ? id as StreetId : FRONTS.get(id) ?? null);
   const named = new Map<string, WayDef>();
   for (const s of laid) {
     const half = Math.max(-s.curb[0] + s.walk[0], s.curb[1] + s.walk[1]), xs = s.path.map((p) => p.x), zs = s.path.map((p) => p.z), line = { street: s.id, points: s.path, half };
@@ -29,10 +30,11 @@ export function buildWays(laid: readonly LaidStreet[]): WayDef[] {
       const b = known.band;
       x0 = Math.min(x0, b.cx); z0 = Math.min(z0, b.cz); x1 = Math.max(x1, b.cx + b.w); z1 = Math.max(z1, b.cz + b.d);
       known.lines!.push(line);
+      known.streetId ??= frontOf(s.id);
     }
     const band = { cx: x0, cz: z0, w: x1 - x0, d: z1 - z0 }, axis = band.w > band.d ? 'x' as const : 'z' as const;
     if (known) { Object.assign(known, { band, axis }); continue; }
-    const way: WayDef = { id: s.id, name: s.name, kind: s.id === 'quai_brumes' ? 'quai' : s.kind === 'avenue' || s.kind === 'autoroute' || s.kind === 'chemin' ? s.kind : 'rue', band, axis, lines: [line], streetId: STREETS.has(s.id) ? s.id as StreetId : FRONTS.get(s.id) ?? null, closed: s.kind === 'chemin' };
+    const way: WayDef = { id: s.id, name: s.name, kind: s.id === 'quai_brumes' ? 'quai' : s.kind === 'avenue' || s.kind === 'autoroute' || s.kind === 'chemin' ? s.kind : 'rue', band, axis, lines: [line], streetId: frontOf(s.id), closed: s.kind === 'chemin' };
     named.set(s.name, way);
     ways.push(way);
   }
@@ -77,7 +79,7 @@ export function buildEntrances(map: MapDef): EntranceDef[] {
     const plan = quarterPlanOf(b.id);
     if (plan?.blind) continue;
     const home = homeById(map, b.id), middle = rectCenter(b.rect), f = facing(b);
-    const site = map.sites.find((s) => s.buildingId === b.id), property = map.properties.find((p) => p.buildingId === b.id);
+    const site = map.sites.find((s) => s.buildingId === b.id && s.doors.length > 0 && !s.towerId), property = map.properties.find((p) => p.buildingId === b.id);
     const relay = map.relays.find((r) => r.buildingId === b.id), shop = map.shops.find((s) => s.buildingId === b.id);
     /** À un mètre du mur avant (`side` 1) ou arrière (-1), décalé de `aside`. */
     const facade = (side: 1 | -1, aside: number): Vec2 => {

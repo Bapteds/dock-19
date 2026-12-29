@@ -87,8 +87,9 @@
     "counters": [["bar", "manger", [1, 6], [1, 4, 0]], ["piste", "danser", [8, 5], null], ["carre", "blanchir", [5, 2], [5, 0, 0]]],
     "spots": [
       ["danse", 7, 2, 1], ["danse", 9, 3, 0], ["danse", 8, 4, 2], ["danse", 10, 4, 3], ["danse", 7, 5, 1], ["danse", 9, 5, 2], ["danse", 10, 2, 0], ["danse", 8, 3, 1],
-      ["client", 3, 6, 2], ["client", 4, 6, 1], ["client", 2, 7, 2], ["client", 4, 7, 1], ["client", 11, 3, 3], ["client", 11, 5, 3], ["client", 12, 4, 3], ["client", 10, 7, 2],
-      ["vigile", 5, 8, 1], ["vigile", 7, 8, 3], ["ronde", 6, 4, 1], ["ronde", 11, 6, 3], ["ronde", 3, 7, 2]
+      ["client", 3, 6, 2], ["client", 4, 6, 1], ["client", 2, 7, 2], ["client", 4, 7, 1], ["client", 11, 3, 3], ["client", 11, 5, 3], ["client", 12, 4, 3], ["assis", 10, 7, 2],
+      ["vigile", 5, 8, 1], ["vigile", 7, 8, 3], ["ronde", 6, 4, 1], ["ronde", 11, 6, 3], ["ronde", 3, 7, 2],
+      ["assis", 9, 7, 2], ["assis", 0, 7, 2], ["assis", 1, 7, 2]
     ]
   },
   "terrasses_salle_sport": {
@@ -144,11 +145,12 @@
     "rooms": [["entree", 0, 0, 26, 12]], "doors": [],
     "furniture": [
       ["lieu_accueil", 13, 1, 0, "caisse"], ["lieu_accueil", 16, 1, 0], ["imm_tapis_hall", 12.5, 7, 0], ["imm_grande_plante", 0, 11, 0], ["imm_grande_plante", 25, 11, 0],
-      ["fauteuil", 3, 10, 1], ["imm_table_basse", 4, 10, 0], ["fauteuil", 6, 10, 3], ["fauteuil", 19, 10, 1], ["imm_table_basse", 20, 10, 0], ["fauteuil", 22, 10, 3], ["statue", 11, 0, 0], ["statue", 20, 0, 0]
+      ["fauteuil", 3, 10, 2], ["imm_table_basse", 4, 10, 0], ["fauteuil", 6, 10, 2], ["fauteuil", 19, 10, 2], ["imm_table_basse", 20, 10, 0], ["fauteuil", 22, 10, 2], ["statue", 11, 0, 0], ["statue", 20, 0, 0]
     ],
     "counters": [["accueil", "chambre", [14, 2], [14, 0, 0]]],
     "spots": [
-      ["client", 4, 9, 2], ["client", 21, 9, 2], ["client", 6, 7, 1], ["client", 17, 3, 2], ["client", 9, 10, 1], ["client", 17, 6, 3], ["vigile", 15, 11, 3], ["ronde", 3, 8, 1], ["ronde", 13, 6, 2], ["ronde", 22, 8, 2]
+      ["client", 4, 9, 2], ["client", 21, 9, 2], ["client", 6, 7, 1], ["client", 17, 3, 2], ["client", 9, 10, 1], ["client", 17, 6, 3], ["vigile", 15, 11, 3], ["ronde", 3, 8, 1], ["ronde", 13, 6, 2], ["ronde", 22, 8, 2],
+      ["assis", 3, 9, 2], ["assis", 6, 9, 2], ["assis", 19, 9, 2], ["assis", 22, 9, 2]
     ]
   },
   "terrasses_grande_galerie": {
@@ -191,5 +193,6 @@
       ["supermarche", 0, 0, 18, 10, [10, 10, 6, 1]], ["restaurant", 19, 0, 11, 6, [22, 6, 5, 1]], ["parfums", 31, 4, 7, 6, [33, 10, 3, 1]], ["vetements", 0, 20, 12, 9, [4, 19, 5, 1]],
       ["electronique", 13, 22, 6, 7, [14, 21, 4, 1], "aise"], ["bijoux", 32, 21, 6, 8, [33, 20, 3, 1], "luxe"], ["sport", 39, 19, 11, 10, [41, 18, 6, 1]]
     ]
-  }
+  },
+  "vieille_bloc_ville_60": {"at": [1, 1], "size": [16, 24], "door": 8, "back": 12, "rooms": [["reserve", 0, 0, 16, 6], ["entree", 0, 7, 16, 17]], "doors": [["z", 3, 6], ["z", 12, 6]], "furniture": [["lieu_accueil", 7, 9, 2], ["imm_banc_hall", 2, 12, 2], ["imm_banc_hall", 5, 12, 2], ["imm_banc_hall", 9, 12, 2], ["imm_banc_hall", 12, 12, 2], ["imm_banc_hall", 2, 15, 2], ["imm_banc_hall", 5, 15, 2], ["imm_banc_hall", 9, 15, 2], ["imm_banc_hall", 12, 15, 2], ["imm_banc_hall", 2, 18, 2], ["imm_banc_hall", 5, 18, 2], ["imm_banc_hall", 9, 18, 2], ["imm_banc_hall", 12, 18, 2], ["statue", 0, 7, 0], ["statue", 15, 7, 0], ["vitrine_art", 0, 20, 1, "vitrine"], ["vitrine_art", 15, 20, 3, "vitrine"], ["imm_grande_plante", 0, 23, 0], ["imm_grande_plante", 15, 23, 0], ["classeur", 14, 0, 0], ["classeur", 0, 4, 1]], "counters": [["estrade", null, [8, 10], [8, 8, 0]]], "spots": [["client", 2, 14, 2], ["client", 6, 14, 2], ["client", 9, 14, 2], ["client", 13, 14, 2], ["client", 3, 17, 2], ["client", 5, 17, 2], ["client", 10, 17, 2], ["client", 12, 17, 2], ["client", 2, 21, 2], ["client", 5, 21, 2], ["client", 11, 21, 2], ["client", 13, 21, 3], ["client", 7, 17, 2], ["client", 8, 20, 2]]}
 }

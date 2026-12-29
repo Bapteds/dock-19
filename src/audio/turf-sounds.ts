@@ -1,4 +1,4 @@
-/** Sons de la vie des quartiers : taxi, repli d'un gang, bonjour rendu. Calculés en dernier. Aucune parole : seulement l'intonation. */
+/** Sons de la vie des quartiers : taxi, repli d'un gang, bonjour rendu, cadeau. Calculés en dernier. Aucune parole : seulement l'intonation. */
 import { around, rand, type Sketch } from './dsp';
 import { bell, clack, def, thud, type SoundDef } from './kit';
 import { mute } from './life-sounds';
@@ -65,6 +65,24 @@ export const TURF_SOUNDS = {
     mute(s, 0, f * 0.94, f * 1.02, 0.11, 0.7, true);
     mute(s, 0.16, f * 1.08, f * 1.36, 0.25, 0.9, true);
   }, { variants: 3, rate: 22050, priority: 3, wet: 0.12, jitter: 0.04, gap: 0.3 }),
+  /** Un petit paquet passe d'une main à l'autre. */
+  cadeau_papier: def(0.6, 0.2, (s) => {
+    for (let t = 0; t < 0.36; t += rand(0.03, 0.07)) s.noise({ at: t, gain: rand(0.3, 0.8), attack: 0.004, decay: rand(0.008, 0.022), filter: 'bp', from: rand(1800, 4200), q: 0.9 });
+    thud(s, 0.38, 190, 0.3, 0.018);
+  }, { variants: 3, rate: 22050, priority: 3, wet: 0.08, gap: 0.3 }),
+  /** Le cadeau plaît : une surprise, puis un merci qui s'ouvre. Plus long et plus haut qu'un bonjour. */
+  merci_chaud: def(1.2, 0.18, (s) => {
+    const f = rand(200, 220);
+    mute(s, 0, f * 1.05, f * 1.5, 0.24, 0.8, true);
+    mute(s, 0.42, f * 1.2, f * 1.12, 0.1, 0.7, true);
+    mute(s, 0.57, f * 1.12, f * 1.38, 0.28, 0.9, true);
+  }, { variants: 3, rate: 22050, priority: 3, wet: 0.12, jitter: 0.04, gap: 0.3 }),
+  /** Il a reconnu l'objet volé : un temps, puis deux sons bas qui tombent. */
+  merci_froid: def(1, 0.18, (s) => {
+    const f = rand(172, 188);
+    mute(s, 0, f, f * 0.94, 0.1, 0.6, false, 0.014);
+    mute(s, 0.3, f * 0.95, f * 0.7, 0.3, 0.85, false, 0.016);
+  }, { variants: 3, rate: 22050, priority: 3, wet: 0.08, jitter: 0.04, gap: 0.3 }),
   /** Il répond parce qu'il le faut : un son bas, court, bouche fermée. */
   salut_froid: def(0.45, 0.16, (s) => {
     const f = rand(168, 184);

@@ -72,9 +72,13 @@ export interface VehicleMemo {
   achetee?: boolean; place?: string;
   /** Serrure ouverte : on monte sans la forcer. */
   ouvert?: boolean;
+  /** Chargée : heure du chargement, ou du dernier départ de son équipage. */
+  butinA?: number;
   // Circulation
   /** Vitesse visée, revue à chaque réflexion. */
   vise?: number;
+  /** Police : revenue de `beyond.ts` à cet instant. */
+  revenueA?: number;
   /** Secondes d'arrêt qui ne viennent pas d'un feu. */
   attente?: number;
   /** Ce qui l'arrête. */
@@ -224,6 +228,8 @@ export const outOfOrder = (v: Vehicle): boolean => v.mode === 'epave' || v.burnL
 
 /** Achetée neuve : en règle, jamais recherchée, et toujours rendue à son garage. Posé par `takeVehicle`. */
 export const isBought = (v: Vehicle): boolean => v.memo.achetee === true;
+/** La dernière que le joueur a quittée (`boarding.leave` l'écrit), ou celle qu'un homme va chercher pour lui : elle ne disparaît pas. */
+export const isKept = ({ traffic, phone }: GameState, v: Vehicle): boolean => traffic.lastCar?.vehicleId === v.id || phone.trips.some((t) => t.memo.auto === v.id);
 
 /** Cette voiture disparaît : un corps caché dans son coffre reste sur place. */
 export function spillTrunk(ctx: SimContext, v: Vehicle): void {

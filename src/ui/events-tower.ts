@@ -78,8 +78,15 @@ export function handleTower(e: GameEvent, events: readonly GameEvent[], state: G
     case 'floor_trip': {
       // Il entend ce qui part de son étage ou y vient. Ses hommes, il les attend.
       const floor = floorOf(me.pos), who = state.homes.trips?.find((t) => t.unit.id === e.unitId)?.unit;
-      if (e.done || inside !== e.towerId || who?.faction === 'equipe' || (e.by !== 'ascenseur' && e.by !== 'escalier')) break;
-      const police = who !== undefined && isPolice(who) && knowsPolice(state), down = (e.to ?? 0) < (e.from ?? 0);
+      if (e.done || inside !== e.towerId || who?.faction === 'equipe') break;
+      const police = who !== undefined && isPolice(who) && knowsPolice(state);
+      // Au rez-de-chaussée, qui vient de la rue passe une porte : ni ascenseur, ni pas dans l'escalier.
+      if (floor === 0 && e.to === 0 && e.from === null) {
+        if (police && once(state, 'police', POLICE_GAP)) store.announce('La police entre', e.by === 'cour' ? 'Par derrière' : '', 'police', 3);
+        break;
+      }
+      if (e.by !== 'ascenseur' && e.by !== 'escalier') break;
+      const down = (e.to ?? 0) < (e.from ?? 0);
       if (e.to === floor) {
         if (e.pos) overlay.coming(e.by, e.pos, e.arrivesAt, police);
         if (police) { if (once(state, 'police', POLICE_GAP)) store.announce(down ? 'La police descend' : 'La police monte', BY[e.by] ?? '', 'police', 3); }

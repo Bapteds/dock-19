@@ -4,21 +4,23 @@
  */
 import { ASSETS, QUARTERS } from '../../data';
 import {
-  CELL_KINDS, DISTRICT_IDS, GROUND_KINDS, SITE_IDS, STREET_IDS,
+  CELL_KINDS, DISTRICT_IDS, GROUND_KINDS, STREET_IDS,
   type CellKind, type CellRect, type ContainerKind, type DistrictDef, type DistrictLook, type GroundKind, type MapDef, type MapObject, type Pose,
-  type RelayDef, type RoadNetwork, type ShopDef, type SiteDef, type SiteId, type StreetDef, type StreetId, type WalkGraph, type WalkSpot,
+  type RelayDef, type RoadNetwork, type ShopDef, type SiteDef, type StreetDef, type StreetId, type WalkGraph, type WalkSpot,
 } from '../types';
 import { buildCivics } from './civicplan';
 import { buildEstate } from './estate';
-import { garageSlotsOf } from './garages';
+import { indoorSite, trainSite } from './stages';
+import { garageSlotsOf } from './slots';
 import { BANLIEUE, V1_STREETS } from './map';
 import { BASIN, DISTRICT_PLAN, MAP, OLD_TOWN, SHOP_DOORS, STREET_PLAN, type NewStreetId } from './plan';
 import { joinLines, linePosts, paintLines, readLines, roadside } from './lines';
+import { layBases } from './lines/bases';
 import { WIDE_TURNS } from './roads';
 import { frontStreet, newStreet } from './streets';
 import { BUILDINGS, OBJECTS, buildingOf, planOf } from './town';
 import { buildEntrances, buildWays } from './ways';
-import { boundsOf, cellsOf, frontPoint, onPlacement } from '../query';
+import { boundsOf, cellsOf, frontPoint, nearestStreet, onPlacement } from '../query';
 import { DECKS, LAMPS_MOVED, buildHouses, buildTowers, QUARTER_BUILDINGS, QUARTER_OBJECTS, quarterPlanOf, STOPS } from './quarters';
 import { buildDeck, buildEnds, buildPiers, buildRails, type Works } from './deck';
 import { windowSpot } from './home/window';
@@ -102,12 +104,12 @@ buildPiers(LINES.streets, works);
 buildEnds(LINES.streets, ROAD_ENDS, works);
 
 /** Cases locales des portes, façade puis mur arrière : celles des modèles, voir `assets.json`. */
-const SITE_DOORS: Record<SiteId, { front: number[]; back: number[] }> = {
+const SITE_DOORS: Record<'entrepot_port' | 'bijouterie', { front: number[]; back: number[] }> = {
   entrepot_port: { front: [10, 11, 12, 13], back: [2, 3] },
   bijouterie: { front: [6, 7], back: [12] },
 };
 /** Conteneurs et gardes, en cases depuis le coin nord-ouest du bâtiment : ils le suivent. */
-const SITE_FILL: Record<SiteId, { kind: ContainerKind; spots: [number, number][]; guards: [number, number][] }> = {
+const SITE_FILL: Record<'entrepot_port' | 'bijouterie', { kind: ContainerKind; spots: [number, number][]; guards: [number, number][] }> = {
   entrepot_port: {
     kind: 'caisse_contrebande',
     spots: [[2, 6], [6, 13], [13, 9], [19, 12], [22, 2]],
@@ -120,8 +122,8 @@ const SITE_FILL: Record<SiteId, { kind: ContainerKind; spots: [number, number][]
     guards: [[7, 5], [4, 10], [2, 2], [5, 2]],
   },
 };
-// Un coup sans plan n'est pas encore construit : il n'est nulle part.
-const sites: SiteDef[] = SITE_IDS.filter((id) => id in SITE_FILL).map((id) => {
+// Un coup sans plan n'est pas encore construit : il n'est nulle part. Ceux d'une nappe viennent après les immeubles.
+const sites: SiteDef[] = (['entrepot_port', 'bijouterie'] as const).map((id) => {
   const { rect: r, rot } = buildingOf(id), streetId = buildingOf(id).streetId!;
   // Façade vers +Z, ou vers -Z après un demi-tour.
   const door = (x: number, front: boolean) => (rot === 2
@@ -213,6 +215,8 @@ const laidJunctions = joinLines(LINES, roads, walk, WIDE_TURNS as Map<number, nu
 });
 for (const c of roads.crosswalks) if (c.angle !== undefined) tiles.push({ id: `dalle_${tiles.length}`, asset: 'route_passage', rect: c.rect, rot: 0, angle: c.angle });
 
+layBases(roads, [...BUILDINGS, ...QUARTER_BUILDINGS]);
+
 /** Point de voie le plus proche, tourné dans son sens : où attend une voiture qu'on vient chercher à une porte. */
 function laneSpot(p: { x: number; z: number }): Pose {
   let best: Pose = { pos: { ...p }, heading: 0 }, gap = Infinity;
@@ -280,6 +284,11 @@ export const CITY: MapDef = {
 const lieux = buildVenues(QUARTER_BUILDINGS, CITY.towers);
 CITY.venues = lieux.venues;
 CITY.towers.push(...lieux.towers, ...buildHouses(QUARTER_BUILDINGS));
+CITY.sites.push(trainSite());
+for (const [id, buildingId] of [['coffre_banque', 'affaires_bloc_bureaux_3'], ['vente_encheres', 'vieille_bloc_ville_60']] as const) {
+  const tower = lieux.towers.find((t) => t.id === buildingId);
+  if (tower) CITY.sites.push(indoorSite(id, tower, nearestStreet(CITY, tower.door)));
+}
 for (const t of CITY.towers) if (t.house) placeWindow(t.id, windowSpot(CITY, t));
 Object.assign(CITY, buildEstate(CITY));
 CITY.civics = buildCivics(CITY);

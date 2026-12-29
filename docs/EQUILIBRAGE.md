@@ -717,6 +717,55 @@ Remplace les prises de ces deux quartiers plus haut. Voiture des Marquis et circ
 - **Renfort d'un seul homme** : il vient à pied, la voiture disparaît. Garder au moins 2 hommes au renfort des Marquis.
 - Seule la défense des Mouettes a été remesurée ici : les autres garnisons n'ont pas changé.
 
+## Gros coups, départ et cadeaux (29 décembre)
+
+Prises **mesurées** dans la simulation, 40 parties par ligne, gardes déjà battus ; objets vendus à 60 %. Durées et règle des 25 % **calculées**.
+
+| Coup | Délai | Heures | Police après l'alerte | Argent sale | Objets, à 60 % | Total avec un grand sac | Durée estimée |
+|---|---|---|---|---|---|---|---|
+| Train sans camionnette | 2 jours | 22 h à 4 h | 120 s, niveau 1 | 540 $ | 4,4 pour 430 $ | **970 $**, 250 matériaux, 1,9 arme | 8 min |
+| Train avec camionnette | | | | 1 090 $ | 6,8 pour 630 $ | **1 720 $**, 510 matériaux, 3,6 armes | 8 min |
+| Coffre, 6 casiers | 6 jours | 22 h à 5 h | 40 s, niveau 3 | 7 220 $ | 3,1 pour 320 $ | **7 550 $**, environ 5 000 $ à 4 casiers | 10 min |
+| Vente, 3 lots | 4 jours | 19 h à 1 h | 30 s, niveau 2 | 0 | 3 pour 1 150 $ | **1 150 $**, œuvre rare 40 fois sur 40 | 8 min |
+| Vente, 5 lots | | | | 0 | 4,3 pour 1 350 $ | **1 350 $** | 8 min |
+
+- **Le sac limite la prise** : ce qui ne tient pas est perdu. Les poches seules font tomber le train avec camionnette à 1 290 $ et la vente à 860 $. Pour cela la vente donne surtout des bijoux en écrin (1 place) au lieu de tableaux et d'antiquités (3 et 4 places) : avant, les lots 4 et 5 ne rapportaient que 30 $.
+- **L'argent va droit dans la poche** du personnage : le butin porté affiche 0 $, c'est normal. Les matériaux et les armes, eux, sont portés jusqu'au retour.
+- **Règle des 25 %**, sur une séance entière : faire les trois dès qu'ils reviennent donne environ 280 $ par minute au lieu de 250, soit 12 % de plus. Pendant le coup lui-même, le coffre rapporte trois fois plus que le reste : c'est son délai de 6 jours qui le retient.
+- **Le coffre est la plus grosse prise du jeu** : le fourgon donne 2 700 $, la bijouterie 1 230 $.
+- **Partir** : `require2`, 6 quartiers et 30 biens. Les 30 moins chers coûtent 534 000 $. `require` reste l'ancienne règle, pour reconnaître le droit des anciennes parties.
+- **Cadeaux** : prix toujours au-dessus de la meilleure revente, on ne gagne rien à acheter pour revendre.
+
+## Voies corrigées de trois rues (29 décembre)
+
+L'étendue des Mouettes, de l'avenue des Cèdres et des Hauts-Fourneaux a grandi, et la ville compte 900 habitants. Passants et police, marge de 6 points à 300 essais, 4 à 600. Remplace les mesures plus haut.
+
+| Rue | But de prise | Avant | Mesurée | Essais | Défense, but 55 à 85 % | Réglage |
+|---|---|---|---|---|---|---|
+| Mouettes | 55 à 70 % | 65 % | 64 % | 300 | 65 % (300) | aucun |
+| Avenue des Cèdres | 50 à 60 % | 48 % | 41 %, puis **58 % réglée** | 600, puis 600 | 63 % (300), 61 % réglée (300) | guet sans garde du corps |
+| Ifs | 60 à 70 % | 65 % | 63 % | 300 | non remesurée | aucun |
+| Manoir, d'Aubrac | 36 à 45 % | 40 % | 48 %, 3 points au-dessus | 300 | non remesurée | aucun |
+| Hauts-Fourneaux | pas de but écrit | 68 % | 63 % | 300 | non remesurée | aucun |
+
+- **Avenue** : le guet décide du combat, comme aux autres rues. Un soldat de moins au lieu du garde : 63 %, trop facile. La prise gagnée passe de 46 à 33 s.
+
+## Maisons, biens et receleurs des quartiers neufs (29 décembre)
+
+Le niveau fixe tout : serrure, alarme, habitants, nombre de pièces, donc butin. Ordre de `houses` et identifiants figés.
+
+| Maisons neuves | Nombre | Niveau | Butin moyen | Fouilles | Avec alarme | Habitants |
+|---|---|---|---|---|---|---|
+| Lilas | 25 | `moyen` | 1 540 $ | 9 | 7 | 54 |
+| Cèdres, `guarded` | 8 | `luxe` | 3 710 $ | 19 | 8 | 14 |
+| Campagne | 6 | `modeste` | 1 160 $ | 7 | 0 | 9 |
+| Corniche | 4 | `luxe` | 2 050 $ | 10 | 4 | 5 |
+
+Repère, les 40 d'origine : `modeste` 1 050 $, `moyen` 1 280 $, `luxe` 2 270 $. Les villas des Cèdres paient plus parce qu'elles sont grandes ; leur garde n'existe pas encore dans le code.
+
+- **Biens 36 à 40** : liste `buildings` de `estate.json`, après `flats`. Prix et loyer de leur genre, comme `bien_01` à `bien_20`.
+- **Receleurs** : `loves` fixe ce que chacun paie mieux. Bricoleur, électronique, jusqu'à 72 % ; Antiquaire, art, 70 % ; Garagiste, contenu des maisons, 72 %. Le reste, 4 points de moins que chez les trois anciens, qui montent à 74 % sur un goût qui change chaque jour.
+
 ## À revoir à la vague 7
 
 - Défenses trop faciles des rues à chef, 100 essais : Gare 96 %, Conteneurs 87 %, Forges 81 %.

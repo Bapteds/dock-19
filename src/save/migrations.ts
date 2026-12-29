@@ -3,6 +3,7 @@ import { newCity } from '../core/city';
 import { newCrowd } from '../core/crowd';
 import { newRemote } from '../core/combat';
 import { newContracts } from '../core/contracts';
+import { MORE } from '../core/contracts/config';
 import { newCrime } from '../core/crime';
 import { fixUnique, newFinance, newLegacy } from '../core/economy';
 import { newJustice } from '../core/justice';
@@ -16,10 +17,10 @@ import { createRng, seedRng } from '../core/rng';
 import { newTraffic } from '../core/traffic';
 import {
   BUSINESS_IDS, MILESTONE_IDS, ORIGIN, ROOM_IDS, SAVE_VERSION, SHOP_IDS, SITE_IDS, STAT_IDS,
-  type GameState, type GangId, type Item,
+  type GameState, type GangId, type Good, type Item, type PhotoSubject,
 } from '../core/types';
 import { getMap, newFronts, newHomes, newPlaces } from '../core/world';
-import { AI, MILESTONES, OPEN_STREETS, STREETS } from '../data';
+import { AI, ECONOMY, GOODS, MILESTONES, OPEN_STREETS, STREETS } from '../data';
 import { fromCompact, toCompact } from './compact';
 import { dropGone } from './gone';
 import { applyShifts, SHIFTS } from './shifts';
@@ -148,26 +149,31 @@ const MIGRATIONS: Record<number, (state: any) => any> = {
       state.phone = newPhone(state.seed, state.time.now);
       // Le répertoire regarde les relais des rues tenues, nouveaux quartiers compris : elles arrivent avant lui.
       state.streets = { ...newPlaces().streets, ...state.streets };
+      // « Tout est connu » ne vaut que pour la vieille ville : sans cela, les receleurs des quartiers neufs seraient déjà au répertoire.
+      nameKnown(state);
       seedContacts(state);
     }
     return state;
   },
-  // v7, la grande ville. La vieille ville garde ses coordonnées : rien à déplacer. « Tout est connu » ne valait que pour elle : écrit lieu par
-  // lieu, il ne dévoile pas les nouveaux quartiers.
+  // v7, la grande ville. La vieille ville garde ses coordonnées : rien à déplacer.
   6: (state) => {
-    const { nav } = state, map = getMap(), old = new Set(map.buildings.filter((b) => b.origin).map((b) => b.id));
+    const { nav } = state;
     // « La ville s'est agrandie » : dite une fois, à l'ouverture (`core/nav`, `ui/map`).
     if (nav) nav.memo.agrandie = state.time.now;
-    if (nav?.allKnown) {
-      nav.allKnown = false;
-      nav.districts = [...new Set([...nav.districts, ...ORIGIN.districts])];
-      nav.places = [...new Set([...nav.places, ...map.entrances.map((e) => e.buildingId).filter((id) => old.has(id)), ...map.civics.filter((c) => c.buildingId === null).map((c) => c.id)])];
-    }
+    nameKnown(state);
     // Droit acquis : la ville entière tenue avant qu'elle grandisse vaut toujours pour le prestige.
     if (state.legacy?.memo && ORIGIN.districts.every((id) => state.districts?.[id]?.controlled)) state.legacy.memo.villeTenue = true;
     return state;
   },
 };
+/** « Tout est connu » valait pour la vieille ville : écrit lieu par lieu, il ne dévoile pas les nouveaux quartiers. */
+function nameKnown({ nav }: { nav?: GameState['nav'] }): void {
+  if (!nav?.allKnown) return;
+  const map = getMap(), old = new Set(map.buildings.filter((b) => b.origin).map((b) => b.id));
+  nav.allKnown = false;
+  nav.districts = [...new Set([...nav.districts, ...ORIGIN.districts])];
+  nav.places = [...new Set([...nav.places, ...map.entrances.map((e) => e.buildingId).filter((id) => old.has(id)), ...map.civics.filter((c) => c.buildingId === null).map((c) => c.id)])];
+}
 const GANG_OF: Record<string, GangId> = { banlieue: 'frappes', port: 'dockers', centre: 'famille' };
 
 /** Partout où un objet peut attendre : stock, recrues, butin, corps, bilan. Le tirage dépend de l'objet : recharger redonne le même. */
@@ -182,6 +188,24 @@ function fixItems(value: unknown, seed: number): void {
 }
 
 /**
+ * Objets d'une version que ce jeu ne connaît pas : sans taille ni prix, un seul arrête le sac et les receleurs. Eux seuls disparaissent.
+ * Un message garde son texte sans la photo, une vente en cours porte sur ce qui reste, un contrat de vol demande autre chose.
+ */
+function dropUnknownGoods(state: GameState): void {
+  const { player, finance, homes, remote, phone } = state, gone = new Set<number>();
+  const known = (list: Good[]): Good[] => list.filter((g) => g.kind in GOODS || !gone.add(g.id));
+  player.bag = known(player.bag);
+  finance.goods = known(finance.goods ?? []);
+  for (const s of homes.active?.searches ?? []) s.goods = known(s.goods);
+  for (const m of remote.missions) m.goods = known(m.goods ?? []);
+  for (const { memo } of state.contracts.list) if (memo.objet !== undefined && !(String(memo.objet) in GOODS)) memo.objet = MORE.itemPool[0];
+  const drawn = (s: PhotoSubject): boolean => s.type !== 'objet' || s.good in GOODS;
+  phone.photos = (phone.photos ?? []).filter((p) => drawn(p.subject));
+  for (const list of Object.values(phone.messages)) for (const m of list) if (m.attachment?.type === 'photo' && !drawn(m.attachment.subject)) m.attachment = null;
+  for (const { terms } of gone.size ? phone.deals ?? [] : []) if (terms.type === 'vente') terms.goodIds = terms.goodIds.filter((id) => !gone.has(id));
+}
+
+/**
  * Dernière étape de toute lecture. Les touches du volant sont relâchées, sinon la voiture repart seule.
  * Contenu ajouté à la carte ou aux listes sans changer la forme de l'état : une sauvegarde de la même version le reçoit
  * vide. Une entrée qui n'existe plus reste là, sans effet.
@@ -193,7 +217,8 @@ function complete(state: GameState): void {
   };
   // Rues, quartiers, commerces, receleurs : ce que la carte a de plus depuis la dernière fois. Ce qu'elle n'a plus : `gone.ts`.
   const places = newPlaces();
-  const opened = [...OPEN_STREETS, ...MILESTONE_IDS.flatMap((id) => (state.milestones[id]?.status === 'recu' ? MILESTONES[id].unlocks.filter((u) => u in places.streets) : []))];
+  // Tout ce qu'ouvre un jalon déjà reçu : une rue, un coup, un service ajoutés à sa liste après coup ne seraient plus jamais donnés.
+  const opened = [...ECONOMY.start.unlocks, ...OPEN_STREETS, ...MILESTONE_IDS.flatMap((id) => (state.milestones[id]?.status === 'recu' ? MILESTONES[id].unlocks : []))];
   for (const id of opened) if (!state.unlocks.includes(id)) state.unlocks.push(id);
   fill(state.streets, places.streets);
   fill(state.districts, places.districts);
@@ -212,6 +237,10 @@ function complete(state: GameState): void {
     [state.contracts, newContracts()], [state.legacy, newLegacy()], [state.phone, newPhone(state.seed, state.time.now)],
   ];
   for (const [block, blank] of blocks) Object.assign(block, { ...blank, ...block });
+  // La dernière voiture quittée n'est ni dehors ni au garage : aucune, plutôt qu'un numéro qui ne mène à rien.
+  const { lastCar } = state.traffic;
+  if (lastCar && ![...state.traffic.vehicles, ...state.garage].some((v) => v.id === lastCar.vehicleId)) state.traffic.lastCar = null;
+  dropUnknownGoods(state);
   fixItems(state, state.seed);
   for (const v of state.traffic.vehicles) v.input = { throttle: 0, steer: 0, brake: false };
 }

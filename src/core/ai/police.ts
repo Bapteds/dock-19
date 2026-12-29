@@ -2,6 +2,7 @@
 import { AI, COMBAT } from '../../data';
 import { distance, inRect, isUpstairs, rectCenter, streetAt } from '../query';
 import type { Vec2, Vehicle } from '../types';
+import { nearestBase } from '../world';
 import {
   type AiUnit, type Brain, act, alliesOf, getPoint, goTo, hold, inTown, knownThreats, num, pickCover, sees, setPoint,
 } from './common';
@@ -16,6 +17,10 @@ import { policeAway } from './tower';
 
 /** Un convoyeur ne s'éloigne pas davantage de son fourgon. Réglage de structure. */
 const CONVOY_RADIUS = 10;
+/** Plus loin que cela de tout accès, on est en campagne : en ville, le plus proche est à moins de 50 m. */
+const OUT_OF_TOWN = 120;
+/** Un coin de route où disparaître, en mètres de lui, et combien on en essaie d'un coup. */
+const CORNER = { min: 30, max: 140, tries: 3 };
 
 export function thinkPolice(b: Brain, u: AiUnit): void {
   const { ai } = u;
@@ -74,17 +79,34 @@ function escort(b: Brain, u: AiUnit): void {
 function goHome(b: Brain, u: AiUnit): boolean {
   if (!inTown(b) || b.ctx.state.police.level > 0 || isUpstairs(u.pos) || feudGoal(b, u)) return false;
   if (b.units.some((o) => o.faction === 'police' && o.ai.mode === 'combat')) return false;
-  const watched = (p: Vec2) => b.active.some((o) => o.faction === 'equipe' && distance(o.pos, p) <= COMBAT.vision.range && sees(b, o, p));
+  const team = b.active.filter((o) => o.faction === 'equipe');
+  const watched = (p: Vec2) => team.some((o) => distance(o.pos, p) <= COMBAT.vision.range && sees(b, o, p));
+  const { map } = b.ctx, nearest = (list: Vec2[]) => list.reduce((p, q) => (distance(q, u.pos) < distance(p, u.pos) ? q : p));
+  u.ai.mode = 'calme';
   let to = getPoint(u, 'depart');
   // Il ne s'évapore pas sous les yeux de l'équipe : l'accès le plus proche hors de vue, sinon le plus proche.
   if (!to || (distance(u.pos, to) <= AI.coverSearchRadius && watched(to))) {
-    const all = b.ctx.map.streetIds.flatMap((id) => b.ctx.map.streets[id].policeSpawns);
-    const hidden = all.filter((p) => !watched(p));
-    to = (hidden.length ? hidden : all).reduce((p, q) => (distance(q, u.pos) < distance(p, u.pos) ? q : p));
-    setPoint(u, 'depart', to);
+    const all = map.streetIds.flatMap((id) => map.streets[id].policeSpawns), hidden = all.filter((p) => !watched(p));
+    to = nearest(hidden.length ? hidden : all);
+    // En campagne, pas d'accès : il prend la route du commissariat, et disparaît en chemin dès qu'on ne le voit plus.
+    if (distance(to, u.pos) > OUT_OF_TOWN) to = nearestBase(map, 'commissariat', u.pos)?.pos ?? to;
   }
-  u.ai.mode = 'calme';
-  act(b, u, { type: 'fuir', to: { ...to } });
+  setPoint(u, 'depart', to);
+  if (act(b, u, { type: 'fuir', to: { ...to } })) return true;
+  setPoint(u, 'depart', null);
+  if (distance(to, u.pos) <= OUT_OF_TOWN) return true;
+  // Aucun trottoir ne mène d'ici à la ville : un coin de route à l'écart, plus près de lui que de l'équipe.
+  const corners = map.walk.nodes.filter((n) => {
+    const gap = distance(n, u.pos);
+    return gap >= CORNER.min && gap <= CORNER.max && team.every((o) => distance(o.pos, n) > gap) && !watched(n);
+  }).sort((p, q) => distance(p, u.pos) - distance(q, u.pos));
+  for (let i = 0; i < CORNER.tries && i < corners.length; i++) {
+    const { x, z } = corners[Math.floor((i * corners.length) / CORNER.tries)];
+    if (!act(b, u, { type: 'fuir', to: { x, z } })) continue;
+    setPoint(u, 'depart', { x, z });
+    u.ai.memo.echec = false;
+    break;
+  }
   return true;
 }
 

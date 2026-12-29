@@ -11,8 +11,8 @@ import type { GameState, MapDef, RejectReason, SimContext, Unit, VenueCommand, V
 import { enterShop, lockUpShop } from '../home/active';
 import { fromHome, homeState, inHome, reachOf } from '../home/flats';
 import { layoutOf } from '../home/interior';
+import { siteInside } from '../coups';
 import { sheetOf } from '../sheet';
-import { isDisplay } from './layout';
 import { gainOf, SERVICES, stepRoom, type Offer } from './services';
 import { inHours, isCurtained, isInHours, isRented, isVenueOpen, shopsHere, venueAt, venueById, venueMarks, venueState } from './facts';
 
@@ -48,7 +48,7 @@ const reachFor = (unit: Unit): number => MISSIONS.sortie.interactDistance + (uni
 /** Comptoirs qui servent, dans le lieu où il se trouve : ceux du plan au rez-de-chaussée, la douche dans la chambre qu'il a louée. */
 function countersIn(state: GameState, map: MapDef): readonly VenueCounter[] {
   const open = sheetOf(state, map), plan = open?.plan;
-  if (!open || open.sheet.floor === 0) return plan?.venue?.counters.filter((c) => !isDisplay(plan.towerId, c.id)) ?? [];
+  if (!open || open.sheet.floor === 0) return plan?.venue?.counters ?? [];
   const room = plan!.flats.find((f) => f.open && isRented(state, f.id))?.home, rooms = room ? layoutOf(room).rooms : [], bath = rooms.find((r) => r.module === 'salle_de_bain') ?? rooms.find((r) => r.module === 'cuisine');
   // Pas à travers la cloison du palier : il faut être entré.
   const me = playerUnit(state);
@@ -138,6 +138,8 @@ export function stepShutters({ state, map, emit }: SimContext): void {
 /** Dans une boutique du lieu, la fouille et l'alarme répondent comme dans celles de la rue. Vidée il y a peu : rien à y prendre. */
 function stepShop(ctx: SimContext): void {
   const { state, map } = ctx, { homes, mission, time } = state, me = playerUnit(state);
+  // Un coup s'y joue : ses vitrines à lui, sa sonnerie à lui.
+  if (siteInside(ctx)) return;
   if (homes.active || homes.hall || !me || !isActive(me) || !mission?.sortie?.player || mission.outcome) return;
   const shop = shopsHere(state, map).find((s) => inHome(map, s.home, me.pos) && !isCurtained(state, s));
   if (shop && homeState(state, shop.home.id).restUntil <= time.now) enterShop(ctx, shop.home, isVenueOpen(state, shop.home.towerId!) ? 'cle' : 'crochetage', me);

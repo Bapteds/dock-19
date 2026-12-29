@@ -67,6 +67,13 @@
     {"id": "bien_34", "kind": "appartement", "homeId": "affaires_bloc_tour_5/6/d", "name": "Appartement des Notaires"},
     {"id": "bien_35", "kind": "appartement", "homeId": "affaires_bloc_tour_1/3/d", "name": "Appartement des Banques"}
   ],
+  "buildings": [
+    {"id": "bien_36", "kind": "maison", "buildingId": "lilas_bloc_maison_10", "name": "Maison des Lilas"},
+    {"id": "bien_37", "kind": "maison", "buildingId": "campagne_bloc_maison_11", "name": "Maison de campagne"},
+    {"id": "bien_38", "kind": "villa", "buildingId": "corniche_villa_20", "name": "Villa de la Corniche"},
+    {"id": "bien_39", "kind": "local", "buildingId": "zone_bloc_commerce_3", "name": "Boutique des Enseignes"},
+    {"id": "bien_40", "kind": "entrepot", "buildingId": "fonderies_hangar_ouest", "name": "Hangar des Fonderies"}
+  ],
   "uses": {
     "planque": {"name": "Planque"},
     "atelier": {"name": "Atelier", "repairMult": 0.6},

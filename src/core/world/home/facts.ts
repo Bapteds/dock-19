@@ -28,9 +28,12 @@ function luck(id: string): number {
   h = Math.imul(h ^ (h >>> 15), 2246822507);
   return ((h ^ (h >>> 13)) >>> 0) / 4294967296;
 }
+const guarded: ReadonlySet<string> = new Set(HOMES.houses.flatMap((h) => (h.guarded ? [h.id] : [])));
+/** Maison des Cèdres : une alarme, un vigile dedans et une ronde devant (`watch.ts`). */
+export const isGuarded = (home: HomeDef): boolean => home.towerId !== undefined && guarded.has(home.towerId);
 /** Tirée du bâtiment. Après deux vols, le propriétaire en a fait poser une. */
 export function hasAlarm(state: GameState, home: HomeDef): boolean {
-  return luck(`${home.id}:alarme`) < HOMES.levels[home.level].alarm || homeState(state, home.id).protection >= 2;
+  return isGuarded(home) || luck(`${home.id}:alarme`) < HOMES.levels[home.level].alarm || homeState(state, home.id).protection >= 2;
 }
 /** Difficulté de la serrure : celle du niveau, plus un cran par vol. */
 export function lockLevel(state: GameState, home: HomeDef): number {

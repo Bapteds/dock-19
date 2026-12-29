@@ -42,7 +42,7 @@ export function spares(b: Brain, u: AiUnit, o: Unit): boolean {
   if (u.ai.mode === 'combat' || u.ai.memo.hostile === true || attacked(b, u) || isFeudEnemy(b, u, o)) return false;
   if (first) return !alliesOf(b, u).some((a) => a.ai.mode === 'combat' && a.ai.lastSeen !== null);
   if (!MILD.has(mission.kind) && mission.streetId === u.ai.streetId) return false;
-  if (b.ctx.map.sites.some((site) => inRect(o.pos, site.interior))) return false;
+  if (b.ctx.map.sites.some((site) => !site.towerId && inRect(o.pos, site.interior))) return false;
   if (b.friends.some((f) => f.weapon.id !== 'poings' && distance(f.pos, o.pos) <= ESCORT)) return false;
   return !alliesOf(b, u).some((a) => a.ai.mode === 'combat' && a.ai.lastSeen?.unitId === o.id);
 }

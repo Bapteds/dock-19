@@ -77,9 +77,11 @@ export const ROLES: Record<TenantRole, readonly [name: string, note: string]> = 
 };
 
 /** « Cambriolage, Promenade de la Baie, 4e étage » : l'étage, si c'était dans un immeuble. */
-export function caseTitle(c: { kind: CrimeKind; streetId: CaseFile['streetId']; pos?: Vec2; homeId?: string }): string {
+export function caseTitle(c: { kind: CrimeKind; streetId: CaseFile['streetId']; pos?: Vec2; homeId?: string; memo?: CaseFile['memo'] }): string {
   const floor = c.homeId?.endsWith('/0/maison') ? null : (c.pos && floorOf(c.pos)) ?? (c.homeId && isFlat(c.homeId) ? Number(c.homeId.split('/')[1]) : null);
-  return `${CRIMES[c.kind]}, ${placeOf(getMap(), c)}${floor === null ? '' : `, ${floorName(floor)}`}`;
+  // La vraie voie d'un gros coup. Les anciens dossiers n'en ont pas.
+  const place = typeof c.memo?.voie === 'string' ? c.memo.voie : placeOf(getMap(), c);
+  return `${CRIMES[c.kind]}, ${place}${floor === null ? '' : `, ${floorName(floor)}`}`;
 }
 /** « Jour 3, 14:20 ». */
 export function when(at: number): string {

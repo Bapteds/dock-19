@@ -3,16 +3,18 @@ import { contractById, contractMarks } from '../../core/contracts';
 import { knownCases } from '../../core/crime';
 import { buildingAt, homeOf, isPlaceKnown, flatOf, knownPeople, sightOf, stepOf, targetPos as destination } from '../../core/nav';
 import { personOf } from '../../core/npc';
-import { PHONE_OPEN, V4_OPEN, distance, isActive, rectCenter } from '../../core/query';
-import type { CaseFile, CivicId, CrimeKind, EmergencyKind, EntityId, GameState, MapDef, MapFilterId, MarkerIcon, MissionState, NavTarget, ServiceKind, Unit, Vec2, VenueKind, WayId } from '../../core/types';
+import { PHONE_OPEN, V4_OPEN, distance, isActive, rectCenter, vehicleById } from '../../core/query';
+import type { CaseFile, CivicId, CrimeKind, EmergencyKind, EntityId, GameState, MapDef, MapFilterId, MarkerIcon, MissionState, NavTarget, ServiceKind, SiteDef, SiteId, Unit, Vec2, Vehicle, VenueKind, WayId } from '../../core/types';
 import { BUSINESS, CITY, NAV, SHOPS, STREETS } from '../../data';
 import { aboard, isOurs } from '../cars';
 import { floorName, isVenueOpen, streetHomesOf } from '../../core/world';
+import { isDue } from '../../core/world/sites';
+import { isOwned } from '../../core/world/home/facts';
 import { hero } from '../direct';
 import type { IconId } from '../icons';
 import { activeTeam, team } from '../orders';
 import { tripNote } from '../phone/act';
-import { actionSpot, advice, businessIn, siteName } from '../places';
+import { actionSpot, advice, businessIn, siteName, siteSpot } from '../places';
 import { draftTarget, draftTargets, targetPos } from '../remote';
 import { store } from '../store';
 import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, targetName, v3Open } from '../text';
@@ -27,6 +29,8 @@ export type Subject =
   /** Ce qu'il sait d'un contrat : la cible, où rendre compte, une menace (`Vengeance.id`). */
   | { kind: 'contrat'; id: EntityId; what: 'cible' | 'rendu' | 'menace'; pos: Vec2; label: string } | { kind: 'affaire'; id: EntityId }
   | { kind: 'habitant'; id: string } | { kind: 'civique'; id: CivicId }
+  /** Un coup du dehors : il n'a pas de bâtiment à lui. */
+  | { kind: 'coup'; id: SiteId }
   | { kind: 'point'; pos: Vec2 } | { kind: 'equipe'; missionId: EntityId } | { kind: 'voiture'; id: EntityId } | { kind: 'note'; pos: Vec2; text: string };
 interface Body { pos: Vec2; prevPos: Vec2; heading: number }
 export interface Blip extends Look {
@@ -46,6 +50,8 @@ export interface Blip extends Look {
   level: Level;
   /** Aussi sur la mini-carte. */
   mini?: boolean;
+  /** Pas quand la ville entière est à l'écran : il y en aurait trop. */
+  close?: boolean;
   /** Qui garde sa place quand deux repères se touchent. */
   rank: number;
   subject?: Subject;
@@ -129,6 +135,13 @@ export function civicDoor(map: MapDef, buildingId: string): string | null {
 
 /** Le milieu d'un bâtiment, null s'il n'existe pas : pas de repère, jamais une erreur. */
 const middleOf = (map: MapDef, id: string): Vec2 | null => { const b = map.buildings.find((o) => o.id === id); return b ? rectCenter(b.rect) : null; };
+/** La dernière voiture qu'il a quittée, vide et en état. null : il est dedans, on la lui amène, ou il n'en a pas. */
+export function parkedCar(s: GameState): Vehicle | null {
+  const v = s.traffic.lastCar ? vehicleById(s, s.traffic.lastCar.vehicleId) : null;
+  return v && v.mode !== 'epave' && v.seats.every((x) => x === null) ? v : null;
+}
+/** « de 22 h à 4 h », vide si un coup se joue à toute heure. */
+export const siteHours = ({ hours }: SiteDef): string => (hours ? `de ${hours[0] % 24} h à ${hours[1] % 24} h` : '');
 export function blips(s: GameState): Blip[] {
   const { map, settings } = store.api, { filters } = settings.map;
   const m = s.mission, now = s.time.now, open = v3Open(map);
@@ -152,15 +165,16 @@ export function blips(s: GameState): Blip[] {
     if (callUntil !== null) add(null, { key: `appel${shop.id}`, pos: shop.door, shape: 'alerte', color: C.gang, level: 0, mini: true, rank: 8, pin: true, label: `${SHOPS[shop.id].name} : il appelle`, subject: house(shop.buildingId) });
     else if (known(shop.buildingId)) add('commerces', { key: shop.id, pos: shop.door, shape: 'icone', icon: 'argent', color: paying ? C.equipe : C.gris, size: 0.9, level: 1, mini: paying, rank: 3, label: `${SHOPS[shop.id].name}${paying ? ', il paie' : ''}`, subject: house(shop.buildingId) });
   }
-  const coup = (id: string, pos: Vec2, name: string, wait: number, level: Level = 1) =>
-    add('cibles', { key: `coup${id}`, pos, shape: 'losange', color: C.texte, hollow: wait > 0, level, mini: true, rank: 6, label: `${name}${wait > 0 ? `, dans ${clock(wait)}` : ''}`, subject: house(id) });
-  for (const site of map.sites) if (s.unlocks.includes(site.id) && known(site.buildingId)) coup(site.buildingId, rectCenter(site.interior), siteName(site.id), s.sites[site.id].availableAt - now);
+  const coup = (id: string, pos: Vec2, name: string, wait: number, level: Level = 1, site?: SiteDef) =>
+    add('cibles', { key: `coup${id}`, pos, shape: 'losange', color: C.texte, hollow: wait > 0 || (!!site && !isDue(s, site)), level, mini: true, rank: 6, label: `${name}${wait > 0 ? `, dans ${clock(wait)}` : site?.hours ? `, ${siteHours(site)}` : ''}`, subject: site?.outdoor ? { kind: 'coup', id: site.id } : house(id) });
+  for (const site of map.sites) if (s.unlocks.includes(site.id) && known(site.buildingId)) coup(site.buildingId, siteSpot(site), siteName(site.id), s.sites[site.id].availableAt - now, 1, site);
   // Le premier coup conseillé se voit de loin, tant qu'elle est ouverte et que rien n'est fait.
   coup(map.heist.buildingId, rectCenter(map.heist.interior), 'Épicerie de nuit', s.heist.availableAt - now, advice(s) === 'epicerie' ? 0 : 1);
   if (open) for (const h of streetHomesOf(map)) {
     // Une maison des quartiers neufs s'appelle `<bâtiment>/0/maison`.
     const scouted = s.homes.list[h.id]?.scouted ?? 0, id = h.id.split('/')[0]!;
-    if (!known(id)) continue;
+    // Achetée, elle est dans les biens : plus une cible.
+    if (!known(id) || isOwned(s, h.id)) continue;
     add('cibles', { key: `maison${h.id}`, pos: h.doorOutside, shape: 'losange', color: scouted > 0 ? C.texte : C.gris, hollow: true, size: scouted > 0 ? 0.75 : 0.55, level: scouted > 0 ? 1 : 2, rank: scouted > 0 ? 2 : 0, label: h.kind === 'commerce' ? 'Boutique' : HOME_NAMES[h.level], subject: house(id, id) });
   }
   // Immeubles où l'on monte.
@@ -183,7 +197,7 @@ export function blips(s: GameState): Blip[] {
   }
   if (open) for (const p of map.properties) {
     const own = (s.estate.list[p.id]?.tenure ?? 'aucune') !== 'aucune';
-    if (own || known(p.buildingId)) add('biens', { key: p.id, pos: p.door, shape: 'icone', icon: 'planque', color: own ? C.equipe : C.gris, size: own ? 0.9 : 0.75, level: own ? 0 : 2, mini: own, rank: own ? 5 : 1, label: `${p.name}${own ? ', à toi' : ', à vendre'}`, subject: house(p.buildingId, p.buildingId) });
+    if (own || known(p.buildingId)) add('biens', { key: p.id, pos: p.door, shape: 'icone', icon: 'planque', color: own ? C.equipe : C.gris, size: own ? 0.9 : 0.75, level: own ? 0 : 2, mini: own, close: true, rank: own ? 5 : 1, label: `${p.name}${own ? ', à toi' : ', à vendre'}`, subject: house(p.buildingId, p.buildingId) });
   }
   const home = middleOf(map, map.hideout.buildingId);
   if (home) add(null, { key: 'planque', pos: home, shape: 'icone', icon: 'planque', solid: true, color: C.equipe, size: 1.25, level: 0, mini: true, rank: 10, pin: true, label: 'Planque', subject: house(map.hideout.buildingId) });
@@ -228,18 +242,21 @@ export function blips(s: GameState): Blip[] {
   // À l'étage, la petite carte montre d'abord l'ascenseur ou la sortie.
   const step = stepOf(s, map), goal = step && !store.local.mapOpen && step.what !== null ? step.pos : s.nav.target && destination(s, map, s.nav.target);
   if (goal) add(null, { key: 'but', pos: goal, shape: 'drapeau', color: C.contour, size: 1.1, level: 0, mini: true, rank: 9, pin: true, label: '' });
+  const car = parkedCar(s);
+  // S'il y va déjà, le drapeau suffit au bord : pas deux repères pour la même voiture.
+  if (car) add('equipe', { key: `v${car.id}`, pos: car.pos, shape: 'icone', icon: 'monter', color: C.equipe, size: 0.8, level: 0, mini: true, rank: 6, pin: !goal || distance(goal, car.pos) > 1, label: 'Ta voiture', subject: { kind: 'voiture', id: car.id } });
   if (!m) return out;
 
   const squad = activeTeam();
   for (const v of s.traffic.vehicles) {
-    if (v.mode === 'epave') continue;
+    if (v.mode === 'epave' || v === car) continue;
     if (v.role === 'fourgon_blinde') {
       const seen = !s.homes.active?.enteredBy && near(squad, v.pos, NOTICE);
       if (seen) knownVan.set(v.id, { pos: { ...v.pos }, heading: v.heading });
       const last = knownVan.get(v.id);
       if (last) add(null, { ...last, key: `v${v.id}`, shape: 'auto', color: C.texte, size: 1.2, hollow: !seen, level: 0, mini: true, rank: 7, label: 'Fourgon blindé' });
     } else if (v.role !== 'police' && isOurs(m, v) && !aboard(m, v).length) {
-      add('equipe', { key: `v${v.id}`, pos: v.pos, heading: v.heading, shape: 'auto', color: C.equipe, hollow: true, level: 0, mini: true, rank: 6, pin: true, label: v.role === 'livraison' ? 'La camionnette' : 'Ta voiture', subject: { kind: 'voiture', id: v.id } });
+      add('equipe', { key: `v${v.id}`, pos: v.pos, heading: v.heading, shape: 'auto', color: C.equipe, hollow: true, level: 0, mini: true, rank: 6, pin: v.role === 'livraison', label: v.role === 'livraison' ? 'La camionnette' : 'Voiture de l\'équipe', subject: { kind: 'voiture', id: v.id } });
     }
   }
   for (const p of m.props) {
@@ -303,6 +320,7 @@ export function targetOf(s: GameState, x: Subject): NavTarget | null {
       return at && map.entrances.some((e) => e.buildingId === at) ? { type: 'batiment', buildingId: at, entranceId: doorOf(map, { id: at }) } : { type: 'repere', markerId: x.id };
     }
     case 'equipe': { const r = s.remote.missions.find((o) => o.id === x.missionId); return r?.manIds.length ? { type: 'homme', manId: r.manIds[0]! } : null; }
+    case 'coup': { const site = map.sites.find((o) => o.id === x.id); return site ? { type: 'point', pos: siteSpot(site) } : null; }
     case 'voiture': { const v = s.traffic.vehicles.find((o) => o.id === x.id); return v ? { type: 'point', pos: { ...v.pos } } : null; }
     case 'point': case 'note': return { type: 'point', pos: { ...x.pos } };
     // La cible bouge avec ses heures : on la suit, tant qu'on sait où elle est. Un morceau de rue ou une cachette ne bouge pas.

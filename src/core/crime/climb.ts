@@ -2,10 +2,11 @@
  * Monter à un étage et en redescendre, pour ceux que l'enquête fait venir : secours, visiteur. Le trajet est celui de tous, `world.startTrip`.
  * Un étage n'existe que si le joueur est dans l'immeuble. Sinon ils passent la porte et on ne les voit plus (`memo.dedansX`, comme `ai/scene.ts`).
  */
+import { HOMES } from '../../data';
 import { type AiUnit, getPoint, setPoint } from '../ai/common';
 import { giveOrder } from '../combat';
 import { isActive, isUpstairs } from '../query';
-import type { EntityId, FloorTrip, GameState, SimContext, Unit, Vec2 } from '../types';
+import type { EntityId, FloorTrip, FloorWay, GameState, SimContext, Unit, Vec2 } from '../types';
 import { floorOf, passageOf, sheetOf, startTrip } from '../world';
 import { sendAway, walkTo } from './actors';
 import { towerAt } from './place';
@@ -31,6 +32,8 @@ export function untuck(u: Unit): void {
   u.prevPos = { ...at };
 }
 
+/** Au rez-de-chaussée, on passe la porte de la rue ; plus haut, on prend l'ascenseur. */
+const wayOf = (floor: number | null): FloorWay => (floor === 0 ? 'porte' : 'ascenseur');
 /** Le mène à l'étage de `to`. Vrai quand il y est, ou qu'il est dans un immeuble où le joueur n'est pas. */
 export function goUp(ctx: SimContext, u: Unit, to: Vec2): boolean {
   const { state, map } = ctx, tower = towerAt(map, to), floor = floorOf(to);
@@ -42,19 +45,23 @@ export function goUp(ctx: SimContext, u: Unit, to: Vec2): boolean {
   }
   untuck(u);
   if (floorOf(u.pos) === floor) return true;
-  if (isUpstairs(u.pos) || walkTo(ctx, u, tower.door, tower.center)) startTrip(ctx, u, floor, 'ascenseur', 'appel');
+  if (isUpstairs(u.pos) || walkTo(ctx, u, tower.door, tower.center)) {
+    // D'un étage au hall, il redescend en ascenseur. La porte prend le même temps : l'heure d'arrivée ne change pas.
+    const by = isUpstairs(u.pos) ? 'ascenseur' : wayOf(floor);
+    if (startTrip(ctx, u, floor, by, 'appel') && by === 'porte') tripOf(state, u.id)!.arrivesAt += HOMES.tower.lift.wait;
+  }
   return false;
 }
 /** Le ramène dans la rue. Vrai quand il y est. */
 export function goDown(ctx: SimContext, id: EntityId): boolean {
   const { state, map } = ctx, trip = tripOf(state, id);
-  if (trip) { if (trip.to !== null && trip.arrivesAt <= state.time.now) startTrip(ctx, trip.unit, null, 'ascenseur', 'appel'); return false; }
+  if (trip) { if (trip.to !== null && trip.arrivesAt <= state.time.now) startTrip(ctx, trip.unit, null, wayOf(trip.to), 'appel'); return false; }
   const u = state.mission?.units.find((o) => o.id === id);
   if (!u || !isActive(u)) return true;
   untuck(u);
-  const open = isUpstairs(u.pos) ? sheetOf(state, map) : null, lift = open && passageOf(open.tower, open.plan, 'ascenseur');
-  if (!lift) return true;
-  if (walkTo(ctx, u, lift, lift)) startTrip(ctx, u, null, 'ascenseur', 'appel');
+  const open = isUpstairs(u.pos) ? sheetOf(state, map) : null, by = wayOf(floorOf(u.pos)), out = open && passageOf(open.tower, open.plan, by);
+  if (!out) return true;
+  if (walkTo(ctx, u, out, out)) startTrip(ctx, u, null, by, 'appel');
   return false;
 }
 

@@ -18,7 +18,7 @@ import { homeById, inHome, roomFor, spawnEnemy } from '../world';
 import { hiddenSpot, rankEntries } from '../world/spawn';
 import { sendAway } from './actors';
 import {
-  SEARCH, SMALL, addStep, isMinor, isNamed, isOpen, linkClue, linkOf, linkedCases, makeKnown, nameHim, num, outing, putClue, range, realEffect, refresh, sceneOf, shareOf, spareEffect, streetName,
+  SEARCH, SMALL, addStep, isMinor, isNamed, isOpen, isTheft, linkClue, linkOf, linkedCases, makeKnown, nameHim, num, outing, putClue, range, realEffect, refresh, sceneOf, shareOf, spareEffect, streetName,
 } from './common';
 import { callEmergency, carsBusy, travelTime } from './emergency';
 import { gap, lodgingOf, towerAt } from './place';
@@ -246,7 +246,7 @@ export function close(ctx: SimContext, file: CaseFile, outcome: 'classe' | 'autr
   file.status = 'classe';
   file.nextAt = null;
   file.memo.issue = outcome;
-  addStep(ctx, file, 'classe', null, outcome === 'classe' ? `Plus aucune piste : l'affaire est classée${file.byPlayer && !isNamed(file) ? ', coupable inconnu' : ''}.` : 'Un autre coupable est désigné.');
+  addStep(ctx, file, 'classe', null, outcome === 'classe' ? `Plus aucune piste : l'affaire est classée${!file.byPlayer || isNamed(file) ? '' : file.suspects.some((s) => s.gang === null) ? ', faute de preuves' : ', coupable inconnu'}.` : 'Un autre coupable est désigné.');
 }
 
 // --- Mandat, perquisition, arrestation ----------------------------------------------------
@@ -312,7 +312,7 @@ function stepWarrant(ctx: SimContext, file: CaseFile): void {
         Object.assign(file.discovery, { stage: 'trouve', nextAt: null, missing: false });
       }
     }
-    const loot = file.kind === 'cambriolage' ? [...(base ? state.finance.goods : []), ...(here ? state.player.bag : [])] : [];
+    const loot = isTheft(file) ? [...(base ? state.finance.goods : []), ...(here ? state.player.bag : [])] : [];
     if (loot.length > 0) {
       seize(putClue(ctx, file, { kind: 'objet_revendu', ref: 'perquisition', label: 'Des objets volés retrouvés chez toi.' }), 'des objets volés');
       if (base) state.finance.goods = [];
@@ -516,7 +516,7 @@ export function watchSales(ctx: SimContext): void {
     const key = `achats_${id}`, before = num(crime.memo, key, f.bought);
     crime.memo[key] = f.bought;
     if (f.bought <= before || !rng.chance(Q.resaleChance)) continue;
-    const file = [...crime.cases].reverse().find((c) => isOpen(c) && c.byPlayer && (c.kind === 'cambriolage' || c.memo.vol === true));
+    const file = [...crime.cases].reverse().find((c) => isOpen(c) && c.byPlayer && isTheft(c));
     if (file) putClue(ctx, file, { kind: 'objet_revendu', ref: id, label: 'Un objet volé est réapparu chez un receleur.', link: 'un objet volé a été revendu par toi' });
   }
 }

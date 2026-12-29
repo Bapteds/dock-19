@@ -12,14 +12,18 @@ import { hiddenSpot, otherEntries } from '../world/spawn';
 /** À cette distance de sa place, il est arrivé. */
 const THERE = 1.6;
 
+/** Un agent de scène n'est l'ennemi de personne tant qu'on ne l'attaque pas : les hommes du joueur ne lui tirent pas dessus. */
+function tame(u: Unit): Unit {
+  if (u.faction === 'police') { u.faction = 'civil'; u.dropItem = null; }
+  return u;
+}
 /** Crée une unité hors de vue, au plus près de `from`. null s'il n'y a ni place ni entrée cachée. */
 export function spawnActor(ctx: SimContext, mission: MissionState, enemy: EnemyId, from: Vec2, lookAt: Vec2, who: Person | null = null): Unit | null {
   if (roomFor(ctx, mission, 1) < 1) return null;
   const spot = hiddenSpot(ctx, mission, [from, ...otherEntries(ctx, from).slice(0, 24)]);
   if (!spot) return null;
   const u = spawnEnemy(ctx, mission, enemy, 'secours', spot, null, lookAt, nearestStreet(ctx.map, spot));
-  // Un agent de scène n'est l'ennemi de personne tant qu'on ne l'attaque pas : les hommes du joueur ne lui tirent pas dessus.
-  if (u.faction === 'police') { u.faction = 'civil'; u.dropItem = null; }
+  tame(u);
   if (who) {
     u.name = who.name;
     u.model = who.model;
@@ -27,6 +31,11 @@ export function spawnActor(ctx: SimContext, mission: MissionState, enemy: EnemyI
     if (u.ai) u.ai.memo.personId = who.id;
   }
   return u;
+}
+/** Crée une unité à bord d'un véhicule qui naît là, hors de vue : aucune cachette à chercher. */
+export function spawnAboard(ctx: SimContext, mission: MissionState, enemy: EnemyId, at: Vec2, lookAt: Vec2): Unit | null {
+  if (roomFor(ctx, mission, 1) < 1) return null;
+  return tame(spawnEnemy(ctx, mission, enemy, 'secours', at, null, lookAt, nearestStreet(ctx.map, at)));
 }
 /** Encore à nous : debout, et pas pris en main par un autre module (menacé, il devient `habitant`). */
 export function actorOf(ctx: SimContext, id: EntityId | null): Unit | null {

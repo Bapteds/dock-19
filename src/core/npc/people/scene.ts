@@ -6,7 +6,7 @@ import { NPC, PEOPLE } from '../../../data';
 import DATA from '../../../data/people.json';
 import { clockOf, weatherMult } from '../../city';
 import { stainMult } from '../../crime';
-import { bareFace, sawIt } from '../../crime/sight';
+import { bareFace, sawIt, seesNow, showsFace } from '../../crime/sight';
 import { distance, districtAt, isActive } from '../../query';
 import { PLAYER_ID, type EntityId, type FactKind, type GameState, type SimContext, type Unit, type V4Event, type Vec2, type Walker } from '../../types';
 import { lineOfSight } from '../../world';
@@ -66,7 +66,8 @@ function witnesses(ctx: SimContext, pos: Vec2, except: EntityId | null, culprit:
   const { state, map, rng } = ctx, range = NPC.vision.range * weatherMult(state, 'sightMult');
   const sees = (p: Vec2) => distance(p, pos) <= range && lineOfSight(state, map, p, pos);
   const out: Seer[] = [];
-  const knows = (p: Vec2, id: EntityId | null) => (id !== null && sawIt(state, id))
+  // Le coupable agit encore : c'est cet acte-ci qu'il faut avoir vu, pas un autre, d'un de ses hommes, un instant plus tôt.
+  const knows = (p: Vec2, id: EntityId | null) => (id !== null && (culprit ? seesNow(state, id) : sawIt(state, id)))
     || (culprit !== null && distance(p, culprit.pos) <= range && lineOfSight(state, map, p, culprit.pos));
   for (const w of state.crowd.walkers) {
     if (!sees(w.pos)) continue;
@@ -109,7 +110,8 @@ export function readScene(ctx: SimContext): void {
   const { state, map } = ctx, { people, time } = state;
   const unit = (id: EntityId | null) => state.mission?.units.find((u) => u.id === id) ?? null;
   const ours = (id: EntityId | null) => unit(id)?.faction === 'equipe';
-  const bare = !state.player.masked;
+  // Seul son visage à lui l'accuse. Un de ses hommes vu sans cagoule, ou un coupable inconnu, se raconte sans le nommer.
+  const bare = (id: EntityId | null) => { const manId = unit(id)?.manId ?? null; return manId !== null && showsFace(state, [manId]); };
   const often = (key: string, every: number) => {
     if (time.now < Number(people.memo[key] ?? 0)) return false;
     people.memo[key] = Math.round(time.now + every);
@@ -125,7 +127,7 @@ export function readScene(ctx: SimContext): void {
         // Mort de ses blessures : le coupable est peut-être loin, et ce qui compte est son visage au moment du coup.
         const now = ctx.lastEvents.some((o) => o.type === 'unit_hit' && o.unitId === e.unitId), by = unit(e.killerId);
         const own = by?.manId === PLAYER_ID ? state.crime.cases.find((c) => c.memo[`unite_${e.unitId}`] === true) : undefined;
-        const known = own && !now ? bareFace(own) : bare;
+        const known = own && !now ? bareFace(own) : bare(e.killerId);
         if (e.faction === 'civil') seen(ctx, 'meurtre', e.pos, id, 1, e.unitId, now ? by : null, known);
         else if (e.faction === 'gang' && often('gangA', SEE.noiseEvery)) seen(ctx, 'violence', e.pos, null, 0.6, null, now ? by : null, known);
         break;
@@ -133,7 +135,7 @@ export function readScene(ctx: SimContext): void {
       case 'unit_hit':
         if (e.faction === 'civil' && ours(e.attackerId) && often(`coup_${e.unitId}`, SEE.noiseEvery)) {
           const id = personOfUnit(state, e.unitId);
-          seen(ctx, 'violence', e.pos, id, 1, null, unit(e.attackerId), bare);
+          seen(ctx, 'violence', e.pos, id, 1, null, unit(e.attackerId), bare(e.attackerId));
         }
         break;
       case 'body_found':
@@ -144,7 +146,7 @@ export function readScene(ctx: SimContext): void {
         if (ours(e.shooterId) && often('tirA', SEE.noiseEvery)) tell(ctx, { kind: 'bruit', personIds: [], pos: e.from, weight: DATA.weights.bruit, aboutPlayer: false, subjectId: null, caseId: null });
         break;
       case 'vehicle_boarded':
-        if (e.stolen && e.seen && ours(e.unitId)) seen(ctx, 'vol', e.pos, null, 0.8, null, unit(e.unitId), bare);
+        if (e.stolen && e.seen && ours(e.unitId)) seen(ctx, 'vol', e.pos, null, 0.8, null, unit(e.unitId), bare(e.unitId));
         break;
       case 'walker_promoted': {
         if (e.reason !== 'vise') break;

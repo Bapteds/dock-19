@@ -16,6 +16,7 @@ import { foldScenes } from './scenes';
 import { findMeeting } from './spots';
 import { currentBase, openBases, teamGap, type Base } from './turf';
 import { bringVisitor, roleOf, sendAway, stayWith, vanish, type Visitor } from './visitors';
+import { unloadVan } from './prizes';
 
 export interface Arrival { unitIds: EntityId[]; carId: EntityId | null }
 
@@ -78,7 +79,7 @@ export function recallArrivals(ctx: SimContext, mission: MissionState): void {
 }
 function goHome(ctx: SimContext, u: Unit): void {
   const car = vehicleById(ctx.state, u.vehicleId);
-  if (car) storeVehicle(ctx, car);
+  if (car) { unloadVan(ctx, car); storeVehicle(ctx, car); }
   u.vehicleId = null;
   u.life = 'parti';
   ctx.emit({ type: 'unit_left', unitId: u.id, faction: u.faction, pos: { ...u.pos } });

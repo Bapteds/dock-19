@@ -12,8 +12,9 @@ import { emptyVehicle, makeVehicle, park, spotNear } from './boarding';
 import { arrive, clearWay, detour, halt, keepRoute, leadsOn, stuck, swerve, watchDistance, type Urgent, sendHome } from './calls';
 import { isLeft, plow, slide } from './bump';
 import { honk, nudge } from './damage';
+import { loseCargo } from './cargo';
 import {
-  addDiscs, discsAround, groundAt, hasCrew, hasWay, isCalled, isLong, isParked, isPushed, shapeOf, solid, spillTrunk, specOf, teamDistance, toLocal, turnFor, unitIn, vm, type Cause, type Disc,
+  addDiscs, discsAround, groundAt, hasCrew, hasWay, isCalled, isKept, isLong, isParked, isPushed, shapeOf, solid, spillTrunk, specOf, teamDistance, toLocal, turnFor, unitIn, vm, type Cause, type Disc,
 } from './common';
 import { startManoeuvre, stepManoeuvre, stopDistance } from './drive';
 import { lightAt } from './lights';
@@ -32,7 +33,7 @@ const AXLES = 0.8;
 const PASS_AFTER = 3, TURN_AFTER = 7, GONE_AFTER = 15;
 const REROUTE = 8;
 /** Un taxi patiente devant une rue pleine avant de passer par une autre, feu rouge non compté, en secondes. */
-const FARE_WAITS = 12, FARE_TURNS = 25;
+const { fareWaits: FARE_WAITS, fareTurns: FARE_TURNS } = T.taxi;
 const QUEUE_CLAIM = 3, PATIENCE = 15, WALK_PATIENCE = 9;
 const SIDE_SPEED = 1.6;
 /** Allure pour frôler quelqu'un en déboîtant, en m/s : sous `runOver.minSpeed`, personne n'est renversé. */
@@ -42,7 +43,7 @@ const PUSH_AFTER = 15, PUSH_FOR = 6;
 /** Écarts essayés pour laisser passer le joueur, et longueur de rue à vérifier, en mètres. */
 const ROOMS = [1.1, 0.8, 0.5, 0.3], ROOM_AHEAD = 18;
 /** Voiture abandonnée en travers du chemin d'un renfort : attente avant de la pousser, allure, temps où il continue, et distance où il n'essaie plus de la contourner. */
-const PLOW = { after: 2, pace: 2.5, hold: 1.5, near: 4 };
+const PLOW = T.plow;
 const plows = (v: Vehicle, now: number): boolean => (vm(v).bouscule ?? 0) > now;
 /** Place gardée devant un obstacle fixe, pour pouvoir le contourner. */
 const SWERVE = 3.6;
@@ -1300,6 +1301,7 @@ export function gone(ctx: SimContext, m: MissionState, v: Vehicle): void {
     if (u.faction !== 'equipe') u.life = 'parti';
   }
   spillTrunk(ctx, v);
+  loseCargo(ctx, v, 'laissee');
   const list = ctx.state.traffic.vehicles, i = list.indexOf(v);
   if (i >= 0) list.splice(i, 1);
   if (isParked(v)) ctx.state.traffic.gridVersion++;
@@ -1309,6 +1311,9 @@ export function gone(ctx: SimContext, m: MissionState, v: Vehicle): void {
 
 /** Départs manqués de suite avant de renvoyer une patrouille par les rues, comme un véhicule appelé. */
 const FAILED_STARTS = 2;
+/** Un policier valide et à pied est venu dans cette voiture (`memo.voiture`, posé par `ai/drive.ts`), ou y remonte. */
+const matesOut = (m: MissionState, v: Vehicle): boolean => m.units.some((u) => u.faction === 'police' && u.life === 'actif' && u.vehicleId === null
+  && (u.ai?.memo.voiture === v.id || (u.order?.type === 'monter' && u.order.vehicle === v.id)));
 /** Plus personne n'est recherché et la patrouille reste assise à l'arrêt : elle disparaît dès qu'on ne la voit plus. */
 function idlePolice(ctx: SimContext, m: MissionState, v: Vehicle): boolean {
   const mem = vm(v), { state } = ctx;
@@ -1316,6 +1321,8 @@ function idlePolice(ctx: SimContext, m: MissionState, v: Vehicle): boolean {
     && v.seats.every((id) => id === null || unitIn(m, id)?.faction === 'police') && !state.city.events.some((e) => e.vehicleId === v.id);
   if (!idle) { delete mem.arret; return false; }
   mem.arret ??= state.time.now;
+  // Un collègue sorti de cette voiture est encore dehors : on l'attend, sauf s'il ne revient vraiment pas.
+  if (state.time.now - mem.arret < T.mateWait && matesOut(m, v)) return false;
   if ((mem.rates ?? 0) >= FAILED_STARTS) { sendHome(ctx, v); return false; }
   return state.time.now - mem.arret > POLICE_IDLE && (state.time.tick + v.id) % 20 === 0 && outOfSight(ctx, m, v.pos);
 }
@@ -1339,7 +1346,7 @@ export function stepPopulation(ctx: SimContext, m: MissionState): void {
   let count = 0;
   for (const v of [...traffic.vehicles]) {
     // Un corps dans le coffre : la voiture attend là où il l'a laissée.
-    const used = hasCrew(v) || isCalled(v) || vm(v).remorque !== undefined || v.id === m.sortie!.vehicleId || events.some((e) => e.vehicleId === v.id) || state.npc.bodies.some((b) => b.vehicleId === v.id);
+    const used = hasCrew(v) || isCalled(v) || vm(v).remorque !== undefined || v.id === m.sortie!.vehicleId || events.some((e) => e.vehicleId === v.id) || state.npc.bodies.some((b) => b.vehicleId === v.id) || (isKept(state, v) && v.mode !== 'epave');
     if (v.role === 'police' && idlePolice(ctx, m, v)) { gone(ctx, m, v); continue; }
     const far = !used && (time.tick + v.id) % FAR_STEPS === 0 && teamDistance(m, v.pos) > T.despawnDistance + reachOf(ride, v.pos) * M.ahead;
     if (far && (v.role === 'ambiant' ? !(v.mode === 'gare' && v.stolen) : v.role !== 'equipe' || v.mode === 'epave')) { gone(ctx, m, v); continue; }

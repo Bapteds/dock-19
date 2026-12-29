@@ -22,28 +22,28 @@ import { onceSolid } from './plan';
 export type TaxiStage = 'vient' | 'attend' | 'roule' | 'arrive';
 
 const MODEL = 'taxi';
-// En attente de clés dans `NAV.taxi` : demandées à equilibrage.
+const X = TRAFFIC.taxi;
 /** Trajet visé pour venir, en secondes, puis heure à laquelle il renonce. */
-export const COMING = 28;
-const LATE = 30, GIVE_UP = 75;
+export const COMING = X.coming;
+const LATE = X.late, GIVE_UP = X.giveUp;
 /** Il s'arrête à tant de mètres du but, ou de la rue la plus proche du but. */
-const NEAR = 24, SPARE = 12;
+const NEAR = X.near, SPARE = X.spare;
 /** Un mètre de trop dans la rue, faute de pouvoir se serrer à droite, vaut ce détour en secondes. */
-const IN_THE_WAY = 9, TUCKED = 1.7;
+const IN_THE_WAY = X.inTheWay, TUCKED = X.tucked;
 /** Arrêté d'un geste : il cherche à tant de mètres au plus, tous les `STEP` mètres, après de quoi freiner, et sur tant de suites de rues. */
-const HAIL_REACH = 90, STEP = 2, BRAKE = 7, WAYS = 5;
+const { reach: HAIL_REACH, step: STEP, brake: BRAKE, ways: WAYS } = X.hail;
 /** Serré d'autant, en mètres, les autres le doublent sans attendre longtemps. */
-const ASIDE = 1.3;
+const ASIDE = X.aside;
 /** Mètres laissés libres derrière lui après un croisement, et devant lui avant le suivant : la longueur d'un camion et un peu plus. */
-const TRUCK_OUT = 13, TRUCK_IN = 18;
+const TRUCK_OUT = X.truckOut, TRUCK_IN = X.truckIn;
 /** Pris sur place, il gêne : secondes avant d'avancer, moins si le feu est vert ; il va au pas, à tant de mètres si possible. */
-const PATIENCE = { other: 10, green: 4 }, CREEP = 2, SHORT = 20;
+const PATIENCE = X.patience, CREEP = X.creep, SHORT = X.short;
 /** Gêné : arrêté à moins de `gap` mètres derrière lui. `line` : il est à la ligne du croisement. Un regard tous les `LOOK` pas. */
-const BEHIND = { side: 1.6, gap: 6, line: 14, cross: 30 }, HALTED = 0.3, LOOK = 5, IN_LANE = 0.5;
+const BEHIND = X.behind, HALTED = X.halted, LOOK = X.look, IN_LANE = X.inLane;
 /** Attente au plus avant de déboîter, entre deux essais pour se remettre droit, et essais avant de renoncer. */
-const MERGE = 6, AGAIN = 1.5, TRIES = 4, WEDGED = 30;
+const MERGE = X.merge, AGAIN = X.again, TRIES = X.tries, WEDGED = X.wedged;
 /** On le renvoie en route : il s'arrête là où il est après ce temps, jamais sur une voie rapide ni sur un pont. */
-const DROP_BY = 12;
+const DROP_BY = X.dropBy;
 /** Places dans l'ordre : l'arrière, côté trottoir d'abord, puis à côté du chauffeur. */
 const CURB = 3, SEATS = [CURB, 2, 1];
 

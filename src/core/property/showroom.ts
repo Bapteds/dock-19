@@ -15,12 +15,13 @@ import {
   type CarOffer, type DealerId, type GameState, type MissionState, type Pose, type RejectReason, type SimContext, type TestDrive, type Unit, type Vec2,
   type Vehicle, type VenueCommand,
 } from '../types';
-import { emptyVehicle, reachGap, spawnVehicle } from '../traffic';
+import { emptyVehicle, reachGap, spawnVehicle, storeCargo } from '../traffic';
 import { witnessed } from '../traffic/boarding';
+import { spillTrunk } from '../traffic/common';
 import { applyHomeCommand, getMap, sheetOf, spawnEnemy } from '../world';
 import { addHeat, callPatrol } from '../world/police';
 import {
-  buildingOfSeller, displayCars, displayPlaces, distrust, frontRow, hpOf, isAtDisplay, isAtSeller, isBanned, isSellerOpen, isWary, levelOf, offerOf, placeOf, purseOf, removeOffer, resaleOf, stepStock,
+  buildingOfSeller, displayCars, displayPlaces, distrust, frontRow, hpOf, isAtDisplay, isAtSeller, isBanned, isSellerOpen, isWary, levelOf, offerOf, placeOf, purseOf, putBack, removeOffer, resaleOf, stepStock,
 } from './dealers';
 import { cash } from './lease';
 
@@ -155,11 +156,12 @@ function payDamage(ctx: SimContext, { dealerId }: TestDrive): boolean {
   return cost >= due;
 }
 function giveBack(ctx: SimContext, test: TestDrive, car: Vehicle): void {
-  const { state } = ctx, { dealerId, until } = test;
+  const { state } = ctx, { dealerId, index, until } = test;
   // Pas assez pour une bosse : le vendeur préfère revoir sa voiture.
   payDamage(ctx, test);
   delete state.estate.testDrive;
   removeCar(ctx, car);
+  putBack(ctx, dealerId, index);
   leadSeller(ctx, test, 'rentre');
   ctx.emit({ type: 'test_drive_changed', dealerId, vehicleId: car.id, change: 'rendue', until });
 }
@@ -167,7 +169,7 @@ function giveBack(ctx: SimContext, test: TestDrive, car: Vehicle): void {
 function endInAccident(ctx: SimContext, test: TestDrive, car: Vehicle): void {
   const { state } = ctx, { dealerId, index, until } = test, paid = payDamage(ctx, test);
   delete state.estate.testDrive;
-  if (isDestroyed(car)) removeOffer(state, dealerId, index); else removeCar(ctx, car);
+  if (isDestroyed(car)) removeOffer(state, dealerId, index); else { removeCar(ctx, car); putBack(ctx, dealerId, index); }
   if (!paid) distrust(state, dealerId);
   leadSeller(ctx, test, 'rentre');
   ctx.emit({ type: 'test_drive_changed', dealerId, vehicleId: car.id, change: 'rendue', until });
@@ -198,9 +200,12 @@ function keepIt(ctx: SimContext, test: TestDrive, car: Vehicle | null): void {
   if (caseId !== null && model) addClue(ctx, caseId, { kind: 'voiture', ref: plateOf(vehicleId), label: `Voiture volée : ${VEHICLES[model].name}, plaque ${plateOf(vehicleId)}.` });
   ctx.emit({ type: 'test_drive_changed', dealerId, vehicleId, change: 'volee', until });
 }
-/** Retirée de la rue, tout le monde dehors. */
-function removeCar({ state, ...rest }: SimContext, car: Vehicle): void {
-  emptyVehicle({ state, ...rest }, car);
+/** Retirée de la rue, tout le monde dehors. Le butin va à la cachette et à la réserve ; un corps dans le coffre reste sur place. */
+function removeCar(ctx: SimContext, car: Vehicle): void {
+  const { state } = ctx;
+  storeCargo(ctx, car);
+  spillTrunk(ctx, car);
+  emptyVehicle(ctx, car);
   state.traffic.vehicles = state.traffic.vehicles.filter((v) => v !== car);
   state.traffic.gridVersion++;
 }
@@ -214,6 +219,7 @@ function stepTest(ctx: SimContext): void {
     if (state.player.status.kind === 'libre') return keepIt(ctx, test, car);
     delete state.estate.testDrive;
     if (car) removeCar(ctx, car);
+    putBack(ctx, test.dealerId, test.index);
     leadSeller(ctx, test, 'rentre');
     ctx.emit({ type: 'test_drive_changed', dealerId: test.dealerId, vehicleId: test.vehicleId, change: 'rendue', until: test.until });
     return;

@@ -9,16 +9,17 @@ import { hero, spotted } from './direct';
 import { adviceLine, countdown } from './places';
 import { propertyName } from './estate';
 import { cameFrom, openHospital, openSentence } from './hospital';
-import { AI, BUSINESS, CITY, CROWD, DISTRICTS, ENEMIES, FINANCE, GANGS, GOODS, LOOT, MEN, MILESTONES, MISSIONS, NPC, SHOPS, STREETS, VEHICLES } from '../data';
+import { ACTIONS, AI, BUSINESS, CITY, CROWD, DISTRICTS, ENEMIES, FINANCE, GANGS, GOODS, LOOT, MEN, MILESTONES, MISSIONS, NPC, SHOPS, STREETS, VEHICLES } from '../data';
 import type { Overlay } from './overlay';
 import { guardClicks } from './input';
 import { store } from './store';
 import { selectAll, selected } from './orders';
-import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, REASONS, REMOTE_NAMES, agree, clock, dec, emptyText, foesText, inner, int, isFlat, itemData, missionTitle, money, of, pct, targetName, theStreet, unlockName } from './text';
+import { ACTION_GAINS, CAUSES, MISSION_NAMES, ORDER_FAILED, OUTCOMES, VAULT_ALONE, VAULT_AWAY, REASONS, REMOTE_NAMES, agree, clock, dec, emptyText, foesText, inner, int, isFlat, isSiteKind, many, itemData, missionTitle, money, of, openUnlocks, pct, targetName, theStreet, unlockName } from './text';
 import { discovered, placeWorth, refresh, rewarm } from './map';
 import { PHONE_OPEN, V4_OPEN, civicOf } from '../core/query';
 import { handleV4 } from './events-v4';
 import { handlePhone } from './phone/act';
+import { vanLoot } from './cars';
 import { jailed, openPrison } from './prison';
 import { wasJudged } from './trial';
 import { handleTower } from './events-tower';
@@ -38,6 +39,8 @@ const BARKS: Record<Extract<GameEvent, { type: 'bark' }>['kind'], string | reado
 const CHIEF_BARKS: Partial<typeof BARKS> = { contourne: ['Contournez-les !', 'Par les côtés !'], bond: 'Avancez, on couvre !' };
 /** Les variantes alternent. */
 let said = 0;
+/** Argent sorti des caisses de l'épicerie depuis le début du coup : il file dans la poche, personne d'autre ne le compte. null : partie rechargée au milieu, on ne sait pas. */
+let purse: number | null = null;
 const barkOf = (kind: keyof typeof BARKS, chief: boolean): string => { const text = (chief ? CHIEF_BARKS[kind] : undefined) ?? BARKS[kind]; return typeof text === 'string' ? text : text[said++ % text.length]!; };
 /** La manœuvre déjà entendue, par son heure : le chef la crie, un homme la répète, une seule bulle. */
 let heardPlan: string | null = null;
@@ -96,6 +99,8 @@ function tellLosses(events: readonly GameEvent[]): void {
   }
 }
 
+/** Un ami reçoit un cadeau. Reconnu comme volé dans sa rue, il n'en veut pas vraiment. */
+const THANKS = ['Pour moi ? Merci !', 'Fallait pas. Merci !', 'Ça me touche, vraiment.'], COLD = ['Ça vient de ma rue, ça.', 'Je sais à qui tu l\'as pris.', 'Volé ici ? Tu me déçois.'];
 /** Une phrase par témoin, toujours la même pour lui. */
 const phrase = (cause: BarkId, unitId: number): string => NPC.barks[cause][unitId % NPC.barks[cause].length]!;
 const FACTS: Record<HomeFact, (s: GameState, homeId: string) => string> = {
@@ -122,13 +127,16 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         // Touches envoyées pendant que la sortie se terminait : personne n'a rien demandé.
         if (e.command.type === 'player_intent' || e.command.type === 'drive' || toldByPhone(state, e.command)) break;
         store.sound('refus');
-        store.toast(dealerRefusal(state, e.command, e.reason) ?? taxiRefusal(state, e.command, e.reason) ?? REASONS[e.reason], 'mauvais');
+        store.toast((e.command.type === 'order' && e.reason === 'equipe_invalide' ? VAULT_ALONE : null) ?? dealerRefusal(state, e.command, e.reason) ?? taxiRefusal(state, e.command, e.reason) ?? REASONS[e.reason], 'mauvais');
         break;
       case 'order_failed': {
         const unit = mine(e.unitId);
-        if (unit) overlay.say(ORDER_FAILED[e.reason] ?? 'Impossible', unit.id, unit.pos, 'refus');
+        // Il l'ouvrait à deux : l'autre est parti, ou à terre.
+        const alone = e.reason === 'equipe_invalide' && state.mission?.units.some((u) => u.id !== e.unitId && u.faction === 'equipe' && isActive(u));
+        if (unit) overlay.say(alone ? VAULT_AWAY : ORDER_FAILED[e.reason] ?? 'Impossible', unit.id, unit.pos, 'refus');
         break;
       }
+      case 'gift_given': overlay.say((e.known ? COLD : THANKS)[e.unitId % 3]!, e.unitId, e.pos, e.known ? 'refus' : 'bon'); break;
       case 'bark': {
         const by = unitById(state, e.unitId);
         if (!by) break;
@@ -153,17 +161,21 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         if (!civicOf(state)) store.announce(missionTitle(e.kind, e.streetId), e.kind === 'sortie' ? adviceLine(state) ?? 'Va où tu veux' : MISSION_NAMES[e.kind], 'equipe', 2);
         break;
       case 'action_started':
+        // La caisse a pu céder au même instant.
+        purse = events.reduce((sum, x) => sum + (x.type === 'container_opened' ? x.loot.money : 0), 0);
         store.announce(MISSION_NAMES[e.kind], ACTION_GAINS[e.kind] ?? missionTitle(e.kind, e.streetId), e.kind === 'defense' ? 'gang' : 'equipe', 2);
         break;
       case 'action_ended': {
         const done = state.mission?.sortie?.actions.at(-1);
         const won = e.outcome === 'victoire';
-        const gain = won && done && done.influence >= 1 ? `, +${int(done.influence)} influence` : '';
+        const cash = e.kind === 'braquage' ? purse ?? 0 : isSiteKind(e.kind) && done ? done.money : 0;
+        const gain = `${cash >= 1 ? `, +${money(cash)}` : ''}${won && done && done.influence >= 1 ? `, +${int(done.influence)} influence` : ''}`;
         store.announce(
           !won && e.kind === 'defense' ? 'Rue perdue' : OUTCOMES[e.kind][e.outcome],
-          `${missionTitle(e.kind, e.streetId)}${!won && e.kind !== 'defense' ? ' : action abandonnée' : gain}`,
+          `${missionTitle(e.kind, e.streetId)}${!won && e.kind !== 'defense' ? ` : action abandonnée${gain}` : gain}`,
           won ? 'equipe' : 'accent', 3,
         );
+        if (isSiteKind(e.kind) && state.traffic.vehicles.some((v) => vanLoot(v))) store.toast('Le butin est dans la camionnette : ramène-la à la planque ou à un relais', 'bon');
         break;
       }
       case 'mission_ended':
@@ -252,7 +264,10 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         if (mine(e.unitId)) overlay.say(`+${int(e.amount)} vie`, e.unitId, e.pos, 'bon');
         break;
       case 'container_opened': {
-        const rest = lootText(e.loot);
+        // « Vide » serait faux : des objets en sortent au même instant, ou c'est la porte de la salle des coffres.
+        const box = state.mission?.containers.find((c) => c.id === e.containerId), door = box?.kind === 'coffre_fort' && box.cell.level !== undefined;
+        if (purse !== null && box?.kind !== 'corps' && !events.some((x) => x.type === 'action_started')) purse += e.loot.money;
+        const found = lootText(e.loot), rest = found === 'Vide' && (door || events.some((x) => x.type === 'good_taken' || (x.type === 'order_failed' && x.reason === 'sac_plein'))) ? '' : found;
         if (e.loot.money >= 1) overlay.say(`+${money(e.loot.money)}`, null, e.pos, 'sale');
         if (rest) overlay.say(rest, null, e.pos, 'bon');
         break;
@@ -297,7 +312,7 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
         store.toast(`Jalon atteint : ${MILESTONES[e.milestoneId].name}. Va chercher ta récompense.`, 'bon');
         break;
       case 'milestone_claimed':
-        if (e.unlocks.length) store.toast(`Débloqué : ${e.unlocks.map(unlockName).join(', ')}`, 'bon');
+        if (openUnlocks(store.api.map, e.unlocks).length) store.toast(`Débloqué : ${openUnlocks(store.api.map, e.unlocks).map(unlockName).join(', ')}`, 'bon');
         break;
       case 'street_attack_warning':
         store.sound('refus');
@@ -355,6 +370,12 @@ export function handleEvents(events: readonly GameEvent[], state: GameState, ove
           store.toast(driver ? 'Voiture volée, son conducteur a tout vu' : e.seen ? 'Voiture volée, un témoin a tout vu' : 'Voiture volée', driver || e.seen ? 'mauvais' : 'info');
         }
         break;
+      case 'cargo_lost': {
+        const things = e.goods.length + e.items, load = Math.floor(e.materials), van = e.model === ACTIONS.livraison.vehicle ? 'Camionnette' : 'Voiture';
+        const lost = things ? `${many(things, 'objet')} du chargement perdu${things > 1 ? 's' : ''}` : `${int(load)} matériaux perdus`;
+        store.toast(e.cause === 'laissee' ? `${van} laissée en ville : son chargement a disparu` : `${van} ${e.cause === 'casse' ? 'vendue à la casse' : 'détruite'} : ${lost}`, 'mauvais');
+        break;
+      }
       case 'vehicle_stored': store.toast(`${VEHICLES[e.model].name} : rangée au garage`, 'bon'); break;
       case 'vehicle_burning':
         if (state.mission?.units.some((u) => u.faction === 'equipe' && u.vehicleId === e.vehicleId)) store.announce('La voiture brûle', 'Descends avant l\'explosion', 'accent', 3);

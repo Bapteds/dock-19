@@ -1,12 +1,13 @@
 /** Textes et formats français. */
 import { dirtyOf } from '../core/economy';
-import { content, inSentence, placeOf } from '../core/query';
-import { floorName, homeById, venueById, type Foes, type HomeFacts } from '../core/world';
+import { content, inSentence, placeOf, wayAt } from '../core/query';
+import { floorName, getMap, homeById, venueById, type Foes, type HomeFacts } from '../core/world';
+import { siteSpot } from '../core/world/sites';
 import { ACTIONS, BONUSES, BUSINESS, DISTRICTS, ENEMIES, FINANCE, GANGS, GEAR, HIDEOUT, MILESTONES, NAV, REMOTE, SHOPS, STREETS, VENUES, WEAPONS, type SquadData } from '../data';
 import { type DistrictId,
-  MILESTONE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId, type ProtectionId,
+  MILESTONE_IDS, SITE_IDS, type BodyPart, type Cost, type EnemyId, type GameState, type Item, type ItemBaseId, type ProtectionId,
   type FenceId, type GoodFamily, type HomeLevel, type MapDef, type MissionKind, type MissionOutcome, type MissionStage, type NoticeCause, type RejectReason,
-  type RemoteKind, type RemoteTarget, type Resources, type ServiceKind,
+  type RemoteKind, type RemoteTarget, type Resources, type ServiceKind, type SiteId,
   type StatModId, type StatMods, type UnlockId, type TowerDef, type WeaponId,
 } from '../core/types';
 
@@ -97,13 +98,43 @@ export const REASONS: Record<RejectReason, string> = {
   rendezvous_en_cours: 'Tu as déjà rendez-vous avec lui',
   galerie_pleine: 'Ta galerie est pleine',
 };
+/** La porte de la salle des coffres, seul devant. */
+export const VAULT_ALONE = 'Il faut être deux devant la porte';
+/** Ils l'ouvraient à deux, l'autre n'y est plus. */
+export const VAULT_AWAY = 'Ton homme s\'est éloigné';
+/** Pas encore commencé : il vient se mettre en place. */
+export const VAULT_COMING = 'Ton homme arrive';
 export const ORDER_FAILED: Partial<Record<RejectReason, string>> = {
   introuvable: 'Cible perdue', inutile: 'Pas besoin', plus_de_munitions: 'À sec !', pas_encore_disponible: 'Impossible',
-  homme_indisponible: 'N\'écoute plus !',
+  homme_indisponible: 'N\'écoute plus !', equipe_invalide: VAULT_ALONE,
+  sac_plein: 'Ton sac est plein, le reste est encore là',
 };
 
+/**
+ * Un coup dans un lieu. Une nouvelle sorte de `MissionKind` arrive ici d'elle-même : sans nom ni texte dans `SITES`, `tsc` refuse.
+ * Les vieux coups et les actions sans lieu sont les seuls à en sortir.
+ */
+export type SiteKind = Exclude<MissionKind, 'sortie' | 'braquage' | 'prise' | 'defense' | 'racket' | 'fourgon' | 'livraison'>;
+/** Le nom du coup, et ce qu'il demande en une phrase. */
+const SITES: Record<SiteKind, { name: string; gain: string }> = {
+  entrepot: { name: ACTIONS.entrepot.name, gain: `${ACTIONS.entrepot.cratesToWin} caisses de contrebande sur ${ACTIONS.entrepot.crates} suffisent` },
+  bijouterie: { name: ACTIONS.bijouterie.name, gain: `${ACTIONS.bijouterie.showcasesToWin} vitrines sur ${ACTIONS.bijouterie.showcases} suffisent` },
+  train_fret: { name: 'Le train de fret', gain: `${ACTIONS.train_fret.wagonsToWin} wagons à fouiller. Une camionnette garée tout près multiplie le butin par ${ACTIONS.train_fret.vanMult}` },
+  coffre_banque: { name: 'La salle des coffres', gain: `${ACTIONS.coffre_banque.lockersToWin} casiers sur ${ACTIONS.coffre_banque.lockers} suffisent. La porte demande ${ACTIONS.coffre_banque.doorMen} hommes pendant ${ACTIONS.coffre_banque.doorTime} secondes` },
+  vente_encheres: { name: 'La vente aux enchères', gain: `${ACTIONS.vente_encheres.lotsToWin} lots sur ${ACTIONS.vente_encheres.lots} suffisent` },
+};
+export const isSiteKind = (kind: string): kind is SiteKind => kind in SITES;
+/** L'action d'un lieu : elle porte son nom, sauf l'entrepôt. */
+export const siteKind = (id: SiteId): SiteKind => {
+  const kind = id === 'entrepot_port' ? 'entrepot' : id;
+  if (isSiteKind(kind)) return kind;
+  throw new Error(`Coup sans nom : ${id}`);
+};
+export const siteName = (id: SiteId): string => SITES[siteKind(id)].name;
+/** Ce qu'un jalon annonce : un coup que la ville n'a pas encore se tait. */
+export const openUnlocks = (map: MapDef, ids: readonly UnlockId[]): UnlockId[] => ids.filter((id) => !SITE_IDS.includes(id) || map.sites.some((x) => x.id === id));
 const UNLOCK_NAMES: Partial<Record<UnlockId, string>> = {
-  racket: 'Racket', livraison: 'Livraison', entrepot_port: 'Entrepôt du Port', bijouterie: 'Bijouterie', train_fret: 'Train de fret', coffre_banque: 'Coffre de la banque', vente_encheres: 'Vente aux enchères', garage_planque: 'Garage de la planque',
+  racket: 'Racket', livraison: 'Livraison', entrepot_port: 'Entrepôt du Port', garage_planque: 'Garage de la planque',
   recrutement: 'Recrutement', prise_rue: 'Prise de rue', pot_de_vin: 'Pots-de-vin', relance_bonus: 'Relance des bonus',
   missions_equipe: 'Missions d\'équipe', blanchiment: 'Blanchiment', avocat: 'Avocat', immobilier: 'Immobilier',
   concessionnaire: 'Concessionnaire', galeriste: 'La Galeriste', villas: 'Villas',
@@ -113,7 +144,7 @@ export function unlockName(id: UnlockId): string {
   if (id in STREETS) return STREETS[id as keyof typeof STREETS].name;
   if (id in BUSINESS.types) return BUSINESS.types[id as keyof typeof BUSINESS.types].name;
   if (id in HIDEOUT.rooms) return HIDEOUT.rooms[id as keyof typeof HIDEOUT.rooms].name;
-  return UNLOCK_NAMES[id] ?? id;
+  return UNLOCK_NAMES[id] ?? (isSiteKind(id) ? siteName(id) : id);
 }
 export function unlockHint(id: UnlockId): string {
   const by = MILESTONE_IDS.find((m) => MILESTONES[m].unlocks.includes(id));
@@ -141,6 +172,8 @@ export const CAUSES: Record<NoticeCause, string> = {
   corps: 'il a trouvé un corps', lumiere: 'il a vu la lumière', souvenir: 'il t\'a reconnu',
 };
 export const FAMILIES: Record<GoodFamily, string> = { bijoux: 'les bijoux', electronique: 'l\'électronique', maison: 'le contenu des maisons', art: 'l\'art' };
+/** « Paie mieux l'art » : la spécialité d'un receleur au goût fixe. null : ses goûts changent. */
+export const specialty = (id: FenceId): string | null => { const { loves } = FINANCE.fences[id]; return loves ? `Paie mieux ${FAMILIES[loves]}` : null; };
 export const SERVICE_NAMES: Record<ServiceKind, (fenceId: FenceId | null) => string> = {
   receleur: (id) => (id ? FINANCE.fences[id].name : 'Receleur'), boutique: () => 'La boutique', concessionnaire: () => 'Le concessionnaire',
   avocat: () => 'L\'avocat', hopital: () => 'L\'hôpital',
@@ -175,12 +208,17 @@ export function homeName(map: MapDef, homeId: string): string {
 
 export const MISSION_NAMES: Record<MissionKind, string> = {
   sortie: 'Balade', braquage: 'Braquage', prise: 'Prise de rue', defense: 'Défense',
-  racket: ACTIONS.racket.name, fourgon: ACTIONS.fourgon.name, entrepot: ACTIONS.entrepot.name,
-  bijouterie: ACTIONS.bijouterie.name, livraison: ACTIONS.livraison.name,
-  train_fret: ACTIONS.train_fret.name, coffre_banque: ACTIONS.coffre_banque.name, vente_encheres: ACTIONS.vente_encheres.name,
+  racket: ACTIONS.racket.name, fourgon: ACTIONS.fourgon.name, livraison: ACTIONS.livraison.name,
+  entrepot: SITES.entrepot.name, bijouterie: SITES.bijouterie.name,
+  train_fret: SITES.train_fret.name, coffre_banque: SITES.coffre_banque.name, vente_encheres: SITES.vente_encheres.name,
 };
 export const missionTitle = (kind: MissionKind, street: keyof typeof STREETS): string =>
-  kind === 'sortie' ? DISTRICTS[STREETS[street].district].name : kind === 'braquage' ? 'Épicerie de nuit' : STREETS[street].name;
+  kind === 'sortie' ? DISTRICTS[STREETS[street].district].name : kind === 'braquage' ? 'Épicerie de nuit' : (isSiteKind(kind) && siteWay(kind, street)) || STREETS[street].name;
+/** La vraie voie devant un gros coup : sa rue à prendre n'est que la plus proche. */
+function siteWay(kind: SiteKind, street: keyof typeof STREETS): string | undefined {
+  const map = getMap(), mine = map.sites.filter((x) => siteKind(x.id) === kind), site = mine.find((x) => x.streetId === street) ?? mine[0];
+  return site && wayAt(map, siteSpot(site))?.name;
+}
 export const STAGES: Record<MissionStage, string> = {
   approche: 'Pas encore repérés', action: 'L\'alerte est donnée', fuite: 'Il faut sortir', terminee: 'Terminé',
 };
@@ -199,10 +237,9 @@ export const OUTCOMES: Record<MissionKind, Record<MissionOutcome, string>> = {
   vente_encheres: { victoire: 'Adjugé', repli: 'Repli', defaite: 'Débâcle' },
 };
 /** Le lieu ou le gain, dit en une ligne, d'une action lancée en ville. */
-export const ACTION_GAINS: Partial<Record<MissionKind, string>> = {
+export const ACTION_GAINS: Record<SiteKind, string> & Partial<Record<MissionKind, string>> = {
   fourgon: `${ACTIONS.fourgon.crates} caisses de fonds à l'arrière`,
-  entrepot: `${ACTIONS.entrepot.cratesToWin} caisses de contrebande sur ${ACTIONS.entrepot.crates} suffisent`,
-  bijouterie: `${ACTIONS.bijouterie.showcasesToWin} vitrines sur ${ACTIONS.bijouterie.showcases} suffisent`,
+  entrepot: SITES.entrepot.gain, bijouterie: SITES.bijouterie.gain, train_fret: SITES.train_fret.gain, coffre_banque: SITES.coffre_banque.gain, vente_encheres: SITES.vente_encheres.gain,
   livraison: `${money(ACTIONS.livraison.pay)}, plus ${money(ACTIONS.livraison.intactBonus)} si la camionnette arrive intacte`,
 };
 const COUNTS = ['', 'un', 'deux', 'trois', 'quatre', 'cinq', 'six', 'sept', 'huit'];
@@ -212,9 +249,10 @@ export const BODY: Record<BodyPart, { name: string; effect: string }> = {
   bras: { name: 'Bras', effect: 'vise mal' },
   torse: { name: 'Torse', effect: 'risque de saigner' },
 };
-/** Difficulté d'une rue, de 1 à 7. */
-export const DIFFICULTY_MAX = 7;
-export const difficultyName = (n: number): string => ['Facile', 'Sérieux', 'Tendu', 'Dangereux', 'Très dangereux', 'Redoutable', 'Mortel'][Math.min(DIFFICULTY_MAX, Math.max(1, n)) - 1]!;
+/** Difficulté d'une rue, de 1 à 10. */
+const DIFFICULTIES = ['Facile', 'Sérieux', 'Tendu', 'Dangereux', 'Très dangereux', 'Redoutable', 'Mortel', 'Sans pitié', 'Infernal', 'Presque impossible'] as const;
+export const DIFFICULTY_MAX = DIFFICULTIES.length;
+export const difficultyName = (n: number): string => DIFFICULTIES[Math.min(DIFFICULTY_MAX, Math.max(1, n)) - 1]!;
 /** Ce que pense un quartier de nous, de -100 à +100. */
 export const reputationName = (v: number): string => (v <= -60 ? 'Terreur' : v <= -20 ? 'Craints' : v < 20 ? 'Inconnus' : v < 60 ? 'Appréciés' : 'Respectés');
 /** « Rue du Casino » devient « rue du Casino » au milieu d'une phrase, avec son article. */
@@ -224,7 +262,7 @@ export function theStreet(name: string): string {
 export const COVER_NAMES = { aucune: 'À découvert', basse: 'Couverture basse', haute: 'Couverture haute' } as const;
 
 const PLURALS: Partial<Record<EnemyId, string>> = {
-  docker: 'hommes de main', docker_pompe: 'hommes de main au fusil', soldat: 'soldats', tireur: 'tireurs', garde_corps: 'gardes du corps',
+  docker: 'hommes de main', docker_pompe: 'hommes de main au fusil', soldat: 'soldats', tireur: 'tireurs', garde_corps: 'gardes du corps', garde_prive: 'gardes du corps', tueur: 'tueurs',
   intervention: 'hommes de l\'intervention', intervention_bouclier: 'boucliers', convoyeur: 'convoyeurs',
   frappe: 'petites frappes', cogneur: 'cogneurs', mitrailleur: 'mitrailleurs', agent: 'agents', agent_pompe: 'agents au fusil à pompe',
 };

@@ -1,4 +1,4 @@
-/** Exiger quelque chose de quelqu'un : argent, coffre, silence, départ. `greet.ts` : le saluer. */
+/** Exiger quelque chose de quelqu'un : argent, coffre, silence, départ. `greet.ts` : le saluer. `gift.ts` : lui offrir un cadeau. */
 import { NPC } from '../../data';
 import { promote } from '../crowd';
 import { directAim } from '../combat/direct';
@@ -12,6 +12,7 @@ import {
 } from '../types';
 import { getMap, homeById, interiorOf, lineOfSight, toHome } from '../world';
 import { createMind, getPoint, go, hold, num, onMap, openScene, setPoint, temperOf, type Scene } from './common';
+import { applyGive, checkGive, giftOffer } from './gift';
 import { applyGreet, checkGreet, greetOffer, playerOf } from './greet';
 import { alarm, decide, isAimedAt, isStartled, react, threatTo } from './react';
 import { addGrudge, noteSight } from './witness';
@@ -53,8 +54,7 @@ const voice = (state: GameState, player: Unit, u: Unit): number => (isAimedAt(st
 
 export function checkNpcCommand(state: GameState, command: NpcCommand): RejectReason | null {
   if (command.type === 'greet') return checkGreet(state, command.target);
-  // Vague 6, étape 4 : `give`.
-  if (command.type !== 'demand') return 'verrouille';
+  if (command.type === 'give') return checkGive(state, command);
   const { target, what } = command;
   const { mission, crowd, npc, time } = state;
   const player = playerOf(state);
@@ -85,8 +85,9 @@ export function checkNpcCommand(state: GameState, command: NpcCommand): RejectRe
 /** L'exigence est posée ; il répond selon son caractère, l'arme pointée comptant pour lui. */
 export function applyNpcCommand(ctx: SimContext, command: NpcCommand): RejectReason | null {
   if (command.type === 'greet') return applyGreet(ctx, command);
+  if (command.type === 'give') return applyGive(ctx, command);
   const reason = checkNpcCommand(ctx.state, command);
-  if (reason || command.type !== 'demand') return reason;
+  if (reason) return reason;
   const { state } = ctx, mission = state.mission!, { target, what } = command;
   const u = 'walkerId' in target ? promote(ctx, target.walkerId, 'vise') : unitById(state, target.unitId);
   if (!u) return 'trop_de_monde';
@@ -162,8 +163,8 @@ function fulfil(s: Scene, mind: Mind, u: Unit, what: DemandId, fake: boolean): v
   }
 }
 
-/** Ce que l'on peut faire de quelqu'un, menacer puis saluer. `player` ne garde « Saluer » que si rien d'autre n'est à faire là, et ne menace jamais d'un seul appui. */
-export const npcInteractions = (state: GameState): Interaction[] => [...demands(state), ...greetOffer(state)];
+/** Ce que l'on peut faire de quelqu'un, menacer, offrir, puis saluer. `player` ne garde « Saluer » que si rien d'autre n'est à faire là, et ne menace jamais d'un seul appui. */
+export const npcInteractions = (state: GameState): Interaction[] => [...demands(state), ...giftOffer(state), ...greetOffer(state)];
 /** La personne visée, sinon l'habitant le plus proche. */
 function demands(state: GameState): Interaction[] {
   const player = playerOf(state);

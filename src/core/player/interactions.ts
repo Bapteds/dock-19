@@ -27,6 +27,7 @@ import {
 } from '../types';
 import { apart, checkVenueCommand, counterNear, homeById, inHome, checkHomeCommand, checkOnSite, checkWorldCommand, getMap, homeInteractions, housesOf, isHouse, placesOf, floorInteractions, fromHome, sheetOf } from '../world';
 import { bodyInTrunk, canReachBody, checkTrunk } from './body';
+import { checkVault, isPrize, isVault } from './heist';
 import { isHeld, playerUnit } from './move';
 import { homeLookedAt, isHostHome, rankOffers, type Ranked } from './rank';
 import { collectOffers, serviceOffers } from './services';
@@ -56,6 +57,7 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
     if (state.player.bodyId !== null) add('poser_corps', 'Poser le corps', unit.pos, { type: 'drop_body' }, null);
     else {
       people(mission, unit, order);
+      boxes(state, map, unit, order);
       bodies(state, map, unit, add);
       found.push(...homeInteractions(state), ...npcInteractions(state), ...aroundUpstairs(state, map, unit));
       atVenue(state, map, unit, add);
@@ -74,10 +76,7 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
   else {
     people(mission, unit, order);
     cars(state, map, unit, order);
-    for (const box of mission.containers) {
-      const pos = cellCenter(box.cell);
-      if (!box.opened && distance(unit.pos, pos) <= REACH) order(`caisse:${box.id}`, BOXES[box.kind], pos, { type: 'ramasser', containerId: box.id }, null);
-    }
+    boxes(state, map, unit, order);
     bodies(state, map, unit, add);
     found.push(...floorInteractions(state, unit), ...homeInteractions(state).filter((i) => i.command.type !== 'scout_home' || i.command.homeId === null), ...npcInteractions(state), ...propertyInteractions(state));
     if (V4_OPEN) found.push(...crimeInteractions(state), ...justiceInteractions(state), ...contractInteractions(state));
@@ -95,6 +94,17 @@ export function interactionsOf(state: GameState): (Interaction & Ranked)[] {
   if (unit.vehicleId === null && !burdened) for (const place of placesOf(state)) if (place.near) atPlace(state, map, mission, unit, place, add);
 
   return rankOffers(state, found);
+}
+
+/** Caisses, coffres et butin d'un coup, là où il est. Dans un immeuble, seulement ceux d'un gros coup ; la salle des coffres s'ouvre à plusieurs. */
+function boxes(state: GameState, map: MapDef, unit: Unit, order: AddOrder): void {
+  for (const box of state.mission!.containers) {
+    const pos = cellCenter(box.cell);
+    if (box.opened || apart(unit.pos, pos) || distance(unit.pos, pos) > REACH) continue;
+    const vault = isVault(state, map, box);
+    if (isUpstairs(pos) && !vault && !isPrize(box)) continue;
+    order(`caisse:${box.id}`, vault ? 'Ouvrir la salle des coffres' : BOXES[box.kind], pos, { type: 'ramasser', containerId: box.id }, vault ? checkVault(state, unit, box) : null);
+  }
 }
 
 /** Refus qui veulent dire « pas maintenant » : on les montre. Les autres : il n'y a pas de taxi à prendre. */

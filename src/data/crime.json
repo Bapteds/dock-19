@@ -49,7 +49,7 @@
     "stainTell": 0.15
   },
   "emergency": {
-    "speed": 11, "minDelay": 25, "from": {"ambulance": "avenue_ouest", "police": "avenue_centrale", "pompiers": "avenue_est", "depanneuse": "avenue_est"},
+    "minDelay": 25, "max": 80,
     "stay": {"ambulance": 45, "police": 120, "inspecteur": 60, "technique": 75, "pompiers": 70, "depanneuse": 40},
     "after": {"inspecteur": 30, "technique": 50},
     "crew": {"ambulance": 2, "police": 2, "inspecteur": 1, "technique": 2, "pompiers": 3, "depanneuse": 1},

@@ -71,3 +71,13 @@ Pour jouer : `cd /Users/baptiste/Desktop/game-solo && npx vite preview --port 51
 - Défendre une rue gagnée. La Gare et les Conteneurs semblent trop faciles à garder.
 - Aller au marché des Terrasses entre 8 h et 14 h. Assez de monde ?
 - Marcher sur les pontons de la Grande Plage et du port, au coucher du soleil.
+
+## Trois gros coups et la vie autour (vague 6, 29/12)
+- Le train de fret (gare de fret, 22 h à 4 h) : gare ta camionnette tout près, puis ramène-la. Comprends-tu que le butin est dedans ?
+- La banque (quartier des Affaires, 22 h à 5 h), à deux devant le coffre. Trop facile, trop dur ? Elle s'ouvre dès le premier quartier tenu.
+- La vente aux enchères (Vieille Ville, 19 h à 1 h) : masqué par la grande porte, puis seul par derrière.
+- Un crime masqué, un autre à visage découvert : la police ne doit te nommer que si on a vu ton visage.
+- Acheter des fleurs à La Galerie (La Pivoine) et les offrir avec E. Puis offrir un objet volé dans la rue de ton ami.
+- Régler un contrat au LAGON, la nuit.
+- Demander qu'on t'amène ta voiture, au téléphone ou depuis la carte.
+- Écouter les sons des coups et du cadeau : points 21 à 26 de `docs/art/v4/ECOUTE.md`.

@@ -1,5 +1,5 @@
 /**
- * Actions de la V2 en ville : racket, fourgon blindé, entrepôt, bijouterie, livraison. Propriétaire : dev-monde.
+ * Actions de la ville : racket, fourgon blindé, livraison, et les coups de `sites.ts` (entrepôt, bijouterie, train, banque, vente). Propriétaire : dev-monde.
  * Ici, l'aiguillage ; chaque action a son fichier. Règles et cas limites dans docs/V2-CONSIGNES.md.
  */
 import type {
@@ -8,13 +8,14 @@ import type {
 import { endFourgon, fourgonOver, searchFunds, stepArmored, stepFourgon } from './armored';
 import { checkDelivery, deliveryOver, endDelivery, startDelivery, stepLivraison } from './delivery';
 import { checkRacket, racketOver, startRacket, stepRacket, stepThugs } from './shops';
-import { endSite, noteGuards, searchSite, siteOver, stepSiteAction, stepSites } from './sites';
+import { takeGain } from './prizes';
+import { endSite, isSiteAction, noteGuards, searchSite, siteOver, stepSiteAction, stepSites } from './sites';
 
 export type ActionCommand = Extract<WorldCommand, { type: 'racket' | 'start_delivery' }>;
 export type NewAction = Exclude<ActionKind, 'braquage' | 'prise' | 'defense'>;
 
 export function isNewAction(kind: MissionState['kind']): kind is NewAction {
-  return kind === 'racket' || kind === 'fourgon' || kind === 'entrepot' || kind === 'bijouterie' || kind === 'livraison';
+  return kind === 'racket' || kind === 'fourgon' || kind === 'livraison' || isSiteAction(kind);
 }
 
 export function checkActionCommand(state: GameState, command: ActionCommand): RejectReason | null {
@@ -47,9 +48,8 @@ export function stepAction(ctx: SimContext, mission: MissionState): void {
   switch (mission.kind) {
     case 'racket': return stepRacket(ctx, mission);
     case 'fourgon': return stepFourgon(ctx, mission);
-    case 'entrepot': case 'bijouterie': return stepSiteAction(ctx, mission);
     case 'livraison': return stepLivraison(ctx, mission);
-    default:
+    default: if (isSiteAction(mission.kind)) stepSiteAction(ctx, mission);
   }
 }
 
@@ -58,9 +58,8 @@ export function actionOver(ctx: SimContext, mission: MissionState): MissionOutco
   switch (mission.kind) {
     case 'racket': return racketOver(mission);
     case 'fourgon': return fourgonOver(ctx, mission);
-    case 'entrepot': case 'bijouterie': return siteOver(mission);
     case 'livraison': return deliveryOver(ctx, mission);
-    default: return null;
+    default: return isSiteAction(mission.kind) ? siteOver(mission) : null;
   }
 }
 
@@ -68,8 +67,7 @@ export function actionOver(ctx: SimContext, mission: MissionState): MissionOutco
 export function settleAction(ctx: SimContext, mission: MissionState, outcome: MissionOutcome): number {
   switch (mission.kind) {
     case 'fourgon': endFourgon(ctx, mission, outcome); return 0;
-    case 'entrepot': case 'bijouterie': endSite(ctx, mission, outcome); return 0;
     case 'livraison': return endDelivery(ctx, mission, outcome);
-    default: return 0;
+    default: if (isSiteAction(mission.kind)) endSite(ctx, mission, outcome); return takeGain(mission);
   }
 }

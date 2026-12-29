@@ -30,6 +30,7 @@ import { doorState, noteEntry } from './doors';
 import { behind, fromHome, gapTo, homeState, inHome, inShell, isHouse, reachOf, toHome } from './flats';
 import { layoutOf } from './interior';
 import { takeFloor } from './tower';
+import { postInside } from './watch';
 import { isInvited } from '../../phone/read';
 import { sheetOf } from '../sheet';
 
@@ -174,6 +175,7 @@ function openHome(ctx: SimContext, active: ActiveHome, home: HomeDef, way: Entry
   // Le battant résonne dedans : ceux qui y vivent l'entendent.
   makeNoise(ctx, way === 'fenetre' ? (house ? windowSill(home) : home.windowOutside) : callSpot(home), HOMES.entry[way].noise, unit.id, way === 'fenetre' ? 'fenetre' : 'porte');
   populateHome(ctx, home.id);
+  postInside(ctx, home);
   noteEntry(ctx, home.id, way);
   ctx.emit({ type: 'home_entered', homeId: home.id, way, unitId: unit.id });
 }

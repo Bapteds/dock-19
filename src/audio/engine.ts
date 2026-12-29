@@ -17,11 +17,12 @@ import {
 } from './sounds';
 import { Bank, type Job } from './synth';
 import { isTower } from './tower-sounds';
+import { isHeistSound } from './heist-sounds';
 import { isTurfSound } from './turf-sounds';
 import { isVenueSound } from './venue-sounds';
 
 /** Jamais entendu dès l'ouverture du jeu : calculé en dernier. */
-const isLate = (id: string) => isTower(id) || isVenueSound(id) || isTurfSound(id);
+const isLate = (id: string) => isTower(id) || isVenueSound(id) || isTurfSound(id) || isHeistSound(id);
 
 /** Tout ce qu'il faut calculer, le plus urgent d'abord, les immeubles et les lieux en dernier. Téléphone fermé : ses sons ne sont même pas calculés. */
 export function soundJobs(): Job[] {

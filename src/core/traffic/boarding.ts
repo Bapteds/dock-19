@@ -270,6 +270,10 @@ export function spotNear(ctx: SimContext, m: MissionState, v: Vehicle, index: nu
   return best;
 }
 
+/** Le joueur descend de sa voiture, ou d'une volée : c'est la dernière. Ni un taxi, ni la camionnette d'un autre, ni une voiture à l'essai, ni une qui brûle. */
+function noteLeft({ state }: SimContext, v: Vehicle, u: Unit): void {
+  if (u.manId === PLAYER_ID && v.role === 'equipe' && !isHired(v) && !outOfOrder(v) && state.estate.testDrive?.vehicleId !== v.id) state.traffic.lastCar = { vehicleId: v.id, at: state.time.now };
+}
 /** Le pose à côté. Faux s'il n'y a aucune place : il reste à bord. */
 export function leave(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit): boolean {
   const i = v.seats.indexOf(u.id);
@@ -277,6 +281,7 @@ export function leave(ctx: SimContext, m: MissionState, v: Vehicle, u: Unit): bo
   if (!p) return false;
   if (i >= 0) v.seats[i] = null;
   u.vehicleId = null;
+  noteLeft(ctx, v, u);
   u.pos.x = p.x;
   u.pos.z = p.z;
   delete u.pos.level;
@@ -337,6 +342,8 @@ export function emptyVehicle(ctx: SimContext, v: Vehicle): void {
     if (m && u && !leave(ctx, m, v, u)) {
       // Aucune case autour : il se retrouve dessous plutôt que perdu.
       u.vehicleId = null;
+      delete u.pos.level;
+      noteLeft(ctx, v, u);
       ctx.emit({ type: 'vehicle_left', vehicleId: v.id, unitId: u.id, pos: { ...u.pos } });
     }
     if (u?.order?.type === 'descendre' || u?.order?.type === 'conduire') u.order = null;

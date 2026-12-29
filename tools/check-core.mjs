@@ -16,4 +16,21 @@ for (const file of readdirSync('src/core', { recursive: true }).filter((f) => f.
     }
   });
 }
+// Données : `JSON.parse` garde la dernière clé en double sans rien dire.
+for (const file of readdirSync('src/data', { recursive: true }).filter((f) => f.endsWith('.json'))) {
+  const text = readFileSync(`src/data/${file}`, 'utf8');
+  const open = [];
+  let line = 1;
+  let key = null;
+  for (const [token] of text.matchAll(/"(?:[^"\\]|\\.)*"|[{}[\]:,\n]/g)) {
+    if (token === '\n') line++;
+    else if (token === '{' || token === '[') open.push(token === '{' ? new Set() : null);
+    else if (token === '}' || token === ']') open.pop();
+    else if (token[0] === '"') key = token;
+    else if (token === ':') {
+      if (open.at(-1).has(key)) { errors++; console.error(`src/data/${file}:${line} clé en double : ${key}`); }
+      open.at(-1).add(key);
+    }
+  }
+}
 process.exit(errors ? 1 : 0);

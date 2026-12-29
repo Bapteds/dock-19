@@ -2,21 +2,30 @@
  * Où se retrouver, et le rendez-vous d'un commanditaire. Un ami propose le bar des marins, un lieu de tous les jours ou chez lui ; un commanditaire, un lieu
  * de tous les jours. Heures et fermeture : `world.isVenueOpen`. Jamais un lieu qui ne sert plus le joueur, ni un lieu qui fermerait avant qu'il y soit.
  *
+ * Celui qui attend est une vraie personne : `appointmentsOf` dit qui, où et jusqu'à quand, `npc` l'assoit et la fait repartir quand elle n'y est plus.
+ * Elle porte `unit.memo.rendezvous`, son numéro de contact : on se retrouve en allant à sa table. Sans elle (aucune place), être sur les lieux suffit.
+ *
  * Notes, facultatives dans la sauvegarde. Ami : `FriendState.memo.bar` (jusqu'à quand il attend) et `ou` (absent : au bar des marins).
- * Commanditaire : `Contact.memo.rdvA`, `rdvOu` et `rdvPour` (le contrat).
+ * Commanditaire : `Contact.memo.rdvA`, `rdvOu` et `rdvPour` (le contrat). Les deux : `arriveA` (le joueur est sur les lieux) et `verreA`
+ * (ils se sont retrouvés : jusque-là, il reste à table).
  */
 import { PHONE, PHONE_TEXTS, SHOPS } from '../../data';
 import { clockOf, nextHour } from '../city/clock';
+import { handoversOf } from '../contracts';
 import { manStats } from '../economy/men';
 import { entrancesOf, traveller } from '../nav';
 import { hostReady } from '../npc';
-import { distance, inSentence, isUpstairs, placeAt } from '../query';
-import { PLAYER_ID, type Contact, type Contract, type FriendId, type GameState, type HomeDef, type NavTarget, type RejectReason, type SimContext, type TextRef, type Vec2, type VenueDef, type VenueKind } from '../types';
+import { distance, inSentence, isActive, isUpstairs, placeAt } from '../query';
+import { PLAYER_ID, type CharacterModelId, type Contact, type Contract, type FriendId, type GameState, type HomeDef, type NavTarget, type RejectReason, type Memo, type SimContext, type TextRef, type Unit, type Vec2, type VenueDef, type VenueKind } from '../types';
 import { floorName, floorOf, getMap, holdDoor, homeById, inHome, isHouse, isVenueOpen, towerById, venueAt, venueById, venueState } from '../world';
+import { contactById, nameOf } from './contacts';
+import { modelOf } from './guests';
 import { addMessage, say } from './messages';
 import { bossOf, note, spanOf, streetName, talk } from './people';
 
-const BAR = 'bar_marins', M = PHONE.meetings;
+const BAR = 'bar_marins';
+/** `near` : à sa table, en mètres. `seatIn` : sans personne au bout de ce temps, on fait sans. `talk` : ce que reste un commanditaire. */
+const M = PHONE.meetings;
 /** Là où l'on peut s'asseoir et parler. */
 const FRIENDLY: readonly VenueKind[] = ['restaurant', 'boite', 'galerie'], DISCREET: readonly VenueKind[] = ['restaurant', 'boite', 'hotel'];
 
@@ -90,6 +99,45 @@ export function callOff(ctx: SimContext, contact: Contact): void {
   addMessage(ctx, contact.id, 'lui', { text: talk(ctx, contact, 'message/lieu_ferme') }, true);
 }
 
+// --- Celui qui attend ---------------------------------------------------------------------------------
+
+/** Quelqu'un attend le joueur dans la ville. Un appartement n'en est pas : `visits.ts` y reçoit. */
+export interface Appointment {
+  contactId: string; name: string; model: CharacterModelId;
+  /** Le lieu où il s'assoit, null au bar des marins : debout devant `door`. */
+  venueId: string | null; door: Vec2;
+  /** Il part après, ou dès qu'il n'est plus dans la liste. */
+  until: number;
+}
+/** Qui attend, où, et jusqu'à quand. Vide presque toujours. Pour `npc`, qui le pose à moins de 60 m ou sur la nappe, avec `memo.rendezvous`. Pure. */
+export function appointmentsOf(state: GameState): Appointment[] {
+  const out: Appointment[] = [], add = (contact: Contact | null, place: Place | null, until: number): void => {
+    if (contact && !contact.gone && place && !flatOf(place)) out.push({ contactId: contact.id, name: nameOf(state, contact), model: modelOf(contact), venueId: place.venue?.id ?? null, door: { ...place.door }, until });
+  };
+  for (const { id, memo } of state.phone.friends) if (memo.bar !== undefined) add(contactById(state, `ami:${id}`), friendPlace(memo.ou), Number(memo.verreA ?? memo.bar));
+  for (const c of state.phone.contacts) if (c.memo.rdvA !== undefined) add(c, placeById(String(c.memo.rdvOu)), Number(c.memo.verreA ?? c.memo.rdvA));
+  // La remise d'un contrat dans un lieu : le commanditaire l'attend là. `contracts` tient les notes, le téléphone n'en écrit aucune.
+  for (const h of handoversOf(state)) if (!out.some((a) => a.contactId === h.contactId)) add(contactById(state, h.contactId), placeById(h.venueId), h.until);
+  return out;
+}
+/** Celui que `npc` a posé pour ce rendez-vous, debout ou tombé. */
+export const waiterOf = (state: GameState, contactId: string): Unit | null => state.mission?.units.find((u) => u.memo.rendezvous === contactId && u.life !== 'parti') ?? null;
+/** Le joueur l'a-t-il retrouvé ? À sa table ; sans personne au bout d'un instant, être sur les lieux suffit. À demander une fois par seconde. */
+export function hasJoined(state: GameState, contactId: string, place: Place, memo: Memo, at: Vec2 | null): boolean {
+  if (!at || !isWelcome(state, place)) { delete memo.arriveA; return false; }
+  const waiter = waiterOf(state, contactId);
+  if (waiter) return isActive(waiter) && floorOf(waiter.pos) === floorOf(at) && distance(waiter.pos, at) <= M.near;
+  if (!isThere(state, place, at)) { delete memo.arriveA; return false; }
+  return state.time.now - Number(memo.arriveA ??= state.time.now) >= M.seatIn;
+}
+/** Ils sont ensemble : tant qu'il est à table, calme, et le joueur avec lui. */
+export const isTogether = (state: GameState, contactId: string, memo: Memo, at: Vec2 | null): boolean => {
+  const waiter = waiterOf(state, contactId);
+  return !!at && !!waiter && isActive(waiter) && state.time.now < Number(memo.verreA) && floorOf(waiter.pos) === floorOf(at) && distance(waiter.pos, at) <= M.near * 3;
+};
+/** Une scène devant lui : il a eu peur, ou on s'en est pris à lui. */
+export const isSpoiled = (state: GameState, waiter: Unit | null): boolean => !!waiter && (!isActive(waiter) || state.npc.minds[waiter.id]?.mode === 'alerte');
+
 // --- Avec un ami ------------------------------------------------------------------------------------
 
 /** Son appartement, s'il invite chez lui : assez proche du joueur, et là pour le recevoir. */
@@ -139,6 +187,8 @@ export function checkClientMeeting(state: GameState, contact: Contact): RejectRe
   // Une voix au téléphone ne se montre jamais.
   if (!contract || contract.clientId === 'inconnu') return 'introuvable';
   if (contact.memo.rdvA !== undefined) return 'rendezvous_en_cours';
+  // Il attend déjà le joueur quelque part, pour la remise : pas à deux endroits.
+  if (handoversOf(state).some((h) => h.contactId === contact.id)) return 'inutile';
   if (Number(contract.memo.vu ?? 0) >= PHONE.photo.cibleVue) return 'inutile';
   return venuesFor(state, DISCREET, Math.min(contract.until, state.time.now + M.wait)).length ? null : 'pas_encore_disponible';
 }
@@ -159,10 +209,13 @@ export function stepMeetings(ctx: SimContext): void {
     const { memo } = contact;
     if (memo.rdvA === undefined) continue;
     const place = placeById(String(memo.rdvOu)), contract = running(state, contact), boss = state.phase === 'mission' ? bossOf(state) : null, late = now >= Number(memo.rdvA);
-    const met = !!place && !!boss && !late && isWelcome(state, place) && isThere(state, place, boss.pos), over = !place || contract?.id !== memo.rdvPour;
-    if (!met && !over && !late && isWelcome(state, place)) continue;
-    delete memo.rdvA; delete memo.rdvOu; delete memo.rdvPour;
-    if (over) continue;
+    const over = !place || (contract?.id !== memo.rdvPour && memo.verreA === undefined), end = () => { for (const key of ['rdvA', 'rdvOu', 'rdvPour', 'arriveA', 'verreA']) delete memo[key]; };
+    // Tout est dit : il finit son verre, puis il s'en va.
+    if (memo.verreA !== undefined) { if (over || now >= Number(memo.verreA)) end(); continue; }
+    const waiter = waiterOf(state, contact.id), spoiled = isSpoiled(state, waiter), met = !over && !late && !spoiled && hasJoined(state, contact.id, place, memo, boss?.pos ?? null);
+    if (!met && !over && !late && !spoiled && isWelcome(state, place)) continue;
+    if (met && waiter) memo.verreA = now + M.talk; else end();
+    if (over || (spoiled && !isActive(waiter!))) continue;
     if (met) {
       contract!.memo.vu = Math.max(Number(contract!.memo.vu ?? 0), PHONE.photo.cibleVue);
       note(ctx, contact, 'rendezvous_client');
@@ -177,7 +230,7 @@ export function meetingsOf(state: GameState): { contactId: string; until: number
   const { friends, contacts } = state.phone;
   return [
     // Déjà chez lui : ce n'est plus un rendez-vous à venir.
-    ...friends.filter((f) => f.memo.bar !== undefined && f.memo.visiteA === undefined && f.memo.finA === undefined).map((f) => ({ contactId: `ami:${f.id}`, until: Number(f.memo.bar), place: friendPlace(f.memo.ou) })),
-    ...contacts.flatMap((c) => { const place = c.memo.rdvA === undefined ? null : placeById(String(c.memo.rdvOu)); return place ? [{ contactId: c.id, until: Number(c.memo.rdvA), place }] : []; }),
+    ...friends.filter((f) => f.memo.bar !== undefined && f.memo.verreA === undefined && f.memo.visiteA === undefined && f.memo.finA === undefined).map((f) => ({ contactId: `ami:${f.id}`, until: Number(f.memo.bar), place: friendPlace(f.memo.ou) })),
+    ...contacts.flatMap((c) => { const place = c.memo.rdvA === undefined || c.memo.verreA !== undefined ? null : placeById(String(c.memo.rdvOu)); return place ? [{ contactId: c.id, until: Number(c.memo.rdvA), place }] : []; }),
   ];
 }

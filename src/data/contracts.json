@@ -3,6 +3,8 @@
   "offers": {
     "interval": [180, 300],
     "max": 3,
+    "near": 400,
+    "nearChance": 0.75,
     "life": 900,
     "activeMax": 2,
     "first": 420, "after": [90, 140]
@@ -83,6 +85,7 @@
   "placeRange": [22, 90],
   "homes": ["maison_a", "maison_b", "immeuble_a", "immeuble_b", "immeuble_c", "tour_a", "tour_b", "villa", "bureau_port"],
   "contacts": {"armateur": "bar_marins", "avocate": "facade_3", "veuve": "c_immeuble_1", "promoteur": "facade_13", "inconnu": "cantine"},
+  "lagon": {"venue": "corniche_club_lagon", "share": 0.25, "hours": [22, 5]},
   "handover": [35, 100],
   "levers": {
     "seul_le_soir": {"place": "domicile", "cost": 0, "label": "Laisser un mot sous sa porte"},

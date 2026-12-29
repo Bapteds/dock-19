@@ -352,7 +352,7 @@ for (const { id, homeId, kind, name } of ESTATE.flats) {
   const p = map.properties.find((o) => o.id === id), home = W.homeById(map, homeId), tower = map.towers.find((t) => t.id === homeId.split('/')[0]);
   dit(p?.homeId === homeId && p.kind === kind && p.name === name && home?.towerId === tower?.id && Q.distance(p.door, tower.door) < 0.01 && REMISE.isReached(map, p.vehicleSpawn.pos), `${id}, ${name} : ${homeId}`);
 }
-dit(map.properties.length === 20 + ESTATE.flats.length && new Set(map.properties.map((p) => p.id)).size === map.properties.length, `${map.properties.length} biens`);
+dit(map.properties.length === 20 + ESTATE.flats.length + ESTATE.buildings.length && new Set(map.properties.map((p) => p.id)).size === map.properties.length, `${map.properties.length} biens`);
 dit(lent < 500, `plan le plus lent : ${lent.toFixed(0)} ms`);
   dit(map.towers.every((t) => GROUPS.includes(t.id.split('_')[0])), 'chaque immeuble a son groupe');
 }

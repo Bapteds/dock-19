@@ -152,7 +152,7 @@ export function layLanes(net: RoadNetwork, walk: WalkGraph, wide: Map<number, nu
   }
   layWalks(walk, roads, knots);
   passages.clear();
-  // Portes de la ville : tout début de voie au bord. Les cours et les tunnels s'y ajoutent dans les données des quartiers.
+  // Portes de la ville : tout début de voie au bord. Les bases s'y ajoutent une fois les bâtiments posés (`bases.ts`).
   gates.length = 0;
   for (const l of lanes) if (l.entry) gates.push({ id: `bord:${l.id}`, kind: 'bord', lane: l.id, at: 0 } satisfies GateDef);
   return laid;

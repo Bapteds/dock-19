@@ -89,5 +89,26 @@
     "value": [1000, 2000],
     "size": 3,
     "rare": true
+  },
+  "fleurs": {
+    "name": "Bouquet de fleurs",
+    "family": "maison",
+    "value": [20, 40],
+    "size": 1,
+    "rare": false
+  },
+  "parfum": {
+    "name": "Parfum",
+    "family": "maison",
+    "value": [60, 120],
+    "size": 1,
+    "rare": false
+  },
+  "bijou": {
+    "name": "Bijou en écrin",
+    "family": "bijoux",
+    "value": [160, 320],
+    "size": 1,
+    "rare": false
   }
 }

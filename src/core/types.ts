@@ -12,7 +12,7 @@
 import type {
   EstateState, FinanceState, HomeDef, HomeLevel, HomesState, NpcState, PlayerState, PropertyDef, RemoteState, ServiceDef, SquadOrder, TowerDef, VenueDef,
   HomeCommand, VenueCommand, NpcCommand, PlayerCommand, PropertyCommand, RemoteCommand, ShakedownCommand, SquadCommand,
-  V3Command, V3Event, V3RejectReason,
+  V3Command, V3Event, V3RejectReason, Good,
 } from './types-v3';
 import type {
   CivicDef, CivicId, ContractCommand, ContractsState, CrimeCommand, CrimeState, EntranceDef, JusticeCommand, JusticeState,
@@ -1827,6 +1827,8 @@ export type GameEvent =
   /** Le conducteur civil s'enfuit à pied, portière ouverte : `crowd` ajoute un passant qui fuit. */
   | { type: 'driver_fled'; vehicleId: EntityId; pos: Vec2 }
   | { type: 'vehicle_stored'; vehicleId: EntityId; model: VehicleId }
+  /** Le chargement d'une voiture est perdu. detruite : elle a brûlé ou explosé. laissee : abandonnée. casse : vendue à la casse. */
+  | { type: 'cargo_lost'; vehicleId: EntityId; model: VehicleId; goods: Good[]; materials: number; items: number; cause: 'detruite' | 'laissee' | 'casse'; pos: Vec2 }
   // --- crowd ---
   /** Un passant appelle la police : même effet que `witness_reported`, sans `Unit`. */
   | { type: 'crowd_reported'; walkerId: EntityId; pos: Vec2 }

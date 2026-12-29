@@ -3,7 +3,7 @@
  * Appelé seulement si `V4_OPEN`.
  *
  * `board.ts` : propositions, délais, paie. `generator.ts` : la suite des 12 contrats écrits. `target.ts` : cible et gardes en ville.
- * `work.ts` : approches, commandes, touche E. `vengeance.ts` : les proches. `fight.ts` : gardes et hommes envoyés.
+ * `handover.ts` : où rendre compte, et le temps de route. `work.ts` : approches, commandes, touche E. `vengeance.ts` : les proches. `fight.ts` : gardes et hommes envoyés.
  */
 import { COMBAT, CONTRACTS } from '../../data';
 import { distance, unitById } from '../query';
@@ -14,6 +14,7 @@ import {
 import { stepBoard } from './board';
 import { MORE } from './config';
 import { PERIOD, num, stepDismissed, town } from './common';
+import { stepHandover } from './handover';
 import { finishJob, leaveScene, provoke, stepTarget, targetDead } from './target';
 import { applyAnswer, checkAnswer, hearDeaths, stepVengeances, threatMarks } from './vengeance';
 import { applyWork, checkWork, conclude, stepWork, workInteractions, workMarks } from './work';
@@ -22,6 +23,8 @@ import { applyWork, checkWork, conclude, stepWork, workInteractions, workMarks }
 export { payOf } from './board';
 export { betrayPay, betrayalSilence } from './work';
 export { habitOf } from './common';
+/** Pour `phone.appointmentsOf` : le commanditaire qui attend le joueur dans un lieu. */
+export { handoversOf } from './handover';
 export { answersOf, chanceOf } from './vengeance';
 
 export function newContracts(): ContractsState {
@@ -95,7 +98,7 @@ export function stepContracts(ctx: SimContext): void {
   const { state } = ctx, { contracts, time } = state, mission = town(state);
   const open = contracts.list.filter((c) => c.status === 'accepte');
   if (open.length) hear(ctx, open);
-  for (const c of open) if (c.status === 'accepte') conclude(ctx, c);
+  for (const c of open) if (c.status === 'accepte') { stepHandover(ctx, c); conclude(ctx, c); }
   hearDeaths(ctx);
   stepBoard(ctx);
   for (const c of open) {

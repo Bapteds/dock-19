@@ -312,6 +312,8 @@ function live(s: Scene, mind: Mind, u: Unit): void {
   delete memo.seuilA;
   // Celle qui reçoit reste avec son invité : `phone` lui dit où aller, et la retire.
   if (memo.hote !== undefined) return;
+  // Celui qui attend le joueur dans la rue : voir `venue/waiter.ts`.
+  if (memo.rdv !== undefined) return;
   // Client, employé, vigile : `venue/` les conduit.
   if (folkOfVenue(mind) !== null) return;
   // Un passant, ou un habitant dont la maison s'est refermée avant qu'il entre.

@@ -81,6 +81,8 @@ export function watchGuides(s: GameState): void {
   // Au volant, les touches de la marche n'aident plus, et l'inverse.
   // Sorti du magasin ou passé client : ce conseil ne parle plus de ce qu'il a devant lui.
   if ((store.local.guide === 'dedans' && !isBurglar(s)) || (store.local.guide === 'client' && !isCustomer(s)) || (store.local.guide === 'invite' && !isGuest(s))) closeGuide();
+  // Entré quelque part : il parlait de la porte d'un logement, vu de la rue. Cambriolé, c'est lu ; dans une boutique ou un hall, il reviendra devant une autre.
+  if (store.local.guide === 'maison' && me && (isUpstairs(me.pos) || s.homes.active?.enteredBy)) { if (isBurglar(s) && !venueAt(s, store.api.map)) finishGuide(); else closeGuide(); }
   if (me && store.local.guide === (driving ? 'perso' : 'volant')) finishGuide();
   // L'annonce de la sortie dit déjà quoi faire : le reste attend qu'elle soit lue.
   if (store.local.guide || store.local.announce) return;
@@ -97,7 +99,7 @@ function theft(s: GameState, me: Unit): (GuideId | false)[] {
   const inside = isBurglar(s);
   // La soirée d'un ami : rien d'autre, ni vol ni receleur.
   if (isGuest(s)) return ['invite'];
-  const near = !inside && me.vehicleId === null && !isUpstairs(me.pos) && streetHomesOf(store.api.map).some((h) => distance(h.doorOutside, me.pos) < DOOR && homeState(s, h.id).restUntil <= s.time.now && !isWelcome(s, h.id));
+  const near = !inside && me.vehicleId === null && !isUpstairs(me.pos) && streetHomesOf(store.api.map).some((h) => h.kind === 'logement' && distance(h.doorOutside, me.pos) < DOOR && homeState(s, h.id).restUntil <= s.time.now && !isWelcome(s, h.id));
   return [isCustomer(s) && 'client', near && 'maison', inside && 'dedans', !inside && s.player.bag.length > 0 && 'vendre'];
 }
 /** Dans un lieu ouvert où un comptoir vend, sans avoir forcé la porte. Devant un comptoir qui ne vend rien, le conseil se tait. */

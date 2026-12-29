@@ -1,12 +1,12 @@
 /** Balade en ville : bandeau, risques de l'action en cours, boutons du lieu où se trouve l'équipe. */
 import type { ComponentChildren } from 'preact';
 import { businessUpgradeCost, shopIncome } from '../core/economy';
-import { content, inRect, isActive, placeAt, streetAt } from '../core/query';
+import { content, inRect, isActive, placeAt, streetAt, wayAt } from '../core/query';
 import { checkCommand } from '../core/sim';
 import { backupCount, crowdMen, floorOf, sheetOf, streetFoes } from '../core/world';
 import { type ContainerKind, type GameState, type MissionState, type Place, type ShopId, type SiteId, type StreetEventId, type StreetId } from '../core/types';
 import { ACTIONS, BUSINESS, CITY, DISTRICTS, MISSIONS, SHOPS, STREETS, TRAFFIC, VEHICLES } from '../data';
-import { ride } from './cars';
+import { ride, vanLoot } from './cars';
 import { awayLine, manLine } from './hideout';
 import { Icon, Portrait } from './icons';
 import { businessAt, shopAt } from './income';
@@ -19,10 +19,10 @@ import { openPauseMenu } from './menu';
 import { ORDERS, recenter, selected, send, team } from './orders';
 import { Amounts, Bar, Button, Plaque, confirmModal, whyNot } from './parts';
 import { currentDistrict } from './map';
-import { EVENT_ICONS, alarmDrive, businessIn, canTake, crew, eventOf, isBeginner, keyOf, leash, leftBehind, nearby, siteName, strolling } from './places';
+import { EVENT_ICONS, alarmDrive, businessIn, canTake, crew, inTower, isAlarmed, eventOf, isBeginner, keyOf, leash, leftBehind, nearby, siteSpot, strolling, type Alarmed } from './places';
 import { store, useMission } from './store';
 import { closedNote } from './text-v4';
-import { ACTION_GAINS, MISSION_NAMES, clock, dec, floorTitle, int, foesText, itemData, kmh, pct, squadText, unlockHint } from './text';
+import { siteKind, siteName, ACTION_GAINS, MISSION_NAMES, clock, dec, floorTitle, int, foesText, itemData, kmh, pct, squadText, unlockHint } from './text';
 
 // --- Bandeau --------------------------------------------------------------------------
 
@@ -58,7 +58,9 @@ function here(s: GameState): { street: StreetId | null; name: string } {
   const { map } = store.api, lead = hero() ?? s.mission?.units.find((u) => u.faction === 'equipe' && isActive(u)), street = lead ? streetAt(map, lead.pos) : s.mission!.streetId;
   const floor = lead ? floorOf(lead.pos) : null;
   if (floor !== null) return { street, name: floorTitle(map, sheetOf(s, map)?.tower, floor) };
-  return { street, name: street !== null ? STREETS[street].name : placeAt(map, lead!.pos) };
+  // La voie où il marche, la même que sous la petite carte. La couleur ne vaut que pour la rue nommée.
+  const name = (lead && wayAt(map, lead.pos, 45)?.name) || (street !== null ? STREETS[street].name : placeAt(map, lead!.pos));
+  return { street: street !== null && STREETS[street].name === name ? street : null, name };
 }
 export function Stroll() {
   const m = useMission((x, s) => [here(s).name, currentDistrict(s), orderTip(s), s.streets[x.streetId].owner, x.stage, isAlerted(s), Math.floor(x.loot.money), Math.floor(x.loot.materials), x.loot.items.length].join('|'));
@@ -89,6 +91,8 @@ export function risk(m: MissionState): { text: string; urgent: boolean } | null 
   if (m.kind === 'livraison') return { text: 'Camionnette détruite ou en retard : pas de paie', urgent: false };
   // Le fourgon roule, le butin d'un site est déjà pris : s'éloigner n'est plus une faute.
   if (m.kind === 'fourgon' || (m.kind !== 'prise' && m.kind !== 'defense' && m.objectives.every((o) => o.done || o.optional || o.id === 'sortir'))) return null;
+  // Dans un immeuble, c'est la porte qui compte, pas les mètres.
+  if (inTower(m)) return { text: 'Si tu ressors, le coup est abandonné', urgent: false };
   const left = leash(m) ?? Infinity;
   const loss = m.kind === 'prise' ? 'la prise est abandonnée' : m.kind === 'defense' ? 'la rue est perdue' : m.kind === 'racket' ? 'la discussion s\'arrête' : 'le coup est abandonné';
   const reach = m.kind === 'racket' ? ACTIONS.racket.range : MISSIONS.sortie.actionRange;
@@ -274,17 +278,20 @@ function Racket({ s, m, id }: { s: GameState; m: MissionState; id: ShopId }) {
     </Spot>
   );
 }
+/** Ce qui déclenche la sonnerie. */
+const BELL_AT: Record<Alarmed, string> = { bijouterie: 'Au premier bris', train_fret: 'Si un garde te voit', coffre_banque: 'La salle ouverte', vente_encheres: 'Si un garde te voit' };
 function Site({ s, m, id }: { s: GameState; m: MissionState; id: SiteId }) {
-  const kind = id === 'bijouterie' ? 'bijouterie' : 'entrepot';
+  const kind = siteKind(id);
   if (m.kind === kind) return null;
   const wait = s.sites[id].availableAt - s.time.now;
   if (!s.unlocks.includes(id)) return <Spot name={siteName(id)} note={unlockHint(id)} />;
   if (wait > 0) return <Spot name={siteName(id)} note={<>Trop surveillé encore <b class="chiffre">{clock(wait)}</b></>} />;
   const site = store.api.map.sites.find((x) => x.id === id)!;
-  const to = { x: site.interior.cx + site.interior.w / 2, z: site.interior.cz + site.interior.d / 2 };
+  const to = siteSpot(site), alarm = isAlarmed(kind) ? ACTIONS[kind].alarmDelay : 0;
   return (
-    <Spot name={siteName(id)} tone="gang" note={<>Dedans : {squadText(ACTIONS[kind].guards)}<br />{ACTION_GAINS[kind]}{id === 'bijouterie' && <><br />Au premier bris, l'alarme sonne {ACTIONS.bijouterie.alarmDelay} secondes<br />La police arrive vers {ACTIONS.bijouterie.alarmDelay + alarmDrive()} secondes</>}</>}>
-      <Button kind="plein" icon="coffre" shortcut="Entrée" why={strolling(m) ? null : 'Une action à la fois'} onClick={() => send(crew().filter((u) => u.vehicleId === null), { type: 'aller', to, run: false })}>Entrer</Button>
+    <Spot name={siteName(id)} tone="gang" note={<>{site.outdoor ? 'Sur place' : 'Dedans'} : {squadText(ACTIONS[kind].guards)}{site.hours && <>, de {site.hours[0] % 24} h à {site.hours[1] % 24} h</>}<br />{ACTION_GAINS[kind]}{isAlarmed(kind) && <><br />{BELL_AT[kind]}, l'alarme sonne {alarm} secondes<br />La police arrive vers {alarm + alarmDrive(kind)} secondes</>}</>}>
+      {/* Un quai n'a pas de porte ; un immeuble a la sienne, que la touche Agir ouvre. */}
+      {!site.outdoor && !site.towerId && <Button kind="plein" icon="coffre" shortcut="Entrée" why={strolling(m) ? null : 'Une action à la fois'} onClick={() => send(crew().filter((u) => u.vehicleId === null), { type: 'aller', to, run: false })}>Entrer</Button>}
     </Spot>
   );
 }
@@ -325,7 +332,7 @@ export function Dashboard({ bare = false }: { bare?: boolean }) {
     const r = ride();
     if (!r) return '';
     const { vehicle: v } = r;
-    return [v.id, Math.ceil(v.hp), v.burnLeft === null ? '' : Math.ceil(v.burnLeft), v.seats.join(), r.driver?.id, v.wanted, v.disguised, v.stolen, kmh(v), v.goal !== null, store.rev].join('|');
+    return [v.id, Math.ceil(v.hp), v.burnLeft === null ? '' : Math.ceil(v.burnLeft), v.seats.join(), r.driver?.id, v.wanted, v.disguised, v.stolen, kmh(v), v.goal !== null, vanLoot(v), store.rev].join('|');
   });
   const r = ride();
   if (!r) return null;
@@ -335,7 +342,7 @@ export function Dashboard({ bare = false }: { bare?: boolean }) {
   const low = v.hp <= data.hp * TRAFFIC.damage.smokeAt;
   return (
     <div class={`voiture ${v.burnLeft !== null ? 'brule' : ''}`} role="group" aria-label={`En voiture : ${data.name}`}>
-      <div class="voiture-nom"><b>{data.name}</b><small class={known ? 'connue' : 'doux'}>{known ? <><Icon id="gyrophare" /> Reconnue par la police</> : v.disguised ? 'Maquillée' : v.stolen ? 'Volée, pas signalée' : 'En règle'}</small></div>
+      <div class="voiture-nom"><b>{data.name}</b><small class={known ? 'connue' : 'doux'}>{known ? <><Icon id="gyrophare" /> Reconnue par la police</> : v.disguised ? 'Maquillée' : v.stolen ? 'Volée, pas signalée' : 'En règle'}</small>{vanLoot(v) && <small title="Butin à bord : ramène-la à la planque"><Icon id="stock" /> Butin : {vanLoot(v)}, à ramener</small>}</div>
       <div class="voiture-etat">
         {v.burnLeft !== null ? <b class="moins">Elle brûle, descends ! <span class="chiffre">{Math.ceil(v.burnLeft)} s</span></b>
           : <><span class="homme-ligne"><small class="doux">Carrosserie</small><b class={`chiffre ${low ? 'moins' : ''}`}>{Math.ceil(v.hp)}<small>/{data.hp}</small></b></span><Bar value={v.hp} max={data.hp} tone={low ? 'danger' : 'vie'} label="Carrosserie" /></>}

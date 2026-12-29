@@ -4,14 +4,18 @@
  * Elle naît à couvert, suit les rues, et vise un arrêt près du lieu demandé, à l'heure demandée : trop tôt, elle ralentit ou attend à couvert ; prise
  * dans un bouchon ou en retard, encore loin de l'équipe, elle arrive par une autre rue. L'équipe approche, ou lui barre la route : elle s'arrête avant, et ses hommes
  * finissent à pied. Dans tous les cas elle s'arrête quelque part avec eux. Tout est dans `Vehicle.memo` : `renfortDe`, `renfortA`, `tenu`, `freineA`.
+ *
+ * Chercher son départ et sa route coûte cher : une part à chaque pas, une demi-seconde en tout (`Search`, dans `traffic.memo.renforts`). Son numéro est
+ * donné tout de suite, `callStatus` dit 'route', et ses hommes, qui portent déjà ce numéro, ne sont nulle part dans la rue.
  */
-import { distance } from '../query';
-import type { EntityId, Lane, MapDef, MissionState, SimContext, Unit, Vec2, Vehicle } from '../types';
+import { TRAFFIC } from '../../data';
+import { distance, newId } from '../query';
+import type { EntityId, GameState, Lane, MapDef, MissionState, SimContext, Unit, Vec2, Vehicle } from '../types';
 import { lanesAround, lineOfSight } from '../world';
 import {
-  admits, arrive, follow, jams, launch, liftOn, moveTo, poseAt, stopsNear, tripTo, watchDistance, watchers, type Start, type Stop, type Trip, type VehicleCall,
+  admits, arrive, follow, jams, launch, liftOn, moveTo, poseAt, stopsNear, tripTo, watchDistance, watchers, type Stop, type Trip, type VehicleCall,
 } from './calls';
-import { outOfOrder, shapeOf, vm } from './common';
+import { outOfOrder, shapeOf, unitIn, vm } from './common';
 import { isShut, keepsRight, onRails, pointAt, roomAt } from './flow';
 
 // Réglages de structure, sans clé dans `src/data`.
@@ -19,6 +23,8 @@ import { isShut, keepsRight, onRails, pointAt, roomAt } from './flow';
 const BORN = { min: 64, best: 110, max: 260 };
 /** Départs comparés, au plus tant du même côté, et pas entre deux essais le long d'une rue. */
 const STARTS = 14, SIDES = 8, SAME = 2, ALONG = 6;
+/** La recherche étalée : les rues en tant de parts, une par pas, sans regarder plus de `LOOKS` places ; puis tant de trajets par pas. */
+const PARTS = 8, LOOKS = 60, TRIPS = 5;
 /** Part de la fourchette visée au départ : la route réelle est toujours plus lente que le tracé. */
 const AIM = 0.35;
 /** Part du temps qui reste visée quand elle change de rue, et mètres à vol d'oiseau parcourus par seconde. */
@@ -36,11 +42,11 @@ const QUEUE = { moving: 1, still: 5 }, RETRY = 3;
 /** Elle force le passage dès qu'elle attend depuis `wait`, ou que la fin approche ; pendant `hold` ensuite. Jamais en avance, à `spare` secondes près. */
 const PUSHY = { wait: 1, late: 5, hold: 6, spare: 2 };
 /** Passé l'heure, elle s'arrête où elle est, sauf si elle y est presque : alors après ce temps. Dans un croisement, un peu plus. */
-const GIVE_UP = 4, CROSS_FOR = 4;
+const { giveUp: GIVE_UP, crossFor: CROSS_FOR } = TRAFFIC.backup;
 /** Sans avancer de `reach` mètres pendant `time` secondes, même dans un croisement, elle change de rue ou lâche ses hommes. Hors de vue, elle cherche une autre rue dès `leap`. */
-const STILL = { time: 5, reach: 1.5, leap: 3 };
+const STILL = TRAFFIC.backup.still;
 /** Bloquée sans être vue, d'aussi près, elle peut changer de rue ; en tout, pas plus de `leaps` fois. Les voies à moins de `jam` mètres devant elle sont celles qui la bloquent. */
-const AWAY = { from: 45, leaps: 3, jam: 35 };
+const AWAY = TRAFFIC.backup.away;
 /** Part de la distance à tenir en deçà de laquelle elle n'attend plus rien. */
 const TOO_NEAR = 0.7;
 /** Freinage de calcul, marge devant, puis temps laissé pour s'arrêter. */
@@ -67,14 +73,14 @@ function birthsOn(map: MapDef, lane: Lane, l: number): Float64Array {
   }
   return list;
 }
-/** Rues d'où partir : à couvert, avec la place, du bon côté. À découvert mais loin, faute de mieux. */
-function starts(ctx: SimContext, m: MissionState, call: Pick<VehicleCall, 'model' | 'to'>, wish: number): Start[] {
-  const { map } = ctx, { l } = shapeOf(call.model), hidden = covered(ctx, m), eyes = watchers(m);
+/** Rues d'où partir, ajoutées à `list` : à couvert, avec la place, du bon côté. Une rue sur `PARTS`. `bare` : à découvert mais loin, faute de mieux. */
+function starts(ctx: SimContext, m: MissionState, { call, wish, starts: list, bare }: Search, part: number): void {
+  const { map } = ctx, { l } = shapeOf(call.model), hidden = covered(ctx, m), eyes = watchers(m), quota = bare ? STARTS : Math.ceil((STARTS * (part + 1)) / PARTS);
   /** Une rue : ses places, l'écart de chacune à la distance voulue, la meilleure pas encore essayée. */
   const streets: { lane: Lane; all: Float64Array; offs: Float64Array; best: number; off: number }[] = [];
   const next = (o: (typeof streets)[number]) => { o.off = Infinity; for (let i = 0; i < o.offs.length; i++) if (o.offs[i] < o.off) { o.off = o.offs[i]; o.best = i; } };
-  for (const lane of lanesAround(map, call.to, BORN.max)) {
-    if (lane.junction !== null || isShut(map, lane.id) || !admits(ctx, lane, call.model) || !keepsRight(map, lane.id)) continue;
+  for (const [rank, lane] of lanesAround(map, call.to, BORN.max).entries()) {
+    if (rank % PARTS !== part || lane.junction !== null || isShut(map, lane.id) || !admits(ctx, lane, call.model) || !keepsRight(map, lane.id)) continue;
     const all = birthsOn(map, lane, l), offs = new Float64Array(all.length / 4), street = { lane, all, offs, best: 0, off: Infinity };
     for (let i = 0; i < offs.length; i++) {
       let gap = Infinity;
@@ -86,30 +92,21 @@ function starts(ctx: SimContext, m: MissionState, call: Pick<VehicleCall, 'model
   }
   // La vue et la place coûtent cher : du meilleur endroit au moins bon, on s'arrête dès qu'on a tous les départs. Un par rue, et
   // de tous les côtés : la plus proche est peut-être bouchée.
-  const list: Start[] = [], open: { lane: Lane; at: number; p: Vec2 }[] = [], taken = new Array<number>(SIDES).fill(0), room = (p: Vec2) => roomAt(ctx, m, call.model, p, 1.5);
-  const keep = (lane: Lane, at: number) => {
-    const p = pointAt(lane, at), side = Math.floor(((Math.atan2(p.x - call.to.x, p.z - call.to.z) / (2 * Math.PI) + 1) % 1) * SIDES) % SIDES;
-    if (taken[side]++ < SAME) list.push({ lane, at, asked: true });
-  };
-  while (list.length < STARTS) {
+  const taken = new Array<number>(SIDES).fill(0), sideOf = (p: Vec2) => Math.floor(((Math.atan2(p.x - call.to.x, p.z - call.to.z) / (2 * Math.PI) + 1) % 1) * SIDES) % SIDES;
+  for (const [id, at] of list) taken[sideOf(pointAt(map.roads.lanes[id], at))]++;
+  for (let looks = 0; looks < LOOKS && list.length < quota; looks++) {
     let o: (typeof streets)[number] | null = null;
     for (const street of streets) if (street.off < (o?.off ?? Infinity)) o = street;
     if (!o) break;
-    const { lane, all, best } = o, at = all[best * 4], level = all[best * 4 + 3], p: Vec2 = { x: all[best * 4 + 1], z: all[best * 4 + 2], ...(level ? { level } : {}) }, unseen = hidden(p);
-    if (unseen && room(p)) { keep(lane, at); o.off = Infinity; continue; }
-    if (!unseen) open.push({ lane, at, p });
+    const { lane, all, best } = o, at = all[best * 4], level = all[best * 4 + 3], p: Vec2 = { x: all[best * 4 + 1], z: all[best * 4 + 2], ...(level ? { level } : {}) };
+    if ((bare || hidden(p)) && roomAt(ctx, m, call.model, p, 1.5)) {
+      if (taken[sideOf(pointAt(lane, at))]++ < SAME) list.push([lane.id, at]);
+      o.off = Infinity;
+      continue;
+    }
     o.offs[best] = Infinity;
     next(o);
   }
-  if (list.length) return list;
-  const used = new Set<Lane>();
-  for (const { lane, at, p } of open) {
-    if (list.length === STARTS) break;
-    if (used.has(lane) || !room(p)) continue;
-    used.add(lane);
-    keep(lane, at);
-  }
-  return list;
 }
 
 /** Les arrêts assez loin de l'équipe. */
@@ -118,11 +115,39 @@ function clearStops(ctx: SimContext, m: MissionState, model: VehicleCall['model'
   return stopsNear(ctx, model, to, self, undefined, (lane, s) => watchDistance(m, poseAt(lane, s.at, -s.pull, l) as Vec2) >= clear + MARGIN);
 }
 
-interface Plan { start: Start; trip: Trip; time: number; past: boolean; /** Il repasse là où elle est bloquée. */ again: boolean }
-/** Le départ et le trajet qui la garent au plus près de `aim` secondes, sans file devant elle ni passage contre l'équipe. */
-function plan(ctx: SimContext, m: MissionState, call: Pick<VehicleCall, 'model' | 'to'>, clear: number, aim: number, self: Vehicle | null): Plan | null {
-  const stops = clearStops(ctx, m, call.model, call.to, clear, self), jam = jams(ctx), busy = queues(ctx, self);
-  if (!stops.length) return null;
+interface Plan { /** Voie et mètres du départ. */ start: [number, number]; trip: Trip; time: number; past: boolean; /** Il repasse là où elle est bloquée. */ again: boolean; cost: number }
+/** Une recherche en cours, en JSON plat : une partie rechargée au milieu la finit. */
+interface Search {
+  /** Numéro de la voiture : à naître, ou déjà en route si `leap`. */
+  id: EntityId;
+  call: Pick<VehicleCall, 'model' | 'to'> & Partial<VehicleCall>;
+  clear: number; aim: number; wish: number;
+  /** Fourchette d'arrivée, en `time.now`. */
+  between: [number, number];
+  /** Elle roule déjà et cherche une autre rue. `real` : son arrivée par celle-ci. `forced` : bloquée, elle prend tout ce qu'elle trouve. */
+  leap: { real: number; forced: boolean } | null;
+  part: number; bare: boolean; stops: Stop[]; starts: [number, number][];
+  tried: number; best: Plan | null;
+}
+const searches = (state: GameState): Search[] => (typeof state.traffic.memo.renforts === 'string' ? JSON.parse(state.traffic.memo.renforts) as Search[] : []);
+function keep(state: GameState, list: Search[]): void {
+  if (list.length) state.traffic.memo.renforts = JSON.stringify(list); else delete state.traffic.memo.renforts;
+}
+/** Son départ ou sa nouvelle rue se cherche encore. */
+export const isSought = (state: GameState, id: EntityId | null): boolean => searches(state).some((s) => s.id === id);
+/** null : nulle part où s'arrêter. */
+function open(ctx: SimContext, m: MissionState, id: EntityId, call: Search['call'], clear: number, aim: number, between: [number, number], self: Vehicle | null): Search | null {
+  const stops = clearStops(ctx, m, call.model, call.to, clear, self);
+  return stops.length ? { id, call, clear, aim, wish: Math.max(BORN.min, Math.min(BORN.best, aim * PACE)), between, leap: null, part: 0, bare: false, stops, starts: [], tried: 0, best: null } : null;
+}
+/** Une part de la recherche. Vrai : finie, `best` est le départ et le trajet qui la garent au plus près de `aim` secondes, sans file devant elle ni passage contre l'équipe. */
+function dig(ctx: SimContext, m: MissionState, s: Search, self: Vehicle | null): boolean {
+  if (s.part < PARTS) {
+    starts(ctx, m, s, s.part++);
+    if (s.part === PARTS && !s.starts.length && !s.bare) { s.bare = true; s.part = 0; }
+    return false;
+  }
+  const { call, clear, aim, stops } = s, jam = jams(ctx), busy = queues(ctx, self);
   // Ce qui la bloque : les voies devant elle, et le croisement où elle attend.
   const { lanes } = ctx.map.roads, shut = new Set<number>();
   if (self?.lane) {
@@ -130,18 +155,18 @@ function plan(ctx: SimContext, m: MissionState, call: Pick<VehicleCall, 'model' 
     for (const id of [self.lane.id, ...self.route]) { if (far > AWAY.jam) break; shut.add(id); far += lanes[id].length; }
   }
   const next = self?.lane ? [self.lane.id, ...self.route].map((id) => lanes[id]).find((o) => o.junction !== null || o.stopAt !== null) : undefined, stuck = next?.junction ?? next?.stopAt ?? null;
-  let best: Plan | null = null, least = Infinity;
-  for (const start of starts(ctx, m, call, Math.max(BORN.min, Math.min(BORN.best, aim * PACE)))) {
-    const trip = tripTo(ctx, call.model, start.lane.id, start.at, stops, undefined, null, jam);
+  for (const start of s.starts.slice(s.tried, s.tried + TRIPS)) {
+    const [from, at] = start, least = s.best?.cost ?? Infinity, trip = tripTo(ctx, call.model, from, at, stops, undefined, null, jam);
     if (!trip) continue;
-    const path = [start.lane.id, ...trip.lanes], held = path.reduce((sum, id) => sum + (busy.get(id) ?? 0), 0), time = trip.cost - trip.stop.cost + REAL.stop + held, gap = time - aim;
+    const path = [from, ...trip.lanes], held = path.reduce((sum, id) => sum + (busy.get(id) ?? 0), 0), time = trip.cost - trip.stop.cost + REAL.stop + held, gap = time - aim;
     const again = path.some((id) => shut.has(id) || (stuck !== null && lanes[id].junction === stuck));
     const base = (gap < 0 ? -gap / 2 : gap) + held + trip.stop.cost + (again ? PAST : 0);
     if (base >= least) continue;
-    const past = closes(ctx, m, path, start.at, trip.stop.lane, trip.stop.at, clear, Infinity), cost = base + (past ? PAST : 0);
-    if (cost < least) { least = cost; best = { start, trip, time, past, again }; }
+    const past = closes(ctx, m, path, at, trip.stop.lane, trip.stop.at, clear, Infinity), cost = base + (past ? PAST : 0);
+    if (cost < least) s.best = { start, trip, time, past, again, cost };
   }
-  return best;
+  s.tried += TRIPS;
+  return s.tried >= s.starts.length;
 }
 /** Retard causé par ceux qui roulent, voie par voie, en secondes. */
 function queues(ctx: SimContext, self: Vehicle | null): Map<number, number> {
@@ -150,28 +175,51 @@ function queues(ctx: SimContext, self: Vehicle | null): Map<number, number> {
   return list;
 }
 
-/** Appelé par `callVehicle`. null : aucune rue n'y mène, rien n'a changé. */
+/** Appelé par `callVehicle`. null : nulle part où s'arrêter, rien n'a changé. Sinon son numéro, et elle part dans un instant. */
 export function sendBackup(ctx: SimContext, m: MissionState, call: VehicleCall, [from, until]: readonly [number, number], clear: number): EntityId | null {
-  const { now } = ctx.state.time, best = plan(ctx, m, call, clear, from + (until - from) * AIM, null);
-  return best && launch(ctx, m, call, best.start, best.trip, { limite: undefined, butoir: undefined, renfortDe: now + from + REAL.early, renfortA: now + until - REAL.late, tenu: clear });
+  const { state } = ctx, { now } = state.time, s = open(ctx, m, 0, { ...call, to: { x: call.to.x, z: call.to.z } }, clear, from + (until - from) * AIM, [now + from + REAL.early, now + until - REAL.late], null);
+  if (!s) return null;
+  s.id = newId(state);
+  for (const id of call.unitIds) { const u = unitIn(m, id); if (u && u.vehicleId === null) u.vehicleId = s.id; }
+  keep(state, [...searches(state), s]);
+  return s.id;
+}
+/** Un pas de la plus ancienne recherche. Finie : elle naît là, ou y saute. Rien de possible : ses hommes viennent à pied. */
+export function stepSearch(ctx: SimContext, m: MissionState): void {
+  const { state } = ctx;
+  if (state.traffic.memo.renforts === undefined) return;
+  const [s, ...rest] = searches(state), self = s.leap ? state.traffic.vehicles.find((v) => v.id === s.id) ?? null : null, lost = s.leap !== null && (!self || !onRails(self));
+  if (!lost && !dig(ctx, m, s, self)) { keep(state, [s, ...rest]); return; }
+  keep(state, rest);
+  const { best } = s;
+  if (s.leap) { if (self && !lost && best) leapTo(ctx, m, self, best, s.leap); return; }
+  for (const id of s.call.unitIds!) { const u = unitIn(m, id); if (u?.vehicleId === s.id) u.vehicleId = null; }
+  if (best) launch(ctx, m, s.call as VehicleCall, { lane: ctx.map.roads.lanes[best.start[0]], at: best.start[1] }, best.trip, { limite: undefined, butoir: undefined, renfortDe: s.between[0], renfortA: s.between[1], tenu: s.clear }, s.id);
 }
 /** Distance gardée pendant cette répétition. */
 const NEARBY = 15;
-/** La recherche de `sendBackup`, sans rien appeler : voir `rehearse`. */
+/** La recherche de `sendBackup` d'un trait, sans rien appeler : voir `rehearse`. */
 export function rehearseBackup(ctx: SimContext, to: Vec2): void {
-  const m = ctx.state.mission;
-  if (m?.sortie) plan(ctx, m, { model: 'voiture_a', to }, NEARBY, BORN.best / PACE, null);
+  const m = ctx.state.mission, s = m?.sortie ? open(ctx, m, 0, { model: 'voiture_a', to }, NEARBY, BORN.best / PACE, [0, 0], null) : null;
+  if (m && s) while (!dig(ctx, m, s, null));
 }
-/** Prise dans une file ou en retard, encore loin de l'équipe : elle arrive par une autre rue, à couvert elle aussi. */
+/** Prise dans une file ou en retard, encore loin de l'équipe : elle cherche une autre rue, à couvert elle aussi. */
 function elsewhere(ctx: SimContext, m: MissionState, v: Vehicle, real: number, forced = false): boolean {
-  const mem = vm(v), { now } = ctx.state.time, left = mem.renfortA! - now, call = { model: v.model, to: { x: mem.versX!, z: mem.versZ! } };
-  const best = plan(ctx, m, call, mem.tenu!, Math.max(mem.renfortDe! - now, left * HURRY), v);
-  if (!best || best.again || (!forced && (best.past || now + best.time > real - RETRY))) return false;
-  moveTo(ctx, v, best.start.lane, best.start.at);
-  v.speed = best.start.lane.speed * 0.7;
+  const { state } = ctx, mem = vm(v), { now } = state.time, left = mem.renfortA! - now;
+  const s = open(ctx, m, v.id, { model: v.model, to: { x: mem.versX!, z: mem.versZ! } }, mem.tenu!, Math.max(mem.renfortDe! - now, left * HURRY), [mem.renfortDe!, mem.renfortA!], v);
+  if (s) keep(state, [...searches(state), { ...s, leap: { real, forced } }]);
+  return s !== null;
+}
+/** Elle arrive par cette rue, si elle vaut mieux que la sienne et que personne ne la voit sauter. */
+function leapTo(ctx: SimContext, m: MissionState, v: Vehicle, best: Plan, { real, forced }: NonNullable<Search['leap']>): void {
+  const mem = vm(v), lane = ctx.map.roads.lanes[best.start[0]];
+  if (best.again || (!forced && (best.past || ctx.state.time.now + best.time > real - RETRY))) return;
+  // Pendant qu'elle cherchait, elle a pu repartir, s'arrêter pour de bon, ou être rejointe.
+  if (mem.appel !== 'route' || mem.freineA !== undefined || (forced && v.speed > 1) || !covered(ctx, m, AWAY.from)(v.pos)) return;
+  moveTo(ctx, v, lane, best.start[1]);
+  v.speed = lane.speed * 0.7;
   delete mem.bouscule; delete mem.repere;
   follow(v, best.trip);
-  return true;
 }
 
 /** En suivant ces voies depuis `at`, sur `reach` mètres au plus, passe-t-elle trop près de l'équipe avant son arrêt ? */
@@ -236,6 +284,7 @@ export function stepBackup(ctx: SimContext, m: MissionState, v: Vehicle): void {
   if (met && now < mem.renfortDe! && !outOfOrder(v) && watchDistance(m, v.pos) > clear * TOO_NEAR) { mem.allure = 0; delete mem.fonce; stuckFor(v, now, true); return; }
   if (outOfOrder(v) || met || now > mem.renfortA! + (crossing ? CROSS_FOR : 0) + (ahead(ctx, v).time > REAL.late ? 0 : GIVE_UP)) { mem.freineA = now; return; }
   if (stuckFor(v, now, mem.patiente === true) > STILL.time) {
+    if (isSought(ctx.state, v.id)) return;
     if (now >= (mem.essaiA ?? 0)) {
       mem.essaiA = now + RETRY;
       if ((mem.sauts ?? 0) < AWAY.leaps && covered(ctx, m, AWAY.from)(v.pos) && elsewhere(ctx, m, v, Infinity, true)) return;
@@ -257,7 +306,7 @@ export function stepBackup(ctx: SimContext, m: MissionState, v: Vehicle): void {
   const held = queues(ctx, v), real = now + time + [v.lane!.id, ...v.route].reduce((sum, id) => sum + (held.get(id) ?? 0), 0);
   if (now + time < mem.renfortDe! + PUSHY.spare) delete mem.fonce;
   else if (wait > PUSHY.wait || real > mem.renfortA! - PUSHY.late) mem.fonce = now + PUSHY.hold;
-  if ((wait > STILL.leap || real > mem.renfortA!) && (mem.sauts ?? 0) < AWAY.leaps && now >= (mem.prochainPlan ?? 0) && covered(ctx, m, AWAY.from)(v.pos)) {
+  if ((wait > STILL.leap || real > mem.renfortA!) && (mem.sauts ?? 0) < AWAY.leaps && now >= (mem.prochainPlan ?? 0) && covered(ctx, m, AWAY.from)(v.pos) && !isSought(ctx.state, v.id)) {
     mem.prochainPlan = now + RETRY;
     elsewhere(ctx, m, v, real);
   }

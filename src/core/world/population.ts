@@ -11,14 +11,14 @@ import { addContainer } from './missions';
 import { isPatrol } from './patrol';
 import { isTrading } from './shops';
 import { type Held, heldBack, holdBack, isLocal, noteGone } from './reserve';
-import { stockSites } from './sites';
+import { isSiteBox, stockSites } from './sites';
 import { hiddenSpot, isHidden, roomFor, spawnEnemy, squadList } from './spawn';
 import { streetSquad } from './turf';
 
 /** Pas entre deux passages : personne ne remarque une demi-seconde, et la recherche de cases cachées coûte. */
 const PERIOD = 10;
 
-const isShopBox = (c: LootContainer) => c.kind === 'caisse_enregistreuse' || c.kind === 'coffre_fort';
+const isShopBox = (c: LootContainer) => (c.kind === 'caisse_enregistreuse' || c.kind === 'coffre_fort') && c.cell.level === undefined;
 
 /** Départ de la planque : la ville est déjà vivante. */
 export function populate(ctx: SimContext, mission: MissionState): void {
@@ -341,8 +341,7 @@ function clean(ctx: SimContext, mission: MissionState): void {
 
 /** Caisses comptées par l'action en cours : elles restent, même ouvertes. */
 function keptBox(mission: MissionState, c: LootContainer): boolean {
-  return (mission.kind === 'entrepot' && c.kind === 'caisse_contrebande') || (mission.kind === 'bijouterie' && c.kind === 'vitrine_bijoux')
-    || (mission.kind === 'fourgon' && c.kind === 'caisse_fonds');
+  return isSiteBox(mission.kind, c) || (c.kind === 'coffre_fort' && c.cell.level !== undefined) || (mission.kind === 'fourgon' && c.kind === 'caisse_fonds');
 }
 
 export function removeProps(mission: MissionState, match: (p: DynamicProp) => boolean): void {

@@ -6,12 +6,13 @@ import { caseById, knownCases } from '../../core/crime';
 import { buildingAt, districtOf, flatOf, homeOf, isDistrictKnown, isPlaceKnown, knownPeople, personIdOf, publicAt, sightOf, stepOf, targetPos as destination, wayAt } from '../../core/nav';
 import { mailboxes, personOf } from '../../core/npc';
 import { agreeWith, inMap, V4_OPEN, wayAt as roadAt, wayGap } from '../../core/query';
-import { distance, manById, rectCenter, rectDistance } from '../../core/query';
-import type { CivicId, DistrictId, EntityId, GameState, MapDef, RemoteTarget, StreetId, Vec2, VenueUse, WayDef } from '../../core/types';
+import { distance, manById, rectCenter, rectDistance, vehicleById } from '../../core/query';
+import type { CivicId, DistrictId, EntityId, GameState, MapDef, RemoteTarget, SiteDef, StreetId, Vec2, VenueUse, WayDef } from '../../core/types';
 import { floorName, flatsOf, homeById, homeFacts, homeState, sheetLayout, streetDifficulty, venueById, venueState, type HomeFacts } from '../../core/world';
-import { BUSINESS, CONTRACTS, DISTRICTS, ENEMIES, GANGS, HOMES, SHOPS, STREETS } from '../../data';
+import { BUSINESS, CONTRACTS, DISTRICTS, ENEMIES, GANGS, HOMES, SHOPS, STREETS, VEHICLES } from '../../data';
 import type { IconId } from '../icons';
-import { businessIn, siteName } from '../places';
+import { vanLoot } from '../cars';
+import { businessIn, siteName, siteSpot } from '../places';
 import { store } from '../store';
 import { HOME_NAMES, REMOTE_NAMES, SERVICE_NAMES, clock, emptyText, foesText, money, pct, targetName, unlockHint, v3Open, zoneName } from '../text';
 import { CASE_STATUS, CRIMES, TARGETS, WARNINGS, hourOf } from '../text-v4';
@@ -19,7 +20,7 @@ import { shutNote } from '../venues';
 import { isMain } from './base';
 import { remaining } from './draw';
 import { landOf, terrainAt } from './land';
-import { CASE_ICONS, MARKER_LOOK, SERVICE_ICONS, buildingOfService, openCase, targetOf, type Subject } from './blips';
+import { CASE_ICONS, MARKER_LOOK, SERVICE_ICONS, buildingOfService, openCase, parkedCar, siteHours, targetOf, type Subject } from './blips';
 
 export interface Facts {
   title: string;
@@ -60,6 +61,12 @@ function flat(s: GameState, id: string): Facts | null {
   if (home && !home.owned) homeLines(home, s.time.now, facts.lines, facts.actions);
   return facts;
 }
+/** Où en est un coup, et ses heures. */
+function siteLine(s: GameState, site: SiteDef): string {
+  if (!s.unlocks.includes(site.id)) return 'Coup pas encore débloqué';
+  const wait = s.sites[site.id].availableAt - s.time.now, at = siteHours(site);
+  return `${wait > 0 ? `Rien à prendre avant ${clock(wait)}${at && ', puis'}` : 'Coup possible'}${at && ` ${at}`}`;
+}
 /** Un seul nom par bâtiment, du plus parlant au plus banal, et tout ce qui s'y trouve. `main` : on vise l'entrée des habitants, pas le service. */
 function building(s: GameState, id: string, main = false): Facts {
   const { map } = store.api, apart = flat(s, id);
@@ -81,11 +88,11 @@ function building(s: GameState, id: string, main = false): Facts {
   }
   const services = () => { for (const x of open ? map.services : []) if (buildingOfService(map, x.id) === id) { names.push(SERVICE_NAMES[x.kind](x.fenceId)); actions.push(SERVICE_ACTIONS[x.kind]); } };
   if (!main) services();
-  const site = map.sites.find((x) => x.buildingId === id);
+  const site = map.sites.find((x) => x.buildingId === id && !x.outdoor);
   if (site) {
     names.push(siteName(site.id));
-    if (!s.unlocks.includes(site.id)) lines.push('Coup pas encore débloqué');
-    else { const wait = s.sites[site.id].availableAt - now; lines.push(wait > 0 ? `Rien à prendre avant ${clock(wait)}` : 'Coup possible'); actions.push('Braquer'); }
+    lines.push(siteLine(s, site));
+    if (s.unlocks.includes(site.id)) actions.push('Braquer');
   }
   if (id === map.heist.buildingId) { const wait = s.heist.availableAt - now; names.push('Épicerie de nuit'); lines.push(wait > 0 ? `Caisse vide encore ${clock(wait)}` : 'La caisse est pleine'); actions.push('Braquer'); }
   for (const shop of map.shops) {
@@ -203,7 +210,17 @@ export function describe(s: GameState, x: Subject, at: Vec2): Facts {
       return { ...none, title: m ? REMOTE_NAMES[m.kind] : 'Équipe', owner: 'Ton équipe', lines: m ? [targetName(map, m.target), m.manIds.map((id) => manById(s, id)?.name.split(' ')[0]).filter(Boolean).join(', '), ...(m.alert ? ['Ça tourne mal'] : [])] : [] };
     }
     case 'repere': { const k = s.nav.markers.find((o) => o.id === x.id); return { ...none, title: k?.note || (k ? MARKER_LOOK[k.icon].name : 'Repère'), owner: 'Ton repère', lines: [wayAt(map, k?.pos ?? at)?.name ?? ''].filter(Boolean) }; }
-    case 'voiture': return { ...none, title: 'Ta voiture', owner: wayAt(map, at)?.name ?? '' , actions: ['La reprendre'] };
+    case 'coup': {
+      const site = map.sites.find((o) => o.id === x.id);
+      if (!site) return { ...none, title: 'Lieu inconnu', owner: '' };
+      return { ...none, title: siteName(site.id), owner: holder(s, map.ways.find((w) => w.streetId === site.streetId) ?? null), lines: [siteLine(s, site)], actions: s.unlocks.includes(site.id) ? ['Braquer'] : [] };
+    }
+    case 'voiture': {
+      const v = vehicleById(s, x.id);
+      if (!v) return { ...none, title: 'Voiture partie', owner: '' };
+      const load = vanLoot(v);
+      return { ...none, title: v.role === 'livraison' ? 'La camionnette' : s.traffic.lastCar?.vehicleId === x.id ? 'Ta voiture' : 'Voiture de l\'équipe', owner: wayAt(map, v.pos)?.name ?? '', lines: [`${VEHICLES[v.model].name}${v.stolen ? ', volée' : ''}`, ...(load ? [`Butin à bord : ${load}`] : [])], actions: ['La reprendre'] };
+    }
     case 'note': return { ...none, title: x.text, owner: wayAt(map, x.pos)?.name ?? '' };
     case 'contrat': return contract(s, x);
     case 'affaire': {
@@ -246,6 +263,9 @@ function quarryName(s: GameState, id: EntityId): string {
   return contractById(s, id)?.target.name ?? (person && personOf(s, person)?.name) ?? 'Quelqu\'un';
 }
 /** La destination : son nom, sa place, et les mètres de trajet qui restent. */
+/** Le coup du dehors dont c'est la place, s'il est ouvert. */
+const outdoorAt = (s: GameState, p: Vec2): string | null => { const site = store.api.map.sites.find((x) => x.outdoor && s.unlocks.includes(x.id) && nextTo(siteSpot(x), p)); return site ? siteName(site.id) : null; };
+const nextTo = (a: Vec2 | undefined, b: Vec2): boolean => !!a && distance(a, b) < 1;
 let goalMemo: { key: string; name: string } | null = null;
 export function goalOf(s: GameState, from: Vec2): { name: string; pos: Vec2; left: number; buildingId: string | null } | null {
   const { target } = s.nav, pos = target && destination(s, store.api.map, target);
@@ -258,7 +278,7 @@ export function goalOf(s: GameState, from: Vec2): { name: string; pos: Vec2; lef
     const x: Subject = target.type === 'batiment' ? { kind: 'batiment', id: target.buildingId, door: target.entranceId ?? target.buildingId } : target.type === 'homme' ? { kind: 'homme', manId: target.manId } : target.type === 'repere' ? { kind: 'repere', id: target.markerId } : { kind: 'point', pos: target.pos };
     // « Y aller » depuis un contrat pose un point : il porte le nom de celui qu'on va voir, pas celui de la rue ou du carrefour.
     const mark = V4_OPEN && target.type === 'point' ? contractMarks(s).find((m) => m.what !== 'menace' && distance(m.pos, pos) < 1) : undefined, deal = mark && contractById(s, mark.contractId);
-    goalMemo = { key, name: deal ? (mark.what === 'rendu' ? CONTRACTS.clients[deal.clientId].name : deal.target.name) : civic ? civic.name : publicAt(store.api.map, target)?.name ?? describe(s, x, pos).title };
+    goalMemo = { key, name: deal ? (mark.what === 'rendu' ? CONTRACTS.clients[deal.clientId].name : deal.target.name) : civic ? civic.name : target.type === 'point' && nextTo(parkedCar(s)?.pos, pos) ? 'Ta voiture' : (target.type === 'point' ? outdoorAt(s, pos) : null) ?? publicAt(store.api.map, target)?.name ?? describe(s, x, pos).title };
   }
   // À l'étage, le trajet s'arrête à l'ascenseur ou à la sortie : ses mètres ne sont pas ceux de la destination.
   const step = stepOf(s, store.api.map), halt = step && (step.what === 'ascenseur' || step.what === 'sortir') ? step : null;
@@ -270,6 +290,8 @@ export function goalOf(s: GameState, from: Vec2): { name: string; pos: Vec2; lef
 export function placeWorth(id: string): string | null {
   const s = store.api.getState(), { map } = store.api, civic = V4_OPEN && map.civics.find((c) => (c.buildingId ?? c.id) === id);
   if (civic) return civic.name;
+  const site = s && map.sites.find((x) => x.outdoor && x.buildingId === id && s.unlocks.includes(x.id));
+  if (site) return siteName(site.id);
   if (!s || !(map.shops.some((x) => x.buildingId === id) || map.sites.some((x) => x.buildingId === id && s.unlocks.includes(x.id)) || (v3Open(map) && map.services.some((x) => buildingOfService(map, x.id) === id)))) return null;
   return building(s, id).title;
 }
@@ -334,6 +356,12 @@ export function find(s: GameState, text: string, from: Vec2): Found[] {
     const u = s.mission?.units.find((o) => o.manId === man.id), away = s.remote.missions.find((m) => m.manIds.includes(man.id));
     if (man.id > 0) all.push({ key: `h${man.id}`, name: man.name, note: u ? 'Avec toi en ville' : away ? REMOTE_NAMES[away.kind] : 'À la planque', icon: 'hommes', pos: u?.pos ?? away?.pos ?? rectCenter(map.hideout.entrance), subject: u || away ? { kind: 'homme', manId: man.id } : { kind: 'batiment', id: map.hideout.buildingId } });
   }
+  for (const x of map.sites) if (x.outdoor && s.unlocks.includes(x.id) && isPlaceKnown(s, x.buildingId)) {
+    const subject: Subject = { kind: 'coup', id: x.id }, f = describe(s, subject, siteSpot(x));
+    all.push({ key: `coup${x.id}`, useful: true, words: 'coup braquer', name: f.title, note: f.owner, icon: 'coffre', pos: siteSpot(x), subject });
+  }
+  const car = parkedCar(s);
+  if (car) all.push({ key: `v${car.id}`, useful: true, words: 'voiture garee', name: 'Ta voiture', note: `${VEHICLES[car.model].name}, ${wayAt(map, car.pos).name}`, icon: 'monter', pos: car.pos, subject: { kind: 'voiture', id: car.id } });
   for (const k of s.nav.markers) all.push({ key: `r${k.id}`, name: k.note || MARKER_LOOK[k.icon].name, note: 'Ton repère', icon: MARKER_LOOK[k.icon].icon, pos: k.pos, subject: { kind: 'repere', id: k.id } });
   // « boutique » trouve « La boutique », et un lieu utile passe devant les logements du même nom.
   const score = (f: Found) => { const n = plain(f.name).replace(/^(l|la|le|les) (?=.)/, ''); return n.startsWith(words[0]!) ? 0 : n.split(' ').some((x) => x.startsWith(words[0]!)) ? 1 : 2; };

@@ -45,8 +45,10 @@ export const streetSide = (map: MapDef, p: Vec2): Vec2 => towerAt(map, p)?.door 
 
 /** « au 3e étage », « dans le hall ». */
 export const atFloor = (p: Vec2): string => { const n = floorOf(p) ?? 0; return n === 0 ? inHouse(p) ? 'dans la maison' : 'dans le hall' : `au ${floorName(n)}`; };
+/** La rue la plus proche, sinon le quartier. */
+export const wayName = (map: MapDef, p: Vec2): string => wayAt(map, p)?.name ?? placeAt(map, p);
 /** Nom d'un lieu à un étage : la rue, puis l'étage. */
-export const upstairsName = (map: MapDef, p: Vec2): string => `${wayAt(map, p)?.name ?? placeAt(map, p)}, ${atFloor(p)}`;
+export const upstairsName = (map: MapDef, p: Vec2): string => `${wayName(map, p)}, ${atFloor(p)}`;
 
 // --- Voisins -------------------------------------------------------------------------
 

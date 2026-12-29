@@ -588,6 +588,8 @@ export interface HomesState {
 export const GOOD_IDS = [
   'montre', 'bijoux', 'argenterie', 'telephone', 'ordinateur', 'console', 'television', 'manteau',
   'bouteille', 'papiers', 'antiquite', 'tableau', 'oeuvre_rare',
+  // Vague 6. Cadeaux : achetés à un comptoir de lieu ou volés, offerts par `give`.
+  'fleurs', 'parfum', 'bijou',
 ] as const;
 export type GoodId = (typeof GOOD_IDS)[number];
 export type GoodFamily = 'bijoux' | 'electronique' | 'maison' | 'art';
@@ -597,6 +599,8 @@ export interface Good {
   /** Prix de référence, tiré à la fouille. Le receleur applique le sien. */
   value: number;
   takenAt: number;
+  /** Acheté, pas volé : personne ne le reconnaît, et ce n'est pas du butin. */
+  bought?: true;
 }
 
 // ---------------------------------------------------------------------------
@@ -915,7 +919,8 @@ export type FinanceCommand =
   /** Devant un receleur. */
   | { type: 'sell_goods'; fenceId: FenceId; goodIds: EntityId[] }
   /** Outils et sacs chez un receleur, masque et tenues en boutique. */
-  | { type: 'buy_supply'; supplyId: SupplyId }
+  /** `GoodId` : un cadeau, au comptoir de lieu qui le vend (`venueGifts`). */
+  | { type: 'buy_supply'; supplyId: SupplyId | GoodId }
   /** `sourceId` : `BusinessId`, `PropertyDef.id` ou `VenueDef.id`. Un lieu se règle à son comptoir `blanchir`, et s'arrête (0) de partout. */
   | { type: 'set_laundering'; sourceId: string; daily: number }
   | { type: 'hire_lawyer' }

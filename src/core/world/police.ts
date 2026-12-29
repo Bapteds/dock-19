@@ -4,14 +4,15 @@ import { caseOfBody } from '../crime';
 import { isOpen, lastAct, outing, personIdOf, sceneOf } from '../crime/common';
 import { heardAt, witnessed } from '../crime/discover';
 import { travelTime } from '../crime/emergency';
-import { gap } from '../crime/place';
+import { gap, streetSide } from '../crime/place';
 import { noteSights, sawIt, seesNow } from '../crime/sight';
 import extra from '../../data/police.json';
 import { V4_OPEN, clamp, distance, headingTo, inRect, isActive, streetAt, unitById } from '../query';
 import type { CaseFile, EventOf, FloorTrip, GameEvent, MissionState, PoliceState, SimContext, Unit, Vec2 } from '../types';
-import { aboard, countPatrol, isOurs, isPatrol, noteRaids, sendCars, stepRoadblocks } from './patrol';
+import { aboard, countPatrol, isOurs, isPatrol, noteRaids, sendCars, sendWalkersHome, stepRoadblocks } from './patrol';
 import { flatsOf, inHome, streetHomesOf } from './home/flats';
 import { callSpot } from './home/active';
+import { isCountry } from './sector';
 import { floorOf } from './sheet';
 import { venueShops } from './venue/facts';
 import { addProp, spawnGroup, squadList } from './spawn';
@@ -20,6 +21,14 @@ type HeatCause = EventOf<'heat_changed'>['cause'];
 
 /** Tirs vus en ville : `streetShot` par coup jusqu'à `streetShotMax`, puis la patrouille part dans `shotDelay` secondes. Clés que `PoliceData` ne décrit pas encore. */
 const STREET = extra.heat;
+
+/** Campagne, bois et côtes : la patrouille met plus de temps à venir. */
+const slowAt = (ctx: SimContext, at: Vec2): number => (isCountry(ctx.map, streetSide(ctx.map, at)) ? POLICE.countryDelay : 1);
+/** Là où est l'équipe. Les missions du menu se jouent toutes dans un quartier. */
+function slowHere(ctx: SimContext, mission: MissionState): number {
+  const lead = mission.sortie ? mission.units.find((u) => u.faction === 'equipe' && isActive(u)) : undefined;
+  return lead ? slowAt(ctx, lead.pos) : 1;
+}
 
 /** Les missions lancées du menu gardent la police de la V1. */
 const MENU_MAX_LEVEL = 2;
@@ -59,7 +68,7 @@ export function raiseAlarm(ctx: SimContext): void {
 }
 
 /**
- * V3. Alarme d'une maison, ou appel d'un habitant : une patrouille part à coup sûr vers `at` et arrive dans `delay` secondes,
+ * V3. Alarme d'une maison, ou appel d'un habitant : une patrouille part à coup sûr vers `at` et arrive dans `delay` secondes, le double en campagne,
  * plus tôt si une autre est déjà en route. Rend l'heure d'arrivée (`time.now`).
  */
 export function callPatrol(
@@ -76,7 +85,7 @@ export function callPatrol(
   }
   addHeat(ctx, Math.max(heat, POLICE.levels[0].threshold - police.heat), cause);
   const planned = typeof memo.police_a === 'number' ? memo.police_a : Infinity;
-  const arrival = Math.min(planned, mission.elapsed + delay);
+  const arrival = Math.min(planned, mission.elapsed + delay * slowAt(ctx, at));
   memo.police_a = arrival;
   memo.police_niveau = police.level;
   // Même si les patrouilles de ce niveau sont déjà toutes venues.
@@ -199,7 +208,7 @@ export function stepHeat(ctx: SimContext, events: readonly GameEvent[]): void {
     const calm = police.level === 0;
     addHeat(ctx, Math.max(shots, Math.min(open, STREET.streetShotMax - police.heat)), 'tir');
     // `stepPolice` garde l'heure la plus proche.
-    if (open && calm && police.level > 0 && typeof mission!.memo.police_a !== 'number') mission!.memo.police_a = mission!.elapsed + STREET.shotDelay;
+    if (open && calm && police.level > 0 && typeof mission!.memo.police_a !== 'number') mission!.memo.police_a = mission!.elapsed + STREET.shotDelay * slowHere(ctx, mission!);
   }
   if (deaths) addHeat(ctx, deaths, 'mort');
   if (witnesses) addHeat(ctx, witnesses, 'temoin');
@@ -306,6 +315,7 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
   if (mission.stage === 'approche' && !mission.sortie) return;
   const data = POLICE.levels.find((l) => l.level === level);
   if (!data) {
+    sendWalkersHome(ctx, mission);
     // Recherche retombée : la patrouille en route fait demi-tour.
     memo.police_a = null;
     memo.police_niveau = 0;
@@ -324,10 +334,10 @@ export function stepPolice(ctx: SimContext, mission: MissionState): void {
   const lost = mission.kind === 'sortie' && used > 0 && ctx.state.police.unseenFor >= POLICE.decay.unseenDelay;
   if (used < data.maxWaves) {
     if (level > Number(memo.police_niveau ?? 0) && used === 0) {
-      const at = mission.elapsed + data.arrivalDelay;
+      const at = mission.elapsed + data.arrivalDelay * slowHere(ctx, mission);
       memo.police_a = planned === null ? at : Math.min(planned, at);
     } else if (planned === null && countPatrol(mission, ctx.state.homes.trips) < squad.length && !lost) {
-      memo.police_a = mission.elapsed + (used ? data.waveInterval : data.arrivalDelay);
+      memo.police_a = mission.elapsed + (used ? data.waveInterval : data.arrivalDelay * slowHere(ctx, mission));
     }
   }
   memo.police_niveau = level;

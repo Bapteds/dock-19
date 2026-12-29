@@ -211,7 +211,7 @@ export class Ambience {
     const { walled, rush } = around;
     const indoor = !walled && frame !== null
       && (inRect(listener, frame.map.hideout.interior) || inRect(listener, frame.map.heist.interior)
-        || frame.map.sites.some((site) => inRect(listener, site.interior)));
+        || frame.map.sites.some((site) => !site.outdoor && !site.towerId && inRect(listener, site.interior)));
     const clock = frame && clockOf(frame.state.time.now);
     const light = clock?.light ?? 0;
     const sky = skyOf(frame?.state ?? null);
